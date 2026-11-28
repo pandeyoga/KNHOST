@@ -7,13 +7,13 @@ import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov �
 import LineFilter from "../../components/LineFilter";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
-import { askConfirm, askReason } from "../../services/confirmService";
-import { formatQty } from "../../utils/formatters";
+import { askReason } from "../../services/confirmService";
 import { statusLabel, TRANSFER_STATUS_FILTERS } from "./transfer/transferConstants";
 import TransferCreateForm from "./transfer/TransferCreateForm";
 import TransferList, { TRANSFER_OPTIONAL_COLUMNS, transferKindOf } from "./transfer/TransferList";
 import FormModal from "../../components/FormModal";
 import TransferDetailModal from "./transfer/TransferDetailModal";
+import { JUDUL_TRANSFER_DISETUJUI, JUDUL_TRANSFER_DITOLAK, setujuiTransfer, tolakTransfer } from "./transfer/transferDecision";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-5 (LST-01)
 import KNSelect from "../../components/KNSelect";
@@ -235,21 +235,13 @@ export default function TransferManagement({
 
   const handleApprove = async (transferId, ruleReason = "") => {
     // UAT 24 Okt (audit UI tahap 2) — persetujuan (memesan roll; antar-PT memindah kepemilikan + jurnal) dulu sekali klik.
+    // Teks & endpoint: `transfer/transferDecision.js` (dipakai juga Meja Gudang).
     const t = (selectedTransfer && selectedTransfer.id === transferId) ? selectedTransfer : (transfers || []).find((x) => x.id === transferId) || {};
-    const ic = t.transfer_kind === "inter_entity";
-    const items = (t.items || []).map((it) => `${it.product_name || it.sku} ${formatQty(it.qty)} ${it.unit || ""}`.trim()).join(", ");
-    if (!(await askConfirm({
-      title: `Setujui transfer ${t.code || ""}?`.replace("  ", " "),
-      message: `${t.source_warehouse_name || "Gudang asal"} → ${t.dest_warehouse_name || "gudang tujuan"}${items ? `: ${items}` : ""}.`
-        + (ic ? " Kepemilikan barang pindah ke badan usaha tujuan dan jurnal antar-PT dibuat." : " Gudang asal lalu bisa mulai pengambilan."),
-      confirmLabel: ic ? "Setujui & pindahkan kepemilikan" : "Setujui",
-    }))) return;
     setActionError("");
     try {
-      await axios.post(`${API}/transfers/${transferId}/approve`, { approved_by: user?.name || "Manager", rule_exception_reason: ruleReason });
-      notifySuccess("Transfer disetujui", ic
-        ? "Kepemilikan barang pindah ke badan usaha tujuan; jurnal antar-PT dibuat."
-        : "Gudang asal bisa mulai pengambilan barang.");
+      const msg = await setujuiTransfer({ ...t, id: transferId }, user, ruleReason);
+      if (msg === null) return;
+      notifySuccess(JUDUL_TRANSFER_DISETUJUI, msg);
       fetchTransfers();
       setSelectedTransfer(null);
     } catch (error) {
@@ -258,24 +250,11 @@ export default function TransferManagement({
   };
 
   const handleReject = async (transferId) => {
-    // FASE P5 — dulu `prompt("Alasan reject:")`: tak bisa divalidasi (spasi pun lolos),
-    // tak bisa diberi konteks, dan bisa dibungkam permanen oleh peramban.
-    const reason = await askReason({
-      title: "Tolak transfer ini?",
-      message: "Roll yang sudah ditahan akan dilepas kembali ke gudang asal. "
-        + "Alasan dicatat pada dokumen supaya pengaju tahu apa yang harus diperbaiki.",
-      reasonLabel: "Alasan penolakan",
-      reasonMinLength: 5,
-      reasonPlaceholder: "Contoh: stok gudang asal masih dipakai SO-0007",
-      confirmLabel: "Tolak Transfer",
-      danger: true,
-      testId: "transfer-reject-confirm",
-    });
-    if (reason === null) return;
     setActionError("");
     try {
-      await axios.post(`${API}/transfers/${transferId}/reject`, { rejected_by: user?.name || "Manager", reason });
-      notifySuccess("Transfer ditolak", "Roll yang tertahan sudah dilepas ke gudang asal.");
+      const msg = await tolakTransfer({ id: transferId }, user);
+      if (msg === null) return;
+      notifySuccess(JUDUL_TRANSFER_DITOLAK, msg);
       fetchTransfers();
       setSelectedTransfer(null);
     } catch (error) {

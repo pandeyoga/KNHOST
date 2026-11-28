@@ -4,16 +4,21 @@
  * DITUKAR menurut izin pengguna — izin yang sama dengan pemeriksaan server (alamatnya di komentar tiap aksi). Tanpa izin
  * → baris tak diubah (navigasi lama, tombol bertanda ikon pindah layar).
  *
+ * Jenis aksi Meja Gudang (Tugas 5): `approve_transfer`/`reject_transfer` (`transferDecision.js`, satu sumber dengan layar
+ * Transfer) · `create_delivery` (`DeliveryCreateModal`) · `open_delivery` (`DeliveryDetailModal`) · `assign_inspection`
+ * (`InspectionDetailPanel` di `DetailModal`). Tetap pindah layar: `outbound`, `tugas_wms`, `sampel_potong`, `inbound`,
+ * `po_terima`, `retur_terima_qc` (kerja scan RFID/penerimaan), `kiriman` pengemudi (baris `shipment` tanpa id pengiriman).
+ *
  * Jenis aksi: `create_qc_spk` (Buat SPK QC, Meja Gudang) · `decide_approval` (Setujui/Tolak lewat
  * `ApprovalDecisionModal`, endpoint sama dengan Pusat Persetujuan) · `view` (pop-up saja; ubah = "Buka layar penuh").
  * Yang SENGAJA tetap pindah layar:
  *  · `giliran_saya` — notifikasi giliran lintas jenis dokumen; membuka layar tautan notifikasinya;
  *  · `eskalasi_keputusan` — keputusannya memilih kembalikan status atau ubah qty, di layar Eskalasi Gudang;
  *  · `so_acc` tanpa `approval_id` — server tidak menemukan langkah yang boleh diputus pelaku ini (bukan dialog gagal);
- *  · baris transfer di `persetujuan_gudang`, `sj_belum_diangkut`, `logistik`, `spk` (Tugas 5) dan antrean MD
- *    `od_pemenuhan`, `makloon_jalan`, `makloon_faktur`, `po_bahan`, `acuan`, sample `sku_pending`, PR draf/disetujui
- *    (konversi ke PO) dan PR menunggu yang bukan giliran pelaku (Tugas 6) — dialognya bergantung pada layar asal; kerja scan/penerimaan (`outbound`, `inbound`, `tugas_wms`,
- *    `po_terima`, `sampel_potong`, `retur_terima_qc`) dan `kiriman` pengemudi tetap di layarnya.
+ *  · antrean MD `od_pemenuhan`, `makloon_jalan`, `makloon_faktur`, `po_bahan`, `acuan`, sample `sku_pending`, PR
+ *    draf/disetujui (konversi ke PO) dan PR menunggu yang bukan giliran pelaku (Tugas 6) — dialognya bergantung pada
+ *    layar asal; kerja scan/penerimaan (`outbound`, `inbound`, `tugas_wms`, `po_terima`, `sampel_potong`,
+ *    `retur_terima_qc`) dan `kiriman` pengemudi tetap di layarnya.
  */
 import { can } from "../../config/roles";
 import { CAN_DECIDE } from "../approvals/ApprovalDecisionModal";
@@ -24,6 +29,8 @@ export const IN_PLACE_ROLE_DESK = [
   "create_qc_spk", "decide_approval",
   // Meja MD & desainer (Tugas 6)
   "work_design", "work_sample", "approve_pr", "reject_pr",
+  // Meja Gudang (Tugas 5)
+  "approve_transfer", "reject_transfer", "create_delivery", "open_delivery", "assign_inspection",
 ];
 export const inPlaceRoleDesk = inPlaceOf(IN_PLACE_ROLE_DESK);
 
@@ -72,7 +79,47 @@ export function approvalMetaOf(item) {
   return KIND_META[item?.kind] || null;
 }
 
+/**
+ * Meja Gudang — baris yang bisa dikerjakan di tempat (izin = pemeriksaan server; alamatnya di komentar). Baris di luar
+ * itu → `undefined` (dilanjutkan pemeriksaan umum).
+ */
+function barisGudang(row, queueId, perms) {
+  // Transfer menunggu persetujuan. `POST /transfers/{id}/approve` — `transfer.approve` (backend/routers/transfers.py:447);
+  // `POST /transfers/{id}/reject` — `transfer.reject` (:580). Ada izin setuju → "Setujui" utama, "Tolak" tambahan bila
+  // berizin tolak; hanya izin tolak → "Tolak" jadi aksi utama. Tanpa keduanya → pindah layar (baris tak diubah).
+  if (queueId === "persetujuan_gudang" && row.ref_type === "warehouse_transfer") {
+    const setuju = can(perms, "transfer", "approve");
+    const tolak = can(perms, "transfer", "reject");
+    if (setuju) {
+      return { ...row, action_kind: "approve_transfer",
+        ...(tolak ? { _moreActions: [...(row._moreActions || []), { label: "Tolak", row: { ...row, action: "Tolak", action_kind: "reject_transfer" } }] } : {}) };
+    }
+    return tolak ? { ...row, action: "Tolak", action_kind: "reject_transfer" } : undefined;
+  }
+  // `POST /logistics/deliveries` — `logistics.manage` (backend/routers/logistics.py:236-238). Tanpa izin → `open`
+  // (baris `shipment`: pindah ke Logistik dengan pencarian nomor SJ), bukan dialog yang berujung 403.
+  if (row.action_kind === "create_delivery") {
+    return can(perms, "logistics", "manage") ? row : { ...row, action_kind: "open" };
+  }
+  // `GET /logistics/deliveries/{id}` — `logistics.view` (logistics.py:251). Aksi di dalam rincian dijaga server dan
+  // diatur `canManage`/`canUpdate` (rumus `LogisticsView.jsx:41-44`) di RoleDesk.
+  if (queueId === "logistik" && row.ref_type === "logistics_delivery") {
+    return can(perms, "logistics", "view") ? { ...row, action_kind: "open_delivery" } : undefined;
+  }
+  // `POST /inspections/{id}/assign` — `inspection.assign` (backend/routers/inspections.py:236); membaca SPK
+  // (`GET /inspections/{id}`, `/inspections/meta`) butuh salah satu izin lihat `_VIEW_ANY` (inspections.py:57).
+  if (queueId === "spk" && row.ref_type === "inspection" && can(perms, "inspection", "assign")
+      && (can(perms, "inspection", "view") || can(perms, "md_quality", "view") || can(perms, "qc", "view"))) {
+    return { ...row, action_kind: "assign_inspection" };
+  }
+  return undefined;
+}
+
 function barisRoleDesk(row, queueId, desk, perms) {
+  if (desk === "warehouse_admin") {
+    const g = barisGudang(row, queueId, perms);
+    if (g) return g;
+  }
   // `POST /inspections` — `inspection.create` (backend/routers/inspections.py:221); hanya Meja Gudang. Tanpa izin →
   // pindah layar ke QC & Inspeksi (`rowLink`, `link_view: "inspections"`).
   if (row.action_kind === "create_qc_spk") {

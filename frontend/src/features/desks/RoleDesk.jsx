@@ -15,20 +15,28 @@
 import { useCallback, useEffect, useState } from "react";
 import { Inbox } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
-import { can } from "../../config/roles";
+import { can, categoryOf } from "../../config/roles";
+import axios, { API } from "../../services/apiClient";
+import DetailModal from "../../components/DetailModal";
 import { useAppNav } from "../../context/AppNavContext";
 import { apiErrorText } from "../../utils/apiError";
 import { toast } from "@/hooks/use-toast";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
 import ApprovalDecisionModal from "../approvals/ApprovalDecisionModal";
-import DetailModal from "../../components/DetailModal";
 import MyApprovalDecisionModal from "../approvals/MyApprovalDecisionModal";
 import DesignRequestDetailPanel from "../design/DesignRequestDetailPanel";
 import { dsrMeta, getDesignRequest } from "../design/designRequestsApi";
 import SampleDetailPanel from "../rnd/SampleDetailPanel";
 import { sampleTypes } from "../rnd/rndApi";
 import InspectionFormModal from "../inspections/InspectionFormModal";
-import { inspectionsMeta } from "../inspections/inspectionsApi";
+import InspectionDetailPanel from "../inspections/InspectionDetailPanel";
+import { getInspection, inspectionsMeta } from "../inspections/inspectionsApi";
+import DeliveryCreateModal from "../logistics/DeliveryCreateModal";
+import DeliveryDetailModal from "../logistics/DeliveryDetailModal";
+import {
+  JUDUL_TRANSFER_DISETUJUI, JUDUL_TRANSFER_DITOLAK, perluAlasanAturan, setujuiTransfer, tolakTransfer,
+} from "../wms/transfer/transferDecision";
+import { askReason } from "../../services/confirmService";
 import DeskQueueCard, { DeskQueueCardSkeleton } from "../sales_admin/DeskQueueCard";
 import SoTrackerCard from "../sales_admin/SoTrackerCard";
 import ReturnDeskSummaryCard, { returnSummaryHasContent, useReturnDeskSummary } from "../home/ReturnDeskSummaryCard";
@@ -77,6 +85,9 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   const [design, setDesign] = useState(null);     // { doc, meta }
   const [sample, setSample] = useState(null);     // { id, types }
   const [prDecide, setPrDecide] = useState(null); // { item, action: "approve" | "reject" }
+  // Meja Gudang (Tugas 5): dialog di tempat — { kind: "delivery_create", row } | { kind: "delivery_open", id } |
+  // { kind: "spk_assign", doc, meta }. Satu dialog sekali; pop-up baris sudah tertutup sebelum aksi jalan.
+  const [gudang, setGudang] = useState(null);
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true);
@@ -142,6 +153,72 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     setPrDecide({ item: prApprovalItemOf(row), action });
   }
   const reloadQuiet = () => load({ quiet: true });
+  // ── Meja Gudang (Tugas 5) ───────────────────────────────────────────────────────────────────────────────────────
+  /** Galat server → bilah galat meja + muat ulang (dokumen mungkin sudah diputus/berubah orang lain). */
+  const gagalGudang = (e, fallback) => {
+    const msg = apiErrorText(e, fallback);
+    load({ quiet: true }).then(() => setError(msg));   // `load` menghapus galat saat sukses → pesan dipasang sesudahnya
+  };
+
+  /** Setujui/Tolak transfer: objek penuh dari `GET /transfers/{id}`, lalu fungsi yang sama dengan layar Transfer. */
+  async function startTransfer(shown, tolak) {
+    const row = shown?._raw || shown;
+    rememberRowEntity(row);
+    try {
+      const { data: t } = await axios.get(`${API}/transfers/${row.ref_id}`);
+      let msg;
+      if (tolak) {
+        msg = await tolakTransfer(t, currentUser);
+      } else {
+        let alasan = "";
+        // Sama dengan isian alasan di `TransferDetailModal`: roll melanggar aturan gudang pemilik baru → supervisor beralasan.
+        if (perluAlasanAturan(t)) {
+          alasan = await askReason({
+            title: `Setujui transfer ${t.code || ""} dengan pengecualian aturan?`.replace("  ", " "),
+            message: `${t.dest_rule_check.length} roll melanggar aturan gudang untuk pemilik baru: ${t.dest_rule_check[0]?.violations?.[0] || ""}`.trim(),
+            reasonLabel: "Alasan pengecualian (supervisor)",
+            reasonMinLength: 5,
+            confirmLabel: "Lanjut",
+            testId: "transfer-approve-rule-reason",
+          });
+          if (alasan === null) return;
+        }
+        msg = await setujuiTransfer(t, currentUser, alasan);
+      }
+      if (msg === null) return;
+      toast({ title: tolak ? JUDUL_TRANSFER_DITOLAK : JUDUL_TRANSFER_DISETUJUI, description: msg });
+      load({ quiet: true });
+    } catch (e) {
+      gagalGudang(e, tolak ? "Gagal menolak transfer." : "Gagal menyetujui transfer.");
+    }
+  }
+
+  /** Buat pengiriman: `DeliveryCreateModal` dengan SJ baris terpilih (PT dokumen lewat `entity_id`). */
+  function startBuatPengiriman(shown) {
+    const row = shown?._raw || shown;
+    rememberRowEntity(row);
+    setGudang({ kind: "delivery_create", row });
+  }
+
+  /** Rincian pengiriman; `canManage`/`canUpdate`/`canOpenOrder` dihitung seperti `LogisticsView.jsx:41-44`. */
+  function startBukaPengiriman(shown) {
+    const row = shown?._raw || shown;
+    rememberRowEntity(row);
+    setGudang({ kind: "delivery_open", id: row.ref_id });
+  }
+
+  /** Tugaskan SPK: `InspectionDetailPanel` di `DetailModal` (bingkai seperti `InspectionsView.jsx:356-359`). */
+  async function startTugaskanSpk(shown) {
+    const row = shown?._raw || shown;
+    rememberRowEntity(row);
+    try {
+      const [doc, meta] = await Promise.all([getInspection(row.ref_id), inspectionsMeta(row.entity_id || selectedEntity)]);
+      if (!doc) throw new Error("SPK tidak ditemukan.");
+      setGudang({ kind: "spk_assign", doc, meta });
+    } catch (e) {
+      gagalGudang(e, "Gagal membuka SPK inspeksi.");
+    }
+  }
 
   /** Aksi baris: satu pilihan per `action_kind` (jenisnya ditukar `roleDeskActions`); selain itu pindah layar. */
   function onAction(shown, queue) {
@@ -152,6 +229,11 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
       case "work_sample": startSample(shown); break;
       case "approve_pr": startPrDecide(shown, "approve"); break;
       case "reject_pr": startPrDecide(shown, "reject"); break;
+      case "approve_transfer": startTransfer(shown, false); break;
+      case "reject_transfer": startTransfer(shown, true); break;
+      case "create_delivery": startBuatPengiriman(shown); break;
+      case "open_delivery": startBukaPengiriman(shown); break;
+      case "assign_inspection": startTugaskanSpk(shown); break;
       default: navigate(shown, queue);
     }
   }
@@ -271,6 +353,36 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
         <MyApprovalDecisionModal modal={prDecide} onClose={() => setPrDecide(null)}
           onDone={(msg) => { setPrDecide(null); toast({ title: msg }); reloadQuiet(); }}
           onFailed={reloadQuiet} />
+      )}
+      {gudang?.kind === "delivery_create" && (
+        <DeliveryCreateModal params={{ entity_id: gudang.row.entity_id }} preselectShipmentId={gudang.row.ref_id}
+          onClose={() => setGudang(null)}
+          onCreated={(id) => {
+            toast({ title: "Pengiriman dibuat." });
+            load({ quiet: true });
+            setGudang({ kind: "delivery_open", id });   // seperti Logistik: sesudah dibuat, rinciannya dibuka (bergantian, tak bertumpuk)
+          }} />
+      )}
+      {gudang?.kind === "delivery_open" && (
+        <DeliveryDetailModal id={gudang.id}
+          canManage={can(perms, "logistics", "manage")}
+          canUpdate={can(perms, "logistics", "manage") || categoryOf(currentUser?.role) === "sopir"}
+          canOpenOrder={can(perms, "order", "view")}
+          onClose={() => setGudang(null)} onChanged={() => load({ quiet: true })} />
+      )}
+      {gudang?.kind === "spk_assign" && (
+        <DetailModal onClose={() => { setGudang(null); load({ quiet: true }); }} label="Rincian SPK inspeksi"
+          size="xl" testId="desk-spk-assign-modal" framed>
+          <InspectionDetailPanel doc={gudang.doc} meta={gudang.meta} currentUser={currentUser}
+            onChanged={(fresh) => {
+              if (fresh) setGudang((g) => (g?.kind === "spk_assign" ? { ...g, doc: fresh } : g));
+              if (fresh?.id) {
+                getInspection(fresh.id).then((d) => { if (d) setGudang((g) => (g?.kind === "spk_assign" ? { ...g, doc: d } : g)); }).catch(() => {});
+              }
+              load({ quiet: true });
+            }}
+            onClose={() => { setGudang(null); load({ quiet: true }); }} />
+        </DetailModal>
       )}
     </div>
   );
