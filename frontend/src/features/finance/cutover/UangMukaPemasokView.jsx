@@ -192,6 +192,15 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
           {!pv.aktif && penahan.length > 0 && (
             <Penahan penahan={penahan} langkah={pv.usulan?.status === "menunggu" ? "disetujui" : "disiapkan"} go={go} canOpen={canOpen} />
           )}
+          {!pv.aktif && (pv.peringatan || []).length > 0 && (
+            // Tinjauan akhir M11 — peringatan server (tidak menahan): reklas membuat 1-1400 PT negatif / di bawah daftar
+            // uang muka karyawan terbuka. Kalimat server ditampilkan utuh.
+            <div className="notice-bar warning text-fs-13" data-testid="pum-warnings">
+              <ul className="grid gap-0.5">
+                {pv.peringatan.map((w, i) => <li key={`${w.jenis}-${i}`} data-testid={`pum-warning-${i}`}>{w.kalimat}</li>)}
+              </ul>
+            </div>
+          )}
           {pv.aktif && u?.status === "memproses" && (
             <div className="notice-bar warning text-fs-13" data-testid="pum-active-unfinished">
               <span>Pindah saldo uang muka pemasok {pt} belum selesai — lanjutkan dari usulan di bawah atau ulangi di

@@ -325,6 +325,14 @@ describe("Pindah saldo uang muka pemasok — pratinjau, siapkan, setujui dengan 
     expect(tombolPenahan(penahan).map((t) => t.view)).toEqual(["contra-bons", "posting-failures"]);
   });
 
+  test("peringatan pratinjau (M11): tampil berkalimat server, tidak menahan Siapkan", async () => {
+    const peringatan = [{ jenis: "saldo_1400_di_bawah_pd", kalimat: "Sesudah dipindah, saldo 1-1400 PT ini (Rp 200.000) lebih kecil dari uang muka karyawan terbuka (Rp 500.000)." }];
+    routeGet({ [URL_PV]: { ...PV, peringatan } });
+    const host = await alat();
+    expect(teks(q(host, "pum-warnings"))).toContain(peringatan[0].kalimat);
+    expect(q(host, "pum-prepare").disabled).toBe(false);
+  });
+
   test("PT sudah pindah: Siapkan mati (tanggal baku), pemeriksa akun = buku pembantu, tanpa rencana jurnal, usulan disetujui + jurnal", async () => {
     const selesai = { ...USULAN, status: "disetujui", total_dipindah: 2730000, journal_entry_id: "je_1", journal_number: "JE-77",
       susulan_journal_entry_id: "je_2", susulan_journal_number: "JE-78", disetujui_oleh: "Bayu", disetujui_pada: "2026-11-28T03:00:00Z" };
