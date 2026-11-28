@@ -164,6 +164,16 @@ describe("Kas Kecil — Uang muka terbuka", () => {
     expect(q(host, "umt-account-note-1-1410")).toBeNull();
   });
 
+  test("tenggat lewat di Uang muka terbuka memakai lencana yang sama dengan daftar Kas Kecil (tangkapan KB-4 temuan 1)", async () => {
+    const umt = JSON.parse(JSON.stringify(UMT_PINDAH));
+    const pd = umt.karyawan.pemegang[0].pd[0];
+    Object.assign(pd, { lpj_jatuh_tempo: "2026-11-25", tenggat_status: "lewat", tenggat_hari_lewat: 3 });
+    routeGet({ "/petty-cash/worklist": WL, "/expense-categories": [], "/uang-muka/terbuka": umt });
+    const host = await kasKecil(SEMUA_IZIN);
+    await click(q(host, "pc-bagian-uang-muka-terbuka"));
+    expect(teks(q(host, `umt-pd-tenggat-${pd.id}`))).toBe("Lewat 3 hari");
+  });
+
   test("uang muka karyawan per pemegang (jumlah pemegang, tenggat, LPJ bersisa) dan pemasok per pemasok + keterangan kartu", async () => {
     routeGet({ "/petty-cash/worklist": WL, "/expense-categories": [], "/uang-muka/terbuka": UMT_PINDAH });
     const host = await kasKecil(SEMUA_IZIN);

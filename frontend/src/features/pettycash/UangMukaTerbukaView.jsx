@@ -23,6 +23,7 @@ import { useAppNav } from "../../context/AppNavContext";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { KeteranganKartu, TabelPemasok } from "../finance/cutover/PindahUangMukaParts";
+import { TenggatBadge, tenggatLencana } from "./pettyCashShared";
 
 const rp = (v) => formatCurrency(Number(v) || 0);
 const ada = (v) => Math.abs(Number(v) || 0) >= 0.005;
@@ -200,7 +201,12 @@ function GrupPemegang({ g, perms }) {
           <td className="text-right tabular-nums">{rp(p.dicairkan)}</td>
           <td className="text-right tabular-nums">{ada(p.dipertanggungjawabkan) ? rp(p.dipertanggungjawabkan) : "—"}</td>
           <td className="text-right font-semibold tabular-nums" data-testid={`umt-pd-sisa-${p.id}`}>{rp(p.sisa)}</td>
-          <td className="whitespace-nowrap">{p.lpj_number ? "LPJ terjurnal — sisa belum kembali" : (p.lpj_jatuh_tempo ? formatDate(p.lpj_jatuh_tempo) : "—")}</td>
+          <td className="whitespace-nowrap" data-testid={`umt-pd-tenggat-${p.id}`}>
+            {/* Lencana tenggat = pembaca yang sama dengan daftar Kas Kecil (`tenggat_status` server); tanpa status → tanggal. */}
+            {p.lpj_number ? "LPJ terjurnal — sisa belum kembali"
+              : tenggatLencana(p) ? <TenggatBadge row={p} />
+                : (p.lpj_jatuh_tempo ? formatDate(p.lpj_jatuh_tempo) : "—")}
+          </td>
         </tr>
       ))}
       {pd.length > 1 && (
