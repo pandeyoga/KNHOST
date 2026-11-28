@@ -1,0 +1,175 @@
+[data acuan] BCA bank_c6deb73db146 · Kas Toko KSC bank_b90ba2c9f197 · X Slamet Riyadi emp_14127e339d2f · Y Agus Setiawan emp_73bd8e266226 · CV Grey Mandiri Majalaya sup_6e32b6ad7066 · KSC/PO-00001 po_d06590cd941f (prod_15adba9ecdfd @ Rp 14.000)
+── fase awal (2026-11-28T15:39:35.890Z)
+[API] saldo akun PT KSC awal: 1-1400 Rp 0, 1-1410 Rp 0, 1-1110 Rp 33.150.000, 1-1100 Rp 877.373.077,5, 2-1100 Rp 0
+[API] PD PT KSC awal: 0
+[API] config_values kas.pd_terbuka_maks / kas.lpj_tenggat_hari / kontrol pindah tersimpan: [] (kosong = bawaan katalog: batas 1, tenggat 7 hari)
+[API] penanda tenggat LPJ aktif sejak 2026-11-28T15:37:05.406006+00:00
+[API] pratinjau pindah saldo KSC awal: aktif false, total Rp 0, baris 0, saldo 1-1400 Rp 0, akun pemasok 1-1410 saldo Rp 0, penahan 0, bisa_siapkan true
+[API] uang muka terbuka KSC awal: {"entity_id":"ent_ksc","pt":"Sukacita","pemasok_pindah":false,"aktif_sejak":"","karyawan":{"pemegang":[],"total":0,"akun":"1-1400"},"pemasok":{"baris":[],"total":0,"advance_balance_info":[],"akun":"1-1400"},"akun":[{"akun":"1-1400","nama":"Uang Muka & Biaya Dibayar Dimuka","saldo":0,"daftar":0,"selisih":0,"isi":["karyawan","pemasok"],"keterangan":"Akun ini masih memuat uang muka pemasok sampai PT ini memindah saldonya ke akun Uang Muka Pemasok (Pindah saldo uang muka pemasok). Akun ini juga memuat biaya dibayar dimuka; selisih sebesar biaya dibayar dimuka itu wajar."}]}
+── fase pd1 (2026-11-28T15:39:38.158Z)
+PD1 Finance (finance@) — Kas Kecil › Ajukan dana: Pemegang uang → cari "Slamet" → Slamet Riyadi
+  pilihan Pemegang uang (daftar awal): Saya sendiri · Agus Setiawan · EMP-00006 · Ayu Marketing · EMP-00002 · Budi Santoso · EMP-00001 · Dewi Manager · EMP-00003 · Eko Warehouse · EMP-00004 · Slamet Riyadi · EMP-00005
+  potret 01_form_pd_pemegang_uang_pilihan.jpg
+  cari "Slamet" → opsi: Slamet Riyadi · EMP-00005
+  potret 02_form_pd_pemegang_cari_karyawan.jpg
+  form: Pemegang uang "Slamet Riyadi · EMP-00005", Entitas "Sukacita", total "Rp 750.000"
+  potret 03_form_pd_A_terisi_pemegang_karyawan.jpg
+  [API] POST /cash-advances: HTTP 200 KSC/PD-00001 status draft pemegang {"jenis":"karyawan","id":"emp_14127e339d2f","nama":"Slamet Riyadi"}
+  rincian: Pemegang uang "Slamet Riyadi (karyawan)"; status "Draf"; Ajukan ada, nonaktif false
+  Ajukan (layar): HTTP 200; toast ""; status "Menunggu Atasan"
+  potret 04_pd_A_diajukan.jpg
+  [API] KSC/PD-00001 persetujuan: manager@ → pending_pimpinan; admin@ → pending_finance; admin@ → approved
+  [API] cairkan KSC/PD-00001 (manager@): HTTP 200 kas KSC/CASH-00010 dari Kas Toko KSC, jurnal KSC/JE-00022; disbursed_at 2026-11-28T15:40:24.666542+00:00; lpj_jatuh_tempo tersimpan "2026-12-05" — cair 2026-11-28 + 7 hari = 2026-12-05 (SAMA); rincian: tenggat aman
+  [API] jurnal pencairan: KSC/JE-00022 (posted, cash_transaction) tgl 2026-11-28 [1-1400 D Rp 750.000 / 1-1110 K Rp 750.000]
+  [API] PD A: KSC/PD-00001 Rp 750.000 status disbursed, pemegang Slamet Riyadi (karyawan), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo 2026-12-05 tenggat aman
+── fase pd2 (2026-11-28T15:40:24.735Z)
+PD2 Finance — PD B kedua untuk Slamet Riyadi (masih memegang KSC/PD-00001 yang sudah cair)
+  cari "Slamet" → opsi: Slamet Riyadi · EMP-00005
+  form: Pemegang uang "Slamet Riyadi · EMP-00005", Entitas "Sukacita", total "Rp 250.000"
+  [API] POST /cash-advances: HTTP 200 KSC/PD-00002 status draft pemegang {"jenis":"karyawan","id":"emp_14127e339d2f","nama":"Slamet Riyadi"}
+  rincian PD B: Pemegang "Slamet Riyadi (karyawan)"; Ajukan ada, nonaktif true; aria-describedby "ca-submit-reason"; kalimat: "Slamet Riyadi masih memegang uang muka KSC/PD-00001 (Rp 750.000, LPJ jatuh tempo 5 Desember 2026). Selesaikan LPJ-nya dulu sebelum mengajukan uang muka baru."
+  potret 05_pd_B_ajukan_mati_kalimat_server.jpg
+  [API] GET /cash-advances/ca_40e9402bc18c: bisa_ajukan false, alasan_ajukan "Slamet Riyadi masih memegang uang muka KSC/PD-00001 (Rp 750.000, LPJ jatuh tempo 5 Desember 2026). Selesaikan LPJ-nya dulu sebelum mengajukan uang muka baru."
+  [API] POST /cash-advances/KSC/PD-00002/submit (finance@): HTTP 409 "Slamet Riyadi masih memegang uang muka KSC/PD-00001 (Rp 750.000, LPJ jatuh tempo 5 Desember 2026). Selesaikan LPJ-nya dulu sebelum mengajukan uang muka baru."
+PD2 Finance — PD C untuk Agus Setiawan (karyawan lain; batas per pemegang)
+  cari "Agus" → opsi: Agus Setiawan · EMP-00006
+  form: Pemegang uang "Agus Setiawan · EMP-00006", Entitas "Sukacita", total "Rp 600.000"
+  [API] POST /cash-advances: HTTP 200 KSC/PD-00003 status draft pemegang {"jenis":"karyawan","id":"emp_73bd8e266226","nama":"Agus Setiawan"}
+  rincian PD C: Pemegang "Agus Setiawan (karyawan)"; Ajukan nonaktif false
+  Ajukan PD C (layar): HTTP 200; toast ""; status "Menunggu Atasan"
+  potret 06_pd_C_karyawan_lain_diajukan.jpg
+  [API] KSC/PD-00003 persetujuan: manager@ → pending_pimpinan; admin@ → pending_finance; admin@ → approved
+  [API] cairkan KSC/PD-00003 (manager@): HTTP 200 kas KSC/CASH-00011 dari Kas Toko KSC, jurnal KSC/JE-00023; disbursed_at 2026-11-28T15:41:28.335173+00:00; lpj_jatuh_tempo tersimpan "2026-12-05" — cair 2026-11-28 + 7 hari = 2026-12-05 (SAMA); rincian: tenggat aman
+  [API] jurnal pencairan: KSC/JE-00023 (posted, cash_transaction) tgl 2026-11-28 [1-1400 D Rp 600.000 / 1-1110 K Rp 600.000]
+  [API] PD C: KSC/PD-00003 Rp 600.000 status disbursed, pemegang Agus Setiawan (karyawan), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo 2026-12-05 tenggat aman
+── fase batal (2026-11-28T15:41:28.641Z)
+  [API] PD D KSC/PD-00004 "Saya sendiri" (Sri Mulyani) dibuat & diajukan finance@: HTTP 200 pending_atasan
+  [API] KSC/PD-00004 persetujuan: manager@ → pending_pimpinan; admin@ → pending_finance; admin@ → approved
+  [API] PD D: KSC/PD-00004 Rp 250.000 status approved, pemegang Sri Mulyani (pengguna), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo - tenggat -
+BATAL Finance — Batalkan KSC/PD-00002 (draf, pemegang Slamet Riyadi)
+  rincian KSC/PD-00002: status "Draf"; Batalkan PD ada
+  pop-up: "PD yang dibatalkan tidak bisa diajukan atau dicairkan lagi, dan tidak lagi dihitung sebagai uang muka terbuka Slamet Riyadi."; tombol nonaktif saat kosong true
+  potret 07_batalkan_pd_draf_popup_alasan.jpg
+  [API] POST cancel: HTTP 200 status cancelled dari draft alasan "Bensin sudah dibayar dari PD sebelumnya, pengajuan dobel" oleh Sri Mulyani
+  rincian sesudah: status "Dibatalkan"; baris Dibatalkan "Bensin sudah dibayar dari PD sebelumnya, pengajuan dobel · oleh Sri Mulyani"; toast "KSC/PD-00002 dibatalkan. ×"
+  potret 08_pd_draf_dibatalkan.jpg
+BATAL Finance — Batalkan KSC/PD-00004 (disetujui, belum cair)
+  rincian KSC/PD-00004: status "Disetujui"; Batalkan PD ada
+  pop-up: "PD yang dibatalkan tidak bisa diajukan atau dicairkan lagi, dan tidak lagi dihitung sebagai uang muka terbuka Sri Mulyani."; tombol nonaktif saat kosong true
+  [API] POST cancel: HTTP 200 status cancelled dari approved alasan "Tender ditunda bulan depan, dana belum dibutuhkan" oleh Sri Mulyani
+  rincian sesudah: status "Dibatalkan"; baris Dibatalkan "Tender ditunda bulan depan, dana belum dibutuhkan · oleh Sri Mulyani"; toast "KSC/PD-00004 dibatalkan. ×"
+  potret 09_pd_disetujui_belum_cair_dibatalkan.jpg
+BATAL Finance — KSC/PD-00001 (sudah cair): rincian
+  rincian KSC/PD-00001: status "Dicairkan"; Batalkan PD tidak ada; Tenggat LPJ "05 Des 2026 LPJ jatuh tempo 5 Des"; Pemegang "Slamet Riyadi (karyawan)"
+  potret 10_pd_cair_tanpa_batalkan_tenggat_lpj.jpg
+  [API] POST /cash-advances/KSC/PD-00001/cancel (finance@): HTTP 409 "PD KSC/PD-00001 sudah dicairkan, jadi tidak bisa dibatalkan. Selesaikan lewat LPJ dan kembalikan sisanya."
+  [API] POST /cash-advances/KSC/PD-00001/cancel (manager@, izin tolak): HTTP 409 "PD KSC/PD-00001 sudah dicairkan, jadi tidak bisa dibatalkan. Selesaikan lewat LPJ dan kembalikan sisanya."
+  [API] sesudah batal: KSC/PD-00002 Rp 250.000 status cancelled, pemegang Slamet Riyadi (karyawan), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo - tenggat -; KSC/PD-00004 Rp 250.000 status cancelled, pemegang Sri Mulyani (pengguna), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo - tenggat -
+── fase tenggat (2026-11-28T15:42:09.000Z)
+TENGGAT Mongo — UBAH DATA UJI LANGSUNG: cash_advances KSC/PD-00001 lpj_jatuh_tempo "2026-12-05" → "2026-11-25" (hari ini − 3; hanya supaya lencana lewat tenggat bisa dipotret; data acuan lokal)
+  [API] KSC/PD-00001 Rp 750.000 status disbursed, pemegang Slamet Riyadi (karyawan), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo 2026-11-25 tenggat lewat 3 hari
+  [API] KSC/PD-00003 Rp 600.000 status disbursed, pemegang Agus Setiawan (karyawan), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo 2026-12-05 tenggat aman
+TENGGAT Finance — Kas Kecil › Pengajuan dana: lencana tenggat
+  baris KSC/PD-00001: "KSC/PD-00001 28 Nov 2026 Ongkos bongkar kain retur gudang Jakarta Slamet Riyadi · Gudang Rp 750.000 Dicairkan Belum ada Lewat 3 hari Buka"; lencana "Lewat 3 hari" title "LPJ lewat tenggat 3 hari (jatuh tempo 25 Nov 2026)"
+  baris KSC/PD-00003: "KSC/PD-00003 28 Nov 2026 Konsumsi stock opname gudang Jakarta Agus Setiawan · Gudang Rp 600.000 Dicairkan Belum ada LPJ jatuh tempo 5 Des Buka"; lencana "LPJ jatuh tempo 5 Des" title "LPJ jatuh tempo 05 Des 2026"
+  potret 11_kas_kecil_lencana_tenggat_lpj.jpg
+TENGGAT Finance — Meja Keuangan: kartu LPJ uang muka lewat tenggat
+  kartu: "LPJ uang muka lewat tenggat 1 tertua 3 hari Rp 750.000 Tertua dulu KSC/PD-00001 Slamet Riyadi Lewat tempo lewat 3 hari Rp 750.000 Buka"
+  potret 12_meja_keuangan_lpj_uang_muka_lewat_tenggat.jpg
+  potret 12b_meja_keuangan_layar.jpg
+  [API] GET /finance/desk (finance@): HTTP 200; antrean "LPJ uang muka lewat tenggat" 1 baris: KSC/PD-00001 · Ongkos bongkar kain retur gudang Jakarta · jatuh tempo 25 November 2026 · dibuat Sri Mulyani · Rp 750.000
+TENGGAT API — penjadwal lpj_tenggat_reminder dijalankan sekali (admin@)
+  [API] POST /scheduler/jobs/lpj_tenggat_reminder/run: HTTP 200 status success created 1 "1 pemberitahuan tenggat LPJ"
+  [API] dijalankan lagi (idempoten): HTTP 200 created 0 "0 pemberitahuan tenggat LPJ"
+  [API] notifications lpj_uang_muka_tenggat: [{"entity_id": "ent_ksc", "title": "LPJ uang muka lewat tenggat \u2014 KSC/PD-00001", "body": "LPJ KSC/PD-00001 (Rp 750.000) untuk uang muka yang dipegang Slamet Riyadi lewat tenggat 3 hari (jatuh tempo 25 November 2026). Ajukan LPJ-nya segera di Kas Kecil.", "severity": "warning", "ref": "ca_5f76040175ee:lewat#user_6f16b80b1769"}]
+TENGGAT Finance — lonceng pemberitahuan
+  panel: "LPJ uang muka lewat tenggat — KSC/PD-00001 UNTUK ANDA LPJ KSC/PD-00001 (Rp 750.000) untuk uang muka yang dipegang Slamet Riyadi lewat tenggat 3 hari (jatuh tempo 25 November 2026). Ajukan LPJ-nya segera di Kas Kecil. baru saja · Tenggat LPJ uang muka Kas keluar disetujui — KSC/PKK-00001 UNTUK ANDA Pengajuan kas keluar KSC/PKK-00001 (Rp 1.250.000) disetujui oleh Dewi Manager. Kas KSC/CASH-00008 ter"
+  potret 13_pemberitahuan_lpj_lewat_tenggat.jpg
+── fase pemasok (2026-11-28T15:43:46.634Z)
+PEMASOK API — uang muka pemasok CV Grey Mandiri Majalaya di PT KSC (lewat tagihan dari KSC/PO-00001)
+  [API] POST /vendor-bills KB4-GMM-001 (admin@, 100 yard × Rp 14.000): HTTP 200 VB-00002 status posted grand_total Rp 1.554.000
+  [API] POST /vendor-bills/VB-00002/pay (finance@): Rp 2.054.000 (sisa Rp 1.554.000 + lebih Rp 500.000) → HTTP 200 status paid, financials {"grand_total":1554000,"amount_paid":1554000,"outstanding":0,"payment_status":"paid"}, keputusan ap_advance KSC/SLB-00001, peringatan ""
+  [API] kas uang muka KSC/CASH-00013 Rp 500.000; jurnal KSC/JE-00026 (posted, cash_transaction) tgl 2026-11-28 [1-1400 D Rp 500.000 / 1-1100 K Rp 500.000] (PT belum pindah → 1-1400)
+  [API] saldo: 1-1400 Rp 1.350.000 → Rp 1.850.000, 1-1410 Rp 0
+  [API] POST /vendor-bills KB4-GMM-002 (admin@, 50 yard × Rp 14.000): HTTP 200 VB-00003 status posted grand_total Rp 777.000
+  [API] POST /contra-bons (finance@, VB-00003): HTTP 200 KSC/CB-00001 status draft
+  [API] potongan uang muka yang ditawarkan kontrabon: [{"kind":"supplier_advance","ref_id":"cash_883466028b0917882f289174a","ref_number":"KSC/CASH-00013","label":"Uang muka KSC/CASH-00013","date":"2026-11-28T15:43:48.329093+00:00","amount":500000,"total_amount":500000,"reason":"Kelebihan bayar VB-00002 — CV Grey Mandiri Majalaya menjadi uang muka"}]
+  [API] POST /contra-bons/KSC/CB-00001/deductions supplier_advance Rp 200.000 dari KSC/CASH-00013: HTTP 200 potongan 1, net Rp 577.000, status draft
+  [API] pratinjau: baris CV Grey Mandiri Majalaya kas Rp 500.000 dipotong Rp 0 kasus Rp 0 refund Rp 0 sisa Rp 500.000; total Rp 500.000; penahan ["Kontrabon KSC/CB-00001 (CV Grey Mandiri Majalaya) memuat potongan uang muka pemasok Rp 200.000 yang belum dibayar. Bayar atau batalkan kontrabonnya dulu."]; bisa_siapkan false
+── fase umt1 (2026-11-28T15:43:51.051Z)
+UMT1 Finance — Kas Kecil › chip Uang muka terbuka
+  chip: "Pengajuan dana Dana tetap Uang muka terbuka"; mode "Sukacita belum memisah uang muka pemasok — akun 1-1400 memuat uang muka karyawan dan pemasok."
+  akun: "AKUN SALDO BUKU DAFTAR UANG MUKA TERBUKA SELISIH 1-1400 · Uang Muka & Biaya Dibayar Dimuka uang muka karyawan + uang muka pemasok Akun ini masih memuat uang muka pemasok sampai PT ini memindah saldonya ke akun Uang Muka Pemasok (Pindah saldo uang muka pemasok). Akun ini juga memuat biaya dibayar dimuka; selisih sebesar biaya dibayar dimuka itu wajar. Rp 1.850.000 Rp 1.850.000 —"
+  karyawan: "Uang muka karyawan akun 1-1400 PEMEGANG PD KEPERLUAN DICAIRKAN SUDAH DI-LPJ SISA DI TANGAN TENGGAT LPJ Agus Setiawan KSC/PD-00003 Konsumsi stock opname gudang Jakarta Rp 600.000 — Rp 600.000 LPJ jatuh tempo 5 Des Slamet Riyadi KSC/PD-00001 Ongkos bongkar kain retur gudang Jakarta Rp 750.000 — Rp 750.000 Lewat 3 hari Jumlah (2 PD, 2 pemegang) Rp 1.350.000"
+  pemasok: "Uang muka pemasok akun 1-1400 PEMASOK LEBIH BAYAR (KAS) DIPOTONG KONTRABON DARI KASUS DIKEMBALIKAN PEMASOK SISA UANG MUKA CV Grey Mandiri Majalaya Rp 500.000 — — — Rp 500.000 Jumlah (1 pemasok) Rp 500.000"
+  potret 14_uang_muka_terbuka_sebelum_pindah.jpg
+  [API] GET /uang-muka/terbuka: akun [{"akun":"1-1400","saldo":1850000,"daftar":1850000,"selisih":0,"ket":"Akun ini masih memuat uang muka pemasok sampai PT ini memindah saldonya ke akun Uang Muka Pemasok (Pindah saldo uang muka pemasok). Akun ini juga memuat biaya dibayar dimuka; selisih sebesar biaya dibayar dimuka itu wajar."}]
+── fase pum1 (2026-11-28T15:44:07.987Z)
+PUM1 Finance — Kas & Bank › Pindah saldo uang muka pemasok (KSC)
+  mode "Sukacita belum memisah uang muka pemasok · akan dipindah Rp 500.000"; alasan Siapkan mati "Belum bisa disiapkan: 1 hal harus diselesaikan dulu — rinciannya di bawah."; Siapkan nonaktif true
+  penahan: "Pindah saldo belum bisa disiapkan sampai hal berikut selesai: Kontrabon KSC/CB-00001 (CV Grey Mandiri Majalaya) memuat potongan uang muka pemasok Rp 200.000 yang belum dibayar. Bayar atau batalkan kontrabonnya dulu. Buka Kontrabon"
+  pemasok: "Uang muka pemasok yang dipindah PEMASOK LEBIH BAYAR (KAS) DIPOTONG KONTRABON DARI KASUS DIKEMBALIKAN PEMASOK SISA UANG MUKA CV Grey Mandiri Majalaya Rp 500.000 — — — Rp 500.000 Jumlah (1 pemasok) Rp 500.000"
+  potret 15_pindah_saldo_pratinjau_penahan_kontrabon.jpg
+  [API] POST /contra-bons/KSC/CB-00001/cancel (finance@): HTTP 200 cancelled
+  mode "Sukacita belum memisah uang muka pemasok · akan dipindah Rp 500.000"; Siapkan nonaktif false; penahan tidak ada
+  pemasok: "Uang muka pemasok yang dipindah PEMASOK LEBIH BAYAR (KAS) DIPOTONG KONTRABON DARI KASUS DIKEMBALIKAN PEMASOK SISA UANG MUKA CV Grey Mandiri Majalaya Rp 500.000 — — — Rp 500.000 Jumlah (1 pemasok) Rp 500.000"
+  akun: "Akun uang muka AKUN SALDO SEKARANG SESUDAH DISETUJUI 1-1400 · Uang muka karyawan + pemasok Rp 1.850.000 Rp 1.350.000 1-1410 · Uang muka pemasok Rp 0 Rp 500.000 Akun 1-1400 juga memuat uang muka karyawan dan biaya dibayar dimuka — yang dipindah hanya uang muka pemasok."
+  jurnal: "Jurnal yang akan dibuat AKUN DEBIT KREDIT 1-1410 Rp 500.000 1-1400 Rp 500.000"
+  peringatan: ""
+  potret 16_pindah_saldo_pratinjau_siap.jpg
+  [API] pratinjau: total Rp 500.000, saldo 1-1400 Rp 1.850.000, PD terbuka Rp 1.350.000, akun 1-1400 → 1-1410, rencana jurnal [{"account_code":"1-1410","debit":500000,"credit":0},{"account_code":"1-1400","debit":0,"credit":500000}], sidik e339b5ec3284d341c569f912, peringatan [], bisa_siapkan true
+  konfirmasi Siapkan: "Uang muka pemasok Rp 500.000 di Sukacita (1 pemasok) akan dipindah dari akun 1-1400 ke akun 1-1410. Usulan ini baru berlaku sesudah disetujui orang lain; angkanya dihitung ulang saat disetujui dan jurnalnya bertanggal hari persetujuan."
+  potret 17_siapkan_konfirmasi.jpg
+  [API] POST siapkan: HTTP 200 pum_ent_ksc_001 status menunggu total Rp 500.000 sidik e339b5ec3284d341c569f912 disiapkan_oleh Sri Mulyani
+  baris usulan: "Pindah saldo uang muka pemasok Sukacita Menunggu persetujuan Sri Mulyani 28 Nov 2026, 22.44 WIB — Rp 500.000 — Setujui Tolak Pindah saldo uang muka pemasok ke akun sendiri harus diputuskan orang lain: Anda yang mengajukannya. Minta rekan yang berwenang. Admin dapat mengubah aturan ini di Pengaturan › Persetujuan › Kontrol dua orang."
+  Setujui nonaktif true; kalimat "Pindah saldo uang muka pemasok ke akun sendiri harus diputuskan orang lain: Anda yang mengajukannya. Minta rekan yang berwenang. Admin dapat mengubah aturan ini di Pengaturan › Persetujuan › Kontrol dua orang."; Siapkan nonaktif true "Usulan pindah saldo uang muka pemasok Sukacita yang disiapkan Sri Mulyani masih menunggu persetujuan. Setujui atau tolak dulu."
+  potret 18_usulan_menunggu_setujui_mati_penyiap.jpg
+  [API] usulan.kontrol untuk finance@: {"dua_orang":true,"sendiri":true,"admin_sendiri":false,"ditolak":true,"pesan":"Pindah saldo uang muka pemasok ke akun sendiri harus diputuskan orang lain: Anda yang mengajukannya. Minta rekan yang berwenang. Admin dapat mengubah aturan ini di Pengaturan › Persetujuan › Kontrol dua orang."}
+  [API] POST setujui oleh penyiap (finance@): HTTP 403 "Pindah saldo uang muka pemasok ke akun sendiri harus diputuskan orang lain: Anda yang mengajukannya. Minta rekan yang berwenang. Admin dapat mengubah aturan ini di Pengaturan › Persetujuan › Kontrol dua orang."
+── fase inbox (2026-11-28T15:44:41.457Z)
+INBOX Penyetuju (manager@) — Persetujuan › Pusat Persetujuan
+  antrean: "Pindah saldo uang muka pemasok menunggu persetujuan 1", title "Buka Pindah saldo uang muka pemasok menunggu persetujuan"
+  potret 19_pusat_persetujuan_antrean_pindah_saldo.jpg
+  klik antrean → /?view=uang-muka-pemasok&entity=ent_ksc
+  [API] GET /approvals/backlog: HTTP 200 "Pindah saldo uang muka pemasok menunggu persetujuan" 1 view uang-muka-pemasok
+── fase pum2 (2026-11-28T15:45:03.619Z)
+PUM2 Penyetuju (manager@) — Setujui Pindah saldo uang muka pemasok Sukacita
+  Setujui aktif true; kalimat ""
+  pop-up: "Rp 500.000 uang muka pemasok Sukacita dipindah dari akun 1-1400 ke akun 1-1410 (saat disiapkan Rp 500.000). Jurnalnya bertanggal hari ini; sesudah disetujui semua uang muka pemasok Sukacita memakai akun 1-1410 dan langkah ini tidak bisa diulang."; tombol nonaktif false
+  potret 20_setujui_popup_hitung_ulang.jpg
+  [API] POST setujui (manager@): HTTP 200 status disetujui total_dipindah Rp 500.000 disetujui_oleh Dewi Manager; jurnal je_85d04319f9fa KSC/JE-00028
+  [API] jurnal reklas: KSC/JE-00028 (posted, pindah_uang_muka_pemasok) tgl 2026-11-28 [1-1410 D Rp 500.000 / 1-1400 K Rp 500.000]
+  [API] saldo: 1-1400 Rp 1.850.000 → Rp 1.350.000, 1-1410 Rp 0 → Rp 500.000
+  [API] pratinjau sesudah: aktif true sejak 2026-11-28T15:45:27.167113+00:00; saldo akun pemasok Rp 500.000 = buku pembantu Rp 500.000; bisa_siapkan false "Sukacita sudah memakai akun uang muka pemasok sendiri sejak 2026-11-28. Pindah saldo hanya sekali per PT."; penanda [{"scope": "__uang_muka_pemasok_per_pt__", "ent_ksc": {"sejak": "2026-11-28T15:45:27.167113+00:00", "oleh": "Dewi Manager"}}]
+  layar: mode "Sukacita memakai akun uang muka pemasok 1-1410 sejak 28 Nov 2026 · dipindah Rp 500.000 (jurnal KSC/JE-00028)"; pemeriksa "Cocok Saldo akun 1-1410 sama dengan buku pembantu uang muka pemasok (Rp 500.000).Saldo akun 1-1410 sama dengan buku pembantu uang muka pemasok (Rp 500.000)."; usulan "Pindah saldo uang muka pemasok Sukacita Disetujui Sri Mulyani 28 Nov 2026, 22.44 WIB Dewi Manager 28 Nov 2026, 22.45 WIB Rp 500.000 KSC/JE-00028"
+  potret 21_pindah_saldo_disetujui_pt_pindah.jpg
+── fase pum2b (2026-11-28T15:45:33.794Z)
+PUM2b Penyetuju (manager@) — potret ulang layar Pindah saldo sesudah disetujui (potret 21 pertama tergulir)
+  layar: mode "Sukacita memakai akun uang muka pemasok 1-1410 sejak 28 Nov 2026 · dipindah Rp 500.000 (jurnal KSC/JE-00028)"; pemeriksa "Cocok Saldo akun 1-1410 sama dengan buku pembantu uang muka pemasok (Rp 500.000)."
+  potret 21_pindah_saldo_disetujui_pt_pindah.jpg
+── fase sesudah (2026-11-28T15:45:49.972Z)
+SESUDAH API — uang muka pemasok baru sesudah PT pindah
+  [API] POST /vendor-bills/VB-00003/pay (finance@): Rp 877.000 (sisa Rp 777.000 + lebih Rp 100.000) → HTTP 200 status paid, financials {"grand_total":777000,"amount_paid":777000,"outstanding":0,"payment_status":"paid"}, keputusan ap_advance KSC/SLB-00002, peringatan ""
+  [API] kas uang muka KSC/CASH-00015 Rp 100.000; jurnal KSC/JE-00030 (posted, cash_transaction) tgl 2026-11-28 [1-1410 D Rp 100.000 / 1-1100 K Rp 100.000]
+  [API] saldo: 1-1400 Rp 1.350.000 → Rp 1.350.000, 1-1410 Rp 500.000 → Rp 600.000
+UMT2 Finance — Kas Kecil › chip Uang muka terbuka
+  chip: "Pengajuan dana Dana tetap Uang muka terbuka"; mode "Sukacita memakai akun uang muka pemasok 1-1410 sejak 28 Nov 2026."
+  akun: "AKUN SALDO BUKU DAFTAR UANG MUKA TERBUKA SELISIH 1-1400 · Uang Muka & Biaya Dibayar Dimuka uang muka karyawan Akun ini juga memuat biaya dibayar dimuka; selisih sebesar biaya dibayar dimuka itu wajar. Rp 1.350.000 Rp 1.350.000 — 1-1410 · Uang Muka Pemasok uang muka pemasok Rp 600.000 Rp 600.000 —"
+  karyawan: "Uang muka karyawan akun 1-1400 PEMEGANG PD KEPERLUAN DICAIRKAN SUDAH DI-LPJ SISA DI TANGAN TENGGAT LPJ Agus Setiawan KSC/PD-00003 Konsumsi stock opname gudang Jakarta Rp 600.000 — Rp 600.000 LPJ jatuh tempo 5 Des Slamet Riyadi KSC/PD-00001 Ongkos bongkar kain retur gudang Jakarta Rp 750.000 — Rp 750.000 Lewat 3 hari Jumlah (2 PD, 2 pemegang) Rp 1.350.000"
+  pemasok: "Uang muka pemasok akun 1-1410 PEMASOK LEBIH BAYAR (KAS) DIPOTONG KONTRABON DARI KASUS DIKEMBALIKAN PEMASOK SISA UANG MUKA CV Grey Mandiri Majalaya Rp 600.000 — — — Rp 600.000 Jumlah (1 pemasok) Rp 600.000"
+  potret 22_uang_muka_terbuka_sesudah_pindah.jpg
+  [API] GET /uang-muka/terbuka: akun [{"akun":"1-1400","saldo":1350000,"daftar":1350000,"selisih":0,"ket":"Akun ini juga memuat biaya dibayar dimuka; selisih sebesar biaya dibayar dimuka itu wajar."},{"akun":"1-1410","saldo":600000,"daftar":600000,"selisih":0,"ket":""}]
+── fase tutup (2026-11-28T15:46:08.741Z)
+TUTUP Manajer (manager@) — Tutup Buku › Pratinjau → daftar periksa
+  butir: "Perlu Dilihat Saldo akun uang muka sama dengan daftar uang muka terbuka Perlu dilihat: 1 PD lewat tenggat LPJ. 1-1400 Uang Muka & Biaya Dibayar Dimuka: buku Rp 1.350.000 · daftar Rp 1.350.000 · selisih Rp 0 — 1-1410 Uang Muka Pemasok: buku Rp 600.000 · daftar Rp 600.000 · selisih Rp 0 (keadaan hari ini). 1 PD lewat tenggat LPJ: KSC/PD-00001 — ingatkan pemegangnya (Meja Keuangan › LPJ uang muka lewat tenggat). 1 masalah Buka"; status "Perlu Dilihat"; nilai "1 masalah"
+  potret 23_tutup_buku_butir_uang_muka_cocok.jpg
+  [API] GET /finance/closing/checklist 2026-11: HTTP 200 uang_muka_cocok status warning value 1 masalah {"akun_berselisih":0,"pd_lewat_tenggat":1} pd_lewat {"jumlah":1,"nomor":["KSC/PD-00001"]} detail "Perlu dilihat: 1 PD lewat tenggat LPJ. 1-1400 Uang Muka & Biaya Dibayar Dimuka: buku Rp 1.350.000 · daftar Rp 1.350.000 · selisih Rp 0 — 1-1410 Uang Muka Pemasok: buku Rp 600.000 · daftar Rp 600.000 · selisih Rp 0 (keadaan hari ini). 1 PD lewat tenggat LPJ: KSC/PD-00001 — ingatkan pemegangnya (Meja Keuangan › LPJ uang muka lewat tenggat)."
+── fase cek (2026-11-28T15:46:27.276Z)
+CEK — ringkasan akhir PT KSC
+  awal:  1-1400 Rp 0, 1-1410 Rp 0, 1-1110 Rp 33.150.000, 1-1100 Rp 877.373.077,5, 2-1100 Rp 0
+  akhir: 1-1400 Rp 1.350.000, 1-1410 Rp 600.000, 1-1110 Rp 31.800.000, 1-1100 Rp 874.442.077,5, 2-1100 Rp 0
+  KSC/PD-00001 Rp 750.000 status disbursed, pemegang Slamet Riyadi (karyawan), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo 2026-11-25 tenggat lewat 3 hari
+  KSC/PD-00002 Rp 250.000 status cancelled, pemegang Slamet Riyadi (karyawan), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo - tenggat -
+  KSC/PD-00003 Rp 600.000 status disbursed, pemegang Agus Setiawan (karyawan), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo 2026-12-05 tenggat aman
+  KSC/PD-00004 Rp 250.000 status cancelled, pemegang Sri Mulyani (pengguna), bisa_ajukan false ("Hanya PD draft/ditolak yang bisa diajukan"), lpj_jatuh_tempo - tenggat -
+  uang muka terbuka: {"entity_id":"ent_ksc","pt":"Sukacita","pemasok_pindah":true,"aktif_sejak":"2026-11-28T15:45:27.167113+00:00","karyawan":{"pemegang":[{"pemegang":{"jenis":"karyawan","id":"emp_73bd8e266226","nama":"Agus Setiawan"},"pd":[{"id":"ca_95b93dce42dc","number":"KSC/PD-00003","kegiatan":"Konsumsi stock opname gudang Jakarta","status":"disbursed","pemegang":{"jenis":"karyawan","id":"emp_73bd8e266226","nama":"Agus Setiawan"},"dicairkan":600000,"dipertanggungjawabkan":0,"sisa":600000,"lpj_number":"","lpj_jatuh_tempo":"2026-12-05","tenggat_status":"aman","tenggat_hari_lewat":0}],"total":600000},{"pemegang":{"jenis":"karyawan","id":"emp_14127e339d2f","nama":"Slamet Riyadi"},"pd":[{"id":"ca_5f76040175ee","number":"KSC/PD-00001","kegiatan":"Ongkos bongkar kain retur gudang Jakarta","status":"disbursed","pemegang":{"jenis":"karyawan","id":"emp_14127e339d2f","nama":"Slamet Riyadi"},"dicairkan":750000,"dip

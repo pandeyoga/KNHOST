@@ -1,0 +1,53 @@
+{
+  "saldo_awal": {
+    "1-1400": 0,
+    "1-1410": 0,
+    "1-1110": 33150000,
+    "1-1100": 877373077.5,
+    "2-1100": 0
+  },
+  "A": {
+    "id": "ca_5f76040175ee",
+    "number": "KSC/PD-00001"
+  },
+  "B": {
+    "id": "ca_40e9402bc18c",
+    "number": "KSC/PD-00002"
+  },
+  "C": {
+    "id": "ca_95b93dce42dc",
+    "number": "KSC/PD-00003"
+  },
+  "D": {
+    "id": "ca_5d85da86da96",
+    "number": "KSC/PD-00004"
+  },
+  "vb1": {
+    "id": "vbill_07ef6624408f",
+    "bill_number": "VB-00002",
+    "status": "posted",
+    "grand_total": 1554000
+  },
+  "vb2": {
+    "id": "vbill_aaedf672acce",
+    "bill_number": "VB-00003",
+    "status": "posted",
+    "grand_total": 777000
+  },
+  "adv1": {
+    "id": "cash_883466028b0917882f289174a",
+    "number": "KSC/CASH-00013"
+  },
+  "cb": {
+    "id": "cbn_44d322f7cf26",
+    "number": "KSC/CB-00001"
+  },
+  "usulan": {
+    "id": "pum_ent_ksc_001",
+    "label": "Pindah saldo uang muka pemasok Sukacita"
+  },
+  "adv2": {
+    "id": "cash_ba0b50756df686425b2d028aa",
+    "number": "KSC/CASH-00015"
+  }
+}
