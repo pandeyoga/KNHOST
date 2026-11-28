@@ -487,7 +487,8 @@ async def test_KB4_2_U6_batalkan_pd(klien, db, akun, sesi, peran_tanpa_acuan, ke
                          json={"alasan": "tidak jadi pakai"})
     assert r.status_code == 409, r.text
     assert r.json()["detail"] == (f"PD {coba['number']} sudah punya kas pencairan KK-KB42-1, jadi tidak bisa "
-                                  "dibatalkan. Ulangi pencairannya, lalu selesaikan lewat LPJ."), r.text
+                                  "dibatalkan. Cairkan ulang PD ini untuk menuntaskan pencairannya, lalu selesaikan lewat "
+                                  "LPJ."), r.text
     # PD yang dibatalkan tidak dihitung terbuka
     baru = await _draf(klien, h, 100_000)
     assert (await _ajukan(klien, h, baru["id"])).status_code == 200
@@ -880,8 +881,8 @@ async def test_KB4_2_U15_batal_ditolak_bila_pernah_dicoba_cair(klien, db, akun, 
         "cash_txn_id": "ctx_kb42_hilang", "at": now_iso(), "by": "Uji"}}})
     r = await klien.post(f"/api/cash-advances/{pd['id']}/cancel", headers=h_tolak, json={"alasan": "tidak jadi pakai"})
     assert r.status_code == 409, r.text
-    assert r.json()["detail"] == (f"PD {pd['number']} sudah pernah dicoba dicairkan, jadi tidak bisa dibatalkan. Ulangi "
-                                  "pencairannya, lalu selesaikan lewat LPJ."), r.text
+    assert r.json()["detail"] == (f"PD {pd['number']} sudah pernah dicoba dicairkan, jadi tidak bisa dibatalkan. Cairkan "
+                                  "ulang PD ini untuk menuntaskan pencairannya, lalu selesaikan lewat LPJ."), r.text
     assert (await db.cash_advances.find_one({"id": pd["id"]}))["status"] == "approved"
 
 
@@ -955,3 +956,151 @@ def test_KB4_2_U19_daftar_karyawan_keluar_publik():
     from services import cash_advance_service as svc
     from services import cash_count_service as ccs
     assert "resigned" in ccs.KARYAWAN_KELUAR and svc.KARYAWAN_KELUAR is ccs.KARYAWAN_KELUAR
+
+
+# ═══ Gelombang perbaikan akhir (tinjauan akhir cabang, `final-review.md`) ═══════════════════════════════════════════
+KALIMAT_CAIR_ULANG = "Cairkan ulang PD ini untuk menuntaskan pencairannya, lalu selesaikan lewat LPJ."
+
+
+async def _cair_gagal(klien, db, kepala, paksa_jurnal_gagal, pd: dict) -> dict:
+    """ALUR: cairkan dengan jurnal kas dipaksa gagal → kas tercatat, PD tetap `approved` ber-`disbursement_attempt`.
+    → dokumen kas percobaan itu."""
+    async with paksa_jurnal_gagal("sisip", entity_id=pd["entity_id"], source_type="cash_transaction"):
+        r = await _cair(klien, kepala, pd["id"], pd["entity_id"])
+    assert r.status_code == 409 and "tercatat tetapi jurnal gagal" in r.json()["detail"], r.text
+    d = await db.cash_advances.find_one({"id": pd["id"]}, {"_id": 0})
+    assert d["status"] == "approved" and d["disbursement_attempt"]["cash_txn_id"], d
+    return await db.cash_transactions.find_one({"ref_type": "cash_advance", "ref_id": pd["id"]}, {"_id": 0})
+
+
+# ── Important 1 — kas sudah keluar (percobaan cair, jurnal gagal): cair ulang melewati C7; Batalkan → cair ulang ─────
+async def test_KB4_2_A1_cair_ulang_lolos_walau_karyawan_sudah_keluar(klien, db, akun, sesi, peran_tanpa_acuan,
+                                                                     kepala_admin, paksa_jurnal_gagal, siap):
+    k = await _karyawan(db, f"Rudi Karyawan {next(_urut)}")
+    pd = await _sisip(db, status="approved", nilai=85_000,
+                      pemegang={"jenis": "karyawan", "id": k["id"], "nama": k["name"]})
+    kas = await _cair_gagal(klien, db, kepala_admin, paksa_jurnal_gagal, pd)
+    await db.hr_employees.update_one({"id": k["id"]}, {"$set": {"status": "resigned"}})   # keluar sesudah kas keluar
+    # Batalkan tetap ditolak — kalimatnya menyuruh cairkan ulang (tidak saling lempar dengan kalimat cairkan)
+    _, h_tolak = await _orang(akun, sesi, peran_tanpa_acuan, "penolak")
+    r = await klien.post(f"/api/cash-advances/{pd['id']}/cancel", headers=h_tolak, json={"alasan": "tidak jadi pakai"})
+    assert r.status_code == 409 and r.json()["detail"] == (
+        f"PD {pd['number']} sudah punya kas pencairan {kas['number']}, jadi tidak bisa dibatalkan. "
+        f"{KALIMAT_CAIR_ULANG}"), r.text
+    # Cair ulang: uangnya sudah keluar → aktif/batas tidak diperiksa ulang; kas sama, satu jurnal, tenggat dipotret
+    r = await _cair(klien, kepala_admin, pd["id"])
+    assert r.status_code == 200 and r.json()["status"] == "disbursed", r.text
+    assert r.json()["lpj_jatuh_tempo"] == _tgl(7), r.json()
+    assert await db.cash_transactions.count_documents({"ref_type": "cash_advance", "ref_id": pd["id"]}) == 1
+    assert await db.journal_entries.count_documents({"source_type": "cash_transaction", "source_id": kas["id"],
+                                                     "status": {"$ne": "void"}}) == 1
+    assert await db.cash_advance_locks.count_documents({}) == 0
+
+
+async def test_KB4_2_A2_pd_gagal_cair_dihitung_uang_dipegang(klien, db, akun, sesi, peran_tanpa_acuan, kepala_admin,
+                                                             paksa_jurnal_gagal, siap):
+    u, h = await _orang(akun, sesi, peran_tanpa_acuan, "staf")
+    saya = {"id": u["id"], "name": u["name"]}
+    pd1 = await _sisip(db, status="approved", nilai=90_000, pembuat=saya)
+    pd2 = await _sisip(db, status="approved", nilai=40_000, pembuat=saya)   # keadaan lama: dua PD disetujui
+    await _cair_gagal(klien, db, kepala_admin, paksa_jurnal_gagal, pd1)
+    rincian, suruhan = "Rp 90.000, kas sudah keluar, pencairan belum tuntas", "Cairkan ulang PD itu dulu"
+    # Kas PD1 sudah di tangan pemegang → PD2 tidak bisa dicairkan; PD baru tidak bisa diajukan
+    r = await _cair(klien, kepala_admin, pd2["id"])
+    assert r.status_code == 409 and r.json()["detail"] == _tertahan(
+        u["name"], pd1, rincian, suruhan, akhir=f"sebelum {pd2['number']} dicairkan."), r.text
+    assert not await db.cash_transactions.find_one({"ref_type": "cash_advance", "ref_id": pd2["id"]})
+    r = await _ajukan(klien, h, (await _draf(klien, h, 30_000))["id"])
+    assert r.status_code == 409 and r.json()["detail"] == _tertahan("Anda", pd1, rincian, suruhan, lain=1), r.text
+    # Keadaan lama: PD2 sudah cair lebih dulu (FIXTURE) — cair ulang PD1 tetap lolos (menuntaskan yang sudah keluar)
+    await db.cash_advances.update_one({"id": pd2["id"]}, {"$set": {"status": "disbursed", "lpj_jatuh_tempo": _tgl(5)}})
+    r = await _cair(klien, kepala_admin, pd1["id"])
+    assert r.status_code == 200 and r.json()["status"] == "disbursed", r.text
+
+
+# ── M1 — kunci ajukan: pemegang yang berganti antara bacaan pertama dan kunci → 409 (tidak diperiksa di kunci lain) ──
+async def test_KB4_2_A3_ajukan_pemegang_berganti_sebelum_kunci(klien, db, akun, sesi, peran_tanpa_acuan, monkeypatch,
+                                                               siap):
+    from fastapi import HTTPException
+    from schemas_cash_advance import CashAdvanceUpdate, PemegangIn
+    from services import cash_advance_service as svc
+    f, h = await _orang(akun, sesi, peran_tanpa_acuan, "finance")
+    k = await _karyawan(db, f"Lina Karyawan {next(_urut)}")
+    draf = await _draf(klien, h, 55_000)
+    ganti = CashAdvanceUpdate(pemegang=PemegangIn(jenis="karyawan", id=k["id"]))
+    asli, sela = svc._tolak_bila_tertahan, {}
+
+    async def _periksa(pd, *a, **kw):
+        await asli(pd, *a, **kw)
+        if not sela:   # sesudah PERIKSA pertama, sebelum kunci diambil: pemegang diganti
+            sela["ubah"] = await svc.update_cash_advance(draf["id"], ganti, _ctx(f), f)
+    monkeypatch.setattr(svc, "_tolak_bila_tertahan", _periksa)
+    with pytest.raises(HTTPException) as e:
+        await svc.submit_cash_advance(draf["id"], _ctx(f), f)
+    assert (e.value.status_code, e.value.detail) == (409, f"PD {draf['number']} berubah saat diajukan. Muat ulang."), \
+        e.value.detail
+    d = await db.cash_advances.find_one({"id": draf["id"]}, {"_id": 0})
+    assert (d["status"], d["pemegang"]["id"]) == ("draft", k["id"]), d
+    assert await db.cash_advance_locks.count_documents({}) == 0
+
+
+# ── M2 — klaim ajukan bersyarat isi yang dibaca: nominal diubah bersamaan → 409 (jenjang tidak dari nominal lama) ────
+async def test_KB4_2_A4_ajukan_nominal_berubah_bersamaan(klien, db, akun, sesi, peran_tanpa_acuan, monkeypatch, siap):
+    from fastapi import HTTPException
+    from schemas_cash_advance import CashAdvanceLine, CashAdvanceUpdate
+    from services import cash_advance_service as svc
+    f, h = await _orang(akun, sesi, peran_tanpa_acuan, "finance")
+    draf = await _draf(klien, h, 60_000)
+    besar = CashAdvanceUpdate(lines=[CashAdvanceLine(description="uang muka", qty=1, unit_price=9_000_000)])
+    asli, sela = svc._next_status, {}
+
+    async def _jenjang(doc, *a, **kw):
+        hasil = await asli(doc, *a, **kw)
+        if not sela:   # jenjang sudah dihitung dari nominal yang dibaca; nominal diubah sebelum klaim
+            sela["ubah"] = await svc.update_cash_advance(draf["id"], besar, _ctx(f), f)
+        return hasil
+    monkeypatch.setattr(svc, "_next_status", _jenjang)
+    with pytest.raises(HTTPException) as e:
+        await svc.submit_cash_advance(draf["id"], _ctx(f), f)
+    assert (e.value.status_code, e.value.detail) == (409, f"PD {draf['number']} berubah saat diajukan. Muat ulang."), \
+        e.value.detail
+    d = await db.cash_advances.find_one({"id": draf["id"]}, {"_id": 0})
+    assert (d["status"], d["total_amount"]) == ("draft", 9_000_000), d
+
+
+# ── M8 — PD penahan di PT lain yang belum cair: kalimat "pengajuan", bukan "Selesaikan LPJ-nya" ─────────────────────
+async def test_KB4_2_A5_pt_lain_belum_cair_disebut_pengajuan(klien, db, akun, sesi, peran_tanpa_acuan, siap):
+    u, h = await _orang(akun, sesi, peran_tanpa_acuan, "staf")
+    await _sisip(db, status="pending_finance", pembuat={"id": u["id"], "name": u["name"]}, entity=KANDA)
+    draf = await _draf(klien, h, 45_000)
+    pesan = ("Anda masih punya pengajuan uang muka di PT lain yang belum selesai. Selesaikan atau batalkan pengajuan "
+             "itu dulu sebelum mengajukan uang muka baru.")
+    d = (await klien.get(f"/api/cash-advances/{draf['id']}", headers=h)).json()
+    assert (d["bisa_ajukan"], d["alasan_ajukan"]) == (False, pesan), d
+    r = await _ajukan(klien, h, draf["id"])
+    assert r.status_code == 409 and r.json()["detail"] == pesan, r.text
+
+
+# ── M14 — pengingat LPJ juga ke akun login karyawan pemegang (selain pembuat; tanpa ganda) ──────────────────────────
+async def test_KB4_2_A6_pengingat_ke_pemegang_tertaut(klien, db, akun, sesi, peran_tanpa_acuan, siap):
+    from services import cash_advance_service as svc
+    f, _ = await _orang(akun, sesi, peran_tanpa_acuan, "finance")
+    s, _ = await _orang(akun, sesi, peran_tanpa_acuan, "staf")
+    ks = await _karyawan(db, f"Sari Karyawan {next(_urut)}", user_id=s["id"])   # taut dari master HR (tanpa potret)
+    pd = await _sisip(db, status="disbursed", nilai=70_000, pembuat={"id": f["id"], "name": f["name"]},
+                      jatuh_tempo=_tgl(1), pemegang={"jenis": "karyawan", "id": ks["id"], "nama": ks["name"]})
+    sendiri = await _sisip(db, status="disbursed", nilai=20_000, pembuat={"id": s["id"], "name": s["name"]},
+                           jatuh_tempo=_tgl(1))
+    for _ in range(2):
+        await svc.job_lpj_tenggat_reminder()
+    rows = await db.notifications.find({"type": "lpj_uang_muka_tenggat",
+                                        "ref": {"$regex": f"^({pd['id']}|{sendiri['id']}):"}}, {"_id": 0}).to_list(20)
+    per = {n["ref"]: n for n in rows}
+    assert set(per) == {f"{pd['id']}:h-1#{f['id']}", f"{pd['id']}:h-1#{s['id']}", f"{sendiri['id']}:h-1#{s['id']}"}, \
+        list(per)
+    jt = tanggal_panjang(_tgl(1))
+    assert per[f"{pd['id']}:h-1#{f['id']}"]["body"] == (
+        f"LPJ {pd['number']} (Rp 70.000) untuk uang muka yang dipegang {ks['name']} jatuh tempo besok, {jt}. Ajukan "
+        "LPJ-nya di Kas Kecil.")
+    assert per[f"{pd['id']}:h-1#{s['id']}"]["body"] == (
+        f"LPJ {pd['number']} (Rp 70.000) untuk uang muka Anda jatuh tempo besok, {jt}. Ajukan LPJ-nya di Kas Kecil.")

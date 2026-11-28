@@ -23,8 +23,11 @@ Kas & Bank 4 (C7) — `docs/superpowers/specs/2026-11-28-kas-bank-4-uang-muka-de
   Karyawan yang tertaut akun login (`hr_employees.user_id`) dihitung sebagai pengguna itu (`kunci_kanonik`).
 - **Batas PD terbuka** per pemegang (`kas.pd_terbuka_maks` PT dokumen, 0 = tanpa batas; pengguna dihitung lintas PT):
   diperiksa saat **ajukan** (PD lain diajukan s.d. belum tuntas) dan saat **cairkan** (PD lain yang dipegang: cair belum
-  tuntas, atau `settled` dengan sisa masih di tangan) di dalam kunci per pemegang (`cash_advance_locks`).
-- **Batalkan PD** belum cair (draf/ditolak/dalam persetujuan/disetujui) → `cancelled`, oleh pembuat atau `cash_advance.reject`.
+  tuntas, `settled` dengan sisa masih di tangan, atau disetujui yang kasnya sudah keluar tetapi jurnalnya gagal) di dalam
+  kunci per pemegang (`cash_advance_locks`). Cair ulang PD yang kasnya sudah keluar (`disbursement_attempt`) tidak
+  memeriksa ulang pemegang aktif & batas: uangnya sudah keluar, yang tersisa hanya menuntaskan pencatatannya.
+- **Batalkan PD** belum cair (draf/ditolak/dalam persetujuan/disetujui) → `cancelled`, oleh pembuat atau `cash_advance.reject`;
+  PD yang kasnya sudah keluar tidak bisa dibatalkan (kalimatnya menyuruh cair ulang).
 - **Tenggat LPJ** dipotret saat cair (`lpj_jatuh_tempo` = tanggal buku cair + `kas.lpj_tenggat_hari`); PD cair tanpa potret
   = max(tanggal cair, waktu fitur aktif) + N (penanda sekali tulis `kb4_lpj_tenggat_aktif_sejak`). Terpenuhi saat LPJ
   diajukan; LPJ ditolak → dihitung lagi. Pembaca: daftar/rincian PD, Kas Kecil, Meja Keuangan, penjadwal pengingat.
@@ -304,19 +307,26 @@ async def submit_cash_advance(ca_id: str, ctx: EntityContext, actor: Dict[str, A
     batas = await batas_pd_terbuka(doc.get("entity_id") or "")
     ruang = list(ctx.allowed_entity_ids or [])
     await _tolak_bila_tertahan(doc, actor, saat="ajukan", batas=batas, ruang=ruang)
-    async with _kunci_pemegang(doc, actor):
+    berubah = HTTPException(status_code=409, detail=f"PD {doc.get('number', '')} berubah saat diajukan. Muat ulang.")
+    async with _kunci_pemegang(doc, actor) as dikunci:
         doc = await get_cash_advance(ca_id, ctx)
         if doc["status"] not in EDITABLE_STATUSES:
             raise HTTPException(status_code=409, detail=PESAN_BUKAN_DRAF)
+        # Gelombang akhir (M1) — kunci diambil dari bacaan pra-kunci: pemegang yang berganti di sela berarti orang yang
+        # sekarang tidak sedang dikunci → 409 (tidak diperiksa di bawah kunci orang lain).
+        if await kunci_kanonik(doc) != dikunci:
+            raise berubah
         await _tolak_bila_tertahan(doc, actor, saat="ajukan", batas=batas, ruang=ruang)
         first = await _next_status(doc, 0)   # KP-T4 — jenjang wajib pertama menurut Aturan Persetujuan
-        # klaim bersyarat status DAN pemegang yang diperiksa (ubah pemegang di sela → 409, bukan lolos tanpa diperiksa)
+        # klaim bersyarat status, pemegang yang diperiksa (ubah pemegang di sela → 409, bukan lolos tanpa diperiksa), dan
+        # isi yang dibaca (gelombang akhir M2: nominal diubah bersamaan → 409, bukan jenjang dari nominal lama)
         updated = await db[CA_COLL].find_one_and_update(
-            {"id": ca_id, "status": {"$in": sorted(EDITABLE_STATUSES)}, **_syarat_pemegang_sama(doc)},
+            {"id": ca_id, "status": {"$in": sorted(EDITABLE_STATUSES)}, **_syarat_pemegang_sama(doc),
+             "updated_at": doc.get("updated_at"), "total_amount": doc.get("total_amount")},
             {"$set": {"status": first, "rejected_reason": "", "updated_at": now_iso()}},
             projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not updated:
-        raise HTTPException(status_code=409, detail=f"PD {doc.get('number', '')} berubah saat diajukan. Muat ulang.")
+        raise berubah
     await audit(actor.get("name", ""), "cash_advance_submitted", "cash_advance", ca_id,
                 {"status": first})
     return safe_doc(updated)
@@ -402,11 +412,17 @@ async def disburse_cash_advance(ca_id: str, payload, ctx: EntityContext, actor: 
     rek = await cash_ledger.periksa_rekening(entity_id, getattr(payload, "account_id", "") or "", cash_type)
     # Kas & Bank 4 (§7.9.5) — pemegang yang masih memegang PD lain (cair belum tuntas / sisa di tangan) → 409; diperiksa
     # ulang di dalam kunci pemegang yang dipegang sampai pencairan selesai (dua cairkan bersamaan = satu lolos).
+    # Gelombang akhir (Important 1) — percobaan cair yang kasnya sudah tercatat (`disbursement_attempt`, jurnal gagal):
+    # uangnya sudah keluar, jadi cair ulang hanya menuntaskan pencatatannya — pemegang aktif & batas PD terbuka TIDAK
+    # diperiksa lagi (kontrol dua orang, kunci pemegang, dan klaim saga tetap).
+    menuntaskan = bool(doc.get("disbursement_attempt"))
     batas = await batas_pd_terbuka(entity_id)
     ruang = list(ctx.allowed_entity_ids or [])
-    await _tolak_bila_tertahan(doc, actor, saat="cairkan", batas=batas, ruang=ruang)
-    async with _kunci_pemegang(doc, actor):
+    if not menuntaskan:
         await _tolak_bila_tertahan(doc, actor, saat="cairkan", batas=batas, ruang=ruang)
+    async with _kunci_pemegang(doc, actor):
+        if not menuntaskan:
+            await _tolak_bila_tertahan(doc, actor, saat="cairkan", batas=batas, ruang=ruang)
         # CX-04 — klaim atomik (satu pencairan per PD) + resume: kas lama dari percobaan gagal DIPAKAI ULANG.
         from services import atomic_claim as _saga
         await _saga.claim(CA_COLL, ca_id, "cash_advance_disburse", precondition={"status": "approved"},
@@ -489,6 +505,9 @@ STATUS_BERTENGGAT = ("disbursed", "settled")
 SISA_DI_TANGAN = ("open", "returning")
 PESAN_BUKAN_DRAF = "Hanya PD draft/ditolak yang bisa diajukan"
 PESAN_BERUBAH_PUTUS = "PD {nomor} berubah saat diputuskan. Muat ulang."
+#: Gelombang akhir (Important 1) — PD yang kasnya sudah keluar tidak bisa dibatalkan; cair ulang menuntaskannya (cair
+#: ulang tidak memeriksa ulang pemegang aktif & batas PD terbuka), jadi Batalkan dan Cairkan tidak saling menyuruh.
+PESAN_CAIR_ULANG = "Cairkan ulang PD ini untuk menuntaskan pencairannya, lalu selesaikan lewat LPJ."
 PESAN_ALASAN_BATAL = "Alasan pembatalan wajib diisi (minimal 5 huruf)."
 PESAN_PEMEGANG_JENIS = "Pemegang uang hanya pembuat PD sendiri atau karyawan PT ini."
 PESAN_PEMEGANG_PENGGUNA = "Pemegang uang pengguna hanya pembuat PD sendiri. Untuk orang lain, pilih karyawan."
@@ -543,7 +562,26 @@ async def kunci_kanonik(pd: Dict[str, Any]) -> str:
     return kunci_pemegang(pd)
 
 
-def _kunci_dikenal(kunci: str) -> bool:
+async def kunci_kanonik_banyak(rows: List[Dict[str, Any]]) -> Dict[str, str]:
+    """`kunci_kanonik` banyak PD sekaligus → `{id PD: kunci}` (satu kueri master HR untuk karyawan tanpa potret taut).
+    Dipakai daftar Uang muka terbuka (satu orang = satu kelompok) — gelombang akhir M4."""
+    pemegang_per = {r.get("id") or "": pemegang(r) for r in rows}
+    tanpa = sorted({p["id"] for p in pemegang_per.values() if p["jenis"] == "karyawan" and not p.get("user_id")})
+    taut: Dict[str, str] = {}
+    if tanpa:
+        async for e in db.hr_employees.find({"id": {"$in": tanpa}}, {"_id": 0, "id": 1, "user_id": 1}):
+            if e.get("user_id"):
+                taut[e["id"]] = str(e["user_id"])
+    out: Dict[str, str] = {}
+    for r in rows:
+        p = pemegang_per[r.get("id") or ""]
+        lama = p["jenis"] == "karyawan" and not p.get("user_id") and p["id"] in taut
+        out[r.get("id") or ""] = f"u:{taut[p['id']]}" if lama else kunci_pemegang(r)
+    return out
+
+
+def kunci_dikenal(kunci: str) -> bool:
+    """Kunci orang yang bisa dihitung (`u:<id>` / `k:<id>`); False untuk PD sangat lama tanpa id pembuat."""
     jenis, _, pid = (kunci or "").partition(":")
     return jenis in ("u", "k") and bool(pid)
 
@@ -552,7 +590,7 @@ async def _saring_pemegang(kunci: str) -> Optional[Dict[str, Any]]:
     """Saringan PD milik orang `kunci`; None bila tidak dikenal (PD sangat lama tanpa id pembuat). `u:<pengguna>` = PD
     yang ia pegang sendiri + PD karyawan yang tertaut akunnya (potret `user_id` atau master HR sekarang) + PD lama tanpa
     bidang pemegang yang ia buat."""
-    if not _kunci_dikenal(kunci):
+    if not kunci_dikenal(kunci):
         return None
     jenis, _, pid = kunci.partition(":")
     if jenis == "k":
@@ -646,17 +684,33 @@ async def hari_tenggat_lpj(entity_id: str) -> int:
         return int(_reg.default_of(K_LPJ_TENGGAT_HARI))
 
 
+def _kas_sudah_keluar(pd: Dict[str, Any]) -> bool:
+    """PD disetujui yang pernah dicoba dicairkan dan kasnya sudah tercatat (`disbursement_attempt`, jurnalnya gagal):
+    uangnya sudah di tangan pemegang walau statusnya belum `disbursed`."""
+    return (pd or {}).get("status") == "approved" and bool((pd or {}).get("disbursement_attempt"))
+
+
+def _uang_dipegang(pd: Dict[str, Any]) -> bool:
+    """Uang PD ini sudah di tangan pemegang: cair, `settled` bersisa di tangan, atau kasnya sudah keluar (cair ulang)."""
+    return (pd or {}).get("status") in STATUS_BERTENGGAT or _kas_sudah_keluar(pd)
+
+
 async def pd_terbuka(kunci: str, *, kecuali_id: str = "", hanya_dipegang: bool = False) -> List[Dict[str, Any]]:
     """PD terbuka milik orang `kunci` (selain `kecuali_id`), urut: yang uangnya dipegang dulu, lalu yang terlama.
 
     `hanya_dipegang` False (ajukan) = diajukan / dalam persetujuan / disetujui / cair, atau `settled` yang sisanya masih
-    di tangan; True (cairkan, §7.9.5) = hanya cair belum tuntas atau `settled` bersisa di tangan. PD `settled` membawa
-    `sisa_di_tangan` (nominal sisa LPJ yang belum kembali)."""
+    di tangan; True (cairkan, §7.9.5) = hanya uang yang sudah di tangan: cair belum tuntas, `settled` bersisa di tangan,
+    atau disetujui yang kasnya sudah keluar tetapi jurnalnya gagal (gelombang akhir, Important 1 — `_kas_sudah_keluar`).
+    PD `settled` membawa `sisa_di_tangan` (nominal sisa LPJ yang belum kembali)."""
     siapa = await _saring_pemegang(kunci)
     if siapa is None:
         return []
-    status = list(STATUS_BERTENGGAT) if hanya_dipegang else [*_status_menunggu(), *STATUS_BERTENGGAT]
-    q: Dict[str, Any] = {**siapa, "status": {"$in": status}}
+    if hanya_dipegang:
+        keadaan: Dict[str, Any] = {"$or": [{"status": {"$in": list(STATUS_BERTENGGAT)}},
+                                           {"status": "approved", "disbursement_attempt": {"$exists": True, "$ne": None}}]}
+    else:
+        keadaan = {"status": {"$in": [*_status_menunggu(), *STATUS_BERTENGGAT]}}
+    q: Dict[str, Any] = {"$and": [siapa, keadaan]}
     if kecuali_id:
         q["id"] = {"$ne": kecuali_id}
     rows = await db[CA_COLL].find(q, {"_id": 0}).to_list(500)
@@ -674,8 +728,7 @@ async def pd_terbuka(kunci: str, *, kecuali_id: str = "", hanya_dipegang: bool =
                 continue
             r["sisa_di_tangan"] = sisa[r["id"]]
         out.append(r)
-    out.sort(key=lambda r: (r.get("status") not in STATUS_BERTENGGAT, str(r.get("created_at") or ""),
-                            str(r.get("number") or "")))
+    out.sort(key=lambda r: (not _uang_dipegang(r), str(r.get("created_at") or ""), str(r.get("number") or "")))
     return out
 
 
@@ -683,17 +736,22 @@ async def _kalimat_tertahan(pd: Dict[str, Any], terbuka: List[Dict[str, Any]], a
                             saat: str, ruang: Optional[List[str]] = None) -> str:
     """Kalimat 409 (Global Constraints rencana): "<Anda|nama pemegang> masih memegang uang muka PD-… (Rp …, LPJ jatuh
     tempo …). Selesaikan LPJ-nya dulu sebelum mengajukan uang muka baru." — rincian & suruhan mengikuti keadaan PD yang
-    disebut (belum cair / cair / sisa belum kembali); saat cairkan berakhir "sebelum <PD ini> dicairkan".
+    disebut (belum cair / kas sudah keluar tetapi pencairan belum tuntas / cair / sisa belum kembali); saat cairkan
+    berakhir "sebelum <PD ini> dicairkan".
 
     Putaran 1 (I2) — `ruang` = PT dalam cakupan penampil/pemanggil (None = semua): PD penahan yang terlihat disebut lebih
-    dulu; bila tidak satu pun terlihat, nomor/nominal/tenggat PD di PT lain tidak dibuka."""
+    dulu; bila tidak satu pun terlihat, nomor/nominal/tenggat PD di PT lain tidak dibuka. Gelombang akhir (M8) — kalimat
+    "di PT lain" membedakan uang yang sudah dipegang ("Selesaikan LPJ-nya dulu") dari pengajuan yang belum cair."""
     p = pemegang(pd)
     uid = _id_orang(p)
     subjek = "Anda" if uid and uid == (actor or {}).get("id") else (p["nama"] or "Pemegang uang PD ini")
     akhir = f"sebelum {pd.get('number', '')} dicairkan." if saat == "cairkan" else "sebelum mengajukan uang muka baru."
     terlihat = [r for r in terbuka if ruang is None or (r.get("entity_id") or "") in ruang]
     if not terlihat:
-        return f"{subjek} masih memegang uang muka di PT lain yang belum diselesaikan. Selesaikan LPJ-nya dulu {akhir}"
+        if _uang_dipegang(terbuka[0]):   # urut: yang uangnya dipegang dulu
+            return f"{subjek} masih memegang uang muka di PT lain yang belum diselesaikan. Selesaikan LPJ-nya dulu {akhir}"
+        return (f"{subjek} masih punya pengajuan uang muka di PT lain yang belum selesai. Selesaikan atau batalkan "
+                f"pengajuan itu dulu {akhir}")
     pertama = terlihat[0]
     nominal = rupiah(_r(pertama.get("total_amount")))
     st = pertama.get("status")
@@ -704,6 +762,9 @@ async def _kalimat_tertahan(pd: Dict[str, Any], terbuka: List[Dict[str, Any]], a
     elif st == "settled":
         rincian = f"{nominal}, sisa {rupiah(pertama.get('sisa_di_tangan') or 0)} belum dikembalikan"
         suruhan = "Kembalikan sisanya dulu"
+    elif _kas_sudah_keluar(pertama):
+        rincian = f"{nominal}, kas sudah keluar, pencairan belum tuntas"
+        suruhan = "Cairkan ulang PD itu dulu"
     else:
         rincian = f"{nominal}, disetujui, belum dicairkan" if st == "approved" else f"{nominal}, menunggu persetujuan"
         suruhan = "Selesaikan atau batalkan PD itu dulu"
@@ -738,10 +799,11 @@ async def _tolak_bila_tertahan(pd: Dict[str, Any], actor: Dict[str, Any], *, saa
 async def _kunci_pemegang(pd: Dict[str, Any], actor: Dict[str, Any]):
     """Kunci ajukan/cairkan satu orang (pola `petty_float_service._kunci`): satu dokumen ber-`_id` = kunci kanonik;
     kunci basi diambil alih; pemanggil kedua menunggu sampai `KUNCI_TUNGGU_DETIK` lalu 409. Putaran 1 (M2) — selalu
-    diambil, juga di PT berbatas 0, karena PD orang itu di PT lain tetap dihitung di sana."""
+    diambil, juga di PT berbatas 0, karena PD orang itu di PT lain tetap dihitung di sana. Menghasilkan kunci yang
+    dipegang (gelombang akhir M1: pemanggil membandingkannya dengan kunci bacaan ulang di dalam kunci)."""
     kunci = await kunci_kanonik(pd)
-    if not _kunci_dikenal(kunci):
-        yield
+    if not kunci_dikenal(kunci):
+        yield kunci
         return
     from pymongo.errors import DuplicateKeyError
     token = new_id("lk")
@@ -761,7 +823,7 @@ async def _kunci_pemegang(pd: Dict[str, Any], actor: Dict[str, Any]):
                     f"Uang muka atas nama {nama} sedang diproses orang lain. Tunggu sebentar lalu ulangi.")) from None
             await asyncio.sleep(KUNCI_JEDA_DETIK)
     try:
-        yield
+        yield kunci
     finally:
         await db[COLL_KUNCI].delete_one({"_id": kunci, "token": token})
 
@@ -836,6 +898,13 @@ async def tenggat(pd: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return (await _tenggat_banyak([pd])).get(pd.get("id") or "")
 
 
+async def tenggat_banyak(rows: List[Dict[str, Any]]) -> Dict[str, Optional[Dict[str, Any]]]:
+    """Tenggat LPJ banyak PD sekaligus → `{id PD: tenggat}` (aturan yang sama dengan `tenggat`). PD butuh `id`,
+    `entity_id`, `status`, `lpj_jatuh_tempo`, `disbursement.disbursed_at`. Pembaca di luar modul ini (Uang muka terbuka,
+    gelombang akhir M7) memakai ini, bukan `lpj_jatuh_tempo` tersimpan saja."""
+    return await _tenggat_banyak(rows)
+
+
 async def jatuh_tempo_lpj(entity_ids: List[str]) -> List[Dict[str, Any]]:
     """PD cair di PT dalam cakupan yang LPJ-nya lewat tenggat (antrean Meja Keuangan), urut jatuh tempo terlama.
     → `[{pd, pemegang, jatuh_tempo, hari_lewat}]`."""
@@ -855,8 +924,8 @@ async def jatuh_tempo_lpj(entity_ids: List[str]) -> List[Dict[str, Any]]:
 
 async def job_lpj_tenggat_reminder() -> Dict[str, Any]:
     """Penjadwal `lpj_tenggat_reminder` — PD cair yang LPJ-nya jatuh tempo besok (H-1) atau sudah lewat → pemberitahuan ke
-    pembuat PD (`notification_service.notify_lpj_tenggat`), sekali per PD per jenis (aman dijalankan berulang). Gagal
-    memberi tahu satu PD → hanya log."""
+    pembuat PD dan akun login pemegang karyawan yang tertaut (`notification_service.notify_lpj_tenggat`), sekali per PD
+    per jenis per orang (aman dijalankan berulang). Gagal memberi tahu satu PD → hanya log."""
     from services import notification_service as ns
     rows = [d async for d in db[CA_COLL].find({"status": "disbursed"}, {"_id": 0})]
     peta = await _tenggat_banyak(rows)
@@ -928,8 +997,8 @@ async def cancel_cash_advance(ca_id: str, alasan: str, ctx: EntityContext, actor
                                               {"_id": 0, "number": 1})
     if kas:
         raise HTTPException(status_code=409, detail=(
-            f"PD {nomor} sudah punya kas pencairan {kas.get('number') or ''}, jadi tidak bisa dibatalkan. Ulangi "
-            "pencairannya, lalu selesaikan lewat LPJ."))
+            f"PD {nomor} sudah punya kas pencairan {kas.get('number') or ''}, jadi tidak bisa dibatalkan. "
+            f"{PESAN_CAIR_ULANG}"))
     from services.atomic_claim import LOCK
     # Putaran 1 (M1) — klaim satu langkah: tanpa `saga_lock` (pencairan berjalan) DAN tanpa `disbursement_attempt`
     # (pencairan yang kasnya sudah tercatat walau jurnalnya gagal) → tidak ada jendela "PD batal, kas yatim".
@@ -948,10 +1017,9 @@ async def cancel_cash_advance(ca_id: str, alasan: str, ctx: EntityContext, actor
             kas = await db.cash_transactions.find_one(
                 {"id": (cur["disbursement_attempt"] or {}).get("cash_txn_id") or "__none__"}, {"_id": 0, "number": 1})
             raise HTTPException(status_code=409, detail=(
-                f"PD {nomor} sudah punya kas pencairan {kas['number']}, jadi tidak bisa dibatalkan. Ulangi pencairannya, "
-                "lalu selesaikan lewat LPJ." if kas and kas.get("number") else
-                f"PD {nomor} sudah pernah dicoba dicairkan, jadi tidak bisa dibatalkan. Ulangi pencairannya, lalu "
-                "selesaikan lewat LPJ."))
+                f"PD {nomor} sudah punya kas pencairan {kas['number']}, jadi tidak bisa dibatalkan. {PESAN_CAIR_ULANG}"
+                if kas and kas.get("number") else
+                f"PD {nomor} sudah pernah dicoba dicairkan, jadi tidak bisa dibatalkan. {PESAN_CAIR_ULANG}"))
         raise HTTPException(status_code=409, detail=f"PD {nomor} berubah saat dibatalkan. Muat ulang.")
     await audit(actor.get("name", ""), "cash_advance_cancelled", "cash_advance", ca_id,
                 {"number": nomor, "alasan": teks[:500], "dari": st}, reason=teks[:500])

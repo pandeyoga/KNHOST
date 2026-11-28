@@ -80,8 +80,8 @@ def _kata(keadaan: str, batal: bool = False) -> str:
     return "sedang dibatalkan" if batal else "sedang dibalik" if keadaan == "membalik" else "belum terbit"
 
 
-async def _baca(entity_id: str, *, berdiri: bool = False) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]],
-                                                                    Dict[str, str]]:
+async def _baca(entity_id: str, *, berdiri: bool = False, pt_luas: bool = True) -> Tuple[
+        List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, str]]:
     """Semua dokumen uang muka pemasok PT itu → (gerak `[{supplier_id, kolom, sen}]`, tertunda `[{jenis, nomor,
     kalimat}]`, nama pemasok dari dokumen `{supplier_id: nama}`).
 
@@ -89,7 +89,11 @@ async def _baca(entity_id: str, *, berdiri: bool = False) -> Tuple[List[Dict[str
     yang belum terbit, sedang dibalik, atau kas yang sedang dibatalkan → `tertunda` (penahan §7.9.2). `berdiri=True`
     (jurnal susulan pindah saldo): dokumen dihitung selama jurnal aslinya masih berdiri di buku besar — termasuk yang
     pembalikannya belum terbit — karena pembalik itu kelak dialihkan ke akun uang muka pemasok
-    (`gl_service.baris_uang_muka_pemasok`)."""
+    (`gl_service.baris_uang_muka_pemasok`).
+
+    `pt_luas=False` (gelombang akhir M10) — pemeriksaan PT-luas jurnal uang muka pemasok yang sedang dibalik (hanya
+    menambah `tertunda`, tidak mengubah gerak) dilewati: pembaca yang hanya butuh buku pembantu (`subledger`: butir tutup
+    buku, Uang muka terbuka) tidak memindai jurnal PT."""
     from services import gl_service as gl
     gerak: List[Dict[str, Any]] = []
     tertunda: List[Dict[str, Any]] = []
@@ -210,7 +214,9 @@ async def _baca(entity_id: str, *, berdiri: bool = False) -> Tuple[List[Dict[str
                 n = nilai(keadaan)
                 if n == "hitung":
                     catat(sid, "dari_kasus", to_cents(je.get("total_debit")))
-                elif n == "tertunda" and not ditahan:
+                elif n == "tertunda" and ditahan:
+                    ditandai.add(je["id"])   # gelombang akhir M5 — kasus ini sudah ditahan: satu kalimat per kasus
+                elif n == "tertunda":
                     tahan(je, "kasus_tertunda", nomor, (
                         f"Jurnal {je.get('number') or je['id']} kasus {nomor} (uang muka pemasok) sedang dibalik. Muat "
                         "ulang sebentar lagi; bila tidak berubah, laporkan nomornya ke Admin."))
@@ -221,14 +227,17 @@ async def _baca(entity_id: str, *, berdiri: bool = False) -> Tuple[List[Dict[str
             n = nilai(keadaan, batal)
             if n == "hitung":
                 catat(sid, "refund_kasus", to_cents(t.get("amount")))
-            elif n == "tertunda" and not ditahan:
+            elif n == "tertunda" and ditahan:
+                if je:
+                    ditandai.add(je["id"])   # gelombang akhir M5 — kasus ini sudah ditahan: satu kalimat per kasus
+            elif n == "tertunda":
                 tahan(je, "kasus_tertunda", nomor, (
                     f"Kas pengembalian dana {t.get('number') or t['id']} kasus {nomor} ({rupiah(t.get('amount'))}): "
                     f"jurnalnya {_kata(keadaan, batal)}. Ulangi di Keuangan › Posting Gagal, atau tunggu "
                     "pembatalan/pembalikannya selesai."))
 
     # ── PT-luas (pola KB-1 `pembalik_tertunda`): jurnal uang muka pemasok yang sedang dibalik, apa pun dokumennya ─────
-    if not berdiri:
+    if pt_luas and not berdiri:
         async for je in db.journal_entries.find({"entity_id": entity_id, "reversed_by_entry_id": "pending",
                                                  "status": {"$ne": "void"}}, {"_id": 0}):
             if je["id"] not in ditandai and await gl.jurnal_uang_muka_pemasok(je):
@@ -256,7 +265,7 @@ async def subledger(entity_id: str) -> Dict[str, Any]:
     dipotong_terjurnal, dari_kasus, refund_kasus, sisa}], total, advance_balance_info: [{supplier_id, nama,
     advance_balance, sisa, kalimat}]}` — `advance_balance_info` = pemasok yang saldo kartunya (`advance_balance`, semua PT)
     berbeda dengan buku pembantu PT ini (keterangan saja)."""
-    gerak, _tertunda, nama = await _baca(entity_id)
+    gerak, _tertunda, nama = await _baca(entity_id, pt_luas=False)   # penahan dibuang → tanpa pemindaian PT-luas
     return await _susun(gerak, nama)
 
 
@@ -306,8 +315,9 @@ async def bacaan_pindah(entity_id: str) -> Dict[str, Any]:
 
 
 # ── Uang muka terbuka (karyawan & pemasok) vs saldo akun ─────────────────────────────────────────────────────────────
-_PROYEKSI_PD = {"_id": 0, "id": 1, "number": 1, "kegiatan": 1, "status": 1, "pemegang": 1, "created_by": 1,
-                "created_by_id": 1, "total_amount": 1, "disbursement.amount": 1, "lpj_jatuh_tempo": 1}
+_PROYEKSI_PD = {"_id": 0, "id": 1, "number": 1, "entity_id": 1, "kegiatan": 1, "status": 1, "pemegang": 1,
+                "created_by": 1, "created_by_id": 1, "total_amount": 1, "disbursement.amount": 1,
+                "disbursement.disbursed_at": 1, "lpj_jatuh_tempo": 1}
 _PROYEKSI_LPJ = {"_id": 0, "number": 1, "cash_advance_id": 1, "sisa_dikembalikan": 1}
 SISA_DI_TANGAN = ("open", "returning")
 
@@ -316,7 +326,9 @@ async def pd_terbuka(entity_id: str) -> List[Dict[str, Any]]:
     """PD PT itu yang uangnya masih di tangan pemegang (yang tersisa di akun uang muka karyawan): dicairkan dan LPJ-nya
     belum terjurnal (sisa = nominal cair), atau LPJ terjurnal dengan sisa yang belum dikembalikan (open/returning).
     Dibaca terarah: PD `disbursed` + PD `settled` yang LPJ-nya masih bersisa di tangan (bukan seluruh riwayat), dengan
-    proyeksi. Pemegang = `cash_advance_service.pemegang` (Tugas 2)."""
+    proyeksi. Pemegang = `cash_advance_service.pemegang` (Tugas 2). Tenggat LPJ (`lpj_jatuh_tempo`, `tenggat_status`,
+    `tenggat_hari_lewat`) = `cash_advance_service.tenggat_banyak` — sama dengan Kas Kecil, juga untuk PD yang cair
+    sebelum fitur tenggat aktif (tanpa potret; gelombang akhir M7)."""
     from services import cash_advance_service as cas
     lpj = {s.get("cash_advance_id"): s async for s in db.cash_advance_settlements.find(
         {"entity_id": entity_id, "status": "posted_to_gl", "sisa_dikembalikan.status": {"$in": list(SISA_DI_TANGAN)}},
@@ -328,6 +340,7 @@ async def pd_terbuka(entity_id: str) -> List[Dict[str, Any]]:
     if cair_tanpa:   # LPJ sudah terjurnal tanpa sisa, tetapi status PD belum diperbarui
         lpj.update({s.get("cash_advance_id"): s async for s in db.cash_advance_settlements.find(
             {"cash_advance_id": {"$in": cair_tanpa}, "status": "posted_to_gl"}, _PROYEKSI_LPJ)})
+    tenggat = await cas.tenggat_banyak(pds)
     out = []
     for p in pds:
         cair = to_cents((p.get("disbursement") or {}).get("amount") or p.get("total_amount"))
@@ -339,10 +352,12 @@ async def pd_terbuka(entity_id: str) -> List[Dict[str, Any]]:
             sisa = cair if p.get("status") == "disbursed" else 0
         if sisa <= 0:
             continue
+        t = tenggat.get(p["id"]) or {}
         out.append({"id": p["id"], "number": p.get("number", ""), "kegiatan": p.get("kegiatan", ""),
                     "status": p.get("status", ""), "pemegang": cas.pemegang(p), "dicairkan": from_cents(cair),
                     "dipertanggungjawabkan": from_cents(cair - sisa) if s else 0.0, "sisa": from_cents(sisa),
-                    "lpj_number": (s or {}).get("number", ""), "lpj_jatuh_tempo": p.get("lpj_jatuh_tempo") or "",
+                    "lpj_number": (s or {}).get("number", ""), "lpj_jatuh_tempo": t.get("jatuh_tempo") or "",
+                    "tenggat_status": t.get("status"), "tenggat_hari_lewat": int(t.get("hari_lewat") or 0),
                     "_sen": sisa})
     out.sort(key=lambda r: (r["pemegang"]["nama"].lower(), r["number"]))
     return out
@@ -353,19 +368,27 @@ async def uang_muka_terbuka(entity_id: str) -> Dict[str, Any]:
     ini). → `{entity_id, pt, pemasok_pindah, aktif_sejak, karyawan: {pemegang: [{pemegang, pd, total}], total},
     pemasok: {baris, total, advance_balance_info, akun}, akun: [{akun, nama, saldo, daftar, selisih, isi, keterangan}]}`.
     PT belum pindah: satu baris akun 1-1400 dengan daftar = karyawan + pemasok (+ catatan); sudah pindah: 1-1400 vs
-    karyawan dan akun uang muka pemasok vs buku pembantu."""
+    karyawan dan akun uang muka pemasok vs buku pembantu. Pemegang dikelompokkan per orang (kunci kanonik
+    `cash_advance_service.kunci_kanonik_banyak`: karyawan yang tertaut akun login = pengguna itu; gelombang akhir M4)."""
+    from services import cash_advance_service as cas
     from services import gl_mapping_service as glm
     from services import gl_service as gl
     from services import supplier_advance_mode as mode
     from services.cash_ledger import _nama_pt
     pds = await pd_terbuka(entity_id)
-    per: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    kunci = await cas.kunci_kanonik_banyak(pds)
+    per: Dict[str, Dict[str, Any]] = {}
     for p in pds:
-        k = (p["pemegang"]["jenis"], p["pemegang"]["id"] or p["pemegang"]["nama"])
+        k = kunci.get(p["id"]) or ""
+        if not cas.kunci_dikenal(k):   # PD sangat lama tanpa id pembuat: per nama
+            k = f"{p['pemegang']['jenis']}:{p['pemegang']['id'] or p['pemegang']['nama']}"
         g = per.setdefault(k, {"pemegang": p["pemegang"], "pd": [], "_sen": 0})
+        if p["pemegang"]["jenis"] == "pengguna" and g["pemegang"]["jenis"] != "pengguna":
+            g["pemegang"] = p["pemegang"]   # satu orang: tampil sebagai penggunanya
         g["_sen"] += p["_sen"]
         g["pd"].append({x: v for x, v in p.items() if x != "_sen"})
-    kelompok = [{"pemegang": g["pemegang"], "pd": g["pd"], "total": from_cents(g["_sen"])} for g in per.values()]
+    kelompok = sorted(({"pemegang": g["pemegang"], "pd": g["pd"], "total": from_cents(g["_sen"])} for g in per.values()),
+                      key=lambda g: ((g["pemegang"]["nama"] or "").lower(), g["pemegang"]["id"]))
     sen_karyawan = sum(p["_sen"] for p in pds)
     sl = await subledger(entity_id)
     sen_pemasok = to_cents(sl["total"])

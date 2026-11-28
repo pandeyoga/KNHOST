@@ -2,6 +2,9 @@
 
 F07 Kas Kecil      — pengajuan dana (PD) karyawan yang SUDAH disetujui berjenjang (atasan → pimpinan → keuangan),
                      siap dicairkan peserta dari Kas Toko, lalu dipertanggungjawabkan (LPJ) dan sisanya diterima kembali.
+                     Tiap peserta mendapat PD atas nama karyawan sales latihannya SENDIRI (`sales.latihNN@`): Kas & Bank 4
+                     membatasi PD terbuka per pemegang (`kas.pd_terbuka_maks`, bawaan 1), jadi PD semua peserta atas nama
+                     satu akun sales akan menahan peserta 02 dst.
 F08 Titipan Sales  — PT Sukacita memakai mode "titipan" untuk tunai yang diterima sales; sales menagih tunai pesanan baru
                      milik pelanggan peserta (kwitansi → titipan di tangan sales) lalu mengajukan setoran ke kasir.
                      Peserta (Finance) menerima setoran itu ke Kas Toko.
@@ -9,14 +12,15 @@ F10 Rekonsiliasi   — penerimaan transfer pelanggan peserta ke BCA Operasional 
                      bahan mutasi bank yang dicocokkan otomatis. Baris mutasi lain berasal dari transaksi peserta di F09.
 
 Semua lewat endpoint resmi (`lc.u`, `lc.admin`, `lc.peserta_user`). Satu-satunya tulisan langsung = `lc.tag` (penanda
-latihan, tidak mengubah angka). Aman di VPS: rekening dicari dari data (bukan id lokal).
+latihan, tidak mengubah angka; akun karyawan sales latihan ikut dinonaktifkan `--nonaktifkan`). Aman di VPS: rekening
+dicari dari data (bukan id lokal); tidak ada karyawan HR atau akun nyata yang dijadikan pemegang PD latihan.
 """
 from typing import Any, Dict
 
 from db import db
-from scripts.seed_demo_transaksi_kn import make_so, push_so
+from scripts.seed_demo_transaksi_kn import MAIL, make_so, push_so
 
-from .konteks import KSC, LatihCtx, Peserta
+from .konteks import KSC, PREFIX, SANDI, LatihCtx, Peserta
 
 #: Mode tunai sales PT Sukacita untuk latihan F08 (Pusat Pengaturan › Uang masuk › Kwitansi).
 MODE_TITIPAN = "titipan"
@@ -30,11 +34,29 @@ async def _rekening(jenis: str) -> Dict[str, Any]:
                                            {"_id": 0}, sort=[("created_at", 1)])
 
 
+def email_karyawan_pd(p: Peserta) -> str:
+    """Akun karyawan sales latihan peserta `p` — pemohon sekaligus pemegang uang PD F07 miliknya."""
+    return f"sales.latih{p.kode}{MAIL}"
+
+
+async def _karyawan_pd(lc: LatihCtx, p: Peserta):
+    """Sesi akun karyawan sales latihan peserta `p`; dibuat lewat `POST /users` bila belum ada (peran sales, hanya PT
+    Sukacita, ditandai latihan). Dipakai ulang saat skrip dijalankan lagi."""
+    email = email_karyawan_pd(p)
+    if not await db.users.find_one({"email": email}, {"_id": 1}):
+        adm = await lc.admin()
+        baru = await adm.post("/users", {"name": f"{PREFIX} {p.kode} · Karyawan Sales", "email": email, "role": "sales",
+                                          "password": SANDI, "home_entity_id": KSC, "allowed_entity_ids": [KSC]})
+        await lc.tag("users", baru["id"], p, "karyawan_pd")
+    return await lc.u(email)
+
+
 async def pd_kas_kecil(lc: LatihCtx, p: Peserta) -> Dict[str, Any]:
-    """F07 — PD karyawan (akun sales@, divisi Penjualan) disetujui atasan (manajer), pimpinan & keuangan (admin).
+    """F07 — PD karyawan sales latihan peserta (`sales.latihNN@`, divisi Penjualan) disetujui atasan (manajer),
+    pimpinan & keuangan (admin). Pemegang uangnya = karyawan itu (satu PD terbuka per pemegang, Kas & Bank 4).
 
     Peserta mencairkannya (Kas Toko), membuat LPJ + bukti, lalu menerima kembali sisanya."""
-    sales, mgr, adm = await lc.u("sales"), await lc.u("manager"), await lc.admin()
+    sales, mgr, adm = await _karyawan_pd(lc, p), await lc.u("manager"), await lc.admin()
     ca = await sales.post("/cash-advances", {
         "entity_id": KSC, "divisi": "Penjualan", "kegiatan": f"Latihan {p.kode} · Kunjungan {p.pelanggan.split('· ')[-1]}",
         "tanggal_pengajuan": "", "payment_method": "cash", "account_label": "Kas Toko",

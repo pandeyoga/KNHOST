@@ -21,8 +21,8 @@ Rancangan: `docs/superpowers/specs/2026-11-28-kas-bank-4-uang-muka-design.md` §
     2. `supplier_advance_mode.nyalakan` — sejak itu semua jalur uang muka pemasok PT memakai akun uang muka pemasok;
     3. susulan: uang muka pemasok yang terjurnal ke 1-1400 di sela hitung dan penanda = total buku pembantu sekarang −
        saldo akun uang muka pemasok (akun kontrol: sebelum pindah tidak ada yang masuk ke sana — penahan memastikan nol);
-       ≠ 0 → jurnal susulan. Gagal → usulan tetap `memproses` (PT sudah pindah), tampil di Posting Gagal, diteruskan
-       dengan Setujui lagi atau Ulangi Posting (`lanjutkan`).
+       ≠ 0 → jurnal susulan, bertanggal buku saat diposting. Gagal → usulan tetap `memproses` (PT sudah pindah), tampil
+       di Posting Gagal, diteruskan dengan Setujui lagi atau Ulangi Posting (`lanjutkan`).
   SELESAI: `disetujui` + nomor jurnal. Sesudahnya pembalikan uang muka pemasok lama dialihkan ke akun uang muka pemasok
   (`gl_service.baris_uang_muka_pemasok`).
 * **Tolak** (`tolak`) — hanya usulan `menunggu`, alasan ≥ 5 huruf; tidak ada yang berubah.
@@ -89,6 +89,43 @@ async def _saldo(key: str, entity_id: str) -> int:
     return await gl.accounts_balance_cents(await glm.known_codes(key, entity_id), entity_id)
 
 
+#: Pengaturan yang disebut kalimat penahan `akun_pemasok_bersaldo` (jalurnya dibaca dari registry, `_jalur_pengaturan`).
+K_JURNAL_MANUAL_KONTROL = "gl.jurnal_manual_akun_kontrol"
+
+
+def _jalur_pengaturan(key: str) -> str:
+    """`"<label>" (Pusat Pengaturan › <kelompok> › <sub-judul>)` dari registry — kalimat tidak bisa melenceng dari label
+    layar Pusat Pengaturan (gelombang akhir M3)."""
+    import config_registry as reg
+    e = reg.require(key)   # `group` sudah id kelompok kanonik (E() menerjemahkan id lama)
+    g = next((x for x in reg.GROUPS if x["id"] == e.get("group")), {})
+    s = next((x for x in g.get("sections") or [] if x["id"] == e.get("section")), {})
+    jalur = " › ".join(x for x in ("Pusat Pengaturan", g.get("label"), s.get("label")) if x)
+    return f"\"{e.get('label') or key}\" ({jalur})"
+
+
+def _peringatan(akun_karyawan: str, saldo_1400: int, total: int, pd_terbuka: int) -> List[Dict[str, Any]]:
+    """Gelombang akhir (M11) — peringatan (bukan penahan) bila reklas membuat saldo 1-1400 PT negatif atau di bawah
+    daftar PD terbuka: tanda buku pembantu mengakui uang muka pemasok yang tidak pernah terjurnal ke 1-1400 (data lama),
+    yang perlu diperiksa sebelum pindah satu arah ini disetujui."""
+    if not total:
+        return []
+    sesudah = saldo_1400 - total
+    periksa = (f"Mungkin ada uang muka pemasok di buku pembantu yang tidak pernah terjurnal ke {akun_karyawan} (data "
+               "lama). Periksa dulu sebelum menyetujui — pindah saldo hanya sekali per PT.")
+    if sesudah < 0:
+        return [{"jenis": "saldo_1400_negatif", "kalimat": (
+            f"Sesudah pindah, saldo {akun_karyawan} PT ini menjadi {rupiah(from_cents(sesudah))}: uang muka pemasok yang "
+            f"dipindah {rupiah(from_cents(total))} lebih besar dari saldo {akun_karyawan} sekarang "
+            f"{rupiah(from_cents(saldo_1400))}. {periksa}")}]
+    if sesudah < pd_terbuka:
+        return [{"jenis": "saldo_1400_di_bawah_pd", "kalimat": (
+            f"Sesudah pindah, saldo {akun_karyawan} PT ini tinggal {rupiah(from_cents(sesudah))}, lebih kecil dari daftar "
+            f"uang muka karyawan terbuka {rupiah(from_cents(pd_terbuka))} (kurang "
+            f"{rupiah(from_cents(pd_terbuka - sesudah))}). {periksa}")}]
+    return []
+
+
 async def _hitung(entity_id: str) -> Dict[str, Any]:
     """Hitungan pindah saldo PT itu (tanpa tulisan)."""
     from services import gl_mapping_service as glm
@@ -99,21 +136,24 @@ async def _hitung(entity_id: str) -> Dict[str, Any]:
     akun_pemasok = await glm.account_for("hutang.uang_muka_pemasok", entity_id)
     akun_karyawan = await glm.account_for("kas_bank.uang_muka_karyawan", entity_id)
     saldo_pemasok = await _saldo("hutang.uang_muka_pemasok", entity_id)
+    saldo_1400 = await _saldo("kas_bank.uang_muka_karyawan", entity_id)
     penahan = list(bacaan["penahan"])
     if not aktif and saldo_pemasok:
         penahan.append({"jenis": "akun_pemasok_bersaldo", "nomor": akun_pemasok, "kalimat": (
             f"Akun {akun_pemasok} PT ini sudah bersaldo {rupiah(from_cents(saldo_pemasok))} sebelum pindah saldo, "
             "padahal sesudah pindah saldonya harus sama dengan buku pembantu uang muka pemasok. Akun ini akun kontrol "
             "uang muka pemasok: isinya hanya bisa dipindah dengan membalik jurnal manual lamanya, atau dengan jurnal "
-            "manual selama pengaturan \"Jurnal manual ke akun kontrol\" (Pusat Pengaturan › Pajak & Pembukuan › Tutup "
-            "buku) diizinkan sementara. Minta akuntan memeriksanya dulu.")})
+            f"manual selama pengaturan {_jalur_pengaturan(K_JURNAL_MANUAL_KONTROL)} diizinkan sementara. Minta akuntan "
+            "memeriksanya dulu.")})
     total = to_cents(bacaan["total"])
+    pd_terbuka = sum(p["_sen"] for p in await sas.pd_terbuka(entity_id))
     return {"entity_id": entity_id, "pt": await _nama_pt(entity_id), "aktif": aktif,
             "aktif_sejak": await mode.aktif_sejak(entity_id), "baris": bacaan["baris"], "total": from_cents(total),
             "advance_balance_info": bacaan["advance_balance_info"],
-            "saldo_1_1400": from_cents(await _saldo("kas_bank.uang_muka_karyawan", entity_id)),
+            "saldo_1_1400": from_cents(saldo_1400), "pd_terbuka": from_cents(pd_terbuka),
             "akun_1_1400": akun_karyawan, "akun_pemasok": akun_pemasok,
             "saldo_akun_pemasok": from_cents(saldo_pemasok), "penahan": penahan,
+            "peringatan": [] if aktif else _peringatan(akun_karyawan, saldo_1400, total, pd_terbuka),
             "baris_jurnal": _rencana_jurnal(total, akun_pemasok, akun_karyawan), "sidik": _sidik(bacaan["baris"])}
 
 
@@ -161,9 +201,11 @@ def _pengaju(u: Dict[str, Any]) -> List[str]:
 async def pratinjau(entity_id: str, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`GET /api/uang-muka-pemasok/pindah/{entity_id}/pratinjau` → `{entity_id, pt, aktif, aktif_sejak, baris: [{supplier_id,
     nama, dari_kas, dipotong_terjurnal, dari_kasus, refund_kasus, sisa}], total, advance_balance_info, saldo_1_1400,
-    akun_1_1400, akun_pemasok, saldo_akun_pemasok, penahan: [{jenis, nomor, kalimat}], baris_jurnal, sidik, bisa_siapkan,
-    alasan, usulan, usulan_terakhir}`. `usulan` (hidup) membawa `kontrol` = penilaian dua orang untuk `actor` (aturan
-    yang sama dengan `setujui`) supaya layar menonaktifkan Setujui dengan alasan tertulis."""
+    akun_1_1400, akun_pemasok, saldo_akun_pemasok, penahan: [{jenis, nomor, kalimat}], pd_terbuka, peringatan: [{jenis,
+    kalimat}], baris_jurnal, sidik, bisa_siapkan, alasan, usulan, usulan_terakhir}`. `usulan` (hidup) membawa `kontrol` =
+    penilaian dua orang untuk `actor` (aturan yang sama dengan `setujui`) supaya layar menonaktifkan Setujui dengan alasan
+    tertulis. `peringatan` (gelombang akhir M11, TIDAK menahan siapkan/setujui): `saldo_1400_negatif` /
+    `saldo_1400_di_bawah_pd` — sesudah reklas saldo 1-1400 PT negatif / di bawah daftar PD terbuka (`pd_terbuka`)."""
     from services import dual_control
     await _pt_ada(entity_id)
     hit = await _hitung(entity_id)
@@ -202,6 +244,7 @@ async def siapkan(entity_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         "baris": hit["baris"], "total": hit["total"], "sidik": hit["sidik"], "saldo_1_1400": hit["saldo_1_1400"],
         "akun_pemasok": hit["akun_pemasok"], "akun_1_1400": hit["akun_1_1400"],
         "advance_balance_info": hit["advance_balance_info"],
+        "peringatan": hit["peringatan"],   # gelombang akhir M11 — terlihat oleh penyetuju (bukan penahan)
         "disiapkan_oleh": actor.get("name", ""), "disiapkan_oleh_id": actor.get("id", ""), "disiapkan_pada": now,
         "disetujui_oleh": "", "disetujui_oleh_id": "", "disetujui_pada": "", "ditolak_oleh": "",
         "ditolak_oleh_id": "", "ditolak_pada": "", "alasan_tolak": "", "lease_until": "",
@@ -326,6 +369,7 @@ async def _lanjutkan(u: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]
     from services import gl_service as gl
     from services import supplier_advance_mode as mode
     from services import supplier_advance_service as sas
+    from services.book_date import tanggal_buku
     eid, uid = u["entity_id"], u["id"]
     pt = await _nama_pt(eid)
     oleh = {"id": u.get("disetujui_oleh_id", ""), "name": u.get("disetujui_oleh", "") or actor.get("name", "")}
@@ -358,11 +402,16 @@ async def _lanjutkan(u: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]
         #    dari dokumen yang jurnal aslinya masih berdiri (termasuk yang pembalikannya belum terbit: pembalik itu
         #    kelak dialihkan ke akun uang muka pemasok) − saldo akun uang muka pemasok (sebelum pindah nol: penahan
         #    `akun_pemasok_bersaldo`).
+        #    Gelombang akhir (M12) — bertanggal buku SAAT diposting, bukan tanggal klaim: Δ dihitung dari keadaan saat
+        #    ini, dan susulan yang diulang sesudah bulan persetujuannya ditutup tetap bisa terbit (tanggal klaim yang
+        #    dibekukan membuat usulan macet `memproses` selamanya). Jurnal reklas tetap tanggal klaim: bila gagal, usulan
+        #    kembali `menunggu` dan Setujui berikutnya mengambil tanggal baru.
         susulan = await sas.total_berdiri(eid) - await _saldo("hutang.uang_muka_pemasok", eid)
         if susulan:
+            tanggal_susulan = tanggal_buku()
             await gl.post_durable(
                 COLL, uid, lambda: gl.post_pindah_uang_muka_pemasok(
-                    usulan_id=uid, entity_id=eid, amount=from_cents(susulan), date=tanggal, label=label,
+                    usulan_id=uid, entity_id=eid, amount=from_cents(susulan), date=tanggal_susulan, label=label,
                     bagian="susulan", created_by=oleh["name"] or "system"),
                 source_type=sumber, source_id=f"{uid}:susulan", field="susulan_gl_status", raise_on_fail=True)
     except Exception as exc:  # noqa: BLE001 — PT sudah pindah: usulan tetap `memproses`, bisa diteruskan
