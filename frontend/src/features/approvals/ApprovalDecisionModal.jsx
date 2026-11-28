@@ -24,20 +24,12 @@ import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
 import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
+import { CAN_DECIDE } from "./approvalInboxData";
+
+// Jenis → izin tombol keputusan: satu peta di `approvalInboxData.js`; diekspor ulang agar impor lama tetap berlaku.
+export { CAN_DECIDE };
 
 const fmtN = (v) => new Intl.NumberFormat("id-ID").format(Number(v || 0));
-
-// jenis → izin yang membolehkan tombol keputusan tampil (server tetap penjaga akhir); meja memakai peta yang sama
-export const CAN_DECIDE = {
-  so: ["order", "approve"],
-  po: ["purchase_order", "approve"],
-  price: ["price_approval", "approve"],
-  sales_return: ["sales_return", "approve"],
-  purchase_return: ["purchase_return", "approve"],
-  cycle: ["inventory", "approve_count"],
-  amendment: ["finance_amendment", "approve"],
-  credit: ["customer", "update"],
-};
 
 const kindOf = (it) => (it.isSO ? "so" : it.kind);
 
@@ -76,8 +68,8 @@ async function submitDecision(it, decision, notes) {
 function Info({ label, children, testId }) {
   return (
     <div data-testid={testId} className="min-w-0">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-      <div className="mt-0.5 text-[12px] font-semibold text-[#1C1C1E]">{children ?? "—"}</div>
+      <p className="text-fs-12 text-kn-text-2">{label}</p>
+      <div className="mt-0.5 text-fs-12 font-medium text-kn-text">{children ?? "—"}</div>
     </div>
   );
 }
@@ -85,16 +77,16 @@ function Info({ label, children, testId }) {
 function MiniTable({ cols, rows, testId, max = 8 }) {
   if (!rows?.length) return null;
   return (
-    <div className="overflow-x-auto rounded-lg border border-[#EFF0F2]" data-testid={testId}>
-      <table className="w-full text-[11.5px]">
+    <div className="overflow-x-auto rounded-lg border border-kn-divider" data-testid={testId}>
+      <table className="w-full text-fs-12">
         <thead>
-          <tr className="bg-[#FAFBFC] text-left text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">
+          <tr className="bg-kn-neutral-soft text-left text-fs-12 font-semibold text-kn-text-2">
             {cols.map((c) => (
               <th key={c.h} className={`px-2.5 py-1.5 ${c.right ? "text-right" : ""}`}>{c.h}</th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#F4F5F7]">
+        <tbody className="divide-y divide-kn-divider">
           {rows.slice(0, max).map((r, i) => (
             <tr key={i}>
               {cols.map((c) => (
@@ -107,7 +99,7 @@ function MiniTable({ cols, rows, testId, max = 8 }) {
         </tbody>
       </table>
       {rows.length > max && (
-        <p className="border-t border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1 text-[10.5px] text-[#8E8E93]">
+        <p className="border-t border-kn-divider bg-kn-neutral-soft px-2.5 py-1 text-fs-12 text-kn-text-2">
           +{rows.length - max} baris lagi — lihat selengkapnya di layar penuh.
         </p>
       )}
@@ -138,21 +130,21 @@ function DetailBody({ item, doc }) {
           const pct = np > 0 ? Math.round(((rp - np) / np) * 1000) / 10 : null;
           const exp = doc?.reservation_expires_at ? new Date(doc.reservation_expires_at) : null;
           return (
-            <div data-testid="decision-special-price" className="rounded-lg border border-[#F5E0C3] bg-[#FDF6EC] px-3 py-2 text-[12px]">
+            <div data-testid="decision-special-price" className="rounded-lg border border-kn-warning-soft bg-kn-warning-soft px-3 py-2 text-fs-12">
               <b>{entry.product_name || "Item"}</b>{nq ? ` · ${fmtN(nq)} ${line.unit || ""}` : ""} · harga normal{" "}
-              <b>{formatCurrency(np)}</b> → diminta <b className="text-[#B45309]">{formatCurrency(rp)}</b>
+              {formatCurrency(np)} → diminta <b className="text-kn-warning-text">{formatCurrency(rp)}</b>
               {pct != null && <> ({pct > 0 ? "+" : ""}{pct}%)</>}
               {nq > 0 && <p className="mt-0.5">Selisih total: <b>{formatCurrency((rp - np) * nq)}</b> (sebelum PPN)</p>}
               {exp && !Number.isNaN(exp.getTime()) && (
-                <p className="mt-0.5 text-[#9A5B00]">Booking stok berakhir {exp.toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
+                <p className="mt-0.5 text-kn-warning-text">Booking stok berakhir {exp.toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
               )}
-              <p className="mt-0.5 text-[11px] text-[#6B6B73]">Setujui → harga baris berubah; bila Admin Sales sudah memeriksa, pesanan langsung dilepas ke gudang.
+              <p className="mt-0.5 text-fs-12 text-kn-text-2">Setujui → harga baris berubah; bila Admin Sales sudah memeriksa, pesanan langsung dilepas ke gudang.
                 Tolak → sales memilih ajukan harga lain, lanjut harga normal, atau batalkan.</p>
             </div>
           );
         })()}
         {entry.reason && (
-          <p className="text-[12px] text-[#3C3C43]"><b>Alasan pengajuan:</b> {entry.reason}</p>
+          <p className="text-fs-12 text-kn-neutral"><b>Alasan pengajuan:</b> {entry.reason}</p>
         )}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.name || "—" },
@@ -174,7 +166,7 @@ function DetailBody({ item, doc }) {
           <Info label="Total PO">{formatCurrency(doc?.total_amount)}</Info>
           <Info label="Termin">{doc?.payment_terms || "—"}</Info>
         </div>
-        {doc?.notes && <p className="text-[12px] text-[#3C3C43]"><b>Catatan:</b> {doc.notes}</p>}
+        {doc?.notes && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {doc.notes}</p>}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.name || "—" },
           { h: "Qty", right: true, render: qty },
@@ -194,7 +186,7 @@ function DetailBody({ item, doc }) {
         <Info label={discountInfo(doc?.discount_percent)?.above ? "Selisih" : "Diskon"}>{discountInfo(doc?.discount_percent)?.long || "—"}</Info>
         <Info label="Harga Normal">{formatCurrency(doc?.normal_price)}</Info>
         <Info label="Harga Diminta">
-          <span className="text-[#B45309]">{formatCurrency(doc?.requested_price)}</span>
+          <span className="text-kn-warning-text">{formatCurrency(doc?.requested_price)}</span>
         </Info>
         <Info label="Alasan">{doc?.reason || doc?.notes || "—"}</Info>
       </div>
@@ -211,10 +203,10 @@ function DetailBody({ item, doc }) {
           <Info label="Tipe">{doc?.return_type || "retur"}</Info>
           <Info label={isSell ? "Estimasi Nilai" : "Total"}>
             {formatCurrency(doc?.estimated_value ?? doc?.total_amount)}
-            {isSell && <span className="ml-1 text-[10px] font-normal text-[#8E8E93]">(dari harga SO)</span>}
+            {isSell && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">(dari harga SO)</span>}
           </Info>
         </div>
-        {doc?.notes && <p className="text-[12px] text-[#3C3C43]"><b>Catatan:</b> {doc.notes}</p>}
+        {doc?.notes && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {doc.notes}</p>}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.product_id || "—" },
           { h: "Qty", right: true, render: qty },
@@ -241,13 +233,13 @@ function DetailBody({ item, doc }) {
           { h: "Fisik", right: true, render: (r) => fmtN(r.counted_qty) },
           { h: "Selisih", right: true,
             render: (r) => (
-              <span className={Number(r.difference) < 0 ? "text-[#C62828]" : "text-[#1B7F4B]"}>
+              <span className={Number(r.difference) < 0 ? "text-kn-danger-text" : "text-kn-success-text"}>
                 {Number(r.difference) > 0 ? "+" : ""}{fmtN(r.difference)}
               </span>
             ) },
         ]} />
         {disc.length === 0 && (
-          <p className="text-[12px] text-[#1B7F4B]">Tidak ada selisih — stok fisik cocok dengan sistem.</p>
+          <p className="text-fs-12 text-kn-success-text">Tidak ada selisih — stok fisik cocok dengan sistem.</p>
         )}
       </>
     );
@@ -262,17 +254,17 @@ function DetailBody({ item, doc }) {
           <Info label="Alasan">{doc?.reason_label || doc?.reason}</Info>
           <Info label="Metode">{doc?.method_label || doc?.method}</Info>
           <Info label="Dampak Nilai">
-            <span className={Number(imp.delta) < 0 ? "text-[#C62828]" : "text-[#1B7F4B]"}>
+            <span className={Number(imp.delta) < 0 ? "text-kn-danger-text" : "text-kn-success-text"}>
               {Number(imp.delta) > 0 ? "+" : ""}{formatCurrency(imp.delta)}
             </span>
           </Info>
         </div>
         {(imp.before != null || imp.after != null) && (
-          <p className="text-[12px] text-[#3C3C43]">
+          <p className="text-fs-12 text-kn-neutral">
             Nilai dokumen: <b>{formatCurrency(imp.before)}</b> → <b>{formatCurrency(imp.after)}</b>
           </p>
         )}
-        {doc?.note && <p className="text-[12px] text-[#3C3C43]"><b>Catatan pengaju:</b> {doc.note}</p>}
+        {doc?.note && <p className="text-fs-12 text-kn-neutral"><b>Catatan pengaju:</b> {doc.note}</p>}
       </>
     );
   }
@@ -286,11 +278,20 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
+  // Perbaikan akhir G3 (I2) — KEPUTUSAN BERUNTUN: Pusat Persetujuan mengganti `item` pada dialog yang sama sesudah
+  // keputusan sukses. Dokumen berikutnya mulai bersih (tombol aktif, catatan kosong, rincian lama tidak tampil di bawah
+  // judul baru). Disetel ulang SAAT render — tidak ada satu bingkai pun berisi keadaan dokumen sebelumnya.
+  const itemKey = `${item.kind}:${item.id}`;
+  const [shownKey, setShownKey] = useState(itemKey);
+  if (shownKey !== itemKey) {
+    setShownKey(itemKey);
+    setDoc(null); setLoading(true); setNotes(""); setBusy(""); setErr("");
+  }
 
   const k = kindOf(item);
   const allowed = can(currentUser?.permissions, ...(CAN_DECIDE[k] || ["", ""]));
   const Icon = meta?.icon || Check;
-  const accent = meta?.fg || "#0058CC";
+  const accent = meta?.fg || "var(--kn-action)";
 
   useEffect(() => {
     let on = true;
@@ -323,22 +324,22 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
       <div className="rounded-xl bg-white shadow-2xl">
 
         {/* KEPALA */}
-        <div className="flex items-start justify-between gap-3 rounded-t-xl border-b border-[#EFF0F2] px-4 py-3">
+        <div className="flex items-start justify-between gap-3 rounded-t-xl border-b border-kn-divider px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full"
-              style={{ background: meta?.bg || "#EFF4FF", color: accent }}>
+              style={{ background: meta?.bg || "var(--kn-action-soft)", color: accent }}>
               <Icon size={16} />
             </span>
             <div className="min-w-0">
-              <h3 className="flex flex-wrap items-center gap-2 text-[13.5px] font-bold text-[#1C1C1E]"
+              <h3 className="flex flex-wrap items-center gap-2 text-fs-14 font-semibold text-kn-text"
                 data-testid="decision-modal-title">
                 <span className="truncate">{item.title}</span>
-                <span className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase"
-                  style={{ background: meta?.bg || "#EFF4FF", color: accent }}>
+                <span className="rounded px-1.5 py-0.5 text-fs-12 font-medium"
+                  style={{ background: meta?.bg || "var(--kn-action-soft)", color: accent }}>
                   {meta?.label || item.kind}
                 </span>
               </h3>
-              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[#6B6B73]">
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-fs-12 text-kn-text-2">
                 <span className="truncate">{item.subtitle}</span>
                 {/* Item dari baris meja tidak membawa pengaju & peran pemutus — jangan tulis "butuh Manajer" tebakan. */}
                 {(item.requester || item.role) && (
@@ -352,13 +353,13 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
             {/* SISA ANTREAN (2026-06) — pemutus tahu posisinya: "3 dari 7". */}
             {queuePos != null && queueTotal > 0 && (
               <span data-testid="decision-queue-pos"
-                className="rounded-full bg-[#F2F2F7] px-2 py-0.5 text-[10.5px] font-bold tabular-nums text-[#6B6B73]"
+                className="rounded-full bg-kn-neutral-soft px-2 py-0.5 text-fs-12 font-medium tabular-nums text-kn-text-2"
                 title="Posisi dokumen ini dalam antrean saringan aktif">
                 {queuePos} dari {queueTotal}
               </span>
             )}
             {item.amount != null && (
-              <span className="text-[14px] font-bold tabular-nums text-[#1C1C1E]"
+              <span className="text-fs-14 font-semibold tabular-nums text-kn-text"
                 data-testid="decision-modal-amount">{formatCurrency(item.amount)}</span>
             )}
             <button type="button" className="icon-button" aria-label="Tutup"
@@ -369,7 +370,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
         {/* BADAN — detail dokumen */}
         <div className="max-h-[52vh] space-y-3 overflow-y-auto px-4 py-3" data-testid="decision-modal-body">
           {loading ? (
-            <p className="flex items-center gap-2 py-6 text-[12px] text-[#6B6B73]">
+            <p className="flex items-center gap-2 py-6 text-fs-12 text-kn-text-2">
               <Loader2 size={14} className="animate-spin" /> Memuat detail dokumen…
             </p>
           ) : doc ? (
@@ -377,7 +378,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
           ) : !err ? null : (
             /* Detail tak terbaca (mis. 403 untuk peran peninjau) — jangan pamerkan
                kisi berisi "—" / "Rp 0" yang menyesatkan; info baris di kepala cukup. */
-            <p className="text-[12px] text-[#6B6B73]" data-testid="decision-modal-no-detail">
+            <p className="text-fs-12 text-kn-text-2" data-testid="decision-modal-no-detail">
               Detail lengkap tidak dapat dimuat untuk peran Anda — gunakan informasi di
               kepala pop-up, atau buka layar penuh.
             </p>
@@ -387,11 +388,11 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
         </div>
 
         {/* KAKI — keputusan */}
-        <div className="rounded-b-xl border-t border-[#EFF0F2] bg-[#FAFBFC] px-4 py-3">
+        <div className="rounded-b-xl border-t border-kn-divider bg-kn-neutral-soft px-4 py-3">
           {allowed ? (
             <>
               <textarea data-testid="decision-modal-notes" rows={2}
-                className="w-full rounded-lg border border-[#E5E5EA] bg-white px-3 py-2 text-[12px] outline-none focus:border-[#0058CC]"
+                className="w-full rounded-lg border border-kn-field-border bg-white px-3 py-2 text-fs-12 outline-none focus:border-kn-action"
                 placeholder={k === "po"
                   ? "Catatan (opsional — untuk PO alasan rinci dicatat di layar penuh)…"
                   : "Catatan keputusan — WAJIB diisi saat menolak…"}
@@ -411,20 +412,20 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                 </button>
                 <button type="button" data-testid="decision-modal-open-full"
                   onClick={onOpenFull}
-                  className="ml-auto inline-flex items-center gap-1 text-[11.5px] font-bold text-[#0058CC] hover:underline">
+                  className="ml-auto inline-flex items-center gap-1 text-fs-12 font-semibold text-kn-action hover:underline">
                   <ExternalLink size={12} /> Buka layar penuh <ArrowRight size={11} />
                 </button>
               </div>
             </>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11.5px] text-[#6B6B73]" data-testid="decision-modal-readonly">
+              <p className="text-fs-12 text-kn-text-2" data-testid="decision-modal-readonly">
                 Peran Anda hanya bisa <b>meninjau</b> — keputusan butuh peran{" "}
                 <b>{roleLabel(item.role || "manager")}</b>.
               </p>
               <button type="button" data-testid="decision-modal-open-full"
                 onClick={onOpenFull}
-                className="inline-flex items-center gap-1 text-[11.5px] font-bold text-[#0058CC] hover:underline">
+                className="inline-flex items-center gap-1 text-fs-12 font-semibold text-kn-action hover:underline">
                 <ExternalLink size={12} /> Buka layar penuh <ArrowRight size={11} />
               </button>
             </div>

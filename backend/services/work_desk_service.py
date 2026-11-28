@@ -1150,7 +1150,11 @@ async def _pr_putus_aktor(actor: Dict[str, Any], prs: List[Dict[str, Any]]) -> D
     from services import approval_matrix_service as amx
     menunggu = [p for p in prs if p.get("status") == "pending_approval"]
     out: Dict[str, Dict[str, Any]] = {}
-    for eid in sorted({p.get("entity_id") or "" for p in menunggu}):
+    pts = {p.get("entity_id") or "" for p in menunggu}
+    # Perbaikan akhir G3 (M5) — `my_queue(…, "")` membaca PR menunggu SEMUA PT. Dipakai hanya bila ada PR tanpa PT
+    # (satu panggilan itu sudah mencakup semuanya); selain itu satu panggilan per PT baris. Putusan per dokumen tetap
+    # sama: `evaluate`/`dual_control` membaca PT dari dokumennya, bukan dari cakupan panggilan.
+    for eid in ([""] if "" in pts else sorted(pts)):
         try:
             q = await amx.my_queue(actor, eid, "purchase_request")
         except Exception:  # noqa: BLE001 — meja tetap tampil; baris jatuh ke navigasi lama

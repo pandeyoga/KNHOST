@@ -7,8 +7,9 @@
 import { useEntityScope } from "../../../../context/EntityScopeContext";
 import { entityShortById } from "../../../../utils/entityLabel";
 import { formatCurrency, formatDate } from "../../../../utils/formatters";
+import { docStatusLabel } from "../../../../utils/docStatus";
 import { DocPill } from "../../../finance/cards/partyCards";
-import { ROUND_RESULT_META, SAMPLE_TYPE_LABEL } from "../../../rnd/rndMeta";
+import { ROUND_RESULT_META, SAMPLE_STATUS_META, SAMPLE_TYPE_LABEL, sampleStatusMeta } from "../../../rnd/rndMeta";
 import { PreviewFacts, PreviewLines, PreviewTotals } from "../previewParts";
 
 const SPEC_BELUM_LENGKAP = ["draft", "review"];
@@ -16,6 +17,14 @@ const SPEC_BELUM_LENGKAP = ["draft", "review"];
 /** Status tampil: `sku_pending` bila sudah diputus tetapi SKU belum lahir. */
 const sampleStatusOf = (doc) => (
   doc.status === "decided" && doc.decision?.master_error && SPEC_BELUM_LENGKAP.includes(doc.spec?.status) ? "sku_pending" : doc.status
+);
+
+/**
+ * Label status = nama di layar R&D lebih dulu (`sampleStatusMeta`: "Ada yang ACC", "Pemenang dipilih", "Lulus uji ulang"),
+ * peta bersama `docStatus` hanya cadangan (`sku_pending` "Menunggu SKU", status tak dikenal) — satu keadaan, satu nama.
+ */
+const statusLabelOf = (doc, status) => (
+  status !== "sku_pending" && SAMPLE_STATUS_META[status] ? sampleStatusMeta(doc).label : docStatusLabel(status)
 );
 
 const hasil = (r) => (ROUND_RESULT_META[r?.result || ""] || ROUND_RESULT_META[""]).label;
@@ -39,7 +48,7 @@ export default function RndSamplePreview({ doc }) {
   return (
     <div className="grid gap-3" data-testid="doc-preview-md-sample">
       <PreviewFacts items={[
-        { key: "status", label: "Status", content: status ? <DocPill status={status} testId="doc-preview-status" /> : "" },
+        { key: "status", label: "Status", content: status ? <DocPill status={status} label={statusLabelOf(doc, status)} testId="doc-preview-status" /> : "" },
         { key: "title", label: "Judul", content: doc.title },
         { key: "product", label: "Produk", content: produk },
         { key: "spec", label: "Spesifikasi", content: doc.spec_number },

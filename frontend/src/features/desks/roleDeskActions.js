@@ -21,8 +21,7 @@
  *    `retur_terima_qc`) dan `kiriman` pengemudi tetap di layarnya.
  */
 import { can } from "../../config/roles";
-import { CAN_DECIDE } from "../approvals/ApprovalDecisionModal";
-import { KIND_META } from "../approvals/approvalInboxData";
+import { CAN_DECIDE, KIND_META, SO_KIND_BY_TYPE } from "../approvals/approvalInboxData";
 import { inPlaceOf } from "../sales_admin/DeskQueueCard";
 
 export const IN_PLACE_ROLE_DESK = [
@@ -47,7 +46,8 @@ export function approvalItemOf(row, queueId) {
   const r = row?._raw || row || {};
   const info = { title: row?.number || row?.title || "Dokumen", subtitle: row?.title || "" };
   if (queueId === "so_acc") {
-    return r.approval_id ? { kind: "so", id: r.approval_id, orderId: r.ref_id, isSO: true, ...info } : null;
+    // `approval_type` = tipe entri langkah yang sama dengan `approval_id` (server `role_desk_service._so_acc_rows`).
+    return r.approval_id ? { kind: "so", id: r.approval_id, orderId: r.ref_id, isSO: true, approvalType: r.approval_type || "", ...info } : null;
   }
   if (queueId === "po_acc") return { kind: "po", id: r.ref_id, ...info };
   if (queueId === "retur_acc" && (r.ref_type === "sales_return" || r.ref_type === "purchase_return")) {
@@ -71,11 +71,12 @@ export function prApprovalItemOf(row) {
 }
 
 /**
- * Tampilan dialog keputusan dari `KIND_META` Pusat Persetujuan. Langkah SO: baris meja tidak membawa jenis langkahnya
- * (nilai/kredit/harga khusus), jadi warna grup pesanan penjualan dengan label umum.
+ * Tampilan dialog keputusan dari `KIND_META` Pusat Persetujuan. Langkah SO: jenis langkah dari `approvalType`
+ * (`SO_KIND_BY_TYPE`, sama dengan Pusat Persetujuan: "SO · Kredit" / "SO · Nilai Pesanan" / "SO · Harga Khusus"); label
+ * umum "Pesanan Penjualan" hanya bila tipenya tidak dikenal.
  */
 export function approvalMetaOf(item) {
-  if (item?.isSO) return { ...KIND_META.so_nilai, label: "Pesanan Penjualan" };
+  if (item?.isSO) return KIND_META[SO_KIND_BY_TYPE[item.approvalType]] || { ...KIND_META.so_nilai, label: "Pesanan Penjualan" };
   return KIND_META[item?.kind] || null;
 }
 

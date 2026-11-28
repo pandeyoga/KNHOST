@@ -236,11 +236,12 @@ export default function TransferManagement({
   const handleApprove = async (transferId, ruleReason = "") => {
     // UAT 24 Okt (audit UI tahap 2) — persetujuan (memesan roll; antar-PT memindah kepemilikan + jurnal) dulu sekali klik.
     // Teks & endpoint: `transfer/transferDecision.js` (dipakai juga Meja Gudang).
+    // Galat lama dihapus SESUDAH konfirmasi: batal konfirmasi tidak menghapusnya; gagal → diganti galat baru di `catch`.
     const t = (selectedTransfer && selectedTransfer.id === transferId) ? selectedTransfer : (transfers || []).find((x) => x.id === transferId) || {};
-    setActionError("");
     try {
       const msg = await setujuiTransfer({ ...t, id: transferId }, user, ruleReason);
       if (msg === null) return;
+      setActionError("");
       notifySuccess(JUDUL_TRANSFER_DISETUJUI, msg);
       fetchTransfers();
       setSelectedTransfer(null);
@@ -250,10 +251,10 @@ export default function TransferManagement({
   };
 
   const handleReject = async (transferId) => {
-    setActionError("");
     try {
       const msg = await tolakTransfer({ id: transferId }, user);
       if (msg === null) return;
+      setActionError("");
       notifySuccess(JUDUL_TRANSFER_DITOLAK, msg);
       fetchTransfers();
       setSelectedTransfer(null);

@@ -39,8 +39,11 @@ const TABS = [
 export default function LogisticsView({ currentUser, selectedEntity, focusDelivery, onFocusConsumed }) {
   const role = currentUser?.role;
   const canManage = can(currentUser?.permissions || {}, "logistics", "manage");   // Sisir lanjutan gerbang peran (2026-10-21)
+  // Meja gelombang 3 · perbaikan akhir (I3) — ubah status/foto/posisi/serah-terima = izin `logistics.update` (pemeriksaan
+  // server `routers/logistics.py`), bukan kategori peran. Kategori "sopir" hanya menata tampilan (tab & panel hari ini).
+  const canUpdate = can(currentUser?.permissions || {}, "logistics", "update");
   const isDriver = categoryOf(role) === "sopir";   // PR-T4 — kategori kerja "sopir" (pengemudi yang bisa ditugaskan)
-  const readOnly = !canManage && !isDriver;   // sales / admin sales: hanya-lihat
+  const readOnly = !canManage && !canUpdate;   // sales / admin sales: hanya-lihat
   const canOpenOrder = can(currentUser?.permissions || {}, "order", "view");
   const [tab, setTab] = useState(isDriver ? "list" : "dashboard");
   const [rows, setRows] = useState([]);
@@ -148,7 +151,7 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
       )}
 
       {tab === "dashboard" && (
-        <DispatchDashboard params={params} refreshKey={tick} canManage={canManage} canUpdate={canManage || isDriver}
+        <DispatchDashboard params={params} refreshKey={tick} canManage={canManage} canUpdate={canUpdate}
           onOpen={setOpenId} onCreate={openCreate} onGotoList={gotoList} onGotoFleet={() => setTab("fleet")} />
       )}
       {tab === "fleet" && <FleetPanel params={params} canManage={canManage} onOpen={setOpenId} refreshKey={tick} />}
@@ -229,7 +232,7 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
       </>)}
 
       {showCreate && <DeliveryCreateModal params={params} preselectShipmentId={preselectShipment} onClose={() => { setShowCreate(false); setPreselectShipment(""); }} onCreated={async (id) => { setShowCreate(false); setPreselectShipment(""); await load(); setOpenId(id); }} />}
-      {openId && <DeliveryDetailModal id={openId} canManage={canManage} canUpdate={canManage || isDriver} canOpenOrder={canOpenOrder} onClose={() => setOpenId(null)} onChanged={load} />}
+      {openId && <DeliveryDetailModal id={openId} canManage={canManage} canUpdate={canUpdate} canOpenOrder={canOpenOrder} onClose={() => setOpenId(null)} onChanged={load} />}
     </div>
   );
 }

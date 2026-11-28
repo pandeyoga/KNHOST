@@ -1,12 +1,17 @@
 import axios, { API } from "../../services/apiClient";
-import { loadSampleOrder } from "../documents/preview/docLoaders";
+import { rememberDocEntities } from "../../services/docEntityRegistry";
 
 export const listSampleOrders = (params = {}) => axios.get(`${API}/sample-orders`, { params }).then((r) => r.data);
 // FIX-7 (B3b LST-01) — daftar + jumlah sungguhan (header X-Total-Count/X-Truncated) untuk penanda batas.
 export const listSampleOrdersPage = (params = {}) => axios.get(`${API}/sample-orders`, { params })
   .then((r) => ({ rows: Array.isArray(r.data) ? r.data : [], total: Number(r.headers?.["x-total-count"] ?? NaN) }));
 // Meja gelombang 3 (T3) — baca satu pesanan sample (`sample_order.view`); `entityId` = PT dokumen (mode "Semua PT").
-export const getSampleOrder = (id, opts = {}) => loadSampleOrder(id, opts);
+// Pemuat pratinjau (`documents/preview/docLoaders.loadSampleOrder`) memakai fungsi ini — lapisan API fitur tidak
+// bergantung pada modul pratinjau.
+export const getSampleOrder = async (id, { entityId } = {}) => {
+  if (entityId) rememberDocEntities([{ id, entity_id: entityId }]);
+  return axios.get(`${API}/sample-orders/${id}`).then((r) => r.data);
+};
 export const sampleStats = (params = {}) => axios.get(`${API}/sample-orders/stats/summary`, { params }).then((r) => r.data);
 export const sampleDesk = (params = {}) => axios.get(`${API}/sample-orders/desk`, { params }).then((r) => r.data);
 export const approveSamplePayment = (id, note = "") => axios.post(`${API}/sample-orders/${id}/approve-payment`, { note }).then((r) => r.data);

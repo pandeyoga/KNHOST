@@ -12,10 +12,10 @@
  * Meja gelombang 3 — aksi di tempat ditukar menurut izin di SATU sumber (`roleDeskActions.js`); `onAction` di sini
  * memilih penangannya per `action_kind` (satu switch).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Inbox } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
-import { can, categoryOf } from "../../config/roles";
+import { can } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
 import DetailModal from "../../components/DetailModal";
 import { useAppNav } from "../../context/AppNavContext";
@@ -88,6 +88,9 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   // Meja Gudang (Tugas 5): dialog di tempat — { kind: "delivery_create", row } | { kind: "delivery_open", id } |
   // { kind: "spk_assign", doc, meta }. Satu dialog sekali; pop-up baris sudah tertutup sebelum aksi jalan.
   const [gudang, setGudang] = useState(null);
+  // Perbaikan akhir G3 (M2) — transfer yang sedang diputus (GET → konfirmasi → POST): klik kedua pada baris yang sama
+  // diabaikan selama yang pertama berjalan (dulu dua GET + dua konfirmasi mengantre; POST kedua berujung 400).
+  const transferBerjalan = useRef(new Set());
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true);
@@ -163,6 +166,8 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   /** Setujui/Tolak transfer: objek penuh dari `GET /transfers/{id}`, lalu fungsi yang sama dengan layar Transfer. */
   async function startTransfer(shown, tolak) {
     const row = shown?._raw || shown;
+    if (transferBerjalan.current.has(row.ref_id)) return;
+    transferBerjalan.current.add(row.ref_id);
     rememberRowEntity(row);
     try {
       const { data: t } = await axios.get(`${API}/transfers/${row.ref_id}`);
@@ -189,7 +194,10 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
       toast({ title: tolak ? JUDUL_TRANSFER_DITOLAK : JUDUL_TRANSFER_DISETUJUI, description: msg });
       load({ quiet: true });
     } catch (e) {
+      // Galat tetap di bilah galat meja (konfirmasi/alasan sudah tertutup saat POST berjalan; `ErrorNotice` menggulir dirinya).
       gagalGudang(e, tolak ? "Gagal menolak transfer." : "Gagal menyetujui transfer.");
+    } finally {
+      transferBerjalan.current.delete(row.ref_id);
     }
   }
 
@@ -200,7 +208,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     setGudang({ kind: "delivery_create", row });
   }
 
-  /** Rincian pengiriman; `canManage`/`canUpdate`/`canOpenOrder` dihitung seperti `LogisticsView.jsx:41-44`. */
+  /** Rincian pengiriman; `canManage`/`canUpdate`/`canOpenOrder` dari izin, rumus sama dengan `LogisticsView`. */
   function startBukaPengiriman(shown) {
     const row = shown?._raw || shown;
     rememberRowEntity(row);
@@ -346,6 +354,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
         <DetailModal framed onClose={() => { setSample(null); reloadQuiet(); }} label="Rincian sample"
           testId="desk-sample-modal">
           <SampleDetailPanel key={sample.id} sampleId={sample.id} currentUser={currentUser} types={sample.types}
+            onOpenSample={(id) => setSample((s) => ({ ...s, id }))}
             onClose={() => { setSample(null); reloadQuiet(); }} onChanged={reloadQuiet} />
         </DetailModal>
       )}
@@ -365,8 +374,10 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
       )}
       {gudang?.kind === "delivery_open" && (
         <DeliveryDetailModal id={gudang.id}
+          // `logistics.manage` = kelola (backend/routers/logistics.py:236-238, 275, 343); `logistics.update` = ubah status,
+          // foto, posisi, serah-terima (logistics.py:259, 289, 316, 329, 356). Izin, bukan nama/kategori peran.
           canManage={can(perms, "logistics", "manage")}
-          canUpdate={can(perms, "logistics", "manage") || categoryOf(currentUser?.role) === "sopir"}
+          canUpdate={can(perms, "logistics", "update")}
           canOpenOrder={can(perms, "order", "view")}
           onClose={() => setGudang(null)} onChanged={() => load({ quiet: true })} />
       )}

@@ -6,6 +6,7 @@ import fs from "fs";
 import path from "path";
 import { createRoot } from "react-dom/client";
 import RoleDesk from "../desks/RoleDesk";
+import LogisticsView from "../logistics/LogisticsView";
 import { IN_PLACE_ROLE_DESK, roleDeskQueues } from "../desks/roleDeskActions";
 import { setujuiTransfer } from "../wms/transfer/transferDecision";
 import { docEntityFor, forgetDocEntities } from "../../services/docEntityRegistry";
@@ -41,6 +42,10 @@ jest.mock("../logistics/DeliveryDetailModal", () => ({ __esModule: true,
   default: (p) => <div role="dialog" data-testid="stub-delivery-detail" data-id={p.id} data-manage={String(p.canManage)}
     data-update={String(p.canUpdate)} data-order={String(p.canOpenOrder)}>
     <button type="button" data-testid="stub-delivery-changed" onClick={() => p.onChanged()}>berubah</button></div> }));
+// Perbaikan akhir G3 (I3) — Dasbor Logistik menerima `canManage`/`canUpdate` yang sama dengan rincian pengiriman.
+jest.mock("../logistics/DispatchDashboard", () => ({ __esModule: true,
+  default: (p) => <div data-testid="stub-dispatch" data-manage={String(p.canManage)} data-update={String(p.canUpdate)} /> }));
+jest.mock("../logistics/DriverTodayPanel", () => ({ __esModule: true, default: () => <div data-testid="stub-driver-today" /> }));
 jest.mock("../inspections/InspectionDetailPanel", () => ({ __esModule: true,
   default: (p) => <div data-testid="stub-spk-panel" data-doc={p.doc?.id} data-kinds={(p.meta?.kinds || []).join(",")}>
     <button type="button" data-testid="stub-spk-changed" onClick={() => p.onChanged({ id: p.doc.id, status: "assigned" })}>ditugaskan</button></div> }));
@@ -97,7 +102,7 @@ const TRANSFER_PT = { ...TRANSFER, transfer_kind: "inter_entity",
 const PETA = { "/warehouse-admin/desk": DESK, "/transfers/t1": TRANSFER, "/inspections/meta": { kinds: ["po_receipt"] },
   "/inspections/i1": { id: "i1", number: "SPK-1", status: "draft" } };
 const WH = { name: "Gudang Satu", role: "warehouse_admin", permissions: {
-  wms: ["view"], transfer: ["approve", "reject"], logistics: ["view", "manage"], inspection: ["view", "assign"], order: ["view"] } };
+  wms: ["view"], transfer: ["approve", "reject"], logistics: ["view", "manage", "update"], inspection: ["view", "assign"], order: ["view"] } };
 const tanpa = (perms) => ({ ...WH, permissions: { ...WH.permissions, ...perms } });
 
 test("transfer disetujui di tempat — konfirmasi teks layar Transfer, POST approve atas nama PT dokumen", async () => {
@@ -156,6 +161,36 @@ test("transfer sudah diputuskan orang lain (409) → pesan server tampil + meja 
   expect(q("wh-desk-error").textContent).toContain("Transfer sudah diputuskan oleh Budi.");
   expect(muat("/warehouse-admin/desk")).toBeGreaterThan(awal);
   expect(mockToast).not.toHaveBeenCalled();
+});
+
+test("M2 — klik ganda Setujui transfer: klik kedua diabaikan selama yang pertama berjalan (satu GET, satu konfirmasi, satu POST)", async () => {
+  routeGet(PETA); mockPost.mockResolvedValue({ data: {} });
+  let jawab;
+  mockConfirm.mockImplementation(() => new Promise((r) => { jawab = r; }));
+  await mount(<RoleDesk desk="warehouse_admin" currentUser={WH} onOpenDocument={jest.fn()} />);
+  await klik("wh-desk-action-t1"); await tunggu();
+  await klik("wh-desk-action-t1"); await tunggu();
+  expect(mockGet.mock.calls.filter(([u]) => u === "/api/transfers/t1")).toHaveLength(1);
+  expect(mockConfirm).toHaveBeenCalledTimes(1);
+  await act(async () => { jawab(true); }); await tunggu();
+  expect(mockPost).toHaveBeenCalledTimes(1);
+  // Sesudah selesai penjaga dilepas: aksi berikutnya pada baris itu berjalan lagi.
+  mockConfirm.mockResolvedValue(false);
+  await klik("wh-desk-action-t1"); await tunggu();
+  expect(mockConfirm).toHaveBeenCalledTimes(2);
+  expect(mockPost).toHaveBeenCalledTimes(1);
+});
+
+test("M9 — TransferManagement: galat lama dihapus SESUDAH konfirmasi (batal konfirmasi tidak menghapusnya)", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../wms/TransferManagement.jsx"), "utf8");
+  for (const fn of ["handleApprove", "handleReject"]) {
+    const awal = src.indexOf(`const ${fn} = async`);
+    const badan = src.slice(awal, src.indexOf("\n  };", awal));
+    const batal = badan.indexOf("if (msg === null) return;");
+    const hapus = badan.indexOf('setActionError("")');
+    expect(batal).toBeGreaterThan(0);
+    expect(hapus).toBeGreaterThan(batal);
+  }
 });
 
 test("izin transfer: hanya tolak → 'Tolak' jadi aksi utama; tanpa keduanya → pindah layar", () => {
@@ -233,6 +268,47 @@ test("Buka pengiriman tanpa logistics.manage: hanya-lihat; tanpa logistics.view 
   await klik("wh-desk-action-dl1"); await tunggu();
   expect(q("stub-delivery-detail").dataset).toMatchObject({ manage: "false", update: "false", order: "false" });
   expect(roleDeskQueues(DESK.queues, "warehouse_admin", { wms: ["view"] })[2].rows[0].action_kind).toBe("open");
+});
+
+test("I3 — logistics.manage tanpa logistics.update: kelola ya, ubah status/foto tidak (server memeriksa logistics.update)", async () => {
+  routeGet(PETA);
+  await mount(<RoleDesk desk="warehouse_admin" currentUser={tanpa({ logistics: ["view", "manage"] })} onOpenDocument={jest.fn()} />);
+  await klik("wh-desk-action-dl1"); await tunggu();
+  expect(q("stub-delivery-detail").dataset).toMatchObject({ manage: "true", update: "false" });
+});
+
+test("I3 — logistics.update tanpa manage (peran kustom, bukan sopir): ubah status boleh; kategori sopir tanpa izin: tidak", async () => {
+  routeGet(PETA);
+  await mount(<RoleDesk desk="warehouse_admin" currentUser={{ ...tanpa({ logistics: ["view", "update"] }), role: "kurir_kustom" }}
+    onOpenDocument={jest.fn()} />);
+  await klik("wh-desk-action-dl1"); await tunggu();
+  expect(q("stub-delivery-detail").dataset).toMatchObject({ manage: "false", update: "true" });
+  for (const r of roots) await act(async () => r.unmount());
+  roots = []; document.body.innerHTML = "";
+  // Wewenang dari izin, bukan nama/kategori peran: peran "driver" tanpa `logistics.update` tidak mendapat tombol ubah.
+  await mount(<RoleDesk desk="warehouse_admin" currentUser={{ ...tanpa({ logistics: ["view"] }), role: "driver" }} onOpenDocument={jest.fn()} />);
+  await klik("wh-desk-action-dl1"); await tunggu();
+  expect(q("stub-delivery-detail").dataset).toMatchObject({ manage: "false", update: "false" });
+});
+
+test("I3 — LogisticsView memakai rumus izin yang sama (canUpdate = logistics.update)", async () => {
+  routeGet({});
+  const lihat = async (user) => {
+    await mount(<LogisticsView currentUser={user} selectedEntity="all" />);
+    const d = q("stub-dispatch").dataset;
+    const hasil = { manage: d.manage, update: d.update, hanyaLihat: Boolean(q("logistics-readonly")) };
+    for (const r of roots) await act(async () => r.unmount());
+    roots = []; document.body.innerHTML = "";
+    return hasil;
+  };
+  expect(await lihat({ role: "staf_kustom", permissions: { logistics: ["view", "manage"] } }))
+    .toEqual({ manage: "true", update: "false", hanyaLihat: false });
+  expect(await lihat({ role: "staf_kustom", permissions: { logistics: ["view", "update"] } }))
+    .toEqual({ manage: "false", update: "true", hanyaLihat: false });
+  expect(await lihat({ role: "staf_kustom", permissions: { logistics: ["view"] } }))
+    .toEqual({ manage: "false", update: "false", hanyaLihat: true });
+  const src = fs.readFileSync(path.join(__dirname, "../logistics/LogisticsView.jsx"), "utf8");
+  expect(src).not.toMatch(/canManage \|\| isDriver/);
 });
 
 test("Tugaskan SPK membuka InspectionDetailPanel di DetailModal", async () => {

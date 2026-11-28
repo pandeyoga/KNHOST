@@ -7,7 +7,11 @@ import path from "path";
 import { createRoot } from "react-dom/client";
 import RoleDesk from "../desks/RoleDesk";
 import ApprovalInbox from "../approvals/ApprovalInbox";
-import { IN_PLACE_ROLE_DESK, approvalItemOf, inPlaceRoleDesk, roleDeskQueues } from "../desks/roleDeskActions";
+import { IN_PLACE_ROLE_DESK, approvalItemOf, approvalMetaOf, inPlaceRoleDesk, roleDeskQueues } from "../desks/roleDeskActions";
+import { CAN_DECIDE, KIND_META, SO_KIND_BY_TYPE } from "../approvals/approvalInboxData";
+import { CAN_DECIDE as DialogCanDecide } from "../approvals/ApprovalDecisionModal";
+import { loadSampleOrder } from "../documents/preview/docLoaders";
+import { getSampleOrder } from "../samples/sampleApi";
 import { docEntityFor, forgetDocEntities } from "../../services/docEntityRegistry";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 
@@ -223,10 +227,84 @@ test("Pusat Persetujuan: ApprovalDecisionModal satu DetailModal, Esc menutup, ur
   expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/soA/approvals/aprA/decide", { decision: "approve", notes: "" });
   expect(muat("/approvals/queue")).toBeGreaterThan(awal);
   expect(teks(q("decision-modal-title"))).toContain("SO-B");
+  expect(q("decision-modal-approve").disabled).toBe(false);   // I2 — keputusan beruntun tidak macet
 
-  const src = fs.readFileSync(path.join(__dirname, "../approvals/ApprovalDecisionModal.jsx"), "utf8");
+  const src =fs.readFileSync(path.join(__dirname, "../approvals/ApprovalDecisionModal.jsx"), "utf8");
   expect(src).toMatch(/import DetailModal from "..\/..\/components\/DetailModal"/);
   expect(src).not.toMatch(/useEscapeClose|overlayDismiss|fixed inset-0/);
+});
+
+// ── Perbaikan akhir G3 ───────────────────────────────────────────────────────────────────────────────────────────
+const isi = async (id, nilai) => act(async () => {
+  const el = q(id);
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, nilai);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+test("I1 — langkah SO dari meja menyebut jenisnya: baris kredit → chip 'SO · Kredit' (seperti Pusat Persetujuan)", async () => {
+  const KREDIT = { ...SO, approval_id: "aprK", approval_type: "kredit" };
+  routeGet({ "/desks/me": { role: "manager", queues: [
+    { id: "so_acc", label: "Pesanan penjualan menunggu ACC", count: 1, action_label: "Putuskan", rows: [KREDIT] }] },
+  "/sales-orders/so1": { ...ORDER, pending_approvals: [{ id: "aprK", type: "kredit", status: "pending" }] } });
+  await mount(<RoleDesk desk="me" currentUser={MGR} onOpenDocument={() => {}} />);
+  await klik("my-desk-action-so1"); await tunggu();
+  expect(teks(q("decision-modal-title"))).toContain("SO · Kredit");
+  expect(teks(q("decision-modal-title"))).not.toContain("Pesanan Penjualan");
+  // Bentuk item & peta tampilan: tipe entri server → KIND_META Pusat Persetujuan; label umum hanya untuk tipe tak dikenal.
+  expect(approvalItemOf(KREDIT, "so_acc")).toMatchObject({ kind: "so", id: "aprK", isSO: true, approvalType: "kredit" });
+  expect(approvalMetaOf(approvalItemOf(KREDIT, "so_acc"))).toBe(KIND_META.so_kredit);
+  expect(approvalMetaOf(approvalItemOf({ ...SO, approval_type: "special_price" }, "so_acc"))).toBe(KIND_META.so_special_price);
+  expect(approvalMetaOf(approvalItemOf({ ...SO, approval_type: "nilai" }, "so_acc"))).toBe(KIND_META.so_nilai);
+  expect(approvalMetaOf(approvalItemOf({ ...SO, approval_type: "lain" }, "so_acc")).label).toBe("Pesanan Penjualan");
+  expect(approvalMetaOf(approvalItemOf(SO, "so_acc")).label).toBe("Pesanan Penjualan");
+  expect(SO_KIND_BY_TYPE).toEqual({ nilai: "so_nilai", kredit: "so_kredit", special_price: "so_special_price" });
+});
+
+test("I2 — keputusan beruntun Pusat Persetujuan: dokumen berikutnya mulai bersih (tombol aktif, catatan kosong, rincian baru)", async () => {
+  let lepasB;
+  const rincianB = new Promise((r) => { lepasB = r; });
+  mockGet.mockImplementation((u) => {
+    if (u.includes("/approvals/queue")) {
+      return Promise.resolve({ data: [
+        { id: "aprA", type: "nilai", order_id: "soA", order_number: "SO-A", customer_name: "Toko A", amount: 100, requested_at: "2026-11-01T00:00:00Z", order_status: "waiting_approval" },
+        { id: "aprB", type: "nilai", order_id: "soB", order_number: "SO-B", customer_name: "Toko B", amount: 200, requested_at: "2026-11-02T00:00:00Z", order_status: "waiting_approval" },
+      ] });
+    }
+    if (u.includes("/sales-orders/soA")) return Promise.resolve({ data: { id: "soA", customer_name: "Pelanggan Rincian A", items: [] } });
+    if (u.includes("/sales-orders/soB")) return rincianB;
+    return Promise.resolve({ data: [] });
+  });
+  mockPost.mockResolvedValue({ data: {} });
+  await mount(<ApprovalInbox currentUser={MGR} onNavigate={() => {}} onOpenDocument={() => {}} />);
+  await klik("approval-inbox-review-aprA"); await tunggu();
+  expect(teks(q("decision-modal-body"))).toContain("Pelanggan Rincian A");
+  await isi("decision-modal-notes", "catatan untuk SO-A");
+  await klik("decision-modal-approve"); await tunggu();
+  expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/soA/approvals/aprA/decide", { decision: "approve", notes: "catatan untuk SO-A" });
+
+  // Dokumen berikutnya (SO-B) — rinciannya belum tiba.
+  expect(teks(q("decision-modal-title"))).toContain("SO-B");
+  expect(q("decision-modal-approve").disabled).toBe(false);
+  expect(q("decision-modal-notes").value).toBe("");
+  expect(teks(q("decision-modal-body"))).not.toContain("Pelanggan Rincian A");
+  expect(teks(q("decision-modal-body"))).toContain("Memuat detail dokumen");
+  await act(async () => { lepasB({ data: { id: "soB", customer_name: "Pelanggan Rincian B", items: [] } }); });
+  await tunggu();
+  expect(teks(q("decision-modal-body"))).toContain("Pelanggan Rincian B");
+  expect(teks(q("decision-modal-body"))).not.toContain("Pelanggan Rincian A");
+  // Keputusan kedua berjalan (tidak macet): POST untuk SO-B.
+  await klik("decision-modal-approve"); await tunggu();
+  expect(mockPost).toHaveBeenLastCalledWith("/api/sales-orders/soB/approvals/aprB/decide", { decision: "approve", notes: "" });
+});
+
+test("M6 — arah ketergantungan: modul murni tidak mengimpor komponen dialog; API fitur tidak mengimpor pratinjau", () => {
+  const baca = (rel) => fs.readFileSync(path.join(__dirname, rel), "utf8");
+  expect(baca("../desks/roleDeskActions.js")).not.toMatch(/from "\.\.\/approvals\/ApprovalDecisionModal"/);
+  expect(baca("../samples/sampleApi.js")).not.toMatch(/from "[^"]*documents\/preview/);
+  // Impor lama tetap berlaku: dialog mengekspor ulang peta yang sama.
+  expect(DialogCanDecide).toBe(CAN_DECIDE);
+  expect(CAN_DECIDE.so).toEqual(["order", "approve"]);
+  expect(loadSampleOrder).toBe(getSampleOrder);
 });
 
 // ── Satu sumber penukaran aksi ───────────────────────────────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@
  */
 import axios, { API } from "../../../services/apiClient";
 import { rememberDocEntities } from "../../../services/docEntityRegistry";
+import { getSampleOrder } from "../../samples/sampleApi";
 
 /** Pemuat standar: GET `${API}${path}/{id}` dengan PT dokumen diingat lebih dulu. */
 export const loadDoc = (path) => async (id, { entityId } = {}) => {
@@ -29,7 +30,8 @@ export const loadArReceipt = loadDoc("/ar-receipts");
 export const loadContraBon = loadDoc("/contra-bons");
 export const loadSalesReturn = loadDoc("/sales-returns");
 // Meja gelombang 3 (T3) — pesanan sample: `GET /sample-orders/{id}` (izin `sample_order.view`; peran Sample tak perlu `order.view`).
-export const loadSampleOrder = loadDoc("/sample-orders");
+// Satu pemuat dengan layar Sample: `samples/sampleApi.getSampleOrder` (arah ketergantungan pratinjau → API fitur).
+export const loadSampleOrder = getSampleOrder;
 export const loadSpecialOrder = loadDoc("/special-orders");
 export const loadInternalRequest = loadDoc("/internal-requests");
 // Kas & Bank bagian 1 (Tugas 6) — Pindah Dana: dokumen + kas-kasnya + penilaian kontrol untuk pembuka.
