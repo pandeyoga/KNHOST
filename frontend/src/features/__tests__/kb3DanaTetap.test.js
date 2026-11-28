@@ -582,6 +582,14 @@ describe("Kas Kecil — tab Dana tetap", () => {
     expect(q(host, "stl-pay-reimburse-btn")).toBeNull();
     expect(gets("/kas-kecil/dana-tetap")).toHaveLength(0);
     expect(gets("/bank-accounts")).toHaveLength(0);
+    // Kas & Bank 4 (gate pohon akhir): chip "Uang muka terbuka" juga menuntut `cash.view` — tautan butir tutup buku
+    // (preset bagian uang-muka-terbuka) untuk peran ini jatuh ke Pengajuan dana, tanpa memanggil /uang-muka/terbuka.
+    host = await mount(
+      <ViewPresetProvider preset={{ view: "petty-cash", bagian: "uang-muka-terbuka", nonce: 10 }}>
+        <PettyCashView currentUser={user} selectedEntity="ent_ksc" entities={[]} />
+      </ViewPresetProvider>);
+    expect(q(host, "pc-bagian")).toBeNull();
+    expect(gets("/uang-muka/terbuka")).toHaveLength(0);
   });
 
   test("posisi per rekening: dana tetap, saldo buku, panjar, usulan; isi ulang terbuka bertautan PDN; tombol mati beralasan", async () => {

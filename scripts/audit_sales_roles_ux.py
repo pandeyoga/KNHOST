@@ -196,6 +196,11 @@ TERGATED_DI_KODE = {
     ("petty-cash", "/kas-kecil/dana-tetap"):
         "features/pettycash/PettyCashView.jsx — bagian 'Dana tetap' (DanaTetapView → IsiUlangModal) hanya bila "
         "lihatDanaTetap = can(perms,'cash','view') (= izin rute); preset bagian dana-tetap jatuh ke Pengajuan dana",
+    # Kas & Bank 4 (gate pohon akhir 28 Nov) — chip "Uang muka terbuka" (UangMukaTerbukaView) juga dipagari `cash.view`
+    # (uji jest `kb3DanaTetap` "peran PD/LPJ tanpa cash.view …": preset bagian uang-muka-terbuka → tanpa panggilan).
+    ("petty-cash", "/uang-muka/terbuka"):
+        "features/pettycash/PettyCashView.jsx — bagian 'Uang muka terbuka' hanya bila lihatDanaTetap = "
+        "can(perms,'cash','view') (= izin rute); preset bagian uang-muka-terbuka jatuh ke Pengajuan dana",
     ("petty-cash", "/bank-accounts"):
         "features/pettycash — CashAccountField hanya di aksi kas: pop-up Cairkan (CashAdvanceDetail, canDisburse = "
         "can cash_advance.disburse) & SettlementCashModal (SettlementDetail/PettyCashView, canPay = can "
