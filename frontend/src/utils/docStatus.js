@@ -94,6 +94,10 @@ export const DOC_STATUS_LABEL = {
   revision: "Minta revisi",
   sent: "Terkirim",
   sku_pending: "Menunggu SKU",
+  // Meja gelombang 3 (Tugas 1) — opname (`approved_with_exceptions`) dan harga khusus (`revoked`, `superseded`).
+  approved_with_exceptions: "Disetujui dengan pengecualian",
+  revoked: "Diakhiri",
+  superseded: "Digantikan",
 };
 
 const _own = (map, k) => (map && Object.prototype.hasOwnProperty.call(map, k) ? map[k] : undefined);

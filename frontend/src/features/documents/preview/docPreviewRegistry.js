@@ -3,7 +3,8 @@
  *
  * Satu entri per `docType`:
  *   · `label` — nama jenis untuk judul pop-up;
- *   · `perm`  — [resource, action] izin baca (`can(perms, ...perm)`); tanpa izin `DocLink` hanya teks;
+ *   · `perm`  — [resource, action] izin baca (`can(perms, ...perm)`); tanpa izin `DocLink` hanya teks. Bila server menerima
+ *     SALAH SATU dari beberapa izin, `perm` = larik pasangan ([[resource, action], ...]) dan cukup satu yang dipegang;
  *   · `load(id, { entityId })` — memuat dokumen lewat endpoint baca yang sudah ada. Bila `entityId` (PT dokumen, mode
  *     "Semua PT") diberikan, PT itu diingat di `docEntityRegistry`; interseptor `apiClient` lalu mengirim `X-Entity-Id`
  *     PT dokumen HANYA bila PT itu ada di penugasan akun, dan server tetap memeriksa;
@@ -18,6 +19,7 @@ import {
   loadDoc, loadSalesOrder, loadVendorBill, loadPurchaseOrder, loadArReceipt, loadContraBon,
   loadSalesReturn, loadSpecialOrder, loadInternalRequest, loadFundTransfer, loadCashOutRequest,
   loadCashCount, loadDesignRequest, loadMakloonOrder, loadPurchaseRequisition, loadRndSample,
+  loadCycleCount, loadInspection, loadPriceApproval, loadPurchaseReturn, loadWarehouseTransfer,
 } from "./docLoaders";
 import SalesOrderPreview from "./bodies/SalesOrderPreview";
 import VendorBillPreview from "./bodies/VendorBillPreview";
@@ -34,6 +36,11 @@ import DesignRequestPreview from "./bodies/DesignRequestPreview";
 import MakloonOrderPreview from "./bodies/MakloonOrderPreview";
 import PurchaseRequisitionPreview from "./bodies/PurchaseRequisitionPreview";
 import RndSamplePreview from "./bodies/RndSamplePreview";
+import CycleCountPreview from "./bodies/CycleCountPreview";
+import InspectionPreview from "./bodies/InspectionPreview";
+import PriceApprovalPreview from "./bodies/PriceApprovalPreview";
+import PurchaseReturnPreview from "./bodies/PurchaseReturnPreview";
+import WarehouseTransferPreview from "./bodies/WarehouseTransferPreview";
 
 // Pemuat tinggal di `docLoaders.js` (bebas siklus); `loadDoc` tetap diekspor dari sini untuk pemakai lama.
 export { loadDoc };
@@ -170,11 +177,54 @@ export const DOC_PREVIEWS = {
     Body: MakloonOrderPreview,
     full: (doc) => ({ ...ROLE_DESK_TARGET.makloon_order, focus_id: doc.id, number: doc.mko_number || doc.number }),
   },
+  // Meja gelombang 3 (Tugas 1) — persetujuan & gudang. Semua hanya-baca; aksi tetap di layar asal ("Buka layar penuh").
+  // Opname (`GET /cycle-count/sessions/{id}` = `inventory.cycle_count`) → Operasi Gudang tab Opname.
+  cycle_count: {
+    label: "Opname stok",
+    perm: ["inventory", "cycle_count"],
+    load: loadCycleCount,
+    Body: CycleCountPreview,
+    full: (doc) => ({ ...ROLE_DESK_TARGET.cycle_count, focus_id: doc.id, number: doc.name || "" }),
+  },
+  // SPK inspeksi: server menerima salah satu `inspection.view` / `md_quality.view` / `qc.view` (`inspections.py` `_VIEW_ANY`).
+  inspection: {
+    label: "SPK inspeksi",
+    perm: [["inspection", "view"], ["md_quality", "view"], ["qc", "view"]],
+    load: loadInspection,
+    Body: InspectionPreview,
+    full: (doc) => ({ ...ROLE_DESK_TARGET.inspection, focus_id: doc.id, number: doc.number }),
+  },
+  // Harga khusus (`GET /price-approvals/{id}` = `price_approval.view`); dokumen tak punya nomor — nomor dari baris meja.
+  price_approval: {
+    label: "Persetujuan harga",
+    perm: ["price_approval", "view"],
+    load: loadPriceApproval,
+    Body: PriceApprovalPreview,
+    full: (doc) => ({ ...ROLE_DESK_TARGET.price_approval, focus_id: doc.id }),
+  },
+  // Retur pembelian (`GET /purchase-returns/{id}` = `purchase_return.view`).
+  purchase_return: {
+    label: "Retur pembelian",
+    perm: ["purchase_return", "view"],
+    load: loadPurchaseReturn,
+    Body: PurchaseReturnPreview,
+    full: (doc) => ({ ...ROLE_DESK_TARGET.purchase_return, focus_id: doc.id, number: doc.number }),
+  },
+  // Transfer gudang (`GET /transfers/{id}` = `transfer.view`; nomor = `code`) → Operasi Gudang tab Transfer.
+  warehouse_transfer: {
+    label: "Transfer gudang",
+    perm: ["transfer", "view"],
+    load: loadWarehouseTransfer,
+    Body: WarehouseTransferPreview,
+    full: (doc) => ({ ...ROLE_DESK_TARGET.warehouse_transfer, focus_id: doc.id, number: doc.number }),
+  },
 };
 
 export const previewFor = (docType) => (docType && Object.prototype.hasOwnProperty.call(DOC_PREVIEWS, docType) ? DOC_PREVIEWS[docType] : null);
 
 export const canPreview = (perms, docType) => {
   const entry = previewFor(docType);
-  return !!entry && can(perms, ...entry.perm);
+  if (!entry) return false;
+  // Bentuk lama [resource, action]; bentuk "salah satu" = larik pasangan.
+  return Array.isArray(entry.perm[0]) ? entry.perm.some((p) => can(perms, ...p)) : can(perms, ...entry.perm);
 };

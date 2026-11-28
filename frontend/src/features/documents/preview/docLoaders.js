@@ -41,3 +41,9 @@ export const loadDesignRequest = loadDoc("/design-requests");
 export const loadMakloonOrder = loadBernomor("/makloon-orders", "mko_number");
 export const loadRndSample = loadDoc("/rnd/samples");
 export const loadPurchaseRequisition = loadDoc("/purchase-requisitions");
+// Meja gelombang 3 (Tugas 1) — persetujuan & gudang. Transfer memakai kolom nomor `code`; opname tak punya nomor (baris meja membawanya).
+export const loadCycleCount = loadDoc("/cycle-count/sessions");
+export const loadInspection = loadDoc("/inspections");
+export const loadPriceApproval = loadDoc("/price-approvals");
+export const loadPurchaseReturn = loadDoc("/purchase-returns");
+export const loadWarehouseTransfer = loadBernomor("/transfers", "code");
