@@ -1,0 +1,59 @@
+  [snapshot] 130998 dokumen dari 21 koleksi disimpan — data demo akan dipulihkan setelah uji.
+==============================================================================
+  AUDIT PERAN — menu terlihat vs data yang boleh dibaca
+  http://localhost:8001  ·  peran: sales, sales_admin, finance, warehouse, manager, admin, designer
+==============================================================================
+
+▶ sales  (sales@kainnusantara.id)
+  menu terlihat: 27 · layar dengan endpoint terdeteksi: 26
+  PANEL MATI (layar terbuka, panel/dropdown 403 tanpa penjelasan): 3
+    ✗ ar-aging                     → /ar/aging, /bank-accounts
+    ✗ orders                       → /transfers
+    ✗ special-orders               → /rnd/revalidation/pic-queue
+
+▶ sales_admin  (salesadmin@kainnusantara.id)
+  menu terlihat: 34 · layar dengan endpoint terdeteksi: 33
+  PANEL MATI (layar terbuka, panel/dropdown 403 tanpa penjelasan): 4
+    ✗ ar-aging                     → /ar/aging, /bank-accounts, /payment-variances, /payment-variances/meta
+    ✗ interco-transactions         → /bank-accounts, /interco/payment-schedule
+    ✗ sample-orders                → /sample-orders/catalogue/templates
+    ✗ special-orders               → /rnd/revalidation/partners, /rnd/revalidation/pic-queue
+
+▶ finance  (finance@kainnusantara.id)
+  menu terlihat: 174 · layar dengan endpoint terdeteksi: 167
+  ✓ tidak ada layar/panel mati
+  izin tulis tanpa pintu di layar (indikasi): 2 (pakai -v untuk rincian)
+
+▶ warehouse  (warehouse@kainnusantara.id)
+  menu terlihat: 33 · layar dengan endpoint terdeteksi: 30
+  PANEL MATI (layar terbuka, panel/dropdown 403 tanpa penjelasan): 3
+    ✗ interco-transactions         → /bank-accounts, /interco/payment-schedule
+    ✗ makloon-claim-recap          → /makloon-claims/recap, /makloon-claims/recap.xlsx
+    ✗ repair-orders                → /repair-orders/candidate-rolls, /repair-orders/target-products
+  izin tulis tanpa pintu di layar (indikasi): 1 (pakai -v untuk rincian)
+
+▶ manager  (manager@kainnusantara.id)
+  menu terlihat: 173 · layar dengan endpoint terdeteksi: 166
+  PANEL MATI (layar terbuka, panel/dropdown 403 tanpa penjelasan): 2
+    ✗ supplier-contracts           → /interco/prices/summary
+    ✗ supplier-internal-prices     → /interco/prices/summary
+  izin tulis tanpa pintu di layar (indikasi): 2 (pakai -v untuk rincian)
+
+▶ admin  (admin@kainnusantara.id)
+  menu terlihat: 184 · layar dengan endpoint terdeteksi: 177
+  ✓ tidak ada layar/panel mati
+  izin tulis tanpa pintu di layar (indikasi): 4 (pakai -v untuk rincian)
+
+▶ designer  (designer@kainnusantara.id)
+  menu terlihat: 7 · layar dengan endpoint terdeteksi: 7
+  PANEL MATI (layar terbuka, panel/dropdown 403 tanpa penjelasan): 1
+    ✗ design-requests              → /customers
+
+▶ BEDA MENU sales vs Admin Sales
+  hanya sales      (2): hr-visits, my-desk
+  hanya Admin Sales(9): doc-trace, grade-master, hr-kpi-hub, interco-transactions, operations, purchase-requisitions, return-policies, sales-admin-desk, wms-outbound
+
+==============================================================================
+  13 LAYAR/PANEL MATI ditemukan — beri izin bacanya, pagari pemanggilnya di kode (lalu daftarkan alamat pagarnya), ATAU cabut menunya.
+==============================================================================
+  [snapshot] 21 koleksi dipulihkan ke keadaan sebelum uji — nol residu.

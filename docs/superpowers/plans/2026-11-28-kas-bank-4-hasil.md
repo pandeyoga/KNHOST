@@ -1,7 +1,7 @@
 # Hasil — Kas & Bank bagian 4: batas uang muka karyawan & tenggat LPJ (C7), akun uang muka pemasok terpisah (C8)
 
 Tanggal: 28 Nov 2026 · Cabang: `claude/nifty-carson-jjx3c8` · Garis dasar: `730718e` (Kas & Bank 3 + rancangan/rencana
-bagian 4) · Pohon kode akhir: `f538934` (+ uji MongoDB `044a95c`).
+bagian 4) · Pohon kode akhir: `9f91196` (server `398656c`; layar `0dfb15c`; uji MongoDB `044a95c`).
 
 - **Rancangan:** `docs/superpowers/specs/2026-11-28-kas-bank-4-uang-muka-design.md` (keputusan pemilik C7 & C8 "Ya", 25 Nov;
   builder check §7.9, enam jawaban).
@@ -63,7 +63,7 @@ Temuan nyata yang tertangkap sebelum gabung:
 - **Backend `tests_mem` penuh** pada kode server akhir (`398656c`): 3468 lulus, 2 dilewati, 3 xfail, **0 gagal**. Pohon
   gabungan sebelum gelombang akhir (`202acd0`): 3454 lulus, 0 gagal.
 - **Jest penuh** (`202acd0` + perbaikan layar): 2302/2303 uji, 275/277 suite — `odItemCancel`, `phase4R2` (kendala
-  lingkungan, sama dengan garis dasar). Sesudah `f538934`: jest terkait (kb4Pd, kb4UangMuka, tutup buku) lulus.
+  lingkungan, sama dengan garis dasar). Sesudah `f538934`: jest terkait (kb4Pd, kb4UangMuka, tutup buku) lulus; sesudah `9f91196`: `kb3DanaTetap` 25/25.
 - **Uji baru:** `test_KB4_1_fondasi` (20), `test_KB4_2_pd` (26+), `test_KB4_3_pindah_uang_muka_pemasok` (31+),
   `test_KB4_4_layar_server`, `test_KB4_4a_layar_server`, `test_latih_kas_pd_pemegang` + jest `kb4Pd.test.js`,
   `kb4UangMuka.test.js`.
@@ -77,7 +77,15 @@ Temuan nyata yang tertangkap sebelum gabung:
 
 | Mode | FAIL (garis dasar) | Lebih merah | Pelanggaran baru (per pelanggaran) |
 |---|---|---|---|
-| __GATE__ | | | |
+| `--quick` (pohon akhir) | 9 (11) | tidak | **0** — `guard:entity_label` 2→1, `guard:page_tabs` 1→0 |
+| `--ci` (`744b3a4`) | 36 (43) | tidak | **2 → 0**: sapuan peran `sales` & `sales_admin` — Kas Kecil memanggil `/uang-muka/terbuka` (403) |
+
+Dua pelanggaran baru `--ci` itu sekelas temuan KB-3: chip **Uang muka terbuka** sudah dipagari `can(perms,'cash','view')`
+(preset bagian itu jatuh ke Pengajuan dana), tetapi sapuan membaca impor layar, bukan pagar. Ditutup di `9f91196`: uji jest
+`kb3DanaTetap` mengunci pagar (bukti merah: pagar dicabut sementara → 1 gagal) dan alamatnya didaftarkan di
+`TERGATED_DI_KODE`. Sapuan diulang sendiri sesudah pemulihan data acuan (`sapuan_peran_ulang_log.txt`, dibanding per
+pelanggaran dengan garis dasar `--ci`): **tidak ada pelanggaran baru** — sales 3 (garis dasar 5), Admin Sales 4 (6). Gate
+`--ci` penuh tidak diulang (uji hemat): perubahan `9f91196` hanya uji jest + daftar sapuan.
 
 ## 4. Keputusan pelaksanaan (periksa)
 

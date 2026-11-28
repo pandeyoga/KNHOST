@@ -7,7 +7,8 @@
 > (akun kontrol) yang dinyalakan per PT lewat **pindah saldo uang muka pemasok** (pratinjau + penahan → Finance siapkan →
 > orang kedua setujui → jurnal Dr 1-1410 / Cr 1-1400); sebelum pindah PT berperilaku persis seperti sekarang; **Uang muka
 > terbuka** + butir tutup buku. Hasil & bukti: `docs/superpowers/plans/2026-11-28-kas-bank-4-hasil.md` (tests_mem 3468
-> lulus; jest 2302/2303 — lingkungan; MongoDB sungguhan 3/3; 24 tangkapan; kueri VPS `cek_kas4_vps.js`). Pertanyaan pemilik
+> lulus; jest 2302/2303 — lingkungan; MongoDB sungguhan 3/3; 24 tangkapan; gate `--quick` 0 baru, `--ci` 0 baru
+> sesudah `9f91196`; kueri VPS `cek_kas4_vps.js`). Pertanyaan pemilik
 > di laporan §5. Berikutnya (G1): C4 menunggu pemilik; Meja gelombang 3; F2 → OCR → F3 → F4; G2.
 
 > **28 Nov 2026 — Kas & Bank bagian 3 (C1–C3) selesai** di cabang yang sama (belum digabung; F1 + Kas & Bank 1–2 sudah di
