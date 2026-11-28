@@ -43,12 +43,13 @@ jest.mock("../../services/apiClient", () => ({
   setAuthToken: () => {}, setActiveEntity: () => {}, setLocationScope: () => {},
 }));
 jest.mock("../../components/KNSelect", () => {
-  const Sel = (p) => (
+  const Sel = (p) => (<>
+    {p.onSearchChange && <input data-testid={`${p["data-testid"]}-search`} onChange={(e) => p.onSearchChange(e.target.value)} />}
     <select data-testid={p["data-testid"]} value={p.value || ""} disabled={p.disabled}
       onChange={(e) => p.onValueChange && p.onValueChange(e.target.value)}>
       <option value="">-</option>
       {(p.options || []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select>
+    </select></>
   );
   return { __esModule: true, default: Sel, KNSelect: Sel };
 });
@@ -187,6 +188,31 @@ describe("F1 — form PD: Pemegang uang", () => {
     expect(posts("/cash-advances")).toHaveLength(1);
     expect(mockPost.mock.calls[0][1].pemegang).toEqual({ jenis: "pengguna" });
     expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  test("ketik di pemilih → dicari ke server (q, sesudah jeda); daftar penuh 50 → kalimat terpotong; pilihan tetap terbaca", async () => {
+    const banyak = Array.from({ length: 50 }, (_, i) => ({ id: `emp_${i}`, code: "", name: `Karyawan ${i}` }));
+    mockGet.mockImplementation((url, cfg) => {
+      if (!url.endsWith("/cash-advances/karyawan")) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: cfg.params.q ? [{ id: "emp_z", code: "Z-9", name: "Zaki Kurir" }] : banyak });
+    });
+    await mount(<CashAdvanceForm entities={ENTS} selectedEntity="ent_ksc" currentUser={FIN} onCancel={() => {}}
+      onSaved={() => {}} />);
+    expect(q("ca-pemegang-terpotong").textContent).toBe("Menampilkan 50 pertama — ketik nama untuk mencari.");
+    expect(gets("/cash-advances/karyawan")[0][1]).toEqual({ params: { entity_id: "ent_ksc" } });
+    await ketik(q("ca-pemegang-search"), "zak");
+    expect(gets("/cash-advances/karyawan")).toHaveLength(1);   // belum: masih dalam jeda ketik
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    await flush();
+    expect(gets("/cash-advances/karyawan")).toHaveLength(2);
+    expect(gets("/cash-advances/karyawan")[1][1]).toEqual({ params: { entity_id: "ent_ksc", q: "zak" } });
+    expect(document.querySelector('[data-testid="ca-pemegang-terpotong"]')).toBeNull();
+    await choose(q("ca-pemegang"), "emp_z");
+    // Hapus teks cari → daftar penuh lagi; pilihan Zaki tetap ada di opsi.
+    await ketik(q("ca-pemegang-search"), "");
+    await flush();
+    expect([...q("ca-pemegang").options].map((o) => o.textContent)).toContain("Zaki Kurir · Z-9");
+    expect(q("ca-pemegang").value).toBe("emp_z");
   });
 
   test("pilih karyawan → POST pemegang {jenis: karyawan, id}; ganti PT mengosongkan karyawan", async () => {

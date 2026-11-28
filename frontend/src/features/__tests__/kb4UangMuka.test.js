@@ -337,6 +337,9 @@ describe("Pindah saldo uang muka pemasok — pratinjau, siapkan, setujui dengan 
     expect(teks(q(host, "pum-prepare-why"))).toBe("Sukacita sudah memakai akun uang muka pemasok sendiri sejak 28 Nov 2026 — pindah saldo hanya sekali per PT.");
     expect(teks(q(host, "pum-mode"))).toBe(`Sukacita memakai akun uang muka pemasok 1-1410 sejak 28 Nov 2026 · dipindah ${rp(2730000)} (jurnal JE-77)`);
     expect(teks(q(host, "pum-active-check"))).toBe(`Saldo akun 1-1410 sama dengan buku pembantu uang muka pemasok (${rp(2700000)}).`);
+    // M16 — keadaan cocok = status (bukan bilah sukses permanen).
+    expect(q(host, "pum-active-ok")).not.toBeNull();
+    expect(host.querySelector(".notice-bar.success")).toBeNull();
     expect(q(host, "pum-sec-journal")).toBeNull();
     expect(q(host, "pum-account-after-1-1400")).toBeNull();
     expect(teks(q(host, "pum-proposal-status-pum_ent_ksc_001"))).toContain("Disetujui");
@@ -477,7 +480,8 @@ describe("Pendaftaran: tab tersembunyi, antrean, butir tutup buku, label jurnal"
 
   test("antrean persetujuan membuka layarnya; butir tutup buku bersatuan; label sumber jurnal; alasan bawaan tanpa izin", () => {
     expect(queueLink({ key: "pindah_uang_muka_pemasok", view: "uang-muka-pemasok" }, () => true)).toEqual({ view: "uang-muka-pemasok" });
-    expect(checkValueText({ key: "uang_muka_cocok", status: "warning", value: 1 })).toBe("1 akun berselisih");
+    expect(checkValueText({ key: "uang_muka_cocok", status: "warning", value: 1 })).toBe("1 masalah");
+    expect(checkValueText({ key: "uang_muka_cocok", status: "warning", value: 3 })).toBe("3 masalah");
     expect(checkValueText({ key: "uang_muka_cocok", status: "ok", value: 0 })).toBe("");
     expect(sourceLabel("pindah_uang_muka_pemasok")).toBe("Pindah Saldo Uang Muka Pemasok");
     expect(alasanTidakBisaSiapkan(PV, { canManage: false })).toBe("Menyiapkan pindah saldo butuh akses Akuntansi tingkat kelola.");
