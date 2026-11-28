@@ -678,3 +678,230 @@ async def test_KB4_3_U14_pendaftaran(aplikasi):
         {"susulan_gl_status": "failed", "status": "memproses"})
     teks = " ".join(a["produces"] for a in pbs.BY_CODE["lebih_bayar_supplier"]["actions"])
     assert "1-1400" not in teks and "Uang Muka Pemasok" in teks
+
+
+# ═══ Putaran 1 (tinjauan Tugas 3) ═══════════════════════════════════════════════════════════════════════════════════
+async def test_KB4_3_P1_I1a_jurnal_kasus_uang_muka_sedang_dibalik_menahan(klien, db, kepala_admin, dunia):
+    """I1 — jurnal kasus uang muka pemasok yang pembaliknya tertahan (`reversed_by_entry_id: "pending"`) → penahan, bukan
+    hilang diam-diam dari buku pembantu."""
+    from services import supplier_advance_cutover_service as cut
+    p = await _pt(db, "KB43K1")
+    kasus = await _kasus(klien, kepala_admin, p, "uang_muka_supplier", 300_000)
+    je = await db.journal_entries.find_one({"source_type": "finance_case", "entity_id": p}, {"_id": 0})
+    await db.journal_entries.update_one({"id": je["id"]}, {"$set": {"reversed_by_entry_id": "pending"}})
+    pr = await cut.pratinjau(p)
+    assert [x["jenis"] for x in pr["penahan"]] == ["kasus_tertunda"], pr["penahan"]
+    e = await _galat(cut.siapkan(p, PENYIAP))
+    assert e.status_code == 409 and kasus["number"] in e.detail and "sedang dibalik" in e.detail, e.detail
+
+
+async def test_KB4_3_P1_I1b_kas_refund_kasus_dibatalkan_atau_tanpa_jurnal_menahan(klien, db, kepala_admin, dunia):
+    """I1 — kas pengembalian dana kasus yang sedang dibatalkan (`voiding`) atau jurnalnya belum terbit → penahan; jurnal
+    uang muka pemasok yang sedang dibalik juga tertangkap pemeriksaan PT-luas (tanpa kalimat ganda)."""
+    from services import supplier_advance_cutover_service as cut
+    p = await _pt(db, "KB43K2")
+    await _kasus(klien, kepala_admin, p, "uang_muka_supplier", 500_000)
+    kasus = await _kasus(klien, kepala_admin, p, "terima_refund_supplier", 100_000)
+    kas = await db.cash_transactions.find_one({"ref_type": "finance_case", "ref_id": kasus["id"]}, {"_id": 0})
+    await db.cash_transactions.update_one({"id": kas["id"]}, {"$set": {"voiding": True}})
+    e = await _galat(cut.siapkan(p, PENYIAP))
+    assert e.status_code == 409 and kas["number"] in e.detail and kasus["number"] in e.detail, e.detail
+    await db.cash_transactions.update_one({"id": kas["id"]}, {"$unset": {"voiding": ""}})
+    await db.journal_entries.update_one({"source_type": "cash_transaction", "source_id": kas["id"]},
+                                        {"$set": {"status": "void"}})          # kas tanpa jurnal
+    pr = await cut.pratinjau(p)
+    assert [x["jenis"] for x in pr["penahan"]] == ["kasus_tertunda"], pr["penahan"]
+    await db.journal_entries.update_one({"source_type": "cash_transaction", "source_id": kas["id"]},
+                                        {"$set": {"status": "posted"}})
+    assert (await cut.pratinjau(p))["penahan"] == []
+    # Pemeriksaan PT-luas: jurnal uang muka pemasok yang sedang dibalik → satu kalimat, tidak ganda.
+    um = await _uang_muka_kas(db, p, "t1", 70_000)
+    await db.journal_entries.update_one({"source_type": "cash_transaction", "source_id": um["id"]},
+                                        {"$set": {"reversed_by_entry_id": "pending"}})
+    pr = await cut.pratinjau(p)
+    assert [x["jenis"] for x in pr["penahan"]] == ["kas_tertunda"], pr["penahan"]
+
+
+async def test_KB4_3_P1_I1c_pembalik_tertunda_pt_luas(db, dunia):
+    """I1 (pola KB-1 `pembalik_tertunda`) — jurnal uang muka pemasok PT yang sedang dibalik tetapi tidak terbaca dari
+    dokumen mana pun (mis. kas uang muka lama berstatus void) tetap menahan."""
+    from services import supplier_advance_cutover_service as cut
+    p = await _pt(db, "KB43K3")
+    um = await _uang_muka_kas(db, p, "t1", 80_000)
+    await db.cash_transactions.update_one({"id": um["id"]}, {"$set": {"status": "void"}})
+    await db.journal_entries.update_one({"source_type": "cash_transaction", "source_id": um["id"]},
+                                        {"$set": {"reversed_by_entry_id": "pending"}})
+    pr = await cut.pratinjau(p)
+    assert [x["jenis"] for x in pr["penahan"]] == ["pembalik_tertunda"], pr["penahan"]
+    assert "sedang dibalik" in pr["penahan"][0]["kalimat"]
+
+
+async def test_KB4_3_P1_M1_susulan_menghitung_dokumen_yang_pembaliknya_belum_terbit(db, dunia, monkeypatch):
+    """M1 — pembalikan yang mulai sesudah hitung ulang dan belum terbit saat susulan dihitung: jurnal aslinya masih berdiri
+    (masih di 1-1400) → ikut dipindah; pembaliknya kelak dialihkan ke 1-1410 → akun = buku pembantu."""
+    from services import gl_service as gl
+    from services import supplier_advance_cutover_service as cut
+    from services import supplier_advance_mode as mode
+    s = await _pt(db, "KB43M1")
+    await _uang_muka_kas(db, s, "t1", 100_000)
+    b = await _uang_muka_kas(db, s, "t2", 40_000)
+    u = await cut.siapkan(s, PENYIAP)
+    asli = mode.nyalakan
+
+    async def _nyalakan(eid, oleh):   # pembalikan kas B mulai (klaim) di sela reklas dan penanda
+        if eid == s:
+            await db.journal_entries.update_one({"source_type": "cash_transaction", "source_id": b["id"]},
+                                                {"$set": {"reversed_by_entry_id": "pending"}})
+        return await asli(eid, oleh)
+
+    monkeypatch.setattr(mode, "nyalakan", _nyalakan)
+    hasil = await cut.setujui(u["id"], u["sidik"], PENYETUJU)
+    assert (hasil["status"], hasil["susulan"], hasil["total_dipindah"]) == ("disetujui", 0.0, 140_000.0), hasil
+    # Pembalikan selesai sesudah pindah → dialihkan ke 1-1410.
+    await db.journal_entries.update_one({"source_type": "cash_transaction", "source_id": b["id"]},
+                                        {"$unset": {"reversed_by_entry_id": ""}})
+    rev = await gl.post_cash_void(b["id"], label="uji KB43 M1", created_by="Uji")
+    assert ("1-1410", 0.0, 40_000.0) in _set(rev), rev["lines"]
+    assert await _saldo("1-1410", s) == 100_000.0 == await _cocok(s, True)
+    assert await _saldo("1-1400", s) == 0.0
+
+
+async def test_KB4_3_P1_M2_kalimat_akun_pemasok_bersaldo_menyebut_jalan_keluar(db, dunia):
+    from services import supplier_advance_cutover_service as cut
+    pb = await _pt(db, "KB43P2")
+    await jurnal(pb, HARI_INI, [("1-1410", 75_000, 0), ("4-9000", 0, 75_000)], "uji KB43 akun lama", "kb43p2_lama")
+    k = next(x for x in (await cut.pratinjau(pb))["penahan"] if x["jenis"] == "akun_pemasok_bersaldo")["kalimat"]
+    assert "akun kontrol" in k and "Jurnal manual ke akun kontrol" in k and "akuntan" in k, k
+
+
+async def _pindah_macet(db, kode: str, monkeypatch, cara: str):
+    """Persetujuan berhenti SESUDAH jurnal reklas terbit: `cara` "reklas" (jurnal terbit lalu langkahnya melempar) atau
+    "penanda" (`nyalakan` gagal)."""
+    from services import gl_service as gl
+    from services import supplier_advance_cutover_service as cut
+    from services import supplier_advance_mode as mode
+    s = await _pt(db, kode)
+    await _uang_muka_kas(db, s, "t1", 60_000)
+    u = await cut.siapkan(s, PENYIAP)
+    if cara == "reklas":
+        asli = gl.post_pindah_uang_muka_pemasok
+
+        async def _post(**kw):
+            await asli(**kw)
+            raise RuntimeError("uji: koneksi putus sesudah jurnal reklas")
+
+        monkeypatch.setattr(gl, "post_pindah_uang_muka_pemasok", _post)
+    else:
+        async def _nyalakan(eid, oleh):
+            raise RuntimeError("uji: penanda PT gagal ditulis")
+
+        monkeypatch.setattr(mode, "nyalakan", _nyalakan)
+    e = await _galat(cut.setujui(u["id"], u["sidik"], PENYETUJU))
+    monkeypatch.undo()
+    return s, u, e
+
+
+@pytest.mark.parametrize("cara", ["reklas", "penanda"])
+async def test_KB4_3_P1_M3_M4_macet_sesudah_reklas_tampil_di_posting_gagal_dan_jejak(klien, db, kepala_admin, dunia,
+                                                                                 monkeypatch, cara):
+    """M3 — usulan yang berhenti sesudah jurnal reklas terbit tampil di Posting Gagal; Ulangi → selesai (PERIKSA dilewati,
+    susulan memperbaiki angka). M4 — jejak audit `supplier_advance_cutover_approved` ditulis saat SELESAI, juga bila
+    diselesaikan lewat Posting Gagal."""
+    from services import gl_service as gl
+    from services import supplier_advance_cutover_service as cut
+    from services import supplier_advance_mode as mode
+    s, u, e = await _pindah_macet(db, f"KB43X{cara[0].upper()}", monkeypatch, cara)
+    assert e.status_code == 409 and "Setujui lagi" in e.detail, e.detail
+    doc = await cut.ambil(u["id"])
+    assert (doc["status"], doc["susulan_gl_status"], doc["lease_until"]) == ("memproses", "failed", ""), doc
+    assert doc["susulan_gl_error"].startswith("uji:"), doc
+    await _jurnal_sumber(db, gl.SOURCE_PINDAH_UANG_MUKA_PEMASOK, u["id"])
+    assert await mode.aktif(s) is False
+    assert await db.audit_logs.count_documents({"action": "supplier_advance_cutover_approved",
+                                                "entity_id": u["id"]}) == 0
+    h = _h(kepala_admin, s)
+    r = await klien.get("/api/finance/posting-failures", headers=h, params={"kind": "pindah_uang_muka_pemasok"})
+    assert [x["id"] for x in r.json()["items"]] == [u["id"]], r.text
+    r = await klien.post(f"/api/finance/posting-failures/pindah_uang_muka_pemasok/{u['id']}/retry", headers=h)
+    assert r.status_code == 200, r.text
+    doc = await cut.ambil(u["id"])
+    assert (doc["status"], doc["total_dipindah"], doc["susulan_gl_status"], doc["susulan_gl_error"]) == (
+        "disetujui", 60_000.0, "not_required", ""), doc
+    assert await mode.aktif(s) and await _saldo("1-1410", s) == 60_000.0 and await _saldo("1-1400", s) == 0.0
+    assert await db.journal_entries.count_documents({"source_type": gl.SOURCE_PINDAH_UANG_MUKA_PEMASOK,
+                                                     "entity_id": s}) == 1
+    assert await db.audit_logs.count_documents({"action": "supplier_advance_cutover_approved",
+                                                "entity_id": u["id"]}) == 1
+
+
+async def test_KB4_3_P1_M7a_review_focus_4_satu_pt(klien, db, kepala_admin, dunia):
+    """Review Focus 4 ujung ke ujung di satu PT: kontrabon berpotongan uang muka belum dibayar → siapkan ditahan; dibayar
+    → pindah memakai potongan terjurnal → 1-1410 = buku pembantu ≥ 0, tidak negatif."""
+    from services import supplier_advance_cutover_service as cut
+    from services import supplier_advance_service as sas
+    p = await _pt(db, "KB43F4")
+    um = await _uang_muka_kas(db, p, "t1", 500_000)
+    await _kontrabon(db, p, "cb_kb43f4_1", 350_000, ref_id=um["id"])
+    e = await _galat(cut.siapkan(p, PENYIAP))
+    assert e.status_code == 409 and "CB-KB43F4-1" in e.detail
+    r = await klien.post("/api/contra-bons/cb_kb43f4_1/pay", headers=_h(kepala_admin, p),
+                         json={"paid_at": HARI_INI, "bank_account_id": "rek_kb43f4"})
+    assert r.status_code == 200, r.text
+    hasil = await _siapkan_setujui(p)
+    assert hasil["total_dipindah"] == 150_000.0
+    sl = await sas.subledger(p)
+    assert await _saldo("1-1410", p) == sl["total"] == 150_000.0 and await _saldo("1-1400", p) == 0.0
+
+
+async def test_KB4_3_P1_M7b_pembalikan_jurnal_reklas_dan_susulan_tidak_dialihkan(db, dunia, monkeypatch):
+    from services import gl_service as gl
+    from services import supplier_advance_cutover_service as cut
+    from services import supplier_advance_mode as mode
+    s = await _pt(db, "KB43RV")
+    await _uang_muka_kas(db, s, "t1", 90_000)
+    u = await cut.siapkan(s, PENYIAP)
+    asli = mode.nyalakan
+
+    async def _nyalakan(eid, oleh):
+        if eid == s and not await db.cash_transactions.find_one({"ref_id": "vb_kb43rv_t2"}):
+            await _uang_muka_kas(db, s, "t2", 10_000)
+        return await asli(eid, oleh)
+
+    monkeypatch.setattr(mode, "nyalakan", _nyalakan)
+    await cut.setujui(u["id"], u["sidik"], PENYETUJU)
+    for sid in (u["id"], f"{u['id']}:susulan"):
+        je = await _jurnal_sumber(db, gl.SOURCE_PINDAH_UANG_MUKA_PEMASOK, sid)
+        assert await gl.baris_uang_muka_pemasok(je) == {}
+        rev = (await gl.reverse_document(gl.SOURCE_PINDAH_UANG_MUKA_PEMASOK, sid, reason="uji KB43 balik reklas"))[0]
+        assert _set(rev) == _cermin(je), rev["lines"]
+    assert await _saldo("1-1410", s) == 0.0 and await _saldo("1-1400", s) == 100_000.0
+
+
+async def test_KB4_3_P1_M9_pemegang_dari_pembantu_pd(db, dunia):
+    """M9 — pemegang PD dibaca lewat `cash_advance_service.pemegang` (Tugas 2), bukan salinan."""
+    from services import cash_advance_service as cas
+    from services import supplier_advance_service as sas
+    p = await _pt(db, "KB43PG")
+    await _pd_cair(db, p, "ca_kb43pg_1", 120_000)
+    await db.cash_advances.update_one({"id": "ca_kb43pg_1"}, {"$set": {
+        "pemegang": {"jenis": "karyawan", "id": "kry_kb43_1", "nama": "Sopir Andi"}}})
+    pd = (await sas.pd_terbuka(p))[0]
+    assert pd["pemegang"] == cas.pemegang(await db.cash_advances.find_one({"id": "ca_kb43pg_1"}, {"_id": 0}))
+    assert pd["pemegang"]["nama"] == "Sopir Andi"
+    assert "_pemegang" not in vars(sas)
+
+
+async def test_KB4_3_P1_M5_pd_terbuka_hanya_pd_selesai_yang_sisanya_masih_di_tangan(db, dunia):
+    """M5 — PD `settled` yang sisanya sudah kembali / tanpa sisa tidak ikut dibaca; yang sisanya open/returning ikut."""
+    from services import supplier_advance_service as sas
+    p = await _pt(db, "KB43PD")
+    for i, (sisa, st) in enumerate(((50_000, "open"), (30_000, "returning"), (20_000, "returned"), (0, "none")), 1):
+        pid = f"ca_kb43pd_{i}"
+        await db.cash_advances.insert_one({"id": pid, "number": f"PD-KB43PD-{i}", "entity_id": p,
+                                           "status": "settled", "total_amount": 100_000.0, "created_by": "Staf",
+                                           "created_by_id": "usr_staf", "disbursement": {"amount": 100_000.0}})
+        await db.cash_advance_settlements.insert_one({
+            "id": f"stl_kb43pd_{i}", "number": f"LPJ-KB43PD-{i}", "cash_advance_id": pid, "entity_id": p,
+            "status": "posted_to_gl", "sisa_dikembalikan": {"amount": float(sisa), "status": st}})
+    assert [(x["number"], x["sisa"]) for x in await sas.pd_terbuka(p)] == [("PD-KB43PD-1", 50_000.0),
+                                                                          ("PD-KB43PD-2", 30_000.0)]

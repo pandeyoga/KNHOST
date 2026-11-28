@@ -1262,6 +1262,13 @@ async def _tolak_balik_saldo_awal_rekening(je: Dict[str, Any]) -> None:
 _LEGACY_REVERSAL_TYPE = {"cash_transaction": "cash_transaction_void", "ar_receipt_deposit": "ar_receipt_deposit_void"}
 
 
+def jenis_pembalik(source_type: Optional[str]) -> str:
+    """`source_type` jurnal pembalik dokumen jenis `source_type` (penanda warisan `reversal_of`; dipakai juga pembaca
+    berkelompok, mis. buku pembantu uang muka pemasok Kas & Bank 4)."""
+    st = source_type or ""
+    return _LEGACY_REVERSAL_TYPE.get(st, f"{st}_reversal")
+
+
 def is_reversal_type(source_type: Optional[str]) -> bool:
     """Jurnal bertipe pembalik/penutup tidak bisa dibalik lagi."""
     st = source_type or ""
@@ -1284,7 +1291,7 @@ async def reversal_of(je: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if sid:
         st = je.get("source_type") or ""
         r = await db.journal_entries.find_one(
-            {"source_type": _LEGACY_REVERSAL_TYPE.get(st, f"{st}_reversal"), "source_id": sid,
+            {"source_type": jenis_pembalik(st), "source_id": sid,
              "status": {"$ne": "void"}}, {"_id": 0})
         if r:
             return r

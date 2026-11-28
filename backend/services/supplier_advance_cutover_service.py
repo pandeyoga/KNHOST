@@ -102,9 +102,11 @@ async def _hitung(entity_id: str) -> Dict[str, Any]:
     penahan = list(bacaan["penahan"])
     if not aktif and saldo_pemasok:
         penahan.append({"jenis": "akun_pemasok_bersaldo", "nomor": akun_pemasok, "kalimat": (
-            f"Akun {akun_pemasok} PT ini sudah bersaldo {rupiah(from_cents(saldo_pemasok))} sebelum pindah saldo. "
-            "Periksa dan pindahkan isinya dulu, supaya sesudah pindah saldonya sama dengan buku pembantu uang muka "
-            "pemasok.")})
+            f"Akun {akun_pemasok} PT ini sudah bersaldo {rupiah(from_cents(saldo_pemasok))} sebelum pindah saldo, "
+            "padahal sesudah pindah saldonya harus sama dengan buku pembantu uang muka pemasok. Akun ini akun kontrol "
+            "uang muka pemasok: isinya hanya bisa dipindah dengan membalik jurnal manual lamanya, atau dengan jurnal "
+            "manual selama pengaturan \"Jurnal manual ke akun kontrol\" (Pusat Pengaturan › Pajak & Pembukuan › Tutup "
+            "buku) diizinkan sementara. Minta akuntan memeriksanya dulu.")})
     total = to_cents(bacaan["total"])
     return {"entity_id": entity_id, "pt": await _nama_pt(entity_id), "aktif": aktif,
             "aktif_sejak": await mode.aktif_sejak(entity_id), "baris": bacaan["baris"], "total": from_cents(total),
@@ -236,7 +238,9 @@ async def tolak(usulan_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str,
 
 async def setujui(usulan_id: str, sidik: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """`POST /api/uang-muka-pemasok/pindah/{id}/setujui {sidik}` — lihat docstring modul. `sidik` = sidik yang dilihat
-    penyetuju (opsional; berbeda dari hitung ulang → 409). Usulan `memproses` (persetujuan yang terhenti) diteruskan."""
+    penyetuju (opsional; berbeda dari hitung ulang → 409). Usulan `memproses` (persetujuan yang terhenti sesudah klaim)
+    diteruskan lewat `lanjutkan` TANPA PERIKSA ulang (penahan, sidik, periode): keputusannya sudah diambil saat klaim,
+    jurnal reklas idempoten per usulan, dan jurnal susulan menyamakan akun dengan buku pembantu pada saat diteruskan."""
     from services import dual_control
     from services import gl_service as gl
     from services import supplier_advance_mode as mode
@@ -302,7 +306,9 @@ async def lanjutkan(usulan_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
 
 async def _lepas_jatah(usulan_id: str, actor: Dict[str, Any], galat: str, *, kembali_menunggu: bool = False) -> None:
     """Lepas jatah waktu sesudah langkah gagal (dicatat di jejak). `kembali_menunggu` = belum ada yang berubah (jurnal
-    reklas belum terbit, PT belum pindah): usulan kembali `menunggu`."""
+    reklas belum terbit, PT belum pindah): usulan kembali `menunggu`. Selain itu (jurnal reklas sudah terbit: penanda
+    atau jurnal susulan gagal) usulan tetap `memproses` dan ditandai `susulan_gl_status: "failed"` — status langkah
+    lanjutan sesudah jurnal reklas — supaya tampil di Posting Gagal (jenis `pindah_uang_muka_pemasok`)."""
     upd: Dict[str, Any] = {"lease_until": "", "updated_at": now_iso()}
     jejak = {"$push": {"jejak": _jejak("setujui_gagal", actor, galat[:300])}}
     if kembali_menunggu:
@@ -311,6 +317,7 @@ async def _lepas_jatah(usulan_id: str, actor: Dict[str, Any], galat: str, *, kem
                                   {"$set": upd, "$unset": {"tanggal_jurnal": "", "gl_status": "", "gl_error": "",
                                                            "gl_failed_at": ""}, **jejak})
         return
+    upd.update(susulan_gl_status="failed", susulan_gl_error=galat[:300], susulan_gl_failed_at=now_iso())
     await db[COLL].update_one({"id": usulan_id}, {"$set": upd, **jejak})
 
 
@@ -348,9 +355,10 @@ async def _lanjutkan(u: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]
                               f"{str(exc)[:300]}. Setujui lagi untuk melanjutkan.") from exc
     try:
         # 3. Susulan: uang muka pemasok yang masih di 1-1400 (terjurnal di sela hitung dan penanda) — buku pembantu
-        #    sekarang − saldo akun uang muka pemasok (sebelum pindah nol: penahan `akun_pemasok_bersaldo`).
-        sl = await sas.subledger(eid)
-        susulan = to_cents(sl["total"]) - await _saldo("hutang.uang_muka_pemasok", eid)
+        #    dari dokumen yang jurnal aslinya masih berdiri (termasuk yang pembalikannya belum terbit: pembalik itu
+        #    kelak dialihkan ke akun uang muka pemasok) − saldo akun uang muka pemasok (sebelum pindah nol: penahan
+        #    `akun_pemasok_bersaldo`).
+        susulan = await sas.total_berdiri(eid) - await _saldo("hutang.uang_muka_pemasok", eid)
         if susulan:
             await gl.post_durable(
                 COLL, uid, lambda: gl.post_pindah_uang_muka_pemasok(
@@ -376,13 +384,21 @@ async def _lanjutkan(u: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]
 
     reklas, sus = jes.get(uid), jes.get(f"{uid}:susulan")
     dipindah = _neto(reklas) + _neto(sus)
-    await db[COLL].update_one({"id": uid, "status": "memproses"}, {
+    res = await db[COLL].update_one({"id": uid, "status": "memproses"}, {
         "$set": {"status": "disetujui", "aktif_sejak": await mode.aktif_sejak(eid),
                  "journal_entry_id": (reklas or {}).get("id", ""), "journal_number": (reklas or {}).get("number", ""),
                  "susulan": from_cents(_neto(sus)), "susulan_journal_entry_id": (sus or {}).get("id", ""),
                  "susulan_journal_number": (sus or {}).get("number", ""), "total_dipindah": from_cents(dipindah),
+                 "susulan_gl_status": "posted" if sus else "not_required", "susulan_gl_error": "",
                  "lease_until": "", "selesai_pada": now_iso(), "updated_at": now_iso()},
         "$push": {"jejak": _jejak("selesai", actor, f"Jurnal {(reklas or {}).get('number') or '—'}"
                                   + (f"; susulan {sus.get('number', '')}" if sus else "")
                                   + f"; dipindah {rupiah(from_cents(dipindah))}")}})
+    if res.modified_count:
+        # Jejak audit di SELESAI (juga saat diteruskan dari Posting Gagal / Setujui lagi), bukan di rute.
+        from dependencies import audit
+        await audit(actor.get("name", ""), "supplier_advance_cutover_approved", "supplier_advance_cutover", uid,
+                    {"disetujui_oleh": u.get("disetujui_oleh", ""), "journal_number": (reklas or {}).get("number", ""),
+                     "susulan_journal_number": (sus or {}).get("number", ""),
+                     "total_dipindah": from_cents(dipindah)}, scope_entity_id=eid)
     return await ambil(uid) or {}
