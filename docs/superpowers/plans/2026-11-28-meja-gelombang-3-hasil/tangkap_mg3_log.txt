@@ -1,0 +1,302 @@
+# tangkap_mg3_log.txt — dihasilkan per fase (tiap fase dijalankan sendiri-sendiri dan DITAMBAHKAN ke berkas ini; ada
+# percobaan awal yang gagal/diulang, yang terakhir menang untuk nama potret yang sama).
+#
+# DATA PERAGA YANG DIBUAT (semua lewat API akun peran berwenang, PT Sukacita ent_ksc; skrip di data_peraga/; tanpa Mongo langsung):
+#  - admin@: pengajuan plafon kredit Moda Surabaya Fashion Rp 1.000.000 (KSC/PKR-00002) lalu disetujui manager@ — UBAH DATA PELANGGAN
+#    (percobaan buat SO kredit; ternyata gerbang kredit menolak SO, jadi plafon itu tidak terpakai oleh potret mana pun).
+#  - sales@: SO KSC/SO-00005 (auto-approve, tidak dipakai kecuali baris so_konfirmasi), SO-00006 (izin kredit → diajukan), SO-00007 (harga khusus −20% → diajukan).
+#  - admin@: PO KSC/PO-00002 Rp 139,86 jt (waiting_approval).
+#  - md@: permintaan desain KSC/DSR-00001..3 (DSR-00002 ditugaskan ke designer@); sample R&D KSC/SMP-00001 (uji ulang labdip, dikirim ke CV Grey Mandiri Majalaya).
+#  - warehouse@: transfer KSC/TRF-00001 (Jakarta → Rancamalang Woven, 2 roll); opname "Opname rak A Jakarta" (3 item, 2 selisih, diajukan).
+#  - whadmin@: pengiriman KSC/LG-00001 dari SJ-00001 → foto muat → dimuat → dalam perjalanan → gagal.
+#  - sales@: pesanan sample KSC/SOS-00001 & 00002 (berbayar), SOS-00003 & 00004 (gratis); sampleadmin@ konfirmasi 3 & 4; warehouse@ potong; sampleadmin@ terima SOS-00004.
+#  - Percobaan gagal yang tidak meninggalkan data: SO Moda Surabaya (409 CREDIT_BLOCKED), PO produk tanpa sumber restock (409), transfer ke gudang nonaktif/PT lain (400/403).
+#  - Fase inbox MENGUBAH data: SO-00006 disetujui manager@ lewat Pusat Persetujuan (catatan "Disetujui — tangkapan layar Meja gelombang 3").
+# butir 1 retur_acc: TIDAK DIPOTRET — retur pembelian/penjualan menunggu ACC tidak ada di data acuan dan butuh PO/SO yang sudah diterima/dikirim penuh; tidak dibuat.
+
+=== FASE manajer ===
+
+[01_manajer_so_pratinjau] akun manager@ · Meja Saya · antrean so_acc · baris "/SO-00006/"
+  potret 01_manajer_so_pratinjau.jpg
+  tampak: pop-up pratinjau pesanan SO-00006 (kredit), tombol kaki Putuskan
+  [periksa 01_manajer_so_pratinjau] huruf < 12px: tidak ada
+  [teks 01_manajer_so_pratinjau] KSC/SO-00006 · Toko Kain Sejahtera Sukacita · Menunggu persetujuan · < 1 hari Keterangan Menunggu persetujuan · Ayu Marketing Total (termasuk PPN) Rp 2.804.138 Masuk 29 Nov, 01.10 Sales Ayu Marketing Kota Jakarta Batas cadangan 02 Des 2026, 01.10 WIB Pelanggan Toko Kain Sejahtera Sales Ayu Marketing PT Sukacita Status Menunggu Persetujuan Pembayaran Menunggu Tanggal 29 Nov 2026 BARANG JUMLAH HARGA SUBTOTAL DOBBY 630561 DARK PEACH A KNPRT0107-X-DPXX-XA-XX-XX 101,05 yard Rp 25.000 Rp 2.526.250 Subtotal Rp 2.526.250 PPN Rp 277.888 Total Rp 2.804.138 Sudah dibayar Rp 0 Sisa Rp 2.804.138 Jejak Putuskan Buka layar penuh
+
+[02_manajer_so_keputusan_kredit] akun manager@ · Meja Saya · antrean so_acc · baris "/SO-00006/"
+  potret 02_manajer_so_keputusan_kredit.jpg
+  tampak: dialog keputusan SO di tempat, chip jenis langkah kredit
+  [periksa 02_manajer_so_keputusan_kredit] huruf < 12px: tidak ada
+  [teks 02_manajer_so_keputusan_kredit] KSC/SO-00006 SO · Kredit Toko Kain Sejahtera Pelanggan Toko Kain Sejahtera Total Pesanan Rp 2.804.138 Status SO waiting_approval Pembayaran pending Alasan pengajuan: Pelanggan minta tempo di atas plafon (tangkapan MG3) ITEM QTY HARGA SUBTOTAL DOBBY 630561 DARK PEACH A 101,05 yard Rp 25.000 Rp 2.526.250 Setujui Tolak Buka layar penuh
+
+[03_manajer_so_keputusan_harga_khusus] akun manager@ · Meja Saya · antrean so_acc · baris "/SO-00007/"
+  potret 03_manajer_so_keputusan_harga_khusus.jpg
+  tampak: dialog keputusan SO, chip harga khusus
+  [periksa 03_manajer_so_keputusan_harga_khusus] huruf < 12px: tidak ada
+  [teks 03_manajer_so_keputusan_harga_khusus] KSC/SO-00007 SO · Harga Khusus Butik Bali Indah Pelanggan Butik Bali Indah Total Pesanan Rp 2.276.166 Status SO waiting_approval Pembayaran pending HANAMI 12986 COKSU A · 102,53 yard · harga normal Rp 20.000 → diminta Rp 16.000 (-20%) Selisih total: -Rp 410.120 (sebelum PPN) Booking stok berakhir Sel, 1 Des, 18.10 Setujui → harga baris berubah; bila Admin Sales sudah memeriksa, pesanan langsung dilepas ke gudang. Tolak → sales memilih ajukan harga lain, lanjut harga normal, atau batalkan. Alasan pengajuan: Pelanggan langganan, order besar (tangkapan MG3) ITEM QTY HARGA SUBTOTAL HANAMI 12986 COKSU A 102,53 yard Rp 20.000 Rp 2.050.600 Setujui Tolak Buka layar penuh
+
+[04_manajer_po_pratinjau] akun manager@ · Meja Saya · antrean po_acc · baris "/PO-00002/"
+  potret 04_manajer_po_pratinjau.jpg
+  tampak: pratinjau PO besar menunggu ACC
+  [periksa 04_manajer_po_pratinjau] huruf < 12px: tidak ada
+  [teks 04_manajer_po_pratinjau] KSC/PO-00002 · CV Grey Mandiri Majalaya Sukacita · Menunggu persetujuan · < 1 hari Total (termasuk PPN) Rp 139.860.000 Masuk 29 Nov, 01.10 Pemasok CV Grey Mandiri Majalaya PT Sukacita Status Menunggu Persetujuan Gudang Jakarta · Gudang Sukacita Perkiraan tiba 08 Des 2026 Jatuh tempo bayar 22 Des 2026 BARANG PESAN DITERIMA HARGA SUBTOTAL Grey Woven Katun Poplin DMO-GRY-WVN-001 9.000 yard 0 dari 9.000 Rp 14.000 Rp 126.000.000 Subtotal Rp 126.000.000 PPN Rp 13.860.000 Total Rp 139.860.000 Jejak Putuskan Buka layar penuh
+
+[05_manajer_po_keputusan] akun manager@ · Meja Saya · antrean po_acc · baris "/PO-00002/"
+  potret 05_manajer_po_keputusan.jpg
+  tampak: dialog keputusan PO
+  [periksa 05_manajer_po_keputusan] huruf < 12px: tidak ada
+  [teks 05_manajer_po_keputusan] KSC/PO-00002 PO Pembelian CV Grey Mandiri Majalaya Supplier CV Grey Mandiri Majalaya Gudang Tujuan Jakarta · Gudang Sukacita Total PO Rp 126.000.000 Termin — Catatan: Restock denim (tangkapan MG3) ITEM QTY HARGA SUBTOTAL Grey Woven Katun Poplin 9.000 yard Rp 14.000 Rp 126.000.000 Setujui Tolak Buka layar penuh
+
+[06_manajer_harga_khusus_pratinjau] akun manager@ · Meja Saya · antrean harga_khusus · baris "/SO-00007/"
+  potret 06_manajer_harga_khusus_pratinjau.jpg
+  tampak: pratinjau harga khusus
+  [periksa 06_manajer_harga_khusus_pratinjau] huruf < 12px: tidak ada
+  [teks 06_manajer_harga_khusus_pratinjau] KSC/SO-00007 · Butik Bali Indah · HANAMI 12986 COKSU A Sukacita · Per pesanan · < 1 hari Keterangan Rp 20.000 → Rp 16.000/unit · Ayu Marketing · “Pelanggan langganan, order besar (tangkapan MG3)” Nilai Rp 16.000 Masuk 29 Nov, 01.10 Pelanggan Butik Bali Indah Barang HANAMI 12986 COKSU A Status Menunggu PT Sukacita Lingkup Satu pesanan Pesanan Lihat pesanan Asal Pengajuan sales Peminta Ayu Marketing Alasan Pelanggan langganan, order besar (tangkapan MG3) Harga normal Rp 20.000 Harga diminta Rp 16.000 Selisih Rp 4.000 · 20% Jejak Putuskan Buka layar penuh
+
+[07_manajer_harga_khusus_keputusan] akun manager@ · Meja Saya · antrean harga_khusus · baris "/SO-00007/"
+  potret 07_manajer_harga_khusus_keputusan.jpg
+  tampak: dialog keputusan harga khusus
+  [periksa 07_manajer_harga_khusus_keputusan] huruf < 12px: tidak ada
+  [teks 07_manajer_harga_khusus_keputusan] Butik Bali Indah · HANAMI 12986 COKSU A Harga Khusus KSC/SO-00007 Produk HANAMI 12986 COKSU A Pelanggan Butik Bali Indah Diskon −20% Harga Normal Rp 20.000 Harga Diminta Rp 16.000 Alasan Pelanggan langganan, order besar (tangkapan MG3) Setujui Tolak Buka layar penuh
+
+=== FASE sales ===
+  antrean di layar: sampel_saya, so_menunggu, so_konfirmasi, giliran_saya, so_ditolak
+
+[08_sales_so_menunggu_popup] akun sales@ · Meja Saya (sales) · antrean so_menunggu · baris "/SO-00006/"
+  potret 08_sales_so_menunggu_popup.jpg
+  tampak: pop-up SO miliknya; kaki hanya Jejak/Buka layar penuh, tanpa tombol aksi
+  [periksa 08_sales_so_menunggu_popup] huruf < 12px: tidak ada
+  [teks 08_sales_so_menunggu_popup] KSC/SO-00006 · Toko Kain Sejahtera Sukacita · Menunggu persetujuan · < 1 hari Keterangan Menunggu persetujuan · Ayu Marketing Total (termasuk PPN) Rp 2.804.138 Masuk 29 Nov, 01.10 Sales Ayu Marketing Kota Jakarta Batas cadangan 02 Des 2026, 01.10 WIB Pelanggan Toko Kain Sejahtera Sales Ayu Marketing PT Sukacita Status Menunggu Persetujuan Pembayaran Menunggu Tanggal 29 Nov 2026 BARANG JUMLAH HARGA SUBTOTAL DOBBY 630561 DARK PEACH KNPRT0107-•-DPXX-••-XX-•• 101,05 yard Rp 25.000 Rp 2.526.250 Subtotal Rp 2.526.250 PPN Rp 277.888 Total Rp 2.804.138 Sudah dibayar Rp 0 Sisa Rp 2.804.138 Jejak Buka layar penuh
+
+[09_sales_so_konfirmasi_popup] akun sales@ · Meja Saya (sales) · antrean so_konfirmasi · baris "/SO-00005/"
+  potret 09_sales_so_konfirmasi_popup.jpg
+  tampak: pop-up SO siap konfirmasi, tanpa tombol aksi kaki
+  [periksa 09_sales_so_konfirmasi_popup] huruf < 12px: tidak ada
+  [teks 09_sales_so_konfirmasi_popup] KSC/SO-00005 · Toko Kain Sejahtera Sukacita · Disetujui · < 1 hari Keterangan Disetujui · Ayu Marketing Total (termasuk PPN) Rp 4.084.523 Masuk 29 Nov, 01.09 Sales Ayu Marketing Kota Jakarta Batas cadangan 02 Des 2026, 01.09 WIB Pelanggan Toko Kain Sejahtera Sales Ayu Marketing PT Sukacita Status Disetujui Pembayaran Menunggu Tanggal 29 Nov 2026 BARANG JUMLAH HARGA SUBTOTAL RAYON MILANO 3876 CAPPUCCINO KNPRT0178-•-CPCX-••-XX-•• 147,19 yard Rp 25.000 Rp 3.679.750 Subtotal Rp 3.679.750 PPN Rp 404.773 Total Rp 4.084.523 Sudah dibayar Rp 0 Sisa Rp 4.084.523 Jejak Buka layar penuh
+
+=== FASE gudang ===
+  antrean di layar: sj_belum_diangkut, outbound, persetujuan_gudang, inbound, logistik, retur_terima_qc, qc_pesanan, spk
+
+[10_gudang_transfer_pratinjau] akun whadmin@ · Meja Gudang · antrean persetujuan_gudang · baris "/TRF-00001/"
+  potret 10_gudang_transfer_pratinjau.jpg
+  tampak: pratinjau transfer (hanya-baca) dengan tombol Setujui
+  [periksa 10_gudang_transfer_pratinjau] huruf < 12px: tidak ada
+  [teks 10_gudang_transfer_pratinjau] KSC/TRF-00001 · → Sukacita · Transfer · < 1 hari Keterangan 1 baris Masuk 29 Nov, 01.10 Status Menunggu Persetujuan Gudang Jakarta · Gudang Sukacita → Rancamalang · Gudang Woven PT Sukacita Pemohon Warehouse User Dibuat 29 Nov 2026 Catatan Pindah stok ke gudang woven Rancamalang (tangkapan MG3) BARANG JUMLAH LINEN STRIPE DENIM PREMIUM 6036 NAVY A KNPRT0131-X-NVYX-XA-XX-XX 2 roll · 101,21 yard Jejak Setujui Tolak Buka layar penuh
+
+[11_gudang_transfer_konfirmasi_setujui] akun whadmin@ · Meja Gudang · antrean persetujuan_gudang · baris "/TRF-00001/"
+  potret 11_gudang_transfer_konfirmasi_setujui.jpg
+  tampak: konfirmasi setujui transfer (tidak dikonfirmasi)
+  [periksa 11_gudang_transfer_konfirmasi_setujui] huruf < 12px: tidak ada
+  [teks 11_gudang_transfer_konfirmasi_setujui] Setujui transfer KSC/TRF-00001? Jakarta · Gudang Sukacita → Rancamalang · Gudang Woven: LINEN STRIPE DENIM PREMIUM 6036 NAVY A 101,21 yard. Gudang asal lalu bisa mulai pengambilan. Batal Setujui
+
+[12_gudang_opname_pratinjau] akun whadmin@ · Meja Gudang · antrean persetujuan_gudang · baris "/Opname rak A/"
+
+=== FASE gudang ===
+  antrean di layar: sj_belum_diangkut, outbound, persetujuan_gudang, inbound, logistik, retur_terima_qc, qc_pesanan, spk
+
+[10_gudang_transfer_pratinjau] akun whadmin@ · Meja Gudang · antrean persetujuan_gudang · baris "/TRF-00001/"
+  potret 10_gudang_transfer_pratinjau.jpg
+  tampak: pratinjau transfer (hanya-baca) dengan tombol Setujui
+  [periksa 10_gudang_transfer_pratinjau] huruf < 12px: tidak ada
+  [teks 10_gudang_transfer_pratinjau] KSC/TRF-00001 · → Sukacita · Transfer · < 1 hari Keterangan 1 baris Masuk 29 Nov, 01.10 Status Menunggu Persetujuan Gudang Jakarta · Gudang Sukacita → Rancamalang · Gudang Woven PT Sukacita Pemohon Warehouse User Dibuat 29 Nov 2026 Catatan Pindah stok ke gudang woven Rancamalang (tangkapan MG3) BARANG JUMLAH LINEN STRIPE DENIM PREMIUM 6036 NAVY A KNPRT0131-X-NVYX-XA-XX-XX 2 roll · 101,21 yard Jejak Setujui Tolak Buka layar penuh
+
+[11_gudang_transfer_konfirmasi_setujui] akun whadmin@ · Meja Gudang · antrean persetujuan_gudang · baris "/TRF-00001/"
+  potret 11_gudang_transfer_konfirmasi_setujui.jpg
+  tampak: konfirmasi setujui transfer (tidak dikonfirmasi)
+  [periksa 11_gudang_transfer_konfirmasi_setujui] huruf < 12px: tidak ada
+  [teks 11_gudang_transfer_konfirmasi_setujui] Setujui transfer KSC/TRF-00001? Jakarta · Gudang Sukacita → Rancamalang · Gudang Woven: LINEN STRIPE DENIM PREMIUM 6036 NAVY A 101,21 yard. Gudang asal lalu bisa mulai pengambilan. Batal Setujui
+
+[12_gudang_opname_pratinjau] akun whadmin@ · Meja Gudang · antrean persetujuan_gudang · baris "/Opname rak A/"
+  TEMUAN: tombol nomor baris tidak bisa diklik (nomor dokumen kosong; judul menutupinya) — dibuka lewat klik pada baris
+  potret 12_gudang_opname_pratinjau.jpg
+  tampak: pratinjau opname berselisih
+  [periksa 12_gudang_opname_pratinjau] huruf < 12px: tidak ada
+  [teks 12_gudang_opname_pratinjau] · Opname rak A Jakarta (tangkapan MG3) Sukacita · Opname · < 1 hari Keterangan 3 item dihitung · 2 selisih · menunggu ACC Masuk 29 Nov, 01.10 Gudang Jakarta · Gudang Sukacita · Jakarta Sesi Opname rak A Jakarta (tangkapan MG3) Status Diajukan PT Sukacita Pencacah Eko Warehouse Diajukan oleh Eko Warehouse Dibuat 29 Nov 2026 Catatan Opname untuk tangkapan layar Selisih 2 baris berselisih dari 3 BARANG LOKASI SISTEM HITUNG SELISIH DENIM TENCEL TAUPE A KNWVN0015-L-TAUX-XA-XX-XX 79.100,61 79.088,11 -12,5 DOBBY 630561 DARK PEACH A KNPRT0107-X-DPXX-XA-XX-XX 28.812,51 28.819,76 7,25 RAYON MILANO 3876 CAPPUCCINO A KNPRT0178-X-CPCX-XA-XX-XX 31.332,25 31.332,25 0 Jejak Setujui Buka layar penuh
+
+[13_gudang_opname_keputusan] akun whadmin@ · Meja Gudang · antrean persetujuan_gudang · baris "/Opname rak A/"
+  TEMUAN: tombol nomor baris tidak bisa diklik (nomor dokumen kosong; judul menutupinya) — dibuka lewat klik pada baris
+  potret 13_gudang_opname_keputusan.jpg
+  tampak: dialog keputusan opname
+  [periksa 13_gudang_opname_keputusan] huruf < 12px: tidak ada
+  [teks 13_gudang_opname_keputusan] Opname rak A Jakarta (tangkapan MG3) Stok Opname Opname rak A Jakarta (tangkapan MG3) Gudang Jakarta · Gudang Sukacita Item Dihitung 3 Selisih Ditemukan 2 PRODUK SISTEM FISIK SELISIH DENIM TENCEL TAUPE A 0 0 -12,5 DOBBY 630561 DARK PEACH A 0 0 +7,25 Setujui Tolak Buka layar penuh
+
+[14_gudang_sj_buat_pengiriman] akun whadmin@ · Meja Gudang · antrean sj_belum_diangkut · baris "/SJ-00002/"
+  potret 14_gudang_sj_buat_pengiriman.jpg
+  tampak: DeliveryCreateModal dengan SJ-00002 terpilih
+  [periksa 14_gudang_sj_buat_pengiriman] huruf < 12px: tidak ada
+  [teks 14_gudang_sj_buat_pengiriman] Buat Pengiriman Surat Jalan yang diangkut * KSC/SJ-00004 Kirim KSC/SO-00002 Konveksi Maju Bersama · DENIM TENCEL HITAM A · 477,46 yard KSC/SJ-00003 Kirim KSC/SO-00002 Konveksi Maju Bersama · DENIM TENCEL TAUPE A · 484,56 yard KSC/SJ-00002 Kirim KSC/SO-00001 Toko Kain Sejahtera · DENIM TENCEL HITAM A · 357,52 yard Jenis pengiriman Ekspedisi (kurir pihak ketiga) ETA (perkiraan tiba) Sel, 01 Des 2026 Nama kurir / ekspedisi No. Resi Layanan Biaya kirim (opsional) Rp Rp 0 Alamat tujuan Telepon penerima Catatan Batal Buat Pengiriman
+
+[15_gudang_logistik_rincian] akun whadmin@ · Meja Gudang · antrean logistik · baris "/LG-00001/"
+  potret 15_gudang_logistik_rincian.jpg
+  tampak: DeliveryDetailModal pengiriman gagal
+  [periksa 15_gudang_logistik_rincian] huruf < 12px: "Lihat manifest armada"=11px; "Belum ada posisi ber-GPS. Sopir dapat me"=10.5px
+  [teks 15_gudang_logistik_rincian] KSC/LG-00001 Gagal Kirim Ekspedisi KSC/SO-00001 · Toko Kain Sejahtera · SJ KSC/SJ-00001 Lihat manifest armada Pak Hendra, Jl. Mangga Besar Raya No. 45, Jakarta Navigasi Pak Hendra · 6281234567890 Telepon WA Disiapkan Dimuat Dalam perjalanan Terkirim Selesai Gagal kirim: Toko tutup saat kurir tiba (tangkapan MG3) Jadwalkan ulang Foto muat (1) Barang naik kendaraan 29 Nov, 01.11 · Hendra Kepala Gudang Ambil / unggah Bukti terima (POD) (0) Di tujuan, bersama penerima Ambil / unggah Riwayat posisi (0) Belum ada posisi ber-GPS. Sopir dapat menekan "Ambil GPS" saat mencatat posisi. Belum ada posisi tercatat. Kurir / Ekspedisi No. Resi Layanan Biaya kirim Rp Rp 450.000 ETA Rab, 02 Des 2026 Tujuan T
+  antrean di layar: sj_belum_diangkut, outbound, spk, retur_terima_qc, inbound, qc_pesanan, persetujuan_gudang, logistik
+
+[16_gudang_spk_pratinjau] akun whadmin@ · Meja Gudang · antrean spk · baris "/INS-00002/"
+  potret 16_gudang_spk_pratinjau.jpg
+  tampak: pratinjau SPK inspeksi (CST)
+  [periksa 16_gudang_spk_pratinjau] huruf < 12px: tidak ada
+  [teks 16_gudang_spk_pratinjau] CST/INS-00002 · PT Rajut Cigondewah Cipta Sandang · Draf · < 1 hari Keterangan Inspeksi Hasil Makloon · CST/MKO-00002 Masuk 29 Nov, 07.00 Jenis SPK Inspeksi Hasil Makloon Status Draf (Belum Ditugaskan) Dokumen asal CST/MKO-00002 Pemasok PT Rajut Cigondewah PT Cipta Sandang Tanggal SPK 29 Nov 2026 Ringkasan 10 baris · 10 roll Catatan SPK lahir otomatis saat hasil makloon masuk antrean QC. ROLL JUMLAH GRADE HASIL RL-46499 Grey Knit Single Jersey 30s 1 roll · 24,5 kg RL-46500 Grey Knit Single Jersey 30s 1 roll · 24,5 kg RL-46501 Grey Knit Single Jersey 30s 1 roll · 24,5 kg RL-46502 Grey Knit Single Jersey 30s 1 roll · 24,5 kg RL-46503 Grey Knit Single Jersey 30s 1 roll · 24,5 kg RL-46504 Grey K
+
+[17_gudang_spk_panel] akun whadmin@ · Meja Gudang · antrean spk · baris "/INS-00002/"
+  potret 17_gudang_spk_panel.jpg
+  tampak: InspectionDetailPanel di pop-up (Tugaskan)
+  [periksa 17_gudang_spk_panel] huruf < 12px: "Tanggal SPK"=11px; "29 Nov 2026"=11.5px; "Petugas inspect"=11px; "Belum ditugaskan"=11.5px; "Bagian"=11px; "Bagian Inspeksi"=11.5px
+  [teks 17_gudang_spk_panel] CST/INS-00002 Inspeksi Hasil Makloon · sumber CST/MKO-00002 · PT Rajut Cigondewah Draf (belum ditugaskan) SPK ini khusus MD Quality (warna & handfeel). QC 4-point dikerjakan di SPK tersendiri — boleh kapan saja; roll yang ditolak QC ditahan. Buat SPK QC 4-point Acuan penilaian Belum ada sample yang di-ACC untuk barang ini — hasil warna & handfeel dicatat sebagai pengamatan, bukan pembandingan. Tanggal SPK 29 Nov 2026 Petugas inspect Belum ditugaskan Bagian Bagian Inspeksi Mulai diperiksa — Selesai — Barang diperiksa 10 roll · 245 kg Baris sudah diperiksa 0 dari 10 Dicek MD Quality 0/10 roll dicek (wajib 1) roll yang tidak dicek lolos bertanda “MDQ sampling” Total poin cacat — Selisih warna /
+
+=== FASE md ===
+  antrean di layar: desain, sample, pr, od_pemenuhan, makloon_jalan, makloon_faktur, po_bahan, acuan
+
+[18_md_desain_pratinjau] akun md@ · Meja MD · antrean desain · baris "/DSR-00001/"
+  potret 18_md_desain_pratinjau.jpg
+  tampak: pratinjau permintaan desain
+  [periksa 18_md_desain_pratinjau] huruf < 12px: tidak ada
+  [teks 18_md_desain_pratinjau] KSC/DSR-00001 · Internal · Motif Sukacita · Belum ditugaskan · < 1 hari Keterangan Motif bunga tropis untuk koleksi musim hujan (tangkapan MG3) Masuk 29 Nov, 01.09 Revisi 0 Status Menunggu Penugasan Pemohon Rina Merchandiser PT Sukacita Jenis Abstrak · Allover Sumber Inisiatif internal Tenggat 10 Des 2026 Desainer Belum ditugaskan Jumlah revisi 0 Brief Motif bunga tropis untuk koleksi musim hujan (tangkapan MG3) Jejak Buka Buka layar penuh
+
+[19_md_desain_panel] akun md@ · Meja MD · antrean desain · baris "/DSR-00001/"
+  potret 19_md_desain_panel.jpg
+  tampak: panel desain di pop-up
+  [periksa 19_md_desain_panel] huruf < 12px: "Pengajuan awal"=9.5px; "Gambar referensi · inspirasi / acuan unt"=10.5px; "Gambar referensi"=10.5px; "belum ada gambar referensi"=10.5px; "Desain di Design Studio"=11px; "0 tertaut"=10.5px
+  [teks 19_md_desain_panel] PERMINTAAN DESAIN KSC/DSR-00001 Abstrak Allover · Inisiatif internal Menunggu Penugasan Pengajuan awal 1. Diajukan 2. Ditugaskan 3. Dikerjakan 4. Review 5. ACC Brief Motif bunga tropis untuk koleksi musim hujan (tangkapan MG3) Gambar referensi · inspirasi / acuan untuk desainer · 0 gambar Tambah gambar belum ada gambar referensi DESAIN DI DESIGN STUDIO 0 tertaut Belum ada desain. Desainer bisa mulai setelah ditugaskan. Riwayat Diajukan · Rina Merchandiser · 29 Nov 2026, 01.09 WIB Permintaan desain dibuat · Rina Merchandiser · 29 Nov 2026, 01.09 WIB — Motif Diminta oleh Rina Merchandiser Desainer Belum ditugaskan Tenggat Kam, 10 Des 2026 Desain tertaut 0 Putaran revisi 0 Tindakan TUGASKAN KE 
+
+[20_md_sample_pratinjau] akun md@ · Meja MD · antrean sample · baris "/SMP-00001/"
+  potret 20_md_sample_pratinjau.jpg
+  tampak: pratinjau sample R&D
+  [periksa 20_md_sample_pratinjau] huruf < 12px: tidak ada
+  [teks 20_md_sample_pratinjau] KSC/SMP-00001 · Uji ulang warna Denim Taupe (tangkapan MG3) Sukacita · Dikirim ke pelanggan · < 1 hari Keterangan 1 putaran · target 2026-12-10 Masuk 29 Nov, 01.11 Revisi 0 Status Terkirim Ke Supplier Judul Uji ulang warna Denim Taupe (tangkapan MG3) Produk KNWVN0015-L-TAUX-XA-XX-XX · DENIM TENCEL TAUPE A Jenis sample Labdip (kain polos) PT Sukacita Target selesai 10 Des 2026 Putaran terakhir Ronde 1 · Menunggu hasil PUTARAN JENIS PELAKSANA HASIL BIAYA Ronde 1 Labdip (kain polos) CV Grey Mandiri Majalaya Menunggu hasil Biaya total Rp 0 Jejak Buka Buka layar penuh
+
+[21_md_sample_panel] akun md@ · Meja MD · antrean sample · baris "/SMP-00001/"
+  potret 21_md_sample_panel.jpg
+  tampak: SampleDetailPanel di pop-up
+  [periksa 21_md_sample_panel] huruf < 12px: "Labdip"=10.5px; "Pengajuan awal"=9.5px; "Labdip1 ronde"=11.5px; "1 ronde"=11px; "Handfeeltidak diminta"=11.5px; "tidak diminta"=9.5px
+  [teks 21_md_sample_panel] PERMINTAAN SAMPLE · R&D KSC/SMP-00001 Labdip · Uji ulang warna Denim Taupe (tangkapan MG3) Jejak dokumen Terkirim Ke Supplier Pengajuan awal Uji tambahan SKU KNWVN0015-L-TAUX-XA-XX-XX · identitas tetap Brief untuk supplier Uji ulang warna untuk batch baru Taupe Labdip 1 ronde Handfeel tidak diminta Proofing tidak diminta Cocokkan WARNA pada kain polos. Yang diukur: selisih warna ΔE dan ketahanan warna (cuci & gosok). Hasil ukur: ΔE (selisih warna), Tahan cuci, Tahan gosok. GALERI BUKTI · 0 BERKAS Belum ada foto bukti untuk jenis ini — unggah dari round yang sedang terbuka. CV Grey Mandiri Majalaya 1 ronde pada 1 jenis Diundang Labdip (kain polos)1 ronde ronde 1 · Pengajuan awal 0 bukti · Sed
+
+[22_md_pr_pratinjau_md] akun md@ · Meja MD · antrean pr · baris "/PR-00002/"
+  potret 22_md_pr_pratinjau_md.jpg
+  tampak: pratinjau PR sebagai MD (tanpa hak setujui: tombol Buka)
+  [periksa 22_md_pr_pratinjau_md] huruf < 12px: tidak ada
+  [teks 22_md_pr_pratinjau_md] PR-00002 · Restock kebutuhan produksi Sukacita · Menunggu persetujuan · < 1 hari Keterangan 1000 yard · Gudang Jakarta Utara · Kanda Fabric · seed Nilai Rp 337.500.000 Masuk 29 Nov, 00.52 Status Menunggu Persetujuan Persetujuan Menunggu Pemohon Sistem (data awal) PT Sukacita Gudang Gudang Jakarta Utara Pemasok pilihan Kanda Fabric Alasan Restock kebutuhan produksi BARANG JUMLAH PERKIRAAN HARGA SUBTOTAL Songket Palembang Benang Emas SGK-PLB-001 500 yard Rp 450.000 Rp 225.000.000 Tenun Ikat Garuda Premium TNI-GRGD-001 500 yard Rp 225.000 Rp 112.500.000 Perkiraan total Rp 337.500.000 Jejak Buka Buka layar penuh
+
+[23_md_pr_dialog_setujui] akun manager@ · Meja MD · antrean pr · baris "/PR-00002/"
+  TIDAK BISA DIPOTRET: baris "/PR-00002/" tidak ada di antrean pr
+  antrean di layar: 
+
+[24_md_makloon_pratinjau] akun manager@ · Meja MD · antrean makloon_jalan · baris "/MKO/"
+  TIDAK BISA DIPOTRET: baris "/MKO/" tidak ada di antrean makloon_jalan
+
+=== FASE desainer ===
+  antrean di layar: desain_bebas, desain_saya, giliran_saya
+
+[25_desainer_desain_saya_panel] akun designer@ · Meja Saya (desainer) · antrean desain_saya · baris "/DSR-00002/"
+  potret 25_desainer_desain_saya_panel.jpg
+  tampak: panel desain di tempat (milik saya)
+  [periksa 25_desainer_desain_saya_panel] huruf < 12px: "Pengajuan awal"=10.5px; "Gambar referensi · inspirasi / acuan unt"=10.5px; "Gambar referensi"=10.5px; "belum ada gambar referensi"=10.5px; "Desain di Design Studio"=11px; "0 tertaut"=10.5px
+  [teks 25_desainer_desain_saya_panel] PERMINTAAN DESAIN KSC/DSR-00002 Abstrak Allover · Inisiatif internal Ditugaskan Pengajuan awal 1. Diajukan 2. Ditugaskan 3. Dikerjakan 4. Review 5. ACC Brief Pola geometris etnik untuk rayon cetak (tangkapan MG3) Gambar referensi · inspirasi / acuan untuk desainer · 0 gambar belum ada gambar referensi DESAIN DI DESIGN STUDIO 0 tertaut Belum ada desain. Mulai dari sini — kode desain terbentuk otomatis dari kategori permintaan. Buat Desain Baru Tautkan Yang Sudah Ada JUDUL DESAIN Buat & buka desain Kategori Abstrak · Allover, brief ikut ke desain; permintaan menjadi Dikerjakan. Unggah berkas lalu Ajukan di halaman desain — status di sini mengikuti otomatis. Riwayat Ditugaskan ke Intan Maharani
+
+[26_desainer_desain_bebas_panel] akun designer@ · Meja Saya (desainer) · antrean desain_bebas · baris "/DSR-00003/"
+  potret 26_desainer_desain_bebas_panel.jpg
+  tampak: panel desain di tempat (belum ditugaskan)
+  [periksa 26_desainer_desain_bebas_panel] tidak ada dialog terbuka
+  [galat jaringan 26_desainer_desain_bebas_panel] 403 GET /design-requests/dsr_e215c8ca477e | 403 GET /design-requests/dsr_e215c8ca477e | 403 GET /design-requests/dsr_e215c8ca477e
+
+=== FASE md ===
+  antrean di layar: desain, sample, pr, od_pemenuhan, makloon_jalan, makloon_faktur, po_bahan, acuan
+
+[18_md_desain_pratinjau] akun md@ · Meja MD · antrean desain · baris "/DSR-00001/"
+  potret 18_md_desain_pratinjau.jpg
+  tampak: pratinjau permintaan desain
+  [periksa 18_md_desain_pratinjau] huruf < 12px: tidak ada
+  [teks 18_md_desain_pratinjau] KSC/DSR-00001 · Internal · Motif Sukacita · Belum ditugaskan · < 1 hari Keterangan Motif bunga tropis untuk koleksi musim hujan (tangkapan MG3) Masuk 29 Nov, 01.09 Revisi 0 Status Menunggu Penugasan Pemohon Rina Merchandiser PT Sukacita Jenis Abstrak · Allover Sumber Inisiatif internal Tenggat 10 Des 2026 Desainer Belum ditugaskan Jumlah revisi 0 Brief Motif bunga tropis untuk koleksi musim hujan (tangkapan MG3) Jejak Buka Buka layar penuh
+
+[19_md_desain_panel] akun md@ · Meja MD · antrean desain · baris "/DSR-00001/"
+  potret 19_md_desain_panel.jpg
+  tampak: panel desain di pop-up
+  [periksa 19_md_desain_panel] huruf < 12px: "Pengajuan awal"=9.5px; "Gambar referensi · inspirasi / acuan unt"=10.5px; "Gambar referensi"=10.5px; "belum ada gambar referensi"=10.5px; "Desain di Design Studio"=11px; "0 tertaut"=10.5px
+  [teks 19_md_desain_panel] PERMINTAAN DESAIN KSC/DSR-00001 Abstrak Allover · Inisiatif internal Menunggu Penugasan Pengajuan awal 1. Diajukan 2. Ditugaskan 3. Dikerjakan 4. Review 5. ACC Brief Motif bunga tropis untuk koleksi musim hujan (tangkapan MG3) Gambar referensi · inspirasi / acuan untuk desainer · 0 gambar Tambah gambar belum ada gambar referensi DESAIN DI DESIGN STUDIO 0 tertaut Belum ada desain. Desainer bisa mulai setelah ditugaskan. Riwayat Diajukan · Rina Merchandiser · 29 Nov 2026, 01.09 WIB Permintaan desain dibuat · Rina Merchandiser · 29 Nov 2026, 01.09 WIB — Motif Diminta oleh Rina Merchandiser Desainer Belum ditugaskan Tenggat Kam, 10 Des 2026 Desain tertaut 0 Putaran revisi 0 Tindakan TUGASKAN KE 
+
+[20_md_sample_pratinjau] akun md@ · Meja MD · antrean sample · baris "/SMP-00001/"
+  potret 20_md_sample_pratinjau.jpg
+  tampak: pratinjau sample R&D
+  [periksa 20_md_sample_pratinjau] huruf < 12px: tidak ada
+  [teks 20_md_sample_pratinjau] KSC/SMP-00001 · Uji ulang warna Denim Taupe (tangkapan MG3) Sukacita · Dikirim ke pelanggan · < 1 hari Keterangan 1 putaran · target 2026-12-10 Masuk 29 Nov, 01.11 Revisi 0 Status Terkirim Ke Supplier Judul Uji ulang warna Denim Taupe (tangkapan MG3) Produk KNWVN0015-L-TAUX-XA-XX-XX · DENIM TENCEL TAUPE A Jenis sample Labdip (kain polos) PT Sukacita Target selesai 10 Des 2026 Putaran terakhir Ronde 1 · Menunggu hasil PUTARAN JENIS PELAKSANA HASIL BIAYA Ronde 1 Labdip (kain polos) CV Grey Mandiri Majalaya Menunggu hasil Biaya total Rp 0 Jejak Buka Buka layar penuh
+
+[21_md_sample_panel] akun md@ · Meja MD · antrean sample · baris "/SMP-00001/"
+  potret 21_md_sample_panel.jpg
+  tampak: SampleDetailPanel di pop-up
+  [periksa 21_md_sample_panel] huruf < 12px: "Labdip"=10.5px; "Pengajuan awal"=9.5px; "Labdip1 ronde"=11.5px; "1 ronde"=11px; "Handfeeltidak diminta"=11.5px; "tidak diminta"=9.5px
+  [teks 21_md_sample_panel] PERMINTAAN SAMPLE · R&D KSC/SMP-00001 Labdip · Uji ulang warna Denim Taupe (tangkapan MG3) Jejak dokumen Terkirim Ke Supplier Pengajuan awal Uji tambahan SKU KNWVN0015-L-TAUX-XA-XX-XX · identitas tetap Brief untuk supplier Uji ulang warna untuk batch baru Taupe Labdip 1 ronde Handfeel tidak diminta Proofing tidak diminta Cocokkan WARNA pada kain polos. Yang diukur: selisih warna ΔE dan ketahanan warna (cuci & gosok). Hasil ukur: ΔE (selisih warna), Tahan cuci, Tahan gosok. GALERI BUKTI · 0 BERKAS Belum ada foto bukti untuk jenis ini — unggah dari round yang sedang terbuka. CV Grey Mandiri Majalaya 1 ronde pada 1 jenis Diundang Labdip (kain polos)1 ronde ronde 1 · Pengajuan awal 0 bukti · Sed
+
+[22_md_pr_pratinjau_md] akun md@ · Meja MD · antrean pr · baris "/PR-00002/"
+  potret 22_md_pr_pratinjau_md.jpg
+  tampak: pratinjau PR sebagai MD (tanpa hak setujui: tombol Buka)
+  [periksa 22_md_pr_pratinjau_md] huruf < 12px: tidak ada
+  [teks 22_md_pr_pratinjau_md] PR-00002 · Restock kebutuhan produksi Sukacita · Menunggu persetujuan · < 1 hari Keterangan 1000 yard · Gudang Jakarta Utara · Kanda Fabric · seed Nilai Rp 337.500.000 Masuk 29 Nov, 00.52 Status Menunggu Persetujuan Persetujuan Menunggu Pemohon Sistem (data awal) PT Sukacita Gudang Gudang Jakarta Utara Pemasok pilihan Kanda Fabric Alasan Restock kebutuhan produksi BARANG JUMLAH PERKIRAAN HARGA SUBTOTAL Songket Palembang Benang Emas SGK-PLB-001 500 yard Rp 450.000 Rp 225.000.000 Tenun Ikat Garuda Premium TNI-GRGD-001 500 yard Rp 225.000 Rp 112.500.000 Perkiraan total Rp 337.500.000 Jejak Buka Buka layar penuh
+  catatan: manager@ membuka ?view=md-desk dan jatuh ke Dasbor Manajer (Meja MD tidak ada di menunya); keputusan PR di Meja MD dipotret dengan admin@ (pemegang purchase_requisition.approve).
+
+[23_md_pr_dialog_setujui] akun admin@ · Meja MD · antrean pr · baris "/PR-00002/"
+  potret 23_md_pr_dialog_setujui.jpg
+  tampak: dialog setujui PR (admin di Meja MD)
+  [periksa 23_md_pr_dialog_setujui] huruf < 12px: "Restock kebutuhan produksi · Rp 337.500."=11px
+  [teks 23_md_pr_dialog_setujui] Setujui Permintaan Pembelian · PR-00002 Restock kebutuhan produksi · Rp 337.500.000 · diajukan seed Catatan (opsional) Batal Setujui
+  antrean di layar: pr, makloon_jalan, acuan, desain, sample, od_pemenuhan, makloon_faktur, po_bahan
+
+[24_md_makloon_pratinjau] akun md@ · Meja MD · antrean makloon_jalan · baris "/MKO/"
+  potret 24_md_makloon_pratinjau.jpg
+  tampak: pratinjau SPK makloon berjalan (CST)
+  [periksa 24_md_makloon_pratinjau] huruf < 12px: tidak ada
+  [teks 24_md_makloon_pratinjau] CST/MKO-00001 · Grey Woven Katun Poplin Cipta Sandang · Di mitra · < 1 hari Keterangan CV Tenun Rancaekek · dikirim ke mitra Biaya jasa rencana Rp 0 Masuk 29 Nov, 00.54 Status Diproses PT Cipta Sandang Bahan Benang Katun 30s (untuk Tenun) · 300 kg Hasil akhir Grey Woven Katun Poplin Catatan Tenun grey poplin (demo) TAHAP STATUS BAHAN DIKIRIM DITERIMA BIAYA JASA 1. Tenun (Weaving) CV Tenun Rancaekek Di mitra 300 kg · 29 Nov 2026 Belum diterima Rp 0 Biaya jasa rencana Rp 0 Jejak Buka Buka layar penuh
+
+=== FASE sample ===
+  antrean di layar: bayar_sampel, siap_gudang
+
+[27_sample_pratinjau] akun sampleadmin@ · Meja Sample · antrean bayar_sampel · baris "/SOS-00002/"
+  potret 27_sample_pratinjau.jpg
+  tampak: pratinjau pesanan sample berbayar
+  [periksa 27_sample_pratinjau] huruf < 12px: tidak ada
+  [teks 27_sample_pratinjau] KSC/SOS-00002 · Butik Bali Indah Sukacita · Menunggu persetujuan · < 1 hari Keterangan BERBAYAR · DENIM TENCEL HITAM A 3 yard Nilai Rp 66.600 Masuk 29 Nov, 01.12 Sales Ayu Marketing Cara terima Dikirim Pelanggan Butik Bali Indah Status Menunggu ACC Bayar Skema Berbayar Sales Ayu Marketing Dikirim ke Denpasar PT Sukacita Dibuat 29 Nov 2026, 01.12 WIB DENIM TENCEL HITAM A KNWVN0015-L-HTMX-XA-XX-XX Standar 3 yard · menunggu potong · saran roll RL-35766 Rp 20.000/yard → Rp 60.000 Subtotal Rp 60.000 PPN 12% Rp 6.600 Total Rp 66.600 Pembayaran belum disetujui Finance/Admin Sample. Uang tercatat masuk: Rp 0 dari Rp 66.600 — kurang Rp 66.600 Riwayat Belum ada riwayat. Jejak Setujui Bayar Batalkan Bu
+
+[28_sample_batalkan_dialog_alasan] akun sampleadmin@ · Meja Sample · antrean bayar_sampel · baris "/SOS-00002/"
+  potret 28_sample_batalkan_dialog_alasan.jpg
+  tampak: dialog alasan pembatalan (TIDAK dikonfirmasi)
+  [periksa 28_sample_batalkan_dialog_alasan] huruf < 12px: "Alasan pembatalan *"=11px; "Minimal 5 huruf."=10.5px
+  [teks 28_sample_batalkan_dialog_alasan] Batalkan pesanan sample KSC/SOS-00002? ALASAN PEMBATALAN * Minimal 5 huruf. Batal Batalkan pesanan
+
+=== FASE cutting ===
+  antrean di layar: to_cut, count-to_cut, awaiting_internal, to_receive, ready
+
+[29_cutting_to_receive_pratinjau] akun sampleadmin@ · Pesanan Sample › Meja Cutting · antrean to_receive · baris "/SOS-00003/"
+  potret 29_cutting_to_receive_pratinjau.jpg
+  tampak: pratinjau pesanan sample dari baris to_receive
+  [periksa 29_cutting_to_receive_pratinjau] huruf < 12px: tidak ada
+  [teks 29_cutting_to_receive_pratinjau] KSC/SOS-00003 · Butik Bali Indah Sukacita · < 1 hari Keterangan RAYON MILANO 3876 CAPPUCCINO A · KNPRT0178-X-CPCX-XA-XX-XX · Standar · 3 yard · menunggu 10 mnt · Jakarta · Gudang Sukacita · potongan RL-28663-1 dari RL-28663 Qty 3 yard Masuk 29 Nov, 01.12 Pelanggan Butik Bali Indah Status Dipotong · Packing Skema Gratis Sales Ayu Marketing Dikirim ke Denpasar PT Sukacita Dibuat 29 Nov 2026, 01.12 WIB RAYON MILANO 3876 CAPPUCCINO A KNPRT0178-X-CPCX-XA-XX-XX Standar 3 yard · sudah dipotong · potongan RL-28663-1 dari RL-28663 Riwayat Belum ada riwayat. Jejak Terima Buka layar penuh
+
+[30_cutting_ready_pratinjau] akun sampleadmin@ · Pesanan Sample › Meja Cutting · antrean ready · baris "/SOS-00004/"
+  potret 30_cutting_ready_pratinjau.jpg
+  tampak: pratinjau pesanan sample dari baris ready
+  [periksa 30_cutting_ready_pratinjau] huruf < 12px: tidak ada
+  [teks 30_cutting_ready_pratinjau] KSC/SOS-00004 · Toko Kain Sejahtera Sukacita · < 1 hari Keterangan DOBBY 630561 DARK PEACH A · KNPRT0107-X-DPXX-XA-XX-XX · Standar · 2 yard · diterima setelah 0 mnt · Jakarta · Gudang Sukacita · potongan RL-21204-1 dari RL-21204 · diterima Yoga Admin Sample Qty 2 yard Masuk 29 Nov, 01.12 Pelanggan Toko Kain Sejahtera Status Dipotong · Packing Skema Gratis Sales Ayu Marketing Dikirim ke Jakarta PT Sukacita Dibuat 29 Nov 2026, 01.12 WIB DOBBY 630561 DARK PEACH A KNPRT0107-X-DPXX-XA-XX-XX Standar 2 yard · sudah dipotong · potongan RL-21204-1 dari RL-21204 Riwayat • Hasil potong diterima Admin Cutting — Yoga Admin Sample · 29 Nov 2026, 01.12 WIB Jejak Buka layar penuh
+
+=== FASE banding ===
+  potret 31_banding_logistik_rincian_layar_asal.jpg
+  [periksa 31] huruf < 12px: "Lihat manifest armada"=11px; "Belum ada posisi ber-GPS. Sopir dapat me"=10.5px
+  [teks 31] KSC/LG-00001 Gagal Kirim Ekspedisi KSC/SO-00001 · Toko Kain Sejahtera · SJ KSC/SJ-00001 Lihat manifest armada Pak Hendra, Jl. Mangga Besar Raya No. 45, Jakarta Navigasi Pak Hendra · 6281234567890 Telepon WA Disiapkan Dimuat Dalam perjalanan Terkirim Selesai Gagal kirim: Toko tutup saat kurir tiba (tangkapan MG3) Jadwalkan ulang Foto muat (1) Barang naik kendaraan 29 Nov, 01.11 · Hendra Kepala Gudang Ambil / unggah Bukti terima (POD) (0) Di tujuan, bersama penerima Ambil / unggah Riwayat posisi (0) Belum ada posisi ber-GPS. Sopir dapat menekan "Ambil GPS" saat mencatat posisi. Belum ada posisi tercatat. Kurir / Ekspedisi No. Resi Layanan Biaya kirim Rp Rp 450.000 ETA Rab, 02 Des 2026 Tujuan T
+  TIDAK BISA DIPOTRET: KSC/SMP-00001 tidak tampak di R&D. Isi: R&D Produk Baru Uji Ulang Laporan R&D R&D R&D Produk Baru Urutan: handfeel → labdip (dari handfeel ACC, banyak warna sekaligus) → spesifikasi/SKU · proofing di atas kain dasar yang sudah lolos. Muat ulang Buat Permintaan TOTAL 0 TERKIRIM 0 DIKERJAKAN 0 ADA ACC 0 PEMENANG DIPILIH 0 RONDE TERLAMBAT 0 MENUNGGU KEPUTUSAN PIC 0 Tidak ada uji ulang gagal yang menunggu keputusan. Papan Daftar Galeri Semu
+
+=== FASE banding ===
+  potret 31_banding_logistik_rincian_layar_asal.jpg
+  [periksa 31] huruf < 12px: "Lihat manifest armada"=11px; "Belum ada posisi ber-GPS. Sopir dapat me"=10.5px
+  [teks 31] KSC/LG-00001 Gagal Kirim Ekspedisi KSC/SO-00001 · Toko Kain Sejahtera · SJ KSC/SJ-00001 Lihat manifest armada Pak Hendra, Jl. Mangga Besar Raya No. 45, Jakarta Navigasi Pak Hendra · 6281234567890 Telepon WA Disiapkan Dimuat Dalam perjalanan Terkirim Selesai Gagal kirim: Toko tutup saat kurir tiba (tangkapan MG3) Jadwalkan ulang Foto muat (1) Barang naik kendaraan 29 Nov, 01.11 · Hendra Kepala Gudang Ambil / unggah Bukti terima (POD) (0) Di tujuan, bersama penerima Ambil / unggah Riwayat posisi (0) Belum ada posisi ber-GPS. Sopir dapat menekan "Ambil GPS" saat mencatat posisi. Belum ada posisi tercatat. Kurir / Ekspedisi No. Resi Layanan Biaya kirim Rp Rp 450.000 ETA Rab, 02 Des 2026 Tujuan T
+  potret 32_banding_sample_panel_layar_asal.jpg
+  [periksa 32] huruf < 12px: "Labdip"=10.5px; "Pengajuan awal"=9.5px; "Labdip1 ronde"=11.5px; "1 ronde"=11px; "Handfeeltidak diminta"=11.5px; "tidak diminta"=9.5px
+  [teks 32] PERMINTAAN SAMPLE · R&D KSC/SMP-00001 Labdip · Uji ulang warna Denim Taupe (tangkapan MG3) Jejak dokumen Terkirim Ke Supplier Pengajuan awal Uji tambahan SKU KNWVN0015-L-TAUX-XA-XX-XX · identitas tetap Brief untuk supplier Uji ulang warna untuk batch baru Taupe Labdip 1 ronde Handfeel tidak diminta Proofing tidak diminta Cocokkan WARNA pada kain polos. Yang diukur: selisih warna ΔE dan ketahanan warna (cuci & gosok). Hasil ukur: ΔE (selisih warna), Tahan cuci, Tahan gosok. GALERI BUKTI · 0 BERKAS Belum ada foto bukti untuk jenis ini — unggah dari round yang sedang terbuka. CV Grey Mandiri Majalaya 1 ronde pada 1 jenis Diundang Labdip (kain polos)1 ronde ronde 1 · Pengajuan awal 0 bukti · Sed
+
+=== FASE inbox (MENGUBAH data peraga: menyetujui satu SO lewat Pusat Persetujuan) ===
+  Pesanan Penjualan: 4 baris di daftar
+  [33] keputusan pertama terbuka: KSC/SO-00006 SO · Kredit; antrean "1 dari 4"
+  potret 33_inbox_keputusan_pertama.jpg
+  [periksa 33] huruf < 12px: tidak ada
+  [teks 33] KSC/SO-00006 SO · Kredit Toko Kain Sejahtera diajukan Ayu Marketing · butuh Manajer 1 dari 4 Rp 2.804.138 Pelanggan Toko Kain Sejahtera Total Pesanan Rp 2.804.138 Status SO waiting_approval Pembayaran pending Alasan pengajuan: Pelanggan minta tempo di atas plafon (tangkapan MG3) ITEM QTY HARGA SUBTOTAL DOBBY 630561 DARK PEACH A 101,05 yard Rp 25.000 Rp 2.526.250 Setujui Tolak Buka layar penuh
+  [34] keputusan kedua terbuka: KSC/SO-00007 SO · Harga Khusus; antrean "1 dari 3"; tombol Setujui aktif=true, Tolak aktif=false; catatan="" (kosong=true); kesalahan=""
+  potret 34_inbox_keputusan_kedua_bersih.jpg
+  [periksa 34] huruf < 12px: tidak ada
+  [teks 34] KSC/SO-00007 SO · Harga Khusus Butik Bali Indah diajukan Ayu Marketing · butuh Manajer 1 dari 3 Rp 16.000 Pelanggan Butik Bali Indah Total Pesanan Rp 2.276.166 Status SO waiting_approval Pembayaran pending HANAMI 12986 COKSU A · 102,53 yard · harga normal Rp 20.000 → diminta Rp 16.000 (-20%) Selisih total: -Rp 410.120 (sebelum PPN) Booking stok berakhir Sel, 1 Des, 18.10 Setujui → harga baris berubah; bila Admin Sales sudah memeriksa, pesanan langsung dilepas ke gudang. Tolak → sales memilih ajukan harga lain, lanjut harga normal, atau batalkan. Alasan pengajuan: Pelanggan langganan, order besar (tangkapan MG3) ITEM QTY HARGA SUBTOTAL HANAMI 12986 COKSU A 102,53 yard Rp 20.000 Rp 2.050.600 S
