@@ -16,7 +16,7 @@
  * (`BAGIAN_KE_TAHAP`); rute cadangannya merender layar ini (`bagianAwal`). Tautan dokumen PD/LPJ (PK-44) membuka panelnya.
  *
  * Lebar tabel (cek layar MN-T2, kartu ±740 px di 1024 / ±1010 px di 1280, sidebar 220 px): Nomor (nomor + tanggal
- * diperbarui; di < 1280 px + keperluan · pemohon) ±136 · Keperluan · Pemohon (≥ 1280 px saja) ±204 · Jumlah ±118 ·
+ * diperbarui; di < 1280 px + keperluan · pemegang) ±136 · Keperluan · Pemegang (≥ 1280 px saja) ±204 · Jumlah ±118 ·
  * Tahap ±203 · Pertanggungjawaban (nomor LPJ + status + sisa kembali / hutang reimburse, dua baris) ±172 · Aksi
  * (menempel kanan) ±88 → 1024: ±717 px · 1280: ±900 px.
  *
@@ -294,7 +294,7 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
                     {r.purpose || "—"} · {pemohon(r) || "—"}</span>
                   {showEntity && r.entity_id && <span className="mt-0.5 block"><EntityBadge entityId={r.entity_id} /></span>}
                 </span>) },
-              { key: "purpose", header: "Keperluan · Pemohon", mobile: "hidden", className: "hidden xl:table-cell",
+              { key: "purpose", header: "Keperluan · Pemegang", mobile: "hidden", className: "hidden xl:table-cell",
                 headerClassName: "hidden xl:table-cell", render: (r) => (
                   <span className="block min-w-0">
                     <span className="block max-w-[180px] truncate font-semibold text-kn-text" title={r.purpose}>{r.purpose || "—"}</span>

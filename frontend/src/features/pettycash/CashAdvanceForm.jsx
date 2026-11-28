@@ -31,6 +31,9 @@ import { can } from "../../config/roles";
 const emptyLine = () => ({ description: "", qty: "", satuan: "unit", unit_price: "", catatan: "" });
 /** Nilai pilihan "pemegang = pembuat PD" (bukan "" — KNSelect menyembunyikan opsi kosong selama terpilih). */
 export const PEMEGANG_PEMBUAT = "pengguna";
+/** Batas daftar yang dikirim server (`limit` bawaan 50) dan jeda ketik sebelum mencari ke server. */
+export const BATAS_DAFTAR_KARYAWAN = 50;
+const JEDA_CARI_MS = 250;
 export const TEKS_PEMEGANG_TANPA_IZIN = "Memilih karyawan lain sebagai pemegang uang butuh izin membuat pengajuan dana.";
 
 export default function CashAdvanceForm({ record, entities, selectedEntity, currentUser, onCancel, onSaved }) {
@@ -44,11 +47,18 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, curr
   const [pemegang, setPemegang] = useState(tersimpan ? tersimpan.id : PEMEGANG_PEMBUAT);
   const [karyawan, setKaryawan] = useState(null);   // null = belum dimuat / tidak dimuat
   const [karyawanErr, setKaryawanErr] = useState("");
+  const [cari, setCari] = useState("");              // teks di kolom cari pemilih (diketik)
+  const [qKaryawan, setQKaryawan] = useState("");    // teks cari yang dikirim ke server (sesudah jeda)
+  const [dipilih, setDipilih] = useState(tersimpan ? { id: tersimpan.id, label: tersimpan.nama || "" } : null);
+  useEffect(() => {
+    const t = setTimeout(() => setQKaryawan(cari.trim()), cari.trim() ? JEDA_CARI_MS : 0);
+    return () => clearTimeout(t);
+  }, [cari]);
   useEffect(() => {
     if (!bolehPilihKaryawan || !entityId) { setKaryawan([]); return undefined; }
     let hidup = true;
-    setKaryawan(null); setKaryawanErr("");
-    axios.get(`${API}/cash-advances/karyawan`, { params: { entity_id: entityId } })
+    setKaryawanErr("");
+    axios.get(`${API}/cash-advances/karyawan`, { params: { entity_id: entityId, ...(qKaryawan ? { q: qKaryawan } : {}) } })
       .then((r) => { if (hidup) setKaryawan(Array.isArray(r.data) ? r.data : []); })
       .catch((e) => {
         if (!hidup) return;
@@ -56,20 +66,32 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, curr
         setKaryawanErr(`Daftar karyawan belum bisa dimuat: ${apiErrorText(e, "coba buka ulang form ini.")}`);
       });
     return () => { hidup = false; };
-  }, [bolehPilihKaryawan, entityId]);
+  }, [bolehPilihKaryawan, entityId, qKaryawan]);
   const pembuatSendiri = !isEdit || !record?.created_by_id || record.created_by_id === currentUser?.id;
   const opsiPemegang = useMemo(() => {
     const opsi = [{ value: PEMEGANG_PEMBUAT,
       label: pembuatSendiri ? "Saya sendiri" : `Pembuat PD (${record?.created_by || "pembuatnya"})` }];
     for (const k of karyawan || []) opsi.push({ value: k.id, label: k.code ? `${k.name} · ${k.code}` : k.name });
-    // Pemegang tersimpan yang tidak ada di daftar (tidak dimuat, PT lain, atau sudah tidak aktif) tetap terbaca.
-    if (tersimpan && pemegang === tersimpan.id && !opsi.some((o) => o.value === tersimpan.id)) {
-      opsi.push({ value: tersimpan.id, label: tersimpan.nama || "Karyawan tersimpan" });
+    // Pemegang terpilih / tersimpan yang tidak ada di daftar (hasil cari lain, tidak dimuat, PT lain, atau sudah tidak
+    // aktif) tetap terbaca.
+    if (pemegang !== PEMEGANG_PEMBUAT && !opsi.some((o) => o.value === pemegang)) {
+      const nama = dipilih?.id === pemegang ? dipilih.label : "";
+      opsi.push({ value: pemegang, label: nama || (tersimpan?.id === pemegang && tersimpan.nama) || "Karyawan tersimpan" });
     }
     return opsi;
-  }, [karyawan, pembuatSendiri, record?.created_by, tersimpan, pemegang]);
+  }, [karyawan, pembuatSendiri, record?.created_by, tersimpan, pemegang, dipilih]);
+  const terpotong = bolehPilihKaryawan && Array.isArray(karyawan) && karyawan.length >= BATAS_DAFTAR_KARYAWAN;
+  function pilihPemegang(v) {
+    const id = v || PEMEGANG_PEMBUAT;
+    const k = (karyawan || []).find((x) => x.id === id);
+    setDipilih(k ? { id, label: k.code ? `${k.name} · ${k.code}` : k.name } : null);
+    setPemegang(id);
+  }
   function gantiPT(v) {
-    if (v !== entityId && pemegang !== PEMEGANG_PEMBUAT) setPemegang(PEMEGANG_PEMBUAT);
+    if (v !== entityId) {
+      if (pemegang !== PEMEGANG_PEMBUAT) setPemegang(PEMEGANG_PEMBUAT);
+      setDipilih(null); setCari(""); setQKaryawan(""); setKaryawan(null);
+    }
     setEntityId(v);
   }
   const [divisi, setDivisi] = useState(record?.divisi || "");
@@ -154,8 +176,14 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, curr
             </Field>
             <Field label="Pemegang uang">
               <KNSelect data-testid="ca-pemegang" className="form-input" value={pemegang}
-                onValueChange={(v) => setPemegang(v || PEMEGANG_PEMBUAT)} options={opsiPemegang}
+                onValueChange={pilihPemegang} options={opsiPemegang}
+                searchable={bolehPilihKaryawan} onSearchChange={setCari}
                 disabled={!bolehPilihKaryawan} aria-label="Pemegang uang" />
+              {terpotong && (
+                <p className="text-fs-12 text-kn-text-2" data-testid="ca-pemegang-terpotong">
+                  {qKaryawan ? `Menampilkan ${BATAS_DAFTAR_KARYAWAN} pertama — persempit kata cari.`
+                    : `Menampilkan ${BATAS_DAFTAR_KARYAWAN} pertama — ketik nama untuk mencari.`}</p>
+              )}
               {!bolehPilihKaryawan && (
                 <p className="text-fs-12 text-kn-text-2" data-testid="ca-pemegang-reason">
                   {TEKS_PEMEGANG_TANPA_IZIN}</p>

@@ -198,10 +198,15 @@ export default function UangMukaPemasokView({ currentUser, selectedEntity }) {
                 Keuangan › Posting Gagal; selisih di bawah hilang sesudah jurnal susulannya terbit.</span>
             </div>
           )}
-          {pv.aktif && u?.status !== "memproses" && (
-            <div className={`notice-bar ${Math.abs(selisihSesudahPindah(pv)) >= 0.005 ? "warning" : "success"} text-fs-13`}
-              data-testid="pum-active-check"><span>{kalimatSesudahPindah(pv)}</span></div>
-          )}
+          {pv.aktif && u?.status !== "memproses" && (Math.abs(selisihSesudahPindah(pv)) >= 0.005 ? (
+            <div className="notice-bar warning text-fs-13" data-testid="pum-active-check">
+              <span>{kalimatSesudahPindah(pv)}</span></div>
+          ) : (
+            // Keadaan cocok = status (lencana + kalimat), bukan bilah sukses permanen — 04_POLA_UI.md §4.
+            <p className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-text-2" data-testid="pum-active-ok">
+              <span className="status-done">Cocok</span><span data-testid="pum-active-check">{kalimatSesudahPindah(pv)}</span>
+            </p>
+          ))}
           <Bagian judul={pv.aktif ? "Buku pembantu uang muka pemasok" : "Uang muka pemasok yang dipindah"} testId="pum-sec-suppliers">
             <TabelPemasok baris={pv.baris || []} total={pv.total} perms={perms} />
             <KeteranganKartu info={pv.advance_balance_info || []} />

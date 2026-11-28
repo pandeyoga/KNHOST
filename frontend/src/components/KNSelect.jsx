@@ -77,7 +77,7 @@ function useUnknownValue(value, options, unknownLabel, testId) {
 }
 
 /** Combobox dengan pencarian inline. Kontrak prop sama dengan KNSelect. */
-function KNCombobox({ value, onValueChange, options, className, placeholder, disabled, testId, ariaLabel, emptyText, unknown, unknownText }) {
+function KNCombobox({ value, onValueChange, options, className, placeholder, disabled, testId, ariaLabel, emptyText, unknown, unknownText, onSearchChange }) {
   const [open, setOpen] = useState(false);
   const valueStr = String(value ?? "");
   const selected = options.find((o) => String(o.value ?? "") === valueStr);
@@ -143,7 +143,7 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
       >
         {/* G0-04 — sorotan awal di nilai aktif (cmdk menggulirnya ke tampilan saat dibuka), bukan butir pertama. */}
         <Command defaultValue={selected && !isBlank(selected.value) ? itemValue(selected) : undefined}>
-          <CommandInput placeholder="Cari..." data-testid={testId ? `${testId}-search` : undefined} />
+          <CommandInput placeholder="Cari..." onValueChange={onSearchChange} data-testid={testId ? `${testId}-search` : undefined} />
           <CommandList data-testid={testId ? `${testId}-listbox` : undefined}>
             <CommandEmpty data-testid={testId ? `${testId}-empty-state` : undefined}>
               {realCount === 0 ? (emptyText || "Belum ada pilihan") : "Tidak ada hasil."}
@@ -191,6 +191,8 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
  *   setiap konversi native → KNSelect akan **menghapus** nama kontrolnya secara senyap
  *   (terukur pada `NotificationCenter`, filter "Filter jenis notifikasi").
  * @param {string} [emptyText] - teks saat tidak ada opsi nyata (bawaan "Belum ada pilihan").
+ * @param {(teks: string) => void} [onSearchChange] - dipanggil tiap teks kolom cari berubah (jalur combobox) — untuk
+ *   daftar yang dicari ke server; pakai bersama `searchable`.
  * @param {(value) => string} [unknownLabel] - teks untuk nilai tersimpan yang tak ada di daftar
  *   (bawaan "<nilai> (tidak ada di daftar)").
  */
@@ -207,6 +209,7 @@ export function KNSelect({
   onChange,
   emptyText = "Belum ada pilihan",
   unknownLabel,
+  onSearchChange,
 }) {
   // FE-02 — kontraknya `onValueChange`; `onChange` dulu dibuang diam-diam sehingga pilihan tidak tersimpan.
   if (process.env.NODE_ENV !== "production" && typeof onChange === "function" && typeof onValueChange !== "function") {
@@ -232,6 +235,7 @@ export function KNSelect({
         emptyText={emptyText}
         unknown={unknown}
         unknownText={unknownText}
+        onSearchChange={onSearchChange}
       />
     );
   }
