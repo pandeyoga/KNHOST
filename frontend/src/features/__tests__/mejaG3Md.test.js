@@ -208,10 +208,14 @@ test("PR bukan giliran pelaku atau draf → pindah layar meski berizin approve",
 });
 
 // ── Meja Saya desainer ───────────────────────────────────────────────────────────────────────────────────────────
-test("Meja Saya desainer: Ambil/Kerjakan di tempat", async () => {
-  const bebas = { ...DSR, action: "Ambil" };
+test("Meja Saya desainer: Kerjakan (desain_saya) di tempat; Ambil (desain_bebas) tetap pindah layar", async () => {
+  // Tangkapan gelombang 3: pelaku bercakupan sendiri hanya boleh membuka permintaan yang ditugaskan kepadanya
+  // (`GET /design-requests/{id}` → 403 "…yang ditugaskan kepada Anda."), jadi permintaan BEBAS tidak dibuka di tempat.
+  const saya = { ...DSR, action: "Kerjakan" };
+  const bebas = { ...DSR, ref_id: "dr2", number: "DR-2", action: "Ambil" };
   routeGet({ ...PETA_MD, "/desks/me": { role: "designer", queues: [
     { id: "giliran_saya", label: "Giliran saya", count: 0, rows: [] },
+    { id: "desain_saya", label: "Desain saya", count: 1, value_kind: "count", action_label: "Kerjakan", rows: [saya] },
     { id: "desain_bebas", label: "Permintaan desain bebas", count: 1, value_kind: "count", action_label: "Ambil", rows: [bebas] }] } });
   const open = jest.fn();
   await mount(<RoleDesk desk="me" currentUser={{ role: "designer", permissions: { design_request: ["view"] } }} onOpenDocument={open} />);
@@ -219,4 +223,10 @@ test("Meja Saya desainer: Ambil/Kerjakan di tempat", async () => {
   expect(q("desk-design-modal")).not.toBeNull();
   expect(q("dsr-detail-panel")).not.toBeNull();
   expect(open).not.toHaveBeenCalled();
+  await esc(); await tunggu();
+  mockGet.mockClear();
+  await klik("my-desk-action-dr2"); await tunggu();
+  // Bukan aksi di tempat → pop-up baris (panel umum, tanpa GET pratinjau yang pasti 403), lalu tombol kaki pindah layar.
+  expect(mockGet.mock.calls.some(([u]) => String(u).includes("/design-requests/dr2"))).toBe(false);
+  expect(q("desk-design-modal")).toBeNull();
 });

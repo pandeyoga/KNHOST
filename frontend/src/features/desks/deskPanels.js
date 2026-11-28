@@ -63,6 +63,9 @@ export const DESK_PANELS = {
   "queue:pelanggan_tanpa_sales": CustomerQueuePanel,
   "queue:lapor_bayar": PayReportQueuePanel,                    // LB-T8 — laporan + bukti + pratinjau pesanan + Terima/Tolak di tempat
   "queue:mutasi_berkode": BankLineQueuePanel,                  // F1 — alasan kartu + laporan bayar bersama mutasi + pratinjau pesanan
+  // Meja gelombang 3 (tangkapan) — permintaan desain BEBAS (belum ditugaskan): pelaku bercakupan sendiri ditolak
+  // `GET /design-requests/{id}` (403), jadi pop-up memakai panel umum (null), bukan pratinjau yang pasti galat.
+  "queue:desain_bebas": null,
 };
 
 const kunciCari = (row, queue) => [

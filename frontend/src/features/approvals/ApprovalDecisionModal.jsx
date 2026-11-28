@@ -24,6 +24,7 @@ import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
 import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
+import { docStatusLabel } from "../../utils/docStatus";
 import { CAN_DECIDE } from "./approvalInboxData";
 
 // Jenis → izin tombol keputusan: satu peta di `approvalInboxData.js`; diekspor ulang agar impor lama tetap berlaku.
@@ -119,8 +120,8 @@ function DetailBody({ item, doc }) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Info label="Pelanggan">{doc?.customer_name}</Info>
           <Info label="Total Pesanan">{formatCurrency(doc?.grand_total)}</Info>
-          <Info label="Status SO">{doc?.status}</Info>
-          <Info label="Pembayaran">{doc?.payment_terms || doc?.payment_status || "—"}</Info>
+          <Info label="Status SO">{docStatusLabel(doc?.status)}</Info>
+          <Info label="Pembayaran">{doc?.payment_terms || docStatusLabel(doc?.payment_status) || "—"}</Info>
         </div>
         {entry.type === "special_price" && (() => {
           // Trial 22 Okt (E10) — kartu Manajer: qty, % dari normal, selisih total, batas booking, dan akibat keputusan.
@@ -229,8 +230,10 @@ function DetailBody({ item, doc }) {
         </div>
         <MiniTable testId="decision-items" rows={disc} cols={[
           { h: "Produk", render: (r) => r.product_name || r.product_id || "—" },
-          { h: "Sistem", right: true, render: (r) => fmtN(r.system_qty) },
-          { h: "Fisik", right: true, render: (r) => fmtN(r.counted_qty) },
+          // Sesi opname menyimpan `expected_qty` (sistem) & `actual_qty` (hitung fisik) — `routers/cycle_count.py`;
+          // nama lama `system_qty`/`counted_qty` tetap dibaca sebagai cadangan.
+          { h: "Sistem", right: true, render: (r) => fmtN(r.expected_qty ?? r.system_qty) },
+          { h: "Fisik", right: true, render: (r) => fmtN(r.actual_qty ?? r.counted_qty) },
           { h: "Selisih", right: true,
             render: (r) => (
               <span className={Number(r.difference) < 0 ? "text-kn-danger-text" : "text-kn-success-text"}>

@@ -127,10 +127,12 @@ function barisRoleDesk(row, queueId, desk, perms) {
     return desk === "warehouse_admin" && can(perms, "inspection", "create") ? row : { ...row, action_kind: "open" };
   }
   if (desk === "me" && LIHAT_SALES.includes(queueId)) return { ...row, action_kind: "view" };
-  // Permintaan desain: Meja MD `desain`, Meja Saya desainer `desain_saya`/`desain_bebas` (aksi "Kerjakan"/"Ambil").
+  // Permintaan desain: Meja MD `desain`, Meja Saya desainer `desain_saya` (aksi "Kerjakan"). `desain_bebas` ("Ambil") TETAP
+  // pindah layar: pelaku bercakupan sendiri hanya boleh membuka permintaan yang ditugaskan kepadanya
+  // (`routers/design_requests.py` `_get_guarded` → 403), sedangkan permintaan bebas belum ditugaskan.
   // `GET /design-requests/{id}` — `design_request.view` (backend/routers/design_requests.py); tombol di dalam panelnya
   // dijaga izin masing-masing (`DesignRequestDetailPanel`).
-  if ((desk === "md" && queueId === "desain") || (desk === "me" && (queueId === "desain_saya" || queueId === "desain_bebas"))) {
+  if ((desk === "md" && queueId === "desain") || (desk === "me" && queueId === "desain_saya")) {
     return can(perms, "design_request", "view") ? { ...row, action_kind: "work_design" } : row;
   }
   // Sample R&D: `GET /rnd/samples/{id}` — `rnd.view`. `sku_pending` (lengkapi spesifikasi) tetap pindah layar.

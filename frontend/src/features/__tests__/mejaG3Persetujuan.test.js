@@ -341,3 +341,26 @@ test("roleDeskActions: penukaran aksi per izin & bentuk item keputusan", () => {
   expect(jenis(roleDeskQueues(qc, "warehouse_admin", { inspection: ["create"] }))).toEqual(["so5:create_qc_spk"]);
   expect(jenis(roleDeskQueues(qc, "warehouse_admin", {}))).toEqual(["so5:open"]);
 });
+
+// ── Temuan tangkapan gelombang 3: dialog keputusan (dipakai meja & Pusat Persetujuan) ─────────────────────────────
+test("opname: kolom Sistem/Fisik membaca expected_qty/actual_qty sesi (bukan 0)", async () => {
+  routeGet({ ...WH, "/cycle-count/sessions/cc1": { id: "cc1", warehouse_name: "Gudang A", items: [{}, {}],
+    discrepancies: [{ product_name: "Katun A", expected_qty: 20, actual_qty: 7.5, difference: -12.5 }] } });
+  await mount(<RoleDesk desk="warehouse_admin" currentUser={{ permissions: { wms: ["view"], inventory: ["cycle_count", "approve_count"] } }}
+    onOpenDocument={() => {}} />);
+  await klik("wh-desk-action-cc1"); await tunggu();
+  const t = teks(q("decision-items"));
+  expect(t).toContain("Katun A");
+  expect(t).toMatch(/20/);
+  expect(t).toMatch(/7,5/);
+});
+
+test("SO: status & pembayaran berlabel Indonesia, bukan kode mentah", async () => {
+  routeGet({ ...PETA_ME, "/sales-orders/so1": { ...ORDER, payment_status: "pending" } });
+  await mount(<RoleDesk desk="me" currentUser={MGR} onOpenDocument={() => {}} />);
+  await klik("my-desk-action-so1"); await tunggu();
+  const t = teks(q("decision-modal"));
+  expect(t).toContain("Menunggu persetujuan");
+  expect(t).not.toContain("waiting_approval");
+  expect(t).not.toMatch(/Pembayaran ?pending/);
+});
