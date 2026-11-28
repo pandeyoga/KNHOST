@@ -1,6 +1,16 @@
 # SESSION HANDOFF — Kain Nusantara (KN10)
 
-## ▶ MULAI DI SINI — 2026-11-28 — Kas & Bank bagian 3 (F1 + Kas & Bank 1–2 di `main`)
+## ▶ MULAI DI SINI — 2026-11-28 — Kas & Bank bagian 3 & 4 (F1 + Kas & Bank 1–2 di `main`)
+> **28 Nov 2026 — Kas & Bank bagian 4 (C7 + C8) selesai** di cabang yang sama (belum digabung; Kas & Bank 3 juga belum):
+> **C7** — PD baru tertahan selama **pemegang uang** (pembuat PD atau karyawan HR yang dipilih) masih memegang PD terbuka
+> (`kas.pd_terbuka_maks` bawaan 1), **Batalkan PD**, **tenggat LPJ** dipotret saat cair (`kas.lpj_tenggat_hari` bawaan 7;
+> PD lama dari tanggal pembaruan) + lencana, kartu Meja, pengingat H-1/lewat. **C8** — akun **1-1410 Uang Muka Pemasok**
+> (akun kontrol) yang dinyalakan per PT lewat **pindah saldo uang muka pemasok** (pratinjau + penahan → Finance siapkan →
+> orang kedua setujui → jurnal Dr 1-1410 / Cr 1-1400); sebelum pindah PT berperilaku persis seperti sekarang; **Uang muka
+> terbuka** + butir tutup buku. Hasil & bukti: `docs/superpowers/plans/2026-11-28-kas-bank-4-hasil.md` (tests_mem 3468
+> lulus; jest 2302/2303 — lingkungan; MongoDB sungguhan 3/3; 24 tangkapan; kueri VPS `cek_kas4_vps.js`). Pertanyaan pemilik
+> di laporan §5. Berikutnya (G1): C4 menunggu pemilik; Meja gelombang 3; F2 → OCR → F3 → F4; G2.
+
 > **28 Nov 2026 — Kas & Bank bagian 3 (C1–C3) selesai** di cabang yang sama (belum digabung; F1 + Kas & Bank 1–2 sudah di
 > `main` `50df890`): jenis kas **Kas Kasir** (akun `1-1105`, kwitansi tunai pelanggan otomatis ke kasir tunggal PT),
 > **dana tetap kas kecil** per rekening/lokasi dengan **Isi ulang** = Pindah Dana bernominal terkunci, **Opname Kas**

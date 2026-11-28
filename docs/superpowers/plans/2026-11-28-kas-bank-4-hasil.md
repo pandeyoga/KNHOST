@@ -6,7 +6,14 @@ bagian 4) · Pohon kode akhir: `f538934` (+ uji MongoDB `044a95c`).
 - **Rancangan:** `docs/superpowers/specs/2026-11-28-kas-bank-4-uang-muka-design.md` (keputusan pemilik C7 & C8 "Ya", 25 Nov;
   builder check §7.9, enam jawaban).
 - **Rencana:** `docs/superpowers/plans/2026-11-28-kas-bank-4-uang-muka.md`, 5 tugas (T2 ∥ T3 dan T4a ∥ T4b sejajar).
-- **Tangkapan layar (data acuan):** `2026-11-28-kas-bank-4-hasil/tangkapan/` — __TANGKAPAN__
+- **Tangkapan layar (data acuan):** `2026-11-28-kas-bank-4-hasil/tangkapan/` — 24 potret PT KSC
+  (finance@ pembuat/penyiap, manager@ penyetuju): Pemegang uang + cari karyawan; PD kedua untuk pemegang sama → Ajukan mati
+  berkalimat server, karyawan lain lolos; Batalkan PD (draf, disetujui-belum-cair) dan PD cair tanpa Batalkan; lencana tenggat
+  LPJ di Kas Kecil, kartu Meja "LPJ uang muka lewat tenggat", pemberitahuan lewat tenggat; Uang muka terbuka sebelum/sesudah
+  pindah; Pindah saldo uang muka pemasok: pratinjau tertahan kontrabon, siap, Siapkan, Setujui mati untuk penyiap, antrean
+  Pusat Persetujuan, Setujui (hitung ulang) → jurnal Dr 1-1410 / Cr 1-1400 Rp 500.000, uang muka berikutnya ke 1-1410; butir
+  tutup buku "Uang muka cocok". Skrip `tangkap_kb4.js` (id dicari dari nama), log `tangkap_kb4_log.txt`. Satu PD digeser
+  tenggatnya ke masa lalu langsung di data acuan untuk memotret "lewat tenggat" (dicatat di log).
 
 **Status: selesai, belum digabung ke `main`.** Pembaruan VPS tidak mengubah PD, uang muka, atau saldo.
 
