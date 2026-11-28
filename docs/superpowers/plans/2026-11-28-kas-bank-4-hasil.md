@@ -32,6 +32,7 @@ PD yang uangnya sudah keluar tetapi jurnalnya gagal bisa dicairkan ulang (tanpa 
 | T4b Layar uang muka & pindah saldo, antrean persetujuan | `7708340` (gabung `73e9775`) |
 | Gelombang perbaikan akhir (server A, layar B, peringatan pratinjau) | `398656c`, `b6c21b3`, `f538934` |
 | T5 Uji MongoDB sungguhan | `044a95c` |
+| T5 Temuan tangkapan: lencana tenggat di Uang muka terbuka | `0dfb15c` |
 
 Alur: T1–T3 (jalur uang) ditinjau per tugas + satu putaran perbaikan masing-masing; T4 (layar) tanpa tinjauan tugas
 (perintah pemilik); tinjauan seluruh cabang → satu gelombang perbaikan (dua agen sejajar) → tinjauan ulang: semua
@@ -47,7 +48,8 @@ Temuan nyata yang tertangkap sebelum gabung:
 - PD yang uangnya sudah keluar tetapi jurnalnya gagal bisa **buntu** (tidak bisa dicairkan ulang maupun dibatalkan bila
   karyawannya keluar) dan tidak dihitung "dipegang" (pemegang bisa dapat PD kedua); pemilih pemegang hanya 50 karyawan —
   tinjauan akhir, ditutup;
-- seed pelatihan keuangan melanggar batas PD baru — tinjauan akhir, ditutup.
+- seed pelatihan keuangan melanggar batas PD baru — tinjauan akhir, ditutup;
+- Uang muka terbuka menulis tenggat PD lewat sebagai tanggal polos (tanpa lencana "Lewat N hari") — tangkapan, ditutup.
 
 ## 3. Uji (apa adanya)
 
@@ -95,7 +97,8 @@ Keputusan builder rancangan §7 (1–8) dan §7.9 (enam jawaban builder check), 
 10. Diparkir (tidak memblokir): pratinjau/Jejak dokumen pindah saldo (sama dengan Kas & Bank 1); dua fungsi `pd_terbuka`
     bernama sama berbeda arti; lencana "Cocok" memakai span mentah; pemilih pemegang mengingat kata cari terakhir; Uang muka
     terbuka belum menampilkan lencana tenggat; PD gagal cair yang jurnal kasnya diulang dari Posting Gagal membuat 1-1400 >
-    daftar sampai dicairkan ulang (selisih sementara, terjelaskan).
+    daftar sampai dicairkan ulang (selisih sementara, terjelaskan). (Lencana tenggat di Uang muka terbuka kemudian diperbaiki
+    sesudah tangkapan, `0dfb15c`.)
 
 ## 5. Untuk pemilik
 
@@ -112,6 +115,10 @@ Keputusan builder rancangan §7 (1–8) dan §7.9 (enam jawaban builder check), 
 
 ## 6. Catatan kecil yang ditunda (tidak memblokir)
 
+- Tangkapan: pembatalan PD tidak masuk "Riwayat Persetujuan" di rincian PD (hanya baris "Dibatalkan: alasan · oleh …" tanpa
+  waktu; jejak audit server ada); pengingat H-1 tidak terpotret (tidak ada PD jatuh tempo besok di data acuan — teruji di
+  mongomock); di luar paket: pembuat PD melihat tombol Setujui/Tolak pada PD-nya sendiri berstatus "Menunggu Atasan"
+  (server menjaga lewat kontrol dua orang `uang_muka` sesuai pengaturan PT).
 - Butir 4.10 di atas; uji balapan "Setujui menang" atas Batalkan tidak pernah terjadi di MongoDB sungguhan.
 - Pindah saldo memakai batas waktu `created_at` jurnal dibanding penanda; dua kalimat penahan bisa muncul untuk satu kasus
   dalam keadaan langka (dirapikan sebagian); `cash_advance_service.py` membesar (±1.780 baris, kandidat modul sendiri).
