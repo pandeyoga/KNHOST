@@ -116,6 +116,21 @@ TERGATED_DI_KODE = {
     # "Buat SPK QC" di tempat (InspectionFormModal + inspectionsMeta) hanya untuk desk gudang:
     # `spkInPlace = desk === "warehouse_admin" && can(perms, "inspection", "create")`; `startSpk` hanya dipanggil bila
     # `spkInPlace` dan modalnya dirender bila `spk` terisi — di desk `me` selalu false.
+    # 28 Nov (gate pohon akhir, Meja gelombang 3): `RoleDesk` mengimpor `approvalInboxData` (lewat `roleDeskActions` — hanya
+    # konstanta KIND_META/SO_KIND_BY_TYPE/CAN_DECIDE) dan `approvalsMatrixApi` (lewat `MyApprovalDecisionModal` — hanya
+    # approvePr/rejectPr/…). Pemuat kotak masuk (`loadInbox`) & matriks (`approvalMatrix`, `approvalMatrixLog`,
+    # `myApprovalQueue`) TIDAK PERNAH dipanggil dari meja; keputusan `amendment` tak pernah dibentuk `approvalItemOf`.
+    # Dikunci uji jest `mejaG3SapuanPagar.test.js` (sales/desainer/gudang/manajer: nol panggilan).
+    ("my-desk", "/amendments"):
+        "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/approvals/backlog"):
+        "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/approvals/matrix"):
+        "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/approvals/matrix-log"):
+        "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/approvals/my-queue"):
+        "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
     ("my-desk", "/inspections/meta"):
         "features/desks/RoleDesk.jsx — hanya bila spkInPlace (desk warehouse_admin + can inspection.create)",
     ("my-desk", "/inspections/meta/ref-docs"):

@@ -22,7 +22,9 @@ const DI_JUDUL = ["badge", "entity_id", "age"];
 
 function DocBody({ row, queue, currentUser, docType, docId, p, pt, traceEnabled }) {
   const perms = permsOf(currentUser);
-  const docEntity = row.doc_entity_id || row.entity_id;   // `doc_entity_id` = PT dokumen bila beda dari PT baris (mis. Meja Cutting: PT pesanan ≠ PT pemilik roll)
+  // Id PT untuk cakupan GET pratinjau (bukan label): `doc_entity_id` = PT dokumen bila beda dari PT baris
+  // (mis. Meja Cutting: PT pesanan ≠ PT pemilik roll), selain itu PT baris.
+  const docEntity = [row.doc_entity_id, row.entity_id].find(Boolean);
   const { top, entry, doc, loading, error, push, back, canPush, depth, retry } =
     useDocStack({ docType, docId, number: row.number, ...(docEntity ? { entityId: docEntity } : {}) }, perms);
   const Body = entry?.Body;
