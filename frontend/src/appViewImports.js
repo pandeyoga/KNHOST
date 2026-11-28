@@ -214,3 +214,5 @@ export const FundTransfersView = lazy(() => import("./features/finance/fundtrans
 export const AkunPerRekeningView = lazy(() => import("./features/finance/cutover/AkunPerRekeningView"));
 // Kas & Bank 3 (Tugas 4b) — Opname Kas (tab tersembunyi Kas & Bank, dibuka dari Rekening & Saldo / Meja / Persetujuan).
 export const CashCountsView = lazy(() => import("./features/finance/cashcount/CashCountsView"));
+// Kas & Bank 4 (Tugas 4b) — Pindah saldo uang muka pemasok (alat pindah saldo per PT, pola Akun per rekening).
+export const UangMukaPemasokView = lazy(() => import("./features/finance/cutover/UangMukaPemasokView"));

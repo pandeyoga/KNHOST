@@ -99,6 +99,13 @@ DOOR_EXPLICIT: Dict[str, str] = {
     "cash_account_cutover.py::/api/kas-per-rekening/usulan/{usulan_id}/tolak":
         "Menolak usulan pindah saldo kas dengan alasan (izin accounting.manage) — keputusan orang atas "
         "`cash_account_cutovers` berstatus `menunggu`.",
+    # Kas & Bank 4 (Tugas 4b) — usulan pindah saldo uang muka pemasok per PT: pintu berbahasa Indonesia (pola KB-1).
+    "supplier_advance_cutover.py::/api/uang-muka-pemasok/pindah/{usulan_id}/setujui":
+        "Orang kedua menyetujui pindah saldo uang muka pemasok PT ke akun uang muka pemasok (izin accounting.manage; "
+        "penyiap ≠ penyetuju) — keputusan orang atas `supplier_advance_cutovers` berstatus `menunggu`.",
+    "supplier_advance_cutover.py::/api/uang-muka-pemasok/pindah/{usulan_id}/tolak":
+        "Menolak usulan pindah saldo uang muka pemasok dengan alasan (izin accounting.manage) — keputusan orang atas "
+        "`supplier_advance_cutovers` berstatus `menunggu`.",
 }
 
 #: pintu → kunci antrean MEJA KERJA (`backend/services/work_desk_service.py`, `_queue("<kunci>", …)`) yang memuat
@@ -216,6 +223,10 @@ DOOR_QUEUE: Dict[str, str] = {
     # (layar Kas & Bank › Opname Kas `cash-counts`) + jenis `approval_kinds` `cash_count` + `guard_door`.
     "cash_counts.py::/api/cash-counts/{count_id}/approve": "cash_count",
     "cash_counts.py::/api/cash-counts/{count_id}/reject": "cash_count",
+    # Kas & Bank 4 (Tugas 4b) — usulan pindah saldo uang muka pemasok menunggu orang kedua: baris QUEUES (layar Kas & Bank
+    # › Pindah saldo uang muka pemasok `uang-muka-pemasok`) + jenis `approval_kinds` + `guard_door` (UTANG Tugas 3 dibayar).
+    "supplier_advance_cutover.py::/api/uang-muka-pemasok/pindah/{usulan_id}/setujui": "pindah_uang_muka_pemasok",
+    "supplier_advance_cutover.py::/api/uang-muka-pemasok/pindah/{usulan_id}/tolak": "pindah_uang_muka_pemasok",
 }
 
 #: pintu yang SENGAJA tak punya antrean — alasannya WAJIB ditulis (dan diperiksa).

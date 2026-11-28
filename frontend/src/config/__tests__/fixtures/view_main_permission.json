@@ -23,6 +23,7 @@
   "fund-transfers": {"izin": [["cash", "view"]], "endpoint": "/api/fund-transfers"},
   "kas-per-rekening": {"izin": [["accounting", "manage"]], "endpoint": "/api/kas-per-rekening/usulan"},
   "cash-counts": {"izin": [["cash", "view"]], "endpoint": "/api/cash-counts"},
+  "uang-muka-pemasok": {"izin": [["accounting", "manage"]], "endpoint": "/api/uang-muka-pemasok/pindah/ent_ksc/pratinjau"},
   "interco-transactions": {"izin": [["interco", "view"]], "endpoint": "/api/interco/transactions"},
   "general-ledger": {"izin": [["accounting", "view"]], "endpoint": "/api/gl/summary"},
   "chart-of-accounts": {"izin": [["accounting", "view"]], "endpoint": "/api/gl/accounts"},

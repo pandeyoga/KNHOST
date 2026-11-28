@@ -229,6 +229,7 @@
     "tanya-kn",
     "tax-hub",
     "tax-invoices",
+    "uang-muka-pemasok",
     "vehicle-logs",
     "vendor-bills",
     "warehouse-admin-desk",
@@ -270,7 +271,8 @@
     "profitability",
     "settings-cfg-finance",
     "settings-finance",
-    "settings-hub"
+    "settings-hub",
+    "uang-muka-pemasok"
    ],
    "remove": [
     "accounts-payable",
@@ -714,6 +716,7 @@
     "tanya-kn",
     "tax-hub",
     "tax-invoices",
+    "uang-muka-pemasok",
     "vehicle-logs",
     "vendor-bills"
    ]
@@ -949,6 +952,7 @@
     "tanya-kn",
     "tax-hub",
     "tax-invoices",
+    "uang-muka-pemasok",
     "vehicle-logs",
     "vendor-bills",
     "warehouse-admin-desk",
@@ -1189,6 +1193,7 @@
     "tanya-kn",
     "tax-hub",
     "tax-invoices",
+    "uang-muka-pemasok",
     "vehicle-logs",
     "vendor-bills",
     "warehouse-admin-desk",
@@ -1429,6 +1434,7 @@
     "tanya-kn",
     "tax-hub",
     "tax-invoices",
+    "uang-muka-pemasok",
     "vehicle-logs",
     "vendor-bills",
     "warehouse-admin-desk",
@@ -1669,6 +1675,7 @@
     "tanya-kn",
     "tax-hub",
     "tax-invoices",
+    "uang-muka-pemasok",
     "vehicle-logs",
     "vendor-bills",
     "warehouse-admin-desk",
@@ -1915,7 +1922,8 @@
     "kas-per-rekening",
     "ledger",
     "period-unlock",
-    "posting-failures"
+    "posting-failures",
+    "uang-muka-pemasok"
    ]
   }
  }

@@ -241,6 +241,8 @@ export const PAGE_META = {
   "kas-per-rekening":     { kicker: "Keuangan \u00b7 Kas & Bank", title: "Akun per Rekening \u00b7 Pindah Saldo Kas" },
   // Kas & Bank 3 (Tugas 4b)
   "cash-counts":          { kicker: "Keuangan \u00b7 Kas & Bank", title: "Opname Kas \u00b7 Hitung Fisik Rekening Tunai" },
+  // Kas & Bank 4 (Tugas 4b)
+  "uang-muka-pemasok":    { kicker: "Keuangan \u00b7 Kas & Bank", title: "Pindah Saldo Uang Muka Pemasok \u00b7 Pisah dari Uang Muka Karyawan" },
 };
 
 // ROLE-HOME REGISTRY (F5) — landing per role

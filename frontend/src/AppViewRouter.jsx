@@ -49,7 +49,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, OperationsView, QcHub
   SettingsGroupView, SettingsLinkCards, DevicesView, PriceCorrectionsView, DocTemplatesView, DualControlView, DocNumberingView,
   CollectionWorklist, CustomerCreditView, PettyCashView,
   CashHoldingsView, CreditDeskView, FundTransfersView, AkunPerRekeningView,
-  CashCountsView,
+  CashCountsView, UangMukaPemasokView,
 } from "./appViewImports";
 
 // KP-T9 — bagian layar Penjadwal & Notifikasi per tab hub (konstanta: `only` dibandingkan per render).
@@ -250,6 +250,8 @@ export default function AppViewRouter(props) {
       {activeView === "cash-holdings" && <CashHoldingsView currentUser={user} />}
       {activeView === "fund-transfers" && <FundTransfersView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "kas-per-rekening" && <AkunPerRekeningView currentUser={user} selectedEntity={selectedEntity} />}
+      {/* Kas & Bank 4 (Tugas 4b) — alat pindah saldo uang muka pemasok per PT (tab tersembunyi, dibuka dari Kas Kecil). */}
+      {activeView === "uang-muka-pemasok" && <UangMukaPemasokView currentUser={user} selectedEntity={selectedEntity} />}
       {/* Kas & Bank 3 (Tugas 4b) — Opname Kas (tab tersembunyi; menyorot Rekening & Saldo) */}
       {activeView === "cash-counts" && <CashCountsView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "expense-categories" && <ExpenseCategoriesView currentUser={user} selectedEntity={selectedEntity} entities={entities} />}

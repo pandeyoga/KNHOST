@@ -159,15 +159,17 @@ export function TabelAkunLama({ pv }) {
 export function TabelJurnal({ pv }) {
   const rows = pv?.baris_jurnal || [];
   if (!rows.length) return <p className="text-fs-13 text-kn-text-2" data-testid="ps-journal-empty">Tidak ada saldo yang perlu dipindah.</p>;
+  // Kas & Bank 4 — rencana jurnal pindah saldo uang muka pemasok tanpa keterangan per baris: kolomnya tidak dipasang kosong.
+  const ket = rows.some((b) => b.description);
   return (
     <div className="overflow-x-auto">
       <table className="data-table w-full" data-testid="ps-journal">
-        <thead><tr><th>Akun</th><th>Keterangan</th><th className="text-right">Debit</th><th className="text-right">Kredit</th></tr></thead>
+        <thead><tr><th>Akun</th>{ket && <th>Keterangan</th>}<th className="text-right">Debit</th><th className="text-right">Kredit</th></tr></thead>
         <tbody>
           {rows.map((b, i) => (
             <tr key={`${b.account_code}-${i}`}>
               <td className="whitespace-nowrap"><span className="font-mono">{b.account_code}</span>{b.account_name ? ` · ${b.account_name}` : ""}</td>
-              <td className="text-fs-12 text-kn-text-2">{b.description}</td>
+              {ket && <td className="text-fs-12 text-kn-text-2">{b.description}</td>}
               <td className="text-right tabular-nums">{b.debit ? rp(b.debit) : ""}</td>
               <td className="text-right tabular-nums">{b.credit ? rp(b.credit) : ""}</td>
             </tr>
