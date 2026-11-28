@@ -131,6 +131,34 @@ TERGATED_DI_KODE = {
         "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
     ("my-desk", "/approvals/my-queue"):
         "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/approvals/queue"):
+        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/credit-overrides"):
+        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/cycle-count/sessions"):
+        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/price-approvals"):
+        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/purchase-orders"):
+        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/purchase-returns"):
+        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/sales-orders/cancel-requests"):
+        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/sales-returns"):
+        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/design-requests/meta"):
+        "features/desks/roleDeskActions.js — panel desain di tempat (`work_design`) hanya bila can(design_request,'view'); laporan desain tak dipanggil panel; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/design/reports/by-designer"):
+        "features/desks/roleDeskActions.js — panel desain di tempat (`work_design`) hanya bila can(design_request,'view'); laporan desain tak dipanggil panel; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/design/reports/mine"):
+        "features/desks/roleDeskActions.js — panel desain di tempat (`work_design`) hanya bila can(design_request,'view'); laporan desain tak dipanggil panel; dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/rnd/revalidation/partners"):
+        "features/desks/roleDeskActions.js — SampleDetailPanel di tempat (`work_sample`) hanya bila can(rnd,'view'); dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/rnd/revalidation/pic-queue"):
+        "features/desks/roleDeskActions.js — SampleDetailPanel di tempat (`work_sample`) hanya bila can(rnd,'view'); dikunci mejaG3SapuanPagar.test.js",
+    ("my-desk", "/pdf/doc-types"):
+        "features/desks/roleDeskActions.js — DocumentActionsBar hanya di panel SPK/pengiriman di tempat (inspection.assign / logistics.view); dikunci mejaG3SapuanPagar.test.js",
     ("my-desk", "/inspections/meta"):
         "features/desks/RoleDesk.jsx — hanya bila spkInPlace (desk warehouse_admin + can inspection.create)",
     ("my-desk", "/inspections/meta/ref-docs"):

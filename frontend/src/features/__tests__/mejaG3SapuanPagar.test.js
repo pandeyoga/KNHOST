@@ -47,22 +47,33 @@ afterEach(async () => {
   roots = []; document.body.innerHTML = ""; mockGet.mockReset(); sessionStorage.clear(); forgetDocEntities();
 });
 
-const TERLARANG = ["/amendments", "/approvals/backlog", "/approvals/matrix", "/approvals/matrix-log", "/approvals/my-queue"];
-const dipanggil = () => mockGet.mock.calls.map(([u]) => String(u)).filter((u) => TERLARANG.some((t) => u.includes(t)));
+// `/approvals/matrix` juga awalan `/approvals/matrix-log` — dicocokkan per segmen path, bukan substring.
+const kena = (u, t) => { const p = u.replace(/^\/api/, "").split("?")[0]; return p === t || p.startsWith(`${t}/`); };
+const dipanggil = (terlarang) => mockGet.mock.calls.map(([u]) => String(u)).filter((u) => terlarang.some((t) => kena(u, t)));
 
 const baris = (over) => ({ ref_type: "sales_order", ref_id: "so1", number: "SO-1", title: "Toko Andalas", value: 1000,
   age_days: 1, entity_id: "ent_ksc", action: "Lihat", action_kind: "open", ...over });
+const DASAR = ["/amendments", "/approvals/backlog", "/approvals/matrix", "/approvals/matrix-log", "/approvals/my-queue"];
+const INBOX = ["/approvals/queue", "/credit-overrides", "/cycle-count/sessions", "/price-approvals", "/purchase-orders",
+  "/purchase-returns", "/sales-orders/cancel-requests", "/sales-returns"];
+const LAIN = ["/design-requests/meta", "/design/reports/by-designer", "/design/reports/mine", "/rnd/revalidation/partners",
+  "/rnd/revalidation/pic-queue", "/pdf/doc-types"];
+// Per peran: alamat yang ditandai sapuan untuk peran itu (403) — harus NOL panggilan. Manajer memegang izin baca kotak
+// masuk; untuknya cukup pemuat kotak masuk/matriks (DASAR) — dialog keputusan sah memanggil `GET /sales-orders/{id}`.
 const KASUS = [
-  ["sales", { order: ["view", "create"] }, [{ id: "so_menunggu", label: "Pesanan saya", count: 1, rows: [baris({})] }]],
+  ["sales", { order: ["view", "create"] }, [{ id: "so_menunggu", label: "Pesanan saya", count: 1, rows: [baris({})] }],
+    [...DASAR, ...INBOX, ...LAIN]],
   ["designer", { design_request: ["view"] }, [{ id: "desain_saya", label: "Desain saya", count: 1,
-    rows: [baris({ ref_type: "design_request", ref_id: "dr1", number: "DR-1", action: "Kerjakan" })] }]],
+    rows: [baris({ ref_type: "design_request", ref_id: "dr1", number: "DR-1", action: "Kerjakan" })] }],
+    [...DASAR, ...INBOX, ...LAIN.filter((x) => x !== "/design-requests/meta")]],
   ["warehouse", { wms: ["view"], purchase_order: ["view"] }, [{ id: "po_terima", label: "PO siap terima", count: 1,
-    rows: [baris({ ref_type: "purchase_order", ref_id: "po1", number: "PO-1", action: "Terima" })] }]],
+    rows: [baris({ ref_type: "purchase_order", ref_id: "po1", number: "PO-1", action: "Terima" })] }],
+    [...DASAR, ...INBOX.filter((x) => x !== "/purchase-orders"), ...LAIN]],
   ["manager", { order: ["view", "approve"] }, [{ id: "so_acc", label: "SO menunggu ACC", count: 1,
-    rows: [baris({ action: "Putuskan", approval_id: "apr1", approval_type: "kredit" })] }]],
+    rows: [baris({ action: "Putuskan", approval_id: "apr1", approval_type: "kredit" })] }], DASAR],
 ];
 
-test.each(KASUS)("Meja Saya %s: pemuat kotak masuk & matriks persetujuan tidak pernah dipanggil", async (role, permissions, queues) => {
+test.each(KASUS)("Meja Saya %s: pemuat kotak masuk & matriks persetujuan tidak pernah dipanggil", async (role, permissions, queues, terlarang) => {
   mockGet.mockImplementation((u) => Promise.resolve({ data: String(u).includes("/desks/me") ? { role, queues } : {} }));
   await mount(<RoleDesk desk="me" currentUser={{ role, permissions }} onOpenDocument={() => {}} />);
   expect(mockGet.mock.calls.some(([u]) => String(u).includes("/desks/me"))).toBe(true);
@@ -70,5 +81,5 @@ test.each(KASUS)("Meja Saya %s: pemuat kotak masuk & matriks persetujuan tidak p
   await klikSemua('[data-testid*="-row-"] button');
   await klikSemua('[data-testid*="-row-"]');
   await klikSemua('[role="dialog"] button');
-  expect(dipanggil()).toEqual([]);
+  expect(dipanggil(terlarang)).toEqual([]);
 });
