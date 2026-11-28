@@ -164,6 +164,9 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
              # Kas & Bank 1 (Tugas 6) — alat pindah saldo kas ke akun per rekening (tab tersembunyi Kas & Bank ›
              # Akun per rekening, dibuka dari Rekening & Saldo; `accounting.manage`, lihat VIEW_ACTION_REQUIREMENTS).
              "kas-per-rekening",
+             # Kas & Bank 4 (Tugas 4b) — alat pindah saldo uang muka pemasok ke akunnya sendiri (tab tersembunyi Kas & Bank ›
+             # Pindah saldo uang muka pemasok, dibuka dari Kas Kecil › Uang muka terbuka; `accounting.manage`).
+             "uang-muka-pemasok",
              # Fase 3 · P8 (P16-K1) — Pemetaan Akun kini di Pengaturan › Keuangan & Pajak.
              "settings-hub", "settings-finance", "settings-cfg-finance"]},
     {"id": "petty_cash", "group": "Keuangan", "label": "Kas Kecil (PD / LPJ)",
@@ -890,6 +893,8 @@ VIEW_ACTION_REQUIREMENTS: Dict[str, List[Tuple[str, str]]] = {
     # Kas & Bank 1 (Tugas 6) — Akun per rekening: semua rutenya `accounting.manage` (lihat pun), jadi pemegang Akuntansi
     # tingkat lihat tidak mendapat layar yang langsung menolak.
     "kas-per-rekening": [("accounting", "manage")],
+    # Kas & Bank 4 (Tugas 4b) — Pindah saldo uang muka pemasok: semua rutenya `accounting.manage` (pola di atas).
+    "uang-muka-pemasok": [("accounting", "manage")],
 }
 
 # CR-T5 — Keuangan › Piutang › tab "Kredit & Plafon" (`credit-overrides`) kini daftar kerja kredit enam antrean

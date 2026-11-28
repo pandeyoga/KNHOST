@@ -25,6 +25,10 @@
  * INV-UI-14 `verify_page_tabs`). Dana tetap = `DanaTetapView` (izin `cash.view`; dimuat saat chip dipilih). Hanya satu
  * bagian berizin → tanpa chip. Preset `{ bagian: "dana-tetap" }` membuka Dana tetap; preset tahap / bagian lama membuka
  * Pengajuan dana.
+ *
+ * Kas & Bank 4 (Tugas 4b, rancangan §5.5, §5.6) — chip bagian ketiga **"Uang muka terbuka"** (`UangMukaTerbukaView`, izin
+ * `cash.view`, dimuat saat chip dipilih): uang muka karyawan & pemasok dibanding saldo akunnya. Preset
+ * `{ bagian: "uang-muka-terbuka" }` (butir tutup buku "Uang muka cocok") membukanya.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banknote, CheckCheck, FileText, FolderOpen, HandCoins, Plus, ReceiptText, RefreshCw, Send, Wallet } from "lucide-react";
@@ -52,6 +56,7 @@ import SettlementDetail from "./SettlementDetail";
 import SettlementCashModal from "./SettlementCashModal";   // PK-24 — Bayar per baris (pop-up yang sama dengan rincian LPJ)
 import FilterChips from "../../components/FilterChips";
 import DanaTetapView from "./DanaTetapView";   // Kas & Bank 3 — chip Dana tetap
+import UangMukaTerbukaView from "./UangMukaTerbukaView";   // Kas & Bank 4 — chip Uang muka terbuka
 
 export const PAGE_SIZE = 25;
 /** Tahap kas kecil (kunci = `stage` server). Status = ikon + teks + warna (`status-pill` dengan kelas yang ada). */
@@ -71,6 +76,8 @@ export const tahapAwal = (preset, bagianAwal = "") => (preset?.tahap !== undefin
 export const TEKS_KOSONG = "Belum ada pengajuan dana.";
 /** Kas & Bank 3 — bagian Kas Kecil (chip). */
 export const BAGIAN_DANA_TETAP = "dana-tetap";
+/** Kas & Bank 4 — bagian Kas Kecil (chip) "Uang muka terbuka". */
+export const BAGIAN_UANG_MUKA = "uang-muka-terbuka";
 const TEKS_TANPA_AKSES = "Anda belum punya akses untuk melihat kas kecil. Minta Admin menambahkan akses 'Kas Kecil "
   + "(pengajuan dana & pertanggungjawaban)'.";
 
@@ -118,12 +125,14 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
   const [qDebounced, setQDebounced] = useState("");
   const [page, setPage] = useState(1);
   const preset = useViewPreset("petty-cash", (p) => {
-    if (p.bagian === BAGIAN_DANA_TETAP) { setBagianPilih(BAGIAN_DANA_TETAP); return; }
+    if (p.bagian === BAGIAN_DANA_TETAP || p.bagian === BAGIAN_UANG_MUKA) { setBagianPilih(p.bagian); return; }
     if (p.tahap !== undefined || p.bagian !== undefined) { setBagianPilih("pengajuan"); setPilihan(tahapAwal(p)); setPage(1); }
   });
   const bagianTabs = [bolehLihat && { key: "pengajuan", label: "Pengajuan dana" },
-    lihatDanaTetap && { key: BAGIAN_DANA_TETAP, label: "Dana tetap" }].filter(Boolean);
-  const bagianMau = bagianPilih || (preset?.bagian === BAGIAN_DANA_TETAP ? BAGIAN_DANA_TETAP : "pengajuan");
+    lihatDanaTetap && { key: BAGIAN_DANA_TETAP, label: "Dana tetap" },
+    lihatDanaTetap && { key: BAGIAN_UANG_MUKA, label: "Uang muka terbuka" }].filter(Boolean);   // Kas & Bank 4 — `cash.view`
+  const bagianMau = bagianPilih
+    || ([BAGIAN_DANA_TETAP, BAGIAN_UANG_MUKA].includes(preset?.bagian) ? preset.bagian : "pengajuan");
   const bagian = bagianTabs.some((t) => t.key === bagianMau) ? bagianMau : bagianTabs[0]?.key;
   const stage = pilihan !== null ? pilihan : tahapAwal(preset, bagianAwal);
   const setStage = setPilihan;
@@ -198,6 +207,15 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
         {tabBagian}
         <EntityScopeBanner testId="pc-scope" />
         <DanaTetapView currentUser={currentUser} selectedEntity={selectedEntity} />
+      </div>
+    );
+  }
+  if (bagian === BAGIAN_UANG_MUKA) {
+    return (
+      <div className="grid gap-3" data-testid="petty-cash-view">
+        {tabBagian}
+        <EntityScopeBanner testId="pc-scope" />
+        <UangMukaTerbukaView currentUser={currentUser} selectedEntity={selectedEntity} />
       </div>
     );
   }

@@ -111,6 +111,8 @@ EXPECT = {
     # Kas & Bank 1 (Tugas 6) — Pindah Dana menunggu orang kedua & usulan pindah saldo kas per PT menunggu persetujuan.
     "fund_transfer": ("fund_transfers", {"status": "menunggu_persetujuan"}),
     "pindah_saldo_kas": ("cash_account_cutovers", {"status": "menunggu"}),
+    # Kas & Bank 4 (Tugas 4b) — usulan pindah saldo uang muka pemasok per PT menunggu persetujuan.
+    "pindah_uang_muka_pemasok": ("supplier_advance_cutovers", {"status": "menunggu"}),
     # Kas & Bank 2 (Tugas 4) — kas keluar manual di atas batas menunggu orang kedua.
     "cash_out_request": ("cash_out_requests", {"status": "menunggu_persetujuan"}),
     # Kas & Bank 3 (C3) — opname kas berselisih menunggu keputusan orang kedua (`kontrol.selisih_kas`; termasuk yang kas

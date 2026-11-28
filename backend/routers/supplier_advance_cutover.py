@@ -1,9 +1,11 @@
 """Kas & Bank bagian 4 (C8, Tugas 3) — pindah saldo uang muka pemasok per PT ke akun uang muka pemasok sendiri, dan daftar
 uang muka terbuka.
 
-Logika di `services/supplier_advance_cutover_service.py` dan `services/supplier_advance_service.py`; layar menyusul
-(Tugas 4b). Pindah saldo: izin `accounting.manage` (spesifikasi §5.4, pola Kas & Bank 1 `cash_account_cutover`). Uang
-muka terbuka (baca saja): izin `cash.view` — izin baca layar Kas & Bank tempat alat pindah saldo Kas & Bank 1 dibuka.
+Logika di `services/supplier_advance_cutover_service.py` dan `services/supplier_advance_service.py`; layar (Tugas 4b):
+Kas & Bank › Pindah saldo uang muka pemasok (`uang-muka-pemasok`) dan Kas Kecil › Uang muka terbuka. Pindah saldo: izin
+`accounting.manage` (spesifikasi §5.4, pola Kas & Bank 1 `cash_account_cutover`) + Aturan Persetujuan jenis
+`pindah_uang_muka_pemasok` di kedua pintu keputusan. Uang muka terbuka (baca saja): izin `cash.view` — izin baca layar Kas
+& Bank tempat alat pindah saldo Kas & Bank 1 dibuka.
 
   GET  /api/uang-muka-pemasok/pindah/{entity_id}/pratinjau   buku pembantu, penahan, sidik (tanpa tulisan) + usulan
   POST /api/uang-muka-pemasok/pindah/{entity_id}/siapkan     usulan `menunggu` (baris, total, sidik dibekukan)
@@ -18,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from dependencies import audit, require_permission
 from entity_scope import entity_ctx, guard_doc, resolve_requested_entity
 from schemas_finance import PindahSaldoSetujui, PindahSaldoTolak
+from services import approval_policy_service
 from services import supplier_advance_cutover_service as cut
 from services import supplier_advance_service as sas
 
@@ -66,6 +69,9 @@ async def siapkan(entity_id: str, request: Request) -> Dict[str, Any]:
 async def setujui(usulan_id: str, payload: PindahSaldoSetujui, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "accounting", "manage", detail=PESAN_IZIN)
     u = await _usulan(request, usulan_id)
+    # Kas & Bank 4 (Tugas 4b) — Aturan Persetujuan jenis `pindah_uang_muka_pemasok` (bawaan: semua pemegang
+    # `accounting.manage`), pola Kas & Bank 1.
+    await approval_policy_service.guard_door("pindah_uang_muka_pemasok", actor, doc=u)
     res = await cut.setujui(usulan_id, payload.sidik, actor)
     await audit(actor["name"], "supplier_advance_cutover_approved", "supplier_advance_cutover", usulan_id,
                 {"journal_number": res.get("journal_number"), "susulan_journal_number": res.get("susulan_journal_number"),
@@ -77,6 +83,7 @@ async def setujui(usulan_id: str, payload: PindahSaldoSetujui, request: Request)
 async def tolak(usulan_id: str, payload: PindahSaldoTolak, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "accounting", "manage", detail=PESAN_IZIN)
     u = await _usulan(request, usulan_id)
+    await approval_policy_service.guard_door("pindah_uang_muka_pemasok", actor, doc=u, action="reject")
     res = await cut.tolak(usulan_id, payload.alasan, actor)
     await audit(actor["name"], "supplier_advance_cutover_rejected", "supplier_advance_cutover", usulan_id,
                 {"alasan": payload.alasan}, scope_entity_id=u.get("entity_id", ""))

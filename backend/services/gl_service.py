@@ -4870,6 +4870,7 @@ JOURNAL_SOURCE_LABEL: Dict[str, str] = {
     "grir_clearing": "Kliring GR/IR",   # PK-28
     "cash_holding": "Titipan Tunai Sales", "cash_holding_reversal": "Pembalik Titipan Tunai",   # PM-T4
     "pindah_saldo_kas": "Pindah Saldo Kas per Rekening",   # Kas & Bank 1 (Tugas 3)
+    "pindah_uang_muka_pemasok": "Pindah Saldo Uang Muka Pemasok",   # Kas & Bank 4 (Tugas 3/4b)
 }
 
 

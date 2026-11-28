@@ -41,6 +41,8 @@ export const SOURCE_LABELS = {
   manual_void: "Anulir Manual", "tanpa sumber": "Tanpa sumber",
   // Kas & Bank 1 (Tugas 3/6) — sama dengan backend `gl_service.SOURCE_PINDAH_SALDO_KAS` (label jurnal pindah saldo).
   pindah_saldo_kas: "Pindah Saldo Kas per Rekening",
+  // Kas & Bank 4 (Tugas 4b) — sama dengan backend `gl_service.SOURCE_PINDAH_UANG_MUKA_PEMASOK`.
+  pindah_uang_muka_pemasok: "Pindah Saldo Uang Muka Pemasok",
 };
 
 /** Asal roll (`acquired.via` / `origin_type`) → kalimat Indonesia. */

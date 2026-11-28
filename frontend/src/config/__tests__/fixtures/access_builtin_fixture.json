@@ -3877,6 +3877,12 @@
     "manage_payroll"
    ]
   ],
+  "uang-muka-pemasok": [
+   [
+    "accounting",
+    "manage"
+   ]
+  ],
   "warehouse-admin-desk": [
    [
     "wms",
@@ -5376,6 +5382,13 @@
    "payment_variance",
    "penalty",
    "tax_invoice"
+  ],
+  "uang-muka-pemasok": [
+   "accounting",
+   "budget",
+   "fixed_asset",
+   "gl_mapping",
+   "period"
   ],
   "vehicle-logs": [
    "logistics",

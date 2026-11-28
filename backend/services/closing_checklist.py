@@ -189,9 +189,10 @@ async def _dana_dalam_perjalanan(k: Konteks) -> Dict[str, Any]:
 
 # Kas & Bank 4 (Tugas 3, spesifikasi §5.5) — saldo akun uang muka (1-1400 uang muka karyawan; akun uang muka pemasok
 # bila PT sudah pindah) dibanding daftar uang muka terbuka (`supplier_advance_service.uang_muka_terbuka`). Peringatan
-# saja: 1-1400 juga memuat biaya dibayar dimuka, jadi selisihnya bisa wajar.
+# saja: 1-1400 juga memuat biaya dibayar dimuka, jadi selisihnya bisa wajar. Tautan (Tugas 4b): Kas Kecil bagian "Uang
+# muka terbuka" — Kas Kecil memilih bagiannya lewat `preset.bagian` (sama dengan bagian "Dana tetap").
 @butir("uang_muka_cocok", "Saldo akun uang muka sama dengan daftar uang muka terbuka",
-       {"view": "petty-cash", "preset": {"chip": "uang-muka-terbuka"}})
+       {"view": "petty-cash", "preset": {"bagian": "uang-muka-terbuka"}})
 async def _uang_muka_cocok(k: Konteks) -> Dict[str, Any]:
     from services import supplier_advance_service as sas
     from services.nilai_pengaturan import nilai

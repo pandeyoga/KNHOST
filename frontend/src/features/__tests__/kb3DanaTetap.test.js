@@ -588,7 +588,7 @@ describe("Kas Kecil — tab Dana tetap", () => {
     routeGet({ "/petty-cash/worklist": WL, "/expense-categories": [], "/kas-kecil/dana-tetap": DAFTAR });
     const host = await mount(<PettyCashView currentUser={{ role: "x", permissions: SEMUA_IZIN }} selectedEntity="ent_ksc" entities={[]} />);
     const tab = [...q(host, "pc-bagian").querySelectorAll("button")].map((t) => t.textContent);
-    expect(tab).toEqual(["Pengajuan dana", "Dana tetap"]);
+    expect(tab).toEqual(["Pengajuan dana", "Dana tetap", "Uang muka terbuka"]);   // Kas & Bank 4 — + Uang muka terbuka (`cash.view`)
     expect(gets("/kas-kecil/dana-tetap")).toHaveLength(0);   // dimuat saat tab dibuka
     await click(q(host, "pc-bagian-dana-tetap"));
     expect(mockGet).toHaveBeenCalledWith("/api/kas-kecil/dana-tetap", { params: { entity_id: "ent_ksc" } });
@@ -661,9 +661,11 @@ describe("Kas Kecil — tab Dana tetap", () => {
     expect(gets("/kas-kecil/dana-tetap").filter(([u]) => u.endsWith("/dana-tetap"))).toHaveLength(2);
     document.body.innerHTML = "";
     host = await mount(<PettyCashView currentUser={{ role: "x", permissions: { cash: ["view"] } }} selectedEntity="ent_ksc" entities={[]} />);
-    // hanya izin kas: Dana tetap langsung tampil (tanpa tab tunggal), tanpa pesan "belum punya akses"
+    // hanya izin kas: Dana tetap langsung tampil, tanpa pesan "belum punya akses". Kas & Bank 4 — bagian kedua berizin kas
+    // (Uang muka terbuka) → chip tampil dengan Dana tetap terpilih (dulu satu bagian saja = tanpa chip).
     expect(q(host, "petty-cash-no-access")).toBeNull();
-    expect(q(host, "pc-bagian")).toBeNull();
+    expect([...q(host, "pc-bagian").querySelectorAll("button")].map((t) => t.textContent)).toEqual(["Dana tetap", "Uang muka terbuka"]);
+    expect(q(host, "pc-bagian-dana-tetap").getAttribute("aria-pressed")).toBe("true");
     expect(q(host, "dt-row-kk1")).not.toBeNull();
     expect(q(host, "dt-refill-kk1")).toBeNull();
   });

@@ -164,6 +164,12 @@ QUEUES: List[tuple] = [
     # rekening. Usulan `memproses` (persetujuan terhenti) tampil di Posting Gagal bila jurnalnya gagal, bukan di sini.
     ("pindah_saldo_kas", "Pindah saldo kas per rekening menunggu persetujuan", "kas-per-rekening",
      "cash_account_cutovers", {"status": "menunggu"}),
+    # Kas & Bank 4 (Tugas 4b) — usulan pindah saldo uang muka pemasok ke akun uang muka pemasok PT yang menunggu orang
+    # kedua (sekali per PT, pola `pindah_saldo_kas`). Pintunya `POST /api/uang-muka-pemasok/pindah/{id}/setujui|tolak`
+    # (`accounting.manage`); layar Kas & Bank › Pindah saldo uang muka pemasok (tab tersembunyi). Usulan `memproses`
+    # (jurnal susulan gagal) tampil di Posting Gagal, bukan di sini.
+    ("pindah_uang_muka_pemasok", "Pindah saldo uang muka pemasok menunggu persetujuan", "uang-muka-pemasok",
+     "supplier_advance_cutovers", {"status": "menunggu"}),
     # Kas & Bank 2 (Tugas 4) — kas keluar manual di atas batas PT yang menunggu orang kedua
     # (`kontrol.kas_keluar_manual.*`; juga pengajuan yang kasnya gagal terbit dan diteruskan lewat Setujui). Pintunya
     # `POST /api/cash-out-requests/{id}/approve|reject` (`cash.approve`); layar Kas & Bank › Transaksi Kas bagian
@@ -365,6 +371,9 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
     "fund_transfer": {"since": ["created_at"], "number": ["number"], "title": ["rekening_asal_nama", "catatan"]},
     "pindah_saldo_kas": {"since": ["disiapkan_pada", "created_at"], "number": ["label", "id"],
                          "title": ["disiapkan_oleh", "label"]},
+    # Kas & Bank 4 (Tugas 4b) — usulan pindah saldo uang muka pemasok: pola `pindah_saldo_kas`.
+    "pindah_uang_muka_pemasok": {"since": ["disiapkan_pada", "created_at"], "number": ["label", "id"],
+                                 "title": ["disiapkan_oleh", "label"]},
     # Kas & Bank 2 (Tugas 4) — pengajuan kas keluar: menunggu sejak diajukan (langsung berstatus menunggu, tanpa draf);
     # judul = keterangan kas, cadangan nama pengaju.
     "cash_out_request": {"since": ["created_at"], "number": ["number"], "title": ["description", "pengaju.name"]},

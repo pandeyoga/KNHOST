@@ -621,7 +621,7 @@ async def test_KB4_3_U12_uang_muka_terbuka_dan_butir_tutup_buku(klien, db, kepal
 
     _c, it = await _butir(a)
     assert it["status"] == "ok" and it["value"] == 0 and "keadaan hari ini" in it["detail"], it
-    assert it["link"] == {"view": "petty-cash", "preset": {"chip": "uang-muka-terbuka"}}
+    assert it["link"] == {"view": "petty-cash", "preset": {"bagian": "uang-muka-terbuka"}}   # Tugas 4b — `bagian` Kas Kecil
     await jurnal(a, HARI_INI, [("1-1400", 60_000, 0), ("1-1100", 0, 60_000)], "sewa dibayar dimuka", "kb43a_prepaid")
     c, it = await _butir(a)
     assert it["status"] == "warning" and it["value"] == 1, it

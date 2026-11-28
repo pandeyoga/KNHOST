@@ -188,6 +188,10 @@ export const HUB_TABS = {
     // TERSEMBUNYI (batas enam tab L3): dibuka dari kartu rekening tunai di Rekening & Saldo, Meja Keuangan ("Opname kas
     // jatuh tempo"), Pusat Persetujuan, notifikasi; bilah tab menyorot Rekening & Saldo.
     { view: "cash-counts",       label: "Opname Kas",            roles: ["admin", "manager", "finance"], hidden: true, aliasOf: "bank-accounts" },
+    // Kas & Bank 4 (Tugas 4b) — alat pindah saldo uang muka pemasok per PT ke akunnya sendiri (sekali per PT,
+    // `accounting.manage`). Tab TERSEMBUNYI (batas enam tab L3; alat sekali pakai, pola Akun per rekening): dibuka dari
+    // Kas Kecil › Uang muka terbuka, antrean persetujuan, dan Posting Gagal; bilah tab menyorot Kas Kecil.
+    { view: "uang-muka-pemasok", label: "Pindah saldo uang muka pemasok", roles: ["admin", "manager", "finance"], hidden: true, aliasOf: "petty-cash" },
   ],
   "tax-hub": [
     { view: "tax-invoices",      label: "Faktur Keluaran",       roles: ["admin", "manager"] },

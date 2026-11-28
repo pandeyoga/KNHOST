@@ -127,6 +127,15 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
                            note="Sekali per PT, saat PT mulai memakai akun buku besar per rekening.",
                            max_levels=1,
                            max_levels_message="Pindah saldo kas diputus satu orang: satu jenjang persetujuan."),
+    # Kas & Bank 4 (Tugas 4b) — usulan pindah saldo uang muka pemasok per PT (`POST /api/uang-muka-pemasok/pindah/{id}/
+    # setujui|tolak` = `accounting.manage`; penyiap ≠ penyetuju dijaga `kontrol.pindah_uang_muka_pemasok`), pola
+    # `pindah_saldo_kas`: diputus SATU orang. Kedua pintu memanggil `guard_door`.
+    "pindah_uang_muka_pemasok": _k("Pindah saldo uang muka pemasok ke akunnya sendiri", "Keuangan",
+                                   "pindah_uang_muka_pemasok", ("accounting.manage",),
+                                   note="Sekali per PT, saat uang muka pemasok PT dipisah dari uang muka karyawan.",
+                                   max_levels=1,
+                                   max_levels_message="Pindah saldo uang muka pemasok diputus satu orang: satu "
+                                                      "jenjang persetujuan."),
     # Kas & Bank 2 (Tugas 4) — kas keluar manual di atas batas PT menunggu orang kedua (`POST /api/cash-out-requests/
     # {id}/approve|reject` = `cash.approve`; pengaju ≠ penyetuju dijaga `kontrol.kas_keluar_manual`). Diputus SATU orang
     # (persetujuan bertingkat bukan tujuan, spesifikasi §2). Kedua pintu memanggil `guard_door`.
