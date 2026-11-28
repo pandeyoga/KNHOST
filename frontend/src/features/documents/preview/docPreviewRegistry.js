@@ -17,7 +17,7 @@ import { ROW_TARGET } from "../../sales_admin/workDeskApi";
 import {
   loadDoc, loadSalesOrder, loadVendorBill, loadPurchaseOrder, loadArReceipt, loadContraBon,
   loadSalesReturn, loadSpecialOrder, loadInternalRequest, loadFundTransfer, loadCashOutRequest,
-  loadCashCount,
+  loadCashCount, loadSampleOrder,
 } from "./docLoaders";
 import SalesOrderPreview from "./bodies/SalesOrderPreview";
 import VendorBillPreview from "./bodies/VendorBillPreview";
@@ -30,6 +30,7 @@ import InternalRequestPreview from "./bodies/InternalRequestPreview";
 import FundTransferPreview from "./bodies/FundTransferPreview";
 import CashOutRequestPreview from "./bodies/CashOutRequestPreview";
 import CashCountPreview from "./bodies/CashCountPreview";
+import SampleOrderPreview from "./bodies/SampleOrderPreview";
 
 // Pemuat tinggal di `docLoaders.js` (bebas siklus); `loadDoc` tetap diekspor dari sini untuk pemakai lama.
 export { loadDoc };
@@ -93,6 +94,15 @@ export const DOC_PREVIEWS = {
     load: loadInternalRequest,
     Body: InternalRequestPreview,
     full: (doc) => ({ ...ROW_TARGET.internal_request, focus_id: doc.id, number: doc.number }),
+  },
+  // Meja gelombang 3 (T3) — pesanan sample (`GET /sample-orders/{id}` = `sample_order.view`). Layar penuh = Pesanan Sample
+  // dengan pesanan terfokus (sama dengan `sampleLink` Meja Sample). Aksi (setujui bayar / teruskan / batalkan) tidak di pratinjau.
+  sample_order: {
+    label: "Pesanan sample",
+    perm: ["sample_order", "view"],
+    load: loadSampleOrder,
+    Body: SampleOrderPreview,
+    full: (doc) => ({ view: "sample-orders", nav_id: "sample-orders", focus_type: "sample_order", focus_id: doc.id, number: doc.number }),
   },
   // Kas & Bank bagian 1 (Tugas 6) — Pindah Dana (`GET /fund-transfers/{id}` = `cash.view`); label sama dengan
   // `cash_ledger.REF_LABEL["fund_transfer"]`. Layar penuh = Kas & Bank › Pindah Dana (aksi Setujui / Terima / Batal).

@@ -3,10 +3,10 @@
  * Sales melihat pesanan sampelnya sendiri; admin/manajer/Admin Sample/Finance melihat semua.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Scissors, RefreshCw, Gift, Banknote, XCircle, CheckCircle2, Truck, PackageCheck } from "lucide-react";
+import { Scissors, RefreshCw, Gift, Banknote, Truck, PackageCheck } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
 import { apiErrorText } from "../../utils/apiError";
-import { formatCurrency, formatDateTime, formatPct, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty } from "../../utils/formatters";
 import { SAMPLE_STATUS_LABEL } from "../../utils/sampleOrder";
 import { listSampleOrders, listSampleOrdersPage, sampleStats, cancelSampleOrder, confirmSampleOrder } from "./sampleApi";
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
@@ -17,12 +17,12 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import usePagedRows from "../../hooks/usePagedRows";
 import useIsMobile from "../../hooks/useIsMobile";
 import CatalogueCreateModal from "./CatalogueCreateModal";
-import CatalogueComponents from "./CatalogueComponents";
+import SampleOrderDetailBody from "./SampleOrderDetailBody";
+import { askReason } from "../../services/confirmService";
 import CuttingDesk from "./CuttingDesk";
 import CuttingLocations from "./CuttingLocations";
 import { can } from "../../config/roles";
 import SamplePaymentApproveDialog from "./SamplePaymentApproveDialog";   // pelatihan 18 Nov (V6) — uang kurang saat ACC bayar
-import { sampleKurangBayar } from "./samplePayment";
 import ReleaseToWarehouseDialog from "../sales_admin/ReleaseToWarehouseDialog";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 
@@ -38,9 +38,6 @@ const FILTERS = [
 
 export { sampleKurangBayar } from "./samplePayment";
 
-const CUT = { requested: "menunggu potong", cut: "sudah dipotong", awaiting_internal: "menunggu pembelian internal (stok PT lain)" };
-// UAT 24 Okt (audit UI tahap 2) — G2-19: satu istilah "Katalog" (dulu "Catalogue").
-const KIND = { standard: "Standar", hanger: "Hanger", catalogue: "Katalog" };
 const TABS = [["orders", "Pesanan Sample"], ["desk", "Meja Cutting"], ["locations", "Lokasi Cutting"]];
 
 // Fase 3 · P3 (L-04) — kolom daftar (ResponsiveTable: tabel ≥641 px, kartu di HP).
@@ -76,10 +73,7 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
   // PR-T7 (#17): bayar = sample_order.approve_payment saja (server sejak PR-T2; daftar peran penyetuju dihapus);
   // konfirmasi/terima potong/batal/buat/konfig lokasi = sample_order.confirm/cutting_receive/cancel/create/cutting_config.
   const perms = user?.permissions;
-  const canPay = can(perms, "sample_order", "approve_payment");
-  const canConfirm = can(perms, "sample_order", "confirm");
   const canReceiveCut = can(perms, "sample_order", "cutting_receive");
-  const canCancel = can(perms, "sample_order", "cancel");
   const canCreateCat = can(perms, "sample_order", "create");
 
   // FIX-7 — daftar + jumlah sungguhan; bila pembantu halaman tak tersedia (mis. tiruan uji lama) → daftar biasa tanpa catatan.
@@ -112,7 +106,7 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
     } catch (e) { setError(apiErrorText(e, "Gagal memuat pesanan sample berikutnya.")); } finally { setMoreBusy(false); }
   };
   useEffect(() => {
-    if (focusDoc?.focus_type === "sample_order" && focusDoc?.focus_id) { setFilter("all"); setSelectedId(focusDoc.focus_id); onClearFocus?.(); }
+    if (focusDoc?.focus_type === "sample_order" && focusDoc?.focus_id) { setTab("orders"); setFilter("all"); setSelectedId(focusDoc.focus_id); onClearFocus?.(); }
   }, [focusDoc]); // eslint-disable-line
 
   const sel = useMemo(() => orders.find((o) => o.id === selectedId) || null, [orders, selectedId]);
@@ -136,7 +130,14 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
   // Pelatihan 18 Nov (V6) + Meja gelombang 1 (Task 11) — persetujuan bayar lewat satu pop-up pemeriksaan uang masuk
   // (sama dengan Meja Sample); keputusan tetap di tangan Finance/Admin Sample — server tidak berubah.
   const [payDlg, setPayDlg] = useState(null);
-  const setujuiBayar = () => setPayDlg(sel);
+  const setujuiBayar = (o) => setPayDlg(o);
+  // Meja gelombang 3 (T3) — Batalkan minta ALASAN (min. 5 huruf), sama dengan Meja Sample; batal di dialog = tanpa panggilan.
+  const batalkan = async (o) => {
+    const alasan = await askReason({ title: `Batalkan pesanan sample ${o.number}?`, reasonLabel: "Alasan pembatalan",
+      reasonMinLength: 5, confirmLabel: "Batalkan pesanan" });
+    if (alasan === null) return;
+    await run(() => cancelSampleOrder(o.id, alasan), `${o.number} dibatalkan.`);
+  };
 
   const bs = stats?.by_status || {};
   const tabBar = (
@@ -155,7 +156,7 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
       <div data-testid="sample-orders-view" className="grid grid-cols-1 gap-4">
         {tabBar}
         {toast && <div data-testid="sample-orders-toast" className="rounded-md border border-[#A7D8B0] bg-[#EAF7EE] px-3 py-2 text-[12px] text-[#126E2C]">{toast}</div>}
-        {tab === "desk" ? <CuttingDesk selectedEntity={selectedEntity} canReceive={canReceiveCut} />
+        {tab === "desk" ? <CuttingDesk selectedEntity={selectedEntity} canReceive={canReceiveCut} currentUser={user} />
           : <CuttingLocations canEdit={can(perms, "sample_order", "cutting_config")} />}
       </div>
     );
@@ -219,70 +220,9 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
                 <p className="text-[#6B6B73]">{sel.fulfillment_method === "ambil" ? <><PackageCheck size={11} className="inline" /> Diambil di gudang {sel.pickup_date}</> : <><Truck size={11} className="inline" /> Dikirim ke {sel.shipping_city || sel.customer_city}</>}</p>
                 <div className="mt-1 flex items-center gap-2"><Billing b={sel.sample_billing} /><span className={`status-pill status-${sel.status}`}>{SAMPLE_STATUS_LABEL[sel.status] || sel.status}</span></div>
               </div>
-              <ul data-testid="sample-detail-items" className="divide-y divide-[#F2F3F5] rounded-md border border-[#EFF0F2]">
-                {(sel.items || []).map((i) => (
-                  <li key={i.product_id} className="px-2.5 py-1.5">
-                    <p className="font-semibold">{i.product_name} <span className="text-[#8E8E93]">{i.sku}</span> <span data-testid={`sample-line-kind-${i.product_id}`} className="rounded bg-[#FFF3D6] px-1.5 text-[10px] text-[#9A5B00]">{KIND[i.sample_kind || "standard"]}</span></p>
-                    {/* G2-18 — SOS batal tidak lagi berbunyi "menunggu potong · saran roll …". */}
-                    <p className="text-[11px] text-[#3C3C43]" data-testid={`sample-line-cut-${i.product_id}`}>{formatQty(i.quantity)} {i.base_unit || i.unit} · {
-                      ["cancelled", "expired"].includes(sel.status) && i.sample_cut_status !== "cut"
-                        ? "dibatalkan — tidak dipotong"
-                        : <>{CUT[i.sample_cut_status] || i.sample_cut_status || "—"}{i.child_roll_no ? ` · potongan ${i.child_roll_no} dari ${i.cut_roll_no}` : i.suggested_roll_no ? ` · saran roll ${i.suggested_roll_no}` : ""}</>}</p>
-                    {sel.sample_billing === "paid" && <p className="text-[11px] tabular-nums">{formatCurrency(i.price)}/{i.base_unit || i.unit} → {formatCurrency(i.line_total ?? i.subtotal ?? i.price * i.quantity)}</p>}
-                  </li>
-                ))}
-              </ul>
-              <CatalogueComponents order={sel} canEdit={canCreateCat} onChanged={() => { flash("Warna soft diganti — komponen dasar tetap."); load(); }} />
-              {/* G2-18 — subtotal + PPN + total tertulis (dulu "Rp 15.000 → Rp 15.000" lalu "Total Rp 16.650" tanpa PPN). */}
-              {sel.sample_billing === "paid" && (
-                <div data-testid="sample-detail-totals" className="space-y-0.5 text-[11.5px] tabular-nums">
-                  <p className="flex justify-between"><span className="text-[#6B6B73]">Subtotal</span><span>{formatCurrency(sel.net_subtotal ?? sel.total_amount ?? (sel.grand_total - Number(sel.ppn_amount || 0)))}</span></p>
-                  {Number(sel.ppn_amount) > 0 && (
-                    <p className="flex justify-between" data-testid="sample-detail-ppn"><span className="text-[#6B6B73]">PPN{sel.ppn_rate ? ` ${formatPct(sel.ppn_rate, 2, { trim: true })}` : ""}</span><span>{formatCurrency(sel.ppn_amount)}</span></p>
-                  )}
-                  <p className="flex justify-between border-t border-[#EFF0F2] pt-0.5 text-[13px] font-bold"><span>Total</span><span>{formatCurrency(sel.grand_total)}</span></p>
-                </div>
-              )}
-              {sel.sample_billing === "paid" && (
-                <p data-testid="sample-detail-payment" className={`rounded-md px-2.5 py-1.5 text-[11px] ${sel.sample_payment_status === "approved" ? "bg-[#EAF7EE] text-[#126E2C]" : "bg-[#FFF3D6] text-[#9A5B00]"}`}>
-                  {sel.sample_payment_status === "approved" ? <><CheckCircle2 size={11} className="inline" /> Pembayaran disetujui {sel.sample_payment_approved_by}</>
-                    : sel.sample_payment_status === "reapproval_required" ? "Tagihan berubah melewati toleransi sesudah dipotong — perlu persetujuan ULANG Finance/Admin Sample. Kiriman sample ditahan."
-                    : "Pembayaran belum disetujui Finance/Admin Sample."}
-                  {sel.sample_payment_status !== "approved" && (
-                    <span className="block tabular-nums" data-testid="sample-detail-paid">
-                      Uang tercatat masuk: {formatCurrency(Number(sel.paid_total) || 0)} dari {formatCurrency(sel.grand_total)}
-                      {sampleKurangBayar(sel) > 0 ? ` — kurang ${formatCurrency(sampleKurangBayar(sel))}` : " — lunas"}
-                    </span>
-                  )}
-                </p>
-              )}
-              {/* F-15 — riwayat penyesuaian tagihan karena panjang aktual potong (≤ toleransi otomatis, di atasnya disetujui ulang) */}
-              {(sel.sample_payment_adjustments || []).map((a, i) => (
-                <p key={i} data-testid={`sample-detail-adjustment-${i}`} className="text-[10.5px] text-[#4A4A52]">
-                  {a.auto ? "Disesuaikan otomatis" : "Melewati toleransi → persetujuan ulang"}: {formatCurrency(a.from)} → {formatCurrency(a.to)} ({formatPct(a.pct, 2, { trim: true })} · toleransi {formatPct(a.tolerance_pct, 2, { trim: true })})
-                </p>
-              ))}
-              <div className="flex flex-wrap gap-2">
-                {canPay && sel.status === "waiting_approval" && sel.sample_billing === "paid" && (
-                  <button data-testid="sample-detail-approve-payment" className="primary-button" disabled={busy === sel.id} onClick={setujuiBayar}><Banknote size={13} /> Setujui Pembayaran</button>
-                )}
-                {canPay && sel.sample_payment_status === "reapproval_required" && (
-                  <button data-testid="sample-detail-reapprove-payment" className="primary-button" disabled={busy === sel.id} onClick={setujuiBayar}><Banknote size={13} /> Setujui Ulang Pembayaran ({formatCurrency(sel.grand_total)})</button>
-                )}
-                {canConfirm && sel.status === "approved" && (
-                  <button data-testid="sample-detail-confirm" className="primary-button" disabled={busy === sel.id} onClick={() => setForward(sel)}><Scissors size={13} /> Teruskan ke Gudang</button>
-                )}
-                {canCancel && ["waiting_approval", "approved"].includes(sel.status) && (
-                  <button data-testid="sample-detail-cancel" className="secondary-button" disabled={busy === sel.id} onClick={() => run(() => cancelSampleOrder(sel.id, "Dibatalkan dari daftar pesanan sample"), `${sel.number} dibatalkan.`)}><XCircle size={13} /> Batalkan</button>
-                )}
-              </div>
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Riwayat</p>
-                <ul data-testid="sample-detail-timeline" className="mt-1 space-y-1 text-[11px] text-[#3C3C43]">
-                  {(sel.timeline || []).slice().reverse().slice(0, 8).map((t, i) => <li key={i}>• {t.label || t.event || t.action} <span className="text-[#8E8E93]">— {t.actor || "Sistem"} · {formatDateTime(t.at || t.timestamp)}</span></li>)}
-                  {!(sel.timeline || []).length && <li className="text-[#8E8E93]" data-testid="sample-detail-timeline-empty">Belum ada riwayat.</li>}
-                </ul>
-              </div>
+              <SampleOrderDetailBody order={sel} perms={perms} busyId={busy} onApprovePay={setujuiBayar}
+                onForward={setForward} onCancel={batalkan}
+                onCatalogueChanged={() => { flash("Warna soft diganti — komponen dasar tetap."); load(); }} />
             </div>
           )}
         </aside>

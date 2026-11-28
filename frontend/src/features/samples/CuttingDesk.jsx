@@ -4,6 +4,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import LinkCard from "../../components/LinkCard";
 import { HelpTip } from "../../components/ListPageParts";
 import { useEntityScope } from "../../context/EntityScopeContext";
+import { useAppNav } from "../../context/AppNavContext";
 import { entityShortById } from "../../utils/entityLabel";
 import { apiErrorText } from "../../utils/apiError";
 import { formatQty } from "../../utils/formatters";
@@ -48,7 +49,7 @@ export function toCuttingQueues(data, { canReceive = false, entities = [] } = {}
       ].filter(Boolean).join(" · "),
       value: Number(r.quantity) || 0, unit: r.unit, age_days: Math.floor((r.wait_minutes || 0) / 1440), at: r.cut_at || "",
       entity_id: r.roll_owner_entity_id || "", order_id: r.order_id, warehouse_id: r.warehouse_id,
-      roll_owner_entity_id: r.roll_owner_entity_id,
+      roll_owner_entity_id: r.roll_owner_entity_id, doc_entity_id: r.order_entity_id || "",
       badge: level,
       action: canAct ? "Terima" : "", action_kind: canAct ? "receive_cut" : "",
       };
@@ -60,8 +61,9 @@ export function toCuttingQueues(data, { canReceive = false, entities = [] } = {}
 const HELP = "Gudang memotong → hasil potong diterima Admin Cutting (bisa dipindah ke lokasi kirim) → baru boleh dikirim.";
 
 /** L06 LN-061 — Meja Cutting / Admin Cutting: potong → terima hasil (boleh pindah lokasi) → kirim. */
-export default function CuttingDesk({ selectedEntity = "all", canReceive }) {
+export default function CuttingDesk({ selectedEntity = "all", canReceive, currentUser }) {
   const { entities } = useEntityScope();   // nama PT pemilik stok (bukan id teknis, INV-UI-02)
+  const { openDocument } = useAppNav();
   const [data, setData] = useState(null);
   const [locs, setLocs] = useState([]);
   const [error, setError] = useState("");
@@ -82,6 +84,9 @@ export default function CuttingDesk({ selectedEntity = "all", canReceive }) {
   const handleAction = (row) => {
     if (canReceive && row.action_kind === "receive_cut" && row.action) setRecvRow(row);
   };
+  // Meja gelombang 3 (T3) — "Buka layar penuh" pop-up baris = pesanan sample baris itu (Pesanan Sample, terfokus).
+  const openFull = (row) => openDocument?.({ view: "sample-orders", nav_id: "sample-orders", focus_type: "sample_order",
+    focus_id: row.order_id, number: row.number });
   const toCut = (data?.queues || []).find((x) => x.key === "to_cut");
   const queues = toCuttingQueues(data, { canReceive, entities });
   const siblings = recvRow
@@ -113,7 +118,7 @@ export default function CuttingDesk({ selectedEntity = "all", canReceive }) {
           {toCut && <ToCutSummary queue={toCut} />}
           {queues.map((qq) => (
             <DeskQueueCard key={qq.id} queue={qq} testPrefix={P} stateKey={`${P}:${qq.id}`} inPlace={IN_PLACE}
-              onAction={handleAction} />
+              currentUser={currentUser} onAction={handleAction} onOpenFull={openFull} />
           ))}
         </div>
       )}
