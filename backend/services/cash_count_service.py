@@ -782,14 +782,15 @@ async def lanjut_batal(count_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ── Pemilih karyawan (piutang karyawan) ──────────────────────────────────────────────────────────────────────────────
-#: Status karyawan yang tidak ditawarkan sebagai penanggung kekurangan kas (sudah keluar).
-_KARYAWAN_KELUAR = ("resigned", "terminated", "inactive", "keluar", "nonaktif")
+#: Status karyawan yang tidak ditawarkan sebagai penanggung kekurangan kas (sudah keluar). Publik: juga dipakai pemegang
+#: uang muka (`cash_advance_service`, Kas & Bank 4).
+KARYAWAN_KELUAR = ("resigned", "terminated", "inactive", "keluar", "nonaktif")
 
 
 async def karyawan(entity_id: str, q: str = "", limit: int = 50) -> List[Dict[str, Any]]:
     """`GET /api/cash-counts/karyawan` — karyawan HR PT pemilik rekening (id, kode, nama) untuk perlakuan piutang
     karyawan; tanpa data pribadi lain (penyetuju kas tidak harus memegang izin SDM)."""
-    query: Dict[str, Any] = {"entity_id": entity_id or "__none__", "status": {"$nin": list(_KARYAWAN_KELUAR)}}
+    query: Dict[str, Any] = {"entity_id": entity_id or "__none__", "status": {"$nin": list(KARYAWAN_KELUAR)}}
     teks = (q or "").strip()
     if teks:
         rx = {"$regex": re.escape(teks), "$options": "i"}

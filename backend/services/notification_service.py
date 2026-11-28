@@ -563,8 +563,11 @@ async def notify_lpj_tenggat(pd: Dict[str, Any], jenis: str, *,
     if not t.get("jatuh_tempo"):
         return []
     nomor = pd.get("number") or pd.get("id") or ""
-    nama = cas.pemegang(pd)["nama"] or "pemegangnya"
-    awal = f"LPJ {nomor} ({_rupiah_aman(pd.get('total_amount'))}) untuk uang muka yang dipegang {nama}"
+    p = cas.pemegang(pd)
+    orang = p["id"] if p["jenis"] == "pengguna" else p.get("user_id") or ""
+    # Putaran 1 (M4) — pemegang = penerima (pembuat memegang sendiri) → "uang muka Anda", bukan namanya sendiri.
+    siapa = "Anda" if orang and orang == uid else f"yang dipegang {p['nama'] or 'pemegangnya'}"
+    awal = f"LPJ {nomor} ({_rupiah_aman(pd.get('total_amount'))}) untuk uang muka {siapa}"
     if jenis == "h-1":
         title = f"LPJ uang muka jatuh tempo besok — {nomor}"
         body = f"{awal} jatuh tempo besok, {tanggal_panjang(t['jatuh_tempo'])}. Ajukan LPJ-nya di Kas Kecil."
