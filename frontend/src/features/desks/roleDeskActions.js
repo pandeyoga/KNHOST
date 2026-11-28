@@ -10,8 +10,9 @@
  *  · `giliran_saya` — notifikasi giliran lintas jenis dokumen; membuka layar tautan notifikasinya;
  *  · `eskalasi_keputusan` — keputusannya memilih kembalikan status atau ubah qty, di layar Eskalasi Gudang;
  *  · `so_acc` tanpa `approval_id` — server tidak menemukan langkah yang boleh diputus pelaku ini (bukan dialog gagal);
- *  · baris transfer di `persetujuan_gudang`, `sj_belum_diangkut`, `logistik`, `spk` (Tugas 5) dan antrean MD/desainer
- *    (Tugas 6) — dialognya bergantung pada layar asal; kerja scan/penerimaan (`outbound`, `inbound`, `tugas_wms`,
+ *  · baris transfer di `persetujuan_gudang`, `sj_belum_diangkut`, `logistik`, `spk` (Tugas 5) dan antrean MD
+ *    `od_pemenuhan`, `makloon_jalan`, `makloon_faktur`, `po_bahan`, `acuan`, sample `sku_pending`, PR draf/disetujui
+ *    (konversi ke PO) dan PR menunggu yang bukan giliran pelaku (Tugas 6) — dialognya bergantung pada layar asal; kerja scan/penerimaan (`outbound`, `inbound`, `tugas_wms`,
  *    `po_terima`, `sampel_potong`, `retur_terima_qc`) dan `kiriman` pengemudi tetap di layarnya.
  */
 import { can } from "../../config/roles";
@@ -19,7 +20,11 @@ import { CAN_DECIDE } from "../approvals/ApprovalDecisionModal";
 import { KIND_META } from "../approvals/approvalInboxData";
 import { inPlaceOf } from "../sales_admin/DeskQueueCard";
 
-export const IN_PLACE_ROLE_DESK = ["create_qc_spk", "decide_approval"];
+export const IN_PLACE_ROLE_DESK = [
+  "create_qc_spk", "decide_approval",
+  // Meja MD & desainer (Tugas 6)
+  "work_design", "work_sample", "approve_pr", "reject_pr",
+];
 export const inPlaceRoleDesk = inPlaceOf(IN_PLACE_ROLE_DESK);
 
 /** Antrean persetujuan → meja tempatnya (kunci antrean hanya dipakai di meja itu). */
@@ -48,6 +53,17 @@ export function approvalItemOf(row, queueId) {
 }
 
 /**
+ * Baris `pr` Meja MD → item `MyApprovalDecisionModal` (bentuk item Matriks Persetujuan, tahap `purchase_request`).
+ * Hanya bidang yang dipakai dialog & `approvePr/rejectPr` (`stage,id,number,title,amount,requester`); PR tidak punya
+ * `step_seq` (hanya klaim makloon) dan keputusannya hanya mengirim `notes`.
+ */
+export function prApprovalItemOf(row) {
+  const r = row?._raw || row || {};
+  return { stage: "purchase_request", id: r.ref_id, number: r.number || "", title: r.title || "",
+    amount: Number(r.value) || 0, requester: r.requester || "" };
+}
+
+/**
  * Tampilan dialog keputusan dari `KIND_META` Pusat Persetujuan. Langkah SO: baris meja tidak membawa jenis langkahnya
  * (nilai/kredit/harga khusus), jadi warna grup pesanan penjualan dengan label umum.
  */
@@ -63,6 +79,24 @@ function barisRoleDesk(row, queueId, desk, perms) {
     return desk === "warehouse_admin" && can(perms, "inspection", "create") ? row : { ...row, action_kind: "open" };
   }
   if (desk === "me" && LIHAT_SALES.includes(queueId)) return { ...row, action_kind: "view" };
+  // Permintaan desain: Meja MD `desain`, Meja Saya desainer `desain_saya`/`desain_bebas` (aksi "Kerjakan"/"Ambil").
+  // `GET /design-requests/{id}` — `design_request.view` (backend/routers/design_requests.py); tombol di dalam panelnya
+  // dijaga izin masing-masing (`DesignRequestDetailPanel`).
+  if ((desk === "md" && queueId === "desain") || (desk === "me" && (queueId === "desain_saya" || queueId === "desain_bebas"))) {
+    return can(perms, "design_request", "view") ? { ...row, action_kind: "work_design" } : row;
+  }
+  // Sample R&D: `GET /rnd/samples/{id}` — `rnd.view`. `sku_pending` (lengkapi spesifikasi) tetap pindah layar.
+  if (desk === "md" && queueId === "sample" && !row.sku_pending) {
+    return can(perms, "rnd", "view") ? { ...row, action_kind: "work_sample" } : row;
+  }
+  // PR menunggu: `POST /purchase-requisitions/{id}/approve` — `purchase_requisition.approve` (routers/purchase_requisitions.py:182),
+  // `.../reject` — `purchase_requisition.reject` (:205). `awaiting_approval` dikirim server hanya bila Matriks Persetujuan
+  // menyatakan pelaku boleh memutus (`work_desk_service._pr_putus_aktor`); selain itu pindah layar.
+  if (desk === "md" && queueId === "pr" && row.awaiting_approval && can(perms, "purchase_requisition", "approve")) {
+    const tolak = can(perms, "purchase_requisition", "reject")
+      ? [{ label: "Tolak", row: { ...row, action: "Tolak", action_kind: "reject_pr" } }] : [];
+    return { ...row, action: "Setujui", action_kind: "approve_pr", _moreActions: [...(row._moreActions || []), ...tolak] };
+  }
   // Izin = `CAN_DECIDE` dialog = pemeriksaan server:
   //  · SO   `POST /sales-orders/{id}/approvals/{aid}/decide` — `order.approve` (backend/routers/so_approvals.py:302);
   //         `approval_id` hanya dikirim bila langkahnya milik pelaku (`role_desk_service._so_approval_id`);

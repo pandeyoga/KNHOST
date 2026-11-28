@@ -34,8 +34,8 @@ async function send(item, action, form) {
   throw new Error("Tahap ini tidak diputus dari panel Matriks divisi.");
 }
 
-/** `modal` = `{ item, action: "approve"|"reject" }` | null. `onDone(text)` setelah tersimpan. */
-export default function MyApprovalDecisionModal({ modal, requesterText = (v) => v, onClose, onDone }) {
+/** `modal` = `{ item, action: "approve"|"reject" }` | null. `onDone(text)` setelah tersimpan; `onFailed(e)` opsional bila gagal. */
+export default function MyApprovalDecisionModal({ modal, requesterText = (v) => v, onClose, onDone, onFailed }) {
   const [form, setForm] = useState({ sku: "", name: "", note: "", reason: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -60,6 +60,7 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
       onDone?.(`${item.number} — ${approve ? "disetujui" : "ditolak"}.`);
     } catch (e) {
       setError(apiErr(e, "Keputusan gagal disimpan."));
+      onFailed?.(e);   // opsional: pemanggil (Meja MD) memuat ulang daftar — dokumen bisa sudah diputus orang lain
     } finally { setBusy(false); }
   }
 
