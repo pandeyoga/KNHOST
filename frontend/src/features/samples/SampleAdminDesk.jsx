@@ -22,7 +22,8 @@ import { soTrackerLink } from "../sales_admin/workDeskApi";
 import DeskFrame, { DESK_GRID_CLASS } from "../desks/DeskFrame";
 import { markDeskReturn } from "../desks/deskSession";
 import SamplePaymentApproveDialog from "./SamplePaymentApproveDialog";
-import { sampleDesk, confirmSampleOrder } from "./sampleApi";
+import { askReason } from "../../services/confirmService";
+import { sampleDesk, confirmSampleOrder, cancelSampleOrder } from "./sampleApi";
 
 const DESK_KEY = "sample_admin";
 const P = "sample-desk";
@@ -34,6 +35,19 @@ const HELP = (
     panjang aktual) → dikirim / diambil pelanggan.
   </>
 );
+
+// Meja gelombang 3 (T3) — "Batalkan" di tempat: `POST /sample-orders/{id}/cancel` (`sample_order.cancel`, sample_orders.py) —
+// hanya pesanan `waiting_approval`/`approved` (server menolak sisanya dengan 409) di antrean bayar_sampel/siap_gudang.
+// Aksi tambahan di pop-up (`_moreActions`); tanpa izin `sample_order.cancel` baris tidak diubah.
+const BATAL_DI = ["bayar_sampel", "siap_gudang"];
+const BATAL_STATUS = ["waiting_approval", "approved"];
+export function barisSampleDenganBatal(queues, perms) {
+  const boleh = can(perms, "sample_order", "cancel");
+  return (Array.isArray(queues) ? queues : []).map((q) => (!boleh || !BATAL_DI.includes(q.id) ? q : {
+    ...q, rows: (Array.isArray(q.rows) ? q.rows : []).map((r) => (!BATAL_STATUS.includes(r.status) ? r : {
+      ...r, _moreActions: [...(r._moreActions || []), { label: "Batalkan", row: { ...r, action: "Batalkan", action_kind: "cancel_sample" } }] })),
+  }));
+}
 
 const sampleLink = (row) => ({ view: "sample-orders", nav_id: "sample-orders", focus_type: "sample_order",
   focus_id: row.ref_id, number: row.number });
@@ -80,10 +94,24 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
           || (row.badge === "persetujuan ulang" ? "reapproval_required" : ""), _qid: queue?.id });
       return;
     }
+    if (row.action_kind === "cancel_sample") {
+      const alasan = await askReason({ title: `Batalkan pesanan sample ${row.number}?`, reasonLabel: "Alasan pembatalan",
+        reasonMinLength: 5, confirmLabel: "Batalkan pesanan" });
+      if (alasan === null) return;   // dialog ditutup → tanpa panggilan
+      try {
+        await cancelSampleOrder(row.ref_id, alasan);
+        toast({ title: `${row.number} dibatalkan.` });
+        reloadQueue(queue?.id);
+      } catch (e) {   // mis. sudah diputuskan orang lain (409): pesan server tampil, meja dimuat ulang
+        await reloadQueue(queue?.id);   // muat ulang dulu (sukses memuat mengosongkan galat), baru tampilkan pesan server
+        setError(apiErrorText(e, "Gagal membatalkan pesanan sample."));
+      }
+      return;
+    }
     open(sampleLink(row));
   }
 
-  const queues = Array.isArray(data?.queues) ? data.queues : [];
+  const queues = barisSampleDenganBatal(data?.queues, perms);
   const split = splitPantau(queues, DESK_KEY);
   const card = (q) => (
     <DeskQueueCard key={q.id} queue={q} loading={loading || refreshingId === q.id} busyRef="" testPrefix={P}

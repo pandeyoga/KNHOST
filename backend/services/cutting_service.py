@@ -89,7 +89,7 @@ async def desk(scope: Dict[str, Any], entity_id: Optional[str] = None, limit: in
     tasks = await db.wms_tasks.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
     tasks.reverse()   # antrean: terlama dulu (urutan lama)
     orders = {o["id"]: o for o in await db.sales_orders.find(
-        {"id": {"$in": list({t["order_id"] for t in tasks})}}, {"_id": 0, "id": 1, "items": 1, "number": 1, "catalogue": 1}).to_list(500)}
+        {"id": {"$in": list({t["order_id"] for t in tasks})}}, {"_id": 0, "id": 1, "items": 1, "number": 1, "catalogue": 1, "entity_id": 1}).to_list(500)}
     whs = {w["id"]: w.get("name", "") async for w in db.warehouses.find({}, {"_id": 0, "id": 1, "name": 1})}
     owners = {r["id"]: r.get("owner_entity_id") or "" async for r in db.inventory_rolls.find(
         {"id": {"$in": [t["roll_id"] for t in tasks if t.get("roll_id")]}}, {"_id": 0, "id": 1, "owner_entity_id": 1})}
@@ -110,6 +110,7 @@ async def desk(scope: Dict[str, Any], entity_id: Optional[str] = None, limit: in
             "source_owner_entity_id": line.get("source_owner_entity_id", ""), "handoff": t.get("cutting_handoff"),
             "handoff_pending": t.get("cutting_handoff_pending"),   # FIX-3b (CUT-3) — menunggu transfer lintas gedung
             "roll_owner_entity_id": owners.get(t.get("roll_id")) or t.get("entity_id") or "",
+            "order_entity_id": o.get("entity_id", ""),   # Meja gelombang 3 (T3) — PT PESANAN (pratinjau dokumen), bukan PT pemilik roll
             "cut_at": t.get("cut_at") or line.get("cut_at") or "",
             "wait_minutes": _minutes_since(t.get("cut_at") or line.get("cut_at"),
                                            (t.get("cutting_handoff") or {}).get("received_at")) if q in ("to_receive", "ready") else None})

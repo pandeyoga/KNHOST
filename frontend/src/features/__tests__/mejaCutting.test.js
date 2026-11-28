@@ -118,14 +118,14 @@ const READY = { key: "ready", label: "Siap dikirim", rows: [
 const LATE = { ...DATA, queues: [DATA.queues[0], { ...DATA.queues[1], rows: [
   { ...DATA.queues[1].rows[0], wait_minutes: 300 }, { ...DATA.queues[1].rows[1], wait_minutes: 90 }] }, READY] };
 
-test("baris ready: tanpa jalur terima (pop-up rincian tanpa aksi & tanpa layar penuh)", async () => {
+test("baris ready: tanpa jalur terima (pop-up rincian tanpa aksi; layar penuh = pesanan sample, Meja gelombang 3 T3)", async () => {
   routeGet({ "/cutting/desk": LATE, "/cutting/locations": [{ id: "w1", name: "Gudang A" }] });
   await mount(<CuttingDesk canReceive />);
   expect(q("cutting-action-r1")).toBeNull();
   await klik("cutting-row-r1");
   expect(q("cutting-detail")).not.toBeNull();
   expect(q("cutting-detail-action")).toBeNull();
-  expect(q("cutting-detail-open-full")).toBeNull();
+  expect(q("cutting-detail-open-full")).not.toBeNull();   // Meja gelombang 3 (T3) — membuka pesanan sample baris itu
   expect(q("cutting-receive-submit")).toBeNull();
 });
 

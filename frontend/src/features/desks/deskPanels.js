@@ -26,6 +26,11 @@ export const DESK_DOC_OF = {
   vendor_bill: dari("vendor_bill", "ref_id"),                 // baris papan `vendor_bill`: ref_id = id tagihan
   purchase_order: dari("purchase_order", "ref_id"),
   sales_return: dari("sales_return", "ref_id"),
+  sample_order: dari("sample_order", "ref_id"),                  // Meja gelombang 3 (T3) — baris Meja Sample (`ref_type` sample_order)
+  // Meja Cutting (kartu sendiri; baris `wms_task`) — dokumen = pesanan sample baris itu.
+  "queue:awaiting_internal": dari("sample_order", "order_id"),
+  "queue:ready": dari("sample_order", "order_id"),
+  "queue:to_receive": dari("sample_order", "order_id"),
   special_order: dari("special_order", "ref_id"),
   internal_request: dari("internal_request", "ref_id"),
   // Papan kontrabon (`GET /api/home/finance`): `ref_id` = `r.id` baris papan = id kontrabon.

@@ -28,6 +28,8 @@ export const loadPurchaseOrder = loadBernomor("/purchase-orders", "po_number");
 export const loadArReceipt = loadDoc("/ar-receipts");
 export const loadContraBon = loadDoc("/contra-bons");
 export const loadSalesReturn = loadDoc("/sales-returns");
+// Meja gelombang 3 (T3) — pesanan sample: `GET /sample-orders/{id}` (izin `sample_order.view`; peran Sample tak perlu `order.view`).
+export const loadSampleOrder = loadDoc("/sample-orders");
 export const loadSpecialOrder = loadDoc("/special-orders");
 export const loadInternalRequest = loadDoc("/internal-requests");
 // Kas & Bank bagian 1 (Tugas 6) — Pindah Dana: dokumen + kas-kasnya + penilaian kontrol untuk pembuka.

@@ -145,7 +145,7 @@ def _rows(docs: List[Dict[str, Any]], action: str, kind: str) -> List[Dict[str, 
                         at=o.get("updated_at") or o.get("created_at") or "", entity_id=o.get("entity_id", ""),
                         badge=("persetujuan ulang" if o.get("sample_payment_status") == "reapproval_required" else o.get("status", "")),
                         action=action, action_kind=kind,
-                        extra={"sales_name": o.get("sales_name"), "fulfillment_method": o.get("fulfillment_method"), "items": len(items),
+                        extra={"status": o.get("status") or "", "sales_name": o.get("sales_name"), "fulfillment_method": o.get("fulfillment_method"), "items": len(items),
                                "sample_billing": o.get("sample_billing") or "", "grand_total": float(o.get("grand_total") or 0),
                                "paid_total": float(o.get("paid_total") or 0),
                                "sample_payment_status": o.get("sample_payment_status") or "",
@@ -279,3 +279,13 @@ async def cancel_sample(order_id: str, payload: NoteIn, request: Request) -> Dic
 def _days_ago(n: int) -> str:
     from datetime import datetime, timedelta, timezone
     return (datetime.now(timezone.utc) - timedelta(days=n)).isoformat()
+
+
+# Meja gelombang 3 · T3 — baca SATU pesanan sample (pratinjau meja & aside). Sengaja di PALING AKHIR: rute statis
+# (`/limits`, `/kinds`, `/desk`, `/stats/summary`, `/catalogue/*`) harus didaftarkan lebih dulu agar tidak tertelan `{order_id}`.
+@router.get("/sample-orders/{order_id}")
+async def get_sample_order(order_id: str, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "sample_order", "view")
+    order = await _load(order_id, request)            # 404 · 400 bukan sample · penjaga PT aktif
+    sales_ownership.assert_may_open(order, actor)     # pagar pemilik yang sama dengan GET /sales-orders/{id}
+    return strip_cost_fields([norm_backorder(order)], actor.get("role"))[0]
