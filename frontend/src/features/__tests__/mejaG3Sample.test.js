@@ -4,7 +4,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import SampleAdminDesk from "../samples/SampleAdminDesk";
 import SampleOrdersView from "../samples/SampleOrdersView";
-import CuttingDesk from "../samples/CuttingDesk";
+import CuttingDesk, { toCuttingQueues } from "../samples/CuttingDesk";
 import { DOC_PREVIEWS, canPreview } from "../documents/preview/docPreviewRegistry";
 import { docOfRow } from "../desks/deskPanels";
 
@@ -73,8 +73,14 @@ test("registri: sample_order = izin sample_order.view; baris Meja Sample & Cutti
   expect(DOC_PREVIEWS.sample_order.full(SOS)).toMatchObject({ view: "sample-orders", focus_type: "sample_order", focus_id: "sos1", number: "SOS-1" });
   expect(docOfRow({ ref_type: "sample_order", ref_id: "sos1" }, { id: "bayar_sampel" })).toEqual({ docType: "sample_order", docId: "sos1" });
   for (const id of ["awaiting_internal", "to_receive", "ready"]) {
-    expect(docOfRow({ ref_type: "wms_task", ref_id: "t1", order_id: "o1" }, { id })).toEqual({ docType: "sample_order", docId: "o1" });
+    expect(docOfRow({ ref_type: "wms_task", ref_id: "t1", order_id: "o1", _queue: `cutting_${id}` }, { id }))
+      .toEqual({ docType: "sample_order", docId: "o1" });
+    // Perbaikan akhir G3 (M7) — antrean meja lain yang kebetulan bernama sama tidak ikut dipetakan ke pesanan sample.
+    expect(docOfRow({ ref_type: "wms_task", ref_id: "t1", order_id: "o1" }, { id })).toBeNull();
   }
+  const baris = toCuttingQueues({ queues: [{ key: "ready", label: "Siap", rows: [{ task_id: "t1", order_id: "o1" }] }] })[0].rows[0];
+  expect(baris._queue).toBe("cutting_ready");
+  expect(docOfRow(baris, { id: "ready" })).toEqual({ docType: "sample_order", docId: "o1" });
 });
 
 test("pratinjau sample_order memakai /sample-orders/{id} (bukan /sales-orders)", async () => {

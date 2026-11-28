@@ -42,7 +42,24 @@ export const KIND_META = {
  * pemegang IZIN, bukan peran tertentu (02_STANDAR Z2) — teksnya berbasis izin. */
 export const butuhLabel = (it) => (it?.role ? roleLabel(it.role) : (it?.needs || roleLabel("manager")));
 
-const SO_KIND_BY_TYPE = { nilai: "so_nilai", kredit: "so_kredit", special_price: "so_special_price" };
+/** Tipe entri langkah SO (`pending_approvals[].type`) → kunci `KIND_META`; dipakai juga dialog meja (`roleDeskActions`). */
+export const SO_KIND_BY_TYPE = { nilai: "so_nilai", kredit: "so_kredit", special_price: "so_special_price" };
+
+/**
+ * Jenis keputusan → izin yang membolehkan tombol keputusan tampil (server tetap penjaga akhir). Satu peta untuk
+ * `ApprovalDecisionModal` (diekspor ulang di sana) dan meja (`desks/roleDeskActions.js`) — di modul data ini agar modul
+ * murni tidak bergantung pada komponen dialog.
+ */
+export const CAN_DECIDE = {
+  so: ["order", "approve"],
+  po: ["purchase_order", "approve"],
+  price: ["price_approval", "approve"],
+  sales_return: ["sales_return", "approve"],
+  purchase_return: ["purchase_return", "approve"],
+  cycle: ["inventory", "approve_count"],
+  amendment: ["finance_amendment", "approve"],
+  credit: ["customer", "update"],
+};
 const arr = (d) => (Array.isArray(d) ? d : (Array.isArray(d?.items) ? d.items : []));
 const byAt = (a, b) => new Date(a.at || 0) - new Date(b.at || 0);
 

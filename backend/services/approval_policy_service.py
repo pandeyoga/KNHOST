@@ -14,7 +14,9 @@ Sumber baris untuk (jenis, PT):
 
 Fungsi ini TIDAK memeriksa "pembuat ≠ penyetuju" maupun jumlah orang (`services/dual_control.py`, KF-T6).
 """
+import contextvars
 import math
+from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
@@ -301,10 +303,38 @@ def _sort_key(r: Dict[str, Any]) -> tuple:
     return (int(r.get("level") or 1), int(r.get("sort") or 0), _bounds(r)[0])
 
 
+#: Meja gelombang 3 · perbaikan akhir (M5) — singgahan `rows_for` per (jenis, PT) selama SATU pembacaan berulang
+#: (mis. baris `so_acc` Meja Saya: tiap SO × langkah menunggu memanggil `required_levels` + `can_decide`). Hanya aktif
+#: di dalam `singgah_kebijakan()`; di luar itu setiap panggilan membaca tabel (tulis kebijakan tidak pernah tersinggah).
+_SINGGAH: contextvars.ContextVar[Optional[Dict[Tuple[str, str], Dict[str, Any]]]] = contextvars.ContextVar(
+    "approval_policy_singgah", default=None)
+
+
+@contextmanager
+def singgah_kebijakan():
+    """Blok baca-saja: `rows_for` (dan `required_levels`/`can_decide` yang memakainya) membaca tabel sekali per
+    (jenis, PT). Hasil yang disinggahkan jangan diubah pemanggil."""
+    token = _SINGGAH.set({})
+    try:
+        yield
+    finally:
+        _SINGGAH.reset(token)
+
+
 async def rows_for(doc_kind: str, entity_id: Optional[str]) -> Dict[str, Any]:
     """Baris yang BERLAKU untuk (jenis, PT): `{source, rows, group_rows}` (urut jenjang, `sort`, batas bawah)."""
     kind(doc_kind)
     ent = entity_id if entity_id and entity_id != "all" else "all"
+    memo = _SINGGAH.get()
+    if memo is not None and (doc_kind, ent) in memo:
+        return memo[(doc_kind, ent)]
+    res = await _rows_for_db(doc_kind, ent)
+    if memo is not None:
+        memo[(doc_kind, ent)] = res
+    return res
+
+
+async def _rows_for_db(doc_kind: str, ent: str) -> Dict[str, Any]:
     found = await db[COLL].find({"doc_kind": doc_kind, "active": True,
                                  "entity_id": {"$in": list({ent, "all"})}}, {"_id": 0}).to_list(500)
     pt = sorted([r for r in found if r.get("entity_id") == ent and ent != "all"], key=_sort_key)

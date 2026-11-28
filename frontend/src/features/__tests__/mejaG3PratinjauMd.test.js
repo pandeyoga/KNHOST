@@ -72,10 +72,22 @@ test("md_sample berstatus sku_pending dari baris meja juga berlabel Menunggu SKU
   expect(teks(q("doc-preview-status"))).toBe("Menunggu SKU");
 });
 
-test("md_sample status biasa memakai label Indonesia, bukan kode", async () => {
+test("md_sample status biasa memakai label layar R&D (bukan kode, bukan nama kedua)", async () => {
+  // Perbaikan akhir G3 (M8) — nama sama dengan layar R&D (`SAMPLE_STATUS_META`), `docStatus` hanya cadangan.
   mockGet.mockResolvedValue({ data: { ...SMP, status: "assessed", decision: {}, spec: null } });
   await preview("md_sample", "smp1", { rnd: ["view"] });
-  expect(teks(q("doc-preview-status"))).toBe("Sudah dinilai");
+  expect(teks(q("doc-preview-status"))).toBe("Ada yang ACC");
+});
+
+test("md_sample diputuskan = 'Pemenang dipilih'; uji ulang lulus = label uji ulang layar R&D", async () => {
+  mockGet.mockResolvedValue({ data: { ...SMP, decision: { result: "acc" }, spec: null } });
+  await preview("md_sample", "smp1", { rnd: ["view"] });
+  expect(teks(q("doc-preview-status"))).toBe("Pemenang dipilih");
+  for (const r of roots) await act(async () => r.unmount());
+  roots = []; document.body.innerHTML = "";
+  mockGet.mockResolvedValue({ data: { ...SMP, purpose: "revalidation", decision: { result: "pass" }, spec: null } });
+  await preview("md_sample", "smp1", { rnd: ["view"] });
+  expect(teks(q("doc-preview-status"))).toBe("Lulus uji ulang");
 });
 
 test("PR menampilkan baris dan status persetujuan", async () => {

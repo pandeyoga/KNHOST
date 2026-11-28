@@ -106,6 +106,21 @@ test("sample R&D membuka SampleDetailPanel di DetailModal", async () => {
   expect(dialogs()).toBe(1);
 });
 
+test("M3 — tautan sample saudara (labdip multi-warna) di meja membuka sample itu di dialog yang sama", async () => {
+  const batch = { color_batch_id: "cb1", color_batch_size: 2 };
+  routeGet({ ...PETA_MD, "/rnd/samples/sm1": { ...SAMPLE, ...batch, color_batch_index: 1 },
+    "/rnd/samples/sm3": { ...SAMPLE, id: "sm3", number: "SMP-3", ...batch, color_batch_index: 2 },
+    "/rnd/samples": { items: [{ id: "sm1", number: "SMP-1", color_batch_index: 1, status: "assessed" },
+      { id: "sm3", number: "SMP-3", color_batch_index: 2, status: "sent" }] } });
+  await mount(<RoleDesk desk="md" currentUser={MDU} onOpenDocument={() => {}} />);
+  await klik("md-desk-action-sm1"); await tunggu();
+  expect(q("sample-batch-sm3")).not.toBeNull();
+  await klik("sample-batch-sm3"); await tunggu();
+  expect(mockGet).toHaveBeenCalledWith("/api/rnd/samples/sm3");
+  expect(q("desk-sample-modal")).not.toBeNull();
+  expect(dialogs()).toBe(1);
+});
+
 test("sample sku_pending → pindah layar", async () => {
   routeGet(PETA_MD);
   const open = jest.fn();

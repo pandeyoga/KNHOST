@@ -35,6 +35,9 @@ export function toCuttingQueues(data, { canReceive = false, entities = [] } = {}
       const level = !th || m == null || done ? "" : m >= th.late_minutes ? "terlambat" : m >= th.warn_minutes ? "warning" : "";
       const canAct = q.key === "to_receive" && canReceive;
       return {
+      // `_queue` berawalan unik: kunci registri pratinjau `queue:cutting_*` (`desks/deskPanels.js`) tidak bentrok dengan
+      // antrean meja lain yang kebetulan bernama `ready`/`to_receive`.
+      _queue: `cutting_${q.key}`,
       ref_type: "wms_task", ref_id: r.task_id, row_key: r.task_id, number: r.order_number, title: r.customer_name || "—",
       subtitle: [
         [r.product_name, r.sku].filter(Boolean).join(" · "),

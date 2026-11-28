@@ -102,13 +102,13 @@ async def _find(coll: str, q: Dict[str, Any], limit: int = 100) -> List[Dict[str
     return await db[coll].find(q, {"_id": 0}).sort("updated_at", -1).limit(limit).to_list(limit)
 
 
-async def _so_approval_id(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> str:
-    """Meja gelombang 3 · Tugas 4 — id langkah `pending_approvals` yang MENUNGGU dan BISA DIPUTUSKAN pelaku ini ("" bila
+async def _so_langkah_aktor(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Meja gelombang 3 · Tugas 4 — entri `pending_approvals` yang MENUNGGU dan BISA DIPUTUSKAN pelaku ini (None bila
     tidak ada). Aturannya tidak ditulis ulang di sini: sama dengan pintu keputusan Pusat Persetujuan
     `POST /sales-orders/{id}/approvals/{aid}/decide` (`routers/so_approvals.py` `decide_approval`) — jenis entri
     `so_entry_kind` + Aturan Persetujuan `approval_policy_service.can_decide` (termasuk izin `order.approve`)."""
     if not actor:
-        return ""
+        return None
     from routers.so_approvals import so_entry_kind
     from services import approval_policy_service as aps
     for entry in order.get("pending_approvals") or []:
@@ -116,17 +116,24 @@ async def _so_approval_id(order: Dict[str, Any], actor: Optional[Dict[str, Any]]
             continue
         kind, amount = await so_entry_kind(order, entry)
         if (await aps.can_decide(kind, order.get("entity_id"), amount, actor, action="approve"))["allowed"]:
-            return entry["id"]
-    return ""
+            return entry
+    return None
 
 
 async def _so_acc_rows(docs: List[Dict[str, Any]], actor: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Baris `so_acc`; `approval_id` hanya ditulis bila ada langkah milik pelaku (layar: tanpa id = navigasi lama)."""
+    """Baris `so_acc`; `approval_id` hanya ditulis bila ada langkah milik pelaku (layar: tanpa id = navigasi lama).
+
+    Perbaikan akhir G3 — I1: `approval_type` = tipe entri langkah yang SAMA (`nilai`/`kredit`/`special_price`), agar
+    dialog meja menyebut jenis langkahnya seperti Pusat Persetujuan ("SO · Kredit"). M5: kebijakan dibaca sekali per
+    (jenis, PT) untuk seluruh baris (`approval_policy_service.singgah_kebijakan`), bukan per SO × langkah."""
+    from services import approval_policy_service as aps
     rows = _so_rows(docs, "Putuskan")
-    for row, order in zip(rows, docs):
-        aid = await _so_approval_id(order, actor)
-        if aid:
-            row["approval_id"] = aid
+    with aps.singgah_kebijakan():
+        for row, order in zip(rows, docs):
+            entry = await _so_langkah_aktor(order, actor)
+            if entry:
+                row["approval_id"] = entry["id"]
+                row["approval_type"] = str(entry.get("type") or "")
     return rows
 
 
