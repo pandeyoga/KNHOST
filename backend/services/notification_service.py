@@ -550,35 +550,42 @@ LPJ_TENGGAT_JENIS = ("h-1", "lewat")
 async def notify_lpj_tenggat(pd: Dict[str, Any], jenis: str, *,
                              tenggat: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """KB-4 T2 (§5.2) — SATU penyusun `lpj_uang_muka_tenggat`: LPJ PD cair jatuh tempo besok (`h-1`) atau sudah lewat
-    (`lewat`) → PEMBUAT PD (satu orang; pemegang karyawan belum tentu pengguna), kalimat menyebut nama pemegang. Sekali
-    per PD per jenis (`dedupe_scope="ever"`). `tenggat` = hasil `cash_advance_service.tenggat` (dihitung bila kosong)."""
+    (`lewat`) → PEMBUAT PD, dan (gelombang akhir M14) akun login pemegang bila pemegangnya karyawan yang tertaut akun
+    (kunci kanonik: potret `user_id` atau master HR sekarang) — satu pesan per orang, tanpa ganda bila pembuat = pemegang.
+    Kalimat menyebut nama pemegang ("uang muka Anda" untuk pemegangnya sendiri). Sekali per PD per jenis per orang
+    (`dedupe_scope="ever"`). `tenggat` = hasil `cash_advance_service.tenggat` (dihitung bila kosong)."""
     if jenis not in LPJ_TENGGAT_JENIS:
         raise ValueError(f"Jenis pengingat tenggat LPJ tidak dikenal: {jenis!r}")
-    uid = (pd or {}).get("created_by_id") or ""
-    if not uid:
-        return []
     from services import cash_advance_service as cas
     from services.book_date import tanggal_panjang
+    uid = (pd or {}).get("created_by_id") or ""
+    kunci = await cas.kunci_kanonik(pd or {})
+    orang = kunci[2:] if kunci.startswith("u:") else ""
+    penerima = list(dict.fromkeys(x for x in (uid, orang) if x))
+    if not penerima:
+        return []
     t = tenggat or await cas.tenggat(pd) or {}
     if not t.get("jatuh_tempo"):
         return []
     nomor = pd.get("number") or pd.get("id") or ""
     p = cas.pemegang(pd)
-    orang = p["id"] if p["jenis"] == "pengguna" else p.get("user_id") or ""
-    # Putaran 1 (M4) — pemegang = penerima (pembuat memegang sendiri) → "uang muka Anda", bukan namanya sendiri.
-    siapa = "Anda" if orang and orang == uid else f"yang dipegang {p['nama'] or 'pemegangnya'}"
-    awal = f"LPJ {nomor} ({_rupiah_aman(pd.get('total_amount'))}) untuk uang muka {siapa}"
-    if jenis == "h-1":
-        title = f"LPJ uang muka jatuh tempo besok — {nomor}"
-        body = f"{awal} jatuh tempo besok, {tanggal_panjang(t['jatuh_tempo'])}. Ajukan LPJ-nya di Kas Kecil."
-    else:
-        title = f"LPJ uang muka lewat tenggat — {nomor}"
-        body = (f"{awal} lewat tenggat {int(t.get('hari_lewat') or 0)} hari (jatuh tempo "
-                f"{tanggal_panjang(t['jatuh_tempo'])}). Ajukan LPJ-nya segera di Kas Kecil.")
-    return await create_addressed(
-        also_users=(uid,), notif_type=LPJ_TENGGAT_TYPE, ref=f"{pd.get('id', '')}:{jenis}", dedupe_scope="ever",
-        title=title, body=body[:400], severity="info" if jenis == "h-1" else "warning", link=LPJ_TENGGAT_LINK,
-        entity_id=pd.get("entity_id") or None)
+    out: List[Dict[str, Any]] = []
+    for kepada in penerima:
+        # Putaran 1 (M4) — pemegang = penerima → "uang muka Anda", bukan namanya sendiri.
+        siapa = "Anda" if orang and orang == kepada else f"yang dipegang {p['nama'] or 'pemegangnya'}"
+        awal = f"LPJ {nomor} ({_rupiah_aman(pd.get('total_amount'))}) untuk uang muka {siapa}"
+        if jenis == "h-1":
+            title = f"LPJ uang muka jatuh tempo besok — {nomor}"
+            body = f"{awal} jatuh tempo besok, {tanggal_panjang(t['jatuh_tempo'])}. Ajukan LPJ-nya di Kas Kecil."
+        else:
+            title = f"LPJ uang muka lewat tenggat — {nomor}"
+            body = (f"{awal} lewat tenggat {int(t.get('hari_lewat') or 0)} hari (jatuh tempo "
+                    f"{tanggal_panjang(t['jatuh_tempo'])}). Ajukan LPJ-nya segera di Kas Kecil.")
+        out += await create_addressed(
+            also_users=(kepada,), notif_type=LPJ_TENGGAT_TYPE, ref=f"{pd.get('id', '')}:{jenis}", dedupe_scope="ever",
+            title=title, body=body[:400], severity="info" if jenis == "h-1" else "warning", link=LPJ_TENGGAT_LINK,
+            entity_id=pd.get("entity_id") or None)
+    return out
 
 
 #: Jenis notifikasi "PO custom menunggu keputusan". Hanya SATU fungsi di seluruh

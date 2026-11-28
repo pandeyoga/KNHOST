@@ -653,8 +653,11 @@ async def _retry_pindah_saldo_kas(doc: Dict[str, Any], actor: Dict[str, Any]) ->
 
 
 async def _retry_pindah_uang_muka_pemasok(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    """Kas & Bank 4 (Tugas 3) — jurnal susulan pindah saldo uang muka pemasok gagal sesudah PT pindah: persetujuan yang
-    terhenti diteruskan (jurnal idempoten per usulan, lalu status `disetujui`)."""
+    """Kas & Bank 4 (Tugas 3) — persetujuan pindah saldo uang muka pemasok yang berhenti SESUDAH jurnal reklas terbit
+    (usulan `memproses`, `susulan_gl_status: failed`): langkah reklas melempar sesudah jurnalnya terbit, penanda PT gagal
+    dinyalakan, atau jurnal susulan gagal. Diteruskan lewat `lanjutkan`: reklas idempoten per usulan (dilewati bila PT
+    sudah pindah), penanda, susulan dari keadaan saat diulang (bertanggal buku hari itu), lalu status `disetujui`. Masih
+    gagal → melempar (panel: 409)."""
     from services.supplier_advance_cutover_service import lanjutkan
     await lanjutkan(doc["id"], actor)
 

@@ -1,7 +1,8 @@
 """Kas & Bank 4 Tugas 4a — bagian server layar Form PD (C7): butir tutup buku **"Uang muka cocok"** (`uang_muka_cocok`,
 Tugas 3) juga menghitung **PD lewat tenggat LPJ** memakai pembaca tenggat Tugas 2 (`cash_advance_service.jatuh_tempo_lpj`
 — tenggat dipotret saat cair; LPJ diajukan = terpenuhi). Jumlahnya ditulis di rincian butir; butir tetap peringatan
-(tidak pernah menahan tutup buku). `value` tetap jumlah akun berselisih (kontrak Tugas 3).
+(tidak pernah menahan tutup buku). Gelombang akhir (tinjauan akhir M9): `value` = jumlah masalah (akun berselisih + PD
+lewat tenggat; rinciannya `rincian.masalah`), jadi butir yang memperingatkan karena PD lewat tenggat tidak bernilai 0.
 
 Rancangan: `docs/superpowers/specs/2026-11-28-kas-bank-4-uang-muka-design.md` §5.5 ("selisih akun vs daftar per PT, dan
 jumlah PD lewat tenggat"), §5.2.
@@ -11,7 +12,7 @@ Persiapan (FIXTURE, pola `test_KB4_3_pindah_uang_muka_pemasok`): PT uji + rekeni
 LPJ diajukan disisipkan langsung.
 
 Hitung tangan: PD 1 (500.000) jatuh tempo hari ini − 3 → lewat 3 hari; PD 2 (200.000) jatuh tempo hari ini + 2 → aman;
-1-1400 = 700.000 = daftar 700.000 → `value` 0. PD lewat di PT lain tidak dihitung.
+1-1400 = 700.000 = daftar 700.000 → 0 akun berselisih, 1 PD lewat → `value` 1. PD lewat di PT lain tidak dihitung.
 """
 from __future__ import annotations
 
@@ -58,8 +59,10 @@ async def test_KB4_4a_U1_butir_tutup_buku_menghitung_pd_lewat_tenggat(db):
     await db.cash_advances.update_one({"id": "ca_kb44a_2"}, {"$set": {"lpj_jatuh_tempo": _tgl(2)}})
     await db.cash_advances.update_one({"id": "ca_kb44b_1"}, {"$set": {"lpj_jatuh_tempo": _tgl(-1)}})
     it = await _butir(a)
-    assert (it["status"], it["value"]) == ("warning", 0), it   # value = jumlah akun berselisih (tetap 0)
+    assert (it["status"], it["value"]) == ("warning", 1), it   # value = jumlah masalah (0 akun + 1 PD lewat)
     assert it["rincian"]["pd_lewat_tenggat"] == {"jumlah": 1, "nomor": ["CA-KB44A-1"]}, it
+    assert it["rincian"]["masalah"] == {"akun_berselisih": 0, "pd_lewat_tenggat": 1}, it
+    assert it["detail"].startswith("Perlu dilihat: 1 PD lewat tenggat LPJ."), it   # bukan "0 akun berselisih"
     assert "1 PD lewat tenggat LPJ: CA-KB44A-1" in it["detail"], it
     assert "selisih Rp 0" in it["detail"], it                   # baris akun Tugas 3 tetap tertulis
     assert (await _butir(b))["rincian"]["pd_lewat_tenggat"] == {"jumlah": 1, "nomor": ["CA-KB44B-1"]}
@@ -72,11 +75,13 @@ async def test_KB4_4a_U1_butir_tutup_buku_menghitung_pd_lewat_tenggat(db):
     assert (it["status"], it["value"]) == ("ok", 0), it
     assert it["rincian"]["pd_lewat_tenggat"]["jumlah"] == 0, it
 
-    # Selisih akun DAN PD lewat: keduanya tertulis; value = 1 akun berselisih.
+    # Selisih akun DAN PD lewat: keduanya tertulis; value = 2 masalah (1 akun berselisih + 1 PD lewat).
     await db.cash_advances.update_one({"id": "ca_kb44a_2"}, {"$set": {"lpj_jatuh_tempo": _tgl(-5)}})
     await jurnal(a, HARI_INI, [("1-1400", 60_000, 0), ("1-1100", 0, 60_000)], "sewa dibayar dimuka", "kb44a_prepaid")
     it = await _butir(a)
-    assert (it["status"], it["value"]) == ("warning", 1), it
+    assert (it["status"], it["value"]) == ("warning", 2), it
+    assert it["rincian"]["masalah"] == {"akun_berselisih": 1, "pd_lewat_tenggat": 1}, it
+    assert it["detail"].startswith("Perlu dilihat: 1 akun berselisih dan 1 PD lewat tenggat LPJ."), it
     assert "selisih Rp 60.000" in it["detail"] and "1 PD lewat tenggat LPJ: CA-KB44A-2" in it["detail"], it
 
 
