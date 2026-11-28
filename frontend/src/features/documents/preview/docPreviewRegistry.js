@@ -13,11 +13,11 @@
  *   · `full(doc)` — tautan navigasi untuk "Buka layar penuh" (`null` = tombol tidak ditampilkan).
  */
 import { can } from "../../../config/roles";
-import { ROW_TARGET } from "../../sales_admin/workDeskApi";
+import { ROLE_DESK_TARGET, ROW_TARGET } from "../../sales_admin/workDeskApi";
 import {
   loadDoc, loadSalesOrder, loadVendorBill, loadPurchaseOrder, loadArReceipt, loadContraBon,
   loadSalesReturn, loadSpecialOrder, loadInternalRequest, loadFundTransfer, loadCashOutRequest,
-  loadCashCount,
+  loadCashCount, loadDesignRequest, loadMakloonOrder, loadPurchaseRequisition, loadRndSample,
 } from "./docLoaders";
 import SalesOrderPreview from "./bodies/SalesOrderPreview";
 import VendorBillPreview from "./bodies/VendorBillPreview";
@@ -30,6 +30,10 @@ import InternalRequestPreview from "./bodies/InternalRequestPreview";
 import FundTransferPreview from "./bodies/FundTransferPreview";
 import CashOutRequestPreview from "./bodies/CashOutRequestPreview";
 import CashCountPreview from "./bodies/CashCountPreview";
+import DesignRequestPreview from "./bodies/DesignRequestPreview";
+import MakloonOrderPreview from "./bodies/MakloonOrderPreview";
+import PurchaseRequisitionPreview from "./bodies/PurchaseRequisitionPreview";
+import RndSamplePreview from "./bodies/RndSamplePreview";
 
 // Pemuat tinggal di `docLoaders.js` (bebas siklus); `loadDoc` tetap diekspor dari sini untuk pemakai lama.
 export { loadDoc };
@@ -134,6 +138,37 @@ export const DOC_PREVIEWS = {
     full: (doc) => ({ view: "cash-counts", nav_id: "cash-bank", preset: doc.status === "menunggu_persetujuan"
       ? { status: "menunggu_persetujuan", sorot: doc.id }
       : { status: "", account_id: doc.account_id || "", sorot: doc.id } }),
+  },
+  // Meja gelombang 3 · Tugas 2 — Meja MD. Layar penuh = tujuan baris Meja MD (`ROLE_DESK_TARGET`, sama dengan baris meja).
+  design_request: {
+    label: "Permintaan desain",
+    perm: ["design_request", "view"],
+    load: loadDesignRequest,
+    Body: DesignRequestPreview,
+    full: (doc) => ({ ...ROLE_DESK_TARGET.design_request, focus_id: doc.id, number: doc.number }),
+  },
+  // Rute `GET /rnd/samples/{id}` memeriksa izin `rnd.view`.
+  md_sample: {
+    label: "Sample R&D",
+    perm: ["rnd", "view"],
+    load: loadRndSample,
+    Body: RndSamplePreview,
+    full: (doc) => ({ ...ROLE_DESK_TARGET.md_sample, focus_id: doc.id, number: doc.number }),
+  },
+  purchase_requisition: {
+    label: "Permintaan pembelian",
+    perm: ["purchase_requisition", "view"],
+    load: loadPurchaseRequisition,
+    Body: PurchaseRequisitionPreview,
+    full: (doc) => ({ ...ROLE_DESK_TARGET.purchase_requisition, focus_id: doc.id, number: doc.number }),
+  },
+  // Nomor SPK = `mko_number` (`loadMakloonOrder` juga mengisi `number`); antrean `makloon_faktur` memakai ref_type yang sama.
+  makloon_order: {
+    label: "SPK makloon",
+    perm: ["makloon_order", "view"],
+    load: loadMakloonOrder,
+    Body: MakloonOrderPreview,
+    full: (doc) => ({ ...ROLE_DESK_TARGET.makloon_order, focus_id: doc.id, number: doc.mko_number || doc.number }),
   },
 };
 

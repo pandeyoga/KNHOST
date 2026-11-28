@@ -32,6 +32,11 @@ export const DESK_DOC_OF = {
   contra_bon_verify: dari("contra_bon", "ref_id"),
   contra_bon_approve: dari("contra_bon", "ref_id"),
   contra_bon_dispute: dari("contra_bon", "ref_id"),
+  // Meja gelombang 3 · Tugas 2 — Meja MD (antrean `makloon_faktur` ber-ref_type `makloon_order`, ref_id = id MKO).
+  design_request: dari("design_request", "ref_id"),
+  makloon_order: dari("makloon_order", "ref_id"),
+  md_sample: dari("md_sample", "ref_id"),
+  purchase_requisition: dari("purchase_requisition", "ref_id"),
 };
 
 /** Panel kunci terpetakan: menentukan dokumen dari `DESK_DOC_OF`, lalu menyerahkannya ke `DeskDocPanel`. */

@@ -36,3 +36,8 @@ export const loadFundTransfer = loadDoc("/fund-transfers");
 export const loadCashOutRequest = loadDoc("/cash-out-requests");
 // Kas & Bank bagian 3 (Tugas 4b) — opname kas: opname + kas penyesuaian + penilaian kontrol pembuka.
 export const loadCashCount = loadDoc("/cash-counts");
+// Meja gelombang 3 · Tugas 2 — Meja MD (urut abjad): permintaan desain, SPK makloon, sample R&D, PR.
+export const loadDesignRequest = loadDoc("/design-requests");
+export const loadMakloonOrder = loadBernomor("/makloon-orders", "mko_number");
+export const loadRndSample = loadDoc("/rnd/samples");
+export const loadPurchaseRequisition = loadDoc("/purchase-requisitions");
