@@ -9,8 +9,13 @@
  *
  * Wewenang tetap milik SERVER: tombol hanya tampil bila matriks izin peran ini
  * memuat aksinya, dan endpoint tujuan tetap memeriksa sendiri (SoD, ambang, status).
+ *
+ * Meja gelombang 3 (Tugas 4) — cangkangnya `DetailModal` (Esc, klik latar, kunci gulir, `role="dialog"` di satu
+ * tempat; dulu lapisan buatan sendiri). Dipakai juga dari Meja Saya & Meja Gudang (`desks/roleDeskActions.js`):
+ * `onDecideFailed(e)` (opsional) dipanggil sesudah keputusan ditolak server — meja memuat ulang antreannya.
  */
 import { useEffect, useState } from "react";
+import DetailModal from "../../components/DetailModal";
 import ErrorNotice from "../../components/ErrorNotice";
 import axios, { API } from "../../services/apiClient";
 import { ArrowRight, Check, Clock, ExternalLink, Loader2, X } from "lucide-react";
@@ -19,13 +24,11 @@ import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
 import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
-import { overlayDismiss } from "@/utils/overlayDismiss";
-import { useEscapeClose } from "@/utils/escapeLayers";
 
 const fmtN = (v) => new Intl.NumberFormat("id-ID").format(Number(v || 0));
 
-// jenis → izin yang membolehkan tombol keputusan tampil (server tetap penjaga akhir)
-const CAN_DECIDE = {
+// jenis → izin yang membolehkan tombol keputusan tampil (server tetap penjaga akhir); meja memakai peta yang sama
+export const CAN_DECIDE = {
   so: ["order", "approve"],
   po: ["purchase_order", "approve"],
   price: ["price_approval", "approve"],
@@ -277,13 +280,12 @@ function DetailBody({ item, doc }) {
   return null;
 }
 
-export default function ApprovalDecisionModal({ item, currentUser, onClose, onOpenFull, onDecided, meta, queuePos = null, queueTotal = 0 }) {
+export default function ApprovalDecisionModal({ item, currentUser, onClose, onOpenFull, onDecided, onDecideFailed, meta, queuePos = null, queueTotal = 0 }) {
   const [doc, setDoc] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
-  useEscapeClose(true, onClose);
 
   const k = kindOf(item);
   const allowed = can(currentUser?.permissions, ...(CAN_DECIDE[k] || ["", ""]));
@@ -312,15 +314,13 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
     } catch (e) {
       setErr(apiErrorText(e, "Gagal menyimpan keputusan."));
       setBusy("");
+      onDecideFailed?.(e);
     }
   }
 
   return (
-    <div className="modal-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center"
-      data-testid="decision-modal-overlay" {...overlayDismiss(onClose)}>
-      <div role="dialog" aria-modal="true" data-testid="decision-modal"
-        className="my-auto w-full max-w-2xl rounded-xl bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}>
+    <DetailModal size="md" testId="decision-modal" label={`Keputusan ${item.title}`} onClose={onClose}>
+      <div className="rounded-xl bg-white shadow-2xl">
 
         {/* KEPALA */}
         <div className="flex items-start justify-between gap-3 rounded-t-xl border-b border-[#EFF0F2] px-4 py-3">
@@ -340,8 +340,11 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
               </h3>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[#6B6B73]">
                 <span className="truncate">{item.subtitle}</span>
-                <span className="inline-flex items-center gap-1"><Clock size={10} />
-                  diajukan {actorLabel(item.requester)} · butuh <b>{roleLabel(item.role || "manager")}</b></span>
+                {/* Item dari baris meja tidak membawa pengaju & peran pemutus — jangan tulis "butuh Manajer" tebakan. */}
+                {(item.requester || item.role) && (
+                  <span className="inline-flex items-center gap-1" data-testid="decision-modal-requested"><Clock size={10} />
+                    diajukan {actorLabel(item.requester)} · butuh <b>{roleLabel(item.role || "manager")}</b></span>
+                )}
               </p>
             </div>
           </div>
@@ -428,6 +431,6 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
           )}
         </div>
       </div>
-    </div>
+    </DetailModal>
   );
 }

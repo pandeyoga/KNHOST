@@ -8,6 +8,9 @@
  * penjelasan meja & "Bukan wewenang meja ini"), tab Antrean (kartu ukuran tetap, berisi paling mendesak dulu) | Pantau
  * (Pelacak SO bila berizin `order.view`; Meja Gudang + kartu retur internal). Kartu angka & kotak "Paling lama
  * menunggu" dihapus — urutan kartu sudah menaruh antrean tertua di depan.
+ *
+ * Meja gelombang 3 — aksi di tempat ditukar menurut izin di SATU sumber (`roleDeskActions.js`); `onAction` di sini
+ * memilih penangannya per `action_kind` (satu switch).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Inbox } from "lucide-react";
@@ -16,9 +19,11 @@ import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
 import { apiErrorText } from "../../utils/apiError";
 import { toast } from "@/hooks/use-toast";
+import { rememberDocEntities } from "../../services/docEntityRegistry";
+import ApprovalDecisionModal from "../approvals/ApprovalDecisionModal";
 import InspectionFormModal from "../inspections/InspectionFormModal";
 import { inspectionsMeta } from "../inspections/inspectionsApi";
-import DeskQueueCard, { DeskQueueCardSkeleton, inPlaceOf } from "../sales_admin/DeskQueueCard";
+import DeskQueueCard, { DeskQueueCardSkeleton } from "../sales_admin/DeskQueueCard";
 import SoTrackerCard from "../sales_admin/SoTrackerCard";
 import ReturnDeskSummaryCard, { returnSummaryHasContent, useReturnDeskSummary } from "../home/ReturnDeskSummaryCard";
 import { orderDeskQueues, splitPantau } from "../sales_admin/deskQueueOrder";
@@ -30,6 +35,7 @@ import { openLogistics } from "../logistics/logisticsDeepLink";
 import DeskFrame, { DESK_GRID_CLASS } from "./DeskFrame";
 import { markDeskReturn } from "./deskSession";
 import { permsOf } from "./deskPerms";
+import { approvalItemOf, approvalMetaOf, inPlaceRoleDesk, roleDeskQueues } from "./roleDeskActions";
 
 const DESKS = {
   md: {
@@ -47,7 +53,7 @@ const DESKS = {
   },
 };
 
-// MD · Gudang · Meja Saya: aksi pindah layar (pop-up rincian dulu), kecuali "Buat SPK QC" di Meja Gudang (di tempat).
+// MD · Gudang · Meja Saya: aksi pindah layar (pop-up rincian dulu), kecuali yang ditukar `roleDeskActions` (di tempat).
 
 export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "all", onOpenDocument }) {
   const cfg = DESKS[desk] || DESKS.md;
@@ -60,6 +66,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const [spk, setSpk] = useState(null);   // { row, meta } — pembuatan SPK QC dari baris "Pesanan minta QC"
+  const [decide, setDecide] = useState(null);   // { item, row, queue } — keputusan persetujuan di tempat
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true);
@@ -75,10 +82,6 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
 
   const open = (link) => { markDeskReturn(deskKey); onOpenDocument?.(link); };
 
-  // Meja Gudang: "Buat SPK QC" dikerjakan di tempat bila pengguna berizin `inspection.create`; selain itu pindah layar.
-  const spkInPlace = desk === "warehouse_admin" && can(perms, "inspection", "create");
-  const inPlace = inPlaceOf(spkInPlace ? ["create_qc_spk"] : []);
-
   async function startSpk(shown) {
     const row = shown?._raw || shown;
     try {
@@ -86,6 +89,25 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
       setSpk({ row, meta });
     } catch (e) {
       setError(apiErrorText(e, "Gagal membuka pembuatan SPK QC."));
+    }
+  }
+
+  /** Persetujuan di tempat (`decide_approval`): dialog keputusan Pusat Persetujuan atas nama PT dokumennya. */
+  function startDecide(shown, queue) {
+    const row = shown?._raw || shown;
+    const item = approvalItemOf(shown, queue?.id);
+    if (!item) { navigate(shown, queue); return; }
+    // Mode "Semua PT": GET rincian & POST keputusan dikirim atas nama PT dokumen (interseptor `apiClient`).
+    if (row.entity_id) rememberDocEntities([{ id: row.ref_id, entity_id: row.entity_id }]);
+    setDecide({ item, row: shown, queue });
+  }
+
+  /** Aksi baris: satu pilihan per `action_kind` (jenisnya ditukar `roleDeskActions`); selain itu pindah layar. */
+  function onAction(shown, queue) {
+    switch ((shown?._raw || shown)?.action_kind) {
+      case "create_qc_spk": startSpk(shown); break;
+      case "decide_approval": startDecide(shown, queue); break;
+      default: navigate(shown, queue);
     }
   }
 
@@ -119,7 +141,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   // Audit UI tahap 2 (G5-10) — notifikasi LAMA di "Giliran saya" masih berteks "tahap: cancelled" (notifikasi baru
   // sudah berlabel dari server). Fase 4 · R6: berlaku untuk SEMUA antrean (subjudul "waiting_approval · Budi",
   // "outbound", nomor id teknis) lewat `deskText.js`; baris asli disimpan di `_raw` untuk aksi.
-  const queues = humanizeQueueRows(dedupeTurnQueue(Array.isArray(data?.queues) ? data.queues : []));
+  const queues = humanizeQueueRows(roleDeskQueues(dedupeTurnQueue(Array.isArray(data?.queues) ? data.queues : []), deskKey, perms));
   const split = splitPantau(queues, deskKey);
 
   const antrean = loading && !data ? (
@@ -135,8 +157,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     <div className={DESK_GRID_CLASS}>
       {orderDeskQueues(split.antrean).map((q) => (
         <DeskQueueCard key={q.id} queue={q} loading={loading} testPrefix={p} stateKey={`${deskKey}:${q.id}`}
-          inPlace={inPlace} currentUser={currentUser}
-          onAction={(row, queue) => ((row?._raw || row)?.action_kind === "create_qc_spk" && spkInPlace ? startSpk(row) : navigate(row, queue))}
+          inPlace={inPlaceRoleDesk} currentUser={currentUser} onAction={onAction}
           onOpenFull={(row, queue) => navigate(row, queue, { full: true })} />
       ))}
     </div>
@@ -177,6 +198,14 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
             toast({ title: `SPK QC ${doc?.number || ""} untuk ${r.number} diterbitkan.` });
             load({ quiet: true });
           }} />
+      )}
+      {decide && (
+        <ApprovalDecisionModal item={decide.item} meta={approvalMetaOf(decide.item)} currentUser={currentUser}
+          onClose={() => setDecide(null)}
+          onOpenFull={() => { const d = decide; setDecide(null); navigate(d.row, d.queue); }}
+          onDecided={(msg) => { setDecide(null); toast({ title: msg }); load({ quiet: true }); }}
+          // Sudah diputus orang lain / ditolak server: pesannya tetap di dialog, antrean meja dimuat ulang.
+          onDecideFailed={() => load({ quiet: true })} />
       )}
     </div>
   );
