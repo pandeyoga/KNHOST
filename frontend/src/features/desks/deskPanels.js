@@ -32,6 +32,12 @@ export const DESK_DOC_OF = {
   contra_bon_verify: dari("contra_bon", "ref_id"),
   contra_bon_approve: dari("contra_bon", "ref_id"),
   contra_bon_dispute: dari("contra_bon", "ref_id"),
+  // Meja gelombang 3 (Tugas 1) — persetujuan & gudang; antrean `persetujuan_gudang` mencampur jenis → terpetakan lewat `ref_type` baris.
+  cycle_count: dari("cycle_count", "ref_id"),
+  inspection: dari("inspection", "ref_id"),
+  price_approval: dari("price_approval", "ref_id"),
+  purchase_return: dari("purchase_return", "ref_id"),
+  warehouse_transfer: dari("warehouse_transfer", "ref_id"),
 };
 
 /** Panel kunci terpetakan: menentukan dokumen dari `DESK_DOC_OF`, lalu menyerahkannya ke `DeskDocPanel`. */

@@ -36,3 +36,9 @@ export const loadFundTransfer = loadDoc("/fund-transfers");
 export const loadCashOutRequest = loadDoc("/cash-out-requests");
 // Kas & Bank bagian 3 (Tugas 4b) — opname kas: opname + kas penyesuaian + penilaian kontrol pembuka.
 export const loadCashCount = loadDoc("/cash-counts");
+// Meja gelombang 3 (Tugas 1) — persetujuan & gudang. Transfer memakai kolom nomor `code`; opname tak punya nomor (baris meja membawanya).
+export const loadCycleCount = loadDoc("/cycle-count/sessions");
+export const loadInspection = loadDoc("/inspections");
+export const loadPriceApproval = loadDoc("/price-approvals");
+export const loadPurchaseReturn = loadDoc("/purchase-returns");
+export const loadWarehouseTransfer = loadBernomor("/transfers", "code");
