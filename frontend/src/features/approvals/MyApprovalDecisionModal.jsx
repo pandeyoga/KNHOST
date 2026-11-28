@@ -74,33 +74,33 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
       <div className="grid gap-2.5">
         {needSku && (
           <>
-            <label className="grid gap-1 text-[11px] font-semibold text-[#4A4B52]">
+            <label className="grid gap-1 text-fs-12 font-semibold text-[#4A4B52]">
               Kode SKU produk baru (wajib, min. 3 huruf)
               <input className="field" data-testid="my-approvals-sku"
                 value={form.sku} placeholder="mis. KN-RAYON-PARANG"
                 onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })} />
             </label>
-            <label className="grid gap-1 text-[11px] font-semibold text-[#4A4B52]">
+            <label className="grid gap-1 text-fs-12 font-semibold text-[#4A4B52]">
               Nama produk
               <input className="field" data-testid="my-approvals-name"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </label>
-            <p className="text-[10.5px] text-[#8E8E93]">
+            <p className="text-fs-12 text-kn-text-2">
               ACC desain melahirkan produk berstatus <strong>disetujui</strong> — belum
               boleh dijual sampai dirilis ke produksi.
             </p>
           </>
         )}
         {approve ? (
-          <label className="grid gap-1 text-[11px] font-semibold text-[#4A4B52]">
+          <label className="grid gap-1 text-fs-12 font-semibold text-[#4A4B52]">
             Catatan (opsional)
             <textarea className="field !h-16" data-testid="my-approvals-note"
               value={form.note}
               onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </label>
         ) : (
-          <label className="grid gap-1 text-[11px] font-semibold text-[#4A4B52]">
+          <label className="grid gap-1 text-fs-12 font-semibold text-[#4A4B52]">
             Alasan penolakan (wajib, min. {REASON_MIN_LENGTH} huruf)
             <textarea className="field !h-16" data-testid="my-approvals-reason"
               value={form.reason}
