@@ -23,8 +23,9 @@ const LAYAR_JENIS = { ringkasan_mutasi_otomatis: "finance-desk" };
 // Kas & Bank 2 (Tugas 4) — pengajuan kas keluar diajukan/diputus. Server melampirkan `doc` (`notification_doc_ref`); bila
 // tidak (lookup gagal), id pengajuan diambil dari `ref` (`<id>` · `<id>:<hasil>`, tanpa akhiran `#<penerima>`).
 // Kas & Bank 3 (Tugas 4b) — opname kas menunggu keputusan / diputus → opnamenya (`ref` = `<id>#…` · `<id>:<hasil>#…`).
+// Kas & Bank 4 (Tugas 4a) — tenggat LPJ uang muka (H-1 / lewat) → rincian PD-nya (`ref` = `<id PD>:<h-1|lewat>`).
 const JENIS_PENGAJUAN_KAS = { kas_keluar_diajukan: "cash_out_request", kas_keluar_diputus: "cash_out_request",
-  opname_kas_menunggu: "cash_count", opname_kas_diputus: "cash_count" };
+  opname_kas_menunggu: "cash_count", opname_kas_diputus: "cash_count", lpj_uang_muka_tenggat: "cash_advance" };
 const idDariRef = (ref) => String(ref || "").split("#", 1)[0].split(":", 1)[0];
 
 export function notifDocTarget(n) {

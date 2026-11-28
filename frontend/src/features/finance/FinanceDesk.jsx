@@ -25,6 +25,9 @@
  * sudah waktunya dihitung fisik; hanya pemegang `cash.create` = penghitung): "Opname" membuka form Hitung DI TEMPAT terisi
  * rekening baris itu (`CashCountForm`, hasil hitung tampil di pop-up yang sama); "Buka layar penuh" → Opname Kas tersaring
  * ke rekening itu.
+ * Kas & Bank 4 (Tugas 4a, §5.2) — kelompok "LPJ uang muka lewat tenggat" (antrean `lpj_uang_muka_lewat_tenggat`; PD cair
+ * yang LPJ-nya belum diajukan sampai tenggat; pemegang `cash_advance.view` = yang bisa membuka PD): baris → pop-up fakta
+ * (pemegang, PT, nominal, hari lewat) dengan satu tombol "Buka PD di Kas Kecil" (rincian PD, `ROW_TARGET.cash_advance`).
  *
  * Meja gelombang 1 (spek 2026-11-25 §5.1) — kerangka `DeskFrame` (judul halaman + ikon ?, muat ulang global, pemulihan
  * gulir). Meja ini SUDAH tab hub Beranda Keuangan, jadi tidak menggambar tab Antrean/Pantau sendiri (R4: tanpa tab
@@ -103,6 +106,11 @@ export const PERLU_TINDAKAN = [
     // Tinjauan akhir Minor 2 — jarak opname TIDAK ditulis mati (`kas.opname_*_hari` bisa diubah, `02_STANDAR` §2): dibaca
     // dari baris server (`cash_type` + `jarak_hari` = pengaturan yang berlaku untuk PT rekening itu).
     hint: (rows) => petunjukOpname(rows) },
+  // Kas & Bank 4 (Tugas 4a) — PD cair yang LPJ-nya lewat tenggat; pembacanya = pemegang izin lihat PD (layar tujuan).
+  { key: "lpj_uang_muka", label: "LPJ uang muka lewat tenggat", izin: [["cash_advance", "view"]],
+    queues: ["lpj_uang_muka_lewat_tenggat"], valueLabel: "Nominal",
+    hint: "Uang muka karyawan yang sudah cair tetapi LPJ-nya belum diajukan sampai tenggat (Pengaturan › Bank & uang yang "
+      + "nyangkut › Uang muka karyawan (PD) & LPJ). Ingatkan pemegangnya." },
 ];
 
 /** Petunjuk kelompok "Opname kas jatuh tempo" dari baris server: jarak opname per jenis kas yang sedang jatuh tempo. */
@@ -250,6 +258,8 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     if (r._queue === "opname_kas_jatuh_tempo") {
       return { ...r, action: "Opname", action_kind: "hitung_opname", _openFullLabel: "Buka Opname Kas" };
     }
+    // Kas & Bank 4 — "Buka" = pop-up fakta baris; satu tombol kaki ke rincian PD (tanpa tombol aksi kedua yang sama).
+    if (r._queue === "lpj_uang_muka_lewat_tenggat") return { ...r, action_kind: "view", _openFullLabel: "Buka PD di Kas Kecil" };
     return r;
   }) })))
     // Hapus ganda (§5.6) — sesudah penyaringan izin kelompok (`susunKelompok`): hanya antar kartu yang terlihat.

@@ -279,6 +279,9 @@ export const ROW_TARGET = {
   internal_request: { view: "internal-requests", nav_id: "sales-orders",  focus_type: "internal_request" },
   customer:         { view: "customers-crm",     nav_id: "customers-crm", focus_type: "customer" },
   special_order:    { view: "special-orders",    nav_id: "special-orders", focus_type: "special_order" },
+  // Kas & Bank 4 (Tugas 4a) — pengajuan dana (PD): antrean Meja Keuangan "LPJ uang muka lewat tenggat" dan pemberitahuan
+  // tenggat LPJ (`docLinkTarget`) membuka rincian PD di Kas Kecil (`PettyCashView` fokus `cash_advance`).
+  cash_advance:     { view: "petty-cash",        nav_id: "cash-bank",     focus_type: "cash_advance" },
 };
 
 /** Antrean Finance menunjuk layar yang berbeda walau jenis dokumennya sama. */

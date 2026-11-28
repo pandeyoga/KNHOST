@@ -29,6 +29,13 @@
  * Kas & Bank 4 (Tugas 4b, rancangan §5.5, §5.6) — chip bagian ketiga **"Uang muka terbuka"** (`UangMukaTerbukaView`, izin
  * `cash.view`, dimuat saat chip dipilih): uang muka karyawan & pemasok dibanding saldo akunnya. Preset
  * `{ bagian: "uang-muka-terbuka" }` (butir tutup buku "Uang muka cocok") membukanya.
+ *
+ * Kas & Bank 4 (Tugas 4a, rancangan §5.2, §5.6, §7.9.3–4) — kolom Pertanggungjawaban membawa **lencana tenggat LPJ**
+ * (`TenggatBadge`: "LPJ jatuh tempo 5 Des" · "LPJ jatuh tempo besok, 5 Des" · "Lewat 3 hari"; bidang server baris daftar
+ * kerja) untuk PD cair yang LPJ-nya belum diajukan; kolom pemohon menulis **pemegang uang** (karyawan HR bila pembuat PD
+ * memilihnya). PD dibatalkan = tahap Selesai bertanda "Dibatalkan". Rincian PD SELALU dibaca dari `GET /cash-advances/{id}`
+ * (bidang turunan `bisa_ajukan`/`alasan_ajukan`, `pemegang`, tenggat) — juga sesudah simpan form dan sesudah aksi, karena
+ * jawaban aksi server adalah dokumen mentah tanpa bidang turunan.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banknote, CheckCheck, FileText, FolderOpen, HandCoins, Plus, ReceiptText, RefreshCw, Send, Wallet } from "lucide-react";
@@ -48,7 +55,7 @@ import FocusNotice from "../../components/FocusNotice";
 import useFocusDoc from "../../hooks/useFocusDoc";
 import useViewPreset from "../../hooks/useViewPreset";
 import { can } from "../../config/roles";
-import { CA_STATUS, STL_STATUS, StatusPill } from "./pettyCashShared";
+import { CA_STATUS, STL_STATUS, StatusPill, TenggatBadge, namaPemegang, tenggatLencana } from "./pettyCashShared";
 import CashAdvanceForm from "./CashAdvanceForm";
 import CashAdvanceDetail from "./CashAdvanceDetail";
 import SettlementForm from "./SettlementForm";
@@ -109,6 +116,9 @@ export function sisaText(stl) {
  *  menampilkan "Bayar" (server menolak: "tidak punya hutang reimburse terbuka") MENGGANTIKAN "Buka", sehingga manajer
  *  tidak bisa membuka PD dari barisnya untuk menyetujui LPJ. */
 export const bolehBayarBaris = (r) => Number(r?.settlement?.reimburse_due) > 0 && r?.settlement?.status === "posted_to_gl";
+
+/** Kas & Bank 4 — nama pemohon baris = pemegang uang PD (karyawan HR bila pembuat memilihnya; PD lama = pembuatnya). */
+const pemohon = (r) => namaPemegang({ pemegang: r?.pemegang, created_by: r?.requester });
 
 export default function PettyCashView({ currentUser, selectedEntity = "all", entities = [], focusDoc, onClearFocus,
   bagianAwal = "" }) {
@@ -183,6 +193,12 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
   }, [lihatLpj]);
   const bukaBaris = (r) => openPanel(r.id, r.settlement?.id).catch((e) => flash(apiErrorText(e, "Gagal memuat rincian.")));
   const muatUlangPanel = () => panel && openPanel(panel.ca.id, panel.stl?.id || panel.stlId).catch(() => {});
+  // Kas & Bank 4 — jawaban aksi PD = dokumen mentah: tampilkan dulu, lalu baca ulang rinciannya (bidang turunan server).
+  const pdBerubah = (rec) => {
+    setPanel((p) => (p ? { ...p, ca: rec } : { ca: rec, stl: null, stlError: "", stlId: "" }));
+    openPanel(rec.id, panel?.stl?.id || panel?.stlId || "").catch(() => {});
+    load();
+  };
 
   // PK-44 — tautan dokumen PD (Jejak Dokumen / rincian jurnal) membuka panelnya; LPJ membuka panel PD induknya.
   const fokus = useFocusDoc(focusDoc, ["cash_advance", "cash_settlement"], async (id, fd) => {
@@ -274,33 +290,44 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
                 <span className="block min-w-0">
                   <span className="block whitespace-nowrap font-bold text-kn-action">{r.number}</span>
                   <span className="block whitespace-nowrap text-fs-12 text-kn-text-2">{formatDate(r.updated_at) || "—"}</span>
-                  <span className="block max-w-[112px] truncate text-fs-12 text-kn-text-2 xl:hidden" title={`${r.purpose || ""} · ${r.requester || ""}`}>
-                    {r.purpose || "—"} · {r.requester || "—"}</span>
+                  <span className="block max-w-[112px] truncate text-fs-12 text-kn-text-2 xl:hidden" title={`${r.purpose || ""} · ${pemohon(r)}`}>
+                    {r.purpose || "—"} · {pemohon(r) || "—"}</span>
                   {showEntity && r.entity_id && <span className="mt-0.5 block"><EntityBadge entityId={r.entity_id} /></span>}
                 </span>) },
               { key: "purpose", header: "Keperluan · Pemohon", mobile: "hidden", className: "hidden xl:table-cell",
                 headerClassName: "hidden xl:table-cell", render: (r) => (
                   <span className="block min-w-0">
                     <span className="block max-w-[180px] truncate font-semibold text-kn-text" title={r.purpose}>{r.purpose || "—"}</span>
-                    <span className="block max-w-[180px] truncate text-fs-12 text-kn-text-2">{r.requester || "—"}{r.divisi ? ` · ${r.divisi}` : ""}</span>
+                    <span className="block max-w-[180px] truncate text-fs-12 text-kn-text-2">{pemohon(r) || "—"}{r.divisi ? ` · ${r.divisi}` : ""}</span>
                   </span>) },
               { key: "amount", header: "Jumlah", align: "right", mobile: "field", priority: 1,
                 render: (r) => <span className="tabular-nums font-semibold whitespace-nowrap">{formatCurrency(r.amount)}</span> },
               { key: "stage", header: "Tahap", mobile: "badge", render: (r) => (
                 <span className="block">
                   <StagePill stage={r.stage} testId={`pc-row-stage-${r.id}`} />
-                  {r.stage === "diajukan" && CA_STATUS[r.status] && (
-                    <span className="mt-0.5 block whitespace-nowrap text-fs-12 text-kn-text-2">{CA_STATUS[r.status].label}</span>)}
+                  {(r.stage === "diajukan" || r.status === "cancelled") && CA_STATUS[r.status] && (
+                    <span className="mt-0.5 block whitespace-nowrap text-fs-12 text-kn-text-2"
+                      data-testid={`pc-row-stage-sub-${r.id}`}>{CA_STATUS[r.status].label}</span>)}
                 </span>) },
               { key: "settlement", header: "Pertanggungjawaban", mobile: "field", priority: 2, render: (r) => {
                 const s = r.settlement;
-                if (!s) return <span className="text-fs-12 text-kn-text-2">Belum ada</span>;
+                // Kas & Bank 4 — tenggat LPJ (PD cair, LPJ belum diajukan: tanpa LPJ, draf, atau ditolak).
+                const tenggat = tenggatLencana(r)
+                  ? <span className="mt-0.5 block"><TenggatBadge row={r} testId={`pc-tenggat-${r.id}`} /></span> : null;
+                if (!s) {
+                  return (
+                    <span className="block min-w-0">
+                      <span className="block text-fs-12 text-kn-text-2">Belum ada</span>
+                      {tenggat}
+                    </span>);
+                }
                 const sisa = sisaText(s);
                 return (
                   <span className="block min-w-0" data-testid={`pc-stl-${r.id}`}>
                     <span className="block whitespace-nowrap font-semibold">{s.number}</span>
                     <span className="mt-0.5 block"><StatusPill status={s.status} map={STL_STATUS} testId={`pc-stl-status-${r.id}`} /></span>
                     {sisa && <span className="block text-fs-12 font-semibold text-kn-warning-text" data-testid={`pc-sisa-${r.id}`}>{sisa}</span>}
+                    {tenggat}
                   </span>);
               } },
             ]}
@@ -327,7 +354,7 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
           <div className="grid gap-4">
           <CashAdvanceDetail ca={panel.ca} currentUser={currentUser} entities={entities} flash={flash}
             onEdit={(rec) => setForm({ kind: "pd", record: rec })}
-            onChanged={(rec) => { setPanel((p) => ({ ...p, ca: rec })); load(); }} />
+            onChanged={pdBerubah} />
           {pdTanpaLpj && (
             <div className="section-card section-pad flex flex-wrap items-center gap-2" data-testid="pc-settle-bar">
               <ReceiptText size={15} aria-hidden="true" className="text-kn-text-2" />
@@ -359,16 +386,16 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
       {bayar && (
         <SettlementCashModal mode="reimburse" entities={entities} onClose={() => setBayar(null)}
           stl={{ id: bayar.settlement.id, number: bayar.settlement.number, entity_id: bayar.entity_id,
-            employee: bayar.requester, amount: bayar.settlement.reimburse_due }}
-          onDone={() => { flash(`Kelebihan LPJ ${bayar.settlement.number} dibayar ke ${bayar.requester}.`); setBayar(null); load(); }} />
+            employee: pemohon(bayar), amount: bayar.settlement.reimburse_due }}
+          onDone={() => { flash(`Kelebihan LPJ ${bayar.settlement.number} dibayar ke ${pemohon(bayar)}.`); setBayar(null); load(); }} />
       )}
 
       {form?.kind === "pd" && (
         <CashAdvanceForm record={form.record || null} entities={entities} selectedEntity={selectedEntity}
-          onCancel={() => setForm(null)}
+          currentUser={currentUser} onCancel={() => setForm(null)}
           onSaved={(rec, isEdit) => {
             setForm(null); flash(`${rec.number} ${isEdit ? "diperbarui" : "dibuat"}.`);
-            setPanel((p) => (p ? { ...p, ca: rec } : { ca: rec, stl: null, stlError: "", stlId: "" })); load();
+            pdBerubah(rec);
           }} />
       )}
       {form?.kind === "lpj" && (
