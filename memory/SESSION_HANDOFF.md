@@ -1,6 +1,16 @@
 # SESSION HANDOFF — Kain Nusantara (KN10)
 
 ## ▶ MULAI DI SINI — 2026-11-28 — Kas & Bank bagian 3 & 4 (F1 + Kas & Bank 1–2 di `main`)
+> **28 Nov 2026 — Meja gelombang 3 selesai** di cabang yang sama (belum digabung; Kas & Bank 3–4 juga belum): baris Meja
+> Saya / Gudang / MD / Sample / Cutting membuka **pratinjau dokumen** (10 jenis baru, registri `documents/preview/`) dan
+> keputusan **di tempat** — setujui/tolak SO (jenis langkah tampil) / PO / retur / harga / opname / transfer / PR, buat &
+> buka pengiriman, tugaskan SPK, panel desain & sample R&D, Batalkan pesanan sample beralasan — lewat satu sumber
+> `desks/roleDeskActions.js` (izin = pemeriksaan server). `ApprovalDecisionModal` kini `DetailModal` (keputusan beruntun
+> Pusat Persetujuan diperbaiki); tujuh dialog yang dipakai meja bertoken huruf/warna; endpoint baca baru
+> `GET /sample-orders/{id}`. Hasil & bukti: `docs/superpowers/plans/2026-11-28-meja-gelombang-3-hasil.md` (tests_mem 3485
+> lulus; jest 2404/2405 — lingkungan; gate `--quick` + sapuan peran 0 baru sesudah perbaikan; 34 tangkapan). Pertanyaan
+> pemilik di laporan §5. Berikutnya (G1): C4 menunggu pemilik; F2 → OCR → F3 → F4; G2.
+
 > **28 Nov 2026 — Kas & Bank bagian 4 (C7 + C8) selesai** di cabang yang sama (belum digabung; Kas & Bank 3 juga belum):
 > **C7** — PD baru tertahan selama **pemegang uang** (pembuat PD atau karyawan HR yang dipilih) masih memegang PD terbuka
 > (`kas.pd_terbuka_maks` bawaan 1), **Batalkan PD**, **tenggat LPJ** dipotret saat cair (`kas.lpj_tenggat_hari` bawaan 7;

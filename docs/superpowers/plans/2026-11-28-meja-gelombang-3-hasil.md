@@ -1,13 +1,26 @@
 # Hasil — Meja gelombang 3: Meja Saya, Gudang, MD, Sample, Cutting di tempat
 
 Tanggal: 28 Nov 2026 · Cabang: `claude/nifty-carson-jjx3c8` · Basis paket: `cf13166` (Kas & Bank 4 + rencana gelombang 3) ·
-Pohon akhir: `5a6d41f`.
+Pohon akhir: `506dc65`.
 
 - **Rancangan:** `docs/superpowers/specs/2026-11-25-meja-kerja-di-tempat-design.md` (disetujui pemilik 25 Nov) — §5.3, §5.5,
   §5.7 baris Meja Saya / Gudang / MD / Sample, §6 gelombang 3.
 - **Rencana:** `docs/superpowers/plans/2026-11-28-meja-gelombang-3.md`. Tujuh tugas; Tugas 1–4 dikerjakan sejajar, lalu
   Tugas 5 dan 6 sejajar.
-- **Tangkapan layar (data acuan):** `2026-11-28-meja-gelombang-3-hasil/tangkapan/` — __TANGKAPAN__.
+- **Tangkapan layar (data acuan):** `2026-11-28-meja-gelombang-3-hasil/tangkapan/` — 34 potret.
+  - Meja Saya manajer: pratinjau + dialog SO kredit, SO harga khusus, PO, harga khusus.
+  - Sales: pop-up saja.
+  - Meja Gudang: pratinjau dan konfirmasi transfer, dialog opname, Buat pengiriman dengan SJ terpilih, rincian pengiriman,
+    SPK di pop-up.
+  - Meja MD: panel desain, panel sample R&D, pratinjau dan dialog setujui PR, pratinjau SPK makloon.
+  - Desainer.
+  - Meja Sample: pratinjau + dialog alasan batal.
+  - Meja Cutting: pratinjau pesanan.
+  - Pusat Persetujuan: dua keputusan beruntun.
+  - Pembanding huruf di layar asal.
+  - Skrip `tangkap_mg3.js` (id dicari dari nama) dan log `tangkap_mg3_log.txt`. Data peraga dibuat lewat API akun
+    berwenang dan dicatat di log, termasuk satu SO disetujui manajer dan plafon kredit satu pelanggan latihan.
+  - `retur_acc` tidak dipotret karena data acuan tidak punya retur yang menunggu.
 
 **Status: selesai, belum digabung ke `main`.** Pembaruan VPS tidak mengubah data. Tidak ada jurnal baru dan tidak ada
 migrasi.
@@ -57,6 +70,7 @@ pindah layar, tombolnya bertanda ikon "buka layar"; alasannya ada di §4.
 | 6 | Meja MD & desainer: panel desain, panel sample R&D, setujui/tolak PR (baris `pr` membawa data persetujuan) | `a293fb8` |
 | Tinjauan akhir | Jenis langkah SO, keputusan beruntun, izin pengiriman, tujuh dialog bertoken, 8 perbaikan kecil | `cb3bfc7`, `cb30cb4`, `9109243` |
 | Gate | Sapuan peran Meja Saya + penjaga `entity_label` | `039622c`, `5a6d41f` |
+| Tangkapan | Angka opname, label status SO, desain bebas tetap pindah layar; 34 potret | `bb22199`, `506dc65` |
 
 Penggabungan sejajar diselesaikan dengan menyatukan kedua sisi pada registri pratinjau dan `RoleDesk`/`roleDeskActions`.
 
@@ -68,6 +82,8 @@ Penggabungan sejajar diselesaikan dengan menyatukan kedua sisi pada registri pra
 - **Jest penuh pohon akhir** (`4e2b7e9`, sebelum dua commit gate yang hanya menambah uji dan daftar sapuan): **2404/2405**,
   284/286 suite. Yang gagal: `odItemCancel` dan `phase4R2`, kendala lingkungan yang sama dengan garis dasar.
   - Sesudah `5a6d41f`: `mejaG3SapuanPagar` 4/4; uji pratinjau dan Cutting 50/50.
+  - Sesudah `bb22199`: `mejaG3Persetujuan` 13/13, ditambah dua uji temuan tangkapan (bukti merah: tanpa perbaikan, 2 gagal);
+    `mejaG3Md` dan `mejaG2DeskPanels` lulus.
 - **Uji baru:**
   - jest: `mejaG3PratinjauGudang` (16), `mejaG3PratinjauMd` (10), `mejaG3Sample` (10), `mejaG3Persetujuan`, `mejaG3Gudang`
     (12), `mejaG3Md` (9), `mejaG3HurufPersetujuan`, `mejaG3HurufPanel`, `mejaG3HurufLogistik` (12), `mejaG3SapuanPagar` (4);
@@ -96,6 +112,17 @@ Rincian baris sapuan:
 
 Gate `--ci` penuh tidak diulang (uji hemat). Bagiannya yang menyentuh paket ini adalah sapuan peran, dan sapuan itu sudah
 dijalankan ulang.
+
+### 3b. Temuan tangkapan
+
+| Temuan | Tindak |
+|---|---|
+| Desainer: "Ambil" permintaan desain bebas berujung 403 ("…yang ditugaskan kepada Anda") | **Diperbaiki** `bb22199`: permintaan bebas tetap pindah layar dan pop-up-nya memakai panel umum. Pelaku bercakupan sendiri memang ditolak membuka permintaan yang belum ditugaskan. |
+| Dialog keputusan opname menampilkan Sistem 0 / Fisik 0 padahal selisih −12,5 / +7,25 | **Diperbaiki** `bb22199`: dialog kini membaca `expected_qty` / `actual_qty` sesi. Bug ini lama dan juga muncul di Pusat Persetujuan. |
+| Dialog keputusan SO: "Status SO waiting_approval", "Pembayaran pending" | **Diperbaiki** `bb22199`: label baku Indonesia. Bug lama, juga di Pusat Persetujuan. |
+| Pusat Persetujuan: keputusan kedua beruntun | **Terbukti baik** (potret 34): Setujui aktif, catatan kosong. |
+| Baris opname tanpa nomor (judul " · …"); judul baris transfer " → " (nama gudang kosong di baris server) | Dicatat (§6). Keduanya baris server lama; isi pratinjaunya benar. |
+| Huruf < 12 px masih terukur di beberapa panel yang dibuka dari meja (9,5–11,5 px): pengiriman, SPK, panel desain, panel sample, dialog PR, dialog alasan "Minimal 5 huruf" | Dicatat (§5). Sumbernya komponen bersama dan CSS global di luar tujuh berkas yang dikonversi (label form, dialog alasan bersama, komponen anak panel). Ukuran di meja dan di layar asal sudah sama. |
 
 ## 4. Keputusan pelaksanaan (di luar rancangan — periksa)
 
@@ -142,12 +169,16 @@ dijalankan ulang.
    tidak menangkapnya karena berkas itu dipakai bersama desktop. Perlu varian HP?
 2. **Satu warna sedikit lebih gelap.** Teks abu di dialog "Persetujuan Saya" kini memakai token teks sekunder, sedikit
    lebih gelap dari sebelumnya. Bila tidak berkenan, mudah dikembalikan.
-3. **Baris SO di dua antrean.** Pesanan dengan langkah harga khusus muncul di "SO menunggu ACC" dan juga di "Harga khusus"
+3. **Sisa huruf < 12 px di komponen bersama.** Label form, dialog alasan bersama ("Minimal 5 huruf"), dan komponen anak
+   panel desain, sample, SPK, dan pengiriman masih memakai 9,5–11,5 px. Komponen ini dipakai di seluruh aplikasi, jadi
+   konversinya pantas jadi satu paket tersendiri. Setuju dijadwalkan?
+4. **Baris SO di dua antrean.** Pesanan dengan langkah harga khusus muncul di "SO menunggu ACC" dan juga di "Harga khusus"
    (antrean server lama). Memutus di salah satunya menghapus keduanya. Perlu disatukan?
 
 ## 6. Catatan kecil yang ditunda (tidak memblokir)
 
 - **Tampilan:**
+  - judul baris transfer di Meja Gudang " → " bila nama gudang kosong di baris server;
   - garis dan latar peringatan kembar di dialog keputusan;
   - judul pop-up opname diawali " · " karena sesi opname tidak bernomor.
 - **Meja:**
