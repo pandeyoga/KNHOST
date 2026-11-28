@@ -29,9 +29,9 @@ import { formatDateTime } from "../../utils/formatters";
 
 function Row({ label, children, testId }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-[#F2F2F5] py-1.5 last:border-0">
-      <span className="text-[11px] text-[#6B6B73]">{label}</span>
-      <span data-testid={testId} className="text-right text-[11.5px] font-semibold text-[#1C1C1E]">{children}</span>
+    <div className="flex items-start justify-between gap-3 border-b border-kn-neutral-soft py-1.5 last:border-0">
+      <span className="text-fs-12 text-kn-text-2">{label}</span>
+      <span data-testid={testId} className="text-right text-fs-12 font-semibold text-kn-text">{children}</span>
     </div>
   );
 }
@@ -43,17 +43,17 @@ function Stepper({ status }) {
     <ol className="flex flex-wrap items-center gap-1" data-testid="dsr-stepper">
       {DSR_STEPS.map((s, i) => {
         const state = status === "cancelled" ? "todo" : status === "revision" && i === 2 ? "warn" : i < cur ? "done" : i === cur ? "cur" : "todo";
-        const cls = { done: "bg-[#1A7A3A] text-white", cur: "bg-[#0058CC] text-white", warn: "bg-[#C62828] text-white", todo: "bg-[#F2F2F5] text-[#8E8E93]" }[state];
+        const cls = { done: "bg-[#1A7A3A] text-white", cur: "bg-kn-action text-white", warn: "bg-[#C62828] text-white", todo: "bg-kn-neutral-soft text-[#8E8E93]" }[state];
         return (
           <li key={s.key} className="flex items-center gap-1" data-testid={`dsr-step-${s.key}`}>
-            <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${cls}`}>
+            <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-fs-12 font-semibold ${cls}`}>
               {i + 1}. {state === "warn" ? "Revisi" : s.label}
             </span>
             {i < DSR_STEPS.length - 1 && <span className="h-px w-3 bg-[#D9D9DE]" />}
           </li>
         );
       })}
-      {status === "cancelled" && <li className="rounded-full bg-[#6B6B73] px-2.5 py-1 text-[10.5px] font-semibold text-white">Dibatalkan</li>}
+      {status === "cancelled" && <li className="rounded-full bg-kn-text-2 px-2.5 py-1 text-fs-12 font-semibold text-white">Dibatalkan</li>}
     </ol>
   );
 }
@@ -113,14 +113,14 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="kicker">Permintaan Desain</p>
-          <p data-testid="dsr-detail-number" className="text-[16px] font-bold text-[#1C1C1E]">{doc.number}</p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#6B6B73]">
+          <p data-testid="dsr-detail-number" className="text-fs-16 font-bold text-kn-text">{doc.number}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-fs-12 text-kn-text-2">
             {hasCats ? (
               <>
-                <span className="rounded-full bg-[#EAF2FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#0058CC]" data-testid="dsr-detail-category">{doc.category_name || doc.category_code}</span>
-                <span className="rounded-full bg-[#EEF4FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#0058CC]" data-testid="dsr-detail-dcategory">{doc.design_category_name || doc.design_category_code}</span>
+                <span className="rounded-full bg-[#EAF2FF] px-2 py-0.5 text-fs-12 font-semibold text-kn-action" data-testid="dsr-detail-category">{doc.category_name || doc.category_code}</span>
+                <span className="rounded-full bg-[#EEF4FF] px-2 py-0.5 text-fs-12 font-semibold text-kn-action" data-testid="dsr-detail-dcategory">{doc.design_category_name || doc.design_category_code}</span>
               </>
-            ) : <span className="rounded-full bg-[#FDF3F2] px-2 py-0.5 text-[10.5px] font-semibold text-[#A8221A]">kategori belum diisi</span>}
+            ) : <span className="rounded-full bg-[#FDF3F2] px-2 py-0.5 text-fs-12 font-semibold text-kn-danger-text">kategori belum diisi</span>}
             <span>· {doc.source_label}</span>
             {doc.so_number && <span>· pesanan <b>{doc.so_number}</b></span>}
             {doc.customer_name && <span>· {doc.customer_name}</span>}
@@ -137,7 +137,7 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose
 
       {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="dsr-detail-error" />}
       {doc.status === "revision" && doc.reject_reason && (
-        <div className="rounded-lg bg-[#FDF3F2] px-3 py-2 text-[11.5px] text-[#C62828]" data-testid="dsr-detail-revision-note">
+        <div className="rounded-lg bg-[#FDF3F2] px-3 py-2 text-fs-12 text-[#C62828]" data-testid="dsr-detail-revision-note">
           <b>Catatan revisi:</b> {doc.reject_reason}
         </div>
       )}
@@ -146,18 +146,18 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose
         {/* ── Kiri ── */}
         <div className="grid gap-3">
           <div className="section-card section-pad">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">Brief</p>
-            <p data-testid="dsr-detail-brief" className="mt-1 whitespace-pre-wrap text-[12.5px] leading-relaxed text-[#1C1C1E]">{doc.brief}</p>
+            <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Brief</p>
+            <p data-testid="dsr-detail-brief" className="mt-1 whitespace-pre-wrap text-fs-13 leading-relaxed text-kn-text">{doc.brief}</p>
             {(doc.color_targets || []).length > 0 && (
               <div data-testid="dsr-detail-colors" className="mt-2 flex flex-wrap gap-1.5">
                 {doc.color_targets.map((c) => (
-                  <span key={c.code} className="inline-flex items-center gap-1 rounded-full border border-[#EFF0F2] px-2 py-0.5 text-[10.5px]">
+                  <span key={c.code} className="inline-flex items-center gap-1 rounded-full border border-[#EFF0F2] px-2 py-0.5 text-fs-12">
                     <ColorChip hex={c.hex} size={12} /> {c.code} · {c.name}
                   </span>
                 ))}
               </div>
             )}
-            <div className="mt-3 border-t border-[#F2F2F5] pt-2.5">
+            <div className="mt-3 border-t border-kn-neutral-soft pt-2.5">
               <ReferenceGallery requestId={doc.id} files={doc.references || []} canEdit={canRefs} busy={busy}
                 onPick={(list) => run(async () => { for (const f of list) await uploadReference(doc.id, f); },
                   `${list.length} gambar referensi ditambahkan${(doc.designs || []).length ? " — ikut ke desain tertaut." : "."}`)}
@@ -174,18 +174,18 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose
             onError={(e) => setErr(apiText(e, "Aksi gagal."))} />
 
           <div className="section-card section-pad">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">Riwayat</p>
+            <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Riwayat</p>
             <div data-testid="dsr-detail-history" className="mt-1 grid gap-1">
               {(doc.history || []).slice().reverse().map((h, i) => (
-                <div key={`${h.at}-${i}`} className="flex items-start gap-2 text-[11px]">
+                <div key={`${h.at}-${i}`} className="flex items-start gap-2 text-fs-12">
                   <CalendarClock size={12} className="mt-0.5 shrink-0 text-[#9A9BA3]" />
-                  <span className="text-[#3C3C43]">
+                  <span className="text-kn-neutral">
                     <strong>{h.label}</strong> · {h.actor} · {formatDateTime(h.at)}
-                    {h.note ? <span className="text-[#6B6B73]"> — {h.note}</span> : null}
+                    {h.note ? <span className="text-kn-text-2"> — {h.note}</span> : null}
                   </span>
                 </div>
               ))}
-              {(doc.history || []).length === 0 && <p className="text-[11px] text-[#8E8E93]">Belum ada riwayat.</p>}
+              {(doc.history || []).length === 0 && <p className="text-fs-12 text-[#8E8E93]">Belum ada riwayat.</p>}
             </div>
           </div>
         </div>
@@ -196,13 +196,13 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose
             <Row label="Diminta oleh" testId="dsr-detail-requester">{doc.requested_by || "—"}</Row>
             <Row label="Desainer" testId="dsr-detail-assignee">{doc.assigned_name || "Belum ditugaskan"}</Row>
             <Row label="Tenggat" testId="dsr-detail-due">
-              <span className={doc.is_overdue ? "text-[#A8221A]" : ""}>{doc.due_date ? formatDateId(doc.due_date) : "—"}{doc.is_overdue ? " · lewat" : ""}</span>
+              <span className={doc.is_overdue ? "text-kn-danger-text" : ""}>{doc.due_date ? formatDateId(doc.due_date) : "—"}{doc.is_overdue ? " · lewat" : ""}</span>
             </Row>
             <Row label="Desain tertaut" testId="dsr-detail-versions">{designs.length || doc.versions || 0}</Row>
             <Row label="Putaran revisi" testId="dsr-detail-revisions">{doc.revision_count || 0}</Row>
             {rounds.length > 0 && (
               <div className="pt-1.5">
-                <p className="mb-1 text-[10.5px] font-bold uppercase text-[#8E8E93]">Progres ronde</p>
+                <p className="mb-1 text-fs-12 font-bold text-[#8E8E93]">Progres ronde</p>
                 <RoundBoxes items={rounds} testPrefix="dsr-round" testId="dsr-rounds-progress" />
               </div>
             )}
@@ -210,11 +210,11 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose
           </div>
 
           <div className="section-card grid gap-2 section-pad">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">Tindakan</p>
+            <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Tindakan</p>
 
             {canDecide && doc.status === "delivered" && (
               doc.studio_linked ? (
-                <div className="rounded-lg bg-[#F2F7FF] p-2.5 text-[11px] text-[#004099]" data-testid="dsr-decide-in-studio">
+                <div className="rounded-lg bg-[#F2F7FF] p-2.5 text-fs-12 text-[#004099]" data-testid="dsr-decide-in-studio">
                   Desain sudah diajukan desainer. Beri <b>nilai (0–2)</b> lalu <b>ACC</b> atau <b>minta revisi</b> di halaman desain — status permintaan mengikuti otomatis.
                   <button type="button" data-testid="dsr-open-studio-button" className="primary-button mt-2 w-full"
                     onClick={() => openRnd({ view: "rnd-designs", designId: (designs.filter((x) => x.studio).pop() || designs[designs.length - 1]).id })}>
@@ -255,7 +255,7 @@ export default function DesignRequestDetailPanel({ doc, meta, onChanged, onClose
 
             {canEditCats && active && !hasCats && (
               <div className="grid gap-1.5 rounded-lg border border-[#F3D9D6] bg-[#FDF8F7] p-2" data-testid="dsr-category-box">
-                <p className="text-[10.5px] text-[#A8221A]">Lengkapi kategori agar desainer bisa membuat desain dengan kode otomatis.</p>
+                <p className="text-fs-12 text-kn-danger-text">Lengkapi kategori agar desainer bisa membuat desain dengan kode otomatis.</p>
                 <KNSelect data-testid="dsr-edit-category" value={cat} onValueChange={setCat} options={patternOpts} className="field" placeholder="Kategori Pattern" searchable />
                 <KNSelect data-testid="dsr-edit-dcategory" value={dcat} onValueChange={setDcat} options={designOpts} className="field" placeholder="Kategori Design" />
                 <button data-testid="dsr-save-category" className="secondary-button" disabled={busy || !cat || !dcat}

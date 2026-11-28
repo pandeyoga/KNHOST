@@ -196,10 +196,10 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
     <div data-testid="ins-detail-panel" className="grid gap-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p data-testid="ins-detail-number" className="text-[13.5px] font-bold text-[#1C1C1E]">
+          <p data-testid="ins-detail-number" className="text-fs-14 font-bold text-kn-text">
             {doc.number}
           </p>
-          <p className="text-[11px] text-[#6B6B73]">
+          <p className="text-fs-12 text-kn-text-2">
             {INS_KIND_LABEL[doc.kind] || doc.kind}
             {doc.ref_doc_number ? ` · sumber ${doc.ref_doc_number}` : ""}
             {doc.supplier_name ? ` · ${doc.supplier_name}` : ""}
@@ -217,7 +217,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
       {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="ins-detail-error" />}
 
       {mdOnly && (
-        <div data-testid="ins-md-only-note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5DDF3] bg-[#F7F2FF] px-3 py-2 text-[11.5px] text-[#4B2A7A]">
+        <div data-testid="ins-md-only-note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5DDF3] bg-[#F7F2FF] px-3 py-2 text-fs-12 text-[#4B2A7A]">
           <span>SPK ini khusus <b>MD Quality</b> (warna & handfeel). <b>QC 4-point</b> dikerjakan di SPK tersendiri — boleh kapan
             saja; roll yang ditolak QC ditahan.</span>
           {canQc && qc4Pick === null && (
@@ -245,12 +245,12 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
           hanya berisi pendapat yang tidak bisa diperiksa ulang siapa pun. */}
       <div className="section-card section-pad">
         <div className="flex items-start gap-2">
-          <FlaskConical size={14} className="mt-0.5 shrink-0 text-[#6B219A]" />
+          <FlaskConical size={14} className="mt-0.5 shrink-0 text-kn-special-text" />
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">
+            <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">
               Acuan penilaian
             </p>
-            <p data-testid="ins-detail-baseline" className="mt-0.5 text-[11.5px] text-[#3C3C43]">
+            <p data-testid="ins-detail-baseline" className="mt-0.5 text-fs-12 text-kn-neutral">
               {doc.baseline_sample_number
                 ? `Sample ${doc.baseline_sample_number}${doc.baseline_color ? ` · ${doc.baseline_color}` : ""}`
                 : "Belum ada sample yang di-ACC untuk barang ini — hasil warna & handfeel dicatat sebagai pengamatan, bukan pembandingan."}
@@ -283,14 +283,14 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
           </Row>
           {sampling.part && (
             <Row label={sampling.part === "md_quality" ? "Dicek MD Quality" : "Diperiksa QC 4-point"} testId="ins-detail-sampling">
-              <span className={sampling.checked >= sampling.required ? "text-[#1B7F4B]" : "text-[#8A5300]"}>
+              <span className={sampling.checked >= sampling.required ? "text-kn-success-solid" : "text-[#8A5300]"}>
                 {sampling.checked}/{sampling.total} roll dicek (wajib {sampling.required})
               </span>
               {sampling.part === "md_quality" && sampling.total > sampling.checked && (
-                <span className="block text-[10.5px] font-normal text-[#6B6B73]">roll yang tidak dicek lolos bertanda “MDQ sampling”</span>
+                <span className="block text-fs-12 font-normal text-kn-text-2">roll yang tidak dicek lolos bertanda “MDQ sampling”</span>
               )}
               {sampling.part === "qc" && sampling.total > sampling.checked && (
-                <span className="block text-[10.5px] font-normal text-[#6B6B73]">roll yang tidak dicek dikeluarkan dari SPK saat ditutup</span>
+                <span className="block text-fs-12 font-normal text-kn-text-2">roll yang tidak dicek dikeluarkan dari SPK saat ditutup</span>
               )}
             </Row>
           )}
@@ -308,10 +308,10 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
 
       {doc.reject_reason ? (
         <div className="section-card section-pad border-l-2 border-l-[#FF3B30]">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">
+          <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">
             Alasan penolakan
           </p>
-          <p data-testid="ins-detail-reject-reason" className="mt-0.5 text-[11.5px] text-[#3C3C43]">
+          <p data-testid="ins-detail-reject-reason" className="mt-0.5 text-fs-12 text-kn-neutral">
             {doc.reject_reason}
           </p>
         </div>
@@ -324,7 +324,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
 
       {/* ── AKSI ── */}
       <div className="section-card section-pad grid gap-2">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">Tindakan</p>
+        <p className="text-fs-12 font-bold tracking-wide text-[#9A9BA3]">Tindakan</p>
 
         {canAssign && open && (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_160px_auto] sm:items-end">
@@ -349,7 +349,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
         )}
 
         {doc.status === "draft" && (canMdq || canInspect) && (
-          <p className="rounded-md bg-[#FFF7EC] px-2 py-1 text-[11px] text-[#8C4A00]" data-testid="ins-draft-hint">
+          <p className="rounded-md bg-[#FFF7EC] px-2 py-1 text-fs-12 text-kn-warning-text" data-testid="ins-draft-hint">
             SPK belum ditugaskan — tugaskan petugas inspect dulu; hasil MD Quality / QC baru bisa diisi sesudahnya.
           </p>
         )}
@@ -398,24 +398,24 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
               </button>
               {acceptAllWithHeld && (
                 <p data-testid="ins-held-warning"
-                  className={`w-full rounded-md px-2 py-1 text-[11px] ${acceptHoldBlocked ? "bg-[#FDECEA] text-[#9B1C1C]" : "bg-[#FFF7EC] text-[#8C4A00]"}`}>
+                  className={`w-full rounded-md px-2 py-1 text-fs-12 ${acceptHoldBlocked ? "bg-[#FDECEA] text-[#9B1C1C]" : "bg-[#FFF7EC] text-kn-warning-text"}`}>
                   {heldRolls.length} roll masih ditahan/gagal QC ({heldNos}). “Diterima seluruhnya” tidak melepas tahanannya
                   {acceptHoldBlocked ? " — diblokir pengaturan QC: pilih “Diterima sebagian”/“Ditolak” atau putus tahanannya dulu."
                     : " — Anda akan diminta konfirmasi."}
                 </p>
               )}
               {isPoReceipt && (
-                <p className="w-full text-[10.5px] text-[#4A4A52]" data-testid="ins-quarantine-note">
+                <p className="w-full text-fs-12 text-[#4A4A52]" data-testid="ins-quarantine-note">
                   Keputusan ini langsung memutus karantina: roll diterima → stok tersedia (grade hasil 4-point),
                   roll ditolak → retur ke supplier atau barang rusak. Tidak ada keputusan kedua di antrean karantina.
                 </p>
               )}
               {isPoReceipt && decision === "terima_sebagian" && (
                 <div className="w-full rounded-md border border-[#EFF0F2] p-2" data-testid="ins-reject-rolls">
-                  <p className="mb-1 text-[10.5px] font-semibold text-[#6B6B73]">Centang roll yang DITOLAK:</p>
+                  <p className="mb-1 text-fs-12 font-semibold text-kn-text-2">Centang roll yang DITOLAK:</p>
                   <div className="flex flex-wrap gap-x-4 gap-y-1">
                     {lines.filter((ln) => ln.roll_id).map((ln) => (
-                      <label key={ln.id} className="inline-flex items-center gap-1 text-[11px]">
+                      <label key={ln.id} className="inline-flex items-center gap-1 text-fs-12">
                         <input type="checkbox" data-testid={`ins-reject-roll-${ln.id}`}
                           checked={rejectedRolls.includes(ln.roll_id)} onChange={() => toggleRejected(ln.roll_id)} />
                         {ln.roll_no} · {ln.quantity} {ln.unit}{ln.grade_after ? ` · grade ${ln.grade_after}` : ""}
@@ -428,7 +428,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
           )}
 
           {doc.quarantine_result && (
-            <p className="w-full rounded-md bg-[#F1FBF4] px-2 py-1 text-[11px] text-[#126E2C]" data-testid="ins-quarantine-result">
+            <p className="w-full rounded-md bg-[#F1FBF4] px-2 py-1 text-fs-12 text-kn-success-text" data-testid="ins-quarantine-result">
               Karantina diputus: diterima {doc.quarantine_result.accepted_qty}
               {doc.quarantine_result.rejected_qty > 0 && <> · ditolak {doc.quarantine_result.rejected_qty}
                 {doc.quarantine_result.purchase_return?.number ? ` → retur ${doc.quarantine_result.purchase_return.number}` : " (barang rusak)"}</>}
@@ -448,7 +448,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
             UAT 24 Okt (audit UI tahap 2): SPK draf (belum ada petugas) belum bisa dicetak/ditandatangani/dikirim. */}
         <div className="border-t border-[#EFF0F2] pt-2">
           {doc.status === "draft" ? (
-            <p data-testid="ins-doc-actions-draft" className="text-[11px] text-[#8E8E93]">
+            <p data-testid="ins-doc-actions-draft" className="text-fs-12 text-[#8E8E93]">
               Cetak, tanda tangan, dan kirim SPK tersedia setelah petugas ditugaskan.
             </p>
           ) : (
