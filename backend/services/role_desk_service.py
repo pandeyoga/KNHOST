@@ -102,7 +102,36 @@ async def _find(coll: str, q: Dict[str, Any], limit: int = 100) -> List[Dict[str
     return await db[coll].find(q, {"_id": 0}).sort("updated_at", -1).limit(limit).to_list(limit)
 
 
-async def manager_queues(scope, ids) -> List[Dict[str, Any]]:
+async def _so_approval_id(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> str:
+    """Meja gelombang 3 · Tugas 4 — id langkah `pending_approvals` yang MENUNGGU dan BISA DIPUTUSKAN pelaku ini ("" bila
+    tidak ada). Aturannya tidak ditulis ulang di sini: sama dengan pintu keputusan Pusat Persetujuan
+    `POST /sales-orders/{id}/approvals/{aid}/decide` (`routers/so_approvals.py` `decide_approval`) — jenis entri
+    `so_entry_kind` + Aturan Persetujuan `approval_policy_service.can_decide` (termasuk izin `order.approve`)."""
+    if not actor:
+        return ""
+    from routers.so_approvals import so_entry_kind
+    from services import approval_policy_service as aps
+    for entry in order.get("pending_approvals") or []:
+        if entry.get("status") != "pending" or not entry.get("id"):
+            continue
+        kind, amount = await so_entry_kind(order, entry)
+        if (await aps.can_decide(kind, order.get("entity_id"), amount, actor, action="approve"))["allowed"]:
+            return entry["id"]
+    return ""
+
+
+async def _so_acc_rows(docs: List[Dict[str, Any]], actor: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Baris `so_acc`; `approval_id` hanya ditulis bila ada langkah milik pelaku (layar: tanpa id = navigasi lama)."""
+    rows = _so_rows(docs, "Putuskan")
+    for row, order in zip(rows, docs):
+        aid = await _so_approval_id(order, actor)
+        if aid:
+            row["approval_id"] = aid
+    return rows
+
+
+async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """`actor` (pelaku) — bila ada, baris `so_acc` membawa `approval_id` langkah yang bisa ia putuskan."""
     sq = _scope_q(scope, ids)
     so = await _find("sales_orders", {**sq, "status": "waiting_approval", "order_type": {"$ne": "sample"}})
     po = await _find("purchase_orders", {**sq, "status": "waiting_approval"})
@@ -115,7 +144,7 @@ async def manager_queues(scope, ids) -> List[Dict[str, Any]]:
     so_no = {o["id"]: o.get("number", "") for o in await db.sales_orders.find(
         {"id": {"$in": [p["so_id"] for p in pa if p.get("so_id")]}}, {"_id": 0, "id": 1, "number": 1}).to_list(200)}
     return [
-        _queue("so_acc", "Pesanan penjualan menunggu ACC", "Setujui atau tolak — sales & pelanggan menunggu.", _so_rows(so, "Putuskan"), action_label="Putuskan", owner="manager",
+        _queue("so_acc", "Pesanan penjualan menunggu ACC", "Setujui atau tolak — sales & pelanggan menunggu.", await _so_acc_rows(so, actor), action_label="Putuskan", owner="manager",
                value_label=TOTAL_LABEL),
         _queue("po_acc", "Pesanan pembelian menunggu ACC", "PO di atas ambang persetujuan.",
                [_row(ref_type="purchase_order", ref_id=o["id"], number=o.get("po_number") or o.get("number", ""), title=o.get("supplier_name", "—"),
@@ -323,7 +352,7 @@ async def role_desk(role: str, actor: Dict[str, Any], scope: Dict[str, Any], ids
     skip_sample = False   # pesanan sample (SOS) bukan giliran meja manajer/admin (§5.6)
     if role == "manager":
         skip_sample = True
-        queues += await manager_queues(scope, ids)
+        queues += await manager_queues(scope, ids, actor)
     elif role == "sales":
         queues += await sales_queues(actor, scope, ids)
     elif role == "warehouse":
@@ -334,7 +363,7 @@ async def role_desk(role: str, actor: Dict[str, Any], scope: Dict[str, Any], ids
         queues += await driver_queues(actor, scope, ids)
     elif role == "admin":
         skip_sample = True
-        queues += await manager_queues(scope, ids)
+        queues += await manager_queues(scope, ids, actor)
         queues += await warehouse_queues(scope, ids)
     queues[0] = await _turn_queue(actor, skip_sample_orders=skip_sample)
     if role in ("manager", "warehouse", "admin"):

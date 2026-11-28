@@ -1,6 +1,6 @@
 {
  "_catatan": "Baseline ratchet INV-UI-11 (pop-up buatan sendiri: `modal-card` + `fixed inset-0` per berkas), dibuat fase 3 · P1 26 Okt 2026. Hanya boleh TURUN; kencangkan dengan --update (P8).",
- "total": 51,
+ "total": 46,
  "files": {
   "components/DetailPopup.jsx": 1,
   "components/GuidedTour.jsx": 1,
@@ -17,12 +17,9 @@
   "components/TourMenu.jsx": 1,
   "features/admin/po/POAmendModal.jsx": 1,
   "features/admin/scheduler/SchedulerParts.jsx": 1,
-  "features/approvals/ApprovalDecisionModal.jsx": 1,
-  "features/crm/CollectionWorklist.jsx": 1,
   "features/crm/Customer360Panel.jsx": 1,
   "features/crm/LeadsPipeline.jsx": 1,
   "features/crm/OmnichannelInteractions.jsx": 1,
-  "features/crm/SalesForceDashboard.jsx": 1,
   "features/internal_requests/InternalRequestsView.jsx": 1,
   "features/orders/CancelOrderDialog.jsx": 1,
   "features/orders/FeedbackFormModal.jsx": 1,
