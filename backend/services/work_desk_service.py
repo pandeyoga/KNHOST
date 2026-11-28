@@ -987,7 +987,9 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               value=float(s.get("cost_total") or 0),
               age_days=_age_days(s.get("created_at")), at=s.get("created_at"), badge=lbl.get(s.get("status"), s.get("status", "")),
               action="Buka", action_kind="open",
-              extra={"revision_count": _sample_revision_count(s)}, entity_id=s.get("entity_id", "")) for s in samples],
+              extra={"revision_count": _sample_revision_count(s),
+                     **({"sku_pending": True} if s.get("status") == "sku_pending" else {})},
+              entity_id=s.get("entity_id", "")) for s in samples],
         # Masukan 16 Nov — dulu nilai "Rp 0" per baris (biaya sample jarang diisi) tidak bermakna → antrean jumlah.
         action_label="Buka", owner="md", value_kind="count", value_label="Sample"))
 
@@ -1025,6 +1027,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                        {"status": "approved", "realization_status": {"$in": ["open", "partial"]}}]},
         {"_id": 0}).to_list(200)
     pr_badge = {"draft": "draf", "pending_approval": "menunggu persetujuan", "approved": "disetujui · belum direalisasi"}
+    pr_putus = await _pr_putus_aktor(actor, prs)
     queues.append(_queue(
         "pr", "Permintaan pembelian bahan",
         "PR draf perlu diajukan; PR menunggu persetujuan perlu dikejar; PR disetujui perlu direalisasi (PO / SPK makloon).",
@@ -1034,7 +1037,8 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               value=float(p.get("total_est_amount") or p.get("total") or p.get("estimated_total") or _pr_total(p)),
               age_days=_age_days(p.get("created_at")), at=p.get("created_at"),
               badge=pr_badge.get(p.get("status"), p.get("status", "")),
-              action="Buka", action_kind="open", entity_id=p.get("entity_id", "")) for p in prs],
+              action="Buka", action_kind="open", entity_id=p.get("entity_id", ""),
+              extra=pr_putus.get(p["id"])) for p in prs],
         action_label="Buka", owner="md"))
 
     # 3b — M5: SPK makloon berjalan (dikirim ke mitra, belum selesai diterima)
@@ -1133,6 +1137,28 @@ def _ins_kind_label(i: Dict[str, Any]) -> str:
     kind = i.get("kind", "")
     ref = i.get("ref_doc_number") or i.get("po_number") or i.get("so_number") or ""
     return " · ".join(x for x in [KIND_LABEL.get(kind, kind), ref, i.get("product_name") or ""] if x)
+
+
+async def _pr_putus_aktor(actor: Dict[str, Any], prs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """PR menunggu persetujuan yang BOLEH diputuskan pelaku → `{pr_id: {awaiting_approval, requester}}`.
+
+    Sumber tunggal = Matriks Persetujuan (`approval_matrix_service.my_queue`, tahap `purchase_request`; layar "Persetujuan
+    Saya"): `can_decide` sudah memuat izin, Aturan Persetujuan, dan pengaju ≠ pemutus. Tidak ada aturan baru di sini.
+    PR yang tidak boleh diputus pelaku (atau tidak ada di antrean) tidak diberi bidang → baris tetap pindah layar.
+    `step_seq` tidak ada untuk PR (hanya klaim makloon); `approvePr/rejectPr` hanya mengirim `notes`.
+    """
+    from services import approval_matrix_service as amx
+    menunggu = [p for p in prs if p.get("status") == "pending_approval"]
+    out: Dict[str, Dict[str, Any]] = {}
+    for eid in sorted({p.get("entity_id") or "" for p in menunggu}):
+        try:
+            q = await amx.my_queue(actor, eid, "purchase_request")
+        except Exception:  # noqa: BLE001 — meja tetap tampil; baris jatuh ke navigasi lama
+            continue
+        for it in q.get("items") or []:
+            if it.get("can_decide") and it.get("ready", True):
+                out[it["id"]] = {"awaiting_approval": True, "requester": it.get("requester") or ""}
+    return out
 
 
 def _pr_items_title(p: Dict[str, Any]) -> str:
