@@ -1,7 +1,7 @@
 import { apiErrorText } from "../../utils/apiError";
 import MoneyInput from "../../components/MoneyInput";
 import KNDatePicker from "@/components/KNDatePicker";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { Plus, Trash2, Wallet } from "lucide-react";
 import { formatCurrency, todayWib } from "../../utils/formatters";
@@ -11,6 +11,7 @@ import { SATUAN_OPTIONS } from "./pettyCashShared";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPatch, moneyPost } from "../../utils/moneyRequest";
 import { canonicalMethod, usePaymentMethods } from "../../config/paymentMethods";
+import { can } from "../../config/roles";
 
 /**
  * CashAdvanceForm — Buat / ubah Form Pengajuan Dana (PD).
@@ -18,14 +19,59 @@ import { canonicalMethod, usePaymentMethods } from "../../config/paymentMethods"
  *
  * Fase 3 · P4 (L-03) — dulu halaman penuh (daftar PD hilang); kini FormModal ukuran lg (layar penuh di HP).
  * Isian tidak berubah. Kaki memakai `footer` (bukan <form>): Enter di baris rincian tidak menyimpan PD.
+ *
+ * Kas & Bank 4 (§7.9.3) — **Pemegang uang**: bawaan pembuat PD ("Saya sendiri"; saat mengubah PD orang lain "Pembuat PD
+ * (nama)"); pemegang izin `cash_advance.create` boleh memilih karyawan HR aktif PT dokumen (`GET /cash-advances/karyawan`,
+ * izin yang sama di server) — Finance/Admin mengetik PD untuk sopir/gudang; batas PD terbuka dihitung per pemegang.
+ * Kiriman `pemegang` = `{jenis: "pengguna"}` | `{jenis: "karyawan", id}` (nama dari master di server). Tanpa izin buat
+ * (hanya ubah) pilihan mati beralasan dan `pemegang` tidak dikirim (server mempertahankan yang tersimpan). Ganti PT →
+ * karyawan PT lama tidak berlaku, kembali ke pembuat. Batas PD terbuka tidak diperiksa di sini: draf selalu boleh
+ * disimpan; tombol Ajukan di rincian yang mati beralasan.
  */
 const emptyLine = () => ({ description: "", qty: "", satuan: "unit", unit_price: "", catatan: "" });
+/** Nilai pilihan "pemegang = pembuat PD" (bukan "" — KNSelect menyembunyikan opsi kosong selama terpilih). */
+export const PEMEGANG_PEMBUAT = "pengguna";
+export const TEKS_PEMEGANG_TANPA_IZIN = "Memilih karyawan lain sebagai pemegang uang butuh izin membuat pengajuan dana.";
 
-export default function CashAdvanceForm({ record, entities, selectedEntity, onCancel, onSaved }) {
+export default function CashAdvanceForm({ record, entities, selectedEntity, currentUser, onCancel, onSaved }) {
   const isEdit = !!record;
   const [entityId, setEntityId] = useState(
     record?.entity_id || (selectedEntity && selectedEntity !== "all" ? selectedEntity : (entities[0]?.id || ""))
   );
+  // Kas & Bank 4 — pemegang uang (lihat kepala berkas).
+  const bolehPilihKaryawan = can(currentUser?.permissions, "cash_advance", "create");
+  const tersimpan = record?.pemegang?.jenis === "karyawan" && record.pemegang.id ? record.pemegang : null;
+  const [pemegang, setPemegang] = useState(tersimpan ? tersimpan.id : PEMEGANG_PEMBUAT);
+  const [karyawan, setKaryawan] = useState(null);   // null = belum dimuat / tidak dimuat
+  const [karyawanErr, setKaryawanErr] = useState("");
+  useEffect(() => {
+    if (!bolehPilihKaryawan || !entityId) { setKaryawan([]); return undefined; }
+    let hidup = true;
+    setKaryawan(null); setKaryawanErr("");
+    axios.get(`${API}/cash-advances/karyawan`, { params: { entity_id: entityId } })
+      .then((r) => { if (hidup) setKaryawan(Array.isArray(r.data) ? r.data : []); })
+      .catch((e) => {
+        if (!hidup) return;
+        setKaryawan([]);
+        setKaryawanErr(`Daftar karyawan belum bisa dimuat: ${apiErrorText(e, "coba buka ulang form ini.")}`);
+      });
+    return () => { hidup = false; };
+  }, [bolehPilihKaryawan, entityId]);
+  const pembuatSendiri = !isEdit || !record?.created_by_id || record.created_by_id === currentUser?.id;
+  const opsiPemegang = useMemo(() => {
+    const opsi = [{ value: PEMEGANG_PEMBUAT,
+      label: pembuatSendiri ? "Saya sendiri" : `Pembuat PD (${record?.created_by || "pembuatnya"})` }];
+    for (const k of karyawan || []) opsi.push({ value: k.id, label: k.code ? `${k.name} · ${k.code}` : k.name });
+    // Pemegang tersimpan yang tidak ada di daftar (tidak dimuat, PT lain, atau sudah tidak aktif) tetap terbaca.
+    if (tersimpan && pemegang === tersimpan.id && !opsi.some((o) => o.value === tersimpan.id)) {
+      opsi.push({ value: tersimpan.id, label: tersimpan.nama || "Karyawan tersimpan" });
+    }
+    return opsi;
+  }, [karyawan, pembuatSendiri, record?.created_by, tersimpan, pemegang]);
+  function gantiPT(v) {
+    if (v !== entityId && pemegang !== PEMEGANG_PEMBUAT) setPemegang(PEMEGANG_PEMBUAT);
+    setEntityId(v);
+  }
   const [divisi, setDivisi] = useState(record?.divisi || "");
   const [kegiatan, setKegiatan] = useState(record?.kegiatan || "");
   const [tanggal, setTanggal] = useState((record?.tanggal_pengajuan || "").slice(0, 10) || todayWib());
@@ -74,6 +120,8 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, onCa
         payment_method: paymentMethod,
         bank_detail: paymentMethod === "transfer" ? bank : null,
         lines: clean, catatan,
+        ...(bolehPilihKaryawan ? { pemegang: pemegang === PEMEGANG_PEMBUAT ? { jenis: "pengguna" }
+          : { jenis: "karyawan", id: pemegang } } : {}),
       };
       const res = isEdit
         ? await intent.send({ id: record.id, ...payload },
@@ -100,9 +148,19 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, onCa
 
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Entitas" req>
-              <KNSelect data-testid="ca-entity" className="form-input" value={entityId} onValueChange={setEntityId}
+              <KNSelect data-testid="ca-entity" className="form-input" value={entityId} onValueChange={gantiPT}
                 placeholder="Pilih entitas"
                 options={entities.map((e) => ({ value: e.id, label: e.short_name || e.legal_name }))} />
+            </Field>
+            <Field label="Pemegang uang">
+              <KNSelect data-testid="ca-pemegang" className="form-input" value={pemegang}
+                onValueChange={(v) => setPemegang(v || PEMEGANG_PEMBUAT)} options={opsiPemegang}
+                disabled={!bolehPilihKaryawan} aria-label="Pemegang uang" />
+              {!bolehPilihKaryawan && (
+                <p className="text-fs-12 text-kn-text-2" data-testid="ca-pemegang-reason">
+                  {TEKS_PEMEGANG_TANPA_IZIN}</p>
+              )}
+              {karyawanErr && <p className="text-fs-12 text-kn-danger-text" data-testid="ca-pemegang-error">{karyawanErr}</p>}
             </Field>
             <Field label="Divisi">
               <input data-testid="ca-divisi" className="form-input" value={divisi} onChange={(e) => setDivisi(e.target.value)} placeholder="mis. Marketing" />

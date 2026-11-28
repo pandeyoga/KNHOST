@@ -62,6 +62,8 @@ export const TYPE_LABEL = {
   // 2026-11 — Kas & Bank 3 (opname kas): selisih menunggu orang kedua → penyetuju kas; putusan → penghitung.
   opname_kas_menunggu: "Selisih opname kas menunggu",
   opname_kas_diputus: "Opname kas diputus",
+  // 2026-11 — Kas & Bank 4 (C7): LPJ uang muka jatuh tempo besok / lewat tenggat → pembuat PD.
+  lpj_uang_muka_tenggat: "Tenggat LPJ uang muka",
 };
 export const typeLabel = (t) => TYPE_LABEL[t] || (t || "lainnya").replace(/_/g, " ");
 

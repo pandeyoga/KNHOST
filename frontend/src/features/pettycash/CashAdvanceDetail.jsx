@@ -3,14 +3,14 @@ import { useState } from "react";
 import { API } from "../../services/apiClient";
 import {
   CheckCircle2, XCircle, Send, Banknote, Printer, Pencil,
-  FileText, Clock, Building2, ReceiptText,
+  FileText, Clock, Building2, ReceiptText, Ban,
 } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatDate } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import ConfirmModal from "../../components/ConfirmModal";
 import FormModal from "../../components/FormModal";
 import {
-  CA_STATUS, StatusPill, fmtDate, printCashAdvance, printTandaTerima,
+  CA_STATUS, StatusPill, TenggatBadge, fmtDate, namaPemegang, pemegangTeks, printCashAdvance, printTandaTerima,
 } from "./pettyCashShared";
 import { can } from "../../config/roles";
 import { useCanDecideMap } from "../../hooks/useCanDecide";   // KP-T4
@@ -19,6 +19,7 @@ import { moneyPost } from "../../utils/moneyRequest";
 import { usePaymentMethods } from "../../config/paymentMethods";   // PM-T1 — label cara bayar dari daftar induk
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason, cashAccountLabel } from "../../components/CashAccountField";   // PK-20
 import { confirmMoney } from "../../utils/moneyConfirm";   // PK-24 — konfirmasi cairkan menyebut nominal & PT
+import { askReason } from "../../services/confirmService";   // Kas & Bank 4 — Batalkan PD beralasan
 
 /**
  * CashAdvanceDetail — Detail Form PD: ringkasan, rincian, timeline approval,
@@ -26,7 +27,17 @@ import { confirmMoney } from "../../utils/moneyConfirm";   // PK-24 — konfirma
  *
  * Fase 3 · P4 (L-03) — isi pop-up rincian: Kas Kecil (`PettyCashView`, MN-T2; dulu CashAdvancesView) membungkusnya dengan DetailModal framed (× di pojok
  * menggantikan tombol "Kembali"). Dialog "Cairkan" (`.modal-card` buatan sendiri) → FormModal.
+ *
+ * Kas & Bank 4 (C7, §5.1, §5.2, §7.9.3–4) — bidang turunan server (`GET /cash-advances/{id}`):
+ *  · **Ajukan** mati bila `bisa_ajukan` false, dengan kalimat server `alasan_ajukan` di bawahnya (pemegang masih memegang
+ *    PD terbuka sebanyak batas PT); bidang tidak ada (jawaban aksi / dokumen lama) → hidup, server tetap menjaga (409).
+ *  · **Batalkan PD** (PD belum cair: draf, ditolak, dalam persetujuan, disetujui) oleh pembuat PD ber-izin buat atau
+ *    pemegang izin tolak — sama dengan pintu server; alasan wajib (`askReason`), satu POST …/cancel ber-Idempotency-Key.
+ *  · Ringkasan: **Pemegang uang** (karyawan HR atau pembuat), **Tenggat LPJ** (tanggal + lencana, atau "LPJ sudah
+ *    diajukan"), alasan batal. Cairkan & Tanda Terima menyebut pemegang uang (orang yang memegang uangnya).
  */
+// Kas & Bank 4 — PD belum cair yang boleh dibatalkan (server `_status_bisa_batal`).
+const STATUS_BISA_BATAL = ["draft", "rejected", "pending_atasan", "pending_pimpinan", "pending_finance", "approved"];
 // KP-T4 — status uang muka → nomor jenjang Aturan Persetujuan (`approval_kinds` `level_status`).
 const CA_LEVEL = { pending_atasan: 1, pending_pimpinan: 2, pending_finance: 3 };
 const caDecideParams = (ca) => (CA_LEVEL[ca.status]
@@ -46,6 +57,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
   const intents = {
     submit: useIntentKey("cas"), approve: useIntentKey("caa"),
     reject: useIntentKey("car"), disburse: useIntentKey("cad"),
+    cancel: useIntentKey("cax"),   // Kas & Bank 4 — Batalkan PD
   };
 
   const entityName = entities.find((e) => e.id === ca.entity_id)?.short_name
@@ -63,6 +75,12 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
   const canEdit = ["draft", "rejected"].includes(ca.status) && can(currentUser?.permissions, "cash_advance", "update");
   const canSubmit = ["draft", "rejected"].includes(ca.status) && can(currentUser?.permissions, "cash_advance", "submit");
   const canDisburse = ca.status === "approved" && can(currentUser?.permissions, "cash_advance", "disburse");
+  // Kas & Bank 4 — Ajukan tertahan batas PD terbuka (kalimat server); Batalkan = pembuat ber-izin buat / izin tolak.
+  const tertahan = canSubmit && ca.bisa_ajukan === false;
+  const isCreator = ca.created_by_id ? ca.created_by_id === currentUser?.id : ca.created_by === currentUser?.name;
+  const canCancel = STATUS_BISA_BATAL.includes(ca.status) && (can(currentUser?.permissions, "cash_advance", "reject")
+    || (isCreator && can(currentUser?.permissions, "cash_advance", "create")));
+  const pemegangNama = namaPemegang(ca);
 
   async function act(path, body, okMsg) {
     setBusy(true); setErr("");
@@ -75,6 +93,17 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
     } catch (e) {
       setErr(apiErrorText(e, "Aksi gagal."));
     } finally { setBusy(false); }
+  }
+
+  async function batalkan() {
+    const alasan = await askReason({
+      title: `Batalkan ${ca.number}?`, danger: true, confirmLabel: "Batalkan PD", reasonLabel: "Alasan pembatalan",
+      message: "PD yang dibatalkan tidak bisa diajukan atau dicairkan lagi, dan tidak lagi dihitung sebagai uang muka "
+        + `terbuka ${pemegangNama || "pemegangnya"}.`,
+      testId: "ca-cancel-confirm",
+    });
+    if (alasan === null) return;
+    await act("cancel", { alasan }, `${ca.number} dibatalkan.`);
   }
 
   return (
@@ -91,12 +120,13 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
             <button data-testid="ca-print" className="btn-secondary btn-xs" onClick={() => printCashAdvance(ca, entityName)}><Printer size={13} /> Cetak PD</button>
             {ca.status === "disbursed" || ca.status === "settled" ? (
               <button data-testid="ca-print-tt" className="btn-secondary btn-xs" onClick={() => printTandaTerima({
-                dari: entityName, nama: ca.created_by, berupa: "Uang Tunai (Pencairan PD)",
+                dari: entityName, nama: pemegangNama, berupa: "Uang Tunai (Pencairan PD)",
                 jumlah: ca.total_amount, keterangan: `${ca.number} — ${ca.kegiatan || ""}`, entityName,
               })}><ReceiptText size={13} /> Tanda Terima</button>
             ) : null}
             {canEdit && <button data-testid="ca-edit" className="btn-secondary btn-xs" onClick={() => onEdit(ca)}><Pencil size={13} /> Ubah</button>}
-            {canSubmit && <button data-testid="ca-submit-btn" className="btn-primary btn-xs" onClick={() => act("submit", {}, `${ca.number} diajukan untuk persetujuan.`)} disabled={busy}><Send size={13} /> Ajukan</button>}
+            {canSubmit && <button data-testid="ca-submit-btn" className="btn-primary btn-xs" onClick={() => act("submit", {}, `${ca.number} diajukan untuk persetujuan.`)}
+              disabled={busy || tertahan} aria-describedby={tertahan ? "ca-submit-reason" : undefined}><Send size={13} /> Ajukan</button>}
             {(canApproveStage || canRejectStage) && <>
               {canApproveStage && <button data-testid="ca-approve-btn" className="btn-primary btn-xs" onClick={() => act("approve", { note: "" }, `${ca.number} disetujui tahap ini.`)} disabled={busy}><CheckCircle2 size={13} /> Setujui</button>}
               {canRejectStage && <button data-testid="ca-reject-btn" className="btn-danger btn-xs" onClick={() => setReject(true)} disabled={busy}><XCircle size={13} /> Tolak</button>}
@@ -104,8 +134,10 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
             {stageHint && <button type="button" data-testid="ca-approve-btn-locked" className="btn-primary btn-xs" disabled
               title={stageHint}><CheckCircle2 size={13} /> Setujui</button>}
             {canDisburse && <button data-testid="ca-disburse-btn" className="btn-primary btn-xs" onClick={() => setDisburse(true)} disabled={busy}><Banknote size={13} /> Cairkan</button>}
+            {canCancel && <button type="button" data-testid="ca-cancel-btn" className="btn-secondary btn-xs" onClick={batalkan} disabled={busy}><Ban size={13} /> Batalkan PD</button>}
           </div>
         </div>
+        {tertahan && <p id="ca-submit-reason" className="text-fs-12 text-kn-text-2 mx-3 mb-2" data-testid="ca-submit-reason">{ca.alasan_ajukan}</p>}
         {stageHint && <p className="text-fs-12 text-kn-text-2 mx-3 mb-2" data-testid="ca-decide-hint">{stageHint}</p>}
         {err && <div className="notice-bar danger mx-3 mb-3" data-testid="ca-detail-error"><span>{err}</span><button onClick={() => setErr("")}>×</button></div>}
         {busy && <div data-testid="ca-detail-loading" className="mx-3 mb-2 h-1 rounded bg-[#E7F0FF] overflow-hidden"><div className="h-full w-1/3 bg-[#0058CC] animate-pulse" /></div>}
@@ -119,9 +151,23 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
             <Meta k="Kegiatan" v={ca.kegiatan || "—"} />
             <Meta k="Periode" v={`${fmtDate(ca.period_from)} — ${fmtDate(ca.period_to)}`} />
             <Meta k="Cara bayar" v={ca.payment_method === "transfer" ? `${payMethods.labelOf("transfer")} · ${ca.bank_detail?.bank || ""} ${ca.bank_detail?.no_account || ""}` : payMethods.labelOf(ca.payment_method || "cash")} />
+            <Meta k="Pemegang uang" v={pemegangTeks(ca)} testId="ca-detail-pemegang" />
             <Meta k="Dibuat oleh" v={ca.created_by || "—"} />
+            {ca.lpj_jatuh_tempo && (
+              <Meta k="Tenggat LPJ" testId="ca-detail-tenggat" v={(
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  {formatDate(ca.lpj_jatuh_tempo)}
+                  {ca.tenggat_status === "terpenuhi"
+                    ? <span className="font-normal text-kn-text-2">· LPJ sudah diajukan</span>
+                    : <TenggatBadge row={ca} testId="ca-detail-tenggat-badge" />}
+                </span>)} />
+            )}
             {ca.disbursement && <Meta k="Kas Keluar" v={`${ca.disbursement.cash_txn_number} · ${ca.disbursement.cash_type === "kas_besar" ? "Kas Besar" : "Kas Kecil"}`} />}
             {ca.rejected_reason && <Meta k="Alasan Tolak" v={ca.rejected_reason} danger />}
+            {ca.status === "cancelled" && (
+              <Meta k="Dibatalkan" testId="ca-detail-cancelled" danger
+                v={`${ca.cancelled_reason || "—"}${ca.cancelled_by ? ` · oleh ${ca.cancelled_by}` : ""}`} />
+            )}
           </div>
 
           {/* Lines */}
@@ -195,7 +241,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
             // PK-24 (N5) — cairkan = uang keluar: konfirmasi menyebut nominal, penerima, rekening, dan PT.
             const ok = await confirmMoney({
               title: `Cairkan ${ca.number}?`,
-              effect: `Kas keluar dari ${account ? cashAccountLabel(account) : "rekening terpilih"} sebagai uang muka ${ca.created_by || "pemohon"}.`,
+              effect: `Kas keluar dari ${account ? cashAccountLabel(account) : "rekening terpilih"} sebagai uang muka ${pemegangNama || "pemohon"}.`,
               amount: ca.total_amount, entityId: ca.entity_id, entities,
               confirmLabel: "Cairkan Dana", testId: "ca-disburse-money-confirm",
             });
@@ -222,11 +268,11 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
   );
 }
 
-function Meta({ icon: Icon, k, v, danger }) {
+function Meta({ icon: Icon, k, v, danger, testId }) {
   return (
     <div className="flex gap-2">
       <span className="text-[#8E8E93] w-24 shrink-0 flex items-center gap-1">{Icon && <Icon size={12} />}{k}</span>
-      <span className={`font-semibold min-w-0 break-words ${danger ? "text-red-600" : ""}`}>{v}</span>
+      <span className={`font-semibold min-w-0 break-words ${danger ? "text-red-600" : ""}`} data-testid={testId}>{v}</span>
     </div>
   );
 }

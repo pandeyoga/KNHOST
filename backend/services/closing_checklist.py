@@ -190,21 +190,35 @@ async def _dana_dalam_perjalanan(k: Konteks) -> Dict[str, Any]:
 # Kas & Bank 4 (Tugas 3, spesifikasi §5.5) — saldo akun uang muka (1-1400 uang muka karyawan; akun uang muka pemasok
 # bila PT sudah pindah) dibanding daftar uang muka terbuka (`supplier_advance_service.uang_muka_terbuka`). Peringatan
 # saja: 1-1400 juga memuat biaya dibayar dimuka, jadi selisihnya bisa wajar.
+# Tugas 4a (§5.5 "dan jumlah PD lewat tenggat") — PD cair PT ini yang LPJ-nya lewat tenggat (pembaca tenggat Tugas 2
+# `cash_advance_service.jatuh_tempo_lpj`, keadaan hari ini) ikut memperingatkan; jumlah & nomornya di `rincian`
+# (`pd_lewat_tenggat`). `value` tetap jumlah akun berselisih.
+PD_LEWAT_DISEBUT = 5   # nomor PD lewat tenggat yang ditulis di kalimat butir (sisanya "…"; lengkapnya di `rincian`)
+
+
 @butir("uang_muka_cocok", "Saldo akun uang muka sama dengan daftar uang muka terbuka",
        {"view": "petty-cash", "preset": {"chip": "uang-muka-terbuka"}})
 async def _uang_muka_cocok(k: Konteks) -> Dict[str, Any]:
+    from services import cash_advance_service as cas
     from services import supplier_advance_service as sas
     from services.nilai_pengaturan import nilai
     tol = to_cents(float(await nilai("finance.rounding_tolerance_rupiah", k.entity_id)))   # KF-T7 — ambang sen
     d = await sas.uang_muka_terbuka(k.entity_id)
     beda = [a for a in d["akun"] if abs(to_cents(a["selisih"])) > tol]
-    rincian = {"akun": d["akun"], "pemasok_pindah": d["pemasok_pindah"]}
+    lewat = [str(j["pd"].get("number") or j["pd"].get("id") or "") for j in await cas.jatuh_tempo_lpj([k.entity_id])]
+    rincian = {"akun": d["akun"], "pemasok_pindah": d["pemasok_pindah"],
+               "pd_lewat_tenggat": {"jumlah": len(lewat), "nomor": lewat}}
     teks = " — ".join(f"{a['akun']} {a['nama']}: buku {rupiah(a['saldo'])} · daftar {rupiah(a['daftar'])} · selisih "
                       f"{rupiah(a['selisih'])}" for a in d["akun"])
-    if not beda:
-        return {**_hasil("ok", 0, f"{teks} (keadaan hari ini)."), "rincian": rincian}
+    if lewat:
+        disebut = ", ".join(lewat[:PD_LEWAT_DISEBUT]) + (" …" if len(lewat) > PD_LEWAT_DISEBUT else "")
+        teks_lewat = (f"{len(lewat)} PD lewat tenggat LPJ: {disebut} — ingatkan pemegangnya (Meja Keuangan › LPJ uang "
+                      "muka lewat tenggat).")
+    else:
+        teks_lewat = "Tidak ada PD yang lewat tenggat LPJ."
     ket = " ".join(dict.fromkeys(a["keterangan"] for a in beda if a["keterangan"]))
-    return {**_hasil("warning", len(beda), f"{teks} (keadaan hari ini). {ket}".strip()), "rincian": rincian}
+    kalimat = " ".join(x for x in (f"{teks} (keadaan hari ini).", ket, teks_lewat) if x)
+    return {**_hasil("warning" if beda or lewat else "ok", len(beda), kalimat), "rincian": rincian}
 
 
 async def _sisa_dokumen_antar_pt(entity_id: str) -> Dict[str, int]:
