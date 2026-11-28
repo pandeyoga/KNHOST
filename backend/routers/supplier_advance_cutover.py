@@ -65,12 +65,10 @@ async def siapkan(entity_id: str, request: Request) -> Dict[str, Any]:
 @router.post("/uang-muka-pemasok/pindah/{usulan_id}/setujui")
 async def setujui(usulan_id: str, payload: PindahSaldoSetujui, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "accounting", "manage", detail=PESAN_IZIN)
-    u = await _usulan(request, usulan_id)
-    res = await cut.setujui(usulan_id, payload.sidik, actor)
-    await audit(actor["name"], "supplier_advance_cutover_approved", "supplier_advance_cutover", usulan_id,
-                {"journal_number": res.get("journal_number"), "susulan_journal_number": res.get("susulan_journal_number"),
-                 "total_dipindah": res.get("total_dipindah")}, scope_entity_id=u.get("entity_id", ""))
-    return res
+    await _usulan(request, usulan_id)
+    # Jejak audit `supplier_advance_cutover_approved` ditulis layanan saat SELESAI (juga bila diteruskan dari Posting
+    # Gagal), bukan di sini.
+    return await cut.setujui(usulan_id, payload.sidik, actor)
 
 
 @router.post("/uang-muka-pemasok/pindah/{usulan_id}/tolak")

@@ -916,9 +916,10 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "error_field": "gl_error", "failed_at_field": "gl_failed_at", "doc_type": "",
         "link": {"view": "kas-per-rekening", "tab": "", "focus_type": "cash_account_cutover"},
         "posters": ("post_pindah_saldo_kas",), "retry": _retry_pindah_saldo_kas},
-    # ── Kas & Bank 4 (Tugas 3) — jurnal SUSULAN pindah saldo uang muka pemasok yang gagal sesudah PT pindah (usulan
-    #    `memproses`; jurnal reklas yang gagal sebelum PT pindah mengembalikan usulan ke `menunggu`, bukan ke sini);
-    #    ulang = teruskan persetujuan. Layar pindah saldo uang muka pemasok menyusul (Tugas 4b). ──
+    # ── Kas & Bank 4 (Tugas 3) — pindah saldo uang muka pemasok yang berhenti SESUDAH jurnal reklasnya terbit (usulan
+    #    `memproses`, `susulan_gl_status: failed` = langkah lanjutan gagal: penanda PT atau jurnal susulan; jurnal reklas
+    #    yang gagal tanpa terbit mengembalikan usulan ke `menunggu`, bukan ke sini); ulang = teruskan persetujuan.
+    #    Layar pindah saldo uang muka pemasok menyusul (Tugas 4b). ──
     "pindah_uang_muka_pemasok": {
         "label": "Pindah Saldo Uang Muka Pemasok", "collection": "supplier_advance_cutovers",
         "failed_query": {"susulan_gl_status": "failed", "status": "memproses"}, "entity_field": "entity_id",

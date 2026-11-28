@@ -21,7 +21,6 @@ Rancangan: `docs/superpowers/specs/2026-11-28-kas-bank-4-uang-muka-design.md` §
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import from_cents, rupiah, to_cents
@@ -37,31 +36,84 @@ KET_1400_PEMASOK = ("Akun ini masih memuat uang muka pemasok sampai PT ini memin
                     "Pemasok (Pindah saldo uang muka pemasok).")
 
 
-async def _jurnal(source_type: str, source_id: str) -> Optional[Dict[str, Any]]:
-    return await db.journal_entries.find_one({"source_type": source_type, "source_id": source_id,
-                                              "status": {"$ne": "void"}}, {"_id": 0})
+async def _jurnal_banyak(kunci: List[Tuple[str, str]]) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """{(source_type, source_id): jurnal tidak-void} — satu kueri per jenis jurnal (bukan satu per dokumen)."""
+    per: Dict[str, set] = {}
+    for st, sid in kunci:
+        per.setdefault(st, set()).add(sid)
+    out: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for st, sids in per.items():
+        async for je in db.journal_entries.find({"source_type": st, "source_id": {"$in": sorted(sids)},
+                                                 "status": {"$ne": "void"}}, {"_id": 0}):
+            out.setdefault((st, je.get("source_id") or ""), je)
+    return out
 
 
-async def _keadaan(je: Optional[Dict[str, Any]]) -> str:
-    """Keadaan jurnal dokumen: `terjurnal` (masuk buku pembantu), `dibalik` (bersih nol, dilewati), `tertunda` (belum
-    terbit / sedang dibalik → penahan)."""
+async def _dibalik(jes: List[Dict[str, Any]]) -> set:
+    """Id jurnal yang pembaliknya SUDAH terbit — aturannya tetap satu (`gl_service.reversal_of`), tetapi hanya jurnal yang
+    bertanda dibalik atau dirujuk jurnal pembalik (dicari berkelompok) yang diperiksa satu per satu."""
     from services import gl_service as gl
-    if not je or je.get("reversed_by_entry_id") == "pending":
-        return "tertunda"
-    return "dibalik" if await gl.reversal_of(je) else "terjurnal"
+    if not jes:
+        return set()
+    dirujuk = {(r.get("ref") or {}).get("reverses_entry_id") async for r in db.journal_entries.find(
+        {"ref.reverses_entry_id": {"$in": [je["id"] for je in jes]}, "status": {"$ne": "void"}},
+        {"_id": 0, "ref.reverses_entry_id": 1})}
+    warisan = set(await _jurnal_banyak(
+        [(gl.jenis_pembalik(je.get("source_type")), je.get("source_id") or "") for je in jes]))
+    calon = [je for je in jes if je["id"] in dirujuk
+             or (gl.jenis_pembalik(je.get("source_type")), je.get("source_id") or "") in warisan
+             or any(je.get(k) for k in ("reversed_by_entry_id", "reversal_id", "reversed"))]
+    return {je["id"] for je in calon if await gl.reversal_of(je)}
 
 
-async def _baca(entity_id: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, str]]:
-    """Semua dokumen uang muka pemasok PT itu → (gerak `[{supplier_id, kolom, sen}]` yang terjurnal, tertunda `[{jenis,
-    nomor, kalimat}]`, nama pemasok dari dokumen `{supplier_id: nama}`)."""
+def _keadaan(je: Optional[Dict[str, Any]], dibalik: set) -> str:
+    """Keadaan jurnal dokumen: `belum` (tidak ada jurnal), `dibalik` (pembalik terbit — bersih nol), `membalik`
+    (pembalikan sedang berjalan, `reversed_by_entry_id: "pending"` — jurnal asli masih berdiri), `terjurnal`."""
+    if not je:
+        return "belum"
+    if je["id"] in dibalik:
+        return "dibalik"
+    return "membalik" if je.get("reversed_by_entry_id") == "pending" else "terjurnal"
+
+
+def _kata(keadaan: str, batal: bool = False) -> str:
+    return "sedang dibatalkan" if batal else "sedang dibalik" if keadaan == "membalik" else "belum terbit"
+
+
+async def _baca(entity_id: str, *, berdiri: bool = False) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]],
+                                                                    Dict[str, str]]:
+    """Semua dokumen uang muka pemasok PT itu → (gerak `[{supplier_id, kolom, sen}]`, tertunda `[{jenis, nomor,
+    kalimat}]`, nama pemasok dari dokumen `{supplier_id: nama}`).
+
+    Bawaan (buku pembantu & penahan): dokumen dihitung bila jurnalnya terbit dan tidak sedang dibalik/dibatalkan; jurnal
+    yang belum terbit, sedang dibalik, atau kas yang sedang dibatalkan → `tertunda` (penahan §7.9.2). `berdiri=True`
+    (jurnal susulan pindah saldo): dokumen dihitung selama jurnal aslinya masih berdiri di buku besar — termasuk yang
+    pembalikannya belum terbit — karena pembalik itu kelak dialihkan ke akun uang muka pemasok
+    (`gl_service.baris_uang_muka_pemasok`)."""
+    from services import gl_service as gl
     gerak: List[Dict[str, Any]] = []
     tertunda: List[Dict[str, Any]] = []
     nama: Dict[str, str] = {}
+    ditandai: set = set()   # id jurnal yang sudah menjadi penahan (pemeriksaan PT-luas tidak menggandakannya)
 
     def catat(sid: str, kolom: str, sen: int) -> None:
         if sen:
             gerak.append({"supplier_id": sid or "", "kolom": kolom, "sen": sen})
 
+    def nilai(keadaan: str, batal: bool = False) -> str:
+        """`hitung` | `tertunda` | `lewat` untuk satu dokumen."""
+        if keadaan == "dibalik":
+            return "lewat"
+        if keadaan == "belum":
+            return "tertunda"
+        return "hitung" if berdiri or (keadaan == "terjurnal" and not batal) else "tertunda"
+
+    def tahan(je: Optional[Dict[str, Any]], jenis: str, nomor: str, kalimat: str) -> None:
+        tertunda.append({"jenis": jenis, "nomor": nomor, "kalimat": kalimat})
+        if je:
+            ditandai.add(je["id"])
+
+    # ── Dokumen ───────────────────────────────────────────────────────────────────────────────────────────────────────
     # (1) Kas `ap_advance` — kelebihan bayar tagihan PT itu (juga keputusan selisih bayar "jadi uang muka").
     kas = [t async for t in db.cash_transactions.find(
         {"ref_type": "ap_advance", "entity_id": entity_id, "status": {"$ne": "void"}},
@@ -70,73 +122,119 @@ async def _baca(entity_id: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, An
     tagihan = {b["id"]: b async for b in db.vendor_bills.find(
         {"id": {"$in": sorted({t.get("ref_id") or "" for t in kas})}},
         {"_id": 0, "id": 1, "supplier_id": 1, "supplier_name": 1, "bill_number": 1})}
+    # (2) Potongan kontrabon `supplier_advance` PT itu (jurnal Cr uang muka terbit saat kontrabon dibayar,
+    #     `ap_payment_service._post_journals`).
+    potongan = [(cb, d) async for cb in db.contra_bons.find(
+        {"entity_id": entity_id, "deductions.kind": "supplier_advance"},
+        {"_id": 0, "id": 1, "number": 1, "status": 1, "supplier_id": 1, "supplier_name": 1, "deductions": 1})
+        for d in cb.get("deductions") or []
+        if d.get("kind") == "supplier_advance" and d.get("posts_gl") and to_cents(d.get("amount")) > 0]
+    # (3) Kasus "lebih bayar pemasok" PT itu — uang muka (jurnal `finance_case` `{kasus}:ap_adv…`) dan pengembalian
+    #     dana (kas masuk `ref_type=finance_case`).
+    kasus = [c async for c in db.finance_cases.find(
+        {"entity_id": entity_id, "$or": [{"resolution_intent.action": {"$in": [AKSI_UANG_MUKA, AKSI_REFUND]}},
+                                         {"resolution.action": {"$in": [AKSI_UANG_MUKA, AKSI_REFUND]}}]},
+        {"_id": 0, "id": 1, "number": 1, "supplier_id": 1, "resolution_intent": 1, "resolution": 1})]
+    jurnal_kasus: Dict[str, List[Dict[str, Any]]] = {}
+    async for je in db.journal_entries.find({"source_type": "finance_case", "entity_id": entity_id,
+                                             "source_id": {"$regex": r":ap_adv(:|$)"}, "status": {"$ne": "void"}},
+                                            {"_id": 0}):
+        jurnal_kasus.setdefault((je.get("source_id") or "").split(":")[0], []).append(je)
+    kas_refund: Dict[str, List[Dict[str, Any]]] = {}
+    async for t in db.cash_transactions.find(
+            {"ref_type": "finance_case", "ref_id": {"$in": [c["id"] for c in kasus]}, "direction": "in",
+             "entity_id": entity_id, "status": {"$ne": "void"}},
+            {"_id": 0, "id": 1, "number": 1, "ref_id": 1, "amount": 1, "voiding": 1}):
+        kas_refund.setdefault(t["ref_id"], []).append(t)
+    # ── Jurnalnya, berkelompok ────────────────────────────────────────────────────────────────────────────────────────
+    jurnal = await _jurnal_banyak(
+        [("cash_transaction", t["id"]) for t in kas]
+        + [("contra_bon_deduction", f"{cb['id']}:{d.get('id')}") for cb, d in potongan]
+        + [("cash_transaction", t["id"]) for ts in kas_refund.values() for t in ts])
+    dibalik = await _dibalik(list(jurnal.values()) + [je for js in jurnal_kasus.values() for je in js])
+
     for t in kas:
         b = tagihan.get(t.get("ref_id") or "") or {}
         sid = b.get("supplier_id") or ""
         nama.setdefault(sid, b.get("supplier_name") or t.get("counterparty_name") or "")
-        keadaan = "tertunda" if t.get("voiding") else await _keadaan(await _jurnal("cash_transaction", t["id"]))
-        if keadaan == "terjurnal":
+        je = jurnal.get(("cash_transaction", t["id"]))
+        keadaan, batal = _keadaan(je, dibalik), bool(t.get("voiding"))
+        n = nilai(keadaan, batal)
+        if n == "hitung":
             catat(sid, "dari_kas", to_cents(t.get("amount")))
-        elif keadaan == "tertunda":
+        elif n == "tertunda":
             nomor = t.get("number") or t["id"]
-            tertunda.append({"jenis": "kas_tertunda", "nomor": nomor, "kalimat": (
+            tahan(je, "kas_tertunda", nomor, (
                 f"Jurnal kas uang muka pemasok {nomor} ({rupiah(t.get('amount'))}, tagihan "
-                f"{t.get('ref_number') or b.get('bill_number') or '—'}) belum terbit atau sedang dibatalkan. Ulangi di "
-                "Keuangan › Posting Gagal, atau tunggu pembatalannya selesai.")})
+                f"{t.get('ref_number') or b.get('bill_number') or '—'}) {_kata(keadaan, batal)}. Ulangi di "
+                "Keuangan › Posting Gagal, atau tunggu pembatalan/pembalikannya selesai."))
 
-    # (2) Potongan kontrabon `supplier_advance` PT itu — masuk buku pembantu hanya bila jurnal potongannya terbit
-    #     (jurnal Cr uang muka terbit saat kontrabon dibayar, `ap_payment_service._post_journals`).
-    async for cb in db.contra_bons.find({"entity_id": entity_id, "deductions.kind": "supplier_advance"},
-                                        {"_id": 0, "id": 1, "number": 1, "status": 1, "supplier_id": 1,
-                                         "supplier_name": 1, "deductions": 1}):
+    for cb, d in potongan:
         sid = cb.get("supplier_id") or ""
         nama.setdefault(sid, cb.get("supplier_name") or "")
-        for d in cb.get("deductions") or []:
-            sen = to_cents(d.get("amount"))
-            if d.get("kind") != "supplier_advance" or not d.get("posts_gl") or sen <= 0:
-                continue
-            keadaan = await _keadaan(await _jurnal("contra_bon_deduction", f"{cb['id']}:{d.get('id')}"))
-            if keadaan == "terjurnal":
-                catat(sid, "dipotong_terjurnal", sen)
-            elif keadaan == "tertunda" and cb.get("status") != "cancelled":
-                nomor = cb.get("number") or cb["id"]
-                if d.get("applied_at") or cb.get("status") == "paid":
-                    tertunda.append({"jenis": "potongan_gagal", "nomor": nomor, "kalimat": (
-                        f"Jurnal potongan uang muka pemasok {rupiah(from_cents(sen))} kontrabon {nomor} belum terbit. "
-                        "Ulangi di Keuangan › Posting Gagal.")})
-                else:
-                    tertunda.append({"jenis": "kontrabon_belum_dibayar", "nomor": nomor, "kalimat": (
-                        f"Kontrabon {nomor} ({cb.get('supplier_name') or 'pemasok'}) memuat potongan uang muka pemasok "
-                        f"{rupiah(from_cents(sen))} yang belum dibayar. Bayar atau batalkan kontrabonnya dulu.")})
+        sen = to_cents(d.get("amount"))
+        je = jurnal.get(("contra_bon_deduction", f"{cb['id']}:{d.get('id')}"))
+        keadaan = _keadaan(je, dibalik)
+        n = nilai(keadaan)
+        nomor = cb.get("number") or cb["id"]
+        if n == "hitung":
+            catat(sid, "dipotong_terjurnal", sen)
+        elif n != "tertunda" or cb.get("status") == "cancelled":
+            continue
+        elif keadaan == "membalik":
+            tahan(je, "potongan_gagal", nomor, (
+                f"Jurnal potongan uang muka pemasok {rupiah(from_cents(sen))} kontrabon {nomor} sedang dibalik. Muat "
+                "ulang sebentar lagi; bila tidak berubah, laporkan nomornya ke Admin."))
+        elif d.get("applied_at") or cb.get("status") == "paid":
+            tahan(je, "potongan_gagal", nomor, (
+                f"Jurnal potongan uang muka pemasok {rupiah(from_cents(sen))} kontrabon {nomor} belum terbit. "
+                "Ulangi di Keuangan › Posting Gagal."))
+        else:
+            tahan(je, "kontrabon_belum_dibayar", nomor, (
+                f"Kontrabon {nomor} ({cb.get('supplier_name') or 'pemasok'}) memuat potongan uang muka pemasok "
+                f"{rupiah(from_cents(sen))} yang belum dibayar. Bayar atau batalkan kontrabonnya dulu."))
 
-    # (3) Kasus "lebih bayar pemasok" PT itu — uang muka (jurnal `finance_case` `{kasus}:ap_adv…`) dan pengembalian dana
-    #     (kas masuk `ref_type=finance_case`).
-    async for c in db.finance_cases.find(
-            {"entity_id": entity_id, "$or": [{"resolution_intent.action": {"$in": [AKSI_UANG_MUKA, AKSI_REFUND]}},
-                                             {"resolution.action": {"$in": [AKSI_UANG_MUKA, AKSI_REFUND]}}]},
-            {"_id": 0, "id": 1, "number": 1, "supplier_id": 1, "resolution_intent": 1, "resolution": 1}):
+    for c in kasus:
         niat = c.get("resolution_intent") or {}
         aksi = niat.get("action") or (c.get("resolution") or {}).get("action") or ""
         sid = (niat.get("payload") or {}).get("supplier_id") or c.get("supplier_id") or ""
         nomor = c.get("number") or c["id"]
-        if niat.get("status") == "pending":
-            tertunda.append({"jenis": "kasus_tertunda", "nomor": nomor, "kalimat": (
+        ditahan = niat.get("status") == "pending"
+        if ditahan:
+            tahan(None, "kasus_tertunda", nomor, (
                 f"Penyelesaian kasus {nomor} (uang muka pemasok) belum tuntas — jurnalnya belum terbit. Ulangi di "
-                "Keuangan › Posting Gagal.")})
-            continue
+                "Keuangan › Posting Gagal."))
         if aksi == AKSI_UANG_MUKA:
-            jes = await db.journal_entries.find(
-                {"source_type": "finance_case", "source_id": {"$regex": f"^{re.escape(c['id'])}:ap_adv(:|$)"},
-                 "entity_id": entity_id, "status": {"$ne": "void"}}, {"_id": 0}).to_list(20)
-            for je in jes:
-                if await _keadaan(je) == "terjurnal":
+            for je in jurnal_kasus.get(c["id"], []):
+                keadaan = _keadaan(je, dibalik)
+                n = nilai(keadaan)
+                if n == "hitung":
                     catat(sid, "dari_kasus", to_cents(je.get("total_debit")))
-        else:
-            async for t in db.cash_transactions.find(
-                    {"ref_type": "finance_case", "ref_id": c["id"], "direction": "in", "entity_id": entity_id,
-                     "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "amount": 1, "voiding": 1}):
-                if not t.get("voiding") and await _keadaan(await _jurnal("cash_transaction", t["id"])) == "terjurnal":
-                    catat(sid, "refund_kasus", to_cents(t.get("amount")))
+                elif n == "tertunda" and not ditahan:
+                    tahan(je, "kasus_tertunda", nomor, (
+                        f"Jurnal {je.get('number') or je['id']} kasus {nomor} (uang muka pemasok) sedang dibalik. Muat "
+                        "ulang sebentar lagi; bila tidak berubah, laporkan nomornya ke Admin."))
+            continue
+        for t in kas_refund.get(c["id"], []):
+            je = jurnal.get(("cash_transaction", t["id"]))
+            keadaan, batal = _keadaan(je, dibalik), bool(t.get("voiding"))
+            n = nilai(keadaan, batal)
+            if n == "hitung":
+                catat(sid, "refund_kasus", to_cents(t.get("amount")))
+            elif n == "tertunda" and not ditahan:
+                tahan(je, "kasus_tertunda", nomor, (
+                    f"Kas pengembalian dana {t.get('number') or t['id']} kasus {nomor} ({rupiah(t.get('amount'))}): "
+                    f"jurnalnya {_kata(keadaan, batal)}. Ulangi di Keuangan › Posting Gagal, atau tunggu "
+                    "pembatalan/pembalikannya selesai."))
+
+    # ── PT-luas (pola KB-1 `pembalik_tertunda`): jurnal uang muka pemasok yang sedang dibalik, apa pun dokumennya ─────
+    if not berdiri:
+        async for je in db.journal_entries.find({"entity_id": entity_id, "reversed_by_entry_id": "pending",
+                                                 "status": {"$ne": "void"}}, {"_id": 0}):
+            if je["id"] not in ditandai and await gl.jurnal_uang_muka_pemasok(je):
+                tahan(je, "pembalik_tertunda", je.get("number") or je["id"], (
+                    f"Jurnal {je.get('number') or je['id']} (uang muka pemasok) sedang dibalik. Muat ulang sebentar "
+                    "lagi; bila tidak berubah, prosesnya terhenti: laporkan nomornya ke Admin."))
     return gerak, tertunda, nama
 
 
@@ -180,10 +278,18 @@ async def _susun(gerak: List[Dict[str, Any]], nama: Dict[str, str]) -> Dict[str,
     return {"baris": baris, "total": from_cents(total), "advance_balance_info": info}
 
 
+async def total_berdiri(entity_id: str) -> int:
+    """Total buku pembantu (sen) dari dokumen yang jurnal aslinya masih berdiri di buku besar — termasuk yang
+    pembalikannya belum terbit (`_baca(berdiri=True)`). Dipakai jurnal susulan pindah saldo sesudah penanda menyala."""
+    gerak, _tertunda, _nama = await _baca(entity_id, berdiri=True)
+    return sum(TANDA[g["kolom"]] * g["sen"] for g in gerak)
+
+
 async def penahan(entity_id: str) -> List[Dict[str, Any]]:
     """Penahan pindah saldo uang muka pemasok PT `entity_id` (§7.9.2) → `[{jenis, nomor, kalimat}]` (kosong = boleh):
-    dokumen yang jurnal uang mukanya belum terbit (`kontrabon_belum_dibayar`, `potongan_gagal`, `kas_tertunda`,
-    `kasus_tertunda`) dan pemasok bernilai negatif (`baris_negatif`)."""
+    dokumen yang jurnal uang mukanya belum terbit, sedang dibalik, atau kasnya sedang dibatalkan
+    (`kontrabon_belum_dibayar`, `potongan_gagal`, `kas_tertunda`, `kasus_tertunda`), jurnal uang muka pemasok PT yang
+    sedang dibalik tanpa dokumen terbaca (`pembalik_tertunda`), dan pemasok bernilai negatif (`baris_negatif`)."""
     hasil = await bacaan_pindah(entity_id)
     return hasil["penahan"]
 
@@ -200,36 +306,41 @@ async def bacaan_pindah(entity_id: str) -> Dict[str, Any]:
 
 
 # ── Uang muka terbuka (karyawan & pemasok) vs saldo akun ─────────────────────────────────────────────────────────────
-def _pemegang(pd: Dict[str, Any]) -> Dict[str, str]:
-    """Pemegang uang PD: bidang `pemegang` (Kas & Bank 4 Tugas 2) bila ada, selain itu pembuat PD."""
-    p = pd.get("pemegang") or {}
-    if p.get("id") or p.get("nama"):
-        return {"jenis": p.get("jenis") or "pengguna", "id": p.get("id") or "", "nama": p.get("nama") or ""}
-    return {"jenis": "pengguna", "id": pd.get("created_by_id") or "", "nama": pd.get("created_by") or ""}
+_PROYEKSI_PD = {"_id": 0, "id": 1, "number": 1, "kegiatan": 1, "status": 1, "pemegang": 1, "created_by": 1,
+                "created_by_id": 1, "total_amount": 1, "disbursement.amount": 1, "lpj_jatuh_tempo": 1}
+_PROYEKSI_LPJ = {"_id": 0, "number": 1, "cash_advance_id": 1, "sisa_dikembalikan": 1}
+SISA_DI_TANGAN = ("open", "returning")
 
 
 async def pd_terbuka(entity_id: str) -> List[Dict[str, Any]]:
     """PD PT itu yang uangnya masih di tangan pemegang (yang tersisa di akun uang muka karyawan): dicairkan dan LPJ-nya
-    belum terjurnal (sisa = nominal cair), atau LPJ terjurnal dengan sisa yang belum dikembalikan (open/returning)."""
-    pds = [p async for p in db.cash_advances.find({"entity_id": entity_id, "status": {"$in": ["disbursed", "settled"]}},
-                                                  {"_id": 0})]
+    belum terjurnal (sisa = nominal cair), atau LPJ terjurnal dengan sisa yang belum dikembalikan (open/returning).
+    Dibaca terarah: PD `disbursed` + PD `settled` yang LPJ-nya masih bersisa di tangan (bukan seluruh riwayat), dengan
+    proyeksi. Pemegang = `cash_advance_service.pemegang` (Tugas 2)."""
+    from services import cash_advance_service as cas
     lpj = {s.get("cash_advance_id"): s async for s in db.cash_advance_settlements.find(
-        {"cash_advance_id": {"$in": [p["id"] for p in pds]}, "status": "posted_to_gl"}, {"_id": 0})}
+        {"entity_id": entity_id, "status": "posted_to_gl", "sisa_dikembalikan.status": {"$in": list(SISA_DI_TANGAN)}},
+        _PROYEKSI_LPJ)}
+    pds = [p async for p in db.cash_advances.find(
+        {"entity_id": entity_id, "$or": [{"status": "disbursed"}, {"status": "settled", "id": {"$in": sorted(lpj)}}]},
+        _PROYEKSI_PD)]
+    cair_tanpa = [p["id"] for p in pds if p.get("status") == "disbursed" and p["id"] not in lpj]
+    if cair_tanpa:   # LPJ sudah terjurnal tanpa sisa, tetapi status PD belum diperbarui
+        lpj.update({s.get("cash_advance_id"): s async for s in db.cash_advance_settlements.find(
+            {"cash_advance_id": {"$in": cair_tanpa}, "status": "posted_to_gl"}, _PROYEKSI_LPJ)})
     out = []
     for p in pds:
         cair = to_cents((p.get("disbursement") or {}).get("amount") or p.get("total_amount"))
         s = lpj.get(p["id"])
         if s:
             sr = s.get("sisa_dikembalikan") or {}
-            sisa = to_cents(sr.get("amount")) if sr.get("status") in ("open", "returning") else 0
-        elif p.get("status") == "disbursed":
-            sisa = cair
+            sisa = to_cents(sr.get("amount")) if sr.get("status") in SISA_DI_TANGAN else 0
         else:
-            sisa = 0
+            sisa = cair if p.get("status") == "disbursed" else 0
         if sisa <= 0:
             continue
         out.append({"id": p["id"], "number": p.get("number", ""), "kegiatan": p.get("kegiatan", ""),
-                    "status": p.get("status", ""), "pemegang": _pemegang(p), "dicairkan": from_cents(cair),
+                    "status": p.get("status", ""), "pemegang": cas.pemegang(p), "dicairkan": from_cents(cair),
                     "dipertanggungjawabkan": from_cents(cair - sisa) if s else 0.0, "sisa": from_cents(sisa),
                     "lpj_number": (s or {}).get("number", ""), "lpj_jatuh_tempo": p.get("lpj_jatuh_tempo") or "",
                     "_sen": sisa})
