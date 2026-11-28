@@ -84,6 +84,16 @@ export const DOC_STATUS_LABEL = {
   scheduled_payment: "Dijadwalkan bayar",
   waiting: "Menunggu",
   new: "Baru",
+  // Meja gelombang 3 · Tugas 2 — pratinjau Meja MD (sample R&D, permintaan desain, SPK makloon, persetujuan PR).
+  assessed: "Sudah dinilai",
+  decided: "Diputuskan",
+  in_process: "Diproses",
+  not_submitted: "Belum diajukan",
+  partially_received: "Diterima sebagian",
+  pending_pic: "Menunggu PIC",
+  revision: "Minta revisi",
+  sent: "Terkirim",
+  sku_pending: "Menunggu SKU",
 };
 
 const _own = (map, k) => (map && Object.prototype.hasOwnProperty.call(map, k) ? map[k] : undefined);
