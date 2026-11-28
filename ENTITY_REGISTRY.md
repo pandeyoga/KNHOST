@@ -1039,6 +1039,8 @@ Jurnal potongan saat kontrabon DIBAYAR (services/gl_service.post_contra_bon_dedu
   purchase_return  : TIDAK ada jurnal baru (Dr 2-1100 / Cr 1-1300 sudah lahir saat retur
                      disetujui) — di kontrabon ia jadi pelunasan NON-KAS pada faktur
   supplier_advance : Dr 2-1100 / Cr 1-1400      supplier_penalty : Dr 2-1100 / Cr 4-9300
+  (Kas & Bank 4: akun uang muka pemasok = `gl_service.akun_uang_muka_pemasok(PT)` — 1-1400 sebelum PT pindah, akun
+   pemetaan `hutang.uang_muka_pemasok` (bawaan 1-1410, akun kontrol) sesudahnya.)
   match_variance   : Dr 2-1100 / Cr 2-1150      other_agreed     : Dr 2-1100 / Cr 4-9000
 Pembayaran        : SATU `cash_transactions` (ref_type `contra_bon`, nomor kontrabon di
                     deskripsi → langsung jadi kandidat Rekonsiliasi Bank G-8)
@@ -2353,6 +2355,36 @@ Rekening (`bank_accounts`): `cash_type` kini kas_besar | kas_kecil | **kas_kasir
 `kas_bank.kas_kasir`); `dana_tetap` (≥ 0, > 0 hanya kas kecil; tanpa bidang = 0) · `location_id` / `location_name`
 (lokasi kerja `warehouse_sites`, kas kasir & kas kecil; satu kas kecil per lokasi — ditegakkan layanan, tanpa indeks) ·
 jenis kas terkunci sesudah rekening punya kas / sub-akun.
+```
+
+### supplier_advance_cutovers  [Kas & Bank 4, C8 — pindah saldo uang muka pemasok per PT ke akun 1-1410]
+```
+Collection:  supplier_advance_cutovers   Prefix: acak   (tanpa nomor dokumen; pola cash_account_cutovers KB-1)
+Router:      routers/supplier_advance_cutover.py (pratinjau/siapkan/setujui/tolak — izin `accounting.manage`; setujui +
+             Aturan Persetujuan `pindah_uang_muka_pemasok` guard_door; kontrol `kontrol.pindah_uang_muka_pemasok` bawaan "2")
+Service:     services/supplier_advance_cutover_service.py · buku pembantu services/supplier_advance_service.py
+Index:       uq_id · (entity_id, status, created_at)
+**SCOPED** (`entity_id` = PT).
+  id · entity_id · label · status (menunggu | memproses | disetujui | ditolak)
+  baris[{supplier_id, nama, dari_kas, dipotong_terjurnal, dari_kasus, refund_kasus, sisa}] · total · sidik (dibekukan saat
+  siapkan; setujui menghitung ulang, sidik beda → 409) · saldo_1_1400 · peringatan[{jenis, kalimat}] (tidak menahan)
+  disiapkan_oleh(_id) · disetujui_oleh(_id) · disetujui_pada · alasan_tolak · ditolak_oleh · journal_entry_id/number (reklas
+  Dr akun pemasok / Cr 1-1400) · susulan_journal_entry_id/number · susulan_gl_status (failed → Posting Gagal jenis
+  `pindah_uang_muka_pemasok`) · total_dipindah · jejak[] · saga_lock · created_at · updated_at
+Penahan siapkan: kontrabon belum dibayar berpotongan uang muka pemasok, jurnal uang muka pemasok gagal/tertunda/sedang dibalik,
+baris pemasok negatif, akun 1-1410 PT sudah bersaldo. Sesudah setujui: penanda PT (`supplier_advance_mode`, sekali tulis) →
+semua jalur uang muka pemasok memakai akun baru; pembalik jurnal pra-pindah dialihkan ke akun baru (`baris_uang_muka_pemasok`).
+```
+
+### cash_advance_locks  [Kas & Bank 4, C7 — kunci per pemegang saat ajukan / cairkan PD]
+```
+Collection:  cash_advance_locks   `_id` = kunci pemegang kanonik ("u:<user_id>" / "k:<employee_id>")
+  _id · token · pd_id · mulai — kunci basi diambil alih; tunggu ≤ beberapa detik lalu periksa ulang; bukan saga_lock.
+cash_advances (tambahan KB-4): pemegang {jenis: pengguna|karyawan, id, nama, user_id?} (PD lama tanpa bidang = pembuat) ·
+lpj_jatuh_tempo · lpj_tenggat_hari (dipotret saat cair; PD cair sebelum fitur aktif dihitung dari penanda
+`system_settings.__migrations__.kb4_lpj_tenggat_aktif_sejak`) · status `cancelled` + alasan/oleh/pada pembatalan ·
+pemberitahuan H-1 & lewat (job `lpj_tenggat_reminder`) · antrean Meja `lpj_uang_muka_lewat_tenggat`.
+Pengaturan: `kas.pd_terbuka_maks` (bawaan 1, 0 = tanpa batas), `kas.lpj_tenggat_hari` (bawaan 7).
 ```
 
 ### payment_plans — jadwal tagihan  [CR-T2 — tambahan field; satu jadwal hidup per pesanan]

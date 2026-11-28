@@ -290,6 +290,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `stock_buckets.py` | 9 | 106 | `/stock/atp`, `/stock/buckets`, `/stock/hold`, `/stock/hold/{hold_id}/release`, `/stock/holds`, `/stock/pending-so` … |
 | `stock_figures.py` | 4 | 82 | `/stock/figures`, `/stock/figures/{product_id}`, `/stock/my-site` |
 | `store_credit.py` | 7 | 139 | `/store-credit`, `/store-credit/adjust`, `/store-credit/balance`, `/store-credit/entries/{entry_id}/reverse`, `/store-credit/ledger`, `/store-credit/open-orders` … |
+| `supplier_advance_cutover.py` | 5 | 95 | `/uang-muka-pemasok/pindah/{entity_id}/pratinjau`, `/uang-muka-pemasok/pindah/{entity_id}/siapkan`, `/uang-muka-pemasok/pindah/{usulan_id}/setujui`, `/uang-muka-pemasok/pindah/{usulan_id}/tolak`, `/uang-muka/terbuka` (Kas & Bank 4 — pindah saldo uang muka pemasok per PT, daftar uang muka terbuka) |
 | `supplier_contracts.py` | 14 | 299 | `/makloon-claims/recap`, `/makloon-claims/recap.xlsx`, `/makloon-partners/scorecard`, `/supplier-contracts`, `/supplier-contracts/policy`, `/supplier-contracts/resolve` … |
 | `supplier_items.py` | 11 | 208 | `/supplier-items`, `/supplier-items/import`, `/supplier-items/import-file`, `/supplier-items/import-template`, `/supplier-items/lookup`, `/supplier-items/stats` … |
 | `suppliers.py` | 13 | 393 | `/supplier-price-list/resolve`, `/supplier-price-list/{entry_id}`, `/suppliers`, `/suppliers/{supplier_id}`, `/suppliers/{supplier_id}/360`, `/suppliers/{supplier_id}/price-list` … |
@@ -367,7 +368,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `blanket_po_service.py` | 348 | Blanket / Contract PO service (P2 — call-off). |
 | `book_date.py` | 123 | PK-37 (GL-05, keputusan K-03) — SATU tanggal buku WIB dan kunci periode untuk dokumen, pembayaran, dan mutasi  |
 | `budget_service.py` | 867 | R6.3 — Budget Control penuh: Anggaran vs Komitmen vs Realisasi + enforcement. |
-| `cash_advance_service.py` | 1136 | Service — Cash Advance (Form PD) + Pertanggungjawaban (Settlement) + Expense Categories. |
+| `cash_advance_service.py` | 1136 | Service — Cash Advance (Form PD) + Pertanggungjawaban (Settlement) + Expense Categories. Kas & Bank 4 (C7): pemegang PD (pengguna/karyawan HR, kunci kanonik), batas PD terbuka per pemegang `kas.pd_terbuka_maks` (kunci `cash_advance_locks`), Batalkan PD, tenggat LPJ dipotret saat cair `kas.lpj_tenggat_hari` + pengingat H-1/lewat + antrean Meja. |
 | `cash_account_cutover_service.py` | 825 | Kas & Bank 1 (T3) — pindah saldo kas lama ke akun buku besar per rekening per PT: pratinjau (baris jurnal per rekening per akun asal, sidik), siapkan, setujui orang kedua (hitung ulang, klaim, jurnal `pindah_saldo_kas`, menyalakan mode), tolak (melepas akun pilihan), keadaan sesudah aktif. |
 | `cash_account_mode.py` | 300 | Kas & Bank 1 (T1) — mode akun per rekening per PT (`aktif`, `aktif_sejak`, `nyalakan` sekali tulis) dan sub-akun rekening `{induk}-{NN}` / akun pilihan Finance (`buat_subakun`, `lepas_subakun`, `periksa_akun_pilihan`). Pembantu akun kas jurnal: `gl_service.akun_kas`. |
 | `cash_count_service.py` | 857 | Kas & Bank 3 (C3) — opname kas (`cash_counts`, `OPK-`): hitung fisik rekening tunai, potret saldo buku, selisih ≠ 0 menunggu orang kedua (`kontrol.selisih_kas`) → `create_cash(ref_type=cash_count)` berlawan `6-9200 Selisih Kas` atau `1-1290 Piutang Karyawan – Kekurangan Kas`; tolak beralasan; batal membalik kas penyesuaian (Posting Gagal `cash_count_cancel`); pengingat Meja Keuangan sejak penanda aktif. |
@@ -603,6 +604,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `pdf_resolvers.py` | 1497 | pdf_resolvers.py — Ubah dokumen sumber (per doc_type) menjadi CONTEXT ternormalisasi |
 | `pdf_service.py` | 732 | pdf_service.py — Orkestrasi render dokumen: template config + branding entitas + |
 | `penalty_service.py` | 858 | FASE G-2 — **DENDA KETERLAMBATAN SEBAGAI DOKUMEN** (`penalties`). |
+| `penanda_per_pt.py` | 65 | Kas & Bank 4 — satu pembantu penanda sekali tulis per PT (dipakai `cash_account_mode` dan `supplier_advance_mode`). |
 | `period_unlock_service.py` | 293 | FASE G-5 — UNLOCK PERIODE BEROTORITAS ("wajib dua orang & menutup sendiri"). |
 | `periodic_posting.py` | 64 | PK-22 (FY-02, keputusan K-13) — tanggal buku jurnal PERIODIK: gaji, penyusutan aset, dan akrual insentif. |
 | `petty_float_service.py` | 440 | Kas & Bank 3 (C2) — dana tetap kas kecil: posisi per rekening (dana tetap, saldo, sisa panjar, usulan isi ulang + rincian sejak isi ulang terakhir) dan isi ulang = Pindah Dana bertanda `isi_ulang_kas_kecil` bernominal dihitung server, dikunci per rekening (`petty_float_locks`). |
@@ -752,6 +754,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `stock_figures.py` | 657 | FIX-2 (audit 9 Nov 2026 — B3a STK-1…14/SSOT-4/DUP-1…4, B1 UI-06/07/40) — SATU layanan angka stok. |
 | `storage_service.py` | 146 | Local filesystem storage wrapper (FASE 5 — keputusan owner: storage LOKAL). |
 | `store_credit_service.py` | 586 | R5.2 — Store Credit (Saldo Kredit Pelanggan) ledger service. |
+| `supplier_advance_cutover_service.py` | 453 | Kas & Bank 4 (C8) — pindah saldo uang muka pemasok per PT (`supplier_advance_cutovers`): pratinjau + penahan, siapkan (sidik), setujui orang kedua `kontrol.pindah_uang_muka_pemasok` → jurnal reklas Dr akun pemasok / Cr 1-1400, penanda PT, jurnal susulan; tolak; Posting Gagal. |
+| `supplier_advance_mode.py` | 36 | Kas & Bank 4 (C8) — penanda per PT akun uang muka pemasok terpisah (`aktif`, `aktif_sejak`, `nyalakan` sekali tulis; lewat `penanda_per_pt`). Pembantu akun: `gl_service.akun_uang_muka_pemasok`. |
+| `supplier_advance_service.py` | 420 | Kas & Bank 4 (C8) — buku pembantu uang muka pemasok per PT per pemasok (kas `ap_advance` − potongan kontrabon terjurnal + kasus − refund), penahan pindah saldo, daftar uang muka terbuka (karyawan & pemasok vs saldo akun). |
 | `supplier_dn_profile_service.py` | 247 | GRN — profil surat jalan per mitra (`supplier_dn_profiles`): format angka, nama lain, pemetaan barang. |
 | `supplier_item_service.py` | 578 | FASE E — SERVICE `supplier_items` (Barang Supplier / katalog versi supplier). |
 | `supplier_service.py` | 491 | Depth #3 — Supplier Intelligence: Price-List resolution + Scorecard. |
