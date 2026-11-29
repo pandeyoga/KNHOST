@@ -161,7 +161,9 @@ async def decide(override_id: str, decision: str, reason: str, actor: Dict[str, 
     if dual:
         from services import dual_control as dc
         await dc.tolak_bila_pelaku_sama("lewat_batas_kredit", co, actor, co.get("entity_id", ""), nominal=amt,
-                                        pengaju=[co.get("requested_by_id")])
+                                        pengaju=[co.get("requested_by_id")],
+                                        # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
+                                        tindakan="approve" if decision == "approve" else "reject")
     now = now_iso()
     new_status = "approved" if decision == "approve" else "rejected"
     sets: Dict[str, Any] = {"status": new_status, "decided_by": actor.get("name", ""), "decided_by_id": actor.get("id", ""),

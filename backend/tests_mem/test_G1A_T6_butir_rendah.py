@@ -45,6 +45,64 @@ async def test_G1A_T6a_jejak_putus_sendiri_mencatat_aksi_sebenarnya(db):
                                  actor="uji", reason="uji G1A T6a pulih")
 
 
+#: Perbaikan putaran 1 — nama variabel keputusan dua arah (setujui/tolak) di fungsi pemutus.
+_VAR_KEPUTUSAN = {"decision", "approve", "action"}
+_KATA_TOLAK = ("tolak", "reject", "batal", "cancel")
+
+
+def _pemanggil_dual_control():
+    """[(berkas, fungsi, baris, panggilan, fungsi_ast)] setiap panggilan `tolak_bila_pelaku_sama` di layanan & rute."""
+    import ast
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    out = []
+    for f in sorted(list((root / "services").rglob("*.py")) + list((root / "routers").rglob("*.py"))):
+        if f.name == "dual_control.py":
+            continue
+        teks = f.read_text(encoding="utf-8")
+        if "tolak_bila_pelaku_sama" not in teks:
+            continue
+        for fn in ast.walk(ast.parse(teks)):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Call) and (getattr(node.func, "attr", None) or getattr(node.func, "id", None)) \
+                        == "tolak_bila_pelaku_sama":
+                    out.append((str(f.relative_to(root)), fn.name, node.lineno, node, fn))
+    return out
+
+
+def test_G1A_T6a_semua_pemutus_dua_arah_meneruskan_tindakan():
+    """Perbaikan putaran 1 (I1/I2) — uji lintas pemanggil: setiap fungsi yang memutus SETUJU DAN TOLAK (punya variabel
+    keputusan `decision`/`approve`/`action`) atau fungsi tolak/batal wajib meneruskan `tindakan=` ke
+    `dual_control.tolak_bila_pelaku_sama`, dan nilainya diturunkan dari variabel keputusannya (bukan "approve" tetap).
+    Pemanggil baru yang lupa meneruskan aksi tertangkap di sini; jejak putus-sendiri tidak lagi mencatat "setuju" untuk
+    penolakan."""
+    import ast
+    salah = []
+    pemanggil = _pemanggil_dual_control()
+    assert len(pemanggil) >= 40, len(pemanggil)            # pemindai benar-benar menemukan pemanggil
+    for berkas, nama, baris, call, fn in pemanggil:
+        nama_dalam = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)}
+        params = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+        var = _VAR_KEPUTUSAN & (params | nama_dalam)
+        tolak = any(k in nama.lower() for k in _KATA_TOLAK)
+        if berkas.endswith("routers/payment_variance.py"):
+            var = set()   # `decide` di sini memilih jenis keputusan selisih, bukan setuju/tolak
+        if not var and not tolak:
+            continue
+        kw = {k.arg: k.value for k in call.keywords}
+        if "tindakan" not in kw:
+            salah.append(f"{berkas}:{nama}:{baris} tanpa tindakan")
+            continue
+        ekspr = kw["tindakan"]
+        if var and not ({n.id for n in ast.walk(ekspr) if isinstance(n, ast.Name)} & var):
+            salah.append(f"{berkas}:{nama}:{baris} tindakan tidak dari variabel keputusan {sorted(var)}")
+        if tolak and not var and not (isinstance(ekspr, ast.Constant) and ekspr.value in ("reject", "cancel")):
+            salah.append(f"{berkas}:{nama}:{baris} fungsi tolak/batal harus tindakan reject/cancel")
+    assert not salah, "\n".join(salah)
+
+
 # ═══ T6b — 09-CC-05 ══════════════════════════════════════════════════════════════════════════════════════════════
 def _hari(n: int) -> str:
     import datetime

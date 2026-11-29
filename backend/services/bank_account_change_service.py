@@ -310,7 +310,9 @@ async def putuskan(ch: Dict[str, Any], decision: str, note: str, actor: Dict[str
         raise _galat(400, "Keputusan harus setujui atau tolak.")
     eid = ch.get("entity_id") or ""
     await tolak_bila_pelaku_sama("ubah_rekening", ch, actor, eid,
-                                 pengaju=[ch.get("requested_by_id"), ch.get("requested_by")])
+                                 pengaju=[ch.get("requested_by_id"), ch.get("requested_by")],
+                                 # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
+                                 tindakan="approve" if decision == "approve" else "reject")
     putus = {"decided_by": actor.get("name", ""), "decided_by_id": actor.get("id", ""),
              "decision_note": (note or "").strip(), "decided_at": now_iso()}
     if decision == "reject":
