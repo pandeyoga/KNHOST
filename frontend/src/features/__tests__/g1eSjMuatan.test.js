@@ -41,6 +41,7 @@ import DeliveryCreateModal from "../logistics/DeliveryCreateModal";
 import DriverTodayPanel from "../logistics/DriverTodayPanel";
 import ManifestPanel from "../logistics/ManifestPanel";
 import { uniqueNos } from "../logistics/logisticsApi";
+import OrderJourneyPanel from "../orders/OrderJourneyPanel";
 
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -161,6 +162,21 @@ test("(c) sopir melihat nomor SJ unik; manifest dicetak sebagai dokumen resmi", 
   await tick();
   expect(teks(q("logistics-manifest-sj-shp_b1"))).toContain("KSC/SJ-00102 · Kain Satin + 1 barang lain · 200 yard");
   expect(q("logistics-manifest-print")).toBeNull();            // dulu cetak layar peramban (window.print)
+});
+
+test("(a) Perjalanan Pesanan: satu baris per nomor SJ dengan Pengiriman ke-n", async () => {
+  mockGet.mockImplementation(() => Promise.resolve({ data: { steps: [], progress: { percent: 50 }, fulfillment: {},
+    warehouse_tasks: [], logistics: [], receipts: [], tax_invoices: [], shipments: [
+      { id: "shp_a1", shipment_no: "KSC/SJ-00101", seq: 1, product_name: "Kain Satin + 1 barang lain",
+        qty: null, unit: "", qty_text: "300 yard + 20 kg", qty_rolls: 3 },
+      { id: "shp_b1", shipment_no: "KSC/SJ-00102", seq: 2, product_name: "Kain Satin", qty: 200, unit: "yard",
+        qty_text: "200 yard", qty_rolls: 2, is_partial: true }] } }));
+  await mount(<OrderJourneyPanel orderId="so1" orderNumber="KSC/SO-1" />);
+  const blok = teks(q("journey-shipments"));
+  expect(blok).toContain("KSC/SJ-00101 · Pengiriman ke-1");
+  expect(blok).toContain("Kain Satin + 1 barang lain · 300 yard + 20 kg · 3 roll");
+  expect(blok).toContain("KSC/SJ-00102 · Pengiriman ke-2");
+  expect(blok).toContain("200 yard · 2 roll · kiriman sebagian");
 });
 
 test("(c) dua SJ satu pesanan dari gudang yang sama di satu kendaraan → diberi tahu (tidak ditolak)", async () => {
