@@ -431,7 +431,9 @@ async def test_KMT5_U12_hanya_lembar_pt_aktif(klien, f5):
 # ═══ Tambahan — periode salah ditolak dengan kalimat; endpoint hanya butuh login (Z3) ══════════════════════════════
 async def test_KMT5_periode_salah_dan_login(klien, f5):
     r = await klien.get(URL_ME, headers=f5["h"]["andi"], params={"period": "2026-Q4"})
-    assert r.status_code == 400 and r.json()["detail"] == "Periode harus satu bulan, contoh: 2026-10.", r.text
+    # G2-B (N1-a) — kartu tahunan: pesan menyebut bulan atau tahun; triwulan tetap ditolak
+    assert r.status_code == 400 and r.json()["detail"] == (
+        "Periode harus satu bulan (contoh: 2026-10) atau satu tahun (contoh: 2026)."), r.text
     r = await klien.get(URL_ME)
     assert r.status_code == 401, r.text
     import login_only_endpoints as lo

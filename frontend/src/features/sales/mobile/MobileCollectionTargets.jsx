@@ -162,7 +162,8 @@ function Targets({ selectedEntity }) {
   const [period, setPeriod] = useState(bulanIni());
   const [kartu, setKartu] = useState(null);
   const [rank, setRank] = useState(null);
-  const otomatis = !!kartu && !MODE_TANPA_MESIN.includes(kartu.mode);
+  // G2-B (N1-a) — kartu tahunan hanya Capaian (komisi otomatis per bulan)
+  const otomatis = !!kartu && !MODE_TANPA_MESIN.includes(kartu.mode) && kartu.period_type !== "year";
   useEffect(() => {
     const entity_id = selectedEntity && selectedEntity !== "all" ? selectedEntity : undefined;
     axios.get(`${API}/sales/my-rank`, { params: { period, entity_id } }).then((r) => setRank(r.data)).catch(() => setRank(null));
@@ -178,12 +179,20 @@ function Targets({ selectedEntity }) {
             {rank && rank.rank && Number(rank.total_sales) > 0 ? `#${rank.rank} dari ${rank.total} sales` : "Belum ada penjualan periode ini"}</p>
         </div>
       </div>
-      {otomatis && <KomisiOtomatis period={period} selectedEntity={selectedEntity} />}
+      {otomatis && <KomisiOtomatis period={period} selectedEntity={selectedEntity} capaian={kartu.achievement || {}} />}
     </div>
   );
 }
 
-function KomisiOtomatis({ period, selectedEntity }) {
+/** G2-B (N1-a, D-05) — meter "Pencapaian target penagihan" memakai SATU angka capaian: Capaian kartu "Capaian & Insentif
+ *  Saya" (uang masuk ÷ target pencairan), bukan `achievement_pct` KPI mesin. */
+export function capaianPenagihan(capaian) {
+  const a = capaian || {};
+  const pct = a.pct_pencairan === null || a.pct_pencairan === undefined ? 0 : Number(a.pct_pencairan);
+  return { pct, uang: Number(a.uang_masuk || 0), target: Number(a.target_collection || 0) };
+}
+
+function KomisiOtomatis({ period, selectedEntity, capaian }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => {
@@ -197,7 +206,8 @@ function KomisiOtomatis({ period, selectedEntity }) {
   }, [period, selectedEntity]);
   const c = data?.c || {};
   const k = c.kpi || {};
-  const pct = Math.max(0, Math.min(100, Number(c.achievement_pct || 0)));
+  const cap = capaianPenagihan(capaian);
+  const pct = Math.max(0, Math.min(100, cap.pct));
   const maxH = Math.max(1, ...(data?.h || []).map((x) => Number(x.base_amount ?? x.total_sales ?? 0)));
   return (
     <div className="space-y-2" data-testid="m-targets-auto">
@@ -207,11 +217,11 @@ function KomisiOtomatis({ period, selectedEntity }) {
         <div className="m-card p-3" data-testid="m-targets-progress">
           <div className="flex items-end justify-between">
             <div><p className="text-fs-12 font-semibold uppercase text-kn-text-2">Pencapaian target penagihan</p>
-              <p className="text-fs-20 font-bold tabular-nums" data-testid="m-targets-pct">{Number(c.achievement_pct || 0).toFixed(1)}%</p></div>
-            <p className="text-right text-fs-12 m-muted"><span className="whitespace-nowrap">{formatCurrency(c.base_amount || 0)}</span><br />dari <span className="whitespace-nowrap">{formatCurrency(c.target_amount || 0)}</span></p>
+              <p className="text-fs-20 font-bold tabular-nums" data-testid="m-targets-pct">{cap.pct.toFixed(1)}%</p></div>
+            <p className="text-right text-fs-12 m-muted"><span className="whitespace-nowrap">{formatCurrency(cap.uang)}</span><br />dari <span className="whitespace-nowrap">{formatCurrency(cap.target)}</span></p>
           </div>
           <div className="mt-2 h-2 rounded-full bg-kn-neutral-soft"><div className="h-2 rounded-full bg-kn-action" style={{ width: `${pct}%` }} /></div>
-          {!c.target_amount && <p className="mt-1 text-fs-12 text-kn-warning-text">Target periode ini belum diatur manajer.</p>}
+          {!cap.target && <p className="mt-1 text-fs-12 text-kn-warning-text">Target periode ini belum diatur manajer.</p>}
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           <Kpi label="Komisi (perkiraan)" value={formatCurrency(c.total_incentive || 0)} tone="text-kn-success-text" testId="m-targets-incentive" />
