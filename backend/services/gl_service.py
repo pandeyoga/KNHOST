@@ -229,8 +229,13 @@ KATEGORI_PRIVE = "prive"
 KUNCI_PRIVE = "ekuitas.prive"
 
 
+#: Perbaikan putaran 1 G1-A — dicocokkan TEPAT (nilai layar `prive` atau labelnya), bukan potongan kata: kategori teks
+#: bebas yang kebetulan memuat "prive" tidak boleh dijurnal ke ekuitas.
+_KATEGORI_PRIVE_SAH = frozenset({KATEGORI_PRIVE, "prive (diambil pemilik)"})
+
+
 def kategori_prive(category: Any) -> bool:
-    return KATEGORI_PRIVE in str(category or "").lower()
+    return " ".join(str(category or "").lower().split()) in _KATEGORI_PRIVE_SAH
 
 
 CASH_IN_KEYWORDS = [

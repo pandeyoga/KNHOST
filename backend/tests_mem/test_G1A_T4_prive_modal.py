@@ -75,6 +75,19 @@ async def test_G1A_T4_U0_kunci_pemetaan_prive_tanpa_bawaan():
     assert "ekuitas" in {m for m, _l in reg.MODULES}
 
 
+async def test_G1A_T4_U0b_prive_dicocokkan_tepat_bukan_potongan_kata():
+    """Perbaikan putaran 1 — kategori teks bebas dari API yang hanya MEMUAT kata "prive" (mis. "operasional bukan
+    prive") bukan Prive: tetap beban menurut tabel kata kunci, tidak dijurnal ke ekuitas. Nilai layar ("prive") dan
+    labelnya diterima."""
+    from services import gl_service as gl
+    for kat in ("prive", "Prive", " PRIVE ", "Prive (diambil pemilik)"):
+        assert gl.kategori_prive(kat) is True, kat
+    for kat in ("operasional bukan prive", "priveleged", "private car hire", "", None, "operasional"):
+        assert gl.kategori_prive(kat) is False, kat
+    assert gl.cash_contra_account({"ref_type": "manual", "direction": "out",
+                                   "category": "operasional bukan prive"}) == "6-4000"
+
+
 # ── U1 — Setoran Modal arah keluar ditolak ───────────────────────────────────────────────────────────────────────
 async def test_G1A_T4_U1_setoran_modal_keluar_ditolak_tanpa_tulisan(klien, db, siap):
     n = await _n_kas(db, siap["a"]["rek"])
