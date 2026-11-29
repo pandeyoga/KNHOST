@@ -593,6 +593,15 @@ async def blocks_for_document(order: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 # ── G2-A T3 (10-DP-05, keputusan pemilik M4) — harga/jumlah/termin terkunci selama instruksi bayar berlaku ──────────
 KUNCI_UBAH = "sales.ubah_pesanan_sesudah_instruksi_bayar"
+#: Keputusan lead (perbaikan putaran 1, C-1) — instruksi tingkat pesanan mengunci hanya sebelum pesanan dilepas ke
+#: gudang: status "belum dilepas" pagar B3 (`pay_hold_service.STATUS_SEBELUM_GUDANG`, dibaca di `_belum_dilepas`) +
+#: `draft` (dikembalikan untuk direvisi sesudah disetujui).
+STATUS_DRAF = ("draft",)
+
+
+def _belum_dilepas(order: Dict[str, Any]) -> bool:
+    from services.pay_hold_service import STATUS_SEBELUM_GUDANG
+    return order.get("status") in STATUS_DRAF + tuple(STATUS_SEBELUM_GUDANG)
 PESAN_KUNCI_LAPORAN = ("Pesanan {nomor} punya laporan bayar {laporan} yang menunggu dicek Finance. Harga, jumlah, dan "
                        "termin pesanan tidak bisa diubah sebelum laporan itu diputus — minta Finance menerima atau "
                        "menolaknya dulu.")
@@ -607,10 +616,14 @@ async def alasan_kunci_ubah(order: Optional[Dict[str, Any]]) -> str:
 
     1. Laporan bayar `menunggu`/`memproses` (`payment_report_service.laporan_tertunda`) → selalu terkunci: Finance
        memutus dulu (Terima memeriksa nominal laporan terhadap sisa tagihan pesanan).
-    2. Pengaturan `sales.ubah_pesanan_sesudah_instruksi_bayar` = `tolak` (bawaan, M4) dan instruksi bayar BERLAKU —
-       `instruction_for` menghasilkan butir (kode aktif bersisa, cara bayar ber-rekening bank, rekening tampil di
-       dokumen: aturan yang sama dengan cetak/salin/WA; B1: instruksi ada sejak disetujui) → terkunci, dengan jalan
-       keluarnya. Instruksi yang sudah dibayar (kode lunas) tidak mengunci lagi: koreksi lewat nota kembali boleh."""
+    2. Pengaturan `sales.ubah_pesanan_sesudah_instruksi_bayar` = `tolak` (bawaan, M4) dan instruksi bayar TINGKAT
+       PESANAN (CBD/DP, termasuk kode pesanan yang dipakai ulang baris `dp`) BERLAKU selama pesanan belum dilepas ke
+       gudang (`_belum_dilepas`) — butir `instruction_for` (kode aktif bersisa, cara bayar ber-rekening bank,
+       rekening tampil di dokumen: aturan yang sama dengan cetak/salin/WA; B1: instruksi ada sejak disetujui) →
+       terkunci, dengan jalan keluarnya. Instruksi yang sudah dibayar (kode lunas) tidak mengunci lagi.
+
+    Keputusan lead (perbaikan putaran 1, C-1): kode tagihan SJ pesanan tempo yang sudah dikirim, dan kode apa pun yang
+    masih aktif sesudah pesanan dilepas/dikirim, TIDAK mengunci koreksi — nominalnya disegarkan `segarkan`."""
     o = order or {}
     if not o.get("id") or o.get("status") in TUTUP:
         return ""
@@ -620,12 +633,16 @@ async def alasan_kunci_ubah(order: Optional[Dict[str, Any]]) -> str:
     if laporan:
         return PESAN_KUNCI_LAPORAN.format(nomor=nomor, laporan=", ".join(x for x in laporan if x) or "-")
     from services.nilai_pengaturan import nilai
+    if not _belum_dilepas(o):
+        return ""
     if str(await nilai(KUNCI_UBAH, o.get("entity_id") or "")).strip().lower() == "boleh":
         return ""
-    ins = await instruction_for(o)
-    if not ins["items"]:
+    pesanan = {c["code"] async for c in db[COLL].find({"order_id": o["id"], "order_level": True},
+                                                      {"_id": 0, "code": 1})}
+    items = [it for it in (await instruction_for(o))["items"] if it["pay_code"] in pesanan]
+    if not items:
         return ""
-    rincian = ", ".join(f"kode {it['pay_code']} {rupiah(it['amount'])}" for it in ins["items"])
+    rincian = ", ".join(f"kode {it['pay_code']} {rupiah(it['amount'])}" for it in items)
     return PESAN_KUNCI_INSTRUKSI.format(nomor=nomor, rincian=rincian)
 
 

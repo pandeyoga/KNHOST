@@ -75,13 +75,14 @@ async def _so(db, oid: str) -> dict:
     return await db.sales_orders.find_one({"id": oid}, {"_id": 0})
 
 
-async def _pesan(klien, db, siap, ent: str = KSC, *, transfer: bool = True, periksa: bool = True) -> dict:
+async def _pesan(klien, db, siap, ent: str = KSC, *, transfer: bool = True, periksa: bool = True,
+                 termin: str = "CBD") -> dict:
     e = siap["e"][ent]
     await db.inventory_rolls.insert_one({
         "id": _id("roll"), "roll_no": f"R-G2A3-{next(_n)}", "product_id": e["prd"], "owner_entity_id": ent,
         "warehouse_id": e["wid"], "status": "available", "active_movement": None, "length_remaining": 100.0,
         "lot": "L-G2A3", "created_at": now_iso()})
-    body = {"customer_id": e["cus"], "shipping_address_id": e["adr"], "entity_id": ent, "payment_term_code": "CBD",
+    body = {"customer_id": e["cus"], "shipping_address_id": e["adr"], "entity_id": ent, "payment_term_code": termin,
             "items": [{"product_id": e["prd"], "quantity": 100, "unit": "meter"}], **TANPA_PPN}
     if transfer:
         body.update({"payment_method_code": "transfer", "receiving_account_id": e["A"]})
@@ -222,3 +223,59 @@ async def test_G2A_T3_U7_kunci_terdaftar(db):
     with pytest.raises(Exception):
         await resolver.set_value(KUNCI, "kadang", actor="uji", reason="uji G2A T3")
     assert await resolver.value_of(KUNCI, {"entity_id": KSC}) == "tolak"
+
+
+
+# ── Perbaikan putaran 1 (C-1, keputusan lead): kunci hanya instruksi tingkat pesanan (CBD/DP) sebelum dilepas ──────
+async def test_G2A_T3_U8_tempo_terkirim_kode_sj_aktif_tidak_mengunci_nota(klien, db, siap, monkeypatch):
+    """Pesanan NET30 terkirim sebagian (alur nyata BTP-4: jurnal SJ → jadwal → kode baris SJ), bertransfer ke rekening
+    tampil di dokumen (FIXTURE cara bayar) → instruksi SJ berlaku, tetapi koreksi harga lewat nota kredit tetap boleh."""
+    from services import payment_code_service as pcs
+    from test_BTP4_tutup_sisa import _kirim_sebagian
+    pid, wid = _id("prd"), _id("wh")
+    await db.products.insert_one({"id": pid, "name": "Kain Uji BTP4", "sku": "SKU-G2A3-SJ", "base_unit": "meter",
+                                  "harga_pokok": 60_000, "price": 100_000.0, "is_active": True})
+    await db.warehouses.insert_one({"id": wid, "name": "Gudang G2A3 SJ", "entity_id": KSC, "is_active": True,
+                                    "created_at": now_iso()})
+    sales = await db.users.find_one({"email": "sales@kainnusantara.id"}, {"_id": 0})
+    k = await _kirim_sebagian(klien, db, {"h": siap["h"], "pid": pid, "wid": wid, "sales": sales}, monkeypatch)
+    so = k["so"]
+    e = siap["e"][KSC]
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {   # FIXTURE: instruksi transfer ke rekening A
+        "payment_method_code": "transfer", "receiving_account_id": e["A"],
+        "receiving_account": {"bank_name": "BCA", "account_number": "333-444-5555", "holder_name": "PT Uji"}}})
+    so = await _so(db, so["id"])
+    kode = await db.payment_codes.find_one({"order_id": so["id"], "line_id": {"$nin": ["", None]}}, {"_id": 0})
+    assert kode and kode["status"] == "aktif", kode
+    assert [it["pay_code"] for it in (await pcs.instruction_for(so))["items"]] == [kode["code"]]
+    assert await pcs.alasan_kunci_ubah(so) == ""
+    body = {"doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
+            "changes": [{"product_id": pid, "field": "price", "to": 90_000}], "note": "Harga kontrak Rp90.000/m"}
+    r = await klien.post("/api/amendments/preview", headers=siap["h"], json=body)
+    assert r.status_code == 200 and r.json()["issued"] is True and r.json()["method"] == "credit_note", r.text
+    r = await klien.post("/api/amendments", headers=siap["h"], json=body)
+    assert r.status_code == 200, r.text
+
+
+async def test_G2A_T3_U9_dp_disetujui_kode_uang_muka_mengunci(klien, db, siap):
+    so = await _pesan(klien, db, siap, termin="DP50")
+    kode = await _kode(db, so)
+    assert kode and kode["order_level"] and kode["amount"] == 500_000, kode
+    r = await _pratinjau(klien, siap, so)
+    assert r.status_code == 400 and kode["code"] in _teks(r) and "Rp 500.000" in _teks(r), r.text
+
+
+async def test_G2A_T3_U10_cbd_sudah_dilepas_tanpa_lunas_tidak_mengunci(klien, db, siap):
+    """CBD dilepas ke gudang lewat pengecualian berizin "kirim tanpa lunas": kode pesanan masih aktif, tetapi pesanan
+    sudah dilepas → tidak mengunci (keputusan lead: hanya sebelum dilepas/dikirim)."""
+    so = await _pesan(klien, db, siap)
+    r = await klien.post(f"/api/sales-orders/{so['id']}/dispatch-payment-release", headers=siap["h"],
+                         json={"reason": "uji G2A T3 kirim tanpa lunas"})
+    assert r.status_code == 200, r.text
+    if (await _so(db, so["id"]))["status"] == "approved":   # "Periksa & lepas" sudah diminta → biasanya lepas otomatis
+        r = await klien.post(f"/api/sales-orders/{so['id']}/confirm", headers=siap["h"])
+        assert r.status_code == 200, r.text
+    assert (await _so(db, so["id"]))["status"] == "confirmed"
+    assert (await _kode(db, so))["status"] == "aktif"
+    r = await _pratinjau(klien, siap, so)
+    assert r.status_code == 200, r.text

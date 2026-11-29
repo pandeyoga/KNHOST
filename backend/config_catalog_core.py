@@ -342,10 +342,12 @@ E("sales.ubah_pesanan_sesudah_instruksi_bayar", group="penjualan", section="alur
            {"value": "boleh", "label": "Boleh, kode bayar ikut nilai baru"}),
   scopes=("global", "entity"),
   label="Ubah harga/jumlah sesudah instruksi bayar",
-  help="Menentukan apakah harga, jumlah, dan termin pesanan masih bisa diubah sesudah instruksi bayar dikirim ke "
-       "pelanggan dan belum dibayar. Laporan bayar yang masih menunggu dicek selalu menahan perubahan.",
+  help="Menentukan apakah harga, jumlah, dan termin pesanan masih bisa diubah sesudah instruksi bayar CBD/DP dikirim "
+       "ke pelanggan, belum dibayar, dan barangnya belum dilepas ke gudang. Tagihan surat jalan pesanan tempo tidak "
+       "mengunci. Laporan bayar yang masih menunggu dicek selalu menahan perubahan.",
   impact="Tolak: amandemen dan koreksi pesanan atas harga, jumlah, atau termin ditolak dengan jalan keluarnya. Boleh: "
-         "perubahan berlaku, nominal kode bayar ikut nilai baru, dan sales diberi tahu untuk mengirim ulang instruksi.",
+         "perubahan berlaku, nominal kode bayar ikut nilai baru, dan sales diberi tahu untuk mengirim ulang instruksi. "
+         "Sesudah barang dilepas, koreksi selalu boleh dan nominal kode bayar ikut berubah.",
   example="Tolak · CBD Rp 2.000.000 sudah diberi instruksi bayar → ubah harga ditolak sampai pelanggan membayar",
   consumers=("services/payment_code_service.py:alasan_kunci_ubah",), risk="high", requires_reason=True)
 
