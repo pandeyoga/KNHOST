@@ -1021,6 +1021,7 @@ async def decide_receipt(receipt_id: str, payload: Dict[str, Any],
         "reason_code": reason["code"], "reason_label": reason["label"],
         "note": str(payload.get("note") or ""),
         "decided_by": actor.get("name", "system"), "decided_by_role": actor.get("role", ""),
+        **({"pemicu": payload["pemicu"]} if payload.get("auto") and isinstance(payload.get("pemicu"), dict) else {}),
         "decided_at": now_iso(), "approver_role_required": approver_role,
         "status": "pending", "plan": plan,
         "gl_status": "pending" if kind in JOURNAL_KINDS else "not_required", "gl_error": "",
@@ -1140,17 +1141,30 @@ async def _jalankan_ar_inti(d: Dict[str, Any], actor: Dict[str, Any]) -> None:
         "updated_at": now_iso()}})
 
 
+#: G1-A (10-IZ-03) — pelaku keputusan pembulatan otomatis (pola `bank_auto_receipt_service.AKTOR_MUTASI`): sistem yang
+#: memutus, bukan Admin palsu. Pencatat kwitansi disimpan sebagai `pemicu` keputusan.
+SUMBER_PEMBULATAN = "pembulatan_selisih"
+AKTOR_PEMBULATAN = {"id": "", "name": "Sistem (pembulatan selisih)", "role": "system", "sistem": SUMBER_PEMBULATAN}
+
+
 async def auto_resolve_receipt(receipt: Dict[str, Any], actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Selisih di dalam toleransi → diputus otomatis, TAPI tetap tercatat berlabel."""
+    """Selisih di dalam toleransi → diputus otomatis, TAPI tetap tercatat berlabel.
+
+    G1-A (10-IZ-03) — dulu pelaku ditempa menjadi `{**aktor, "role": "admin"}` (jejak keputusan "admin" palsu). Kini
+    pelakunya sistem (`AKTOR_PEMBULATAN`); pencatat kwitansi tercatat sebagai `pemicu`. Pilihan pembulatan bukan pilihan
+    sensitif (tanpa batas peran) dan keputusan otomatis tidak dinilai kontrol dua orang, jadi wewenangnya tidak berubah."""
     v = receipt.get("variance") or {}
     if v.get("direction") != DIR_ROUNDING or v.get("decision_id"):
         return None
     delta = round(float(v.get("delta") or 0), 2)
     kind = "rounding_writeoff" if delta < 0 else "rounding_deposit"
+    pemicu = {"id": (actor or {}).get("id") or "", "name": (actor or {}).get("name") or "",
+              "sistem": (actor or {}).get("sistem") or ""}
     return await decide_receipt(receipt["id"], {
-        "kind": kind, "reason_code": "rounding_diff", "auto": True,
-        "note": "Diselesaikan otomatis karena masih di dalam toleransi selisih pembayaran.",
-    }, {**actor, "role": "admin"})
+        "kind": kind, "reason_code": "rounding_diff", "auto": True, "pemicu": pemicu,
+        "note": ("Diselesaikan otomatis karena masih di dalam toleransi selisih pembayaran"
+                 + (f" (kwitansi dicatat {pemicu['name']})." if pemicu["name"] else ".")),
+    }, dict(AKTOR_PEMBULATAN))
 
 
 # ── Pembatalan keputusan (dipakai saat kwitansi di-void) ──────────────────

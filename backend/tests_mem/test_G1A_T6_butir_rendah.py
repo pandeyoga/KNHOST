@@ -144,3 +144,38 @@ async def test_G1A_T6d_alasan_minimal_satu_pengaturan(db):
     finally:
         await resolver.set_value(K_ALASAN, 5, scope_type="entity", scope_id="ent_ksc", actor="uji",
                                  reason="uji G1A T6d pulih")
+
+
+# ═══ T6e — 10-IZ-03 ══════════════════════════════════════════════════════════════════════════════════════════════
+async def test_G1A_T6e_pembulatan_otomatis_dicatat_pelaku_sistem(klien, db, sesi, akun):
+    """Kwitansi kurang Rp 1.000 dari tagihan (di dalam toleransi bawaan Rp 5.000) → selisih diputus otomatis sebagai
+    pembulatan. Keputusan tercatat atas nama pelaku sistem, bukan Admin palsu (dulu `{**aktor, "role": "admin"}`);
+    pencatat kwitansinya disebut sebagai pemicu.
+
+    FIXTURE: pelanggan + pesanan terkirim Rp 1.000.000 berjurnal pendapatan (pola `test_PMT4`); kwitansi lewat ALUR API
+    oleh akun Finance (pemegang `cash.create`)."""
+    from services import gl_service as gl
+    from services import payment_variance_service as pvs
+    h_admin = await sesi("admin@kainnusantara.id")
+    r = await klien.post("/api/bank-accounts", headers=h_admin, json={
+        "name": "Kas G1A6e", "account_type": "cash", "bank_name": "", "purposes": ["penerimaan_pelanggan"],
+        "payment_method_codes": ["cash"], "default_receiving_methods": ["cash"], "entity_id": "ent_ksc"})
+    assert r.status_code == 200, r.text
+    kas = r.json()["id"]
+    await db.customers.insert_one({"id": "cus_g1a6e", "name": "Toko G1A6e", "entity_id": "ent_ksc", "status": "active"})
+    so = {"id": "so_g1a6e", "number": "SO-G1A6E", "entity_id": "ent_ksc", "customer_id": "cus_g1a6e",
+          "customer_name": "Toko G1A6e", "status": "shipped", "grand_total": 1_000_000.0, "ppn_amount": 0.0,
+          "payments": [], "paid_total": 0, "payment_status": "unpaid", "payment_term_code": "NET30", "items": [],
+          "created_at": now_iso(), "payment_method_code": "", "receiving_account_id": "", "receiving_account": {}}
+    await db.sales_orders.insert_one(dict(so))
+    await gl.post_sales_order(so)
+    fin = await akun("finance")
+    r = await klien.post("/api/ar-receipts", headers=await sesi(fin), json={
+        "customer_id": "cus_g1a6e", "entity_id": "ent_ksc", "amount": 999_000, "method": "cash", "account_id": kas,
+        "allocations": [{"order_id": "so_g1a6e", "amount": 999_000}], "notes": "uji G1A T6e"})
+    assert r.status_code == 200, r.text
+    kw = r.json()
+    d = await db[pvs.COLL].find_one({"receipt_id": kw["id"]}, {"_id": 0})
+    assert d and d["auto"] is True and d["kind"] == "rounding_writeoff", d
+    assert (d["decided_by"], d["decided_by_role"]) == ("Sistem (pembulatan selisih)", "system"), d
+    assert d.get("pemicu", {}).get("id") == fin["id"] and fin["name"] in d.get("note", ""), d
