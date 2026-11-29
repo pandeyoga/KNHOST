@@ -41,17 +41,20 @@ def semua(*pasangan: Pasangan) -> List[Alternatif]:
 
 SELALU: List[Alternatif] = []
 
-#: Meja Keuangan (`GET /api/finance/desk`, `work_desk_service.finance_desk`).
+#: Meja Keuangan (`GET /api/finance/desk`, `work_desk_service.finance_desk`). Antrean yang aksinya membuka dialog DI TEMPAT
+#: juga mensyaratkan izin BACA yang dimuat dialog itu (temuan uji sifat G2-C2 `mejaG2C2SapuanSifat`: pemegang izin kerja
+#: tanpa izin bacanya mendapat dialog yang langsung 403). Peran bawaan pemegang izin kerja semuanya memegang izin bacanya.
 FINANCE: Dict[str, List[Alternatif]] = {
-    # POST /ar-receipts — `ar_receipt.create` (form Terima pembayaran)
-    "uang_masuk": salah_satu(("ar_receipt", "create")),
-    "bayar_sebelum_kirim": salah_satu(("ar_receipt", "create")),
+    # POST /ar-receipts — `ar_receipt.create`; form Terima pembayaran memuat GET /ar-receipts/open-orders (`ar_receipt.view`)
+    "uang_masuk": semua(("ar_receipt", "create"), ("ar_receipt", "view")),
+    "bayar_sebelum_kirim": semua(("ar_receipt", "create"), ("ar_receipt", "view")),
     # POST /payment-reports/{id}/terima|tolak — `payment_report.decide`
     "lapor_bayar": salah_satu(("payment_report", "decide")),
     # POST /bank-reconciliation/lines/{id}/receipt — kas + kwitansi (F1 §5.4)
-    "mutasi_berkode": semua(("ar_receipt", "create"), ("cash", "create")),
-    # POST /ar-receipts/{id}/variance-decision — `payment_variance.decide`
-    "selisih_bayar": salah_satu(("payment_variance", "decide")),
+    "mutasi_berkode": semua(("ar_receipt", "create"), ("cash", "create"), ("ar_receipt", "view")),
+    # POST /ar-receipts/{id}/variance-decision — `payment_variance.decide`; dialognya memuat
+    # GET /payment-variances/meta & /payment-variances/receipt/{id} (`payment_variance.view`)
+    "selisih_bayar": semua(("payment_variance", "decide"), ("payment_variance", "view")),
     # POST /sales-orders/{id}/tax-invoice — `tax_invoice.create`
     "siap_faktur_pajak": salah_satu(("tax_invoice", "create")),
     # tinjauan nota kredit batal item OD — `finance_amendment.review_credit_note`
@@ -66,8 +69,8 @@ FINANCE: Dict[str, List[Alternatif]] = {
     "sample_acc_bayar": salah_satu(("sample_order", "approve_payment")),
     # POST /sales-returns/{id}/compensation — `sales_return.decide_compensation`
     "retur_putus_nilai": salah_satu(("sales_return", "decide_compensation")),
-    # POST /cash-counts — `cash.create` (penghitung)
-    "opname_kas_jatuh_tempo": salah_satu(("cash", "create")),
+    # POST /cash-counts — `cash.create` (penghitung); form Hitung memuat GET /bank-accounts (`cash.view`)
+    "opname_kas_jatuh_tempo": semua(("cash", "create"), ("cash", "view")),
     # GET /cash-advances/{id} — `cash_advance.view`
     "lpj_uang_muka_lewat_tenggat": salah_satu(("cash_advance", "view")),
     # Kewajiban 2-1400 per pesanan (buku besar) — `accounting.view`; tidak digambar layar, dipakai `totals`.

@@ -4,7 +4,7 @@ Dulu kedua meja mengirim SELURUH antrean ke setiap pemegang pintu (`payment_vari
 tak berhak hanya disembunyikan layar (nilai retur, saldo buku opname, nominal PD, denda tetap ada di muatan).
 
 Kasus (fixture: peran kustom tanpa acuan dibuat lewat `POST /api/access/roles`; akun disisipkan; sesi disisipkan):
-* Tanpa Acuan {payment_variance.decide, tax_invoice.create} → hanya `selisih_bayar` + `siap_faktur_pajak`;
+* Tanpa Acuan {payment_variance.decide+view, tax_invoice.create} → hanya `selisih_bayar` + `siap_faktur_pajak`;
   `totals` tanpa `ap_overdue`/`advance_liability` (antrean sumbernya tak terlihat); tiap antrean membawa `izin`.
 * Tanpa Acuan {order.confirm, order.view, document.print} → antrean alur pesanan + cetak + jatuh tempo; TANPA retur,
   permintaan internal, pelanggan tanpa sales, pesanan khusus.
@@ -63,15 +63,18 @@ async def test_tabel_gagal_tertutup_dan_bentuk_json():
     from services import desk_queue_access as dqa
     assert dqa.boleh_antrean("finance", "tidak_ada", {"*": ["*"]}) is False
     assert dqa.boleh_antrean("me", "giliran_saya", {}) is True
-    assert dqa.boleh_antrean("finance", "mutasi_berkode", {"ar_receipt": ["create"]}) is False   # kas juga wajib
-    assert dqa.boleh_antrean("finance", "mutasi_berkode", {"ar_receipt": ["create"], "cash": ["create"]}) is True
+    assert dqa.boleh_antrean("finance", "mutasi_berkode", {"ar_receipt": ["create", "view"]}) is False   # kas juga wajib
+    assert dqa.boleh_antrean("finance", "mutasi_berkode", {"ar_receipt": ["create", "view"], "cash": ["create"]}) is True
+    # izin baca dialog di tempat ikut wajib (temuan uji sifat G2-C2): kerja tanpa baca = antrean tidak dikirim
+    assert dqa.boleh_antrean("finance", "selisih_bayar", {"payment_variance": ["decide"]}) is False
     assert dqa.boleh_antrean("finance", "jatuh_tempo", {"penalty": ["issue"]}) is True
-    assert dqa.izin_json("finance", "mutasi_berkode") == [[["ar_receipt", "create"], ["cash", "create"]]]
+    assert dqa.izin_json("finance", "mutasi_berkode") == [[["ar_receipt", "create"], ["cash", "create"],
+                                                           ["ar_receipt", "view"]]]
     assert dqa.izin_json("finance", "jatuh_tempo") == [[["accounting", "view"]], [["penalty", "issue"]]]
 
 
 async def test_keuangan_hanya_antrean_berizin(klien, sesi, akun, peran_tanpa_acuan):
-    rid = await peran_tanpa_acuan({"payment_variance": ["decide"], "tax_invoice": ["create"]})
+    rid = await peran_tanpa_acuan({"payment_variance": ["decide", "view"], "tax_invoice": ["create"]})
     r = await klien.get("/api/finance/desk", headers=await sesi(await akun(rid)))
     assert r.status_code == 200, r.text
     d = r.json()
@@ -79,7 +82,8 @@ async def test_keuangan_hanya_antrean_berizin(klien, sesi, akun, peran_tanpa_acu
     assert "ap_overdue" not in d["totals"] and "advance_liability" not in d["totals"]
     assert "advance_recognized_legacy" not in d["totals"]
     izin = {q["id"]: q["izin"] for q in d["queues"]}
-    assert izin == {"selisih_bayar": [[["payment_variance", "decide"]]], "siap_faktur_pajak": [[["tax_invoice", "create"]]]}
+    assert izin == {"selisih_bayar": [[["payment_variance", "decide"], ["payment_variance", "view"]]],
+                    "siap_faktur_pajak": [[["tax_invoice", "create"]]]}
     assert d["totals"]["open_items"] == sum(q["count"] for q in d["queues"])
 
 
