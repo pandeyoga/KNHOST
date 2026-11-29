@@ -296,7 +296,8 @@
     "approve_count",
     "approve_value",
     "pegging",
-    "configure"
+    "configure",
+    "override_grade"
    ],
    "label": [
     "view",
@@ -313,7 +314,8 @@
    "logistics": [
     "view",
     "manage",
-    "update"
+    "update",
+    "view_pickup_code"
    ],
    "makloon": [
     "view",
@@ -482,6 +484,54 @@
     "approve",
     "reject",
     "decide_rolls"
+   ],
+   "putus_sendiri": [
+    "acc_desain",
+    "acc_sample",
+    "po_custom",
+    "permintaan_pembelian",
+    "harga_khusus",
+    "amandemen",
+    "setujui_po",
+    "po_tingkat_berikut",
+    "tagihan_pemasok",
+    "biaya_masuk",
+    "kontrabon",
+    "tagihan_kampanye",
+    "retur_antar_pt",
+    "buka_periode",
+    "susut_makloon",
+    "pengecualian_retur",
+    "klaim_desain",
+    "registrasi_stok_awal",
+    "transfer_gudang",
+    "stok_opname",
+    "retur_penjualan",
+    "retur_pembelian",
+    "cuti",
+    "lembur",
+    "proses_gaji",
+    "uang_muka",
+    "lpj_uang_muka",
+    "pengurang_piutang",
+    "lewat_batas_kredit",
+    "klaim_makloon",
+    "permintaan_internal",
+    "permintaan_desain",
+    "nilai_pesanan",
+    "buka_kembali_tutup_buku",
+    "jurnal_manual",
+    "bayar_hutang",
+    "ubah_rekening",
+    "ubah_profil_kredit",
+    "cairkan_uang_muka",
+    "asisten_uang_keluar",
+    "lembar_insentif",
+    "pindah_saldo_kas",
+    "pindah_dana",
+    "kas_keluar_manual",
+    "selisih_kas",
+    "pindah_uang_muka_pemasok"
    ],
    "qc": [
     "view",
@@ -985,7 +1035,8 @@
     "approve_count",
     "update",
     "pegging",
-    "configure"
+    "configure",
+    "override_grade"
    ],
    "label": [
     "view",
@@ -1000,7 +1051,8 @@
     "pay"
    ],
    "logistics": [
-    "view"
+    "view",
+    "view_pickup_code"
    ],
    "makloon": [
     "view",
@@ -1579,7 +1631,8 @@
     "approve_value",
     "update",
     "pegging",
-    "configure"
+    "configure",
+    "override_grade"
    ],
    "label": [
     "view",
@@ -1594,7 +1647,8 @@
     "pay"
    ],
    "logistics": [
-    "view"
+    "view",
+    "view_pickup_code"
    ],
    "makloon": [
     "view",
@@ -2268,7 +2322,8 @@
     "view"
    ],
    "logistics": [
-    "view"
+    "view",
+    "view_pickup_code"
    ],
    "makloon": [
     "view"
@@ -2471,7 +2526,8 @@
    "logistics": [
     "view",
     "manage",
-    "update"
+    "update",
+    "view_pickup_code"
    ],
    "makloon_order": [
     "view"
@@ -2597,7 +2653,8 @@
     "view"
    ],
    "logistics": [
-    "view"
+    "view",
+    "view_pickup_code"
    ],
    "order": [
     "view",
@@ -2862,7 +2919,8 @@
    "logistics": [
     "view",
     "manage",
-    "update"
+    "update",
+    "view_pickup_code"
    ],
    "makloon": [
     "view"
