@@ -578,7 +578,9 @@ async def _ongkir(db, eid: str, kode_bayar: str) -> dict:
 
 async def test_KB1_2_U1l_ongkir_retur_tidak_aktif_sama(db, pt):
     out = {}
-    for nama, kode in (("kas_kecil", "1-1110"), ("bawaan_pemetaan", ""), ("hutang", "2-1100")):
+    # G1-A (09-CC-02, M22) — ongkir tidak lagi boleh dibayar lewat akun kontrol 2-1100 (pilihan "hutang" kini
+    # kewajiban bukan akun kontrol, 2-1900; baris rekaman `hutang` di BARIS_LAMA disesuaikan kode & nama akunnya).
+    for nama, kode in (("kas_kecil", "1-1110"), ("bawaan_pemetaan", ""), ("hutang", "2-1900")):
         je = await _ongkir(db, pt["id"]["LA"], kode)
         out[nama] = {"baris": _baris(je), "ref": sorted(je.get("ref") or {})}
     _cocok("ongkir_retur", out)
@@ -587,7 +589,7 @@ async def test_KB1_2_U1l_ongkir_retur_tidak_aktif_sama(db, pt):
 async def test_KB1_2_U2l_ongkir_retur_aktif_akun_kas_lama_belum_tertaut(db, pt):
     """Ketetapan pengendali R7 — ongkir dibayar dari akun kas lama (pilihan, atau bawaan `retur.ongkir_pembayaran`
     1-1110) di PT aktif → `ref.kas_belum_tertaut`; dibayar lewat hutang → tanpa tanda."""
-    for kode, tanda in (("1-1110", True), ("1-1100", True), ("", True), ("2-1100", False)):
+    for kode, tanda in (("1-1110", True), ("1-1100", True), ("", True), ("2-1900", False)):   # G1-A: bukan 2-1100
         je = await _ongkir(db, pt["id"]["AA"], kode)
         assert bool((je.get("ref") or {}).get("kas_belum_tertaut")) is tanda, (kode, je.get("ref"), je["lines"])
         assert {"return_id", "return_number", "cost_type"} <= set(je["ref"])
@@ -695,8 +697,8 @@ BARIS_LAMA: dict = {'batal_kas': [['6-2000', 'Beban Sewa', 0.0, 125000.0, 'Pemba
                                         0.0,
                                         'Ongkir retur dari customer · retur RJ/KB#/ONG/#',
                                         'retur.ongkir_perusahaan'],
-                                       ['2-1100',
-                                        'Hutang Usaha',
+                                       ['2-1900',
+                                        'Kewajiban Lancar Lainnya',
                                         0.0,
                                         50000.0,
                                         'Pembayaran Ongkir retur dari customer · retur RJ/KB#/ONG/#',
