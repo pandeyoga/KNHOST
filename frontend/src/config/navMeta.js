@@ -115,6 +115,7 @@ export const PAGE_META = {
   "quality-hub":          { kicker: "Kualitas",       title: "Kualitas · QC & Inspeksi" },
   "inventory-board":      { kicker: "Gudang",         title: "Status Stok & ATP" },
   "stock-buckets":        { kicker: "Gudang",         title: "Stok Multi-Kantong (WIP / Ditahan / Dalam Perjalanan)" },
+  "makloon-wip":          { kicker: "Gudang",         title: "Stok di Mitra Makloon \u00b7 Posisi, Tenggat & Nilai" },
   "interco-transfers":    { kicker: "Gudang", title: "Transfer Antar-PT" },
   escalations:            { kicker: "Gudang",         title: "Eskalasi Gudang" },
   documents:              { kicker: "Dokumen",        title: "Pusat Cetak & Label" },

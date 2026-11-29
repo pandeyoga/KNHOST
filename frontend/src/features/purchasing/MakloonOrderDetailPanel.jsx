@@ -20,6 +20,7 @@ import MakloonPartialReceipts from "./makloon/MakloonPartialReceipts";
 import MakloonReturnMaterial, { MakloonReturnHistory } from "./makloon/MakloonReturnMaterial";
 import MakloonLossList from "./makloon/MakloonLossList";
 import MakloonMaterialLedger from "./makloon/MakloonMaterialLedger";
+import MkoStepDeadline from "./makloon/MkoStepDeadline";   // G2-F — tenggat · janji kirim · progres
 import { can } from "../../config/roles";
 import MakloonSelect from "../../components/MakloonSelect";   // MP-T2 — isi mitra langkah draf
 import ForwardModal from "./makloon/MkoForwardModal";   // MP-T4a — teruskan kain mitra → mitra
@@ -351,6 +352,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
                         : <>QC hasil makloon sudah diputus.</>}
                     </p>
                   )}
+                  <MkoStepDeadline step={s} />
                   <MakloonPartialReceipts step={s} mkoId={data.id} onChanged={load} />
                   {/* FASE D — dasar perhitungan (kontrak · susut · tarif) terlihat & bisa diaudit */}
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]" data-testid={`mko-step-basis-${s.seq}`}>

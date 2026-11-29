@@ -267,7 +267,8 @@ export const NAV_STRUCTURE = [
       // 2026-09-29 — "Kedatangan Barang" (SJ + OCR) DIKONSOLIDASI ke hub Operasi Gudang (tab Barang Masuk);
       // dulu menu terpisah yang fungsinya sama dengan tab Barang Masuk. Finance hanya melihat tab itu.
       { id: "wms-operations",     label: "Operasi Gudang", icon: Warehouse, roles: ["admin", "warehouse", "manager", "warehouse_admin", "finance"], hub: "wms-operations" },
-      { id: "stock-atp",          label: "Stok & ATP",           icon: Boxes,     roles: ["admin", "warehouse", "manager", "sales"], hub: "stock-atp" },
+      // G2-F — MD melihat hub ini hanya untuk tab "Stok di Mitra" (tab lain tetap tanpa MD).
+      { id: "stock-atp",          label: "Stok & ATP",           icon: Boxes,     roles: ["admin", "warehouse", "manager", "sales", "md"], hub: "stock-atp" },
       // Fase 3 · P8 (D-25) — "Produksi" diperjelas: BOM produksi in-house (resep makloon ada di Master Pembelian).
       { id: "production",         label: "BOM Produksi In-House",  icon: Factory,   roles: ["admin", "manager", "warehouse"] },
       { id: "wms-locations",      label: "Lokasi Rak",     icon: MapPin,    roles: ["admin", "warehouse", "manager"] },

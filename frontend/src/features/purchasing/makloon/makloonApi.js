@@ -67,6 +67,20 @@ export const fetchIssueRolls = (mkoId, seq, warehouseId) =>
 export const recordService = (mkoId, body) =>
   axios.post(`${API}/makloon-orders/${mkoId}/record-service`, body).then((r) => r.data);
 
+// ── G2-F — stok WIP di mitra (posisi, rantai lintas SPK, catatan progres) ─────────────────────────────────────────
+export const fetchWip = (params) => axios.get(`${API}/makloon-wip`, { params }).then((r) => r.data);
+export const fetchChain = (mkoId) => axios.get(`${API}/makloon-wip/rantai/${mkoId}`).then((r) => r.data);
+export const recordProgress = (mkoId, seq, body) =>
+  axios.post(`${API}/makloon-wip/${mkoId}/steps/${seq}/progress`, body).then((r) => r.data);
+
+/** Status tenggat langkah (server `makloon_wip_service.status_tenggat`) → label, nada & ikon `StatusBadge`. */
+export const TENGGAT_META = {
+  lewat: { label: "Lewat tenggat", tone: "danger", icon: "alert" },
+  mendekati: { label: "Mendekati tenggat", tone: "warning", icon: "clock" },
+  aman: { label: "Dalam tenggat", tone: "success", icon: "check" },
+  tanpa: { label: "Tanpa tenggat", tone: "neutral", icon: "circle" },
+};
+
 export const CLAIM_STATUS_META = {
   none: { label: "—", cls: "pill-muted" },
   open: { label: "Selisih Terbuka", cls: "pill-warning" },
