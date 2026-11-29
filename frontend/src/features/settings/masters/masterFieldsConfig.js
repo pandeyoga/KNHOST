@@ -32,7 +32,8 @@ import { DOC_TYPES, RETIRED_DOC_TYPES } from "../approvalRulesConstants";
 // "Rp 0 – Rp 10". Peta label di bawah dipakai `labels`/`format` kolom; kode tak dikenal tetap tampil apa adanya.
 // KP-T3 — "Diskon (%)" bukan pilihan lagi, tetapi baris lama tetap terbaca berlabel.
 const DOC_TYPE_LABELS = Object.fromEntries([...DOC_TYPES, ...RETIRED_DOC_TYPES].map((t) => [t.value, t.label]));
-const TEMPLATE_DOC_LABELS = { invoice: "Faktur (Invoice)", surat_jalan: "Surat Jalan" };
+// G1-fix (Z-M7) — templat Surat Jalan mesin lama dipensiunkan G1-E (410); baris lama tetap terbaca berlabel.
+const TEMPLATE_DOC_LABELS = { invoice: "Faktur (Invoice)", surat_jalan: "Surat Jalan (dipensiunkan)" };
 const FABRIC_LABELS = { woven: "Woven (tenun)", knit: "Knit (rajut)" };
 const STAGE_STEP_LABELS = {
   ...PROCESS_TYPE_FALLBACK, benang: "Benang", pfp: "PFP", pfd: "PFD", grey: "Grey", inspect: "Inspeksi",

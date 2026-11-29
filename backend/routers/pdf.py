@@ -112,9 +112,10 @@ async def _layer_scope(request: Request, entity_id: str | None) -> str:
 
 @router.get("/doc-types")
 async def list_doc_types(request: Request) -> List[Dict[str, Any]]:
-    await require_permission(request, "document", "view")
-    return [{"doc_type": k, "label": v["label"], "esignable": v.get("esignable", False),
-             "collection": v["collection"], "module": v["module"]} for k, v in DOC_REGISTRY.items()]
+    """Jenis dokumen yang modulnya boleh dilihat pengguna + `can_print` (G1-fix Z-I1/Z-I2): Pusat Dokumen tidak
+    menawarkan jenis yang daftarnya 403, dan bilah aksi dokumen menyaring tombol dari predikat cetak yang sama."""
+    user = await require_permission(request, "document", "view")
+    return await svc.jenis_untuk(user)
 
 
 @router.get("/render/{doc_type}/{source_id}")
@@ -134,6 +135,7 @@ async def render_document(doc_type: str, source_id: str, request: Request,
     if not source:
         raise HTTPException(status_code=404, detail="Dokumen sumber tidak ditemukan")
     assert_entity_access(source, reg["collection"], ctx)
+    await svc.assert_doc_scope(user, doc_type, source)   # G1-fix Z-I4/Z-I5 — lokasi manifest, "pesanan saya"
     # KP-T6 (N1) — kop = PT pemilik dokumen; `entity_id` permintaan hanya untuk dokumen tanpa PT (koleksi bersama) dan
     # harus dalam penugasan pengguna. Dulu `entity_id` mentah bisa mencetak dokumen PT A dengan kop & tanda tangan PT B.
     eid = source.get("entity_id") if source.get("entity_id") not in (None, "", "all") else None
@@ -178,14 +180,19 @@ async def get_sample(doc_type: str, request: Request, entity_id: str = Query(Non
 async def list_documents(doc_type: str, request: Request,
                          entity_id: str = Query(None), q: str = Query(""),
                          limit: int = Query(100)) -> Dict[str, Any]:
-    """Daftar dokumen (Pusat Dokumen) + ringkasan status e-sign & pengiriman."""
-    await require_permission(request, "document", "view")
-    ctx = await entity_ctx(request)
+    """Daftar dokumen (Pusat Dokumen) + ringkasan status e-sign & pengiriman.
+
+    G1-fix (Z-I1) — izin lihat modul dokumen jenis itu (pintu yang sama dengan cetak, `assert_may_print`): dulu hanya
+    `document.view`, sehingga gudang melihat nomor + total Tagihan Supplier yang cetaknya 403. Z-I4/Z-I5 — daftar
+    memakai cakupan yang sama dengan cetak (`svc.list_scope`: lokasi gudang manifest, "pesanan saya")."""
+    user = await require_permission(request, "document", "view")
     reg = DOC_REGISTRY.get(doc_type)
     if not reg:
         raise HTTPException(status_code=404, detail="Jenis dokumen tidak dikenal")
+    await svc.assert_may_print(user, doc_type)
+    ctx = await entity_ctx(request)
     coll = reg["collection"]
-    query = resolve_list_scope(coll, {}, ctx, entity_id)
+    query = await svc.list_scope(user, doc_type, resolve_list_scope(coll, {}, ctx, entity_id), ctx.warehouse_ids)
     rows = await db[coll].find(query, {"_id": 0}).sort("created_at", -1).to_list(int(limit))
     if reg.get("list_rows"):   # G1-E — jenis yang satu barisnya gabungan dokumen (Surat Jalan per nomor SJ)
         rows = await reg["list_rows"](rows, db)

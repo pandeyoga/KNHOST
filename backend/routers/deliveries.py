@@ -44,6 +44,16 @@ class WARuleBody(BaseModel):
 async def send_whatsapp(body: WASendBody, request: Request):
     user = await require_permission(request, "document_delivery", "send")
     actor = user.get("email") or user.get("name") or user.get("id")
+    # G1-fix (07-G4 M8) — PT dokumen dalam penugasan pelaku, sama dengan cetak (`assert_entity_access`); izin modul
+    # diperiksa DULU supaya 404 tidak membocorkan keberadaan dokumen yang jenisnya tidak boleh dilihat.
+    from services import pdf_service as pdfsvc
+    reg = ds.DOC_REGISTRY.get(body.doc_type)
+    if reg:
+        from db import db
+        from entity_scope import guard_doc
+        await pdfsvc.assert_may_print(user, body.doc_type)
+        src = await db[reg["collection"]].find_one({"id": body.source_id}, {"_id": 0})
+        await guard_doc(request, reg["collection"], src, strict=False, not_found="Dokumen sumber tidak ditemukan")
     try:
         res = await ds.send_whatsapp(body.doc_type, body.source_id, body.entity_id,
                                      body.to, body.caption, body.message, actor, user=user)

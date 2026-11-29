@@ -391,6 +391,8 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
           canManage={can(perms, "logistics", "manage")}
           canUpdate={can(perms, "logistics", "update")}
           canOpenOrder={can(perms, "order", "view")}
+          // G1-fix (Z-I3) — bilah manifest menyaring tombol cetak/kirim/tanda tangan menurut izin pelaku.
+          currentUser={currentUser}
           onClose={() => setGudang(null)} onChanged={() => load({ quiet: true })} />
       )}
       {gudang?.kind === "spk_assign" && (

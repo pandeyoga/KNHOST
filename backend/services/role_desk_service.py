@@ -332,10 +332,19 @@ async def driver_queues(actor, scope, ids) -> List[Dict[str, Any]]:
     # 12-IZ-08 — hanya lewat ID (SJ ber-`driver_id` dia, atau SJ di pengiriman yang ditugaskan kepadanya); nama tampilan
     # tidak unik: dua sopir bernama sama dulu saling melihat kiriman.
     mine = [s for s in ships if s.get("id") in assigned or (s.get("driver_id") and s.get("driver_id") == actor["id"])]
+    # G1-fix (Z-M1) — satu baris per NOMOR Surat Jalan (muatan, `shipment_load_service.group_rows`; `ref_id` = kepala),
+    # bukan per baris barang: sejak G1-E "Kirim satu muatan" (SJ multi-baris) menjadi aksi utama. Nomor = `shipment_no`
+    # (dulu `number` yang tidak disimpan SJ → kosong). Nama pelanggan dari pesanan bila SJ tidak menyimpannya.
+    from services import shipment_load_service as sls
+    muatan = sls.group_rows(mine)
+    oids = list({m.get("order_id") for m in muatan if m.get("order_id") and not m.get("customer_name")})
+    pelanggan = {o["id"]: o.get("customer_name") or "" async for o in _db.sales_orders.find(
+        {"id": {"$in": oids}}, {"_id": 0, "id": 1, "customer_name": 1})} if oids else {}
     return [
         _queue("kiriman", "Kiriman hari ini", "Antar & tandai terkirim (foto bukti bila ada).",
-               [_row(ref_type="shipment", ref_id=s["id"], number=s.get("number", ""), title=s.get("customer_name") or s.get("destination", "—"),
-                     subtitle=s.get("address") or s.get("city", ""), age_days=_age_days(s.get("dispatched_at") or s.get("created_at")), at=s.get("dispatched_at") or s.get("created_at"), badge=s.get("status", ""), action="Antar", entity_id=s.get("entity_id", "")) for s in mine],
+               [_row(ref_type="shipment", ref_id=m["id"], number=m.get("shipment_no") or m.get("number", ""),
+                     title=m.get("customer_name") or pelanggan.get(m.get("order_id"), "") or m.get("destination") or "—",
+                     subtitle=m.get("address") or m.get("city", ""), age_days=_age_days(m.get("dispatched_at") or m.get("created_at")), at=m.get("dispatched_at") or m.get("created_at"), badge=m.get("status", ""), action="Antar", entity_id=m.get("entity_id", "")) for m in muatan],
                action_label="Antar", owner="driver", value_kind="count", value_label="Kiriman"),
     ]
 

@@ -30,14 +30,17 @@ const TOLAK = "Tolak";
  *  · fulfill — `GET|POST /sales-admin/orders/{id}/fulfillment-plan` `order.confirm` + `internal_request.convert`
  *              (`_assert_may_choose_source`, routers/work_desks.py);
  *  · release — `POST /sales-orders/{id}/release` `order.confirm` (routers/so_release.py);
- *  · print   — `GET /pdf/render/...` `document.print` + izin lihat modul tiap dokumen yang dicetak dari pop-up
- *              (`ORDER_PRINT_DOCS`: surat pengambilan/daftar kemasan/surat jalan = `wms.view`, faktur = `order.view`; 07-G3).
+ *  · print   — `GET /pdf/render/...` `document.print` + izin lihat modul dokumen yang dicetak (07-G3). Pop-up cetak
+ *              (`ORDER_PRINT_DOCS`) memuat Faktur Komersial dan Rekap Pengiriman (modul `order`, G1-fix Z-I2) serta Surat
+ *              Pengambilan (modul `wms`); pop-up menyaring baris per jenis (`RelatedDocsPanel` + `/pdf/doc-types`),
+ *              jadi syarat membukanya = syarat dokumen pesanan: `document.print` + `order.view` (G1-fix Z-M: dulu
+ *              `wms.view` juga wajib → peran pesanan tanpa Operasi Gudang kehilangan Faktur Komersial dari meja).
  */
 export const SYARAT_AKSI_LAMA = {
   verify: [["order", "view"], ["order", "confirm"], ["order", "verify"]],
   fulfill: [["order", "confirm"], ["internal_request", "convert"]],
   release: [["order", "confirm"]],
-  print: [["document", "print"], ["order", "view"], ["wms", "view"]],
+  print: [["document", "print"], ["order", "view"]],
 };
 
 function barisMeja(row, queueId, perms) {

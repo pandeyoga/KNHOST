@@ -40,7 +40,9 @@ test("release: tanpa order.confirm → open; print: tanpa document.print atau or
   expect(aksi("siap_dikonfirmasi", "release", { order: ["view"] }).action_kind).toBe("open");
   expect(aksi("siap_cetak_dokumen", "print", { ...SEMUA, document: ["view"] }).action_kind).toBe("open");
   expect(aksi("siap_cetak_dokumen", "print", { ...SEMUA, order: ["confirm"] }).action_kind).toBe("open");
-  expect(aksi("siap_cetak_dokumen", "print", { ...SEMUA, wms: [] }).action_kind).toBe("open");   // surat jalan/picking = modul wms (07-G3)
+  // G1-fix (Z-M) — tanpa `wms.view` pop-up cetak tetap terbuka: Faktur Komersial & Rekap Pengiriman = modul pesanan;
+  // Surat Pengambilan (modul wms) disaring per baris di pop-up (`RelatedDocsPanel`). Dulu → "open".
+  expect(aksi("siap_cetak_dokumen", "print", { ...SEMUA, wms: [] }).action_kind).toBe("print");
 });
 
 test("tanda bintang (admin) memenuhi semua izin; aksi lain Meja gelombang 2 tidak terganggu", () => {

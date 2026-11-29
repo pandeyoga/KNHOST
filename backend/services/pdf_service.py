@@ -692,6 +692,9 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
     source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
     if not source:
         raise LookupError(f"Dokumen sumber {doc_type}/{source_id} tidak ditemukan")
+    # G1-fix (Z-M2) — SJ dicetak lewat id anggota (kartu Jejak Dokumen) = SJ kepala: blok tanda tangan & rujukan kepala.
+    source = await canonical_source(doc_type, source)
+    source_id = source.get("id") or source_id
     eid = entity_id or source.get("entity_id")
     # FASE G-0 — `finance.base_currency` kini benar-benar dipakai: seluruh nominal pada
     # dokumen cetak (invoice, surat jalan, PO) mengikuti mata uang pembukuan entitas.
@@ -721,13 +724,118 @@ async def assert_may_print(user: dict, doc_type: str) -> None:
     """07-G3/G4 — pemeriksaan SATU pintu sebelum dokumen dirender untuk pengguna (cetak PDF dan kirim WA): pelaku wajib
     memegang izin LIHAT modul dokumen jenis itu (`DOC_REGISTRY[jenis]["module"]`). Izin cetak/kirim saja tidak cukup:
     peran gudang berizin cetak tidak boleh mencetak Tagihan Supplier. Dipanggil SEBELUM dokumen dibaca (404 tidak
-    membocorkan keberadaan dokumen kepada yang tidak berhak). 403 berkalimat manusia (standar Z6)."""
-    module = (DOC_REGISTRY.get(doc_type) or {}).get("module")
+    membocorkan keberadaan dokumen kepada yang tidak berhak). 403 berkalimat manusia (standar Z6).
+
+    G1-fix — pintu yang sama dipakai daftar Pusat Dokumen (Z-I1) dan tanda tangan elektronik (Z-M)."""
+    module = module_of(doc_type)
     if not module:
         return
     from dependencies import denied, has_permission
     if not await has_permission(user, module, "view"):
         raise denied([(module, "view")])
+
+
+# ─── G1-fix (Z-I1/Z-I2/Z-I4/Z-I5) — SATU predikat "boleh melihat/mencetak dokumen jenis X" ────────────────────────────
+# Dipakai server (cetak, WA manual, tanda tangan, daftar Pusat Dokumen, `/pdf/doc-types`, kartu Jejak Dokumen) dan
+# dikirim ke layar (`/pdf/doc-types` per pengguna: jenis yang modulnya boleh dilihat + `can_print`). Wewenang hanya dari
+# izin (`02_STANDAR.md` §3 Z1/Z2): izin modul dokumen + `document.print`; cakupan per dokumen dari aturan yang SAMA
+# dengan rincian dokumennya (lokasi gudang manifest, "pesanan saya").
+def module_of(doc_type: str) -> str:
+    return (DOC_REGISTRY.get(doc_type) or {}).get("module") or ""
+
+
+def _ada(perms: dict, res: str, act: str) -> bool:
+    acts = (perms or {}).get(res) or []
+    return act in acts or "*" in acts
+
+
+def boleh_lihat_jenis(perms: dict | None, doc_type: str) -> bool:
+    """Izin lihat modul dokumen jenis itu. `perms=None` = pemanggil sistem (boleh)."""
+    if perms is None:
+        return True
+    module = module_of(doc_type)
+    return not module or _ada(perms, module, "view")
+
+
+def boleh_cetak(perms: dict | None, doc_type: str) -> bool:
+    """`document.print` + izin lihat modul dokumen jenis itu (= pemeriksaan `GET /pdf/render`). `perms=None` = sistem."""
+    if perms is None:
+        return True
+    return _ada(perms, "document", "print") and boleh_lihat_jenis(perms, doc_type)
+
+
+async def perms_of(user: dict) -> dict:
+    """Izin peran pengguna (matriks yang sama dengan `has_permission`)."""
+    from dependencies import permission_matrix
+    return (await permission_matrix()).get((user or {}).get("role") or "") or {}
+
+
+async def jenis_untuk(user: dict) -> list:
+    """`/pdf/doc-types` per pengguna (Z-I1/Z-I2): hanya jenis yang modulnya boleh dilihat; `can_print` = predikat cetak
+    yang sama dengan server. Layar menyaring tombol Pratinjau/Unduh/Kirim WA/Tanda tangan dari sini."""
+    perms = await perms_of(user)
+    return [{"doc_type": k, "label": v["label"], "esignable": v.get("esignable", False),
+             "collection": v["collection"], "module": v["module"], "can_print": boleh_cetak(perms, k)}
+            for k, v in DOC_REGISTRY.items() if boleh_lihat_jenis(perms, k)]
+
+
+async def canonical_source(doc_type: str, source: dict | None) -> dict | None:
+    """Dokumen sumber kanonik jenis itu (kait registri `canonical`): Surat Jalan per muatan → dokumen KEPALA nomor itu,
+    sehingga cetak/tanda tangan dari dokumen anggota mana pun memakai tanda tangan & rujukan kepala (Z-M2)."""
+    hook = (DOC_REGISTRY.get(doc_type) or {}).get("canonical")
+    if not source or not hook:
+        return source
+    return await hook(source) or source
+
+
+async def _retur_milik(ret: dict, user: dict) -> bool:
+    """Retur atas pesanan milik pelaku atau dibuat pelaku — sama dengan rincian retur (`routers/sales_returns.
+    _own_returns`, lewat `sales_ownership.return_clause`)."""
+    from services import sales_ownership
+    if not sales_ownership.is_owner_locked(user):
+        return True
+    if (ret or {}).get("created_by_id") and ret["created_by_id"] == (user or {}).get("id"):
+        return True
+    order = await db.sales_orders.find_one({"id": (ret or {}).get("order_id") or "__none__"},
+                                           {"_id": 0, "created_by": 1, "sales_id": 1, "sales_team": 1})
+    return bool(order) and sales_ownership.owns(order, user)
+
+
+async def assert_doc_scope(user: dict, doc_type: str, source: dict) -> None:
+    """Cakupan per dokumen yang SAMA dengan rincian dokumennya (dipanggil sesudah pagar PT `assert_entity_access`):
+
+    * `logistics_deliveries` (manifest, Z-I4) — pagar lokasi gudang = `GET /logistics/deliveries/{id}/manifest`
+      (`location_scope.assert_delivery`, 404);
+    * `sales_orders` (Pesanan, Penawaran, Faktur Komersial, Rekap Pengiriman, Surat Pengambilan; Z-I5) — "pesanan saya"
+      (`sales_ownership.assert_may_open`, 403 = rincian pesanan);
+    * `sales_returns` (Nota Retur Jual) — retur atas pesanan saya (403 = rincian retur)."""
+    from fastapi import HTTPException
+    coll = (DOC_REGISTRY.get(doc_type) or {}).get("collection")
+    if coll == "logistics_deliveries":
+        from services import location_scope
+        await location_scope.assert_delivery(user, source)
+    elif coll == "sales_orders":
+        from services import sales_ownership
+        sales_ownership.assert_may_open(source, user)
+    elif coll == "sales_returns" and not await _retur_milik(source, user):
+        raise HTTPException(status_code=403, detail=f"Retur {source.get('number') or ''} bukan atas pesanan Anda.")
+
+
+async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None) -> dict:
+    """Saringan daftar Pusat Dokumen yang sama dengan `assert_doc_scope` (`warehouse_ids` = pagar lokasi pelaku,
+    `EntityContext.warehouse_ids`)."""
+    from services import sales_ownership
+    coll = (DOC_REGISTRY.get(doc_type) or {}).get("collection")
+    if coll == "logistics_deliveries":
+        from services import location_scope
+        clause = await location_scope.delivery_clause(warehouse_ids)
+        return sales_ownership.merge(query, clause) if clause else query
+    if coll == "sales_orders":
+        return sales_ownership.apply_scope(query, user)
+    if coll == "sales_returns":
+        clause = await sales_ownership.return_clause(user)
+        return sales_ownership.merge(query, clause) if clause else query
+    return query
 
 
 async def render_document(doc_type: str, source_id: str, entity_id: str | None,

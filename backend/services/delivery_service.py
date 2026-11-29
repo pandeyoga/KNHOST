@@ -89,6 +89,11 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
     hidden = None
     if user:
         await pdfsvc.assert_may_print(user, doc_type)
+        # G1-fix (Z-I4/Z-I5) — cakupan per dokumen yang sama dengan cetak (lokasi manifest, "pesanan saya").
+        source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
+        if not source:
+            raise LookupError("Dokumen sumber tidak ditemukan")
+        await pdfsvc.assert_doc_scope(user, doc_type, source)
         from services.field_visibility import hidden_for_user
         hidden = await hidden_for_user(user)
     if not (to or "").strip():

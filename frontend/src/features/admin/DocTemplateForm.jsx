@@ -14,14 +14,18 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import FormSection from "../../components/FormSection";
 
-export const DOC_TYPE_LABEL = { surat_jalan: "Surat Jalan", invoice: "Faktur (Invoice)" };
+// G1-fix (Z-M7) — `surat_jalan` tidak ditawarkan lagi: cetakan Surat Jalan mesin lama dipensiunkan G1-E (pratinjau &
+// generate menjawab 410; SJ kini per muatan di Pusat Dokumen). Templat lama berjenis itu tetap terbaca dengan label
+// "dipensiunkan" (`LABEL_JENIS_LAMA`) supaya tidak tampil sebagai kode mentah.
+export const DOC_TYPE_LABEL = { invoice: "Faktur (Invoice)" };
+export const LABEL_JENIS_LAMA = { surat_jalan: "Surat Jalan (dipensiunkan)" };
 export const SECTION_LABEL = {
   header: "Kop surat", customer: "Data pelanggan", items: "Daftar barang", allocation: "Alokasi roll",
   signature: "Tanda tangan", footer: "Catatan kaki",
 };
 export const DEFAULT_SECTION_ORDER = ["header", "customer", "items", "allocation", "signature", "footer"];
 export const EMPTY_TEMPLATE = {
-  document_type: "surat_jalan", name: "", header: "Kain Nusantara", footer: "", columns: ["SKU", "Nama Barang", "Qty", "Unit"],
+  document_type: "invoice", name: "", header: "Kain Nusantara", footer: "", columns: ["SKU", "Nama Barang", "Qty", "Unit"],
   logo_url: "", paper_size: "A4", orientation: "portrait", margin_mm: 12, signature_left: "Dibuat Oleh",
   signature_right: "Disetujui Oleh", section_order: DEFAULT_SECTION_ORDER,
 };
@@ -62,10 +66,11 @@ export default function DocTemplateForm({ values, setValues, lockType = false })
           <label className={L}>Tipe dokumen *
             <KNSelect data-testid="admin-template-document_type-input" className="field" value={v.document_type} disabled={lockType}
               options={[...Object.entries(DOC_TYPE_LABEL).map(([value, label]) => ({ value, label })),
-                ...(v.document_type && !DOC_TYPE_LABEL[v.document_type] ? [{ value: v.document_type, label: v.document_type }] : [])]}
+                ...(v.document_type && !DOC_TYPE_LABEL[v.document_type]
+                  ? [{ value: v.document_type, label: LABEL_JENIS_LAMA[v.document_type] || v.document_type }] : [])]}
               onValueChange={(val) => set("document_type", val)} />
           </label>
-          {input("name", "Nama template", "mis. Template SJ Standar", { required: true })}
+          {input("name", "Nama template", "mis. Template Faktur Standar", { required: true })}
         </div>
       </FormSection>
       <FormSection number={2} title="Kop & catatan kaki" testId="tpl-sec-head">

@@ -47,6 +47,9 @@ def _gagal_dari(res: Dict[str, Any]) -> None:
 # ── Jalur ulang per jenis ────────────────────────────────────────────────────────────────────────────────────────────
 async def _retry_cash(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services import gl_service as gl
+    if doc.get("ref_type") == "tax_remittance" and doc.get("ref_id"):   # G1-fix U-M5 — akun setor diperiksa ulang dulu
+        from services.tax_remittance_service import periksa_ulang_kas
+        await periksa_ulang_kas(doc["ref_id"])
     await gl.post_cash_durable(doc)
     if doc.get("ref_type") == "ar_receipt" and doc.get("ref_id"):
         await db.ar_receipts.update_one({"id": doc["ref_id"]}, {"$set": {"gl_status": "posted", "gl_error": ""}})

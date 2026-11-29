@@ -276,36 +276,51 @@ def jurnal_setor(je: Dict[str, Any], kas_ids: set) -> bool:
     return (je.get("source_type") or "") in JURNAL_KAS and (je.get("source_id") or "") in kas_ids
 
 
-async def _mutasi_akun_masa(entity_id: str, akun_key: str, masa: str, kas_ids: set) -> Optional[Dict[str, Any]]:
-    """Kredit − debit akun pemetaan `akun_key` PT itu pada jurnal bukan `void` bertanggal buku di masa itu, tanpa jurnal
-    setor pajak. Akun = semua kode yang pernah dipakai kebutuhan itu untuk PT ini (`known_codes`: pemetaan kini + riwayat
-    PT/grup). Kebutuhan belum dipetakan → None."""
+async def _mutasi_per_akun(entity_id: str, kode_key: Dict[str, str], masa: str,
+                           kas_ids: set) -> Dict[str, float]:
+    """Kredit − debit per AKUN HUTANG (kode hasil pemetaan kini) PT itu pada jurnal bukan `void` bertanggal buku di masa
+    itu, tanpa jurnal setor pajak. `kode_key` = {kunci pemetaan: kode akun kini} (kunci belum dipetakan tidak ikut).
+
+    G1-fix U-I1 — satu kode akun dihitung SEKALI, untuk satu kelompok: kode kini sebuah kunci milik kelompok kode itu;
+    kode lama dari riwayat pemetaan (`known_codes`: jurnal lama yang masih di akun lama) milik kelompok kunci itu,
+    KECUALI kode itu kini akun kunci lain (dulu kunci yang pernah salah dipetakan ke akun jenis lain ikut menjumlah akun
+    itu: kewajiban PPh 23 menelan PPN). Kode lama yang muncul di riwayat dua kunci → kelompok kunci pertama (urutan
+    jenis)."""
     from db import db
     from services import gl_mapping_service as glm
     from services import periodic_posting as pp
-    kode = await glm.account_for(akun_key, entity_id)
-    if not kode:
-        return None
-    kodes = sorted({c for c in await glm.known_codes(akun_key, entity_id) if c} | {kode})
+    milik: Dict[str, str] = {k: k for k in kode_key.values()}   # kode buku → kode kelompok
+    for key, kode in kode_key.items():
+        for c in await glm.known_codes(key, entity_id):
+            if c and c not in milik:
+                milik[c] = kode
+    total = {k: 0.0 for k in kode_key.values()}
+    if not milik:
+        return total
     akhir = pp.akhir_periode(masa)
-    total = 0.0
-    q = {"entity_id": entity_id, "status": {"$ne": "void"}, "lines.account_code": {"$in": kodes},
+    q = {"entity_id": entity_id, "status": {"$ne": "void"}, "lines.account_code": {"$in": sorted(milik)},
          "date": {"$gte": f"{masa}-01", "$lte": f"{akhir}T23:59:59.999999"}}   # batas sama dengan laporan
     async for je in db.journal_entries.find(q, {"_id": 0, "lines": 1, "source_type": 1, "source_id": 1}):
         if jurnal_setor(je, kas_ids):
             continue
         for ln in je.get("lines") or []:
-            if ln.get("account_code") in kodes:
-                total += float(ln.get("credit") or 0) - float(ln.get("debit") or 0)
-    return {"akun_kode": kode, "kewajiban": _r(total)}
+            grup = milik.get(ln.get("account_code") or "")
+            if grup:
+                total[grup] += float(ln.get("credit") or 0) - float(ln.get("debit") or 0)
+    return {k: _r(v) for k, v in total.items()}
 
 
 async def kewajiban(entity_id: str, masa: str) -> Dict[str, Any]:
-    """Per jenis aktif PT itu untuk masa `masa`: `kewajiban` (mutasi kredit − debit akun hutangnya di masa itu menurut
+    """Per jenis aktif PT itu untuk masa `masa`: `kewajiban` (mutasi kredit − debit AKUN hutangnya di masa itu menurut
     buku besar, tanpa jurnal setor pajak), `disetor` (Σ setoran jenis itu masa itu yang sedang/sudah diposting),
-    `sisa` (= kewajiban − Σ setoran SEMUA jenis yang memakai akun yang sama; `akun_bersama` menandainya). Akun belum
-    dipetakan → `akun_siap` False dan angka buku besar None (posting jenis itu ditolak)."""
+    `sisa` (= kewajiban akun − Σ setoran SEMUA jenis yang kini memakai akun yang sama; `akun_bersama` menandainya).
+
+    G1-fix U-I1 — dikelompokkan per KODE AKUN hasil pemetaan (`account_for`), bukan per kunci pemetaan: PPh 23 dan
+    PPh 4(2) yang sama-sama dipetakan ke 2-1300 = satu kewajiban akun (dulu dua kartu masing-masing menjumlah seluruh
+    akun, tampil dua kali lipat, dan sisa kartu PPh 4(2) tidak turun saat PPh 23 disetor). Akun belum dipetakan →
+    `akun_siap` False dan angka buku besar None (posting jenis itu ditolak)."""
     from db import db
+    from services import gl_mapping_service as glm
     from services import periodic_posting as pp
     masa = _masa(masa)
     jenis = await daftar_jenis(entity_id)
@@ -314,20 +329,22 @@ async def kewajiban(entity_id: str, masa: str) -> Dict[str, Any]:
     async for d in db[COLL].find({"entity_id": entity_id, "masa": masa, "status": {"$in": list(STATUS_DISETOR)}},
                                  {"_id": 0, "jenis": 1, "nominal": 1}):
         disetor[d.get("jenis") or ""] = disetor.get(d.get("jenis") or "", 0.0) + float(d.get("nominal") or 0)
-    buku: Dict[str, Optional[Dict[str, Any]]] = {}
+    kode_of: Dict[str, str] = {}
     for key in dict.fromkeys(j["akun_key"] for j in jenis):
-        buku[key] = await _mutasi_akun_masa(entity_id, key, masa, kas_ids)
+        kode_of[key] = await glm.account_for(key, entity_id) if key else ""
+    buku = await _mutasi_per_akun(entity_id, {k: c for k, c in kode_of.items() if c}, masa, kas_ids)
     items = []
     for j in jenis:
-        sekelompok = [x["kode"] for x in jenis if x["akun_key"] == j["akun_key"]]
-        g = buku.get(j["akun_key"])
+        kode = kode_of.get(j["akun_key"]) or ""
+        sekelompok = [x["kode"] for x in jenis if kode and kode_of.get(x["akun_key"]) == kode]
         dis_akun = _r(sum(disetor.get(k, 0.0) for k in sekelompok))
+        kew = buku.get(kode) if kode else None
         items.append({"jenis": j["kode"], "nama": j["nama"], "akun_key": j["akun_key"], "akun_label": j["akun_label"],
-                      "akun_siap": g is not None, "akun_kode": (g or {}).get("akun_kode", ""),
-                      "akun_masalah": await masalah_akun(entity_id, j, g["akun_kode"]) if g else "",
+                      "akun_siap": bool(kode), "akun_kode": kode,
+                      "akun_masalah": await masalah_akun(entity_id, j, kode) if kode else "",
                       "akun_bersama": len(sekelompok) > 1,
-                      "kewajiban": g["kewajiban"] if g else None, "disetor": _r(disetor.get(j["kode"], 0.0)),
-                      "disetor_akun": dis_akun, "sisa": _r(g["kewajiban"] - dis_akun) if g else None})
+                      "kewajiban": kew, "disetor": _r(disetor.get(j["kode"], 0.0)),
+                      "disetor_akun": dis_akun, "sisa": _r(kew - dis_akun) if kew is not None else None})
     return {"entity_id": entity_id, "masa": masa, "masa_label": pp.label_periode(masa), "items": items}
 
 
@@ -441,6 +458,30 @@ async def posting(sid: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     return await selesaikan_posting(sid)
 
 
+async def periksa_ulang_akun(doc: Dict[str, Any]) -> None:
+    """G1-fix U-M5 — ULANG (dari dokumen atau panel Posting Gagal) menjalankan `masalah_akun` lagi atas akun hutang yang
+    dipotret di niat (`contra_account_code`): pemetaan bisa berubah di antara jurnal gagal dan ulang, dan pemetaan ulang
+    otomatis jurnal kas (I-1) lalu memindahkan baris setor ke akun yang tidak disebut dokumen. Ditolak →
+    `SetorPajakConflict` (409) sebelum jurnal apa pun; setoran tetap `memposting`. Tanpa akun terpotret → lewat."""
+    kode = doc.get("contra_account_code") or ""
+    if not kode:
+        return
+    jenis = {"kode": doc.get("jenis") or "", "nama": doc.get("jenis_nama") or doc.get("jenis") or "",
+             "akun_key": doc.get("akun_key") or "", "akun_label": _label_akun(doc.get("akun_key") or "")}
+    alasan = await masalah_akun(doc["entity_id"], jenis, kode)
+    if alasan:
+        raise SetorPajakConflict(f"Setor pajak {_nomor(doc)} belum bisa diselesaikan: {alasan}")
+
+
+async def periksa_ulang_kas(sid: str) -> None:
+    """Kait panel Posting Gagal (`posting_registry._retry_cash`) SEBELUM jurnal kas setoran diulang: setoran yang masih
+    `memposting` diperiksa ulang akunnya (`periksa_ulang_akun`). Status lain tidak diperiksa."""
+    from db import db
+    doc = await db[COLL].find_one({"id": sid or "__none__"}, {"_id": 0})
+    if doc and doc.get("status") == "memposting":
+        await periksa_ulang_akun(doc)
+
+
 async def selesaikan_posting(sid: str) -> Dict[str, Any]:
     """EFEK + JURNAL + SELESAI (dan ULANG dari Posting Gagal lewat `posting_registry._retry_cash`): kas keluar ber-id tetap
     dari id setoran → jurnal kas tahan-gagal → `diposting`."""
@@ -453,6 +494,7 @@ async def selesaikan_posting(sid: str) -> Dict[str, Any]:
         return safe_doc(doc)
     if doc.get("status") != "memposting":
         raise _tolak_status(doc, "diposting")
+    await periksa_ulang_akun(doc)   # G1-fix U-M5 — akun masih boleh dipakai jurnal setor (tanpa tulisan bila ditolak)
 
     async def _tandai_gagal(exc: "cash_ledger.CashPostingError") -> None:
         await db[COLL].update_one({"id": sid, "status": "memposting"}, {"$set": {
@@ -516,11 +558,15 @@ async def batal(sid: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
     from db import db
     from input_rules import count_letters
     from services import cash_ledger, gl_service as gl
+    from services.nilai_pengaturan import nilai
     doc = await ambil(sid)
     # ── 1. PERIKSA (tanpa tulisan) ────────────────────────────────────────────────────────────────────────────────
     alasan = (reason or "").strip()
-    if count_letters(alasan) < 5:   # K-14 (26 Okt): alasan minimum seragam 5 huruf
-        raise SetorPajakError("Alasan wajib diisi (minimal 5 huruf).")
+    # G1-fix U-M4 — panjang minimum = pengaturan `payment.alasan_min_huruf` PT setoran (bawaan 5 = K-14), satu angka
+    # dengan jalur uang masuk G1-A (dulu konstanta 5 tertanam di sini).
+    n = int(await nilai("payment.alasan_min_huruf", doc.get("entity_id") or ""))
+    if count_letters(alasan) < n:
+        raise SetorPajakError(f"Alasan wajib diisi (minimal {n} huruf).")
     nama, st = actor.get("name", "system"), doc.get("status")
     jejak = {"void_reason": alasan[:500], "voided_by": nama, "voided_by_id": actor.get("id", "")}
     if st == "draf":
@@ -654,10 +700,16 @@ async def kas_manual_setor_pajak(entity_id: str, direction: str, category: Any, 
     """Pintu kas MANUAL (`routers/cash.py` POST `/cash-transactions`; kartu Asisten memanggil rute yang sama): kata
     pengaturan `tax.setor_pajak_kata_kas_manual` PT itu yang ada di kategori/keterangan kas KELUAR → kata itu (tolak);
     tidak ada / kas masuk / daftar kosong → "". Kata dicocokkan di awal kata ("pph" kena "PPh21", tidak kena
-    "suppnya")."""
+    "suppnya").
+
+    G1-fix U-M1 — kategori Prive (G1-A, `gl_service.kategori_prive`) tidak diperiksa: pajak PRIBADI pemilik yang dibayar
+    dari kas perusahaan ("Setor PPh pribadi pemilik") sah sebagai Prive; Setor pajak akan membebankannya ke hutang pajak
+    perusahaan. Berlaku di kedua pintu (rute kas manual dan persetujuan pengajuan kas keluar) karena keduanya memanggil
+    fungsi ini."""
     import re
     from services.config_resolver import value_of
-    if direction != "out":
+    from services.gl_service import kategori_prive
+    if direction != "out" or kategori_prive(category):
         return ""
     kata = await value_of(KUNCI_KATA_KAS, {"entity_id": entity_id} if entity_id else {})
     teks = " ".join(f"{category or ''} {description or ''}".lower().split())   # putaran 1 — spasi ganda/baris baru

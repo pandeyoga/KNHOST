@@ -92,6 +92,9 @@ function NodeCard({ node, isAnchor, onAnchor, onOpen }) {
           <button type="button" data-testid={`trace-pdf-download-${node.doc_id}`} onClick={download} disabled={busy}
             className="inline-flex items-center gap-1 rounded-md border border-[#EDEEF1] px-1.5 py-0.5 text-[10px] font-semibold text-[#4A4B52] hover:bg-[#F2F3F5]">{busy ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />} PDF</button>
         </div>
+      ) : node.pdf_denied ? (
+        // G1-fix (Z-I2) — server mematikan cetak kartu ini untuk pembaca tanpa izin cetak jenisnya (izin modul dokumen).
+        <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`trace-pdf-noaccess-${node.doc_id}`}>tanpa akses cetak</p>
       ) : <p className="mt-1 text-[9.5px] text-[#9A9BA3]" data-testid={`trace-pdf-none-${node.doc_id}`}>belum bisa dicetak</p>}
       {view && <MediaLightbox items={[{ url: pdfUrl(node), downloadUrl: `${pdfUrl(node)}&download=true`, filename: fname,
         content_type: "application/pdf", caption: `${node.label || ""} ${node.number || ""}`.trim() }]} onClose={() => setView(false)} testId="trace-pdf-lightbox" />}

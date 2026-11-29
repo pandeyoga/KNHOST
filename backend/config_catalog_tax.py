@@ -37,13 +37,18 @@ E("tax.setor_pajak_jenis", group="pajak-pembukuan", section="setor-pajak", type=
 # G1-B (14-RB-04) — pagar kas manual: kas KELUAR manual yang kategori/keterangannya memuat salah satu kata ini ditolak dan
 # diarahkan ke dokumen Setor pajak (dulu diam-diam dijurnal ke beban 6-4000). Putaran 1 (I-3): bawaan = FRASA setoran,
 # bukan kata "ppn"/"pph" lepas — beban sah seperti "Servis AC + PPN 11%" tetap diterima seperti hari ini.
+# G1-fix (U-M3) — bawaan hanya frasa setor PPN/PPh: "setor pajak"/"setoran pajak", "ntpn", "kode billing", "e-billing",
+# "billing pajak" juga dipakai pembayaran yang sah sebagai BEBAN (PBB-P2, denda/STP pajak) dan tidak punya tempat di Setor
+# pajak (akunnya hanya jenis kewajiban). Kata itu tetap bisa ditambah lewat pengaturan ini. Kategori Prive tidak
+# diperiksa (U-M1, `tax_remittance_service.kas_manual_setor_pajak`).
 E("tax.setor_pajak_kata_kas_manual", group="pajak-pembukuan", section="setor-pajak", type="list", items="text",
-  default=["setor ppn", "setoran ppn", "setor pph", "setoran pph", "setor pajak", "setoran pajak", "ntpn",
-           "kode billing", "e-billing", "billing pajak"], scopes=("global", "entity"),
+  default=["setor ppn", "setoran ppn", "setor pph", "setoran pph", "setor pajak pph", "setor pajak ppn"],
+  scopes=("global", "entity"),
   label="Kata setor pajak yang ditolak di kas manual",
   help="Kas keluar manual yang kategori atau keterangannya memuat salah satu frasa ini ditolak dan diarahkan ke dokumen "
        "Setor pajak. Daftar kosong = kas manual tidak diperiksa.",
-  impact="Kas keluar manual berkata ini tidak bisa disimpan. Kas masuk dan kas dari dokumen lain tidak diperiksa.",
+  impact="Kas keluar manual berkata ini tidak bisa disimpan. Kas masuk, kas berkategori Prive, dan kas dari dokumen "
+         "lain tidak diperiksa.",
   example="Keterangan \"Setor PPN Oktober\" → ditolak, pakai Setor pajak",
   consumers=("services/tax_remittance_service.py:kas_manual_setor_pajak", "routers/cash.py:create_cash_transaction"),
   permission=("accounting", "manage"), risk="medium")
