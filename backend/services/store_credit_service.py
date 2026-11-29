@@ -247,7 +247,8 @@ async def _redeem_locked(*, customer_id: str, entity_id: Optional[str], amount: 
                                     customer_id=customer_id, entity_id=entity_id or "")
     else:
         planned = []
-        for oo in await list_open_orders(customer_id, entity_id=entity_id):
+        for oo in await list_open_orders(customer_id, entity_id=entity_id,
+                                         kecuali_diajukan_batal=True):   # G2-A I-2 — FIFO melewati diajukan batal
             if remaining <= EPS:
                 break
             take = round(min(remaining, oo["outstanding"]), 2)
@@ -260,8 +261,10 @@ async def _redeem_locked(*, customer_id: str, entity_id: Optional[str], amount: 
     from services import ar_receipt_service as _ars_b3
     try:
         await _ars_b3.pagar_lapor_bayar(actor, [oid for oid, _amt in planned])
-    except HTTPException:
-        if sumber != SUMBER_RETUR_PENGGANTI:
+    except HTTPException as exc:
+        # G2-A perbaikan putaran 1 (M-5) — pengecualian R18-a HANYA untuk pagar B3; penolakan lain (mis. pesanan
+        # sedang diajukan batal, `so_cancel_service.pagar_uang`) tetap berlaku untuk saldo retur pengganti.
+        if sumber != SUMBER_RETUR_PENGGANTI or exc.detail != _ars_b3.PESAN_PAKAI_LAPOR_BAYAR:
             raise
         # R18-a — saldo retur yang diterapkan otomatis ke pesanan pengganti: pagar dilewati, tercatat di jejak audit.
         from dependencies import audit

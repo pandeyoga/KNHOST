@@ -85,7 +85,7 @@ async def _rencana_pesanan(customer_id: str, entity_id: str, explicit: List[Dict
         return [str(a.get("order_id") or "") for a in explicit
                 if a.get("order_id") and round(float(a.get("amount", 0) or 0), 2) > 0]
     out, sisa = [], round(total_funds, 2)
-    for oo in await list_open_orders(customer_id, entity_id=entity_id):
+    for oo in await list_open_orders(customer_id, entity_id=entity_id, kecuali_diajukan_batal=True):   # G2-A I-2
         if sisa <= EPS:
             break
         take = round(min(sisa, oo["outstanding"]), 2)
@@ -495,9 +495,15 @@ async def _beri_tahu_finance_titipan(order: Dict[str, Any], amount: Optional[flo
         logging.getLogger(__name__).warning("Notifikasi titipan pesanan %s gagal: %s", order.get("id"), exc)
 
 
-async def list_open_orders(customer_id: str, entity_id: Any = None) -> List[Dict[str, Any]]:
+async def list_open_orders(customer_id: str, entity_id: Any = None, *,
+                           kecuali_diajukan_batal: bool = False) -> List[Dict[str, Any]]:
     """Order AR terbuka (ada outstanding) untuk customer, tertua dulu (FIFO).
-    `entity_id` str atau list scope (CX-02 — alokasi/daftar tidak lintas badan usaha)."""
+    `entity_id` str atau list scope (CX-02 — alokasi/daftar tidak lintas badan usaha).
+
+    G2-A perbaikan putaran 1 (I-2, keputusan lead) — `kecuali_diajukan_batal=True` (SATU saringan untuk semua jalan
+    FIFO: rencana & efek kwitansi, penilaian selisih tanpa alokasi, penebusan saldo kredit): pesanan yang permintaan
+    batal/tutup sisanya menunggu dikeluarkan, sehingga uang tanpa alokasi mengalir ke pesanan berikutnya atau menjadi
+    titipan. Alokasi EKSPLISIT ke pesanan itu tetap ditolak `so_cancel_service.pagar_uang` (409)."""
     q: Dict[str, Any] = {"customer_id": customer_id}
     if isinstance(entity_id, list):
         q["entity_id"] = {"$in": entity_id}
@@ -513,6 +519,8 @@ async def list_open_orders(customer_id: str, entity_id: Any = None) -> List[Dict
     rows = []
     for o in orders:
         if o.get("status") in DEAD_STATUSES:
+            continue
+        if kecuali_diajukan_batal and (o.get("cancel_request") or {}).get("status") == "pending":
             continue
         if order_payment_method(o) in NON_AR_METHODS and o["id"] not in cash_with_sj:
             continue
@@ -832,7 +840,8 @@ async def _create_receipt_after_reserve(payload, actor, customer, amount, use_de
             allocations.append(await _alokasikan(i, oid, amt, seq))
     else:
         remaining = total_funds
-        for oo in await list_open_orders(customer["id"], entity_id=entity_id):
+        for oo in await list_open_orders(customer["id"], entity_id=entity_id,
+                                         kecuali_diajukan_batal=True):   # G2-A I-2 — sama dengan `_rencana_pesanan`
             if remaining <= EPS:
                 break
             take = round(min(remaining, oo["outstanding"]), 2)

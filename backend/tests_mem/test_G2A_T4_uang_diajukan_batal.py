@@ -74,13 +74,14 @@ async def _so(db, oid: str) -> dict:
     return await db.sales_orders.find_one({"id": oid}, {"_id": 0})
 
 
-async def _pesan(klien, db, siap) -> dict:
-    """Pesanan CBD untuk pelanggan baru → `approved` + `pay_hold` + kode bayar."""
-    cus, adr = _id("cus"), _id("adr")
-    await db.customers.insert_one({"id": cus, "name": "Toko G2A T4", "entity_id": KSC, "status": "active",
-                                   "addresses": [{"id": adr, "label": "Utama", "city": "Bandung",
-                                                  "address": "Jl. Uji 4", "recipient_name": "Bu Uji",
-                                                  "phone": "081200000004"}]})
+async def _pesan(klien, db, siap, pel: tuple = ()) -> dict:
+    """Pesanan CBD untuk pelanggan baru (atau pelanggan `pel` = (id, alamat)) → `approved` + `pay_hold` + kode bayar."""
+    cus, adr = pel or (_id("cus"), _id("adr"))
+    if not pel:
+        await db.customers.insert_one({"id": cus, "name": "Toko G2A T4", "entity_id": KSC, "status": "active",
+                                       "addresses": [{"id": adr, "label": "Utama", "city": "Bandung",
+                                                      "address": "Jl. Uji 4", "recipient_name": "Bu Uji",
+                                                      "phone": "081200000004"}]})
     await db.inventory_rolls.insert_one({
         "id": _id("roll"), "roll_no": f"R-G2A4-{next(_n)}", "product_id": siap["prd"], "owner_entity_id": KSC,
         "warehouse_id": siap["wid"], "status": "available", "active_movement": None, "length_remaining": 100.0,
@@ -143,11 +144,34 @@ async def test_G2A_T4_U1_kwitansi_finance_ke_pesanan_diajukan_batal_409(klien, d
     assert r.status_code == 200, r.text
 
 
-async def test_G2A_T4_U2_kwitansi_fifo_yang_jatuh_ke_pesanan_itu_409(klien, db, siap):
+async def test_G2A_T4_U2_kwitansi_fifo_melewati_pesanan_diajukan_batal(klien, db, siap):
+    """Perbaikan putaran 1 (I-2, keputusan lead): kwitansi tanpa alokasi (FIFO) tidak ditolak utuh — pesanan yang
+    sedang diajukan batal dikeluarkan dari FIFO (pra-periksa dan efek), uang menjadi titipan pelanggan (satu-satunya
+    pesanan terbuka). Hitung: titipan naik Rp1.000.000, pesanan tetap terbayar 0."""
     so = await _pesan(klien, db, siap)
     await _ajukan_batal(klien, siap, so)
+    awal = round(float((await db.customers.find_one({"id": so["customer_id"]}, {"_id": 0}) or {})
+                       .get("deposit_balance") or 0), 2)
     r = await klien.post("/api/ar-receipts", headers=siap["h_fin"], json=_isi_kwitansi(siap, so, alokasi=False))
-    assert r.status_code == 409 and so["number"] in _teks(r), r.text
+    assert r.status_code == 200, r.text
+    kw = r.json()
+    assert [a for a in kw.get("allocations") or [] if a.get("order_id") == so["id"]] == [], kw.get("allocations")
+    assert round(float(kw["unapplied_amount"]), 2) == 1_000_000, kw
+    assert (await _so(db, so["id"])).get("paid_total") in (0, 0.0, None)
+    akhir = (await db.customers.find_one({"id": so["customer_id"]}, {"_id": 0}) or {}).get("deposit_balance") or 0
+    assert round(float(akhir), 2) == round(awal + 1_000_000, 2)
+
+
+async def test_G2A_T4_U2b_kwitansi_fifo_mengalir_ke_pesanan_berikutnya(klien, db, siap):
+    """Pesanan lama diajukan batal + pesanan baru pelanggan yang sama → FIFO melewati yang lama, melunasi yang baru."""
+    lama = await _pesan(klien, db, siap)
+    await _ajukan_batal(klien, siap, lama)
+    baru = await _pesan(klien, db, siap, pel=(lama["customer_id"], lama["shipping_address_id"]))
+    r = await klien.post("/api/ar-receipts", headers=siap["h_fin"], json=_isi_kwitansi(siap, baru, alokasi=False))
+    assert r.status_code == 200, r.text
+    assert [a["order_id"] for a in r.json()["allocations"]] == [baru["id"]], r.json()["allocations"]
+    assert (await _so(db, baru["id"]))["paid_total"] == 1_000_000
+    assert (await _so(db, lama["id"])).get("paid_total") in (0, 0.0, None)
 
 
 async def test_G2A_T4_U3_terima_laporan_ditolak_sampai_diputus(klien, db, siap):
@@ -209,3 +233,20 @@ async def test_G2A_T4_U6_pagar_tunggal_berlaku_untuk_pemutus_lapor_bayar(db, sia
     with pytest.raises(HTTPException) as e:
         await ars.pagar_lapor_bayar(fin, [so["id"]])
     assert e.value.status_code == 409 and KATA in str(e.value.detail)
+
+
+async def test_G2A_T4_U7_saldo_retur_pengganti_tetap_ditahan(klien, db, siap):
+    """Perbaikan putaran 1 (M-5): pengecualian B3 saldo retur pesanan pengganti (R18-a) tidak lagi menelan 409
+    "sedang diajukan batal" — saldo kredit tidak diterapkan ke pesanan itu."""
+    from fastapi import HTTPException
+    from services import store_credit_service as scs
+    so = await _pesan(klien, db, siap)
+    await _ajukan_batal(klien, siap, so)
+    await scs.issue(customer_id=so["customer_id"], entity_id=KSC, amount=500_000, ref_type="uji_g2a",
+                    ref_id=_id("ret"), note="FIXTURE saldo retur")
+    with pytest.raises(HTTPException) as e:
+        await scs.redeem(customer_id=so["customer_id"], entity_id=KSC, amount=500_000,
+                         allocations=[{"order_id": so["id"], "amount": 500_000}], note="uji",
+                         actor={"id": "", "name": "Sistem", "role": "system"}, sumber=scs.SUMBER_RETUR_PENGGANTI)
+    assert e.value.status_code == 409 and KATA in str(e.value.detail), e.value.detail
+    assert (await _so(db, so["id"])).get("paid_total") in (0, 0.0, None)
