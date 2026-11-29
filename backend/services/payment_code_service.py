@@ -381,8 +381,11 @@ async def keadaan_kode(order: Dict[str, Any], codes: Optional[List[Dict[str, Any
         if pct <= 0:
             out.append(_hasil_kode(c, "batal", lama, 0.0, ALASAN_TANPA_BAYAR_DULU))
             continue
-        nominal = lama if (c.get("status") == "lunas" and terbayar + EPS >= lama) else \
-            round(_nilai_tagihan(order) * pct / 100.0, 2)
+        target = round(_nilai_tagihan(order) * pct / 100.0, 2)
+        # Kode yang sudah lunas mempertahankan nominal riwayatnya HANYA selama nilai × persen tertutup terbayar; nilai
+        # naik melewati terbayar → dibuka lagi `aktif` bernominal baru (perbaikan putaran 1, I-1).
+        tetap = c.get("status") == "lunas" and terbayar + EPS >= lama and target <= terbayar + EPS
+        nominal = lama if tetap else target
         sisa = nominal - terbayar
         out.append(_hasil_kode(c, "lunas" if sisa <= EPS else "aktif", nominal, sisa, percent=pct))
     return out
@@ -391,8 +394,20 @@ async def keadaan_kode(order: Dict[str, Any], codes: Optional[List[Dict[str, Any
 async def _beri_tahu_berubah(order: Dict[str, Any], berubah: List[Dict[str, Any]],
                              actor: Optional[Dict[str, Any]]) -> None:
     """Sales pemilik pesanan (sales, anggota tim, pembuat) diberi tahu nominal instruksi bayar yang berubah — instruksi
-    yang sudah dikirim ke pelanggan perlu dikirim ulang. Per orang (`create_addressed`); galat dicatat."""
+    yang sudah dikirim ke pelanggan perlu dikirim ulang. Per orang (`create_addressed`); galat dicatat.
+
+    Perbaikan putaran 1 (M-1) — hanya kode yang tampil di instruksi bayar transfer (`instruction_for`, aturan yang sama
+    dengan cetak/salin/WA): pesanan tanpa instruksi transfer tidak pernah mengirim instruksi, jadi tidak ada yang perlu
+    dikirim ulang."""
     from services import notification_service as ns
+    try:
+        tampil = {it["pay_code"] for it in (await instruction_for(order))["items"]}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[kode_bayar] instruksi %s gagal dibaca untuk pemberitahuan: %s", order.get("id"), exc)
+        return
+    berubah = [b for b in berubah if b["code"] in tampil]
+    if not berubah:
+        return
     orang = [str(m.get("sales_id")) for m in order.get("sales_team") or [] if isinstance(m, dict) and m.get("sales_id")]
     orang += [str(order[k]) for k in ("sales_id", "created_by") if order.get(k)]
     pelaku = str((actor or {}).get("id") or "")
@@ -413,8 +428,8 @@ async def _beri_tahu_berubah(order: Dict[str, Any], berubah: List[Dict[str, Any]
 async def segarkan(order_id: str, *, actor: Optional[Dict[str, Any]] = None, alasan: str = "") -> Dict[str, Any]:
     """SATU pembetul kode bayar pesanan (10-CC-02): tulis nominal & status hasil `keadaan_kode`. Tiap kode ditulis
     bersyarat nilai lamanya (status + nominal) dan mendapat satu butir `riwayat` per perubahan; panggilan ulang tanpa
-    perubahan tidak menulis apa pun. Kode yang tetap `aktif` tetapi nominalnya berubah → sales pemilik diberi tahu
-    (instruksi bayar perlu dikirim ulang). Dipanggil sesudah amandemen, override, tutup sisa, batal/kedaluwarsa, jadwal
+    perubahan tidak menulis apa pun. Kode yang (kembali) `aktif` dengan nominal berubah dan tampil di instruksi transfer
+    → sales pemilik diberi tahu (instruksi bayar perlu dikirim ulang). Dipanggil sesudah amandemen, override, tutup sisa, batal/kedaluwarsa, jadwal
     tagihan berubah, dan uang masuk/keluar pesanan. → `{diubah, kode}`."""
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
@@ -442,7 +457,7 @@ async def segarkan(order_id: str, *, actor: Optional[Dict[str, Any]] = None, ala
         n += 1
         logger.info("[kode_bayar] %s %s: %s %s → %s %s (%s)", order.get("number"), c.get("code"), st_lama, amt_lama,
                     h["status"], h["amount"], butir["alasan"])
-        if st_lama == "aktif" and h["status"] == "aktif":
+        if st_lama in ("aktif", "lunas") and h["status"] == "aktif" and abs(amt_lama - h["amount"]) > _SAMA:
             berubah.append({"id": c["id"], "code": c.get("code") or "", "dari": amt_lama, "ke": h["amount"]})
     if berubah:
         await _beri_tahu_berubah(order, berubah, actor)

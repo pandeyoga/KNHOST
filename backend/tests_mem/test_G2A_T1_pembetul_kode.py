@@ -180,3 +180,46 @@ async def test_G2A_T1_U5_instruksi_menyebut_sisa(db, siap):
     await _bayar(db, so, 600_000)
     ins = await pcs.instruction(so["id"])
     assert ins["items"] == [] and ins["note"] == pcs.CATATAN["lunas"], ins
+
+
+async def test_G2A_T1_U6_kode_lunas_dibuka_lagi_bila_nilai_naik(db, siap):
+    """Perbaikan putaran 1 (I-1): CBD Rp1.000.000 lunas, nilai naik ke Rp1.200.000 (100 % × 1.200.000) → kode dibuka
+    lagi `aktif` bernominal Rp1.200.000; instruksi menyebut sisa Rp200.000 (1.200.000 − 1.000.000); sales diberi tahu
+    (instruksi transfer berlaku lagi)."""
+    from services import payment_code_service as pcs
+    so = await _pesanan(db, siap)
+    kode = await _kode_pesanan(db, so)
+    await _bayar(db, so, 1_000_000)
+    await pcs.segarkan(so["id"])
+    assert (await _kode(db, kode["id"]))["status"] == "lunas"
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"grand_total": 1_200_000.0,
+                                                                 "total_amount": 1_200_000.0}})
+    await pcs.segarkan(so["id"], alasan="uji nilai naik")
+    k = await _kode(db, kode["id"])
+    assert (k["status"], k["amount"]) == ("aktif", 1_200_000), k
+    [it] = (await pcs.instruction(so["id"]))["items"]
+    assert (it["pay_code"], it["amount"]) == (kode["code"], 200_000), it
+    rows = await _notif(db, kode["id"])
+    assert len(rows) == 1 and "1.200.000" in rows[0]["body"], rows
+
+    # nilai turun di bawah yang sudah dibayar → kode tetap lunas dengan nominal riwayatnya
+    so2 = await _pesanan(db, siap)
+    kode2 = await _kode_pesanan(db, so2)
+    await _bayar(db, so2, 1_000_000)
+    await pcs.segarkan(so2["id"])
+    await db.sales_orders.update_one({"id": so2["id"]}, {"$set": {"grand_total": 800_000.0}})
+    await pcs.segarkan(so2["id"])
+    k2 = await _kode(db, kode2["id"])
+    assert (k2["status"], k2["amount"]) == ("lunas", 1_000_000), k2
+
+
+async def test_G2A_T1_U7_tanpa_instruksi_transfer_tanpa_pemberitahuan(db, siap):
+    """Perbaikan putaran 1 (M-1): nominal kode berubah pada pesanan tanpa instruksi transfer (cara bayar kosong) →
+    kode dibetulkan, sales TIDAK diberi tahu "kirim ulang instruksi" (tidak ada instruksi yang pernah dikirim)."""
+    from services import payment_code_service as pcs
+    so = await _pesanan(db, siap, payment_method_code="", receiving_account_id="", receiving_account={})
+    kode = await _kode_pesanan(db, so)
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"grand_total": 700_000.0}})
+    await pcs.segarkan(so["id"])
+    assert (await _kode(db, kode["id"]))["amount"] == 700_000
+    assert await _notif(db, kode["id"]) == []

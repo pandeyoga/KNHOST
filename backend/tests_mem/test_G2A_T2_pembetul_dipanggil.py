@@ -169,6 +169,35 @@ async def test_G2A_T2_U6_amandemen_nominal_kode_dan_tahan_ikut(klien, db, siap):
     k = await _kode(db, so["id"])
     assert (k["status"], k["amount"]) == ("aktif", 900_000), k
     assert cur["pay_hold"]["required"] == 900_000, cur["pay_hold"]
+    # Perbaikan putaran 1 (M-1): pesanan tanpa instruksi transfer tidak memicu "kirim ulang instruksi bayar"
+    assert await db.notifications.count_documents({"type": "instruksi_bayar_berubah",
+                                                   "ref": {"$regex": f"^{k['id']}"}}) == 0
+
+
+async def test_G2A_T2_U6b_boleh_amandemen_instruksi_transfer_ikut_dan_sales_diberi_tahu(klien, db, siap):
+    """Rencana U6 (tinjauan M-2): pengaturan `boleh` untuk PT itu, pesanan CBD bertransfer tertahan → amandemen harga
+    10.000 → 9.000 berlaku; kode Rp900.000, `pay_hold.required` 900.000, sales diberi tahu sekali."""
+    from services import config_resolver as resolver
+    kunci = "sales.ubah_pesanan_sesudah_instruksi_bayar"
+    so = await _pesan(klien, db, siap)
+    await resolver.set_value(kunci, "boleh", scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2A T2 U6b")
+    try:
+        r = await klien.post("/api/amendments", headers=siap["h"], json={
+            "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
+            "changes": [{"product_id": siap["prd"], "field": "price", "to": 9000}],
+            "note": "Harga yang disepakati Rp9.000/m"})
+        assert r.status_code == 200, r.text
+        amd = r.json()
+        if amd["status"] == "pending_approval":
+            r = await klien.post(f"/api/amendments/{amd['id']}/decision", headers=siap["h"],
+                                 json={"action": "approve", "note": "ok"})
+            assert r.status_code == 200, r.text
+    finally:
+        await resolver.set_value(kunci, "tolak", scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2A T2")
+    cur = await _so(db, so["id"])
+    k = await _kode(db, so["id"])
+    assert (cur["grand_total"], k["status"], k["amount"]) == (900_000, "aktif", 900_000), k
+    assert cur["pay_hold"]["required"] == 900_000, cur["pay_hold"]
     n = await db.notifications.find({"type": "instruksi_bayar_berubah", "recipient_user": siap["sales"]["id"],
                                      "ref": {"$regex": f"^{k['id']}"}}, {"_id": 0}).to_list(5)
     assert len(n) == 1 and "900.000" in n[0]["body"], n
