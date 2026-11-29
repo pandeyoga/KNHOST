@@ -1167,6 +1167,10 @@
    "pembelian",
    "makloon"
   ],
+  "makloon.peringatan_sebelum_tenggat_hari": [
+   "pembelian",
+   "makloon"
+  ],
   "makloon.auto_claim": [
    "pembelian",
    "makloon"

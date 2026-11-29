@@ -333,6 +333,7 @@
     "forward",
     "record_loss",
     "approve_loss",
+    "update",
     "deviate_route"
    ],
    "manager_home": [
@@ -1019,6 +1020,7 @@
     "forward",
     "record_loss",
     "approve_loss",
+    "update",
     "deviate_route"
    ],
    "manager_home": [
@@ -1612,6 +1614,7 @@
     "forward",
     "record_loss",
     "approve_loss",
+    "update",
     "deviate_route"
    ],
    "manager_home": [
@@ -1970,7 +1973,8 @@
    "makloon_order": [
     "view",
     "forward",
-    "record_loss"
+    "record_loss",
+    "update"
    ],
    "md_quality": [
     "view",
@@ -2867,7 +2871,8 @@
     "view",
     "issue",
     "receive",
-    "claim"
+    "claim",
+    "update"
    ],
    "md_quality": [
     "view"
@@ -3020,14 +3025,102 @@
   ],
   "finance-desk": [
    [
+    "ar_receipt",
+    "create"
+   ],
+   [
+    "payment_report",
+    "decide"
+   ],
+   [
     "payment_variance",
     "decide"
+   ],
+   [
+    "tax_invoice",
+    "create"
+   ],
+   [
+    "finance_amendment",
+    "review_credit_note"
+   ],
+   [
+    "vendor_bill",
+    "view"
+   ],
+   [
+    "penalty",
+    "issue"
+   ],
+   [
+    "accounting",
+    "view"
+   ],
+   [
+    "sample_order",
+    "approve_payment"
+   ],
+   [
+    "sales_return",
+    "decide_compensation"
+   ],
+   [
+    "cash",
+    "create"
+   ],
+   [
+    "cash_advance",
+    "view"
    ]
   ],
   "finance-desk-pantau": [
    [
+    "ar_receipt",
+    "create"
+   ],
+   [
+    "payment_report",
+    "decide"
+   ],
+   [
     "payment_variance",
     "decide"
+   ],
+   [
+    "tax_invoice",
+    "create"
+   ],
+   [
+    "finance_amendment",
+    "review_credit_note"
+   ],
+   [
+    "vendor_bill",
+    "view"
+   ],
+   [
+    "penalty",
+    "issue"
+   ],
+   [
+    "accounting",
+    "view"
+   ],
+   [
+    "sample_order",
+    "approve_payment"
+   ],
+   [
+    "sales_return",
+    "decide_compensation"
+   ],
+   [
+    "cash",
+    "create"
+   ],
+   [
+    "cash_advance",
+    "view"
    ]
   ],
   "hr-attendance": [
@@ -4285,21 +4378,31 @@
    "finance_case"
   ],
   "finance-desk": [
+   "accounting",
    "ar_receipt",
+   "budget",
    "credit_profile",
+   "fixed_asset",
+   "gl_mapping",
    "payment_plan",
    "payment_report",
    "payment_variance",
    "penalty",
+   "period",
    "tax_invoice"
   ],
   "finance-desk-pantau": [
+   "accounting",
    "ar_receipt",
+   "budget",
    "credit_profile",
+   "fixed_asset",
+   "gl_mapping",
    "payment_plan",
    "payment_report",
    "payment_variance",
    "penalty",
+   "period",
    "tax_invoice"
   ],
   "finance-tower": [
@@ -4366,8 +4469,14 @@
    "inventory",
    "label",
    "logistics",
+   "makloon",
+   "makloon_order",
+   "process_recipe",
    "production",
    "repair_order",
+   "supplier",
+   "supplier_contract",
+   "supplier_item",
    "transfer",
    "vehicle_log",
    "warehouse",
@@ -4595,6 +4704,9 @@
    "supplier",
    "supplier_contract",
    "supplier_item"
+  ],
+  "makloon-wip": [
+   "makloon_order"
   ],
   "makloons": [
    "makloon",
@@ -5330,6 +5442,12 @@
   ],
   "stock-atp": [
    "inventory",
+   "makloon",
+   "makloon_order",
+   "process_recipe",
+   "supplier",
+   "supplier_contract",
+   "supplier_item",
    "transfer"
   ],
   "stock-buckets": [
