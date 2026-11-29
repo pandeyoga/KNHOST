@@ -409,6 +409,10 @@ STATIK=(
   # `pemegang` di baselines/role_gate_ui.json). Self-test menyisipkan dua gerbang nama peran → wajib memerah.
   "guard:role_gate_ui SELF-TEST (bukti-merah sisipan roleIs/includes(role))|python scripts/guardrails/verify_role_gate_ui.py --self-test"
   "guard:role_gate_ui (INV-ROLE-02, tombol dari izin)|python scripts/guardrails/verify_role_gate_ui.py"
+  # G2-C1 — INV-ROLE-03: wewenang di BACKEND dari izin (ratchet per berkas: `role_in(…)`, `category_of(…)`,
+  # `== / != "admin"`; audit 06 §6 Fase 0). Self-test menyisipkan dua gerbang nama peran → wajib memerah.
+  "guard:role_gate_api SELF-TEST (bukti-merah sisipan role_in/== admin)|python scripts/guardrails/verify_role_gate_api.py --self-test"
+  "guard:role_gate_api (INV-ROLE-03, wewenang backend dari izin)|python scripts/guardrails/verify_role_gate_api.py"
   # PR-T5 — INV-PERM-01: tiap pasangan izin di katalog diperiksa server (literal, katalog persetujuan, atau daftar
   # "diperiksa dinamis" bertanda berkas pemeriksanya); tiap sumber daya tepat satu modul & berlabel; tiap aksi berlabel.
   "guard:permission_checked SELF-TEST (bukti-merah sisipan izin tanpa pemeriksa)|python scripts/guardrails/verify_permission_checked.py --self-test"
