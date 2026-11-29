@@ -185,3 +185,194 @@ async def test_MK0_T1_U3_skrip_lapor_tagihan_batal_menggantung(klien, kepala_adm
     assert mine[0]["grir_sisa_spk"] == layar["balance"] == 1_350_000.0
     sesudah = {k: await db[k].count_documents({}) for k in ("vendor_bills", "journal_entries", "makloon_orders")}
     assert sebelum == sesudah
+
+
+# ═══ Fixture rantai — benang (kg) → tenun → greige (yd) → PFD → celup → jadi (yd) ══════════════════════════════════
+# Greige, PFD, dan jadi: GSM 120 × lebar 1,5 m → 120 × 1,5 ÷ 1000 × 0,9144 = 0,164592 kg/yd. Kontrak per langkah:
+# tenun susut 3 % (lead time 5 hari), PFD susut 2 % (lead time di mitra 3 hari), celup susut 4 % (7 hari); tarif per
+# satuan hasil.
+KG_YD = 0.164592
+
+
+@pytest.fixture(scope="module")
+async def rantai(db, klien, kepala_admin):
+    t = uuid.uuid4().hex[:6]
+    d = {k: f"{k}_mk0_{t}" for k in ("tpl", "y", "g", "p", "v", "g0", "p0", "vkg", "mA", "mB", "mC",
+                                      "kA", "kB", "kC", "kCkg", "wh")}
+    d["t"] = t
+    await db.warehouses.insert_one({"id": d["wh"], "code": f"MK0-{t}", "name": "Gudang Uji MK-0", "roles": ["storage"],
+                                    "sharing_mode": "shared", "entity_ids": [], "active": True, "is_active": True,
+                                    "zones": [], "created_at": now_iso()})
+    await db.product_templates.insert_one({"id": d["tpl"], "name": f"Artikel MK0 {t}", "stage": "finished",
+                                           "status": "active", "created_at": now_iso()})
+    produk = (("y", "yarn", "kg", 0, 0, ""), ("g", "grey", "yard", 120, 1.5, ""), ("p", "pfd", "yard", 120, 1.5, ""),
+              ("v", "finished", "yard", 120, 1.5, d["tpl"]),
+              # tanpa gramasi/lebar: greige G0 (untuk rencana), PFD P0 + jadi berat (untuk estimasi ulang `unknown`)
+              ("g0", "grey", "yard", 0, 0, ""), ("p0", "pfd", "yard", 0, 0, ""), ("vkg", "finished", "kg", 0, 0, ""))
+    for key, stage, unit, gsm, lebar, tpl in produk:
+        await db.products.insert_one({"id": d[key], "sku": f"MK0-{key.upper()}-{t}", "name": f"MK0 {stage} {key}",
+                                      "stage": stage, "fabric_type": "woven", "gramasi": gsm, "lebar": lebar,
+                                      "template_id": tpl, "base_unit": unit, "status": "active",
+                                      "lifecycle": "produksi", "created_at": now_iso()})
+    await db.makloons.insert_many([
+        {"id": d["mA"], "name": "Penenun MK0", "process_types": ["tenun"], "entity_id": KSC, "status": "active",
+         "lead_time_days": 0},
+        {"id": d["mB"], "name": "Pretreat MK0", "process_types": ["pre_treatment"], "entity_id": KSC,
+         "status": "active", "lead_time_days": 3},
+        {"id": d["mC"], "name": "Pencelup MK0", "process_types": ["celup"], "entity_id": KSC, "status": "active",
+         "lead_time_days": 9}])
+    for k, mitra, proses, susut, lead, basis in (("kA", "mA", "tenun", 3, 5, "yard"),
+                                                 ("kB", "mB", "pre_treatment", 2, 0, "yard"),
+                                                 ("kC", "mC", "celup", 4, 7, "yard"),
+                                                 ("kCkg", "mC", "celup", 4, 7, "kg")):
+        await db.supplier_contracts.insert_one({
+            "id": d[k], "contract_number": f"KSC/SCT-{k}-{t}", "contract_type": "makloon", "partner_kind": "makloon",
+            "partner_id": d[mitra], "process_type": proses, "tariff_basis": basis, "tariff_rate": 1_000,
+            "shrinkage_pct": susut, "lead_time_days": lead, "status": "active", "entity_id": KSC,
+            "tariff_qty_source": "output"})
+    rid = f"roll_mk0_{t}"
+    await db.inventory_rolls.insert_one({
+        "id": rid, "roll_no": f"R-MK0-{t}", "product_id": d["y"], "warehouse_id": d["wh"], "owner_entity_id": KSC,
+        "entity_id": KSC, "unit": "kg", "status": "available", "length_initial": 5_000.0, "length_remaining": 5_000.0,
+        "unit_cost": 40_000.0, "base_unit_cost": 40_000.0, "grade": "A", "lot": f"LOT-Y-{t}", "created_at": now_iso()})
+    from services.roll_service import rebuild_balance
+    await rebuild_balance(d["y"], d["wh"], KSC)
+    r = await klien.post(f"/api/product-templates/{d['tpl']}/routes", headers=kepala_admin, json={
+        "name": "Benang sampai jadi", "steps": [
+            {"kind": "makloon", "stage_code": "tenun", "input_product_id": d["y"], "output_product_id": d["g"],
+             "partner_id": d["mA"], "contract_id": d["kA"]},
+            {"kind": "makloon", "stage_code": "pfd", "input_product_id": d["g"], "output_product_id": d["p"],
+             "partner_id": d["mB"], "contract_id": d["kB"]},
+            {"kind": "makloon", "stage_code": "celup", "input_product_id": d["p"], "partner_id": d["mC"],
+             "contract_id": d["kC"]}]})
+    assert r.status_code == 200, r.text
+    return d
+
+
+def tiga_langkah(d):
+    return [{"stage_code": "tenun", "process_type": "tenun", "makloon_id": d["mA"], "contract_id": d["kA"],
+             "output_product_id": d["g"]},
+            {"stage_code": "pfd", "process_type": "pre_treatment", "makloon_id": d["mB"], "contract_id": d["kB"],
+             "output_product_id": d["p"]},
+            {"stage_code": "celup", "process_type": "celup", "makloon_id": d["mC"], "contract_id": d["kC"],
+             "output_product_id": d["v"]}]
+
+
+async def buat_spk(klien, h, d, *, material, qty, steps, unit="kg", **lain):
+    r = await klien.post("/api/makloon-orders", headers=h, json={
+        "mode": "process_only", "material_product_id": material, "material_qty": qty, "material_unit": unit,
+        "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"], "manual_material_reason": "uji MK-0",
+        "purpose": {"kind": "stok"}, "steps": steps, **lain})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def kirim(klien, h, d, mko, seq, **lain):
+    r = await klien.post(f"/api/makloon-orders/{mko}/issue", headers=h,
+                         json={"step_seq": seq, "from_warehouse_id": d["wh"], **lain})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def terima(db, mko, seq, qty):
+    """Ekor `receive_step` pada tingkat fungsi: langkah `seq` diterima `qty` → `_reestimate_next` →
+    `_recompute_status_and_costing` → tulis SPK utuh. `receive_step` lengkap tidak bisa dijalankan di database tiruan
+    (`_save_prog` memakai array filters — mongomock `NotImplementedError`, lihat test_agF_makloon_refs_dua_arah);
+    urutan panggilannya dijaga uji T2-U4."""
+    from services import makloon_order_service as mos
+    order = await db.makloon_orders.find_one({"id": mko}, {"_id": 0})
+    st = next(s for s in order["steps"] if s["seq"] == seq)
+    st.update({"status": "received", "actual_output_qty": qty, "received_at": now_iso()})
+    await mos._reestimate_next(order, seq, qty)
+    mos._recompute_status_and_costing(order)
+    await db.makloon_orders.replace_one({"id": mko}, order)
+    return order
+
+
+def dekat(a, b, tol=0.01):
+    return abs(float(a) - float(b)) <= tol
+
+
+# ═══ Task 2 — N10-01 estimasi beruntun + forecast ═══════════════════════════════════════════════════════════════════
+
+async def test_MK0_T2_U1_hasil_kurang_diteruskan_sampai_langkah_akhir(klien, kepala_admin, db, rantai):
+    """1.000 kg benang → tenun (susut 3 %) = 970 kg ÷ 0,164592 = 5.893,361 yd greige → PFD (2 %) = 5.775,493 yd →
+    celup (4 %) = 5.544,474 yd jadi. Hasil tenun nyata 8 % kurang: 5.893,361 × 0,92 = 5.421,89 yd →
+    PFD = 5.421,89 × 0,98 = 5.313,454 yd → jadi = 5.313,454 × 0,96 = 5.100,916 yd (langkah 3 ikut, bukan tetap 5.544,474).
+    `forecast.expected_finished_qty` = estimasi langkah 3; daftar SPK memuat angka yang sama."""
+    d = rantai
+    o = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=1000, steps=tiga_langkah(d))
+    s1, s2, s3 = o["steps"]
+    assert dekat(s1["expected_output_qty"], 5893.361) and dekat(s2["expected_output_qty"], 5775.493)
+    assert dekat(s3["expected_output_qty"], 5544.474) and dekat(o["forecast"]["expected_finished_qty"], 5544.474)
+    await kirim(klien, kepala_admin, d, o["id"], 1)
+    o = await terima(db, o["id"], 1, 5421.89)
+    s1, s2, s3 = o["steps"]
+    assert o["status"] == "partially_received"
+    assert dekat(s2["input_qty"], 5421.89) and dekat(s2["expected_output_qty"], 5313.454)
+    assert dekat(s3["input_qty"], 5313.454) and dekat(s3["expected_output_qty"], 5100.916), s3
+    assert dekat(o["forecast"]["expected_finished_qty"], 5100.916) and o["forecast"]["based_on_step"] == 1
+    simpan = await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0})
+    assert dekat(simpan["forecast"]["expected_finished_qty"], 5100.916)
+    assert dekat(simpan["steps"][2]["expected_output_qty"], 5100.916)
+    r = await klien.get("/api/makloon-orders", headers=kepala_admin)
+    assert r.status_code == 200, r.text
+    rows = r.json() if isinstance(r.json(), list) else r.json().get("items", [])
+    row = next(x for x in rows if x["id"] == o["id"])
+    assert dekat(row["forecast"]["expected_finished_qty"], 5100.916)
+
+
+async def test_MK0_T2_U2_kirim_kurang_dari_rencana_diteruskan(klien, kepala_admin, db, rantai):
+    """Rencana 1.000 kg, dikirim 900 kg (dokumen mitra) → estimasi langkah 1 diskalakan 0,9: 5.304,025 yd; langkah 2 =
+    5.304,025 × 0,98 = 5.197,944 yd; langkah 3 = 5.197,944 × 0,96 = 4.990,024 yd; forecast ikut."""
+    d = rantai
+    o = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=1000, steps=tiga_langkah(d))
+    o = await kirim(klien, kepala_admin, d, o["id"], 1, doc_uom="kg", doc_qty=900)
+    s1, s2, s3 = o["steps"]
+    assert dekat(s1["input_qty"], 900) and dekat(s1["expected_output_qty"], 5304.025)
+    assert dekat(s2["input_qty"], 5304.025) and dekat(s2["expected_output_qty"], 5197.944)
+    assert dekat(s3["expected_output_qty"], 4990.024), s3
+    assert dekat(o["forecast"]["expected_finished_qty"], 4990.024)
+    assert o["forecast"]["based_on_step"] == 0   # belum ada langkah diterima: rencana dari qty kirim nyata
+    simpan = await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0})
+    assert dekat(simpan["forecast"]["expected_finished_qty"], 4990.024)
+
+
+async def test_MK0_T2_U3_langkah_tanpa_gsm_tidak_jadi_satu_banding_satu(klien, kepala_admin, db, rantai):
+    """Greige 100 yd → PFD P0 (tanpa gramasi/lebar, yard) → celup → jadi berat (kg, tanpa gramasi). Langkah 2: bahan yard
+    tanpa berat, hasil kg → estimasi tidak bisa dihitung (0 + peringatan) saat dibuat. Sesudah langkah 1 diterima 90 yd,
+    langkah 2 dihitung ulang tetap "tidak bisa" (0), bukan 90 × (1 − 4 %) = 86,4 "kg" (1:1 lintas satuan diam-diam)."""
+    d = rantai
+    t = d["t"]
+    await db.inventory_rolls.insert_one({
+        "id": f"roll_mk0g_{t}", "roll_no": f"R-MK0G-{t}", "product_id": d["g"], "warehouse_id": d["wh"],
+        "owner_entity_id": KSC, "entity_id": KSC, "unit": "yard", "status": "available", "length_initial": 500.0,
+        "length_remaining": 500.0, "unit_cost": 10_000.0, "base_unit_cost": 10_000.0, "grade": "A",
+        "lot": f"LOT-G-{t}", "created_at": now_iso()})
+    from services.roll_service import rebuild_balance
+    await rebuild_balance(d["g"], d["wh"], KSC)
+    o = await buat_spk(klien, kepala_admin, d, material=d["g"], qty=100, unit="yard", steps=[
+        {"stage_code": "pfd", "process_type": "pre_treatment", "makloon_id": d["mB"], "contract_id": d["kB"],
+         "output_product_id": d["p0"]},
+        {"stage_code": "celup", "process_type": "celup", "makloon_id": d["mC"], "contract_id": d["kCkg"],
+         "output_product_id": d["vkg"]}])
+    assert o["steps"][1]["estimate"]["method"] == "unknown" and o["steps"][1]["expected_output_qty"] == 0
+    await kirim(klien, kepala_admin, d, o["id"], 1)
+    o = await terima(db, o["id"], 1, 90)
+    s2 = o["steps"][1]
+    assert dekat(s2["input_qty"], 90)
+    assert s2["expected_output_qty"] == 0 and s2["estimate"]["method"] == "unknown", s2["estimate"]
+    assert any("gramasi" in w for w in s2["estimate"]["warnings"])
+
+
+def test_MK0_T2_U4_semua_jalur_penyelesaian_memakai_estimasi_beruntun():
+    """Pemeriksaan kode (alur penuh `receive_step` di database tiruan tidak bisa — array filters): terima hasil dan catat
+    jasa memanggil `_reestimate_next` sebelum `_recompute_status_and_costing` (yang membangun ulang `forecast`); kirim
+    bahan memanggil estimasi beruntun bila qty kirim ≠ rencana."""
+    import inspect
+    from services import makloon_order_service as mos
+    for fn in (mos.receive_step, mos.record_service_step):
+        src = inspect.getsource(fn)
+        assert src.index("_reestimate_next(") < src.index("_recompute_status_and_costing(order)"), fn.__name__
+    assert "_reestimate_next(" in inspect.getsource(mos.issue_step)
+    assert "_refresh_forecast(" in inspect.getsource(mos._recompute_status_and_costing)

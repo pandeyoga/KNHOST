@@ -598,6 +598,9 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             "tolerance_pct": tolerance,
             "byproduct_pct": byp_pct,
             "estimate": est,
+            # G1-D MK-0 (N10-01) — rumus resep yang dipakai estimasi (data GSM tidak lengkap) disimpan supaya estimasi
+            # ulang beruntun memakai rumus yang sama, bukan 1:1.
+            "formula": (s.get("formula") or "") if est["method"] == "formula" else "",
             "expected_output_qty": exp_out, "expected_byproduct_qty": exp_by,
             "actual_output_qty": 0.0, "actual_byproduct_qty": 0.0,
             # Kontrak & tarif (Fase D)
@@ -866,6 +869,9 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
         # P05 ACC-34 — issue parsial: estimasi hasil ikut diskalakan, kalau tidak hasil wajar
         # dari bahan yang dikirim terbaca "kurang dari estimasi" dan membuka klaim palsu.
         deviation = mir.apply_issue_qty(step, input_qty)
+        if deviation:   # G1-D MK-0 (N10-01) — langkah sesudahnya + estimasi hasil akhir ikut (beruntun)
+            await _reestimate_next(order, seq, float(step.get("expected_output_qty") or 0))
+            _refresh_forecast(order)
 
     await _assert_source_stock(input_pid, wh, order["entity_id"], input_qty, step, mko_id if own_ids else "")
     # L04 LN-043 — dicek SESUDAH konversi dokumen: issue parsial memakai qty yang benar-benar dikirim.
@@ -942,21 +948,22 @@ async def _post_step_gl(order: Dict[str, Any], step: Dict[str, Any]) -> None:
 
 # ─── FASE T — Catat Jasa (langkah "jasa murni": kain TIDAK bergerak) ─────────
 
-async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -> None:
-    """Set input langkah berikutnya = hasil aktual langkah `seq`, lalu estimasi ulang.
+async def _reestimate_step(nxt: Dict[str, Any], input_qty: float) -> None:
+    """Satu langkah yang belum dikirim: bahan masuk = `input_qty`, estimasi hasil dihitung ulang (rumus GSM yang sama
+    dengan saat SPK dibuat).
 
-    Dipakai DUA jalur penyelesaian langkah (terima kain & catat jasa) supaya keduanya
-    memakai rumus yang sama. Sebelum FASE T logika ini hanya ada di `receive_step`;
-    menyalinnya akan melahirkan dua versi estimasi yang perlahan berbeda.
-    """
-    nxt = next((s for s in order["steps"] if int(s["seq"]) == seq + 1), None)
-    if not nxt:
-        return
-    nxt["input_qty"] = actual_out
+    G1-D MK-0 (N10-01) — data GSM/lebar tidak lengkap (metode `unknown`) dulu dihitung `compute_forecast` dengan yield 1,
+    sehingga 90 yard bahan menjadi "86,4 kg" hasil (1:1 lintas satuan, diam-diam). Kini sama dengan saat dibuat: rumus
+    resep yang dipakai saat SPK dibuat (`formula`), atau — tanpa rumus — estimasi rencana diskalakan qty baru ÷ qty lama
+    (estimasi 0 tetap 0 beserta peringatannya)."""
+    old_in = float(nxt.get("input_qty") or 0)
+    old_out = float(nxt.get("expected_output_qty") or 0)
+    old_by = float(nxt.get("expected_byproduct_qty") or 0)
+    nxt["input_qty"] = input_qty
     nxt_in = await db.products.find_one({"id": nxt.get("input_product_id")}, {"_id": 0}) or {}
     nxt_out = await db.products.find_one({"id": nxt.get("output_product_id")}, {"_id": 0}) or nxt_in
     est_next = await mcalc.estimate_output(
-        input_product=nxt_in, output_product=nxt_out, input_qty=actual_out,
+        input_product=nxt_in, output_product=nxt_out, input_qty=input_qty,
         shrinkage_pct=nxt.get("shrinkage_pct", nxt.get("waste_pct") or 0),
         shrinkage_source=nxt.get("shrinkage_source") or "kontrak/kebijakan",
         yield_factor=nxt.get("yield_factor") or 0,
@@ -967,15 +974,58 @@ async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -
         stage_code=nxt.get("stage_code") or "", stage_label=nxt.get("stage_label") or "",
         material_flow=nxt.get("material_flow") or FLOW_MOVES,
         material_flow_source=nxt.get("material_flow_source") or "")
-    if est_next["method"] == "unknown":
-        fc = await compute_forecast({"input_qty": actual_out, "yield_factor": nxt.get("yield_factor") or 1.0,
+    if est_next["method"] == "unknown" and nxt.get("formula"):
+        fc = await compute_forecast({"input_qty": input_qty, "yield_factor": nxt.get("yield_factor") or 1.0,
                                      "waste_pct": nxt.get("waste_pct"), "byproduct_pct": nxt.get("byproduct_pct"),
                                      "formula": nxt.get("formula") or "", "recipe_id": nxt.get("recipe_id") or ""})
+        est_next["method"] = "formula"
         est_next["expected_output_qty"] = fc["expected_output"]
         est_next["expected_byproduct_qty"] = fc["expected_byproduct"]
+        est_next["explain"].append(f"Formula resep dipakai: {fc.get('formula_used')} → {fc['expected_output']:g}")
+    elif est_next["method"] == "unknown":
+        ratio = input_qty / old_in if old_in > 0 else 0.0
+        est_next["expected_output_qty"] = round(old_out * ratio, 3)
+        est_next["expected_byproduct_qty"] = round(old_by * ratio, 3)
+        est_next["explain"].append(
+            f"Estimasi rencana {old_out:g} diskalakan dengan bahan masuk {input_qty:g} ÷ {old_in:g} → "
+            f"{est_next['expected_output_qty']:g} (rumus GSM tidak bisa dipakai).")
     nxt["estimate"] = est_next
     nxt["expected_output_qty"] = est_next["expected_output_qty"]
     nxt["expected_byproduct_qty"] = est_next["expected_byproduct_qty"]
+
+
+async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -> None:
+    """Set input langkah berikutnya = hasil aktual langkah `seq`, lalu estimasi ulang — BERUNTUN sampai langkah
+    terakhir yang belum dikirim (G1-D MK-0, N10-01: dulu hanya `seq + 1`, sehingga estimasi hasil akhir dan "barang
+    akan datang" tetap angka saat SPK dibuat). Berhenti di langkah pertama yang sudah dikirim/diterima.
+
+    Dipakai jalur penyelesaian langkah (terima kain & catat jasa) dan kirim bahan dengan qty ≠ rencana, supaya semuanya
+    memakai rumus yang sama. Sebelum FASE T logika ini hanya ada di `receive_step`; menyalinnya akan melahirkan dua versi
+    estimasi yang perlahan berbeda.
+    """
+    carried = float(actual_out or 0)
+    for nxt in sorted((s for s in order["steps"] if int(s["seq"]) > int(seq)), key=lambda s: int(s["seq"])):
+        if nxt.get("status") != "pending":
+            break
+        await _reestimate_step(nxt, carried)
+        carried = float(nxt.get("expected_output_qty") or 0)
+
+
+def _refresh_forecast(order: Dict[str, Any]) -> None:
+    """G1-D MK-0 (N10-01) — `forecast` SPK dari langkah saat ini (dulu hanya ditulis saat SPK dibuat, padahal dibaca
+    daftar Order Makloon, rincian, buku bahan makloon, Pesanan Khusus). `based_on_step` = langkah diterima terakhir
+    (0 = masih rencana)."""
+    steps = sorted(order.get("steps") or [], key=lambda s: int(s.get("seq") or 0))
+    if not steps:
+        return
+    received = [int(s.get("seq") or 0) for s in steps if s.get("status") == "received"]
+    fc = dict(order.get("forecast") or {})
+    fc.update({"input_qty": steps[0].get("input_qty"),
+               "expected_finished_qty": steps[-1].get("expected_output_qty"),
+               "expected_byproduct_qty": round(sum(float(st.get("expected_byproduct_qty") or 0) for st in steps), 2),
+               "explain": [ln for st in steps for ln in (st.get("estimate") or {}).get("explain", [])],
+               "based_on_step": max(received) if received else 0})
+    order["forecast"] = fc
 
 
 async def _flush_unabsorbed_service(order: Dict[str, Any], label: str) -> None:
@@ -1758,6 +1808,7 @@ def _recompute_status_and_costing(order: Dict[str, Any]) -> None:
             "claim_status": (s.get("claim") or {}).get("status", "none"),
         } for s in steps],
     }
+    _refresh_forecast(order)   # G1-D MK-0 (N10-01) — estimasi hasil akhir mengikuti langkah saat ini
 
 
 # ─── Cancel ──────────────────────────────────────────────────────────────────
