@@ -9,7 +9,9 @@ from typing import Any, Dict, List
 MODULES = [
     ("kas_bank", "Kas & Bank"), ("penjualan", "Penjualan"), ("persediaan", "Persediaan"),
     ("pembelian", "Pembelian"), ("hutang", "Hutang & uang muka pemasok"), ("retur", "Retur"), ("makloon", "Makloon"),
-    ("antar_pt", "Antar-PT"), ("sdm", "SDM & Payroll"), ("aset", "Aset Tetap"), ("lain", "Lain-lain"),
+    ("antar_pt", "Antar-PT"), ("sdm", "SDM & Payroll"), ("aset", "Aset Tetap"),
+    ("pajak", "Pajak"),   # G1-B (TAX-S) — hutang pajak yang turun lewat dokumen Setor pajak
+    ("lain", "Lain-lain"),
 ]
 # UAT 24 Okt (audit UI tahap 2) — G1-08: bagan akun (gl_service.ACCOUNT_TYPES) memakai `income` untuk akun 4-xxxx;
 # dulu registri menulis `revenue` sehingga kandidat akun pendapatan selalu kosong. `revenue` tetap dikenali sebagai alias.
@@ -210,6 +212,21 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("aset.sumber_saldo_awal", "3-2900", "Lawan aset lama yang dicatat sebagai saldo awal",
        "aset lama dicatat sebagai saldo awal (pilihan di form aset aktif sesudah pemetaan ini disimpan)",
        ("Aset tetap", "Ekuitas saldo awal"), ["Aset tetap"], remap=False, required=False),
+    # G1-B (TAX-S, 14-RB-04) — setor pajak: Dr hutang pajak jenisnya / Cr kas-bank (`services/tax_remittance_service.py`).
+    # Bawaan KOSONG (titik henti H4: akunnya keputusan Finance/pemilik, tidak ditebak). Selama kosong, posting setoran
+    # jenis itu DITOLAK dengan pesan "belum diatur". `remap=False`: dipanggil eksplisit lewat `account_for`.
+    # `required=False` (pola `aset.sumber_hutang`): PT yang tidak menyetor jenis itu tidak dianggap belum siap. Jenis
+    # setoran (pengaturan `tax.setor_pajak_jenis`) menunjuk salah satu kunci ini; jenis tambahan memakai
+    # `pajak.hutang_lain`.
+    _e("pajak.hutang_ppn", "", "Hutang PPN (setor PPN)", "setor PPN masa pajak lewat dokumen Setor pajak",
+       ("Hutang PPN", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False),
+    _e("pajak.hutang_pph23", "", "Hutang PPh 23 (setor PPh 23)", "setor PPh 23 yang dipotong dari pemasok/mitra",
+       ("Hutang PPh 23", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False),
+    _e("pajak.hutang_pph4_2", "", "Hutang PPh 4(2) (setor PPh final)", "setor PPh 4 ayat 2 (final) masa pajak",
+       ("Hutang PPh 4(2)", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False),
+    _e("pajak.hutang_lain", "", "Hutang pajak lainnya (setor jenis tambahan)",
+       "setor pajak jenis tambahan yang didaftarkan di pengaturan jenis setor pajak",
+       ("Hutang pajak lainnya", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False),
     _e("lain.suspense", "1-9999", "Akun penampung (suspense)", "posting yang belum jelas akunnya",
        ("Suspense", "Kas"), ["Posting gagal", "Reklas suspense"]),
 ]

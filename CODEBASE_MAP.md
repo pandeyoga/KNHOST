@@ -761,6 +761,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `supplier_item_service.py` | 578 | FASE E — SERVICE `supplier_items` (Barang Supplier / katalog versi supplier). |
 | `supplier_service.py` | 491 | Depth #3 — Supplier Intelligence: Price-List resolution + Scorecard. |
 | `tax_center_service.py` | 417 | EPIC 7 — Pusat Pajak (PPN + PPh) service. |
+| `tax_remittance_service.py` | 70 | G1-B (TAX-S, 14-RB-04) — dokumen Setor pajak (PPN, PPh 23, PPh 4(2), jenis tambahan): jenis dari pengaturan `tax.setor_pajak_jenis`, akun dari Pemetaan Akun `pajak.*` (bawaan kosong, H4). |
 | `tax_config_service.py` | 318 | TX-T1 (K-33, TX-06) — aturan pajak per PT yang bisa dijadwalkan, potret aturan di dokumen, dan data pajak pela |
 | `tax_invoice_service.py` | 1263 | Faktur Pajak Jual (tax_invoices) service — Sub-fase 1.9. |
 | `text_normalize.py` | 88 | K-1/K-2 (feedback klien 2026-09) — normalisasi penulisan (EYD) & nomor telepon/WhatsApp. |
