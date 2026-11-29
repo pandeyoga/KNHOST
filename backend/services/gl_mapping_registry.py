@@ -150,9 +150,10 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("retur.ongkir_perusahaan", "6-4500", "Beban ongkir retur (ditanggung perusahaan)",
        "ongkir retur/QC/kirim pengganti ditanggung perusahaan", ("Beban ongkir", "Kas/Bank/Hutang ekspedisi"),
        ["Biaya logistik retur"], remap=False),
+    # G1-fix (U-M2) — `tolak_kontrol`: akun kontrol ditolak saat pemetaan DISIMPAN (dulu baru saat dipakai, G1-A M22).
     _e("retur.ongkir_pembayaran", "1-1110", "Lawan ongkir bawaan (bila Finance tidak memilih)",
        "dipakai bila akun pembayaran ongkir tidak dipilih", ("Beban ongkir", "Kas kecil"),
-       ["Biaya logistik retur"], remap=False, types=["asset", "liability"]),
+       ["Biaya logistik retur"], remap=False, types=["asset", "liability"], tolak_kontrol=True),
     _e("retur.ongkir_piutang_customer", "1-1200", "Piutang ongkir ke pelanggan",
        "ongkir armada KN ditagih terpisah ke pelanggan", ("Piutang", "Pendapatan ongkir"),
        ["Biaya logistik retur"], remap=False),
@@ -212,9 +213,11 @@ ENTRIES: List[Dict[str, Any]] = [
     # (titik henti H4: akunnya keputusan pemilik).
     # G1-A (09-CC-02, M22, perbaikan putaran 1) — usulan bawaan dulu 2-1100 Hutang Usaha, akun kontrol yang kini pasti
     # ditolak (`fixed_asset_service.FUNDING_CONTROL`). Bawaan kosong: akunnya keputusan pemilik (H4), tidak ditebak.
+    # G1-fix (U-M2) — `tolak_kontrol`: akun kontrol ditolak saat pemetaan DISIMPAN (penanda generik G1-B), bukan baru saat
+    # aset dibuat; pemetaan lama yang sudah menunjuk akun kontrol tetap ditolak saat dipakai (`FUNDING_CONTROL`).
     _e("aset.sumber_hutang", "", "Lawan perolehan aset yang dibeli secara hutang",
        "aset tetap dibeli secara hutang (pilihan di form aset aktif sesudah pemetaan ini disimpan; bukan akun kontrol)",
-       ("Aset tetap", "Hutang"), ["Aset tetap"], remap=False, types=["liability"], required=False),
+       ("Aset tetap", "Hutang"), ["Aset tetap"], remap=False, types=["liability"], required=False, tolak_kontrol=True),
     _e("aset.sumber_saldo_awal", "3-2900", "Lawan aset lama yang dicatat sebagai saldo awal",
        "aset lama dicatat sebagai saldo awal (pilihan di form aset aktif sesudah pemetaan ini disimpan)",
        ("Aset tetap", "Ekuitas saldo awal"), ["Aset tetap"], remap=False, required=False),

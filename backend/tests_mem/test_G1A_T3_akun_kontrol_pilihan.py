@@ -34,6 +34,16 @@ def _uid(awal: str) -> str:
     return f"{awal}_g1a3_{uuid.uuid4().hex[:8]}"
 
 
+async def _pemetaan_lama(db, key: str, pt: str, kode: str) -> None:
+    """FIXTURE — pemetaan yang SUDAH menunjuk akun kontrol sebelum G1-fix U-M2 (`tolak_kontrol` kini menolaknya saat
+    disimpan), disisipkan langsung supaya pagar saat-dipakai tetap teruji."""
+    from services import gl_mapping_service as glm
+    await db.gl_account_mappings.update_one({"key": key, "entity_id": pt}, {"$set": {
+        "key": key, "entity_id": pt, "scope_type": "entity", "account_code": kode, "reason": "fixture pemetaan lama",
+        "id": _uid("glm")}}, upsert=True)
+    glm.invalidate()
+
+
 # ── U1–U2 — ongkir retur ───────────────────────────────────────────────────────────────────────────────────────────
 async def test_G1A_T3_U1_pilihan_bayar_ongkir_tanpa_akun_kontrol(pt):
     from services import gl_mapping_service as glm
@@ -70,7 +80,7 @@ async def test_G1A_T3_U2b_lawan_bawaan_dipetakan_ke_akun_kontrol_ditolak(db, pt)
     simpan ditolak juga (jalan belakang M22)."""
     from services import gl_mapping_service as glm
     from services import return_logistics_service as rl
-    await glm.set_mapping("retur.ongkir_pembayaran", pt, "2-1100", "uji G1A T3", AKTOR_UJI)
+    await _pemetaan_lama(db, "retur.ongkir_pembayaran", pt, "2-1100")
     try:
         ret = {"id": _uid("sr"), "number": "RJ/G1A3/ONG2", "entity_id": pt, "customer_name": "Toko G1A3"}
         await db.sales_returns.insert_one(dict(ret))
@@ -97,10 +107,10 @@ async def test_G1A_T3_U3a_usulan_bawaan_sumber_hutang_bukan_akun_kontrol(pt):
     assert (pilih["hutang"]["available"], pilih["hutang"]["reason"]) == (False, fa.FUNDING_NOT_MAPPED), pilih
 
 
-async def test_G1A_T3_U3_sumber_hutang_ke_akun_kontrol_mati(pt):
+async def test_G1A_T3_U3_sumber_hutang_ke_akun_kontrol_mati(db, pt):
     from services import fixed_asset_service as fa
     from services import gl_mapping_service as glm
-    await glm.set_mapping("aset.sumber_hutang", pt, "2-1100", "uji G1A T3", AKTOR_UJI)
+    await _pemetaan_lama(db, "aset.sumber_hutang", pt, "2-1100")
     pilih = {x["value"]: x for x in await fa.funding_options(pt)}
     assert pilih["hutang"]["available"] is False
     assert "akun kontrol" in pilih["hutang"]["reason"] and "tagihan pemasok" in pilih["hutang"]["reason"], pilih
@@ -111,7 +121,7 @@ async def test_G1A_T3_U3_sumber_hutang_ke_akun_kontrol_mati(pt):
 
 async def test_G1A_T3_U4_buat_aset_hutang_ke_akun_kontrol_ditolak_tanpa_tulisan(klien, db, kepala_admin, pt):
     from services import gl_mapping_service as glm
-    await glm.set_mapping("aset.sumber_hutang", pt, "2-1100", "uji G1A T3", AKTOR_UJI)
+    await _pemetaan_lama(db, "aset.sumber_hutang", pt, "2-1100")
     h = {**kepala_admin, "X-Entity-Id": pt}
     n_aset = await db.fixed_assets.count_documents({"entity_id": pt})
     n_je = await db.journal_entries.count_documents({"entity_id": pt, "source_type": "fixed_asset_acquisition"})

@@ -5,8 +5,10 @@ Sebelum unit ini: kas KELUAR manual "Setor PPN Oktober" berkategori Operasional/
 Dr 6-4000 Beban Operasional Lainnya / Cr kas (`gl_service._cash_out_contra`: tidak ada kata kunci pajak), sehingga
 hutang PPN tidak pernah turun. Kini kas keluar manual yang kategori atau keterangannya memuat kata di pengaturan
 `tax.setor_pajak_kata_kas_manual` ditolak 400 dan diarahkan ke dokumen Setor pajak. Putaran 1 (I-3): bawaan = FRASA
-setoran (setor/setoran PPN/PPh/pajak, NTPN, kode billing, e-billing, billing pajak), bukan kata "ppn"/"pph" lepas,
-supaya beban sah seperti "Servis AC + PPN 11%" tetap diterima. Kas masuk (mis. restitusi) tidak diperiksa.
+setoran, bukan kata "ppn"/"pph" lepas, supaya beban sah seperti "Servis AC + PPN 11%" tetap diterima. Kas masuk (mis.
+restitusi) tidak diperiksa. G1-fix (U-M3): bawaan hanya frasa setor PPN/PPh (setor/setoran PPN/PPh, setor pajak PPh/PPN);
+"setor pajak", "ntpn", "kode billing", "e-billing", "billing pajak" keluar dari bawaan (juga PBB/denda yang sah sebagai
+beban) — `test_G1fix_U_pagar_kas.py`.
 
 Persiapan (FIXTURE, sisip langsung): rekening kas besar `ba_g1bk_*` di ent_ksc dan ent_kanda. Kas manual & pengaturan
 lewat API (ALUR), sesi admin seed.
@@ -16,10 +18,9 @@ import pytest
 pytestmark = pytest.mark.anyio
 KSC, KANDA = "ent_ksc", "ent_kanda"
 KUNCI = "tax.setor_pajak_kata_kas_manual"
-DITOLAK = [("Operasional", "Setor PPN Oktober 2026"), ("Lain-lain", "setoran pajak masa okt"),
-           ("Operasional", "setor PPh21 karyawan"), ("Lain-lain", "NTPN 0123ABCD"),
+DITOLAK = [("Operasional", "Setor PPN Oktober 2026"), ("Lain-lain", "setoran ppn masa okt"),
+           ("Operasional", "setor PPh21 karyawan"), ("Lain-lain", "Setor pajak PPN 0123ABCD"),
            ("Operasional", "Setor  pajak PPh 4(2) sewa gudang"),   # spasi ganda tetap terbaca (putaran 1, M-2)
-           ("Lain-lain", "Kode billing DJP 0123"), ("Operasional", "Bayar e-billing PPh 23 Oktober"),
            ("Setoran PPh 23", "jasa angkut")]
 #: Putaran 1 (I-3) — beban sah yang MENYEBUT PPN/PPh tetap diterima (bawaan kata = frasa setoran, bukan "ppn"/"pph").
 BOLEH = [("Operasional", "Beli ATK kantor"), ("Operasional", "Servis AC + PPN 11%"),

@@ -700,10 +700,16 @@ async def kas_manual_setor_pajak(entity_id: str, direction: str, category: Any, 
     """Pintu kas MANUAL (`routers/cash.py` POST `/cash-transactions`; kartu Asisten memanggil rute yang sama): kata
     pengaturan `tax.setor_pajak_kata_kas_manual` PT itu yang ada di kategori/keterangan kas KELUAR → kata itu (tolak);
     tidak ada / kas masuk / daftar kosong → "". Kata dicocokkan di awal kata ("pph" kena "PPh21", tidak kena
-    "suppnya")."""
+    "suppnya").
+
+    G1-fix U-M1 — kategori Prive (G1-A, `gl_service.kategori_prive`) tidak diperiksa: pajak PRIBADI pemilik yang dibayar
+    dari kas perusahaan ("Setor PPh pribadi pemilik") sah sebagai Prive; Setor pajak akan membebankannya ke hutang pajak
+    perusahaan. Berlaku di kedua pintu (rute kas manual dan persetujuan pengajuan kas keluar) karena keduanya memanggil
+    fungsi ini."""
     import re
     from services.config_resolver import value_of
-    if direction != "out":
+    from services.gl_service import kategori_prive
+    if direction != "out" or kategori_prive(category):
         return ""
     kata = await value_of(KUNCI_KATA_KAS, {"entity_id": entity_id} if entity_id else {})
     teks = " ".join(f"{category or ''} {description or ''}".lower().split())   # putaran 1 — spasi ganda/baris baru
