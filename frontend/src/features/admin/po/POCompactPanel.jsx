@@ -9,7 +9,9 @@
  */
 import { FileText, CheckCircle, XCircle, AlertCircle, Ban, FileEdit, Maximize2, PackageCheck } from "lucide-react";
 import { formatCurrency } from "../../../utils/formatters";
-import { can, roleSatisfies } from "../../../config/roles";
+import { can } from "../../../config/roles";
+import { useCanDecideMap } from "../../../hooks/useCanDecide";
+import { ownBlocked, poDecideParams } from "./poDecide";
 import { getStatusBadge, lateState, billingState } from "./poUtils";
 import useReceivingMode from "../../../hooks/useReceivingMode";
 import POReceiptVariancePanel from "./POReceiptVariancePanel";
@@ -17,6 +19,9 @@ import POReceiptVariancePanel from "./POReceiptVariancePanel";
 export default function POCompactPanel({ po, currentUser, onClose, onOpenFull,
   onApprove, onCancel, onCloseShort, onAmend, onOpenDocument }) {
   const { isGrn } = useReceivingMode();
+  // G2-C1 Fase 0 (audit 06 P7) — boleh menyetujui = jawaban server (izin + Aturan Persetujuan + kontrol dua orang),
+  // bukan peringkat nama peran yang dituntut PO (`roleSatisfies`). Sebelum jawaban datang tombol tidak tampil.
+  const dec = useCanDecideMap(po ? [po] : [], poDecideParams)[po?.id];
   if (!po) {
     return (
       <div className="section-card flex items-center justify-center min-h-[200px] border-dashed">
@@ -28,9 +33,8 @@ export default function POCompactPanel({ po, currentUser, onClose, onOpenFull,
     );
   }
 
-  // Sisir gerbang peran (2026-10-20): ACC mengikuti peringkat peran yang dituntut PO (= role_satisfies server);
-  // revisi/tutup/batal = purchase_order.update (POST /purchase-orders/{id}/amend|close|cancel).
-  const canApprove = roleSatisfies(currentUser?.role, po?.required_approval_role);
+  // Revisi/tutup/batal = purchase_order.update (POST /purchase-orders/{id}/amend|close|cancel).
+  const canApprove = !!dec?.allowed && !ownBlocked(po, currentUser, dec);
   const canManage = can(currentUser?.permissions, "purchase_order", "update");
   const canReceive = can(currentUser?.permissions, "wms", "view") && ["pending", "receiving", "partial"].includes(po.status);
   const goodsReceived = ["receiving", "partial", "completed", "closed_short"].includes(po.status);

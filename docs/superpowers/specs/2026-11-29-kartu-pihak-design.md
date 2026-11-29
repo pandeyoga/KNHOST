@@ -171,8 +171,10 @@ idempotensi). Jurnal yang sudah ada: Dr kas / Cr 2-1400. Kwitansi berlabel "Titi
   (alasan), dibatalkan (sebelum bayar, alasan). `pemakaian[]` {pintu, dokumen, nominal, niat, jurnal}, `sisa`, `gl_status`,
   `version`.
 - **Persetujuan:** jenis baru `supplier_prepayment` di `approval_kinds` (ambang nominal lewat Aturan Persetujuan) + kontrol dua
-  orang `kontrol.uang_muka_pemasok_langsung.min_orang` (bawaan **2**: pengaju ≠ penyetuju; masuk `kontrol.admin_tetap_dua_orang`).
+  orang `kontrol.uang_muka_pemasok_langsung.min_orang` (bawaan **2**: pengaju ≠ penyetuju; ~~masuk `kontrol.admin_tetap_dua_orang`~~).
   Antrean di Pusat Persetujuan.
+
+  > **Revisi G2-C1 (keputusan pemilik M7, 29 Nov):** keamanan "longgar dulu" — aksi baru ini **tidak** masuk `kontrol.admin_tetap_dua_orang` (kini berlabel "Aksi yang selalu dua orang"). Pemegang izin `putus_sendiri.<aksi>` (bawaan Admin, bisa diberikan ke peran lain) boleh memutus dokumennya sendiri, dan bila di PT itu hanya ada satu pemegang izin memutus, ia boleh memutus sendiri (O0-1) — keduanya tercatat di jejak. Rancangan: `docs/superpowers/plans/2026-11-29-g2-c1-putus-sendiri.md`.
 - **Bayar** (izin `supplier_prepayment.pay`) mengikuti `02` §1: PERIKSA (izin, PT dokumen, status disetujui, periode tanggal
   bayar, rekening milik PT, akun aktif) → NIAT (id dari kunci idempotensi) → EFEK (kas lewat `create_cash`, `ref_type
   supplier_prepayment`) → JURNAL `post_cash_durable` Dr `akun_uang_muka_pemasok(PT)` / Cr kas → SELESAI. Terdaftar di
@@ -312,8 +314,9 @@ ID uji `KP<bagian>_U<n>`; database tiruan `backend/tests_mem/test_KP<n>_*.py`, M
   bagian 4 (indeks pihak) — dicatat di laporan bila waktu baca > 2 detik di data acuan.
 - **Bagian 3:** koleksi `supplier_prepayments`, nomor `UMP-`, jenis persetujuan, sumber izin baru (peran kustom **tidak**
   otomatis mendapatnya — Admin menambahkan), pengaturan `finance.potong_uang_muka_pemasok` (ya) dan
-  `kontrol.uang_muka_pemasok_langsung.min_orang` (2). Daftar "Admin tetap dua orang" yang sudah tersimpan di VPS tidak otomatis
-  memuat aksi baru (pelajaran Kas & Bank 4 butir 6) — kueri cek menyebutnya.
+  `kontrol.uang_muka_pemasok_langsung.min_orang` (2). ~~Daftar "Admin tetap dua orang" yang sudah tersimpan di VPS tidak otomatis
+  memuat aksi baru (pelajaran Kas & Bank 4 butir 6) — kueri cek menyebutnya.~~ Revisi G2-C1 (M7 a): aksi E7 tidak masuk
+  daftar "Aksi yang selalu dua orang", jadi isian VPS tidak perlu ditambah.
 - **Bagian 4:** saat pembaruan: jurnal baru mulai berpihak; 2-1400, 2-1450, 1-1270 menjadi akun kontrol (jurnal manual ditolak
   bila pengaturan PK-36 = tolak) — Finance diberi tahu dalam catatan rilis; job `cek_buku_pembantu` aktif; indeks pihak
   dibangun (koleksi jurnal besar → di luar jam kerja). **Isi jurnal lama tidak jalan** — urutan §9 bagian 4. Kueri baca-saja

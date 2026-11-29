@@ -214,9 +214,11 @@ lalu diulang, dan hasilnya tunggal.
   - anggaran `enforce_budget` dengan sasaran **per akun baris** (`bill_budget_targets` diperluas ke multi-baris; K-12
     tetap "memperingatkan").
 - **Dua orang.** Aksi baru `kontrol.tagihan_biaya` (kelompok C, `min_orang` bawaan 1, `batas_nominal` lewat
-  `_BATAS_KHUSUS` bawaan **Rp1.000.000**, "di atas" berarti lebih dari). Aksi ini masuk bawaan
-  `kontrol.admin_tetap_dua_orang`, jadi Admin pun tidak boleh menyetujui sendiri di atas batas. Pembanding: pembuat, setiap
+  `_BATAS_KHUSUS` bawaan **Rp1.000.000**, "di atas" berarti lebih dari). ~~Aksi ini masuk bawaan
+  `kontrol.admin_tetap_dua_orang`, jadi Admin pun tidak boleh menyetujui sendiri di atas batas.~~ Pembanding: pembuat, setiap
   pengubah draf, dan pengaju. Titik pasang: `expense_bill_service.submit` dan `.approve` (masuk `_TITIK`).
+
+  > **Revisi G2-C1 (keputusan pemilik M7, 29 Nov):** keamanan "longgar dulu" — aksi baru ini **tidak** masuk `kontrol.admin_tetap_dua_orang` (kini berlabel "Aksi yang selalu dua orang"). Pemegang izin `putus_sendiri.<aksi>` (bawaan Admin, bisa diberikan ke peran lain) boleh memutus dokumennya sendiri, dan bila di PT itu hanya ada satu pemegang izin memutus, ia boleh memutus sendiri (O0-1) — keduanya tercatat di jejak. Rancangan: `docs/superpowers/plans/2026-11-29-g2-c1-putus-sendiri.md`.
 - **Aturan Persetujuan.** Jenis baru `vendor_bill.biaya`, mekanisme G (siapa pun pemegang `expense_bill.approve`).
 - Rute umum `/vendor-bills/{id}/approve|reject|cancel|submit` mencabangkan `bill_type="expense"` ke layanan baru,
   seperti cabang kampanye. `POST /vendor-bills` tetap wajib PO.
@@ -469,8 +471,9 @@ diubah, pasangan masuk `pending_defaults`. Uji K-FIN-01 U1 tetap hijau.
 4. Kode 2-1120 dan 1-1420; satu akun untuk uang muka dan jaminan (pertanyaan 4).
 5. Sumber daya izin `vendor_biaya` dan `expense_bill`; bayar tetap `vendor_bill.pay`; jurnal berulang `accounting.create`.
    Bawaan admin, manager, finance; MD tidak mendapat apa-apa.
-6. Tagihan ≤ Rp1.000.000 diposting oleh pengajunya. Di atas itu dibutuhkan orang kedua; Admin termasuk, lewat
-   `admin_tetap_dua_orang`.
+6. Tagihan ≤ Rp1.000.000 diposting oleh pengajunya. Di atas itu dibutuhkan orang kedua, kecuali pemegang izin putus
+   sendiri (bawaan Admin) atau satu-satunya pemegang izin di PT itu (revisi G2-C1, M7 + O0-1; ~~Admin termasuk, lewat
+   `admin_tetap_dua_orang`~~).
 7. Tolak mengembalikan tagihan ke draf beralasan (bukan batal), supaya draf berulang bisa diperbaiki.
 8. Tanggal jurnal tagihan biaya = `bill_date`; jurnal berulang mengikuti K-13.
 9. Lebih bayar tagihan biaya ditolak sampai VB-4.

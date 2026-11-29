@@ -11,7 +11,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import { formatCurrency } from "../../../utils/formatters";
 import { getStage, stageMeta } from "../../../utils/soStatus";
 import KeepPendingPanel from "../../sales_admin/KeepPendingPanel";
-import { roleIs } from "../../../config/roles";
+import { dataScopeOf } from "../../../config/roles";
 import MobileCashHoldingCard from "./MobileCashHoldingCard";   // PM-T4 — kartu "Titipan Saya" (tunai belum disetor)
 import MyIncentiveCard from "../../incentive/MyIncentiveCard";   // KM-T5
 import { MODE_TANPA_MESIN } from "../../incentive/incentiveModes";   // KA-9 — satu tempat konstanta mode
@@ -86,7 +86,9 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
   // PO Custom pelanggannya sendiri — server (`approval_backlog_service.owner_scope`) menyaring baris & hitungannya dan
   // menandai `owner_scoped`. Server lama (belum menyaring) → aturan G2-23 tetap: papan disembunyikan bila tak ada
   // satu baris pun yang bisa ditindak akun ini.
-  const isSalesRole = roleIs(user?.role, ["sales"]);
+  // G2-C1 Fase 0 (S6) — "sales" = cakupan data terbatas (sifat peran `data_scope`, sama dengan
+  // `approval_backlog_service.owner_scope` → `sales_ownership.is_owner_locked`), bukan nama peran Sales.
+  const isSalesRole = dataScopeOf(user?.role) !== "semua";
   const boards = selectWaitingBoards(data, boardsUnreadable)
     .filter((b) => !(isSalesRole && !boardsUnreadable && b.key === "special_order" && !b.owner_scoped
       && !(b.rows || []).some((r) => r.action)));

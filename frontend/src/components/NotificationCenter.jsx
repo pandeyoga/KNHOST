@@ -1,16 +1,17 @@
 import { Bell, Check, CheckCheck, RefreshCw, AlertTriangle, Info, X, CheckCircle2, Loader2, ArrowUpCircle, Filter, UserCheck, Volume2, VolumeX } from "lucide-react";
 import { useState, useRef, useEffect, useMemo } from "react";
 import KNSelect from "./KNSelect";
-import { roleLabel } from "../config/roles";
+import { can, roleLabel } from "../config/roles";
 import { isSirenMuted, setSirenMuted, playSiren } from "../utils/sirenAlarm";
 
 const SEVERITY_ICON = { warning: AlertTriangle, critical: AlertTriangle, info: Info };
-const ROLE_RANK = { sales: 1, warehouse: 1, manager: 2, admin: 3 };
-// Tagihan vendor kampanye: Finance/Manager/Admin (aturan server sama; PO tetap pangkat).
-const BILL_APPROVERS = ["finance", "manager", "admin"];
-export const canActOn = (userRole, requiredRole, actionType = "") =>
-  actionType === "vendor_bill_approve" ? BILL_APPROVERS.includes(userRole)
-    : (ROLE_RANK[userRole] || 0) >= (ROLE_RANK[requiredRole] || 99);
+// G2-C1 Fase 0 (audit 06 P7) — "Setujui" langsung dari lonceng = izin pintu endpoint-nya (server tetap menilai jenjang
+// Aturan Persetujuan & kontrol dua orang, lalu menolak berkalimat). Dulu peringkat nama peran / daftar nama peran.
+const APPROVE_PERMS = { po_approve: ["purchase_order", "approve"], vendor_bill_approve: ["vendor_bill", "approve"] };
+export const canActOn = (perms, actionType = "") => {
+  const p = APPROVE_PERMS[actionType];
+  return !!p && can(perms, p[0], p[1]);
+};
 
 // R6.6 — label ramah-manusia per tipe notifikasi (untuk filter jenis).
 export const TYPE_LABEL = {
@@ -90,7 +91,7 @@ export function timeAgo(iso) {
  *        agar alert yang dinaikkan atasan langsung terlihat.
  */
 export default function NotificationCenter({
-  notifications = [], unreadCount = 0, canGenerate = false, currentUserRole = "",
+  notifications = [], unreadCount = 0, canGenerate = false, currentUserPermissions = {},
   total = 0, hasMore = false, onLoadMore,
   onMarkRead, onMarkAll, onGenerate, onNavigate, onApprove,
 }) {
@@ -239,7 +240,7 @@ export default function NotificationCenter({
             {filtered.map((n) => {
               const Icon = n.type === "escalation" ? ArrowUpCircle : (SEVERITY_ICON[n.severity] || Info);
               const canApprove = ["po_approve", "vendor_bill_approve"].includes(n.action_type) && !n.read &&
-                onApprove && canActOn(currentUserRole, n.action_role || "manager", n.action_type);
+                onApprove && canActOn(currentUserPermissions, n.action_type);
               return (
                 <div
                   key={n.id}

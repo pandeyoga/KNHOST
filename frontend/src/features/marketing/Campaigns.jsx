@@ -23,15 +23,15 @@ export default function Campaigns({ currentUser }) {
   const [q, setQ] = useState("");
   const shown = rows.filter((c) => !q.trim() || `${c.name || ""} ${c.title || ""} ${c.description || ""}`.toLowerCase().includes(q.trim().toLowerCase()));
   // Sisir gerbang peran (2026-10-20): buat = marketing.create; ubah & ajukan tagihan = marketing.update;
-  // catat biaya = accounting.create; anulir biaya = accounting.void; ACC tagihan = peran Finance/Manager/Admin
-  // (aturan server BILL_APPROVER_ROLES) + accounting.view atau vendor_bill.approve.
+  // catat biaya = accounting.create; anulir biaya = accounting.void. G2-C1 Fase 0 (F7) — ACC tagihan = izin
+  // `vendor_bill.approve` (server: Aturan Persetujuan `vendor_bill.kampanye`, izinnya `vendor_bill.approve`); dulu daftar
+  // nama peran Finance/Manager/Admin.
   const perms = currentUser?.permissions;
   const canCreate = can(perms, "marketing", "create");
   const canEdit = can(perms, "marketing", "update");
   const canPostCost = can(perms, "accounting", "create");
   const canVoidCost = can(perms, "accounting", "void");
-  const canApproveBill = ["admin", "manager", "finance"].includes(currentUser?.role)
-    && (can(perms, "accounting", "view") || can(perms, "vendor_bill", "approve"));
+  const canApproveBill = can(perms, "vendor_bill", "approve");
   const load = () => mktApi.campaigns().then(setRows).catch(() => {});
   useEffect(() => { load(); }, []);
   return (

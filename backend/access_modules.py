@@ -440,6 +440,17 @@ for _m in MODULE_CATALOG:
         _m["nav"].extend(v for v in ("hrd", "hr-kpi-hub", "incentive-scheme") if v not in _m["nav"])
 del _m
 
+# ─── G2-C1 (keputusan pemilik M7 b) — izin memutuskan dokumen sendiri per aksi kontrol dua orang ──────────────────
+# Sumber daya `putus_sendiri` (satu aksi per aksi `config_catalog_kontrol.KONTROL_AKSI`) di modulnya sendiri, sesudah
+# Pusat Pengaturan: tanpa aksi lihat → sakelar Mati/Nyala + "Atur rinci" per aksi. Tanpa menu (berlaku di layar dokumen
+# masing-masing). Sensitif: pemegangnya bisa melewati aturan dua orang (tiap kejadian dicatat di jejak persetujuan).
+MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "settings") + 1, {
+    "id": "putus_sendiri", "group": "Organisasi", "label": "Memutuskan Dokumen Sendiri",
+    "description": ("Boleh menyetujui atau menolak dokumen yang diajukan sendiri walau aturan dua orang berlaku, per "
+                    "jenis keputusan. Tiap kejadian dicatat di jejak persetujuan. Aturan per PT di Pengaturan › "
+                    "Persetujuan › Kontrol dua orang."),
+    "resources": ["putus_sendiri"], "nav": [], "sensitive": True})
+
 MODULE_BY_ID = {m["id"]: m for m in MODULE_CATALOG}
 #: PR-T5 — id modul lama → id modul penggantinya. `apply_levels`/`nav_for_levels` menerima id lama (permintaan, uji, dan
 #: `custom_roles.levels` lama); jawaban selalu memakai id baru.
@@ -596,6 +607,9 @@ _SENSITIVE_GROUPS: List[Tuple[str, Tuple[Tuple[str, str], ...]]] = [
     ("mengatur perangkat dan alat sistem", (("rfid_device", "configure"), ("system_tools", "configure"))),
     # KP-T8 — kunci layanan luar (AI, WhatsApp) = rahasia yang dikirim ke pihak luar.
     ("mengisi kunci layanan luar dan koneksi WhatsApp", (("integration", "manage"),)),
+    # G2-C1 (M7 b) — melewati aturan dua orang untuk dokumen yang diajukannya sendiri.
+    ("memutuskan dokumen yang diajukannya sendiri walau aturan dua orang berlaku",
+     tuple(("putus_sendiri", _a) for _a in DEFAULT_PERMISSIONS["admin"].get("putus_sendiri", ()))),
 ]
 SENSITIVE_ACTIONS: Dict[Tuple[str, str], str] = {pair: kalimat for kalimat, pairs in _SENSITIVE_GROUPS
                                                  for pair in pairs}
@@ -776,6 +790,15 @@ for _mid, _lbl in (("warehouse_ops", "Operasi Gudang"), ("rnd", "Pengembangan Pr
                    ("petty_cash", "Kas Kecil (pengajuan dana & pertanggungjawaban)")):
     MODULE_BY_ID[_mid]["label"] = _lbl
 del _mid, _lbl
+
+# G2-C1 (M7 b) — label izin memutuskan dokumen sendiri = nama aksi kontrol dua orang (satu kamus dengan tab Kontrol dua
+# orang). Dari `kontrol_aksi.py` (data murni), bukan katalog kontrol: katalog itu memuat registry Pusat Pengaturan.
+from kontrol_aksi import KONTROL_AKSI as _KONTROL_AKSI  # noqa: E402
+RESOURCE_LABEL["putus_sendiri"] = "Memutuskan Dokumen Sendiri"
+# G2-C1 Fase 0 (audit 06 F4, W2) — dua izin pengganti gerbang nama peran.
+ACTION_LABEL.update({"inventory.override_grade": "Koreksi grade roll tanpa inspeksi",
+                     "logistics.view_pickup_code": "Lihat kode ambil sendiri"})
+ACTION_LABEL.update({f"putus_sendiri.{_a['aksi']}": _a["label"] for _a in _KONTROL_AKSI})
 
 
 def clean_permissions(perms: Any) -> Dict[str, List[str]]:

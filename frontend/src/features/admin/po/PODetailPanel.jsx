@@ -5,7 +5,9 @@ import { useState } from "react";
 import { FileText, CheckCircle, XCircle, AlertCircle, Receipt, Ban, FileEdit, PackageCheck, Printer, ListOrdered } from "lucide-react";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { taxBreakdownRows } from "../../../utils/taxBreakdown";
-import { can, roleLabel, roleSatisfies } from "../../../config/roles";
+import { can, roleLabel } from "../../../config/roles";
+import { useCanDecideMap } from "../../../hooks/useCanDecide";
+import { ownBlocked, poDecideParams } from "./poDecide";
 import { getStatusBadge, lateState } from "./poUtils";
 import POTimeline from "./POTimeline";
 import { POVarianceTasksPanel } from "./POVarianceTasksPanel";
@@ -76,6 +78,8 @@ export default function PODetailPanel({ po, currentUser, onClose, onApprove, onC
   // Fase 3 · P5 — D-18: `inModal` = isi lengkap di SATU pop-up rincian bersama POCompactPanel (kepala + aksi).
   const lifecycle = !inModal;
   const { isGrn } = useReceivingMode();
+  // G2-C1 Fase 0 (audit 06 P7) — boleh menyetujui = jawaban server, bukan peringkat nama peran (`roleSatisfies`).
+  const dec = useCanDecideMap(po && lifecycle ? [po] : [], poDecideParams)[po?.id];
   if (!po) {
     return (
       <div className="section-card flex items-center justify-center min-h-[200px] border-dashed">
@@ -87,9 +91,8 @@ export default function PODetailPanel({ po, currentUser, onClose, onApprove, onC
     );
   }
 
-  // Sisir gerbang peran (2026-10-20): ACC mengikuti peringkat peran yang dituntut PO (= role_satisfies server);
-  // revisi/tutup/batal = purchase_order.update (POST /purchase-orders/{id}/amend|close|cancel).
-  const canApprove = roleSatisfies(currentUser?.role, po?.required_approval_role);
+  // Revisi/tutup/batal = purchase_order.update (POST /purchase-orders/{id}/amend|close|cancel).
+  const canApprove = !!dec?.allowed && !ownBlocked(po, currentUser, dec);
   const canManage = can(currentUser?.permissions, "purchase_order", "update");
   // Jembatan PO → Gudang: siapa pun yang boleh melihat WMS bisa lompat ke penerimaan PO ini.
   const canReceive = can(currentUser?.permissions, "wms", "view") && ["pending", "receiving", "partial"].includes(po.status);

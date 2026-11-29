@@ -26,7 +26,8 @@ import { can } from "../../config/roles";
 
 export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClose, onChanged }) {
   const { options, labelOf } = useDomainEnums();
-  const canOverride = can(currentUser?.permissions, "wms", "approve");   // Sisir lanjutan gerbang peran (2026-10-21) — POST /inventory/rolls/{id}/grade-override
+  // G2-C1 Fase 0 (F4) — izin sendiri `inventory.override_grade` (dulu `wms.approve` + nama peran di server).
+  const canOverride = can(currentUser?.permissions, "inventory", "override_grade");   // Sisir lanjutan gerbang peran (2026-10-21) — POST /inventory/rolls/{id}/grade-override
   const fmtCur = (v) => `Rp ${new Intl.NumberFormat("id-ID").format(Math.round(v || 0))}`;
 
   const [data, setData] = useState(null);

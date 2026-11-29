@@ -334,15 +334,19 @@ async def test_KB2_2_U3d_kunci_kas_keluar_pt_lain_dan_isi_lain(klien, db, akun, 
     assert cors.PESAN_KUNCI_BEDA == PESAN_KUNCI_BEDA
 
 
-# ═══ 4. Orang kedua: pengaju tidak menyetujui sendiri; Admin pun tidak (bawaan admin-tetap) ═════════════════════════
+# ═══ 4. Orang kedua: pengaju tidak menyetujui sendiri; Admin boleh (izin putus sendiri) kecuali diatur selalu dua ════
+# G2-C1 (keputusan pemilik M7 a, 29 Nov: "longgar untuk kas keluar … B8/B11 diganti") — bawaan baru: `kas_keluar_manual`
+# tidak lagi di daftar selalu-dua-orang, jadi Admin (pemegang izin `putus_sendiri.kas_keluar_manual`) boleh memutus
+# pengajuannya sendiri, tercatat. Daftar tetap pengaturan: PT yang memasukkannya kembali → Admin pun butuh orang kedua.
 async def test_KB2_2_U4_setujui_sendiri_403_dan_admin_tetap(klien, db, akun, sesi, peran_tanpa_acuan, kepala_admin):
     import config_registry as registry
     pt = await _pt(akun, sesi, peran_tanpa_acuan)
-    assert "kas_keluar_manual" in registry.require("kontrol.admin_tetap_dua_orang")["default"]
+    assert "kas_keluar_manual" not in registry.require("kontrol.admin_tetap_dua_orang")["default"]
     p = await _ajukan(klien, pt, 1_500_000)
     r = await klien.post(f"{URL_P}/{p['id']}/approve", headers=pt["o"]["aju"]["h"])
     assert r.status_code == 403 and r.json()["detail"] == PESAN_ORANG_KEDUA, r.text
-    # Admin yang mengajukan juga butuh orang kedua (kas_keluar_manual di bawaan kontrol.admin_tetap_dua_orang)
+    # PT memasukkan kas_keluar_manual ke daftar selalu-dua-orang → Admin yang mengajukan juga butuh orang kedua
+    await _atur("kontrol.admin_tetap_dua_orang", ["susut_makloon", "kas_keluar_manual"], pt["id"])
     ha = {**kepala_admin, "X-Entity-Id": pt["id"]}
     r = await klien.post(URL, headers=ha, json=_isi(pt, 1_500_000))
     assert r.status_code == 202, r.text
@@ -352,11 +356,11 @@ async def test_KB2_2_U4_setujui_sendiri_403_dan_admin_tetap(klien, db, akun, ses
     for x in (p, pa):
         assert (await db.cash_out_requests.find_one({"id": x["id"]}))["status"] == "menunggu_persetujuan"
         assert await _kas_pengajuan(db, x["id"]) == []
-    # Tetap pengaturan: daftar admin-tetap PT tanpa kas_keluar_manual → Admin boleh memutuskan sendiri (tercatat)
+    # Daftar PT tanpa kas_keluar_manual (= bawaan baru) → Admin boleh memutuskan sendiri (tercatat)
     await _atur("kontrol.admin_tetap_dua_orang", ["susut_makloon"], pt["id"])
     r = await klien.post(f"{URL_P}/{pa['id']}/approve", headers=ha)
     assert r.status_code == 200 and r.json()["status"] == "disetujui", r.text
-    # Pengaju biasa tetap tidak bisa (pengecualian hanya untuk Admin) — juga sesudah batas PT dinaikkan di atas nominal
+    # Pengaju tanpa izin putus sendiri tetap tidak bisa (pengecualian = izin, bawaan Admin) — juga sesudah batas PT dinaikkan di atas nominal
     # pengajuan: batas tidak dinilai ulang saat disetujui (§7.8.3), pengajuan tidak pernah terbit sendiri.
     await _atur("kontrol.kas_keluar_manual.batas_nominal", 10_000_000, pt["id"])
     r = await klien.post(f"{URL_P}/{p['id']}/approve", headers=pt["o"]["aju"]["h"])
@@ -671,7 +675,8 @@ async def test_KB2_2_U14_katalog_nomor_indeks(aplikasi):
     assert registry.require("kontrol.kas_keluar_manual.min_orang")["default"] == "1"
     b = registry.require("kontrol.kas_keluar_manual.batas_nominal")
     assert (b["default"], b["min"], b["unit"]) == (1000000, 0, "Rp")
-    assert "kas_keluar_manual" in registry.require("kontrol.admin_tetap_dua_orang")["default"]
+    # G2-C1 (M7 a) — kas keluar manual tidak lagi di daftar selalu-dua-orang (dulu ya, B8).
+    assert "kas_keluar_manual" not in registry.require("kontrol.admin_tetap_dua_orang")["default"]
     k = next(x for x in doc_number_kinds.KINDS_LIST if x["kind"] == "pkk")
     assert (k["collection"], k["field"], k["identity_prefix"]) == ("cash_out_requests", "number", "PKK-")
     assert ("cash_out_requests", "number") in indexes.UNIQUE_DOC_NUMBER_FIELDS

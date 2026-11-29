@@ -11,7 +11,8 @@ Rancangan: `docs/superpowers/specs/2026-11-28-kas-bank-3-kasir-dana-tetap-opname
   tanpa kas. Selisih ≠ 0 → `menunggu_persetujuan`, pemegang `cash.approve` diberi tahu. Satu opname menunggu per
   rekening (hitung ulang sesudah diputus).
 * **Setujui** (`cash.approve`; Aturan Persetujuan jenis `cash_count` dijaga rute) — bukan penghitung (kontrol
-  `kontrol.selisih_kas`, bawaan dua orang, juga Admin lewat `kontrol.admin_tetap_dua_orang`). Perlakuan:
+  `kontrol.selisih_kas`, juga Admin lewat `kontrol.admin_tetap_dua_orang`; G2-C1 / M7 c: |selisih| sampai toleransi
+  `kontrol.selisih_kas.batas_nominal` — bawaan Rp 5.000 per PT — boleh diputus penghitungnya sendiri). Perlakuan:
     - `selisih_kas`: lebih → kas MASUK Dr kas / Cr `6-9200 Selisih Kas`; kurang → kas KELUAR Dr `6-9200` / Cr kas;
     - `piutang_karyawan` (kurang saja; karyawan HR PT itu wajib) → kas KELUAR Dr `1-1290 Piutang Karyawan – Kekurangan
       Kas` / Cr kas; karyawan disebut di keterangan kas (rujukan jurnal) dan di dokumen kas (`karyawan_*`).
@@ -130,6 +131,12 @@ def _penghitung(doc: Dict[str, Any]) -> List[str]:
     return [p.get("id") or p.get("name") or ""]
 
 
+def _nominal(doc: Dict[str, Any]) -> float:
+    """G2-C1 (M7 c) — nominal kontrol `selisih_kas` = |selisih yang dipotret| (toleransi
+    `kontrol.selisih_kas.batas_nominal`: sampai nilai itu penghitung boleh memutus sendiri)."""
+    return _f(doc.get("selisih_nominal") if doc.get("selisih_nominal") is not None else abs(_f(doc.get("selisih"))))
+
+
 def _pesan_status(doc: Dict[str, Any], aksi: str) -> str:
     """Aksi `setujui` | `tolak` atas opname yang tidak lagi menunggu."""
     kata = _KATA_AKSI[aksi]
@@ -203,7 +210,8 @@ _BERKONTROL = (MENUNGGU, DISETUJUI)
 async def _kontrol(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Penilaian kontrol dua orang untuk `actor` (tombol Setujui jujur, kalimat sama dengan penolakan server)."""
     from services import dual_control
-    out = await dual_control.periksa("selisih_kas", doc, actor, doc.get("entity_id") or "", pengaju=_penghitung(doc))
+    out = await dual_control.periksa("selisih_kas", doc, actor, doc.get("entity_id") or "", nominal=_nominal(doc),
+                                     pengaju=_penghitung(doc))
     if out.get("ditolak"):
         out["pesan"] = PESAN_ORANG_KEDUA
     # Tombol Tolak / Batal nonaktif untuk penghitung dengan kalimat yang sama dengan penolakan server (`tolak`, `batal`).
@@ -505,7 +513,8 @@ async def setujui(count_id: str, payload: Any, actor: Dict[str, Any]) -> Dict[st
         raise _galat(409, _pesan_status(doc, "setujui"))
     eid = doc.get("entity_id") or ""
     try:
-        await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, eid, pengaju=_penghitung(doc))
+        await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, eid, nominal=_nominal(doc),
+                                                  pengaju=_penghitung(doc))
     except HTTPException as exc:
         if exc.status_code == 403:
             raise _galat(403, PESAN_ORANG_KEDUA) from exc
@@ -581,7 +590,7 @@ async def tolak(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, 
         raise _galat(409, _pesan_status(doc, "tolak"))
     try:
         await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, doc.get("entity_id") or "",
-                                                  pengaju=_penghitung(doc), tindakan="reject")
+                                                  nominal=_nominal(doc), pengaju=_penghitung(doc), tindakan="reject")
     except HTTPException as exc:
         if exc.status_code == 403:
             raise _galat(403, PESAN_TOLAK_SENDIRI) from exc
@@ -717,8 +726,8 @@ async def batal(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, 
         raise _galat(409, _pesan_batal_status(doc))
     if not lanjut:
         try:
-            await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, eid, pengaju=_penghitung(doc),
-                                                      tindakan="cancel")
+            await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, eid, nominal=_nominal(doc),
+                                                      pengaju=_penghitung(doc), tindakan="cancel")
         except HTTPException as exc:
             if exc.status_code == 403:
                 raise _galat(403, PESAN_BATAL_SENDIRI) from exc

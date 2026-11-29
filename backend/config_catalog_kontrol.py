@@ -17,106 +17,11 @@ Unit lain menambah aksinya di sini (`bayar_hutang`, `cairkan_uang_muka`, `lembar
 from typing import Any, Dict, List, Tuple
 
 from config_registry import E
+# G2-C1 — daftar aksinya data murni di `kontrol_aksi.py` (dibaca juga izin `putus_sendiri`); diekspor ulang di sini.
+from kontrol_aksi import BAGIAN, KONTROL_AKSI, _BB, _GD, _PB, _PJ, _SDM, _a  # noqa: F401
 
 G = ("global", "entity")
 _DC = "services/dual_control.py"
-
-#: Kelompok layar (urutan tampil di tab Kontrol dua orang).
-BAGIAN: Tuple[str, ...] = ("Pembelian & hutang", "Penjualan & piutang", "Gudang & produksi", "SDM", "Buku besar")
-
-
-def _a(aksi: str, label: str, kelompok: str, awal: str, punya_nominal: bool, bagian: str,
-       titik: Tuple[str, ...] = ()) -> Dict[str, Any]:
-    return {"aksi": aksi, "label": label, "kelompok": kelompok, "awal": awal,
-            "punya_nominal": punya_nominal, "bagian": bagian, "titik": titik}
-
-
-_PB, _PJ, _GD, _SDM, _BB = BAGIAN
-
-#: 35 aksi (tabel A–C spesifikasi). `kelompok`: A = dulu diatur sakelar, B = dulu ditulis mati melarang,
-#: C = dulu tanpa pemeriksaan. `titik` (diisi serah-terima (b), `_TITIK` di bawah) = fungsi yang memanggil
-#: `tolak_bila_pelaku_sama("<aksi>", …)` — jadi `consumers` registry dan dikenali `config_health`.
-KONTROL_AKSI: List[Dict[str, Any]] = [
-    # A — dulu sakelar `approval.matrix_sod` / `amendment.dual_control`
-    _a("acc_desain", "ACC desain", "A", "2", False, _GD),
-    _a("acc_sample", "Keputusan sample", "A", "2", False, _GD),
-    _a("po_custom", "Pesanan khusus (PO custom)", "A", "2", True, _PJ),
-    _a("permintaan_pembelian", "Permintaan pembelian (PR)", "A", "2", True, _PB),
-    _a("harga_khusus", "Harga khusus", "A", "2", False, _PJ),
-    _a("amandemen", "Koreksi / amandemen dokumen", "A", "2", True, _BB),
-    # B — dulu ditulis mati melarang
-    _a("setujui_po", "Persetujuan PO", "B", "2", True, _PB),
-    _a("po_tingkat_berikut", "PO berjenjang: tingkat berikutnya", "B", "2", False, _PB),
-    _a("tagihan_pemasok", "Tagihan pemasok", "B", "2", True, _PB),
-    _a("biaya_masuk", "Voucher biaya masuk", "B", "2", True, _PB),
-    _a("kontrabon", "Kontrabon", "B", "2", True, _PB),
-    _a("tagihan_kampanye", "Tagihan kampanye", "B", "2", True, _PB),
-    _a("retur_antar_pt", "Retur antar-PT", "B", "2", True, _PJ),
-    _a("buka_periode", "Buka periode buku", "B", "1", False, _BB),
-    _a("susut_makloon", "Susut bahan di mitra makloon", "B", "2", True, _GD),
-    _a("pengecualian_retur", "Pengecualian retur", "B", "2", False, _PJ),
-    _a("klaim_desain", "Klaim kepemilikan desain", "B", "2", False, _PJ),
-    _a("registrasi_stok_awal", "Stok awal: penyetuju nilai ≠ penyetuju hitungan", "B", "2", False, _GD),
-    # C — dulu tanpa pemeriksaan (bawaan satu orang)
-    _a("transfer_gudang", "Transfer gudang / antar-PT", "C", "1", False, _GD),
-    _a("stok_opname", "Stok opname", "C", "1", False, _GD),
-    _a("retur_penjualan", "Retur penjualan", "C", "1", True, _PJ),
-    _a("retur_pembelian", "Retur pembelian", "C", "1", True, _PB),
-    _a("cuti", "Cuti", "C", "1", False, _SDM),
-    _a("lembur", "Lembur", "C", "1", False, _SDM),
-    _a("proses_gaji", "Pengesahan gaji", "C", "1", True, _SDM),
-    _a("uang_muka", "Uang muka / kasbon", "C", "1", True, _SDM),
-    _a("lpj_uang_muka", "Pertanggungjawaban uang muka", "C", "1", True, _SDM),
-    # PK-38 — nama diperluas: aksi ini kini juga mencakup kasus keuangan yang menutup piutang tanpa uang masuk.
-    _a("pengurang_piutang", "Pengurang piutang tanpa uang masuk", "C", "1", True, _PJ),
-    # CR-T3 — izin kredit (lewat plafon, telat, termin): label "Izin kredit" (spesifikasi menamainya aksi `izin_kredit`;
-    # id aksi KF-T6 dipertahankan supaya nilai `kontrol.lewat_batas_kredit.*` yang sudah tersimpan tetap berlaku).
-    _a("lewat_batas_kredit", "Izin kredit", "C", "1", True, _PJ),
-    _a("klaim_makloon", "Klaim selisih makloon", "C", "1", True, _GD),
-    _a("permintaan_internal", "Permintaan internal antar-PT", "C", "1", False, _GD),
-    _a("permintaan_desain", "Permintaan desain", "C", "1", False, _GD),
-    _a("nilai_pesanan", "Persetujuan nilai pesanan", "C", "1", True, _PJ),
-    _a("buka_kembali_tutup_buku", "Buka kembali tutup buku", "C", "1", False, _BB),
-    _a("jurnal_manual", "Jurnal manual", "C", "1", True, _BB),
-    # PK-38 (IA-12, K-17) — bayar kontrabon: pembanding = PENYETUJU kontrabon; bawaan satu orang.
-    _a("bayar_hutang", "Bayar hutang", "C", "1", True, _PB),
-    # PM-T1 — membuat rekening dan mengubah field peka rekening (nomor, bank, atas nama, peruntukan, cara bayar,
-    # bawaan penerimaan, tampil di dokumen, aktif); tanpa nominal, bawaan satu orang.
-    _a("ubah_rekening", "Ubah rekening kas/bank", "C", "1", False, _BB),
-    # CR-T1 (K-28) — memutus pengajuan perubahan profil kredit pelanggan (plafon, termin, hari blokir, blokir manual);
-    # bernominal = plafon BARU (0 bila plafon tidak diubah), bawaan satu orang.
-    _a("ubah_profil_kredit", "Ubah profil kredit pelanggan", "C", "1", True, _PJ),
-    # PK-24 (K-17) — mencairkan uang muka yang sudah disetujui; pembanding = PEMOHON PD (penerima dana); bernominal =
-    # nilai PD, bawaan satu orang.
-    _a("cairkan_uang_muka", "Cairkan uang muka", "C", "1", True, _SDM),
-    # AG-T5 (K-44) — kartu tindakan asisten golongan C (bayar tagihan pemasok, bayar kontrabon, kas manual, jurnal manual,
-    # balik jurnal): pembanding = pembuat kartu yang menyetujuinya (`first_by`); bernominal = nominal kartu (total
-    # debit untuk jurnal), bawaan satu orang.
-    _a("asisten_uang_keluar", "Tindakan uang keluar dan jurnal lewat asisten", "C", "1", True, _BB),
-    # KM-T3 (K-25) — mengesahkan lembar insentif; pembanding = PENGAJU lembar (`submitted_by`); bernominal = total lembar
-    # (yang terbesar antara sebelum dan sesudah koreksi pemutus), bawaan satu orang.
-    _a("lembar_insentif", "Pengesahan lembar insentif", "C", "1", True, _SDM),
-    # Kas & Bank 1 (Tugas 3, spesifikasi §5.3) — menyetujui pindah saldo kas lama ke akun per rekening satu PT (sekali
-    # per PT, menyalakan akun per rekening); pembanding = PENYIAP usulan; tanpa nominal. Kelompok B, bawaan DUA orang:
-    # aksi baru yang rancangannya sudah mewajibkan orang kedua ("Finance menyetujui (orang kedua)").
-    _a("pindah_saldo_kas", "Pindah saldo kas ke akun per rekening", "B", "2", False, _BB),
-    # Kas & Bank 1 (Tugas 4, spesifikasi §5.2 / §7 butir 5) — menyetujui Pindah Dana antar rekening satu PT; pembanding =
-    # PEMBUAT dokumen; bernominal = nominal yang dipindah (tanpa biaya transfer). Kelompok C, bawaan SATU orang
-    # (perpindahan internal); dinaikkan per PT lewat jumlah orang atau batas nominal.
-    _a("pindah_dana", "Pindah dana antar rekening", "C", "1", True, _BB),
-    # Kas & Bank 2 (C6, spesifikasi §5.2 / §7 butir 3–4) — kas KELUAR manual di atas batas PT menjadi pengajuan yang
-    # baru terbit sesudah disetujui orang kedua; pembanding = PENGAJU; bernominal = nominal kas. Kelompok C, bawaan SATU
-    # orang dengan batas Rp 1.000.000 ("di atas" = lebih dari, `_BATAS_KHUSUS`); "2" = semua kas keluar manual.
-    _a("kas_keluar_manual", "Kas keluar manual", "C", "1", True, _BB),
-    # Kas & Bank 3 (C3, spesifikasi §5.3 / §7 butir 5) — menyetujui selisih opname kas (dibukukan ke selisih kas atau
-    # piutang karyawan); pembanding = PENGHITUNG opname; tanpa nominal. Kelompok B, bawaan DUA orang: selisih opname
-    # selalu butuh orang kedua (juga Admin — `ADMIN_TETAP_DUA_ORANG_AWAL`).
-    _a("selisih_kas", "Selisih opname kas", "B", "2", False, _BB),
-    # Kas & Bank 4 (C8, spesifikasi §5.4 / §7 butir 7) — menyetujui pindah saldo uang muka pemasok satu PT ke akunnya
-    # sendiri (sekali per PT, menyalakan akun uang muka pemasok); pembanding = PENYIAP usulan; tanpa nominal. Kelompok B,
-    # bawaan DUA orang (juga Admin — `ADMIN_TETAP_DUA_ORANG_AWAL`), pola `pindah_saldo_kas`.
-    _a("pindah_uang_muka_pemasok", "Pindah saldo uang muka pemasok ke akun sendiri", "B", "2", False, _BB),
-]
 
 #: KF-T6 serah-terima (b) — titik pasang tiap aksi (`berkas.py:fungsi`).
 _TITIK: Dict[str, Tuple[str, ...]] = {
@@ -178,6 +83,62 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
 
+#: G2-C1 (O0-1, keputusan pemilik 29 Nov) — izin yang BERWENANG MEMUTUS tiap aksi (salah satu cukup) = izin pintu
+#: endpoint/Aturan Persetujuan titik pasangnya (`_TITIK`). Dipakai `dual_control.pemegang_lain`: aturan empat mata
+#: bergantung pada jumlah pemegang izin ini di PT dokumen (≥ 2 → orang kedua; hanya pelaku → boleh sendiri, tercatat).
+_IZIN: Dict[str, Tuple[str, ...]] = {
+    "acc_desain": ("rnd.assess",),                       # Aturan Persetujuan `rnd_spec`
+    "acc_sample": ("rnd.decide",),                       # `rnd_sample`
+    "po_custom": ("order.approve",),                     # `special_order`
+    "permintaan_pembelian": ("purchase_requisition.approve",),
+    "harga_khusus": ("price_approval.approve", "order.approve"),   # harga khusus + persetujuan SO
+    "amandemen": ("finance_amendment.approve",),
+    "setujui_po": ("purchase_order.approve",),
+    "po_tingkat_berikut": ("purchase_order.approve",),
+    "tagihan_pemasok": ("vendor_bill.approve",),
+    "biaya_masuk": ("landed_cost.approve",),
+    "kontrabon": ("contra_bon.approve",),
+    "tagihan_kampanye": ("vendor_bill.approve",),        # `vendor_bill.kampanye`
+    "retur_antar_pt": ("interco.approve",),
+    "buka_periode": ("period.unlock",),
+    "susut_makloon": ("makloon_order.approve_loss",),
+    "pengecualian_retur": ("sales_return.approve",),     # `sales_return_exception`
+    "klaim_desain": ("design_ownership.decide",),
+    "registrasi_stok_awal": ("inventory.approve_value",),
+    "transfer_gudang": ("transfer.approve",),
+    "stok_opname": ("inventory.approve_count",),
+    "retur_penjualan": ("sales_return.approve",),
+    "retur_pembelian": ("purchase_return.approve",),
+    "cuti": ("hr.manage_attendance",),
+    "lembur": ("hr.manage_attendance",),
+    "proses_gaji": ("payroll.approve",),
+    "uang_muka": ("cash_advance.approve",),
+    "lpj_uang_muka": ("cash_settlement.approve",),
+    "pengurang_piutang": ("payment_variance.decide", "penalty.waive", "finance_case.resolve"),
+    "lewat_batas_kredit": ("credit_override.approve",),
+    "klaim_makloon": ("makloon_order.claim_approve",),
+    "permintaan_internal": ("internal_request.convert",),
+    "permintaan_desain": ("design_request.decide",),
+    "nilai_pesanan": ("order.approve",),
+    "buka_kembali_tutup_buku": ("accounting.reopen",),
+    "jurnal_manual": ("accounting.create",),             # `journal_proposal`
+    "bayar_hutang": ("contra_bon.pay",),
+    "ubah_rekening": ("cash.approve",),
+    "ubah_profil_kredit": ("credit_profile.approve",),
+    "cairkan_uang_muka": ("cash_advance.disburse",),
+    "asisten_uang_keluar": ("ai_finance.approve",),      # `ai_card_second`
+    "lembar_insentif": ("incentive.approve",),
+    "pindah_saldo_kas": ("accounting.manage",),
+    "pindah_dana": ("cash.approve",),
+    "kas_keluar_manual": ("cash.approve",),
+    "selisih_kas": ("cash.approve",),
+    "pindah_uang_muka_pemasok": ("accounting.manage",),
+}
+for _x in KONTROL_AKSI:
+    # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
+    # sebagai PEMERIKSA izin, padahal katalog ini hanya menyebut siapa pemegangnya.
+    _x["izin"] = tuple(tuple(p.split(".", 1)) for p in _IZIN[_x["aksi"]])   # KeyError saat impor bila aksi baru lupa
+
 #: Kas & Bank 3 (Tugas 1) — aksi yang kuncinya sudah terdaftar, tetapi titik pasangnya dibangun tugas berikutnya. Selama
 #: di daftar ini kunci `kontrol.<aksi>.*` bertanda tidak dipakai (alasan di bawah) supaya kesehatan pengaturan tetap
 #: jujur (tanpa titik pasang = belum ada pembaca). Tugas yang memasang titiknya (`_TITIK`) menghapus barisnya di sini.
@@ -227,11 +188,26 @@ AKSI_BY_ID: Dict[str, Dict[str, Any]] = {a["aksi"]: a for a in KONTROL_AKSI}
 #: Admin.
 #: Kas & Bank 4 (spesifikasi §5.4) — `pindah_uang_muka_pemasok`: penyiap pindah saldo uang muka pemasok PT tidak
 #: menyetujuinya sendiri, juga Admin (pola `pindah_saldo_kas`).
-ADMIN_TETAP_DUA_ORANG_AWAL = ["susut_makloon", "pengecualian_retur", "klaim_desain", "registrasi_stok_awal",
-                              "pindah_saldo_kas", "kas_keluar_manual", "selisih_kas", "pindah_uang_muka_pemasok"]
+#: G2-C1 (keputusan pemilik M7 a, 29 Nov: "longgar untuk kas keluar, pengecualian retur, E7, tagihan biaya, dan D3.
+#: Pindah saldo (sekali per PT) tetap dua orang. B8/B11 diganti jawaban ini") — `kas_keluar_manual` dan
+#: `pengecualian_retur` KELUAR dari daftar (pemegang izin putus sendiri — bawaan Admin — boleh memutus sendiri, tercatat).
+#: Aksi E7, tagihan biaya, dan Lapor Bayar (D3) belum dibangun: saat lahir, JANGAN dimasukkan ke daftar ini. Isian yang
+#: sudah TERSIMPAN (VPS) tidak berubah oleh bawaan ini — lihat `scripts/blueprint/lapor_kontrol_longgar.py` (H3).
+ADMIN_TETAP_DUA_ORANG_AWAL = ["susut_makloon", "klaim_desain", "registrasi_stok_awal",
+                              "pindah_saldo_kas", "selisih_kas", "pindah_uang_muka_pemasok"]
 
+#: G2-C1 — dua kunci lama (id tetap supaya isian tersimpan di VPS tetap terbaca) kini bermakna izin, bukan nama peran:
+#: `admin_boleh_sendiri` = izin putus sendiri (`putus_sendiri.<aksi>`) berlaku di PT ini; `admin_tetap_dua_orang` = aksi
+#: yang selalu dua orang (izin putus sendiri dan aturan satu-satunya pemegang izin tidak berlaku).
 K_ADMIN_BOLEH = "kontrol.admin_boleh_sendiri"
 K_ADMIN_TETAP = "kontrol.admin_tetap_dua_orang"
+#: G2-C1 (O0-1, keputusan pemilik 29 Nov) — satu-satunya pemegang izin memutus di PT boleh memutus dokumennya sendiri.
+K_SATU_PEMEGANG = "kontrol.satu_pemegang_boleh_sendiri"
+
+
+def izin_putus(aksi: str) -> Tuple[Tuple[str, str], ...]:
+    """G2-C1 — pasangan izin yang berwenang memutus `aksi` (salah satu cukup). Aksi tak dikenal → `KeyError`."""
+    return AKSI_BY_ID[aksi]["izin"]
 
 
 def kunci_min_orang(aksi: str) -> str:
@@ -269,6 +245,18 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
         example="Rp 1.000.000 · Rina mencatat kas keluar Rp 1.500.000 → menunggu persetujuan rekan lain",
         consumers=_TITIK["kas_keluar_manual"] + (f"{_DC}:butuh_orang_kedua",),
         related=(kunci_min_orang("kas_keluar_manual"),)),
+    # G2-C1 (keputusan pemilik M7 c) — toleransi selisih opname yang dibukukan penghitungnya sendiri; bawaan = contoh
+    # pemilik (Rp 5.000), per PT. "di atas" = |selisih| lebih dari toleransi.
+    "selisih_kas": dict(
+        default=5000, min=0, max=1000000000, step=1000, unit="Rp",
+        label="Selisih opname: dua orang di atas",
+        help=("Selisih opname kas (lebih atau kurang) sampai nilai ini boleh disetujui penghitungnya sendiri; di atasnya "
+              "harus diputuskan orang lain. 0 = tidak dipakai: semua selisih boleh diputus penghitungnya sendiri bila "
+              "jumlah orang diatur 1."),
+        impact="Menaikkan nilai ini memperbesar selisih kas yang bisa dibukukan satu orang tanpa persetujuan rekan.",
+        example="Rp 5.000 · kasir menghitung kurang Rp 3.000 → boleh ia setujui sendiri; kurang Rp 7.000 → rekan lain",
+        consumers=_TITIK["selisih_kas"] + (f"{_DC}:butuh_orang_kedua",),
+        related=(kunci_min_orang("selisih_kas"),)),
 }
 #: KF-T4 — kartu di "Semua pengaturan" tanpa editor: kontrol dua orang diubah di satu tempat (tab Kontrol dua orang).
 _EDIT_AT = {"view": "settings-dual-control", "label": "Persetujuan › Kontrol dua orang"}
@@ -303,18 +291,32 @@ for _x in KONTROL_AKSI:
           related=(kunci_min_orang(_x["aksi"]),))
 
 E(K_ADMIN_BOLEH, group="persetujuan", section="dua-orang-admin", type="bool", default=True, scopes=G,
-  label="Admin boleh memutuskan dokumennya sendiri",
-  help="Bila ya, Admin tidak terkena aturan dua orang; tiap kejadian dicatat di jejak persetujuan.",
-  impact=("Bila tidak, Admin yang mengajukan dokumen juga harus meminta Admin/rekan lain untuk memutuskannya — "
-          "seperti pengguna lain."),
-  example="Ya · Admin membuat PO lalu menyetujuinya sendiri → lolos, tercatat 'diputuskan sendiri oleh admin'",
-  consumers=(f"{_DC}:tolak_bila_pelaku_sama",), risk="high", requires_reason=True,
-  permission=("settings", "manage"), related=(K_ADMIN_TETAP,), edit_at=_EDIT_AT)
+  label="Izin memutuskan dokumen sendiri berlaku",
+  help=("Bila ya, peran yang diberi izin “Memutuskan Dokumen Sendiri” untuk suatu aksi (bawaan: Admin) boleh "
+        "memutuskan dokumen yang ia ajukan sendiri; tiap kejadian dicatat di jejak persetujuan."),
+  impact=("Bila tidak, pemegang izin itu pun harus meminta rekan lain memutuskan dokumen yang ia ajukan — seperti "
+          "pengguna lain."),
+  example=("Ya · Admin membuat PO lalu menyetujuinya sendiri → lolos, tercatat 'diputuskan sendiri — izin putus "
+           "sendiri'"),
+  consumers=(f"{_DC}:alasan_putus_sendiri",), risk="high", requires_reason=True,
+  permission=("settings", "manage"), related=(K_SATU_PEMEGANG, K_ADMIN_TETAP), edit_at=_EDIT_AT)
+
+E(K_SATU_PEMEGANG, group="persetujuan", section="dua-orang-admin", type="bool", default=True, scopes=G,
+  label="Satu-satunya pemegang izin boleh memutus",
+  help=("Bila ya, orang yang menjadi satu-satunya pemegang izin memutus suatu aksi di PT ini boleh memutuskan "
+        "dokumen yang ia ajukan sendiri; tiap kejadian dicatat di jejak persetujuan."),
+  impact=("Bila tidak, dokumen yang diajukan satu-satunya pemegang izin menunggu sampai peran lain di PT itu diberi "
+          "izin memutusnya."),
+  example=("Ya · di PT B hanya Rina yang berizin menyetujui kas keluar · Rina mengajukan lalu menyetujuinya → lolos, "
+           "tercatat"),
+  consumers=(f"{_DC}:alasan_putus_sendiri",), risk="high", requires_reason=True,
+  permission=("settings", "manage"), related=(K_ADMIN_BOLEH, K_ADMIN_TETAP), edit_at=_EDIT_AT)
 
 E(K_ADMIN_TETAP, group="persetujuan", section="dua-orang-admin", type="list", default=list(ADMIN_TETAP_DUA_ORANG_AWAL), scopes=G,
-  label="Aksi yang tetap dua orang walau Admin",
-  help="Admin pun tidak boleh memutuskan sendiri untuk aksi di daftar ini.",
-  impact="Aksi yang dicentang tetap butuh orang kedua walau Admin boleh memutuskan dokumennya sendiri.",
-  example="Daftar memuat Pengecualian retur · Admin mengajukan pengecualian retur → Admin lain yang memutuskan",
-  consumers=(f"{_DC}:tolak_bila_pelaku_sama",), risk="high", requires_reason=True,
-  permission=("settings", "manage"), related=(K_ADMIN_BOLEH,), edit_at=_EDIT_AT)
+  label="Aksi yang selalu dua orang",
+  help=("Untuk aksi di daftar ini, pengaju tidak pernah memutuskan dokumennya sendiri: izin memutuskan dokumen "
+        "sendiri dan aturan satu-satunya pemegang izin tidak berlaku."),
+  impact="Aksi yang dicentang selalu butuh orang kedua, juga bagi peran yang diberi izin memutuskan dokumen sendiri.",
+  example="Daftar memuat Pindah saldo kas · Admin menyiapkan pindah saldo → rekan lain yang menyetujui",
+  consumers=(f"{_DC}:alasan_putus_sendiri",), risk="high", requires_reason=True,
+  permission=("settings", "manage"), related=(K_ADMIN_BOLEH, K_SATU_PEMEGANG), edit_at=_EDIT_AT)

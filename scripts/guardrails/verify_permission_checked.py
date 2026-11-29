@@ -58,6 +58,8 @@ DINAMIS: Dict[Pair, Tuple[str, str]] = {
     ("order", "approve_price_edit"): ("services/amendment_service.py", 'PRICE_EDIT_PERMISSION = "order.approve_price_edit"'),
     ("period", "backdate"): ("routers/gl.py", '"backdate" in matrix'),
     ("ai_template", "*"): ("routers/ai_analytics.py", 'has_permission(user, "ai_template", tpl["id"])'),
+    # G2-C1 (M7 b) — izin memutuskan dokumen sendiri: satu aksi per aksi kontrol dua orang, diperiksa satu pintu.
+    ("putus_sendiri", "*"): ("services/dual_control.py", 'has_permission(aktor or {}, "putus_sendiri", aksi)'),
 }
 #: Golongan 4 — menunggu unit KP-T4. KP-T4 selesai: kosong, dan harus tetap kosong.
 MENUNGGU_KPT4: Dict[Pair, str] = {}

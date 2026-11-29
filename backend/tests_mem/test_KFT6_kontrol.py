@@ -19,7 +19,7 @@ AWAL_DUA = {"acc_desain", "acc_sample", "po_custom", "permintaan_pembelian", "ha
             "setujui_po", "po_tingkat_berikut", "tagihan_pemasok", "biaya_masuk", "kontrabon", "tagihan_kampanye",
             "retur_antar_pt", "susut_makloon", "pengecualian_retur", "klaim_desain", "registrasi_stok_awal",
             "pindah_saldo_kas",   # Kas & Bank 1 (Tugas 3) — aksi baru, rancangan mewajibkan orang kedua
-            "selisih_kas",   # Kas & Bank 3 (Tugas 1) — selisih opname selalu orang kedua
+            # Kas & Bank 3 `selisih_kas` dulu di sini; G2-C1 (M7 c) — satu orang sampai toleransi (bernominal)
             "pindah_uang_muka_pemasok"}   # Kas & Bank 4 (Tugas 1) — pindah saldo uang muka pemasok, orang kedua
 BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "tagihan_pemasok", "biaya_masuk",
               "kontrabon", "tagihan_kampanye", "retur_antar_pt", "susut_makloon", "retur_penjualan",
@@ -31,7 +31,8 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
               "asisten_uang_keluar",   # AG-T5 (K-44) — nominal = nominal kartu (total debit untuk jurnal)
               "lembar_insentif",   # KM-T3 (K-25) — nominal = total lembar insentif
               "pindah_dana",   # Kas & Bank 1 (Tugas 4) — nominal = nominal yang dipindah
-              "kas_keluar_manual"}   # Kas & Bank 2 (C6) — nominal = nominal kas keluar manual
+              "kas_keluar_manual",   # Kas & Bank 2 (C6) — nominal = nominal kas keluar manual
+              "selisih_kas"}   # G2-C1 (M7 c) — nominal = |selisih opname|
 # PK-38 — aksi ke-36 `bayar_hutang` (bayar kontrabon; bawaan satu orang, bernominal) → 36 aksi, 21 bernominal,
 # 59 kunci `kontrol.*`. Batas pengurang piutang: bawaan Rp 1.000.000, maksimum Rp 1.000.000.000 (K-11).
 # PM-T1 — aksi ke-37 `ubah_rekening` (ubah/buat rekening kas-bank; bawaan satu orang, TANPA nominal) → 37 aksi,
@@ -56,10 +57,13 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
 # Kas & Bank 4 (Tugas 1) — aksi ke-46 `pindah_uang_muka_pemasok` (setujui pindah saldo uang muka pemasok per PT; bawaan
 # DUA orang, TANPA nominal, juga Admin) → 46 aksi, 27 bernominal, 75 kunci `kontrol.*`. Tugas 3 memasang titiknya
 # (`supplier_advance_cutover_service.setujui`): `_BELUM_DIPASANG` kosong lagi, kuncinya aktif.
+# G2-C1 (O0-1) — kunci ke-76 `kontrol.satu_pemegang_boleh_sendiri` (satu-satunya pemegang izin boleh memutus sendiri).
 N_AKSI = 46   # Kas & Bank 4 — aksi ke-46 `pindah_uang_muka_pemasok`
-N_KUNCI = 75   # Kas & Bank 4 — `kontrol.pindah_uang_muka_pemasok.min_orang`
+# G2-C1 (M7 c) — `selisih_kas` bernominal → kunci ke-77 `kontrol.selisih_kas.batas_nominal` (toleransi Rp 5.000).
+N_KUNCI = 77   # G2-C1 — `kontrol.satu_pemegang_boleh_sendiri` + `kontrol.selisih_kas.batas_nominal`
 BATAS_KHUSUS = {"pengurang_piutang": (1000000, 1000000000),
-                "kas_keluar_manual": (1000000, 1000000000000)}   # Kas & Bank 2 (C6) — batas bawaan Rp 1.000.000
+                "kas_keluar_manual": (1000000, 1000000000000),   # Kas & Bank 2 (C6) — batas bawaan Rp 1.000.000
+                "selisih_kas": (5000, 1000000000)}   # G2-C1 (M7 c) — toleransi selisih opname Rp 5.000
 
 
 def _kontrol():
@@ -101,12 +105,13 @@ async def test_katalog_35_aksi_20_bernominal():
             awal, maks = BATAS_KHUSUS.get(a, (0, 1000000000000))
             assert (b["type"], b["default"], b["min"], b["max"], b["unit"]) == ("money", awal, 0, maks, "Rp")
     assert registry.require("kontrol.admin_boleh_sendiri")["default"] is True
+    # G2-C1 (keputusan pemilik M7 a: "longgar untuk kas keluar, pengecualian retur … B8/B11 diganti") —
+    # `pengecualian_retur` dan `kas_keluar_manual` keluar dari daftar selalu-dua-orang.
     assert registry.require("kontrol.admin_tetap_dua_orang")["default"] == [
-        "susut_makloon", "pengecualian_retur", "klaim_desain", "registrasi_stok_awal",
-        "pindah_saldo_kas",   # Kas & Bank 1 (ketetapan R9)
-        "kas_keluar_manual",   # Kas & Bank 2 (spesifikasi §7 butir 4)
-        "selisih_kas",   # Kas & Bank 3 (spesifikasi §7 butir 5)
-        "pindah_uang_muka_pemasok"]   # Kas & Bank 4 (spesifikasi §5.4)
+        "susut_makloon", "klaim_desain", "registrasi_stok_awal",
+        "pindah_saldo_kas",   # Kas & Bank 1 (ketetapan R9) — pindah saldo sekali per PT tetap dua orang (M7 a)
+        "selisih_kas",   # Kas & Bank 3 (spesifikasi §7 butir 5) — di atas toleransi (M7 c)
+        "pindah_uang_muka_pemasok"]   # Kas & Bank 4 (spesifikasi §5.4) — tetap dua orang (M7 a)
     assert len([k for k in registry.keys() if k.startswith("kontrol.")]) == N_KUNCI
 
 
@@ -161,13 +166,15 @@ async def test_pembantu_admin_dan_pesan(aplikasi, db, akun):
     with pytest.raises(HTTPException) as e:
         await tolak_bila_pelaku_sama("setujui_po", dok, mgr, "ent_ksc", pengaju=[mgr["id"]])
     assert (e.value.status_code, e.value.detail) == (403, PESAN_PO)
-    sebelum = await db.approval_matrix_log.count_documents({"outcome": "diputuskan sendiri oleh admin"})
+    # G2-C1 — Admin memutus sendiri lewat IZIN `putus_sendiri.setujui_po` (bawaan), dicatat dengan kalimat jejak baru.
+    from services.dual_control import OUTCOME_IZIN
+    sebelum = await db.approval_matrix_log.count_documents({"outcome": OUTCOME_IZIN})
     dok_adm = {**dok, "created_by_id": adm["id"]}
     hasil = await tolak_bila_pelaku_sama("setujui_po", dok_adm, adm, "ent_ksc", pengaju=[adm["id"]])
     assert hasil == {"dua_orang": True, "sendiri": True, "admin_sendiri": True}
-    assert await db.approval_matrix_log.count_documents({"outcome": "diputuskan sendiri oleh admin"}) == sebelum + 1
-    with pytest.raises(HTTPException):   # aksi di kontrol.admin_tetap_dua_orang
-        await tolak_bila_pelaku_sama("pengecualian_retur", dok_adm, adm, "ent_ksc", pengaju=[adm["id"]])
+    assert await db.approval_matrix_log.count_documents({"outcome": OUTCOME_IZIN}) == sebelum + 1
+    with pytest.raises(HTTPException):   # aksi di kontrol.admin_tetap_dua_orang (G2-C1: pengecualian retur keluar, M7 a)
+        await tolak_bila_pelaku_sama("susut_makloon", dok_adm, adm, "ent_ksc", pengaju=[adm["id"]])
     with pytest.raises(HTTPException):   # titik yang hanya bisa dijalankan Admin
         await tolak_bila_pelaku_sama("setujui_po", dok_adm, adm, "ent_ksc", pengaju=[adm["id"]],
                                      kecualikan_admin=False)
@@ -180,9 +187,9 @@ async def test_aturan_endpoint(klien, kepala_admin):
     j = r.json()
     assert len(j["rows"]) == N_AKSI and j["can_edit"] is True
     assert j["admin_boleh_sendiri"] is True
-    assert j["admin_tetap_dua_orang"] == ["susut_makloon", "pengecualian_retur", "klaim_desain", "registrasi_stok_awal",
+    # G2-C1 (M7 a) — tanpa `pengecualian_retur` dan `kas_keluar_manual`.
+    assert j["admin_tetap_dua_orang"] == ["susut_makloon", "klaim_desain", "registrasi_stok_awal",
                                           "pindah_saldo_kas",   # Kas & Bank 1 (ketetapan R9)
-                                          "kas_keluar_manual",   # Kas & Bank 2 (spesifikasi §7 butir 4)
                                           "selisih_kas",   # Kas & Bank 3 (spesifikasi §7 butir 5)
                                           "pindah_uang_muka_pemasok"]   # Kas & Bank 4 (spesifikasi §5.4)
     po = next(x for x in j["rows"] if x["aksi"] == "setujui_po")

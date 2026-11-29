@@ -25,7 +25,7 @@ const CSV_COLUMNS = [
 import { CreditStatusPill, SegmentBadge } from "./crmUtils";
 import CustomerFormModal from "./CustomerFormModal";
 import Customer360Panel from "./Customer360Panel";
-import { can, roleIs } from "../../config/roles";
+import { can, dataScopeOf } from "../../config/roles";
 
 /** Daftar pelanggan + filter (segment / status kredit / sales) + Customer 360. */
 export default function CustomerList({ currentUser, selectedEntity, focusDoc, onClearFocus }) {
@@ -49,7 +49,9 @@ export default function CustomerList({ currentUser, selectedEntity, focusDoc, on
   const [opError, setOpError] = useState("");
 
   const role = currentUser?.role;
-  const isManager = roleIs(role, ["admin", "manager"]);   // Sisir lanjutan gerbang peran (2026-10-21) — = cakupan "semua pelanggan" server (role_in)
+  // G2-C1 Fase 0 (S6) — "Semua pelanggan" + saringan sales = cakupan data peran `data_scope` "semua" (sama dengan
+  // penyaring server `customer_service.scope_query`), bukan nama peran admin/manager.
+  const isManager = dataScopeOf(role) === "semua";
   const canCreate = can(currentUser?.permissions, "customer", "create");   // POST /customers
 
   // P2 — paginasi server-side (kontrak {items,total,...}) + pencarian q server-side.

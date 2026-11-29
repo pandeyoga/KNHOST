@@ -1140,6 +1140,49 @@ for _role, _mods in G2E_DEFAULT_PAIRS.items():
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
+# G2-C1 Fase 0 (audit `docs/audit/permintaan-pemilik-2026-11-29/06_asumsi_nama_peran.md` §6; prinsip pemilik 29 Nov
+# "stop asumsi ini role siapa") — dua gerbang nama peran di backend menjadi izin, bawaan = siapa yang lolos hari ini:
+#   * F4 `inventory.override_grade` — koreksi grade roll tanpa inspeksi (dulu `grade_service.OVERRIDE_ROLES` admin,
+#     manager + Finance lewat `SETARA_PERAN`; Finance menerimanya lewat K-FIN-01 di bawah). Admin Gudang memegang
+#     `wms.approve` (pintu lama endpoint) tetapi ditolak layanan → tetap tidak.
+#   * W2 `logistics.view_pickup_code` — melihat kode ambil sendiri (dulu disembunyikan dari peran gudang & sopir lewat
+#     `logistics_service.PICKUP_CODE_HIDDEN_ROLES`): semua pemegang `logistics.view` bawaan kecuali Gudang dan Sopir.
+#     Peran kustom tanpa izin ini melihat kode tersembunyi (pemverifikasi mencocokkan kode yang DISEBUT pengambil).
+# Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9);
+# peran kustom ber-dasar peran itu mengikuti bila modulnya belum diubah (selain itu "Ikuti peran dasar").
+# ═══════════════════════════════════════════════════════════════════════════
+G2C1_FASE0_PAIRS = {
+    "admin": {"inventory": ("override_grade",), "logistics": ("view_pickup_code",)},
+    "manager": {"inventory": ("override_grade",), "logistics": ("view_pickup_code",)},
+    "sales": {"logistics": ("view_pickup_code",)},
+    "sales_admin": {"logistics": ("view_pickup_code",)},
+    "warehouse_admin": {"logistics": ("view_pickup_code",)},
+    "sample_admin": {"logistics": ("view_pickup_code",)},
+}
+for _role, _mods in G2C1_FASE0_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# G2-C1 (keputusan pemilik M7 b, 29 Nov: "berupa izin per aksi, dengan bawaan di peran Admin, dan bisa ditambahkan ke
+# peran lain") — izin MEMUTUSKAN DOKUMEN SENDIRI per aksi kontrol dua orang (`config_catalog_kontrol.KONTROL_AKSI`;
+# pembaca satu: `services/dual_control.periksa`). Sumber daya `putus_sendiri`, satu aksi per aksi kontrol; menggantikan
+# pengecualian nama peran Admin (audit 06 P5). Daftar aksi dari `kontrol_aksi.py` (data murni; katalog kontrol memuat
+# registry Pusat Pengaturan, yang sendiri mengimpor berkas ini) — aksi kontrol baru otomatis mendapat izinnya.
+# Bawaan hanya Admin (Manajer tidak → Finance tidak ikut lewat K-FIN-01). Instalasi lama menerima pasangan baru sekali
+# lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9) = perilaku hari ini (Admin boleh memutus
+# sendiri, `kontrol.admin_boleh_sendiri`).
+# ═══════════════════════════════════════════════════════════════════════════
+from kontrol_aksi import KONTROL_AKSI as _KONTROL_AKSI  # noqa: E402 — data murni (tanpa registry Pusat Pengaturan)
+PUTUS_SENDIRI_AKSI = tuple(_a["aksi"] for _a in _KONTROL_AKSI)
+G2C1_DEFAULT_PAIRS = {"admin": {"putus_sendiri": PUTUS_SENDIRI_AKSI}}
+for _role, _mods in G2C1_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
 # K-FIN-01 (keputusan pemilik 17 Nov 2026 malam, kata-kata asli: "untuk sekarang finance juga memiliki akses yang sama
 # dengan manager dan jangan dipisah") — izin bawaan peran Finance = izin bawaan peran Manajer (SEMUA sumber daya & aksi),
 # ditambah izin bawaan Finance sendiri yang tidak dimiliki Manajer (keputusan pemilik sebelumnya: `gl_mapping.update`

@@ -36,27 +36,9 @@ const GRID = "grid gap-x-4 grid-cols-[96px_minmax(190px,1.3fr)_140px_190px_110px
 // `sales_admin`/`finance`, sehingga pita "Role Anda belum memenuhi" salah menuduh.
 import { roleLabel } from "../../config/roles";
 import { useCanDecideMap } from "../../hooks/useCanDecide";   // KP-T4
+// G2-C1 — rantai & pertanyaan "boleh memutus?" satu tempat dengan panel PO (poDecide.js).
+import { getChain, ownBlocked, pendingLevelOf, poDecideParams } from "../admin/po/poDecide";
 
-/**
- * Bentuk rantai approval dari PO. Bila PO lama tidak punya `approval_chain`,
- * sintesis 1 tingkat dari `required_approval_role`/`approval_status` (backward-compatible).
- */
-function getChain(po) {
-  if (Array.isArray(po.approval_chain) && po.approval_chain.length) return po.approval_chain;
-  const status = po.approval_status === "approved" ? "approved" : (po.status === "rejected" ? "rejected" : "pending");
-  return [{
-    level: 1,
-    required_role: po.required_approval_role || "manager",
-    label: "Persetujuan",
-    status,
-    approved_by: po.approved_by || "",
-    approved_at: po.approved_at || "",
-  }];
-}
-
-function pendingLevelOf(chain) {
-  return (chain || []).find((l) => l.status !== "approved" && l.status !== "rejected") || null;
-}
 
 function matchTab(po, tab) {
   if (tab === "waiting") return po.status === "waiting_approval";
@@ -64,16 +46,6 @@ function matchTab(po, tab) {
   if (tab === "rejected") return po.status === "rejected";
   return true;
 }
-
-// KP-T4 — pertanyaan "boleh memutus?" untuk PO yang menunggu: jenis (paksa bila jenjang 1 tersimpan berjenis
-// penyimpangan harga), PT, nilai dasar ambang (`total_amount`), jenjang berjalan.
-const poDecideParams = (po) => {
-  if (po.status !== "waiting_approval") return null;
-  const cur = pendingLevelOf(getChain(po));
-  if (!cur) return null;
-  return { docKind: cur.policy_kind || "purchase_order", entityId: po.entity_id, amount: po.total_amount || 0,
-    level: cur.level || 1 };
-};
 
 export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
   const [pos, setPos] = useState([]);
@@ -85,7 +57,6 @@ export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
   const [expandedId, setExpandedId] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
 
-  const role = currentUser?.role;
   // KP-T4 — boleh memutus tingkat berjalan = jawaban server (izin + Aturan Persetujuan untuk jenis, PT, nilai,
   // jenjang); dulu peringkat peran di layar. Pesan penolakannya dipakai sebagai petunjuk (`decide[po.id].message`).
   const decide = useCanDecideMap(pos, poDecideParams);
@@ -96,8 +67,10 @@ export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
     if (isOwnPo(po)) return false;
     return true;
   }
+  // G2-C1 (M7 b, O0-1) — pembuat ≠ penyetuju dinilai server (`kontrol.ditolak`): pemegang izin putus sendiri
+  // (bawaan Admin) atau satu-satunya pemegang izin boleh menyetujui PO-nya sendiri. Dulu `role !== "admin"`.
   function isOwnPo(po) {
-    return role !== "admin" && !!po.created_by_id && !!currentUser?.id && po.created_by_id === currentUser.id;
+    return ownBlocked(po, currentUser, decide[po.id]);
   }
   function canRejectNow(po) {
     return po.status === "waiting_approval" && !!pendingLevelOf(getChain(po)) && !!decide[po.id]?.allowed;
@@ -278,7 +251,7 @@ export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
 
                     {open && (
                       <ApprovalDetail po={po} chain={chain} pending={pending} totalLevels={totalLevels}
-                        currentUser={currentUser}
+                        isCreator={isOwnPo(po)}
                         approveOk={approveOk}
                         decideHint={decide[po.id]?.message || ""}
                         busy={busyId === po.id}
@@ -375,10 +348,9 @@ function ApprovalChainSteps({ po, chain, pending, totalLevels }) {
   );
 }
 
-function ApprovalDetail({ po, chain, pending, totalLevels, currentUser, approveOk, decideHint = "", busy, onApprove,
-  onReject }) {
+function ApprovalDetail({ po, chain, pending, totalLevels, isCreator = false, approveOk, decideHint = "", busy,
+  onApprove, onReject }) {
   const flagged = po.price_deviation?.flagged;
-  const isCreator = currentUser?.role !== "admin" && po.created_by_id && currentUser?.id && po.created_by_id === currentUser.id;
   const roleBlocked = po.status === "waiting_approval" && !approveOk && !isCreator;
   return (
     <div data-testid={`po-approval-detail-${po.id}`} className="bg-[#FCFCFD] border-t border-[#EFF0F2] px-3 py-3 space-y-2.5">

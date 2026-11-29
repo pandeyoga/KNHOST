@@ -253,7 +253,7 @@ function App() {
   const backToMobile = () => { setMobileVisit(false); handleNavSelect("home"); };
   const wantsTanya = activeView === "tanya-kn";
   const notifProps = {
-    total: notifMeta.total, hasMore: notifMeta.has_more, currentUserRole: user?.role,
+    total: notifMeta.total, hasMore: notifMeta.has_more, currentUserPermissions: user?.permissions || {},   // G2-C1
     onLoadMore: () => loadMoreNotifications(notifMeta.page + 1), onApprove: approveFromNotification,
   };
   // MD → MobileMdApp · sales/Admin Sales → MobileSalesApp · gudang → MobileWarehouseApp · lainnya → MobileOpsApp.
@@ -335,7 +335,7 @@ function App() {
               hasMore={notifMeta.has_more}
               onLoadMore={() => loadMoreNotifications(notifMeta.page + 1)}
               canGenerate={can(user?.permissions, "system_tools", "update")}   // PR-T7 — = POST /notifications/generate
-              currentUserRole={user?.role}
+              currentUserPermissions={user?.permissions || {}}   // G2-C1 — setujui dari lonceng = izin, bukan peringkat peran
               onMarkRead={markNotificationRead}
               onMarkAll={markAllNotificationsRead}
               onGenerate={generateNotifications}

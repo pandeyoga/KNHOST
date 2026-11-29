@@ -116,7 +116,7 @@ GROUPS: List[Dict[str, Any]] = [
                   _S("dua-orang-piutang", "Dua orang: piutang"),
                   _S("dua-orang-gudang", "Dua orang: gudang, produksi & R&D"),
                   _S("dua-orang-sdm", "Dua orang: SDM"), _S("dua-orang-buku", "Dua orang: pembukuan"),
-                  _S("dua-orang-admin", "Dua orang: pengecualian Admin")]},
+                  _S("dua-orang-admin", "Dua orang: memutuskan dokumen sendiri")]},
     {"id": "pajak-pembukuan", "label": "Pajak, pembukuan & antar-PT", "order": 9,
      "question": "Berapa PPN, kapan buku ditutup, dan bagaimana jual-beli antar-PT dihitung?",
      "sections": [_S("pajak", "Pajak"), _S("tutup-buku", "Mata uang & tutup buku"),

@@ -5,7 +5,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
 import os
-from role_registry import role_in  # peran acuan dikenali (keputusan owner 2026-10-21)
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -436,8 +435,11 @@ async def ws_track(websocket: WebSocket):
         await websocket.close()
         return
 
-    is_manager = role_in(user.get("role"), ("admin", "manager"))
-    subscribe = (mode == "subscribe") or (mode != "publish" and is_manager)
+    # G2-C1 Fase 0 (audit 06 R3) — bawaan mode bila klien tidak menyebutnya: berlangganan bagi pemegang izin langganan
+    # (`hr.view`, sama dengan `subscriber_scope`), selain itu mengirim posisi. Dulu nama peran admin/manager.
+    from dependencies import has_permission as _boleh
+    pemantau = await _boleh(user, "hr", "view")
+    subscribe = (mode == "subscribe") or (mode != "publish" and pemantau)
 
     if subscribe:
         # GN-02 — izin subscribe = hr.view (bukan pilihan klien), dan hanya entitas penugasan

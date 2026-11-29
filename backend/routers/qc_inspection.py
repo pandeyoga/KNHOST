@@ -169,12 +169,13 @@ async def roll_grade_history(roll_id: str, request: Request) -> Dict[str, Any]:
 @router.post("/inventory/rolls/{roll_id}/grade-override")
 async def roll_grade_override(roll_id: str, payload: RollGradeOverrideIn,
                               request: Request) -> Dict[str, Any]:
-    """Koreksi grade roll TANPA inspeksi — hanya manager/admin, alasan WAJIB (D-23).
+    """Koreksi grade roll TANPA inspeksi — izin `inventory.override_grade` (G2-C1 Fase 0; dulu `wms.approve` + nama
+    peran manager/admin di layanan), alasan WAJIB (D-23).
 
     Jalur normal perubahan grade adalah inspeksi QC; endpoint ini untuk koreksi
     salah input / kasus darurat dan SELALU menulis `grade_history` + audit log.
     """
-    actor = await require_permission(request, "wms", "approve")   # admin & manager saja
+    actor = await require_permission(request, "inventory", "override_grade")
     roll = safe_doc(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}))
     if not roll:
         raise HTTPException(status_code=404, detail="Roll tidak ditemukan")

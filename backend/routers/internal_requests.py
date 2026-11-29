@@ -27,12 +27,10 @@ from services import internal_request_service as svc
 
 router = APIRouter(prefix="/api")
 
-#: Peran yang MENINDAK permintaan (melihat semua permintaan entitas aktif, memilih
-#: sumber, menolak/mengonversi). T2 audit training 2026-06: `sales_admin` dulu
-#: tertinggal di sini padahal matriks izin & antrean Meja Admin Sales sudah
-#: memberinya `convert` — layarnya kosong & /sources 403 (jalan buntu).
-CROSS_ENTITY_ROLES = ("admin", "manager", "sales_admin")
-DECIDER_ROLES = ("admin", "manager", "sales_admin")
+#: G2-C1 Fase 0 (audit 06 S5) — yang MENINDAK permintaan (melihat semua permintaan PT aktif, memilih sumber, rincian
+#: stok PT lain) = pemegang izin `internal_request.convert` (bawaan Admin, Manajer, Admin Sales, Finance). Dulu tuple
+#: nama peran `CROSS_ENTITY_ROLES` lewat `role_in`: peran kustom tanpa acuan yang diberi izin itu tetap melihat
+#: permintaannya sendiri saja.
 
 
 def _fail(exc: Exception) -> HTTPException:
@@ -41,23 +39,23 @@ def _fail(exc: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
 
 
-def _is_cross(actor: Dict[str, Any]) -> bool:
-    import role_registry as reg
-    return reg.role_in((actor or {}).get("role"), CROSS_ENTITY_ROLES)
+async def _is_cross(actor: Dict[str, Any]) -> bool:
+    return await has_permission(actor or {}, "internal_request", "convert")
 
 
-def _shape(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """E5.1 — rincian stok per badan usaha lain hanya untuk peran lintas-entitas."""
-    return doc if _is_cross(actor) else svc.strip_entity_details(doc)
+def _shape(doc: Dict[str, Any], cross: bool) -> Dict[str, Any]:
+    """E5.1 — rincian stok per badan usaha lain hanya untuk penindak (`_is_cross`)."""
+    return doc if cross else svc.strip_entity_details(doc)
 
 
 @router.get("/internal-requests/meta")
 async def meta(request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "internal_request", "view")
+    cross = await _is_cross(actor)
     return {
         "statuses": [{"id": k, "label": v} for k, v in svc.STATUS_LABEL.items()],
-        "can_decide": _is_cross(actor),
-        "can_pick_source": _is_cross(actor),
+        "can_decide": cross,
+        "can_pick_source": cross,
         "open_statuses": list(svc.OPEN_STATUSES),
     }
 
@@ -73,11 +71,12 @@ async def list_requests(request: Request,
     if status:
         q["status"] = status
     q = resolve_list_scope(svc.COLL, q, ctx, entity_id)
-    # Sales melihat permintaan MILIKNYA saja (kepemilikan data — pola E8.4).
-    if not _is_cross(actor) or mine:
+    # Bukan penindak → permintaan MILIKNYA saja (kepemilikan data — pola E8.4).
+    cross = await _is_cross(actor)
+    if not cross or mine:
         q["requested_by_id"] = actor.get("id", "")
     rows = await svc.list_requests(q)
-    return {"items": [_shape(r, actor) for r in rows], "total": len(rows),
+    return {"items": [_shape(r, cross) for r in rows], "total": len(rows),
             "summary": await svc.summary(q)}
 
 
@@ -85,16 +84,17 @@ async def list_requests(request: Request,
 async def create_request(payload: InternalRequestCreate, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "internal_request", "create")
     ctx = await entity_ctx(request)
+    cross = await _is_cross(actor)
     try:
         doc = await svc.create(payload.model_dump(), actor,
                               requester_entity_id=ctx.active_entity_id,
-                              cross_entity=_is_cross(actor))
+                              cross_entity=cross)
     except svc.InternalRequestError as exc:
         raise _fail(exc) from exc
     await audit(actor.get("name", ""), "internal_request_created", "internal_request",
                 doc["id"], {"number": doc["number"], "items": len(doc["items"]),
                             "est_value": doc["est_value"]})
-    return _shape(doc, actor)
+    return _shape(doc, cross)
 
 
 @router.get("/internal-requests/{req_id}")
@@ -105,10 +105,11 @@ async def get_request(req_id: str, request: Request) -> Dict[str, Any]:
     if not doc:
         raise HTTPException(status_code=404, detail="Permintaan internal tidak ditemukan.")
     assert_entity_access(doc, svc.COLL, ctx)
-    if not _is_cross(actor) and doc.get("requested_by_id") != actor.get("id", ""):
+    cross = await _is_cross(actor)
+    if not cross and doc.get("requested_by_id") != actor.get("id", ""):
         raise HTTPException(status_code=403,
                             detail="Anda hanya bisa membuka permintaan internal milik sendiri.")
-    return _shape(doc, actor)
+    return _shape(doc, cross)
 
 
 @router.get("/internal-requests/{req_id}/sources")
@@ -146,16 +147,17 @@ async def cancel_request(req_id: str, request: Request,
     if not doc:
         raise HTTPException(status_code=404, detail="Permintaan internal tidak ditemukan.")
     assert_entity_access(doc, svc.COLL, ctx)
-    if not _is_cross(actor) and doc.get("requested_by_id") != actor.get("id", ""):
+    cross = await _is_cross(actor)
+    if not cross and doc.get("requested_by_id") != actor.get("id", ""):
         raise HTTPException(status_code=403,
-                            detail="Hanya pengaju (atau admin/manajer) yang bisa membatalkan.")
+                            detail="Hanya pengaju (atau penindak permintaan internal) yang bisa membatalkan.")
     try:
         res = await svc.cancel(req_id, actor, payload.reason)
     except svc.InternalRequestError as exc:
         raise _fail(exc) from exc
     await audit(actor.get("name", ""), "internal_request_cancelled", "internal_request",
                 req_id, {"number": doc["number"], "reason": payload.reason})
-    return _shape(res, actor)
+    return _shape(res, cross)
 
 
 @router.post("/internal-requests/{req_id}/reject")
@@ -174,7 +176,7 @@ async def reject_request(req_id: str, request: Request,
         raise _fail(exc) from exc
     await audit(actor.get("name", ""), "internal_request_rejected", "internal_request",
                 req_id, {"number": doc["number"]}, reason=payload.reason)
-    return _shape(res, actor)
+    return _shape(res, await _is_cross(actor))
 
 
 @router.post("/internal-requests/{req_id}/convert")
@@ -226,6 +228,6 @@ async def product_availability(product_id: str, request: Request) -> Dict[str, A
     if not prod:
         raise HTTPException(status_code=404, detail="Barang tidak ditemukan.")
     av = await svc.availability(product_id, ctx.active_entity_id)
-    if not _is_cross(actor):
+    if not await _is_cross(actor):
         av.pop("by_entity", None)
     return {"product": prod, **av}

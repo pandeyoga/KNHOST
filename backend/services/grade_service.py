@@ -5,7 +5,8 @@ SATU-SATUNYA pintu perubahan `inventory_rolls.grade` (R3/SSOT). Semua jalur
 lewat `set_roll_grade()` supaya:
   * nilai grade selalu berasal dari enum resmi (`domain_registry`),
   * setiap perubahan menulis `grade_history[]` (before → after, sumber, alasan, aktor),
-  * override manual hanya untuk manager/admin dan WAJIB beralasan (D-23),
+  * override manual hanya untuk pemegang izin `inventory.override_grade` (G2-C1; dulu nama peran manager/admin) dan
+    WAJIB beralasan (D-23),
   * jejak audit tercatat di koleksi `audit_logs`.
 """
 from typing import Any, Dict, List, Optional
@@ -14,7 +15,6 @@ import domain_registry as dr
 from core_utils import now_iso, safe_doc
 from db import db
 
-OVERRIDE_ROLES = ("admin", "manager")   # D-23
 
 
 def normalize_or_raise(raw: Any, field_label: str = "Grade") -> str:
@@ -27,11 +27,12 @@ def normalize_or_raise(raw: Any, field_label: str = "Grade") -> str:
     return dr.assert_grade_active(norm["value"])
 
 
-def can_override(actor: Optional[Dict[str, Any]]) -> bool:
-    # K-FIN-01 — nama persis ATAU peran setara (`role_registry.SETARA_PERAN`: Finance setara Manajer).
-    from role_registry import SETARA_PERAN
-    role = str((actor or {}).get("role", "")).lower()
-    return any(r in OVERRIDE_ROLES for r in (role, *SETARA_PERAN.get(role, ())))
+async def can_override(actor: Optional[Dict[str, Any]]) -> bool:
+    """G2-C1 Fase 0 (audit 06 F4) — koreksi grade tanpa inspeksi = izin `inventory.override_grade` (bawaan Admin,
+    Manajer, Finance). Dulu daftar nama peran `OVERRIDE_ROLES` + `SETARA_PERAN`: peran kustom tanpa acuan (dan peran
+    kustom beracuan Manajer) selalu ditolak."""
+    from dependencies import has_permission
+    return await has_permission(actor or {}, "inventory", "override_grade")
 
 
 def history_entry(grade_before: Optional[str], grade_after: str, source: str,
@@ -71,7 +72,7 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
     """Ubah grade sebuah roll dengan jejak lengkap (PS-09).
 
     `source` WAJIB salah satu enum `grade_change_source`. Untuk
-    `manager_override`: aktor wajib admin/manager DAN `reason` wajib diisi (D-23).
+    `manager_override`: aktor wajib pemegang `inventory.override_grade` DAN `reason` wajib diisi (D-23).
     """
     if not dr.is_valid("grade_change_source", source):
         raise dr.DomainValidationError(
@@ -80,9 +81,10 @@ async def set_roll_grade(roll_id: str, new_grade: Any, *, source: str, reason: s
     grade_after = normalize_or_raise(new_grade)
 
     if source == "manager_override":
-        if not can_override(actor):
+        if not await can_override(actor):
             raise PermissionError(
-                "Hanya manager/admin yang boleh mengubah grade tanpa inspeksi (D-23).")
+                "Anda belum punya akses untuk mengoreksi grade roll tanpa inspeksi. Minta Admin menambahkan akses "
+                "“Koreksi grade roll tanpa inspeksi” di Peran & Hak Akses.")
         if not (reason or "").strip():
             raise dr.DomainValidationError(
                 "Alasan wajib diisi saat override grade tanpa inspeksi (D-23).")

@@ -280,8 +280,10 @@ async def test_KB3_3_U5_penghitung_tidak_memutus_sendiri(klien, db, akun, sesi, 
     assert await _kas_opname(db, da["id"]) == []
     # Penghitung tanpa izin setujui → 403 izin
     await _hitung(klien, pt, 480_000, rek="KECIL", siapa="lihat", status=403)   # tanpa cash.create
-    # Pengaturan PT `kontrol.selisih_kas.min_orang` = 1 → penghitung boleh memutus sendiri
-    await resolver.set_value("kontrol.selisih_kas.min_orang", "1", scope_type="entity", scope_id=pt["id"],
+    # Pengaturan PT "semua selisih cukup satu orang" → penghitung boleh memutus sendiri. G2-C1 (M7 c): bawaan
+    # `kontrol.selisih_kas.min_orang` kini "1" dengan toleransi Rp 5.000 (`batas_nominal`); selisih uji ini Rp 10.000,
+    # jadi "satu orang untuk semua selisih" = toleransi tidak dipakai (0) di PT itu.
+    await resolver.set_value("kontrol.selisih_kas.batas_nominal", 0, scope_type="entity", scope_id=pt["id"],
                              reason="uji KB33 satu orang", actor="uji")
     j = await _putus(klien, pt, d["id"], siapa="hitung", perlakuan="selisih_kas")
     assert j["status"] == "disetujui" and len(await _kas_opname(db, d["id"])) == 1
@@ -604,7 +606,7 @@ def test_KB3_3_U17_kontrol_selisih_kas_terpasang():
                                                   "services/cash_count_service.py:tolak",
                                                   "services/cash_count_service.py:batal")
     e = registry.require("kontrol.selisih_kas.min_orang")
-    assert (e["status"], e["default"]) == ("active", "2")
+    assert (e["status"], e["default"]) == ("active", "1")   # G2-C1 (M7 c) — satu orang sampai toleransi Rp 5.000
     assert {"services/cash_count_service.py:setujui", "services/cash_count_service.py:tolak",
             "services/cash_count_service.py:batal"} <= set(e["consumers"])
 
@@ -661,8 +663,9 @@ async def test_KB3_3_U19_penghitung_tidak_menolak_sendiri(klien, db, akun, sesi,
     assert (j["status"], j["ditolak_oleh"]) == ("ditolak", pt["o"]["setuju"]["u"]["name"])
     assert await _kas_opname(db, d["id"]) == []
     assert (await _hitung(klien, pt, 1_000_000))["status"] == "selesai"
-    # PT yang mengatur `kontrol.selisih_kas.min_orang` = 1 → penghitung boleh menolak sendiri (sama dengan Setujui)
-    await resolver.set_value("kontrol.selisih_kas.min_orang", "1", scope_type="entity", scope_id=pt["id"],
+    # PT yang mengatur "semua selisih cukup satu orang" → penghitung boleh menolak sendiri (sama dengan Setujui).
+    # G2-C1 (M7 c) — = toleransi `kontrol.selisih_kas.batas_nominal` tidak dipakai (0); bawaan min_orang kini "1".
+    await resolver.set_value("kontrol.selisih_kas.batas_nominal", 0, scope_type="entity", scope_id=pt["id"],
                              reason="uji KB33 satu orang tolak", actor="uji")
     e = await _hitung(klien, pt, 490_000, rek="KECIL")
     j = await _putus(klien, pt, e["id"], "reject", siapa="hitung", alasan="salah hitung koin")
@@ -857,8 +860,9 @@ async def test_KB3_3_U23_batal_piutang_karyawan_aturan_dan_admin(klien, db, akun
     r = await klien.post(f"{URL}/{da['id']}/batal", headers=ha, json={"alasan": "admin batal sendiri"})
     assert (r.status_code, r.json()["detail"]) == (403, PESAN_BATAL_SENDIRI), r.text
     assert (await db.cash_counts.find_one({"id": da["id"]}))["status"] == "disetujui"
-    # PT ber-`min_orang` 1 → penghitung boleh membatalkan sendiri (sama dengan Setujui / Tolak)
-    await resolver.set_value("kontrol.selisih_kas.min_orang", "1", scope_type="entity", scope_id=pt["id"],
+    # PT "semua selisih cukup satu orang" → penghitung boleh membatalkan sendiri (sama dengan Setujui / Tolak).
+    # G2-C1 (M7 c) — = toleransi `kontrol.selisih_kas.batas_nominal` tidak dipakai (0); bawaan min_orang kini "1".
+    await resolver.set_value("kontrol.selisih_kas.batas_nominal", 0, scope_type="entity", scope_id=pt["id"],
                              reason="uji KB33 satu orang batal", actor="uji")
     assert (await _batal(klien, pt, e["id"], siapa="hitung", alasan="salah karyawan lagi"))["status"] == "batal"
 

@@ -84,7 +84,10 @@ async def _with_entity(doc: Dict[str, Any]) -> Dict[str, Any]:
 @router.get("/marketing/meta")
 async def marketing_meta(request: Request) -> Dict[str, Any]:
     await require_permission(request, "marketing", "view")
-    users = await db.users.find({"active": {"$ne": False}, "role": {"$in": ["admin", "manager", "designer", "sales", "sales_admin"]}},
+    # G2-C1 Fase 0 (audit 06 H6) — PIC = akun yang perannya boleh mengubah konten marketing (`marketing.update`, termasuk
+    # peran kustom); dulu daftar nama peran admin/manager/designer/sales/sales_admin.
+    from services.notification_audience import roles_with_permission
+    users = await db.users.find({"active": {"$ne": False}, "role": {"$in": await roles_with_permission("marketing", "update")}},
                                 {"_id": 0, "id": 1, "name": 1, "role": 1}).sort("name", 1).to_list(200)
     ctx = await entity_ctx(request)
     names = await ext.entity_names()

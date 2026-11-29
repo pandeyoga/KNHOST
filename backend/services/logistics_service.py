@@ -17,7 +17,7 @@ from db import db
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services import storage_service as storage
 from services import fleet_service as fleet
-from role_registry import category_of, role_in, roles_in_category  # peran acuan dikenali; PR-T4 kategori kerja
+from role_registry import category_of, roles_in_category  # PR-T4 kategori kerja (G2-C1: `role_in` tidak dipakai lagi)
 logger = logging.getLogger(__name__)
 
 
@@ -43,9 +43,9 @@ HISTORY_STATUSES = ("delivered", "completed", "failed")
 SHIPMENT_DISPATCHABLE = {"dispatched"}   # L-8: hanya SJ yang sudah keluar gudang boleh diangkut
 WIB = ZoneInfo("Asia/Jakarta")
 PICKUP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # tanpa 0/O/1/I agar tidak rancu saat dibaca
-# Peran yang TIDAK boleh melihat kode pickup (mereka yang memverifikasi) — kode dibagikan
-# ke pelanggan oleh sales/admin; petugas gudang hanya mencocokkan kode yang disebut pengambil.
-PICKUP_CODE_HIDDEN_ROLES = {"warehouse", "driver"}
+# G2-C1 Fase 0 (audit 06 W2) — kode pickup hanya terlihat oleh pemegang izin `logistics.view_pickup_code` (bawaan:
+# semua pemegang `logistics.view` kecuali Gudang & Sopir). Dulu daftar nama peran `PICKUP_CODE_HIDDEN_ROLES`
+# (pemverifikasi mencocokkan kode yang DISEBUT pengambil, bukan membacanya dari layar).
 
 
 def today_wib() -> str:
@@ -300,10 +300,16 @@ def _enrich(doc: Dict[str, Any]) -> Dict[str, Any]:
     return doc
 
 
-def redact_for(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Kode pickup disembunyikan dari peran pemverifikasi (gudang/sopir) — mereka
-    mencocokkan kode yang DISEBUT pengambil, bukan membacanya dari layar."""
-    if doc and doc.get("pickup_code") and role_in((actor or {}).get("role"), PICKUP_CODE_HIDDEN_ROLES):
+async def boleh_lihat_kode_ambil(actor: Dict[str, Any]) -> bool:
+    """G2-C1 Fase 0 (W2) — izin `logistics.view_pickup_code`."""
+    from dependencies import has_permission
+    return await has_permission(actor or {}, "logistics", "view_pickup_code")
+
+
+def redact_for(doc: Dict[str, Any], boleh_lihat: bool) -> Dict[str, Any]:
+    """Kode pickup disembunyikan bagi yang tidak memegang `logistics.view_pickup_code` (`boleh_lihat_kode_ambil`) —
+    pemverifikasi mencocokkan kode yang DISEBUT pengambil, bukan membacanya dari layar."""
+    if doc and doc.get("pickup_code") and not boleh_lihat:
         doc = {**doc, "pickup_code": "", "pickup_code_hidden": True}
     return doc
 

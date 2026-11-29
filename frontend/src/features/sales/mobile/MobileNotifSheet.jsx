@@ -67,7 +67,7 @@ function NotifRow({ n, ids = [n.id], decide = false, onOpen, onMarkRead, canAppr
  * `decideOf(n)` (opsional) → id dokumen yang bisa diputus di aplikasi HP ini → lencana "Putuskan di HP".
  * `onOpen(n)` menerima kartu pertama dari kelompok kartu identik; kartu kembarnya ikut ditandai dibaca.
  */
-export function NotifSheet({ notifications = [], unreadCount, onClose, onMarkAll, onOpen, onMarkRead, total = 0, hasMore = false, onLoadMore, onApprove, currentUserRole = "", decideOf = null }) {
+export function NotifSheet({ notifications = [], unreadCount, onClose, onMarkAll, onOpen, onMarkRead, total = 0, hasMore = false, onLoadMore, onApprove, currentUserPermissions = {}, decideOf = null }) {
   const [sev, setSev] = useState("");
   const [type, setType] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -132,7 +132,7 @@ export function NotifSheet({ notifications = [], unreadCount, onClose, onMarkAll
           {groups.map(({ n, ids }) => (
             <NotifRow key={n.id} n={n} ids={ids} decide={!!decideOf?.(n)} onMarkRead={onMarkRead} onApprove={approve} approving={approving === n.id}
               onOpen={(x) => { if (!x.read) ids.slice(1).forEach((id) => onMarkRead?.(id)); onOpen?.(x); }}
-              canApprove={["po_approve", "vendor_bill_approve"].includes(n.action_type) && !n.read && !!onApprove && canActOn(currentUserRole, n.action_role || "manager", n.action_type)} />
+              canApprove={["po_approve", "vendor_bill_approve"].includes(n.action_type) && !n.read && !!onApprove && canActOn(currentUserPermissions, n.action_type)} />
           ))}
           {hasMore && (
             <button type="button" data-testid="mobile-notif-load-more" disabled={loadingMore} onClick={loadMore}
