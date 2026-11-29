@@ -401,6 +401,16 @@ for _m in MODULE_CATALOG:
         _m["nav"].extend(v for v in ("cash-bank", "cash-holdings") if v not in _m["nav"])
 del _m
 
+# ─── G1-B (TAX-S) — Setor pajak (PPN, PPh 23, PPh 4(2)) ─────────────────────────────────────────────────────────────
+# Sumber daya `tax_remittance` masuk modul "Uang Masuk, Piutang & Faktur Pajak" (`ar`): layarnya tab Pajak › PPN & PPh
+# (`cs-pajak`) yang sudah ada di `nav` modul itu. Menu yang HANYA milik modul ini tetap dibuka sumber daya modul tanpa
+# `tax_remittance` (`RESOURCE_NAV_ONLY` di bawah; tujuan sama dengan blok PM-T4).
+for _m in MODULE_CATALOG:
+    if _m["id"] == "ar":
+        _m["resources"].append("tax_remittance")
+        _m["description"] += " Setor pajak (PPN, PPh 23, PPh 4(2))."
+del _m
+
 # ─── KM-T5 — layar insentif lama dicabut (docs/blueprint/unit/KM-T5.md, "Izin dan peran") ──────────────────────────
 # Tab "Komisi Otomatis" (`incentive-rates`), "Kinerja Sales" (`sales-performance`), dan "Skema (Arsip)"
 # (`incentive-schemes`) hilang dari SDM › Kinerja & Insentif (alias ke Capaian / Target & Aturan, `viewAliases.js`) →
@@ -707,6 +717,10 @@ ACTION_LABEL.update({"cash_holding.view": "Lihat titipan tunai (milik sendiri; s
 RESOURCE_LABEL["payment_report"] = "Lapor Bayar Pelanggan"
 ACTION_LABEL.update({"payment_report.create": "Laporkan pelanggan sudah bayar (CBD & DP) dan unggah bukti",
                      "payment_report.decide": "Terima atau tolak laporan bayar lalu catat uang masuk"})
+# G1-B (TAX-S) — Setor pajak (modul Uang Masuk, Piutang & Faktur Pajak): lihat, buat draf, posting, batal.
+RESOURCE_LABEL["tax_remittance"] = "Setor Pajak"
+ACTION_LABEL.update({"tax_remittance.view": "Lihat setor pajak dan kewajiban per masa",
+                     "tax_remittance.create": "Buat dan ubah draf setor pajak, nomor bukti setor, lampiran"})
 # CR-T3 — izin kredit (modul Pengawasan Tim Sales & Kredit): melihat, mengajukan, memutus.
 ACTION_LABEL.update({"credit_override.view": "Lihat izin kredit & pesanan yang ditolak gerbang kredit",
                      "credit_override.create": "Ajukan izin kredit",
@@ -877,6 +891,13 @@ VIEW_RESOURCE_OVERRIDES["fund-transfers"] = ["cash"]
 # Kas & Bank 3 (Tugas 4b) — tab tersembunyi Kas & Bank › Opname Kas dibuka izin `cash` (GET /api/cash-counts =
 # `cash.view`), alasan sama dengan Pindah Dana.
 VIEW_RESOURCE_OVERRIDES["cash-counts"] = ["cash"]
+#: G1-B (TAX-S) — sumber daya yang hanya membuka SEBAGIAN `nav` modulnya: `tax_remittance` membuka hub Pajak
+#: (`tax-hub`) dan tab PPN & PPh (`cs-pajak`, tempat tab Setor pajak) beserta grup jalannya (`keuangan`, `akuntansi`).
+#: Menu lain modul "Uang Masuk, Piutang & Faktur Pajak" (piutang, rencana bayar, faktur keluaran, meja, pengaturan, …)
+#: tetap dibuka sumber daya yang sama seperti sebelum unit ini, supaya pemegang izin setor pajak saja tidak mendapat
+#: menu yang langsung menolak (tujuan sama dengan blok PM-T4; dihitung saat indeks dibentuk, jadi modul yang menambah
+#: `nav` kemudian tetap terhitung).
+RESOURCE_NAV_ONLY: Dict[str, Tuple[str, ...]] = {"tax_remittance": ("keuangan", "akuntansi", "tax-hub", "cs-pajak")}
 
 
 #: PR-T5 — menu yang butuh AKSI tertentu (bukan sekadar "ada aksi apa pun pada sumber daya modulnya"). Dikirim
@@ -955,7 +976,8 @@ def view_resources_index() -> Dict[str, List[str]]:
     idx: Dict[str, set] = {}
     for m in MODULE_CATALOG:
         for v in m["nav"]:
-            idx.setdefault(v, set()).update(m["resources"])
+            idx.setdefault(v, set()).update(r for r in m["resources"]
+                                            if r not in RESOURCE_NAV_ONLY or v in RESOURCE_NAV_ONLY[r])   # G1-B
     for v, res in VIEW_RESOURCE_OVERRIDES.items():   # R5 — sumber izin layar yang sebenarnya menggantikan modul
         idx[v] = set(res)
     return {k: sorted(v) for k, v in idx.items()}

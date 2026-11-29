@@ -69,6 +69,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Komisi per artikel + tab Skema & Tarif *(KA-1…KA-10)* | `incentive_rates` (+ `template_id`, `product_id`, `rate_key`, `target_name`, `target_code`, `price_bands`, `price_source_rules`; indeks `uq_incentive_rate_key`), `commission_period_rules` (baru, potret aturan bulan saat akrual; indeks `uq_commission_period`), `sales_orders.items[].commission_rule` (potret aturan baris); kunci `commission.price_basis`/`price_bands`/`price_source_rules`/`achievement_multiplier`/`achievement_basis`/`achievement_tiers`; pilihan `hr.payroll_commission_mode` = `auto_and_sheet` | `routers/incentive_rates.py` (`GET …/categories`, `…/articles`, `…/articles/{template_id}/variants`, `POST …/bulk`, `GET …/export`, `POST …/import/preview`, `…/import/apply`, `…/simulate`; POST/PATCH tarif + isian artikel/varian), `services/commission_rules.py` (tarif, potret, pengali harga, hitung baris, pengali capaian, `bekukan_periode`), `services/commission_rate_service.py` (pohon, ubah banyak, Excel), `services/sales_force_service.py` (`_compute_commission_per_sku` membaca potret, `simulate_commission`), `routers/sales_orders.py:create_order` (`potret_pesanan`), `bootstrap.py` (`backfill_incentive_rate_key`, `backfill_so_line_commission_rule`), `gl_service.post_incentive_accrual` (beku sesudah jurnal), `services/incentive_payroll.py` (`MODE_BOTH`, `akru`, `lembar_ke_gaji`), `services/incentive_me.py` (rincian daftar putih) | `RatePayload`, `GenericPatch`, `BulkPayload`, `ImportApplyPayload`, `SimulatePayload` | `IncentiveSchemeView` (SDM › Kinerja & Insentif › Skema & Tarif: `SchemeSourcePicker`, `ArticleRatesTable`, `RateFormModal`, `RatesExcelImport`, `GroupRatesList`, `KartuAkrual`, `SchemeSimulation`); rincian faktor di `MyIncentiveCard` & `SalesHome` |
 | Titipan Tunai Sales & Setoran *(PM-T4)* | `cash_holdings` (satu per kwitansi tunai yang menjadi titipan, nomor `TTP-`), `cash_deposits` (setoran, nomor `STT-`) (+ field `ar_receipts.cash_holding_id`) | `routers/cash_holdings.py` (`GET /api/cash-holdings`, `GET /api/cash-holdings/me/summary`, `GET/POST /api/cash-deposits`, `POST …/{id}/receive` · `/reject` · `/cancel`), `services/cash_holding_service.py` (`mode_tunai`, `periksa_batas`, `buat_titipan` dipanggil `ar_receipt_service.create_receipt`; `terima_setoran` → `cash_ledger.create_cash(ref_type="cash_deposit")`; `rekonsiliasi` = INV-TTP-01), `gl_service.post_cash_holding` / `reverse_cash_holding` | `DepositIn`, `ReceiveIn`, `ReasonIn` | `CashHoldingsView` (Keuangan › Kas & Bank › Titipan Sales), `MobileCashHoldingCard` (Beranda HP sales "Titipan Saya"), `ARReceiptModal` (teks bantu tunai) |
 | Kartu Tindakan Asisten *(AG-T1, AG-T3, AG-T5)* | `ai_action_proposals` | `routers/ai_assist.py` (`GET /api/ai/actions?box=`, `GET /api/ai/actions/{id}`, `POST …/{id}/confirm`, `POST …/{id}/dismiss`, `POST …/{id}/second` — orang kedua AG-T5), `services/ai_actions.py` (jenis lama, alat `propose_action`), `services/ai_cards.py` (golongan A/B/C, alat `prepare_action`, `POST /api/ai/tools/prepare_action`), `services/ai_card_rules.py` (daftar larangan) | — | `TanyaActionCard` (percakapan & tab), `TanyaActions` (Tanya KN › Tindakan) |
+| Setor Pajak *(G1-B, TAX-S)* | `tax_remittances` (nomor `STP-` per PT; kas keluar `ref_type: tax_remittance`) | `routers/tax_remittances.py` (`/api/tax/remittances*`, izin `tax_remittance.*`), `services/tax_remittance_service.py` | model di router (`SetorPajakInput`, `SetorPajakUbah`, `AlasanInput`) | `TaxCenterView` tab Setor pajak |
 | Kunci Masa Pajak *(PK-40)* | `tax_period_locks` | `routers/tax_center.py` (`/api/tax/periods*`), `services/tax_center_service.py` (`assert_masa_terbuka` dipanggil layanan faktur & PPh) | `TaxPeriodLockInput`, `TaxPeriodUnlockInput` | `TaxCenterView` (Akuntansi & Pajak › Pusat Pajak) |
 | Niat Bayar Hutang *(PK-05)* | `ap_payment_intents` | `routers/ap_payments.py`, `services/ap_payment_service.py` (dipanggil bayar faktur & bayar kontrabon) | `VendorBillPaymentCreate`, `ContraBonPayIn` | `VendorBillDetailPanel` & `contrabon/PayModal` (panel bayar, `features/purchasing/apPayment.jsx`) |
 | Kontrabon *(FASE G-7)* | `contra_bons` | `routers/contra_bons.py`, `services/contra_bon_service.py`, `services/contra_bon_reminder.py` | `ContraBonCreate`, `ContraBonDeductionIn`, `ContraBonDecisionIn`, `ContraBonScheduleIn`, `ContraBonPayIn`, `InvoiceExchangeIn` | `ContraBonsView` (Pembelian → Hutang Supplier (AP) → Kontrabon) |
@@ -4366,6 +4367,24 @@ Aturan:      kunci hanya untuk masa yang SUDAH berakhir (WIB); buka wajib alasan
              `status == reported` → terbit/ganti/batal/ubah NSFP faktur keluaran, catat/batal faktur masukan, faktur
              internal antar-PT, rekam/hapus PPh masa itu ditolak 409 (langkah PERIKSA, sebelum tulisan).
 ⚠️ entity_id = SCOPED (per-PT). Tanpa dokumen = masa terbuka (perilaku sebelum PK-40).
+```
+
+#### tax_remittances  [G1-B (TAX-S, 14-RB-04) — Setor pajak: PPN, PPh 23, PPh 4(2), jenis tambahan]
+```
+Collection:  tax_remittances   Prefix: trm_ (dari kunci idempotensi bila ada)   Nomor: {KODE PT}/STP-NNNNN (`doc_number_kinds` `stp`)
+Router:      routers/tax_remittances.py (GET /api/tax/remittances · /jenis · /{id} — `tax_remittance.view`;
+             POST /api/tax/remittances · PATCH /{id} — `tax_remittance.create`)
+Service:     services/tax_remittance_service.py (`daftar_jenis`, `jenis_untuk_layar`, `buat_draf`, `ubah`, `daftar`)
+Component:   features/finance/TaxCenterView.jsx — tab Setor pajak (Tugas 7)
+Key Fields:  id, number, entity_id, jenis (kode baris `tax.setor_pajak_jenis`), jenis_nama, akun_key (kunci Pemetaan Akun
+             `pajak.*` jenis itu), masa (YYYY-MM), nominal, tanggal_setor (= tanggal jurnal), account_id (rekening sumber),
+             cash_type, account_name, ntpn, catatan, attachments[], status (draf|memposting|diposting|membatalkan|batal),
+             gl_status, gl_error, contra_account_code, cash_txn_id, cash_txn_number, journal_entry_id,
+             journal_entry_number, created_by(_id), created_at, updated_at, updated_by
+Indeks:      (entity_id, masa, jenis, status) · (entity_id, tanggal_setor, created_at) — tidak unik (boleh >1 setoran per
+             masa); `number` unik (UNIQUE_DOC_NUMBER_FIELDS); `uq_id`
+Aturan:      draf tanpa kas & jurnal; isian diperiksa (jenis aktif, masa, nominal > 0, tanggal, rekening aktif milik PT).
+⚠️ entity_id = SCOPED (per-PT).
 ```
 
 #### rfid_tags  [FASE 5 IMPLEMENTED — RFID Simulator: tag ↔ roll]

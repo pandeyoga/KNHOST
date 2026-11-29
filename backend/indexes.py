@@ -273,6 +273,12 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "hr_statutory_remittances": [    # PK-22 — setoran BPJS/PPh 21 per masa (tidak unik: boleh >1 setoran per masa)
         [("entity_id", A), ("period", A), ("kind", A)],
     ],
+    # G1-B (TAX-S) — setor pajak per PT per masa per jenis (tidak unik: boleh >1 setoran per masa); daftar terbaru dulu.
+    # Unik `number`: UNIQUE_DOC_NUMBER_FIELDS; `id` turunan kunci idempotensi: uq_id.
+    "tax_remittances": [
+        [("entity_id", A), ("masa", A), ("jenis", A), ("status", A)],
+        [("entity_id", A), ("tanggal_setor", D), ("created_at", D)],
+    ],
     "hr_pay_inputs": [               # PY-T1 — antrean masukan komponen gaji (unik `source_key`: REQUIRED_UNIQUE_INDEXES)
         [("entity_id", A), ("pay_period", A), ("status", A)],
         [("used_run_id", A)],
@@ -558,6 +564,7 @@ UNIQUE_DOC_NUMBER_FIELDS = [
     ("fund_transfers", "number"),     # Kas & Bank 1 (Tugas 4) — Pindah Dana (`PDN-` per PT)
     ("cash_out_requests", "number"),  # Kas & Bank 2 (C6) — pengajuan kas keluar manual (`PKK-` per PT)
     ("cash_counts", "number"),        # Kas & Bank 3 (C3) — opname kas (`OPK-` per PT)
+    ("tax_remittances", "number"),    # G1-B (TAX-S) — setor pajak (`STP-` per PT)
 ]
 
 
@@ -635,6 +642,9 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "cash_out_requests",
     # Kas & Bank 3 (C3) — opname kas (dicari per `id` di setiap aksi; kas penyesuaian menunjuknya lewat `ref_id`).
     "cash_counts",
+    # G1-B (TAX-S) — setor pajak: id dari kunci idempotensi (`trm_` + SHA-1), upsert bersamaan = satu draf; kas setoran
+    # menunjuknya lewat `ref_id`.
+    "tax_remittances",
 ]
 # FIX-7 (butir 7, FIX-5 §8.7) — koleksi bisnis/master lain yang dicari per `id` di jalur permintaan (sensus kode: ≥ 3
 # pemakaian `find_one/update_one({"id": …})`; sensus data acuan 10 Nov 2026: 0 `id` kembar di semua kandidat).
