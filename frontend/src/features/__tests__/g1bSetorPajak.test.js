@@ -38,6 +38,7 @@ jest.mock("../../components/KNDatePicker", () => (p) => (
   <input data-testid={p["data-testid"]} value={p.value || ""} onChange={(e) => p.onChange?.(e.target.value)} />));
 jest.mock("../../components/AttachmentThumb", () => ({ AttachmentThumb: () => <span /> }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};   // jsdom: ErrorNotice menggulir ke pesan
 
 const ENT = [{ id: "ent_ksc", legal_name: "PT Kain Sejahtera Cemerlang", short_name: "KSC" }];
 const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
@@ -148,6 +149,26 @@ describe("panel Setor pajak", () => {
     await click(q(host, "setor-card-ppn-saring"));
     const panggil = mockGet.mock.calls.filter(([u]) => u.endsWith("/tax/remittances")).pop();
     expect(panggil[1].params).toMatchObject({ masa: "2026-10", jenis: "ppn" });
+  });
+
+  test("putaran 1 — akun terpetakan tetapi akan ditolak (akun kontrol / pemetaan ulang): kartu menyebut sebabnya", async () => {
+    const pesan = 'Akun 2-1200 juga akun bawaan "PPN keluaran", yang di KSC dipetakan ke 2-1900.';
+    const kew = { ...KEW, items: KEW.items.map((it) => (it.jenis === "ppn" ? { ...it, akun_masalah: pesan } : it)) };
+    const asli = mockGet.getMockImplementation();
+    mockGet.mockImplementation((url, cfg) => (url.endsWith("/tax/remittances/outstanding")
+      ? Promise.resolve({ data: kew }) : asli(url, cfg)));
+    const { host } = await mount(<TaxRemittancePanel period="2026-10" />);
+    expect(teks(q(host, "setor-card-ppn-masalah"))).toBe(pesan);
+    expect(q(host, "setor-card-pph23-masalah")).toBeNull();
+  });
+
+  test("batal gagal: pesan tampil dan daftar dimuat ulang", async () => {
+    mockPost.mockImplementation(() => Promise.reject({ response: { status: 409, data: { detail: "Kas setor pajak ini sudah dicocokkan dengan mutasi bank — lepaskan dulu di Rekonsiliasi Bank." } } }));
+    const { host } = await mount(<TaxRemittancePanel period="2026-10" />);
+    const sebelum = mockGet.mock.calls.filter(([u]) => u.endsWith("/tax/remittances")).length;
+    await click(q(host, "setor-void-trm_2"));
+    expect(teks(q(host, "setor-aksi-error"))).toMatch(/lepaskan dulu/);
+    expect(mockGet.mock.calls.filter(([u]) => u.endsWith("/tax/remittances")).length).toBeGreaterThan(sebelum);
   });
 
   test("Semua PT: tombol buat mati + alasan tertulis, kartu diganti petunjuk", async () => {

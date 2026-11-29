@@ -41,57 +41,14 @@ import { useEntityScope } from "../../../context/EntityScopeContext";
 import { useAppNav } from "../../../context/AppNavContext";
 import { recentMonths } from "../../hr/payrollUtils";
 
+import { STATUS_OPSI, TEKS_SEMUA_PT, alasanTidakBisaBuat, galatFormSetor, rpSen, statusSetor, teksSelisih } from "./setorPajakUtils";
+
+export { TEKS_SEMUA_PT, TEKS_TANPA_IZIN, alasanTidakBisaBuat, galatFormSetor, rpSen, statusSetor, teksSelisih } from "./setorPajakUtils";
 const PAGE_SIZE = 20;
-export const TEKS_SEMUA_PT = "Pilih satu PT dulu";
-export const TEKS_TANPA_IZIN = "Membuat setor pajak butuh izin membuat setor pajak.";
-const STATUS_OPSI = [{ key: "semua", label: "Semua status" }, { key: "draf", label: "Draf" },
-  { key: "diposting", label: "Diposting" }, { key: "memposting", label: "Sedang diposting" }, { key: "batal", label: "Dibatalkan" }];
-
-/** Rupiah bersen (setoran PPh bisa bersen) — bilangan bulat tampil sama dengan formatCurrency. */
-export const rpSen = (n) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", minimumFractionDigits: 0,
-  maximumFractionDigits: 2 }).format(Number(n) || 0);
-
-/** Status baris untuk `StatusBadge`: ikon + teks + nada (label sama dengan server `STATUS_LABEL`). */
-export function statusSetor(d) {
-  if (d.status === "batal") return { tone: "neutral", icon: "x", label: "Dibatalkan" };
-  if (d.status === "diposting") return { tone: "success", icon: "check", label: "Diposting" };
-  if (d.status === "membatalkan") return { tone: "warning", icon: "clock", label: "Sedang dibatalkan" };
-  if (d.status === "memposting") {
-    return d.gl_status === "failed" ? { tone: "danger", icon: "alert", label: "Jurnal gagal" }
-      : { tone: "warning", icon: "clock", label: "Sedang diposting" };
-  }
-  return { tone: "info", icon: "draft", label: "Draf" };
-}
 
 function LencanaSetor({ doc, testId }) {
   const st = statusSetor(doc);
   return <StatusBadge status={doc.status} tone={st.tone} icon={st.icon} label={st.label} testId={testId} />;
-}
-
-/** Alasan tombol "Buat setor pajak" mati (ditulis di samping tombol — bukan tooltip). "" = boleh. */
-export function alasanTidakBisaBuat({ canWrite, canCreate, jenisCount = null, jenisGagal = false }) {
-  if (!canWrite) return TEKS_SEMUA_PT;
-  if (!canCreate) return TEKS_TANPA_IZIN;
-  if (jenisGagal) return "Jenis setor pajak tidak bisa dimuat — muat ulang halaman.";
-  if (jenisCount === 0) return "Belum ada jenis setor pajak yang aktif (Pengaturan › Pajak › Setor pajak).";
-  return "";
-}
-
-/** Galat isian form (sebelum kirim); "" = siap dikirim. */
-export function galatFormSetor(f) {
-  const n = parseDecimal(f.nominal);
-  if (!f.jenis || !f.masa) return "Pilih jenis dan masa pajak.";
-  if (!(n > 0)) return "Nominal harus lebih dari 0.";
-  if (!f.tanggal_setor) return "Isi tanggal setor.";
-  return "";
-}
-
-/** Kalimat selisih nominal terhadap sisa kewajiban buku besar ("" bila sama atau sisa tidak diketahui). */
-export function teksSelisih(nominal, sisa) {
-  if (sisa == null || nominal == null || nominal === "") return "";
-  const sel = Math.round(((Number(nominal) || 0) - (Number(sisa) || 0)) * 100) / 100;
-  if (Math.abs(sel) < 0.005) return "";
-  return sel > 0 ? `Lebih ${rpSen(sel)} dari sisa kewajiban.` : `Kurang ${rpSen(-sel)} dari sisa kewajiban.`;
 }
 
 function KartuKewajiban({ item, aktif, onSaring, canMap, onMap }) {
@@ -117,6 +74,9 @@ function KartuKewajiban({ item, aktif, onSaring, canMap, onMap }) {
             {canMap && <> <button type="button" className="link-button" data-testid={`setor-card-${item.jenis}-map`} onClick={onMap}>Atur di Pemetaan Akun</button></>}</span>
         </p>
       )}
+      {siap && item.akun_masalah && (   // putaran 1 — I-1/I-2: akun terpetakan tetapi posting akan ditolak
+        <p className="mt-1 flex items-start gap-1.5 text-fs-12 text-kn-warning-text" data-testid={`setor-card-${item.jenis}-masalah`}>
+          <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{item.akun_masalah}</span></p>)}
       {siap && item.akun_bersama && <p className="mt-1 text-fs-12 text-kn-text-2">Akun {item.akun_kode} dipakai bersama jenis lain: sisa = kewajiban akun − semua setorannya.</p>}
     </div>
   );
@@ -365,7 +325,7 @@ export default function TaxRemittancePanel({ period }) {
       await intentBatal.send({ id: d.id, ...body }, (key) => moneyPost(`${API}/tax/remittances/${d.id}/void`, body, key));
       setMsg(`Setor pajak ${d.number} dibatalkan${draf ? "" : "; jurnalnya dibalik"}.`);
       await muatSemua();
-    } catch (e) { setMsg(""); setAksiErr(apiErrorText(e) || "Setor pajak gagal dibatalkan."); }
+    } catch (e) { setMsg(""); setAksiErr(apiErrorText(e) || "Setor pajak gagal dibatalkan."); await muatSemua(); }
     finally { setBusy(false); }
   };
 
