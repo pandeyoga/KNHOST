@@ -81,3 +81,24 @@ async def test_G1A_T6b_hutang_jatuh_tempo_memuat_tagihan_tanpa_po(klien, db, kep
     assert (b["ref_type"], b["number"], b["value"], b["age_kind"], b["entity_id"]) == (
         "vendor_bill", "VB-PA_PO", 750_000, "overdue", "ent_ksc"), b
     assert b["at"].startswith(_hari(-3)) and b["supplier_id"] == "sup_g1a6b" and "tanpa PO" in b["subtitle"]
+
+
+# ═══ T6c — 09-CC-06 ══════════════════════════════════════════════════════════════════════════════════════════════
+async def test_G1A_T6c_uang_muka_cocok_menyebut_tanggal_penilaian(db):
+    """Menutup bulan lalu: butir "Uang muka cocok" menilai keadaan hari ini (bukan akhir periode) — kalimatnya kini
+    menyebut keduanya dan `rincian` membawa tanggalnya. Bulan berjalan: kalimat lama "(keadaan hari ini)"."""
+    import datetime
+    from pembantu import pt_uji
+    from services import closing_checklist as ceklis
+    from services.book_date import tanggal_buku
+    eid = await pt_uji("G1A6C")
+    hari_ini = tanggal_buku()
+    lalu = (datetime.date.fromisoformat(hari_ini[:8] + "01") - datetime.timedelta(days=1)).isoformat()[:7]
+    c = await ceklis.build("month", lalu, eid)
+    it = next(x for x in c["items"] if x["key"] == "uang_muka_cocok")
+    assert "bukan per akhir periode" in it["detail"] and "dinilai dengan keadaan" in it["detail"].lower(), it["detail"]
+    assert "(keadaan hari ini)" not in it["detail"], it["detail"]
+    assert it["rincian"]["dinilai_per"] == hari_ini[:10] and it["rincian"]["akhir_periode"].startswith(lalu), it["rincian"]
+    c = await ceklis.build("month", hari_ini[:7], eid)
+    it = next(x for x in c["items"] if x["key"] == "uang_muka_cocok")
+    assert "(keadaan hari ini)" in it["detail"] and "bukan per akhir periode" not in it["detail"], it["detail"]
