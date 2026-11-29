@@ -492,6 +492,18 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   posting ditolak sampai dipetakan) → batal = jurnal balik; kewajiban per masa dari buku besar; NTPN & lampiran;
   izin `tax_remittance.view/create/post/void`. Kas manual keluar berkata setor pajak (`tax.setor_pajak_kata_kas_manual`)
   ditolak dan diarahkan ke Setor pajak (dulu jatuh ke 6-4000). Rencana `docs/superpowers/plans/2026-11-29-g1-b-setor-pajak.md`.
+- 2026-11-29 G2-C1 izin putus sendiri + Fase 0 izin (keputusan pemilik M7, O0-1; rencana
+  `docs/superpowers/plans/2026-11-29-g2-c1-putus-sendiri.md`): hak **memutuskan dokumen sendiri** = izin per aksi kontrol
+  dua orang (`putus_sendiri.<aksi>`, modul "Memutuskan Dokumen Sendiri", bawaan Admin, bisa diberikan ke peran lain)
+  menggantikan pengecualian nama peran Admin di `services/dual_control.py`; aturan **satu-satunya pemegang izin** di PT
+  boleh memutus sendiri (`kontrol.satu_pemegang_boleh_sendiri`, izin memutus per aksi di `config_catalog_kontrol`); jejak
+  menyebut jalannya. Paket **longgar** M7: kas keluar manual & pengecualian retur keluar dari "Aksi yang selalu dua orang";
+  selisih opname sampai toleransi per PT (`kontrol.selisih_kas.batas_nominal`, bawaan Rp5.000) dibukukan penghitungnya
+  sendiri; pindah saldo tetap dua orang; isian VPS lewat `scripts/blueprint/lapor_kontrol_longgar.py` (lapor; H3).
+  Fase 0 audit 06: izin baru `inventory.override_grade`, `logistics.view_pickup_code`; Performa Saya, permintaan internal,
+  PIC kampanye, pencari sales asisten, pratinjau ringkasan, WebSocket pelacakan dari izin; layar (lonceng, PO, amandemen,
+  kampanye, kunjungan, pelanggan, HP sales) dari izin / jawaban server / sifat peran (gerbang layar 18 → 4, sisa RFID H7);
+  ratchet backend baru `scripts/guardrails/verify_role_gate_api.py` (INV-ROLE-03).
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).

@@ -72,9 +72,10 @@ backend baru.
   (G2-A), `middleware/`, berkas RFID (H7: `features/rfid/*`, `StockOpnameTab.jsx` — W6 ditahan), `deploy/`.
 - Data nyata (H3): tidak ada tulisan ke isian tersimpan; skrip `scripts/blueprint/lapor_kontrol_longgar.py` hanya membaca
   (mode lapor) — `--terapkan` disediakan, tidak dijalankan.
-- Migrasi izin sekali jalan pola PR-T4 (`custom_role_service.migrate_kpi_permission`) hanya untuk mempertahankan perilaku
-  hari ini (W2: peran kustom tanpa acuan yang hari ini melihat kode ambil). Ini jalur bawaan (sinkron izin saat start),
-  dicatat di laporan untuk lead.
+- ~~Migrasi izin sekali jalan pola PR-T4 untuk W2~~ — **menyimpang (pelaksanaan):** tidak dibuat. Izin baru hanya
+  lewat jalur bawaan (`sync_permission_modules` + "Ikuti peran dasar"); peran kustom tanpa acuan / bermodul diubah yang
+  hari ini melihat kode ambil akan melihatnya tersembunyi sampai Admin menambahkan izin `logistics.view_pickup_code`
+  (arah aman: kode tidak tampil). Alasan: migrasi matriks izin tersimpan = menyentuh data nyata (H3); dicatat di laporan.
 - Uji hemat: berkas uji terkait + tetangga dekat; tidak menjalankan suite penuh, gate, server, atau sapuan.
 
 ## Review Focus
@@ -139,6 +140,8 @@ backend baru.
 - Modify: `backend/access_modules.py` (modul `putus_sendiri`, `RESOURCE_LABEL`, `ACTION_LABEL["putus_sendiri.<aksi>"]`,
   `_SENSITIVE_GROUPS`)
 - Modify: `backend/config_catalog_kontrol.py` (`_IZIN` aksi → pasangan izin memutus; field `izin` di `KONTROL_AKSI`)
+- Create (Tugas 2): `backend/kontrol_aksi.py` — daftar aksi kontrol jadi data murni (dibaca izin & label tanpa memuat
+  registry; impor dari `access_modules` ke katalog kontrol menggeser urutan pendaftaran kunci)
 - Modify: `scripts/guardrails/verify_permission_checked.py` (`DINAMIS[("putus_sendiri","*")]`)
 - Test: `backend/tests_mem/test_G2C1_T1_izin_putus_sendiri.py`
 
@@ -229,8 +232,8 @@ GET /api/approval-policies/can-decide/me?...&kontrol=<aksi>&pengaju_id=&nominal=
 - Modify: `backend/routers/home.py` (S4), `backend/routers/internal_requests.py` (S5), `backend/services/grade_service.py`
   + `backend/routers/qc_inspection.py` (F4), `backend/services/logistics_service.py` + `backend/routers/logistics.py` (W2),
   `backend/routers/marketing.py` + `backend/services/ai_tools.py` (H6), `backend/routers/scheduler.py` + `backend/server.py` (R3)
-- Modify: `backend/permissions_config.py`, `backend/access_modules.py` (dua izin baru, label), `backend/services/custom_role_service.py`
-  + `backend/bootstrap.py` (migrasi sekali jalan W2)
+- Modify: `backend/permissions_config.py`, `backend/access_modules.py` (dua izin baru, label) — tanpa migrasi (lihat
+  Global Constraints)
 - Modify: `frontend/src/features/wms/RollGradePanel.jsx` (izin baru F4)
 - Test: `backend/tests_mem/test_G2C1_T5_fase0_backend.py`
 
