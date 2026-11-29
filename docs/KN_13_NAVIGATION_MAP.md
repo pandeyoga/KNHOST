@@ -593,6 +593,11 @@ KA-9 — hub Kinerja & Insentif lima tab (Capaian · Lembar Insentif · **Skema 
 membuka Skema & Tarif. Modul akses Pengawasan Tim Sales & Kredit (`sales_force`) memuat `hrd` · `hr-kpi-hub` ·
 `incentive-scheme`; sumber izin tab = `sales_force` (`VIEW_RESOURCE_OVERRIDES`).
 
+G2-F (29 Nov 2026, tambahan pemilik 4) — **Gudang & Logistik › Stok & ATP › Stok di Mitra** (`makloon-wip`, A M G GA MD;
+Finance mewarisi Manajer): kain di mitra makloon per mitra × SPK × tahap (umur, tenggat, progres, rantai SPK, nilai bila
+berizin lihat HPP). Hub Stok & ATP kini 4 tab; MD hanya melihat tab ini. Modul akses Pemasok & Makloon memuat `gudang` ·
+`stock-atp` · `makloon-wip`; sumber izin tab = `makloon_order` (`VIEW_RESOURCE_OVERRIDES`).
+
 Dipindah ke luar keuangan: **Pembelian › Pesanan Pembelian › Landed Cost** (`landed-cost`, A M; hub kini 7 tab — baseline
 INV-UI-13) dan **Gudang & Logistik › Kendaraan** (`vehicle-logs`, A M G S). CRM & Pelanggan tinggal tiga sub-tab
 (Pelanggan · Prospek · Interaksi). Pengaturan › Penjualan tidak lagi memuat Komisi & Insentif; Finance kini melihat
