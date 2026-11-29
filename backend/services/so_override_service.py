@@ -454,6 +454,11 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
         from services import credit_gate as _cg
         from services.customer_service import _order_grand_total
         await _cg.after_order_changed(order_id, _order_grand_total(order), order.get("payment_term_code") or "", actor)
+        # G2-A T2 (10-CC-02) — jadwal tagihan + kode bayar ikut nilai/termin baru, tahan bayar disegarkan (tidak melempar)
+        from services import billing_schedule_service as _bss
+        from services import pay_hold_service as _phs
+        await _bss.kait_aman("override SO", _bss.on_order_changed, order_id, actor)
+        await _phs.segarkan_sesudah_ubah(order_id, actor, why="override SO")
     fresh = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     event = None
     if diff:

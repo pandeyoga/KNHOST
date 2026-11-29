@@ -157,6 +157,22 @@ async def start(order: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -
     return so.get("pay_hold")
 
 
+async def segarkan_sesudah_ubah(order_id: str, actor: Optional[Dict[str, Any]] = None,
+                                why: str = "nilai pesanan berubah") -> None:
+    """G2-A T2 (10-DP-05) — nilai pesanan `approved` berubah (amandemen, override): tahan bayar mengikuti nilai baru.
+    `start` memperbarui `pay_hold.required`/`basis` (atau mulai menahan bila kini wajib bayar dan kurang), lalu
+    `clear_if_paid` membuka tahan bila bagian wajib baru sudah terpenuhi (lepas otomatis bila Admin Sales sudah "Periksa
+    & lepas"). Efek samping: galat dicatat, tidak dilempar (perubahan pesanan tetap sah)."""
+    try:
+        so = await _muat(order_id)
+        if so.get("status") != "approved":
+            return
+        await start(so, actor)
+        await clear_if_paid(order_id, actor, why=why)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[pay_hold] tahan bayar %s sesudah %s gagal disegarkan: %s", order_id, why, exc)
+
+
 #: R12 — status "belum dilepas ke gudang": pesanan yang wajib bayar dulu di status ini belum boleh menerima uang dari
 #: pencatat tanpa `payment_report.decide` (pagar B3). R13 — termasuk `waiting_stock` (backorder murni: pesanan lahir di
 #: sana, menerima alokasi, lalu naik ke `approved` + `start()` lewat `advance_so_if_all_approved`).

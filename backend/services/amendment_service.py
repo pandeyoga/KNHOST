@@ -888,6 +888,12 @@ async def _apply(amd: Dict[str, Any], actor: Dict[str, Any], auto: bool) -> Dict
     except Exception as exc:  # noqa: BLE001 — amandemen tetap berlaku; penilaian kredit dicatat
         import logging
         logging.getLogger(__name__).warning("[CR-T3] gerbang kredit sesudah amandemen %s gagal: %s", amd.get("number"), exc)
+    # G2-A T2 (10-CC-02, DP-05) — sesudah tersimpan: jadwal tagihan + kode bayar ikut nilai baru (`on_order_changed` →
+    # `sync_order` → pembetul kode), lalu tahan bayar disegarkan (wajib baru / terpenuhi → buka). Tidak melempar.
+    from services import billing_schedule_service as _bss
+    await _bss.kait_aman("amandemen", _bss.on_order_changed, amd["doc_id"], actor)
+    from services import pay_hold_service as _phs
+    await _phs.segarkan_sesudah_ubah(amd["doc_id"], actor, why=f"amandemen {amd.get('number', '')}".strip())
 
     now = now_iso()
     # `refs` TIDAK ditulis di sini: tautan dua arah (amends, issued) sudah didorong `doc_refs_service` selama penerapan.
