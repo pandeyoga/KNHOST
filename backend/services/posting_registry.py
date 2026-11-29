@@ -65,6 +65,9 @@ async def _retry_cash(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     if doc.get("ref_type") == "fund_transfer" and doc.get("ref_id"):   # Kas & Bank 1 — ringkasan jurnal Pindah Dana
         from services.fund_transfer_service import segarkan_jurnal
         await segarkan_jurnal(doc["ref_id"])
+    if doc.get("ref_type") == "tax_remittance" and doc.get("ref_id"):   # G1-B — setor pajak menjadi Diposting
+        from services.tax_remittance_service import selesaikan_dari_kas
+        await selesaikan_dari_kas(doc["ref_id"])
 
 
 async def _retry_ar_receipt(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:

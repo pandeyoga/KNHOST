@@ -45,6 +45,7 @@ MONEY_PREFIXES = (
     "/api/cash-counts",   # Kas & Bank 3 — opname kas: hitung, putusan setujui/tolak selisih, batal (kas penyesuaian)
     "/api/kas-kecil/",   # Kas & Bank 3 — isi ulang dana tetap kas kecil (Pindah Dana bertanda; tinjauan akhir Minor 4)
     "/api/cash-out-requests",   # Kas & Bank 2 — putusan setujui/tolak/batal pengajuan kas keluar manual
+    "/api/tax/remittances",   # G1-B (TAX-S) — setor pajak: buat draf, posting (kas + jurnal), batal (jurnal balik)
 )
 # Daftar-izin (berkas relatif `frontend/src`, potongan URL) → alasan ≥ 20 huruf. Awal: kosong.
 ALLOW: dict[tuple[str, str], str] = {}

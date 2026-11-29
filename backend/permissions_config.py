@@ -1156,3 +1156,20 @@ for _role, _mods in LBT1_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# G1-B (TAX-S, 14-RB-04; keputusan pemilik O5-3) — dokumen Setor pajak (PPN, PPh 23, PPh 4(2)). Sumber daya baru
+# `tax_remittance` (modul akses "Uang Masuk, Piutang & Faktur Pajak", tab Pajak › PPN & PPh): `view` melihat setoran &
+# kewajiban per masa; `create` membuat/mengubah draf, NTPN, lampiran; `post` memposting (kas keluar + jurnal Dr hutang
+# pajak / Cr kas-bank); `void` membatalkan (draf tanpa jurnal; diposting = jurnal balik). Penerima bawaan = yang hari
+# ini mencatat dan menjurnal pajak di Pusat Pajak (`accounting.manage`): Admin, Manajer, dan Finance (K-FIN-01: Finance
+# setara Manajer — semua aksi). `post` dan `void` masuk bersama endpointnya (Tugas 3 dan 4; INV-PERM-01). Instalasi lama
+# menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules`
+# (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+G1B_TAX_REMITTANCE_ACTIONS = ("view", "create", "post", "void")
+G1B_DEFAULT_PAIRS = {r: {"tax_remittance": G1B_TAX_REMITTANCE_ACTIONS} for r in ("admin", "manager", "finance")}
+for _role, _mods in G1B_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]

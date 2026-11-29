@@ -37,7 +37,7 @@
   "consolidation": {"izin": [["accounting", "view"]], "endpoint": "/api/finance/consolidation/summary"},
   "tax-invoices": {"izin": [["tax_invoice", "view"]], "endpoint": "/api/tax-invoices"},
   "input-tax": {"izin": [["input_tax", "view"]], "endpoint": "/api/input-tax-invoices"},
-  "cs-pajak": {"izin": [["accounting", "view"]], "endpoint": "/api/tax/summary"},
+  "cs-pajak": {"izin": [["accounting", "view"], ["tax_remittance", "view"]], "endpoint": "/api/tax/summary", "endpoint_per_izin": {"accounting.view": "/api/tax/summary", "tax_remittance.view": "/api/tax/remittances"}},
   "fixed-assets": {"izin": [["fixed_asset", "view"]], "endpoint": "/api/fixed-assets"},
   "landed-cost": {"izin": [["landed_cost", "view"]], "endpoint": "/api/landed-costs"},
   "vehicle-logs": {"izin": [["vehicle_log", "view"]], "endpoint": "/api/vehicle-usage-logs"},

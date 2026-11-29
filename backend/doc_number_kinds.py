@@ -103,6 +103,9 @@ KINDS_LIST: List[Dict[str, Any]] = [
     _k("pkk", "Pengajuan kas keluar manual", "Keuangan", "cash_out_requests", "number", "PKK-"),
     # Kas & Bank 3 (C3) — opname kas (hitung fisik rekening tunai), deret per PT.
     _k("opk", "Opname kas", "Keuangan", "cash_counts", "number", "OPK-"),
+    # G1-B (TAX-S) — setor pajak (PPN, PPh 23, PPh 4(2)), deret per PT. `STP-`, bukan `STR-` (setoran gaji PK-22) /
+    # `STT-` (setoran titipan PM-T4).
+    _k("stp", "Setor pajak", "Keuangan", "tax_remittances", "number", "STP-"),
     # ── Gudang ─────────────────────────────────────────────────────────────────────────────────────────────────────
     _k("trf", "Mutasi gudang", "Gudang", "warehouse_transfers", "code", "TRF-"),
     _k("grn", "Penerimaan barang", "Gudang", "goods_receipts", "number", "GRN-"),

@@ -597,6 +597,12 @@
     "replace",
     "cancel"
    ],
+   "tax_remittance": [
+    "view",
+    "create",
+    "post",
+    "void"
+   ],
    "template": [
     "view",
     "create",
@@ -1247,6 +1253,12 @@
     "replace",
     "cancel"
    ],
+   "tax_remittance": [
+    "view",
+    "create",
+    "post",
+    "void"
+   ],
    "template": [
     "view"
    ],
@@ -1832,6 +1844,12 @@
     "update",
     "replace",
     "cancel"
+   ],
+   "tax_remittance": [
+    "view",
+    "create",
+    "post",
+    "void"
    ],
    "template": [
     "view"
@@ -3929,6 +3947,7 @@
    "period",
    "reports",
    "tax_invoice",
+   "tax_remittance",
    "vendor_bill"
   ],
   "amendment-reasons": [
@@ -4132,7 +4151,8 @@
    "payment_report",
    "payment_variance",
    "penalty",
-   "tax_invoice"
+   "tax_invoice",
+   "tax_remittance"
   ],
   "cs-price-list": [
    "price_approval",
@@ -4530,6 +4550,7 @@
    "sales_force",
    "sales_return",
    "tax_invoice",
+   "tax_remittance",
    "vendor_bill"
   ],
   "landed-cost": [
@@ -5372,6 +5393,7 @@
    "payment_variance",
    "penalty",
    "tax_invoice",
+   "tax_remittance",
    "vendor_bill"
   ],
   "tax-invoices": [

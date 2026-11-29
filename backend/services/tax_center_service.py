@@ -55,9 +55,10 @@ async def list_periods(entity_id: Optional[str]) -> List[str]:
     in_dates = await db.tax_invoices_in.distinct("faktur_date", eq)
     pay_periods = await db.hr_payroll_runs.distinct("period", eq)
     pph_periods = await db.tax_pph_records.distinct("period", eq)
+    setor_periods = await db.tax_remittances.distinct("masa", eq)   # G1-B — masa dokumen Setor pajak
     # PK-40 — masa faktur = periode WIB (`period_of`), sama dengan saringan rekap PPN (dulu 7 huruf pertama = bulan UTC).
     months = {input_tax_service.period_of(d) for d in list(out_dates) + list(in_dates) if d}
-    months |= {p for p in pay_periods if p} | {p for p in pph_periods if p}
+    months |= {p for p in pay_periods if p} | {p for p in pph_periods if p} | {p for p in setor_periods if p}
     months.add(_cur_month())
     return sorted({m for m in months if m}, reverse=True)
 

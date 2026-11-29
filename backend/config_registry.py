@@ -170,6 +170,9 @@ _sisip_sub_kft7("persetujuan", _S("dua-orang-kas", "Dua orang: opname kas"), ses
 # Kas & Bank 4 (C7) — batas uang muka karyawan (PD) terbuka per pemegang dan tenggat LPJ (`kas.pd_terbuka_maks`,
 # `kas.lpj_tenggat_hari`; sub-judul "Mata uang & tutup buku" tempat `finance.lpj_wajib_lampiran` sudah 14 kunci).
 _sisip_sub_kft7("bank-kasus", _S("uang-muka-karyawan", "Uang muka karyawan (PD) & LPJ"), sesudah="opname-kas")
+# G1-B (TAX-S) — dokumen Setor pajak: daftar jenis setoran (`tax.setor_pajak_jenis`) dan pagar kas manual
+# (`tax.setor_pajak_kata_kas_manual`). Sub-judul "Pajak" sudah 13 kunci; dua kunci baru di sub-judul sendiri.
+_sisip_sub_kft7("pajak-pembukuan", _S("setor-pajak", "Setor pajak"), sesudah="pajak")
 GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})
@@ -505,7 +508,9 @@ VALUE_FORMATS = ("regex", "json_map", "tarif_berjenjang",
                  # KF-T4 — `date`: kosong atau `YYYY-MM-DD` · `multiline`: teks bebas berbaris (kotak multi-baris).
                  "date", "multiline",
                  # PM-T2 — `kode_huruf`: 2–4 huruf besar A–Z (awalan kode bayar, mis. `KN`).
-                 "kode_huruf")
+                 "kode_huruf",
+                 # G1-B (TAX-S) — `jenis_setor_pajak`: baris {aktif, kode, nama, akun} tabel jenis setor pajak.
+                 "jenis_setor_pajak")
 
 
 def _check_format(entry: Dict[str, Any], value: Any) -> Any:
@@ -540,6 +545,8 @@ def _check_format(entry: Dict[str, Any], value: Any) -> Any:
         if not _re.fullmatch(r"[A-Z]{2,4}", teks):
             raise ValueError(f"'{entry['label']}' harus 2–4 huruf besar A–Z (mis. KN).")
         return teks
+    if fmt == "jenis_setor_pajak":
+        return _jenis_setor_pajak(entry, value)
     if fmt == "date":
         import datetime as _dt
         teks = str(value or "").strip()
@@ -550,6 +557,45 @@ def _check_format(entry: Dict[str, Any], value: Any) -> Any:
                 raise ValueError(f"'{entry['label']}' harus tanggal (tahun-bulan-tanggal) atau dikosongkan.") from exc
         return teks
     return value
+
+
+# ── G1-B (TAX-S) — `value_format="jenis_setor_pajak"`: daftar jenis dokumen Setor pajak ────────────────────────────────
+def _jenis_setor_pajak(entry: Dict[str, Any], value: Any) -> List[Dict[str, Any]]:
+    """Tiap baris = satu jenis setoran: `kode` huruf kecil/angka/garis bawah (2–30, unik), `nama` wajib (≤ 40 huruf,
+    unik), `akun` = salah satu pilihan kolom `akun` (kunci Pemetaan Akun `pajak.*`), `aktif` ya/tidak. Daftar kosong
+    ditolak (tanpa jenis, dokumen Setor pajak tidak bisa dibuat)."""
+    import re as _re
+    label = f"'{entry['label']}'"
+    if not isinstance(value, list) or not value:
+        raise ValueError(f"{label} harus berisi paling sedikit satu jenis setoran.")
+    kol = next((c for c in entry.get("columns") or [] if c.get("name") == "akun"), {})
+    akun_sah = {str(o["value"]): o.get("label") or o["value"] for o in kol.get("options") or []}
+    out: List[Dict[str, Any]] = []
+    kode_ada: set = set()
+    nama_ada: set = set()
+    for i, r in enumerate(value, 1):
+        if not isinstance(r, dict):
+            raise ValueError(f"{label} baris {i}: isinya tidak sah.")
+        kode = str(r.get("kode") or "").strip().lower()
+        if not _re.fullmatch(r"[a-z0-9_]{2,30}", kode):
+            raise ValueError(f"{label} baris {i}: kode harus 2–30 huruf kecil, angka, atau garis bawah (mis. pph25).")
+        nama = str(r.get("nama") or "").strip()
+        if not nama or len(nama) > 40:
+            raise ValueError(f"{label} baris {i}: nama wajib diisi (paling banyak 40 huruf).")
+        akun = str(r.get("akun") or "").strip()
+        if akun not in akun_sah:
+            raise ValueError(f"{label} baris {i}: akun '{akun}' tidak dikenal. Pilihan: {', '.join(akun_sah.values())}.")
+        if kode in kode_ada:
+            raise ValueError(f"{label}: kode '{kode}' tertulis dua kali.")
+        if nama.lower() in nama_ada:
+            raise ValueError(f"{label}: nama '{nama}' tertulis dua kali.")
+        kode_ada.add(kode)
+        nama_ada.add(nama.lower())
+        aktif = r.get("aktif", True)
+        if not isinstance(aktif, bool):
+            raise ValueError(f"{label} baris {i}: kolom aktif harus Ya atau Tidak.")
+        out.append({"aktif": aktif, "kode": kode, "nama": nama, "akun": akun})
+    return out
 
 
 # ── PK-46 — `value_format="tarif_berjenjang"`: tabel tarif berlapis (PPh 21 TER, pasal 17) ─────────────────────────────
@@ -876,3 +922,4 @@ import config_catalog_nilai  # noqa: E402,F401  (KF-T7 — nilai bisnis yang dul
 import config_catalog_budget  # noqa: E402,F401  (PK-39 — mode pemeriksaan anggaran)
 import config_catalog_insentif  # noqa: E402,F401  (KM-T1 — definisi angka insentif per PT)
 import config_catalog_kredit  # noqa: E402,F401  (CR-T3 — gerbang kredit: titik periksa, eksposur, izin kredit)
+import config_catalog_tax  # noqa: E402,F401  (G1-B TAX-S — jenis setor pajak & pagar kas manual)

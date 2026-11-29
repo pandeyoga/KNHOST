@@ -52,7 +52,8 @@ JENIS_KP35 = {"vbm", "emp", "sord"}
 # Kas & Bank 1 (Tugas 4) — deret baru `PDN-` (Pindah Dana antar rekening, per PT): alasan sama.
 # Kas & Bank 2 (C6) — deret baru `PKK-` (pengajuan kas keluar manual, per PT): alasan sama.
 # Kas & Bank 3 (C3) — deret baru `OPK-` (opname kas, per PT): alasan sama.
-AWALAN_SESUDAH_KPT5 = {"PKR-", "STR-", "TTP-", "STT-", "LIN-", "ICC-", "SJM-", "LB-", "PDN-", "PKK-", "OPK-"}
+# G1-B (TAX-S) — deret baru `STP-` (setor pajak, per PT): alasan sama.
+AWALAN_SESUDAH_KPT5 = {"PKR-", "STR-", "TTP-", "STT-", "LIN-", "ICC-", "SJM-", "LB-", "PDN-", "PKK-", "OPK-", "STP-"}
 
 
 # ── Fungsi LAMA (salinan utuh `backend/core_utils.py` di 1392969; oracle setara) ──────────────────────────────────

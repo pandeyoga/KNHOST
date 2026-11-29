@@ -94,6 +94,8 @@ CANONICAL_COLLECTIONS = {
     "budget_history",
     # ── PK-22 (blueprint) — proses gaji (jenis `payroll_run` registri posting) + setoran kewajiban (BPJS, PPh 21) ──
     "hr_payroll_runs", "hr_statutory_remittances",
+    # ── G1-B (TAX-S) — setor pajak (PPN, PPh 23, PPh 4(2)) per PT; kas keluar `ref_type="tax_remittance"` ──
+    "tax_remittances",
     # ── KM-T1 (blueprint) — Meja Insentif: target per PT (kunci baru), komponen, versi definisi, dua fakta turunan ──
     "sales_targets", "incentive_components", "incentive_definitions", "fact_shipment_sales", "fact_collections",
     # ── KM-T3 (blueprint) — lembar insentif (dokumen keputusan, potret angka dasar per baris) ──

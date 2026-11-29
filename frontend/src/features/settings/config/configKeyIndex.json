@@ -264,6 +264,11 @@
      "advanced": false
     },
     {
+     "id": "setor-pajak",
+     "label": "Setor pajak",
+     "advanced": false
+    },
+    {
      "id": "tutup-buku",
      "label": "Mata uang & tutup buku",
      "advanced": false
@@ -2589,6 +2594,14 @@
   "finance.tahan_kirim_tunai": [
    "pembayaran-pelanggan",
    "syarat-bayar"
+  ],
+  "tax.setor_pajak_jenis": [
+   "pajak-pembukuan",
+   "setor-pajak"
+  ],
+  "tax.setor_pajak_kata_kas_manual": [
+   "pajak-pembukuan",
+   "setor-pajak"
   ]
  }
 }

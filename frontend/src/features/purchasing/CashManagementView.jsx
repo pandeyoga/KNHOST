@@ -92,6 +92,7 @@ export const REF_LABEL = {
   // S4 (pelatihan 18 Nov) — kas bayar gaji & setoran PPh 21/BPJS tidak membawa nomor dokumen: dulu "Anulir lewat dokumen lain".
   // Label pendek: kolom aksi tidak turun baris (teks panjang terpotong).
   payroll_run: "Proses Gaji", statutory_remittance: "Setoran gaji",
+  tax_remittance: "Setor pajak",   // G1-B (TAX-S) — label sama dengan backend `cash_ledger.REF_LABEL`
 };
 
 /**

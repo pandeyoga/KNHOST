@@ -152,9 +152,14 @@ def _jendela_masa(period: str) -> Dict[str, str]:
 async def _gl_ppn_masa(period: str, entity_q: Dict[str, Any]) -> Dict[str, float]:
     """PK-40 — mutasi akun PPN di buku besar masa itu (jurnal bukan `void`, PT sama, tanggal buku dalam masa):
     keluaran = kredit − debit akun `penjualan.ppn_keluaran`; masukan = debit − kredit akun `pembelian.ppn_masukan`
-    (semua kode yang pernah dipakai kebutuhan itu: `known_codes`)."""
+    (semua kode yang pernah dipakai kebutuhan itu: `known_codes`).
+
+    G1-B (TAX-S) — jurnal kas Setor pajak (dan pembaliknya) TIDAK dihitung: setoran melunasi hutang PPN masa lalu, bukan
+    faktur masa ini. Tanpa ini, PT yang memetakan Hutang PPN ke akun PPN Keluaran melihat buku besar keluaran masa
+    setor turun sebesar setoran dan "selisih" palsu terhadap faktur."""
     import calendar
     from services.gl_mapping_service import known_codes
+    from services.tax_remittance_service import jurnal_setor, kas_setor_pajak_ids
     out_codes = set(await known_codes("penjualan.ppn_keluaran"))
     in_codes = set(await known_codes("pembelian.ppn_masukan"))
     y, m = int(period[:4]), int(period[5:7])
@@ -162,7 +167,10 @@ async def _gl_ppn_masa(period: str, entity_q: Dict[str, Any]) -> Dict[str, float
     q = {"status": {"$ne": "void"}, **entity_q, "lines.account_code": {"$in": sorted(out_codes | in_codes)},
          "date": {"$gte": f"{period}-01", "$lte": f"{akhir}T23:59:59.999999"}}   # sama dengan batas laporan
     keluaran = masukan = 0.0
-    async for je in db.journal_entries.find(q, {"_id": 0, "lines": 1}):
+    kas_setor = await kas_setor_pajak_ids(entity_q)
+    async for je in db.journal_entries.find(q, {"_id": 0, "lines": 1, "source_type": 1, "source_id": 1}):
+        if jurnal_setor(je, kas_setor):
+            continue
         for ln in je.get("lines") or []:
             code = ln.get("account_code")
             dr, cr = float(ln.get("debit") or 0), float(ln.get("credit") or 0)

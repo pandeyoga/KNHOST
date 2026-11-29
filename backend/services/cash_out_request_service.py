@@ -383,6 +383,12 @@ async def _periksa_terbit(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[st
         raise _galat(409, f"{cl.PESAN_KATEGORI_TRANSFER_DITUTUP} {tetap}")
     if cl.kategori_kas_manual_ditutup(kategori):
         raise _galat(409, f"{cl.PESAN_KATEGORI_PEMBELIAN_GAJI_DITUTUP} {tetap}")
+    # G1-B (TAX-S, putaran 1 M-1) — pagar setor pajak kas manual juga untuk pengajuan yang menunggu SEBELUM pagar rute
+    # dipasang (pengajuan baru sudah ditolak di rute): dulu tetap terbit sebagai beban 6-4000.
+    from services import tax_remittance_service as trm
+    kata_pajak = await trm.kas_manual_setor_pajak(eid, "out", kategori, doc.get("description") or "")
+    if kata_pajak:
+        raise _galat(409, f"{trm.PESAN_KAS_MANUAL.format(kata=kata_pajak)} {tetap}")
     try:
         await cl.periksa_rekening(eid, doc.get("account_id") or "", doc.get("cash_type") or "")
     except cl.CashRejected as exc:
