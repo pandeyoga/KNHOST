@@ -701,38 +701,62 @@ def penilai_final(sales_id: str, entity_id: Optional[str]):
     return _final
 
 
-def penilai_versi(sales_id: str, entity_id: Optional[str]):
-    """G2-B (KB-0) — `async (pt, bulan) -> int`: versi aturan komisi bulan `bulan` sales ini di PT `pt`
-    (`services.komisi_kb0`). Catatan finalisasi (`commission_carry_balances`) yang masih berlaku (`catatan_berlaku`) →
-    `versi_aturan`-nya (catatan tanpa isian = `VERSI_LAMA`, difinalkan sebelum paket KB-0). Catatan yang finalisasinya
-    tidak berlaku lagi (jurnal dianulir/dibalik) = bulan belum final → `VERSI_KINI`. Tanpa catatan: final cadangan R25
-    (`waktu_final_cadangan`: jurnal akrual hidup / jurnal gaji terposting) → `VERSI_LAMA`; selain itu `VERSI_KINI`.
-    Catatan dimuat sekali per proses hitung; cadangan sekali per PT·bulan."""
-    from services.komisi_kb0 import VERSI_KINI, VERSI_LAMA
-    cache: Dict[str, Any] = {}
+class CatatanFinal:
+    """G2-B (KB-0) — catatan finalisasi komisi satu sales (`commission_carry_balances`), dimuat sekali per proses hitung.
 
-    async def _versi(pt: str, bulan: str) -> int:
+    `versi(pt, bulan)` → versi aturan komisi bulan itu (`services.komisi_kb0`): catatan yang masih berlaku
+    (`catatan_berlaku`) → `versi_aturan`-nya (tanpa isian = `VERSI_LAMA`, difinalkan sebelum paket KB-0); catatan yang
+    finalisasinya tidak berlaku lagi (jurnal dianulir/dibalik) = bulan belum final → `VERSI_KINI`. Tanpa catatan: final
+    cadangan R25 (`waktu_final_cadangan`) yang lahir SEBELUM rilis KB-0 (`komisi_kb0.waktu_rilis`) → `VERSI_LAMA`;
+    selain itu `VERSI_KINI` (perbaikan putaran 1, b2-C1 — jurnal akrual yang diposting kode KB-0 tidak menurunkan sales
+    yang dikeluarkan dari akrual ke aturan lama). `jenis_uang(pt, bulan)` → potret daftar jenis uang di catatan yang
+    berlaku (b1-I3), `None` bila tidak ada."""
+
+    def __init__(self, sales_id: str, entity_id: Optional[str]):
+        self.sales_id, self.entity_id = sales_id, entity_id
+        self._doc: Optional[Dict[Tuple[str, str], Dict[str, Any]]] = None
+        self._sah: Dict[str, bool] = {}
+        self._cadangan: Dict[Tuple[str, str], str] = {}
+
+    async def _berlaku(self, pt: str, bulan: str) -> Tuple[Optional[Dict[str, Any]], bool]:
+        if self._doc is None:
+            from db import db
+            q: Dict[str, Any] = {"sales_id": self.sales_id}
+            if self.entity_id and self.entity_id != "all":
+                q["entity_id"] = self.entity_id
+            self._doc = {(d.get("entity_id") or "", d.get("period") or ""): d
+                         async for d in db[KOLEKSI_SALDO].find(q, {"_id": 0})}
+        d = self._doc.get((pt or "", bulan))
+        if d is None:
+            return None, False
+        jid = d.get("journal_id") or ""
+        if jid not in self._sah:
+            self._sah[jid] = await catatan_berlaku(d)
+        return d, self._sah[jid]
+
+    async def versi(self, pt: str, bulan: str) -> int:
+        from services.komisi_kb0 import VERSI_KINI, VERSI_LAMA, sebelum_rilis, waktu_rilis
         if not bulan:
             return VERSI_KINI
-        if "doc" not in cache:
-            from db import db
-            q: Dict[str, Any] = {"sales_id": sales_id}
-            if entity_id and entity_id != "all":
-                q["entity_id"] = entity_id
-            cache["doc"] = {(d.get("entity_id") or "", d.get("period") or ""): d
-                            async for d in db[KOLEKSI_SALDO].find(q, {"_id": 0})}
-            cache["sah"], cache["cadangan"] = {}, {}
-        kunci = (pt or "", bulan)
-        d = cache["doc"].get(kunci)
+        d, sah = await self._berlaku(pt, bulan)
         if d is not None:
-            jid = d.get("journal_id") or ""
-            if jid not in cache["sah"]:
-                cache["sah"][jid] = await catatan_berlaku(d)
-            return int(d.get("versi_aturan") or VERSI_LAMA) if cache["sah"][jid] else VERSI_KINI
-        if kunci not in cache["cadangan"]:
-            cache["cadangan"][kunci] = await waktu_final_cadangan(*kunci)
-        return VERSI_LAMA if cache["cadangan"][kunci] else VERSI_KINI
-    return _versi
+            return int(d.get("versi_aturan") or VERSI_LAMA) if sah else VERSI_KINI
+        kunci = (pt or "", bulan)
+        if kunci not in self._cadangan:
+            self._cadangan[kunci] = await waktu_final_cadangan(*kunci)
+        return VERSI_LAMA if sebelum_rilis(self._cadangan[kunci], await waktu_rilis()) else VERSI_KINI
+
+    async def jenis_uang(self, pt: str, bulan: str) -> Optional[List[str]]:
+        d, sah = await self._berlaku(pt, bulan)
+        if d is None or not sah or not isinstance(d.get("jenis_uang"), list):
+            return None
+        return [str(x) for x in d["jenis_uang"]]
+
+
+def penilai_versi(sales_id: str, entity_id: Optional[str]):
+    """G2-B (KB-0) — `async (pt, bulan) -> int`: versi aturan komisi bulan `bulan` sales ini di PT `pt`
+    (`CatatanFinal.versi`)."""
+    return CatatanFinal(sales_id, entity_id).versi
 
 
 async def saldo_potongan_awal(sales_id: str, period: Any, entity_id: Optional[str]) -> Dict[str, float]:
@@ -807,17 +831,21 @@ async def catat_saldo_potongan(entity_id: str, period: str, rincian: Optional[It
             if cadangan is None:
                 cadangan = await waktu_final_cadangan(entity_id, bulan)
             waktu_final = _paling_awal((waktu_final, cadangan)) or waktu_final
-            if cadangan:   # G2-B — bulan yang sudah final sebelum catatan pertama = dihitung aturan lama
+            # G2-B — bulan yang sudah final sebelum catatan pertama = aturan lama, HANYA bila finalnya lahir sebelum rilis
+            # KB-0 (perbaikan putaran 1, b1-C1: jurnal akrual/gaji yang baru saja diposting kode ini bukan "final lama").
+            from services.komisi_kb0 import sebelum_rilis, waktu_rilis
+            if sebelum_rilis(cadangan, await waktu_rilis()):
                 versi = VERSI_LAMA_KB0
         if ada is not None and await catatan_berlaku(ada):
             # finalisasi lama masih berlaku: waktu final DAN versi aturan tetap (G2-B — bulan final tidak naik versi)
             await db[KOLEKSI_SALDO].update_one(q, {"$set": isi})
         else:
             try:
-                await db[KOLEKSI_SALDO].update_one(
-                    q, {"$set": {**isi, "finalized_at": waktu_final, "versi_aturan": versi},
-                        "$setOnInsert": {"id": new_id("cmsb")}},
-                    upsert=True)
+                baru = {**isi, "finalized_at": waktu_final, "versi_aturan": versi}
+                if versi != VERSI_LAMA_KB0 and isinstance(r.get("jenis_uang_dibayar"), (list, tuple)):
+                    baru["jenis_uang"] = sorted(str(x) for x in r["jenis_uang_dibayar"])   # b1-I3 — potret per bulan
+                await db[KOLEKSI_SALDO].update_one(q, {"$set": baru, "$setOnInsert": {"id": new_id("cmsb")}},
+                                                   upsert=True)
             except DuplicateKeyError:   # dua finalisasi bersamaan: dokumen pemenang diperbarui (waktu finalnya tetap)
                 await db[KOLEKSI_SALDO].update_one(q, {"$set": isi})
         ditulis += 1

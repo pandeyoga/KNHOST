@@ -713,7 +713,9 @@ Key Fields:
   total           number  komisi yang dibayar/diakru bulan ini (≥ 0)
   versi_aturan    int     G2-B (KB-0) — versi aturan komisi angka yang difinalkan (`komisi_kb0`): tidak ada / 0 = aturan
                           lama, 1 = KB-0. Ditulis hanya pada finalisasi BARU (catatan lama yang masih berlaku tidak
-                          berubah); dibaca `commission_rules.penilai_versi` — bulan final dihitung ulang dengan versinya
+                          berubah); dibaca `commission_rules.CatatanFinal` — bulan final dihitung ulang dengan versinya
+  jenis_uang      list    G2-B putaran 1 — potret `insentif.jenis_uang_dibayar` angka yang difinalkan (versi KB-0); bulan
+                          final membaca potret ini, bukan nilai pengaturan sekarang
   source          string  "akrual" | "slip_gaji" — jalur finalisasi
   journal_id      string  jurnal finalisasi: `incentive_accrual` hidup, atau jurnal gaji `payroll_run` (mode tanpa
                           akrual / komisi slip 0); "" = bulan difinalkan tanpa jurnal (akrual bertotal 0)

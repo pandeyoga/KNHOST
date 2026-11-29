@@ -388,7 +388,8 @@ async def _commission_for(emp: Dict[str, Any], period: str, entity_id: str) -> D
         return {"total": round(float(res.get("total_incentive", 0) or 0), 2),
                 **{k: round(float(res.get(k, 0) or 0), 2) for k in ("commission_raw", "carry_in", "carry_out")},
                 "computed_at": dihitung,
-                "versi_aturan": int(res.get("versi_aturan") or 0)}   # G2-B — versi aturan angka ini (catatan final)
+                "versi_aturan": int(res.get("versi_aturan") or 0),   # G2-B — versi aturan angka ini (catatan final)
+                "jenis_uang_dibayar": res.get("jenis_uang_dibayar")}   # G2-B putaran 1 (b1-I3) — potret per bulan
     except Exception as exc:  # noqa: BLE001
         # G1-A (PY-07a / 11-D-31) — galat mesin komisi TIDAK lagi ditelan menjadi komisi 0 tanpa tanda: slip & proses
         # membawa pesannya (`commission_error` / `commission_errors`) dan proses tertahan sampai dihitung ulang tanpa galat.
@@ -640,6 +641,7 @@ async def compute_payslip(emp: Dict[str, Any], period: str, entity_id: str,
         slip["commission_engine"] = {k: komisi_mesin.get(k, 0.0) for k in ("commission_raw", "carry_in", "carry_out")}
         slip["commission_engine"]["computed_at"] = komisi_mesin.get("computed_at") or ""
         slip["commission_engine"]["versi_aturan"] = int(komisi_mesin.get("versi_aturan") or 0)   # G2-B (KB-0)
+        slip["commission_engine"]["jenis_uang_dibayar"] = komisi_mesin.get("jenis_uang_dibayar")
     return slip
 
 

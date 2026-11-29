@@ -479,8 +479,8 @@ def _jepit(x: float, batas: float) -> float:
 
 async def _bagian_peristiwa(o: Dict[str, Any], kode: str, waktu: str, period: str,
                             nilai_final: Callable[[str, str, str], Awaitable[bool]],
-                            pembaca: Optional[PembacaBayar] = None
-                            ) -> Tuple[List[Tuple[Optional[str], List[Dict[str, Any]], float]], float]:
+                            pembaca: Optional[PembacaBayar] = None, bobot: Optional[Dict[int, float]] = None
+                            ) -> Tuple[List[Tuple[Optional[str], List[Dict[str, Any]], float, Optional[float]]], float]:
     """BTP-5 (keputusan pemilik A1-6, ruling R16) — bagian hitungan pesanan ber-peristiwa (batal sesudah bayar / tutup
     sisa) dalam `period`: `([(jenis, baris, fraksi)], Σ bayar dalam periode)`; jenis `None` = komisi biasa, `"asli"` /
     `"baru"` = dua sisi baris koreksi.
@@ -492,89 +492,122 @@ async def _bagian_peristiwa(o: Dict[str, Any], kode: str, waktu: str, period: st
     peristiwa. Nilai tagihan baru adalah satu kapasitas: dipakai lebih dulu oleh bayar bulan final, sisanya oleh bayar
     bulan belum final urut periode — total komisi pesanan = komisi barang terkirim yang terbayar, tanpa dobel.
     G2-B (KB-0) — bulan & ikut-tidaknya tiap baris bayar dari `pembaca` (`komisi_kb0.PembacaBayar`: jenis uang dibayar
-    klien dan bulan bayar per versi aturan bulan itu)."""
+    klien dan bulan bayar per versi aturan bulan itu). Perbaikan putaran 1 (b1-I1) — tiap bagian dibagi per VERSI aturan
+    bulan bayarnya dan berbobot atribusi versi itu (`bobot`): koreksi menarik komisi dengan bobot yang dulu dipakai
+    membayarnya. Elemen ke-4 = bobot (None bila `bobot` tidak diberikan)."""
     lines_asli, gt_asli, _ = _dasar_komisi(o)
     ditutup = kode == KOREKSI_TUTUP_SISA
     lines_baru = (o.get("items") or []) if ditutup else []
     gt_baru = _order_grand_total(o) if ditutup else 0.0
     ent = o.get("entity_id") or ""
     awal = bulan_awal_periode(period)
-    f_semua = f_periode = n_periode = n_sebelum = 0.0
+    f_semua: Dict[int, float] = {}
+    f_periode: Dict[int, float] = {}
+    n_periode: Dict[int, float] = {}
+    n_sebelum = 0.0
     for p in o.get("payments") or []:
         if p.get("moved_to_deposit"):
             continue
         if pembaca is None:   # pemanggil lama: pembaca bulan bayar lama, semua baris
             bulan, dalam = kb0.bulan_lama(p), _in_period(p.get("created_at") or p.get("date"), period)
+            versi = kb0.VERSI_LAMA
         else:
-            bulan, _versi, ikut = await pembaca.baca(p, ent)
+            bulan, versi, ikut = await pembaca.baca(p, ent)
             if not ikut:
                 continue
             dalam = kb0.bulan_dalam(bulan, period)
         jumlah = float(p.get("amount", 0) or 0)
         if await nilai_final(ent, bulan, waktu):
-            f_semua += jumlah
+            f_semua[versi] = f_semua.get(versi, 0.0) + jumlah
             if dalam:
-                f_periode += jumlah
+                f_periode[versi] = f_periode.get(versi, 0.0) + jumlah
         elif dalam:
-            n_periode += jumlah
+            n_periode[versi] = n_periode.get(versi, 0.0) + jumlah
         elif awal and bulan and bulan < awal:
             n_sebelum += jumlah
-    bagian: List[Tuple[Optional[str], List[Dict[str, Any]], float]] = []
-    if f_periode and gt_asli > 0:
-        bagian.append((None, lines_asli, min(f_periode / gt_asli, 1.0)))
-    if n_periode and gt_baru > 0:
-        dipakai = f_semua + n_sebelum
-        efektif = _jepit(dipakai + n_periode, gt_baru) - _jepit(dipakai, gt_baru)
+    bagian: List[Tuple[Optional[str], List[Dict[str, Any]], float, Optional[float]]] = []
+
+    def _tambah(jenis: Optional[str], lines: List[Dict[str, Any]], fraksi: float, per_versi: Dict[int, float]):
+        for v, x in _per_versi(fraksi, per_versi):
+            bagian.append((jenis, lines, x, bobot[v] if bobot is not None else None))
+
+    fp, fs, np_ = sum(f_periode.values()), sum(f_semua.values()), sum(n_periode.values())
+    if fp and gt_asli > 0:
+        _tambah(None, lines_asli, min(fp / gt_asli, 1.0), f_periode)
+    if np_ and gt_baru > 0:
+        dipakai = fs + n_sebelum
+        efektif = _jepit(dipakai + np_, gt_baru) - _jepit(dipakai, gt_baru)
         if efektif:
-            bagian.append((None, lines_baru, efektif / gt_baru))
-    if f_semua and gt_asli > 0 and _in_period(waktu, period):
-        bagian.append(("asli", lines_asli, min(f_semua / gt_asli, 1.0)))
+            _tambah(None, lines_baru, efektif / gt_baru, n_periode)
+    if fs and gt_asli > 0 and _in_period(waktu, period):
+        _tambah("asli", lines_asli, min(fs / gt_asli, 1.0), f_semua)
         if gt_baru > 0:
-            bagian.append(("baru", lines_baru, _jepit(f_semua, gt_baru) / gt_baru))
-    return bagian, f_periode + n_periode
+            _tambah("baru", lines_baru, _jepit(fs, gt_baru) / gt_baru, f_semua)
+    return bagian, fp + np_
+
+
+def _per_versi(fraksi: float, per_versi: Dict[int, float]) -> List[Tuple[int, float]]:
+    """Bagi `fraksi` (dari Σ semua versi) ke tiap versi aturan menurut porsi jumlahnya — `[(versi, fraksi versi)]`."""
+    total = sum(per_versi.values())
+    if not total:
+        return []
+    return [(v, fraksi * x / total) for v, x in sorted(per_versi.items()) if x]
 
 
 # ── G2-B (KB-0, 11-D-15/D-16; keputusan pemilik M29 a) — retur jual: barang kembali dipotong di bulan retur ─────────
-#: Retur yang tidak memotong qty komisi: nego (diskon, barang tetap di pelanggan — cukup nota kreditnya bukan uang
-#: dibayar, `komisi_kb0`) dan retur TUKAR (barang diganti; pesanan penggantinya tidak berkomisi — komisi sekali).
-_RETUR_TANPA_BARANG = ("nego",)
+#: Perbaikan putaran 1 (b1-I2) — dinilai PER BARIS nota kredit: hanya baris yang barangnya KEMBALI ke stok perusahaan dan
+#: tidak ditukar yang memotong qty komisi — penyelesaian utuh `refund` / `store_credit`, atau baris per roll berhasil
+#: `refund` / `store_credit` (`return_roll_settlement_service.OUTCOMES`). Tidak memotong: nego / diskon / cutloss (barang
+#: tetap di pelanggan — nota kreditnya cukup bukan uang dibayar), tukar barang (pesanan penggantinya tidak berkomisi —
+#: komisi sekali), tolak.
+_HASIL_BARANG_KEMBALI = ("refund", "store_credit")
 
 
 def _retur_tukar(ret: Dict[str, Any]) -> bool:
-    """Retur tukar barang: jenis `penggantian` (penyelesaian utuh) atau ada roll berhasil "Tukar Barang" (per roll)."""
-    if (ret or {}).get("return_type") == "penggantian":
-        return True
-    return any((x or {}).get("outcome") == "exchange" for x in ((ret or {}).get("roll_outcomes") or {}).values())
+    """Retur tukar barang utuh (jenis `penggantian`)."""
+    return (ret or {}).get("return_type") == "penggantian"
 
 
 async def _retur_pesanan(order_ids: List[str]) -> Dict[str, List[Dict[str, Any]]]:
-    """`{order_id: [peristiwa retur urut waktu]}` — tiap nota kredit retur hidup yang barangnya kembali:
-    `{"t": waktu nota, "qty": {product_id: qty dasar}, "gross": nilai nota}`. Dua kueri per proses hitung."""
+    """`{order_id: [peristiwa retur urut waktu]}` — tiap nota kredit retur hidup yang punya baris barang kembali:
+    `{"t": waktu nota, "qty": {product_id: qty dasar}, "gross": bagian nilai nota untuk baris itu}`. Dua kueri per
+    proses hitung."""
     if not order_ids:
         return {}
     notes = [cn async for cn in db.credit_notes.find(
         {"order_id": {"$in": list(order_ids)}, "return_id": {"$nin": [None, ""]},
          "status": {"$nin": ["void", "cancelled", "voided"]}},
-        {"_id": 0, "order_id": 1, "return_id": 1, "lines": 1, "gross_amount": 1, "created_at": 1, "outcome": 1,
-         "settlement": 1})]
+        {"_id": 0, "order_id": 1, "return_id": 1, "lines": 1, "gross_amount": 1, "net_amount": 1, "created_at": 1,
+         "outcome": 1, "settlement": 1})]
     if not notes:
         return {}
     rets = {r["id"]: r async for r in db.sales_returns.find(
-        {"id": {"$in": list({cn["return_id"] for cn in notes})}},
-        {"_id": 0, "id": 1, "return_type": 1, "roll_outcomes": 1})}
+        {"id": {"$in": list({cn["return_id"] for cn in notes})}}, {"_id": 0, "id": 1, "return_type": 1})}
     out: Dict[str, List[Dict[str, Any]]] = {}
     for cn in notes:
-        if cn.get("outcome") in _RETUR_TANPA_BARANG or cn.get("settlement") in _RETUR_TANPA_BARANG:
-            continue
         if _retur_tukar(rets.get(cn["return_id"]) or {}):
             continue
+        utuh = cn.get("outcome") if cn.get("outcome") != "per_roll" else ""
+        if utuh and (utuh not in _HASIL_BARANG_KEMBALI or cn.get("settlement") == "nego"):
+            continue
         qty: Dict[str, float] = {}
+        nilai_ikut = nilai_semua = 0.0
         for ln in cn.get("lines") or []:
-            if ln.get("product_id"):
-                qty[ln["product_id"]] = qty.get(ln["product_id"], 0.0) + float(ln.get("quantity", 0) or 0)
-        if any(v > 0 for v in qty.values()):
-            out.setdefault(cn["order_id"], []).append({"t": str(cn.get("created_at") or ""), "qty": qty,
-                                                       "gross": float(cn.get("gross_amount", 0) or 0)})
+            nilai = float(ln.get("line_total", 0) or 0)
+            nilai_semua += nilai
+            if (ln.get("outcome") or utuh) not in _HASIL_BARANG_KEMBALI or not ln.get("product_id"):
+                continue
+            q = float(ln.get("quantity", 0) or 0)
+            if q <= 0:
+                continue
+            qty[ln["product_id"]] = qty.get(ln["product_id"], 0.0) + q
+            nilai_ikut += nilai
+        if not qty:
+            continue
+        gross = float(cn.get("gross_amount", 0) or 0)
+        bagian = (nilai_ikut / nilai_semua) if nilai_semua > 0 else 1.0
+        out.setdefault(cn["order_id"], []).append({"t": str(cn.get("created_at") or ""), "qty": qty,
+                                                   "gross": round(gross * bagian, 2), "kode": KOREKSI_RETUR})
     for ev in out.values():
         ev.sort(key=lambda e: e["t"])
     return out
@@ -599,28 +632,44 @@ def _kurangi_retur(lines: List[Dict[str, Any]], qty: Dict[str, float]) -> List[D
 
 
 async def _bagian_retur(o: Dict[str, Any], retur: List[Dict[str, Any]], period: str, pembaca: PembacaBayar,
-                        bobot: Dict[int, float]) -> Tuple[List[Tuple[Optional[str], List[Dict[str, Any]], float, float]],
-                                                          float]:
+                        bobot: Dict[int, float], *, tutup: Optional[str] = None
+                        ) -> Tuple[List[Tuple[Optional[str], List[Dict[str, Any]], float, float, str]], float]:
     """G2-B (KB-0, M29 a) — bagian hitungan pesanan ber-retur (barang kembali) dalam `period`:
-    `([(jenis, baris, fraksi, bobot)], Σ bayar dihitung dalam periode)`.
+    `([(jenis, baris, fraksi, bobot, kode koreksi)], Σ bayar dihitung dalam periode)`.
 
-    Dasar D0 = baris pesanan & nilai tagihan; Dj = sesudah retur ke-j (qty dikurangi, nilai tagihan − nilai nota).
-    Tiap baris bayar (urut waktu) dinilai menurut bulannya: versi aturan LAMA → dasar D0, fraksi seperti dulu (retur
-    tidak dikenal). KB-0 → dasar Dk, k = jumlah retur yang terjadi SEBELUM bulan bayar itu final
-    (`PembacaBayar.final_sebelum`); nilai tagihan Dk satu kapasitas untuk Σ bayar sebelumnya (tanpa dobel). Koreksi di
-    periode yang memuat retur ke-j (bulan retur beraturan KB-0) = −(komisi Dj−1 − komisi Dj) atas Σ bayar bulan-bulan
-    yang final sebelum retur itu, berkode `koreksi_retur` (pola BTP-5; sisi asli `hitung_koreksi`)."""
+    Dasar D0 = baris pesanan & nilai tagihan; Dj = sesudah peristiwa ke-j: retur (qty dikurangi, nilai tagihan − nilai
+    nota baris barang kembali) atau — perbaikan putaran 1 (b1-I2) — tutup sisa (`tutup` = waktunya; D0 = dasar ASLI
+    `_dasar_komisi`, sesudahnya baris & nilai tagihan sekarang dikurangi retur sebelumnya). Tiap baris bayar (urut waktu)
+    dinilai menurut bulannya: versi aturan LAMA → dasar D0, fraksi seperti dulu (retur tidak dikenal). KB-0 → dasar Dk,
+    k = jumlah peristiwa yang terjadi SEBELUM bulan bayar itu final (`PembacaBayar.final_sebelum`); nilai tagihan Dk satu
+    kapasitas untuk Σ bayar sebelumnya (tanpa dobel). Koreksi di periode yang memuat peristiwa ke-j (bulan peristiwa
+    beraturan KB-0) = −(komisi Dj−1 − komisi Dj) atas Σ bayar bulan-bulan yang final sebelum peristiwa itu, berkode
+    `koreksi_retur` / `koreksi_tutup_sisa`; putaran 1 (b1-I1) — dibagi per versi bulan bayarnya dan berbobot atribusi
+    versi itu (komisi ditarik dengan bobot yang dulu membayarnya)."""
     ent = o.get("entity_id") or ""
-    dasar: List[Tuple[List[Dict[str, Any]], float]] = [(o.get("items") or [], _order_grand_total(o))]
-    for e in retur:
+    peristiwa = list(retur)
+    if tutup:
+        l0, g0, _ = _dasar_komisi(o)
+        peristiwa.append({"t": str(tutup), "tutup": True, "kode": KOREKSI_TUTUP_SISA})
+        peristiwa.sort(key=lambda e: e["t"])
+    else:
+        l0, g0 = o.get("items") or [], _order_grand_total(o)
+    dasar: List[Tuple[List[Dict[str, Any]], float]] = [(l0, g0)]
+    for j, e in enumerate(peristiwa):
         lines, gt = dasar[-1]
-        dasar.append((_kurangi_retur(lines, e["qty"]), max(gt - e["gross"], 0.0)))
+        if e.get("tutup"):   # baris & nilai tagihan sesudah tutup sisa, dikurangi retur yang terjadi sebelumnya
+            lines, gt = o.get("items") or [], _order_grand_total(o)
+            for r in peristiwa[:j]:
+                lines, gt = _kurangi_retur(lines, r["qty"]), gt - r["gross"]
+            dasar.append((lines, max(gt, 0.0)))
+        else:
+            dasar.append((_kurangi_retur(lines, e["qty"]), max(gt - e["gross"], 0.0)))
 
     def _waktu(p: Dict[str, Any]) -> str:
         return str(p.get("recorded_at") or p.get("created_at") or p.get("date") or "")
 
     kumpul: Dict[Tuple[int, int], float] = {}
-    sebelum_final = [0.0] * (len(retur) + 1)   # [j] = Σ bayar dihitung yang bulannya final sebelum retur ke-j
+    sebelum_final: List[Dict[int, float]] = [{} for _ in range(len(peristiwa) + 1)]
     dipakai, dalam_periode = 0.0, 0.0
     for p in sorted(o.get("payments") or [], key=_waktu):
         if p.get("moved_to_deposit"):
@@ -629,40 +678,43 @@ async def _bagian_retur(o: Dict[str, Any], retur: List[Dict[str, Any]], period: 
         if not ikut:
             continue
         jumlah = float(p.get("amount", 0) or 0)
-        final_j = [await pembaca.final_sebelum(ent, bln, e["t"]) for e in retur]
-        if v == kb0.VERSI_LAMA:
+        final_j = [await pembaca.final_sebelum(ent, bln, e["t"]) for e in peristiwa]
+        if v == kb0.VERSI_LAMA and not tutup:
             k, efektif = 0, jumlah
         else:
-            k = next((j for j, f in enumerate(final_j) if f), len(retur))
+            k = next((j for j, f in enumerate(final_j) if f), len(peristiwa))
             batas = dasar[k][1]
             efektif = _jepit(dipakai + jumlah, batas) - _jepit(dipakai, batas)
         for j, f in enumerate(final_j, 1):
             if f:
-                sebelum_final[j] += jumlah
+                sebelum_final[j][v] = sebelum_final[j].get(v, 0.0) + jumlah
         dipakai += jumlah
         if kb0.bulan_dalam(bln, period):
             dalam_periode += jumlah
             kumpul[(k, v)] = kumpul.get((k, v), 0.0) + efektif
-    bagian: List[Tuple[Optional[str], List[Dict[str, Any]], float, float]] = []
+    bagian: List[Tuple[Optional[str], List[Dict[str, Any]], float, float, str]] = []
     lama = sum(x for (_k, v), x in kumpul.items() if v == kb0.VERSI_LAMA)
     for (k, v), efektif in sorted(kumpul.items()):
         lines, gt = dasar[k]
         if gt <= 0 or not efektif or bobot[v] <= 0:
             continue
-        fraksi = efektif / gt if v != kb0.VERSI_LAMA else min(lama / gt, 1.0) * efektif / lama
-        bagian.append((None, lines, fraksi, bobot[v]))
-    for j, e in enumerate(retur, 1):
+        fraksi = (min(lama / gt, 1.0) * efektif / lama) if (v == kb0.VERSI_LAMA and not tutup) else efektif / gt
+        bagian.append((None, lines, fraksi, bobot[v], ""))
+    for j, e in enumerate(peristiwa, 1):
         bln = kb0._bulan(e["t"])
-        if not kb0.bulan_dalam(bln, period) or sebelum_final[j] <= 0:
+        jumlah_final = sum(sebelum_final[j].values())
+        if not kb0.bulan_dalam(bln, period) or jumlah_final <= 0:
             continue
-        if await pembaca.versi_of(ent, bln) == kb0.VERSI_LAMA or bobot[kb0.VERSI_KB0] <= 0:
-            continue   # bulan retur sudah final beraturan lama: tidak dibuka lagi
+        if await pembaca.versi_of(ent, bln) == kb0.VERSI_LAMA:
+            continue   # bulan peristiwa sudah final beraturan lama: tidak dibuka lagi
         (l_asli, g_asli), (l_baru, g_baru) = dasar[j - 1], dasar[j]
-        w = bobot[kb0.VERSI_KB0]
-        if g_asli > 0:
-            bagian.append(("asli", l_asli, _jepit(sebelum_final[j], g_asli) / g_asli, w))
-        if g_baru > 0:
-            bagian.append(("baru", l_baru, _jepit(sebelum_final[j], g_baru) / g_baru, w))
+        for v, porsi in _per_versi(1.0, sebelum_final[j]):
+            if bobot[v] <= 0:
+                continue
+            if g_asli > 0:
+                bagian.append(("asli", l_asli, _jepit(jumlah_final, g_asli) / g_asli * porsi, bobot[v], e["kode"]))
+            if g_baru > 0:
+                bagian.append(("baru", l_baru, _jepit(jumlah_final, g_baru) / g_baru * porsi, bobot[v], e["kode"]))
     return bagian, dalam_periode
 
 
@@ -785,15 +837,29 @@ async def _compute_commission_per_sku(
         order_in_period = _in_period(o.get("created_at"), period)
         peristiwa = _peristiwa(o)
         mati = o.get("status") in DEAD_STATUSES
-        retur = [] if peristiwa else retur_map.get(o.get("id") or "") or []
+        retur = retur_map.get(o.get("id") or "") or []
+        tutup = ""
+        if peristiwa and retur:
+            # G2-B putaran 1 (b1-I2) — retur pada pesanan tutup sisa ikut rantai peristiwa (bulan periode beraturan
+            # KB-0); pesanan batal sesudah bayar & bulan beraturan lama tetap jalur BTP-5 (retur tidak dikenal, seperti
+            # dulu)
+            v_per = await pembaca.versi_of(ent_o, bulan_awal) if bulan_awal else kb0.VERSI_KINI
+            if peristiwa[0] == KOREKSI_TUTUP_SISA and v_per != kb0.VERSI_LAMA:
+                tutup = peristiwa[1]
+            else:
+                retur = []
         if retur:   # G2-B (KB-0, D-15) — pesanan ber-retur jual (barang kembali)
-            bagian, paid_in_period = await _bagian_retur(o, retur, period, pembaca, bobot)
+            bagian5, paid_in_period = await _bagian_retur(o, retur, period, pembaca, bobot, tutup=tutup or None)
+            bagian = [(j, ls, fr, w) for j, ls, fr, w, _k in bagian5]
+            kode_bagian = [k for *_x, k in bagian5]
             if not bagian:
-                if weight <= 0:
+                if weight <= 0 or (mati and tutup):
                     continue
                 bagian = [(None, o.get("items") or [], 0.0, weight)]
+                kode_bagian = [""]
             contributes = order_in_period or paid_in_period > 0
         elif not peristiwa:   # pesanan biasa — persis seperti dulu
+            kode_bagian = []
             gt = _order_grand_total(o)
             if gt <= 0:
                 continue
@@ -811,15 +877,17 @@ async def _compute_commission_per_sku(
                 bagian = [(None, o.get("items") or [], 0.0, weight)]
             contributes = order_in_period or paid_in_period > 0
         else:   # BTP-5 (A1-6, R16) — pesanan batal sesudah bayar / tutup sisa
-            if weight <= 0:
-                continue
+            kode_bagian = []
             kode_koreksi, waktu = peristiwa
-            bagian3, paid_in_period = await _bagian_peristiwa(o, kode_koreksi, waktu, period, nilai_final, pembaca)
-            if not bagian3:
-                if mati:
+            # G2-B putaran 1 (b1-I1) — tiap bagian berbobot atribusi VERSI bulan bayarnya (koreksi menarik komisi dengan
+            # bobot yang dulu membayarnya)
+            bagian4, paid_in_period = await _bagian_peristiwa(o, kode_koreksi, waktu, period, nilai_final, pembaca,
+                                                              bobot)
+            bagian = [(j, ls, fr, w) for j, ls, fr, w in bagian4 if w and w > 0]
+            if not bagian:
+                if mati or weight <= 0:
                     continue   # pesanan batal hanya muncul di periode yang ada komisinya
-                bagian3 = [(None, _dasar_komisi(o)[0], 0.0)]   # pesanan hidup tanpa uang di periode ini: baris 0
-            bagian = [(j, ls, fr, weight) for j, ls, fr in bagian3]
+                bagian = [(None, _dasar_komisi(o)[0], 0.0, weight)]   # pesanan hidup tanpa uang di periode ini: baris 0
             contributes = not mati and (order_in_period or paid_in_period > 0)
         for ke, (jenis, lines, fraksi, w_bagian) in enumerate(bagian):
             for line in lines:
@@ -846,7 +914,8 @@ async def _compute_commission_per_sku(
                 tpl = artikel.get("id") or ""
                 asal = _asal_tarif(tarif)
                 barang = ("artikel", tpl) if tpl else ("sku", line.get("sku", ""))
-                kode_kor = peristiwa[0] if peristiwa else KOREKSI_RETUR
+                kode_kor = (kode_bagian[ke] if ke < len(kode_bagian) and kode_bagian[ke] else
+                            peristiwa[0] if peristiwa else KOREKSI_RETUR)
                 if jenis:
                     key = ("koreksi", kode_kor, o.get("id"), barang, h["tarif"], h["pengali_harga"], asal)
                 else:
@@ -870,7 +939,7 @@ async def _compute_commission_per_sku(
                 b["commission"] += h["komisi"]
                 if h["selisih_pct"] is not None:
                     b["_selisih"].add(h["selisih_pct"])
-        if contributes and ((peristiwa and peristiwa[0] == KOREKSI_TUTUP_SISA) or retur):
+        if contributes and ((peristiwa and peristiwa[0] == KOREKSI_TUTUP_SISA) or retur) and not (mati and not tutup):
             # proyeksi pesanan tutup sisa = barang yang terkirim (baris sekarang); ber-retur = barang yang tidak diretur
             proyeksi = o.get("items") or []
             for e in retur:
@@ -940,6 +1009,9 @@ async def _compute_commission_per_sku(
         "achievement_multiplier": {"factor": faktor_capaian, "info": info_capaian},
         "kpi": kpi,
         "versi_aturan": kb0.VERSI_KINI,   # G2-B — versi aturan bulan terbuka kode ini (catatan finalisasi menyimpannya)
+        # G2-B putaran 1 (b1-I3) — daftar jenis uang yang dipakai bulan ini; dipotret catatan finalisasi
+        "jenis_uang_dibayar": (sorted(await pembaca.jenis(entity_id, bulan_awal))
+                               if entity_id and entity_id != "all" and bulan_awal else None),
     }
 
 

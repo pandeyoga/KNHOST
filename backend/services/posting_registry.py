@@ -300,6 +300,7 @@ def _rincian_komisi_slip(slips: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             r.update({k: round(float(mesin.get(k) or 0), 2) for k in ("commission_raw", "carry_in", "carry_out")})
             r["computed_at"] = mesin.get("computed_at") or ""   # R19 — waktu final = saat angka slip dihitung
             r["versi_aturan"] = int(mesin.get("versi_aturan") or 0)   # G2-B — slip lama tanpa isian = aturan lama
+            r["jenis_uang_dibayar"] = mesin.get("jenis_uang_dibayar")   # G2-B putaran 1 (b1-I3)
     return list(per.values())
 
 

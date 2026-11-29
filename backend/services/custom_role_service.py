@@ -367,7 +367,9 @@ async def migrate_kpi_permission() -> Dict[str, Any]:
     return {"diberi": granted}
 
 
-KB0_EARNER_MIGRATION_ID = "kb0:izin-penerima-komisi"
+#: Perbaikan putaran 1 (b1-C2) — id baru: versi pertama berjalan sebelum peran kustom dimuat ke registry (tidak memberi
+#: peran kustom mana pun). Pemberian idempoten, jadi basis data yang sempat mencatat id lama aman dijalankan sekali lagi.
+KB0_EARNER_MIGRATION_ID = "kb0:izin-penerima-komisi-v2"
 
 
 async def migrate_commission_earner_permission() -> Dict[str, Any]:
@@ -376,13 +378,18 @@ async def migrate_commission_earner_permission() -> Dict[str, Any]:
     itulah penentu "berkomisi" (slip gaji, daftar sales, walk-in); sesudahnya izin yang terlihat dan bisa dicabut.
     Pasangan bawaan `sales` dicatat di `defaults_applied` supaya `sync_permission_modules` tidak meneruskannya lagi
     (pencabutan Admin sesudahnya bertahan). Dipanggil `bootstrap.run_bootstrap` sesudah migrasi PR-T4, sebelum
-    `sync_permission_modules`."""
+    `sync_permission_modules`.
+
+    Perbaikan putaran 1 (b1-C2) — migrasi ini berjalan di `run_bootstrap`, SEBELUM `server.lifespan` memuat peran kustom
+    & sifat peran tersimpan ke registry: registry dimuat dulu di sini (`sync_registry`, idempoten; server memuat ulang
+    sesudahnya) supaya `category_of` mengenal peran kustom (dasar maupun sifat `kategori_kerja`)."""
     from permissions_config import G2B_COMMISSION_EARNER
     res, act = G2B_COMMISSION_EARNER
     record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0})
     if not record or record.get("migrations_applied") is None or \
             KB0_EARNER_MIGRATION_ID in (record.get("migrations_applied") or []):
         return {"diberi": []}
+    await sync_registry()
     matrix: Dict[str, Any] = record.get("matrix") or {}
     customs = {c["id"]: c async for c in db.custom_roles.find({}, {"_id": 0})}
     granted: List[str] = []

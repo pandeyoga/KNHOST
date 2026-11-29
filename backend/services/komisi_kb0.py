@@ -28,11 +28,51 @@ VERSI_KB0 = 1
 VERSI_KINI = VERSI_KB0
 
 KUNCI_JENIS_UANG = "insentif.jenis_uang_dibayar"
+#: Perbaikan putaran 1 (b1-C1, b2-C1) — penanda SAAT kode KB-0 pertama menyala di basis data ini (`db.migrations`).
+#: Final cadangan R25 (jurnal akrual/gaji tanpa catatan finalisasi) hanya berarti "aturan lama" bila jurnalnya lahir
+#: SEBELUM penanda ini; jurnal yang diposting kode KB-0 tidak lagi menurunkan bulan itu ke aturan lama.
+RILIS_ID = "kb0:rilis-aturan-komisi"
+_RILIS: Dict[str, str] = {}
+
+
+async def tandai_rilis() -> str:
+    """Catat sekali waktu kode KB-0 pertama menyala (dipanggil `bootstrap.run_bootstrap`); → waktu tercatat."""
+    from core_utils import now_iso
+    from db import db
+    await db.migrations.update_one({"id": RILIS_ID}, {"$setOnInsert": {"id": RILIS_ID, "applied_at": now_iso()}},
+                                   upsert=True)
+    _RILIS.clear()
+    return await waktu_rilis()
+
+
+async def waktu_rilis() -> str:
+    """Waktu penanda rilis KB-0 ("" bila kode KB-0 belum pernah menyala di basis data ini — semua final cadangan
+    dianggap aturan lama, perilaku yang paling aman untuk skrip baca seperti banding data nyata)."""
+    if "at" not in _RILIS:
+        from db import db
+        doc = await db.migrations.find_one({"id": RILIS_ID}, {"_id": 0, "applied_at": 1}) or {}
+        _RILIS["at"] = str(doc.get("applied_at") or "")
+    return _RILIS["at"]
+
+
+def sebelum_rilis(waktu: str, rilis: str) -> bool:
+    """Waktu final cadangan `waktu` termasuk sebelum rilis KB-0 (`rilis` kosong = belum pernah rilis → ya)."""
+    if not waktu:
+        return False
+    if not rilis:
+        return True
+    from services.commission_rules import _sebelum
+    return _sebelum(waktu, rilis)
 
 
 def _bulan(v: Any) -> str:
     from services.analytics_time import to_wib_date
     return (to_wib_date(v) or "")[:7] if v else ""
+
+
+def _bulan_berikut(b: str) -> str:
+    y, m = int(b[:4]), int(b[5:7])
+    return f"{y + (m // 12):04d}-{m % 12 + 1:02d}"
 
 
 def bulan_lama(p: Dict[str, Any]) -> str:
@@ -45,14 +85,23 @@ def bulan_tanggal(p: Dict[str, Any]) -> str:
     return _bulan(p.get("date") or p.get("created_at"))
 
 
-async def jenis_uang_dibayar(entity_id: Optional[str]) -> FrozenSet[str]:
-    """Jenis sumber dana yang dihitung "dibayar klien" untuk PT itu (pengaturan global → PT)."""
+async def jenis_uang_dibayar(entity_id: Optional[str], bulan: str = "") -> FrozenSet[str]:
+    """Jenis sumber dana yang dihitung "dibayar klien" untuk PT itu (pengaturan global → PT). `bulan` (`YYYY-MM`) =
+    nilai yang berlaku pada akhir bulan itu 23.59.59 WIB (perbaikan putaran 1, b1-I3: perubahan pengaturan sesudahnya
+    tidak mengubah bulan itu); kosong = nilai sekarang."""
+    import logging
     from config_registry import require
-    from services.config_resolver import value_of
+    from services.config_resolver import resolve
     eid = entity_id if entity_id and entity_id != "all" else ""
     try:
-        v = await value_of(KUNCI_JENIS_UANG, {"entity_id": eid})
-    except Exception:  # noqa: BLE001 — cadangan = bawaan registri (02 §2.2), bukan konstanta lain
+        at = None
+        if bulan:
+            from services.commission_rules import akhir_bulan_wib
+            at = akhir_bulan_wib(bulan)
+        v = (await resolve(KUNCI_JENIS_UANG, {"entity_id": eid}, at=at))["value"]
+    except Exception as exc:  # noqa: BLE001 — cadangan = bawaan registri (02 §2.2), bukan konstanta lain; dicatat
+        logging.getLogger("komisi").warning("[komisi] %s PT %s bulan %s tidak terbaca (%s) — memakai bawaan registri",
+                                            KUNCI_JENIS_UANG, eid or "-", bulan or "-", exc)
         v = require(KUNCI_JENIS_UANG)["default"]
     return frozenset(str(x) for x in (v or ()))
 
@@ -70,22 +119,35 @@ class PembacaBayar:
     baris itu dihitung. Penilai versi & final dimuat sekali (cache per proses)."""
 
     def __init__(self, sales_id: str, entity_id: Optional[str]):
-        from services.commission_rules import penilai_final, penilai_versi
-        self.versi_of: Callable[[str, str], Awaitable[int]] = penilai_versi(sales_id, entity_id)
+        from services.commission_rules import CatatanFinal, penilai_final
+        self.catatan = CatatanFinal(sales_id, entity_id)
+        self.versi_of: Callable[[str, str], Awaitable[int]] = self.catatan.versi
         self.final_sebelum: Callable[[str, str, str], Awaitable[bool]] = penilai_final(sales_id, entity_id)
-        self._jenis: Dict[str, FrozenSet[str]] = {}
+        self._jenis: Dict[Tuple[str, str], FrozenSet[str]] = {}
 
-    async def jenis(self, ent: str) -> FrozenSet[str]:
-        if ent not in self._jenis:
-            self._jenis[ent] = await jenis_uang_dibayar(ent)
-        return self._jenis[ent]
+    async def jenis(self, ent: str, bulan: str = "") -> FrozenSet[str]:
+        """Daftar jenis uang untuk bulan itu (b1-I3): potret di catatan finalisasi yang berlaku, selain itu nilai
+        pengaturan pada akhir bulan itu."""
+        kunci = (ent, bulan)
+        if kunci not in self._jenis:
+            snap = await self.catatan.jenis_uang(ent, bulan) if bulan else None
+            self._jenis[kunci] = frozenset(snap) if snap is not None else await jenis_uang_dibayar(ent, bulan)
+        return self._jenis[kunci]
 
     async def bulan(self, p: Dict[str, Any], ent: str) -> str:
         """Bulan komisi baris bayar (lihat docstring modul)."""
         tgl = bulan_tanggal(p)
         rec = p.get("recorded_at")
         if rec and tgl and await self.final_sebelum(ent, tgl, str(rec)):
-            return _bulan(rec)   # M26 (b) — bertanggal bulan yang sudah final saat dicatat → bulan pencatatan
+            # M26 (b) — bertanggal bulan yang sudah final saat dicatat → bulan pertama yang BELUM final saat dicatat
+            # (mulai bulan pencatatan; putaran 1 M4: bulan pencatatan bisa sudah final, mis. gaji diposting sebelum akhir
+            # bulan)
+            m = max(_bulan(rec), tgl)
+            for _ in range(12):
+                if not await self.final_sebelum(ent, m, str(rec)):
+                    break
+                m = _bulan_berikut(m)
+            return m
         lama = bulan_lama(p)
         if lama and await self.versi_of(ent, lama) == VERSI_LAMA:
             return lama
@@ -97,7 +159,7 @@ class PembacaBayar:
         """`(bulan, versi, dihitung)` satu baris bayar."""
         b = await self.bulan(p, ent)
         v = await self.versi_of(ent, b) if b else VERSI_KINI
-        return b, v, dihitung_bayar(p, v, await self.jenis(ent))
+        return b, v, dihitung_bayar(p, v, await self.jenis(ent, b))
 
 
 def bulan_dalam(bulan: str, period: Optional[str]) -> bool:
