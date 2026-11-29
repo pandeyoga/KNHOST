@@ -8,6 +8,39 @@ Semua yang masih menunggu jawaban pemilik, per domain. Gabungan dari:
 Jawab per nomor: "setuju", "tidak", atau nilai lain. Contoh: "semua setuju kecuali K3 = per PT". Rekomendasi = usul
 pelaksana; pemilik yang memutuskan.
 
+## Jawaban pemilik — 29 Nov 2026
+
+- **A:** ya. A1 dijalankan: `main` = `5496688` (Kas & Bank 3, Kas & Bank 4, Meja gelombang 3).
+- **B:** pemilik minta dijelaskan dulu use case-nya. Penjelasannya ada di percakapan; jawaban menyusul.
+- **C1:** showroom milik **satu PT saja**. Rekening kas kasir dan kas kecil showroom dibuat otomatis, atau bisa ditautkan ke
+  showroom saat rekening ditambah.
+- **C2:** barang bisa diambil langsung di showroom, dari gudang di lokasi lain, lewat pesanan tertunda, atau lewat
+  transfer antar-PT. Semuanya sama, tanpa perbedaan aturan.
+- **C3:** uang dipegang kasir.
+- **C4:** satu kas kecil.
+- **C5:** belanja kecil yang barangnya bisa diambil langsung di showroom. Tafsirannya masih dikonfirmasi.
+- **C6:** setuju; pelaksana diminta menyusun solusi lengkap dengan beberapa opsi.
+- **C7:** rekap saja dulu.
+- **C8:** ya.
+- **D1:** semua PT bisa menerima tunai di lapangan. Tidak ada PT yang dilarang; semua memakai "titipan sampai disetor".
+- **D2–D7:** ya.
+- **E:** ya semua. **F:** ya semua.
+- **G1:** harga beli awal = daftar harga beli rata-rata. Sesudah ada pembelian nyata atau produksi, dipakai HPP rata-rata
+  nyata.
+- **G2:** harga beli pasti ada. Transaksi nyata akan memunculkan harga beli.
+- **G3, G4, G7, G8, G11, G17:** perlu diklarifikasi dulu.
+- **G5:** jual rugi tidak mendapat komisi per yard/kg, tetapi tetap mendapat komisi omzet dan pencairan.
+- **G6:** ya. **G9:** ya.
+- **G10:** omzet = total penjualan, yaitu nilai SO saat pesanan dibuat. Revenue = bagian omzet yang sudah dibayar klien.
+- **G12:** ya. "Hangus" = seluruh komisi bulan itu. Potongan **tidak** dibawa ke bulan berikutnya. 800 jt–1,2 M normal.
+- **G13:** aturan 10 toko baru **dilewati** (tidak dipakai).
+- **G14:** dihitung per sales per PT.
+- **G15:** ya. **G16:** ya. **G18:** ya. **G21:** ya.
+- **G19:** harga khusus memakai mekanisme special price yang sudah ada, termasuk penyetujunya. Tidak ada perubahan.
+- **G20:** tidak perlu. Sesudah berjalan, harga jual dibandingkan dengan HPP.
+- **H:** pemilik minta dijelaskan konteksnya.
+- **I:** ya. **J:** ya. **K:** ya.
+
 ## A. Penggabungan & VPS
 
 | No | Pertanyaan | Rekomendasi | Catatan |
