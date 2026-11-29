@@ -104,15 +104,16 @@ async def return_claim_values(returns: List[Dict[str, Any]]) -> Dict[str, float]
 
 
 def _row(*, ref_type: str, ref_id: str, number: str, title: str, subtitle: str = "",
-         value: float = 0.0, age_days: int = 0, badge: str = "",
+         value: Optional[float] = 0.0, age_days: int = 0, badge: str = "",
          action: str = "", action_kind: str = "open", extra: Optional[Dict[str, Any]] = None,
          at: Any = "", entity_id: str = "", age_kind: str = "wait") -> Dict[str, Any]:
     """`at` (M31, pemilik 16 Nov) — waktu masuk antrean (tanggal yang sama dengan dasar `age_days`); baris kartu meja
     menulis "menunggu n hari · masuk {tanggal}" alih-alih perkiraan.
     MEJA-1 — `entity_id` = PT dokumen (lencana PT di layar); `age_kind` = "wait" (menunggu sejak `at`) atau
     "overdue" (lewat jatuh tempo: `at` = tanggal jatuh tempo, `age_days` = hari telat)."""
+    # 12-CC-03 — `value=None` = baris TANPA nilai (bukan Rp 0); tidak dijumlah di `_queue`, layar menulis kosong.
     return {"ref_type": ref_type, "ref_id": ref_id, "number": number, "title": title,
-            "subtitle": subtitle, "value": round(float(value or 0), 2),
+            "subtitle": subtitle, "value": None if value is None else round(float(value or 0), 2),
             "age_days": int(age_days), "badge": badge,
             "action": action, "action_kind": action_kind,
             "entity_id": entity_id or "", "age_kind": age_kind,
@@ -121,22 +122,28 @@ def _row(*, ref_type: str, ref_id: str, number: str, title: str, subtitle: str =
 
 def _queue(qid: str, label: str, hint: str, rows: List[Dict[str, Any]], *,
            action_label: str = "", owner: str = "sales_admin",
-           value_kind: str = "money", value_label: str = "Nilai") -> Dict[str, Any]:
+           value_kind: str = "money", value_label: str = "Nilai", total: bool = True) -> Dict[str, Any]:
     """Bungkus satu antrean + ringkasannya.
 
     `value_kind` ada karena tidak semua antrean menghitung RUPIAH: antrean
     "Perlu dipenuhi" menghitung **jumlah barang yang kurang** (yard/meter). Tanpa
     penanda ini layar akan menuliskan `Rp 200` untuk 200 yard — angka yang salah
     arti, dan jenis kekeliruan yang membuat pengguna berhenti percaya pada ringkasan.
+
+    12-NM-03 — antrean `count` TIDAK membawa nilai uang: nilai tiap baris dipaksa 0 (layar tidak menampilkannya, tetapi
+    muatan jaringan tidak boleh memuat nominal yang tak ditampilkan). 12-CC-02 — `total=False` untuk antrean yang
+    isinya tidak sebanding (harga satuan lintas produk, retur jual + beli): `total_value` = None ("tanpa total").
     """
-    total = len(rows)
-    total_value = round(sum(r["value"] for r in rows), 2)
+    n_rows = len(rows)
+    if value_kind == "count":
+        rows = [{**r, "value": 0.0} for r in rows]
+    total_value = (round(sum(r["value"] or 0 for r in rows), 2) if total else None)
     oldest = max([r["age_days"] for r in rows], default=0)
     rows = rows[:ROW_LIMIT]
     return {
         "id": qid, "label": label, "hint": hint, "owner": owner,
         # `count`/`total_value` = SELURUH antrean; `shown` = baris yang dikirim (dibatasi ROW_LIMIT, tertua dulu).
-        "count": total, "shown": len(rows),
+        "count": n_rows, "shown": len(rows),
         "total_value": total_value,
         "value_kind": value_kind, "value_label": value_label,
         "oldest_age_days": oldest,

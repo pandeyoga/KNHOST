@@ -162,7 +162,8 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> 
                      age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge="retur penjualan", action="Putuskan", entity_id=o.get("entity_id", "")) for o in sr]
                + [_row(ref_type="purchase_return", ref_id=o["id"], number=o.get("number", ""), title=o.get("supplier_name", "—"), value=o.get("total_amount") or 0,
                        age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge="retur pembelian", action="Putuskan", entity_id=o.get("entity_id", "")) for o in pr],
-               action_label="Putuskan", owner="manager"),
+               # 12-CC-02 — retur jual (klaim pelanggan) + retur beli (klaim ke pemasok) berlawanan arah: tanpa total.
+               action_label="Putuskan", owner="manager", total=False),
         _queue("harga_khusus", "Permintaan harga khusus", "Harga di bawah pricelist yang diajukan sales.",
                # Cek UI UAT v3 (S4) — dulu nomor = id mentah (pra_…) tanpa produk/SO/harga normal: manajer tak tahu apa yang diputus.
                [_row(ref_type="price_approval", ref_id=o["id"],
@@ -173,7 +174,8 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> 
                                + f" · {o.get('requested_by_name') or '—'}" + (f" · “{o['reason']}”" if o.get("reason") else "")),
                      value=o.get("requested_price") or 0, age_days=_age_days(o.get("created_at")), at=o.get("created_at"),
                      badge="per pesanan" if o.get("so_id") else "langganan", action="Putuskan", entity_id=o.get("entity_id", "")) for o in pa],
-               action_label="Putuskan", owner="manager"),
+               # 12-CC-02 — nilai baris = HARGA SATUAN (per yard/kg/…) lintas produk: menjumlahkannya tak bermakna → tanpa total.
+               action_label="Putuskan", owner="manager", value_label="Harga diminta (per satuan)", total=False),
     ]
 
 
