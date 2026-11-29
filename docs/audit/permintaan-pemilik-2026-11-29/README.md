@@ -1,0 +1,13 @@
+# Penelusuran permintaan pemilik — 29 Nov 2026
+
+Riset saja (kode tidak diubah), terhadap cabang `claude/nifty-carson-jjx3c8` di `9430461`. Setiap klaim memakai path:baris.
+
+| Berkas | Permintaan pemilik |
+|---|---|
+| `01_kartu_piutang_hutang.md` | Kartu piutang/hutang: barang langsung tampil di daftar SO & SJ pada pop-up awal; riwayat transaksi lama ikut; pop-up boleh besar |
+| `02_showroom_kas_lokasi.md` | Kas kecil & beli tunai per lokasi outlet/showroom (Soreang = gudang + showroom; satu di Jakarta) |
+| `03_komisi_final.md` | Aturan komisi final (tabel margin sales dalam, komisi dasar & tambahan omzet, insentif/denda bulanan, trip tahunan, tarif khusus per toko) dipetakan ke sistem komisi KA yang ada |
+| `04_vendor_non_produk.md` | Vendor non-produk (ATK, dll.) dikelola Finance, tanpa persediaan, hutang jelas & terpisah dari pabrik/vendor produk |
+
+Gambar sumber aturan komisi dari pemilik (29 Nov): tabel "PENENTUAN HARGA KOMISI SALES DALAM", tabel omzet/insentif/denda/trip,
+dan lembar Excel "TOKO YG KOMISI BEDA" — ditranskripsikan di `03_komisi_final.md`.
