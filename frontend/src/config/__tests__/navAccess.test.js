@@ -37,7 +37,10 @@ test("Akuntansi penuh: Buku Besar, Tutup Buku (Buka Periode, Posting Gagal), Lap
   expect(m.akuntansi.closing).toEqual(["closing", "period-unlock", "posting-failures"]);
   expect(m.akuntansi.ledger).toEqual(["general-ledger", "chart-of-accounts"]);
   expect(m.akuntansi["tax-hub"]).toBeUndefined();
-  expect(m.keuangan).toEqual({ "finance-tower": ["finance-tower", "bi-finance"], "cash-bank": ["petty-cash"] });
+  // G2-C2 (12-IZ-01, M43 b) — pintu Meja Keuangan = memegang salah satu izin antreannya; modul Akuntansi memegang izin
+  // antrean Meja Keuangan, jadi Meja Keuangan (antrean + Pantau) ikut terbuka di hub Beranda Keuangan.
+  expect(m.keuangan).toEqual({ "finance-tower": ["finance-desk", "finance-desk-pantau", "finance-tower", "bi-finance"],
+    "cash-bank": ["petty-cash"] });
   expect(m["kas-aset"]).toBeUndefined();
 });
 
