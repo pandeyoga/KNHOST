@@ -424,6 +424,19 @@ E("makloon.peruntukan_wajib_tahap", group="pembelian", section="makloon", type="
   consumers=("services/makloon_order_service.py:_resolve_purpose",), risk="medium",
   permission=_MAKLOON_PERM)
 
+# G2-F (O10-1, pemilik 29 Nov) — tenggat langkah makloon dari lead time kontrak/mitra; peringatan H-n ke pemegang izin
+# catat progres makloon (penerima bisa diatur di tabel penerima pengingat). Bawaan 2 = usul pelaksana yang disetujui.
+E("makloon.peringatan_sebelum_tenggat_hari", group="pembelian", section="makloon", type="duration", default=2,
+  min=0, max=60, step=1, unit="hari", scopes=G,
+  label="Ingatkan sebelum tenggat makloon (hari)",
+  help="Berapa hari sebelum tenggat langkah makloon (dari lead time kontrak atau mitra) petugas makloon diingatkan. "
+       "0 = tidak ada peringatan sebelum tenggat; pengingat hanya dikirim saat tenggat sudah lewat.",
+  impact="Menentukan kapan langkah tampil 'Mendekati tenggat' di Stok di Mitra dan kapan pengingatnya dikirim. Angka "
+         "besar = diingatkan lebih awal.",
+  example="2 → celup dikirim 1 Des dengan lead time 10 hari (tenggat 11 Des) diingatkan mulai 9 Des",
+  consumers=("services/makloon_wip_service.py:posisi_di_mitra",), risk="low",
+  permission=_MAKLOON_PERM)
+
 E("makloon.auto_claim", group="pembelian", section="makloon", type="bool", default=True, scopes=G,
   label="Buka klaim otomatis saat selisih besar",
   help="Sistem langsung membuat dokumen klaim ketika selisih melewati toleransi.",

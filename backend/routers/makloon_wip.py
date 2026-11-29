@@ -10,12 +10,29 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from db import db
-from dependencies import audit, require_permission
-from entity_scope import assert_entity_access, entity_ctx
+from dependencies import audit, has_permission, require_permission
+from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
 from services import makloon_wip_service as wip
 from services.makloon_order_service import makloon_order_detail
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/makloon-wip")
+async def list_wip(request: Request, entity_id: Optional[str] = None, line: Optional[str] = None, q: str = "",
+                   makloon_id: str = "", tenggat: str = "", sort: str = "umur") -> Dict[str, Any]:
+    """Tambahan pemilik 4 — kain yang sedang di mitra: per mitra × SPK × tahap (dikirim, kembali, sisa qty & roll, umur,
+    tenggat, janji/progres, ETA, estimasi hasil). Kolom nilai (bahan + jasa diterima) hanya untuk pemegang `costing.view`
+    (izin lihat HPP yang sudah ada); tanpa izin itu server tidak mengirim angkanya."""
+    actor = await require_permission(request, "makloon_order", "view")
+    ctx = await entity_ctx(request)
+    query = resolve_list_scope("makloon_orders", {}, ctx, entity_id)
+    from services import line_scope as _lines
+    query = _lines.narrow(query, actor, line)   # FASE L — pagar & penyaring lini (sama dengan daftar Order Makloon)
+    active = getattr(ctx, "active_entity_id", "") or ""
+    return await wip.posisi_di_mitra(query, nilai_terlihat=await has_permission(actor, "costing", "view"), q=q,
+                                     makloon_id=makloon_id, tenggat=tenggat, sort=sort,
+                                     active_entity="" if active == "all" else active)
 
 
 class ProgressIn(BaseModel):

@@ -363,3 +363,149 @@ async def test_G2F_T2_U3_validasi(klien, kepala_admin, db, rantai):
     assert r.status_code == 404, r.text
     s1 = langkah_ke(await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0}), 1)
     assert not s1.get("progress_notes")
+
+
+# ═══ Task 3 — posisi WIP di mitra ═════════════════════════════════════════════════════════════════════════════════════
+
+async def posisi(klien, h, **params):
+    r = await klien.get("/api/makloon-wip", headers=h, params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def baris_spk(j, mko, seq=None):
+    return [x for x in j["items"] if x["mko_id"] == mko and (seq is None or x["seq"] == seq)]
+
+
+async def test_G2F_T3_U1_baris_posisi_kirim_dan_kembali_sebagian(klien, kepala_admin, db, rantai):
+    """1.000 kg benang @ Rp 40.000 (satu roll) dikirim ke penenun hari ini → satu baris: dikirim 1.000 kg / 1 roll, sisa di
+    mitra 1.000 kg / 1 roll, umur 0 hari, tenggat +5 (kontrak, "aman": 5 > 2 hari peringatan), nilai di mitra
+    1.000 × 40.000 = Rp 40.000.000 = nilai bahan dikirim, jasa diterima 0, estimasi hasil langkah = estimasi SPK
+    (970 kg ÷ 0,164592 = 5.893,361 yd). Kiriman sebagian ditahan 2.000 yd / 2 roll (fixture) → kembali 2.000 yd / 2 roll;
+    sisa di mitra tidak berubah (bahan baru dikonsumsi saat kiriman akhir)."""
+    d = rantai
+    o = await spk_di_mitra(klien, kepala_admin, d)
+    j = await posisi(klien, kepala_admin, q=o["mko_number"])
+    (b,) = baris_spk(j, o["id"])
+    assert (b["seq"], b["step_count"], b["stage_label"], b["makloon_id"]) == (1, 3, langkah_ke(o, 1)["stage_label"],
+                                                                              d["mA"])
+    assert (b["dikirim_qty"], b["dikirim_roll"], b["sisa_qty"], b["sisa_roll"], b["input_unit"]) == (
+        1000.0, 1, 1000.0, 1, "kg"), b
+    assert (b["kembali_qty"], b["kembali_roll"], b["umur_hari"], b["kirim_tanggal"]) == (0.0, 0, 0, hari_ini())
+    assert (b["due_date"], b["due_basis"], b["sisa_hari"], b["status_tenggat"]) == (
+        tambah_hari(hari_ini(), 5), "kontrak", 5, "aman"), b
+    assert (b["nilai_di_mitra"], b["nilai_bahan_dikirim"], b["jasa_diterima"]) == (40_000_000.0, 40_000_000.0, 0.0)
+    assert dekat(b["estimasi_hasil"], 5893.361) and b["output_unit"] == "yard"
+    assert b["posisi"].startswith(f"Di Penenun G2F {d['t']} · langkah 1/3 · 0 hari · tenggat ")
+    assert j["nilai_terlihat"] is True and j["ringkasan"]["baris"] == 1 and j["ringkasan"]["aman"] == 1
+    await db.makloon_orders.update_one({"id": o["id"], "steps.seq": 1}, {"$set": {"steps.$.partial_receipts": [
+        {"grn_id": uid("grn"), "grn_number": "GRN-UJI", "out_qty": 2000.0, "posted": False, "warehouse_id": d["wh"],
+         "rolls": [{"lot": "L1", "length": 1000.0}, {"lot": "L2", "length": 1000.0}]}]}})   # fixture: ditahan
+    (b,) = baris_spk(await posisi(klien, kepala_admin, q=o["mko_number"]), o["id"])
+    assert (b["kembali_qty"], b["kembali_roll"], b["sisa_qty"], b["sisa_roll"]) == (2000.0, 2, 1000.0, 1), b
+
+
+async def test_G2F_T3_U2_nilai_di_mitra_bahan_plus_jasa_diterima(klien, kepala_admin, db, rantai):
+    """Akrual (§2.2 audit, O9-1): langkah 1 diterima 5.421,89 yd, jasa tenun Rp 1.000/yd = Rp 5.421.890 → nilai greige =
+    40.000.000 + 5.421.890 = Rp 45.421.890 walau penenun belum dibayar. Roll greige itu dikirim ke langkah 2 → baris
+    langkah 2: nilai di mitra = nilai bahan dikirim = 5.421,89 × 8.377,5012 (biaya per yard roll, disimpan 4 desimal:
+    45.421.890 ÷ 5.421,89) = Rp 45.421.889,98 — angka yang sama dengan jurnal kirim langkah 2 (Dr 1-1350); jasa diterima
+    (sudah di dalamnya) Rp 5.421.890; langkah 1 tidak lagi di daftar (sudah kembali)."""
+    d = rantai
+    o = await spk_di_mitra(klien, kepala_admin, d)
+    o = await terima(db, o["id"], 1, 5421.89)
+    roll_ids = [x["roll_id"] for x in langkah_ke(o, 1)["lots"]]
+    await kirim(klien, kepala_admin, d, o["id"], 2, roll_ids=roll_ids)
+    j = await posisi(klien, kepala_admin, q=o["mko_number"])
+    assert baris_spk(j, o["id"], 1) == []
+    (b,) = baris_spk(j, o["id"], 2)
+    assert (b["dikirim_qty"], b["sisa_qty"], b["sisa_roll"], b["input_unit"]) == (5421.89, 5421.89, 1, "yard"), b
+    assert (b["nilai_di_mitra"], b["nilai_bahan_dikirim"]) == (45_421_889.98, 45_421_889.98), b
+    assert b["jasa_diterima"] == 5_421_890.0
+    assert (b["due_date"], b["due_basis"]) == (tambah_hari(hari_ini(), 3), "mitra")
+
+
+async def test_G2F_T3_U3_buku_besar_sejalan_dan_nilai_tersembunyi(klien, kepala_admin, db, rantai, akun, sesi,
+                                                                  peran_tanpa_acuan):
+    """Informasi (rekonsiliasi penuh = MK-1): baris PT KSC = Σ nilai roll di mitra + jasa murni tertunda vs saldo akun WIP
+    makloon (1-1350). Kirim 250 kg @ 40.000 → saldo akun dan nilai di mitra sama-sama naik Rp 10.000.000; selisih tidak
+    berubah; selisih = saldo − (nilai + tertunda). Peran berizin lihat makloon tanpa izin lihat HPP: nilai tidak dikirim
+    (None), ringkasan per mitra tanpa nilai, baris buku besar tidak ada; dengan `costing.view` nilai terlihat."""
+    d = rantai
+    sebelum = next(x for x in (await posisi(klien, kepala_admin))["buku_besar"] if x["entity_id"] == KSC)
+    assert sebelum["akun"] == "1-1350"
+    o = await spk_di_mitra(klien, kepala_admin, d, qty=250)
+    j = await posisi(klien, kepala_admin)
+    sesudah = next(x for x in j["buku_besar"] if x["entity_id"] == KSC)
+    assert dekat(sesudah["saldo_akun"] - sebelum["saldo_akun"], 10_000_000)
+    assert dekat(sesudah["nilai_di_mitra"] - sebelum["nilai_di_mitra"], 10_000_000)
+    assert dekat(sesudah["selisih"], sebelum["selisih"])
+    assert dekat(sesudah["selisih"], sesudah["saldo_akun"] - sesudah["nilai_di_mitra"] - sesudah["jasa_murni_tertunda"])
+
+    lihat = await peran_tanpa_acuan({"makloon_order": ["view"]}, label="Pantau Makloon G2F")
+    h = await sesi(await akun(lihat))
+    j = await posisi(klien, h, q=o["mko_number"])
+    (b,) = baris_spk(j, o["id"])
+    assert j["nilai_terlihat"] is False and j["buku_besar"] is None
+    assert (b["nilai_di_mitra"], b["nilai_bahan_dikirim"], b["jasa_diterima"]) == (None, None, None)
+    assert all(m["nilai_di_mitra"] is None for m in j["per_mitra"])
+    assert b["sisa_qty"] == 250.0   # qty tetap terlihat
+    hpp = await peran_tanpa_acuan({"makloon_order": ["view"], "costing": ["view"]}, label="Pantau Makloon HPP G2F")
+    h2 = await sesi(await akun(hpp))
+    (b,) = baris_spk(await posisi(klien, h2, q=o["mko_number"]), o["id"])
+    assert b["nilai_di_mitra"] == 10_000_000.0
+    r = await klien.get("/api/makloon-wip", headers=await sesi(await akun("driver")))
+    assert r.status_code == 403, r.text
+
+
+async def _spk_fixture(db, d, *, nomor, mitra, nama_mitra, kirim_hari_lalu=0, tenggat=None, entity=KSC, qty=300.0):
+    """Fixture: SPK satu langkah berstatus di mitra + satu roll `subcon` (qty kg × Rp 1.000)."""
+    mko = uid("mko")
+    kirim = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=kirim_hari_lalu)).isoformat()
+    await db.makloon_orders.insert_one({
+        "id": mko, "mko_number": nomor, "entity_id": entity, "status": "in_process", "line_code": "",
+        "final_output_name": "Greige uji", "timeline": [], "created_at": now_iso(), "steps": [{
+            "seq": 1, "status": "issued", "issue_ref": f"{mko}:1", "issued_at": kirim, "makloon_id": mitra,
+            "makloon_name": nama_mitra, "stage_label": "Tenun", "input_name": "Benang uji", "input_unit": "kg",
+            "input_qty": qty, "output_unit": "yard", "expected_output_qty": qty * 5, "material_value": qty * 1000,
+            "due_date": tenggat or "", "due_basis": "kontrak" if tenggat else ""}]})
+    await db.inventory_rolls.insert_one({
+        "id": uid("roll"), "roll_no": f"RS-{mko[-6:]}", "product_id": d["y"], "warehouse_id": d["wh"],
+        "owner_entity_id": entity, "entity_id": entity, "unit": "kg", "status": "subcon", "length_initial": qty,
+        "length_remaining": qty, "unit_cost": 1000.0, "lot": f"LS-{mko[-6:]}", "created_at": now_iso(),
+        "bucket_ref": {"type": "subcon", "id": f"{mko}:1", "mko_id": mko, "step": 1}})
+    return mko
+
+
+async def test_G2F_T3_U4_saring_urut_per_mitra_dan_cakupan_pt(klien, kepala_admin, db, rantai):
+    """Fixture: mitra X dua SPK (kirim 9 hari lalu tenggat kemarin = lewat; kirim 2 hari lalu tenggat +1 = mendekati
+    karena ≤ 2 hari), mitra Y satu SPK tanpa tenggat (kirim 4 hari lalu), dan satu SPK PT KANDA (tidak terlihat dari sesi
+    KSC). Saring `tenggat=lewat` → hanya X-1; `makloon_id=X` → 2 baris; urut umur → X-1 (9), Y (4), X-2 (2); urut tenggat →
+    X-1 (−1), X-2 (+1), Y (tanpa, terakhir). Ringkasan per mitra X: 2 SPK, sisa 300 + 200 = 500 kg, 2 roll,
+    Rp 500.000, 1 lewat."""
+    d = rantai
+    t = d["t"]
+    mx, my = f"mX_g2f_{t}", f"mY_g2f_{t}"
+    x1 = await _spk_fixture(db, d, nomor=f"U4X1-{t}", mitra=mx, nama_mitra=f"Mitra X {t}", kirim_hari_lalu=9,
+                            tenggat=tambah_hari(hari_ini(), -1))
+    x2 = await _spk_fixture(db, d, nomor=f"U4X2-{t}", mitra=mx, nama_mitra=f"Mitra X {t}", kirim_hari_lalu=2,
+                            tenggat=tambah_hari(hari_ini(), 1), qty=200.0)
+    y1 = await _spk_fixture(db, d, nomor=f"U4Y1-{t}", mitra=my, nama_mitra=f"Mitra Y {t}", kirim_hari_lalu=4)
+    kd = await _spk_fixture(db, d, nomor=f"U4KD-{t}", mitra=mx, nama_mitra=f"Mitra X {t}", entity=KANDA)
+    j = await posisi(klien, kepala_admin, q=f"U4")
+    ids = [x["mko_id"] for x in j["items"]]
+    assert kd not in ids and set(ids) == {x1, x2, y1}, ids
+    assert ids == [x1, y1, x2]   # urut bawaan: umur terlama dulu
+    st = {x["mko_id"]: x["status_tenggat"] for x in j["items"]}
+    assert st == {x1: "lewat", x2: "mendekati", y1: "tanpa"}
+    assert (j["ringkasan"]["lewat"], j["ringkasan"]["mendekati"], j["ringkasan"]["tanpa"]) == (1, 1, 1)
+    assert [x["mko_id"] for x in (await posisi(klien, kepala_admin, q="U4", tenggat="lewat"))["items"]] == [x1]
+    assert [x["mko_id"] for x in (await posisi(klien, kepala_admin, q="U4", sort="tenggat"))["items"]] == [x1, x2, y1]
+    j = await posisi(klien, kepala_admin, makloon_id=mx)
+    assert {x["mko_id"] for x in j["items"]} == {x1, x2}
+    (px,) = [m for m in j["per_mitra"] if m["makloon_id"] == mx]
+    assert (px["spk"], px["sisa"], px["sisa_roll"], px["nilai_di_mitra"], px["lewat"]) == (
+        2, [{"unit": "kg", "qty": 500.0}], 2, 500_000.0, 1), px
+    assert [x["mko_id"] for x in (await posisi(klien, kepala_admin, q=f"Mitra Y {t}"))["items"]] == [y1]
+    semua = await posisi(klien, kepala_admin, entity_id="all", q="U4")
+    assert kd in [x["mko_id"] for x in semua["items"]]
