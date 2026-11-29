@@ -152,7 +152,7 @@ export function MethodNote({ th = {}, method = {} }) {
 }
 
 /** Kolom tabel "Rincian per SKU" (Fase 4 · R3 · L-07) — isi sel sama dengan tabel lama. */
-function saColumns({ labels, w, th, capDays }) {
+function saColumns({ labels, w, th, capDays, hideValue = false }) {
   const num = "tabular-nums whitespace-nowrap";
   return [
     { key: "classification", header: "Kelas", mobile: "badge", render: (r) => <ClassBadge cls={r.classification} labels={labels} /> },
@@ -167,7 +167,7 @@ function saColumns({ labels, w, th, capDays }) {
       ? <span className="rounded bg-[#FDECEA] px-1.5 py-0.5 text-[11px] font-semibold text-[#C0341D]" data-testid={`sa-stockout-${r.product_id}`}>stok habis</span>
       : `${fmtQty(r.on_hand_qty)} ${unitText(r.unit)}`) },
     // UAT 24 Okt (audit UI tahap 2) — satu skala Rupiah di kolom (dulu "Rp 1,4 M" bercampur "Rp 928,8 jt").
-    { key: "value", header: "Nilai", align: "right", priority: 2, className: `${num} font-semibold`, render: (r) => fmtCur(r.value) },
+    ...(hideValue ? [] : [{ key: "value", header: "Nilai", align: "right", priority: 2, className: `${num} font-semibold`, render: (r) => fmtCur(r.value) }]),
     { key: "ma", header: <span title={`Moving average qty terjual per hari, ${w} hari terakhir (pesanan hidup)`}>MA {w} hari</span>,
       mobileLabel: `MA ${w} hari`, align: "right", priority: 3, className: num, render: (r) => (
         <span data-testid={`sa-ma-${r.product_id}`}>
@@ -251,6 +251,9 @@ export default function StockAnalyticsView({ currentUser, selectedEntity }) {
   const w = th.velocity_window_days ?? 90;
   const capDays = th.coverage_cap_days ?? 365;
   const whFiltered = warehouseId && warehouseId !== "all";
+  // 07-G1 — server membuang nilai persediaan (turunan harga pokok) untuk peran tanpa izin HPP (`summary.value_hidden`):
+  // kartu/kolom/grafik nilai disembunyikan, bukan ditulis "Rp 0".
+  const valueHidden = summary.value_hidden === true;
 
   const categoryOpts = useMemo(() => {
     const set = new Set(rows.map((r) => r.category).filter(Boolean));
@@ -274,6 +277,7 @@ export default function StockAnalyticsView({ currentUser, selectedEntity }) {
   const hasAgingValue = agingData.some((a) => a.value > 0);
   const classSub = (c) => {
     const v = byClass[c] || {};
+    if (valueHidden) return c === "best" && summary.stock_out_skus ? "ada SKU stok habis" : "";
     if (c === "best" && summary.stock_out_skus) return `${fmtShort(v.value)} · ada SKU stok habis`;
     return fmtShort(v.value);
   };
@@ -316,7 +320,9 @@ export default function StockAnalyticsView({ currentUser, selectedEntity }) {
       {/* KPI row (klik untuk filter kelas) */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
         <KPICard testId="sa-kpi-total-value" icon={Boxes} label="Nilai Persediaan" color="#0058CC" loading={loading}
-          value={fmtShort(summary.total_on_hand_value)} sub={`${summary.sku_count ?? 0} SKU · biaya penuh, termasuk biaya angkut/impor ${fmtShort(summary.total_landed_value || 0)}`}
+          value={valueHidden ? "—" : fmtShort(summary.total_on_hand_value)}
+          sub={valueHidden ? `${summary.sku_count ?? 0} SKU · nilai persediaan hanya untuk pemegang akses harga pokok`
+            : `${summary.sku_count ?? 0} SKU · biaya penuh, termasuk biaya angkut/impor ${fmtShort(summary.total_landed_value || 0)}`}
           active={classFilter === "all"} onClick={() => setClassFilter("all")} />
         {CLASS_KEYS.map((c) => (
           <KPICard key={c} testId={`sa-kpi-${c}`} icon={CLASS_META[c].icon} label={labels[c] || CLASS_META[c].label}
@@ -325,7 +331,8 @@ export default function StockAnalyticsView({ currentUser, selectedEntity }) {
         ))}
       </div>
 
-      {/* Charts */}
+      {/* Charts — nilai Rp: tidak digambar bila nilainya disembunyikan server (07-G1) */}
+      {!valueHidden && (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Panel title="Distribusi Nilai per Kelas">
           {pieData.length === 0 ? (
@@ -357,6 +364,7 @@ export default function StockAnalyticsView({ currentUser, selectedEntity }) {
           )}
         </Panel>
       </div>
+      )}
 
       {/* Table */}
       <Panel
@@ -382,7 +390,7 @@ export default function StockAnalyticsView({ currentUser, selectedEntity }) {
         <ResponsiveTable testId="sa" rowKey="product_id" rows={loading ? [] : filteredRows} loading={loading}
           empty={classFilter !== "all" || search ? "Tidak ada SKU sesuai saringan kelas/pencarian." : "Tidak ada SKU sesuai filter."}
           filtered={classFilter !== "all" || Boolean(search)} what="SKU"
-          columns={saColumns({ labels, w, th, capDays })} />
+          columns={saColumns({ labels, w, th, capDays, hideValue: valueHidden })} />
       </Panel>
     </div>
   );

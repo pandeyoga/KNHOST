@@ -476,3 +476,24 @@ async def compute_stock_analytics(
         },
         "rows": rows,
     }
+
+
+#: 07-G1 — kunci nilai persediaan (turunan harga pokok roll) di hasil `compute_stock_analytics`.
+_VALUE_ROW_KEYS = ("value", "value_base", "value_landed")
+_VALUE_SUMMARY_KEYS = ("total_on_hand_value", "total_base_value", "total_landed_value", "dead_value")
+
+
+def redact_values(result: Dict[str, Any]) -> Dict[str, Any]:
+    """07-G1 — buang SEMUA nilai persediaan (rupiah dari harga pokok) dari hasil analitik stok; kelas, qty, umur, dan
+    laju jual tetap. Dipakai router untuk pelaku tanpa izin HPP (`costing.view`, himpunan `COST_SAFE_ROLES` —
+    mekanisme yang sama dengan `strip_cost_fields`). `summary.value_hidden=True` memberi tahu layar agar tidak menulis
+    "Rp 0". Hasil baru; masukan tidak diubah."""
+    out = dict(result)
+    out["rows"] = [{k: v for k, v in r.items() if k not in _VALUE_ROW_KEYS} for r in result.get("rows") or []]
+    src = result.get("summary") or {}
+    s = {k: v for k, v in src.items() if k not in _VALUE_SUMMARY_KEYS}
+    s["by_class"] = {c: {k: v for k, v in (b or {}).items() if k != "value"} for c, b in (src.get("by_class") or {}).items()}
+    s["aging_buckets"] = [{k: v for k, v in (b or {}).items() if k != "value"} for b in src.get("aging_buckets") or []]
+    s["value_hidden"] = True
+    out["summary"] = s
+    return out

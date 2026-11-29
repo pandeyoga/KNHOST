@@ -158,9 +158,16 @@ async def stock_analytics(
 ) -> Dict[str, Any]:
     """Fase 5 — Stock Analytics: klasifikasi Fast/Slow/Dead + aging + kecepatan jual.
     READ-ONLY, entity-scoped, ambang batas configurable (config_service)."""
-    await require_permission(request, "product", "view")
+    actor = await require_permission(request, "product", "view")
     ctx = await entity_ctx(request)
-    return await compute_stock_analytics(ctx, entity_id=entity_id, warehouse_id=warehouse_id, category=category)
+    res = await compute_stock_analytics(ctx, entity_id=entity_id, warehouse_id=warehouse_id, category=category)
+    # 07-G1 — nilai persediaan diturunkan dari harga pokok roll: hanya untuk pemegang izin HPP (`costing.view`),
+    # mekanisme yang sama dengan `strip_cost_fields`. Selain itu kelas/qty/umur tetap, nilai dibuang.
+    from core_utils import COST_SAFE_ROLES
+    if (actor.get("role") or "") not in COST_SAFE_ROLES:
+        from services.stock_analytics_service import redact_values
+        res = redact_values(res)
+    return res
 
 
 @router.get("/inventory/status-board")
