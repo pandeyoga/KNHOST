@@ -331,6 +331,20 @@ Endpoints:   GET/POST /product-templates/{id}/routes · GET /product-templates/{
 Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber restock; data nyata = H3)
 ⚠️ JANGAN BUAT: product_route_steps, routings, bom_routes — langkah tinggal di `steps[]`.
 ```
+> G2-E (MK-3, 29 Nov 2026 — rantai artikel, keputusan pemilik O11-1…O11-4; `services/article_chain_service.py`):
+> * `product_templates.base_fabric_alt_template_ids` (list id induk) + potret `base_fabric_alts[{template_id, name,
+>   sku_prefix}]` — **kain dasar pengganti** terdaftar (O11-2), divalidasi `base_fabric.alt_snapshot` (ada, aktif, bukan diri
+>   sendiri, bukan kain dasar utama; maks. 10). Varian TIDAK menyalin pengganti; dibaca dari induk. Keluarga artikel
+>   (`leluhur`) = penutupan transitif kain dasar utama (varian menimpa induk) + pengganti.
+> * Rute: R11 melengkapi `steps[].output_product_id` kosong dari bahan langkah berikutnya (dan sebaliknya) di semua mode;
+>   R11/R12/R13 (bersambung, sekeluarga kain dasar, hasil akhir varian artikel ini) menurut `makloon.rantai_artikel` PT;
+>   jawaban buat/ubah rute membawa `warnings[]` (tidak disimpan).
+> * `makloon_orders.chain_check {mode, checked_at, artikel, route_id, route_name, route_is_primary, findings[{kind, seq,
+>   product_id, message}], info[], deviation {reason, by, at, kinds[]} | null}` — hanya bila mode PT ≠ `off`; linimasa
+>   `route_deviation`; audit `makloon_route_deviation`. Jenis temuan: data (`tanpa_tahap`, `tanpa_induk`,
+>   `tanpa_kain_dasar`, `tanpa_rute`), menyimpang (`bukan_keluarga`, `beda_rute`), keterangan (`mitra_beda`).
+> * Endpoint: `POST /makloon-orders/chain-check` (pratinjau Wizard) · `GET /product-routes/chain-gaps` (daftar MD).
+
 
 > MP-T2 (16 Nov 2026): SPK baru menolak langkah yang bahan masuk/hasilnya tidak bertahap sesuai Master Tahapan Proses
 > (`makloon_order_service._assert_stage_chain`); `GET /makloon-orders/plan-from-route` mengisi langkah dari rute utama

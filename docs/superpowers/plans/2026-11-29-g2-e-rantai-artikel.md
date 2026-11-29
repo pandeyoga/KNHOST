@@ -119,13 +119,13 @@ Arti mode `makloon.rantai_artikel` (enum, global → PT):
 - `base_fabric.alt_snapshot(ids, *, exclude_id, main_id) -> {"base_fabric_alt_template_ids": [...], "base_fabric_alts": [{template_id, name, sku_prefix}]}`.
 - `article_chain_service.mode(entity_id)`, `tolak_tanpa_tahap(entity_id)`, `leluhur(template_id, product=None) -> {"ids": set, "filled": bool}`.
 
-- [ ] U1 MERAH: kunci baru terdaftar, bawaan `off`/`False`; tulis global → terbaca; lapisan PT hanya PT itu; nilai tak sah → 400.
-- [ ] U2 MERAH: izin `deviate_route` dikenal katalog; Tanpa Acuan dengan izin itu memegangnya; admin & manajer bawaan.
-- [ ] U3 MERAH: `leluhur` jadi A → {PFD A, greige A, benang} transitif; greige pengganti ikut; siklus tidak berulang.
-- [ ] U4 MERAH: induk menyimpan kain dasar pengganti (nama terpotret); diri sendiri / kain dasar utama / diarsip → 400.
-- [ ] U5: ubah induk tanpa isian pengganti tidak menghapus yang sudah ada; `[]` mengosongkan.
-- [ ] U6: kain dasar utama varian menimpa induk; pengganti tetap dari induk.
-- [ ] Implementasi → HIJAU; tetangga `test_KFT1`, `test_PRT9`, registri. Commit `[G2-e-rantai-artikel] T1 …`.
+- [x] U1 MERAH: kunci baru terdaftar, bawaan `off`/`False`; tulis global → terbaca; lapisan PT hanya PT itu; nilai tak sah → 400.
+- [x] U2 MERAH: izin `deviate_route` dikenal katalog; Tanpa Acuan dengan izin itu memegangnya; admin & manajer bawaan.
+- [x] U3 MERAH: `leluhur` jadi A → {PFD A, greige A, benang} transitif; greige pengganti ikut; siklus tidak berulang.
+- [x] U4 MERAH: induk menyimpan kain dasar pengganti (nama terpotret); diri sendiri / kain dasar utama / diarsip → 400.
+- [x] U5: ubah induk tanpa isian pengganti tidak menghapus yang sudah ada; `[]` mengosongkan.
+- [x] U6: kain dasar utama varian menimpa induk; pengganti tetap dari induk.
+- [x] Implementasi → HIJAU; tetangga `test_KFT1`, `test_PRT9`, registri. Commit `[G2-e-rantai-artikel] T1 …`.
 
 ### Task 2: Rute Produk — R11 bersambung, R12 sekeluarga, R13 hasil milik artikel
 
@@ -137,15 +137,15 @@ Arti mode `makloon.rantai_artikel` (enum, global → PT):
   /`update`; dokumen jawaban memuat `warnings` (tidak disimpan).
 - `article_chain_service.periksa_rute(template, target, steps, entity_id) -> List[temuan]`.
 
-- [ ] U1 MERAH: `block` — rute jadi A (kain dasar PFD A) dengan bahan langkah 1 greige B → 400 "bukan kain dasar…".
-- [ ] U2 MERAH: R11 — langkah 1 tanpa hasil + langkah 2 berbahan P → hasil langkah 1 terisi P (semua mode); rencana rute siap.
-- [ ] U3 MERAH: R11 — hasil langkah 1 ≠ bahan langkah 2 → `block` 400; `warn` 200 + peringatan; `off` 200 tanpa peringatan.
-- [ ] U4 MERAH: R13 — hasil langkah terakhir dari artikel lain → `block` 400.
-- [ ] U5: greige pengganti terdaftar → 200 di `block`; greige B dari benang yang sama tetap 400.
-- [ ] U6: kain dasar belum diisi → R12 tidak menolak (data belum lengkap masuk daftar MD, Task 4).
-- [ ] U7: pembuat rute awal di `block` — usulan yang tidak lolos dilewati, tidak galat.
-- [ ] U8: R&D → mitra makloon di `block`: bahan varian kain dasar → rute lahir dengan bahan.
-- [ ] Implementasi → HIJAU; tetangga `test_MPT1`, `test_MPT2`, `test_MPT3`. Commit.
+- [x] U1 MERAH: `block` — rute jadi A (kain dasar PFD A) dengan bahan langkah 1 greige B → 400 "bukan kain dasar…".
+- [x] U2 MERAH: R11 — langkah 1 tanpa hasil + langkah 2 berbahan P → hasil langkah 1 terisi P (semua mode); rencana rute siap.
+- [x] U3 MERAH: R11 — hasil langkah 1 ≠ bahan langkah 2 → `block` 400; `warn` 200 + peringatan; `off` 200 tanpa peringatan.
+- [x] U4 MERAH: R13 — hasil langkah terakhir dari artikel lain → `block` 400.
+- [x] U5: greige pengganti terdaftar → 200 di `block`; greige B dari benang yang sama tetap 400.
+- [x] U6: kain dasar belum diisi → R12 tidak menolak (data belum lengkap masuk daftar MD, Task 4).
+- [x] U7: pembuat rute awal di `block` — usulan yang tidak lolos dilewati, tidak galat.
+- [x] U8: R&D → mitra makloon di `block`: bahan varian kain dasar → rute lahir dengan bahan.
+- [x] Implementasi → HIJAU; tetangga `test_MPT1`, `test_MPT2`, `test_MPT3`. Commit.
 
 ### Task 3: SPK — ikut rute terdaftar & keluarga; menyimpang = alasan + izin, tercatat
 
@@ -160,17 +160,17 @@ Arti mode `makloon.rantai_artikel` (enum, global → PT):
   linimasa `route_deviation`; audit `makloon_route_deviation`.
 - Pesan 409 menyebut temuan + "tulis alasan"; 403 memakai `denied_message` (tanpa kode izin).
 
-- [ ] U1 MERAH: `block` — SPK greige B → jadi A tanpa alasan → 409 (temuan disebut).
-- [ ] U2 MERAH: `block` + alasan, aktor tanpa izin (Manajer Kosong + makloon_order.create) → 403.
-- [ ] U3 MERAH: `block` + alasan + izin (Tanpa Acuan: makloon_order.create + deviate_route) → 200; `chain_check.deviation`, linimasa, audit.
-- [ ] U4 MERAH: SPK dari `plan-from-route` di `block` → 200 tanpa temuan; SPK mulai dari tengah rute (PFD di stok) → 200.
-- [ ] U5 MERAH: `warn` → 200 + peringatan + `chain_check.findings`; `off` → tanpa `chain_check` (sama hari ini).
-- [ ] U6: artikel tanpa rute di PT → temuan "belum punya rute"; urutan tahap lain dari rute → "tidak sama dengan rute".
-- [ ] U7: pengganti terdaftar → tanpa temuan; mitra berbeda dari rute → keterangan saja, bukan penyimpangan.
-- [ ] U8 MERAH: `tolak_produk_tanpa_tahap` menyala → bahan tanpa tahap 400; mati → lolos (hari ini).
-- [ ] U9: PT lain tidak ikut (`block` hanya di PT A).
-- [ ] U10: realisasi PR (`realize-makloon`) meneruskan izin & alasan dari payload Wizard.
-- [ ] Implementasi → HIJAU; tetangga `test_MPT2`, `test_MK0`, `test_MPT4b`, `test_MPT5c`. Commit.
+- [x] U1 MERAH: `block` — SPK greige B → jadi A tanpa alasan → 409 (temuan disebut).
+- [x] U2 MERAH: `block` + alasan, aktor tanpa izin (Manajer Kosong + makloon_order.create) → 403.
+- [x] U3 MERAH: `block` + alasan + izin (Tanpa Acuan: makloon_order.create + deviate_route) → 200; `chain_check.deviation`, linimasa, audit.
+- [x] U4 MERAH: SPK dari `plan-from-route` di `block` → 200 tanpa temuan; SPK mulai dari tengah rute (PFD di stok) → 200.
+- [x] U5 MERAH: `warn` → 200 + peringatan + `chain_check.findings`; `off` → tanpa `chain_check` (sama hari ini).
+- [x] U6: artikel tanpa rute di PT → temuan "belum punya rute"; urutan tahap lain dari rute → "tidak sama dengan rute".
+- [x] U7: pengganti terdaftar → tanpa temuan; mitra berbeda dari rute → keterangan saja, bukan penyimpangan.
+- [x] U8 MERAH: `tolak_produk_tanpa_tahap` menyala → bahan tanpa tahap 400; mati → lolos (hari ini).
+- [x] U9: PT lain tidak ikut (`block` hanya di PT A).
+- [x] U10: realisasi PR (`realize-makloon`) meneruskan izin & alasan dari payload Wizard.
+- [x] Implementasi → HIJAU; tetangga `test_MPT2`, `test_MK0`, `test_MPT4b`, `test_MPT5c`. Commit.
 
 ### Task 4: Pratinjau Wizard, daftar data belum lengkap, skrip lapor (H3)
 
@@ -186,11 +186,11 @@ Arti mode `makloon.rantai_artikel` (enum, global → PT):
   kind, items, total}`; kind ∈ `tanpa_tahap`, `tanpa_kain_dasar`, `tanpa_rute`, `rute_tidak_sesuai`.
 - Skrip: `async def lapor(db=None, entity_id="") -> dict` (per PT: empat hitungan + SPK berjalan dengan temuan).
 
-- [ ] U1 MERAH: chain-check payload greige B → temuan + `needs_reason`; tidak menulis SPK.
-- [ ] U2 MERAH: chain-gaps menghitung produk tanpa tahap, induk tanpa kain dasar (dibuat lewat makloon), artikel tanpa rute, rute tidak sesuai; berhalaman + total.
-- [ ] U3: chain-gaps butuh `product.view` (Tanpa Acuan 200, Manajer Kosong 403).
-- [ ] U4: skrip lapor menghitung fixture dan SPK `draft/in_process/partially_received` yang melanggar; tidak menulis.
-- [ ] Implementasi → HIJAU. Commit.
+- [x] U1 MERAH: chain-check payload greige B → temuan + `needs_reason`; tidak menulis SPK.
+- [x] U2 MERAH: chain-gaps menghitung produk tanpa tahap, induk tanpa kain dasar (dibuat lewat makloon), artikel tanpa rute, rute tidak sesuai; berhalaman + total.
+- [x] U3: chain-gaps butuh `product.view` (Tanpa Acuan 200, Manajer Kosong 403).
+- [x] U4: skrip lapor menghitung fixture dan SPK `draft/in_process/partially_received` yang melanggar; tidak menulis.
+- [x] Implementasi → HIJAU. Commit.
 
 ### Task 5: Layar
 
@@ -199,17 +199,40 @@ Arti mode `makloon.rantai_artikel` (enum, global → PT):
 `frontend/src/features/catalog/ChainGapsPanel.jsx` (baru), `frontend/src/features/catalog/CatalogWorkspace.jsx` (buka
 artikel dari daftar), `frontend/src/features/catalog/FamilyRoutesTab.jsx` (peringatan simpan), uji jest baru.
 
-- [ ] Wizard ringkasan: kotak "Rantai artikel" (temuan, rute yang cocok, keterangan mitra); `block` + temuan → isian alasan
+- [x] Wizard ringkasan: kotak "Rantai artikel" (temuan, rute yang cocok, keterangan mitra); `block` + temuan → isian alasan
   di ringkasan + petunjuk izin bila tidak punya; `warn` → peringatan. Jest MERAH → HIJAU.
-- [ ] Induk produk: "Kain dasar pengganti" (tambah/hapus) di bagian Kain dasar; tab Informasi menampilkan daftar.
-- [ ] Alat data master › "Data rantai artikel": dropdown jenis, jumlah, baris + "Buka artikel". Jest.
-- [ ] Tab Rute: peringatan dari jawaban simpan tampil di catatan.
-- [ ] Penjaga `verify_ui_standard.py`, `verify_entity_label.py`, `verify_custom_modals`: tidak ada baris baru untuk berkas ini.
-- [ ] Commit.
+- [x] Induk produk: "Kain dasar pengganti" (tambah/hapus) di bagian Kain dasar; tab Informasi menampilkan daftar.
+- [x] Alat data master › "Data rantai artikel": dropdown jenis, jumlah, baris + "Buka artikel". Jest.
+- [x] Tab Rute: peringatan dari jawaban simpan tampil di catatan.
+- [x] Penjaga `verify_ui_standard.py`, `verify_entity_label.py`, `verify_custom_modals`: tidak ada baris baru untuk berkas ini.
+- [x] Commit.
 
 ### Task 6: Dokumen, registri, laporan
 
-- [ ] `ENTITY_REGISTRY.md` (isian induk, `makloon_orders.chain_check`), `memory/PRD.md`, glosarium `KN_32` (kain dasar
+- [x] `ENTITY_REGISTRY.md` (isian induk, `makloon_orders.chain_check`), `memory/PRD.md`, glosarium `KN_32` (kain dasar
   pengganti, rantai artikel), `CODEBASE_MAP.md` (layanan baru), `configKeyIndex.json` & fixture izin frontend dibangkitkan.
-- [ ] Penjaga: `verify_config_text.py`, `audit_config_wiring.py` (tidak menambah merah).
-- [ ] Uji terkait sekali lagi pada pohon akhir; laporan scratchpad `g2/e-report.md`.
+- [x] Penjaga: `verify_config_text.py`, `audit_config_wiring.py` (tidak menambah merah).
+- [x] Uji terkait sekali lagi pada pohon akhir; laporan scratchpad `g2/e-report.md`.
+
+## Catatan pelaksanaan (29 Nov)
+
+- **Urutan commit menyimpang sedikit dari tugas:** izin `makloon_order.deviate_route` masuk di commit Task 3 (bukan Task 1)
+  bersama pemeriksanya — penjaga INV-PERM-01 (`verify_permission_checked`, `test_PRT5_U12`) menolak izin yang belum
+  diperiksa server. Uji T1-U2 (katalog izin) ikut commit Task 3.
+- **Finance ikut memegang izin menyimpang** lewat blok K-FIN-01 (Finance = Manajer); blok G2-E ditaruh di atasnya.
+- **R11 melengkapi isian di semua mode** (termasuk `off`): hanya mengisi hasil/bahan yang kosong bila tahapnya cocok —
+  tidak membatasi siapa pun, tetapi memperbaiki rute dua langkah buatan layar yang dulu tidak terbaca rencana SPK.
+- **Pratinjau Wizard menghitung temuan di semua mode**; layar mode `off` hanya menampilkan data belum lengkap sebagai
+  catatan (tidak ada yang diwajibkan).
+- **Daftar Data rantai artikel tanpa PaginationBar:** penjaga G-UI-07 mewajibkan `exportSpec` (set data Pusat Export
+  berbasis koleksi) untuk setiap PaginationBar, sedangkan daftar ini hasil hitungan beberapa sumber. Layar memuat 500
+  baris pertama (batas satu halaman server) dan menyebut terang-terangan bila lebih, dengan saran mempersempit lewat
+  cari; API tetap berhalaman (`limit`/`offset` + `total`).
+- **Kotak rantai artikel Wizard dipisah** ke `MakloonChainCheck.jsx` supaya `MakloonWizard.jsx` (sudah > 500 baris
+  sebelum paket ini) hanya bertambah ±26 baris.
+- **Uji realisasi PR (T3-U10)** mengganti tiga fungsi reservasi bahan dengan no-op: mongomock tidak mendukung array
+  filters di `material_reservation_service.transfer_to_mko` (bagian yang tidak diuji). Uji lapis A (MongoDB asli) belum
+  ditulis/dijalankan.
+- `CODEBASE_MAP.md` tidak dibangkitkan ulang (berkas hasil generator, penjaga `verify_codebase_map` hijau; dibangkitkan
+  lead sesudah penggabungan gelombang supaya tidak bertabrakan dengan jalur lain).
+
