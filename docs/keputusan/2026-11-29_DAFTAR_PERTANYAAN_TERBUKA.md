@@ -87,6 +87,29 @@ Akibat untuk semua pekerjaan berikutnya:
 5. **Sisa kode lama yang masih bergantung pada nama peran diaudit, lalu dipindah ke izin atau pengaturan.** Hasil
    auditnya menyusul.
 
+### Prinsip pemilik — aturan bisnis sepenuhnya bisa dikonfigurasi (29 Nov)
+
+> "Konfigurasi rule bisnis juga saya ingin benar-benar bisa dikonfigurasi karena ini bisa berubah-ubah, jadi seperti
+> contoh komisi ini nilainya jangan ada yang di hardcode."
+
+Akibat untuk semua pekerjaan berikutnya:
+
+1. **Setiap nilai aturan bisnis adalah pengaturan, bukan angka di kode.** Termasuk:
+   - tarif;
+   - jenjang (selisih/margin yard & kg);
+   - ambang omzet/revenue;
+   - komisi tambahan;
+   - insentif;
+   - penalti;
+   - batas nominal persetujuan;
+   - modal kembalian & batas saldo kasir;
+   - tenggat;
+   - persentase.
+2. **Aturan yang berubah dari waktu ke waktu memakai tanggal berlaku**, misalnya komisi atau tarif khusus toko.
+   Perubahan hanya berlaku sejak tanggal itu; bulan yang sudah final tidak berubah.
+3. **Nilai bawaan hanyalah isian awal** yang bisa diubah dari Pusat Pengaturan, per PT bila relevan.
+4. **Sisa angka yang masih tertanam di kode lama diaudit, lalu dipindah ke pengaturan.** Hasil auditnya menyusul.
+
 ## A. Penggabungan & VPS
 
 | No | Pertanyaan | Rekomendasi | Catatan |
