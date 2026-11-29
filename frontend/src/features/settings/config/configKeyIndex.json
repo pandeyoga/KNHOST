@@ -595,6 +595,10 @@
    "penjualan",
    "alur-pesanan"
   ],
+  "sales.ubah_pesanan_sesudah_instruksi_bayar": [
+   "penjualan",
+   "alur-pesanan"
+  ],
   "sales.quotation_enabled": [
    "penjualan",
    "alur-pesanan"

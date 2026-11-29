@@ -2204,7 +2204,8 @@ Benih global: transfer · cash (tunai, kontan) · giro (cek) · qris · va (nona
 ### payment_codes  [PM-T2 — kode bayar per pesanan / baris tagihan (berita transfer pelanggan)]
 ```
 Collection:  payment_codes             Prefix: pyc_
-Service:     services/payment_code_service.py (ensure_for_order, ensure_for_line, find_in_text, instruction)
+Service:     services/payment_code_service.py (ensure_for_order, ensure_for_line, find_in_text, instruction,
+             keadaan_kode + segarkan — G2-A pembetul tunggal nominal/status)
 Router:      routers/payment_methods.py (GET /api/sales-orders/{id}/payment-instruction — `order.view` + PT + pemilik)
 Index:       uq_id · (entity_id, status, created_at) · WAJIB uq_pay_code (code, unik LINTAS PT) ·
              WAJIB uq_pay_code_line (order_id, line_id)
@@ -2216,8 +2217,11 @@ Index:       uq_id · (entity_id, status, created_at) · WAJIB uq_pay_code (code
   plan_id · line_id   baris tagihan `payment_plans.lines[].line_id`; "" = kode tingkat pesanan
   order_level bool    kode tingkat pesanan (baris `dp` jadwal tagihan memakai ulang kode ini: plan_id/line_id diisi)
   percent             persen wajib bayar-dulu saat kode lahir (tunai 100, DP50 50; 0 untuk kode baris)
-  amount · due_date   POTRET jumlah & jatuh tempo saat kode lahir ("" = sebelum barang dikirim)
-  status              aktif | lunas | batal   (lunas/batal diurus PM-T3)
+  amount · due_date   jumlah tagihan kode & jatuh tempo saat kode lahir ("" = sebelum barang dikirim). G2-A (10-CC-02):
+                      `amount` dibetulkan `payment_code_service.segarkan` (nilai pesanan × persen, atau nilai baris jadwal)
+  status              aktif | lunas | batal — G2-A: ditulis `segarkan` dari `keadaan_kode` (pesanan ditutup → aktif
+                      jadi batal; baris jadwal void/0 → batal; sisa ≤ Rp 1 → lunas; terbayar turun → aktif lagi)
+  riwayat[]           G2-A — {at, oleh, status_dari, status_ke, dari, ke, alasan} satu butir per perubahan pembetul
   created_at · updated_at
 Lahir: pesanan bayar-dulu (termin `type: cash` atau `dp_percent > 0`) dikonfirmasi → satu kode (nilai × persen);
   pesanan tempo → belum ada kode sampai jadwal tagihan CR-T2 memanggil `ensure_for_line`.

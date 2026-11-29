@@ -96,6 +96,9 @@ async def _kedaluwarsakan(order: Dict[str, Any], *, precondition: Dict[str, Any]
         await _scs.void_pending(order["id"], catatan_batal)
     except Exception as exc:  # noqa: BLE001 — pesanan sudah kedaluwarsa; permintaan basi dicatat untuk ditindak
         logger.error("Permintaan batal order expired %s gagal ditutup: %s", order["id"], exc)
+    # G2-A T2 (10-CC-02) — kode bayar pesanan kedaluwarsa yang masih aktif → batal (tidak melempar)
+    from services import payment_code_service as _pcs
+    await _pcs.segarkan_aman(order["id"], alasan="pesanan kedaluwarsa")
     from dependencies import audit
     await audit("system", aksi_audit, "sales_order", order["id"], {"status": "expired"}, catatan_audit)
     # Gelombang 1 F-1 — jurnal balik bila order sempat berjurnal (best-effort).

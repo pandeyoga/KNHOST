@@ -94,6 +94,11 @@ export default function SalesOrderOverrideDialog({ order, onClose, onDone }) {
         </div>
         {error && <div className="notice-bar danger mt-2" data-testid="so-override-error"><span>{error}</span></div>}
         {locked && <div className="notice-bar warning mt-2" data-testid="so-override-locked"><span>{locked}</span></div>}
+        {/* G2-A (keputusan pemilik M4) — instruksi bayar berlaku / laporan bayar menunggu: jumlah, harga, dan termin
+            ditolak server; alamat, tanggal, dan catatan tetap bisa diubah. */}
+        {!locked && ctx?.value_locked_reason && (
+          <div className="notice-bar warning mt-2" data-testid="so-override-value-locked"><span>{ctx.value_locked_reason}</span></div>
+        )}
         {ctx && !locked && (
           <div className="mt-3 space-y-3">
             <div className="grid gap-2 sm:grid-cols-2" data-testid="so-override-header">

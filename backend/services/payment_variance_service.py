@@ -311,7 +311,9 @@ async def _targets(customer_id: str, allocations: Optional[List[Dict[str, Any]]]
                    as_of: str) -> Dict[str, Any]:
     """Pesanan tujuan pembayaran + pesanan terbuka lainnya (untuk pilihan alokasi)."""
     from services import ar_receipt_service as ars
-    opens = await ars.list_open_orders(customer_id)
+    # G2-A perbaikan putaran 1 (I-2) — tanpa alokasi = FIFO: saringan yang sama dengan efek kwitansi (pesanan yang
+    # sedang diajukan batal tidak menerima uang FIFO, jadi tidak diharapkan menerima).
+    opens = await ars.list_open_orders(customer_id, kecuali_diajukan_batal=not allocations)
     idx = {o["order_id"]: o for o in opens}
     if allocations:
         wanted = [str(a.get("order_id") or "") for a in allocations if a.get("order_id")]

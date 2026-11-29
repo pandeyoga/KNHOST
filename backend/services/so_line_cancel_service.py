@@ -130,4 +130,7 @@ async def cancel_line(order: Dict[str, Any], od_item_id: str, reason: str, actor
         await db.sales_orders.update_one({"id": order["id"], "line_cancellations.id": entry["id"]},
                                          {"$set": {"line_cancellations.$.credit_note_id": cn["id"],
                                                    "line_cancellations.$.credit_note_number": cn["number"]}})
+    # G2-A T2 (10-CC-02) — nilai pesanan turun: jadwal tagihan + kode bayar ikut nilai baru (tidak melempar)
+    from services import billing_schedule_service as _bss
+    await _bss.kait_aman("batal item pesanan khusus", _bss.on_order_changed, order["id"], actor)
     return entry

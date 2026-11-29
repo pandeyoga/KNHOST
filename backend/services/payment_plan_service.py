@@ -314,6 +314,15 @@ def source_paid(order: Dict[str, Any]) -> float:
     return round(float(order.get("paid_total") or 0), 2)
 
 
+async def _kode_bayar_aman(doc_type: str, doc_id: str, actor: Optional[Dict[str, Any]], alasan: str) -> None:
+    """G2-A T2 (10-CC-02) — jadwal diubah orang: kode bayar pesanan dibetulkan (kode baris jadwal yang di-void → batal).
+    Tidak melempar."""
+    if doc_type != "sales_order" or not doc_id:
+        return
+    from services import payment_code_service as _pcs
+    await _pcs.segarkan_aman(doc_id, actor=actor, alasan=alasan)
+
+
 # ── CRUD ───────────────────────────────────────────────────────────────────
 async def get_active(doc_type: str, doc_id: str) -> Optional[Dict[str, Any]]:
     """Jadwal HIDUP dokumen (apa pun asalnya). CR-T2 — rencana buatan orang menang atas jadwal mesin bila keduanya
@@ -444,6 +453,7 @@ async def create_plan(doc_type: str, doc_id: str, payload: Dict[str, Any],
         await _cbs.refresh_safe(plan["customer_id"], entity_id)
     except Exception:  # noqa: BLE001
         pass
+    await _kode_bayar_aman(doc_type, doc_id, actor, "rencana pembayaran baru menggantikan jadwal")
     return out
 
 
@@ -492,7 +502,9 @@ async def update_plan(plan_id: str, payload: Dict[str, Any],
     if payload.get("note") is not None:
         set_doc["note"] = str(payload["note"])
     await db[COLL].update_one({"id": plan_id}, {"$set": set_doc, **({"$push": push_doc} if push_doc else {})})
-    return await recompute_paid(plan_id)
+    out = await recompute_paid(plan_id)
+    await _kode_bayar_aman(plan["doc_type"], plan["doc_id"], actor, "rencana pembayaran diubah")
+    return out
 
 
 async def void_plan(plan_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -507,6 +519,7 @@ async def void_plan(plan_id: str, reason: str, actor: Dict[str, Any]) -> Dict[st
         "status": "void", "void_reason": reason.strip(), "rev": int(plan.get("rev") or 0) + 1,
         "voided_by": actor.get("name", ""), "voided_at": now_iso(),
         "updated_at": now_iso()}})
+    await _kode_bayar_aman(plan["doc_type"], plan["doc_id"], actor, "rencana pembayaran dibatalkan")
     return await get(plan_id)
 
 
@@ -696,7 +709,9 @@ async def reschedule_line(plan_id: str, seq: int, amount: float, new_due_date: s
     await db[COLL].update_one({"id": plan_id}, {"$push": {"explain": (
         f"Sisa {rupiah(amt)} pada '{moved_label}' {action} ke tempo {day}"
         + (f" · alasan: {reason_label}" if reason_label else "")).replace(",", ".")}})
-    return await recompute_paid(plan_id)
+    out = await recompute_paid(plan_id)
+    await _kode_bayar_aman(plan["doc_type"], plan["doc_id"], actor, "jadwal baris tagihan digeser/dipecah")
+    return out
 
 
 async def recompute_for_doc(doc_type: str, doc_id: str) -> Optional[Dict[str, Any]]:

@@ -189,6 +189,9 @@ async def _segarkan(order_id: str, order: Optional[Dict[str, Any]] = None) -> st
         await _plans.recompute_for_doc("sales_order", order_id)
     except Exception as exc:  # noqa: BLE001 — jadwal bayar turunan dari payments[]
         logger.warning("[ar_allocation] rencana bayar %s gagal dihitung ulang: %s", order_id, exc)  # KN-C10
+    # G2-A T2 (10-CC-02) — status kode bayar (lunas/aktif) ikut uang yang masuk/keluar pesanan (turunan; tidak melempar)
+    from services import payment_code_service as _pcs
+    await _pcs.segarkan_aman(order_id, alasan="pembayaran pesanan berubah")
     # CR-T2 — sesudah langkah efek: saldo piutang tersimpan pasangan (pelanggan, PT) dihitung ulang penuh (turunan)
     from services import customer_balance_service as _cbs
     await _cbs.refresh_safe(o.get("customer_id") or "", o.get("entity_id") or "")
@@ -415,6 +418,8 @@ async def remove_unborn(source_id: str) -> List[str]:
             await _plans.recompute_for_doc("sales_order", o["id"])
         except Exception as exc:  # noqa: BLE001
             logger.warning("[ar_allocation] rencana bayar %s gagal dihitung ulang: %s", o["id"], exc)  # KN-C10
+        from services import payment_code_service as _pcs   # G2-A T2 — status kode bayar ikut baris yang dicabut
+        await _pcs.segarkan_aman(o["id"], alasan="pembayaran pesanan dicabut")
         from services import customer_balance_service as _cbs   # CR-T2 — saldo tersimpan (turunan)
         await _cbs.refresh_safe(o.get("customer_id") or "", o.get("entity_id") or "")
     return touched

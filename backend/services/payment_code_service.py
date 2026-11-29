@@ -198,6 +198,12 @@ def _isi_kode(order: Dict[str, Any], *, amount: float, due_date: str, plan_id: s
             "created_at": now_iso(), "updated_at": now_iso()}
 
 
+def _nilai_tagihan(order: Dict[str, Any]) -> float:
+    """Nilai tagihan pesanan untuk kode tingkat pesanan: grand total + tagihan tambahan nota debit (PK-32)."""
+    grand = float(order.get("grand_total") if order.get("grand_total") is not None else order.get("total_amount") or 0)
+    return grand + sum(float(x.get("gross") or 0) for x in order.get("extra_billing_lines") or [] if isinstance(x, dict))
+
+
 async def ensure_for_order(order: Dict[str, Any], percent: Optional[float] = None) -> Optional[Dict[str, Any]]:
     """Kode tingkat pesanan untuk pesanan BAYAR-DULU (termin tunai atau ber-DP); idempoten per pesanan. Pesanan tempo
     → `None`. `amount` = nilai pesanan × persen wajib (potret saat kode lahir). Dipanggil saat tahan bayar dimulai dan
@@ -215,9 +221,7 @@ async def ensure_for_order(order: Dict[str, Any], percent: Optional[float] = Non
     pct = min(float(percent), 100.0) if percent is not None else persen_bayar_dulu(await _termin(order))
     if pct <= 0:
         return None
-    grand = float(order.get("grand_total") if order.get("grand_total") is not None else order.get("total_amount") or 0)
-    grand += sum(float(x.get("gross") or 0) for x in order.get("extra_billing_lines") or [])   # PK-32 — nilai tagihan
-    amount = round(grand * pct / 100.0, 2)
+    amount = round(_nilai_tagihan(order) * pct / 100.0, 2)   # PK-32 — nilai tagihan
     ada = await db[COLL].find_one({"order_id": order["id"], "order_level": True}, {"_id": 0})
     if ada:
         if (percent is not None and not ada.get("line_id") and ada.get("status") == "aktif"
@@ -301,6 +305,174 @@ async def find_in_text(text: str) -> list:
     return sorted(rows, key=lambda r: urut.get(r.get("code"), 99))
 
 
+# ── G2-A T1 (10-CC-02) — keadaan kode: SATU pembaca nominal/sisa/status, dipakai instruksi bayar dan pembetul ─────────
+ALASAN_TUTUP = "Pesanan sudah ditutup (batal/ditolak/kedaluwarsa)"
+ALASAN_BARIS = "Baris tagihan kode ini tidak berlaku lagi (jadwal diganti atau nilainya 0)"
+ALASAN_TANPA_BAYAR_DULU = "Pesanan tidak lagi wajib bayar sebelum kirim"
+NOTIF_BERUBAH = "instruksi_bayar_berubah"
+_SAMA = 0.005   # pembanding nominal tersimpan (sen) — sama dengan pembetul lama `ensure_for_order`
+
+
+async def _persen_pesanan(order: Dict[str, Any]) -> float:
+    """Persen kode tingkat pesanan: gerbang bayar (`pay_hold_service.persen_kode`, satu hitungan dengan tahan bayar dan
+    pagar surat jalan) bila gerbang berlaku untuk pesanan ini, selain itu persen termin (sama dengan `confirm_core`)."""
+    from services import pay_hold_service as phs
+    pct = await phs.persen_kode(order)
+    if pct is None:
+        pct = persen_bayar_dulu(await _termin(order))
+    return min(float(pct or 0), 100.0)
+
+
+def _hasil_kode(c: Dict[str, Any], status: str, amount: float, sisa: float, alasan: str = "",
+                percent: Optional[float] = None) -> Dict[str, Any]:
+    out = {"id": c["id"], "code": c.get("code") or "", "status": status, "amount": round(float(amount), 2),
+           "sisa": round(max(float(sisa), 0.0), 2), "alasan": alasan}
+    if percent is not None:
+        out["percent"] = percent
+    return out
+
+
+async def keadaan_kode(order: Dict[str, Any], codes: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Keadaan SEKARANG tiap kode bayar pesanan (tanpa tulisan): `[{id, code, status, amount, sisa, alasan[, percent]}]`.
+
+    * Pesanan `TUTUP` (batal/ditolak/void/kedaluwarsa) → kode `aktif` menjadi `batal`; kode `lunas` tetap (riwayat).
+    * Kode baris jadwal (`line_id`): jadwal void, baris hilang, atau nilai baris 0 → `batal`; selain itu nominal = nilai
+      baris, sisa = sisa baris dari pembaca jatuh tempo tunggal `billing_schedule_service.lines_for_orders` (sama dengan
+      harapan F1 `_sisa_baris_jadwal`).
+    * Kode tingkat pesanan tanpa baris: persen `_persen_pesanan` (0 → `batal`); nominal = nilai tagihan × persen (kode
+      yang sudah `lunas` dan masih tertutup terbayar mempertahankan nominalnya); sisa = nominal − terbayar.
+    * Status `lunas` bila sisa ≤ `EPS` (Rp 1, toleransi gerbang bayar), selain itu `aktif` — kode `lunas` yang
+      terbayarnya turun (kwitansi batal) kembali `aktif`."""
+    from services import billing_schedule_service as bss
+    from services.payment_plan_service import source_paid
+    if codes is None:
+        codes = await db[COLL].find({"order_id": order.get("id")}, {"_id": 0}).to_list(200)
+    if not codes:
+        return []
+    if order.get("status") in TUTUP:
+        return [_hasil_kode(c, "batal" if (c.get("status") or "aktif") == "aktif" else c.get("status"),
+                            float(c.get("amount") or 0), 0.0,
+                            ALASAN_TUTUP if (c.get("status") or "aktif") == "aktif" else "") for c in codes]
+    terbayar = round(source_paid(order), 2)
+    plan_ids = sorted({c["plan_id"] for c in codes if c.get("line_id") and c.get("plan_id")})
+    plans = {p["id"]: p async for p in db.payment_plans.find({"id": {"$in": plan_ids}}, {"_id": 0})} if plan_ids else {}
+    sisa_baris: Dict[tuple, float] = {}
+    if plans:
+        rows = ((await bss.lines_for_orders([order])).get(order["id"]) or {}).get("rows") or []
+        sisa_baris = {(r.get("plan_id"), r.get("line_id")): float(r.get("outstanding") or 0) for r in rows}
+    pct: Optional[float] = None
+    out: List[Dict[str, Any]] = []
+    for c in codes:
+        lama = round(float(c.get("amount") or 0), 2)
+        if c.get("line_id"):
+            plan = plans.get(c.get("plan_id") or "")
+            ln = next((x for x in (plan or {}).get("lines") or [] if x.get("line_id") == c["line_id"]), None)
+            nilai = round(float((ln or {}).get("amount") or 0), 2)
+            if not plan or plan.get("status") == "void" or ln is None or nilai <= _SAMA:
+                out.append(_hasil_kode(c, "batal", lama, 0.0, ALASAN_BARIS))
+                continue
+            sisa = sisa_baris.get((plan["id"], c["line_id"]))
+            if sisa is None:
+                sisa = nilai - float(ln.get("paid_amount") or 0)
+            out.append(_hasil_kode(c, "lunas" if sisa <= EPS else "aktif", nilai, sisa))
+            continue
+        if pct is None:
+            pct = await _persen_pesanan(order)
+        if pct <= 0:
+            out.append(_hasil_kode(c, "batal", lama, 0.0, ALASAN_TANPA_BAYAR_DULU))
+            continue
+        target = round(_nilai_tagihan(order) * pct / 100.0, 2)
+        # Kode yang sudah lunas mempertahankan nominal riwayatnya HANYA selama nilai × persen tertutup terbayar; nilai
+        # naik melewati terbayar → dibuka lagi `aktif` bernominal baru (perbaikan putaran 1, I-1).
+        tetap = c.get("status") == "lunas" and terbayar + EPS >= lama and target <= terbayar + EPS
+        nominal = lama if tetap else target
+        sisa = nominal - terbayar
+        out.append(_hasil_kode(c, "lunas" if sisa <= EPS else "aktif", nominal, sisa, percent=pct))
+    return out
+
+
+async def _beri_tahu_berubah(order: Dict[str, Any], berubah: List[Dict[str, Any]],
+                             actor: Optional[Dict[str, Any]]) -> None:
+    """Sales pemilik pesanan (sales, anggota tim, pembuat) diberi tahu nominal instruksi bayar yang berubah — instruksi
+    yang sudah dikirim ke pelanggan perlu dikirim ulang. Per orang (`create_addressed`); galat dicatat.
+
+    Perbaikan putaran 1 (M-1) — hanya kode yang tampil di instruksi bayar transfer (`instruction_for`, aturan yang sama
+    dengan cetak/salin/WA): pesanan tanpa instruksi transfer tidak pernah mengirim instruksi, jadi tidak ada yang perlu
+    dikirim ulang."""
+    from services import notification_service as ns
+    try:
+        tampil = {it["pay_code"] for it in (await instruction_for(order))["items"]}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[kode_bayar] instruksi %s gagal dibaca untuk pemberitahuan: %s", order.get("id"), exc)
+        return
+    berubah = [b for b in berubah if b["code"] in tampil]
+    if not berubah:
+        return
+    orang = [str(m.get("sales_id")) for m in order.get("sales_team") or [] if isinstance(m, dict) and m.get("sales_id")]
+    orang += [str(order[k]) for k in ("sales_id", "created_by") if order.get(k)]
+    pelaku = str((actor or {}).get("id") or "")
+    nomor = order.get("number") or order.get("id") or ""
+    for b in berubah:
+        try:
+            await ns.create_addressed(
+                also_users=tuple(dict.fromkeys(orang)), exclude_users=(pelaku,) if pelaku else (),
+                notif_type=NOTIF_BERUBAH, severity="warning", entity_id=order.get("entity_id") or None,
+                title=f"Instruksi bayar {nomor} berubah",
+                body=(f"Kode {b['code']}: {rupiah(b['dari'])} → {rupiah(b['ke'])}. Kirim ulang instruksi bayar ke "
+                      "pelanggan (rincian pesanan → Salin instruksi bayar)."),
+                link=f"/?view=orders&id={order.get('id', '')}", ref=f"{b['id']}:{b['ke']:.2f}")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[kode_bayar] pemberitahuan instruksi berubah %s gagal: %s", nomor, exc)
+
+
+async def segarkan(order_id: str, *, actor: Optional[Dict[str, Any]] = None, alasan: str = "") -> Dict[str, Any]:
+    """SATU pembetul kode bayar pesanan (10-CC-02): tulis nominal & status hasil `keadaan_kode`. Tiap kode ditulis
+    bersyarat nilai lamanya (status + nominal) dan mendapat satu butir `riwayat` per perubahan; panggilan ulang tanpa
+    perubahan tidak menulis apa pun. Kode yang (kembali) `aktif` dengan nominal berubah dan tampil di instruksi transfer
+    → sales pemilik diberi tahu (instruksi bayar perlu dikirim ulang). Dipanggil sesudah amandemen, override, tutup sisa, batal/kedaluwarsa, jadwal
+    tagihan berubah, dan uang masuk/keluar pesanan. → `{diubah, kode}`."""
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
+    if not order:
+        return {"diubah": 0, "kode": []}
+    codes = await db[COLL].find({"order_id": order_id}, {"_id": 0}).to_list(200)
+    hasil = await keadaan_kode(order, codes)
+    asal = {c["id"]: c for c in codes}
+    pelaku = str((actor or {}).get("name") or "Sistem")
+    n, berubah = 0, []
+    for h in hasil:
+        c = asal[h["id"]]
+        st_lama, amt_lama = c.get("status") or "aktif", round(float(c.get("amount") or 0), 2)
+        if st_lama == h["status"] and abs(amt_lama - h["amount"]) <= _SAMA:
+            continue
+        now = now_iso()
+        butir = {"at": now, "oleh": pelaku, "status_dari": st_lama, "status_ke": h["status"], "dari": amt_lama,
+                 "ke": h["amount"], "alasan": h["alasan"] or alasan}
+        isi = {"status": h["status"], "amount": h["amount"], "updated_at": now}
+        if "percent" in h and abs(amt_lama - h["amount"]) > _SAMA:
+            isi["percent"] = h["percent"]
+        res = await db[COLL].update_one({"id": c["id"], "status": c.get("status"), "amount": c.get("amount")},
+                                        {"$set": isi, "$push": {"riwayat": butir}})
+        if not res.modified_count:
+            continue   # proses lain baru saja menulis kode ini — keadaannya dihitung ulang panggilan berikutnya
+        n += 1
+        logger.info("[kode_bayar] %s %s: %s %s → %s %s (%s)", order.get("number"), c.get("code"), st_lama, amt_lama,
+                    h["status"], h["amount"], butir["alasan"])
+        if st_lama in ("aktif", "lunas") and h["status"] == "aktif" and abs(amt_lama - h["amount"]) > _SAMA:
+            berubah.append({"id": c["id"], "code": c.get("code") or "", "dari": amt_lama, "ke": h["amount"]})
+    if berubah:
+        await _beri_tahu_berubah(order, berubah, actor)
+    return {"diubah": n, "kode": hasil}
+
+
+async def segarkan_aman(order_id: str, *, actor: Optional[Dict[str, Any]] = None, alasan: str = "") -> None:
+    """`segarkan` untuk alur dokumen: galat dicatat, tidak dilempar (dokumen pemicunya tetap sah; kode bisa dibetulkan
+    panggilan berikutnya)."""
+    try:
+        await segarkan(order_id, actor=actor, alasan=alasan)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[kode_bayar] pembetul kode bayar %s (%s) gagal: %s", order_id, alasan, exc)
+
+
 # ── Instruksi bayar ───────────────────────────────────────────────────────────────────────────────────────────────
 def label_tanggal(iso: str) -> str:
     """"2026-12-15" → "15 Des 2026" (tanggal kalender, tanpa geser zona)."""
@@ -345,7 +517,10 @@ async def instruction_for(order: Dict[str, Any]) -> Dict[str, Any]:
     """Instruksi bayar pesanan (sudah dimuat): `{order_number, method_name, account, items, text, note}`.
 
     `items` = satu blok per kode bayar AKTIF yang belum lunas, hanya bila cara bayar ber-rekening bank dan rekening tujuan
-    ber-`show_on_documents` (aturan yang sama untuk dokumen cetak, salin, dan WhatsApp). `note` = sebab bila kosong."""
+    ber-`show_on_documents` (aturan yang sama untuk dokumen cetak, salin, dan WhatsApp). `note` = sebab bila kosong.
+
+    G2-A T1 (10-CC-02) — aktif/lunas dan jumlah dari `keadaan_kode` (pembaca yang sama dengan pembetul `segarkan`):
+    `amount` butir = SISA yang belum dibayar (sama dengan harapan kwitansi otomatis dari mutasi), bukan nominal lahir."""
     from services import payment_method_service as pms
     eid = order.get("entity_id") or ""
     kode_cb = str(order.get("payment_method_code") or "")
@@ -359,8 +534,13 @@ async def instruction_for(order: Dict[str, Any]) -> Dict[str, Any]:
     if order.get("status") in TUTUP:
         out["note"] = CATATAN["tutup"]
         return out
-    codes = await db[COLL].find({"order_id": order.get("id"), "status": "aktif"}, {"_id": 0}).to_list(200)
+    semua = await db[COLL].find({"order_id": order.get("id")}, {"_id": 0}).to_list(200)
+    keadaan = {k["id"]: k for k in await keadaan_kode(order, semua)} if semua else {}
+    codes = [c for c in semua if keadaan[c["id"]]["status"] == "aktif"]
     if not codes:
+        if any(k["status"] == "lunas" for k in keadaan.values()):
+            out["note"] = CATATAN["lunas"]
+            return out
         out["note"] = CATATAN["bayar_dulu" if persen_bayar_dulu(await _termin(order)) > 0 else "tempo"]
         return out
     if not kode_cb:
@@ -377,16 +557,11 @@ async def instruction_for(order: Dict[str, Any]) -> Dict[str, Any]:
         out["note"] = CATATAN["tidak_tampil"]
         return out
     baris = await _baris_rencana(codes)
-    dibayar = float(order.get("paid_total") or 0)
     codes.sort(key=lambda c: (not c.get("order_level"), c.get("due_date") or "", c.get("created_at") or ""))
     for c in codes:
         ln = baris.get((c.get("plan_id"), c.get("line_id"))) if c.get("plan_id") else None
-        if ln is not None and ln.get("status") == "paid":
-            continue
-        if ln is None and c.get("order_level") and dibayar + EPS >= float(c.get("amount") or 0):
-            continue   # tagihan bayar-dulu sudah terpenuhi pembayaran pesanan (status kode diurus PM-T3)
         due = str(c.get("due_date") or "")
-        out["items"].append({"label": _label_kode(c, ln), "amount": round(float(c.get("amount") or 0), 2),
+        out["items"].append({"label": _label_kode(c, ln), "amount": keadaan[c["id"]]["sisa"],
                              "due_date": due, "due_label": label_tanggal(due) if due else LABEL_SEBELUM_KIRIM,
                              "pay_code": c["code"]})
     if not out["items"]:
@@ -414,6 +589,61 @@ async def blocks_for_document(order: Dict[str, Any]) -> List[Dict[str, Any]]:
         return []
     return [{"label": it["label"], "pay_code": it["pay_code"],
              "lines": _teks_blok(ins["order_number"], it, ins["account"]).split("\n")} for it in ins["items"]]
+
+
+# ── G2-A T3 (10-DP-05, keputusan pemilik M4) — harga/jumlah/termin terkunci selama instruksi bayar berlaku ──────────
+KUNCI_UBAH = "sales.ubah_pesanan_sesudah_instruksi_bayar"
+#: Keputusan lead (perbaikan putaran 1, C-1) — instruksi tingkat pesanan mengunci hanya sebelum pesanan dilepas ke
+#: gudang: status "belum dilepas" pagar B3 (`pay_hold_service.STATUS_SEBELUM_GUDANG`, dibaca di `_belum_dilepas`) +
+#: `draft` (dikembalikan untuk direvisi sesudah disetujui).
+STATUS_DRAF = ("draft",)
+
+
+def _belum_dilepas(order: Dict[str, Any]) -> bool:
+    from services.pay_hold_service import STATUS_SEBELUM_GUDANG
+    return order.get("status") in STATUS_DRAF + tuple(STATUS_SEBELUM_GUDANG)
+PESAN_KUNCI_LAPORAN = ("Pesanan {nomor} punya laporan bayar {laporan} yang menunggu dicek Finance. Harga, jumlah, dan "
+                       "termin pesanan tidak bisa diubah sebelum laporan itu diputus — minta Finance menerima atau "
+                       "menolaknya dulu.")
+PESAN_KUNCI_INSTRUKSI = ("Instruksi bayar pesanan {nomor} sudah dikirim ke pelanggan ({rincian}). Harga, jumlah, dan "
+                         "termin tidak bisa diubah selama instruksi itu belum dibayar, supaya pelanggan tidak membayar "
+                         "angka yang salah. Bila pesanan memang harus berubah: ajukan batal pesanan lalu buat pesanan "
+                         "baru, atau koreksi lewat nota sesudah pelanggan membayar.")
+
+
+async def alasan_kunci_ubah(order: Optional[Dict[str, Any]]) -> str:
+    """Kalimat penolakan bila harga, jumlah, atau termin pesanan TIDAK boleh diubah sekarang; "" = boleh (M4).
+
+    1. Laporan bayar `menunggu`/`memproses` (`payment_report_service.laporan_tertunda`) → selalu terkunci: Finance
+       memutus dulu (Terima memeriksa nominal laporan terhadap sisa tagihan pesanan).
+    2. Pengaturan `sales.ubah_pesanan_sesudah_instruksi_bayar` = `tolak` (bawaan, M4) dan instruksi bayar TINGKAT
+       PESANAN (CBD/DP, termasuk kode pesanan yang dipakai ulang baris `dp`) BERLAKU selama pesanan belum dilepas ke
+       gudang (`_belum_dilepas`) — butir `instruction_for` (kode aktif bersisa, cara bayar ber-rekening bank,
+       rekening tampil di dokumen: aturan yang sama dengan cetak/salin/WA; B1: instruksi ada sejak disetujui) →
+       terkunci, dengan jalan keluarnya. Instruksi yang sudah dibayar (kode lunas) tidak mengunci lagi.
+
+    Keputusan lead (perbaikan putaran 1, C-1): kode tagihan SJ pesanan tempo yang sudah dikirim, dan kode apa pun yang
+    masih aktif sesudah pesanan dilepas/dikirim, TIDAK mengunci koreksi — nominalnya disegarkan `segarkan`."""
+    o = order or {}
+    if not o.get("id") or o.get("status") in TUTUP:
+        return ""
+    from services import payment_report_service as prs
+    nomor = o.get("number") or o["id"]
+    laporan = (await prs.laporan_tertunda([o["id"]])).get(o["id"]) or []
+    if laporan:
+        return PESAN_KUNCI_LAPORAN.format(nomor=nomor, laporan=", ".join(x for x in laporan if x) or "-")
+    from services.nilai_pengaturan import nilai
+    if not _belum_dilepas(o):
+        return ""
+    if str(await nilai(KUNCI_UBAH, o.get("entity_id") or "")).strip().lower() == "boleh":
+        return ""
+    pesanan = {c["code"] async for c in db[COLL].find({"order_id": o["id"], "order_level": True},
+                                                      {"_id": 0, "code": 1})}
+    items = [it for it in (await instruction_for(o))["items"] if it["pay_code"] in pesanan]
+    if not items:
+        return ""
+    rincian = ", ".join(f"kode {it['pay_code']} {rupiah(it['amount'])}" for it in items)
+    return PESAN_KUNCI_INSTRUKSI.format(nomor=nomor, rincian=rincian)
 
 
 async def rekening_bank_token(entity_id: Optional[str], doc: Dict[str, Any]) -> str:

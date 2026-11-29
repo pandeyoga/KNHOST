@@ -335,6 +335,22 @@ E("sales.cancel_approval_when", group="penjualan", section="alur-pesanan", type=
   example="Pesanan CBD sudah dibayar Rp 2.000.000 → pembatalan diajukan ke penyetuju, bukan langsung batal",
   consumers=("services/so_cancel_service.py:needs_approval",), risk="medium")
 
+# G2-A (10-DP-05) — keputusan pemilik M4 (29 Nov) "tidak bisa": bawaan `tolak` mengikuti KEPUTUSAN PEMILIK, bukan
+# perilaku hari ini (dulu perubahan diterima dan instruksi bayar tetap bernominal lama). `boleh` = usul awal M4(a).
+E("sales.ubah_pesanan_sesudah_instruksi_bayar", group="penjualan", section="alur-pesanan", type="enum", default="tolak",
+  options=({"value": "tolak", "label": "Tolak sampai instruksi dibayar"},
+           {"value": "boleh", "label": "Boleh, kode bayar ikut nilai baru"}),
+  scopes=("global", "entity"),
+  label="Ubah harga/jumlah sesudah instruksi bayar",
+  help="Menentukan apakah harga, jumlah, dan termin pesanan masih bisa diubah sesudah instruksi bayar CBD/DP dikirim "
+       "ke pelanggan, belum dibayar, dan barangnya belum dilepas ke gudang. Tagihan surat jalan pesanan tempo tidak "
+       "mengunci. Laporan bayar yang masih menunggu dicek selalu menahan perubahan.",
+  impact="Tolak: amandemen dan koreksi pesanan atas harga, jumlah, atau termin ditolak dengan jalan keluarnya. Boleh: "
+         "perubahan berlaku, nominal kode bayar ikut nilai baru, dan sales diberi tahu untuk mengirim ulang instruksi. "
+         "Sesudah barang dilepas, koreksi selalu boleh dan nominal kode bayar ikut berubah.",
+  example="Tolak · CBD Rp 2.000.000 sudah diberi instruksi bayar → ubah harga ditolak sampai pelanggan membayar",
+  consumers=("services/payment_code_service.py:alasan_kunci_ubah",), risk="high", requires_reason=True)
+
 E("sales.quotation_enabled", group="penjualan", section="alur-pesanan", type="bool", default=False,
   scopes=("global", "entity"), status="not_used",
   not_used_reason=("Alur Penawaran (Quotation) BELUM ADA di sistem — tidak ada satu pun "

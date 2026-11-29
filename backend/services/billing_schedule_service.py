@@ -312,9 +312,22 @@ def _gabung(lines: List[Dict[str, Any]], mau: List[Dict[str, Any]], *,
     return hasil, baru
 
 
-async def sync_order(order_id: str, *, alasan: str = "") -> Optional[Dict[str, Any]]:
+async def sync_order(order_id: str, *, alasan: str = "",
+                     actor: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """Samakan jadwal `term` pesanan dengan dokumennya (idempoten; panggilan ulang tidak menggandakan baris). Pesanan
-    mati → jadwal `term` di-void; rencana `manual` → tidak disentuh. → jadwal hidup (atau None)."""
+    mati → jadwal `term` di-void; rencana `manual` → tidak disentuh. → jadwal hidup (atau None).
+
+    G2-A T2 (10-CC-02) — sesudah jadwal disamakan (jalan keluar apa pun), kode bayar pesanan dibetulkan
+    (`payment_code_service.segarkan_aman`): nominal ikut nilai pesanan/baris, status lunas/batal. Kait ini dipakai
+    konfirmasi, surat jalan berjurnal, nota debit, pesanan berubah (amandemen, override, tutup sisa, batal)."""
+    try:
+        return await _sync_order(order_id, alasan=alasan)
+    finally:
+        from services import payment_code_service as _pcs
+        await _pcs.segarkan_aman(order_id, actor=actor, alasan="nilai pesanan / jadwal tagihan berubah")
+
+
+async def _sync_order(order_id: str, *, alasan: str = "") -> Optional[Dict[str, Any]]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         return None
@@ -399,9 +412,10 @@ async def on_shipment_posted(order_id: str, shipment_no: str) -> Optional[Dict[s
     return plan
 
 
-async def on_order_changed(order_id: str) -> Optional[Dict[str, Any]]:
-    """Nilai/status pesanan berubah → uang muka yang belum dibayar disesuaikan; pesanan mati → jadwal di-void."""
-    return await sync_order(order_id, alasan="pesanan dibatalkan")
+async def on_order_changed(order_id: str, actor: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """Nilai/status pesanan berubah → uang muka yang belum dibayar disesuaikan; pesanan mati → jadwal di-void. G2-A —
+    `actor` (opsional) = pelaku perubahan, untuk riwayat kode bayar & penerima pemberitahuan instruksi berubah."""
+    return await sync_order(order_id, alasan="pesanan dibatalkan", actor=actor)
 
 
 async def on_debit_note(order_id: str) -> Optional[Dict[str, Any]]:
