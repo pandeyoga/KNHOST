@@ -9,13 +9,11 @@ Pembaca: `services/tax_remittance_service.py`.
 """
 from config_registry import E
 
-#: Kunci Pemetaan Akun yang boleh ditunjuk satu jenis setoran (sama dengan `gl_mapping_registry` modul `pajak`).
-AKUN_SETOR_PAJAK = (
-    {"value": "pajak.hutang_ppn", "label": "Hutang PPN"},
-    {"value": "pajak.hutang_pph23", "label": "Hutang PPh 23"},
-    {"value": "pajak.hutang_pph4_2", "label": "Hutang PPh 4(2)"},
-    {"value": "pajak.hutang_lain", "label": "Hutang pajak lainnya"},
-)
+#: Kunci Pemetaan Akun yang boleh ditunjuk satu jenis setoran = SEMUA kebutuhan modul `pajak` di `gl_mapping_registry`
+#: (putaran 1, M-12: diturunkan dari registri supaya tidak bisa berbeda).
+from services.gl_mapping_registry import ENTRIES as _AKUN   # noqa: E402
+
+AKUN_SETOR_PAJAK = tuple({"value": e["key"], "label": e["label"]} for e in _AKUN if e["module"] == "pajak")
 
 E("tax.setor_pajak_jenis", group="pajak-pembukuan", section="setor-pajak", type="table",
   default=[{"aktif": True, "kode": "ppn", "nama": "PPN", "akun": "pajak.hutang_ppn"},
@@ -37,11 +35,13 @@ E("tax.setor_pajak_jenis", group="pajak-pembukuan", section="setor-pajak", type=
   permission=("accounting", "manage"), risk="high", requires_reason=True)
 
 # G1-B (14-RB-04) — pagar kas manual: kas KELUAR manual yang kategori/keterangannya memuat salah satu kata ini ditolak dan
-# diarahkan ke dokumen Setor pajak (dulu diam-diam dijurnal ke beban 6-4000). Bawaan = permintaan pemilik O5-3.
+# diarahkan ke dokumen Setor pajak (dulu diam-diam dijurnal ke beban 6-4000). Putaran 1 (I-3): bawaan = FRASA setoran,
+# bukan kata "ppn"/"pph" lepas — beban sah seperti "Servis AC + PPN 11%" tetap diterima seperti hari ini.
 E("tax.setor_pajak_kata_kas_manual", group="pajak-pembukuan", section="setor-pajak", type="list", items="text",
-  default=["ppn", "pph", "setor pajak", "setoran pajak", "ntpn"], scopes=("global", "entity"),
+  default=["setor ppn", "setoran ppn", "setor pph", "setoran pph", "setor pajak", "setoran pajak", "ntpn",
+           "kode billing", "e-billing", "billing pajak"], scopes=("global", "entity"),
   label="Kata setor pajak yang ditolak di kas manual",
-  help="Kas keluar manual yang kategori atau keterangannya memuat salah satu kata ini ditolak dan diarahkan ke dokumen "
+  help="Kas keluar manual yang kategori atau keterangannya memuat salah satu frasa ini ditolak dan diarahkan ke dokumen "
        "Setor pajak. Daftar kosong = kas manual tidak diperiksa.",
   impact="Kas keluar manual berkata ini tidak bisa disimpan. Kas masuk dan kas dari dokumen lain tidak diperiksa.",
   example="Keterangan \"Setor PPN Oktober\" → ditolak, pakai Setor pajak",

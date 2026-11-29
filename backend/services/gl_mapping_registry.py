@@ -41,12 +41,16 @@ CONTROL_LEDGERS: Dict[str, Dict[str, str]] = {
 }
 
 
-def _e(key, default, label, used_when, dr_cr, used_by, remap=True, types=None, required=True, control=""):
+def _e(key, default, label, used_when, dr_cr, used_by, remap=True, types=None, required=True, control="",
+       tolak_kontrol=False):
     assert not control or control in CONTROL_LEDGERS, f"buku pembantu tidak dikenal: {control}"
     return {"key": key, "module": key.split(".")[0], "default": default, "label": label,
             "used_when": used_when, "example": dr_cr, "used_by": list(used_by), "remap": remap,
             "allowed_types": list(types or [TYPE_BY_DIGIT[default[0]]]), "required": required,
-            "control": control}   # PK-36 — id buku pembantu pemilik akun ini; "" = bukan akun kontrol
+            "control": control,   # PK-36 — id buku pembantu pemilik akun ini; "" = bukan akun kontrol
+            # G1-B (putaran 1, I-2; `02` §1 P10) — kebutuhan milik modul yang BUKAN pemilik buku pembantu mana pun:
+            # pemetaan ke akun kontrol ditolak saat disimpan (`gl_mapping_service.set_mapping`).
+            "tolak_kontrol": bool(tolak_kontrol)}
 
 
 ENTRIES: List[Dict[str, Any]] = [
@@ -219,14 +223,18 @@ ENTRIES: List[Dict[str, Any]] = [
     # setoran (pengaturan `tax.setor_pajak_jenis`) menunjuk salah satu kunci ini; jenis tambahan memakai
     # `pajak.hutang_lain`.
     _e("pajak.hutang_ppn", "", "Hutang PPN (setor PPN)", "setor PPN masa pajak lewat dokumen Setor pajak",
-       ("Hutang PPN", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False),
+       ("Hutang PPN", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False,
+       tolak_kontrol=True),
     _e("pajak.hutang_pph23", "", "Hutang PPh 23 (setor PPh 23)", "setor PPh 23 yang dipotong dari pemasok/mitra",
-       ("Hutang PPh 23", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False),
+       ("Hutang PPh 23", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False,
+       tolak_kontrol=True),
     _e("pajak.hutang_pph4_2", "", "Hutang PPh 4(2) (setor PPh final)", "setor PPh 4 ayat 2 (final) masa pajak",
-       ("Hutang PPh 4(2)", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False),
+       ("Hutang PPh 4(2)", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False,
+       tolak_kontrol=True),
     _e("pajak.hutang_lain", "", "Hutang pajak lainnya (setor jenis tambahan)",
        "setor pajak jenis tambahan yang didaftarkan di pengaturan jenis setor pajak",
-       ("Hutang pajak lainnya", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False),
+       ("Hutang pajak lainnya", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False,
+       tolak_kontrol=True),
     _e("lain.suspense", "1-9999", "Akun penampung (suspense)", "posting yang belum jelas akunnya",
        ("Suspense", "Kas"), ["Posting gagal", "Reklas suspense"]),
 ]

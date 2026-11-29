@@ -203,6 +203,12 @@ async def set_mapping(key: str, entity_id: Optional[str], account_code: str, rea
         allowed = ", ".join(reg.TYPE_LABEL[t] for t in entry["allowed_types"])
         raise ValueError(f"Akun {code} berjenis {reg.TYPE_LABEL.get(a.get('type'), a.get('type'))}; kebutuhan ini hanya menerima {allowed}.")
     await _periksa_akun_terpisah(key, eid, code)
+    if entry.get("tolak_kontrol"):   # G1-B (putaran 1, I-2; `02` §1 P10) — mis. hutang pajak setor pajak
+        ledger = (await control_accounts(eid or None)).get(code)
+        if ledger:
+            lbl = reg.CONTROL_LEDGERS.get(ledger, {}).get("label", ledger)
+            raise ValueError(f"Akun {code} adalah akun kontrol buku pembantu {lbl}; \"{entry['label']}\" tidak boleh "
+                             "menjurnal langsung ke sana. Pilih akun lain.")
     before = await account_for(key, eid)
     cur = await db[COLL].find_one({"key": key, "entity_id": eid}, {"_id": 0}) or {}
     doc = {"id": cur.get("id") or new_id("glm"), "key": key, "scope_type": "entity" if eid else "global",

@@ -85,8 +85,8 @@ Daftar jenis = pengaturan tabel `tax.setor_pajak_jenis` (bisa ditambah baris); t
 |---|---|---|
 | Pemetaan `pajak.hutang_ppn`, `pajak.hutang_pph23`, `pajak.hutang_pph4_2`, `pajak.hutang_lain` | **kosong** (H4) | Jenis kewajiban; diisi Finance per PT/grup |
 | `tax.setor_pajak_jenis` (tabel) | PPN → `pajak.hutang_ppn`; PPh 23 → `pajak.hutang_pph23`; PPh 4(2) → `pajak.hutang_pph4_2` | Bisa ditambah baris (jenis lain memakai `pajak.hutang_lain`) |
-| `tax.setor_pajak_kata_kas_manual` (daftar teks) | `ppn`, `pph`, `setor pajak`, `setoran pajak`, `ntpn` | Kosong = kas manual tidak diperiksa |
-| `tax_remittance.view/create/post/void` | Admin & Manajer: keempatnya; Finance: view, create, post | Batal (jurnal balik) tetap Manajer/Admin, sama dengan `payroll.void` |
+| `tax.setor_pajak_kata_kas_manual` (daftar teks) | frasa setoran: `setor ppn`, `setoran ppn`, `setor pph`, `setoran pph`, `setor pajak`, `setoran pajak`, `ntpn`, `kode billing`, `e-billing`, `billing pajak` (putaran 1, I-3 — semula `ppn`, `pph` lepas) | Kosong = kas manual tidak diperiksa |
+| `tax_remittance.view/create/post/void` | Admin, Manajer, Finance: keempatnya | Diubah saat pelaksanaan: K-FIN-01 (Finance setara Manajer, `test_KFIN01` U1) — Finance juga memegang `payroll.void` |
 
 ### Task 1: Pemetaan akun pajak + daftar jenis setor (pengaturan)
 
@@ -137,7 +137,7 @@ fixture menu frontend, `backend/tests_mem/test_G1B_2_draf.py`.
 
 - [ ] Uji merah: draf batal tanpa jurnal; diposting batal → jurnal pembalik bertanggal setor, kas void, saldo kembali;
       alasan < 5 huruf → 400; kas tercocok → 409; periode tertutup → 409; pembalik gagal → tetap `diposting`;
-      batal kedua → 409; Finance bawaan tanpa `void` → 403.
+      batal kedua → 409; peran tanpa `void` → 403 (Finance bawaan memegang `void`, K-FIN-01).
 - [ ] Implementasi; hijau; commit.
 
 ### Task 5: Lampiran bukti setor
@@ -171,3 +171,12 @@ fixture menu frontend, `backend/tests_mem/test_G1B_2_draf.py`.
 ### Task 8: Laporan
 
 - [ ] `docs/reviews/…`/laporan scratchpad, `memory/PRD.md` baris fitur. Commit dokumen.
+
+### Perbaikan putaran 1 (tinjauan per tugas)
+
+- I-1 / I-2 (T3): `masalah_akun` — akun hutang yang dialihkan pemetaan ulang otomatis atau akun kontrol (P10) ditolak di
+  PERIKSA (409) dan ditulis di kartu kewajiban; pemetaan `pajak.*` ke akun kontrol ditolak saat disimpan.
+- I-3 (T6): bawaan kata pagar kas manual = frasa setoran; spasi ganda dinormalkan.
+- M-1: pagar yang sama saat pengajuan kas keluar (PKK) disetujui. M-3: setoran `memposting` diselesaikan dari kas yang
+  sudah ada (`ensure_posted`), tidak lewat pembuat kas lagi. Uji `test_G1B_7_putaran1.py`.
+

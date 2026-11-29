@@ -4390,7 +4390,8 @@ Key Fields:  id, number, entity_id, jenis (kode baris `tax.setor_pajak_jenis`), 
 Indeks:      (entity_id, masa, jenis, status) · (entity_id, tanggal_setor, created_at) — tidak unik (boleh >1 setoran per
              masa); `number` unik (UNIQUE_DOC_NUMBER_FIELDS); `uq_id`
 Aturan:      draf tanpa kas & jurnal; isian diperiksa (jenis aktif, masa, nominal > 0, tanggal, rekening aktif milik PT).
-             Posting (§1): PERIKSA akun Pemetaan Akun `pajak.*` jenis itu (KOSONG → 409, H4), akun aktif, rekening, periode
+             Posting (§1): PERIKSA akun Pemetaan Akun `pajak.*` jenis itu (KOSONG → 409, H4; akun kontrol buku pembantu
+             atau akun yang dialihkan pemetaan ulang otomatis → 409, `masalah_akun`), akun aktif, rekening, periode
              tanggal setor → NIAT `draf → memposting` bersyarat → satu kas keluar `ref_type="tax_remittance"`, `ref_id`
              = id setoran, `contra_account_code` = akun hutang (pembuat kas PK-20) → jurnal kas Dr hutang / Cr kas →
              `diposting`. Jurnal gagal: kas `failed` di Posting Gagal "Transaksi Kas", ulang lewat `_retry_cash` →

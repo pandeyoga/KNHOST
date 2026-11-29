@@ -4,8 +4,9 @@
 Sebelum unit ini: kas KELUAR manual "Setor PPN Oktober" berkategori Operasional/Lain-lain tercatat dan dijurnal
 Dr 6-4000 Beban Operasional Lainnya / Cr kas (`gl_service._cash_out_contra`: tidak ada kata kunci pajak), sehingga
 hutang PPN tidak pernah turun. Kini kas keluar manual yang kategori atau keterangannya memuat kata di pengaturan
-`tax.setor_pajak_kata_kas_manual` (bawaan: ppn, pph, setor pajak, setoran pajak, ntpn) ditolak 400 dan diarahkan ke
-dokumen Setor pajak. Kas masuk (mis. restitusi) tidak diperiksa.
+`tax.setor_pajak_kata_kas_manual` ditolak 400 dan diarahkan ke dokumen Setor pajak. Putaran 1 (I-3): bawaan = FRASA
+setoran (setor/setoran PPN/PPh/pajak, NTPN, kode billing, e-billing, billing pajak), bukan kata "ppn"/"pph" lepas,
+supaya beban sah seperti "Servis AC + PPN 11%" tetap diterima. Kas masuk (mis. restitusi) tidak diperiksa.
 
 Persiapan (FIXTURE, sisip langsung): rekening kas besar `ba_g1bk_*` di ent_ksc dan ent_kanda. Kas manual & pengaturan
 lewat API (ALUR), sesi admin seed.
@@ -16,9 +17,14 @@ pytestmark = pytest.mark.anyio
 KSC, KANDA = "ent_ksc", "ent_kanda"
 KUNCI = "tax.setor_pajak_kata_kas_manual"
 DITOLAK = [("Operasional", "Setor PPN Oktober 2026"), ("Lain-lain", "setoran pajak masa okt"),
-           ("Pajak PPh 23", "jasa angkut"), ("Operasional", "bayar PPh21 karyawan"), ("Lain-lain", "NTPN 0123ABCD"),
-           ("Operasional", "Setor pajak PPh 4(2) sewa gudang")]
-BOLEH = [("Operasional", "Beli ATK kantor"), ("Operasional", "Pajak kendaraan (PKB) truk B 1234"),
+           ("Operasional", "setor PPh21 karyawan"), ("Lain-lain", "NTPN 0123ABCD"),
+           ("Operasional", "Setor  pajak PPh 4(2) sewa gudang"),   # spasi ganda tetap terbaca (putaran 1, M-2)
+           ("Lain-lain", "Kode billing DJP 0123"), ("Operasional", "Bayar e-billing PPh 23 Oktober"),
+           ("Setoran PPh 23", "jasa angkut")]
+#: Putaran 1 (I-3) — beban sah yang MENYEBUT PPN/PPh tetap diterima (bawaan kata = frasa setoran, bukan "ppn"/"pph").
+BOLEH = [("Operasional", "Beli ATK kantor"), ("Operasional", "Servis AC + PPN 11%"),
+         ("Operasional", "Beli ATK termasuk PPN"), ("Lain-lain", "Biaya notaris (PPN)"),
+         ("Operasional", "Jasa angkut, PPh 23 dipotong"), ("Operasional", "Pajak kendaraan (PKB) truk B 1234"),
          ("Lain-lain", "Biaya suppnya mesin")]
 
 
@@ -78,7 +84,7 @@ async def test_G1B_T6_U4_kata_tambahan_dari_pengaturan(klien, db, kepala_admin):
     rek = await _rekening(db, KSC, "e")
     h = {**kepala_admin, "X-Entity-Id": KSC}
     r = await klien.put("/api/config/values", headers=kepala_admin, json={"items": [{
-        "key": KUNCI, "value": ["ppn", "pph", "setor pajak", "setoran pajak", "ntpn", "pbb"], "scope_type": "global",
+        "key": KUNCI, "value": ["setor ppn", "setor pajak", "ntpn", "pbb"], "scope_type": "global",
         "scope_id": "", "reason": "uji G1-B kata tambahan"}]})
     assert r.status_code == 200, r.text
     try:
