@@ -110,6 +110,20 @@ Akibat untuk semua pekerjaan berikutnya:
 3. **Nilai bawaan hanyalah isian awal** yang bisa diubah dari Pusat Pengaturan, per PT bila relevan.
 4. **Sisa angka yang masih tertanam di kode lama diaudit, lalu dipindah ke pengaturan.** Hasil auditnya menyusul.
 
+### Prinsip pemilik — setiap perubahan wajib menelusuri dampak lintas fitur (29 Nov)
+
+> "Banyak yang harus anda telusuri. Contoh soal komisi dengan rules baru seperti ini, bagaimana jika ini adalah co-sales
+> dalam SO ini? Ini kan gap jika pekerjaan soal sales selesai namun fitur ini tidak ikut di-update, jadi cacat fitur."
+
+Akibat untuk semua pekerjaan berikutnya:
+
+1. **Setiap rancangan memuat "Peta dampak" sebelum dibangun.** Isinya: semua fitur dan data yang menyentuh domain yang
+   diubah, status tiap fitur (ikut berubah / cukup diverifikasi / tidak terdampak), perubahan yang diperlukan, dan uji
+   yang membuktikannya. Contoh untuk komisi: co-sales, pindah sales, batal/retur, harga khusus, pembayaran, pembekuan
+   bulan, gaji, laporan, HP, visibilitas nominal.
+2. **Fitur yang "ikut berubah" dikerjakan dalam paket yang sama**, atau paket itu tidak dinyatakan selesai.
+3. **Tinjauan akhir paket memeriksa peta dampak**, bukan hanya diff kode.
+
 ## A. Penggabungan & VPS
 
 | No | Pertanyaan | Rekomendasi | Catatan |
