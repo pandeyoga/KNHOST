@@ -32,12 +32,14 @@ export function axesSummary(axes) {
 export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null }) => {
   const { options, fieldRules, fieldLabels } = useDomainEnums();
   const [f, setF] = useState({ name: template?.name || "", category: template?.category || "", fabric_type: template?.fabric_type || "woven", stage: template?.stage || "finished", motif: template?.motif || "Polos", base_unit: template?.base_unit || "meter", base_price: template?.base_price ?? "", gramasi: template?.gramasi ?? "", lebar: template?.lebar ?? "", yarn_count: template?.yarn_count || "", yarn_count_system: template?.yarn_count_system || "", description: template?.description || "", sku_prefix: template?.sku_prefix || "", base_fabric_template_id: template?.base_fabric_template_id || "", base_fabric_name: template?.base_fabric_name || "" });
+  // G2-E (O11-2) — kain dasar pengganti terdaftar (mis. greige pengganti bila greige utama habis): [{template_id, name}].
+  const [alts, setAlts] = useState(() => (template?.base_fabric_alts || []).map(a => ({ template_id: a.template_id, name: a.name || "Induk tanpa nama" })));
   const locked = (template?.variant_count || 0) > 0;
   const masters = useCatalogMasters({ current: { category: f.category, motif: f.motif, base_unit: f.base_unit } });
   const [axes, setAxes] = useState(template ? (template.axes || []).map(a => ({ ...a, options: a.options.map(o => ({ ...o, locked })) })) : presetAxes(axisConfig));
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const [axesOpen, setAxesOpen] = useState(false);
-  const [extraOpen, setExtraOpen] = useState(!!(template?.description || template?.base_fabric_template_id));
+  const [extraOpen, setExtraOpen] = useState(!!(template?.description || template?.base_fabric_template_id || (template?.base_fabric_alts || []).length));
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
   const submit = async e => {
     e?.preventDefault?.(); setError("");
@@ -47,11 +49,11 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null }) =>
     if (missing.length) { setError(`Lengkapi ${missing.map(k => fieldLabels[k] || k).join(", ")}.`); return; }
     if (axes.some(a => !a.options.length)) { setAxesOpen(true); setError(`Atribut ${axes.filter(a => !a.options.length).map(a => a.label).join(", ")} memerlukan minimal satu pilihan (atau hapus atributnya).`); return; }
     setBusy(true);
-    try { const body = { ...f, axes: axes.map(a => ({ ...a, options: a.options.map(({ locked, ...o }) => o) })) }; const res = await catalogApi.save(template?.id, body); onSaved(res.id); }
+    try { const body = { ...f, base_fabric_alt_template_ids: alts.map(a => a.template_id), axes: axes.map(a => ({ ...a, options: a.options.map(({ locked, ...o }) => o) })) }; const res = await catalogApi.save(template?.id, body); onSaved(res.id); }
     catch (e) { setError(catalogError(e)); } finally { setBusy(false); }
   };
   const summary = axesSummary(axes);
-  const extraSummary = [f.description ? "deskripsi terisi" : "tanpa deskripsi", f.base_fabric_name ? `kain dasar ${f.base_fabric_name}` : "tanpa kain dasar"].join(" · ");
+  const extraSummary = [f.description ? "deskripsi terisi" : "tanpa deskripsi", f.base_fabric_name ? `kain dasar ${f.base_fabric_name}` : "tanpa kain dasar", alts.length ? `${alts.length} pengganti` : ""].filter(Boolean).join(" · ");
   const lbl = "space-y-1 text-xs font-semibold";
   return <FormModal open onClose={onClose} busy={busy} error={error} size="lg" icon={Layers3} testId="family-form-dialog"
     title={template ? "Ubah induk produk" : "Induk produk baru"}
@@ -82,6 +84,10 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null }) =>
           <label className={`block ${lbl}`}>Deskripsi<textarea data-testid="family-description" className="field min-h-20" value={f.description} onChange={e => set("description", e.target.value)} /></label>
           <div className={lbl}><span>Kain dasar dari master data <span className="font-normal text-[#6B6B73]">(mis. kain polos woven yang menjadi bahan printing; kosong = tidak ada)</span></span>
             <BaseFabricPicker testId="family-base-fabric" value={f.base_fabric_template_id} valueName={f.base_fabric_name} excludeId={template?.id || ""} onChange={tpl => setF(p => ({ ...p, base_fabric_template_id: tpl?.id || "", base_fabric_name: tpl?.name || "" }))} /></div>
+          <div className={lbl} data-testid="family-base-fabric-alts"><span>Kain dasar pengganti <span className="font-normal text-kn-text-2">(opsional — induk lain yang sah menjadi bahan artikel ini, mis. greige pengganti bila greige utama habis)</span></span>
+            {alts.length > 0 && <ul className="flex flex-wrap gap-1.5">{alts.map(a => <li key={a.template_id} className="flex items-center gap-1 rounded border border-kn-divider px-2 py-0.5 font-normal" data-testid={`family-base-fabric-alt-${a.template_id}`}>{a.name}
+              <button type="button" className="link-button" aria-label={`Hapus pengganti ${a.name}`} data-testid={`family-base-fabric-alt-remove-${a.template_id}`} onClick={() => setAlts(xs => xs.filter(x => x.template_id !== a.template_id))}>Hapus</button></li>)}</ul>}
+            <BaseFabricPicker testId="family-base-fabric-alt-add" value="" valueName="" excludeId={template?.id || ""} onChange={tpl => { if (tpl?.id && tpl.id !== f.base_fabric_template_id) setAlts(xs => xs.some(x => x.template_id === tpl.id) ? xs : [...xs, { template_id: tpl.id, name: tpl.name }]); }} /></div>
         </div>
       </FormSection>
       <FormSection number={4} title="Atribut & pilihan varian" collapsible open={axesOpen} onToggle={setAxesOpen}
