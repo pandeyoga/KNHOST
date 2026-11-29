@@ -230,13 +230,6 @@ async def rantai(db, klien, kepala_admin):
             "partner_id": d[mitra], "process_type": proses, "tariff_basis": basis, "tariff_rate": 1_000,
             "shrinkage_pct": susut, "lead_time_days": lead, "status": "active", "entity_id": KSC,
             "tariff_qty_source": "output"})
-    rid = f"roll_mk0_{t}"
-    await db.inventory_rolls.insert_one({
-        "id": rid, "roll_no": f"R-MK0-{t}", "product_id": d["y"], "warehouse_id": d["wh"], "owner_entity_id": KSC,
-        "entity_id": KSC, "unit": "kg", "status": "available", "length_initial": 5_000.0, "length_remaining": 5_000.0,
-        "unit_cost": 40_000.0, "base_unit_cost": 40_000.0, "grade": "A", "lot": f"LOT-Y-{t}", "created_at": now_iso()})
-    from services.roll_service import rebuild_balance
-    await rebuild_balance(d["y"], d["wh"], KSC)
     r = await klien.post(f"/api/product-templates/{d['tpl']}/routes", headers=kepala_admin, json={
         "name": "Benang sampai jadi", "steps": [
             {"kind": "makloon", "stage_code": "tenun", "input_product_id": d["y"], "output_product_id": d["g"],
@@ -259,6 +252,17 @@ def tiga_langkah(d):
 
 
 async def buat_spk(klien, h, d, *, material, qty, steps, unit="kg", **lain):
+    """SPK lewat API. Bahan = satu roll utuh sepanjang qty SPK, disisipkan sebelumnya (fixture): cadangan bahan SPK
+    mengunci roll utuh (FIX-9), jadi tiap SPK uji butuh rollnya sendiri."""
+    from db import db
+    from services.roll_service import rebuild_balance
+    rid = uid("roll")
+    await db.inventory_rolls.insert_one({
+        "id": rid, "roll_no": f"R-{rid[-8:]}", "product_id": material, "warehouse_id": d["wh"], "owner_entity_id": KSC,
+        "entity_id": KSC, "unit": unit, "status": "available", "length_initial": float(qty),
+        "length_remaining": float(qty), "unit_cost": 40_000.0, "base_unit_cost": 40_000.0, "grade": "A",
+        "lot": f"LOT-{rid[-6:]}", "created_at": now_iso()})
+    await rebuild_balance(material, d["wh"], KSC)
     r = await klien.post("/api/makloon-orders", headers=h, json={
         "mode": "process_only", "material_product_id": material, "material_qty": qty, "material_unit": unit,
         "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"], "manual_material_reason": "uji MK-0",
@@ -343,14 +347,6 @@ async def test_MK0_T2_U3_langkah_tanpa_gsm_tidak_jadi_satu_banding_satu(klien, k
     tanpa berat, hasil kg → estimasi tidak bisa dihitung (0 + peringatan) saat dibuat. Sesudah langkah 1 diterima 90 yd,
     langkah 2 dihitung ulang tetap "tidak bisa" (0), bukan 90 × (1 − 4 %) = 86,4 "kg" (1:1 lintas satuan diam-diam)."""
     d = rantai
-    t = d["t"]
-    await db.inventory_rolls.insert_one({
-        "id": f"roll_mk0g_{t}", "roll_no": f"R-MK0G-{t}", "product_id": d["g"], "warehouse_id": d["wh"],
-        "owner_entity_id": KSC, "entity_id": KSC, "unit": "yard", "status": "available", "length_initial": 500.0,
-        "length_remaining": 500.0, "unit_cost": 10_000.0, "base_unit_cost": 10_000.0, "grade": "A",
-        "lot": f"LOT-G-{t}", "created_at": now_iso()})
-    from services.roll_service import rebuild_balance
-    await rebuild_balance(d["g"], d["wh"], KSC)
     o = await buat_spk(klien, kepala_admin, d, material=d["g"], qty=100, unit="yard", steps=[
         {"stage_code": "pfd", "process_type": "pre_treatment", "makloon_id": d["mB"], "contract_id": d["kB"],
          "output_product_id": d["p0"]},
@@ -376,3 +372,82 @@ def test_MK0_T2_U4_semua_jalur_penyelesaian_memakai_estimasi_beruntun():
         assert src.index("_reestimate_next(") < src.index("_recompute_status_and_costing(order)"), fn.__name__
     assert "_reestimate_next(" in inspect.getsource(mos.issue_step)
     assert "_refresh_forecast(" in inspect.getsource(mos._recompute_status_and_costing)
+
+
+# ═══ Task 3 — N10-02 SPK "Sebagian" di barang akan datang + ETA ═════════════════════════════════════════════════════
+
+def _tambah_hari(tgl: str, n: int) -> str:
+    import datetime as _dt
+    return (_dt.date.fromisoformat(tgl) + _dt.timedelta(days=n)).isoformat()
+
+
+async def _akan_datang(d, mko):
+    from services.stock_figures import incoming_rows
+    return [r for r in await incoming_rows([d["v"]], sources=("makloon",)) if r["doc_id"] == mko]
+
+
+async def test_MK0_T3_U1_spk_sebagian_tetap_akan_datang(klien, kepala_admin, db, rantai):
+    """SPK 3 langkah, langkah 1 diterima (status Sebagian, langkah 2 belum dikirim) → tetap di "akan datang" untuk barang
+    jadi dengan qty = estimasi akhir beruntun 5.100,92 yd − 0 diterima; bukan bagian ATP (`in_atp` False)."""
+    d = rantai
+    o = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=1000, steps=tiga_langkah(d))
+    await kirim(klien, kepala_admin, d, o["id"], 1)
+    rows = await _akan_datang(d, o["id"])
+    assert len(rows) == 1 and rows[0]["status"] == "in_process" and dekat(rows[0]["qty"], 5544.47)
+    o = await terima(db, o["id"], 1, 5421.89)
+    assert o["status"] == "partially_received"
+    rows = await _akan_datang(d, o["id"])
+    assert len(rows) == 1, "SPK Sebagian hilang dari barang akan datang"
+    assert rows[0]["status"] == "partially_received" and dekat(rows[0]["qty"], 5100.92)
+    assert rows[0]["in_atp"] is False and rows[0]["warehouse_id"] == d["wh"]
+    r = await klien.get(f"/api/stock/figures/{d['v']}", headers=kepala_admin)   # rincian angka stok (pintu layar)
+    assert r.status_code == 200, r.text
+    assert [x["status"] for x in r.json()["incoming"] if x["doc_id"] == o["id"]] == ["partially_received"]
+
+
+async def test_MK0_T3_U2_eta_dari_lead_time_tenggat_menang(klien, kepala_admin, db, rantai):
+    """ETA = hari kirim langkah berjalan (atau hari ini bila langkah berikut belum dikirim) + Σ lead time langkah tersisa
+    (langkah > kontrak > mitra). Langkah 1: kontrak 5 hari; langkah 2: kontrak 0 → mitra 3 hari; langkah 3: kontrak 7.
+    Dikirim hari ini → ETA = hari ini + 5 + 3 + 7 = +15. Sesudah langkah 1 diterima → hari ini + 3 + 7 = +10.
+    Tenggat tersimpan di langkah terakhir (MK-4 nanti) menang. Satu langkah tanpa lead time → ETA kosong."""
+    from services.book_date import tanggal_buku
+    d = rantai
+    hari_ini = tanggal_buku()
+    o = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=1000, steps=tiga_langkah(d))
+    await kirim(klien, kepala_admin, d, o["id"], 1)
+    row = (await _akan_datang(d, o["id"]))[0]
+    assert row["eta"] == _tambah_hari(hari_ini, 15) and row["eta_basis"] == "perkiraan_lead_time", row
+    await terima(db, o["id"], 1, 5421.89)
+    row = (await _akan_datang(d, o["id"]))[0]
+    assert row["eta"] == _tambah_hari(hari_ini, 10) and row["eta_basis"] == "perkiraan_lead_time", row
+    await db.makloon_orders.update_one({"id": o["id"], "steps.seq": 3}, {"$set": {"steps.$.due_date": "2026-12-24"}})
+    row = (await _akan_datang(d, o["id"]))[0]
+    assert row["eta"] == "2026-12-24" and row["eta_basis"] == "tenggat"
+    # Mitra & kontrak tanpa lead time di langkah 1 → tidak ada ETA (jumlah sebagian akan menyesatkan).
+    k0 = f"k0_mk0_{d['t']}"
+    await db.supplier_contracts.insert_one({
+        "id": k0, "contract_number": f"KSC/SCT-K0-{d['t']}", "contract_type": "makloon", "partner_kind": "makloon",
+        "partner_id": d["mA"], "process_type": "tenun", "tariff_basis": "yard", "tariff_rate": 1_000,
+        "shrinkage_pct": 3, "lead_time_days": 0, "status": "active", "entity_id": KSC, "tariff_qty_source": "output"})
+    langkah = tiga_langkah(d)
+    langkah[0]["contract_id"] = k0
+    o2 = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=100, steps=langkah)
+    await kirim(klien, kepala_admin, d, o2["id"], 1)
+    row = (await _akan_datang(d, o2["id"]))[0]
+    assert row["eta"] == "" and row["eta_basis"] == ""
+
+
+async def test_MK0_T3_U3_mitra360_spk_sebagian_terbuka(klien, kepala_admin, db, rantai):
+    """Mitra 360: SPK berstatus Sebagian masih order terbuka (dulu hanya draf/proses — `partially_received` terlewat)."""
+    from services.makloon_service import makloon_360
+    d = rantai
+    mk = f"mkS_mk0_{d['t']}"
+    await db.makloons.insert_one({"id": mk, "name": "Mitra Sebagian MK0", "process_types": ["celup"],
+                                  "entity_id": KSC, "status": "active"})
+    await db.makloon_orders.insert_many([
+        {"id": f"mkoS1_{d['t']}", "mko_number": "S1", "entity_id": KSC, "status": "partially_received",
+         "steps": [{"seq": 1, "makloon_id": mk}], "created_at": now_iso()},
+        {"id": f"mkoS2_{d['t']}", "mko_number": "S2", "entity_id": KSC, "status": "completed",
+         "steps": [{"seq": 1, "makloon_id": mk}], "created_at": now_iso()}])
+    out = await makloon_360(mk)
+    assert out["finance"]["open_order_count"] == 1

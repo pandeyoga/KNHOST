@@ -67,7 +67,8 @@ DEFINITIONS: Dict[str, str] = {
     "global": "Tersedia benar-benar total: semua PT dan semua gudang aktif (bukan data uji).",
     "on_hand": "Stok Fisik = Tersedia + Cadangan makloon + Dipesan + Dialokasikan + Ditahan/QC + Dalam proses.",
     "incoming": "Akan datang: PO terbuka (sisa belum diterima, satuan dasar), transfer dalam perjalanan (ke gudang "
-                "tujuan), antar-PT dikonfirmasi, hasil makloon berjalan, retur disetujui belum diterima.",
+                "tujuan), antar-PT dikonfirmasi, hasil makloon berjalan (termasuk SPK yang baru sebagian diterima; "
+                "ETA makloon tanpa tenggat = perkiraan dari lead time mitra/kontrak), retur disetujui belum diterima.",
     "atp": "ATP = Tersedia + barang masuk dalam horizon (PO, roll menuju gudang, antar-PT dikonfirmasi) − sisa "
            "pesanan yang menunggu (backorder). Antar-PT tidak dihitung di angka GLOBAL (sudah ada di stok PT penjual).",
 }
@@ -343,7 +344,7 @@ def scope_public(scope: Dict[str, Any]) -> Dict[str, Any]:
 INCOMING_INTERCO_CONFIRMED = ["confirmed", "shipped"]
 INCOMING_INTERCO_TENTATIVE = ["draft"]
 TRANSIT_TRANSFER_STATUSES = ["dispatched", "in_transit", "shipped"]
-RUNNING_MKO_STATUSES = ["in_process"]
+RUNNING_MKO_STATUSES = ["in_process", "partially_received"]   # G1-D MK-0 (N10-02) — SPK "Sebagian" ikut
 RETURN_PENDING_STATUSES = ["approved"]
 
 
@@ -441,7 +442,13 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
                          "qty": round(a["qty"], 2), "rolls": a["rolls"], "bound_so": False,
                          "in_atp": False, "in_global": False, "tentative": False})
     if "makloon" in want:
+        # G1-D MK-0 (N10-02) — SPK "Sebagian" (langkah tengah sudah diterima, langkah berikut belum/sedang dikirim) tetap
+        # pasokan yang akan datang; qty = estimasi hasil akhir (beruntun, N10-01) − yang sudah diterima; ETA dari satu
+        # pembantu (`makloon_order_service.perkiraan_tiba`: tenggat > tanggal dokumen > perkiraan lead time).
+        from services import makloon_order_service as _mos
+        from services.book_date import tanggal_buku
         mq: Dict[str, Any] = {"status": {"$in": RUNNING_MKO_STATUSES}}
+        mkos: List[Dict[str, Any]] = []
         async for m in db.makloon_orders.find(mq, {"_id": 0, "id": 1, "mko_number": 1, "status": 1, "entity_id": 1,
                                                    "target_warehouse_id": 1, "final_output_product_id": 1,
                                                    "expected_date": 1, "due_date": 1, "steps": 1}):
@@ -453,11 +460,17 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
             qty = float(last.get("expected_output_qty") or 0) - float(last.get("actual_output_qty") or 0)
             if qty <= 0.01:
                 continue
+            mkos.append({**m, "_pid": pid, "_last": last, "_qty": qty})
+        contracts, partners = await _mos.lead_time_maps(mkos)
+        today = tanggal_buku()
+        for m in mkos:
+            last = m["_last"]
+            eta, eta_basis = _mos.perkiraan_tiba(m, contracts, partners, today)
             rows.append({"source": "makloon", "label": "Makloon berjalan", "number": m.get("mko_number", ""),
-                         "doc_id": m.get("id", ""), "status": m.get("status", ""), "product_id": pid,
+                         "doc_id": m.get("id", ""), "status": m.get("status", ""), "product_id": m["_pid"],
                          "owner_entity_id": m.get("entity_id") or "",
                          "warehouse_id": last.get("output_warehouse_id") or m.get("target_warehouse_id") or "",
-                         "eta": m.get("expected_date") or m.get("due_date") or "", "qty": round(qty, 2),
+                         "eta": eta, "eta_basis": eta_basis, "qty": round(m["_qty"], 2),
                          "bound_so": False, "in_atp": False, "in_global": True, "tentative": False})
     if "return" in want:
         async for rt in db.sales_returns.find({"status": {"$in": RETURN_PENDING_STATUSES}, **item_q},

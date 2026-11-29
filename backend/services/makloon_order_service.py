@@ -1028,6 +1028,69 @@ def _refresh_forecast(order: Dict[str, Any]) -> None:
     order["forecast"] = fc
 
 
+# ─── G1-D MK-0 (N10-02) — perkiraan tiba hasil akhir SPK ("barang akan datang") ──────────────────────────────────────
+
+def _lead_days(step: Dict[str, Any], contracts: Dict[str, Dict[str, Any]], partners: Dict[str, Dict[str, Any]]) -> int:
+    """Lead time satu langkah (hari): langkah > kontrak > mitra (data master yang sudah ada); 0 = tidak diketahui."""
+    for v in (step.get("lead_time_days"), (contracts.get(step.get("contract_id") or "") or {}).get("lead_time_days"),
+              (partners.get(step.get("makloon_id") or "") or {}).get("lead_time_days")):
+        try:
+            n = int(float(v or 0))
+        except (TypeError, ValueError):
+            n = 0
+        if n > 0:
+            return n
+    return 0
+
+
+async def lead_time_maps(orders: List[Dict[str, Any]]) -> tuple:
+    """(kontrak, mitra) {id: {lead_time_days}} untuk semua langkah `orders` — dua kueri, bukan per SPK."""
+    cids = sorted({s.get("contract_id") for o in orders for s in o.get("steps") or [] if s.get("contract_id")})
+    mids = sorted({s.get("makloon_id") for o in orders for s in o.get("steps") or [] if s.get("makloon_id")})
+    contracts = {c["id"]: c async for c in db.supplier_contracts.find(
+        {"id": {"$in": cids}}, {"_id": 0, "id": 1, "lead_time_days": 1})} if cids else {}
+    partners = {m["id"]: m async for m in db.makloons.find(
+        {"id": {"$in": mids}}, {"_id": 0, "id": 1, "lead_time_days": 1})} if mids else {}
+    return contracts, partners
+
+
+def perkiraan_tiba(order: Dict[str, Any], contracts: Dict[str, Dict[str, Any]], partners: Dict[str, Dict[str, Any]],
+                   today: str) -> tuple:
+    """(eta `YYYY-MM-DD` | "", dasar) hasil akhir SPK. Dasar: `tenggat` (tenggat tersimpan di langkah terakhir — diisi
+    paket pemantauan MK-4) · `dokumen` (`expected_date`/`due_date` SPK) · `perkiraan_lead_time` (hari kirim langkah
+    berjalan, atau `today` bila langkah berikutnya belum dikirim, + Σ lead time langkah tersisa) · "" (tidak ada data:
+    satu langkah tersisa tanpa lead time → tanpa ETA, karena jumlah sebagian akan terlalu cepat)."""
+    import datetime as _dt
+    from services.book_date import tanggal_buku
+    steps = sorted(order.get("steps") or [], key=lambda s: int(s.get("seq") or 0))
+    if not steps:
+        return "", ""
+    if steps[-1].get("due_date"):
+        try:
+            return tanggal_buku(steps[-1]["due_date"]), "tenggat"
+        except ValueError:
+            pass
+    for k in ("expected_date", "due_date"):
+        if order.get(k):
+            return str(order[k])[:10], "dokumen"
+    sisa = [s for s in steps if s.get("status") not in ("received", "cancelled")]
+    if not sisa:
+        return "", ""
+    base = today
+    if sisa[0].get("status") == "issued" and sisa[0].get("issued_at"):
+        try:
+            base = tanggal_buku(sisa[0]["issued_at"])
+        except ValueError:
+            base = today
+    total = 0
+    for s in sisa:
+        n = _lead_days(s, contracts, partners)
+        if n <= 0:
+            return "", ""
+        total += n
+    return (_dt.date.fromisoformat(base) + _dt.timedelta(days=total)).isoformat(), "perkiraan_lead_time"
+
+
 async def _flush_unabsorbed_service(order: Dict[str, Any], label: str) -> None:
     """SPK habis tetapi jasa "jasa murni" belum menempel ke kain → keluarkan dari WIP.
 

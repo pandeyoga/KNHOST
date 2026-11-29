@@ -105,7 +105,8 @@ async def makloon_360(makloon_id: str) -> Optional[Dict[str, Any]]:
                 overdue_amount += out
                 overdue_days = max(overdue_days, (now - due).days)
 
-    open_statuses = {"draft", "pending", "in_progress", "in_process", "processing", "diproses", "waiting", "partial", "sent", "issued"}
+    open_statuses = {"draft", "pending", "in_progress", "in_process", "processing", "diproses", "waiting", "partial", "sent", "issued",
+                     "partially_received"}   # G1-D MK-0 (N10-02) — SPK "Sebagian" masih terbuka
     open_orders = [o for o in orders if (o.get("status") or "").lower() in open_statuses]
     sc_metrics = (scorecard or {}).get("metrics", {}) if scorecard else {}
 
