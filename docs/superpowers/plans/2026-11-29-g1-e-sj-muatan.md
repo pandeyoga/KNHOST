@@ -61,7 +61,7 @@ berharga dipensiunkan. Program induk: `docs/superpowers/plans/2026-11-29-program
 - **Izin:** tidak ada izin baru. Cetak = `document.print` (pintu `/api/pdf/render` yang ada); daftar muatan = `wms.view`
   (sama dengan `GET /shipments`); pembuatan pengiriman = `logistics.manage`; cetak di layar dipagari `can(...)` yang sama.
 - **Pengaturan:** tidak ada kunci baru. Aturan "satu nomor SJ = satu truk" dan "dua gudang = dua SJ" adalah keputusan
-  pemilik O13-1/O13-2 (bukan aturan bawaan §4.1). Jumlah baris per lembar lampiran (`LAMPIRAN_BARIS = 40`) adalah tata
+  pemilik O13-1/O13-2 (bukan aturan bawaan §4.1). Jumlah baris per lembar lampiran (`LAMPIRAN_BARIS = 30`, diukur — semula direncanakan 40) adalah tata
   letak cetak (setara ukuran huruf templat), bukan aturan bisnis `02_STANDAR.md` §2.
 - **Jurnal/tagihan/kode bayar/faktur pajak:** tidak diubah; dokumen `shipments` tidak diubah bentuknya (hanya dibaca).
 - **Wilayah:** jangan sentuh `loading_check_service`, `gate_*`, `rfid_*`, `middleware/`, `makloon_*` (SJM-), `deploy/`,
@@ -142,7 +142,7 @@ berharga dipensiunkan. Program induk: `docs/superpowers/plans/2026-11-29-program
 resolver resolve_shipment, list_rows _shipment_list_rows}`. Konteks: `number` = nomor SJ; `date` = tanggal kirim kepala;
 `status` = None (isi bertanda tangan tidak berubah saat diterima); meta: "Pengiriman" = "Pengiriman ke-n · SO-…", Gudang,
 Kendaraan/Pengangkut (LG bila ada), Lampiran (n lembar · m roll), Dicetak; `items` per barang (kolom Roll);
-`totals` Total Roll + Total Kuantitas; `appendix[]` per 40 roll `{title "Lampiran x/y · Daftar Kemasan <SJ>", subtitle
+`totals` Total Roll + Total Kuantitas; `appendix[]` per 30 roll (semula 40; diukur 34 muat) `{title "Lampiran x/y · Daftar Kemasan <SJ>", subtitle
 "roll a–b", columns, items}`; kolom Grade/Berat hanya bila ada datanya; tanda tangan Gudang · Pengemudi/Ekspedisi ·
 Penerima.
 

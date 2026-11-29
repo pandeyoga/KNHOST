@@ -1001,8 +1001,9 @@ async def resolve_delivery_note(doc, db):
 # (T3); packing list = lampiran SJ "Lampiran x/y" berkolom no roll, lot, warna, grade & berat bila datanya ada (T4).
 # Sumber = dokumen `shipments` bernomor sama (`shipment_load_service`); `source_id` = kepala nomor itu. SJ tidak
 # memuat harga. Jumlah baris per lembar lampiran adalah TATA LETAK cetak (A4 tegak, huruf tabel 9 pt — setara ukuran
-# huruf templat), bukan aturan bisnis (`02_STANDAR.md` §2).
-LAMPIRAN_BARIS = 40
+# huruf templat), bukan aturan bisnis (`02_STANDAR.md` §2). Diukur dengan WeasyPrint pada templat bawaan: 34 baris masih
+# satu lembar, 36 sudah dua; 30 menyisakan ruang untuk nama kain dua baris, sehingga "Lampiran x/y" = lembar kertas.
+LAMPIRAN_BARIS = 30
 
 
 def _carrier_text(lg) -> str:

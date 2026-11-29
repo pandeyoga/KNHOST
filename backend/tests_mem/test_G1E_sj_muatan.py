@@ -208,7 +208,7 @@ async def test_G1E_U3_cetak_sj_per_muatan(siap, db, klien, kepala_admin, akun, s
 async def test_G1E_U4_lampiran_berlembar_dan_kolom_bersyarat(siap, db):
     from services import pdf_resolvers as pr
     from services.field_visibility import redact
-    # 45 roll tanpa grade, satu roll berberat → 2 lembar (40 + 5), kolom Grade tidak ada, kolom Berat ada
+    # 45 roll tanpa grade, satu roll berberat → 2 lembar (30 + 15), kolom Grade tidak ada, kolom Berat ada
     so = await _pesanan(db, "B", [(KATUN, WH1, 4500.0, [{"no": f"R{i:02d}", "panjang": 100.0,
                                                          **({"kg": 19.25} if i == 7 else {})} for i in range(1, 46)])])
     await _ambil(db, so, [f"R{i:02d}" for i in range(1, 46)])
@@ -216,8 +216,8 @@ async def test_G1E_U4_lampiran_berlembar_dan_kolom_bersyarat(siap, db):
     ctx = await pr.resolve_shipment(m["shipments"][0], db)
     a, b = ctx["appendix"]
     assert a["title"].startswith("Lampiran 1/2 ·") and b["title"].startswith("Lampiran 2/2 ·")
-    assert len(a["items"]) == 40 and len(b["items"]) == 5
-    assert a["subtitle"].startswith("Roll 1–40 dari 45") and b["subtitle"].startswith("Roll 41–45 dari 45")
+    assert len(a["items"]) == 30 and len(b["items"]) == 15
+    assert a["subtitle"].startswith("Roll 1–30 dari 45") and b["subtitle"].startswith("Roll 31–45 dari 45")
     keys = [c["key"] for c in a["columns"]]
     assert "grade" not in keys and "kg" in keys
     assert a["items"][6]["kg"] == "19,25" and a["items"][0]["kg"] == "-"
