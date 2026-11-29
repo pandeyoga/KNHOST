@@ -72,6 +72,8 @@ function PartnerDetail({ partner, onClose }) {
                 <Kpi label="Pencapaian Yield" value={pct(sc.yield_attainment)} />
                 <Kpi label="Total Input" value={formatQty(sc.total_input_qty)} />
                 <Kpi label="Total Output" value={formatQty(sc.total_output_qty)} />
+                {/* G2-F — tepat waktu dari tenggat langkah (lead time kontrak/mitra); langkah tanpa tenggat tidak dihitung */}
+                <Kpi label="Tepat waktu" value={sc.due_steps ? `${pct(sc.on_time_rate)} (${sc.on_time_steps}/${sc.due_steps})` : "—"} />
               </div>
             )}
         </section>

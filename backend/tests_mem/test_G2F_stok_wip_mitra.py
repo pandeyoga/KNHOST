@@ -695,3 +695,33 @@ async def test_G2F_T5_U4_tabel_penerima_bisa_diubah(klien, kepala_admin, db, ran
         assert (n["recipient_role"], n["recipient_user"]) == ("warehouse", None), n
     finally:
         await pulihkan_cfg(klien, kepala_admin, "notif.reminder_recipients")
+
+
+# ═══ Task 6 — skor mitra tepat waktu (peta dampak) ═══════════════════════════════════════════════════════════════════
+
+async def test_G2F_T6_U1_skor_mitra_tepat_waktu(db, rantai):
+    """Kinerja mitra (docstring lama menyebut "on-time" tanpa menghitungnya): mitra dengan langkah diterima bertenggat —
+    satu diterima sebelum tenggat (tepat), satu sesudah (terlambat) — dan satu langkah diterima tanpa tenggat (tidak
+    dihitung) → `due_steps` 2, `on_time_steps` 1, `on_time_rate` 0,5. Mitra tanpa langkah bertenggat → rasio `None`."""
+    from services.makloon_service import compute_makloon_scorecard
+    d = rantai
+    mk, mk0 = f"mOT_g2f_{d['t']}", f"mOT0_g2f_{d['t']}"
+    await db.makloons.insert_many([{"id": mk, "name": "Mitra Tepat Waktu", "entity_id": KSC, "status": "active"},
+                                   {"id": mk0, "name": "Mitra Tanpa Tenggat", "entity_id": KSC, "status": "active"}])
+
+    def langkah(mitra, due, diterima):
+        return {"seq": 1, "makloon_id": mitra, "status": "received", "input_qty": 100, "actual_output_qty": 95,
+                "expected_output_qty": 95, "due_date": due, "received_at": diterima}
+    await db.makloon_orders.insert_many([
+        {"id": uid("mko"), "mko_number": "OT1", "entity_id": KSC, "status": "completed", "created_at": now_iso(),
+         "steps": [langkah(mk, "2026-11-10", "2026-11-10T09:00:00+00:00")]},     # 10 Nov 16.00 WIB = tepat
+        {"id": uid("mko"), "mko_number": "OT2", "entity_id": KSC, "status": "completed", "created_at": now_iso(),
+         "steps": [langkah(mk, "2026-11-10", "2026-11-10T18:00:00+00:00")]},     # 11 Nov 01.00 WIB = terlambat
+        {"id": uid("mko"), "mko_number": "OT3", "entity_id": KSC, "status": "completed", "created_at": now_iso(),
+         "steps": [langkah(mk, "", "2026-11-20T03:00:00+00:00")]},
+        {"id": uid("mko"), "mko_number": "OT4", "entity_id": KSC, "status": "completed", "created_at": now_iso(),
+         "steps": [langkah(mk0, "", "2026-11-20T03:00:00+00:00")]}])
+    m = (await compute_makloon_scorecard(mk))["metrics"]
+    assert (m["due_steps"], m["on_time_steps"], m["on_time_rate"]) == (2, 1, 0.5), m
+    m0 = (await compute_makloon_scorecard(mk0))["metrics"]
+    assert (m0["due_steps"], m0["on_time_steps"], m0["on_time_rate"]) == (0, 0, None), m0
