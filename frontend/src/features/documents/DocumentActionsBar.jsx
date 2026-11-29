@@ -6,25 +6,11 @@
 // (`doc-act-preview-modal` = kartu pop-up, `doc-act-preview-close`, `doc-act-preview-frame`).
 import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { can } from "../../config/roles";
 import DetailModal from "../../components/DetailModal";
 import ESignModal from "./ESignModal";
 import WhatsAppModal from "./WhatsAppModal";
+import { docTypeAccess, fetchDocTypes, renderErrorText, userKeyOf } from "./docTypesAccess";
 import { Eye, Download, PenLine, MessageCircle, Loader2, X, ShieldCheck } from "lucide-react";
-
-
-// Cache jenis dokumen (label + esignable) agar tidak fetch berulang lintas komponen.
-let _docTypesCache = null;
-let _docTypesPromise = null;
-async function fetchDocTypes() {
-  if (_docTypesCache) return _docTypesCache;
-  if (!_docTypesPromise) {
-    _docTypesPromise = axios.get(`${API}/pdf/doc-types`)
-      .then((r) => { _docTypesCache = r.data || []; return _docTypesCache; })
-      .catch(() => { _docTypesPromise = null; return []; });
-  }
-  return _docTypesPromise;
-}
 
 export default function DocumentActionsBar({
   docType, sourceId, entityId, number, label: labelProp,
@@ -41,33 +27,38 @@ export default function DocumentActionsBar({
   const [waOpen, setWaOpen] = useState(false);
   const [signed, setSigned] = useState(null); // {verification_code}
   const [err, setErr] = useState("");
+  const [types, setTypes] = useState(null);    // jenis dokumen yang boleh dilihat pengguna ini (null = belum dimuat)
 
-  const canSign = can(currentUser?.permissions, "esign", "sign");   // PR-T7 (#7) — = POST /esign/request
   // Uji peran kustom 18 Nov (agen A) — Pratinjau/Unduh PDF = GET /pdf/render (`document.print`), Kirim WA = `document_delivery
-  // .send`, status tanda tangan = GET /esign/signatures (`esign.view`). Dulu tampil/dipanggil untuk siapa pun: peran kustom
-  // tanpa modul Dokumen (mis. hanya Hutang) melihat tombol yang 403 ("Gagal mengunduh PDF."). Izin tidak dikirim = boleh
-  // (pemanggil lama tanpa `currentUser`); server tetap menegakkan.
+  // .send`, status tanda tangan = GET /esign/signatures (`esign.view`), tanda tangan = POST /esign/request (`esign.sign`,
+  // PR-T7 #7). Izin tidak dikirim = boleh (pemanggil lama tanpa `currentUser`); server tetap menegakkan.
+  // G1-fix (Z-I2) — server juga mensyaratkan izin LIHAT modul dokumen jenis itu (07-G3: gudang tidak mencetak Tagihan
+  // Supplier; sales tidak mencetak Surat Pengambilan). Jenis yang boleh = `/pdf/doc-types` per pengguna (`docTypeAccess`).
   const perms = currentUser?.permissions;
-  const boleh = (res, act) => !perms || can(perms, res, act);   // izin Admin memuat semua aksi (tanpa cek nama peran)
-  const canPrint = boleh("document", "print");
-  const canSend = boleh("document_delivery", "send");
-  const canSeeSign = boleh("esign", "view");
+  const hasPerms = !!perms;
+  const userKey = userKeyOf(currentUser);
+  const akses = docTypeAccess(perms, types, docType);
+  const canPrint = akses.print;
+  const canSend = akses.send;
+  const canSign = akses.sign;
+  const canSeeSign = akses.seeSign;
   const dead = ["cancelled", "canceled", "void", "voided", "rejected", "expired"].includes(String(status || "").toLowerCase());
   const showWa = !hideWhatsapp && !dead && canSend;
   const showEsign = !hideEsign && !dead;
 
   useEffect(() => {
-    if (esignableProp !== undefined && labelProp) {
-      setMeta({ label: labelProp, esignable: esignableProp });
-      return;
-    }
+    const metaFixed = esignableProp !== undefined && labelProp;
+    if (metaFixed) setMeta({ label: labelProp, esignable: esignableProp });
+    if (metaFixed && !hasPerms) return undefined;   // pemanggil lama: label tetap, tanpa izin = tanpa daftar jenis
     let active = true;
-    fetchDocTypes().then((dts) => {
+    fetchDocTypes(userKey).then((dts) => {
+      if (!active) return;
+      setTypes(dts);
       const d = dts.find((x) => x.doc_type === docType);
-      if (active && d) setMeta({ label: labelProp || d.label, esignable: esignableProp ?? d.esignable });
+      if (d && !metaFixed) setMeta({ label: labelProp || d.label, esignable: esignableProp ?? d.esignable });
     });
     return () => { active = false; };
-  }, [docType, labelProp, esignableProp]);
+  }, [docType, labelProp, esignableProp, userKey, hasPerms]);
 
   // Cek status tanda tangan terkini (untuk badge).
   // `force` melewati gate autoCheckSignature agar badge tetap muncul setelah
@@ -94,7 +85,8 @@ export default function DocumentActionsBar({
       });
       setPreview({ html: typeof r.data === "string" ? r.data : "", loading: false });
     } catch (e) {
-      setPreview({ html: "", loading: false, error: "Gagal memuat pratinjau." });
+      // G1-fix (Z-I2) — kalimat server (403 Z6 "Anda belum punya akses …"), bukan teks generik.
+      setPreview({ html: "", loading: false, error: await renderErrorText(e, "Gagal memuat pratinjau.") });
     }
   };
 
@@ -110,7 +102,7 @@ export default function DocumentActionsBar({
       a.href = url; a.download = `${docType}-${number || sourceId}.pdf`;
       document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
-    } catch (e) { setErr("Gagal mengunduh PDF."); }
+    } catch (e) { setErr(await renderErrorText(e, "Gagal mengunduh PDF.")); }
     finally { setDownloading(false); }
   };
 

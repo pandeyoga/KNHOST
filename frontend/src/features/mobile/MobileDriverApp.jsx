@@ -35,7 +35,10 @@ export default function MobileDriverApp(props) {
     <>
       <MobileShell {...props} tabs={tabs} initialTab="delivery" testId="mobile-driver-app" onOpenNotif={openNotif} />
       {openId && (
-        <DeliveryDetailModal id={openId} canManage={false} canUpdate canOpenOrder={false}
+        // G1-fix (Z-I3) — `currentUser` diteruskan: bilah manifest menyaring Pratinjau/Unduh/Kirim WA/Tanda tangan menurut
+        // izin (preset sopir tidak memegang `document.print`/`document_delivery.send` → tombol tidak tampil; dulu tampil
+        // lalu 403). Isi manifest tetap bisa dilihat ("Lihat manifest armada", izin `logistics.view`).
+        <DeliveryDetailModal id={openId} canManage={false} canUpdate canOpenOrder={false} currentUser={props.user}
           onClose={() => setOpenId(null)} onChanged={() => setTick((n) => n + 1)} />
       )}
     </>

@@ -16,6 +16,7 @@ import { openTrace } from "./trace/traceDeepLink";
 import PagedRows from "@/components/PagedRows";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { docStatusLabel } from "../../utils/docStatus";
+import { renderErrorText } from "./docTypesAccess";
 
 // 23 Okt — formatter baku (dulu toLocaleString tanpa batas desimal → "Rp 20.998,967").
 const rp = (v) => formatCurrency(v);
@@ -48,6 +49,9 @@ export default function DocumentCenter({ currentUser, selectedEntity, entities =
   // (/deliveries/*). Dulu daftar nama peran: tombol tanda tangan hilang untuk semua peran kustom, juga Admin Sales/Finance.
   const canSign = can(currentUser?.permissions, "esign", "sign");
   const canManageWa = can(currentUser?.permissions, "document_delivery", "manage");
+  // G1-fix (Z-I1/Z-I2) — `/pdf/doc-types` kini hanya jenis yang modulnya boleh dilihat + `can_print` (predikat cetak
+  // server); Kirim WA = `document_delivery.send` (POST /deliveries/whatsapp/send). Dulu tombolnya tampil lalu 403.
+  const canSend = can(currentUser?.permissions, "document_delivery", "send");
 
   const docTypeOptions = useMemo(() => docTypes.map((d) => ({ value: d.doc_type, label: d.label })), [docTypes]);
   const entityOptions = useMemo(
@@ -55,6 +59,7 @@ export default function DocumentCenter({ currentUser, selectedEntity, entities =
     [entities]);
   const currentLabel = useMemo(() => docTypes.find((d) => d.doc_type === docType)?.label || "", [docTypes, docType]);
   const isEsignable = useMemo(() => docTypes.find((d) => d.doc_type === docType)?.esignable, [docTypes, docType]);
+  const canPrintType = useMemo(() => docTypes.find((d) => d.doc_type === docType)?.can_print !== false, [docTypes, docType]);
 
   useEffect(() => {
     (async () => {
@@ -94,7 +99,8 @@ export default function DocumentCenter({ currentUser, selectedEntity, entities =
       });
       setPreview({ html: typeof r.data === "string" ? r.data : "", doc: docMeta, loading: false });
     } catch (e) {
-      setPreview({ html: "", doc: docMeta, loading: false, error: "Gagal memuat pratinjau." });
+      // G1-fix (Z-I2) — kalimat server (403 Z6), bukan teks generik.
+      setPreview({ html: "", doc: docMeta, loading: false, error: await renderErrorText(e, "Gagal memuat pratinjau.") });
     }
   };
 
@@ -110,7 +116,7 @@ export default function DocumentCenter({ currentUser, selectedEntity, entities =
       a.href = url; a.download = `${docType}-${d.number || d.source_id}.pdf`;
       document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
-    } catch (e) { setErr("Gagal mengunduh PDF."); }
+    } catch (e) { setErr(await renderErrorText(e, "Gagal mengunduh PDF.")); }
     finally { setDownloading(""); }
   };
 
@@ -218,8 +224,8 @@ export default function DocumentCenter({ currentUser, selectedEntity, entities =
                     </td>
                     <td className="px-2 py-2">
                       <div className="flex items-center justify-end gap-1">
-                        <IconBtn title="Pratinjau" onClick={() => openPreview(d)} testId={`dc-preview-${d.source_id}`}><Eye size={15} /></IconBtn>
-                        <IconBtn title="Unduh PDF" onClick={() => downloadPdf(d)} testId={`dc-download-${d.source_id}`}>
+                        {canPrintType && <IconBtn title="Pratinjau" onClick={() => openPreview(d)} testId={`dc-preview-${d.source_id}`}><Eye size={15} /></IconBtn>}
+                        {canPrintType && <IconBtn title="Unduh PDF" onClick={() => downloadPdf(d)} testId={`dc-download-${d.source_id}`}>
                           {downloading === d.source_id ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
                         </IconBtn>
                         {d.esignable && canSign && !DEAD_STATUS.includes(String(d.status || "").toLowerCase()) && (
@@ -227,7 +233,7 @@ export default function DocumentCenter({ currentUser, selectedEntity, entities =
                             <PenLine size={15} />
                           </IconBtn>
                         )}
-                        {!DEAD_STATUS.includes(String(d.status || "").toLowerCase()) && <IconBtn title="Kirim via WhatsApp" tone={d.last_delivery ? "wa-sent" : "wa"} onClick={() => setWaDoc({ doc_type: docType, source_id: d.source_id, entity_id: d.entity_id, number: d.number, label: currentLabel })} testId={`dc-wa-${d.source_id}`}>
+                        {canSend && !DEAD_STATUS.includes(String(d.status || "").toLowerCase()) && <IconBtn title="Kirim via WhatsApp" tone={d.last_delivery ? "wa-sent" : "wa"} onClick={() => setWaDoc({ doc_type: docType, source_id: d.source_id, entity_id: d.entity_id, number: d.number, label: currentLabel })} testId={`dc-wa-${d.source_id}`}>
                           <MessageCircle size={15} />
                         </IconBtn>}
                       </div>

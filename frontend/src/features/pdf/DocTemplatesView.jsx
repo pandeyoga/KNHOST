@@ -61,7 +61,7 @@ export default function DocTemplatesView({ currentUser, selectedEntity, entities
       ) : (
         <EntityMasterKindPanel kind="document-templates" entities={entities} selectedEntity={selectedEntity}
           testId="doc-templates-basic-panel" showRibbon
-          hintOverride="Kop surat, kolom tabel, kertas, tanda tangan dan urutan bagian untuk cetak dasar Surat Jalan / Faktur. Tiap badan usaha boleh punya salinan sendiri (nama, alamat, logo)."
+          hintOverride="Kop surat, kolom tabel, kertas, tanda tangan dan urutan bagian untuk cetak dasar Faktur. Surat Jalan kini dicetak per muatan dari Pusat Dokumen. Tiap badan usaha boleh punya salinan sendiri (nama, alamat, logo)."
           renderForm={({ mode, values, setValues }) => (
             <DocTemplateForm values={values} setValues={setValues} lockType={mode === "edit"} />
           )}
