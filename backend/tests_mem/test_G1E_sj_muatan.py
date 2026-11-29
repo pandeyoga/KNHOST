@@ -196,8 +196,11 @@ async def test_G1E_U3_cetak_sj_per_muatan(siap, db, klien, kepala_admin, akun, s
     assert not _ADA_RUPIAH.search(html) and "14.000" not in html and "25.000" not in html
     assert "Lampiran 1/1" in html and "RL-A-A3" in html and "RL-A-K2" in html
     assert "RL-A-A1" not in html and "RL-A-K1" not in html and "Pengiriman ke-2" in html
-    # wewenang cetak = izin `document.print` yang sudah ada
-    tanpa = await akun(await peran_tanpa_acuan({"document": ["print"]}))
+    # wewenang cetak = izin `document.print` + izin lihat modul dokumen (07-G3, G1-C `assert_may_print`)
+    cetak_saja = await akun(await peran_tanpa_acuan({"document": ["print"]}))
+    assert (await klien.get(f"/api/pdf/render/shipment/{head}", headers=await sesi(cetak_saja),
+                            params={"format": "html"})).status_code == 403
+    tanpa = await akun(await peran_tanpa_acuan({"document": ["print"], "wms": ["view"]}))
     assert (await klien.get(f"/api/pdf/render/shipment/{head}", headers=await sesi(tanpa),
                             params={"format": "html"})).status_code == 200
     kosong = await akun(await peran_manajer_kosong())
