@@ -18,3 +18,10 @@ test("releaseMessage: lepas ditunda selama diajukan batal, dibedakan dari menung
     "SO-9 diperiksa — sedang diajukan batal/tutup sisa; dilepas ke gudang otomatis bila permintaannya ditolak atau ditarik.");
   expect(releaseMessage({ ...batal, release_state: { waiting: "bayar" } })).toMatch(/menunggu pembayaran dicek Finance/);
 });
+
+test("releaseMessage: 'Tahan dulu' tetap disebut ditahan walau sedang diajukan batal (tinjauan M-3)", () => {
+  const res = { order: { number: "SO-9", status: "approved" }, released: false,
+    release_state: { waiting: "batal", hold: true } };
+  expect(releaseMessage(res)).toMatch(/DITAHAN/);
+  expect(releaseMessage(res)).not.toMatch(/otomatis/);
+});
