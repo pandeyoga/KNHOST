@@ -116,6 +116,18 @@ async def test_G2E_T1_U1_dua_kunci_terdaftar_bawaan_hari_ini(klien, kepala_admin
     assert r.status_code == 400, r.text
 
 
+async def test_G2E_T1_U2_izin_menyimpang_dikenal_katalog():
+    from access_modules import ACTION_LABEL, full_actions
+    from permissions_config import DEFAULT_PERMISSIONS as D
+    assert "deviate_route" in full_actions("makloon_order")
+    # Admin & Manajer (pengawas yang hari ini memutus klaim makloon); Finance ikut lewat K-FIN-01 (setara Manajer).
+    for peran in ("admin", "manager", "finance"):
+        assert "deviate_route" in D[peran]["makloon_order"], peran
+    for peran in ("sales", "warehouse", "warehouse_admin", "md"):
+        assert "deviate_route" not in (D.get(peran, {}).get("makloon_order") or [])
+    assert ACTION_LABEL["makloon_order.deviate_route"].startswith("Menyimpang dari rute")
+
+
 async def test_G2E_T1_U3_leluhur_transitif_dengan_pengganti(dunia):
     from services import article_chain_service as chain
     out = await chain.leluhur(dunia["tja"])
@@ -310,3 +322,203 @@ async def test_G2E_T2_U8_rnd_mitra_makloon_bahan_kain_dasar_lolos(db, dunia):
     t, v = await artikel_baru(db, dunia)
     rte = await svc.ensure_rnd_makloon_route(v, dunia["mkC"], "", "celup", KSC, "Uji", {"id": "smp", "number": "S-1"})
     assert rte and rte["steps"][0]["input_product_id"] == dunia["da"]
+
+
+# ═══ Task 3 — SPK: ikut rute terdaftar & keluarga; menyimpang = alasan + izin, tercatat ════════════════════════════
+
+async def artikel_berute(klien, kepala_admin, db, dunia, **kw):
+    """Fixture artikel baru + rute utama lewat API (MP-T1): greige A → PFD @ pretreat → celup @ pencelup → jadi."""
+    t, v = await artikel_baru(db, dunia, **kw)
+    r = await klien.post(f"/api/product-templates/{t}/routes", headers=kepala_admin, json=rute_celup(dunia))
+    assert r.status_code == 200, r.text
+    return t, v, r.json()["id"]
+
+
+def spk_celup(d, hasil, *, bahan="ga", mitra_celup="mkC", **extra):
+    return {"mode": "process_only", "material_product_id": d[bahan], "material_qty": 100, "material_unit": "yard",
+            "from_warehouse_id": d["wh"], "manual_material_reason": "uji G2-E", "purpose": {"kind": "stok"},
+            "steps": [{"stage_code": "pfd", "process_type": "pre_treatment", "makloon_id": d["mkP"],
+                       "output_product_id": d["da"]},
+                      {"stage_code": "celup", "process_type": "celup", "makloon_id": d[mitra_celup],
+                       "output_product_id": hasil}], **extra}
+
+
+async def _peran(peran_tanpa_acuan, akun, sesi, izin, label):
+    return await sesi(await akun(await peran_tanpa_acuan(izin, label=label)))
+
+
+async def test_G2E_T3_U1_block_greige_b_tanpa_alasan_409(klien, kepala_admin, db, dunia):
+    _, v, _ = await artikel_berute(klien, kepala_admin, db, dunia)
+    await atur(MODE, "block")
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk_celup(dunia, v, bahan="gb"))
+    assert r.status_code == 409, r.text
+    d = r.json()["detail"]
+    assert "bukan kain dasar atau kain dasar pengganti terdaftar" in d and "tulis alasan" in d
+    assert not await db.makloon_orders.find_one({"final_output_product_id": v}, {"_id": 1})
+
+
+async def test_G2E_T3_U2_alasan_tanpa_izin_403(klien, kepala_admin, db, dunia, peran_tanpa_acuan, akun, sesi):
+    _, v, _ = await artikel_berute(klien, kepala_admin, db, dunia)
+    await atur(MODE, "block")
+    h = await _peran(peran_tanpa_acuan, akun, sesi, {"makloon_order": ["view", "create"]}, "Buat SPK G2E")
+    r = await klien.post("/api/makloon-orders", headers=h,
+                         json=spk_celup(dunia, v, bahan="gb", route_reason="greige lurik habis"))
+    assert r.status_code == 403, r.text
+    d = r.json()["detail"]
+    assert "Menyimpang dari rute artikel" in d and "deviate_route" not in d
+
+
+async def test_G2E_T3_U3_alasan_dan_izin_tercatat(klien, kepala_admin, db, dunia, peran_tanpa_acuan, akun, sesi):
+    _, v, _ = await artikel_berute(klien, kepala_admin, db, dunia)
+    await atur(MODE, "block")
+    h = await _peran(peran_tanpa_acuan, akun, sesi, {"makloon_order": ["view", "create", "deviate_route"]},
+                     "Buat SPK Menyimpang G2E")
+    r = await klien.post("/api/makloon-orders", headers=h,
+                         json=spk_celup(dunia, v, bahan="gb", route_reason="greige lurik habis, pakai polos"))
+    assert r.status_code == 200, r.text
+    o = r.json()
+    cc = o["chain_check"]
+    assert cc["mode"] == "block" and [f["kind"] for f in cc["findings"]] == ["bukan_keluarga"]
+    assert cc["deviation"]["reason"] == "greige lurik habis, pakai polos" and cc["deviation"]["by"]
+    assert any(t["event"] == "route_deviation" and "greige lurik habis" in t["note"] for t in o["timeline"])
+    jejak = await db.audit_logs.find_one({"action": "makloon_route_deviation", "entity_id": o["id"]}, {"_id": 0})
+    assert jejak and jejak["after"]["reason"] == "greige lurik habis, pakai polos"
+
+
+async def test_G2E_T3_U4_spk_dari_rencana_rute_dan_dari_tengah_rute_lolos(klien, kepala_admin, db, dunia):
+    _, v, rid = await artikel_berute(klien, kepala_admin, db, dunia)
+    await atur(MODE, "block")
+    p = await klien.get("/api/makloon-orders/plan-from-route", headers=kepala_admin, params={"product_id": v, "qty": 95})
+    assert p.status_code == 200 and p.json()["ready"] is True, p.text
+    body = {**p.json()["payload"], "from_warehouse_id": dunia["wh"], "manual_material_reason": "uji G2-E",
+            "purpose": {"kind": "stok"}}
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=body)
+    assert r.status_code == 200, r.text
+    cc = r.json()["chain_check"]
+    assert cc["findings"] == [] and cc["route_id"] == rid and cc["deviation"] is None
+    # SPK mulai dari PFD di stok (ekor rute: celup saja) — mengikuti rute.
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json={
+        "mode": "process_only", "material_product_id": dunia["da"], "material_qty": 50, "material_unit": "yard",
+        "from_warehouse_id": dunia["wh"], "manual_material_reason": "uji G2-E", "purpose": {"kind": "stok"},
+        "steps": [{"stage_code": "celup", "process_type": "celup", "makloon_id": dunia["mkC"], "output_product_id": v}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["chain_check"]["findings"] == []
+
+
+async def test_G2E_T3_U5_warn_mencatat_off_seperti_dulu(klien, kepala_admin, db, dunia):
+    _, v, _ = await artikel_berute(klien, kepala_admin, db, dunia)
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk_celup(dunia, v, bahan="gb"))
+    assert r.status_code == 200, r.text
+    assert "chain_check" not in r.json()                               # off — bentuk dokumen sama dengan hari ini
+    assert not any("kain dasar" in w for w in r.json()["warnings"])
+    await atur(MODE, "warn")
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk_celup(dunia, v, bahan="gb"))
+    assert r.status_code == 200, r.text
+    o = r.json()
+    assert o["chain_check"]["mode"] == "warn" and o["chain_check"]["findings"][0]["kind"] == "bukan_keluarga"
+    assert any("bukan kain dasar atau kain dasar pengganti terdaftar" in w for w in o["warnings"])
+    assert o["chain_check"]["deviation"] is None
+
+
+async def test_G2E_T3_U6_tanpa_rute_dan_urutan_beda_rute(klien, kepala_admin, db, dunia):
+    from services import article_chain_service as chain
+    _, v_tanpa = await artikel_baru(db, dunia)
+    await atur(MODE, "warn")
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk_celup(dunia, v_tanpa))
+    assert r.status_code == 200, r.text
+    assert [f["kind"] for f in r.json()["chain_check"]["findings"]] == ["tanpa_rute"]
+    _, v, _ = await artikel_berute(klien, kepala_admin, db, dunia)
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json={
+        "mode": "process_only", "material_product_id": dunia["y"], "material_qty": 20, "material_unit": "kg",
+        "from_warehouse_id": dunia["wh"], "manual_material_reason": "uji G2-E", "purpose": {"kind": "stok"},
+        "steps": [{"stage_code": "tenun", "process_type": "tenun", "makloon_id": dunia["mkT"],
+                   "output_product_id": dunia["ga"]},
+                  {"stage_code": "pfd", "process_type": "pre_treatment", "makloon_id": dunia["mkP"],
+                   "output_product_id": dunia["da"]},
+                  {"stage_code": "celup", "process_type": "celup", "makloon_id": dunia["mkC"],
+                   "output_product_id": v}]})
+    assert r.status_code == 200, r.text
+    f = r.json()["chain_check"]["findings"]
+    assert [x["kind"] for x in f] == ["beda_rute"] and "tidak sama dengan rute terdaftar" in f[0]["message"]
+    assert set(chain.MENYIMPANG) >= {x["kind"] for x in f}
+
+
+async def test_G2E_T3_U7_pengganti_lolos_mitra_beda_keterangan(klien, kepala_admin, db, dunia):
+    _, v, _ = await artikel_berute(klien, kepala_admin, db, dunia, alts=("tga2",))
+    mk2 = uid("mkC2")
+    await db.makloons.insert_one({"id": mk2, "name": "Pencelup Lain G2E", "process_types": ["celup"],
+                                  "entity_id": KSC, "status": "active"})
+    dunia_lain = {**dunia, "mkC2": mk2}
+    await atur(MODE, "block")
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin,
+                         json=spk_celup(dunia_lain, v, bahan="ga2", mitra_celup="mkC2"))
+    assert r.status_code == 200, r.text
+    cc = r.json()["chain_check"]
+    assert cc["findings"] == [] and cc["deviation"] is None
+    assert [i["kind"] for i in cc["info"]] == ["mitra_beda"] and "Pencelup Uji G2E" in cc["info"][0]["message"]
+
+
+async def test_G2E_T3_U8_tolak_produk_tanpa_tahap(klien, kepala_admin, db, dunia):
+    _, v, _ = await artikel_berute(klien, kepala_admin, db, dunia)
+    g0 = uid("g0")
+    await db.products.insert_one({"id": g0, "sku": "G2E-G0", "name": "Greige lama tanpa tahap", "stage": "",
+                                  "template_id": dunia["tga"], "base_unit": "yard", "gramasi": 120, "lebar": 1.5,
+                                  "status": "active"})
+    d = {**dunia, "g0": g0}
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk_celup(d, v, bahan="g0"))
+    assert r.status_code == 200, r.text                     # mati (bawaan) — lolos seperti hari ini
+    await atur(TANPA_TAHAP, True)
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk_celup(d, v, bahan="g0"))
+    assert r.status_code == 400, r.text
+    assert "G2E-G0" in r.json()["detail"] and "belum bertahap" in r.json()["detail"]
+
+
+async def test_G2E_T3_U9_pt_lain_tidak_ikut(klien, kepala_admin, db, dunia):
+    _, v, _ = await artikel_berute(klien, kepala_admin, db, dunia)
+    await atur(MODE, "block", entity_id=KSC)
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin,
+                         json=spk_celup(dunia, v, bahan="gb", entity_id=LAIN))
+    assert r.status_code == 200, r.text
+    assert r.json()["entity_id"] == LAIN and "chain_check" not in r.json()
+
+
+async def test_G2E_T3_U10_realisasi_pr_membawa_izin_dan_alasan(klien, kepala_admin, db, dunia, monkeypatch):
+    """Fixture: reservasi bahan PR → SPK diganti no-op — mongomock tidak mendukung array filters yang dipakai
+    `material_reservation_service.transfer_to_mko` (bukan bagian yang diuji; jalurnya di MongoDB asli tidak berubah)."""
+    from services import material_reservation_service as mres
+
+    async def _tanpa_reservasi(*_a, **_k):
+        return None
+    for fn in ("reserve_for_pr", "transfer_to_mko", "reserve_for_mko"):
+        monkeypatch.setattr(mres, fn, _tanpa_reservasi)
+    t, v = await artikel_baru(db, dunia)
+    rc = uid("rcp")
+    await db.process_recipes.insert_one({"id": rc, "name": "PFD Lurik G2E", "process_type": "pre_treatment",
+                                         "input_product_id": dunia["ga"], "input_stage": "grey",
+                                         "output_product_id": dunia["da"], "output_stage": "pfd", "waste_pct": 0,
+                                         "default_makloon_id": dunia["mkP"], "entity_id": KSC, "status": "active"})
+    body_rute = rute_celup(dunia)
+    body_rute["steps"][0]["recipe_id"] = rc        # realisasi otomatis tanpa Wizard butuh resep (DEC-07, aturan lama)
+    r = await klien.post(f"/api/product-templates/{t}/routes", headers=kepala_admin, json=body_rute)
+    assert r.status_code == 200, r.text
+    await atur(MODE, "block")
+    pr = uid("pr")
+    await db.purchase_requisitions.insert_one({"id": pr, "number": f"KSC/PR-{pr[-4:]}", "entity_id": KSC,
+                                               "warehouse_id": dunia["wh"], "status": "approved",
+                                               "items": [{"line_no": 1, "product_id": v, "quantity": 95,
+                                                          "unit": "yard", "fulfillment_mode": "makloon"},
+                                                         {"line_no": 2, "product_id": v, "quantity": 40,
+                                                          "unit": "yard", "fulfillment_mode": "makloon"}],
+                                               "created_at": now_iso()})
+    # Baris 1 — payload kosong = rencana rute (Pesanan Khusus memakai jalur yang sama): mengikuti rute.
+    r = await klien.post(f"/api/purchase-requisitions/{pr}/realize-makloon", headers=kepala_admin,
+                         json={"line_no": 1, "payload": {}})
+    assert r.status_code == 200, r.text
+    assert r.json()["makloon_order"]["chain_check"]["findings"] == []
+    # Baris 2 — Wizard dari PR dengan greige B: alasan dari payload, izin dari aktor (Admin).
+    body = spk_celup(dunia, v, bahan="gb", route_reason="greige lurik kosong")
+    r = await klien.post(f"/api/purchase-requisitions/{pr}/realize-makloon", headers=kepala_admin,
+                         json={"line_no": 2, "payload": {k: x for k, x in body.items() if k != "purpose"}})
+    assert r.status_code == 200, r.text
+    assert r.json()["makloon_order"]["chain_check"]["deviation"]["reason"] == "greige lurik kosong"
+

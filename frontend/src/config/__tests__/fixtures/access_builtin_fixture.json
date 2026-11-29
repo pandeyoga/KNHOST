@@ -332,7 +332,8 @@
     "claim_approve",
     "forward",
     "record_loss",
-    "approve_loss"
+    "approve_loss",
+    "deviate_route"
    ],
    "manager_home": [
     "view"
@@ -1011,7 +1012,8 @@
     "claim_approve",
     "forward",
     "record_loss",
-    "approve_loss"
+    "approve_loss",
+    "deviate_route"
    ],
    "manager_home": [
     "view"
@@ -1597,7 +1599,8 @@
     "claim_approve",
     "forward",
     "record_loss",
-    "approve_loss"
+    "approve_loss",
+    "deviate_route"
    ],
    "manager_home": [
     "view"

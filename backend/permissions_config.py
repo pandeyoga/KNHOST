@@ -1117,6 +1117,19 @@ for _role, _mods in A2_DEFAULT_PAIRS.items():
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
+# G2-E (MK-3, keputusan pemilik O11-3) — SPK makloon yang menyimpang dari rantai artikel (bahan di luar keluarga kain
+# dasar, tahap di luar rute terdaftar, data rantai belum lengkap) saat `makloon.rantai_artikel` = `block`: wajib alasan
+# DAN izin `makloon_order.deviate_route`. Penerima bawaan = pengawas yang hari ini memutus klaim makloon
+# (`makloon_order.claim_approve`): Admin dan Manajer (Finance ikut lewat K-FIN-01 di bawah). Instalasi lama menerima
+# pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+G2E_DEFAULT_PAIRS = {r: {"makloon_order": ("deviate_route",)} for r in ("admin", "manager")}
+for _role, _mods in G2E_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
 # K-FIN-01 (keputusan pemilik 17 Nov 2026 malam, kata-kata asli: "untuk sekarang finance juga memiliki akses yang sama
 # dengan manager dan jangan dipisah") — izin bawaan peran Finance = izin bawaan peran Manajer (SEMUA sumber daya & aksi),
 # ditambah izin bawaan Finance sendiri yang tidak dimiliki Manajer (keputusan pemilik sebelumnya: `gl_mapping.update`

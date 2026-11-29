@@ -92,8 +92,9 @@ async def create_order(payload: MakloonOrderCreate, request: Request) -> Dict[st
     # Ia pindah ke `services/makloon_order_service.assert_yield_reason()` supaya SEMUA
     # penulis mematuhinya (API, seed, migrasi, realisasi PR), bukan hanya yang lewat
     # HTTP. Router tinggal mencatat jejak auditnya setelah SPK lahir.
-    order = await create_makloon_order(data, entity_id=entity_id,
-                                       actor_name=actor.get("name", ""))
+    # G2-E (O11-3) — menyimpang dari rantai artikel (mode PT `block`) butuh izin khusus; dibaca dari izin aktor.
+    order = await create_makloon_order(data, entity_id=entity_id, actor_name=actor.get("name", ""),
+                                       can_deviate=await has_permission(actor, "makloon_order", "deviate_route"))
     for i, s in enumerate(data.get("steps") or [], start=1):
         if float(s.get("yield_factor") or 0) > 0:
             await audit(actor.get("name", ""), "makloon_yield_override", "makloon_order",

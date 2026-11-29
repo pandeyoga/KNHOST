@@ -707,6 +707,9 @@ ACTION_LABEL.update({"cash_holding.view": "Lihat titipan tunai (milik sendiri; s
 RESOURCE_LABEL["payment_report"] = "Lapor Bayar Pelanggan"
 ACTION_LABEL.update({"payment_report.create": "Laporkan pelanggan sudah bayar (CBD & DP) dan unggah bukti",
                      "payment_report.decide": "Terima atau tolak laporan bayar lalu catat uang masuk"})
+# G2-E (MK-3, O11-3) — SPK makloon menyimpang dari rantai artikel saat `makloon.rantai_artikel` = "block" (modul Pemasok &
+# Makloon, sumber daya `makloon_order`).
+ACTION_LABEL.update({"makloon_order.deviate_route": "Menyimpang dari rute artikel (alasan wajib)"})
 # CR-T3 — izin kredit (modul Pengawasan Tim Sales & Kredit): melihat, mengajukan, memutus.
 ACTION_LABEL.update({"credit_override.view": "Lihat izin kredit & pesanan yang ditolak gerbang kredit",
                      "credit_override.create": "Ajukan izin kredit",

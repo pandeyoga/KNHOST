@@ -197,6 +197,79 @@ async def periksa_rute(template: Dict[str, Any], target_pid: str, steps: List[Di
     return out
 
 
+async def rute_artikel(product: Dict[str, Any], entity_id: str) -> List[Dict[str, Any]]:
+    """Rute aktif yang berlaku untuk satu varian di PT: rute artikel + rute khusus varian itu (utama lebih dulu)."""
+    if not product or not product.get("template_id") or not entity_id:
+        return []
+    rows = await db.product_routes.find(
+        {"entity_id": entity_id, "template_id": product["template_id"], "status": "active",
+         "product_id": {"$in": ["", product.get("id", "")]}}, {"_id": 0}).to_list(200)
+    return sorted(rows, key=lambda r: (not r.get("is_primary"), not r.get("product_id"), r.get("created_at") or ""))
+
+
+def urutan_tahap(route: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [s for s in route.get("steps") or [] if s.get("kind") == "makloon"]
+
+
+def _ekor(rute: List[str], spk: List[str]) -> bool:
+    """SPK mengikuti rute bila urutan tahapnya = ekor urutan tahap rute (SPK boleh mulai dari tengah, mis. dari greige
+    atau PFD yang sudah di stok; selalu berakhir di barang artikel ini)."""
+    return bool(spk) and len(spk) <= len(rute) and rute[len(rute) - len(spk):] == spk
+
+
+def _teks_tahap(langkah: List[Dict[str, Any]]) -> str:
+    return " → ".join(s.get("stage_label") or s.get("stage_code") or s.get("process_type") or "?" for s in langkah)
+
+
+async def periksa_spk(steps: List[Dict[str, Any]], *, final_pid: str, entity_id: str,
+                      route_id: str = "") -> Dict[str, Any]:
+    """SPK makloon — identitas artikel (O11-1/O11-2) + ikut rute terdaftar (O11-3) + data belum lengkap (O11-4).
+
+    `steps` = langkah SPK yang sudah dibangun `create_makloon_order` (atau dinormalkan pratinjau): `seq`, `stage_code`,
+    `stage_label`, `input_product_id`, `output_product_id`, `makloon_id`, `makloon_name`. → `{findings, info, route,
+    artikel}`; `findings` = temuan data (`DATA`) dan penyimpangan (`MENYIMPANG`); `info` = keterangan (`INFO`)."""
+    pids = [final_pid] + [x for s in steps for x in (s.get("input_product_id"), s.get("output_product_id"))]
+    prods = await produk(pids)
+    final = prods.get(final_pid) or {}
+    tpl_id = final.get("template_id") or ""
+    tpl = (await _induk([tpl_id])).get(tpl_id) or {}
+    artikel = tpl.get("name") or label(final)
+    last_seq = int((steps[-1] if steps else {}).get("seq") or len(steps))
+    items = [(s.get("seq"), "bahan masuk", s.get("input_product_id")) for s in steps] + \
+        [(s.get("seq"), "hasil", s.get("output_product_id")) for s in steps[:-1]] + [(last_seq, "hasil", final_pid)]
+    findings: List[Dict[str, Any]] = []
+    info: List[Dict[str, Any]] = []
+    matched: Optional[Dict[str, Any]] = None
+    if tpl_id:
+        findings += await cek_keluarga(tpl_id, final, items, prods, artikel=artikel, ketat=True)
+        routes = await rute_artikel(final, entity_id)
+        if not routes:
+            findings.append(temuan("tanpa_rute", 0, f"{artikel} belum punya rute di PT ini — buat di Master Produk › "
+                                                    "Rute supaya SPK bisa diperiksa.", final_pid))
+        else:
+            spk_codes = [s.get("stage_code") or "" for s in steps]
+            cocok = [r for r in routes if _ekor([x.get("stage_code") or "" for x in urutan_tahap(r)], spk_codes)]
+            if not cocok:
+                daftar = "; ".join(f"{r.get('name')}: {_teks_tahap(urutan_tahap(r)) or 'tanpa langkah makloon'}"
+                                   for r in routes[:3])
+                findings.append(temuan("beda_rute", 0, f"Urutan tahap SPK ({_teks_tahap(steps)}) tidak sama dengan "
+                                                       f"rute terdaftar {artikel} ({daftar}).", final_pid))
+            else:
+                matched = next((r for r in cocok if route_id and r["id"] == route_id), None) or cocok[0]
+                rs = urutan_tahap(matched)
+                for s, r_s in zip(steps, rs[len(rs) - len(steps):]):
+                    if r_s.get("partner_id") and s.get("makloon_id") and r_s["partner_id"] != s["makloon_id"]:
+                        info.append(temuan("mitra_beda", s.get("seq"),
+                                           f"Langkah {s.get('seq')}: mitra {s.get('makloon_name') or s['makloon_id']}, "
+                                           f"rute menyebut {r_s.get('partner_name') or r_s['partner_id']}."))
+    else:
+        findings.append(temuan("tanpa_induk", last_seq, f"Hasil {label(final)} belum tertaut artikel (induk) — "
+                                                        "keluarga dan rutenya tidak bisa diperiksa.", final_pid))
+    return {"findings": findings, "info": info, "artikel": artikel,
+            "route": ({"id": matched["id"], "name": matched.get("name", ""), "is_primary": bool(matched.get("is_primary"))}
+                      if matched else None)}
+
+
 def ringkas(msgs: List[str], n: int = 3) -> str:
     head = " ".join(msgs[:n])
     return head + (f" (+{len(msgs) - n} temuan lain)" if len(msgs) > n else "")
