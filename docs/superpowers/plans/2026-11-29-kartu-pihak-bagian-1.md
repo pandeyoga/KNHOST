@@ -13,11 +13,11 @@ memanggil layanan sumber (`02` D1). Izin daftar ada di satu tabel per modul; izi
 bagian bersama `cardListParts.jsx` (di atas `usePagedList` dan `PreviewLines`). Barang di baris menjorok di bawah dokumen
 (`<td colSpan>`), sehingga muat di pop-up (±1.370 px) dan halaman CRM (±686 px).
 
-**Tech Stack:** React 18 + Tailwind, axios, Jest + RTL; FastAPI + Motor, pytest `backend/tests_mem` (mongomock 4.3.0 —
-`$facet`/`$group`/`$unwind` sudah dicoba).
+**Tech Stack:** React 18 + Tailwind, axios, Jest + RTL; FastAPI + Motor, pytest `backend/tests_mem` (mongomock 4.3.0: `$facet` ok).
 
 **Spec:** `docs/superpowers/specs/2026-11-29-kartu-pihak-design.md` Bagian 1 (§6–§8, §10, §11, §13 butir 2–9); pemilik "E:
-ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_piutang_hutang.md`, dicek di HEAD `8dd6557`.
+ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_piutang_hutang.md`, dicek di HEAD `8dd6557`
+(sesudahnya hanya commit dokumen s.d. `8ced36c`). Tambalan RK1 dari `…/08_gap_rencana_vs_prinsip.md` §7 sudah dimasukkan.
 
 **Putusan atas celah rancangan** (diulang di laporan §4):
 1. **Modul per pihak:** `services/party_card_lists.py` (pelanggan) dan `services/supplier_card_lists.py` — worktree sejajar.
@@ -32,6 +32,8 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 9. **GRN:** pagar daftar GRN (`resolve_work_scope` + `location_scope.narrow`) + PT kartu; barang = `target.product_name`;
    indeks tambahan `goods_receipts (partner_id, created_at)`.
 10. **> 20 barang:** server 20 + `items_more`; "+n barang lagi" membuka pratinjau (SJ: Jejak).
+11. **Nominal pesanan (gap 08 RK1-1, K-18):** `paid`/`outstanding` baris Pesanan hanya dengan `payment_plan.view`; total dan
+    harga barang tetap `order.view` (sama dengan daftar SO).
 
 | Daftar | "Terbuka" (`state=open`); `state=all` = semua status termasuk batal & draf |
 |---|---|
@@ -60,8 +62,8 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 
 ## Review Focus
 
-1. **Barang sama, harga beda dalam satu pesanan.** Harga SJ = `null` + "beberapa harga", tidak ditebak.
-   Uji: Tugas 1 `test_KP1_U9_harga_ganda_tidak_ditebak`.
+1. **Barang sama, harga beda dalam satu pesanan.** Harga SJ = `null` + "beberapa harga", tidak ditebak. Uji: Tugas 1
+   `test_KP1_U9_harga_ganda_tidak_ditebak`.
 2. **Kunci kelompok SJ.** `SJ-0001` di dua PT (Semua PT) → dua baris berlabel PT. SJ lama tanpa `shipment_no` → baris
    sendiri. Uji: Tugas 1 `test_KP1_U10_kunci_kelompok_sj`.
 3. **Hitung buta GRN bocor lewat kartu.** Tanpa `goods_receipt.review`: tidak ada `declared`, `read`, atau bacaan SJ; hanya
@@ -69,8 +71,8 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 4. **Ganti saringan/cari di halaman > 1; halaman di luar jangkauan.** Layar kembali ke halaman 1; `page=99` → `items: []`,
    `total` benar; `state` asing → 422. Uji: Tugas 3 `ganti Tampilkan/cari di halaman 3 → halaman 1`; Tugas 1
    `test_KP1_U12_halaman_di_luar_jangkauan`.
-5. **`sessionStorage` tidak tersedia** (jendela privat, situs diblokir). Bawaan tetap Semua, tanpa galat.
-   Uji: Tugas 3 `sessionStorage melempar → bawaan Semua`.
+5. **`sessionStorage` tidak tersedia** (jendela privat, situs diblokir). Bawaan tetap Semua, tanpa galat. Uji: Tugas 3
+   `sessionStorage melempar → bawaan Semua`.
 
 ## Urutan & kesejajaran
 
@@ -102,8 +104,9 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 | `shipments` | `order.view`, `wms.view` | id pesanan dari kueri `orders` yang sama |
 | `penalties` · `cases` | `penalty.view` · `finance_case.view` | `scope_value(ctx, entity_id or None)` · `resolve_scope_ids(ctx, entity_id)` |
 
-- **`orders`** — baris `{id, number, entity_id, created_at, sales_name, status, payment_status, grand_total, paid,
-  outstanding, is_open, items, items_more}` (nilai dari `customer_service._order_grand_total`/`_order_paid`); `items` ≤ 20
+- **`orders`** — jawaban + `{amount_visible}`; baris `{id, number, entity_id, created_at, sales_name, status, payment_status,
+  grand_total, paid, outstanding, is_open, items, items_more}` (nilai dari `customer_service._order_grand_total`/`_order_paid`;
+  `paid`/`outstanding` = `null` tanpa `payment_plan.view`, putusan 11); `items` ≤ 20
   `{product_id, product_name, sku, quantity, unit, price, discount_percent, discount_amount, subtotal, shipped_qty}`,
   `shipped_qty` dari satu agregasi `shipments` per halaman; `strip_cost_fields`; `q` lewat `build_search` (`number`,
   `items.sku`, `items.product_name`).
@@ -125,7 +128,8 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   - `U6_jumlah_kueri_tetap`: pembungkus `find`/`aggregate`/`count_documents` di kelas koleksi tiruan mencatat `self.name`;
     1 vs 200 pesanan → hitungan sama dan ≤ 4, `lines_for_orders` ≤ 1; 5.000 id → 200.
   - `U7_izin_sj`: `order.view` → harga ada, nilai null; `wms.view` → keduanya null; tanpa keduanya → 403; Tanpa Acuan
-    `{customer:[view], wms:[view]}` → 200; Manajer Kosong → 403. `U8_bagian`: `sections_allowed[1]=="pesanan_sj"`.
+    `{customer:[view], wms:[view]}` → 200; Manajer Kosong → 403. `U7b_izin_pesanan`: `order.view` saja → `paid`/`outstanding`
+    null, `grand_total` & harga ada; + `payment_plan.view` → terisi. `U8_bagian`: `sections_allowed[1]=="pesanan_sj"`.
   - `U11_denda_kasus_terbuka` (`issued`/`adjusted` vs `paid`/`waived`/`draft`; kasus terbuka vs selesai);
     `U9_harga_ganda_tidak_ditebak` (RF1); `U10_kunci_kelompok_sj` (RF2); `U12_halaman_di_luar_jangkauan` (RF4);
     `U13_indeks_shipments_order_id`.
@@ -166,13 +170,15 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 - [ ] **Step 1: Tulis uji gagal** `test_KP1_kartu_pemasok.py` (nama `test_KP1_…`):
   - `U20_tagihan`: posted bersisa / paid / cancelled / draft → 4 vs 1; `outstanding` benar; 25 barang → 20 + 5.
   - `U21_kontrabon_po_retur_terbuka` (tabel putusan); `U22_pembayaran` (12 pembayaran, 1 `voided` → `total` 11, terbaru dulu).
-  - `U23_penerimaan_pagar_lokasi` (akun berpagar tak melihat GRN gudang lain; ringkasan = `counted`); `U24_grn_hitung_buta`.
+  - `U23_penerimaan_pagar_lokasi` (`wms.location_scope_enforced` nyala; akun kategori `gudang` berpagar tak melihat GRN
+    gudang lain, akun keuangan melihat keduanya; ringkasan = `counted`); `U24_grn_hitung_buta`.
   - `U25_izin` (Tanpa Acuan `{supplier:[view], goods_receipt:[view]}` → `penerimaan` 200, `tagihan` 403; Manajer Kosong
-    403; `xyz` 404); `U26_360` (tanpa empat larik; `counts.tagihan==2`; `payables.outstanding` tetap 8.000.000; ada
-    `penerimaan`); `U27_pt_sesi`.
+    403; `xyz` 404); `U26_360` (tanpa empat larik; `counts.tagihan==2`; `payables.outstanding` = Σ sisa tagihan fixture;
+    admin memuat `penerimaan`); `U27_pt_sesi`.
 - [ ] **Step 2:** `cd backend && python -m pytest tests_mem/test_KP1_kartu_pemasok.py -n 0 -q` → FAIL.
 - [ ] **Step 3:** implementasi `terbuka_tagihan|kontrabon|po|retur|grn`, pembangun, router, `supplier_card`, indeks; U12/U13
-  membaca `card/tagihan|pembayaran`; catat `warehouse_ids_for` peran keuangan bawaan untuk laporan §5 (risiko 8).
+  membaca `card/tagihan|pembayaran`. Catat di laporan (gap 08 IZ-12): pagar lokasi hanya berlaku untuk kategori
+  `location_scope.SCOPED_CATEGORY` (`gudang`), jadi peran keuangan tidak dipagari; perilaku kartu ikut berubah saat W1.
 - [ ] **Step 4:** uji tugas + `test_MNT3_kartu_pintu.py`, `test_A3_nota_debit_kontrabon.py`,
   `test_review_s5_izin_kontrabon.py` → PASS.
 - [ ] **Step 5: Commit** `feat(kartu): daftar kartu pemasok berhalaman + Penerimaan (GRN); /360 hanya kepala & hitungan`.
@@ -223,14 +229,15 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   Semua PT); pagar `canOrders = can(perms,"order","view")` → `card/orders`, `canShip = canOrders || can(perms,"wms","view")`
   → `card/shipments`.
 - **Kolom** persis rancangan §6 E2. Pesanan (`customer-card-orders`, `tampilKey "pesanan"`): Nomor = `DocLink sales_order` +
-  Jejak, Status = `DocPill`, barang di `ItemRow` `customer-card-order-items-<id>`. SJ (`customer-card-shipments`,
+  Jejak, Status = `DocPill`, kolom Sisa hanya bila `raw.amount_visible`, barang di `ItemRow`
+  `customer-card-order-items-<id>`. SJ (`customer-card-shipments`,
   `tampilKey "sj"`): Nomor = teks + Jejak `shipment`, Pesanan = `DocLink`, label PT di Semua PT; Nilai tagihan hanya bila
   `raw.amount_visible`, Harga pesanan hanya bila `raw.price_visible`.
 - **Kosong:** "Belum ada pesanan." / "Belum ada surat jalan."; Terbuka: "Tidak ada … terbuka.".
 
 - [ ] **Step 1: Tulis uji gagal:** `Pesanan & Surat Jalan pertama dan aktif saat kartu dibuka`; `barang tampil tanpa klik;
   "+5 barang lagi" membuka pratinjau`; `Terbuka → state=open; halaman berikutnya → page=2`; `hanya wms.view: tanpa GET
-  /card/orders; SJ tanpa Harga pesanan & Nilai tagihan`; `order.view tanpa payment_plan.view: tanpa Nilai tagihan`;
+  /card/orders; SJ tanpa Harga pesanan & Nilai tagihan`; `order.view tanpa payment_plan.view: tanpa Sisa & Nilai tagihan`;
   `Riwayat Lain tanpa chip Pesanan`; `tabel dokumen ≤ 7 kolom, barang di td[colspan]` (halaman 686 px tanpa gulir
   mendatar); `galat satu blok tidak mengosongkan blok lain`.
 - [ ] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1PesananSj.test.js` → FAIL.
@@ -312,7 +319,7 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   `GET_IZIN` + `/customers/*/card/*` dan `/suppliers/*/card/*` sesuai tabel Tugas 1–2, `LABEL_C`/`LABEL_S`); `CODEBASE_MAP.md`;
   `memory/PRD.md`; entri teratas `SESSION_HANDOFF.md` + `memory/SESSION_HANDOFF.md`
 - Create: `docs/superpowers/plans/2026-11-29-kartu-pihak-bagian-1-hasil.md` (pola `2026-11-28-meja-gelombang-3-hasil.md`;
-  §4 = putusan 1–10 + temuan) dan folder `…-hasil/` (skrip tangkapan pola `tangkap_mg3.js`, tangkapan, log)
+  §4 = putusan 1–11 + temuan + ringkasan peta dampak Bagian 1) dan folder `…-hasil/` (skrip tangkapan pola `tangkap_mg3.js`, tangkapan, log)
 
 **Interfaces:** Consumes pohon akhir Tugas 1–6 (tabel izin daftar Tugas 1–2 = sumber cermin U15). Produces laporan hasil,
 pasangan `TERGATED_DI_KODE` beralamat pagar, dan cermin U15 yang terkunci.
