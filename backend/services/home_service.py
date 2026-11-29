@@ -76,7 +76,7 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
     cust_filter: Dict[str, Any] = {"assigned_sales_id": sales_id}
     if entity_id and entity_id != "all":
         cust_filter["entity_id"] = entity_id
-    customers = await db.customers.find(cust_filter, {"_id": 0}).to_list(2000)
+    customers = [c async for c in db.customers.find(cust_filter, {"_id": 0})]   # 08-DP-C5 (G2-B T1) — tanpa potong
     cust_rows: List[Dict[str, Any]] = []
     ent_scope = entity_id if entity_id and entity_id != "all" else None
     from services import credit_profile_service as _cps

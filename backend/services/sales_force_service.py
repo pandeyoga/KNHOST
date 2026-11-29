@@ -102,7 +102,8 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
     cust_filter: Dict[str, Any] = {"assigned_sales_id": sales_id}
     if entity_id and entity_id != "all":
         cust_filter["entity_id"] = entity_id
-    customers = await db.customers.find(cust_filter, {"_id": 0}).to_list(2000)
+    # 08-DP-C5 (G2-B T1, `02_STANDAR.md` §5 D4) — kursor tanpa batas (dulu 2.000 pelanggan / 8.000 pesanan, sisanya hilang).
+    customers = [c async for c in db.customers.find(cust_filter, {"_id": 0})]
     cust_ids = [c["id"] for c in customers]
 
     orders: List[Dict[str, Any]] = []
@@ -110,7 +111,7 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
         oq: Dict[str, Any] = {"customer_id": {"$in": cust_ids}}
         if entity_id and entity_id != "all":
             oq["entity_id"] = entity_id   # SO entitas lain dari pelanggan yang sama tidak ikut dihitung
-        orders = await db.sales_orders.find(oq, {"_id": 0}).to_list(8000)
+        orders = [o async for o in db.sales_orders.find(oq, {"_id": 0})]
     live_orders = [o for o in orders if o.get("status") not in DEAD_STATUSES]
     period_orders = [o for o in live_orders if _in_period(o.get("created_at"), period)]
 
@@ -595,13 +596,14 @@ async def _compute_commission_per_sku(
     cust_filter: Dict[str, Any] = {"assigned_sales_id": sales_id}
     if entity_id and entity_id != "all":
         cust_filter["entity_id"] = entity_id
-    customers = await db.customers.find(cust_filter, {"_id": 0, "id": 1}).to_list(2000)
+    # 08-DP-C5 (G2-B T1) — kursor tanpa batas (dulu 2.000 pelanggan / 8.000 pesanan per sales, sisanya hilang diam-diam).
+    customers = [c async for c in db.customers.find(cust_filter, {"_id": 0, "id": 1})]
     cust_id_set = {c["id"] for c in customers}
     # F-4c — sertakan order ber-`sales_team` (join/group sales) walau customer-nya tak di-assign ke sales ini.
     order_filter: Dict[str, Any] = {"$or": [{"customer_id": {"$in": list(cust_id_set)}}, {"sales_team.sales_id": sales_id}]}
     if entity_id and entity_id != "all":  # G3 D4-SALES-03 — basis komisi hanya SO entitas yang diminta
         order_filter["entity_id"] = entity_id
-    orders = await db.sales_orders.find(order_filter, {"_id": 0}).to_list(8000)
+    orders = [o async for o in db.sales_orders.find(order_filter, {"_id": 0})]
     live = [o for o in orders if _ikut_komisi(o)]   # BTP-5 — + pesanan mati yang uang mukanya sudah jadi titipan
 
     breakdown: Dict[tuple, Dict[str, Any]] = {}
