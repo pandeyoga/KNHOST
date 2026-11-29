@@ -725,6 +725,34 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
          "payment_term_code": 1, "parent_po_number": 1, "status": 1, "entity_id": 1}
     ).sort("payment_due_date", 1).to_list(200)
     hutang_rows = []
+    # G1-A (09-CC-05) — tagihan pemasok yang masih bersisa (SATU pembaca `vendor_bill_service.open_payables`): tagihan
+    # tanpa PO (kampanye, jasa makloon, voucher biaya masuk, nanti tagihan biaya) ikut, lewat / ≤ 7 hari jatuh tempo. PO
+    # yang sudah punya tagihan berhutang tidak tampil lagi sebagai PO (jatuh temponya milik tagihan).
+    from services.vendor_bill_service import PAYABLE_BILL_STATUSES, open_payables
+    po_bertagihan = set(await db.vendor_bills.distinct(
+        "po_id", {"po_id": {"$in": [p["id"] for p in pos]}, "status": {"$in": list(PAYABLE_BILL_STATUSES)}})) \
+        if pos else set()
+    pos = [p for p in pos if p["id"] not in po_bertagihan]
+    for it in await open_payables(dict(scope or {})):
+        due_s = it.get("due") or ""
+        if not due_s or due_s > horizon:
+            continue
+        b = it["bill"]
+        late = (today - datetime.fromisoformat(due_s).date()).days
+        hutang_rows.append(_row(
+            ref_type="vendor_bill", ref_id=b["id"], number=b.get("bill_number") or "—",
+            title=b.get("supplier_name") or "—",
+            subtitle=(f"lewat {late} hari" if late > 0 else ("jatuh tempo hari ini" if late == 0
+                      else f"{-late} hari lagi"))
+                     + (f" · PO {b['po_number']}" if b.get("po_number") else (" · tagihan" if b.get("po_id")
+                        else " · tagihan tanpa PO")),
+            value=it["fin"]["outstanding"], age_days=max(0, late),
+            at=due_s if late > 0 else "", age_kind="overdue" if late > 0 else "wait",
+            entity_id=b.get("entity_id", ""),
+            badge="lewat" if late > 0 else "segera",
+            action="Bayar", action_kind="open",
+            extra={"payment_due_date": due_s, "overdue": late > 0, "supplier_id": b.get("supplier_id", ""),
+                   "bill_id": b["id"]}))
     for p in pos:
         base = float(p.get("grand_total") or p.get("total_amount") or 0)
         sisa = float(p.get("outstanding") if p.get("outstanding") is not None
@@ -747,9 +775,11 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
             # MN-T3 — `supplier_id`: tombol "Bayar" membuka kartu pemasok (tagihan PO itu dibayar dari sana).
             extra={"payment_due_date": p["payment_due_date"], "overdue": late > 0,
                    "supplier_id": p.get("supplier_id", "")}))
+    hutang_rows.sort(key=lambda r: (r.get("payment_due_date") or "", r.get("number") or ""))
     queues.append(_queue(
         "hutang_jatuh_tempo", "Hutang supplier jatuh tempo",
-        "PO belum lunas yang sudah lewat / ≤7 hari menuju jatuh tempo bayar (termin kontrak/supplier).",
+        "Tagihan pemasok (dengan atau tanpa PO) dan PO yang belum ditagih, belum lunas, lewat / ≤7 hari menuju jatuh "
+        "tempo bayar.",
         hutang_rows, action_label="Bayar", owner="finance"))
 
     # 7 — KEB-PDPT: uang muka pesanan yang BELUM dikirim. Kebijakan: kas ini kewajiban
