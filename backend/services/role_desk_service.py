@@ -7,28 +7,15 @@ membuka satu layar tiap pagi dan melihat apa yang menunggu keputusannya.
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services.desk_queue_access import ME as QUEUE_PERMISSIONS  # noqa: F401 — G2-C2: tabel bersama (kunci "me")
 from services.work_desk_service import _queue, _row, _age_days, _so_extra
 
 ROLES = ("admin", "manager", "sales", "warehouse", "designer", "driver")
 #: PR-T4 — jenis meja dari KATEGORI KERJA peran (`role_registry.category_of`), bukan peran dasarnya.
 DESK_BY_CATEGORY = {"pengawas": "manager", "sales": "sales", "gudang": "warehouse", "desainer": "designer",
                     "sopir": "driver"}
-#: PR-T4 — izin lihat dokumen yang ditampilkan tiap antrean (salah satu cukup). Antrean yang izinnya tidak dipegang
-#: pelaku dilewati. "Giliran saya" selalu tampil (notifikasi yang ditujukan ke orangnya).
-QUEUE_PERMISSIONS = {
-    "so_acc": (("order", "view"),), "po_acc": (("purchase_order", "view"),),
-    "retur_acc": (("sales_return", "view"), ("purchase_return", "view")),
-    "harga_khusus": (("price_approval", "view"),),
-    "so_menunggu": (("order", "view"),), "so_konfirmasi": (("order", "view"),), "so_ditolak": (("order", "view"),),
-    "sampel_saya": (("order", "view"),),
-    "tugas_wms": (("wms", "view"),), "po_terima": (("purchase_order", "view"), ("goods_receipt", "view")),
-    "sampel_potong": (("wms", "view"),), "retur_terima_qc": (("sales_return", "view"), ("inspection", "view")),
-    "desain_saya": (("design_request", "view"),), "desain_bebas": (("design_request", "view"),),
-    "kiriman": (("logistics", "view"),),
-    # M30 (pemilik 16 Nov) — tugas gudang yang dieskalasi = kartu "Perlu keputusan" bagi pemegang izin putus gudang
-    # (menu "Eskalasi Gudang" terpisah dihapus).
-    "eskalasi_keputusan": (("wms", "approve"),),
-}
+#: PR-T4 — izin lihat dokumen yang ditampilkan tiap antrean (salah satu cukup) = `QUEUE_PERMISSIONS` (diimpor di atas).
+#: G2-C2 — tabelnya kini SATU untuk tiga meja (`services/desk_queue_access.py`); nama lama menunjuk ke baris Meja Saya.
 # Keputusan pemilik K-03 (26 Okt) — kolom nilai SO/PO di Meja Saya = grand total → diberi label tegas (sama dengan
 # Pusat Dokumen, Persetujuan Pembelian & PDF: "Total" = termasuk PPN, DPP = rincian).
 TOTAL_LABEL = "Total (termasuk PPN)"
@@ -336,10 +323,9 @@ def desk_of(actor: Dict[str, Any]) -> str:
 
 
 def _queue_allowed(q: Dict[str, Any], perms: Dict[str, List[str]]) -> bool:
-    need = QUEUE_PERMISSIONS.get(q.get("id") or "")
-    if not need:
-        return True
-    return any(act in (perms.get(res) or []) or "*" in (perms.get(res) or []) for res, act in need)
+    """G2-C2 — tabel bersama, gagal-TERTUTUP: antrean tanpa baris tabel tidak dikirim ("Giliran saya" = selalu)."""
+    from services.desk_queue_access import boleh_antrean
+    return boleh_antrean("me", str(q.get("id") or ""), perms)
 
 
 async def escalation_queue(scope, ids) -> Dict[str, Any]:

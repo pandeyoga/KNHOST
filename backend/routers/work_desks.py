@@ -65,6 +65,11 @@ async def _scope(request: Request, entity_id: Optional[str]):
     return ctx, scope, ids
 
 
+async def _perms(actor: Dict[str, Any]) -> Dict[str, List[str]]:
+    """Izin efektif pelaku (matriks) — G2-C2: dasar saringan antrean meja di server (`desk_queue_access`)."""
+    return (await permission_matrix()).get(actor.get("role") or "", {}) or {}
+
+
 async def _order_in_scope(request: Request, order_id: str) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
@@ -99,7 +104,7 @@ async def sales_admin_desk(request: Request, entity_id: str = Query("")) -> Dict
     """8 antrean kerja Admin Sales + jumlah, nilai, dan umur tertua per antrean."""
     actor = await require_permission(request, "order", "confirm")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.sales_admin_desk(actor, scope, ids)
+    return await desks.sales_admin_desk(actor, scope, ids, await _perms(actor))
 
 
 @router.get("/sales-orders/{order_id}/verification")
@@ -247,7 +252,7 @@ async def finance_desk(request: Request, entity_id: str = Query("")) -> Dict[str
     # finance — pagar dipindah ke `payment_variance.decide` (finance/manager/admin saja).
     actor = await require_permission(request, "payment_variance", "decide")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.finance_desk(actor, scope, ids)
+    return await desks.finance_desk(actor, scope, ids, await _perms(actor))
 
 
 # ═══════════════════════════════════════════════════════════════════════════

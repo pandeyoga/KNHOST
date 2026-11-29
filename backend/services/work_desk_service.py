@@ -207,7 +207,9 @@ async def _orders(scope: Dict[str, Any], statuses, *, verified: Optional[bool] =
 # MEJA ADMIN SALES
 # ═══════════════════════════════════════════════════════════════════════════
 async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
-                           entity_ids: List[str]) -> Dict[str, Any]:
+                           entity_ids: List[str], perms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`perms` (izin pelaku) — G2-C2 (12-IZ-02): antrean disaring di server menurut tabel `desk_queue_access`
+    (`None` = tanpa saringan, untuk pemanggil internal/uji lama)."""
     queues: List[Dict[str, Any]] = []
 
     # Trial 22 Okt (E8, keputusan pemilik) — SATU langkah Admin Sales: "Periksa & lepas ke gudang". Dulu tiga antrean
@@ -460,6 +462,9 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               extra=_so_extra(o), entity_id=o.get("entity_id", "")) for o in tolak],
         action_label="Lihat", value_label=TOTAL_LABEL))
 
+    if perms is not None:
+        from services import desk_queue_access as _dqa
+        queues = _dqa.saring("sales_admin", queues, perms)
     return {"desk": "sales_admin", "desk_label": "Meja Admin Sales",
             "generated_at": now_iso(), "entity_ids": entity_ids,
             "queues": queues,
@@ -472,7 +477,9 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 # MEJA FINANCE
 # ═══════════════════════════════════════════════════════════════════════════
 async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
-                       entity_ids: List[str]) -> Dict[str, Any]:
+                       entity_ids: List[str], perms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`perms` (izin pelaku) — G2-C2 (12-IZ-01/02): antrean disaring di server menurut tabel `desk_queue_access`;
+    angka ringkasan (`ap_overdue`, `advance_liability`) hanya bila antrean sumbernya terlihat. `None` = tanpa saringan."""
     queues: List[Dict[str, Any]] = []
 
     # 1 — siap terbitkan Faktur Pajak: pesanan layak pajak yang belum ber-faktur aktif
@@ -898,15 +905,20 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "uang yang nyangkut › Uang muka karyawan (PD) & LPJ). Ingatkan pemegangnya.",
         lpj_rows, action_label="Buka", owner="finance", value_label="Nominal"))
 
+    if perms is not None:
+        from services import desk_queue_access as _dqa
+        queues = _dqa.saring("finance", queues, perms)
+    terlihat = {q["id"] for q in queues}
+    totals: Dict[str, Any] = {"open_items": sum(q["count"] for q in queues)}
+    if "hutang_jatuh_tempo" in terlihat:
+        totals["ap_overdue"] = sum(1 for r in hutang_rows if r.get("overdue"))
+    if "uang_muka_belum_kirim" in terlihat:
+        totals["advance_liability"] = round(sum(r["value"] for r in um_rows if not r.get("revenue_recognized")), 2)
+        totals["advance_recognized_legacy"] = sum(1 for r in um_rows if r.get("revenue_recognized"))
     return {"desk": "finance", "desk_label": "Meja Keuangan",
             "generated_at": now_iso(), "entity_ids": entity_ids,
             "queues": queues,
-            "totals": {"open_items": sum(q["count"] for q in queues),
-                       "ap_overdue": sum(1 for r in hutang_rows if r.get("overdue")),
-                       "advance_liability": round(sum(r["value"] for r in um_rows
-                                                      if not r.get("revenue_recognized")), 2),
-                       "advance_recognized_legacy": sum(1 for r in um_rows
-                                                        if r.get("revenue_recognized"))},
+            "totals": totals,
             "not_my_desk": ["Membuat / mengonfirmasi pesanan",
                             "Keputusan pemenuhan (ambil dari PT lain · reorder)",
                             # MN-T1/PK-38 (K-17): Finance kini MELIHAT dan MEMBAYAR hutang (tagihan pemasok, kontrabon);
