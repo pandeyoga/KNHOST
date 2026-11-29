@@ -421,7 +421,31 @@ async def terima_setoran(dep_id: str, actor: Dict[str, Any], account_id: str) ->
             "receive_intent.status": "done", "receive_intent.done_at": now_iso(), "updated_at": now_iso()}))
     finally:
         await _saga.release("cash_deposits", dep_id, token)
+    await _buka_tahan_sesudah_setor(d, actor)
     return _bentuk_setoran(await _setoran(dep_id))
+
+
+async def _buka_tahan_sesudah_setor(dep: Dict[str, Any], actor: Dict[str, Any]) -> List[str]:
+    """G1-A (10-CC-01, keputusan M3) — sesudah setoran DITERIMA: pesanan yang dibayar kwitansi titipan setoran ini dan
+    sedang ditahan bayar diperiksa ulang (`ar_receipt_service.buka_tahan_bayar`: buka tahan bila bagian wajib kini
+    terbayar — titipan yang disetor penuh dihitung — lalu lepas otomatis bila Admin Sales sudah "Periksa & lepas").
+    Efek samping: galatnya dicatat, setoran tetap diterima. → id pesanan yang dilepas ke gudang."""
+    try:
+        hids = [a.get("holding_id") for a in dep.get("allocations") or [] if a.get("holding_id")]
+        rids = [h.get("receipt_id") async for h in db.cash_holdings.find({"id": {"$in": hids}},
+                                                                          {"_id": 0, "receipt_id": 1})
+                if h.get("receipt_id")]
+        oids: List[str] = []
+        async for rc in db.ar_receipts.find({"id": {"$in": rids}}, {"_id": 0, "allocations": 1}):
+            oids += [a.get("order_id") for a in rc.get("allocations") or [] if a.get("order_id")]
+        if not oids:
+            return []
+        from services import ar_receipt_service as _ars
+        return await _ars.buka_tahan_bayar(list(dict.fromkeys(oids)), actor or {},
+                                           f"setoran {dep.get('number') or dep.get('id')}")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[cash_holding] buka tahan sesudah setoran %s gagal: %s", dep.get("id"), exc)
+        return []
 
 
 async def ulang_jurnal_setoran(dep: Dict[str, Any]) -> None:

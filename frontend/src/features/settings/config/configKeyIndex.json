@@ -1526,6 +1526,10 @@
    "pembayaran-pelanggan",
    "syarat-bayar"
   ],
+  "finance.tunai_belum_disetor_dihitung": [
+   "pembayaran-pelanggan",
+   "syarat-bayar"
+  ],
   "pembayaran.sales_terima_tunai": [
    "pembayaran-pelanggan",
    "kwitansi"

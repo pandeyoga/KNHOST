@@ -134,12 +134,26 @@ E("finance.tahan_kirim_dasar_bayar", group="uang-masuk", section="syarat-bayar",
   scopes=G, permission=("cash", "configure"), requires_reason=True,
   label="Bayar-dulu boleh dikirim setelah pembayaran",
   help="'Tercatat' = cukup ada kwitansi. 'Terverifikasi' = kwitansi harus sudah cocok dengan mutasi bank. "
-       "Kwitansi tunai yang masuk rekening kas selalu dihitung.",
+       "Kwitansi tunai yang masuk rekening kas selalu dihitung; tunai yang masih di tangan sales tidak.",
   impact="'Terverifikasi' menahan barang sampai mutasi bank dicocokkan.",
   example="Terverifikasi · CBD dibayar, mutasi belum cocok → tertahan",
   # Dibaca `_basis` (dipanggil `evaluate` untuk tiap pesanan yang ditahan termin bayar-dulu).
   consumers=("services/dispatch_payment_gate.py:_basis",), risk="high",
-  related=("finance.dispatch_payment_gate",))
+  related=("finance.dispatch_payment_gate", "finance.tunai_belum_disetor_dihitung"))
+
+# G1-A (10-CC-01) — tunai yang dicatat sales sebagai titipan (PM-T4) dan belum disetor penuh. Bawaan `False` menyimpang
+# dari "bawaan = perilaku hari ini" (`02` §2.1) karena keputusan pemilik M3 (29 Nov, "Kamis"): tunai yang belum disetor
+# tidak membuka tahan CBD/DP. Pada dasar `terverifikasi` tunai itu tidak pernah dihitung (bukan uang terverifikasi); kunci
+# ini hanya membuka pilihan untuk PT berdasar `tercatat`. Diubah pemegang `cash.configure` seperti kunci PM-T3/PM-T4.
+E("finance.tunai_belum_disetor_dihitung", group="uang-masuk", section="syarat-bayar", type="bool", default=False,
+  scopes=G, permission=("cash", "configure"), requires_reason=True,
+  label="Tunai belum disetor dihitung sudah dibayar",
+  help="Hanya untuk dasar 'Tercatat'. Ya = tunai yang masih di tangan sales ikut melepas pesanan bayar-dulu; "
+       "Tidak = barang menunggu setorannya diterima kasir atau Finance.",
+  impact="'Ya' melepas barang CBD/DP sebelum uangnya sampai di kasir.",
+  example="Tidak · sales terima tunai Senin, setor Kamis → barang dilepas Kamis",
+  consumers=("services/dispatch_payment_gate.py:_tunai_dihitung",), risk="high",
+  related=("finance.tahan_kirim_dasar_bayar", "pembayaran.sales_terima_tunai"))
 
 # ── PM-T4 — tunai yang diterima sales dicatat sebagai titipan sampai disetor (K-36) ───────────────────────────────
 # Awalan `pembayaran.` menyimpang dari `02` §2.1 (domain yang ada `payment`) karena K-36 menyebut nama kunci ini.

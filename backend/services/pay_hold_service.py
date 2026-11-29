@@ -262,6 +262,8 @@ async def perpanjang_sesudah_putusan(order_id: str, actor: Optional[Dict[str, An
 
 #: LB-T5 — nasib pesanan tertahan yang batas bayarnya lewat (tanpa laporan bayar menunggu), lihat `nasib_lewat_batas`.
 NASIB_KEDALUWARSA, NASIB_BUKA, NASIB_CEK_BANK = "kedaluwarsa", "buka", "cek_bank"
+#: G1-A (10-CC-01) — uang tercatat sudah cukup, tetapi sebagian masih tunai di tangan sales (titipan belum disetor).
+NASIB_TUNGGU_SETOR = "tunggu_setor"
 
 
 async def nasib_lewat_batas(order: Dict[str, Any]) -> str:
@@ -272,11 +274,17 @@ async def nasib_lewat_batas(order: Dict[str, Any]) -> str:
     * `buka` — gerbang tidak lagi menahan (uang cukup, pengecualian berizin, gerbang dimatikan untuk PT) → tahan basi
       dibuka (`clear_if_paid`), pesanan TIDAK dikedaluwarsakan;
     * `cek_bank` — dasar `terverifikasi` dan uang tercatat sudah cukup, hanya belum cocok mutasi bank: yang terlambat
-      pengecekan Finance, bukan pelanggan (§7-2) → tidak dikedaluwarsakan, Finance diberi tahu."""
+      pengecekan Finance, bukan pelanggan (§7-2) → tidak dikedaluwarsakan, Finance diberi tahu;
+    * `tunggu_setor` (G1-A, 10-CC-01) — uang tercatat sudah cukup dan kekurangannya tertutup tunai titipan yang belum
+      disetor: pelanggan sudah membayar ke sales, yang terlambat setorannya → tidak dikedaluwarsakan, diberi tahu."""
     st = await _status_gerbang(order)
     if not (st and st["applies"] and st["blocked"]):
         return NASIB_BUKA
     from services.dispatch_payment_gate import EPS
+    titipan = float(st.get("paid_titipan_pending") or 0)
+    if titipan > EPS and st["required"] - st["paid_recorded"] <= EPS \
+            and st["required"] - (st["paid"] + titipan) <= EPS:
+        return NASIB_TUNGGU_SETOR
     if st["basis"] == "terverifikasi" and st["required"] - st["paid_recorded"] <= EPS:
         return NASIB_CEK_BANK
     return NASIB_KEDALUWARSA
