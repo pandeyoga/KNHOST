@@ -4,6 +4,8 @@ Riset saja (kode tidak diubah), terhadap cabang `claude/nifty-carson-jjx3c8` di 
 
 | Berkas | Permintaan pemilik |
 |---|---|
+| `00_RINGKASAN_GAP.md` | **Mulai di sini** — ringkasan gabungan semua analisis: cacat berjalan, gap rencana, urutan paket |
+|---|---|
 | `01_kartu_piutang_hutang.md` | Kartu piutang/hutang: barang langsung tampil di daftar SO & SJ pada pop-up awal; riwayat transaksi lama ikut; pop-up boleh besar |
 | `02_showroom_kas_lokasi.md` | Kas kecil & beli tunai per lokasi outlet/showroom (Soreang = gudang + showroom; satu di Jakarta) |
 | `03_komisi_final.md` | Aturan komisi final (tabel margin sales dalam, komisi dasar & tambahan omzet, insentif/denda bulanan, trip tahunan, tarif khusus per toko) dipetakan ke sistem komisi KA yang ada |
