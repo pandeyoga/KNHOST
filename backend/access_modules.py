@@ -672,6 +672,8 @@ ACTION_LABEL = {
     "system_tools.configure": "Jalankan & kembalikan pembersihan, lepas kunci proses",
     "rfid_device.configure": "Daftarkan & atur perangkat", "ai.manage": "Lihat pemakaian & atur aturan asisten",
     "ai.configure": "Pengaturan teknis asisten & buka riwayat pengguna lain",
+    # G2-F (O10-2) — MD/Admin Gudang mencatat progres mitra & janji kirim baru (memperbarui perkiraan tiba).
+    "makloon_order.update": "Catat progres & janji kirim mitra",
 }
 # PK-45 — pesanan tanpa PPN (modul Pesanan Penjualan). CR-T1 — label `manage_credit` dicabut bersama izinnya.
 ACTION_LABEL.update({"tax_override": "Buat pesanan tanpa PPN"})

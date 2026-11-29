@@ -283,3 +283,83 @@ async def test_G2F_T1_U3_eta_akan_datang_dari_tenggat_dan_janji(klien, kepala_ad
                                        {"$set": {"steps.$.promised_date": "2026-12-28"}})
     row = (await akan_datang(d, o["id"]))[0]
     assert (row["eta"], row["eta_basis"]) == ("2026-12-28", "janji_mitra"), row
+
+
+# ═══ Task 2 — catat progres mitra (izin `makloon_order.update`) ═══════════════════════════════════════════════════════
+
+def url_progres(mko, seq):
+    return f"/api/makloon-wip/{mko}/steps/{seq}/progress"
+
+
+async def spk_di_mitra(klien, h, d, qty=1000):
+    o = await buat_spk(klien, h, d, material=d["y"], qty=qty, steps=tiga_langkah(d))
+    return await kirim(klien, h, d, o["id"], 1)
+
+
+async def test_G2F_T2_U1_peran_tanpa_acuan_mencatat_progres_dan_janji(klien, kepala_admin, db, rantai, akun, sesi,
+                                                                     peran_tanpa_acuan):
+    """MD/Admin Gudang (O10-2) — peran kustom Tanpa Acuan berizin `makloon_order.view` + `update` mencatat "60 %, 1.200 kg
+    sudah ditenun, janji kirim hari ini + 4". Langkah menyimpan catatan (pelaku, persen, qty, janji) + ringkasannya; Riwayat
+    SPK memuat kalimatnya; ETA akan datang mengikuti janji: +4 + 3 + 7 = +14 (dasar janji mitra)."""
+    d = rantai
+    o = await spk_di_mitra(klien, kepala_admin, d)
+    rid = await peran_tanpa_acuan({"makloon_order": ["view", "update"]}, label="Pencatat Progres G2F")
+    u = await akun(rid)
+    h = await sesi(u)
+    janji = tambah_hari(hari_ini(), 4)
+    r = await klien.post(url_progres(o["id"], 1), headers=h, json={
+        "progress_pct": 60, "qty_done": 1200, "promised_date": janji, "note": "Mesin tenun kedua menyusul"})
+    assert r.status_code == 200, r.text
+    s1 = langkah_ke(r.json(), 1)
+    assert (s1["progress_pct"], s1["promised_date"]) == (60, janji)
+    (cat,) = s1["progress_notes"]
+    assert (cat["pct"], cat["qty_done"], cat["promised_date"], cat["by"], cat["note"]) == (
+        60, 1200.0, janji, u["name"], "Mesin tenun kedua menyusul"), cat
+    assert cat["by_id"] == u["id"] and cat["at"] and s1["progress_at"] == cat["at"]
+    simpan = await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0})
+    ev = [t for t in simpan["timeline"] if t.get("event") == "progress"]
+    assert len(ev) == 1 and "progres 60%" in ev[0]["note"] and "janji kirim" in ev[0]["note"], ev
+    assert u["name"] in ev[0]["note"] and "Mesin tenun kedua menyusul" in ev[0]["note"]
+    row = (await akan_datang(d, o["id"]))[0]
+    assert (row["eta"], row["eta_basis"]) == (tambah_hari(hari_ini(), 14), "janji_mitra"), row
+    # catatan kedua: hanya persen → janji tetap yang lama, dua catatan tersimpan berurutan
+    r = await klien.post(url_progres(o["id"], 1), headers=h, json={"progress_pct": 80, "note": ""})
+    assert r.status_code == 200, r.text
+    s1 = langkah_ke(r.json(), 1)
+    assert (s1["progress_pct"], s1["promised_date"], len(s1["progress_notes"])) == (80, janji, 2)
+
+
+async def test_G2F_T2_U2_tanpa_izin_ditolak(klien, kepala_admin, db, rantai, akun, sesi, peran_tanpa_acuan,
+                                            peran_manajer_kosong, peran_sopir):
+    """Manajer Kosong (acuan Manajer, semua modul "Tidak ada") → 403; Tanpa Acuan `makloon_order.view` saja → 403 dengan
+    kalimat manusia (tanpa kode izin); Sopir → 403. Langkah tidak berubah."""
+    d = rantai
+    o = await spk_di_mitra(klien, kepala_admin, d, qty=200)
+    hanya_lihat = await peran_tanpa_acuan({"makloon_order": ["view"]}, label="Lihat Makloon G2F")
+    for peran in (await peran_manajer_kosong(), hanya_lihat, peran_sopir):
+        h = await sesi(await akun(peran))
+        r = await klien.post(url_progres(o["id"], 1), headers=h, json={"progress_pct": 10, "note": "uji"})
+        assert r.status_code == 403, (peran, r.text)
+        assert "makloon_order" not in r.json()["detail"], r.text
+    s1 = langkah_ke(await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0}), 1)
+    assert not s1.get("progress_notes")
+
+
+async def test_G2F_T2_U3_validasi(klien, kepala_admin, db, rantai):
+    """Langkah belum dikirim → 409 (progres hanya untuk kain yang sedang di mitra); persen 120 → 422; janji kirim
+    sebelum tanggal kirim → 400; tanpa isian apa pun → 400; SPK tidak ada → 404."""
+    d = rantai
+    o = await spk_di_mitra(klien, kepala_admin, d, qty=300)
+    r = await klien.post(url_progres(o["id"], 2), headers=kepala_admin, json={"progress_pct": 10})
+    assert r.status_code == 409 and "langkah 2" in r.json()["detail"].lower(), r.text
+    r = await klien.post(url_progres(o["id"], 1), headers=kepala_admin, json={"progress_pct": 120})
+    assert r.status_code == 422, r.text
+    r = await klien.post(url_progres(o["id"], 1), headers=kepala_admin,
+                         json={"promised_date": tambah_hari(hari_ini(), -1)})
+    assert r.status_code == 400 and "janji kirim" in r.json()["detail"].lower(), r.text
+    r = await klien.post(url_progres(o["id"], 1), headers=kepala_admin, json={"note": "  "})
+    assert r.status_code == 400, r.text
+    r = await klien.post(url_progres("mko_tidak_ada", 1), headers=kepala_admin, json={"progress_pct": 5})
+    assert r.status_code == 404, r.text
+    s1 = langkah_ke(await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0}), 1)
+    assert not s1.get("progress_notes")

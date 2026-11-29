@@ -57,3 +57,88 @@ async def pasang_tenggat(step: Dict[str, Any]) -> None:
     from services import makloon_order_service as _mos
     contracts, partners = await _mos.lead_time_maps([{"steps": [step]}])
     step.update(tenggat_untuk(step, contracts, partners, step.get("issued_at") or ""))
+
+
+# ─── Catatan progres mitra (N10-06, O10-2) ──────────────────────────────────────────────────────────────────────────
+
+PESAN_PROGRES_KOSONG = ("Isi paling sedikit satu: persen selesai, jumlah yang sudah selesai, janji kirim baru, atau "
+                        "catatan.")
+
+
+def angka(v: Any) -> str:
+    """1200.0 → "1.200"; 12.5 → "12,5" (teks pesan untuk pengguna)."""
+    s = f"{float(v or 0):,.2f}".rstrip("0").rstrip(".")
+    return s.replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+async def catat_progres(mko_id: str, seq: int, data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Catat progres mitra untuk langkah yang kainnya sedang di mitra (`issued`): persen selesai, jumlah selesai (satuan
+    hasil), janji kirim baru (memperbarui perkiraan tiba), catatan. Tanpa jurnal dan tanpa mengubah stok.
+
+    Tulisan bersyarat: langkah masih `issued`, SPK tidak batal, dan tidak sedang dikunci proses lain (`saga_lock`) —
+    progres tidak boleh menimpa penerimaan yang sedang berjalan. Satu catatan = satu baris `progress_notes` + satu baris
+    Riwayat SPK (`timeline`)."""
+    from fastapi import HTTPException
+    from core_utils import new_id, now_iso
+    from services.book_date import tanggal_buku, tanggal_panjang
+    order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "timeline": 0})
+    if not order:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    step = next((s for s in order.get("steps") or [] if int(s.get("seq") or 0) == int(seq)), None)
+    if not step:
+        raise HTTPException(status_code=404, detail=f"Langkah {seq} tidak ada di {order.get('mko_number') or 'SPK ini'}.")
+    if order.get("status") == "cancelled" or step.get("status") != "issued":
+        raise HTTPException(status_code=409, detail=(
+            f"Langkah {seq} tidak sedang dikerjakan mitra (kain belum dikirim, sudah diterima, atau SPK dibatalkan) — "
+            "progres hanya dicatat untuk kain yang sedang di mitra."))
+    pct = data.get("progress_pct")
+    qty = data.get("qty_done")
+    note = str(data.get("note") or "").strip()
+    janji = str(data.get("promised_date") or "").strip()
+    if pct is None and qty is None and not janji and not note:
+        raise HTTPException(status_code=400, detail=PESAN_PROGRES_KOSONG)
+    if janji:
+        try:
+            janji = tanggal_buku(janji)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Janji kirim harus berupa tanggal (contoh 2026-12-12).")
+        kirim = tanggal_buku(step["issued_at"]) if step.get("issued_at") else ""
+        if kirim and janji < kirim:
+            raise HTTPException(status_code=400, detail=(
+                f"Janji kirim tidak boleh sebelum tanggal bahan dikirim ({tanggal_panjang(kirim)})."))
+    at = now_iso()
+    name = actor.get("name") or ""
+    pct_v: Any = None
+    if pct is not None:
+        pct_v = round(float(pct), 1)
+        pct_v = int(pct_v) if float(pct_v).is_integer() else pct_v
+    cat = {"id": new_id("mkp"), "at": at, "by": name, "by_id": actor.get("id") or "", "pct": pct_v,
+           "qty_done": (round(float(qty), 3) if qty is not None else None), "promised_date": janji, "note": note}
+    bagian: List[str] = []
+    if pct_v is not None:
+        bagian.append(f"progres {angka(pct_v)}%")
+    if cat["qty_done"] is not None:
+        bagian.append(" ".join(x for x in (angka(cat["qty_done"]), step.get("output_unit") or "", "selesai") if x))
+    if janji:
+        lama = step.get("promised_date") or step.get("due_date") or ""
+        asal = "janji" if step.get("promised_date") else "tenggat"
+        bagian.append(f"janji kirim {tanggal_panjang(janji)}"
+                      + (f" (sebelumnya {asal} {tanggal_panjang(lama)})" if lama and lama != janji else ""))
+    teks = (f"Langkah {seq} ({step.get('stage_label') or step.get('process_type') or 'proses'}) · "
+            f"{step.get('makloon_name') or 'mitra'}: " + (" · ".join(bagian) or "catatan") + f" oleh {name}"
+            + (f" — {note}" if note else ""))
+    ringkas: Dict[str, Any] = {"steps.$.progress_at": at, "updated_at": at}
+    if pct_v is not None:
+        ringkas["steps.$.progress_pct"] = pct_v
+    if cat["qty_done"] is not None:
+        ringkas["steps.$.progress_qty_done"] = cat["qty_done"]
+    if janji:
+        ringkas["steps.$.promised_date"] = janji
+    res = await db.makloon_orders.update_one(
+        {"id": mko_id, "status": {"$ne": "cancelled"}, "saga_lock": {"$exists": False},
+         "steps": {"$elemMatch": {"seq": step["seq"], "status": "issued"}}},
+        {"$set": ringkas,
+         "$push": {"steps.$.progress_notes": cat, "timeline": {"at": at, "event": "progress", "note": teks}}})
+    if not res.modified_count:
+        raise HTTPException(status_code=409, detail="SPK berubah bersamaan (sedang diterima atau dikirim) — muat ulang.")
+    return {"catatan": cat, "teks": teks}
