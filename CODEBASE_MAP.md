@@ -425,6 +425,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `data_scope.py` | 113 | PR-T4 — CAKUPAN DATA per peran: dokumen ber-pemilik siapa yang terlihat dan bisa diubah (di dalam PT yang bole |
 | `delivery_service.py` | 288 | delivery_service.py — Pengiriman dokumen via WhatsApp (mode simulasi default) + |
 | `demo_seed_service.py` | 97 | Demo Seed Service |
+| `desk_queue_access.py` | 190 | G2-C2 (12-IZ-01/02, M43 b) — SATU tabel antrean meja → izin (Meja Keuangan, Admin Sales, Meja Saya): saringan server gagal-tertutup + `izin` tiap antrean; `pintu(meja)` = pintu meja yang dibaca router, `access_modules.VIEW_ACTION_REQUIREMENTS`, `role_registry.HOME_CHOICES`. |
 | `design_gallery_service.py` | 721 | HRD H5 services — Design Gallery (motif kain) + upload gambar (storage lokal). |
 | `design_ownership_service.py` | 267 | UAT 24 Okt (P1 + P6) — KEPEMILIKAN DESAIN & rantai desain → SKU. |
 | `design_request_service.py` | 903 | FASE D — **PERMINTAAN DESAIN** (`<ENT>/DSR-#####`) + rapor desainer. |

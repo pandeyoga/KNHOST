@@ -100,13 +100,13 @@ dibersihkan), M7 (konteks: izin per aksi — tidak dikerjakan di sini).
 `boleh_antrean(meja, qid, perms) -> bool` (gagal-tertutup; `[]` = selalu); `saring(meja, queues, perms) -> queues` (+ `izin`);
 `pintu(meja) -> List[Tuple[str,str]]`. `finance_desk(actor, scope, ids, perms=None)`, `sales_admin_desk(…, perms=None)`.
 
-- [ ] Uji merah: peran kustom Tanpa Acuan `tax_invoice.create` + `payment_variance.decide` → `/finance/desk` hanya antrean
+- [x] Uji merah: peran kustom Tanpa Acuan `tax_invoice.create` + `payment_variance.decide` → `/finance/desk` hanya antrean
   berizin (tidak ada `uang_masuk`, `retur_putus_nilai`, `opname_kas_jatuh_tempo`, `lpj…`); `totals` tanpa `ap_overdue`/
   `advance_liability`; Admin Sales kustom `order.confirm` tanpa `sales_return.view` → tidak ada `retur`; setiap id antrean
   yang dibangun ada di tabel; peran bawaan finance/manager/admin/sales_admin: himpunan antrean sama dengan sebelum.
-- [ ] Implementasi tabel + saringan di akhir pembangun meja; `izin` per antrean; totals bersyarat.
-- [ ] Meja Saya memakai tabel bersama (`"me"`), `giliran_saya` = selalu.
-- [ ] Hijau + `test_G1C_T1/T5/T6` tetap hijau. Commit.
+- [x] Implementasi tabel + saringan di akhir pembangun meja; `izin` per antrean; totals bersyarat.
+- [x] Meja Saya memakai tabel bersama (`"me"`), `giliran_saya` = selalu.
+- [x] Hijau + `test_G1C_T1/T5/T6` tetap hijau. Commit.
 
 ## Task 2: Pintu meja dari tabel (IZ-01, M43 b)
 
@@ -114,22 +114,22 @@ dibersihkan), M7 (konteks: izin per aksi — tidak dikerjakan di sini).
 pemilik baris tunai/CBD), `frontend/src/config/roles.js`, `frontend/src/features/finance/FinanceDesk.jsx`,
 `backend/tests_mem/test_G2C2_T2_pintu_meja.py`, `frontend/src/features/__tests__/mejaG2C2Pintu.test.js`.
 
-- [ ] Uji merah: Tanpa Acuan `tax_invoice.create` saja → `GET /finance/desk` 200 dengan `siap_faktur_pajak`; `/auth/me`
+- [x] Uji merah: Tanpa Acuan `tax_invoice.create` saja → `GET /finance/desk` 200 dengan `siap_faktur_pajak`; `/auth/me`
   `view_actions["finance-desk"]` memuat pasangan itu; menu peran memuat `finance-desk`; `home_allowed("finance-desk")` benar;
   tanpa satu pun izin antrean → 403 pesan manusia. Sales bawaan → 200 hanya antrean kwitansi/LPJ, baris tunai/CBD hanya
   pesanan miliknya. Jest: `pakaiDesk` dari `view_actions`; antrean ber-`izin` server dipercaya (tanpa `queueIzin`).
-- [ ] Implementasi. Hijau. Commit.
+- [x] Implementasi. Hijau. Commit.
 
 ## Task 3: "Boleh putus / boleh pratinjau" per baris (IZ-04, IZ-06)
 
 **Files:** `services/role_desk_service.py`, `frontend/src/features/desks/{roleDeskActions.js,deskPanels.js}`,
 `backend/tests_mem/test_G2C2_T3_baris_boleh.py`, `frontend/src/features/__tests__/mejaG2C2Baris.test.js`.
 
-- [ ] Uji merah: `po_acc`/`retur_acc`/`harga_khusus`/`so_acc` membawa `can_decide` dari pemeriksa Pusat Persetujuan
+- [x] Uji merah: `po_acc`/`retur_acc`/`harga_khusus`/`so_acc` membawa `can_decide` dari pemeriksa Pusat Persetujuan
   (`approval_policy_service.can_decide`, jenjang PO `_po_policy_level`); pemegang `purchase_order.approve` di luar baris
   jenjang → `can_decide=false`; baris SO/permintaan desain bukan milik pelaku bercakupan terbatas → `can_preview=false`.
   Jest: `can_decide=false` → tidak ada dialog putus; `can_preview=false` → panel umum (tanpa panggilan pratinjau).
-- [ ] Implementasi (tanpa impor baru di `roleDeskActions.js`). Hijau + `mejaG3SapuanPagar` hijau. Commit.
+- [x] Implementasi (tanpa impor baru di `roleDeskActions.js`). Hijau + `mejaG3SapuanPagar` hijau. Commit.
 
 ## Task 4: "Buka layar penuh" hanya ke layar yang bisa dibuka (DP-03, M43 c)
 
@@ -137,51 +137,51 @@ pemilik baris tunai/CBD), `frontend/src/config/roles.js`, `frontend/src/features
 `features/finance/FinanceDesk.jsx`, `features/desks/RoleDesk.jsx`, `features/documents/preview/DocPreviewModal.jsx`,
 `frontend/src/features/__tests__/mejaG2C2BukaPenuh.test.js`.
 
-- [ ] Uji merah: di dalam `AppNavProvider` peran yang tidak bisa membuka layar tujuan → tombol tidak ada; yang bisa → ada;
+- [x] Uji merah: di dalam `AppNavProvider` peran yang tidak bisa membuka layar tujuan → tombol tidak ada; yang bisa → ada;
   di luar penyedia perilaku lama. Implementasi (`canOpenFull`). Hijau. Commit.
 
 ## Task 5: SW-01 semua peran bawaan tersapu
 
 **Files:** `scripts/sapuan_peran_lib.py` (baru), `scripts/audit_sales_roles_ux.py`, `backend/tests_mem/test_G2C2_T5_sapuan_akun.py`.
 
-- [ ] Uji merah: `rencana_akun(peran_bawaan, akun_seed)` memuat 13 peran matriks; peran tanpa akun seed → ditandai
+- [x] Uji merah: `rencana_akun(peran_bawaan, akun_seed)` memuat 13 peran matriks; peran tanpa akun seed → ditandai
   "akun sementara" (M47); peran tak dikenal di `AKUN` lama tidak hilang. Implementasi: `AKUN` diturunkan dari
   `DEFAULT_PERMISSIONS` + akun seed (`GET /api/users`), akun sementara via `POST /api/users` di dalam `run_with_restore`,
   gagal → merah. Hijau. Commit.
 
 ## Task 6: SW-02 menu dari server
 
-- [ ] Uji merah: `menu_dari_server(...)` meniru `roleCanSee` + `accessBlocks` (hidden_views, view_resources, view_actions)
+- [x] Uji merah: `menu_dari_server(...)` meniru `roleCanSee` + `accessBlocks` (hidden_views, view_resources, view_actions)
   + menu modul peran kustom; Sales bawaan dengan `view_actions` meja → `finance-desk` tidak terlihat; peran kustom Tanpa
   Acuan berizin `tax_invoice.create` → `finance-desk` terlihat. Implementasi + pengemudi memakai `/auth/me` & `/api/roles`.
   Hijau. Commit.
 
 ## Task 7: SW-03 pagar sebagai data per izin + pemeriksa baris usang
 
-- [ ] Uji merah: baris maaf `{pagar, alamat, cari, alasan}`; maaf hanya bila peran TIDAK memegang semua `pagar`; baris
+- [x] Uji merah: baris maaf `{pagar, alamat, cari, alasan}`; maaf hanya bila peran TIDAK memegang semua `pagar`; baris
   yang `alamat`-nya hilang atau tidak lagi memuat `cari` → usang (merah); baris `purchasing` beralasan nama peran diganti
   pagar izin nyata; `--periksa-pagar` (statis) dijalankan dan hasilnya dicatat. Hijau. Commit.
 
 ## Task 8: SW-04 path berparameter + SW-05 penutupan transitif
 
-- [ ] Uji merah: `closure` transitif penuh dengan daftar infrastruktur dikecualikan (rantai `RoleDesk → … → bodies/*`
+- [x] Uji merah: `closure` transitif penuh dengan daftar infrastruktur dikecualikan (rantai `RoleDesk → … → bodies/*`
   tercakup); `isi_contoh(templat, contoh)` mengganti `*` dengan id contoh dari jawaban daftar peran itu sendiri; path
   tanpa contoh dilaporkan "tak teruji", bukan hijau. Hitung statis per layar sebelum/sesudah dicatat. Hijau. Commit.
 
 ## Task 9: SW-06 uji jest berbasis sifat + peta endpoint → izin
 
-- [ ] `--ekspor-peta` menulis `frontend/src/features/__tests__/data/petaEndpointIzin.json` dari `perm_to_endpoints`;
+- [x] `--ekspor-peta` menulis `frontend/src/features/__tests__/data/petaEndpointIzin.json` dari `perm_to_endpoints`;
   pytest memeriksa berkas itu tidak basi. Jest: generator izin acak bernih (seed tercatat) merender `RoleDesk`,
   `SalesAdminDesk`, `FinanceDesk`; mock menjawab 403 menurut peta; lulus bila nol panggilan berjawab 403 dan nol
   `ErrorNotice`. `mejaG3SapuanPagar` tidak diubah. Commit.
 
 ## Task 10: SW-08 sapuan peran kustom sintetis
 
-- [ ] Uji merah: `bangkitkan_peran(modul, seed, n)` deterministik, memuat (a) satu modul per tingkat, (b) semua kecuali
+- [x] Uji merah: `bangkitkan_peran(modul, seed, n)` deterministik, memuat (a) satu modul per tingkat, (b) semua kecuali
   satu, (c) subset acak 3–8, (d) sifat acak, (e) Tanpa Acuan/Manajer Kosong; penilaian: 403 pada layar terlihat = merah
   kecuali pagar tertutup. Pengemudi `--sintetis --seed N` (dev saja, `run_with_restore`, akun/peran sementara). Uji
   `tests_mem` menjalankan pembangkit + menu server di aplikasi tiruan untuk dua peran. Commit.
 
 ## Task 11: Dokumen
 
-- [ ] `CODEBASE_MAP.md` (modul baru), `scripts/INDEX.md` (sapuan), laporan jalur di scratchpad. Commit.
+- [x] `CODEBASE_MAP.md` (modul baru), `scripts/INDEX.md` (sapuan), laporan jalur di scratchpad. Commit.
