@@ -386,9 +386,13 @@ async def find_entities(args, user, ctx, session_id=None) -> Dict[str, Any]:
     # pemasok PT + pemasok grup (`entity_id="all"`); gudang yang boleh dipakai salah satu PT cakupan; akun sales yang
     # PT rumah atau penugasannya beririsan dengan cakupan.
     wh_q = [usable_query(e) for e in sc.entity_ids]
+    # G2-C1 Fase 0 (audit 06 H6) — "sales" = akun yang perannya boleh membuat pesanan penjualan (`order.create`, termasuk
+    # peran kustom); dulu daftar nama peran sales/sales_admin.
+    from services.notification_audience import roles_with_permission
+    sales_roles = await roles_with_permission("order", "create")
     spec = {"customer": ("customers", {"entity_id": {"$in": sc.entity_ids}, **({"assigned_sales_id": sc.sales_only} if sc.sales_only else {})}),
             "product": ("products", dict(sc.line_q)),
-            "sales_person": ("users", {"role": {"$in": ["sales", "sales_admin"]},
+            "sales_person": ("users", {"role": {"$in": sales_roles},
                                        "$or": [{"home_entity_id": {"$in": sc.entity_ids}},
                                                {"allowed_entity_ids": {"$in": sc.entity_ids}}]}),
             "supplier": ("suppliers", resolve_list_scope_inherit("suppliers", {}, ctx)),

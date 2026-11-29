@@ -20,7 +20,7 @@ from services import wa_alert_service as wa
 from services import digest_service as digest
 from services import escalation_service as escalation
 from services import wa_connection
-from role_registry import role_in  # peran acuan dikenali (keputusan owner 2026-10-21)
+import role_registry as reg
 
 router = APIRouter(prefix="/api")
 
@@ -96,7 +96,8 @@ async def get_settings(request: Request) -> Dict[str, Any]:
 async def digest_preview(request: Request, role: str = "admin") -> Dict[str, Any]:
     """Pratinjau isi Ringkasan Harian untuk 1 peran (sebelum mode digest diaktifkan)."""
     await require_permission(request, "scheduler", "view")
-    if not role_in(role, ("admin", "manager", "sales", "warehouse")):
+    # G2-C1 Fase 0 (audit 06 R3) — peran mana pun di registry (bawaan & kustom); dulu empat nama peran tertulis.
+    if not reg.is_role(role):
         raise HTTPException(status_code=400, detail="Peran pratinjau tidak dikenal.")
     return await digest.preview_digest(role=role)
 

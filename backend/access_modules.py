@@ -784,6 +784,9 @@ del _mid, _lbl
 # orang). Dari `kontrol_aksi.py` (data murni), bukan katalog kontrol: katalog itu memuat registry Pusat Pengaturan.
 from kontrol_aksi import KONTROL_AKSI as _KONTROL_AKSI  # noqa: E402
 RESOURCE_LABEL["putus_sendiri"] = "Memutuskan Dokumen Sendiri"
+# G2-C1 Fase 0 (audit 06 F4, W2) — dua izin pengganti gerbang nama peran.
+ACTION_LABEL.update({"inventory.override_grade": "Koreksi grade roll tanpa inspeksi",
+                     "logistics.view_pickup_code": "Lihat kode ambil sendiri"})
 ACTION_LABEL.update({f"putus_sendiri.{_a['aksi']}": _a["label"] for _a in _KONTROL_AKSI})
 
 

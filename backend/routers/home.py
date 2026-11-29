@@ -46,11 +46,14 @@ async def _own_entity(request: Request,
 @router.get("/sales")
 async def home_sales(request: Request, entity_id: Optional[str] = Query(None),
                      sales_id: Optional[str] = Query(None)) -> Dict[str, Any]:
-    """Performa Saya. Sales melihat dirinya sendiri; admin/manager boleh pilih sales_id."""
+    """Performa Saya. Sales melihat dirinya sendiri; sales lain hanya bila boleh melihat KPI & komisinya.
+
+    G2-C1 Fase 0 (audit 06 S4) — `sales_id` dipakai bila pemanggil boleh melihat komisi sales itu (satu aturan dengan
+    Capaian/komisi: dirinya, anggota timnya bila cakupan data terbatas, atau izin `order.view_sales_kpi`). Dulu nama
+    peran admin/manager (+ Finance lewat `SETARA_PERAN`); selain itu diam-diam kembali ke dirinya sendiri (tetap)."""
     user = await current_user(request)
-    from role_registry import SETARA_PERAN   # K-FIN-01 — nama persis ATAU peran setara (Finance setara Manajer)
-    pengawas = any(r in ("admin", "manager") for r in (user["role"], *SETARA_PERAN.get(user["role"], ())))
-    target = sales_id if (sales_id and pengawas) else user["id"]
+    from services.sales_force_service import boleh_lihat_komisi_sales
+    target = sales_id if (sales_id and await boleh_lihat_komisi_sales(user, sales_id)) else user["id"]
     eid = await _own_entity(request, entity_id)
     return await home_service.sales_home(target, eid, await _allowed(request), user)
 

@@ -178,6 +178,13 @@ for _r, _tambah in _pc.LBT1_DEFAULT_PAIRS.items():
 for _r, _tambah in _pc.G1B_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# G2-C1 Fase 0 (audit 06 F4, W2) — `inventory.override_grade` (Admin, Manajer; Finance lewat K-FIN-01) dan
+# `logistics.view_pickup_code` (pemegang `logistics.view` bawaan kecuali Gudang & Sopir) — `G2C1_FASE0_PAIRS`.
+for _r, _tambah in _pc.G2C1_FASE0_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+for _res, _aksi in (("inventory", {"override_grade"}), ("logistics", {"view_pickup_code"})):   # K-FIN-01 (Finance)
+    TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault(_res, set()).update(_aksi)
 # G2-C1 (M7 b) — izin memutuskan dokumen sendiri per aksi kontrol dua orang: bawaan Admin (`G2C1_DEFAULT_PAIRS`).
 for _r, _tambah in _pc.G2C1_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():

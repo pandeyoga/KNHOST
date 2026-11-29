@@ -60,7 +60,8 @@ async def logistics_dashboard(request: Request, entity_id: Optional[str] = Query
     data = await lg.dashboard(resolve_list_scope(lg.COLL, {}, ctx, entity_id),
                               resolve_list_scope("shipments", {}, ctx, entity_id),
                               entity_id or ctx.active_entity_id)
-    data["active"] = [lg.redact_for(r, actor) for r in data["active"]]
+    boleh = await lg.boleh_lihat_kode_ambil(actor)   # G2-C1 Fase 0 (W2) — izin, bukan nama peran
+    data["active"] = [lg.redact_for(r, boleh) for r in data["active"]]
     return data
 
 
@@ -229,7 +230,8 @@ async def list_deliveries(request: Request, entity_id: Optional[str] = Query(Non
     from services.work_labels import label_rows
     from fastapi.encoders import jsonable_encoder
     from starlette.responses import JSONResponse
-    out = [lg.redact_for(r, actor) for r in await label_rows(rows, kinds=False)]
+    boleh = await lg.boleh_lihat_kode_ambil(actor)
+    out = [lg.redact_for(r, boleh) for r in await label_rows(rows, kinds=False)]
     return JSONResponse(jsonable_encoder(out), headers=window_headers(window_meta(total, len(out), sk, lim)))
 
 
@@ -243,14 +245,14 @@ async def create_delivery(payload: DeliveryCreateIn, request: Request) -> Dict[s
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_create", lg.COLL, doc["id"],
                 {"number": doc["number"], "shipments": doc["shipment_nos"], "mode": doc["mode"]})
-    return lg.redact_for(doc, actor)
+    return lg.redact_for(doc, await lg.boleh_lihat_kode_ambil(actor))
 
 
 @router.get("/deliveries/{delivery_id}")
 async def get_delivery(delivery_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
-    return lg.redact_for(await _guard(delivery_id, ctx), actor)
+    return lg.redact_for(await _guard(delivery_id, ctx), await lg.boleh_lihat_kode_ambil(actor))
 
 
 @router.post("/deliveries/{delivery_id}/pickup-handover")
@@ -267,7 +269,7 @@ async def pickup_handover(delivery_id: str, payload: PickupHandoverIn, request: 
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_pickup_handover", lg.COLL, delivery_id,
                 {"from": before.get("status"), "picker_name": payload.picker_name, "picker_id_no": payload.picker_id_no})
-    return lg.redact_for(doc, actor)
+    return lg.redact_for(doc, await lg.boleh_lihat_kode_ambil(actor))
 
 
 @router.patch("/deliveries/{delivery_id}")
