@@ -81,6 +81,12 @@ export function nextStepHint(status, perms) {
 export const TEKS_SAHKAN = "Setelah disahkan, penggajian ini tidak bisa diubah. Bila ada koreksi, batalkan lalu hitung lagi.";
 export const TEKS_KEMBALIKAN = "Penggajian kembali menjadi draf dan bisa dihitung ulang. Alasannya tersimpan di dokumen.";
 export const TEKS_PERLU_HITUNG_ULANG = "Ada masukan yang dibatalkan sesudah penggajian ini dihitung — hitung ulang sebelum diajukan.";
+/** G1-A (PY-07a) — galat mesin komisi (`run.commission_errors`, dari server): proses tertahan sampai dihitung ulang. */
+export const galatKomisi = (run) => (Array.isArray(run?.commission_errors) ? run.commission_errors : []);
+export const teksGalatKomisi = (run) => {
+  const nama = [...new Set(galatKomisi(run).map((e) => e.employee_name || "karyawan tanpa nama"))].join(", ");
+  return nama ? `Komisi ${nama} gagal dihitung — perbaiki penyebabnya lalu hitung ulang sebelum diajukan.` : "";
+};
 
 /** Baris slip yang bisa dibuka menjadi daftar komponen (dikelompokkan Pendapatan · Potongan · Tanggungan perusahaan). */
 export function SlipRow({ s, open, onToggle }) {
@@ -375,7 +381,7 @@ export default function PayrollRunsView({ selectedEntity, focusDoc, onClearFocus
                 {/* Bilah aksi sendiri (bukan di kepala kartu) */}
                 <div className="flex flex-wrap items-center gap-2 mb-3" data-testid="payroll-actions">
                   {st === "draft" && perms.create && <>
-                    <button type="button" data-testid="payroll-submit" disabled={!!busy || !!sel.inputs_stale_at} onClick={() => act(sel.id, "submit", "Ajukan")} className="primary-button btn-sm whitespace-nowrap"><Send size={13} /> Ajukan</button>
+                    <button type="button" data-testid="payroll-submit" disabled={!!busy || !!sel.inputs_stale_at || galatKomisi(sel).length > 0} onClick={() => act(sel.id, "submit", "Ajukan")} className="primary-button btn-sm whitespace-nowrap"><Send size={13} /> Ajukan</button>
                     {CAN_RECALC.includes(st) && <button type="button" data-testid="payroll-recalc" disabled={!!busy} onClick={() => act(sel.id, "recalculate", "Hitung ulang")} className="secondary-button btn-sm whitespace-nowrap"><RotateCcw size={13} /> {busy === "recalculate" ? "Menghitung..." : "Hitung Ulang"}</button>}
                   </>}
                   {st === "pending_approval" && perms.approve && <>
@@ -390,6 +396,7 @@ export default function PayrollRunsView({ selectedEntity, focusDoc, onClearFocus
                   {CAN_VOID.includes(st) && perms.void && <button type="button" data-testid="payroll-void" disabled={!!busy} onClick={() => voidRun(sel)} className="danger-button btn-sm whitespace-nowrap"><XCircle size={13} /> Anulir</button>}
                   {hint && <span className="text-fs-12 text-kn-text-2" data-testid="payroll-next-hint">{hint}</span>}
                   {st === "draft" && sel.inputs_stale_at && <span className="text-fs-12 text-kn-warning-text" data-testid="payroll-stale-hint">{TEKS_PERLU_HITUNG_ULANG}</span>}
+                  {galatKomisi(sel).length > 0 && <span className="text-fs-12 text-kn-warning-text" data-testid="payroll-commission-error" title={galatKomisi(sel).map((e) => e.message).join(" ")}>{teksGalatKomisi(sel)}</span>}
                   {st === "paid" && <span className="text-fs-12 text-kn-text-2" data-testid="payroll-paid-hint">Gaji yang sudah dibayar tidak bisa dianulir; koreksinya lewat proses susulan.</span>}
                 </div>
                 <div className="grid gap-2 grid-cols-2 md:grid-cols-4 mb-3">

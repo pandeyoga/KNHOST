@@ -5,7 +5,7 @@
 //  · teks konfirmasi sahkan; proses yang perlu dihitung ulang: Ajukan mati + alasan tertulis.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import PayrollRunsView, { TEKS_SAHKAN, TEKS_KEMBALIKAN, TEKS_PERLU_HITUNG_ULANG } from "../hr/PayrollRunsView";
+import PayrollRunsView, { TEKS_SAHKAN, TEKS_KEMBALIKAN, TEKS_PERLU_HITUNG_ULANG, teksGalatKomisi } from "../hr/PayrollRunsView";
 import { SlipDetail } from "../hr/PayslipsView";
 import { slipGroups } from "../hr/payrollUtils";
 import { HUB_TABS } from "../../config/hubTabs";
@@ -128,6 +128,20 @@ describe("Proses Gaji", () => {
     await click(q(host, "payroll-run-prun_nov"));
     expect(q(host, "payroll-submit").disabled).toBe(true);
     expect(q(host, "payroll-stale-hint").textContent).toBe(TEKS_PERLU_HITUNG_ULANG);
+  });
+
+  // G1-A (PY-07a / 11-D-31) — galat mesin komisi tidak lagi diam-diam menjadi 0: proses tertahan sampai dihitung ulang.
+  test("galat komisi: Ajukan mati, petunjuk menyebut karyawannya", async () => {
+    const galat = [{ employee_id: "e1", employee_name: "E1 Uji",
+      message: "Komisi gagal dihitung: data rusak. Hitung ulang penggajian ini sesudah penyebabnya diperbaiki." }];
+    api(RUN({ commission_errors: galat }));
+    const { host } = await mount(<PayrollRunsView selectedEntity="ent_kanda" />);
+    await click(q(host, "payroll-run-prun_nov"));
+    expect(q(host, "payroll-submit").disabled).toBe(true);
+    const hint = q(host, "payroll-commission-error");
+    expect(hint.textContent).toBe("Komisi E1 Uji gagal dihitung — perbaiki penyebabnya lalu hitung ulang sebelum diajukan.");
+    expect(hint.textContent).toBe(teksGalatKomisi({ commission_errors: galat }));
+    expect(q(host, "payroll-recalc").disabled).toBe(false);
   });
 
   test("Cari slip: panel menggantikan tab Slip Gaji; rute cadangan membukanya", async () => {
