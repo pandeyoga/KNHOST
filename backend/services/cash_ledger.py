@@ -42,6 +42,7 @@ REF_LABEL = {
     "cash_deposit": "setoran titipan tunai sales",       # PM-T4 — tunai yang dipegang sales disetor ke kas/bank
     "fund_transfer": "Pindah Dana",                      # Kas & Bank 1 (Tugas 4) — pindah dana antar rekening satu PT
     "cash_count": "opname kas",                          # Kas & Bank 3 (C3) — kas penyesuaian selisih opname
+    "tax_remittance": "setor pajak",                     # G1-B (TAX-S) — setor PPN / PPh 23 / PPh 4(2)
 }
 
 #: Kas & Bank 1 (Tugas 5) — kategori kas manual "Transfer / Top-up" ditutup untuk kas manual BARU: setor tunai, isi kas

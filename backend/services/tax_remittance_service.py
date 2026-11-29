@@ -251,3 +251,206 @@ async def daftar(scope: Dict[str, Any], *, masa: str = "", jenis: str = "", stat
     rows = await db[COLL].find(q, {"_id": 0}).sort([("tanggal_setor", -1), ("created_at", -1)]) \
         .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     return {"items": [safe_doc(r) for r in rows], "total": total, "page": page, "page_size": page_size}
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# Kewajiban per masa dari buku besar (bantuan isi nominal; selisih boleh)
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+JURNAL_KAS = ("cash_transaction", "cash_transaction_void")
+
+
+async def kas_setor_pajak_ids(entity_q: Dict[str, Any]) -> set:
+    """Id kas setor pajak dalam cakupan PT `entity_q` (`{}` / `{"entity_id": x}` / `{"entity_id": {"$in": …}}`).
+    Jurnalnya (dan pembaliknya) = `source_type` di `JURNAL_KAS` + `source_id` id kas ini — dikecualikan dari angka
+    "kewajiban lahir di masa" dan dari pembanding buku besar rekap PPN (`input_tax_service._gl_ppn_masa`)."""
+    from db import db
+    return set(await db.cash_transactions.distinct("id", {**(entity_q or {}), "ref_type": REF_TYPE}))
+
+
+def jurnal_setor(je: Dict[str, Any], kas_ids: set) -> bool:
+    return (je.get("source_type") or "") in JURNAL_KAS and (je.get("source_id") or "") in kas_ids
+
+
+async def _mutasi_akun_masa(entity_id: str, akun_key: str, masa: str, kas_ids: set) -> Optional[Dict[str, Any]]:
+    """Kredit − debit akun pemetaan `akun_key` PT itu pada jurnal bukan `void` bertanggal buku di masa itu, tanpa jurnal
+    setor pajak. Akun = semua kode yang pernah dipakai kebutuhan itu untuk PT ini (`known_codes`: pemetaan kini + riwayat
+    PT/grup). Kebutuhan belum dipetakan → None."""
+    from db import db
+    from services import gl_mapping_service as glm
+    from services import periodic_posting as pp
+    kode = await glm.account_for(akun_key, entity_id)
+    if not kode:
+        return None
+    kodes = sorted({c for c in await glm.known_codes(akun_key, entity_id) if c} | {kode})
+    akhir = pp.akhir_periode(masa)
+    total = 0.0
+    q = {"entity_id": entity_id, "status": {"$ne": "void"}, "lines.account_code": {"$in": kodes},
+         "date": {"$gte": f"{masa}-01", "$lte": f"{akhir}T23:59:59.999999"}}   # batas sama dengan laporan
+    async for je in db.journal_entries.find(q, {"_id": 0, "lines": 1, "source_type": 1, "source_id": 1}):
+        if jurnal_setor(je, kas_ids):
+            continue
+        for ln in je.get("lines") or []:
+            if ln.get("account_code") in kodes:
+                total += float(ln.get("credit") or 0) - float(ln.get("debit") or 0)
+    return {"akun_kode": kode, "kewajiban": _r(total)}
+
+
+async def kewajiban(entity_id: str, masa: str) -> Dict[str, Any]:
+    """Per jenis aktif PT itu untuk masa `masa`: `kewajiban` (mutasi kredit − debit akun hutangnya di masa itu menurut
+    buku besar, tanpa jurnal setor pajak), `disetor` (Σ setoran jenis itu masa itu yang sedang/sudah diposting),
+    `sisa` (= kewajiban − Σ setoran SEMUA jenis yang memakai akun yang sama; `akun_bersama` menandainya). Akun belum
+    dipetakan → `akun_siap` False dan angka buku besar None (posting jenis itu ditolak)."""
+    from db import db
+    from services import periodic_posting as pp
+    masa = _masa(masa)
+    jenis = await daftar_jenis(entity_id)
+    kas_ids = await kas_setor_pajak_ids({"entity_id": entity_id})
+    disetor: Dict[str, float] = {}
+    async for d in db[COLL].find({"entity_id": entity_id, "masa": masa, "status": {"$in": list(STATUS_DISETOR)}},
+                                 {"_id": 0, "jenis": 1, "nominal": 1}):
+        disetor[d.get("jenis") or ""] = disetor.get(d.get("jenis") or "", 0.0) + float(d.get("nominal") or 0)
+    buku: Dict[str, Optional[Dict[str, Any]]] = {}
+    for key in dict.fromkeys(j["akun_key"] for j in jenis):
+        buku[key] = await _mutasi_akun_masa(entity_id, key, masa, kas_ids)
+    items = []
+    for j in jenis:
+        sekelompok = [x["kode"] for x in jenis if x["akun_key"] == j["akun_key"]]
+        g = buku.get(j["akun_key"])
+        dis_akun = _r(sum(disetor.get(k, 0.0) for k in sekelompok))
+        items.append({"jenis": j["kode"], "nama": j["nama"], "akun_key": j["akun_key"], "akun_label": j["akun_label"],
+                      "akun_siap": g is not None, "akun_kode": (g or {}).get("akun_kode", ""),
+                      "akun_bersama": len(sekelompok) > 1,
+                      "kewajiban": g["kewajiban"] if g else None, "disetor": _r(disetor.get(j["kode"], 0.0)),
+                      "disetor_akun": dis_akun, "sisa": _r(g["kewajiban"] - dis_akun) if g else None})
+    return {"entity_id": entity_id, "masa": masa, "masa_label": pp.label_periode(masa), "items": items}
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# Posting — kontrak `02_STANDAR.md` §1 (PERIKSA → NIAT → EFEK+JURNAL → SELESAI; ULANG meneruskan)
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+PESAN_AKUN_BELUM = ('Akun "{label}" untuk setor {jenis} belum diatur untuk {pt}. Isi di Pengaturan › Keuangan & Pajak › '
+                    'Pemetaan Akun, lalu posting lagi.')
+
+
+async def _nama_pt(entity_id: str) -> str:
+    from db import db
+    e = await db.business_entities.find_one({"id": entity_id}, {"_id": 0, "short_name": 1, "legal_name": 1,
+                                                                "name": 1}) or {}
+    return e.get("short_name") or e.get("legal_name") or e.get("name") or "PT ini"
+
+
+async def akun_hutang(entity_id: str, jenis: Dict[str, Any]) -> str:
+    """Akun hutang pajak jenis itu dari Pemetaan Akun PT (PT → grup → bawaan registri yang KOSONG). Kosong → ditolak
+    (H4: tidak ditebak)."""
+    from services import gl_mapping_service as glm
+    kode = await glm.account_for(jenis["akun_key"], entity_id)
+    if not kode:
+        raise SetorPajakConflict(PESAN_AKUN_BELUM.format(label=jenis["akun_label"], jenis=jenis["nama"],
+                                                         pt=await _nama_pt(entity_id)))
+    return kode
+
+
+async def _periksa_posting(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """PERIKSA tanpa tulisan: jenis masih aktif, akun hutang terpetakan & bisa dipakai, rekening, periode tanggal setor.
+    → isian niat (akun, rekening, potret kewajiban)."""
+    from services import gl_service as gl
+    eid = doc["entity_id"]
+    try:
+        jenis = await jenis_dari_kode(eid, doc.get("jenis") or "")
+        rek = await _rekening(eid, doc.get("account_id") or "", doc.get("cash_type") or "")
+    except SetorPajakError as exc:
+        raise SetorPajakConflict(str(exc)) from exc
+    kontra = await akun_hutang(eid, jenis)
+    await gl.preflight_posting(eid, doc.get("tanggal_setor") or "")       # P2 — ClosedPeriodError → 409
+    try:   # akun aktif/postable + periode, baris yang SAMA dengan jurnal kas yang akan terbit
+        await gl.preflight_cash({"direction": "out", "amount": doc.get("nominal"), "entity_id": eid,
+                                 "account_id": rek["account_id"], "cash_type": rek["cash_type"],
+                                 "ref_type": REF_TYPE, "contra_account_code": kontra,
+                                 "txn_date": doc.get("tanggal_setor") or ""})
+    except gl.JournalValidationError as exc:
+        raise SetorPajakConflict(f"Setor pajak {_nomor(doc)} belum bisa diposting: {exc}") from exc
+    sisa = next((it for it in (await kewajiban(eid, doc["masa"]))["items"] if it["jenis"] == jenis["kode"]), {})
+    potret = {"kewajiban": sisa.get("kewajiban"), "disetor_akun": sisa.get("disetor_akun"), "sisa": sisa.get("sisa"),
+              "selisih": _r(float(doc.get("nominal") or 0) - float(sisa["sisa"])) if sisa.get("sisa") is not None
+              else None}
+    return {"akun_key": jenis["akun_key"], "jenis_nama": jenis["nama"], "contra_account_code": kontra, **rek,
+            "potret_kewajiban": potret}
+
+
+async def posting(sid: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Draf → kas keluar + jurnal Dr hutang pajak jenisnya / Cr kas-bank. Galat: `SetorPajakConflict` 409 (status,
+    akun belum dipetakan/nonaktif, rekening), `ClosedPeriodError` 409, `cash_ledger.CashPostingError` 409 (kas
+    tersimpan, jurnal gagal → ulang dari Posting Gagal). Dokumen yang sudah `memposting` diteruskan; `diposting` =
+    jawaban sama (kirim ulang)."""
+    from core_utils import now_iso, safe_doc
+    from db import db
+    doc = await ambil(sid)
+    if doc.get("status") == "diposting":
+        return safe_doc(doc)
+    if doc.get("status") == "memposting":
+        return await selesaikan_posting(sid)
+    if doc.get("status") != "draf":
+        raise _tolak_status(doc, "diposting")
+    # ── 1. PERIKSA (tanpa tulisan) ────────────────────────────────────────────────────────────────────────────────
+    niat = await _periksa_posting(doc)
+    # ── 2. NIAT (klaim bersyarat draf → memposting) ───────────────────────────────────────────────────────────────
+    now = now_iso()
+    res = await db[COLL].update_one({"id": sid, "status": "draf"}, {"$set": {
+        **niat, "status": "memposting", "gl_status": "pending", "gl_error": "", "posted_by": actor.get("name", ""),
+        "posted_by_id": actor.get("id", ""), "posting_started_at": now, "updated_at": now}})
+    if not res.matched_count:   # diposting/dibatalkan proses lain di antara baca dan tulis
+        fresh = await ambil(sid)
+        if fresh.get("status") in ("memposting", "diposting"):
+            return await selesaikan_posting(sid)
+        raise _tolak_status(fresh, "diposting")
+    return await selesaikan_posting(sid)
+
+
+async def selesaikan_posting(sid: str) -> Dict[str, Any]:
+    """EFEK + JURNAL + SELESAI (dan ULANG dari Posting Gagal lewat `posting_registry._retry_cash`): kas keluar ber-id tetap
+    dari id setoran → jurnal kas tahan-gagal → `diposting`."""
+    from core_utils import now_iso, safe_doc
+    from db import db
+    from services import cash_ledger
+    from services import periodic_posting as pp
+    doc = await ambil(sid)
+    if doc.get("status") == "diposting":
+        return safe_doc(doc)
+    if doc.get("status") != "memposting":
+        raise _tolak_status(doc, "diposting")
+    try:
+        txn = await cash_ledger.create_cash(
+            entity_id=doc["entity_id"], direction="out", amount=float(doc["nominal"]), ref_type=REF_TYPE, ref_id=sid,
+            account_id=doc.get("account_id") or "", cash_type=doc.get("cash_type") or "kas_besar",
+            txn_date=doc.get("tanggal_setor") or "", category="setor pajak",
+            description=f"Setor {doc.get('jenis_nama') or doc.get('jenis')} masa {pp.label_periode(doc['masa'])} "
+                        f"({_nomor(doc)})",
+            actor=doc.get("posted_by") or "system", contra_account_code=doc.get("contra_account_code") or "",
+            extra={"tax_remittance_jenis": doc.get("jenis"), "masa": doc.get("masa"), "reference": doc.get("ntpn") or ""})
+    except cash_ledger.CashPostingError as exc:   # kas tersimpan `failed` → Posting Gagal "Transaksi Kas"
+        await db[COLL].update_one({"id": sid, "status": "memposting"}, {"$set": {
+            "cash_txn_id": exc.txn.get("id", ""), "cash_txn_number": exc.txn.get("number", ""), "gl_status": "failed",
+            "gl_error": str(exc.error)[:300], "gl_failed_at": now_iso(), "updated_at": now_iso()}})
+        raise
+    except cash_ledger.CashRejected as exc:   # ditolak SEBELUM kas tertulis (mis. periode baru saja ditutup)
+        if not doc.get("cash_txn_id"):
+            await db[COLL].update_one({"id": sid, "status": "memposting", "cash_txn_id": ""}, {"$set": {
+                "status": "draf", "gl_status": "", "updated_at": now_iso()}})
+        raise SetorPajakConflict(str(exc.detail)) from exc
+    je = await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": txn["id"],
+                                            "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "number": 1})
+    await db[COLL].update_one({"id": sid, "status": "memposting"}, {"$set": {
+        "status": "diposting", "gl_status": "posted" if je else (txn.get("gl_status") or "posted"), "gl_error": "",
+        "cash_txn_id": txn["id"], "cash_txn_number": txn.get("number", ""),
+        "journal_entry_id": (je or {}).get("id", ""), "journal_entry_number": (je or {}).get("number", ""),
+        "posted_at": now_iso(), "updated_at": now_iso()}})
+    return safe_doc(await ambil(sid))
+
+
+async def selesaikan_dari_kas(sid: str) -> None:
+    """Kait ulang panel Posting Gagal (`posting_registry._retry_cash`): jurnal kas setoran baru saja terbit → setoran yang
+    masih `memposting` menjadi `diposting`. Status lain tidak disentuh."""
+    from db import db
+    doc = await db[COLL].find_one({"id": sid or "__none__"}, {"_id": 0, "status": 1})
+    if doc and doc.get("status") == "memposting":
+        await selesaikan_posting(sid)

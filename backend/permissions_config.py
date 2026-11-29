@@ -1167,7 +1167,7 @@ for _role, _mods in LBT1_DEFAULT_PAIRS.items():
 # menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules`
 # (`defaults_applied`, PR-T9).
 # ═══════════════════════════════════════════════════════════════════════════
-G1B_TAX_REMITTANCE_ACTIONS = ("view", "create")
+G1B_TAX_REMITTANCE_ACTIONS = ("view", "create", "post")
 G1B_DEFAULT_PAIRS = {r: {"tax_remittance": G1B_TAX_REMITTANCE_ACTIONS} for r in ("admin", "manager", "finance")}
 for _role, _mods in G1B_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():

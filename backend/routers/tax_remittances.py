@@ -93,6 +93,17 @@ async def jenis_setor_pajak(request: Request) -> Dict[str, Any]:
     return {"entity_id": eid, "items": await svc.jenis_untuk_layar(eid or None)}
 
 
+@router.get(f"{BASE}/outstanding")
+async def kewajiban_setor_pajak(request: Request, period: str = Query(...)) -> Dict[str, Any]:
+    """Per jenis aktif PT aktif: kewajiban masa itu menurut buku besar, sudah disetor, sisa (bantuan isi nominal)."""
+    await require_permission(request, "tax_remittance", "view")
+    eid = await _pt_aktif(request, "melihat kewajiban setor pajak")
+    try:
+        return await svc.kewajiban(eid, period)
+    except ValueError as e:
+        raise _http(e)
+
+
 @router.get(f"{BASE}/{{sid}}")
 async def get_setor_pajak(request: Request, sid: str) -> Dict[str, Any]:
     await require_permission(request, "tax_remittance", "view")
@@ -127,5 +138,23 @@ async def update_setor_pajak(request: Request, sid: str, body: SetorPajakUbah) -
         raise _http(e)
     await audit(actor["name"], "tax_remittance_updated", svc.COLL, sid,
                 {"number": doc.get("number"), "fields": sorted(body.model_dump(exclude_none=True))},
+                scope_entity_id=doc.get("entity_id"))
+    return doc
+
+
+@router.post(f"{BASE}/{{sid}}/post")
+async def post_setor_pajak(request: Request, sid: str) -> Dict[str, Any]:
+    """Posting: kas keluar dari rekening sumber + jurnal Dr hutang pajak jenisnya / Cr kas-bank (akun dari Pemetaan Akun
+    PT; kosong → 409). Jurnal gagal → 409, kas tersimpan dan diulang dari Posting Gagal ("Transaksi Kas")."""
+    actor = await require_permission(request, "tax_remittance", "post")
+    await _dokumen(request, sid)
+    try:
+        doc = await svc.posting(sid, actor)
+    except ValueError as e:
+        raise _http(e)
+    await audit(actor["name"], "tax_remittance_posted", svc.COLL, sid,
+                {"number": doc.get("number"), "jenis": doc.get("jenis"), "masa": doc.get("masa"),
+                 "nominal": doc.get("nominal"), "contra_account_code": doc.get("contra_account_code"),
+                 "cash_txn_number": doc.get("cash_txn_number"), "journal_entry_number": doc.get("journal_entry_number")},
                 scope_entity_id=doc.get("entity_id"))
     return doc
