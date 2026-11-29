@@ -56,8 +56,9 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
 # Kas & Bank 4 (Tugas 1) — aksi ke-46 `pindah_uang_muka_pemasok` (setujui pindah saldo uang muka pemasok per PT; bawaan
 # DUA orang, TANPA nominal, juga Admin) → 46 aksi, 27 bernominal, 75 kunci `kontrol.*`. Tugas 3 memasang titiknya
 # (`supplier_advance_cutover_service.setujui`): `_BELUM_DIPASANG` kosong lagi, kuncinya aktif.
+# G2-C1 (O0-1) — kunci ke-76 `kontrol.satu_pemegang_boleh_sendiri` (satu-satunya pemegang izin boleh memutus sendiri).
 N_AKSI = 46   # Kas & Bank 4 — aksi ke-46 `pindah_uang_muka_pemasok`
-N_KUNCI = 75   # Kas & Bank 4 — `kontrol.pindah_uang_muka_pemasok.min_orang`
+N_KUNCI = 76   # G2-C1 — `kontrol.satu_pemegang_boleh_sendiri`
 BATAS_KHUSUS = {"pengurang_piutang": (1000000, 1000000000),
                 "kas_keluar_manual": (1000000, 1000000000000)}   # Kas & Bank 2 (C6) — batas bawaan Rp 1.000.000
 
@@ -161,11 +162,13 @@ async def test_pembantu_admin_dan_pesan(aplikasi, db, akun):
     with pytest.raises(HTTPException) as e:
         await tolak_bila_pelaku_sama("setujui_po", dok, mgr, "ent_ksc", pengaju=[mgr["id"]])
     assert (e.value.status_code, e.value.detail) == (403, PESAN_PO)
-    sebelum = await db.approval_matrix_log.count_documents({"outcome": "diputuskan sendiri oleh admin"})
+    # G2-C1 — Admin memutus sendiri lewat IZIN `putus_sendiri.setujui_po` (bawaan), dicatat dengan kalimat jejak baru.
+    from services.dual_control import OUTCOME_IZIN
+    sebelum = await db.approval_matrix_log.count_documents({"outcome": OUTCOME_IZIN})
     dok_adm = {**dok, "created_by_id": adm["id"]}
     hasil = await tolak_bila_pelaku_sama("setujui_po", dok_adm, adm, "ent_ksc", pengaju=[adm["id"]])
     assert hasil == {"dua_orang": True, "sendiri": True, "admin_sendiri": True}
-    assert await db.approval_matrix_log.count_documents({"outcome": "diputuskan sendiri oleh admin"}) == sebelum + 1
+    assert await db.approval_matrix_log.count_documents({"outcome": OUTCOME_IZIN}) == sebelum + 1
     with pytest.raises(HTTPException):   # aksi di kontrol.admin_tetap_dua_orang
         await tolak_bila_pelaku_sama("pengecualian_retur", dok_adm, adm, "ent_ksc", pengaju=[adm["id"]])
     with pytest.raises(HTTPException):   # titik yang hanya bisa dijalankan Admin

@@ -249,7 +249,7 @@
     },
     {
      "id": "dua-orang-admin",
-     "label": "Dua orang: pengecualian Admin",
+     "label": "Dua orang: memutuskan dokumen sendiri",
      "advanced": false
     }
    ]
@@ -2424,6 +2424,10 @@
    "dua-orang-hutang"
   ],
   "kontrol.admin_boleh_sendiri": [
+   "persetujuan",
+   "dua-orang-admin"
+  ],
+  "kontrol.satu_pemegang_boleh_sendiri": [
    "persetujuan",
    "dua-orang-admin"
   ],

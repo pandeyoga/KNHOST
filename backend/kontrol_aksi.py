@@ -1,0 +1,106 @@
+"""Daftar AKSI kontrol "harus dua orang" (KF-T6) — data murni, tanpa impor modul aplikasi.
+
+Dipisah dari `config_catalog_kontrol.py` (G2-C1) supaya dibaca juga oleh `permissions_config` (izin
+`putus_sendiri.<aksi>`, satu aksi per aksi kontrol) dan `access_modules` (label izinnya) tanpa memuat registry Pusat
+Pengaturan — registry itu sendiri mengimpor kedua berkas tadi, dan memuatnya lebih awal menggeser urutan pendaftaran
+kunci. `config_catalog_kontrol` melengkapi tiap aksi dengan titik pasang (`titik`), izin memutus (`izin`), dan
+sub-judul, lalu mendaftarkan kuncinya. Aksi baru ditambahkan di SINI (satu baris), lalu titik & izinnya di katalog.
+"""
+from typing import Any, Dict, List, Tuple
+
+#: Kelompok layar (urutan tampil di tab Kontrol dua orang).
+BAGIAN: Tuple[str, ...] = ("Pembelian & hutang", "Penjualan & piutang", "Gudang & produksi", "SDM", "Buku besar")
+
+
+def _a(aksi: str, label: str, kelompok: str, awal: str, punya_nominal: bool, bagian: str,
+       titik: Tuple[str, ...] = ()) -> Dict[str, Any]:
+    return {"aksi": aksi, "label": label, "kelompok": kelompok, "awal": awal,
+            "punya_nominal": punya_nominal, "bagian": bagian, "titik": titik}
+
+
+_PB, _PJ, _GD, _SDM, _BB = BAGIAN
+
+#: 35 aksi (tabel A–C spesifikasi). `kelompok`: A = dulu diatur sakelar, B = dulu ditulis mati melarang,
+#: C = dulu tanpa pemeriksaan. `titik` (diisi serah-terima (b), `_TITIK` di bawah) = fungsi yang memanggil
+#: `tolak_bila_pelaku_sama("<aksi>", …)` — jadi `consumers` registry dan dikenali `config_health`.
+KONTROL_AKSI: List[Dict[str, Any]] = [
+    # A — dulu sakelar `approval.matrix_sod` / `amendment.dual_control`
+    _a("acc_desain", "ACC desain", "A", "2", False, _GD),
+    _a("acc_sample", "Keputusan sample", "A", "2", False, _GD),
+    _a("po_custom", "Pesanan khusus (PO custom)", "A", "2", True, _PJ),
+    _a("permintaan_pembelian", "Permintaan pembelian (PR)", "A", "2", True, _PB),
+    _a("harga_khusus", "Harga khusus", "A", "2", False, _PJ),
+    _a("amandemen", "Koreksi / amandemen dokumen", "A", "2", True, _BB),
+    # B — dulu ditulis mati melarang
+    _a("setujui_po", "Persetujuan PO", "B", "2", True, _PB),
+    _a("po_tingkat_berikut", "PO berjenjang: tingkat berikutnya", "B", "2", False, _PB),
+    _a("tagihan_pemasok", "Tagihan pemasok", "B", "2", True, _PB),
+    _a("biaya_masuk", "Voucher biaya masuk", "B", "2", True, _PB),
+    _a("kontrabon", "Kontrabon", "B", "2", True, _PB),
+    _a("tagihan_kampanye", "Tagihan kampanye", "B", "2", True, _PB),
+    _a("retur_antar_pt", "Retur antar-PT", "B", "2", True, _PJ),
+    _a("buka_periode", "Buka periode buku", "B", "1", False, _BB),
+    _a("susut_makloon", "Susut bahan di mitra makloon", "B", "2", True, _GD),
+    _a("pengecualian_retur", "Pengecualian retur", "B", "2", False, _PJ),
+    _a("klaim_desain", "Klaim kepemilikan desain", "B", "2", False, _PJ),
+    _a("registrasi_stok_awal", "Stok awal: penyetuju nilai ≠ penyetuju hitungan", "B", "2", False, _GD),
+    # C — dulu tanpa pemeriksaan (bawaan satu orang)
+    _a("transfer_gudang", "Transfer gudang / antar-PT", "C", "1", False, _GD),
+    _a("stok_opname", "Stok opname", "C", "1", False, _GD),
+    _a("retur_penjualan", "Retur penjualan", "C", "1", True, _PJ),
+    _a("retur_pembelian", "Retur pembelian", "C", "1", True, _PB),
+    _a("cuti", "Cuti", "C", "1", False, _SDM),
+    _a("lembur", "Lembur", "C", "1", False, _SDM),
+    _a("proses_gaji", "Pengesahan gaji", "C", "1", True, _SDM),
+    _a("uang_muka", "Uang muka / kasbon", "C", "1", True, _SDM),
+    _a("lpj_uang_muka", "Pertanggungjawaban uang muka", "C", "1", True, _SDM),
+    # PK-38 — nama diperluas: aksi ini kini juga mencakup kasus keuangan yang menutup piutang tanpa uang masuk.
+    _a("pengurang_piutang", "Pengurang piutang tanpa uang masuk", "C", "1", True, _PJ),
+    # CR-T3 — izin kredit (lewat plafon, telat, termin): label "Izin kredit" (spesifikasi menamainya aksi `izin_kredit`;
+    # id aksi KF-T6 dipertahankan supaya nilai `kontrol.lewat_batas_kredit.*` yang sudah tersimpan tetap berlaku).
+    _a("lewat_batas_kredit", "Izin kredit", "C", "1", True, _PJ),
+    _a("klaim_makloon", "Klaim selisih makloon", "C", "1", True, _GD),
+    _a("permintaan_internal", "Permintaan internal antar-PT", "C", "1", False, _GD),
+    _a("permintaan_desain", "Permintaan desain", "C", "1", False, _GD),
+    _a("nilai_pesanan", "Persetujuan nilai pesanan", "C", "1", True, _PJ),
+    _a("buka_kembali_tutup_buku", "Buka kembali tutup buku", "C", "1", False, _BB),
+    _a("jurnal_manual", "Jurnal manual", "C", "1", True, _BB),
+    # PK-38 (IA-12, K-17) — bayar kontrabon: pembanding = PENYETUJU kontrabon; bawaan satu orang.
+    _a("bayar_hutang", "Bayar hutang", "C", "1", True, _PB),
+    # PM-T1 — membuat rekening dan mengubah field peka rekening (nomor, bank, atas nama, peruntukan, cara bayar,
+    # bawaan penerimaan, tampil di dokumen, aktif); tanpa nominal, bawaan satu orang.
+    _a("ubah_rekening", "Ubah rekening kas/bank", "C", "1", False, _BB),
+    # CR-T1 (K-28) — memutus pengajuan perubahan profil kredit pelanggan (plafon, termin, hari blokir, blokir manual);
+    # bernominal = plafon BARU (0 bila plafon tidak diubah), bawaan satu orang.
+    _a("ubah_profil_kredit", "Ubah profil kredit pelanggan", "C", "1", True, _PJ),
+    # PK-24 (K-17) — mencairkan uang muka yang sudah disetujui; pembanding = PEMOHON PD (penerima dana); bernominal =
+    # nilai PD, bawaan satu orang.
+    _a("cairkan_uang_muka", "Cairkan uang muka", "C", "1", True, _SDM),
+    # AG-T5 (K-44) — kartu tindakan asisten golongan C (bayar tagihan pemasok, bayar kontrabon, kas manual, jurnal manual,
+    # balik jurnal): pembanding = pembuat kartu yang menyetujuinya (`first_by`); bernominal = nominal kartu (total
+    # debit untuk jurnal), bawaan satu orang.
+    _a("asisten_uang_keluar", "Tindakan uang keluar dan jurnal lewat asisten", "C", "1", True, _BB),
+    # KM-T3 (K-25) — mengesahkan lembar insentif; pembanding = PENGAJU lembar (`submitted_by`); bernominal = total lembar
+    # (yang terbesar antara sebelum dan sesudah koreksi pemutus), bawaan satu orang.
+    _a("lembar_insentif", "Pengesahan lembar insentif", "C", "1", True, _SDM),
+    # Kas & Bank 1 (Tugas 3, spesifikasi §5.3) — menyetujui pindah saldo kas lama ke akun per rekening satu PT (sekali
+    # per PT, menyalakan akun per rekening); pembanding = PENYIAP usulan; tanpa nominal. Kelompok B, bawaan DUA orang:
+    # aksi baru yang rancangannya sudah mewajibkan orang kedua ("Finance menyetujui (orang kedua)").
+    _a("pindah_saldo_kas", "Pindah saldo kas ke akun per rekening", "B", "2", False, _BB),
+    # Kas & Bank 1 (Tugas 4, spesifikasi §5.2 / §7 butir 5) — menyetujui Pindah Dana antar rekening satu PT; pembanding =
+    # PEMBUAT dokumen; bernominal = nominal yang dipindah (tanpa biaya transfer). Kelompok C, bawaan SATU orang
+    # (perpindahan internal); dinaikkan per PT lewat jumlah orang atau batas nominal.
+    _a("pindah_dana", "Pindah dana antar rekening", "C", "1", True, _BB),
+    # Kas & Bank 2 (C6, spesifikasi §5.2 / §7 butir 3–4) — kas KELUAR manual di atas batas PT menjadi pengajuan yang
+    # baru terbit sesudah disetujui orang kedua; pembanding = PENGAJU; bernominal = nominal kas. Kelompok C, bawaan SATU
+    # orang dengan batas Rp 1.000.000 ("di atas" = lebih dari, `_BATAS_KHUSUS`); "2" = semua kas keluar manual.
+    _a("kas_keluar_manual", "Kas keluar manual", "C", "1", True, _BB),
+    # Kas & Bank 3 (C3, spesifikasi §5.3 / §7 butir 5) — menyetujui selisih opname kas (dibukukan ke selisih kas atau
+    # piutang karyawan); pembanding = PENGHITUNG opname; tanpa nominal. Kelompok B, bawaan DUA orang: selisih opname
+    # selalu butuh orang kedua (juga Admin — `ADMIN_TETAP_DUA_ORANG_AWAL`).
+    _a("selisih_kas", "Selisih opname kas", "B", "2", False, _BB),
+    # Kas & Bank 4 (C8, spesifikasi §5.4 / §7 butir 7) — menyetujui pindah saldo uang muka pemasok satu PT ke akunnya
+    # sendiri (sekali per PT, menyalakan akun uang muka pemasok); pembanding = PENYIAP usulan; tanpa nominal. Kelompok B,
+    # bawaan DUA orang (juga Admin — `ADMIN_TETAP_DUA_ORANG_AWAL`), pola `pindah_saldo_kas`.
+    _a("pindah_uang_muka_pemasok", "Pindah saldo uang muka pemasok ke akun sendiri", "B", "2", False, _BB),
+]

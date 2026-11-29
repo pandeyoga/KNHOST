@@ -101,15 +101,32 @@ async def _entity_for_write(request: Request, entity_id: Optional[str]) -> str:
 
 @router.get("/can-decide/me")
 async def can_decide_me(request: Request, doc_kind: str = Query(...), entity_id: Optional[str] = Query(None),
-                        amount: float = Query(0), level: int = Query(1), action: str = Query("approve")
-                        ) -> Dict[str, Any]:
-    """Boleh-tidaknya pemanggil memutus (untuk menonaktifkan tombol setujui/tolak dengan petunjuk)."""
+                        amount: float = Query(0), level: int = Query(1), action: str = Query("approve"),
+                        kontrol: str = Query(""), pengaju_id: str = Query(""),
+                        nominal: Optional[float] = Query(None)) -> Dict[str, Any]:
+    """Boleh-tidaknya pemanggil memutus (untuk menonaktifkan tombol setujui/tolak dengan petunjuk).
+
+    G2-C1 — `kontrol=<aksi kontrol dua orang>` (+ `pengaju_id` pembuat dokumen, `nominal` bila beda dari `amount`):
+    jawaban memuat `kontrol` = penilaian satu pintu `dual_control.periksa` untuk pemanggil, sehingga layar tidak lagi
+    menebak "pembuat ≠ penyetuju" dari nama peran (izin putus sendiri / satu-satunya pemegang izin ikut dinilai)."""
     actor = await current_user(request)
     _kind_or_400(doc_kind)
     ent = await _entity(request, entity_id)
     res = await aps.can_decide(doc_kind, None if ent == "all" else ent, amount, actor, max(1, int(level or 1)),
                                action="reject" if action == "reject" else "approve")
-    return {"allowed": res["allowed"], "code": res["code"], "message": res["message"], "who": res["who"]}
+    out = {"allowed": res["allowed"], "code": res["code"], "message": res["message"], "who": res["who"]}
+    if kontrol:
+        from services import dual_control as _dc
+        eid = "" if ent == "all" else ent
+        try:
+            dc = await _dc.periksa(kontrol, {"entity_id": eid}, actor, eid,
+                                   nominal=float(amount if nominal is None else nominal),
+                                   pengaju=[pengaju_id] if pengaju_id else [])
+        except KeyError:
+            raise HTTPException(status_code=400, detail="Jenis kontrol dua orang tidak dikenal.")
+        out["kontrol"] = {k: dc[k] for k in ("dua_orang", "sendiri", "admin_sendiri", "alasan_sendiri", "ditolak",
+                                             "pesan")}
+    return out
 
 
 @router.put("/{doc_kind}")

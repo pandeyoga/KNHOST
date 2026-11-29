@@ -89,7 +89,8 @@ async def test_U04_admin_sendiri_dicatat_lalu_dimatikan(klien, db, orang):
     r = await klien.post(f"/api/purchase-orders/{po1['id']}/approve", headers=orang["h_adm"])
     assert r.status_code == 200, r.text
     log = await db.approval_matrix_log.find({"doc_id": po1["id"]}, {"_id": 0}).to_list(10)
-    assert [x["outcome"] for x in log] == ["diputuskan sendiri oleh admin"]
+    # G2-C1 — jejak menyebut jalannya: izin `putus_sendiri.setujui_po` (bawaan Admin), bukan nama peran.
+    assert [x["outcome"] for x in log] == ["diputuskan sendiri — izin putus sendiri"]
     await atur("kontrol.admin_boleh_sendiri", False, "")
     try:
         po2 = await _po(db, "ent_ksc", orang["adm"])
