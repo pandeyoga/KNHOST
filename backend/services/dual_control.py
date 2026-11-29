@@ -134,18 +134,25 @@ async def periksa(aksi: str, dokumen: Dict[str, Any], aktor: Dict[str, Any], ent
     return out
 
 
+#: G1-A (09-CC-04) — kata kerja jejak "putus sendiri" menurut aksi sebenarnya (dulu selalu "approve").
+_KATA_PUTUS = {"approve": "menyetujui", "reject": "menolak", "cancel": "membatalkan"}
+
+
 async def tolak_bila_pelaku_sama(aksi: str, dokumen: Dict[str, Any], aktor: Dict[str, Any],
                                  entity_id: str = "", *, nominal: float = 0.0,
                                  pengaju: Optional[Iterable[str]] = None,
                                  kecualikan_admin: bool = True,
                                  batas: Optional[float] = None,
-                                 dua_orang: Optional[bool] = None) -> Dict[str, Any]:
+                                 dua_orang: Optional[bool] = None,
+                                 tindakan: str = "approve") -> Dict[str, Any]:
     """(1) tidak butuh orang kedua, atau pelaku berbeda → lolos. (2) pelaku sama, aktor Admin,
     `kontrol.admin_boleh_sendiri` ya dan aksi tidak di `kontrol.admin_tetap_dua_orang` → lolos, dicatat di jejak
     persetujuan ("diputuskan sendiri oleh admin"). (3) selain itu 403.
 
     `kecualikan_admin=False` dipakai titik yang memang hanya bisa dijalankan Admin (buka kembali tutup buku): di sana
     pengecualian Admin akan membuat aturan dua orang tidak pernah berlaku. `dua_orang` — lihat `periksa`.
+    `tindakan` (G1-A, 09-CC-04) = aksi yang sebenarnya diputus (`approve` · `reject` · `cancel`), dicatat apa adanya di
+    jejak "diputuskan sendiri oleh admin" (bawaan `approve` untuk pemanggil lama).
     Jawaban: `{"dua_orang", "sendiri", "admin_sendiri"}`."""
     eid = entity_id or (dokumen or {}).get("entity_id") or ""
     res = await periksa(aksi, dokumen, aktor, eid, nominal=nominal, pengaju=pengaju,
@@ -155,9 +162,10 @@ async def tolak_bila_pelaku_sama(aksi: str, dokumen: Dict[str, Any], aktor: Dict
     if res["admin_sendiri"]:
         try:
             from services import approval_matrix_service as amx
-            await amx.record(stage=aksi, action="approve", actor=aktor or {}, doc=dokumen or {}, entity_id=eid,
-                             level_label=_aksi(aksi)["label"], outcome=OUTCOME_ADMIN,
-                             note=f"Admin memutuskan sendiri “{_aksi(aksi)['label']}” (kontrol dua orang).",
+            kata = _KATA_PUTUS.get(tindakan, "memutuskan")
+            await amx.record(stage=aksi, action=tindakan or "approve", actor=aktor or {}, doc=dokumen or {},
+                             entity_id=eid, level_label=_aksi(aksi)["label"], outcome=OUTCOME_ADMIN,
+                             note=f"Admin {kata} sendiri “{_aksi(aksi)['label']}” (kontrol dua orang).",
                              enforced=False, violation=False)
         except Exception as exc:  # noqa: BLE001 — jejak tidak boleh menggagalkan keputusan
             logger.warning("[dual_control] jejak admin gagal dicatat: %s", exc)

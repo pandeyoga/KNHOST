@@ -581,7 +581,7 @@ async def tolak(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, 
         raise _galat(409, _pesan_status(doc, "tolak"))
     try:
         await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, doc.get("entity_id") or "",
-                                                  pengaju=_penghitung(doc))
+                                                  pengaju=_penghitung(doc), tindakan="reject")
     except HTTPException as exc:
         if exc.status_code == 403:
             raise _galat(403, PESAN_TOLAK_SENDIRI) from exc
@@ -717,7 +717,8 @@ async def batal(count_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, 
         raise _galat(409, _pesan_batal_status(doc))
     if not lanjut:
         try:
-            await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, eid, pengaju=_penghitung(doc))
+            await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, eid, pengaju=_penghitung(doc),
+                                                      tindakan="cancel")
         except HTTPException as exc:
             if exc.status_code == 403:
                 raise _galat(403, PESAN_BATAL_SENDIRI) from exc

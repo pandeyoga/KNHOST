@@ -800,7 +800,8 @@ async def decide(amd_id: str, action: str, actor: Dict[str, Any],
     from services import dual_control as _dc
     kontrol = await _dc.tolak_bila_pelaku_sama("amandemen", amd, actor, amd.get("entity_id", ""),
                                      nominal=abs(float(((amd.get("impact") or {}).get("delta")) or 0)),
-                                     pengaju=[amd.get("proposed_by_id")])
+                                     pengaju=[amd.get("proposed_by_id")],
+                                     tindakan="reject" if action == "reject" else "approve")   # G1-A (09-CC-04)
 
     now = now_iso()
     if action == "reject":

@@ -548,7 +548,7 @@ async def decide(request_id: str, decision: str, note: str, actor: Dict[str, Any
         raise Galat(409, PESAN_DIPUTUS)
     eid, cid = req.get("entity_id") or "", req["customer_id"]
     await tolak_bila_pelaku_sama("ubah_profil_kredit", req, actor, eid, nominal=nominal_dari(req),
-                                 pengaju=[req.get("requested_by_id")])
+                                 pengaju=[req.get("requested_by_id")], tindakan=decision)
     catatan = str(note or "").strip()[:1000]
     putus = {"decided_by": actor.get("name", ""), "decided_by_id": actor.get("id", ""), "decided_at": now_iso(),
              "decision_note": catatan}

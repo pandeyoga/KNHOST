@@ -475,7 +475,7 @@ async def reject_price_approval(approval_id: str, payload: PriceApprovalDecision
     if doc["status"] not in DECIDABLE_STATUSES:
         raise HTTPException(status_code=409, detail=f"Status '{doc['status']}' tidak dapat ditolak")
     await dual_control.tolak_bila_pelaku_sama("harga_khusus", doc, user, doc.get("entity_id", ""),   # KF-T6
-                                              pengaju=_pengaju_harga(doc))
+                                              pengaju=_pengaju_harga(doc), tindakan="reject")   # G1-A (09-CC-04)
     if _so_bound(doc):
         via = await _decide_via_so(doc, "reject", payload, request)
         if via is not None:
