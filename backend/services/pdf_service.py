@@ -717,6 +717,19 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
             "content_hash": chash, "content_snapshot": snapshot}
 
 
+async def assert_may_print(user: dict, doc_type: str) -> None:
+    """07-G3/G4 — pemeriksaan SATU pintu sebelum dokumen dirender untuk pengguna (cetak PDF dan kirim WA): pelaku wajib
+    memegang izin LIHAT modul dokumen jenis itu (`DOC_REGISTRY[jenis]["module"]`). Izin cetak/kirim saja tidak cukup:
+    peran gudang berizin cetak tidak boleh mencetak Tagihan Supplier. Dipanggil SEBELUM dokumen dibaca (404 tidak
+    membocorkan keberadaan dokumen kepada yang tidak berhak). 403 berkalimat manusia (standar Z6)."""
+    module = (DOC_REGISTRY.get(doc_type) or {}).get("module")
+    if not module:
+        return
+    from dependencies import denied, has_permission
+    if not await has_permission(user, module, "view"):
+        raise denied([(module, "view")])
+
+
 async def render_document(doc_type: str, source_id: str, entity_id: str | None,
                           fmt: str = "pdf", cfg_override: dict | None = None, public_base: str = "",
                           hidden: set | None = None, override_layer: str = ""):

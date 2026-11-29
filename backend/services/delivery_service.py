@@ -78,10 +78,19 @@ async def save_settings(data: Dict[str, Any], actor: str = "") -> Dict[str, Any]
 async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
                         to: str, caption: str, message: str, actor: str,
                         trigger: Optional[str] = None, auto: bool = False,
-                        rule_id: Optional[str] = None) -> Dict[str, Any]:
+                        rule_id: Optional[str] = None,
+                        user: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`user` (pelaku manusia, 07-G4) — bila ada: jalur cetak yang sama dengan `GET /pdf/render` (izin modul dokumen
+    `assert_may_print` + penyamaran atribut `hidden_for_user`). Tanpa `user` = kirim otomatis oleh sistem
+    (`dispatch_event`, aturan auto-kirim) yang tidak punya pelaku — perilakunya tidak berubah."""
     reg = DOC_REGISTRY.get(doc_type)
     if not reg:
         raise ValueError("Jenis dokumen tidak dikenal")
+    hidden = None
+    if user:
+        await pdfsvc.assert_may_print(user, doc_type)
+        from services.field_visibility import hidden_for_user
+        hidden = await hidden_for_user(user)
     if not (to or "").strip():
         raise ValueError("Nomor WhatsApp tujuan wajib diisi")
     settings = await get_settings()
@@ -93,7 +102,7 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
     # Render PDF sebagai lampiran (validasi pipeline; di mode simulasi tak dikirim nyata).
     try:
         pdf, _ctype, built = await pdfsvc.render_document(
-            doc_type, source_id, entity_id, fmt="pdf", public_base=public_base())
+            doc_type, source_id, entity_id, fmt="pdf", public_base=public_base(), hidden=hidden)
     except LookupError as exc:
         raise LookupError(str(exc))
     number = doc_number(built["source"]) or source_id

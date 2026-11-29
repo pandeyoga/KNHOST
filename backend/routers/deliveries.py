@@ -46,7 +46,7 @@ async def send_whatsapp(body: WASendBody, request: Request):
     actor = user.get("email") or user.get("name") or user.get("id")
     try:
         res = await ds.send_whatsapp(body.doc_type, body.source_id, body.entity_id,
-                                     body.to, body.caption, body.message, actor)
+                                     body.to, body.caption, body.message, actor, user=user)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:

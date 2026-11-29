@@ -127,6 +127,7 @@ async def render_document(doc_type: str, source_id: str, request: Request,
     reg = DOC_REGISTRY.get(doc_type)
     if not reg:
         raise HTTPException(status_code=404, detail=f"Jenis dokumen '{doc_type}' tidak dikenal")
+    await svc.assert_may_print(user, doc_type)   # 07-G3 — izin modul dokumen jenis itu, bukan hanya `document.print`
     from services.field_visibility import hidden_for_user
     hidden = await hidden_for_user(user)
     source = await db[reg["collection"]].find_one({"id": source_id}, {"_id": 0})
