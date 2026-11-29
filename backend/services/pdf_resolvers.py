@@ -1078,6 +1078,53 @@ async def resolve_shipment(doc, db):
     }
 
 
+# ── G1-E (SJ-2) — Manifest Kendaraan: dokumen resmi satu truk (dulu hanya cetak layar peramban, gap G9) ──────────────
+async def resolve_delivery_manifest(doc, db):
+    from services.trip_service import manifest
+    from services.logistics_service import MODES
+    m = await manifest(doc)
+    items, roll_lines = [], []
+    for o in m["orders"]:
+        for s in o["shipments"]:
+            items.append({"no": len(items) + 1, "sj": s["shipment_no"] or "-", "pesanan": o["order_number"] or "-",
+                          "pelanggan": o.get("customer_name") or "-", "gudang": s["warehouse_name"] or "-",
+                          "barang": s["product_name"] or "-", "rolls": _rolls_cell(len(s["rolls"]) if s["rolls"] else None),
+                          "jumlah": s["qty_text"]})
+            roll_lines.append({"sj": s["shipment_no"] or "-",
+                               "roll": ", ".join(r.get("roll_no") or r["roll_id"] for r in s["rolls"]) or "-"})
+    mode = doc.get("mode")
+    angkut = ([{"label": "Ekspedisi", "value": doc.get("courier_name") or "-"},
+               {"label": "No. Resi", "value": doc.get("tracking_no") or "-"}] if mode == "expedition" else
+              [{"label": "Kendaraan", "value": doc.get("vehicle_plate") or "-"},
+               {"label": "Sopir", "value": doc.get("driver_name") or "-"}] if mode == "own_fleet" else [])
+    dests = list(dict.fromkeys(o.get("destination") for o in m["orders"] if o.get("destination")))
+    return {
+        "title": "Manifest Kendaraan", "number": doc.get("number") or doc["id"], "date": fmt_date(doc.get("created_at")),
+        # Status tidak dicetak: manifest ditandatangani saat muat; tahap perjalanan sesudahnya bukan isi dokumen.
+        "status": None,
+        "meta": [{"label": "Moda", "value": MODES.get(mode, mode or "-")}, *angkut,
+                 {"label": "Tujuan", "value": " | ".join(dests) or doc.get("destination") or "-"},
+                 {"label": "Perkiraan tiba", "value": fmt_date(doc.get("eta")) or "-"},
+                 {"label": "Dicetak", "value": fmt_now(seconds=True)}],
+        "columns": [_col("no", "No", "num"), _col("sj", "No. Surat Jalan"), _col("pesanan", "Pesanan"),
+                    _col("pelanggan", "Pelanggan"), _col("gudang", "Gudang"), _col("barang", "Barang"),
+                    _col_rolls(), _col("jumlah", "Jumlah", "num")],
+        "items": items,
+        "totals": [{"label": "Pesanan", "value": str(m["totals"]["orders"])},
+                   {"label": "Surat Jalan", "value": str(m["totals"]["shipments"])},
+                   {"label": "Total Roll", "value": str(m["totals"]["rolls"]), "strong": True}],
+        "extra_tables": [{"title": "Roll per Surat Jalan",
+                          "columns": [_col("sj", "No. Surat Jalan"), _col("roll", "No. Roll")], "items": roll_lines,
+                          "note": "Daftar kemasan lengkap (lot, warna, panjang) ada di lampiran setiap Surat Jalan."}],
+        "notes": ("Setiap pesanan memakai Surat Jalannya sendiri; manifest ini memuat semua Surat Jalan yang naik "
+                  "kendaraan yang sama. Periksa jumlah roll per Surat Jalan saat muat."),
+        "signatures": [{"label": "Petugas Gudang", "role": "Gudang", "name": doc.get("created_by") or ""},
+                       {"label": "Sopir / Pengangkut", "role": "Sopir",
+                        "name": doc.get("driver_name") or doc.get("courier_name") or ""}],
+        "_amount": 0,
+    }
+
+
 async def _shipment_list_rows(rows, db):
     """Pusat Dokumen — dokumen `shipments` per barang → satu baris per nomor SJ (kepala sesungguhnya, bukan kepala di
     halaman ini saja)."""
@@ -1618,6 +1665,8 @@ DOC_REGISTRY = {
     # jenis jejak kanonik `shipment`, sehingga Jejak Dokumen bisa mencetaknya. `list_rows` = satu baris per nomor.
     "shipment":        {"label": "Surat Jalan",          "collection": "shipments",       "module": "wms",            "esignable": True,  "resolver": resolve_shipment,
                         "list_rows": _shipment_list_rows},
+    # G1-E (SJ-2) — manifest satu kendaraan (nomor LG, semua SJ + roll), ditandatangani gudang & sopir.
+    "delivery_manifest": {"label": "Manifest Kendaraan", "collection": "logistics_deliveries", "module": "logistics", "esignable": True, "resolver": resolve_delivery_manifest},
     "put_away":        {"label": "Daftar Put-Away",     "collection": "purchase_orders", "module": "wms",            "esignable": False, "resolver": resolve_put_away},
     "md_sample_work_order": {"label": "Surat Perintah Kerja Sampel R&D", "collection": "md_samples", "module": "rnd",
                              "esignable": False, "resolver": resolve_md_sample_work_order},   # UAT 24 Okt (P3.1)

@@ -50,7 +50,8 @@ def test_ln071_multi_order_delivery_and_manifest(h):
     if len(by_order) < 2:
         pytest.skip("butuh SJ belum diangkut dari >=2 SO")
     pick = list(by_order.values())[:2]
-    ids = [s["id"] for s in pick]
+    # G1-E (SJ-2) — satu baris per nomor SJ; seluruh baris barangnya (`shipment_ids`) naik pengiriman yang sama.
+    ids = [i for s in pick for i in (s.get("shipment_ids") or [s["id"]])]
     body = {"shipment_ids": ids, "mode": "expedition", "courier_name": "TEST_L07"}
     d = requests.post(f"{BASE}/logistics/deliveries", headers=h, json=body)
     try:

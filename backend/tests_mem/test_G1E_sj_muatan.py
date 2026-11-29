@@ -306,3 +306,115 @@ async def test_G1E_U7_cetakan_tingkat_so_bukan_sj(siap, klien, kepala_admin):
     assert r.status_code == 200 and "Rekap Pengiriman" in r.text and "Status per roll" in r.text
     assert not _ADA_RUPIAH.search(_isi(r.text))
     assert (await klien.get(f"/api/pdf/render/packing_list/{so['id']}", headers=kepala_admin)).status_code == 404
+
+
+# ── Tugas 4 — muatan sebagai satuan: satu nomor SJ satu truk, manifest resmi, Perjalanan Pesanan ───────────────────
+async def _buat_lg(klien, h, ids, **lain) -> Dict[str, Any]:
+    r = await klien.post("/api/logistics/deliveries", headers=h, json={
+        "shipment_ids": ids, "mode": "expedition", "courier_name": "JNE Cargo", "tracking_no": "RESI-77", **lain})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_G1E_U14_meja_gudang_satu_baris_per_nomor(siap, klien, kepala_admin):
+    """G13 Meja Gudang — TIDAK BERLAKU (bukti): antrean "SJ belum diangkut" sudah satu baris per nomor SJ sejak
+    Trial 22 Okt (A2) — `work_desk_service.warehouse_admin_desk`."""
+    r = await klien.get("/api/warehouse-admin/desk", headers=kepala_admin)
+    assert r.status_code == 200, r.text
+    q = next(x for x in r.json()["queues"] if x["id"] == "sj_belum_diangkut")
+    nos = [row["number"] for row in q["rows"]]
+    assert len(nos) == len(set(nos)) and nos.count(siap["m1"]["shipment_no"]) == 1
+    row = next(x for x in q["rows"] if x["number"] == siap["m1"]["shipment_no"])
+    assert row["ref_id"] == siap["m1"]["shipments"][0]["id"] and row["value"] == 300
+
+
+async def test_G1E_U15_perjalanan_pesanan_satu_baris_per_nomor(siap, klien, kepala_admin):
+    so, m1, m2 = siap["so"], siap["m1"], siap["m2"]
+    j = (await klien.get(f"/api/sales-orders/{so['id']}/journey", headers=kepala_admin)).json()
+    assert [(s["shipment_no"], s["seq"], s["qty_rolls"], s["qty"]) for s in j["shipments"]] == [
+        (m1["shipment_no"], 1, 3, 300), (m2["shipment_no"], 2, 2, 200)]
+    assert j["shipments"][0]["product_name"] == "Kain Satin + 1 barang lain"
+    langkah = next(s for s in j["steps"] if s["key"] == "dikirim")
+    assert langkah["detail"] == f"{m1['shipment_no']} · {m2['shipment_no']}"   # dulu "SJ-a · SJ-a · SJ-b"
+
+
+async def test_G1E_U8_dua_gudang_dua_sj_satu_truk(siap, db, klien, kepala_admin):
+    so = await _pesanan(db, "D", [(SATIN, WH1, 100.0, [{"no": "D1", "panjang": 100.0}]),
+                                  (KATUN, WH2, 100.0, [{"no": "D2", "panjang": 100.0}])])
+    await _ambil(db, so, ["D1", "D2"])
+    a, b = await _kirim_muatan(so, WH1), await _kirim_muatan(so, WH2)
+    assert a["shipment_no"] != b["shipment_no"]            # T2: gudang asal berbeda = dua SJ
+    lg = await _buat_lg(klien, kepala_admin, [a["shipments"][0]["id"], b["shipments"][0]["id"]])
+    m = (await klien.get(f"/api/logistics/deliveries/{lg['id']}/manifest", headers=kepala_admin)).json()
+    assert m["totals"] == {"orders": 1, "shipments": 2, "rolls": 2}
+    (o,) = m["orders"]
+    assert [(s["shipment_no"], s["warehouse_name"]) for s in o["shipments"]] == [
+        (a["shipment_no"], "Gudang Soreang"), (b["shipment_no"], "Gudang Rancamalang")]
+
+
+async def test_G1E_U9_satu_nomor_satu_truk(siap, db, klien, kepala_admin):
+    from services import pdf_resolvers as pr
+    m2 = siap["m2"]
+    rows = (await klien.get("/api/logistics/shipments/unassigned", headers=kepala_admin)).json()
+    nos = [r["shipment_no"] for r in rows]
+    assert len(nos) == len(set(nos))                      # satu baris per nomor SJ
+    row = next(r for r in rows if r["shipment_no"] == m2["shipment_no"])
+    assert row["id"] == m2["shipments"][0]["id"] and sorted(row["shipment_ids"]) == sorted(
+        s["id"] for s in m2["shipments"]) and row["lines"] == 2 and row["qty"] == 200
+    assert row["customer_name"] == "Toko Kain Sejahtera" and "rolls" not in row
+    # memilih satu baris (kepala saja) → seluruh baris bernomor itu ikut naik truk yang sama
+    lg = await _buat_lg(klien, kepala_admin, [m2["shipments"][0]["id"]])
+    assert sorted(lg["shipment_ids"]) == sorted(s["id"] for s in m2["shipments"])
+    assert lg["shipment_nos"] == [m2["shipment_no"]]
+    assert await db.shipments.count_documents({"shipment_no": m2["shipment_no"], "logistics_id": lg["id"]}) == 2
+    siap["lg"] = lg
+    # SJ menyebut pengangkutnya
+    ctx = await pr.resolve_shipment(m2["shipments"][1], db)
+    assert _meta(ctx)["Kendaraan / Pengangkut"] == f"{lg['number']} · JNE Cargo · resi RESI-77"
+    assert ctx["signatures"][1]["name"] == "JNE Cargo"
+    # SJ lama yang terlanjur terbelah (satu baris sudah di pengiriman lain): sisanya tetap bisa diangkut sendiri
+    await db.shipments.insert_many([   # fixture: data lama
+        {"id": "shp_g1e_lama_1", "shipment_no": "KSC/SJ-LAMA-01", "entity_id": KSC, "order_id": siap["so"]["id"],
+         "product_id": SATIN, "qty": 10.0, "unit": "yard", "status": "dispatched", "created_at": "2026-11-01T01:00:00",
+         "logistics_id": "lgs_lama", "logistics_number": "LG-LAMA", "logistics_status": "in_transit"},
+        {"id": "shp_g1e_lama_2", "shipment_no": "KSC/SJ-LAMA-01", "entity_id": KSC, "order_id": siap["so"]["id"],
+         "product_id": KATUN, "qty": 10.0, "unit": "yard", "status": "dispatched", "created_at": "2026-11-01T01:00:01"}])
+    sisa = await _buat_lg(klien, kepala_admin, ["shp_g1e_lama_2"])
+    assert sisa["shipment_ids"] == ["shp_g1e_lama_2"]
+    await db.shipments.delete_many({"id": {"$in": ["shp_g1e_lama_1", "shp_g1e_lama_2"]}})
+    await db.logistics_deliveries.delete_one({"id": sisa["id"]})
+
+
+async def test_G1E_U10_nomor_sj_unik_di_pengiriman(siap, db, klien, kepala_admin):
+    lg = siap["lg"]
+    d = (await klien.get(f"/api/logistics/deliveries/{lg['id']}", headers=kepala_admin)).json()
+    assert d["shipment_nos"] == [siap["m2"]["shipment_no"]]
+    # pengiriman lama yang menyimpan nomor berulang (satu per baris barang) tampil unik
+    await db.logistics_deliveries.insert_one({   # fixture: data lama
+        "id": "lgs_g1e_lama", "number": "KSC/LG-LAMA", "entity_id": KSC, "status": "prepared", "mode": "expedition",
+        "shipment_ids": ["x1", "x2", "x3"], "shipment_nos": ["SJ-9", "SJ-9", "SJ-10"], "created_at": now_iso()})
+    d = (await klien.get("/api/logistics/deliveries/lgs_g1e_lama", headers=kepala_admin)).json()
+    assert d["shipment_nos"] == ["SJ-9", "SJ-10"]
+    rows = (await klien.get("/api/logistics/deliveries", headers=kepala_admin, params={"q": "LG-LAMA"})).json()
+    assert rows[0]["shipment_nos"] == ["SJ-9", "SJ-10"]
+    await db.logistics_deliveries.delete_one({"id": "lgs_g1e_lama"})
+
+
+async def test_G1E_U13_manifest_kendaraan_dokumen_resmi(siap, db, klien, kepala_admin):
+    from services import pdf_resolvers as pr
+    from services.doc_refs_service import pdf_type_of
+    lg, m2 = siap["lg"], siap["m2"]
+    doc = await db.logistics_deliveries.find_one({"id": lg["id"]}, {"_id": 0})
+    ctx = await pr.resolve_delivery_manifest(doc, db)
+    assert ctx["title"] == "Manifest Kendaraan" and ctx["number"] == lg["number"] and ctx["status"] is None
+    assert [(i["sj"], i["pesanan"], i["rolls"], i["jumlah"]) for i in ctx["items"]] == [
+        (m2["shipment_no"], siap["so"]["number"], "2", "200 yard")]
+    assert _tot(ctx) == {"Pesanan": "1", "Surat Jalan": "1", "Total Roll": "2"}
+    assert [s["label"] for s in ctx["signatures"]] == ["Petugas Gudang", "Sopir / Pengangkut"]
+    assert ctx["extra_tables"][0]["items"][0]["roll"] == "RL-A-A3, RL-A-K2"
+    r = await klien.get(f"/api/pdf/render/delivery_manifest/{lg['id']}", headers=kepala_admin,
+                        params={"format": "html"})
+    assert r.status_code == 200 and lg["number"] in r.text and not _ADA_RUPIAH.search(_isi(r.text))
+    types = {t["doc_type"]: t for t in (await klien.get("/api/pdf/doc-types", headers=kepala_admin)).json()}
+    assert types["delivery_manifest"]["label"] == "Manifest Kendaraan" and types["delivery_manifest"]["esignable"]
+    assert pdf_type_of("shipment") == "shipment"          # kartu Jejak Dokumen SJ kini bisa dicetak

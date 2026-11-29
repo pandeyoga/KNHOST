@@ -94,7 +94,9 @@ async def unassigned_shipments(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
         r["delivery_date"] = "" if pickup else (so or {}).get("delivery_date", "")
         r["shipping_address"] = "" if pickup else _addr_text((so or {}).get("shipping_address"))
         out.append(safe_doc(r))
-    return out
+    # G1-E (SJ-2) — satu baris per NOMOR Surat Jalan (`shipment_ids` = semua baris barangnya), bukan per baris barang.
+    from services.shipment_load_service import group_rows
+    return group_rows(out)
 
 
 def _addr_text(v: Any) -> str:
@@ -166,6 +168,11 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
     ships = await db.shipments.find({"id": {"$in": ids}}, {"_id": 0, "rolls": 0}).to_list(100)
     if len(ships) != len(set(ids)):
         raise ValueError("Ada Surat Jalan yang tidak ditemukan.")
+    # G1-E (SJ-2, keputusan O13-1) — satu nomor SJ hanya naik SATU kendaraan: baris lain bernomor sama yang belum
+    # diangkut ikut serta (dulu pemilihan per baris barang bisa membelah satu kertas SJ ke dua truk).
+    from services.shipment_load_service import with_unassigned_siblings
+    ships = await with_unassigned_siblings(ships)
+    ids = [s["id"] for s in ships]
     for s in ships:
         if s.get("entity_id") and s["entity_id"] != entity_id:
             raise ValueError(f"Surat Jalan {s.get('shipment_no')} milik badan usaha lain.")
@@ -189,7 +196,8 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
                     "customer_name": (so_map.get(o) or {}).get("customer_name", ""),
                     "destination": _addr_text((so_map.get(o) or {}).get("shipping_address")),
                     "shipment_ids": [s["id"] for s in ships if s.get("order_id") == o],
-                    "shipment_nos": [s.get("shipment_no", "") for s in ships if s.get("order_id") == o]} for o in order_ids]
+                    "shipment_nos": list(dict.fromkeys(s.get("shipment_no", "") for s in ships
+                                                       if s.get("order_id") == o))} for o in order_ids]
     multi = len(order_ids) > 1
     pickup_order = _is_pickup_order(so)
     mode = (payload.get("mode") or "expedition").strip()
@@ -222,7 +230,8 @@ async def create_delivery(payload: Dict[str, Any], actor: Dict[str, Any], entity
         "customer_id": so.get("customer_id", ""),
         "customer_name": "; ".join(dict.fromkeys(o["customer_name"] for o in orders_meta if o["customer_name"])) if multi
         else so.get("customer_name", ""),
-        "shipment_ids": ids, "shipment_nos": [s.get("shipment_no", "") for s in ships],
+        # G1-E (SJ-2) — nomor SJ unik (dulu satu per baris barang: "SJ-00101, SJ-00101" di layar sopir).
+        "shipment_ids": ids, "shipment_nos": list(dict.fromkeys(s.get("shipment_no", "") for s in ships)),
         "mode": mode, "fulfillment_method": "ambil" if pickup_order else "kirim",
         "courier_name": (payload.get("courier_name") or "").strip() if mode == "expedition" else "",
         "service_level": (payload.get("service_level") or "").strip() if mode == "expedition" else "",
@@ -281,6 +290,8 @@ def _enrich(doc: Dict[str, Any]) -> Dict[str, Any]:
         return doc
     doc["status_label"] = _status_label(doc)
     doc["mode_label"] = MODES.get(doc.get("mode"), doc.get("mode"))
+    if doc.get("shipment_nos"):   # G1-E (SJ-2) — pengiriman lama menyimpan nomor berulang (per baris barang)
+        doc["shipment_nos"] = list(dict.fromkeys(doc["shipment_nos"]))
     pos = doc.get("positions") or []
     doc["last_position"] = pos[-1] if pos else None
     photos = doc.get("photos") or []

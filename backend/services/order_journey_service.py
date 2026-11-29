@@ -64,12 +64,11 @@ async def _outbound_tasks(order_id: str) -> List[Dict[str, Any]]:
 
 
 async def _shipments(order_id: str) -> List[Dict[str, Any]]:
-    rows = await db.shipments.find(
-        {"order_id": order_id},
-        {"_id": 0, "id": 1, "shipment_no": 1, "status": 1, "qty": 1, "unit": 1,
-         "product_name": 1, "created_at": 1, "warehouse_name": 1, "is_partial": 1}
-    ).sort("created_at", 1).to_list(100)
-    return [safe_doc(r) for r in rows]
+    """G1-E (SJ-2) — satu baris per NOMOR Surat Jalan (muatan, "Pengiriman ke-n"), bukan per baris barang."""
+    from services import shipment_load_service as sls
+    keys = ("id", "shipment_no", "status", "qty", "unit", "qty_text", "qty_rolls", "product_name", "created_at",
+            "warehouse_name", "is_partial", "seq", "stage", "stage_label", "lines")
+    return [safe_doc({k: ld.get(k) for k in keys}) for ld in await sls.loads_for_order(order_id)]
 
 
 async def _logistics(order_id: str) -> List[Dict[str, Any]]:
