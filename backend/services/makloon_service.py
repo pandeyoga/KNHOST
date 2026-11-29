@@ -41,6 +41,19 @@ async def compute_makloon_scorecard(makloon_id: str) -> Optional[Dict[str, Any]]
 
     realized_yield = round(total_output / total_input, 4) if total_input else None
     yield_attainment = round(total_output / total_expected, 4) if total_expected else None
+    # G2-F (N10-03, peta dampak skor mitra) — tepat waktu = tanggal terima (WIB) ≤ tenggat langkah. Hanya langkah yang
+    # punya tenggat (dipasang saat dikirim, dari lead time kontrak/mitra); langkah lama tanpa tenggat tidak dihitung.
+    from services.book_date import tanggal_buku
+    due_steps = on_time_steps = 0
+    for s in received:
+        if not s.get("due_date") or not s.get("received_at"):
+            continue
+        try:
+            tepat = tanggal_buku(s["received_at"]) <= tanggal_buku(s["due_date"])
+        except ValueError:
+            continue
+        due_steps += 1
+        on_time_steps += 1 if tepat else 0
 
     return {
         "makloon_id": makloon_id,
@@ -56,6 +69,8 @@ async def compute_makloon_scorecard(makloon_id: str) -> Optional[Dict[str, Any]]
             "total_byproduct_qty": round(total_byproduct, 3),
             "realized_yield": realized_yield,
             "yield_attainment": yield_attainment,
+            "due_steps": due_steps, "on_time_steps": on_time_steps,
+            "on_time_rate": round(on_time_steps / due_steps, 4) if due_steps else None,
             "total_service_cost": round(total_service, 2),
         },
         "generated_at": now_iso(),

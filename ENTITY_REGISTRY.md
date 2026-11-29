@@ -361,6 +361,16 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 > `expected_finished_qty`, `expected_byproduct_qty`, `explain[]`, `based_on_step` = langkah diterima terakhir, 0 = rencana);
 > estimasi langkah yang belum dikirim dihitung ulang beruntun. `steps[].formula` = rumus resep yang dipakai estimasi saat
 > SPK dibuat (hanya bila metode `formula`). `steps[].estimate.factor` (N12-02) = hasil per 1 satuan bahan.
+> G2-F (29 Nov 2026, N10-03): `steps[].due_date` (tenggat WIB `YYYY-MM-DD`), `due_lead_days`, `due_basis`
+> (`langkah|kontrak|mitra`, kosong = tanpa lead time → tanpa tenggat) dipasang saat bahan dikirim (`issue_step`, juga
+> teruskan mitra → mitra), dari lead time langkah > kontrak > mitra (`makloon_wip_service.tenggat_untuk`). SPK yang sudah
+> di mitra sebelumnya tanpa tenggat (tidak dihitung ulang). ETA "akan datang" (`perkiraan_tiba`) membaca janji/tenggat.
+> G2-F (N10-06, O10-2): `steps[].progress_notes[] {id mkp_, at, by, by_id, pct, qty_done, promised_date, note}` +
+> ringkasan `progress_pct`, `progress_qty_done`, `promised_date` (janji kirim terbaru), `progress_at`; tiap catatan juga
+> satu baris `timeline` (`event: progress`). Ditulis `POST /api/makloon-wip/{id}/steps/{seq}/progress` (izin
+> `makloon_order.update`, `routers/makloon_wip.py`); posisi di mitra `GET /api/makloon-wip`, rantai lintas SPK
+> `GET /api/makloon-wip/rantai/{id}` (diturunkan dari `inventory_rolls.acquired.ref_id` × `bucket_ref.mko_id`, tanpa field
+> baru). Pengingat `notifications.type = makloon_tenggat` (ref `mko_tenggat:<mko>:<seq>:<dekat|lewat>:<tenggat>`).
 
 ### makloon_orders  [M3 IMPLEMENTED — Transaksi Makloon/Subkontrak (Procure→Process→Pay)]
 ```

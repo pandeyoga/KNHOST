@@ -1116,6 +1116,16 @@ for _role, _mods in A2_DEFAULT_PAIRS.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
+# G2-F (O10-2, pemilik 29 Nov) — catat progres mitra & janji kirim baru di langkah yang kainnya sedang di mitra
+# (`POST /api/makloon-wip/{id}/steps/{seq}/progress`); juga penerima bawaan pengingat tenggat makloon
+# (`reminder_policy` "makloon_tenggat"). MD dan Admin Gudang (keputusan), Admin & Manajer (pemegang semua aksi makloon);
+# Finance ikut lewat K-FIN-01 (setara Manajer) di blok terakhir. Tanpa jurnal.
+G2F_DEFAULT_PAIRS = {r: {"makloon_order": ("update",)} for r in ("admin", "manager", "md", "warehouse_admin")}
+for _role, _mods in G2F_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
 # ═══════════════════════════════════════════════════════════════════════════
 # G2-E (MK-3, keputusan pemilik O11-3) — SPK makloon yang menyimpang dari rantai artikel (bahan di luar keluarga kain
 # dasar, tahap di luar rute terdaftar, data rantai belum lengkap) saat `makloon.rantai_artikel` = `block`: wajib alasan

@@ -84,6 +84,8 @@ export const ApprovalRulesSettings = lazy(() => import("./features/settings/Appr
 // FASE E-4 (E4d) — satu layar untuk semua master berlapis global → badan usaha.
 export const EntityMastersView = lazy(() => import("./features/settings/masters/EntityMastersView"));
 export const MakloonClaimRecapView = lazy(() => import("./features/purchasing/makloon/MakloonClaimRecapView"));
+// G2-F — Stok di Mitra Makloon (posisi WIP per mitra × SPK × tahap, tenggat, progres, rantai).
+export const MakloonWipView = lazy(() => import("./features/purchasing/makloon/MakloonWipView"));
 export const ClientDatasetImportView = lazy(() => import("./features/settings/masters/ClientDatasetImportView"));
 export const GradeMasterView = lazy(() => import("./features/settings/masters/GradeMasterView"));
 // FASE E-3 — layar "Badan Usaha & Akses" (entitas + akun + kesiapan) dalam satu pintu.

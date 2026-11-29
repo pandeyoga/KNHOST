@@ -1,0 +1,572 @@
+"""G2-F (MK-4 dimajukan) — stok WIP di mitra makloon: tenggat langkah, catatan progres, posisi di mitra, rantai lintas
+SPK, dan pengingat tenggat.
+
+Sumber: `docs/audit/permintaan-pemilik-2026-11-29/15_wip_makloon_rantai.md` §3 (N10-03, N10-05, N10-06) dan §2 (nilai WIP
+akrual); keputusan O10-1/O10-2 + tambahan pemilik 4 (`docs/keputusan/2026-11-29_DAFTAR_PERTANYAAN_TERBUKA.md`).
+
+Tidak ada koleksi, akun, atau jurnal baru:
+* **tenggat** = field langkah SPK (`steps[].due_date` WIB, `due_lead_days`, `due_basis`) yang dipasang saat bahan dikirim
+  (`makloon_order_service.issue_step`, juga lewat teruskan mitra → mitra) dari lead time langkah > kontrak > mitra —
+  pembantu G1-D `_lead_days`. Langkah tanpa lead time tetap tanpa tenggat (perilaku sebelum paket ini);
+* **progres** = `steps[].progress_notes[]` + ringkasan (`progress_pct`, `promised_date`, `progress_at`) + `timeline` SPK;
+* **posisi di mitra** = roll `status: subcon` per `bucket_ref.id` langkah — sumber yang sama dengan jurnal kirim
+  (Dr WIP makloon / Cr Persediaan), nilai per roll dari `roll_service.roll_value_cents`;
+* **rantai** lintas SPK diturunkan dari roll: hasil SPK A (`acquired.via = subcon_receipt`, `acquired.ref_id = A`) yang
+  dikirim ke langkah SPK B (`bucket_ref.type = subcon`, `bucket_ref.mko_id = B`). Keduanya ber-indeks (`ROLL_REF_FIELDS`).
+"""
+import datetime as _dt
+from typing import Any, Dict, List, Optional
+
+from db import db
+
+#: Dasar tenggat langkah — dari mana lead time-nya diambil (urutan G1-D `_lead_days`).
+DASAR_TENGGAT = {"langkah": "lead time langkah", "kontrak": "lead time kontrak", "mitra": "lead time mitra"}
+
+
+def _hari(v: Any) -> int:
+    try:
+        n = int(float(v or 0))
+    except (TypeError, ValueError):
+        return 0
+    return n if n > 0 else 0
+
+
+def tenggat_untuk(step: Dict[str, Any], contracts: Dict[str, Dict[str, Any]], partners: Dict[str, Dict[str, Any]],
+                  issued_at: str) -> Dict[str, Any]:
+    """`{due_date, due_lead_days, due_basis}` langkah yang dikirim pada `issued_at` (ISO; tanggal kirim WIB).
+
+    Lead time: langkah > kontrak > mitra — urutan yang sama dengan perkiraan tiba G1-D (`makloon_order_service.
+    _lead_days`), supaya tenggat dan ETA "barang akan datang" tidak pernah memakai angka berbeda. Tanpa lead time →
+    semua kosong (tidak ada tenggat yang dikarang)."""
+    from services.book_date import tanggal_buku
+    kandidat = (("langkah", step.get("lead_time_days")),
+                ("kontrak", (contracts.get(step.get("contract_id") or "") or {}).get("lead_time_days")),
+                ("mitra", (partners.get(step.get("makloon_id") or "") or {}).get("lead_time_days")))
+    for dasar, nilai in kandidat:
+        n = _hari(nilai)
+        if n:
+            kirim = tanggal_buku(issued_at)
+            return {"due_date": (_dt.date.fromisoformat(kirim) + _dt.timedelta(days=n)).isoformat(),
+                    "due_lead_days": n, "due_basis": dasar}
+    return {"due_date": "", "due_lead_days": 0, "due_basis": ""}
+
+
+async def pasang_tenggat(step: Dict[str, Any]) -> None:
+    """Tulis tenggat ke dict langkah yang BARU dikirim (dipanggil `issue_step` sebelum tulisan CAS-nya, jadi tenggat
+    tersimpan dalam tulisan yang sama dengan status `issued`)."""
+    from services import makloon_order_service as _mos
+    contracts, partners = await _mos.lead_time_maps([{"steps": [step]}])
+    step.update(tenggat_untuk(step, contracts, partners, step.get("issued_at") or ""))
+
+
+# ─── Catatan progres mitra (N10-06, O10-2) ──────────────────────────────────────────────────────────────────────────
+
+PESAN_PROGRES_KOSONG = ("Isi paling sedikit satu: persen selesai, jumlah yang sudah selesai, janji kirim baru, atau "
+                        "catatan.")
+
+
+def angka(v: Any) -> str:
+    """1200.0 → "1.200"; 12.5 → "12,5" (teks pesan untuk pengguna)."""
+    s = f"{float(v or 0):,.2f}".rstrip("0").rstrip(".")
+    return s.replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+async def catat_progres(mko_id: str, seq: int, data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Catat progres mitra untuk langkah yang kainnya sedang di mitra (`issued`): persen selesai, jumlah selesai (satuan
+    hasil), janji kirim baru (memperbarui perkiraan tiba), catatan. Tanpa jurnal dan tanpa mengubah stok.
+
+    Tulisan bersyarat: langkah masih `issued`, SPK tidak batal, dan tidak sedang dikunci proses lain (`saga_lock`) —
+    progres tidak boleh menimpa penerimaan yang sedang berjalan. Satu catatan = satu baris `progress_notes` + satu baris
+    Riwayat SPK (`timeline`)."""
+    from fastapi import HTTPException
+    from core_utils import new_id, now_iso
+    from services.book_date import tanggal_buku, tanggal_panjang
+    order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "timeline": 0})
+    if not order:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    step = next((s for s in order.get("steps") or [] if int(s.get("seq") or 0) == int(seq)), None)
+    if not step:
+        raise HTTPException(status_code=404, detail=f"Langkah {seq} tidak ada di {order.get('mko_number') or 'SPK ini'}.")
+    if order.get("status") == "cancelled" or step.get("status") != "issued":
+        raise HTTPException(status_code=409, detail=(
+            f"Langkah {seq} tidak sedang dikerjakan mitra (kain belum dikirim, sudah diterima, atau SPK dibatalkan) — "
+            "progres hanya dicatat untuk kain yang sedang di mitra."))
+    pct = data.get("progress_pct")
+    qty = data.get("qty_done")
+    note = str(data.get("note") or "").strip()
+    janji = str(data.get("promised_date") or "").strip()
+    if pct is None and qty is None and not janji and not note:
+        raise HTTPException(status_code=400, detail=PESAN_PROGRES_KOSONG)
+    if janji:
+        try:
+            janji = tanggal_buku(janji)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Janji kirim harus berupa tanggal (contoh 2026-12-12).")
+        kirim = tanggal_buku(step["issued_at"]) if step.get("issued_at") else ""
+        if kirim and janji < kirim:
+            raise HTTPException(status_code=400, detail=(
+                f"Janji kirim tidak boleh sebelum tanggal bahan dikirim ({tanggal_panjang(kirim)})."))
+    at = now_iso()
+    name = actor.get("name") or ""
+    pct_v: Any = None
+    if pct is not None:
+        pct_v = round(float(pct), 1)
+        pct_v = int(pct_v) if float(pct_v).is_integer() else pct_v
+    cat = {"id": new_id("mkp"), "at": at, "by": name, "by_id": actor.get("id") or "", "pct": pct_v,
+           "qty_done": (round(float(qty), 3) if qty is not None else None), "promised_date": janji, "note": note}
+    bagian: List[str] = []
+    if pct_v is not None:
+        bagian.append(f"progres {angka(pct_v)}%")
+    if cat["qty_done"] is not None:
+        bagian.append(" ".join(x for x in (angka(cat["qty_done"]), step.get("output_unit") or "", "selesai") if x))
+    if janji:
+        lama = step.get("promised_date") or step.get("due_date") or ""
+        asal = "janji" if step.get("promised_date") else "tenggat"
+        bagian.append(f"janji kirim {tanggal_panjang(janji)}"
+                      + (f" (sebelumnya {asal} {tanggal_panjang(lama)})" if lama and lama != janji else ""))
+    teks = (f"Langkah {seq} ({step.get('stage_label') or step.get('process_type') or 'proses'}) · "
+            f"{step.get('makloon_name') or 'mitra'}: " + (" · ".join(bagian) or "catatan") + f" oleh {name}"
+            + (f" — {note}" if note else ""))
+    ringkas: Dict[str, Any] = {"steps.$.progress_at": at, "updated_at": at}
+    if pct_v is not None:
+        ringkas["steps.$.progress_pct"] = pct_v
+    if cat["qty_done"] is not None:
+        ringkas["steps.$.progress_qty_done"] = cat["qty_done"]
+    if janji:
+        ringkas["steps.$.promised_date"] = janji
+    res = await db.makloon_orders.update_one(
+        {"id": mko_id, "status": {"$ne": "cancelled"}, "saga_lock": {"$exists": False},
+         "steps": {"$elemMatch": {"seq": step["seq"], "status": "issued"}}},
+        {"$set": ringkas,
+         "$push": {"steps.$.progress_notes": cat, "timeline": {"at": at, "event": "progress", "note": teks}}})
+    if not res.modified_count:
+        raise HTTPException(status_code=409, detail="SPK berubah bersamaan (sedang diterima atau dikirim) — muat ulang.")
+    return {"catatan": cat, "teks": teks}
+
+
+# ─── Posisi WIP di mitra (tambahan pemilik 4) ───────────────────────────────────────────────────────────────────────
+
+#: SPK yang mungkin punya kain di mitra: berjalan, sebagian diterima, atau batal dengan bahan belum diretur.
+STATUS_SPK_DI_MITRA = ["in_process", "partially_received", "cancelled"]
+STATUS_TENGGAT = {"lewat": "Lewat tenggat", "mendekati": "Mendekati tenggat", "aman": "Masih dalam tenggat",
+                  "tanpa": "Tanpa tenggat"}
+URUTAN = ("umur", "tenggat", "nilai", "mitra")
+KUNCI_PERINGATAN = "makloon.peringatan_sebelum_tenggat_hari"
+
+
+def _rp(sen: int) -> float:
+    return round(int(sen) / 100.0, 2)
+
+
+def _tgl(v: Any) -> str:
+    from services.book_date import tanggal_buku
+    try:
+        return tanggal_buku(v) if v else ""
+    except ValueError:
+        return ""
+
+
+def _selisih_hari(a: str, b: str) -> int:
+    """Hari dari `a` ke `b` (b − a)."""
+    return (_dt.date.fromisoformat(b) - _dt.date.fromisoformat(a)).days
+
+
+def status_tenggat(due_date: str, today: str, hari_peringatan: int) -> str:
+    """`lewat` (sudah lewat) · `mendekati` (0 … `hari_peringatan` hari lagi; 0 = tidak ada tahap mendekati) · `aman` ·
+    `tanpa` (langkah tanpa tenggat)."""
+    if not due_date:
+        return "tanpa"
+    sisa = _selisih_hari(today, due_date)
+    if sisa < 0:
+        return "lewat"
+    if hari_peringatan > 0 and sisa <= hari_peringatan:
+        return "mendekati"
+    return "aman"
+
+
+def posisi_label(order: Dict[str, Any], today: str) -> str:
+    """Satu kalimat posisi SPK — dipakai daftar posisi, rantai, dan pop-up (satu fungsi, bukan tiap layar menyusun
+    sendiri). Contoh: "Di Pencelup X · langkah 2/3 · 6 hari · tenggat 12 Desember 2026"."""
+    from services.book_date import tanggal_panjang
+    steps = sorted(order.get("steps") or [], key=lambda s: int(s.get("seq") or 0))
+    n = len(steps)
+    st = order.get("status") or ""
+    if st == "draft":
+        return "Draf — bahan belum dikirim"
+    di_mitra = [s for s in steps if s.get("status") == "issued"]
+    if st == "cancelled":
+        return "Dibatalkan — bahan masih di mitra" if di_mitra else "Dibatalkan"
+    if st == "completed":
+        return "Selesai"
+    if di_mitra:
+        s = di_mitra[0]
+        bagian = [f"Di {s.get('makloon_name') or 'mitra'}", f"langkah {s.get('seq')}/{n}"]
+        kirim = _tgl(s.get("issued_at"))
+        if kirim:
+            bagian.append(f"{max(0, _selisih_hari(kirim, today))} hari")
+        if s.get("promised_date"):
+            bagian.append(f"janji kirim {tanggal_panjang(s['promised_date'])}")
+        elif s.get("due_date"):
+            bagian.append(f"tenggat {tanggal_panjang(s['due_date'])}")
+        return " · ".join(bagian)
+    if (order.get("completion_hold") or {}).get("reason") == "claim_unsettled":
+        return "Semua langkah diterima — klaim selisih belum diputus"
+    nxt = next((s for s in steps if s.get("status") == "pending"), None)
+    if nxt:
+        if str(nxt.get("material_flow") or "") == "service_only":
+            return f"Menunggu jasa {nxt.get('stage_label') or 'mitra'} dicatat (langkah {nxt.get('seq')}/{n})"
+        return f"Di gudang, menunggu dikirim ke {nxt.get('makloon_name') or 'mitra'} (langkah {nxt.get('seq')}/{n})"
+    return "Diproses"
+
+
+async def _hari_peringatan(entity_ids: List[str]) -> Dict[str, int]:
+    from services import reminder_policy as rp
+    ambang = rp.per_pt(KUNCI_PERINGATAN)
+    out: Dict[str, int] = {}
+    for eid in entity_ids:
+        try:
+            out[eid] = max(0, int(float(await ambang(eid) or 0)))
+        except (TypeError, ValueError):
+            out[eid] = 0
+    return out
+
+
+async def _roll_di_mitra(refs: List[str]) -> Dict[str, Dict[str, Any]]:
+    """{issue_ref: {qty, roll, nilai_sen}} roll `subcon` aktif — satu kueri (indeks `bucket_ref.id`)."""
+    from services.roll_service import roll_value_cents
+    out: Dict[str, Dict[str, Any]] = {}
+    if not refs:
+        return out
+    async for r in db.inventory_rolls.find(
+            {"bucket_ref.id": {"$in": refs}, "status": "subcon"},
+            {"_id": 0, "bucket_ref.id": 1, "length_remaining": 1, "unit_cost": 1, "base_unit_cost": 1}):
+        ref = (r.get("bucket_ref") or {}).get("id") or ""
+        a = out.setdefault(ref, {"qty": 0.0, "roll": 0, "nilai_sen": 0})
+        if float(r.get("length_remaining") or 0) <= 0:
+            continue
+        a["qty"] += float(r.get("length_remaining") or 0)
+        a["roll"] += 1
+        a["nilai_sen"] += roll_value_cents(r)
+    return out
+
+
+def _jasa_diterima_sebelum(order: Dict[str, Any], seq: int) -> float:
+    """Jasa (tarif + biaya lain + jasa murni yang diserap) langkah sebelumnya yang SUDAH diterima di SPK ini — sudah
+    menempel di nilai kain yang kini dikirim (akrual: nilai bertambah saat jasa diterima, bukan saat dibayar)."""
+    total = 0.0
+    for s in order.get("steps") or []:
+        if int(s.get("seq") or 0) < int(seq) and s.get("status") == "received":
+            total += float(s.get("service_value") or 0) + float(s.get("absorbed_service_value") or 0)
+    return round(total, 2)
+
+
+def _baris(order: Dict[str, Any], s: Dict[str, Any], roll: Dict[str, Any], today: str, hari_peringatan: int,
+           eta: tuple) -> Dict[str, Any]:
+    steps = order.get("steps") or []
+    kirim = _tgl(s.get("issued_at"))
+    pend = [x for x in s.get("partial_receipts") or [] if not x.get("posted")]
+    due = _tgl(s.get("due_date"))
+    janji = _tgl(s.get("promised_date"))
+    notes = s.get("progress_notes") or []
+    last = notes[-1] if notes else {}
+    return {
+        "mko_id": order.get("id"), "mko_number": order.get("mko_number") or "", "entity_id": order.get("entity_id") or "",
+        "spk_status": order.get("status") or "", "seq": int(s.get("seq") or 0), "step_count": len(steps),
+        "stage_label": s.get("stage_label") or s.get("process_type") or "", "stage_code": s.get("stage_code") or "",
+        "makloon_id": s.get("makloon_id") or "", "makloon_name": s.get("makloon_name") or "",
+        "input_product_id": s.get("input_product_id") or "", "input_name": s.get("input_name") or "",
+        "input_sku": s.get("input_sku") or "", "input_unit": s.get("input_unit") or "",
+        "output_name": s.get("output_name") or "", "output_unit": s.get("output_unit") or "",
+        "final_output_name": order.get("final_output_name") or "", "final_output_unit": order.get("final_output_unit") or "",
+        "dikirim_qty": round(float(s.get("input_qty") or 0), 3),
+        "dikirim_roll": (len(s.get("issued_roll_ids") or []) or None),
+        "sisa_qty": round(roll.get("qty", 0.0), 3), "sisa_roll": int(roll.get("roll", 0)),
+        "kembali_qty": round(sum(float(x.get("out_qty") or 0) for x in pend), 3),
+        "kembali_roll": sum(len(x.get("rolls") or []) for x in pend),
+        "retur_qty": round(sum(float(x.get("qty") or 0) for x in s.get("material_returns") or []), 3),
+        "susut_qty": round(sum(float(x.get("qty") or 0) for x in s.get("material_losses") or []
+                               if x.get("status") == "posted"), 3),
+        "menunggu_retur": bool(s.get("awaiting_return")),
+        "kirim_tanggal": kirim, "umur_hari": (max(0, _selisih_hari(kirim, today)) if kirim else None),
+        "due_date": due, "due_basis": s.get("due_basis") or "", "due_lead_days": int(s.get("due_lead_days") or 0),
+        "sisa_hari": (_selisih_hari(today, due) if due else None),
+        "status_tenggat": status_tenggat(due, today, hari_peringatan),
+        "promised_date": janji, "progress_pct": s.get("progress_pct"), "progress_at": s.get("progress_at") or "",
+        "progress_note": last.get("note") or "", "progress_by": last.get("by") or "",
+        "progress_count": len(notes),
+        "eta_langkah": janji or due, "eta": eta[0], "eta_basis": eta[1],
+        "estimasi_hasil": round(float(s.get("expected_output_qty") or 0), 3),
+        "estimasi_akhir": round(float((order.get("forecast") or {}).get("expected_finished_qty") or 0), 3),
+        "posisi": posisi_label(order, today),
+        "nilai_di_mitra": _rp(roll.get("nilai_sen", 0)),
+        "nilai_bahan_dikirim": round(float(s.get("material_value") or 0), 2),
+        "jasa_diterima": _jasa_diterima_sebelum(order, int(s.get("seq") or 0)),
+    }
+
+
+NILAI_KOLOM = ("nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima")
+
+
+# ─── Rantai lintas SPK (N10-05, O10-3) ─────────────────────────────────────────────────────────────────────────────
+
+#: Batas penelusuran rantai (jumlah SPK) — rantai nyata benang → jadi = 4–5 SPK; batas hanya pengaman.
+BATAS_RANTAI = 60
+
+
+async def hubungan_spk(mko_ids: List[str], orders: Optional[List[Dict[str, Any]]] = None) -> tuple:
+    """({mko: {induk}}, {mko: {anak}}) dari roll, dua kueri ber-indeks:
+    * induk SPK X = asal (`acquired.ref_id`) roll HASIL makloon (`acquired.via = subcon_receipt`) yang dikirim ke langkah
+      X (`bucket_ref.id = "<X>:<seq>"`);
+    * anak SPK X = SPK tujuan (`bucket_ref.mko_id`) roll hasil X yang dikirim ke mitra (`bucket_ref.type = subcon`).
+    Roll hasil SPK X yang diteruskan ke langkah berikut SPK X sendiri tidak dihitung (bukan rantai lintas SPK)."""
+    ids = sorted({m for m in mko_ids if m})
+    induk: Dict[str, set] = {m: set() for m in ids}
+    anak: Dict[str, set] = {m: set() for m in ids}
+    if not ids:
+        return induk, anak
+    if orders is None:
+        orders = [o async for o in db.makloon_orders.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "steps.seq": 1,
+                                                                                 "steps.issue_ref": 1})]
+    refs = [s.get("issue_ref") or f"{o['id']}:{s.get('seq')}" for o in orders for s in o.get("steps") or []]
+    if refs:
+        async for r in db.inventory_rolls.find({"bucket_ref.id": {"$in": refs}, "acquired.via": "subcon_receipt"},
+                                               {"_id": 0, "acquired.ref_id": 1, "bucket_ref.id": 1}):
+            ke = str((r.get("bucket_ref") or {}).get("id") or "").rsplit(":", 1)[0]
+            dari = (r.get("acquired") or {}).get("ref_id") or ""
+            if dari and ke in induk and dari != ke:
+                induk[ke].add(dari)
+    async for r in db.inventory_rolls.find({"acquired.ref_id": {"$in": ids}, "acquired.via": "subcon_receipt",
+                                            "bucket_ref.type": "subcon"},
+                                           {"_id": 0, "acquired.ref_id": 1, "bucket_ref.mko_id": 1}):
+        dari = (r.get("acquired") or {}).get("ref_id") or ""
+        ke = (r.get("bucket_ref") or {}).get("mko_id") or ""
+        if ke and dari in anak and ke != dari:
+            anak[dari].add(ke)
+    return induk, anak
+
+
+async def rantai(mko_id: str, allowed_entity_ids: List[str]) -> Dict[str, Any]:
+    """Satu tampilan rantai (benang → greige → PFD/PFP → jadi) untuk SPK terpisah per tahap, dengan posisi saat ini tiap
+    SPK. Ditelusuri naik (induk) dan turun (anak) dari roll; `tingkat` 0 = SPK paling hulu. SPK di luar cakupan PT
+    pelaku tidak dikirim (dihitung di `tersembunyi`)."""
+    from services.book_date import tanggal_buku
+    today = tanggal_buku()
+    tingkat: Dict[str, int] = {mko_id: 0}
+    induk_all: Dict[str, set] = {}
+    anak_all: Dict[str, set] = {}
+    antre = [mko_id]
+    while antre and len(tingkat) < BATAS_RANTAI:
+        induk, anak = await hubungan_spk(antre)
+        induk_all.update(induk)
+        anak_all.update(anak)
+        baru: List[str] = []
+        for m in antre:
+            for p in induk.get(m, ()):
+                if p not in tingkat:
+                    tingkat[p] = tingkat[m] - 1
+                    baru.append(p)
+            for c in anak.get(m, ()):
+                if c not in tingkat:
+                    tingkat[c] = tingkat[m] + 1
+                    baru.append(c)
+        antre = baru
+    docs = {o["id"]: o async for o in db.makloon_orders.find({"id": {"$in": list(tingkat)}}, {"_id": 0, "timeline": 0})}
+    boleh = set(allowed_entity_ids or [])
+    dasar = min(tingkat.values()) if tingkat else 0
+    nodes: List[Dict[str, Any]] = []
+    tersembunyi = 0
+    for m, lv in tingkat.items():
+        o = docs.get(m)
+        if not o:
+            continue
+        if boleh and (o.get("entity_id") or "") not in boleh:
+            tersembunyi += 1
+            continue
+        fc = o.get("forecast") or {}
+        nodes.append({
+            "mko_id": m, "mko_number": o.get("mko_number") or "", "entity_id": o.get("entity_id") or "",
+            "tingkat": lv - dasar, "status": o.get("status") or "", "material_name": o.get("material_name") or "",
+            "material_qty": o.get("material_qty"), "material_unit": o.get("material_unit") or "",
+            "final_output_name": o.get("final_output_name") or "", "final_output_unit": o.get("final_output_unit") or "",
+            "estimasi_akhir": fc.get("expected_finished_qty"),
+            "langkah": [{"seq": s.get("seq"), "stage_label": s.get("stage_label") or s.get("process_type") or "",
+                         "makloon_name": s.get("makloon_name") or "", "status": s.get("status") or "",
+                         "due_date": s.get("due_date") or "", "promised_date": s.get("promised_date") or "",
+                         "actual_output_qty": s.get("actual_output_qty"), "output_unit": s.get("output_unit") or ""}
+                        for s in sorted(o.get("steps") or [], key=lambda x: int(x.get("seq") or 0))],
+            "posisi": posisi_label(o, today),
+            "induk": sorted(induk_all.get(m, set()) & set(tingkat)),
+            "anak": sorted(anak_all.get(m, set()) & set(tingkat)),
+            "created_at": o.get("created_at") or ""})
+    nodes.sort(key=lambda n: (n["tingkat"], n["created_at"], n["mko_number"]))
+    for n in nodes:
+        n.pop("created_at", None)
+    return {"mko_id": mko_id, "nodes": nodes, "tersambung": len(tingkat) > 1, "tersembunyi": tersembunyi}
+
+
+async def buku_besar_wip(entity_ids: List[str]) -> List[Dict[str, Any]]:
+    """Per PT: Σ nilai roll di mitra + jasa murni yang belum menempel ke kain vs saldo akun WIP makloon (pemetaan
+    `makloon.wip_subcon`, bawaan 1-1350). INFORMASI saja — rekonsiliasi penuh & butir tutup buku = MK-1 (G6)."""
+    from services import gl_mapping_service as gms
+    from services import gl_service as gl
+    from services.roll_service import roll_value_cents
+    out: List[Dict[str, Any]] = []
+    for eid in sorted({e for e in entity_ids if e}):
+        roll_sen = 0
+        async for r in db.inventory_rolls.find({"owner_entity_id": eid, "status": "subcon"},
+                                               {"_id": 0, "length_remaining": 1, "unit_cost": 1, "base_unit_cost": 1}):
+            roll_sen += roll_value_cents(r)
+        tertunda = 0.0
+        async for o in db.makloon_orders.find({"entity_id": eid, "service_absorption_pending": {"$gt": 0}},
+                                              {"_id": 0, "service_absorption_pending": 1}):
+            tertunda += float(o.get("service_absorption_pending") or 0)
+        codes = await gms.known_codes("makloon.wip_subcon", eid)
+        saldo_sen = await gl.accounts_balance_cents(codes, eid)
+        hitung_sen = roll_sen + int(round(tertunda * 100))
+        out.append({"entity_id": eid, "akun": codes[0] if codes else "", "nilai_di_mitra": _rp(roll_sen),
+                    "jasa_murni_tertunda": round(tertunda, 2), "saldo_akun": _rp(saldo_sen),
+                    "selisih": _rp(saldo_sen - hitung_sen)})
+    return out
+
+
+async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str = "", makloon_id: str = "",
+                          tenggat: str = "", sort: str = "umur", active_entity: str = "") -> Dict[str, Any]:
+    """Daftar kain di mitra: satu baris per (SPK × langkah) yang kainnya sedang di mitra. `query` = saringan PT & lini
+    dari router (cakupan pelaku). Nilai hanya dikirim bila `nilai_terlihat` (izin lihat HPP `costing.view`)."""
+    from services import makloon_order_service as _mos
+    from services.book_date import tanggal_buku
+    today = tanggal_buku()
+    mq = {**query, "status": {"$in": STATUS_SPK_DI_MITRA}, "steps.status": "issued"}
+    orders = [o async for o in db.makloon_orders.find(mq, {"_id": 0, "timeline": 0})]
+    refs = [s.get("issue_ref") or f"{o['id']}:{s.get('seq')}" for o in orders for s in o.get("steps") or []
+            if s.get("status") == "issued"]
+    rolls = await _roll_di_mitra(refs)
+    contracts, partners = await _mos.lead_time_maps(orders)
+    peringatan = await _hari_peringatan(sorted({o.get("entity_id") or "" for o in orders} | {active_entity or ""}))
+    rows: List[Dict[str, Any]] = []
+    for o in orders:
+        eta = _mos.perkiraan_tiba(o, contracts, partners, today) if o.get("status") != "cancelled" else ("", "")
+        for s in sorted(o.get("steps") or [], key=lambda x: int(x.get("seq") or 0)):
+            if s.get("status") != "issued":
+                continue
+            ref = s.get("issue_ref") or f"{o['id']}:{s.get('seq')}"
+            rows.append(_baris(o, s, rolls.get(ref, {}), today, peringatan.get(o.get("entity_id") or "", 0), eta))
+    induk, anak = await hubungan_spk([o["id"] for o in orders], orders)
+    nomor = {o["id"]: o.get("mko_number") or "" for o in orders}
+    kenal = sorted({x for v in (*induk.values(), *anak.values()) for x in v} - set(nomor))
+    if kenal:
+        async for o in db.makloon_orders.find({"id": {"$in": kenal}}, {"_id": 0, "id": 1, "mko_number": 1}):
+            nomor[o["id"]] = o.get("mko_number") or ""
+    for r in rows:
+        r["rantai"] = {k: [{"mko_id": m, "mko_number": nomor.get(m, "")} for m in sorted(src.get(r["mko_id"], ()))]
+                       for k, src in (("induk", induk), ("anak", anak))}
+    teks = (q or "").strip().lower()
+    if teks:
+        rows = [r for r in rows if any(teks in str(r.get(k) or "").lower() for k in (
+            "mko_number", "makloon_name", "input_name", "input_sku", "output_name", "final_output_name",
+            "stage_label"))]
+    if makloon_id:
+        rows = [r for r in rows if r["makloon_id"] == makloon_id]
+    ringkasan = {"baris": len(rows), **{k: sum(1 for r in rows if r["status_tenggat"] == k) for k in STATUS_TENGGAT}}
+    if tenggat in STATUS_TENGGAT:
+        rows = [r for r in rows if r["status_tenggat"] == tenggat]
+    urut = sort if sort in URUTAN else "umur"
+    if urut == "nilai" and not nilai_terlihat:
+        urut = "umur"
+    kunci = {
+        "umur": lambda r: (-(r["umur_hari"] or 0), r["mko_number"], r["seq"]),
+        "tenggat": lambda r: (r["sisa_hari"] is None, r["sisa_hari"] if r["sisa_hari"] is not None else 0,
+                              r["mko_number"], r["seq"]),
+        "nilai": lambda r: (-r["nilai_di_mitra"], r["mko_number"], r["seq"]),
+        "mitra": lambda r: (r["makloon_name"].lower(), -(r["umur_hari"] or 0), r["mko_number"], r["seq"]),
+    }[urut]
+    rows.sort(key=kunci)
+    per: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        m = per.setdefault(r["makloon_id"] or r["makloon_name"], {
+            "makloon_id": r["makloon_id"], "makloon_name": r["makloon_name"], "baris": 0, "spk": set(),
+            "sisa": {}, "sisa_roll": 0, "lewat": 0, "nilai_di_mitra": 0.0})
+        m["baris"] += 1
+        m["spk"].add(r["mko_id"])
+        m["sisa"][r["input_unit"]] = round(m["sisa"].get(r["input_unit"], 0.0) + r["sisa_qty"], 3)
+        m["sisa_roll"] += r["sisa_roll"]
+        m["lewat"] += 1 if r["status_tenggat"] == "lewat" else 0
+        m["nilai_di_mitra"] = round(m["nilai_di_mitra"] + r["nilai_di_mitra"], 2)
+    per_mitra = sorted(({**m, "spk": len(m["spk"]), "sisa": [{"unit": u, "qty": v} for u, v in sorted(m["sisa"].items())]}
+                        for m in per.values()), key=lambda m: (-m["nilai_di_mitra"], m["makloon_name"].lower()))
+    if not nilai_terlihat:
+        for r in rows:
+            for k in NILAI_KOLOM:
+                r[k] = None
+        for m in per_mitra:
+            m["nilai_di_mitra"] = None
+    ents = sorted({o.get("entity_id") or "" for o in orders} | ({active_entity} if active_entity else set()))
+    return {"items": rows, "total": len(rows), "ringkasan": ringkasan, "per_mitra": per_mitra,
+            "nilai_terlihat": nilai_terlihat, "urut": urut,
+            "buku_besar": (await buku_besar_wip(ents)) if nilai_terlihat else None,
+            "hari_peringatan": peringatan, "hari_ini": today}
+
+
+# ─── Pengingat tenggat (O10-1) ──────────────────────────────────────────────────────────────────────────────────────
+
+NOTIF_TENGGAT = "makloon_tenggat"
+PENGINGAT_TENGGAT = "makloon_tenggat"   # `reminder_policy.PENGINGAT` — penerima bisa diatur per PT
+
+
+async def job_tenggat_reminder() -> Dict[str, Any]:
+    """Penjadwal `makloon_tenggat_reminder` — langkah yang kainnya di mitra dan tenggatnya dalam
+    `makloon.peringatan_sebelum_tenggat_hari` (per PT, bawaan 2; 0 = tanpa tahap mendekati) atau sudah lewat → satu
+    pemberitahuan per langkah per jenis (`dekat`/`lewat`) per tenggat per orang (`dedupe_scope="ever"`; aman diulang).
+    Penerima dari tabel penerima pengingat (bawaan: semua pemegang izin `makloon_order.update` di PT itu). Gagal memberi
+    tahu satu langkah → hanya log."""
+    import logging
+    from services import reminder_policy as rp
+    from services.book_date import tanggal_buku, tanggal_panjang
+    log = logging.getLogger("makloon_wip")
+    today = tanggal_buku()
+    ambang = rp.per_pt(KUNCI_PERINGATAN)
+    calon: List[tuple] = []
+    async for o in db.makloon_orders.find(
+            {"status": {"$in": ["in_process", "partially_received"]},
+             "steps": {"$elemMatch": {"status": "issued", "due_date": {"$nin": ["", None]}}}},
+            {"_id": 0, "id": 1, "mko_number": 1, "entity_id": 1, "final_output_name": 1, "steps": 1}):
+        eid = o.get("entity_id") or ""
+        try:
+            hari = max(0, int(float(await ambang(eid) or 0)))
+        except (TypeError, ValueError):
+            hari = 0
+        for s in o.get("steps") or []:
+            due = _tgl(s.get("due_date"))
+            if s.get("status") != "issued" or not due:
+                continue
+            jenis = {"mendekati": "dekat", "lewat": "lewat"}.get(status_tenggat(due, today, hari))
+            calon.append((o, s, due, jenis))
+    rolls = await _roll_di_mitra([s.get("issue_ref") or f"{o['id']}:{s.get('seq')}" for o, s, _d, j in calon if j])
+    dibuat = gagal = 0
+    for o, s, due, jenis in calon:
+        if not jenis:
+            continue
+        sisa_hari = _selisih_hari(today, due)
+        ref = s.get("issue_ref") or f"{o['id']}:{s.get('seq')}"
+        sisa = rolls.get(ref, {})
+        nomor = o.get("mko_number") or ""
+        kapan = (f"{sisa_hari} hari lagi" if sisa_hari > 0 else "hari ini") if jenis == "dekat" \
+            else f"lewat {-sisa_hari} hari"
+        body = (f"{s.get('stage_label') or s.get('process_type') or 'Proses'} di {s.get('makloon_name') or 'mitra'} "
+                f"untuk {nomor}" + (f" ({o['final_output_name']})" if o.get("final_output_name") else "")
+                + f": tenggat {tanggal_panjang(due)}, {kapan}. Di mitra {angka(sisa.get('qty', 0))} "
+                + f"{s.get('input_unit') or ''}".rstrip() + f" ({int(sisa.get('roll', 0))} roll)."
+                + (f" Janji kirim mitra: {tanggal_panjang(s['promised_date'])}." if s.get("promised_date") else "")
+                + " Catat progres atau janji kirim baru di Stok di Mitra.")
+        judul = "mendekati" if jenis == "dekat" else "lewat"
+        try:
+            dibuat += len(await rp.notify(
+                PENGINGAT_TENGGAT, o.get("entity_id") or None, notif_type=NOTIF_TENGGAT,
+                ref=f"mko_tenggat:{o['id']}:{s.get('seq')}:{jenis}:{due}",
+                title=f"Makloon {judul} tenggat — {nomor} langkah {s.get('seq')}", body=body,
+                severity="warning" if jenis == "lewat" else "info", link="makloon-wip", dedupe_scope="ever"))
+        except Exception as exc:  # noqa: BLE001 — satu pemberitahuan gagal tidak menghentikan yang lain
+            gagal += 1
+            log.warning("[makloon_tenggat] pemberitahuan %s langkah %s gagal: %s", nomor, s.get("seq"), exc)
+    detail = f"{dibuat} pemberitahuan tenggat makloon" + (f", {gagal} gagal (lihat log)" if gagal else "")
+    return {"created": dibuat, "scanned": len(calon), "detail": detail}

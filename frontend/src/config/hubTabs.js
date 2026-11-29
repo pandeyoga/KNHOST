@@ -168,6 +168,9 @@ export const HUB_TABS = {
     { view: "inventory-board",   label: "Status Stok & ATP",     roles: ["admin", "warehouse", "manager", "sales"] },
     { view: "stock-buckets",     label: "Stok Multi-Bucket",     roles: ["admin", "warehouse", "manager"] },
     { view: "inventory-lots",    label: "Lot & Silsilah",        roles: ["admin", "warehouse", "manager", "sales"] },
+    // G2-F (tambahan pemilik 4, 29 Nov) — kain/benang yang sedang di mitra makloon: per mitra × SPK × tahap, umur,
+    // tenggat, progres, nilai. Server `makloon_order.view` (nilai: `costing.view`); MD ikut (izin bawaan view + update).
+    { view: "makloon-wip",       label: "Stok di Mitra",         roles: ["admin", "warehouse", "manager", "md"] },
   ],
   "cash-bank": [
     { view: "bank-accounts",     label: "Rekening & Saldo",      roles: ["admin", "manager"] },
