@@ -4,7 +4,7 @@ import KNDatePicker, { formatDateId } from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import { formatCurrency, wibDate } from "../../utils/formatters";
-import { logisticsHistory, MODE_LABEL, MODE_PILL, carrierText } from "./logisticsApi";
+import { logisticsHistory, MODE_LABEL, MODE_PILL, carrierText, uniqueNos } from "./logisticsApi";
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku
 import { LEGACY_TONE } from "../../utils/statusVocab";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
@@ -94,7 +94,7 @@ export default function HistoryPanel({ params, onOpen, refreshKey, status, dateF
                     <td><div className="text-[12px] font-semibold">{r.order_number}</div><div className="text-[10.5px] text-[#6B6B73]">{r.customer_name}</div></td>
                     <td><StatusBadge tone={LEGACY_TONE[MODE_PILL[r.mode]] || "neutral"} icon="tag">{r.mode_label}</StatusBadge></td>
                     <td className="text-[11.5px]">{carrierText(r)}{r.pod?.receiver_name && r.mode !== "self_pickup" ? <div className="text-[10.5px] text-[#1A7A3A]">Diterima {r.pod.receiver_name}</div> : null}{r.fail_reason ? <div className="text-[10.5px] text-[#C62828]">{r.fail_reason}</div> : null}</td>
-                    <td className="text-[11px]">{(r.shipment_nos || []).join(", ")}</td>
+                    <td className="text-[11px]">{uniqueNos(r).join(", ")}</td>
                     <td className="text-[11.5px] tabular-nums text-right">{r.shipping_cost ? formatCurrency(r.shipping_cost) : "—"}</td>
                     <td><StatusBadge status={r.status} domain="delivery" label={r.status_label} /></td>
                   </tr>

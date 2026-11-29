@@ -37,6 +37,10 @@ jest.mock("../../services/confirmService", () => ({ askConfirm: (...a) => mockCo
 
 import SuratJalanMuatanList from "../logistics/SuratJalanMuatanList";
 import OutboundScanInterface from "../wms/OutboundScanInterface";
+import DeliveryCreateModal from "../logistics/DeliveryCreateModal";
+import DriverTodayPanel from "../logistics/DriverTodayPanel";
+import ManifestPanel from "../logistics/ManifestPanel";
+import { uniqueNos } from "../logistics/logisticsApi";
 
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -116,4 +120,56 @@ test("(b) Ambil & Kirim: dua barang siap → 'Kirim satu muatan' memanggil kirim
   await tick();
   expect(mockConfirm.mock.calls[0][0].title).toBe("Kirim satu muatan KSC/SO-1?");
   expect(mockPost).toHaveBeenCalledWith("/api/outbound/so/so1/dispatch-batch", null, { params: { warehouse_id: "wh1" } });
+});
+
+
+test("(c) Buat Pengiriman: satu baris per nomor SJ, memilihnya mengirim SEMUA baris barang nomor itu", async () => {
+  const ROWS = [{ id: "shp_b1", shipment_no: "KSC/SJ-00102", shipment_ids: ["shp_b1", "shp_b2"], lines: 2,
+    order_id: "so1", order_number: "KSC/SO-1", customer_name: "Toko P", product_name: "Kain Satin + 1 barang lain",
+    qty: 200, unit: "yard", fulfillment_method: "kirim", warehouse_id: "wh1" }];
+  mockGet.mockImplementation((url) => Promise.resolve({
+    data: url.includes("/shipments/unassigned") ? ROWS : { vehicles: [], drivers: [] } }));
+  mockPost.mockResolvedValue({ data: { id: "lgs9" } });
+  const onCreated = jest.fn();
+  await mount(<DeliveryCreateModal params={{}} onClose={() => {}} onCreated={onCreated} preselectShipmentId="shp_b2" />);
+  const row = q("logistics-ship-shp_b1");
+  expect(teks(row)).toContain("KSC/SJ-00102");
+  expect(teks(row)).toContain("2 barang");
+  expect(row.querySelector("input").checked).toBe(true);     // dibuka dari baris ke-2 → seluruh nomor SJ terpilih
+  await act(async () => { q("logistics-courier").dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { q("logistics-create-submit").click(); });
+  await tick();
+  expect(mockPost.mock.calls[0][1].shipment_ids).toEqual(["shp_b1", "shp_b2"]);
+});
+
+test("(c) sopir melihat nomor SJ unik; manifest dicetak sebagai dokumen resmi", async () => {
+  expect(uniqueNos({ shipment_nos: ["SJ-9", "SJ-9", "SJ-10"] })).toEqual(["SJ-9", "SJ-10"]);
+  mockGet.mockImplementation(() => Promise.resolve({ data: [{ id: "lgs1", number: "KSC/LG-0040", status: "loaded",
+    customer_name: "Toko P", shipment_nos: ["SJ-9", "SJ-9", "SJ-10"], eta: "2026-11-30" }] }));
+  await mount(<DriverTodayPanel params={{}} onOpen={() => {}} refreshKey={0} />);
+  expect(teks(q("driver-task-lgs1"))).toContain("SJ SJ-9, SJ-10");
+  expect(teks(q("driver-task-lgs1"))).not.toContain("SJ-9, SJ-9");
+  document.body.innerHTML = "";
+  mockGet.mockImplementation(() => Promise.resolve({ data: {
+    number: "KSC/LG-0040", mode_label: "Ekspedisi", totals: { orders: 1, shipments: 1, rolls: 2 },
+    orders: [{ order_id: "so1", order_number: "KSC/SO-1", customer_name: "Toko P", shipments: [
+      { shipment_id: "shp_b1", shipment_no: "KSC/SJ-00102", product_name: "Kain Satin + 1 barang lain", qty_text: "200 yard",
+        warehouse_name: "Gudang Soreang", rolls: [{ roll_id: "r1", roll_no: "RL-1" }, { roll_id: "r2", roll_no: "RL-2" }] }] }] } }));
+  await mount(<ManifestPanel deliveryId="lgs1" currentUser={{ permissions: { document: ["print"] } }} />);
+  expect(q("dab-delivery_manifest-lgs1").getAttribute("data-label")).toBe("Manifest Kendaraan");
+  await act(async () => { q("logistics-manifest-toggle").click(); });
+  await tick();
+  expect(teks(q("logistics-manifest-sj-shp_b1"))).toContain("KSC/SJ-00102 · Kain Satin + 1 barang lain · 200 yard");
+  expect(q("logistics-manifest-print")).toBeNull();            // dulu cetak layar peramban (window.print)
+});
+
+test("(c) dua SJ satu pesanan dari gudang yang sama di satu kendaraan → diberi tahu (tidak ditolak)", async () => {
+  const r = (id, no) => ({ id, shipment_no: no, shipment_ids: [id], lines: 1, order_id: "so1", order_number: "KSC/SO-1",
+    customer_name: "Toko P", product_name: "Kain", qty: 100, unit: "yard", fulfillment_method: "kirim", warehouse_id: "wh1" });
+  mockGet.mockImplementation((url) => Promise.resolve({
+    data: url.includes("/shipments/unassigned") ? [r("s1", "SJ-1"), r("s2", "SJ-2")] : { vehicles: [], drivers: [] } }));
+  await mount(<DeliveryCreateModal params={{}} onClose={() => {}} onCreated={() => {}} preselectShipmentId="s1" />);
+  expect(q("logistics-split-so-notice")).toBeNull();
+  await act(async () => { q("logistics-ship-s2").querySelector("input").click(); });
+  expect(teks(q("logistics-split-so-notice"))).toContain("KSC/SO-1");
 });

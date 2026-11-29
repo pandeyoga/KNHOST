@@ -1,9 +1,13 @@
 import { useState } from "react";
-import { ClipboardList, Printer } from "lucide-react";
+import { ClipboardList } from "lucide-react";
 import { deliveryManifest } from "./logisticsApi";
+import DocumentActionsBar from "../documents/DocumentActionsBar";
 
 // L07 LN-071 — manifest armada: semua SO + SJ + roll yang diangkut satu pengiriman.
-export default function ManifestPanel({ deliveryId }) {
+// G1-E (SJ-2) — satu baris per NOMOR Surat Jalan (muatan) dan manifest = dokumen resmi `delivery_manifest` (nomor LG, kop
+// PT, tanda tangan gudang & sopir; Pratinjau/Unduh/Tanda tangan lewat bar dokumen — izin `document.print`/`esign.sign`).
+// Dulu hanya cetak layar peramban (`window.print`) tanpa nomor dokumen, kop, atau tanda tangan.
+export default function ManifestPanel({ deliveryId, currentUser }) {
   const [m, setM] = useState(null);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState(false);
@@ -16,25 +20,28 @@ export default function ManifestPanel({ deliveryId }) {
 
   return (
     <div className="mt-3" data-testid="logistics-manifest">
-      <button type="button" data-testid="logistics-manifest-toggle" className="secondary-button !py-1 !px-2 !text-[11px]" onClick={toggle}>
-        <ClipboardList size={12} /> {open ? "Tutup manifest" : "Lihat manifest armada"}</button>
-      {open && err && <p className="text-[11px] text-[#C0341D] mt-1" data-testid="logistics-manifest-error">{err}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" data-testid="logistics-manifest-toggle" className="secondary-button btn-sm" onClick={toggle}>
+          <ClipboardList size={12} aria-hidden="true" /> {open ? "Tutup manifest" : "Lihat manifest armada"}</button>
+        <DocumentActionsBar docType="delivery_manifest" sourceId={deliveryId} label="Manifest Kendaraan" esignable
+          currentUser={currentUser} compact autoCheckSignature={false} />
+      </div>
+      {open && err && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid="logistics-manifest-error">{err}</p>}
       {open && m && (
-        <div className="mt-2 rounded-lg border border-[#E1E4EA] p-2.5 print-area" data-testid="logistics-manifest-body">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <p className="text-[12px] font-bold">Manifest {m.number} · {m.mode_label}{m.vehicle_plate ? ` · ${m.vehicle_plate}` : ""}{m.driver_name ? ` · ${m.driver_name}` : ""}</p>
-            <span className="text-[11px] text-[#6B6B73]" data-testid="logistics-manifest-totals">{m.totals.orders} pesanan · {m.totals.shipments} SJ · {m.totals.rolls} roll</span>
-            <button type="button" className="icon-button" title="Cetak" data-testid="logistics-manifest-print" onClick={() => window.print()}><Printer size={13} /></button>
+        <div className="mt-2 rounded-lg border border-kn-divider p-2.5" data-testid="logistics-manifest-body">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-fs-12 font-bold">Manifest {m.number} · {m.mode_label}{m.vehicle_plate ? ` · ${m.vehicle_plate}` : ""}{m.driver_name ? ` · ${m.driver_name}` : ""}</p>
+            <span className="text-fs-12 text-kn-text-2" data-testid="logistics-manifest-totals">{m.totals.orders} pesanan · {m.totals.shipments} SJ · {m.totals.rolls} roll</span>
           </div>
           {m.orders.map((o) => (
-            <div key={o.order_id} className="mt-2 border-t border-[#F0F1F3] pt-1.5" data-testid={`logistics-manifest-order-${o.order_id}`}>
-              <p className="text-[11.5px] font-semibold">{o.order_number} · {o.customer_name}</p>
-              {o.destination && <p className="text-[10.5px] text-[#6B6B73]">{o.destination}</p>}
+            <div key={o.order_id} className="mt-2 border-t border-kn-divider pt-1.5" data-testid={`logistics-manifest-order-${o.order_id}`}>
+              <p className="text-fs-12 font-semibold">{o.order_number} · {o.customer_name}</p>
+              {o.destination && <p className="text-fs-12 text-kn-text-2">{o.destination}</p>}
               {o.shipments.map((s) => (
-                <p key={s.shipment_id} className="text-[11px] mt-0.5" data-testid={`logistics-manifest-sj-${s.shipment_id}`}>
-                  <span className="font-mono font-bold text-[#0058CC]">{s.shipment_no}</span> · {s.product_name} · {s.qty} {s.unit}
+                <p key={s.shipment_id} className="mt-0.5 text-fs-12" data-testid={`logistics-manifest-sj-${s.shipment_id}`}>
+                  <span className="font-mono font-bold text-kn-action">{s.shipment_no}</span> · {s.product_name} · {s.qty_text || `${s.qty} ${s.unit}`}
                   {s.is_partial ? " (sebagian)" : ""} · {s.warehouse_name}
-                  <span className="block text-[10.5px] text-[#6B6B73] font-mono">{s.rolls.map((r) => r.roll_no || r.roll_id).join(", ")}</span></p>
+                  <span className="block font-mono text-fs-12 text-kn-text-2">{s.rolls.map((r) => r.roll_no || r.roll_id).join(", ")}</span></p>
               ))}
             </div>
           ))}

@@ -232,7 +232,7 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
       </>)}
 
       {showCreate && <DeliveryCreateModal params={params} preselectShipmentId={preselectShipment} onClose={() => { setShowCreate(false); setPreselectShipment(""); }} onCreated={async (id) => { setShowCreate(false); setPreselectShipment(""); await load(); setOpenId(id); }} />}
-      {openId && <DeliveryDetailModal id={openId} canManage={canManage} canUpdate={canUpdate} canOpenOrder={canOpenOrder} onClose={() => setOpenId(null)} onChanged={load} />}
+      {openId && <DeliveryDetailModal id={openId} canManage={canManage} canUpdate={canUpdate} canOpenOrder={canOpenOrder} currentUser={currentUser} onClose={() => setOpenId(null)} onChanged={load} />}
     </div>
   );
 }
