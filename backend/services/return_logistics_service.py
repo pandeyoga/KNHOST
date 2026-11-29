@@ -37,14 +37,30 @@ async def pay_accounts(entity_id: str) -> List[Dict[str, Any]]:
     padahal akun rekening hanya diisi lewat pintu kas (`cash_ledger.create_cash`) — saldo akun = buku kas rekening.
     `save` memeriksa kode terhadap daftar ini, jadi kode akun rekening dari API juga ditolak. Kas & Bank 3 — akun kas
     kasir (`gl_service.akun_kas_kasir`: templat 1-1105 + pemetaan `kas_bank.kas_kasir` PT itu) juga tidak ditawarkan
-    dengan alasan yang sama (kas kasir hanya diisi lewat pintu kas)."""
+    dengan alasan yang sama (kas kasir hanya diisi lewat pintu kas). G1-A (09-CC-02, keputusan M22) — akun kontrol PT itu
+    (Hutang Usaha, antar-PT, dan akun kebutuhan ber-buku pembantu lain: `gl_mapping_service.control_accounts`) juga tidak
+    ditawarkan: hutang ke ekspedisi dicatat lewat tagihan pemasok supaya bisa dibayar lewat pintu baku dan tampil di
+    kartu pemasok; jurnal ongkir ke akun kontrol tanpa dokumen membuat buku besar ≠ buku pembantu."""
+    from services import gl_mapping_service as glm
     accs = await gl_service.effective_accounts(None, entity_id or None)
     kasir = await gl_service.akun_kas_kasir(entity_id)
+    kontrol = await glm.control_accounts(entity_id or None)
     out = [{"code": c, "name": a.get("name", ""), "kind": "kas_bank" if c.startswith("1-11") else "hutang"}
            for c, a in accs.items() if a.get("is_active") is not False and a.get("is_postable") is not False
-           and not a.get("bank_account_id") and c not in kasir
+           and not a.get("bank_account_id") and c not in kasir and c not in kontrol
            and (c.startswith("1-11") or (a.get("type") == "liability" and c.startswith("2-1")))]
     return sorted(out, key=lambda x: x["code"])
+
+
+async def _pesan_akun_bayar(entity_id: str, code: str) -> str:
+    """Kalimat penolakan akun bayar ongkir yang tidak ada di `pay_accounts` (akun kontrol diberi alasan sendiri)."""
+    from services import gl_mapping_registry as reg
+    from services import gl_mapping_service as glm
+    ledger = (await glm.control_accounts(entity_id or None)).get(code)
+    if ledger:
+        return (f"Akun {code} adalah akun kontrol {reg.CONTROL_LEDGERS[ledger]['label']} dan tidak bisa dipakai untuk "
+                "membayar ongkir. Catat hutang ekspedisi sebagai tagihan pemasok, atau pilih akun kas/bank.")
+    return f"Akun pembayaran {code} bukan akun kas/bank/hutang yang aktif"
 
 
 def _norm(c: Dict[str, Any], ret: Dict[str, Any]) -> Dict[str, Any]:
@@ -150,7 +166,14 @@ async def save(ret: Dict[str, Any], costs: List[Dict[str, Any]], actor: Dict[str
         if not can_post and r["pay_account_code"] != (old.get("pay_account_code") or ""):
             raise PermissionError("Hanya Finance yang boleh memilih akun pembayaran ongkir")
         if r["pay_account_code"] and r["pay_account_code"] not in {a["code"] for a in await pay_accounts(r["charged_entity_id"])}:
-            raise ValueError(f"Akun pembayaran {r['pay_account_code']} bukan akun kas/bank/hutang yang aktif")
+            raise ValueError(await _pesan_akun_bayar(r["charged_entity_id"], r["pay_account_code"]))
+        if not r["pay_account_code"] and r["bearer"] == "company" and r["mode"] != "pickup" and r["amount"] > 0:
+            # G1-A (M22) — lawan bawaan (`retur.ongkir_pembayaran`) yang dipetakan ke akun kontrol juga ditolak.
+            from services import gl_mapping_service as glm
+            bawaan = await glm.account_for("retur.ongkir_pembayaran", r["charged_entity_id"] or None)
+            if bawaan in await glm.control_accounts(r["charged_entity_id"] or None):
+                raise ValueError(await _pesan_akun_bayar(r["charged_entity_id"], bawaan)
+                                 + " (akun bawaan dari Pemetaan Akun 'Lawan ongkir bawaan')")
         rows.append(r)
     await sync_journals(ret, rows, actor)
     doc = {"costs": rows, "customer_total": round(sum(r["amount"] for r in rows if r["bearer"] == "customer"), 2),

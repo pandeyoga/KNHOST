@@ -1531,6 +1531,10 @@
    "pembayaran-pelanggan",
    "syarat-bayar"
   ],
+  "finance.tunai_belum_disetor_dihitung": [
+   "pembayaran-pelanggan",
+   "syarat-bayar"
+  ],
   "pembayaran.sales_terima_tunai": [
    "pembayaran-pelanggan",
    "kwitansi"
@@ -1540,6 +1544,10 @@
    "kwitansi"
   ],
   "pembayaran.titipan_tenggat_setor_hari": [
+   "pembayaran-pelanggan",
+   "kwitansi"
+  ],
+  "payment.alasan_min_huruf": [
    "pembayaran-pelanggan",
    "kwitansi"
   ],

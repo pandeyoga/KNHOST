@@ -76,6 +76,41 @@ def kategori_kas_manual_ditutup(category: Any) -> bool:
     return akun in (gl.ACC_PERSEDIAAN, gl.ACC_BEBAN_GAJI)
 
 
+#: G1-A (FIX-14, 14-KK-03) — kategori kas manual menurut arah. "Setoran Modal" (kata kunci "modal") hanya MASUK (dulu
+#: keluar dijurnal ke beban 6-4000 karena "modal" hanya ada di tabel kata kunci masuk). "Prive" hanya KELUAR, berakun
+#: pemetaan `ekuitas.prive` (tanpa bawaan, H4).
+PESAN_MODAL_KELUAR = ("Setoran Modal hanya untuk uang masuk. Uang perusahaan yang diambil pemilik dicatat dengan "
+                      "kategori Prive.")
+PESAN_PRIVE_MASUK = ("Prive hanya untuk uang keluar (diambil pemilik). Setoran dari pemilik dicatat dengan kategori "
+                     "Setoran Modal.")
+PESAN_PRIVE_BELUM_DIPETAKAN = ("Akun Prive belum ditetapkan untuk {pt}. Minta Finance memetakan \"Prive (diambil "
+                               "pemilik)\" di Pengaturan › Keuangan & Pajak › Pemetaan Akun.")
+PESAN_PRIVE_AKUN_MATI = ("Akun Prive {kode} di Pemetaan Akun {pt} tidak aktif atau tidak bisa diposting. Perbaiki "
+                         "pemetaannya dulu.")
+
+
+async def periksa_kategori_arah(category: Any, direction: str, entity_id: str) -> str:
+    """G1-A (FIX-14) — PERIKSA kategori kas manual menurut arah, tanpa tulisan. → kode akun Prive PT `entity_id` untuk
+    kategori Prive keluar (dipotret ke `contra_account_code` kas), "" untuk kategori lain. Ditolak (`CashRejected`):
+    Setoran Modal keluar (400), Prive masuk (400), Prive tanpa pemetaan / akun mati (409). Dipanggil rute kas manual
+    (sebelum pengajuan) dan `create_cash` (`ref_type="manual"`: kas manual langsung + pengajuan kas keluar disetujui)."""
+    from services import gl_service as gl
+    teks = str(category or "").lower()
+    if gl.kategori_prive(teks):
+        if direction != "out":
+            raise CashRejected(PESAN_PRIVE_MASUK, 400)
+        kode = await gl.account_for(gl.KUNCI_PRIVE, entity_id or None)
+        if not kode:
+            raise CashRejected(PESAN_PRIVE_BELUM_DIPETAKAN.format(pt=await _nama_pt(entity_id)), 409)
+        akun = (await gl.effective_accounts([kode], entity_id or None)).get(kode) or {}
+        if not akun or akun.get("is_active") is False or akun.get("is_postable") is False:
+            raise CashRejected(PESAN_PRIVE_AKUN_MATI.format(kode=kode, pt=await _nama_pt(entity_id)), 409)
+        return kode
+    if direction == "out" and "modal" in teks:
+        raise CashRejected(PESAN_MODAL_KELUAR, 400)
+    return ""
+
+
 #: Field dokumen kas yang hanya ditentukan pembuat ini — `extra` tidak boleh menimpanya.
 _PROTECTED = frozenset({"id", "amount", "direction", "entity_id", "account_id", "account_code", "cash_type",
                         "ref_type", "ref_id", "seq", "status", "gl_status", "gl_error", "gl_posted",
@@ -256,6 +291,10 @@ async def create_cash(*, entity_id: str, direction: str, amount: float, ref_type
         await gl.preflight_posting(owner or ent, txn_date or now_iso())
     except gl.ClosedPeriodError as exc:
         raise CashRejected(str(exc)) from exc
+    if ref_type == "manual":   # G1-A (FIX-14) — kategori menurut arah; Prive → akun pemetaan dipotret di kas
+        kode_prive = await periksa_kategori_arah(category, direction, owner or ent)
+        if kode_prive and not contra_account_code:
+            contra_account_code = kode_prive
     # ── 2. NIAT + EFEK ─────────────────────────────────────────────────────────────────────────────────────────────
     base = cash_id(ref_type, ref_id, direction, seq)
     cid, existing = await _cari_kas(base, txn_id=txn_id, ref_type=ref_type, ref_id=ref_id, direction=direction,

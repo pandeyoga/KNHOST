@@ -258,7 +258,9 @@ async def decide_loss(mko_id: str, seq: int, loss_id: str, *, approve: bool, not
         from services import dual_control as _dc
         await _dc.tolak_bila_pelaku_sama("susut_makloon", {**loss, "id": loss_id}, actor,
                                          order.get("entity_id", ""), nominal=float(loss.get("value") or 0),
-                                         pengaju=[loss.get("recorded_by_id")])
+                                         pengaju=[loss.get("recorded_by_id")],
+                                         # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
+                                         tindakan="approve" if approve else "reject")
         loss.update({"decided_by": name, "decided_at": now_iso(), "decision_note": (note or "").strip()})
         if approve:
             if settle == "potong_bon":

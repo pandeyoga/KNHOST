@@ -799,7 +799,8 @@ async def test_KB1_3_U17_waktu_pratinjau_ukuran_acuan(db):
                await _rekening(eid, f"Mandiri {kode}", awal=500_000),
                await _rekening(eid, f"Kas Kecil {kode}", "cash", "kas_kecil", awal=100_000)]
         for i in range(17 * kali):
-            await _kas(eid, rek[i % 3], "in" if i % 2 else "out", 1_000 + i)
+            # G1-A (FIX-14) — "modal" hanya untuk kas masuk; kas keluar acuan memakai kategori "lain".
+            await _kas(eid, rek[i % 3], "in" if i % 2 else "out", 1_000 + i, "modal" if i % 2 else "lain")
         for i in range(40 * kali):   # jurnal non-kas yang menyentuh akun kas lama (tanpa dokumen kas)
             await jurnal(eid, now_iso(), [("1-1100", 500.0, 0.0), ("4-1000", 0.0, 500.0)], "Uji ukuran",
                          _uid("ukur"))

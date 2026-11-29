@@ -148,8 +148,8 @@ async def expire_old_reservations() -> int:
        KN_15).
     2. **Batas bayar lewat** (LB-T5, §5.3) — `approved` ber-`pay_hold.due_at` lewat; nasib dari
        `pay_hold_service.nasib_lewat_batas`: masih wajib bayar → rantai yang SAMA (`_kedaluwarsakan`); tidak lagi
-       menahan → tahan basi dibuka (`clear_if_paid`); uang tercatat cukup menunggu cocok mutasi bank → tetap hidup,
-       Finance diberi tahu.
+       menahan → tahan basi dibuka (`clear_if_paid`); uang tercatat cukup menunggu cocok mutasi bank atau menunggu
+       setoran tunai sales (G1-A, 10-CC-01) → tetap hidup, Finance diberi tahu.
     3. **Laporan bayar di pesanan mati** — `payment_report_service.tutup_laporan_pesanan_mati`.
 
     Review Focus 3 / §7-2 — pesanan dengan laporan bayar `menunggu`/`memproses` TIDAK dikedaluwarsakan di putaran 1
@@ -209,8 +209,8 @@ async def expire_old_reservations() -> int:
         if nasib == _phs.NASIB_BUKA:
             await _phs.clear_if_paid(order["id"], why="batas bayar lewat: tidak lagi wajib bayar dulu")
             return False
-        if nasib == _phs.NASIB_CEK_BANK:
-            await _beri_tahu_lewat_batas(order, "cek_bank", batas)
+        if nasib in (_phs.NASIB_CEK_BANK, _phs.NASIB_TUNGGU_SETOR):   # G1-A — tunggu setoran tunai sales juga hidup
+            await _beri_tahu_lewat_batas(order, nasib, batas)
             return False
         return await _kedaluwarsakan(order, precondition={"status": "approved", "pay_hold.due_at": batas},
                                      masih_kedaluwarsa=_masih_lewat_bayar, alasan="batas bayar lewat",

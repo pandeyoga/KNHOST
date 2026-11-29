@@ -224,7 +224,9 @@ async def decide_claim(design_id: str, claim_id: str, approve: bool, actor: Dict
     # KF-T6 — pengaju ≠ pemutus dari `kontrol.klaim_desain.*` (403; Admin tetap dua orang secara bawaan).
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("klaim_desain", {**cl, "number": d.get("code", "")}, actor,
-                                     d.get("entity_id", ""), pengaju=[cl.get("by_id")])
+                                     d.get("entity_id", ""), pengaju=[cl.get("by_id")],
+                                     # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
+                                     tindakan="approve" if approve else "reject")
     if not approve and len((reason or "").strip()) < 5:
         raise OwnershipError("Menolak klaim wajib ber-alasan (minimal 5 huruf).")
     await db.design_gallery.update_one(

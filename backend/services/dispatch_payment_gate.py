@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 EPS = 1.0   # toleransi pembulatan Rupiah
 BASIS_KEY = "finance.tahan_kirim_dasar_bayar"   # PM-T3 — dasar "terbayar": tercatat | terverifikasi
+KEY_TUNAI_DIHITUNG = "finance.tunai_belum_disetor_dihitung"   # G1-A (10-CC-01, M3)
 CLOSED = ("done", "cancelled", "rejected", "void", "expired")
 PROJ = {"_id": 0, "id": 1, "entity_id": 1, "status": 1, "is_sample": 1, "payment_term_code": 1, "payment_term": 1,
         "payment_term_name": 1, "grand_total": 1, "total_amount": 1, "paid_total": 1, "dispatch_payment_release": 1,
@@ -63,7 +64,7 @@ async def _tunai_ditahan(entity_id: str, cache: Dict) -> bool:
 
 async def _basis(entity_id: str, cache: Dict) -> str:
     """PM-T3 — `finance.tahan_kirim_dasar_bayar`: `tercatat` (semua pembayaran) | `terverifikasi` (kwitansi yang sudah
-    cocok dengan mutasi bank + kwitansi tunai)."""
+    cocok dengan mutasi bank + kwitansi tunai yang uangnya sudah di kas — bukan titipan sales yang belum disetor)."""
     key = ("basis", entity_id or "")
     if key not in cache:
         from services.config_resolver import value_of
@@ -75,43 +76,107 @@ async def _basis(entity_id: str, cache: Dict) -> str:
     return cache[key]
 
 
-async def _verified_paid(order: Dict[str, Any], cache: Dict) -> float:
-    """PM-T3 — "terbayar" pada dasar `terverifikasi`: baris uang baru dari kwitansi (`kind` kas) hanya dihitung bila
-    kwitansinya `bank_verified` atau bercara bayar tunai (masuk rekening kas — tidak ada mutasi bank untuk dicocokkan).
-    Baris jenis lain (deposit, titipan bank, saldo kredit, nota kredit, hapus sisa, kasus) dihitung seperti biasa: bukan
-    uang baru kwitansi yang menunggu mutasi bank. Pembalik (nominal negatif) mengikuti kwitansi asalnya."""
-    from services.ar_allocation_service import payment_kind
-    from services.payment_method_service import is_cash
+async def _baris_pembayaran(order: Dict[str, Any]) -> list:
     rows = order.get("payments")
     if rows is None:
         rows = ((await db.sales_orders.find_one({"id": order.get("id")}, {"_id": 0, "payments": 1})) or {}) \
             .get("payments") or []
+    return rows
+
+
+async def _kwitansi_kas(order: Dict[str, Any], rows: list, cache: Dict) -> None:
+    """Isi `cache[("rc", id)] = {verified, tunai, titipan_terbuka}` untuk kwitansi baris uang baru (`kind` kas) pesanan:
+    `verified` = `bank_verified`; `tunai` = cara bayar tunai (daftar induk); `titipan_terbuka` = kwitansi titipan PM-T4
+    (`cash_holding_id`) yang titipannya BELUM `disetor` penuh — uangnya masih di tangan sales (10-CC-01). Gagal-tertutup
+    (perbaikan putaran 1): kwitansi titipan yang dokumen titipannya tidak ditemukan juga dianggap belum disetor; titipan
+    `batal` bernilai bersih 0 (baris pembalik mengikuti kwitansinya). Satu kueri kwitansi + satu kueri titipan untuk
+    kwitansi yang belum ada di cache."""
+    from services.ar_allocation_service import payment_kind
+    from services.payment_method_service import is_cash
+    from services.cash_holding_service import DISETOR
     eid = order.get("entity_id") or ""
     ids = sorted({r.get("receipt_id") for r in rows if payment_kind(r) == "kas" and r.get("receipt_id")})
     belum = [i for i in ids if ("rc", i) not in cache]
-    if belum:
-        async for rc in db.ar_receipts.find({"id": {"$in": belum}},
-                                            {"_id": 0, "id": 1, "bank_verified": 1, "method": 1, "entity_id": 1}):
-            cache[("rc", rc["id"])] = bool(rc.get("bank_verified")) or await is_cash(
-                rc.get("entity_id") or eid, rc.get("method") or "")
-        for i in belum:
-            cache.setdefault(("rc", i), False)
+    if not belum:
+        return
+    titipan: Dict[str, str] = {}
+    async for rc in db.ar_receipts.find({"id": {"$in": belum}},
+                                        {"_id": 0, "id": 1, "bank_verified": 1, "method": 1, "entity_id": 1,
+                                         "cash_holding_id": 1}):
+        cache[("rc", rc["id"])] = {"verified": bool(rc.get("bank_verified")),
+                                   "tunai": await is_cash(rc.get("entity_id") or eid, rc.get("method") or ""),
+                                   "titipan_terbuka": bool(rc.get("cash_holding_id"))}
+        if rc.get("cash_holding_id"):
+            titipan[rc["cash_holding_id"]] = rc["id"]
+    if titipan:
+        async for h in db.cash_holdings.find({"id": {"$in": sorted(titipan)}, "status": DISETOR},
+                                             {"_id": 0, "id": 1}):
+            cache[("rc", titipan[h["id"]])]["titipan_terbuka"] = False
+    for i in belum:
+        cache.setdefault(("rc", i), {"verified": False, "tunai": False, "titipan_terbuka": False})
+
+
+async def _tunai_belum_disetor(order: Dict[str, Any], cache: Dict) -> float:
+    """10-CC-01 (keputusan M3) — Σ baris uang baru pesanan dari kwitansi titipan yang BELUM disetor penuh (titipan
+    `dipegang`/`sebagian_disetor`): uang yang masih di tangan sales. Pembalik (nominal negatif) mengikuti kwitansinya,
+    jadi kwitansi titipan yang dibatalkan bernilai bersih 0."""
+    from services.ar_allocation_service import payment_kind
+    rows = await _baris_pembayaran(order)
+    await _kwitansi_kas(order, rows, cache)
+    total = 0.0
+    for r in rows:
+        rid = r.get("receipt_id")
+        if payment_kind(r) == "kas" and rid and (cache.get(("rc", rid)) or {}).get("titipan_terbuka"):
+            total += float(r.get("amount", 0) or 0)
+    return round(total, 2)
+
+
+async def _verified_paid(order: Dict[str, Any], cache: Dict) -> float:
+    """PM-T3 — "terbayar" pada dasar `terverifikasi`: baris uang baru dari kwitansi (`kind` kas) hanya dihitung bila
+    kwitansinya `bank_verified` atau bercara bayar tunai yang uangnya sudah di kas (masuk rekening kas — tidak ada mutasi
+    bank untuk dicocokkan). 10-CC-01 — kwitansi tunai TITIPAN yang titipannya belum disetor penuh tidak dihitung: uangnya
+    masih di tangan sales. Baris jenis lain (deposit, titipan bank, saldo kredit, nota kredit, hapus sisa, kasus)
+    dihitung seperti biasa: bukan uang baru kwitansi yang menunggu mutasi bank. Pembalik (nominal negatif) mengikuti
+    kwitansi asalnya."""
+    from services.ar_allocation_service import payment_kind
+    from services.payment_method_service import is_cash
+    rows = await _baris_pembayaran(order)
+    eid = order.get("entity_id") or ""
+    await _kwitansi_kas(order, rows, cache)
     total = 0.0
     for r in rows:
         if payment_kind(r) == "kas":
             rid = r.get("receipt_id")
-            ok = cache.get(("rc", rid), False) if rid else await is_cash(eid, r.get("method") or "")
+            if rid:
+                rc = cache.get(("rc", rid)) or {}
+                ok = rc.get("verified") or (rc.get("tunai") and not rc.get("titipan_terbuka"))
+            else:
+                ok = await is_cash(eid, r.get("method") or "")
             if not ok:
                 continue
         total += float(r.get("amount", 0) or 0)
     return round(total, 2)
 
 
+async def _tunai_dihitung(entity_id: str, cache: Dict) -> bool:
+    """10-CC-01 — `finance.tunai_belum_disetor_dihitung` (per PT, bawaan tidak = keputusan M3): pada dasar `tercatat`,
+    apakah tunai titipan yang belum disetor dihitung terbayar. Dasar `terverifikasi` tidak membaca kunci ini."""
+    key = ("tunai_dihitung", entity_id or "")
+    if key not in cache:
+        from services.nilai_pengaturan import nilai
+        cache[key] = bool(await nilai(KEY_TUNAI_DIHITUNG, entity_id or ""))
+    return cache[key]
+
+
 def _message(st: Dict[str, Any]) -> str:
     msg = (f"Tertahan pembayaran: termin {st['term_name']} mewajibkan dibayar {rupiah(st['required'])} "
            f"({st['dp_percent']:g}% dari {rupiah(st['grand_total'])}) sebelum kirim; baru dibayar "
            f"{rupiah(st['paid'])} (kurang {rupiah(st['shortfall'])}). ")
-    if st.get("basis") == "terverifikasi" and st.get("paid_recorded", 0) > st["paid"] + EPS:
+    titipan = float(st.get("paid_titipan_pending") or 0)
+    if titipan > EPS and st.get("paid_recorded", 0) > st["paid"] + EPS:
+        msg += (f"Tunai {rupiah(titipan)} masih di tangan sales (belum disetor) — barang dilepas sesudah setorannya "
+                "diterima kasir/Finance. ")
+    if st.get("basis") == "terverifikasi" and st.get("paid_recorded", 0) > st["paid"] + titipan + EPS:
         msg += (f"Pembayaran tercatat {rupiah(st['paid_recorded'])} — sebagian belum cocok dengan mutasi bank; "
                 "cocokkan di Rekonsiliasi Bank. ")
     return msg + ("Catat pembayaran di Uang Masuk, atau minta Finance/Manager memberi pengecualian berizin di "
@@ -139,9 +204,18 @@ async def evaluate(order: Dict[str, Any], cache: Optional[Dict] = None) -> Dict[
     release = order.get("dispatch_payment_release") or None
     applies = pct > 0 and grand > 0 and mode != "off" and not order.get("is_sample")
     basis = await _basis(order.get("entity_id") or "", cache) if applies else "tercatat"
-    paid = min(paid_recorded, await _verified_paid(order, cache)) if basis == "terverifikasi" else paid_recorded
+    # 10-CC-01 (keputusan M3 "Kamis") — tunai titipan yang belum disetor tidak membuka tahan: pada dasar `terverifikasi`
+    # tidak pernah dihitung; pada dasar `tercatat` dikurangkan kecuali PT memilih `finance.tunai_belum_disetor_dihitung`.
+    titipan = await _tunai_belum_disetor(order, cache) if applies else 0.0
+    if basis == "terverifikasi":
+        paid = min(paid_recorded, await _verified_paid(order, cache))
+    elif titipan > EPS and not await _tunai_dihitung(order.get("entity_id") or "", cache):
+        paid = round(max(0.0, paid_recorded - titipan), 2)
+    else:
+        paid = paid_recorded
     shortfall = round(max(0.0, required - paid), 2)
     st = {"applies": applies, "mode": mode, "basis": basis, "paid_recorded": paid_recorded, "term_code": code,
+          "paid_titipan_pending": titipan,
           "term_name": order.get("payment_term_name") or (term or {}).get("name") or code,
           "dp_percent": pct, "grand_total": grand, "required": required, "paid": paid, "shortfall": shortfall,
           "released": release, "blocked": bool(applies and shortfall > EPS and not release)}

@@ -1473,7 +1473,9 @@ async def second(card_id: str, *, request: Any, user: Dict[str, Any], ctx: Any, 
     await _sakelar_pt_c(eid)
     plan = doc.get("plan") or {}
     await _dc.tolak_bila_pelaku_sama("asisten_uang_keluar", doc, user, eid, nominal=_money(plan.get("amount")),
-                                     pengaju=_pengaju(doc))
+                                     pengaju=_pengaju(doc),
+                                     # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
+                                     tindakan="approve" if decision == "approve" else "reject")
     if action.door[0] and not await has_permission(user, action.door[0], action.door[1]):
         raise denied([action.door])
     reason = _text(reason)

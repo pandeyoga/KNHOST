@@ -204,7 +204,8 @@ async def guard(stage: str, actor: Dict[str, Any], doc: Dict[str, Any],
         from services import dual_control as _dc
         amt = _as_float(amount if amount is not None else (doc or {}).get("total_amount")
                         or (doc or {}).get("total_est_amount"), 0.0)
-        await _dc.tolak_bila_pelaku_sama(STAGE_AKSI[stage], doc or {}, actor or {}, entity_id, nominal=amt)
+        await _dc.tolak_bila_pelaku_sama(STAGE_AKSI[stage], doc or {}, actor or {}, entity_id, nominal=amt,
+                                         tindakan="reject" if action == "reject" else "approve")   # G1-A (09-CC-04)
     return res
 
 

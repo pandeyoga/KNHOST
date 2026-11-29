@@ -222,6 +222,22 @@ CASH_OUT_KEYWORDS = [
     # Transit (sama dengan pindah-buku G-9). Dulu jatuh ke beban (keluar) dan Suspense (masuk) → beban palsu.
     ("transfer", ACC_KAS_TRANSIT),
 ]
+#: G1-A (FIX-14, 14-KK-03) — kategori kas manual KELUAR "Prive" (uang perusahaan diambil pemilik): lawan akun = pemetaan
+#: `ekuitas.prive` PT buku jurnal (tanpa bawaan, H4), dipotret di kas (`contra_account_code`) oleh
+#: `cash_ledger.periksa_kategori_arah`. "Setoran Modal" (kata kunci "modal") hanya untuk arah MASUK.
+KATEGORI_PRIVE = "prive"
+KUNCI_PRIVE = "ekuitas.prive"
+
+
+#: Perbaikan putaran 1 G1-A — dicocokkan TEPAT (nilai layar `prive` atau labelnya), bukan potongan kata: kategori teks
+#: bebas yang kebetulan memuat "prive" tidak boleh dijurnal ke ekuitas.
+_KATEGORI_PRIVE_SAH = frozenset({KATEGORI_PRIVE, "prive (diambil pemilik)"})
+
+
+def kategori_prive(category: Any) -> bool:
+    return " ".join(str(category or "").lower().split()) in _KATEGORI_PRIVE_SAH
+
+
 CASH_IN_KEYWORDS = [
     ("transfer", ACC_KAS_TRANSIT),   # pasangan baris keluar di atas (masuk dari kas/rekening sendiri)
     ("modal", "3-1000"), ("capital", "3-1000"), ("investasi", "3-1000"), ("setoran modal", "3-1000"),
@@ -3788,6 +3804,10 @@ def _cash_out_contra(txn: Dict[str, Any], akun_um: str = "") -> str:
         contra = ACC_HUTANG_REIMBURSE  # CX-05 — bayar kelebihan LPJ: Dr 2-1650 / Cr Kas
     elif ref_type == "cash_advance":
         contra = ACC_UANG_MUKA  # Sukacita: pencairan PD → Dr Uang Muka / Cr Kas (beban diakui saat settlement)
+    elif kategori_prive(txn.get("category")):
+        # G1-A (FIX-14) — Prive: akun dari pemetaan `ekuitas.prive` (async, `_lawan_kas_keluar`) atau potret di kas
+        # (`contra_account_code`). Pemanggil sinkron (anggaran, kategori ditutup) mendapat "" = bukan akun beban.
+        contra = ""
     else:
         contra = ACC_BEBAN_OPS
         cat = (txn.get("category") or "").lower()
@@ -3804,7 +3824,13 @@ async def _lawan_kas_keluar(txn: Dict[str, Any], entity_id: str) -> str:
     """Lawan akun kas KELUAR untuk jurnal dan PERIKSA kas (`_cash_out_contra`). Kas & Bank 4 (C8) — kelebihan bayar ke
     pemasok (`ap_advance`) memakai pembantu `akun_uang_muka_pemasok` PT buku jurnal `entity_id`."""
     um = await akun_uang_muka_pemasok(entity_id) if (txn.get("ref_type") or "") == "ap_advance" else ""
-    return _cash_out_contra(txn, um)
+    lawan = _cash_out_contra(txn, um)
+    if not lawan and kategori_prive(txn.get("category")):
+        # G1-A (FIX-14) — kas Prive tanpa potret akun (kas lama / ulang): pemetaan PT buku jurnal; kosong → ditolak (H4).
+        lawan = await account_for(KUNCI_PRIVE, entity_id or None)
+        if not lawan:
+            raise JournalValidationError("Akun Prive belum ditetapkan di Pemetaan Akun PT ini.")
+    return lawan
 
 
 def cash_contra_account(txn: Dict[str, Any]) -> str:

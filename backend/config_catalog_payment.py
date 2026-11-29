@@ -134,12 +134,26 @@ E("finance.tahan_kirim_dasar_bayar", group="uang-masuk", section="syarat-bayar",
   scopes=G, permission=("cash", "configure"), requires_reason=True,
   label="Bayar-dulu boleh dikirim setelah pembayaran",
   help="'Tercatat' = cukup ada kwitansi. 'Terverifikasi' = kwitansi harus sudah cocok dengan mutasi bank. "
-       "Kwitansi tunai yang masuk rekening kas selalu dihitung.",
+       "Kwitansi tunai yang masuk rekening kas selalu dihitung; tunai yang masih di tangan sales tidak.",
   impact="'Terverifikasi' menahan barang sampai mutasi bank dicocokkan.",
   example="Terverifikasi · CBD dibayar, mutasi belum cocok → tertahan",
   # Dibaca `_basis` (dipanggil `evaluate` untuk tiap pesanan yang ditahan termin bayar-dulu).
   consumers=("services/dispatch_payment_gate.py:_basis",), risk="high",
-  related=("finance.dispatch_payment_gate",))
+  related=("finance.dispatch_payment_gate", "finance.tunai_belum_disetor_dihitung"))
+
+# G1-A (10-CC-01) — tunai yang dicatat sales sebagai titipan (PM-T4) dan belum disetor penuh. Bawaan `False` menyimpang
+# dari "bawaan = perilaku hari ini" (`02` §2.1) karena keputusan pemilik M3 (29 Nov, "Kamis"): tunai yang belum disetor
+# tidak membuka tahan CBD/DP. Pada dasar `terverifikasi` tunai itu tidak pernah dihitung (bukan uang terverifikasi); kunci
+# ini hanya membuka pilihan untuk PT berdasar `tercatat`. Diubah pemegang `cash.configure` seperti kunci PM-T3/PM-T4.
+E("finance.tunai_belum_disetor_dihitung", group="uang-masuk", section="syarat-bayar", type="bool", default=False,
+  scopes=G, permission=("cash", "configure"), requires_reason=True,
+  label="Tunai belum disetor dihitung sudah dibayar",
+  help="Hanya untuk dasar 'Tercatat'. Ya = tunai yang masih di tangan sales ikut melepas pesanan bayar-dulu; "
+       "Tidak = barang menunggu setorannya diterima kasir atau Finance.",
+  impact="'Ya' melepas barang CBD/DP sebelum uangnya sampai di kasir.",
+  example="Tidak · sales terima tunai Senin, setor Kamis → barang dilepas Kamis",
+  consumers=("services/dispatch_payment_gate.py:_tunai_dihitung",), risk="high",
+  related=("finance.tahan_kirim_dasar_bayar", "pembayaran.sales_terima_tunai"))
 
 # ── PM-T4 — tunai yang diterima sales dicatat sebagai titipan sampai disetor (K-36) ───────────────────────────────
 # Awalan `pembayaran.` menyimpang dari `02` §2.1 (domain yang ada `payment`) karena K-36 menyebut nama kunci ini.
@@ -178,6 +192,19 @@ E("pembayaran.titipan_tenggat_setor_hari", group="uang-masuk", section="kwitansi
   example="1 · diterima Senin, belum disetor Rabu → lewat tenggat",
   consumers=("services/cash_holding_service.py:tenggat_hari",), risk="low",
   related=("pembayaran.sales_terima_tunai",))
+
+# G1-A (10-CC-03) — satu panjang minimum alasan tolak/batal di jalur uang masuk (dulu 3 huruf di titipan/setoran, 5 di
+# Lapor Bayar dan kwitansi mutasi). Bawaan 5 = keputusan K-14 ("alasan minimum seragam 5 huruf"); titipan/setoran
+# berubah dari 3 ke 5. Diubah pemegang `cash.configure` seperti kunci PM-T3/PM-T4.
+E("payment.alasan_min_huruf", group="uang-masuk", section="kwitansi", type="int", default=5, min=1, max=200, step=1,
+  unit="huruf", scopes=G, permission=("cash", "configure"),
+  label="Panjang minimum alasan tolak/batal uang masuk",
+  help="Berlaku untuk menolak atau membatalkan setoran titipan sales, menolak laporan bayar, dan membatalkan kwitansi "
+       "dari mutasi bank.",
+  impact="Alasan yang lebih pendek ditolak di ketiga tempat itu.",
+  example="5 → alasan \"salah\" (5 huruf) diterima, \"no\" ditolak",
+  consumers=("services/cash_holding_service.py:_alasan", "services/payment_report_service.py:tolak",
+             "services/bank_auto_receipt_service.py:batal_kwitansi_mutasi"), risk="low")
 
 # ── Denda keterlambatan sebagai DOKUMEN ────────────────────────────────────
 E("payment.penalty_mode", group="pembayaran-pelanggan", section="denda", type="enum", default="draft",

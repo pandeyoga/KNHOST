@@ -211,6 +211,10 @@ async def create_cash_transaction(payload: CashTransactionCreate, request: Reque
     if (payload.ref_type or "") not in ("", "manual") or (payload.ref_id or ""):
         raise HTTPException(status_code=400, detail=(
             "Transaksi kas manual tidak boleh menunjuk dokumen lain. Catat pembayaran dari dokumennya."))
+    # G1-A (FIX-14, 14-KK-03) — Setoran Modal hanya masuk; Prive hanya keluar & berakun pemetaan `ekuitas.prive`.
+    # Diperiksa di sini supaya kas keluar di atas batas tidak menjadi pengajuan yang pasti ditolak saat disetujui; pintu
+    # tunggal `create_cash` memeriksanya lagi.
+    await _cl.periksa_kategori_arah(payload.category, payload.direction, entity_id)
     # PK-20 — PERIKSA rekening & periode lebih dulu (urutan lama: rekening → periode → anggaran), tanpa tulisan.
     from ai_card_context import card_field
     from services import cash_ledger

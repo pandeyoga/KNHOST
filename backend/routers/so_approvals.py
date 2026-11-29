@@ -331,7 +331,8 @@ async def decide_approval(order_id: str, approval_id: str, payload: SoApprovalDe
         await dual_control.tolak_bila_pelaku_sama(
             "harga_khusus", {**pra_doc, "entity_id": order.get("entity_id", "")}, actor, order.get("entity_id", ""),
             pengaju=[entry.get("requested_by_id") or pra_doc.get("requested_by_id") or "",
-                     pra_doc.get("requested_by") or ""])
+                     pra_doc.get("requested_by") or ""],
+            tindakan="approve" if decision == "approve" else "reject")   # G1-A (09-CC-04)
     # T-01 Opsi B (INV-ATOMIC-01) — klaim SO atas entri approval INI: dua penyetuju yang
     # menekan bersamaan tidak boleh sama-sama menulis harga/kredit + memutuskan entri.
     from services import atomic_claim as _saga

@@ -3,7 +3,8 @@
 
 Persiapan bersama (fixture, disisipkan langsung): `ent_ksc` punya rekening bank R-B1 bersaldo awal Rp 50.000.000
 (jurnal saldo awal Dr 1-1100 / Cr 3-2900 lewat `bank_service._post_opening`), `ent_kanda` punya rekening bank R-K1
-bersaldo awal Rp 20.000.000; pemetaan `aset.sumber_hutang` → 2-1100 disimpan untuk `ent_ksc` saja. Aset yang dipakai
+bersaldo awal Rp 20.000.000; pemetaan `aset.sumber_hutang` → 2-1900 disimpan untuk `ent_ksc` saja (G1-A, M22: akun
+kontrol 2-1100 tidak lagi boleh — hutang aset lewat tagihan pemasok). Aset yang dipakai
 lebih dari satu tes (A1) lahir lewat API. U14 (dua permintaan pindah bersamaan) di MongoDB asli:
 `backend/tests/test_bp_PK23_pindah_bersamaan_mongo.py`.
 """
@@ -34,7 +35,7 @@ async def siap(db):
         await db.bank_accounts.insert_one(dict(r))
         await bank_service._post_opening(r, r["opening_balance"], "bank_opening_balance", r["id"])
     try:
-        await glm.set_mapping("aset.sumber_hutang", KSC, "2-1100", "fixture uji PK-23", AKTOR_UJI)
+        await glm.set_mapping("aset.sumber_hutang", KSC, "2-1900", "fixture uji PK-23", AKTOR_UJI)
     except KeyError:
         pass   # kode lama: kunci pemetaan belum ada (uji tetap jalan supaya merahnya terbaca)
     return True
@@ -168,9 +169,9 @@ async def test_PK23_U4_hutang_tanpa_kas(klien, kepala_admin, db, siap):
                          json=_isi(name="Mesin U4", acquisition_cost=8 * JT, funding_source="hutang", account_id=None))
     assert r.status_code == 200, r.text
     a = r.json()
-    assert a["funding_source"] == "hutang" and a["funding_account"] == "2-1100"
+    assert a["funding_source"] == "hutang" and a["funding_account"] == "2-1900"
     jes = await _jurnal(db, "fixed_asset_acquisition", a["id"])
-    assert len(jes) == 1 and _baris(jes[0]) == {("1-2100", 8 * JT, 0.0), ("2-1100", 0.0, 8 * JT)}
+    assert len(jes) == 1 and _baris(jes[0]) == {("1-2100", 8 * JT, 0.0), ("2-1900", 0.0, 8 * JT)}
     assert await jumlah("cash_transactions", {"ref_id": a["id"]}) == 0
     assert await _mutasi(db, "1-1100", KSC) == kas0
 

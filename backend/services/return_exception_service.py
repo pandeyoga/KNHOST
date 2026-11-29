@@ -47,7 +47,9 @@ async def decide(ret: Dict[str, Any], exc_id: str, approve: bool, note: str, act
     # KF-T6 — pengaju ≠ pemutus dari `kontrol.pengecualian_retur.*` (403; Admin tetap dua orang secara bawaan).
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("pengecualian_retur", {**exc, "number": ret.get("number", "")}, actor,
-                                     ret.get("entity_id", ""), pengaju=[exc.get("requested_by_id")])
+                                     ret.get("entity_id", ""), pengaju=[exc.get("requested_by_id")],
+                                     # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
+                                     tindakan="approve" if approve else "reject")
     if not approve and len((note or "").strip()) < 5:
         raise ValueError("Alasan penolakan wajib diisi")
     upd = {"status": "approved" if approve else "rejected", "decided_by": actor.get("name", ""),

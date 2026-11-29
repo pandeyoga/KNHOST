@@ -9,7 +9,7 @@ from typing import Any, Dict, List
 MODULES = [
     ("kas_bank", "Kas & Bank"), ("penjualan", "Penjualan"), ("persediaan", "Persediaan"),
     ("pembelian", "Pembelian"), ("hutang", "Hutang & uang muka pemasok"), ("retur", "Retur"), ("makloon", "Makloon"),
-    ("antar_pt", "Antar-PT"), ("sdm", "SDM & Payroll"), ("aset", "Aset Tetap"),
+    ("antar_pt", "Antar-PT"), ("sdm", "SDM & Payroll"), ("aset", "Aset Tetap"), ("ekuitas", "Ekuitas & modal"),
     ("pajak", "Pajak"),   # G1-B (TAX-S) — hutang pajak yang turun lewat dokumen Setor pajak
     ("lain", "Lain-lain"),
 ]
@@ -210,9 +210,11 @@ ENTRIES: List[Dict[str, Any]] = [
     # `pembelian.hutang` / `persediaan.saldo_awal`, jadi dipanggil eksplisit) dan `required=False`: pilihan sumber dana
     # di form aset baru HIDUP sesudah pemetaan ini DISIMPAN orang (PT atau global) — bawaan registri hanya usulan
     # (titik henti H4: akunnya keputusan pemilik).
-    _e("aset.sumber_hutang", "2-1100", "Lawan perolehan aset yang dibeli secara hutang",
-       "aset tetap dibeli secara hutang (pilihan di form aset aktif sesudah pemetaan ini disimpan)",
-       ("Aset tetap", "Hutang"), ["Aset tetap"], remap=False, required=False),
+    # G1-A (09-CC-02, M22, perbaikan putaran 1) — usulan bawaan dulu 2-1100 Hutang Usaha, akun kontrol yang kini pasti
+    # ditolak (`fixed_asset_service.FUNDING_CONTROL`). Bawaan kosong: akunnya keputusan pemilik (H4), tidak ditebak.
+    _e("aset.sumber_hutang", "", "Lawan perolehan aset yang dibeli secara hutang",
+       "aset tetap dibeli secara hutang (pilihan di form aset aktif sesudah pemetaan ini disimpan; bukan akun kontrol)",
+       ("Aset tetap", "Hutang"), ["Aset tetap"], remap=False, types=["liability"], required=False),
     _e("aset.sumber_saldo_awal", "3-2900", "Lawan aset lama yang dicatat sebagai saldo awal",
        "aset lama dicatat sebagai saldo awal (pilihan di form aset aktif sesudah pemetaan ini disimpan)",
        ("Aset tetap", "Ekuitas saldo awal"), ["Aset tetap"], remap=False, required=False),
@@ -235,6 +237,12 @@ ENTRIES: List[Dict[str, Any]] = [
        "setor pajak jenis tambahan yang didaftarkan di pengaturan jenis setor pajak",
        ("Hutang pajak lainnya", "Kas/Bank"), ["Setor pajak"], remap=False, types=["liability"], required=False,
        tolak_kontrol=True),
+    # G1-A (FIX-14, 14-KK-03) — kas manual KELUAR kategori Prive (uang perusahaan diambil pemilik). Bawaan KOSONG: akun
+    # prive tidak disebut keputusan pemilik (titik henti H4); selama kosong kas Prive ditolak
+    # (`cash_ledger.periksa_kategori_arah`). Dipanggil eksplisit, bukan dialihkan.
+    _e("ekuitas.prive", "", "Prive (diambil pemilik)",
+       "kas manual keluar berkategori Prive: uang perusahaan diambil pemilik",
+       ("Prive", "Kas"), ["Kas & Bank"], remap=False, types=["equity"], required=False),
     _e("lain.suspense", "1-9999", "Akun penampung (suspense)", "posting yang belum jelas akunnya",
        ("Suspense", "Kas"), ["Posting gagal", "Reklas suspense"]),
 ]

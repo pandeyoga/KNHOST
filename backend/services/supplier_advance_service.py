@@ -269,6 +269,50 @@ async def subledger(entity_id: str) -> Dict[str, Any]:
     return await _susun(gerak, nama)
 
 
+async def sisa_pemasok(entity_id: str, supplier_id: str, *, kecuali_kasus: str = "") -> float:
+    """G1-A (09-CC-01, keputusan B7) — sisa uang muka satu pemasok di PT `entity_id`, dasar pengembalian dana lewat kasus.
+
+    = buku pembantu PT itu untuk pemasok itu (dokumen berjurnal, `_baca`) − niat pengembalian dana kasus LAIN di PT itu
+    yang masih `pending` dan kasnya belum terjurnal (dua kasus tidak boleh sama-sama mengembalikan uang muka yang sama).
+    `kecuali_kasus` = kasus yang sedang diperiksa. `suppliers.advance_balance` (semua PT) tidak dipakai."""
+    gerak, _tertunda, _nama = await _baca(entity_id, pt_luas=False)
+    sen = sum(TANDA[g["kolom"]] * g["sen"] for g in gerak if g["supplier_id"] == supplier_id)
+    async for c in db.finance_cases.find({"entity_id": entity_id, "id": {"$ne": kecuali_kasus or "__tanpa__"},
+                                          "resolution_intent.status": "pending",
+                                          "resolution_intent.action": AKSI_REFUND},
+                                         {"_id": 0, "id": 1, "supplier_id": 1, "resolution_intent": 1}):
+        p = (c.get("resolution_intent") or {}).get("payload") or {}
+        if (p.get("supplier_id") or c.get("supplier_id") or "") != supplier_id:
+            continue
+        sudah = 0
+        async for t in db.cash_transactions.find({"ref_type": "finance_case", "ref_id": c["id"], "direction": "in",
+                                                  "entity_id": entity_id, "status": {"$ne": "void"}},
+                                                 {"_id": 0, "id": 1, "amount": 1}):
+            if await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": t["id"],
+                                                  "status": {"$ne": "void"}}, {"_id": 0, "id": 1}):
+                sudah += to_cents(t.get("amount"))   # sudah terhitung di buku pembantu (`refund_kasus`)
+        sen -= max(0, to_cents(p.get("amount")) - sudah)
+    return from_cents(sen)
+
+
+async def pesan_lebih_sisa(entity_id: str, supplier: Dict[str, Any], nominal: float, sisa: float) -> str:
+    """Kalimat penolakan pengembalian dana yang melebihi sisa uang muka PT kasus, menyebut PT yang memegang uang muka
+    pemasok itu (dihitung hanya saat menolak)."""
+    from services.cash_ledger import _nama_pt
+    sid = supplier.get("id") or ""
+    lain: List[str] = []
+    async for e in db.business_entities.find({"id": {"$nin": [entity_id, "all", ""]}}, {"_id": 0, "id": 1}):
+        s = await sisa_pemasok(e["id"], sid)
+        if s > 0.005:
+            lain.append(f"{await _nama_pt(e['id'])} ({rupiah(s)})")
+    kalimat = (f"Pengembalian {rupiah(nominal)} melebihi sisa uang muka {supplier.get('name') or sid} di "
+               f"{await _nama_pt(entity_id)} ({rupiah(sisa)}).")
+    if lain:
+        kalimat += (f" Uang muka pemasok ini tercatat di {', '.join(lain)} — catat pengembaliannya lewat kasus di PT "
+                    "asal uang muka.")
+    return kalimat
+
+
 async def _susun(gerak: List[Dict[str, Any]], nama: Dict[str, str]) -> Dict[str, Any]:
     baris = _baris(gerak, nama)
     kartu = {s["id"]: s async for s in db.suppliers.find({"id": {"$in": [r["supplier_id"] for r in baris]}},

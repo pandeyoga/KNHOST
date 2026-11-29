@@ -51,6 +51,18 @@ FUNDING_LABEL = {"kas": "Dibayar dari kas/bank", "hutang": "Dibeli secara hutang
 #: Sumber dana yang akun lawannya dari Pemetaan Akun (kunci `remap=False`) — hidup hanya bila pemetaannya DISIMPAN.
 FUNDING_KEY = {"hutang": "aset.sumber_hutang", "saldo_awal": "aset.sumber_saldo_awal"}
 FUNDING_NOT_MAPPED = "Akun lawannya belum ditetapkan di Pemetaan Akun."
+#: G1-A (09-CC-02, keputusan M22) — aset yang dibeli secara hutang tidak boleh menulis akun kontrol (mis. Hutang Usaha
+#: 2-1100) tanpa tagihan pemasok: hutang itu tidak bisa dibayar lewat pintu baku dan rekonsiliasi hutang menjadi selisih.
+FUNDING_CONTROL = ("Akun lawannya ({code}) adalah akun kontrol {label}. Aset yang dibeli secara hutang dicatat lewat "
+                   "tagihan pemasok; sementara itu petakan ke akun kewajiban lain di Pemetaan Akun.")
+
+
+async def _akun_kontrol(entity_id: Optional[str], code: str) -> str:
+    """Label buku pembantu bila `code` akun kontrol PT itu (`gl_mapping_service.control_accounts`), selain itu ""."""
+    from services import gl_mapping_registry as reg
+    from services import gl_mapping_service as glm
+    ledger = (await glm.control_accounts(entity_id)).get(code or "")
+    return reg.CONTROL_LEDGERS[ledger]["label"] if ledger else ""
 
 #: Status antara (klaim) dan status akhir yang menutup aksi lain atas aset.
 BUSY_STATUSES = ("transferring", "disposing")
@@ -120,6 +132,10 @@ async def funding_options(entity_id: Optional[str]) -> List[Dict[str, Any]]:
             r = await glm.resolve(FUNDING_KEY[src], eid)
             row["available"] = r["source"] in ("entity", "global")
             row["reason"] = "" if row["available"] else FUNDING_NOT_MAPPED
+            kontrol = await _akun_kontrol(eid, r["account_code"]) if row["available"] else ""
+            if kontrol:   # G1-A (M22)
+                row["available"] = False
+                row["reason"] = FUNDING_CONTROL.format(code=r["account_code"], label=kontrol)
             row["account_code"] = r["account_code"] if row["available"] else ""
         out.append(row)
     return out
@@ -141,6 +157,10 @@ async def _resolve_funding(entity_id: str, source: str, account_id: str) -> Dict
         if r["source"] not in ("entity", "global"):
             raise AssetError(f'Sumber dana "{FUNDING_LABEL[source]}" belum bisa dipakai karena akun lawannya belum '
                              f"ditetapkan di Pemetaan Akun.", 409)
+        kontrol = await _akun_kontrol(entity_id, r["account_code"])
+        if kontrol:   # G1-A (09-CC-02, M22) — tanpa tulisan apa pun
+            raise AssetError(f'Sumber dana "{FUNDING_LABEL[source]}" belum bisa dipakai. '
+                             + FUNDING_CONTROL.format(code=r["account_code"], label=kontrol), 409)
         return {"funding_account": r["account_code"], "account_id": "", "cash_type": ""}
     # kas: rekening aktif milik PT; kosong → satu-satunya rekening aktif PT (jenis apa pun)
     acc_id = (account_id or "").strip()

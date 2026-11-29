@@ -9,6 +9,7 @@ PK-46 — tabel TER bulanan (kategori A/B/C menurut PTKP), PTKP, tarif pasal 17,
 pengaturan BERTANGGAL BERLAKU lewat `aturan_pph21(tanggal)` (blok PK-46 di bawah), bukan konstanta. Baris tabel:
 `{batas_atas, tarif_pct}`; bruto <= batas → tarif tsb. (baris pertama yang cocok; baris terakhir tanpa batas).
 """
+import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -17,6 +18,8 @@ from core_utils import new_id, now_iso, next_doc_number, safe_doc
 from services import doc_refs_service as _refs   # PK-44 — INV-REF-04 sapu tautan sebelum hapus
 from services import hr_service
 from role_registry import category_of   # PR-T4 — kategori kerja dari sifat peran
+
+logger = logging.getLogger(__name__)
 
 INF = float("inf")
 PAYROLL_PREFIX = "PAY-"   # K-09 (26 Okt): awalan nomor penggajian baru (dulu "PR-", bentrok Permintaan Pembelian)
@@ -315,6 +318,32 @@ def _is_final_tax_period(emp: Dict[str, Any], period: str) -> bool:
     return period.endswith("-12") or (bool(end) and end[:7] == period)
 
 
+#: G1-A (PY-07a) — pesan galat mesin komisi di slip (`commission_error`) dan penahan langkah proses.
+PESAN_GALAT_KOMISI = "Komisi gagal dihitung: {galat}. Hitung ulang penggajian ini sesudah penyebabnya diperbaiki."
+_LANGKAH_TERTAHAN = {"ajukan": "diajukan", "sahkan": "disahkan", "posting": "diposting"}
+
+
+def galat_komisi(run: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Daftar galat komisi proses (`commission_errors`, ditulis saat dibuat / dihitung ulang)."""
+    return [e for e in (run or {}).get("commission_errors") or [] if isinstance(e, dict)]
+
+
+def tahan_bila_galat_komisi(run: Dict[str, Any], langkah: str) -> None:
+    """G1-A (PY-07a) — proses yang slipnya bergalat komisi tidak boleh diajukan/disahkan/diposting (409 berkalimat).
+    Hitung ulang hanya dari draf: proses yang sudah diajukan dikembalikan ke draf dulu."""
+    galat = galat_komisi(run)
+    if not galat:
+        return
+    nama = ", ".join(dict.fromkeys(e.get("employee_name") or e.get("employee_id") or "" for e in galat))
+    # Perbaikan putaran 1 — jalan keluar menurut status: hitung ulang hanya dari draf; yang diajukan dikembalikan ke draf;
+    # yang sudah disahkan hanya bisa dibatalkan (`CANCELLABLE`) lalu dibuat penggajian baru.
+    jalan = {"draft": "hitung ulang",
+             "pending_approval": "kembalikan ke draf lalu hitung ulang"}.get(
+        (run or {}).get("status") or "", "batalkan penggajian ini lalu buat penggajian baru")
+    raise PayrollConflict(f"Komisi {nama} gagal dihitung saat penggajian {run.get('number', '')} dihitung, jadi belum "
+                          f"bisa {_LANGKAH_TERTAHAN.get(langkah, langkah)}. Perbaiki penyebabnya, lalu {jalan}.")
+
+
 #: KM-T4 — pilihan `hr.payroll_commission_mode` yang dikenal; nilai lain yang tersimpan = perilaku komisi mesin.
 COMMISSION_MODES = ("accrue_then_settle", "pay_on_invoice", "off", "sheet", "auto_and_sheet")
 
@@ -357,8 +386,12 @@ async def _commission_for(emp: Dict[str, Any], period: str, entity_id: str) -> D
         return {"total": round(float(res.get("total_incentive", 0) or 0), 2),
                 **{k: round(float(res.get(k, 0) or 0), 2) for k in ("commission_raw", "carry_in", "carry_out")},
                 "computed_at": dihitung}
-    except Exception:
-        return {}
+    except Exception as exc:  # noqa: BLE001
+        # G1-A (PY-07a / 11-D-31) — galat mesin komisi TIDAK lagi ditelan menjadi komisi 0 tanpa tanda: slip & proses
+        # membawa pesannya (`commission_error` / `commission_errors`) dan proses tertahan sampai dihitung ulang tanpa galat.
+        logger.error("[payroll] komisi %s (%s) periode %s PT %s gagal dihitung: %s", emp.get("name") or emp.get("id"),
+                     uid, period, entity_id, exc, exc_info=True)
+        return {"error": PESAN_GALAT_KOMISI.format(galat=(str(exc) or exc.__class__.__name__)[:200])}
 
 
 async def _components_map(entity_id: str) -> Dict[str, Dict[str, Any]]:
@@ -598,7 +631,9 @@ async def compute_payslip(emp: Dict[str, Any], period: str, entity_id: str,
         "bank": {"bank_name": emp.get("bank_name", ""), "acc_no": emp.get("bank_acc_no", ""),
                  "acc_name": emp.get("bank_acc_name", "")},
     }
-    if komisi_mesin:   # BTP-5 (R13) — dibaca posting gaji untuk catatan saldo potongan komisi PT·bulan
+    if komisi_mesin.get("error"):   # G1-A (PY-07a) — galat mesin komisi tercatat di slip
+        slip["commission_error"] = komisi_mesin["error"]
+    elif komisi_mesin:   # BTP-5 (R13) — dibaca posting gaji untuk catatan saldo potongan komisi PT·bulan
         slip["commission_engine"] = {k: komisi_mesin.get(k, 0.0) for k in ("commission_raw", "carry_in", "carry_out")}
         slip["commission_engine"]["computed_at"] = komisi_mesin.get("computed_at") or ""
     return slip
@@ -684,6 +719,9 @@ async def _build_slips(entity_id: str, period: str, run_type: str, *, run: Optio
     slips.sort(key=lambda x: x["employee_name"])
     return {"entity_id": entity_id, "period": period, "run_type": run_type,
             "commission_mode": await commission_mode(entity_id),   # KM-T4 — satu pembaca sakelar
+            # G1-A (PY-07a) — galat mesin komisi per karyawan (kosong = semua komisi terhitung)
+            "commission_errors": [{"employee_id": s["employee_id"], "employee_name": s.get("employee_name", ""),
+                                   "message": s["commission_error"]} for s in slips if s.get("commission_error")],
             "payslips": slips, "totals": _round_totals(totals), "count": len(slips)}
 
 
@@ -808,7 +846,8 @@ async def create_run(entity_id: str, period: str, actor: Dict[str, Any], run_typ
         if slip_docs:
             await db.hr_payslips.insert_many(slip_docs)
         await db.hr_payroll_runs.update_one({"id": run_id}, {"$set": {
-            "totals": built["totals"], "commission_mode": built["commission_mode"], "updated_at": now_iso()}})
+            "totals": built["totals"], "commission_mode": built["commission_mode"],
+            "commission_errors": built["commission_errors"], "updated_at": now_iso()}})   # G1-A (PY-07a)
     except Exception:
         await rollback_run(run_id)
         raise
@@ -874,6 +913,7 @@ async def submit_run(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     if run.get("inputs_stale_at"):   # PY-T1 — masukan yang dipakai dibatalkan sesudah dihitung
         raise PayrollConflict(f"Ada masukan yang dibatalkan sesudah penggajian {run.get('number')} dihitung — "
                               f"hitung ulang dulu sebelum diajukan.")
+    tahan_bila_galat_komisi(run, "ajukan")   # G1-A (PY-07a)
     # PK-22 — bersyarat status lama (dan tidak sedang dihitung ulang): pengajuan tidak menyalip hitung ulang/batal.
     # PY-T1 — juga tidak menyalip pembatalan masukan yang menandai proses ini perlu dihitung ulang.
     if not (await db.hr_payroll_runs.update_one(
@@ -955,6 +995,7 @@ async def recalculate_run(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
             await db.hr_payslips.delete_many({"id": {"$in": gone}})
         await db.hr_payroll_runs.update_one({"id": run_id}, {
             "$set": {"totals": prev["totals"], "commission_mode": prev["commission_mode"],
+                     "commission_errors": prev["commission_errors"],   # G1-A (PY-07a) — kosong = hitung ulang berhasil
                      "recalculated_at": now_iso(), "recalculated_by": actor.get("name", "system"),
                      "recalculated_by_id": actor.get("id", ""), "updated_at": now_iso()},
             "$inc": {"recalc_count": 1}, "$unset": {"inputs_stale_at": ""}})
@@ -1004,6 +1045,7 @@ async def approve_run(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
             f"'{run['status']}'). Ajukan dulu dari layar Payroll."
             if run["status"] == "draft" else
             f"Run status '{run['status']}' tidak bisa di-approve.")
+    tahan_bila_galat_komisi(run, "sahkan")   # G1-A (PY-07a)
     # KF-T6 — pengaju (yang mengajukan proses) ≠ pengesah dari `kontrol.proses_gaji.*` (bawaan satu orang); nominal =
     # total gaji bersih proses ini.
     from services import dual_control as _dc
@@ -1071,6 +1113,7 @@ async def post_run_gl(run_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("Payroll run tidak ditemukan.")
     if run["status"] not in ("approved",):
         raise ValueError(f"Run status '{run['status']}' harus 'approved' sebelum posting GL.")
+    tahan_bila_galat_komisi(run, "posting")   # G1-A (PY-07a) — sebelum tulisan apa pun
     journal_date = await periodic_posting.journal_date(run["entity_id"], run["period"])
     await gl_service.preflight_posting(run["entity_id"], journal_date)
     # KM-T4 (K-26) — baris Lembar Insentif PT lain: periode & akun buku PT tertagih diperiksa sebelum tulisan apa pun.

@@ -211,9 +211,17 @@ async def _uang_muka_cocok(k: Konteks) -> Dict[str, Any]:
     d = await sas.uang_muka_terbuka(k.entity_id)
     beda = [a for a in d["akun"] if abs(to_cents(a["selisih"])) > tol]
     lewat = [str(j["pd"].get("number") or j["pd"].get("id") or "") for j in await cas.jatuh_tempo_lpj([k.entity_id])]
+    # G1-A (09-CC-06) — angkanya keadaan HARI INI (daftar uang muka terbuka tidak punya potret per tanggal). Saat menutup
+    # periode yang sudah lewat, kalimatnya menyebut tanggal penilaian dan akhir periode supaya tidak dibaca "per akhir
+    # periode"; `rincian.dinilai_per` / `akhir_periode` untuk layar.
+    lampau = str(k.end or "")[:10] < str(k.today or "")[:10]
+    keadaan = (f"(dinilai dengan keadaan {_tgl(str(k.today)[:10])}, bukan per akhir periode {_tgl(str(k.end)[:10])} — "
+               f"uang muka yang lahir atau selesai sesudah {_tgl(str(k.end)[:10])} ikut terhitung)"
+               if lampau else "(keadaan hari ini)")
     rincian = {"akun": d["akun"], "pemasok_pindah": d["pemasok_pindah"],
                "pd_lewat_tenggat": {"jumlah": len(lewat), "nomor": lewat},
-               "masalah": {"akun_berselisih": len(beda), "pd_lewat_tenggat": len(lewat)}}
+               "masalah": {"akun_berselisih": len(beda), "pd_lewat_tenggat": len(lewat)},
+               "dinilai_per": str(k.today or "")[:10], "akhir_periode": str(k.end or "")[:10]}
     teks = " — ".join(f"{a['akun']} {a['nama']}: buku {rupiah(a['saldo'])} · daftar {rupiah(a['daftar'])} · selisih "
                       f"{rupiah(a['selisih'])}" for a in d["akun"])
     if lewat:
@@ -225,7 +233,7 @@ async def _uang_muka_cocok(k: Konteks) -> Dict[str, Any]:
     ket = " ".join(dict.fromkeys(a["keterangan"] for a in beda if a["keterangan"]))
     masalah = " dan ".join(x for x in (f"{len(beda)} akun berselisih" if beda else "",
                                        f"{len(lewat)} PD lewat tenggat LPJ" if lewat else "") if x)
-    kalimat = " ".join(x for x in (f"Perlu dilihat: {masalah}." if masalah else "", f"{teks} (keadaan hari ini).", ket,
+    kalimat = " ".join(x for x in (f"Perlu dilihat: {masalah}." if masalah else "", f"{teks} {keadaan}.", ket,
                                    teks_lewat) if x)
     return {**_hasil("warning" if masalah else "ok", len(beda) + len(lewat), kalimat), "rincian": rincian}
 

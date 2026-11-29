@@ -39,7 +39,9 @@ def test_logistics_journals_flow():
     try:
         ctx = requests.get(f"{BASE}/sales-returns/{RET['id']}/logistics", headers=FIN).json()
         assert ctx["can_post"] is True and ctx["pay_accounts"]
-        r = _put(FIN, [{"type": "customer_return", "mode": "third_party", "bearer": "company", "amount": 50000, "pay_account_code": "2-1100"},
+        # G1-A (09-CC-02, keputusan M22) — ongkir tidak lagi boleh dibayar lewat akun kontrol 2-1100 Hutang Usaha tanpa
+        # tagihan pemasok (kini 400); jalur "dibayar lewat kewajiban" memakai 2-1900 Kewajiban Lancar Lainnya.
+        r = _put(FIN, [{"type": "customer_return", "mode": "third_party", "bearer": "company", "amount": 50000, "pay_account_code": "2-1900"},
                        {"type": "replacement_shipping", "mode": "own_fleet", "bearer": "customer", "amount": 30000},
                        {"type": "qc_trip", "mode": "pickup"}])
         assert r.status_code == 200, r.text
@@ -47,12 +49,12 @@ def test_logistics_journals_flow():
         assert rows["customer_return"]["journal_entry_number"] and rows["replacement_shipping"]["journal_entry_number"]
         assert rows["qc_trip"]["journal_entry_number"] == ""
         je = DB.journal_entries.find_one({"id": rows["customer_return"]["journal_entry_id"]})
-        assert {(l["account_code"], l["debit"], l["credit"]) for l in je["lines"]} == {("6-4500", 50000, 0), ("2-1100", 0, 50000)}
+        assert {(l["account_code"], l["debit"], l["credit"]) for l in je["lines"]} == {("6-4500", 50000, 0), ("2-1900", 0, 50000)}
         # Non-Finance tidak boleh mengganti akun pembayaran.
         assert _put(SADM, [{"type": "customer_return", "mode": "third_party", "bearer": "company", "amount": 50000,
                             "pay_account_code": "1-1100"}]).status_code == 403
         # Simpan ulang identik → tidak ada jurnal baru.
-        _put(FIN, [{"type": "customer_return", "mode": "third_party", "bearer": "company", "amount": 50000, "pay_account_code": "2-1100"},
+        _put(FIN, [{"type": "customer_return", "mode": "third_party", "bearer": "company", "amount": 50000, "pay_account_code": "2-1900"},
                    {"type": "replacement_shipping", "mode": "own_fleet", "bearer": "customer", "amount": 30000}])
         assert len(_jes()) == 2
         # Customer bayar sendiri ke ekspedisi → jurnal lama dibalik, tanpa jurnal baru; PT pembeban lain.

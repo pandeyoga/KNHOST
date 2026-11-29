@@ -53,10 +53,9 @@ PESAN_BATAL_DISETOR = "Titipan kwitansi ini sudah disetor. Batalkan penerimaan s
 PESAN_BATAL_DIAJUKAN = "Titipan kwitansi ini sedang diajukan dalam setoran {nomor}. Tolak atau batalkan setorannya dulu."
 PESAN_TANPA_PT = "Pilih satu PT dulu — setoran titipan dicatat per PT."
 PESAN_REKENING = "Pilih rekening tujuan setoran."
-PESAN_ALASAN = "Isi alasannya (paling sedikit 3 huruf)."
+PESAN_ALASAN = "Isi alasannya (paling sedikit {n} huruf)."   # G1-A (10-CC-03) — n = `payment.alasan_min_huruf`
 PESAN_BUKAN_PENYETOR = "Setoran hanya bisa dibatalkan oleh penyetornya sendiri."
 PESAN_TITIPAN_BERUBAH = "Titipan {nomor} sudah berubah (dibatalkan atau disetor lewat setoran lain). Tolak setoran ini lalu ajukan ulang."
-ALASAN_MIN = 3
 
 
 def holding_id_for(receipt_id: str) -> str:
@@ -139,6 +138,25 @@ async def dipegang(entity_id: str, holder_user_id: str) -> float:
                                          {"_id": 0, "amount": 1, "deposited_amount": 1}):
         total += _sisa(h)
     return round(total, 2)
+
+
+async def pemegang_titipan_pesanan(order: Dict[str, Any]) -> List[str]:
+    """G1-A (10-CC-01) — id pengguna yang masih memegang tunai titipan (belum disetor penuh) dari kwitansi yang membayar
+    pesanan ini. Dipakai notifikasi "lewat batas bayar, tunai belum disetor"."""
+    rows = order.get("payments")
+    if rows is None:
+        rows = ((await db.sales_orders.find_one({"id": order.get("id")}, {"_id": 0, "payments": 1})) or {}) \
+            .get("payments") or []
+    rids = sorted({r.get("receipt_id") for r in rows if r.get("receipt_id")})
+    if not rids:
+        return []
+    hids = [rc["cash_holding_id"] async for rc in db.ar_receipts.find(
+        {"id": {"$in": rids}, "cash_holding_id": {"$nin": ["", None]}}, {"_id": 0, "cash_holding_id": 1})]
+    if not hids:
+        return []
+    out = [h.get("holder_user_id") async for h in db.cash_holdings.find(
+        {"id": {"$in": hids}, "status": {"$in": list(TERBUKA)}}, {"_id": 0, "holder_user_id": 1})]
+    return list(dict.fromkeys(u for u in out if u))
 
 
 async def periksa_batas(entity_id: str, actor: Dict[str, Any], amount: float) -> None:
@@ -421,7 +439,31 @@ async def terima_setoran(dep_id: str, actor: Dict[str, Any], account_id: str) ->
             "receive_intent.status": "done", "receive_intent.done_at": now_iso(), "updated_at": now_iso()}))
     finally:
         await _saga.release("cash_deposits", dep_id, token)
+    await _buka_tahan_sesudah_setor(d, actor)
     return _bentuk_setoran(await _setoran(dep_id))
+
+
+async def _buka_tahan_sesudah_setor(dep: Dict[str, Any], actor: Dict[str, Any]) -> List[str]:
+    """G1-A (10-CC-01, keputusan M3) — sesudah setoran DITERIMA: pesanan yang dibayar kwitansi titipan setoran ini dan
+    sedang ditahan bayar diperiksa ulang (`ar_receipt_service.buka_tahan_bayar`: buka tahan bila bagian wajib kini
+    terbayar — titipan yang disetor penuh dihitung — lalu lepas otomatis bila Admin Sales sudah "Periksa & lepas").
+    Efek samping: galatnya dicatat, setoran tetap diterima. → id pesanan yang dilepas ke gudang."""
+    try:
+        hids = [a.get("holding_id") for a in dep.get("allocations") or [] if a.get("holding_id")]
+        rids = [h.get("receipt_id") async for h in db.cash_holdings.find({"id": {"$in": hids}},
+                                                                          {"_id": 0, "receipt_id": 1})
+                if h.get("receipt_id")]
+        oids: List[str] = []
+        async for rc in db.ar_receipts.find({"id": {"$in": rids}}, {"_id": 0, "allocations": 1}):
+            oids += [a.get("order_id") for a in rc.get("allocations") or [] if a.get("order_id")]
+        if not oids:
+            return []
+        from services import ar_receipt_service as _ars
+        return await _ars.buka_tahan_bayar(list(dict.fromkeys(oids)), actor or {},
+                                           f"setoran {dep.get('number') or dep.get('id')}")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[cash_holding] buka tahan sesudah setoran %s gagal: %s", dep.get("id"), exc)
+        return []
 
 
 async def ulang_jurnal_setoran(dep: Dict[str, Any]) -> None:
@@ -448,10 +490,13 @@ async def tandai_jurnal_kas(kas: Dict[str, Any]) -> None:
             "updated_at": now_iso()}})
 
 
-def _alasan(reason: str) -> str:
+async def _alasan(reason: str, entity_id: str = "") -> str:
+    """Alasan tolak/batal setoran: paling sedikit `payment.alasan_min_huruf` huruf (PT setoran; bawaan 5, K-14)."""
+    from services.nilai_pengaturan import nilai
+    n = int(await nilai("payment.alasan_min_huruf", entity_id or ""))
     teks = str(reason or "").strip()
-    if len(teks) < ALASAN_MIN:
-        raise HTTPException(status_code=400, detail=PESAN_ALASAN)
+    if len(teks) < n:
+        raise HTTPException(status_code=400, detail=PESAN_ALASAN.format(n=n))
     return teks[:500]
 
 
@@ -472,7 +517,7 @@ async def tolak_setoran(dep_id: str, actor: Dict[str, Any], reason: str) -> Dict
     d = await _setoran(dep_id)
     if d.get("status") != DIAJUKAN:
         raise HTTPException(status_code=409, detail=PESAN_DIPUTUS)
-    return await _putus(dep_id, actor, DITOLAK, _alasan(reason))
+    return await _putus(dep_id, actor, DITOLAK, await _alasan(reason, d.get("entity_id") or ""))
 
 
 async def batalkan_setoran(dep_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
@@ -481,7 +526,7 @@ async def batalkan_setoran(dep_id: str, actor: Dict[str, Any], reason: str) -> D
         raise HTTPException(status_code=403, detail=PESAN_BUKAN_PENYETOR)
     if d.get("status") != DIAJUKAN:
         raise HTTPException(status_code=409, detail=PESAN_DIPUTUS)
-    return await _putus(dep_id, actor, DIBATALKAN, _alasan(reason))
+    return await _putus(dep_id, actor, DIBATALKAN, await _alasan(reason, d.get("entity_id") or ""))
 
 
 # ── Daftar & ringkasan ──────────────────────────────────────────────────────────────────────────────────────────────

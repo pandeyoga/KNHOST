@@ -282,6 +282,8 @@ export const ROW_TARGET = {
   // Kas & Bank 4 (Tugas 4a) — pengajuan dana (PD): antrean Meja Keuangan "LPJ uang muka lewat tenggat" dan pemberitahuan
   // tenggat LPJ (`docLinkTarget`) membuka rincian PD di Kas Kecil (`PettyCashView` fokus `cash_advance`).
   cash_advance:     { view: "petty-cash",        nav_id: "cash-bank",     focus_type: "cash_advance" },
+  // G1-A (09-CC-05) — tagihan pemasok (antrean "Hutang supplier jatuh tempo" kini memuat tagihan, termasuk tanpa PO).
+  vendor_bill:      { view: "vendor-bills",      nav_id: "accounts-payable", focus_type: "vendor_bill" },
 };
 
 /** Antrean Finance menunjuk layar yang berbeda walau jenis dokumennya sama. */
@@ -369,7 +371,11 @@ export function rowLink(row, queueId = "", desk = "sales_admin") {
       || ROLE_DESK_TARGET[row?.ref_type] || ROW_TARGET[row?.ref_type] || ROW_TARGET.sales_order;
     return { view: t.view, nav_id: t.nav_id, focus_type: t.focus_type, focus_id: row?.ref_id, number: row?.number, tab: t.tab };
   }
-  const byQueue = desk === "finance" ? FINANCE_QUEUE_TARGET[queueId] : null;
+  // G1-A (09-CC-05) — antrean hutang jatuh tempo mencampur PO dan tagihan: baris tagihan membuka Tagihan Pemasok.
+  const byQueue = desk === "finance"
+    ? ((queueId === "hutang_jatuh_tempo" && row?.ref_type === "vendor_bill" && ROW_TARGET.vendor_bill)
+      || FINANCE_QUEUE_TARGET[queueId])
+    : null;
   const base = byQueue || ROW_TARGET[row?.ref_type] || ROW_TARGET.sales_order;
   // `number` ikut dikirim supaya layar tujuan bisa MENYARING tabelnya ke baris ini —
   // pengguna tidak perlu mencari lagi setelah melompat dari meja.

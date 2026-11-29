@@ -371,9 +371,11 @@ async def notify_pay_overdue_pending(order: Dict[str, Any], *, sebab: str, batas
                                      report_numbers: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """LB-T5 (§5.3, §7-2) — SATU penyusun `lapor_bayar_lewat_batas`: pesanan sudah lewat batas (bayar atau masa booking
     stok) tetapi TIDAK dikedaluwarsakan penyapu karena pembayarannya menunggu dicek Finance — `sebab="laporan"` (laporan
-    bayar `menunggu`/`memproses`) atau `"cek_bank"` (dasar `terverifikasi`, uang tercatat cukup, belum cocok mutasi
-    bank). Ke pemegang `payment_report.decide` di PT pesanan (per orang), satu per pesanan per hari (`dedupe_scope="day"`;
-    penyapu berjalan tiap 30 menit)."""
+    bayar `menunggu`/`memproses`), `"cek_bank"` (dasar `terverifikasi`, uang tercatat cukup, belum cocok mutasi
+    bank), atau `"tunggu_setor"` (G1-A — uang tercatat cukup, sebagian tunai titipan sales yang belum disetor). Ke
+    pemegang `payment_report.decide` di PT pesanan (per orang), satu per pesanan per hari (`dedupe_scope="day"`;
+    penyapu berjalan tiap 30 menit). `tunggu_setor` (perbaikan putaran 1 G1-A) — ke orang yang bisa bertindak: penerima
+    setoran (`cash_holding.approve`, `routers/cash_holdings.py` terima setoran) dan sales pemegang tunainya."""
     nomor = order.get("number") or order.get("id") or ""
     pelanggan = order.get("customer_name") or "-"
     jam = _jam_wib(batas_iso)
@@ -383,13 +385,21 @@ async def notify_pay_overdue_pending(order: Dict[str, Any], *, sebab: str, batas
         title = f"Lewat batas bayar, menunggu cocok mutasi bank — {nomor}"
         body = (f"{pelanggan} — {lewat}. Pembayaran sudah tercatat tetapi belum cocok dengan mutasi bank; pesanan tidak "
                 "dikedaluwarsakan. Cocokkan di Rekonsiliasi Bank.")
+    elif sebab == "tunggu_setor":   # G1-A (10-CC-01) — tunai titipan sales belum disetor
+        title = f"Lewat batas bayar, tunai belum disetor — {nomor}"
+        body = (f"{pelanggan} — {lewat}. Pelanggan sudah membayar tunai, tetapi uangnya masih di tangan sales (belum "
+                "disetor); pesanan tidak dikedaluwarsakan. Terima setorannya di Kas & Bank › Titipan Sales.")
     else:
         daftar = ", ".join(n for n in (report_numbers or []) if n) or "laporan bayar"
         title = f"Lapor bayar menunggu melewati batas — {nomor}"
         body = (f"{pelanggan} — {lewat}, tetapi {daftar} masih menunggu dicek Finance. Pesanan tidak dikedaluwarsakan "
                 "sampai laporannya diputus.")
+    izin, pemegang = ("payment_report", "decide"), ()
+    if sebab == "tunggu_setor":
+        from services import cash_holding_service as _cth
+        izin, pemegang = ("cash_holding", "approve"), tuple(await _cth.pemegang_titipan_pesanan(order))
     return await create_addressed(
-        permission=("payment_report", "decide"), notif_type=PAY_OVERDUE_PENDING_TYPE,
+        permission=izin, also_users=pemegang, notif_type=PAY_OVERDUE_PENDING_TYPE,
         ref=f"lapor_lewat:{order.get('id', '')}", dedupe_scope="day", title=title, body=body[:400],
         severity="warning", link=f"/?view=orders&id={order.get('id', '')}", entity_id=order.get("entity_id") or None)
 
