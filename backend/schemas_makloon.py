@@ -139,7 +139,9 @@ class MakloonOrderCreate(BaseModel):
     notes: str = ""
     entity_id: str = ""
     created_by: str = ""
-    route_reason: str = ""                # P05 DEC-07 — alasan jalur artikel 'supplier atau makloon'
+    route_reason: str = ""                # P05 DEC-07 — alasan jalur artikel 'supplier atau makloon'; G2-E: alasan
+    #                                       menyimpang dari rantai artikel (mode PT `block`)
+    route_id: str = ""                    # G2-E — rute yang dipakai rencana SPK (`plan-from-route`); dicocokkan lebih dulu
     # MP-T5b (K-74) — peruntukan pengeluaran bahan: {kind: pelanggan|toko|stok, customer_id?, store_name?, note?}
     purpose: Dict[str, Any] = Field(default_factory=dict)
     manual_material_reason: str = ""      # P05 DEC-07 — wajib bila tidak ada resep/yield

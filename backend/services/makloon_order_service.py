@@ -298,9 +298,11 @@ async def _record_shipment(order: Dict[str, Any], step: Dict[str, Any], *, actor
     await db.makloon_shipments.insert_one(dict(doc))
 
 
-async def _assert_stage_chain(seq: int, stage: Dict[str, Any], input_pid: str, out_pid: str) -> None:
+async def _assert_stage_chain(seq: int, stage: Dict[str, Any], input_pid: str, out_pid: str,
+                              tolak_tanpa_tahap: bool = False) -> None:
     """MP-T2 — tolak langkah yang bahan masuk/hasilnya tidak bertahap sesuai tahap master (pesan sama dengan Rute Produk).
-    Produk lama tanpa tahap tercatat tidak ditolak (tidak ada yang bisa dibandingkan)."""
+    Produk lama tanpa tahap tercatat tidak ditolak (tidak ada yang bisa dibandingkan) — kecuali pengaturan PT
+    `makloon.tolak_produk_tanpa_tahap` menyala (G2-E, N11-03): MD mengisi tahapnya dulu di Master Produk."""
     import domain_registry as dr
     from services.product_route_service import stage_short
     rows = {p["id"]: p async for p in db.products.find({"id": {"$in": [input_pid, out_pid]}},
@@ -309,6 +311,11 @@ async def _assert_stage_chain(seq: int, stage: Dict[str, Any], input_pid: str, o
     for pid, want, what in ((input_pid, stage.get("from_stage"), "bahan masuk"), (out_pid, stage.get("to_stage"), "hasil")):
         want = dr.normalize_stage(want)
         have = dr.normalize_stage((rows.get(pid) or {}).get("stage"))
+        if tolak_tanpa_tahap and want and pid and not have:
+            prod = rows.get(pid) or {}
+            raise HTTPException(status_code=400, detail=(
+                f"Langkah {seq} ({label}): {what} {prod.get('sku') or prod.get('name') or pid} belum bertahap. "
+                "Lengkapi tahapnya di Master Produk sebelum membuat SPK."))
         if want and have and have != want:
             prod = rows.get(pid) or {}
             raise HTTPException(status_code=400, detail=(
@@ -428,7 +435,9 @@ async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, 
 
 
 async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
-                               actor_name: str) -> Dict[str, Any]:
+                               actor_name: str, can_deviate: bool = False) -> Dict[str, Any]:
+    """Satu pintu SPK makloon (API, Wizard, realisasi PR, Pesanan Khusus, seed). `can_deviate` = aktor memegang izin
+    `makloon_order.deviate_route` (dibaca pemanggil dari izin aktor, bukan nama peran) — G2-E rantai artikel."""
     mode = payload.get("mode") or "process_only"
     if mode not in ("process_only", "buy_process"):
         raise HTTPException(status_code=400, detail="Mode order harus 'Proses saja' atau 'Beli + Proses'.")
@@ -457,6 +466,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     settings = await cs.get_settings(entity_id)
     engine = await uomr.load_engine(entity_id or "")   # KF-T3 — toleransi satuan PT dokumen
     order_warnings: List[str] = []
+    from services import article_chain_service as _chain   # G2-E (MK-3) — rantai artikel
+    tolak_tanpa_tahap = await _chain.tolak_tanpa_tahap(entity_id)
 
     # PS-03 — diperiksa SEBELUM satu langkah pun dibangun: menolak di tengah
     # pembangunan rantai membuat pesannya menyebut nomor langkah yang salah.
@@ -524,7 +535,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         out_snap = await _prod_snap(out_pid)
         # MP-T2 (K-57) — tahap bahan masuk & hasil mengikuti Master Tahapan Proses (SPK baru; SPK lama tidak dihitung ulang).
         if stage["found"] and changes_stage:
-            await _assert_stage_chain(i, stage, input_pid, out_pid)
+            await _assert_stage_chain(i, stage, input_pid, out_pid, tolak_tanpa_tahap)
         by_pid = s.get("byproduct_product_id") or rcp.get("byproduct_product_id") or ""
         input_qty = round(parse_decimal(s.get("input_qty")) or 0, 3) if i == 1 and parse_decimal(s.get("input_qty")) > 0 \
             else (material_qty if i == 1 else prev_output_qty)
@@ -701,6 +712,9 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         except _rss.RestockRouteError as exc:
             raise HTTPException(status_code=409, detail=str(exc))
         order_warnings.extend(restock_route["warnings"])
+    # G2-E (MK-3) — rantai artikel: SEMUA pembuat SPK (termasuk dari PR & Pesanan Khusus), sebelum efek samping (PO bahan).
+    chain_check = await _periksa_rantai(steps, payload, final_output_pid=final_output_pid, entity_id=entity_id,
+                                        actor_name=actor_name, can_deviate=can_deviate, warnings=order_warnings)
 
     # buy_process → buat PO bahan standar tertaut (best-effort; tak menggagalkan create).
     po_id, po_number = "", ""
@@ -747,6 +761,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         "manual_material_reason": "" if has_recipe else manual_reason,
         "purpose": purpose,   # MP-T5b (K-74)
         "restock_route": restock_route,
+        **({"chain_check": chain_check} if chain_check else {}),   # G2-E — tidak ada bila mode PT `off` (seperti dulu)
         "status": DRAFT, "notes": payload.get("notes") or "",
         "timeline": [], "created_by": actor_name, "created_at": now_iso(), "updated_at": now_iso(),
     }
@@ -755,6 +770,10 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         f"Order dibuat ({MODE_LABELS.get(mode, mode)}) · {len(steps)} langkah · "
         f"{len({st['makloon_id'] for st in steps if st.get('makloon_id')})} mitra"
         + (f" · PO {po_number}" if po_number else ""))
+    dev = (chain_check or {}).get("deviation")
+    if dev:   # G2-E (O11-3) — penyimpangan tercatat di linimasa SPK (alasan + temuan)
+        _tl(order, "route_deviation", f"Menyimpang dari rute artikel — alasan: {dev['reason']}. "
+                                      + _chain.ringkas([f["message"] for f in chain_check["findings"]], 2))
     # Rincian HPP berjenjang sudah tersedia sejak draft (rencana) — dipakai wizard.
     _recompute_status_and_costing(order)
     order["status"] = DRAFT
@@ -770,11 +789,57 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         await _refs.safe_link(("makloon_order", order["id"]),
                               ("purchase_order", order["po_id"]), "parent",
                               note="PO bahan makloon")
+    if dev:   # G2-E (O11-3) — jejak audit penyimpangan (siapa, alasan, temuan)
+        from dependencies import audit as _audit
+        await _audit(actor_name, "makloon_route_deviation", "makloon_order", order["id"],
+                     {"mko_number": order["mko_number"], "reason": dev["reason"], "mode": chain_check["mode"],
+                      "route_id": chain_check.get("route_id", ""),
+                      "findings": [{"kind": f["kind"], "seq": f["seq"], "message": f["message"]}
+                                   for f in chain_check["findings"]]},
+                     reason=dev["reason"], scope_entity_id=entity_id)
     # P05 DEC-07 — bahan dikunci SAAT order dibuat (jalur PR: setelah cadangan PR dipindah).
     if not order.get("pr_id"):
         from services import material_reservation_service as _mres
         await _mres.reserve_for_mko(order, actor_name)
     return safe_doc(order)
+
+
+async def _periksa_rantai(steps: List[Dict[str, Any]], payload: Dict[str, Any], *, final_output_pid: str,
+                          entity_id: str, actor_name: str, can_deviate: bool,
+                          warnings: List[str]) -> Optional[Dict[str, Any]]:
+    """G2-E (MK-3) — terapkan `makloon.rantai_artikel` PT pada langkah SPK yang sudah dibangun.
+
+    `off` → None (dokumen tanpa `chain_check`, seperti dulu). `warn` → temuan jadi peringatan SPK; alasan opsional
+    (tercatat bila diisi). `block` → temuan: tanpa alasan 409; tanpa izin `makloon_order.deviate_route` 403; keduanya
+    ada → tersimpan dengan `deviation` (O11-3). Alasan = `route_reason` (isian Wizard "Alasan bila menyimpang dari rute
+    utama", juga dipakai cek jalur makloon/beli)."""
+    from services import article_chain_service as _chain
+    mode = await _chain.mode(entity_id)
+    if mode == "off":
+        return None
+    hasil = await _chain.periksa_spk(steps, final_pid=final_output_pid, entity_id=entity_id,
+                                     route_id=str(payload.get("route_id") or ""))
+    findings = hasil["findings"]
+    msgs = [f["message"] for f in findings]
+    reason = str(payload.get("route_reason") or "").strip()[:300]
+    if findings and mode == "block":
+        if not reason:
+            raise HTTPException(status_code=409, detail=(
+                f"SPK menyimpang dari rantai artikel {hasil['artikel']}: {_chain.ringkas(msgs)} "
+                "Ikuti rute dan kain dasar di Master Produk, atau tulis alasan menyimpang dari rute."))
+        if not can_deviate:
+            from dependencies import denied_message
+            raise HTTPException(status_code=403, detail=(
+                denied_message([("makloon_order", "deviate_route")])
+                + f" SPK ini menyimpang dari rantai artikel {hasil['artikel']}: {_chain.ringkas(msgs, 1)}"))
+    warnings.extend(f"Rantai artikel: {m}" for m in msgs)
+    route = hasil["route"] or {}
+    return {"mode": mode, "checked_at": now_iso(), "artikel": hasil["artikel"],
+            "route_id": route.get("id", ""), "route_name": route.get("name", ""),
+            "route_is_primary": bool(route.get("is_primary")),
+            "findings": findings, "info": hasil["info"],
+            "deviation": ({"reason": reason, "by": actor_name, "at": now_iso(),
+                           "kinds": sorted({f["kind"] for f in findings})} if findings and reason else None)}
 
 
 async def _spawn_material_po(payload, mat_snap, qty, entity_id, actor_name, mko_id, from_wh):
@@ -2447,3 +2512,45 @@ async def estimate_step_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
         "policy": {"contract_mode": settings.get("contract_mode"),
                    "auto_claim": settings.get("auto_claim")},
     }
+
+
+# ─── G2-E (MK-3) — pratinjau rantai artikel untuk Wizard (tidak menyimpan apa pun) ──────────────────────────────────
+
+async def _langkah_rantai(payload: Dict[str, Any], entity_id: str) -> List[Dict[str, Any]]:
+    """Langkah payload Wizard dalam bentuk yang dibaca `article_chain_service.periksa_spk` — bahan, hasil, tahap, dan
+    mitra diselesaikan dengan aturan yang sama dengan `create_makloon_order` (resep, tahap master, tahap tanpa ubah kain,
+    bahan langkah n+1 = hasil langkah n)."""
+    material = payload.get("material_product_id") or ""
+    prev_out = material
+    out: List[Dict[str, Any]] = []
+    for i, s in enumerate(payload.get("steps") or [], start=1):
+        s = s or {}
+        rcp = (await db.process_recipes.find_one({"id": s["recipe_id"]}, {"_id": 0}) or {}) if s.get("recipe_id") else {}
+        input_pid = s.get("input_product_id") or rcp.get("input_product_id") or (material if i == 1 else prev_out)
+        stage = await _resolve_stage(s, s.get("process_type") or rcp.get("process_type") or "tenun", entity_id, i)
+        out_pid = s.get("output_product_id") or rcp.get("output_product_id") or \
+            ("" if stage["changes_stage"] else input_pid)
+        mk_id = s.get("makloon_id") or rcp.get("default_makloon_id") or ""
+        out.append({"seq": i, "stage_code": stage["code"], "stage_label": stage["label"],
+                    "input_product_id": input_pid, "output_product_id": out_pid, "makloon_id": mk_id,
+                    "makloon_name": s.get("makloon_name") or await _makloon_name(mk_id)})
+        prev_out = out_pid
+    return out
+
+
+async def chain_check_preview(payload: Dict[str, Any], *, entity_id: str, can_deviate: bool) -> Dict[str, Any]:
+    """Wizard ringkasan: temuan rantai artikel untuk payload SPK yang akan disimpan + apa yang akan diminta server
+    (`needs_reason`, `needs_permission`). Temuan dihitung di semua mode supaya layar bisa menyebut data yang belum
+    lengkap; yang diwajibkan hanya pada mode `block` (sama dengan `_periksa_rantai`)."""
+    from services import article_chain_service as _chain
+    mode = await _chain.mode(entity_id)
+    base = {"mode": mode, "findings": [], "info": [], "route": None, "artikel": "", "can_deviate": can_deviate,
+            "needs_reason": False, "needs_permission": False}
+    steps = await _langkah_rantai(payload, entity_id)
+    final_pid = (steps[-1] if steps else {}).get("output_product_id") or ""
+    if not final_pid:
+        return base
+    hasil = await _chain.periksa_spk(steps, final_pid=final_pid, entity_id=entity_id,
+                                     route_id=str(payload.get("route_id") or ""))
+    wajib = mode == "block" and bool(hasil["findings"])
+    return {**base, **hasil, "needs_reason": wajib, "needs_permission": wajib and not can_deviate}

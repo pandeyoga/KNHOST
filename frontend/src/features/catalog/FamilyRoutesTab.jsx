@@ -142,6 +142,8 @@ export default function FamilyRoutesTab({ family, currentUser, selectedEntity })
   const canEdit = can(currentUser?.permissions, "product_route", "update");
   const [data, setData] = useState(null); const [opts, setOpts] = useState(null);
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [form, setForm] = useState(null);
+  // G2-E (MK-3) — peringatan rantai artikel dari jawaban simpan (mode PT "Periksa dan beri peringatan").
+  const [warns, setWarns] = useState([]);
   const allPt = selectedEntity === "all";
   const load = useCallback(async () => {
     setError("");
@@ -160,7 +162,7 @@ export default function FamilyRoutesTab({ family, currentUser, selectedEntity })
       if (r.items.length > 1) setNotice(`Ada ${r.items.length} usulan; yang pertama dibuka: ${r.items.map((x) => x.name).join(", ")}.`);
     } catch (e) { setError(catalogError(e)); }
   };
-  const act = async (fn, msg) => { setError(""); try { await fn(); setNotice(msg); await load(); } catch (e) { setError(catalogError(e)); } };
+  const act = async (fn, msg) => { setError(""); setWarns([]); try { await fn(); setNotice(msg); await load(); } catch (e) { setError(catalogError(e)); } };
   const items = data?.items || [];
   return <section className="mt-3" data-testid="catalog-routes">
     <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
@@ -174,6 +176,8 @@ export default function FamilyRoutesTab({ family, currentUser, selectedEntity })
     {allPt && canEdit && <p className="mb-2 text-xs text-kn-warning-text">Pilih satu PT untuk membuat atau mengubah rute.</p>}
     {error && <p className="mb-2 rounded bg-kn-danger-soft px-3 py-2 text-sm text-kn-danger-text" data-testid="route-error">{error}</p>}
     {notice && <p className="mb-2 rounded bg-kn-action-soft px-3 py-2 text-sm text-kn-action" data-testid="route-notice">{notice}</p>}
+    {warns.length > 0 && <ul className="mb-2 list-disc rounded bg-kn-warning-soft py-2 pl-7 pr-3 text-sm text-kn-warning-text" data-testid="route-warn">
+      {warns.map((w) => <li key={w}>{w}</li>)}</ul>}
     {!data ? <p className="text-sm text-kn-text-2" data-testid="route-loading">Memuat rute…</p>
       : !items.length ? <div className="rounded-lg border border-dashed border-kn-divider p-4 text-sm text-kn-text-2" data-testid="route-empty">Artikel ini belum punya rute di PT ini.</div>
         : <div className="grid gap-2">{items.map((r) => <div key={r.id} className="rounded-lg border border-kn-divider p-3" data-testid={`route-card-${r.id}`}>
@@ -194,6 +198,6 @@ export default function FamilyRoutesTab({ family, currentUser, selectedEntity })
           </div>}
         </div>)}</div>}
     {form && <RouteForm family={family} route={form.route} initial={form.initial} opts={opts} onClose={() => setForm(null)}
-      onSaved={async (saved) => { setForm(null); setNotice(`Rute “${saved.name}” tersimpan.`); await load(); }} />}
+      onSaved={async (saved) => { setForm(null); setNotice(`Rute “${saved.name}” tersimpan.`); setWarns(saved.warnings || []); await load(); }} />}
   </section>;
 }

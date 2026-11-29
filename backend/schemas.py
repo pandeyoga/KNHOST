@@ -277,6 +277,8 @@ class ProductTemplateCreate(BaseModel):
     sku_prefix: str = ""
     axes: List[Dict[str, Any]] = []       # [{key,label,options:[{code,label,value}]}]
     base_fabric_template_id: str = ""     # kain dasar dari master data (opsional)
+    # G2-E (O11-2) — kain dasar pengganti terdaftar (mis. greige pengganti bila greige utama habis); induk lain, aktif.
+    base_fabric_alt_template_ids: List[str] = Field(default_factory=list)
     line_code: str = ""
     exclusivity: str = "umum"
     owner_sales_ids: List[str] = Field(default_factory=list)
@@ -302,6 +304,7 @@ class ProductTemplatePatch(BaseModel):
     status: Optional[str] = None
     axes: Optional[List[Dict[str, Any]]] = None
     base_fabric_template_id: Optional[str] = None
+    base_fabric_alt_template_ids: Optional[List[str]] = None   # G2-E (O11-2) — [] mengosongkan; kosong = tidak diubah
     line_code: Optional[str] = None
     exclusivity: Optional[str] = None
     owner_sales_ids: Optional[List[str]] = None

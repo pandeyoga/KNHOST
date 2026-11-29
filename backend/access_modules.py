@@ -729,6 +729,9 @@ ACTION_LABEL.update({"tax_remittance.view": "Lihat setor pajak dan kewajiban per
                      "tax_remittance.void": "Batalkan setor pajak (jurnal dibalik)"})
 SENSITIVE_ACTIONS[("tax_remittance", "post")] = "menyetor pajak dari kas/bank dan membatalkan setorannya"
 SENSITIVE_ACTIONS[("tax_remittance", "void")] = "menyetor pajak dari kas/bank dan membatalkan setorannya"
+# G2-E (MK-3, O11-3) — SPK makloon menyimpang dari rantai artikel saat `makloon.rantai_artikel` = "block" (modul Pemasok &
+# Makloon, sumber daya `makloon_order`).
+ACTION_LABEL.update({"makloon_order.deviate_route": "Menyimpang dari rute artikel (alasan wajib)"})
 # CR-T3 — izin kredit (modul Pengawasan Tim Sales & Kredit): melihat, mengajukan, memutus.
 ACTION_LABEL.update({"credit_override.view": "Lihat izin kredit & pesanan yang ditolak gerbang kredit",
                      "credit_override.create": "Ajukan izin kredit",

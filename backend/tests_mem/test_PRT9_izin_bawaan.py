@@ -173,6 +173,11 @@ for _r, _tambah in _pc.KFIN01_DEFAULT_PAIRS.items():
 for _r, _tambah in _pc.LBT1_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# G2-E (MK-3, O11-3) — SPK menyimpang dari rantai artikel `makloon_order.deviate_route`: Admin, Manajer
+# (`permissions_config.G2E_DEFAULT_PAIRS`); Finance lewat K-FIN-01 (blok di atas sudah menghitungnya).
+for _r, _tambah in _pc.G2E_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

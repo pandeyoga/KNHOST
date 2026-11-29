@@ -89,6 +89,22 @@ async def product_route(product_id: str, request: Request) -> Dict[str, Any]:
     return {"route": await svc.effective_for_product(prod, ctx.active_entity_id)}
 
 
+@router.get("/product-routes/chain-gaps")
+async def chain_gaps(request: Request, kind: str = "tanpa_tahap", q: str = "", limit: int = 50,
+                     offset: int = 0) -> Dict[str, Any]:
+    """G2-E (MK-3, O11-4) — "Data rantai artikel" untuk MD: produk tanpa tahap, artikel makloon tanpa kain dasar / tanpa
+    rute, rute yang tidak sesuai kain dasar — di PT aktif. Baca saja, tanpa nominal (`product.view`, sama dengan rute)."""
+    await require_permission(request, "product", "view")
+    ctx = await entity_ctx(request)
+    if ctx.view_all or ctx.active_entity_id in ("", "all"):
+        raise HTTPException(status_code=400, detail="Pilih satu PT untuk melihat data rantai artikel.")
+    from services import article_chain_service as chain
+    try:
+        return await chain.data_belum_lengkap(ctx.active_entity_id, kind=kind, q=q, limit=limit, offset=offset)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/product-routes/step-options")
 async def step_options(request: Request, from_stage: str = "") -> Dict[str, Any]:
     await require_permission(request, "product", "view")

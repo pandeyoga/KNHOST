@@ -17,6 +17,7 @@ import { fetchEnum, fetchStages, FALLBACK_BASIS_LABELS } from "./makloonApi";
 import { MATERIAL_FLOW_BADGE, NEXT_ACTION_LABELS } from "../../../constants/makloonVocab";
 import FormModal from "../../../components/FormModal";
 import { canCurrent } from "../../../config/roles";
+import MakloonChainCheck from "./MakloonChainCheck";   // G2-E — rantai artikel di ringkasan
 
 const MODE_OPTS = [
   { value: "process_only", label: "Proses Saja (bahan dari stok)" },
@@ -50,6 +51,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
     material_qty: "", from_warehouse_id: "", target_warehouse_id: "",
     supplier_id: "", supplier_name: "", material_price: "", notes: "",
     route_reason: "", manual_material_reason: "",
+    route_id: "",   // G2-E — rute yang dipakai "Isi dari rute utama" (server mencocokkan rute itu lebih dulu)
     // MP-T5b (K-74) — peruntukan bahan (wajib untuk greige/PFD/PFP; server menegakkan dari pengaturan)
     purpose_kind: "", purpose_customer_id: "", purpose_store: "",
   });
@@ -107,6 +109,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
       notes: p.notes || prev.notes,
       supplier_id: p.supplier_id || prev.supplier_id,
       supplier_name: p.supplier_id ? (suppliers.find((x) => x.id === p.supplier_id)?.name || prev.supplier_name) : prev.supplier_name,
+      route_id: p.route_id || "",
     }));
     if (p.material_product_id) {
       setMaterialProduct({
@@ -283,6 +286,86 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
     setStage((v) => v + 1);
   };
 
+  /** Payload `POST /makloon-orders` (juga dipakai pratinjau rantai artikel di ringkasan — G2-E). */
+  const buildPayload = () => ({
+    mode: head.mode,
+    material_product_id: head.material_product_id,
+    material_qty: parseFloat(head.material_qty) || 0,
+    material_unit: head.material_unit,
+    from_warehouse_id: head.from_warehouse_id,
+    target_warehouse_id: head.target_warehouse_id || head.from_warehouse_id,
+    supplier_id: head.supplier_id, supplier_name: head.supplier_name,
+    material_price: parseFloat(head.material_price) || 0,
+    notes: head.notes,
+    route_reason: head.route_reason,
+    manual_material_reason: head.manual_material_reason,
+    ...(head.purpose_kind ? { purpose: { kind: head.purpose_kind, customer_id: head.purpose_customer_id, store_name: head.purpose_store } } : {}),
+    entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
+    steps: steps.map((s, i) => {
+      const stg = stageOf(s);
+      const prevStg = i > 0 ? stageOf(steps[i - 1]) : null;
+      // Rantai: bahan langkah ini = hasil langkah sebelumnya. Bila langkah sebelumnya
+      // TIDAK mengubah kain, hasilnya adalah kain yang sama → pakai bahan yang sama.
+      const inputId = i === 0
+        ? head.material_product_id
+        : (prevStg?.changes_stage === false
+          ? (inputProductFor(i)?.id || steps[i - 1].output_product_id)
+          : steps[i - 1].output_product_id);
+      const out = {
+        // FASE T — tahap dari master; `process_type` tetap dikirim (mesin tarif lama).
+        stage_code: s.stage_code || "",
+        process_type: s.process_type,
+        makloon_id: s.makloon_id,
+        recipe_id: s.recipe_id || "",
+        contract_id: s.contract_id || "",
+        input_product_id: inputId,
+        output_product_id: s.output_product_id,
+        byproduct_product_id: s.byproduct_product_id || "",
+        byproduct_pct: parseFloat(s.byproduct_pct) || 0,
+        colors: parseInt(s.colors, 10) || 0,
+        repeats: parseInt(s.repeats, 10) || 0,
+      };
+      // Aliran kain hanya dikirim bila master membuka dua-duanya — bila master
+      // mengunci, nilai dari layar akan diabaikan backend dan hanya menambah
+      // peringatan yang membingungkan.
+      if (stg?.material_flow === "either") out.material_flow = effectiveFlow(stg, s);
+      if (s.waste_pct !== "" && s.waste_pct != null) out.waste_pct = parseFloat(s.waste_pct);
+      if (s.tolerance_pct !== "" && s.tolerance_pct != null) out.tolerance_pct = parseFloat(s.tolerance_pct);
+      if (s.tariff_basis) out.tariff_basis = s.tariff_basis;
+      if (s.tariff_rate !== "" && s.tariff_rate != null) out.tariff_rate = parseFloat(s.tariff_rate);
+      if (s.tariff_formula) out.tariff_formula = s.tariff_formula;
+      if (s.ppi !== "" && s.ppi != null) out.ppi = parseFloat(s.ppi);
+      if (parseFloat(s.yield_factor) > 0) {
+        out.yield_factor = parseFloat(s.yield_factor);
+        out.yield_override_reason = s.yield_override_reason;
+      }
+      if ((s.aux_fees || []).length) {
+        out.aux_fees = s.aux_fees
+          .filter((f) => parseFloat(f.amount) > 0)
+          .map((f) => ({ code: f.code || f.label || "biaya", label: f.label || f.code || "Biaya",
+                         basis: f.basis || "lumpsum", amount: parseFloat(f.amount) || 0 }));
+      }
+      return out;
+    }),
+    ...(head.route_id ? { route_id: head.route_id } : {}),
+  });
+
+  // G2-E (MK-3) — pratinjau rantai artikel (kain dasar, rute terdaftar, data belum lengkap) saat membuka ringkasan.
+  const [chain, setChain] = useState(null);
+  useEffect(() => {
+    if (stage !== 3) return undefined;
+    let live = true;
+    setChain(null);
+    axios.post(`${API}/makloon-orders/chain-check`, buildPayload())
+      .then((r) => { if (live) setChain(r.data || null); })
+      .catch((e) => {
+        const d = e.response?.data?.detail;
+        if (live) setChain({ error: typeof d === "string" ? d : "Rantai artikel belum bisa diperiksa — server memeriksanya lagi saat simpan." });
+      });
+    return () => { live = false; };
+  }, [stage]); // eslint-disable-line
+  const chainBlocks = !!chain && (chain.needs_permission || (chain.needs_reason && !(head.route_reason || "").trim()));
+
   const save = async () => {
     const msg = validateStage1() || validateStage2();
     if (msg) { setErr(msg); setStage(msg.startsWith("Langkah") ? 2 : 1); return; }
@@ -292,67 +375,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
     }
     setSaving(true);
     setErr("");
-    const payload = {
-      mode: head.mode,
-      material_product_id: head.material_product_id,
-      material_qty: parseFloat(head.material_qty) || 0,
-      material_unit: head.material_unit,
-      from_warehouse_id: head.from_warehouse_id,
-      target_warehouse_id: head.target_warehouse_id || head.from_warehouse_id,
-      supplier_id: head.supplier_id, supplier_name: head.supplier_name,
-      material_price: parseFloat(head.material_price) || 0,
-      notes: head.notes,
-      route_reason: head.route_reason,
-      manual_material_reason: head.manual_material_reason,
-      ...(head.purpose_kind ? { purpose: { kind: head.purpose_kind, customer_id: head.purpose_customer_id, store_name: head.purpose_store } } : {}),
-      entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "",
-      steps: steps.map((s, i) => {
-        const stg = stageOf(s);
-        const prevStg = i > 0 ? stageOf(steps[i - 1]) : null;
-        // Rantai: bahan langkah ini = hasil langkah sebelumnya. Bila langkah sebelumnya
-        // TIDAK mengubah kain, hasilnya adalah kain yang sama → pakai bahan yang sama.
-        const inputId = i === 0
-          ? head.material_product_id
-          : (prevStg?.changes_stage === false
-            ? (inputProductFor(i)?.id || steps[i - 1].output_product_id)
-            : steps[i - 1].output_product_id);
-        const out = {
-          // FASE T — tahap dari master; `process_type` tetap dikirim (mesin tarif lama).
-          stage_code: s.stage_code || "",
-          process_type: s.process_type,
-          makloon_id: s.makloon_id,
-          recipe_id: s.recipe_id || "",
-          contract_id: s.contract_id || "",
-          input_product_id: inputId,
-          output_product_id: s.output_product_id,
-          byproduct_product_id: s.byproduct_product_id || "",
-          byproduct_pct: parseFloat(s.byproduct_pct) || 0,
-          colors: parseInt(s.colors, 10) || 0,
-          repeats: parseInt(s.repeats, 10) || 0,
-        };
-        // Aliran kain hanya dikirim bila master membuka dua-duanya — bila master
-        // mengunci, nilai dari layar akan diabaikan backend dan hanya menambah
-        // peringatan yang membingungkan.
-        if (stg?.material_flow === "either") out.material_flow = effectiveFlow(stg, s);
-        if (s.waste_pct !== "" && s.waste_pct != null) out.waste_pct = parseFloat(s.waste_pct);
-        if (s.tolerance_pct !== "" && s.tolerance_pct != null) out.tolerance_pct = parseFloat(s.tolerance_pct);
-        if (s.tariff_basis) out.tariff_basis = s.tariff_basis;
-        if (s.tariff_rate !== "" && s.tariff_rate != null) out.tariff_rate = parseFloat(s.tariff_rate);
-        if (s.tariff_formula) out.tariff_formula = s.tariff_formula;
-        if (s.ppi !== "" && s.ppi != null) out.ppi = parseFloat(s.ppi);
-        if (parseFloat(s.yield_factor) > 0) {
-          out.yield_factor = parseFloat(s.yield_factor);
-          out.yield_override_reason = s.yield_override_reason;
-        }
-        if ((s.aux_fees || []).length) {
-          out.aux_fees = s.aux_fees
-            .filter((f) => parseFloat(f.amount) > 0)
-            .map((f) => ({ code: f.code || f.label || "biaya", label: f.label || f.code || "Biaya",
-                           basis: f.basis || "lumpsum", amount: parseFloat(f.amount) || 0 }));
-        }
-        return out;
-      }),
-    };
+    const payload = buildPayload();
     try {
       // FASE E — bila wizard dibuka dari baris PR, order dibuat lewat endpoint realisasi
       // agar jejak kebutuhan → realisasi (PR ↔ Order Makloon) tercatat otomatis.
@@ -388,7 +411,8 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
               Lanjut <ArrowRight size={13} />
             </button>
           ) : (
-            <button type="button" className="primary-button" onClick={save} disabled={saving} data-testid="wizard-save">
+            <button type="button" className="primary-button" onClick={save} disabled={saving || chainBlocks} data-testid="wizard-save"
+              title={chainBlocks ? (chain.needs_permission ? "Butuh izin menyimpang dari rute artikel" : "Tulis alasan menyimpang dari rute") : undefined}>
               <Save size={13} /> {saving ? "Menyimpan…" : "Simpan Order Makloon"}
             </button>
           )}
@@ -536,6 +560,8 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
 
         {stage === 3 && (
           <div className="space-y-3" data-testid="wizard-summary">
+            <MakloonChainCheck chain={chain} reason={head.route_reason}
+              onReason={(v) => setHead((p) => ({ ...p, route_reason: v }))} />
             {softWarnings.length > 0 && (
               // Peringatan yang TIDAK memblokir tetap harus DIBACA sebelum menyimpan.
               // Bila hanya muncul sesudah simpan (toast), ia hilang bersama layarnya.

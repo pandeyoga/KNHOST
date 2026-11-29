@@ -1014,8 +1014,10 @@ async def realize_to_makloon(pr_id: str, line_no: int, payload: Dict[str, Any],
             f"(baris {line_no}: {line.get('product_name')}).")
     from services import material_reservation_service as _mres
     await _mres.reserve_for_pr(pr_id, actor.get("name", ""))   # W2-REQ-07 — PR lama tanpa reservasi
+    from dependencies import has_permission   # G2-E (O11-3) — izin menyimpang dari rantai artikel milik aktor
     order = await create_makloon_order(body, entity_id=entity_id,
-                                       actor_name=actor.get("name", "Admin"))
+                                       actor_name=actor.get("name", "Admin"),
+                                       can_deviate=await has_permission(actor or {}, "makloon_order", "deviate_route"))
     await _mres.transfer_to_mko(pr_id, line_no, order)
     await _mres.reserve_for_mko(order, actor.get("name", ""))   # P05 — PR tanpa resep: kunci saat MKO lahir
     expected = parse_decimal((order.get("forecast") or {}).get("expected_finished_qty"), 3)

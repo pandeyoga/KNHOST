@@ -10,13 +10,15 @@
  *  · Perbaikan master (lembar kerja) → ubah produk ATAU ekspor produk (`product.export`: unduh lembar saja)
  *  · Sumber restock → ubah produk (mengubah) ATAU ekspor produk (melihat saja). Dulu daftar ini terbuka (baca saja) bagi
  *    semua peran berizin lihat produk; kini tertutup bagi peran tanpa izin ubah/ekspor produk (arah pemilik M20).
+ *  · Data rantai artikel (G2-E) → ubah ATAU ekspor produk (alat MD; server cukup izin lihat produk, tanpa nominal).
  */
-import { ArrowLeft, Factory, FileSpreadsheet, ShieldCheck, Table2, Wrench } from "lucide-react";
+import { ArrowLeft, Factory, FileSpreadsheet, GitBranch, ShieldCheck, Table2, Wrench } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import { PageHeader } from "../../components/ListPageParts";
 import { MasterGovernancePanel } from "./MasterGovernancePanel";
 import MasterCleanupPanel from "./MasterCleanupPanel";
 import RestockSourcePanel from "./RestockSourcePanel";
+import ChainGapsPanel from "./ChainGapsPanel";
 
 export const MASTER_TOOLS = [
   { key: "legacy", label: "Data SKU & impor", testId: "catalog-legacy", icon: Table2,
@@ -38,12 +40,19 @@ export const MASTER_TOOLS = [
     help: "Sumber restock per artikel barang jadi (supplier, makloon, atau keduanya). Dipakai PR/PO/Order Makloon bila "
       + "artikel belum punya rute produk di PT aktif. Mengubah butuh izin ubah produk; pemegang izin ekspor melihat saja.",
     allowed: ({ canUpdate, canExport }) => canUpdate || canExport },
+  // G2-E (MK-3, O11-4) — daftar yang perlu dilengkapi MD sebelum PT menyalakan "SPK & rute wajib ikut rantai artikel".
+  { key: "chain", label: "Data rantai artikel", testId: "catalog-tool-chain", icon: GitBranch,
+    hint: "Tanpa tahap · tanpa kain dasar · tanpa rute · rute tidak sesuai",
+    help: "Produk dan artikel yang rantainya (benang → greige → PFD/PFP → jadi) belum bisa diperiksa: produk tanpa tahap, "
+      + "artikel makloon tanpa kain dasar atau tanpa rute di PT aktif, dan rute yang bahannya bukan kain dasar artikelnya. "
+      + "Lengkapi sebelum PT menyalakan pengaturan rantai artikel. Baca saja; perbaikan di rincian artikel.",
+    allowed: ({ canUpdate, canExport }) => canUpdate || canExport },
 ];
 
 /** Alat yang boleh dibuka akun ini (urutan tetap). `access` = { canUpdate, canExport, hasLegacy }. */
 export const availableTools = (access) => MASTER_TOOLS.filter((t) => t.allowed(access));
 
-export default function MasterDataTools({ tool, access, legacyView, onTool, onBack }) {
+export default function MasterDataTools({ tool, access, legacyView, onTool, onBack, onOpenFamily }) {
   const tools = availableTools(access);
   const t = tools.find((x) => x.key === tool);
   if (!t) return null;
@@ -63,6 +72,7 @@ export default function MasterDataTools({ tool, access, legacyView, onTool, onBa
       {t.key === "governance" && <MasterGovernancePanel />}
       {t.key === "cleanup" && <MasterCleanupPanel canExport={!!access.canExport} canUpdate={!!access.canUpdate} />}
       {t.key === "restock" && <RestockSourcePanel canEdit={!!access.canUpdate} />}
+      {t.key === "chain" && <ChainGapsPanel onOpenFamily={onOpenFamily} />}
     </div>
   );
 }

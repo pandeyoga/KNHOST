@@ -71,7 +71,8 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
   const stock = summary?.variants.find(v => v.id === selected?.id);
   const pages = Math.max(1, Math.ceil(total / PAGE));
 
-  if (tool && tools.some(t => t.key === tool)) return <MasterDataTools tool={tool} access={toolAccess} legacyView={legacyView} onTool={setTool} onBack={() => { setTool(""); load(); }} />;
+  if (tool && tools.some(t => t.key === tool)) return <MasterDataTools tool={tool} access={toolAccess} legacyView={legacyView} onTool={setTool} onBack={() => { setTool(""); load(); }}
+    onOpenFamily={(id, nextTab) => { setTab(nextTab || "info"); open(id); }} />;   // G2-E — "Data rantai artikel" → rincian artikel
 
   const alerts = <>
     {error && <div data-testid="catalog-error" role="alert" className="catalog-alert error">{error}<button type="button" data-testid="catalog-retry" className="secondary-button btn-sm" onClick={load}>Coba lagi</button></div>}
