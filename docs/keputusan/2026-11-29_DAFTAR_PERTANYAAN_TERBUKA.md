@@ -448,3 +448,160 @@ Pemilik mengingatkan: setiap fitur baru butuh **fitur pembantu**, dan logikanya 
 | N14 | Pengeluaran kas kecil: perlu menu khusus? Disatukan dengan uang masuk (outlet/showroom)? Kasus lain seperti reimbursement karyawan | |
 | N15 | Penggajian: komponen gaji, tunjangan, aturan potongan & tambahan (THR, lembur) yang bisa dikonfigurasi | |
 | N16 | Logika cetak surat jalan, packing list, dan muatan per pengiriman: satu SO (mis. 1.000 roll) dikirim beberapa kali/mobil/hari; tiap pengiriman punya dokumen muatannya sendiri (beberapa lampiran), bukan satu SJ total | "Pahami, jangan sampai keliru" |
+
+## O. Pertanyaan dari penelusuran kebutuhan N (29 Nov)
+
+Sumber: laporan `docs/audit/permintaan-pemilik-2026-11-29/13`–`16`. Cara menjawab sama dengan §M: per nomor, atau
+"semua sesuai usul kecuali …". Yang bertanda **(penting)** menahan paket terdekat. Setiap usul berbentuk **nilai bawaan
+yang bisa diubah di pengaturan**, dan wewenangnya **izin**, bukan nama peran (prinsip pemilik 1 dan 2).
+
+### O0. Sisa dari §M yang perlu dikonfirmasi
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O0-1 | **(penting)** Teks Bapak "m5 terhadap izin 2 atau lebih…" saya baca sebagai jawaban **M7** (aturan orang kedua): bila di PT itu ada ≥ 2 orang pemegang izin setuju, wajib orang kedua; bila hanya 1 orang, ia boleh menyetujui sendiri dan tercatat. Benar? | Ya |
+| O0-2 | **M5** (DP untuk Pesanan Khusus juga wajib Lapor Bayar, sehingga sales tidak mencatat transfer DP sendiri) jadi belum terjawab. | Ya, tanpa tahan gudang |
+| O0-3 | **(penting) M28.** "Pembayaran SO" sudah jelas. Yang saya tanyakan hanya tiga hal yang **bukan uang masuk**: nota kredit retur, hapus sisa tagihan, dan saldo kredit. Contoh: SO Rp10 jt, dibayar Rp9 jt, sisa Rp1 jt dihapus → revenue komisi Rp9 jt (bukan Rp10 jt)? | Ya: hanya uang yang benar-benar masuk (tunai/transfer, titipan yang dipakai) |
+| O0-4 | **(penting) M36.** Tujuannya: bila harga jual disamarkan tetapi total pesanan atau sisa tagihan masih terlihat, harga bisa dihitung balik (total ÷ qty). Jadi angka dalam satu rantai disamarkan bersama. Setuju usul (a)–(d) di §M? | Ya |
+| O0-5 | **M30 (b)(c).** Co-sales berporsi kecil yang jatuh di bawah ambang ikut hangus atau dibebaskan? Toko bertarif khusus: co-sales memakai tarif PIC, tarifnya sendiri, atau tarif normal? | (b) Hangus, sama dengan aturan per orang; (c) tarif toko berlaku untuk semua anggota tim |
+
+### O1. Sales: capaian dan tampilan milik sendiri (N1, N2)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O1-1 | **(penting)** Arti "keep/pending". Di sistem sekarang: **Keep** = SO belum diverifikasi Admin Sales, **Pending** = menunggu stok. Atau yang Bapak maksud "keep" = barang ditahan untuk pelanggan sampai dibayar? | Arti sistem sekarang. Bila Bapak maksud barang ditahan, itu fitur reservasi tersendiri |
+| O1-2 | Meter "terhadap target": target yang diisi manajer, ambang aturan komisi (mis. 2 M), atau keduanya? | Keduanya; ambang komisi di atas |
+| O1-3 | Estimasi komisi: angka "bila bulan ditutup hari ini" (pasti) atau proyeksi akhir bulan (tebakan)? | Yang pasti, ditambah "kurang Rp X lagi ke jenjang berikutnya" |
+| O1-4 | Capaian tahunan = Januari–Desember? Jenjang trip (15–19 M / 20–34 M / ≥ 35 M) dihitung dari omzet, per PT? | Ya, omzet, per PT |
+| O1-5 | Perlu target woven/knitting berbeda per sales, atau cukup ambang yang sama untuk semua sales? | Ambang sama untuk semua; target manajer per sales tetap sebagai pembanding |
+| O1-6 | **(penting)** SO lama milik Ani, lalu pelanggannya pindah ke Budi. Sisa tagihan SO itu muncul di daftar tagih siapa? Co-sales melihat sisa tagihan SO bersama? | Daftar tagih Ani (SO tetap miliknya, sesuai M2); bila Ani sudah nonaktif, pindah ke sales pelanggan sekarang. Co-sales melihat |
+| O1-7 | Sales melihat umur piutang pelanggannya sendiri dalam Rupiah? Kepala tim melihat milik anggotanya? | Ya, keduanya diatur lewat izin |
+
+### O2. Dokumen (N3)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O2-1 | Menu edit dokumen cukup mengatur naskah, kop, tanda tangan, dan bagian tampil/sembunyi (seperti sekarang), atau juga **kolom tabel** (tambah, hapus, urut)? | Tahap 1: seperti sekarang, untuk **semua** jenis dokumen (21 jenis belum masuk). Atur kolom di tahap berikut |
+| O2-2 | Perlu **Proforma** bernomor sendiri sebelum faktur? Faktur tetap ikut nomor SO? | Proforma opsional per PT; faktur tetap ikut SO |
+| O2-3 | Dokumen baru mana yang dicetak dulu? | SJ per pengiriman → BKK/BKM → nota kredit → nota denda → slip gaji |
+
+### O3. Margin di BI & Analytics (N4)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O3-1 | **(penting)** "Margin rata-rata" = tertimbang (total laba ÷ total penjualan) atau rata-rata per pesanan? Contoh: pesanan A Rp100 jt margin 10 %, pesanan B Rp10 jt margin 30 % → tertimbang 11,8 %, rata-rata per pesanan 20 %. | Tertimbang, ditambah Rp per yard/kg |
+| O3-2 | Dasarnya barang yang sudah terkirim atau nilai pesanan? | Terkirim; nilai pesanan sebagai pilihan saring |
+| O3-3 | **(penting)** Biaya = HPP rata-rata nyata, atau daftar harga beli (dasar komisi G1)? Tampilan grup menghapus harga antar-PT? | HPP nyata untuk BI; daftar harga beli hanya untuk komisi. Tampilan grup menghapus harga antar-PT |
+| O3-4 | Siapa boleh melihat margin? | Pemegang izin nominal "harga pokok"; bawaan sales tidak, bisa diubah per peran |
+
+### O4. Daftar tugas per pengguna (N5)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O4-1 | Contoh tugas yang Bapak bayangkan? Misalnya "telepon toko X tiap Senin", "setor kas tiap sore", "tutup buku tanggal 5". | — (Bapak isi) |
+| O4-2 | Siapa boleh memberi tugas kepada siapa? | Pemegang izin "beri tugas", dengan cakupan tim/lokasi/semua |
+| O4-3 | Tugas selesai cukup dicentang pelaksana, atau diperiksa pemberi tugas? Lewat tenggat diberitahukan? | Dipilih per tugas; lewat tenggat diberitahukan ke pemberi tugas |
+| O4-4 | Tahap 1 cukup tugas manual + berulang, tanpa pemicu otomatis? | Ya |
+
+### O5. Rekonsiliasi bank: catat langsung dari mutasi (N6)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O5-1 | Beban yang dicatat dari mutasi butuh orang kedua di atas berapa? | Sama dengan kas keluar (Rp1.000.000 per PT, bisa diubah) + aturan O0-1 |
+| O5-2 | Pengeluaran besar dari mutasi (di atas batas F8) wajib lewat tagihan biaya dengan vendor tercatat? | Ya, sama dengan kas manual |
+| O5-3 | **(penting)** Sekarang **tidak ada dokumen setor PPN**; setor PPN/PPh lewat kas manual tercatat sebagai **beban 6-4000** (salah akun). Dibuatkan dokumen "Setor pajak" kecil sekarang, atau menunggu paket pajak? | Sekarang |
+| O5-4 | Ada pinjaman bank (angsuran pokok + bunga)? | — (Bapak jawab) |
+| O5-5 | Lampiran (bukti transfer/nota) wajib? | Wajib di atas batas orang kedua; di bawahnya opsional (pengaturan) |
+
+### O6. Aset tetap (N7)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O6-1 | **(penting)** Metode yang dipakai akuntan sekarang: semua garis lurus, atau ada saldo menurun (kendaraan/mesin)? | Sistem menyediakan garis lurus, saldo menurun, saldo menurun ganda, jumlah angka tahun, dan unit produksi; dipilih per kategori, bisa ditimpa per aset |
+| O6-2 | Buku fiskal (kelompok harta pajak) dikerjakan di sistem, atau tetap di konsultan pajak? | Tetap di konsultan dulu; masuk paket pajak |
+| O6-3 | Bulan pertama: penuh di bulan beli (sekarang), atau mulai bulan berikut bila dibeli sesudah tanggal 15? | Pengaturan per PT, bawaan seperti sekarang |
+| O6-4 | Penyusutan berjalan otomatis tiap tanggal 1 untuk bulan lalu? | Ya; bawaan mati, dinyalakan per PT |
+| O6-5 | Aset yang dibeli secara hutang wajib lewat tagihan pemasok (jawaban 15 Nov)? | Ya |
+
+### O7. Kas kecil, bukti kas, reimbursement (N8, N13, N14)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O7-1 | Pengeluaran kas kecil memakai kategori yang sama dengan LPJ (ATK, konsumsi, transportasi, …)? Tidak perlu menu baru, cukup di tab Kas Kecil yang ada? | Ya, keduanya |
+| O7-2 | Batas per transaksi pengeluaran kas kecil: ikut Rp1.000.000, atau angka sendiri per lokasi? | Angka sendiri per lokasi, bawaan Rp1.000.000 |
+| O7-3 | **(penting)** BKK/BKM: satu nomor per transaksi, atau satu nomor untuk banyak transaksi (mis. belanja harian)? Format nomor? | Keduanya bisa: bawaan per transaksi, Finance boleh menggabung. Format diatur di penomoran (contoh `BKK/KSC/2611/0001`) |
+| O7-4 | BKK/BKM juga untuk transaksi bank, atau hanya tunai? | Tunai dan bank |
+| O7-5 | Reimbursement karyawan (tanpa uang muka) dibayar Finance, lewat slip gaji, atau keduanya? | Keduanya, dipilih per klaim |
+| O7-6 | Kasir showroom boleh membayar belanja kecil dari uang pelanggan, atau hanya dari kas kecil? | Hanya dari kas kecil; uang pelanggan disetor utuh |
+| O7-7 | Kekurangan kas dan uang muka (PD) lewat tenggat boleh dipotong dari gaji, dengan persetujuan karyawan? | — (Bapak tentukan) |
+
+### O8. Penggajian (N15)
+
+Sebagian besar sudah ada: komponen per PT, riwayat gaji bertanggal, potongan absen, aturan lembur, PPh 21 bertanggal.
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O8-1 | Tunjangan apa saja, dan mana yang bersyarat? Contoh: transport/makan per hari hadir, tunjangan kehadiran gugur bila telat > 3 kali, tunjangan jabatan tetap. | — (Bapak isi) |
+| O8-2 | THR dari gaji pokok saja, atau pokok + tunjangan tetap? Karyawan < 12 bulan prorata? | Pokok + tunjangan tetap, prorata (aturan pemerintah) |
+| O8-3 | Ada kasbon/pinjaman karyawan yang dicicil dari gaji? Cicilan maksimal berapa % gaji? | — (Bapak jawab) |
+| O8-4 | Tarif tunjangan per golongan/jabatan/lokasi, atau per orang? | Per golongan, bisa ditimpa per orang, bertanggal |
+| O8-5 | Bonus tahunan dan pesangon diproses di sistem? | Tahap berikut |
+
+### O9. Nilai WIP makloon (N9)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O9-1 | **(penting)** Nilai kain bertambah **saat hasil jasa diterima**, sama untuk mitra tempo maupun tunai. Pembayaran hanya mengurangi hutang. Contoh: benang Rp40 jt + jasa tenun Rp9 jt → greige Rp49 jt sejak greige diterima, walaupun penenun dibayar 60 hari lagi. Setuju? | Ya (praktik akuntansi yang benar; sistem sudah begini) |
+| O9-2 | **(penting)** Faktur mitra lebih mahal dari kontrak (Rp2.200/yd, kontrak Rp2.000): (a) ditolak sampai tarif diubah (sekarang); (b) selisih menambah nilai kain yang masih ada, bagian yang sudah terjual ke "selisih harga jasa"; (c) semua selisih ke beban? | (b), dengan toleransi otomatis per PT (mis. 0,5 %); di atasnya perlu persetujuan |
+| O9-3 | Ada mitra yang dibayar di muka (sebelum kain kembali)? | Dicatat uang muka, dipotong saat faktur |
+| O9-4 | Kiriman sebagian (2.000 dari 4.500 yd sudah kembali) langsung jadi stok yang bisa dijual dan ditagih per kiriman? | Ya |
+| O9-5 | Susut di atas toleransi yang tidak diklaim (toleransi 3 %, susut 8 %): masuk nilai kain atau beban kerugian? | Beban kerugian (bisa diubah per PT) |
+| O9-6 | Batas nilai barang sisa 95 % dijadikan pengaturan, bawaan 95? | Ya |
+| O9-7 | Selisih harga benang di faktur PO, saat benangnya sudah di mitra: tetap ke akun selisih (sekarang) atau ditambahkan ke nilai kain? | Tetap seperti sekarang |
+
+### O10. Pemantauan WIP & makloon berantai (N10)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O10-1 | Tenggat dari lead time kontrak/mitra (mis. celup 10 hari)? Peringatan berapa hari sebelumnya, untuk siapa? | Ya; peringatan H-2 (pengaturan) ke pemegang izin kelola makloon |
+| O10-2 | Perlu catatan progres di tengah jalan ("60 % selesai", janji kirim baru)? Siapa yang mengetik? | Ya; MD atau admin gudang. Tautan untuk mitra di tahap berikut |
+| O10-3 | Rantai panjang lebih sering satu SPK banyak langkah, atau SPK terpisah per tahap? | — (Bapak jawab). Bila terpisah, dibuat satu tampilan "rantai" |
+
+### O11. Rantai benang A → greige A → PFD/PFP A → jadi A (N11)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O11-1 | **(penting)** "A yang sama" = satu keluarga lewat isian **kain dasar** di master ("Jadi Lurik Merah" ← "PFD Lurik" ← "Greige Lurik" ← "Benang 30s")? | Ya (isiannya sudah ada di master) |
+| O11-2 | Satu greige boleh jadi beberapa artikel jadi (Merah, Biru)? Satu artikel jadi boleh punya greige pengganti? | Ya keduanya, asal terdaftar di master |
+| O11-3 | **(penting)** SPK yang menyimpang dari rute (greige B dipakai karena greige A habis): dilarang, atau boleh dengan alasan + izin khusus? | Boleh dengan alasan + izin khusus, tercatat |
+| O11-4 | Produk lama tanpa tahap atau kain dasar dilengkapi dulu sebelum aturan dinyalakan? Siapa yang mengisi? | Ya, MD; sistem menyiapkan daftar yang belum lengkap |
+
+### O12. Estimasi hasil jadi (N12)
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O12-1 | Angka susut per tahap diambil dari: kontrak mitra, satu tabel per tahap/artikel, atau rata-rata hasil nyata 6 bulan? | Tabel per tahap sebagai dasar; kontrak mitra menimpa; hasil nyata tampil sebagai pembanding |
+| O12-2 | Perkiraan dari stok saja, atau juga kain di mitra dan PO benang yang belum datang? | Ketiganya, ditampilkan terpisah |
+| O12-3 | Benang (kg) → greige (yard): GSM dan lebar greige di master sudah benar? Atau ada angka "yard per kg" per artikel yang biasa dipakai? | — (MD cek) |
+| O12-4 | Perkiraan menampilkan HPP per yard jadi (Rp)? | Ya, untuk pemegang izin nominal "harga pokok" |
+
+### O13. Surat jalan, packing list & muatan per pengiriman (N16)
+
+Logika usulan: **satu SJ = satu SO × satu truk**. SO 1.000 roll yang dikirim 4 truk dalam 2 hari punya 4 SJ, masing-masing
+dengan packing list sendiri (roll persis yang naik truk itu). Tingkat SO mendapat "Rekap Pengiriman" (daftar SJ + sisa).
+Truk yang membawa beberapa SO punya satu manifest. Data sistem sudah per keberangkatan; yang salah cetakannya (sekarang
+satu SJ total per SO).
+
+| No | Pertanyaan | Usul pelaksana |
+|---|---|---|
+| O13-1 (T1) | **(penting)** Satu SJ = satu SO × satu truk? Truk membawa SO-500 dan SO-512 → 2 SJ + 1 manifest truk. | Ya |
+| O13-2 (T2) | Satu SO dari dua gudang di truk yang sama: satu SJ atau dua? | Dua (gudang asal berbeda) |
+| O13-3 (T3) | **(penting)** Penomoran: (A) setiap SJ bernomor sendiri + tulisan "Pengiriman ke-2 · SO-500"; (B) nomor turunan SJ-00101/1, /2. | A |
+| O13-4 (T4) | Packing list jadi lampiran SJ ("Lampiran 1/3"), atau dokumen terpisah bernomor sendiri? Kolom: no roll, lot, warna, grade, panjang, berat? | Lampiran SJ; grade dan berat bila datanya ada |
+| O13-5 (T5) | Faktur per SO dengan daftar SJ (sekarang), per SJ, atau rekap periodik? | Per SO + daftar SJ; per SJ sebagai pilihan PT |
+| O13-6 (T6) | Roll ditolak di pintu pelanggan (250 dikirim, 2 basah): tagihan dari jumlah diterima, atau SJ penuh lalu nota kredit? | Nota kredit (jejak jelas) |
+| O13-7 (T7) | Tukar roll sesudah SJ terbit: revisi SJ (versi 2) atau batal + nomor baru? | Revisi berversi, izin khusus, alasan wajib |
+| O13-8 (T8) | Perlu "Rekap Pengiriman" per SO (status setiap roll: diterima, di jalan, belum dikirim)? | Ya |
+| O13-9 (T9) | Cek muat RFID per truk wajib, atau cukup gate per SJ? Menyentuh gate RFID, jadi ikut keputusan gate. | Per truk |
+| O13-10 (T10) | Kiriman gagal (hujan, jalan putus): SJ tetap dan dijadwal ulang, atau barang kembali ke gudang dan SJ batal? | Pengguna memilih saat menandai gagal |
+| O13-11 (T11) | Cetakan SJ lama (HTML, memuat harga) dipensiunkan? | Ya |

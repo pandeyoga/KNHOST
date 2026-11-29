@@ -259,7 +259,7 @@ ringkasan peta dampak di laporan hasil. Yang masih harus disunting:
 | 7 | Nilai komisi: tarif berversi; kunci bertanggal untuk pita, ambang, insentif, penalti, dan jenis uang; tarif seed 2.500 diganti contoh 150/600. | 05 §E-3, 11-D-40, 05-A1-2, 11-D-46 |
 | 8 | Dicatat untuk keputusan pelaksana bersama Bapak: batas sisa makloon 95% (bawaan), dasar denda 30 hari (bila diubah, seluruh denda bergeser), strategi komisi arsip dihapus atau dijadikan tabel. | 05-A4-1, 05-A2-6, 05-A1-1, 11-D-47 |
 
-## (d) Urutan paket yang diperbaiki
+## (d) Urutan paket yang diperbaiki (sisipan paket N1–N16 di bagian (e))
 
 Syarat untuk setiap paket mulai langkah 3:
 - memuat Peta dampak;
@@ -302,3 +302,52 @@ Perbedaan dengan urutan yang diusulkan laporan, dan yang dipilih:
 | Showroom | 08: boleh sejajar atau lebih dulu dari komisi. 10: sesudah paket kecil. 09: menuntut urutan per PT. | Langkah 14, sejajar dengan 13 | Jawaban sudah lengkap, tetapi showroom butuh 3e, 4e, 5, 7, dan 8, serta pindah saldo per PT. |
 | Butir tutup buku | 08: B10 di VB-3. 09: lima butir (BR-05). | Semua butir di langkah 11 | Satu kali menyentuh daftar periksa tutup buku. |
 | DPT §L | Tertinggal (08-KF-07) | Diganti tabel ini | §L belum memuat E8, izin, nilai, D1–D6, maupun B5/B10/B12. |
+
+## (e) Sisipan paket N1–N16 (laporan 13–16, 29 Nov)
+
+Kebutuhan baru pemilik N1–N16 (`docs/keputusan/2026-11-29_DAFTAR_PERTANYAAN_TERBUKA.md` §N) ditelusuri di laporan 13–16.
+Pertanyaannya digabung di daftar keputusan §O. Syarat §(d) berlaku untuk semua paket di bawah.
+
+**Cacat berjalan baru (masuk langkah 1, tanpa keputusan baru):**
+
+| Kode | Cacat | Sumber |
+|---|---|---|
+| FIX-14 | Kas manual keluar kategori "Setoran Modal" dibukukan sebagai beban 6-4000, bukan prive | 14-KK-03 |
+| MK-0 | Tagihan jasa makloon "menunggu faktur" bisa dibatalkan tanpa membalik GR/IR (saldo GR/IR SPK macet, hutang tidak pernah lahir) | 15 N9-01 |
+| MK-0 | Estimasi hasil akhir makloon tidak diteruskan ke langkah sesudahnya; SPK "Sebagian" hilang dari "barang akan datang" | 15 N10-01, N10-02 |
+| MK-0 | Rumus mundur rute tanpa konversi satuan (1 kg benang dihitung 1 yard) | 15 N12-02 |
+| N2-a | Meja Saya sales memakai definisi pemilik yang lain (co-sales hilang); parameter urut diabaikan di daftar retur & pesanan | 13 §2.2–2.3 |
+| PY-07a | Galat mesin komisi saat membuat slip ditelan → komisi slip jadi 0 tanpa tanda (`hr_payroll_service.py:360-361`). Perbaikan: slip ditandai dan tidak bisa difinalkan. Bagian "hanya kategori peran sales" tetap di 2b/13 | 14-PY-07 |
+
+Butir 14-RB-04 (setor PPN/PPh lewat kas manual jatuh ke beban 6-4000) juga uang salah, tetapi perbaikannya dokumen baru
+(TAX-S); tempatnya bergantung pada jawaban O5-3.
+
+**Tempat paket N di urutan §(d):**
+
+| Langkah §(d) | Paket N yang disisipkan | Laporan |
+|---|---|---|
+| 0 | Jawaban §O; kueri data makloon (tahap, kain dasar); pembuat rute awal `--dry-run`; MD cek GSM/lebar (O12-3) | 15 §7 |
+| 1 | FIX-14, MK-0, N2-a, PY-07a; TAX-S bila O5-3 = "sekarang" | 13, 14, 15 |
+| 2b (KB-0) | N1-a: satu angka capaian untuk HP, beranda, dan kartu; kartu tahunan | 13 §7 |
+| 4a / 4d | 0,95 makloon → pengaturan; BPJS bertanggal + satu sumber bawaan HR | 14 §6, 15 §7 |
+| 6 sesudahnya | N2-b: layar "Penjualan Saya" (status, retur, outstanding SO/pelanggan) | 13 §7 |
+| 8 | N3-a (inventaris jenis dokumen + uji penjaga registri); **SJ-1** cetakan per muatan dan **SJ-2** muatan sebagai satuan (boleh dimajukan begitu O13-1…O13-4 dijawab, tidak bergantung fondasi); RB-1 (catat dari mutasi) dan AT-1 (metode penyusutan) sejajar | 13, 14, 16 |
+| 8b (baru, sejajar 9) | MK-3 rantai artikel teratur (kain dasar, SPK ikut rute, izin menyimpang) | 15 |
+| 9 sesudahnya + 4e | AT-2 aset dari tagihan pemasok, lokasi aset | 14 |
+| 10 sesudahnya | KK-1 pengeluaran kas kecil + reimbursement → BK-1 Bukti Kas Keluar/Masuk (N3-b) → RB-2; uang muka mitra makloon masuk paket uang muka 10 | 14, 15 |
+| 11 | MK-1 rekonsiliasi WIP makloon + akun kontrol 1-1350/2-1150; butir tutup buku dari 14 | 14, 15 |
+| 11b (baru) | MK-2 selisih faktur jasa, susut abnormal, kiriman sebagian (jalur uang; akun baru = STOP & ASK) | 15 |
+| 7 sesudahnya + SJ-1 | SJ-5 faktur memuat daftar SJ, SJ dibuka dari kartu pelanggan | 16 |
+| 13 | N1-b kartu "Capaian & Estimasi Saya" (meter per kelompok, revenue, penalti, porsi co-sales) | 13 |
+| 13 sesudahnya | PY-6a slip berkomponen komisi → PY-6b aturan gaji bersyarat, THR, kasbon; SJ-4 terima/tolak per roll + nota kredit (koreksi komisi memakai KB-2) | 14, 16 |
+| sejajar 13/14 | MK-4 pemantauan makloon (tenggat, peringatan, catatan progres, tampilan rantai) | 15 |
+| sebelum 14 | KK-1 dan BK-1 wajib selesai (showroom butuh belanja kecil dan bukti kas kasir) | 14 |
+| 3e sesudahnya, sejajar 9–12 | N5-1 tugas manual + berulang; N5-2 pemicu terbatas sesudah 14 | 13 |
+| 14 sesudahnya, sejajar 15 | MK-5 perkiraan hasil jadi dari stok + WIP | 15 |
+| 16 sesudahnya | N4 laporan margin bertelusur (pelanggan → kategori → SKU) dengan definisi biaya seragam | 13 |
+| 17 | N3-c pensiun mesin `document_templates`, slip gaji & rekening koran ke Desainer | 13 |
+| ditahan | SJ-3 cek muat RFID per truk (STOP & ASK gate RFID); AT-3 buku fiskal bersama TX-T3 | 14, 16 |
+
+Keputusan pelaksana: SJ-1/SJ-2 diletakkan di langkah 8 karena tidak menyentuh uang maupun nominal (SJ baru tidak memuat
+harga); bila pemilik ingin lebih cepat, keduanya bisa dikerjakan segera sesudah langkah 1. PY-07a dipisah dari 14-PY-07
+karena komisi yang diam-diam menjadi 0 adalah uang salah yang berjalan, sedangkan penerima komisi dari izin butuh 2b.
