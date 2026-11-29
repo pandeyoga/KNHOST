@@ -29,9 +29,9 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 6. **Kelompok SJ:** kunci (PT, `shipment_no` → `batch_id` → `id`); tanggal terawal; status dokumen terbaru.
 7. **Lencana** = `DocPill`; label baru di `utils/docStatus.js`.
 8. **"Sejak awal"** = `from=2000-01-01` (teknis); tanggal diubah manual → "Tanggal pilihan".
-9. **GRN:** pagar daftar GRN (`resolve_work_scope` + `location_scope.narrow`) + PT kartu; barang = `target.product_name`.
+9. **GRN:** pagar daftar GRN (`resolve_work_scope` + `location_scope.narrow`) + PT kartu; barang = `target.product_name`;
+   indeks tambahan `goods_receipts (partner_id, created_at)`.
 10. **> 20 barang:** server 20 + `items_more`; "+n barang lagi" membuka pratinjau (SJ: Jejak).
-11. **Indeks tambahan** `goods_receipts (partner_id, created_at)`.
 
 | Daftar | "Terbuka" (`state=open`); `state=all` = semua status termasuk batal & draf |
 |---|---|
@@ -66,8 +66,8 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
    sendiri. Uji: Tugas 1 `test_KP1_U10_kunci_kelompok_sj`.
 3. **Hitung buta GRN bocor lewat kartu.** Tanpa `goods_receipt.review`: tidak ada `declared`, `read`, atau bacaan SJ; hanya
    `counted`. Uji: Tugas 2 `test_KP1_U24_grn_hitung_buta`.
-4. **Ganti saringan/cari di halaman > 1; halaman di luar jangkauan.** Layar kembali ke halaman 1; `page=99` → `items: []`
-   dengan `total` benar; `state` asing → 422. Uji: Tugas 3 `ganti Tampilkan/cari di halaman 3 → halaman 1`; Tugas 1
+4. **Ganti saringan/cari di halaman > 1; halaman di luar jangkauan.** Layar kembali ke halaman 1; `page=99` → `items: []`,
+   `total` benar; `state` asing → 422. Uji: Tugas 3 `ganti Tampilkan/cari di halaman 3 → halaman 1`; Tugas 1
    `test_KP1_U12_halaman_di_luar_jangkauan`.
 5. **`sessionStorage` tidak tersedia** (jendela privat, situs diblokir). Bawaan tetap Semua, tanpa galat.
    Uji: Tugas 3 `sessionStorage melempar → bawaan Semua`.
@@ -90,7 +90,7 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   (`CUSTOMER_SECTIONS`), `backend/indexes.py` (`INDEX_SPECS["shipments"]` + `[("order_id", A), ("created_at", D)]`)
 - Test: Create `backend/tests_mem/test_KP1_kartu_pelanggan.py`; Modify `backend/tests_mem/test_MNT3_kartu_pintu.py` (U8b)
 
-**Interfaces:**
+**Interfaces (Produces, dipakai Tugas 4–5):**
 - **Bagian baru:** `CUSTOMER_SECTIONS` + `("pesanan_sj", (("order","view"), ("wms","view")))` sesudah `ringkasan`.
 - **Rute:** `GET /api/customers/{customer_id}/card/{daftar}?state&page&page_size&q&entity_id` —
   `state = Query("all", pattern="^(all|open)$")`, `get_page_params(request, default_size=10)`. Urutan periksa: izin 403 →
@@ -119,15 +119,16 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 
 - [ ] **Step 1: Tulis uji gagal** `test_KP1_kartu_pelanggan.py` (fixture `klien`, `kepala_admin`, `akun`, `sesi`,
   `peran_tanpa_acuan`, `peran_manajer_kosong`; nama `test_KP1_…`):
-  - `U1_semua_vs_terbuka`: lunas+terkirim, bersisa, lunas `partially_shipped`, batal, draf, sample → Semua 5, Terbuka 2.
-  - `U2_halaman_dan_barang`: 12 SO → halaman 2 berisi 2, `total` 12; 25 barang → 20 + 5; `shipped_qty` = Σ dua SJ.
+  - `U1_semua_vs_terbuka` (lunas+terkirim, bersisa, lunas `partially_shipped`, batal, draf, sample → Semua 5, Terbuka 2);
+    `U2_halaman_dan_barang` (12 SO → halaman 2 berisi 2, `total` 12; 25 barang → 20 + 5; `shipped_qty` = Σ dua SJ).
   - `U3_sales_hanya_miliknya` (sales lain 403); `U4_pt_sesi`; `U5_sj_per_nomor` (dua dokumen → satu baris dua barang).
   - `U6_jumlah_kueri_tetap`: pembungkus `find`/`aggregate`/`count_documents` di kelas koleksi tiruan mencatat `self.name`;
     1 vs 200 pesanan → hitungan sama dan ≤ 4, `lines_for_orders` ≤ 1; 5.000 id → 200.
   - `U7_izin_sj`: `order.view` → harga ada, nilai null; `wms.view` → keduanya null; tanpa keduanya → 403; Tanpa Acuan
-    `{customer:[view], wms:[view]}` → 200; Manajer Kosong → 403.
-  - `U8_bagian` (`sections_allowed[1]=="pesanan_sj"`); `U11_denda_kasus_terbuka` (`issued`/`adjusted` vs
-    `paid`/`waived`/`draft`; kasus terbuka vs selesai); `U9` (RF1), `U10` (RF2), `U12` (RF4), `U13_indeks_shipments`.
+    `{customer:[view], wms:[view]}` → 200; Manajer Kosong → 403. `U8_bagian`: `sections_allowed[1]=="pesanan_sj"`.
+  - `U11_denda_kasus_terbuka` (`issued`/`adjusted` vs `paid`/`waived`/`draft`; kasus terbuka vs selesai);
+    `U9_harga_ganda_tidak_ditebak` (RF1); `U10_kunci_kelompok_sj` (RF2); `U12_halaman_di_luar_jangkauan` (RF4);
+    `U13_indeks_shipments_order_id`.
 - [ ] **Step 2:** `cd backend && python -m pytest tests_mem/test_KP1_kartu_pelanggan.py -n 0 -q` → FAIL.
 - [ ] **Step 3:** implementasi `terbuka_pesanan|denda|kasus`, pembangun, router tipis, indeks, bagian, harapan U8b.
 - [ ] **Step 4:** uji tugas + `test_MNT3_kartu_pintu.py`, `test_CRT2_jadwal_saldo.py`, `test_CRT5_meja_kredit.py` → PASS.
@@ -141,7 +142,7 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   (`INDEX_SPECS["goods_receipts"]` + `[("partner_id", A), ("created_at", D)]`)
 - Test: Create `backend/tests_mem/test_KP1_kartu_pemasok.py`; Modify `test_MNT3_kartu_pintu.py` U12/U13
 
-**Interfaces:**
+**Interfaces (Produces, dipakai Tugas 6):**
 - **Bagian baru:** `SUPPLIER_SECTIONS` + `("penerimaan", (("goods_receipt","view"), ("purchase_order","view")))` sebelum
   `lainnya`.
 - **Rute:** `GET /api/suppliers/{supplier_id}/card/{daftar}?state&page&page_size&q` — izin → pemasok 404 →
@@ -166,10 +167,9 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   - `U20_tagihan`: posted bersisa / paid / cancelled / draft → 4 vs 1; `outstanding` benar; 25 barang → 20 + 5.
   - `U21_kontrabon_po_retur_terbuka` (tabel putusan); `U22_pembayaran` (12 pembayaran, 1 `voided` → `total` 11, terbaru dulu).
   - `U23_penerimaan_pagar_lokasi` (akun berpagar tak melihat GRN gudang lain; ringkasan = `counted`); `U24_grn_hitung_buta`.
-  - `U25_izin`: Tanpa Acuan `{supplier:[view], goods_receipt:[view]}` → `penerimaan` 200, `tagihan` 403; Manajer Kosong
-    → 403; `xyz` → 404.
-  - `U26_360` (tanpa empat larik; `counts.tagihan==2`; `payables.outstanding` tetap 8.000.000; ada `penerimaan`);
-    `U27_pt_sesi`.
+  - `U25_izin` (Tanpa Acuan `{supplier:[view], goods_receipt:[view]}` → `penerimaan` 200, `tagihan` 403; Manajer Kosong
+    403; `xyz` 404); `U26_360` (tanpa empat larik; `counts.tagihan==2`; `payables.outstanding` tetap 8.000.000; ada
+    `penerimaan`); `U27_pt_sesi`.
 - [ ] **Step 2:** `cd backend && python -m pytest tests_mem/test_KP1_kartu_pemasok.py -n 0 -q` → FAIL.
 - [ ] **Step 3:** implementasi `terbuka_tagihan|kontrabon|po|retur|grn`, pembangun, router, `supplier_card`, indeks; U12/U13
   membaca `card/tagihan|pembayaran`; catat `warehouse_ids_for` peran keuangan bawaan untuk laporan §5 (risiko 8).
@@ -192,7 +192,8 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   bawaan `"all"`, baca/tulis dalam `try/catch`.
 - `useCardList(endpoint, { tampilKey=null, stateParam="state", params={}, enabled=true }) → { …usePagedList, raw, tampil,
   setTampil, q, setQ }` — membungkus `hooks/usePagedList.js` (10 per halaman); `params[stateParam]=tampil` hanya bila
-  `tampilKey`; ganti `tampil`/`q`/`params` → halaman 1; `raw` = badan jawaban (tambahkan di `usePagedList` sesempit mungkin).
+  `tampilKey`; ganti `tampil`/`q`/`params` → halaman 1; `raw` = badan jawaban (tambahkan di `usePagedList` sesempit mungkin);
+  `hasMore` = `has_more` bila ada, selain itu `page*10 < total` (jadwal tagihan tidak mengirim `has_more`).
 - `CardListBar({ testId, label, total, q, onQ, tampil, onTampil })` = `SearchBox` + `TampilSelect` (bila `onTampil`) +
   "N <label>"; `CardListFoot({ list, testId, label })` = `PaginationBar`.
 - `CardItemLines({ columns, rows, more=0, onMore, testId })` = `PreviewLines dense` + `link-button` "+{more} barang lagi";
@@ -203,7 +204,7 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   page_size=10, q`; `ganti Tampilkan/cari di halaman 3 → halaman 1` (RF4); `CardItemLines: more 5 → "+5 barang lagi"
   memanggil onMore`; `PreviewLines tanpa dense tetap text-fs-13`.
 - [ ] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1Dasar.test.js` → FAIL.
-- [ ] **Step 3:** implementasi.
+- [ ] **Step 3:** implementasi sesuai Interfaces.
 - [ ] **Step 4:** uji tugas + `mejaG2DocPreview*.test.js`, `mnt3SatuForm.test.js` → PASS. `verify_ui_standard.py`: berkas
   baru nol, lama tidak naik. `verify_detail_modal.py` hijau.
 - [ ] **Step 5: Commit** `feat(kartu): wadah kartu lebar penuh + bagian daftar bersama (Tampilkan, halaman, baris barang)`.
@@ -233,7 +234,7 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   `Riwayat Lain tanpa chip Pesanan`; `tabel dokumen ≤ 7 kolom, barang di td[colspan]` (halaman 686 px tanpa gulir
   mendatar); `galat satu blok tidak mengosongkan blok lain`.
 - [ ] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1PesananSj.test.js` → FAIL.
-- [ ] **Step 3:** implementasi.
+- [ ] **Step 3:** implementasi sesuai Interfaces.
 - [ ] **Step 4:** uji tugas + `mnt3SatuForm`, `crt5MejaKredit`, `mejaG2PerbaikanAkhir`, `detailBackSatuBaris` → PASS. Ratchet
   `Customer360Panel.jsx` tidak naik.
 - [ ] **Step 5: Commit** `feat(kartu): kartu pelanggan — Pesanan & Surat Jalan berbarang langsung tampil, riwayat berhalaman`.
@@ -248,6 +249,8 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 - Test: `frontend/src/features/__tests__/kartuPihak1Riwayat.test.js`
 
 **Interfaces:**
+- **Consumes:** Tugas 1 `card/penalties`, `card/cases`; endpoint jadwal tagihan yang ada (`status`, `page`, `page_size`);
+  bagian Tugas 3.
 - **Jadwal tagihan** — `useCardList("/customers/{id}/billing-schedule", {tampilKey:"tagihan", stateParam:"status",
   params:{entity_id}})`; judul "{total} tagihan · sisa {totals.outstanding}"; kosong "Tidak ada tagihan terbuka." /
   "Belum ada tagihan."; `testId` lama tetap.
@@ -264,7 +267,7 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   status=open; halaman berikutnya`; `denda & kasus lewat /card/penalties|cases dengan state + halaman`; `penalty.view tanpa
   finance_case.view → tanpa GET /card/cases`.
 - [ ] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1Riwayat.test.js` → FAIL.
-- [ ] **Step 3:** implementasi.
+- [ ] **Step 3:** implementasi sesuai Interfaces.
 - [ ] **Step 4:** uji tugas + `mejaG2KeuanganPiutang`, `latihS5PerPihak`, `crt5MejaKredit`, `mnt3SatuForm` → PASS. Ratchet
   ketiga berkas lama tidak naik.
 - [ ] **Step 5: Commit** `feat(kartu): riwayat tagihan, denda, kasus (Semua | Terbuka, berhalaman); rekening koran bawaan 12 bulan`.
@@ -309,7 +312,10 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   `GET_IZIN` + `/customers/*/card/*` dan `/suppliers/*/card/*` sesuai tabel Tugas 1–2, `LABEL_C`/`LABEL_S`); `CODEBASE_MAP.md`;
   `memory/PRD.md`; entri teratas `SESSION_HANDOFF.md` + `memory/SESSION_HANDOFF.md`
 - Create: `docs/superpowers/plans/2026-11-29-kartu-pihak-bagian-1-hasil.md` (pola `2026-11-28-meja-gelombang-3-hasil.md`;
-  §4 = putusan 1–11 + temuan) dan folder `…-hasil/` (skrip tangkapan pola `tangkap_mg3.js`, tangkapan, log)
+  §4 = putusan 1–10 + temuan) dan folder `…-hasil/` (skrip tangkapan pola `tangkap_mg3.js`, tangkapan, log)
+
+**Interfaces:** Consumes pohon akhir Tugas 1–6 (tabel izin daftar Tugas 1–2 = sumber cermin U15). Produces laporan hasil,
+pasangan `TERGATED_DI_KODE` beralamat pagar, dan cermin U15 yang terkunci.
 
 - [ ] **Step 1:** `cd backend && python -m pytest tests_mem -n 0 -q` → catat apa adanya.
 - [ ] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=2` (sendirian) → catat; kegagalan garis
@@ -319,10 +325,9 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   `audit_config_wiring`, `verify_detail_modal`, `audit_i18n_id` tanpa merah baru.
 - [ ] **Step 4: Sapuan peran.** `bash scripts/dev_restore_demo.sh`, lalu `python scripts/audit_sales_roles_ux.py` (container
   backend); bandingkan per pelanggaran dengan `…/2026-11-15_gate_ci.log`, target 0 baru.
-  - Panel yang dilaporkan sudah berpagar `can(...)` → daftarkan di `TERGATED_DI_KODE`, mis. `("crm",
-    "/customers/*/card/orders")` → `"features/crm/CustomerOrdersShipments.jsx — blok Pesanan hanya bila can(order,'view');
-    dikunci mnt3SatuForm U15"`.
-  - Perbarui cermin U15; bukti merah: sisipkan sementara satu GET tanpa pagar → U15 gagal, lalu cabut.
+  Panel yang dilaporkan sudah berpagar `can(...)` → daftarkan di `TERGATED_DI_KODE`, mis. `("crm", "/customers/*/card/orders")`
+  → `"features/crm/CustomerOrdersShipments.jsx — blok Pesanan hanya bila can(order,'view'); dikunci mnt3SatuForm U15"`.
+  Perbarui cermin U15; bukti merah: sisipkan sementara satu GET tanpa pagar → U15 gagal, lalu cabut.
 - [ ] **Step 5: Tangkapan** data acuan (Playwright) di 1440, 1280 (pop-up + halaman CRM), 390 px: pelanggan Pesanan & SJ
   (Semua/Terbuka, halaman 2), Tagihan Semua, Rekening koran 12 bulan; pemasok Tagihan berbarang, Kontrabon + faktur,
   Penerimaan; peran gudang (SJ tanpa harga) dan keuangan (pagar lokasi GRN). Catat waktu muat rekening koran 12 bulan di PT
