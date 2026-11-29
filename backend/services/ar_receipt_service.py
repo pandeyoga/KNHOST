@@ -607,6 +607,10 @@ async def pagar_lapor_bayar(actor: Any, order_ids: List[Any]) -> None:
     ids = list(dict.fromkeys(i for i in (id_pesanan(x) for x in order_ids or []) if i))
     if not ids:
         return
+    # G2-A T4 (10-DP-06, M4) — pesanan yang sedang diajukan batal/tutup sisa tidak menerima uang biasa: berlaku untuk
+    # SEMUA pelaku, jadi diperiksa sebelum pengecualian pemutus lapor bayar.
+    from services import so_cancel_service as _scs
+    await _scs.pagar_uang(ids)
     from dependencies import has_permission
     if await has_permission(actor if isinstance(actor, dict) else {}, "payment_report", "decide"):
         return
@@ -624,15 +628,20 @@ async def _pagar_lapor_bayar(payload: Dict[str, Any], actor: Dict[str, Any], *, 
     kwitansi dikecualikan HANYA bila seluruh dananya uang TUNAI baru (cara bayar tunai daftar induk,
     `payment_method_service.is_cash`, tanpa deposit dipakai) — tunai diatur `pembayaran.sales_terima_tunai`. Keputusan
     selisih "alokasikan" memakai titipan pelanggan, jadi selalu dinilai."""
+    # G2-A T4 (10-DP-06, M4) — pesanan tujuan (alokasi eksplisit / rencana FIFO + keputusan selisih) yang sedang
+    # diajukan batal/tutup sisa → 409 untuk SEMUA pelaku, termasuk tunai baru dan kwitansi dari mutasi.
+    rencana = await _rencana_pesanan(customer_id, entity_id, payload.get("allocations") or [], total_funds)
+    tujuan = _tujuan_keputusan_alokasi(payload)
+    from services import so_cancel_service as _scs
+    await _scs.pagar_uang(rencana + tujuan)
     # F1 — pelaku sistem mutasi bank (kwitansi bersumber mutasi, uangnya sudah terbukti masuk rekening) dikecualikan.
     from services.bank_auto_receipt_service import SUMBER as _SUMBER_MUTASI
     if payload.get("source") == _SUMBER_MUTASI and (actor or {}).get("sistem") == _SUMBER_MUTASI:
         return
     from services import payment_method_service as _pms
     tunai_baru = amount > EPS and use_deposit_amount <= EPS and await _pms.is_cash(entity_id, method)
-    ids: List[str] = [] if tunai_baru else await _rencana_pesanan(
-        customer_id, entity_id, payload.get("allocations") or [], total_funds)
-    await pagar_lapor_bayar(actor, ids + _tujuan_keputusan_alokasi(payload))
+    ids: List[str] = [] if tunai_baru else rencana
+    await pagar_lapor_bayar(actor, ids + tujuan)
 
 
 async def buka_tahan_bayar(order_ids: List[str], actor: Dict[str, Any], why: str) -> List[str]:

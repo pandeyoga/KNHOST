@@ -123,6 +123,35 @@ async def assert_not_pending(order_id: str) -> None:
         raise HTTPException(status_code=409, detail=MESSAGE_HELD)
 
 
+#: G2-A T4 (10-DP-06, keputusan pemilik M4) — uang tidak diterima biasa untuk pesanan yang sedang diajukan batal/tutup sisa.
+PESAN_UANG_DITAHAN = ("Pesanan {nomor} sedang diajukan {aksi} — uang belum bisa dicatat ke pesanan ini sampai "
+                      "permintaannya diputus. Pilih pesanan tujuan lain, atau tunggu keputusannya lalu catat ulang.")
+#: Keadaan sementara (PK-12): jawaban 409 ini tidak disimpan penyimpan idempotensi — kirim ulang sesudah diputus berjalan.
+HEADER_ULANG = {"X-Idempotency-Retry": "true"}
+
+
+def kalimat_uang_ditahan(order: Dict[str, Any]) -> str:
+    """Kalimat penolakan uang untuk pesanan yang sedang diajukan batal/tutup sisa (dipakai pagar uang dan kartu F1)."""
+    req = (order or {}).get("cancel_request") or {}
+    return PESAN_UANG_DITAHAN.format(nomor=(order or {}).get("number") or (order or {}).get("id") or "",
+                                     aksi=ACTION_LABEL.get(req.get("action") or "cancel", "pembatalan"))
+
+
+async def pagar_uang(order_ids: List[Any]) -> None:
+    """G2-A T4 (10-DP-06, M4) — SATU pagar uang ke pesanan: alokasi uang/titipan/saldo ke pesanan yang permintaan
+    batal/tutup sisanya masih menunggu → 409 berkalimat (keadaan sementara, `HEADER_ULANG`), untuk SEMUA pelaku (Finance,
+    tunai baru, kwitansi dari mutasi). Dipanggil `ar_receipt_service.pagar_lapor_bayar` / `_pagar_lapor_bayar`. Eksekusi
+    batal/tutup sisa sendiri (uang muka → titipan) tidak lewat sini. Tanpa tulisan."""
+    from services.ar_allocation_service import id_pesanan
+    ids = list(dict.fromkeys(i for i in (id_pesanan(x) for x in order_ids or []) if i))
+    if not ids:
+        return
+    o = await db.sales_orders.find_one({"id": {"$in": ids}, "cancel_request.status": "pending"},
+                                       {"_id": 0, "id": 1, "number": 1, "cancel_request": 1})
+    if o:
+        raise HTTPException(status_code=409, detail=kalimat_uang_ditahan(o), headers=dict(HEADER_ULANG))
+
+
 async def held_orders(order_ids: List[str]) -> set:
     """Id pesanan (dari `order_ids`) yang punya permintaan menunggu — SATU kueri untuk seluruh halaman daftar."""
     ids = [i for i in dict.fromkeys(order_ids) if i]

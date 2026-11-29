@@ -71,6 +71,8 @@ PESAN_SUDAH_BERKWITANSI = "Laporan ini sudah punya kwitansi {nomor} — tidak bi
 PESAN_KEMBAR = ("Kwitansi tidak jadi dibuat karena bentrok dengan data yang sudah ada. Muat ulang laporan ini lalu coba "
                 "lagi; bila berulang, minta admin memeriksanya.")
 PESAN_PESANAN_MATI = "Pesanan sudah batal/kedaluwarsa — tolak laporan ini"
+PESAN_DIAJUKAN_BATAL = ("Pesanan {nomor} sedang diajukan batal/tutup sisa — laporan bayar ini belum bisa diterima. "
+                        "Tunggu keputusan permintaan itu dulu, lalu putuskan laporan ini.")
 PESAN_ALASAN = "Alasan tolak wajib diisi (min. {n} huruf)."
 PESAN_DIPROSES = "Laporan ini sedang diproses Finance lain. Tunggu sebentar lalu muat ulang."
 PESAN_SUDAH = {DITERIMA: "Laporan ini sudah diterima.", DITOLAK: "Laporan ini sudah ditolak."}
@@ -449,6 +451,11 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
         raise HTTPException(status_code=409, detail=PESAN_TANPA_BUKTI, headers=dict(HEADER_ULANG))
     if order.get("status") in DEAD_STATUSES:
         raise HTTPException(status_code=409, detail=PESAN_PESANAN_MATI)
+    if (order.get("cancel_request") or {}).get("status") == "pending":
+        # G2-A T4 (10-DP-06, M4) — uang tidak diterima biasa selama pesanan diajukan batal/tutup sisa; laporan tetap
+        # `menunggu` (sebelum klaim, tanpa tulisan) dan bisa diterima/ditolak sesudah permintaannya diputus.
+        raise HTTPException(status_code=409, detail=PESAN_DIAJUKAN_BATAL.format(nomor=order.get("number") or ""),
+                            headers=dict(HEADER_ULANG))
     if not await _kwitansi_laporan(report["id"]):   # pemulihan (kwitansi sudah ada) sudah tercatat di sisa tagihan
         _periksa_sisa(order, float(report.get("amount") or 0))   # R10-b — sebelum klaim, tanpa tulisan
     rep, token = await _klaim(report["id"], actor)

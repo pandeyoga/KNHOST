@@ -111,7 +111,7 @@ KODE_GALAT = "galat"
 #: `galat` (pelaksana).
 KODE_KARTU = ("pt_tidak_jelas", "kode_ganda", "pesanan_mati", "sudah_lunas", "nominal_beda", "rekening_beda",
               "rekening_tolak_cara", "periode_tutup", "laporan_beda", "laporan_diproses", "laporan_dan_kwitansi",
-              "selisih_perlu_putusan", "otomatis_mati", "kemungkinan_ganda", KODE_GALAT)
+              "selisih_perlu_putusan", "otomatis_mati", "kemungkinan_ganda", "diajukan_batal", KODE_GALAT)
 #: Kode alasan keputusan cocok sempurna (jalur A/B/C).
 KODE_COCOK = "cocok"
 #: "Cocok sempurna" — selisih nominal di bawah Rp 1 (transfer selalu rupiah bulat; tagihan DP bisa berpecahan).
@@ -377,6 +377,10 @@ async def nilai_baris(line: Dict[str, Any]) -> Dict[str, Any]:
         from services.pdf_engine import status_label
         return _kartu("pesanan_mati", f"Pesanan {nomor} berstatus {status_label(order['status']) or order['status']} "
                                       f"— tidak menerima pembayaran", order=order)
+    if (order.get("cancel_request") or {}).get("status") == "pending":
+        # G2-A T4 (10-DP-06, M4) — uang tidak diterima biasa selama pesanan diajukan batal/tutup sisa: kartu Finance
+        from services.so_cancel_service import kalimat_uang_ditahan
+        return _kartu("diajukan_batal", kalimat_uang_ditahan(order), order=order)
     amount = round(float(line.get("amount") or 0), 2)
     sisa = prs.sisa_tagihan(order)
     customer_id = hit.get("customer_id") or order.get("customer_id") or ""
