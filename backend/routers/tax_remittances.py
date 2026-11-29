@@ -162,8 +162,9 @@ async def post_setor_pajak(request: Request, sid: str) -> Dict[str, Any]:
 
 @router.post(f"{BASE}/{{sid}}/void")
 async def void_setor_pajak(request: Request, sid: str, body: AlasanInput) -> Dict[str, Any]:
-    """Batal (alasan ≥ 5 huruf): draf tanpa jurnal; diposting = kas setoran dibatalkan dan jurnalnya dibalik bertanggal
-    setor (P7). Kas yang sudah dicocokkan dengan mutasi bank menahan batal (409)."""
+    """Batal (alasan ≥ `payment.alasan_min_huruf` huruf, bawaan 5): draf tanpa jurnal; diposting = kas setoran
+    dibatalkan dan jurnalnya dibalik bertanggal setor (P7). Kas yang sudah dicocokkan dengan mutasi bank menahan batal
+    (409)."""
     actor = await require_permission(request, "tax_remittance", "void")
     await _dokumen(request, sid)
     try:
