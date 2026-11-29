@@ -1542,6 +1542,10 @@
    "pembayaran-pelanggan",
    "kwitansi"
   ],
+  "payment.alasan_min_huruf": [
+   "pembayaran-pelanggan",
+   "kwitansi"
+  ],
   "payment.penalty_mode": [
    "pembayaran-pelanggan",
    "denda"

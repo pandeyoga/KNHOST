@@ -102,3 +102,45 @@ async def test_G1A_T6c_uang_muka_cocok_menyebut_tanggal_penilaian(db):
     c = await ceklis.build("month", hari_ini[:7], eid)
     it = next(x for x in c["items"] if x["key"] == "uang_muka_cocok")
     assert "(keadaan hari ini)" in it["detail"] and "bukan per akhir periode" not in it["detail"], it["detail"]
+
+
+# ═══ T6d — 10-CC-03 ══════════════════════════════════════════════════════════════════════════════════════════════
+K_ALASAN = "payment.alasan_min_huruf"
+
+
+async def _setoran_diajukan(db, dep_id: str, ent: str = "ent_ksc") -> None:
+    """FIXTURE: setoran titipan `diajukan` (tanpa alokasi — tolak tidak mengubah titipan)."""
+    await db.cash_deposits.insert_one({"id": dep_id, "number": f"STT-{dep_id[-4:]}", "entity_id": ent,
+                                       "holder_user_id": "usr_g1a6d_sales", "holder_name": "Sales G1A6d",
+                                       "amount": 100_000.0, "allocations": [], "status": "diajukan",
+                                       "created_at": now_iso(), "updated_at": now_iso()})
+
+
+async def test_G1A_T6d_alasan_minimal_satu_pengaturan(db):
+    """Bawaan 5 huruf (K-14) — dulu titipan/setoran 3 huruf. PT diatur 3 → 4 huruf lolos; PT lain tetap 5."""
+    from fastapi import HTTPException
+    import config_registry
+    from services import cash_holding_service as cth
+    from services import config_resolver as resolver
+    from services import payment_report_service as prs
+    e = config_registry.require(K_ALASAN)
+    assert (e["type"], e["default"], e["unit"], tuple(e["permission"])) == ("int", 5, "huruf", ("cash", "configure"))
+    fin = {"id": "usr_g1a6d_fin", "name": "Fina G1A6d", "role": "finance"}
+    await _setoran_diajukan(db, "cdp_g1a6d_1")
+    with pytest.raises(HTTPException) as ei:
+        await cth.tolak_setoran("cdp_g1a6d_1", fin, "abcd")          # 4 huruf: dulu lolos (≥ 3)
+    assert (ei.value.status_code, ei.value.detail) == (400, "Isi alasannya (paling sedikit 5 huruf)."), ei.value.detail
+    with pytest.raises(HTTPException) as ei:
+        await prs.tolak({"id": "rep_g1a6d", "entity_id": "ent_ksc"}, {"id": "so_g1a6d"}, "abcd", fin)
+    assert (ei.value.status_code, ei.value.detail) == (400, "Alasan tolak wajib diisi (min. 5 huruf)."), ei.value.detail
+    await resolver.set_value(K_ALASAN, 3, scope_type="entity", scope_id="ent_ksc", actor="uji", reason="uji G1A T6d")
+    try:
+        d = await cth.tolak_setoran("cdp_g1a6d_1", fin, "abcd")
+        assert d["status"] == "ditolak", d
+        await _setoran_diajukan(db, "cdp_g1a6d_2", ent="ent_kanda")   # PT lain tetap 5
+        with pytest.raises(HTTPException) as ei:
+            await cth.tolak_setoran("cdp_g1a6d_2", fin, "abcd")
+        assert ei.value.detail == "Isi alasannya (paling sedikit 5 huruf)."
+    finally:
+        await resolver.set_value(K_ALASAN, 5, scope_type="entity", scope_id="ent_ksc", actor="uji",
+                                 reason="uji G1A T6d pulih")

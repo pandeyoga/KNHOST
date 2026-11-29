@@ -193,6 +193,19 @@ E("pembayaran.titipan_tenggat_setor_hari", group="uang-masuk", section="kwitansi
   consumers=("services/cash_holding_service.py:tenggat_hari",), risk="low",
   related=("pembayaran.sales_terima_tunai",))
 
+# G1-A (10-CC-03) — satu panjang minimum alasan tolak/batal di jalur uang masuk (dulu 3 huruf di titipan/setoran, 5 di
+# Lapor Bayar dan kwitansi mutasi). Bawaan 5 = keputusan K-14 ("alasan minimum seragam 5 huruf"); titipan/setoran
+# berubah dari 3 ke 5. Diubah pemegang `cash.configure` seperti kunci PM-T3/PM-T4.
+E("payment.alasan_min_huruf", group="uang-masuk", section="kwitansi", type="int", default=5, min=1, max=200, step=1,
+  unit="huruf", scopes=G, permission=("cash", "configure"),
+  label="Panjang minimum alasan tolak/batal uang masuk",
+  help="Berlaku untuk menolak atau membatalkan setoran titipan sales, menolak laporan bayar, dan membatalkan kwitansi "
+       "dari mutasi bank.",
+  impact="Alasan yang lebih pendek ditolak di ketiga tempat itu.",
+  example="5 → alasan \"salah\" (5 huruf) diterima, \"no\" ditolak",
+  consumers=("services/cash_holding_service.py:_alasan", "services/payment_report_service.py:tolak",
+             "services/bank_auto_receipt_service.py:batal_kwitansi_mutasi"), risk="low")
+
 # ── Denda keterlambatan sebagai DOKUMEN ────────────────────────────────────
 E("payment.penalty_mode", group="pembayaran-pelanggan", section="denda", type="enum", default="draft",
   options=({"value": "off", "label": "Mati (tidak ada denda)"},

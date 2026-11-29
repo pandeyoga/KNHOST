@@ -42,8 +42,9 @@ PMT4_PEMBAYARAN_PELANGGAN = 3
 #: CR-T3 — sembilan kunci gerbang kredit di "Pembayaran pelanggan" (id lama `uang-masuk`): delapan `ar.*` di "Peringatan
 #: & blokir kredit", `finance.tahan_kirim_tunai` di "Syarat bayar".
 CRT3_PEMBAYARAN_PELANGGAN = 9
-#: G1-A (10-CC-01) — `finance.tunai_belum_disetor_dihitung` di "Pembayaran pelanggan" › Syarat bayar.
-G1A_PEMBAYARAN_PELANGGAN = 1
+#: G1-A — `finance.tunai_belum_disetor_dihitung` (10-CC-01, Syarat bayar) dan `payment.alasan_min_huruf` (10-CC-03,
+#: Kwitansi pelanggan) di "Pembayaran pelanggan".
+G1A_PEMBAYARAN_PELANGGAN = 2
 #: Editor KF-T4 (tabel "Editor baru") memberi PILIHAN pada daftar yang dulu tanpa pilihan: urutan alokasi dan sumbu
 #: varian. Nilai pilihan kunci lain tidak boleh berubah.
 PILIHAN_BARU = {"allocation.priority_order", "rnd.variant_axes_default", "rnd.variant_axes_optional"}

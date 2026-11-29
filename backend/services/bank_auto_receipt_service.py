@@ -919,8 +919,8 @@ PESAN_TAUTAN_BATAL_GAGAL = ("Mutasi gagal ditautkan ke kwitansi {nomor}: {galat}
                             "kwitansinya.")
 #: Alasan sistem pembatalan kwitansi yang mutasinya gagal ditautkan (keputusan builder Tugas 4, Step 3).
 ALASAN_TAUTAN_GAGAL = "tautan mutasi gagal"
-ALASAN_BATAL_MIN = 5
-PESAN_ALASAN_BATAL = f"Alasan pembatalan wajib diisi (min. {ALASAN_BATAL_MIN} huruf)."
+ALASAN_BATAL_MIN = 5   # bawaan registri `payment.alasan_min_huruf` (G1-A, 10-CC-03); nilai berlaku dibaca saat batal
+PESAN_ALASAN_BATAL = "Alasan pembatalan wajib diisi (min. {n} huruf)."
 PESAN_TANPA_KWITANSI = "Mutasi ini tidak tertaut ke kwitansi pelanggan — tidak ada yang dibatalkan."
 PESAN_TAUTAN_LAIN = ("Mutasi ini juga tertaut ke transaksi lain — lepaskan di Rekonsiliasi Bank, lalu batalkan "
                      "kwitansinya seperti biasa.")
@@ -1222,10 +1222,12 @@ async def batal_kwitansi_mutasi(line_id: str, reason: str, actor: Dict[str, Any]
     → `{order_released, peringatan, receipt, line, order_ids}`."""
     from services import ar_receipt_service as ars
     from services.pdf_engine import status_label
-    alasan = str(reason or "").strip()
-    if len(alasan) < ALASAN_BATAL_MIN:
-        raise HTTPException(status_code=400, detail=PESAN_ALASAN_BATAL)
+    from services.nilai_pengaturan import nilai
     line = await _baris_berpagar(line_id, entity_ids)
+    n = int(await nilai("payment.alasan_min_huruf", line.get("entity_id") or ""))   # G1-A (10-CC-03)
+    alasan = str(reason or "").strip()
+    if len(alasan) < n:
+        raise HTTPException(status_code=400, detail=PESAN_ALASAN_BATAL.format(n=n))
     if line.get("status") != "matched":
         raise _galat_409(PESAN_TANPA_KWITANSI)
     txn_ids = [a.get("txn_id") for a in line.get("allocations") or [] if a.get("txn_id")]

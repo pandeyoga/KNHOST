@@ -60,7 +60,7 @@ DITOLAK = "ditolak"
 #: boleh diambil alih oleh Terima berikutnya. Sama dengan `bank_recon_service.MATCH_LOCK_STALE_MINUTES` (PK-21). Proses
 #: yang masih hidup tetapi macet lebih lama BISA disalip; kwitansi keduanya ditolak indeks unik `uq_payment_report`.
 KLAIM_BASI_MENIT = 10
-ALASAN_MIN = 5
+ALASAN_MIN = 5   # bawaan registri `payment.alasan_min_huruf` (G1-A, 10-CC-03); nilai berlaku dibaca di `tolak`
 
 PESAN_TANPA_BUKTI = "Lampirkan bukti bayar dulu"
 PESAN_LEBIH_SISA = ("Nominal melebihi sisa tagihan pesanan ({sisa}). Kelebihan bayar dicatat Finance lewat kwitansi + "
@@ -71,7 +71,7 @@ PESAN_SUDAH_BERKWITANSI = "Laporan ini sudah punya kwitansi {nomor} — tidak bi
 PESAN_KEMBAR = ("Kwitansi tidak jadi dibuat karena bentrok dengan data yang sudah ada. Muat ulang laporan ini lalu coba "
                 "lagi; bila berulang, minta admin memeriksanya.")
 PESAN_PESANAN_MATI = "Pesanan sudah batal/kedaluwarsa — tolak laporan ini"
-PESAN_ALASAN = f"Alasan tolak wajib diisi (min. {ALASAN_MIN} huruf)."
+PESAN_ALASAN = "Alasan tolak wajib diisi (min. {n} huruf)."
 PESAN_DIPROSES = "Laporan ini sedang diproses Finance lain. Tunggu sebentar lalu muat ulang."
 PESAN_SUDAH = {DITERIMA: "Laporan ini sudah diterima.", DITOLAK: "Laporan ini sudah ditolak."}
 PESAN_SETENGAH = ("Kwitansi {nomor} dari laporan ini belum tuntas. Tunggu sebentar lalu muat ulang; bila beberapa menit "
@@ -630,9 +630,11 @@ async def tolak(report: Dict[str, Any], order: Dict[str, Any], reason: str, acto
     belum berkwitansi: CAS pada klaim basi yang SAMA (`claim.at` < batas — Terima yang baru saja mengambil alih memperbarui
     `claim.at`, jadi tolak kalah dan menjawab "sedang diproses"); klaim dicabut, riwayat mencatat klaim yang diambil alih.
     `memproses` baru (pekerja hidup) tetap 409 sementara."""
+    from services.nilai_pengaturan import nilai
+    n = int(await nilai("payment.alasan_min_huruf", report.get("entity_id") or ""))   # G1-A (10-CC-03)
     alasan = str(reason or "").strip()
-    if len(alasan) < ALASAN_MIN:
-        raise HTTPException(status_code=400, detail=PESAN_ALASAN)
+    if len(alasan) < n:
+        raise HTTPException(status_code=400, detail=PESAN_ALASAN.format(n=n))
     alasan = alasan[:500]
     kw = await _kwitansi_laporan(report["id"])
     if kw:   # Minor-1 — uang laporan ini sudah dibukukan: tolak tidak boleh membuka jalan ke kwitansi kedua

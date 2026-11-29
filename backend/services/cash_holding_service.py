@@ -53,10 +53,9 @@ PESAN_BATAL_DISETOR = "Titipan kwitansi ini sudah disetor. Batalkan penerimaan s
 PESAN_BATAL_DIAJUKAN = "Titipan kwitansi ini sedang diajukan dalam setoran {nomor}. Tolak atau batalkan setorannya dulu."
 PESAN_TANPA_PT = "Pilih satu PT dulu — setoran titipan dicatat per PT."
 PESAN_REKENING = "Pilih rekening tujuan setoran."
-PESAN_ALASAN = "Isi alasannya (paling sedikit 3 huruf)."
+PESAN_ALASAN = "Isi alasannya (paling sedikit {n} huruf)."   # G1-A (10-CC-03) — n = `payment.alasan_min_huruf`
 PESAN_BUKAN_PENYETOR = "Setoran hanya bisa dibatalkan oleh penyetornya sendiri."
 PESAN_TITIPAN_BERUBAH = "Titipan {nomor} sudah berubah (dibatalkan atau disetor lewat setoran lain). Tolak setoran ini lalu ajukan ulang."
-ALASAN_MIN = 3
 
 
 def holding_id_for(receipt_id: str) -> str:
@@ -472,10 +471,13 @@ async def tandai_jurnal_kas(kas: Dict[str, Any]) -> None:
             "updated_at": now_iso()}})
 
 
-def _alasan(reason: str) -> str:
+async def _alasan(reason: str, entity_id: str = "") -> str:
+    """Alasan tolak/batal setoran: paling sedikit `payment.alasan_min_huruf` huruf (PT setoran; bawaan 5, K-14)."""
+    from services.nilai_pengaturan import nilai
+    n = int(await nilai("payment.alasan_min_huruf", entity_id or ""))
     teks = str(reason or "").strip()
-    if len(teks) < ALASAN_MIN:
-        raise HTTPException(status_code=400, detail=PESAN_ALASAN)
+    if len(teks) < n:
+        raise HTTPException(status_code=400, detail=PESAN_ALASAN.format(n=n))
     return teks[:500]
 
 
@@ -496,7 +498,7 @@ async def tolak_setoran(dep_id: str, actor: Dict[str, Any], reason: str) -> Dict
     d = await _setoran(dep_id)
     if d.get("status") != DIAJUKAN:
         raise HTTPException(status_code=409, detail=PESAN_DIPUTUS)
-    return await _putus(dep_id, actor, DITOLAK, _alasan(reason))
+    return await _putus(dep_id, actor, DITOLAK, await _alasan(reason, d.get("entity_id") or ""))
 
 
 async def batalkan_setoran(dep_id: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
@@ -505,7 +507,7 @@ async def batalkan_setoran(dep_id: str, actor: Dict[str, Any], reason: str) -> D
         raise HTTPException(status_code=403, detail=PESAN_BUKAN_PENYETOR)
     if d.get("status") != DIAJUKAN:
         raise HTTPException(status_code=409, detail=PESAN_DIPUTUS)
-    return await _putus(dep_id, actor, DIBATALKAN, _alasan(reason))
+    return await _putus(dep_id, actor, DIBATALKAN, await _alasan(reason, d.get("entity_id") or ""))
 
 
 # ── Daftar & ringkasan ──────────────────────────────────────────────────────────────────────────────────────────────
