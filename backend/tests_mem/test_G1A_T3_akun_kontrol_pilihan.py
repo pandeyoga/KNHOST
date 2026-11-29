@@ -84,6 +84,19 @@ async def test_G1A_T3_U2b_lawan_bawaan_dipetakan_ke_akun_kontrol_ditolak(db, pt)
 
 
 # ── U3–U4 — aset tetap dibeli secara hutang ─────────────────────────────────────────────────────────────────────────
+async def test_G1A_T3_U3a_usulan_bawaan_sumber_hutang_bukan_akun_kontrol(pt):
+    """Perbaikan putaran 1 — usulan bawaan registri `aset.sumber_hutang` dulu 2-1100 (akun kontrol, pasti ditolak). Kini
+    kosong (H4: akunnya tidak ditebak); pilihan "Dibeli secara hutang" mati sampai dipetakan, dengan alasan baku."""
+    from services import fixed_asset_service as fa
+    from services import gl_mapping_registry as reg
+    from services import gl_mapping_service as glm
+    e = reg.require("aset.sumber_hutang")
+    assert (e["default"], e["allowed_types"]) == ("", ["liability"]), e
+    assert e["default"] not in await glm.control_accounts(pt)
+    pilih = {x["value"]: x for x in await fa.funding_options(pt)}
+    assert (pilih["hutang"]["available"], pilih["hutang"]["reason"]) == (False, fa.FUNDING_NOT_MAPPED), pilih
+
+
 async def test_G1A_T3_U3_sumber_hutang_ke_akun_kontrol_mati(pt):
     from services import fixed_asset_service as fa
     from services import gl_mapping_service as glm

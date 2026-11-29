@@ -205,9 +205,11 @@ ENTRIES: List[Dict[str, Any]] = [
     # `pembelian.hutang` / `persediaan.saldo_awal`, jadi dipanggil eksplisit) dan `required=False`: pilihan sumber dana
     # di form aset baru HIDUP sesudah pemetaan ini DISIMPAN orang (PT atau global) — bawaan registri hanya usulan
     # (titik henti H4: akunnya keputusan pemilik).
-    _e("aset.sumber_hutang", "2-1100", "Lawan perolehan aset yang dibeli secara hutang",
-       "aset tetap dibeli secara hutang (pilihan di form aset aktif sesudah pemetaan ini disimpan)",
-       ("Aset tetap", "Hutang"), ["Aset tetap"], remap=False, required=False),
+    # G1-A (09-CC-02, M22, perbaikan putaran 1) — usulan bawaan dulu 2-1100 Hutang Usaha, akun kontrol yang kini pasti
+    # ditolak (`fixed_asset_service.FUNDING_CONTROL`). Bawaan kosong: akunnya keputusan pemilik (H4), tidak ditebak.
+    _e("aset.sumber_hutang", "", "Lawan perolehan aset yang dibeli secara hutang",
+       "aset tetap dibeli secara hutang (pilihan di form aset aktif sesudah pemetaan ini disimpan; bukan akun kontrol)",
+       ("Aset tetap", "Hutang"), ["Aset tetap"], remap=False, types=["liability"], required=False),
     _e("aset.sumber_saldo_awal", "3-2900", "Lawan aset lama yang dicatat sebagai saldo awal",
        "aset lama dicatat sebagai saldo awal (pilihan di form aset aktif sesudah pemetaan ini disimpan)",
        ("Aset tetap", "Ekuitas saldo awal"), ["Aset tetap"], remap=False, required=False),
