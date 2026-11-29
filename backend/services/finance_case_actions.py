@@ -584,10 +584,18 @@ async def _cek_uang_muka_supplier(case, p):
 async def _cek_terima_refund_supplier(case, p):
     amount = _nominal(p)
     sup = await _supplier(case, p)
+    ent = case.get("entity_id") or ""
+    # G1-A (09-CC-01, keputusan B7) — sisa uang muka pemasok itu DI PT KASUS (buku pembantu per PT, dikurangi niat
+    # pengembalian kasus lain yang tertunda), bukan `advance_balance` gabungan semua PT: PT B tidak bisa membukukan
+    # pengembalian atas uang muka PT A (akun uang muka PT B minus, PT A lebih).
+    from services import supplier_advance_service as _sas
+    sisa = await _sas.sisa_pemasok(ent, sup["id"], kecuali_kasus=case.get("id") or "")
+    if amount > sisa + EPS:
+        raise CaseActionError(await _sas.pesan_lebih_sisa(ent, sup, amount, sisa))
+    # Penjaga lama tetap: pengurang `advance_balance` di langkah EFEK bersyarat saldo gabungan cukup.
     adv = _amt(sup.get("advance_balance"))
     if amount > adv + EPS:
         raise CaseActionError(f"Pengembalian {_rp(amount)} melebihi saldo uang muka supplier {_rp(adv)}")
-    ent = case.get("entity_id") or ""
     rek = await _rekening(ent, p.get("account_id", ""), p.get("cash_type") or "kas_besar")
     plan = _rencana([ent])
     plan["cash"] = [{"entity_id": ent, "direction": "in", "amount": amount, "account_id": rek["account_id"]}]
