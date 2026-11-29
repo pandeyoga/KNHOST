@@ -180,3 +180,36 @@ test("itemsPerubahan & sumberLabel", () => {
     { key: "kontrol.setujui_po.batas_nominal", value: 5000000, reason: "x", scope_type: "entity", scope_id: "ent_ksc" }]);
   expect(sumberLabel("default", false)).toBe("Bawaan");
 });
+
+// G2-C1 (keputusan pemilik M7 b dan O0-1) — bagian "Memutuskan dokumen sendiri": wewenang dari IZIN, bukan nama peran.
+test("G2-C1: bagian memutuskan dokumen sendiri — izin berlaku, satu-satunya pemegang izin, aksi selalu dua orang", async () => {
+  mockGet.mockResolvedValue({ data: DATA({ satu_pemegang_boleh_sendiri: true, admin_tetap_dua_orang: ["setujui_po"] }) });
+  mockPut.mockResolvedValue({ data: {} });
+  await mount();
+  const bagian = q("dual-admin");
+  expect(bagian.querySelector("h4").textContent).toBe("Memutuskan dokumen sendiri");
+  expect(bagian.textContent).not.toContain("Pengecualian Admin");
+  expect(bagian.textContent).toContain("Izin memutuskan dokumen sendiri berlaku");
+  expect(bagian.textContent).toContain("Satu-satunya pemegang izin di PT boleh memutus");
+  expect(bagian.textContent).toContain("Aksi yang selalu dua orang");
+  expect(bagian.textContent).not.toMatch(/walau Admin|Admin boleh/);
+  expect(q("dual-single-holder").checked).toBe(true);
+  expect(q("dual-admin-keep-count").textContent).toBe("1 aksi");
+  await click(q("dual-single-holder"));
+  await click(q("dual-admin-self"));
+  expect(q("dual-admin-keep-count").textContent).toContain("tidak berlaku");   // kedua jalan mati
+  await click(q("dual-save"));
+  await type(q("dual-save-confirm-reason"), "Semua wajib orang kedua");
+  await click(q("dual-save-confirm-confirm"));
+  expect(mockPut.mock.calls[0][1].items).toEqual([
+    { key: "kontrol.admin_boleh_sendiri", value: false, reason: "Semua wajib orang kedua", scope_type: "entity", scope_id: "ent_ksc" },
+    { key: "kontrol.satu_pemegang_boleh_sendiri", value: false, reason: "Semua wajib orang kedua", scope_type: "entity", scope_id: "ent_ksc" },
+  ]);
+});
+
+test("G2-C1: itemsPerubahan mengirim sakelar satu-satunya pemegang izin hanya bila berubah", () => {
+  const d = DATA({ satu_pemegang_boleh_sendiri: true });
+  expect(itemsPerubahan(d, { rows: {}, satu_pemegang_boleh_sendiri: true }, "all", "x")).toEqual([]);
+  expect(itemsPerubahan(d, { rows: {}, satu_pemegang_boleh_sendiri: false }, "all", "x")).toEqual([
+    { key: "kontrol.satu_pemegang_boleh_sendiri", value: false, reason: "x", scope_type: "global", scope_id: "" }]);
+});

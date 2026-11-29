@@ -11,6 +11,12 @@
  * Pola UI 16 Nov (`docs/blueprint/04_POLA_UI.md` §2.D, pemilik M43): daftar padat, SATU baris per aksi — nama (?) ·
  * jumlah orang ▾ · batas nominal (hanya bila berlaku: aksi bernominal yang "Cukup satu orang") · sumber. Tanpa baris
  * gema "Rp 0" di bawah isian; paragraf pengantar pindah ke ikon ?; satu tombol Simpan di bilah simpan bawah.
+ *
+ * G2-C1 (keputusan pemilik M7 b dan O0-1) — bagian "Memutuskan dokumen sendiri" (dulu "Pengecualian Admin"): siapa yang
+ * boleh memutus dokumennya sendiri ditentukan IZIN "Memutuskan Dokumen Sendiri" per aksi (Peran & Hak Akses; bawaan
+ * Admin) dan aturan satu-satunya pemegang izin di PT, bukan nama peran. Tiga baris: izin berlaku
+ * (`kontrol.admin_boleh_sendiri`), satu-satunya pemegang izin (`kontrol.satu_pemegang_boleh_sendiri`), daftar aksi yang
+ * selalu dua orang (`kontrol.admin_tetap_dua_orang`).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Building2, ChevronDown, ChevronRight, Eye, Save, Users } from "lucide-react";
@@ -66,6 +72,10 @@ export function itemsPerubahan(data, draft, layer, reason) {
   if (draft.admin_boleh_sendiri !== undefined && draft.admin_boleh_sendiri !== data?.admin_boleh_sendiri) {
     push("kontrol.admin_boleh_sendiri", draft.admin_boleh_sendiri);
   }
+  if (draft.satu_pemegang_boleh_sendiri !== undefined
+    && draft.satu_pemegang_boleh_sendiri !== !!data?.satu_pemegang_boleh_sendiri) {
+    push("kontrol.satu_pemegang_boleh_sendiri", draft.satu_pemegang_boleh_sendiri);
+  }
   if (draft.admin_tetap_dua_orang !== undefined) {
     const a = [...draft.admin_tetap_dua_orang].sort().join("|");
     if (a !== [...(data?.admin_tetap_dua_orang || [])].sort().join("|")) {
@@ -117,6 +127,7 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
     setDraft((d) => ({ ...d, rows: { ...d.rows, [aksi]: { ...(d.rows[aksi] || {}), ...patch } } }));
   };
   const adminBoleh = draft.admin_boleh_sendiri ?? data?.admin_boleh_sendiri;
+  const satuPemegang = draft.satu_pemegang_boleh_sendiri ?? !!data?.satu_pemegang_boleh_sendiri;
   const adminTetap = draft.admin_tetap_dua_orang ?? data?.admin_tetap_dua_orang ?? [];
   const perubahan = itemsPerubahan(data, draft, layer, "");
 
@@ -250,32 +261,51 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
           })}
 
           <section className="cfg-section" data-testid="dual-admin">
-            <h4 className="cfg-section-title">Pengecualian Admin</h4>
+            <h4 className="cfg-section-title">Memutuskan dokumen sendiri</h4>
             <div className="cfg-rows">
               <div className="cfg-row">
                 <span className="cfg-row-name">
-                  <label className="cfg-row-title" htmlFor="dual-admin-self">Admin boleh memutuskan dokumennya sendiri</label>
-                  <HelpTip text="Bila dicentang, Admin tidak terkena aturan dua orang; tiap kejadian dicatat di jejak persetujuan."
-                    testId="dual-admin-self-help" label="Tentang pengecualian Admin" />
+                  <label className="cfg-row-title" htmlFor="dual-admin-self">Izin memutuskan dokumen sendiri berlaku</label>
+                  <HelpTip text={"Bila dicentang, peran yang diberi izin \u201cMemutuskan Dokumen Sendiri\u201d untuk suatu aksi "
+                    + "(bawaan peran Admin; diatur di Peran & Hak Akses) boleh memutuskan dokumen yang ia ajukan sendiri. "
+                    + "Tiap kejadian dicatat di jejak persetujuan."}
+                    testId="dual-admin-self-help" label="Tentang izin memutuskan dokumen sendiri" />
                 </span>
                 <input type="checkbox" id="dual-admin-self" checked={!!adminBoleh} disabled={!canEdit || busy}
                   data-testid="dual-admin-self"
                   onChange={(e) => { setOk(""); setDraft((d) => ({ ...d, admin_boleh_sendiri: e.target.checked })); }} />
               </div>
+              <div className="cfg-row">
+                <span className="cfg-row-name">
+                  <label className="cfg-row-title" htmlFor="dual-single-holder">Satu-satunya pemegang izin di PT boleh memutus</label>
+                  <HelpTip text={"Bila dicentang, orang yang menjadi satu-satunya pemegang izin memutus suatu aksi di PT ini boleh "
+                    + "memutuskan dokumen yang ia ajukan sendiri. Bila ada dua orang atau lebih yang berizin, tetap orang "
+                    + "kedua yang memutuskan. Tiap kejadian dicatat di jejak persetujuan."}
+                    testId="dual-single-holder-help" label="Tentang satu-satunya pemegang izin" />
+                </span>
+                <input type="checkbox" id="dual-single-holder" checked={!!satuPemegang} disabled={!canEdit || busy}
+                  data-testid="dual-single-holder"
+                  onChange={(e) => {
+                    setOk("");
+                    setDraft((d) => ({ ...d, satu_pemegang_boleh_sendiri: e.target.checked }));
+                  }} />
+              </div>
               <div>
                 <div className="cfg-row">
                   <button type="button" className="cfg-card-toggle" aria-expanded={adminOpen}
-                    aria-label="Buka daftar aksi yang tetap dua orang walau Admin" data-testid="dual-admin-keep-toggle"
+                    aria-label="Buka daftar aksi yang selalu dua orang" data-testid="dual-admin-keep-toggle"
                     onClick={() => setAdminOpen((v) => !v)}>
                     {adminOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                   </button>
                   <span className="cfg-row-name">
-                    <span className="cfg-row-title">Tetap dua orang walau Admin</span>
-                    <HelpTip text="Admin pun tidak boleh memutuskan sendiri untuk aksi yang dicentang di daftar ini."
-                      testId="dual-admin-keep-help" label="Tentang daftar tetap dua orang" />
+                    <span className="cfg-row-title">Aksi yang selalu dua orang</span>
+                    <HelpTip text={"Untuk aksi yang dicentang, pengaju tidak pernah memutuskan dokumennya sendiri: izin memutuskan "
+                      + "dokumen sendiri dan aturan satu-satunya pemegang izin tidak berlaku."}
+                      testId="dual-admin-keep-help" label="Tentang daftar aksi yang selalu dua orang" />
                   </span>
                   <span className="cfg-row-val" data-testid="dual-admin-keep-count">
-                    {adminBoleh ? `${jumlahTetap} aksi` : "tidak berlaku — Admin ikut aturan dua orang"}
+                    {adminBoleh || satuPemegang ? `${jumlahTetap} aksi`
+                      : "tidak berlaku — semua aksi mengikuti aturan dua orang"}
                   </span>
                   <button type="button" className="btn-secondary btn-sm" onClick={() => setAdminOpen((v) => !v)}
                     data-testid="dual-admin-keep-open">{adminOpen ? "Tutup" : (canEdit ? "Ubah" : "Lihat")}</button>
