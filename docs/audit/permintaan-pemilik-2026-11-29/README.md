@@ -18,3 +18,4 @@ dan lembar Excel "TOKO YG KOMISI BEDA" — ditranskripsikan di `03_komisi_final.
 | `09_gap_kas_bank_hutang.md` | Analisis gap domain kas, bank & hutang (terimplementasi + rencana) vs prinsip & kebutuhan 29 Nov |
 | `10_gap_penjualan_piutang.md` | Analisis gap domain penjualan & piutang (terimplementasi + rencana) vs prinsip & kebutuhan 29 Nov |
 | `11_peta_dampak_komisi.md` | Peta dampak aturan komisi baru lintas fitur (co-sales, atribusi, pembayaran, retur/tukar, pembekuan, gaji, harga & tanggal berlaku) — 47 butir |
+| `12_gap_meja_izin_visibilitas.md` | Analisis gap meja, menu, alat izin, pratinjau, sapuan peran & titik visibilitas nominal (42 temuan) |
