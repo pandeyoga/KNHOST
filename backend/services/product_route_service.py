@@ -74,7 +74,50 @@ async def _makloon_stage(code: str, entity_id: str) -> Dict[str, Any]:
 
 
 async def validate(template: Dict[str, Any], body: Dict[str, Any], entity_id: str) -> List[Dict[str, Any]]:
-    """Aturan R1–R9 (unit MP-T1). Mengembalikan langkah yang sudah dinormalkan; galat → RouteError."""
+    """Aturan R1–R9 (unit MP-T1) + R11–R13 (G2-E). Mengembalikan langkah yang sudah dinormalkan; galat → RouteError."""
+    return (await validate_with_warnings(template, body, entity_id))[0]
+
+
+async def validate_with_warnings(template: Dict[str, Any], body: Dict[str, Any],
+                                 entity_id: str) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """G2-E (MK-3) — R1–R9 lalu rantai artikel R11–R13 (`article_chain_service.periksa_rute`) menurut pengaturan PT
+    `makloon.rantai_artikel`: `off` = seperti sebelum paket ini; `warn` = rute tersimpan + peringatan; `block` = ditolak.
+    R11 juga MELENGKAPI isian kosong di semua mode (hasil langkah n = bahan langkah n+1 dan sebaliknya), supaya rute
+    tersimpan dan rencana SPK (`plan_makloon`) membaca rantai yang sama."""
+    from services import article_chain_service as chain
+    steps = await _validate_steps(template, body, entity_id)
+    mode = await chain.mode(entity_id)
+    if mode == "off":
+        return steps, []
+    msgs = [t["message"] for t in await chain.periksa_rute(template, _txt(body.get("product_id"), 80), steps)]
+    if msgs and mode == "block":
+        raise RouteError(chain.ringkas(msgs))
+    return steps, msgs
+
+
+def _sambung(steps: List[Dict[str, Any]]) -> None:
+    """G2-E R11 (melengkapi) — bahan langkah makloon n+1 yang kosong = hasil langkah n; hasil langkah makloon n yang kosong
+    = bahan langkah n+1. Hanya bila tahapnya sesuai (R4/R6 sudah memeriksa isian sumbernya). Isian yang BERBEDA tidak
+    diubah — diperiksa `article_chain_service.periksa_rute`."""
+    for a, b in zip(steps, steps[1:]):
+        if b["kind"] != "makloon":
+            continue
+        a_pass = a["kind"] == "makloon" and a["from_stage"] and a["from_stage"] == a["to_stage"]
+        a_out = a["output_product_id"] or (a["input_product_id"] if a_pass else "")
+        a_out_stage = a["_tahap_hasil"] if a["output_product_id"] else (a["_tahap_bahan"] if a_pass else "")
+        if not b["input_product_id"] and a_out and (not b["from_stage"] or a_out_stage == b["from_stage"]):
+            b["input_product_id"] = a_out
+            b["input_product_label"] = a["output_product_label"] if a["output_product_id"] else a["input_product_label"]
+            b["_tahap_bahan"] = a_out_stage
+        elif b["input_product_id"] and not a["output_product_id"] and not a_pass and a["kind"] == "makloon" \
+                and b["_tahap_bahan"] == a["to_stage"]:
+            a["output_product_id"] = b["input_product_id"]
+            a["output_product_label"] = b["input_product_label"]
+            a["_tahap_hasil"] = b["_tahap_bahan"]
+
+
+async def _validate_steps(template: Dict[str, Any], body: Dict[str, Any], entity_id: str) -> List[Dict[str, Any]]:
+    """Aturan R1–R9 (unit MP-T1) + R11 melengkapi isian kosong (G2-E)."""
     target_pid = _txt(body.get("product_id"), 80)
     target = None
     if target_pid:
@@ -177,11 +220,16 @@ async def validate(template: Dict[str, Any], body: Dict[str, Any], entity_id: st
             raise RouteError(f"Langkah {i}: resep proses tidak ditemukan di PT ini.")
         step["input_product_label"] = _plabel(in_prod)
         step["output_product_label"] = _plabel(out_prod)
+        step["_tahap_bahan"], step["_tahap_hasil"] = _stage_of(in_prod), _stage_of(out_prod)
         prev_to = step["to_stage"] or prev_to
         out.append(step)
     if prev_to != goal:                                                     # R5
         raise RouteError(f"Rute berakhir di {stage_short(prev_to)}, padahal "
                          f"{'varian' if target else 'artikel'} ini {stage_short(goal)}.")
+    _sambung(out)                                                           # R11 (melengkapi) — G2-E
+    for st in out:
+        st.pop("_tahap_bahan", None)
+        st.pop("_tahap_hasil", None)
     return out
 
 
@@ -209,7 +257,7 @@ async def create(template_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
     name = _txt(body.get("name"), 80)
     if not name:
         raise RouteError("Isi nama rute.")
-    steps = await validate(tpl, body, entity_id)
+    steps, warnings = await validate_with_warnings(tpl, body, entity_id)
     who = (actor or {}).get("name", "")
     doc = {"id": new_id("rte"), "entity_id": entity_id, "template_id": template_id,
            "product_id": _txt(body.get("product_id"), 80), "name": name, "is_primary": False, "status": "active",
@@ -221,7 +269,7 @@ async def create(template_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
     await db[COLL].insert_one(dict(doc))
     if doc["is_primary"]:
         await _make_primary(doc)
-    return await get(doc["id"])
+    return {**(await get(doc["id"])), "warnings": warnings}   # G2-E — peringatan rantai artikel (tidak disimpan)
 
 
 async def get(route_id: str, entity_id: str = "") -> Optional[Dict[str, Any]]:
@@ -236,14 +284,15 @@ async def update(route_id: str, body: Dict[str, Any], actor: Dict[str, Any], ent
     if not cur:
         raise LookupError("Rute tidak ditemukan")
     patch: Dict[str, Any] = {}
+    warnings: List[str] = []
     if "name" in body:
         patch["name"] = _txt(body.get("name"), 80)
         if not patch["name"]:
             raise RouteError("Isi nama rute.")
     if "steps" in body:
         tpl = await _template(cur["template_id"])
-        patch["steps"] = await validate(tpl, {"product_id": cur.get("product_id", ""), "steps": body["steps"]},
-                                        entity_id)
+        patch["steps"], warnings = await validate_with_warnings(
+            tpl, {"product_id": cur.get("product_id", ""), "steps": body["steps"]}, entity_id)
     if "status" in body:
         st = _txt(body.get("status"), 20)
         if st not in ("active", "inactive"):
@@ -252,13 +301,13 @@ async def update(route_id: str, body: Dict[str, Any], actor: Dict[str, Any], ent
         if st == "inactive":
             patch["is_primary"] = False
     if not patch:
-        return cur
+        return {**cur, "warnings": []}
     who = (actor or {}).get("name", "")
     patch.update({"updated_by": who, "updated_at": now_iso()})
     note = ", ".join(k for k in ("name", "steps", "status") if k in patch)
     await db[COLL].update_one({"id": route_id}, {"$set": patch, "$push": {"history": {
         "$each": [{"at": now_iso(), "by": who, "action": "diubah", "note": note}], "$slice": -30}}})
-    return await get(route_id)
+    return {**(await get(route_id)), "warnings": warnings}
 
 
 async def set_primary(route_id: str, actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:

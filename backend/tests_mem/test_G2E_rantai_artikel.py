@@ -181,3 +181,132 @@ async def test_G2E_T1_U6_kain_dasar_varian_menimpa_pengganti_dari_induk(db, duni
     out = await chain.leluhur(dunia["tja"], product=prod)
     assert dunia["tgb"] in out["ids"] and dunia["tga2"] in out["ids"]   # kain dasar varian + pengganti induk
     assert dunia["tda"] not in out["ids"]                                 # kain dasar induk ditimpa varian
+
+
+# ═══ Task 2 — Rute Produk: R11 bersambung, R12 sekeluarga, R13 hasil milik artikel ═══════════════════════════════════
+
+async def artikel_baru(db, dunia, *, base="tda", alts=(), nama="Jadi Uji Rute"):
+    """Fixture: induk jadi baru (kain dasar `base`, pengganti `alts`) + satu varian — satu artikel per uji (rute pertama =
+    utama, jadi uji tidak saling memengaruhi)."""
+    t, v = uid("tjr"), uid("vjr")
+    await db.product_templates.insert_one({
+        "id": t, "name": f"{nama} {t[-4:]}", "stage": "finished", "fabric_type": "woven", "status": "active",
+        "gramasi": 120, "lebar": 1.5, "base_unit": "yard", "sku_prefix": f"G2EJ{t[-4:].upper()}",
+        "base_fabric_template_id": dunia[base] if base else "",
+        "base_fabric_alt_template_ids": [dunia[a] for a in alts], "created_at": now_iso()})
+    await db.products.insert_one({
+        "id": v, "sku": f"G2EJ-{v[-5:].upper()}", "name": f"{nama} varian", "stage": "finished", "fabric_type": "woven",
+        "gramasi": 120, "lebar": 1.5, "template_id": t, "base_unit": "yard",
+        "base_fabric_template_id": dunia[base] if base else "", "status": "active", "lifecycle": "produksi",
+        "created_at": now_iso()})
+    return t, v
+
+
+def rute_celup(d, *, greige="ga", pfd_hasil="da", pfd_bahan_celup=None, hasil_akhir=None, nama="Celup Lurik"):
+    """Greige → PFD @ pretreat → celup @ pencelup → jadi."""
+    langkah2 = {"kind": "makloon", "stage_code": "celup", "partner_id": d["mkC"]}
+    if pfd_bahan_celup is not None:
+        langkah2["input_product_id"] = d[pfd_bahan_celup]
+    if hasil_akhir:
+        langkah2["output_product_id"] = d[hasil_akhir]
+    langkah1 = {"kind": "makloon", "stage_code": "pfd", "input_product_id": d[greige], "partner_id": d["mkP"]}
+    if pfd_hasil:
+        langkah1["output_product_id"] = d[pfd_hasil]
+    return {"name": nama, "steps": [langkah1, langkah2]}
+
+
+async def test_G2E_T2_U1_block_greige_bukan_keluarga_ditolak(klien, kepala_admin, db, dunia):
+    t, _ = await artikel_baru(db, dunia)
+    r = await klien.post(f"/api/product-templates/{t}/routes", headers=kepala_admin, json=rute_celup(dunia, greige="gb"))
+    assert r.status_code == 200, r.text            # mode bawaan `off` — sama dengan hari ini
+    assert r.json()["warnings"] == []
+    await atur(MODE, "block")
+    t2, _ = await artikel_baru(db, dunia)
+    r = await klien.post(f"/api/product-templates/{t2}/routes", headers=kepala_admin, json=rute_celup(dunia, greige="gb"))
+    assert r.status_code == 400, r.text
+    d = r.json()["detail"]
+    assert "Greige Polos Uji" in d and "bukan kain dasar atau kain dasar pengganti terdaftar" in d
+
+
+async def test_G2E_T2_U2_R11_hasil_langkah_terisi_dari_bahan_berikutnya(klien, kepala_admin, db, dunia):
+    """Layar Rute hanya mengisi BAHAN langkah makloon. Dulu hasil langkah 1 kosong → rencana SPK "Rute belum menyebut
+    hasil langkah 1". Kini hasil langkah n = bahan langkah n+1 (semua mode, hanya melengkapi isian kosong)."""
+    t, v = await artikel_baru(db, dunia)
+    r = await klien.post(f"/api/product-templates/{t}/routes", headers=kepala_admin,
+                         json=rute_celup(dunia, pfd_hasil=None, pfd_bahan_celup="da"))
+    assert r.status_code == 200, r.text
+    st = r.json()["steps"]
+    assert st[0]["output_product_id"] == dunia["da"] and st[1]["input_product_id"] == dunia["da"]
+    assert st[0]["output_product_label"].startswith("G2E-DA-")
+    p = await klien.get("/api/makloon-orders/plan-from-route", headers=kepala_admin, params={"product_id": v, "qty": 100})
+    assert p.status_code == 200 and p.json()["ready"] is True, p.text
+    assert [s["output_product_id"] for s in p.json()["payload"]["steps"]] == [dunia["da"], v]
+
+
+async def test_G2E_T2_U3_R11_hasil_beda_dengan_bahan_berikutnya(klien, kepala_admin, db, dunia):
+    body = rute_celup(dunia, pfd_hasil="da", pfd_bahan_celup="da2")
+    t, _ = await artikel_baru(db, dunia)
+    r = await klien.post(f"/api/product-templates/{t}/routes", headers=kepala_admin, json=body)
+    assert r.status_code == 200 and r.json()["warnings"] == [], r.text          # off
+    await atur(MODE, "warn")
+    t, _ = await artikel_baru(db, dunia)
+    r = await klien.post(f"/api/product-templates/{t}/routes", headers=kepala_admin, json=body)
+    assert r.status_code == 200, r.text
+    assert any("tidak sama dengan hasil langkah 1" in w for w in r.json()["warnings"]), r.json()["warnings"]
+    await atur(MODE, "block")
+    t, _ = await artikel_baru(db, dunia)
+    r = await klien.post(f"/api/product-templates/{t}/routes", headers=kepala_admin, json=body)
+    assert r.status_code == 400 and "tidak sama dengan hasil langkah 1" in r.json()["detail"], r.text
+
+
+async def test_G2E_T2_U4_R13_hasil_akhir_artikel_lain_ditolak(klien, kepala_admin, db, dunia):
+    await atur(MODE, "block")
+    t, _ = await artikel_baru(db, dunia)
+    r = await klien.post(f"/api/product-templates/{t}/routes", headers=kepala_admin,
+                         json=rute_celup(dunia, hasil_akhir="jb"))
+    assert r.status_code == 400, r.text
+    assert "bukan varian artikel ini" in r.json()["detail"]
+
+
+async def test_G2E_T2_U5_pengganti_terdaftar_lolos_satu_benang_tidak(klien, kepala_admin, db, dunia):
+    await atur(MODE, "block")
+    t, _ = await artikel_baru(db, dunia, alts=("tga2",))
+    r = await klien.post(f"/api/product-templates/{t}/routes", headers=kepala_admin, json=rute_celup(dunia, greige="ga2"))
+    assert r.status_code == 200, r.text
+    assert r.json()["warnings"] == []
+    # Greige Polos dan Greige Lurik sama-sama dari Benang 30s — tetap bukan keluarga jadi ini (O11-1).
+    t2, _ = await artikel_baru(db, dunia, alts=("tga2",))
+    r = await klien.post(f"/api/product-templates/{t2}/routes", headers=kepala_admin, json=rute_celup(dunia, greige="gb"))
+    assert r.status_code == 400, r.text
+
+
+async def test_G2E_T2_U6_kain_dasar_kosong_tidak_menolak(klien, kepala_admin, db, dunia):
+    await atur(MODE, "block")
+    t, _ = await artikel_baru(db, dunia, base="")
+    r = await klien.post(f"/api/product-templates/{t}/routes", headers=kepala_admin, json=rute_celup(dunia, greige="gb"))
+    assert r.status_code == 200, r.text       # keluarga belum bisa diperiksa → masuk daftar "Data rantai artikel"
+
+
+async def test_G2E_T2_U7_pembuat_rute_awal_melewati_usulan_tidak_sekeluarga(db, dunia):
+    from scripts import mpt1_rute_awal as skrip
+    await atur(MODE, "block")
+    t, v = await artikel_baru(db, dunia)
+    await db.process_recipes.insert_many([
+        {"id": uid("rcp"), "name": "RA pfd salah", "process_type": "pre_treatment", "input_product_id": dunia["gb"],
+         "input_stage": "grey", "output_product_id": dunia["da2"], "output_stage": "pfd",
+         "default_makloon_id": dunia["mkP"], "entity_id": KSC, "status": "active"},
+        {"id": uid("rcp"), "name": "RA celup", "process_type": "celup", "input_product_id": dunia["da2"],
+         "input_stage": "pfd", "output_product_id": v, "output_stage": "finished", "default_makloon_id": dunia["mkC"],
+         "entity_id": KSC, "status": "active"}])
+    hasil = await skrip.jalankan(apply=True, entity_id=KSC, template_ids=[t])
+    assert hasil["ditolak_aturan"] >= 1 and hasil["dibuat"] == 0, hasil
+    assert await db.product_routes.count_documents({"template_id": t}) == 0
+
+
+async def test_G2E_T2_U8_rnd_mitra_makloon_bahan_kain_dasar_lolos(db, dunia):
+    """MP-T3 `ensure_rnd_makloon_route` di mode block: bahan = varian kain dasar spesifikasi → rute lahir dengan bahan."""
+    from services import product_route_service as svc
+    await atur(MODE, "block")
+    t, v = await artikel_baru(db, dunia)
+    rte = await svc.ensure_rnd_makloon_route(v, dunia["mkC"], "", "celup", KSC, "Uji", {"id": "smp", "number": "S-1"})
+    assert rte and rte["steps"][0]["input_product_id"] == dunia["da"]
