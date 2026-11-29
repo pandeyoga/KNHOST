@@ -13,3 +13,4 @@ Gambar sumber aturan komisi dari pemilik (29 Nov): tabel "PENENTUAN HARGA KOMISI
 dan lembar Excel "TOKO YG KOMISI BEDA" — ditranskripsikan di `03_komisi_final.md`.
 | `05_nilai_aturan_tertanam.md` | Prinsip pemilik 29 Nov: nilai aturan bisnis tidak boleh tertanam di kode — audit sisa angka tertanam & dukungan tanggal berlaku |
 | `06_asumsi_nama_peran.md` | Prinsip pemilik 29 Nov: akses & izin sepenuhnya lewat peran kustom — audit kode yang masih bergantung nama/kategori peran + rencana 4 fase |
+| `07_visibilitas_nominal.md` | Permintaan pemilik 29 Nov: nominal (harga, dsb.) disembunyikan per izin peran kustom (dibintangi, kolom tetap) — peta isian, jalur bocor, model izin, urutan |
