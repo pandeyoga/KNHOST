@@ -12,7 +12,8 @@
 import { formatCurrency, formatDecimal } from "../../utils/formatters";
 
 export const TEKS_DIBATASI = "dibatasi batas margin";
-export const KODE_KOREKSI = ["koreksi_batal", "koreksi_tutup_sisa"];
+// G2-B (KB-0, M29) — + barang pesanan yang diretur dipotong di bulan retur.
+export const KODE_KOREKSI = ["koreksi_batal", "koreksi_tutup_sisa", "koreksi_retur"];
 export const KODE_SALDO = ["potongan_terbawa", "potongan_dibawa"];
 
 /** Pengali → "×0,8"; kosong/tak sah (mis. capaian bulan tak berlaku) → "—". */

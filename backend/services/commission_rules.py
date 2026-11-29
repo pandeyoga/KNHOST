@@ -30,9 +30,12 @@ ALASAN_LABEL: Dict[str, str] = {
 }
 #: BTP-5 (A1-6) — kode alasan baris rincian koreksi & saldo potongan (bukan alasan harga; `price_reason` baris rincian).
 KOREKSI_BATAL, KOREKSI_TUTUP_SISA = "koreksi_batal", "koreksi_tutup_sisa"
+#: G2-B (KB-0, 11-D-15, M29 a) — barang pesanan yang diretur (kembali ke stok) dipotong di bulan retur.
+KOREKSI_RETUR = "koreksi_retur"
 POTONGAN_TERBAWA, POTONGAN_DIBAWA = "potongan_terbawa", "potongan_dibawa"
 LABEL_KOREKSI = {KOREKSI_BATAL: "Koreksi komisi: pesanan {nomor} {kata}",
-                 KOREKSI_TUTUP_SISA: "Koreksi komisi: sisa pesanan {nomor} ditutup"}
+                 KOREKSI_TUTUP_SISA: "Koreksi komisi: sisa pesanan {nomor} ditutup",
+                 KOREKSI_RETUR: "Koreksi komisi: barang pesanan {nomor} diretur"}
 LABEL_TERBAWA = "Potongan komisi terbawa dari {bulan}"
 LABEL_DIBAWA = "Sisa potongan komisi dibawa ke bulan berikutnya"
 

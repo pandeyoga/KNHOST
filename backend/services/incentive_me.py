@@ -90,7 +90,7 @@ KUNCI_RINCIAN = ("name", "sku", "qty_base", "unit", "rate", "rate_origin", "pric
                  "achievement_factor", "capped", "commission")
 #: BTP-5 (A1-6) — kode baris koreksi (pesanan batal / sisa ditutup) & saldo potongan: ikut dikirim HANYA untuk baris
 #: itu (kode, bukan angka) supaya layar menuliskannya sebagai koreksi/potongan, bukan baris artikel biasa.
-KODE_BARIS_KHUSUS = ("koreksi_batal", "koreksi_tutup_sisa", "potongan_terbawa", "potongan_dibawa")
+KODE_BARIS_KHUSUS = ("koreksi_batal", "koreksi_tutup_sisa", "koreksi_retur", "potongan_terbawa", "potongan_dibawa")
 
 
 def _baris_rincian(r: Dict[str, Any]) -> Dict[str, Any]:

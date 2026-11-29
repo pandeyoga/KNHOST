@@ -182,6 +182,8 @@ class Atribusi:
         return 1.0 if o.get("customer_id") in self.cust_ids else 0.0
 
     async def kb0(self, o: Dict[str, Any]) -> float:
+        if o.get("replacement_for_return"):
+            return 0.0   # 11-D-16 / M29 a — pesanan pengganti retur tukar tidak berkomisi (barang tukar dibayar sekali)
         from services.analytics_facts import snapshot_attribution
         snap = snapshot_attribution(o)
         if not snap:
