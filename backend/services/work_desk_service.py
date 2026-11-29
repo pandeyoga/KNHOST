@@ -152,6 +152,45 @@ def _queue(qid: str, label: str, hint: str, rows: List[Dict[str, Any]], *,
     }
 
 
+#: G2-C2 (12-IZ-06) — antrean yang barisnya DIPRATINJAU sebagai pesanan lewat `order_id` (bukan `ref_id`): sama dengan
+#: kunci `queue:<id>` di `frontend/src/features/desks/deskPanels.js` `DESK_DOC_OF`.
+PRATINJAU_SO_LEWAT_ORDER_ID = ("uang_masuk", "bayar_sebelum_kirim", "lapor_bayar", "mutasi_berkode")
+
+
+async def tandai_pratinjau(queues: List[Dict[str, Any]], actor: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """G2-C2 (12-IZ-06) — `can_preview` per baris untuk pelaku bercakupan data terbatas ("milik sendiri"/"tim").
+
+    Aturannya = aturan endpoint baca pratinjaunya, tidak ditulis ulang: pesanan → `sales_ownership.owns` (pagar
+    `GET /sales-orders/{id}`); permintaan desain → penerima tugas ∈ `owner_ids` (pagar `routers/design_requests.
+    _get_guarded`). Baris yang pratinjaunya pasti ditolak → `can_preview=false` (layar memakai panel umum, tanpa
+    panggilan 403). Pelaku bercakupan "semua" → bidang tidak ditulis (tanpa kueri tambahan)."""
+    from services.data_scope import own_scoped, owner_ids_now
+    if not actor or not own_scoped(actor):
+        return queues
+
+    def so_of(q: Dict[str, Any], r: Dict[str, Any]) -> str:
+        if r.get("ref_type") == "sales_order":
+            return str(r.get("ref_id") or "")
+        return str(r.get("order_id") or "") if q.get("id") in PRATINJAU_SO_LEWAT_ORDER_ID else ""
+
+    so_ids = {so_of(q, r) for q in queues for r in q.get("rows") or []} - {""}
+    dr_ids = {r.get("ref_id") for q in queues for r in q.get("rows") or [] if r.get("ref_type") == "design_request"}
+    from services import sales_ownership
+    so = {d["id"]: d async for d in db.sales_orders.find(
+        {"id": {"$in": list(so_ids)}}, {"_id": 0, "id": 1, "created_by": 1, "sales_id": 1, "sales_team": 1})} if so_ids else {}
+    dr = {d["id"]: d.get("assigned_to") async for d in db.design_requests.find(
+        {"id": {"$in": list(dr_ids - {None, ""})}}, {"_id": 0, "id": 1, "assigned_to": 1})} if dr_ids else {}
+    penerima = set(owner_ids_now(actor) or [actor.get("id", "")])
+    for q in queues:
+        for r in q.get("rows") or []:
+            sid = so_of(q, r)
+            if sid:
+                r["can_preview"] = bool(so.get(sid)) and sales_ownership.owns(so[sid], actor)
+            elif r.get("ref_type") == "design_request":
+                r["can_preview"] = dr.get(r.get("ref_id")) in penerima
+    return queues
+
+
 def _lines_of(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     """MEJA-3 (R6) — satu aturan baris barang untuk pratinjau/pop-up meja: `quantity` + `unit` = satuan jual pesanan
     (pasangan yang sama dengan Faktur Komersial), BUKAN `base_quantity`/`base_unit`. `warehouse` = nama gudang unik
@@ -207,7 +246,9 @@ async def _orders(scope: Dict[str, Any], statuses, *, verified: Optional[bool] =
 # MEJA ADMIN SALES
 # ═══════════════════════════════════════════════════════════════════════════
 async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
-                           entity_ids: List[str]) -> Dict[str, Any]:
+                           entity_ids: List[str], perms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`perms` (izin pelaku) — G2-C2 (12-IZ-02): antrean disaring di server menurut tabel `desk_queue_access`
+    (`None` = tanpa saringan, untuk pemanggil internal/uji lama)."""
     queues: List[Dict[str, Any]] = []
 
     # Trial 22 Okt (E8, keputusan pemilik) — SATU langkah Admin Sales: "Periksa & lepas ke gudang". Dulu tiga antrean
@@ -460,6 +501,10 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               extra=_so_extra(o), entity_id=o.get("entity_id", "")) for o in tolak],
         action_label="Lihat", value_label=TOTAL_LABEL))
 
+    if perms is not None:
+        from services import desk_queue_access as _dqa
+        queues = _dqa.saring("sales_admin", queues, perms)
+    queues = await tandai_pratinjau(queues, actor)   # G2-C2 (12-IZ-06)
     return {"desk": "sales_admin", "desk_label": "Meja Admin Sales",
             "generated_at": now_iso(), "entity_ids": entity_ids,
             "queues": queues,
@@ -472,7 +517,9 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 # MEJA FINANCE
 # ═══════════════════════════════════════════════════════════════════════════
 async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
-                       entity_ids: List[str]) -> Dict[str, Any]:
+                       entity_ids: List[str], perms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`perms` (izin pelaku) — G2-C2 (12-IZ-01/02): antrean disaring di server menurut tabel `desk_queue_access`;
+    angka ringkasan (`ap_overdue`, `advance_liability`) hanya bila antrean sumbernya terlihat. `None` = tanpa saringan."""
     queues: List[Dict[str, Any]] = []
 
     # 1 — siap terbitkan Faktur Pajak: pesanan layak pajak yang belum ber-faktur aktif
@@ -522,9 +569,14 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # yang sudah dikirim/diambil tetapi belum dibayar dulu tidak terlihat Finance sama sekali.
     from services.customer_service import NON_AR_METHODS, order_payment_method, _order_grand_total, _order_paid
     _seen = {r["order_id"] for r in tagih}
+    # G2-C2 — pintu meja kini salah satu izin antrean (M43 b): pemegang izin kwitansi bercakupan "milik sendiri"
+    # (mis. Sales) ikut membuka meja ini. Baris tunai & CBD (di bawah) membaca `sales_orders` langsung, jadi ikut cakupan
+    # pemilik yang sama dengan daftar pesanan (`sales_ownership.apply_scope`; cakupan "semua" tidak berubah).
+    from services import sales_ownership as _own
     async for o in db.sales_orders.find(
-            {**_ent_q(scope), "status": {"$in": ["shipped", "partially_shipped", "dispatched", "delivered", "done"]},
-             "payment_status": {"$ne": "paid"}, "order_type": {"$ne": "sample"}},
+            _own.apply_scope({**_ent_q(scope), "status": {"$in": ["shipped", "partially_shipped", "dispatched",
+                                                                  "delivered", "done"]},
+                              "payment_status": {"$ne": "paid"}, "order_type": {"$ne": "sample"}}, actor),
             {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1, "grand_total": 1, "total_amount": 1,
              "extra_billing_lines": 1,   # PK-32 — nilai tagihan
              "payments": 1, "paid_total": 1, "payment_term_code": 1, "payment_profile_method": 1, "created_at": 1, "entity_id": 1}):
@@ -558,9 +610,10 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     from services import dispatch_payment_gate as _gate
     from core_utils import rupiah   # (impor lokal: nama ini juga diimpor lokal di bawah — hindari UnboundLocalError)
     cand = await db.sales_orders.find(
-        {**_ent_q(scope), "status": {"$in": ["reserved", "waiting_approval", "approved", "confirmed", "partially_picked",
-                                             "picked", "packing", "packed", "partially_shipped"]},
-         "order_type": {"$ne": "sample"}},
+        _own.apply_scope({**_ent_q(scope), "status": {"$in": ["reserved", "waiting_approval", "approved", "confirmed",
+                                                              "partially_picked", "picked", "packing", "packed",
+                                                              "partially_shipped"]},
+                          "order_type": {"$ne": "sample"}}, actor),
         {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1, "created_at": 1, "entity_id": 1}).to_list(1000)
     holds = await _gate.holds_for_orders(o["id"] for o in cand)
     # LB-T6 — pesanan yang sudah punya laporan bayar menunggu/memproses tampil di `lapor_bayar` (satu pintu keputusan),
@@ -928,15 +981,21 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "uang yang nyangkut › Uang muka karyawan (PD) & LPJ). Ingatkan pemegangnya.",
         lpj_rows, action_label="Buka", owner="finance", value_label="Nominal"))
 
+    if perms is not None:
+        from services import desk_queue_access as _dqa
+        queues = _dqa.saring("finance", queues, perms)
+    queues = await tandai_pratinjau(queues, actor)   # G2-C2 (12-IZ-06)
+    terlihat = {q["id"] for q in queues}
+    totals: Dict[str, Any] = {"open_items": sum(q["count"] for q in queues)}
+    if "hutang_jatuh_tempo" in terlihat:
+        totals["ap_overdue"] = sum(1 for r in hutang_rows if r.get("overdue"))
+    if "uang_muka_belum_kirim" in terlihat:
+        totals["advance_liability"] = round(sum(r["value"] for r in um_rows if not r.get("revenue_recognized")), 2)
+        totals["advance_recognized_legacy"] = sum(1 for r in um_rows if r.get("revenue_recognized"))
     return {"desk": "finance", "desk_label": "Meja Keuangan",
             "generated_at": now_iso(), "entity_ids": entity_ids,
             "queues": queues,
-            "totals": {"open_items": sum(q["count"] for q in queues),
-                       "ap_overdue": sum(1 for r in hutang_rows if r.get("overdue")),
-                       "advance_liability": round(sum(r["value"] for r in um_rows
-                                                      if not r.get("revenue_recognized")), 2),
-                       "advance_recognized_legacy": sum(1 for r in um_rows
-                                                        if r.get("revenue_recognized"))},
+            "totals": totals,
             "not_my_desk": ["Membuat / mengonfirmasi pesanan",
                             "Keputusan pemenuhan (ambil dari PT lain · reorder)",
                             # MN-T1/PK-38 (K-17): Finance kini MELIHAT dan MEMBAYAR hutang (tagihan pemasok, kontrabon);

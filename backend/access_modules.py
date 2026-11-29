@@ -9,6 +9,7 @@ penolakan, dan jejak audit (`GET /api/access/labels`).
 from typing import Any, Dict, List, Tuple
 
 from permissions_config import AI_TEMPLATES, DEFAULT_PERMISSIONS, EXTRA_ACTIONS
+from services import desk_queue_access as _dqa   # G2-C2 — pintu meja (tanpa ketergantungan lain)
 
 LEVELS = ("none", "view", "manage")
 LEVEL_LABEL = {"none": "Tidak ada", "view": "Lihat saja", "manage": "Semua aksi"}   # PR-T5 — dulu "Kelola penuh"
@@ -312,7 +313,10 @@ for _m in MODULE_CATALOG:
 # SDM › Kinerja & Insentif. Id lama (`cash-advances`, `settlements`, `reimburse-payables`, `advance-report`,
 # `store-credit`) tetap di modulnya: dikenal rute cadangan, sah sebagai `hidden_views`, dan dipakai chip pembungkus.
 _MNT1_NAV_ADD = {
-    "accounting": ["keuangan", "finance-tower", "bi-finance", "cash-bank", "petty-cash"],
+    # G2-C2 (M43 b) — + tab Meja Keuangan (& Pantau): hub `finance-tower` sudah milik modul ini, dan `accounting.view`
+    # membuka antrean "Piutang lewat jatuh tempo" (syarat tampil tetap `VIEW_ACTION_REQUIREMENTS`).
+    "accounting": ["keuangan", "finance-tower", "bi-finance", "cash-bank", "petty-cash", "finance-desk",
+                   "finance-desk-pantau"],
     "finance_ops": ["ar-aging"],                                   # induk tab Kasus
     # Meja gelombang 1 (R4) — tab hub Pantau Meja Keuangan (`finance-desk-pantau`) ikut modul & syarat tab mejanya.
     "ar": ["customer-credit", "finance-tower", "finance-desk", "finance-desk-pantau"],
@@ -908,10 +912,10 @@ RESOURCE_NAV_ONLY: Dict[str, Tuple[str, ...]] = {"tax_remittance": ("keuangan", 
 #: bersama `view_resources` di `GET /api/auth/me` sebagai `view_actions`; `roles.accessBlocks` menyembunyikan menu bila
 #: tidak satu pun pasangan dipegang. Syaratnya sama dengan halaman awal meja itu (`role_registry.HOME_CHOICES`).
 VIEW_ACTION_REQUIREMENTS: Dict[str, List[Tuple[str, str]]] = {
-    "sales-admin-desk": [("order", "confirm")],
-    "finance-desk": [("payment_variance", "decide")],
-    # Meja gelombang 1 (R4) — tab Pantau Meja Keuangan = bagian meja yang sama: syaratnya sama dengan tab mejanya.
-    "finance-desk-pantau": [("payment_variance", "decide")],
+    # G2-C2 (M43 b) — Meja Admin Sales & Meja Keuangan (+ tab Pantau-nya, R4) = pintu meja dari tabel antrean → izin
+    # (`services/desk_queue_access.py`): salah satu izin pekerjaan antreannya. Router meja dan `HOME_CHOICES` membaca
+    # himpunan yang sama.
+    **{_v: list(_dqa.pintu(_meja)) for _v, _meja in _dqa.DESK_VIEWS.items()},
     "md-desk": [("design_request", "view")],
     "warehouse-admin-desk": [("wms", "view")],
     "sample-admin-desk": [("sample_order", "view")],

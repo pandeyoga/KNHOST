@@ -7,28 +7,15 @@ membuka satu layar tiap pagi dan melihat apa yang menunggu keputusannya.
 from typing import Any, Dict, List, Optional
 
 from db import db
+from services.desk_queue_access import ME as QUEUE_PERMISSIONS  # noqa: F401 — G2-C2: tabel bersama (kunci "me")
 from services.work_desk_service import _queue, _row, _age_days, _so_extra
 
 ROLES = ("admin", "manager", "sales", "warehouse", "designer", "driver")
 #: PR-T4 — jenis meja dari KATEGORI KERJA peran (`role_registry.category_of`), bukan peran dasarnya.
 DESK_BY_CATEGORY = {"pengawas": "manager", "sales": "sales", "gudang": "warehouse", "desainer": "designer",
                     "sopir": "driver"}
-#: PR-T4 — izin lihat dokumen yang ditampilkan tiap antrean (salah satu cukup). Antrean yang izinnya tidak dipegang
-#: pelaku dilewati. "Giliran saya" selalu tampil (notifikasi yang ditujukan ke orangnya).
-QUEUE_PERMISSIONS = {
-    "so_acc": (("order", "view"),), "po_acc": (("purchase_order", "view"),),
-    "retur_acc": (("sales_return", "view"), ("purchase_return", "view")),
-    "harga_khusus": (("price_approval", "view"),),
-    "so_menunggu": (("order", "view"),), "so_konfirmasi": (("order", "view"),), "so_ditolak": (("order", "view"),),
-    "sampel_saya": (("order", "view"),),
-    "tugas_wms": (("wms", "view"),), "po_terima": (("purchase_order", "view"), ("goods_receipt", "view")),
-    "sampel_potong": (("wms", "view"),), "retur_terima_qc": (("sales_return", "view"), ("inspection", "view")),
-    "desain_saya": (("design_request", "view"),), "desain_bebas": (("design_request", "view"),),
-    "kiriman": (("logistics", "view"),),
-    # M30 (pemilik 16 Nov) — tugas gudang yang dieskalasi = kartu "Perlu keputusan" bagi pemegang izin putus gudang
-    # (menu "Eskalasi Gudang" terpisah dihapus).
-    "eskalasi_keputusan": (("wms", "approve"),),
-}
+#: PR-T4 — izin lihat dokumen yang ditampilkan tiap antrean (salah satu cukup) = `QUEUE_PERMISSIONS` (diimpor di atas).
+#: G2-C2 — tabelnya kini SATU untuk tiga meja (`services/desk_queue_access.py`); nama lama menunjuk ke baris Meja Saya.
 # Keputusan pemilik K-03 (26 Okt) — kolom nilai SO/PO di Meja Saya = grand total → diberi label tegas (sama dengan
 # Pusat Dokumen, Persetujuan Pembelian & PDF: "Total" = termasuk PPN, DPP = rincian).
 TOTAL_LABEL = "Total (termasuk PPN)"
@@ -134,7 +121,25 @@ async def _so_acc_rows(docs: List[Dict[str, Any]], actor: Optional[Dict[str, Any
             if entry:
                 row["approval_id"] = entry["id"]
                 row["approval_type"] = str(entry.get("type") or "")
+            row["can_decide"] = bool(entry)   # G2-C2 (12-IZ-04) — sama dengan antrean persetujuan lain
     return rows
+
+
+async def _boleh_putus(kind: str, doc: Dict[str, Any], actor: Optional[Dict[str, Any]], amount: float = 0.0) -> bool:
+    """G2-C2 (12-IZ-04) — pelaku boleh memutus dokumen persetujuan ini? Pemeriksa yang SAMA dengan pintu keputusannya:
+    retur jual/beli & harga khusus = izin `*.approve` (router) + `guard_door` Aturan Persetujuan
+    (`approval_policy_service.can_decide`, izin ikut diperiksa); PO = jenjang berjalan (`routers.purchase_orders.
+    _po_policy_level`, sama dengan `_assert_po_policy`)."""
+    if not actor:
+        return False
+    from services import approval_policy_service as aps
+    level, snap = 1, None
+    if kind == "purchase_order":
+        from routers.purchase_orders import _po_policy_level
+        kind, level, snap = await _po_policy_level(doc)
+        amount = float(doc.get("total_amount") or 0)
+    res = await aps.can_decide(kind, doc.get("entity_id"), amount, actor, level, action="approve", snapshot_roles=snap)
+    return bool(res.get("allowed"))
 
 
 async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
@@ -150,7 +155,15 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> 
     from core_utils import rupiah
     so_no = {o["id"]: o.get("number", "") for o in await db.sales_orders.find(
         {"id": {"$in": [p["so_id"] for p in pa if p.get("so_id")]}}, {"_id": 0, "id": 1, "number": 1}).to_list(200)}
-    return [
+    # G2-C2 (12-IZ-04) — "boleh putus" per baris dari pemeriksa pintu keputusannya (kebijakan dibaca sekali per jenis & PT).
+    from services import approval_policy_service as _aps
+    putus: Dict[tuple, bool] = {}
+    if actor:
+        with _aps.singgah_kebijakan():
+            for kind, docs in (("purchase_order", po), ("sales_return", sr), ("purchase_return", pr), ("price", pa)):
+                for d in docs:
+                    putus[(kind, d["id"])] = await _boleh_putus(kind, d, actor)
+    queues = [
         _queue("so_acc", "Pesanan penjualan menunggu ACC", "Setujui atau tolak — sales & pelanggan menunggu.", await _so_acc_rows(so, actor), action_label="Putuskan", owner="manager",
                value_label=TOTAL_LABEL),
         _queue("po_acc", "Pesanan pembelian menunggu ACC", "PO di atas ambang persetujuan.",
@@ -177,6 +190,12 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> 
                # 12-CC-02 — nilai baris = HARGA SATUAN (per yard/kg/…) lintas produk: menjumlahkannya tak bermakna → tanpa total.
                action_label="Putuskan", owner="manager", value_label="Harga diminta (per satuan)", total=False),
     ]
+    jenis_baris = {"purchase_order": "purchase_order", "sales_return": "sales_return",
+                   "purchase_return": "purchase_return", "price_approval": "price"}
+    for q in queues[1:]:
+        for row in q["rows"]:
+            row["can_decide"] = putus.get((jenis_baris.get(row["ref_type"], ""), row["ref_id"]), False)
+    return queues
 
 
 async def sales_queues(actor, scope, ids) -> List[Dict[str, Any]]:
@@ -336,10 +355,9 @@ def desk_of(actor: Dict[str, Any]) -> str:
 
 
 def _queue_allowed(q: Dict[str, Any], perms: Dict[str, List[str]]) -> bool:
-    need = QUEUE_PERMISSIONS.get(q.get("id") or "")
-    if not need:
-        return True
-    return any(act in (perms.get(res) or []) or "*" in (perms.get(res) or []) for res, act in need)
+    """G2-C2 — tabel bersama, gagal-TERTUTUP: antrean tanpa baris tabel tidak dikirim ("Giliran saya" = selalu)."""
+    from services.desk_queue_access import boleh_antrean
+    return boleh_antrean("me", str(q.get("id") or ""), perms)
 
 
 async def escalation_queue(scope, ids) -> Dict[str, Any]:
@@ -388,5 +406,7 @@ async def role_desk(role: str, actor: Dict[str, Any], scope: Dict[str, Any], ids
         queues.insert(1, await escalation_queue(scope, ids))   # M30 — tepat sesudah "Giliran saya"
     if perms is not None:
         queues = [q for q in queues if _queue_allowed(q, perms)]
+    from services.work_desk_service import tandai_pratinjau
+    queues = await tandai_pratinjau(queues, actor)   # G2-C2 (12-IZ-06) — "boleh pratinjau" per baris
     return {"role": role, "title": LABEL.get(role, "Meja Saya"), "queues": queues,
             "total_items": sum(len(q["rows"]) for q in queues), "generated_at": _days_ago(0)}

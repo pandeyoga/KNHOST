@@ -21,7 +21,10 @@ export default function DocPreviewModal({ target, onClose, currentUser }) {
   const number = doc?.number || top?.number || "";
   const title = [entry?.label || "Dokumen", number].filter(Boolean).join(" · ");
   const Body = entry?.Body;
-  const full = entry?.full && doc ? entry.full(doc) : null;
+  // G2-C2 (DP-03, M43 c) — "Buka layar penuh" hanya bila layar tujuannya boleh dibuka pelaku (di luar penyedia navigasi:
+  // perilaku lama).
+  const fullRaw = entry?.full && doc ? entry.full(doc) : null;
+  const full = fullRaw && (!nav.previewsEnabled || !fullRaw.view || nav.canOpen(fullRaw.view)) ? fullRaw : null;
 
   return (
     <DetailModal framed size="md" testId="doc-preview" label={`Pratinjau ${title}`} onClose={onClose}>

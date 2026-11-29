@@ -80,20 +80,13 @@ ENT = "ent_ksc"
 G, R, Y, B, DIM, X = ("\033[92m", "\033[91m", "\033[93m", "\033[1m", "\033[2m",
                       "\033[0m")
 
-#: Peran yang diaudit + akun demonya (`memory/test_credentials.md`).
-#: `admin` ikut sebagai KONTROL: ia berizin `*`, jadi temuan pada admin berarti
-#: audit ini sendiri yang salah, bukan izinnya.
-AKUN = {
-    "sales": "sales@kainnusantara.id",
-    "sales_admin": "salesadmin@kainnusantara.id",
-    "finance": "finance@kainnusantara.id",
-    "warehouse": "warehouse@kainnusantara.id",
-    "manager": "manager@kainnusantara.id",
-    "admin": "admin@kainnusantara.id",
-    # FASE D — peran ke-7. Wajib terdaftar di sini, kalau tidak menu barunya
-    # tidak pernah diperiksa "menunya terlihat tetapi datanya 403".
-    "designer": "designer@kainnusantara.id",
-}
+#: G2-C2 (SW-01) — peran yang disapu = SEMUA peran bawaan matriks (`DEFAULT_PERMISSIONS`, 13), bukan daftar tulisan
+#: tangan (dulu 7 peran: md, md_quality, qc, sample_admin, warehouse_admin, driver tidak pernah tersapu padahal gate
+#: menulis "SEMUA peran"). Akun: dikenal → akun seed berperan itu (`GET /api/users`) → akun SEMENTARA (dibuat di sini,
+#: dibersihkan `run_with_restore`; hanya data acuan dev — keputusan pemilik M47). `admin` tetap KONTROL (izin `*`).
+from sapuan_peran_lib import AKUN_DIKENAL as AKUN  # noqa: E402
+from sapuan_peran_pagar import PAGAR_DI_KODE, TERGATED_DI_KODE  # noqa: E402,F401
+import sapuan_peran_lib as lib  # noqa: E402
 
 #: Layar yang MEMANG hanya pengumuman/placeholder (tidak punya data sendiri) —
 #: tidak dihitung sebagai layar mati. Ditulis eksplisit supaya pengecualiannya
@@ -102,215 +95,11 @@ TANPA_DATA_SENDIRI = {
     "home", "hr-my-profile", "profile", "coming-soon",
 }
 
-#: Endpoint yang **memang** 403 untuk peran tertentu TETAPI tidak pernah dipanggil
-#: olehnya karena pemanggilnya sudah dipagari di kode.
-#:
-#: KUNCINYA `(layar, path)` — bukan `path` saja. Kunci global dulu terlalu longgar:
-#: "/suppliers" yang dimaafkan karena wizard Kontrabon dipagari `canWrite` akan
-#: sekaligus memaafkan dropdown Supplier yang BENAR-BENAR mati di layar RFQ. Pakai
-#: `("*", path)` hanya bila pagarnya ada di modul API bersama (berlaku di mana saja).
-#: Nilainya = ALAMAT PAGARNYA. Kalau pagar itu hilang, baris di sini menjadi salah dan
-#: audit kembali berbunyi.
-TERGATED_DI_KODE = {
-    # 25 Nov (gate pohon akhir, Meja gelombang 1): layar `my-desk` memakai berkas bersama `RoleDesk.jsx` — pagarnya NYATA.
-    # "Buat SPK QC" di tempat (InspectionFormModal + inspectionsMeta) hanya untuk desk gudang:
-    # `spkInPlace = desk === "warehouse_admin" && can(perms, "inspection", "create")`; `startSpk` hanya dipanggil bila
-    # `spkInPlace` dan modalnya dirender bila `spk` terisi — di desk `me` selalu false.
-    # 28 Nov (gate pohon akhir, Meja gelombang 3): `RoleDesk` mengimpor `approvalInboxData` (lewat `roleDeskActions` — hanya
-    # konstanta KIND_META/SO_KIND_BY_TYPE/CAN_DECIDE) dan `approvalsMatrixApi` (lewat `MyApprovalDecisionModal` — hanya
-    # approvePr/rejectPr/…). Pemuat kotak masuk (`loadInbox`) & matriks (`approvalMatrix`, `approvalMatrixLog`,
-    # `myApprovalQueue`) TIDAK PERNAH dipanggil dari meja; keputusan `amendment` tak pernah dibentuk `approvalItemOf`.
-    # Dikunci uji jest `mejaG3SapuanPagar.test.js` (sales/desainer/gudang/manajer: nol panggilan).
-    ("my-desk", "/amendments"):
-        "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/approvals/backlog"):
-        "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/approvals/matrix"):
-        "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/approvals/matrix-log"):
-        "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/approvals/my-queue"):
-        "features/desks/RoleDesk.jsx — tidak pernah dipanggil di meja (modulnya diimpor untuk konstanta/fungsi putus); dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/approvals/queue"):
-        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/credit-overrides"):
-        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/cycle-count/sessions"):
-        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/price-approvals"):
-        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/purchase-orders"):
-        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/purchase-returns"):
-        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/sales-orders/cancel-requests"):
-        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/sales-returns"):
-        "features/desks/RoleDesk.jsx — pemuat kotak masuk `loadInbox` (approvalInboxData, diimpor untuk konstanta) tak pernah dipanggil di meja; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/design-requests/meta"):
-        "features/desks/roleDeskActions.js — panel desain di tempat (`work_design`) hanya bila can(design_request,'view'); laporan desain tak dipanggil panel; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/design/reports/by-designer"):
-        "features/desks/roleDeskActions.js — panel desain di tempat (`work_design`) hanya bila can(design_request,'view'); laporan desain tak dipanggil panel; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/design/reports/mine"):
-        "features/desks/roleDeskActions.js — panel desain di tempat (`work_design`) hanya bila can(design_request,'view'); laporan desain tak dipanggil panel; dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/rnd/revalidation/partners"):
-        "features/desks/roleDeskActions.js — SampleDetailPanel di tempat (`work_sample`) hanya bila can(rnd,'view'); dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/rnd/revalidation/pic-queue"):
-        "features/desks/roleDeskActions.js — SampleDetailPanel di tempat (`work_sample`) hanya bila can(rnd,'view'); dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/pdf/doc-types"):
-        "features/desks/roleDeskActions.js — DocumentActionsBar hanya di panel SPK/pengiriman di tempat (inspection.assign / logistics.view); dikunci mejaG3SapuanPagar.test.js",
-    ("my-desk", "/inspections/meta"):
-        "features/desks/RoleDesk.jsx — hanya bila spkInPlace (desk warehouse_admin + can inspection.create)",
-    ("my-desk", "/inspections/meta/ref-docs"):
-        "features/desks/RoleDesk.jsx — hanya bila spkInPlace (desk warehouse_admin + can inspection.create)",
-    ("my-desk", "/inspections/queue/qc-tasks"):
-        "features/desks/RoleDesk.jsx — hanya bila spkInPlace (desk warehouse_admin + can inspection.create)",
-    # Pelanggaran lama designer sejak 23 Nov: SoTrackerCard hanya dirender bila can(perms, "order", "view").
-    ("my-desk", "/desks/so-tracker"):
-        "features/desks/RoleDesk.jsx — SoTrackerCard hanya bila can(perms, 'order', 'view')",
-    # Kartu retur internal hanya di Meja Gudang: `useReturnDeskSummary(..., { enabled: cfg.returns && (can sales_return.view
-    # || can interco.view) })` — `cfg.returns` hanya desk warehouse_admin; kartunya menerima `summary` sehingga tidak memuat sendiri.
-    ("my-desk", "/return-dispositions/summary"):
-        "features/desks/RoleDesk.jsx — useReturnDeskSummary enabled hanya desk warehouse_admin + izin retur/interco",
-    # 18 Nov (gate pohon akhir, K-FIN-01): dua panel yang digerbang IZIN di kode — terlihat pada Manajer & Finance.
-    ("md-categories", "/admin/integrations/whatsapp"):
-        "features/admin/AdminView.jsx — tab 'integrations' (WhatsAppConnectionPanel) hanya bila can(integration.manage)",
-    ("md-products", "/master-governance/batches"):
-        "features/catalog/MasterDataTools.jsx — alat 'governance' hanya bila canUpdate (product.update = izin server)",
-    ("md-products", "/master-governance/preview"):
-        "features/catalog/MasterDataTools.jsx — alat 'governance' hanya bila canUpdate (product.update = izin server)",
-    ("customers-crm", "/incentive-rates"):
-        "features/crm/CrmView.jsx — tab 'rates' hanya dirender bila isManager",
-    ("customers-crm", "/sales/leaderboard"):
-        "features/crm/SalesForceDashboard.jsx — fetch di dalam `if (isManager)`",
-    ("operations", "/cycle-count/sessions"):
-        "features/wms/OperationsView.jsx — tab 'cycle' disaring izin inventory.cycle_count",
-    ("hr-visits", "/hr/visits"):
-        "features/hr/VisitsView.jsx — peran sales dialihkan ke /hr/visits/mine",
-    ("hr-visits", "/hr/visits/summary"):
-        "features/hr/VisitsView.jsx — hanya cabang Log Kunjungan (manajer/admin)",
-    ("hr-visits", "/hr/employees"):
-        "features/hr/VisitsView.jsx — hanya cabang Log Kunjungan (manajer/admin)",
-    ("makloon-orders", "/customers"):
-        "features/purchasing/makloon/MakloonWizard.jsx — dipagari canCurrent('customer','view') (MP-T5b peruntukan)",
-    ("orders", "/shipments"):
-        "features/orders/OrderDetailPanel.jsx — dipagari can(perms,'wms','view')",
-    ("orders", "/tax-invoices"):
-        "features/orders/OrderDetailPanel.jsx — dipagari can(perms,'tax_invoice','view')",
-    ("hr-employees", "/users"):
-        "features/hr/EmployeesView.jsx — dipagari can(perms,'user','view') (K-SDM-01: Finance membuka Karyawan)",
-    # Modul API bersama dua meja kerja: satu berkas dipakai dua layar, masing-masing
-    # hanya dibuka perannya sendiri → berlaku di layar mana pun yang mengimpornya.
-    ("*", "/finance/desk"):
-        "features/sales_admin/workDeskApi.js — satu modul API dua meja kerja; "
-        "Meja Finance hanya dibuka peran finance",
-    ("*", "/sales-admin/desk"):
-        "features/sales_admin/workDeskApi.js — dipanggil hanya dari Meja Admin Sales",
-    # ── Ditambahkan 2026-08-15 setelah audit diperluas ke SEMUA peran ────────────
-    ("md-products", "/admin/integrations"):
-        "features/admin/AdminView.jsx — <IntegrationsPanel> hanya dirender saat "
-        "tab 'integrations' (Pusat Pengaturan, admin); layar Master Produk memakai only=['products']",
-    ("md-categories", "/admin/integrations"):
-        "features/admin/AdminView.jsx — idem (only=['categories'])",
-    ("md-uoms", "/admin/integrations"):
-        "features/admin/AdminView.jsx — idem (only=['uoms'])",
-    ("md-products", "/products/sales-owners"):
-        "features/admin/AdminView.jsx — loadSalesOwners() dipagari can(perms,'product','update')",
-    ("md-categories", "/products/sales-owners"):
-        "features/admin/AdminView.jsx — idem",
-    ("md-uoms", "/products/sales-owners"):
-        "features/admin/AdminView.jsx — idem",
-    ("inventory-board", "/internal-requests"):
-        "features/inventory/InventoryStatusBoard.jsx — modal 'Minta dari PT lain' "
-        "hanya dirender bila can(perms,'internal_request','create')",
-    ("inventory-board", "/internal-requests/meta"):
-        "features/inventory/InventoryStatusBoard.jsx — idem (modal yang sama)",
-    ("contra-bons", "/suppliers"):
-        "features/purchasing/contrabon/ContraBonsView.jsx — `if (!canWrite) return;` "
-        "sebelum mengambil daftar supplier (wizard Kontrabon baru)",
-    ("contra-bons", "/bank-accounts"):
-        "features/purchasing/contrabon/PayModal.jsx & PaymentScheduleModal.jsx — "
-        "modal pembayaran hanya dirender untuk peran yang boleh membayar",
-    ("purchase-returns", "/gl/cash-accounts"):
-        "features/purchasing/ReturnDetailPanel.jsx — fetch akun refund dipagari canApprove",
-    # ── Kas & Bank 3 (gate pohon akhir 28 Nov) — Kas Kecil dibuka peran ber-izin PD/LPJ tanpa `cash.view` (sales,
-    # sales_admin). Kedua rute menuntut `cash.view`; pemanggilnya di layar ini dipagari IZIN (uji jest
-    # `kb3DanaTetap` "peran PD/LPJ tanpa cash.view … tidak pernah memanggil", bukti-merah: gerbang dicabut → merah).
-    ("petty-cash", "/kas-kecil/dana-tetap"):
-        "features/pettycash/PettyCashView.jsx — bagian 'Dana tetap' (DanaTetapView → IsiUlangModal) hanya bila "
-        "lihatDanaTetap = can(perms,'cash','view') (= izin rute); preset bagian dana-tetap jatuh ke Pengajuan dana",
-    # Kas & Bank 4 (gate pohon akhir 28 Nov) — chip "Uang muka terbuka" (UangMukaTerbukaView) juga dipagari `cash.view`
-    # (uji jest `kb3DanaTetap` "peran PD/LPJ tanpa cash.view …": preset bagian uang-muka-terbuka → tanpa panggilan).
-    ("petty-cash", "/uang-muka/terbuka"):
-        "features/pettycash/PettyCashView.jsx — bagian 'Uang muka terbuka' hanya bila lihatDanaTetap = "
-        "can(perms,'cash','view') (= izin rute); preset bagian uang-muka-terbuka jatuh ke Pengajuan dana",
-    ("petty-cash", "/bank-accounts"):
-        "features/pettycash — CashAccountField hanya di aksi kas: pop-up Cairkan (CashAdvanceDetail, canDisburse = "
-        "can cash_advance.disburse) & SettlementCashModal (SettlementDetail/PettyCashView, canPay = can "
-        "cash_settlement.pay); peran bawaan pemegang disburse/pay semuanya memegang cash.view",
-    # ── FASE D (2026-08-20) — layar Permintaan Desain dilihat 4 peran ────────────
-    # Catatan penting soal DUA baris di bawah: keduanya pagar NYATA di layar yang
-    # sama, dan sengaja TIDAK ditutup dengan melebarkan izin desainer. Dua tuduhan
-    # lain pada peran ini (`/suppliers` & `/warehouses` di layar Desain & Pattern +
-    # Galeri Desain) TIDAK muncul di daftar ini karena diperbaiki di AKARNYA:
-    # endpointnya dulu menumpang di modul bersama `features/rnd/rndApi.js` padahal
-    # kedua layar itu tak pernah memanggilnya (`listWarehouses` bahkan nol pemakai).
-    # Pembebasan hanya sah bila pagarnya memang ada; kalau sebabnya "endpoint salah
-    # tempat", obatnya memindahkannya — bukan menambah baris di sini.
-    ("design-requests", "/sales-orders"):
-        "features/design/DesignRequestsView.jsx — daftar pesanan hanya diambil di "
-        "dalam `if (!canCreate) return;` (sumber permintaan baru); desainer tidak "
-        "boleh membuat permintaan, jadi <DesignRequestCreateModal> tak pernah dirender",
-    # ── Audit peran 2026-09-22 — 8 pagar nyata didaftarkan; 1 temuan (sales →
-    # /design-requests/meta di form Pesanan Khusus) diperbaiki di AKAR (izin endpoint
-    # menerima `order.create`), jadi tidak ada di daftar ini.
-    ("md-products", "/suppliers"):
-        "features/catalog/CatalogWorkspace.jsx — tombol 'Data SKU & impor' (legacyView → "
-        "AdminView/ProductMasterForm → hooks/useCatalogMasters) hanya dirender bila caps.update",
-    ("purchasing", "/finance/budget-keys"):
-        "features/admin/PurchaseOrderManagement.jsx — menu Buat (POCreateForm → POBudgetPanel) "
-        "disembunyikan bila user.role === 'finance'",
-    ("purchasing", "/makloon-orders/claims"):
-        "features/admin/PurchaseOrderManagement.jsx — MakloonWizard (dulu MakloonOrderCreateModal, dihapus MP-T2) (pengimpor "
-        "makloonApi di layar ini; hanya memakai fetchStages) lahir dari menu Buat yang "
-        "disembunyikan untuk finance",
-    ("purchasing", "/makloon-orders/claims/stats"):
-        "features/admin/PurchaseOrderManagement.jsx — idem (MakloonWizard (dulu MakloonOrderCreateModal, dihapus MP-T2))",
-    ("purchasing", "/makloon-partners/scorecard"):
-        "features/admin/PurchaseOrderManagement.jsx — idem (MakloonWizard (dulu MakloonOrderCreateModal, dihapus MP-T2))",
-    ("purchasing", "/warehouses"):
-        "features/admin/PurchaseOrderManagement.jsx — fetchMasterData() hanya bila canCreate "
-        "(role ≠ finance); MakloonWizard (dulu MakloonOrderCreateModal, dihapus MP-T2) lahir dari menu Buat yang sama",
-    ("purchasing", "/supplier-contracts"):
-        "features/admin/PurchaseOrderManagement.jsx — makloonApi (kontrak supplier) hanya "
-        "diimpor MakloonWizard (dulu MakloonOrderCreateModal, dihapus MP-T2) (menu Buat, disembunyikan untuk finance)",
-    ("purchasing", "/supplier-contracts/policy"):
-        "features/admin/PurchaseOrderManagement.jsx — idem (makloonApi)",
-    ("purchasing", "/supplier-contracts/stats"):
-        "features/admin/PurchaseOrderManagement.jsx — idem (makloonApi)",
-    ("purchasing", "/rfid/labels"):
-        "features/admin/po/PODetailPanel.jsx — <PrintPoLabelsButton> hanya dirender bila "
-        "can(perms,'wms','view') (cetak label roll = urusan gudang)",
-    ("purchasing", "/makloons"):
-        "features/admin/PurchaseOrderManagement.jsx — components/MakloonSelect hanya hidup di "
-        "MakloonWizard (dulu MakloonOrderCreateModal, dihapus MP-T2) (menu Buat disembunyikan untuk finance)",
-    ("purchasing", "/process-recipes"):
-        "features/admin/PurchaseOrderManagement.jsx — idem (MakloonWizard (dulu MakloonOrderCreateModal, dihapus MP-T2))",
-    ("purchasing", "/process-stages"):
-        "features/admin/PurchaseOrderManagement.jsx — idem (makloonApi.fetchStages dari MakloonWizard (dulu MakloonOrderCreateModal, dihapus MP-T2))",
-    ("*", "/md/desk"):
-        "features/sales_admin/workDeskApi.js — modul API bersama; mdDesk hanya dipanggil "
-        "features/desks/RoleDesk.jsx desk='md' (layar md-desk, menu peran md)",
-    ("*", "/warehouse-admin/desk"):
-        "features/sales_admin/workDeskApi.js — modul API bersama; warehouseAdminDesk hanya "
-        "dipanggil features/desks/RoleDesk.jsx desk='warehouse_admin' (layar warehouse-admin-desk)",
-    ("design-requests", "/design/reports/by-designer"):
-        "features/design/DesignRequestsView.jsx — tab 'Rapor Desainer' hanya dirender "
-        "bila canReport (admin/manager: rapor menilai ORANG). Desainer mendapat tab "
-        "'Rapor Saya' → GET /design/reports/mine (angka dirinya, tanpa nama rekan)",
-}
-
-
+#: Endpoint yang **memang** 403 untuk peran tertentu TETAPI tidak pernah dipanggil olehnya karena pemanggilnya sudah
+#: dipagari di kode. G2-C2 (SW-03) — kini DATA per izin pagar di `scripts/sapuan_peran_pagar.py` (`PAGAR_DI_KODE`):
+#: 403 dimaafkan hanya bila peran yang disapu TIDAK memegang pagar itu; baris basi (berkas/cuplikan pagar hilang)
+#: memerah lewat `--periksa-pagar` dan `--self-test`. `TERGATED_DI_KODE` = bentuk lama (layar, path) → alasan, untuk
+#: `gated_reason`/`classify` (uji lama).
 def gated_reason(view, path, gated=None):
     """Alasan pagar-di-kode untuk (layar, path) — mendukung kunci `("*", path)`."""
     g = TERGATED_DI_KODE if gated is None else gated
@@ -397,17 +186,24 @@ def view_to_file():
         direct[m.group(1)] = m.group(2)
 
     out = defaultdict(set)
-    for m in re.finditer(r'activeView\s*===\s*"([\w-]+)"[^\n]{0,400}?<(\w+)', router):
-        view, comp = m.group(1), m.group(2)
-        rel = lazy_map.get(comp) or direct.get(comp)
-        if not rel:
-            continue
-        p = (SRC / rel.lstrip("./")).with_suffix("")
-        for suffix in (".jsx", ".js"):
-            f = Path(str(p) + suffix)
-            if f.exists():
-                out[view].add(f)
-                break
+    # G2-C2 (SW-04) — SEMUA komponen di cabang `activeView === "x"` (sampai cabang berikutnya), bukan hanya komponen
+    # pertama di baris yang sama: dulu cabang berbaris banyak (`{activeView === "finance-desk" && (` ↵ `<FinanceDesk`)
+    # tidak terpetakan sama sekali (layar itu tidak pernah disapu), dan komponen yang dirender lewat prop
+    # (`legacyView={<AdminView …/>}` di md-products) tidak ikut diketuk.
+    cabang = list(re.finditer(r'activeView\s*===\s*"([\w-]+)"', router))
+    for i, m in enumerate(cabang):
+        akhir = cabang[i + 1].start() if i + 1 < len(cabang) else len(router)
+        potong = router[m.end():min(akhir, m.end() + 1200)]
+        for comp in re.findall(r"<([A-Z]\w+)", potong):
+            rel = lazy_map.get(comp) or direct.get(comp)
+            if not rel:
+                continue
+            p = (SRC / rel.lstrip("./")).with_suffix("")
+            for suffix in (".jsx", ".js"):
+                f = Path(str(p) + suffix)
+                if f.exists():
+                    out[m.group(1)].add(f)
+                    break
     return out
 
 
@@ -430,31 +226,20 @@ def _resolve(base: Path, rel: str):
     return None
 
 
-def closure(files, depth=2):
+def closure(files, depth=None):
     """Berkas layar + komponen lokal yang IA IMPOR (bukan seluruh folder).
 
-    Memakai seluruh folder membuat audit menuduh layar mati karena berkas
-    SEBELAHNYA (mis. "Kategori Beban" yang hanya untuk admin) — tuduhan palsu
-    persis yang harus dihindari kalau laporan ini mau dipercaya.
+    G2-C2 (SW-05) — TRANSITIF PENUH (dulu 2 tingkat: rantai panel meja `RoleDesk → DeskQueueCard → DeskRowDetail →
+    deskPanels → DeskDocPanel → useDocStack → registri → bodies/*` tidak pernah tersapu), tanpa berkas infrastruktur
+    (`sapuan_peran_lib.INFRASTRUKTUR`: komponen UI dasar, konfigurasi, konteks, pembungkus API, utilitas).
+
+    Memakai seluruh folder membuat audit menuduh layar mati karena berkas SEBELAHNYA (mis. "Kategori Beban" yang hanya
+    untuk admin) — tuduhan palsu persis yang harus dihindari kalau laporan ini mau dipercaya.
     """
-    seen, frontier = set(files), list(files)
-    for _ in range(depth):
-        nxt = []
-        for f in frontier:
-            try:
-                txt = f.read_text(encoding="utf-8")
-            except Exception:  # noqa: BLE001
-                continue
-            for rel in IMPORT_RE.findall(txt):
-                t = _resolve(f, rel)
-                if t and t not in seen and SRC in t.parents:
-                    seen.add(t)
-                    nxt.append(t)
-        frontier = nxt
-    return seen
+    return lib.penutupan(files, SRC, depth=depth)
 
 
-def paths_for_files(files, all_methods=False):
+def paths_for_files(files, all_methods=False, depth=None):
     """Endpoint yang dipanggil berkas-berkas ini.
 
     `all_methods=False` → hanya GET berpath literal (bisa diketuk buta).
@@ -462,7 +247,7 @@ def paths_for_files(files, all_methods=False):
                           (dipakai analisis IZIN YATIM, bukan pengetukan).
     """
     found = set()
-    for f in sorted(closure(files)):
+    for f in sorted(closure(files, depth=depth)):
         # `components/ui/*` = infrastruktur, bukan data layar.
         if "/components/ui/" in str(f):
             continue
@@ -476,7 +261,9 @@ def paths_for_files(files, all_methods=False):
         else:
             for m in GET_RE.finditer(txt):
                 raw = m.group(1)
-                if "${" in raw:              # butuh id nyata → tak bisa diketuk buta
+                # butuh id nyata → templat berparameter (SW-04). G2-C2: hanya PATH yang dinilai — `?order_id=${id}` di
+                # kueri tidak membuat path literal tak bisa diketuk (dulu path seperti itu tidak pernah disapu).
+                if "${" in raw.split("?")[0]:
                     continue
                 found.add(raw.split("?")[0].rstrip("/") or "/")
     return found
@@ -498,21 +285,40 @@ def norm_path(raw):
     return p.rstrip("/") or "/"
 
 
-# ─── 4. Ketuk endpoint sebagai tiap peran ────────────────────────────────────
-def login(email):
-    cl = httpx.Client(base_url=BASE, timeout=60.0)
-    r = cl.post("/api/auth/login", json={"email": email, "password": PWD})
+# ─── 4. Ketuk endpoint sebagai tiap peran (async: CLI memakai server nyata, `tests_mem` memakai aplikasi tiruan) ──
+def templates_for_files(files, depth=None):
+    """G2-C2 (SW-04) — GET berparameter di penutupan impor layar → templat ber-`*` (diketuk dengan id contoh)."""
+    return lib.templat_get(sorted(closure(files, depth=depth)))
+
+
+#: G2-C2 (SW-05) — kedalaman impor yang DINILAI merah. Penutupan penuh dihitung dan 403 di kedalaman lebih dari ini
+#: dilaporkan sebagai INDIKASI (kuning): di sana kebanyakan pemanggil adalah dialog aksi yang dipagari izin di layar,
+#: dan pagarnya belum terdaftar di `sapuan_peran_pagar.py` — tanpa pemisahan ini sapuan berubah dari "hijau palsu" ke
+#: "merah palsu". Baris pagar yang ditambahkan untuk dialog dalam membuat indikasinya hilang.
+KEDALAMAN_DINILAI = 2
+
+
+async def masuk(klien, email, sandi=PWD):
+    """Login → (kepala HTTP, jawaban login)."""
+    r = await klien.post("/api/auth/login", json={"email": email, "password": sandi})
     r.raise_for_status()
     body = r.json()
-    cl.headers.update({"Authorization": f"Bearer {body['token']}", "X-Entity-Id": ENT})
-    return cl, body
+    tok = body.get("token") or body.get("session_token") or (body.get("session") or {}).get("token")
+    return {"Authorization": f"Bearer {tok}", "X-Entity-Id": ENT}, body
 
 
-def probe(cl, cache, path):
+async def probe(klien, kepala, cache, path, contoh=None):
+    """Kode jawaban GET `/api{path}` (tersinggah). `contoh` (SW-04) — id contoh dari jawaban daftar dicatat."""
     if path in cache:
         return cache[path]
     try:
-        code = cl.get(f"/api{path}").status_code
+        r = await klien.get(f"/api{path}", headers=kepala)
+        code = r.status_code
+        if contoh is not None and code == 200:
+            try:
+                lib.kumpulkan_contoh(path, r.json(), contoh)
+            except Exception:  # noqa: BLE001 — bukan JSON
+                pass
     except Exception:  # noqa: BLE001
         code = -1
     cache[path] = code
@@ -570,6 +376,10 @@ def perm_to_endpoints():
                 out[(mod, act)].add(key)
             for blob in ANYPERM_RE.findall(text):
                 for mod, act in PAIR_RE.findall(blob):
+                    out[(mod, act)].add(key)
+            for meja in lib.PINTU_RE.findall(text):   # G2-C2 — pintu meja dari tabel antrean → izin
+                from services import desk_queue_access as _dqa
+                for mod, act in _dqa.pintu(meja):
                     out[(mod, act)].add(key)
     return out
 
@@ -699,6 +509,7 @@ def self_test():
         print(f"  [{G + 'PASS' + X if ok_ else R + 'FAIL' + X}] {nama}  "
               f"(harap={harap} dapat={got})")
 
+    gagal += self_test_g2c2()
     if gagal:
         print(f"{R}{B}  SELF-TEST MERAH — logika penilaian audit tidak bisa dipercaya.{X}")
     else:
@@ -706,131 +517,315 @@ def self_test():
     return gagal
 
 
+def self_test_g2c2():
+    """G2-C2 — bukti-merah aturan baru (SW-01…SW-05, SW-08). Tanpa backend."""
+    gagal = 0
+
+    def cek(nama, ok_):
+        nonlocal gagal
+        gagal += 0 if ok_ else 1
+        print(f"  [{G + 'PASS' + X if ok_ else R + 'FAIL' + X}] {nama}")
+
+    tabel = {("orders", "/shipments"): lib.Pagar("features/orders/OrderDetailPanel.jsx", "x", "dipagari can(wms.view)",
+                                                 lib.salah_satu(("wms", "view")))}
+    _, _, v1 = lib.nilai_layar({"/sales-orders": 200, "/shipments": 403}, "orders", {"order": ["view"]}, tabel)
+    _, _, v2 = lib.nilai_layar({"/sales-orders": 200, "/shipments": 403}, "orders", {"wms": ["view"]}, tabel)
+    cek("SW-03 403 dimaafkan bila pagar TERTUTUP bagi peran itu", v1 == "ok")
+    cek("SW-03 403 MERAH bila peran memegang pagar (kode memanggil, server menolak)", v2 == "panel")
+    usang = lib.periksa_pagar_usang({("x", "/y"): lib.Pagar("features/tidak/ada.jsx", "apa", "basi")}, SRC)
+    cek("SW-03 baris maaf yang berkasnya hilang → usang", len(usang) == 1)
+    cek("SW-03 tabel pagar sekarang tanpa baris usang", lib.periksa_pagar_usang(PAGAR_DI_KODE, SRC) == [])
+    rencana = lib.rencana_akun(["qc", "sales"], [{"email": "sales@kainnusantara.id", "role": "sales"}])
+    cek("SW-01 peran tanpa akun seed → akun sementara", rencana["qc"]["sumber"] == "sementara"
+        and rencana["sales"]["sumber"] == "dikenal")
+    cek("SW-01 semua peran bawaan matriks (13) masuk rencana", len(lib.peran_bawaan()) >= 13)
+    cek("SW-04 templat berparameter diisi id contoh", lib.isi_contoh("/sales-orders/*/lines", {"/sales-orders": ["so1"]})
+        == "/sales-orders/so1/lines" and lib.isi_contoh("/x/*", {}) is None)
+    rd = SRC / "features/desks/RoleDesk.jsx"
+    cek("SW-05 penutupan transitif mencapai isi pratinjau (bodies/*)",
+        any("/preview/bodies/" in str(f) for f in closure([rd])))
+    modul = [{"id": "a", "levels_available": ["none", "view", "manage"]}, {"id": "b", "levels_available": ["none", "view"]}]
+    peran = lib.bangkitkan_peran(modul, seed=7, n_acak=2)
+    cek("SW-08 pembangkit deterministik per benih", peran == lib.bangkitkan_peran(modul, seed=7, n_acak=2)
+        and {p["jenis"] for p in peran} >= {"satu_modul", "semua_kecuali_satu", "acak", "tanpa_acuan", "manajer_kosong"})
+    return gagal
+
+
+def periksa_pagar():
+    """`--periksa-pagar` (statis) — baris maaf basi: berkas/cuplikan pagar hilang, atau path tidak lagi dipanggil
+    layar itu (penutupan impor penuh: GET literal + templat)."""
+    v2f = view_to_file()
+    dipanggil = {}
+    for view, files in v2f.items():
+        dipanggil[view] = set(paths_for_files(files)) | set(templates_for_files(files))
+    masalah = lib.periksa_pagar_usang(PAGAR_DI_KODE, SRC, dipanggil)
+    print(f"{B}== Pagar sapuan peran: {len(PAGAR_DI_KODE)} baris, {len(masalah)} basi =={X}")
+    for (view, path), m in masalah:
+        print(f"  {R}✗{X} ({view}, {path}) — {m}")
+    return 1 if masalah else 0
+
+
+def ekspor_peta(tujuan):
+    """`--ekspor-peta PATH` (statis, SW-06) — peta endpoint → izin untuk uji jest berbasis sifat."""
+    peta = lib.peta_endpoint_izin()
+    lib.tulis_peta(Path(tujuan), peta)
+    print(f"peta endpoint → izin: {len(peta)} endpoint → {tujuan}")
+    return 0
+
+
+def paths_for_files_depth(files, depth):
+    found = set()
+    for f in sorted(lib.penutupan(files, SRC, depth=depth)):
+        try:
+            txt = f.read_text(encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            continue
+        for m in GET_RE.finditer(txt):
+            raw = m.group(1)
+            if "${" not in raw:
+                found.add(raw.split("?")[0].rstrip("/") or "/")
+    return found
+
+
+def statik_per_layar():
+    """`--statik` — per layar (tanpa server): GET literal penutupan 2 tingkat vs penuh, dan templat berparameter
+    (bukti dampak SW-04/SW-05 untuk laporan)."""
+    v2f = view_to_file()
+    tot = {"lit2": 0, "litp": 0, "tmp": 0}
+    for _view, files in sorted(v2f.items()):
+        tot["lit2"] += len(paths_for_files_depth(files, 2))
+        tot["litp"] += len(paths_for_files(files))
+        tot["tmp"] += len(templates_for_files(files))
+    print(f"{len(v2f)} layar · GET literal (2 tingkat) {tot['lit2']} → (penuh) {tot['litp']} · templat berparameter "
+          f"{tot['tmp']}")
+    return 0
+
+
+# ─── 6. Pengemudi (async) ───────────────────────────────────────────────────────
+def _daftar(j, *kunci):
+    if isinstance(j, list):
+        return j
+    for k in kunci:
+        if isinstance((j or {}).get(k), list):
+            return j[k]
+    return []
+
+
+async def menu_akun(klien, kepala, peran_server, nav_statis):
+    """(id peran, izin, layar terlihat) akun ini — SW-02: dari `/auth/me` + `/api/roles`, ditiru seperti layar."""
+    me = (await klien.get("/api/auth/me", headers=kepala)).json()
+    rid = me.get("role") or ""
+    entries = lib.parse_nav((SRC / "config/navStructure.js").read_text(encoding="utf-8"))
+    hubs = lib.parse_hub_tabs((SRC / "config/hubTabs.js").read_text(encoding="utf-8"))
+    k = lib.KonteksMenu(role=rid, me=me, peran_server=peran_server, role_nav_statis=nav_statis, entries=entries,
+                        hub_tabs=hubs)
+    return rid, me.get("permissions") or {}, lib.menu_dari_server(k)
+
+
+async def sapu_akun(klien, kepala, perms, views, v2f, tabel=None):
+    """Sapu satu akun: tiap layar terlihat → GET literal (catat id contoh) → GET berparameter berisi contoh.
+
+    Kedalaman impor ≤ `KEDALAMAN_DINILAI` dinilai merah (layar/panel mati); lebih dalam (penutupan penuh, SW-05) →
+    `panel_dalam` (indikasi). Path berparameter tanpa id contoh → `tak_teruji` (tidak dihitung hijau maupun merah)."""
+    tabel = PAGAR_DI_KODE if tabel is None else tabel
+    cache, contoh = {}, {}
+    mati, panel, dalam, tanpa_endpoint, dijelaskan, tak_teruji = [], [], [], [], [], []
+    for view in sorted(views):
+        files = v2f.get(view)
+        if not files or view in TANPA_DATA_SENDIRI:
+            continue
+        lit_d = set(paths_for_files(files, depth=KEDALAMAN_DINILAI))
+        tmp_d = set(templates_for_files(files, depth=KEDALAMAN_DINILAI))
+        lit = sorted(set(paths_for_files(files)) | lit_d)
+        tmpl = sorted(set(templates_for_files(files)) | tmp_d)
+        if not lit and not tmpl:
+            tanpa_endpoint.append(view)
+            continue
+        codes = {p: await probe(klien, kepala, cache, p, contoh) for p in lit}
+        for t in tmpl:
+            isi = lib.isi_contoh(t, contoh)
+            if isi is None:
+                codes[t] = -2
+                tak_teruji.append((view, t))
+            else:
+                codes[t] = await probe(klien, kepala, cache, isi)
+        dinilai = {p: c for p, c in codes.items() if p in lit_d or p in tmp_d}
+        ditolak, maaf, verdict = lib.nilai_layar(dinilai, view, perms, tabel)
+        if verdict == "mati":
+            mati.append((view, ditolak))
+        elif verdict == "panel":
+            panel.append((view, ditolak))
+        lain = {p: c for p, c in codes.items() if p not in dinilai}
+        tolak_dalam, maaf_dalam, _ = lib.nilai_layar(lain, view, perms, tabel)
+        if tolak_dalam:
+            dalam.append((view, tolak_dalam))
+        if maaf or maaf_dalam:
+            dijelaskan.append((view, maaf + maaf_dalam))
+    return {"menu": sorted(views), "layar_mati": mati, "panel_mati": panel, "panel_dalam": dalam,
+            "tergated_di_kode": dijelaskan, "tanpa_endpoint_terdeteksi": tanpa_endpoint, "tak_teruji": tak_teruji}
+
+
+async def akun_sementara(klien, kepala_admin, rid, label=""):
+    """Akun sementara berperan `rid` (M47: hanya data acuan dev; dibersihkan `run_with_restore`)."""
+    import secrets
+    nonce = secrets.token_hex(3)
+    email = f"sapuan.{rid}.{nonce}@uji.id".lower()
+    sandi = "Sapuan-" + secrets.token_urlsafe(12)
+    r = await klien.post("/api/users", headers=kepala_admin, json={
+        "name": f"Sapuan {label or rid}", "email": email, "role": rid, "password": sandi,
+        "home_entity_id": ENT, "allowed_entity_ids": [ENT]})
+    if r.status_code != 200:
+        raise RuntimeError(f"akun sementara {rid}: {r.status_code} {r.text[:160]}")
+    kepala, _ = await masuk(klien, email, sandi)
+    return email, kepala
+
+
+async def peran_sintetis(klien, kepala_admin, seed, n_acak):
+    """SW-08 — buat peran kustom sintetis lewat `POST /api/access/roles` (+ sifat lewat PATCH) → [(label, id)]."""
+    mods = _daftar((await klien.get("/api/access/modules", headers=kepala_admin)).json(), "modules")
+    out = []
+    for spek in lib.bangkitkan_peran(mods, seed=seed, n_acak=n_acak):
+        r = await klien.post("/api/access/roles", headers=kepala_admin, json={
+            "label": f"{spek['label']} #{seed}", "base_role": spek["base_role"], "levels": spek["levels"],
+            "description": "peran sapuan sintetis G2-C2 (dibersihkan)"})
+        if r.status_code != 200:
+            raise RuntimeError(f"peran sintetis {spek['label']}: {r.status_code} {r.text[:160]}")
+        rid = (r.json().get("role") or r.json())["id"]
+        if spek["traits"]:
+            await klien.patch(f"/api/access/roles/{rid}", headers=kepala_admin, json={"traits": spek["traits"]})
+        out.append((spek["label"], rid))
+    return out
+
+
+async def jalankan(klien, roles=None, sintetis=False, seed=0, n_acak=6, verbose=False, as_json=False, cetak=print,
+                   kepala_admin=None):
+    """Sapuan utuh. → (kode keluar, hasil). `klien` = httpx.AsyncClient (server nyata atau aplikasi tiruan)."""
+    if kepala_admin is None:
+        kepala_admin, _ = await masuk(klien, AKUN["admin"])
+    roles = roles if roles is not None else lib.peran_bawaan()
+    pengguna = _daftar((await klien.get("/api/users", headers=kepala_admin)).json(), "users", "items")
+    rencana = lib.rencana_akun(roles, pengguna)
+    akun = []   # (label, email, kepala)
+    for rid in roles:
+        r = rencana[rid]
+        try:
+            if r["sumber"] == "sementara":
+                email, kepala = await akun_sementara(klien, kepala_admin, rid)
+                email += " (sementara)"
+            else:
+                email = r["email"]
+                kepala, _ = await masuk(klien, email)
+        except Exception as exc:  # noqa: BLE001 — peran yang tak bisa disapu = MERAH, bukan dilewati diam-diam
+            cetak(f"{R}Peran {rid} tidak bisa disapu: {exc}{X}")
+            return 2, {}
+        akun.append((rid, email, kepala))
+    if sintetis:
+        for label, rid in await peran_sintetis(klien, kepala_admin, seed, n_acak):
+            email, kepala = await akun_sementara(klien, kepala_admin, rid, label)
+            akun.append((label, email + " (sintetis)", kepala))
+    peran_server = {e["id"]: e for e in _daftar((await klien.get("/api/roles", headers=kepala_admin)).json(), "roles")}
+    nav_statis = nav.parse_role_nav()
+    v2f = view_to_file()
+    p2e = perm_to_endpoints()
+    fe_calls = all_frontend_calls()
+    hasil = {}
+    for label, email, kepala in akun:
+        rid, perms, views = await menu_akun(klien, kepala, peran_server, nav_statis)
+        h = await sapu_akun(klien, kepala, perms, views, v2f)
+        h.update({"akun": email, "peran": rid, "izin_yatim": orphan_permissions(perms, fe_calls, p2e)})
+        hasil[label] = h
+    temuan = cetak_laporan(hasil, verbose, cetak)
+    if as_json:
+        cetak(json.dumps(hasil, indent=1, default=str))
+    return (1 if temuan else 0), hasil
+
+
+def cetak_laporan(hasil, verbose=False, cetak=print):
+    temuan = 0
+    for label, h in hasil.items():
+        cetak(f"\n{B}▶ {label}{X}  ({h['akun']})")
+        cetak(f"  menu terlihat: {len(h['menu'])} · layar dengan endpoint terdeteksi: "
+              f"{len(h['menu']) - len(h['tanpa_endpoint_terdeteksi'])} · path berparameter tak teruji: "
+              f"{len(h['tak_teruji'])}")
+        for judul, kunci in (("LAYAR MATI (menu terlihat tetapi SEMUA datanya 403)", "layar_mati"),
+                             ("PANEL MATI (layar terbuka, panel/dropdown 403 tanpa penjelasan)", "panel_mati")):
+            if h[kunci]:
+                temuan += len(h[kunci])
+                cetak(f"  {R}{judul}: {len(h[kunci])}{X}")
+                for view, paths in h[kunci]:
+                    cetak(f"    {R}✗{X} {view:28s} → " + ", ".join(paths[:4]))
+        if not h["layar_mati"] and not h["panel_mati"]:
+            cetak(f"  {G}✓ tidak ada layar/panel mati{X}")
+        if verbose and h["tergated_di_kode"]:
+            cetak(f"  {DIM}403 yang pagarnya tertutup bagi peran ini (bukan temuan): {len(h['tergated_di_kode'])} layar{X}")
+        if h.get("panel_dalam"):
+            cetak(f"  {Y}403 di impor lebih dalam dari {KEDALAMAN_DINILAI} tingkat (indikasi; pagari atau daftarkan "
+                  f"pagarnya): {len(h['panel_dalam'])} layar{X}")
+            if verbose:
+                for view, paths in h["panel_dalam"]:
+                    cetak(f"    {Y}○{X} {view:28s} → " + ", ".join(paths[:6]))
+        if verbose and h["tak_teruji"]:
+            cetak(f"  {DIM}tak teruji (tanpa id contoh): " + ", ".join(f"{v}:{t}" for v, t in h["tak_teruji"][:8]) + X)
+        if h["izin_yatim"]:
+            cetak(f"  {Y}izin tulis tanpa pintu di layar (indikasi): {len(h['izin_yatim'])}{X}")
+    cetak(f"\n{B}{'=' * 78}{X}")
+    if temuan:
+        cetak(f"  {R}{B}{temuan} LAYAR/PANEL MATI ditemukan — beri izin bacanya, pagari pemanggilnya di kode (lalu "
+              f"daftarkan pagarnya di sapuan_peran_pagar.py), ATAU cabut menunya.{X}")
+    else:
+        cetak(f"  {G}{B}HIJAU — setiap menu yang terlihat bisa dipakai perannya.{X}")
+    cetak(f"{B}{'=' * 78}{X}")
+    return temuan
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--roles", default="", help="daftar peran dipisah koma (baku: semua)")
-    ap.add_argument("--self-test", action="store_true",
-                    help="bukti-merah logika penilaian (tanpa backend)")
+    ap.add_argument("--roles", default="", help="daftar peran dipisah koma (baku: SEMUA peran bawaan matriks)")
+    ap.add_argument("--self-test", action="store_true", help="bukti-merah logika penilaian (tanpa backend)")
+    ap.add_argument("--periksa-pagar", action="store_true", help="SW-03: baris maaf basi (statis, tanpa backend)")
+    ap.add_argument("--ekspor-peta", default="", help="SW-06: tulis peta endpoint → izin (JSON) ke PATH (statis)")
+    ap.add_argument("--statik", action="store_true", help="SW-04/05: hitung endpoint per layar (statis)")
+    ap.add_argument("--sintetis", action="store_true", help="SW-08: + peran kustom sintetis (HANYA data acuan dev)")
+    ap.add_argument("--seed", type=int, default=0, help="benih pembangkit peran sintetis (dicatat di laporan)")
+    ap.add_argument("--n-acak", type=int, default=6, help="jumlah peran sintetis acak")
     args = ap.parse_args()
 
     if args.self_test:
         return 1 if self_test() else 0
+    if args.periksa_pagar:
+        return periksa_pagar()
+    if args.ekspor_peta:
+        return ekspor_peta(args.ekspor_peta)
+    if args.statik:
+        return statik_per_layar()
 
-    roles = [r.strip() for r in args.roles.split(",") if r.strip()] or list(AKUN)
-    bad = [r for r in roles if r not in AKUN]
+    semua_peran = lib.peran_bawaan()
+    roles = [r.strip() for r in args.roles.split(",") if r.strip()] or semua_peran
+    bad = [r for r in roles if r not in semua_peran]
     if bad:
-        print(f"{R}Peran tak dikenal: {bad}. Pilihan: {list(AKUN)}{X}")
+        print(f"{R}Peran tak dikenal: {bad}. Pilihan: {semua_peran}{X}")
         return 2
+    print(f"{B}{'=' * 78}\n  AUDIT PERAN — menu terlihat (dari server) vs data yang boleh dibaca"
+          f"\n  {BASE}  ·  peran: {', '.join(roles)}" + (f"  ·  + sintetis benih {args.seed}" if args.sintetis else "")
+          + f"\n{'=' * 78}{X}")
+    import asyncio
 
-    print(f"{B}{'=' * 78}\n  AUDIT PERAN — menu terlihat vs data yang boleh dibaca"
-          f"\n  {BASE}  ·  peran: {', '.join(roles)}\n{'=' * 78}{X}")
+    async def _jalan():
+        async with httpx.AsyncClient(base_url=BASE, timeout=60.0) as klien:
+            kode, _ = await jalankan(klien, roles, sintetis=args.sintetis, seed=args.seed, n_acak=args.n_acak,
+                                     verbose=args.verbose, as_json=args.json)
+            return kode
+    return asyncio.run(_jalan())
 
-    reach, _entries = menu_per_role(roles)
-    v2f = view_to_file()
-    p2e = perm_to_endpoints()
-    fe_calls = all_frontend_calls()
 
-    clients, perms = {}, {}
-    for role in roles:
-        email = AKUN[role]
-        try:
-            cl, body = login(email)
-        except Exception as exc:  # noqa: BLE001
-            print(f"{R}Tidak bisa login {email}: {exc}{X}")
-            return 2
-        clients[role] = cl
-        perms[role] = (body.get("user") or {}).get("permissions") or body.get(
-            "permissions") or {}
-
-    hasil = {}
-    for role in roles:
-        cache = {}
-        mati, panel, tanpa_endpoint, dijelaskan = [], [], [], []
-        for view in sorted(reach[role]):
-            files = v2f.get(view)
-            if not files:
-                continue
-            if view in TANPA_DATA_SENDIRI:
-                continue
-            paths = paths_for_files(files)
-            if not paths:
-                tanpa_endpoint.append(view)
-                continue
-            codes = {p: probe(clients[role], cache, p) for p in sorted(paths)}
-            ditolak, tergated, verdict = classify(codes, view)
-            if verdict == "mati":
-                mati.append((view, ditolak))
-            elif verdict == "panel":
-                panel.append((view, ditolak))
-            if tergated:
-                dijelaskan.append((view, tergated))
-        hasil[role] = {"menu": sorted(reach[role]), "layar_mati": mati,
-                       "panel_mati": panel,
-                       "tergated_di_kode": dijelaskan,
-                       "tanpa_endpoint_terdeteksi": tanpa_endpoint,
-                       "izin_yatim": orphan_permissions(perms[role], fe_calls, p2e)}
-
-    # ── Laporan ──────────────────────────────────────────────────────────────
-    temuan = 0
-    for role in roles:
-        h = hasil[role]
-        print(f"\n{B}▶ {role}{X}  ({AKUN[role]})")
-        print(f"  menu terlihat: {len(h['menu'])} · layar dengan endpoint terdeteksi: "
-              f"{len(h['menu']) - len(h['tanpa_endpoint_terdeteksi'])}")
-        for judul, kunci in (("LAYAR MATI (menu terlihat tetapi SEMUA datanya 403)", "layar_mati"),
-                             ("PANEL MATI (layar terbuka, panel/dropdown 403 tanpa penjelasan)",
-                              "panel_mati")):
-            if h[kunci]:
-                temuan += len(h[kunci])
-                print(f"  {R}{judul}: {len(h[kunci])}{X}")
-                for view, paths in h[kunci]:
-                    print(f"    {R}✗{X} {view:28s} → " + ", ".join(paths[:4]))
-        if not h["layar_mati"] and not h["panel_mati"]:
-            print(f"  {G}✓ tidak ada layar/panel mati{X}")
-        if h["tergated_di_kode"] and args.verbose:
-            print(f"  {DIM}403 yang SUDAH dipagari di kode (bukan temuan): "
-                  f"{len(h['tergated_di_kode'])} layar{X}")
-            for view, paths in h["tergated_di_kode"]:
-                for p in paths:
-                    print(f"    {DIM}· {view:22s} {p:26s} {gated_reason(view, p)}{X}")
-        if h["izin_yatim"]:
-            print(f"  {Y}izin tulis tanpa pintu di layar (indikasi): "
-                  f"{len(h['izin_yatim'])}{X}"
-                  + ("" if args.verbose else f" {DIM}(pakai -v untuk rincian){X}"))
-            if args.verbose:
-                for izin, eps in h["izin_yatim"]:
-                    print(f"    {Y}○{X} {izin:28s} endpoint: " + ", ".join(eps))
-
-    # ── Beda menu antar peran (dibaca sekali pandang) ────────────────────────
-    if "sales" in hasil and "sales_admin" in hasil:
-        only_sales = sorted(set(hasil["sales"]["menu"]) - set(hasil["sales_admin"]["menu"]))
-        only_sa = sorted(set(hasil["sales_admin"]["menu"]) - set(hasil["sales"]["menu"]))
-        print(f"\n{B}▶ BEDA MENU sales vs Admin Sales{X}")
-        print(f"  hanya sales      ({len(only_sales)}): " + (", ".join(only_sales) or "—"))
-        print(f"  hanya Admin Sales({len(only_sa)}): " + (", ".join(only_sa) or "—"))
-
-    print(f"\n{B}{'=' * 78}{X}")
-    if temuan:
-        print(f"  {R}{B}{temuan} LAYAR/PANEL MATI ditemukan — beri izin bacanya, "
-              f"pagari pemanggilnya di kode (lalu daftarkan alamat pagarnya), "
-              f"ATAU cabut menunya.{X}")
-    else:
-        print(f"  {G}{B}HIJAU — setiap menu yang terlihat bisa dipakai perannya.{X}")
-    print(f"{B}{'=' * 78}{X}")
-
-    if args.json:
-        print(json.dumps(hasil, indent=1, default=str))
-    return 1 if temuan else 0
-
+STATIS = ("--self-test", "--periksa-pagar", "--statik", "--ekspor-peta")
 
 if __name__ == "__main__":
-    # Audit ini MENGETUK HTTP nyata (login tiap peran + ratusan GET), jadi ia MENGUBAH
-    # data: tiap `POST /auth/login` menulis satu baris `audit_logs` — persis residu yang
-    # membuat gate `INV-GATE-01` memerah saat audit ini pertama kali didaftarkan.
-    # Aturan repo untuk gate runtime: snapshot DB sebelum uji & pulihkan di `finally`
-    # (scripts/guardrails/_common.py). `--self-test` murni statik → tak menyentuh DB.
-    if "--self-test" in sys.argv:
+    # Audit ini MENGETUK HTTP nyata (login tiap peran + ratusan GET; `--sintetis` + akun & peran sementara), jadi ia
+    # MENGUBAH data: tiap `POST /auth/login` menulis satu baris `audit_logs`. Aturan repo untuk gate runtime: snapshot DB
+    # sebelum uji & pulihkan di `finally` (scripts/guardrails/_common.py). Mode statis tidak menyentuh DB.
+    if any(a.split("=")[0] in STATIS for a in sys.argv[1:]):
         sys.exit(main())
     sys.exit(run_with_restore(main))

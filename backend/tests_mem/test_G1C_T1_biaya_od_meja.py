@@ -34,7 +34,9 @@ def _subjudul(desk):
 
 
 async def test_peran_tanpa_view_cost_tidak_melihat_biaya_kontrak(klien, sesi, akun, peran_tanpa_acuan, od_kunci_harga):
-    peran = await peran_tanpa_acuan({"order": ["view", "confirm"]})   # pintu meja ada, `od_pricing.view_cost` tidak
+    # pintu meja + antrean kunci harga ada (G2-C2: antrean `od_kunci_harga` = `order.confirm` + `od_pricing.lock`),
+    # `od_pricing.view_cost` tidak
+    peran = await peran_tanpa_acuan({"order": ["view", "confirm"], "od_pricing": ["lock"]})
     u = await akun(peran)
     r = await klien.get("/api/sales-admin/desk", headers=await sesi(u))
     assert r.status_code == 200, r.text
@@ -50,7 +52,7 @@ async def test_pemegang_view_cost_melihat_biaya_kontrak(klien, kepala_admin, od_
 
 
 async def test_peran_kustom_diberi_view_cost_melihat(klien, sesi, akun, peran_tanpa_acuan, od_kunci_harga):
-    peran = await peran_tanpa_acuan({"order": ["view", "confirm"], "od_pricing": ["view_cost"]})
+    peran = await peran_tanpa_acuan({"order": ["view", "confirm"], "od_pricing": ["lock", "view_cost"]})
     u = await akun(peran)
     r = await klien.get("/api/sales-admin/desk", headers=await sesi(u))
     assert "kontrak Rp 48,000" in _subjudul(r.json())

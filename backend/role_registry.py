@@ -46,6 +46,8 @@ lama (`role_in`/`role_satisfies` lewat `SETARA_PERAN`). Peringkat (`rank`) Finan
 """
 from typing import Any, Dict, List, Optional
 
+from services import desk_queue_access as _dqa   # G2-C2 — pintu meja untuk pilihan halaman awal (tanpa ketergantungan lain)
+
 # ─── REGISTRY ────────────────────────────────────────────────────────────────
 # `home_view`/`home_nav_id` WAJIB sama dengan `frontend/src/config/navMeta.js`
 # (ROLE_HOME_REGISTRY). POC E-8 memeriksa kesamaannya supaya tidak diam-diam bercabang.
@@ -347,7 +349,8 @@ PRT4_BUILTIN_TRAITS: Dict[str, Dict[str, str]] = {
 #: Halaman awal bawaan peran bawaan (foto registry sebelum `apply_traits` menimpa `home_view`/`home_nav_id`).
 BUILTIN_HOME: Dict[str, tuple] = {rid: (r["home_view"], r["home_nav_id"]) for rid, r in ROLES.items()}
 PROFILE_HOME = ("hr-my-profile", "hr-my-profile")
-#: Pilihan halaman awal: `requires` = izin (sumber daya, aksi) yang dibutuhkan layarnya; `needs_category` = meja kerja.
+#: Pilihan halaman awal: `requires` = izin (sumber daya, aksi) yang dibutuhkan layarnya; `requires_any` = salah satu dari
+#: beberapa pasangan (G2-C2: pintu meja); `needs_category` = meja kerja.
 HOME_CHOICES: List[Dict[str, Any]] = [
     {"view": "hr-my-profile", "nav_id": "hr-my-profile", "label": "Profil Saya", "requires": None},
     {"view": "my-desk", "nav_id": "my-desk", "label": "Meja Saya", "requires": None, "needs_category": True},
@@ -356,8 +359,10 @@ HOME_CHOICES: List[Dict[str, Any]] = [
     {"view": "admin-home", "nav_id": "home", "label": "Beranda Admin", "requires": ("manager_home", "view")},
     {"view": "sales-admin-desk", "nav_id": "sales-admin-desk", "label": "Meja Admin Sales",
      "requires": ("order", "confirm")},
-    {"view": "finance-desk", "nav_id": "finance-tower", "label": "Meja Keuangan",   # MN-T1 — tab Beranda Keuangan
-     "requires": ("payment_variance", "decide")},
+    # MN-T1 — tab Beranda Keuangan. G2-C2 (M43 b) — `requires_any` = pintu meja (salah satu izin antreannya,
+    # `services/desk_queue_access.py`), sama dengan router & menu.
+    {"view": "finance-desk", "nav_id": "finance-tower", "label": "Meja Keuangan", "requires": None,
+     "requires_any": tuple(_dqa.pintu("finance"))},
     {"view": "md-desk", "nav_id": "md-desk", "label": "Meja MD", "requires": ("design_request", "view")},
     {"view": "warehouse-admin-desk", "nav_id": "warehouse-admin-desk", "label": "Meja Gudang",
      "requires": ("wms", "view")},
@@ -381,6 +386,9 @@ def home_allowed(view: str, perms: Optional[Dict[str, Any]], category: str) -> b
         return False
     if choice.get("needs_category") and not category:
         return False
+    any_of = choice.get("requires_any")
+    if any_of:   # G2-C2 — salah satu pasangan cukup (pintu meja)
+        return any(a in ((perms or {}).get(r) or []) or "*" in ((perms or {}).get(r) or []) for r, a in any_of)
     need = choice.get("requires")
     if not need:
         return True
@@ -506,6 +514,7 @@ def home_choices_for(perms: Optional[Dict[str, Any]], category: str) -> List[Dic
     selagi izin diubah sebelum disimpan."""
     return [{"view": c["view"], "label": c["label"], "allowed": home_allowed(c["view"], perms, category),
              "requires": list(c["requires"]) if c.get("requires") else None,
+             "requires_any": [list(p) for p in c["requires_any"]] if c.get("requires_any") else None,
              "needs_category": bool(c.get("needs_category"))} for c in HOME_CHOICES]
 
 

@@ -136,9 +136,13 @@ async def test_MEJA6_tab_pantau_keuangan_ikut_izin_meja(klien, kepala_admin, aku
     roles = {x["id"]: x for x in (await klien.get("/api/roles", headers=kepala_admin)).json()["roles"]}
     for rid, harap in ((boleh, True), (tidak, False)):
         me = (await klien.get("/api/auth/me", headers=await sesi(await akun(rid)))).json()
-        # syarat tampil (dipakai `roles.accessBlocks` di layar) = syarat tab meja
+        # syarat tampil (dipakai `roles.accessBlocks` di layar) = syarat tab meja. G2-C2 (keputusan pemilik M43 b): pintu
+        # meja = salah satu izin antreannya (`desk_queue_access.pintu`), `payment_variance.decide` salah satunya.
+        from services import desk_queue_access as dqa
         assert me["view_actions"]["finance-desk-pantau"] == me["view_actions"]["finance-desk"] \
-            == [["payment_variance", "decide"]], me.get("view_actions")
+            == [list(p) for p in dqa.pintu("finance")], me.get("view_actions")
+        assert ["payment_variance", "decide"] in me["view_actions"]["finance-desk"]
+        assert ["ar_receipt", "view"] not in me["view_actions"]["finance-desk"]
         assert "finance-desk-pantau" in roles[rid]["nav"]["add"], roles[rid]["nav"]   # modul `ar` membuka tabnya
         r = await klien.post("/api/access/roles/preview", headers=kepala_admin, json={"role_id": rid})
         assert r.status_code == 200, r.text

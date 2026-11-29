@@ -6,8 +6,9 @@
  * pembayaran lewat satu form `ReceivePaymentModal` (MN-T3), dan "Bayar" hutang jatuh tempo yang membuka kartu pemasok
  * (tagihannya dibayar dari sana dengan satu form `PaySupplierModal`). Aksi lain membuka pop-up rincian baris dulu.
  * MN-T3 — nama pelanggan baris "Uang masuk perlu dicatat" membuka kartu pelanggan. Sumber angka:
- *  · antrean meja `GET /api/finance/desk` (`payment_variance.decide`) — uang masuk, selisih bayar, faktur pajak, nota
- *    kredit, hutang (PO) jatuh tempo ≤ 7 hari, denda, piutang lewat jatuh tempo, sample berbayar, retur;
+ *  · antrean meja `GET /api/finance/desk` (G2-C2: pintu = salah satu izin antreannya; antrean disaring server dan
+ *    membawa `izin`-nya) — uang masuk, selisih bayar, faktur pajak, nota kredit, hutang (PO) jatuh tempo ≤ 7 hari, denda,
+ *    piutang lewat jatuh tempo, sample berbayar, retur;
  *  · papan hutang `GET /api/home/finance` (`contra_bon.view` / `vendor_bill.view`, PK-17) — kontrabon menunggu
  *    verifikasi/ACC/sengketa, tagihan pemasok menunggu ACC (`approval_backlog_service`, INV-HOME-01);
  *  · `GET /api/finance/posting-failures` (`accounting.view`) — posting gagal (lencana yang sama di menu Tutup Buku).
@@ -33,7 +34,7 @@
  * gulir). Meja ini SUDAH tab hub Beranda Keuangan, jadi tidak menggambar tab Antrean/Pantau sendiri (R4: tanpa tab
  * tingkat ketiga): Pantau (kartu retur internal + Pelacak SO) adalah tab hub saudara `finance-desk-pantau` yang
  * merender komponen ini dengan `tab="pantau"`. Tab itu tampil dengan syarat izin yang sama dengan tab meja
- * (`access_modules.VIEW_ACTION_REQUIREMENTS`: `payment_variance.decide`); di sana hanya antrean meja (untuk daftar
+ * (`access_modules.VIEW_ACTION_REQUIREMENTS`: pintu meja, G2-C2); di sana hanya antrean meja (untuk daftar
  * "Bukan wewenang" di ikon ?) yang dimuat, bukan papan hutang & posting gagal.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -42,7 +43,7 @@ import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import { apiErrorText } from "../../utils/apiError";
-import { can } from "../../config/roles";
+import { can, viewActionNeed } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
 import { toast } from "@/hooks/use-toast";
 import { boardRowLink } from "../../config/waitingBoards";
@@ -129,6 +130,20 @@ export function petunjukOpname(rows) {
 export const bolehKelompok = (perms, g) => g.izin.some(([r, a]) => can(perms, r, a));
 /** Izin satu antrean di dalam kelompok: `[modul, aksi]`, atau daftar `[[modul, aksi], …]` yang SEMUANYA wajib dipegang. */
 const bolehAntrean = (perms, izin) => (Array.isArray(izin[0]) ? izin.every(([r, a]) => can(perms, r, a)) : can(perms, ...izin));
+/**
+ * G2-C2 (12-IZ-01/02) — syarat antrean DARI SERVER (`izin` tiap antrean `/finance/desk`, tabel
+ * `backend/services/desk_queue_access.py`): daftar alternatif, tiap alternatif = pasangan yang semuanya wajib. Server
+ * sudah menyaring; layar membaca syarat yang sama, tidak menulis ulang. `izin` / `queueIzin` di `PERLU_TINDAKAN` tetap
+ * dipakai untuk papan hutang & posting gagal, dan sebagai cadangan antrean tanpa `izin` (jawaban lama).
+ */
+export const bolehIzinServer = (perms, izin) => izin.length === 0
+  || izin.some((alt) => Array.isArray(alt) && alt.every(([r, a]) => can(perms, r, a)));
+/** Pintu meja (G2-C2, M43 b) = `view_actions["finance-desk"]` server: salah satu izin antrean. Cadangan bila konteks akses
+ *  belum dimuat: pintu lama. */
+export function bolehPintuMeja(perms) {
+  const need = viewActionNeed("finance-desk");
+  return need ? need.some(([r, a]) => can(perms, r, a)) : can(perms, "payment_variance", "decide");
+}
 
 const boardRows = (b) => (b?.rows || []).map((r) => ({
   ref_type: b.key, ref_id: r.id, number: r.number || "—", title: r.title || "—", subtitle: r.note || b.label || "",
@@ -148,18 +163,24 @@ export function susunKelompok(perms, { desk, boards, posting }, canOpen = () => 
   const bmap = Object.fromEntries((boards?.waiting_boards || []).map((b) => [b.key, b]));
   const out = [];
   for (const g of PERLU_TINDAKAN) {
-    if (!bolehKelompok(perms, g)) continue;
+    const kelompokBoleh = bolehKelompok(perms, g);
     if (g.view && !canOpen(g.view)) continue;
     const rows = []; let count = 0; let oldest = 0;
     for (const id of g.queues || []) {
       const q = qmap[id];
       if (!q) continue;
-      if (g.queueIzin?.[id] && !bolehAntrean(perms, g.queueIzin[id])) continue;
+      if (Array.isArray(q.izin)) {
+        if (!bolehIzinServer(perms, q.izin)) continue;   // G2-C2 — syarat dari server
+      } else {
+        if (!kelompokBoleh) continue;
+        if (g.queueIzin?.[id] && !bolehAntrean(perms, g.queueIzin[id])) continue;
+      }
       rows.push(...(q.rows || []).map((r) => ({ ...r, _queue: id })));
       count += Number(q.count) || 0;
       oldest = Math.max(oldest, Number(q.oldest_age_days) || 0);
     }
-    for (const k of g.boards || []) {
+    if (!kelompokBoleh && rows.length === 0 && count === 0) continue;
+    for (const k of kelompokBoleh ? g.boards || [] : []) {
       const b = bmap[k];
       if (!b) continue;
       const br = boardRows(b);
@@ -167,7 +188,7 @@ export function susunKelompok(perms, { desk, boards, posting }, canOpen = () => 
       count += Number(b.count) || 0;
       oldest = Math.max(oldest, ...br.map((r) => r.age_days), 0);
     }
-    if (g.posting && posting) {
+    if (kelompokBoleh && g.posting && posting) {
       rows.push(...postingRows(posting.items));
       count += Number(posting.total) || 0;
     }
@@ -192,10 +213,10 @@ const HELP = (
 
 export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpenDocument, tab = "antrean" }) {
   const perms = currentUser?.permissions || {};
-  const { go, canOpen, openSupplierCard, cardsEnabled } = useAppNav();
+  const { go, canOpen, openSupplierCard, cardsEnabled, previewsEnabled } = useAppNav();
   const pantauTab = tab === "pantau";
   // Tab Pantau hanya memuat antrean meja (untuk ikon ?); kartu retur internal & Pelacak SO memuat datanya sendiri.
-  const pakaiDesk = can(perms, "payment_variance", "decide");
+  const pakaiDesk = bolehPintuMeja(perms);   // G2-C2 — pintu yang sama dengan router & menu (M43 b)
   const pakaiPapan = !pantauTab && (can(perms, "contra_bon", "view") || can(perms, "vendor_bill", "view"));
   const pakaiPosting = !pantauTab && can(perms, "accounting", "view") && canOpen("posting-failures");
   const [src, setSrc] = useState({ desk: null, boards: null, posting: null });
@@ -283,6 +304,15 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     onOpenDocument?.(link);
   }
 
+  /** Layar tujuan `navigate(row)` (id view) — dasar "Buka layar penuh" hanya bila boleh dibuka (G2-C2, DP-03, M43 c). */
+  function tujuanBaris(row) {
+    if (row._view) return row._view;
+    if (row._queue === "mutasi_berkode") return "bank-reconciliation";
+    if (row._link) return row._link.view;
+    return rowLink(row, row._queue, DESK_KEY).view;
+  }
+  const bolehBukaPenuh = (row) => !previewsEnabled || !tujuanBaris(row) || canOpen(tujuanBaris(row));
+
   /** Layar penanganan baris (aksi pindah layar & "Buka layar penuh"). */
   function navigate(row) {
     if (row._view) { markDeskReturn(DESK_KEY); go(row._view, { preset: { from: { view: "finance-desk" } } }); return; }
@@ -361,7 +391,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
       {groups.map((g) => (
         <DeskQueueCard key={g.id} queue={g} busyRef={busyRef} loading={loading || refreshingId === g.id}
           testPrefix={P} rowTestPrefix={`${P}-${g.id}`} stateKey={`${DESK_KEY}:${g.id}`} inPlace={IN_PLACE} currentUser={currentUser}
-          onAction={handleAction} onOpenFull={(row) => navigate(row)}
+          onAction={handleAction} onOpenFull={(row) => navigate(row)} canOpenFull={bolehBukaPenuh}
           onRowChanged={(row, queue) => reloadQueue(queue?.id)} />
       ))}
     </div>

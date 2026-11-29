@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Inbox } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
 import { can } from "../../config/roles";
+import { useAppNav } from "../../context/AppNavContext";
 import { toast } from "@/hooks/use-toast";
 import DeskQueueCard, { DeskQueueCardSkeleton, inPlaceOf } from "./DeskQueueCard";
 import SoTrackerCard from "./SoTrackerCard";
@@ -48,6 +49,10 @@ const HELP = (
 
 export default function SalesAdminDesk({ currentUser, selectedEntity = "all", onOpenDocument }) {
   const perms = currentUser?.permissions || {};
+  // G2-C2 (DP-03, M43 c) — "Buka layar penuh" hanya ke layar yang boleh dibuka (di luar penyedia navigasi: selalu).
+  const nav = useAppNav();
+  const bolehBuka = (link) => !nav.previewsEnabled || !link?.view || nav.canOpen(link.view);
+  const bolehBukaBaris = (row, queue) => bolehBuka(rowLink(row, queue?.id || row?._qid, DESK_KEY));
   const [desk, setDesk] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshingId, setRefreshingId] = useState("");
@@ -138,7 +143,8 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
   const split = splitPantau(queues, DESK_KEY);
   const card = (q) => (
     <DeskQueueCard key={q.id} queue={q} busyRef={busyRef} loading={loading || refreshingId === q.id}
-      testPrefix={P} stateKey={`${DESK_KEY}:${q.id}`} inPlace={IN_PLACE} currentUser={currentUser} onAction={handleAction} onOpenFull={openFull} />
+      testPrefix={P} stateKey={`${DESK_KEY}:${q.id}`} inPlace={IN_PLACE} currentUser={currentUser} onAction={handleAction} onOpenFull={openFull}
+      canOpenFull={bolehBukaBaris} />
   );
 
   const antrean = loading && !desk ? (
@@ -189,7 +195,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
           customerName={verifyRow.title}
           onClose={() => setVerifyRow(null)}
           onVerified={(msg) => { const qid = verifyRow._qid; setVerifyRow(null); done(msg, qid); }}
-          onOpenFull={() => openFull(verifyRow)}
+          onOpenFull={bolehBukaBaris(verifyRow) ? () => openFull(verifyRow) : undefined}
         />
       )}
 
@@ -222,7 +228,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
           customerName={fulfillRow.title}
           onClose={() => setFulfillRow(null)}
           onDecided={(msg) => { const qid = fulfillRow._qid; setFulfillRow(null); done(msg, qid); }}
-          onOpenFull={() => openFull(fulfillRow)}
+          onOpenFull={bolehBukaBaris(fulfillRow) ? () => openFull(fulfillRow) : undefined}
         />
       )}
     </div>

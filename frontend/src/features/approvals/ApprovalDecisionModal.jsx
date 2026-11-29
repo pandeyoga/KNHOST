@@ -413,11 +413,14 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                   onClick={() => decide("reject")}>
                   {busy === "reject" ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />} Tolak
                 </button>
-                <button type="button" data-testid="decision-modal-open-full"
-                  onClick={onOpenFull}
-                  className="ml-auto inline-flex items-center gap-1 text-fs-12 font-semibold text-kn-action hover:underline">
-                  <ExternalLink size={12} /> Buka layar penuh <ArrowRight size={11} />
-                </button>
+                {/* G2-C2 (DP-03) — tanpa `onOpenFull` (layar tujuan tak boleh dibuka) tombol tidak digambar. */}
+                {onOpenFull && (
+                  <button type="button" data-testid="decision-modal-open-full"
+                    onClick={onOpenFull}
+                    className="ml-auto inline-flex items-center gap-1 text-fs-12 font-semibold text-kn-action hover:underline">
+                    <ExternalLink size={12} /> Buka layar penuh <ArrowRight size={11} />
+                  </button>
+                )}
               </div>
             </>
           ) : (
@@ -426,11 +429,13 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                 Peran Anda hanya bisa <b>meninjau</b> — keputusan butuh peran{" "}
                 <b>{roleLabel(item.role || "manager")}</b>.
               </p>
-              <button type="button" data-testid="decision-modal-open-full"
-                onClick={onOpenFull}
-                className="inline-flex items-center gap-1 text-fs-12 font-semibold text-kn-action hover:underline">
-                <ExternalLink size={12} /> Buka layar penuh <ArrowRight size={11} />
-              </button>
+              {onOpenFull && (
+                <button type="button" data-testid="decision-modal-open-full"
+                  onClick={onOpenFull}
+                  className="inline-flex items-center gap-1 text-fs-12 font-semibold text-kn-action hover:underline">
+                  <ExternalLink size={12} /> Buka layar penuh <ArrowRight size={11} />
+                </button>
+              )}
             </div>
           )}
         </div>
