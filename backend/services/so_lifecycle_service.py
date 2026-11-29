@@ -70,6 +70,10 @@ async def confirm_core(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     # tugas gudang lahir dan penolakan sesudahnya tidak lagi menolong siapa pun.
     _pre = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if _pre:
+        # G2-A T5 (10-DP-06, M4) — pesanan yang sedang diajukan batal/tutup sisa tidak dilepas ke gudang (tugas gudang
+        # yang lahir akan langsung tertahan pintu BTP-3); "Periksa & lepas" menundanya (`waiting: "batal"`).
+        from services import so_cancel_service as _scs
+        await _scs.assert_not_pending_lepas(order_id)
         # Urutan mengikuti dokumen training: verifikasi Admin Sales dulu (E8.13),
         # baru persetujuan manajer, baru konfirmasi.
         from services import so_verify_service as _verify

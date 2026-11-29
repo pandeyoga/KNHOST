@@ -152,6 +152,33 @@ async def pagar_uang(order_ids: List[Any]) -> None:
         raise HTTPException(status_code=409, detail=kalimat_uang_ditahan(o), headers=dict(HEADER_ULANG))
 
 
+class DiajukanBatal(HTTPException):
+    """G2-A T5 (10-DP-06, M4) — 409 dari pintu lepas ke gudang (`so_lifecycle_service.confirm_core`) selama permintaan
+    batal/tutup sisa menunggu. Kelas sendiri supaya "Periksa & lepas" (`so_release_service.try_release`) menundanya
+    (`waiting: "batal"`) tanpa menelan 409 lain."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=409, detail=MESSAGE_HELD)
+
+
+async def assert_not_pending_lepas(order_id: str) -> None:
+    """Pintu lepas ke gudang: pesanan yang permintaan batal/tutup sisanya menunggu tidak dilepas (`DiajukanBatal`)."""
+    if order_id and await pending_of(order_id):
+        raise DiajukanBatal()
+
+
+async def _lanjut_lepas(order_id: str, actor: Dict[str, Any], why: str) -> None:
+    """G2-A T5 — permintaan ditolak/ditarik: lepas otomatis yang tertunda berjalan lagi (hanya bila Admin Sales sudah
+    "Periksa & lepas"; syarat lain — verifikasi, ACC, bayar — tetap diperiksa `try_release`). Tidak melempar."""
+    try:
+        from services import so_release_service as _rel
+        await _rel.auto_release(order_id, {"id": str((actor or {}).get("id") or ""),
+                                           "role": str((actor or {}).get("role") or ""),
+                                           "name": _actor_name(actor)}, why=why)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Lepas otomatis sesudah %s untuk pesanan %s gagal: %s", why, order_id, exc)
+
+
 async def held_orders(order_ids: List[str]) -> set:
     """Id pesanan (dari `order_ids`) yang punya permintaan menunggu — SATU kueri untuk seluruh halaman daftar."""
     ids = [i for i in dict.fromkeys(order_ids) if i]
@@ -681,7 +708,9 @@ async def decide(order_id: str, actor: Dict[str, Any], decision: str, note: str)
         await audit(name, "so_cancel_request_rejected", "sales_order", order_id,
                     {"request_id": req["id"], "action": req.get("action")}, note)
         await _notify_decided(order, final)
-        return {"request": final, "order_status": order["status"],
+        await _lanjut_lepas(order_id, actor, "permintaan batal ditolak")   # G2-A T5
+        cur = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "status": 1}) or order
+        return {"request": final, "order_status": cur.get("status") or order["status"],
                 "message": "Permintaan ditolak — pesanan berjalan seperti biasa."}
     token = await _mark_deciding(order_id, req["id"], actor)
     audit_data = {"request_id": req["id"], "action": req.get("action"), "self_approved": False,
@@ -718,7 +747,9 @@ async def withdraw(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     await _resolve(req["id"], "ditarik pengaju", name)
     await audit(name, "so_cancel_request_withdrawn", "sales_order", order_id,
                 {"request_id": req["id"], "action": req.get("action")})
-    return {"request": final, "order_status": order["status"],
+    await _lanjut_lepas(order_id, actor, "permintaan batal ditarik")   # G2-A T5
+    cur = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "status": 1}) or order
+    return {"request": final, "order_status": cur.get("status") or order["status"],
             "message": "Permintaan ditarik — pesanan berjalan seperti biasa."}
 
 

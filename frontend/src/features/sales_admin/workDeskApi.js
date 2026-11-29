@@ -59,6 +59,8 @@ export function releaseMessage(res, fallbackNumber = "") {
   const n = o.number || fallbackNumber;
   const st = res?.release_state || {};
   if (res?.released || ["confirmed", "partially_picked", "picked"].includes(o.status)) return `${n} diperiksa & dilepas ke gudang — tugas ambil sudah lahir.`;
+  // G2-A (keputusan pemilik M4) — sedang diajukan batal/tutup sisa: lepas ditunda sampai permintaannya diputus.
+  if (st.waiting === "batal") return `${n} diperiksa — sedang diajukan batal/tutup sisa; dilepas ke gudang otomatis bila permintaannya ditolak atau ditarik.`;
   if (st.hold) return `${n} diperiksa & DITAHAN — tekan [Lepas ke gudang] di antrean "Ditahan" bila sudah boleh.`;
   if (st.waiting === "acc") return `${n} diperiksa — menunggu ACC Manajer; dilepas ke gudang otomatis sesudah ACC.`;
   if (st.waiting === "ditolak") return `${n} diperiksa — harga khusus DITOLAK, menunggu sales (ajukan harga lain · lanjut harga normal · batalkan).`;

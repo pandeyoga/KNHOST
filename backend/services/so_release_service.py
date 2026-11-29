@@ -52,7 +52,9 @@ def release_state(order: Dict[str, Any]) -> Dict[str, Any]:
     """Ringkasan untuk layar: diperiksa? ditahan? menunggu apa sebelum lepas?"""
     rel = order.get("release") or {}
     s = so_approvals.summarize(order)
-    waiting = ("ditolak" if s["has_rejected"] else "acc" if s["has_pending"]
+    # G2-A T5 (M4) — permintaan batal/tutup sisa menunggu: lepas ditunda sampai diputus (alasan paling atas)
+    waiting = ("batal" if (order.get("cancel_request") or {}).get("status") == "pending"
+               else "ditolak" if s["has_rejected"] else "acc" if s["has_pending"]
                else "stok" if order.get("status") == "waiting_stock"
                # LB-T2 — disetujui tetapi wajib bayar dulu: menunggu pembayaran dicek Finance (`pay_hold_service`)
                else "bayar" if order.get("pay_hold") and order.get("status") == "approved" else "")
@@ -83,8 +85,13 @@ async def try_release(order_id: str, actor: Dict[str, Any]) -> Optional[Dict[str
         if (order or {}).get("status") != "approved":
             return None
     from services.pay_hold_service import MenungguBayar
+    from services.so_cancel_service import DiajukanBatal
     try:
         out = await confirm_core(order_id, actor)
+    except DiajukanBatal:
+        # G2-A T5 (10-DP-06, M4) — sedang diajukan batal/tutup sisa: lepas ditunda (tanpa tugas gudang); dilepas otomatis
+        # bila permintaannya ditolak/ditarik (`so_cancel_service._lanjut_lepas`). `release_state.waiting = "batal"`.
+        return {"released": False, "waiting": "batal"}
     except MenungguBayar:
         # Jalur anggun "Periksa & lepas": pesanan pindah ke tahap "Bayar dicek Finance" dan dilepas otomatis sesudah
         # tahan dibuka (`pay_hold_service.clear_if_paid` → `auto_release`). Rute lama `/confirm` tetap menerima 409.
