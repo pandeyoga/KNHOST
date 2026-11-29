@@ -4,7 +4,7 @@ import PickListPanel from "./PickListPanel";
 import { dualLen } from "../../components/RollPicker";
 import {
   Scan, Truck, CheckCircle, AlertTriangle,
-  Camera, CameraOff, FileText, Send, X, RefreshCw,
+  Camera, CameraOff, Send, X, RefreshCw,
 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
@@ -15,6 +15,8 @@ import { notifySuccess } from "../../utils/feedback";
 import { askConfirm } from "../../services/confirmService";
 import FormModal from "../../components/FormModal";
 import { openLogistics } from "../logistics/logisticsDeepLink";
+// G1-E (SJ-1/SJ-2) — Surat Jalan per muatan pesanan ini (cetak per nomor SJ, lampiran daftar kemasan).
+import SuratJalanMuatanList from "../logistics/SuratJalanMuatanList";
 import { formatQty } from "../../utils/formatters";
 import { Badge, MiniBar, HeldMark } from "./OutboundScanBadges";
 import LoadingCheckPanel from "./LoadingCheckPanel";
@@ -250,12 +252,14 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   }, [tasks, q, kind, whFilter]);
   const warehousesInList = useMemo(() => warehouseOptions(tasks, whFilter), [tasks, whFilter]);
   // Trial 22 Okt (A2) — semua tugas pesanan ini di gudang ini yang siap kirim → SATU Surat Jalan.
+  // G1-E (SJ-2, keputusan O13-1) — itulah SATU MUATAN: semua barang yang dipindai untuk truk ini → satu nomor SJ.
   const siblingsReady = selectedTask ? (tasks || []).filter((t) => t.order_id === selectedTask.order_id
     && t.warehouse_id === selectedTask.warehouse_id && !["dispatched", "cancelled", "escalated"].includes(t.status) && readyToShip(t)) : [];
   const handleDispatchBatch = async () => {
     const ok = await askConfirm({
-      title: `Kirim ${siblingsReady.length} baris ${selectedTask.order_number} sekaligus?`,
-      message: `Semua tugas pesanan ini di ${selectedTask.warehouse_name || "gudang ini"} yang siap kirim keluar bersama dengan SATU nomor Surat Jalan.`,
+      title: `Kirim satu muatan ${selectedTask.order_number}?`,
+      message: `${siblingsReady.length} barang yang sudah dipindai di ${selectedTask.warehouse_name || "gudang ini"} naik satu kendaraan`
+        + " dengan SATU nomor Surat Jalan; daftar rollnya menjadi lampiran Surat Jalan itu.",
       confirmLabel: "Kirim Sekarang", testId: "outbound-dispatch-batch-confirm",
     });
     if (!ok) return;
@@ -308,13 +312,6 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
       notifySuccess("Dieskalasi ke manajer", "Tugas menunggu keputusan manajer.");
     } catch (e) { setEscalateError(apiErrorText(e, "Gagal mengeskalasi tugas.")); }
     finally { setSubmitting(false); }
-  };
-
-  const handleViewSuratJalan = (orderId, warehouseId) => {
-    const url = warehouseId
-      ? `${API}/outbound/so/${orderId}/surat-jalan?warehouse_id=${warehouseId}`
-      : `${API}/outbound/so/${orderId}/surat-jalan`;
-    window.open(url, '_blank');
   };
 
   const FILTERS = ["all", "scheduled", "created", "picking", "packing", "staging", "partially_shipped", "escalated"];
@@ -570,6 +567,19 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
                           <span className="text-[#6B6B73]">Siap dikirim: <strong className="text-[#1C7A3E] tabular-nums">{formatQty(maxShip)} {selectedTask.unit}</strong></span>
                           {shipped > 0 && <span className="text-[#B23B14]">Sudah dikirim: {formatQty(shipped)}</span>}
                         </div>
+                        {siblingsReady.length > 1 && (
+                          <>
+                            <button type="button" onClick={handleDispatchBatch} disabled={submitting || held}
+                              title={held ? hold.message : undefined} data-testid={`dispatch-batch-${selectedTask.id}`}
+                              className="primary-button w-full justify-center">
+                              <Send size={12} aria-hidden="true" /> Kirim satu muatan — {siblingsReady.length} barang, 1 Surat Jalan
+                            </button>
+                            <p data-testid={`dispatch-batch-hint-${selectedTask.id}`} className="text-fs-12 text-kn-text-2">
+                              Semua barang pesanan ini yang sudah dipindai di gudang ini naik satu kendaraan. Kirim per baris di
+                              bawah hanya untuk barang yang naik kendaraan lain (Surat Jalan sendiri).
+                            </p>
+                          </>
+                        )}
                         <p data-testid="dispatch-whole-roll-hint" className="text-[10px] text-[#6B6B73]">
                           Kirim sebagian = sejumlah roll UTUH yang sudah diambil (roll tidak dipecah saat kirim — potong lewat Antrean Potong).
                         </p>
@@ -592,12 +602,6 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
                             <Send size={12} /> Kirim Semua ({formatQty(maxShip)})
                           </button>
                         </div>
-                        {siblingsReady.length > 1 && (
-                          <button onClick={handleDispatchBatch} disabled={submitting || held} data-testid={`dispatch-batch-${selectedTask.id}`}
-                            className="mt-2 w-full rounded-lg border border-[#34C759] bg-white px-3 py-1.5 text-[11.5px] font-semibold text-[#1C7A3E] disabled:opacity-50">
-                            <Send size={12} className="mr-1 inline" /> Kirim semua tugas {selectedTask.order_number} di gudang ini — 1 Surat Jalan ({siblingsReady.length} baris)
-                          </button>
-                        )}
                       </div>
                       </>
                     );
@@ -617,11 +621,6 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
                         {lastShipment?.shipment_no && <span className="ml-1 font-semibold text-[#0058CC]">· {lastShipment.shipment_no}</span>}
                       </p>
                     </div>
-                    <button onClick={() => handleViewSuratJalan(selectedTask.order_id, selectedTask.warehouse_id)}
-                      data-testid={`view-surat-jalan-${selectedTask.id}`}
-                      className="flex items-center gap-1.5 bg-[#007AFF] text-white rounded-lg px-3 py-1.5 text-[11px] font-semibold">
-                      <FileText size={12} /> Surat Jalan
-                    </button>
                     {lastShipment?.id && !lastShipment?.logistics_id && (
                       <button onClick={() => openLogistics({ createFromShipmentId: lastShipment.id })}
                         data-testid={`create-delivery-${selectedTask.id}`} title="Lanjut ke Logistik: buat pengiriman untuk SJ ini"
@@ -629,6 +628,14 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
                         Buat Pengiriman
                       </button>
                     )}
+                  </div>
+                  {/* G1-E (SJ-1) — Surat Jalan per muatan dari gudang ini (dulu tombol "Surat Jalan" membuka HTML lama per
+                      SO × gudang bernomor SO dengan nilai pesanan). */}
+                  <div className="mt-2">
+                    <SuratJalanMuatanList orderId={selectedTask.order_id} warehouseId={selectedTask.warehouse_id}
+                      currentUser={user} testId={`outbound-sj-${selectedTask.id}`}
+                      refreshKey={`${selectedTask.shipped_qty || 0}:${lastShipment?.id || ""}`}
+                      emptyText="Belum ada Surat Jalan dari gudang ini." />
                   </div>
                 </div>
               )}

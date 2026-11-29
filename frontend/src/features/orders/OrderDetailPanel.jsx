@@ -1,6 +1,6 @@
 import { AskKnButton } from "../../components/AskKnButton";
 import { useEffect, useState } from "react";
-import { XCircle, Clock3, Truck, PackageX, ShieldAlert, Send, FileText, AlertTriangle, PackageCheck, ClipboardCheck, PackageSearch, Repeat, Unlock, PencilLine } from "lucide-react";
+import { XCircle, Clock3, PackageX, ShieldAlert, Send, FileText, AlertTriangle, PackageCheck, ClipboardCheck, PackageSearch, Repeat, Unlock, PencilLine } from "lucide-react";
 import { can, roleLabel } from "../../config/roles";
 import { formatCurrency, formatDateTime, formatQty } from "../../utils/formatters";
 import { taxBreakdownRows, taxRuleRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
@@ -14,8 +14,8 @@ import DocumentActionsBar from "../documents/DocumentActionsBar";
 import RelatedDocsPanel from "../documents/RelatedDocsPanel";
 import { printDocsForOrder } from "../documents/orderPrintDocs";
 import DocRefsPanel from "../documents/trace/DocRefsPanel";
-import { openLogistics } from "../logistics/logisticsDeepLink";
-import { STATUS_LABEL as LG_LABEL, STATUS_PILL as LG_PILL } from "../logistics/logisticsApi";
+// G1-E (SJ-1/SJ-2) — Surat Jalan per muatan (satu baris per nomor SJ + cetak per SJ).
+import SuratJalanMuatanList from "../logistics/SuratJalanMuatanList";
 import SoPaymentPanel from "../finance/payments/SoPaymentPanel";
 import DispatchPaymentGatePanel from "./DispatchPaymentGatePanel";
 import OrderCreditHold from "./OrderCreditHold";   // CR-T3 — Tahan kredit, izin kredit dipakai, bayar penuh dulu
@@ -75,9 +75,6 @@ export function OrderDetailPanel({
   // nomor & pelanggan di kepalanya → panel tidak mengulang kepala kartu & tombol tutup sendiri.
   embedded = false,
 }) {
-  const [shipments, setShipments] = useState([]);
-  // Pelatihan 18 Nov (A1): dulu "Belum ada pengiriman tercatat" tampil selama daftar surat jalan masih dimuat.
-  const [shipmentsLoading, setShipmentsLoading] = useState(false);
   const [taxInvoices, setTaxInvoices] = useState([]);
   // Pelatihan 18 Nov (S1): dulu "Belum ada Faktur Pajak" + [Terbitkan Faktur Pajak] tampil selama daftar faktur dimuat.
   const [taxLoading, setTaxLoading] = useState(false);
@@ -93,7 +90,6 @@ export function OrderDetailPanel({
   const [flash, setFlash] = useState("");
   const [releaseOpen, setReleaseOpen] = useState(false);   // Meja gelombang 1 (Task 10) — pratinjau lepas tahanan
   const [reviewOpen, setReviewOpen] = useState(false);   // Trial 22 Okt (E8) — Periksa & lepas ke gudang
-  const FULFILL_STATUSES = ["partially_picked", "picked", "partially_shipped", "shipped", "done"];
   const TAX_ELIGIBLE = ["confirmed", "partially_picked", "picked", "partially_shipped", "shipped", "done"];
   const taxEligible = sel?.is_pkp !== false && Number(sel?.ppn_amount) > 0 && TAX_ELIGIBLE.includes(sel?.status);
   // FASE E-8 (E8.1/E8.2) — wewenang dibaca dari IZIN EFEKTIF yang dikirim server
@@ -128,16 +124,6 @@ export function OrderDetailPanel({
 
   useEffect(() => {
     let active = true;
-    if (sel?.id && FULFILL_STATUSES.includes(sel.status) && canSeeShipments) {
-      setShipmentsLoading(true);
-      axios.get(`${API}/shipments`, { params: { order_id: sel.id } })
-        .then((r) => { if (active) setShipments(Array.isArray(r.data) ? r.data : []); })
-        .catch(() => { if (active) setShipments([]); })
-        .finally(() => { if (active) setShipmentsLoading(false); });
-    } else {
-      setShipments([]);
-      setShipmentsLoading(false);
-    }
     if (sel?.id && TAX_ELIGIBLE.includes(sel.status) && can(perms, "tax_invoice", "view")) {
       setTaxLoading(true);
       axios.get(`${API}/tax-invoices`, { params: { order_id: sel.id } })
@@ -154,9 +140,6 @@ export function OrderDetailPanel({
     return () => { active = false; };
   }, [sel?.id, sel?.status]);
 
-  const openSuratJalan = (shipmentId) => {
-    window.open(`${API}/shipments/${shipmentId}/surat-jalan`, "_blank", "noopener,noreferrer");
-  };
   const openFakturDocument = (fid) => {
     window.open(`${API}/tax-invoices/${fid}/document`, "_blank", "noopener,noreferrer");
   };
@@ -474,41 +457,11 @@ export function OrderDetailPanel({
                 </div>
               </div>
             )}
-            {shipments.length > 0 ? (
-              <div className="space-y-1">
-                {shipments.map((s) => (
-                  <div key={s.id} data-testid={`shipment-row-${s.id}`}
-                    className="flex items-center justify-between gap-2 rounded bg-white px-2 py-1.5 border border-[#E5EEFB]">
-                    <div className="min-w-0">
-                      <p className="text-[10.5px] font-bold text-[#0058CC]">
-                        {s.shipment_no}
-                        {s.is_partial && <span className="ml-1 rounded bg-[#FFF1EA] px-1 py-0.5 text-[8.5px] font-bold uppercase text-[#B23B14]">Parsial</span>}
-                      </p>
-                      <p className="text-[10px] text-[#6B6B73] truncate">{s.product_name} · {s.warehouse_name}</p>
-                      {/* P1-2 — SJ sudah diangkut pengiriman logistik? tampilkan chip + tautan */}
-                      {s.logistics_id ? (
-                        <button type="button" data-testid={`shipment-logistics-${s.id}`} title="Buka di Logistik (foto muat/POD, posisi)"
-                          className={`status-pill ${LG_PILL[s.logistics_status] || "pill-muted"} !text-[9.5px] mt-0.5 inline-flex items-center gap-1 hover:underline`}
-                          onClick={(e) => { e.stopPropagation(); openLogistics({ deliveryId: s.logistics_id }); }}>
-                          <Truck size={9} /> {s.logistics_number} · {LG_LABEL[s.logistics_status] || s.logistics_status}
-                        </button>
-                      ) : (
-                        <span data-testid={`shipment-logistics-none-${s.id}`} className="text-[9.5px] text-[#9A9BA3]">Belum diangkut logistik</span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] font-semibold tabular-nums">{formatQty(s.qty)} {s.unit}</span>
-                      <button data-testid={`shipment-sj-btn-${s.id}`} className="icon-button" title="Cetak Surat Jalan" onClick={() => openSuratJalan(s.id)}>
-                        <Truck size={13} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : canSeeShipments ? (
-              <p className="text-[10.5px] text-[#6B6B73]" data-testid="order-shipments-empty">
-                {shipmentsLoading ? "Memuat pengiriman…" : "Belum ada pengiriman tercatat."}
-              </p>
+            {/* G1-E (SJ-1/SJ-2) — satu baris per nomor SJ (muatan) + cetak Surat Jalan per muatan (lampiran daftar
+                kemasan). Dulu satu baris per barang dengan cetakan HTML lama per barang. */}
+            {canSeeShipments ? (
+              <SuratJalanMuatanList orderId={sel.id} currentUser={user} testId="order-shipments"
+                emptyText="Belum ada pengiriman tercatat." />
             ) : (
               <p className="text-[10.5px] text-[#6B6B73]"
                  data-testid="order-shipments-no-access">
@@ -757,9 +710,6 @@ export function OrderDetailPanel({
             <>
               <button data-testid={`generate-invoice-button-${sel.id}`} className="secondary-button" onClick={() => onGenerateDocument("invoice", sel.id)}>
                 <FileText size={13} /> Faktur (PPN)
-              </button>
-              <button data-testid={`generate-sj-button-${sel.id}`} className="secondary-button" onClick={() => onGenerateDocument("surat_jalan", sel.id)}>
-                <Truck size={13} /> Surat Jalan
               </button>
             </>
           )}

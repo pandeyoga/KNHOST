@@ -1,0 +1,119 @@
+// G1-E (SJ-1 + SJ-2) — Surat Jalan per muatan di layar (keputusan pemilik §O13: satu SJ = SO × gudang × truk, nomor
+// mandiri + "Pengiriman ke-n", packing list = lampiran SJ, cetakan HTML lama dipensiunkan).
+//  (a) Rincian pesanan: satu baris per nomor SJ + bar cetak jenis `shipment` per kepala nomor; tanpa `wms.view` tidak dimuat.
+//  (b) Ambil & Kirim: dua barang siap → aksi utama "Kirim satu muatan" (satu nomor SJ, `dispatch-batch`).
+//  (c) Logistik: Buat Pengiriman memilih per nomor SJ (semua `shipment_ids`), sopir melihat nomor SJ unik, manifest dicetak
+//      sebagai dokumen resmi (`delivery_manifest`).
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+
+const mockGet = jest.fn();
+const mockPost = jest.fn();
+jest.mock("../../services/apiClient", () => ({
+  __esModule: true, API: "/api",
+  default: {
+    get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), put: () => Promise.resolve({ data: {} }),
+    patch: () => Promise.resolve({ data: {} }), delete: () => Promise.resolve({ data: {} }), defaults: { headers: { common: {} } },
+  },
+}));
+jest.mock("../../components/KNSelect", () => {
+  const M = ({ value, onValueChange, options = [], "data-testid": tid, disabled }) => (
+    <select data-testid={tid} value={value ?? ""} disabled={disabled} onChange={(e) => onValueChange(e.target.value)}>
+      {!options.some((o) => o.value === "") && <option value="" />}
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+  return { __esModule: true, default: M, KNSelect: M };
+});
+jest.mock("../documents/DocumentActionsBar", () => (p) => (
+  <span data-testid={`dab-${p.docType}-${p.sourceId}`} data-number={p.number} data-label={p.label} />));
+jest.mock("../wms/LoadingCheckPanel", () => () => null);
+jest.mock("../wms/SampleCutPanel", () => () => null);
+jest.mock("../wms/PickListPanel", () => () => null);
+jest.mock("../orders/DispatchPaymentGatePanel", () => () => null);
+jest.mock("../../utils/feedback", () => ({ notifySuccess: jest.fn(), notifyError: jest.fn() }));
+const mockConfirm = jest.fn();
+jest.mock("../../services/confirmService", () => ({ askConfirm: (...a) => mockConfirm(...a) }));
+
+import SuratJalanMuatanList from "../logistics/SuratJalanMuatanList";
+import OutboundScanInterface from "../wms/OutboundScanInterface";
+
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
+const teks = (el) => (el ? el.textContent.replace(/\s+/g, " ").trim() : "");
+const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+let roots = [];
+async function mount(el) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  roots.push(root);
+  await act(async () => { root.render(el); });
+  await tick(); await tick();
+  return host;
+}
+afterEach(async () => {
+  for (const r of roots) await act(async () => { r.unmount(); });
+  roots = []; document.body.innerHTML = "";
+});
+beforeEach(() => {
+  mockGet.mockReset(); mockPost.mockReset(); mockConfirm.mockReset();
+  mockConfirm.mockResolvedValue(true);
+});
+
+const LOADS = [
+  { id: "shp_a1", head_id: "shp_a1", shipment_no: "KSC/SJ-00101", seq: 1, entity_id: "ent_ksc", warehouse_id: "wh1",
+    warehouse_name: "Gudang Soreang", product_name: "Kain Satin + 1 barang lain", qty_rolls: 3, qty_text: "300 yard",
+    logistics_id: "lgs1", logistics_number: "KSC/LG-0040", stage: "in_transit", stage_label: "Dalam perjalanan" },
+  { id: "shp_b1", head_id: "shp_b1", shipment_no: "KSC/SJ-00102", seq: 2, entity_id: "ent_ksc", warehouse_id: "wh1",
+    warehouse_name: "Gudang Soreang", product_name: "Kain Satin", qty_rolls: 2, qty_text: "200 yard",
+    logistics_id: "", logistics_number: "", stage: "", stage_label: "Belum diangkut" },
+];
+
+test("(a) daftar SJ per muatan: satu baris per nomor, Pengiriman ke-n, cetak jenis shipment per kepala", async () => {
+  mockGet.mockImplementation((url) => Promise.resolve({ data: url === "/api/shipments/loads" ? LOADS : [] }));
+  await mount(<SuratJalanMuatanList orderId="so1" currentUser={{ permissions: { wms: ["view"] } }} testId="sj" />);
+  expect(mockGet).toHaveBeenCalledWith("/api/shipments/loads", { params: { order_id: "so1" } });
+  expect(teks(q("sj-seq-shp_a1"))).toBe("· Pengiriman ke-1");
+  expect(teks(q("sj-seq-shp_b1"))).toBe("· Pengiriman ke-2");
+  expect(teks(q("sj-isi-shp_a1"))).toBe("Kain Satin + 1 barang lain · Gudang Soreang · 3 roll · 300 yard");
+  expect(q("dab-shipment-shp_a1").getAttribute("data-number")).toBe("KSC/SJ-00101");
+  expect(q("dab-shipment-shp_b1")).not.toBeNull();
+  expect(teks(q("sj-lg-shp_a1"))).toContain("KSC/LG-0040 · Dalam perjalanan");
+  expect(q("sj-lg-none-shp_b1")).not.toBeNull();
+});
+
+test("(a) tanpa izin wms.view daftar SJ tidak dimuat; galat tidak ditelan menjadi 'belum ada'", async () => {
+  await mount(<SuratJalanMuatanList orderId="so1" currentUser={{ permissions: { order: ["view"] } }} testId="sj" />);
+  expect(mockGet).not.toHaveBeenCalled();
+  expect(q("sj")).toBeNull();
+  mockGet.mockRejectedValue({ response: { status: 500, data: { detail: "Server sibuk" } } });
+  await mount(<SuratJalanMuatanList orderId="so1" currentUser={{ permissions: { wms: ["view"] } }} testId="sj2" />);
+  expect(teks(q("sj2-error"))).toContain("Server sibuk");
+  expect(q("sj2-empty")).toBeNull();
+});
+
+test("(b) Ambil & Kirim: dua barang siap → 'Kirim satu muatan' memanggil kirim per muatan (satu Surat Jalan)", async () => {
+  const base = { order_id: "so1", order_number: "KSC/SO-1", status: "packing", warehouse_id: "wh1",
+    warehouse_name: "Gudang Soreang", entity_id: "ent_ksc", unit: "yard", customer_name: "Toko P", shipped_qty: 0 };
+  const TASKS = [{ ...base, id: "t1", product_id: "p1", product_name: "Satin", sku: "S1", quantity: 200, picked_qty: 200 },
+    { ...base, id: "t2", product_id: "p2", product_name: "Katun", sku: "K1", quantity: 100, picked_qty: 100 }];
+  mockGet.mockImplementation((url) => {
+    if (url.startsWith("/api/outbound/tasks")) return Promise.resolve({ data: TASKS });
+    return Promise.resolve({ data: url.includes("saved-views") ? [] : {} });
+  });
+  mockPost.mockResolvedValue({ data: { shipment_no: "KSC/SJ-00103", lines: 2, qty: 300, unit: "yard",
+    shipments: [{ id: "shp_c1", shipment_no: "KSC/SJ-00103" }] } });
+  await mount(<OutboundScanInterface user={{ permissions: {} }} />);
+  await act(async () => { q("outbound-task-t1").click(); });
+  await tick();
+  const btn = q("dispatch-batch-t1");
+  expect(teks(btn)).toBe("Kirim satu muatan — 2 barang, 1 Surat Jalan");
+  expect(btn.className).toContain("primary-button");
+  expect(q("dispatch-batch-hint-t1")).not.toBeNull();
+  await act(async () => { btn.click(); });
+  await tick();
+  expect(mockConfirm.mock.calls[0][0].title).toBe("Kirim satu muatan KSC/SO-1?");
+  expect(mockPost).toHaveBeenCalledWith("/api/outbound/so/so1/dispatch-batch", null, { params: { warehouse_id: "wh1" } });
+});

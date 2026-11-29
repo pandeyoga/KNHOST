@@ -63,8 +63,8 @@ afterEach(async () => {
   sessionStorage.clear();
 });
 
-test("ORDER_PRINT_DOCS: empat dokumen pesanan, satu sumber", () => {
-  expect(ORDER_PRINT_DOCS.map((d) => d.docType)).toEqual(["picking_list", "packing_list", "delivery_note", "invoice"]);
+test("ORDER_PRINT_DOCS: tiga dokumen pesanan (SJ per muatan dicetak dari daftar pengiriman — G1-E), satu sumber", () => {
+  expect(ORDER_PRINT_DOCS.map((d) => d.docType)).toEqual(["picking_list", "delivery_note", "invoice"]);
 });
 
 test("Cetak: pop-up dokumen pesanan di tempat, tanpa pindah ke daftar Pesanan", async () => {
@@ -77,7 +77,7 @@ test("Cetak: pop-up dokumen pesanan di tempat, tanpa pindah ke daftar Pesanan", 
   expect(open).not.toHaveBeenCalled();
   expect(teks(q("order-print-title"))).toContain("SO-9");
   expect(q("rdp-stub").getAttribute("data-source")).toBe("so9");
-  expect(teks(q("rdp-stub"))).toBe("picking_list,packing_list,delivery_note,invoice");
+  expect(teks(q("rdp-stub"))).toBe("picking_list,delivery_note,invoice");
 });
 
 const WH = { "/warehouse-admin/desk": { queues: [{ id: "qc_pesanan", label: "QC", count: 1, value_kind: "count", rows: [
