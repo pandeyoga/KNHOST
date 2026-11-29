@@ -105,14 +105,14 @@ fungsi itu), `scripts/cek_data_2026_11_29_mk0_tagihan_makloon_batal.py` (baru, b
 - Skrip: `async def cari(db) -> list[dict]` (tagihan `makloon_service` `cancelled` yang punya jurnal `subcon_service` aktif
   tanpa pembalik dan tanpa `subcon_service_invoice`; per baris: PT, nomor, SPK, langkah, nilai, sisa GR/IR SPK).
 
-- [ ] U1 MERAH: tagihan `awaiting_invoice` (dari "Catat Jasa" lewat API) → `POST /vendor-bills/{id}/cancel` → 409 pesan
+- [x] U1 MERAH: tagihan `awaiting_invoice` (dari "Catat Jasa" lewat API) → `POST /vendor-bills/{id}/cancel` → 409 pesan
   menyebut "Order Makloon" dan "klaim potong bon"; status tetap `awaiting_invoice`; jurnal `subcon_service` 1 aktif.
-- [ ] U2 MERAH: sesudah U1 — GR/IR per SPK sisa = nilai jasa, Σ sisa + tak terhubung = saldo buku besar; ulang posting
+- [x] U2 MERAH: sesudah U1 — GR/IR per SPK sisa = nilai jasa, Σ sisa + tak terhubung = saldo buku besar; ulang posting
   `makloon_step` → tetap 1 jurnal; cocokkan faktur → `posted`, sisa 0; batal lagi → 409; cocokkan ulang → 409.
-- [ ] U3: skrip lapor menemukan tagihan batal yang menggantung (fixture), tidak melaporkan yang menunggu faktur atau yang
+- [x] U3: skrip lapor menemukan tagihan batal yang menggantung (fixture), tidak melaporkan yang menunggu faktur atau yang
   sudah dibalik.
-- [ ] Implementasi → HIJAU; uji tetangga `test_MPT4b`, `test_PK18` (U5b).
-- [ ] Commit `[G1-d-makloon-cepat] T1 …`.
+- [x] Implementasi → HIJAU; uji tetangga `test_MPT4b`, `test_PK18` (U5b).
+- [x] Commit `[G1-d-makloon-cepat] T1 …`.
 
 ### Task 2: N10-01 — estimasi beruntun + `forecast`
 
@@ -126,13 +126,13 @@ fungsi itu), `scripts/cek_data_2026_11_29_mk0_tagihan_makloon_batal.py` (baru, b
   `explain`, `based_on_step` (langkah diterima terakhir, 0 = rencana); dipanggil `_recompute_status_and_costing`.
 - `issue_step`: bila qty kirim ≠ rencana → beruntun dari langkah itu + `_refresh_forecast`.
 
-- [ ] U1 MERAH: SPK 3 langkah (benang kg → tenun → greige yd → PFD → celup → jadi, GSM 120 × 1,5 m), langkah 1 hasil 8 %
+- [x] U1 MERAH: SPK 3 langkah (benang kg → tenun → greige yd → PFD → celup → jadi, GSM 120 × 1,5 m), langkah 1 hasil 8 %
   di bawah estimasi → estimasi langkah 2 dan 3 turun ±8 %, `forecast.expected_finished_qty` = estimasi langkah 3, daftar SPK
   memuat angka baru.
-- [ ] U2 MERAH: kirim langkah 1 dengan qty dokumen lebih kecil dari rencana → estimasi langkah 2 dan 3 + `forecast` ikut.
-- [ ] U3 MERAH: langkah tanpa GSM (metode `unknown`) tidak menjadi 1:1 saat dihitung ulang.
-- [ ] Implementasi → HIJAU; tetangga `test_MPT2`, `test_MPT4b`.
-- [ ] Commit `[G1-d-makloon-cepat] T2 …`.
+- [x] U2 MERAH: kirim langkah 1 dengan qty dokumen lebih kecil dari rencana → estimasi langkah 2 dan 3 + `forecast` ikut.
+- [x] U3 MERAH: langkah tanpa GSM (metode `unknown`) tidak menjadi 1:1 saat dihitung ulang.
+- [x] Implementasi → HIJAU; tetangga `test_MPT2`, `test_MPT4b`.
+- [x] Commit `[G1-d-makloon-cepat] T2 …`.
 
 ### Task 3: N10-02 — SPK "Sebagian" di "barang akan datang" + ETA
 
@@ -147,11 +147,11 @@ fungsi itu), `scripts/cek_data_2026_11_29_mk0_tagihan_makloon_batal.py` (baru, b
   lead time → tanpa ETA). `lead_time_map(orders)` memuat kontrak & mitra dalam dua kueri.
 - Baris "akan datang" makloon menambah `eta_basis`.
 
-- [ ] U1 MERAH: SPK yang langkah 1-nya diterima (status `partially_received`) muncul di `incoming_rows` dengan qty =
+- [x] U1 MERAH: SPK yang langkah 1-nya diterima (status `partially_received`) muncul di `incoming_rows` dengan qty =
   estimasi akhir (beruntun) dan tidak masuk ATP.
-- [ ] U2 MERAH: ETA = tanggal kirim + Σ lead time; satu langkah tanpa lead time → ETA kosong; tenggat tersimpan menang.
-- [ ] U3 MERAH: Mitra 360 menghitung SPK `partially_received` sebagai order terbuka.
-- [ ] Implementasi → HIJAU. Commit `[G1-d-makloon-cepat] T3 …`.
+- [x] U2 MERAH: ETA = tanggal kirim + Σ lead time; satu langkah tanpa lead time → ETA kosong; tenggat tersimpan menang.
+- [x] U3 MERAH: Mitra 360 menghitung SPK `partially_received` sebagai order terbuka.
+- [x] Implementasi → HIJAU. Commit `[G1-d-makloon-cepat] T3 …`.
 
 ### Task 4: N12-02 — rumus mundur rute = kebalikan rumus maju
 
@@ -167,18 +167,27 @@ pertama tanpa mengubah perilaku), `backend/services/product_route_service.py` (`
 - `plan_makloon` mengembalikan tambahan `warnings[]`, `qty_ready` (bool); `payload.material_qty = None` bila ada langkah
   yang tidak bisa dihitung; `payload.steps[].estimate_method`.
 
-- [ ] U1 MERAH: rute benang (kg) → greige → PFD → jadi (GSM 120 × 1,5 m, susut kontrak 3 %/2 %/4 %), target 5.000 yd →
+- [x] U1 MERAH: rute benang (kg) → greige → PFD → jadi (GSM 120 × 1,5 m, susut kontrak 3 %/2 %/4 %), target 5.000 yd →
   bahan 901,80 kg (hitungan tangan di uji; rumus lama 5.478,93).
-- [ ] U2 MERAH: SPK dibuat dari payload rencana → `forecast.expected_finished_qty` ∈ [5.000; 5.000,2].
-- [ ] U3 MERAH: greige tanpa gramasi/lebar → `ready` tetap, `qty_ready=false`, `material_qty=null`, peringatan menyebut
+- [x] U2 MERAH: SPK dibuat dari payload rencana → `forecast.expected_finished_qty` ∈ [5.000; 5.000,2].
+- [x] U3 MERAH: greige tanpa gramasi/lebar → `ready` tetap, `qty_ready=false`, `material_qty=null`, peringatan menyebut
   SKU dan "gramasi/lebar".
-- [ ] Ubah harapan MP-T2 U1/U5 (100 → 95) dengan alasan: mesin maju tidak memakai yield resep (PS-03), SPK 100 yd memberi
+- [x] Ubah harapan MP-T2 U1/U5 (100 → 95) dengan alasan: mesin maju tidak memakai yield resep (PS-03), SPK 100 yd memberi
   estimasi 100 yd, bukan 95; rencana harus sepakat dengan SPK.
-- [ ] Wizard: tampilkan `warnings` di bawah catatan rute. Penjaga `verify_ui_standard.py` tidak menambah baris untuk berkas ini.
-- [ ] Implementasi → HIJAU; tetangga `test_MPT1`, `test_MPT2`, `test_MPT3`.
-- [ ] Commit `[G1-d-makloon-cepat] T4 …`.
+- [x] Wizard: tampilkan `warnings` di bawah catatan rute. Penjaga `verify_ui_standard.py` tidak menambah baris untuk berkas ini.
+- [x] Implementasi → HIJAU; tetangga `test_MPT1`, `test_MPT2`, `test_MPT3`.
+- [x] Commit `[G1-d-makloon-cepat] T4 …`.
 
 ### Task 5: Laporan
 
-- [ ] Uji terkait sekali lagi pada pohon akhir; tulis laporan scratchpad `g1/d-report.md` (commit, tabel butir, peta dampak,
+- [x] Uji terkait sekali lagi pada pohon akhir; tulis laporan scratchpad `g1/d-report.md` (commit, tabel butir, peta dampak,
   hitungan tangan jurnal T1, uji, kekhawatiran).
+
+## Catatan pelaksanaan (29 Nov)
+
+- Tambahan di luar rencana awal, semuanya dari peta dampak: skrip lapor `scripts/cek_data_2026_11_29_mk0_estimasi_spk_berjalan.py`
+  (pembangun ulang `forecast` untuk SPK yang berjalan saat kode dipasang, baca saja — H3); `pr_sourcing_service.realize_to_makloon`
+  menolak rencana rute tanpa qty bahan dengan pesan jelas (3 baris, di luar wilayah jalur); Wizard menampilkan peringatan juga
+  untuk prefill baris PR; uji jest `makloonWizardPeringatanRute`.
+- `receive_step` utuh tidak bisa dijalankan di database tiruan (array filters); T2/T3 memakai ekor `receive_step` pada tingkat
+  fungsi + pemeriksaan urutan panggilan (T2-U4). Uji lapis A (MongoDB asli) belum ditulis/dijalankan.
