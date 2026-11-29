@@ -798,12 +798,11 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
         raise HTTPException(status_code=400, detail="Bill yang sudah ada pembayaran tidak bisa dibatalkan.")
     if bill.get("status") in ("cancelled", "paid"):
         raise HTTPException(status_code=409, detail=f"Bill status '{bill.get('status')}' tidak bisa dibatalkan.")
-    # W2-004 — tagihan jasa makloon sudah diserap ke WIP/output (jurnal subcon_service); pembatalan
-    # generik akan meninggalkan utang GL. Wajib lewat koreksi sumber (order makloon).
-    if bill.get("bill_type") == "makloon_service" and bill.get("status") == "posted":
-        raise HTTPException(status_code=409, detail=(
-            "Tagihan jasa makloon sudah diserap ke nilai hasil makloon — tidak bisa dibatalkan dari sini. "
-            "Koreksi lewat order makloon (klaim potong bon) agar utang, WIP dan nilai persediaan tetap sejalan."))
+    # W2-004 + G1-D MK-0 (N9-01) — tagihan jasa makloon APA PUN statusnya (termasuk "menunggu faktur": GR/IR sudah lahir
+    # saat terima) hanya dikoreksi lewat Order Makloon (cocokkan faktur / klaim potong bon).
+    from services.makloon_ap_service import alasan_tolak_batal
+    if tolak := await alasan_tolak_batal(bill):
+        raise HTTPException(status_code=409, detail=tolak)
     if bill.get("status") == "posted":   # PK-37 (K-03) — pembatalan berjurnal pembalik: PERIKSA periode hari ini
         from services.book_date import periksa_periode_dokumen_409
         await periksa_periode_dokumen_409(bill.get("entity_id") or DEFAULT_ENTITY_ID, None, jenis="pembatalan tagihan")

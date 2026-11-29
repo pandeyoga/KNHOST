@@ -93,6 +93,34 @@ async def apply_claim_to_rolls(ref: str, per_roll: List[Dict[str, Any]], *, acto
     return n
 
 
+async def alasan_tolak_batal(bill: Dict[str, Any]) -> str:
+    """G1-D MK-0 (N9-01) — pesan 409 bila tagihan TIDAK boleh dibatalkan dari Hutang › Tagihan; "" bila boleh.
+
+    Tagihan jasa makloon apa pun statusnya ditolak. Nilai jasanya sudah masuk nilai kain hasil saat langkah diterima
+    (Dr 1-1350 / Cr GR/IR 2-1150 atau Cr Hutang 2-1100, lalu Dr 1-1300 / Cr 1-1350 untuk roll hasil). Batal generik dulu
+    hanya membalik jurnal tagihan `posted`; tagihan "menunggu faktur" lolos tanpa pembalik, sehingga sisa GR/IR SPK
+    menggantung dan hutang tidak pernah lahir. Membalik GR/IR saja juga salah: roll hasil sudah membawa nilai jasa dan bisa
+    sudah diteruskan, dipotong, atau terjual. Koreksi yang sejalan sudah ada di Order Makloon: cocokkan faktur (nilai
+    sama) atau klaim potong bon (`claim_split` membagi menurut keadaan roll)."""
+    if bill.get("bill_type") != "makloon_service":
+        return ""
+    mko_id = bill.get("makloon_order_id") or ""
+    spk = ((await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "mko_number": 1})) or {}).get("mko_number") \
+        if mko_id else ""
+    seq = bill.get("step_seq")
+    letak = f"SPK {spk or mko_id or '-'}" + (f" langkah {seq}" if seq not in (None, "") else "")
+    nomor = bill.get("bill_number") or bill.get("id") or ""
+    if bill.get("status") == "awaiting_invoice":
+        return (f"Tagihan jasa makloon {nomor} sedang menunggu faktur mitra: nilai jasanya sudah masuk nilai kain hasil "
+                f"{letak} (GR/IR per SPK), jadi tidak bisa dibatalkan dari Hutang › Tagihan. Bila faktur mitra datang "
+                f"dengan nilai yang sama, buka Order Makloon › {letak} › Cocokkan faktur. Bila jasanya harus dikurangi "
+                "atau tidak jadi ditagih, ajukan klaim potong bon di Order Makloon supaya GR/IR, WIP, dan nilai "
+                "persediaan tetap sejalan.")
+    # W2-004 — tagihan terposting (dan status lain) — pesan lama dipertahankan, ditambah letak SPK.
+    return (f"Tagihan jasa makloon {nomor} sudah diserap ke nilai hasil makloon ({letak}) — tidak bisa dibatalkan dari "
+            "sini. Koreksi lewat Order Makloon (klaim potong bon) agar utang, WIP dan nilai persediaan tetap sejalan.")
+
+
 async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_name: str = "system") -> Dict[str, Any]:
     """MP-T4b (K-78) — cocokkan faktur mitra ke tagihan jasa langkah yang `awaiting_invoice`.
 
