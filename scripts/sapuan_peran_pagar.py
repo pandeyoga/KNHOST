@@ -98,9 +98,10 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
         "features/wms/OperationsView.jsx", 'const TAB_PERMISSION = { cycle: ["inventory", "cycle_count"] };',
         "tab 'cycle' disaring izin inventory.cycle_count", salah_satu(("inventory", "cycle_count"))),
     **{("hr-visits", p): Pagar(
-        "features/hr/VisitsView.jsx", 'if (roleIs(currentUser?.role, ["sales"]) || !can(currentUser?.permissions, "hr", "view")) {',
-        "dasbor penyelia butuh hr.view; tanpa itu tampilan Kunjungan Saya (/hr/visits/me). Catatan: cabang roleIs(sales) "
-        "= gerbang nama peran lama (Fase 0, bukan jalur ini)", salah_satu(("hr", "view")))
+        "features/hr/VisitsView.jsx",
+        'if (dataScopeOf(currentUser?.role) !== "semua" || !can(currentUser?.permissions, "hr", "view")) {',
+        "dasbor penyelia butuh hr.view dan cakupan data \"semua\"; tanpa itu tampilan Kunjungan Saya (/hr/visits/me) "
+        "(gerbang nama peran sales diganti cakupan data di G2-C1 Fase 0)", salah_satu(("hr", "view")))
        for p in ("/hr/visits", "/hr/visits/summary", "/hr/employees")},
     ("makloon-orders", "/customers"): Pagar("features/purchasing/makloon/MakloonWizard.jsx",
                                             'const canPickCustomer = canCurrent("customer", "view");',
