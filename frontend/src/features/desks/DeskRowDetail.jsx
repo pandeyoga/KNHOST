@@ -8,8 +8,10 @@ import { panelFor } from "./deskPanels";
 
 const isi = (v) => v !== undefined && v !== null && v !== "";
 
-/** Pop-up rincian umum baris meja; jenis dokumen yang punya panel di registri memakai panelnya. */
-export default function DeskRowDetail({ row, queue: queueProp, testPrefix = "desk", inPlace = () => false, currentUser, traceEnabled = true, onAction, onOpenFull, onClose, onRowChanged }) {
+/** Pop-up rincian umum baris meja; jenis dokumen yang punya panel di registri memakai panelnya.
+ *  G2-C2 (DP-03, keputusan pemilik M43 c) — `canOpenFull(row, queue)`: "Buka layar penuh" hanya digambar bila layar
+ *  tujuannya boleh dibuka pelaku (meja menghitung tujuan + `useAppNav().canOpen`); tanpa prop = perilaku lama. */
+export default function DeskRowDetail({ row, queue: queueProp, testPrefix = "desk", inPlace = () => false, currentUser, traceEnabled = true, onAction, onOpenFull, canOpenFull, onClose, onRowChanged }) {
   const queue = queueProp || {};
   const p = testPrefix;
   const { entities } = useEntityScope();
@@ -45,7 +47,7 @@ export default function DeskRowDetail({ row, queue: queueProp, testPrefix = "des
           {more.map((a, i) => (
             <button key={i} type="button" className="secondary-button btn-sm" data-testid={`${p}-detail-action-${i}`} onClick={() => run(a.row)}>{a.label}</button>
           ))}
-          {onOpenFull && (
+          {onOpenFull && (!canOpenFull || canOpenFull(row, queue)) && (
             <button type="button" className="link-button" data-testid={`${p}-detail-open-full`}
               onClick={() => { onClose && onClose(); onOpenFull(row, queue); }}>{row._openFullLabel || "Buka layar penuh"}</button>
           )}

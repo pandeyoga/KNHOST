@@ -213,7 +213,7 @@ const HELP = (
 
 export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpenDocument, tab = "antrean" }) {
   const perms = currentUser?.permissions || {};
-  const { go, canOpen, openSupplierCard, cardsEnabled } = useAppNav();
+  const { go, canOpen, openSupplierCard, cardsEnabled, previewsEnabled } = useAppNav();
   const pantauTab = tab === "pantau";
   // Tab Pantau hanya memuat antrean meja (untuk ikon ?); kartu retur internal & Pelacak SO memuat datanya sendiri.
   const pakaiDesk = bolehPintuMeja(perms);   // G2-C2 — pintu yang sama dengan router & menu (M43 b)
@@ -304,6 +304,15 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     onOpenDocument?.(link);
   }
 
+  /** Layar tujuan `navigate(row)` (id view) — dasar "Buka layar penuh" hanya bila boleh dibuka (G2-C2, DP-03, M43 c). */
+  function tujuanBaris(row) {
+    if (row._view) return row._view;
+    if (row._queue === "mutasi_berkode") return "bank-reconciliation";
+    if (row._link) return row._link.view;
+    return rowLink(row, row._queue, DESK_KEY).view;
+  }
+  const bolehBukaPenuh = (row) => !previewsEnabled || !tujuanBaris(row) || canOpen(tujuanBaris(row));
+
   /** Layar penanganan baris (aksi pindah layar & "Buka layar penuh"). */
   function navigate(row) {
     if (row._view) { markDeskReturn(DESK_KEY); go(row._view, { preset: { from: { view: "finance-desk" } } }); return; }
@@ -382,7 +391,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
       {groups.map((g) => (
         <DeskQueueCard key={g.id} queue={g} busyRef={busyRef} loading={loading || refreshingId === g.id}
           testPrefix={P} rowTestPrefix={`${P}-${g.id}`} stateKey={`${DESK_KEY}:${g.id}`} inPlace={IN_PLACE} currentUser={currentUser}
-          onAction={handleAction} onOpenFull={(row) => navigate(row)}
+          onAction={handleAction} onOpenFull={(row) => navigate(row)} canOpenFull={bolehBukaPenuh}
           onRowChanged={(row, queue) => reloadQueue(queue?.id)} />
       ))}
     </div>

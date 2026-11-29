@@ -74,7 +74,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   const deskKey = DESKS[desk] ? desk : "md";
   const p = cfg.testPrefix;
   const perms = permsOf(currentUser);
-  const { go } = useAppNav();
+  const { go, canOpen, previewsEnabled } = useAppNav();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -246,6 +246,17 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     }
   }
 
+  /** G2-C2 (DP-03, M43 c) — layar tujuan "Buka layar penuh" (cabang yang sama dengan `navigate(…, { full: true })`); tombol
+   *  hanya digambar bila layar itu boleh dibuka pelaku (di luar penyedia navigasi: selalu). */
+  function bolehBukaPenuh(shown, queue) {
+    if (!previewsEnabled) return true;
+    const row = shown?._raw || shown || {};
+    const turnLink = resolveView(row.link || row.extra?.link);
+    const view = (row.ref_type === "logistics_delivery" || row.ref_type === "shipment") ? "logistics"
+      : (queue?.id === "giliran_saya" && turnLink) ? turnLink : rowLink(row, queue?.id, desk).view;
+    return !view || canOpen(view);
+  }
+
   /** Layar penanganan baris. `full` = "Buka layar penuh" (dokumennya), bukan jalan pintas aksinya. */
   function navigate(shown, queue, { full = false } = {}) {
     const row = shown?._raw || shown;   // aksi memakai baris ASLI dari server (nomor/id apa adanya), bukan teks tampilan
@@ -293,7 +304,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
       {orderDeskQueues(split.antrean).map((q) => (
         <DeskQueueCard key={q.id} queue={q} loading={loading} testPrefix={p} stateKey={`${deskKey}:${q.id}`}
           inPlace={inPlaceRoleDesk} currentUser={currentUser} onAction={onAction}
-          onOpenFull={(row, queue) => navigate(row, queue, { full: true })} />
+          onOpenFull={(row, queue) => navigate(row, queue, { full: true })} canOpenFull={bolehBukaPenuh} />
       ))}
     </div>
   );
@@ -337,7 +348,8 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
       {decide && (
         <ApprovalDecisionModal item={decide.item} meta={approvalMetaOf(decide.item)} currentUser={currentUser}
           onClose={() => setDecide(null)}
-          onOpenFull={() => { const d = decide; setDecide(null); navigate(d.row, d.queue); }}
+          onOpenFull={bolehBukaPenuh(decide.row, decide.queue)
+            ? () => { const d = decide; setDecide(null); navigate(d.row, d.queue); } : undefined}
           onDecided={(msg) => { setDecide(null); toast({ title: msg }); load({ quiet: true }); }}
           // Sudah diputus orang lain / ditolak server: pesannya tetap di dialog, antrean meja dimuat ulang.
           onDecideFailed={() => load({ quiet: true })} />
