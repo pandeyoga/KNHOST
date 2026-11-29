@@ -2512,3 +2512,45 @@ async def estimate_step_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
         "policy": {"contract_mode": settings.get("contract_mode"),
                    "auto_claim": settings.get("auto_claim")},
     }
+
+
+# ─── G2-E (MK-3) — pratinjau rantai artikel untuk Wizard (tidak menyimpan apa pun) ──────────────────────────────────
+
+async def _langkah_rantai(payload: Dict[str, Any], entity_id: str) -> List[Dict[str, Any]]:
+    """Langkah payload Wizard dalam bentuk yang dibaca `article_chain_service.periksa_spk` — bahan, hasil, tahap, dan
+    mitra diselesaikan dengan aturan yang sama dengan `create_makloon_order` (resep, tahap master, tahap tanpa ubah kain,
+    bahan langkah n+1 = hasil langkah n)."""
+    material = payload.get("material_product_id") or ""
+    prev_out = material
+    out: List[Dict[str, Any]] = []
+    for i, s in enumerate(payload.get("steps") or [], start=1):
+        s = s or {}
+        rcp = (await db.process_recipes.find_one({"id": s["recipe_id"]}, {"_id": 0}) or {}) if s.get("recipe_id") else {}
+        input_pid = s.get("input_product_id") or rcp.get("input_product_id") or (material if i == 1 else prev_out)
+        stage = await _resolve_stage(s, s.get("process_type") or rcp.get("process_type") or "tenun", entity_id, i)
+        out_pid = s.get("output_product_id") or rcp.get("output_product_id") or \
+            ("" if stage["changes_stage"] else input_pid)
+        mk_id = s.get("makloon_id") or rcp.get("default_makloon_id") or ""
+        out.append({"seq": i, "stage_code": stage["code"], "stage_label": stage["label"],
+                    "input_product_id": input_pid, "output_product_id": out_pid, "makloon_id": mk_id,
+                    "makloon_name": s.get("makloon_name") or await _makloon_name(mk_id)})
+        prev_out = out_pid
+    return out
+
+
+async def chain_check_preview(payload: Dict[str, Any], *, entity_id: str, can_deviate: bool) -> Dict[str, Any]:
+    """Wizard ringkasan: temuan rantai artikel untuk payload SPK yang akan disimpan + apa yang akan diminta server
+    (`needs_reason`, `needs_permission`). Temuan dihitung di semua mode supaya layar bisa menyebut data yang belum
+    lengkap; yang diwajibkan hanya pada mode `block` (sama dengan `_periksa_rantai`)."""
+    from services import article_chain_service as _chain
+    mode = await _chain.mode(entity_id)
+    base = {"mode": mode, "findings": [], "info": [], "route": None, "artikel": "", "can_deviate": can_deviate,
+            "needs_reason": False, "needs_permission": False}
+    steps = await _langkah_rantai(payload, entity_id)
+    final_pid = (steps[-1] if steps else {}).get("output_product_id") or ""
+    if not final_pid:
+        return base
+    hasil = await _chain.periksa_spk(steps, final_pid=final_pid, entity_id=entity_id,
+                                     route_id=str(payload.get("route_id") or ""))
+    wajib = mode == "block" and bool(hasil["findings"])
+    return {**base, **hasil, "needs_reason": wajib, "needs_permission": wajib and not can_deviate}

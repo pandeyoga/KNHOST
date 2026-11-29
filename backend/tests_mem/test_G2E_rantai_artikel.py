@@ -522,3 +522,94 @@ async def test_G2E_T3_U10_realisasi_pr_membawa_izin_dan_alasan(klien, kepala_adm
     assert r.status_code == 200, r.text
     assert r.json()["makloon_order"]["chain_check"]["deviation"]["reason"] == "greige lurik kosong"
 
+
+# ═══ Task 4 — pratinjau Wizard, daftar "Data rantai artikel", skrip lapor (H3) ═════════════════════════════════════
+
+async def test_G2E_T4_U1_pratinjau_rantai_tanpa_menulis(klien, kepala_admin, db, dunia):
+    _, v, rid = await artikel_berute(klien, kepala_admin, db, dunia)
+    sebelum = await db.makloon_orders.count_documents({})
+    await atur(MODE, "block")
+    r = await klien.post("/api/makloon-orders/chain-check", headers=kepala_admin, json=spk_celup(dunia, v, bahan="gb"))
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["mode"] == "block" and [f["kind"] for f in j["findings"]] == ["bukan_keluarga"]
+    assert j["needs_reason"] is True and j["can_deviate"] is True and j["needs_permission"] is False
+    r = await klien.post("/api/makloon-orders/chain-check", headers=kepala_admin, json=spk_celup(dunia, v))
+    assert r.status_code == 200 and r.json()["findings"] == [] and r.json()["route"]["id"] == rid, r.text
+    assert r.json()["needs_reason"] is False
+    assert await db.makloon_orders.count_documents({}) == sebelum
+    # Mode off: temuan tetap dihitung (layar menampilkan data belum lengkap sebagai catatan), tidak ada yang diwajibkan.
+    await atur(MODE, "off")
+    r = await klien.post("/api/makloon-orders/chain-check", headers=kepala_admin, json=spk_celup(dunia, v, bahan="gb"))
+    assert r.json()["mode"] == "off" and r.json()["findings"] and r.json()["needs_reason"] is False
+
+
+async def test_G2E_T4_U2_daftar_data_rantai_belum_lengkap(klien, kepala_admin, db, dunia):
+    # Fixture: (a) produk tanpa tahap; (b) induk jadi tanpa kain dasar yang dibuat lewat makloon (sumber restock makloon)
+    # dan belum punya rute; (c) rute yang tidak sesuai kain dasar (disimpan saat mode off).
+    p0 = uid("p0")
+    await db.products.insert_one({"id": p0, "sku": "G2E-TANPA-TAHAP", "name": "Kain lama tanpa tahap", "stage": "",
+                                  "status": "active", "template_id": ""})
+    tb, _ = await artikel_baru(db, dunia, base="", nama="Jadi Tanpa Kain Dasar")
+    await db.product_templates.update_one({"id": tb}, {"$set": {"restock_source": {"mode": "makloon"}}})
+    ts, _ = await artikel_baru(db, dunia, nama="Jadi Rute Salah")
+    r = await klien.post(f"/api/product-templates/{ts}/routes", headers=kepala_admin,
+                         json=rute_celup(dunia, greige="gb", nama="Rute greige polos"))
+    assert r.status_code == 200, r.text
+    rid = r.json()["id"]
+    j = (await klien.get("/api/product-routes/chain-gaps", headers=kepala_admin, params={"kind": "tanpa_tahap"})).json()
+    hitung = {k["kind"]: k["count"] for k in j["kinds"]}
+    assert set(hitung) == {"tanpa_tahap", "tanpa_kain_dasar", "tanpa_rute", "rute_tidak_sesuai"}
+    assert j["kind"] == "tanpa_tahap" and j["total"] == hitung["tanpa_tahap"] >= 1
+    semua = []
+    off = 0
+    while True:   # berhalaman — tidak dipotong diam-diam
+        page = (await klien.get("/api/product-routes/chain-gaps", headers=kepala_admin,
+                                params={"kind": "tanpa_tahap", "limit": 2, "offset": off})).json()
+        semua += page["items"]
+        off += 2
+        if off >= page["total"]:
+            break
+    assert "G2E-TANPA-TAHAP" in {x["sku"] for x in semua} and len(semua) == j["total"]
+    j = (await klien.get("/api/product-routes/chain-gaps", headers=kepala_admin,
+                         params={"kind": "tanpa_kain_dasar", "limit": 500})).json()
+    baris = next(x for x in j["items"] if x["template_id"] == tb)
+    assert "sumber restock makloon" in baris["alasan"]
+    j = (await klien.get("/api/product-routes/chain-gaps", headers=kepala_admin,
+                         params={"kind": "tanpa_rute", "limit": 500})).json()
+    assert tb in {x["template_id"] for x in j["items"]}
+    j = (await klien.get("/api/product-routes/chain-gaps", headers=kepala_admin,
+                         params={"kind": "rute_tidak_sesuai", "limit": 500})).json()
+    baris = next(x for x in j["items"] if x["route_id"] == rid)
+    assert baris["template_id"] == ts and any("bukan kain dasar" in m for m in baris["messages"])
+
+
+async def test_G2E_T4_U3_daftar_berizin_lihat_produk(klien, akun, sesi, peran_tanpa_acuan, peran_manajer_kosong):
+    boleh = await _peran(peran_tanpa_acuan, akun, sesi, {"product": ["view"]}, "Lihat Produk G2E")
+    kosong = await sesi(await akun(await peran_manajer_kosong()))
+    assert (await klien.get("/api/product-routes/chain-gaps", headers=boleh)).status_code == 200
+    assert (await klien.get("/api/product-routes/chain-gaps", headers=kosong)).status_code == 403
+    r = await klien.get("/api/product-routes/chain-gaps", headers=boleh, params={"kind": "ngawur"})
+    assert r.status_code == 400
+
+
+async def test_G2E_T4_U4_skrip_lapor_tidak_menulis(klien, kepala_admin, db, dunia):
+    import importlib.util
+    from pathlib import Path
+    _, v, _ = await artikel_berute(klien, kepala_admin, db, dunia)
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json=spk_celup(dunia, v, bahan="gb"))
+    assert r.status_code == 200, r.text                         # lahir saat mode off (data lama)
+    mko = r.json()["mko_number"]
+    await db.makloon_orders.update_one({"id": r.json()["id"]}, {"$set": {"status": "in_process"}})
+    akar = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("cek_mk3", akar / "scripts" / "cek_data_2026_11_29_mk3_rantai_artikel.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    sebelum = {c: await db[c].count_documents({}) for c in ("makloon_orders", "product_routes", "products",
+                                                            "product_templates", "audit_logs")}
+    hasil = await mod.lapor(entity_id=KSC)
+    pt = hasil["per_pt"][KSC]
+    assert pt["spk_berjalan_diperiksa"] >= 1 and pt["tanpa_tahap"] >= 0
+    langgar = {x["mko_number"]: x for x in pt["spk_berjalan_melanggar"]}
+    assert mko in langgar and "bukan_keluarga" in langgar[mko]["kinds"]
+    assert {c: await db[c].count_documents({}) for c in sebelum} == sebelum

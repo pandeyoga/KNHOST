@@ -116,6 +116,19 @@ async def estimate_step(payload: MakloonEstimateIn, request: Request) -> Dict[st
     return await estimate_step_preview(data)
 
 
+@router.post("/makloon-orders/chain-check")
+async def chain_check(payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """G2-E (MK-3) — pratinjau rantai artikel payload Wizard (kain dasar, rute terdaftar, data belum lengkap) tanpa
+    menyimpan; menyebut apakah alasan dan izin menyimpang akan diminta saat simpan."""
+    actor = await require_permission(request, "makloon_order", "create")
+    ctx = await entity_ctx(request)
+    from entity_scope import resolve_requested_entity
+    from services.makloon_order_service import chain_check_preview
+    entity_id = resolve_requested_entity(ctx, (payload or {}).get("entity_id") or "")   # N1 — diadu dengan cakupan
+    return await chain_check_preview(payload or {}, entity_id=entity_id,
+                                     can_deviate=await has_permission(actor, "makloon_order", "deviate_route"))
+
+
 # ── FASE D — Selisih & klaim (PS-11 · D-09) ─────────────────────────────────
 @router.get("/makloon-orders/claims")
 async def list_claims(request: Request, status: str = "", entity_id: Optional[str] = None,

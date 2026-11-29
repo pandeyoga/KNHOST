@@ -273,3 +273,94 @@ async def periksa_spk(steps: List[Dict[str, Any]], *, final_pid: str, entity_id:
 def ringkas(msgs: List[str], n: int = 3) -> str:
     head = " ".join(msgs[:n])
     return head + (f" (+{len(msgs) - n} temuan lain)" if len(msgs) > n else "")
+
+
+# ─── O11-4 — daftar "Data rantai artikel" untuk MD (Master Produk › Alat data master) ─────────────────────────────
+GAPS = {"tanpa_tahap": "Produk tanpa tahap", "tanpa_kain_dasar": "Artikel makloon tanpa kain dasar",
+        "tanpa_rute": "Artikel makloon tanpa rute", "rute_tidak_sesuai": "Rute tidak sesuai kain dasar"}
+_TAHAP_LANJUT = ("grey", "pfd", "pfp", "finished")
+_AKTIF = {"status": {"$nin": ["archived", "inactive"]}}
+
+
+def _cari(q: str, fields: Iterable[str]) -> Dict[str, Any]:
+    import re
+    if not (q or "").strip():
+        return {}
+    rx = {"$regex": re.escape(q.strip()), "$options": "i"}
+    return {"$or": [{f: rx} for f in fields]}
+
+
+async def _artikel_makloon(entity_id: str) -> Dict[str, List[str]]:
+    """Induk yang dibuat lewat makloon di PT ini → alasan: rute makloon aktif, SPK (hasil akhir), sumber restock."""
+    out: Dict[str, List[str]] = {}
+    async for r in db.product_routes.find({"entity_id": entity_id, "status": "active", "steps.kind": "makloon"},
+                                          {"_id": 0, "template_id": 1}):
+        out.setdefault(r["template_id"], []).append("rute makloon")
+    pids = [p for p in await db.makloon_orders.distinct("final_output_product_id", {"entity_id": entity_id}) if p]
+    if pids:
+        async for p in db.products.find({"id": {"$in": pids}}, {"_id": 0, "template_id": 1}):
+            if p.get("template_id"):
+                out.setdefault(p["template_id"], []).append("SPK makloon")
+    async for t in db.product_templates.find({"restock_source.mode": {"$in": ["makloon", "both"]}},
+                                             {"_id": 0, "id": 1}):
+        out.setdefault(t["id"], []).append("sumber restock makloon")
+    return {k: sorted(set(v)) for k, v in out.items()}
+
+
+async def _baris_gap(kind: str, entity_id: str, q: str) -> List[Dict[str, Any]]:
+    if kind == "tanpa_tahap":
+        flt = {"$and": [_AKTIF, {"$or": [{"stage": {"$exists": False}}, {"stage": {"$in": ["", None]}}]}]
+               + ([_cari(q, ("sku", "name"))] if q else [])}
+        rows = await db.products.find(flt, {"_id": 0, "id": 1, "sku": 1, "name": 1, "template_id": 1}) \
+            .sort("sku", 1).to_list(None)
+        tpls = await _induk(r.get("template_id") for r in rows)
+        return [{"product_id": r["id"], "sku": r.get("sku", ""), "name": r.get("name", ""),
+                 "template_id": r.get("template_id", ""),
+                 "template_name": (tpls.get(r.get("template_id") or "") or {}).get("name", "")} for r in rows]
+    makloon = await _artikel_makloon(entity_id)
+    if kind in ("tanpa_kain_dasar", "tanpa_rute"):
+        syarat: List[Dict[str, Any]] = [_AKTIF, {"id": {"$in": sorted(makloon)}},
+                                        {"stage": {"$in": list(_TAHAP_LANJUT)}}] + ([_cari(q, ("name", "sku_prefix"))]
+                                                                                    if q else [])
+        if kind == "tanpa_kain_dasar":
+            syarat += [{"$or": [{"base_fabric_template_id": {"$exists": False}},
+                                {"base_fabric_template_id": {"$in": ["", None]}}]},
+                       {"$or": [{"base_fabric_alt_template_ids": {"$exists": False}},
+                                {"base_fabric_alt_template_ids": {"$size": 0}}]}]
+        else:
+            punya = await db.product_routes.distinct("template_id", {"entity_id": entity_id, "status": "active"})
+            syarat.append({"id": {"$nin": punya}})
+        rows = await db.product_templates.find({"$and": syarat}, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1,
+                                                                  "stage": 1}).sort("name", 1).to_list(None)
+        return [{"template_id": r["id"], "name": r.get("name", ""), "sku_prefix": r.get("sku_prefix", ""),
+                 "stage": r.get("stage", ""), "alasan": ", ".join(makloon.get(r["id"]) or [])} for r in rows]
+    # rute_tidak_sesuai — aturan rute R11–R13 dijalankan ulang pada rute yang tersimpan (mis. dibuat saat mode `off`).
+    routes = await db.product_routes.find({"entity_id": entity_id, "status": "active"}, {"_id": 0}).to_list(None)
+    tpls = await _induk(r.get("template_id") for r in routes)
+    out = []
+    for r in routes:
+        tpl = tpls.get(r.get("template_id") or "")
+        if not tpl:
+            continue
+        if q and q.strip().lower() not in f"{tpl.get('name', '')} {r.get('name', '')}".lower():
+            continue
+        msgs = [t["message"] for t in await periksa_rute(tpl, r.get("product_id") or "", r.get("steps") or [])]
+        if msgs:
+            out.append({"route_id": r["id"], "route_name": r.get("name", ""), "template_id": tpl["id"],
+                        "name": tpl.get("name", ""), "is_primary": bool(r.get("is_primary")), "messages": msgs})
+    return sorted(out, key=lambda x: (x["name"], x["route_name"]))
+
+
+async def data_belum_lengkap(entity_id: str, *, kind: str = "tanpa_tahap", q: str = "", limit: int = 50,
+                             offset: int = 0) -> Dict[str, Any]:
+    """Empat daftar data rantai yang belum lengkap di PT ini (O11-4); satu daftar dikembalikan berhalaman, jumlah
+    keempatnya untuk saringan. Tanpa nominal."""
+    if kind not in GAPS:
+        raise ValueError("Jenis daftar tidak dikenal. Pilih: " + ", ".join(GAPS.values()) + ".")
+    counts = {k: len(await _baris_gap(k, entity_id, "")) for k in GAPS}
+    rows = await _baris_gap(kind, entity_id, q)
+    limit = max(1, min(int(limit or 50), 500))
+    offset = max(0, int(offset or 0))
+    return {"kinds": [{"kind": k, "label": v, "count": counts[k]} for k, v in GAPS.items()], "kind": kind,
+            "label": GAPS[kind], "total": len(rows), "offset": offset, "limit": limit,
+            "items": rows[offset:offset + limit], "mode": await mode(entity_id)}
