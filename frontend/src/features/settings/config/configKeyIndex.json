@@ -2419,6 +2419,10 @@
    "persetujuan",
    "dua-orang-kas"
   ],
+  "kontrol.selisih_kas.batas_nominal": [
+   "persetujuan",
+   "dua-orang-kas"
+  ],
   "kontrol.pindah_uang_muka_pemasok.min_orang": [
    "persetujuan",
    "dua-orang-hutang"

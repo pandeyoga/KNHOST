@@ -96,9 +96,11 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # orang dengan batas Rp 1.000.000 ("di atas" = lebih dari, `_BATAS_KHUSUS`); "2" = semua kas keluar manual.
     _a("kas_keluar_manual", "Kas keluar manual", "C", "1", True, _BB),
     # Kas & Bank 3 (C3, spesifikasi §5.3 / §7 butir 5) — menyetujui selisih opname kas (dibukukan ke selisih kas atau
-    # piutang karyawan); pembanding = PENGHITUNG opname; tanpa nominal. Kelompok B, bawaan DUA orang: selisih opname
-    # selalu butuh orang kedua (juga Admin — `ADMIN_TETAP_DUA_ORANG_AWAL`).
-    _a("selisih_kas", "Selisih opname kas", "B", "2", False, _BB),
+    # piutang karyawan); pembanding = PENGHITUNG opname. Kelompok B. G2-C1 (keputusan pemilik M7 c, 29 Nov: "selisih
+    # sampai toleransi (mis. Rp5.000; angkanya per PT) dibukukan sendiri; di atas itu tetap orang kedua") — bernominal =
+    # |selisih yang dipotret|, bawaan SATU orang dengan toleransi Rp 5.000 (`_BATAS_KHUSUS`); di atas toleransi orang
+    # kedua, juga Admin (`ADMIN_TETAP_DUA_ORANG_AWAL`). Dulu bawaan "2" tanpa nominal (setiap selisih ≠ 0).
+    _a("selisih_kas", "Selisih opname kas", "B", "1", True, _BB),
     # Kas & Bank 4 (C8, spesifikasi §5.4 / §7 butir 7) — menyetujui pindah saldo uang muka pemasok satu PT ke akunnya
     # sendiri (sekali per PT, menyalakan akun uang muka pemasok); pembanding = PENYIAP usulan; tanpa nominal. Kelompok B,
     # bawaan DUA orang (juga Admin — `ADMIN_TETAP_DUA_ORANG_AWAL`), pola `pindah_saldo_kas`.

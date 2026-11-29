@@ -206,8 +206,9 @@ KB43_KUNCI_KONTROL = 1
 G1B_KUNCI = 2
 # G1-A (uang cepat) — `finance.tunai_belum_disetor_dihitung` (10-CC-01, M3) dan `payment.alasan_min_huruf` (10-CC-03)
 G1A_KUNCI = 2
-# G2-C1 — `kontrol.satu_pemegang_boleh_sendiri` (O0-1, izin `settings.manage`): U02 dan U04.
-G2C1_KUNCI_KONTROL = 1
+# G2-C1 — `kontrol.satu_pemegang_boleh_sendiri` (O0-1) dan `kontrol.selisih_kas.batas_nominal` (M7 c, toleransi
+# selisih opname), izin `settings.manage`: U02 dan U04.
+G2C1_KUNCI_KONTROL = 2
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):

@@ -522,11 +522,13 @@ async def test_KB3_1_U11_pengaturan_opname_dan_kontrol_selisih(db, lama):
     await resolver.set_value("kas.opname_kas_kecil_hari", 3, scope_type="entity", scope_id=KANDA, actor="uji",
                              reason="uji KB3")
     assert (await bs.hari_opname(KANDA, "kas_kecil"), await bs.hari_opname(KSC, "kas_kecil")) == (3, 7)
+    # G2-C1 (keputusan pemilik M7 c) — selisih sampai toleransi per PT (bawaan Rp 5.000) dibukukan penghitungnya
+    # sendiri; di atasnya orang kedua (dulu: setiap selisih, "2" tanpa nominal).
     a = AKSI_BY_ID["selisih_kas"]
-    assert (a["awal"], a["punya_nominal"], a["kelompok"]) == ("2", False, "B")
+    assert (a["awal"], a["punya_nominal"], a["kelompok"]) == ("1", True, "B")
     e = registry.require("kontrol.selisih_kas.min_orang")
-    assert (e["default"], e["section"]) == ("2", "dua-orang-kas")
-    assert registry.get("kontrol.selisih_kas.batas_nominal") is None
+    assert (e["default"], e["section"]) == ("1", "dua-orang-kas")
+    assert registry.require("kontrol.selisih_kas.batas_nominal")["default"] == 5000
     assert "selisih_kas" in ADMIN_TETAP_DUA_ORANG_AWAL
     assert "selisih_kas" in registry.require("kontrol.admin_tetap_dua_orang")["default"]
 

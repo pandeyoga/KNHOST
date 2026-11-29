@@ -136,18 +136,20 @@ async def _retur_dengan_pengecualian(db, pengaju):
 
 
 async def test_U05_pengecualian_retur_admin_tetap_dua_orang(klien, db, orang):
-    ret, exc = await _retur_dengan_pengecualian(db, orang["adm"])
-    url = f"/api/sales-returns/{ret['id']}/exceptions/{exc['id']}/decide"
-    r = await klien.post(url, headers=orang["h_adm"], json={"approve": True, "note": "ok"})
-    assert (r.status_code, r.json().get("detail")) == (403, pesan("Pengecualian retur")), r.text
-    await atur("kontrol.admin_tetap_dua_orang", [], "")
+    # G2-C1 (keputusan pemilik M7 a) — bawaan baru: pengecualian retur TIDAK lagi di daftar selalu-dua-orang → Admin
+    # boleh memutus pengecualian yang ia ajukan sendiri (tercatat); daftar yang memuatnya (pengaturan) → 403.
+    await atur("kontrol.admin_tetap_dua_orang", ["pengecualian_retur"], "")
     try:
-        ret2, exc2 = await _retur_dengan_pengecualian(db, orang["adm"])
-        r = await klien.post(f"/api/sales-returns/{ret2['id']}/exceptions/{exc2['id']}/decide",
-                             headers=orang["h_adm"], json={"approve": True, "note": "ok"})
-        assert r.status_code == 200, r.text
+        ret, exc = await _retur_dengan_pengecualian(db, orang["adm"])
+        url = f"/api/sales-returns/{ret['id']}/exceptions/{exc['id']}/decide"
+        r = await klien.post(url, headers=orang["h_adm"], json={"approve": True, "note": "ok"})
+        assert (r.status_code, r.json().get("detail")) == (403, pesan("Pengecualian retur")), r.text
     finally:
         await cabut("kontrol.admin_tetap_dua_orang", "")
+    ret2, exc2 = await _retur_dengan_pengecualian(db, orang["adm"])
+    r = await klien.post(f"/api/sales-returns/{ret2['id']}/exceptions/{exc2['id']}/decide",
+                         headers=orang["h_adm"], json={"approve": True, "note": "ok"})
+    assert r.status_code == 200, r.text
 
 
 # ── Buka periode (U6) ─────────────────────────────────────────────────────────────────────────────────────────────

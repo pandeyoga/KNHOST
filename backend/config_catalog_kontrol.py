@@ -188,8 +188,13 @@ AKSI_BY_ID: Dict[str, Dict[str, Any]] = {a["aksi"]: a for a in KONTROL_AKSI}
 #: Admin.
 #: Kas & Bank 4 (spesifikasi §5.4) — `pindah_uang_muka_pemasok`: penyiap pindah saldo uang muka pemasok PT tidak
 #: menyetujuinya sendiri, juga Admin (pola `pindah_saldo_kas`).
-ADMIN_TETAP_DUA_ORANG_AWAL = ["susut_makloon", "pengecualian_retur", "klaim_desain", "registrasi_stok_awal",
-                              "pindah_saldo_kas", "kas_keluar_manual", "selisih_kas", "pindah_uang_muka_pemasok"]
+#: G2-C1 (keputusan pemilik M7 a, 29 Nov: "longgar untuk kas keluar, pengecualian retur, E7, tagihan biaya, dan D3.
+#: Pindah saldo (sekali per PT) tetap dua orang. B8/B11 diganti jawaban ini") — `kas_keluar_manual` dan
+#: `pengecualian_retur` KELUAR dari daftar (pemegang izin putus sendiri — bawaan Admin — boleh memutus sendiri, tercatat).
+#: Aksi E7, tagihan biaya, dan Lapor Bayar (D3) belum dibangun: saat lahir, JANGAN dimasukkan ke daftar ini. Isian yang
+#: sudah TERSIMPAN (VPS) tidak berubah oleh bawaan ini — lihat `scripts/blueprint/lapor_kontrol_longgar.py` (H3).
+ADMIN_TETAP_DUA_ORANG_AWAL = ["susut_makloon", "klaim_desain", "registrasi_stok_awal",
+                              "pindah_saldo_kas", "selisih_kas", "pindah_uang_muka_pemasok"]
 
 #: G2-C1 — dua kunci lama (id tetap supaya isian tersimpan di VPS tetap terbaca) kini bermakna izin, bukan nama peran:
 #: `admin_boleh_sendiri` = izin putus sendiri (`putus_sendiri.<aksi>`) berlaku di PT ini; `admin_tetap_dua_orang` = aksi
@@ -240,6 +245,18 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
         example="Rp 1.000.000 · Rina mencatat kas keluar Rp 1.500.000 → menunggu persetujuan rekan lain",
         consumers=_TITIK["kas_keluar_manual"] + (f"{_DC}:butuh_orang_kedua",),
         related=(kunci_min_orang("kas_keluar_manual"),)),
+    # G2-C1 (keputusan pemilik M7 c) — toleransi selisih opname yang dibukukan penghitungnya sendiri; bawaan = contoh
+    # pemilik (Rp 5.000), per PT. "di atas" = |selisih| lebih dari toleransi.
+    "selisih_kas": dict(
+        default=5000, min=0, max=1000000000, step=1000, unit="Rp",
+        label="Selisih opname: dua orang di atas",
+        help=("Selisih opname kas (lebih atau kurang) sampai nilai ini boleh disetujui penghitungnya sendiri; di atasnya "
+              "harus diputuskan orang lain. 0 = tidak dipakai: semua selisih boleh diputus penghitungnya sendiri bila "
+              "jumlah orang diatur 1."),
+        impact="Menaikkan nilai ini memperbesar selisih kas yang bisa dibukukan satu orang tanpa persetujuan rekan.",
+        example="Rp 5.000 · kasir menghitung kurang Rp 3.000 → boleh ia setujui sendiri; kurang Rp 7.000 → rekan lain",
+        consumers=_TITIK["selisih_kas"] + (f"{_DC}:butuh_orang_kedua",),
+        related=(kunci_min_orang("selisih_kas"),)),
 }
 #: KF-T4 — kartu di "Semua pengaturan" tanpa editor: kontrol dua orang diubah di satu tempat (tab Kontrol dua orang).
 _EDIT_AT = {"view": "settings-dual-control", "label": "Persetujuan › Kontrol dua orang"}
