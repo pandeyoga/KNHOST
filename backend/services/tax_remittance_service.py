@@ -447,6 +447,76 @@ async def selesaikan_posting(sid: str) -> Dict[str, Any]:
     return safe_doc(await ambil(sid))
 
 
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# Batal — P7: draf tanpa jurnal; diposting = kas setoran dibalik lewat pintu tahan-gagal, bertanggal setor
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+async def batal(sid: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
+    """Batalkan setor pajak. Draf → `batal` tanpa jurnal. Diposting → `membatalkan` → jurnal pembalik kas setoran
+    (`post_durable` jenis `cash_transaction_void`, bertanggal setor seperti batal setoran gaji PY-T4) → kas `void` →
+    `batal`; pembalik gagal → kembali `diposting` (409). Galat: `SetorPajakError` 400 (alasan), `SetorPajakConflict`
+    409 (status, kas sudah dicocokkan, pembalik gagal), `ClosedPeriodError` 409 (periode tanggal setor)."""
+    from core_utils import now_iso, safe_doc
+    from db import db
+    from input_rules import count_letters
+    from services import cash_ledger, gl_service as gl
+    doc = await ambil(sid)
+    # ── 1. PERIKSA (tanpa tulisan) ────────────────────────────────────────────────────────────────────────────────
+    alasan = (reason or "").strip()
+    if count_letters(alasan) < 5:   # K-14 (26 Okt): alasan minimum seragam 5 huruf
+        raise SetorPajakError("Alasan wajib diisi (minimal 5 huruf).")
+    nama, st = actor.get("name", "system"), doc.get("status")
+    jejak = {"void_reason": alasan[:500], "voided_by": nama, "voided_by_id": actor.get("id", "")}
+    if st == "draf":
+        res = await db[COLL].update_one({"id": sid, "status": "draf"}, {"$set": {
+            "status": "batal", **jejak, "voided_at": now_iso(), "void_journal_id": "", "void_journal_number": "",
+            "updated_at": now_iso()}})
+        if not res.matched_count:
+            raise _tolak_status(await ambil(sid), "dibatalkan")
+        return safe_doc(await ambil(sid))
+    if st == "memposting":
+        raise SetorPajakConflict(f"Setor pajak {_nomor(doc)} masih Sedang diposting (jurnalnya gagal). Selesaikan dulu "
+                                 "dari Posting Gagal atau posting lagi, lalu batalkan.")
+    if st != "diposting":
+        raise _tolak_status(doc, "dibatalkan")
+    tanggal = doc.get("tanggal_setor") or ""
+    await gl.preflight_posting(doc["entity_id"], tanggal)
+    cid = doc.get("cash_txn_id") or ""
+    kas = await db.cash_transactions.find_one({"id": cid or "__none__"}, {"_id": 0})
+    if kas and float(kas.get("reconciled_amount") or 0) > 0:
+        raise SetorPajakConflict("Kas setor pajak ini sudah dicocokkan dengan mutasi bank — lepaskan dulu di "
+                                 "Rekonsiliasi Bank.")
+    # ── 2. NIAT ────────────────────────────────────────────────────────────────────────────────────────────────────
+    if not (await db[COLL].update_one({"id": sid, "status": "diposting"}, {"$set": {
+            "status": "membatalkan", "void_reason": alasan[:500], "updated_at": now_iso()}})).matched_count:
+        raise _tolak_status(await ambil(sid), "dibatalkan")
+    # ── 3. EFEK + JURNAL (pintu kas tahan-gagal) ──────────────────────────────────────────────────────────────────
+    rev: Dict[str, Any] = {}
+    try:
+        if kas and kas.get("status") != "void":
+            await cash_ledger.ensure_posted(cid)   # jurnal setoran asal ada (mis. sesudah ulang dari panel)
+            res = await gl.post_durable(
+                "cash_transactions", cid,
+                lambda: gl.post_cash_void(cid, label=_nomor(doc), created_by=nama, date=tanggal),
+                source_type="cash_transaction_void", source_id=cid, field="void_gl_status", raise_on_fail=True)
+            rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else {})
+            await db.cash_transactions.update_one({"id": cid, "status": {"$ne": "void"}}, {"$set": {
+                "status": "void", "void_journal_entry_id": rev.get("id", ""), "void_reason": alasan[:500],
+                "voided_by": nama, "voided_at": now_iso(), "updated_at": now_iso()}})
+    except Exception as exc:  # noqa: BLE001 — pembalik gagal: setoran kembali Diposting, kas tidak di-void
+        await db[COLL].update_one({"id": sid, "status": "membatalkan"}, {"$set": {"status": "diposting",
+                                                                                  "updated_at": now_iso()},
+                                                                         "$unset": {"void_reason": ""}})
+        pesan = getattr(exc, "error", None) or getattr(exc, "detail", None) or str(exc)
+        raise SetorPajakConflict(f"Jurnal pembalik setor pajak gagal: {pesan}. Setoran tetap Diposting.") from exc
+    if rev.get("id") and not rev.get("number"):
+        rev = await db.journal_entries.find_one({"id": rev["id"]}, {"_id": 0, "id": 1, "number": 1}) or rev
+    # ── 4. SELESAI ─────────────────────────────────────────────────────────────────────────────────────────────────
+    await db[COLL].update_one({"id": sid, "status": "membatalkan"}, {"$set": {
+        "status": "batal", **jejak, "voided_at": now_iso(), "void_journal_id": rev.get("id", ""),
+        "void_journal_number": rev.get("number", ""), "updated_at": now_iso()}})
+    return safe_doc(await ambil(sid))
+
+
 async def selesaikan_dari_kas(sid: str) -> None:
     """Kait ulang panel Posting Gagal (`posting_registry._retry_cash`): jurnal kas setoran baru saja terbit → setoran yang
     masih `memposting` menjadi `diposting`. Status lain tidak disentuh."""

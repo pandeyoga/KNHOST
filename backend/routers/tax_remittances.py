@@ -158,3 +158,20 @@ async def post_setor_pajak(request: Request, sid: str) -> Dict[str, Any]:
                  "cash_txn_number": doc.get("cash_txn_number"), "journal_entry_number": doc.get("journal_entry_number")},
                 scope_entity_id=doc.get("entity_id"))
     return doc
+
+
+@router.post(f"{BASE}/{{sid}}/void")
+async def void_setor_pajak(request: Request, sid: str, body: AlasanInput) -> Dict[str, Any]:
+    """Batal (alasan ≥ 5 huruf): draf tanpa jurnal; diposting = kas setoran dibatalkan dan jurnalnya dibalik bertanggal
+    setor (P7). Kas yang sudah dicocokkan dengan mutasi bank menahan batal (409)."""
+    actor = await require_permission(request, "tax_remittance", "void")
+    await _dokumen(request, sid)
+    try:
+        doc = await svc.batal(sid, actor, body.reason)
+    except ValueError as e:
+        raise _http(e)
+    await audit(actor["name"], "tax_remittance_voided", svc.COLL, sid,
+                {"number": doc.get("number"), "jenis": doc.get("jenis"), "masa": doc.get("masa"),
+                 "nominal": doc.get("nominal"), "void_journal_number": doc.get("void_journal_number")},
+                reason=body.reason, scope_entity_id=doc.get("entity_id"))
+    return doc

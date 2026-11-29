@@ -600,7 +600,8 @@
    "tax_remittance": [
     "view",
     "create",
-    "post"
+    "post",
+    "void"
    ],
    "template": [
     "view",
@@ -1255,7 +1256,8 @@
    "tax_remittance": [
     "view",
     "create",
-    "post"
+    "post",
+    "void"
    ],
    "template": [
     "view"
@@ -1846,7 +1848,8 @@
    "tax_remittance": [
     "view",
     "create",
-    "post"
+    "post",
+    "void"
    ],
    "template": [
     "view"

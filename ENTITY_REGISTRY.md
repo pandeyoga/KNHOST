@@ -4374,9 +4374,9 @@ Aturan:      kunci hanya untuk masa yang SUDAH berakhir (WIB); buka wajib alasan
 Collection:  tax_remittances   Prefix: trm_ (dari kunci idempotensi bila ada)   Nomor: {KODE PT}/STP-NNNNN (`doc_number_kinds` `stp`)
 Router:      routers/tax_remittances.py (GET /api/tax/remittances · /jenis · /outstanding?period · /{id} —
              `tax_remittance.view`; POST /api/tax/remittances · PATCH /{id} — `tax_remittance.create`;
-             POST /{id}/post — `tax_remittance.post`)
+             POST /{id}/post — `tax_remittance.post`; POST /{id}/void — `tax_remittance.void`)
 Service:     services/tax_remittance_service.py (`daftar_jenis`, `jenis_untuk_layar`, `buat_draf`, `ubah`, `daftar`,
-             `kewajiban`, `posting`, `selesaikan_posting`, `selesaikan_dari_kas`, `kas_setor_pajak_ids`)
+             `kewajiban`, `posting`, `selesaikan_posting`, `selesaikan_dari_kas`, `batal`, `kas_setor_pajak_ids`)
 Component:   features/finance/TaxCenterView.jsx — tab Setor pajak (Tugas 7)
 Key Fields:  id, number, entity_id, jenis (kode baris `tax.setor_pajak_jenis`), jenis_nama, akun_key (kunci Pemetaan Akun
              `pajak.*` jenis itu), masa (YYYY-MM), nominal, tanggal_setor (= tanggal jurnal), account_id (rekening sumber),
@@ -4384,7 +4384,8 @@ Key Fields:  id, number, entity_id, jenis (kode baris `tax.setor_pajak_jenis`), 
              gl_status, gl_error, contra_account_code, cash_txn_id, cash_txn_number, journal_entry_id,
              journal_entry_number, created_by(_id), created_at, updated_at, updated_by, posted_by(_id),
              posting_started_at, posted_at, gl_failed_at, potret_kewajiban {kewajiban, disetor_akun, sisa, selisih}
-             (potret saat posting — tidak dihitung ulang, D3)
+             (potret saat posting — tidak dihitung ulang, D3), void_reason, voided_by(_id), voided_at, void_journal_id,
+             void_journal_number
 Indeks:      (entity_id, masa, jenis, status) · (entity_id, tanggal_setor, created_at) — tidak unik (boleh >1 setoran per
              masa); `number` unik (UNIQUE_DOC_NUMBER_FIELDS); `uq_id`
 Aturan:      draf tanpa kas & jurnal; isian diperiksa (jenis aktif, masa, nominal > 0, tanggal, rekening aktif milik PT).
@@ -4395,6 +4396,9 @@ Aturan:      draf tanpa kas & jurnal; isian diperiksa (jenis aktif, masa, nomina
              `selesaikan_dari_kas`. Kewajiban masa = kredit − debit akun hutang (known_codes) bertanggal di masa itu
              tanpa jurnal setor; disetor = Σ setoran `memposting|diposting|membatalkan`; selisih nominal ≠ sisa boleh.
              Jurnal setor juga dikecualikan dari pembanding buku besar rekap PPN (`input_tax_service._gl_ppn_masa`).
+             Batal (alasan ≥ 5 huruf): draf → `batal` tanpa jurnal; diposting → `membatalkan` → pembalik kas
+             (`cash_transaction_void`, bertanggal setor) → kas `void` → `batal`; pembalik gagal → kembali `diposting`;
+             kas tercocok mutasi bank / periode tertutup / `memposting` → 409.
 ⚠️ entity_id = SCOPED (per-PT).
 ```
 

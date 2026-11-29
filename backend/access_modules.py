@@ -721,8 +721,10 @@ ACTION_LABEL.update({"payment_report.create": "Laporkan pelanggan sudah bayar (C
 RESOURCE_LABEL["tax_remittance"] = "Setor Pajak"
 ACTION_LABEL.update({"tax_remittance.view": "Lihat setor pajak dan kewajiban per masa",
                      "tax_remittance.create": "Buat dan ubah draf setor pajak, nomor bukti setor, lampiran",
-                     "tax_remittance.post": "Posting setor pajak (kas keluar dan jurnal hutang pajak)"})
-SENSITIVE_ACTIONS[("tax_remittance", "post")] = "menyetor pajak dari kas/bank"
+                     "tax_remittance.post": "Posting setor pajak (kas keluar dan jurnal hutang pajak)",
+                     "tax_remittance.void": "Batalkan setor pajak (jurnal dibalik)"})
+SENSITIVE_ACTIONS[("tax_remittance", "post")] = "menyetor pajak dari kas/bank dan membatalkan setorannya"
+SENSITIVE_ACTIONS[("tax_remittance", "void")] = "menyetor pajak dari kas/bank dan membatalkan setorannya"
 # CR-T3 — izin kredit (modul Pengawasan Tim Sales & Kredit): melihat, mengajukan, memutus.
 ACTION_LABEL.update({"credit_override.view": "Lihat izin kredit & pesanan yang ditolak gerbang kredit",
                      "credit_override.create": "Ajukan izin kredit",
