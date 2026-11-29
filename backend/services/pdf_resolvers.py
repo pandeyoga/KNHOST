@@ -836,29 +836,11 @@ async def _wms_scan_rows(db, match: dict, flow_type: str):
     return rows, tasks
 
 
-async def _product_index(db, skus):
-    """Map sku → {color, motif, category} untuk pengayaan kolom (warna/kode)."""
-    skus = list({s for s in skus if s})
-    if not skus:
-        return {}
-    prods = await db.products.find({"sku": {"$in": skus}}, {"_id": 0, "sku": 1, "color": 1, "motif": 1, "category": 1}).to_list(500)
-    return {p["sku"]: p for p in prods}
-
-
 _KETENTUAN_SJ = (
     "1) Periksa jumlah, warna, dan kondisi kain saat penerimaan. "
     "2) Barang yang sudah dipotong tidak dapat diklaim/retur. "
     "3) Klaim/retur maksimal 7 hari sejak barang diterima disertai surat jalan ini."
 )
-
-
-async def _sj_number(db, order, shp=None):
-    if shp is None:
-        shp = await db.shipments.find_one({"order_id": order.get("id")}, {"_id": 0, "shipment_no": 1})
-    if shp and shp.get("shipment_no"):
-        return shp["shipment_no"]
-    num = (order.get("number") or "").replace("SO-", "")
-    return f"SJ-{num}" if num else (order.get("number") or order.get("id"))
 
 
 # ── Surat Pengambilan Barang (Picking List) — dari sales_orders ──────────────
@@ -891,83 +873,282 @@ async def resolve_picking_list(doc, db):
     }
 
 
-# ── Packing List — dari sales_orders ─────────────────────────────────────────
-async def resolve_packing_list(doc, db):
-    rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id")}, "outbound")
-    agg: dict = {}
-    for r in rows:
-        a = agg.setdefault(r["sku"], {"product_name": r["product_name"], "sku": r["sku"],
-                                      "rolls": 0, "qty": 0.0, "unit": r["unit"]})
-        a["rolls"] += 1
-        a["qty"] += r["qty"]
-    items = [{"no": i, "sku": a["sku"], "desc": a["product_name"], "rolls": str(a["rolls"]),
-              "qty": f"{fmt_num(a['qty'])} {a['unit']}"} for i, a in enumerate(agg.values(), 1)]
-    total_rolls = sum(a["rolls"] for a in agg.values())
-    total = _sum_by_unit([(a["qty"], a["unit"]) for a in agg.values()])
-    shp = await db.shipments.find_one({"order_id": doc.get("id")}, {"_id": 0, "shipment_no": 1})
-    return {
-        "title": "Daftar Kemasan", "number": doc.get("number"),
-        "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
-        "party_to": {"title": "Kepada", "name": doc.get("customer_name"),
-                     "address": fmt_address(doc.get("shipping_address")),
-                     "phone": _ship_recipient(doc.get("shipping_address"))[1]},
-        "meta": [{"label": "No. Pesanan Penjualan", "value": doc.get("number", "-")},
-                 {"label": "No. Surat Jalan", "value": (shp or {}).get("shipment_no", "-")},
-                 {"label": "Pelanggan", "value": doc.get("customer_name", "-")},
-                 {"label": "Dicetak", "value": fmt_now()}],
-        "columns": [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Nama Barang"),
-                    _col_rolls(), _col("qty", "Jumlah", "num")],
-        "items": items,
-        "totals": [{"label": "Total Koli/Roll", "value": str(total_rolls)},
-                   {"label": "Total Kuantitas", "value": total, "strong": True}],
-        "notes": "Periksa jumlah koli, kelengkapan, dan kondisi kemasan saat serah terima ke ekspedisi." if items else "⚠ Belum ada barang yang dikemas untuk order ini.",
-        "signatures": [{"label": "Dikemas", "role": "Packer", "name": ""},
-                       {"label": "Diperiksa", "role": "QC Gudang", "name": ""},
-                       {"label": "Diterima", "role": "Ekspedisi", "name": ""}],
-        "_amount": 0,
-    }
+# ── G1-E (SJ-1, T8) — REKAP PENGIRIMAN per SO (pengganti "Surat Jalan Pengiriman" & "Daftar Kemasan" tingkat SO) ──
+# Dulu jenis `delivery_note` mencetak SATU Surat Jalan per SO berisi semua roll yang pernah diambil dengan nomor SJ
+# pertama (gap G1), dan `packing_list` merekap per barang tanpa nomor roll (G2). Kini setiap muatan punya SJ sendiri
+# (jenis `shipment`, roll persis + lampiran); tingkat SO hanya REKAP: daftar SJ (ke-1 … ke-n) + sisa per barang + status
+# setiap roll pesanan (diterima / di jalan / belum dikirim — "packing list induk", keputusan pemilik O13-8). Kunci jenis
+# tetap `delivery_note` supaya tautan, templat, dan uji yang ada tidak putus. Tanpa harga.
+_ROLL_DI_GUDANG = {"reserved": "Di gudang · belum diambil", "committed": "Di gudang · belum diambil",
+                   "picked": "Di gudang · sudah diambil", "packed": "Di gudang · sudah diambil"}
 
 
-# ── Surat Jalan Pengiriman (gaya tekstil klasik, multi-item + per-roll) ──────
+def _unit_text(agg) -> str:
+    """{satuan: jumlah} → "300 yard + 20 kg"; nol tetap ditulis bila satuannya dikenal ("0 yard")."""
+    return " + ".join(f"{fmt_num(v)} {u}".strip() for u, v in agg.items()) if agg else "0"
+
+
 async def resolve_delivery_note(doc, db):
-    rows, _ = await _wms_scan_rows(db, {"order_id": doc.get("id")}, "outbound")
-    pidx = await _product_index(db, [r["sku"] for r in rows])
-    items = []
-    for i, r in enumerate(rows, 1):
-        p = pidx.get(r["sku"], {})
-        items.append({"no": i, "nama": r["product_name"], "warna": p.get("color", "-"),
-                      "kode": r["sku"], "roll": r["roll_no"], "jumlah": f"{fmt_num(r['qty'])} {r['unit']}"})
-    total_rolls = len(rows)
-    total = _sum_by_unit([(r["qty"], r["unit"]) for r in rows])
-    rname, rphone = _ship_recipient(doc.get("shipping_address"))
-    # Pelatihan 18 Nov — tanggal & pembuat SJ dari dokumen pengiriman (SO tidak menyimpan `dispatched_at`; dulu tanggal
-    # cetak yang tercetak dan "Dibuat Oleh" berisi id pengguna pembuat SO, mis. "user_sales_01").
-    shp = await db.shipments.find_one({"order_id": doc.get("id")}, {"_id": 0, "shipment_no": 1, "dispatched_at": 1,
-                                                                    "created_at": 1, "created_by": 1},
-                                      sort=[("created_at", 1)]) or {}
+    from services import shipment_load_service as sls
+    oid = doc.get("id")
+    loads = [ld for ld in await sls.loads_for_order(oid) if ld["status"] != "cancelled"]
+    docs = [d for d in await db.shipments.find({"order_id": oid}, {"_id": 0}).sort(
+        [("created_at", 1), ("id", 1)]).to_list(2000) if d.get("status") not in sls.INACTIVE]
+    # ── per barang: dipesan (tugas gudang aktif + backorder terbuka) · terkirim · diterima · belum dikirim ──
+    per: dict = {}
+
+    def _row(pid, name, sku, unit):
+        return per.setdefault(pid, {"nama": name, "kode": sku, "unit": unit or "", "dipesan": 0.0, "terkirim": 0.0,
+                                    "diterima": 0.0})
+    tasks = await db.wms_tasks.find({"order_id": oid, "flow_type": "outbound", "status": {"$ne": "cancelled"}},
+                                    {"_id": 0, "product_id": 1, "product_name": 1, "sku": 1, "quantity": 1,
+                                     "unit": 1}).to_list(500)
+    names = {it.get("product_id"): it for it in doc.get("items") or []}
+    for t in tasks:
+        _row(t.get("product_id"), t.get("product_name"), t.get("sku"), t.get("unit"))["dipesan"] += float(
+            t.get("quantity") or 0)
+    for b in doc.get("backorders") or []:
+        if b.get("status") != "fulfilled" and float(b.get("backorder_qty") or 0) > 0:
+            it = names.get(b.get("product_id"), {})
+            _row(b.get("product_id"), it.get("product_name"), it.get("sku"),
+                 it.get("base_unit") or it.get("unit"))["dipesan"] += float(b.get("backorder_qty") or 0)
+    if not tasks:   # pesanan belum dilepas ke gudang / data lama tanpa tugas: dari baris pesanan
+        for it in doc.get("items") or []:
+            _row(it.get("product_id"), it.get("product_name"), it.get("sku"),
+                 it.get("base_unit") or it.get("unit"))["dipesan"] += float(
+                it.get("base_quantity") or it.get("quantity") or 0)
+    for d in docs:
+        p = _row(d.get("product_id"), d.get("product_name"), d.get("sku"), d.get("unit"))
+        p["terkirim"] += float(d.get("qty") or 0)
+        if sls.stage_of(d) == "delivered":
+            p["diterima"] += float(d.get("qty") or 0)
+
+    def _by_unit(key):
+        agg: dict = {}
+        for p in per.values():
+            agg[p["unit"]] = round(agg.get(p["unit"], 0.0) + p[key], 2)
+        return agg
+    sisa = {u: round(max(v - _by_unit("terkirim").get(u, 0.0), 0.0), 2) for u, v in _by_unit("dipesan").items()}
+    # ── status setiap roll: roll muatan (tahap SJ-nya) + roll teralokasi yang belum dikirim ──
+    stage = {d["id"]: sls.stage_of(d) for d in docs}
+    shipped = await sls.roll_rows(docs)
+    seen = {r["roll_id"] for r in shipped}
+    roll_items = [{"roll": r["roll_no"], "barang": r["product_name"], "lot": r["lot"] or "-",
+                   "panjang": f"{fmt_num(r['length'])} {r['unit']}".strip(),
+                   "status": sls.STAGE_LABEL.get(stage.get(r["shipment_id"], ""), "-"), "sj": r["shipment_no"] or "-"}
+                  for r in shipped]
+    prod_names = {pid: p["nama"] for pid, p in per.items()}
+    async for r in db.inventory_rolls.find(
+            {"reserved_ref.type": "sales_order", "reserved_ref.id": oid, "status": {"$in": list(_ROLL_DI_GUDANG)}},
+            {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "length_remaining": 1, "unit": 1,
+             "status": 1}).sort([("roll_no", 1)]):
+        if r["id"] in seen:
+            continue
+        roll_items.append({"roll": r.get("roll_no") or r["id"], "barang": prod_names.get(r.get("product_id"), "-"),
+                           "lot": r.get("lot") or "-",
+                           "panjang": f"{fmt_num(r.get('length_remaining'))} {r.get('unit') or ''}".strip(),
+                           "status": _ROLL_DI_GUDANG[r["status"]], "sj": "-"})
+    for i, r in enumerate(roll_items, 1):
+        r["no"] = i
+    items = [{"no": i, "sj": ld["shipment_no"] or "-", "ke": f"ke-{ld['seq']}", "tgl": fmt_date(ld["created_at"]),
+              "gudang": ld["warehouse_name"] or "-",
+              "angkut": _carrier_text(ld.get("logistics")),
+              "status": ld["stage_label"], "rolls": _rolls_cell(ld["qty_rolls"]), "jumlah": ld["qty_text"]}
+             for i, ld in enumerate(loads, 1)]
     return {
-        "title": "Surat Jalan", "number": await _sj_number(db, doc, shp),
-        # CX-10 — tanggal SJ = tanggal kirim (stabil untuk hash versi), bukan tanggal cetak
-        "date": (fmt_date(doc.get("dispatched_at") or shp.get("dispatched_at") or shp.get("created_at"))
-                 or fmt_date(datetime.now(_WIB).isoformat())), "status": doc.get("status"),
-        "party_to": {"title": "Kepada Yth", "name": (rname or doc.get("customer_name")),
-                     "address": fmt_address(doc.get("shipping_address")),
-                     "phone": (rphone or doc.get("customer_phone", ""))},
+        "title": "Rekap Pengiriman", "number": doc.get("number"),
+        "date": fmt_date(datetime.now(_WIB).isoformat()), "status": None,
+        "party_to": {"title": "Pelanggan", "name": doc.get("customer_name"),
+                     "address": fmt_address(doc.get("shipping_address"))},
         "meta": [{"label": "No. Pesanan Penjualan", "value": doc.get("number", "-")},
-                 {"label": "Sales", "value": doc.get("sales_name", doc.get("created_by", "-"))},
-                 {"label": "Ekspedisi / Kendaraan", "value": doc.get("expedition") or doc.get("vehicle") or "-"},
-                 {"label": "Dicetak", "value": fmt_now(seconds=True)}],
-        "columns": [_col("no", "No", "num"), _col("nama", "Nama Kain"), _col("warna", "Warna"),
-                    _col("kode", "Kode Brg"), _col("roll", "Roll", "ctr"), _col("jumlah", "Jumlah", "num")],
+                 {"label": "Status Pesanan", "value": doc.get("status", "-")},
+                 {"label": "Sales", "value": doc.get("sales_name") or "-"},
+                 {"label": "Dicetak", "value": fmt_now()}],
+        "columns": [_col("no", "No", "num"), _col("sj", "No. Surat Jalan"), _col("ke", "Pengiriman", "ctr"),
+                    _col("tgl", "Tanggal", "ctr"), _col("gudang", "Gudang"), _col("angkut", "Pengangkut"),
+                    _col("status", "Status"), _col_rolls(), _col("jumlah", "Jumlah", "num")],
         "items": items,
-        "totals": [{"label": "Total Roll", "value": str(total_rolls)},
-                   {"label": "Total Kuantitas", "value": total, "strong": True}],
-        "notes": _KETENTUAN_SJ if items else "⚠ Belum ada barang yang dikirim untuk order ini. Surat jalan akan terisi otomatis setelah proses pengiriman (outbound) di gudang.",
-        "signatures": [{"label": "Penerima", "role": "Customer / Kurir", "name": ""},
-                       {"label": "Mengetahui", "role": "Supervisor", "name": ""},
-                       {"label": "Dibuat Oleh", "role": "Gudang", "name": shp.get("created_by") or ""}],
+        "totals": [{"label": "Surat Jalan", "value": str(len(loads))},
+                   {"label": "Roll terkirim", "value": _sum_rolls([ld["qty_rolls"] for ld in loads]) if loads else "0"},
+                   {"label": "Dipesan", "value": _unit_text(_by_unit("dipesan"))},
+                   {"label": "Terkirim", "value": _unit_text(_by_unit("terkirim"))},
+                   {"label": "Diterima pelanggan", "value": _unit_text(_by_unit("diterima"))},
+                   {"label": "Belum dikirim", "value": _unit_text(sisa), "strong": True}],
+        "extra_tables": [
+            {"title": "Per barang",
+             "columns": [_col("nama", "Barang"), _col("kode", "Kode Brg"), _col("dipesan", "Dipesan", "num"),
+                         _col("terkirim", "Terkirim", "num"), _col("diterima", "Diterima", "num"),
+                         _col("sisa", "Belum dikirim", "num")],
+             "items": [{"nama": p["nama"] or "-", "kode": p["kode"] or "-",
+                        **{k: f"{fmt_num(v)} {p['unit']}".strip() for k, v in (
+                            ("dipesan", p["dipesan"]), ("terkirim", p["terkirim"]), ("diterima", p["diterima"]),
+                            ("sisa", max(p["dipesan"] - p["terkirim"], 0.0)))}} for p in per.values()]},
+            {"title": "Status per roll",
+             "columns": [_col("no", "No", "num"), _col("roll", "No. Roll", "ctr"), _col("barang", "Barang"),
+                         _col("lot", "Lot", "ctr"), _col("panjang", "Panjang", "num"), _col("status", "Status"),
+                         _col("sj", "Surat Jalan")],
+             "items": roll_items}],
+        "notes": ("Rekap ini bukan Surat Jalan. Setiap pengiriman memakai Surat Jalan sendiri (nomor di tabel) yang "
+                  "melampirkan daftar kemasan roll yang dimuat." if loads
+                  else "Belum ada pengiriman untuk pesanan ini."),
+        "signatures": [],
         "_amount": 0,
     }
+
+
+# ── G1-E (SJ-1) — Surat Jalan per MUATAN + lampiran Daftar Kemasan ───────────────────────────────────────────────
+# Keputusan pemilik §O13: satu SJ = satu SO × satu gudang × satu truk (T1/T2); nomor mandiri + "Pengiriman ke-n · SO"
+# (T3); packing list = lampiran SJ "Lampiran x/y" berkolom no roll, lot, warna, grade & berat bila datanya ada (T4).
+# Sumber = dokumen `shipments` bernomor sama (`shipment_load_service`); `source_id` = kepala nomor itu. SJ tidak
+# memuat harga. Jumlah baris per lembar lampiran adalah TATA LETAK cetak (A4 tegak, huruf tabel 9 pt — setara ukuran
+# huruf templat), bukan aturan bisnis (`02_STANDAR.md` §2). Diukur dengan WeasyPrint pada templat bawaan: 34 baris masih
+# satu lembar, 36 sudah dua; 30 menyisakan ruang untuk nama kain dua baris, sehingga "Lampiran x/y" = lembar kertas.
+LAMPIRAN_BARIS = 30
+
+
+def _carrier_text(lg) -> str:
+    if not lg:
+        return "-"
+    return " · ".join(x for x in (lg.get("number"), lg.get("carrier")) if x) or "-"
+
+
+async def resolve_shipment(doc, db):
+    from services import shipment_load_service as sls
+    docs = await sls.siblings(doc)
+    head = docs[0]
+    so = await db.sales_orders.find_one({"id": head.get("order_id")}, {
+        "_id": 0, "number": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1}) or {}
+    so_no = so.get("number") or head.get("order_number") or "-"
+    seq = await sls.seq_of(head)
+    load = sls.summarize(docs, seq=seq)
+    lg = (await sls.lg_info([head.get("logistics_id")])).get(head.get("logistics_id")) if head.get("logistics_id") else None
+    rolls = await sls.roll_rows(docs)
+    pids = [p["product_id"] for p in load["products"] if p.get("product_id")]
+    colors = {p["id"]: p.get("color") or "" for p in await db.products.find(
+        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "color": 1}).to_list(len(pids) + 1)} if pids else {}
+    items = [{"no": i, "nama": p["product_name"], "warna": colors.get(p["product_id"]) or "-", "kode": p["sku"] or "-",
+              "rolls": _rolls_cell(p["rolls"]), "jumlah": f"{fmt_num(p['qty'])} {p['unit']}".strip()}
+             for i, p in enumerate(load["products"], 1)]
+    number = load["shipment_no"] or head["id"]
+    has_grade = any(r["grade"] for r in rolls)
+    has_kg = any(r["weight_kg"] for r in rolls)
+    cols = ([_col("no", "No", "num"), _col("roll", "No. Roll", "ctr"), _col("kode", "Kode Brg"), _col("nama", "Nama Kain"),
+             _col("warna", "Warna"), _col("lot", "Lot", "ctr")]
+            + ([_col("grade", "Grade", "ctr")] if has_grade else [])
+            + [_col("panjang", "Panjang", "num")] + ([_col("kg", "Berat (kg)", "num")] if has_kg else []))
+    rows = [{"no": i, "roll": r["roll_no"], "kode": r["sku"] or "-", "nama": r["product_name"],
+             "warna": r["color"] or "-", "lot": r["lot"] or "-", "grade": r["grade"] or "-",
+             "panjang": f"{fmt_num(r['length'])} {r['unit']}".strip(),
+             "kg": fmt_num(r["weight_kg"]) if r["weight_kg"] else "-"} for i, r in enumerate(rolls, 1)]
+    pages = max(1, -(-len(rows) // LAMPIRAN_BARIS)) if rows else 0
+    appendix = []
+    for p in range(pages):
+        part = rows[p * LAMPIRAN_BARIS:(p + 1) * LAMPIRAN_BARIS]
+        appendix.append({
+            "title": f"Lampiran {p + 1}/{pages} · Daftar Kemasan {number}",
+            "subtitle": (f"Roll {part[0]['no']}–{part[-1]['no']} dari {len(rows)} · {so_no} · Pengiriman ke-{seq}"),
+            "columns": cols, "items": part})
+    rname, rphone = _ship_recipient(so.get("shipping_address"))
+    return {
+        "title": "Surat Jalan", "number": number,
+        "date": fmt_date(head.get("dispatched_at") or head.get("created_at")),
+        # Status tidak dicetak: isi yang ditandatangani tidak boleh berubah hanya karena barang sudah diterima.
+        "status": None,
+        "party_to": {"title": "Kepada Yth", "name": rname or so.get("customer_name"),
+                     "address": fmt_address(so.get("shipping_address")),
+                     "phone": rphone or so.get("customer_phone", "")},
+        "meta": [{"label": "No. Pesanan Penjualan", "value": so_no},
+                 {"label": "Pengiriman", "value": f"Pengiriman ke-{seq} · {so_no}"},
+                 {"label": "Gudang Asal", "value": load["warehouse_name"] or "-"},
+                 {"label": "Kendaraan / Pengangkut", "value": _carrier_text(lg)},
+                 {"label": "Lampiran", "value": (f"{pages} lembar daftar kemasan · {len(rows)} roll" if pages
+                                                 else "-")},
+                 {"label": "Dicetak", "value": fmt_now(seconds=True)}],
+        "columns": [_col("no", "No", "num"), _col("nama", "Nama Kain"), _col("warna", "Warna"), _col("kode", "Kode Brg"),
+                    _col_rolls(), _col("jumlah", "Jumlah", "num")],
+        "items": items,
+        "totals": [{"label": "Total Roll", "value": _sum_rolls([p["rolls"] for p in load["products"]])},
+                   {"label": "Total Kuantitas", "value": load["qty_text"], "strong": True}],
+        "notes": _KETENTUAN_SJ,
+        "signatures": [{"label": "Dikirim Oleh", "role": "Gudang", "name": head.get("created_by") or ""},
+                       {"label": "Pengemudi / Ekspedisi", "role": "Sopir",
+                        "name": ((lg or {}).get("driver_name") or (lg or {}).get("courier_name") or "")},
+                       {"label": "Diterima Oleh", "role": "Pelanggan", "name": ""}],
+        "appendix": appendix,
+        "_amount": 0,
+    }
+
+
+# ── G1-E (SJ-2) — Manifest Kendaraan: dokumen resmi satu truk (dulu hanya cetak layar peramban, gap G9) ──────────────
+async def resolve_delivery_manifest(doc, db):
+    from services.trip_service import manifest
+    from services.logistics_service import MODES
+    m = await manifest(doc)
+    items, roll_lines = [], []
+    for o in m["orders"]:
+        for s in o["shipments"]:
+            items.append({"no": len(items) + 1, "sj": s["shipment_no"] or "-", "pesanan": o["order_number"] or "-",
+                          "pelanggan": o.get("customer_name") or "-", "gudang": s["warehouse_name"] or "-",
+                          "barang": s["product_name"] or "-", "rolls": _rolls_cell(len(s["rolls"]) if s["rolls"] else None),
+                          "jumlah": s["qty_text"]})
+            roll_lines.append({"sj": s["shipment_no"] or "-",
+                               "roll": ", ".join(r.get("roll_no") or r["roll_id"] for r in s["rolls"]) or "-"})
+    mode = doc.get("mode")
+    angkut = ([{"label": "Ekspedisi", "value": doc.get("courier_name") or "-"},
+               {"label": "No. Resi", "value": doc.get("tracking_no") or "-"}] if mode == "expedition" else
+              [{"label": "Kendaraan", "value": doc.get("vehicle_plate") or "-"},
+               {"label": "Sopir", "value": doc.get("driver_name") or "-"}] if mode == "own_fleet" else [])
+    dests = list(dict.fromkeys(o.get("destination") for o in m["orders"] if o.get("destination")))
+    return {
+        "title": "Manifest Kendaraan", "number": doc.get("number") or doc["id"], "date": fmt_date(doc.get("created_at")),
+        # Status tidak dicetak: manifest ditandatangani saat muat; tahap perjalanan sesudahnya bukan isi dokumen.
+        "status": None,
+        "meta": [{"label": "Moda", "value": MODES.get(mode, mode or "-")}, *angkut,
+                 {"label": "Tujuan", "value": " | ".join(dests) or doc.get("destination") or "-"},
+                 {"label": "Perkiraan tiba", "value": fmt_date(doc.get("eta")) or "-"},
+                 {"label": "Dicetak", "value": fmt_now(seconds=True)}],
+        "columns": [_col("no", "No", "num"), _col("sj", "No. Surat Jalan"), _col("pesanan", "Pesanan"),
+                    _col("pelanggan", "Pelanggan"), _col("gudang", "Gudang"), _col("barang", "Barang"),
+                    _col_rolls(), _col("jumlah", "Jumlah", "num")],
+        "items": items,
+        "totals": [{"label": "Pesanan", "value": str(m["totals"]["orders"])},
+                   {"label": "Surat Jalan", "value": str(m["totals"]["shipments"])},
+                   {"label": "Total Roll", "value": str(m["totals"]["rolls"]), "strong": True}],
+        "extra_tables": [{"title": "Roll per Surat Jalan",
+                          "columns": [_col("sj", "No. Surat Jalan"), _col("roll", "No. Roll")], "items": roll_lines,
+                          "note": "Daftar kemasan lengkap (lot, warna, panjang) ada di lampiran setiap Surat Jalan."}],
+        "notes": ("Setiap pesanan memakai Surat Jalannya sendiri; manifest ini memuat semua Surat Jalan yang naik "
+                  "kendaraan yang sama. Periksa jumlah roll per Surat Jalan saat muat."),
+        "signatures": [{"label": "Petugas Gudang", "role": "Gudang", "name": doc.get("created_by") or ""},
+                       {"label": "Sopir / Pengangkut", "role": "Sopir",
+                        "name": doc.get("driver_name") or doc.get("courier_name") or ""}],
+        "_amount": 0,
+    }
+
+
+async def _shipment_list_rows(rows, db):
+    """Pusat Dokumen — dokumen `shipments` per barang → satu baris per nomor SJ (kepala sesungguhnya, bukan kepala di
+    halaman ini saja)."""
+    from services import shipment_load_service as sls
+    groups = sls.group_rows(rows)
+    ors = [{"shipment_no": g["shipment_no"], **({"entity_id": g["entity_id"]} if g.get("entity_id")
+                                                 else {"order_id": g.get("order_id")})}
+           for g in groups if g.get("shipment_no")]
+    heads = {}
+    if ors:
+        for d in sls.group_docs(await db.shipments.find({"$or": ors}, {
+                "_id": 0, "id": 1, "entity_id": 1, "shipment_no": 1, "created_at": 1}).to_list(5000)):
+            h = sls.head_of(d)
+            heads[sls.load_key(h)] = h["id"]
+    names = {o["id"]: o.get("customer_name", "") for o in await db.sales_orders.find(
+        {"id": {"$in": list({g.get("order_id") for g in groups if g.get("order_id")})}},
+        {"_id": 0, "id": 1, "customer_name": 1}).to_list(len(groups) + 1)}
+    out = []
+    for g in groups:
+        hid = heads.get(sls.load_key(g), g["id"])
+        out.append({**g, "id": hid, "number": g["shipment_no"] or g["id"],
+                    "customer_name": names.get(g.get("order_id"), ""), "status": g["stage_label"]})
+    return out
 
 
 # ── MP-T5a (K-75) — Surat Jalan Kirim Bahan Makloon: satu per pengiriman langkah, memuat daftar roll ─────────
@@ -1478,8 +1659,15 @@ DOC_REGISTRY = {
     "cycle_count":     {"label": "Stock Opname",       "collection": "cycle_count_sessions","module": "inventory",  "esignable": False, "resolver": resolve_cycle_count},
     # ── GAP documents (ditambah 2026-07-21) ──────────────────────────────────
     "picking_list":    {"label": "Surat Pengambilan Barang", "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_picking_list},
-    "packing_list":    {"label": "Daftar Kemasan",       "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_packing_list},
-    "delivery_note":   {"label": "Surat Jalan Pengiriman","collection": "sales_orders",  "module": "wms",            "esignable": True,  "resolver": resolve_delivery_note},
+    # G1-E (SJ-1) — "Daftar Kemasan" tingkat SO dicabut: daftar roll kini lampiran tiap Surat Jalan per muatan dan tabel
+    # status roll di Rekap. "Surat Jalan Pengiriman" tingkat SO menjadi REKAP PENGIRIMAN (bukan SJ; tidak ditandatangani).
+    "delivery_note":   {"label": "Rekap Pengiriman",      "collection": "sales_orders",  "module": "wms",            "esignable": False, "resolver": resolve_delivery_note},
+    # G1-E (SJ-1) — Surat Jalan per muatan (gabungan dokumen bernomor sama; `source_id` = kepala nomor itu). Kunci =
+    # jenis jejak kanonik `shipment`, sehingga Jejak Dokumen bisa mencetaknya. `list_rows` = satu baris per nomor.
+    "shipment":        {"label": "Surat Jalan",          "collection": "shipments",       "module": "wms",            "esignable": True,  "resolver": resolve_shipment,
+                        "list_rows": _shipment_list_rows},
+    # G1-E (SJ-2) — manifest satu kendaraan (nomor LG, semua SJ + roll), ditandatangani gudang & sopir.
+    "delivery_manifest": {"label": "Manifest Kendaraan", "collection": "logistics_deliveries", "module": "logistics", "esignable": True, "resolver": resolve_delivery_manifest},
     "put_away":        {"label": "Daftar Put-Away",     "collection": "purchase_orders", "module": "wms",            "esignable": False, "resolver": resolve_put_away},
     "md_sample_work_order": {"label": "Surat Perintah Kerja Sampel R&D", "collection": "md_samples", "module": "rnd",
                              "esignable": False, "resolver": resolve_md_sample_work_order},   # UAT 24 Okt (P3.1)

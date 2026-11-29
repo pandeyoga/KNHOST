@@ -309,16 +309,20 @@ async def test_KPT6_U11b_contoh_pratinjau_dan_cetak_ikut_cakupan(klien, sales_ce
 # ── U12 — mesin cetak lama tanpa nama perusahaan yang ditulis mati ─────────────────────────────────────────────────
 async def test_KPT6_U12_mesin_lama_tanpa_nama_tertulis_mati(klien, sesi, db, siap):
     from core_utils import now_iso
-    await db.document_templates.insert_one({   # fixture: template dasar surat jalan khusus PT Kanda, tanpa logo
-        "id": "tmpl_kpt6_sj_kanda", "document_type": "surat_jalan", "entity_id": KANDA, "name": "SJ Kanda",
-        "header": "Surat Jalan Gudang Jakarta", "footer": "Terima kasih.", "logo_url": "", "paper_size": "A4",
+    # G1-E (T11) — jenis `surat_jalan` mesin lama dipensiunkan (410); kop PT mesin lama dijaga lewat jenis yang masih
+    # hidup (`invoice`) dengan bentuk template yang sama.
+    await db.document_templates.insert_one({   # fixture: template dasar faktur khusus PT Kanda, tanpa logo
+        "id": "tmpl_kpt6_inv_kanda", "document_type": "invoice", "entity_id": KANDA, "name": "Faktur Kanda",
+        "header": "Faktur Gudang Jakarta", "footer": "Terima kasih.", "logo_url": "", "paper_size": "A4",
         "orientation": "portrait", "margin_mm": 12, "status": "active", "created_at": now_iso()})
     h = await sesi("admin@kainnusantara.id", entitas=KANDA)
     nama = (await klien.get(f"/api/pdf/branding/{KANDA}", headers=h)).json()["company_name"]
-    r = await klien.get(f"/api/documents/preview/{SO_KANDA}", headers=h, params={"document_type": "surat_jalan"})
+    r = await klien.get(f"/api/documents/preview/{SO_KANDA}", headers=h, params={"document_type": "invoice"})
     assert r.status_code == 200, r.text[:300]
     assert "Kain Nusantara" not in r.text and "kain nusantara" not in r.text.lower()
     assert nama and nama in r.text and "KANDA" in r.text.upper()
+    r = await klien.get(f"/api/documents/preview/{SO_KANDA}", headers=h, params={"document_type": "surat_jalan"})
+    assert r.status_code == 410, r.text[:300]
 
 
 # ── U13 — migrasi `pdf_templates.entity_id`: aman diulang, hasil cetak sama ────────────────────────────────────────

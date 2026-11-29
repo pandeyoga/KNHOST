@@ -1,0 +1,233 @@
+"""G1-E (SJ-1 + SJ-2) — **MUATAN**: satu nomor Surat Jalan = satu SO × satu gudang × satu kendaraan.
+
+Keputusan pemilik §O13 (29 Nov): T1 satu SJ = satu SO × satu truk; T2 SO dari dua gudang di truk yang sama = dua SJ;
+T3 setiap SJ bernomor mandiri + tulisan "Pengiriman ke-n · SO"; T4 packing list = lampiran SJ. Audit sumber
+`docs/audit/permintaan-pemilik-2026-11-29/16_dokumen_pengiriman_sj_packing.md` §4.
+
+Dokumen `shipments` TETAP satu per barang per keberangkatan (jurnal pendapatan, baris tagihan per nomor, retur per roll,
+dan gate per dokumen bergantung padanya — tidak diubah). Muatan = gabungan dokumen bernomor sama:
+
+* **kunci** `(entity_id, shipment_no → batch_id → id)` — sama dengan kelompok SJ di rancangan kartu pihak §6;
+* **kepala** = dokumen terawal (`created_at`, lalu `id`) — dipakai sebagai `source_id` cetak & tanda tangan elektronik,
+  sehingga SJ ke-1 yang sudah ditandatangani tidak berubah saat SJ ke-2 terbit (dulu SJ terikat SO: gap G4);
+* **"Pengiriman ke-n"** = urutan kepala semua nomor SJ pesanan itu menurut waktu terbit (semua nomor ikut dihitung,
+  supaya nomor urut yang sudah tercetak tidak bergeser);
+* **status muatan** = tahap paling belakang di antara dokumennya (belum diangkut < disiapkan < dimuat < di jalan <
+  diterima); gagal kirim menang.
+
+Semua pemakai (cetak SJ & lampiran, Rekap Pengiriman, manifest, daftar SJ belum diangkut, Perjalanan Pesanan, layar
+rincian pesanan & Ambil & Kirim) membaca modul ini — satu sumber. Tidak ada harga maupun biaya roll di keluaran modul ini.
+"""
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from core_utils import qty_num_id, safe_doc
+from db import db
+
+INACTIVE = ("cancelled", "void", "voided")      # = so_delivery_service.SJ_INACTIVE (penyaring; belum ada penulisnya)
+POD_DONE = ("delivered", "completed")
+# Tahap muatan dari status logistik dokumennya (urut maju). "" = keluar gudang, belum ada pengiriman logistik.
+STAGES = ("", "prepared", "loaded", "in_transit", "delivered")
+STAGE_LABEL = {"": "Belum diangkut", "prepared": "Disiapkan", "loaded": "Dimuat", "in_transit": "Dalam perjalanan",
+               "delivered": "Diterima", "failed": "Gagal kirim"}
+_SUMMARY_DROP = ("rolls", "_id")
+
+
+def load_key(doc: Dict[str, Any]) -> Tuple[str, str]:
+    return (doc.get("entity_id") or "", doc.get("shipment_no") or doc.get("batch_id") or doc.get("id") or "")
+
+
+def _order(doc: Dict[str, Any]) -> Tuple[str, str]:
+    return (str(doc.get("created_at") or ""), str(doc.get("id") or ""))
+
+
+def head_of(docs: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    return min(docs, key=_order)
+
+
+def stage_of(doc: Dict[str, Any]) -> str:
+    lst = doc.get("logistics_status") or ""
+    if lst == "failed":
+        return "failed"
+    if doc.get("status") == "delivered" or lst in POD_DONE:
+        return "delivered"
+    return lst if lst in STAGES else ""
+
+
+def load_stage(docs: Iterable[Dict[str, Any]]) -> str:
+    stages = [stage_of(d) for d in docs]
+    if not stages:
+        return ""
+    if "failed" in stages:
+        return "failed"
+    return min(stages, key=STAGES.index)
+
+
+def _qty_text(pairs: Iterable[Tuple[float, str]]) -> str:
+    agg: Dict[str, float] = {}
+    for q, u in pairs:
+        agg[(u or "").strip()] = agg.get((u or "").strip(), 0.0) + float(q or 0)
+    return " + ".join(f"{qty_num_id(v)} {u}".strip() for u, v in agg.items() if v) or "0"
+
+
+def _roll_count(doc: Dict[str, Any]) -> Optional[int]:
+    if doc.get("rolls"):
+        return len(doc["rolls"])
+    n = doc.get("qty_rolls")
+    return int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) else None
+
+
+def summarize(docs: Sequence[Dict[str, Any]], *, seq: Optional[int] = None) -> Dict[str, Any]:
+    """Ringkasan satu muatan (tanpa biaya): kepala, barang, jumlah, roll, tahap."""
+    docs = sorted(docs, key=_order)
+    head = docs[0]
+    products: Dict[str, Dict[str, Any]] = {}
+    for d in docs:
+        p = products.setdefault(d.get("product_id") or d["id"], {
+            "product_id": d.get("product_id", ""), "product_name": d.get("product_name", ""), "sku": d.get("sku", ""),
+            "qty": 0.0, "unit": d.get("unit", ""), "rolls": None})
+        p["qty"] = round(p["qty"] + float(d.get("qty") or 0), 2)
+        n = _roll_count(d)
+        if n is not None:
+            p["rolls"] = (p["rolls"] or 0) + n
+    units = {d.get("unit", "") for d in docs}
+    counts = [_roll_count(d) for d in docs]
+    plist = list(products.values())
+    stage = load_stage(docs)
+    lead = plist[0]["product_name"] if plist else ""
+    return {
+        "id": head["id"], "head_id": head["id"], "shipment_no": head.get("shipment_no") or "",
+        "shipment_ids": [d["id"] for d in docs], "lines": len(docs),
+        "order_id": head.get("order_id", ""), "order_number": head.get("order_number", ""),
+        "entity_id": head.get("entity_id", ""), "warehouse_id": head.get("warehouse_id", ""),
+        "warehouse_name": head.get("warehouse_name", ""), "products": plist,
+        "product_name": lead if len(plist) <= 1 else f"{lead} + {len(plist) - 1} barang lain",
+        "qty": round(sum(float(d.get("qty") or 0) for d in docs), 2) if len(units) == 1 else None,
+        "unit": next(iter(units)) if len(units) == 1 else "",
+        "qty_text": _qty_text((d.get("qty"), d.get("unit", "")) for d in docs),
+        "qty_rolls": sum(c for c in counts if c is not None) if any(c is not None for c in counts) else None,
+        "is_partial": any(d.get("is_partial") for d in docs),
+        "status": "cancelled" if all(d.get("status") in INACTIVE for d in docs) else (head.get("status") or ""),
+        "stage": stage, "stage_label": STAGE_LABEL.get(stage, stage),
+        "logistics_id": head.get("logistics_id") or "", "logistics_number": head.get("logistics_number") or "",
+        "logistics_status": head.get("logistics_status") or "",
+        "created_at": head.get("created_at", ""), "created_by": head.get("created_by", ""),
+        "seq": seq,
+    }
+
+
+def group_docs(rows: Iterable[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    """Kelompok dokumen per kunci muatan, urutan kemunculan pertama dipertahankan."""
+    groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for r in rows:
+        groups.setdefault(load_key(r), []).append(r)
+    return list(groups.values())
+
+
+def group_rows(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Baris per dokumen → satu baris per nomor SJ: kolom baris kepala (mis. nama pelanggan hasil pengayaan) + ringkasan
+    muatan. Dipakai daftar "SJ belum diangkut" (Logistik) dan Pusat Dokumen."""
+    out = []
+    for g in group_docs(rows):
+        head = head_of(g)
+        base = {k: v for k, v in head.items() if k not in _SUMMARY_DROP}
+        out.append(safe_doc({**base, **summarize(g)}))
+    return out
+
+
+async def siblings(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Semua dokumen satu muatan (kepala dulu). Dokumen tanpa nomor/batch = muatan sendiri."""
+    if doc.get("shipment_no"):
+        q: Dict[str, Any] = {"shipment_no": doc["shipment_no"]}
+        q.update({"entity_id": doc["entity_id"]} if doc.get("entity_id") else {"order_id": doc.get("order_id")})
+    elif doc.get("batch_id"):
+        q = {"batch_id": doc["batch_id"]}
+    else:
+        return [doc]
+    rows = await db.shipments.find(q, {"_id": 0}).to_list(500)
+    return sorted(rows or [doc], key=_order)
+
+
+async def _order_docs(order_id: str, projection: Optional[Dict[str, int]] = None) -> List[Dict[str, Any]]:
+    return await db.shipments.find({"order_id": order_id}, projection or {"_id": 0}).sort(
+        [("created_at", 1), ("id", 1)]).to_list(2000)
+
+
+async def seq_of(doc: Dict[str, Any]) -> int:
+    """Urutan "Pengiriman ke-n" muatan dokumen ini di antara semua nomor SJ pesanannya."""
+    rows = await _order_docs(doc.get("order_id", ""), {"_id": 0, "id": 1, "entity_id": 1, "shipment_no": 1,
+                                                       "batch_id": 1, "created_at": 1})
+    heads = sorted((head_of(g) for g in group_docs(rows)), key=_order)
+    key = load_key(doc)
+    return next((i for i, h in enumerate(heads, 1) if load_key(h) == key), len(heads) or 1)
+
+
+async def lg_info(logistics_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+    """Kendaraan/sopir/ekspedisi pengiriman logistik — untuk SJ dan Rekap ("dari LG bila ada")."""
+    ids = [i for i in dict.fromkeys(logistics_ids) if i]
+    if not ids:
+        return {}
+    from services.logistics_service import MODES
+    out = {}
+    async for d in db.logistics_deliveries.find({"id": {"$in": ids}}, {
+            "_id": 0, "id": 1, "number": 1, "mode": 1, "vehicle_plate": 1, "driver_name": 1, "courier_name": 1,
+            "tracking_no": 1, "status": 1}):
+        if d.get("mode") == "self_pickup":
+            carrier = "Diambil pelanggan"
+        elif d.get("mode") == "expedition":
+            carrier = " · ".join(x for x in (d.get("courier_name") or "Ekspedisi",
+                                             f"resi {d['tracking_no']}" if d.get("tracking_no") else "") if x)
+        else:
+            carrier = " · ".join(x for x in (d.get("vehicle_plate"), d.get("driver_name")) if x) or "Armada sendiri"
+        out[d["id"]] = {**d, "mode_label": MODES.get(d.get("mode"), d.get("mode") or ""), "carrier": carrier}
+    return out
+
+
+async def loads_for_order(order_id: str) -> List[Dict[str, Any]]:
+    """Semua muatan satu pesanan, urut "Pengiriman ke-1 … ke-n", berikut pengangkutnya bila sudah ada."""
+    groups = sorted(group_docs(await _order_docs(order_id)), key=lambda g: _order(head_of(g)))
+    out = [summarize(g, seq=i) for i, g in enumerate(groups, 1)]
+    lgs = await lg_info(x["logistics_id"] for x in out)
+    for x in out:
+        lg = lgs.get(x["logistics_id"])
+        x["logistics"] = ({k: lg.get(k) for k in ("number", "mode", "mode_label", "vehicle_plate", "driver_name",
+                                                  "courier_name", "tracking_no", "status", "carrier")} if lg else None)
+    return out
+
+
+async def roll_rows(docs: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Baris roll muatan (urut dokumen lalu urut muat): nomor roll tercetak, lot, warna, grade & berat dari master roll
+    bila ada — bahan packing list (lampiran SJ) dan status roll Rekap. Tanpa biaya roll."""
+    docs = sorted(docs, key=_order)
+    rids = [r["roll_id"] for d in docs for r in (d.get("rolls") or []) if r.get("roll_id")]
+    master = {r["id"]: r async for r in db.inventory_rolls.find(
+        {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1, "grade": 1, "weight_kg": 1, "lot": 1})} if rids else {}
+    pids = list({d.get("product_id") for d in docs if d.get("product_id")})
+    colors = {p["id"]: p.get("color") or "" async for p in db.products.find(
+        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "color": 1})} if pids else {}
+    out = []
+    for d in docs:
+        for r in d.get("rolls") or []:
+            m = master.get(r.get("roll_id"), {})
+            kg = m.get("weight_kg")
+            out.append({"roll_id": r.get("roll_id", ""), "roll_no": m.get("roll_no") or r.get("roll_id", ""),
+                        "product_id": d.get("product_id", ""), "product_name": d.get("product_name", ""),
+                        "sku": d.get("sku", ""), "color": colors.get(d.get("product_id"), ""),
+                        "lot": r.get("lot") or m.get("lot") or "", "grade": m.get("grade") or "",
+                        "weight_kg": float(kg) if isinstance(kg, (int, float)) and kg else None,
+                        "length": float(r.get("length") or 0), "unit": r.get("unit") or d.get("unit", ""),
+                        "shipment_no": d.get("shipment_no", ""), "shipment_id": d["id"]})
+    return out
+
+
+async def with_unassigned_siblings(ships: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """SJ-2 — satu nomor SJ hanya naik SATU kendaraan: memilih satu baris SJ ikut membawa seluruh baris bernomor sama
+    yang belum diangkut. Baris yang sudah diangkut pengiriman lain (SJ lama yang terlanjur terbelah) tidak ditarik."""
+    have = {s["id"] for s in ships}
+    ors = [{"shipment_no": s["shipment_no"], **({"entity_id": s["entity_id"]} if s.get("entity_id")
+                                                 else {"order_id": s.get("order_id")})}
+           for s in ships if s.get("shipment_no")]
+    if not ors:
+        return list(ships)
+    extra = await db.shipments.find({"$or": ors, "logistics_id": {"$in": [None, ""]}, "id": {"$nin": list(have)}},
+                                    {"_id": 0, "rolls": 0}).to_list(500)
+    return list(ships) + [e for e in extra if e.get("status") not in INACTIVE]

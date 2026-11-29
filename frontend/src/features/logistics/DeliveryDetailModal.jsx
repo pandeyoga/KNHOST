@@ -7,7 +7,7 @@ import DeliveryPhoto from "./DeliveryPhoto";
 import MediaLightbox from "../../components/MediaLightbox";
 import PositionMap from "./PositionMap";
 import { openOrderJourney } from "./logisticsDeepLink";
-import { addPosition, deletePhoto, deletePosition, getDelivery, photoUrl, transitionDelivery, updateDelivery, uploadPhoto, STATUS_LABEL, STATUS_PILL, STEPS, PICKUP_STEPS, PICKUP_STATUS_LABEL, MODE_PILL, mapsUrl, telUrl, waUrl, shortWib, fileStampWib } from "./logisticsApi";
+import { addPosition, deletePhoto, deletePosition, getDelivery, photoUrl, transitionDelivery, updateDelivery, uploadPhoto, STATUS_LABEL, STATUS_PILL, STEPS, PICKUP_STEPS, PICKUP_STATUS_LABEL, MODE_PILL, mapsUrl, telUrl, waUrl, shortWib, fileStampWib, uniqueNos } from "./logisticsApi";
 import PickupHandoverPanel from "./PickupHandoverPanel";
 import ManifestPanel from "./ManifestPanel";
 import MoneyInput from "../../components/MoneyInput";
@@ -17,7 +17,7 @@ import { formatCurrency, formatDateTime } from "../../utils/formatters";
 // serah terima pickup (kode + identitas) untuk pesanan yang diambil sendiri.
 // Fase 4 · R3 (L-03) — dua `.modal-card` buatan sendiri (memuat + rincian) → DetailModal `framed` (kepala & × sendiri
 // tetap, layar penuh di HP). Esc/klik latar lewat cangkang baku dan tetap TERKUNCI selama aksi berjalan (`busy`).
-export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenOrder, onClose, onChanged }) {
+export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenOrder, onClose, onChanged, currentUser }) {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -97,10 +97,10 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
           {canOpenOrder ? (
             <button type="button" data-testid="logistics-detail-open-order" className="inline-flex items-center gap-1 font-semibold text-kn-action hover:underline" title="Buka pesanan & Perjalanan Pesanan" onClick={() => { onClose(); openOrderJourney(d.order_id); }}>{d.order_number} <ExternalLink size={11} /></button>
           ) : <span className="font-semibold">{d.order_number}</span>}
-          <span>· {d.customer_name} · SJ {(d.shipment_nos || []).join(", ")}</span>
+          <span>· {d.customer_name} · SJ {uniqueNos(d).join(", ")}</span>
           {d.is_multi_order && <span className="status-pill pill-info" data-testid="logistics-detail-multi">{(d.order_ids || []).length} pesanan</span>}
         </p>
-        {!isPickup && <ManifestPanel deliveryId={d.id} />}
+        {!isPickup && <ManifestPanel deliveryId={d.id} currentUser={currentUser} />}
         {!isPickup && d.destination && (
           <div className="flex items-center gap-2 mt-1.5 flex-wrap">
             <span className="flex items-center gap-1 text-fs-12 text-[#3A3B42]"><MapPin size={12} className="text-kn-action" /> {d.destination}</span>

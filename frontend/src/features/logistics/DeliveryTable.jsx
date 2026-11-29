@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { QcStatusBadge } from "../../components/QcStatusBadge";
 import { ArrowUpDown, ArrowUp, ArrowDown, Camera, MapPin, ExternalLink, ChevronRight, AlertTriangle } from "lucide-react";
-import { MODE_PILL, todayWib, carrierText } from "./logisticsApi";
+import { MODE_PILL, todayWib, carrierText, uniqueNos } from "./logisticsApi";
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku (ikon + teks + warna token)
 import { LEGACY_TONE } from "../../utils/statusVocab";
 import { formatDateId } from "../../components/KNDatePicker";
@@ -71,7 +71,7 @@ export default function DeliveryTable({ rows, onOpen, canOpenOrder }) {
                   </div>
                   <div className="text-[10.5px] text-[#6B6B73]">{d.customer_name}</div>
                 </td>
-                <td className="text-[11px]">{(d.shipment_nos || []).join(", ")}</td>
+                <td className="text-[11px]">{uniqueNos(d).join(", ")}</td>
                 <td className="text-[11.5px]"><StatusBadge tone={LEGACY_TONE[MODE_PILL[d.mode]] || "neutral"} icon="tag">{d.mode_label}</StatusBadge></td>
                 <td className="text-[11.5px]">{carrier(d)}</td>
                 <td className={`text-[11.5px] tabular-nums ${isLate(d) ? "text-[#C0341D] font-bold" : ""}`} data-testid={`logistics-eta-${d.id}`}>

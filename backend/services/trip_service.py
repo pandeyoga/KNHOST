@@ -89,7 +89,8 @@ async def picking_list(order_ids: List[str], entity_ids: List[str]) -> Dict[str,
     return {"orders": [{"order_id": s["id"], "order_number": s.get("number", ""), "customer_name": s.get("customer_name", "")}
                        for s in sos.values()],
             "warehouses": sorted(whs.values(), key=lambda w: w["warehouse_name"]),
-            "note": "Picking list bukan Surat Jalan — SJ terbit per SO per keberangkatan saat dispatch."}
+            "note": ("Picking list bukan Surat Jalan — satu SJ terbit per SO × gudang × muatan saat dikirim "
+                     "(\"Kirim satu muatan\" di Ambil & Kirim).")}
 
 
 async def trip_check(order_ids: List[str], entity_ids: List[str]) -> Dict[str, Any]:
@@ -112,21 +113,32 @@ async def trip_check(order_ids: List[str], entity_ids: List[str]) -> Dict[str, A
 
 
 async def manifest(doc: Dict[str, Any]) -> Dict[str, Any]:
-    """Manifest satu armada: semua SJ (per SO) yang diangkut + roll aktualnya."""
+    """Manifest satu armada: semua SJ (per SO) yang diangkut + roll aktualnya.
+
+    G1-E (SJ-2) — satu entri per NOMOR Surat Jalan (muatan), bukan per baris barang: `shipment_id` = kepala nomor itu
+    (sumber cetak SJ), `products` = barang di dalamnya, `totals.shipments` = jumlah nomor SJ."""
+    from services import shipment_load_service as sls
     ships = await db.shipments.find({"id": {"$in": doc.get("shipment_ids") or []}}, {"_id": 0}).to_list(500)
     rids = [r["roll_id"] for s in ships for r in (s.get("rolls") or []) if r.get("roll_id")]
     rnos = {r["id"]: r.get("roll_no", "") async for r in db.inventory_rolls.find(
         {"id": {"$in": rids}}, {"_id": 0, "id": 1, "roll_no": 1})}
     by_order: Dict[str, Dict[str, Any]] = {}
-    for s in sorted(ships, key=lambda x: (x.get("order_number", ""), x.get("shipment_no", ""))):
-        o = by_order.setdefault(s["order_id"], {"order_id": s["order_id"], "order_number": s.get("order_number", ""),
-                                                "shipments": [], "roll_count": 0})
+    groups = sorted(sls.group_docs(ships), key=lambda g: (g[0].get("order_number", ""), g[0].get("shipment_no", ""),
+                                                           sls.head_of(g).get("created_at", "")))
+    for g in groups:
+        head, load = sls.head_of(g), sls.summarize(g)
+        o = by_order.setdefault(head["order_id"], {"order_id": head["order_id"],
+                                                   "order_number": head.get("order_number", ""),
+                                                   "shipments": [], "roll_count": 0})
         rolls = [{"roll_id": r["roll_id"], "roll_no": rnos.get(r["roll_id"], ""), "length": r.get("length"),
-                  "unit": r.get("unit"), "lot": r.get("lot", "")} for r in (s.get("rolls") or [])]
-        o["shipments"].append({"shipment_id": s["id"], "shipment_no": s.get("shipment_no", ""),
-                               "warehouse_name": s.get("warehouse_name", ""), "product_name": s.get("product_name", ""),
-                               "sku": s.get("sku", ""), "qty": s.get("qty"), "unit": s.get("unit"),
-                               "is_partial": s.get("is_partial", False), "rolls": rolls})
+                  "unit": r.get("unit"), "lot": r.get("lot", ""), "product_name": s.get("product_name", "")}
+                 for s in sorted(g, key=lambda x: (x.get("created_at", ""), x["id"])) for r in (s.get("rolls") or [])]
+        o["shipments"].append({"shipment_id": head["id"], "shipment_no": head.get("shipment_no", ""),
+                               "shipment_ids": load["shipment_ids"], "warehouse_name": head.get("warehouse_name", ""),
+                               "product_name": load["product_name"], "products": load["products"],
+                               "sku": head.get("sku", "") if len(g) == 1 else "",
+                               "qty": load["qty"], "unit": load["unit"], "qty_text": load["qty_text"],
+                               "is_partial": load["is_partial"], "rolls": rolls})
         o["roll_count"] += len(rolls)
     meta = {o["order_id"]: o for o in (doc.get("orders") or [])}
     for oid, o in by_order.items():
@@ -136,5 +148,5 @@ async def manifest(doc: Dict[str, Any]) -> Dict[str, Any]:
                      "vehicle_plate": doc.get("vehicle_plate"), "driver_name": doc.get("driver_name"),
                      "courier_name": doc.get("courier_name"), "tracking_no": doc.get("tracking_no"),
                      "status_label": doc.get("status_label"), "orders": list(by_order.values()),
-                     "totals": {"orders": len(by_order), "shipments": len(ships),
+                     "totals": {"orders": len(by_order), "shipments": len(groups),
                                 "rolls": sum(o["roll_count"] for o in by_order.values())}})

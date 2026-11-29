@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Route, ArrowUp, ArrowDown, MapPin, Clock, CheckCircle2, AlertTriangle, Navigation, Phone, MessageCircle } from "lucide-react";
-import { listDeliveries, setMyRoute, STATUS_LABEL, STATUS_PILL, mapsUrl, telUrl, waUrl, todayWib } from "./logisticsApi";
+import { listDeliveries, setMyRoute, STATUS_LABEL, STATUS_PILL, mapsUrl, telUrl, waUrl, todayWib, uniqueNos } from "./logisticsApi";
 import { formatDateId } from "../../components/KNDatePicker";
 import { wibDate } from "../../utils/formatters";
 
@@ -63,7 +63,7 @@ export default function DriverTodayPanel({ params, onOpen, refreshKey }) {
                   )}
                   <div className="text-[10.5px] text-[#9A9BA3] mt-0.5 flex items-center gap-2 flex-wrap">
                     <span className="flex items-center gap-1"><Clock size={10} /> ETA {d.eta ? formatDateId(d.eta, "dd MMM yyyy") : "—"}</span>
-                    <span>SJ {(d.shipment_nos || []).join(", ")}</span>
+                    <span>SJ {uniqueNos(d).join(", ")}</span>
                     {d.vehicle_plate && <span>{d.vehicle_plate}</span>}
                     {d.last_position && <span>Posisi: {d.last_position.location}</span>}
                   </div>
@@ -73,7 +73,7 @@ export default function DriverTodayPanel({ params, onOpen, refreshKey }) {
                     <a data-testid={`driver-task-call-${d.id}`} href={telUrl(d.receiver_phone)} onClick={(e) => e.stopPropagation()}
                       className="secondary-button !py-1.5 !px-2.5 !text-[11px] whitespace-nowrap" title={`Telepon ${d.receiver_phone}`}><Phone size={13} /> Telepon</a>
                     <a data-testid={`driver-task-wa-${d.id}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
-                      href={waUrl(d.receiver_phone, `Halo${d.receiver_name_hint ? ` ${d.receiver_name_hint}` : ""}, saya ${"sopir"} Kain Nusantara membawa kiriman ${d.number} (${(d.shipment_nos || []).join(", ")}) untuk ${d.customer_name}. Perkiraan tiba sebentar lagi, mohon disiapkan penerimaannya. Terima kasih.`)}
+                      href={waUrl(d.receiver_phone, `Halo${d.receiver_name_hint ? ` ${d.receiver_name_hint}` : ""}, saya ${"sopir"} Kain Nusantara membawa kiriman ${d.number} (${uniqueNos(d).join(", ")}) untuk ${d.customer_name}. Perkiraan tiba sebentar lagi, mohon disiapkan penerimaannya. Terima kasih.`)}
                       className="secondary-button !py-1.5 !px-2.5 !text-[11px] whitespace-nowrap !border-[#1F7A45] !text-[#1F7A45]" title="Kirim WhatsApp ke penerima"><MessageCircle size={13} /> WA</a>
                   </>)}
                   {d.destination && (

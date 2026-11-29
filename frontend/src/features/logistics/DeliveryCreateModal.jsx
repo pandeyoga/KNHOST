@@ -13,6 +13,9 @@ import { formatQty } from "../../utils/formatters";
 // pesanan KIRIM → ekspedisi (resi + biaya) atau armada sendiri (kendaraan master + sopir).
 // Fase 4 · R3 (L-03) — `.modal-card` buatan sendiri → FormModal (layar penuh di HP; Esc berlapis & klik latar lewat
 // cangkang baku, terkunci saat menyimpan; galat di kaki pop-up). Testid `logistics-create-modal`/`-submit` tetap.
+// G1-E (SJ-2, keputusan O13-1) — satu baris = satu NOMOR Surat Jalan (server mengelompokkan; `shipment_ids` = semua baris
+// barangnya). Memilih baris memilih seluruh nomor itu: satu kertas SJ naik SATU kendaraan (server juga menyertakannya).
+const idsOf = (s) => (s?.shipment_ids?.length ? s.shipment_ids : [s?.id].filter(Boolean));
 const EMPTY = { courier_name: "", service_level: "", tracking_no: "", shipping_cost: 0, vehicle_id: "", vehicle_plate: "", driver_name: "", driver_user_id: "", eta: "", destination: "", receiver_phone: "", notes: "" };
 
 export default function DeliveryCreateModal({ params, onClose, onCreated, preselectShipmentId = "" }) {
@@ -30,19 +33,24 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
   useEffect(() => {
     unassignedShipments(params).then((rows) => {
       setShips(rows);
-      const pre = rows.find((r) => r.id === preselectShipmentId);
-      // Trial 22 Okt (A2) — satu SJ bisa berisi beberapa baris (catatan per produk bernomor sama): pilih semuanya.
-      if (pre) { setPicked(rows.filter((r) => r.id === pre.id || (pre.shipment_no && r.shipment_no === pre.shipment_no)).map((r) => r.id)); applyShipment(pre, rows); }
+      const pre = rows.find((r) => idsOf(r).includes(preselectShipmentId));
+      if (pre) { setPicked(idsOf(pre)); applyShipment(pre, rows); }
     }).catch((e) => setErr(e.response?.data?.detail || "Gagal memuat Surat Jalan.")).finally(() => setLoadingShips(false));
     fleetAvailability(params).then(setFleet).catch(() => setFleet({ vehicles: [], drivers: [] }));
   }, []); // eslint-disable-line
 
-  const pickedShip = ships.find((s) => picked.includes(s.id));
+  const isPicked = (s) => idsOf(s).some((id) => picked.includes(id));
+  const pickedShip = ships.find(isPicked);
   const pickedOrder = pickedShip?.order_id;
   const isPickupOrder = pickedShip?.fulfillment_method === "ambil";
-  const pickedOrders = [...new Set(ships.filter((s) => picked.includes(s.id)).map((s) => s.order_id))];
+  const pickedRows = ships.filter(isPicked);
+  const pickedOrders = [...new Set(pickedRows.map((s) => s.order_id))];
+  // T1 — satu SO × satu gudang di satu kendaraan seharusnya SATU Surat Jalan; SJ terpisah yang terlanjur terbit (kirim per
+  // baris) diberi tahu, tidak ditolak (nomor & tagihannya sudah ada).
+  const splitSo = pickedRows.filter((s, i) => pickedRows.findIndex((x) => x.order_id === s.order_id
+    && x.warehouse_id === s.warehouse_id) !== i).map((s) => s.order_number);
   const shipTerm = shipQ.trim().toLowerCase();
-  const shownShips = shipTerm ? ships.filter((s) => picked.includes(s.id) || [s.shipment_no, s.order_number, s.customer_name, s.product_name]
+  const shownShips = shipTerm ? ships.filter((s) => isPicked(s) || [s.shipment_no, s.order_number, s.customer_name, s.product_name]
     .some((v) => String(v || "").toLowerCase().includes(shipTerm))) : ships;
   const blocked = (s) => pickedOrder && s.order_id !== pickedOrder && (isPickupOrder || s.fulfillment_method === "ambil");
 
@@ -51,9 +59,10 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
     else { setMode((m) => (m === "self_pickup" ? "expedition" : m)); setF((x) => ({ ...x, destination: x.destination || s.shipping_address || "", eta: x.eta || s.delivery_date || "" })); }
   }
   function toggle(s) {
-    if (picked.includes(s.id)) { const next = picked.filter((x) => x !== s.id); setPicked(next); if (!next.length) { setMode("expedition"); setF(EMPTY); } return; }
+    const ids = idsOf(s);
+    if (isPicked(s)) { const next = picked.filter((x) => !ids.includes(x)); setPicked(next); if (!next.length) { setMode("expedition"); setF(EMPTY); } return; }
     if (blocked(s)) { setErr("Pesanan AMBIL SENDIRI tidak bisa digabung dengan pesanan lain dalam satu pengiriman."); return; }
-    setErr(""); setPicked([...picked, s.id]);
+    setErr(""); setPicked([...picked, ...ids]);
     if (!picked.length) applyShipment(s);
     else if (s.order_id !== pickedOrder) setF((x) => ({ ...x, destination: "" }));
   }
@@ -103,11 +112,11 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
             {shownShips.length === 0 && <p className="px-2.5 py-2 text-fs-12 text-[#9A9BA3]" data-testid="logistics-ship-nomatch">Tidak ada Surat Jalan yang cocok.</p>}
             {shownShips.map((s) => (
               <label key={s.id} className={`flex items-center gap-2 px-2.5 py-1.5 text-fs-12 cursor-pointer hover:bg-[#F7F9FC] ${blocked(s) ? "opacity-50" : ""}`} data-testid={`logistics-ship-${s.id}`}>
-                <input type="checkbox" checked={picked.includes(s.id)} onChange={() => toggle(s)} className="h-4 w-4 accent-kn-action" />
+                <input type="checkbox" checked={isPicked(s)} onChange={() => toggle(s)} className="h-4 w-4 accent-kn-action" />
                 <span className="font-mono font-bold text-kn-action">{s.shipment_no}</span>
                 <span className={`status-pill ${s.fulfillment_method === "ambil" ? "pill-purple" : "pill-info"}`}>{s.fulfillment_method === "ambil" ? "Ambil sendiri" : "Kirim"}</span>
                 <span className="font-semibold">{s.order_number}</span>
-                <span className="text-kn-text-2 truncate">{[s.customer_name, s.product_name].filter(Boolean).join(" · ") || "Data SJ tidak lengkap"}{Number(s.qty) > 0 ? ` · ${formatQty(s.qty)} ${s.unit || ""}` : ""}</span>
+                <span className="text-kn-text-2 truncate">{[s.customer_name, s.product_name].filter(Boolean).join(" · ") || "Data SJ tidak lengkap"}{Number(s.lines) > 1 ? ` · ${s.lines} barang` : ""}{s.qty_text ? ` · ${s.qty_text}` : Number(s.qty) > 0 ? ` · ${formatQty(s.qty)} ${s.unit || ""}` : ""}</span>
               </label>
             ))}
           </div>
@@ -118,6 +127,10 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
       {pickedOrders.length > 1 && (
         <div className="notice-bar info !mt-3 !py-1.5" data-testid="logistics-multi-order-notice"><Truck size={13} />
           <span className="text-fs-12">Satu armada untuk <b>{pickedOrders.length} pesanan</b> — tiap pesanan tetap memakai Surat Jalannya sendiri; manifest memuat semuanya. Alamat tujuan kosong = semua alamat pesanan.</span></div>
+      )}
+      {splitSo.length > 0 && (
+        <div className="notice-bar warning !mt-3 !py-1.5" data-testid="logistics-split-so-notice"><Truck size={13} />
+          <span className="text-fs-12">Pesanan <b>{[...new Set(splitSo)].join(", ")}</b> naik kendaraan ini dengan lebih dari satu Surat Jalan dari gudang yang sama. Lain kali pakai <b>Kirim satu muatan</b> di Ambil &amp; Kirim agar satu kendaraan = satu Surat Jalan per pesanan.</span></div>
       )}
       {isPickupOrder && (
         <div className="notice-bar info !mt-3 !py-1.5" data-testid="logistics-pickup-notice"><KeyRound size={13} />

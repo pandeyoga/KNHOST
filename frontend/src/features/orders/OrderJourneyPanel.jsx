@@ -203,11 +203,13 @@ export default function OrderJourneyPanel({ orderId, orderNumber }) {
                  empty="Belum ada surat jalan." rows={kirim}
                  render={(s) => (
                    <>
+                     {/* G1-E (SJ-2) — satu baris per nomor Surat Jalan (muatan) + "Pengiriman ke-n". */}
                      <span className="truncate text-[11.5px] font-semibold text-[#0058CC]">
-                       {s.shipment_no}
+                       {s.shipment_no}{s.seq ? ` · Pengiriman ke-${s.seq}` : ""}
                      </span>
                      <span className="text-[10.5px] text-[#8E8E93]">
-                       {s.product_name || "—"} · {formatQty(s.qty)} {s.unit}
+                       {s.product_name || "—"} · {s.qty_text || `${formatQty(s.qty)} ${s.unit}`}
+                       {s.qty_rolls != null ? ` · ${s.qty_rolls} roll` : ""}
                        {s.is_partial ? " · kiriman sebagian" : ""}
                      </span>
                    </>

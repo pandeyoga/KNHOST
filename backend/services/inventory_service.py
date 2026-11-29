@@ -254,6 +254,13 @@ async def render_order_html(
 ) -> str:
     """Render an order as printable HTML based on document type and template."""
     from core_utils import safe_doc
+    if document_type == "surat_jalan":
+        # G1-E (T11, keputusan O13-11) — Surat Jalan mesin lama (barang pesanan + harga + subtotal, satu lembar per SO)
+        # dipensiunkan: SJ tidak memuat harga dan terbit per muatan. Satu pintu ini dipakai generate, pratinjau, dan
+        # pratinjau templat `surat_jalan`.
+        raise HTTPException(status_code=410, detail=(
+            "Cetakan Surat Jalan lama sudah dipensiunkan. Cetak Surat Jalan per muatan dari daftar pengiriman di rincian "
+            "pesanan (atau Pusat Dokumen › Surat Jalan); ringkasan per pesanan ada di Rekap Pengiriman."))
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")

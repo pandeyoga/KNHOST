@@ -392,7 +392,9 @@ PDF_RESOLVERS_WITH_ROLLS: List[str] = [
     "resolve_purchase_return", "resolve_makloon_spk", "resolve_transfer",
     "resolve_purchase_requisition", "resolve_invoice", "resolve_tax_invoice",
     "resolve_rfq", "resolve_interco_return", "resolve_goods_receipt",
-    "resolve_packing_list",
+    # G1-E (SJ-1) — Surat Jalan per muatan: ringkasan barangnya wajib berkolom Roll (lampiran = daftar roll); Rekap
+    # Pengiriman per SO (pengganti Daftar Kemasan tingkat SO `resolve_packing_list` yang dicabut) berkolom Roll per SJ.
+    "resolve_shipment", "resolve_delivery_note",
     # FASE I — SPK Inspeksi: barisnya menyebut roll fisik, jadi lembar cetaknya
     # WAJIB punya kolom Roll sendiri (kalau tidak, petugas gudang mencocokkan
     # jumlah yard ke tumpukan gulungan — hitungan yang tidak pernah cocok).

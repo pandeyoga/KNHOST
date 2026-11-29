@@ -13,7 +13,10 @@ export const listDeliveriesPage = (params) => axios.get(`${L}/deliveries`, { par
   .then((r) => ({ rows: Array.isArray(r.data) ? r.data : [], total: Number(r.headers?.["x-total-count"] ?? NaN),
     truncated: String(r.headers?.["x-truncated"] || "0") === "1" }));
 export const getDelivery = (id) => axios.get(`${L}/deliveries/${id}`).then((r) => r.data);
+// G1-E (SJ-2) — satu baris per NOMOR Surat Jalan; `shipment_ids` = semua baris barang nomor itu (naik satu kendaraan).
 export const unassignedShipments = (params) => axios.get(`${L}/shipments/unassigned`, { params }).then((r) => r.data);
+/** G1-E (SJ-2) — nomor SJ unik sebuah pengiriman (data lama menyimpan satu nomor per baris barang). */
+export const uniqueNos = (d) => [...new Set((d?.shipment_nos || []).filter(Boolean))];
 export const createDelivery = (payload) => axios.post(`${L}/deliveries`, payload).then((r) => r.data);
 export const tripCandidates = (params) => axios.get(`${L}/trip/candidates`, { params }).then((r) => r.data);
 export const tripPickingList = (order_ids) => axios.post(`${L}/trip/picking-list`, { order_ids }).then((r) => r.data);
