@@ -522,6 +522,16 @@ async def effective_order(order: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+async def _tolak_bila_terkunci(order: Dict[str, Any]) -> None:
+    """G2-A T3 (10-DP-05, keputusan pemilik M4 "tidak bisa") — harga/jumlah tidak diubah selama instruksi bayar berlaku
+    atau laporan bayar menunggu (`payment_code_service.alasan_kunci_ubah`). Pratinjau, usul (termasuk usul harga dari
+    override), dan putus setujui memakai pemeriksa ini; usulan tetap bisa DITOLAK."""
+    from services import payment_code_service as _pcs
+    alasan = await _pcs.alasan_kunci_ubah(order)
+    if alasan:
+        raise AmendmentError(alasan)
+
+
 # ── Pratinjau (tanpa menyimpan apa pun) ─────────────────────────────────────
 async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
                   reason_code: str = "",
@@ -529,6 +539,7 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
     if doc_type != "sales_order":
         raise AmendmentError(f"Jenis dokumen '{doc_type}' belum didukung amandemen.")
     order = await _load_order(doc_id)
+    await _tolak_bila_terkunci(order)   # G2-A T3 (M4) — sebelum apa pun dihitung
     entity_id = order.get("entity_id") or ""
     policy = await policy_snapshot(entity_id)
     issued, issued_reason = await is_issued(order)
@@ -816,6 +827,8 @@ async def decide(amd_id: str, action: str, actor: Dict[str, Any],
 
     if action != "approve":
         raise AmendmentError("Aksi harus 'approve' atau 'reject'.")
+    if amd.get("doc_type") == "sales_order":   # G2-A T3 (M4) — instruksi bayar bisa lahir sesudah usulan diajukan
+        await _tolak_bila_terkunci(await _load_order(amd["doc_id"]))
     if amd.get("method") == "credit_note":
         # PK-37 (K-03) — nota kredit berjurnal hari ini: PERIKSA periode sebelum keputusan ditulis (HTTP 409).
         from services.book_date import periksa_periode_dokumen_409

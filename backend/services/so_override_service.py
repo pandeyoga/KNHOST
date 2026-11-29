@@ -406,6 +406,12 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
         raise OverrideError("Tidak ada perubahan.")
     if sum(1 for p in by_pid if qty_plan.get(p, 1) is not None) + len(adds) == 0:
         raise OverrideError("Pesanan minimal punya satu baris — batalkan SO bila semua dihapus.")
+    if qty_plan or adds or price_changes or "payment_term_code" in hdr_patch:
+        # G2-A T3 (10-DP-05, M4) — jumlah, baris, harga, dan termin mengubah nominal instruksi bayar yang sudah dikirim
+        from services import payment_code_service as _pcs
+        kunci = await _pcs.alasan_kunci_ubah(order)
+        if kunci:
+            raise OverrideError(kunci)
     if price_changes:   # validasi dulu supaya tidak ada yang setengah jalan
         await amd_svc.preview("sales_order", order_id, price_changes, "admin_override_price")
 

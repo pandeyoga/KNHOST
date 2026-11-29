@@ -29,6 +29,8 @@ async def override_context(order_id: str, request: Request) -> Dict[str, Any]:
     order = await _order(order_id, request)
     cust = await db.customers.find_one({"id": order.get("customer_id")}, {"_id": 0, "addresses": 1}) or {}
     return {"locked_reason": await svc.lock_reason(order), "addresses": cust.get("addresses") or [],
+            # G2-A T3 (M4) — harga, jumlah, dan termin terkunci selama instruksi bayar berlaku / laporan bayar menunggu
+            "value_locked_reason": await _pcs.alasan_kunci_ubah(order),
             # PK-38 (FX-16) — layar mematikan pilihan termin yang lebih longgar bila pelaku tidak berizin.
             "can_loosen_term": await has_permission(actor, "order", "release_unpaid"),
             "current_term": await svc.current_term(order),

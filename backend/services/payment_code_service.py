@@ -576,6 +576,44 @@ async def blocks_for_document(order: Dict[str, Any]) -> List[Dict[str, Any]]:
              "lines": _teks_blok(ins["order_number"], it, ins["account"]).split("\n")} for it in ins["items"]]
 
 
+# ── G2-A T3 (10-DP-05, keputusan pemilik M4) — harga/jumlah/termin terkunci selama instruksi bayar berlaku ──────────
+KUNCI_UBAH = "sales.ubah_pesanan_sesudah_instruksi_bayar"
+PESAN_KUNCI_LAPORAN = ("Pesanan {nomor} punya laporan bayar {laporan} yang menunggu dicek Finance. Harga, jumlah, dan "
+                       "termin pesanan tidak bisa diubah sebelum laporan itu diputus — minta Finance menerima atau "
+                       "menolaknya dulu.")
+PESAN_KUNCI_INSTRUKSI = ("Instruksi bayar pesanan {nomor} sudah dikirim ke pelanggan ({rincian}). Harga, jumlah, dan "
+                         "termin tidak bisa diubah selama instruksi itu belum dibayar, supaya pelanggan tidak membayar "
+                         "angka yang salah. Bila pesanan memang harus berubah: ajukan batal pesanan lalu buat pesanan "
+                         "baru, atau koreksi lewat nota sesudah pelanggan membayar.")
+
+
+async def alasan_kunci_ubah(order: Optional[Dict[str, Any]]) -> str:
+    """Kalimat penolakan bila harga, jumlah, atau termin pesanan TIDAK boleh diubah sekarang; "" = boleh (M4).
+
+    1. Laporan bayar `menunggu`/`memproses` (`payment_report_service.laporan_tertunda`) → selalu terkunci: Finance
+       memutus dulu (Terima memeriksa nominal laporan terhadap sisa tagihan pesanan).
+    2. Pengaturan `sales.ubah_pesanan_sesudah_instruksi_bayar` = `tolak` (bawaan, M4) dan instruksi bayar BERLAKU —
+       `instruction_for` menghasilkan butir (kode aktif bersisa, cara bayar ber-rekening bank, rekening tampil di
+       dokumen: aturan yang sama dengan cetak/salin/WA; B1: instruksi ada sejak disetujui) → terkunci, dengan jalan
+       keluarnya. Instruksi yang sudah dibayar (kode lunas) tidak mengunci lagi: koreksi lewat nota kembali boleh."""
+    o = order or {}
+    if not o.get("id") or o.get("status") in TUTUP:
+        return ""
+    from services import payment_report_service as prs
+    nomor = o.get("number") or o["id"]
+    laporan = (await prs.laporan_tertunda([o["id"]])).get(o["id"]) or []
+    if laporan:
+        return PESAN_KUNCI_LAPORAN.format(nomor=nomor, laporan=", ".join(x for x in laporan if x) or "-")
+    from services.nilai_pengaturan import nilai
+    if str(await nilai(KUNCI_UBAH, o.get("entity_id") or "")).strip().lower() == "boleh":
+        return ""
+    ins = await instruction_for(o)
+    if not ins["items"]:
+        return ""
+    rincian = ", ".join(f"kode {it['pay_code']} {rupiah(it['amount'])}" for it in ins["items"])
+    return PESAN_KUNCI_INSTRUKSI.format(nomor=nomor, rincian=rincian)
+
+
 async def rekening_bank_token(entity_id: Optional[str], doc: Dict[str, Any]) -> str:
     """Penyedia token naskah `{{rekening_bank}}` (KP-T6): potret rekening tujuan pesanan, lalu rekening bawaan
     `transfer` PT; tanpa keduanya kosong."""
