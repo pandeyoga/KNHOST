@@ -87,11 +87,13 @@ async def _baris_pembayaran(order: Dict[str, Any]) -> list:
 async def _kwitansi_kas(order: Dict[str, Any], rows: list, cache: Dict) -> None:
     """Isi `cache[("rc", id)] = {verified, tunai, titipan_terbuka}` untuk kwitansi baris uang baru (`kind` kas) pesanan:
     `verified` = `bank_verified`; `tunai` = cara bayar tunai (daftar induk); `titipan_terbuka` = kwitansi titipan PM-T4
-    (`cash_holding_id`) yang titipannya masih `dipegang`/`sebagian_disetor` — uangnya masih di tangan sales (10-CC-01).
-    Satu kueri kwitansi + satu kueri titipan untuk kwitansi yang belum ada di cache."""
+    (`cash_holding_id`) yang titipannya BELUM `disetor` penuh — uangnya masih di tangan sales (10-CC-01). Gagal-tertutup
+    (perbaikan putaran 1): kwitansi titipan yang dokumen titipannya tidak ditemukan juga dianggap belum disetor; titipan
+    `batal` bernilai bersih 0 (baris pembalik mengikuti kwitansinya). Satu kueri kwitansi + satu kueri titipan untuk
+    kwitansi yang belum ada di cache."""
     from services.ar_allocation_service import payment_kind
     from services.payment_method_service import is_cash
-    from services.cash_holding_service import TERBUKA
+    from services.cash_holding_service import DISETOR
     eid = order.get("entity_id") or ""
     ids = sorted({r.get("receipt_id") for r in rows if payment_kind(r) == "kas" and r.get("receipt_id")})
     belum = [i for i in ids if ("rc", i) not in cache]
@@ -103,13 +105,13 @@ async def _kwitansi_kas(order: Dict[str, Any], rows: list, cache: Dict) -> None:
                                          "cash_holding_id": 1}):
         cache[("rc", rc["id"])] = {"verified": bool(rc.get("bank_verified")),
                                    "tunai": await is_cash(rc.get("entity_id") or eid, rc.get("method") or ""),
-                                   "titipan_terbuka": False}
+                                   "titipan_terbuka": bool(rc.get("cash_holding_id"))}
         if rc.get("cash_holding_id"):
             titipan[rc["cash_holding_id"]] = rc["id"]
     if titipan:
-        async for h in db.cash_holdings.find({"id": {"$in": sorted(titipan)}, "status": {"$in": list(TERBUKA)}},
+        async for h in db.cash_holdings.find({"id": {"$in": sorted(titipan)}, "status": DISETOR},
                                              {"_id": 0, "id": 1}):
-            cache[("rc", titipan[h["id"]])]["titipan_terbuka"] = True
+            cache[("rc", titipan[h["id"]])]["titipan_terbuka"] = False
     for i in belum:
         cache.setdefault(("rc", i), {"verified": False, "tunai": False, "titipan_terbuka": False})
 

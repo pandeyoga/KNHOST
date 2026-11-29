@@ -140,6 +140,25 @@ async def dipegang(entity_id: str, holder_user_id: str) -> float:
     return round(total, 2)
 
 
+async def pemegang_titipan_pesanan(order: Dict[str, Any]) -> List[str]:
+    """G1-A (10-CC-01) — id pengguna yang masih memegang tunai titipan (belum disetor penuh) dari kwitansi yang membayar
+    pesanan ini. Dipakai notifikasi "lewat batas bayar, tunai belum disetor"."""
+    rows = order.get("payments")
+    if rows is None:
+        rows = ((await db.sales_orders.find_one({"id": order.get("id")}, {"_id": 0, "payments": 1})) or {}) \
+            .get("payments") or []
+    rids = sorted({r.get("receipt_id") for r in rows if r.get("receipt_id")})
+    if not rids:
+        return []
+    hids = [rc["cash_holding_id"] async for rc in db.ar_receipts.find(
+        {"id": {"$in": rids}, "cash_holding_id": {"$nin": ["", None]}}, {"_id": 0, "cash_holding_id": 1})]
+    if not hids:
+        return []
+    out = [h.get("holder_user_id") async for h in db.cash_holdings.find(
+        {"id": {"$in": hids}, "status": {"$in": list(TERBUKA)}}, {"_id": 0, "holder_user_id": 1})]
+    return list(dict.fromkeys(u for u in out if u))
+
+
 async def periksa_batas(entity_id: str, actor: Dict[str, Any], amount: float) -> None:
     """PERIKSA batas titipan per orang (`pembayaran.titipan_batas_nominal`, 0 = tanpa batas) → 409, tanpa tulisan."""
     batas = _f(await _nilai(KEY_BATAS, entity_id))

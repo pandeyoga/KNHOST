@@ -253,6 +253,35 @@ async def test_G1A_T1_U5_lewat_batas_menunggu_setoran_tidak_kedaluwarsa(klien, d
     assert notif and "di tangan sales" in notif[0]["body"], notif
 
 
+async def test_G1A_T1_U5b_pemberitahuan_ke_penerima_setoran_dan_sales_pemegang(klien, db, siap, akun, sesi,
+                                                                                peran_tanpa_acuan):
+    """Perbaikan putaran 1 — "lewat batas bayar, tunai belum disetor" dialamatkan ke yang bisa bertindak: pemegang
+    `cash_holding.approve` (penerima setoran) dan sales pemegang tunainya — bukan pemegang `payment_report.decide`
+    saja. Peran kustom yang hanya memutus laporan bayar tidak diberi tahu."""
+    from services import notification_service as ns
+    hanya_lapor = await akun(await peran_tanpa_acuan({"payment_report": ["decide"]}, label="G1A lapor saja"))
+    terima = await akun(await peran_tanpa_acuan({"cash_holding": ["view", "approve"]}, label="G1A terima setoran"))
+    sls, h = await _sales(akun, sesi)
+    so = await _pesan(klien, db, siap, sls)
+    await _tunai(klien, siap, h, so["id"])
+    await ns.notify_pay_overdue_pending(await _so(db, so["id"]), sebab="tunggu_setor",
+                                        batas_iso=(datetime.now(timezone.utc) - timedelta(hours=1)).isoformat())
+    penerima = {n["recipient_user"] async for n in db.notifications.find(
+        {"ref": {"$regex": f"^lapor_lewat:{so['id']}#"}}, {"_id": 0, "recipient_user": 1})}
+    assert {terima["id"], sls["id"], siap["fin"]["id"]} <= penerima, penerima
+    assert hanya_lapor["id"] not in penerima, penerima
+
+
+# ── U7 — gagal-tertutup: kwitansi titipan yang catatan titipannya hilang tidak dihitung terbayar ─────────────────────
+async def test_G1A_T1_U7_kwitansi_titipan_tanpa_dokumen_titipan_tidak_dihitung(klien, db, siap, akun, sesi):
+    sls, h = await _sales(akun, sesi)
+    so = await _pesan(klien, db, siap, sls)
+    kw = await _tunai(klien, siap, h, so["id"])
+    await db.cash_holdings.delete_one({"id": kw["cash_holding_id"]})   # FIXTURE: proses mati sebelum titipan lahir
+    st = await _gerbang(db, so["id"])
+    assert (st["blocked"], st["paid"], st["paid_titipan_pending"]) == (True, 0.0, 1_000_000.0), st
+
+
 # ── U6 — harapan bayar (form kwitansi / penilaian selisih) tetap memakai uang tercatat ─────────────────────────────
 async def test_G1A_T1_U6_sisa_wajib_tidak_menagih_dua_kali(klien, db, siap, akun, sesi):
     from services import pay_hold_service as phs

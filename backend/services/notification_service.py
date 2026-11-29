@@ -374,7 +374,8 @@ async def notify_pay_overdue_pending(order: Dict[str, Any], *, sebab: str, batas
     bayar `menunggu`/`memproses`), `"cek_bank"` (dasar `terverifikasi`, uang tercatat cukup, belum cocok mutasi
     bank), atau `"tunggu_setor"` (G1-A — uang tercatat cukup, sebagian tunai titipan sales yang belum disetor). Ke
     pemegang `payment_report.decide` di PT pesanan (per orang), satu per pesanan per hari (`dedupe_scope="day"`;
-    penyapu berjalan tiap 30 menit)."""
+    penyapu berjalan tiap 30 menit). `tunggu_setor` (perbaikan putaran 1 G1-A) — ke orang yang bisa bertindak: penerima
+    setoran (`cash_holding.approve`, `routers/cash_holdings.py` terima setoran) dan sales pemegang tunainya."""
     nomor = order.get("number") or order.get("id") or ""
     pelanggan = order.get("customer_name") or "-"
     jam = _jam_wib(batas_iso)
@@ -393,8 +394,12 @@ async def notify_pay_overdue_pending(order: Dict[str, Any], *, sebab: str, batas
         title = f"Lapor bayar menunggu melewati batas — {nomor}"
         body = (f"{pelanggan} — {lewat}, tetapi {daftar} masih menunggu dicek Finance. Pesanan tidak dikedaluwarsakan "
                 "sampai laporannya diputus.")
+    izin, pemegang = ("payment_report", "decide"), ()
+    if sebab == "tunggu_setor":
+        from services import cash_holding_service as _cth
+        izin, pemegang = ("cash_holding", "approve"), tuple(await _cth.pemegang_titipan_pesanan(order))
     return await create_addressed(
-        permission=("payment_report", "decide"), notif_type=PAY_OVERDUE_PENDING_TYPE,
+        permission=izin, also_users=pemegang, notif_type=PAY_OVERDUE_PENDING_TYPE,
         ref=f"lapor_lewat:{order.get('id', '')}", dedupe_scope="day", title=title, body=body[:400],
         severity="warning", link=f"/?view=orders&id={order.get('id', '')}", entity_id=order.get("entity_id") or None)
 
