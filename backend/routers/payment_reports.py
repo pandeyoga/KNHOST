@@ -67,7 +67,7 @@ async def _pesanan_berpagar(request: Request, actor: Dict[str, Any], order_id: s
         if di_luar:
             raise HTTPException(status_code=403, detail="Pesanan ini milik badan usaha lain") from exc
         raise
-    sales_ownership.assert_may_open(order, actor)
+    await sales_ownership.assert_may_open_tagih(order, actor)   # G2-B (O1-6) — penanggung jawab tagih boleh melapor
     return order
 
 

@@ -860,8 +860,8 @@ async def get_order(order_id: str, request: Request) -> Dict[str, Any]:
     assert_entity_access(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
     # FASE E-8 (E8.4 · US11) — pagar PEMILIK. Tanpa ini pembatasan daftar hanya kosmetik:
     # nomor pesanan mudah diterka (`SO-0009`) dan detail pesanan rekan (termasuk harga
-    # negosiasinya) tetap bisa dibuka langsung lewat URL/API.
-    sales_ownership.assert_may_open(order, actor)
+    # negosiasinya) tetap bisa dibuka langsung lewat URL/API. G2-B (O1-6) — + penanggung jawab tagih.
+    await sales_ownership.assert_may_open_tagih(order, actor)
     doc = strip_cost_fields(_norm_backorder(order), actor.get("role"))
     # FASE E-9 (E9.2 · US24) — kalau kekurangannya diurus lewat pembelian internal,
     # layar pesanan HARUS menyebut dari PT mana & lewat dokumen apa. Sebelum ini
