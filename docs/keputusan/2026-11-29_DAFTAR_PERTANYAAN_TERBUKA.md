@@ -41,6 +41,34 @@ pelaksana; pemilik yang memutuskan.
 - **H:** pemilik minta dijelaskan konteksnya.
 - **I:** ya. **J:** ya. **K:** ya.
 
+### Jawaban pemilik — lanjutan 29 Nov
+
+- **B:** setuju semua, dengan catatan **aturan keamanan dibuat lebih longgar dulu**. Peran dan izin semuanya bisa
+  dikonfigurasi. Tafsiran pelaksana:
+  - empat mata (orang kedua) tetap ada, tetapi Admin boleh menyetujui buatannya sendiri secara bawaan;
+  - batas dan daftar aksi bisa diatur di Pusat Pengaturan;
+  - B2–B4 dijalankan awal bulan.
+- **H:** tidak ada perubahan bawaan. Peran (siapa yang boleh menyetujui pembatalan, siapa yang boleh menetapkan sales)
+  diatur sendiri lewat Pusat Pengaturan › Peran.
+- **C5:** betul. Ada dua sisi:
+  - (1) penjualan kecil di showroom, dibayar tunai, barang langsung dibawa;
+  - (2) pembelian/pengeluaran kecil showroom dari kas kecil.
+- **C6:** sesuai saran: setor harian + peringatan batas saldo + modal kembalian tetap. Opsi kirim ke pusat tetap tersedia.
+  Angkanya dijadikan pengaturan.
+- **G3/G4:** ya, tetapi jenjangnya **bisa dikonfigurasi**.
+- **G7/G8:** sales luar **dilewati dulu**; fokus sales dalam.
+- **G11 (contoh pemilik):**
+  - Penjualan sebulan:
+    - woven 100.000 yard × Rp20.000 = 2 M;
+    - knitting 20.000 kg × Rp50.000 = 1 M;
+    - total omzet 3 M.
+  - Pembayaran bulan itu: DP 50% (1,5 M) + pelunasan piutang bulan lalu (1,5 M) = revenue 3 M.
+  - Hitungan komisi:
+    - (1) komisi omzet: 100.000 × 150 = 15 jt, ditambah 20.000 × 600 = 12 jt, total 27 jt;
+    - (2) komisi tambahan: woven 2 M → 50 × 100.000 = 5 jt; knitting 1 M < 1,5 M → 0;
+    - (3) insentif bulanan: revenue 3 M (≥ 2,2 M) → 3 jt.
+- **Printing:** bisa yard dan bisa kg. Master data perlu dicek.
+
 ## A. Penggabungan & VPS
 
 | No | Pertanyaan | Rekomendasi | Catatan |
