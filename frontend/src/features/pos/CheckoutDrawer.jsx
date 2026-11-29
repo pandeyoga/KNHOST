@@ -20,7 +20,7 @@ import { MixedCartNotice } from "./MixedCartNotice";
 import CheckoutStep3 from "./CheckoutStep3";
 import { gateBlocked } from "./CreditGateBox";
 import CheckoutPaymentDestination from "./CheckoutPaymentDestination";
-import { SalesTeamEditor, salesTeamError, customerDefaultTeam } from "./SalesTeamEditor";
+import { SalesTeamEditor, salesTeamError, customerDefaultTeam, useSalesTeamRules } from "./SalesTeamEditor";
 import { useEffectivePrices, pickPrice, sourceMeta } from "../../hooks/useEffectivePrices";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { canSeeSourcing } from "../../utils/sourcingVisibility";
@@ -68,6 +68,7 @@ export default function CheckoutDrawer({
   const [pickupDate, setPickupDate] = useState("");
   const [deliveryDate, setDeliveryDate] = useState("");   // F-SHIP — request tgl pengiriman (opsional, metode kirim)
   const [salesTeam, setSalesTeam] = useState([]);         // F-4c REVISI — tim sales PER ORDER (prefill dari customer)
+  const teamRules = useSalesTeamRules(user);              // G2-B (M31) — batas anggota PT & izin atur tim
   const [spModalItem, setSpModalItem] = useState(null);  // item yg sedang diajukan harga khusus
   // Trial 22 Okt (E10) — permintaan harga khusus UNTUK PESANAN INI: {productId: {price, reason}} → ikut baris SO.
   const [spReq, setSpReq] = useState({});
@@ -275,7 +276,7 @@ export default function CheckoutDrawer({
   const canNext2 = cart.length > 0 && !mixedCart && !lotPlan.loading && (!sampleMode || !!sampleBilling);
   const billingInvalid = sampleMode && !sampleBilling;
   const pickupInvalid = fulfillmentMethod === "ambil" && !pickupDate;
-  const teamInvalid = !!salesTeamError(salesTeam);
+  const teamInvalid = !!salesTeamError(salesTeam, teamRules.max_members);
   const payMethodMissing = payMethodRequired && !payDest.method;   // PM-T2 — pengaturan PT mewajibkan cara bayar
   // Trial 22 Okt (E1) — banding dengan "hari ini" WIB; toISOString() = UTC → pagi hari "hari ini" dianggap lampau/kemarin.
   // 15 Nov: dulu memakai zona PERANGKAT (sama salahnya di perangkat berzona UTC) → kini todayWib().
@@ -478,7 +479,7 @@ export default function CheckoutDrawer({
                     <Users size={13} className="text-[#0058CC]" /> Tim Sales & Bagi Insentif (pesanan ini)
                   </div>
                   <p className="mb-2 text-[10.5px] text-[#8E8E93]">Terisi otomatis dari bawaan pelanggan — bisa diubah khusus untuk pesanan ini (PIC + pendamping sales, total bagi 100%).</p>
-                  <SalesTeamEditor value={salesTeam} onChange={setSalesTeam} />
+                  <SalesTeamEditor value={salesTeam} onChange={setSalesTeam} rules={teamRules} />
                 </div>
               )}
 

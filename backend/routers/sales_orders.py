@@ -24,7 +24,6 @@ from services.config_service import (
 from services import so_approvals
 from routers.price_approvals import get_effective_special_price
 from services.uom_service import to_base, load_fixed_factors
-from services.customer_service import group_sales_max, resolve_customer_sales_team
 from services import credit_gate as _cg   # CR-T3 — satu mesin gerbang kredit
 from entity_scope import entity_ctx, assert_entity_access
 from services import costing_service
@@ -38,7 +37,6 @@ from services.sales_order_helpers import (
     reserve_roll_mode_item as _reserve_roll_mode_item,
     assert_roll_rounding as _assert_roll_rounding,
     norm_backorder as _norm_backorder,
-    normalize_sales_team,
 )
 from services.so_status import stage_fields
 from request_context import active_entity_or
@@ -255,6 +253,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     from services import payment_code_service as _pcs
     from services.config_resolver import value_of as _nilai_pengaturan
     dari_checkout = request.url.path.rstrip("/").endswith("/api/sales-orders")
+    # G2-B (KB-0, 11-D-01/D-08, M31) — tim sales pesanan diperiksa SEBELUM harga, nomor, dan reservasi: tanpa izin
+    # `order.set_sales_team` = tim pelanggan; anggota pilihan wajib penerima komisi aktif di PT ini; checkout menolak
+    # anggota nonaktif (juga tim warisan pelanggan).
+    from services.sales_order_helpers import tim_pesanan as _tim_pesanan
+    _tim_sales = await _tim_pesanan(payload.sales_team, customer, actor, entity_id, dari_checkout=dari_checkout)
     tujuan_bayar = await _pcs.resolve_destination(
         entity_id, payload.payment_method_code, payload.receiving_account_id,
         wajib=dari_checkout and bool(await _nilai_pengaturan("payment.wajib_cara_bayar_di_pesanan",
@@ -749,8 +752,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "is_split_warehouse": is_split, "sales_name": payload.sales_name,
         # SALES REVAMP V2 → REVISI: tim sales (PIC + co-sales + split) di-set PER ORDER dari
         # checkout (payload.sales_team, tervalidasi). Bila kosong → fallback WARISAN customer.
-        "sales_team": normalize_sales_team(payload.sales_team, max_members=await group_sales_max(entity_id))
-        or resolve_customer_sales_team(customer),   # KF-T7 — batas anggota tim per PT pesanan
+        "sales_team": _tim_sales,   # KF-T7 — batas anggota tim per PT pesanan; G2-B — berizin & anggota diperiksa
         # EPIC6 — link eksplisit asal Special Order (bila order dikonversi dari OD).
         "source_special_order_id": (getattr(payload, "source_special_order_id", "") or "").strip() or None,
         "shipment_policy": _shipment_policy,

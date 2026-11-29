@@ -747,7 +747,8 @@ ACTION_LABEL.update({"incentive.prepare": "Siapkan lembar insentif", "incentive.
 ACTION_LABEL.update({"order.view_sales_kpi": "Lihat KPI & komisi sales lain"})
 # G2-B (KB-0) — penanda penerima komisi (modul sakelar).
 RESOURCE_LABEL["commission_earner"] = "Penerima komisi penjualan"
-ACTION_LABEL.update({"commission_earner.receive": "Menerima komisi penjualan"})
+ACTION_LABEL.update({"commission_earner.receive": "Menerima komisi penjualan",
+                     "order.set_sales_team": "Atur tim sales pesanan"})
 # KP-T8 — kunci layanan luar & koneksi WhatsApp (modul Pusat Pengaturan).
 RESOURCE_LABEL["integration"] = "Integrasi & Kunci Layanan Luar"
 ACTION_LABEL["integration.manage"] = "Kelola"

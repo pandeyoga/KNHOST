@@ -1100,6 +1100,15 @@ for _role, _mods in KMT3_DEFAULT_PAIRS.items():
 G2B_COMMISSION_EARNER = ("commission_earner", "receive")
 EXTRA_ACTIONS["commission_earner"] = ["receive"]
 DEFAULT_PERMISSIONS["sales"]["commission_earner"] = ["receive"]
+# G2-B (11-D-01; keputusan pemilik M31) — `order.set_sales_team` ("Atur tim sales pesanan"): menambah co-sales dan
+# mengubah porsi saat checkout (`sales_order_helpers.tim_pesanan`); tanpa izin ini tim = tim pelanggan. Bawaan Admin,
+# Manajer, Admin Sales (pengawas penjualan) — Sales tidak (menutup "memasukkan diri 50 % ke pesanan pelanggan orang
+# lain"). Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules` (PR-T9).
+G2B_DEFAULT_PAIRS = {r: {"order": ("set_sales_team",)} for r in ("admin", "manager", "sales_admin")}
+for _role, _mods in G2B_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
 # K-SDM-01 (keputusan pemilik 17 Nov 2026: "SDM/HR itu dipegang finance juga") — Finance mengerjakan SDM & penggajian:

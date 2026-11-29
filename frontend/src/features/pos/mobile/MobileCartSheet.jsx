@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { Minus, Plus, Trash2, X, ArrowLeft, ShoppingCart, Loader2, CheckCircle2 } from "lucide-react";
 import KNSelect from "../../../components/KNSelect";
 import { PosFBT } from "../PosFBT";
-import { SalesTeamEditor, salesTeamError, customerDefaultTeam } from "../SalesTeamEditor";
+import { SalesTeamEditor, salesTeamError, customerDefaultTeam, useSalesTeamRules } from "../SalesTeamEditor";
 import { formatCurrency, todayWib } from "../../../utils/formatters";
 import { onImageError, productImage } from "../../../utils/productImage";
 
@@ -20,6 +20,7 @@ export function MobileCartSheet({
   const [allowBackorder, setAllowBackorder] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [salesTeam, setSalesTeam] = useState([]);   // F-4c REVISI — tim sales per order
+  const teamRules = useSalesTeamRules();             // G2-B (M31) — batas anggota PT & izin atur tim
   const [deliveryDate, setDeliveryDate] = useState("");  // F-SHIP — request tgl kirim (opsional)
   const today = todayWib();
 
@@ -37,7 +38,7 @@ export function MobileCartSheet({
 
   async function placeOrder() {
     if (!selectedCustomer?.id) { setStep("checkout"); return; }
-    if (salesTeamError(salesTeam)) { setStep("checkout"); return; }
+    if (salesTeamError(salesTeam, teamRules.max_members)) { setStep("checkout"); return; }
     setSubmitting(true);
     try {
       const ok = await onSubmitOrder({ payment_term_code: termCode, allow_backorder: allowBackorder, sales_team: salesTeam, delivery_date: deliveryDate });
@@ -149,7 +150,7 @@ export function MobileCartSheet({
                 <div data-testid="mobile-sales-team" className="rounded-md border border-[#EFF0F2] bg-white p-2.5">
                   <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Tim Sales & Bagi Hasil (pesanan ini)</p>
                   <p className="mb-2 text-[10.5px] text-[#8E8E93]">Terisi dari bawaan pelanggan, bisa diubah per pesanan (total bagi 100%).</p>
-                  <SalesTeamEditor value={salesTeam} onChange={setSalesTeam} />
+                  <SalesTeamEditor value={salesTeam} onChange={setSalesTeam} rules={teamRules} />
                 </div>
               )}
             </div>

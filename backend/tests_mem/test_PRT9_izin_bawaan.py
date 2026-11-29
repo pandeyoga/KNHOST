@@ -129,6 +129,8 @@ for _r, _tambah in _pc.KMT3_DEFAULT_PAIRS.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 # G2-B (KB-0) — izin penanda penerima komisi `commission_earner.receive` (Sales; `permissions_config` blok G2-B).
 TAMBAHAN_SESUDAH.setdefault("sales", {}).setdefault("commission_earner", set()).add("receive")
+for _r in ("admin", "manager", "sales_admin"):   # G2-B (M31) — atur tim sales pesanan
+    TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault("order", set()).add("set_sales_team")
 # R0 (integrasi `main` FIX-6, keputusan pemilik 10 Nov 2026) — MD mengunduh lembar perbaikan master / ekspor produk
 # (`product.export`, `DEFAULT_PERMISSIONS["md"]`; matriks tersimpan menerimanya lewat `sync_permission_modules`).
 TAMBAHAN_SESUDAH.setdefault("md", {}).setdefault("product", set()).add("export")
