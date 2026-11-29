@@ -92,11 +92,13 @@ def test_preview_invoice_default(admin_h):
 
 
 def test_preview_surat_jalan_default(admin_h):
+    """G1-E (T11, keputusan O13-11) — Surat Jalan mesin lama (berharga, satu per SO) dipensiunkan: 410 berpenjelasan.
+    SJ kini per muatan lewat `/api/pdf/render/shipment/{id}`."""
     so = _get_so_id(admin_h)
     r = requests.post(f"{BASE}/api/document-templates/tmpl_sj_default/preview",
                       headers=admin_h, json={"source_id": so}, timeout=30)
-    assert r.status_code == 200, r.text
-    assert "SURAT JALAN" in r.text.upper()
+    assert r.status_code == 410, r.text
+    assert "Surat Jalan per muatan" in r.text
 
 
 def test_preview_document_type_mismatch(admin_h):

@@ -418,3 +418,29 @@ async def test_G1E_U13_manifest_kendaraan_dokumen_resmi(siap, db, klien, kepala_
     types = {t["doc_type"]: t for t in (await klien.get("/api/pdf/doc-types", headers=kepala_admin)).json()}
     assert types["delivery_manifest"]["label"] == "Manifest Kendaraan" and types["delivery_manifest"]["esignable"]
     assert pdf_type_of("shipment") == "shipment"          # kartu Jejak Dokumen SJ kini bisa dicetak
+
+
+# ── Tugas 5 — pensiun tiga cetakan SJ HTML lama (T11) ───────────────────────────────────────────────────────────────
+async def test_G1E_U12_jalur_sj_lama_dialihkan_ke_cetakan_baru(siap, db, klien, kepala_admin):
+    so, m2 = siap["so"], siap["m2"]
+    # 1) SJ HTML per dokumen barang (kop tertanam, tanggal cetak) → SJ per muatan nomor itu (kepala)
+    r = await klien.get(f"/api/shipments/{m2['shipments'][1]['id']}/surat-jalan", headers=kepala_admin)
+    assert r.status_code == 307, r.text[:200]
+    assert r.headers["location"] == f"/api/pdf/render/shipment/{m2['shipments'][0]['id']}?format=html&download=false"
+    assert (await klien.get("/api/shipments/shp_tidak_ada/surat-jalan", headers=kepala_admin)).status_code == 404
+    # 2) SJ HTML per SO × gudang (qty pesanan + "Total keseluruhan order: Rp") → Rekap Pengiriman
+    for params in ({}, {"warehouse_id": WH1}):
+        r = await klien.get(f"/api/outbound/so/{so['id']}/surat-jalan", headers=kepala_admin, params=params)
+        assert r.status_code == 307, r.text[:200]
+        assert r.headers["location"] == f"/api/pdf/render/delivery_note/{so['id']}?format=html&download=false"
+    # 3) tombol lama "Surat Jalan" (mesin dokumen lama, berharga & bersubtotal) → 410 berpenjelasan
+    r = await klien.post("/api/documents/generate", headers=kepala_admin,
+                         json={"document_type": "surat_jalan", "source_id": so["id"]})
+    assert r.status_code == 410 and "Surat Jalan per muatan" in r.json()["detail"]
+    for params in ({"document_type": "surat_jalan"}, {}):
+        assert (await klien.get(f"/api/documents/preview/{so['id']}", headers=kepala_admin,
+                                params=params)).status_code == 410
+    assert await db.generated_documents.count_documents({"document_type": "surat_jalan"}) == 0
+    # dokumen lain di mesin lama tidak ikut pensiun
+    assert (await klien.get(f"/api/documents/preview/{so['id']}", headers=kepala_admin,
+                            params={"document_type": "invoice"})).status_code == 200
