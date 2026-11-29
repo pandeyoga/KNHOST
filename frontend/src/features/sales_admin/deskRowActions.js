@@ -3,6 +3,10 @@
  * Server mengirim baris ber-`action_kind: "open"` (pindah layar); di sini aksinya DITUKAR menurut izin pengguna —
  * izin yang sama dengan pemeriksaan server (alamatnya di komentar tiap aksi). Tanpa izin → baris tak diubah (navigasi lama).
  *
+ * Aksi lama dari server — `verify` · `fulfill` · `release` · `print` (12-IZ-03, G1-C) — ikut ditukar menurut izin yang
+ * dibutuhkan endpoint yang dipanggil dialognya (`SYARAT_AKSI_LAMA`); tanpa izin → `open` berlabel "Buka" (pindah layar),
+ * bukan dialog yang berujung 403.
+ *
  * Jenis aksi baru: `assign_sales` · `mark_reminded` · `reject_internal` (hanya lewat `_moreActions`) · `view` (pop-up saja).
  * Yang SENGAJA tetap pindah layar: `retur`, `retur_tukar` (proses retur bertahap: penerimaan barang, penyelesaian),
  * `od_*` (catat ACC / kunci harga / siapkan memakai formulir pesanan khusus bertahap), "Tindak" permintaan internal
@@ -19,7 +23,28 @@ export const inPlaceAdminSales = inPlaceOf(IN_PLACE_KINDS);
 
 const TOLAK = "Tolak";
 
+/**
+ * Izin yang dipakai endpoint di balik dialog aksi lama (semuanya wajib):
+ *  · verify  — `GET /sales-orders/{id}/verification` `order.view`; `POST /sales-orders/{id}/review-release` `order.confirm`
+ *              (routers/so_release.py); tindakan memeriksa = wewenang `order.verify` (routers/work_desks.py `/verify`);
+ *  · fulfill — `GET|POST /sales-admin/orders/{id}/fulfillment-plan` `order.confirm` + `internal_request.convert`
+ *              (`_assert_may_choose_source`, routers/work_desks.py);
+ *  · release — `POST /sales-orders/{id}/release` `order.confirm` (routers/so_release.py);
+ *  · print   — `GET /pdf/render/...` `document.print` + izin lihat dokumennya (`order.view`; 07-G3).
+ */
+export const SYARAT_AKSI_LAMA = {
+  verify: [["order", "view"], ["order", "confirm"], ["order", "verify"]],
+  fulfill: [["order", "confirm"], ["internal_request", "convert"]],
+  release: [["order", "confirm"]],
+  print: [["document", "print"], ["order", "view"]],
+};
+
 function barisMeja(row, queueId, perms) {
+  // 12-IZ-03 — aksi lama (verifikasi, pemenuhan, lepas, cetak): tanpa izin endpoint-nya → pindah layar, bukan 403.
+  const syarat = SYARAT_AKSI_LAMA[row.action_kind];
+  if (syarat && !syarat.every(([res, act]) => can(perms, res, act))) {
+    return { ...row, action: "Buka", action_kind: "open" };
+  }
   // `POST /customers/{id}/reassign` — `sales_force.assign` (backend/routers/crm.py:87).
   if (queueId === "pelanggan_tanpa_sales" && can(perms, "sales_force", "assign")) {
     return { ...row, action_kind: "assign_sales" };

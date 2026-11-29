@@ -46,7 +46,9 @@ const DESK = { not_my_desk: ["Faktur Pajak keluaran"], queues: [{ id: "perlu_ver
 
 test("sentuh baris → rincian utuh (sekali); tombol aksi tidak membuka rincian", async () => {
   routeGet({ "/sales-admin/desk": DESK });
-  await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" />);
+  // G1-C T7 (12-IZ-03) — tombol "Periksa & lepas" kini hanya membuka dialog bila pelaku memegang izin endpoint-nya.
+  const pelaku = { permissions: { order: ["view", "confirm", "verify"] } };
+  await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={pelaku} />);
   expect(q("m-desk-row-perlu_verifikasi-so1").getAttribute("role")).toBeNull();   // R18: baris bukan kontrol
   await klik("m-desk-row-perlu_verifikasi-so1");
   expect(document.body.querySelectorAll('[data-testid="m-desk-detail"]')).toHaveLength(1);
