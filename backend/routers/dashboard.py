@@ -109,7 +109,14 @@ async def dashboard(request: Request, entity_id: str = None) -> Dict[str, Any]:
                      if may["customer"] else [])
     from core_utils import strip_cost_fields as _strip_cost
     products = _strip_cost([safe_doc(p) for p in products_raw if p], actor.get("role"))
-    orders = [safe_doc(o) for o in orders_raw if o]
+    # 07-G2 — pesanan di dasbor disaring biaya seperti jalur pesanan lain: HPP/margin lewat `strip_cost_fields`
+    # (izin `costing.view`), biaya kontrak baris hasil pesanan khusus lewat `redact_so` (izin `od_pricing.view_cost`).
+    # Middleware biaya OD hanya mengawali `/api/sales-orders`, jadi jalur dasbor harus menyaring sendiri.
+    from dependencies import has_permission as _has_perm
+    from services.od_pricing_service import redact_so as _redact_so_od
+    orders = _strip_cost([safe_doc(o) for o in orders_raw if o], actor.get("role"))
+    if not await _has_perm(actor, "od_pricing", "view_cost"):
+        orders = _redact_so_od(orders)
     wh_names = await whscope.entity_name_map() if warehouses_raw else {}
     warehouses = [whscope.decorate(safe_doc(w), wh_names, ctx.active_entity_id)
                   for w in warehouses_raw if w]
