@@ -4374,7 +4374,8 @@ Aturan:      kunci hanya untuk masa yang SUDAH berakhir (WIB); buka wajib alasan
 Collection:  tax_remittances   Prefix: trm_ (dari kunci idempotensi bila ada)   Nomor: {KODE PT}/STP-NNNNN (`doc_number_kinds` `stp`)
 Router:      routers/tax_remittances.py (GET /api/tax/remittances · /jenis · /outstanding?period · /{id} —
              `tax_remittance.view`; POST /api/tax/remittances · PATCH /{id} — `tax_remittance.create`;
-             POST /{id}/post — `tax_remittance.post`; POST /{id}/void — `tax_remittance.void`)
+             POST /{id}/post — `tax_remittance.post`; POST /{id}/void — `tax_remittance.void`; lampiran
+             POST /{id}/attachments · DELETE /{id}/attachments/{att} — `create`, GET …/{att} — `view`)
 Service:     services/tax_remittance_service.py (`daftar_jenis`, `jenis_untuk_layar`, `buat_draf`, `ubah`, `daftar`,
              `kewajiban`, `posting`, `selesaikan_posting`, `selesaikan_dari_kas`, `batal`, `kas_setor_pajak_ids`)
 Component:   features/finance/TaxCenterView.jsx — tab Setor pajak (Tugas 7)
@@ -4399,6 +4400,8 @@ Aturan:      draf tanpa kas & jurnal; isian diperiksa (jenis aktif, masa, nomina
              Batal (alasan ≥ 5 huruf): draf → `batal` tanpa jurnal; diposting → `membatalkan` → pembalik kas
              (`cash_transaction_void`, bertanggal setor) → kas `void` → `batal`; pembalik gagal → kembali `diposting`;
              kas tercocok mutasi bank / periode tertutup / `memposting` → 409.
+             Lampiran `attachments[]` {id, filename, content_type, size, path `tax_remittances/{id}/{att}.{ext}`,
+             uploaded_by(_id), uploaded_at}: unggah saat draf/diposting, hapus hanya saat draf.
 ⚠️ entity_id = SCOPED (per-PT).
 ```
 

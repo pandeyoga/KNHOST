@@ -21,6 +21,10 @@ class SetorPajakConflict(ValueError):
     """Keadaan dokumen/pengaturan menahan aksi (router → 409). Pesan siap tampil."""
 
 
+class SetorPajakNotFound(SetorPajakError):
+    """Dokumen / lampiran tidak ada (router → 404)."""
+
+
 def _label_akun(akun_key: str) -> str:
     from services import gl_mapping_registry as reg
     try:
@@ -166,7 +170,7 @@ async def ambil(sid: str) -> Dict[str, Any]:
     from db import db
     doc = await db[COLL].find_one({"id": sid or "__none__"}, {"_id": 0})
     if not doc:
-        raise SetorPajakError("Setor pajak tidak ditemukan.")
+        raise SetorPajakNotFound("Setor pajak tidak ditemukan.")
     return doc
 
 
@@ -514,6 +518,73 @@ async def batal(sid: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
     await db[COLL].update_one({"id": sid, "status": "membatalkan"}, {"$set": {
         "status": "batal", **jejak, "voided_at": now_iso(), "void_journal_id": rev.get("id", ""),
         "void_journal_number": rev.get("number", ""), "updated_at": now_iso()}})
+    return safe_doc(await ambil(sid))
+
+
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# Lampiran bukti setor (opsional): unggah saat draf atau sesudah diposting (bukti/NTPN sering terbit sesudah bayar);
+# hapus hanya saat draf. Dokumen batal/dalam proses tidak menerima lampiran.
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+STATUS_LAMPIRAN = ("draf", "diposting")
+
+
+def _lampiran_dari(doc: Dict[str, Any], att_id: str) -> Dict[str, Any]:
+    att = next((a for a in doc.get("attachments") or [] if a.get("id") == att_id), None)
+    if not att:
+        raise SetorPajakNotFound("Lampiran tidak ditemukan.")
+    return att
+
+
+async def tambah_lampiran(sid: str, filename: str, content_type: str, data: bytes,
+                          actor: Dict[str, Any]) -> Dict[str, Any]:
+    from core_utils import new_id, now_iso
+    from db import db
+    from services import storage_service as storage
+    doc = await ambil(sid)
+    if doc.get("status") not in STATUS_LAMPIRAN:
+        raise _tolak_status(doc, "diberi lampiran")
+    try:
+        ct = storage.validate_upload(filename, content_type, len(data), data[:16])
+    except ValueError as exc:
+        raise SetorPajakError(str(exc)) from exc
+    att_id = new_id("att")
+    path = f"tax_remittances/{sid}/{att_id}.{storage.ext_of(filename)}"
+    await storage.put_object(path, data, ct)
+    att = {"id": att_id, "filename": filename or "lampiran", "content_type": ct, "size": len(data), "path": path,
+           "uploaded_by": actor.get("name", ""), "uploaded_by_id": actor.get("id", ""), "uploaded_at": now_iso()}
+    res = await db[COLL].update_one({"id": sid, "status": {"$in": list(STATUS_LAMPIRAN)}},
+                                    {"$push": {"attachments": att}, "$set": {"updated_at": now_iso()}})
+    if not res.modified_count:   # dibatalkan di antara baca dan tulis — berkas yang terlanjur tersimpan dibuang
+        try:
+            await storage.delete_object(path)
+        except Exception:  # noqa: BLE001
+            pass
+        raise _tolak_status(await ambil(sid), "diberi lampiran")
+    return att
+
+
+async def ambil_lampiran(sid: str, att_id: str):
+    """→ (lampiran, isi berkas). Tidak ada → `SetorPajakError` (router 404)."""
+    from services import storage_service as storage
+    att = _lampiran_dari(await ambil(sid), att_id)
+    try:
+        data, _ = await storage.get_object(att["path"])
+    except (FileNotFoundError, ValueError) as exc:
+        raise SetorPajakNotFound("Berkas lampiran tidak ditemukan di penyimpanan.") from exc
+    return att, data
+
+
+async def hapus_lampiran(sid: str, att_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    from core_utils import now_iso, safe_doc
+    from db import db
+    doc = await ambil(sid)
+    if doc.get("status") != "draf":
+        raise SetorPajakConflict(f"Lampiran setor pajak {_nomor(doc)} hanya bisa dihapus saat draf.")
+    _lampiran_dari(doc, att_id)
+    res = await db[COLL].update_one({"id": sid, "status": "draf"}, {"$pull": {"attachments": {"id": att_id}},
+                                                                     "$set": {"updated_at": now_iso()}})
+    if not res.modified_count:
+        raise SetorPajakConflict(f"Setor pajak {_nomor(doc)} baru saja diubah proses lain. Muat ulang lalu ulangi.")
     return safe_doc(await ambil(sid))
 
 

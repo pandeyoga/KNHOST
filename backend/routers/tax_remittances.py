@@ -53,7 +53,7 @@ def _http(e: Exception) -> HTTPException:
     from services import gl_service as gl
     if isinstance(e, (svc.SetorPajakConflict, gl.ClosedPeriodError)):
         return HTTPException(status_code=409, detail=str(e))
-    if isinstance(e, svc.SetorPajakError) and str(e) == "Setor pajak tidak ditemukan.":
+    if isinstance(e, svc.SetorPajakNotFound):
         return HTTPException(status_code=404, detail=str(e))
     return HTTPException(status_code=400, detail=str(e))
 
@@ -174,4 +174,47 @@ async def void_setor_pajak(request: Request, sid: str, body: AlasanInput) -> Dic
                 {"number": doc.get("number"), "jenis": doc.get("jenis"), "masa": doc.get("masa"),
                  "nominal": doc.get("nominal"), "void_journal_number": doc.get("void_journal_number")},
                 reason=body.reason, scope_entity_id=doc.get("entity_id"))
+    return doc
+
+
+# ─── Lampiran bukti setor (opsional) ─────────────────────────────────────────────────────────────────────────────────
+@router.post(f"{BASE}/{{sid}}/attachments")
+async def upload_lampiran_setor_pajak(request: Request, sid: str, file: UploadFile = File(...)) -> Dict[str, Any]:
+    """Unggah bukti setor (JPG, PNG, WEBP, GIF, PDF ≤ 10 MB) saat draf atau sesudah diposting."""
+    actor = await require_permission(request, "tax_remittance", "create")
+    doc = await _dokumen(request, sid)
+    data = await file.read()
+    try:
+        att = await svc.tambah_lampiran(sid, file.filename or "", file.content_type or "", data, actor)
+    except ValueError as e:
+        raise _http(e)
+    await audit(actor["name"], "tax_remittance_attachment_added", svc.COLL, sid,
+                {"attachment_id": att["id"], "filename": att["filename"]}, scope_entity_id=doc.get("entity_id"))
+    return att
+
+
+@router.get(f"{BASE}/{{sid}}/attachments/{{att_id}}")
+async def get_lampiran_setor_pajak(request: Request, sid: str, att_id: str, download: bool = False) -> Response:
+    await require_permission(request, "tax_remittance", "view")
+    await _dokumen(request, sid, tulis=False)
+    try:
+        att, data = await svc.ambil_lampiran(sid, att_id)
+    except ValueError as e:
+        raise _http(e)
+    from services.return_attachment_service import disposition
+    return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
+                    headers={"Content-Disposition": disposition(att, download)})
+
+
+@router.delete(f"{BASE}/{{sid}}/attachments/{{att_id}}")
+async def delete_lampiran_setor_pajak(request: Request, sid: str, att_id: str) -> Dict[str, Any]:
+    """Hapus lampiran — hanya saat draf."""
+    actor = await require_permission(request, "tax_remittance", "create")
+    await _dokumen(request, sid)
+    try:
+        doc = await svc.hapus_lampiran(sid, att_id, actor)
+    except ValueError as e:
+        raise _http(e)
+    await audit(actor["name"], "tax_remittance_attachment_deleted", svc.COLL, sid, {"attachment_id": att_id},
+                scope_entity_id=doc.get("entity_id"))
     return doc
