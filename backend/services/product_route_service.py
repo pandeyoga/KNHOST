@@ -451,16 +451,36 @@ def _sku(prod: Dict[str, Any]) -> str:
     return prod.get("sku") or prod.get("name") or prod.get("id") or "-"
 
 
-async def _faktor_maju(out_steps: List[Dict[str, Any]], entity_id: str) -> List[Dict[str, Any]]:
-    """G1-D MK-0 (N12-02) — faktor maju tiap langkah dari mesin yang SAMA dengan SPK (`step_forward_estimate`)."""
+#: Batas langkah tambah 0,01 saat memastikan rantai maju mencapai target (selisih pembulatan ≪ 0,01 × faktor).
+_MAKS_TAMBAH = 100
+
+
+async def _mesin(entity_id: str) -> Dict[str, Any]:
+    """Kebijakan makloon + mesin satuan PT — sama dengan yang dibaca `create_makloon_order`."""
     from services import contract_service as cs
-    from services import makloon_order_service as mos
     from services import uom_rules_service as uomr
-    settings = await cs.get_settings(entity_id)
-    engine = await uomr.load_engine(entity_id or "")
+    return {"settings": await cs.get_settings(entity_id), "engine": await uomr.load_engine(entity_id or "")}
+
+
+async def _faktor_maju(out_steps: List[Dict[str, Any]], entity_id: str, mesin: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """G1-D MK-0 (N12-02) — faktor maju tiap langkah dari mesin yang SAMA dengan SPK (`step_forward_estimate`)."""
+    from services import makloon_order_service as mos
     return [await mos.step_forward_estimate(st, seq=n, input_pid=st["input_product_id"], input_qty=_ACUAN_FAKTOR,
-                                            entity_id=entity_id, settings=settings, engine=engine)
+                                            entity_id=entity_id, **mesin)
             for n, st in enumerate(out_steps, start=1)]
+
+
+async def _hasil_maju(out_steps: List[Dict[str, Any]], material_qty: float, entity_id: str,
+                      mesin: Dict[str, Any]) -> float:
+    """Estimasi hasil akhir yang akan disimpan SPK dari `material_qty` — rantai maju dengan pembulatan yang sama
+    (`create_makloon_order`: bahan langkah 1 = qty bahan, langkah n+1 = estimasi langkah n yang sudah dibulatkan)."""
+    from services import makloon_order_service as mos
+    q = round(float(material_qty), 2)
+    for n, st in enumerate(out_steps, start=1):
+        fx = await mos.step_forward_estimate(st, seq=n, input_pid=st["input_product_id"], input_qty=q,
+                                             entity_id=entity_id, **mesin)
+        q = float(fx["est"].get("expected_output_qty") or 0)
+    return q
 
 
 def _peringatan(n: int, st: Dict[str, Any], fx: Dict[str, Any]) -> List[str]:
@@ -526,8 +546,9 @@ async def plan_makloon(product_id: str, qty: float, entity_id: str) -> Dict[str,
                           "seq": s["seq"]})
         prev_out = out_pid
     from fastapi import HTTPException
+    mesin = await _mesin(entity_id)
     try:
-        maju = await _faktor_maju(out_steps, entity_id)
+        maju = await _faktor_maju(out_steps, entity_id, mesin)
     except HTTPException as exc:   # kontrak/tahap rute tidak ditemukan lagi — pesan SPK yang sama
         return {**base, "explain": explain, "reason": f"{exc.detail} Perbaiki di Master Produk › Rute."}
     warnings = [w for n, (st, fx) in enumerate(zip(out_steps, maju), start=1) for w in _peringatan(n, st, fx)]
@@ -548,10 +569,21 @@ async def plan_makloon(product_id: str, qty: float, entity_id: str) -> Dict[str,
                            .replace(" )", ")"))
             need = need / f
         material_qty = round(math.ceil(round(need * 100, 6)) / 100, 2)
+        # Tinjauan putaran 1 — mesin maju SPK membulatkan 3 desimal di tiap langkah, jadi kebalikan faktor yang
+        # dibulatkan ke atas 0,01 kadang tetap sedikit di bawah target (472 yd → 85,13 kg → 471,997 yd; baris PR
+        # tertinggal "Sebagian" berremah). Diperiksa dengan rantai maju yang sama; kurang → tambah 0,01.
+        akhir = await _hasil_maju(out_steps, material_qty, entity_id, mesin)
+        for _ in range(_MAKS_TAMBAH):
+            if akhir >= float(qty or 0) - 1e-9:
+                break
+            material_qty = round(material_qty + 0.01, 2)
+            akhir = await _hasil_maju(out_steps, material_qty, entity_id, mesin)
     mat = await db.products.find_one({"id": material_pid}, {"_id": 0, "sku": 1, "name": 1, "base_unit": 1,
                                                              "stage": 1}) or {}
     unit_out = (maju[-1]["est"].get("output_unit") if maju else "") or prod.get("base_unit") or ""
     if qty_ready:
+        explain.append(f"Cek rumus SPK: {material_qty:g} {mat.get('base_unit') or ''} → estimasi hasil {akhir:g} "
+                       f"{unit_out}")
         explain.append(f"Bahan dibutuhkan ≈ {material_qty:g} {mat.get('base_unit') or ''} untuk hasil "
                        f"{float(qty or 0):g} {unit_out}".strip())
     else:

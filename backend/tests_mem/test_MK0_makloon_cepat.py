@@ -9,7 +9,9 @@ buat/kirim/terima SPK, rencana dari rute) dijalankan lewat API (alur).
 """
 import importlib.util
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any, Dict
 
 import pytest
 
@@ -102,10 +104,9 @@ async def test_MK0_T1_U2_grir_spk_tetap_sejalan_ulang_posting_dan_faktur(klien, 
     r = await klien.post(f"/api/vendor-bills/{bill_id}/cancel", headers=kepala_admin, json={"notes": "batal"})
     assert r.status_code == 409, r.text
 
-    j, rows = await _grir_spk(klien, kepala_admin, t, mko)
+    _, rows = await _grir_spk(klien, kepala_admin, t, mko)
     assert len(rows) == 1 and rows[0]["received_value"] == 300_000.0 and rows[0]["balance"] == 300_000.0
     assert rows[0]["awaiting_bills"] == [(await db.vendor_bills.find_one({"id": bill_id}))["bill_number"]]
-    j, _ = await _grir_spk(klien, kepala_admin, t, mko, "semua")
     r = await klien.get("/api/finance/gr-ir", headers=kepala_admin, params={"status": "semua"})
     semua = r.json()
     assert round(semua["total_balance"] + semua["unlinked_balance"], 2) == semua["ledger_balance"]
@@ -278,19 +279,50 @@ async def kirim(klien, h, d, mko, seq, **lain):
     return r.json()
 
 
+@contextmanager
+def _filter_larik():
+    """Penyesuai database tiruan: mongomock belum mendukung `array_filters` (`NotImplementedError`), yang dipakai
+    `receive_step._save_prog` (`steps.$[s].receive_progress` + `[{"s.seq": n}]`). Bentuk satu-penanda itu diterjemahkan
+    ke operator posisi yang setara (`steps.$.receive_progress` + saringan `steps.seq = n`) — semantik MongoDB sama untuk
+    satu unsur per seq. Bentuk lain tetap ditolak (bukan tebakan)."""
+    import mongomock.collection as mc
+    asli = mc.Collection.update_one
+
+    def update_one(self, filter, update, upsert=False, bypass_document_validation=False, collation=None,
+                   array_filters=None, hint=None, session=None, let=None):
+        if array_filters:
+            if len(array_filters) != 1 or len(array_filters[0]) != 1:
+                raise NotImplementedError(f"penyesuai uji hanya satu penanda: {array_filters}")
+            (kunci, nilai), = array_filters[0].items()
+            penanda, medan = kunci.split(".", 1)
+            baru: Dict[str, Any] = {}
+            larik = ""
+            for op, isi in update.items():
+                baru[op] = {}
+                for jalur, v in isi.items():
+                    larik, sisa = jalur.split(f".$[{penanda}]", 1)
+                    baru[op][f"{larik}.${sisa}"] = v
+            filter, update = {**filter, f"{larik}.{medan}": nilai}, baru
+        return asli(self, filter, update, upsert=upsert, bypass_document_validation=bypass_document_validation,
+                    collation=collation, hint=hint, session=session, let=let)
+
+    mc.Collection.update_one = update_one
+    try:
+        yield
+    finally:
+        mc.Collection.update_one = asli
+
+
 async def terima(db, mko, seq, qty):
-    """Ekor `receive_step` pada tingkat fungsi: langkah `seq` diterima `qty` → `_reestimate_next` →
-    `_recompute_status_and_costing` → tulis SPK utuh. `receive_step` lengkap tidak bisa dijalankan di database tiruan
-    (`_save_prog` memakai array filters — mongomock `NotImplementedError`, lihat test_agF_makloon_refs_dua_arah);
-    urutan panggilannya dijaga uji T2-U4."""
-    from services import makloon_order_service as mos
-    order = await db.makloon_orders.find_one({"id": mko}, {"_id": 0})
-    st = next(s for s in order["steps"] if s["seq"] == seq)
-    st.update({"status": "received", "actual_output_qty": qty, "received_at": now_iso()})
-    await mos._reestimate_next(order, seq, qty)
-    mos._recompute_status_and_costing(order)
-    await db.makloon_orders.replace_one({"id": mko}, order)
-    return order
+    """Terima hasil langkah `seq` sebanyak `qty` lewat `receive_step` UTUH (jalur tulis produksi `_receive_final_set`),
+    dengan penyesuai `array_filters` database tiruan (`_filter_larik`). Satu roll ber-LOT sepanjang hasil."""
+    from services.makloon_order_service import receive_step
+    order = await db.makloon_orders.find_one({"id": mko}, {"_id": 0, "target_warehouse_id": 1})
+    with _filter_larik():
+        await receive_step(mko, seq, {"actual_output_qty": qty, "output_warehouse_id": order["target_warehouse_id"],
+                                      "rolls": [{"lot": f"LOT-{mko[-6:]}-{seq}", "length": qty, "grade": "A"}]},
+                           actor_name="Uji MK-0")
+    return await db.makloon_orders.find_one({"id": mko}, {"_id": 0})
 
 
 def dekat(a, b, tol=0.01):
@@ -313,6 +345,7 @@ async def test_MK0_T2_U1_hasil_kurang_diteruskan_sampai_langkah_akhir(klien, kep
     o = await terima(db, o["id"], 1, 5421.89)
     s1, s2, s3 = o["steps"]
     assert o["status"] == "partially_received"
+    assert s1["status"] == "received" and s1["service_bill_id"] and s1["lots"]   # receive_step utuh (roll + tagihan)
     assert dekat(s2["input_qty"], 5421.89) and dekat(s2["expected_output_qty"], 5313.454)
     assert dekat(s3["input_qty"], 5313.454) and dekat(s3["expected_output_qty"], 5100.916), s3
     assert dekat(o["forecast"]["expected_finished_qty"], 5100.916) and o["forecast"]["based_on_step"] == 1
@@ -361,17 +394,39 @@ async def test_MK0_T2_U3_langkah_tanpa_gsm_tidak_jadi_satu_banding_satu(klien, k
     assert any("gramasi" in w for w in s2["estimate"]["warnings"])
 
 
-def test_MK0_T2_U4_semua_jalur_penyelesaian_memakai_estimasi_beruntun():
-    """Pemeriksaan kode (alur penuh `receive_step` di database tiruan tidak bisa — array filters): terima hasil dan catat
-    jasa memanggil `_reestimate_next` sebelum `_recompute_status_and_costing` (yang membangun ulang `forecast`); kirim
-    bahan memanggil estimasi beruntun bila qty kirim ≠ rencana."""
-    import inspect
-    from services import makloon_order_service as mos
-    for fn in (mos.receive_step, mos.record_service_step):
-        src = inspect.getsource(fn)
-        assert src.index("_reestimate_next(") < src.index("_recompute_status_and_costing(order)"), fn.__name__
-    assert "_reestimate_next(" in inspect.getsource(mos.issue_step)
-    assert "_refresh_forecast(" in inspect.getsource(mos._recompute_status_and_costing)
+async def test_MK0_T2_U4_catat_jasa_juga_beruntun(klien, kepala_admin, db, rantai):
+    """Perilaku (bukan teks sumber — tinjauan putaran 1): jalur "Catat Jasa" (`record_service_step`, tulis
+    `replace_one`) juga beruntun. SPK PFP 100 yd: Screen (jasa murni) → Screen (jasa murni) → Printing → jadi (GSM 120 ×
+    1,5 m semua). Fixture: estimasi langkah 3 dibuat basi (1 yd, seperti SPK lama). Catat jasa langkah 1 → langkah 2 =
+    100 yd (tidak mengubah kain), langkah 3 = 100 yd × 0,164592 = 16,459 kg ÷ 0,164592 = 99,999 yd; forecast ikut.
+    Kode lama hanya menghitung ulang langkah 2 → langkah 3 & forecast tetap 1."""
+    d = rantai
+    t = d["t"]
+    pfp, jadi, mk = f"pfp_mk0_{t}", f"jadiP_mk0_{t}", f"mkP_mk0_{t}"
+    for pid, stage in ((pfp, "pfp"), (jadi, "finished")):
+        await db.products.insert_one({"id": pid, "sku": f"MK0-{stage.upper()}-P{t}", "name": f"MK0 {stage} P",
+                                      "stage": stage, "fabric_type": "woven", "gramasi": 120, "lebar": 1.5,
+                                      "base_unit": "yard", "status": "active", "lifecycle": "produksi",
+                                      "created_at": now_iso()})
+    await db.makloons.insert_one({"id": mk, "name": "Printing MK0", "process_types": ["screen", "printing"],
+                                  "entity_id": KSC, "status": "active"})
+    langkah = [{"stage_code": "screen", "process_type": "screen", "material_flow": "service_only", "makloon_id": mk,
+                "tariff": 50_000},
+               {"stage_code": "screen", "process_type": "screen", "material_flow": "service_only", "makloon_id": mk,
+                "tariff": 50_000},
+               {"stage_code": "printing", "process_type": "printing", "makloon_id": mk, "output_product_id": jadi,
+                "tariff": 100_000}]
+    o = await buat_spk(klien, kepala_admin, d, material=pfp, qty=100, unit="yard", steps=langkah)
+    await db.makloon_orders.update_one({"id": o["id"]}, {"$set": {   # fixture: estimasi lama yang basi
+        "steps.2.expected_output_qty": 1.0, "forecast.expected_finished_qty": 1.0}})
+    r = await klien.post(f"/api/makloon-orders/{o['id']}/record-service", headers=kepala_admin,
+                         json={"step_seq": 1, "tariff": 50_000})
+    assert r.status_code == 200, r.text
+    simpan = await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0})
+    s2, s3 = simpan["steps"][1], simpan["steps"][2]
+    assert simpan["steps"][0]["status"] == "received" and dekat(s2["expected_output_qty"], 100)
+    assert dekat(s3["input_qty"], 100) and dekat(s3["expected_output_qty"], 99.999), s3["expected_output_qty"]
+    assert dekat(simpan["forecast"]["expected_finished_qty"], 99.999) and simpan["forecast"]["based_on_step"] == 1
 
 
 async def test_MK0_T2_U5_skrip_lapor_estimasi_spk_berjalan_basi(klien, kepala_admin, db, rantai):
@@ -502,14 +557,28 @@ async def test_MK0_T4_U1_rencana_benang_ke_jadi_pakai_gsm(klien, kepala_admin, r
 
 
 async def test_MK0_T4_U2_spk_dari_rencana_menghasilkan_target(klien, kepala_admin, rantai):
-    """SPK yang dibuat dari payload rencana (901,80 kg): estimasi maju 901,80 × 0,97 ÷ 0,164592 = 5.314,66 yd greige →
-    × 0,98 = 5.208,36 yd PFD → × 0,96 = 5.000,03 yd jadi ≥ target 5.000 (selisih hanya pembulatan ke atas bahan)."""
+    """5.000 yd → 901,80 kg: 901,80 × 0,97 ÷ 0,164592 = 5.314,66 yd greige → × 0,98 = 5.208,36 yd PFD → × 0,96 =
+    5.000,03 yd jadi ≥ target (selisih hanya pembulatan ke atas bahan 0,01)."""
+    await _spk_dari_rencana_capai_target(klien, kepala_admin, rantai, 5000, 901.80)
+
+
+async def test_MK0_T4_U2b_pembulatan_maju_tetap_capai_target(klien, kepala_admin, rantai):
+    """Tinjauan putaran 1 — 472 yd: kebalikan faktor tanpa pembulatan = 85,121 kg → dibulatkan ke atas 85,13 kg, tetapi
+    mesin maju SPK membulatkan 3 desimal di tiap langkah → 85,13 kg memberi 471,997 yd (< 472: baris PR tertinggal
+    "Sebagian" 0,003 yd dan bisa melahirkan SPK remah). Rencana kini memeriksa dengan rantai maju yang sama dan menambah
+    0,01 sampai tercapai → 85,14 kg → ≥ 472 yd."""
+    await _spk_dari_rencana_capai_target(klien, kepala_admin, rantai, 472, 85.14)
+
+
+async def _spk_dari_rencana_capai_target(klien, kepala_admin, rantai, target, bahan):
+    """Estimasi akhir SPK yang dibuat dari payload rencana ≥ target (Review Focus T4)."""
     d = rantai
-    pl = (await _rencana(klien, kepala_admin, d["v"], 5000))["payload"]
+    pl = (await _rencana(klien, kepala_admin, d["v"], target))["payload"]
+    assert pl["material_qty"] == bahan, pl["material_qty"]
     o = await buat_spk(klien, kepala_admin, d, material=pl["material_product_id"], qty=pl["material_qty"],
                        steps=pl["steps"])
     akhir = float(o["forecast"]["expected_finished_qty"])
-    assert 5000 <= akhir <= 5000.2, akhir
+    assert target <= akhir <= target + 0.2, akhir
 
 
 async def test_MK0_T4_U3_gsm_kosong_ditandai_bukan_satu_banding_satu(klien, kepala_admin, db, rantai):

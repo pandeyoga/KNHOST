@@ -63,14 +63,16 @@ async def test_MPT2_U1_rencana_dari_rute(klien, kepala_admin, dunia):
     (langkah > kontrak > resep > kebijakan); yield resep TIDAK dipakai mesin maju (PS-03 — yield hanya override sadar).
     Greige, PFP, dan jadi sama-sama GSM 120 × 1,5 m, yard: langkah 2 printing (kontrak tanpa susut, kebijakan 0 %) →
     faktor 1 → PFP 95 yd; langkah 1 PFP (resep susut 0 %) → faktor 1 → greige 95 yd. Dulu 100 (95 ÷ yield resep 0,95),
-    padahal SPK 100 yd greige yang dibuat dari rencana itu memperkirakan 100 yd jadi, bukan 95."""
+    padahal SPK 100 yd greige yang dibuat dari rencana itu memperkirakan 100 yd jadi, bukan 95.
+    Tinjauan putaran 1 (estimasi SPK harus ≥ target): mesin maju membulatkan berat 3 desimal — 95 yd × 0,164592 kg/yd =
+    15,636 kg ÷ 0,164592 = 94,999 yd (< 95) → rencana menambah 0,01 → 95,01 yd → 15,638 kg → 95,011 yd ≥ 95."""
     r = await klien.get("/api/makloon-orders/plan-from-route", headers=kepala_admin,
                         params={"product_id": dunia["v"], "qty": 95})
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["ready"] is True
     pl = j["payload"]
-    assert pl["material_product_id"] == dunia["g"] and pl["material_qty"] == 95
+    assert pl["material_product_id"] == dunia["g"] and pl["material_qty"] == 95.01
     assert [(s["stage_code"], s["makloon_id"], s["output_product_id"]) for s in pl["steps"]] == [
         ("pfp", dunia["a"], dunia["p"]), ("printing", dunia["b"], dunia["v"])]
     assert pl["steps"][0]["recipe_id"] == dunia["rc"] and pl["steps"][1]["contract_id"] == dunia["k"]
@@ -123,4 +125,4 @@ async def test_MPT2_U5_prefill_pr_membaca_rute(db, dunia):
     out = await src.makloon_prefill(pr, 1)
     assert out["ready"] is True and out["source"] == "rute"
     assert [s["stage_code"] for s in out["payload"]["steps"]] == ["pfp", "printing"]
-    assert out["payload"]["material_qty"] == 95   # = U1 (rumus maju GSM; yield resep tidak dipakai)
+    assert out["payload"]["material_qty"] == 95.01   # = U1 (rumus maju GSM, estimasi SPK ≥ target)
