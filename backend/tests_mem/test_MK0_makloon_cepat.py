@@ -374,6 +374,31 @@ def test_MK0_T2_U4_semua_jalur_penyelesaian_memakai_estimasi_beruntun():
     assert "_refresh_forecast(" in inspect.getsource(mos._recompute_status_and_costing)
 
 
+async def test_MK0_T2_U5_skrip_lapor_estimasi_spk_berjalan_basi(klien, kepala_admin, db, rantai):
+    """Data lama: SPK yang langkah 1-nya diterima dengan KODE LAMA (hanya langkah 2 dihitung ulang) → langkah 3 dan
+    forecast tetap 5.544,474. Skrip lapor menghitung ulang di salinan: 5.100,916 (= T2-U1), langkah berubah [3].
+    SPK yang baru dikirim tanpa selisih tidak dilaporkan. Skrip hanya membaca (SPK tersimpan tidak berubah)."""
+    d = rantai
+    basi = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=1000, steps=tiga_langkah(d))
+    await kirim(klien, kepala_admin, d, basi["id"], 1)
+    segar = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=1000, steps=tiga_langkah(d))
+    await kirim(klien, kepala_admin, d, segar["id"], 1)
+    await db.makloon_orders.update_one({"id": basi["id"]}, {"$set": {   # fixture: hasil penerimaan kode lama
+        "status": "partially_received", "steps.0.status": "received", "steps.0.actual_output_qty": 5421.89,
+        "steps.1.input_qty": 5421.89, "steps.1.expected_output_qty": 5313.454}})
+    sebelum = await db.makloon_orders.find_one({"id": basi["id"]}, {"_id": 0})
+    spec = importlib.util.spec_from_file_location("cek_mk0_estimasi",
+                                                  ROOT / "scripts" / "cek_data_2026_11_29_mk0_estimasi_spk_berjalan.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    hasil = {h["mko_id"]: h for h in await mod.cari(db)}
+    assert segar["id"] not in hasil
+    h = hasil[basi["id"]]
+    assert dekat(h["estimasi_akhir_lama"], 5544.474) and dekat(h["estimasi_akhir_baru"], 5100.916)
+    assert [x["seq"] for x in h["langkah"]] == [3] and h["dari_langkah"] == 1
+    assert await db.makloon_orders.find_one({"id": basi["id"]}, {"_id": 0}) == sebelum
+
+
 # ═══ Task 3 — N10-02 SPK "Sebagian" di barang akan datang + ETA ═════════════════════════════════════════════════════
 
 def _tambah_hari(tgl: str, n: int) -> str:
