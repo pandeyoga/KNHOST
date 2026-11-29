@@ -142,6 +142,9 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
   const [routeNote, setRouteNote] = useState("");
   // G1-D MK-0 (N12-02) — peringatan rencana (GSM/lebar kosong → qty bahan tidak dihitung, bukan 1:1) tampil terpisah.
   const [routeWarns, setRouteWarns] = useState([]);
+  useEffect(() => {   // prefill baris PR dari rute: qty bahan tak terhitung → peringatan yang sama
+    if (prefill?.qty_ready === false) setRouteWarns([...(prefill.explain || []).slice(-1), ...(prefill.warnings || [])]);
+  }, [prefillKey]); // eslint-disable-line
   const fillFromRoute = async () => {
     setErr(""); setRouteNote(""); setRouteWarns([]);
     if (!routeTarget.product_id || !(parseFloat(routeTarget.qty) > 0)) { setErr("Pilih barang hasil dan isi jumlahnya dulu."); return; }
@@ -415,12 +418,12 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
               <button type="button" className="primary-button" data-testid="wizard-route-apply" onClick={fillFromRoute}>Isi dari rute utama</button>
             </div>
             {routeNote && <p className="mt-2 text-fs-12 text-kn-success-text" data-testid="wizard-route-note">{routeNote}</p>}
-            {routeWarns.length > 0 && (
-              <ul className="mt-1 list-disc pl-4 text-fs-12 text-kn-warning-text" data-testid="wizard-route-warn">
-                {routeWarns.map((w) => <li key={w}>{w}</li>)}
-              </ul>
-            )}
           </div>
+        )}
+        {stage === 1 && routeWarns.length > 0 && (
+          <ul className="list-disc pl-4 text-fs-12 text-kn-warning-text" data-testid="wizard-route-warn">
+            {routeWarns.map((w) => <li key={w}>{w}</li>)}
+          </ul>
         )}
         {stage === 1 && (
           <div className="grid gap-3 md:grid-cols-2">

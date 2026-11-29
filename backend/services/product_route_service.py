@@ -468,8 +468,8 @@ def _peringatan(n: int, st: Dict[str, Any], fx: Dict[str, Any]) -> List[str]:
     lbl = f"Langkah {n} ({fx['stage'].get('label') or st.get('stage_code') or st.get('process_type') or '-'})"
     out = [f"{lbl}: {w}" for w in est.get("warnings") or []]
     if est["method"] == "unknown":
-        kosong = [p for p, k in ((fx["in_prod"], est.get("kg_per_input_unit")), (fx["out_prod"], est.get("kg_per_output_unit")))
-                  if (p.get("base_unit") or "").lower() != "kg" and not k]
+        pasangan = ((fx["in_prod"], est.get("kg_per_input_unit")), (fx["out_prod"], est.get("kg_per_output_unit")))
+        kosong = [p for p, k in pasangan if (p.get("base_unit") or "").lower() != "kg" and not k]
         out.append(f"{lbl}: {est.get('input_unit')} → {est.get('output_unit')} butuh gramasi & lebar "
                    f"{', '.join(dict.fromkeys(_sku(p) for p in kosong)) or 'produk'} — qty bahan TIDAK dihitung "
                    "(bukan 1:1). Lengkapi di Master Produk atau isi qty bahan sendiri.")

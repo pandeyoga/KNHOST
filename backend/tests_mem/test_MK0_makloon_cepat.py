@@ -494,14 +494,27 @@ async def test_MK0_T4_U3_gsm_kosong_ditandai_bukan_satu_banding_satu(klien, kepa
     juga diberi peringatan. Rute & langkah tetap terisi (mitra, kontrak)."""
     d = rantai
     t = d["t"]
-    tpl2, v2 = f"tpl2_mk0_{t}", f"v2_mk0_{t}"
-    await db.product_templates.insert_one({"id": tpl2, "name": f"Artikel MK0 tanpa GSM {t}", "stage": "finished",
-                                           "status": "active", "created_at": now_iso()})
-    await db.products.insert_one({"id": v2, "sku": f"MK0-V2-{t}", "name": "MK0 jadi v2", "stage": "finished",
+    v2 = await _artikel_rute_tanpa_gsm(db, klien, kepala_admin, d, "u3")
+    j = await _rencana(klien, kepala_admin, v2, 5000)
+    assert j["ready"] is True and j["qty_ready"] is False
+    assert j["payload"]["material_qty"] is None
+    assert [s["estimate_method"] for s in j["payload"]["steps"]] == ["unknown", "same_unit", "gsm"]
+    assert [s["makloon_id"] for s in j["payload"]["steps"]] == [d["mA"], d["mB"], d["mC"]]
+    pesan = " ".join(j["warnings"])
+    assert f"MK0-G0-{t}" in pesan and "gramasi" in pesan and "Langkah 1" in pesan and "Langkah 2" in pesan, pesan
+
+
+async def _artikel_rute_tanpa_gsm(db, klien, h, d, akhiran: str) -> str:
+    """Artikel jadi baru (GSM lengkap) dengan rute benang → greige G0 (tanpa gramasi/lebar) → PFD → jadi."""
+    t = d["t"]
+    tpl2, v2 = f"tpl2{akhiran}_mk0_{t}", f"v2{akhiran}_mk0_{t}"
+    await db.product_templates.insert_one({"id": tpl2, "name": f"Artikel MK0 tanpa GSM {akhiran} {t}",
+                                           "stage": "finished", "status": "active", "created_at": now_iso()})
+    await db.products.insert_one({"id": v2, "sku": f"MK0-V2{akhiran}-{t}", "name": "MK0 jadi v2", "stage": "finished",
                                   "fabric_type": "woven", "gramasi": 120, "lebar": 1.5, "template_id": tpl2,
                                   "base_unit": "yard", "status": "active", "lifecycle": "produksi",
                                   "created_at": now_iso()})
-    r = await klien.post(f"/api/product-templates/{tpl2}/routes", headers=kepala_admin, json={
+    r = await klien.post(f"/api/product-templates/{tpl2}/routes", headers=h, json={
         "name": "Benang sampai jadi (greige tanpa GSM)", "steps": [
             {"kind": "makloon", "stage_code": "tenun", "input_product_id": d["y"], "output_product_id": d["g0"],
              "partner_id": d["mA"], "contract_id": d["kA"]},
@@ -510,10 +523,28 @@ async def test_MK0_T4_U3_gsm_kosong_ditandai_bukan_satu_banding_satu(klien, kepa
             {"kind": "makloon", "stage_code": "celup", "input_product_id": d["p"], "partner_id": d["mC"],
              "contract_id": d["kC"]}]})
     assert r.status_code == 200, r.text
-    j = await _rencana(klien, kepala_admin, v2, 5000)
-    assert j["ready"] is True and j["qty_ready"] is False
-    assert j["payload"]["material_qty"] is None
-    assert [s["estimate_method"] for s in j["payload"]["steps"]] == ["unknown", "same_unit", "gsm"]
-    assert [s["makloon_id"] for s in j["payload"]["steps"]] == [d["mA"], d["mB"], d["mC"]]
-    pesan = " ".join(j["warnings"])
-    assert f"MK0-G0-{t}" in pesan and "gramasi" in pesan and "Langkah 1" in pesan and "Langkah 2" in pesan, pesan
+    return v2
+
+
+async def test_MK0_T4_U4_realisasi_pr_tanpa_gsm_ditolak_jelas(klien, kepala_admin, db, rantai):
+    """Peta dampak: realisasi otomatis PR → SPK (dipakai Pesanan Khusus) memakai rencana rute. Rencana tanpa qty bahan
+    → `SourcingError` yang menyebut gramasi/lebar dan SKU greige (dulu SPK lahir dengan qty bahan 1:1 tanpa konversi);
+    tidak ada SPK lahir. Rencana dengan GSM lengkap tetap memberi payload ber-qty (prefill PR)."""
+    from services import pr_sourcing_service as src
+    d = rantai
+    v2 = await _artikel_rute_tanpa_gsm(db, klien, kepala_admin, d, "u4")
+    pr = uid("pr")
+    await db.purchase_requisitions.insert_one({"id": pr, "number": f"KSC/PR-MK0-{d['t']}", "entity_id": KSC,
+                                               "warehouse_id": d["wh"], "status": "approved",
+                                               "items": [{"line_no": 1, "product_id": v2, "quantity": 5000,
+                                                          "unit": "yard", "fulfillment_mode": "makloon"},
+                                                         {"line_no": 2, "product_id": d["v"], "quantity": 5000,
+                                                          "unit": "yard", "fulfillment_mode": "makloon"}],
+                                               "created_at": now_iso()})
+    sebelum = await db.makloon_orders.count_documents({})
+    with pytest.raises(src.SourcingError) as e:
+        await src.realize_to_makloon(pr, 1, {}, {"name": "Uji MK-0", "id": "usr_uji"})
+    assert "gramasi" in str(e.value) and f"MK0-G0-{d['t']}" in str(e.value)
+    assert await db.makloon_orders.count_documents({}) == sebelum
+    pre = await src.makloon_prefill(pr, 2)
+    assert pre["ready"] is True and pre["qty_ready"] is True and pre["payload"]["material_qty"] == 901.80
