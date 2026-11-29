@@ -52,6 +52,10 @@ export function homeChoicesOf(role, roles) {
 export function homeAllowed(choice, perms, category) {
   if (!choice) return false;
   if (choice.needs_category && !category) return false;
+  // G2-C2 — `requires_any` (server `role_registry.HOME_CHOICES`): salah satu pasangan cukup (pintu meja).
+  if (Array.isArray(choice.requires_any) && choice.requires_any.length) {
+    return choice.requires_any.some(([r, a]) => ((perms || {})[r] || []).includes(a) || ((perms || {})[r] || []).includes("*"));
+  }
   if (!choice.requires) return true;
   const [res, act] = choice.requires;
   const acts = (perms || {})[res] || [];

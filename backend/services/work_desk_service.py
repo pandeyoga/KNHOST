@@ -529,9 +529,14 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # yang sudah dikirim/diambil tetapi belum dibayar dulu tidak terlihat Finance sama sekali.
     from services.customer_service import NON_AR_METHODS, order_payment_method, _order_grand_total, _order_paid
     _seen = {r["order_id"] for r in tagih}
+    # G2-C2 — pintu meja kini salah satu izin antrean (M43 b): pemegang izin kwitansi bercakupan "milik sendiri"
+    # (mis. Sales) ikut membuka meja ini. Baris tunai & CBD (di bawah) membaca `sales_orders` langsung, jadi ikut cakupan
+    # pemilik yang sama dengan daftar pesanan (`sales_ownership.apply_scope`; cakupan "semua" tidak berubah).
+    from services import sales_ownership as _own
     async for o in db.sales_orders.find(
-            {**_ent_q(scope), "status": {"$in": ["shipped", "partially_shipped", "dispatched", "delivered", "done"]},
-             "payment_status": {"$ne": "paid"}, "order_type": {"$ne": "sample"}},
+            _own.apply_scope({**_ent_q(scope), "status": {"$in": ["shipped", "partially_shipped", "dispatched",
+                                                                  "delivered", "done"]},
+                              "payment_status": {"$ne": "paid"}, "order_type": {"$ne": "sample"}}, actor),
             {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1, "grand_total": 1, "total_amount": 1,
              "extra_billing_lines": 1,   # PK-32 — nilai tagihan
              "payments": 1, "paid_total": 1, "payment_term_code": 1, "payment_profile_method": 1, "created_at": 1, "entity_id": 1}):
@@ -565,9 +570,10 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     from services import dispatch_payment_gate as _gate
     from core_utils import rupiah   # (impor lokal: nama ini juga diimpor lokal di bawah — hindari UnboundLocalError)
     cand = await db.sales_orders.find(
-        {**_ent_q(scope), "status": {"$in": ["reserved", "waiting_approval", "approved", "confirmed", "partially_picked",
-                                             "picked", "packing", "packed", "partially_shipped"]},
-         "order_type": {"$ne": "sample"}},
+        _own.apply_scope({**_ent_q(scope), "status": {"$in": ["reserved", "waiting_approval", "approved", "confirmed",
+                                                              "partially_picked", "picked", "packing", "packed",
+                                                              "partially_shipped"]},
+                          "order_type": {"$ne": "sample"}}, actor),
         {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1, "created_at": 1, "entity_id": 1}).to_list(1000)
     holds = await _gate.holds_for_orders(o["id"] for o in cand)
     # LB-T6 — pesanan yang sudah punya laporan bayar menunggu/memproses tampil di `lapor_bayar` (satu pintu keputusan),

@@ -399,6 +399,13 @@ export function setAccessContext(user) {
   ACCESS.role = user?.role || "";
   ACCESS.perms = user?.role && user.role !== "admin" && user.permissions ? user.permissions : null;
 }
+/** G2-C2 — syarat aksi satu menu/tab dari server (`view_actions`, mis. pintu meja: salah satu izin antreannya), atau
+ *  `null` bila konteks akses belum dimuat / menu itu tidak bersyarat aksi. Pembaca: layar meja yang menentukan apakah
+ *  antreannya dimuat (pintu yang SAMA dengan router & menu). */
+export function viewActionNeed(id) {
+  const need = (ACCESS.viewAct || {})[id];
+  return Array.isArray(need) && need.length > 0 ? need : null;
+}
 export function setPreviewAccess(perms, hidden, viewRes) {
   ACCESS.preview = perms ? { role: "__preview", perms, hidden: new Set(hidden || []), viewRes: viewRes || {},
     viewAct: ACCESS.viewAct } : null;

@@ -16,11 +16,12 @@ from pydantic import BaseModel
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from core_utils import safe_doc
-from dependencies import require_permission, permission_matrix, audit
+from dependencies import require_any_permission, require_permission, permission_matrix, audit
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
 from services import fulfillment_decision_service as fds
 from services import so_verify_service as verify_svc
 from services import work_desk_service as desks
+from services import desk_queue_access as _dqa   # G2-C2 — pintu meja = salah satu izin antreannya (M43 b)
 
 router = APIRouter(prefix="/api")
 
@@ -101,8 +102,11 @@ async def _assert_may_choose_source(actor: Dict[str, Any]) -> None:
 # ═══════════════════════════════════════════════════════════════════════════
 @router.get("/sales-admin/desk")
 async def sales_admin_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
-    """8 antrean kerja Admin Sales + jumlah, nilai, dan umur tertua per antrean."""
-    actor = await require_permission(request, "order", "confirm")
+    """8 antrean kerja Admin Sales + jumlah, nilai, dan umur tertua per antrean.
+
+    G2-C2 — pintu = salah satu izin pekerjaan antreannya (`desk_queue_access.pintu("sales_admin")` = `order.confirm`:
+    setiap antrean meja ini mensyaratkannya); antrean disaring per izin di server."""
+    actor = await require_any_permission(request, _dqa.pintu("sales_admin"))
     _, scope, ids = await _scope(request, entity_id or None)
     return await desks.sales_admin_desk(actor, scope, ids, await _perms(actor))
 
@@ -247,10 +251,11 @@ async def finance_desk(request: Request, entity_id: str = Query("")) -> Dict[str
     E8.10b#2 menaruh uang masuk & pajak keluaran di peran `finance`. Yang membedakan
     meja ini adalah wewenang MENCATAT.
     """
-    # Meja Finance = pemutus selisih bayar. Dulu berpagar `ar_receipt.create`; sejak Sesi 16
-    # sales lapangan juga punya izin itu (kwitansi dari HP) sehingga sales bisa membuka meja
-    # finance — pagar dipindah ke `payment_variance.decide` (finance/manager/admin saja).
-    actor = await require_permission(request, "payment_variance", "decide")
+    # G2-C2 (12-IZ-01, keputusan pemilik M43 b) — pintu = SALAH SATU izin antrean meja ini (kwitansi, pajak, denda, kas,
+    # …; `desk_queue_access.pintu("finance")`), bukan satu izin memutus selisih (Sesi 16). Antrean disaring per izin di
+    # server, jadi pemegang izin kwitansi saja (mis. Sales) hanya menerima antrean kwitansinya — baris tunai & CBD
+    # mengikuti cakupan pemilik (`work_desk_service.finance_desk`).
+    actor = await require_any_permission(request, _dqa.pintu("finance"))
     _, scope, ids = await _scope(request, entity_id or None)
     return await desks.finance_desk(actor, scope, ids, await _perms(actor))
 
