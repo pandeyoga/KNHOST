@@ -869,7 +869,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `frontend/src/features/finance/TaxInvoices.jsx` | 594 | 500 |
 | `frontend/src/features/incentive/IncentiveSetupView.jsx` | 582 | 500 |
 | `frontend/src/features/pos/CheckoutDrawer.jsx` | 577 | 500 |
-| `frontend/src/features/finance/TaxCenterView.jsx` | 572 | 500 |
+| `frontend/src/features/finance/TaxCenterView.jsx` | 595 | 500 |
 | `frontend/src/features/internal_requests/InternalRequestsView.jsx` | 561 | 500 |
 | `frontend/src/features/settings/entities/EntityDetailDrawer.jsx` | 537 | 500 |
 | `frontend/src/features/finance/payments/ReceivePaymentModal.jsx` | 532 | 500 |

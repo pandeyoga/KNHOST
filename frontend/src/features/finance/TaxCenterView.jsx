@@ -15,14 +15,19 @@
  * PK-40 (SL-13, FY-16): lencana masa "Sudah/Belum dilaporkan" + tombol Tandai Sudah Dilaporkan / Buka Masa Pajak
  * (`GET/POST /api/tax/periods…`, izin `accounting.manage`, satu PT); kartu PPN menampilkan angka buku besar + selisih;
  * baris PPh 21 = dasar bruto kena pajak + beda dengan buku besar.
+ * G1-B (TAX-S, 14-RB-04): tab ketiga "Setor pajak" (`features/finance/tax/TaxRemittancePanel.jsx`, izin
+ * `tax_remittance.view`) memakai masa yang sama dengan pemilih masa di kepala. Tab tampil menurut izinnya; tanpa
+ * `accounting.view` rekap `/tax/summary` tidak dibaca dan pilihan masa = 13 bulan terakhir.
  */
 import { apiErrorText } from "../../utils/apiError";
 import MoneyInput from "../../components/MoneyInput";
 import { useCallback, useEffect, useState } from "react";
 import {
   Receipt, ShieldCheck, Wallet, TrendingUp, TrendingDown, RefreshCw, Plus,
-  Trash2, Settings, Building2, AlertTriangle, Landmark, ScrollText, Info, FileText, CheckCircle2, Clock,
+  Trash2, Settings, Building2, AlertTriangle, Landmark, ScrollText, Info, FileText, CheckCircle2, Clock, HandCoins,
 } from "lucide-react";
+import TaxRemittancePanel from "./tax/TaxRemittancePanel";
+import { recentMonths } from "../hr/payrollUtils";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import axios, { API } from "../../services/apiClient";
@@ -54,17 +59,25 @@ function fullPeriod(p) {
   return `${BULAN[(parseInt(p.slice(5), 10) || 1) - 1]} ${p.slice(0, 4)}`;
 }
 
+// G1-B (TAX-S) — tab ketiga "Setor pajak" (dokumen setor PPN/PPh 23/PPh 4(2); izin `tax_remittance.view`). Tab PPN & PPh
+// membaca rekap `/tax/summary` (izin `accounting.view`); tab tampil menurut izinnya masing-masing.
 const TABS = [
-  { key: "ppn", label: "PPN (SPT Masa)", icon: Receipt },
-  { key: "pph", label: "PPh", icon: ScrollText },
+  { key: "ppn", label: "PPN (SPT Masa)", icon: Receipt, izin: ["accounting", "view"] },
+  { key: "pph", label: "PPh", icon: ScrollText, izin: ["accounting", "view"] },
+  { key: "setor", label: "Setor pajak", icon: HandCoins, izin: ["tax_remittance", "view"] },
 ];
 
 export default function TaxCenterView({ currentUser, selectedEntity }) {
+  // G1-B — tab menurut izin; pemegang izin setor pajak saja (tanpa `accounting.view`) langsung ke tab Setor pajak.
+  // Tanpa izin keduanya: tab PPN & PPh seperti sebelum unit ini (server yang menolak, pesannya tampil).
+  const berizin = TABS.filter((t) => can(currentUser?.permissions, t.izin[0], t.izin[1]));
+  const tabs = berizin.length ? berizin : TABS.filter((t) => t.izin[0] === "accounting");
+  const canSummary = tabs.some((t) => t.izin[0] === "accounting");
   const preset = useViewPreset("cs-pajak", (p) => {
-    if (TABS.some((t) => t.key === p.tab)) setTab(p.tab);
+    if (tabs.some((t) => t.key === p.tab)) setTab(p.tab);
     if (p.period) setPeriod(p.period);
   });
-  const [tab, setTab] = useState(() => (TABS.some((t) => t.key === preset?.tab) ? preset.tab : "ppn"));
+  const [tab, setTab] = useState(() => (tabs.some((t) => t.key === preset?.tab) ? preset.tab : (tabs[0]?.key || "ppn")));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -79,6 +92,11 @@ export default function TaxCenterView({ currentUser, selectedEntity }) {
   const entSpecific = selectedEntity && selectedEntity !== "all";
 
   const load = useCallback(async (p) => {
+    if (!canSummary) {   // G1-B — tanpa `accounting.view` rekap tidak dibaca; masa bawaan = bulan lalu (masa setor)
+      if (!p) setPeriod(recentMonths(2)[1]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     const ent = entSpecific ? selectedEntity : "all";
     try {
@@ -91,16 +109,17 @@ export default function TaxCenterView({ currentUser, selectedEntity }) {
     } finally {
       setLoading(false);
     }
-  }, [selectedEntity, entSpecific]);
+  }, [selectedEntity, entSpecific, canSummary]);
 
   useEffect(() => { load(period); }, [period, selectedEntity]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadMasa = useCallback(async () => {
+    if (!canSummary) { setMasa([]); return; }
     try {
       const r = await axios.get(`${API}/tax/periods`, { params: { entity_id: entSpecific ? selectedEntity : "all" } });
       setMasa(Array.isArray(r.data) ? r.data : []);
     } catch { setMasa([]); }
-  }, [selectedEntity, entSpecific]);
+  }, [selectedEntity, entSpecific, canSummary]);
   useEffect(() => { loadMasa(); }, [loadMasa]);
 
   const ent = data?.entity || {};
@@ -108,7 +127,8 @@ export default function TaxCenterView({ currentUser, selectedEntity }) {
   const isPkp = !!cfg.is_pkp;
   const ppn = data?.ppn || {};
   const pph = data?.pph || {};
-  const periodOpts = (data?.periods || []).map((p) => ({ value: p, label: fmtPeriod(p) }));
+  // G1-B — tanpa rekap (hanya izin setor pajak) pilihan masa = 13 bulan terakhir.
+  const periodOpts = (canSummary ? (data?.periods || []) : recentMonths(13)).map((p) => ({ value: p, label: fmtPeriod(p) }));
   // Masa dari tautan yang belum ada di daftar server tetap bisa dipilih (tidak tampil kosong).
   if (period && !periodOpts.some((o) => o.value === period)) periodOpts.unshift({ value: period, label: fmtPeriod(period) });
   const lockInfo = masa.find((m) => m.period === period) || null;
@@ -182,7 +202,7 @@ export default function TaxCenterView({ currentUser, selectedEntity }) {
         <div className="section-body py-0">
           {/* Tabs — Audit UI 24 Okt (068): tab standar biru (dulu garis bawah ungu buatan sendiri). */}
           <div className="tab-bar !mb-0">
-            {TABS.map((t) => {
+            {tabs.map((t) => {
               const Icon = t.icon;
               const active = tab === t.key;
               return (
@@ -211,6 +231,7 @@ export default function TaxCenterView({ currentUser, selectedEntity }) {
               onRecord={(item) => setRecordFor(item)} onReload={() => load(period)}
               entityId={selectedEntity} period={period} />
           )}
+          {tab === "setor" && <TaxRemittancePanel period={period} />}
           {canManage && (
             <div className="mt-3"><ConfigRedirectCard
               title="Konfigurasi Pajak"
@@ -223,6 +244,8 @@ export default function TaxCenterView({ currentUser, selectedEntity }) {
                 { key: "tax.dpp_nilai_lain", label: "DPP Nilai Lain 11/12" },
                 { key: "tax.efaktur_enabled", label: "Terbitkan e-Faktur" },
                 { key: "tax.pph_items", label: "Daftar butir PPh" },
+                { key: "tax.setor_pajak_jenis", label: "Jenis setor pajak" },
+                { key: "tax.setor_pajak_kata_kas_manual", label: "Kata setor pajak yang ditolak di kas manual" },
               ]}
             /></div>
           )}
