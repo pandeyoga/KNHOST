@@ -186,6 +186,8 @@ async def list_documents(doc_type: str, request: Request,
     coll = reg["collection"]
     query = resolve_list_scope(coll, {}, ctx, entity_id)
     rows = await db[coll].find(query, {"_id": 0}).sort("created_at", -1).to_list(int(limit))
+    if reg.get("list_rows"):   # G1-E — jenis yang satu barisnya gabungan dokumen (Surat Jalan per nomor SJ)
+        rows = await reg["list_rows"](rows, db)
     ids = [r.get("id") for r in rows if r.get("id")]
 
     sig_rows = await db.document_signatures.find(

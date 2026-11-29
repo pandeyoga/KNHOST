@@ -970,6 +970,113 @@ async def resolve_delivery_note(doc, db):
     }
 
 
+# ── G1-E (SJ-1) — Surat Jalan per MUATAN + lampiran Daftar Kemasan ───────────────────────────────────────────────
+# Keputusan pemilik §O13: satu SJ = satu SO × satu gudang × satu truk (T1/T2); nomor mandiri + "Pengiriman ke-n · SO"
+# (T3); packing list = lampiran SJ "Lampiran x/y" berkolom no roll, lot, warna, grade & berat bila datanya ada (T4).
+# Sumber = dokumen `shipments` bernomor sama (`shipment_load_service`); `source_id` = kepala nomor itu. SJ tidak
+# memuat harga. Jumlah baris per lembar lampiran adalah TATA LETAK cetak (A4 tegak, huruf tabel 9 pt — setara ukuran
+# huruf templat), bukan aturan bisnis (`02_STANDAR.md` §2).
+LAMPIRAN_BARIS = 40
+
+
+def _carrier_text(lg) -> str:
+    if not lg:
+        return "-"
+    return " · ".join(x for x in (lg.get("number"), lg.get("carrier")) if x) or "-"
+
+
+async def resolve_shipment(doc, db):
+    from services import shipment_load_service as sls
+    docs = await sls.siblings(doc)
+    head = docs[0]
+    so = await db.sales_orders.find_one({"id": head.get("order_id")}, {
+        "_id": 0, "number": 1, "customer_name": 1, "customer_phone": 1, "shipping_address": 1}) or {}
+    so_no = so.get("number") or head.get("order_number") or "-"
+    seq = await sls.seq_of(head)
+    load = sls.summarize(docs, seq=seq)
+    lg = (await sls.lg_info([head.get("logistics_id")])).get(head.get("logistics_id")) if head.get("logistics_id") else None
+    rolls = await sls.roll_rows(docs)
+    pids = [p["product_id"] for p in load["products"] if p.get("product_id")]
+    colors = {p["id"]: p.get("color") or "" for p in await db.products.find(
+        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "color": 1}).to_list(len(pids) + 1)} if pids else {}
+    items = [{"no": i, "nama": p["product_name"], "warna": colors.get(p["product_id"]) or "-", "kode": p["sku"] or "-",
+              "rolls": _rolls_cell(p["rolls"]), "jumlah": f"{fmt_num(p['qty'])} {p['unit']}".strip()}
+             for i, p in enumerate(load["products"], 1)]
+    number = load["shipment_no"] or head["id"]
+    has_grade = any(r["grade"] for r in rolls)
+    has_kg = any(r["weight_kg"] for r in rolls)
+    cols = ([_col("no", "No", "num"), _col("roll", "No. Roll", "ctr"), _col("kode", "Kode Brg"), _col("nama", "Nama Kain"),
+             _col("warna", "Warna"), _col("lot", "Lot", "ctr")]
+            + ([_col("grade", "Grade", "ctr")] if has_grade else [])
+            + [_col("panjang", "Panjang", "num")] + ([_col("kg", "Berat (kg)", "num")] if has_kg else []))
+    rows = [{"no": i, "roll": r["roll_no"], "kode": r["sku"] or "-", "nama": r["product_name"],
+             "warna": r["color"] or "-", "lot": r["lot"] or "-", "grade": r["grade"] or "-",
+             "panjang": f"{fmt_num(r['length'])} {r['unit']}".strip(),
+             "kg": fmt_num(r["weight_kg"]) if r["weight_kg"] else "-"} for i, r in enumerate(rolls, 1)]
+    pages = max(1, -(-len(rows) // LAMPIRAN_BARIS)) if rows else 0
+    appendix = []
+    for p in range(pages):
+        part = rows[p * LAMPIRAN_BARIS:(p + 1) * LAMPIRAN_BARIS]
+        appendix.append({
+            "title": f"Lampiran {p + 1}/{pages} · Daftar Kemasan {number}",
+            "subtitle": (f"Roll {part[0]['no']}–{part[-1]['no']} dari {len(rows)} · {so_no} · Pengiriman ke-{seq}"),
+            "columns": cols, "items": part})
+    rname, rphone = _ship_recipient(so.get("shipping_address"))
+    return {
+        "title": "Surat Jalan", "number": number,
+        "date": fmt_date(head.get("dispatched_at") or head.get("created_at")),
+        # Status tidak dicetak: isi yang ditandatangani tidak boleh berubah hanya karena barang sudah diterima.
+        "status": None,
+        "party_to": {"title": "Kepada Yth", "name": rname or so.get("customer_name"),
+                     "address": fmt_address(so.get("shipping_address")),
+                     "phone": rphone or so.get("customer_phone", "")},
+        "meta": [{"label": "No. Pesanan Penjualan", "value": so_no},
+                 {"label": "Pengiriman", "value": f"Pengiriman ke-{seq} · {so_no}"},
+                 {"label": "Gudang Asal", "value": load["warehouse_name"] or "-"},
+                 {"label": "Kendaraan / Pengangkut", "value": _carrier_text(lg)},
+                 {"label": "Lampiran", "value": (f"{pages} lembar daftar kemasan · {len(rows)} roll" if pages
+                                                 else "-")},
+                 {"label": "Dicetak", "value": fmt_now(seconds=True)}],
+        "columns": [_col("no", "No", "num"), _col("nama", "Nama Kain"), _col("warna", "Warna"), _col("kode", "Kode Brg"),
+                    _col_rolls(), _col("jumlah", "Jumlah", "num")],
+        "items": items,
+        "totals": [{"label": "Total Roll", "value": _sum_rolls([p["rolls"] for p in load["products"]])},
+                   {"label": "Total Kuantitas", "value": load["qty_text"], "strong": True}],
+        "notes": _KETENTUAN_SJ,
+        "signatures": [{"label": "Dikirim Oleh", "role": "Gudang", "name": head.get("created_by") or ""},
+                       {"label": "Pengemudi / Ekspedisi", "role": "Sopir",
+                        "name": ((lg or {}).get("driver_name") or (lg or {}).get("courier_name") or "")},
+                       {"label": "Diterima Oleh", "role": "Pelanggan", "name": ""}],
+        "appendix": appendix,
+        "_amount": 0,
+    }
+
+
+async def _shipment_list_rows(rows, db):
+    """Pusat Dokumen — dokumen `shipments` per barang → satu baris per nomor SJ (kepala sesungguhnya, bukan kepala di
+    halaman ini saja)."""
+    from services import shipment_load_service as sls
+    groups = sls.group_rows(rows)
+    ors = [{"shipment_no": g["shipment_no"], **({"entity_id": g["entity_id"]} if g.get("entity_id")
+                                                 else {"order_id": g.get("order_id")})}
+           for g in groups if g.get("shipment_no")]
+    heads = {}
+    if ors:
+        for d in sls.group_docs(await db.shipments.find({"$or": ors}, {
+                "_id": 0, "id": 1, "entity_id": 1, "shipment_no": 1, "created_at": 1}).to_list(5000)):
+            h = sls.head_of(d)
+            heads[sls.load_key(h)] = h["id"]
+    names = {o["id"]: o.get("customer_name", "") for o in await db.sales_orders.find(
+        {"id": {"$in": list({g.get("order_id") for g in groups if g.get("order_id")})}},
+        {"_id": 0, "id": 1, "customer_name": 1}).to_list(len(groups) + 1)}
+    out = []
+    for g in groups:
+        hid = heads.get(sls.load_key(g), g["id"])
+        out.append({**g, "id": hid, "number": g["shipment_no"] or g["id"],
+                    "customer_name": names.get(g.get("order_id"), ""), "status": g["stage_label"]})
+    return out
+
+
 # ── MP-T5a (K-75) — Surat Jalan Kirim Bahan Makloon: satu per pengiriman langkah, memuat daftar roll ─────────
 async def resolve_makloon_sj(doc, db):
     from services.makloon_order_service import purpose_text
@@ -1480,6 +1587,10 @@ DOC_REGISTRY = {
     "picking_list":    {"label": "Surat Pengambilan Barang", "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_picking_list},
     "packing_list":    {"label": "Daftar Kemasan",       "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_packing_list},
     "delivery_note":   {"label": "Surat Jalan Pengiriman","collection": "sales_orders",  "module": "wms",            "esignable": True,  "resolver": resolve_delivery_note},
+    # G1-E (SJ-1) — Surat Jalan per muatan (gabungan dokumen bernomor sama; `source_id` = kepala nomor itu). Kunci =
+    # jenis jejak kanonik `shipment`, sehingga Jejak Dokumen bisa mencetaknya. `list_rows` = satu baris per nomor.
+    "shipment":        {"label": "Surat Jalan",          "collection": "shipments",       "module": "wms",            "esignable": True,  "resolver": resolve_shipment,
+                        "list_rows": _shipment_list_rows},
     "put_away":        {"label": "Daftar Put-Away",     "collection": "purchase_orders", "module": "wms",            "esignable": False, "resolver": resolve_put_away},
     "md_sample_work_order": {"label": "Surat Perintah Kerja Sampel R&D", "collection": "md_samples", "module": "rnd",
                              "esignable": False, "resolver": resolve_md_sample_work_order},   # UAT 24 Okt (P3.1)

@@ -151,3 +151,99 @@ async def test_G1E_U2_pintu_muatan_tanpa_biaya_dan_berizin(siap, klien, kepala_a
     kosong = await akun(await peran_manajer_kosong())
     assert (await klien.get("/api/shipments/loads", headers=await sesi(kosong),
                             params={"order_id": so["id"]})).status_code == 403
+
+
+# ── Tugas 2 — cetakan Surat Jalan per muatan + lampiran ─────────────────────────────────────────────────────────────
+def _meta(ctx: Dict[str, Any]) -> Dict[str, str]:
+    return {m["label"]: m["value"] for m in ctx["meta"]}
+
+
+async def test_G1E_U3_cetak_sj_per_muatan(siap, db, klien, kepala_admin, akun, sesi, peran_tanpa_acuan,
+                                         peran_manajer_kosong):
+    from services import pdf_resolvers as pr
+    so, m2 = siap["so"], siap["m2"]
+    # dokumen anggota mana pun (di sini baris ke-2) menghasilkan cetakan muatan yang sama
+    ctx = await pr.resolve_shipment(m2["shipments"][1], db)
+    assert ctx["title"] == "Surat Jalan" and ctx["number"] == m2["shipment_no"]
+    meta = _meta(ctx)
+    assert meta["Pengiriman"] == f"Pengiriman ke-2 · {so['number']}"
+    assert meta["Gudang Asal"] == "Gudang Soreang" and meta["Kendaraan / Pengangkut"] == "-"
+    assert meta["Lampiran"] == "1 lembar daftar kemasan · 2 roll"
+    assert [(i["nama"], i["warna"], i["rolls"], i["jumlah"]) for i in ctx["items"]] == [
+        ("Kain Satin", "Merah", "1", "100 yard"), ("Kain Katun", "Biru", "1", "100 yard")]
+    assert {t["label"]: t["value"] for t in ctx["totals"]} == {"Total Roll": "2", "Total Kuantitas": "200 yard"}
+    (lamp,) = ctx["appendix"]
+    assert lamp["title"] == f"Lampiran 1/1 · Daftar Kemasan {m2['shipment_no']}"
+    assert [r["roll"] for r in lamp["items"]] == ["RL-A-A3", "RL-A-K2"]
+    assert ctx["status"] is None and ctx["party_to"]["name"] == "Bu Ani"
+    assert [s["label"] for s in ctx["signatures"]] == ["Dikirim Oleh", "Pengemudi / Ekspedisi", "Diterima Oleh"]
+    assert ctx["signatures"][0]["name"] == "Eko Gudang"
+    # lewat pintu cetak: HTML tanpa harga, roll muatan lain tidak ikut
+    head = m2["shipments"][0]["id"]
+    r = await klien.get(f"/api/pdf/render/shipment/{head}", headers=kepala_admin, params={"format": "html"})
+    assert r.status_code == 200, r.text[:300]
+    html = r.text.split("</style>", 1)[1]     # isi dokumen (komentar CSS templat menyebut "Rp")
+    assert "Rp" not in html and "14.000" not in html and "25.000" not in html
+    assert "Lampiran 1/1" in html and "RL-A-A3" in html and "RL-A-K2" in html
+    assert "RL-A-A1" not in html and "RL-A-K1" not in html and "Pengiriman ke-2" in html
+    # wewenang cetak = izin `document.print` yang sudah ada
+    tanpa = await akun(await peran_tanpa_acuan({"document": ["print"]}))
+    assert (await klien.get(f"/api/pdf/render/shipment/{head}", headers=await sesi(tanpa),
+                            params={"format": "html"})).status_code == 200
+    kosong = await akun(await peran_manajer_kosong())
+    assert (await klien.get(f"/api/pdf/render/shipment/{head}", headers=await sesi(kosong),
+                            params={"format": "html"})).status_code == 403
+
+
+async def test_G1E_U4_lampiran_berlembar_dan_kolom_bersyarat(siap, db):
+    from services import pdf_resolvers as pr
+    from services.field_visibility import redact
+    # 45 roll tanpa grade, satu roll berberat → 2 lembar (40 + 5), kolom Grade tidak ada, kolom Berat ada
+    so = await _pesanan(db, "B", [(KATUN, WH1, 4500.0, [{"no": f"R{i:02d}", "panjang": 100.0,
+                                                         **({"kg": 19.25} if i == 7 else {})} for i in range(1, 46)])])
+    await _ambil(db, so, [f"R{i:02d}" for i in range(1, 46)])
+    m = await _kirim_muatan(so)
+    ctx = await pr.resolve_shipment(m["shipments"][0], db)
+    a, b = ctx["appendix"]
+    assert a["title"].startswith("Lampiran 1/2 ·") and b["title"].startswith("Lampiran 2/2 ·")
+    assert len(a["items"]) == 40 and len(b["items"]) == 5
+    assert a["subtitle"].startswith("Roll 1–40 dari 45") and b["subtitle"].startswith("Roll 41–45 dari 45")
+    keys = [c["key"] for c in a["columns"]]
+    assert "grade" not in keys and "kg" in keys
+    assert a["items"][6]["kg"] == "19,25" and a["items"][0]["kg"] == "-"
+    assert _meta(ctx)["Lampiran"] == "2 lembar daftar kemasan · 45 roll"
+    # muatan 1 SO-A: grade ada (A1/A2), berat tidak (roll berberat K2 ada di muatan 2)
+    c1 = await pr.resolve_shipment(siap["m1"]["shipments"][0], db)
+    k1 = [c["key"] for c in c1["appendix"][0]["columns"]]
+    assert "grade" in k1 and "kg" not in k1
+    assert [r["grade"] for r in c1["appendix"][0]["items"]] == ["A", "A", "-"]
+    # peran tanpa hak lihat grade: nilai grade disamarkan, lot tetap
+    red = redact(c1, {"grade"}, placeholder="—")
+    assert {r["grade"] for r in red["appendix"][0]["items"]} == {"—"}
+    assert red["appendix"][0]["items"][0]["lot"] == "LOT-7"
+
+
+async def test_G1E_U5_tanda_tangan_sj1_tidak_gugur_oleh_sj2(siap, db):
+    from services import pdf_service
+    so = await _pesanan(db, "C", [(SATIN, WH1, 200.0, [{"no": "C1", "panjang": 100.0}, {"no": "C2", "panjang": 100.0}])])
+    await _ambil(db, so, ["C1"])
+    m1 = await _kirim_muatan(so)
+    head1 = m1["shipments"][0]["id"]
+    sebelum = (await pdf_service.build_document("shipment", head1, KSC))["content_hash"]
+    await _ambil(db, so, ["C2"])
+    m2 = await _kirim_muatan(so)
+    sesudah = (await pdf_service.build_document("shipment", head1, KSC))["content_hash"]
+    assert sebelum == sesudah          # dulu SJ per SO: hash berubah begitu muatan ke-2 dipindai/dikirim
+    sj2 = await pdf_service.build_document("shipment", m2["shipments"][0]["id"], KSC)
+    assert sj2["content_hash"] != sesudah and sj2["doc"]["number"] == m2["shipment_no"]
+
+
+async def test_G1E_U11_pusat_dokumen_satu_baris_per_nomor(siap, klien, kepala_admin):
+    r = await klien.get("/api/pdf/documents/shipment", headers=kepala_admin, params={"limit": 150})
+    assert r.status_code == 200, r.text
+    docs = r.json()["documents"]
+    nos = [d["number"] for d in docs]
+    assert len(nos) == len(set(nos))
+    a = next(d for d in docs if d["number"] == siap["m1"]["shipment_no"])
+    assert a["source_id"] == siap["m1"]["shipments"][0]["id"] and a["party"] == "Toko Kain Sejahtera"
+    assert a["amount"] == 0 and a["esignable"] is True and a["trace_type"] == "shipment"

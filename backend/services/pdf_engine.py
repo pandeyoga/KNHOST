@@ -179,6 +179,8 @@ MASTER_TEMPLATE = r"""
   .payins .ttl { font-size:8pt; text-transform:uppercase; letter-spacing:.4px; color:{{ cfg.color_primary }}; font-weight:800; margin-bottom:4px; }
   .payins .blk { font-family:'DejaVu Sans Mono', monospace; font-size:9pt; white-space:pre; line-height:1.45; }
   .payins .blk + .blk { margin-top:6px; padding-top:6px; border-top:1px dashed #bbb; }
+  .appendix { page-break-before:always; margin-top:18px; border-top:2px dashed #ccc; padding-top:6px; }
+  .appendix .doctitle { font-size:12pt; }
 </style></head><body>
   {% if cfg.watermark_text or doc.watermark %}<div class="watermark">{{ cfg.watermark_text or doc.watermark }}</div>{% endif %}
   <div class="content">
@@ -305,6 +307,20 @@ MASTER_TEMPLATE = r"""
     {% elif doc.esign_superseded %}
     <div class="generated" style="color:#B45309">BELUM DITANDATANGANI (versi baru) — {{ doc.esign_superseded.message }} Tanda tangan terakhir: {{ doc.esign_superseded.last_signed_at }}.</div>
     {% endif %}
+
+    {# G1-E (SJ-1) — lampiran dokumen (mis. "Lampiran 1/3 · Daftar Kemasan SJ-…"): tiap blok mulai di lembar baru, sesudah
+       tanda tangan. Bagian dari isi dokumen (ikut hash tanda tangan). #}
+    {% for ap in doc.appendix or [] %}
+    <div class="appendix">
+      <div class="doctitle">{{ ap.title }}</div>
+      {% if ap.subtitle %}<div class="docno">{{ ap.subtitle }}</div>{% endif %}
+      <table class="items">
+        <thead><tr>{% for c in ap.columns %}<th class="{{ c.align }}">{{ c.label }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for it in ap['items'] %}<tr>{% for c in ap.columns %}<td class="{{ c.align }}">{{ it.get(c.key, '') }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+      {% if ap.note %}<div class="notes">{{ ap.note }}</div>{% endif %}
+    </div>
+    {% endfor %}
   </div>
 </body></html>
 """
