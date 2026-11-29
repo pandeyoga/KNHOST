@@ -509,3 +509,64 @@ async def test_G2F_T3_U4_saring_urut_per_mitra_dan_cakupan_pt(klien, kepala_admi
     assert [x["mko_id"] for x in (await posisi(klien, kepala_admin, q=f"Mitra Y {t}"))["items"]] == [y1]
     semua = await posisi(klien, kepala_admin, entity_id="all", q="U4")
     assert kd in [x["mko_id"] for x in semua["items"]]
+
+
+# ═══ Task 4 — rantai lintas SPK ═══════════════════════════════════════════════════════════════════════════════════════
+
+async def rantai_spk(klien, h, mko):
+    r = await klien.get(f"/api/makloon-wip/rantai/{mko}", headers=h)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_G2F_T4_U1_spk_tenun_lalu_spk_celup_satu_rantai(klien, kepala_admin, db, rantai):
+    """O10-3 (SPK terpisah per tahap): SPK A benang → greige (tenun) diterima 5.893 yd (estimasi 5.893,361, dalam
+    toleransi) → roll greige (asal A; karantina QC diputus lolos — fixture). SPK B greige → PFD → jadi mengirim roll itu
+    ke Pretreat. Rantai dibaca dari roll (bukan tebakan produk): rantai A = rantai B = [A tingkat 0, B tingkat 1]; posisi
+    B "Di Pretreat … · langkah 1/2 · 0 hari · tenggat …", A "Selesai". Baris posisi langkah B memuat induk A."""
+    from services.roll_service import rebuild_balance
+    d = rantai
+    a = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=1000, steps=[langkah_tenun(d)])
+    await kirim(klien, kepala_admin, d, a["id"], 1)
+    a = await terima(db, a["id"], 1, 5893)
+    assert a["status"] == "completed", a["status"]
+    roll_a = [x["roll_id"] for x in langkah_ke(a, 1)["lots"]]
+    await db.inventory_rolls.update_many({"id": {"$in": roll_a}}, {"$set": {"status": "available"}})   # fixture: QC lolos
+    await rebuild_balance(d["g"], d["wh"], KSC)
+    r = await klien.post("/api/makloon-orders", headers=kepala_admin, json={
+        "mode": "process_only", "material_product_id": d["g"], "material_qty": 5893, "material_unit": "yard",
+        "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"], "manual_material_reason": "uji G2-F rantai",
+        "purpose": {"kind": "stok"}, "steps": [langkah_pfd(d), langkah_celup(d)]})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    await kirim(klien, kepala_admin, d, b["id"], 1, roll_ids=roll_a)
+    for asal in (a["id"], b["id"]):
+        j = await rantai_spk(klien, kepala_admin, asal)
+        assert [(n["mko_id"], n["tingkat"]) for n in j["nodes"]] == [(a["id"], 0), (b["id"], 1)], j
+        assert j["tersambung"] is True
+        na, nb = j["nodes"]
+        assert na["anak"] == [b["id"]] and nb["induk"] == [a["id"]]
+        assert na["posisi"] == "Selesai"
+        assert nb["posisi"].startswith(f"Di Pretreat G2F {d['t']} · langkah 1/2 · 0 hari · tenggat "), nb["posisi"]
+        assert [s["stage_label"] for s in nb["langkah"]] == [s["stage_label"] for s in b["steps"]]
+    (row,) = baris_spk(await posisi(klien, kepala_admin, q=b["mko_number"]), b["id"])
+    assert row["rantai"] == {"induk": [{"mko_id": a["id"], "mko_number": a["mko_number"]}], "anak": []}, row["rantai"]
+
+
+async def test_G2F_T4_U2_teruskan_dalam_satu_spk_bukan_rantai(klien, kepala_admin, db, rantai):
+    """Teruskan langkah 1 → 2 di dalam SPK yang sama: roll langkah 2 berasal dari SPK itu sendiri → bukan induk dirinya;
+    rantai = satu node, `tersambung` false; baris langkah 2 tanpa induk/anak. SPK tanpa hubungan apa pun juga satu node."""
+    d = rantai
+    o = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=500, steps=tiga_langkah(d))
+    await kirim(klien, kepala_admin, d, o["id"], 1)
+    with filter_larik():
+        r = await klien.post(f"/api/makloon-orders/{o['id']}/steps/1/forward", headers=kepala_admin,
+                             json={"actual_output_qty": 2700})
+    assert r.status_code == 200, r.text
+    j = await rantai_spk(klien, kepala_admin, o["id"])
+    assert [n["mko_id"] for n in j["nodes"]] == [o["id"]] and j["tersambung"] is False
+    assert j["nodes"][0]["induk"] == [] and j["nodes"][0]["anak"] == []
+    (row,) = baris_spk(await posisi(klien, kepala_admin, q=o["mko_number"]), o["id"])
+    assert row["seq"] == 2 and row["rantai"] == {"induk": [], "anak": []}
+    r = await klien.get("/api/makloon-wip/rantai/mko_tidak_ada", headers=kepala_admin)
+    assert r.status_code == 404, r.text

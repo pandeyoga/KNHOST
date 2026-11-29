@@ -35,6 +35,19 @@ async def list_wip(request: Request, entity_id: Optional[str] = None, line: Opti
                                      active_entity="" if active == "all" else active)
 
 
+@router.get("/makloon-wip/rantai/{mko_id}")
+async def chain(mko_id: str, request: Request) -> Dict[str, Any]:
+    """N10-05 / O10-3 — satu tampilan rantai SPK terpisah per tahap (benang → greige → PFD/PFP → jadi) dengan posisi saat
+    ini, ditelusuri dari roll hasil yang dikirim ke SPK berikutnya."""
+    await require_permission(request, "makloon_order", "view")
+    ctx = await entity_ctx(request)
+    doc = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "entity_id": 1})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    assert_entity_access(doc, "makloon_orders", ctx)
+    return await wip.rantai(mko_id, list(getattr(ctx, "allowed_entity_ids", None) or []))
+
+
 class ProgressIn(BaseModel):
     progress_pct: Optional[float] = Field(None, ge=0, le=100)
     qty_done: Optional[float] = Field(None, ge=0)

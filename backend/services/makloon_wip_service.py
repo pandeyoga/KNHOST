@@ -307,6 +307,103 @@ def _baris(order: Dict[str, Any], s: Dict[str, Any], roll: Dict[str, Any], today
 NILAI_KOLOM = ("nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima")
 
 
+# ─── Rantai lintas SPK (N10-05, O10-3) ─────────────────────────────────────────────────────────────────────────────
+
+#: Batas penelusuran rantai (jumlah SPK) — rantai nyata benang → jadi = 4–5 SPK; batas hanya pengaman.
+BATAS_RANTAI = 60
+
+
+async def hubungan_spk(mko_ids: List[str], orders: Optional[List[Dict[str, Any]]] = None) -> tuple:
+    """({mko: {induk}}, {mko: {anak}}) dari roll, dua kueri ber-indeks:
+    * induk SPK X = asal (`acquired.ref_id`) roll HASIL makloon (`acquired.via = subcon_receipt`) yang dikirim ke langkah
+      X (`bucket_ref.id = "<X>:<seq>"`);
+    * anak SPK X = SPK tujuan (`bucket_ref.mko_id`) roll hasil X yang dikirim ke mitra (`bucket_ref.type = subcon`).
+    Roll hasil SPK X yang diteruskan ke langkah berikut SPK X sendiri tidak dihitung (bukan rantai lintas SPK)."""
+    ids = sorted({m for m in mko_ids if m})
+    induk: Dict[str, set] = {m: set() for m in ids}
+    anak: Dict[str, set] = {m: set() for m in ids}
+    if not ids:
+        return induk, anak
+    if orders is None:
+        orders = [o async for o in db.makloon_orders.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "steps.seq": 1,
+                                                                                 "steps.issue_ref": 1})]
+    refs = [s.get("issue_ref") or f"{o['id']}:{s.get('seq')}" for o in orders for s in o.get("steps") or []]
+    if refs:
+        async for r in db.inventory_rolls.find({"bucket_ref.id": {"$in": refs}, "acquired.via": "subcon_receipt"},
+                                               {"_id": 0, "acquired.ref_id": 1, "bucket_ref.id": 1}):
+            ke = str((r.get("bucket_ref") or {}).get("id") or "").rsplit(":", 1)[0]
+            dari = (r.get("acquired") or {}).get("ref_id") or ""
+            if dari and ke in induk and dari != ke:
+                induk[ke].add(dari)
+    async for r in db.inventory_rolls.find({"acquired.ref_id": {"$in": ids}, "acquired.via": "subcon_receipt",
+                                            "bucket_ref.type": "subcon"},
+                                           {"_id": 0, "acquired.ref_id": 1, "bucket_ref.mko_id": 1}):
+        dari = (r.get("acquired") or {}).get("ref_id") or ""
+        ke = (r.get("bucket_ref") or {}).get("mko_id") or ""
+        if ke and dari in anak and ke != dari:
+            anak[dari].add(ke)
+    return induk, anak
+
+
+async def rantai(mko_id: str, allowed_entity_ids: List[str]) -> Dict[str, Any]:
+    """Satu tampilan rantai (benang → greige → PFD/PFP → jadi) untuk SPK terpisah per tahap, dengan posisi saat ini tiap
+    SPK. Ditelusuri naik (induk) dan turun (anak) dari roll; `tingkat` 0 = SPK paling hulu. SPK di luar cakupan PT
+    pelaku tidak dikirim (dihitung di `tersembunyi`)."""
+    from services.book_date import tanggal_buku
+    today = tanggal_buku()
+    tingkat: Dict[str, int] = {mko_id: 0}
+    induk_all: Dict[str, set] = {}
+    anak_all: Dict[str, set] = {}
+    antre = [mko_id]
+    while antre and len(tingkat) < BATAS_RANTAI:
+        induk, anak = await hubungan_spk(antre)
+        induk_all.update(induk)
+        anak_all.update(anak)
+        baru: List[str] = []
+        for m in antre:
+            for p in induk.get(m, ()):
+                if p not in tingkat:
+                    tingkat[p] = tingkat[m] - 1
+                    baru.append(p)
+            for c in anak.get(m, ()):
+                if c not in tingkat:
+                    tingkat[c] = tingkat[m] + 1
+                    baru.append(c)
+        antre = baru
+    docs = {o["id"]: o async for o in db.makloon_orders.find({"id": {"$in": list(tingkat)}}, {"_id": 0, "timeline": 0})}
+    boleh = set(allowed_entity_ids or [])
+    dasar = min(tingkat.values()) if tingkat else 0
+    nodes: List[Dict[str, Any]] = []
+    tersembunyi = 0
+    for m, lv in tingkat.items():
+        o = docs.get(m)
+        if not o:
+            continue
+        if boleh and (o.get("entity_id") or "") not in boleh:
+            tersembunyi += 1
+            continue
+        fc = o.get("forecast") or {}
+        nodes.append({
+            "mko_id": m, "mko_number": o.get("mko_number") or "", "entity_id": o.get("entity_id") or "",
+            "tingkat": lv - dasar, "status": o.get("status") or "", "material_name": o.get("material_name") or "",
+            "material_qty": o.get("material_qty"), "material_unit": o.get("material_unit") or "",
+            "final_output_name": o.get("final_output_name") or "", "final_output_unit": o.get("final_output_unit") or "",
+            "estimasi_akhir": fc.get("expected_finished_qty"),
+            "langkah": [{"seq": s.get("seq"), "stage_label": s.get("stage_label") or s.get("process_type") or "",
+                         "makloon_name": s.get("makloon_name") or "", "status": s.get("status") or "",
+                         "due_date": s.get("due_date") or "", "promised_date": s.get("promised_date") or "",
+                         "actual_output_qty": s.get("actual_output_qty"), "output_unit": s.get("output_unit") or ""}
+                        for s in sorted(o.get("steps") or [], key=lambda x: int(x.get("seq") or 0))],
+            "posisi": posisi_label(o, today),
+            "induk": sorted(induk_all.get(m, set()) & set(tingkat)),
+            "anak": sorted(anak_all.get(m, set()) & set(tingkat)),
+            "created_at": o.get("created_at") or ""})
+    nodes.sort(key=lambda n: (n["tingkat"], n["created_at"], n["mko_number"]))
+    for n in nodes:
+        n.pop("created_at", None)
+    return {"mko_id": mko_id, "nodes": nodes, "tersambung": len(tingkat) > 1, "tersembunyi": tersembunyi}
+
+
 async def buku_besar_wip(entity_ids: List[str]) -> List[Dict[str, Any]]:
     """Per PT: Σ nilai roll di mitra + jasa murni yang belum menempel ke kain vs saldo akun WIP makloon (pemetaan
     `makloon.wip_subcon`, bawaan 1-1350). INFORMASI saja — rekonsiliasi penuh & butir tutup buku = MK-1 (G6)."""
@@ -354,6 +451,15 @@ async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str
                 continue
             ref = s.get("issue_ref") or f"{o['id']}:{s.get('seq')}"
             rows.append(_baris(o, s, rolls.get(ref, {}), today, peringatan.get(o.get("entity_id") or "", 0), eta))
+    induk, anak = await hubungan_spk([o["id"] for o in orders], orders)
+    nomor = {o["id"]: o.get("mko_number") or "" for o in orders}
+    kenal = sorted({x for v in (*induk.values(), *anak.values()) for x in v} - set(nomor))
+    if kenal:
+        async for o in db.makloon_orders.find({"id": {"$in": kenal}}, {"_id": 0, "id": 1, "mko_number": 1}):
+            nomor[o["id"]] = o.get("mko_number") or ""
+    for r in rows:
+        r["rantai"] = {k: [{"mko_id": m, "mko_number": nomor.get(m, "")} for m in sorted(src.get(r["mko_id"], ()))]
+                       for k, src in (("induk", induk), ("anak", anak))}
     teks = (q or "").strip().lower()
     if teks:
         rows = [r for r in rows if any(teks in str(r.get(k) or "").lower() for k in (
