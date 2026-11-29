@@ -108,6 +108,23 @@ async def test_G1A_T5_U3_sahkan_dan_posting_ditolak_tanpa_jurnal(klien, db, f5):
     await db.hr_payslips.update_many({"run_id": run["id"]}, {"$set": {"status": "draft"}})
 
 
+def test_G1A_T5_U3b_pesan_jalan_keluar_sesuai_status():
+    """Perbaikan putaran 1 — kalimat penahan menunjuk jalan yang benar-benar ada di status proses: draf → hitung ulang;
+    diajukan → kembalikan ke draf lalu hitung ulang; disahkan → hanya Batalkan, lalu buat penggajian baru."""
+    from services import hr_payroll_service as pay
+    galat = [{"employee_id": "e1", "employee_name": "Sari", "message": "Komisi gagal dihitung: x."}]
+
+    def _pesan(status, langkah):
+        with pytest.raises(pay.PayrollConflict) as ei:
+            pay.tahan_bila_galat_komisi({"number": "PAY-1", "status": status, "commission_errors": galat}, langkah)
+        return str(ei.value)
+    assert _pesan("draft", "ajukan").endswith("lalu hitung ulang.")
+    assert "kembalikan ke draf lalu hitung ulang" in _pesan("pending_approval", "sahkan")
+    disahkan = _pesan("approved", "posting")
+    assert "kembalikan ke draf" not in disahkan and "batalkan penggajian ini lalu buat penggajian baru" in disahkan, \
+        disahkan
+
+
 async def test_G1A_T5_U4_hitung_ulang_berhasil_lalu_posting_sekali(klien, db, f5, mesin_pulih):
     run = SIMPAN["run"]
     r = await klien.post(f"{RUNS}/{run['id']}/recalculate", headers=f5["h"], json={})

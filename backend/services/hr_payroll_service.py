@@ -335,7 +335,11 @@ def tahan_bila_galat_komisi(run: Dict[str, Any], langkah: str) -> None:
     if not galat:
         return
     nama = ", ".join(dict.fromkeys(e.get("employee_name") or e.get("employee_id") or "" for e in galat))
-    jalan = "hitung ulang" if (run or {}).get("status") == "draft" else "kembalikan ke draf lalu hitung ulang"
+    # Perbaikan putaran 1 — jalan keluar menurut status: hitung ulang hanya dari draf; yang diajukan dikembalikan ke draf;
+    # yang sudah disahkan hanya bisa dibatalkan (`CANCELLABLE`) lalu dibuat penggajian baru.
+    jalan = {"draft": "hitung ulang",
+             "pending_approval": "kembalikan ke draf lalu hitung ulang"}.get(
+        (run or {}).get("status") or "", "batalkan penggajian ini lalu buat penggajian baru")
     raise PayrollConflict(f"Komisi {nama} gagal dihitung saat penggajian {run.get('number', '')} dihitung, jadi belum "
                           f"bisa {_LANGKAH_TERTAHAN.get(langkah, langkah)}. Perbaiki penyebabnya, lalu {jalan}.")
 
