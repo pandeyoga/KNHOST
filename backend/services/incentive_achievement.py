@@ -54,6 +54,8 @@ METRIC_LABEL = {"omzet": "Omzet", "retur": "Retur", "uang_masuk": "Uang masuk"}
 OMZET_KINDS = ("kirim", "pesanan_lama")
 RETUR_KINDS = ("retur", "koreksi")
 MARGIN_KINDS = ("kirim", "pesanan_lama", "retur")
+#: G2-B (KB-0, 11-D-26) — bawaan registri `insentif.jenis_uang_dibayar` (pembaca: `komisi_kb0.jenis_uang_dibayar`); konstanta
+#: ini tidak lagi dibaca pengumpul — tetap untuk pemanggil lama/uji.
 UANG_MASUK_KINDS = ("kas", "deposit", "titipan_bank")
 ACUAN_FIELD = {"daftar_pt": "list_value", "umum": "global_value", "batas_bawah": "floor_value"}
 ACUAN_LABEL = {"daftar_pt": "harga daftar PT", "umum": "harga umum", "batas_bawah": "batas bawah harga"}
@@ -391,6 +393,8 @@ async def _kumpulkan(entity_id: str, per: Periode, defn: Dict[str, Any], flt: Sa
               kind=dasar, cents=net)
     uang_tersedia = not flt.produk and group_by in ("sales", "customer")
     if uang_tersedia:
+        from services.komisi_kb0 import jenis_uang_dibayar
+        jenis_masuk = await jenis_uang_dibayar(entity_id)   # G2-B — satu daftar dengan mesin komisi & KPI (D-26)
         rids = sorted({r.get("receipt_id") for r in coll if r.get("receipt_id")})
         kwitansi: Set[str] = set()
         for i in range(0, len(rids), KELOMPOK):
@@ -403,7 +407,7 @@ async def _kumpulkan(entity_id: str, per: Periode, defn: Dict[str, Any], flt: Sa
             k = _kunci(group_by, o, r)
             kind = r.get("source_kind") or ""
             s = _slot(k)
-            if not semua_baris and kind not in UANG_MASUK_KINDS:
+            if not semua_baris and kind not in jenis_masuk:
                 if kind == "kasus":
                     s["n_kasus"] += 1
                 continue
@@ -735,8 +739,9 @@ def column_help(defn: Dict[str, Any], per: Periode) -> Dict[str, str]:
     omzet = {"terkirim": "Nilai barang terkirim (surat jalan) dalam periode, tanpa PPN.",
              "pesanan": "Nilai pesanan yang dibuat dalam periode, tanpa PPN.",
              "lunas": "Nilai pesanan yang lunas dalam periode, tanpa PPN."}.get(defn.get("dasar_omzet") or "terkirim")
-    uang = ("Uang yang benar-benar masuk dan dialokasikan ke pesanan: tunai, transfer, QRIS, giro, deposit, dan "
-            "titipan bank. Kwitansi yang dibatalkan mengurangi periode pembatalannya."
+    uang = ("Uang dari pelanggan yang dialokasikan ke pesanan, menurut pengaturan \"Uang yang dihitung dibayar "
+            "pelanggan\" (bawaan: tunai, transfer, QRIS, giro, titipan yang dipakai, dan titipan bank). Kwitansi yang "
+            "dibatalkan mengurangi periode pembatalannya."
             if (defn.get("isi_pencairan") or "uang_masuk") == "uang_masuk" else
             "Semua pelunasan yang dialokasikan ke pesanan, termasuk hapus sisa, nota kredit, saldo kredit, dan kasus "
             "keuangan.")

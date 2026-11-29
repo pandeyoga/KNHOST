@@ -4210,7 +4210,8 @@ async def incentive_accrual_rincian(entity_id: str, period: str) -> Tuple[float,
                         "breakdown": c.get("breakdown") or [],
                         # BTP-5 — hasil mesin untuk catatan saldo potongan (`commission_rules.catat_saldo_potongan`)
                         **{k: round(float(c.get(k, 0) or 0), 2) for k in ("commission_raw", "carry_in", "carry_out")},
-                        "computed_at": dihitung})
+                        "computed_at": dihitung,
+                        "versi_aturan": int(c.get("versi_aturan") or 0)})   # G2-B — versi aturan angka yang diakru
     return round(sum(float(r["total"]) for r in rincian), 2), rincian
 
 

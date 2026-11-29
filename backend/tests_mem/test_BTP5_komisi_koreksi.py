@@ -139,6 +139,8 @@ async def _tulis_tanggal(db, so_id: str, *, bayar: Optional[str] = None, pindah:
         tgl = pindah if p.get("moved_to_deposit") else bayar
         if tgl:
             p["created_at"], p["date"] = tgl, tgl
+            if "recorded_at" in p:   # G2-B — baris yang dipindah ke masa lalu juga DICATAT pada masa itu (M26 b)
+                p["recorded_at"] = tgl
         rows.append(p)
     patch: Dict[str, Any] = {"payments": rows}
     if dibuat:

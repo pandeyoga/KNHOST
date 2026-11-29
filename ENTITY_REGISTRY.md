@@ -598,6 +598,8 @@ pernah masuk daftar belum terverifikasi; `older_than_days` tanpa nilai = `paymen
      id               "pay_" + 24 heksadesimal SHA-1 dari "kind|source_id|order_id|seq" (rujukan sama → id sama)
      kind             kas | deposit | titipan_bank | saldo_kredit | nota_kredit | hapus_sisa | kasus
      amount           positif = alokasi; negatif = pembalik (atau penarikan `withdrawal: true` kasus realokasi)
+     recorded_at      G2-B (KB-0, M26 b) — saat baris dicatat (`date`/`created_at` = tanggal kwitansi); bayar bertanggal
+                      bulan komisi yang sudah final dihitung di bulan pencatatan (`komisi_kb0.PembacaBayar`)
      receipt_id, receipt_number   dokumen sumber (kwitansi, keputusan, baris mutasi, penebusan, nota kredit, kasus)
      method, date, created_at, plan_line_seq, gl_bucket   seperti sebelumnya (`date` pembalik = tanggal pembatalan)
      reverses         (hanya pembalik) id baris yang dibalik — menyalin kind/method/gl_bucket/plan_line_seq asalnya
@@ -709,6 +711,9 @@ Key Fields:
   carry_in        number  ≤ 0 — saldo yang masuk ke bulan ini
   commission_raw  number  komisi mentah bulan ini (bisa negatif karena koreksi batal / tutup sisa)
   total           number  komisi yang dibayar/diakru bulan ini (≥ 0)
+  versi_aturan    int     G2-B (KB-0) — versi aturan komisi angka yang difinalkan (`komisi_kb0`): tidak ada / 0 = aturan
+                          lama, 1 = KB-0. Ditulis hanya pada finalisasi BARU (catatan lama yang masih berlaku tidak
+                          berubah); dibaca `commission_rules.penilai_versi` — bulan final dihitung ulang dengan versinya
   source          string  "akrual" | "slip_gaji" — jalur finalisasi
   journal_id      string  jurnal finalisasi: `incentive_accrual` hidup, atau jurnal gaji `payroll_run` (mode tanpa
                           akrual / komisi slip 0); "" = bulan difinalkan tanpa jurnal (akrual bertotal 0)

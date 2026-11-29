@@ -16,6 +16,8 @@ from services.commission_rules import (ALASAN_LABEL, KOREKSI_BATAL, KOREKSI_TUTU
                                       label_alasan, label_koreksi, pengali_capaian, penilai_final,
                                       saldo_potongan_awal)
 from services.config_service import get_effective_settings
+from services import komisi_kb0 as kb0
+from services.komisi_kb0 import PembacaBayar
 
 CATATAN_SIMULASI = ("Kedua kolom menghitung semua pesanan bulan ini dengan aturan hari ini (kiri) dan dengan perubahan "
                     "(kanan), jadi selisihnya murni akibat perubahan. Perubahan tarif berlaku untuk pesanan yang dibuat "
@@ -117,10 +119,10 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
 
     total_sales = sum(_order_grand_total(o) for o in period_orders)
     total_collected = 0.0
+    pembaca = PembacaBayar(sales_id, entity_id)   # G2-B (KB-0, 11-D-26/D-27) — satu daftar jenis uang & satu pembaca bulan
     for o in live_orders:
-        for p in (o.get("payments") or []):
-            if _in_period(p.get("created_at") or p.get("date"), period):
-                total_collected += float(p.get("amount", 0) or 0)
+        total_collected += await kb0.bayar_dalam_periode(pembaca, o.get("payments") or [], o.get("entity_id") or "",
+                                                         period)
 
     # K-01 (26 Okt) — `overdue_amount` (Performa Saya "Lewat Jatuh Tempo", papan tim Dasbor Manajer) memakai definisi
     # layar Piutang: lewat ≥ 1 hari setelah jatuh tempo (SJ pertama + termin) — diselaraskan di
@@ -341,6 +343,7 @@ async def _compute_commission_tiered(sales_id: str, period: str, entity_id: Opti
         "breakdown": [],
         "projection_full": round(total, 2),
         "kpi": kpi,
+        "versi_aturan": kb0.VERSI_KINI,
     }
 
 
@@ -461,7 +464,8 @@ def _jepit(x: float, batas: float) -> float:
 
 
 async def _bagian_peristiwa(o: Dict[str, Any], kode: str, waktu: str, period: str,
-                            nilai_final: Callable[[str, str, str], Awaitable[bool]]
+                            nilai_final: Callable[[str, str, str], Awaitable[bool]],
+                            pembaca: Optional[PembacaBayar] = None
                             ) -> Tuple[List[Tuple[Optional[str], List[Dict[str, Any]], float]], float]:
     """BTP-5 (keputusan pemilik A1-6, ruling R16) — bagian hitungan pesanan ber-peristiwa (batal sesudah bayar / tutup
     sisa) dalam `period`: `([(jenis, baris, fraksi)], Σ bayar dalam periode)`; jenis `None` = komisi biasa, `"asli"` /
@@ -472,8 +476,9 @@ async def _bagian_peristiwa(o: Dict[str, Any], kode: str, waktu: str, period: st
     dasar SESUDAH peristiwa (batal: tidak ada; tutup sisa: baris sekarang & nilai tagihan baru). Koreksi di periode yang
     memuat waktu peristiwa = −(komisi dasar asli − komisi dasar baru) atas bayar bulan-bulan yang final sebelum
     peristiwa. Nilai tagihan baru adalah satu kapasitas: dipakai lebih dulu oleh bayar bulan final, sisanya oleh bayar
-    bulan belum final urut periode — total komisi pesanan = komisi barang terkirim yang terbayar, tanpa dobel."""
-    from services.analytics_time import to_wib_date
+    bulan belum final urut periode — total komisi pesanan = komisi barang terkirim yang terbayar, tanpa dobel.
+    G2-B (KB-0) — bulan & ikut-tidaknya tiap baris bayar dari `pembaca` (`komisi_kb0.PembacaBayar`: jenis uang dibayar
+    klien dan bulan bayar per versi aturan bulan itu)."""
     lines_asli, gt_asli, _ = _dasar_komisi(o)
     ditutup = kode == KOREKSI_TUTUP_SISA
     lines_baru = (o.get("items") or []) if ditutup else []
@@ -484,10 +489,14 @@ async def _bagian_peristiwa(o: Dict[str, Any], kode: str, waktu: str, period: st
     for p in o.get("payments") or []:
         if p.get("moved_to_deposit"):
             continue
-        tgl = p.get("created_at") or p.get("date")
+        if pembaca is None:   # pemanggil lama: pembaca bulan bayar lama, semua baris
+            bulan, dalam = kb0.bulan_lama(p), _in_period(p.get("created_at") or p.get("date"), period)
+        else:
+            bulan, _versi, ikut = await pembaca.baca(p, ent)
+            if not ikut:
+                continue
+            dalam = kb0.bulan_dalam(bulan, period)
         jumlah = float(p.get("amount", 0) or 0)
-        bulan = (to_wib_date(tgl) or "")[:7]
-        dalam = _in_period(tgl, period)
         if await nilai_final(ent, bulan, waktu):
             f_semua += jumlah
             if dalam:
@@ -611,6 +620,7 @@ async def _compute_commission_per_sku(
     projection_full = 0.0
     mentah_pt: Dict[str, float] = {}   # BTP-5 — komisi mentah per PT pesanan (saldo potongan per sales per PT)
     nilai_final = penilai_final(sales_id, entity_id)   # BTP-5 (R16) — bulan bayar sudah final sebelum peristiwa?
+    pembaca = PembacaBayar(sales_id, entity_id)         # G2-B (KB-0) — jenis uang & bulan bayar per versi aturan bulan
 
     for o in live:
         # F-4c — bobot atribusi insentif untuk sales_id pada order ini.
@@ -635,16 +645,15 @@ async def _compute_commission_per_sku(
             gt = _order_grand_total(o)
             if gt <= 0:
                 continue
-            paid_in_period = sum(
-                float(p.get("amount", 0) or 0) for p in (o.get("payments") or [])
-                if _in_period(p.get("created_at") or p.get("date"), period)
-            )
+            # G2-B (KB-0, 11-D-26/D-27) — hanya uang dibayar klien (pengaturan), bulan dari satu pembaca bulan bayar;
+            # bulan beraturan lama: semua baris, pembaca lama (persis dulu).
+            paid_in_period = await kb0.bayar_dalam_periode(pembaca, o.get("payments") or [], ent_o, period)
             bagian: List[Tuple[Optional[str], List[Dict[str, Any]], float]] = [
                 (None, o.get("items") or [], min(paid_in_period / gt, 1.0))]
             contributes = order_in_period or paid_in_period > 0
         else:   # BTP-5 (A1-6, R16) — pesanan batal sesudah bayar / tutup sisa
             kode_koreksi, waktu = peristiwa
-            bagian, paid_in_period = await _bagian_peristiwa(o, kode_koreksi, waktu, period, nilai_final)
+            bagian, paid_in_period = await _bagian_peristiwa(o, kode_koreksi, waktu, period, nilai_final, pembaca)
             if not bagian:
                 if mati:
                     continue   # pesanan batal hanya muncul di periode yang ada komisinya
@@ -763,6 +772,7 @@ async def _compute_commission_per_sku(
         "breakdown": rows,
         "achievement_multiplier": {"factor": faktor_capaian, "info": info_capaian},
         "kpi": kpi,
+        "versi_aturan": kb0.VERSI_KINI,   # G2-B — versi aturan bulan terbuka kode ini (catatan finalisasi menyimpannya)
     }
 
 

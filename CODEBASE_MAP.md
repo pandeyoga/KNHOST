@@ -389,6 +389,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `color_service.py` | 410 | M0 — Color Library service (Pantone-style master warna). |
 | `commission_rate_service.py` | 592 | KA-8 — layanan layar "Skema & Tarif": daftar kategori/artikel/varian, ubah banyak, Excel, indeks draf simulasi |
 | `commission_rules.py` | 872 | KA-1 — aturan pengali komisi per artikel: validasi nilai tabel + pembaca kunci Pusat Pengaturan. |
+| `komisi_kb0.py` | 130 | G2-B (KB-0) — versi aturan komisi per bulan, satu daftar jenis uang dibayar klien, satu pembaca bulan bayar (mesin, KPI, Capaian). |
 | `config_currency.py` | 64 | FASE G-0 — Konsumen nyata untuk `finance.base_currency` & `finance.fiscal_year_end_month`. |
 | `config_health.py` | 229 | FASE G-0 — KESEHATAN KONFIGURASI: apakah setiap setting benar-benar tersambung? |
 | `config_impact_service.py` | 258 | FASE G-0 — DAFTAR DAMPAK (Blast-Radius Picker). |

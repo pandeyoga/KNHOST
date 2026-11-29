@@ -698,6 +698,40 @@ def penilai_final(sales_id: str, entity_id: Optional[str]):
     return _final
 
 
+def penilai_versi(sales_id: str, entity_id: Optional[str]):
+    """G2-B (KB-0) — `async (pt, bulan) -> int`: versi aturan komisi bulan `bulan` sales ini di PT `pt`
+    (`services.komisi_kb0`). Catatan finalisasi (`commission_carry_balances`) yang masih berlaku (`catatan_berlaku`) →
+    `versi_aturan`-nya (catatan tanpa isian = `VERSI_LAMA`, difinalkan sebelum paket KB-0). Catatan yang finalisasinya
+    tidak berlaku lagi (jurnal dianulir/dibalik) = bulan belum final → `VERSI_KINI`. Tanpa catatan: final cadangan R25
+    (`waktu_final_cadangan`: jurnal akrual hidup / jurnal gaji terposting) → `VERSI_LAMA`; selain itu `VERSI_KINI`.
+    Catatan dimuat sekali per proses hitung; cadangan sekali per PT·bulan."""
+    from services.komisi_kb0 import VERSI_KINI, VERSI_LAMA
+    cache: Dict[str, Any] = {}
+
+    async def _versi(pt: str, bulan: str) -> int:
+        if not bulan:
+            return VERSI_KINI
+        if "doc" not in cache:
+            from db import db
+            q: Dict[str, Any] = {"sales_id": sales_id}
+            if entity_id and entity_id != "all":
+                q["entity_id"] = entity_id
+            cache["doc"] = {(d.get("entity_id") or "", d.get("period") or ""): d
+                            async for d in db[KOLEKSI_SALDO].find(q, {"_id": 0})}
+            cache["sah"], cache["cadangan"] = {}, {}
+        kunci = (pt or "", bulan)
+        d = cache["doc"].get(kunci)
+        if d is not None:
+            jid = d.get("journal_id") or ""
+            if jid not in cache["sah"]:
+                cache["sah"][jid] = await catatan_berlaku(d)
+            return int(d.get("versi_aturan") or VERSI_LAMA) if cache["sah"][jid] else VERSI_KINI
+        if kunci not in cache["cadangan"]:
+            cache["cadangan"][kunci] = await waktu_final_cadangan(*kunci)
+        return VERSI_LAMA if cache["cadangan"][kunci] else VERSI_KINI
+    return _versi
+
+
 async def saldo_potongan_awal(sales_id: str, period: Any, entity_id: Optional[str]) -> Dict[str, float]:
     """BTP-5 (A1-6) — saldo potongan komisi yang terbawa ke periode ini, per PT: `carry_out` sales itu di
     `commission_carry_balances` bulan SEBELUM bulan pertama periode, PT yang sama, hanya catatan yang berlaku
@@ -734,10 +768,13 @@ async def catat_saldo_potongan(entity_id: str, period: str, rincian: Optional[It
     R25 — catatan PERTAMA (belum pernah ada) memakai waktu paling awal dari `computed_at` dan `waktu_final_cadangan`
     (bulan yang difinalkan sebelum rilis tetap final sejak jurnal akrual/gajinya).
     `journal_id` = jurnal finalisasi (akrual insentif, atau jurnal gaji pada mode tanpa akrual); "" bila tidak ada.
-    Pemanggil menulis SESUDAH jurnalnya berhasil. → jumlah catatan yang ditulis."""
+    Pemanggil menulis SESUDAH jurnalnya berhasil. → jumlah catatan yang ditulis.
+    G2-B (KB-0) — finalisasi BARU menulis `versi_aturan` (versi aturan angka yang difinalkan, `komisi_kb0`); finalisasi
+    ulang atas catatan yang masih berlaku tidak mengubahnya."""
     from pymongo.errors import DuplicateKeyError
     from core_utils import new_id, now_iso
     from db import db
+    from services.komisi_kb0 import VERSI_LAMA as VERSI_LAMA_KB0
     bulan = bulan_komisi(period)
     if not entity_id or entity_id == "all" or not bulan:
         return 0
@@ -755,6 +792,9 @@ async def catat_saldo_potongan(entity_id: str, period: str, rincian: Optional[It
                "total": round(float(r.get("total") or 0), 2), "source": sumber, "journal_id": journal_id or "",
                "recorded_at": sekarang, "recorded_by": oleh or ""}
         waktu_final = str(r.get("computed_at") or "") or sekarang
+        # G2-B (KB-0) — versi aturan angka yang difinalkan (`komisi_kb0`): dibawa hasil mesin (`versi_aturan`); baris
+        # tanpa isian = dihitung kode sebelum paket KB-0 → versi lama. Hanya ditulis pada finalisasi BARU.
+        versi = int(r.get("versi_aturan") or VERSI_LAMA_KB0)
         ada = await db[KOLEKSI_SALDO].find_one(q, {"_id": 0})
         if ada is None:
             # R25 — catatan PERTAMA untuk bulan yang sudah difinalkan sebelum rilis (jurnal akrual hidup / jurnal gaji
@@ -764,12 +804,16 @@ async def catat_saldo_potongan(entity_id: str, period: str, rincian: Optional[It
             if cadangan is None:
                 cadangan = await waktu_final_cadangan(entity_id, bulan)
             waktu_final = _paling_awal((waktu_final, cadangan)) or waktu_final
+            if cadangan:   # G2-B — bulan yang sudah final sebelum catatan pertama = dihitung aturan lama
+                versi = VERSI_LAMA_KB0
         if ada is not None and await catatan_berlaku(ada):
-            await db[KOLEKSI_SALDO].update_one(q, {"$set": isi})   # finalisasi lama masih berlaku: waktu final tetap
+            # finalisasi lama masih berlaku: waktu final DAN versi aturan tetap (G2-B — bulan final tidak naik versi)
+            await db[KOLEKSI_SALDO].update_one(q, {"$set": isi})
         else:
             try:
                 await db[KOLEKSI_SALDO].update_one(
-                    q, {"$set": {**isi, "finalized_at": waktu_final}, "$setOnInsert": {"id": new_id("cmsb")}},
+                    q, {"$set": {**isi, "finalized_at": waktu_final, "versi_aturan": versi},
+                        "$setOnInsert": {"id": new_id("cmsb")}},
                     upsert=True)
             except DuplicateKeyError:   # dua finalisasi bersamaan: dokumen pemenang diperbarui (waktu finalnya tetap)
                 await db[KOLEKSI_SALDO].update_one(q, {"$set": isi})

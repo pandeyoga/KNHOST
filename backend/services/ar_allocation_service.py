@@ -66,7 +66,7 @@ METODE_BAWAAN = {
 
 #: Field baris yang tidak boleh ditimpa isian tambahan pemanggil (`extra`).
 _FIELD_INTI = frozenset({"id", "kind", "amount", "receipt_id", "receipt_number", "method", "date", "created_at",
-                         "plan_line_seq", "reverses", "reversed_by"})
+                         "plan_line_seq", "reverses", "reversed_by", "recorded_at"})
 
 
 # ── Pembaca ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -231,7 +231,10 @@ async def allocate(*, kind: str, order_id: str, amount: float, source_id: str, s
     row: Dict[str, Any] = {k: v for k, v in (extra or {}).items() if k not in _FIELD_INTI}
     row.update({"id": pid, "kind": kind, "amount": amt, "receipt_id": source_id,
                 "receipt_number": source_number or source_id, "method": method or METODE_BAWAAN[kind],
-                "date": tgl, "created_at": tgl, "created_by": _nama(actor)})
+                "date": tgl, "created_at": tgl, "created_by": _nama(actor),
+                # G2-B (KB-0, 11-D-27 / M26 b) — saat baris dicatat; bayar bertanggal bulan komisi yang sudah final dihitung
+                # di bulan pencatatan (`komisi_kb0.PembacaBayar.bulan`). `date`/`created_at` tetap tanggal kwitansi.
+                "recorded_at": now_iso()})
     if int(plan_line_seq or 0) > 0:   # FASE G-3 — pembayaran boleh MENYEBUT baris jadwal tujuan
         row["plan_line_seq"] = int(plan_line_seq)
     # INV-CONC-01 — $push ATOMIK + syarat $expr (Σ payments + amount ≤ grand_total) + id belum ada: K permintaan paralel
@@ -285,7 +288,8 @@ async def withdraw(*, kind: str, order_id: str, amount: float, source_id: str, s
     row: Dict[str, Any] = {k: v for k, v in (extra or {}).items() if k not in _FIELD_INTI}
     row.update({"id": pid, "kind": kind, "amount": -amt, "receipt_id": source_id,
                 "receipt_number": source_number or source_id, "method": method or METODE_BAWAAN[kind],
-                "date": tgl, "created_at": tgl, "created_by": _nama(actor), "withdrawal": True})
+                "date": tgl, "created_at": tgl, "created_by": _nama(actor), "withdrawal": True,
+                "recorded_at": now_iso()})   # G2-B — saat dicatat (M26 b)
     if note:
         row["note"] = note
     updated = await db.sales_orders.find_one_and_update(
@@ -352,7 +356,7 @@ async def reverse(*, source_id: str, date: str, actor: Any, reason: str, order_i
             rev = {"id": rev_id, "kind": payment_kind(p), "amount": -amt, "receipt_id": source_id,
                    "receipt_number": p.get("receipt_number") or source_id, "method": p.get("method") or "",
                    "date": tgl, "created_at": tgl, "reverses": p["id"], "reason": (reason or "").strip(),
-                   "created_by": _nama(actor)}
+                   "created_by": _nama(actor), "recorded_at": now_iso()}   # G2-B — saat dicatat (M26 b)
             for k in ("plan_line_seq", "gl_bucket"):
                 if p.get(k) not in (None, ""):
                     rev[k] = p[k]

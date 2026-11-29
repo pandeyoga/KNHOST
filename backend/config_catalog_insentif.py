@@ -28,8 +28,8 @@ E("insentif.isi_pencairan", group="harga-diskon", section="komisi", type="enum",
            {"value": "semua_baris", "label": "Semua pelunasan"}),
   scopes=G,
   label="Yang dihitung sebagai pencairan",
-  help="Hanya uang yang masuk = tunai, transfer, QRIS, giro, deposit, dan titipan bank. Semua pelunasan = ditambah hapus "
-       "sisa, nota kredit, saldo kredit, dan kasus keuangan.",
+  help="Hanya uang yang masuk = jenis di \"Uang yang dihitung dibayar pelanggan\" (bawaan tunai, transfer, QRIS, giro, "
+       "titipan, titipan bank). Semua pelunasan = semua jenis.",
   impact="Mengubah angka uang masuk sales.",
   example="Hapus sisa Rp 500.000 tidak dihitung pada Hanya uang yang masuk",
   consumers=_PEMBACA, risk="high", requires_reason=True, permission=_IZIN)
@@ -54,3 +54,24 @@ E("insentif.harga_acuan", group="harga-diskon", section="komisi", type="enum", d
   impact="Mengubah persen realisasi harga.",
   example="Jual Rp 50.000, harga daftar Rp 58.000 → realisasi 86,2 %",
   consumers=_PEMBACA, risk="high", requires_reason=True, permission=_IZIN)
+
+# G2-B (paket komisi KB-0, 11-D-26; keputusan pemilik M28/O0-3) — SATU daftar jenis uang yang dihitung "dibayar klien":
+# dibaca mesin komisi (`sales_force_service._compute_commission_per_sku`), KPI sales (`sales_kpi`), dan Capaian
+# (`incentive_achievement._kumpulkan`, isi pencairan "Hanya uang yang masuk"). Bawaan = keputusan pemilik (hanya uang
+# yang benar-benar masuk) = arti "Hanya uang yang masuk" Capaian hari ini. Bulan komisi yang sudah final tetap dihitung
+# dengan aturan lama (`services/komisi_kb0.py`).
+JENIS_UANG = ({"value": "kas", "label": "Tunai & transfer (kwitansi)"},
+              {"value": "deposit", "label": "Titipan pelanggan yang dipakai"},
+              {"value": "titipan_bank", "label": "Titipan bank"},
+              {"value": "saldo_kredit", "label": "Saldo kredit retur"},
+              {"value": "nota_kredit", "label": "Nota kredit"},
+              {"value": "hapus_sisa", "label": "Hapus sisa tagihan"},
+              {"value": "kasus", "label": "Kasus keuangan"})
+E("insentif.jenis_uang_dibayar", group="harga-diskon", section="komisi", type="list", items="options",
+  options=JENIS_UANG, default=["kas", "deposit", "titipan_bank"], scopes=G,
+  label="Uang yang dihitung dibayar pelanggan",
+  help="Jenis pelunasan pesanan yang dihitung sebagai uang dari pelanggan untuk komisi, KPI sales, dan uang masuk "
+       "Capaian. Jenis yang tidak dicentang tidak menambah komisi.",
+  impact="Mengubah komisi dan uang masuk bulan yang belum final; bulan yang sudah final tidak berubah.",
+  example="Pesanan Rp 10 jt dibayar Rp 9 jt, sisa Rp 1 jt dihapus → komisi atas Rp 9 jt",
+  consumers=("services/komisi_kb0.py:jenis_uang_dibayar",), risk="high", requires_reason=True, permission=_IZIN)
