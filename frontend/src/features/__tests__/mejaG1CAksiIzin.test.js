@@ -4,7 +4,7 @@
 //   verify  → pratinjau `order.view` + `review-release` `order.confirm` + (aksi periksa) `order.verify`
 //   fulfill → `fulfillment-plan` `order.confirm` + pemilihan sumber `internal_request.convert`
 //   release → `order.confirm`
-//   print   → `document.print` + (sumber dokumen) `order.view`
+//   print   → `document.print` + izin lihat modul dokumen yang dicetak (`order.view`, `wms.view`)
 import { adminSalesQueues, inPlaceAdminSales } from "../sales_admin/deskRowActions";
 
 const baris = (kind, extra = {}) => ({ ref_type: "sales_order", ref_id: "so1", number: "SO-1", title: "Toko", value: 1,
@@ -12,7 +12,7 @@ const baris = (kind, extra = {}) => ({ ref_type: "sales_order", ref_id: "so1", n
 const antrean = (id, kind) => [{ id, rows: [baris(kind)] }];
 const aksi = (id, kind, perms) => adminSalesQueues(antrean(id, kind), perms)[0].rows[0];
 
-const SEMUA = { order: ["view", "confirm", "verify"], internal_request: ["convert"], document: ["view", "print"] };
+const SEMUA = { order: ["view", "confirm", "verify"], internal_request: ["convert"], document: ["view", "print"], wms: ["view"] };
 
 test("dengan semua izin aksi di tempat tidak diubah", () => {
   expect(aksi("perlu_verifikasi", "verify", SEMUA).action_kind).toBe("verify");
@@ -40,6 +40,7 @@ test("release: tanpa order.confirm → open; print: tanpa document.print atau or
   expect(aksi("siap_dikonfirmasi", "release", { order: ["view"] }).action_kind).toBe("open");
   expect(aksi("siap_cetak_dokumen", "print", { ...SEMUA, document: ["view"] }).action_kind).toBe("open");
   expect(aksi("siap_cetak_dokumen", "print", { ...SEMUA, order: ["confirm"] }).action_kind).toBe("open");
+  expect(aksi("siap_cetak_dokumen", "print", { ...SEMUA, wms: [] }).action_kind).toBe("open");   // surat jalan/picking = modul wms (07-G3)
 });
 
 test("tanda bintang (admin) memenuhi semua izin; aksi lain Meja gelombang 2 tidak terganggu", () => {

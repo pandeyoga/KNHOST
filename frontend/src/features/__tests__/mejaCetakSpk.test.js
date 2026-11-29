@@ -72,7 +72,7 @@ test("Cetak: pop-up dokumen pesanan di tempat, tanpa pindah ke daftar Pesanan", 
   routeGet({ "/sales-admin/desk": { queues: [{ id: "siap_cetak_dokumen", label: "Siap cetak", count: 1, rows: [
     { ref_type: "sales_order", ref_id: "so9", number: "SO-9", title: "Toko C", entity_id: "ent_ksc", age_days: 1,
       action: "Cetak", action_kind: "print" }] }] } });
-  await mount(<SalesAdminDesk currentUser={{ permissions: { order: ["view", "confirm"] } }} onOpenDocument={open} />);
+  await mount(<SalesAdminDesk currentUser={{ permissions: { order: ["view", "confirm"], wms: ["view"], document: ["view", "print"] } }} onOpenDocument={open} />);
   await klik("desk-action-so9");
   expect(open).not.toHaveBeenCalled();
   expect(teks(q("order-print-title"))).toContain("SO-9");

@@ -8,7 +8,7 @@
  * dibuka tampilan penuh.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronDown, Inbox, Layers, RefreshCw, ShieldAlert, ClipboardCheck } from "lucide-react";
+import { ChevronDown, Inbox, RefreshCw, ShieldAlert, ClipboardCheck } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { HelpTip } from "../../../components/ListPageParts";
 import DeskRowDetail from "../../desks/DeskRowDetail";
@@ -35,7 +35,9 @@ const MOBILE_TARGET = { sales_return: "returns", internal_request: "internal", s
 function DeskRow({ row, queue, busy, onAction, onOpen }) {
   const age = ageTone(row.age_days);
   const isQty = queue.value_kind === "qty";
-  const value = isQty ? `${formatQty(row.value)} ${row.unit || ""}`.trim() : queue.value_kind === "count" ? "" : formatCurrency(Number(row.value) || 0);
+  // 12-CC-03 — nilai kosong (null) tidak ditulis "Rp 0".
+  const kosong = row.value === null || row.value === undefined || row.value === "";
+  const value = kosong ? "" : isQty ? `${formatQty(row.value)} ${row.unit || ""}`.trim() : queue.value_kind === "count" ? "" : formatCurrency(Number(row.value) || 0);
   const rk = row.row_key || row.ref_id;
   // R18: baris BUKAN kontrol (berisi tombol sungguhan) — sentuh di mana saja membuka rincian, tap pada tombol/tautan
   // di dalamnya diabaikan; jalur papan ketik = tombol nomor dokumen.
@@ -79,8 +81,11 @@ function DeskQueue({ queue, busyRef, onAction, onOpen }) {
   const unitTotals = queue.value_kind === "qty"
     ? rows.reduce((m, r) => { const u = r.unit || ""; m[u] = (m[u] || 0) + (Number(r.value) || 0); return m; }, {})
     : null;
-  const total = queue.value_kind === "qty" ? (rows.length ? formatUnitTotals(unitTotals, queue.total_value) : formatQty(queue.total_value))
-    : queue.value_kind === "count" ? `${rows.length} dok` : formatCurrency(Number(queue.total_value) || 0);
+  // 12-CC-02 — `total_value: null` = antrean tanpa total (angka tak sebanding): hanya jumlah dokumen.
+  const total = queue.value_kind === "count" || (queue.value_kind !== "qty" && (queue.total_value === null || queue.total_value === undefined))
+    ? `${rows.length} dok`
+    : queue.value_kind === "qty" ? (rows.length ? formatUnitTotals(unitTotals, queue.total_value) : formatQty(queue.total_value))
+      : formatCurrency(Number(queue.total_value) || 0);
   return (
     <div className="m-card overflow-hidden" data-testid={`m-desk-queue-${queue.id}`}>
       <button type="button" className="m-press flex w-full items-start gap-2.5 p-3 text-left" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid={`m-desk-queue-toggle-${queue.id}`}>
@@ -186,7 +191,6 @@ export default function MobileSalesAdminDesk({ selectedEntity, onOpenOrder, onOp
   const perms = currentUser?.permissions;
   const queues = useMemo(() => adminSalesQueues(desk?.queues, perms || {}), [desk, perms]);
   const openItems = desk?.totals?.open_items || 0;
-  const totalMoney = queues.filter((q) => q.value_kind !== "qty").reduce((s, q) => s + (q.total_value || 0), 0);
   const oldest = Math.max(0, ...queues.map((q) => q.oldest_age_days || 0));
 
   return (
@@ -202,10 +206,11 @@ export default function MobileSalesAdminDesk({ selectedEntity, onOpenOrder, onOp
           {errorAction && <button className="ml-2 font-bold underline" onClick={errorAction.run} data-testid="m-desk-error-action">{errorAction.label}</button>}
         </div>
       )}
-      <div className="grid grid-cols-3 gap-2" data-testid="m-desk-metrics">
+      {/* 12-CC-02 — ubin "Nilai antrean" dibuang: ia menjumlah total SO + piutang SO yang sama (dobel) + retur + perkiraan +
+          lintas PT. Nilai ada per antrean (kepala kartu antrean) — satu angka, satu arti. */}
+      <div className="grid grid-cols-2 gap-2" data-testid="m-desk-metrics">
         {[
           { icon: Inbox, label: "Perlu ditindak", value: openItems, bg: "rgba(255,149,0,.16)", id: "open" },
-          { icon: Layers, label: "Nilai antrean", value: formatCurrency(totalMoney), bg: "rgba(0,122,255,.12)", id: "value" },
           { icon: ShieldAlert, label: "Umur tertua", value: oldest > 0 ? `${oldest} hari` : "< 1 hari", bg: "rgba(255,59,48,.14)", id: "oldest" },
         ].map((m) => (
           <div key={m.id} className="m-card p-2.5" data-testid={`m-desk-metric-${m.id}`}>

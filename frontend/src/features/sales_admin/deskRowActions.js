@@ -30,13 +30,14 @@ const TOLAK = "Tolak";
  *  · fulfill — `GET|POST /sales-admin/orders/{id}/fulfillment-plan` `order.confirm` + `internal_request.convert`
  *              (`_assert_may_choose_source`, routers/work_desks.py);
  *  · release — `POST /sales-orders/{id}/release` `order.confirm` (routers/so_release.py);
- *  · print   — `GET /pdf/render/...` `document.print` + izin lihat dokumennya (`order.view`; 07-G3).
+ *  · print   — `GET /pdf/render/...` `document.print` + izin lihat modul tiap dokumen yang dicetak dari pop-up
+ *              (`ORDER_PRINT_DOCS`: surat pengambilan/daftar kemasan/surat jalan = `wms.view`, faktur = `order.view`; 07-G3).
  */
 export const SYARAT_AKSI_LAMA = {
   verify: [["order", "view"], ["order", "confirm"], ["order", "verify"]],
   fulfill: [["order", "confirm"], ["internal_request", "convert"]],
   release: [["order", "confirm"]],
-  print: [["document", "print"], ["order", "view"]],
+  print: [["document", "print"], ["order", "view"], ["wms", "view"]],
 };
 
 function barisMeja(row, queueId, perms) {

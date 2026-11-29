@@ -152,7 +152,7 @@ Test: `backend/tests_mem/test_G1C_T2_nilai_stok.py`.
 **Files:** `frontend/src/features/sales_admin/deskRowActions.js`; Test: `frontend/src/features/__tests__/mejaG1CAksiIzin.test.js`.
 - [ ] Uji: tanpa izin → `verify`/`fulfill`/`release`/`print` ditukar `open` (navigasi lama); dengan izin → tetap.
   `verify` butuh `order.confirm` + `order.view` + `order.verify`; `fulfill` butuh `order.confirm` + `internal_request.convert`;
-  `release` butuh `order.confirm`; `print` butuh `document.print` + `order.view`.
+  `release` butuh `order.confirm`; `print` butuh `document.print` + `order.view` + `wms.view` (pop-up cetak memuat surat pengambilan/daftar kemasan/surat jalan = modul `wms`, faktur = `order`; sejalan dengan Task 4).
 - [ ] Implementasi; commit.
 
 ### Task 8: 12-CC-02/03 (layar) — total tanpa Rp 0, ubin HP dobel dibuang

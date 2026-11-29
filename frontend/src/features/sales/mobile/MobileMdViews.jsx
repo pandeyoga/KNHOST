@@ -66,7 +66,7 @@ export function MobileMdDesk({ selectedEntity, onOpenRow }) {
           <div key={q.id} className="m-card overflow-hidden" data-testid={`m-md-queue-${q.id}`}>
             <button className="m-press flex w-full items-center gap-2.5 p-3 text-left" onClick={() => setOpen({ ...open, [q.id]: !isOpen })} data-testid={`m-md-queue-toggle-${q.id}`}>
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#EAF2FF]"><Icon size={16} className="text-[#0058CC]" /></span>
-              <span className="min-w-0 flex-1"><span className="block text-fs-13 font-bold">{q.label}</span>{q.value_kind === "money" && <span className="text-fs-12 m-muted tabular-nums">{formatCurrency(q.total_value || 0)}</span>}</span>
+              <span className="min-w-0 flex-1"><span className="block text-fs-13 font-bold">{q.label}</span>{q.value_kind === "money" && q.total_value != null && <span className="text-fs-12 m-muted tabular-nums">{formatCurrency(q.total_value)}</span>}</span>
               <span className="rounded-full bg-[#EAF2FF] px-2 py-0.5 text-fs-12 font-bold text-[#0058CC]" data-testid={`m-md-count-${q.id}`}>{q.count || 0}</span>
               <ChevronDown size={16} className={`text-[#8E8E93] transition-transform ${isOpen ? "rotate-180" : ""}`} />
             </button>

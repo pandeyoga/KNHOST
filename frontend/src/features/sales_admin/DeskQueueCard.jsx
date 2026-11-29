@@ -65,8 +65,11 @@ const FOOT_PAGER = "[&_.kn-pager-wrap]:shrink-0 [&_.kn-pager]:flex-nowrap [&_.kn
   + "[&_.kn-pager]:bg-transparent [&_.kn-pager]:p-0 [&_.kn-pager>span:first-child]:hidden "
   + "max-sm:[&_[data-testid$=-first]]:hidden max-sm:[&_[data-testid$=-last]]:hidden";
 
+/** 12-CC-03 — nilai yang tidak ada (null/undefined/"") bukan nol: tidak ditulis "Rp 0". */
+const kosong = (v) => v === null || v === undefined || v === "";
+
 function rowValueText(row, kind) {
-  if (kind === "count") return "";
+  if (kind === "count" || kosong(row.value)) return "";
   if (kind === "qty") return `${formatQty(row.value)} ${row.unit || ""}`.trim();
   return formatCurrency(Number(row.value) || 0);
 }
@@ -186,6 +189,9 @@ export default function DeskQueueCard({
   const unitTotals = kind === "qty"
     ? rows.reduce((m, r) => { const u = r.unit || ""; m[u] = (m[u] || 0) + (Number(r.value) || 0); return m; }, {})
     : null;
+  // 12-CC-02 — `total_value: null` = antrean yang isinya tidak sebanding (harga satuan lintas produk, retur jual + beli):
+  // kepala kartu tidak menulis total.
+  const noTotal = !isCount && kosong(queue?.total_value);
   const totalText = kind === "qty"
     ? (rows.length ? formatUnitTotals(unitTotals, queue?.total_value) : `${formatQty(queue?.total_value)}`)
     : formatCurrency(Number(queue?.total_value) || 0);
@@ -213,7 +219,7 @@ export default function DeskQueueCard({
         {queue?.hint && (
           <span className="shrink-0"><HelpTip text={queue.hint} testId={`${p}-hint-${id}`} label={`Tentang antrean ${queue?.label || ""}`} /></span>
         )}
-        {!isCount && (
+        {!isCount && !noTotal && (
           <span data-testid={`${p}-total-${id}`} title={queue?.value_label || "Nilai"}
             className="ml-auto max-w-[45%] shrink-0 truncate text-right text-fs-13 font-semibold tabular-nums text-kn-text">
             {totalText}
