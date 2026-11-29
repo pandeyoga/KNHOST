@@ -356,6 +356,77 @@ def _find_step(order: Dict[str, Any], seq: int) -> Dict[str, Any]:
 
 # ─── Create ──────────────────────────────────────────────────────────────────
 
+# ─── G1-D MK-0 (N12-02) — SATU penyelesai parameter estimasi langkah: SPK baru & rencana mundur dari rute ──────────
+# Dulu rencana dari rute (`product_route_service._step_factor`) memakai yield resep × (1 − susut) tanpa konversi satuan,
+# sementara SPK memakai GSM/lebar + susut langkah > kontrak > resep > kebijakan (yield resep TIDAK dipakai, PS-03).
+# Keduanya kini membaca parameter dari dua fungsi di bawah. Paket G5-D (rumus per tahap/artikel/mitra) cukup mengganti
+# `resolve_shrink_yield`.
+
+async def resolve_step_contract(s: Dict[str, Any], *, seq: int, mk_id: str, process_type: str, out_pid: str,
+                                input_pid: str, entity_id: str) -> Optional[Dict[str, Any]]:
+    """Kontrak langkah: `contract_id` diisi (wajib ada) > kontrak aktif mitra untuk proses & barang itu > tidak ada."""
+    if s.get("contract_id"):
+        contract = await cs.get_contract(s["contract_id"])
+        if not contract:
+            raise HTTPException(status_code=400, detail=f"Langkah {seq}: kontrak {s['contract_id']} tidak ditemukan.")
+        return contract
+    if mk_id:
+        return await cs.resolve_active(partner_id=mk_id, process_type=process_type, product_id=out_pid,
+                                       input_product_id=input_pid, entity_id=entity_id)
+    return None
+
+
+def resolve_shrink_yield(s: Dict[str, Any], rcp: Dict[str, Any], contract: Optional[Dict[str, Any]],
+                         settings: Dict[str, Any]) -> Dict[str, Any]:
+    """Susut (D-05): langkah > kontrak (> 0) > resep > kebijakan PT; yield override: langkah > kontrak; barang sisa:
+    langkah > resep > kontrak. Mengembalikan `{shrink, shrink_src, yield_factor, byproduct_pct}`."""
+    if s.get("waste_pct") not in (None, ""):
+        shrink, shrink_src = parse_decimal(s.get("waste_pct")), "input langkah"
+    elif contract and parse_decimal(contract.get("shrinkage_pct")) > 0:
+        shrink = parse_decimal(contract.get("shrinkage_pct"))
+        shrink_src = f"kontrak {contract.get('contract_number')}"
+    elif rcp.get("waste_pct") not in (None, ""):
+        shrink, shrink_src = parse_decimal(rcp.get("waste_pct")), "resep proses"
+    else:
+        shrink = parse_decimal(settings.get("default_shrinkage_pct"))
+        shrink_src = "kebijakan global"
+    yf = parse_decimal(s.get("yield_factor"))
+    if yf <= 0 and contract:
+        yf = parse_decimal(contract.get("yield_factor"))
+    byp_pct = parse_decimal(s.get("byproduct_pct")) or parse_decimal(rcp.get("byproduct_pct")) \
+        or (parse_decimal(contract.get("byproduct_pct")) if contract else 0)
+    return {"shrink": shrink, "shrink_src": shrink_src, "yield_factor": yf, "byproduct_pct": byp_pct}
+
+
+async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, input_qty: float, entity_id: str,
+                                settings: Dict[str, Any], engine: Dict[str, Any]) -> Dict[str, Any]:
+    """Estimasi MAJU satu langkah payload SPK persis seperti `create_makloon_order` akan menghitungnya (resep, tahap
+    master, kontrak, susut/yield, rumus GSM). → `{est, in_prod, out_prod, contract, stage}`; `est["factor"]` = hasil
+    per 1 satuan bahan. Dipakai rencana mundur dari rute (N12-02)."""
+    rcp = (await db.process_recipes.find_one({"id": s["recipe_id"]}, {"_id": 0}) or {}) if s.get("recipe_id") else {}
+    process_type = s.get("process_type") or rcp.get("process_type") or "tenun"
+    stage = await _resolve_stage(s, process_type, entity_id, seq)
+    if stage["found"] and stage["process_type"]:
+        process_type = stage["process_type"]
+    changes_stage = stage["changes_stage"]
+    flow = _resolve_material_flow(stage, s, [], seq)
+    out_pid = s.get("output_product_id") or rcp.get("output_product_id") or ("" if changes_stage else input_pid)
+    mk_id = s.get("makloon_id") or rcp.get("default_makloon_id") or ""
+    contract = await resolve_step_contract(s, seq=seq, mk_id=mk_id, process_type=process_type, out_pid=out_pid,
+                                           input_pid=input_pid, entity_id=entity_id)
+    par = resolve_shrink_yield(s, rcp, contract, settings)
+    in_prod = await db.products.find_one({"id": input_pid}, {"_id": 0}) or {}
+    out_prod = await db.products.find_one({"id": out_pid}, {"_id": 0}) or in_prod
+    est = await mcalc.estimate_output(
+        input_product=in_prod, output_product=out_prod, input_qty=input_qty,
+        shrinkage_pct=par["shrink"], shrinkage_source=par["shrink_src"],
+        yield_factor=par["yield_factor"], yield_reason=s.get("yield_override_reason") or "",
+        byproduct_pct=par["byproduct_pct"], process_type=process_type, engine=engine,
+        changes_stage=changes_stage, stage_code=stage["code"], stage_label=stage["label"],
+        material_flow=flow["flow"], material_flow_source=flow["source"])
+    return {"est": est, "in_prod": in_prod, "out_prod": out_prod, "contract": contract, "stage": stage}
+
+
 async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
                                actor_name: str) -> Dict[str, Any]:
     mode = payload.get("mode") or "process_only"
@@ -459,16 +530,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             else (material_qty if i == 1 else prev_output_qty)
 
         # ── Kontrak mitra (SSOT tarif · susut · toleransi) ──────────────────
-        contract: Optional[Dict[str, Any]] = None
-        if s.get("contract_id"):
-            contract = await cs.get_contract(s["contract_id"])
-            if not contract:
-                raise HTTPException(status_code=400,
-                                    detail=f"Langkah {i}: kontrak {s['contract_id']} tidak ditemukan.")
-        elif mk_id:
-            contract = await cs.resolve_active(partner_id=mk_id, process_type=process_type,
-                                               product_id=out_pid, input_product_id=input_pid,
-                                               entity_id=entity_id)
+        contract = await resolve_step_contract(s, seq=i, mk_id=mk_id, process_type=process_type,
+                                               out_pid=out_pid, input_pid=input_pid, entity_id=entity_id)
         mode_contract = settings.get("contract_mode", "warn")
         if not contract and mode_contract != "off":
             msg = (f"Langkah {i} ({process_type}): belum ada kontrak aktif untuk mitra "
@@ -480,16 +543,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             order_warnings.append(msg)
 
         # ── Susut (D-05) & toleransi (D-09): langkah > kontrak > kebijakan ──
-        if s.get("waste_pct") not in (None, ""):
-            shrink, shrink_src = parse_decimal(s.get("waste_pct")), "input langkah"
-        elif contract and parse_decimal(contract.get("shrinkage_pct")) > 0:
-            shrink = parse_decimal(contract.get("shrinkage_pct"))
-            shrink_src = f"kontrak {contract.get('contract_number')}"
-        elif rcp.get("waste_pct") not in (None, ""):
-            shrink, shrink_src = parse_decimal(rcp.get("waste_pct")), "resep proses"
-        else:
-            shrink = parse_decimal(settings.get("default_shrinkage_pct"))
-            shrink_src = "kebijakan global"
+        par = resolve_shrink_yield(s, rcp, contract, settings)   # G1-D MK-0 — satu sumber, dipakai juga rencana rute
+        shrink, shrink_src = par["shrink"], par["shrink_src"]
         if s.get("tolerance_pct") not in (None, ""):
             tolerance = parse_decimal(s.get("tolerance_pct"))
         elif contract and contract.get("tolerance_pct") is not None:
@@ -498,11 +553,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             tolerance = parse_decimal(settings.get("variance_tolerance_pct"))
 
         # ── Estimasi berbasis GSM (PS-03) + override yield sadar ────────────
-        yf = parse_decimal(s.get("yield_factor"))
-        if yf <= 0 and contract:
-            yf = parse_decimal(contract.get("yield_factor"))
-        byp_pct = parse_decimal(s.get("byproduct_pct")) or parse_decimal(rcp.get("byproduct_pct")) \
-            or (parse_decimal(contract.get("byproduct_pct")) if contract else 0)
+        yf, byp_pct = par["yield_factor"], par["byproduct_pct"]
         in_prod = await db.products.find_one({"id": input_pid}, {"_id": 0}) or {}
         out_prod = await db.products.find_one({"id": out_pid}, {"_id": 0}) or in_prod
         est = await mcalc.estimate_output(

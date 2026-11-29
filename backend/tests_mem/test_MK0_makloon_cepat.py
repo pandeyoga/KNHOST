@@ -451,3 +451,69 @@ async def test_MK0_T3_U3_mitra360_spk_sebagian_terbuka(klien, kepala_admin, db, 
          "steps": [{"seq": 1, "makloon_id": mk}], "created_at": now_iso()}])
     out = await makloon_360(mk)
     assert out["finance"]["open_order_count"] == 1
+
+
+# ═══ Task 4 — N12-02 rumus mundur rute = kebalikan rumus maju ═══════════════════════════════════════════════════════
+
+async def _rencana(klien, h, pid, qty):
+    r = await klien.get("/api/makloon-orders/plan-from-route", headers=h, params={"product_id": pid, "qty": qty})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_MK0_T4_U1_rencana_benang_ke_jadi_pakai_gsm(klien, kepala_admin, rantai):
+    """Target 5.000 yd jadi. Mundur dengan rumus maju yang sama dengan SPK:
+    celup (susut 4 %, GSM sama) → PFD = 5.000 ÷ 0,96 = 5.208,333 yd; PFD (susut 2 %) → greige = 5.208,333 ÷ 0,98 =
+    5.314,626 yd; tenun: 1 kg benang → (1 − 3 %) ÷ 0,164592 kg/yd = 5,893361 yd greige → benang = 5.314,626 ÷ 5,893361
+    = 901,7989 → dibulatkan ke atas 901,80 kg. Rumus lama tanpa konversi satuan: 5.000 ÷ 0,96 ÷ 0,98 ÷ 0,97 = 5.479 "kg"."""
+    d = rantai
+    j = await _rencana(klien, kepala_admin, d["v"], 5000)
+    assert j["ready"] is True and j["qty_ready"] is True and j["warnings"] == []
+    pl = j["payload"]
+    assert pl["material_product_id"] == d["y"] and pl["material_unit"] == "kg"
+    assert pl["material_qty"] == 901.80, pl["material_qty"]
+    assert [s["estimate_method"] for s in pl["steps"]] == ["gsm", "gsm", "gsm"]
+    assert any("kg" in ln and "yard" in ln for ln in j["explain"]), j["explain"]
+
+
+async def test_MK0_T4_U2_spk_dari_rencana_menghasilkan_target(klien, kepala_admin, rantai):
+    """SPK yang dibuat dari payload rencana (901,80 kg): estimasi maju 901,80 × 0,97 ÷ 0,164592 = 5.314,66 yd greige →
+    × 0,98 = 5.208,36 yd PFD → × 0,96 = 5.000,03 yd jadi ≥ target 5.000 (selisih hanya pembulatan ke atas bahan)."""
+    d = rantai
+    pl = (await _rencana(klien, kepala_admin, d["v"], 5000))["payload"]
+    o = await buat_spk(klien, kepala_admin, d, material=pl["material_product_id"], qty=pl["material_qty"],
+                       steps=pl["steps"])
+    akhir = float(o["forecast"]["expected_finished_qty"])
+    assert 5000 <= akhir <= 5000.2, akhir
+
+
+async def test_MK0_T4_U3_gsm_kosong_ditandai_bukan_satu_banding_satu(klien, kepala_admin, db, rantai):
+    """Rute benang → greige G0 (tanpa gramasi/lebar) → PFD → jadi. Langkah tenun kg → yard tanpa berat per yard: qty
+    benang tidak bisa dihitung → `qty_ready` false, `material_qty` kosong (wizard meminta diisi), peringatan menyebut SKU
+    greige dan gramasi/lebar. Langkah PFD dari greige tanpa berat (yard → yard) memakai satuan sama dikurangi susut —
+    juga diberi peringatan. Rute & langkah tetap terisi (mitra, kontrak)."""
+    d = rantai
+    t = d["t"]
+    tpl2, v2 = f"tpl2_mk0_{t}", f"v2_mk0_{t}"
+    await db.product_templates.insert_one({"id": tpl2, "name": f"Artikel MK0 tanpa GSM {t}", "stage": "finished",
+                                           "status": "active", "created_at": now_iso()})
+    await db.products.insert_one({"id": v2, "sku": f"MK0-V2-{t}", "name": "MK0 jadi v2", "stage": "finished",
+                                  "fabric_type": "woven", "gramasi": 120, "lebar": 1.5, "template_id": tpl2,
+                                  "base_unit": "yard", "status": "active", "lifecycle": "produksi",
+                                  "created_at": now_iso()})
+    r = await klien.post(f"/api/product-templates/{tpl2}/routes", headers=kepala_admin, json={
+        "name": "Benang sampai jadi (greige tanpa GSM)", "steps": [
+            {"kind": "makloon", "stage_code": "tenun", "input_product_id": d["y"], "output_product_id": d["g0"],
+             "partner_id": d["mA"], "contract_id": d["kA"]},
+            {"kind": "makloon", "stage_code": "pfd", "input_product_id": d["g0"], "output_product_id": d["p"],
+             "partner_id": d["mB"], "contract_id": d["kB"]},
+            {"kind": "makloon", "stage_code": "celup", "input_product_id": d["p"], "partner_id": d["mC"],
+             "contract_id": d["kC"]}]})
+    assert r.status_code == 200, r.text
+    j = await _rencana(klien, kepala_admin, v2, 5000)
+    assert j["ready"] is True and j["qty_ready"] is False
+    assert j["payload"]["material_qty"] is None
+    assert [s["estimate_method"] for s in j["payload"]["steps"]] == ["unknown", "same_unit", "gsm"]
+    assert [s["makloon_id"] for s in j["payload"]["steps"]] == [d["mA"], d["mB"], d["mC"]]
+    pesan = " ".join(j["warnings"])
+    assert f"MK0-G0-{t}" in pesan and "gramasi" in pesan and "Langkah 1" in pesan and "Langkah 2" in pesan, pesan
