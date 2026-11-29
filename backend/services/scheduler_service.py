@@ -93,6 +93,12 @@ async def _lpj_tenggat_job():
     return await job_lpj_tenggat_reminder()
 
 
+async def _makloon_tenggat_job():
+    """G2-F (O10-1) — pengingat tenggat langkah makloon (impor tunda: layanan makloon memuat layanan stok & buku besar)."""
+    from services.makloon_wip_service import job_tenggat_reminder
+    return await job_tenggat_reminder()
+
+
 async def _tax_draft_backfill_job():
     from services import tax_invoice_service as _tis   # TX-T2 — pemulih draf faktur pajak (impor malas)
     return await _tis.job_tax_draft_backfill()
@@ -191,6 +197,15 @@ JOBS: List[Dict[str, Any]] = [
                     "(H-1, lewat), jadi boleh dijalankan berkali-kali.",
      "kind": "daily", "hour": 7, "minute": 50, "fn": _lpj_tenggat_job,
      "link": "petty-cash"},
+    # ── G2-F (O10-1) ─────────────────────────────────────────────────────
+    {"id": "makloon_tenggat_reminder", "label": "Pengingat Tenggat Makloon",
+     "description": "Ingatkan pemegang izin catat progres makloon bila kain di mitra mendekati tenggat langkahnya "
+                    "(tenggat = tanggal kirim + lead time kontrak/mitra; berapa hari sebelumnya diatur di Pengaturan › "
+                    "Pembelian, makloon & tagihan pemasok › Makloon, bawaan 2 hari) dan saat tenggat lewat. Penerima "
+                    "bisa diatur di tabel penerima pengingat. Idempotent: satu pemberitahuan per langkah per jenis "
+                    "(mendekati, lewat) per orang, jadi boleh dijalankan berkali-kali.",
+     "kind": "daily", "hour": 7, "minute": 25, "fn": _makloon_tenggat_job,
+     "link": "makloon-wip"},
     # ── FASE G-6b ─────────────────────────────────────────────────────────
     {"id": "interco_settlement_reminder", "label": "Pengingat Settlement Antar-PT",
      "description": "Ingatkan Keuangan bila saldo satu pasangan PT tidak bergerak lebih lama dari batas di Pusat Pengaturan (antar_entitas.settlement_reminder_days). MENGINGATKAN, bukan memaksa — netting tetap dijalankan manual lewat tombol 'Buat Pelunasan' (keputusan pemilik). Umur saldo dihitung dari aktivitas NYATA (dokumen & settlement terakhir), bukan dari kapan barisnya terakhir dihitung ulang. Idempotent: satu notifikasi per hari per pasangan PT.",
@@ -396,6 +411,7 @@ JOB_REMINDERS: Dict[str, tuple] = {
     "budget_alert": ("budget_alert",), "production_stalled": ("production_stalled",), "ops_stalled": ("ops_stalled",),
     "po_arrival": ("po_arrival", "po_arrival_gudang"), "backorder_ready": ("backorder_ready",),
     "ar_due_soon": ("ar_due_soon",),
+    "makloon_tenggat_reminder": ("makloon_tenggat",),   # G2-F
 }
 #: Kunci pengaturan yang menjadi ambang tiap job → kolom "Ambang" (kunci yang tidak terdaftar dilewati).
 JOB_THRESHOLDS: Dict[str, tuple] = {
@@ -421,6 +437,7 @@ JOB_THRESHOLDS: Dict[str, tuple] = {
     "interco_payment_reminder": ("interco_payment.reminder_days",),
     "contra_bon_reminder": ("contra_bon.reminder_days_before",),
     "lpj_tenggat_reminder": ("kas.lpj_tenggat_hari",),
+    "makloon_tenggat_reminder": ("makloon.peringatan_sebelum_tenggat_hari",),   # G2-F
 }
 
 

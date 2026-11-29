@@ -570,3 +570,128 @@ async def test_G2F_T4_U2_teruskan_dalam_satu_spk_bukan_rantai(klien, kepala_admi
     assert row["seq"] == 2 and row["rantai"] == {"induk": [], "anak": []}
     r = await klien.get("/api/makloon-wip/rantai/mko_tidak_ada", headers=kepala_admin)
     assert r.status_code == 404, r.text
+
+
+# ═══ Task 5 — peringatan mendekati / lewat tenggat ══════════════════════════════════════════════════════════════════
+
+K_PERINGATAN = "makloon.peringatan_sebelum_tenggat_hari"
+
+
+async def simpan_cfg(klien, h, key, value, scope_type="global", scope_id=""):
+    r = await klien.put("/api/config/values", headers=h, json={"items": [
+        {"key": key, "value": value, "scope_type": scope_type, "scope_id": scope_id, "reason": "uji G2-F"}]})
+    assert r.status_code == 200, r.text
+
+
+async def pulihkan_cfg(klien, h, key, *pt):
+    for eid in pt:
+        r = await klien.post("/api/config/values/clear", headers=h,
+                             json={"key": key, "scope_type": "entity", "scope_id": eid, "reason": "pulihkan"})
+        assert r.status_code == 200, r.text
+    r = await klien.post("/api/config/values/reset", headers=h,
+                         json={"key": key, "scope_type": "global", "reason": "pulihkan"})
+    assert r.status_code == 200, r.text
+
+
+async def jalankan_job():
+    from services import scheduler_service as sch
+    return await sch.JOB_MAP["makloon_tenggat_reminder"]["fn"]()
+
+
+async def notif_spk(db, mko, user_id=None):
+    q: Dict[str, Any] = {"type": "makloon_tenggat", "ref": {"$regex": f"^mko_tenggat:{mko}:"}}
+    if user_id:
+        q["recipient_user"] = user_id
+    return await db.notifications.find(q, {"_id": 0}).to_list(100)
+
+
+async def test_G2F_T5_U1_job_terdaftar_dan_penerima_bawaan(db):
+    """Job harian `makloon_tenggat_reminder` terdaftar (pengingat "makloon_tenggat", ambang kunci peringatan); bawaan
+    penerima = semua pemegang izin `makloon_order.update` (bukan nama peran)."""
+    from services import reminder_policy as rp
+    from services import scheduler_service as sch
+    job = sch.JOB_MAP["makloon_tenggat_reminder"]
+    assert job["kind"] == "daily" and job["link"] == "makloon-wip"
+    assert sch.JOB_REMINDERS["makloon_tenggat_reminder"] == ("makloon_tenggat",)
+    assert sch.JOB_THRESHOLDS["makloon_tenggat_reminder"] == (K_PERINGATAN,)
+    assert "makloon_tenggat" in rp.PENGINGAT
+    assert await rp.recipients_for("makloon_tenggat", KSC) == {
+        "reminder": "makloon_tenggat", "mode": "izin", "roles": [], "permission": "makloon_order.update"}
+
+
+async def test_G2F_T5_U2_mendekati_dan_lewat_ke_pemegang_izin_sekali(klien, kepala_admin, db, rantai, akun,
+                                                                     peran_tanpa_acuan):
+    """Tenggat +2 (bawaan peringatan 2 hari) → "mendekati"; tenggat kemarin → "lewat". Pemegang `makloon_order.update`
+    (peran kustom tanpa acuan) menerima masing-masing satu; pemegang `view` saja tidak menerima. Job dua kali → tetap satu
+    per orang per jenis. Tenggat +3 (di luar 2 hari) tidak diperingatkan."""
+    d = rantai
+    t = d["t"]
+    urus = await akun(await peran_tanpa_acuan({"makloon_order": ["view", "update"]}, label="Urus Makloon U2 G2F"))
+    lihat = await akun(await peran_tanpa_acuan({"makloon_order": ["view"]}, label="Lihat Makloon U2 G2F"))
+    dekat_ = await _spk_fixture(db, d, nomor=f"T5D-{t}", mitra="mT5", nama_mitra="Pencelup T5",
+                                tenggat=tambah_hari(hari_ini(), 2))
+    lewat = await _spk_fixture(db, d, nomor=f"T5L-{t}", mitra="mT5", nama_mitra="Pencelup T5", kirim_hari_lalu=6,
+                               tenggat=tambah_hari(hari_ini(), -1))
+    aman = await _spk_fixture(db, d, nomor=f"T5A-{t}", mitra="mT5", nama_mitra="Pencelup T5",
+                              tenggat=tambah_hari(hari_ini(), 3))
+    for _ in range(2):
+        res = await jalankan_job()
+        assert res["scanned"] >= 3, res
+    (n1,) = await notif_spk(db, dekat_, urus["id"])
+    (n2,) = await notif_spk(db, lewat, urus["id"])
+    assert n1["ref"] == f"mko_tenggat:{dekat_}:1:dekat:{tambah_hari(hari_ini(), 2)}#{urus['id']}"
+    assert n1["title"] == f"Makloon mendekati tenggat — T5D-{t} langkah 1"
+    assert "Tenun di Pencelup T5" in n1["body"] and "2 hari lagi" in n1["body"] and "300 kg" in n1["body"], n1["body"]
+    assert n2["title"] == f"Makloon lewat tenggat — T5L-{t} langkah 1" and "lewat 1 hari" in n2["body"]
+    assert (n1["severity"], n2["severity"], n1["link"], n2["entity_id"]) == ("info", "warning", "makloon-wip", KSC)
+    assert await notif_spk(db, aman) == []
+    assert await notif_spk(db, dekat_, lihat["id"]) == [] and await notif_spk(db, lewat, lihat["id"]) == []
+
+
+async def test_G2F_T5_U3_hari_peringatan_per_pt(klien, kepala_admin, db, rantai, akun, peran_tanpa_acuan):
+    """KSC 0 hari → tenggat +2 di KSC tidak diperingatkan (hanya lewat yang dikirim); KANDA tetap bawaan 2 → tenggat +2
+    di KANDA diperingatkan ke pemegang izin yang bertugas di KANDA. KSC 5 → tenggat +4 di KSC diperingatkan."""
+    d = rantai
+    t = d["t"]
+    rid = await peran_tanpa_acuan({"makloon_order": ["view", "update"]}, label="Urus Makloon U3 G2F")
+    u_ksc = await akun(rid)
+    u_kd = await akun(rid, entitas=(KANDA,))
+    try:
+        await simpan_cfg(klien, kepala_admin, K_PERINGATAN, 0, "entity", KSC)
+        ksc2 = await _spk_fixture(db, d, nomor=f"T5K2-{t}", mitra="mT5b", nama_mitra="Mitra T5b",
+                                  tenggat=tambah_hari(hari_ini(), 2))
+        kd2 = await _spk_fixture(db, d, nomor=f"T5KD-{t}", mitra="mT5b", nama_mitra="Mitra T5b", entity=KANDA,
+                                 tenggat=tambah_hari(hari_ini(), 2))
+        await jalankan_job()
+        assert await notif_spk(db, ksc2) == []
+        (n,) = await notif_spk(db, kd2, u_kd["id"])
+        assert n["entity_id"] == KANDA and await notif_spk(db, kd2, u_ksc["id"]) == []
+        await simpan_cfg(klien, kepala_admin, K_PERINGATAN, 5, "entity", KSC)
+        ksc4 = await _spk_fixture(db, d, nomor=f"T5K4-{t}", mitra="mT5b", nama_mitra="Mitra T5b",
+                                  tenggat=tambah_hari(hari_ini(), 4))
+        await jalankan_job()
+        assert len(await notif_spk(db, ksc4, u_ksc["id"])) == 1
+        j = await posisi(klien, kepala_admin, q=f"T5K4-{t}")
+        assert j["items"][0]["status_tenggat"] == "mendekati" and j["hari_peringatan"][KSC] == 5
+    finally:
+        await pulihkan_cfg(klien, kepala_admin, K_PERINGATAN, KSC)
+
+
+async def test_G2F_T5_U4_tabel_penerima_bisa_diubah(klien, kepala_admin, db, rantai, akun):
+    """Tabel penerima pengingat (`notif.reminder_recipients`) baris "makloon_tenggat" → mode peran Gudang: pengingat
+    dikirim ke peran itu (bawaan KP-T7: satu peran = `recipient_role`), bukan lagi per pemegang izin."""
+    from services import reminder_policy as rp
+    d = rantai
+    t = d["t"]
+    bawaan = [dict(r) for r in rp.BAWAAN_PENERIMA if r["reminder"] != "makloon_tenggat"]
+    try:
+        await simpan_cfg(klien, kepala_admin, "notif.reminder_recipients",
+                         bawaan + [{"reminder": "makloon_tenggat", "mode": "peran", "roles": ["warehouse"],
+                                    "permission": ""}])
+        mko = await _spk_fixture(db, d, nomor=f"T5R-{t}", mitra="mT5c", nama_mitra="Mitra T5c",
+                                 tenggat=tambah_hari(hari_ini(), -2))
+        await jalankan_job()
+        (n,) = await notif_spk(db, mko)
+        assert (n["recipient_role"], n["recipient_user"]) == ("warehouse", None), n
+    finally:
+        await pulihkan_cfg(klien, kepala_admin, "notif.reminder_recipients")

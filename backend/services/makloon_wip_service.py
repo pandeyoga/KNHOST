@@ -505,3 +505,68 @@ async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str
             "nilai_terlihat": nilai_terlihat, "urut": urut,
             "buku_besar": (await buku_besar_wip(ents)) if nilai_terlihat else None,
             "hari_peringatan": peringatan, "hari_ini": today}
+
+
+# ─── Pengingat tenggat (O10-1) ──────────────────────────────────────────────────────────────────────────────────────
+
+NOTIF_TENGGAT = "makloon_tenggat"
+PENGINGAT_TENGGAT = "makloon_tenggat"   # `reminder_policy.PENGINGAT` — penerima bisa diatur per PT
+
+
+async def job_tenggat_reminder() -> Dict[str, Any]:
+    """Penjadwal `makloon_tenggat_reminder` — langkah yang kainnya di mitra dan tenggatnya dalam
+    `makloon.peringatan_sebelum_tenggat_hari` (per PT, bawaan 2; 0 = tanpa tahap mendekati) atau sudah lewat → satu
+    pemberitahuan per langkah per jenis (`dekat`/`lewat`) per tenggat per orang (`dedupe_scope="ever"`; aman diulang).
+    Penerima dari tabel penerima pengingat (bawaan: semua pemegang izin `makloon_order.update` di PT itu). Gagal memberi
+    tahu satu langkah → hanya log."""
+    import logging
+    from services import reminder_policy as rp
+    from services.book_date import tanggal_buku, tanggal_panjang
+    log = logging.getLogger("makloon_wip")
+    today = tanggal_buku()
+    ambang = rp.per_pt(KUNCI_PERINGATAN)
+    calon: List[tuple] = []
+    async for o in db.makloon_orders.find(
+            {"status": {"$in": ["in_process", "partially_received"]},
+             "steps": {"$elemMatch": {"status": "issued", "due_date": {"$nin": ["", None]}}}},
+            {"_id": 0, "id": 1, "mko_number": 1, "entity_id": 1, "final_output_name": 1, "steps": 1}):
+        eid = o.get("entity_id") or ""
+        try:
+            hari = max(0, int(float(await ambang(eid) or 0)))
+        except (TypeError, ValueError):
+            hari = 0
+        for s in o.get("steps") or []:
+            due = _tgl(s.get("due_date"))
+            if s.get("status") != "issued" or not due:
+                continue
+            jenis = {"mendekati": "dekat", "lewat": "lewat"}.get(status_tenggat(due, today, hari))
+            calon.append((o, s, due, jenis))
+    rolls = await _roll_di_mitra([s.get("issue_ref") or f"{o['id']}:{s.get('seq')}" for o, s, _d, j in calon if j])
+    dibuat = gagal = 0
+    for o, s, due, jenis in calon:
+        if not jenis:
+            continue
+        sisa_hari = _selisih_hari(today, due)
+        ref = s.get("issue_ref") or f"{o['id']}:{s.get('seq')}"
+        sisa = rolls.get(ref, {})
+        nomor = o.get("mko_number") or ""
+        kapan = (f"{sisa_hari} hari lagi" if sisa_hari > 0 else "hari ini") if jenis == "dekat" \
+            else f"lewat {-sisa_hari} hari"
+        body = (f"{s.get('stage_label') or s.get('process_type') or 'Proses'} di {s.get('makloon_name') or 'mitra'} "
+                f"untuk {nomor}" + (f" ({o['final_output_name']})" if o.get("final_output_name") else "")
+                + f": tenggat {tanggal_panjang(due)}, {kapan}. Di mitra {angka(sisa.get('qty', 0))} "
+                + f"{s.get('input_unit') or ''}".rstrip() + f" ({int(sisa.get('roll', 0))} roll)."
+                + (f" Janji kirim mitra: {tanggal_panjang(s['promised_date'])}." if s.get("promised_date") else "")
+                + " Catat progres atau janji kirim baru di Stok di Mitra.")
+        judul = "mendekati" if jenis == "dekat" else "lewat"
+        try:
+            dibuat += len(await rp.notify(
+                PENGINGAT_TENGGAT, o.get("entity_id") or None, notif_type=NOTIF_TENGGAT,
+                ref=f"mko_tenggat:{o['id']}:{s.get('seq')}:{jenis}:{due}",
+                title=f"Makloon {judul} tenggat — {nomor} langkah {s.get('seq')}", body=body,
+                severity="warning" if jenis == "lewat" else "info", link="makloon-wip", dedupe_scope="ever"))
+        except Exception as exc:  # noqa: BLE001 — satu pemberitahuan gagal tidak menghentikan yang lain
+            gagal += 1
+            log.warning("[makloon_tenggat] pemberitahuan %s langkah %s gagal: %s", nomor, s.get("seq"), exc)
+    detail = f"{dibuat} pemberitahuan tenggat makloon" + (f", {gagal} gagal (lihat log)" if gagal else "")
+    return {"created": dibuat, "scanned": len(calon), "detail": detail}

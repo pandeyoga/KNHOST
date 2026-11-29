@@ -434,7 +434,8 @@ E("makloon.peringatan_sebelum_tenggat_hari", group="pembelian", section="makloon
   impact="Menentukan kapan langkah tampil 'Mendekati tenggat' di Stok di Mitra dan kapan pengingatnya dikirim. Angka "
          "besar = diingatkan lebih awal.",
   example="2 → celup dikirim 1 Des dengan lead time 10 hari (tenggat 11 Des) diingatkan mulai 9 Des",
-  consumers=("services/makloon_wip_service.py:posisi_di_mitra",), risk="low",
+  consumers=("services/makloon_wip_service.py:posisi_di_mitra",
+             "services/makloon_wip_service.py:job_tenggat_reminder"), risk="low",
   permission=_MAKLOON_PERM)
 
 E("makloon.auto_claim", group="pembelian", section="makloon", type="bool", default=True, scopes=G,

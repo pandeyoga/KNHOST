@@ -47,6 +47,7 @@ PENGINGAT: Dict[str, str] = {
     "po_arrival": "Barang PO datang (salinan manajer)",
     "po_arrival_gudang": "Barang PO datang (salinan gudang)",
     "backorder_ready": "Barang pendingan siap (salinan manajer)",
+    "makloon_tenggat": "Makloon mendekati / lewat tenggat",   # G2-F (O10-1)
 }
 MODE_LABEL = {"peran": "Peran yang dipilih", "izin": "Semua pemegang izin"}
 #: Pengingat lintas PT: notifikasinya tidak ber-PT (umur piutang seluruh pelanggan; penyusutan satu periode untuk semua
@@ -60,6 +61,8 @@ BAWAAN_PENERIMA: List[Dict[str, Any]] = [
     *({"reminder": r, "mode": "peran", "roles": ["warehouse"], "permission": ""}
       for r in ("production_stalled", "ops_stalled", "po_arrival_gudang")),
     {"reminder": "ar_due_soon", "mode": "izin", "roles": [], "permission": "ar_receipt.create"},
+    # G2-F (O10-1) — pengingat baru: "pemegang izin kelola makloon" = pemegang izin catat progres mitra.
+    {"reminder": "makloon_tenggat", "mode": "izin", "roles": [], "permission": "makloon_order.update"},
 ]
 
 #: Rantai eskalasi bawaan (dulu `escalation_service.ESCALATION_CHAIN`).
