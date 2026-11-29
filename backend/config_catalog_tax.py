@@ -35,3 +35,15 @@ E("tax.setor_pajak_jenis", group="pajak-pembukuan", section="setor-pajak", type=
   example="Tambah PPh 25 berakun Hutang pajak lainnya → PPh 25 bisa disetor",
   consumers=("services/tax_remittance_service.py:daftar_jenis",),
   permission=("accounting", "manage"), risk="high", requires_reason=True)
+
+# G1-B (14-RB-04) — pagar kas manual: kas KELUAR manual yang kategori/keterangannya memuat salah satu kata ini ditolak dan
+# diarahkan ke dokumen Setor pajak (dulu diam-diam dijurnal ke beban 6-4000). Bawaan = permintaan pemilik O5-3.
+E("tax.setor_pajak_kata_kas_manual", group="pajak-pembukuan", section="setor-pajak", type="list", items="text",
+  default=["ppn", "pph", "setor pajak", "setoran pajak", "ntpn"], scopes=("global", "entity"),
+  label="Kata setor pajak yang ditolak di kas manual",
+  help="Kas keluar manual yang kategori atau keterangannya memuat salah satu kata ini ditolak dan diarahkan ke dokumen "
+       "Setor pajak. Daftar kosong = kas manual tidak diperiksa.",
+  impact="Kas keluar manual berkata ini tidak bisa disimpan. Kas masuk dan kas dari dokumen lain tidak diperiksa.",
+  example="Keterangan \"Setor PPN Oktober\" → ditolak, pakai Setor pajak",
+  consumers=("services/tax_remittance_service.py:kas_manual_setor_pajak", "routers/cash.py:create_cash_transaction"),
+  permission=("accounting", "manage"), risk="medium")

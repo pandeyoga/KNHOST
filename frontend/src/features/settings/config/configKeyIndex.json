@@ -2598,6 +2598,10 @@
   "tax.setor_pajak_jenis": [
    "pajak-pembukuan",
    "setor-pajak"
+  ],
+  "tax.setor_pajak_kata_kas_manual": [
+   "pajak-pembukuan",
+   "setor-pajak"
   ]
  }
 }

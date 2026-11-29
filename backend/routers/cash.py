@@ -201,6 +201,12 @@ async def create_cash_transaction(payload: CashTransactionCreate, request: Reque
     # Kas & Bank 2 (C5) — kategori Pembelian/Gaji (akun lawan persediaan/beban gaji) ditutup untuk kas manual baru.
     if _cl.kategori_kas_manual_ditutup(payload.category):
         raise HTTPException(status_code=400, detail=_cl.PESAN_KATEGORI_PEMBELIAN_GAJI_DITUTUP)
+    # G1-B (TAX-S, 14-RB-04) — setor pajak lewat kas manual dulu diam-diam dijurnal ke beban 6-4000: kas KELUAR berkata
+    # setor pajak (pengaturan `tax.setor_pajak_kata_kas_manual`) ditolak dan diarahkan ke dokumen Setor pajak.
+    from services import tax_remittance_service as _trm
+    _kata_pajak = await _trm.kas_manual_setor_pajak(entity_id, payload.direction, payload.category, payload.description)
+    if _kata_pajak:
+        raise HTTPException(status_code=400, detail=_trm.PESAN_KAS_MANUAL.format(kata=_kata_pajak))
     # Kas MANUAL tidak boleh menunjuk dokumen lain (pembayaran dokumen dicatat dari dokumennya, bukan dari sini).
     if (payload.ref_type or "") not in ("", "manual") or (payload.ref_id or ""):
         raise HTTPException(status_code=400, detail=(

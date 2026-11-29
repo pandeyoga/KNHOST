@@ -588,6 +588,33 @@ async def hapus_lampiran(sid: str, att_id: str, actor: Dict[str, Any]) -> Dict[s
     return safe_doc(await ambil(sid))
 
 
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# Pagar kas manual (14-RB-04): setor pajak tidak lagi diam-diam menjadi beban 6-4000
+# ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+KUNCI_KATA_KAS = "tax.setor_pajak_kata_kas_manual"
+PESAN_KAS_MANUAL = ('Kas keluar ini tampak seperti setor pajak (kata "{kata}"). Setor PPN, PPh 23, dan PPh 4(2) dicatat '
+                    "lewat Pajak › PPN & PPh › Setor pajak supaya hutang pajaknya turun — kas manual akan "
+                    "membebankannya ke beban operasional. Setor PPh 21 dan BPJS lewat Penggajian › Setoran & Pajak.")
+
+
+async def kas_manual_setor_pajak(entity_id: str, direction: str, category: Any, description: Any) -> str:
+    """Pintu kas MANUAL (`routers/cash.py` POST `/cash-transactions`; kartu Asisten memanggil rute yang sama): kata
+    pengaturan `tax.setor_pajak_kata_kas_manual` PT itu yang ada di kategori/keterangan kas KELUAR → kata itu (tolak);
+    tidak ada / kas masuk / daftar kosong → "". Kata dicocokkan di awal kata ("pph" kena "PPh21", tidak kena
+    "suppnya")."""
+    import re
+    from services.config_resolver import value_of
+    if direction != "out":
+        return ""
+    kata = await value_of(KUNCI_KATA_KAS, {"entity_id": entity_id} if entity_id else {})
+    teks = f"{category or ''} {description or ''}".lower()
+    for k in kata if isinstance(kata, list) else []:
+        k = str(k or "").strip().lower()
+        if k and re.search(r"(?<![a-z0-9])" + re.escape(k), teks):
+            return k
+    return ""
+
+
 async def selesaikan_dari_kas(sid: str) -> None:
     """Kait ulang panel Posting Gagal (`posting_registry._retry_cash`): jurnal kas setoran baru saja terbit → setoran yang
     masih `memposting` menjadi `diposting`. Status lain tidak disentuh."""

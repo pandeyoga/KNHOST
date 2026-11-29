@@ -201,8 +201,9 @@ KB41_KUNCI_BELUM = 2
 # terpasang (`supplier_advance_cutover_service.setujui`, dulu bertanda tidak dipakai sejak Tugas 1 — U04 saja): U02
 # dan U04.
 KB43_KUNCI_KONTROL = 1
-# G1-B (TAX-S) — jenis setor pajak `tax.setor_pajak_jenis` (izin `accounting.manage`): U04 saja.
-G1B_KUNCI = 1
+# G1-B (TAX-S) — jenis setor pajak `tax.setor_pajak_jenis` dan pagar kas manual `tax.setor_pajak_kata_kas_manual`
+# (izin `accounting.manage`): U04 saja.
+G1B_KUNCI = 2
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
