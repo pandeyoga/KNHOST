@@ -405,3 +405,46 @@ Rekomendasi bertanda *(usul ringkasan)* berarti laporan sumbernya tidak memberi 
 | M45 | Izin baru dari paket berikutnya (misalnya uang muka pemasok atau tagihan biaya) otomatis ikut ke peran kustom yang dibuat dari Finance/Manajer bila modulnya belum diubah, atau selalu ditambahkan sendiri oleh pengelola peran? | Ikut otomatis bila modulnya belum diubah; selain itu masuk daftar "bawaan menunggu". Satu aturan untuk semua paket *(usul ringkasan)*. | 09-IZ-06; 08-IZ-07 |
 | M46 | **(penting)** Apakah jawaban "K: ya" berarti Bapak mengizinkan migrasi Aturan Persetujuan (K5 `--apply`), dan menyetujui jadwal cadangan + uji pulih (K2)? Cadangan adalah prasyarat setiap `--apply` berikutnya, misalnya ID pihak jurnal lama dan jenis vendor F10. | Ya untuk K2; mohon jadwalnya. K5 dijalankan sesudah Bapak melihat hasil kueri cek. | 08-(c)13; 08-DP-K12 |
 | M47 | Pemeriksaan peran kustom otomatis membuat peran dan akun sementara. Pemeriksaan ini hanya dijalankan di data acuan dev, datanya dihapus sesudahnya, dan tidak pernah dijalankan di VPS? | Ya. | 12-Q5 |
+
+### Jawaban pemilik atas bagian M (29 Nov)
+
+- **M1:** ya. Titipan dibatasi ke PT yang menerimanya.
+- **M2:** pesanan dan komisinya tetap mengikuti keadaan **saat pesanan dibuat**: sales, tim, dan pembagiannya dipotret.
+- **M3:** **Kamis.** Tunai yang belum disetor tidak membuka tahan CBD/DP; barang dilepas setelah uang disetor.
+- **M4:** **tidak bisa.** Pesanan tidak boleh diubah sesudah instruksi bayar dikirim atau saat laporan bayar menunggu.
+  Uang tidak diterima biasa untuk pesanan yang sedang diajukan batal.
+- **"m5":** pemilik menulis "terhadap izin 2 atau lebih karena mungkin m7 saja hanya ada 1 orang". Tafsiran pelaksana,
+  dikonfirmasi ke pemilik: aturan empat mata bergantung pada **jumlah pemegang izin**. Bila ada ≥ 2 orang pemegang izin
+  setuju di PT itu, wajib orang kedua. Bila hanya 1 orang, ia boleh menyetujui sendiri, dan hal itu tercatat.
+- **M26:**
+  - komisi per yard/kg = penjualan **periode berjalan** (SO yang dibuat bulan itu);
+  - **revenue/pencairan** = pembayaran yang masuk bulan itu, termasuk pembayaran pesanan bulan-bulan lalu.
+  Keduanya memang dihitung terpisah: komisi penjualan dan komisi/insentif pencairan.
+- **M28:** pemilik: "maksudnya pembayaran SO". Klarifikasi pelaksana: apakah nota kredit retur, hapus sisa, dan saldo
+  kredit ikut dihitung sebagai "pembayaran SO". Menunggu jawaban.
+- **M29:** ya.
+- **M36:** pemilik bertanya tujuannya. Penjelasan dikirim di percakapan.
+- **M46:** ya. Izin K5 `--apply` dan jadwal cadangan + uji pulih K2.
+
+## N. Kebutuhan baru pemilik (29 Nov, sesudah analisis gap)
+
+Pemilik mengingatkan: setiap fitur baru butuh **fitur pembantu**, dan logikanya harus dipahami dengan benar.
+
+| No | Kebutuhan | Catatan pemilik |
+|---|---|---|
+| N1 | Capaian sales bulanan & tahunan, meter terhadap target, estimasi komisi yang didapat | Pembantu untuk komisi baru |
+| N2 | Tampilan khusus sales atas miliknya sendiri: pesanan, status keep/pending SO, retur & statusnya, outstanding SO & pelanggannya; dengan saring & urut yang baik | UI/UX |
+| N3 | Semua dokumen bisa diedit lewat menu edit dokumen (konfigurasi naskah) yang sudah ada? | Cek cakupan |
+| N4 | Laporan margin rata-rata per pelanggan, per kategori, per SKU, bisa dirinci per pelanggan | Di BI & Analytics |
+| N5 | To-do list per staf/pengguna yang bisa dikonfigurasi | Pernah dibahas sebelumnya |
+| N6 | Rekonsiliasi bank: pintasan menjurnal pengeluaran langsung dari halaman rekonsiliasi bila belum ada jurnalnya | Mirip membuat kwitansi dari mutasi |
+| N7 | Aset: penyusutan dengan opsi metode lengkap (garis lurus/masa pakai, dll.), terjurnal otomatis | |
+| N8 | Pengeluaran kas kecil dicatat dan langsung terjurnal | |
+| N9 | Nilai WIP makloon: tahap benang → greige; nilai tambah jasa dan kaitannya dengan pembayaran pemasok (tempo vs langsung) harus sinkron | Perlu dibahas dari sisi akuntansi |
+| N10 | Pemantauan & pembaruan status WIP makloon, termasuk makloon berantai (benang → … → finished) | |
+| N11 | Logika rantai benang A → greige A → PFD/PFP A → finished A harus teratur, tidak bisa asal | |
+| N12 | Estimasi: berapa finished A yang bisa dihasilkan dari benang A atau greige A yang dimiliki | |
+| N13 | Bukti Kas Pengeluaran (BKK) & Bukti Kas Penerimaan (BKM), di menu/sub-menu yang ada (bukan halaman baru); nomornya bisa menggabung banyak transaksi atau per transaksi | |
+| N14 | Pengeluaran kas kecil: perlu menu khusus? Disatukan dengan uang masuk (outlet/showroom)? Kasus lain seperti reimbursement karyawan | |
+| N15 | Penggajian: komponen gaji, tunjangan, aturan potongan & tambahan (THR, lembur) yang bisa dikonfigurasi | |
+| N16 | Logika cetak surat jalan, packing list, dan muatan per pengiriman: satu SO (mis. 1.000 roll) dikirim beberapa kali/mobil/hari; tiap pengiriman punya dokumen muatannya sendiri (beberapa lampiran), bukan satu SJ total | "Pahami, jangan sampai keliru" |
