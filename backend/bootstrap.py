@@ -2122,6 +2122,8 @@ async def run_bootstrap() -> None:
     await _prt4_sifat()
     from services.custom_role_service import migrate_kpi_permission as _prt4_kpi   # PR-T4 — izin KPI sales lain
     await _prt4_kpi()
+    from services.custom_role_service import migrate_commission_earner_permission as _kb0_penerima   # G2-B KB-0
+    await _kb0_penerima()
     from services.custom_role_service import migrate_prt5_catalog as _prt5_katalog   # PR-T5 — izin mati, modul dipecah
     await _prt5_katalog()
     from services.custom_role_service import migrate_crt1_catalog as _crt1_katalog   # CR-T1 — customer.manage_credit

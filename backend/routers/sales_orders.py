@@ -147,6 +147,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     is_sample_order = (payload.order_type or "").strip().lower() == "sample"
     actor = await require_permission(request, *(("sample_order", "create") if is_sample_order else ("order", "create")))
     tax_mode, tax_reason = await _periksa_tax_override(actor, payload)   # PK-45 — sebelum apa pun dihitung/dinomori
+    from services.komisi_kb0 import penerima_komisi as _cek_penerima
+    _penerima_komisi = await _cek_penerima(actor)   # G2-B (KB-0) — satu penentu "berkomisi" (izin penanda)
     # Diskon manual DIHAPUS untuk SEMUA role — potongan harga HANYA via "Ajukan Harga
     # Khusus" (special-price) yang disetujui manager/admin. Payload discount diabaikan.
     customer = safe_doc(await db.customers.find_one({"id": payload.customer_id}, {"_id": 0}))
@@ -783,8 +785,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "order_type": order_type,
         "sample_billing": sample_billing if is_sample_order else "",
         "sample_payment_status": ("awaiting_approval" if sample_billing == "paid" else "not_required") if is_sample_order else "",
-        # PR-T4 — kategori kerja "sales": pesanan buatannya memakai dirinya sebagai sales.
-        "created_by": actor.get("id"), "sales_id": actor.get("id") if category_of(actor.get("role")) == "sales" else None,
+        # PR-T4 — kategori kerja "sales": pesanan buatannya memakai dirinya sebagai sales. G2-B (KB-0, D-09/M33) — kini
+        # penerima komisi (izin `commission_earner.receive`), bukan kategori peran: walk-in oleh penerima komisi = miliknya.
+        "created_by": actor.get("id"), "sales_id": actor.get("id") if _penerima_komisi else None,
         # SALES REVAMP V2 — transfer antar-entitas auto (Beli per Roll lintas-entitas, 1.b)
         "linked_transfer_ids": created_transfer_ids,
         "intercompany_pending_qty": round(total_pending_ic, 2),
@@ -799,8 +802,10 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # pesanan → pembuat ber-kategori sales → penanggung jawab pelanggan). Fakta insentif & analitik membaca potret ini,
     # jadi serah-terima pelanggan sesudahnya tidak memindahkan pesanan lama.
     from services.analytics_facts import attribute_sales as _attribute_sales
+    # G2-B (KB-0, D-09/M33) — pembuat hanya ikut atribusi bila penerima komisi; selain itu pesanan tanpa tim dan tanpa
+    # sales pelanggan = "Tanpa sales" (house account: tidak berkomisi, tidak masuk omzet siapa pun).
     order["sales_attribution"] = [{"sales_id": sid, "split": round(sp, 6)} for sid, sp in _attribute_sales(
-        order, customer, {actor.get("id") or "": actor}, "team_split")]
+        order, customer, {actor.get("id") or "": actor} if _penerima_komisi else {}, "team_split")]
     await db.sales_orders.insert_one(order)
     if any(it.get("sample_cut_status") == "awaiting_internal" for it in order["items"]):
         from services import sample_sale_service as _smpi   # L06 LN-061-T01 — ownership dulu

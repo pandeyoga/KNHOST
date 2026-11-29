@@ -108,21 +108,35 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
     customers = [c async for c in db.customers.find(cust_filter, {"_id": 0})]
     cust_ids = [c["id"] for c in customers]
 
-    orders: List[Dict[str, Any]] = []
-    if cust_ids:
-        oq: Dict[str, Any] = {"customer_id": {"$in": cust_ids}}
-        if entity_id and entity_id != "all":
-            oq["entity_id"] = entity_id   # SO entitas lain dari pelanggan yang sama tidak ikut dihitung
-        orders = [o async for o in db.sales_orders.find(oq, {"_id": 0})]
+    # G2-B (KB-0, 11-D-05) — SATU pemilik angka dengan mesin komisi dan Capaian: pesanan & uang masuk dibagi menurut
+    # porsi potret atribusi (`komisi_kb0.Atribusi`). Bulan beraturan lama (final sebelum paket KB-0): seperti dulu —
+    # semua pesanan pelanggan milik sales ini, penuh, tanpa co-sales. Pelanggan, piutang, & status kredit tetap per
+    # pelanggan yang dipegang sales ini.
+    oq: Dict[str, Any] = kb0.filter_pesanan_sales(sales_id, cust_ids)
+    if entity_id and entity_id != "all":
+        oq["entity_id"] = entity_id   # SO entitas lain dari pelanggan yang sama tidak ikut dihitung
+    orders = [o async for o in db.sales_orders.find(oq, {"_id": 0})]
     live_orders = [o for o in orders if o.get("status") not in DEAD_STATUSES]
-    period_orders = [o for o in live_orders if _in_period(o.get("created_at"), period)]
 
-    total_sales = sum(_order_grand_total(o) for o in period_orders)
+    total_sales = 0.0
     total_collected = 0.0
+    orders_count = 0
     pembaca = PembacaBayar(sales_id, entity_id)   # G2-B (KB-0, 11-D-26/D-27) — satu daftar jenis uang & satu pembaca bulan
+    atribusi = kb0.Atribusi(sales_id, cust_ids)
+    milik = set(cust_ids)
     for o in live_orders:
-        total_collected += await kb0.bayar_dalam_periode(pembaca, o.get("payments") or [], o.get("entity_id") or "",
-                                                         period)
+        ent_o = o.get("entity_id") or ""
+        # versi lama KPI: semua pesanan pelanggan milik sales ini, penuh (tanpa tim/porsi)
+        bobot = {kb0.VERSI_LAMA: 1.0 if o.get("customer_id") in milik else 0.0, kb0.VERSI_KB0: await atribusi.kb0(o)}
+        if max(bobot.values()) <= 0:
+            continue
+        if _in_period(o.get("created_at"), period):
+            w = bobot[await pembaca.versi_of(ent_o, kb0.bulan_lama({"created_at": o.get("created_at")}))]
+            if w > 0:
+                total_sales += _order_grand_total(o) * w
+                orders_count += 1
+        for v, jumlah in (await kb0.bayar_per_versi(pembaca, o.get("payments") or [], ent_o, period)).items():
+            total_collected += jumlah * bobot[v]
 
     # K-01 (26 Okt) — `overdue_amount` (Performa Saya "Lewat Jatuh Tempo", papan tim Dasbor Manajer) memakai definisi
     # layar Piutang: lewat ≥ 1 hari setelah jatuh tempo (SJ pertama + termin) — diselaraskan di
@@ -143,7 +157,6 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
             warning += 1
 
     new_customers = len([c for c in customers if _in_period(c.get("created_at"), period)])
-    orders_count = len(period_orders)
     aov = total_sales / orders_count if orders_count else 0
     collection_rate = (total_collected / total_sales) if total_sales else 0
     return {
@@ -608,8 +621,9 @@ async def _compute_commission_per_sku(
     # 08-DP-C5 (G2-B T1) — kursor tanpa batas (dulu 2.000 pelanggan / 8.000 pesanan per sales, sisanya hilang diam-diam).
     customers = [c async for c in db.customers.find(cust_filter, {"_id": 0, "id": 1})]
     cust_id_set = {c["id"] for c in customers}
-    # F-4c — sertakan order ber-`sales_team` (join/group sales) walau customer-nya tak di-assign ke sales ini.
-    order_filter: Dict[str, Any] = {"$or": [{"customer_id": {"$in": list(cust_id_set)}}, {"sales_team.sales_id": sales_id}]}
+    # F-4c — sertakan order ber-`sales_team` (join/group sales) walau customer-nya tak di-assign ke sales ini. G2-B (KB-0,
+    # D-05/D-09) — + pesanan yang potret atribusinya / sales pesanannya sales ini (walk-in, pelanggan sudah pindah).
+    order_filter: Dict[str, Any] = kb0.filter_pesanan_sales(sales_id, cust_id_set)
     if entity_id and entity_id != "all":  # G3 D4-SALES-03 — basis komisi hanya SO entitas yang diminta
         order_filter["entity_id"] = entity_id
     orders = [o async for o in db.sales_orders.find(order_filter, {"_id": 0})]
@@ -621,23 +635,19 @@ async def _compute_commission_per_sku(
     mentah_pt: Dict[str, float] = {}   # BTP-5 — komisi mentah per PT pesanan (saldo potongan per sales per PT)
     nilai_final = penilai_final(sales_id, entity_id)   # BTP-5 (R16) — bulan bayar sudah final sebelum peristiwa?
     pembaca = PembacaBayar(sales_id, entity_id)         # G2-B (KB-0) — jenis uang & bulan bayar per versi aturan bulan
+    atribusi = kb0.Atribusi(sales_id, cust_id_set)      # G2-B (KB-0, D-05/D-09) — porsi per versi aturan
+    bulan_awal = bulan_awal_periode(period)
 
     for o in live:
-        # F-4c — bobot atribusi insentif untuk sales_id pada order ini.
-        #   order ber-sales_team → split_pct anggota; selain itu → 1.0 (atribusi assigned_sales lama).
-        team = o.get("sales_team") or []
-        if team:
-            member = next((m for m in team if m.get("sales_id") == sales_id), None)
-            if not member:
-                continue
-            weight = float(member.get("split_pct", 0) or 0) / 100.0
-        else:
-            if o.get("customer_id") not in cust_id_set:
-                continue
-            weight = 1.0
-        if weight <= 0:
-            continue
+        # F-4c — bobot atribusi insentif untuk sales_id pada order ini. G2-B (KB-0) — per VERSI aturan bulan bayar:
+        #   lama → order ber-sales_team → split_pct anggota; selain itu → 1.0 bila pelanggannya kini milik sales ini;
+        #   KB-0 → SATU pemilik angka (`komisi_kb0.Atribusi.kb0`: potret `sales_attribution`, sama dengan Capaian).
         ent_o = o.get("entity_id") or ""
+        bobot = await atribusi.bobot(o)
+        if max(bobot.values()) <= 0:
+            continue
+        # bobot baris tanpa uang / pesanan ber-peristiwa = versi bulan pertama periode itu
+        weight = bobot[await pembaca.versi_of(ent_o, bulan_awal) if bulan_awal else kb0.VERSI_KINI]
         order_in_period = _in_period(o.get("created_at"), period)
         peristiwa = _peristiwa(o)
         mati = o.get("status") in DEAD_STATUSES
@@ -646,20 +656,30 @@ async def _compute_commission_per_sku(
             if gt <= 0:
                 continue
             # G2-B (KB-0, 11-D-26/D-27) — hanya uang dibayar klien (pengaturan), bulan dari satu pembaca bulan bayar;
-            # bulan beraturan lama: semua baris, pembaca lama (persis dulu).
-            paid_in_period = await kb0.bayar_dalam_periode(pembaca, o.get("payments") or [], ent_o, period)
-            bagian: List[Tuple[Optional[str], List[Dict[str, Any]], float]] = [
-                (None, o.get("items") or [], min(paid_in_period / gt, 1.0))]
+            # bulan beraturan lama: semua baris, pembaca lama (persis dulu). Fraksi dibagi per versi bulan bayar.
+            per_versi = await kb0.bayar_per_versi(pembaca, o.get("payments") or [], ent_o, period)
+            paid_in_period = sum(per_versi.values())
+            fraksi_total = min(paid_in_period / gt, 1.0) if paid_in_period else 0.0
+            bagian: List[Tuple[Optional[str], List[Dict[str, Any]], float, float]] = [
+                (None, o.get("items") or [], fraksi_total * jumlah / paid_in_period, bobot[v])
+                for v, jumlah in sorted(per_versi.items()) if jumlah and bobot[v] > 0]
+            if not bagian:
+                if weight <= 0:
+                    continue
+                bagian = [(None, o.get("items") or [], 0.0, weight)]
             contributes = order_in_period or paid_in_period > 0
         else:   # BTP-5 (A1-6, R16) — pesanan batal sesudah bayar / tutup sisa
+            if weight <= 0:
+                continue
             kode_koreksi, waktu = peristiwa
-            bagian, paid_in_period = await _bagian_peristiwa(o, kode_koreksi, waktu, period, nilai_final, pembaca)
-            if not bagian:
+            bagian3, paid_in_period = await _bagian_peristiwa(o, kode_koreksi, waktu, period, nilai_final, pembaca)
+            if not bagian3:
                 if mati:
                     continue   # pesanan batal hanya muncul di periode yang ada komisinya
-                bagian = [(None, _dasar_komisi(o)[0], 0.0)]   # pesanan hidup tanpa uang di periode ini: baris 0
+                bagian3 = [(None, _dasar_komisi(o)[0], 0.0)]   # pesanan hidup tanpa uang di periode ini: baris 0
+            bagian = [(j, ls, fr, weight) for j, ls, fr in bagian3]
             contributes = not mati and (order_in_period or paid_in_period > 0)
-        for jenis, lines, fraksi in bagian:
+        for ke, (jenis, lines, fraksi, w_bagian) in enumerate(bagian):
             for line in lines:
                 base_qty = _qty_dasar(line)
                 if base_qty <= 0:
@@ -670,11 +690,11 @@ async def _compute_commission_per_sku(
                     continue   # tanpa tarif (dipotret kosong / ≤ 0) = tanpa komisi, seperti dulu
                 cost, cost_known = await cost_for_line(line, line.get("product_id"))
                 hitung = hitung_koreksi if jenis == "asli" else hitung_baris
-                h = hitung(aturan, line, fraksi=fraksi, bobot=weight, biaya=cost, biaya_diketahui=cost_known,
+                h = hitung(aturan, line, fraksi=fraksi, bobot=w_bagian, biaya=cost, biaya_diketahui=cost_known,
                            pengali_capaian=faktor_capaian)
                 total += h["komisi"]
                 mentah_pt[ent_o] = mentah_pt.get(ent_o, 0.0) + h["komisi"]
-                if contributes and not peristiwa:
+                if contributes and not peristiwa and ke == 0:   # proyeksi sekali per pesanan (bagian pertama)
                     projection_full += h["komisi_penuh"]
 
                 # Rincian per artikel (tanpa angka margin/HPP): gabung per artikel (atau SKU bila tanpa artikel) × tarif
@@ -703,7 +723,7 @@ async def _compute_commission_per_sku(
                               "_label": label_koreksi(peristiwa[0], nomor, kata)})
                 if jenis:
                     b["capped"] = bool(b["capped"] or h["dibatasi"])
-                b["qty_base"] += h["qty_dasar_terbayar"] * weight
+                b["qty_base"] += h["qty_dasar_terbayar"] * w_bagian
                 b["commission"] += h["komisi"]
                 if h["selisih_pct"] is not None:
                     b["_selisih"].add(h["selisih_pct"])

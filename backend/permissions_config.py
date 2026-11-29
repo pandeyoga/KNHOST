@@ -1088,6 +1088,20 @@ for _role, _mods in KMT3_DEFAULT_PAIRS.items():
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
+# G2-B (paket komisi KB-0; 11-D-09, D-31, D-08; keputusan pemilik M33) — izin PENANDA penerima komisi: sumber daya baru
+# `commission_earner` (modul sakelar "Penerima komisi penjualan", tanpa menu), aksi `receive`. Satu penentu "berkomisi"
+# untuk daftar sales (`incentive_targets.sales_roster`), slip gaji (`hr_payroll_service._commission_for`), akrual, tim
+# pesanan, dan atribusi walk-in (`sales_orders.create_order`) — dulu kategori peran `sales`.
+# Menyimpang dari `02_STANDAR.md` §3.2 butir 1: Admin TIDAK menerima pasangan ini (izin penanda, bukan wewenang; Admin
+# bukan penerima komisi hari ini). `access_modules.full_actions` membaca `EXTRA_ACTIONS`. Instalasi lama: peran bawaan
+# `sales` menerimanya lewat `bootstrap.sync_permission_modules`; peran (bawaan & kustom) yang hari ini berkategori sales
+# menerimanya sekali lewat `custom_role_service.migrate_commission_earner_permission` (`kb0:izin-penerima-komisi`).
+# ═══════════════════════════════════════════════════════════════════════════
+G2B_COMMISSION_EARNER = ("commission_earner", "receive")
+EXTRA_ACTIONS["commission_earner"] = ["receive"]
+DEFAULT_PERMISSIONS["sales"]["commission_earner"] = ["receive"]
+
+# ═══════════════════════════════════════════════════════════════════════════
 # K-SDM-01 (keputusan pemilik 17 Nov 2026: "SDM/HR itu dipegang finance juga") — Finance mengerjakan SDM & penggajian:
 # data karyawan (lihat, tambah, ubah, data pribadi/gaji), kehadiran (presensi, cuti, lembur, kalender libur, shift),
 # komponen & aturan gaji (`hr.manage_payroll`), dan MENYIAPKAN serta MEMPOSTING proses gaji (`payroll.create`,

@@ -30,7 +30,8 @@ for _r in DEFAULT_PERMISSIONS:   # PR-T2 — izin pengganti gerbang nama peran (
 # Butir di `migrations_applied`: 15 butir PR-T9 + `prt2:gerbang-peran` (PR-T2) + `prt4:sifat-peran` dan
 # `prt4:izin-kpi-sales` (PR-T4) + `prt5:katalog` (PR-T5) + `crt1:izin-kredit` (CR-T1 — `customer.manage_credit` dibuang).
 # PK-22 — + `pk22:izin-penggajian` (pemegang `hr.manage_payroll` diberi `payroll.*`).
-JUMLAH_MIGRASI = 21
+# G2-B (KB-0) — + `kb0:izin-penerima-komisi` (peran berkategori sales diberi `commission_earner.receive`).
+JUMLAH_MIGRASI = 22
 # Pencabutan izin bawaan yang SENGAJA dibuat unit sesudah PR-T9.
 DICABUT_SESUDAH = {r: {"vendor_bill": {"view"}, "landed_cost": {"view"}, "input_tax": {"view"}}
                    for r in ("warehouse", "warehouse_admin")}   # PK-17 (IA-02)
@@ -126,6 +127,8 @@ for _r, _tambah in _pc.PYT4_DEFAULT_PAIRS.items():
 for _r, _tambah in _pc.KMT3_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# G2-B (KB-0) — izin penanda penerima komisi `commission_earner.receive` (Sales; `permissions_config` blok G2-B).
+TAMBAHAN_SESUDAH.setdefault("sales", {}).setdefault("commission_earner", set()).add("receive")
 # R0 (integrasi `main` FIX-6, keputusan pemilik 10 Nov 2026) — MD mengunduh lembar perbaikan master / ekspor produk
 # (`product.export`, `DEFAULT_PERMISSIONS["md"]`; matriks tersimpan menerimanya lewat `sync_permission_modules`).
 TAMBAHAN_SESUDAH.setdefault("md", {}).setdefault("product", set()).add("export")

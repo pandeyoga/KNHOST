@@ -119,3 +119,90 @@ async def bayar_dalam_periode(pembaca: PembacaBayar, payments: List[Dict[str, An
         if ikut and bulan_dalam(b, period):
             total += float(p.get("amount", 0) or 0)
     return total
+
+
+async def bayar_per_versi(pembaca: PembacaBayar, payments: List[Dict[str, Any]], ent: str,
+                          period: Optional[str]) -> Dict[int, float]:
+    """`{versi: Σ baris bayar dihitung berbulan di period}` — bobot atribusi pesanan mengikuti versi bulan bayarnya."""
+    out: Dict[int, float] = {}
+    for p in payments or []:
+        b, v, ikut = await pembaca.baca(p, ent)
+        if ikut and bulan_dalam(b, period):
+            out[v] = out.get(v, 0.0) + float(p.get("amount", 0) or 0)
+    return out
+
+
+# ── Penerima komisi (11-D-31, D-08, D-09; izin penanda `commission_earner.receive`) ─────────────────────────────────
+#: Pemeriksa izin penanda (sama dengan `permissions_config.G2B_COMMISSION_EARNER`; literal untuk INV-PERM-01).
+IZIN_PENERIMA = ("commission_earner", "receive")
+
+
+def _izin_penerima() -> Tuple[str, str]:
+    return IZIN_PENERIMA
+
+
+def penerima_dari_matriks(matrix: Dict[str, Any], role: Optional[str]) -> bool:
+    """Peran memegang izin penerima komisi menurut matriks izin yang sudah dimuat (tanpa kueri)."""
+    res, act = _izin_penerima()
+    acts = ((matrix or {}).get(role or "") or {}).get(res) or []
+    return act in acts or "*" in acts
+
+
+async def penerima_komisi(user: Optional[Dict[str, Any]]) -> bool:
+    """Akun ini penerima komisi penjualan (`commission_earner.receive`) — satu penentu "berkomisi"."""
+    if not user:
+        return False
+    from dependencies import has_permission
+    res, act = _izin_penerima()
+    return await has_permission(user, res, act)
+
+
+# ── Satu pemilik angka (11-D-05, D-09, M2, M33) ─────────────────────────────────────────────────────────────────────
+class Atribusi:
+    """Porsi sales `sales_id` atas pesanan menurut dua versi aturan:
+
+    * `lama(o)` — mesin sebelum KB-0: anggota `sales_team` → `split_pct`; tanpa tim → 1 bila pelanggannya kini milik
+      sales ini (`cust_ids`), selain itu 0;
+    * `kb0(o)` — SATU pemilik angka = `incentive_facts.attribution` (potret `sales_attribution` saat pesanan dibuat;
+      pesanan lama tanpa potret: tim → sales pesanan → pembuat berkategori sales → pemilik pelanggan), sama dengan
+      Capaian. Walk-in tanpa sales penerima komisi = "Tanpa sales" (tidak berkomisi, tidak masuk omzet siapa pun).
+    Pelanggan & pembuat dimuat sekali per proses hitung."""
+
+    def __init__(self, sales_id: str, cust_ids: Iterable[str]):
+        self.sales_id = sales_id
+        self.cust_ids = set(cust_ids)
+        self._cust: Dict[str, Dict[str, Any]] = {}
+        self._users: Dict[str, Dict[str, Any]] = {}
+
+    def lama(self, o: Dict[str, Any]) -> float:
+        team = o.get("sales_team") or []
+        if team:
+            m = next((m for m in team if m.get("sales_id") == self.sales_id), None)
+            return float(m.get("split_pct", 0) or 0) / 100.0 if m else 0.0
+        return 1.0 if o.get("customer_id") in self.cust_ids else 0.0
+
+    async def kb0(self, o: Dict[str, Any]) -> float:
+        from services.analytics_facts import snapshot_attribution
+        snap = snapshot_attribution(o)
+        if not snap:
+            from services.incentive_facts import attribution
+            cid = o.get("customer_id") or ""
+            if not o.get("sales_team") and not o.get("sales_id"):   # aturan sampai pembuat / pemilik pelanggan
+                from db import db
+                uid = o.get("created_by") or ""
+                if cid not in self._cust:
+                    self._cust[cid] = await db.customers.find_one({"id": cid}, {"_id": 0, "assigned_sales_id": 1}) or {}
+                if uid and uid not in self._users:
+                    self._users[uid] = await db.users.find_one({"id": uid}, {"_id": 0, "id": 1, "role": 1}) or {}
+            snap = attribution(o, self._cust.get(cid) or {}, self._users)
+        return sum(sp for sid, sp in snap if sid == self.sales_id)
+
+    async def bobot(self, o: Dict[str, Any]) -> Dict[int, float]:
+        return {VERSI_LAMA: self.lama(o), VERSI_KB0: await self.kb0(o)}
+
+
+def filter_pesanan_sales(sales_id: str, cust_ids: Iterable[str]) -> Dict[str, Any]:
+    """Klausa pesanan yang MUNGKIN milik sales ini menurut salah satu versi aturan (pelanggannya, tim, potret, sales
+    pesanan); porsinya ditentukan `Atribusi`."""
+    return {"$or": [{"customer_id": {"$in": list(cust_ids)}}, {"sales_team.sales_id": sales_id},
+                    {"sales_attribution.sales_id": sales_id}, {"sales_id": sales_id}]}

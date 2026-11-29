@@ -367,6 +367,60 @@ async def migrate_kpi_permission() -> Dict[str, Any]:
     return {"diberi": granted}
 
 
+KB0_EARNER_MIGRATION_ID = "kb0:izin-penerima-komisi"
+
+
+async def migrate_commission_earner_permission() -> Dict[str, Any]:
+    """G2-B (KB-0, 11-D-31) — sekali jalan (`kb0:izin-penerima-komisi`): izin penanda `commission_earner.receive` untuk
+    setiap peran (bawaan & kustom) yang HARI INI berkategori kerja sales (`role_registry.category_of`) — dulu kategori
+    itulah penentu "berkomisi" (slip gaji, daftar sales, walk-in); sesudahnya izin yang terlihat dan bisa dicabut.
+    Pasangan bawaan `sales` dicatat di `defaults_applied` supaya `sync_permission_modules` tidak meneruskannya lagi
+    (pencabutan Admin sesudahnya bertahan). Dipanggil `bootstrap.run_bootstrap` sesudah migrasi PR-T4, sebelum
+    `sync_permission_modules`."""
+    from permissions_config import G2B_COMMISSION_EARNER
+    res, act = G2B_COMMISSION_EARNER
+    record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0})
+    if not record or record.get("migrations_applied") is None or \
+            KB0_EARNER_MIGRATION_ID in (record.get("migrations_applied") or []):
+        return {"diberi": []}
+    matrix: Dict[str, Any] = record.get("matrix") or {}
+    customs = {c["id"]: c async for c in db.custom_roles.find({}, {"_id": 0})}
+    granted: List[str] = []
+    for rid in [*[r for r in matrix if r not in customs], *customs]:
+        perms = matrix.get(rid)
+        if perms is None or reg.category_of(rid) != "sales":
+            continue
+        acts = list(perms.get(res) or [])
+        if act not in acts:
+            perms[res] = acts + [act]
+            granted.append(rid)
+    patch: Dict[str, Any] = {}
+    applied = record.get("defaults_applied")
+    if applied is not None:
+        for rid, mods in DEFAULT_PERMISSIONS.items():
+            if act in (mods.get(res) or []):
+                done = applied.setdefault(rid, {})
+                cur = list(done.get(res) or [])
+                done[res] = cur + [a for a in (act,) if a not in cur]
+        patch["defaults_applied"] = applied
+    if granted:
+        patch.update({"matrix": matrix, "updated_at": now_iso()})
+    update: Dict[str, Any] = {"$addToSet": {"migrations_applied": KB0_EARNER_MIGRATION_ID}}
+    if patch:
+        update["$set"] = patch
+    await db.permission_settings.update_one({"id": "default"}, update)
+    for cid in granted:
+        if cid in customs:
+            await db.custom_roles.update_one({"id": cid}, {"$set": {
+                "levels": {k: v["level"] for k, v in levels_of(matrix.get(cid) or {}).items()}, "updated_at": now_iso()}})
+    if granted:
+        from dependencies import audit
+        await audit("Sistem (migrasi G2-B KB-0)", "role_commission_earner_migrated", "permission_settings", "default",
+                    {f"{res}.{act}": granted},
+                    reason="G2-B — penerima komisi dulu kategori peran sales, kini izin yang terlihat dan bisa dicabut")
+    return {"diberi": granted}
+
+
 PRT5_MIGRATION_ID = "prt5:katalog"
 
 

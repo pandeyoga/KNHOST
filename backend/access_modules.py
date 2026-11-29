@@ -392,6 +392,13 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
                                         # definisi angka `insentif.*` diubah di Pengaturan › Penjualan › Aturan
                                         "settings-hub", "settings-sales", "settings-cfg-sales"]})
 
+# ─── G2-B (KB-0) — penanda penerima komisi (modul sakelar Mati/Nyala, tanpa menu; `permissions_config` blok G2-B) ────
+MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "incentive") + 1, {
+    "id": "commission_earner", "group": "Organisasi", "label": "Penerima komisi penjualan",
+    "description": "Akun berperan ini menerima komisi penjualan: masuk daftar sales PT, bisa menjadi anggota tim "
+                   "pesanan, pesanan walk-in buatannya berkomisi, dan komisinya dihitung di slip gaji serta diakru.",
+    "resources": ["commission_earner"], "nav": []})
+
 # ─── PM-T4 — titipan tunai sales (docs/blueprint/unit/PM-T4.md, "Izin dan peran") ──────────────────────────────────
 # Sumber daya `cash_holding` masuk modul "Kas, Bank & Kasus Keuangan"; tab Keuangan › Kas & Bank › Titipan Sales
 # (`cash-holdings`). Kartu "Titipan Saya" di HP sales bukan menu (Beranda HP).
@@ -738,6 +745,9 @@ ACTION_LABEL.update({"incentive.view_margin": "Lihat margin"})
 ACTION_LABEL.update({"incentive.prepare": "Siapkan lembar insentif", "incentive.approve": "Sahkan lembar insentif"})
 # PR-T4 — KPI & komisi sales lain (modul Pesanan Penjualan; dulu daftar nama peran di `_kpi_scope`).
 ACTION_LABEL.update({"order.view_sales_kpi": "Lihat KPI & komisi sales lain"})
+# G2-B (KB-0) — penanda penerima komisi (modul sakelar).
+RESOURCE_LABEL["commission_earner"] = "Penerima komisi penjualan"
+ACTION_LABEL.update({"commission_earner.receive": "Menerima komisi penjualan"})
 # KP-T8 — kunci layanan luar & koneksi WhatsApp (modul Pusat Pengaturan).
 RESOURCE_LABEL["integration"] = "Integrasi & Kunci Layanan Luar"
 ACTION_LABEL["integration.manage"] = "Kelola"
