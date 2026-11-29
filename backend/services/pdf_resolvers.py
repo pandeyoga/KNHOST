@@ -1126,6 +1126,12 @@ async def resolve_delivery_manifest(doc, db):
     }
 
 
+async def _shipment_head(doc):
+    """Kepala muatan (dokumen `shipments` terawal bernomor sama) — sumber kanonik cetak & tanda tangan SJ."""
+    from services import shipment_load_service as sls
+    return (await sls.siblings(doc))[0]
+
+
 async def _shipment_list_rows(rows, db):
     """Pusat Dokumen — dokumen `shipments` per barang → satu baris per nomor SJ (kepala sesungguhnya, bukan kepala di
     halaman ini saja)."""
@@ -1661,11 +1667,16 @@ DOC_REGISTRY = {
     "picking_list":    {"label": "Surat Pengambilan Barang", "collection": "sales_orders",    "module": "wms",            "esignable": False, "resolver": resolve_picking_list},
     # G1-E (SJ-1) — "Daftar Kemasan" tingkat SO dicabut: daftar roll kini lampiran tiap Surat Jalan per muatan dan tabel
     # status roll di Rekap. "Surat Jalan Pengiriman" tingkat SO menjadi REKAP PENGIRIMAN (bukan SJ; tidak ditandatangani).
-    "delivery_note":   {"label": "Rekap Pengiriman",      "collection": "sales_orders",  "module": "wms",            "esignable": False, "resolver": resolve_delivery_note},
+    # G1-fix (Z-I2, keputusan lead) — Rekap = dokumen PELACAKAN pesanan tanpa harga yang ditanyakan pelanggan ke sales:
+    # modul `order` (dulu `wms`: sales harus diberi Operasi Gudang untuk mencetaknya). SJ, Daftar Kemasan, Surat
+    # Pengambilan tetap `wms`.
+    "delivery_note":   {"label": "Rekap Pengiriman",      "collection": "sales_orders",  "module": "order",          "esignable": False, "resolver": resolve_delivery_note},
     # G1-E (SJ-1) — Surat Jalan per muatan (gabungan dokumen bernomor sama; `source_id` = kepala nomor itu). Kunci =
     # jenis jejak kanonik `shipment`, sehingga Jejak Dokumen bisa mencetaknya. `list_rows` = satu baris per nomor.
+    # G1-fix (Z-M2) — `canonical` = dokumen kepala nomor itu: cetak/tanda tangan lewat id anggota (kartu Jejak Dokumen)
+    # memakai tanda tangan & rujukan kepala (`pdf_service.canonical_source`).
     "shipment":        {"label": "Surat Jalan",          "collection": "shipments",       "module": "wms",            "esignable": True,  "resolver": resolve_shipment,
-                        "list_rows": _shipment_list_rows},
+                        "list_rows": _shipment_list_rows, "canonical": _shipment_head},
     # G1-E (SJ-2) — manifest satu kendaraan (nomor LG, semua SJ + roll), ditandatangani gudang & sopir.
     "delivery_manifest": {"label": "Manifest Kendaraan", "collection": "logistics_deliveries", "module": "logistics", "esignable": True, "resolver": resolve_delivery_manifest},
     "put_away":        {"label": "Daftar Put-Away",     "collection": "purchase_orders", "module": "wms",            "esignable": False, "resolver": resolve_put_away},

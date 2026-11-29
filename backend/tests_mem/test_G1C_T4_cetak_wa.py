@@ -32,8 +32,8 @@ async def test_cetak_ditolak_bila_izin_modul_dokumen_tidak_dipegang(klien, sesi,
 
 
 async def test_cetak_lolos_pemeriksaan_modul_untuk_peran_pemegangnya(klien, sesi, akun, db):
-    gudang = await akun("warehouse")     # wms.view ya → surat jalan/picking boleh
-    r = await klien.get("/api/pdf/render/delivery_note/tidak-ada", headers=await sesi(gudang))
+    gudang = await akun("warehouse")     # wms.view ya → surat pengambilan boleh (Rekap kini modul pesanan, G1-fix)
+    r = await klien.get("/api/pdf/render/picking_list/tidak-ada", headers=await sesi(gudang))
     assert r.status_code == 404, r.text  # lolos izin; dokumen tak ada
     sales_admin = await akun("sales_admin")
     so = await _so(db)

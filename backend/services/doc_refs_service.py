@@ -435,8 +435,18 @@ def may_see_amount(doc_type: str, viewer_perms: Optional[Dict[str, List[str]]]) 
 
 def redact_node(node: Dict[str, Any], viewer_perms: Optional[Dict[str, List[str]]]) -> Dict[str, Any]:
     """Simpul/butir rujukan tanpa nominal bila izin modul sumbernya tidak dipegang. Nomor, jenis, status, tanggal,
-    dan judul tetap; tombol buka & cetak dimatikan (`can_open`, `pdf_doc_type`)."""
-    if not node or may_see_amount(node.get("doc_type") or "", viewer_perms):
+    dan judul tetap; tombol buka & cetak dimatikan (`can_open`, `pdf_doc_type`).
+
+    G1-fix (Z-I2) — tombol cetak kartu (`pdf_doc_type`) juga dimatikan bila pembaca tidak memegang izin cetak jenis PDF
+    itu (`pdf_service.boleh_cetak`: `document.print` + izin lihat modul dokumennya; mis. sales tanpa `wms.view` dan
+    kartu Surat Jalan), ditandai `pdf_denied` supaya layar tidak menulis "belum bisa dicetak"."""
+    if not node:
+        return node
+    if viewer_perms is not None and node.get("pdf_doc_type"):
+        from services.pdf_service import boleh_cetak
+        if not boleh_cetak(viewer_perms, node["pdf_doc_type"]):
+            node.update({"pdf_doc_type": "", "pdf_denied": True})
+    if may_see_amount(node.get("doc_type") or "", viewer_perms):
         return node
     node.update({"amount": None, "amount_hidden": True, "can_open": False, "pdf_doc_type": ""})
     return node
