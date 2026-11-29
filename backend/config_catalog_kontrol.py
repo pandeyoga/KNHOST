@@ -16,8 +16,6 @@ Unit lain menambah aksinya di sini (`bayar_hutang`, `cairkan_uang_muka`, `lembar
 """
 from typing import Any, Dict, List, Tuple
 
-from config_registry import E
-
 G = ("global", "entity")
 _DC = "services/dual_control.py"
 
@@ -178,6 +176,62 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
 
+#: G2-C1 (O0-1, keputusan pemilik 29 Nov) — izin yang BERWENANG MEMUTUS tiap aksi (salah satu cukup) = izin pintu
+#: endpoint/Aturan Persetujuan titik pasangnya (`_TITIK`). Dipakai `dual_control.pemegang_lain`: aturan empat mata
+#: bergantung pada jumlah pemegang izin ini di PT dokumen (≥ 2 → orang kedua; hanya pelaku → boleh sendiri, tercatat).
+_IZIN: Dict[str, Tuple[str, ...]] = {
+    "acc_desain": ("rnd.assess",),                       # Aturan Persetujuan `rnd_spec`
+    "acc_sample": ("rnd.decide",),                       # `rnd_sample`
+    "po_custom": ("order.approve",),                     # `special_order`
+    "permintaan_pembelian": ("purchase_requisition.approve",),
+    "harga_khusus": ("price_approval.approve", "order.approve"),   # harga khusus + persetujuan SO
+    "amandemen": ("finance_amendment.approve",),
+    "setujui_po": ("purchase_order.approve",),
+    "po_tingkat_berikut": ("purchase_order.approve",),
+    "tagihan_pemasok": ("vendor_bill.approve",),
+    "biaya_masuk": ("landed_cost.approve",),
+    "kontrabon": ("contra_bon.approve",),
+    "tagihan_kampanye": ("vendor_bill.approve",),        # `vendor_bill.kampanye`
+    "retur_antar_pt": ("interco.approve",),
+    "buka_periode": ("period.unlock",),
+    "susut_makloon": ("makloon_order.approve_loss",),
+    "pengecualian_retur": ("sales_return.approve",),     # `sales_return_exception`
+    "klaim_desain": ("design_ownership.decide",),
+    "registrasi_stok_awal": ("inventory.approve_value",),
+    "transfer_gudang": ("transfer.approve",),
+    "stok_opname": ("inventory.approve_count",),
+    "retur_penjualan": ("sales_return.approve",),
+    "retur_pembelian": ("purchase_return.approve",),
+    "cuti": ("hr.manage_attendance",),
+    "lembur": ("hr.manage_attendance",),
+    "proses_gaji": ("payroll.approve",),
+    "uang_muka": ("cash_advance.approve",),
+    "lpj_uang_muka": ("cash_settlement.approve",),
+    "pengurang_piutang": ("payment_variance.decide", "penalty.waive", "finance_case.resolve"),
+    "lewat_batas_kredit": ("credit_override.approve",),
+    "klaim_makloon": ("makloon_order.claim_approve",),
+    "permintaan_internal": ("internal_request.convert",),
+    "permintaan_desain": ("design_request.decide",),
+    "nilai_pesanan": ("order.approve",),
+    "buka_kembali_tutup_buku": ("accounting.reopen",),
+    "jurnal_manual": ("accounting.create",),             # `journal_proposal`
+    "bayar_hutang": ("contra_bon.pay",),
+    "ubah_rekening": ("cash.approve",),
+    "ubah_profil_kredit": ("credit_profile.approve",),
+    "cairkan_uang_muka": ("cash_advance.disburse",),
+    "asisten_uang_keluar": ("ai_finance.approve",),      # `ai_card_second`
+    "lembar_insentif": ("incentive.approve",),
+    "pindah_saldo_kas": ("accounting.manage",),
+    "pindah_dana": ("cash.approve",),
+    "kas_keluar_manual": ("cash.approve",),
+    "selisih_kas": ("cash.approve",),
+    "pindah_uang_muka_pemasok": ("accounting.manage",),
+}
+for _x in KONTROL_AKSI:
+    # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
+    # sebagai PEMERIKSA izin, padahal katalog ini hanya menyebut siapa pemegangnya.
+    _x["izin"] = tuple(tuple(p.split(".", 1)) for p in _IZIN[_x["aksi"]])   # KeyError saat impor bila aksi baru lupa
+
 #: Kas & Bank 3 (Tugas 1) — aksi yang kuncinya sudah terdaftar, tetapi titik pasangnya dibangun tugas berikutnya. Selama
 #: di daftar ini kunci `kontrol.<aksi>.*` bertanda tidak dipakai (alasan di bawah) supaya kesehatan pengaturan tetap
 #: jujur (tanpa titik pasang = belum ada pembaca). Tugas yang memasang titiknya (`_TITIK`) menghapus barisnya di sini.
@@ -234,6 +288,11 @@ K_ADMIN_BOLEH = "kontrol.admin_boleh_sendiri"
 K_ADMIN_TETAP = "kontrol.admin_tetap_dua_orang"
 
 
+def izin_putus(aksi: str) -> Tuple[Tuple[str, str], ...]:
+    """G2-C1 — pasangan izin yang berwenang memutus `aksi` (salah satu cukup). Aksi tak dikenal → `KeyError`."""
+    return AKSI_BY_ID[aksi]["izin"]
+
+
 def kunci_min_orang(aksi: str) -> str:
     return f"kontrol.{aksi}.min_orang"
 
@@ -241,6 +300,11 @@ def kunci_min_orang(aksi: str) -> str:
 def kunci_batas(aksi: str) -> str:
     return f"kontrol.{aksi}.batas_nominal"
 
+
+# G2-C1 — impor registry SESUDAH data aksi (`KONTROL_AKSI`, `AKSI_BY_ID`, `izin_putus`): `access_modules` (label izin
+# `putus_sendiri.*`) membaca katalog ini, dan registry memuat `access_modules` lewat katalog lain — impor di kepala berkas
+# membuat lingkaran impor yang menemukan katalog ini masih kosong.
+from config_registry import E  # noqa: E402
 
 _OPSI = ({"value": "1", "label": "Cukup satu orang"}, {"value": "2", "label": "Harus dua orang"})
 

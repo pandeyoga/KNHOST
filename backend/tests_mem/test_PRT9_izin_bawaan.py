@@ -173,6 +173,15 @@ for _r, _tambah in _pc.KFIN01_DEFAULT_PAIRS.items():
 for _r, _tambah in _pc.LBT1_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# G1-B (TAX-S) — Setor pajak `tax_remittance.*`: Admin, Manajer, Finance (`G1B_DEFAULT_PAIRS`; didaftarkan G2-C1 — uji ini
+# merah sejak G1-B karena tambahan sengajanya belum tercatat di sini).
+for _r, _tambah in _pc.G1B_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# G2-C1 (M7 b) — izin memutuskan dokumen sendiri per aksi kontrol dua orang: bawaan Admin (`G2C1_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.G2C1_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

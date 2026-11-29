@@ -1117,6 +1117,32 @@ for _role, _mods in A2_DEFAULT_PAIRS.items():
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
+# G2-C1 (keputusan pemilik M7 b, 29 Nov: "berupa izin per aksi, dengan bawaan di peran Admin, dan bisa ditambahkan ke
+# peran lain") — izin MEMUTUSKAN DOKUMEN SENDIRI per aksi kontrol dua orang (`config_catalog_kontrol.KONTROL_AKSI`;
+# pembaca satu: `services/dual_control.periksa`). Sumber daya `putus_sendiri`, satu aksi per aksi kontrol; menggantikan
+# pengecualian nama peran Admin (audit 06 P5). Daftar aksi ditulis di sini (bukan diimpor dari katalog kontrol: katalog
+# itu memuat registry Pusat Pengaturan, yang sendiri mengimpor berkas ini) — uji `test_G2C1_T1` menjaga keduanya sama.
+# Bawaan hanya Admin (Manajer tidak → Finance tidak ikut lewat K-FIN-01). Instalasi lama menerima pasangan baru sekali
+# lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9) = perilaku hari ini (Admin boleh memutus
+# sendiri, `kontrol.admin_boleh_sendiri`).
+# ═══════════════════════════════════════════════════════════════════════════
+PUTUS_SENDIRI_AKSI = (
+    "acc_desain", "acc_sample", "po_custom", "permintaan_pembelian", "harga_khusus", "amandemen",
+    "setujui_po", "po_tingkat_berikut", "tagihan_pemasok", "biaya_masuk", "kontrabon", "tagihan_kampanye",
+    "retur_antar_pt", "buka_periode", "susut_makloon", "pengecualian_retur", "klaim_desain", "registrasi_stok_awal",
+    "transfer_gudang", "stok_opname", "retur_penjualan", "retur_pembelian", "cuti", "lembur", "proses_gaji",
+    "uang_muka", "lpj_uang_muka", "pengurang_piutang", "lewat_batas_kredit", "klaim_makloon", "permintaan_internal",
+    "permintaan_desain", "nilai_pesanan", "buka_kembali_tutup_buku", "jurnal_manual", "bayar_hutang", "ubah_rekening",
+    "ubah_profil_kredit", "cairkan_uang_muka", "asisten_uang_keluar", "lembar_insentif", "pindah_saldo_kas",
+    "pindah_dana", "kas_keluar_manual", "selisih_kas", "pindah_uang_muka_pemasok",
+)
+G2C1_DEFAULT_PAIRS = {"admin": {"putus_sendiri": PUTUS_SENDIRI_AKSI}}
+for _role, _mods in G2C1_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
 # K-FIN-01 (keputusan pemilik 17 Nov 2026 malam, kata-kata asli: "untuk sekarang finance juga memiliki akses yang sama
 # dengan manager dan jangan dipisah") — izin bawaan peran Finance = izin bawaan peran Manajer (SEMUA sumber daya & aksi),
 # ditambah izin bawaan Finance sendiri yang tidak dimiliki Manajer (keputusan pemilik sebelumnya: `gl_mapping.update`

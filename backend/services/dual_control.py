@@ -104,6 +104,18 @@ async def admin_boleh_sendiri(aksi: str, entity_id: str) -> bool:
     return aksi not in {str(x).strip() for x in (tetap if isinstance(tetap, list) else [])}
 
 
+#: G2-C1 (M7 b) — sumber daya izin "memutuskan dokumen sendiri"; satu aksi per aksi kontrol (`permissions_config`).
+IZIN_PUTUS_SENDIRI = "putus_sendiri"
+
+
+async def punya_izin_putus_sendiri(aktor: Dict[str, Any], aksi: str) -> bool:
+    """G2-C1 — apakah PERAN aktor memegang izin `putus_sendiri.<aksi>` (bawaan Admin; bisa diberikan ke peran lain di
+    Peran & Hak Akses). Satu-satunya pemeriksa izin ini (penjaga INV-PERM-01 `DINAMIS`)."""
+    from dependencies import has_permission
+    _aksi(aksi)
+    return await has_permission(aktor or {}, "putus_sendiri", aksi)
+
+
 def _is_admin(aktor: Dict[str, Any]) -> bool:
     # "Admin" = definisi yang sama dengan pengecualian lama (`approval_matrix_service.is_admin`); unit PR-T2 yang
     # mengganti definisinya dengan izin — satu tempat.
