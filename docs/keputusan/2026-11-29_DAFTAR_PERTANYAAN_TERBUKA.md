@@ -605,3 +605,19 @@ satu SJ total per SO).
 | O13-9 (T9) | Cek muat RFID per truk wajib, atau cukup gate per SJ? Menyentuh gate RFID, jadi ikut keputusan gate. | Per truk |
 | O13-10 (T10) | Kiriman gagal (hujan, jalan putus): SJ tetap dan dijadwal ulang, atau barang kembali ke gudang dan SJ batal? | Pengguna memilih saat menandai gagal |
 | O13-11 (T11) | Cetakan SJ lama (HTML, memuat harga) dipensiunkan? | Ya |
+
+### Jawaban pemilik atas bagian O (29 Nov)
+
+- **"Untuk pertanyaan semuanya setuju."** Tafsiran pelaksana: semua usul di §O (termasuk O0-1…O0-5) dan semua usul §M
+  yang belum dijawab diterima. Butir tanpa usul ("Bapak isi/jawab": O4-1, O5-4, O7-7, O8-1, O8-3, O10-3, O12-3) tetap
+  terbuka; dibangun dengan bawaan yang bisa diatur (`docs/blueprint/00_ATURAN_EKSEKUSI.md` §4.1) dan isiannya menunggu
+  pemilik. Titik henti H1–H8 tetap berlaku (data nyata, isi tabel peraturan, sakelar tulis PT nyata, RFID).
+- **Tambahan pemilik:**
+  1. **BKK/BKM juga ada di rekonsiliasi bank**, bukan hanya di Transaksi Kas.
+  2. **"Catat biaya bank" di rekonsiliasi diperluas** sehingga jurnal dan akunnya langsung terbuat otomatis dari baris
+     mutasi (pilihan jenis → akun dari pemetaan yang bisa diatur → jurnal terposting → baris tercocokkan).
+  3. **Rumus makloon/produksi bisa diatur** (susut/hasil per tahap), dan bisa berbeda **per artikel** dan **per
+     pemasok/mitra**.
+  4. **Barang yang sedang di pemasok (WIP) harus bisa dilacak dan dipantau stoknya**: berapa yard/kg/roll di mitra mana,
+     sejak kapan, untuk SPK apa, dan nilainya.
+- **Perintah:** buat rencana semua paket, kerjakan dengan beberapa subagen sejajar; pemilik AFK.
