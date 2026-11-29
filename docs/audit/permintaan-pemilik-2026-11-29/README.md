@@ -14,3 +14,4 @@ dan lembar Excel "TOKO YG KOMISI BEDA" — ditranskripsikan di `03_komisi_final.
 | `05_nilai_aturan_tertanam.md` | Prinsip pemilik 29 Nov: nilai aturan bisnis tidak boleh tertanam di kode — audit sisa angka tertanam & dukungan tanggal berlaku |
 | `06_asumsi_nama_peran.md` | Prinsip pemilik 29 Nov: akses & izin sepenuhnya lewat peran kustom — audit kode yang masih bergantung nama/kategori peran + rencana 4 fase |
 | `07_visibilitas_nominal.md` | Permintaan pemilik 29 Nov: nominal (harga, dsb.) disembunyikan per izin peran kustom (dibintangi, kolom tetap) — peta isian, jalur bocor, model izin, urutan |
+| `08_gap_rencana_vs_prinsip.md` | Analisis gap: rancangan/rencana (kartu pihak, Bagian 1, vendor biaya, audit 01–06) vs prinsip & jawaban pemilik — izin, nilai, dampak, konflik, urutan, yang hilang |
