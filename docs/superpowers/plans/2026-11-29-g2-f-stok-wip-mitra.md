@@ -107,12 +107,12 @@ mana, sejak kapan, untuk SPK apa, dan nilainya"). Dasar G1-D: `e0029f6..550c4c8`
   due_basis}`; `due_basis` ∈ `langkah | kontrak | mitra | ""` (tanpa lead time → semua kosong).
 - `makloon_wip_service.pasang_tenggat(step) -> None` (async; memuat lead time kontrak/mitra langkah itu, menulis ke dict
   langkah sebelum tulisan CAS `issue_step`).
-- `perkiraan_tiba(order, contracts, partners, today)` — basis baru `janji_mitra`, `perkiraan_tenggat`.
+- `perkiraan_tiba(order, contracts, partners, today)` — basis baru `janji_mitra`; tenggat/janji langkah berjalan + Σ lead time sisa tetap `perkiraan_lead_time` (uji G1-D tidak berubah).
 
 - [ ] U1 MERAH: SPK 3 langkah, kirim langkah 1 hari ini → `due_date` = hari ini + 5 (kontrak), `due_basis` "kontrak";
   langkah 2 (kontrak 0, mitra 3) setelah langkah 1 diterima lalu dikirim → +3 "mitra"; kontrak & mitra 0 → tanpa tenggat.
 - [ ] U2 MERAH: teruskan langkah 1 → 2 (`/steps/1/forward`) → langkah 2 bertenggat (+3, "mitra").
-- [ ] U3 MERAH: ETA "akan datang": langkah 1 bertenggat fixture +2 → ETA = +2 + 3 + 7 (`perkiraan_tenggat`); janji mitra
+- [ ] U3 MERAH: ETA "akan datang": langkah 1 bertenggat fixture +2 → ETA = +2 + 3 + 7 (`perkiraan_lead_time`); janji mitra
   langkah 1 +4 → ETA +4 + 10 (`janji_mitra`); janji di langkah terakhir menang atas tenggatnya.
 - [ ] Implementasi → HIJAU; tetangga `test_MK0_makloon_cepat.py` (T3-U2 tetap lulus), `test_MPT4a*`.
 - [ ] Commit `[G2-f-stok-wip-mitra] T1 …`.

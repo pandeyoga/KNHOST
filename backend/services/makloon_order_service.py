@@ -967,6 +967,9 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
                  "issue_uom_trail": uom_trail, "issue_mode": "rolls" if picked else "qty",
                  "issued_roll_ids": [m.get("roll_id") for m in res.get("rolls") or [] if m.get("roll_id")],
                  "issue_deviation": deviation})
+    # G2-F (N10-03) — tenggat langkah dari lead time langkah > kontrak > mitra, tersimpan di tulisan CAS yang sama.
+    from services import makloon_wip_service as _wip
+    await _wip.pasang_tenggat(step)
     _tl(order, "issued", f"Step {seq}: issue {input_qty} {step.get('input_unit')} "
         f"{step.get('input_name')} → {step.get('makloon_name') or 'makloon'} ({rupiah(material_value)})"
         + (f" · dokumen {uom_trail['doc_qty']:g} {uom_trail['doc_uom']}" if uom_trail else "")
@@ -1107,39 +1110,49 @@ async def lead_time_maps(orders: List[Dict[str, Any]]) -> tuple:
 
 def perkiraan_tiba(order: Dict[str, Any], contracts: Dict[str, Dict[str, Any]], partners: Dict[str, Dict[str, Any]],
                    today: str) -> tuple:
-    """(eta `YYYY-MM-DD` | "", dasar) hasil akhir SPK. Dasar: `tenggat` (tenggat tersimpan di langkah terakhir — diisi
-    paket pemantauan MK-4) · `dokumen` (`expected_date`/`due_date` SPK) · `perkiraan_lead_time` (hari kirim langkah
-    berjalan, atau `today` bila langkah berikutnya belum dikirim, + Σ lead time langkah tersisa) · "" (tidak ada data:
-    satu langkah tersisa tanpa lead time → tanpa ETA, karena jumlah sebagian akan terlalu cepat)."""
+    """(eta `YYYY-MM-DD` | "", dasar) hasil akhir SPK. Dasar: `janji_mitra` (janji kirim terbaru di langkah terakhir —
+    catatan progres G2-F) · `tenggat` (tenggat tersimpan di langkah terakhir — dipasang saat dikirim, G2-F) · `dokumen`
+    (`expected_date`/`due_date` SPK) · `perkiraan_lead_time` (langkah berjalan: janji kirim > tenggat > hari kirim + lead
+    time-nya; langkah berikutnya belum dikirim: `today` + lead time-nya; lalu + Σ lead time langkah sesudahnya) · ""
+    (tidak ada data: satu langkah tanpa lead time → tanpa ETA, karena jumlah sebagian akan terlalu cepat)."""
     import datetime as _dt
     from services.book_date import tanggal_buku
+
+    def _tgl(v: Any) -> str:
+        try:
+            return tanggal_buku(v) if v else ""
+        except ValueError:
+            return ""
     steps = sorted(order.get("steps") or [], key=lambda s: int(s.get("seq") or 0))
     if not steps:
         return "", ""
-    if steps[-1].get("due_date"):
-        try:
-            return tanggal_buku(steps[-1]["due_date"]), "tenggat"
-        except ValueError:
-            pass
+    for k, dasar in (("promised_date", "janji_mitra"), ("due_date", "tenggat")):
+        if _tgl(steps[-1].get(k)):
+            return _tgl(steps[-1][k]), dasar
     for k in ("expected_date", "due_date"):
         if order.get(k):
             return str(order[k])[:10], "dokumen"
     sisa = [s for s in steps if s.get("status") not in ("received", "cancelled")]
     if not sisa:
         return "", ""
-    base = today
-    if sisa[0].get("status") == "issued" and sisa[0].get("issued_at"):
-        try:
-            base = tanggal_buku(sisa[0]["issued_at"])
-        except ValueError:
-            base = today
+    base, lanjut = today, sisa
+    cur = sisa[0]
+    if cur.get("status") == "issued":
+        # G2-F — langkah di mitra: janji kirim terbaru > tenggat tersimpan (sudah = hari kirim + lead time-nya) > hari
+        # kirim + lead time; langkah sesudahnya ditambahkan di bawah.
+        patok = _tgl(cur.get("promised_date")) or _tgl(cur.get("due_date"))
+        if patok:
+            base, lanjut = patok, sisa[1:]
+        elif _tgl(cur.get("issued_at")):
+            base = _tgl(cur["issued_at"])
     total = 0
-    for s in sisa:
+    for s in lanjut:
         n = _lead_days(s, contracts, partners)
         if n <= 0:
             return "", ""
         total += n
-    return (_dt.date.fromisoformat(base) + _dt.timedelta(days=total)).isoformat(), "perkiraan_lead_time"
+    basis = "janji_mitra" if lanjut is not sisa and _tgl(cur.get("promised_date")) else "perkiraan_lead_time"
+    return (_dt.date.fromisoformat(base) + _dt.timedelta(days=total)).isoformat(), basis
 
 
 async def _flush_unabsorbed_service(order: Dict[str, Any], label: str) -> None:

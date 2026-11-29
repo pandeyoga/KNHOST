@@ -346,6 +346,10 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 > `expected_finished_qty`, `expected_byproduct_qty`, `explain[]`, `based_on_step` = langkah diterima terakhir, 0 = rencana);
 > estimasi langkah yang belum dikirim dihitung ulang beruntun. `steps[].formula` = rumus resep yang dipakai estimasi saat
 > SPK dibuat (hanya bila metode `formula`). `steps[].estimate.factor` (N12-02) = hasil per 1 satuan bahan.
+> G2-F (29 Nov 2026, N10-03): `steps[].due_date` (tenggat WIB `YYYY-MM-DD`), `due_lead_days`, `due_basis`
+> (`langkah|kontrak|mitra`, kosong = tanpa lead time → tanpa tenggat) dipasang saat bahan dikirim (`issue_step`, juga
+> teruskan mitra → mitra), dari lead time langkah > kontrak > mitra (`makloon_wip_service.tenggat_untuk`). SPK yang sudah
+> di mitra sebelumnya tanpa tenggat (tidak dihitung ulang). ETA "akan datang" (`perkiraan_tiba`) membaca janji/tenggat.
 
 ### makloon_orders  [M3 IMPLEMENTED — Transaksi Makloon/Subkontrak (Procure→Process→Pay)]
 ```
