@@ -181,11 +181,19 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> 
 
 async def sales_queues(actor, scope, ids) -> List[Dict[str, Any]]:
     sq = _scope_q(scope, ids)
-    mine = {"$or": [{"sales_id": actor["id"]}, {"created_by": actor["id"]}, {"created_by": actor.get("email")}, {"created_by": actor.get("name")}]}
-    waiting = await _find("sales_orders", {**sq, **mine, "order_type": {"$ne": "sample"}, "status": {"$in": ["waiting_approval", "waiting_stock"]}})
-    approved = await _find("sales_orders", {**sq, **mine, "order_type": {"$ne": "sample"}, "status": "approved"})
-    rejected = await _find("sales_orders", {**sq, **mine, "order_type": {"$ne": "sample"}, "status": {"$in": ["rejected", "cancelled"]}, "updated_at": {"$gte": _days_ago(7)}})
-    samples = await _find("sales_orders", {**sq, **mine, "order_type": "sample", "status": {"$nin": ["done", "cancelled", "expired", "rejected"]}})
+    # N2-a / 12-IZ-08 — SATU definisi "pesanan saya" = daftar pesanan (`sales_ownership.owner_clause`): pembuat, `sales_id`,
+    # atau anggota `sales_team` (co-sales ikut), dicocokkan lewat ID akun — tidak lagi lewat email/nama tampilan.
+    # Keputusan M2: yang dibaca adalah jejak pada PESANAN (keadaan saat dibuat), bukan PIC pelanggan sekarang.
+    from services import sales_ownership
+    mine = sales_ownership.owner_clause(actor)
+
+    def _mine(q: Dict[str, Any]) -> Dict[str, Any]:
+        return sales_ownership.merge({**sq, **q}, mine)   # `$and` — aman terhadap `$or` lain di `sq`
+
+    waiting = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": {"$in": ["waiting_approval", "waiting_stock"]}}))
+    approved = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": "approved"}))
+    rejected = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": {"$in": ["rejected", "cancelled"]}, "updated_at": {"$gte": _days_ago(7)}}))
+    samples = await _find("sales_orders", _mine({"order_type": "sample", "status": {"$nin": ["done", "cancelled", "expired", "rejected"]}}))
     return [
         _queue("so_menunggu", "Pesanan saya menunggu", "Menunggu ACC manajer atau stok — pantau, jangan janji tanggal kirim dulu.", _so_rows(waiting, "Lihat"), action_label="Lihat", owner="sales", value_label=TOTAL_LABEL),
         _queue("so_konfirmasi", "Disetujui — konfirmasi ke pelanggan", "Kabari pelanggan; admin sales akan memproses.", _so_rows(approved, "Lihat"), action_label="Lihat", owner="sales", value_label=TOTAL_LABEL),
@@ -302,8 +310,9 @@ async def driver_queues(actor, scope, ids) -> List[Dict[str, Any]]:
     from db import db as _db
     assigned = set(await _db.logistics_deliveries.distinct("shipment_ids", {
         "driver_user_id": actor["id"], "status": {"$nin": ["delivered", "completed", "cancelled", "failed"]}}))
-    mine = [s for s in ships if s.get("id") in assigned or (s.get("driver_id") and s.get("driver_id") == actor["id"])
-            or (s.get("driver_name") and s.get("driver_name") == actor.get("name"))]
+    # 12-IZ-08 — hanya lewat ID (SJ ber-`driver_id` dia, atau SJ di pengiriman yang ditugaskan kepadanya); nama tampilan
+    # tidak unik: dua sopir bernama sama dulu saling melihat kiriman.
+    mine = [s for s in ships if s.get("id") in assigned or (s.get("driver_id") and s.get("driver_id") == actor["id"])]
     return [
         _queue("kiriman", "Kiriman hari ini", "Antar & tandai terkirim (foto bukti bila ada).",
                [_row(ref_type="shipment", ref_id=s["id"], number=s.get("number", ""), title=s.get("customer_name") or s.get("destination", "—"),

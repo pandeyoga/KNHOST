@@ -24,7 +24,7 @@ from services import so_cancel_service      # BTP-2 — permintaan batal + perse
 from services import line_scope             # FASE L — pagar & penyaring lini produk
 from services import alert_ops_service as _alerts   # R5 — satu definisi Backorder (status) & baris pendingan
 from pagination import (is_paged, get_page_params, build_search, merge_query,
-                       fetch_page, envelope)
+                       fetch_page, envelope, parse_sort)
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
 from services.roll_service import (
     release_order_rolls, set_order_rolls_status,
@@ -48,6 +48,9 @@ logger = logging.getLogger(__name__)
 
 
 router = APIRouter(prefix="/api")
+
+#: N2-a — field yang boleh dipakai `?sort=` pada daftar pesanan (semua kolom daftar; tanpa field sensitif/tak berindeks).
+ORDER_SORT_FIELDS = ("created_at", "updated_at", "number", "customer_name", "status", "grand_total", "sales_name")
 
 
 @router.post("/sales-orders/preview-allocation")
@@ -174,15 +177,18 @@ async def list_orders(request: Request, status: str = None, customer_id: str = N
     # Pencarian dipindah ke server supaya "cari nomor/pelanggan/produk" tidak lagi
     # bergantung pada seluruh daftar hadir di memori peramban.
     if is_paged(request):
-        page, page_size, qs, _sort = get_page_params(request)
+        page, page_size, qs, sort_raw = get_page_params(request)
         if qs:
             query = merge_query(query, build_search(
                 qs, ["number", "customer_name", "sales_name", "items.sku", "items.product_name"]))
+        # N2-a — `sort` dibaca (dulu dibuang): daftar putih field; bawaan tetap terbaru dulu.
+        sort_field, sort_dir = parse_sort(sort_raw, ORDER_SORT_FIELDS)
         items, total = await fetch_page(db.sales_orders, query, page, page_size,
-                                        sort_field="created_at", sort_dir=-1)
+                                        sort_field=sort_field, sort_dir=sort_dir)
         rows = strip_cost_fields([_norm_backorder(safe_doc(o)) for o in items], actor.get("role"))
         return envelope(rows, total, page, page_size)
-    orders = await db.sales_orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(200)
+    sort_field, sort_dir = parse_sort(request.query_params.get("sort") or "", ORDER_SORT_FIELDS)
+    orders = await db.sales_orders.find(query, {"_id": 0}).sort(sort_field, sort_dir).to_list(200)
     # Defensif: bersihkan ObjectId yang mungkin ter-embed di sub-dokumen (mis. payments[])
     return strip_cost_fields([_norm_backorder(safe_doc(o)) for o in orders], actor.get("role"))
 

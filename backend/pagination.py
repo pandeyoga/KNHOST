@@ -48,6 +48,25 @@ def get_page_params(
     return page, page_size, q, sort
 
 
+def parse_sort(raw: str, allowed: Iterable[str], default: Tuple[str, int] = ("created_at", -1)) -> Tuple[str, int]:
+    """N2-a — parameter `?sort=` daftar → (field, arah Mongo). Bentuk: `field` (menaik), `-field` (menurun),
+    `field:asc` / `field:desc`. Field di luar daftar putih `allowed` (atau kosong) → `default` — klien tidak bisa
+    mengurutkan menurut field sembarang (mis. yang tak berindeks atau sensitif)."""
+    s = (raw or "").strip()
+    if not s:
+        return default
+    direction = 1
+    if s.startswith("-"):
+        direction, s = -1, s[1:]
+    elif s.startswith("+"):
+        s = s[1:]
+    if ":" in s:
+        s, _, d = s.partition(":")
+        direction = -1 if d.strip().lower() == "desc" else 1
+    s = s.strip()
+    return (s, direction) if s in set(allowed) else default
+
+
 def search_pattern(q: str) -> str:
     """Pola regex (tanpa opsi; selalu dipakai case-insensitive) untuk kotak cari daftar — SATU sumber untuk
     `build_search` dan pencocokan di Python (FIX-7, cari roll)."""

@@ -24,7 +24,7 @@ from services import return_journey_service as journey        # L08 LN-081
 from services import line_scope                # FASE L — pagar & penyaring lini produk
 from services import return_state as st
 from services import return_operator_view as opv   # F-11-layar — Gudang/QC membuka retur tanpa uang
-from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
+from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope, parse_sort
 logger = logging.getLogger(__name__)
 
 
@@ -33,14 +33,20 @@ router = APIRouter(prefix="/api")
 
 # ─── LIST ────────────────────────────────────────────────────────────────────
 
-async def _own_returns(q: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
+#: N2-a — field yang boleh dipakai `?sort=` pada daftar retur jual.
+RETURN_SORT_FIELDS = ("created_at", "updated_at", "number", "customer_name", "status", "order_number")
+
+
+async def _own_returns(q: Dict[str, Any], user: Dict[str, Any], mine: Optional[bool] = None) -> Dict[str, Any]:
     """UAT 24 Okt (P14) — peran sales hanya melihat retur atas SO miliknya (atau yang ia buat sendiri).
 
     Dulu daftar & lencana retur hanya berpagar badan usaha, sehingga sales melihat retur pelanggan rekannya
     (temuan sapuan HP: Bima melihat retur Moda Surabaya & Butik Bali). Kepemilikan dibaca dari SO yang sama
     dengan aturan "Pesanan Saya" (`sales_ownership`)."""
     from services import sales_ownership
-    if not sales_ownership.is_owner_locked(user):
+    # N2-a — peran bercakupan "semua" boleh MEMINTA "retur saya" lewat `mine=true` (sama dengan daftar pesanan);
+    # cakupan terbatas selalu dibatasi (`mine` diabaikan — itu pagar, bukan tampilan).
+    if not (sales_ownership.is_owner_locked(user) or mine is True):
         return q
     ids = [o["id"] async for o in db.sales_orders.find(sales_ownership.owner_clause(user), {"_id": 0, "id": 1})]
     return merge_query(q, {"$or": [{"order_id": {"$in": ids}}, {"created_by_id": user.get("id") or "__none__"}]})
@@ -54,6 +60,7 @@ async def list_returns(
     entity_id: Optional[str] = Query(None),
     return_type: Optional[str] = Query(None),
     line: str = Query("", description="FASE L — penyaring lini (koma untuk multi)"),
+    mine: Optional[bool] = Query(None, description="N2-a — hanya retur atas pesanan milik pelaku"),
 ) -> Dict[str, Any]:
     user, operator = await opv.reader(request)
     ctx = await entity_ctx(request)
@@ -65,7 +72,7 @@ async def list_returns(
     if return_type: q["return_type"] = return_type
     q = resolve_list_scope("sales_returns", q, ctx, entity_id)
     q = line_scope.narrow(q, user, line, field=line_scope.LINES_FIELD)   # FASE L
-    q = await _own_returns(q, user)
+    q = await _own_returns(q, user, mine)
 
     def _clean(docs):
         for d in docs:
@@ -74,13 +81,15 @@ async def list_returns(
         return [opv.strip_money(d) for d in docs] if operator else docs
 
     if is_paged(request):
-        page, page_size, qs, _sort = get_page_params(request)
+        page, page_size, qs, sort_raw = get_page_params(request)
         if qs:
             q = merge_query(q, build_search(qs, ["number", "customer_name", "order_number"]))
-        items, total = await fetch_page(db.sales_returns, q, page, page_size, sort_field="created_at", sort_dir=-1)
+        sort_field, sort_dir = parse_sort(sort_raw, RETURN_SORT_FIELDS)   # N2-a — `sort` dibaca (dulu dibuang)
+        items, total = await fetch_page(db.sales_returns, q, page, page_size, sort_field=sort_field, sort_dir=sort_dir)
         return envelope(_clean(items), total, page, page_size)
 
-    docs = _clean(await db.sales_returns.find(q, sort=[("created_at", -1)]).to_list(500))
+    sort_field, sort_dir = parse_sort(request.query_params.get("sort") or "", RETURN_SORT_FIELDS)
+    docs = _clean(await db.sales_returns.find(q, sort=[(sort_field, sort_dir)]).to_list(500))
     return {"items": docs, "total": len(docs)}
 
 
@@ -89,7 +98,8 @@ async def sales_return_status_counts(request: Request,
                                      entity_id: Optional[str] = Query(None),
                                      return_type: Optional[str] = Query(None),
                                      line: str = Query(""),
-                                     q: str = Query("")) -> Dict[str, int]:
+                                     q: str = Query(""),
+                                     mine: Optional[bool] = Query(None)) -> Dict[str, int]:
     """P2 — jumlah retur jual per status (untuk lencana tab), agregasi ringan.
 
     Kenapa endpoint sendiri: lencana tab dulu dihitung dari SELURUH daftar yang sudah
@@ -105,7 +115,7 @@ async def sales_return_status_counts(request: Request,
         base["status"] = opv.list_status("")   # F-11-layar — sama dengan daftar operator
     base = resolve_list_scope("sales_returns", base, ctx, entity_id)
     base = line_scope.narrow(base, user, line, field=line_scope.LINES_FIELD)
-    base = await _own_returns(base, user)
+    base = await _own_returns(base, user, mine)
     if q:
         base = merge_query(base, build_search(q, ["number", "customer_name", "order_number"]))
     pipeline = [{"$match": base}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}]
