@@ -404,6 +404,8 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         action_label="Tindak"))
 
     # Fase 4 OD — pesanan khusus yang butuh tindakan Admin Sales (ACC pelanggan · kunci harga · siap kirim).
+    from dependencies import has_permission as _has_perm
+    boleh_biaya_od = await _has_perm(actor or {}, "od_pricing", "view_cost")
     try:
         from services import special_order_phase2 as _p2
         od_rows = await _p2.desk_rows(scope)
@@ -422,8 +424,10 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "Pelanggan sudah ACC. Tetapkan margin & kunci harga final → PR/PO lahir otomatis untuk item yang jalurnya "
         "sudah jelas; sisanya MD memilih jalur di Meja MD.",
         [_row(ref_type="special_order", ref_id=o["id"], number=o.get("number", "—"), title=o.get("customer_name", "—"),
+              # 12-CC-01 — harga kontrak (HPP OD) hanya untuk pemegang `od_pricing.view_cost` (izin yang sama dengan
+              # penyaring biaya OD `od_pricing_service`); selain itu subjudul tanpa angka biaya.
               subtitle=(f"kontrak Rp {float((o.get('pricing_preview') or {}).get('cost_price') or 0):,.0f} → final Rp {float((o.get('pricing_preview') or {}).get('final_unit_price') or 0):,.0f}/{(o.get('pricing_preview') or {}).get('unit', 'meter')}"
-                        if float((o.get("pricing_preview") or {}).get("cost_price") or 0) > 0
+                        if boleh_biaya_od and float((o.get("pricing_preview") or {}).get("cost_price") or 0) > 0
                         else f"{len([i for i in o.get('items') or [] if i.get('status') != 'cancelled']) or 1} item · harga per item di rincian OD"),
               value=(o.get("pricing_preview") or {}).get("total") or 0, age_days=_age_days(o.get("customer_decision_at") or o.get("updated_at")), at=o.get("customer_decision_at") or o.get("updated_at"),
               badge="Kunci harga", action="Kunci harga", action_kind="open", entity_id=o.get("entity_id", "")) for o in od_rows["kunci_harga"]],
