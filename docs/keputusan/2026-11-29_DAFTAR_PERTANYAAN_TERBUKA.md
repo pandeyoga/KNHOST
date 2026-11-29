@@ -69,6 +69,24 @@ pelaksana; pemilik yang memutuskan.
     - (3) insentif bulanan: revenue 3 M (≥ 2,2 M) → 3 jt.
 - **Printing:** bisa yard dan bisa kg. Master data perlu dicek.
 
+### Prinsip pemilik — akses & izin sepenuhnya bisa diatur (29 Nov)
+
+> "Soal akses dan izin itu saya ingin sepenuhnya bisa benar-benar dikontrol dan dicustom, jadi sudah stop asumsi ini role
+> siapa dan ini autoritas siapa, karena semuanya saya ingin bisa benar-benar di custom role."
+
+Akibat untuk semua pekerjaan berikutnya:
+
+1. **Wewenang hanya dari izin.** Tidak ada kode yang memeriksa nama atau kategori peran (admin, manager, finance, sales,
+   MD, sopir, desainer) untuk mengizinkan, melarang, atau membebaskan sesuatu.
+2. **Pembebasan dan pengecualian juga berupa izin atau pengaturan, bukan nama peran.** Contohnya: boleh menyetujui
+   buatan sendiri, bebas batas nominal, melihat harga pokok, jenjang persetujuan.
+3. **Peran bawaan hanyalah titik awal yang bisa diubah.** Isinya hanya paket izin awal, dan semuanya bisa diubah dari
+   Pusat Pengaturan.
+4. **Rancangan yang menyebut "Finance mengelola / MD tidak", "Admin otomatis", dan sejenisnya dibaca sebagai izin
+   bawaan peran itu, bukan aturan kode.** Ini berlaku untuk rancangan kartu pihak, vendor biaya, dan paket berikutnya.
+5. **Sisa kode lama yang masih bergantung pada nama peran diaudit, lalu dipindah ke izin atau pengaturan.** Hasil
+   auditnya menyusul.
+
 ## A. Penggabungan & VPS
 
 | No | Pertanyaan | Rekomendasi | Catatan |
