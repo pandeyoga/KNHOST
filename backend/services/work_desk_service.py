@@ -344,18 +344,32 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # UAT 24 Okt (P14) — pelanggan tanpa sales penanggung jawab. Sejak sales hanya melihat pelanggannya sendiri,
     # pelanggan seperti ini tidak bisa dipilih sales mana pun (kecuali walk-in PT) → Admin Sales wajib menetapkan.
+    # G2-B (KB-0, 11-D-08) — + pelanggan yang sales penanggung jawabnya sudah NONAKTIF (keluar): checkout menolak tim
+    # berisi sales nonaktif (`sales_order_helpers.tim_pesanan`), jadi Admin Sales wajib menetapkan sales aktif.
+    nonaktif = {u["id"]: u.get("name") or "" async for u in db.users.find(
+        {"status": {"$ne": "active"}}, {"_id": 0, "id": 1, "name": 1})}
     tanpa = await db.customers.find(
         {"$and": [{k: v for k, v in dict(scope or {}).items() if k in ("entity_id", "$or")},
-                  {"assigned_sales_id": {"$in": [None, ""]}}, {"shared_walk_in": {"$ne": True}},
-                  {"$or": [{"sales_team": {"$exists": False}}, {"sales_team": {"$size": 0}}]},
-                  {"status": {"$nin": ["inactive", "nonaktif"]}}]},
-        {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "created_at": 1, "entity_id": 1}).sort("created_at", 1).to_list(200)
+                  {"shared_walk_in": {"$ne": True}}, {"status": {"$nin": ["inactive", "nonaktif"]}},
+                  {"$or": [{"assigned_sales_id": {"$in": [None, ""]},
+                            "$or": [{"sales_team": {"$exists": False}}, {"sales_team": {"$size": 0}}]},
+                           {"assigned_sales_id": {"$in": sorted(nonaktif)}}]}]},
+        {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "created_at": 1, "entity_id": 1,
+         "assigned_sales_id": 1}).sort("created_at", 1).to_list(200)
+
+    def _sub(c: Dict[str, Any]) -> str:
+        kota = c.get("city") or "—"
+        sid = c.get("assigned_sales_id") or ""
+        return f"Sales {nonaktif.get(sid) or sid} nonaktif · {kota}" if sid in nonaktif else kota
+
     queues.append(_queue(
-        "pelanggan_tanpa_sales", "Pelanggan tanpa sales",
-        "Sales hanya melihat pelanggannya sendiri. Tetapkan sales penanggung jawab di data pelanggan supaya bisa dipesan.",
+        "pelanggan_tanpa_sales", "Pelanggan tanpa sales aktif",
+        "Pelanggan tanpa sales penanggung jawab, atau yang salesnya sudah nonaktif. Tetapkan sales aktif di data "
+        "pelanggan supaya bisa dipesan.",
         [_row(ref_type="customer", ref_id=c["id"], number=c.get("code") or "—", title=c.get("name", "—"),
-              subtitle=c.get("city") or "—", value=1, age_days=_age_days(c.get("created_at")), at=c.get("created_at"),
-              badge="tanpa sales", action="Tetapkan sales", action_kind="open", entity_id=c.get("entity_id", "")) for c in tanpa],
+              subtitle=_sub(c), value=1, age_days=_age_days(c.get("created_at")), at=c.get("created_at"),
+              badge="sales nonaktif" if (c.get("assigned_sales_id") or "") in nonaktif else "tanpa sales",
+              action="Tetapkan sales", action_kind="open", entity_id=c.get("entity_id", "")) for c in tanpa],
         action_label="Tetapkan sales", value_kind="qty", value_label="Pelanggan"))
 
     # 7 — retur menunggu proses dokumen (diajukan sales, diproses Admin Sales)

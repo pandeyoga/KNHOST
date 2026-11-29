@@ -148,6 +148,22 @@ def penerima_dari_matriks(matrix: Dict[str, Any], role: Optional[str]) -> bool:
     return act in acts or "*" in acts
 
 
+async def penerima_dibayar(entity_id: str, period: str) -> FrozenSet[str]:
+    """Akun yang komisinya BISA dibayar lewat gaji PT itu untuk bulan `period` (11-D-08/D-31): punya karyawan yang
+    digaji proses gaji PT·bulan itu (`hr_payroll_service._active_employees` — penugasan berlaku; karyawan keluar di
+    bulan keluarnya ikut) DAN perannya penerima komisi. Satu aturan dengan slip (`_commission_for`)."""
+    from dependencies import permission_matrix
+    from db import db
+    from services import hr_payroll_service as hps
+    emps = await hps._active_employees(entity_id, period)
+    uids = {e.get("user_id") for e in emps if e.get("user_id")}
+    if not uids:
+        return frozenset()
+    matrix = await permission_matrix()
+    return frozenset([u["id"] async for u in db.users.find({"id": {"$in": sorted(uids)}}, {"_id": 0, "id": 1, "role": 1})
+                      if penerima_dari_matriks(matrix, u.get("role"))])
+
+
 async def penerima_komisi(user: Optional[Dict[str, Any]]) -> bool:
     """Akun ini penerima komisi penjualan (`commission_earner.receive`) — satu penentu "berkomisi"."""
     if not user:

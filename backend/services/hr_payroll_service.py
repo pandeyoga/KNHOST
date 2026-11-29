@@ -17,7 +17,6 @@ from db import db
 from core_utils import new_id, now_iso, next_doc_number, safe_doc
 from services import doc_refs_service as _refs   # PK-44 — INV-REF-04 sapu tautan sebelum hapus
 from services import hr_service
-from role_registry import category_of   # PR-T4 — kategori kerja dari sifat peran
 
 logger = logging.getLogger(__name__)
 
@@ -376,8 +375,11 @@ async def _commission_for(emp: Dict[str, Any], period: str, entity_id: str) -> D
     uid = emp.get("user_id")
     if not uid:
         return {}
-    u = await db.users.find_one({"id": uid}, {"_id": 0, "role": 1})
-    if not u or category_of(u.get("role")) != "sales":
+    u = await db.users.find_one({"id": uid}, {"_id": 0, "id": 1, "role": 1})
+    # G2-B (KB-0, 11-D-31/D-08) — penerima komisi = izin penanda `commission_earner.receive` (dulu kategori peran
+    # `sales`): peran kustom berizin ikut dibayar; berkategori sales tanpa izin tidak.
+    from services.komisi_kb0 import penerima_komisi
+    if not u or not await penerima_komisi(u):
         return {}
     try:
         from services import sales_force_service as sf

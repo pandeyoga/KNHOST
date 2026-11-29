@@ -4201,9 +4201,16 @@ async def incentive_accrual_rincian(entity_id: str, period: str) -> Tuple[float,
     BTP-5 — `carry_out` (saldo potongan komisi yang dibawa ke bulan berikutnya, ≤ 0) dicatat `post_incentive_accrual`
     di `commission_carry_balances` (`commission_rules.catat_saldo_potongan`), dibaca mesin bulan berikutnya."""
     from services import sales_force_service as sf
+    from services.commission_rules import penilai_versi
     from services.incentive_targets import sales_roster
+    from services.komisi_kb0 import VERSI_LAMA, penerima_dibayar
     rincian: List[Dict[str, Any]] = []
+    dibayar = await penerima_dibayar(entity_id, period)
     for u in await sales_roster(entity_id, "month", period):
+        # G2-B (KB-0, 11-D-08/D-31) — akrual hanya untuk penerima yang BISA dibayar (karyawan digaji PT·bulan itu dan
+        # berizin penerima komisi), sama dengan slip; bulan beraturan lama (final sebelum KB-0) tetap daftar lama.
+        if u["id"] not in dibayar and await penilai_versi(u["id"], entity_id)(entity_id, period) != VERSI_LAMA:
+            continue
         dihitung = now_iso()   # BTP-5 R19 — waktu final = saat angka yang diakru dihitung
         c = await sf.compute_commission(u["id"], period, entity_id=entity_id)
         rincian.append({"sales_id": u["id"], "total": round(float(c.get("total_incentive", 0) or 0), 2),

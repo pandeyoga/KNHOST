@@ -162,8 +162,12 @@ async def test_G2B_T2_U6_catatan_finalisasi_menyimpan_versi(db, f):
     assert await penilai_versi(sid, KSC)(KSC, "2026-11") == 1
 
 
-async def test_G2B_T2_U7_akrual_membawa_versi(f):
+async def test_G2B_T2_U7_akrual_membawa_versi(db, f):
     from services.gl_service import incentive_accrual_rincian
+    await db.hr_employees.insert_one({   # akrual hanya untuk penerima yang bisa digaji (T6)
+        "id": "emp_g2bt2_u1", "code": "EMP-G2BT2-U1", "name": "u1", "entity_id": KSC, "user_id": f["u"]["u1"]["id"],
+        "status": "active", "base_salary": 5_000_000, "allowances": [], "ptkp_status": "TK0", "bpjs_kes_enabled": False,
+        "bpjs_tk_enabled": False, "join_date": "2025-01-01", "created_at": "2025-01-01T00:00:00+00:00"})
     _total, rincian = await incentive_accrual_rincian(KSC, "2026-11")
     baris = next(r for r in rincian if r["sales_id"] == f["u"]["u1"]["id"])
     assert (baris["total"], baris["versi_aturan"]) == (175_000, 1)

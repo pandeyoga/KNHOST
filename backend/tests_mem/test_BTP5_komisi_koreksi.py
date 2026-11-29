@@ -96,6 +96,12 @@ async def _sales(db, akun, kode: str, ent: str = KSC) -> Dict[str, Any]:
     await db.customers.insert_one({"id": cus, "name": f"Toko BTP5 {kode}", "entity_id": ent, "status": "active",
                                    "assigned_sales_id": u["id"],
                                    "payment_profile": {"default_method": "tempo", "term_days": 30}})
+    if ent == KSC:   # G2-B (KB-0, 11-D-31) — akrual hanya untuk penerima yang bisa digaji: sales uji akrual KSC = karyawan
+        await db.hr_employees.insert_one({
+            "id": _id("emp"), "code": f"EMP-{_id('k')[-8:].upper()}", "name": u["name"], "entity_id": KSC,
+            "user_id": u["id"], "status": "active", "base_salary": 5_000_000, "allowances": [], "ptkp_status": "TK0",
+            "bpjs_kes_enabled": False, "bpjs_tk_enabled": False, "join_date": "2025-01-01",
+            "created_at": "2025-01-01T00:00:00+00:00"})
     return {**u, "cus": cus}
 
 
