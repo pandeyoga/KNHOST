@@ -11,3 +11,4 @@ Riset saja (kode tidak diubah), terhadap cabang `claude/nifty-carson-jjx3c8` di 
 
 Gambar sumber aturan komisi dari pemilik (29 Nov): tabel "PENENTUAN HARGA KOMISI SALES DALAM", tabel omzet/insentif/denda/trip,
 dan lembar Excel "TOKO YG KOMISI BEDA" — ditranskripsikan di `03_komisi_final.md`.
+| `05_nilai_aturan_tertanam.md` | Prinsip pemilik 29 Nov: nilai aturan bisnis tidak boleh tertanam di kode — audit sisa angka tertanam & dukungan tanggal berlaku |
