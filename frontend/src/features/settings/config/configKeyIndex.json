@@ -1174,6 +1174,14 @@
    "pembelian",
    "makloon"
   ],
+  "makloon.rantai_artikel": [
+   "pembelian",
+   "makloon"
+  ],
+  "makloon.tolak_produk_tanpa_tahap": [
+   "pembelian",
+   "makloon"
+  ],
   "makloon.default_shrinkage_pct": [
    "pembelian",
    "makloon"

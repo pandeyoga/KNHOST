@@ -79,6 +79,9 @@ async def create_template(data: Dict[str, Any], actor_name: str) -> Dict[str, An
         "sku_prefix": (data.get("sku_prefix") or "").strip().upper() or await next_article_code(data.get("line_code")) or _prefix_from_name(name),
         "axes": _normalize_axes(data.get("axes") or []),
         **(await base_fabric.snapshot(data.get("base_fabric_template_id"))),
+        # G2-E (O11-2) — kain dasar pengganti terdaftar (rantai artikel).
+        **(await base_fabric.alt_snapshot(data.get("base_fabric_alt_template_ids"),
+                                          main_id=str(data.get("base_fabric_template_id") or "").strip())),
         "line_code": data.get("line_code") or "",
         "exclusivity": data.get("exclusivity") or "umum",
         "owner_sales_ids": data.get("owner_sales_ids") or [],
@@ -119,6 +122,14 @@ async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[D
         upd["axes"] = _normalize_axes(patch["axes"])
     if patch.get("base_fabric_template_id") is not None:
         upd.update(await base_fabric.snapshot(patch["base_fabric_template_id"], exclude_id=template_id))
+    # G2-E (O11-2) — kain dasar pengganti: [] mengosongkan; tidak dikirim = tetap. Kain dasar utama baru yang tadinya
+    # pengganti dilepas dari daftar pengganti (tidak terdaftar dua kali).
+    main_id = upd.get("base_fabric_template_id", tpl.get("base_fabric_template_id") or "")
+    if patch.get(base_fabric.ALT_IDS) is not None:
+        upd.update(await base_fabric.alt_snapshot(patch[base_fabric.ALT_IDS], exclude_id=template_id, main_id=main_id))
+    elif main_id and main_id in (tpl.get(base_fabric.ALT_IDS) or []):
+        upd.update(await base_fabric.alt_snapshot([i for i in tpl[base_fabric.ALT_IDS] if i != main_id],
+                                                  exclude_id=template_id))
     if "sku_prefix" in upd:
         upd["sku_prefix"] = (str(upd["sku_prefix"]).strip().upper() or tpl.get("sku_prefix"))
     # Fase A — normalisasi + validasi domain terhadap dokumen gabungan (patch parsial).

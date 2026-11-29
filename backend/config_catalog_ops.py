@@ -458,6 +458,33 @@ E("makloon.contract_mode", group="pembelian", section="makloon", type="enum", de
   consumers=("services/makloon_order_service.py", "services/contract_service.py"), risk="high",
   permission=_MAKLOON_PERM)
 
+# G2-E (MK-3, N11-01…03; keputusan pemilik O11-1…O11-4) — rantai artikel teratur. Bawaan = perilaku hari ini (tidak
+# diperiksa / tidak ditolak); dinyalakan per PT sesudah MD melengkapi tahap & kain dasar (daftar "Data rantai artikel").
+E("makloon.rantai_artikel", group="pembelian", section="makloon", type="enum", default="off",
+  options=({"value": "off", "label": "Tidak diperiksa (cara lama)"},
+           {"value": "warn", "label": "Periksa dan beri peringatan"},
+           {"value": "block", "label": "Menyimpang wajib alasan dan izin"}),
+  scopes=G, requires_reason=True,
+  label="SPK & rute wajib ikut rantai artikel",
+  help="Bahan setiap langkah harus sekeluarga dengan barang hasilnya lewat kain dasar atau kain dasar pengganti di "
+       "Master Produk, dan urutan tahap SPK harus sama dengan rute terdaftar artikel itu. Berlaku untuk SPK dan rute "
+       "baru; SPK yang sudah ada tidak diubah.",
+  impact="Mode 'Menyimpang wajib alasan dan izin': SPK yang memakai bahan di luar keluarga artikel atau tahap di luar "
+         "rute baru bisa disimpan bila alasan ditulis dan pembuatnya punya izin menyimpang dari rute; rute yang tidak "
+         "sesuai kain dasar ditolak. Mode peringatan hanya mencatat.",
+  example="Jadi Lurik Merah berkain dasar PFD Lurik ← Greige Lurik: SPK dari Greige Polos ditolak tanpa alasan dan izin",
+  consumers=("services/article_chain_service.py:mode",), risk="high",
+  permission=_MAKLOON_PERM)
+
+E("makloon.tolak_produk_tanpa_tahap", group="pembelian", section="makloon", type="bool", default=False, scopes=G,
+  label="Tolak SPK berbahan atau berhasil tanpa tahap",
+  help="Bila menyala, SPK yang bahan atau hasil langkahnya belum punya tahap (benang, greige, PFD, PFP, jadi) di "
+       "Master Produk ditolak. Bila mati, produk lama tanpa tahap tetap lolos seperti sekarang.",
+  impact="Tahap barang wajib diisi MD sebelum SPK dibuat; urutan tahap SPK selalu bisa diperiksa.",
+  example="Menyala → SPK celup dari kain tanpa tahap ditolak sampai tahapnya diisi di Master Produk",
+  consumers=("services/article_chain_service.py:tolak_tanpa_tahap",), risk="medium",
+  permission=_MAKLOON_PERM)
+
 E("makloon.default_shrinkage_pct", group="pembelian", section="makloon", type="pct", default=0.0,
   min=0, max=100, step=0.5, unit="%", scopes=G, simulate="makloon_variance",
   label="Susut standar proses makloon",

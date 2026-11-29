@@ -179,6 +179,8 @@ BTP_KUNCI = 1
 LBT1_KUNCI = 1   # LB-T1 — sales.batas_bayar_hari
 LB_R18_KUNCI = 1   # Lapor Bayar R18-c — sales.tenggang_sesudah_putusan_jam
 F1_KUNCI = 1   # F1 — sakelar kwitansi otomatis dari mutasi (bank.kwitansi_otomatis_mutasi)
+# G2-E (MK-3) — `makloon.rantai_artikel` + `makloon.tolak_produk_tanpa_tahap`, berizin modul makloon (U04 saja).
+G2E_KUNCI = 2
 # Kas & Bank 1 (Tugas 3) — kontrol dua orang `kontrol.pindah_saldo_kas.min_orang` (izin `settings.manage`): U02 dan U04.
 KB13_KUNCI_KONTROL = 1
 # Kas & Bank 1 (Tugas 4) — kontrol dua orang `kontrol.pindah_dana.{min_orang,batas_nominal}` (izin `settings.manage`):
@@ -282,7 +284,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + PYT2_KUNCI + TXT2_KUNCI + AGT5_KUNCI + PMT4_KUNCI + PYT3_KUNCI + CRT3_KUNCI + PYT5_KUNCI + KMT3_KUNCI_KONTROL \
         + R0_FIX7_KUNCI + MPT1_KUNCI + MPT5_KUNCI + MPT5B_KUNCI + MPT4B_KUNCI + KA1_KUNCI + BTP_KUNCI + LBT1_KUNCI \
         + LB_R18_KUNCI + F1_KUNCI + KB13_KUNCI_KONTROL + KB14_KUNCI_KONTROL + KB22_KUNCI_KONTROL + KB31_KUNCI \
-        + KB33_KUNCI_KONTROL + KB41_KUNCI_BELUM + KB43_KUNCI_KONTROL
+        + KB33_KUNCI_KONTROL + KB41_KUNCI_BELUM + KB43_KUNCI_KONTROL + G2E_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):
