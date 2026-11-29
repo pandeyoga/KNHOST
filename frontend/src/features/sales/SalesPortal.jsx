@@ -21,7 +21,7 @@ import { useCreditStatus } from "./mobile/MobileCustomerBar";
 import ProductQuickView from "../../components/ProductQuickView";
 import { SupersedeHintList, localSupersedeHints } from "../../components/SupersedeHint";   // PREP-A
 import { useEffectivePrices, pickPrice } from "../../hooks/useEffectivePrices";
-import { roleIs } from "../../config/roles";
+import { categoryOf } from "../../config/roles";
 
 /** M6 (pemilik 16 Nov) — plafon kredit pelanggan terpilih di bilah POS: plafon · terpakai · sisa (mesin gerbang kredit
  *  yang sama dengan checkout; "terpakai" = eksposur: piutang + pesanan belum dikirim + giro − titipan). */
@@ -355,9 +355,9 @@ export function SalesPortal({
         rndEnforcement={rndEnforcement}
         cartKind={cart.length === 0 ? "" : (sampleMode ? "sample" : "regular")}
         customerId={selectedCustomer?.id || ""}
-        // PR-T7 (#19) — = `role_in(("sales",))` server (sales_orders.py); peran kustom berperan dasar Sales ikut. PR-T4 menggantinya
-        // dengan kategori kerja peran.
-        allowRollPick={!(roleIs(user?.role, ["sales"]) && settings?.allocation?.roll_pick_sales === false)}
+        // PR-T7 (#19) / G2-C1 Fase 0 (S6) — = kategori kerja `sales` server (`sales_orders.py`, `category_of`; sifat peran
+        // yang diatur Admin), bukan nama peran. Izin tersendiri menunggu audit 06 S1 (Fase 2).
+        allowRollPick={!(categoryOf(user?.role) === "sales" && settings?.allocation?.roll_pick_sales === false)}
       />
 
       <CheckoutDrawer

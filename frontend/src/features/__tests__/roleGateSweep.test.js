@@ -13,15 +13,17 @@ import PettyCashView from "../pettycash/PettyCashView";   // MN-T2 — dulu Cash
 
 const html = (el) => renderToStaticMarkup(el);
 
-describe("PO — ACC mengikuti peringkat yang dituntut dokumen, aksi lain purchase_order.update", () => {
+// G2-C1 Fase 0 (audit 06 P7) — ACC tidak lagi dari peringkat nama peran yang dituntut PO: tombol Setujui menunggu jawaban
+// server (`can-decide/me`; uji `g2c1Fase0Layar.test.js`). Render awal tanpa jaringan → belum ada tombol Setujui.
+describe("PO — ACC dari jawaban server, aksi lain purchase_order.update", () => {
   const po = { id: "po1", po_number: "PO-1", status: "waiting_approval", required_approval_role: "manager", items: [] };
   const render = (user) => html(<POCompactPanel po={po} currentUser={user} />);
-  test("Manager tanpa purchase_order.update: tombol Setujui ada, Batalkan tidak", () => {
+  test("Manager tanpa purchase_order.update: Batalkan tidak; Setujui belum tampil sebelum server menjawab", () => {
     const out = render({ role: "manager", permissions: { purchase_order: ["view"] } });
-    expect(out).toContain("approve-po-button");
+    expect(out).not.toContain("approve-po-button");
     expect(out).not.toContain("cancel-po-button");
   });
-  test("Admin Sales berizin update: Batalkan ada, Setujui tidak (peringkat di bawah manajer)", () => {
+  test("Admin Sales berizin update: Batalkan ada, Setujui tidak (tanpa jawaban server)", () => {
     const out = render({ role: "sales_admin", permissions: { purchase_order: ["view", "update"] } });
     expect(out).not.toContain("approve-po-button");
     expect(out).toContain("cancel-po-button");

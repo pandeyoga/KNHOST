@@ -490,6 +490,20 @@ export function categoryOf(role) {
   return base ? (ROLE_CATEGORY[base] || "") : "";
 }
 
+// G2-C1 Fase 0 (audit 06 S6/H5) — cakupan data peran dari `data_scope` jawaban `GET /api/roles` (Sifat peran), sama
+// dengan penyaring server (`services/data_scope.own_scoped`). Nilai tertulis = cadangan sebelum jawaban datang (= bawaan
+// `backend/role_registry.PRT4_BUILTIN_TRAITS`). Layar memakai ini, bukan daftar nama peran, untuk "Semua" vs "Milik Saya".
+const WRITTEN_DATA_SCOPE = { sales: "milik_sendiri", driver: "milik_sendiri", designer: "milik_sendiri" };
+const ROLE_DATA_SCOPE = { ...WRITTEN_DATA_SCOPE };
+
+/** Cakupan data peran: "semua" · "milik_sendiri" · "tim" (bukan nama peran). Peran tak dikenal → "semua". */
+export function dataScopeOf(role) {
+  if (!role) return "semua";
+  if (Object.prototype.hasOwnProperty.call(ROLE_DATA_SCOPE, role)) return ROLE_DATA_SCOPE[role];
+  const base = ROLE_REGISTRY[role]?.baseRole;
+  return (base && ROLE_DATA_SCOPE[base]) || "semua";
+}
+
 /** Halaman awal peran ini berbeda dari nilai tertulis (diatur Admin)? */
 export function homeChangedByServer(role) {
   const w = WRITTEN_HOME[role];
@@ -519,6 +533,9 @@ export function registerDynamicRoles(list) {
   (list || []).filter((r) => r && r.id && typeof r.kategori_kerja === "string").forEach((r) => {
     ROLE_CATEGORY[r.id] = r.kategori_kerja;
   });
+  (list || []).filter((r) => r && r.id && typeof r.data_scope === "string" && r.data_scope).forEach((r) => {
+    ROLE_DATA_SCOPE[r.id] = r.data_scope;   // G2-C1 — sifat cakupan data efektif
+  });
   // PR-T6 — menu tambahan peran bawaan (selisih izin sekarang terhadap izin bawaannya).
   const extraBefore = JSON.stringify(NAV_EXTRA);
   (list || []).filter((r) => r && r.id && !r.custom && WRITTEN_HOME[r.id]).forEach((r) => {
@@ -529,7 +546,7 @@ export function registerDynamicRoles(list) {
   const before = JSON.stringify([...CUSTOM_IDS].sort().map((id) => [id, ROLE_NAV[id], ROLE_REGISTRY[id]?.label]));
   for (const id of [...CUSTOM_IDS]) {
     delete ROLE_REGISTRY[id]; delete ROLE_NAV[id]; delete ROLE_HOME_REGISTRY[id];
-    if (!incoming.some((r) => r.id === id)) delete ROLE_CATEGORY[id];
+    if (!incoming.some((r) => r.id === id)) { delete ROLE_CATEGORY[id]; delete ROLE_DATA_SCOPE[id]; }
   }
   CUSTOM_IDS.clear();
   incoming.forEach((r, i) => {

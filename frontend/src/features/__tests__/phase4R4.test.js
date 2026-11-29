@@ -279,7 +279,7 @@ test("grid HP: di himpunan berkas R4 tidak ada `grid … <bp>:grid-cols-…` tan
   ["rnd", "design", "designer", "hr", "marketing", "catalog"].forEach((d) => walk(path.join(base, d)));
   fs.readdirSync(path.join(base, "sales")).filter((f) => /^(Return.*|SalesReturns|CreateReturnForm|LogisticsCostRow)\.jsx$/.test(f))
     .forEach((f) => files.push(path.join(base, "sales", f)));
-  const skip = ["DesignShowcaseModal.jsx", "AiIllustrationPanel.jsx"];   // berkas yatim (tak diimpor)
+  const skip = ["DesignShowcaseModal.jsx"];   // berkas yatim (tak diimpor); AiIllustrationPanel.jsx dihapus G2-C1
   const bad = [];
   files.filter((f) => !skip.includes(path.basename(f))).forEach((f) => {
     const src = fs.readFileSync(f, "utf8");

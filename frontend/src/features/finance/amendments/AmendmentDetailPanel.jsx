@@ -18,7 +18,8 @@ import {
   CheckCircle2, Link2, Loader2, Scale, ShieldAlert, UserCheck, XCircle,
 } from "lucide-react";
 import { formatCurrency } from "../../../utils/formatters";
-import { can, roleIs, roleLabel } from "../../../config/roles";
+import { can, roleLabel } from "../../../config/roles";
+import { useCanDecideMap } from "../../../hooks/useCanDecide";
 import AmendmentChangeList from "./AmendmentChangeList";
 import AmendmentImpactCard from "./AmendmentImpactCard";
 import { amendmentDetail, approverLabel, decideAmendment, errText, statusMeta } from "./amendmentApi";
@@ -47,6 +48,14 @@ const humanCode = (v) => {
 export const relLabel = (v) => REL_LABEL[String(v || "").toLowerCase()] || humanCode(v);
 const docTypeLabel = (v) => DOC_TYPE_LABEL[String(v || "").toLowerCase()] || humanCode(v);
 
+
+// G2-C1 Fase 0 (audit 06 F7) — "boleh memutus?" ditanyakan ke server: Aturan Persetujuan jenis `amendment` pada nilai
+// yang dinilai saat diusulkan (`approval_amount`, cadangan |dampak|) + kontrol dua orang `amandemen` atas pengusul.
+const amdDecideParams = (amd) => (amd?.status !== "pending_approval" ? null : {
+  docKind: "amendment", entityId: amd.entity_id,
+  amount: amd.approval_amount ?? Math.abs(Number(amd.impact?.delta || 0)),
+  kontrol: "amandemen", pengajuId: amd.proposed_by_id || "", nominal: Math.abs(Number(amd.impact?.delta || 0)),
+});
 
 function when(iso) {
   if (!iso) return "—";
@@ -84,6 +93,7 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
   }, [amdId]);
 
   useEffect(() => { load(); setNote(""); }, [load]);
+  const dec = useCanDecideMap(amd ? [amd] : [], amdDecideParams)[amd?.id];
 
   async function decide(action) {
     setBusy(action);
@@ -121,13 +131,12 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
   const pending = amd.status === "pending_approval";
   const isProposer = !!currentUser?.id && currentUser.id === amd.proposed_by_id;
   // Sisir gerbang peran (2026-10-20): izin putus = approval_permission dokumen atau finance_amendment.approve
-  // (= endpoint). Tanpa approval_permission, server juga menuntut peran persis (Admin atau peran
-  // penyetuju kebijakan) — aturan bisnis amandemen, tetap berbasis peran.
+  // (= endpoint). G2-C1 Fase 0 (F7) — tanpa approval_permission, siapa yang memutus = jawaban server Aturan Persetujuan
+  // (`dec.allowed`), bukan daftar nama peran; pengusul memutus sendiri = penilaian kontrol dua orang server
+  // (`dec.kontrol`: izin putus sendiri / satu-satunya pemegang izin), cadangan `policy_snapshot.dual_control`.
   const permDecide = can(currentUser?.permissions, ...(amd.approval_permission || "finance_amendment.approve").split("."));
-  // K-FIN-01 — `roleIs` (registry): peran persis, peran acuan, atau peran setara (Finance setara Manajer).
-  const roleOk = !!amd.approval_permission
-    || roleIs(currentUser?.role, ["admin", amd.required_role || policy.approver_role || "manager"]);
-  const dualBlocked = !!policy.dual_control && isProposer;
+  const roleOk = !!amd.approval_permission || !!dec?.allowed;
+  const dualBlocked = isProposer && (dec?.kontrol ? !!dec.kontrol.ditolak : !!policy.dual_control);
   const canDecide = pending && permDecide && roleOk && !dualBlocked;
 
   return (
@@ -247,8 +256,9 @@ export default function AmendmentDetailPanel({ amdId, currentUser, onDecided, on
             )}
             {!dualBlocked && !roleOk && !amd.approval_permission && (
               <p data-testid="amd-role-warning" className="rounded bg-white px-2 py-1.5 text-[10.5px] text-[#9B1C1C]">
-                Amandemen ini harus diputus oleh {approverLabel(amd.required_role)}.
-                Peran Anda: {roleLabel(currentUser?.role)}.
+                {dec?.loading === false && dec?.message ? dec.message
+                  : `Amandemen ini harus diputus oleh ${approverLabel(amd.required_role)}.`}
+                {" "}Peran Anda: {roleLabel(currentUser?.role)}.
               </p>
             )}
             {!permDecide && (

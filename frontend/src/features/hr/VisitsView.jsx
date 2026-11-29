@@ -17,7 +17,7 @@ import { MyVisitsPanel } from "./MyVisitsPanel";
 // dilihat manajer, sehingga sales tak punya bukti apa pun atas usahanya sendiri.
 import MyVisitsHistory from "./MyVisitsHistory";
 import { OUTCOME_PILL, VISIT_STATUS_PILL, fmtTime, fmtMin, todayStr, monthStr } from "./trackingUtils";
-import { can, roleIs } from "../../config/roles";
+import { can, dataScopeOf } from "../../config/roles";
 
 function Stat({ label, value, color }) {
   return (
@@ -188,9 +188,10 @@ function VisitsLog({ currentUser, selectedEntity }) {
 }
 
 export default function VisitsView({ currentUser, selectedEntity }) {
-  // Sisir gerbang peran (2026-10-20): dasbor penyelia butuh hr.view (GET /hr/visits); Sales (peran acuan dikenali)
-  // dan akun tanpa hr.view memakai tampilan "Kunjungan Saya" (/hr/visits/me).
-  if (roleIs(currentUser?.role, ["sales"]) || !can(currentUser?.permissions, "hr", "view")) {
+  // Sisir gerbang peran (2026-10-20): dasbor penyelia butuh hr.view (GET /hr/visits); akun tanpa hr.view memakai
+  // tampilan "Kunjungan Saya" (/hr/visits/me). G2-C1 Fase 0 (H5) — begitu juga peran bercakupan data terbatas (sifat
+  // peran `data_scope`, bawaan Sales "milik sendiri"), bukan nama peran Sales.
+  if (dataScopeOf(currentUser?.role) !== "semua" || !can(currentUser?.permissions, "hr", "view")) {
     return (
       <div data-testid="my-visits-view">
         <MyVisitsPanel currentUser={currentUser} />

@@ -6,10 +6,19 @@ import axios, { API } from "../services/apiClient";
 
 export const DECIDE_UNKNOWN = { allowed: false, message: "", loading: true };
 
-export async function fetchCanDecide({ docKind, entityId, amount = 0, level = 1, action = "approve" }) {
-  const r = await axios.get(`${API}/approval-policies/can-decide/me`,
-    { params: { doc_kind: docKind, entity_id: entityId || undefined, amount: Number(amount) || 0, level, action } });
-  return { allowed: !!r.data?.allowed, message: r.data?.message || "", loading: false };
+// G2-C1 — `kontrol` (aksi kontrol dua orang) + `pengajuId` (pembuat dokumen) + `nominal` (opsional): server juga menilai
+// "boleh memutus dokumen sendiri?" (izin putus sendiri / satu-satunya pemegang izin) → `kontrol.ditolak` & `pesan`.
+// Layar tidak lagi menebak pengecualian dari nama peran Admin.
+export async function fetchCanDecide({ docKind, entityId, amount = 0, level = 1, action = "approve", kontrol = "",
+  pengajuId = "", nominal }) {
+  const params = { doc_kind: docKind, entity_id: entityId || undefined, amount: Number(amount) || 0, level, action };
+  if (kontrol) {
+    params.kontrol = kontrol;
+    if (pengajuId) params.pengaju_id = pengajuId;
+    if (nominal !== undefined && nominal !== null) params.nominal = Number(nominal) || 0;
+  }
+  const r = await axios.get(`${API}/approval-policies/can-decide/me`, { params });
+  return { allowed: !!r.data?.allowed, message: r.data?.message || "", loading: false, kontrol: r.data?.kontrol || null };
 }
 
 /**
