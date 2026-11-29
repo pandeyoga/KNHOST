@@ -1,0 +1,153 @@
+"""G1-E — Surat Jalan per muatan (paket SJ-1 + SJ-2). Rencana `docs/superpowers/plans/2026-11-29-g1-e-sj-muatan.md`.
+
+Sumber: `docs/audit/permintaan-pemilik-2026-11-29/16_dokumen_pengiriman_sj_packing.md` §4/§6.1; keputusan pemilik §O13
+(T1 satu SJ = SO × truk, T2 dua gudang = dua SJ, T3 nomor mandiri + "Pengiriman ke-n · SO", T4 packing list = lampiran,
+T8 Rekap Pengiriman, T11 cetakan HTML lama dipensiunkan).
+
+Alur dibangun nyata: pesanan + tugas + roll disisipkan sebagai FIXTURE; "ambil" = entri pindai `pick` di tugas (fixture,
+setara `scan-pick`); "kirim satu muatan" = ALUR `shipment_service.dispatch_order_batch` (roll pindah lewat
+`ship_order_rolls` asli, nomor SJ dari penomoran yang bisa diatur).
+
+Hitung tangan pesanan utama (SO-A, satu gudang, Soreang):
+  Satin 300 yard (roll A1, A2, A3 @100) · Katun 300 yard (roll K1 @100, K2 @100 berat 21,5 kg, K3 @100).
+  Muatan 1 = A1 + A2 + K1 → 3 roll · 300 yard  (Pengiriman ke-1)
+  Muatan 2 = A3 + K2      → 2 roll · 200 yard  (Pengiriman ke-2)
+  K3 tetap di gudang (teralokasi, belum dikirim) → Rekap: dipesan 600 · terkirim 500 · belum dikirim 100.
+
+    python -m pytest backend/tests_mem/test_G1E_sj_muatan.py -n 0 -q
+"""
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, List, Sequence, Tuple
+
+import pytest
+
+from core_utils import now_iso
+
+pytestmark = pytest.mark.anyio
+
+KSC = "ent_ksc"
+WH1, WH2 = "wh_g1e_soreang", "wh_g1e_ranca"
+SATIN, KATUN = "prd_g1e_satin", "prd_g1e_katun"
+PRODUK = {SATIN: ("Kain Satin", "SAT-01", "Merah"), KATUN: ("Kain Katun", "KAT-01", "Biru")}
+
+
+# ── pembantu fixture ────────────────────────────────────────────────────────────────────────────────────────────────
+async def _pesanan(db, kode: str, baris: Sequence[Tuple[str, str, float, List[Dict[str, Any]]]]) -> Dict[str, Any]:
+    """Fixture: SO + satu tugas keluar per (produk, gudang) + roll `committed` teralokasi untuk SO.
+    `baris` = [(produk, gudang, jumlah_pesan, [roll{no, panjang, …}])]."""
+    so_id = f"so_g1e_{kode}"
+    items, roll_ids = [], {}
+    for i, (pid, wid, qty, rolls) in enumerate(baris):
+        nama, sku, _ = PRODUK[pid]
+        items.append({"product_id": pid, "product_name": nama, "sku": sku, "quantity": qty, "unit": "yard",
+                      "base_quantity": qty, "base_unit": "yard", "price": 25_000})
+        await db.wms_tasks.insert_one({
+            "id": f"wt_g1e_{kode}_{i}", "flow_type": "outbound", "source_type": "sales_order", "status": "picking",
+            "quantity": qty, "picked_qty": 0.0, "shipped_qty": 0.0, "order_id": so_id,
+            "order_number": f"KSC/SO-G1E-{kode}", "product_id": pid, "product_name": nama, "sku": sku,
+            "warehouse_id": wid, "warehouse_name": "Gudang Soreang" if wid == WH1 else "Gudang Rancamalang",
+            "entity_id": KSC, "unit": "yard", "scan_log": [], "created_at": now_iso()})
+        for r in rolls:
+            rid = f"roll_g1e_{kode}_{r['no']}"
+            roll_ids[r["no"]] = rid
+            await db.inventory_rolls.insert_one({
+                "id": rid, "roll_no": f"RL-{kode}-{r['no']}", "product_id": pid, "warehouse_id": wid,
+                "owner_entity_id": KSC, "status": "committed", "length": r["panjang"],
+                "length_remaining": r["panjang"], "unit": "yard", "lot": r.get("lot", "LOT-7"),
+                **({"grade": r["grade"]} if r.get("grade") else {}),
+                **({"weight_kg": r["kg"]} if r.get("kg") else {}),
+                "reserved_ref": {"type": "sales_order", "id": so_id}, "unit_cost": 14_000,
+                "created_at": now_iso()})
+    await db.sales_orders.insert_one({
+        "id": so_id, "number": f"KSC/SO-G1E-{kode}", "entity_id": KSC, "customer_id": "cus_g1e",
+        "customer_name": "Toko Kain Sejahtera", "status": "confirmed", "items": items, "sales_name": "Sari",
+        "shipping_address": {"recipient_name": "Bu Ani", "address": "Jl. Cibaduyut 12", "city": "Bandung",
+                             "phone": "0812-1111-2222"}, "created_at": now_iso()})
+    return {"id": so_id, "number": f"KSC/SO-G1E-{kode}", "rolls": roll_ids}
+
+
+async def _ambil(db, so: Dict[str, Any], nos: Sequence[str]) -> None:
+    """Fixture: pindai ambil (setara `scan-pick`) untuk roll bernomor `nos`."""
+    for no in nos:
+        rid = so["rolls"][no]
+        roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
+        t = await db.wms_tasks.find_one({"order_id": so["id"], "product_id": roll["product_id"],
+                                         "warehouse_id": roll["warehouse_id"]}, {"_id": 0})
+        await db.wms_tasks.update_one({"id": t["id"]}, {
+            "$inc": {"picked_qty": float(roll["length_remaining"])},
+            "$push": {"scan_log": {"id": f"scan_{rid}", "scan_type": "pick", "roll_id": rid, "lot": roll.get("lot"),
+                                   "actual_qty": float(roll["length_remaining"]), "timestamp": now_iso()}}})
+        await db.inventory_rolls.update_one({"id": rid}, {"$set": {"status": "picked"}})
+
+
+async def _kirim_muatan(so: Dict[str, Any], gudang: str = WH1) -> Dict[str, Any]:
+    from services import shipment_service as shs
+    return await shs.dispatch_order_batch(so["id"], gudang, "Eko Gudang")
+
+
+@pytest.fixture(scope="module")
+async def siap(db, klien):
+    for pid, (nama, sku, warna) in PRODUK.items():
+        await db.products.insert_one({"id": pid, "name": nama, "sku": sku, "color": warna, "base_unit": "yard",
+                                      "price": 25_000, "is_active": True})
+    for wid, nama in ((WH1, "Gudang Soreang"), (WH2, "Gudang Rancamalang")):
+        await db.warehouses.insert_one({"id": wid, "name": nama, "entity_id": KSC, "is_active": True})
+    await db.customers.insert_one({"id": "cus_g1e", "name": "Toko Kain Sejahtera", "entity_id": KSC,
+                                   "status": "active"})
+    so = await _pesanan(db, "A", [
+        (SATIN, WH1, 300.0, [{"no": "A1", "panjang": 100.0, "grade": "A"}, {"no": "A2", "panjang": 100.0, "grade": "A"},
+                             {"no": "A3", "panjang": 100.0, "grade": "B"}]),
+        (KATUN, WH1, 300.0, [{"no": "K1", "panjang": 100.0}, {"no": "K2", "panjang": 100.0, "kg": 21.5},
+                             {"no": "K3", "panjang": 100.0}])])
+    await _ambil(db, so, ["A1", "A2", "K1"])
+    m1 = await _kirim_muatan(so)
+    await _ambil(db, so, ["A3", "K2"])
+    m2 = await _kirim_muatan(so)
+    return {"so": so, "m1": m1, "m2": m2}
+
+
+def _rolls_of(load: Dict[str, Any]) -> set:
+    return {r for s in load["shipments"] for r in [x["roll_id"] for x in s.get("rolls") or []]}
+
+
+# ── Tugas 1 — modul muatan + pintu baca ─────────────────────────────────────────────────────────────────────────────
+async def test_G1E_U1_dua_muatan_roll_tidak_bertumpang(siap, db):
+    from services import shipment_load_service as sls
+    m1, m2, so = siap["m1"], siap["m2"], siap["so"]
+    assert m1["shipment_no"] != m2["shipment_no"] and m1["lines"] == 2 and m2["lines"] == 2
+    r1, r2 = _rolls_of(m1), _rolls_of(m2)
+    assert r1 == {so["rolls"][n] for n in ("A1", "A2", "K1")} and r2 == {so["rolls"][n] for n in ("A3", "K2")}
+    assert not (r1 & r2)
+    loads = await sls.loads_for_order(so["id"])
+    assert [ld["shipment_no"] for ld in loads] == [m1["shipment_no"], m2["shipment_no"]]
+    assert [ld["seq"] for ld in loads] == [1, 2]
+    a, b = loads
+    assert a["qty_rolls"] == 3 and a["qty"] == 300 and a["unit"] == "yard" and a["lines"] == 2
+    assert b["qty_rolls"] == 2 and b["qty"] == 200 and b["qty_text"] == "200 yard"
+    # kepala = dokumen pertama bernomor itu (urut terbit) dan `id` baris = kepala
+    assert a["id"] == a["head_id"] == m1["shipments"][0]["id"]
+    assert set(a["shipment_ids"]) == {s["id"] for s in m1["shipments"]}
+    assert {p["product_name"] for p in a["products"]} == {"Kain Satin", "Kain Katun"}
+    assert a["product_name"] == "Kain Satin + 1 barang lain"
+    sib = await sls.siblings(m2["shipments"][1])
+    assert [s["id"] for s in sib] == [s["id"] for s in m2["shipments"]]
+    assert await sls.seq_of(m2["shipments"][1]) == 2
+
+
+async def test_G1E_U2_pintu_muatan_tanpa_biaya_dan_berizin(siap, klien, kepala_admin, akun, sesi, peran_tanpa_acuan,
+                                                          peran_manajer_kosong):
+    so = siap["so"]
+    r = await klien.get("/api/shipments/loads", headers=kepala_admin, params={"order_id": so["id"]})
+    assert r.status_code == 200, r.text
+    rows = r.json()
+    assert [x["seq"] for x in rows] == [1, 2] and rows[0]["shipment_no"] == siap["m1"]["shipment_no"]
+    teks = json.dumps(rows)
+    assert "unit_cost" not in teks and "extended_cost" not in teks and "14000" not in teks
+    tanpa = await akun(await peran_tanpa_acuan({"wms": ["view"]}))
+    assert (await klien.get("/api/shipments/loads", headers=await sesi(tanpa),
+                            params={"order_id": so["id"]})).status_code == 200
+    kosong = await akun(await peran_manajer_kosong())
+    assert (await klien.get("/api/shipments/loads", headers=await sesi(kosong),
+                            params={"order_id": so["id"]})).status_code == 403
