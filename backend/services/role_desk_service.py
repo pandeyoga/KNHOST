@@ -121,7 +121,25 @@ async def _so_acc_rows(docs: List[Dict[str, Any]], actor: Optional[Dict[str, Any
             if entry:
                 row["approval_id"] = entry["id"]
                 row["approval_type"] = str(entry.get("type") or "")
+            row["can_decide"] = bool(entry)   # G2-C2 (12-IZ-04) — sama dengan antrean persetujuan lain
     return rows
+
+
+async def _boleh_putus(kind: str, doc: Dict[str, Any], actor: Optional[Dict[str, Any]], amount: float = 0.0) -> bool:
+    """G2-C2 (12-IZ-04) — pelaku boleh memutus dokumen persetujuan ini? Pemeriksa yang SAMA dengan pintu keputusannya:
+    retur jual/beli & harga khusus = izin `*.approve` (router) + `guard_door` Aturan Persetujuan
+    (`approval_policy_service.can_decide`, izin ikut diperiksa); PO = jenjang berjalan (`routers.purchase_orders.
+    _po_policy_level`, sama dengan `_assert_po_policy`)."""
+    if not actor:
+        return False
+    from services import approval_policy_service as aps
+    level, snap = 1, None
+    if kind == "purchase_order":
+        from routers.purchase_orders import _po_policy_level
+        kind, level, snap = await _po_policy_level(doc)
+        amount = float(doc.get("total_amount") or 0)
+    res = await aps.can_decide(kind, doc.get("entity_id"), amount, actor, level, action="approve", snapshot_roles=snap)
+    return bool(res.get("allowed"))
 
 
 async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
@@ -137,7 +155,15 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> 
     from core_utils import rupiah
     so_no = {o["id"]: o.get("number", "") for o in await db.sales_orders.find(
         {"id": {"$in": [p["so_id"] for p in pa if p.get("so_id")]}}, {"_id": 0, "id": 1, "number": 1}).to_list(200)}
-    return [
+    # G2-C2 (12-IZ-04) — "boleh putus" per baris dari pemeriksa pintu keputusannya (kebijakan dibaca sekali per jenis & PT).
+    from services import approval_policy_service as _aps
+    putus: Dict[tuple, bool] = {}
+    if actor:
+        with _aps.singgah_kebijakan():
+            for kind, docs in (("purchase_order", po), ("sales_return", sr), ("purchase_return", pr), ("price", pa)):
+                for d in docs:
+                    putus[(kind, d["id"])] = await _boleh_putus(kind, d, actor)
+    queues = [
         _queue("so_acc", "Pesanan penjualan menunggu ACC", "Setujui atau tolak — sales & pelanggan menunggu.", await _so_acc_rows(so, actor), action_label="Putuskan", owner="manager",
                value_label=TOTAL_LABEL),
         _queue("po_acc", "Pesanan pembelian menunggu ACC", "PO di atas ambang persetujuan.",
@@ -164,6 +190,12 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> 
                # 12-CC-02 — nilai baris = HARGA SATUAN (per yard/kg/…) lintas produk: menjumlahkannya tak bermakna → tanpa total.
                action_label="Putuskan", owner="manager", value_label="Harga diminta (per satuan)", total=False),
     ]
+    jenis_baris = {"purchase_order": "purchase_order", "sales_return": "sales_return",
+                   "purchase_return": "purchase_return", "price_approval": "price"}
+    for q in queues[1:]:
+        for row in q["rows"]:
+            row["can_decide"] = putus.get((jenis_baris.get(row["ref_type"], ""), row["ref_id"]), False)
+    return queues
 
 
 async def sales_queues(actor, scope, ids) -> List[Dict[str, Any]]:
@@ -374,5 +406,7 @@ async def role_desk(role: str, actor: Dict[str, Any], scope: Dict[str, Any], ids
         queues.insert(1, await escalation_queue(scope, ids))   # M30 — tepat sesudah "Giliran saya"
     if perms is not None:
         queues = [q for q in queues if _queue_allowed(q, perms)]
+    from services.work_desk_service import tandai_pratinjau
+    queues = await tandai_pratinjau(queues, actor)   # G2-C2 (12-IZ-06) — "boleh pratinjau" per baris
     return {"role": role, "title": LABEL.get(role, "Meja Saya"), "queues": queues,
             "total_items": sum(len(q["rows"]) for q in queues), "generated_at": _days_ago(0)}

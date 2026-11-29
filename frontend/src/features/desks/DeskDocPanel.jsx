@@ -5,7 +5,8 @@
  *  · Bawah: `Body` registri untuk dokumen itu, dimuat DI DALAM pop-up meja (`useDocStack`). Panel TIDAK membuka
  *    `DocPreviewModal`, jadi hanya ada satu `DetailModal`. `push` dari isi (mis. alokasi kwitansi → pesanan) menumpuk
  *    di panel ini dengan "‹ Kembali" sendiri.
- *  · Tanpa `docId`, jenis tak punya pratinjau, atau tanpa izin baca jenis itu → panel umum gelombang 1.
+ *  · Tanpa `docId`, jenis tak punya pratinjau, tanpa izin baca jenis itu, atau `row.can_preview === false` (server,
+ *    G2-C2) → panel umum gelombang 1.
  *  · Galat muat → `ErrorNotice` di panel (fakta baris tetap tampil), dengan "Coba lagi".
  *  · `traceEnabled={false}` (cangkang HP: layar Jejak belum terpasang di sana) menyembunyikan "Jejak".
  *  · Kaki pop-up (aksi baris, "Buka layar penuh") digambar `DeskRowDetail`, bukan di sini; "Jejak" ada di panel.
@@ -53,7 +54,9 @@ function DocBody({ row, queue, currentUser, docType, docId, p, pt, traceEnabled 
 }
 
 export default function DeskDocPanel({ row, queue, currentUser, docType, docId, testPrefix = "desk", pt = "", traceEnabled = true }) {
-  const dapat = docId && docType && canPreview(permsOf(currentUser), docType);
+  // G2-C2 (12-IZ-06) — `can_preview === false` dari server (endpoint baca pratinjaunya menolak pelaku ini, mis. pesanan
+  // orang lain bagi cakupan "milik sendiri") → panel umum, tanpa panggilan yang pasti 403.
+  const dapat = row?.can_preview !== false && docId && docType && canPreview(permsOf(currentUser), docType);
   if (!dapat) return <GenericPanel row={row} queue={queue} p={testPrefix} pt={pt} />;
   return <DocBody row={row} queue={queue} currentUser={currentUser} docType={docType} docId={docId} p={testPrefix} pt={pt} traceEnabled={traceEnabled} />;
 }

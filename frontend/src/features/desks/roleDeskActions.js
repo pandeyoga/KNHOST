@@ -155,9 +155,12 @@ function barisRoleDesk(row, queueId, desk, perms) {
   //         `POST /purchase-returns/{id}/approve` — `purchase_return.approve` (routers/purchase_returns.py:134);
   //  · harga `POST /price-approvals/{id}/approve` — `price_approval.approve` (routers/price_approvals.py:382);
   //  · opname `POST /cycle-count/sessions/{id}/approve|reject` — `inventory.approve_count` (routers/cycle_count.py:311).
+  // G2-C2 (12-IZ-04) — server menulis `can_decide` per baris dari pemeriksa yang sama dengan pintu keputusannya (izin +
+  // Aturan Persetujuan per jenis, PT, nilai, jenjang); bila ada, itu yang dipakai — `false` = tetap pindah layar.
   if (PUTUS_DI[queueId] === desk) {
     const item = approvalItemOf(row, queueId);
-    if (item && can(perms, ...CAN_DECIDE[item.kind])) return { ...row, action_kind: "decide_approval" };
+    const boleh = typeof row.can_decide === "boolean" ? row.can_decide : !!item && can(perms, ...CAN_DECIDE[item.kind]);
+    if (item && boleh) return { ...row, action_kind: "decide_approval" };
   }
   return row;
 }
