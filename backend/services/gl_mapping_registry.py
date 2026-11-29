@@ -9,7 +9,8 @@ from typing import Any, Dict, List
 MODULES = [
     ("kas_bank", "Kas & Bank"), ("penjualan", "Penjualan"), ("persediaan", "Persediaan"),
     ("pembelian", "Pembelian"), ("hutang", "Hutang & uang muka pemasok"), ("retur", "Retur"), ("makloon", "Makloon"),
-    ("antar_pt", "Antar-PT"), ("sdm", "SDM & Payroll"), ("aset", "Aset Tetap"), ("lain", "Lain-lain"),
+    ("antar_pt", "Antar-PT"), ("sdm", "SDM & Payroll"), ("aset", "Aset Tetap"), ("ekuitas", "Ekuitas & modal"),
+    ("lain", "Lain-lain"),
 ]
 # UAT 24 Okt (audit UI tahap 2) — G1-08: bagan akun (gl_service.ACCOUNT_TYPES) memakai `income` untuk akun 4-xxxx;
 # dulu registri menulis `revenue` sehingga kandidat akun pendapatan selalu kosong. `revenue` tetap dikenali sebagai alias.
@@ -210,6 +211,12 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("aset.sumber_saldo_awal", "3-2900", "Lawan aset lama yang dicatat sebagai saldo awal",
        "aset lama dicatat sebagai saldo awal (pilihan di form aset aktif sesudah pemetaan ini disimpan)",
        ("Aset tetap", "Ekuitas saldo awal"), ["Aset tetap"], remap=False, required=False),
+    # G1-A (FIX-14, 14-KK-03) — kas manual KELUAR kategori Prive (uang perusahaan diambil pemilik). Bawaan KOSONG: akun
+    # prive tidak disebut keputusan pemilik (titik henti H4); selama kosong kas Prive ditolak
+    # (`cash_ledger.periksa_kategori_arah`). Dipanggil eksplisit, bukan dialihkan.
+    _e("ekuitas.prive", "", "Prive (diambil pemilik)",
+       "kas manual keluar berkategori Prive: uang perusahaan diambil pemilik",
+       ("Prive", "Kas"), ["Kas & Bank"], remap=False, types=["equity"], required=False),
     _e("lain.suspense", "1-9999", "Akun penampung (suspense)", "posting yang belum jelas akunnya",
        ("Suspense", "Kas"), ["Posting gagal", "Reklas suspense"]),
 ]

@@ -51,7 +51,8 @@ async def test_rute_menolak_pembelian_dan_gaji(klien, db, kepala_admin):
             assert r.status_code == 400 and r.json()["detail"] == PESAN, (kat, arah, r.text)
     assert await db.cash_transactions.count_documents({"account_id": rek}) == 0
     for kat in BOLEH:
-        r = await klien.post("/api/cash-transactions", headers=h, json=_isi(rek, kat))
+        # G1-A (FIX-14) — "Setoran Modal" hanya untuk uang masuk (dulu keluar = beban 6-4000): dicoba sebagai kas masuk.
+        r = await klien.post("/api/cash-transactions", headers=h, json=_isi(rek, kat, "in" if kat == "modal" else "out"))
         assert r.status_code == 200, (kat, r.text)
 
 

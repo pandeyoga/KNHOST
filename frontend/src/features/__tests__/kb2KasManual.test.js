@@ -165,7 +165,8 @@ const IZIN_SETUJU = { cash: ["view", "approve"] };
 // ── 1. Kategori (C5) ─────────────────────────────────────────────────────────────────────────────────────────────────
 describe("kategori kas manual", () => {
   test("form tanpa Pembelian & Gaji; label lama tetap untuk kas lama", async () => {
-    expect(CATEGORIES.map((c) => c.value)).toEqual(["operasional", "modal", "lain"]);
+    // G1-A (FIX-14) — daftar bertambah "Prive" (arah keluar); "Setoran Modal" hanya untuk arah masuk.
+    expect(CATEGORIES.map((c) => c.value)).toEqual(["operasional", "modal", "prive", "lain"]);
     pasang({ kas: [
       { id: "c_beli", number: "KSC/CASH-1", category: "pembelian", direction: "out", amount: 10000, cash_type: "kas_besar",
         entity_id: "ent_ksc", ref_type: "manual", status: "posted" },
@@ -176,7 +177,26 @@ describe("kategori kas manual", () => {
     expect(txt(q(host, "cash-row-c_gaji"))).toMatch(/Gaji \/ Upah/);
     await click(q(host, "create-cash-button"));
     const opsi = [...q(host, "cash-category-select").options].map((o) => o.textContent);
-    expect(opsi).toEqual(["-", "Operasional", "Setoran Modal", "Lain-lain"]);
+    expect(opsi).toEqual(["-", "Operasional", "Prive (diambil pemilik)", "Lain-lain"]);   // arah bawaan: keluar
+  });
+
+  // G1-A (FIX-14, 14-KK-03) — kas KELUAR "Setoran Modal" dulu dijurnal sebagai beban 6-4000.
+  test("Setoran Modal hanya arah masuk, Prive hanya arah keluar; ganti arah me-reset kategori yang tidak berlaku", async () => {
+    pasang();
+    const host = await layar(IZIN_AJU);
+    await click(q(host, "create-cash-button"));
+    const opsi = () => [...q(host, "cash-category-select").options].map((o) => o.textContent);
+    expect(opsi()).not.toContain("Setoran Modal");
+    await choose(q(host, "cash-category-select"), "prive");
+    await choose(q(host, "cash-direction-select"), "in");
+    expect(opsi()).toEqual(["-", "Operasional", "Setoran Modal", "Lain-lain"]);
+    expect(q(host, "cash-category-select").value).toBe("operasional");            // Prive tidak berlaku untuk masuk
+    await choose(q(host, "cash-category-select"), "modal");
+    await choose(q(host, "cash-direction-select"), "out");
+    expect(q(host, "cash-category-select").value).toBe("operasional");            // Setoran Modal tidak untuk keluar
+    await choose(q(host, "cash-category-select"), "lain");
+    await choose(q(host, "cash-direction-select"), "in");
+    expect(q(host, "cash-category-select").value).toBe("lain");                   // kategori dua arah tetap
   });
 });
 

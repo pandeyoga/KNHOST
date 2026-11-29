@@ -9,12 +9,25 @@
  * pindah antar rekening lewat Pindah Dana). Kas & Bank 2 (Tugas 1/4, C5) — "Pembelian" dan "Gaji / Upah" DITUTUP
  * (`cash_ledger.PESAN_KATEGORI_PEMBELIAN_GAJI_DITUTUP`): barang lewat PO/tagihan pemasok, gaji lewat Proses Gaji, belanja
  * kecil kebutuhan kantor pakai Operasional. Labelnya tetap untuk kas LAMA berkategori itu (daftar, CSV, pratinjau).
+ *
+ * G1-A (FIX-14, 14-KK-03) — kategori bisa terikat arah (`arah`): "Setoran Modal" hanya untuk uang MASUK (dulu kas keluar
+ * berkategori ini dijurnal ke beban 6-4000), "Prive" hanya untuk uang KELUAR (uang perusahaan diambil pemilik; akunnya
+ * dari Pemetaan Akun, ditolak server bila belum dipetakan). Form memakai `kategoriUntukArah`.
  */
 export const CATEGORIES = [
   { value: "operasional", label: "Operasional" },
-  { value: "modal", label: "Setoran Modal" },
+  { value: "modal", label: "Setoran Modal", arah: "in" },
+  { value: "prive", label: "Prive (diambil pemilik)", arah: "out" },
   { value: "lain", label: "Lain-lain" },
 ];
+
+/** Pilihan kategori form untuk arah kas (`in` | `out`): kategori tanpa `arah` berlaku untuk keduanya. */
+export const kategoriUntukArah = (arah) =>
+  CATEGORIES.filter((c) => !c.arah || c.arah === arah).map(({ value, label }) => ({ value, label }));
+
+/** Kategori yang dipilih masih berlaku untuk arah baru? Bila tidak, form kembali ke "operasional". */
+export const kategoriSahUntukArah = (kategori, arah) =>
+  kategoriUntukArah(arah).some((c) => c.value === kategori) ? kategori : "operasional";
 
 export const CATEGORY_LABEL = {
   ...Object.fromEntries(CATEGORIES.map((c) => [c.value, c.label])),

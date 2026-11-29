@@ -27,7 +27,7 @@ import { previewFor } from "../documents/preview/docPreviewRegistry";
 import JournalDetailModal from "../finance/JournalDetailModal";   // Meja gelombang 2 — "Jurnal" membuka jurnal kas
 import { sourceLabel } from "../finance/glSourceLabels";
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason } from "../../components/CashAccountField";   // PK-20
-import { CATEGORIES, categoryLabel } from "./cashCategories";
+import { CATEGORIES, categoryLabel, kategoriSahUntukArah, kategoriUntukArah } from "./cashCategories";
 import CashOutPendingSection from "../finance/cashout/CashOutPendingSection";   // Kas & Bank 2 — pengajuan menunggu
 import { bacaBatas, butuhPersetujuan } from "../finance/cashout/cashOutShared";
 import { jenisKasRekening, judulJenisKas } from "../finance/jenisKas";   // Kas & Bank 3 — label jenis kas (+ kas kasir)
@@ -484,14 +484,14 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
                   options={JENIS_FORM} />
               </Field>
               <Field label="Arah">
-                <KNSelect data-testid="cash-direction-select" value={form.direction} onValueChange={(v) => setForm({ ...form, direction: v })} className="field"
+                <KNSelect data-testid="cash-direction-select" value={form.direction} onValueChange={(v) => setForm({ ...form, direction: v, category: kategoriSahUntukArah(form.category, v) })} className="field"
                   options={[{ value: "out", label: "Keluar (pengeluaran)" }, { value: "in", label: "Masuk (penerimaan)" }]} />
               </Field>
               <Field label="Nominal (Rp)" req>
                 <MoneyInput testId="cash-amount-input" value={form.amount} onChange={(v) => setForm({ ...form, amount: v })} className="field" placeholder="0" />
               </Field>
               <Field label="Kategori">
-                <KNSelect data-testid="cash-category-select" value={form.category} onValueChange={(v) => setForm({ ...form, category: v })} className="field" options={CATEGORIES} searchable={false} />
+                <KNSelect data-testid="cash-category-select" value={form.category} onValueChange={(v) => setForm({ ...form, category: v })} className="field" options={kategoriUntukArah(form.direction)} searchable={false} />
               </Field>
             </div>
             <CashAccountField entityId={selectedEntity} cashType={form.cash_type} value={form.account_id}
