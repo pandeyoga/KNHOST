@@ -119,10 +119,11 @@ class TestFieldVisibility:
 
     def test_pdf_redacts_for_sales(self, sales):
         u = DB.users.find_one({"email": "sales.kanda@kainnusantara.id"}, {"_id": 0, "home_entity_id": 1})
-        so = DB.sales_orders.find_one({"entity_id": u["home_entity_id"], "wms_status": {"$exists": True}},
-                                      {"_id": 0, "id": 1}) or DB.sales_orders.find_one(
-            {"entity_id": u["home_entity_id"]}, {"_id": 0, "id": 1})
-        r = requests.get(f"{BASE}/api/pdf/render/packing_list/{so['id']}?format=html", headers=sales, timeout=60)
+        # G1-E — "Daftar Kemasan" tingkat SO dicabut; daftar roll (lot, grade) kini lampiran Surat Jalan per muatan.
+        shp = DB.shipments.find_one({"entity_id": u["home_entity_id"], "rolls.0": {"$exists": True}}, {"_id": 0, "id": 1})
+        if not shp:
+            pytest.skip("butuh Surat Jalan berisi roll di PT akun sales")
+        r = requests.get(f"{BASE}/api/pdf/render/shipment/{shp['id']}?format=html", headers=sales, timeout=60)
         assert r.status_code == 200, r.text[:200]
         html = r.text
         assert ">Lot<" not in html or "—" in html

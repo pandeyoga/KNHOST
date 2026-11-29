@@ -65,25 +65,36 @@ async def _kirim_satu_roll(db):
             {"scan_type": "dispatch", "actual_qty": 117.79, "shipment_id": "shp_latih_1", "rolls": ["roll_latih_1"]},
             {"scan_type": "cutting_handoff", "from": "a", "to": "b"}]})
     await db.inventory_rolls.insert_one({"id": "roll_latih_1", "roll_no": "RL-90001", "length_initial": 117.79})
+    # G1-E — dokumen pengiriman menyimpan roll yang benar-benar keluar (`rolls[]`, `ship_order_rolls`); SJ per muatan
+    # dan daftar kemasannya dibaca dari sana.
     await db.shipments.insert_one({"id": "shp_latih_1", "order_id": "so_latih_1", "shipment_no": "UJI/SJ-00001",
+                                   "product_name": "Kain Uji", "sku": "UJI-1", "qty": 117.79, "unit": "yard",
+                                   "rolls": [{"roll_id": "roll_latih_1", "lot": "LOT-1", "length": 117.79,
+                                              "unit": "yard"}],
                                    "created_at": "2026-11-16T20:30:00+00:00", "created_by": "Eko Gudang"})
     return {"id": "so_latih_1", "number": "UJI/SO-00001", "customer_name": "Toko Uji", "status": "done",
             "created_by": "user_sales_01"}
 
 
 async def test_surat_jalan_satu_roll_sekali_dengan_nomor_roll(db):
+    """G1-E — jaminan pelatihan 18 Nov (roll sekali, nomor roll RL-…, tanggal & pembuat dari pengiriman) kini dijaga di
+    Surat Jalan per muatan (jenis `shipment`) + lampiran Daftar Kemasan-nya; tingkat SO = Rekap Pengiriman."""
     from services import pdf_resolvers as pr
     so = await _kirim_satu_roll(db)
     rows, _ = await pr._wms_scan_rows(db, {"order_id": so["id"]}, "outbound")
     assert len(rows) == 1 and rows[0]["roll_no"] == "RL-90001" and rows[0]["qty"] == 117.79
-    sj = await pr.resolve_delivery_note(so, db)
+    shp = await db.shipments.find_one({"id": "shp_latih_1"}, {"_id": 0})
+    sj = await pr.resolve_shipment(shp, db)
     tot = {t["label"]: t["value"] for t in sj["totals"]}
     assert tot == {"Total Roll": "1", "Total Kuantitas": "117,79 yard"}
-    assert sj["number"] == "UJI/SJ-00001" and sj["items"][0]["roll"] == "RL-90001"
+    assert sj["number"] == "UJI/SJ-00001"
+    (lamp,) = sj["appendix"]
+    assert [r["roll"] for r in lamp["items"]] == ["RL-90001"]
     assert sj["date"] == "17 Nov 2026"                       # 03.30 WIB tanggal 17 — dari pengiriman, bukan tanggal cetak
-    assert sj["signatures"][-1]["name"] == "Eko Gudang"      # bukan id pengguna pembuat SO
-    pl = await pr.resolve_packing_list(so, db)
-    assert {t["label"]: t["value"] for t in pl["totals"]}["Total Koli/Roll"] == "1"
+    assert sj["signatures"][0]["name"] == "Eko Gudang"       # bukan id pengguna pembuat SO
+    rekap = await pr.resolve_delivery_note(so, db)
+    assert {t["label"]: t["value"] for t in rekap["totals"]}["Roll terkirim"] == "1"
+    assert [r["roll"] for r in rekap["extra_tables"][1]["items"]] == ["RL-90001"]
     pick = await pr.resolve_picking_list(so, db)
     assert len(pick["items"]) == 1 and pick["items"][0]["roll"] == "RL-90001"
 

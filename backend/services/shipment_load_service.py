@@ -44,7 +44,7 @@ def head_of(docs: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     return min(docs, key=_order)
 
 
-def _stage(doc: Dict[str, Any]) -> str:
+def stage_of(doc: Dict[str, Any]) -> str:
     lst = doc.get("logistics_status") or ""
     if lst == "failed":
         return "failed"
@@ -54,7 +54,7 @@ def _stage(doc: Dict[str, Any]) -> str:
 
 
 def load_stage(docs: Iterable[Dict[str, Any]]) -> str:
-    stages = [_stage(d) for d in docs]
+    stages = [stage_of(d) for d in docs]
     if not stages:
         return ""
     if "failed" in stages:

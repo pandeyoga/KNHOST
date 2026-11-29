@@ -19,6 +19,7 @@ Hitung tangan pesanan utama (SO-A, satu gudang, Soreang):
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, List, Sequence, Tuple
 
 import pytest
@@ -154,6 +155,15 @@ async def test_G1E_U2_pintu_muatan_tanpa_biaya_dan_berizin(siap, klien, kepala_a
 
 
 # ── Tugas 2 — cetakan Surat Jalan per muatan + lampiran ─────────────────────────────────────────────────────────────
+_ADA_RUPIAH = re.compile(r"Rp\s?\d")
+
+
+def _isi(html: str) -> str:
+    """Isi dokumen tanpa CSS templat (komentarnya menyebut "Rp") dan tanpa gambar data-URI (QR base64 bisa memuat
+    huruf "Rp" kebetulan)."""
+    return re.sub(r'src="data:[^"]*"', 'src=""', html.split("</style>", 1)[1])
+
+
 def _meta(ctx: Dict[str, Any]) -> Dict[str, str]:
     return {m["label"]: m["value"] for m in ctx["meta"]}
 
@@ -182,8 +192,8 @@ async def test_G1E_U3_cetak_sj_per_muatan(siap, db, klien, kepala_admin, akun, s
     head = m2["shipments"][0]["id"]
     r = await klien.get(f"/api/pdf/render/shipment/{head}", headers=kepala_admin, params={"format": "html"})
     assert r.status_code == 200, r.text[:300]
-    html = r.text.split("</style>", 1)[1]     # isi dokumen (komentar CSS templat menyebut "Rp")
-    assert "Rp" not in html and "14.000" not in html and "25.000" not in html
+    html = _isi(r.text)
+    assert not _ADA_RUPIAH.search(html) and "14.000" not in html and "25.000" not in html
     assert "Lampiran 1/1" in html and "RL-A-A3" in html and "RL-A-K2" in html
     assert "RL-A-A1" not in html and "RL-A-K1" not in html and "Pengiriman ke-2" in html
     # wewenang cetak = izin `document.print` yang sudah ada
@@ -247,3 +257,52 @@ async def test_G1E_U11_pusat_dokumen_satu_baris_per_nomor(siap, klien, kepala_ad
     a = next(d for d in docs if d["number"] == siap["m1"]["shipment_no"])
     assert a["source_id"] == siap["m1"]["shipments"][0]["id"] and a["party"] == "Toko Kain Sejahtera"
     assert a["amount"] == 0 and a["esignable"] is True and a["trace_type"] == "shipment"
+
+
+# ── Tugas 3 — Rekap Pengiriman per SO ───────────────────────────────────────────────────────────────────────────────
+def _tot(ctx: Dict[str, Any]) -> Dict[str, str]:
+    return {t["label"]: t["value"] for t in ctx["totals"]}
+
+
+async def test_G1E_U6_rekap_cocok_dengan_sj(siap, db):
+    from services import pdf_resolvers as pr
+    so, m1, m2 = siap["so"], siap["m1"], siap["m2"]
+    doc = await db.sales_orders.find_one({"id": so["id"]}, {"_id": 0})
+    ctx = await pr.resolve_delivery_note(doc, db)
+    assert ctx["title"] == "Rekap Pengiriman" and ctx["number"] == so["number"] and ctx["signatures"] == []
+    assert [(i["sj"], i["ke"], i["rolls"], i["jumlah"], i["status"]) for i in ctx["items"]] == [
+        (m1["shipment_no"], "ke-1", "3", "300 yard", "Belum diangkut"),
+        (m2["shipment_no"], "ke-2", "2", "200 yard", "Belum diangkut")]
+    # hitung tangan (docstring): dipesan 600 · terkirim 300 + 200 = 500 (= Σ SJ) · belum dikirim 100
+    assert _tot(ctx) == {"Surat Jalan": "2", "Roll terkirim": "5", "Dipesan": "600 yard", "Terkirim": "500 yard",
+                         "Diterima pelanggan": "0 yard", "Belum dikirim": "100 yard"}
+    per, roll = ctx["extra_tables"]
+    assert [(p["nama"], p["dipesan"], p["terkirim"], p["sisa"]) for p in per["items"]] == [
+        ("Kain Satin", "300 yard", "300 yard", "0 yard"), ("Kain Katun", "300 yard", "200 yard", "100 yard")]
+    st = {r["roll"]: (r["status"], r["sj"]) for r in roll["items"]}
+    assert st["RL-A-A1"] == ("Belum diangkut", m1["shipment_no"]) and st["RL-A-K2"][1] == m2["shipment_no"]
+    assert st["RL-A-K3"] == ("Di gudang · belum diambil", "-") and len(st) == 6
+    # Σ cetakan SJ = rekap terkirim
+    sj = [await pr.resolve_shipment(m["shipments"][0], db) for m in (m1, m2)]
+    assert sum(int(_tot(c)["Total Roll"]) for c in sj) == int(_tot(ctx)["Roll terkirim"]) == 5
+    # muatan 1 diterima pelanggan (POD) → rekap ikut
+    ids = [s["id"] for s in m1["shipments"]]
+    await db.shipments.update_many({"id": {"$in": ids}}, {"$set": {"logistics_status": "delivered"}})   # fixture POD
+    try:
+        ctx = await pr.resolve_delivery_note(doc, db)
+        assert _tot(ctx)["Diterima pelanggan"] == "300 yard" and ctx["items"][0]["status"] == "Diterima"
+        assert {r["roll"]: r["status"] for r in ctx["extra_tables"][1]["items"]}["RL-A-A1"] == "Diterima"
+    finally:
+        await db.shipments.update_many({"id": {"$in": ids}}, {"$unset": {"logistics_status": ""}})
+
+
+async def test_G1E_U7_cetakan_tingkat_so_bukan_sj(siap, klien, kepala_admin):
+    types = {t["doc_type"]: t for t in (await klien.get("/api/pdf/doc-types", headers=kepala_admin)).json()}
+    assert types["shipment"]["label"] == "Surat Jalan" and types["shipment"]["esignable"] is True
+    assert types["delivery_note"]["label"] == "Rekap Pengiriman" and types["delivery_note"]["esignable"] is False
+    assert "packing_list" not in types
+    so = siap["so"]
+    r = await klien.get(f"/api/pdf/render/delivery_note/{so['id']}", headers=kepala_admin, params={"format": "html"})
+    assert r.status_code == 200 and "Rekap Pengiriman" in r.text and "Status per roll" in r.text
+    assert not _ADA_RUPIAH.search(_isi(r.text))
+    assert (await klien.get(f"/api/pdf/render/packing_list/{so['id']}", headers=kepala_admin)).status_code == 404
