@@ -356,6 +356,77 @@ def _find_step(order: Dict[str, Any], seq: int) -> Dict[str, Any]:
 
 # ─── Create ──────────────────────────────────────────────────────────────────
 
+# ─── G1-D MK-0 (N12-02) — SATU penyelesai parameter estimasi langkah: SPK baru & rencana mundur dari rute ──────────
+# Dulu rencana dari rute (`product_route_service._step_factor`) memakai yield resep × (1 − susut) tanpa konversi satuan,
+# sementara SPK memakai GSM/lebar + susut langkah > kontrak > resep > kebijakan (yield resep TIDAK dipakai, PS-03).
+# Keduanya kini membaca parameter dari dua fungsi di bawah. Paket G5-D (rumus per tahap/artikel/mitra) cukup mengganti
+# `resolve_shrink_yield`.
+
+async def resolve_step_contract(s: Dict[str, Any], *, seq: int, mk_id: str, process_type: str, out_pid: str,
+                                input_pid: str, entity_id: str) -> Optional[Dict[str, Any]]:
+    """Kontrak langkah: `contract_id` diisi (wajib ada) > kontrak aktif mitra untuk proses & barang itu > tidak ada."""
+    if s.get("contract_id"):
+        contract = await cs.get_contract(s["contract_id"])
+        if not contract:
+            raise HTTPException(status_code=400, detail=f"Langkah {seq}: kontrak {s['contract_id']} tidak ditemukan.")
+        return contract
+    if mk_id:
+        return await cs.resolve_active(partner_id=mk_id, process_type=process_type, product_id=out_pid,
+                                       input_product_id=input_pid, entity_id=entity_id)
+    return None
+
+
+def resolve_shrink_yield(s: Dict[str, Any], rcp: Dict[str, Any], contract: Optional[Dict[str, Any]],
+                         settings: Dict[str, Any]) -> Dict[str, Any]:
+    """Susut (D-05): langkah > kontrak (> 0) > resep > kebijakan PT; yield override: langkah > kontrak; barang sisa:
+    langkah > resep > kontrak. Mengembalikan `{shrink, shrink_src, yield_factor, byproduct_pct}`."""
+    if s.get("waste_pct") not in (None, ""):
+        shrink, shrink_src = parse_decimal(s.get("waste_pct")), "input langkah"
+    elif contract and parse_decimal(contract.get("shrinkage_pct")) > 0:
+        shrink = parse_decimal(contract.get("shrinkage_pct"))
+        shrink_src = f"kontrak {contract.get('contract_number')}"
+    elif rcp.get("waste_pct") not in (None, ""):
+        shrink, shrink_src = parse_decimal(rcp.get("waste_pct")), "resep proses"
+    else:
+        shrink = parse_decimal(settings.get("default_shrinkage_pct"))
+        shrink_src = "kebijakan global"
+    yf = parse_decimal(s.get("yield_factor"))
+    if yf <= 0 and contract:
+        yf = parse_decimal(contract.get("yield_factor"))
+    byp_pct = parse_decimal(s.get("byproduct_pct")) or parse_decimal(rcp.get("byproduct_pct")) \
+        or (parse_decimal(contract.get("byproduct_pct")) if contract else 0)
+    return {"shrink": shrink, "shrink_src": shrink_src, "yield_factor": yf, "byproduct_pct": byp_pct}
+
+
+async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, input_qty: float, entity_id: str,
+                                settings: Dict[str, Any], engine: Dict[str, Any]) -> Dict[str, Any]:
+    """Estimasi MAJU satu langkah payload SPK persis seperti `create_makloon_order` akan menghitungnya (resep, tahap
+    master, kontrak, susut/yield, rumus GSM). → `{est, in_prod, out_prod, contract, stage}`; `est["factor"]` = hasil
+    per 1 satuan bahan. Dipakai rencana mundur dari rute (N12-02)."""
+    rcp = (await db.process_recipes.find_one({"id": s["recipe_id"]}, {"_id": 0}) or {}) if s.get("recipe_id") else {}
+    process_type = s.get("process_type") or rcp.get("process_type") or "tenun"
+    stage = await _resolve_stage(s, process_type, entity_id, seq)
+    if stage["found"] and stage["process_type"]:
+        process_type = stage["process_type"]
+    changes_stage = stage["changes_stage"]
+    flow = _resolve_material_flow(stage, s, [], seq)
+    out_pid = s.get("output_product_id") or rcp.get("output_product_id") or ("" if changes_stage else input_pid)
+    mk_id = s.get("makloon_id") or rcp.get("default_makloon_id") or ""
+    contract = await resolve_step_contract(s, seq=seq, mk_id=mk_id, process_type=process_type, out_pid=out_pid,
+                                           input_pid=input_pid, entity_id=entity_id)
+    par = resolve_shrink_yield(s, rcp, contract, settings)
+    in_prod = await db.products.find_one({"id": input_pid}, {"_id": 0}) or {}
+    out_prod = await db.products.find_one({"id": out_pid}, {"_id": 0}) or in_prod
+    est = await mcalc.estimate_output(
+        input_product=in_prod, output_product=out_prod, input_qty=input_qty,
+        shrinkage_pct=par["shrink"], shrinkage_source=par["shrink_src"],
+        yield_factor=par["yield_factor"], yield_reason=s.get("yield_override_reason") or "",
+        byproduct_pct=par["byproduct_pct"], process_type=process_type, engine=engine,
+        changes_stage=changes_stage, stage_code=stage["code"], stage_label=stage["label"],
+        material_flow=flow["flow"], material_flow_source=flow["source"])
+    return {"est": est, "in_prod": in_prod, "out_prod": out_prod, "contract": contract, "stage": stage}
+
+
 async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
                                actor_name: str) -> Dict[str, Any]:
     mode = payload.get("mode") or "process_only"
@@ -459,16 +530,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             else (material_qty if i == 1 else prev_output_qty)
 
         # ── Kontrak mitra (SSOT tarif · susut · toleransi) ──────────────────
-        contract: Optional[Dict[str, Any]] = None
-        if s.get("contract_id"):
-            contract = await cs.get_contract(s["contract_id"])
-            if not contract:
-                raise HTTPException(status_code=400,
-                                    detail=f"Langkah {i}: kontrak {s['contract_id']} tidak ditemukan.")
-        elif mk_id:
-            contract = await cs.resolve_active(partner_id=mk_id, process_type=process_type,
-                                               product_id=out_pid, input_product_id=input_pid,
-                                               entity_id=entity_id)
+        contract = await resolve_step_contract(s, seq=i, mk_id=mk_id, process_type=process_type,
+                                               out_pid=out_pid, input_pid=input_pid, entity_id=entity_id)
         mode_contract = settings.get("contract_mode", "warn")
         if not contract and mode_contract != "off":
             msg = (f"Langkah {i} ({process_type}): belum ada kontrak aktif untuk mitra "
@@ -480,16 +543,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             order_warnings.append(msg)
 
         # ── Susut (D-05) & toleransi (D-09): langkah > kontrak > kebijakan ──
-        if s.get("waste_pct") not in (None, ""):
-            shrink, shrink_src = parse_decimal(s.get("waste_pct")), "input langkah"
-        elif contract and parse_decimal(contract.get("shrinkage_pct")) > 0:
-            shrink = parse_decimal(contract.get("shrinkage_pct"))
-            shrink_src = f"kontrak {contract.get('contract_number')}"
-        elif rcp.get("waste_pct") not in (None, ""):
-            shrink, shrink_src = parse_decimal(rcp.get("waste_pct")), "resep proses"
-        else:
-            shrink = parse_decimal(settings.get("default_shrinkage_pct"))
-            shrink_src = "kebijakan global"
+        par = resolve_shrink_yield(s, rcp, contract, settings)   # G1-D MK-0 — satu sumber, dipakai juga rencana rute
+        shrink, shrink_src = par["shrink"], par["shrink_src"]
         if s.get("tolerance_pct") not in (None, ""):
             tolerance = parse_decimal(s.get("tolerance_pct"))
         elif contract and contract.get("tolerance_pct") is not None:
@@ -498,11 +553,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             tolerance = parse_decimal(settings.get("variance_tolerance_pct"))
 
         # ── Estimasi berbasis GSM (PS-03) + override yield sadar ────────────
-        yf = parse_decimal(s.get("yield_factor"))
-        if yf <= 0 and contract:
-            yf = parse_decimal(contract.get("yield_factor"))
-        byp_pct = parse_decimal(s.get("byproduct_pct")) or parse_decimal(rcp.get("byproduct_pct")) \
-            or (parse_decimal(contract.get("byproduct_pct")) if contract else 0)
+        yf, byp_pct = par["yield_factor"], par["byproduct_pct"]
         in_prod = await db.products.find_one({"id": input_pid}, {"_id": 0}) or {}
         out_prod = await db.products.find_one({"id": out_pid}, {"_id": 0}) or in_prod
         est = await mcalc.estimate_output(
@@ -598,6 +649,9 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             "tolerance_pct": tolerance,
             "byproduct_pct": byp_pct,
             "estimate": est,
+            # G1-D MK-0 (N10-01) — rumus resep yang dipakai estimasi (data GSM tidak lengkap) disimpan supaya estimasi
+            # ulang beruntun memakai rumus yang sama, bukan 1:1.
+            "formula": (s.get("formula") or "") if est["method"] == "formula" else "",
             "expected_output_qty": exp_out, "expected_byproduct_qty": exp_by,
             "actual_output_qty": 0.0, "actual_byproduct_qty": 0.0,
             # Kontrak & tarif (Fase D)
@@ -866,6 +920,9 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
         # P05 ACC-34 — issue parsial: estimasi hasil ikut diskalakan, kalau tidak hasil wajar
         # dari bahan yang dikirim terbaca "kurang dari estimasi" dan membuka klaim palsu.
         deviation = mir.apply_issue_qty(step, input_qty)
+        if deviation:   # G1-D MK-0 (N10-01) — langkah sesudahnya + estimasi hasil akhir ikut (beruntun)
+            await _reestimate_next(order, seq, float(step.get("expected_output_qty") or 0))
+            _refresh_forecast(order)
 
     await _assert_source_stock(input_pid, wh, order["entity_id"], input_qty, step, mko_id if own_ids else "")
     # L04 LN-043 — dicek SESUDAH konversi dokumen: issue parsial memakai qty yang benar-benar dikirim.
@@ -942,21 +999,22 @@ async def _post_step_gl(order: Dict[str, Any], step: Dict[str, Any]) -> None:
 
 # ─── FASE T — Catat Jasa (langkah "jasa murni": kain TIDAK bergerak) ─────────
 
-async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -> None:
-    """Set input langkah berikutnya = hasil aktual langkah `seq`, lalu estimasi ulang.
+async def _reestimate_step(nxt: Dict[str, Any], input_qty: float) -> None:
+    """Satu langkah yang belum dikirim: bahan masuk = `input_qty`, estimasi hasil dihitung ulang (rumus GSM yang sama
+    dengan saat SPK dibuat).
 
-    Dipakai DUA jalur penyelesaian langkah (terima kain & catat jasa) supaya keduanya
-    memakai rumus yang sama. Sebelum FASE T logika ini hanya ada di `receive_step`;
-    menyalinnya akan melahirkan dua versi estimasi yang perlahan berbeda.
-    """
-    nxt = next((s for s in order["steps"] if int(s["seq"]) == seq + 1), None)
-    if not nxt:
-        return
-    nxt["input_qty"] = actual_out
+    G1-D MK-0 (N10-01) — data GSM/lebar tidak lengkap (metode `unknown`) dulu dihitung `compute_forecast` dengan yield 1,
+    sehingga 90 yard bahan menjadi "86,4 kg" hasil (1:1 lintas satuan, diam-diam). Kini sama dengan saat dibuat: rumus
+    resep yang dipakai saat SPK dibuat (`formula`), atau — tanpa rumus — estimasi rencana diskalakan qty baru ÷ qty lama
+    (estimasi 0 tetap 0 beserta peringatannya)."""
+    old_in = float(nxt.get("input_qty") or 0)
+    old_out = float(nxt.get("expected_output_qty") or 0)
+    old_by = float(nxt.get("expected_byproduct_qty") or 0)
+    nxt["input_qty"] = input_qty
     nxt_in = await db.products.find_one({"id": nxt.get("input_product_id")}, {"_id": 0}) or {}
     nxt_out = await db.products.find_one({"id": nxt.get("output_product_id")}, {"_id": 0}) or nxt_in
     est_next = await mcalc.estimate_output(
-        input_product=nxt_in, output_product=nxt_out, input_qty=actual_out,
+        input_product=nxt_in, output_product=nxt_out, input_qty=input_qty,
         shrinkage_pct=nxt.get("shrinkage_pct", nxt.get("waste_pct") or 0),
         shrinkage_source=nxt.get("shrinkage_source") or "kontrak/kebijakan",
         yield_factor=nxt.get("yield_factor") or 0,
@@ -967,15 +1025,121 @@ async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -
         stage_code=nxt.get("stage_code") or "", stage_label=nxt.get("stage_label") or "",
         material_flow=nxt.get("material_flow") or FLOW_MOVES,
         material_flow_source=nxt.get("material_flow_source") or "")
-    if est_next["method"] == "unknown":
-        fc = await compute_forecast({"input_qty": actual_out, "yield_factor": nxt.get("yield_factor") or 1.0,
+    if est_next["method"] == "unknown" and nxt.get("formula"):
+        fc = await compute_forecast({"input_qty": input_qty, "yield_factor": nxt.get("yield_factor") or 1.0,
                                      "waste_pct": nxt.get("waste_pct"), "byproduct_pct": nxt.get("byproduct_pct"),
                                      "formula": nxt.get("formula") or "", "recipe_id": nxt.get("recipe_id") or ""})
+        est_next["method"] = "formula"
         est_next["expected_output_qty"] = fc["expected_output"]
         est_next["expected_byproduct_qty"] = fc["expected_byproduct"]
+        est_next["explain"].append(f"Formula resep dipakai: {fc.get('formula_used')} → {fc['expected_output']:g}")
+    elif est_next["method"] == "unknown":
+        ratio = input_qty / old_in if old_in > 0 else 0.0
+        est_next["expected_output_qty"] = round(old_out * ratio, 3)
+        est_next["expected_byproduct_qty"] = round(old_by * ratio, 3)
+        est_next["explain"].append(
+            f"Estimasi rencana {old_out:g} diskalakan dengan bahan masuk {input_qty:g} ÷ {old_in:g} → "
+            f"{est_next['expected_output_qty']:g} (rumus GSM tidak bisa dipakai).")
     nxt["estimate"] = est_next
     nxt["expected_output_qty"] = est_next["expected_output_qty"]
     nxt["expected_byproduct_qty"] = est_next["expected_byproduct_qty"]
+
+
+async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -> None:
+    """Set input langkah berikutnya = hasil aktual langkah `seq`, lalu estimasi ulang — BERUNTUN sampai langkah
+    terakhir yang belum dikirim (G1-D MK-0, N10-01: dulu hanya `seq + 1`, sehingga estimasi hasil akhir dan "barang
+    akan datang" tetap angka saat SPK dibuat). Berhenti di langkah pertama yang sudah dikirim/diterima.
+
+    Dipakai jalur penyelesaian langkah (terima kain & catat jasa) dan kirim bahan dengan qty ≠ rencana, supaya semuanya
+    memakai rumus yang sama. Sebelum FASE T logika ini hanya ada di `receive_step`; menyalinnya akan melahirkan dua versi
+    estimasi yang perlahan berbeda.
+    """
+    carried = float(actual_out or 0)
+    for nxt in sorted((s for s in order["steps"] if int(s["seq"]) > int(seq)), key=lambda s: int(s["seq"])):
+        if nxt.get("status") != "pending":
+            break
+        await _reestimate_step(nxt, carried)
+        carried = float(nxt.get("expected_output_qty") or 0)
+
+
+def _refresh_forecast(order: Dict[str, Any]) -> None:
+    """G1-D MK-0 (N10-01) — `forecast` SPK dari langkah saat ini (dulu hanya ditulis saat SPK dibuat, padahal dibaca
+    daftar Order Makloon, rincian, buku bahan makloon, Pesanan Khusus). `based_on_step` = langkah diterima terakhir
+    (0 = masih rencana)."""
+    steps = sorted(order.get("steps") or [], key=lambda s: int(s.get("seq") or 0))
+    if not steps:
+        return
+    received = [int(s.get("seq") or 0) for s in steps if s.get("status") == "received"]
+    fc = dict(order.get("forecast") or {})
+    fc.update({"input_qty": steps[0].get("input_qty"),
+               "expected_finished_qty": steps[-1].get("expected_output_qty"),
+               "expected_byproduct_qty": round(sum(float(st.get("expected_byproduct_qty") or 0) for st in steps), 2),
+               "explain": [ln for st in steps for ln in (st.get("estimate") or {}).get("explain", [])],
+               "based_on_step": max(received) if received else 0})
+    order["forecast"] = fc
+
+
+# ─── G1-D MK-0 (N10-02) — perkiraan tiba hasil akhir SPK ("barang akan datang") ──────────────────────────────────────
+
+def _lead_days(step: Dict[str, Any], contracts: Dict[str, Dict[str, Any]], partners: Dict[str, Dict[str, Any]]) -> int:
+    """Lead time satu langkah (hari): langkah > kontrak > mitra (data master yang sudah ada); 0 = tidak diketahui."""
+    for v in (step.get("lead_time_days"), (contracts.get(step.get("contract_id") or "") or {}).get("lead_time_days"),
+              (partners.get(step.get("makloon_id") or "") or {}).get("lead_time_days")):
+        try:
+            n = int(float(v or 0))
+        except (TypeError, ValueError):
+            n = 0
+        if n > 0:
+            return n
+    return 0
+
+
+async def lead_time_maps(orders: List[Dict[str, Any]]) -> tuple:
+    """(kontrak, mitra) {id: {lead_time_days}} untuk semua langkah `orders` — dua kueri, bukan per SPK."""
+    cids = sorted({s.get("contract_id") for o in orders for s in o.get("steps") or [] if s.get("contract_id")})
+    mids = sorted({s.get("makloon_id") for o in orders for s in o.get("steps") or [] if s.get("makloon_id")})
+    contracts = {c["id"]: c async for c in db.supplier_contracts.find(
+        {"id": {"$in": cids}}, {"_id": 0, "id": 1, "lead_time_days": 1})} if cids else {}
+    partners = {m["id"]: m async for m in db.makloons.find(
+        {"id": {"$in": mids}}, {"_id": 0, "id": 1, "lead_time_days": 1})} if mids else {}
+    return contracts, partners
+
+
+def perkiraan_tiba(order: Dict[str, Any], contracts: Dict[str, Dict[str, Any]], partners: Dict[str, Dict[str, Any]],
+                   today: str) -> tuple:
+    """(eta `YYYY-MM-DD` | "", dasar) hasil akhir SPK. Dasar: `tenggat` (tenggat tersimpan di langkah terakhir — diisi
+    paket pemantauan MK-4) · `dokumen` (`expected_date`/`due_date` SPK) · `perkiraan_lead_time` (hari kirim langkah
+    berjalan, atau `today` bila langkah berikutnya belum dikirim, + Σ lead time langkah tersisa) · "" (tidak ada data:
+    satu langkah tersisa tanpa lead time → tanpa ETA, karena jumlah sebagian akan terlalu cepat)."""
+    import datetime as _dt
+    from services.book_date import tanggal_buku
+    steps = sorted(order.get("steps") or [], key=lambda s: int(s.get("seq") or 0))
+    if not steps:
+        return "", ""
+    if steps[-1].get("due_date"):
+        try:
+            return tanggal_buku(steps[-1]["due_date"]), "tenggat"
+        except ValueError:
+            pass
+    for k in ("expected_date", "due_date"):
+        if order.get(k):
+            return str(order[k])[:10], "dokumen"
+    sisa = [s for s in steps if s.get("status") not in ("received", "cancelled")]
+    if not sisa:
+        return "", ""
+    base = today
+    if sisa[0].get("status") == "issued" and sisa[0].get("issued_at"):
+        try:
+            base = tanggal_buku(sisa[0]["issued_at"])
+        except ValueError:
+            base = today
+    total = 0
+    for s in sisa:
+        n = _lead_days(s, contracts, partners)
+        if n <= 0:
+            return "", ""
+        total += n
+    return (_dt.date.fromisoformat(base) + _dt.timedelta(days=total)).isoformat(), "perkiraan_lead_time"
 
 
 async def _flush_unabsorbed_service(order: Dict[str, Any], label: str) -> None:
@@ -1758,6 +1922,7 @@ def _recompute_status_and_costing(order: Dict[str, Any]) -> None:
             "claim_status": (s.get("claim") or {}).get("status", "none"),
         } for s in steps],
     }
+    _refresh_forecast(order)   # G1-D MK-0 (N10-01) — estimasi hasil akhir mengikuti langkah saat ini
 
 
 # ─── Cancel ──────────────────────────────────────────────────────────────────

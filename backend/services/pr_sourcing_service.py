@@ -1000,6 +1000,9 @@ async def realize_to_makloon(pr_id: str, line_no: int, payload: Dict[str, Any],
         pre = await makloon_prefill(pr_id, line_no)
         if not pre.get("ready"):
             raise SourcingError(pre.get("reason") or "Prefill makloon tidak tersedia.")
+        if pre.get("qty_ready") is False:   # G1-D MK-0 (N12-02) — rencana rute tanpa GSM/lebar: qty bahan tidak ditebak
+            raise SourcingError(" ".join(pre.get("warnings") or []) or
+                                "Qty bahan tidak bisa dihitung dari rute — isi lewat Wizard Order Makloon.")
         body = dict(pre["payload"])
     entity_id = body.get("entity_id") or pr.get("entity_id") or DEFAULT_ENTITY_ID
     body.update({"pr_id": pr_id, "pr_number": pr["number"], "pr_line_no": line_no})

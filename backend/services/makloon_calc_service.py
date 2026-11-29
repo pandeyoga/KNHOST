@@ -100,6 +100,8 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
             "yield_factor": 0.0, "yield_reason": yield_reason,
             "expected_output_qty": expected, "output_unit": out_unit or in_unit,
             "expected_byproduct_qty": 0.0,
+            # G1-D MK-0 (N12-02) — hasil per 1 satuan bahan; rencana mundur membagi dengan angka ini.
+            "factor": 1.0,
             "explain": explain, "warnings": warnings,
         }
 
@@ -156,6 +158,19 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
             "Estimasi tidak dapat dihitung: produk output belum punya gramasi & lebar, "
             "dan satuan input≠output. Isi GSM/lebar produk atau pakai override yield + alasan.")
 
+    # G1-D MK-0 (N12-02) — FAKTOR MAJU: hasil per 1 satuan bahan dari rumus yang sama (tanpa pembulatan antara).
+    # Rencana mundur (`product_route_service.plan_makloon`) membagi target dengan faktor ini, sehingga qty bahan dan
+    # estimasi SPK sepakat; 0 = tidak bisa dihitung (jangan dibalik menjadi 1:1).
+    keep = 1 - shrink / 100.0
+    if method == "yield_override":
+        factor = yf * keep
+    elif method == "gsm":
+        factor = kg_per_in * keep / kg_per_out   # hasil kg: kg_per_out = 1
+    elif method == "same_unit":
+        factor = keep
+    else:
+        factor = 0.0
+
     byp = round(qty_in * parse_decimal(byproduct_pct) / 100.0, 3)
     if byp:
         explain.append(f"Barang sisa diperkirakan {byp:g} {in_unit} "
@@ -174,6 +189,7 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
         "yield_factor": yf, "yield_reason": yield_reason,
         "expected_output_qty": expected, "output_unit": out_unit,
         "expected_byproduct_qty": byp,
+        "factor": round(factor, 9),
         "explain": explain, "warnings": warnings,
     }
 

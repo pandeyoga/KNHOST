@@ -342,6 +342,10 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 > diteruskan langsung mitra → mitra (`POST /makloon-orders/{id}/steps/{seq}/forward`, izin `makloon_order.forward`, bawaan
 > Admin/Manajer/MD); jurnal yang sudah ada (terima langkah N + kirim langkah N+1). `steps[].claim.qc_rejects[]` (tolak QC
 > hasil makloon membuka klaim); klaim yang ditolak kembali `open` dengan `rejected_*` (SPK tetap Sebagian).
+> G1-D MK-0 (29 Nov 2026, N10-01): `forecast` dibangun ulang tiap hitung ulang SPK (`_refresh_forecast`: `input_qty`,
+> `expected_finished_qty`, `expected_byproduct_qty`, `explain[]`, `based_on_step` = langkah diterima terakhir, 0 = rencana);
+> estimasi langkah yang belum dikirim dihitung ulang beruntun. `steps[].formula` = rumus resep yang dipakai estimasi saat
+> SPK dibuat (hanya bila metode `formula`). `steps[].estimate.factor` (N12-02) = hasil per 1 satuan bahan.
 
 ### makloon_orders  [M3 IMPLEMENTED — Transaksi Makloon/Subkontrak (Procure→Process→Pay)]
 ```

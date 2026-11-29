@@ -140,14 +140,22 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
   // MP-T2 — isi langkah dari rute utama barang hasil (tahap, mitra, kontrak, resep, bahan, qty bahan).
   const [routeTarget, setRouteTarget] = useState({ product_id: "", name: "", qty: "" });
   const [routeNote, setRouteNote] = useState("");
+  // G1-D MK-0 (N12-02) — peringatan rencana (GSM/lebar kosong → qty bahan tidak dihitung, bukan 1:1) tampil terpisah.
+  const [routeWarns, setRouteWarns] = useState([]);
+  useEffect(() => {   // prefill baris PR dari rute: qty bahan tak terhitung → peringatan yang sama
+    if (prefill?.qty_ready === false) setRouteWarns([...(prefill.explain || []).slice(-1), ...(prefill.warnings || [])]);
+  }, [prefillKey]); // eslint-disable-line
   const fillFromRoute = async () => {
-    setErr(""); setRouteNote("");
+    setErr(""); setRouteNote(""); setRouteWarns([]);
     if (!routeTarget.product_id || !(parseFloat(routeTarget.qty) > 0)) { setErr("Pilih barang hasil dan isi jumlahnya dulu."); return; }
     try {
       const r = await axios.get(`${API}/makloon-orders/plan-from-route`, { params: { product_id: routeTarget.product_id, qty: parseFloat(routeTarget.qty) } });
       if (!r.data.ready) { setErr(r.data.reason || "Rute belum bisa dipakai."); return; }
       applyPayload(r.data.payload);
-      setRouteNote(`Diisi dari rute “${r.data.route?.name || ""}”. ${(r.data.explain || []).slice(-1)[0] || ""}`);
+      const ok = r.data.qty_ready !== false;
+      const last = (r.data.explain || []).slice(-1)[0] || "";
+      setRouteNote(`Diisi dari rute “${r.data.route?.name || ""}”. ${ok ? last : ""}`.trim());
+      setRouteWarns([...(ok ? [] : [last]), ...(r.data.warnings || [])].filter(Boolean));
     } catch (e) { setErr(e.response?.data?.detail || "Gagal membaca rute."); }
   };
 
@@ -411,6 +419,11 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
             </div>
             {routeNote && <p className="mt-2 text-fs-12 text-kn-success-text" data-testid="wizard-route-note">{routeNote}</p>}
           </div>
+        )}
+        {stage === 1 && routeWarns.length > 0 && (
+          <ul className="list-disc pl-4 text-fs-12 text-kn-warning-text" data-testid="wizard-route-warn">
+            {routeWarns.map((w) => <li key={w}>{w}</li>)}
+          </ul>
         )}
         {stage === 1 && (
           <div className="grid gap-3 md:grid-cols-2">
