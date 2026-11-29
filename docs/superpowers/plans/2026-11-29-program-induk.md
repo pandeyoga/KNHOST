@@ -48,6 +48,7 @@
 | | **C** Fondasi izin 3a–3d: Fase 0, izin "putus sendiri" + paket "longgar" (M7), antrean meja disaring server (12-IZ-01/02), alat uji peran SW-01…06/08 | 3a–3d | Tidak | G1-C |
 | | **D** Fondasi pengaturan 4a–4c: batch nilai tertanam (05 c7-1, termasuk 0,95 makloon), satu sumber bawaan (HR 14-PY-08), konvensi kunci + potret keputusan | 4a–4c | Tidak | — |
 | | **E** Rantai artikel MK-3 (kain dasar = "A", SPK ikut rute, izin menyimpang, produk tanpa tahap ditolak) | 8b | Tidak | G1-D |
+| | **F** Stok WIP di mitra (bagian MK-4 dimajukan, tambahan pemilik 4): posisi per mitra × SPK × tahap, umur, ETA, nilai, rantai lintas SPK, tenggat & peringatan, catatan progres | sejajar 13/14 (dimajukan) | Tidak | G1-D |
 | **G3** | **A** Meja dirakit dari izin 3e (06-D1) | 3e | Tidak | G2-C |
 | | **B** Tanggal berlaku umum 4d (PPN, BPJS, denda) + lingkup lokasi 4e | 4d–4e | Ya (PPN) | G2-D |
 | | **C** Inti visibilitas nominal 5 (izin + katalog + redaktor server + "Rp ••••" + harga jual SO untuk Admin Sales; M36) | 5 | Tidak | G2-C |
