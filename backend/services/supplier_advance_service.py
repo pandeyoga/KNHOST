@@ -624,7 +624,8 @@ async def sumber_uang_muka(entity_id: str, pihak_id: str, ledger: str) -> List[D
          "voiding": {"$ne": True}}, {"_id": 0, "id": 1, "number": 1, "amount": 1, "txn_date": 1, "gl_status": 1})] \
         if bills else []
     for t in kas:
-        if t.get("gl_status") == "posted":
+        # Kas lama tanpa `gl_status` (sebelum PK-20) = terjurnal seperti dibaca BASIS; `pending`/`failed` belum.
+        if (t.get("gl_status") or "posted") == "posted":
             out.append({"jenis": "ap_advance", "id": t["id"], "nomor": t.get("number", ""),
                         "tanggal": str(t.get("txn_date") or "")[:10], "total": to_cents(t.get("amount"))})
     if _lg(ledger) == USAHA:

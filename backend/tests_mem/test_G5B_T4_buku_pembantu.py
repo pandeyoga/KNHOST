@@ -93,6 +93,26 @@ async def test_G5B_T4_U3_tersedia_fifo_tanpa_jaminan_dan_pemakaian_dipesan(db, s
     await db.uang_muka_pemakaian.delete_one({"id": "ump_pakai_g5b4"})
 
 
+async def test_G5B_T4_U3b_kas_lebih_bayar_lama_tanpa_gl_status_tetap_uang_muka(db, siap):
+    """Review S5 (R-S5-01) memakai kas `ap_advance` lama tanpa `gl_status` (sebelum PK-20) — tetap sumber uang muka
+    seperti di BASIS; kas yang jurnalnya `failed`/`pending` belum (belum ada Dr akun uang muka).
+    Fixture: tagihan lunas `vb_g5b4_lama` (tanpa `ap_ledger` = usaha) + tiga kas `ap_advance` 100.000."""
+    from services import supplier_advance_service as sas
+    await db.suppliers.insert_one({"id": "sup_g5b4_lama", "code": "SUP-G5B4L", "name": "Pemasok Lama G5B4",
+                                   "entity_id": KSC, "status": "active"})
+    await db.vendor_bills.insert_one({"id": "vb_g5b4_lama", "bill_number": "VB-G5B4L", "entity_id": KSC,
+                                      "supplier_id": "sup_g5b4_lama", "status": "paid", "grand_total": 500_000,
+                                      "amount_paid": 500_000})
+    for cid, gl in (("kas_g5b4_lama", None), ("kas_g5b4_gagal", "failed"), ("kas_g5b4_tunda", "pending")):
+        doc = {"id": cid, "number": cid.upper(), "direction": "out", "amount": 100_000, "entity_id": KSC,
+               "ref_type": "ap_advance", "ref_id": "vb_g5b4_lama", "txn_date": "2026-11-01", "status": "posted"}
+        if gl:
+            doc["gl_status"] = gl
+        await db.cash_transactions.insert_one(doc)
+    t = await sas.uang_muka_tersedia(KSC, "sup_g5b4_lama", "usaha")
+    assert t["tersedia"] == 100_000 and [s["id"] for s in t["sumber"]] == ["kas_g5b4_lama"], t
+
+
 async def test_G5B_T4_U4_jurnal_ump_dikenali_kolam_usaha_saja(db, siap):
     from services import gl_service as gl
     for key, harap in (("produk", True), ("jaminan", False)):
