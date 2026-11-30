@@ -240,6 +240,13 @@ export default function MyIncentiveCard({ variant = "page", hideWhenEmpty = fals
                   <dd className="text-fs-14 font-bold text-kn-text"><Rupiah v={data.auto_commission.mtd} /></dd>
                 </div>
               )}
+              {otomatis && data.auto_commission.penerima && data.auto_commission.penerima.dibayar === false && (
+                <div className="pb-1.5" data-testid={`${testId}-not-paid`}>
+                  <dd className="text-fs-12 text-kn-warning-text">
+                    Tidak dibayar lewat gaji PT ini: {data.auto_commission.penerima.pesan}
+                  </dd>
+                </div>
+              )}
             </dl>
 
             {otomatis && (data.auto_commission.breakdown || []).length > 0 && (

@@ -122,8 +122,11 @@ async def komisi_otomatis(entity_id: str, user_id: str, period: str, mode: str) 
         proyeksi = round(total / day * dim, 2) if day else total
     else:
         proyeksi = total
+    from services.komisi_kb0 import status_penerima
     return {"mtd": total, "projection_month_end": proyeksi,
-            "breakdown": [_baris_rincian(r) for r in hasil.get("breakdown") or []]}
+            "breakdown": [_baris_rincian(r) for r in hasil.get("breakdown") or []],
+            # G2-B putaran 1 (b2-I1) — `{dibayar, alasan, pesan}`; dibayar False = komisi ini tidak dibayar lewat gaji
+            "penerima": await status_penerima(user_id, entity_id, period)}
 
 
 async def kartu(entity_id: str, user_id: str, period: str = "") -> Dict[str, Any]:

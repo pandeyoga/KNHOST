@@ -3,7 +3,7 @@ import { AlertTriangle, BellRing, CheckCircle2, PhoneCall, Trophy, X } from "luc
 import axios, { API } from "../../../services/apiClient";
 import KNSelect from "../../../components/KNSelect";
 import { formatCurrency, todayWib } from "../../../utils/formatters";
-import { markReminded } from "../../crm/collectionMark";   // satu jalur tandai-diingatkan
+import { markReminded, TEKS_CO_SALES } from "../../crm/collectionMark";   // satu jalur tandai-diingatkan
 import { PromiseFields, promiseError } from "../../crm/promiseUi";   // CR-T5 — janji bayar wajib bertanggal & bernominal
 import MyIncentiveCard, { bulanIni } from "../../incentive/MyIncentiveCard";   // KM-T5
 import { MODE_TANPA_MESIN } from "../../incentive/incentiveModes";   // KA-9 — satu tempat konstanta mode
@@ -95,6 +95,7 @@ function Collection({ selectedEntity }) {
               <p className="truncate text-[13px] font-bold">{r.customer_name}</p>
               <p className="text-[11px] m-muted">{r.order_number} · jatuh tempo {fmtDate(r.due_date)}</p>
               {r.via_own_order && <span className="mt-0.5 inline-block rounded bg-[#EEF4FF] px-1.5 text-[9.5px] font-semibold text-[#0058CC]" data-testid={`m-collection-own-${r.order_id}`}>Pesanan Anda · pelanggan sales lain</span>}
+              {r.peran_tagih === "co_sales" && <p className="mt-0.5 text-fs-12 text-kn-text-2" data-testid={`m-collection-cosales-${r.order_id}`}>{TEKS_CO_SALES}</p>}
             </div>
             <div className="text-right">
               <p className="text-[13px] font-bold tabular-nums">{formatCurrency(r.outstanding)}</p>
@@ -103,12 +104,12 @@ function Collection({ selectedEntity }) {
                 : <span className="text-[10.5px] m-muted">{Math.abs(r.days_late)} hari lagi</span>}
             </div>
           </div>
-          <div className="mt-2 flex gap-2">
+          {r.peran_tagih !== "co_sales" && <div className="mt-2 flex gap-2">
             {r.reminded
               ? <span className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#E6F6EC] py-2 text-[11.5px] font-semibold text-[#1B7F4B]" data-testid={`m-collection-reminded-${r.order_id}`}><CheckCircle2 size={13} /> Sudah diingatkan</span>
               : <button className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#B45309] py-2 text-[11.5px] font-semibold text-[#B45309]" disabled={busy === r.order_id} onClick={() => mark(r)} data-testid={`m-collection-mark-${r.order_id}`}><BellRing size={13} /> {busy === r.order_id ? "…" : "Tandai diingatkan"}</button>}
             <button className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#0058CC] py-2 text-[11.5px] font-semibold text-[#0058CC]" onClick={() => setFu(r)} data-testid={`m-collection-followup-${r.order_id}`}><PhoneCall size={13} /> Catat hasil</button>
-          </div>
+          </div>}
         </div>
       ))}
       {fu && <FollowupSheet row={fu} onClose={() => setFu(null)} onDone={(m) => { setFu(null); setMsg({ ok: true, text: m }); load(); }} />}
@@ -223,8 +224,15 @@ function KomisiOtomatis({ period, selectedEntity, capaian }) {
           <div className="mt-2 h-2 rounded-full bg-kn-neutral-soft"><div className="h-2 rounded-full bg-kn-action" style={{ width: `${pct}%` }} /></div>
           {!cap.target && <p className="mt-1 text-fs-12 text-kn-warning-text">Target periode ini belum diatur manajer.</p>}
         </div>
+        {c.penerima && c.penerima.dibayar === false && (
+          <div className="notice-bar warning text-fs-12" data-testid="m-targets-not-paid">
+            Komisi ini tidak dibayar lewat gaji PT ini: {c.penerima.pesan}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-1.5">
-          <Kpi label="Komisi (perkiraan)" value={formatCurrency(c.total_incentive || 0)} tone="text-kn-success-text" testId="m-targets-incentive" />
+          <Kpi label={c.penerima && c.penerima.dibayar === false ? "Komisi (tidak dibayar)" : "Komisi (perkiraan)"}
+            value={formatCurrency(c.total_incentive || 0)}
+            tone={c.penerima && c.penerima.dibayar === false ? "text-kn-text-2" : "text-kn-success-text"} testId="m-targets-incentive" />
           <Kpi label="Proyeksi akhir bulan" value={formatCurrency(c.projection_full || 0)} testId="m-targets-projection" />
           <Kpi label="Penjualan" value={formatCurrency(k.total_sales || 0)} testId="m-targets-sales" />
           <Kpi label="Tertagih" value={`${formatCurrency(k.total_collected || 0)} · ${Number(k.collection_rate || 0).toFixed(0)}%`} testId="m-targets-collected" />

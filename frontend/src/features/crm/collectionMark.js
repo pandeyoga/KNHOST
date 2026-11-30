@@ -10,3 +10,6 @@ export async function markReminded({ customer_id, order_id, order_number }) {
     customer_id, order_id, note: `Pengingat penagihan ${order_number}`,
   });
 }
+
+/** G2-B putaran 1 (b2-I3, O1-6) — baris pesanan bersama tempat pelaku co-sales: melihat, tidak menagih. */
+export const TEKS_CO_SALES = "Anda co-sales · ditagih sales penanggung jawab";

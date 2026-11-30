@@ -42,6 +42,6 @@ async def order_payment_instruction(order_id: str, request: Request) -> Dict[str
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
     assert_entity_access(order, "sales_orders", await entity_ctx(request))
     from services import sales_ownership
-    sales_ownership.assert_may_open(order, actor)
+    await sales_ownership.assert_may_open_tagih(order, actor)   # G2-B putaran 1 (b2-I4) — + penanggung jawab tagih
     from services import payment_code_service as pcs
     return await pcs.instruction_for(order)

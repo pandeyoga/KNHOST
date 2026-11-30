@@ -478,7 +478,11 @@ async def _tolak_tanpa_komisi(entity_id: str) -> None:
 async def get_commission(request: Request, sales_id: str = None, period: str = Query(...), entity_id: str = None) -> Dict[str, Any]:
     sales_id, entity_id = await _kpi_scope(request, sales_id, entity_id)
     await _tolak_tanpa_komisi(entity_id)
-    return await compute_commission(sales_id, period, entity_id=entity_id)
+    hasil = await compute_commission(sales_id, period, entity_id=entity_id)
+    # G2-B putaran 1 (b2-I1) — komisi yang tidak bisa dibayar lewat gaji PT·bulan itu ditandai beserta alasannya
+    from services.komisi_kb0 import status_penerima
+    hasil["penerima"] = await status_penerima(sales_id, entity_id, period)
+    return hasil
 
 
 @router.get("/sales/commission-history")

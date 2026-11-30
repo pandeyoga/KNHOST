@@ -353,14 +353,20 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                   {"shared_walk_in": {"$ne": True}}, {"status": {"$nin": ["inactive", "nonaktif"]}},
                   {"$or": [{"assigned_sales_id": {"$in": [None, ""]},
                             "$or": [{"sales_team": {"$exists": False}}, {"sales_team": {"$size": 0}}]},
-                           {"assigned_sales_id": {"$in": sorted(nonaktif)}}]}]},
+                           {"assigned_sales_id": {"$in": sorted(nonaktif)}},
+                           # putaran 1 (b2-I2) — anggota tim pelanggan (PIC/co-sales) nonaktif juga ditolak checkout
+                           {"sales_team.sales_id": {"$in": sorted(nonaktif)}}]}]},
         {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "created_at": 1, "entity_id": 1,
-         "assigned_sales_id": 1}).sort("created_at", 1).to_list(200)
+         "assigned_sales_id": 1, "sales_team": 1}).sort("created_at", 1).to_list(200)
+
+    def _keluar(c: Dict[str, Any]) -> List[str]:
+        ids = [c.get("assigned_sales_id") or "", *[m.get("sales_id") or "" for m in c.get("sales_team") or []]]
+        return [nonaktif.get(i) or i for i in dict.fromkeys(ids) if i in nonaktif]
 
     def _sub(c: Dict[str, Any]) -> str:
         kota = c.get("city") or "—"
-        sid = c.get("assigned_sales_id") or ""
-        return f"Sales {nonaktif.get(sid) or sid} nonaktif · {kota}" if sid in nonaktif else kota
+        keluar = _keluar(c)
+        return f"Sales {', '.join(keluar)} nonaktif · {kota}" if keluar else kota
 
     queues.append(_queue(
         "pelanggan_tanpa_sales", "Pelanggan tanpa sales aktif",
@@ -368,7 +374,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "pelanggan supaya bisa dipesan.",
         [_row(ref_type="customer", ref_id=c["id"], number=c.get("code") or "—", title=c.get("name", "—"),
               subtitle=_sub(c), value=1, age_days=_age_days(c.get("created_at")), at=c.get("created_at"),
-              badge="sales nonaktif" if (c.get("assigned_sales_id") or "") in nonaktif else "tanpa sales",
+              badge="sales nonaktif" if _keluar(c) else "tanpa sales",
               action="Tetapkan sales", action_kind="open", entity_id=c.get("entity_id", "")) for c in tanpa],
         action_label="Tetapkan sales", value_kind="qty", value_label="Pelanggan"))
 

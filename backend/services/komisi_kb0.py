@@ -226,6 +226,52 @@ async def penerima_dibayar(entity_id: str, period: str) -> FrozenSet[str]:
                       if penerima_dari_matriks(matrix, u.get("role"))])
 
 
+#: Perbaikan putaran 1 (b2-I1) — alasan komisi mesin TIDAK diakru / tidak dibayar lewat gaji PT·bulan itu.
+ALASAN_TIDAK_DIBAYAR = {
+    "bukan_penerima": "Peran akun ini bukan penerima komisi penjualan.",
+    "tanpa_karyawan": "Akun ini belum ditautkan ke data karyawan, jadi komisinya tidak bisa dibayar lewat gaji.",
+    "tidak_digaji_pt": "Akun ini tidak digaji PT ini pada bulan itu, jadi komisinya di PT ini tidak dibayar lewat gaji.",
+}
+
+
+async def alasan_tidak_dibayar(entity_id: str, period: str, user_ids: Iterable[str]) -> Dict[str, str]:
+    """`{user_id: kode alasan}` untuk akun yang komisinya di PT·bulan itu TIDAK bisa dibayar lewat gaji (kosong =
+    bisa dibayar); satu aturan dengan `penerima_dibayar`."""
+    from dependencies import permission_matrix
+    from db import db
+    ids = sorted({u for u in user_ids if u})
+    if not ids:
+        return {}
+    dibayar = await penerima_dibayar(entity_id, period)
+    sisa = [u for u in ids if u not in dibayar]
+    if not sisa:
+        return {}
+    matrix = await permission_matrix()
+    role = {u["id"]: u.get("role") async for u in db.users.find({"id": {"$in": sisa}}, {"_id": 0, "id": 1, "role": 1})}
+    karyawan = set(await db.hr_employees.distinct("user_id", {"user_id": {"$in": sisa}}))
+    out: Dict[str, str] = {}
+    for u in sisa:
+        if not penerima_dari_matriks(matrix, role.get(u)):
+            out[u] = "bukan_penerima"
+        elif u not in karyawan:
+            out[u] = "tanpa_karyawan"
+        else:
+            out[u] = "tidak_digaji_pt"
+    return out
+
+
+async def status_penerima(user_id: str, entity_id: Optional[str], period: str) -> Optional[Dict[str, Any]]:
+    """Untuk kartu/HP sales (b2-I1): `{dibayar, alasan, pesan}` komisi sales itu di PT·bulan itu; `None` bila PT/periode
+    bukan satu PT·satu bulan, atau bulan itu beraturan lama (daftar akrual lama)."""
+    if not entity_id or entity_id == "all" or len(str(period or "")) != 7:
+        return None
+    from services.commission_rules import penilai_versi
+    if await penilai_versi(user_id, entity_id)(entity_id, period) == VERSI_LAMA:
+        return None
+    kode = (await alasan_tidak_dibayar(entity_id, period, [user_id])).get(user_id, "")
+    return {"dibayar": not kode, "alasan": kode, "pesan": ALASAN_TIDAK_DIBAYAR.get(kode, "")}
+
+
 async def penerima_komisi(user: Optional[Dict[str, Any]]) -> bool:
     """Akun ini penerima komisi penjualan (`commission_earner.receive`) — satu penentu "berkomisi"."""
     if not user:

@@ -343,7 +343,7 @@ async def order_journey(order_id: str, request: Request) -> Dict[str, Any]:
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
     assert_entity_access(order, "sales_orders", await entity_ctx(request))  # IDOR entitas
-    sales_ownership.assert_may_open(order, actor)                            # IDOR pemilik
+    await sales_ownership.assert_may_open_tagih(order, actor)   # IDOR pemilik; G2-B putaran 1 (b2-I4) — + penagih
     from services import order_journey_service as journey_svc
     return await journey_svc.journey(order)
 

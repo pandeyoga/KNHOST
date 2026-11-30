@@ -375,14 +375,23 @@ def _entity_allowed(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
 
 
 async def can_collect_customer(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
-    """Penagihan: pelanggan milik sales ATAU pelanggan yang pernah ia pesankan (pesanan buatannya)."""
+    """Penagihan: pelanggan milik sales ATAU pelanggan yang pernah ia pesankan (pesanan buatannya) ATAU — G2-B putaran 1
+    (b2-I3, O1-6) — pelanggan yang salah satu pesanan terbukanya ia tagih (`penanggung_tagih`: pemilik pesanan nonaktif →
+    sales pelanggan sekarang). Co-sales tidak menagih (hanya melihat)."""
     if await can_access_customer(user, customer):
         return True
     if not own_scoped(user) or not _entity_allowed(user, customer):
         return False
     ids = await owner_ids(user) or [user.get("id")]
-    return bool(await db.sales_orders.find_one({"customer_id": customer.get("id"), "sales_id": in_clause(ids)},
-                                               {"_id": 1}))
+    if await db.sales_orders.find_one({"customer_id": customer.get("id"), "sales_id": in_clause(ids)}, {"_id": 1}):
+        return True
+    from services import penanggung_tagih as ptg
+    terbuka = [o async for o in db.sales_orders.find(
+        {"customer_id": customer.get("id"), "status": {"$nin": sorted(DEAD_STATUSES)}, "payment_status": {"$ne": "paid"}},
+        {"_id": 0, "id": 1, "customer_id": 1, "sales_team": 1, "sales_id": 1})]
+    penilai = ptg.Penilai({customer.get("id"): customer})
+    await penilai.muat(terbuka)
+    return any(penilai.peran(o, ids) == ptg.PERAN_PJ for o in terbuka)
 
 
 def can_view_credit(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
@@ -470,7 +479,9 @@ async def collection_worklist(
             "overdue": sm["max_days"] > 0,
             "sales_name": o.get("sales_name", ""),
             "entity_id": o.get("entity_id", ""),
-            "via_own_order": bool(ids and c.get("assigned_sales_id") not in ids),
+            # putaran 1 (b2-I3) — "pesanan Anda · pelanggan sales lain" hanya untuk baris yang ia tagih (bukan co-sales)
+            "via_own_order": bool(ids and c.get("assigned_sales_id") not in ids
+                                  and (peran.get(o["id"]) or ptg.PERAN_PJ) == ptg.PERAN_PJ),
             # G2-B (O1-6) — penanggung jawab tagih pesanan & peran pelaku (penagih / co-sales yang melihat)
             "penanggung_jawab_id": penilai.penanggung_jawab(o),
             "peran_tagih": peran.get(o["id"]) or ptg.PERAN_PJ,
