@@ -265,3 +265,12 @@ async def test_G6B_T5_U12_cocokkan_faktur_tagihan_kiriman(klien, kepala_admin, d
     assert r.status_code == 200, r.text
     assert (await db.vendor_bills.find_one({"id": k["bill_id"]}, {"_id": 0}))["status"] == "posted"
     assert jumlah(await jurnal(db, "subcon_service_invoice", k["bill_id"]), "2-1150") == 2_000_000.0
+
+
+def test_G6B_T5_U13_cetak_spk_menyebut_kiriman_jadi_stok():
+    """Cetakan SPK (riwayat kiriman bertahap): kiriman per kiriman bukan "Digabung ke penerimaan akhir"."""
+    from services.pdf_resolvers import _mko_partial_tables
+    t = _mko_partial_tables([{"seq": 1, "output_unit": "yard", "partial_receipts": [
+        {"grn_number": "GRN-1", "out_qty": 2000, "rolls": [{}], "posted": True, "mode": "per_kiriman", "n": 1},
+        {"grn_number": "GRN-2", "out_qty": 500, "rolls": [{}], "posted": False}]}])
+    assert [x["status"] for x in t[0]["items"]] == ["Sudah jadi stok (kiriman ke-1)", "Ditahan"]

@@ -585,6 +585,8 @@ def _mko_partial_tables(steps):
         unit = s.get("output_unit") or ""
         for r in s.get("partial_receipts") or []:
             st = f"Digabung ke {r.get('absorbed_by') or 'penerimaan akhir'}" if r.get("posted") else "Ditahan"
+            if r.get("mode") == "per_kiriman":   # G6-B (O9-4) — kiriman langsung jadi stok & tagihan jasa
+                st = f"Sudah jadi stok (kiriman ke-{r.get('n') or '-'})"
             rows.append((s, r, unit, st))
         for r in s.get("cancelled_partials") or []:
             rows.append((s, r, unit, f"Dibatalkan — {r.get('cancel_reason', '')} ({r.get('cancelled_by', '')})"))
