@@ -645,6 +645,8 @@ EKSPOR: Dict[str, Dict[str, Any]] = {
     "ar_receipts": _e("harga_jual", "piutang"),   # M36 d — nominal kwitansi per pesanan (sama dengan CETAK)
     "cash_allocations": _e("piutang"), "credit_overrides": _e("piutang"),
     "expense_bills": _e("hutang"),   # G4-C T8 — dataset Tagihan Biaya (baris `vendor_bills` berjenis Hutang Biaya)
+    "recurring_bills": _e("hutang"),   # G6-A (VB-3) — templat tagihan berulang (nominal tiap bulan)
+    "recurring_journals": _e("laporan_keuangan"),   # G6-A (VB-3) — templat jurnal berulang
     "store_credit_ledger": _e("piutang"),
     "cash_transactions": _e("kas_bank"), "fund_transfers": _e("kas_bank"), "cash_out_requests": _e("kas_bank"),
     "cash_counts": _e("kas_bank"), "bank_accounts": _e("kas_bank"),

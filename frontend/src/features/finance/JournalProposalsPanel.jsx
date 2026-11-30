@@ -7,15 +7,21 @@
  *
  *  · `JournalProposalBanner` — pita "{n} jurnal manual menunggu orang kedua" + tombol buka saringan.
  *  · `JournalProposalsPanel` — daftar berhalaman dengan tombol Setujui (konfirmasi nominal + PT) dan Tolak (alasan).
+ *    G6-A (VB-3) — daftar juga memuat DRAF yang lahir dari templat jurnal berulang (label "Berulang · <bulan>", tombol
+ *    Ubah → `PATCH /api/gl/journal-proposals/{id}`: tanggal, keterangan, nilai baris). Draf disetujui lewat tombol yang
+ *    sama; pembuat templat & pengubah draf menjadi pembanding orang kedua (server).
  */
 import { useEffect, useState } from "react";
-import { CheckCircle2, Clock, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Pencil, XCircle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
+import FormModal from "../../components/FormModal";
 import PaginationBar from "../../components/PaginationBar";
 import { usePagedList } from "../../hooks/usePagedList";
 import useIntentKey from "../../hooks/useIntentKey";
-import { moneyPost } from "../../utils/moneyRequest";
+import { moneyPatch, moneyPost } from "../../utils/moneyRequest";
+import apiErrorText from "../../utils/apiError";
+import { labelBerulang, totalJurnal } from "./recurring/recurringShared";
 import { confirmMoney, reasonMoney } from "../../utils/moneyConfirm";
 import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
 
@@ -48,7 +54,8 @@ export function JournalProposalBanner({ refreshKey, onOpen }) {
 }
 
 export default function JournalProposalsPanel({ refreshKey, entities = [], onChanged, onNotice }) {
-  const paged = usePagedList("/gl/journal-proposals", { params: { status: "pending" }, pageSize: 20 });
+  const paged = usePagedList("/gl/journal-proposals", { params: { status: "pending,draft" }, pageSize: 20 });
+  const [ubah, setUbah] = useState(null);   // G6-A — draf berulang yang sedang diubah
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState("");
   const approveIntent = useIntentKey("jpa");
@@ -98,6 +105,8 @@ export default function JournalProposalsPanel({ refreshKey, entities = [], onCha
 
   return (
     <div data-testid="gl-proposals">
+      <JournalDraftModal draft={ubah} onClose={() => setUbah(null)}
+        onSaved={() => { setUbah(null); onNotice && onNotice("Draf jurnal diubah — setujui untuk memposting."); paged.refresh(); }} />
       {error ? <ErrorNotice message={error} onDismiss={() => setError(null)} testId="gl-proposals-error" /> : null}
       {paged.error ? <ErrorNotice message={paged.error} onRetry={paged.refresh} testId="gl-proposals-load-error" /> : null}
       {paged.loading ? (
@@ -122,12 +131,18 @@ export default function JournalProposalsPanel({ refreshKey, entities = [], onCha
               {paged.items.map((p) => (
                 <tr key={p.id} data-testid={`gl-proposal-row-${p.id}`} className="border-b border-kn-divider last:border-0">
                   <td className="px-3 py-2">{formatDate(p.payload?.date)}</td>
-                  <td className="px-3 py-2 max-w-[280px] truncate">{label(p)}</td>
+                  <td className="px-3 py-2 max-w-[280px] truncate">{label(p)}
+                    {p.status === "draft" && <p className="text-fs-11 text-kn-text-2" data-testid={`gl-proposal-draf-${p.id}`}>
+                      Draf · {labelBerulang(p)}{p.nominal_mode === "perkiraan" ? " · sesuaikan nominal" : ""}</p>}</td>
                   <td className="px-3 py-2 text-right tabular-nums font-semibold">{formatCurrency(p.total_debit)}</td>
                   <td className="px-3 py-2 text-fs-12 text-kn-text-2">{p.proposed_by}<br />
                     <span className="text-fs-12 text-kn-text-2">{formatDateTime(p.proposed_at)}</span></td>
                   <td className="px-3 py-2 text-right">
                     <div className="inline-flex gap-1">
+                      {p.status === "draft" && (
+                        <button type="button" className="secondary-button btn-sm" onClick={() => setUbah(p)} disabled={!!busy}
+                          data-testid={`gl-proposal-edit-${p.id}`}><Pencil size={12} /> Ubah</button>
+                      )}
                       <button type="button" className="secondary-button btn-sm"
                         onClick={() => approve(p)} disabled={!!busy} data-testid={`gl-proposal-approve-${p.id}`}>
                         <CheckCircle2 size={12} /> Setujui
@@ -156,5 +171,61 @@ export default function JournalProposalsPanel({ refreshKey, entities = [], onCha
         </div>
       )}
     </div>
+  );
+}
+
+
+/** G6-A (VB-3) — ubah draf usulan jurnal berulang: tanggal, keterangan, nilai debit/kredit per baris (akun tetap; ganti
+ *  akun lewat templatnya). Server memeriksa ulang aturan jurnal manual. */
+export function JournalDraftModal({ draft, onClose, onSaved }) {
+  const [form, setForm] = useState({ date: "", description: "", lines: [] });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const niat = useIntentKey("jpd");
+  useEffect(() => {
+    if (!draft) return;
+    setErr("");
+    setForm({ date: draft.payload?.date || "", description: draft.payload?.description || "",
+      lines: (draft.payload?.lines || []).map((l) => ({ ...l, debit: String(l.debit || ""), credit: String(l.credit || "") })) });
+  }, [draft]);
+  const t = totalJurnal(form.lines);
+  const setBaris = (i, k, v) => setForm((f) => ({ ...f, lines: f.lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)) }));
+  async function simpan() {
+    if (!t.seimbang) { setErr("Total debit harus sama dengan total kredit dan lebih dari 0."); return; }
+    const body = { date: form.date, description: form.description, lines: form.lines.map((l) => ({
+      account_code: l.account_code, debit: Number(l.debit) || 0, credit: Number(l.credit) || 0, description: l.description || "" })) };
+    setBusy(true); setErr("");
+    try {
+      await niat.send(body, (k) => moneyPatch(`${API}/gl/journal-proposals/${draft.id}`, body, k));
+      onSaved?.();
+    } catch (e) { setErr(apiErrorText(e, "Draf jurnal belum bisa diubah.")); } finally { setBusy(false); }
+  }
+  return (
+    <FormModal open={!!draft} onClose={onClose} title="Ubah draf jurnal berulang" icon={Pencil} size="lg"
+      testId="gl-draft-form" onSubmit={simpan} busy={busy} error={err} submitLabel="Simpan draf" submitTestId="gl-draft-save"
+      subtitle="Draf belum terposting. Sesudah disimpan, setujui dari daftar usulan.">
+      <div className="grid gap-3 sm:grid-cols-2 text-fs-12">
+        <label className="block"><span className="mb-1 block font-semibold text-kn-text-2">Tanggal jurnal</span>
+          <input type="date" className="field" data-testid="gl-draft-date" value={form.date}
+            onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} /></label>
+        <label className="block"><span className="mb-1 block font-semibold text-kn-text-2">Keterangan</span>
+          <input className="field" data-testid="gl-draft-desc" value={form.description}
+            onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} /></label>
+      </div>
+      <table className="mt-3 w-full text-fs-12" data-testid="gl-draft-lines">
+        <thead><tr className="text-left text-kn-text-2"><th>Akun</th><th className="text-right">Debit</th><th className="text-right">Kredit</th></tr></thead>
+        <tbody>
+          {form.lines.map((l, i) => (
+            <tr key={i}><td>{l.account_code} {l.account_name || ""}</td>
+              <td><input className="field text-right tabular-nums" inputMode="decimal" data-testid={`gl-draft-debit-${i}`}
+                value={l.debit} onChange={(e) => setBaris(i, "debit", e.target.value)} /></td>
+              <td><input className="field text-right tabular-nums" inputMode="decimal" data-testid={`gl-draft-credit-${i}`}
+                value={l.credit} onChange={(e) => setBaris(i, "credit", e.target.value)} /></td></tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-fs-12" data-testid="gl-draft-total">Debit {formatCurrency(t.debit)} · Kredit {formatCurrency(t.credit)}
+        {!t.seimbang && <span className="ml-2 text-kn-danger-text">belum seimbang</span>}</p>
+    </FormModal>
   );
 }

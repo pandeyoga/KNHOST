@@ -322,11 +322,12 @@ async def _draf_terakhir(kind: str, ids: List[str]) -> Dict[str, Dict[str, Any]]
     out: Dict[str, Dict[str, Any]] = {}
     if not ids:
         return out
-    coll, nomor = ("vendor_bills", "bill_number") if kind == TAGIHAN else ("journal_proposals", "id")
+    coll = "vendor_bills" if kind == TAGIHAN else "journal_proposals"
     async for d in db[coll].find({"recurring_template_id": {"$in": ids}},
                                  {"_id": 0, "id": 1, "recurring_template_id": 1, "period": 1, "status": 1,
-                                  nomor: 1}).sort("period", -1):
-        out.setdefault(d["recurring_template_id"], {"id": d["id"], "nomor": d.get(nomor) or d["id"],
+                                  "bill_number": 1}).sort("period", -1):
+        # Usulan jurnal tidak bernomor (nomor jurnal lahir saat disetujui) → layar menulis bulan & status saja.
+        out.setdefault(d["recurring_template_id"], {"id": d["id"], "nomor": d.get("bill_number") or "",
                                                     "period": d.get("period") or "", "status": d.get("status") or ""})
     return out
 

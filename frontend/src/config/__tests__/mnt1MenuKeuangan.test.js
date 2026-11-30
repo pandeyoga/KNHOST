@@ -54,7 +54,8 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     // Meja gelombang 1 (R4) — + Pantau (tab hub saudara Meja Keuangan, bukan tab tingkat ketiga).
     // Kas & Bank 1 (Tugas 6) — + Pindah Dana (tab keenam; Akun per rekening = tab tersembunyi).
     // G4-B T5 (B12) — Buku Besar + "Akun per Rekening"; G4-C — Hutang + "Vendor Non-produk".
-    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 5], ["cash-bank", 6], ["closing", 3], ["ledger", 3],
+    // G6-A (VB-3) — Hutang + "Tagihan Berulang" (tab ke-6), Buku Besar + "Jurnal Berulang".
+    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 6], ["cash-bank", 6], ["closing", 3], ["ledger", 4],
     // KM-T1 — + Target & Aturan (Meja Insentif); KM-T2 — + Capaian; KM-T5 — − Kinerja Sales, − Komisi Otomatis.
     // KA-9 — + Skema & Tarif.
     ["hr-kpi-hub", 5], ["purchase-orders", 7],
@@ -66,12 +67,12 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     expect(labels("ar-aging")).toEqual(["Saldo & Umur", "Penagihan & Penerimaan", "Rencana & Denda",
       "Titipan & Saldo Kredit", "Kredit & Plafon", "Kasus"]);
     expect(labels("accounts-payable")).toEqual(["Tagihan", "Kontrabon", "GR/IR (Diterima Belum Ditagih)",   // PK-28
-      "Hutang per Pemasok", "Pemasok Non-produk"]);   // S5 (pelatihan 18 Nov) · G4-C (VB-1)
+      "Hutang per Pemasok", "Pemasok Non-produk", "Tagihan Berulang"]);   // S5 (pelatihan 18 Nov) · G4-C (VB-1) · G6-A
     // PM-T4 — + Titipan Sales (setoran titipan tunai sales).
     expect(labels("cash-bank")).toEqual(["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales",
       "Pindah Dana"]);   // Kas & Bank 1 (Tugas 6)
     expect(labels("closing")).toEqual(["Daftar Periksa & Tutup", "Buka Periode", "Posting Gagal"]);
-    expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun", "Akun per Rekening"]);   // G4-B T5 (B12)
+    expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun", "Akun per Rekening", "Jurnal Berulang"]);   // G4-B T5 · G6-A
     expect(labels("fin-reports")).toEqual(["Laba-Rugi, Neraca & Arus Kas", "Profitabilitas", "Proyeksi Kas", "Anggaran", "Konsolidasi"]);
     expect(labels("tax-hub")).toEqual(["Faktur Keluaran", "Faktur Masukan", "PPN & PPh"]);
     // PK-22 (Setoran Kewajiban) · PY-T1 (Komponen & Masukan; tab Slip Gaji dihapus — panel "Cari slip" di Proses Gaji).

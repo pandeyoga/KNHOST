@@ -1,6 +1,7 @@
 /**
- * ClosingParts — bagian layar Tutup Buku (`ClosingView`): `Labeled`, `MiniStat`, dan (MN-T2) `ClosingSections` = dua
- * SEKSI LIPAT di bawah pratinjau: "Persediaan vs buku besar" (`InventoryReconTab`) dan "Akun sementara"
+ * ClosingParts — bagian layar Tutup Buku (`ClosingView`): `Labeled`, `MiniStat`, dan (MN-T2) `ClosingSections` = SEKSI
+ * LIPAT di bawah pratinjau: "Persediaan vs buku besar" (`InventoryReconTab`), (G6-A) "WIP makloon & GR/IR"
+ * (`MakloonWipReconPanel`), dan "Akun sementara"
  * (`SuspensePanel`) — dulu tab ke-4 & ke-5 layar Jurnal & Buku Besar.
  * Isi seksi dimuat hanya saat dibuka. Dibuka oleh tombol "Buka" daftar periksa (`stok_cocok` / `suspense_nol`,
  * `link = {view: "closing", preset: {seksi}}`) atau preset navigasi `{ seksi }` (termasuk preset lama Jurnal
@@ -11,16 +12,20 @@
  *   <ClosingSections ctl={seksi} entityId={entityId} entities={entities} onError={setError} onNotice={setNotice} />
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Boxes, ChevronDown, ChevronRight } from "lucide-react";
+import { ArrowLeftRight, Boxes, ChevronDown, ChevronRight, Factory } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import useViewPreset from "../../hooks/useViewPreset";
 import InventoryReconTab from "./InventoryReconTab";
+import MakloonWipReconPanel from "./MakloonWipReconPanel";
 import SuspensePanel from "./SuspensePanel";
 
 /** Kunci seksi = `preset.seksi` daftar periksa. */
 export const CLOSING_SECTIONS = [
   { key: "persediaan", label: "Persediaan vs buku besar", icon: Boxes,
     hint: "Nilai stok (buku pembantu) dibanding saldo akun persediaan per PT." },
+  // G6-A (MK-1) — rekonsiliasi WIP makloon 1-1350 & GR/IR 2-1150 (butir `wip_makloon_cocok`).
+  { key: "wip-makloon", label: "WIP makloon & GR/IR", icon: Factory,
+    hint: "Barang di mitra makloon dan barang/jasa diterima belum ditagih dibanding saldo akunnya (keadaan hari ini)." },
   { key: "akun-sementara", label: "Akun sementara", icon: ArrowLeftRight,
     hint: "Saldo akun penampung (Suspense 1-9999) harus nol sebelum tutup buku; reklasifikasi di sini." },
 ];
@@ -71,6 +76,8 @@ export default function ClosingSections({ ctl, entityId, entities = [], onError,
                 {sx.key === "persediaan" ? (
                   <InventoryReconTab refreshKey={ctl.refreshKey} onError={onError} onNotice={onNotice}
                     onChanged={ctl.bump} selectedEntity={entityId} entities={entities} />
+                ) : sx.key === "wip-makloon" ? (
+                  <MakloonWipReconPanel selectedEntity={entityId} refreshKey={ctl.refreshKey} />
                 ) : (
                   <SuspensePanel refreshKey={ctl.refreshKey} accounts={ctl.accounts} entities={entities}
                     selectedEntity={entityId} onNotice={onNotice} onChanged={ctl.bump} />

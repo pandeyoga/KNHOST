@@ -5396,6 +5396,17 @@
    "warehouse",
    "wms"
   ],
+  "recurring-bills": [
+   "expense_bill",
+   "vendor_biaya"
+  ],
+  "recurring-journals": [
+   "accounting",
+   "budget",
+   "fixed_asset",
+   "gl_mapping",
+   "period"
+  ],
   "reimburse-payables": [
    "cash_advance",
    "cash_settlement"

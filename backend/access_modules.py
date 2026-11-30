@@ -167,6 +167,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "nav": ["keuangan", "akuntansi", "ledger", "general-ledger", "chart-of-accounts", "gl-account-mappings", "fin-reports",
              "financial-statements", "profitability", "cashflow-forecast", "budget",
              "consolidation", "closing", "period-unlock", "posting-failures", "kas-aset", "fixed-assets",
+             "recurring-journals",   # G6-A (VB-3) — tab Buku Besar › Jurnal Berulang (`accounting.view`)
              # Kas & Bank 1 (Tugas 6) — alat pindah saldo kas ke akun per rekening (tab tersembunyi Kas & Bank ›
              # Akun per rekening, dibuka dari Rekening & Saldo; `accounting.manage`, lihat VIEW_ACTION_REQUIREMENTS).
              "kas-per-rekening",
@@ -486,8 +487,9 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
                     "nonaktifkan, dan ubah jenis pemasok produk ↔ non-produk. Tagihan biaya tanpa PO per PT (Hutang "
                     "Biaya): buat, ubah, lampiran, ajukan."),
     # G4-C (VB-2) — tab Hutang › Tagihan memuat tagihan biaya (pemegang `expense_bill.*` saja melihatnya di sana).
+    # G6-A (VB-3) — + tab Hutang › Tagihan Berulang (templat tagihan biaya berulang, `expense_bill.view`).
     "resources": ["vendor_biaya", "expense_bill"], "nav": ["keuangan", "accounts-payable", "expense-vendors",
-                                                           "vendor-bills"]})
+                                                           "vendor-bills", "recurring-bills"]})
 
 MODULE_BY_ID = {m["id"]: m for m in MODULE_CATALOG}
 #: PR-T5 — id modul lama → id modul penggantinya. `apply_levels`/`nav_for_levels` menerima id lama (permintaan, uji, dan

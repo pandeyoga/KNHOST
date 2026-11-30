@@ -35,7 +35,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, OperationsView, QcHub
   GradeMasterView, EntitiesAccessView, WarehouseMasterView, SettingsHub, SuppliersView, MakloonsView,
   ProcessRecipesView, MakloonOrdersView, MakloonClaimsView, ContractsView, InternalPricesView,
   AmendmentReasonsPanel, IncentiveSetupView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
-  CashManagementView, PurchaseReturns, VendorBillsView, GrIrView, APBySupplierView, ExpenseVendorsView, ContraBonsView, IntercoView, InternalRequestsView,
+  CashManagementView, PurchaseReturns, VendorBillsView, GrIrView, APBySupplierView, ExpenseVendorsView, RecurringTemplatesView, ContraBonsView, IntercoView, InternalRequestsView,
   KeepPendingPanel, RepairOrdersView, DesignRequestsView, LogisticsView, LandedCostView, InputTaxView, RFQView,
   PurchaseRequisitions, ReorderSuggestions, EmployeesView, OrgUnitsView, EmployeeSelfService, AttendanceView,
   AttendanceSetupView, LiveTrackingView, VisitsView, PayrollRunsView, PayrollRemittancesView, PayComponentsView, HolidaysView, LeaveView, OvertimeView,
@@ -423,6 +423,8 @@ export default function AppViewRouter(props) {
       {/* S5 (pelatihan 18 Nov) — Keuangan › Hutang › Hutang per Pemasok (pasangan Piutang › Saldo & Umur). */}
       {activeView === "ap-by-supplier" && <APBySupplierView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "expense-vendors" && <ExpenseVendorsView currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "recurring-bills" && <RecurringTemplatesView kind="tagihan" currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "recurring-journals" && <RecurringTemplatesView kind="jurnal" currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "contra-bons" && <ContraBonsView currentUser={user} selectedEntity={selectedEntity} entities={entities} {...focusDocProps} onOpenDocument={openDocument} />}
       {activeView === "interco-transactions" && <IntercoView currentUser={user} selectedEntity={selectedEntity} entities={entities} {...focusDocProps} />}
       {activeView === "interco-returns" && <IntercoView key="interco-returns" currentUser={user} selectedEntity={selectedEntity} entities={entities} only={["returns", "return-inbox"]} {...focusDocProps} />}

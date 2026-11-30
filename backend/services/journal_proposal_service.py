@@ -51,8 +51,9 @@ async def ambil(pid: str) -> Optional[Dict[str, Any]]:
 
 async def daftar(scope: Dict[str, Any], status: str = "", page: int = 1, page_size: int = 20) -> Dict[str, Any]:
     q: Dict[str, Any] = dict(scope or {})
-    if status:
-        q["status"] = status
+    if status:   # G6-A — "pending,draft" = beberapa status (panel Menunggu persetujuan memuat draf berulang)
+        st = [x.strip() for x in status.split(",") if x.strip()]
+        q["status"] = st[0] if len(st) == 1 else {"$in": st}
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), 100))
     total = await db[COLL].count_documents(q)
