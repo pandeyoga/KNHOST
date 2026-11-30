@@ -358,7 +358,8 @@ _DOKUMEN_HUTANG = {"vendor_bill": "vendor_bills", "contra_bon": "contra_bons"}
 async def akun_hutang_rujukan(ref_type: str, ref_id: str) -> str:
     """Akun hutang dokumen `ref_type`/`ref_id` (tagihan atau kontrabon) dari potret `ap_ledger`-nya (`akun_hutang_dokumen`).
     Dokumen tak dikenal/tak ada → akun hutang usaha (perilaku sebelum G4-C). G4-C R1 — menolak rujukan tanpa dokumen
-    MENYUSUL: pemanggil yang ada (mis. uji KB-4 potongan kontrabon) memakai rujukan sintetis; butuh cek data dulu."""
+    MENYUSUL: pemanggil yang ada (mis. uji KB-4 potongan kontrabon) memakai rujukan sintetis; butuh cek data dulu —
+    hitungan per PT: `scripts/cek_data_2026_11_30_g4c_rujukan_hutang_yatim.py` (mode lapor, G4-C R2)."""
     coll = _DOKUMEN_HUTANG.get(ref_type or "")
     doc = await db[coll].find_one({"id": ref_id}, {"_id": 0, "ap_ledger": 1}) if coll and ref_id else None
     return akun_hutang_dokumen(doc)
