@@ -1754,6 +1754,23 @@ Laporan derived: Neraca Saldo (GET /api/gl/trial-balance) & Buku Besar per-akun
 ⚠️ JANGAN BUAT: journals, general_ledger, gl, jurnal, ledger (sebagai koleksi).
 ```
 
+### subledger_checks — Cek harian buku pembantu  [G6-D — kartu pihak Bagian 4, E8]
+```
+Collection:  subledger_checks           Id: slc:<entity_id>:<YYYY-MM-DD> (satu per PT per hari, upsert)
+Router:      routers/subledger_check.py (GET /api/finance/subledger-check · accounting.view;
+             POST /api/finance/subledger-check/run · accounting.manage, PT aktif)
+Service:     services/subledger_check_service.py (periksa, terakhir, job_cek_buku_pembantu 00.40 WIB, butir_tutup_buku)
+Component:   features/finance/SubledgerCheckPanel.jsx (panel di Posting Gagal)
+Key Fields:
+  entity_id, tanggal (WIB), status hijau|kuning|merah, toleransi (Rp, `gl.cek_buku_pembantu_toleransi`), dibuat_pada
+  buku[]  {buku: piutang|piutang_denda|titipan|saldo_kredit|hutang_usaha|hutang_biaya|uang_muka_pemasok|
+           uang_muka_vendor_biaya, label, akun[], saldo_akun, saldo_pembantu, selisih, terjelaskan[{sebab, nilai}],
+           tak_terjelaskan, tanpa_pihak {jumlah, nilai, contoh[]}, per_pihak[≤20 {party_id, nama, buku_besar, pembantu,
+           selisih}], status hijau|kuning|merah|lewat, catatan}
+Turunan (dihitung ulang tiap job/Periksa sekarang; bukan sumber angka). Invarian: INV-SUB-01…03 (WARN,
+`scripts/verify_data_integrity.py`). Pemberitahuan `subledger_mismatch` (pemegang accounting.view, tanpa angka rupiah).
+```
+
 ### Penanda jurnal dokumen (`gl_status` dan kerabatnya) + registri Posting Gagal  [PK-18]
 
 Status jurnal ditulis dari **hasil** posting oleh satu pintu tahan-gagal `gl_service.post_durable(...)` (kas:

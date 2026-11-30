@@ -49,6 +49,7 @@ from services import wa_alert_service as wa
 from services import analytics_facts as _facts           # Tanya KN F1 — fakta penjualan
 from services import incentive_facts as _incentive_facts  # KM-T1 — fakta insentif (omzet terkirim & pencairan)
 from services import customer_balance_service as _cbal    # CR-T2 — saldo piutang tersimpan per pelanggan per PT
+from services import subledger_check_service as _slc      # G6-D — cek harian buku pembantu (E8)
 from services import ai_schedules as _aisched            # Tanya KN F4 — laporan terjadwal
 from services import analytics_snapshots as _snaps       # Tanya KN F5 — snapshot stok & piutang
 from services import ai_chat_service as _aichat          # Tanya KN §7.3 — prewarm cache prompt
@@ -353,6 +354,13 @@ JOBS: List[Dict[str, Any]] = [
      "kind": "interval", "interval_minutes": 5, "fn": _incentive_facts.job_incentive_fact_sync,
      "link": "notifications"},
     # CR-T2 — pergantian hari mengubah lewat tempo tanpa dokumen baru: saldo yang dihitung untuk tanggal lain dihitung ulang
+    # G6-D (kartu pihak Bagian 4, E8) — sesudah saldo piutang tersimpan (00.10) dihitung ulang.
+    {"id": "cek_buku_pembantu", "label": "Cek Buku Pembantu (Buku Besar vs Rincian per Pihak)",
+     "description": "Tiap PT: saldo akun piutang, piutang denda, titipan pelanggan, saldo kredit, hutang usaha, hutang "
+                    "biaya, uang muka pemasok, dan uang muka vendor biaya dibanding jumlah rinciannya per pelanggan / "
+                    "pemasok. Hasil disimpan per PT per hari (panel di Posting Gagal); bila kuning atau merah, pemegang "
+                    "izin lihat akuntansi diberi tahu. Tidak mengubah jurnal. Setelan: gl.cek_buku_pembantu_toleransi.",
+     "kind": "daily", "hour": 0, "minute": 40, "fn": _slc.job_cek_buku_pembantu, "link": "posting-failures"},
     {"id": "customer_balance_overdue", "label": "Saldo Piutang Pelanggan (lewat tempo harian)",
      "description": "Menghitung ulang saldo piutang tersimpan per pelanggan per PT yang dihitung untuk tanggal lain atau "
                     "ditandai basi, supaya angka lewat jatuh tempo di kartu kredit dan daftar tagih mengikuti hari ini.",
@@ -456,6 +464,7 @@ JOB_THRESHOLDS: Dict[str, tuple] = {
     "turn_scan": ("notif.turn_stale_days",),
     "printer_stuck_watch": ("notif.printer_stuck_minutes",),
     "inventory_drift_watch": ("inventory.drift_alert_rupiah", "inventory.drift_critical_multiplier"),
+    "cek_buku_pembantu": ("gl.cek_buku_pembantu_toleransi",),   # G6-D
     "approval_backlog_reminder": ("approval.reminder_min_days", "approval.reminder_max_listed"),
     "saga_lock_watch": ("saga.stuck_lock_minutes",),
     "rnd_sla_escalation": ("rnd.sla_escalate_admin_days",),

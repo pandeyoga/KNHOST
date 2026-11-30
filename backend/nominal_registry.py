@@ -338,6 +338,9 @@ KUNCI_SETOR_PAJAK = frozenset({"nominal", "kewajiban", "disetor", "disetor_akun"
 #: jenis kas → saldo kas & bank (kelompok `rencana`; terdaftar sejak lahir).
 KUNCI_KAS_LAMA = frozenset({"bersih"})
 #: G5-B — isian uang dokumen uang muka pemasok & pemakaiannya (selain pola umum `amount`/`sisa`/`nilai`).
+#: G6-D T7 — isian uang cek harian buku pembantu (`/api/finance/subledger-check`).
+KUNCI_CEK_PEMBANTU = frozenset({"saldo_akun", "saldo_pembantu", "selisih", "tak_terjelaskan", "nilai", "buku_besar",
+                                "pembantu", "toleransi"})
 KUNCI_UANG_MUKA = frozenset({"amount", "sisa", "dipakai", "dipotong", "dikembalikan", "hangus", "tersedia", "usulan",
                              "nominal", "total", "ruang"})
 #: S-10/PR-T2 — kunci biaya/HPP global yang DIBUANG `core_utils.strip_cost_fields` tanpa izin lihat HPP (kelompok harga
@@ -442,6 +445,9 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "bukti_kas": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C (BK-1)
     # G5-B (E7 + VB-4) — uang muka pemasok (dokumen UMP, sisa, pemakaian, uang muka tersedia saat bayar tagihan).
     "uang_muka_pemasok": {"kelompok": ("hutang",), "kunci": KUNCI_UANG_MUKA, "pola": True, "teks": True},
+    # G6-D T7 (E8) — cek harian buku pembantu: saldo akun, buku pembantu, selisih per buku & per pihak (`laporan_keuangan`,
+    # `rencana`: terdaftar sejak lahir, disamarkan sesudah izinnya lahir di G9-A).
+    "cek_buku_pembantu": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_CEK_PEMBANTU, "pola": True, "teks": True},
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -514,6 +520,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/kas-kecil/(pengeluaran|reimbursement)(/|$)", "kas_kecil_dokumen"),   # G5-C (KK-1) — kas kecil
     (r"^/api/bukti-kas(/|$)", "bukti_kas"),   # G5-C (BK-1) — Bukti Kas Keluar/Masuk
     (r"^/api/supplier-prepayments(?!/meta$)(/|$)", "uang_muka_pemasok"),   # G5-B (E7 + VB-4) — uang muka pemasok
+    (r"^/api/finance/subledger-check(/|$)", "cek_buku_pembantu"),   # G6-D T7 (E8) — cek harian buku pembantu
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.

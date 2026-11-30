@@ -253,8 +253,9 @@ G5C_KUNCI = 8
 # `.batas_nominal` (T2), dan `finance.potong_uang_muka_pemasok` (T5); semua berizin `settings.manage`.
 G5B_KUNCI_KONTROL = 2
 G5B_KUNCI = 1
-# G6-D (kartu pihak Bagian 4, E8) — `gl.pihak_wajib_akun_kontrol` (T3), berizin `settings.manage`: U02 dan U04.
-G6D_KUNCI = 1
+# G6-D (kartu pihak Bagian 4, E8) — `gl.pihak_wajib_akun_kontrol` (T3) dan `gl.cek_buku_pembantu_toleransi` (T7),
+# berizin `settings.manage`: U02 dan U04.
+G6D_KUNCI = 2
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):

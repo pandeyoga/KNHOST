@@ -429,6 +429,8 @@ from routers import expense_bills as _expense_bills  # noqa: E402 — G4-C (VB-2
 app.include_router(_expense_bills.router)
 from routers import supplier_prepayments as _supplier_prepayments  # noqa: E402 — G5-B uang muka pemasok (E7+VB-4)
 app.include_router(_supplier_prepayments.router)
+from routers import subledger_check as _subledger_check  # noqa: E402 — G6-D cek harian buku pembantu (E8)
+app.include_router(_subledger_check.router)
 
 
 @app.get("/api/")
