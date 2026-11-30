@@ -49,7 +49,8 @@ async def test_G4C_R1_T5_tanpa_ppn_tetap_memotret_aturan(klien, kepala_admin, db
     assert r.status_code == 200, r.text
     b = await db.vendor_bills.find_one({"id": r.json()["id"]}, {"_id": 0})
     assert (b["dpp"], b["ppn_amount"], b["grand_total"], b["ppn_rate"]) == (700000, 0, 700000, 0.0)
-    assert b["tax_snapshot"]["ppn_rate"] == 12.0
+    # R2 (C3-P4) — potret dinormalkan seperti tagihan ber-PO non_ppn (tarif 0, bukan PKP)
+    assert (b["tax_snapshot"]["ppn_rate"], b["tax_snapshot"]["is_pkp"], b["is_pkp"]) == (0.0, False, False)
 
 
 async def test_G4C_R1_T5_meta_tarif_efektif_untuk_layar(klien, kepala_admin, vid):

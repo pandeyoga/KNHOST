@@ -119,11 +119,13 @@ async def _pajak(entity_id: str, bill_date: str, tax_mode: str, ppn_amount: Any,
     if tax_mode not in TAX_MODES:
         raise HTTPException(status_code=400, detail="Jenis pajak tagihan harus tanpa PPN atau dengan PPN.")
     aturan = tcs.potret(await tcs.tax_settings(entity_id, saat_tanggal(bill_date)))
+    aturan["ppn_mode"] = "excluded"   # R2 (C3-P4) — potret = mode yang DIPAKAI (tagihan biaya: harga belum termasuk PPN)
     harga = round(harga_sen / 100, 2)
     pajak = {"tax_snapshot": aturan, "ppn_mode": "excluded"}
     if tax_mode == "non_ppn":
-        return {**pajak, "dpp": harga, "ppn_rate": 0.0, "dpp_nilai_lain": False, "is_pkp": bool(aturan.get("is_pkp")),
-                "ppn_amount": 0.0}
+        # R2 (C3-P4) — sama dengan `compute_order_pricing` non_ppn: tanpa Faktur Pajak Masukan, potret bukan PKP.
+        aturan.update({"ppn_rate": 0.0, "is_pkp": False})
+        return {**pajak, "dpp": harga, "ppn_rate": 0.0, "dpp_nilai_lain": False, "is_pkp": False, "ppn_amount": 0.0}
     tarif = float(aturan.get("ppn_rate") or 0)
     if tarif <= 0 or not aturan.get("is_pkp", True):
         raise HTTPException(status_code=400, detail=(f"Tarif PPN PT ini pada {bill_date} adalah 0 (PT bukan PKP): PPN "
