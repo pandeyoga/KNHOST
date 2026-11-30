@@ -846,8 +846,10 @@ _BIDANG_KUNCI_LAMA = {"mitra": ("makloon_id", "makloon_name"), "artikel": ("arti
 
 def agregat_posisi(rows: List[Dict[str, Any]], kunci: str = "mitra") -> List[Dict[str, Any]]:
     """Kelompokkan baris posisi (`_baris` / `langkah_di_mitra`) per `kunci` ∈ pt | mitra | artikel | tahap | spk | semua.
-    Keluaran per kelompok: `{kunci_id, kunci_nama, baris, spk, sisa: [{unit, qty}], sisa_roll, lewat, nilai_di_mitra}`
-    (+ bidang kunci lama untuk mitra/artikel/pt). Urut: nilai terbesar, lalu nama. Fungsi murni (tanpa I/O).
+    Keluaran per kelompok: `{kunci_id, kunci_nama, baris, spk, sisa: [{unit, qty}], sisa_roll, lewat, umur_tertua,
+    nilai_di_mitra}` (+ bidang kunci lama untuk mitra/artikel/pt). `umur_tertua` = hari terlama sejak kirim di kelompok
+    (`None` bila tidak ada tanggal kirim) — ringkas kartu mitra "Barang kita di mitra ini" (tinjauan akhir G4 R-1). Urut:
+    nilai terbesar, lalu nama. Fungsi murni (tanpa I/O).
 
     `nilai_di_mitra` = Σ nilai roll `subcon` yang TERIKAT langkah berjalan (`steps.status = issued` pada SPK berstatus
     `STATUS_SPK_DI_MITRA`; bahan + jasa yang melekat) — nilai selalu dihitung, pemanggil menyamarkannya tanpa
@@ -862,13 +864,15 @@ def agregat_posisi(rows: List[Dict[str, Any]], kunci: str = "mitra") -> List[Dic
     for r in rows:
         k = kid(r)
         m = per.setdefault(k, {"kunci_id": k, "kunci_nama": knama(r), "baris": 0, "spk": set(), "sisa": {},
-                               "sisa_roll": 0, "lewat": 0, "nilai_di_mitra": 0.0})
+                               "sisa_roll": 0, "lewat": 0, "umur_tertua": None, "nilai_di_mitra": 0.0})
         m["baris"] += 1
         m["spk"].add(r.get("mko_id"))
         unit = r.get("input_unit") or ""
         m["sisa"][unit] = round(m["sisa"].get(unit, 0.0) + float(r.get("sisa_qty") or 0), 3)
         m["sisa_roll"] += int(r.get("sisa_roll") or 0)
         m["lewat"] += 1 if r.get("status_tenggat") == "lewat" else 0
+        if r.get("umur_hari") is not None:
+            m["umur_tertua"] = max(int(r["umur_hari"]), m["umur_tertua"] if m["umur_tertua"] is not None else 0)
         m["nilai_di_mitra"] = round(m["nilai_di_mitra"] + float(r.get("nilai_di_mitra") or 0), 2)
     keluar: List[Dict[str, Any]] = []
     for m in per.values():
