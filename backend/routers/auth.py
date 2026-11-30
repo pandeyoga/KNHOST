@@ -40,13 +40,16 @@ async def _my_permissions(user: Dict[str, Any]) -> Dict[str, Any]:
     layar bertanya `can(perms, "interco", "create")` — jawaban yang SAMA dengan
     penjaga di server, karena sumbernya satu.
     """
+    from nominal_registry import izin_efektif
     matrix = await permission_matrix()
     role = user.get("role") or ""
     return {
         "role": role,
         "role_label": role_label(role),
         "role_label_long": role_label(role, long=True),
-        "permissions": matrix.get(role, {}) or {},
+        # G3-C (M41 b) — izin EFEKTIF: pasangan biaya tanpa kelompok nominal syaratnya dibuang, supaya menu & tombol
+        # layar sama dengan jawaban server (`dependencies.has_permission`).
+        "permissions": izin_efektif(matrix.get(role, {}) or {}),
     }
 
 

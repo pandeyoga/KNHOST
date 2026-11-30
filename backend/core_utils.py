@@ -418,9 +418,12 @@ COST_SAFE_ROLES = {r for r, p in DEFAULT_PERMISSIONS.items() if "view" in (p.get
 
 
 def refresh_cost_safe_roles(matrix: Dict[str, Dict[str, Any]]) -> None:
+    """G3-C (M41 b) — + syarat `nominal.harga_pokok` (izin lihat HPP tetap terpisah, ditambah syarat kelompok)."""
+    from nominal_registry import prasyarat_terpenuhi
     COST_SAFE_ROLES.clear()
     COST_SAFE_ROLES.update(r for r, p in (matrix or {}).items()
-                           if {"view", "*"} & set((p or {}).get("costing") or []))
+                           if {"view", "*"} & set((p or {}).get("costing") or [])
+                           and prasyarat_terpenuhi(p or {}, "costing", "view"))
 
 
 def strip_cost_fields(data: Any, role: Optional[str]) -> Any:
