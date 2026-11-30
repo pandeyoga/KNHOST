@@ -56,6 +56,13 @@ async def list_expense_vendors(request: Request, status: str = None) -> Any:
     return await db.suppliers.find(query, {"_id": 0}).sort("name", 1).to_list(1000)
 
 
+@router.get("/expense-vendors/meta")
+async def expense_vendor_meta(request: Request) -> Dict[str, Any]:
+    """Pilihan form vendor non-produk: akun beban (templat grup) untuk "akun beban bawaan"."""
+    await require_permission(request, "vendor_biaya", "view")
+    return {"akun_beban": await evs.pilihan_akun_beban()}
+
+
 @router.post("/expense-vendors")
 async def create_expense_vendor(payload: ExpenseVendorIn, request: Request) -> Dict[str, Any]:
     """Tambah vendor non-produk. PT selalu "semua PT" (`entity_id="all"`), tidak dari isi permintaan."""

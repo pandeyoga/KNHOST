@@ -126,6 +126,7 @@ export const PurchaseReturns = lazy(() => import("./features/purchasing/Purchase
 export const VendorBillsView = lazy(() => import("./features/purchasing/VendorBillsView"));
 export const GrIrView = lazy(() => import("./features/purchasing/GrIrView"));   // PK-28
 export const APBySupplierView = lazy(() => import("./features/finance/ap/APBySupplierView"));   // S5 — Hutang per Pemasok
+export const ExpenseVendorsView = lazy(() => import("./features/finance/ap/ExpenseVendorsView"));   // G4-C — Vendor Non-produk
 // FASE G-7 — Kontrabon (siklus tukar faktur supplier): gabung banyak faktur jadi satu
 // tanda terima + satu pembayaran, plus "GR belum ditagih" & jadwal tukar faktur.
 export const ContraBonsView = lazy(() => import("./features/purchasing/contrabon/ContraBonsView"));

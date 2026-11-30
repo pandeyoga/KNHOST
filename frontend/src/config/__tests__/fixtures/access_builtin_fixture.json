@@ -692,6 +692,12 @@
     "update",
     "delete"
    ],
+   "vendor_biaya": [
+    "view",
+    "create",
+    "update",
+    "delete"
+   ],
    "vendor_bill": [
     "view",
     "create",
@@ -1346,6 +1352,12 @@
     "update",
     "delete"
    ],
+   "vendor_biaya": [
+    "view",
+    "create",
+    "update",
+    "delete"
+   ],
    "vendor_bill": [
     "view",
     "approve",
@@ -1942,6 +1954,12 @@
     "view"
    ],
    "vehicle_log": [
+    "view",
+    "create",
+    "update",
+    "delete"
+   ],
+   "vendor_biaya": [
     "view",
     "create",
     "update",
@@ -4115,6 +4133,7 @@
    "contra_bon",
    "input_tax",
    "landed_cost",
+   "vendor_biaya",
    "vendor_bill"
   ],
   "admin": [
@@ -4465,6 +4484,9 @@
    "cash_advance",
    "cash_settlement"
   ],
+  "expense-vendors": [
+   "vendor_biaya"
+  ],
   "export-center": [
    "data_export"
   ],
@@ -4769,6 +4791,7 @@
    "sales_return",
    "tax_invoice",
    "tax_remittance",
+   "vendor_biaya",
    "vendor_bill"
   ],
   "landed-cost": [

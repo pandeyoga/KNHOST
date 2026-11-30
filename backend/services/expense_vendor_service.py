@@ -41,6 +41,17 @@ async def akun_beban(code: str, entity_id: Optional[str] = None) -> str:
     return code
 
 
+async def pilihan_akun_beban(entity_id: Optional[str] = None) -> List[Dict[str, str]]:
+    """Akun beban aktif & boleh diposting (templat grup, atau bagan efektif PT) untuk pemilih akun layar biaya — tanpa
+    izin buku besar (kode & nama saja, tanpa saldo)."""
+    from services import gl_service as gl
+    await gl.seed_default_coa()
+    rows = await gl.list_accounts(active_only=True, entity_id=entity_id or None)
+    return sorted(({"code": a["code"], "name": a.get("name", "")} for a in rows
+                   if a.get("type") == "expense" and a.get("is_postable") is not False and a.get("code")),
+                  key=lambda a: a["code"])
+
+
 async def _kode_baru() -> str:
     from core_utils import next_doc_number
     return await next_doc_number("suppliers", "code", "SUP-", scheme="shared")
