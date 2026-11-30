@@ -125,14 +125,22 @@ export function ArAgingPanel({ ar, onOpen }) {
   );
 }
 
-export function ApAgingPanel({ ap, onOpen }) {
+/** G2-D (4a) — batang umur hutang: judul dari `aging_labels` server (batas `ap.aging_buckets`); tanpa jawaban server =
+ * judul batas bawaan. Kolom yang tidak dipakai batas PT disembunyikan. */
+export function apAgingData(ap) {
   const a = ap?.aging || {};
-  const data = [
-    { name: "0-30", value: a.d0_30 || 0, color: FC.teal },
-    { name: "31-60", value: a.d31_60 || 0, color: FC.amber },
-    { name: "61-90", value: a.d61_90 || 0, color: "#E67E22" },
-    { name: ">90", value: a.d90_plus || 0, color: FC.expense },
-  ];
+  const lbl = Object.fromEntries((ap?.aging_labels || []).map((b) => [b.key, b.label]));
+  const pakai = (k) => !(ap?.aging_labels || []).length || k in lbl;
+  return [
+    { key: "d0_30", name: lbl.d0_30 || "0-30", value: a.d0_30 || 0, color: FC.teal },
+    { key: "d31_60", name: lbl.d31_60 || "31-60", value: a.d31_60 || 0, color: FC.amber },
+    { key: "d61_90", name: lbl.d61_90 || "61-90", value: a.d61_90 || 0, color: "#E67E22" },
+    { key: "d90_plus", name: lbl.d90_plus || ">90", value: a.d90_plus || 0, color: FC.expense },
+  ].filter((d) => pakai(d.key));
+}
+
+export function ApAgingPanel({ ap, onOpen }) {
+  const data = apAgingData(ap);
   return (
     <Panel title="Umur Hutang (AP Aging)" icon={Truck} testId="tower-ap-aging"
       actions={<PanelLink onClick={onOpen} label="Buka Tagihan Pemasok" testId="tower-ap-aging-open" />}>

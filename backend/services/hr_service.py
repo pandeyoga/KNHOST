@@ -3,7 +3,7 @@
 Berisi:
 - `next_employee_code()` — number series EMP-NNNNN (deret atomik `next_doc_number`, KP-T5).
 - `redact_employee_pii()` — sembunyikan field PII (gaji, NPWP, BPJS no, rekening).
-- `get_hr_settings()` / `DEFAULT_HR_SETTINGS` — config statutory (config-driven, dipakai H4).
+- `get_hr_settings()` / `bawaan_hr()` — config statutory; bawaannya dari registry (`hr.*`, G2-D 4b).
 - `org_unit_map()` / `user_map()` / `enrich_employee()` — resolusi nama dept/posisi/akun (hindari N+1).
 - `build_org_tree()` — bentuk hierarki Company(entitas) > department > position.
 
@@ -19,32 +19,34 @@ PII_FIELDS = [
     "bank_name", "bank_acc_no", "bank_acc_name", "base_salary", "allowances",
 ]
 
-# Default config statutory Indonesia (acuan 2026 — config-driven, owner bisa koreksi).
-DEFAULT_HR_SETTINGS: Dict[str, Any] = {
-    "bpjs": {
-        "kes_rate_employee": 1.0, "kes_rate_employer": 4.0, "kes_ceiling": 12000000,
-        "jht_rate_employee": 2.0, "jht_rate_employer": 3.7,
-        "jp_rate_employee": 1.0, "jp_rate_employer": 2.0, "jp_ceiling": 10042300,
-        "jkm_rate_employer": 0.3,
-    },
-    "jkk_classes": [
-        {"class": "I", "rate": 0.24}, {"class": "II", "rate": 0.54},
-        {"class": "III", "rate": 0.89}, {"class": "IV", "rate": 1.27},
-        {"class": "V", "rate": 1.74},
-    ],
-    "ptkp_table": {
-        "TK0": 54000000, "TK1": 58500000, "TK2": 63000000, "TK3": 67500000,
-        "K0": 58500000, "K1": 63000000, "K2": 67500000, "K3": 72000000,
-    },
-    "ter_enabled": True,
-    "overtime": {"multiplier": 1.5, "hours_divisor": 173},
-    "feature_toggles": {
-        "bpjs_kesehatan": True, "bpjs_ketenagakerjaan": True,
-        "pph21": True, "npwp_required": False,
-    },
-    "employment_types": ["tetap", "kontrak", "harian", "borongan"],
-    "payroll_commission_mode": "accrue_then_settle",
-}
+#: G2-D (4b, audit 05-A5-2 / 14-PY-08) — jalur kunci `hr.*` registry yang menjadi bawaan dokumen HR
+#: (`system_settings{scope:"hr"}`, digabung `get_hr_settings` dan disemai `bootstrap.seed_hr_foundation`). Nilai statutori
+#: (BPJS, PTKP, lembur, JKK) HANYA di registry (`config_catalog_ops.py`); dulu literal `DEFAULT_HR_SETTINGS` di sini
+#: menulis ulang angka yang sama (potret uji `tests_mem/data/potret_bawaan_sebelum_G2D.json`). Tarif tidak berubah (H4).
+JALUR_BAWAAN_HR = (
+    "bpjs.kes_rate_employee", "bpjs.kes_rate_employer", "bpjs.kes_ceiling",
+    "bpjs.jht_rate_employee", "bpjs.jht_rate_employer",
+    "bpjs.jp_rate_employee", "bpjs.jp_rate_employer", "bpjs.jp_ceiling",
+    "bpjs.jkm_rate_employer",
+    "jkk_classes", "ptkp_table", "ter_enabled",
+    "overtime.multiplier", "overtime.hours_divisor",
+    "feature_toggles.bpjs_kesehatan", "feature_toggles.bpjs_ketenagakerjaan", "feature_toggles.pph21",
+    "feature_toggles.npwp_required",
+    "employment_types", "payroll_commission_mode",
+)
+
+
+def bawaan_hr() -> Dict[str, Any]:
+    """Dokumen bawaan HR (salinan baru tiap panggilan) — `JALUR_BAWAAN_HR` + bawaan registry `hr.<jalur>`."""
+    from config_registry import bawaan_bersarang
+    return bawaan_bersarang(JALUR_BAWAAN_HR, awalan="hr.")
+
+
+def __getattr__(name: str) -> Any:
+    """Nama lama `DEFAULT_HR_SETTINGS` (dipakai `bootstrap.seed_hr_foundation`) = `bawaan_hr()`."""
+    if name == "DEFAULT_HR_SETTINGS":
+        return bawaan_hr()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 async def next_employee_code(entity_id: str = "") -> str:
@@ -101,7 +103,7 @@ async def get_hr_settings(entity_id: str = "") -> Dict[str, Any]:
 
     Deep-merge mencegah HILANGNYA sub-key statutory: bila dokumen tersimpan hanya
     memuat sebagian `bpjs` (mis. tersisa kes_*), key lain (jht/jp/jkm/ceiling) tetap
-    diisi dari DEFAULT_HR_SETTINGS, bukan ikut lenyap (anti data-loss).
+    diisi dari bawaan registry (`bawaan_hr`), bukan ikut lenyap (anti data-loss).
 
     FASE E-4 (E4.5) — `entity_id` menambahkan lapisan **badan usaha** di atas nilai
     global. Ini kebutuhan nyata: satu badan usaha bisa PKP dengan karyawan tetap
@@ -111,7 +113,7 @@ async def get_hr_settings(entity_id: str = "") -> Dict[str, Any]:
     rec = await db.system_settings.find_one({"scope": "hr"}, {"_id": 0})
     stored = {k: v for k, v in (rec or {}).items()
               if k not in ("scope", "id", "created_at", "updated_at")}
-    merged = deep_merge(DEFAULT_HR_SETTINGS, stored)
+    merged = deep_merge(bawaan_hr(), stored)
     if entity_id and entity_id != "all":
         from services.config_resolver import entity_overlay
         ovr = await entity_overlay("hr", entity_id) or {}

@@ -19,7 +19,7 @@ from services import gl_service
 from services.vendor_bill_service import (
     evaluate_match, bill_financials, next_bill_number, sync_po_billing,
     already_billed_map, build_billing_context, ACTIVE_BILL_STATUSES, ensure_line_ids, po_line_id,
-    returned_unbilled_map, grir_fields, AP_AGING_KEYS, AP_AGING_LABELS, ap_aging_bucket,
+    returned_unbilled_map, grir_fields, AP_AGING_KEYS, ap_aging_bucket,
 )
 from request_context import active_entity_or
 
@@ -85,10 +85,14 @@ async def vendor_bill_payables(request: Request, entity_id: str = None) -> Dict[
     `not_due` (belum jatuh tempo), `1-30`, `31-60`, `61-90`, `>90`. `reconciliation` mencocokkan sisa tagihan + biaya
     masuk belum dibayar − nota debit belum dipotong dengan saldo akun hutang."""
     await require_permission(request, "vendor_bill", "view")
-    from services.vendor_bill_service import open_payables
+    from services import report_basis as rb
+    from services.vendor_bill_service import ap_aging_labels, batas_umur_hutang, open_payables
     ctx = await entity_ctx(request)
     q: Dict[str, Any] = {"status": {"$in": sorted(PAYABLE_BILL_STATUSES)}, "payment_status": {"$ne": "paid"}}
     q = resolve_list_scope("vendor_bills", q, ctx, entity_id)
+    # G2-D (4a) — batas kolom umur `ap.aging_buckets` PT yang dilihat (beberapa/semua PT = nilai grup).
+    batas = await batas_umur_hutang(rb.pt_tunggal(q))
+    judul = {x["key"]: x["label"] for x in ap_aging_labels(batas)}
     by_supplier: Dict[str, Dict[str, Any]] = {}
     aging_sen = {k: 0 for k in AP_AGING_KEYS}
     total_sen = 0
@@ -98,7 +102,7 @@ async def vendor_bill_payables(request: Request, entity_id: str = None) -> Dict[
         b, fin, due, basis, days = item["bill"], item["fin"], item["due"], item["basis"], item["days"]
         out = fin["outstanding"]
         total_sen += to_cents(out)
-        bucket = ap_aging_bucket(days)
+        bucket = ap_aging_bucket(days, batas)
         aging_sen[bucket] += to_cents(out)
         sid = b.get("supplier_id") or b.get("supplier_name") or "—"
         sup = by_supplier.setdefault(sid, {
@@ -114,7 +118,7 @@ async def vendor_bill_payables(request: Request, entity_id: str = None) -> Dict[
             "grand_total": fin["grand_total"], "amount_paid": fin["amount_paid"],
             "outstanding": out, "payment_status": fin["payment_status"],
             "days_past_due": days, "days_outstanding": days, "aging_bucket": bucket,
-            "aging_label": AP_AGING_LABELS[bucket],
+            "aging_label": judul[bucket],
             "due_date": due or "", "due_basis": basis, "match_status": b.get("match_status", ""),
         })
     rows.sort(key=lambda r: (-r["days_past_due"], -r["outstanding"]))
@@ -122,7 +126,7 @@ async def vendor_bill_payables(request: Request, entity_id: str = None) -> Dict[
     return {
         "total_outstanding": from_cents(total_sen),
         "aging": {k: from_cents(v) for k, v in aging_sen.items()},
-        "aging_labels": [{"key": k, "label": AP_AGING_LABELS[k]} for k in AP_AGING_KEYS],
+        "aging_labels": ap_aging_labels(batas), "aging_batas": batas,
         "by_supplier": sorted(by_supplier.values(), key=lambda s: -s["outstanding"]),
         "bills": rows,
         "reconciliation": await _ap_reconciliation(ent_ids, total_sen),

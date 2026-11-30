@@ -60,7 +60,8 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
 # G2-C1 (O0-1) — kunci ke-76 `kontrol.satu_pemegang_boleh_sendiri` (satu-satunya pemegang izin boleh memutus sendiri).
 N_AKSI = 46   # Kas & Bank 4 — aksi ke-46 `pindah_uang_muka_pemasok`
 # G2-C1 (M7 c) — `selisih_kas` bernominal → kunci ke-77 `kontrol.selisih_kas.batas_nominal` (toleransi Rp 5.000).
-N_KUNCI = 77   # G2-C1 — `kontrol.satu_pemegang_boleh_sendiri` + `kontrol.selisih_kas.batas_nominal`
+N_KUNCI = 78   # G2-C1 — `kontrol.satu_pemegang_boleh_sendiri` + `kontrol.selisih_kas.batas_nominal`; G2-D —
+#                `kontrol.kas_keluar_manual.batas_harian` (batas total kas keluar manual per hari, bawaan 0 = mati)
 BATAS_KHUSUS = {"pengurang_piutang": (1000000, 1000000000),
                 "kas_keluar_manual": (1000000, 1000000000000),   # Kas & Bank 2 (C6) — batas bawaan Rp 1.000.000
                 "selisih_kas": (5000, 1000000000)}   # G2-C1 (M7 c) — toleransi selisih opname Rp 5.000

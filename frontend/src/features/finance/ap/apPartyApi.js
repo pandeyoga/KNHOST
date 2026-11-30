@@ -24,6 +24,17 @@ export function apBucketColumns(labels) {
   return src.filter((b) => AP_BUCKETS.some((x) => x.key === b.key));
 }
 
+/** G2-D (4a) — judul "Lewat lebih dari N hari" = dua kolom umur terakhir; N = batas kedua `ap.aging_buckets` yang
+ * dikirim server (`aging_batas`; satu batas → batas itu). Tanpa jawaban server → batas bawaan 60. */
+export function lewatLabel(batas) {
+  const b = Array.isArray(batas) ? batas : [];
+  const n = b.length ? b[Math.min(1, b.length - 1)] : 60;
+  return `Lewat lebih dari ${n} hari`;
+}
+
+/** Saringan daftar dengan judul "lewat …" mengikuti batas server. */
+export const saringanUntuk = (batas) => SARINGAN.map((s) => (s.value === "lewat60" ? { ...s, label: lewatLabel(batas) } : s));
+
 /** Saringan daftar (dropdown + kartu angka). */
 export const SARINGAN = [
   { value: "semua", label: "Semua pemasok" },

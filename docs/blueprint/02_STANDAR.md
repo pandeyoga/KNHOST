@@ -58,19 +58,27 @@ Di `backend/config_catalog_<domain>.py` memakai `E(...)` dari `backend/config_re
 | `ref` | Untuk `text` yang merujuk master (KF-T4): `payment_term` · `uom` · `department` — layar menampilkan daftar pilih, server menolak nilai di luar daftar. Teks lain berformat: `value_format` `regex`, `json_map`, `date`, `multiline` |
 | `default` | **Perilaku yang berjalan hari ini.** Untuk aturan baru: yang paling tidak membatasi (`00` §4.1) |
 | `min`, `max`, `unit` | Wajib untuk tipe angka |
-| `scopes` | `("global", "entity")` sebagai bawaan. Lapisan `customer`/`product` hanya bila layar pengaturnya ada (unit KF-T5) |
+| `scopes` | **Wajib ditulis** (G2-D): `("global", "entity")` untuk aturan per PT; `("global",)` bila satu angka untuk grup. Lapisan `customer`/`product` hanya bila layar pengaturnya ada (unit KF-T5); lapisan lokasi menunggu 4e |
 | `label` | Bahasa Indonesia, ≤ 45 karakter, tanpa istilah teknis, berbentuk pernyataan yang jelas arahnya ("Tahan pesanan bila telat lebih dari (hari)"); istilah glosarium `KN_32` §9.3 |
 | `help` | 1–2 kalimat: apa yang diatur, untuk siapa. Sebut arti nilai khusus ("0 = tanpa batas"); kunci angka yang boleh 0 **wajib** menyebut akibat nyata nilai 0 |
 | `impact` | Apa yang berubah bagi pengguna bila nilainya diubah |
 | `example` | Contoh dengan angka |
 | `risk`, `requires_reason` | `high` + `True` untuk yang mengubah uang, pajak, atau wewenang |
 | `consumers` | `berkas.py:fungsi` yang **benar-benar** membaca kunci; fungsi harus ada |
-| `permission` | Izin domain yang boleh mengubah, mis. `("accounting", "configure")`. **Jangan** memakai `roles=` atau mengandalkan `owner_role` (KF-01, KF-02) |
+| `permission` | **Wajib ditulis** (G2-D): izin domain yang boleh mengubah, mis. `("accounting", "configure")`; `("settings", "manage")` pun ditulis, bukan diandalkan sebagai bawaan. **Jangan** memakai `roles=` atau mengandalkan `owner_role` (KF-01, KF-02) |
+| `bertanggal` | **Wajib ditulis** (G2-D): `True` bila nilainya berubah menurut waktu dan dibaca "pada tanggal dokumen" (`resolve(key, ctx, at=…)`, PK-46); `False` bila tidak |
 | `edit_at` | Opsional (KF-T4): `{view, preset, label}` bila kunci diubah di layar lain (kartu tanpa editor, mis. `receiving.mode`, `kontrol.*`) |
 
 Penjaga `scripts/guardrails/verify_config_text.py` (INV-CFG-TXT, gate statik) menolak label > 45 huruf, label kembar,
 kata teknis/id/kode HTTP/kode keputusan, kunci angka tanpa satuan, arti 0 yang tidak tertulis, istilah di luar glosarium,
 dan sub-judul tak terdaftar/terlalu besar — hasil wajib 0 pelanggaran.
+
+**Konvensi kunci baru (G2-D, 4c; audit 29 Nov 08-IZ-08).** Setiap kunci baru menulis `permission=`, `scopes=`, dan
+`bertanggal=` di `E(...)` — tiga keputusan yang harus terlihat di kode, bukan bawaan diam-diam. `config_registry.eksplisit(key)`
+mencatat bidang yang ditulis; penjaga `scripts/guardrails/verify_config_convention.py` (INV-CFG-KONV, gate statik)
+menolak kunci di luar garis dasar `scripts/guardrails/data/konvensi_kunci_lama.json` (kunci lama di `99bf0e7`) yang
+tidak menulis ketiganya. Garis dasar hanya boleh menyusut: butir yang kuncinya hilang atau kini menulis bidangnya wajib
+dicabut. Rancangan yang memuat tabel pengaturan menulis kolom izin, lingkup, dan bertanggal untuk tiap kunci.
 
 ### 2.2 Membaca kunci
 
@@ -103,6 +111,15 @@ Keputusan pemilik 13 Nov 2026: bisa diatur, bawaan **satu orang**.
   pengaturan `kontrol.admin_boleh_sendiri` (`bool`, bawaan ya = perilaku hari ini).
 - Aksi yang sudah punya sakelar sendiri (`approval.matrix_sod`, `amendment.dual_control`) dipindahkan ke keluarga
   `kontrol.*` dengan nilai yang sedang berlaku; sakelar lama menjadi alias sampai dihapus.
+
+**Potret keputusan (G2-D, 4c; audit 29 Nov 09-NL-04).** Dokumen yang diajukan lalu diputus orang lain menyimpan
+keputusan "butuh orang kedua" **saat diajukan**: `potret = await dual_control.potret_keputusan(aksi, entity_id,
+nominal)` → bidang dokumen `kontrol_potret` `{aksi, dua_orang, min_orang, batas_nominal, nominal, sebab,
+dinilai_pada}`; pemutus memanggil `periksa`/`tolak_bila_pelaku_sama(..., dua_orang=dua_orang_dari(doc.get(
+"kontrol_potret")))`. Mengubah jumlah orang atau batas sesudah diajukan tidak menggeser dokumen yang sudah menunggu;
+dokumen lama tanpa potret dinilai dari pengaturan sekarang. Aturan tambahan yang dinilai pemanggil (mis. batas harian)
+memberi `dua_orang=` dan `sebab=` sendiri. Wajib untuk aksi baru (tagihan biaya, uang muka pemasok tanpa PO, Lapor Bayar
+empat mata); terpasang pertama di pengajuan kas keluar manual (PKK).
 
 ### 2.4 Uji wajib untuk kunci baru
 

@@ -249,13 +249,22 @@ async def create_cash_transaction(payload: CashTransactionCreate, request: Reque
         kas_sama = await _cor.kas_keluar_langsung_sama(
             entity_id, kunci, sidik, amount=float(payload.amount), account_id=rek["account_id"],
             category=payload.category, txn_date=payload.txn_date or "")
-    if payload.direction == "out" and not kas_sama \
-            and await _dc.butuh_orang_kedua("kas_keluar_manual", entity_id, float(payload.amount)):
+    # G2-D (c7-6, 09-NL-06) — juga bila total kas keluar manual PT hari itu melewati
+    # `kontrol.kas_keluar_manual.batas_harian` (bawaan 0 = mati); sebabnya dipotret di pengajuan (`kontrol_potret`).
+    dua_per_kas = harian = False
+    if payload.direction == "out" and not kas_sama:
+        dua_per_kas = await _dc.butuh_orang_kedua("kas_keluar_manual", entity_id, float(payload.amount))
+        harian = not dua_per_kas and await _cor.lewat_batas_harian(entity_id, float(payload.amount),
+                                                                   payload.txn_date or "")
+    if dua_per_kas or harian:
+        potret = (await _dc.potret_keputusan("kas_keluar_manual", entity_id, float(payload.amount), dua_orang=True,
+                                             sebab="batas_harian") if harian else None)
         req = await _cor.ajukan({
             "cash_type": rek["cash_type"], "account_id": rek["account_id"],
             "account_name": (rek.get("account") or {}).get("name") or "", "amount": round(float(payload.amount), 2),
             "category": payload.category.strip(), "description": payload.description.strip(),
             "txn_date": payload.txn_date or "", "budget_check": budget_check, "sidik": sidik,
+            **({"kontrol_potret": potret} if potret else {}),
             **card_field()}, actor, entity_id, kunci)
         await audit(actor["name"], "cash_out_request_created", "cash_out_request", req["id"], {
             "number": req.get("number", ""), "cash_type": req.get("cash_type", ""), "direction": "out",

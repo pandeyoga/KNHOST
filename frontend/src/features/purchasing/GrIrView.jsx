@@ -41,10 +41,13 @@ export const KETERANGAN = "Barang yang sudah diterima tetapi belum ditagih pemas
 const TANPA_IZIN = "Kliring butuh akses kelola Akuntansi.";
 const AKUN_BELUM = "Akun “Selisih harga pembelian” belum diatur untuk PT ini: selisih harga faktur tetap di GR/IR dan "
   + "kliring belum bisa dilakukan. Isi di Pengaturan › Keuangan & Pajak › Pemetaan Akun.";
-const UMUR = [
-  { key: "", label: "Semua" }, { key: "0-30", label: "0–30 hari" }, { key: "31-60", label: "31–60 hari" },
+// G2-D (4a) — judul umur dari server (`bucket_labels`, batas `ap.aging_buckets` PT); cadangan = judul batas bawaan.
+const UMUR_BAWAAN = [
+  { key: "0-30", label: "0–30 hari" }, { key: "31-60", label: "31–60 hari" },
   { key: "61-90", label: "61–90 hari" }, { key: ">90", label: "Lebih dari 90 hari" },
 ];
+export const pilihanUmur = (labels) => [{ key: "", label: "Semua" },
+  ...(Array.isArray(labels) && labels.length ? labels : UMUR_BAWAAN)];
 const BOLEH_KLIRING = ["completed", "closed_short", "cancelled"];
 
 /** Status PO: ikon + teks + warna (label dari server, kode mentah tidak tampil). */
@@ -158,7 +161,7 @@ export default function GrIrView() {
           <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Cari nomor PO/SPK, pemasok, atau mitra…" testId="grir-search">
             <FilterSelect testId="grir-umur" value={bucket || "semua"} ariaLabel="Umur"
               onChange={(k) => { setBucket(k === "semua" ? "" : k || ""); setPage(1); }}
-              options={UMUR.map((u) => ({ key: u.key || "semua", label: u.label }))} />
+              options={pilihanUmur(data.bucket_labels).map((u) => ({ key: u.key || "semua", label: u.label }))} />
           </SearchBox>
           <label className="inline-flex items-center gap-2 text-[12px] text-kn-text">
             <input type="checkbox" role="switch" className="h-4 w-4" data-testid="grir-show-zero" checked={showZero}

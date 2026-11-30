@@ -244,16 +244,37 @@ PAYABLE_BILL_STATUSES = ("posted", "paid")
 #: PK-41 (RP-07) — kelompok umur hutang (hari lewat jatuh tempo) dan judul kolomnya. S5 (pelatihan 18 Nov) — dipindah
 #: dari `routers/vendor_bills.py` supaya ringkasan Hutang › Tagihan dan Hutang per Pemasok (`ap_party_service`) memakai
 #: satu definisi.
+#: G2-D (4a; audit 05-A2-1, 08-NL-07, 09-NL-01) — id kolom TETAP (layar, ekspor, uji lama); batas harinya dari
+#: pengaturan `ap.aging_buckets` (bawaan 30/60/90 = perilaku sebelum G2-D) dan judulnya dikirim server
+#: (`ap_aging_labels`). Dengan batas lain id kolom tidak lagi sama dengan judulnya — layar wajib memakai judul server.
 AP_AGING_KEYS = ("not_due", "1-30", "31-60", "61-90", ">90")
+#: Judul kolom untuk batas bawaan (cadangan pembaca lama); judul yang berlaku = `ap_aging_labels(batas)`.
 AP_AGING_LABELS = {"not_due": "Belum jatuh tempo", "1-30": "1–30 hari", "31-60": "31–60 hari",
                    "61-90": "61–90 hari", ">90": "> 90 hari"}
+K_UMUR_HUTANG = "ap.aging_buckets"
 
 
-def ap_aging_bucket(days_past_due: int) -> str:
-    """≤ 0 → belum jatuh tempo; lalu 1–30, 31–60, 61–90, > 90 hari lewat jatuh tempo."""
+async def batas_umur_hutang(entity_id: str = "") -> List[int]:
+    """Batas hari kolom umur hutang (≤ 3) untuk PT `entity_id` (`""` = grup); dibaca juga GR/IR & Menara Keuangan."""
+    from services import report_basis as rb
+    return await rb.batas_pengaturan(K_UMUR_HUTANG, entity_id, len(AP_AGING_KEYS) - 2)
+
+
+def ap_aging_bucket(days_past_due: int, batas: Optional[List[int]] = None) -> str:
+    """≤ 0 → belum jatuh tempo; lalu per batas `ap.aging_buckets` (bawaan 1–30, 31–60, 61–90, > 90 hari lewat jatuh
+    tempo). `batas` = hasil `batas_umur_hutang` (None = bawaan registry)."""
+    from services import report_basis as rb
     if days_past_due <= 0:
         return "not_due"
-    return "1-30" if days_past_due <= 30 else "31-60" if days_past_due <= 60 else "61-90" if days_past_due <= 90 else ">90"
+    e = batas if batas else rb.batas_kelompok(None, K_UMUR_HUTANG, len(AP_AGING_KEYS) - 2)
+    return rb.kelompok_hari(days_past_due, e, AP_AGING_KEYS[1:])
+
+
+def ap_aging_labels(batas: Optional[List[int]] = None) -> List[Dict[str, str]]:
+    """Judul kolom umur hutang yang bisa terisi untuk `batas` (None = bawaan): "Belum jatuh tempo", lalu per batas."""
+    from services import report_basis as rb
+    e = batas if batas else rb.batas_kelompok(None, K_UMUR_HUTANG, len(AP_AGING_KEYS) - 2)
+    return [{"key": "not_due", "label": AP_AGING_LABELS["not_due"]}] + rb.judul_kelompok(e, AP_AGING_KEYS[1:])
 
 
 async def open_payables(scope_q: Dict[str, Any]) -> List[Dict[str, Any]]:

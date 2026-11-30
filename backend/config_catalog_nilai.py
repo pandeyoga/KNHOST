@@ -301,3 +301,136 @@ E("esign.max_attempts", group="dokumen", section="tanda-tangan", type="int", def
   example="5 → salah kode kelima membatalkan permintaan tanda tangan",
   consumers=("services/esign_service.py:verify_and_sign",), **_P)
 # ── akhir blok KF-T7 ───────────────────────────────────────────────────────────────────────────────────────────────
+
+# ═══ G2-D (4a) — nilai kecil yang dulu ditulis mati (audit 29 Nov `05_nilai_aturan_tertanam.md` A2-x, A4-1; `08` NL-07;
+# `09` NL-01/NL-06; `12` CC-05). Bawaan = perilaku sebelum G2-D (uji "angka sama" di `tests_mem/test_G2D_T*`). Konvensi
+# G2-D: setiap kunci menulis `permission=`, `scopes=`, `bertanggal=` (penjaga INV-CFG-KONV). ═══════════════════════════
+_TIDAK_BERTANGGAL = {"bertanggal": False}
+
+# ── Umur hutang (T4) — satu batas untuk Hutang › Tagihan, Hutang per Pemasok, kartu pemasok, Menara Keuangan, GR/IR ──
+E("ap.aging_buckets", group="pembelian", section="umur-hutang", type="list", default=[30, 60, 90],
+  scopes=_GE, permission=("accounting", "manage"), items="int_asc", **_TIDAK_BERTANGGAL,
+  label="Kelompok umur hutang (hari)",
+  help="Batas hari tiap kolom umur hutang pemasok dan barang diterima yang belum ditagih (GR/IR). 30, 60, 90 berarti "
+       "kolom 1–30, 31–60, 61–90, dan di atas 90 hari lewat jatuh tempo; tiga batas pertama yang dipakai.",
+  impact="Kolom umur di Hutang › Tagihan, Hutang per Pemasok, kartu pemasok, Menara Keuangan, dan daftar GR/IR mengikuti "
+         "batas ini; judul kolomnya ikut berubah.",
+  example="15, 45, 75 → tagihan lewat 20 hari masuk kolom 16–45 hari",
+  consumers=("services/vendor_bill_service.py:batas_umur_hutang", "services/vendor_bill_service.py:ap_aging_bucket"),
+  related=("ar.aging_buckets",), risk="low")
+
+# ── Umur stok (T6) — Analitik Stok dan pita "Umur stok" di analitik/Tanya KN ─────────────────────────────────────────
+E("inventory.stock_analytics.age_buckets", group="stok", section="laris-lambat", type="list", default=[30, 60, 90, 180],
+  scopes=_GE, items="int_asc", **_TIDAK_BERTANGGAL, **_P,
+  label="Kelompok umur stok (hari)",
+  help="Batas hari tiap kelompok umur roll di Analitik Stok, dihitung sejak roll masuk. 30, 60, 90, 180 berarti 0–30, "
+       "31–60, 61–90, 91–180, dan di atas 180 hari; paling banyak enam batas yang dipakai.",
+  impact="Grafik dan tabel umur stok di Analitik Stok serta pengelompokan \"Umur stok\" di analitik mengikuti batas ini.",
+  example="60, 120, 365 → roll berumur 100 hari masuk kelompok 61–120",
+  consumers=("services/stock_analytics_service.py:compute_stock_analytics",
+             "services/stock_analytics_service.py:_kelompok_bawaan"),
+  risk="low")
+
+# ── Penagihan & Meja Kredit (T7; audit 05-A2-5, A2-8, A2-9, A2-10) ─────────────────────────────────────────────────────
+E("notif.ar_overdue_critical_days", group="persetujuan", section="pemberitahuan", type="duration", default=30, min=0,
+  max=365, step=1, unit="hari", scopes=_GE, permission=("scheduler", "configure"), **_TIDAK_BERTANGGAL,
+  label="Piutang kritis bila telat lebih dari (hari)",
+  help="Pemberitahuan harian piutang jatuh tempo ditandai kritis (merah) bila tagihan tertua pelanggan telat lebih dari "
+       "sekian hari; di bawahnya ditandai peringatan. 0 = setiap piutang yang telat ditandai kritis.",
+  impact="Warna dan tingkat pemberitahuan \"Piutang jatuh tempo\" untuk Finance dan sales pemegang pelanggan berubah.",
+  example="30 → pelanggan telat 20 hari: peringatan; telat 45 hari: kritis",
+  consumers=("services/alert_service.py:job_ar_overdue",), risk="low")
+
+E("ar.followup_cooldown_days", group="pembayaran-pelanggan", section="penagihan", type="duration", default=7, min=0,
+  max=90, step=1, unit="hari", scopes=_GE, **_TIDAK_BERTANGGAL, **_P,
+  label="Jangan tawarkan tagih ulang selama (hari)",
+  help="Sesudah pesanan dicatat \"sudah ditagih\", pesanan itu tidak ditawarkan untuk ditagih lagi selama sekian hari. "
+       "0 = selalu ditawarkan lagi.",
+  impact="Tanda \"sudah diingatkan\" dan tombol \"Catat sudah ditagih\" di Meja Admin Sales dan Meja Keuangan mengikuti "
+         "angka ini.",
+  example="7 → ditagih 1 Desember, ditawarkan lagi mulai 8 Desember",
+  consumers=("services/customer_service.py:collection_reminders",), risk="low")
+
+E("ar.collection_horizon_days", group="pembayaran-pelanggan", section="penagihan", type="duration", default=30, min=0,
+  max=365, step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
+  label="Meja: tagihan jatuh tempo dalam (hari)",
+  help="Antrean jatuh tempo di Meja Admin Sales dan Meja Keuangan memuat tagihan yang sudah lewat jatuh tempo dan yang "
+       "jatuh tempo paling lambat sekian hari lagi. 0 = hanya yang jatuh tempo hari ini atau sudah lewat.",
+  impact="Antrean \"Jatuh tempo & pengingat\" dan \"Jatuh tempo\" di meja kerja memuat lebih banyak atau lebih sedikit "
+         "tagihan.",
+  example="30 → tagihan jatuh tempo 20 hari lagi tampil; 40 hari lagi belum",
+  consumers=("services/work_desk_service.py:jendela_tagih",), risk="low")
+
+_JENDELA_KREDIT = {"permission": ("credit_profile", "approve"), **_TIDAK_BERTANGGAL}
+E("ar.meja_kredit_jatuh_tempo_hari", group="pembayaran-pelanggan", section="penagihan", type="duration", default=3,
+  min=0, max=90, step=1, unit="hari", scopes=_GE, **_JENDELA_KREDIT,
+  label="Meja Kredit: jatuh tempo dalam (hari)",
+  help="Antrean \"Jatuh tempo\" di Meja Kredit memuat tagihan yang sudah lewat dan yang jatuh tempo paling lambat "
+       "sekian hari lagi; naskah pengingat memakai tagihan yang sama. 0 = hanya yang jatuh tempo hari ini atau lewat.",
+  impact="Pelanggan muncul lebih awal atau lebih lambat di antrean Jatuh tempo Meja Kredit.",
+  example="3 → tagihan jatuh tempo 2 hari lagi tampil; 5 hari lagi belum",
+  consumers=("services/credit_desk_service.py:due_lines",), risk="low")
+E("ar.meja_kredit_kaji_ulang_hari", group="pembayaran-pelanggan", section="penagihan", type="duration", default=14,
+  min=0, max=180, step=1, unit="hari", scopes=_GE, **_JENDELA_KREDIT,
+  label="Meja Kredit: kaji ulang sebelum habis (hari)",
+  help="Plafon khusus atau bebas denda pelanggan yang berakhir paling lambat sekian hari lagi masuk antrean "
+       "\"Kaji ulang\". 0 = hanya yang berakhir hari ini atau sudah lewat.",
+  impact="Pengingat kaji ulang plafon dan bebas denda muncul lebih awal atau lebih lambat.",
+  example="14 → plafon khusus berakhir 10 hari lagi masuk antrean",
+  consumers=("services/credit_desk_service.py:_kaji_ulang",), risk="low")
+E("ar.meja_kredit_riwayat_hari", group="pembayaran-pelanggan", section="penagihan", type="duration", default=90,
+  min=1, max=365, step=1, unit="hari", scopes=_GE, **_JENDELA_KREDIT,
+  label="Meja Kredit: riwayat janji & tolak (hari)",
+  help="Janji bayar yang dicatat dalam sekian hari terakhir tampil di antrean \"Janji bayar\", dan penolakan izin kredit "
+       "dalam rentang yang sama dihitung di antrean \"Kaji ulang\".",
+  impact="Janji bayar lama hilang dari antrean lebih cepat (angka kecil) atau lebih lambat (angka besar).",
+  example="90 → janji dicatat 100 hari lalu tidak tampil lagi",
+  consumers=("services/credit_desk_service.py:_janji_bayar", "services/credit_desk_service.py:_kaji_ulang"),
+  risk="low")
+
+# ── Meja kerja (T7; audit 12-CC-05) — jendela antrean Sales dan warna umur baris kartu antrean ─────────────────────────
+E("sales.meja_ditolak_hari", group="persetujuan", section="meja-kerja", type="duration", default=7, min=1, max=90,
+  step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
+  label="Meja Sales: pesanan ditolak tampil (hari)",
+  help="Pesanan sales yang ditolak atau dibatalkan tetap tampil di antrean \"Ditolak / dibatalkan\" Meja Saya selama "
+       "sekian hari sejak terakhir diubah.",
+  impact="Judul dan isi antrean Ditolak / dibatalkan di meja sales mengikuti angka ini.",
+  example="7 → pesanan ditolak 1 Desember tampil sampai 8 Desember",
+  consumers=("services/role_desk_service.py:sales_queues",), risk="low")
+E("desk.umur_jingga_hari", group="persetujuan", section="meja-kerja", type="duration", default=3, min=1, max=90,
+  step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
+  label="Meja kerja: umur jingga mulai (hari)",
+  help="Baris antrean di meja kerja yang sudah menunggu sekian hari ditulis jingga.",
+  impact="Warna umur baris antrean di Meja Saya, Meja Keuangan, Meja Admin Sales, dan meja lain berubah.",
+  example="3 → dokumen menunggu 4 hari ditulis jingga",
+  consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_merah_hari",), risk="low")
+E("desk.umur_merah_hari", group="persetujuan", section="meja-kerja", type="duration", default=7, min=1, max=180,
+  step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
+  label="Meja kerja: umur merah mulai (hari)",
+  help="Baris antrean yang sudah menunggu sekian hari, atau yang sudah lewat jatuh tempo, ditulis merah.",
+  impact="Warna umur baris antrean di Meja Saya, Meja Keuangan, Meja Admin Sales, dan meja lain berubah.",
+  example="7 → dokumen menunggu 8 hari ditulis merah",
+  consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_jingga_hari",), risk="low")
+
+# ── Kwitansi otomatis dari mutasi (T8; audit 05-A2-7) — batas "cocok sempurna" (dulu konstanta Rp 1) ──────────────────
+E("bank.kwitansi_otomatis_selisih_rp", group="bank-kasus", section="kwitansi-bank", type="money", default=1, min=1,
+  max=100000, step=1, unit="Rp", scopes=_GE, **_TIDAK_BERTANGGAL, **_P,
+  label="Kwitansi otomatis: selisih dianggap sama (Rp)",
+  help="Mutasi berkode bayar dianggap cocok sempurna dengan tagihan, laporan bayar, atau kwitansi bila selisih "
+       "nominalnya DI BAWAH angka ini. 1 = harus sama sampai rupiah (selisih sen pada tagihan DP berpecahan masih lolos).",
+  impact="Makin besar, makin banyak mutasi yang langsung menjadi kwitansi; selisih di atasnya menjadi kartu \"Nominal "
+         "beda\" di Meja Keuangan.",
+  example="1 → mutasi Rp 1.000.000 dan tagihan Rp 1.000.000,50 cocok; Rp 1.000.002 tidak",
+  consumers=("services/bank_auto_receipt_service.py:selisih_cocok",), related=("bank.kwitansi_otomatis_mutasi",),
+  risk="medium")
+
+# ── Makloon (T10; audit 05-A4-1; keputusan pemilik O9-6 "batas nilai barang sisa 95 % dijadikan pengaturan, bawaan 95") ──
+E("makloon.batas_nilai_sisa_pct", group="pembelian", section="makloon", type="pct", default=95.0, min=0, max=100,
+  step=1, unit="%", scopes=_GE, permission=("makloon", "configure"), **_TIDAK_BERTANGGAL,
+  label="Nilai barang sisa makloon paling banyak",
+  help="Saat hasil makloon diterima, sisa bahan (benang/greige) dinilai dengan harga bahannya, tetapi paling banyak "
+       "persen ini dari nilai barang dalam proses; sisanya masuk harga pokok hasil. 0 = sisa bahan dinilai nol.",
+  impact="Mengubah pembagian nilai antara kain hasil dan sisa bahan (harga pokok dan jurnal persediaan) untuk "
+         "penerimaan berikutnya; penerimaan yang sudah tercatat tidak berubah.",
+  example="95 → nilai proses Rp 10.000.000, sisa bahan senilai Rp 9.800.000 → sisa dinilai Rp 9.500.000",
+  consumers=("services/makloon_order_service.py:receive_step",), risk="high")

@@ -112,8 +112,9 @@ async def _late_po(eid: str) -> List[Dict[str, Any]]:
 
 async def scan(entity_id: Optional[str] = None) -> Dict[str, Any]:
     from services.notification_service import create_addressed
-    drop = int(await value_of("ai.anomaly_drop_pct") or 30)
-    cover = int(await value_of("ai.anomaly_cover_days") or 14)
+    from config_registry import default_of   # G2-D (05-A5-3) — registry `min` ≥ 1; cadangan = bawaan registry
+    drop = int(await value_of("ai.anomaly_drop_pct") or default_of("ai.anomaly_drop_pct"))
+    cover = int(await value_of("ai.anomaly_cover_days") or default_of("ai.anomaly_cover_days"))
     eids = [entity_id] if entity_id else await db.business_entities.distinct("id", {"active": {"$ne": False}})
     day, found, notified = now_wib().date().isoformat(), 0, 0
     for eid in eids:

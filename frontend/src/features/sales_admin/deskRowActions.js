@@ -53,7 +53,7 @@ function barisMeja(row, queueId, perms) {
   if (queueId === "pelanggan_tanpa_sales" && can(perms, "sales_force", "assign")) {
     return { ...row, action_kind: "assign_sales" };
   }
-  // `POST /collection-reminders/mark` — `order.update`; baris yang sudah diingatkan (≤ 7 hari) tidak ditawarkan ulang.
+  // `POST /collection-reminders/mark` — `order.update`; baris yang sudah diingatkan (masa tenang `ar.followup_cooldown_days`) tidak ditawarkan ulang.
   if (queueId === "jatuh_tempo" && row.customer_id && !row.reminded && can(perms, "order", "update")) {
     return { ...row, action: "Catat sudah diingatkan", action_kind: "mark_reminded" };
   }

@@ -336,6 +336,63 @@ def label_kelompok_umur(batas: List[int]) -> List[Dict[str, str]]:
     return out
 
 
+# ── G2-D (4a) — kelompok umur dari batas hari pengaturan (hutang, GR/IR, uang muka, stok) ────────────────────────────
+def batas_kelompok(batas: Any, kunci_pengaturan: str, n: int) -> List[int]:
+    """Batas hari kelompok umur yang DIPAKAI: bulat > 0, menaik, tanpa kembar, paling banyak `n` (kolom tetap = n + 1;
+    batas lebih dari `n` masuk kolom terakhir, aturan sama dengan `ar_aging_service._bucket`). Kosong/rusak = bawaan
+    registry `kunci_pengaturan` (`02` §2.2)."""
+    try:
+        e = sorted({int(float(x)) for x in (batas or []) if int(float(x)) > 0})
+    except (TypeError, ValueError):
+        e = []
+    if not e:
+        from config_registry import default_of
+        e = sorted(int(x) for x in default_of(kunci_pengaturan))
+    return e[:n]
+
+
+def kelompok_hari(hari: int, batas: List[int], kunci: Tuple[str, ...]) -> str:
+    """Kunci kolom untuk `hari`: kolom ke-i untuk batas ke-i pertama yang ≥ `hari`; lewat semua batas → kolom terakhir.
+    Dengan batas lebih sedikit dari kolom, kolom di antaranya tidak pernah terisi (judulnya tidak dikirim)."""
+    for i, atas in enumerate(batas):
+        if hari <= atas:
+            return kunci[i]
+    return kunci[-1]
+
+
+def judul_kelompok(batas: List[int], kunci: Tuple[str, ...], *, mulai: int = 1,
+                   lebih: str = "> {n} hari") -> List[Dict[str, str]]:
+    """Judul kolom yang bisa terisi: "<bawah>–<atas> hari" per batas, lalu `lebih` untuk kolom terakhir. Batas 30/60/90
+    mulai 1 → "1–30 hari", "31–60 hari", "61–90 hari", "> 90 hari" (= judul tertulis sebelum G2-D)."""
+    out: List[Dict[str, str]] = []
+    bawah = mulai
+    for i, atas in enumerate(batas):
+        out.append({"key": kunci[i], "label": f"{bawah}–{atas} hari"})
+        bawah = atas + 1
+    out.append({"key": kunci[-1], "label": lebih.format(n=batas[-1])})
+    return out
+
+
+def pt_tunggal(scope_q: Optional[Dict[str, Any]]) -> str:
+    """PT tunggal dari saringan cakupan (`{"entity_id": x}` atau `$in` satu PT); "" = beberapa/semua PT (nilai grup)."""
+    v = (scope_q or {}).get("entity_id")
+    if isinstance(v, str) and v and v != "all":
+        return v
+    if isinstance(v, dict) and isinstance(v.get("$in"), list) and len(v["$in"]) == 1:
+        return str(v["$in"][0] or "")
+    return ""
+
+
+async def batas_pengaturan(kunci_pengaturan: str, entity_id: str, n: int) -> List[int]:
+    """`batas_kelompok` dari nilai efektif PT (`""` = grup); galat baca = bawaan registry."""
+    from services.config_resolver import value_of
+    try:
+        nilai = await value_of(kunci_pengaturan, {"entity_id": entity_id or ""})
+    except Exception:  # noqa: BLE001 — laporan tidak boleh mati karena pengaturan; bawaan registry
+        nilai = None
+    return batas_kelompok(nilai, kunci_pengaturan, n)
+
+
 # ── Serah-terima (b): pembantu pemanggil laporan ────────────────────────────────────────────────────────────────────
 def terbayar_per(o: Dict[str, Any], per: Any) -> float:
     """Σ pembayaran pesanan bertanggal ≤ `per` (rupiah) — pasangan `baris_tagihan` untuk kolom "Terbayar" rincian."""

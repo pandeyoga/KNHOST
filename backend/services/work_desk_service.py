@@ -152,6 +152,36 @@ def _queue(qid: str, label: str, hint: str, rows: List[Dict[str, Any]], *,
     }
 
 
+#: G2-D (4a, audit 05-A2-10) — jendela pengingat tagih Meja Admin Sales & Meja Keuangan: lewat jatuh tempo + yang jatuh
+#: tempo ≤ n hari lagi (`ar.collection_horizon_days`, bawaan 30; satu angka grup — meja lintas PT).
+K_JENDELA_TAGIH = "ar.collection_horizon_days"
+#: G2-D (audit 12-CC-05) — warna umur baris kartu antrean (`DeskQueueCard`): ≥ merah hari (atau lewat jatuh tempo) merah,
+#: ≥ jingga hari jingga. Satu angka grup.
+K_UMUR_JINGGA, K_UMUR_MERAH = "desk.umur_jingga_hari", "desk.umur_merah_hari"
+#: G2-D (audit 05-A2-10) — antrean "Hutang jatuh tempo" Meja Keuangan: lewat atau ≤ n hari lagi = pengingat hutang
+#: jatuh tempo `notif.ap_due_soon_days` PT dokumen (bawaan 7; sama dengan kartu pemasok).
+K_HUTANG_JATUH_TEMPO = "notif.ap_due_soon_days"
+
+
+async def jendela_tagih() -> int:
+    from services.nilai_pengaturan import nilai
+    return int(await nilai(K_JENDELA_TAGIH, ""))
+
+
+async def cap_warna_umur(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """G2-D — cap `age_tone` ("danger" · "warning" · "") di tiap baris antrean meja dari `desk.umur_jingga_hari` /
+    `desk.umur_merah_hari` (bawaan 3 / 7 = aturan layar sebelum G2-D). Layar memakai cap ini; meja yang tidak lewat
+    pembantu ini memakai aturan bawaan yang sama di layar."""
+    from services.nilai_pengaturan import nilai
+    jingga, merah = int(await nilai(K_UMUR_JINGGA, "")), int(await nilai(K_UMUR_MERAH, ""))
+    for q in (payload or {}).get("queues") or []:
+        for r in q.get("rows") or []:
+            d = int(r.get("age_days") or 0)
+            r["age_tone"] = ("danger" if r.get("age_kind") == "overdue" or d >= merah
+                             else "warning" if d >= jingga else "")
+    return payload
+
+
 #: G2-C2 (12-IZ-06) — antrean yang barisnya DIPRATINJAU sebagai pesanan lewat `order_id` (bukan `ref_id`): sama dengan
 #: kunci `queue:<id>` di `frontend/src/features/desks/deskPanels.js` `DESK_DOC_OF`.
 PRATINJAU_SO_LEWAT_ORDER_ID = ("uang_masuk", "bayar_sebelum_kirim", "lapor_bayar", "mutasi_berkode")
@@ -361,7 +391,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 6 — jatuh tempo & pengingat (Admin Sales memantau SELURUH pelanggan)
     from services.customer_service import collection_reminders
-    tagih = await collection_reminders(actor, days_ahead=30,
+    tagih = await collection_reminders(actor, days_ahead=await jendela_tagih(),
                                        entity_id=entity_ids[0] if len(entity_ids) == 1 else None,
                                        entity_ids=entity_ids)
     queues.append(_queue(
@@ -582,7 +612,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
 
     # 2 & 5 — uang masuk perlu dicatat + jatuh tempo (dari pengingat penagihan)
     from services.customer_service import collection_reminders
-    tagih = await collection_reminders(actor, days_ahead=30,
+    tagih = await collection_reminders(actor, days_ahead=await jendela_tagih(),
                                        entity_id=entity_ids[0] if len(entity_ids) == 1 else None,
                                        entity_ids=entity_ids)
     # Cek UI UAT v3 (S3) — pesanan TUNAI dianggap lunas di kasir sehingga tidak masuk daftar tagih; pesanan tunai
@@ -790,15 +820,24 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               value=r.get("outstanding") or 0, age_days=int(r.get("days_late") or 0),
               at=r.get("due_date") or "", age_kind="overdue",
               badge="sudah diingatkan" if r.get("reminded") else "lewat", action="Tagih", action_kind="open",
-              # Meja gelombang 2 (Task 7) — `reminded` = ada tindak lanjut "diingatkan" ≤ 7 hari; meja tidak menawarkan catat ulang.
+              # Meja gelombang 2 (Task 7) — `reminded` = ada tindak lanjut "diingatkan" dalam masa tenang tagih
+              # (`ar.followup_cooldown_days`, G2-D); meja tidak menawarkan catat ulang.
               extra={"customer_id": r.get("customer_id", ""), "order_id": r.get("order_id"),
                      "reminded": bool(r.get("reminded"))}, entity_id=r.get("entity_id", "")) for r in lewat],
         action_label="Tagih", owner="finance"))
 
     # 6 — HUTANG jatuh tempo (PB-01 lanjutan): PO ber-`payment_due_date` (turun dari termin
-    # kontrak/supplier) yang belum lunas, lewat atau ≤7 hari lagi — lencana merah bila lewat.
+    # kontrak/supplier) yang belum lunas, lewat atau ≤ n hari lagi (`notif.ap_due_soon_days` PT, bawaan 7; G2-D) —
+    # lencana merah bila lewat.
+    from services.nilai_pengaturan import nilai
     today = datetime.now(timezone.utc).date()
-    horizon = (today + timedelta(days=7)).isoformat()
+    batas_pt = {e: (today + timedelta(days=int(await nilai(K_HUTANG_JATUH_TEMPO, e)))).isoformat()
+                for e in (entity_ids or [])}
+    horizon = max(batas_pt.values(), default=(today + timedelta(days=int(await nilai(K_HUTANG_JATUH_TEMPO, ""))))
+                  .isoformat())
+
+    def _batas(eid: Any) -> str:   # batas jatuh tempo PT dokumen (PT di luar daftar = batas terjauh)
+        return batas_pt.get(str(eid or ""), horizon)
     pos = await db.purchase_orders.find(
         _q(scope, {"payment_due_date": {"$gt": "", "$lte": horizon},
                    "status": {"$nin": ["cancelled", "closed", "draft", "rejected"]},
@@ -810,7 +849,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     ).sort("payment_due_date", 1).to_list(200)
     hutang_rows = []
     # G1-A (09-CC-05) — tagihan pemasok yang masih bersisa (SATU pembaca `vendor_bill_service.open_payables`): tagihan
-    # tanpa PO (kampanye, jasa makloon, voucher biaya masuk, nanti tagihan biaya) ikut, lewat / ≤ 7 hari jatuh tempo. PO
+    # tanpa PO (kampanye, jasa makloon, voucher biaya masuk, nanti tagihan biaya) ikut, lewat / ≤ n hari jatuh tempo. PO
     # yang sudah punya tagihan berhutang tidak tampil lagi sebagai PO (jatuh temponya milik tagihan).
     from services.vendor_bill_service import PAYABLE_BILL_STATUSES, open_payables
     po_bertagihan = set(await db.vendor_bills.distinct(
@@ -819,7 +858,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     pos = [p for p in pos if p["id"] not in po_bertagihan]
     for it in await open_payables(dict(scope or {})):
         due_s = it.get("due") or ""
-        if not due_s or due_s > horizon:
+        if not due_s or due_s > _batas(it["bill"].get("entity_id")):
             continue
         b = it["bill"]
         late = (today - datetime.fromisoformat(due_s).date()).days
@@ -841,7 +880,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         base = float(p.get("grand_total") or p.get("total_amount") or 0)
         sisa = float(p.get("outstanding") if p.get("outstanding") is not None
                      else base - float(p.get("amount_paid") or 0))
-        if sisa <= 0.01:
+        if sisa <= 0.01 or p["payment_due_date"] > _batas(p.get("entity_id")):
             continue
         due = datetime.fromisoformat(p["payment_due_date"]).date()
         late = (today - due).days

@@ -1,0 +1,1861 @@
+{
+ "basis": "99bf0e7",
+ "catatan": "Kunci registry di basis yang belum menulis izin/lingkup/bertanggal secara eksplisit. Hanya boleh menyusut (INV-CFG-KONV).",
+ "kunci": {
+  "ai.anomaly_cover_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.anomaly_drop_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.anomaly_enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.chat_retention_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.daily_question_limit": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.deep_effort": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.enabled_roles": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.glossary": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.kartu_masa_berlaku_jam": [
+   "bertanggal"
+  ],
+  "ai.margin_roles": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.max_output_tokens": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.max_tool_rounds": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.model_fast": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.model_main": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.monthly_budget_usd": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.prewarm_enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.reasoning_effort": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.result_rows_to_model": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.route_threshold_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.sales_attribution": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.sales_definition": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.samarkan_nama": [
+   "bertanggal"
+  ],
+  "ai.stock_value_roles": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.template_cache_minutes": [
+   "permission",
+   "bertanggal"
+  ],
+  "ai.tindakan_maks_per_hari": [
+   "bertanggal"
+  ],
+  "ai.tindakan_uang_keluar": [
+   "bertanggal"
+  ],
+  "ai.tindakan_uang_masuk": [
+   "bertanggal"
+  ],
+  "allocation.allow_intercompany": [
+   "permission",
+   "bertanggal"
+  ],
+  "allocation.allow_partial": [
+   "permission",
+   "bertanggal"
+  ],
+  "allocation.dye_lot_strict": [
+   "permission",
+   "bertanggal"
+  ],
+  "allocation.location_pref": [
+   "permission",
+   "bertanggal"
+  ],
+  "allocation.lot_mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "allocation.lot_selection": [
+   "permission",
+   "bertanggal"
+  ],
+  "allocation.makloon_reserve_mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "allocation.mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "allocation.priority_order": [
+   "permission",
+   "bertanggal"
+  ],
+  "allocation.roll_pick_sales": [
+   "permission",
+   "bertanggal"
+  ],
+  "amendment.admin_approval_above": [
+   "permission",
+   "bertanggal"
+  ],
+  "amendment.approval_threshold_amount": [
+   "permission",
+   "bertanggal"
+  ],
+  "amendment.approval_threshold_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "amendment.approver_role": [
+   "permission",
+   "bertanggal"
+  ],
+  "amendment.dual_control": [
+   "permission",
+   "bertanggal"
+  ],
+  "amendment.issued_doc_policy": [
+   "permission",
+   "bertanggal"
+  ],
+  "amendment.require_note_above": [
+   "permission",
+   "bertanggal"
+  ],
+  "antar_entitas.approval_role": [
+   "permission",
+   "bertanggal"
+  ],
+  "antar_entitas.approval_threshold_rupiah": [
+   "permission",
+   "bertanggal"
+  ],
+  "antar_entitas.high_value_approval_role": [
+   "permission",
+   "bertanggal"
+  ],
+  "antar_entitas.ppn_mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "antar_entitas.ppn_rate_percent": [
+   "permission",
+   "bertanggal"
+  ],
+  "antar_entitas.pricing_mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "antar_entitas.selisih_panjang": [
+   "bertanggal"
+  ],
+  "antar_entitas.settlement_reminder_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "approval.extra_levels": [
+   "permission",
+   "bertanggal"
+  ],
+  "approval.matrix_effective_from": [
+   "bertanggal"
+  ],
+  "approval.matrix_enforcement": [
+   "bertanggal"
+  ],
+  "approval.matrix_scope": [
+   "bertanggal"
+  ],
+  "approval.matrix_sod": [
+   "bertanggal"
+  ],
+  "approval.po_custom_direksi_min": [
+   "bertanggal"
+  ],
+  "approval.reminder_max_listed": [
+   "scopes",
+   "bertanggal"
+  ],
+  "approval.reminder_min_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "ar.aging_buckets": [
+   "permission",
+   "bertanggal"
+  ],
+  "ar.credit_warning_pct": [
+   "bertanggal"
+  ],
+  "ar.default_credit_limit": [
+   "bertanggal"
+  ],
+  "ar.denda_rate_pct_per_month": [
+   "permission",
+   "bertanggal"
+  ],
+  "ar.eksposur_giro_belum_cair": [
+   "bertanggal"
+  ],
+  "ar.eksposur_pesanan_belum_kirim": [
+   "bertanggal"
+  ],
+  "ar.eksposur_titipan_mengurangi": [
+   "bertanggal"
+  ],
+  "ar.grace_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "ar.izin_kredit_masa_berlaku_hari": [
+   "bertanggal"
+  ],
+  "ar.overdue_block_days": [
+   "bertanggal"
+  ],
+  "ar.periksa_kredit_lepas_gudang": [
+   "bertanggal"
+  ],
+  "ar.periksa_kredit_pesanan_dibuat": [
+   "bertanggal"
+  ],
+  "ar.periksa_kredit_pesanan_diubah": [
+   "bertanggal"
+  ],
+  "ar.periksa_kredit_surat_jalan": [
+   "bertanggal"
+  ],
+  "bank.amount_tolerance": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.auto_match_min_score": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.charge_account_code": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.date_window_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.holding_account_code": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.holding_max_age_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.interest_account_code": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.kwitansi_otomatis_mutasi": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.match_weight_amount": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.match_weight_date": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.match_weight_name": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.match_weight_ref": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.rule_bonus_score": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.rule_learn_after": [
+   "permission",
+   "bertanggal"
+  ],
+  "bank.suggest_min_score": [
+   "permission",
+   "bertanggal"
+  ],
+  "budget.mode": [
+   "bertanggal"
+  ],
+  "case.approver_role": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.auto_bank_charge_max": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.auto_scan_enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.duplicate_window_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.escalate_on_sla_breach": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.high_amount_threshold": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.holding_case_after_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.refund_max_amount": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.require_approval_above": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.require_evidence": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.sla_hours": [
+   "permission",
+   "bertanggal"
+  ],
+  "case.sla_hours_high": [
+   "permission",
+   "bertanggal"
+  ],
+  "catalog.sales_hidden_stages": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.achievement_basis": [
+   "permission"
+  ],
+  "commission.achievement_multiplier": [
+   "permission"
+  ],
+  "commission.achievement_tiers": [
+   "permission"
+  ],
+  "commission.default_margin_cap_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.discount_factor": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.discount_mechanic": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.discount_potong_rp": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.discount_threshold": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.discount_threshold_type": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.incentive_unit": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.price_bands": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.price_basis": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.price_source_rules": [
+   "permission",
+   "bertanggal"
+  ],
+  "commission.strategy": [
+   "permission",
+   "bertanggal"
+  ],
+  "contra_bon.approval_role": [
+   "permission",
+   "bertanggal"
+  ],
+  "contra_bon.approval_threshold_rupiah": [
+   "permission",
+   "bertanggal"
+  ],
+  "contra_bon.block_pay_before_approval": [
+   "permission",
+   "bertanggal"
+  ],
+  "contra_bon.high_value_approval_role": [
+   "permission",
+   "bertanggal"
+  ],
+  "contra_bon.qty_tolerance_percent": [
+   "permission",
+   "bertanggal"
+  ],
+  "contra_bon.reminder_days_before": [
+   "permission",
+   "bertanggal"
+  ],
+  "contra_bon.require_reason_out_of_tolerance": [
+   "permission",
+   "bertanggal"
+  ],
+  "contra_bon.unbilled_gr_age_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "contra_bon.value_tolerance_rupiah": [
+   "permission",
+   "bertanggal"
+  ],
+  "contra_bon.verify_sla_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "cutting.remnant_grade": [
+   "permission",
+   "bertanggal"
+  ],
+  "cutting.remnant_threshold": [
+   "permission",
+   "bertanggal"
+  ],
+  "cutting.wait_late_minutes": [
+   "permission",
+   "bertanggal"
+  ],
+  "cutting.wait_warn_minutes": [
+   "permission",
+   "bertanggal"
+  ],
+  "cutting.waste_limit_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "docref.autolink_enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "docref.pdf_max_refs": [
+   "permission",
+   "bertanggal"
+  ],
+  "docref.qr_in_pdf": [
+   "permission",
+   "bertanggal"
+  ],
+  "docref.require_parent": [
+   "permission",
+   "bertanggal"
+  ],
+  "docref.show_in_pdf": [
+   "permission",
+   "bertanggal"
+  ],
+  "docref.trace_max_depth": [
+   "permission",
+   "bertanggal"
+  ],
+  "esign.max_attempts": [
+   "bertanggal"
+  ],
+  "esign.otp_ttl_minutes": [
+   "bertanggal"
+  ],
+  "finance.base_currency": [
+   "permission",
+   "bertanggal"
+  ],
+  "finance.default_payment_term_code": [
+   "permission",
+   "bertanggal"
+  ],
+  "finance.dispatch_payment_gate": [
+   "permission",
+   "bertanggal"
+  ],
+  "finance.fiscal_year_end_month": [
+   "permission",
+   "bertanggal"
+  ],
+  "finance.lpj_wajib_lampiran": [
+   "bertanggal"
+  ],
+  "finance.rounding_tolerance_rupiah": [
+   "bertanggal"
+  ],
+  "finance.tahan_kirim_dasar_bayar": [
+   "bertanggal"
+  ],
+  "finance.tahan_kirim_tunai": [
+   "bertanggal"
+  ],
+  "finance.tunai_belum_disetor_dihitung": [
+   "bertanggal"
+  ],
+  "gl.jurnal_manual_akun_kontrol": [
+   "bertanggal"
+  ],
+  "gl.tanggal_jurnal_periodik": [
+   "bertanggal"
+  ],
+  "hr.bpjs.jht_rate_employee": [
+   "bertanggal"
+  ],
+  "hr.bpjs.jht_rate_employer": [
+   "bertanggal"
+  ],
+  "hr.bpjs.jkm_rate_employer": [
+   "bertanggal"
+  ],
+  "hr.bpjs.jp_ceiling": [
+   "bertanggal"
+  ],
+  "hr.bpjs.jp_rate_employee": [
+   "bertanggal"
+  ],
+  "hr.bpjs.jp_rate_employer": [
+   "bertanggal"
+  ],
+  "hr.bpjs.kes_ceiling": [
+   "bertanggal"
+  ],
+  "hr.bpjs.kes_rate_employee": [
+   "bertanggal"
+  ],
+  "hr.bpjs.kes_rate_employer": [
+   "bertanggal"
+  ],
+  "hr.employment_types": [
+   "permission",
+   "bertanggal"
+  ],
+  "hr.feature_toggles.bpjs_kesehatan": [
+   "bertanggal"
+  ],
+  "hr.feature_toggles.bpjs_ketenagakerjaan": [
+   "bertanggal"
+  ],
+  "hr.feature_toggles.npwp_required": [
+   "bertanggal"
+  ],
+  "hr.feature_toggles.pph21": [
+   "bertanggal"
+  ],
+  "hr.jkk_classes": [
+   "bertanggal"
+  ],
+  "hr.overtime.ambang_menit": [
+   "bertanggal"
+  ],
+  "hr.overtime.hitung_absensi": [
+   "bertanggal"
+  ],
+  "hr.overtime.hours_divisor": [
+   "bertanggal"
+  ],
+  "hr.overtime.mode": [
+   "bertanggal"
+  ],
+  "hr.overtime.multiplier": [
+   "bertanggal"
+  ],
+  "hr.overtime.sumber": [
+   "bertanggal"
+  ],
+  "hr.overtime.work_days_per_week": [
+   "bertanggal"
+  ],
+  "hr.payroll_commission_mode": [
+   "bertanggal"
+  ],
+  "hr.pembulatan_rupiah": [
+   "bertanggal"
+  ],
+  "hr.potongan_alpha": [
+   "bertanggal"
+  ],
+  "hr.potongan_cuti_tanpa_gaji": [
+   "bertanggal"
+  ],
+  "hr.potongan_telat_per_menit": [
+   "bertanggal"
+  ],
+  "hr.prorata_masuk_keluar": [
+   "bertanggal"
+  ],
+  "hr.prorata_perubahan_gaji": [
+   "bertanggal"
+  ],
+  "hr.slip_swalayan_sejak": [
+   "bertanggal"
+  ],
+  "hr.ter_enabled": [
+   "bertanggal"
+  ],
+  "insentif.dasar_omzet": [
+   "bertanggal"
+  ],
+  "insentif.harga_acuan": [
+   "bertanggal"
+  ],
+  "insentif.isi_pencairan": [
+   "bertanggal"
+  ],
+  "insentif.pemilik_angka": [
+   "bertanggal"
+  ],
+  "integrations.anthropic.enabled": [
+   "bertanggal"
+  ],
+  "integrations.anthropic.model": [
+   "bertanggal"
+  ],
+  "interco_payment.allow_netting": [
+   "bertanggal"
+  ],
+  "interco_payment.basis": [
+   "bertanggal"
+  ],
+  "interco_payment.cutoff_day": [
+   "bertanggal"
+  ],
+  "interco_payment.payment_day": [
+   "bertanggal"
+  ],
+  "interco_payment.reminder_days": [
+   "bertanggal"
+  ],
+  "interco_payment.require_full_payment": [
+   "bertanggal"
+  ],
+  "inventory.default_uom": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.drift_alert_rupiah": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.drift_critical_multiplier": [
+   "scopes",
+   "bertanggal"
+  ],
+  "inventory.intercompany_transfer_required": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.landed_cost_porsi_terjual": [
+   "bertanggal"
+  ],
+  "inventory.low_stock_default_qty": [
+   "bertanggal"
+  ],
+  "inventory.min_cut_qty": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.reorder.safety_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.reorder.velocity_window_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.split_roll_max_length": [
+   "bertanggal"
+  ],
+  "inventory.stock_analytics.best_seller_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.stock_analytics.fast_max_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.stock_analytics.new_sku_age_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.stock_analytics.slow_max_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.stock_analytics.slow_moving_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.stock_analytics.trend_band_pct": [
+   "bertanggal"
+  ],
+  "inventory.stock_analytics.trend_window_days": [
+   "bertanggal"
+  ],
+  "inventory.stock_analytics.velocity_window_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "inventory.trueup_hanya_saldo_awal": [
+   "bertanggal"
+  ],
+  "kas.lpj_tenggat_hari": [
+   "bertanggal"
+  ],
+  "kas.opname_kas_besar_hari": [
+   "permission",
+   "bertanggal"
+  ],
+  "kas.opname_kas_kecil_hari": [
+   "permission",
+   "bertanggal"
+  ],
+  "kas.opname_kasir_hari": [
+   "permission",
+   "bertanggal"
+  ],
+  "kas.pd_terbuka_maks": [
+   "bertanggal"
+  ],
+  "keamanan.lama_kunci_menit": [
+   "bertanggal"
+  ],
+  "keamanan.maks_salah_sandi": [
+   "bertanggal"
+  ],
+  "keamanan.umur_sesi_jam": [
+   "bertanggal"
+  ],
+  "kontrol.acc_desain.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.acc_sample.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.admin_boleh_sendiri": [
+   "bertanggal"
+  ],
+  "kontrol.admin_tetap_dua_orang": [
+   "bertanggal"
+  ],
+  "kontrol.amandemen.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.amandemen.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.asisten_uang_keluar.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.asisten_uang_keluar.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.bayar_hutang.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.bayar_hutang.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.biaya_masuk.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.biaya_masuk.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.buka_kembali_tutup_buku.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.buka_periode.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.cairkan_uang_muka.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.cairkan_uang_muka.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.cuti.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.harga_khusus.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.jurnal_manual.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.jurnal_manual.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.kas_keluar_manual.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.kas_keluar_manual.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.klaim_desain.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.klaim_makloon.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.klaim_makloon.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.kontrabon.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.kontrabon.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.lembar_insentif.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.lembar_insentif.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.lembur.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.lewat_batas_kredit.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.lewat_batas_kredit.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.lpj_uang_muka.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.lpj_uang_muka.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.nilai_pesanan.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.nilai_pesanan.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.pengecualian_retur.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.pengurang_piutang.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.pengurang_piutang.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.permintaan_desain.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.permintaan_internal.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.permintaan_pembelian.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.permintaan_pembelian.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.pindah_dana.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.pindah_dana.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.pindah_saldo_kas.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.pindah_uang_muka_pemasok.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.po_custom.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.po_custom.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.po_tingkat_berikut.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.proses_gaji.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.proses_gaji.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.registrasi_stok_awal.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.retur_antar_pt.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.retur_antar_pt.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.retur_pembelian.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.retur_pembelian.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.retur_penjualan.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.retur_penjualan.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.satu_pemegang_boleh_sendiri": [
+   "bertanggal"
+  ],
+  "kontrol.selisih_kas.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.selisih_kas.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.setujui_po.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.setujui_po.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.stok_opname.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.susut_makloon.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.susut_makloon.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.tagihan_kampanye.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.tagihan_kampanye.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.tagihan_pemasok.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.tagihan_pemasok.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.transfer_gudang.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.uang_muka.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.uang_muka.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.ubah_profil_kredit.batas_nominal": [
+   "bertanggal"
+  ],
+  "kontrol.ubah_profil_kredit.min_orang": [
+   "bertanggal"
+  ],
+  "kontrol.ubah_rekening.min_orang": [
+   "bertanggal"
+  ],
+  "lot.alias_mode": [
+   "bertanggal"
+  ],
+  "lot.alias_unique_scope": [
+   "bertanggal"
+  ],
+  "lot.auto_create_on_receiving": [
+   "bertanggal"
+  ],
+  "lot.enforcement_mode": [
+   "bertanggal"
+  ],
+  "lot.number_format": [
+   "bertanggal"
+  ],
+  "lot.require_dye_lot": [
+   "bertanggal"
+  ],
+  "lot.require_supplier_lot": [
+   "bertanggal"
+  ],
+  "lot.status_on_receipt": [
+   "bertanggal"
+  ],
+  "makloon.auto_claim": [
+   "bertanggal"
+  ],
+  "makloon.claim_approval_roles": [
+   "bertanggal"
+  ],
+  "makloon.contract_mode": [
+   "bertanggal"
+  ],
+  "makloon.default_shrinkage_pct": [
+   "bertanggal"
+  ],
+  "makloon.jasa_jadi_hutang": [
+   "bertanggal"
+  ],
+  "makloon.peringatan_sebelum_tenggat_hari": [
+   "bertanggal"
+  ],
+  "makloon.peruntukan_wajib_tahap": [
+   "bertanggal"
+  ],
+  "makloon.rantai_artikel": [
+   "bertanggal"
+  ],
+  "makloon.require_output_product": [
+   "bertanggal"
+  ],
+  "makloon.require_yield_reason": [
+   "bertanggal"
+  ],
+  "makloon.tolak_produk_tanpa_tahap": [
+   "bertanggal"
+  ],
+  "makloon.variance_tolerance_pct": [
+   "bertanggal"
+  ],
+  "notif.ap_due_soon_days": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.ar_due_soon_offsets": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.campaign_budget_near_pct": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.content_on_time_grace_minutes": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.content_reminder_window_minutes": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.escalation_chain": [
+   "bertanggal"
+  ],
+  "notif.low_stock_division": [
+   "permission",
+   "bertanggal"
+  ],
+  "notif.max_alerts_per_run": [
+   "bertanggal"
+  ],
+  "notif.po_arrival_lookback_hours": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.po_stage_stuck_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "notif.printer_stuck_minutes": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.reminder_recipients": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.reservation_expiry_warn_hours": [
+   "bertanggal"
+  ],
+  "notif.turn_stale_days": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.wa_broadcast_roles": [
+   "bertanggal"
+  ],
+  "notif.wa_pic_number": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.warehouse_task_stale_days": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.wo_draft_stale_days": [
+   "scopes",
+   "bertanggal"
+  ],
+  "notif.wo_released_stale_days": [
+   "scopes",
+   "bertanggal"
+  ],
+  "ops.digest_claims_retention_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "ops.log_retention_mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "ops.scheduler_runs_failed_retention_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "ops.scheduler_runs_retention_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "ops.wa_outbox_retention_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.alasan_min_huruf": [
+   "bertanggal"
+  ],
+  "payment.default_dp_percent": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.default_installment_interval": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.default_installments": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.hari_wajar_verifikasi_bank": [
+   "bertanggal"
+  ],
+  "payment.kode_bayar_awalan": [
+   "bertanggal"
+  ],
+  "payment.penalty_base": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.penalty_cap_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.penalty_min_amount": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.penalty_mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.penalty_waive_approver_role": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.penalty_waive_requires_approval": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.plan_required_above_amount": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.plan_tolerance_rupiah": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.variance_ap_tolerance_rupiah": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.variance_overpay_default": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.variance_refund_method": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.variance_reschedule_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.variance_tolerance_rupiah": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.variance_underpay_default": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.variance_writeoff_approver_role": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.variance_writeoff_max_amount": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.variance_writeoff_requires_approval": [
+   "permission",
+   "bertanggal"
+  ],
+  "payment.wajib_cara_bayar_di_pesanan": [
+   "bertanggal"
+  ],
+  "payment.wajib_nomor_referensi": [
+   "bertanggal"
+  ],
+  "pembayaran.sales_terima_tunai": [
+   "bertanggal"
+  ],
+  "pembayaran.titipan_batas_nominal": [
+   "bertanggal"
+  ],
+  "pembayaran.titipan_tenggat_setor_hari": [
+   "bertanggal"
+  ],
+  "periode.kunci_dokumen": [
+   "bertanggal"
+  ],
+  "periode.max_days_after_close": [
+   "permission",
+   "bertanggal"
+  ],
+  "periode.suspense_reason_min_chars": [
+   "bertanggal"
+  ],
+  "periode.unlock_window_hours": [
+   "permission",
+   "bertanggal"
+  ],
+  "pos.best_sellers.enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "pos.best_sellers.window_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "pos.fbt.enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "pos.featured.enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "pos.recommendation.enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "pos.reorder.enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "pricelist.customer_price_approval": [
+   "permission",
+   "bertanggal"
+  ],
+  "pricelist.customer_price_floor": [
+   "permission",
+   "bertanggal"
+  ],
+  "pricelist.customer_price_tolerance_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "purchasing.allow_item_discount": [
+   "permission",
+   "bertanggal"
+  ],
+  "purchasing.allow_order_discount": [
+   "permission",
+   "bertanggal"
+  ],
+  "purchasing.bill_price_tolerance_percent": [
+   "permission",
+   "bertanggal"
+  ],
+  "purchasing.bill_qty_tolerance_percent": [
+   "permission",
+   "bertanggal"
+  ],
+  "purchasing.material_purchase_stages": [
+   "permission",
+   "bertanggal"
+  ],
+  "purchasing.price_deviation_approval_percent": [
+   "permission",
+   "bertanggal"
+  ],
+  "purchasing.qc_on_receipt": [
+   "permission",
+   "bertanggal"
+  ],
+  "purchasing.receive_tolerance_percent": [
+   "permission",
+   "bertanggal"
+  ],
+  "purchasing.require_supplier_master": [
+   "permission",
+   "bertanggal"
+  ],
+  "purchasing.restock_source_unknown": [
+   "permission",
+   "bertanggal"
+  ],
+  "putaway.auto_draft": [
+   "permission",
+   "bertanggal"
+  ],
+  "putaway.close_reason_min_chars": [
+   "bertanggal"
+  ],
+  "qc.accept_all_with_hold_action": [
+   "permission",
+   "bertanggal"
+  ],
+  "qc.color_mismatch_action": [
+   "permission",
+   "bertanggal"
+  ],
+  "qc.four_point_enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "qc.grade_from_points": [
+   "permission",
+   "bertanggal"
+  ],
+  "qc.grade_thresholds.a_max": [
+   "permission",
+   "bertanggal"
+  ],
+  "qc.grade_thresholds.b_max": [
+   "permission",
+   "bertanggal"
+  ],
+  "qc.handfeel_mismatch_action": [
+   "permission",
+   "bertanggal"
+  ],
+  "qc.hold_reason_min_chars": [
+   "bertanggal"
+  ],
+  "qc.inspection_interval_yard": [
+   "bertanggal"
+  ],
+  "qc.inspection_min_points": [
+   "bertanggal"
+  ],
+  "qc.md_sampling_min": [
+   "permission",
+   "bertanggal"
+  ],
+  "qc.md_sampling_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "qc.sampling_min": [
+   "permission",
+   "bertanggal"
+  ],
+  "qc.sampling_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.auto_rfid_on_scan": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.blind_count": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.block_over_remaining": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.client_po_patterns": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.dn_profile_min_confirmed": [
+   "bertanggal"
+  ],
+  "receiving.dn_profile_min_share_pct": [
+   "bertanggal"
+  ],
+  "receiving.label_variance_tolerance_percent": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.line_qty_tolerance_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.min_photo_short_side_px": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_auto_orient": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_budget_warn_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_extract_packing_list": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_image_max_side": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_max_output_tokens": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_max_pages": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_model_primary": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_model_second": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_monthly_budget_usd": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_orient_model": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_photo_check": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_price_table": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_reasoning_effort": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.ocr_second_reader_mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.require_supplier_item_for_supplier_uom": [
+   "permission",
+   "bertanggal"
+  ],
+  "receiving.supplier_dn_mode": [
+   "bertanggal"
+  ],
+  "receiving.supplier_uom_input_mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "registration.finance_approval": [
+   "permission",
+   "bertanggal"
+  ],
+  "returns.bill_first": [
+   "bertanggal"
+  ],
+  "returns.block_resend_to_origin_customer": [
+   "bertanggal"
+  ],
+  "returns.customer_window_days": [
+   "bertanggal"
+  ],
+  "returns.cutloss_treatment_roles": [
+   "bertanggal"
+  ],
+  "returns.evidence_required_approve": [
+   "permission",
+   "bertanggal"
+  ],
+  "returns.evidence_required_inspect": [
+   "permission",
+   "bertanggal"
+  ],
+  "returns.evidence_required_settle": [
+   "permission",
+   "bertanggal"
+  ],
+  "returns.evidence_required_submit": [
+   "permission",
+   "bertanggal"
+  ],
+  "returns.grade_price_factors": [
+   "bertanggal"
+  ],
+  "returns.logistics_vat_enabled": [
+   "bertanggal"
+  ],
+  "returns.supplier_reminder_days": [
+   "bertanggal"
+  ],
+  "returns.supplier_window_days": [
+   "bertanggal"
+  ],
+  "rfid.evidence_retention_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "rfid.evidence_retention_mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "rfid.legacy_reads_retention_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "rnd.auto_contract_on_decide": [
+   "bertanggal"
+  ],
+  "rnd.design_acc_min_score": [
+   "bertanggal"
+  ],
+  "rnd.design_code_pattern": [
+   "bertanggal"
+  ],
+  "rnd.design_code_seq_digits": [
+   "bertanggal"
+  ],
+  "rnd.design_due_soon_days": [
+   "scopes",
+   "bertanggal"
+  ],
+  "rnd.design_prefix_artwork": [
+   "bertanggal"
+  ],
+  "rnd.design_prefix_motif": [
+   "bertanggal"
+  ],
+  "rnd.design_prefix_pattern": [
+   "bertanggal"
+  ],
+  "rnd.kpi_penalty_overdue": [
+   "bertanggal"
+  ],
+  "rnd.kpi_penalty_rework": [
+   "bertanggal"
+  ],
+  "rnd.kpi_weight_acc": [
+   "bertanggal"
+  ],
+  "rnd.kpi_weight_design": [
+   "bertanggal"
+  ],
+  "rnd.kpi_weight_on_time": [
+   "bertanggal"
+  ],
+  "rnd.kpi_weight_score": [
+   "bertanggal"
+  ],
+  "rnd.labdip_max_colors": [
+   "bertanggal"
+  ],
+  "rnd.lifecycle_enforcement": [
+   "bertanggal"
+  ],
+  "rnd.max_rounds": [
+   "bertanggal"
+  ],
+  "rnd.new_product_default_lifecycle": [
+   "bertanggal"
+  ],
+  "rnd.release_requires_route": [
+   "bertanggal"
+  ],
+  "rnd.require_attachment_on_round": [
+   "bertanggal"
+  ],
+  "rnd.require_design_for_proofing": [
+   "bertanggal"
+  ],
+  "rnd.require_stage_chain": [
+   "bertanggal"
+  ],
+  "rnd.round_sla_days": [
+   "bertanggal"
+  ],
+  "rnd.sample_decision_roles": [
+   "bertanggal"
+  ],
+  "rnd.sample_material_from_stock": [
+   "bertanggal"
+  ],
+  "rnd.sla_escalate_admin_days": [
+   "bertanggal"
+  ],
+  "rnd.spec_approval_roles": [
+   "bertanggal"
+  ],
+  "rnd.variant_axes_default": [
+   "bertanggal"
+  ],
+  "rnd.variant_axes_optional": [
+   "bertanggal"
+  ],
+  "role_home.admin": [
+   "permission",
+   "bertanggal"
+  ],
+  "role_home.manager": [
+   "permission",
+   "bertanggal"
+  ],
+  "role_home.sales": [
+   "permission",
+   "bertanggal"
+  ],
+  "role_home.warehouse": [
+   "permission",
+   "bertanggal"
+  ],
+  "saga.stuck_lock_minutes": [
+   "permission",
+   "bertanggal"
+  ],
+  "sales.allow_item_discount": [
+   "permission",
+   "bertanggal"
+  ],
+  "sales.allow_order_discount": [
+   "permission",
+   "bertanggal"
+  ],
+  "sales.allow_partial_shipment": [
+   "permission",
+   "bertanggal"
+  ],
+  "sales.batas_bayar_hari": [
+   "bertanggal"
+  ],
+  "sales.cancel_approval_when": [
+   "permission",
+   "bertanggal"
+  ],
+  "sales.group_sales_max_members": [
+   "bertanggal"
+  ],
+  "sales.keep_max_age_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "sales.quotation_enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "sales.require_so_validation": [
+   "permission",
+   "bertanggal"
+  ],
+  "sales.reservation_days": [
+   "bertanggal"
+  ],
+  "sales.sample_catalogue_base_qty": [
+   "bertanggal"
+  ],
+  "sales.sample_catalogue_soft_qty": [
+   "bertanggal"
+  ],
+  "sales.sample_payment_tolerance_pct": [
+   "permission",
+   "bertanggal"
+  ],
+  "sales.special_order_margin_pct": [
+   "bertanggal"
+  ],
+  "sales.special_order_multi_item_min": [
+   "bertanggal"
+  ],
+  "sales.tenggang_sesudah_putusan_jam": [
+   "bertanggal"
+  ],
+  "sales_admin.require_verification_before_confirm": [
+   "permission",
+   "bertanggal"
+  ],
+  "stock.atp_horizon_days": [
+   "permission",
+   "bertanggal"
+  ],
+  "tax.dpp_nilai_lain": [
+   "permission",
+   "bertanggal"
+  ],
+  "tax.dpp_nilai_lain_pembilang": [
+   "bertanggal"
+  ],
+  "tax.dpp_nilai_lain_penyebut": [
+   "bertanggal"
+  ],
+  "tax.efaktur_enabled": [
+   "permission",
+   "bertanggal"
+  ],
+  "tax.kode_transaksi_bawaan": [
+   "bertanggal"
+  ],
+  "tax.kode_transaksi_bawaan_dpp_nilai_lain": [
+   "bertanggal"
+  ],
+  "tax.kode_transaksi_diizinkan": [
+   "bertanggal"
+  ],
+  "tax.pembulatan_satuan": [
+   "bertanggal"
+  ],
+  "tax.pembulatan_tingkat": [
+   "bertanggal"
+  ],
+  "tax.pemicu_faktur": [
+   "bertanggal"
+  ],
+  "tax.pph_items": [
+   "permission",
+   "bertanggal"
+  ],
+  "tax.ppn_mode": [
+   "permission",
+   "bertanggal"
+  ],
+  "tax.ppn_rate": [
+   "permission",
+   "bertanggal"
+  ],
+  "tax.setor_pajak_jenis": [
+   "bertanggal"
+  ],
+  "tax.setor_pajak_kata_kas_manual": [
+   "bertanggal"
+  ],
+  "ui.coming_soon_collapsed": [
+   "permission",
+   "bertanggal"
+  ],
+  "ui.show_coming_soon": [
+   "permission",
+   "bertanggal"
+  ],
+  "uom.allow_override": [
+   "bertanggal"
+  ],
+  "uom.block_pct": [
+   "bertanggal"
+  ],
+  "uom.precision": [
+   "bertanggal"
+  ],
+  "uom.require_trail": [
+   "bertanggal"
+  ],
+  "uom.warn_pct": [
+   "bertanggal"
+  ],
+  "wms.location_scope_enforced": [
+   "permission",
+   "bertanggal"
+  ],
+  "wms.rfid_simulation": [
+   "permission",
+   "bertanggal"
+  ]
+ }
+}

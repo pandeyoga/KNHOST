@@ -157,6 +157,33 @@ async def _kas(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "journal_number": (je or {}).get("number", "")}
 
 
+async def lewat_batas_harian(entity_id: str, nominal: float, txn_date: str = "") -> bool:
+    """G2-D (c7-6, 09-NL-06) — True bila `kontrol.kas_keluar_manual.batas_harian` PT > 0 dan total kas keluar manual
+    langsung PT itu pada tanggal buku `txn_date` (kosong = hari ini; kas batal tidak dihitung) + `nominal` melewatinya.
+    Pengajuan yang masih menunggu belum kas, jadi tidak dihitung."""
+    from datetime import date, timedelta
+    from config_catalog_kontrol import K_BATAS_HARIAN_KAS
+    from services.book_date import tanggal_buku
+    from services.nilai_pengaturan import nilai
+    batas = _f(await nilai(K_BATAS_HARIAN_KAS, entity_id))
+    if batas <= 0:
+        return False
+    hari = tanggal_buku(txn_date or None)
+    d = date.fromisoformat(hari)
+    total = 0.0
+    async for t in db.cash_transactions.find(
+            {"entity_id": entity_id, "ref_type": "manual", "direction": "out", "status": {"$ne": "void"},
+             "txn_date": {"$gte": (d - timedelta(days=1)).isoformat(), "$lt": (d + timedelta(days=2)).isoformat()}},
+            {"_id": 0, "amount": 1, "txn_date": 1}):
+        try:
+            sama = tanggal_buku(t.get("txn_date")) == hari
+        except ValueError:   # tanggal tersimpan rusak: tidak dihitung (bukan alasan menolak kas baru)
+            sama = False
+        if sama:
+            total += _f(t.get("amount"))
+    return total + _f(nominal) > batas + EPS
+
+
 async def _kontrol(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Penilaian kontrol dua orang untuk `actor` (tombol Setujui jujur) — dua orang dibekukan (§7.8.3)."""
     from services import dual_control
@@ -315,6 +342,11 @@ async def ajukan(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str,
         raise _galat(400, "Nominal harus lebih dari 0")
     now = now_iso()
     pengaju = {"id": (actor or {}).get("id") or "", "name": (actor or {}).get("name") or ""}
+    # G2-D (4c, 09-NL-04) — potret keputusan "butuh orang kedua" saat diajukan (sebab + batas yang berlaku saat itu).
+    # Pengajuan hanya lahir bila orang kedua dibutuhkan, jadi pemutus tetap membekukan `dua_orang=True` (§7.8.3); potret
+    # menyimpan ALASANNYA. Rute memberi potret sendiri bila sebabnya aturan tambahan (batas harian, T11).
+    from services import dual_control
+    potret = p.get("kontrol_potret") or await dual_control.potret_keputusan(AKSI, entity_id, amount, dua_orang=True)
     doc: Dict[str, Any] = {
         "id": _id_dari_kunci(entity_id, kunci) if kunci else new_id("pkk"), "number": "", "entity_id": entity_id,
         "status": MENUNGGU, "cash_type": p.get("cash_type") or "", "direction": "out", "amount": amount,
@@ -323,7 +355,7 @@ async def ajukan(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str,
         "txn_date": p.get("txn_date") or now, "idempotency_key": kunci, "sidik": sidik,
         "pengaju": pengaju, "created_by": pengaju["name"], "created_by_id": pengaju["id"],
         "budget_check": p.get("budget_check"), "cash_id": "", "cash_number": "", "terbit_error": "",
-        "alasan_tolak": "", "created_at": now, "updated_at": now,
+        "alasan_tolak": "", "created_at": now, "updated_at": now, "kontrol_potret": potret,
         "jejak": [_jejak("ajukan", actor, "menunggu persetujuan orang kedua")],
     }
     if p.get("ai_card_id"):

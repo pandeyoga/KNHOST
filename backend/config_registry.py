@@ -166,13 +166,19 @@ _sisip_sub_kft7("bank-kasus", _S("kwitansi-bank", "Kwitansi menunggu cocok bank"
 # Kas & Bank 3 — jarak opname kas per jenis kas (`kas.opname_*_hari`) dan kontrol dua orang selisih opname kas
 # (`kontrol.selisih_kas.*`; sub-judul "Dua orang: pembukuan" sudah 14 kunci).
 _sisip_sub_kft7("bank-kasus", _S("opname-kas", "Opname kas (hitung uang fisik)"), sesudah="kwitansi-bank")
-_sisip_sub_kft7("persetujuan", _S("dua-orang-kas", "Dua orang: opname kas"), sesudah="dua-orang-buku")
+# G2-D — sub-judul ini juga memuat batas total kas keluar manual per hari (`kontrol.kas_keluar_manual.batas_harian`).
+_sisip_sub_kft7("persetujuan", _S("dua-orang-kas", "Dua orang: kas (opname & batas harian)"), sesudah="dua-orang-buku")
 # Kas & Bank 4 (C7) — batas uang muka karyawan (PD) terbuka per pemegang dan tenggat LPJ (`kas.pd_terbuka_maks`,
 # `kas.lpj_tenggat_hari`; sub-judul "Mata uang & tutup buku" tempat `finance.lpj_wajib_lampiran` sudah 14 kunci).
 _sisip_sub_kft7("bank-kasus", _S("uang-muka-karyawan", "Uang muka karyawan (PD) & LPJ"), sesudah="opname-kas")
 # G1-B (TAX-S) — dokumen Setor pajak: daftar jenis setoran (`tax.setor_pajak_jenis`) dan pagar kas manual
 # (`tax.setor_pajak_kata_kas_manual`). Sub-judul "Pajak" sudah 13 kunci; dua kunci baru di sub-judul sendiri.
 _sisip_sub_kft7("pajak-pembukuan", _S("setor-pajak", "Setor pajak"), sesudah="pajak")
+# G2-D (4a) — nilai yang dulu ditulis mati (`config_catalog_nilai.py` blok G2-D): umur hutang & jatuh tempo pemasok
+# ("Tagihan pemasok & kontrabon" sudah 14 kunci), penagihan & Meja Kredit, dan jendela/warna umur meja kerja.
+_sisip_sub_kft7("pembelian", _S("umur-hutang", "Umur hutang & jatuh tempo"), sesudah="tagihan")
+_sisip_sub_kft7("pembayaran-pelanggan", _S("penagihan", "Penagihan & Meja Kredit"), sesudah="kredit")
+_sisip_sub_kft7("persetujuan", _S("meja-kerja", "Meja kerja: jendela & warna umur"), sesudah="tenggat-pengingat")
 GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})
@@ -239,6 +245,11 @@ REFS = ("payment_term", "uom", "department")
 _REGISTRY: Dict[str, Dict[str, Any]] = {}
 _ORDER: List[str] = []
 
+#: G2-D (4c) — bidang yang WAJIB ditulis setiap kunci baru: izin pengubah · lingkup · bertanggal atau tidak.
+KONVENSI: Tuple[str, ...] = ("permission", "scopes", "bertanggal")
+#: kunci → bidang `KONVENSI` yang ditulis pemanggil `E()` (bukan bawaan diam-diam).
+_EKSPLISIT: Dict[str, frozenset] = {}
+
 
 def legacy_target(key: str) -> Tuple[str, str]:
     """Peta kunci registry → (scope dokumen `system_settings`, dot-path di dalam dokumen).
@@ -269,7 +280,7 @@ def E(
     step: Optional[float] = None,
     options: Optional[Sequence[Dict[str, str]]] = None,
     unit: str = "",
-    scopes: Sequence[str] = ("global", "entity"),
+    scopes: Optional[Sequence[str]] = None,
     consumers: Sequence[str] = (),
     risk: str = "low",
     requires_reason: bool = False,
@@ -282,7 +293,7 @@ def E(
     permission: Optional[Tuple[str, str]] = None,
     value_format: str = "",
     sensitif_baca: Optional[bool] = None,
-    bertanggal: bool = False,
+    bertanggal: Optional[bool] = None,
     section: str = "",
     items: str = "",
     ordered: bool = False,
@@ -293,7 +304,15 @@ def E(
 
     KF-T4 — `section` (wajib: sub-judul yang terdaftar pada kelompoknya; id kelompok lama diterjemahkan lewat
     `GROUP_ALIASES` dan memberi sub-judul tujuannya bila ada) · `items`/`ordered` (isi daftar) · `ref` (teks rujukan
-    master) · `edit_at` (`{view, preset}`: kartu tanpa editor, diubah di layar lain)."""
+    master) · `edit_at` (`{view, preset}`: kartu tanpa editor, diubah di layar lain).
+
+    G2-D (4c, 08-IZ-08) — `permission`, `scopes`, `bertanggal` yang DITULIS pemanggil dicatat (`eksplisit(key)`); tanpa
+    itu tetap berbawaan `settings.manage` · `(global, entity)` · tidak bertanggal. Kunci baru wajib menulis ketiganya
+    (penjaga `scripts/guardrails/verify_config_convention.py`, INV-CFG-KONV)."""
+    ditulis = frozenset(n for n, v in (("permission", permission), ("scopes", scopes), ("bertanggal", bertanggal))
+                        if v is not None)
+    scopes = ("global", "entity") if scopes is None else scopes
+    bertanggal = bool(bertanggal)
     if key in _REGISTRY:
         raise ValueError(f"config_registry: kunci ganda '{key}'")
     if type not in TYPES:
@@ -393,6 +412,7 @@ def E(
     }
     _REGISTRY[key] = entry
     _ORDER.append(key)
+    _EKSPLISIT[key] = ditulis
     return entry
 
 
@@ -412,6 +432,13 @@ def require(key: str) -> Dict[str, Any]:
     return entry
 
 
+def eksplisit(key: str) -> frozenset:
+    """G2-D (4c) — bidang `KONVENSI` yang ditulis eksplisit saat kunci didaftarkan. Kunci tak dikenal → `KeyError`."""
+    if key not in _REGISTRY:
+        raise KeyError(f"Setting '{key}' tidak ada di registry")
+    return _EKSPLISIT.get(key, frozenset())
+
+
 def default_of(key: str) -> Any:
     """KF-T2 (KF-06, standar §2.2) — SATU-SATUNYA nilai cadangan kode untuk kunci registry: bawaannya sendiri.
 
@@ -419,6 +446,20 @@ def default_of(key: str) -> Any:
     angka yang sama. Wadah (dict/list) dikembalikan sebagai salinan supaya pemanggil tidak mengubah registry."""
     import copy
     return copy.deepcopy(require(key)["default"])
+
+
+def bawaan_bersarang(jalur: Sequence[str], awalan: str = "") -> Dict[str, Any]:
+    """G2-D (4b, 05-A5-1/A5-2) — dokumen bawaan bersarang dari daftar JALUR kunci registry (tanpa nilai): tiap
+    `awalan + jalur` dibaca `default_of` lalu ditaruh di `jalur` bertitik. Dipakai `config_service.bawaan_global` dan
+    `hr_service.bawaan_hr` supaya bawaan grup & HR hanya ditulis di registry. Kunci tak dikenal → `KeyError`."""
+    out: Dict[str, Any] = {}
+    for j in jalur:
+        node = out
+        parts = j.split(".")
+        for p in parts[:-1]:
+            node = node.setdefault(p, {})
+        node[parts[-1]] = default_of(awalan + j)
+    return out
 
 
 def keys() -> List[str]:

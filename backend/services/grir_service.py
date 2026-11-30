@@ -36,14 +36,21 @@ def po_status_label(status: str) -> str:
     return PO_STATUS_LABEL.get(status or "", (status or "—").replace("_", " "))
 
 
-def bucket_of(age_days: int) -> str:
-    if age_days <= 30:
-        return "0-30"
-    if age_days <= 60:
-        return "31-60"
-    if age_days <= 90:
-        return "61-90"
-    return ">90"
+def bucket_of(age_days: int, batas: Optional[List[int]] = None) -> str:
+    """G2-D (4a, audit 05-A2-3) — kolom umur GR/IR (umur 0 masuk kolom pertama); batas dari `ap.aging_buckets` PT
+    (`vendor_bill_service.batas_umur_hutang`, bawaan 30/60/90 = perilaku sebelumnya). Id kolom tetap (`BUCKETS`)."""
+    from services import report_basis as rb
+    from services.vendor_bill_service import K_UMUR_HUTANG
+    e = batas if batas else rb.batas_kelompok(None, K_UMUR_HUTANG, len(BUCKETS) - 1)
+    return rb.kelompok_hari(age_days, e, BUCKETS)
+
+
+def bucket_labels(batas: Optional[List[int]] = None) -> List[Dict[str, str]]:
+    """Judul kolom umur GR/IR (bawaan "0–30 hari" … "Lebih dari 90 hari")."""
+    from services import report_basis as rb
+    from services.vendor_bill_service import K_UMUR_HUTANG
+    e = batas if batas else rb.batas_kelompok(None, K_UMUR_HUTANG, len(BUCKETS) - 1)
+    return rb.judul_kelompok(e, BUCKETS, mulai=0, lebih="Lebih dari {n} hari")
 
 
 def _age(last: str, today: str) -> int:
@@ -81,8 +88,9 @@ async def list_grir(entity_id: str, *, status: str = "terbuka", bucket: str = ""
                     page_size: int = 50) -> Dict[str, Any]:
     from services.book_date import tanggal_buku
     from services.doc_refs_service import link_of
-    from services.vendor_bill_service import MKO_KEY, grir_by_po, grir_ledger_balance
+    from services.vendor_bill_service import MKO_KEY, batas_umur_hutang, grir_by_po, grir_ledger_balance
     today = tanggal_buku()
+    batas = await batas_umur_hutang(entity_id)   # G2-D — `ap.aging_buckets` PT
     by_po = await grir_by_po(entity_id)
     unlinked = float((by_po.pop("", None) or {}).get("balance") or 0)
     by_mko = {k[len(MKO_KEY):]: by_po.pop(k) for k in [k for k in by_po if k.startswith(MKO_KEY)]}
@@ -107,14 +115,14 @@ async def list_grir(entity_id: str, *, status: str = "terbuka", bucket: str = ""
             "po_status": po.get("status") or "", "po_status_label": po_status_label(po.get("status") or ""),
             "received_value": g["received_value"], "billed_value": g["billed_value"],
             "returned_value": g["returned_value"], "cleared_value": g["cleared_value"], "balance": bal,
-            "last_receipt_at": g["last_receipt_at"], "age_days": age, "bucket": bucket_of(age),
+            "last_receipt_at": g["last_receipt_at"], "age_days": age, "bucket": bucket_of(age, batas),
             "unposted_variance": unposted.get(pid, 0.0), "open_bill_number": open_bills.get(pid, ""),
             "can_clear": bool(ready and abs(bal) > EPS and po.get("status") in CLEARABLE_PO_STATUSES
                               and pid not in open_bills),
             "link": link_of("purchase_order", po), "kind": "po", "doc_id": pid,
             "doc_number": po.get("po_number") or pid,
         })
-    mko_rows, mko_unlinked = await _makloon_rows(by_mko, today, link_of)
+    mko_rows, mko_unlinked = await _makloon_rows(by_mko, today, link_of, batas)
     rows += mko_rows
     unlinked += mko_unlinked
     total_balance = round(sum(r["balance"] for r in rows), 2)
@@ -131,7 +139,7 @@ async def list_grir(entity_id: str, *, status: str = "terbuka", bucket: str = ""
         "page_size": page_size, "total_balance": total_balance,
         "filtered_balance": round(sum(r["balance"] for r in shown), 2),
         "ledger_balance": await grir_ledger_balance(entity_id), "unlinked_balance": round(unlinked, 2),
-        "mapping_ready": ready, "as_of": today,
+        "mapping_ready": ready, "as_of": today, "bucket_labels": bucket_labels(batas),
     }
 
 
@@ -141,7 +149,8 @@ MKO_STATUS_LABEL = {"draft": "draf", "in_process": "diproses", "partially_receiv
 MKO_HINT = "Cocokkan faktur di rincian SPK"
 
 
-async def _makloon_rows(by_mko: Dict[str, Dict[str, Any]], today: str, link_of) -> tuple:
+async def _makloon_rows(by_mko: Dict[str, Dict[str, Any]], today: str, link_of,
+                        batas: Optional[List[int]] = None) -> tuple:
     """MP-T4b (K-82) — baris GR/IR jasa makloon per SPK: nilai jasa diterima, sudah difakturkan, dipotong klaim/susut,
     sisa, umur sejak terima terakhir, tagihan yang masih menunggu faktur. SPK yang sudah tidak ada → tak terhubung."""
     if not by_mko:
@@ -168,7 +177,7 @@ async def _makloon_rows(by_mko: Dict[str, Dict[str, Any]], today: str, link_of) 
             "po_status_label": "Makloon · " + MKO_STATUS_LABEL.get(o.get("status") or "", o.get("status") or "—"),
             "received_value": g["received_value"], "billed_value": g["billed_value"],
             "returned_value": g["returned_value"], "cleared_value": g["cleared_value"], "balance": g["balance"],
-            "last_receipt_at": g["last_receipt_at"], "age_days": age, "bucket": bucket_of(age),
+            "last_receipt_at": g["last_receipt_at"], "age_days": age, "bucket": bucket_of(age, batas),
             "unposted_variance": 0.0, "open_bill_number": "", "awaiting_bills": waiting.get(mid, []),
             "can_clear": False, "action_hint": MKO_HINT if waiting.get(mid) else "",
             "link": link_of("makloon_order", o),

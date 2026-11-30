@@ -79,17 +79,18 @@ def _tgl_buku(nilai: Any) -> str:
         return str(nilai)[:10]
 
 
-def _bill_row(item: Dict[str, Any], holder: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    from services.vendor_bill_service import AP_AGING_LABELS, ap_aging_bucket
+def _bill_row(item: Dict[str, Any], holder: Optional[Dict[str, Any]],
+             batas: Optional[List[int]] = None) -> Dict[str, Any]:
+    from services.vendor_bill_service import ap_aging_bucket, ap_aging_labels
     b, fin = item["bill"], item["fin"]
-    bucket = ap_aging_bucket(item["days"])
+    bucket = ap_aging_bucket(item["days"], batas)
     return {
         "bill_id": b.get("id", ""), "bill_number": b.get("bill_number", ""),
         "supplier_invoice_no": b.get("supplier_invoice_no", ""), "po_id": b.get("po_id") or "",
         "po_number": b.get("po_number", ""), "entity_id": b.get("entity_id", ""),
         "bill_date": _tgl_buku(b.get("bill_date") or b.get("created_at")),
         "due_date": item["due"] or "", "due_basis": item["basis"], "days_past_due": item["days"],
-        "aging_bucket": bucket, "aging_label": AP_AGING_LABELS[bucket],
+        "aging_bucket": bucket, "aging_label": {x["key"]: x["label"] for x in ap_aging_labels(batas)}[bucket],
         "grand_total": fin["grand_total"], "amount_paid": fin["amount_paid"], "outstanding": fin["outstanding"],
         "status": b.get("status", ""), "contra_bon": holder,
     }
@@ -100,7 +101,10 @@ async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
 
     `scope_q` = saringan PT dari `resolve_list_scope("vendor_bills", …)`. Baris diurut: lewat jatuh tempo terbesar,
     lalu sisa hutang terbesar. Kelompok umur sama dengan ringkasan Hutang › Tagihan."""
-    from services.vendor_bill_service import AP_AGING_KEYS, AP_AGING_LABELS, ap_aging_bucket, open_payables
+    from services import report_basis as rb
+    from services.vendor_bill_service import (AP_AGING_KEYS, ap_aging_bucket, ap_aging_labels, batas_umur_hutang,
+                                              open_payables)
+    batas = await batas_umur_hutang(rb.pt_tunggal(scope_q))   # G2-D — `ap.aging_buckets` (beberapa PT = grup)
     items = await open_payables(scope_q)
     holders = await _holders([it["bill"].get("id", "") for it in items])
     rows: Dict[Tuple[str, str], Dict[str, Any]] = {}
@@ -111,7 +115,7 @@ async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
         sid = b.get("supplier_id") or ""
         eid = b.get("entity_id") or ""
         sen = to_cents(it["fin"]["outstanding"])
-        bucket = ap_aging_bucket(it["days"])
+        bucket = ap_aging_bucket(it["days"], batas)
         r = rows.setdefault((sid, eid), {
             "supplier_id": sid, "supplier_name": b.get("supplier_name") or "—", "entity_id": eid,
             "bill_count": 0, "_sen": 0, "_aging": {k: 0 for k in AP_AGING_KEYS}, "_overdue": 0,
@@ -150,7 +154,7 @@ async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
     out.sort(key=lambda x: (-x["overdue"], -x["outstanding"], x["supplier_name"]))
     return {
         "rows": out,
-        "aging_labels": [{"key": k, "label": AP_AGING_LABELS[k]} for k in AP_AGING_KEYS],
+        "aging_labels": ap_aging_labels(batas), "aging_batas": batas,
         "totals": {"outstanding": from_cents(tot_sen), "aging": {k: from_cents(v) for k, v in tot_aging.items()},
                    "overdue": from_cents(sum(v for k, v in tot_aging.items() if k != "not_due")),
                    "bill_count": len(items), "supplier_count": len({s for s, _ in rows}), "row_count": len(out),
@@ -174,7 +178,8 @@ async def supplier_detail(supplier_id: str, scope_ids: List[str], scope_q: Dict[
     kontrabon terbuka (boleh dibayar sekarang atau belum), dan potongan belum dipakai. None = pemasok tidak ada."""
     from services import contra_bon_service as cbs
     from services.ap_payment_service import cb_payable_statuses
-    from services.vendor_bill_service import AP_AGING_KEYS, AP_AGING_LABELS, open_payables
+    from services import report_basis as rb
+    from services.vendor_bill_service import AP_AGING_KEYS, ap_aging_labels, batas_umur_hutang, open_payables
     sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1,
                                                             "payment_term_code": 1, "status": 1})
     if not sup:
@@ -185,7 +190,9 @@ async def supplier_detail(supplier_id: str, scope_ids: List[str], scope_q: Dict[
         # Review S5 (R-S5-03) — tanpa `contra_bon.view` hanya FAKTA "dipegang kontrabon" (alasan tidak bisa dibayar
         # langsung) yang dikirim; nomor, status, dan id kontrabonnya tidak (dulu bocor lewat baris tagihan).
         holders = {k: {"id": "", "number": "", "status": "", "status_label": ""} for k in holders}
-    bills = [_bill_row(it, holders.get(it["bill"].get("id", ""))) for it in items]
+    batas = await batas_umur_hutang(rb.pt_tunggal({"entity_id": {"$in": list(scope_ids)}} if scope_ids
+                                                  else scope_q))   # G2-D — `ap.aging_buckets`
+    bills = [_bill_row(it, holders.get(it["bill"].get("id", "")), batas) for it in items]
     bills.sort(key=lambda r: (r["due_date"] or "9999-99-99", r["bill_number"]))
     ents = sorted({b["entity_id"] for b in bills} | set(scope_ids or []))
     tol = {e: await _tolerance(e) for e in ents}
@@ -222,7 +229,7 @@ async def supplier_detail(supplier_id: str, scope_ids: List[str], scope_q: Dict[
         "supplier": {k: sup.get(k) for k in ("id", "name", "code", "entity_id", "payment_term_code", "status")},
         "entities": [{"entity_id": e, "label": names.get(e, e)} for e in ents],
         "bills": bills, "contra_bons": cbs_out, "credits": credits,
-        "aging_labels": [{"key": k, "label": AP_AGING_LABELS[k]} for k in AP_AGING_KEYS],
+        "aging_labels": ap_aging_labels(batas), "aging_batas": batas,
         "totals": {
             "outstanding": from_cents(sen), "bill_count": len(bills),
             "aging": {k: from_cents(v) for k, v in aging.items()},

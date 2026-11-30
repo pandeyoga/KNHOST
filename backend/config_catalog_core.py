@@ -65,7 +65,14 @@ E("tax.efaktur_enabled", group="pajak-pembukuan", section="pajak", type="bool", 
   risk="high",
   status="not_used", not_used_reason="Penerbitan faktur pajak mengikuti status PKP di profil PT.")
 
-E("tax.pph_items", group="pajak-pembukuan", section="pajak", type="table", default=[],
+# G2-D (4b) — bawaan = isi yang dulu ditulis ulang di `config_service.DEFAULT_GLOBAL_SETTINGS` (disemai ke dokumen grup
+# setiap instalasi, jadi itulah yang berlaku); dulu registry menulis `[]` sehingga layar dan mesin berbeda. Tarif tidak
+# berubah (PPh 23 2 %, PP 23 0,5 % nonaktif).
+E("tax.pph_items", group="pajak-pembukuan", section="pajak", type="table",
+  default=[{"code": "pph21", "name": "PPh 21 — Karyawan", "rate": 0.0, "basis": "payroll", "enabled": True},
+           {"code": "pph23", "name": "PPh 23 — Jasa/Sewa", "rate": 2.0, "basis": "manual", "enabled": True},
+           {"code": "pph_final_pp23", "name": "PPh Final UMKM (PP23)", "rate": 0.5, "basis": "omzet",
+            "enabled": False}],
   scopes=("global", "entity"),
   row_shape="list",
   columns=({"name": "enabled", "label": "Aktif", "type": "bool", "default": True, "width": "60px"},
@@ -265,9 +272,12 @@ E("ar.aging_buckets", group="pembayaran-pelanggan", section="syarat-bayar", type
   label="Kelompok umur piutang (hari)",
   help="Batas hari tiap kolom laporan Umur Piutang. Ketik dipisah koma: 30, 60, 90 berarti kolom 1–30, 31–60, "
        "61–90, dan di atas 90 hari.",
-  impact="Mengubah kolom laporan Umur Piutang serta definisi 'pelanggan bermasalah'.",
+  impact="Mengubah kolom laporan Umur Piutang serta definisi 'pelanggan bermasalah'. Kolom umur uang muka pelanggan "
+         "(Titipan & saldo kredit) memakai batas yang sama.",
   example="14, 30, 60 → kolom 1–14, 15–30, 31–60, di atas 60 hari",
-  consumers=("services/ar_aging_service.py:_bucket",), risk="medium",
+  # G2-D (4a, audit 05-A2-2; keputusan D-12 B) — umur uang muka pelanggan memakai batas yang sama.
+  consumers=("services/ar_aging_service.py:_bucket", "services/advance_report_service.py:advance_report"),
+  risk="medium",
   items="int_asc")
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -566,7 +576,10 @@ E("commission.achievement_tiers", type="table", row_shape="list", default=[{"cap
 # ═══════════════════════════════════════════════════════════════════════════
 # PERSETUJUAN & AMBANG
 # ═══════════════════════════════════════════════════════════════════════════
-E("approval.extra_levels", group="persetujuan", section="umum", type="table", default={},
+# G2-D (4b) — bawaan = isi yang dulu ditulis ulang di `config_service.DEFAULT_GLOBAL_SETTINGS` (PO ≥ Rp 500 jt →
+# Direksi), sumber `approval_policy_service.default_rows_for` (migrasi KP-T4) bila dokumen grup tidak memuatnya.
+E("approval.extra_levels", group="persetujuan", section="umum", type="table",
+  default={"purchase_order": [{"min_amount": 500000000, "role": "admin", "label": "Direksi"}]},
   scopes=("global", "entity"), simulate="approval",
   label="Jenjang persetujuan tambahan",
   help="Persetujuan tingkat kedua dan seterusnya (mis. Direksi) untuk dokumen bernilai besar. Hanya berjalan bila "
@@ -1267,9 +1280,12 @@ E("notif.ap_due_soon_days", group="notifikasi", section="tenggat-pengingat", typ
   label="Ingatkan hutang jatuh tempo dalam (hari)",
   help="Tagihan pemasok yang jatuh tempo dalam sekian hari atau sudah lewat diingatkan. 0 = hanya yang sudah "
        "lewat jatuh tempo (dan jatuh tempo hari ini).",
-  impact="Makin besar, makin awal tagihan diingatkan ke penerima pengingat hutang.",
+  impact="Makin besar, makin awal tagihan diingatkan ke penerima pengingat hutang. Antrean \"Hutang jatuh tempo\" Meja "
+         "Keuangan dan angka \"Jatuh tempo n hari\" di kartu pemasok memakai angka yang sama.",
   example="7 → tagihan yang jatuh tempo 5 hari lagi ikut diingatkan",
-  consumers=("services/alert_service.py:job_ap_due",), **_KPT7)
+  # G2-D (4a, audit 05-A2-10, 12-CC-05) — antrean meja & kartu pemasok dulu menulis 7 hari sendiri (satu angka satu pemilik).
+  consumers=("services/alert_service.py:job_ap_due", "services/work_desk_service.py:finance_desk",
+             "services/party_card.py:supplier_card"), **_KPT7)
 
 E("notif.wo_released_stale_days", group="notifikasi", section="tenggat-pengingat", type="duration", default=3, min=1, max=90, step=1, unit="hari",
   label="Perintah kerja dirilis tertunda setelah",

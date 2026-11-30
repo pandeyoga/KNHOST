@@ -501,14 +501,21 @@ async def collection_reminders(
     if not sel:
         return []
     order_ids = [r["order_id"] for r in sel]
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    # G2-D (4a, audit 05-A2-8) — masa tenang sesudah "sudah ditagih" = `ar.followup_cooldown_days` PT pesanan (bawaan 7).
+    from services.nilai_pengaturan import nilai
+    tenang = {e: int(await nilai("ar.followup_cooldown_days", e)) for e in {r.get("entity_id") or "" for r in sel}}
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=max(tenang.values(), default=0))).isoformat()
     fus = await db.collection_followups.find(
         {"order_id": {"$in": order_ids}, "outcome": "reminded", "created_at": {"$gte": cutoff}},
-        {"_id": 0, "order_id": 1},
+        {"_id": 0, "order_id": 1, "created_at": 1},
     ).to_list(4000)
-    reminded = {f["order_id"] for f in fus}
+    terakhir: Dict[str, str] = {}
+    for f in fus:
+        terakhir[f["order_id"]] = max(terakhir.get(f["order_id"], ""), str(f.get("created_at") or ""))
     for r in sel:
-        r["reminded"] = r["order_id"] in reminded
+        batas = (now - timedelta(days=tenang.get(r.get("entity_id") or "", 0))).isoformat()
+        r["reminded"] = terakhir.get(r["order_id"], "") >= batas if r["order_id"] in terakhir else False
         r["due_soon"] = (not r["overdue"]) and r["days_late"] >= -span
     sel.sort(key=lambda r: r["days_late"], reverse=True)
     return sel

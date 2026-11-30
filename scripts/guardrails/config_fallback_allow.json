@@ -107,20 +107,6 @@
    "alasan": "Garis dasar KF-T8: cadangan `or 0` ≠ bawaan 100, hanya terpakai bila nilai tersimpan kosong/None. Ganti dengan `config_registry.default_of`, lalu hapus butir ini."
   },
   {
-   "file": "backend/services/ai_insights.py",
-   "key": "ai.anomaly_cover_days",
-   "line_text": "await value_of(\"ai.anomaly_cover_days\") or 14",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: cadangan 14 = bawaan registry; ganti dengan `config_registry.default_of(\"ai.anomaly_cover_days\")`, lalu hapus butir ini."
-  },
-  {
-   "file": "backend/services/ai_insights.py",
-   "key": "ai.anomaly_drop_pct",
-   "line_text": "await value_of(\"ai.anomaly_drop_pct\") or 30",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: cadangan 30 = bawaan registry; ganti dengan `config_registry.default_of(\"ai.anomaly_drop_pct\")`, lalu hapus butir ini."
-  },
-  {
    "file": "backend/services/ai_schedules.py",
    "key": "ai.chat_retention_days",
    "line_text": "await value_of(\"ai.chat_retention_days\") or 180",
@@ -171,13 +157,6 @@
   },
   {
    "file": "backend/services/bank_recon_service.py",
-   "key": "bank.holding_max_age_days",
-   "line_text": "raw.get(\"holding_max_age_days\") or 7",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: cadangan 7 = bawaan registry; ganti dengan `config_registry.default_of(\"bank.holding_max_age_days\")`, lalu hapus butir ini."
-  },
-  {
-   "file": "backend/services/bank_recon_service.py",
    "key": "bank.match_weight_amount",
    "line_text": "raw.get(\"match_weight_amount\") or 0",
    "jenis": "hanya_bila_kosong",
@@ -210,13 +189,6 @@
    "line_text": "raw.get(\"rule_bonus_score\") or 0",
    "jenis": "hanya_bila_kosong",
    "alasan": "Garis dasar KF-T8: cadangan `or 0` ≠ bawaan 15, hanya terpakai bila nilai tersimpan kosong/None. Ganti dengan `config_registry.default_of`, lalu hapus butir ini."
-  },
-  {
-   "file": "backend/services/bank_recon_service.py",
-   "key": "bank.rule_learn_after",
-   "line_text": "raw.get(\"rule_learn_after\") or 3",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: cadangan 3 = bawaan registry; ganti dengan `config_registry.default_of(\"bank.rule_learn_after\")`, lalu hapus butir ini."
   },
   {
    "file": "backend/services/bank_recon_service.py",
@@ -339,13 +311,6 @@
   },
   {
    "file": "backend/services/finance_case_service.py",
-   "key": "case.duplicate_window_days",
-   "line_text": "raw.get(\"duplicate_window_days\") or 7",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: cadangan 7 = bawaan registry; ganti dengan `config_registry.default_of(\"case.duplicate_window_days\")`, lalu hapus butir ini."
-  },
-  {
-   "file": "backend/services/finance_case_service.py",
    "key": "case.high_amount_threshold",
    "line_text": "raw.get(\"high_amount_threshold\") or 0",
    "jenis": "hanya_bila_kosong",
@@ -364,20 +329,6 @@
    "line_text": "raw.get(\"require_approval_above\") or 0",
    "jenis": "hanya_bila_kosong",
    "alasan": "Garis dasar KF-T8: cadangan `or 0` ≠ bawaan 5000000, hanya terpakai bila nilai tersimpan kosong/None. Ganti dengan `config_registry.default_of`, lalu hapus butir ini."
-  },
-  {
-   "file": "backend/services/finance_case_service.py",
-   "key": "case.sla_hours",
-   "line_text": "raw.get(\"sla_hours\") or 24",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: cadangan 24 = bawaan registry; ganti dengan `config_registry.default_of(\"case.sla_hours\")`, lalu hapus butir ini."
-  },
-  {
-   "file": "backend/services/finance_case_service.py",
-   "key": "case.sla_hours_high",
-   "line_text": "raw.get(\"sla_hours_high\") or 8",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: cadangan 8 = bawaan registry; ganti dengan `config_registry.default_of(\"case.sla_hours_high\")`, lalu hapus butir ini."
   },
   {
    "file": "backend/services/goods_receipt_ocr_service.py",
@@ -490,13 +441,6 @@
    "line_text": "await _config(\"antar_entitas.pricing_mode\", seller) or \"fixed_price\"",
    "jenis": "sama_bawaan",
    "alasan": "Garis dasar KF-T8: cadangan 'fixed_price' = bawaan registry; ganti dengan `config_registry.default_of(\"antar_entitas.pricing_mode\")`, lalu hapus butir ini."
-  },
-  {
-   "file": "backend/services/interco_service.py",
-   "key": "antar_entitas.settlement_reminder_days",
-   "line_text": "await _config(\"antar_entitas.settlement_reminder_days\") or 30",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: `or 30` = bawaan registry dan arti 0 tertulis di penjelasan kunci (\"Isi 0 dibaca sistem sebagai …\"); ganti dengan `or config_registry.default_of(\"antar_entitas.settlement_reminder_days\")`, lalu hapus butir ini."
   },
   {
    "file": "backend/services/interco_service.py",
@@ -693,13 +637,6 @@
    "line_text": "pol.get(\"max_rounds\") or 3",
    "jenis": "sama_bawaan",
    "alasan": "Garis dasar KF-T8: cadangan 3 = bawaan registry; ganti dengan `config_registry.default_of(\"rnd.max_rounds\")`, lalu hapus butir ini."
-  },
-  {
-   "file": "backend/services/rnd_sample_service.py",
-   "key": "rnd.round_sla_days",
-   "line_text": "pol.get(\"round_sla_days\") or 7",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: cadangan 7 = bawaan registry; ganti dengan `config_registry.default_of(\"rnd.round_sla_days\")`, lalu hapus butir ini."
   },
   {
    "file": "backend/services/roll_service.py",

@@ -1,0 +1,213 @@
+{
+ "basis": "99bf0e7",
+ "catatan": "Potret literal DEFAULT_GLOBAL_SETTINGS (services/config_service.py:27-157) dan DEFAULT_HR_SETTINGS (services/hr_service.py:23-48) di basis, sebelum G2-D 4b. Uji pembukti angka sama.",
+ "global": {
+  "returns": {
+   "customer_window_days": 21,
+   "supplier_window_days": 21,
+   "bill_first": true,
+   "supplier_reminder_days": 3
+  },
+  "interco_payment": {
+   "allow_netting": false,
+   "require_full_payment": true,
+   "cutoff_day": 0,
+   "payment_day": 0,
+   "basis": "",
+   "reminder_days": 3
+  },
+  "tax": {
+   "ppn_rate": 12.0,
+   "dpp_nilai_lain": true,
+   "ppn_mode": "excluded",
+   "efaktur_enabled": true,
+   "pph_items": [
+    {
+     "code": "pph21",
+     "name": "PPh 21 — Karyawan",
+     "rate": 0.0,
+     "basis": "payroll",
+     "enabled": true
+    },
+    {
+     "code": "pph23",
+     "name": "PPh 23 — Jasa/Sewa",
+     "rate": 2.0,
+     "basis": "manual",
+     "enabled": true
+    },
+    {
+     "code": "pph_final_pp23",
+     "name": "PPh Final UMKM (PP23)",
+     "rate": 0.5,
+     "basis": "omzet",
+     "enabled": false
+    }
+   ]
+  },
+  "finance": {
+   "base_currency": "IDR",
+   "fiscal_year_end_month": 12,
+   "default_payment_term_code": "NET30"
+  },
+  "sales": {
+   "quotation_enabled": false,
+   "allow_partial_shipment": true,
+   "allow_order_discount": false,
+   "allow_item_discount": false,
+   "require_so_validation": false
+  },
+  "inventory": {
+   "default_uom": "meter",
+   "min_cut_qty": 0.5,
+   "stock_analytics": {
+    "velocity_window_days": 90,
+    "best_seller_pct": 20,
+    "slow_moving_pct": 20,
+    "new_sku_age_days": 90
+   },
+   "reorder": {
+    "velocity_window_days": 90,
+    "safety_days": 7
+   },
+   "intercompany_transfer_required": true
+  },
+  "purchasing": {
+   "receive_tolerance_percent": 2.0,
+   "require_supplier_master": false,
+   "qc_on_receipt": true,
+   "price_deviation_approval_percent": 10.0,
+   "allow_item_discount": true,
+   "allow_order_discount": true,
+   "bill_qty_tolerance_percent": 0.0,
+   "bill_price_tolerance_percent": 5.0
+  },
+  "qc": {
+   "grade_thresholds": {
+    "a_max": 20.0,
+    "b_max": 40.0
+   },
+   "four_point_enabled": true
+  },
+  "approval": {
+   "extra_levels": {
+    "purchase_order": [
+     {
+      "min_amount": 500000000,
+      "role": "admin",
+      "label": "Direksi"
+     }
+    ]
+   }
+  },
+  "allocation": {
+   "mode": "auto",
+   "roll_pick_sales": true,
+   "makloon_reserve_mode": "block",
+   "priority_order": [
+    "owner",
+    "lot",
+    "location",
+    "roll_efficiency"
+   ],
+   "lot_mode": "prefer_single",
+   "lot_selection": "fifo",
+   "location_pref": "single_warehouse",
+   "allow_intercompany": true,
+   "allow_partial": true,
+   "dye_lot_strict": false
+  },
+  "ui": {
+   "show_coming_soon": true,
+   "coming_soon_collapsed": true
+  },
+  "role_home": {
+   "admin": "admin",
+   "manager": "reports",
+   "sales": "sales",
+   "warehouse": "operations"
+  },
+  "ar": {
+   "denda_rate_pct_per_month": 2.0,
+   "grace_days": 0,
+   "aging_buckets": [
+    30,
+    60,
+    90
+   ]
+  },
+  "commission": {
+   "strategy": "per_sku",
+   "incentive_unit": "meter",
+   "default_margin_cap_pct": 50.0,
+   "discount_threshold_type": "pct",
+   "discount_threshold": 10.0,
+   "discount_mechanic": "tier_factor",
+   "discount_factor": 0.5,
+   "discount_potong_rp": 0.0
+  }
+ },
+ "hr": {
+  "bpjs": {
+   "kes_rate_employee": 1.0,
+   "kes_rate_employer": 4.0,
+   "kes_ceiling": 12000000,
+   "jht_rate_employee": 2.0,
+   "jht_rate_employer": 3.7,
+   "jp_rate_employee": 1.0,
+   "jp_rate_employer": 2.0,
+   "jp_ceiling": 10042300,
+   "jkm_rate_employer": 0.3
+  },
+  "jkk_classes": [
+   {
+    "class": "I",
+    "rate": 0.24
+   },
+   {
+    "class": "II",
+    "rate": 0.54
+   },
+   {
+    "class": "III",
+    "rate": 0.89
+   },
+   {
+    "class": "IV",
+    "rate": 1.27
+   },
+   {
+    "class": "V",
+    "rate": 1.74
+   }
+  ],
+  "ptkp_table": {
+   "TK0": 54000000,
+   "TK1": 58500000,
+   "TK2": 63000000,
+   "TK3": 67500000,
+   "K0": 58500000,
+   "K1": 63000000,
+   "K2": 67500000,
+   "K3": 72000000
+  },
+  "ter_enabled": true,
+  "overtime": {
+   "multiplier": 1.5,
+   "hours_divisor": 173
+  },
+  "feature_toggles": {
+   "bpjs_kesehatan": true,
+   "bpjs_ketenagakerjaan": true,
+   "pph21": true,
+   "npwp_required": false
+  },
+  "employment_types": [
+   "tetap",
+   "kontrak",
+   "harian",
+   "borongan"
+  ],
+  "payroll_commission_mode": "accrue_then_settle"
+ }
+}

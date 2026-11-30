@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from db import db
 from config_divisions import DIVISION_BY_ID
 from services import rnd_gate
+from config_registry import default_of
 
 COLL = "md_samples"
 
@@ -211,8 +212,9 @@ async def weights(entity_id: str = "") -> Dict[str, Any]:
         "design": float(pol.get("kpi_weight_design") or 0),
         "penalty_rework": float(pol.get("kpi_penalty_rework") or 0),
         "penalty_overdue": float(pol.get("kpi_penalty_overdue") or 0),
-        "escalate_admin_days": int(pol.get("sla_escalate_admin_days") or 3),
-        "round_sla_days": int(pol.get("round_sla_days") or 7),
+        # G2-D (05-A5-3) — registry `min=1`: 0 tidak bisa disimpan; cadangan = bawaan registry (bukan angka sendiri).
+        "escalate_admin_days": int(pol.get("sla_escalate_admin_days") or default_of("rnd.sla_escalate_admin_days")),
+        "round_sla_days": int(pol.get("round_sla_days") or default_of("rnd.round_sla_days")),
     }
 
 

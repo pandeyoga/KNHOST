@@ -43,6 +43,9 @@ from services import master_registry as mreg   # FASE T — satu pembaca master 
 from services import atomic_claim as _saga     # FIX-3b — klaim MKO issue/batal (STM-OUT-6)
 logger = logging.getLogger(__name__)
 
+#: G2-D (4a, audit 05-A4-1; O9-6) — batas nilai barang sisa makloon (% nilai WIP yang dikliring), per PT.
+K_BATAS_NILAI_SISA = "makloon.batas_nilai_sisa_pct"
+
 
 DRAFT, IN_PROCESS, PARTIAL, COMPLETED, CANCELLED = (
     "draft", "in_process", "partially_received", "completed", "cancelled")
@@ -1631,8 +1634,17 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     #    produk output & dinilai 0 (perilaku lama, tetap rekonsiliasi).
     by_pid = step.get("byproduct_product_id") or ""
     sisa_value = 0.0
+    batas_sisa = None
     if actual_by > 0 and by_pid:
-        sisa_value = round(min(actual_by * input_unit_cost, wip_total * 0.95), 2)
+        # G2-D (4a, audit 05-A4-1; keputusan O9-6) — nilai barang sisa paling banyak `makloon.batas_nilai_sisa_pct` % WIP
+        # (bawaan 95 = konstanta 0,95 sebelumnya). Dipotret di kemajuan terima supaya terima ulang memakai angka yang sama
+        # walau pengaturan berubah di sela, lalu dicatat di langkah (`byproduct_value_cap_pct`).
+        if prog.get("batas_sisa_pct") is None:
+            from services.nilai_pengaturan import nilai
+            prog["batas_sisa_pct"] = float(await nilai(K_BATAS_NILAI_SISA, entity_id))
+            await _save_prog()
+        batas_sisa = float(prog["batas_sisa_pct"])
+        sisa_value = round(min(actual_by * input_unit_cost, wip_total * (batas_sisa / 100.0)), 2)
     by_unit_cost = round(sisa_value / actual_by, 4) if (actual_by > 0 and sisa_value > 0) else 0.0
 
     output_value = round(wip_total - sisa_value, 2)
@@ -1739,7 +1751,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         "receive_uom_trail": receive_trail,
         "output_value": output_value, "output_unit_cost": out_uc,
         "byproduct_value": sisa_value, "byproduct_lot": byproduct_lot,
-        "byproduct_product_id": by_pid, "received_at": now_iso(),
+        "byproduct_product_id": by_pid, "byproduct_value_cap_pct": batas_sisa, "received_at": now_iso(),
         "lots": created_lots, "output_warehouse_id": out_wh,
         "input_lot_ids": _input_lot_ids,
         "output_lot_ids": sorted({l["lot_id"] for l in created_lots if l.get("lot_id")}),

@@ -75,14 +75,15 @@ async def policy(entity_id: str = "") -> Dict[str, Any]:
     ctx = {"entity_id": entity_id or ""}
     raw = {k.split(".", 1)[1]: await value_of(k, ctx) for k in CFG_KEYS}
     return {
-        "sla_hours": int(raw.get("sla_hours") or 24),
-        "sla_hours_high": int(raw.get("sla_hours_high") or 8),
+        # G2-D (05-A5-3) — registry `min=1`: cadangan = bawaan registry (bukan angka sendiri).
+        "sla_hours": int(raw.get("sla_hours") or default_of("case.sla_hours")),
+        "sla_hours_high": int(raw.get("sla_hours_high") or default_of("case.sla_hours_high")),
         "high_amount": float(raw.get("high_amount_threshold") or 0),
         "require_evidence": bool(raw.get("require_evidence")),
         "approval_above": float(raw.get("require_approval_above") or 0),
         "approver_role": str(raw.get("approver_role") or "manager").lower(),
         "refund_max": float(raw.get("refund_max_amount") or 0),
-        "dup_window_days": int(raw.get("duplicate_window_days") or 7),
+        "dup_window_days": int(raw.get("duplicate_window_days") or default_of("case.duplicate_window_days")),
         # KF-T3 (KF-10) — registry `min=1`: 0 tidak bisa disimpan; cadangan = bawaan registry (bukan angka sendiri).
         "holding_days": int(raw.get("holding_case_after_days") or default_of("case.holding_case_after_days")),
         "auto_charge_max": float(raw.get("auto_bank_charge_max") or 0),

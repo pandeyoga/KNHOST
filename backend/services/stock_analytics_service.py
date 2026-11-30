@@ -20,7 +20,7 @@ dengan moving average sebagai ukuran laju permintaan.
 Semua entity-scoped via resolve_list_scope. Ambang CONFIGURABLE (config_service.inventory.stock_analytics).
 """
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from db import db
 from entity_scope import EntityContext, resolve_list_scope
@@ -183,10 +183,26 @@ async def _first_roll_dates(ctx: Optional[EntityContext], entity_id: Optional[st
 # data historis/seed ('outbound_dispatch'). Retur ('return_out') = balik masuk → diabaikan.
 SALE_MOVEMENT_TYPES = {"outbound_ship", "outbound_dispatch"}
 
-AGING_BUCKETS = [
-    ("0-30", 0, 30), ("31-60", 31, 60), ("61-90", 61, 90),
-    ("91-180", 91, 180), (">180", 181, 10 ** 9),
-]
+#: G2-D (4a, audit 05-A2-4) — pita umur persediaan dari `inventory.stock_analytics.age_buckets` per PT (bawaan 30, 60, 90,
+#: 180 = pita sebelum G2-D: 0-30, 31-60, 61-90, 91-180, >180). Nama pita = rentang harinya (layar menampilkannya).
+K_UMUR_STOK = "inventory.stock_analytics.age_buckets"
+UMUR_STOK_MAKS_BATAS = 6
+
+
+def kelompok_umur_stok(batas: List[int]) -> List[Tuple[str, int, int]]:
+    """[(nama, hari bawah, hari atas)] dari batas menaik: 0–b1, b1+1–b2, …, > batas terakhir."""
+    out: List[Tuple[str, int, int]] = []
+    bawah = 0
+    for atas in batas:
+        out.append((f"{bawah}-{atas}", bawah, atas))
+        bawah = atas + 1
+    out.append((f">{batas[-1]}", bawah, 10 ** 9))
+    return out
+
+
+def _kelompok_bawaan() -> List[Tuple[str, int, int]]:
+    from services import report_basis as rb
+    return kelompok_umur_stok(rb.batas_kelompok(None, K_UMUR_STOK, UMUR_STOK_MAKS_BATAS))
 
 
 def _parse_ts(ts: Optional[str]) -> Optional[datetime]:
@@ -208,11 +224,13 @@ def _age_days(now: datetime, dt: datetime) -> int:
     return (now.astimezone(WIB).date() - dt.astimezone(WIB).date()).days
 
 
-def _age_bucket(days: int) -> str:
-    for name, lo, hi in AGING_BUCKETS:
+def _age_bucket(days: int, kelompok: Optional[List[Tuple[str, int, int]]] = None) -> str:
+    """Pita umur `days`; di luar semua pita (umur negatif: tanggal masa depan) → pita terakhir (seperti sebelumnya)."""
+    kel = kelompok or _kelompok_bawaan()
+    for name, lo, hi in kel:
         if lo <= days <= hi:
             return name
-    return ">180"
+    return kel[-1][0]
 
 
 async def product_sales_velocity(
@@ -307,7 +325,10 @@ async def compute_stock_analytics(
     seg_value: Dict[tuple, float] = {}
     seg_base: Dict[tuple, float] = {}
     seg_oldest_age: Dict[tuple, int] = {}
-    aging: Dict[str, Dict[str, float]] = {name: {"qty": 0.0, "value": 0.0} for name, _, _ in AGING_BUCKETS}
+    from services import report_basis as rb
+    kelompok = kelompok_umur_stok(await rb.batas_pengaturan(
+        K_UMUR_STOK, entity_id if entity_id and entity_id != "all" else "", UMUR_STOK_MAKS_BATAS))
+    aging: Dict[str, Dict[str, float]] = {name: {"qty": 0.0, "value": 0.0} for name, _, _ in kelompok}
     for r in rolls:
         if r.get("status") not in PHYSICAL_STATUSES:
             continue
@@ -325,7 +346,7 @@ async def compute_stock_analytics(
         age = _age_days(now, dt) if dt else 9999
         if key not in seg_oldest_age or age > seg_oldest_age[key]:
             seg_oldest_age[key] = age
-        b = _age_bucket(age)
+        b = _age_bucket(age, kelompok)
         aging[b]["qty"] += length
         aging[b]["value"] += value
 
@@ -468,7 +489,7 @@ async def compute_stock_analytics(
             "cost_basis_label": "Biaya penuh roll (dasar + landed cost)",
             "aging_filtered_by_category": bool(category),
             "by_class": by_class,
-            "aging_buckets": [{"bucket": name, **aging[name]} for name, _, _ in AGING_BUCKETS],
+            "aging_buckets": [{"bucket": name, **aging[name]} for name, _, _ in kelompok],
             "dead_value": by_class["dead"]["value"],
             "dead_skus": by_class["dead"]["count"],
             "never_sold_skus": never_sold_count,

@@ -74,11 +74,18 @@ function rowValueText(row, kind) {
   return formatCurrency(Number(row.value) || 0);
 }
 
-/** Warna teks umur: lewat jatuh tempo / ≥ 7 hari merah, ≥ 3 hari jingga, selain itu abu. */
-function ageClass(row) {
+/** G2-D (12-CC-05) — batas bawaan `desk.umur_jingga_hari` / `desk.umur_merah_hari` (registry); dipakai HANYA untuk
+ * baris yang tidak dicap server (meja Potong & Admin Sample menyusun barisnya sendiri). */
+const UMUR_BAWAAN = { jingga: 3, merah: 7 };
+const KELAS_NADA = { danger: "text-kn-danger-text", warning: "text-kn-warning-text" };
+
+/** Warna teks umur: cap server `age_tone` (batas dari Pusat Pengaturan); tanpa cap → lewat jatuh tempo / ≥ 7 hari
+ * merah, ≥ 3 hari jingga, selain itu abu. */
+export function ageClass(row) {
+  if (row && typeof row.age_tone === "string") return KELAS_NADA[row.age_tone] || "text-kn-text-2";
   const d = Number(row?.age_days || 0);
-  if (row?.age_kind === "overdue" || d >= 7) return "text-kn-danger-text";
-  if (d >= 3) return "text-kn-warning-text";
+  if (row?.age_kind === "overdue" || d >= UMUR_BAWAAN.merah) return "text-kn-danger-text";
+  if (d >= UMUR_BAWAAN.jingga) return "text-kn-warning-text";
   return "text-kn-text-2";
 }
 

@@ -108,7 +108,7 @@ async def sales_admin_desk(request: Request, entity_id: str = Query("")) -> Dict
     setiap antrean meja ini mensyaratkannya); antrean disaring per izin di server."""
     actor = await require_any_permission(request, _dqa.pintu("sales_admin"))
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.sales_admin_desk(actor, scope, ids, await _perms(actor))
+    return await desks.cap_warna_umur(await desks.sales_admin_desk(actor, scope, ids, await _perms(actor)))
 
 
 @router.get("/sales-orders/{order_id}/verification")
@@ -226,7 +226,7 @@ async def md_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any
     """Antrean MD: permintaan desain, sample/labdip, PR bahan, SPK tanpa acuan."""
     actor = await require_permission(request, "design_request", "view")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.md_desk(actor, scope, ids)
+    return await desks.cap_warna_umur(await desks.md_desk(actor, scope, ids))
 
 
 @router.get("/warehouse-admin/desk")
@@ -234,7 +234,7 @@ async def warehouse_admin_desk(request: Request, entity_id: str = Query("")) -> 
     """Antrean Admin Gudang: SJ belum diangkut, outbound, inbound PO, SPK, opname/transfer, logistik."""
     actor = await require_permission(request, "wms", "view")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.warehouse_admin_desk(actor, scope, ids)
+    return await desks.cap_warna_umur(await desks.warehouse_admin_desk(actor, scope, ids))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -257,7 +257,7 @@ async def finance_desk(request: Request, entity_id: str = Query("")) -> Dict[str
     # mengikuti cakupan pemilik (`work_desk_service.finance_desk`).
     actor = await require_any_permission(request, _dqa.pintu("finance"))
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.finance_desk(actor, scope, ids, await _perms(actor))
+    return await desks.cap_warna_umur(await desks.finance_desk(actor, scope, ids, await _perms(actor)))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -278,4 +278,4 @@ async def my_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any
                             detail="Peran Anda belum punya meja kerja. Buka menu yang tersedia di samping.")
     _, scope, ids = await _scope(request, entity_id or None)
     perms = (await permission_matrix()).get(actor.get("role", ""), {}) or {}
-    return await rdesk.role_desk(desk, actor, scope, ids, perms)
+    return await desks.cap_warna_umur(await rdesk.role_desk(desk, actor, scope, ids, perms))

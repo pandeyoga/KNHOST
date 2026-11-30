@@ -21,7 +21,8 @@ Kas & Bank 4 (C7) — `docs/superpowers/specs/2026-11-28-kas-bank-4-uang-muka-de
 - **Pemegang** PD (`pemegang = {jenis: pengguna|karyawan, id, nama}`): bawaan pembuat PD; pembuat boleh memilih karyawan
   HR aktif PT dokumen. PD lama tanpa bidang = pembuatnya (`created_by_id`/`created_by`), dibaca tanpa ditulis ulang.
   Karyawan yang tertaut akun login (`hr_employees.user_id`) dihitung sebagai pengguna itu (`kunci_kanonik`).
-- **Batas PD terbuka** per pemegang (`kas.pd_terbuka_maks` PT dokumen, 0 = tanpa batas; pengguna dihitung lintas PT):
+- **Batas PD terbuka** per pemegang (`kas.pd_terbuka_maks`, satu angka grup sejak G2-D/M9 b, 0 = tanpa batas; pengguna
+  dihitung lintas PT):
   diperiksa saat **ajukan** (PD lain diajukan s.d. belum tuntas) dan saat **cairkan** (PD lain yang dipegang: cair belum
   tuntas, `settled` dengan sisa masih di tangan, atau disetujui yang kasnya sudah keluar tetapi jurnalnya gagal) di dalam
   kunci per pemegang (`cash_advance_locks`). Cair ulang PD yang kasnya sudah keluar (`disbursement_attempt`) tidak
@@ -666,10 +667,12 @@ async def karyawan_pemegang(entity_id: str, q: str = "") -> List[Dict[str, Any]]
     return await ccs.karyawan(entity_id, q)
 
 
-async def batas_pd_terbuka(entity_id: str) -> int:
-    """`kas.pd_terbuka_maks` PT dokumen: berapa PD terbuka yang boleh dipegang satu orang (0 = tanpa batas)."""
+async def batas_pd_terbuka(entity_id: str = "") -> int:
+    """`kas.pd_terbuka_maks`: berapa PD terbuka yang boleh dipegang satu orang (0 = tanpa batas). G2-D (keputusan M9 b)
+    — satu angka GRUP, karena PD terbuka dihitung gabungan semua PT; `entity_id` (PT dokumen) tidak lagi menentukan
+    angkanya (parameter dipertahankan untuk pemanggil lama)."""
     try:
-        return max(int(await _nilai_pengaturan(K_PD_TERBUKA_MAKS, entity_id)), 0)
+        return max(int(await _nilai_pengaturan(K_PD_TERBUKA_MAKS, "")), 0)
     except (TypeError, ValueError):
         import config_registry as _reg
         return int(_reg.default_of(K_PD_TERBUKA_MAKS))

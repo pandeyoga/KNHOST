@@ -46,7 +46,10 @@ SUPPLIER_SECTIONS: Sequence[Tuple[str, Sequence[Izin]]] = (
 _NOMINAL_PELANGGAN = ("credit_limit", "deposit_balance", "ar_outstanding", "outstanding", "overdue_amount",
                       "available_credit", "store_credit_balance", "credit")
 
-JATUH_TEMPO_HARI = 7   # "Jatuh tempo 7 hari" = nama angka di kepala kartu pemasok (spesifikasi layar), bukan aturan
+#: G2-D (4a, audit 12-CC-05) — "Jatuh tempo n hari" di kepala kartu pemasok = `notif.ap_due_soon_days` PT (pengingat hutang
+#: jatuh tempo, bawaan 7; sama dengan antrean "Hutang jatuh tempo" Meja Keuangan). Dulu konstanta 7 yang ditandai "bukan
+#: aturan" padahal menentukan angka.
+K_JATUH_TEMPO_HARI = "notif.ap_due_soon_days"
 
 
 async def _boleh(actor: Dict[str, Any], izin: Sequence[Izin]) -> bool:
@@ -138,8 +141,11 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
         out["payments"] = _payment_rows(bills)
         # Kepala kartu: per PT, tanpa dijumlah lintas PT (N3).
         hari_ini = rb.tanggal_buku()
+        from services.nilai_pengaturan import nilai
+        hari_pt = {e: int(await nilai(K_JATUH_TEMPO_HARI, e)) for e in scope_ids}   # G2-D — per PT
         per: Dict[str, Dict[str, Any]] = {e: {"entity_id": e, "label": names.get(e, e), "outstanding": 0.0,
-                                              "due_soon": 0.0, "overdue": 0.0, "advance": 0.0, "bill_count": 0}
+                                              "due_soon": 0.0, "overdue": 0.0, "advance": 0.0, "bill_count": 0,
+                                              "due_soon_days": hari_pt[e]}
                                           for e in scope_ids}
         for item in await open_payables({"supplier_id": sid, **ent_q}):
             e = item["bill"].get("entity_id") or ""
@@ -148,7 +154,10 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
             sisa = item["fin"]["outstanding"]
             row["outstanding"] = round(row["outstanding"] + sisa, 2)
             row["bill_count"] += 1
-            if item["due"] and rb.hari_antara(hari_ini, item["due"]) <= JATUH_TEMPO_HARI:
+            if e not in hari_pt:
+                hari_pt[e] = int(await nilai(K_JATUH_TEMPO_HARI, e))
+            row["due_soon_days"] = hari_pt[e]
+            if item["due"] and rb.hari_antara(hari_ini, item["due"]) <= hari_pt[e]:
                 row["due_soon"] = round(row["due_soon"] + sisa, 2)   # lewat jatuh tempo ikut dihitung
             if item["days"] > 0:
                 row["overdue"] = round(row["overdue"] + sisa, 2)
@@ -162,7 +171,9 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
             "outstanding": single["outstanding"] if single else None,
             "due_soon": single["due_soon"] if single else None,
             "advance": single["advance"] if single else None,
-            "due_soon_days": JATUH_TEMPO_HARI, "by_entity": rows,
+            # G2-D — angka PT tunggal; lintas PT tiap baris `by_entity` membawa angkanya sendiri (kepala = grup).
+            "due_soon_days": single["due_soon_days"] if single else int(await nilai(K_JATUH_TEMPO_HARI, "")),
+            "by_entity": rows,
         }
     else:
         out["bills"] = out["payments"] = out["payables"] = None

@@ -230,7 +230,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
                   <p className="field-label">PT {e.label}</p>
                   <MetricRow testId={`supplier-card-metrics-${e.entity_id}`} items={[
                     { label: "Saldo hutang", value: money(e.outstanding), icon: Wallet },
-                    { label: `Jatuh tempo ${pay.due_soon_days} hari`, value: money(e.due_soon), icon: AlertTriangle },
+                    { label: `Jatuh tempo ${e.due_soon_days ?? pay.due_soon_days} hari`, value: money(e.due_soon), icon: AlertTriangle },
                     { label: "Uang muka ke pemasok", value: money(e.advance), icon: PiggyBank },
                   ]} />
                 </div>

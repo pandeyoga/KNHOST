@@ -848,6 +848,11 @@ async def _catatan_kas_diajukan(entity_id: str, amount: float) -> str:
     Transaksi (`cashOutShared.butuhPersetujuan`)."""
     from services import dual_control as _dc
     if not await _dc.butuh_orang_kedua("kas_keluar_manual", entity_id, amount):
+        # G2-D (c7-6) — batas total kas keluar manual per hari (`kontrol.kas_keluar_manual.batas_harian`, bawaan mati).
+        from services import cash_out_request_service as _cor
+        if await _cor.lewat_batas_harian(entity_id, amount):
+            return ("Total kas keluar manual PT ini hari ini melewati batas harian — akan diajukan untuk disetujui "
+                    "orang kedua.")
         return ""
     n = await _dc.nilai_aksi("kas_keluar_manual", entity_id)
     if n["min_orang"] == "2":

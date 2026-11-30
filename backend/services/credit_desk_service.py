@@ -9,9 +9,9 @@ disaring PT (`entity_ids` dari konteks — N1; mode "Semua PT" = gabungan hanya-
 |---|---|---|
 | `menunggu_keputusan` | `credit_overrides` `pending` + `credit_profile_requests` `diajukan` | tertua dulu |
 | `ditahan` | `sales_orders` ber-`credit_hold` + `credit_gate_rejections` `terbuka` (koleksi CR-T3; kosong bila belum ada) | terbaru dulu |
-| `jatuh_tempo` | `billing_schedule_service.open_lines`, jatuh tempo ≤ hari ini + `JENDELA_JATUH_TEMPO`, per pelanggan | telat terlama dulu |
-| `janji_bayar` | `collection_followups` `promised` bertanggal janji, dicatat `JENDELA_JANJI` hari terakhir | `ingkar` dulu, lalu tanggal janji |
-| `kaji_ulang` | `customer_credit_profiles`: plafon khusus / bebas denda berakhir ≤ hari ini + `JENDELA_KAJI_ULANG` | `lewat` dulu |
+| `jatuh_tempo` | `billing_schedule_service.open_lines`, jatuh tempo ≤ hari ini + `ar.meja_kredit_jatuh_tempo_hari`, per pelanggan | telat terlama dulu |
+| `janji_bayar` | `collection_followups` `promised` bertanggal janji, dicatat `ar.meja_kredit_riwayat_hari` hari terakhir | `ingkar` dulu, lalu tanggal janji |
+| `kaji_ulang` | `customer_credit_profiles`: plafon khusus / bebas denda berakhir ≤ hari ini + `ar.meja_kredit_kaji_ulang_hari` | `lewat` dulu |
 | `denda` | `penalties` `draft` (+ `plan_void`: jadwal tagihannya sudah di-void — usul CR-T4, hari telat bisa tertagih dua kali) | terbaru dulu |
 
 Status janji bayar DIHITUNG SAAT DIBACA (tidak disimpan): `ditepati` bila Σ kwitansi tidak-batal pelanggan itu di PT itu,
@@ -40,11 +40,18 @@ from services.book_date import tanggal_buku, tanggal_panjang
 logger = logging.getLogger(__name__)
 
 QUEUES: Tuple[str, ...] = ("menunggu_keputusan", "ditahan", "jatuh_tempo", "janji_bayar", "kaji_ulang", "denda")
-#: ASUMSI unit — jendela antrean (parameter fungsi, bukan aturan bisnis yang menahan sesuatu).
-JENDELA_JATUH_TEMPO = 3      # = pengingat H-3 bawaan (`notif.ar_due_soon_offsets`, `alert_ops_service.job_ar_due_soon`)
-JENDELA_KAJI_ULANG = 14
-JENDELA_JANJI = 90
-JENDELA_PENOLAKAN = 90
+#: G2-D (4a, audit 05-A2-9) — jendela antrean dari Pusat Pengaturan per PT (dulu konstanta 3/14/90/90): jatuh tempo
+#: ≤ hari ini + N (bawaan 3 = pengingat H-3), kaji ulang ≤ hari ini + N (14), janji bayar & penolakan izin kredit yang
+#: dicatat N hari terakhir (90, satu angka untuk keduanya).
+K_JENDELA_JATUH_TEMPO = "ar.meja_kredit_jatuh_tempo_hari"
+K_JENDELA_KAJI_ULANG = "ar.meja_kredit_kaji_ulang_hari"
+K_JENDELA_RIWAYAT = "ar.meja_kredit_riwayat_hari"
+
+
+async def jendela(key: str, entity_id: str) -> int:
+    """Jendela antrean `key` (hari) untuk PT `entity_id`; galat baca = bawaan registry."""
+    from services.nilai_pengaturan import nilai
+    return int(await nilai(key, entity_id))
 EPS_SEN = 1
 
 PESAN_ANTREAN = "Antrean tidak dikenal."
@@ -285,15 +292,17 @@ async def _ditahan(ents: List[str], scope: Optional[Set[str]], today: str,
 
 
 async def due_lines(ents: List[str], customer_ids: Optional[Iterable[str]], today: str,
-                    window: int = JENDELA_JATUH_TEMPO) -> List[Dict[str, Any]]:
+                    window: Optional[int] = None) -> List[Dict[str, Any]]:
     """Baris tagihan terbuka (`billing_schedule_service.open_lines` — satu pembaca jatuh tempo) yang jatuh tempo
-    ≤ hari ini + `window` hari, jatuh tempo tertua dulu."""
+    ≤ hari ini + `window` hari (None = `ar.meja_kredit_jatuh_tempo_hari` PT baris), jatuh tempo tertua dulu."""
     from services import billing_schedule_service as bss
-    batas = _geser(today, window)
+    batas = {e: _geser(today, window if window is not None else await jendela(K_JENDELA_JATUH_TEMPO, e))
+             for e in ents}
     # posisi = hari ini WIB (tanpa `as_of`: hanya pesanan belum lunas; `tanggal_buku()` = hari ini yang sama)
     lines = await bss.open_lines(entity_ids=ents, customer_ids=sorted(customer_ids) if customer_ids is not None
                                  else None)
-    return [ln for ln in lines if ln.get("due_date") and ln["due_date"] <= batas]
+    return [ln for ln in lines if ln.get("due_date")
+            and ln["due_date"] <= batas.get(ln.get("entity_id") or "", _geser(today, window or 0))]
 
 
 async def _jatuh_tempo(ents: List[str], scope: Optional[Set[str]], today: str,
@@ -323,11 +332,12 @@ async def _jatuh_tempo(ents: List[str], scope: Optional[Set[str]], today: str,
 
 async def _janji_bayar(ents: List[str], scope: Optional[Set[str]], today: str,
                        actor: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    batas = _geser(today, -JENDELA_JANJI)
+    batas = {e: _geser(today, -await jendela(K_JENDELA_RIWAYAT, e)) for e in ents}
     fus = []
     async for f in db.collection_followups.find({"entity_id": {"$in": ents}, "outcome": "promised",
                                                  "promise_date": {"$type": "string", "$gt": ""}}, {"_id": 0}):
-        if _dalam(scope, f.get("customer_id")) and _tgl(f.get("created_at")) >= batas:
+        if _dalam(scope, f.get("customer_id")) and _tgl(f.get("created_at")) >= batas.get(f.get("entity_id") or "",
+                                                                                         today):
             fus.append(f)
     kw = await _kwitansi_sen((f.get("customer_id") or "", f.get("entity_id") or "") for f in fus)
     rows = []
@@ -346,11 +356,12 @@ async def _janji_bayar(ents: List[str], scope: Optional[Set[str]], today: str,
 async def _kaji_ulang(ents: List[str], scope: Optional[Set[str]], today: str,
                       actor: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     from services import credit_profile_service as cps
-    batas = _geser(today, JENDELA_KAJI_ULANG)
+    batas_pt = {e: _geser(today, await jendela(K_JENDELA_KAJI_ULANG, e)) for e in ents}
     calon = []
     async for p in db[cps.COLL].find({"entity_id": {"$in": ents}}, {"_id": 0}):
         if not _dalam(scope, p.get("customer_id")):
             continue
+        batas = batas_pt.get(p.get("entity_id") or "", today)
         akhir = str(p.get("limit_valid_until") or "")
         if p.get("limit_mode") == cps.MODE_KHUSUS and akhir and akhir <= batas:
             calon.append((p, "plafon", akhir))
@@ -359,14 +370,14 @@ async def _kaji_ulang(ents: List[str], scope: Optional[Set[str]], today: str,
         if akhir_d and akhir_d <= batas:
             calon.append((p, "bebas_denda", akhir_d))
     names = await _nama_pelanggan(p.get("customer_id") for p, _, _ in calon)
-    sejak = f"{_geser(today, -JENDELA_PENOLAKAN)}"
+    sejak_pt = {e: _geser(today, -await jendela(K_JENDELA_RIWAYAT, e)) for e in ents}
     tolak: Dict[Tuple[str, str], int] = {}
     rows = []
     for p, jenis, akhir in calon:
         key = (p.get("customer_id") or "", p.get("entity_id") or "")
         if key not in tolak:
             tolak[key] = await db.credit_gate_rejections.count_documents(
-                {"customer_id": key[0], "entity_id": key[1], "created_at": {"$gte": sejak}})
+                {"customer_id": key[0], "entity_id": key[1], "created_at": {"$gte": sejak_pt.get(key[1], today)}})
         rows.append({"id": f"{p.get('id') or key[0]}:{jenis}", "customer_id": key[0],
                      "customer_name": names.get(key[0], ""), "entity_id": key[1], "kind": jenis, "valid_until": akhir,
                      "state": "lewat" if akhir < today else "mendekati", "rejections_90d": tolak[key],

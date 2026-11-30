@@ -65,6 +65,11 @@
      "id": "kredit",
      "label": "Peringatan & blokir kredit",
      "advanced": false
+    },
+    {
+     "id": "penagihan",
+     "label": "Penagihan & Meja Kredit",
+     "advanced": false
     }
    ]
   },
@@ -101,6 +106,11 @@
     {
      "id": "tagihan",
      "label": "Tagihan pemasok & kontrabon",
+     "advanced": false
+    },
+    {
+     "id": "umur-hutang",
+     "label": "Umur hutang & jatuh tempo",
      "advanced": false
     }
    ]
@@ -198,6 +208,11 @@
      "advanced": false
     },
     {
+     "id": "meja-kerja",
+     "label": "Meja kerja: jendela & warna umur",
+     "advanced": false
+    },
+    {
      "id": "rujukan-dokumen",
      "label": "Rujukan antar dokumen",
      "advanced": false
@@ -244,7 +259,7 @@
     },
     {
      "id": "dua-orang-kas",
-     "label": "Dua orang: opname kas",
+     "label": "Dua orang: kas (opname & batas harian)",
      "advanced": false
     },
     {
@@ -2443,6 +2458,10 @@
    "persetujuan",
    "dua-orang-hutang"
   ],
+  "kontrol.kas_keluar_manual.batas_harian": [
+   "persetujuan",
+   "dua-orang-kas"
+  ],
   "kontrol.admin_boleh_sendiri": [
    "persetujuan",
    "dua-orang-admin"
@@ -2570,6 +2589,58 @@
   "esign.max_attempts": [
    "persetujuan",
    "tanda-tangan"
+  ],
+  "ap.aging_buckets": [
+   "pembelian",
+   "umur-hutang"
+  ],
+  "inventory.stock_analytics.age_buckets": [
+   "stok",
+   "laris-lambat"
+  ],
+  "notif.ar_overdue_critical_days": [
+   "persetujuan",
+   "pemberitahuan"
+  ],
+  "ar.followup_cooldown_days": [
+   "pembayaran-pelanggan",
+   "penagihan"
+  ],
+  "ar.collection_horizon_days": [
+   "pembayaran-pelanggan",
+   "penagihan"
+  ],
+  "ar.meja_kredit_jatuh_tempo_hari": [
+   "pembayaran-pelanggan",
+   "penagihan"
+  ],
+  "ar.meja_kredit_kaji_ulang_hari": [
+   "pembayaran-pelanggan",
+   "penagihan"
+  ],
+  "ar.meja_kredit_riwayat_hari": [
+   "pembayaran-pelanggan",
+   "penagihan"
+  ],
+  "sales.meja_ditolak_hari": [
+   "persetujuan",
+   "meja-kerja"
+  ],
+  "desk.umur_jingga_hari": [
+   "persetujuan",
+   "meja-kerja"
+  ],
+  "desk.umur_merah_hari": [
+   "persetujuan",
+   "meja-kerja"
+  ],
+  "bank.kwitansi_otomatis_selisih_rp": [
+   "bank-kasus",
+   "kwitansi-bank"
+  ],
+  "makloon.batas_nilai_sisa_pct": [
+   "pembelian",
+   "makloon"
   ],
   "budget.mode": [
    "pajak-pembukuan",
