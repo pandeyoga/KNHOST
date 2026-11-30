@@ -54,21 +54,26 @@ def jumlah_roll(kir: Dict[str, Any]) -> int:
 
 
 def _rencana_konsumsi(rolls: List[Dict[str, Any]], f: float) -> List[Dict[str, Any]]:
-    """Pemakaian bahan per roll di mitra untuk bagian f (tanpa tulisan): `{roll, pakai, baru, nilai_sen}`."""
+    """Pemakaian bahan per roll di mitra untuk bagian f (tanpa tulisan), bentuk ringkas yang bisa disimpan di kemajuan
+    saga: `{roll_id, lama, baru, pakai, nilai_sen, product_id, warehouse_id, owner_entity_id, unit, lot, lot_id}`."""
     out = []
     for r in sorted(rolls, key=lambda x: x["id"]):
         lama = round(float(r.get("length_remaining") or 0), 4)
         biaya = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
         baru = 0.0 if f >= 1 else round(lama - round(lama * f, 2), 4)
-        out.append({"roll": r, "lama": lama, "pakai": round(lama - baru, 4), "baru": baru,
-                    "nilai_sen": to_cents(lama * biaya) - to_cents(baru * biaya)})
+        out.append({"roll_id": r["id"], "lama": lama, "pakai": round(lama - baru, 4), "baru": baru,
+                    "nilai_sen": to_cents(lama * biaya) - to_cents(baru * biaya),
+                    **{k: r.get(k) or "" for k in ("product_id", "warehouse_id", "owner_entity_id", "lot", "lot_id")},
+                    "unit": r.get("unit") or "meter"})
     return out
 
 
-async def _konsumsi(ref: str, rencana: List[Dict[str, Any]], f: float, gl_ref: str) -> Dict[str, Any]:
-    """Kurangi bahan di mitra sesuai rencana. f = 1 → retire semua (`consume_subcon_by_ref`). Selain itu panjang tiap roll
-    `subcon` diturunkan bersyarat panjang lama (CAS) + satu mutasi `subcon_consume` per roll; saldo segmen dibangun
-    ulang. → `{consumed_qty, consumed_value, lot_ids, roll_ids}`."""
+async def _konsumsi(ref: str, rencana: List[Dict[str, Any]], f: float, op_id: str, gl_ref: str) -> Dict[str, Any]:
+    """Kurangi bahan di mitra sesuai RENCANA yang sudah dipotret di kemajuan saga. f = 1 → retire semua
+    (`consume_subcon_by_ref`). Selain itu panjang tiap roll `subcon` diturunkan bersyarat panjang lama (CAS) + satu
+    mutasi `subcon_consume` ber-id tetap per (operasi, roll); saldo segmen dibangun ulang. Lanjutan sesudah proses mati
+    di tengah: roll yang SUDAH bernilai `baru` dihitung selesai (tanpa dipotong dua kali), mutasinya tidak kembar.
+    → `{consumed_qty, consumed_value, lot_ids, roll_ids}`."""
     from services import stock_bucket_service as sb
     from services.roll_service import rebuild_balance
     if f >= 1:
@@ -78,26 +83,28 @@ async def _konsumsi(ref: str, rencana: List[Dict[str, Any]], f: float, gl_ref: s
     segmen = set()
     lots, ids = set(), []
     for p in rencana:
-        r = p["roll"]
         res = await db.inventory_rolls.update_one(
-            {"id": r["id"], "status": "subcon", "bucket_ref.id": ref, "length_remaining": r.get("length_remaining")},
+            {"id": p["roll_id"], "status": "subcon", "bucket_ref.id": ref, "length_remaining": p["lama"]},
             {"$set": {"length_remaining": p["baru"], "updated_at": now_iso()}})
         if not res.modified_count:
-            raise HTTPException(status_code=409, detail="Bahan di mitra berubah bersamaan — tutup ulang penerimaan ini.")
+            kini = await db.inventory_rolls.find_one({"id": p["roll_id"]}, {"_id": 0, "status": 1,
+                                                                            "length_remaining": 1}) or {}
+            if not (kini.get("status") == "subcon" and abs(float(kini.get("length_remaining") or 0) - p["baru"]) < 1e-6):
+                raise HTTPException(status_code=409, detail="Bahan di mitra berubah bersamaan — tutup ulang penerimaan ini.")
         qty += p["pakai"]
         sen += p["nilai_sen"]
-        segmen.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
-        if r.get("lot_id"):
-            lots.add(r["lot_id"])
-        ids.append(r["id"])
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
-            "owner_entity_id": r["owner_entity_id"], "movement_type": "subcon_consume",
-            "quantity": round(p["pakai"], 2), "unit": r.get("unit", "meter"), "lot": r.get("lot", ""),
-            "lot_id": r.get("lot_id", ""), "roll_id": r["id"], "qty_rolls": None, "source_document": ref,
-            "note": f"kiriman sebagian {gl_ref}", "timestamp": now_iso()})
-    for p, w, o in segmen:
-        await rebuild_balance(p, w, o)
+        segmen.add((p["product_id"], p["warehouse_id"], p["owner_entity_id"]))
+        if p.get("lot_id"):
+            lots.add(p["lot_id"])
+        ids.append(p["roll_id"])
+        await db.inventory_movements.update_one({"id": f"mov_{op_id}_{p['roll_id']}"}, {"$setOnInsert": {
+            "id": f"mov_{op_id}_{p['roll_id']}", "product_id": p["product_id"], "warehouse_id": p["warehouse_id"],
+            "owner_entity_id": p["owner_entity_id"], "movement_type": "subcon_consume",
+            "quantity": round(p["pakai"], 2), "unit": p["unit"], "lot": p.get("lot", ""), "lot_id": p.get("lot_id", ""),
+            "roll_id": p["roll_id"], "qty_rolls": None, "source_document": ref, "note": f"kiriman sebagian {gl_ref}",
+            "timestamp": now_iso()}}, upsert=True)
+    for pid, w, o in segmen:
+        await rebuild_balance(pid, w, o)
     return {"consumed_qty": round(qty, 2), "consumed_value": from_cents(sen), "lot_ids": sorted(lots), "roll_ids": ids}
 
 
@@ -132,11 +139,48 @@ async def _jasa_kiriman(order: Dict[str, Any], step: Dict[str, Any], *, out_prod
     return jasa, tr
 
 
+async def _baca_langkah(mko_id: str, seq: int) -> tuple:
+    order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
+    if not order:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    step = next((s for s in order.get("steps") or [] if int(s.get("seq") or 0) == int(seq)), None)
+    if not step:
+        raise HTTPException(status_code=404, detail=f"Langkah MKO #{seq} tidak ditemukan.")
+    return order, step
+
+
+async def _hitung(order: Dict[str, Any], step: Dict[str, Any], *, q: float, rolls_in: List[Dict[str, Any]],
+                  out_prod: Dict[str, Any]) -> Dict[str, Any]:
+    """Nilai satu kiriman per kiriman dari KEADAAN LANGKAH yang diberikan (tanpa tulisan): urutan kiriman `n`, bagian
+    bahan `f`, rencana pemakaian bahan per roll di mitra, jasa (tarif kumulatif − jasa kiriman sebelumnya). Dipanggil
+    sebelum klaim (PERIKSA: galat tarif = 400 tanpa tulisan) dan SESUDAH klaim dari langkah yang dikunci (angka yang
+    ditulis)."""
+    lalu = kiriman_per_kiriman(step)
+    perkiraan = float(step.get("expected_output_qty") or 0)
+    sisa_perkiraan = perkiraan - sum(float(k.get("out_qty") or 0) for k in lalu)
+    f = 1.0 if sisa_perkiraan <= q else round(q / sisa_perkiraan, 6)
+    di_mitra = await db.inventory_rolls.find({"bucket_ref.id": step["issue_ref"], "status": "subcon"},
+                                             {"_id": 0}).to_list(10000)
+    rencana = _rencana_konsumsi(di_mitra, f)
+    pakai = round(sum(p["pakai"] for p in rencana), 4)
+    jasa, jejak = await _jasa_kiriman(
+        order, step, out_prod=out_prod, q_kum=round(q + sum(float(k.get("out_qty") or 0) for k in lalu), 2),
+        pakai_kum=round(pakai + sum(float(k.get("consumed_qty") or 0) for k in lalu), 4),
+        roll_count=len(rolls_in) + sum(jumlah_roll(k) for k in lalu),   # R1 — basis per roll juga kumulatif
+        sudah=round(sum(float(k.get("service_value") or 0) for k in lalu), 2))
+    return {"n": len(lalu) + 1, "f": f, "rencana": rencana, "jasa": jasa, "jejak_tarif": jejak}
+
+
 async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: Dict[str, Any],
                              actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Kiriman sebagian mode per kiriman (lihat docstring modul). → entri kiriman; `None` = tidak bisa dibagi
     (perkiraan hasil langkah kosong) — pemanggil menahan kiriman seperti dulu. Ulang dengan GRN yang sama = jurnal yang
-    kurang diterbitkan, tanpa roll/tagihan kembar."""
+    kurang diterbitkan, tanpa roll/tagihan kembar.
+
+    Putaran perbaikan 1 (T5) — klaim BERVERSI: prasyarat klaim = jumlah kiriman per kiriman langkah (`kiriman_n`) yang
+    dibaca; kiriman lain yang selesai di sela baca dan klaim → klaim ditolak lalu dibaca & dihitung ulang (paling banyak
+    tiga kali). Angka yang ditulis (n, f, rencana bahan, jasa) dihitung dari langkah YANG DIKUNCI dan dipotret di
+    kemajuan saga sebelum efek pertama, sehingga lanjutan sesudah proses mati memakai angka yang sama."""
     from services import atomic_claim as _saga
     from services import makloon_ap_service as _ap
     from services import makloon_receipt_qc as mqc
@@ -144,82 +188,85 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
     from services.book_date import periksa_periode_dokumen_409
     from services.makloon_order_service import _next_service_bill_no
     from services.roll_service import create_inbound_roll
-    order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
-    if not order:
-        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
-    step = next((s for s in order.get("steps") or [] if int(s.get("seq") or 0) == int(seq)), None)
-    if not step:
-        raise HTTPException(status_code=404, detail=f"Langkah MKO #{seq} tidak ditemukan.")
-    ada = next((k for k in step.get("partial_receipts") or [] if k.get("grn_id") == grn["id"]), None)
-    if ada:   # percobaan ulang tutup GRN: tidak ada roll/tagihan baru; jurnal yang kurang diterbitkan
-        if ada.get("mode") == PER_KIRIMAN:
-            await _preg.durable_makloon_step(order, int(seq))
-        return ada
-    if step.get("status") != "issued":
-        raise HTTPException(status_code=409, detail=f"Langkah MKO #{seq} sudah tidak menunggu kiriman.")
-    perkiraan = float(step.get("expected_output_qty") or 0)
-    if perkiraan <= 0:
-        return None
-    eid = order.get("entity_id") or ""
     q = round(float(entry.get("out_qty") or 0), 2)
     rolls_in = entry.get("rolls") or []
-    if q <= 0 or not rolls_in:
-        raise HTTPException(status_code=400, detail="Kiriman sebagian tanpa hasil atau tanpa roll.")
-    # ── PERIKSA (tanpa tulisan) ──
-    await periksa_periode_dokumen_409(eid, None, jenis="dokumen makloon")
-    from services import warehouse_scope_service as _whscope
-    wh = entry.get("warehouse_id") or grn.get("warehouse_id") or ""
-    await _whscope.assert_usable(wh, eid, action="menerima hasil makloon di sini", field_label="Gudang hasil")
-    out_prod = await db.products.find_one({"id": step.get("output_product_id")}, {"_id": 0}) or {}
-    out_unit, _ = await mqc.receipt_units(step, out_prod, 0)
-    rq = await mqc.receipt_policy(order, step, eid)
-    lalu = kiriman_per_kiriman(step)
-    n = len(lalu) + 1
-    sisa_perkiraan = perkiraan - sum(float(k.get("out_qty") or 0) for k in lalu)
-    f = 1.0 if sisa_perkiraan <= q else round(q / sisa_perkiraan, 6)
-    di_mitra = await db.inventory_rolls.find({"bucket_ref.id": step["issue_ref"], "status": "subcon"},
-                                             {"_id": 0}).to_list(10000)
-    rencana = _rencana_konsumsi(di_mitra, f)
-    pakai = round(sum(p["pakai"] for p in rencana), 4)
-    jasa, jejak_tarif = await _jasa_kiriman(
-        order, step, out_prod=out_prod, q_kum=round(q + sum(float(k.get("out_qty") or 0) for k in lalu), 2),
-        pakai_kum=round(pakai + sum(float(k.get("consumed_qty") or 0) for k in lalu), 4),
-        roll_count=len(rolls_in) + sum(jumlah_roll(k) for k in lalu),   # R1 — basis per roll juga kumulatif
-        sudah=round(sum(float(k.get("service_value") or 0) for k in lalu), 2))
-    mode_hutang = await _ap.ap_mode(eid)
-    # ── KLAIM saga (satu kiriman per SPK pada satu saat) ──
-    order = await _saga.claim("makloon_orders", mko_id, "makloon_kiriman", actor=actor.get("name", ""),
-                              precondition={"steps": {"$elemMatch": {"seq": int(seq), "status": "issued",
-                                                                     "partial_receipts.grn_id": {"$ne": grn["id"]}}}})
+    for coba in range(3):
+        order, step = await _baca_langkah(mko_id, seq)
+        ada = next((k for k in step.get("partial_receipts") or [] if k.get("grn_id") == grn["id"]), None)
+        if ada:   # percobaan ulang tutup GRN: tidak ada roll/tagihan baru; jurnal yang kurang diterbitkan
+            if ada.get("mode") == PER_KIRIMAN:
+                await _preg.durable_makloon_step(order, int(seq))
+            return ada
+        if step.get("status") != "issued":
+            raise HTTPException(status_code=409, detail=f"Langkah MKO #{seq} sudah tidak menunggu kiriman.")
+        if float(step.get("expected_output_qty") or 0) <= 0:
+            return None
+        eid = order.get("entity_id") or ""
+        if q <= 0 or not rolls_in:
+            raise HTTPException(status_code=400, detail="Kiriman sebagian tanpa hasil atau tanpa roll.")
+        # ── PERIKSA (tanpa tulisan) ──
+        await periksa_periode_dokumen_409(eid, None, jenis="dokumen makloon")
+        from services import warehouse_scope_service as _whscope
+        wh = entry.get("warehouse_id") or grn.get("warehouse_id") or ""
+        await _whscope.assert_usable(wh, eid, action="menerima hasil makloon di sini", field_label="Gudang hasil")
+        out_prod = await db.products.find_one({"id": step.get("output_product_id")}, {"_id": 0}) or {}
+        out_unit, _ = await mqc.receipt_units(step, out_prod, 0)
+        rq = await mqc.receipt_policy(order, step, eid)
+        await _hitung(order, step, q=q, rolls_in=rolls_in, out_prod=out_prod)
+        mode_hutang = await _ap.ap_mode(eid)
+        # ── KLAIM saga berversi (satu kiriman per SPK pada satu saat; langkah yang dibaca = langkah yang ditulis) ──
+        try:
+            order = await _saga.claim(
+                "makloon_orders", mko_id, "makloon_kiriman", actor=actor.get("name", ""),
+                precondition={"steps": {"$elemMatch": {"seq": int(seq), "status": "issued",
+                                                       "partial_receipts.grn_id": {"$ne": grn["id"]},
+                                                       "kiriman_n": step.get("kiriman_n")}}})
+            break
+        except HTTPException as exc:
+            kode = exc.detail.get("code") if isinstance(exc.detail, dict) else ""
+            if kode != "STATE_CHANGED" or coba == 2:
+                raise
     token = order["saga_lock"]["token"]
     step = next(s for s in order["steps"] if int(s.get("seq") or 0) == int(seq))
-    prog: Dict[str, Any] = dict(step.get("kiriman_progress") or {})
-    if prog.get("grn_id") != grn["id"]:
-        prog = {"grn_id": grn["id"], "op_id": new_id("kir"), "n": n}
-
     milik = {"id": mko_id, "saga_lock.token": token, "steps": {"$elemMatch": {"seq": int(seq)}}}
+    prog: Dict[str, Any] = dict(step.get("kiriman_progress") or {})
 
     async def simpan() -> None:
         await db.makloon_orders.update_one(milik, {"$set": {"steps.$.kiriman_progress": prog}})
 
+    if prog.get("grn_id") != grn["id"] or not prog.get("hit"):
+        try:
+            hit = await _hitung(order, step, q=q, rolls_in=rolls_in, out_prod=out_prod)
+        except HTTPException:
+            await _saga.release("makloon_orders", mko_id, token)   # belum ada tulisan apa pun
+            raise
+        prog = {"grn_id": grn["id"], "op_id": new_id("kir"), "n": hit["n"], "hit": hit}
+        await simpan()
+    hit = prog["hit"]
+    n, f, jasa, jejak_tarif = hit["n"], float(hit["f"]), float(hit["jasa"]), hit["jejak_tarif"]
+
     try:
         if not prog.get("consumed"):
-            prog["consumed"] = await _konsumsi(step["issue_ref"], rencana, f, f"{mko_id}:{seq}:k{n}")
+            prog["consumed"] = await _konsumsi(step["issue_ref"], hit["rencana"], f, prog["op_id"],
+                                               f"{mko_id}:{seq}:k{n}")
             await simpan()
         consumed = prog["consumed"]
         bahan = round(float(consumed.get("consumed_value") or 0), 2)
         if jasa > 0 and not prog.get("bill_id"):
-            bid = new_id("vb")
-            await db.vendor_bills.insert_one({
-                "receive_op_id": f"kiriman:{grn['id']}", "id": bid, "bill_number": await _next_service_bill_no(eid),
-                "bill_type": "makloon_service", "makloon_id": step.get("makloon_id"), "makloon_order_id": mko_id,
-                "step_seq": int(seq), "kiriman_ke": n, "kiriman_grn_id": grn["id"], "po_id": "",
-                "supplier_id": step.get("makloon_id"), "supplier_name": step.get("makloon_name") or "Makloon",
-                "supplier_invoice_no": "", "net_amount": jasa, "ppn_amount": 0.0, "grand_total": jasa,
-                "tariff": jasa, "aux_cost": 0.0, "ap_mode": mode_hutang,
-                "status": "awaiting_invoice" if mode_hutang == _ap.MODE_FAKTUR else "posted", "entity_id": eid,
-                "bill_date": now_iso(), "posted_at": now_iso(), "created_by": actor.get("name", ""),
-                "created_at": now_iso(), "updated_at": now_iso()})
+            lama = await db.vendor_bills.find_one({"receive_op_id": f"kiriman:{grn['id']}", "makloon_order_id": mko_id},
+                                                  {"_id": 0, "id": 1})
+            bid = (lama or {}).get("id") or new_id("vb")
+            if not lama:
+                await db.vendor_bills.insert_one({
+                    "receive_op_id": f"kiriman:{grn['id']}", "id": bid, "bill_number": await _next_service_bill_no(eid),
+                    "bill_type": "makloon_service", "makloon_id": step.get("makloon_id"), "makloon_order_id": mko_id,
+                    "step_seq": int(seq), "kiriman_ke": n, "kiriman_grn_id": grn["id"], "po_id": "",
+                    "supplier_id": step.get("makloon_id"), "supplier_name": step.get("makloon_name") or "Makloon",
+                    "supplier_invoice_no": "", "net_amount": jasa, "ppn_amount": 0.0, "grand_total": jasa,
+                    "tariff": jasa, "aux_cost": 0.0, "ap_mode": mode_hutang,
+                    "status": "awaiting_invoice" if mode_hutang == _ap.MODE_FAKTUR else "posted", "entity_id": eid,
+                    "bill_date": now_iso(), "posted_at": now_iso(), "created_by": actor.get("name", ""),
+                    "created_at": now_iso(), "updated_at": now_iso()})
             prog["bill_id"] = bid
             await simpan()
         nilai = round(bahan + jasa, 2)
@@ -278,7 +325,7 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
             milik,
             {"$set": {"updated_at": now, "steps.$.gl_status": "pending"},
              "$inc": {"steps.$.kiriman_qty": q, "steps.$.kiriman_value": nilai, "steps.$.kiriman_service": jasa,
-                      "steps.$.kiriman_material": bahan},
+                      "steps.$.kiriman_material": bahan, "steps.$.kiriman_n": 1},
              "$push": {"steps.$.partial_receipts": kir, "timeline": tl},
              "$unset": {"steps.$.kiriman_progress": "", "saga_lock": ""}})
         if res.matched_count != 1:

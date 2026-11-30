@@ -307,6 +307,86 @@ async def test_G6B_T5_U14_tarif_per_roll_kumulatif(klien, kepala_admin, db, rant
     assert await wip_spk(db, mko) == 0.0
 
 
+async def rekon_wip():
+    from services import makloon_rekon_service as rekon
+    r = await rekon.rekonsiliasi(KSC)
+    return r["wip"]["selisih"], r["gr_ir"]["selisih_makloon"]
+
+
+def sela_klaim(monkeypatch, aksi, aksi_sela):
+    """Jalankan `aksi_sela()` SEKALI tepat sebelum klaim saga `aksi` (balapan baca-sebelum-klaim)."""
+    from services import atomic_claim
+    asli = atomic_claim.claim
+    sudah = {"x": False}
+
+    async def klaim(coll, doc_id, action, **kw):
+        if action == aksi and not sudah["x"]:
+            sudah["x"] = True
+            await aksi_sela()
+        return await asli(coll, doc_id, action, **kw)
+
+    monkeypatch.setattr(atomic_claim, "claim", klaim)
+
+
+async def test_G6B_T5_U15_terima_akhir_saat_kiriman_lain_lolos_409_lalu_ulang(klien, kepala_admin, db, rantai,
+                                                                               monkeypatch):
+    """Tinjauan G6-B T5 (probe P3): penerimaan akhir membaca kiriman per kiriman SEBELUM klaim; kiriman lain selesai di
+    sela itu → klaim berversi (`kiriman_n`) menolak 409 tanpa tulisan & tanpa kunci tertinggal; ulang → total benar
+    (2.000 + 1.000 + 2.000 = 5.000 yd, tiga roll), WIP SPK 0, rekon MK-1 tidak bergeser."""
+    from fastapi import HTTPException
+    d = rantai
+    awal = await rekon_wip()
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        await kiriman(db, d, mko, 2_000)
+        sela_klaim(monkeypatch, "makloon_receive_step", lambda: kiriman(db, d, mko, 1_000))
+        with pytest.raises(HTTPException) as e:
+            await akhir(db, mko, 2_000)
+        assert e.value.status_code == 409
+        o = await db.makloon_orders.find_one({"id": mko}, {"_id": 0})
+        assert "saga_lock" not in o and o["steps"][0]["status"] == "issued" and o["steps"][0]["kiriman_qty"] == 3_000.0
+        s = (await akhir(db, mko, 2_000))["steps"][0]
+    assert (s["actual_output_qty"], len(s["lots"])) == (5_000.0, 3)
+    assert await wip_spk(db, mko) == 0.0 and await rekon_wip() == awal
+
+
+async def test_G6B_T5_U16_dua_kiriman_bersamaan_dihitung_ulang_di_bawah_klaim(klien, kepala_admin, db, rantai,
+                                                                             monkeypatch):
+    """Tinjauan G6-B T5 (probe P4b): kiriman B 5.000 yd dibaca saat belum ada kiriman; kiriman A 2.000 yd selesai di sela
+    baca dan klaim B. B dihitung ulang dari langkah yang DIKUNCI: ke-2, f = min(5.000 ÷ (5.000 − 2.000), 1) = 1 → sisa
+    bahan Rp 24.000.000; jasa kumulatif 7.000 × 1.000 − 2.000.000 = Rp 5.000.000; id roll & jurnal `k2` sendiri."""
+    d = rantai
+    awal = await rekon_wip()
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        sela_klaim(monkeypatch, "makloon_kiriman", lambda: kiriman(db, d, mko, 2_000))
+        await kiriman(db, d, mko, 5_000)
+    s = await langkah(db, mko)
+    a, b = s["partial_receipts"]
+    assert (a["n"], a["out_qty"], b["n"], b["out_qty"], b["fraction"]) == (1, 2_000.0, 2, 5_000.0, 1.0)
+    assert (b["material_value"], b["service_value"], b["gl_part"]) == (24_000_000.0, 5_000_000.0, "k2")
+    assert {x["roll_id"] for x in a["lots"]}.isdisjoint({x["roll_id"] for x in b["lots"]})
+    assert await jurnal(db, "subcon_receipt", f"{mko}:1:k2") is not None
+    o = await db.makloon_orders.find_one({"id": mko}, {"_id": 0})
+    assert "saga_lock" not in o and await sisa_mitra(db, mko) == (0.0, 0.0)
+    assert await rekon_wip() == awal
+
+
+async def test_G6B_T5_U17_dua_kiriman_bersamaan_f_kurang_dari_satu(klien, kepala_admin, db, rantai, monkeypatch):
+    """Probe P4: B 3.000 yd dibaca dengan f basi 3.000 ÷ 5.000 = 0,6; A 2.000 lolos di sela → B dihitung ulang
+    f = 3.000 ÷ 3.000 = 1 (tanpa 409 CAS, tanpa kunci tertinggal)."""
+    d = rantai
+    awal = await rekon_wip()
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        sela_klaim(monkeypatch, "makloon_kiriman", lambda: kiriman(db, d, mko, 2_000))
+        await kiriman(db, d, mko, 3_000)
+    s = await langkah(db, mko)
+    assert [(x["n"], x["fraction"]) for x in s["partial_receipts"]] == [(1, 0.4), (2, 1.0)]
+    o = await db.makloon_orders.find_one({"id": mko}, {"_id": 0})
+    assert "saga_lock" not in o and await rekon_wip() == awal
+
+
 def test_G6B_T5_U13_cetak_spk_menyebut_kiriman_jadi_stok():
     """Cetakan SPK (riwayat kiriman bertahap): kiriman per kiriman bukan "Digabung ke penerimaan akhir"."""
     from services.pdf_resolvers import _mko_partial_tables

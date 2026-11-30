@@ -1695,8 +1695,11 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     # perhitungan; request basi → 409. Progres durable per step (`receive_progress`) → retry melanjutkan.
     from services import atomic_claim as _saga
     n_pend = len(pend)
+    # G6-B R1 (T5) — klaim BERVERSI: kiriman per kiriman yang dibaca di atas (`kir`) = yang ada saat dikunci
+    # (`kiriman_n`); kiriman lain yang selesai di sela baca dan klaim → 409 tanpa tulisan (ulang memakai angka baru).
     order = await _saga.claim("makloon_orders", mko_id, "makloon_receive_step", actor=actor_name,
-                              precondition={"steps": {"$elemMatch": {"seq": step["seq"], "status": "issued"}}})
+                              precondition={"steps": {"$elemMatch": {"seq": step["seq"], "status": "issued",
+                                                                     "kiriman_n": step.get("kiriman_n")}}})
     token = order["saga_lock"]["token"]
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — baris Riwayat saga didorong, bukan menimpa larik
     step = _find_step(order, seq)
