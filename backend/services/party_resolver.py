@@ -47,7 +47,10 @@ _PROYEKSI = {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "order_id": 1, "r
              "shipment_no": 1, "customer_name": 1, "holding_allocated": 1, "entity_id": 1,
              # G5-A T3 — isian pemeta pemasok (tagihan, kontrabon, retur beli, kasus, voucher, keputusan selisih)
              "supplier_id": 1, "supplier_name": 1, "bill_number": 1, "return_number": 1, "voucher_number": 1,
-             "bill_id": 1, "deductions": 1}
+             "bill_id": 1, "deductions": 1,
+             # G5 perbaikan akhir (C-1) — Uang Muka Pemasok (`supplier_prepayments`) & pemakaiannya (`uang_muka_pemakaian`)
+             "pihak_id": 1, "pihak_nama": 1, "jenis": 1, "pintu": 1, "dokumen_jenis": 1, "dokumen_id": 1,
+             "dokumen_nomor": 1}
 
 
 async def _doc(coll: str, doc_id: Any, cache: Dict[Tuple[str, str], Any]) -> Optional[Dict[str, Any]]:
@@ -182,12 +185,16 @@ async def siapkan_pelanggan(journals: List[Dict[str, Any]], cache: Dict[Tuple[st
 #: Jenis baris rekening koran pemasok.
 DOC_TAGIHAN, DOC_BAYAR, DOC_UANG_MUKA, DOC_KONTRABON = "tagihan", "pembayaran", "uang_muka", "kontrabon"
 DOC_RETUR_BELI, DOC_KASUS = "retur_beli", "kasus"
+#: G5 perbaikan akhir (C-1) — potongan uang muka saat bayar tagihan / faktur jasa makloon, dan jaminan vendor biaya
+#: (dibayar, dikembalikan, hangus). Baris jaminan ditulis di bagian tersendiri rekening koran (tidak ikut posisi bersih).
+DOC_POTONGAN, DOC_JAMINAN = "potongan_uang_muka", "jaminan"
 DOC_LABEL_PEMASOK = {DOC_TAGIHAN: "Tagihan", DOC_BAYAR: "Pembayaran", DOC_UANG_MUKA: "Uang muka",
                      DOC_KONTRABON: "Kontrabon", DOC_RETUR_BELI: "Retur beli", DOC_KASUS: "Kasus keuangan",
-                     DOC_PENYESUAIAN: "Penyesuaian"}
+                     DOC_PENYESUAIAN: "Penyesuaian", DOC_POTONGAN: "Potongan uang muka", DOC_JAMINAN: "Jaminan"}
 #: Jurnal milik banyak pemasok sekaligus (reklas pindah saldo uang muka pemasok satu PT, Kas & Bank 4) — tidak dipetakan.
 CAMPURAN_PEMASOK = frozenset({"pindah_uang_muka_pemasok"})
-#: kas `ref_type` → (koleksi dokumen, jenis baris, jenis Jejak, isian nomor).
+#: kas `ref_type` → (koleksi dokumen, jenis baris, jenis Jejak, isian nomor). Jenis Jejak "" = dokumen tanpa Jejak
+#: Dokumen (baris menunjuk jurnalnya).
 _KAS_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
     "vendor_bill": ("vendor_bills", DOC_BAYAR, "vendor_bill", "bill_number"),
     "ap_advance": ("vendor_bills", DOC_UANG_MUKA, "vendor_bill", "bill_number"),
@@ -195,6 +202,10 @@ _KAS_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
     "finance_case": ("finance_cases", DOC_KASUS, "finance_case", "number"),
     "landed_cost_voucher": ("landed_cost_vouchers", DOC_BAYAR, "landed_cost", "voucher_number"),
     "purchase_return": ("purchase_returns", DOC_RETUR_BELI, "purchase_return", "return_number"),
+    # G5 perbaikan akhir (C-1) — kas bayar Uang Muka Pemasok (rujukan = id UMP) dan kas pengembalian UMP (rujukan = id
+    # pemakaian `kembali`); pihak = `pihak_id` dokumennya.
+    "supplier_prepayment": ("supplier_prepayments", DOC_UANG_MUKA, "", "number"),
+    "supplier_prepayment_return": ("uang_muka_pemakaian", DOC_UANG_MUKA, "", "dokumen_nomor"),
 }
 #: jurnal `source_type` → (koleksi, jenis baris, jenis Jejak, isian nomor) — `source_id` (sebelum ":") = id dokumen.
 _LEWAT_DOKUMEN_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
@@ -205,16 +216,45 @@ _LEWAT_DOKUMEN_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
     "finance_case": ("finance_cases", DOC_KASUS, "finance_case", "number"),
     "landed_cost": ("landed_cost_vouchers", DOC_TAGIHAN, "landed_cost", "voucher_number"),
     "ap_variance_writeoff": ("payment_variance_decisions", DOC_PENYESUAIAN, "payment_variance", "number"),
+    # G5 perbaikan akhir (C-1) — jurnal pemakaian uang muka (potongan tagihan/faktur jasa, jaminan hangus) & pembaliknya
+    # (pembalik juga mengikuti jurnal asal lewat `ref.reverses_entry_id`).
+    "uang_muka_pemakaian": ("uang_muka_pemakaian", DOC_UANG_MUKA, "", "dokumen_nomor"),
+    "uang_muka_pemakaian_reversal": ("uang_muka_pemakaian", DOC_UANG_MUKA, "", "dokumen_nomor"),
 }
 
 
 async def _pemasok_dokumen(coll: str, doc_id: str, cache: Dict[Tuple[str, str], Any]) -> Tuple[str, Dict[str, Any]]:
-    """(id pemasok, dokumen) — keputusan selisih hutang menunjuk tagihannya (`bill_id`)."""
+    """(id pemasok, dokumen) — keputusan selisih hutang menunjuk tagihannya (`bill_id`); Uang Muka Pemasok & pemakaiannya
+    memakai `pihak_id` (G5 perbaikan akhir C-1)."""
     d = await _doc(coll, doc_id, cache) or {}
-    sid = d.get("supplier_id") or ""
+    sid = d.get("supplier_id") or d.get("pihak_id") or ""
     if not sid and d.get("bill_id"):
         sid = ((await _doc("vendor_bills", d["bill_id"], cache)) or {}).get("supplier_id") or ""
     return sid, d
+
+
+async def _baris_uang_muka(coll: str, d: Dict[str, Any], hasil: Dict[str, Any],
+                           cache: Dict[Tuple[str, str], Any]) -> Dict[str, Any]:
+    """G5 perbaikan akhir (C-1) — jenis baris dokumen uang muka pemasok: jaminan (UMP jenis jaminan, pengembaliannya,
+    hangus) → `DOC_JAMINAN`; potongan tagihan/faktur jasa → `DOC_POTONGAN` menunjuk tagihannya (Jejak Dokumen tagihan)."""
+    if not d:
+        return hasil
+    if coll == "supplier_prepayments":
+        return {**hasil, "doc_type": DOC_JAMINAN} if d.get("jenis") == "jaminan" else hasil
+    if coll != "uang_muka_pemakaian":
+        return hasil
+    pintu = d.get("pintu") or ""
+    if pintu in ("bayar_tagihan", "faktur_makloon"):
+        ada = d.get("dokumen_jenis") == "vendor_bill" and d.get("dokumen_id")
+        return {**hasil, "doc_type": DOC_POTONGAN,
+                **({"doc_id": d["dokumen_id"], "trace_type": "vendor_bill"} if ada else {})}
+    if pintu == "hangus":
+        return {**hasil, "doc_type": DOC_JAMINAN}
+    if pintu == "kembali" and d.get("dokumen_jenis") == "supplier_prepayment":
+        u = await _doc("supplier_prepayments", d.get("dokumen_id"), cache) or {}
+        if u.get("jenis") == "jaminan":
+            return {**hasil, "doc_type": DOC_JAMINAN}
+    return hasil
 
 
 async def sumber_pemasok(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any], depth: int = 0) -> Dict[str, Any]:
@@ -237,15 +277,18 @@ async def sumber_pemasok(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any], 
         if rt in _KAS_PEMASOK:
             coll, jenis, trace, fld = _KAS_PEMASOK[rt]
             pid, d = await _pemasok_dokumen(coll, rid, cache)
-            return {**out, "supplier_id": pid, "doc_type": jenis, "doc_number": d.get(fld) or out["doc_number"],
-                    "doc_id": rid if d else out["doc_id"], "trace_type": trace if d else "journal_entry"}
+            hasil = {**out, "supplier_id": pid, "doc_type": jenis, "doc_number": d.get(fld) or out["doc_number"],
+                     "doc_id": rid if d and trace else out["doc_id"],
+                     "trace_type": trace if d and trace else "journal_entry"}
+            return await _baris_uang_muka(coll, d, hasil, cache)
         return {**out, "supplier_id": txn.get("supplier_id") or ""}
     if st in _LEWAT_DOKUMEN_PEMASOK:
         coll, jenis, trace, fld = _LEWAT_DOKUMEN_PEMASOK[st]
         pid, d = await _pemasok_dokumen(coll, _dasar(sid), cache)
-        return {**out, "supplier_id": pid, "doc_type": jenis, "doc_number": d.get(fld) or out["doc_number"],
-                "doc_id": (d.get("id") or _dasar(sid)) if d else out["doc_id"],
-                "trace_type": trace if d else "journal_entry"}
+        hasil = {**out, "supplier_id": pid, "doc_type": jenis, "doc_number": d.get(fld) or out["doc_number"],
+                 "doc_id": (d.get("id") or _dasar(sid)) if d and trace else out["doc_id"],
+                 "trace_type": trace if d and trace else "journal_entry"}
+        return await _baris_uang_muka(coll, d, hasil, cache)
     if ref.get("supplier_id"):
         return {**out, "supplier_id": str(ref["supplier_id"])}
     if ref.get("bill_id"):
@@ -273,7 +316,10 @@ async def siapkan_pemasok(journals: List[Dict[str, Any]], cache: Dict[Tuple[str,
         if c == "cash_transactions" and d and d.get("ref_type") in _KAS_PEMASOK:
             by.setdefault(_KAS_PEMASOK[d["ref_type"]][0], set()).add(d.get("ref_id") or "")
     for coll in ("vendor_bills", "contra_bons", "purchase_returns", "finance_cases", "landed_cost_vouchers",
-                 "payment_variance_decisions"):
+                 "payment_variance_decisions", "supplier_prepayments", "uang_muka_pemakaian"):
         await _muat(coll, by.get(coll, ()), cache)
+    ump = {d.get("dokumen_id") for (c, _), d in cache.items() if c == "uang_muka_pemakaian" and d
+           and d.get("dokumen_jenis") == "supplier_prepayment"}
+    await _muat("supplier_prepayments", ump, cache)
     tagihan = {d.get("bill_id") for (c, _), d in cache.items() if c == "payment_variance_decisions" and d}
     await _muat("vendor_bills", tagihan, cache)

@@ -753,21 +753,37 @@ async def _prep_bill_pay(api: SelfApi, args: Dict[str, Any]) -> Dict[str, Any]:
                         "pembayaran; lakukan di layar Tagihan Pemasok.")
     acc = await _source_account(api, "vendor_bill", bid, rek)
     supplier = _text(bill.get("supplier_name"), 120)
-    rows = [_row(f"Sisa hutang {num}", sisa, round(sisa - amount, 2), "money"), _row("Pemasok", "", supplier)]
+    # G5 perbaikan akhir (T5 M2, ruling pemimpin) — potongan uang muka yang AKAN diterapkan server (pratinjau yang sama
+    # dengan form Bayar: `GET /supplier-prepayments/tersedia`) ditulis di kartu (nominal + nomor UMP) dan dikirim apa adanya
+    # saat dijalankan (tidak ada potongan diam-diam; pratinjau berubah → kartu basi lewat sidik jari).
+    um = await api.call("GET", "/api/supplier-prepayments/tersedia", params={"bill_id": bid, "amount": amount})
+    potong = _money((um or {}).get("usulan"))
+    nomor = ", ".join(_text(x.get("nomor"), 40) for x in (um or {}).get("rincian") or [] if x.get("nomor"))
+    rows = [_row(f"Sisa hutang {num}", sisa, round(sisa - amount - potong, 2), "money"), _row("Pemasok", "", supplier)]
+    if potong > 0:
+        rows.append(_row("Dipotong uang muka", "", f"{rupiah(potong)}" + (f" ({nomor})" if nomor else ""), "text"))
     rows += _pay_rows(acc, paid_at, method, notes)
+    teks_pot = (f" Dipotong uang muka {rupiah(potong)}" + (f" ({nomor})" if nomor else "") + ".") if potong > 0 else ""
     return {"args": {"bill_id": bid, "amount": amount, "bank_account_id": rek, "paid_at": paid_at, "method": method,
-                     "notes": notes},
+                     "notes": notes, "potongan_uang_muka": potong},
             "plan": {"summary": f"Bayar {rupiah(amount)} untuk tagihan {num}" + (f" ({supplier})" if supplier else "")
-                                + ".", "rows": rows, "amount": amount, "confirm_text": confirm_text_of(amount),
-                     "note": NOTE_JURNAL, "meta": {"number": num, "supplier_name": supplier}},
+                                + "." + teks_pot, "rows": rows, "amount": amount,
+                     "confirm_text": confirm_text_of(amount), "note": NOTE_JURNAL,
+                     "meta": {"number": num, "supplier_name": supplier, "potongan_uang_muka": potong,
+                              "potongan_nomor": nomor}},
             "fingerprint_source": [{"path": f"/api/vendor-bills/{bid}", "params": {},
-                                    "pick": {"fields": ["status", "financials"]}}]}
+                                    "pick": {"fields": ["status", "financials"]}},
+                                   {"path": "/api/supplier-prepayments/tersedia",
+                                    "params": {"bill_id": bid, "amount": amount},
+                                    "pick": {"fields": ["usulan", "tersedia"]}}]}
 
 
 def _build_pay(key: str) -> BuildRequest:
     def _b(args: Dict[str, Any], plan: Dict[str, Any]) -> Tuple[Dict[str, Any], Any]:
-        return ({key: args[key]},
-                {k: args.get(k, "") for k in ("amount", "bank_account_id", "paid_at", "method", "notes")})
+        body = {k: args.get(k, "") for k in ("amount", "bank_account_id", "paid_at", "method", "notes")}
+        if "potongan_uang_muka" in args:   # G5 perbaikan akhir (T5 M2) — potongan yang ditampilkan kartu, apa adanya
+            body["potongan_uang_muka"] = args["potongan_uang_muka"]
+        return ({key: args[key]}, body)
     return _b
 
 

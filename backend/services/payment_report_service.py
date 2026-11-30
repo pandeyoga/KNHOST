@@ -836,17 +836,22 @@ async def _terima_titipan(report: Dict[str, Any], actor: Dict[str, Any], *,
         raise _galat_status(MEMPROSES)
     if not _lampiran(report) and not bank_line:
         raise HTTPException(status_code=409, detail=PESAN_TANPA_BUKTI, headers=dict(HEADER_ULANG))
-    if not bank_line and not await _kwitansi_laporan(report["id"]):
+    kw_awal = await _kwitansi_laporan(report["id"])
+    if not bank_line and not kw_awal:
         # G5-A R2 (Q4) — kwitansi dari mutasi yang cocok sudah ada → jangan catat uang yang sama dua kali (sebelum klaim)
         ada = await kwitansi_mutasi_cocok(report.get("customer_id") or "", report.get("entity_id") or "",
                                           report.get("amount"), report.get("transfer_date") or "")
         if ada:
             raise HTTPException(status_code=409, detail=PESAN_MUTASI_SUDAH_TERCATAT.format(nomor=", ".join(ada)))
     from services import dual_control
-    await dual_control.tolak_bila_pelaku_sama("lapor_bayar", report, actor, report.get("entity_id") or "",
-                                              nominal=float(report.get("amount") or 0),
-                                              pengaju=[report.get("created_by")],
-                                              dua_orang=dual_control.dua_orang_dari(report.get("kontrol_potret")))
+    # G5 perbaikan akhir (M-1 titipan) — aturan perbaikan G4 M-7 (`terima`, `penilaian_terima`): kwitansi titipan laporan
+    # ini SUDAH tuntas (Terima sebelumnya oleh pemutus yang lolos D3 mati sebelum laporan ditandai diterima) → mengulang
+    # Terima hanya menuntaskan keputusan itu (cabang `lama` di bawah), D3 tidak diperiksa. Layar & server sejalan.
+    if not (kw_awal and kw_awal.get("effects_done") is not False):
+        await dual_control.tolak_bila_pelaku_sama("lapor_bayar", report, actor, report.get("entity_id") or "",
+                                                  nominal=float(report.get("amount") or 0),
+                                                  pengaju=[report.get("created_by")],
+                                                  dua_orang=dual_control.dua_orang_dari(report.get("kontrol_potret")))
     rep, token = await _klaim(report["id"], actor)
     lama = await _kwitansi_laporan(rep["id"])
     if lama and lama.get("effects_done") is False:

@@ -713,6 +713,57 @@ async def resume_resolution(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
         raise RuntimeError(fresh.get("gl_error") or "jurnal penyelesaian kasus masih gagal")
 
 
+async def lanjutkan_niat(case_id: str, actor: Dict[str, Any], entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """G5 perbaikan akhir (NB-R6) — rincian kasus: teruskan penyelesaian yang niatnya `pending` (proses terhenti, belum
+    ada jurnal gagal — tidak tampil di Posting Gagal) dengan isi niat tersimpan; pintu yang sama dengan ulang panel."""
+    case = await get(case_id, entity_ids)
+    intent = case.get("resolution_intent") or {}
+    if intent.get("status") != "pending":
+        raise CaseError(f"Kasus {case['number']} tidak punya penyelesaian yang tertunda.")
+    return await resolve(case_id, dict(intent.get("payload") or {}, action=intent.get("action", "")), actor, entity_ids,
+                         lanjutan_panel=True)
+
+
+async def batalkan_niat(case_id: str, alasan: str, actor: Dict[str, Any],
+                        entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """G5 perbaikan akhir (NB-R6) — cabut niat penyelesaian `pending` yang BELUM berefek (tanpa langkah tercatat, tanpa
+    kas turunan ber-id niat, jurnal belum gagal): kasus kembali seperti sebelum diselesaikan (mis. niat refund pemasok
+    berhenti mengurangi uang muka tersedia). Sudah berefek → 409 (teruskan, jangan batalkan). Ditulis di bawah klaim
+    kasus, bersyarat `op_id` niat yang dinilai."""
+    from fastapi import HTTPException as _HE
+    from services import atomic_claim as _saga
+    alasan = (alasan or "").strip()
+    if len(alasan) < 5:
+        raise CaseError("Alasan pembatalan penyelesaian wajib diisi (min. 5 karakter).")
+    case = await get(case_id, entity_ids)
+    intent = case.get("resolution_intent") or {}
+    op = intent.get("op_id") or ""
+    if intent.get("status") != "pending" or not op:
+        raise CaseError(f"Kasus {case['number']} tidak punya penyelesaian yang tertunda.")
+    try:
+        await _saga.claim("finance_cases", case_id, "case_intent_cancel",
+                          precondition={"resolution_intent.op_id": op, "resolution_intent.status": "pending"},
+                          actor=actor.get("name", ""))
+    except _HE as e:
+        raise CaseError("Kasus sedang/baru saja diproses — muat ulang.") from e
+    try:
+        segar = await db[COLL].find_one({"id": case_id}, {"_id": 0}) or {}
+        langkah = ((segar.get("resolution_intent") or {}).get("steps") or {})
+        kas = await db.cash_transactions.find_one({"id": {"$regex": f"^cash_case_{op}_"}}, {"_id": 0, "number": 1})
+        if langkah or kas or segar.get("gl_status") == "failed":
+            raise HTTPException(status_code=409, detail=(
+                f"Penyelesaian kasus {case['number']} sudah berefek (dokumen atau kas sudah tercatat) — tidak bisa "
+                "dibatalkan. Lanjutkan penyelesaiannya."))
+        nama = actor.get("name", "")
+        await db[COLL].update_one(
+            {"id": case_id, "resolution_intent.op_id": op},
+            {"$unset": {"resolution_intent": ""}, "$set": {"updated_at": now_iso()},
+             "$push": {"timeline": _event("niat_dibatalkan", "Penyelesaian tertunda dibatalkan", nama, alasan[:200])}})
+    finally:
+        await _saga.release("finance_cases", case_id)
+    return await get(case_id, entity_ids)
+
+
 async def _catat_keputusan_dobel(case: Dict[str, Any], status: str) -> None:
     """PK-25 (FX-18) — kasus `bayar_dobel` yang ditutup/ditolak meninggalkan `dup_decision` di kwitansi sumbernya,
     supaya pemindai tidak melahirkan kasus yang sama lagi."""

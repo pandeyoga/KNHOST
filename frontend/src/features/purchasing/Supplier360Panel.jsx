@@ -36,7 +36,8 @@ import SupplierStatementTab from "./SupplierStatementTab";   // G5-A T7 — reke
  * Pembayaran 5 kolom ±588 px; kolom aksi `col-sticky-end`.
  * G5-A T7 (keputusan pemilik E5, konflik 1) — kepala + "Posisi bersih" per PT (`GET /suppliers/{id}/net-position`: hutang −
  * nota debit − uang muka; kalimat server; lewat jatuh tempo di bawah Saldo hutang); kartu angka itu membuka bagian baru
- * **Rekening koran** (`SupplierStatementTab`, `vendor_bill.view`). Satu kartu untuk pemasok produk & non-produk: bagian
+ * **Rekening koran** (`SupplierStatementTab`, `vendor_bill.view` atau `expense_bill.view` — G5 perbaikan akhir M-3; isi per
+ * jenis hutang yang terlihat). Satu kartu untuk pemasok produk & non-produk: bagian
  * khusus barang tidak dikirim server (`sections_allowed`) untuk `vendor_kind = non_produk`; jenisnya ditulis di kepala.
  */
 const SECTIONS = [
@@ -87,7 +88,8 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   useEffect(() => { load(); }, [supplierId]); // eslint-disable-line
   // G5-A T7 — posisi bersih per PT (buku pembantu; galat tidak mengosongkan kepala lain).
   const [net, setNet] = useState(null);
-  const canNet = can(perms, "vendor_bill", "view");
+  // G5 perbaikan akhir (M-3) — posisi bersih: salah satu izin lihat jenis hutang (server menyaring per jenis).
+  const canNet = can(perms, "vendor_bill", "view") || can(perms, "expense_bill", "view");
   useEffect(() => {
     let alive = true;
     if (!canNet) { setNet(null); return undefined; }

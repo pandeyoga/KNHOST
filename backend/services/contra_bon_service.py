@@ -1059,9 +1059,7 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
         # G5-B — potongan uang muka = pengurang kolam: tulisan bersyarat versi kunci kolam yang dibaca saat menilai. Kalah
         # (pemakaian lain di sela) → potongan dicabut lagi, 409; uang belum bergerak (potongan baru dijurnal saat bayar).
         if not await sas.naikkan_versi(cb["entity_id"], cb["supplier_id"], _ledger(cb), versi_kolam):
-            cb["deductions"] = [d for d in cb.get("deductions") or [] if d.get("id") != ded["id"]]
-            cb["timeline"] = cb.get("timeline", [])[:-1]
-            await _save(cb)
+            await _cabut_potongan_kalah(cb["id"], ded["id"], actor)
             raise ContraBonConflict("Uang muka pemasok ini baru saja dipakai dokumen lain sejak dihitung. Muat ulang "
                                     "lalu pilih lagi.")
     if ref_id and spec["ref_type"] == "purchase_return":
@@ -1069,6 +1067,29 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
         await refs.safe_link(("contra_bon", cb["id"]), ("purchase_return", ref_id),
                              "related", note="potongan retur beli di kontrabon")
     return await decorate(cb)
+
+
+async def _cabut_potongan_kalah(cb_id: str, ded_id: str, actor: Dict[str, Any]) -> None:
+    """G5 perbaikan akhir (M6-2) — potongan uang muka yang KALAH kunci kolam dicabut dengan `$pull` terarah per id
+    potongan + versi naik, TANPA syarat versi dokumen: kontrabon yang disimpan orang lain di sela tidak boleh membuat
+    potongan tertinggal (dulu `_save` utuh bersyarat versi → `ContraBonConflict`, potongan tetap tersimpan, kolam
+    terlampaui). Salinan basi penulis lain gagal di syarat versinya sendiri. Total dihitung ulang sesudahnya (upaya terbaik,
+    bersyarat versi; penyimpanan berikut juga menghitung ulang)."""
+    sesudah = await db[COLL].find_one_and_update(
+        {"id": cb_id}, {"$pull": {"deductions": {"id": ded_id}}, "$inc": {"version": 1},
+                        "$set": {"updated_at": now_iso()},
+                        "$push": {"timeline": _tl("potongan", "Potongan uang muka dicabut", actor.get("name", ""),
+                                                  "uang muka dipakai dokumen lain sejak dihitung")}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    for _ in range(3):
+        if not sesudah:
+            return
+        recompute(sesudah)
+        res = await db[COLL].update_one({"id": cb_id, "version": sesudah.get("version")},
+                                        {"$set": {"totals": sesudah["totals"], "match_summary": sesudah.get("match_summary")}})
+        if res.matched_count:
+            return
+        sesudah = await db[COLL].find_one({"id": cb_id}, {"_id": 0})
 
 
 async def remove_deduction(cb_id: str, ded_id: str, actor: Dict[str, Any],

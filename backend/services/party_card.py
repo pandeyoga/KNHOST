@@ -43,7 +43,8 @@ SUPPLIER_SECTIONS: Sequence[Tuple[str, Sequence[Izin]]] = (
     ("retur", (("purchase_return", "view"),)),
     ("po_biaya", (("purchase_order", "view"), ("landed_cost", "view"))),   # PO & Biaya Masuk
     ("penerimaan", (("goods_receipt", "view"), ("purchase_order", "view"))),   # G4-A — Penerimaan barang (GRN)
-    ("rekening_koran", (("vendor_bill", "view"),)),                         # G5-A T5/T6 — hutang + uang muka
+    # G5-A T5/T6 — hutang + uang muka; G5 perbaikan akhir (I-1/M-3) — salah satu jenis hutang, isi per jenis terlihat
+    ("rekening_koran", (("vendor_bill", "view"), ("expense_bill", "view"))),
     ("lainnya", (("supplier", "view"),)),                                   # harga, dokumen, skor
 )
 
