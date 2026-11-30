@@ -40,9 +40,11 @@ sys.path.insert(0, os.path.dirname(__file__))
 from _common import Guard, ROOT, G, R, X  # noqa: E402
 
 INV = "INV-UMP-01"
-KODE_UM = {"1-1400", "1-1410"}
+#: G5-B (VB-4) — + uang muka & jaminan vendor biaya (1-1420, `hutang.uang_muka_vendor_biaya`): satu pembantu
+#: `gl_service.akun_uang_muka_vendor(PT, jenis hutang)` untuk kedua kolam.
+KODE_UM = {"1-1400", "1-1410", "1-1420"}
 NAMA_UM = {"ACC_UANG_MUKA", "ACC_UANG_MUKA_PEMASOK"}
-KUNCI_UM = {"kas_bank.uang_muka_karyawan", "hutang.uang_muka_pemasok"}
+KUNCI_UM = {"kas_bank.uang_muka_karyawan", "hutang.uang_muka_pemasok", "hutang.uang_muka_vendor_biaya"}
 
 #: Jalur uang muka pemasok: (berkas di bawah `backend/`, fungsi atau "" = seluruh modul, nilai `ref_type` cabang atau
 #: "" = seluruh fungsi).

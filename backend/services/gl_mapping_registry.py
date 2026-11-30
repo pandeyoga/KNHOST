@@ -40,6 +40,10 @@ CONTROL_LEDGERS: Dict[str, Dict[str, str]] = {
     "uang_muka_pemasok": {"label": "uang muka pemasok", "dokumen": "Kasus Keuangan atau Kontrabon"},
     # G4-C (VB-2, F1) — hutang ke vendor non-produk: lahir dari tagihan biaya, turun lewat bayar / kontrabon / batal.
     "hutang_biaya": {"label": "hutang biaya", "dokumen": "Tagihan Biaya atau Kontrabon"},
+    # G5-B (VB-4, keputusan pemilik F5 + M20) — uang muka & jaminan ke vendor non-produk: lahir dari Uang Muka Pemasok
+    # (UMP) dan lebih bayar tagihan biaya, turun lewat potongan tagihan/kontrabon, pengembalian, dan jaminan hangus.
+    "uang_muka_vendor_biaya": {"label": "uang muka & jaminan vendor biaya",
+                               "dokumen": "Uang Muka Pemasok (UMP) atau Tagihan Biaya"},
 }
 
 
@@ -141,6 +145,13 @@ ENTRIES: List[Dict[str, Any]] = [
     # `remap=True`: baris 2-1120 dialihkan ke pemetaan PT. Akun kontrol (PK-36): jurnal manual ke akun ini ditolak.
     _e("hutang.biaya", "2-1120", "Hutang biaya (vendor non-produk)", "tagihan biaya vendor non-produk",
        ("Beban", "Hutang biaya"), ["Tagihan biaya", "Pembayaran vendor biaya", "Kontrabon"], control="hutang_biaya"),
+    # G5-B (VB-4; rancangan vendor biaya §5.2, keputusan pemilik F5 "akun terpisah dari uang muka pemasok produk" + M20
+    # "satu akun untuk uang muka dan jaminan") — uang muka & jaminan ke vendor non-produk. Dibaca hanya lewat pembantu
+    # `gl_service.akun_uang_muka_vendor(PT, "biaya")`. `remap=True`: baris 1-1420 dialihkan ke pemetaan PT. Akun kontrol.
+    _e("hutang.uang_muka_vendor_biaya", "1-1420", "Uang muka & jaminan vendor biaya",
+       "uang muka / jaminan ke vendor non-produk, lebih bayar tagihan biaya",
+       ("Uang muka & jaminan vendor biaya", "Kas"), ["Uang muka pemasok", "Tagihan biaya", "Kontrabon"],
+       control="uang_muka_vendor_biaya"),
     _e("pembelian.gr_ir", "2-1150", "Barang diterima belum ditagih (GR/IR)", "barang PO diterima gudang",
        ("Persediaan", "Barang diterima belum ditagih"), ["Penerimaan PO", "Tagihan supplier"]),
     _e("pembelian.ppn_masukan", "1-1500", "PPN masukan", "tagihan supplier ber-PPN",
@@ -290,7 +301,11 @@ BY_KEY: Dict[str, Dict[str, Any]] = {e["key"]: e for e in ENTRIES}
 #: Ditegakkan `gl_mapping_service.set_mapping`.
 AKUN_TERPISAH: List[tuple] = [("kas_bank.uang_muka_karyawan", "hutang.uang_muka_pemasok"),
                                # G4-C (VB-2, F1) — hutang usaha vs hutang biaya: menyatu = neraca kembali satu angka.
-                               ("pembelian.hutang", "hutang.biaya")]
+                               ("pembelian.hutang", "hutang.biaya"),
+                               # G5-B (VB-4, F5; rancangan §5.2) — uang muka vendor biaya terpisah dari uang muka pemasok
+                               # produk dan dari uang muka karyawan (konflik 2: 1-1420 tidak boleh menyatu dengan 1-1410).
+                               ("hutang.uang_muka_pemasok", "hutang.uang_muka_vendor_biaya"),
+                               ("kas_bank.uang_muka_karyawan", "hutang.uang_muka_vendor_biaya")]
 REMAP_BY_DEFAULT: Dict[str, str] = {e["default"]: e["key"] for e in ENTRIES if e["remap"]}
 assert len(REMAP_BY_DEFAULT) == sum(1 for e in ENTRIES if e["remap"]), "default remap harus unik"
 

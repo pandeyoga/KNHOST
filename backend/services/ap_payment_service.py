@@ -158,12 +158,9 @@ async def _plan_vendor_bill(bill: Dict[str, Any], amount: Optional[float], paid_
     fin = bill_financials(bill)
     assessment = await pvs.assess_bill(bill, amount)
     over = _r(max(0.0, amount - fin["outstanding"]))
-    if over > EPS and bill.get("ap_ledger") == "biaya":
-        # G4-C (VB-2, keputusan builder §11.9) — lebih bayar tagihan biaya TIDAK menjadi uang muka pemasok produk
-        # (1-1400/1-1410): akun uang muka pemasok non-produk (1-1420) baru lahir di paket uang muka (VB-4).
-        raise ApPaymentError(
-            f"Tagihan biaya dibayar paling banyak sebesar sisanya ({rupiah(fin['outstanding'])}). Uang muka ke pemasok "
-            "non-produk belum tersedia — bayar sesuai sisa tagihan.", 400)
+    # G5-B (VB-4, rancangan vendor biaya §5.3) — lebih bayar tagihan biaya kini menjadi uang muka vendor biaya (1-1420)
+    # lewat keputusan selisih bayar yang sama; akunnya dari potret `ap_ledger` tagihan (`akun_uang_muka_vendor`), tidak
+    # pernah ke uang muka pemasok produk (dulu ditolak 400 sampai VB-4, G4-C §11.9).
     if over > EPS:
         kind_ok = str((variance or {}).get("kind") or "") in ("ap_advance",)
         if assessment["direction"] != pvs.DIR_ROUNDING and not kind_ok:

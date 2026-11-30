@@ -65,7 +65,9 @@ async def test_G4C_T7_U4_izin_bayar_per_jenis_hutang(klien, akun, sesi, peran_ta
     je = await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": kas[0]["id"]}, {"_id": 0})
     assert {(ln["account_code"], ln["debit"]) for ln in je["lines"] if ln["debit"]} == {("2-1120", 277000)}
     r = await klien.post(f"/api/vendor-bills/{siap['b1']}/pay", headers=h_biaya, json=_bayar(600000))
-    assert r.status_code == 400 and "paling banyak sebesar sisanya" in r.text, r.text
+    # G5-B T1 (VB-4) — lebih bayar tagihan biaya kini sama dengan tagihan lain: tanpa keputusan "jadi uang muka" ditolak
+    # (dengan keputusan itu → uang muka vendor biaya 1-1420, `test_G5B_T1_akun_uang_muka.py` U3).
+    assert r.status_code == 400 and "melebihi sisa hutang" in r.text, r.text
     assert await jumlah("cash_transactions", {"ref_id": siap["b1"]}) == 1    # lebih bayar → tanpa kas
 
 
@@ -108,10 +110,12 @@ async def test_G4C_T7_selisih_dan_kasus_uang_muka_ditolak(db, siap):
     from services import finance_case_actions as fca
     from services import payment_variance_service as pvs
     bill = await db.vendor_bills.find_one({"id": siap["b1"]}, {"_id": 0})
+    # G5-B T1 (VB-4) — keputusan "jadi uang muka" untuk tagihan biaya tidak lagi ditolak oleh pagar jenis hutang (akunnya
+    # 1-1420); tanpa label alasan tetap ditolak seperti keputusan selisih lain.
     with pytest.raises(pvs.VarianceError) as e:
         await pvs.decide_bill(bill, {"direction": pvs.DIR_OVER, "entity_id": KSC, "delta": 1000, "policy": {}},
                               {"kind": "ap_advance"}, {"id": "u", "name": "Uji"})
-    assert "uang muka pemasok non-produk" in str(e.value)
+    assert "uang muka pemasok non-produk" not in str(e.value) and "Label alasan" in str(e.value)
     with pytest.raises(fca.CaseActionError) as e:
         await fca._cek_uang_muka_supplier({"supplier_id": siap["vid"], "entity_id": KSC}, {"amount": 1000})
     assert "pemasok non-produk" in str(e.value)
