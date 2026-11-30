@@ -85,15 +85,18 @@ const KB4_UANG_MUKA = ["uang-muka-pemasok"];
 // G2-F (tambahan pemilik 4, 29 Nov) — tab BARU Gudang › Stok & ATP › Stok di Mitra (`makloon_order.view`; nilai butuh
 // `costing.view`): admin, manajer (Finance mewarisi), gudang (+ Admin Gudang mewarisi), MD (hub Stok & ATP hanya tab ini).
 const G2F_STOK_MITRA = ["makloon-wip"];
+// G4-E (N2-b, 29 Nov) — tab BARU Penjualan › Pesanan › Penjualan Saya (`order.view`; retur + `sales_return.view`): admin, manajer
+// (Finance mewarisi), sales (Admin Sales mewarisi sales). Admin Sample mencabutnya (sama dengan Keep & Pending).
+const G4E_PENJUALAN_SAYA = ["my-sales"];
 export const ROLE_REACH_ADDITIONS = {
   admin: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
-    ...G2F_STOK_MITRA],
+    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA],
   manager: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
-    ...G2F_STOK_MITRA,
+    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA,
     "finance-desk",       // MN-T1 — Beranda Keuangan › Perlu Tindakan (Meja Finance; manajer memegang payment_variance.decide)
     "approval-rules",     // D-04 — manajer membaca aturan (dulu lewat Master per Badan Usaha), tulis tetap settings.manage
     "pdf-templates",      // D-01 — tab "Kop & tata letak dasar" (dulu Master per BU kind document-templates); Desainer PDF tetap admin
@@ -114,8 +117,8 @@ export const ROLE_REACH_ADDITIONS = {
   // MP-T4a (K-66, pemilik 16 Nov) — MD mencatat kain diteruskan langsung mitra → mitra (`makloon_order.forward`) dan
   // MP-T5c (K-77) MD membeli bahan: tab Pembelian › Order Makloon untuk MD (layar sudah ada; izin baca sudah dipegang).
   md: ["makloon-orders", ...G2F_STOK_MITRA],
-  sales: ["finance-cases", "collection-worklist", "sales-performance"],
-  sales_admin: ["finance-cases", "collection-worklist", "sales-performance", ...KMT3_LEMBAR],
+  sales: ["finance-cases", "collection-worklist", "sales-performance", ...G4E_PENJUALAN_SAYA],
+  sales_admin: ["finance-cases", "collection-worklist", "sales-performance", ...KMT3_LEMBAR, ...G4E_PENJUALAN_SAYA],
   // MN-T1 — menu Finance mengikuti izin bawaannya (UX-17): Rekening & Saldo dan Rekonsiliasi (K-09: ya; izin `cash`),
   // Kas Kecil (izin `cash_advance` sudah dipegang), Buku Besar lihat saja (K-09; `accounting.view`), Hutang lihat &
   // bayar (K-17), Analisis/BI Keuangan (`accounting.view`), Pemetaan Akun (IA-06; `gl_mapping.view/update`), dan dua tab

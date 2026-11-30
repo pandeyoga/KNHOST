@@ -22,7 +22,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "description": "Pesanan (SO), koreksi, retur, pesanan khusus, dan permintaan internal antar PT.",
      "resources": ["order", "sales_return", "internal_request", "od_fulfillment", "od_pricing"],
      "nav": ["penjualan", "sales", "sales-orders", "orders", "amendments", "returns", "returns-hub",
-             "return-policies", "special-orders", "internal-requests", "keep-pending",
+             "return-policies", "special-orders", "internal-requests", "keep-pending", "my-sales",
              # Fase 3 · P8 (P16-K1) — Pengaturan kini GRUP: Kebijakan Retur di Pengaturan › Penjualan (+ aturannya).
              "settings-hub", "settings-sales", "settings-cfg-sales"]},
     {"id": "sample_order", "group": "Penjualan", "label": "Pesanan Sample",
