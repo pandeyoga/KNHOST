@@ -531,7 +531,7 @@ async def _toleransi_sendiri(entity_id: str, nominal: float) -> Optional[float]:
     from services import dual_control
     try:
         n = await dual_control.nilai_aksi("selisih_kas", entity_id)
-        batas = _f(n.get("batas_nominal") or 0)
+        batas = _f(n["batas_nominal"])   # nilai efektif (galat baca → bawaan registry, `dual_control._nilai`)
         if str(n.get("min_orang")) != "1" or batas <= EPS or nominal <= EPS:
             return None
         if await dual_control.butuh_orang_kedua("selisih_kas", entity_id, nominal):
