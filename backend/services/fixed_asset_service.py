@@ -1329,6 +1329,16 @@ def _porsi_pelepasan(a: Dict[str, Any], dok: Dict[str, Any], rencana: Dict[str, 
             "salvage": round(float(a.get("salvage_value") or 0) * f, 2)}
 
 
+PESAN_LEPAS_TERTAHAN = ("Pelepasan aset {nomor} sudah berjalan sebagian (kas hasilnya sudah tercatat atau jurnalnya "
+                        "gagal) — selesaikan di Keuangan › Posting Gagal › Pelepasan Aset dengan isian yang sama. "
+                        "Lepas baru tidak mengambil alih pelepasan ini.")
+
+
+def _lepas_berefek(a: Dict[str, Any]) -> bool:
+    """Aset `disposing` yang niatnya sudah punya efek (kas hasil lahir) atau jurnalnya gagal."""
+    return bool((a.get("disposal_intent") or {}).get("cash_txn_id")) or a.get("disposal_gl_status") == "failed"
+
+
 async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
                         date: str = "", note: str = "", *, dokumen: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """PK-23 — PERIKSA (status, jurnal perolehan, penyusutan terbuka, periode) → klaim `disposing` bersyarat status
@@ -1348,8 +1358,12 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
     status_lama = a.get("status")
     syarat: Dict[str, Any] = {"id": asset_id, "status": status_lama}
     lama = a.get("disposal_intent") or {}
+    if status_lama == "disposing" and _lepas_berefek(a):
+        # G6-C putaran perbaikan 1 (T9) — niat yang sudah punya efek (kas hasil lahir) atau jurnalnya gagal TIDAK
+        # diambil alih (dulu: niat ditimpa → kas yatim / jurnal tanpa kas); diselesaikan dengan niat yang sama.
+        raise AssetError(PESAN_LEPAS_TERTAHAN.format(nomor=a.get("number") or asset_id), 409)
     if status_lama == "disposing" and (lama.get("at") or "") < _stale_iso():
-        # klaim lepas yang macet (proses mati sebelum jurnal/pengembalian) diambil alih
+        # klaim lepas yang macet TANPA efek (proses mati sebelum kas/jurnal/pengembalian) diambil alih
         status_lama = lama.get("prev_status") or "active"
         syarat = {"id": asset_id, "status": "disposing", "disposal_intent.at": lama.get("at")}
         a = {**a, "status": status_lama}
@@ -1400,6 +1414,10 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
                 txn_date=ddate, category="pelepasan aset tetap",
                 description=f"Hasil pelepasan aset {_label(a)} — {intent['buyer_name']}".strip(),
                 actor=actor.get("name", "system"), journal_by_parent=f"fixed_asset_disposal:{intent['source_id']}")
+        except cash_ledger.CashPostingError as exc:   # kas TERSIMPAN (jurnalnya sendiri gagal): efek sudah ada
+            kas = exc.txn or {}
+            if not kas.get("id"):
+                raise
         except Exception as exc:  # noqa: BLE001 — kas ditolak/gagal sebelum jurnal: pelepasan batal utuh
             await db.fin_fixed_assets.update_one({"id": asset_id, "status": "disposing"}, {
                 "$set": {"status": status_lama, "updated_at": now_iso()},
@@ -1430,6 +1448,9 @@ async def resume_disposal(a: Dict[str, Any], actor: Optional[Dict[str, Any]] = N
     intent = a.get("disposal_intent") or {}
     if a.get("status") != "disposing" or not intent:
         raise RuntimeError("Aset ini tidak sedang dilepas.")
+    if a.get("disposal_gl_status") != "failed" and (intent.get("at") or "") >= _stale_iso():
+        # G6-C putaran perbaikan 1 — kas sudah lahir tetapi jurnal belum dicoba: proses Lepas mungkin masih menjurnal
+        raise RuntimeError("Pelepasan ini sedang diproses (kas hasilnya baru tercatat). Coba lagi beberapa menit lagi.")
     await _finish_disposal(a, intent, await _durable_disposal(a, intent))
 
 

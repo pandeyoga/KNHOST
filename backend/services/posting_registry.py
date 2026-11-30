@@ -934,7 +934,10 @@ KINDS: Dict[str, Dict[str, Any]] = {
     # di `disposing` (pengembalian status tidak sempat ditulis); ulang = selesaikan pelepasan dari niatnya.
     "fixed_asset_disposal": {
         "label": "Pelepasan Aset", "collection": "fin_fixed_assets",
-        "failed_query": {"status": "disposing", "disposal_gl_status": "failed"},
+        # G6-C putaran perbaikan 1 (T9) — juga kas hasil yang sudah lahir tanpa jurnal (proses mati sebelum jurnal):
+        # Lepas baru tidak mengambil alih niat berefek, jadi penyelesaiannya di sini.
+        "failed_query": {"status": "disposing", "$or": [{"disposal_gl_status": "failed"},
+                                                        {"disposal_intent.cash_txn_id": {"$nin": [None, ""]}}]},
         "entity_field": "entity_id", "number_field": "number", "amount_field": "book_value",
         "status_field": "disposal_gl_status", "error_field": "disposal_gl_error",
         "failed_at_field": "disposal_gl_failed_at", "doc_type": "",
