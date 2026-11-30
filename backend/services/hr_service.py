@@ -98,7 +98,7 @@ def deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]
 
 
 
-async def get_hr_settings(entity_id: str = "") -> Dict[str, Any]:
+async def get_hr_settings(entity_id: str = "", at: Any = None) -> Dict[str, Any]:
     """Ambil config HR (deep-merge default + tersimpan; tersimpan menang per-leaf).
 
     Deep-merge mencegah HILANGNYA sub-key statutory: bila dokumen tersimpan hanya
@@ -109,16 +109,27 @@ async def get_hr_settings(entity_id: str = "") -> Dict[str, Any]:
     global. Ini kebutuhan nyata: satu badan usaha bisa PKP dengan karyawan tetap
     (BPJS penuh, PPh21 TER) sementara badan usaha lain non-PKP dengan tenaga
     borongan. Tanpa `entity_id`, hasilnya identik dengan perilaku lama.
+
+    G3-B (4d) — kunci BERTANGGAL (`hr.bpjs.*`, `hr.jkk_classes`, `hr.overtime.*`, `hr.ptkp_table`) tidak diproyeksikan
+    ke dokumen HR; jalurnya diisi nilai resolver yang berlaku pada `at` (tanggal/periode dokumen, `saat_tanggal`;
+    kosong = sekarang). Proses gaji memanggil dengan akhir periode gaji, sehingga slip periode sebelum tanggal berlaku
+    tarif baru tetap memakai tarif lama, juga bila dihitung ulang.
     """
     rec = await db.system_settings.find_one({"scope": "hr"}, {"_id": 0})
     stored = {k: v for k, v in (rec or {}).items()
               if k not in ("scope", "id", "created_at", "updated_at")}
     merged = deep_merge(bawaan_hr(), stored)
-    if entity_id and entity_id != "all":
+    ent = entity_id if entity_id and entity_id != "all" else ""
+    ovr: Dict[str, Any] = {}
+    if ent:
         from services.config_resolver import entity_overlay
         ovr = await entity_overlay("hr", entity_id) or {}
         if ovr:
             merged = deep_merge(merged, ovr)
+    from services.config_resolver import timpa_bertanggal
+    await timpa_bertanggal(merged, "hr", {"entity_id": ent}, at,
+                           legacy={"hr": rec or {}, **({ent: {}} if ent else {})})
+    if ent:
         merged["entity_id"] = entity_id
         merged["entity_overrides"] = sorted(ovr.keys())
     return merged
