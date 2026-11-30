@@ -1,0 +1,100 @@
+"""G5-D (MK-5) — Aturan Hasil makloon (susut/sisa/yield per tahap × artikel × mitra, bertanggal) dan Perkiraan Hasil Jadi.
+
+Wewenang hanya dari izin: lihat aturan = `makloon.view` ATAU `makloon_order.view` (pemakai SPK perlu tahu asal angka);
+ubah aturan = `makloon.configure` (izin yang sudah mengubah pengaturan makloon di Pusat Pengaturan); perkiraan hasil jadi
+= `makloon_estimate.view`. PT = PT sesi (`resolve_requested_entity` / cakupan daftar), bukan isi permintaan.
+"""
+from typing import Any, Dict, Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from db import db
+from dependencies import audit, require_any_permission, require_permission
+from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from services import makloon_hasil_service as mh
+
+router = APIRouter(prefix="/api")
+
+LIHAT_ATURAN = [("makloon", "view"), ("makloon_order", "view")]
+
+
+class AturanIn(BaseModel):
+    stage_code: str = Field("", max_length=40)
+    artikel_id: str = Field("", max_length=80)
+    makloon_id: str = Field("", max_length=80)
+    susut_pct: Optional[float] = None
+    sisa_pct: Optional[float] = None
+    yield_factor: Optional[float] = None
+    alasan: str = Field("", max_length=300)
+    aktif: bool = True
+    berlaku_dari: str = Field("", max_length=32)
+
+
+class BatalIn(BaseModel):
+    alasan: str = Field("", max_length=300)
+
+
+@router.get("/makloon-hasil/aturan")
+async def daftar_aturan(request: Request, entity_id: Optional[str] = None, stage_code: str = "", artikel_id: str = "",
+                        makloon_id: str = "", q: str = "", semua_versi: bool = False, tanggal: str = "",
+                        page: int = 1, page_size: int = 50) -> Dict[str, Any]:
+    """Aturan hasil yang berlaku (+ versi mendatang; `semua_versi` = juga yang digantikan/dibatalkan)."""
+    await require_any_permission(request, LIHAT_ATURAN)
+    ctx = await entity_ctx(request)
+    query = resolve_list_scope(mh.COLL, {}, ctx, entity_id)
+    try:
+        return await mh.daftar(query, tanggal=tanggal, stage_code=stage_code, artikel_id=artikel_id,
+                               makloon_id=makloon_id, q=q, semua_versi=semua_versi, page=page, page_size=page_size)
+    except mh.AturanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/makloon-hasil/aturan/riwayat")
+async def riwayat_aturan(request: Request, stage_code: str, artikel_id: str = "", makloon_id: str = "") -> Dict[str, Any]:
+    """Semua versi satu aturan (tahap × artikel × mitra) di PT aktif."""
+    await require_any_permission(request, LIHAT_ATURAN)
+    ctx = await entity_ctx(request)
+    ent = getattr(ctx, "active_entity_id", "") or ""
+    if not ent or ent == "all":
+        raise HTTPException(status_code=400, detail="Pilih satu PT di bilah atas untuk melihat riwayat aturan.")
+    return await mh.riwayat(ent, stage_code, artikel_id, makloon_id)
+
+
+@router.post("/makloon-hasil/aturan")
+async def simpan_aturan(payload: AturanIn, request: Request) -> Dict[str, Any]:
+    """Versi baru aturan hasil di PT aktif. Berlaku sejak tanggal mulai (paling cepat hari ini)."""
+    actor = await require_permission(request, "makloon", "configure")
+    ctx = await entity_ctx(request)
+    try:
+        row = await mh.simpan_versi(payload.model_dump(), entity_id=getattr(ctx, "active_entity_id", "") or "",
+                                    actor=actor)
+    except mh.AturanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    await audit(actor.get("name", ""), "makloon_yield_rule_saved", "makloon_yield_rule", row["id"],
+                {k: row.get(k) for k in ("stage_code", "artikel_id", "makloon_id", "susut_pct", "sisa_pct",
+                                         "yield_factor", "aktif", "berlaku_dari")},
+                reason=row.get("alasan") or "", scope_entity_id=row["entity_id"])
+    return row
+
+
+@router.post("/makloon-hasil/aturan/{rule_id}/batal")
+async def batal_aturan(rule_id: str, payload: BatalIn, request: Request) -> Dict[str, Any]:
+    """Batalkan versi yang BELUM berlaku (alasan wajib). Versi yang sudah berlaku tidak bisa dibatalkan (409)."""
+    actor = await require_permission(request, "makloon", "configure")
+    ctx = await entity_ctx(request)
+    doc = await db[mh.COLL].find_one({"id": rule_id}, {"_id": 0, "entity_id": 1})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Aturan hasil tidak ditemukan")
+    assert_entity_access(doc, mh.COLL, ctx)
+    try:
+        row = await mh.batalkan(rule_id, entity_ids=[doc["entity_id"]], actor=actor, alasan=payload.alasan)
+    except mh.AturanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except mh.AturanKonflik as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    await audit(actor.get("name", ""), "makloon_yield_rule_cancelled", "makloon_yield_rule", rule_id,
+                {"berlaku_dari": row.get("berlaku_dari")}, reason=payload.alasan, scope_entity_id=row["entity_id"])
+    return row
