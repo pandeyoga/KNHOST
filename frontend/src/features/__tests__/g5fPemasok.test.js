@@ -1,4 +1,5 @@
-// G5 perbaikan akhir — wilayah PEMASOK (layar): bagian Jaminan rekening koran pemasok (C-1).
+// G5 perbaikan akhir — wilayah PEMASOK (layar): bagian Jaminan rekening koran pemasok (C-1); posisi bersih kartu pemasok
+// bagi pemegang `expense_bill.view` saja (M-3).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import ConfirmHost from "../../components/ConfirmHost";
@@ -32,8 +33,20 @@ jest.mock("../../components/KNDatePicker", () => ({
   formatDateId: (v) => String(v || ""),
 }));
 
+jest.mock("../finance/payments/paymentApi", () => ({
+  assessVariance: () => Promise.resolve({ direction: "none" }),
+  directionMeta: () => ({ label: "", bg: "", fg: "" }), varianceMeta: () => Promise.resolve({ reasons: [] }),
+  varianceKindMeta: () => ({ label: "", bg: "", fg: "" }),
+}));
+jest.mock("../documents/RecordDetailModal", () => () => null);
+jest.mock("../purchasing/SupplierPriceList", () => () => null);
+jest.mock("../purchasing/SupplierScorecard", () => () => null);
+jest.mock("../finance/payments/PaySupplierModal", () => () => null);
+jest.mock("../desks/DeskDocPanel", () => () => <div data-testid="stub-desk-doc" />);
+
 /* eslint-disable import/first */
 import SupplierStatementTab from "../purchasing/SupplierStatementTab";
+import Supplier360Panel from "../purchasing/Supplier360Panel";
 /* eslint-enable import/first */
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -95,4 +108,20 @@ test("rekening koran pemasok tanpa jaminan: bagian Jaminan tidak tampil", async 
     currentUser={{ permissions: { vendor_bill: ["view"] } }} />);
   expect(q("supplier-statement-table")).not.toBeNull();
   expect(q("supplier-statement-jaminan")).toBeNull();
+});
+
+// ── M-3: kepala kartu pemasok bagi Keuangan biaya (expense_bill.view tanpa vendor_bill.view) ──────────────────────────
+const SUPV = { id: "v1", name: "Kurir V", code: "V1", entity_id: "ent_ksc", status: "active", vendor_kind: "non_produk",
+  sections_allowed: ["ringkasan", "tagihan", "pembayaran", "rekening_koran"], counts: {}, documents: [], price_history: [],
+  purchase_orders: [], returns: [], payables: { single_entity: true, entity_id: "ent_ksc", outstanding: 777000, due_soon: 0,
+    advance: 0, due_soon_days: 7, by_entity: [] } };
+const NETV = { single_entity: true, entity_id: "ent_ksc", by_entity: [{ entity_id: "ent_ksc", label: "Sukacita", hutang: 777000,
+  nota_debit: 0, uang_muka: 0, potongan: 0, bersih: 777000, jaminan: 0, overdue: 0, kalimat: "Kita masih harus membayar Rp 777.000." }] };
+
+test("kartu pemasok: pemegang expense_bill.view saja tetap melihat Posisi bersih (M-3)", async () => {
+  routeGet({ "/suppliers/v1/360": SUPV, "/suppliers/v1/net-position": NETV, "/card/": { items: [], total: 0 } });
+  await mount(<Supplier360Panel variant="card" supplierId="v1" selectedEntity="ent_ksc"
+    currentUser={{ permissions: { expense_bill: ["view"], vendor_biaya: ["view"], supplier: ["view"] } }} />);
+  expect(mockGet.mock.calls.filter(([u]) => u.includes("/suppliers/v1/net-position"))).toHaveLength(1);
+  expect(norm(q("supplier-card-net").textContent)).toContain("Kita masih harus membayar Rp 777.000.");
 });

@@ -49,11 +49,15 @@ async def _holders(bill_ids: List[str]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-async def _credits(supplier_id: str, entity_id: str) -> Dict[str, Any]:
-    """Potongan belum dipakai pemasok di satu PT: nota debit (retur beli potong hutang) + uang muka ke pemasok."""
+async def _credits(supplier_id: str, entity_id: str, ledgers: Tuple[str, ...] = _vk.LEDGER) -> Dict[str, Any]:
+    """Potongan belum dipakai pemasok di satu PT: nota debit (retur beli potong hutang) + uang muka ke pemasok.
+    G5 perbaikan akhir (I-1) — `ledgers` = jenis hutang yang boleh dilihat pembaca (`vendor_kind.jenis_terlihat`): uang
+    muka per kolam yang terlihat; nota debit retur beli (Hutang Usaha) hanya bila `usaha` terlihat. Bawaan = keduanya."""
     from services.contra_bon_service import available_credits
-    cr = await available_credits(supplier_id, entity_id)
-    notes = cr.get("purchase_returns") or []
+    satu = [lg for lg in _vk.LEDGER if lg in ledgers]
+    cr = await available_credits(supplier_id, entity_id, ledger=satu[0] if len(satu) == 1 else "") if satu \
+        else {"purchase_returns": [], "supplier_advances": []}
+    notes = (cr.get("purchase_returns") or []) if _vk.USAHA in satu else []
     # Review S5 (R-S5-01) — uang muka milik PT-nya: dulu disaring lewat pemilik KAS (`cash_transactions`). G5-B putaran 1
     # (butir 4, tinjauan T6 I6-1) — `available_credits` kini membaca uang muka per PT dari satu pembaca
     # (`supplier_advance_service.uang_muka_tersedia`: lebih bayar, kasus, Uang Muka Pemasok) dan tiap butir membawa

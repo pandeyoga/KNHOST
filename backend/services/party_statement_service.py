@@ -292,17 +292,21 @@ async def _jaminan_sen(supplier_id: str, entity_id: str) -> int:
     return sen
 
 
-async def posisi_pemasok(supplier_id: str, entity_ids: List[str]) -> Dict[str, Any]:
+async def posisi_pemasok(supplier_id: str, entity_ids: List[str],
+                         terlihat: Tuple[str, ...] = ("usaha", "biaya")) -> Dict[str, Any]:
     """Posisi bersih pemasok per PT: `{single_entity, entity_id, by_entity: [{entity_id, label, hutang, nota_debit,
     uang_muka, potongan, bersih, jaminan, overdue, bill_count, kalimat}]}` — pembaca yang sama dengan Hutang per Pemasok
-    (`vendor_bill_service.open_payables`, `ap_party_service._credits`). `jaminan` = keterangan (tidak dikurangkan)."""
+    (`vendor_bill_service.open_payables`, `ap_party_service._credits`). `jaminan` = keterangan (tidak dikurangkan).
+    G5 perbaikan akhir (I-1) — `terlihat` = jenis hutang yang boleh dilihat pembaca (`vendor_kind.jenis_terlihat`):
+    tagihan disaring `vendor_kind.saring_tagihan`, uang muka & nota debit per kolam yang terlihat, jaminan hanya biaya."""
     from services import ap_party_service as aps
+    from services import vendor_kind as vk
     from services.party_card import _nama_pt
     from services.vendor_bill_service import open_payables
     names = await _nama_pt(entity_ids)
     per = {e: {"hutang": 0, "overdue": 0, "bill_count": 0} for e in entity_ids}
     ent_q = {"entity_id": entity_ids[0]} if len(entity_ids) == 1 else {"entity_id": {"$in": entity_ids}}
-    for item in await open_payables({"supplier_id": supplier_id, **ent_q}):
+    for item in await open_payables(vk.saring_tagihan({"supplier_id": supplier_id, **ent_q}, tuple(terlihat))):
         e = item["bill"].get("entity_id") or ""
         if e not in per:
             continue
@@ -313,12 +317,13 @@ async def posisi_pemasok(supplier_id: str, entity_ids: List[str]) -> Dict[str, A
             per[e]["overdue"] += sisa
     rows = []
     for e in entity_ids:
-        cr = await aps._credits(supplier_id, e)   # noqa: SLF001 — satu pembaca potongan belum dipakai
+        cr = await aps._credits(supplier_id, e, ledgers=tuple(terlihat))   # noqa: SLF001 — satu pembaca potongan
         nd, um = to_cents(cr["debit_notes"]), to_cents(cr["advance"])
         bersih = per[e]["hutang"] - nd - um
         rows.append({"entity_id": e, "label": names.get(e, e), "hutang": from_cents(per[e]["hutang"]),
                      "nota_debit": from_cents(nd), "uang_muka": from_cents(um), "potongan": from_cents(nd + um),
-                     "bersih": from_cents(bersih), "jaminan": from_cents(await _jaminan_sen(supplier_id, e)),
+                     "bersih": from_cents(bersih),
+                     "jaminan": from_cents(await _jaminan_sen(supplier_id, e) if vk.BIAYA in terlihat else 0),
                      "overdue": from_cents(per[e]["overdue"]),
                      "bill_count": per[e]["bill_count"],
                      "kalimat": _kalimat(bersih, "Kita masih harus membayar {rp}.",
