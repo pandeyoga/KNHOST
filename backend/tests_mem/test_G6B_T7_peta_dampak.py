@@ -65,21 +65,32 @@ async def test_G6B_T7_U1_satu_spk_semua_jalur(klien, kepala_admin, db, rantai):
     from services import makloon_claim_service as mclaim
     from services import makloon_rekon_service as rekon
     d = rantai
-    awal = await rekon.rekonsiliasi(KSC)
+
+    async def potret():
+        r = await rekon.rekonsiliasi(KSC)
+        return r["wip"]["selisih"], r["gr_ir"]["selisih_makloon"], r["gr_ir"]["selisih"]
+
+    awal = await potret()
     async with pengaturan():
         mko = await spk(klien, kepala_admin, db, d)
+        assert await potret() == awal, "sesudah kirim bahan"
         await kiriman(db, d, mko, 2_000)
+        assert await potret() == awal, "sesudah kiriman per kiriman"
         s = (await akhir(db, mko, 2_500))["steps"][0]
+        assert await potret() == awal, "sesudah penerimaan akhir"
         assert s["claim"]["status"] == "open" and s["actual_output_qty"] == 4_500.0
         k = s["partial_receipts"][0]
         r = await klien.post(f"/api/makloon-orders/{mko}/steps/1/service-invoice", headers=kepala_admin,
                              json={"supplier_invoice_no": "INV-T7-K1", "net_amount": 2_010_000, "bill_id": k["bill_id"]})
         assert r.status_code == 200 and r.json()["selisih"] == 10_000.0, r.text
+        assert await potret() == awal, "sesudah faktur kiriman berselisih"
         r = await klien.post(f"/api/makloon-orders/{mko}/steps/1/service-invoice", headers=kepala_admin,
                              json={"supplier_invoice_no": "INV-T7-AKHIR", "net_amount": 2_500_000})
         assert r.status_code == 200, r.text
+        assert await potret() == awal, "sesudah faktur akhir"
         await mclaim.propose_claim(mko, 1, action="terima_catatan", reason="mitra tetap dipakai", actor="Staf T7")
         await mclaim.approve_claim(mko, 1, actor="Manajer T7")
+        assert await potret() == awal, "sesudah klaim terima dengan catatan (susut ke beban)"
     s = await langkah(db, mko)
     sa = s["claim"]["effect"]["susut_abnormal"]
     # Susut abnormal: wajar 5.000 × 97 % = 4.850; abnormal 350 yd; nilai = 44.500.000 × 350 ÷ 4.850 = 3.211.340,21.
@@ -87,9 +98,7 @@ async def test_G6B_T7_U1_satu_spk_semua_jalur(klien, kepala_admin, db, rantai):
     assert s["gl_status"] == "posted" and await wip_spk(db, mko) == 0.0
     bills = [b["id"] async for b in db.vendor_bills.find({"makloon_order_id": mko}, {"_id": 0, "id": 1})]
     assert await nilai_roll(db, s["lots"]) == await persediaan_jurnal(db, mko, bills)
-    akhir_rk = await rekon.rekonsiliasi(KSC)
-    assert akhir_rk["wip"]["selisih"] == awal["wip"]["selisih"]
-    assert akhir_rk["gr_ir"]["selisih_makloon"] == awal["gr_ir"]["selisih_makloon"]
+    assert await potret() == awal
 
 
 async def test_G6B_T7_U2_perkiraan_hasil_jadi_tidak_menghitung_kiriman_dua_kali(klien, kepala_admin, db, rantai):
@@ -113,3 +122,41 @@ async def test_G6B_T7_U2_perkiraan_hasil_jadi_tidak_menghitung_kiriman_dua_kali(
                                              {"_id": 0, "status": 1})
     naik = 2_000.0 if roll["status"] == "available" else 0.0
     assert round(greige(sesudah, "stok") - greige(sebelum, "stok"), 2) == naik
+
+
+async def test_G6B_T7_U3_hpp_dan_tanya_kn(klien, kepala_admin, akun, peran_tanpa_acuan, db):
+    """Brief T7 U3 (tinjauan G6-B T7): (a) roll yang biayanya naik karena selisih faktur, sesudah DIKIRIM ke pelanggan,
+    HPP-nya memakai biaya baru — potret biaya dibekukan saat kirim (`roll_service.ship_order_rolls`) lalu jurnal HPP
+    (`gl_service.post_shipment_cogs`): 100 yd × 30.050 = Rp 3.005.000 (bukan 3.000.000). (b) Tanya KN `ap_outstanding`
+    (`analytics_engine._src_ap`) = Σ sisa tagihan pemasok itu, memuat selisih: 2.010.000 + PPN 221.100 = Rp 2.231.100.
+    Fixture = T2 (tagihan jasa 2.000.000, roll A 100 yd @ 30.000 di gudang, roll B terjual), toleransi 1 %."""
+    import uuid
+
+    from entity_scope import EntityContext
+    from services import analytics_engine as engine
+    from services import gl_service as gl
+    from services.analytics_time import period_from_args
+    from services.roll_service import ship_order_rolls
+    from test_G6B_T2_selisih_otomatis import cocokkan, spk as spk_t2, terpetakan, toleransi
+    mko, bill, ra, _ = await spk_t2(db)
+    h = kepala_admin
+    async with toleransi(1.0), terpetakan():
+        r = await cocokkan(klien, h, mko, 2_010_000, 221_100)
+    assert r.status_code == 200, r.text
+    # (a) HPP penjualan sesudah koreksi biaya
+    so, shid = f"so_g6bt7_{uuid.uuid4().hex[:6]}", f"sh_g6bt7_{uuid.uuid4().hex[:6]}"
+    await db.sales_orders.insert_one({"id": so, "number": f"SO-{so[-6:]}", "entity_id": KSC, "status": "confirmed",
+                                      "items": [{"product_id": "p_out_t2", "quantity": 100, "price": 50_000}]})
+    await db.inventory_rolls.update_one({"id": ra}, {"$set": {"status": "reserved", "reserved_ref": {"id": so}}})
+    kirim = await ship_order_rolls(so, "p_out_t2", "wh_t2", 100, roll_ids=[ra])
+    je = await gl.post_shipment_cogs({"id": shid, "order_id": so, "product_id": "p_out_t2", "qty": 100,
+                                      "rolls": kirim["rolls"], "shipment_no": "SJ-T7", "status": "dispatched"})
+    hpp = {ln["account_code"]: ln for ln in je["lines"]}
+    assert hpp["5-1000"]["debit"] == 3_005_000.0 and hpp["1-1300"]["credit"] == 3_005_000.0
+    # (b) Tanya KN hutang pemasok
+    u = await akun(await peran_tanpa_acuan({"vendor_bill": ["view"], "ai": ["view"]}, label="Tanya KN G6B T7"))
+    sc = await engine.build_scope(u, EntityContext(user=u, active_entity_id=KSC, allowed_entity_ids=[KSC]))
+    res = await engine._src_ap(["ap_outstanding"], [], None, period_from_args({}),
+                               [{"dimension": "supplier", "values": ["mk_t2"]}], sc, [], None)
+    assert round(sum(x["ap_outstanding"] for x in res.values()), 2) == 2_231_100.0
+
