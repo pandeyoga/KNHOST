@@ -180,9 +180,8 @@ async def job_ap_due() -> Dict[str, Any]:
 # ═══ JOB 3 — Reminder penyusutan aset tetap ══════════════════════════════════
 async def job_depreciation_due() -> Dict[str, Any]:
     period = _period_prev_month()
-    assets = await db.fin_fixed_assets.find(
-        {"status": "active"}, {"_id": 0, "id": 1, "number": 1, "name": 1,
-                               "entity_id": 1, "monthly_depreciation": 1}).to_list(5000)
+    from services import fixed_asset_service as fas   # G3-E2 — perkiraan nominal dari mesin penyusutan
+    assets = await db.fin_fixed_assets.find({"status": "active"}, {"_id": 0}).to_list(5000)
     if not assets:
         return {"created": 0, "scanned": 0, "detail": "belum ada aset tetap aktif"}
     done = await db.fin_depreciation_entries.find(
@@ -192,13 +191,16 @@ async def job_depreciation_due() -> Dict[str, Any]:
     if not pending:
         return {"created": 0, "scanned": len(assets),
                 "detail": f"penyusutan periode {period} sudah lengkap"}
-    total = sum(float(a.get("monthly_depreciation", 0) or 0) for a in pending)
+    berikut = [fas.next_depreciation(a) or {} for a in pending]
+    total = sum(float(x.get("amount") or 0) for x in berikut)
+    tunggu = sum(1 for x in berikut if x.get("needs_usage"))
     notes = await policy.notify(
         "depreciation_due", None,
         notif_type="depreciation_due", ref=f"dep_due:{period}",
         title=f"Penyusutan aset periode {period} belum dijalankan",
-        body=(f"{len(pending)} aset aktif menunggu penyusutan (estimasi {_rp(total)}). "
-              f"Buka Kas & Aset → Aset Tetap → Jalankan Penyusutan Bulanan."),
+        body=(f"{len(pending)} aset aktif menunggu penyusutan (estimasi {_rp(total)})"
+              + (f"; {tunggu} aset unit produksi menunggu pemakaian dicatat" if tunggu else "")
+              + ". Buka Kas & Aset → Aset Tetap → Jalankan Penyusutan Bulanan."),
         severity="warning", link="fixed-assets",
         dedupe_scope="day",
     )

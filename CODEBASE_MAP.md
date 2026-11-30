@@ -183,7 +183,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `finance_bi.py` | 1 | 36 | `/finance/bi` |
 | `finance_cases.py` | 13 | 203 | `/finance-cases`, `/finance-cases/playbooks`, `/finance-cases/policy`, `/finance-cases/reasons`, `/finance-cases/scan`, `/finance-cases/stats` … |
 | `financial_statements.py` | 8 | 294 | `/finance/balance-sheet`, `/finance/balance-sheet/export.csv`, `/finance/cash-flow`, `/finance/cash-flow/export.csv`, `/finance/equity-changes`, `/finance/equity-changes/export.csv` … |
-| `fixed_assets.py` | 10 | 216 | `/fixed-assets`, `/fixed-assets/meta`, `/fixed-assets/run-depreciation`, `/fixed-assets/summary`, `/fixed-assets/{asset_id}`, `/fixed-assets/{asset_id}/dispose` … |
+| `fixed_assets.py` | 13 | 293 | `/fixed-assets`, `/fixed-assets/meta`, `/fixed-assets/run-depreciation`, `/fixed-assets/schedule-preview`, `/fixed-assets/summary`, `/fixed-assets/{asset_id}`, `/fixed-assets/{asset_id}/estimate`, `/fixed-assets/{asset_id}/usage`, `/fixed-assets/{asset_id}/dispose` … |
 | `fulfillment.py` | 3 | 49 | `/fulfillment/wizard/{so_id}`, `/fulfillment/wizard/{so_id}/create-interco`, `/fulfillment/wizard/{so_id}/create-pr` |
 | `fund_transfers.py` | 6 | 98 | `/fund-transfers`, `/fund-transfers/{id}`, `/fund-transfers/{id}/receive`, `/fund-transfers/{id}/approve`, `/fund-transfers/{id}/cancel` (Kas & Bank 1 — Pindah Dana) |
 | `gl.py` | 24 | 511 | `/gl/accounts`, `/gl/accounts/{code}`, `/gl/accounts/{code}/ledger`, `/gl/cash-accounts`, `/gl/consolidation`, `/gl/inventory-drift-explain` … |
@@ -465,7 +465,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `finance_case_service.py` | 771 | FASE G-9 — PUSAT KASUS KEUANGAN (Finance Exception Desk). |
 | `finance_tower_service.py` | 137 | FINANCE — Control Tower (Dashboard Keuangan terpadu) (EPIC P1-5). |
 | `financial_statement_service.py` | 316 | FINANCE — Laporan Keuangan (Laba-Rugi & Neraca) diturunkan dari GL. |
-| `fixed_asset_service.py` | 831 | R6.2 — Fixed Assets & Depresiasi (straight-line) + disposal gain/loss. |
+| `fixed_asset_service.py` | 1212 | R6.2 — Fixed Assets & Depresiasi (G3-E2: lima metode lewat `depreciation_methods`, kategori per PT, ubah estimasi, penyusutan otomatis) + disposal gain/loss. |
+| `depreciation_methods.py` | 298 | G3-E2 (AT-1) — mesin hitung penyusutan murni: lima metode, ruas ubah estimasi, aturan bulan pertama. |
 | `fixed_asset_transfer_service.py` | 408 | PK-23 (FY-04) — pindah aset tetap antar-PT dan pembayarannya: dua PT atau tidak sama sekali, tidak dua kali. |
 | `fund_transfer_service.py` | 637 | Kas & Bank 1 (T4) — dokumen Pindah Dana (`fund_transfers`, `PDN-`): pasangan kas lewat `create_cash`, biaya transfer, dua tahap lewat 1-1150 + Terima, kontrol dua orang `kontrol.pindah_dana`, batal berklaim (status yang diperiksa + baca ulang kas). |
 | `fleet_service.py` | 138 | Armada internal — master kendaraan (`fleet_vehicles`, SCOPED) + ketersediaan sopir. |
@@ -884,5 +885,4 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `frontend/src/features/wms/InboundScanInterface.jsx` | 509 | 500 |
 | `frontend/src/features/wms/warehouses/WarehouseMasterView.jsx` | 503 | 500 |
 | `frontend/src/features/purchasing/contrabon/ContraBonCreateWizard.jsx` | 502 | 500 |
-| `frontend/src/features/finance/FixedAssetsView.jsx` | 501 | 500 |
 | `frontend/src/utils/docPrint.js` | 301 | 300 |

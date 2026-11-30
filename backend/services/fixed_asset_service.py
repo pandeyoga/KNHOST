@@ -28,20 +28,24 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import new_id, now_iso, next_doc_number, safe_doc, DEFAULT_ENTITY_ID
+from services import depreciation_methods as dm
 from services import gl_service
 from services.book_date import tanggal_buku
 
 EPS = 0.01
 
-# Kategori aset → akun GL aset default (boleh dioverride saat create).
-CATEGORY_ACCOUNT = {
-    "Peralatan & Mesin": "1-2100",
-    "Kendaraan": "1-2200",
-    "Inventaris & Perabot Kantor": "1-2300",
-    "Bangunan": "1-2400",
-}
+# G3-E2 (AT-1, O6-1) — kategori aset = pengaturan `aset.kategori` per PT (`categories`); akun aset/akumulasi/beban per
+# kelompok akun dari Pemetaan Akun (`group_accounts`). Dulu `CATEGORY_ACCOUNT` (4 kategori, akun tertanam).
+#: Cadangan akun aset untuk aset LAMA tanpa `gl_account_asset` (dibaca pelepasan & pindah). Aset baru selalu menyimpan
+#: akun dari kelompok kategorinya.
 DEFAULT_ASSET_ACC = "1-2100"
-ASSET_CATEGORIES = list(CATEGORY_ACCOUNT.keys())
+#: G3-E2 — isian metode aset (selain umur & residu) yang boleh diubah langsung sebelum ada penyusutan.
+ESTIMATE_EXTRA = ("method", "declining_rate_pct", "units_total", "unit_label")
+#: G3-E2 putaran 1 (I-1) — isian yang menentukan NOMINAL penyusutan. Mengubahnya (PATCH sebelum penyusutan pertama)
+#: menaikkan `estimate_rev`, jadi klaim penyusutan yang sudah membaca angka lama kalah dan aset diambil lagi di run
+#: berikutnya dengan angka baru (klaim bersyarat revisi, `run_depreciation`).
+AMOUNT_FIELDS = ("acquisition_cost", "useful_life_months", "salvage_value", "acquisition_date", "method",
+                 "declining_rate_pct", "units_total")
 
 # ── PK-23 — sumber dana perolehan (FY-03) ───────────────────────────────────────────────────────────────────────────
 #: Urutan = urutan pilihan di form. `antar_pt` tidak ditawarkan di form: hanya diisi fungsi pindah aset.
@@ -102,13 +106,159 @@ async def _preflight_period(entity_id: str, date: str) -> None:
         raise AssetError(f"{await _entity_name(entity_id)}: {exc}", 409) from exc
 
 
+async def categories(entity_id: Optional[str], *, include_inactive: bool = False) -> List[Dict[str, Any]]:
+    """G3-E2 — kategori aset PT (pengaturan `aset.kategori`, global → PT); bawaan registry = empat kategori lama."""
+    from services.config_resolver import value_of
+    eid = entity_id if entity_id and entity_id != "all" else ""
+    rows = await value_of("aset.kategori", {"entity_id": eid})   # tanpa nilai tersimpan = bawaan registry
+    return [dict(r) for r in (rows if isinstance(rows, list) else ())
+            if isinstance(r, dict) and (include_inactive or r.get("aktif", True))]
+
+
+async def group_accounts(entity_id: Optional[str], group: str) -> Dict[str, Any]:
+    """G3-E2 — akun kelompok aset untuk PT: `asset` (`aset.akun.<k>`), `acc_dep`/`dep_exp` (`aset.akumulasi.<k>` /
+    `aset.beban.<k>`). Akumulasi/beban yang TIDAK dipetakan sendiri = kode umum lama (1-2900 / 6-6000) yang dialihkan
+    pemetaan umum saat jurnal dibuat — persis perilaku sebelum G3-E2. Yang dipetakan sendiri masuk `fixed`: baris jurnal
+    akun itu tidak dialihkan pemetaan umum."""
+    from services import gl_mapping_service as glm
+    eid = entity_id if entity_id and entity_id != "all" else None
+    out: Dict[str, Any] = {"asset": await glm.account_for(f"aset.akun.{group}", eid),
+                           "acc_dep": gl_service.ACC_FA_ACCUM_DEP, "dep_exp": gl_service.ACC_DEP_EXPENSE, "fixed": []}
+    for kind, key in (("acc_dep", f"aset.akumulasi.{group}"), ("dep_exp", f"aset.beban.{group}")):
+        r = await glm.resolve(key, eid)
+        if r["source"] in ("entity", "global"):
+            out[kind] = r["account_code"]
+            out["fixed"].append(r["account_code"])
+    return out
+
+
+async def category_options(entity_id: Optional[str]) -> List[Dict[str, Any]]:
+    """Kategori aktif PT untuk form Tambah Aset: isian penyusutan bawaan + akun aset kelompoknya."""
+    from services import depreciation_methods as dm
+    from services.gl_mapping_registry import ASSET_GROUP_LABEL
+    out = []
+    for r in await categories(entity_id):
+        g = r.get("kelompok") or ""
+        out.append({"name": r["nama"], "group": g, "group_label": ASSET_GROUP_LABEL.get(g, g),
+                    "method": r.get("metode") or "straight_line",
+                    "method_label": dm.METHOD_LABEL.get(r.get("metode") or "straight_line", ""),
+                    "life_months": int(r.get("masa_bulan") or 0), "salvage_pct": float(r.get("residu_pct") or 0),
+                    "rate_pct": float(r.get("tarif_pct") or 0), "unit_label": r.get("satuan") or "",
+                    "asset_account": (await group_accounts(entity_id, g))["asset"] if g else ""})
+    return out
+
+
+async def _category_for(entity_id: str, name: str) -> Dict[str, Any]:
+    """Baris kategori aktif PT bernama `name` (tanpa beda huruf besar); tidak ada → 400 tanpa tulisan."""
+    key = (name or "").strip().lower()
+    for r in await categories(entity_id):
+        if str(r.get("nama") or "").strip().lower() == key:
+            return r
+    raise AssetError(f'Kategori aset "{(name or "").strip()}" tidak ada di daftar kategori PT ini. Pilih kategori lain '
+                     "atau tambahkan di Pengaturan › Pajak, pembukuan & antar-PT › Aset tetap.", 400)
+
+
+async def first_month_rule(entity_id: Optional[str]) -> Dict[str, Any]:
+    """O6-3 — aturan bulan pertama PT (`aset.bulan_pertama` + `aset.batas_tanggal_bulan_pertama`); dipotret ke aset."""
+    from services.config_resolver import value_of
+    ctx = {"entity_id": entity_id if entity_id and entity_id != "all" else ""}
+    import config_registry as registry
+    rule = str(await value_of("aset.bulan_pertama", ctx))
+    return {"rule": rule if rule in dm.FIRST_MONTH_RULES else registry.default_of("aset.bulan_pertama"),
+            "cutoff_day": int(await value_of("aset.batas_tanggal_bulan_pertama", ctx))}
+
+
+def _resolve_policy(payload: Dict[str, Any], pol: Dict[str, Any], cost: float) -> Dict[str, Any]:
+    """G3-E2 (O6-1) — isian penyusutan aset: isian form bila diisi, selain itu bawaan kategori. Tanpa tulisan; galat
+    = ValueError/AssetError siap tampil (400)."""
+    life = int(payload.get("useful_life_months") or 0) or int(pol.get("masa_bulan") or 0)
+    if life <= 0:
+        raise ValueError("Masa manfaat (bulan) harus > 0.")
+    sv = payload.get("salvage_value")
+    salvage = (round(float(sv), 2) if sv not in (None, "")
+               else round(cost * float(pol.get("residu_pct") or 0) / 100.0, 2))
+    if salvage < 0 or salvage >= cost:
+        raise ValueError("Nilai residu harus ≥ 0 dan < harga perolehan.")
+    method = (payload.get("method") or "").strip() or (pol.get("metode") or "straight_line")
+    rate = payload.get("declining_rate_pct")
+    if rate in (None, ""):
+        rate = pol.get("tarif_pct") if method == "declining_balance" else 0
+    units = payload.get("units_total") or 0
+    err = dm.policy_error(method, rate, units, life)
+    if err:
+        raise AssetError(err, 400)
+    rate = round(float(rate or 0), 4) if method == "declining_balance" else 0.0
+    units = round(float(units or 0), 4) if method == "units_of_production" else 0.0
+    unit_label = ((payload.get("unit_label") or "").strip() or (pol.get("satuan") or "")) \
+        if method == "units_of_production" else ""
+    sama = method == (pol.get("metode") or "straight_line") and (
+        method != "declining_balance" or abs(rate - float(pol.get("tarif_pct") or 0)) < 1e-9)
+    return {"method": method, "declining_rate_pct": rate, "units_total": units, "unit_label": unit_label[:20],
+            "useful_life_months": life, "salvage_value": salvage, "method_source": "kategori" if sama else "aset"}
+
+
+def next_depreciation(a: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Periode & nominal penyusutan berikutnya menurut mesin (None bila aset tidak lagi disusutkan). Unit produksi
+    tanpa pemakaian tercatat → `needs_usage` dan nominal None."""
+    if a.get("status") != "active":
+        return None
+    if int(a.get("depreciated_months") or 0) >= int(a.get("useful_life_months") or 0):
+        return None
+    period = _expected_period(a, dm.asset_start(a))
+    try:
+        return {"period": period, "amount": dm.amount_for(a, period), "needs_usage": False}
+    except dm.NeedsUsage:
+        return {"period": period, "amount": None, "needs_usage": True}
+
+
+def _first_amount(a: Dict[str, Any]) -> float:
+    try:
+        return dm.amount_for({**a, "depreciated_months": 0, "accumulated_depreciation": 0.0}, dm.asset_start(a))
+    except dm.NeedsUsage:
+        return 0.0
+
+
+async def preview_schedule(payload: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
+    """Pratinjau jadwal form Tambah Aset (tanpa tulisan): kategori + isian → bulan mulai menurut aturan PT + jadwal
+    mesin. Galat isian dikembalikan di `error` (layar menampilkannya di tempat)."""
+    out: Dict[str, Any] = {"start_period": "", "method": "", "method_label": "", "first_amount": 0.0,
+                           "first_year_total": 0.0, "rows": [], "error": "", "useful_life_months": 0,
+                           "salvage_value": 0.0}
+    try:
+        cost = round(float(payload.get("acquisition_cost") or 0), 2)
+        if cost <= 0:
+            raise ValueError("Harga perolehan harus > 0.")
+        pilihan = (payload.get("category") or "").strip() or ((await categories(entity_id)) or [{}])[0].get("nama", "")
+        pol = await _category_for(entity_id, pilihan)
+        p = _resolve_policy(payload, pol, cost)
+    except ValueError as exc:
+        out["error"] = str(exc)
+        return out
+    fm = await first_month_rule(entity_id)
+    fake = {"acquisition_cost": cost, "depreciated_months": 0, "accumulated_depreciation": 0.0, **p,
+            "depreciation_start_period": dm.start_period(payload.get("acquisition_date") or "", fm["rule"],
+                                                         fm["cutoff_day"])}
+    rows = dm.project(fake, [])
+    out.update({"start_period": fake["depreciation_start_period"], "method": p["method"],
+                "method_label": dm.METHOD_LABEL[p["method"]], "rows": rows,
+                "first_amount": rows[0]["amount"] if rows else 0.0,
+                "first_year_total": round(sum(r["amount"] for r in rows[:12]), 2),
+                "useful_life_months": p["useful_life_months"], "salvage_value": p["salvage_value"],
+                "estimated": any(r["estimated"] for r in rows)})
+    return out
+
+
 async def asset_accounts(entity_id: Optional[str]) -> List[Dict[str, str]]:
     """Akun aset tetap yang boleh dipakai PT: anak 1-2000 yang aktif dan boleh diposting, bukan akumulasi penyusutan
-    (bawaan maupun hasil pemetaan `aset.akumulasi_penyusutan`). Satu sumber untuk form (meta) dan PERIKSA."""
+    (bawaan maupun hasil pemetaan `aset.akumulasi_penyusutan` / akumulasi kelompok G3-E2). Satu sumber untuk form
+    (meta) dan PERIKSA."""
     from services import gl_mapping_service as glm
+    from services.gl_mapping_registry import ASSET_GROUPS
     await gl_service.seed_default_coa()
     eid = entity_id if entity_id and entity_id != "all" else None
     akumulasi = {gl_service.ACC_FA_ACCUM_DEP, await glm.account_for("aset.akumulasi_penyusutan", eid)}
+    for g, _l, _k in ASSET_GROUPS:
+        akumulasi.add(await glm.account_for(f"aset.akumulasi.{g}", eid))
     accs = await gl_service.effective_accounts(None, eid)
     out = [{"code": c, "name": a.get("name", "")} for c, a in accs.items()
            if c.startswith("1-2") and a.get("is_postable") and a.get("is_active") is not False and c not in akumulasi]
@@ -268,6 +418,9 @@ def _recompute(asset: Dict[str, Any]) -> Dict[str, Any]:
 async def list_assets(scope: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     q = dict(scope or {})
     rows = await db.fin_fixed_assets.find(q, {"_id": 0}).sort("created_at", -1).to_list(5000)
+    for r in rows:   # G3-E2 — metode & penyusutan berikutnya menurut mesin (perkiraan kartu Jalankan Penyusutan)
+        r["method_label"] = dm.METHOD_LABEL[dm.method_of(r)]
+        r["next_depreciation"] = next_depreciation(r)
     return [safe_doc(r) for r in rows]
 
 
@@ -279,6 +432,8 @@ async def get_asset(asset_id: str) -> Optional[Dict[str, Any]]:
         {"asset_id": asset_id}, {"_id": 0}).sort("period", 1).to_list(2000)
     a["depreciation_entries"] = [safe_doc(e) for e in entries]
     a["schedule"] = depreciation_schedule(a, entries)
+    a["method_label"] = dm.METHOD_LABEL[dm.method_of(a)]
+    a["next_depreciation"] = next_depreciation(a)
     return safe_doc(a)
 
 
@@ -299,22 +454,24 @@ async def create_asset(payload: Dict[str, Any], actor: Dict[str, Any], *, entity
     cost = round(float(payload.get("acquisition_cost", 0) or 0), 2)
     if cost <= 0:
         raise ValueError("Harga perolehan harus > 0.")
-    life = int(payload.get("useful_life_months", 0) or 0)
-    if life <= 0:
-        raise ValueError("Masa manfaat (bulan) harus > 0.")
-    salvage = round(float(payload.get("salvage_value", 0) or 0), 2)
-    if salvage < 0 or salvage >= cost:
-        raise ValueError("Nilai residu harus ≥ 0 dan < harga perolehan.")
-    category = (payload.get("category") or "Peralatan & Mesin").strip()
     ent = entity_id or payload.get("entity_id") or DEFAULT_ENTITY_ID
+    # G3-E2 (O6-1) — kategori dari pengaturan PT; akun dari kelompok akunnya (Pemetaan Akun). Kebijakan dipotret.
+    pilihan = (payload.get("category") or "").strip() or ((await categories(ent)) or [{}])[0].get("nama", "")
+    pol = await _category_for(ent, pilihan)
+    category = pol["nama"]
+    kebijakan = _resolve_policy(payload, pol, cost)   # metode/umur/residu: isian form, selain itu bawaan kategori
+    life, salvage = kebijakan["useful_life_months"], kebijakan["salvage_value"]
+    akun = await group_accounts(ent, pol.get("kelompok") or "")
     source = (payload.get("funding_source") or "").strip()
     if not source:
         raise AssetError("Pilih sumber dana perolehan aset.", 400)
-    asset_acc = (payload.get("gl_account_asset") or CATEGORY_ACCOUNT.get(category, DEFAULT_ASSET_ACC))
+    asset_acc = (payload.get("gl_account_asset") or akun["asset"])
     await _check_asset_account(ent, asset_acc)
     fund = await _resolve_funding(ent, source, payload.get("account_id") or "")
     acq_date = tanggal_buku(payload.get("acquisition_date") or "")
     await _preflight_period(ent, acq_date)
+    fm = await first_month_rule(ent)   # O6-3 — dipotret: aturan PT yang berubah kemudian tidak menggeser aset ini
+    mulai = dm.start_period(acq_date, fm["rule"], fm["cutoff_day"])
     # ── 2. NIAT ───────────────────────────────────────────────────────────────────────────────────────────────────
     aid = asset_id_for(ent, idem_key) if idem_key else new_id("fasset")
     doc = await db.fin_fixed_assets.find_one({"id": aid}, {"_id": 0})
@@ -329,17 +486,28 @@ async def create_asset(payload: Dict[str, Any], actor: Dict[str, Any], *, entity
             "acquisition_date": acq_date,
             "useful_life_months": life,
             "salvage_value": salvage,
-            "method": "straight_line",
+            "method": kebijakan["method"],                       # G3-E2 (O6-1) — lima metode
+            "declining_rate_pct": kebijakan["declining_rate_pct"],
+            "units_total": kebijakan["units_total"],
+            "unit_label": kebijakan["unit_label"],
+            "method_source": kebijakan["method_source"],         # "kategori" = bawaan kategori · "aset" = ditimpa
+            "depreciation_start_period": mulai,                  # O6-3 — bulan pertama, dipotret
+            "first_month_rule": fm,
+            "usage": {},                                          # unit produksi: pemakaian per periode
+            "estimate_changes": [], "estimate_rev": 0,           # riwayat ubah estimasi (ruas)
             "entity_id": ent,
             "gl_account_asset": asset_acc,
-            "gl_account_dep_exp": gl_service.ACC_DEP_EXPENSE,
-            "gl_account_acc_dep": gl_service.ACC_FA_ACCUM_DEP,
+            "gl_account_dep_exp": akun["dep_exp"],   # G3-E2 — akun kelompok kategori, dipotret
+            "gl_account_acc_dep": akun["acc_dep"],
+            "gl_accounts_fixed": akun["fixed"],      # akun kelompok yang dipetakan sendiri: tidak dialihkan
+            "account_group": pol.get("kelompok") or "",
+            "category_policy": dict(pol),
             "funding_source": source,
             "funding_account": fund["funding_account"],   # PK-23 — diturunkan dari sumber dana
             "account_id": fund["account_id"],
             "funding_cash_type": fund["cash_type"],
             "acquisition_cash_txn_id": "",
-            "monthly_depreciation": _monthly_amount(cost, salvage, life),
+            "monthly_depreciation": 0.0,   # diisi nominal bulan pertama menurut mesin di bawah
             "accumulated_depreciation": 0.0,
             "book_value": cost,
             "depreciated_months": 0,
@@ -354,6 +522,7 @@ async def create_asset(payload: Dict[str, Any], actor: Dict[str, Any], *, entity
             "created_at": now_iso(),
             "updated_at": now_iso(),
         }
+        doc["monthly_depreciation"] = _first_amount(doc)
         try:
             await db.fin_fixed_assets.update_one({"id": aid}, {"$setOnInsert": doc}, upsert=True)
         except Exception as exc:  # noqa: BLE001 — balapan sisip id tetap: yang kalah memakai dokumen pemenang
@@ -474,24 +643,56 @@ async def update_asset(asset_id: str, patch: Dict[str, Any]) -> Optional[Dict[st
         if patch["gl_account_asset"] != a.get("gl_account_asset"):   # PK-23 (FY-03) — akun aset diperiksa
             await _check_asset_account(a.get("entity_id") or DEFAULT_ENTITY_ID, patch["gl_account_asset"])
         upd["gl_account_asset"] = patch["gl_account_asset"]
-    # Ubah parameter penyusutan hanya bila belum ada penyusutan terposting.
+    # Ubah parameter penyusutan hanya bila belum ada penyusutan terposting (G3-E2: termasuk metode & isiannya).
     if a.get("depreciated_months", 0) == 0:
-        for k in ("acquisition_cost", "useful_life_months", "salvage_value", "acquisition_date"):
+        for k in ("acquisition_cost", "useful_life_months", "salvage_value", "acquisition_date",
+                  *ESTIMATE_EXTRA):
             if patch.get(k) is not None:
                 upd[k] = patch[k]
+        if any(k in upd for k in ("useful_life_months", *ESTIMATE_EXTRA)):
+            m = {**a, **upd}
+            err = dm.policy_error(m.get("method") or "straight_line", m.get("declining_rate_pct"),
+                                  m.get("units_total"), m.get("useful_life_months"))
+            if err:
+                raise AssetError(err, 400)
+        if upd.get("acquisition_date") and a.get("first_month_rule"):   # bulan mulai mengikuti aturan yang dipotret
+            fm = a["first_month_rule"]
+            upd["depreciation_start_period"] = dm.start_period(upd["acquisition_date"], fm.get("rule", ""),
+                                                               int(fm.get("cutoff_day") or 15))
+        pol = a.get("category_policy") or {}
+        if pol and any(k in upd for k in ("method", "declining_rate_pct")):   # asal metode ikut dihitung ulang
+            m = {**a, **upd}
+            metode = m.get("method") or "straight_line"
+            upd["method_source"] = "kategori" if metode == (pol.get("metode") or "straight_line") and (
+                metode != "declining_balance"
+                or abs(float(m.get("declining_rate_pct") or 0) - float(pol.get("tarif_pct") or 0)) < 1e-9) else "aset"
     elif any(patch.get(k) is not None and patch.get(k) != a.get(k)
-             for k in ("useful_life_months", "salvage_value")):
-        raise ValueError("Penyusutan sudah terposting — umur/nilai sisa tidak bisa diubah langsung.")
+             for k in ("useful_life_months", "salvage_value", *ESTIMATE_EXTRA)):
+        raise ValueError("Penyusutan sudah terposting — umur, nilai sisa, dan metode diubah lewat Ubah Estimasi "
+                         "(berlaku mulai periode berikutnya).")
     if not upd:
         return safe_doc(a)
+    nominal = [k for k in AMOUNT_FIELDS if k in upd and upd[k] != a.get(k)]
+    # PK-23 (FY-05) — tulisan bersyarat status yang dibaca: klaim pindah/lepas di antaranya tidak tertimpa.
+    syarat: Dict[str, Any] = {"id": asset_id, "status": status_lama}
+    if nominal:
+        # G3-E2 putaran 1 (I-1) — isian nominal: hanya bila belum ada penyusutan di antaranya dan periode pertama tidak
+        # sedang diklaim (klaim yang sudah menang menghitung dengan angka lama); revisi naik → klaim yang membaca angka
+        # lama kalah.
+        harap = _expected_period(a, dm.asset_start(a))
+        syarat.update({"depreciated_months": a.get("depreciated_months"),
+                       "$or": [{"depreciation_periods": {"$ne": harap}},
+                               {f"depreciation_claims.{harap}": {"$lt": _stale_iso()}}]})
     a.update(upd)
-    a["monthly_depreciation"] = _monthly_amount(
-        a.get("acquisition_cost", 0), a.get("salvage_value", 0), int(a.get("useful_life_months", 0) or 0))
+    a["monthly_depreciation"] = _first_amount(a)
     _recompute(a)
     a["updated_at"] = now_iso()
     fields = {k: a[k] for k in (*upd.keys(), "monthly_depreciation", "book_value", "status", "updated_at")}
-    # PK-23 (FY-05) — tulisan bersyarat status yang dibaca: klaim pindah/lepas di antaranya tidak tertimpa.
-    res = await db.fin_fixed_assets.update_one({"id": asset_id, "status": status_lama}, {"$set": fields})
+    perubahan: Dict[str, Any] = {"$set": fields}
+    if nominal:
+        perubahan["$inc"] = {"estimate_rev": 1}
+        a["estimate_rev"] = int(a.get("estimate_rev") or 0) + 1
+    res = await db.fin_fixed_assets.update_one(syarat, perubahan)
     if not res.matched_count:
         raise AssetError(f"Aset {a.get('number') or asset_id} sedang diproses. Muat ulang.")
     return safe_doc(a)
@@ -500,30 +701,15 @@ async def update_asset(asset_id: str, patch: Dict[str, Any]) -> Optional[Dict[st
 # ── Jadwal penyusutan (preview straight-line) ────────────────────────────────
 def depreciation_schedule(asset: Dict[str, Any],
                           entries: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
-    cost = round(float(asset.get("acquisition_cost", 0) or 0), 2)
-    salvage = round(float(asset.get("salvage_value", 0) or 0), 2)
-    life = int(asset.get("useful_life_months", 0) or 0)
-    start = _period_of(asset.get("acquisition_date", ""))
-    monthly = _monthly_amount(cost, salvage, life)
+    """G3-E2 — jadwal seluruh umur dari mesin (`depreciation_methods.project`): periode yang punya entri = angka
+    entrinya (riwayat), sisanya perkiraan menurut ruas estimasi yang berlaku."""
     posted = {e["period"]: e for e in (entries or [])}
-    out: List[Dict[str, Any]] = []
-    acc = 0.0
-    depreciable = max(round(cost - salvage, 2), 0.0)
-    for i in range(life):
-        period = _add_months(start, i)
-        remaining = round(depreciable - acc, 2)
-        amt = _period_amount(remaining, monthly, i, life)   # PK-23 (FY-20) — bulan terakhir = seluruh sisa
-        acc = round(acc + amt, 2)
-        e = posted.get(period) or {}
-        out.append({
-            "period": period,
-            "amount": amt,
-            "accumulated": acc,
-            "book_value": round(cost - acc, 2),
-            # PK-23 — "terposting" hanya bila jurnalnya terbit (entri lama tanpa penanda = terbit)
-            "posted": bool(e) and e.get("gl_status") in (None, "", "posted", "not_required"),
-            "gl_status": e.get("gl_status") or ("posted" if e else ""),
-        })
+    out = dm.project(asset, entries or [])
+    for r in out:
+        e = posted.get(r["period"]) or {}
+        # PK-23 — "terposting" hanya bila jurnalnya terbit (entri lama tanpa penanda = terbit)
+        r["posted"] = bool(e) and e.get("gl_status") in (None, "", "posted", "not_required")
+        r["gl_status"] = e.get("gl_status") or ("posted" if e else "")
     return out
 
 
@@ -550,6 +736,7 @@ async def _post_dep_entry(a: Dict[str, Any], entry: Dict[str, Any], *, raise_on_
             asset_id=aid, period=period, entity_id=a.get("entity_id", ""), amount=amt, asset_label=_label(a),
             dep_exp_acc=a.get("gl_account_dep_exp", gl_service.ACC_DEP_EXPENSE),
             acc_dep_acc=a.get("gl_account_acc_dep", gl_service.ACC_FA_ACCUM_DEP),
+            fixed_codes=tuple(a.get("gl_accounts_fixed") or ()),   # G3-E2 — akun kelompok tidak dialihkan
             date=entry.get("journal_date") or ""),   # PK-22 (FY-02) — tanggal buku periodik yang dicatat di entri
         source_type="fixed_asset_depreciation", source_id=f"{aid}:{period}", raise_on_fail=raise_on_fail)
     if jr["gl_status"] != "posted":
@@ -573,6 +760,127 @@ async def repost_depreciation_entry(entry: Dict[str, Any], actor: Optional[Dict[
         raise RuntimeError(f"Aset {a.get('number', '')} {_skip_reason(a)}; penyusutan ini tidak bisa diterbitkan "
                            "lagi. Koreksi lewat jurnal.")
     await _post_dep_entry(a, entry, raise_on_fail=True)
+
+
+def _estimate_of(a: Dict[str, Any]) -> Dict[str, Any]:
+    """Isian estimasi aset saat ini (dipotret di riwayat ubah estimasi)."""
+    return {"method": dm.method_of(a), "useful_life_months": int(a.get("useful_life_months") or 0),
+            "salvage_value": round(float(a.get("salvage_value") or 0), 2),
+            "declining_rate_pct": round(float(a.get("declining_rate_pct") or 0), 4),
+            "units_total": round(float(a.get("units_total") or 0), 4)}
+
+
+async def change_estimate(asset_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G3-E2 (14-AT-08) — ubah estimasi PROSPEKTIF: masa manfaat (total sejak mulai), nilai sisa, metode (+ tarif /
+    kapasitas) baru berlaku mulai periode berikutnya. Ruas baru: basis = nilai buku sekarang, umur = umur baru − bulan
+    yang sudah disusutkan; entri, jurnal, dan register periode lalu tidak disentuh.
+
+    PERIKSA tanpa tulisan (aset bisa dipakai, sudah pernah disusutkan, tidak ada penyusutan belum berjurnal, alasan,
+    isian sah) → tulisan bersyarat (status, jumlah bulan tersusut, revisi estimasi sama, periode berikutnya tidak sedang
+    diklaim) supaya tidak bertabrakan dengan Jalankan Penyusutan. Isi sama dengan estimasi sekarang = tanpa ruas baru."""
+    a = await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0})
+    if not a:
+        raise AssetError("Aset tidak ditemukan.", 404)
+    await _assert_usable(a)
+    if a.get("status") not in ("active", "fully_depreciated"):
+        raise AssetError(f"Aset {a.get('number') or asset_id} {_skip_reason(a) or 'tidak aktif'}.")
+    n = int(a.get("depreciated_months") or 0)
+    if n == 0:
+        raise AssetError("Aset ini belum pernah disusutkan — ubah masa manfaat, nilai sisa, atau metode langsung di "
+                         "data aset.")
+    await _assert_no_open_depreciation(a)
+    reason = (payload.get("reason") or "").strip()
+    if len(reason) < 5:
+        raise AssetError("Alasan ubah estimasi wajib diisi (minimal 5 huruf).", 400)
+    from core_utils import rupiah
+    before = _estimate_of(a)
+    cost = round(float(a.get("acquisition_cost") or 0), 2)
+    acc = round(float(a.get("accumulated_depreciation") or 0), 2)
+    bv = round(cost - acc, 2)
+    life = int(payload.get("useful_life_months") or 0) or before["useful_life_months"]
+    if life <= n:
+        raise AssetError(f"Masa manfaat baru harus lebih dari {n} bulan yang sudah disusutkan.", 400)
+    sv = payload.get("salvage_value")
+    salvage = round(float(sv), 2) if sv not in (None, "") else before["salvage_value"]
+    if salvage < 0 or salvage >= bv:
+        raise AssetError(f"Nilai sisa harus ≥ 0 dan lebih kecil dari nilai buku sekarang ({rupiah(bv)}).", 400)
+    method = (payload.get("method") or "").strip() or before["method"]
+    rate = payload.get("declining_rate_pct")
+    rate = (before["declining_rate_pct"] if method == before["method"] else 0) if rate in (None, "") else rate
+    units = payload.get("units_total")
+    units = (before["units_total"] if method == before["method"] else 0) if units in (None, "") else units
+    expected = _expected_period(a, dm.asset_start(a))
+    used = dm.used_in_segment(a, {"offset": 0}, expected) if method == "units_of_production" else 0.0
+    err = dm.policy_error(method, rate, max(float(units or 0) - used, 0.0), life - n)
+    if err:
+        raise AssetError(err if method != "units_of_production" or float(units or 0) <= 0 else
+                         f"Kapasitas total harus lebih dari pemakaian yang sudah disusutkan ({used:g}).", 400)
+    after = {"method": method, "useful_life_months": life, "salvage_value": salvage,
+             "declining_rate_pct": round(float(rate or 0), 4) if method == "declining_balance" else 0.0,
+             "units_total": round(float(units or 0), 4) if method == "units_of_production" else 0.0}
+    if after == before:   # kirim ulang isi yang sama: tidak ada ruas baru
+        return await get_asset(asset_id) or {}
+    rev = int(a.get("estimate_rev") or 0) + 1
+    change = {"rev": rev, "effective_period": expected, "months_done": n, "book_value": bv, "accumulated": acc,
+              "units_used": used, "before": before, "after": after, "reason": reason,
+              "by": actor.get("name", ""), "at": now_iso()}
+    merged = {**a, **after, "estimate_changes": [*(a.get("estimate_changes") or []), change], "estimate_rev": rev}
+    if merged.get("status") == "fully_depreciated":
+        merged["status"] = "active"   # nilai sisa diturunkan / umur diperpanjang: ada lagi yang disusutkan
+    _recompute(merged)
+    try:
+        nominal = dm.amount_for(merged, expected)
+    except dm.NeedsUsage:
+        nominal = 0.0
+    res = await db.fin_fixed_assets.update_one(
+        {"id": asset_id, "status": a.get("status"), "depreciated_months": a.get("depreciated_months"),
+         "estimate_rev": a.get("estimate_rev"),
+         "$or": [{"depreciation_periods": {"$ne": expected}}, {f"depreciation_claims.{expected}": {"$lt": _stale_iso()}}]},
+        {"$push": {"estimate_changes": change},
+         "$set": {**after, "estimate_rev": rev, "status": merged["status"], "book_value": merged["book_value"],
+                  "monthly_depreciation": nominal, "updated_at": now_iso()}})
+    if not res.matched_count:
+        raise AssetError(f"Aset {a.get('number') or asset_id} sedang disusutkan untuk {expected}. Muat ulang lalu "
+                         "ulangi.")
+    return await get_asset(asset_id) or {}
+
+
+async def record_usage(asset_id: str, period: str, quantity: Any, actor: Dict[str, Any],
+                       note: str = "") -> Dict[str, Any]:
+    """G3-E2 (O6-1) — unit produksi: catat pemakaian satu periode (jam mesin, meter kain, …). Periode yang sudah
+    diklaim/disusutkan terkunci (tulisan bersyarat `depreciation_periods ≠ periode`), jadi angka di entri penyusutan
+    dan register tidak bisa bergeser sesudahnya. Tanpa jurnal; jurnalnya lahir saat penyusutan periode itu jalan."""
+    from services import periodic_posting
+    a = await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0})
+    if not a:
+        raise AssetError("Aset tidak ditemukan.", 404)
+    await _assert_usable(a)
+    if dm.method_of(a) != "units_of_production" and dm.segment_at(
+            a, int(a.get("depreciated_months") or 0))["method"] != "units_of_production":
+        raise AssetError("Aset ini tidak memakai metode unit produksi.", 409)
+    period = str(period or "").strip()[:7]
+    periodic_posting.assert_period_started(period)   # bentuk TTTT-BB + periode depan ditolak (ValueError → 400)
+    mulai = dm.asset_start(a)
+    if period < mulai:
+        raise AssetError(f"Aset ini mulai disusutkan {mulai}; pemakaian sebelum itu tidak dicatat.", 400)
+    try:
+        qty = round(float(quantity), 4)
+    except (TypeError, ValueError):
+        qty = -1.0
+    if isinstance(quantity, bool) or qty < 0:
+        raise AssetError("Pemakaian harus angka ≥ 0.", 400)
+    terkunci = AssetError(f"Pemakaian periode {period} sudah dipakai penyusutan dan tidak bisa diubah.", 409)
+    if period in (a.get("depreciation_periods") or []) or period in (a.get("applied_periods") or []):
+        raise terkunci
+    row = {"quantity": qty, "note": (note or "").strip()[:200], "by": actor.get("name", ""), "at": now_iso()}
+    res = await db.fin_fixed_assets.update_one(
+        {"id": asset_id, "status": a.get("status"), "depreciation_periods": {"$ne": period},
+         "applied_periods": {"$ne": period}},
+        # G3-E2 putaran 1 (I-1) — pemakaian = masukan nominal: revisi naik, klaim yang membaca pemakaian lama kalah.
+        {"$set": {f"usage.{period}": row, "updated_at": now_iso()}, "$inc": {"estimate_rev": 1}})
+    if not res.matched_count:
+        raise terkunci
+    return await get_asset(asset_id) or {}
 
 
 async def run_depreciation(period: str, actor: Dict[str, Any],
@@ -599,6 +907,7 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
     posted: List[Dict[str, Any]] = []
     failed: List[Dict[str, Any]] = []
     skipped_assets: List[Dict[str, Any]] = []
+    recorded_zero: List[Dict[str, Any]] = []   # G3-E2 — unit produksi berpemakaian 0 (tanpa jurnal)
     skipped = 0
     total = 0.0
 
@@ -612,7 +921,7 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
         if a.get("status") != "active":
             lewati(a, _skip_reason(a))
             continue
-        start = _period_of(a.get("acquisition_date", ""))
+        start = dm.asset_start(a)   # G3-E2 (O6-3) — bulan mulai dipotret aset; aset lama = bulan perolehan
         if period < start:  # belum mulai disusutkan
             lewati(a)
             continue
@@ -645,7 +954,8 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
                     failed.append({"asset_id": a["id"], "number": a.get("number", ""), "error": res["error"]})
                 continue
             if st in (None, "", "posted", "not_required") and period not in (a.get("applied_periods") or []) \
-                    and float(done.get("amount") or 0) > EPS and a.get("applied_periods") is not None:
+                    and (float(done.get("amount") or 0) > EPS or st == "not_required") \
+                    and a.get("applied_periods") is not None:   # G3-E2 — entri nol unit produksi juga diterapkan
                 await _apply_dep_to_register(a, period, float(done["amount"]), depreciable, life)
             lewati(a)
             continue
@@ -660,9 +970,19 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
             lewati(a, f"periode melompat — periode berikutnya untuk aset ini {harap}")
             skipped_assets[-1].update({"name": a.get("name", ""), "expected_period": harap})
             continue
+        # G3-E2 — nominal dari mesin (metode & ruas estimasi aset), dihitung SEBELUM klaim: unit produksi tanpa
+        # pemakaian tercatat dilewati beralasan tanpa meninggalkan klaim.
+        try:
+            amt = dm.amount_for(a, period)
+        except dm.NeedsUsage:
+            lewati(a, f"pemakaian {a.get('unit_label') or 'unit'} periode {period} belum dicatat — catat pemakaian dulu")
+            continue
         # INV-ATOMIC-01 — CAS per aset; G3 D4-ASSET-01 — klaim macet (>10 menit tanpa entri) boleh diambil alih.
+        # G3-E2 — klaim juga bersyarat jumlah bulan tersusut & revisi estimasi yang dibaca: nominal di atas dihitung dari
+        # keadaan itu, jadi ubah estimasi / penyusutan lain di antaranya membuat klaim ini kalah (dilewati).
         won = await db.fin_fixed_assets.find_one_and_update(
             {"id": a["id"], "status": a.get("status", "active"),
+             "depreciated_months": a.get("depreciated_months"), "estimate_rev": a.get("estimate_rev"),
              "$or": [{"depreciation_periods": {"$ne": period}},
                      {f"depreciation_claims.{period}": {"$lt": _stale_iso()}}]},
             {"$addToSet": {"depreciation_periods": period},
@@ -671,9 +991,9 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
         if not won:
             lewati(a)
             continue
-        monthly = _monthly_amount(cost, salvage, life)
-        amt = _period_amount(remaining, monthly, int(a.get("depreciated_months", 0) or 0), life)
-        if amt <= EPS:
+        seg_method = dm.segment_at(a, int(a.get("depreciated_months") or 0))["method"]
+        nol = amt <= EPS and seg_method == "units_of_production"   # pemakaian 0: periode maju tanpa jurnal
+        if amt <= EPS and not nol:
             lewati(a)
             continue
         new_acc = round(acc + amt, 2)
@@ -683,10 +1003,17 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
             "asset_id": a["id"], "asset_number": a.get("number", ""),
             "entity_id": a.get("entity_id", ""), "period": period, "amount": amt,
             "accumulated_after": new_acc, "book_value_after": round(cost - new_acc, 2),
+            "method": seg_method, "estimate_rev": int(a.get("estimate_rev") or 0),   # G3-E2
+            "units": dm.usage_of(a, period) if seg_method == "units_of_production" else None,
             "je_id": "", "je_number": "", "journal_date": tgl_pt.get(a.get("entity_id", ""), ""),   # PK-22
-            "gl_status": "pending", "gl_error": "", "gl_label": f"{a.get('number', '')} · {period}",
+            "gl_status": "not_required" if nol else "pending", "gl_error": "",
+            "gl_label": f"{a.get('number', '')} · {period}",
             "created_by": actor.get("name", "system"), "created_at": now_iso(),
         }}, upsert=True)
+        if nol:   # entri nol: tidak ada jurnal; register maju satu periode (akumulasi tetap)
+            await _apply_dep_to_register(a, period, 0.0, depreciable, life)
+            recorded_zero.append({"asset_id": a["id"], "number": a.get("number", ""), "name": a.get("name", "")})
+            continue
         entry = await db.fin_depreciation_entries.find_one({"id": eid}, {"_id": 0})
         res = await _post_dep_entry(a, entry)
         if res["status"] != "posted":
@@ -700,7 +1027,62 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
                        "book_value": round(float(fresh.get("book_value") or 0), 2),
                        "status": fresh.get("status", "active")})
     return {"period": period, "posted": len(posted), "skipped": skipped,
-            "total_amount": total, "assets": posted, "failed": failed, "skipped_assets": skipped_assets}
+            "total_amount": total, "assets": posted, "failed": failed, "skipped_assets": skipped_assets,
+            "recorded_zero": recorded_zero}
+
+
+#: G3-E2 (O6-4) — pelaku entri & jurnal penyusutan otomatis (tampil di riwayat entri: "dibuat oleh").
+AUTO_ACTOR = {"id": "system", "name": "Penyusutan otomatis"}
+
+
+async def auto_status(entity_id: Optional[str]) -> Dict[str, Any]:
+    """Status penyusutan otomatis yang berlaku untuk PT (kartu Jalankan Penyusutan menampilkannya)."""
+    from services.config_resolver import value_of
+    ctx = {"entity_id": entity_id if entity_id and entity_id != "all" else ""}
+    return {"enabled": bool(await value_of("aset.penyusutan_otomatis", ctx)),
+            "day": int(await value_of("aset.tanggal_penyusutan_otomatis", ctx))}
+
+
+async def job_depreciation_auto() -> Dict[str, Any]:
+    """G3-E2 (O6-4) — job penjadwal harian `depreciation_auto`: untuk tiap PT aktif yang menyalakan
+    `aset.penyusutan_otomatis` (bawaan mati) dan hari ini (WIB) ≥ `aset.tanggal_penyusutan_otomatis` (bawaan 1),
+    jalankan penyusutan BULAN LALU lewat `run_depreciation` yang sama dengan tombol: idempoten per aset × periode
+    (dijalankan tiap hari = tidak ada jurnal kedua), bertanggal akhir periode (P8), periode tertutup ditolak sebelum
+    klaim apa pun (P2) dan PT lain tetap jalan, jurnal gagal tercatat di Posting Gagal dan diulang di run berikutnya.
+    Hanya bulan lalu: aset yang periodenya tertinggal dilewati beralasan "periode melompat" (dikejar manual)."""
+    from core_utils import rupiah
+    from services import alert_service
+    from services.config_resolver import value_of
+    hari_ini = tanggal_buku()
+    period = dm.add_months(hari_ini[:7], -1)
+    hari = int(hari_ini[8:10])
+    bagian: List[str] = []
+    dijurnal = 0
+    for eid in sorted(await alert_service._active_entities()):
+        ctx = {"entity_id": eid}
+        if not await value_of("aset.penyusutan_otomatis", ctx):
+            continue
+        nama = await _entity_name(eid)
+        tanggal = int(await value_of("aset.tanggal_penyusutan_otomatis", ctx))
+        if hari < tanggal:
+            bagian.append(f"{nama}: menunggu tanggal {tanggal}")
+            continue
+        try:
+            res = await run_depreciation(period, AUTO_ACTOR, scope={"entity_id": {"$in": [eid]}})
+        except gl_service.ClosedPeriodError:
+            bagian.append(f"{nama}: periode {period} ditutup — tidak disusutkan")
+            continue
+        except ValueError as exc:
+            bagian.append(f"{nama}: {exc}")
+            continue
+        dijurnal += res["posted"]
+        teks = f"{nama}: {res['posted']} aset dijurnal ({rupiah(res['total_amount'])}), {res['skipped']} dilewati"
+        if res["failed"]:
+            teks += f", {len(res['failed'])} gagal (lihat Posting Gagal)"
+        bagian.append(teks)
+    if not bagian:
+        return {"created": 0, "scanned": 0, "detail": "Tidak ada PT yang menyalakan penyusutan otomatis."}
+    return {"created": dijurnal, "scanned": len(bagian), "detail": f"Penyusutan {period} — " + " · ".join(bagian)}
 
 
 def _expected_period(a: Dict[str, Any], start: str) -> str:
@@ -745,6 +1127,7 @@ async def _durable_disposal(a: Dict[str, Any], intent: Dict[str, Any]) -> Dict[s
             accumulated=acc, proceeds=float(intent.get("proceeds") or 0),
             asset_acc=a.get("gl_account_asset", DEFAULT_ASSET_ACC),
             acc_dep_acc=a.get("gl_account_acc_dep", gl_service.ACC_FA_ACCUM_DEP),
+            fixed_codes=tuple(a.get("gl_accounts_fixed") or ()),   # G3-E2
             label=_label(a), date=intent.get("date") or ""),
         source_type="fixed_asset_disposal", source_id=a["id"], field="disposal_gl_status", raise_on_fail=True)
 

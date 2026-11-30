@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from dependencies import require_permission, audit
 from entity_scope import entity_ctx, resolve_scope_ids, guard_doc, resolve_requested_entity
 from schemas_interco_loan import FixedAssetTransferIn, FixedAssetTransferSettleIn
+from services import depreciation_methods as dm   # G3-E2 — pilihan metode untuk layar
 from services import fixed_asset_service as svc
 from services import fixed_asset_transfer_service as tsvc   # PK-23 — pindah antar-PT & pembayarannya
 from services import gl_service
@@ -23,8 +24,12 @@ class FixedAssetIn(BaseModel):
     category: str = "Peralatan & Mesin"
     acquisition_cost: float = 0
     acquisition_date: str = ""
-    useful_life_months: int = 0
-    salvage_value: float = 0
+    useful_life_months: int = 0           # G3-E2 — 0 = masa manfaat bawaan kategori
+    salvage_value: Optional[float] = None  # G3-E2 — kosong = nilai sisa % bawaan kategori × harga perolehan
+    method: Optional[str] = ""            # G3-E2 (O6-1) — kosong = metode bawaan kategori
+    declining_rate_pct: Optional[float] = None
+    units_total: Optional[float] = None
+    unit_label: Optional[str] = ""
     entity_id: Optional[str] = ""
     gl_account_asset: Optional[str] = ""
     funding_account: Optional[str] = ""   # PK-23 — diabaikan: akun lawan diturunkan dari `funding_source`
@@ -42,12 +47,33 @@ class FixedAssetPatch(BaseModel):
     useful_life_months: Optional[int] = None
     salvage_value: Optional[float] = None
     acquisition_date: Optional[str] = None
+    method: Optional[str] = None               # G3-E2 — hanya sebelum ada penyusutan (sesudahnya: Ubah Estimasi)
+    declining_rate_pct: Optional[float] = None
+    units_total: Optional[float] = None
+    unit_label: Optional[str] = None
 
 
 class RunDepreciationIn(BaseModel):
     period: str                       # YYYY-MM
     asset_id: Optional[str] = ""
     entity_id: Optional[str] = ""
+
+
+class EstimateIn(BaseModel):
+    """G3-E2 — ubah estimasi prospektif. Kosong = tetap seperti sekarang."""
+    useful_life_months: Optional[int] = None   # masa manfaat TOTAL sejak bulan mulai
+    salvage_value: Optional[float] = None
+    method: Optional[str] = ""
+    declining_rate_pct: Optional[float] = None
+    units_total: Optional[float] = None
+    reason: Optional[str] = ""
+
+
+class UsageIn(BaseModel):
+    """G3-E2 — pemakaian satu periode untuk aset bermetode unit produksi."""
+    period: str
+    quantity: Any = None
+    note: Optional[str] = ""
 
 
 class DisposeIn(BaseModel):
@@ -81,9 +107,14 @@ async def fixed_asset_meta(request: Request, entity_id: str = Query(None)) -> Di
     ctx = await entity_ctx(request)
     eid = entity_id if entity_id and entity_id != "all" else (
         ctx.active_entity_id if getattr(ctx, "active_entity_id", "") != "all" else None)
+    cats = await svc.category_options(eid)   # G3-E2 — kategori & isian penyusutan per PT (pengaturan `aset.kategori`)
     return {
-        "categories": svc.ASSET_CATEGORIES,
-        "category_account": svc.CATEGORY_ACCOUNT,
+        "categories": cats,
+        "category_account": {c["name"]: c["asset_account"] for c in cats},
+        # G3-E2 — pilihan metode, aturan bulan pertama, dan penyusutan otomatis yang berlaku untuk PT itu (`02` §4 L6)
+        "methods": [{"value": m, "label": dm.METHOD_LABEL[m]} for m in dm.METHODS],
+        "first_month": await svc.first_month_rule(eid),
+        "auto": await svc.auto_status(eid),
         "asset_accounts": await svc.asset_accounts(eid),
         "acc_dep_account": gl_service.ACC_FA_ACCUM_DEP,
         "dep_expense_account": gl_service.ACC_DEP_EXPENSE,
@@ -132,6 +163,22 @@ async def run_depreciation(payload: RunDepreciationIn, request: Request) -> Dict
     return res
 
 
+@router.get("/fixed-assets/schedule-preview")
+async def fixed_asset_schedule_preview(
+        request: Request, entity_id: str = Query(None), category: str = Query(""),
+        acquisition_cost: float = Query(0), acquisition_date: str = Query(""), useful_life_months: int = Query(0),
+        salvage_value: Optional[float] = Query(None), method: str = Query(""),
+        declining_rate_pct: Optional[float] = Query(None), units_total: Optional[float] = Query(None)) -> Dict[str, Any]:
+    """G3-E2 — pratinjau jadwal penyusutan form Tambah Aset (tanpa tulisan): metode & bulan mulai menurut kategori dan
+    aturan PT. Isian yang tidak sah dijawab 200 dengan `error` (ditampilkan di form)."""
+    await require_permission(request, "fixed_asset", "view")
+    ent = resolve_requested_entity(await entity_ctx(request), entity_id or "")
+    return await svc.preview_schedule({
+        "category": category, "acquisition_cost": acquisition_cost, "acquisition_date": acquisition_date,
+        "useful_life_months": useful_life_months, "salvage_value": salvage_value, "method": method,
+        "declining_rate_pct": declining_rate_pct, "units_total": units_total}, ent)
+
+
 @router.get("/fixed-assets/{asset_id}")
 async def get_fixed_asset(asset_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "fixed_asset", "view")
@@ -151,6 +198,36 @@ async def patch_fixed_asset(asset_id: str, payload: FixedAssetPatch, request: Re
     if a is None:
         raise HTTPException(status_code=404, detail="Aset tidak ditemukan")
     await audit(actor.get("name", ""), "fixed_asset_updated", "fixed_asset", asset_id, {})
+    return a
+
+
+@router.post("/fixed-assets/{asset_id}/estimate")
+async def change_fixed_asset_estimate(asset_id: str, payload: EstimateIn, request: Request) -> Dict[str, Any]:
+    """G3-E2 (14-AT-08) — ubah masa manfaat / nilai sisa / metode mulai periode berikutnya (periode lalu tetap)."""
+    actor = await require_permission(request, "fixed_asset", "update")
+    await guard_doc(request, "fin_fixed_assets", await svc.get_asset(asset_id), not_found="Aset tidak ditemukan")
+    try:
+        a = await svc.change_estimate(asset_id, payload.model_dump(), actor)
+    except ValueError as e:
+        raise _galat(e)
+    ch = (a.get("estimate_changes") or [{}])[-1]
+    await audit(actor.get("name", ""), "fixed_asset_estimate_changed", "fixed_asset", asset_id,
+                {"rev": ch.get("rev"), "effective_period": ch.get("effective_period"), "before": ch.get("before"),
+                 "after": ch.get("after"), "reason": ch.get("reason")})
+    return a
+
+
+@router.post("/fixed-assets/{asset_id}/usage")
+async def record_fixed_asset_usage(asset_id: str, payload: UsageIn, request: Request) -> Dict[str, Any]:
+    """G3-E2 (O6-1) — catat pemakaian periode (unit produksi). Periode yang sudah disusutkan terkunci (409)."""
+    actor = await require_permission(request, "fixed_asset", "update")
+    await guard_doc(request, "fin_fixed_assets", await svc.get_asset(asset_id), not_found="Aset tidak ditemukan")
+    try:
+        a = await svc.record_usage(asset_id, payload.period, payload.quantity, actor, payload.note or "")
+    except ValueError as e:
+        raise _galat(e)
+    await audit(actor.get("name", ""), "fixed_asset_usage_recorded", "fixed_asset", asset_id,
+                {"period": payload.period, "quantity": payload.quantity})
     return a
 
 

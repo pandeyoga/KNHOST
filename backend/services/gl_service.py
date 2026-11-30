@@ -16,7 +16,7 @@ Normal balance: asset & expense = debit; liability, equity, income = credit.
 """
 import logging
 import re
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 from pymongo.errors import DuplicateKeyError
 
@@ -3306,7 +3306,7 @@ async def post_asset_acquisition(*, asset_id: str, entity_id: str, amount: float
 async def post_depreciation(*, asset_id: str, period: str, entity_id: str, amount: float,
                             asset_label: str = "", dep_exp_acc: str = ACC_DEP_EXPENSE,
                             acc_dep_acc: str = ACC_FA_ACCUM_DEP,
-                            date: str = "") -> Optional[Dict[str, Any]]:
+                            date: str = "", fixed_codes: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
     """R6.2 — Penyusutan bulanan (straight-line) → GL.
       Dr 6-6000 Beban Penyusutan / Cr 1-2900 Akumulasi Penyusutan.
     Idempotent per (asset_id, period) via source_type='fixed_asset_depreciation',
@@ -3323,17 +3323,28 @@ async def post_depreciation(*, asset_id: str, period: str, entity_id: str, amoun
         {"account_code": acc_dep_acc, "debit": 0.0, "credit": amount,
          "description": f"Akumulasi penyusutan {lbl} ({period})"},
     ]
+    _tandai_akun_tetap(lines, fixed_codes)
     return await _insert_entry(
         lines=lines, description=f"Penyusutan {lbl} — {period}",
         date=date or now_iso(), source_type="fixed_asset_depreciation",
         source_id=sid, entity_id=entity_id or "", created_by="system", source_label=lbl)
 
 
+def _tandai_akun_tetap(lines: List[Dict[str, Any]], fixed_codes: Sequence[str]) -> None:
+    """G3-E2 (AT-1) — baris berakun kelompok aset yang dipetakan sendiri (`fixed_asset_service.group_accounts`) tidak
+    dialihkan pemetaan umum (`gl_mapping_service.remap_lines`), walau kodenya sama dengan kode umum lama."""
+    tetap = set(fixed_codes or ())
+    for ln in lines:
+        if ln.get("account_code") in tetap:
+            ln["fixed_account"] = True
+
+
 async def post_asset_disposal(*, asset_id: str, entity_id: str, acquisition_cost: float,
                               accumulated: float, proceeds: float, asset_acc: str,
                               acc_dep_acc: str = ACC_FA_ACCUM_DEP, cash_acc: str = "",
                               gain_acc: str = ACC_FA_GAIN, loss_acc: str = ACC_FA_LOSS,
-                              label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
+                              label: str = "", date: str = "",
+                              fixed_codes: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
     """R6.2 — Pelepasan/disposal aset tetap → GL (menyertakan gain/loss).
       Dr 1-2900 Akumulasi Penyusutan (hapus akumulasi)
       Dr 1-1100 Kas/Bank (proceeds, bila ada)
@@ -3375,6 +3386,7 @@ async def post_asset_disposal(*, asset_id: str, entity_id: str, acquisition_cost
     if gain_loss > EPS:  # LABA
         lines.append({"account_code": gain_acc, "debit": 0.0, "credit": round(gain_loss, 2),
                       "description": f"Laba pelepasan {lbl}"})
+    _tandai_akun_tetap([ln for ln in lines if ln["account_code"] == acc_dep_acc], fixed_codes)
     return await _insert_entry(
         lines=lines, description=f"Pelepasan aset {lbl} (gain/loss)",
         date=date or now_iso(), source_type="fixed_asset_disposal",

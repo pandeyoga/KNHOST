@@ -99,6 +99,12 @@ async def _makloon_tenggat_job():
     return await job_tenggat_reminder()
 
 
+async def _depreciation_auto_job():
+    """G3-E2 (O6-4) — penyusutan otomatis bulan lalu per PT (impor tunda: layanan aset memuat buku besar)."""
+    from services.fixed_asset_service import job_depreciation_auto
+    return await job_depreciation_auto()
+
+
 async def _tax_draft_backfill_job():
     from services import tax_invoice_service as _tis   # TX-T2 — pemulih draf faktur pajak (impor malas)
     return await _tis.job_tax_draft_backfill()
@@ -119,6 +125,15 @@ JOBS: List[Dict[str, Any]] = [
     {"id": "depreciation_due", "label": "Reminder Penyusutan Aset",
      "description": "Ingatkan bila penyusutan bulan lalu belum dijalankan untuk aset tetap aktif.",
      "kind": "daily", "hour": 8, "minute": 10, "fn": alerts.job_depreciation_due,
+     "link": "fixed-assets"},
+    # ── G3-E2 (O6-4) ─────────────────────────────────────────────────────
+    {"id": "depreciation_auto", "label": "Penyusutan Aset Otomatis",
+     "description": "Tiap hari memeriksa PT yang menyalakan penyusutan otomatis (Pengaturan › Pajak, pembukuan & "
+                    "antar-PT › Aset tetap & penyusutan; bawaan mati). Mulai tanggal jalan yang diatur (bawaan tanggal "
+                    "1), penyusutan bulan lalu dijurnal bertanggal akhir bulan itu — sama dengan tombol Jalankan "
+                    "Penyusutan. Idempotent: satu kali per aset per periode; periode yang sudah ditutup ditolak; jurnal "
+                    "gagal masuk Posting Gagal dan dicoba lagi besok.",
+     "kind": "daily", "hour": 1, "minute": 20, "fn": _depreciation_auto_job,
      "link": "fixed-assets"},
     {"id": "budget_alert", "label": "Peringatan Anggaran",
      "description": "Anggaran yang TERLAMPAUI atau mendekati batas (realisasi + komitmen PO) per entitas.",
@@ -438,6 +453,7 @@ JOB_THRESHOLDS: Dict[str, tuple] = {
     "contra_bon_reminder": ("contra_bon.reminder_days_before",),
     "lpj_tenggat_reminder": ("kas.lpj_tenggat_hari",),
     "makloon_tenggat_reminder": ("makloon.peringatan_sebelum_tenggat_hari",),   # G2-F
+    "depreciation_auto": ("aset.tanggal_penyusutan_otomatis",),   # G3-E2 (O6-4)
 }
 
 
