@@ -378,7 +378,9 @@ KUNCI_PEMASOK_BERSIH = frozenset({"hutang", "uang_muka", "saldo_hutang", "saldo_
 #: Tinjauan akhir G3 (M-3) — uang baru G3-E (E1 "Catat dari mutasi", E2 aset tetap & penyusutan) terdaftar sejak lahir pada
 #: kelompoknya (`kas_bank` / `laporan_keuangan`, keduanya masih `rencana`: tidak ada yang disamarkan sampai izinnya lahir
 #: di G9-A — paket itu tidak perlu menebak jalurnya).
-KUNCI_CATAT_MUTASI = frozenset({"amount", "nominal", "debit", "credit", "saldo", "balance", "selisih", "sisa"})
+KUNCI_CATAT_MUTASI = frozenset({"amount", "nominal", "debit", "credit", "saldo", "balance", "selisih", "sisa",
+                                # G6-C (RB-2) — "Buat tagihan biaya dari mutasi ini": batas orang kedua & total tagihan
+                                "batas_nominal", "grand_total", "total"})
 #: G5-C (KK-1/BK-1) — dokumen kas kecil (pengeluaran berkategori, klaim reimbursement) dan bukti kas BKK/BKM: kelompok
 #: `kas_bank` (keputusan M41 a: kas & bank kelompok sendiri; status `rencana`, terdaftar sejak lahir).
 KUNCI_KAS_KECIL = frozenset({"amount", "ppn_termasuk", "total", "total_amount", "nominal", "debit", "credit",

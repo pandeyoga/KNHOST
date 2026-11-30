@@ -194,3 +194,12 @@ async def test_G6C_T1_U8_pilihan_arahan_tetap_dan_f8_menunjuk_jalur_baru(klien, 
     assert pil["tagihan_biaya_baru"]["golongan"] == "dokumen" and pil["tagihan_biaya_baru"]["tersedia"] is True
     pesan = await cdm.pesan_f8(pt["id"], 1_000_000)
     assert "Buat tagihan biaya dari mutasi ini" in pesan and "Bayar pemasok" in pesan, pesan
+
+
+def test_G6C_T1_U9_nominal_terdaftar():
+    """Isian uang baru jenis `tagihan_biaya_baru` di respons Catat dari mutasi terdaftar di registri nominal."""
+    import nominal_registry as nr
+    from services import nominal
+    assert nominal.jalur_untuk("/api/bank-reconciliation/lines/bl_1/catat") == "catat_mutasi"
+    for k in ("amount", "batas_nominal", "grand_total", "total"):
+        assert k in nr.KUNCI_CATAT_MUTASI, k

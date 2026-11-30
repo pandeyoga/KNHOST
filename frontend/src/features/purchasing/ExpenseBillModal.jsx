@@ -9,7 +9,7 @@
  * tombol simpan mati (tagihan biaya dicatat per PT).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Receipt, Trash2 } from "lucide-react";
+import { Receipt } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
@@ -19,8 +19,8 @@ import { moneyPost } from "../../utils/moneyRequest";
 import { confirmMoney, rupiahText } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { formatCurrency, todayWib } from "../../utils/formatters";
+import ExpenseBillLinesEditor, { BARIS_KOSONG } from "./ExpenseBillLinesEditor";
 
-const BARIS_KOSONG = { description: "", expense_account_code: "", amount: "" };
 const sen = (v) => Math.round((Number(String(v ?? "").replace(",", ".")) || 0) * 100);
 
 /** Jumlah tagihan dalam SEN: harga = Σ baris, saran/batas PPN = ⌈harga × tarif efektif⌉ (tarif × DPP nilai lain bila
@@ -33,6 +33,24 @@ export function hitungTagihan(lines, taxMode, ppnAmount, ppnRate) {
 }
 
 /** Kalimat batas kontrol dua orang dari `meta.kontrol` (`{min_orang, batas_nominal}`). */
+/** G6-C — pemeriksaan isian baris + PPN yang SAMA untuk form Hutang dan form dari mutasi. "" = lolos. */
+export function periksaBaris(lines, taxMode, jumlah) {
+  if (!lines || !lines.length) return "Isi minimal satu baris biaya.";
+  for (const [i, l] of lines.entries()) {
+    if (!String(l.description || "").trim()) return `Baris ${i + 1}: isi uraian biaya.`;
+    if (!l.expense_account_code) return `Baris ${i + 1}: pilih akun beban.`;
+    if (sen(l.amount) <= 0) return `Baris ${i + 1}: nilai harus lebih dari 0.`;
+  }
+  if (taxMode === "ppn" && (jumlah.ppn <= 0 || jumlah.ppn > jumlah.batasPpn)) {
+    return `PPN harus lebih dari 0 dan paling banyak ${rupiahText(jumlah.batasPpn)}.`;
+  }
+  return "";
+}
+
+/** G6-C — isian baris untuk server (nilai dalam rupiah dibulatkan sen). */
+export const barisKirim = (lines) => (lines || []).map((l) => ({ description: String(l.description || "").trim(),
+  expense_account_code: l.expense_account_code, amount: sen(l.amount) / 100 }));
+
 export function catatanBatas(kontrol) {
   if (!kontrol) return "";
   if (String(kontrol.min_orang) === "2") return "Setiap tagihan biaya disetujui orang lain sebelum dicatat sebagai hutang.";
@@ -83,7 +101,6 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
     : meta && meta.aktif === false ? "Tagihan biaya belum dipakai di PT ini (Pengaturan › Pembelian › Tagihan biaya)." : "";
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? e.target.value : e }));
-  const setBaris = (i, k, v) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   function pilihPemasok(id) {
     const p = pemasok.find((x) => x.id === id);
     setForm((f) => ({ ...f, vendor_id: id || "" }));
@@ -99,16 +116,7 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
 
   function periksa() {
     if (!form.vendor_id) return "Pilih pemasok non-produk.";
-    if (!lines.length) return "Isi minimal satu baris biaya.";
-    for (const [i, l] of lines.entries()) {
-      if (!l.description.trim()) return `Baris ${i + 1}: isi uraian biaya.`;
-      if (!l.expense_account_code) return `Baris ${i + 1}: pilih akun beban.`;
-      if (sen(l.amount) <= 0) return `Baris ${i + 1}: nilai harus lebih dari 0.`;
-    }
-    if (form.tax_mode === "ppn" && (jumlah.ppn <= 0 || jumlah.ppn > jumlah.batasPpn)) {
-      return `PPN harus lebih dari 0 dan paling banyak ${rupiahText(jumlah.batasPpn)}.`;
-    }
-    return "";
+    return periksaBaris(lines, form.tax_mode, jumlah);
   }
 
   async function simpan() {
@@ -125,8 +133,7 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
     const payload = {
       vendor_id: form.vendor_id, supplier_invoice_no: form.supplier_invoice_no.trim(), bill_date: form.bill_date,
       due_date: form.due_date, tax_mode: form.tax_mode, ppn_amount: form.tax_mode === "ppn" ? jumlah.ppn : 0,
-      notes: form.notes, lines: lines.map((l) => ({ description: l.description.trim(),
-        expense_account_code: l.expense_account_code, amount: sen(l.amount) / 100 })),
+      notes: form.notes, lines: barisKirim(lines),
     };
     setBusy(true); setErr("");
     try {
@@ -169,33 +176,8 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
         </Field>
       </div>
 
-      <div className="mt-3 rounded-md border border-kn-divider" data-testid="expense-bill-lines">
-        <div className="grid grid-cols-[1.4fr_1.2fr_140px_32px] gap-2 border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-11 font-bold uppercase text-kn-text-2">
-          <span>Uraian</span><span>Akun beban</span><span className="text-right">Nilai (Rp)</span><span />
-        </div>
-        {lines.map((l, i) => (
-          <div key={i} className="grid grid-cols-[1.4fr_1.2fr_140px_32px] items-center gap-2 px-2.5 py-1.5" data-testid={`expense-bill-line-${i}`}>
-            <input className="field" data-testid={`expense-bill-line-desc-${i}`} value={l.description}
-              onChange={(e) => setBaris(i, "description", e.target.value)} placeholder="mis. Sewa ruang November" />
-            <KNSelect data-testid={`expense-bill-line-akun-${i}`} value={l.expense_account_code} className="field"
-              onValueChange={(v) => setBaris(i, "expense_account_code", v || "")} placeholder="Pilih akun"
-              options={[{ value: "", label: "— Pilih akun —" }, ...akun.map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))]} />
-            <input className="field text-right tabular-nums" inputMode="decimal" data-testid={`expense-bill-line-amount-${i}`}
-              value={l.amount} onChange={(e) => setBaris(i, "amount", e.target.value)} />
-            <button type="button" className="icon-button" aria-label={`Hapus baris ${i + 1}`} disabled={lines.length === 1}
-              data-testid={`expense-bill-line-remove-${i}`} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
-              <Trash2 size={13} />
-            </button>
-          </div>
-        ))}
-        <div className="px-2.5 py-1.5">
-          <button type="button" className="link-button" data-testid="expense-bill-line-add"
-            onClick={() => setLines((ls) => [...ls, { ...BARIS_KOSONG,
-              expense_account_code: vendor?.default_expense_account_code || "" }])}>
-            <Plus size={12} /> Tambah baris
-          </button>
-        </div>
-      </div>
+      <ExpenseBillLinesEditor lines={lines} onChange={setLines} akun={akun}
+        akunBawaan={vendor?.default_expense_account_code || ""} testId="expense-bill" />
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Field label="Pajak">
