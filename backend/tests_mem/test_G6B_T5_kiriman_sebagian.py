@@ -621,3 +621,19 @@ def test_G6B_T5_U13_cetak_spk_menyebut_kiriman_jadi_stok():
         {"grn_number": "GRN-1", "out_qty": 2000, "rolls": [{}], "posted": True, "mode": "per_kiriman", "n": 1},
         {"grn_number": "GRN-2", "out_qty": 500, "rolls": [{}], "posted": False}]}])
     assert [x["status"] for x in t[0]["items"]] == ["Sudah jadi stok (kiriman ke-1)", "Ditahan"]
+
+
+async def test_G6B_T5_U26_tutup_tanpa_roll_tambahan_tidak_membuka_qc_kosong(klien, kepala_admin, db, rantai):
+    """Tinjauan ulang G6-B R2 (M3): tutup langkah kain terakhir ber-QC tanpa roll tambahan → `steps[].receipt_qc` TIDAK
+    diisi keadaan QC kosong (wajib QC tanpa tugas); QC kiriman tetap di entri kirimannya, tidak ada tugas QC baru."""
+    from services import inbound_qc_common as iqc
+    d = rantai
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        assert await iqc.qc_on_receipt_enabled(KSC), "prasyarat fixture: QC penerimaan aktif"
+        await kiriman(db, d, mko, 5_000)
+        tugas = await db.wms_tasks.count_documents({"mko_id": mko})
+        s = await tutup(db, mko)
+    assert s["status"] == "received" and not s.get("receipt_qc")
+    assert (s["partial_receipts"][0].get("receipt_qc") or {}).get("task_ids")
+    assert await db.wms_tasks.count_documents({"mko_id": mko}) == tugas

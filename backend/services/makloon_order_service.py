@@ -1931,7 +1931,9 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         await _save_prog()
     # Langkah terakhir — tugas QC (karantina) per produk × gudang; idempoten, disimpan di progres saga.
     final_roll_ids = [x["roll_id"] for x in created_lots] + ([by_roll_id] if by_roll_id else [])
-    if rq["final"] and not prog.get("receipt_qc"):
+    # G6-B R2 (M3) — tutup langkah tanpa roll tambahan: tidak ada barang baru untuk QC (QC kiriman sudah di entri
+    # kirimannya) → jangan membuka keadaan QC kosong di langkah.
+    if rq["final"] and final_roll_ids and not prog.get("receipt_qc"):
         prog["receipt_qc"] = await mqc.open_receipt_tasks(order, step, rq, final_roll_ids, data, actor_name)
         await _save_prog()
 
@@ -2033,7 +2035,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     await _post_step_gl(order, step)
     await _link_staged_receipts(pend, data.get("grn_id") or "", service_bill_id, seq)
     await _release_leftover_reservation(order, actor_name)
-    if rq["final"]:   # SPK inspeksi otomatis + tag RFID otomatis (best-effort, seperti jalur PO)
+    if rq["final"] and final_roll_ids:   # SPK inspeksi otomatis + tag RFID otomatis (best-effort, seperti jalur PO)
         step["receipt_qc"] = await mqc.after_receipt(order, seq, final_roll_ids, actor_name)
     if (step.get("claim") or {}).get("status") == "open":
         await mclaim.notify_claim_opened(order, step)
