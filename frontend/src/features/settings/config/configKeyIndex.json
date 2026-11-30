@@ -259,7 +259,7 @@
     },
     {
      "id": "dua-orang-kas",
-     "label": "Dua orang: opname kas",
+     "label": "Dua orang: kas (opname & batas harian)",
      "advanced": false
     },
     {
@@ -2453,6 +2453,10 @@
   "kontrol.pindah_uang_muka_pemasok.min_orang": [
    "persetujuan",
    "dua-orang-hutang"
+  ],
+  "kontrol.kas_keluar_manual.batas_harian": [
+   "persetujuan",
+   "dua-orang-kas"
   ],
   "kontrol.admin_boleh_sendiri": [
    "persetujuan",

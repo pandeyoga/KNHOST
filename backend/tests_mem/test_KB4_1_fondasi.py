@@ -463,7 +463,8 @@ async def test_KB4_1_U7_pengaturan_batas_dan_tenggat_uang_muka_karyawan(aplikasi
     import config_registry as registry
     from services import config_resolver as resolver
     maks, tenggat = registry.require("kas.pd_terbuka_maks"), registry.require("kas.lpj_tenggat_hari")
-    assert (maks["type"], maks["default"], maks["min"], maks["scopes"]) == ("int", 1, 0, ["global", "entity"])
+    # G2-D (keputusan pemilik M9 b) — batas PD terbuka satu angka GRUP (dihitung gabungan semua PT): lingkup grup saja.
+    assert (maks["type"], maks["default"], maks["min"], maks["scopes"]) == ("int", 1, 0, ["global"])
     assert (tenggat["type"], tenggat["default"], tenggat["min"], tenggat["max"], tenggat["unit"],
             tenggat["scopes"]) == ("duration", 7, 1, 90, "hari", ["global", "entity"])
     for e in (maks, tenggat):

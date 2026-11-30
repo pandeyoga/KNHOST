@@ -105,11 +105,15 @@ E("finance.lpj_wajib_lampiran", group="keuangan-dasar", section="tutup-buku", ty
 # PD terbuka per orang, LPJ dalam 7 hari). Didaftarkan Tugas 1; dibaca Tugas 2: batas saat ajukan & cairkan PD
 # (`cash_advance_service.batas_pd_terbuka`), tenggat dipotret saat cair dan dibaca daftar PD, Kas Kecil, Meja Keuangan,
 # serta penjadwal pengingat (`cash_advance_service.hari_tenggat_lpj`).
+# G2-D (c7-6; audit 09-NL-05; keputusan pemilik M9 b "per orang, gabungan semua PT, dengan satu angka untuk grup") —
+# lingkup grup saja: PD terbuka dihitung lintas PT, jadi angkanya pun satu (dulu nilai PT dokumen, sehingga orang yang
+# sama bisa ditolak di PT A tetapi lolos di PT B atas PD yang sama-sama terbuka).
 E("kas.pd_terbuka_maks", group="bank-kasus", section="uang-muka-karyawan", type="int", default=1, min=0, max=20,
-  step=1, unit="pengajuan", scopes=G,
+  step=1, unit="pengajuan", scopes=("global",),
   label="Uang muka terbuka per orang (paling banyak)",
-  help=("Berapa pengajuan dana (PD) yang boleh dipegang satu orang sekaligus selama LPJ-nya belum selesai. "
-        "0 = tanpa batas: PD baru tetap bisa diajukan walau PD sebelumnya belum di-LPJ-kan."),
+  help=("Berapa pengajuan dana (PD) yang boleh dipegang satu orang sekaligus selama LPJ-nya belum selesai, dihitung "
+        "gabungan semua PT (satu angka untuk grup). 0 = tanpa batas: PD baru tetap bisa diajukan walau PD sebelumnya "
+        "belum di-LPJ-kan."),
   impact="PD baru tertahan selama pemegangnya masih memegang PD terbuka sebanyak angka ini.",
   example="1 · Andi masih memegang PD yang belum di-LPJ-kan → PD baru untuk Andi tidak bisa diajukan",
   consumers=("services/cash_advance_service.py:batas_pd_terbuka",),

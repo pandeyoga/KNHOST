@@ -290,6 +290,22 @@ for _x in KONTROL_AKSI:
           consumers=_cons, risk="high", requires_reason=True, permission=("settings", "manage"), edit_at=_EDIT_AT,
           related=(kunci_min_orang(_x["aksi"]),))
 
+# G2-D (c7-6; audit 29 Nov 09-NL-06 "ambang per transaksi bisa dipecah") — batas TOTAL kas keluar manual langsung satu PT
+# per tanggal buku. Bila total hari itu + kas baru melewatinya, kas baru menjadi pengajuan orang kedua (PKK, sebab
+# `batas_harian`) walau nominalnya sendiri di bawah `kontrol.kas_keluar_manual.batas_nominal`. Bawaan 0 = mati
+# ("longgar dulu", tidak ada perilaku hari ini). Dibaca `cash_out_request_service.lewat_batas_harian`.
+K_BATAS_HARIAN_KAS = "kontrol.kas_keluar_manual.batas_harian"
+E(K_BATAS_HARIAN_KAS, group="persetujuan", section="dua-orang-kas", type="money", default=0, min=0,
+  max=1000000000000, step=1000000, unit="Rp", scopes=G, permission=("settings", "manage"), bertanggal=False,
+  label="Kas keluar manual: total sehari di atas",
+  help=("Bila total kas keluar manual satu PT pada satu tanggal (termasuk kas yang sedang dicatat) melewati nilai ini, "
+        "kas berikutnya diajukan untuk disetujui orang kedua walau nominalnya kecil. 0 = tidak dipakai."),
+  impact="Mencegah pembayaran besar dipecah menjadi beberapa kas keluar kecil di bawah batas per transaksi.",
+  example="Batas Rp 3.000.000 · hari ini sudah Rp 2.500.000 kas keluar · kas baru Rp 800.000 → diajukan ke orang kedua",
+  consumers=("routers/cash.py:create_cash_transaction", "services/cash_out_request_service.py:lewat_batas_harian"),
+  related=(kunci_batas("kas_keluar_manual"), kunci_min_orang("kas_keluar_manual")), risk="high",
+  requires_reason=True)
+
 E(K_ADMIN_BOLEH, group="persetujuan", section="dua-orang-admin", type="bool", default=True, scopes=G,
   label="Izin memutuskan dokumen sendiri berlaku",
   help=("Bila ya, peran yang diberi izin “Memutuskan Dokumen Sendiri” untuk suatu aksi (bawaan: Admin) boleh "

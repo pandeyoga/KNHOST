@@ -163,6 +163,19 @@ async def _pulihkan(klien, kepala, key: str, eid: str):
     assert r.status_code == 200, r.text
 
 
+async def _setel_grup(klien, kepala, key: str, value):
+    """G2-D (M9 b) — `kas.pd_terbuka_maks` hanya berlapis grup."""
+    r = await klien.put("/api/config/values", headers=kepala, json={"items": [
+        {"key": key, "value": value, "scope_type": "global", "scope_id": "", "reason": "uji KB4-2"}]})
+    assert r.status_code == 200, r.text
+
+
+async def _pulihkan_grup(klien, kepala, key: str):
+    r = await klien.post("/api/config/values/reset", headers=kepala, json={
+        "key": key, "scope_type": "global", "reason": "pulihkan uji KB4-2"})
+    assert r.status_code == 200, r.text
+
+
 def _tertahan(subjek: str, pd: dict, rincian: str, suruhan: str, akhir: str = "sebelum mengajukan uang muka baru.",
               lain: int = 0) -> str:
     tambah = f" dan {lain} PD lain" if lain else ""
@@ -324,12 +337,16 @@ async def test_KB4_2_U2c_pemilih_karyawan_pd(klien, db, akun, sesi, peran_tanpa_
     assert (await klien.get("/api/cash-advances/karyawan", headers=hl)).status_code == 403
 
 
-# ═══ 3. Batas per PT dokumen (`kas.pd_terbuka_maks`), dihitung lintas PT untuk pengguna ═══════════════════════════
+# ═══ 3. Batas `kas.pd_terbuka_maks` — G2-D (keputusan pemilik M9 b): satu angka GRUP, dihitung gabungan semua PT ═══
 async def test_KB4_2_U3_batas_pengaturan_pt_dan_lintas_pt(klien, db, akun, sesi, peran_tanpa_acuan, kepala_admin,
                                                           siap):
     u, h = await _orang(akun, sesi, peran_tanpa_acuan, "staf", entitas=(KSC, KANDA), aktif=KANDA)
     hk = _h(h, KSC)
-    await _setel(klien, kepala_admin, K_MAKS, 2, KANDA)
+    # Lapisan PT tidak lagi diterima (dulu nilai PT dokumen: orang yang sama bisa ditolak di PT A, lolos di PT B).
+    r = await klien.put("/api/config/values", headers=kepala_admin, json={"items": [
+        {"key": K_MAKS, "value": 2, "scope_type": "entity", "scope_id": KANDA, "reason": "uji KB4-2"}]})
+    assert r.status_code == 400, r.text
+    await _setel_grup(klien, kepala_admin, K_MAKS, 2)
     try:
         p1 = await _draf(klien, h, 100_000)
         p2 = await _draf(klien, h, 200_000)
@@ -340,18 +357,18 @@ async def test_KB4_2_U3_batas_pengaturan_pt_dan_lintas_pt(klien, db, akun, sesi,
         assert r.status_code == 409, r.text
         assert r.json()["detail"] == _tertahan("Anda", p1, "Rp 100.000, menunggu persetujuan",
                                                "Selesaikan atau batalkan PD itu dulu", lain=1), r.json()
-        # PT lain bawaan 1: PD terbuka di KANDA ikut dihitung (pengguna lintas PT)
+        # PT lain memakai angka grup yang sama (2): dua PD terbuka di KANDA ikut dihitung (pengguna lintas PT)
         pk = await _draf(klien, hk, 50_000)
         r = await _ajukan(klien, hk, pk["id"])
         assert r.status_code == 409 and r.json()["detail"].startswith("Anda masih memegang uang muka "), r.text
-        # 0 = tanpa batas
-        await _setel(klien, kepala_admin, K_MAKS, 0, KANDA)
+        # 0 = tanpa batas, di semua PT
+        await _setel_grup(klien, kepala_admin, K_MAKS, 0)
         r = await _ajukan(klien, h, p3["id"])
         assert r.status_code == 200, r.text
         d = (await klien.get(f"/api/cash-advances/{pk['id']}", headers=hk)).json()
-        assert d["bisa_ajukan"] is False, d     # KSC tetap bawaan 1
+        assert d["bisa_ajukan"] is True, d      # satu angka grup: KSC ikut tanpa batas
     finally:
-        await _pulihkan(klien, kepala_admin, K_MAKS, KANDA)
+        await _pulihkan_grup(klien, kepala_admin, K_MAKS)
 
 
 # ═══ 4. Cairkan memeriksa ulang: PD lain yang dipegang (cair / sisa di tangan) → 409; disetujui saja → lolos ═══════
@@ -377,15 +394,15 @@ async def test_KB4_2_U4_cairkan_periksa_pd_yang_dipegang(klien, db, akun, sesi, 
                                                  {"$set": {"sisa_dikembalikan.status": "returned"}})
     r = await _cair(klien, kepala_admin, b["id"])
     assert r.status_code == 200, r.text
-    # batas 0 di PT → cairkan tanpa memeriksa
+    # batas 0 (grup, G2-D/M9 b) → cairkan tanpa memeriksa
     w = {"id": f"usr_kb42_w_{uuid.uuid4().hex[:6]}", "name": "Wawan KB42"}
     await _sisip(db, status="disbursed", pembuat=w, jatuh_tempo=_tgl(3))
     c = await _sisip(db, status="approved", pembuat=w, nilai=100_000)
-    await _setel(klien, kepala_admin, K_MAKS, 0, KSC)
+    await _setel_grup(klien, kepala_admin, K_MAKS, 0)
     try:
         assert (await _cair(klien, kepala_admin, c["id"])).status_code == 200
     finally:
-        await _pulihkan(klien, kepala_admin, K_MAKS, KSC)
+        await _pulihkan_grup(klien, kepala_admin, K_MAKS)
 
 
 # ═══ 5. Bersamaan: dua ajukan / dua cairkan pemegang sama → satu lolos (kunci per pemegang) ═══════════════════════
@@ -886,25 +903,36 @@ async def test_KB4_2_U15_batal_ditolak_bila_pernah_dicoba_cair(klien, db, akun, 
     assert (await db.cash_advances.find_one({"id": pd["id"]}))["status"] == "approved"
 
 
-# ── M2 — kunci pemegang selalu diambil (hitungan lintas PT; batas PT dokumen 0 pun) ─────────────────────────────────
+# ── M2 — kunci pemegang selalu diambil (hitungan lintas PT). G2-D (keputusan pemilik M9 b): batas satu angka grup, jadi
+# "PT tanpa batas di samping PT berbatas" tidak ada lagi; yang diuji: dua ajukan bersamaan di DUA PT berbeda (batas grup
+# bawaan 1) tetap diserialkan kunci per pemegang → tepat satu lolos, satu 409, kunci dilepas.
 async def test_KB4_2_U16_kunci_juga_di_pt_tanpa_batas(klien, db, akun, sesi, peran_tanpa_acuan, kepala_admin,
                                                       monkeypatch, siap):
     from fastapi import HTTPException
     from services import cash_advance_service as svc
     u, h = await _orang(akun, sesi, peran_tanpa_acuan, "staf", entitas=(KSC, KANDA), aktif=KANDA)
-    dk = await _draf(klien, h, 100_000)                  # KANDA (batas 0)
-    ds = await _draf(klien, _h(h, KSC), 100_000)         # KSC (batas 1)
-    await _setel(klien, kepala_admin, K_MAKS, 0, KANDA)
+    dk = await _draf(klien, h, 100_000)                  # KANDA
+    ds = await _draf(klien, _h(h, KSC), 100_000)         # KSC (batas grup 1 berlaku di keduanya)
+    monkeypatch.setattr(svc, "_next_status", _lambat(svc._next_status))
+    hasil = await asyncio.gather(svc.submit_cash_advance(dk["id"], _ctx(u, (KSC, KANDA), KANDA), u),
+                                 svc.submit_cash_advance(ds["id"], _ctx(u, (KSC, KANDA), KSC), u),
+                                 return_exceptions=True)
+    lolos = [x for x in hasil if isinstance(x, dict)]
+    tolak = [x for x in hasil if isinstance(x, HTTPException)]
+    assert len(lolos) == 1 and lolos[0]["status"].startswith("pending_"), hasil
+    assert len(tolak) == 1 and tolak[0].status_code == 409, hasil
+    assert tolak[0].detail.startswith(f"Anda masih memegang uang muka {lolos[0]['number']} "), tolak[0].detail
+    # Batas 0 (grup) → keduanya lolos; kunci tetap diambil & dilepas.
+    await _setel_grup(klien, kepala_admin, K_MAKS, 0)
     try:
-        monkeypatch.setattr(svc, "_next_status", _lambat(svc._next_status))
-        hasil = await asyncio.gather(svc.submit_cash_advance(dk["id"], _ctx(u, (KSC, KANDA), KANDA), u),
-                                     svc.submit_cash_advance(ds["id"], _ctx(u, (KSC, KANDA), KSC), u),
+        dk2 = await _draf(klien, h, 100_000)
+        ds2 = await _draf(klien, _h(h, KSC), 100_000)
+        hasil = await asyncio.gather(svc.submit_cash_advance(dk2["id"], _ctx(u, (KSC, KANDA), KANDA), u),
+                                     svc.submit_cash_advance(ds2["id"], _ctx(u, (KSC, KANDA), KSC), u),
                                      return_exceptions=True)
-        assert isinstance(hasil[0], dict) and hasil[0]["status"].startswith("pending_"), hasil
-        assert isinstance(hasil[1], HTTPException) and hasil[1].status_code == 409, hasil
-        assert hasil[1].detail.startswith(f"Anda masih memegang uang muka {dk['number']} "), hasil[1].detail
+        assert all(isinstance(x, dict) for x in hasil), hasil
     finally:
-        await _pulihkan(klien, kepala_admin, K_MAKS, KANDA)
+        await _pulihkan_grup(klien, kepala_admin, K_MAKS)
     assert await db.cash_advance_locks.count_documents({}) == 0
 
 
