@@ -85,6 +85,7 @@ export const ApprovalRulesSettings = lazy(() => import("./features/settings/Appr
 export const EntityMastersView = lazy(() => import("./features/settings/masters/EntityMastersView"));
 export const MakloonClaimRecapView = lazy(() => import("./features/purchasing/makloon/MakloonClaimRecapView"));
 // G2-F — Stok di Mitra Makloon (posisi WIP per mitra × SPK × tahap, tenggat, progres, rantai).
+export const TodoView = lazy(() => import("./features/todo/TodoView"));   // G4-E (N5-1)
 export const PenjualanSayaView = lazy(() => import("./features/sales/PenjualanSayaView"));   // G4-E (N2-b)
 export const MakloonWipView = lazy(() => import("./features/purchasing/makloon/MakloonWipView"));
 export const ClientDatasetImportView = lazy(() => import("./features/settings/masters/ClientDatasetImportView"));

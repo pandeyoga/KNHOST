@@ -41,6 +41,7 @@ export const PAGE_META = {
   // FASE E-7 (E7d) — permintaan barang antar badan usaha. Tanpa baris ini judul layar
   // jatuh ke cadangan "Kain Nusantara" / kicker "Workspace" (pengguna kehilangan konteks).
   "internal-requests":    { kicker: "Antar-PT", title: "Permintaan Internal (PIN)" },
+  "todo-tasks":           { kicker: "Kerja saya",     title: "Tugas Saya · tugas manual & berulang" },
   "my-sales":             { kicker: "Penjualan",      title: "Penjualan Saya · pesanan, retur & outstanding" },
   "keep-pending":         { kicker: "Penjualan",      title: "Keep & Pending · pesanan menunggu" },
   "repair-orders":        { kicker: "Gudang",         title: "Perbaikan · repair, celup ulang, finishing ulang" },

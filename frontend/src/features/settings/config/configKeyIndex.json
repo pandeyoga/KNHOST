@@ -2734,6 +2734,18 @@
   "aset.tanggal_penyusutan_otomatis": [
    "pajak-pembukuan",
    "aset-tetap"
+  ],
+  "tugas.tenggat_bawaan_hari": [
+   "persetujuan",
+   "meja-kerja"
+  ],
+  "tugas.lewat_tenggat_beri_tahu": [
+   "persetujuan",
+   "meja-kerja"
+  ],
+  "tugas.berulang_hari_kerja": [
+   "persetujuan",
+   "meja-kerja"
   ]
  }
 }

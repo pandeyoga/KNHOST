@@ -42,6 +42,25 @@ class AlasanIn(BaseModel):
     alasan: str = ""
 
 
+@router.get("/people")
+async def orang_penugasan(request: Request, q: str = "") -> Dict[str, Any]:
+    """Pilihan penerima tugas untuk pemegang `task.assign`: akun aktif yang ditugaskan di PT aktif — hanya id & nama."""
+    actor = await require_permission(request, "task", "assign")
+    ctx = await entity_ctx(request)
+    ent = ctx.active_entity_id
+    cari = q.strip().lower()
+    out = []
+    async for u in db.users.find({"status": "active", "id": {"$ne": actor["id"]}},
+                                 {"_id": 0, "id": 1, "name": 1, "allowed_entity_ids": 1, "home_entity_id": 1}):
+        if ent not in (u.get("allowed_entity_ids") or [u.get("home_entity_id")]):
+            continue
+        if cari and cari not in str(u.get("name") or "").lower():
+            continue
+        out.append({"id": u["id"], "name": u.get("name") or ""})
+    out.sort(key=lambda x: x["name"].lower())
+    return {"items": out[:200]}
+
+
 @router.post("/tasks")
 async def buat_tugas(payload: TugasIn, request: Request) -> Dict[str, Any]:
     actor = await require_any_permission(request, [("task", "create"), ("task", "assign")])

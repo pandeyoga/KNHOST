@@ -120,9 +120,17 @@ async def test_U13_kode_dan_jumlah_baris_peran_bawaan_sama_dengan_sebelum(klien,
     # G3-A (06-D1) — perubahan yang DISENGAJA: peran bawaan TANPA kategori kerja yang memegang izin kerja antrean Meja Saya
     # tidak lagi 404; mejanya dirakit dari izin (menu tertulis peran bawaan tidak berubah). Diperiksa terpisah di bawah.
     dirakit = {(p, "/api/desks/me") for p in G3A_DIRAKIT}
+
+    def lajur_tugas(lama, baru):
+        """G4-E (N5-1) — perubahan yang DISENGAJA: Meja Saya semua peran bawaan mendapat satu lajur antrean `tugas_saya`
+        (izin `task.view` bawaan semua peran); isi lainnya (judul, jumlah item) tidak berubah."""
+        return (isinstance(lama, list) and isinstance(baru, list) and lama[0] == baru[0] == 200 and isinstance(lama[1], dict)
+                and baru[1]["antrean"] == lama[1]["antrean"] + 1 and baru[1]["item"] == lama[1]["item"]
+                and baru[1]["judul"] == lama[1]["judul"])
     beda = [(p, rute, sebelum[p].get(rute), v) for p, rutes in sesudah.items() for rute, v in rutes.items()
             if sebelum[p].get(rute) != v and not (p == "finance" and v == sesudah["manager"].get(rute))
-            and (p, rute) not in dirakit]
+            and (p, rute) not in dirakit
+            and not (rute == "/api/desks/me" and lajur_tugas(sebelum[p].get(rute), v))]
     assert not beda, beda
     for p in G3A_DIRAKIT:
         assert sebelum[p]["/api/desks/me"] == [404, None], p

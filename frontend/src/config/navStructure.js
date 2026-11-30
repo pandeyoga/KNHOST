@@ -1,6 +1,7 @@
 // ─── NAV STRUCTURE DATA (hub-and-tab IA) + HUB TABS ──────────────────────────
 // Dipisah dari navigationConfig.js agar file config di bawah batas guardrail.
 import {
+  ListChecks,
   Megaphone,
   Sparkles,
   Scissors,
@@ -90,6 +91,16 @@ export const NAV_STRUCTURE = [
     icon:  BellRing,
     roles: ["admin", "manager", "sales", "warehouse", "designer", "driver"],
     view:  "my-desk",
+  },
+  // G4-E (N5-1) — Tugas Saya: daftar tugas pribadi tiap staf (izin `task.view` bawaan semua peran; peran kustom lewat modul "Tugas Saya").
+  {
+    type: "standalone",
+    id:    "todo-tasks",
+    label: "Tugas Saya",
+    icon:  ListChecks,
+    roles: ["admin", "manager", "sales", "sales_admin", "finance", "md", "warehouse", "warehouse_admin", "designer", "driver",
+      "sample_admin", "md_quality", "qc"],
+    view:  "todo-tasks",
   },
   // ── TANYA KN (asisten analitik: template laporan + chat) ─────────────────────
   {

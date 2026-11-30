@@ -128,6 +128,12 @@ export const ROLE_REACH_ADDITIONS = {
     ...PK28_GRIR, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PMT4_TITIPAN, ...PYT4_SETORAN_FINANCE, ...KMT3_LEMBAR,
     ...KSDM01_SDM_FINANCE, ...S5_HUTANG_PEMASOK],
 };
+// G4-E (N5-1, 29 Nov) — layar BARU Tugas Saya (`todo-tasks`, menu lepas "Kerja saya"): `task.view/create` bawaan SEMUA peran
+// bawaan (daftar tugas pribadi tiap staf); antrean "Tugas saya" ikut di Meja Saya.
+for (const r of ["admin", "manager", "sales", "sales_admin", "finance", "md", "warehouse", "warehouse_admin", "designer", "driver",
+  "sample_admin", "md_quality", "qc"]) {
+  ROLE_REACH_ADDITIONS[r] = [...(ROLE_REACH_ADDITIONS[r] || []), "todo-tasks"];
+}
 /** K-FIN-01 (pemilik 17 Nov 2026 malam: "untuk sekarang finance juga memiliki akses yang sama dengan manager dan jangan
  *  dipisah") — peran yang jangkauannya BOLEH bertambah sebesar seluruh jangkauan peran lain (dihitung, bukan daftar:
  *  layar baru Manajer ikut). `ROLE_NAV.finance.inherit = "manager"`. Uji `kfin01FinanceSetaraManajer.test.js` menjaga
