@@ -273,13 +273,16 @@ test("kwitansi dari mutasi: Lapor titipan menunggu bernominal sama → Terima be
   const LT = [{ id: "lb1", number: "LB-1", jenis: "titipan", status: "menunggu", amount: 200000, method: "transfer",
     transfer_date: "2026-11-29" }, { id: "lb2", number: "LB-2", jenis: "titipan", status: "menunggu", amount: 50000 },
   { id: "lb3", number: "LB-3", jenis: "", status: "menunggu", amount: 200000 }];
-  expect(laporanTitipanCocok(LT, 200000).map((r) => r.id)).toEqual(["lb1"]);
-  routeGet({ ...formDasar(), "/customers/c1/payment-reports": { items: LT, bisa_putuskan: true } });
+  expect(laporanTitipanCocok(LT, ["lb1", "lb3"]).map((r) => r.id)).toEqual(["lb1"]);   // hanya titipan menunggu
+  // G5-A R2 — cocok menurut server (toleransi & jendela tanggal pengaturan), bukan Rp 1 tertanam di layar
+  routeGet({ ...formDasar(), "/customers/c1/payment-reports": { items: LT, bisa_putuskan: true, cocok_ids: ["lb1"] } });
   mockPost.mockResolvedValue({ data: { receipt: { id: "arc_7", number: "AR-7", amount: 200000 }, released_order_ids: [] } });
   const done = jest.fn();
   await mount(<ReceivePaymentModal customerId="c1" customerName="Toko C" bankLineId="ln1" amountHint={200000}
     onClose={() => {}} onDone={done} />);
   expect(norm(q("ar-receipt-line-titipan").textContent)).toContain("LB-1");
+  expect(panggil("/customers/c1/payment-reports")[0][1].params).toMatchObject({ cocok_nominal: 200000 });
+  expect(panggil("/customers/c1/payment-reports")[0][1].params.cocok_tanggal).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   // G5-A R2 (Q5) — menuntun menerima laporan yang sah dulu, bukan "tolak bila bukan"
   expect(q("ar-receipt-line-titipan-help").textContent).toBe(TEKS_LAPORAN_TITIPAN_DULU);
   expect(TEKS_LAPORAN_TITIPAN_DULU).toContain("Terima laporan itu dulu bila uangnya sah");

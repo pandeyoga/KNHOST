@@ -102,10 +102,12 @@ export function titipanSiap(data) {
   return { siap: Math.max(siap, 0), menunggu: Math.max(menunggu, 0), sebab };
 }
 
-/** G5-A R1 (T2 I-2) — Lapor titipan menunggu yang mungkin uang mutasi ini (nominal selisih < Rp 1). */
-export function laporanTitipanCocok(items, amount) {
-  return (items || []).filter((r) => r?.jenis === "titipan" && r.status === "menunggu"
-    && Math.abs((Number(r.amount) || 0) - (Number(amount) || 0)) < 1);
+/** G5-A R1/R2 — Lapor titipan menunggu yang mungkin uang mutasi ini. Pencocokan milik SERVER (`cocok_ids`: toleransi
+ *  `bank.kwitansi_otomatis_selisih_rp` + jendela `bank.date_window_days`, aturan pagar catat ganda yang sama) — layar
+ *  tidak menanam angka toleransi. */
+export function laporanTitipanCocok(items, cocokIds) {
+  const ids = new Set(cocokIds || []);
+  return (items || []).filter((r) => r?.jenis === "titipan" && r.status === "menunggu" && ids.has(r.id));
 }
 
 /** Kalimat titipan yang belum bisa dipakai ("" bila tidak ada). */
@@ -324,11 +326,11 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   useEffect(() => {   // G5-A R1 (T2 I-2) — Lapor titipan yang mungkin uang mutasi ini
     if (!fromLine || !customerId) { setLapTitipan({ items: [], bisa: false }); return undefined; }
     let hidup = true;
-    listCustomerReports(customerId)
-      .then((d) => { if (hidup) setLapTitipan({ items: laporanTitipanCocok(d?.items, lineAmount), bisa: Boolean(d?.bisa_putuskan) }); })
+    listCustomerReports(customerId, { cocok_nominal: lineAmount, cocok_tanggal: String(date || "").slice(0, 10) })
+      .then((d) => { if (hidup) setLapTitipan({ items: laporanTitipanCocok(d?.items, d?.cocok_ids), bisa: Boolean(d?.bisa_putuskan) }); })
       .catch(() => { if (hidup) setLapTitipan({ items: [], bisa: false }); });
     return () => { hidup = false; };
-  }, [fromLine, customerId, lineAmount]);
+  }, [fromLine, customerId, lineAmount, date]);
 
   async function terimaLaporanTitipan(rep) {
     if (inFlight.current || busy || !rep) return;

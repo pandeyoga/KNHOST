@@ -8,7 +8,8 @@
   U9  Keputusan selisih "alokasikan" atas kwitansi PT B yang lebih bayar 20.000 → titipan B 20.000 → 0 (pesanan B lain
       +20.000); titipan A tetap. Keputusan "kembalikan" di PT B: titipan B berkurang, kas keluar di PT B.
   U12 Kartu kwitansi asisten (`ai_cards._prep_receipt`) membaca titipan PT sesi (`/ar-receipts/deposit` tanpa PT di
-      isian → PT sesi); mode Semua PT ditolak sebelum kartu disusun (`MSG_SEMUA_PT`), jadi tidak pernah menulis 0 palsu.
+      isian → PT sesi); mode Semua PT ditolak `prepare` sebelum kartu disusun (`MSG_SEMUA_PT`, tanpa panggilan API —
+      diuji langsung sejak R2), jadi tidak pernah menulis 0 palsu.
 
 Persiapan: PT A = `ent_ksc` (pemilik data pelanggan), PT B = `ent_kanda`; rekening transfer di kedua PT (ALUR API);
 pesanan = FIXTURE dokumen (+ jurnal pendapatan lewat `gl_service.post_sales_order` untuk pesanan terkirim).
@@ -189,4 +190,22 @@ async def test_G5A_R1_T1_U12_kartu_asisten_titipan_PT_sesi(db, siap):
                                                       "allocations": [{"order_id": "so_x", "amount": 500_000}]})
         baris = next(x for x in out["plan"]["rows"] if x["label"].startswith("Titipan pelanggan"))
         assert (baris["before"], baris["after"]) == (harap, round(harap + 100_000, 2)), baris
-    assert "Semua PT" in ai_cards.MSG_SEMUA_PT
+    # G5-A R2 (tinjauan ulang) — penolakan Semua PT benar-benar diuji: `prepare` menolak SEBELUM kartu disusun, jadi tidak
+    # ada panggilan `/api/ar-receipts/deposit` (yang di Semua PT menjawab `deposit_balance: null`) dan tidak ada 0 palsu.
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    class ApiTercatat(Api):
+        panggilan: list = []
+
+        async def call(self, method, path, params=None, json=None):   # noqa: A002
+            self.panggilan.append(path)
+            return await super().call(method, path, params=params, json=json)
+    api = ApiTercatat("all")
+    for ctx in (SimpleNamespace(view_all=True, active_entity_id=A), SimpleNamespace(view_all=False, active_entity_id="all")):
+        with pytest.raises(HTTPException) as e:
+            await ai_cards.prepare("ar_receipt_create", {"customer_id": siap["C"], "amount": 600_000}, api=api,
+                                   user={"id": "u_uji", "name": "Uji"}, ctx=ctx)
+        assert (e.value.status_code, e.value.detail) == (400, ai_cards.MSG_SEMUA_PT)
+    assert api.panggilan == []

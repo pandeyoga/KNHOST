@@ -134,20 +134,31 @@ async def create_payment_report(order_id: str, body: LaporBayarIn, request: Requ
 
 
 @router.get("/customers/{customer_id}/payment-reports")
-async def list_customer_payment_reports(customer_id: str, request: Request) -> Dict[str, Any]:
+async def list_customer_payment_reports(customer_id: str, request: Request, cocok_nominal: Optional[float] = None,
+                                        cocok_tanggal: Optional[str] = None) -> Dict[str, Any]:
     """G5-A T2 — laporan titipan (laporan bayar tanpa pesanan) satu pelanggan, PT cakupan sesi. Izin: salah satu
-    `payment_report.create`, `payment_report.decide`, `ar_receipt.view`; pelanggan dalam cakupan."""
+    `payment_report.create`, `payment_report.decide`, `ar_receipt.view`; pelanggan dalam cakupan.
+
+    G5-A R2 — `cocok_nominal` + `cocok_tanggal` (form kwitansi dari mutasi): `cocok_ids` = laporan titipan menunggu di PT
+    aktif yang mungkin uang itu, menurut aturan pagar catat ganda yang SAMA (`laporan_titipan_cocok`: toleransi
+    `bank.kwitansi_otomatis_selisih_rp`, jendela `bank.date_window_days`). Mode Semua PT → `[]`."""
     from dependencies import require_any_permission
     from entity_scope import resolve_scope_ids
     actor = await require_any_permission(request, [("payment_report", "create"), ("payment_report", "decide"),
                                                    ("ar_receipt", "view")])
     await _pelanggan_berpagar(request, actor, customer_id)
     putuskan = await has_permission(actor, "payment_report", "decide")
+    ctx = await entity_ctx(request)
+    cocok: list = []
+    if cocok_nominal is not None and cocok_tanggal and not ctx.view_all and ctx.active_entity_id:
+        cocok = [r["id"] for r in await prs.laporan_titipan_cocok(customer_id, ctx.active_entity_id, cocok_nominal,
+                                                                  cocok_tanggal)]
     return {
-        "items": await prs.list_for_customer(customer_id, entity_ids=resolve_scope_ids(await entity_ctx(request), None),
+        "items": await prs.list_for_customer(customer_id, entity_ids=resolve_scope_ids(ctx, None),
                                              pemutus=actor if putuskan else None),
         "bisa_lapor": await has_permission(actor, "payment_report", "create"),
         "bisa_putuskan": putuskan,
+        "cocok_ids": cocok,
     }
 
 

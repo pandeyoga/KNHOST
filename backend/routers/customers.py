@@ -296,6 +296,12 @@ async def update_customer(customer_id: str, payload: GenericPatch, request: Requ
     if ops:
         from services import customer_balance_service as _cbs   # titipan per PT di saldo tersimpan kedua PT
         await _cbs.refresh_safe(customer_id)
+        # G5-A R2 — jejak khusus pemindahan titipan lama ke buku PT pemilik lama (nominal yang dipindah)
+        jejak = (ops.get("$push") or {}).get("titipan_pemetaan") or {}
+        await audit(actor["name"], "titipan_pindah_pemilik", "customer", customer_id,
+                    {"pt_lama": jejak.get("pt") or existing.get("entity_id") or "", "pt_baru": jejak.get("pt_baru") or "",
+                     "amount": jejak.get("amount") or 0, "sebab": jejak.get("sebab") or ""},
+                    reason="Ganti PT pemilik data: titipan lama tetap di buku PT pemilik lama")
     await audit(actor["name"], "customer_updated", "customer", customer_id,
                 {k: customer.get(k) for k in data}, before={k: existing.get(k) for k in data})
     out = await enrich_customer(customer, with_credit=True)

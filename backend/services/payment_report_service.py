@@ -887,11 +887,17 @@ SISTEM = {"id": "", "name": "Sistem"}
 
 
 async def laporan_titipan_tertunda(customer_id: str, entity_id: str, amount: Any, tanggal: str) -> List[str]:
+    """Nomor laporan dari `laporan_titipan_cocok` (pesan pagar catat ganda)."""
+    return [r["number"] for r in await laporan_titipan_cocok(customer_id, entity_id, amount, tanggal)]
+
+
+async def laporan_titipan_cocok(customer_id: str, entity_id: str, amount: Any, tanggal: str) -> List[Dict[str, str]]:
     """G5-A R1 (tinjauan T2 I-2, keputusan lead) — nomor Lapor titipan pelanggan itu di PT itu yang masih menunggu
     (`menunggu`/`memproses`) dan mungkin uang yang SAMA: nominal berselisih < `bank.kwitansi_otomatis_selisih_rp`
     (aturan cocok F1, G2-D) dan tanggal transfer dalam `bank.date_window_days` hari dari `tanggal` (tanggal mutasi /
     kwitansi).
-    Satu kueri; tanpa tulisan."""
+    Satu kueri; tanpa tulisan. → `[{id, number}]` (G5-A R2: juga bahan daftar cocok layar kwitansi dari mutasi — aturan
+    yang sama, bukan angka tertanam di layar)."""
     from services.bank_auto_receipt_service import selisih_cocok
     from services.nilai_pengaturan import nilai
     if not customer_id or not entity_id:
@@ -904,13 +910,13 @@ async def laporan_titipan_tertunda(customer_id: str, entity_id: str, amount: Any
     cocok = await selisih_cocok(entity_id)
     jendela = int(await nilai("bank.date_window_days", entity_id) or 0)
     dari, sampai = (hari - timedelta(days=jendela)).isoformat(), (hari + timedelta(days=jendela)).isoformat()
-    out: List[str] = []
+    out: List[Dict[str, str]] = []
     async for r in db.payment_reports.find(
             {"customer_id": customer_id, "entity_id": entity_id, "jenis": JENIS_TITIPAN,
              "status": {"$in": list(TERTUNDA)}, "transfer_date": {"$gte": dari, "$lte": sampai}},
             {"_id": 0, "number": 1, "id": 1, "amount": 1}):
         if abs(float(r.get("amount") or 0) - uang) < cocok:
-            out.append(r.get("number") or r["id"])
+            out.append({"id": r["id"], "number": r.get("number") or r["id"]})
     return out
 
 

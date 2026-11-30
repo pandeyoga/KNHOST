@@ -22,8 +22,8 @@ export const createTitipanReport = (customerId, body, key) =>
   moneyPost(`${API}/customers/${customerId}/payment-reports`, body, key).then((r) => r.data);
 
 /** G5-A T2/T7 — laporan titipan satu pelanggan `{items, bisa_lapor, bisa_putuskan}`. */
-export const listCustomerReports = (customerId) =>
-  axios.get(`${API}/customers/${customerId}/payment-reports`).then((r) => r.data);
+export const listCustomerReports = (customerId, params = undefined) =>
+  axios.get(`${API}/customers/${customerId}/payment-reports`, params ? { params } : undefined).then((r) => r.data);
 
 /** G5-A T2 — kode 409 server: "Terima titipan" non-tunai oleh bukan pemutus → wajib Lapor titipan. */
 export const KODE_LAPOR_TITIPAN = "lapor_titipan";
