@@ -1608,6 +1608,10 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             detail=f"Langkah {seq} ({step.get('stage_label') or step.get('process_type')}) "
                    "adalah JASA MURNI — tidak ada kain yang diterima. Selesaikan dengan "
                    "aksi \"Catat Jasa\".")
+    # Tinjauan akhir G6 I-2 — kiriman per kiriman yang gagal di tengah dituntaskan dulu (GRN-nya ditutup ulang);
+    # penerimaan akhir/tutup langkah tidak boleh mengabaikannya (bahan sudah terpotong tanpa jurnal & roll).
+    from services.makloon_kiriman_service import tolak_bila_kiriman_tertunda
+    await tolak_bila_kiriman_tertunda(step)
     if not can_set_service_value:   # PK-38 (IA-08) — sebelum klaim & konsumsi roll input
         data = _nilai_jasa_dari_kontrak(data, step)
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum roll hasil lahir (jurnal WIP → persediaan).
@@ -1706,9 +1710,11 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     n_pend = len(pend)
     # G6-B R1 (T5) — klaim BERVERSI: kiriman per kiriman yang dibaca di atas (`kir`) = yang ada saat dikunci
     # (`kiriman_n`); kiriman lain yang selesai di sela baca dan klaim → 409 tanpa tulisan (ulang memakai angka baru).
+    # I-2 — prasyarat juga: tidak ada kiriman setengah jalan di langkah ini (muncul di sela baca dan klaim → 409).
     order = await _saga.claim("makloon_orders", mko_id, "makloon_receive_step", actor=actor_name,
                               precondition={"steps": {"$elemMatch": {"seq": step["seq"], "status": "issued",
-                                                                     "kiriman_n": step.get("kiriman_n")}}})
+                                                                     "kiriman_n": step.get("kiriman_n"),
+                                                                     "kiriman_progress": {"$exists": False}}}})
     token = order["saga_lock"]["token"]
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — baris Riwayat saga didorong, bukan menimpa larik
     step = _find_step(order, seq)
@@ -2293,10 +2299,16 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
     if any(s.get("status") == "received" for s in order.get("steps", [])):
         raise HTTPException(status_code=409,
                             detail="Ada step yang sudah diterima — order tidak bisa dibatalkan")
+    # Tinjauan akhir G6 I-2 — kiriman per kiriman setengah jalan dituntaskan dulu: bahan yang sudah terpotong tanpa
+    # jurnal tidak terbaca retur/susut bahan sesudah batal.
+    from services.makloon_kiriman_service import tolak_bila_kiriman_tertunda
+    for _s in order.get("steps", []):
+        await tolak_bila_kiriman_tertunda(_s)
     # FIX-3b (B2b STM-OUT-6 / MKO-02) — klaim berprasyarat (status hidup, tidak ada langkah diterima) lalu baca ULANG
-    # dokumen dari klaim; tulisan akhir CAS token (dulu replace_one dari snapshot).
+    # dokumen dari klaim; tulisan akhir CAS token (dulu replace_one dari snapshot). I-2 — juga tanpa kiriman tertunda.
     _lk = await _saga.claim("makloon_orders", mko_id, "mko_cancel", actor=actor_name,
-                            precondition={"status": {"$nin": [COMPLETED, CANCELLED]}, "steps.status": {"$ne": "received"}})
+                            precondition={"status": {"$nin": [COMPLETED, CANCELLED]}, "steps.status": {"$ne": "received"},
+                                          "steps.kiriman_progress": {"$exists": False}})
     _tok = (_lk.get(_saga.LOCK) or {}).get("token")
     order = {k: v for k, v in _lk.items() if k != _saga.LOCK}
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1

@@ -1,4 +1,5 @@
 """Kunci saga (T-01 Opsi B) — daftar & lepas `saga_lock` yang menggantung (admin)."""
+import re
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Body, HTTPException, Request
 from db import db
@@ -65,19 +66,51 @@ EFFECT_SOURCES = [
 ]
 
 
+#: Tinjauan akhir G6 I-2 — efek langkah Order Makloon tidak memakai id SPK apa adanya: mutasi bahan `source_document` =
+#: `<SPK>:<langkah>`, jurnal `<SPK>:<langkah>[:k<n>]`, tagihan jasa `makloon_order_id`, roll hasil `acquired.ref_id`.
+MAKLOON_PREFIX_FIELDS = {"source_id", "source_document"}
+MAKLOON_EXTRA_SOURCES = [("vendor_bills", "makloon_order_id", "created_at"),
+                         ("inventory_rolls", "acquired.ref_id", "created_at")]
+
+
+async def kiriman_setengah_jalan(doc_id: str) -> List[Dict[str, Any]]:
+    """Langkah Order Makloon yang membawa kiriman per kiriman setengah jalan (`kiriman_progress`): pintu kiriman lain,
+    penerimaan akhir, tutup langkah, dan batal menolaknya sampai GRN-nya ditutup ulang."""
+    from services.makloon_kiriman_service import kiriman_tertunda
+    o = await db.makloon_orders.find_one({"id": doc_id}, {"_id": 0, "steps.seq": 1, "steps.kiriman_progress": 1}) or {}
+    out = []
+    for s in o.get("steps") or []:
+        t = await kiriman_tertunda(s)
+        if t:
+            out.append(t)
+    return out
+
+
 async def inspect_effects(collection: str, doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Efek yang tercatat SESUDAH kunci diklaim dan merujuk dokumen ini (id atau nomor dokumen)."""
     lock = doc.get(LOCK) or {}
     since = lock.get("started_at") or ""
     keys = [k for k in {doc.get("id"), doc.get("number"), doc.get("task_number"), doc.get("order_number")} if k]
+    mko = collection == "makloon_orders" and doc.get("id")
+    sources = EFFECT_SOURCES + (MAKLOON_EXTRA_SOURCES if mko else [])
     out: List[Dict[str, Any]] = []
-    for coll, field, tfield in EFFECT_SOURCES:
-        q = {field: {"$in": keys}, tfield: {"$gte": since}}
+    for coll, field, tfield in sources:
+        cocok: Dict[str, Any] = {field: {"$in": keys}}
+        if mko and field in MAKLOON_PREFIX_FIELDS:   # I-2 — rujukan per langkah / per kiriman
+            cocok = {"$or": [cocok, {field: {"$regex": f"^{re.escape(doc['id'])}:"}}]}
+        q = {**cocok, tfield: {"$gte": since}}
         n = await db[coll].count_documents(q)
         if n:
-            sample = await db[coll].find(q, {"_id": 0, "id": 1, "number": 1, "shipment_no": 1}).limit(5).to_list(5)
+            sample = await db[coll].find(q, {"_id": 0, "id": 1, "number": 1, "shipment_no": 1,
+                                             "bill_number": 1}).limit(5).to_list(5)
             out.append({"collection": coll, "count": n,
-                        "samples": [x.get("number") or x.get("shipment_no") or x.get("id") for x in sample]})
+                        "samples": [x.get("number") or x.get("bill_number") or x.get("shipment_no") or x.get("id")
+                                    for x in sample]})
+    if mko:
+        tertunda = await kiriman_setengah_jalan(doc["id"])
+        if tertunda:
+            out.append({"collection": "kiriman_setengah_jalan", "count": len(tertunda),
+                        "samples": [f"langkah {t['seq']}: {t['grn_number']}" for t in tertunda]})
     return out
 
 
@@ -109,7 +142,9 @@ async def inspect_saga_lock(collection: str, doc_id: str, request: Request) -> D
     lock = doc[LOCK]
     return {"collection": collection, "id": doc_id, "status": doc.get("status"), "lock": lock,
             "active": _lock_age_seconds(lock) < LOCK_ACTIVE_SECONDS and not lock.get("failed_at"),
-            "effects": await inspect_effects(collection, doc)}
+            "effects": await inspect_effects(collection, doc),
+            # I-2 — layar memperingatkan: tuntaskan dengan menutup ulang GRN-nya, bukan menjalankan penerimaan lain.
+            "kiriman_tertunda": await kiriman_setengah_jalan(doc_id) if collection == "makloon_orders" else []}
 
 
 @router.post("/saga-locks/{collection}/{doc_id}/release")
