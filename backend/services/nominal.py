@@ -80,12 +80,23 @@ def kunci_uang(key: str, kunci: frozenset, pola: bool) -> bool:
     return bool(pola and _UANG.search(key) and not _BUKAN.search(key))
 
 
+def _hitung_total(o: Dict[str, Any]) -> bool:
+    """Putaran susulan 2 — `total` bilangan bulat yang bersaudara `items`/`done`/`skipped` = hitungan, bukan uang."""
+    t = o.get("total")
+    return isinstance(t, int) and not isinstance(t, bool) and any(
+        (isinstance(o.get(s), list) if s == "items" else s in o) for s in reg.HITUNG_TOTAL_SAUDARA)
+
+
 def _walk(o: Any, aturan: Dict[str, Any], uang: bool) -> Any:
     kunci, pola, teks = aturan.get("kunci") or frozenset(), bool(aturan.get("pola")), bool(aturan.get("teks"))
+    kecuali, bebas = aturan.get("kecuali") or frozenset(), aturan.get("baris_bebas_kind") or frozenset()
     if isinstance(o, dict):
+        if bebas and o.get("kind") in bebas:
+            return o
+        hitung = _hitung_total(o)
         out = {}
         for k, v in o.items():
-            if not isinstance(k, str):
+            if not isinstance(k, str) or k in kecuali or (hitung and k == "total"):
                 out[k] = v
                 continue
             eks = k in kunci
@@ -115,17 +126,18 @@ def kena(kelompok: Any, hidden: FrozenSet[str]) -> FrozenSet[str]:
 _AMPLOP = frozenset({"total", "page", "page_size", "pages", "has_more", "total_pages"})
 
 
-def _walk_sub(o: Any, aturan: Dict[str, Any]) -> Any:
-    """Putaran susulan — samarkan hanya subpohon kunci `sub` (di kedalaman mana pun) dan objek ber-`kind` di
-    `baris_kind`; sisanya utuh (angka per pelanggan di Meja Kredit tetap kelompok piutang)."""
-    sub, kinds = frozenset(aturan.get("sub") or ()), frozenset(aturan.get("baris_kind") or ())
-    if isinstance(o, dict):
-        if kinds and o.get("kind") in kinds:
-            return _walk(o, aturan, False)
-        return {k: (_walk(v, aturan, False) if k in sub else _walk_sub(v, aturan)) for k, v in o.items()}
-    if isinstance(o, list):
-        return [_walk_sub(v, aturan) for v in o]
-    return o
+def _akar_amplop(k: str, v: Any, aturan: Dict[str, Any]) -> Any:
+    """Putaran susulan 2 — kunci akar amplop berhalaman selain jumlah/halaman: objek/daftar dijalani; SKALAR angka
+    disamarkan GAGAL-TERTUTUP (kecuali namanya bukan-uang: jumlah, status, hari, …), teks "Rp …" disamarkan."""
+    if k in _AMPLOP or k in (aturan.get("kecuali") or ()):
+        return v
+    if isinstance(v, (dict, list)):
+        return _walk(v, aturan, False)
+    if _angka(v) and not _BUKAN.search(k):
+        return reg.MASK
+    if aturan.get("teks") and isinstance(v, str):
+        return samarkan_teks(v)
+    return v
 
 
 def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
@@ -138,13 +150,12 @@ def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
     if not hit:
         return obj
     di = aturan.get("di")
-    if aturan.get("sub") or aturan.get("baris_kind"):
-        out = _walk_sub(obj, aturan)   # putaran susulan — hanya subpohon/baris terdaftar (Meja Kredit)
-    elif isinstance(obj, dict) and "items" in obj and ("page" in obj or "page_size" in obj):
-        # amplop daftar berhalaman (`pagination.envelope`): `total`/`page` = jumlah baris & halaman, bukan uang. Putaran
-        # susulan — kunci akar lain (ringkasan `totals`, `total_amount`) ikut disamarkan (dulu hanya `items`).
+    if isinstance(obj, dict) and "items" in obj and ("page" in obj or "page_size" in obj):
+        # amplop daftar berhalaman (`pagination.envelope`): `total`/`page`/`page_size`/`has_more` = jumlah baris &
+        # halaman, bukan uang. Putaran susulan: kunci akar lain ikut disamarkan — objek (`totals`) dijalani; putaran
+        # susulan 2: SKALAR (`total_amount`, `sum`, `note` "Sisa Rp …") gagal-tertutup (`_akar_amplop`).
         di = set(di or ()) | {"items"} if di else None
-        out = {k: (v if k in _AMPLOP else _walk(v, aturan, False)) if di is None
+        out = {k: _akar_amplop(k, v, aturan) if di is None
                else (_walk(v, aturan, False) if k in di else v) for k, v in obj.items()}
     elif di and isinstance(obj, dict):
         out = {k: (_walk(v, aturan, False) if k in di else v) for k, v in obj.items()}

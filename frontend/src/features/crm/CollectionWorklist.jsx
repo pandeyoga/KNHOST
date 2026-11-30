@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { Receipt, AlertTriangle, PhoneCall, BellRing, BellOff, CheckCircle2, Wallet } from "lucide-react";
-import { formatCurrency, sumMoney } from "../../utils/formatters";
+import { formatCurrency, isMasked, sumMoney } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
@@ -172,7 +172,8 @@ export function WorklistFollowup({ row, onClose, onDone }) {
   const [note, setNote] = useState("");
   const [outcome, setOutcome] = useState("contacted");
   const [promiseDate, setPromiseDate] = useState("");
-  const [promiseAmount, setPromiseAmount] = useState(row.outstanding ? String(row.outstanding) : "");
+  // Tinjauan G3 (susulan 2) — sisa tersamar ("••••") tidak diisikan ke nominal janji (dulu "Nominal … lebih dari nol")
+  const [promiseAmount, setPromiseAmount] = useState(row.outstanding && !isMasked(row.outstanding) ? String(row.outstanding) : "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function save() {

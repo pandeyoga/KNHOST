@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, BellRing, CheckCircle2, PhoneCall, Trophy, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import KNSelect from "../../../components/KNSelect";
-import { formatCurrency, todayWib } from "../../../utils/formatters";
+import { formatCurrency, isMasked, sumMoney, todayWib } from "../../../utils/formatters";
 import { markReminded, TEKS_CO_SALES } from "../../crm/collectionMark";   // satu jalur tandai-diingatkan
 import { PromiseFields, promiseError } from "../../crm/promiseUi";   // CR-T5 — janji bayar wajib bertanggal & bernominal
 import MyIncentiveCard, { bulanIni } from "../../incentive/MyIncentiveCard";   // KM-T5
@@ -56,8 +56,9 @@ function Collection({ selectedEntity }) {
   useEffect(load, [selectedEntity]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => (mode === "overdue" ? (rows || []).filter((r) => r.overdue) : rows || []), [rows, mode]);
   const t = useMemo(() => ({
-    ar: (rows || []).reduce((s, r) => s + Number(r.outstanding || 0), 0),
-    overdue: (rows || []).filter((r) => r.overdue).reduce((s, r) => s + Number(r.outstanding || 0), 0),
+    // Tinjauan G3 (susulan 2, M36 d) — sisa per pesanan tersamar → KPI "Rp ••••", bukan "Rp 0" dari NaN.
+    ar: sumMoney((rows || []).map((r) => r.outstanding)),
+    overdue: sumMoney((rows || []).filter((r) => r.overdue).map((r) => r.outstanding)),
     need: (rows || []).filter((r) => (r.overdue || r.due_soon) && !r.reminded).length,
   }), [rows]);
   const mark = async (r) => {
@@ -120,7 +121,8 @@ function Collection({ selectedEntity }) {
 function FollowupSheet({ row, onClose, onDone }) {
   const [note, setNote] = useState("");
   const [outcome, setOutcome] = useState("contacted");
-  const [janji, setJanji] = useState({ date: "", amount: row.outstanding ? String(row.outstanding) : "" });
+  // sisa tersamar ("••••") tidak diisikan ke nominal janji — isian kosong, pengguna mengetik nominal yang dijanjikan
+  const [janji, setJanji] = useState({ date: "", amount: row.outstanding && !isMasked(row.outstanding) ? String(row.outstanding) : "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const go = async () => {

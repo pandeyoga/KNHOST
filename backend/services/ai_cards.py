@@ -344,6 +344,14 @@ def _alloc_rows(allocs: List[Dict[str, Any]], open_rows: Dict[str, Dict[str, Any
         o = open_rows.get(a["order_id"])
         if not o:
             raise _err(400, "Pesanan yang dialokasi tidak ada di tagihan terbuka pelanggan ini di PT aktif.")
+        import nominal_registry as _nreg
+        if o.get("outstanding") == _nreg.MASK:
+            # Tinjauan G3 (susulan 2, M36 d) — sisa per pesanan tersamar untuk peran ini: kartu tidak bisa menghitung
+            # sebelum → sesudah (dulu dibaca 0 → "melebihi sisa tagihannya (Rp 0)", menyesatkan).
+            lbl = (_nreg.KELOMPOK.get("harga_jual") or {}).get("label", "harga jual")
+            raise _err(403, "Anda belum punya akses untuk mencatat kwitansi beralokasi lewat kartu, karena sisa tagihan "
+                            f"pesanan disembunyikan untuk peran Anda. Minta Admin menyalakan “{lbl}” di modul "
+                            "'Visibilitas Nominal'.")
         sisa = _money(o.get("outstanding"))
         if a["amount"] > sisa + 0.005:
             raise _err(400, f"Alokasi ke {o.get('number') or a['order_id']} melebihi sisa tagihannya ({rupiah(sisa)}).")

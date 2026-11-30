@@ -9,7 +9,7 @@
  */
 import { AlertTriangle, BadgeDollarSign, Ban, CheckCircle2, ChevronDown, ChevronRight, Clock3, Copy, FileWarning,
   HandCoins, RefreshCw, Send, ShieldCheck, ShieldQuestion, Truck, XCircle } from "lucide-react";
-import { formatCurrency, formatDate } from "../../utils/formatters";
+import { formatCurrency, formatDate, isMasked } from "../../utils/formatters";
 import { PromiseStatusPill } from "../crm/promiseUi";
 
 export const QUEUES = [
@@ -119,7 +119,8 @@ function MenungguTable({ rows, ctx }) {
           <tr key={r.id} data-testid={`credit-desk-row-${r.id}`}>
             <td><Pill meta={KIND[r.kind]} testId={`credit-desk-kind-${r.id}`} /></td>
             <td className="min-w-[130px]"><CustomerCell row={r} ctx={ctx} /></td>
-            <td className="text-right">{r.amount > 0 ? <Money v={r.amount} strong /> : <span className="text-kn-text-2">—</span>}</td>
+            {/* tinjauan G3 (susulan 2) — nilai izin kredit tersamar → "Rp ••••", bukan "—" */}
+            <td className="text-right">{isMasked(r.amount) || r.amount > 0 ? <Money v={r.amount} strong /> : <span className="text-kn-text-2">—</span>}</td>
             <td className="min-w-[110px]"><p>{r.requested_by || "—"}</p>
               <p className="text-fs-12 text-kn-text-2">{r.age_days ? `${r.age_days} hari` : "hari ini"}</p></td>
             <td className="min-w-[110px]"><p className="line-clamp-2 break-words">{r.summary}</p></td>
