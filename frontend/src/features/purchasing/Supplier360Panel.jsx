@@ -71,6 +71,9 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   const canAudit = can(perms, "audit", "view");
   const canPayBill = can(perms, "vendor_bill", "pay");
   const canPayCb = can(perms, "contra_bon", "pay");
+  // G4-C (M25) — bayar tagihan/kontrabon Hutang Biaya = izin `expense_bill.pay` (sama dengan pintu server per jenis).
+  const canPayBiaya = can(perms, "expense_bill", "pay");
+  const hutangBiaya = (row) => row?.bill_type === "expense" || row?.ap_ledger === "biaya";
   const allPt = !selectedEntity || selectedEntity === "all";
 
   useEffect(() => { load(); }, [supplierId]); // eslint-disable-line
@@ -114,11 +117,13 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
     });
   }
 
-  const payNote = (canPayBill || canPayCb) && allPt && (
+  const payNote = (canPayBill || canPayCb || canPayBiaya) && allPt && (
     <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="supplier-360-pay-scope-note">{TEKS_PILIH_PT}</p>
   );
   const PayBtn = ({ type, row, outstanding }) => {
-    const ok = type === "vendor_bill" ? canPayBill && row.status === "posted" : canPayCb && CB_PAYABLE.has(row.status);
+    const ok = type === "vendor_bill"
+      ? (hutangBiaya(row) ? canPayBiaya : canPayBill) && row.status === "posted"
+      : canPayCb && (!hutangBiaya(row) || canPayBiaya) && CB_PAYABLE.has(row.status);
     if (!ok || !(Number(outstanding) > 0.01)) return <span className="text-fs-12 text-kn-text-2">—</span>;
     return (
       <button type="button" className="primary-button btn-sm whitespace-nowrap" disabled={allPt}
