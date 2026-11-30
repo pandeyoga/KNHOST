@@ -33,7 +33,7 @@ sales tanpa perlu izin tambahan.
 from typing import Any, Dict, List, Optional
 
 from db import db
-from core_utils import safe_doc
+from core_utils import rupiah, safe_doc
 
 STATUS_BATAL = ("cancelled", "expired")
 
@@ -318,7 +318,9 @@ async def journey(order: Dict[str, Any]) -> Dict[str, Any]:
               (str(kwitansi[-1].get("receipt_date") or "")[:10] if kwitansi else ""), "",
               ("Pesanan dibatalkan — tidak ada tagihan" if dibatalkan
                else "Lunas" if (sisa <= 0.009 and grand > 0)
-               else f"Sisa tagihan {sisa:,.0f}".replace(",", "."))),
+               # putaran susulan tinjauan G3 — "Rp" ditulis supaya redaktor teks menyamarkannya (M36 d); dulu angka tanpa
+               # "Rp" lolos untuk peran yang harga jualnya tersamar
+               else f"Sisa tagihan {rupiah(sisa)}")),
     ]
 
     _mark_skipped(steps, tasks, selesai_task)

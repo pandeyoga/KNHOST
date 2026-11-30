@@ -120,8 +120,9 @@ _SEMUA_KELOMPOK = ("harga_jual", "harga_pokok", "harga_beli", "piutang", "hutang
                    "kas_bank")
 OTHER_ENGINES: List[Dict[str, Any]] = [
     {"nama": "Rekening koran pelanggan", "berkas": "backend/services/customer_statement_service.py", "mesin": "desainer-bawaan",
-     "catatan": "Memakai gaya `__default__` saja; cukup didaftarkan ke registri.",
-     "nominal": ("piutang",), "penjaga": "rencana"},
+     "catatan": "Memakai gaya `__default__` saja; cukup didaftarkan ke registri. Tagihan & pembayaran per pesanan = rantai "
+     "harga jual (M36 d): tersamar per pembaca (`statement_html(viewer=…)`).",
+     "nominal": ("harga_jual", "piutang"), "penjaga": "tersamar"},
     {"nama": "Jejak dokumen", "berkas": "backend/services/trace_print_service.py", "mesin": "desainer-bawaan",
      "catatan": "Memakai `__default__`; cukup didaftarkan. Nominal per simpul menurut jenis dokumennya "
      "(`doc_refs_service.redact_node` → `nominal_registry.JEJAK`/`CETAK`).",

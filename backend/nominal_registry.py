@@ -279,7 +279,20 @@ KUNCI_PENJUALAN = frozenset({
     # Tinjauan akhir G3 (I-3) — turunan harga dalam satu rantai (M36 d): selisih harga khusus per satuan, harga per
     # satuan negosiasi Pesanan Khusus (sekarang & sebelumnya), kelebihan uang pembatalan SO yang pindah ke titipan.
     "savings_per_unit", "price_per_unit", "previous_price_per_unit", "excess",
+    # Putaran susulan (M36 d) — piutang buku besar PER PESANAN di alur pesanan (`/sales-orders/{id}/journey`).
+    "ar_ledger",
 })
+#: Putaran susulan (M36 d, keputusan pemilik) — sisa tagihan & nominal kwitansi PER PESANAN ikut tersamar bila harga jual
+#: tersamar ("angka dalam satu rantai disamarkan bersama"): rekening koran, naskah pengingat, jadwal tagihan, daftar &
+#: pengingat tagih, nota kredit, baris per pesanan Meja Kredit. Angka per PELANGGAN (`credit.*`, eksposur, saldo, total
+#: Meja Kredit) TIDAK — tetap kelompok `piutang` (pertanyaan pemilik terbuka).
+KUNCI_PIUTANG_PESANAN = frozenset({"debit", "credit", "balance", "opening_balance", "closing_balance", "outstanding",
+                                   "total_outstanding", "amount", "paid_amount", "exposure", "total", "promise_amount",
+                                   "gross_amount", "net_amount", "dpp_amount", "ppn_amount", "sisa", "tagihan"})
+#: Kelompok rantai pesanan × piutang (sama dengan `CETAK["credit_note"]`, `CETAK["payment_plan"]`).
+PIUTANG_PESANAN = ("harga_jual", "piutang")
+#: Meja Kredit (`/credit-desk`): baris jenis ini bernilai PER PESANAN (nilai pesanan ditahan/ditolak, izin kredit pesanan).
+MEJA_KREDIT_BARIS_PESANAN = frozenset({"pesanan_ditahan", "pesanan_ditolak", "izin_kredit"})
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
                        "nilai_total", "harga_bahan", "unit_cost"})
@@ -328,6 +341,14 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "setor_pajak": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_SETOR_PAJAK, "pola": True, "teks": True},
     "catat_mutasi": {"kelompok": ("kas_bank",), "kunci": KUNCI_CATAT_MUTASI, "pola": True, "teks": True},
+    # Putaran susulan (M36 d) — `sub` = hanya subpohon kunci ini (di mana pun); `baris_kind` = objek ber-`kind` ini.
+    "piutang_pesanan": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PENJUALAN | KUNCI_PIUTANG_PESANAN, "pola": True,
+                        "teks": True},
+    "meja_kredit": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PENJUALAN | KUNCI_PIUTANG_PESANAN, "pola": True,
+                    "teks": True, "sub": ("lines",), "baris_kind": MEJA_KREDIT_BARIS_PESANAN},
+    "kalimat_piutang_pesanan": {"kelompok": PIUTANG_PESANAN, "kunci": frozenset(), "pola": False, "teks": True},
+    "capaian_piutang": {"kelompok": PIUTANG_PESANAN, "kunci": frozenset({"sisa_piutang", "lewat_tempo"}),
+                        "pola": False, "teks": False},
     "aset_tetap": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_ASET_TETAP, "pola": True, "teks": True},
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
@@ -346,6 +367,12 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/md/desk$", "meja:md"),
     (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
+    # Putaran susulan (M36 d) — angka PER PESANAN di rantai piutang (per pelanggan tetap `piutang`, lihat atas).
+    (r"^/api/customers/[^/]+/(statement|reminder-text|billing-schedule)$", "piutang_pesanan"),
+    (r"^/api/collection-(worklist|reminders)$", "piutang_pesanan"),              # baris = satu pesanan
+    (r"^/api/credit-desk$", "meja_kredit"),                                      # `lines[]` + baris per pesanan
+    (r"^/api/customers/[^/]+/credit-status$", "kalimat_piutang_pesanan"),        # "… senilai Rp …"
+    (r"^/api/incentive/achievement$", "capaian_piutang"),                        # `sisa_piutang`, `lewat_tempo`
     # Tinjauan akhir G3 (I-2) — layar harga jual yang dulu terlewat. Retur jual: daftar, rincian, dan panel uangnya
     # (nota kredit, kompensasi, rugi turun grade, penyelesaian per roll); jalur pembuatan retur (qty terkirim
     # `remaining`, pemilih SO, hitungan status, kamus) sengaja TIDAK terdaftar supaya pekerjaan non-harga tetap jalan.
@@ -401,7 +428,8 @@ PAPAN_SETUJU_TUNDA = frozenset({"interco", "interco_return", "transfer", "makloo
 CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
     "sales_order": ("harga_jual",), "quotation": ("harga_jual",), "invoice": ("harga_jual",),
     "tax_invoice": ("harga_jual",), "special_order": ("harga_jual",), "sales_return": ("harga_jual",),
-    "ar_receipt": ("piutang",), "purchase_order": ("harga_beli",), "vendor_bill": ("hutang",),
+    "ar_receipt": PIUTANG_PESANAN,   # putaran susulan (M36 d) — nominal kwitansi per pesanan = rantai harga jual
+    "purchase_order": ("harga_beli",), "vendor_bill": ("hutang",),
     "contra_bon": ("hutang",), "purchase_return": ("harga_beli",), "interco_return": ("harga_pokok",),
     "makloon_spk": ("harga_beli",), "makloon_sj": None, "transfer": None, "cycle_count": None,
     "picking_list": None, "delivery_note": None, "shipment": None, "delivery_manifest": None, "put_away": None,
@@ -464,7 +492,8 @@ EKSPOR: Dict[str, Dict[str, Any]] = {
     "landed_cost_vouchers": _e("harga_beli"), "supplier_contracts": _e("harga_beli"), "supplier_items": _e("harga_beli"),
     "makloons": _e("harga_beli"), "makloon_orders": _e("harga_beli"), "repair_orders": _e("harga_beli"),
     "vendor_bills": _e("hutang"), "contra_bons": _e("hutang"),
-    "ar_receipts": _e("piutang"), "cash_allocations": _e("piutang"), "credit_overrides": _e("piutang"),
+    "ar_receipts": _e("harga_jual", "piutang"),   # M36 d — nominal kwitansi per pesanan (sama dengan CETAK)
+    "cash_allocations": _e("piutang"), "credit_overrides": _e("piutang"),
     "store_credit_ledger": _e("piutang"),
     "cash_transactions": _e("kas_bank"), "fund_transfers": _e("kas_bank"), "cash_out_requests": _e("kas_bank"),
     "cash_counts": _e("kas_bank"), "bank_accounts": _e("kas_bank"),

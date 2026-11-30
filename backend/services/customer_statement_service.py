@@ -306,10 +306,18 @@ def statement_document(st: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-async def statement_html(st: Dict[str, Any]) -> str:
-    """HTML rekening koran berkop PT (gaya dokumen bawaan PT, `pdf_service.get_template_cfg("__default__", PT)`)."""
-    from services import pdf_service
+async def statement_html(st: Dict[str, Any], viewer: Optional[Dict[str, Any]] = None) -> str:
+    """HTML rekening koran berkop PT (gaya dokumen bawaan PT, `pdf_service.get_template_cfg("__default__", PT)`).
+
+    Putaran susulan tinjauan G3 (M36 d) — `viewer` = pengguna pencetak: tagihan & pembayaran di rekening koran adalah
+    angka PER PESANAN (rantai harga jual), jadi "Rp …" disamarkan "Rp ••••" bila kelompok `nominal_registry.
+    PIUTANG_PESANAN` tersembunyi baginya. `viewer=None` = sistem (tanpa penyamaran)."""
+    import nominal_registry as nreg
+    from services import nominal, pdf_service
     from services.pdf_engine import render_html
     eid = (st.get("entity") or {}).get("id") or ""
     cfg = await pdf_service.get_template_cfg(pdf_service.DEFAULT_CODE, eid)
-    return render_html(cfg, await pdf_service.get_branding(eid), statement_document(st))
+    html = render_html(cfg, await pdf_service.get_branding(eid), statement_document(st))
+    if viewer is None:
+        return html
+    return nominal.samarkan_html_kelompok(html, nreg.PIUTANG_PESANAN, await nominal.tersembunyi_untuk(viewer))[0]

@@ -111,6 +111,23 @@ def kena(kelompok: Any, hidden: FrozenSet[str]) -> FrozenSet[str]:
     return frozenset(kelompok or ()) & frozenset(hidden or ())
 
 
+#: Kunci akar amplop daftar berhalaman yang berupa jumlah/halaman (bukan uang).
+_AMPLOP = frozenset({"total", "page", "page_size", "pages", "has_more", "total_pages"})
+
+
+def _walk_sub(o: Any, aturan: Dict[str, Any]) -> Any:
+    """Putaran susulan — samarkan hanya subpohon kunci `sub` (di kedalaman mana pun) dan objek ber-`kind` di
+    `baris_kind`; sisanya utuh (angka per pelanggan di Meja Kredit tetap kelompok piutang)."""
+    sub, kinds = frozenset(aturan.get("sub") or ()), frozenset(aturan.get("baris_kind") or ())
+    if isinstance(o, dict):
+        if kinds and o.get("kind") in kinds:
+            return _walk(o, aturan, False)
+        return {k: (_walk(v, aturan, False) if k in sub else _walk_sub(v, aturan)) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_walk_sub(v, aturan) for v in o]
+    return o
+
+
 def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
     """Samarkan `obj` (respons/dokumen) menurut aturan jenis `jenis` bila salah satu kelompoknya tersembunyi.
     Tanpa kelompok tersembunyi yang mengenai → `obj` apa adanya (objek yang sama). Objek akar dict diberi `FLAG`."""
@@ -121,9 +138,15 @@ def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
     if not hit:
         return obj
     di = aturan.get("di")
-    if isinstance(obj, dict) and "items" in obj and ("page" in obj or "page_size" in obj):
-        di = ("items",)   # amplop daftar berhalaman (`pagination.envelope`): `total` = jumlah baris, bukan uang
-    if di and isinstance(obj, dict):
+    if aturan.get("sub") or aturan.get("baris_kind"):
+        out = _walk_sub(obj, aturan)   # putaran susulan — hanya subpohon/baris terdaftar (Meja Kredit)
+    elif isinstance(obj, dict) and "items" in obj and ("page" in obj or "page_size" in obj):
+        # amplop daftar berhalaman (`pagination.envelope`): `total`/`page` = jumlah baris & halaman, bukan uang. Putaran
+        # susulan — kunci akar lain (ringkasan `totals`, `total_amount`) ikut disamarkan (dulu hanya `items`).
+        di = set(di or ()) | {"items"} if di else None
+        out = {k: (v if k in _AMPLOP else _walk(v, aturan, False)) if di is None
+               else (_walk(v, aturan, False) if k in di else v) for k, v in obj.items()}
+    elif di and isinstance(obj, dict):
         out = {k: (_walk(v, aturan, False) if k in di else v) for k, v in obj.items()}
     else:
         out = _walk(obj, aturan, False)
@@ -309,6 +332,14 @@ def perlu_samar_jejak(doc_type: str, pdf_type: str, hidden: FrozenSet[str]) -> F
     if kel == _TIDAK_TERDAFTAR:
         return frozenset(hidden or ())
     return kena(kel, hidden)
+
+
+def samarkan_html_kelompok(html: Any, kelompok: Tuple[str, ...], hidden: FrozenSet[str]) -> Tuple[Any, FrozenSet[str]]:
+    """HTML cetakan mesin lain (rekening koran): "Rp …" → "Rp ••••" bila salah satu `kelompok` tersembunyi."""
+    hit = kena(kelompok, hidden)
+    if not hit or not isinstance(html, str):
+        return html, frozenset()
+    return samarkan_teks(html), hit
 
 
 def jenis_cetak_lama(document_type: str) -> str:

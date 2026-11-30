@@ -111,7 +111,7 @@ async def customer_statement_pdf(customer_id: str, request: Request, entity_id: 
     actor = await require_any_permission(request, IZIN_RK, detail=PESAN_RK)
     await require_permission(request, "document", "print", detail=PESAN_CETAK)
     st = await _rekening_koran(request, actor, customer_id, entity_id, date_from, date_to)
-    html = await css.statement_html(st)
+    html = await css.statement_html(st, viewer=actor)   # putaran susulan (M36 d) — nominal tersamar per pembaca
     if format == "html":
         return HTMLResponse(content=html)
     from services.pdf_engine import render_pdf
