@@ -16,7 +16,12 @@ Rancangan: `docs/superpowers/plans/2026-11-29-g5-c-kas-kecil-bkk.md` (Tugas 3–
 * **Bayar Finance:** kas keluar `create_cash(ref_type="reimbursement_claim", contra_account_code=<hutang reimburse PT>)`
   Dr hutang / Cr kas → `hutang.status = paid`. Kas tercatat tetapi jurnal kasnya gagal → tetap `paid` (uang sudah
   keluar), jurnal kas diulang di Posting Gagal › Transaksi Kas.
-* **Anulir** (izin `reimbursement.void`) selama hutang belum dibayar: jurnal pengakuan dibalik (`reverse_document`).
+* **Lewat slip gaji (Tugas 4, O7-5):** disetujui → SATU masukan gaji disahkan (`hr_pay_inputs.enqueue_input`, kunci
+  `reimbursement:<id>`) ke komponen gaji PT yang akunnya = hutang reimburse (`komponen_gaji`; dibuat HR — tidak ditebak:
+  tidak ada / ganda / kena pajak → 409) → `hutang.status = lewat_gaji`. Jurnal gaji mendebit hutang reimburse (komponen
+  berakun, `gl_service.payroll_journal_lines`) → beban tidak dua kali. Status masukan dibaca (`status_gaji`).
+* **Anulir** (izin `reimbursement.void`) selama hutang belum dibayar: masukan gaji dibatalkan lebih dulu (ditolak bila
+  sudah dipakai penggajian yang diajukan), lalu jurnal pengakuan dibalik (`reverse_document`).
 * **PERIKSA tanpa tulisan** sebelum setiap efek: periode tanggal jurnal (tanggal pengeluaran terakhir), akun kategori
   aktif/beban/bukan akun kontrol (H4, P9, P10), akun hutang reimburse aktif, anggaran akun & kategori.
 * **Cakupan baca:** pemegang `reimbursement.approve` / `pay` / `void` melihat semua klaim PT; selain itu hanya klaim yang
@@ -275,6 +280,9 @@ async def rincian(doc_id: str) -> Dict[str, Any]:
     out["journal_entry_id"] = (je or {}).get("id", "")
     out["journal_entry_number"] = (je or {}).get("number", "")
     h = doc.get("hutang") or {}
+    gaji = await status_gaji(doc)
+    if gaji:
+        out["gaji"] = gaji
     if h.get("cash_id"):
         kas = await db.cash_transactions.find_one({"id": h["cash_id"]}, {"_id": 0}) or {}
         out["kas"] = {"id": kas.get("id", ""), "number": kas.get("number", ""), "status": kas.get("status", ""),
@@ -433,6 +441,7 @@ async def ajukan(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     if doc.get("cara_bayar") not in await cara_bayar_boleh(eid):
         raise _galat(409, PESAN_CARA_TUTUP.format(cara=CARA_LABEL.get(doc.get("cara_bayar"), "").lower(),
                                                   pt=await _nama_pt(eid)))
+    await _periksa_jalur_gaji(doc)
     potret = await dual_control.potret_keputusan(AKSI, eid, _f(doc.get("total")))
     res = await db[COLL].find_one_and_update(
         {"id": doc_id, "status": DRAF, "saga_lock": {"$exists": False}},
@@ -495,10 +504,65 @@ async def _periksa_setujui(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[s
     return {"lines": lines, "budget_check": budget_check}
 
 
+PESAN_KOMPONEN_TIDAK_ADA = (
+    "Komponen gaji untuk reimbursement belum ada di {pt}. Minta HR membuat komponen pendapatan bercara Masukan, tidak "
+    "kena pajak, berakun Hutang reimburse karyawan {kode} di SDM › Penggajian › Komponen & Masukan, atau pilih dibayar "
+    "Finance.")
+PESAN_KOMPONEN_GANDA = ("Ada lebih dari satu komponen gaji berakun Hutang reimburse karyawan {kode} di {pt} ({kode_komp}). "
+                        "Nonaktifkan yang tidak dipakai supaya reimbursement masuk ke satu komponen.")
+PESAN_KOMPONEN_PAJAK = ("Komponen gaji {kode_komp} berakun Hutang reimburse tetapi bertanda kena pajak atau dasar BPJS. "
+                        "Reimbursement bukan penghasilan: minta HR mematikan tanda itu dulu.")
+PESAN_KARYAWAN_HR = ("{nama} belum tercatat sebagai karyawan HR di {pt}, jadi reimbursement-nya tidak bisa lewat slip "
+                     "gaji. Pilih dibayar Finance.")
+PESAN_NOMINAL_BULAT = "Reimbursement lewat slip gaji harus bernominal rupiah bulat (tanpa sen)."
+PESAN_PERIODE = "Pilih periode slip gaji yang memuat reimbursement ini."
+
+
+async def komponen_gaji(entity_id: str) -> Dict[str, Any]:
+    """O7-5 — komponen gaji PT yang menerima reimbursement lewat slip: komponen PENDAPATAN bercara `masukan` yang akunnya
+    = akun hutang reimburse PT (jurnal gaji mendebit hutang itu → beban tidak tercatat dua kali; `gl_service.
+    payroll_journal_lines`). Tidak ditebak/dibuat otomatis: tidak ada / lebih dari satu / kena pajak → 409 berpesan."""
+    from services import hr_pay_components as comps
+    hutang = await akun_hutang(entity_id)
+    cocok = [c for c in await comps.list_components(entity_id, active_only=True)
+             if c.get("kind") == "pendapatan" and c.get("calc") == "masukan" and c.get("bucket") != "commission"
+             and (c.get("account_code") or "").strip() == hutang]
+    pt = await _nama_pt(entity_id)
+    if not cocok:
+        raise _galat(409, PESAN_KOMPONEN_TIDAK_ADA.format(pt=pt, kode=hutang))
+    if len(cocok) > 1:
+        raise _galat(409, PESAN_KOMPONEN_GANDA.format(pt=pt, kode=hutang,
+                                                      kode_komp=", ".join(c.get("code", "") for c in cocok)))
+    k = cocok[0]
+    if k.get("taxable") or k.get("in_bpjs_base"):
+        raise _galat(409, PESAN_KOMPONEN_PAJAK.format(kode_komp=k.get("code", "")))
+    return k
+
+
+async def karyawan_hr(doc: Dict[str, Any]) -> str:
+    """Id karyawan HR penerima reimbursement di PT klaim: karyawan yang dipilih, atau karyawan yang bertaut akun login
+    pengguna pembuat klaim. Tidak ada → 400 (jalur slip gaji butuh data karyawan)."""
+    eid = doc["entity_id"]
+    k = doc.get("karyawan") or {}
+    if k.get("jenis") == "karyawan" and k.get("id"):
+        return k["id"]
+    emp = await db.hr_employees.find_one({"user_id": k.get("id") or "__none__", "entity_id": eid}, {"_id": 0, "id": 1})
+    if not emp:
+        raise _galat(400, PESAN_KARYAWAN_HR.format(nama=k.get("nama") or "Pengguna ini", pt=await _nama_pt(eid)))
+    return emp["id"]
+
+
 async def _periksa_jalur_gaji(doc: Dict[str, Any]) -> None:
-    """Tugas 4 — jalur slip gaji diperiksa sebelum disetujui (komponen gaji PT berakun hutang reimburse). Tugas 3:
-    tanpa pemeriksaan tambahan."""
-    return None
+    """Tugas 4 (O7-5) — jalur slip gaji diperiksa SEBELUM diajukan dan disetujui (tanpa tulisan): komponen gaji PT
+    berakun hutang reimburse, karyawan HR, nominal rupiah bulat, periode."""
+    if doc.get("cara_bayar") != "slip_gaji":
+        return
+    await komponen_gaji(doc["entity_id"])
+    await karyawan_hr(doc)
+    if abs(_f(doc.get("total")) - int(_f(doc.get("total")))) > EPS:
+        raise _galat(400, PESAN_NOMINAL_BULAT)
+    if not doc.get("periode_gaji"):
+        raise _galat(400, PESAN_PERIODE)
 
 
 async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -508,6 +572,8 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import dual_control
     doc = await _ambil(doc_id)
     if doc.get("status") == DISETUJUI:
+        if doc.get("gl_status") == "posted":   # Tugas 4 — meneruskan kiriman ke slip gaji yang tertunda
+            await _kirim_ke_gaji(doc, actor)
         return await rincian(doc_id)
     if doc.get("status") != DIAJUKAN:
         raise _galat(409, f"Klaim {_nomor(doc)} tidak menunggu persetujuan "
@@ -558,10 +624,53 @@ async def _jurnal_dan_selesai(doc: Dict[str, Any], actor: Dict[str, Any], *, rai
     return await rincian(doc_id)
 
 
+def _kunci_masukan(doc: Dict[str, Any]) -> str:
+    return f"reimbursement:{doc['id']}"
+
+
 async def _kirim_ke_gaji(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    """Tugas 4 — klaim lewat slip gaji: masukan gaji disahkan ke komponen berakun hutang reimburse. Tugas 3: tidak
-    ada (semua klaim dibayar Finance)."""
-    return None
+    """Tugas 4 (O7-5) — klaim lewat slip gaji yang hutangnya terbuka: SATU masukan gaji DISAHKAN (`hr_pay_inputs.
+    enqueue_input`, kunci sumber per klaim → tidak ganda) ke komponen berakun hutang reimburse untuk periode yang
+    dipilih → `hutang.status = lewat_gaji`. Jurnal gaji melunasi hutangnya (Dr hutang reimburse / Cr hutang gaji).
+    Gagal (mis. karyawan pindah PT) → `hutang.gaji_error`; Setujui lagi meneruskannya."""
+    from services import hr_pay_inputs
+    h = doc.get("hutang") or {}
+    if doc.get("cara_bayar") != "slip_gaji" or h.get("status") != "open":
+        return
+    try:
+        komp = await komponen_gaji(doc["entity_id"])
+        emp_id = await karyawan_hr(doc)
+        inp = await hr_pay_inputs.enqueue_input(
+            entity_id=doc["entity_id"], employee_id=emp_id, pay_period=doc.get("periode_gaji") or "",
+            component_code=komp["code"], label=f"Reimbursement {doc.get('number', '')}",
+            amount=int(_f(doc.get("total"))), source_type="reimbursement", source_key=_kunci_masukan(doc),
+            source_ref={"type": SOURCE_TYPE, "id": doc["id"], "number": doc.get("number", "")}, actor=actor)
+    except (HTTPException, ValueError) as exc:
+        pesan = exc.detail if isinstance(exc, HTTPException) else str(exc)
+        await db[COLL].update_one({"id": doc["id"], "hutang.status": "open"},
+                                  {"$set": {"hutang.gaji_error": str(pesan)[:300], "updated_at": now_iso()}})
+        return
+    await db[COLL].update_one({"id": doc["id"], "hutang.status": "open"}, {"$set": {
+        "hutang.status": "lewat_gaji", "hutang.pay_input_id": inp.get("id", ""), "hutang.komponen_gaji": komp["code"],
+        "hutang.periode_gaji": doc.get("periode_gaji") or "", "hutang.gaji_error": "", "updated_at": now_iso()},
+        "$push": {"jejak": _jejak("ke_slip_gaji", actor, f"masukan gaji {doc.get('periode_gaji') or ''}".strip())}})
+
+
+async def status_gaji(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Keadaan masukan gaji klaim jalur slip (dibaca, bukan disimpan): menunggu proses gaji / terpakai di penggajian /
+    dibatalkan."""
+    from services import hr_pay_inputs
+    pid = (doc.get("hutang") or {}).get("pay_input_id") or ""
+    if not pid:
+        return None
+    inp = await hr_pay_inputs.get_input(pid) or {}
+    run = {}
+    if inp.get("used_run_id"):
+        run = await db.hr_payroll_runs.find_one({"id": inp["used_run_id"]}, {"_id": 0, "number": 1, "status": 1}) or {}
+    return {"input_id": pid, "status": inp.get("status", ""),
+            "status_label": hr_pay_inputs.STATUS_LABEL.get(inp.get("status", ""), inp.get("status", "")),
+            "periode": inp.get("pay_period", ""), "run_number": run.get("number", ""),
+            "run_status": run.get("status", "")}
 
 
 async def repost(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -669,8 +778,15 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
 
 # ── Anulir (disetujui, belum dibayar) ────────────────────────────────────────────────────────────────────────────────
 async def _boleh_anulir_gaji(doc: Dict[str, Any]) -> None:
-    """Tugas 4 — klaim lewat slip gaji hanya bisa dianulir selama masukan gajinya belum terpakai. Tugas 3: tidak ada."""
-    return None
+    """Tugas 4 — klaim lewat slip gaji hanya bisa dianulir selama masukan gajinya belum dipakai penggajian yang sudah
+    diajukan/disahkan/diposting (proses gaji yang masih draf: masukan dibatalkan, prosesnya ditandai hitung ulang)."""
+    g = await status_gaji(doc)
+    if not g or g["status"] in ("pending", "approved", "cancelled"):
+        return
+    if g["status"] == "used" and g["run_status"] == "draft":
+        return
+    raise _galat(409, f"Reimbursement {_nomor(doc)} sudah masuk penggajian {g['run_number'] or g['periode']}, jadi "
+                      "tidak bisa dianulir lagi.")
 
 
 async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -695,6 +811,9 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
         await gl.preflight_posting(doc["entity_id"], tgl or now_iso())
     except gl.ClosedPeriodError as exc:
         raise _galat(409, str(exc)) from exc
+    # Tugas 4 — masukan gaji dibatalkan LEBIH DULU (gagal → tidak ada yang berubah); jurnal pembalik gagal sesudahnya →
+    # Anulir diulang (masukan yang sudah batal dilewati).
+    await _batalkan_masukan_gaji(doc, actor, teks)
     res = await gl.post_durable(
         COLL, doc_id, lambda: gl.reverse_document(SOURCE_TYPE, doc_id, reason=teks[:200],
                                                   actor_name=(actor or {}).get("name") or "system", date=tgl),
@@ -708,17 +827,33 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
                   "dianulir_pada": now_iso(), "updated_at": now_iso()},
          "$push": {"jejak": _jejak("anulir", actor, teks[:500])}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    await _batalkan_masukan_gaji(out or doc, actor)
     return await rincian(doc_id)
 
 
-async def _batalkan_masukan_gaji(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    """Tugas 4 — masukan gaji klaim yang dianulir dibatalkan. Tugas 3: tidak ada."""
-    return None
+async def _batalkan_masukan_gaji(doc: Dict[str, Any], actor: Dict[str, Any], alasan: str) -> None:
+    """Tugas 4 — masukan gaji klaim yang dianulir dibatalkan (`hr_pay_inputs.cancel_input`); sudah batal → dilewati;
+    dipakai penggajian yang sudah diajukan → 409."""
+    from services import hr_pay_inputs
+    g = await status_gaji(doc)
+    if not g or g["status"] == "cancelled":
+        return
+    try:
+        await hr_pay_inputs.cancel_input(_kunci_masukan(doc), actor=actor or {},
+                                         reason=f"Reimbursement {doc.get('number', '')} dianulir: {alasan}"[:300])
+    except hr_pay_inputs.InputConflict as exc:
+        raise _galat(409, str(exc)) from exc
 
 
 # ── Laporan hutang reimburse (dipakai `cash_advance_service.reimburse_payables`) ───────────────────────────────────
 async def hutang_terbuka(query_scope: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Klaim jalur Finance yang hutangnya terbuka (untuk laporan Hutang Reimburse 2-1650 per karyawan)."""
-    q = {**(query_scope or {}), "status": DISETUJUI, "hutang.status": "open", "cara_bayar": "finance"}
-    return await db[COLL].find(q, {"_id": 0}).to_list(None)
+    """Klaim yang hutang reimburse-nya (2-1650) masih terbuka: jalur Finance belum dibayar, dan jalur slip gaji yang
+    masukan gajinya belum masuk penggajian yang diposting/dibayar (jurnal gaji yang melunasi hutangnya belum terbit)."""
+    q = {**(query_scope or {}), "status": DISETUJUI, "hutang.status": {"$in": ["open", "lewat_gaji"]}}
+    out = []
+    for d in await db[COLL].find(q, {"_id": 0}).to_list(None):
+        if (d.get("hutang") or {}).get("status") == "lewat_gaji":
+            g = await status_gaji(d) or {}
+            if g.get("status") == "used" and g.get("run_status") in ("posting", "posted", "paying", "paid"):
+                continue
+        out.append(d)
+    return out

@@ -52,7 +52,8 @@ export function teksNilai(c) {
   return "";
 }
 export const RUN_TYPE_LABEL = { regular: "Reguler", thr: "THR", susulan: "Susulan" };
-export const SOURCE_LABEL = { incentive_sheet: "Lembar insentif", overtime: "Lembur", cash_advance: "Kasbon", rapel: "Rapel", manual: "Isian manual" };
+export const SOURCE_LABEL = { incentive_sheet: "Lembar insentif", overtime: "Lembur", cash_advance: "Kasbon", rapel: "Rapel", manual: "Isian manual",
+  reimbursement: "Reimbursement" };   // G5-C (KK-1, O7-5) — klaim reimbursement karyawan lewat slip gaji
 /** Status masukan: ikon + teks + warna (bukan warna saja). */
 export const INPUT_STATUS = {
   pending: { label: "Menunggu disahkan", cls: "status-pending", Icon: Clock },

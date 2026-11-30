@@ -1671,7 +1671,8 @@ async def reimburse_payables(ctx: EntityContext, entity_id: Optional[str] = None
             e["aging"][bucket] = _r(e["aging"][bucket] + amt)
             rows.append({"id": d["id"], "number": d.get("number"), "employee": emp, "cash_advance_number": "",
                          "entity_id": d.get("entity_id"), "divisi": "", "approved_at": d.get("disetujui_pada", ""),
-                         "amount": amt, "days": days, "bucket": bucket, "sumber": "klaim"})
+                         "amount": amt, "days": days, "bucket": bucket,
+                         "sumber": "klaim_gaji" if d.get("cara_bayar") == "slip_gaji" else "klaim"})
     aging = dict(blank)
     for r in rows:
         aging[r["bucket"]] = _r(aging[r["bucket"]] + r["amount"])
