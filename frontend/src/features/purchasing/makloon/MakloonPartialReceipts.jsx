@@ -76,7 +76,7 @@ function TutupLangkah({ mkoId, step, onChanged }) {
     <div className="mt-1.5" data-testid={`mko-step-tutup-konfirmasi-${step.seq}`}>
       <p className="text-kn-text-2">
         Tutup langkah {step.seq} tanpa hasil tambahan? Selisih hasil dinilai sekarang; sisa bahan di mitra dan jasa yang
-        ditagih di akhir dimasukkan ke nilai kain kiriman.
+        ditagih di akhir dimasukkan ke nilai kain kiriman; bagian untuk kain yang sudah terjual masuk HPP.
       </p>
       <div className="mt-1 flex gap-2">
         <button type="button" className="primary-button btn-sm" disabled={busy} data-testid={`mko-step-tutup-ya-${step.seq}`} onClick={submit}>
