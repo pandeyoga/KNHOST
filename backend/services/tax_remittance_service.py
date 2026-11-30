@@ -592,6 +592,7 @@ async def batal(sid: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
             "updated_at": now_iso()}})
         if not res.matched_count:
             raise _tolak_status(await ambil(sid), "dibatalkan")
+        await _lepas_tanda_mutasi(sid)
         return safe_doc(await ambil(sid))
     if st == "memposting":
         raise SetorPajakConflict(f"Setor pajak {_nomor(doc)} masih Sedang diposting (jurnalnya gagal). Selesaikan dulu "
@@ -634,7 +635,15 @@ async def batal(sid: str, actor: Dict[str, Any], reason: str) -> Dict[str, Any]:
     await db[COLL].update_one({"id": sid, "status": "membatalkan"}, {"$set": {
         "status": "batal", **jejak, "voided_at": now_iso(), "void_journal_id": rev.get("id", ""),
         "void_journal_number": rev.get("number", ""), "updated_at": now_iso()}})
+    await _lepas_tanda_mutasi(sid)
     return safe_doc(await ambil(sid))
+
+
+async def _lepas_tanda_mutasi(sid: str) -> None:
+    """G3-E1 putaran 2 (N-1) — setoran dari "Catat dari mutasi" yang dibatalkan: penanda baris mutasi asalnya (yang
+    belum cocok) dilepas supaya baris tidak terkunci."""
+    from services import bank_line_booking_service as cdm
+    await cdm.lepas_tanda_dokumen(REF_TYPE, sid)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════

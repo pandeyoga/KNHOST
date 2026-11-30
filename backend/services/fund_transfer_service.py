@@ -336,17 +336,26 @@ async def daftar(entity_ids: List[str], *, status: str = "", q: str = "", page: 
 
 # ── Buat ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def buat(payload: Any, actor: Dict[str, Any], *, jenis: str = "",
-               isi_ulang: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+               isi_ulang: Optional[Dict[str, Any]] = None, doc_id: str = "",
+               dari_mutasi: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`POST /api/fund-transfers`. PT = `entity_id` isian (router sudah memastikan PT dalam penugasan). Kontrol dua
     orang → `menunggu_persetujuan` tanpa kas; selain itu kas langsung terbit (`dalam_perjalanan` / `selesai`).
 
     Kas & Bank 3 — `jenis` (`JENIS_ISI_ULANG`) + `isi_ulang` (potret posisi dana tetap) hanya dari pemanggil layanan
-    (`petty_float_service.isi_ulang`), tidak pernah dari isian rute; isi ulang wajib sekali jalan."""
+    (`petty_float_service.isi_ulang`), tidak pernah dari isian rute; isi ulang wajib sekali jalan.
+
+    G3-E1 (RB-1) — `doc_id` + `dari_mutasi` hanya dari "Catat dari mutasi" (`bank_line_booking_service`): id tetap dari
+    id baris mutasi (kirim ulang / dua klik → dokumen yang SAMA, tidak pernah dua), penanda baris asal disimpan di
+    dokumen supaya baris tertaut otomatis saat Pindah Dana yang menunggu disetujui (`_terbit`)."""
     from services import dual_control
     from services.cash_entity_service import assert_owned
     from core_utils import next_doc_number
     if jenis and jenis not in JENIS_LABEL:
         raise ValueError(f"Jenis Pindah Dana tidak dikenal: {jenis}")
+    if doc_id:
+        lama = await db[COLL].find_one({"id": doc_id}, {"_id": 0})
+        if lama:
+            return _bentuk(lama)
     p = _isi(payload)
     eid = assert_owned((p.get("entity_id") or "").strip(), what="Pindah Dana")
     # ── PERIKSA ──
@@ -364,7 +373,7 @@ async def buat(payload: Any, actor: Dict[str, Any], *, jenis: str = "",
         raise _galat(400, PESAN_ISI_ULANG_SEKALI)
     now = now_iso()
     doc: Dict[str, Any] = {
-        "id": new_id("pdn"), "number": "", "entity_id": eid, "status": MENUNGGU,
+        "id": doc_id or new_id("pdn"), "number": "", "entity_id": eid, "status": MENUNGGU,
         "rekening_asal_id": asal["id"], "rekening_asal_nama": asal.get("name") or "",
         "rekening_tujuan_id": tujuan["id"], "rekening_tujuan_nama": tujuan.get("name") or "",
         "nominal": nominal, "biaya": biaya, "tanggal_kirim": kirim, "tanggal_terima": terima,
@@ -376,6 +385,8 @@ async def buat(payload: Any, actor: Dict[str, Any], *, jenis: str = "",
     }
     if jenis:
         doc.update({"jenis": jenis, "isi_ulang": dict(isi_ulang or {})})
+    if dari_mutasi:
+        doc["dari_mutasi"] = dict(dari_mutasi)
     await _periksa_jurnal(eid, _rencana(doc, "terbit", await _akun_lawan(eid)))
     doc["butuh_persetujuan"] = await dual_control.butuh_orang_kedua("pindah_dana", eid, nominal)
     # ── NIAT ──
@@ -383,7 +394,12 @@ async def buat(payload: Any, actor: Dict[str, Any], *, jenis: str = "",
     catatan_buat = "; ".join(c for c in (JENIS_LABEL.get(jenis, "").lower(),
                                           "menunggu persetujuan orang kedua" if doc["butuh_persetujuan"] else "") if c)
     doc["jejak"] = [_jejak("buat", actor, catatan_buat)]
-    await db[COLL].insert_one(dict(doc))
+    try:
+        await db[COLL].insert_one(dict(doc))
+    except Exception as exc:  # noqa: BLE001 — G3-E1: dua klik ber-id tetap, yang kalah membaca dokumen pemenang
+        if not doc_id or ("E11000" not in str(exc) and "duplicate key" not in str(exc).lower()):
+            raise
+        return _bentuk(await _ambil(doc_id))
     if doc["butuh_persetujuan"]:
         return _bentuk(doc)
     return await _terbit(doc["id"], actor, disetujui=False)
@@ -397,9 +413,24 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     doc = await _ambil(doc_id)
     if doc.get("status") != MENUNGGU:
         raise _galat(409, _pesan_status(doc, "setujui"))
+    await _periksa_baris_asal(doc)
     await dual_control.tolak_bila_pelaku_sama("pindah_dana", doc, actor, doc.get("entity_id") or "",
                                               nominal=_f(doc.get("nominal")), pengaju=_pengaju(doc))
     return await _terbit(doc_id, actor, disetujui=True)
+
+
+async def _periksa_baris_asal(doc: Dict[str, Any]) -> None:
+    """G3-E1 perbaikan putaran 1 (I-2) — Pindah Dana dari mutasi: baris asalnya masih belum cocok dan masih menandai
+    dokumen ini. Baris sudah dicocokkan ke kas lain / diabaikan → menyetujui = dua gerak kas untuk satu mutasi → 409."""
+    dm = doc.get("dari_mutasi") or {}
+    if not dm.get("line_id"):
+        return
+    ln = await db.bank_statement_lines.find_one({"id": dm["line_id"]}, {"_id": 0}) or {}
+    if ln.get("status") == "unmatched" and (ln.get("dari_mutasi") or {}).get("doc_id") == doc["id"]:
+        return
+    raise _galat(409, f"Mutasi bank asal Pindah Dana {doc.get('number') or doc['id']} sudah dicocokkan ke transaksi "
+                      "lain atau tidak lagi menunggu dokumen ini. Batalkan Pindah Dana ini supaya tidak ada dua gerak "
+                      "kas untuk satu mutasi.")
 
 
 async def _terbit(doc_id: str, actor: Dict[str, Any], *, disetujui: bool) -> Dict[str, Any]:
@@ -460,6 +491,9 @@ async def _terbit(doc_id: str, actor: Dict[str, Any], *, disetujui: bool) -> Dic
         await db[COLL].update_one({"id": doc_id}, upd)
     finally:
         await _saga.release(COLL, doc_id, token)
+    if doc.get("dari_mutasi"):   # G3-E1 — baris mutasi asal ikut tertaut (efek samping; galat hanya dicatat)
+        from services import bank_line_booking_service as _cdm
+        await _cdm.tautkan_dokumen("fund_transfer", doc_id)
     return _bentuk(await _ambil(doc_id))
 
 
@@ -633,6 +667,9 @@ async def batal(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, An
         await db[COLL].update_one({"id": doc_id}, upd)
     finally:
         await _saga.release(COLL, doc_id, token)
+    if doc.get("dari_mutasi"):   # G3-E1 — Pindah Dana dari mutasi batal sebelum menaut barisnya: penanda baris dilepas
+        from services import bank_line_booking_service as _cdm
+        await _cdm.lepas_tanda_dokumen("fund_transfer", doc_id)
     return _bentuk(await _ambil(doc_id))
 
 

@@ -79,6 +79,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     # admin-tetap); tinjauan akhir Important 2 — Batal opname juga.
     "selisih_kas": ("services/cash_count_service.py:setujui", "services/cash_count_service.py:tolak",
                     "services/cash_count_service.py:batal"),
+    # G3-E1 (RB-1) — catat dari mutasi memutuskan "jadi pengajuan" (`butuh_orang_kedua`); Setujui menolak pengaju.
+    "catat_mutasi": ("services/bank_line_booking_service.py:catat", "services/bank_line_booking_service.py:setujui"),
 }
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
@@ -133,6 +135,7 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "kas_keluar_manual": ("cash.approve",),
     "selisih_kas": ("cash.approve",),
     "pindah_uang_muka_pemasok": ("accounting.manage",),
+    "catat_mutasi": ("bank_line.approve",),              # G3-E1
 }
 for _x in KONTROL_AKSI:
     # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
@@ -155,6 +158,7 @@ _SUB_JUDUL: Dict[str, Tuple[str, ...]] = {
     "dua-orang-piutang": ("pengurang_piutang", "lewat_batas_kredit", "ubah_profil_kredit"),   # CR-T1 + 1
     # Kas & Bank 3 — sub-judul "Dua orang: pembukuan" sudah 14 kunci (batas sub-judul biasa, KF-T4).
     "dua-orang-kas": ("selisih_kas",),
+    "dua-orang-mutasi": ("catat_mutasi",),   # G3-E1 — sub-judul sendiri ("Dua orang: opname kas" khusus opname)
 }
 _SUB_BAGIAN = {_PJ: "dua-orang-penjualan", _GD: "dua-orang-gudang", _SDM: "dua-orang-sdm", _BB: "dua-orang-buku"}
 #: KF-T4 (T1) — nama pendek untuk label Pengaturan (≤ 45 huruf); nama panjang tetap dipakai tab Kontrol dua orang.
@@ -169,6 +173,7 @@ _PENDEK: Dict[str, str] = {
     "lembar_insentif": "Lembar insentif",   # KM-T3
     "pindah_saldo_kas": "Pindah saldo kas per rekening",   # Kas & Bank 1
     "pindah_uang_muka_pemasok": "Pindah saldo uang muka pemasok",   # Kas & Bank 4
+    "catat_mutasi": "Catat beban dari mutasi",   # G3-E1
 }
 #: AG-T5 — contoh khusus (`example`) untuk kunci min_orang / batas_nominal satu aksi (spesifikasi unit).
 _CONTOH: Dict[str, Tuple[str, str]] = {
@@ -260,9 +265,23 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
                                            f"{_DC}:butuh_orang_kedua"),
         related=(kunci_min_orang("selisih_kas"),),
         bertanggal=False),   # G2-fix (izin Minor 3) — dibaca saat opname dihitung/diputus, bukan pada tanggal dokumen
+    # G3-E1 (RB-1, keputusan pemilik O5-1) — batas orang kedua untuk beban yang dicatat dari mutasi bank = batas kas
+    # keluar manual (Rp 1.000.000 per PT, bisa diubah); "di atas" = lebih dari. Bukti wajib di atas batas ini (O5-5,
+    # `bank.catat_mutasi_lampiran`).
+    "catat_mutasi": dict(
+        default=1000000, min=0, max=1000000000000, step=100000, unit="Rp",
+        label="Catat beban dari mutasi: dua orang di atas",
+        help=("Biaya bank, biaya, atau prive yang dicatat dari mutasi bank di atas nilai ini menjadi pengajuan: kas dan "
+              "jurnalnya baru tercatat sesudah disetujui orang selain pengajunya. 0 = tidak dipakai."),
+        impact="Menaikkan nilai ini memperbesar beban dari mutasi bank yang bisa dicatat satu orang tanpa persetujuan.",
+        example="Rp 1.000.000 · Rina mencatat biaya sewa Rp 3.000.000 dari mutasi → menunggu persetujuan rekan lain",
+        consumers=_TITIK["catat_mutasi"] + (f"{_DC}:butuh_orang_kedua",), bertanggal=False,
+        related=(kunci_min_orang("catat_mutasi"), "bank.catat_mutasi_lampiran")),
 }
 #: KF-T4 — kartu di "Semua pengaturan" tanpa editor: kontrol dua orang diubah di satu tempat (tab Kontrol dua orang).
 _EDIT_AT = {"view": "settings-dual-control", "label": "Persetujuan › Kontrol dua orang"}
+#: G3-E1 — aksi kontrol baru sesudah konvensi kunci G2-D: `permission`, `scopes`, `bertanggal` ditulis eksplisit.
+_KONV_EKSPLISIT = ("catat_mutasi",)
 
 for _x in KONTROL_AKSI:
     _cons = tuple(_x["titik"]) + (f"{_DC}:butuh_orang_kedua",)
@@ -274,6 +293,8 @@ for _x in KONTROL_AKSI:
       example=(_CONTOH[_x["aksi"]][0] if _x["aksi"] in _CONTOH else
                f"Rina mengajukan “{_x['label']}” lalu memutuskannya sendiri → ditolak bila 2, lolos bila 1"),
       consumers=_cons, risk="high", requires_reason=True, permission=("settings", "manage"), edit_at=_EDIT_AT,
+      # G3-E1 (INV-CFG-KONV) — kunci kontrol baru menulis `bertanggal` eksplisit (nilai sama dengan bawaan registry).
+      **({"bertanggal": False} if _x["aksi"] in _KONV_EKSPLISIT else {}),
       related=((kunci_batas(_x["aksi"]),) if _x["punya_nominal"] else ()) + (K_ADMIN_BOLEH,),
       status="not_used" if _x["aksi"] in _BELUM_DIPASANG else "active",
       not_used_reason=_BELUM_DIPASANG.get(_x["aksi"], ""))

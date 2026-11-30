@@ -114,7 +114,11 @@ describe("F10 — ReconLinesTable: aksi baris yang menerbitkan jurnal berkonfirm
     const o = mockAsk.mock.calls[0][0];
     expect(o).toMatchObject({ title: "Catat biaya bank?", confirmLabel: "Catat biaya bank", testId: "recon-charge-confirm" });
     expect(JSON.stringify(o.message.props.children)).toContain("Rp 15.000");
-    expect(onAction).toHaveBeenCalledWith("L1", "book-charge", { kind: "charge" }, expect.stringContaining("Biaya bank dibukukan"));
+    expect(onAction).toHaveBeenCalledWith("L1", "book-charge", { kind: "charge" }, expect.any(Function));
+    // G3-E1 (tinjauan putaran 1) — pesan mengikuti jawaban server: dicatat → "dibukukan"; di atas batas → "diajukan".
+    const pesan = onAction.mock.calls[0][3];
+    expect(pesan({ hasil: "dicatat" })).toContain("Biaya bank dibukukan");
+    expect(pesan({ hasil: "diajukan", pesan: "Biaya bank Rp 2.000.000 diajukan" })).toBe("Biaya bank Rp 2.000.000 diajukan");
   });
 
   test("Batal → tidak ada aksi (biaya, bunga, titipkan)", async () => {

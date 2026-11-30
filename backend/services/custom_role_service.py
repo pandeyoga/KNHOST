@@ -659,6 +659,68 @@ async def migrate_pk22_payroll_permission() -> Dict[str, Any]:
     return {"diberi": granted}
 
 
+G3E1_MIGRATION_ID = "g3e1:izin-catat-mutasi"
+#: G3-E1 — izin lama → izin baru "Catat dari mutasi" (keputusan M44: pemegang izin lama otomatis mendapatkannya).
+G3E1_TURUNAN = ((("cash", "create"), ("bank_line", "post")), (("cash", "approve"), ("bank_line", "approve")))
+
+
+async def migrate_g3e1_bank_line_permission() -> Dict[str, Any]:
+    """G3-E1 (RB-1) — sekali jalan (`g3e1:izin-catat-mutasi`): peran (kustom maupun bawaan yang matriksnya diubah Admin)
+    yang memegang izin lama (`G3E1_TURUNAN`, mis. `cash.create` — dulu satu-satunya syarat "Catat biaya bank") diberi
+    izin barunya (`bank_line.post`) bila belum punya, supaya tidak ada yang kehilangan akses saat rute beralih. Pasangan
+    bawaan (`permissions_config.G3E1_DEFAULT_PAIRS`) dicatat di `defaults_applied` supaya `sync_permission_modules` tidak
+    meneruskannya lagi (pencabutan sesudahnya bertahan). Dipanggil `bootstrap.run_bootstrap` sesudah
+    `ensure_permission_ledger`, sebelum `sync_permission_modules`."""
+    from permissions_config import G3E1_DEFAULT_PAIRS
+    record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0})
+    if not record or record.get("migrations_applied") is None or \
+            G3E1_MIGRATION_ID in (record.get("migrations_applied") or []):
+        return {"diberi": []}
+    matrix: Dict[str, Any] = record.get("matrix") or {}
+    customs = {c["id"]: c for c in await db.custom_roles.find({}, {"_id": 0}).to_list(500)}
+    granted: List[str] = []
+    for rid, perms in matrix.items():
+        if not isinstance(perms, dict):
+            continue
+        tambah = False
+        for (r_lama, a_lama), (r_baru, a_baru) in G3E1_TURUNAN:
+            cur = list(perms.get(r_baru) or [])
+            if a_lama in (perms.get(r_lama) or []) and a_baru not in cur:
+                perms[r_baru] = cur + [a_baru]
+                tambah = True
+        if tambah:
+            granted.append(rid)
+    patch: Dict[str, Any] = {}
+    applied = record.get("defaults_applied")
+    if applied is not None:   # None = instalasi sebelum L01: garis dasar dibuat dari bawaan oleh sync_permission_modules
+        for rid, mods in G3E1_DEFAULT_PAIRS.items():
+            done = applied.setdefault(rid, {})
+            for res, acts in mods.items():
+                cur = list(done.get(res) or [])
+                done[res] = cur + [a for a in acts if a not in cur]
+        patch["defaults_applied"] = applied
+    if granted:
+        patch.update({"matrix": matrix, "updated_at": now_iso()})
+    update: Dict[str, Any] = {"$addToSet": {"migrations_applied": G3E1_MIGRATION_ID}}
+    if patch:
+        update["$set"] = patch
+    await db.permission_settings.update_one({"id": "default"}, update)
+    for cid in granted:
+        c = customs.get(cid)
+        if not c:
+            continue
+        pending = {k: v for k, v in (c.get("pending_defaults") or {}).items() if k != "bank_line"}
+        await db.custom_roles.update_one({"id": cid}, {"$set": {
+            "levels": {k: v["level"] for k, v in levels_of(matrix.get(cid) or {}).items()},
+            "pending_defaults": pending, "updated_at": now_iso()}})
+    if granted:
+        from dependencies import audit
+        await audit("Sistem (migrasi G3-E1)", "role_bank_line_permission_migrated", "permission_settings", "default",
+                    {"bank_line": granted},
+                    reason="G3-E1 — catat dari mutasi bank kini izin sendiri; pemegang izin lama mendapatkannya")
+    return {"diberi": granted}
+
+
 async def _buang_pasangan_tersimpan(migration_id: str, pairs: Any, resources: Any, *, pelaku: str,
                                     alasan: str) -> Dict[str, Any]:
     """Buang pasangan izin `pairs` (dan seluruh sumber daya `resources`) dari matriks tersimpan sekali jalan

@@ -33,7 +33,8 @@ for _r in DEFAULT_PERMISSIONS:   # PR-T2 — izin pengganti gerbang nama peran (
 # G2-B (KB-0) — + `kb0:izin-penerima-komisi` (peran berkategori sales diberi `commission_earner.receive`).
 # G3-C — + `g3c:izin-nominal` (visibilitas nominal: peran yang hari ini melihat angka kelompok diberi `nominal.*`).
 # G2-fix (Z-I4) — + `g2c1:izin-lihat-kode-ambil` (peran tersimpan yang melihat kode ambil diberi `view_pickup_code`).
-JUMLAH_MIGRASI = 24
+# G3-E1 (RB-1) — + `g3e1:izin-catat-mutasi` (pemegang `cash.create` diberi `bank_line.post`, M44).
+JUMLAH_MIGRASI = 25
 # Pencabutan izin bawaan yang SENGAJA dibuat unit sesudah PR-T9.
 DICABUT_SESUDAH = {r: {"vendor_bill": {"view"}, "landed_cost": {"view"}, "input_tax": {"view"}}
                    for r in ("warehouse", "warehouse_admin")}   # PK-17 (IA-02)
@@ -211,6 +212,10 @@ for _r, _tambah in _pc.G3C_NOMINAL_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("nominal", set()).update(DEFAULT_PERMISSIONS["finance"]["nominal"])
+# G3-E1 (RB-1) — catat dari mutasi bank `bank_line.*`: Admin, Manajer, Finance (`G3E1_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.G3E1_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

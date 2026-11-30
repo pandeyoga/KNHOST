@@ -69,6 +69,10 @@
    "audit": [
     "view"
    ],
+   "bank_line": [
+    "post",
+    "approve"
+   ],
    "budget": [
     "view",
     "create",
@@ -536,7 +540,8 @@
     "pindah_dana",
     "kas_keluar_manual",
     "selisih_kas",
-    "pindah_uang_muka_pemasok"
+    "pindah_uang_muka_pemasok",
+    "catat_mutasi"
    ],
    "qc": [
     "view",
@@ -828,6 +833,10 @@
     "view",
     "create",
     "void"
+   ],
+   "bank_line": [
+    "post",
+    "approve"
    ],
    "budget": [
     "view",
@@ -1434,6 +1443,10 @@
     "view",
     "create",
     "void"
+   ],
+   "bank_line": [
+    "post",
+    "approve"
    ],
    "budget": [
     "view",

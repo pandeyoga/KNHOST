@@ -889,7 +889,24 @@ Key Fields:
                      referensi saat impor: {code, order_id, order_number, customer_id}. Mutasi lama tanpa field ini
                      dihitung di memori saat dibaca (tidak ditulis). Skor: kode menunjuk pesanan yang dialokasi kwitansi
                      di balik kas → nominal sama = minimal ambang otomatis; nominal beda = usulan saja (tidak otomatis)
-  match_type        enum    auto | manual
+  match_type        enum    auto | manual | charge | dokumen | auto_receipt …  (G3-E1: `charge` = dicatat langsung
+                     dari baris — biaya bank, bunga, biaya, pendapatan lain, prive; `dokumen` = tertaut ke kas dokumen
+                     yang dibuat dari baris — Pindah Dana, Setor pajak, setoran gaji)
+  charge            object  FASE G-8 / G3-E1 — {kind, jenis, label, cash_txn_id, cash_number, je_id, je_number,
+                     account_code, account_name, note, lampiran[], at, by, diajukan_oleh(_id), disetujui_oleh(_id),
+                     disetujui_pada}; kas `ref_type="bank_statement_line"`, `seq` per jenis
+  dari_mutasi       object  G3-E1 — {jenis, label, doc_type fund_transfer|tax_remittance|statutory_remittance, doc_id,
+                     doc_number, cash_txn_id, cash_number, status proses|menunggu_persetujuan|tertaut, generasi,
+                     pasangan_dari (baris pasangan Pindah Dana), at, by}; `{}` sesudah dilepas/dibatalkan
+  catat_generasi    int     G3-E1 — naik tiap pencatatan dokumen dibatalkan (id dokumen tetap dari baris + generasi)
+  catat_riwayat[]   object  G3-E1 — pencatatan dokumen yang dibatalkan (+ alasan, dibatalkan_oleh, dibatalkan_pada)
+  ajuan_catat       object  G3-E1 — pengajuan di atas `kontrol.catat_mutasi` (tanpa kas): {id `cdma_…`, status
+                     menunggu, jenis, label, account_code, account_name, akun_dipilih, nominal, note, lampiran[],
+                     dua_orang, diajukan_oleh(_id), diajukan_pada}; dicabut saat disetujui/ditolak/dibatalkan
+  ajuan_catat_riwayat[] object G3-E1 — pengajuan yang diputus (+ status disetujui|ditolak|dibatalkan, diputus_oleh, alasan)
+  lampiran_catat[]  object  G3-E1 — bukti transfer/nota {id `att_…`, filename, content_type, size, path, uploaded_by,
+                     uploaded_at} (`bank.catat_mutasi_lampiran`)
+  saga_lock         object  klaim atomik `book_charge`/`catat_mutasi` (atomic_claim)
   matched_at / matched_by / import_batch / created_at / updated_at
 Auto-match:  1:1 line↔txn (akun sama, arah sama, |Δamount| ≤ toleransi,
              |Δtanggal| ≤ window hari; prioritas ref cocok lalu tanggal terdekat).
@@ -902,8 +919,11 @@ Efek match:  cash_transactions.reconciled_amount += alokasi (bersyarat ≤ amoun
   match_lock / match_lock_at  string  kunci operasi cocok/lepas (basi > 10 menit boleh diambil alih)
 Endpoints:   POST /api/bank-reconciliation/import · POST /api/bank-reconciliation/auto-match ·
              GET /api/bank-reconciliation/lines · GET /api/bank-reconciliation/summary ·
-             POST /api/bank-reconciliation/lines/{id}/match|unmatch|ignore
-RBAC:        permission "cash" (admin/manager).
+             POST /api/bank-reconciliation/lines/{id}/match|unmatch|ignore ·
+             G3-E1: GET …/lines/{id}/catat-pilihan · POST …/lines/{id}/catat · …/catat/setujui|tolak|batal-ajuan|batal ·
+             POST|GET|DELETE …/lines/{id}/lampiran[/{att_id}]
+RBAC:        permission "cash" (admin/manager); G3-E1 "bank_line" post|approve (catat langsung & orang kedua),
+             jenis dokumen = izin dokumennya (`services/bank_line_booking_service.IZIN`).
 ⚠️ JANGAN BUAT: bank_statements, rekening_koran, statements, reconciliations,
    fin_bank_statements, fin_reconciliation_sessions — gunakan bank_statement_lines.
 ```

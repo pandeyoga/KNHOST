@@ -105,4 +105,9 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # sendiri (sekali per PT, menyalakan akun uang muka pemasok); pembanding = PENYIAP usulan; tanpa nominal. Kelompok B,
     # bawaan DUA orang (juga Admin — `ADMIN_TETAP_DUA_ORANG_AWAL`), pola `pindah_saldo_kas`.
     _a("pindah_uang_muka_pemasok", "Pindah saldo uang muka pemasok ke akun sendiri", "B", "2", False, _BB),
+    # G3-E1 (RB-1, keputusan pemilik O5-1, 29 Nov: "sama dengan kas keluar (Rp1.000.000 per PT, bisa diubah) + aturan
+    # O0-1") — membebankan mutasi bank KELUAR langsung dari Rekonsiliasi (biaya bank, biaya berakun pilihan, prive).
+    # Uang sudah keluar dari bank; yang disetujui pembebanannya. Pembanding = PENGAJU; bernominal = nominal mutasi.
+    # Kelompok C, bawaan SATU orang dengan batas Rp 1.000.000 (`_BATAS_KHUSUS`), pola `kas_keluar_manual`.
+    _a("catat_mutasi", "Catat beban dari mutasi bank", "C", "1", True, _BB),
 ]

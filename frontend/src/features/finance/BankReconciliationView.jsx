@@ -43,6 +43,7 @@ import ReconImportPanel from "./bank/ReconImportPanel";
 import ReconLinesTable from "./bank/ReconLinesTable";
 import ReconMatchModal from "./bank/ReconMatchModal";
 import ReconHoldingPanel from "./bank/ReconHoldingPanel";
+import CatatMutasiModal from "./bank/CatatMutasiModal";   // G3-E1 — catat dari mutasi (jenis → jurnal → tertaut)
 import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
 import useIntentKey from "../../hooks/useIntentKey";
 import useViewPreset from "../../hooks/useViewPreset";
@@ -104,6 +105,13 @@ export default function BankReconciliationView({ user = null }) {
   // F1 §5.6 — batal kwitansi dari mutasi = aturan batal kwitansi yang ada (`ar_receipt.void`) + `cash.create` (server).
   const canVoidLineReceipt = canEditCash && can(user?.permissions || {}, "ar_receipt", "void");
   const voidIntent = useIntentKey("brvoidrc");
+  // G3-E1 (RB-1) — "Catat dari mutasi": tombol bagi pemegang salah satu izin pencatat (`bank_line.post` untuk biaya,
+  // bunga, prive; `cash.create` untuk dokumen Pindah Dana/Setor pajak/setoran gaji — server memeriksa izin per jenis).
+  const permsUser = user?.permissions || {};
+  const canCatat = !user?.permissions || can(permsUser, "bank_line", "post") || can(permsUser, "cash", "create");
+  const canBookLine = !user?.permissions || can(permsUser, "bank_line", "post");
+  const canApproveLine = can(permsUser, "bank_line", "approve");
+  const [catatFor, setCatatFor] = useState(null);
   const [warn, setWarn] = useState("");   // peringatan sesudah batal (pesanan sudah dilepas ke gudang) — menempel
   const [acctId, setAcctId] = useState("");
   useViewPreset("bank-reconciliation", (p) => { if (p?.bank_account_id) setAcctId(p.bank_account_id); });   // PK-21
@@ -208,9 +216,11 @@ export default function BankReconciliationView({ user = null }) {
     try {
       const b = body || {};
       const intent = lineIntents[action] || lineIntents.other;
-      await intent.send({ id: lineId, aksi: action, ...b },
+      const r = await intent.send({ id: lineId, aksi: action, ...b },
         (k) => moneyPost(`${API}/bank-reconciliation/lines/${lineId}/${action}`, b, k));
-      notify(successMsg || "Perubahan tersimpan.");
+      // G3-E1 (tinjauan putaran 1, Minor 3) — pesan bisa bergantung jawaban server (mis. biaya bank di atas batas =
+      // "diajukan", bukan "dibukukan").
+      notify((typeof successMsg === "function" ? successMsg(r?.data || {}) : successMsg) || "Perubahan tersimpan.");
       setMatchFor(null);
       await loadData();
       return true;
@@ -442,6 +452,8 @@ export default function BankReconciliationView({ user = null }) {
                 onOpenMatch={(l) => setMatchFor(l)} onReload={loadData} onError={fail}
                 onNotify={notify} onRecordReceipt={canRecordReceipt ? (line, hit) => setReceiptFor({ line, hit }) : null}
                 onVoidReceipt={canVoidLineReceipt ? voidReceipt : null}
+                onCatat={canCatat ? (l) => setCatatFor(l) : null} canBook={canBookLine} canApprove={canApproveLine}
+                userId={user?.id || ""}
                 recordBlockReason={canWrite ? "" : writeBlockHint} perms={user?.permissions || {}} canEdit={canEditCash} />
             </>
           )}
@@ -470,6 +482,11 @@ export default function BankReconciliationView({ user = null }) {
           onDone={async (pesan) => { setReceiptFor(null); notify(pesan); await loadData(); }} />
       )}
 
+      {catatFor && (
+        <CatatMutasiModal line={catatFor} onClose={() => setCatatFor(null)} onError={() => {}}
+          onDone={async (m) => { setCatatFor(null); notify(m); await loadData(); }} />
+      )}
+
       {matchFor && (
         <ReconMatchModal line={matchFor} onClose={() => setMatchFor(null)}
           onDone={async (m) => { setMatchFor(null); notify(m); await loadData(); }}
@@ -478,10 +495,10 @@ export default function BankReconciliationView({ user = null }) {
 
       <p className="text-[11px] text-[#9A9BA3] flex items-center gap-1">
         <AlertTriangle size={11} className="shrink-0" /> Pencocokan bersifat tambah-saja: ia hanya menautkan mutasi ke
-        transaksi kas. Jurnal baru terbit hanya pada tiga jalur berlabel: dana dititipkan
-        (Dr Bank / Cr Titipan), titipan dialokasikan (Dr Titipan / Cr Piutang), dan biaya ·
-        bunga bank yang dibukukan langsung dari layar ini (Dr Beban Adm Bank / Cr Bank atau
-        sebaliknya untuk bunga).
+        transaksi kas. Jurnal baru terbit hanya pada jalur berlabel: dana dititipkan
+        (Dr Bank / Cr Titipan), titipan dialokasikan (Dr Titipan / Cr Piutang), dan Catat dari mutasi (biaya bank,
+        bunga, biaya berakun pilihan, pendapatan lain, prive, Pindah Dana, Setor pajak, setoran gaji) — dokumennya
+        terbit dan terposting, lalu mutasinya tertaut.
       </p>
     </div>
   );

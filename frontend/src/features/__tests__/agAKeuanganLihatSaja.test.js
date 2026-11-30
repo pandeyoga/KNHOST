@@ -112,10 +112,20 @@ describe("Rekonsiliasi bank", () => {
     expect(q(host, "recon-line-u1")).not.toBeNull();   // daftar tetap terbaca
     expect(AKSI.filter((id) => q(host, id))).toEqual([]);
   });
-  test("pemegang cash.create: semua tombol tetap ada", async () => {
-    const { host } = await buka({ role: "cr_uji_kas", permissions: { cash: ["view", "create"] } });
+  test("pemegang cash.create + bank_line.post: semua tombol tetap ada", async () => {
+    // G3-E1 (RB-1) — catat biaya/bunga bank dari mutasi kini izin `bank_line.post` (pemegang `cash.create` lama diberi
+    // izin itu sekali lewat migrasi `g3e1:izin-catat-mutasi`, M44).
+    const { host } = await buka({ role: "cr_uji_kas", permissions: { cash: ["view", "create"], bank_line: ["post"] } });
     expect(AKSI.filter((id) => !q(host, id))).toEqual([]);
+    expect(q(host, "recon-catat-u1")).not.toBeNull();
   });
+  test("G3-E1 — cash.create tanpa bank_line.post: pintasan biaya/bunga bank tidak tampil, Catat dari mutasi tetap",
+    async () => {
+      const { host } = await buka({ role: "cr_uji_kas2", permissions: { cash: ["view", "create"] } });
+      expect(q(host, "recon-charge-u2")).toBeNull();
+      expect(q(host, "recon-interest-u1")).toBeNull();
+      expect(q(host, "recon-catat-u2")).not.toBeNull();   // jenis dokumen (Pindah Dana dll.) = `cash.create`
+    });
 });
 
 describe("Kasus Keuangan", () => {

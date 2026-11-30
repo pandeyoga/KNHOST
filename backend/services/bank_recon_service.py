@@ -178,6 +178,48 @@ def _scope_q(entity_ids: Optional[List[str]], field: str = "entity_id") -> Dict[
     return {field: {"$in": ids}}
 
 
+#: G3-E1 perbaikan putaran 1 (I-2) — baris yang sedang dicatat dari mutasi (pengajuan orang kedua menunggu, atau
+#: dokumen Pindah Dana / Setor pajak / setoran gaji yang menunggu persetujuan atau sedang diposting) TERKUNCI dari
+#: pencocokan lain, titipan, dan abaikan — dulu bisa dicocokkan ke kas lain lalu dokumennya tetap disetujui (dua gerak
+#: kas untuk satu mutasi). Penyaring yang sama dipakai klaim `_link`, `auto_match`, `ignore_line`, `to_holding`.
+TERTAHAN_Q: Dict[str, Any] = {"ajuan_catat.status": {"$ne": "menunggu"},
+                              "dari_mutasi.status": {"$nin": ["proses", "menunggu_persetujuan"]}}
+#: `match_type` tautan milik "Catat dari mutasi" sendiri — boleh menautkan baris yang tertahan untuk dirinya.
+MATCH_CATAT = ("charge", "dokumen")
+
+
+async def alasan_tertahan(ln: Dict[str, Any], kecuali_seq: str = "") -> str:
+    """Kalimat penahan bila baris sedang dicatat dari mutasi; "" bila tidak.
+
+    Perbaikan putaran 2 — (N-1) penanda dokumen diperiksa ke dokumennya: dokumen yang sudah dibatalkan di menunya
+    sendiri tidak mengunci; penandanya dilepas di sini (pulih sendiri). (R-2) kas catat-langsung yang masih hidup untuk
+    baris yang belum cocok (jurnal gagal) juga mengunci: satu mutasi = satu gerak kas."""
+    from services import bank_line_booking_service as cdm
+    aj = (ln or {}).get("ajuan_catat") or {}
+    if aj.get("status") == "menunggu":
+        return (f"Mutasi ini punya pengajuan pencatatan {aj.get('label') or ''} yang menunggu persetujuan. Setujui, "
+                "tolak, atau batalkan pengajuannya dulu.")
+    dm = (ln or {}).get("dari_mutasi") or {}
+    if dm.get("status") in ("proses", "menunggu_persetujuan"):
+        if dm.get("doc_id") and not await cdm._dokumen_hidup(dm.get("jenis") or "", dm["doc_id"]):
+            await cdm.lepas_tanda_dokumen(dm.get("doc_type") or "", dm["doc_id"])
+        else:
+            ket = "menunggu persetujuan" if dm["status"] == "menunggu_persetujuan" else "sedang diproses"
+            return (f"Mutasi ini sedang dicatat sebagai {dm.get('label') or 'dokumen'} {dm.get('doc_number') or ''} "
+                    f"({ket}). Selesaikan atau batalkan dokumen itu dulu.")
+    if (ln or {}).get("id") and (ln.get("status") or "unmatched") == "unmatched":
+        kas = await cdm.kas_tertinggal(ln["id"])
+        if kas and not (kecuali_seq and kas.get("seq") == kecuali_seq):   # ulang titipan yang jurnalnya gagal: boleh
+            return cdm._pesan_kas_tertinggal(kas)
+    return ""
+
+
+async def tolak_bila_tertahan(ln: Dict[str, Any], kecuali_seq: str = "") -> None:
+    alasan = await alasan_tertahan(ln, kecuali_seq)
+    if alasan:
+        raise HoldingConflict(alasan)
+
+
 async def _account(bank_account_id: str, entity_ids: Optional[List[str]]) -> Dict[str, Any]:
     acc = await db.bank_accounts.find_one({"id": bank_account_id}, {"_id": 0})
     if not acc:
@@ -930,11 +972,18 @@ async def _link(line: Dict[str, Any], allocations: List[Dict[str, Any]], actor: 
     # dua pencocokan paralel atas satu baris → satu menang, yang lain konflik tanpa efek.
     kunci: Dict[str, Any] = ({"match_lock": op} if op else
                              {"$or": [{"match_lock": {"$exists": False}}, {"match_lock_at": {"$lt": _stale_before()}}]})
+    pagar: Dict[str, Any] = {}
+    if match_type not in MATCH_CATAT:   # G3-E1 (I-2) — baris yang sedang dicatat dari mutasi terkunci
+        await tolak_bila_tertahan(line)
+        # + baris yang sedang diklaim "Catat dari mutasi" (kas dibuat di bawah klaim itu) tidak ditautkan ke kas lain
+        pagar = {**TERTAHAN_Q, "saga_lock": {"$exists": False}}
     op = op or new_id("bmatch")
     got = await db.bank_statement_lines.update_one(
-        {"id": line["id"], "status": {"$nin": ["matched", "ignored"]}, **kunci},
+        {"id": line["id"], "status": {"$nin": ["matched", "ignored"]}, **kunci, **pagar},
         {"$set": {"match_lock": op, "match_lock_at": now}})
     if got.modified_count != 1:
+        if pagar:
+            await tolak_bila_tertahan(await db.bank_statement_lines.find_one({"id": line["id"]}, {"_id": 0}) or {})
         raise ValueError("Mutasi bank ini baru saja dicocokkan proses lain — muat ulang.")
     claimed: List[Dict[str, Any]] = []
     for a in allocations:
@@ -1004,6 +1053,11 @@ async def _unlink(line: Dict[str, Any], op: str = "", actor: str = "") -> None:
             logger.warning("[PK-21 _unlink] %s → %s: alokasi %s sudah dilepas sebelumnya (dilewati)",
                            line["id"], a.get("txn_id"), amt)
     lepas_f1 = {"f1.dilepas_at": now} if (claimed.get("f1") or {}).get("pernah_otomatis") else {}
+    # G3-E1 — tautan "dokumen dari mutasi" (Pindah Dana, Setor pajak, setoran gaji) dilepas: dokumennya TETAP hidup
+    # (dibatalkan lewat "Batalkan pencatatan" atau menunya); penanda di baris dikosongkan. Catat lagi dengan jenis yang
+    # sama memakai dokumen yang sama (id tetap dari baris + generasi).
+    if claimed.get("match_type") == "dokumen":
+        lepas_f1 = {**lepas_f1, "dari_mutasi": {}}
     res = await db.bank_statement_lines.update_one({"id": line["id"], "match_lock": op}, {
         "$set": {"status": "unmatched", "match_kind": "", "matched_txn_id": "", "matched_txn_ids": [],
                  "allocations": [], "match_type": "", "matched_at": "", "matched_by": "",
@@ -1121,8 +1175,9 @@ async def auto_match(bank_account_id: str, entity_ids: Optional[List[str]] = Non
         cfg["window_days"] = int(window_days)
     if amount_tol is not None:
         cfg["amount_tol"] = float(amount_tol)
+    # G3-E1 — baris yang punya pengajuan "catat dari mutasi" menunggu orang kedua tidak dicocokkan otomatis.
     lines = await db.bank_statement_lines.find(
-        {"bank_account_id": bank_account_id, "status": "unmatched", **_scope_q(entity_ids)},
+        {"bank_account_id": bank_account_id, "status": "unmatched", **TERTAHAN_Q, **_scope_q(entity_ids)},
         {"_id": 0}).to_list(20000)
     await _isi_hits(lines)   # PM-T3 — mutasi lama tanpa `pay_code_hits` dihitung di memori
     txns = await _candidate_txns(bank_account_id, entity_ids)
@@ -1161,7 +1216,11 @@ async def auto_match(bank_account_id: str, entity_ids: Optional[List[str]] = Non
             await db.bank_statement_lines.update_one({"id": ln["id"]}, {"$set": {
                 "score": top_score, "score_explain": top_explain, "suggestions": []}})
             fresh = await db.bank_statement_lines.find_one({"id": ln["id"]}, {"_id": 0})
-            await _link(fresh, [{"txn_id": top_txn["id"], "amount": amt}], actor, "auto", "1:1")
+            try:
+                await _link(fresh, [{"txn_id": top_txn["id"], "amount": amt}], actor, "auto", "1:1")
+            except (HoldingConflict, ValueError) as exc:   # G3-E1 putaran 2 — baris terkunci/berubah: dilewati
+                logger.info("[auto_match] %s dilewati: %s", ln["id"], exc)
+                continue
             used[top_txn["id"]] = used.get(top_txn["id"], 0.0) + amt
             matched += 1
         elif top_score >= cfg["suggest_min"]:
@@ -1191,6 +1250,7 @@ async def manual_match(line_id: str, txn_id: str, actor: str,
         raise ValueError("Baris sudah tertaut. Lepaskan (unmatch) dulu.")
     if ln.get("status") == "holding":
         raise ValueError("Baris berstatus titipan. Batalkan titipan dulu.")
+    await tolak_bila_tertahan(ln)   # G3-E1 (I-2)
     t = await db.cash_transactions.find_one({"id": txn_id}, {"_id": 0})
     if not t:
         raise ValueError("Transaksi kas tidak ditemukan")
@@ -1224,6 +1284,7 @@ async def match_split(line_id: str, allocations: List[Dict[str, Any]], actor: st
     ln = await _line(line_id, entity_ids)
     if ln.get("status") in ("matched", "holding"):
         raise ValueError("Baris sudah tertaut/dititipkan. Lepaskan dulu.")
+    await tolak_bila_tertahan(ln)   # G3-E1 (I-2)
     if len(allocations or []) < 2:
         raise ValueError("Split butuh minimal 2 transaksi buku")
     total = _round(sum(_round(a.get("amount")) for a in allocations))
@@ -1285,6 +1346,7 @@ async def match_group(line_ids: List[str], txn_id: str, actor: str,
         ln = await _line(lid, entity_ids)
         if ln.get("status") in ("matched", "holding"):
             raise ValueError(f"Baris {ln.get('stmt_date')} sudah tertaut/dititipkan")
+        await tolak_bila_tertahan(ln)   # G3-E1 (I-2) — sebelum satu baris pun ditautkan
         await _assert_target(ln, t, entity_ids)  # CX-06
         lines.append(ln)
     total = _round(sum(_round(l.get("amount")) for l in lines))
@@ -1323,9 +1385,12 @@ async def ignore_line(line_id: str, actor: str, entity_ids: Optional[List[str]] 
         raise ValueError("Baris sudah tertaut. Lepaskan (unmatch) dulu.")
     if ln.get("status") == "holding":
         raise ValueError("Baris berstatus titipan. Batalkan titipan dulu.")
-    await db.bank_statement_lines.update_one({"id": line_id}, {"$set": {
+    await tolak_bila_tertahan(ln)   # G3-E1 (I-2)
+    res = await db.bank_statement_lines.update_one({"id": line_id, **TERTAHAN_Q}, {"$set": {
         "status": "ignored", "ignore_note": note, "ignored_by": actor,
         "suggestions": [], "updated_at": now_iso()}})
+    if not res.matched_count:
+        await tolak_bila_tertahan(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}) or {})
     return safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
 
 
@@ -1349,7 +1414,7 @@ CHARGE_KINDS: Dict[str, Tuple[str, str, str]] = {
 }
 
 
-async def book_charge(line_id: str, kind: str, note: str, actor: str,
+async def book_charge(line_id: str, kind: str, note: str, actor: Any,
                       entity_ids: Optional[List[str]] = None,
                       active_entity: str = "") -> Dict[str, Any]:
     """Bukukan baris rekening koran yang tidak punya pasangan di buku.
@@ -1363,80 +1428,22 @@ async def book_charge(line_id: str, kind: str, note: str, actor: str,
     (`Dr Beban Adm Bank / Cr Bank` atau `Dr Bank / Cr Pendapatan Bunga`) lalu **tertaut ke
     barisnya sendiri**, jadi Σ alokasi == nominal mutasi (INV-BNK-01 tetap hijau) dan
     saldo buku ikut bergerak sebesar biaya itu.
+
+    G3-E1 (RB-1) — jalur ini kini satu dengan "Catat dari mutasi" (`bank_line_booking_service`, jenis `biaya_bank` /
+    `bunga`): pemeriksaan (periode, akun, baris jurnal) sebelum tulisan, kas ber-id tetap (`seq="charge"`, kategori
+    lama — jurnal identik), dan aturan orang kedua & lampiran yang sama (di atas batas → pengajuan, `hasil="diajukan"`).
+    `actor` = akun pelaku (dict) atau namanya saja (bentuk lama).
     """
     kind = (kind or "").strip().lower()
     if kind not in CHARGE_KINDS:
         raise ValueError("Jenis pembukuan harus 'charge' (biaya bank) atau "
                          "'interest' (bunga/jasa giro)")
-    want_dir, category, label = CHARGE_KINDS[kind]
+    from services import bank_line_booking_service as cdm
     ln = await _line(line_id, entity_ids)
-    if ln.get("status") == "matched":
-        raise ValueError("Baris sudah tertaut. Lepaskan (unmatch) dulu.")
-    if ln.get("status") == "holding":
-        raise ValueError("Baris berstatus titipan. Batalkan titipan dulu.")
-    cur_dir = _norm_dir(ln.get("direction"))
-    if cur_dir != want_dir:
-        raise ValueError(
-            f"{label} hanya untuk dana {'KELUAR' if want_dir == 'out' else 'MASUK'} — "
-            f"baris ini dana {'masuk' if cur_dir == 'in' else 'keluar'}")
-    acc = await _account(ln["bank_account_id"], entity_ids)
-    ent = ln.get("entity_id") or _stamp_entity(acc, active_entity)
-    cfg = await load_cfg(ent)
-    contra = cfg["charge_acc"] if kind == "charge" else cfg["interest_acc"]
-    amount = _round(ln.get("amount"))
-    if amount <= EPS:
-        raise ValueError("Nominal mutasi nol — tidak ada yang bisa dibukukan")
-
-    from services import gl_service as gl
-    # Akun bisa berasal dari Pusat Pengaturan; pastikan bagan akun baku ada supaya jurnal
-    # tidak jatuh ke Suspense pada database baru.
-    await gl.seed_default_coa()
-    # PK-37 (K-03) — PERIKSA periode tanggal mutasi (sakelar per PT, pesan dokumen); pemeriksa PK-15 di bawah tetap.
-    from services.book_date import periksa_periode_dokumen
-    await periksa_periode_dokumen(ent, ln.get("stmt_date") or None, jenis="transaksi bank")
-    # PK-15 (SL-04) — periode tertutup ditolak SEBELUM kas tercatat (ClosedPeriodError → 409 di router).
-    await gl.preflight_posting(ent, ln.get("stmt_date") or "")
-    from services import atomic_claim as _saga
-    lk = await _saga.claim("bank_statement_lines", line_id, "book_charge", actor=actor,
-                           precondition={"status": {"$nin": ["matched", "holding"]}})
-    token = (lk.get(_saga.LOCK) or {}).get("token", "")
-    # Kas untuk rujukan ini yang sudah ada (jurnal gagal sebelumnya) DIPAKAI ULANG — mengulang tidak melahirkan kas kedua.
-    # PK-20 — lewat pembuat kas satu pintu: rujukan (baris mutasi, arah, `seq="charge"`) memberi id tetap; kas lama
-    # (sebelum PK-20, id acak) untuk rujukan + kategori yang sama dipakai lewat `txn_id`.
-    prior = await db.cash_transactions.find_one(
-        {"ref_type": "bank_statement_line", "ref_id": ln["id"], "category": category, "status": {"$ne": "void"}},
-        {"_id": 0, "id": 1})
-    from services import cash_ledger
-    try:
-        try:
-            cdoc = await cash_ledger.create_cash(
-                entity_id=ent, direction=want_dir, amount=amount, ref_type="bank_statement_line", ref_id=ln["id"],
-                seq="charge", txn_id=(prior or {}).get("id", ""), account_id=ln["bank_account_id"],
-                txn_date=ln.get("stmt_date") or "", category=category, contra_account_code=contra, actor=actor,
-                description=(f"{label} — {(ln.get('description') or '')[:80]}" + (f" · {note}" if note else "")),
-                extra={"reconciled_amount": 0.0})
-        except cash_ledger.CashPostingError as exc:   # gl_status ditulis; panel Posting Gagal "Transaksi Kas"
-            raise HoldingConflict(f"Kas {exc.txn.get('number', '')} sudah tercatat, tetapi jurnalnya gagal: {exc.error}. "
-                                  "Perbaiki sebabnya lalu catat lagi dari baris ini.") from exc
-        number = cdoc.get("number", "")
-        je = await db.journal_entries.find_one(
-            {"source_type": "cash_transaction", "source_id": cdoc["id"], "status": {"$ne": "void"}},
-            {"_id": 0, "id": 1, "number": 1})
-        await db.bank_statement_lines.update_one({"id": line_id}, {"$set": {
-            "charge": {"kind": kind, "label": label, "cash_txn_id": cdoc["id"],
-                       "cash_number": number, "je_id": (je or {}).get("id", ""),
-                       "je_number": (je or {}).get("number", ""), "account_code": contra,
-                       "at": now_iso(), "by": actor, "note": note},
-            "suggestions": [], "updated_at": now_iso()}})
-        ln = await _line(line_id, entity_ids)
-        await _link(ln, [{"txn_id": cdoc["id"], "amount": amount}], actor, "charge", "1:1")
-    except Exception:
-        await _saga.release("bank_statement_lines", line_id, token)   # PK-15 — bisa diulang tanpa admin
-        raise
-    await db.bank_statement_lines.update_one({"id": line_id}, _saga.finish_set({"updated_at": now_iso()}))
-    out = safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
-    return {**out, "kind": kind, "label": label, "cash_number": number,
-            "je_number": (je or {}).get("number", ""), "account_code": contra}
+    ent = await cdm._ent_baris(ln, entity_ids, active_entity)
+    jenis = "biaya_bank" if kind == "charge" else "bunga"
+    pelaku = actor if isinstance(actor, dict) else {"id": "", "name": actor or ""}
+    return await cdm.catat_langsung(ln, jenis, {"note": note}, pelaku, ent)
 
 
 async def _reverse_charge(line: Dict[str, Any], actor: str) -> None:
@@ -1580,8 +1587,9 @@ async def to_holding(line_id: str, note: str, actor: str,
     await gl.seed_default_coa()
     # Sesi 15 — klaim saga baris koran (belum matched/holding) sesudah validasi, sebelum kas/jurnal titipan.
     from services import atomic_claim as _saga
+    await tolak_bila_tertahan(ln, kecuali_seq="holding")   # G3-E1 — ulang titipan sendiri boleh
     lk = await _saga.claim("bank_statement_lines", line_id, "to_holding", actor=actor,
-                           precondition={"status": {"$nin": ["matched", "holding"]}})
+                           precondition={"status": {"$nin": ["matched", "holding"]}, **TERTAHAN_Q})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     # PK-20 — kas titipan lewat pembuat kas satu pintu: rujukan (baris mutasi, masuk, `seq="holding"`) memberi id tetap,
     # rekening = rekening mutasi. Jurnal gagal → baris TIDAK ditautkan, kunci dilepas; ulang memakai kas yang sama.
@@ -1922,12 +1930,25 @@ async def list_lines(bank_account_id: str, entity_ids: Optional[List[str]] = Non
     if tids:
         for t in await db.cash_transactions.find({"id": {"$in": tids}}, {"_id": 0}).to_list(20000):
             tmap[t["id"]] = t
+    # G3-E1 putaran 2 (R-2) — baris belum cocok yang menyimpan kas catat-langsung hidup (jurnal gagal): layar
+    # menguncinya seperti server (`alasan_tertahan`).
+    belum = [l["id"] for l in lines if l.get("status") == "unmatched"]
+    tertinggal: Dict[str, Dict[str, Any]] = {}
+    if belum:
+        async for t in db.cash_transactions.find({"ref_type": "bank_statement_line", "ref_id": {"$in": belum},
+                                                  "status": {"$ne": "void"}},
+                                                 {"_id": 0, "ref_id": 1, "number": 1, "gl_status": 1}):
+            tertinggal.setdefault(t["ref_id"], {"number": t.get("number", ""), "gl_status": t.get("gl_status", "")})
     for l in lines:
+        if l["id"] in tertinggal:
+            l["kas_tertinggal"] = tertinggal[l["id"]]
         allocs = l.get("allocations") or []
         l["matched_txns"] = [{**_txn_brief(tmap[a["txn_id"]]), "allocated": _round(a["amount"])}
                              for a in allocs if a.get("txn_id") in tmap]
         l["matched_txn"] = l["matched_txns"][0] if len(l["matched_txns"]) == 1 else None
         l["allocated_total"] = _round(sum(_round(a.get("amount")) for a in allocs))
+        if l.get("lampiran_catat"):   # G3-E1 (tinjauan putaran 1, Minor 10) — jalur berkas internal tidak dikirim
+            l["lampiran_catat"] = [{k: v for k, v in a.items() if k != "path"} for a in l["lampiran_catat"]]
     return [safe_doc(l) for l in lines]
 
 

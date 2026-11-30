@@ -807,6 +807,9 @@ async def _proses(line_id: str, pemicu: str) -> Dict[str, Any]:
     line = await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0})
     if not line:
         return _keluaran(line_id, "lewati", kode="tidak_ada", alasan="Mutasi tidak ditemukan")
+    tertahan = await brs.alasan_tertahan(line)   # G3-E1 putaran 2 — baris yang sedang dicatat dari mutasi tidak disentuh
+    if tertahan:
+        return _keluaran(line_id, "lewati", kode="tertahan_catat", alasan=tertahan)
     awal = await nilai_baris(line)
     if awal["keputusan"] == "lewati":
         return _keluaran(line_id, "lewati", kode=awal["alasan_kode"], alasan=awal["alasan"])
@@ -1126,6 +1129,7 @@ async def kwitansi_dari_mutasi(line_id: str, payload: Dict[str, Any], actor: Dic
     from services import payment_report_service as prs
     line = await _baris_berpagar(line_id, entity_ids)
     _periksa_baris_masuk(line)
+    await brs.tolak_bila_tertahan(line)   # G3-E1 — sedang dicatat dari mutasi (pengajuan/dokumen/kas tertinggal)
     cocok = await selisih_cocok(line.get("entity_id"))   # G2-D
     uang = brs._round(line.get("amount"))
     badan = round(float(payload.get("amount") or 0), 2)

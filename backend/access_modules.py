@@ -766,6 +766,12 @@ ACTION_LABEL.update({"tax_remittance.view": "Lihat setor pajak dan kewajiban per
                      "tax_remittance.void": "Batalkan setor pajak (jurnal dibalik)"})
 SENSITIVE_ACTIONS[("tax_remittance", "post")] = "menyetor pajak dari kas/bank dan membatalkan setorannya"
 SENSITIVE_ACTIONS[("tax_remittance", "void")] = "menyetor pajak dari kas/bank dan membatalkan setorannya"
+# G3-E1 (RB-1) — catat dari mutasi bank (modul Kas, Bank & Kasus Keuangan).
+RESOURCE_LABEL["bank_line"] = "Catat dari Mutasi Bank"
+ACTION_LABEL.update({"bank_line.post": "Catat biaya, bunga, pendapatan lain, dan prive langsung dari mutasi bank",
+                     "bank_line.approve": "Setujui atau tolak pengajuan catat dari mutasi di atas batas"})
+SENSITIVE_ACTIONS[("bank_line", "post")] = "membebankan uang yang sudah keluar dari bank ke akun beban atau prive"
+SENSITIVE_ACTIONS[("bank_line", "approve")] = "membebankan uang yang sudah keluar dari bank ke akun beban atau prive"
 # G2-E (MK-3, O11-3) — SPK makloon menyimpang dari rantai artikel saat `makloon.rantai_artikel` = "block" (modul Pemasok &
 # Makloon, sumber daya `makloon_order`).
 ACTION_LABEL.update({"makloon_order.deviate_route": "Menyimpang dari rute artikel (alasan wajib)"})
@@ -953,6 +959,10 @@ for _v in MODULE_BY_ID["finance_ops"]["nav"]:
         VIEW_RESOURCE_OVERRIDES[_v] = [r for r in MODULE_BY_ID["finance_ops"]["resources"] if r != "cash_holding"]
 VIEW_RESOURCE_OVERRIDES["cash-holdings"] = ["cash_holding"]
 del _v
+# G3-E1 (RB-1) — `bank_line` (catat dari mutasi) masuk modul "Kas, Bank & Kasus Keuangan" SESUDAH tab modul dipetakan di
+# atas dan tidak membuka menu sendiri (`RESOURCE_NAV_ONLY` kosong di bawah): tombolnya ada di Rekonsiliasi Bank, yang
+# dibuka `cash.view`; pemegang `bank_line` saja tidak mendapat tab yang langsung menolak.
+MODULE_BY_ID["finance_ops"]["resources"].append("bank_line")
 # Kas & Bank 1 (Tugas 6) — tab Kas & Bank › Pindah Dana dibuka izin `cash` (GET /api/fund-transfers = `cash.view`), bukan
 # seluruh modul "Kas, Bank & Kasus Keuangan" (pemegang izin kasus/amandemen saja tidak mendapat tab yang langsung menolak).
 VIEW_RESOURCE_OVERRIDES["fund-transfers"] = ["cash"]
@@ -965,7 +975,8 @@ VIEW_RESOURCE_OVERRIDES["cash-counts"] = ["cash"]
 #: tetap dibuka sumber daya yang sama seperti sebelum unit ini, supaya pemegang izin setor pajak saja tidak mendapat
 #: menu yang langsung menolak (tujuan sama dengan blok PM-T4; dihitung saat indeks dibentuk, jadi modul yang menambah
 #: `nav` kemudian tetap terhitung).
-RESOURCE_NAV_ONLY: Dict[str, Tuple[str, ...]] = {"tax_remittance": ("keuangan", "akuntansi", "tax-hub", "cs-pajak")}
+RESOURCE_NAV_ONLY: Dict[str, Tuple[str, ...]] = {"tax_remittance": ("keuangan", "akuntansi", "tax-hub", "cs-pajak"),
+                                                 "bank_line": ()}   # G3-E1 — tombol di Rekonsiliasi Bank (`cash.view`)
 
 
 #: PR-T5 — menu yang butuh AKSI tertentu (bukan sekadar "ada aksi apa pun pada sumber daya modulnya"). Dikirim

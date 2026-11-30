@@ -42,6 +42,8 @@
 "GET /bank-reconciliation/holding": {"salah_satu": [], "semua": [["cash", "view"]]},
 "GET /bank-reconciliation/lines": {"salah_satu": [], "semua": [["cash", "view"]]},
 "GET /bank-reconciliation/lines/*/candidates": {"salah_satu": [], "semua": [["cash", "view"]]},
+"GET /bank-reconciliation/lines/*/catat-pilihan": {"salah_satu": [], "semua": [["cash", "view"]]},
+"GET /bank-reconciliation/lines/*/lampiran/*": {"salah_satu": [], "semua": [["cash", "view"]]},
 "GET /bank-reconciliation/rules": {"salah_satu": [], "semua": [["cash", "view"]]},
 "GET /bank-reconciliation/summary": {"salah_satu": [], "semua": [["cash", "view"]]},
 "GET /cash-advance-settlements": {"salah_satu": [], "semua": [["cash_settlement", "view"]]},

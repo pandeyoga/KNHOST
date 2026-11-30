@@ -263,6 +263,11 @@
      "advanced": false
     },
     {
+     "id": "dua-orang-mutasi",
+     "label": "Dua orang: catat dari mutasi",
+     "advanced": false
+    },
+    {
      "id": "dua-orang-admin",
      "label": "Dua orang: memutuskan dokumen sendiri",
      "advanced": false
@@ -322,6 +327,11 @@
     {
      "id": "uang-muka-karyawan",
      "label": "Uang muka karyawan (PD) & LPJ",
+     "advanced": false
+    },
+    {
+     "id": "catat-mutasi",
+     "label": "Catat dari mutasi bank",
      "advanced": false
     },
     {
@@ -1719,6 +1729,22 @@
    "bank-kasus",
    "opname-kas"
   ],
+  "bank.catat_mutasi_akun_keluar": [
+   "bank-kasus",
+   "catat-mutasi"
+  ],
+  "bank.catat_mutasi_akun_masuk": [
+   "bank-kasus",
+   "catat-mutasi"
+  ],
+  "bank.catat_mutasi_lampiran": [
+   "bank-kasus",
+   "catat-mutasi"
+  ],
+  "kas.batas_biaya_tanpa_tagihan": [
+   "bank-kasus",
+   "catat-mutasi"
+  ],
   "case.sla_hours": [
    "bank-kasus",
    "kasus"
@@ -2462,6 +2488,14 @@
   "kontrol.pindah_uang_muka_pemasok.min_orang": [
    "persetujuan",
    "dua-orang-hutang"
+  ],
+  "kontrol.catat_mutasi.min_orang": [
+   "persetujuan",
+   "dua-orang-mutasi"
+  ],
+  "kontrol.catat_mutasi.batas_nominal": [
+   "persetujuan",
+   "dua-orang-mutasi"
   ],
   "kontrol.kas_keluar_manual.batas_harian": [
    "persetujuan",
