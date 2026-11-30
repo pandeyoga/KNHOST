@@ -908,8 +908,11 @@ async def _boleh_anulir_gaji(doc: Dict[str, Any]) -> None:
         return
     if g["status"] == "used" and g["run_status"] == "draft":
         return
-    raise _galat(409, f"Reimbursement {_nomor(doc)} sudah masuk penggajian {g['run_number'] or g['periode']}, jadi "
-                      "tidak bisa dianulir lagi.")
+    raise _galat(409, PESAN_SUDAH_PENGGAJIAN.format(nomor=_nomor(doc), run=g["run_number"] or g["periode"]))
+
+
+PESAN_SUDAH_PENGGAJIAN = ("Reimbursement {nomor} sudah masuk penggajian {run}, keluarkan dulu dari penggajian (batalkan "
+                          "atau hitung ulang proses gajinya), lalu Anulir lagi.")
 
 
 PESAN_JURNAL_PENDING = ("Jurnal pengakuan klaim {nomor} sedang terbit, jadi belum bisa dianulir. Muat ulang sebentar "
@@ -917,13 +920,20 @@ PESAN_JURNAL_PENDING = ("Jurnal pengakuan klaim {nomor} sedang terbit, jadi belu
 
 
 async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """`POST …/{id}/anulir` (`reimbursement.void`) — klaim disetujui yang hutangnya belum dibayar: jurnal pengakuan
-    dibalik (`reverse_document`, pintu tahan-gagal) → `dianulir`. Sudah dibayar → 409.
+    """`POST …/{id}/anulir` (`reimbursement.void`) — klaim disetujui yang hutangnya belum dibayar → `dianulir` + jurnal
+    pengakuan dibalik. Sudah dibayar → 409.
 
     G5-C R1 (T3 C1) — PERIKSA tanpa tulisan → KLAIM atomik (syarat: `disetujui`, hutang belum dibayar, jurnal pengakuan
-    tidak sedang terbit) → masukan gaji & pembalik → SELESAI dengan token klaim. Bayar/Setujui yang memegang klaim
-    membuat Anulir 409 (dan sebaliknya), sehingga hutang tidak dibalik untuk klaim yang dibayar dan jurnal pengakuan tidak
-    yatim."""
+    tidak sedang terbit); Bayar/Setujui yang memegang klaim membuat Anulir 409 (dan sebaliknya).
+
+    G5-C R2 (N3, ruling lead — uang keluar dua kali lebih buruk daripada keadaan tertahan yang bisa diulang):
+      1. masukan gaji dibatalkan LEBIH DULU, atomik bersyarat (`hr_pay_inputs._cancel`: masih menunggu/disahkan, atau
+         terambil proses gaji yang masih draf). Sudah terambil proses gaji yang diajukan → 409 "keluarkan dulu dari
+         penggajian", TANPA tulisan apa pun;
+      2. NIAT: `dianulir` + hutang `batal` + `anulir_gl_status=pending` (klaim dokumen masih dipegang);
+      3. JURNAL pembalik lewat `post_durable` (`post_reimbursement_claim_reversal`). Gagal → `anulir_gl_status=failed`,
+         tampil di Posting Gagal (jenis `reimbursement_claim_anulir`); Anulir lagi / ulang Posting Gagal menerbitkannya
+         tepat sekali (`ulang_pembalik`)."""
     from services import atomic_claim as _saga
     from services import gl_service as gl
     from services.posting_registry import tanggal_pembalik
@@ -932,6 +942,8 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
         raise _galat(400, PESAN_ALASAN)
     doc = await _ambil(doc_id)
     if doc.get("status") == DIANULIR:
+        if doc.get("anulir_gl_status") in ("pending", "failed"):   # N3 — pembalik yang tertinggal diulang
+            return await ulang_pembalik(doc_id, actor, http=True)
         return await rincian(doc_id)
     if doc.get("status") != DISETUJUI:
         raise _galat(409, f"Klaim {_nomor(doc)} belum disetujui, jadi tidak ada jurnal yang dianulir. Pakai Batal.")
@@ -955,30 +967,54 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
         await _boleh_anulir_gaji(lk)
-        # G5-C R1 (T4 M2) — jurnal pembalik DULU; masukan gaji baru dibatalkan sesudah pembaliknya pasti terbit.
-        # Pembalik gagal → masukan tidak disentuh, klaim utuh (Anulir bisa diulang).
-        res = await gl.post_durable(
-            COLL, doc_id, lambda: gl.reverse_document(SOURCE_TYPE, doc_id, reason=teks[:200],
-                                                      actor_name=(actor or {}).get("name") or "system", date=tgl),
-            source_type=f"{SOURCE_TYPE}_reversal", source_id=doc_id, field="anulir_gl_status", raise_on_fail=False)
-        if res["gl_status"] == "failed":
-            raise _galat(409, f"Jurnal pembalik klaim {_nomor(lk)} gagal: {res['gl_error']}. Klaim tidak dianulir; "
-                              "masukan gajinya tidak diubah.")
-        # Masukan terambil penggajian yang sudah diajukan di jendela sempit sesudah pembalik → klaim tetap dianulir
-        # (jurnalnya sudah dibalik) dengan peringatan terlihat: HR mengeluarkan masukan itu dari penggajian.
-        peringatan = ""
-        try:
-            await _batalkan_masukan_gaji(lk, actor, teks)
-        except HTTPException as exc:
-            peringatan = (f"Masukan gaji klaim ini tidak bisa dibatalkan: {exc.detail} Keluarkan masukan itu dari "
-                          "penggajian (batalkan atau hitung ulang prosesnya) supaya reimbursement yang dianulir tidak "
-                          "ikut dibayar.")[:500]
-        upd = _saga.finish_set({"status": DIANULIR, "hutang.status": "batal", "alasan_anulir": teks[:500],
-                                "dianulir_oleh": (actor or {}).get("name") or "",
-                                "dianulir_oleh_id": (actor or {}).get("id") or "", "dianulir_pada": now_iso(),
-                                "anulir_gaji_peringatan": peringatan, "updated_at": now_iso()})
-        upd["$push"] = {"jejak": _jejak("anulir", actor, (teks[:500] + (f" — {peringatan}" if peringatan else ""))[:900])}
-        await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
+        # 1. masukan gaji dibatalkan atomik bersyarat (gagal → 409 tanpa tulisan; finally melepas klaim)
+        await _batalkan_masukan_gaji(lk, actor, teks)
+        # 2. NIAT di bawah klaim
+        await db[COLL].update_one(
+            {"id": doc_id, f"{_saga.LOCK}.token": token},
+            {"$set": {"status": DIANULIR, "hutang.status": "batal", "alasan_anulir": teks[:500],
+                      "dianulir_oleh": (actor or {}).get("name") or "", "dianulir_oleh_id": (actor or {}).get("id") or "",
+                      "dianulir_pada": now_iso(), "anulir_tanggal": tgl or "", "anulir_gl_status": "pending",
+                      "updated_at": now_iso()},
+             "$push": {"jejak": _jejak("anulir", actor, teks[:500])}})
+        # 3. JURNAL pembalik tahan-gagal (gagal → Posting Gagal; Anulir lagi / ulang = tepat sekali)
+        await _jurnal_pembalik(doc_id, actor, teks, tgl, raise_on_fail=False)
+    finally:
+        await _saga.release(COLL, doc_id, token)
+    return await rincian(doc_id)
+
+
+async def _jurnal_pembalik(doc_id: str, actor: Dict[str, Any], alasan: str, tgl: str, *,
+                           raise_on_fail: bool) -> Dict[str, Any]:
+    """Jurnal pembalik Anulir lewat pintu tahan-gagal (`anulir_gl_status` posted/failed). Pemanggil memegang klaim."""
+    from services import gl_service as gl
+    return await gl.post_durable(
+        COLL, doc_id, lambda: gl.post_reimbursement_claim_reversal(
+            claim_id=doc_id, reason=(alasan or "")[:200], actor_name=(actor or {}).get("name") or "system", date=tgl),
+        source_type=f"{SOURCE_TYPE}_reversal", source_id=doc_id, field="anulir_gl_status",
+        raise_on_fail=raise_on_fail)
+
+
+async def ulang_pembalik(doc_id: str, actor: Dict[str, Any], *, http: bool = False) -> Dict[str, Any]:
+    """G5-C R2 (N3) — klaim `dianulir` yang jurnal pembaliknya belum terbit (`anulir_gl_status` pending/failed):
+    diterbitkan lagi di bawah klaim dokumen, tepat sekali (`reverse_document` idempoten). Jalur Posting Gagal
+    (`http=False`: gagal → melempar) dan Anulir lagi (`http=True`: gagal → rincian bertanda `failed`)."""
+    from services import atomic_claim as _saga
+    from services.posting_registry import tanggal_pembalik
+    doc = await _ambil(doc_id)
+    if doc.get("status") != DIANULIR or doc.get("anulir_gl_status") not in ("pending", "failed"):
+        if http:
+            return await rincian(doc_id)
+        raise RuntimeError("Klaim reimbursement ini tidak menunggu jurnal pembalik.")
+    lk = await _saga.claim(COLL, doc_id, "reimbursement_pembalik",
+                           precondition={"status": DIANULIR, "anulir_gl_status": {"$in": ["pending", "failed"]}},
+                           actor=(actor or {}).get("name") or "",
+                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+    token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    try:
+        await _jurnal_pembalik(doc_id, actor, lk.get("alasan_anulir") or "anulir klaim",
+                               lk.get("anulir_tanggal") or tanggal_pembalik(lk.get("tanggal_jurnal")),
+                               raise_on_fail=not http)
     finally:
         await _saga.release(COLL, doc_id, token)
     return await rincian(doc_id)
@@ -995,7 +1031,10 @@ async def _batalkan_masukan_gaji(doc: Dict[str, Any], actor: Dict[str, Any], ala
         await hr_pay_inputs.cancel_input(_kunci_masukan(doc), actor=actor or {},
                                          reason=f"Reimbursement {doc.get('number', '')} dianulir: {alasan}"[:300])
     except hr_pay_inputs.InputConflict as exc:
-        raise _galat(409, str(exc)) from exc
+        # G5-C R2 (N3) — terambil proses gaji yang sudah diajukan (di jendela sesudah pemeriksaan): tanpa tulisan apa pun
+        g = await status_gaji(doc) or {}
+        raise _galat(409, PESAN_SUDAH_PENGGAJIAN.format(nomor=_nomor(doc), run=g.get("run_number") or g.get("periode")
+                                                        or "")) from exc
 
 
 # ── Laporan hutang reimburse (dipakai `cash_advance_service.reimburse_payables`) ───────────────────────────────────

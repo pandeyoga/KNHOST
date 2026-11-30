@@ -4458,6 +4458,15 @@ async def post_reimbursement_claim(*, claim_id: str, entity_id: str, category_li
         source_label=label)
 
 
+async def post_reimbursement_claim_reversal(*, claim_id: str, reason: str = "", actor_name: str = "system",
+                                            date: str = "") -> Optional[Dict[str, Any]]:
+    """G5-C R2 (N3) — Anulir klaim reimbursement: jurnal pengakuan (`reimbursement_claim`) dibalik lewat
+    `reverse_document` (append-only; idempoten per (`reimbursement_claim_reversal`, id klaim)). Satu nama `post_*` supaya
+    jenis Posting Gagal `reimbursement_claim_anulir` mencakupnya. → jurnal pembalik (atau None bila tidak ada pengakuan)."""
+    hasil = await reverse_document("reimbursement_claim", claim_id, reason=reason, actor_name=actor_name, date=date)
+    return next((je for je in hasil if isinstance(je, dict) and je.get("id")), None)
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 #  H4 — Payroll posting. PK-22 (FY-06): idempoten per PROSES gaji (dulu per entitas+periode). Lihat PLAN_HRD §4.4.
 # ═════════════════════════════════════════════════════════════════════════════

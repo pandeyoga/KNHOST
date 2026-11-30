@@ -184,3 +184,113 @@ async def test_R2_N5_peringatkan_boleh_minus_dengan_peringatan(klien, db, pt, ka
     d = await _draf(klien, kasir["h"], kk, 10_000)
     r = await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])
     assert r.status_code == 409 and "Saldo buku" in r.json()["detail"], r.text
+
+
+# ── slip gaji (N3, N4) ───────────────────────────────────────────────────────────────────────────────────────────────
+@pytest.fixture(scope="module")
+async def slip(pt, db, akun, sesi, peran_tanpa_acuan):
+    from pembantu import pt_uji
+    from services import hr_pay_components as comps
+    eid = await pt_uji("G5CR2S")
+    await comps.create_component(eid, {"code": "REIMBURSE", "name": "Reimbursement", "kind": "pendapatan",
+                                       "calc": "masukan", "bucket": "other_earnings", "taxable": False,
+                                       "account_code": "2-1650"}, {"name": "uji"})
+    r_k = await peran_tanpa_acuan({"reimbursement": ["view", "create"]}, label="Karyawan Slip R2 G5C")
+    r_f = await peran_tanpa_acuan({"reimbursement": ["view", "create", "approve", "pay", "void"],
+                                   "payroll": ["approve"], "accounting": ["view", "manage"]}, label="Finance Slip R2 G5C")
+    k = await akun(r_k, entitas=(eid,))
+    f = await akun(r_f, entitas=(eid,))
+    await db.hr_employees.insert_one({"id": "emp_g5cr2s", "code": "EMP-R2S", "name": k["name"], "entity_id": eid,
+                                      "status": "active", "user_id": k["id"], "base_salary": 5_000_000})
+    await db.bank_accounts.insert_one({"id": "ba_g5cr2s_bank", "name": "BCA Slip R2", "account_type": "bank",
+                                       "cash_type": "kas_besar", "entity_id": eid, "is_active": True,
+                                       "status": "active", "opening_balance": 5_000_000})
+    return {"id": eid, "k": k, "hk": await sesi(k, entitas=eid), "hf": await sesi(f, entitas=eid)}
+
+
+async def _klaim_slip_disetujui(klien, slip, amount=60_000):
+    r = await klien.post(RMB, headers={**slip["hk"], "Idempotency-Key": f"g5cr2-slip-{next(_n)}"},
+                         json={"lines": [{"tanggal": HARI, "category": "atk", "uraian": "Materai slip R2",
+                                          "amount": amount}], "cara_bayar": "slip_gaji", "periode_gaji": PERIODE})
+    assert r.status_code == 200, r.text
+    cid = r.json()["id"]
+    assert (await klien.post(f"{RMB}/{cid}/ajukan", headers=slip["hk"])).status_code == 200
+    r = await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])
+    assert r.status_code == 200 and r.json()["hutang"]["status"] == "lewat_gaji", r.text
+    return r.json()
+
+
+async def _jurnal_klaim(db, cid):
+    akui = await db.journal_entries.count_documents({"source_type": "reimbursement_claim", "source_id": cid,
+                                                     "status": {"$ne": "void"}})
+    balik = await db.journal_entries.count_documents({"source_type": "reimbursement_claim_reversal",
+                                                      "source_id": cid})
+    return akui, balik
+
+
+# ── N3 — Anulir: masukan gaji dibatalkan DULU (atomik bersyarat), lalu jurnal pembalik tahan-gagal ──────────────────
+async def test_R2_N3_masukan_terambil_penggajian_di_jendela_409_tanpa_pembalik(klien, db, slip, monkeypatch):
+    """Jendela peninjau: proses gaji berpindah draf → diajukan tepat sesudah pemeriksaan Anulir. Urutan lama yang
+    dipulihkan: pembatalan masukan yang bersyarat gagal LEBIH DULU → 409 "keluarkan dulu dari penggajian", tanpa jurnal
+    pembalik, klaim utuh (tidak ada uang keluar dua kali)."""
+    from services import hr_pay_inputs
+    c = await _klaim_slip_disetujui(klien, slip, amount=45_000)
+    cid, pid = c["id"], c["hutang"]["pay_input_id"]
+    await db.hr_payroll_runs.insert_one({"id": "run_g5cr2", "number": "UJI/PAY-R2", "entity_id": slip["id"],
+                                         "period": PERIODE, "run_type": "regular", "status": "draft"})
+    asli = hr_pay_inputs.cancel_input
+
+    async def diajukan_dulu(source_key, **kw):   # proses gaji mengambil masukan & diajukan di jendela ini
+        await db.hr_pay_inputs.update_one({"id": pid}, {"$set": {"status": "used", "used_run_id": "run_g5cr2",
+                                                                 "used_run_number": "UJI/PAY-R2"}})
+        await db.hr_payroll_runs.update_one({"id": "run_g5cr2"}, {"$set": {"status": "submitted"}})
+        return await asli(source_key, **kw)
+    monkeypatch.setattr(hr_pay_inputs, "cancel_input", diajukan_dulu)
+    r = await klien.post(f"{RMB}/{cid}/anulir", headers=slip["hf"], json={"alasan": "klaim ganda slip"})
+    monkeypatch.undo()
+    assert r.status_code == 409, r.text
+    assert "sudah masuk penggajian UJI/PAY-R2" in r.json()["detail"] and "keluarkan dulu" in r.json()["detail"]
+    d = await db.reimbursement_claims.find_one({"id": cid}, {"_id": 0})
+    assert (d["status"], d["hutang"]["status"]) == ("disetujui", "lewat_gaji") and not d.get("saga_lock")
+    assert await _jurnal_klaim(db, cid) == (1, 0)
+    assert (await db.hr_pay_inputs.find_one({"id": pid}))["status"] == "used"
+
+
+async def test_R2_N3_pembalik_gagal_tampil_di_posting_gagal_dan_bisa_diulang(klien, db, slip, monkeypatch):
+    """Masukan dibatalkan dulu; jurnal pembalik gagal → klaim `dianulir` dengan `anulir_gl_status=failed` yang tampil di
+    Posting Gagal; diulang dari Posting Gagal / Anulir lagi → satu jurnal pembalik (idempoten)."""
+    from services import gl_service as gl
+    c = await _klaim_slip_disetujui(klien, slip, amount=40_000)
+    cid, pid = c["id"], c["hutang"]["pay_input_id"]
+
+    async def pembalik_gagal(*a, **kw):
+        raise RuntimeError("akun beban dinonaktifkan")
+    monkeypatch.setattr(gl, "reverse_document", pembalik_gagal)
+    r = await klien.post(f"{RMB}/{cid}/anulir", headers=slip["hf"], json={"alasan": "klaim ganda slip"})
+    monkeypatch.undo()
+    j = r.json()
+    assert r.status_code == 200 and (j["status"], j["anulir_gl_status"]) == ("dianulir", "failed"), r.text
+    assert (await db.hr_pay_inputs.find_one({"id": pid}))["status"] == "cancelled"
+    assert await _jurnal_klaim(db, cid) == (1, 0)
+    h = {**slip["hf"]}
+    r = await klien.get("/api/finance/posting-failures", headers=h, params={"kind": "reimbursement_claim_anulir"})
+    assert r.status_code == 200 and any(x["id"].startswith(cid) for x in r.json()["items"]), r.text
+    r = await klien.post(f"/api/finance/posting-failures/reimbursement_claim_anulir/{cid}/retry", headers=h)
+    assert r.status_code == 200, r.text
+    assert await _jurnal_klaim(db, cid) == (1, 1)
+    r = await klien.post(f"{RMB}/{cid}/anulir", headers=slip["hf"], json={"alasan": "klaim ganda slip"})
+    assert r.status_code == 200 and r.json()["anulir_gl_status"] == "posted" and await _jurnal_klaim(db, cid) == (1, 1)
+
+
+async def test_R2_N3_anulir_lagi_menuntaskan_pembalik_yang_gagal(klien, db, slip, monkeypatch):
+    from services import gl_service as gl
+    c = await _klaim_slip_disetujui(klien, slip, amount=30_000)
+
+    async def pembalik_gagal(*a, **kw):
+        raise RuntimeError("periode sedang ditutup")
+    monkeypatch.setattr(gl, "reverse_document", pembalik_gagal)
+    await klien.post(f"{RMB}/{c['id']}/anulir", headers=slip["hf"], json={"alasan": "klaim ganda slip"})
+    monkeypatch.undo()
+    r = await klien.post(f"{RMB}/{c['id']}/anulir", headers=slip["hf"], json={"alasan": "ulang pembalik"})
+    assert r.status_code == 200 and r.json()["anulir_gl_status"] == "posted", r.text
+    assert await _jurnal_klaim(db, c["id"]) == (1, 1)

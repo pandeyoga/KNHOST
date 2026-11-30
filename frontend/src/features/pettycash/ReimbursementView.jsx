@@ -467,7 +467,11 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
       effect: h.status === "lewat_gaji" ? "Jurnal pengakuan dibalik dan masukan gajinya dibatalkan."
         : "Jurnal pengakuan dibalik; hutang reimburse klaim ini hilang.",
       amount: doc.total, entityId: doc.entity_id, entities, testId: "rmb-anulir-reason", reasonLabel: "Alasan anulir" });
-    if (alasan !== null) await act("anulir", { alasan }, `${doc.number} dianulir.`);
+    if (alasan !== null) {
+      await act("anulir", { alasan }, (d) => (d?.anulir_gl_status === "failed"
+        ? `${doc.number} dianulir, tetapi jurnal pembaliknya gagal: ${d.anulir_gl_error || "lihat Posting Gagal"}. Ulangi dari rincian ini atau Keuangan › Posting Gagal.`
+        : `${doc.number} dianulir.`));
+    }
   }
 
   const bolehBatal = (isDraf || diajukan) && (pengaju ? canCreate : canVoid);
@@ -525,8 +529,19 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
               Slip gaji {formatPeriodId(doc.gaji.periode || doc.periode_gaji)}: {doc.gaji.status_label || "—"}
               {doc.gaji.run_number ? ` · ${doc.gaji.run_number}` : ""}</p>)}
           {h.gaji_error && <p className="text-fs-12 text-kn-danger-text" data-testid="rmb-gaji-error">{h.gaji_error}</p>}
-          {doc.anulir_gaji_peringatan && (
-            <p className="text-fs-12 text-kn-danger-text" data-testid="rmb-anulir-gaji">{doc.anulir_gaji_peringatan}</p>)}
+          {/* G5-C R2 (N3) — Anulir: masukan gaji sudah dibatalkan, jurnal pembaliknya gagal → ulangi (tepat sekali). */}
+          {doc.status === "dianulir" && doc.anulir_gl_status === "failed" && (
+            <div className="flex flex-wrap items-center gap-2" data-testid="rmb-pembalik-gagal">
+              <p className="min-w-0 flex-1 text-fs-12 text-kn-danger-text">
+                Jurnal pembalik anulir gagal: {doc.anulir_gl_error || "lihat Posting Gagal"}. Ulangi di sini atau dari
+                Keuangan › Posting Gagal.</p>
+              {canVoid && (
+                <button type="button" data-testid="rmb-ulang-pembalik-btn" className="secondary-button btn-sm whitespace-nowrap"
+                  disabled={busy} onClick={() => act("anulir", { alasan: doc.alasan_anulir || "ulang jurnal pembalik" },
+                    (d) => (d?.anulir_gl_status === "posted" ? `Jurnal pembalik ${doc.number} terbit.`
+                      : `Jurnal pembalik ${doc.number} masih gagal.`))}>
+                  <RotateCcw size={13} aria-hidden="true" /> Ulangi jurnal pembalik</button>)}
+            </div>)}
           {gajiDibatalkan(doc) && (
             <p className="text-fs-12 text-kn-warning-text" data-testid="rmb-gaji-batal">
               Masukan gaji klaim ini dibatalkan, jadi hutangnya belum dilunasi gaji. Kirim ulang ke slip gaji, atau bayar lewat

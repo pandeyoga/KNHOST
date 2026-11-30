@@ -428,12 +428,19 @@ describe("Kas Kecil › Reimbursement", () => {
     expect(q(host, "rmb-pay-modal")).not.toBeNull();
   });
 
-  test("G5-C R1 (T4 M2): peringatan masukan gaji yang tidak bisa dibatalkan saat Anulir tampil di rincian", async () => {
+  test("G5-C R2 (N3): jurnal pembalik anulir gagal → kalimat + Ulangi jurnal pembalik (reimbursement.void)", async () => {
     const doc = RMB("rmb_5", { status: "dianulir", cara_bayar: "slip_gaji", hutang: { amount: 200000, status: "batal" },
-      anulir_gaji_peringatan: "Masukan gaji klaim ini tidak bisa dibatalkan: sudah dipakai di penggajian UJI/PAY-1." });
+      alasan_anulir: "klaim ganda", anulir_gl_status: "failed", anulir_gl_error: "akun beban dinonaktifkan" });
     routeGet({ "/expense-categories": KAT, "/kas-kecil/reimbursement": RMB_LIST([doc]), "/kas-kecil/reimbursement/rmb_5": doc });
-    const host = await kasKecil(user({ reimbursement: ["view"] }));
+    let host = await kasKecil(user({ reimbursement: ["view"] }));
     await click(q(host, "rmb-open-rmb_5"));
-    expect(teks(q(host, "rmb-anulir-gaji"))).toContain("UJI/PAY-1");
+    expect(teks(q(host, "rmb-pembalik-gagal"))).toContain("akun beban dinonaktifkan");
+    expect(q(host, "rmb-ulang-pembalik-btn")).toBeNull();
+    for (const r of roots.splice(0)) await act(async () => { r.unmount(); });
+    document.body.innerHTML = "";
+    host = await kasKecil(user({ reimbursement: ["view", "void"] }));
+    await click(q(host, "rmb-open-rmb_5"));
+    await click(q(host, "rmb-ulang-pembalik-btn"));
+    expect(posts("/rmb_5/anulir")[0][1]).toEqual({ alasan: "klaim ganda" });
   });
 });
