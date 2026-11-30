@@ -360,13 +360,21 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 > * `vendor_bills` jasa makloon: `invoice_variance {amount, pct, tolerance_pct, path otomatis|disetujui,
 >   invoice_net_amount, ref, at, split {rate, inventory_amount, wip_amount, out_amount, per_roll[]}, alasan?,
 >   disetujui_oleh?}` (potret selisih faktur; `net_amount` tetap = nilai GR/IR, `grand_total` = nilai diterima + selisih +
->   PPN) · `invoice_variance_request {status menunggu, supplier_invoice_no, invoice_date, net_amount, ppn_amount, amount,
->   pct, tolerance_pct, alasan, requested_by(_id), requested_at, kontrol_potret}` · `invoice_variance_history[]` ·
+>   PPN) · `invoice_variance_request {id, status menunggu, supplier_invoice_no, invoice_date, net_amount, ppn_amount,
+>   amount, pct, tolerance_pct, alasan, keterangan, requested_by(_id), requested_at, kontrol_potret}` (`id` = versi
+>   pengajuan: putusan menyertakan `request_id` + `nominal` yang dilihat pemutus, beda → 409; `keterangan` = kalimat siap
+>   tampil untuk papan persetujuan) · `invoice_variance_history[]` ·
 >   tagihan per kiriman: `kiriman_ke`, `kiriman_grn_id`, `receive_op_id = kiriman:<GRN>`.
 > * `makloon_orders.steps[]`: `partial_receipts[].mode` (`ditahan` | `per_kiriman`) + bidang kiriman per kiriman (`n`,
 >   `fraction`, `consumed_qty`, `material_value`, `service_value`, `value`, `bill_id`, `lots[]`, `gl_part k<n>`,
 >   `tariff_trace`, `receipt_qc`); `kiriman_qty`, `kiriman_value`, `kiriman_service`, `kiriman_material` (Σ kiriman per
->   kiriman; `kiriman_value` dikurangkan dari jurnal terima akhir); `kiriman_progress` (sementara, saga kiriman);
+>   kiriman; `kiriman_value` dikurangkan dari jurnal terima akhir); `kiriman_n` (jumlah kiriman per kiriman yang selesai
+>   — versi langkah: klaim kiriman/terima akhir/tutup berprasyarat nilai yang dibaca); `kiriman_progress {grn_id, op_id,
+>   n, hit {n, f, rencana[] bahan per roll, jasa, jejak_tarif}, consumed, bill_id, lots, receipt_qc, qc_done, after_done}` (sementara, saga
+>   kiriman; `hit` = angka yang dihitung dari langkah yang DIKUNCI, dipakai ulang saat dilanjutkan); `tutup_kiriman
+>   {nilai, ref, at, rate, inventory_amount, wip_amount, out_amount, per_roll[]}` (langkah per kiriman ditutup tanpa
+>   hasil tambahan lewat `POST /makloon-orders/{id}/steps/{seq}/tutup-kiriman`, izin `makloon_order.receive`; `null` =
+>   penerimaan biasa);
 >   `claim.effect.susut_abnormal {perlakuan ke_hpp|ke_beban, value, abnormal_qty, allowed_qty, tolerance_pct,
 >   inventory_amount, wip_amount, out_amount, per_roll[], ref, at}`.
 > * `inventory_rolls.biaya_refs[]` — rujukan koreksi biaya roll G6-B (selisih faktur `<tagihan>:selisih_faktur`, susut

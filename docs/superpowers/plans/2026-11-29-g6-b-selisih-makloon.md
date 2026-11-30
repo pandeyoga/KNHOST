@@ -371,3 +371,8 @@ pemilik §O "semua usul disetujui".
   saat tutup langkah dihapus (menutup langkah tidak butuh pemetaan tambahan). `makloon.selisih_harga_jasa` tetap HANYA
   untuk bagian yang sudah keluar dari selisih FAKTUR jasa (T2/T3). Jurnal `subcon_tutup_kiriman`: Dr 1-1300 / Dr 1-1350 /
   Dr HPP — Cr 1-1350.
+- **Keputusan sadar (c) — menolak selisih faktur memakai izin dan aturan yang sama dengan menyetujui.** Tombol "Tolak"
+  pada selisih di atas toleransi butuh `vendor_bill.approve` dan lolos Aturan Persetujuan `vendor_bill`
+  (`approval_policy_service.assert_can_decide` dengan nominal selisih) serta kontrol dua orang "Tagihan pemasok", sama
+  dengan "Setujui". Alasan: penolakan juga keputusan atas tagihan (tagihan kembali menunggu faktur yang benar), jadi
+  wewenangnya tidak dibuat lebih longgar; tidak ada izin "tolak" terpisah.
