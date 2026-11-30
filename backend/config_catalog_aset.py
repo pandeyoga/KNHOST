@@ -75,3 +75,27 @@ E("aset.batas_tanggal_bulan_pertama", group="pajak-pembukuan", section="aset-tet
   consumers=("services/fixed_asset_service.py:first_month_rule",),
   permission=_IZIN, risk="high", requires_reason=True,
   related=("aset.bulan_pertama",))
+
+# O6-4 — penyusutan otomatis bulan lalu, per PT; bawaan MATI (perilaku sebelum G3-E2: hanya tombol Jalankan Penyusutan).
+# Menyalakannya untuk PT nyata = titik henti H5 (keputusan pemilik), bukan bagian unit.
+E("aset.penyusutan_otomatis", group="pajak-pembukuan", section="aset-tetap", type="bool", default=False, scopes=G,
+  label="Penyusutan aset otomatis tiap bulan",
+  help="Bila menyala, penyusutan bulan lalu semua aset aktif PT ini dicatat sendiri oleh sistem mulai tanggal jalan, "
+       "sama seperti tombol Jalankan Penyusutan. Bila mati, penyusutan hanya dijalankan dari menu Aset Tetap.",
+  impact="Jurnal beban & akumulasi penyusutan bulan lalu terbit sendiri, bertanggal akhir bulan itu. Yang gagal masuk "
+         "daftar jurnal gagal di menu Keuangan; periode yang sudah ditutup tidak disusutkan.",
+  example="Menyala · tanggal jalan 1 → 1 November: penyusutan Oktober terbit bertanggal 31 Oktober",
+  consumers=("services/fixed_asset_service.py:job_depreciation_auto",),
+  permission=_IZIN, risk="high", requires_reason=True,
+  related=("aset.tanggal_penyusutan_otomatis",))
+
+E("aset.tanggal_penyusutan_otomatis", group="pajak-pembukuan", section="aset-tetap", type="int", default=1,
+  min=1, max=28, step=1, unit="tanggal", scopes=G,
+  label="Tanggal penyusutan otomatis berjalan",
+  help="Mulai tanggal ini tiap bulan, penyusutan otomatis bulan lalu dijalankan (diperiksa tiap hari sampai akhir "
+       "bulan, jadi yang terlewat tetap dijalankan).",
+  impact="Makin besar, makin lama jurnal penyusutan bulan lalu menunggu, misalnya supaya aset baru sempat dicatat.",
+  example="5 → penyusutan Oktober berjalan sendiri mulai 5 November",
+  consumers=("services/fixed_asset_service.py:job_depreciation_auto",),
+  permission=_IZIN, risk="medium",
+  related=("aset.penyusutan_otomatis",))

@@ -1002,6 +1002,52 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
             "recorded_zero": recorded_zero}
 
 
+#: G3-E2 (O6-4) — pelaku entri & jurnal penyusutan otomatis (tampil di riwayat entri: "dibuat oleh").
+AUTO_ACTOR = {"id": "system", "name": "Penyusutan otomatis"}
+
+
+async def job_depreciation_auto() -> Dict[str, Any]:
+    """G3-E2 (O6-4) — job penjadwal harian `depreciation_auto`: untuk tiap PT aktif yang menyalakan
+    `aset.penyusutan_otomatis` (bawaan mati) dan hari ini (WIB) ≥ `aset.tanggal_penyusutan_otomatis` (bawaan 1),
+    jalankan penyusutan BULAN LALU lewat `run_depreciation` yang sama dengan tombol: idempoten per aset × periode
+    (dijalankan tiap hari = tidak ada jurnal kedua), bertanggal akhir periode (P8), periode tertutup ditolak sebelum
+    klaim apa pun (P2) dan PT lain tetap jalan, jurnal gagal tercatat di Posting Gagal dan diulang di run berikutnya.
+    Hanya bulan lalu: aset yang periodenya tertinggal dilewati beralasan "periode melompat" (dikejar manual)."""
+    from core_utils import rupiah
+    from services import alert_service
+    from services.config_resolver import value_of
+    hari_ini = tanggal_buku()
+    period = dm.add_months(hari_ini[:7], -1)
+    hari = int(hari_ini[8:10])
+    bagian: List[str] = []
+    dijurnal = 0
+    for eid in sorted(await alert_service._active_entities()):
+        ctx = {"entity_id": eid}
+        if not await value_of("aset.penyusutan_otomatis", ctx):
+            continue
+        nama = await _entity_name(eid)
+        tanggal = int(await value_of("aset.tanggal_penyusutan_otomatis", ctx) or 1)
+        if hari < tanggal:
+            bagian.append(f"{nama}: menunggu tanggal {tanggal}")
+            continue
+        try:
+            res = await run_depreciation(period, AUTO_ACTOR, scope={"entity_id": {"$in": [eid]}})
+        except gl_service.ClosedPeriodError:
+            bagian.append(f"{nama}: periode {period} ditutup — tidak disusutkan")
+            continue
+        except ValueError as exc:
+            bagian.append(f"{nama}: {exc}")
+            continue
+        dijurnal += res["posted"]
+        teks = f"{nama}: {res['posted']} aset dijurnal ({rupiah(res['total_amount'])}), {res['skipped']} dilewati"
+        if res["failed"]:
+            teks += f", {len(res['failed'])} gagal (lihat Posting Gagal)"
+        bagian.append(teks)
+    if not bagian:
+        return {"created": 0, "scanned": 0, "detail": "Tidak ada PT yang menyalakan penyusutan otomatis."}
+    return {"created": dijurnal, "scanned": len(bagian), "detail": f"Penyusutan {period} — " + " · ".join(bagian)}
+
+
 def _expected_period(a: Dict[str, Any], start: str) -> str:
     """PK-22 — periode penyusutan berikutnya yang sah: `last_depreciation_period` + 1 bulan; aset lama tanpa field itu
     tetapi sudah disusutkan → bulan perolehan + jumlah bulan tersusut; belum pernah → bulan perolehan."""
