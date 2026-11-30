@@ -4,8 +4,8 @@
 
 Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu edit dokumen?": **semua jenis yang terdaftar di registri cetak** bisa diatur naskah, kop, tanda tangan, dan bagian tampil/sembunyi-nya di Desainer PDF (keputusan O2-1, tahap 1; kolom tabel tahap berikut). Jenis lain tercantum di bawah dengan alasannya.
 
-* Jenis nomor di katalog: **78** · dicetak lewat registri: **26** · tidak dicetak: **27** · ditunda: **25**.
-* Jenis cetak di registri (`DOC_REGISTRY`): **28**.
+* Jenis nomor di katalog: **78** · dicetak lewat registri: **30** · tidak dicetak: **27** · ditunda: **21**.
+* Jenis cetak di registri (`DOC_REGISTRY`): **30**.
 
 ## 1. Jenis nomor × cetakan
 
@@ -14,11 +14,11 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `so` | Pesanan penjualan | Penjualan | `sales_orders` | `sales_order` — Pesanan Penjualan | Dapat diedit |
 | `sos` | Pesanan sampel | Penjualan | `sales_orders` | `sales_order` — Pesanan Penjualan | Dapat diedit |
 | `sj` | Surat jalan | Penjualan | `shipments` | `shipment` — Surat Jalan | Dapat diedit |
-| `cn` | Nota kredit | Penjualan | `credit_notes` | — | Ditunda (akan dicetak): Resolver cetak ditambahkan di G3-D (T3/T4). (G3-D) |
-| `dn` | Nota debit | Penjualan | `credit_notes` | — | Ditunda (akan dicetak): Resolver cetak ditambahkan di G3-D (T3/T4). (G3-D) |
+| `cn` | Nota kredit | Penjualan | `credit_notes` | `credit_note` — Nota Kredit / Debit Penjualan | Dapat diedit |
+| `dn` | Nota debit | Penjualan | `credit_notes` | `credit_note` — Nota Kredit / Debit Penjualan | Dapat diedit |
 | `amd` | Amandemen dokumen | Penjualan | `doc_amendments` | — | Ditunda (akan dicetak): Amandemen dokumen dikirim ke pelanggan lewat nota kredit/debit yang lahir darinya; naskah amandemen sendiri belum dirancang. (N3 tahap lanjut) |
 | `sret` | Retur penjualan | Penjualan | `sales_returns` | `sales_return` — Nota Retur Jual | Dapat diedit |
-| `cn_retur` | Nota kredit retur | Penjualan | `credit_notes` | — | Ditunda (akan dicetak): Resolver cetak ditambahkan di G3-D (T3/T4). (G3-D) |
+| `cn_retur` | Nota kredit retur | Penjualan | `credit_notes` | `credit_note` — Nota Kredit / Debit Penjualan | Dapat diedit |
 | `scr` | Pemakaian saldo kredit pelanggan | Penjualan | `store_credit_redemptions` | — | Tidak dicetak: Pemakaian saldo kredit pelanggan: catatan internal, tampil di rekening koran. |
 | `cf` | Masukan pelanggan | Penjualan | `customer_feedbacks` | — | Tidak dicetak: Masukan pelanggan: catatan internal CRM. |
 | `pin` | Permintaan internal | Penjualan | `internal_requests` | — | Tidak dicetak: Permintaan internal antar-PT: catatan internal; dokumen cetaknya adalah transaksi antar-PT. |
@@ -45,7 +45,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `cb` | Kontrabon | Keuangan | `contra_bons` | `contra_bon` — Tanda Terima Kontrabon | Dapat diedit |
 | `rpb` | Rencana pembayaran | Keuangan | `payment_plans` | — | Ditunda (akan dicetak): Resolver cetak ditambahkan di G3-D (T3/T4). (G3-D) |
 | `slb` | Keputusan selisih bayar | Keuangan | `payment_variance_decisions` | — | Tidak dicetak: Keputusan selisih bayar: catatan keputusan internal. |
-| `denda` | Nota denda | Keuangan | `penalties` | — | Ditunda (akan dicetak): Resolver cetak ditambahkan di G3-D (T3/T4). (G3-D) |
+| `denda` | Nota denda | Keuangan | `penalties` | `penalty` — Nota Denda Keterlambatan | Dapat diedit |
 | `case` | Kasus keuangan | Keuangan | `finance_cases` | — | Tidak dicetak: Kasus keuangan: catatan internal Pusat Kasus. |
 | `fa` | Aset tetap | Keuangan | `fin_fixed_assets` | — | Ditunda (akan dicetak): Voucher aset tetap: dicetak auditor; menunggu paket aset tetap. (AT-1/AT-2 (G3-E, G6-C)) |
 | `pd` | Uang muka karyawan | Keuangan | `cash_advances` | — | Ditunda (akan dicetak): Uang muka karyawan (PD): bukti kas keluar mengikuti BKK. (BK-1 (G5-C)) |
@@ -121,6 +121,8 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `tax_invoice` | Faktur Pajak | `tax_invoices` | `tax_invoice` | ya | `fkt` |
 | `rfq` | Permintaan Penawaran (RFQ) | `rfqs` | `purchase_order` | ya | `rfq` |
 | `landed_cost` | Voucher Landed Cost | `landed_cost_vouchers` | `purchase_order` | ya | `lcv` |
+| `credit_note` | Nota Kredit / Debit Penjualan | `credit_notes` | `sales_return` | ya | `cn`, `dn`, `cn_retur` |
+| `penalty` | Nota Denda Keterlambatan | `penalties` | `penalty` | ya | `denda` |
 | `inspection_spk` | SPK Inspeksi & QC | `inspections` | `inspection` | ya | `ins` |
 
 ## 3. Cetakan di luar Desainer PDF (mesin lain)

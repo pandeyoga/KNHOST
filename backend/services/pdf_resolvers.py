@@ -1647,6 +1647,81 @@ async def resolve_inspection_spk(doc, db):
     }
 
 
+
+# ── Nota Kredit / Nota Debit Penjualan (G3-D) — dari credit_notes ───────────────────────────────────────────────────
+_SUMBER_NOTA = {"sales_return": "Retur penjualan", "sales_return_roll": "Retur penjualan (per roll)",
+                "amendment": "Amandemen pesanan", "od_item_cancel": "Batal item pesanan khusus"}
+
+
+async def resolve_credit_note(doc, db):
+    """Nota kredit / nota debit penjualan (`credit_notes`, dibedakan `kind`) yang dikirim ke pelanggan. Hanya MEMBACA dokumen
+    terbit; nilai (DPP, PPN, total) = yang sudah tertulis di nota, tidak dihitung ulang."""
+    debit = doc.get("kind") == "debit_note"
+    items = []
+    for i, ln in enumerate(doc.get("lines") or [], 1):
+        qty = ln.get("quantity", ln.get("qty"))
+        desc = ln.get("product_name") or ln.get("description") or ln.get("product_id") or "-"
+        ket = ln.get("label") or ln.get("reason") or ln.get("field") or ""
+        total = ln.get("line_total", ln.get("net"))
+        items.append({"no": i, "desc": desc, "ket": ket or "-",
+                      "qty": f"{fmt_num(qty)} {ln.get('unit') or ''}".strip() if qty not in (None, "") else "-",
+                      "harga": fmt_rp(ln["unit_price"]) if ln.get("unit_price") not in (None, "") else "-",
+                      "total": fmt_rp(total) if total not in (None, "") else "-"})
+    net, ppn, gross = _num(doc.get("net_amount")), _num(doc.get("ppn_amount")), _num(doc.get("gross_amount"))
+    totals = [{"label": "DPP", "value": fmt_rp(net)}]
+    if ppn > 0:
+        totals.append({"label": "PPN", "value": fmt_rp(ppn)})
+    totals.append({"label": "Total Nota Debit" if debit else "Total Nota Kredit", "value": fmt_rp(gross), "strong": True})
+    meta = [{"label": "No. Pesanan Penjualan", "value": doc.get("order_number") or "-"},
+            {"label": "Sumber", "value": _SUMBER_NOTA.get(doc.get("source"), doc.get("source") or "-")}]
+    if doc.get("reason_label"):
+        meta.append({"label": "Alasan", "value": doc["reason_label"]})
+    if debit and doc.get("due_date"):
+        meta.append({"label": "Jatuh Tempo", "value": fmt_date(doc.get("due_date"))})
+    meta.append({"label": "Dibuat oleh", "value": doc.get("created_by") or "-"})
+    return {
+        "title": "Nota Debit" if debit else "Nota Kredit", "number": doc.get("number"),
+        "date": fmt_date(doc.get("issued_at") or doc.get("created_at")), "status": doc.get("status"),
+        "party_to": {"title": "Kepada Yth (Pelanggan)", "name": doc.get("customer_name")},
+        "meta": meta,
+        "columns": [_col("no", "No", "num"), _col("desc", "Produk / Uraian"), _col("ket", "Keterangan"),
+                    _col("qty", "Jumlah", "num"), _col("harga", "Harga", "num"), _col("total", "Nilai", "num")],
+        "items": items, "totals": totals, "terbilang": terbilang(gross), "notes": doc.get("notes"),
+        "signatures": [{"label": "Diterbitkan", "role": "Finance", "name": doc.get("created_by")},
+                       {"label": "Diterima", "role": "Pelanggan", "name": ""}],
+        "_amount": gross,
+    }
+
+
+# ── Nota Denda Keterlambatan (G3-D) — dari penalties ───────────────────────────────────────────────────────────────
+async def resolve_penalty(doc, db):
+    """Nota denda keterlambatan bayar. Angka denda = yang sudah dihitung & tersimpan (`amount`, `explain[]`); resolver tidak
+    menghitung ulang."""
+    rows = [("Tagihan", doc.get("line_label") or "-"), ("Jatuh tempo tagihan", fmt_date(doc.get("due_date")) or "-"),
+            ("Dasar denda", fmt_rp(doc.get("base_amount"))), ("Hari terlambat", f"{int(_num(doc.get('days_late')))} hari"),
+            ("Hari kena denda", f"{int(_num(doc.get('billable_days')))} hari (tenggang {int(_num(doc.get('grace_days')))} hari)"),
+            ("Tarif", f"{fmt_num(doc.get('rate_pct_per_month'))}% per bulan")]
+    items = [{"no": i, "uraian": k, "nilai": v} for i, (k, v) in enumerate(rows, 1)]
+    amount = _num(doc.get("amount"))
+    expl = [str(x) for x in (doc.get("explain") or []) if x]
+    return {
+        "title": "Nota Denda Keterlambatan", "number": doc.get("number"),
+        "date": fmt_date(doc.get("created_at")), "status": doc.get("status_label") or doc.get("status"),
+        "party_to": {"title": "Kepada Yth (Pelanggan)", "name": doc.get("customer_name")},
+        "meta": [{"label": "No. Pesanan Penjualan", "value": doc.get("doc_number") or "-"},
+                 {"label": "Rencana Bayar", "value": doc.get("plan_number") or "-"},
+                 {"label": "Jatuh Tempo", "value": fmt_date(doc.get("due_date")) or "-"},
+                 {"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}],
+        "columns": [_col("no", "No", "num"), _col("uraian", "Uraian"), _col("nilai", "Nilai", "num")],
+        "items": items,
+        "totals": [{"label": "Total Denda", "value": fmt_rp(amount), "strong": True}],
+        "terbilang": terbilang(amount), "notes": " ".join(expl) or doc.get("decision_note") or None,
+        "signatures": [{"label": "Diterbitkan", "role": "Finance", "name": doc.get("created_by")},
+                       {"label": "Diterima", "role": "Pelanggan", "name": ""}],
+        "_amount": amount,
+    }
+
+
 # ─── SSOT Registry ───────────────────────────────────────────────────────────
 def _tok(label: str, meta: str) -> dict:
     """Token naskah milik satu jenis (G3-D): nilai = baris info (`meta`) berlabel `meta` pada dokumen yang tercetak. Tanpa uang."""
@@ -1707,5 +1782,15 @@ DOC_REGISTRY = {
     # ── FASE I — SPK Inspeksi & QC (2026-08-23) ──────────────────────────────
     # `esignable=True`: lembar ini dipakai sebagai bukti keputusan terima/tolak yang
     # dibaca supplier & mitra makloon, jadi tanda tangannya bermakna.
+    # ── G3-D (N3-a) — jenis yang datanya sudah siap cetak: naskah/kop/tanda tangan diatur di Desainer PDF ──────────────
+    # Izin lihat = pintu rincian dokumennya (nota kredit dibuka dari Retur Jual; nota denda dari Rencana Pembayaran).
+    "credit_note":     {"label": "Nota Kredit / Debit Penjualan", "collection": "credit_notes", "module": "sales_return", "esignable": True,
+                        "resolver": resolve_credit_note,
+                        "tokens": {"no_pesanan": _tok("Nomor pesanan penjualan", "No. Pesanan Penjualan"),
+                                   "jatuh_tempo": _tok("Tanggal jatuh tempo (nota debit)", "Jatuh Tempo")}},
+    "penalty":         {"label": "Nota Denda Keterlambatan", "collection": "penalties", "module": "penalty", "esignable": True,
+                        "resolver": resolve_penalty,
+                        "tokens": {"no_pesanan": _tok("Nomor pesanan penjualan", "No. Pesanan Penjualan"),
+                                   "jatuh_tempo": _tok("Jatuh tempo tagihan yang terlambat", "Jatuh Tempo")}},
     "inspection_spk":  {"label": "SPK Inspeksi & QC",   "collection": "inspections",     "module": "inspection",     "esignable": True,  "resolver": resolve_inspection_spk},
 }

@@ -21,14 +21,14 @@ from typing import Any, Dict, List
 #: jenis nomor → jenis cetak registri (Desainer PDF).
 KIND_PRINT: Dict[str, str] = {
     # Penjualan
-    "so": "sales_order", "sos": "sales_order", "sj": "shipment",
+    "so": "sales_order", "sos": "sales_order", "sj": "shipment", "cn": "credit_note", "dn": "credit_note", "cn_retur": "credit_note",
     "sret": "sales_return", "sord": "special_order", "inv": "invoice",
     # Pembelian & produksi
     "po": "purchase_order", "pr": "purchase_requisition", "rfq": "rfq", "pret": "purchase_return",
     "dn_retur_beli": "purchase_return", "vb": "vendor_bill", "vbm": "vendor_bill", "lcv": "landed_cost",
     "mko": "makloon_spk", "msj": "makloon_sj",
     # Keuangan
-    "fkt": "tax_invoice", "ar": "ar_receipt", "cb": "contra_bon",
+    "fkt": "tax_invoice", "ar": "ar_receipt", "cb": "contra_bon", "denda": "penalty",
     # Gudang
     "trf": "transfer", "grn": "goods_receipt", "ins": "inspection_spk", "reg": "cycle_count", "lg": "delivery_manifest",
     # Antar-PT, R&D
@@ -49,12 +49,8 @@ _RFID = "Nomor internal RFID dekat gerbang (terkunci, H7); label ZPL lewat edito
 
 #: jenis nomor tanpa jenis cetak registri: status + alasan (WAJIB beralasan).
 NOT_PRINTED: Dict[str, Dict[str, str]] = {
-    "cn": _tunda("Resolver cetak ditambahkan di G3-D (T3/T4).", "G3-D"),
-    "dn": _tunda("Resolver cetak ditambahkan di G3-D (T3/T4).", "G3-D"),
-    "cn_retur": _tunda("Resolver cetak ditambahkan di G3-D (T3/T4).", "G3-D"),
     "je": _tunda("Resolver cetak ditambahkan di G3-D (T3/T4).", "G3-D"),
     "rpb": _tunda("Resolver cetak ditambahkan di G3-D (T3/T4).", "G3-D"),
-    "denda": _tunda("Resolver cetak ditambahkan di G3-D (T3/T4).", "G3-D"),
     "pdn": _tunda("Resolver cetak ditambahkan di G3-D (T3/T4).", "G3-D"),
     # Penjualan
     "amd": _tunda("Amandemen dokumen dikirim ke pelanggan lewat nota kredit/debit yang lahir darinya; naskah amandemen sendiri belum dirancang.", "N3 tahap lanjut"),
