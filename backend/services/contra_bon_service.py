@@ -1075,7 +1075,6 @@ async def _cabut_potongan_kalah(cb_id: str, ded_id: str, actor: Dict[str, Any]) 
     potongan tertinggal (dulu `_save` utuh bersyarat versi → `ContraBonConflict`, potongan tetap tersimpan, kolam
     terlampaui). Salinan basi penulis lain gagal di syarat versinya sendiri. Total dihitung ulang sesudahnya (upaya terbaik,
     bersyarat versi; penyimpanan berikut juga menghitung ulang)."""
-    from pymongo import ReturnDocument
     sesudah = await db[COLL].find_one_and_update(
         {"id": cb_id}, {"$pull": {"deductions": {"id": ded_id}}, "$inc": {"version": 1},
                         "$set": {"updated_at": now_iso()},

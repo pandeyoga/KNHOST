@@ -45,7 +45,7 @@ import { payBodyFor, rencanaPotonganBanyak, teksPotonganBanyak } from "../financ
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const ENT = [{ id: "ent_ksc", short_name: "Sukacita", legal_name: "PT Kain Suka Cita" }];
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
-const nbsp = (s) => String(s || "").replace(/ /g, " ");
+const nbsp = (s) => String(s || "").replace(/\u00a0/g, " ");
 async function flush(n = 10) { for (let i = 0; i < n; i += 1) await act(async () => {}); }
 let roots = [];
 async function mount(el) {
