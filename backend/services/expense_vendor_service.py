@@ -1,0 +1,188 @@
+"""G4-C (VB-1, rancangan vendor biaya §5.1, keputusan F2–F4, M17) — master VENDOR NON-PRODUK (vendor biaya).
+
+Satu koleksi `suppliers` (bukan koleksi baru): baris `vendor_kind="non_produk"`, selalu `entity_id="all"` (F4: dipakai
+bersama semua PT; tagihannya per PT) — PT tidak pernah diambil dari isi permintaan (N1). Kode dari urutan `SUP-`
+bersama. Field yang dipakai: identitas, NPWP, PIC, `goods_type` (= "Jenis jasa"), termin, rekening (`bank`), akun beban
+bawaan baris tagihan (`default_expense_account_code`), catatan, status.
+
+Ubah jenis SATU vendor (`ubah_jenis`) berpenahan: dokumen pembelian yang masih berjalan (PO, kontrabon, kontrak), potongan
+yang belum dipakai (nota debit retur beli, uang muka) — semuanya berbuku di Hutang Usaha / uang muka pemasok produk dan
+tidak punya jalan pakai di jenis biaya (09-DP-07). Tagihan lama TIDAK berpindah: tetap di akun potretnya (M21). Ubah
+jenis massal hanya lewat skrip F10 (paket uang muka, G5-B).
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from fastapi import HTTPException
+
+from core_utils import new_id, now_iso, safe_doc
+from db import db
+from services import vendor_kind as vk
+
+#: Field yang boleh diisi/diubah lewat layar Vendor Non-produk.
+FIELD_UBAH = ("name", "npwp", "pic_name", "phone", "email", "address", "city", "goods_type", "payment_term_code",
+              "default_expense_account_code", "bank", "notes", "status")
+#: Status PO yang masih berjalan (dokumen pembelian aktif) — penahan ubah jenis.
+_PO_SELESAI = ("cancelled", "closed", "completed", "rejected")
+_CB_SELESAI = ("paid", "cancelled")
+
+
+async def akun_beban(code: str, entity_id: Optional[str] = None) -> str:
+    """Kode akun beban aktif & boleh diposting (templat grup bila `entity_id` kosong). Kosong → "". Salah → 400."""
+    from services import gl_service as gl
+    code = (code or "").strip()
+    if not code:
+        return ""
+    await gl.seed_default_coa()
+    acc = (await gl.effective_accounts([code], entity_id or None)).get(code)
+    if not acc or acc.get("type") != "expense" or acc.get("is_postable") is False or acc.get("is_active") is False:
+        raise HTTPException(status_code=400, detail=f"Akun {code} bukan akun beban aktif yang boleh diposting.")
+    return code
+
+
+async def _kode_baru() -> str:
+    from core_utils import next_doc_number
+    return await next_doc_number("suppliers", "code", "SUP-", scheme="shared")
+
+
+def _rapikan(data: Dict[str, Any]) -> Dict[str, Any]:
+    from routers.suppliers import _clean_bank
+    from services.text_normalize import nama_orang, nama_usaha, phone_id
+    out: Dict[str, Any] = {}
+    for k in FIELD_UBAH:
+        if k not in data:
+            continue
+        v = data[k]
+        if k == "name":
+            v = nama_usaha(str(v or ""))
+        elif k == "pic_name":
+            v = nama_orang(str(v or ""))
+        elif k == "phone":
+            try:
+                v = phone_id(str(v or "")) if v else ""
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif k == "bank":
+            v = _clean_bank(v)
+        elif k == "status":
+            v = "inactive" if str(v or "") == "inactive" else "active"
+        elif isinstance(v, str):
+            v = v.strip()
+        out[k] = v
+    return out
+
+
+async def buat(data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    from dependencies import audit
+    from services import group_partner_service as _grp
+    isi = _rapikan(data)
+    if not str(isi.get("name") or "").strip():
+        raise HTTPException(status_code=400, detail="Nama vendor wajib diisi.")
+    await _grp.assert_new_supplier_allowed(isi["name"], isi.get("npwp", ""))
+    isi["default_expense_account_code"] = await akun_beban(isi.get("default_expense_account_code", ""))
+    now = now_iso()
+    doc = {"id": new_id("sup"), "code": await _kode_baru(), "vendor_kind": vk.NON_PRODUK, "entity_id": "all",
+           "name": "", "npwp": "", "pic_name": "", "phone": "", "email": "", "address": "", "city": "",
+           "goods_type": "", "payment_term_code": "", "default_expense_account_code": "", "bank": {}, "notes": "",
+           **isi, "status": "active", "origin_type": "local", "created_by": actor.get("name", ""),
+           "created_by_id": actor.get("id", ""), "created_at": now, "updated_at": now}
+    await db.suppliers.insert_one(dict(doc))
+    await audit(actor.get("name", ""), "expense_vendor_created", "supplier", doc["id"],
+                {"code": doc["code"], "name": doc["name"], "vendor_kind": vk.NON_PRODUK})
+    return safe_doc(doc)
+
+
+async def ambil(vendor_id: str) -> Dict[str, Any]:
+    doc = await db.suppliers.find_one({"id": vendor_id, **vk.Q_NON_PRODUK}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Vendor non-produk tidak ditemukan.")
+    return safe_doc(doc)
+
+
+async def ubah(vendor_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    lama = await ambil(vendor_id)
+    isi = _rapikan(data)
+    if not isi:
+        raise HTTPException(status_code=400, detail="Tidak ada isian yang bisa diubah.")
+    if "name" in isi and not isi["name"]:
+        raise HTTPException(status_code=400, detail="Nama vendor wajib diisi.")
+    if "name" in isi or "npwp" in isi:
+        from services import group_partner_service as _grp
+        await _grp.assert_new_supplier_allowed(isi.get("name", lama.get("name", "")), isi.get("npwp", lama.get("npwp", "")))
+    if "default_expense_account_code" in isi:
+        isi["default_expense_account_code"] = await akun_beban(isi["default_expense_account_code"])
+    isi["updated_at"] = now_iso()
+    baru = await db.suppliers.find_one_and_update({"id": vendor_id, **vk.Q_NON_PRODUK}, {"$set": isi},
+                                                  projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    await audit(actor.get("name", ""), "expense_vendor_updated", "supplier", vendor_id,
+                {k: v for k, v in isi.items() if k != "updated_at"}, before={k: lama.get(k) for k in isi})
+    return safe_doc(baru)
+
+
+async def penahan_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> List[Dict[str, Any]]:
+    """Dokumen yang menahan ubah jenis `sup` ke `tujuan` (kosong = boleh). Tiap butir: `{jenis, jumlah, kalimat}`."""
+    sid = sup["id"]
+    out: List[Dict[str, Any]] = []
+
+    async def tambah(jenis: str, coll: str, q: Dict[str, Any], kalimat: str) -> None:
+        n = await db[coll].count_documents(q)
+        if n:
+            out.append({"jenis": jenis, "jumlah": n, "kalimat": kalimat.format(n=n)})
+    await tambah("kontrabon", "contra_bons", {"supplier_id": sid, "status": {"$nin": list(_CB_SELESAI)}},
+                 "{n} kontrabon belum selesai (bayar atau batalkan dulu)")
+    if tujuan == vk.NON_PRODUK:
+        await tambah("po", "purchase_orders", {"supplier_id": sid, "status": {"$nin": list(_PO_SELESAI)}},
+                     "{n} PO masih berjalan (selesaikan atau tutup dulu)")
+        await tambah("kontrak", "supplier_contracts", {"partner_id": sid, "status": "active"},
+                     "{n} kontrak pemasok aktif (akhiri dulu)")
+        from services import contra_bon_service as cbs
+        kredit = await cbs.available_credits(sid, "all")
+        if kredit["purchase_returns"]:
+            out.append({"jenis": "nota_debit", "jumlah": len(kredit["purchase_returns"]),
+                        "kalimat": f"{len(kredit['purchase_returns'])} nota debit retur beli belum dipotong"})
+        uang_muka = len(kredit["supplier_advances"]) or (1 if float(sup.get("advance_balance") or 0) > 0.01 else 0)
+        if uang_muka:
+            out.append({"jenis": "uang_muka", "jumlah": uang_muka,
+                        "kalimat": "masih ada sisa uang muka ke pemasok ini (pakai atau kembalikan dulu)"})
+    return out
+
+
+async def pratinjau_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> Dict[str, Any]:
+    if tujuan not in vk.JENIS:
+        raise HTTPException(status_code=400, detail="Jenis vendor harus Produk atau Non-produk.")
+    tagihan_terbuka = await db.vendor_bills.count_documents(
+        {"supplier_id": sup["id"], "status": {"$in": ["draft", "pending_approval", "posted"]}})
+    return {"supplier_id": sup["id"], "dari": vk.jenis(sup), "ke": tujuan, "penahan": await penahan_ubah_jenis(sup, tujuan),
+            "tagihan_terbuka": tagihan_terbuka,
+            "catatan": ("Tagihan yang sudah ada tetap di akun hutangnya semula sampai lunas." if tagihan_terbuka else "")}
+
+
+async def ubah_jenis(sup: Dict[str, Any], tujuan: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    if len((alasan or "").strip()) < 5:
+        raise HTTPException(status_code=400, detail="Alasan ubah jenis wajib diisi (min. 5 karakter).")
+    if sup.get("partner_kind") == "entity" or sup.get("group_entity_id"):
+        raise HTTPException(status_code=409, detail="Pemasok “Entitas grup” tidak bisa diubah jenisnya.")
+    p = await pratinjau_ubah_jenis(sup, tujuan)
+    if p["dari"] == tujuan:
+        raise HTTPException(status_code=409, detail=f"Vendor ini sudah berjenis {vk.LABEL[tujuan]}.")
+    if p["penahan"]:
+        raise HTTPException(status_code=409, detail="Jenis vendor belum bisa diubah: "
+                            + "; ".join(x["kalimat"] for x in p["penahan"]) + ".")
+    sets: Dict[str, Any] = {"vendor_kind": tujuan, "kind_changed_at": now_iso(), "kind_changed_by": actor.get("name", ""),
+                            "updated_at": now_iso()}
+    if tujuan == vk.NON_PRODUK:
+        sets["entity_id"] = "all"   # F4 — vendor non-produk dipakai bersama semua PT
+    baru = await db.suppliers.find_one_and_update({"id": sup["id"], "vendor_kind": sup.get("vendor_kind")},
+                                                  {"$set": sets}, projection={"_id": 0},
+                                                  return_document=ReturnDocument.AFTER)
+    if not baru:
+        raise HTTPException(status_code=409, detail="Data vendor baru saja berubah. Muat ulang lalu ulangi.")
+    await audit(actor.get("name", ""), "supplier_kind_changed", "supplier", sup["id"],
+                {"vendor_kind": tujuan, "entity_id": sets.get("entity_id", sup.get("entity_id"))},
+                before={"vendor_kind": vk.jenis(sup), "entity_id": sup.get("entity_id")}, reason=alasan.strip())
+    return safe_doc(baru)

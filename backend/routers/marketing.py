@@ -213,13 +213,21 @@ async def campaign_budget_summary(request: Request, entity_id: Optional[str] = N
 
 @router.get("/marketing/vendor-options")
 async def campaign_vendor_options(request: Request) -> List[Dict[str, Any]]:
-    """Daftar vendor (supplier) ringkas untuk form tagihan kampanye — id & nama saja."""
+    """Daftar vendor (supplier) ringkas untuk form tagihan kampanye — id, nama, jenis.
+
+    G4-C (VB-1, F9) — vendor non-produk (vendor biaya) didahulukan; vendor produk TETAP ditawarkan seperti sebelumnya
+    (menyimpang dari rancangan §5.13: penyempitan ke "non-produk + produk yang pernah ditagih kampanye" menunggu daftar
+    reklasifikasi F10, supaya PT yang belum menyalakan tagihan biaya tidak berubah — anti-tujuan §2)."""
     await require_permission(request, "marketing", "update")
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("suppliers", {}, ctx)
     q = {"$and": [{"$or": [scope, {"entity_id": "all"}]}, {"group_entity_id": {"$in": [None, ""]}},
                   {"status": {"$nin": ["inactive", "blocked"]}}]}
-    return await db.suppliers.find(q, {"_id": 0, "id": 1, "name": 1}).sort("name", 1).to_list(1000)
+    from services import vendor_kind as _vk
+    rows = await db.suppliers.find(q, {"_id": 0, "id": 1, "name": 1, "vendor_kind": 1}).sort("name", 1).to_list(1000)
+    for r in rows:
+        r["vendor_kind"] = _vk.jenis(r)
+    return sorted(rows, key=lambda r: (r["vendor_kind"] != _vk.NON_PRODUK, r.get("name") or ""))
 
 
 @router.post("/marketing/campaigns/{cid}/vendor-bills")

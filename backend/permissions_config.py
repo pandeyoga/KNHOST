@@ -1228,6 +1228,23 @@ for _role, _mods in G3C_NOMINAL_PAIRS.items():
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
+# G4-C (VB-1; keputusan pemilik F2/F3, 29 Nov; prinsip "wewenang hanya izin") — VENDOR NON-PRODUK (vendor biaya: ATK,
+# sewa, listrik, jasa) di master `suppliers` (`vendor_kind="non_produk"`). Sumber daya baru `vendor_biaya` (modul
+# "Vendor & Tagihan Biaya", tab Keuangan › Hutang › Vendor Non-produk): `view` daftar & rincian (baris non-produk di
+# `/suppliers` hanya bagi pemegang izin ini), `create`/`update`/`delete` (nonaktifkan) vendor; ubah jenis satu pemasok
+# butuh `supplier.update` + `vendor_biaya.update`. Penerima bawaan = pengelola master pemasok hari ini (Admin, Manajer);
+# Finance ikut lewat K-FIN-01 di bawah (F3). MD, gudang, sales tidak mendapat apa-apa. Instalasi lama menerima pasangan
+# baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9); peran kustom ber-dasar peran itu
+# mengikuti bila modulnya belum diubah (M45).
+# ═══════════════════════════════════════════════════════════════════════════
+G4C_VENDOR_BIAYA_ACTIONS = ("view", "create", "update", "delete")
+G4C_VB1_DEFAULT_PAIRS = {r: {"vendor_biaya": G4C_VENDOR_BIAYA_ACTIONS} for r in ("admin", "manager")}
+for _role, _mods in G4C_VB1_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
 # K-FIN-01 (keputusan pemilik 17 Nov 2026 malam, kata-kata asli: "untuk sekarang finance juga memiliki akses yang sama
 # dengan manager dan jangan dipisah") — izin bawaan peran Finance = izin bawaan peran Manajer (SEMUA sumber daya & aksi),
 # ditambah izin bawaan Finance sendiri yang tidak dimiliki Manajer (keputusan pemilik sebelumnya: `gl_mapping.update`

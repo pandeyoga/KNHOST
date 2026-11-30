@@ -211,6 +211,12 @@ for _r, _tambah in _pc.G3C_NOMINAL_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("nominal", set()).update(DEFAULT_PERMISSIONS["finance"]["nominal"])
+# G4-C (VB-1, F3) — vendor non-produk `vendor_biaya.view/create/update/delete`: Admin, Manajer
+# (`permissions_config.G4C_VB1_DEFAULT_PAIRS`); Finance lewat K-FIN-01 (setara Manajer).
+for _r, _tambah in _pc.G4C_VB1_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("vendor_biaya", set()).update(_pc.G4C_VENDOR_BIAYA_ACTIONS)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

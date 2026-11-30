@@ -470,6 +470,15 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
                     "tagihan, pembayaran); jumlah, satuan, diskon %, tarif PPN dan status tetap terlihat."),
     "resources": ["nominal"], "nav": [], "sensitive": True})
 
+# ─── G4-C (VB-1; keputusan pemilik F2/F3) — vendor non-produk (vendor biaya) dikelola Keuangan ───────────────────────
+# Modul sendiri di grup Keuangan (bukan "Pemasok & Makloon"): pemegang `supplier.*` (mis. peran pembelian/MD) tidak
+# otomatis mengelola atau melihat vendor biaya. Tab Keuangan › Hutang › Vendor Non-produk (`expense-vendors`).
+MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "payable") + 1, {
+    "id": "vendor_biaya", "group": "Keuangan", "label": "Vendor & Tagihan Biaya",
+    "description": ("Vendor non-produk (ATK, sewa, listrik, jasa, kurir) yang dipakai semua PT: daftar, tambah, ubah, "
+                    "nonaktifkan, dan ubah jenis pemasok produk ↔ non-produk."),
+    "resources": ["vendor_biaya"], "nav": ["keuangan", "accounts-payable", "expense-vendors"]})
+
 MODULE_BY_ID = {m["id"]: m for m in MODULE_CATALOG}
 #: PR-T5 — id modul lama → id modul penggantinya. `apply_levels`/`nav_for_levels` menerima id lama (permintaan, uji, dan
 #: `custom_roles.levels` lama); jawaban selalu memakai id baru.
@@ -759,6 +768,12 @@ RESOURCE_LABEL["payment_report"] = "Lapor Bayar Pelanggan"
 ACTION_LABEL.update({"payment_report.create": "Laporkan pelanggan sudah bayar (CBD & DP) dan unggah bukti",
                      "payment_report.decide": "Terima atau tolak laporan bayar lalu catat uang masuk"})
 # G1-B (TAX-S) — Setor pajak (modul Uang Masuk, Piutang & Faktur Pajak): lihat, buat draf, posting, batal.
+RESOURCE_LABEL["vendor_biaya"] = "Vendor Non-produk"   # G4-C (VB-1)
+ACTION_LABEL.update({"vendor_biaya.view": "Lihat vendor non-produk (vendor biaya)",
+                     "vendor_biaya.create": "Tambah vendor non-produk",
+                     "vendor_biaya.update": "Ubah vendor non-produk dan jenis vendor",
+                     "vendor_biaya.delete": "Nonaktifkan vendor non-produk"})
+SENSITIVE_ACTIONS[("vendor_biaya", "delete")] = SENSITIVE_ACTIONS[("supplier", "delete")]   # "menghapus data induk"
 RESOURCE_LABEL["tax_remittance"] = "Setor Pajak"
 ACTION_LABEL.update({"tax_remittance.view": "Lihat setor pajak dan kewajiban per masa",
                      "tax_remittance.create": "Buat dan ubah draf setor pajak, nomor bukti setor, lampiran",
