@@ -27,7 +27,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from dependencies import audit, require_any_permission, require_permission
+from db import db
+from dependencies import audit, denied, has_permission, require_any_permission, require_permission
 from entity_scope import EntityContext, entity_ctx, resolve_scope_ids
 from routers.ar_receipts import ReceiptPayload
 from services import bank_auto_receipt_service as f1
@@ -396,6 +397,10 @@ async def match_group(payload: GroupInput, request: Request,
 async def unmatch_line(line_id: str, request: Request,
                        ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     actor = await require_permission(request, "cash", "create")
+    # G3-E1 (tinjauan putaran 1, Minor 2) — melepas baris catat-langsung membatalkan kas & jurnalnya: izin pencatatnya.
+    ln = await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0, "match_type": 1}) or {}
+    if ln.get("match_type") == "charge" and not await has_permission(actor, "bank_line", "post"):
+        raise denied([("bank_line", "post")])
     try:
         res = await svc.unmatch(line_id, _actor_name(actor), _ids(ctx))
     except Exception as e:  # noqa: BLE001

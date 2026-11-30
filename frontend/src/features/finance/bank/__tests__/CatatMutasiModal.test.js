@@ -226,3 +226,17 @@ test("Pindah dana: Pindah Dana yang sudah ada untuk sisi ini → ditautkan tanpa
   await klik(q(host, "recon-catat-submit"));
   expect(mockPost.mock.calls[0][1]).toEqual({ jenis: "pindah_dana", note: "" });
 });
+
+test("ReconLinesTable: Lepas baris catat-langsung hanya bagi pemegang bank_line.post; dokumen diproses bisa dibatalkan", async () => {
+  const lines = [
+    { ...LINE, id: "D1", status: "matched", match_type: "charge", match_kind: "1:1",
+      charge: { label: "Biaya", account_code: "6-3000", cash_txn_id: "c1" } },
+    { ...LINE, id: "D2", status: "matched", match_type: "manual", match_kind: "1:1" },
+    { ...LINE, id: "D3", dari_mutasi: { status: "proses", label: "Setor pajak", doc_number: "STP-1", doc_id: "trm_1" } },
+  ];
+  const host = await mount(<ReconLinesTable lines={lines} busy="" onAction={() => {}} onOpenMatch={() => {}}
+    onReload={() => {}} onError={() => {}} onNotify={() => {}} perms={{}} onCatat={() => {}} canBook={false} />);
+  expect(q(host, "recon-unmatch-D1")).toBeNull();
+  expect(q(host, "recon-unmatch-D2")).not.toBeNull();
+  expect(q(host, "recon-catat-batal-D3")).not.toBeNull();
+});

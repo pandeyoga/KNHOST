@@ -355,3 +355,30 @@ async def test_G3E1_T2_U16_batalkan_kas_tertinggal_lalu_catat_jenis_lain(klien, 
     assert r.status_code == 200, r.text
     baru = await _kas_semua(db, a)
     assert len(baru) == 1 and baru[0]["id"] != kas["id"] and baru[0]["contra_account_code"] == "6-8000"
+
+
+# ── Perbaikan putaran 1 (Minor 2, Minor 7) ────────────────────────────────────────────────────────────────────────────
+async def test_G3E1_T2_U17_lepas_catat_langsung_butuh_bank_line_post(klien, db, pt, akun, sesi, peran_tanpa_acuan):
+    a = await _baris(db, pt["id"], nominal=8_800)
+    assert (await _catat(klien, pt["h"], a, jenis="biaya_bank")).status_code == 200
+    rid = await peran_tanpa_acuan({"cash": ["view", "create"]})
+    h = await sesi(await akun(rid, entitas=(pt["id"],)), entitas=pt["id"])
+    r = await klien.post(f"{BASE}/{a}/unmatch", headers=h)
+    assert r.status_code == 403 and "Catat dari Mutasi" in r.json()["detail"], r.text
+    assert (await _line(db, a))["status"] == "matched"
+    rid2 = await peran_tanpa_acuan({"cash": ["view", "create"], "bank_line": ["post"]})
+    h2 = await sesi(await akun(rid2, entitas=(pt["id"],)), entitas=pt["id"])
+    assert (await klien.post(f"{BASE}/{a}/unmatch", headers=h2)).status_code == 200
+
+
+async def test_G3E1_T2_U18_migrasi_pemegang_cash_approve(klien, db, kepala_admin):
+    from services.custom_role_service import G3E1_MIGRATION_ID, migrate_g3e1_bank_line_permission
+    r = await klien.post("/api/access/roles", headers=kepala_admin, json={
+        "label": "Penyetuju Kas G3E1", "base_role": "", "permissions": {"cash": ["view", "approve"]},
+        "description": "peran uji"})
+    rid = (r.json().get("role") or r.json())["id"]
+    await db.permission_settings.update_one({"id": "default"}, {"$pull": {"migrations_applied": G3E1_MIGRATION_ID}})
+    hasil = await migrate_g3e1_bank_line_permission()
+    assert rid in hasil["diberi"]
+    rec = await db.permission_settings.find_one({"id": "default"})
+    assert rec["matrix"][rid]["bank_line"] == ["approve"]   # tanpa cash.create → tanpa bank_line.post

@@ -22,6 +22,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { moneyDelete, moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { askReason } from "../../../services/confirmService";
+import { downloadFile } from "../../../hooks/useBlobUrl";   // berkas terlindung: Authorization + X-Entity-Id
 
 /** Masa bawaan = bulan sebelum tanggal mutasi (setoran pajak/gaji biasanya untuk masa lalu). */
 export function masaSebelum(tanggal) {
@@ -245,8 +246,11 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
                   </p>
                   {lampiran.map((a) => (
                     <div key={a.id} className="flex items-center justify-between gap-2 text-fs-12" data-testid={`recon-catat-lampiran-${a.id}`}>
-                      <a className="link-button" href={`${API}/bank-reconciliation/lines/${line.id}/lampiran/${a.id}`}
-                        target="_blank" rel="noreferrer"><Paperclip size={12} aria-hidden="true" /> {a.filename}</a>
+                      <button type="button" className="link-button" data-testid={`recon-catat-lampiran-buka-${a.id}`}
+                        onClick={() => downloadFile(`${API}/bank-reconciliation/lines/${line.id}/lampiran/${a.id}`, a.filename)
+                          .catch((e) => setErr(apiErrorText(e)))}>
+                        <Paperclip size={12} aria-hidden="true" /> {a.filename}
+                      </button>
                       <button type="button" className="icon-button" aria-label={`Hapus ${a.filename}`}
                         data-testid={`recon-catat-lampiran-hapus-${a.id}`} onClick={() => hapus(a)}>
                         <Trash2 size={14} aria-hidden="true" />

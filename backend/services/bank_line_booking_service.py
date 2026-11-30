@@ -213,9 +213,10 @@ async def _satu_pilihan(jenis: str, ln: Dict[str, Any], ent: str, actor: Dict[st
         row["alasan"] = PESAN_NANTI
         return row
     alasan = alasan_baris
-    if not alasan and await izin_kurang(jenis, actor):
+    kurang = await izin_kurang(jenis, actor) if not alasan else []
+    if kurang:
         from dependencies import denied_message
-        alasan = denied_message(list(await izin_kurang(jenis, actor)))
+        alasan = denied_message(list(kurang))
     sumber = info.get("akun")
     if sumber and sumber[0] == "peta":
         akun = await _akun_peta(sumber[1], ent)
@@ -913,17 +914,24 @@ def kunci_dokumen(ln: Dict[str, Any], jenis: str) -> str:
 async def _generasi_bebas(ln: Dict[str, Any], coll: str, id_of, mati: Tuple[str, ...]) -> Tuple[
         Dict[str, Any], str, Optional[Dict[str, Any]]]:
     """Dokumen ber-id tetap dari baris (generasi sekarang) yang sudah dibatalkan di menunya sendiri (tanpa "Batalkan
-    pencatatan") → generasi baris dinaikkan sampai id-nya bebas atau menunjuk dokumen hidup. → (baris, id, dokumen)."""
-    from core_utils import now_iso
+    pencatatan") → generasi berikutnya dipakai sampai id-nya bebas atau menunjuk dokumen hidup. → (baris dengan
+    `catat_generasi` terpakai, id, dokumen). TANPA tulisan (tinjauan putaran 1, Minor 12): generasi baru disimpan di
+    bawah klaim baris (`_simpan_generasi`)."""
     for _ in range(20):
         did = id_of(ln)
         doc = await db[coll].find_one({"id": did}, {"_id": 0})
         if not doc or doc.get("status") not in mati:
             return ln, did, doc
-        await db.bank_statement_lines.update_one({"id": ln["id"], "catat_generasi": ln.get("catat_generasi")},
-                                                 {"$inc": {"catat_generasi": 1}, "$set": {"updated_at": now_iso()}})
-        ln = await db.bank_statement_lines.find_one({"id": ln["id"]}, {"_id": 0}) or ln
+        ln = {**ln, "catat_generasi": _generasi(ln) + 1}
     raise CatatConflict("Dokumen dari mutasi ini sudah terlalu sering dibatalkan. Minta Admin memeriksanya.")
+
+
+async def _simpan_generasi(ln: Dict[str, Any]) -> None:
+    """Generasi yang dipilih `_generasi_bebas` disimpan di baris (di bawah klaim; hanya naik, `$max`)."""
+    from core_utils import now_iso
+    if _generasi(ln):
+        await db.bank_statement_lines.update_one({"id": ln["id"]}, {"$max": {"catat_generasi": _generasi(ln)},
+                                                                     "$set": {"updated_at": now_iso()}})
 
 
 async def _tolak_bila_dokumen_lain(ln: Dict[str, Any], jenis: str) -> Dict[str, Any]:
@@ -1199,6 +1207,7 @@ async def _catat_pindah_dana(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dic
     nama = _nama(actor)
     token = await _klaim(ln, nama)
     try:
+        await _simpan_generasi(ln)
         if not lama:
             await fts.buat({"entity_id": ent, "rekening_asal_id": asal, "rekening_tujuan_id": tujuan,
                             "nominal": amount, "biaya": 0, "tanggal_kirim": ln.get("stmt_date") or "",
@@ -1268,6 +1277,7 @@ async def _catat_setor_pajak(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dic
     nama = _nama(actor)
     token = await _klaim(ln, nama)
     try:
+        await _simpan_generasi(ln)
         doc = lama or await trm.buat_draf(ent, payload, actor, idem_key=kunci)
         info = _info_stp(ln, doc)
         await _tandai_dokumen(ln["id"], info, DM_PROSES, nama)
@@ -1342,6 +1352,7 @@ async def _catat_setor_gaji(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dict
     nama = _nama(actor)
     token = await _klaim(ln, nama)
     try:
+        await _simpan_generasi(ln)
         payload = {"kind": kind, "period": masa, "amount": amount, "paid_date": ln.get("stmt_date") or "",
                    "account_id": ln.get("bank_account_id") or "", "cash_type": ct,
                    "reference": str(isi.get("referensi") or "").strip(),
@@ -1432,10 +1443,10 @@ async def _dokumen_hidup(jenis: str, doc_id: str) -> bool:
         return d.get("status") in fts.HIDUP
     if jenis == "setor_pajak":
         d = await db.tax_remittances.find_one({"id": doc_id}, {"_id": 0, "status": 1}) or {}
-        return d.get("status") in ("memposting", "diposting")
+        return d.get("status") in ("draf", "memposting", "diposting", "membatalkan")
     if jenis == "setor_gaji":
         d = await db.hr_statutory_remittances.find_one({"id": doc_id}, {"_id": 0, "status": 1}) or {}
-        return d.get("status") in ("pending", "done")
+        return d.get("status") in ("pending", "done", "voiding")
     return False
 
 

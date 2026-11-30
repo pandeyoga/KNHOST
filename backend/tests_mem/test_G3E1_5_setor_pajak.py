@@ -167,3 +167,35 @@ async def test_G3E1_T5_U7_lepas_lalu_batal_dari_menu_lalu_catat_lagi(klien, db, 
     assert r.status_code == 200, r.text
     baru = (await _line(db, lid))["dari_mutasi"]["doc_id"]
     assert baru != sid and (await db.tax_remittances.find_one({"id": baru}))["status"] == "diposting"
+
+
+
+# ── Perbaikan putaran 1 (Minor 6) — gagal di tiap langkah: periode tertutup, akun nonaktif, Manajer kosong ───────────
+async def test_G3E1_T5_U8_periode_tertutup_akun_nonaktif_tanpa_tulisan(klien, db, pt):
+    from pembantu import aktifkan_akun, nonaktifkan_akun, tutup_periode
+    lama = await _baris(db, pt["id"], 21_000, "2026-08-14")
+    n_kas, n_stp = await db.cash_transactions.count_documents({}), await db.tax_remittances.count_documents({})
+    c = await tutup_periode(pt["id"], "2026-08")
+    try:
+        r = await _catat(klien, pt["h"], lama, masa="2026-07")
+        assert r.status_code == 409, r.text
+    finally:
+        await db.period_closings.delete_one({"id": c["id"]})
+    lid = await _baris(db, pt["id"], 22_000)
+    await nonaktifkan_akun(pt["id"], "2-1200")
+    try:
+        r = await _catat(klien, pt["h"], lid, masa="2026-11")
+        assert r.status_code == 409, r.text
+    finally:
+        await aktifkan_akun(pt["id"], "2-1200")
+    assert await db.cash_transactions.count_documents({}) == n_kas
+    assert await db.tax_remittances.count_documents({}) == n_stp
+    for x in (lama, lid):
+        ln = await _line(db, x)
+        assert ln["status"] == "unmatched" and "saga_lock" not in ln and not ln.get("dari_mutasi")
+
+
+async def test_G3E1_T5_U9_manajer_kosong_403(klien, db, pt, akun, sesi, peran_manajer_kosong):
+    h = await sesi(await akun(await peran_manajer_kosong(), entitas=(pt["id"],)), entitas=pt["id"])
+    lid = await _baris(db, pt["id"], 23_000)
+    assert (await _catat(klien, h, lid, masa="2026-11")).status_code == 403

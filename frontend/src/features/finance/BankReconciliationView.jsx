@@ -216,9 +216,11 @@ export default function BankReconciliationView({ user = null }) {
     try {
       const b = body || {};
       const intent = lineIntents[action] || lineIntents.other;
-      await intent.send({ id: lineId, aksi: action, ...b },
+      const r = await intent.send({ id: lineId, aksi: action, ...b },
         (k) => moneyPost(`${API}/bank-reconciliation/lines/${lineId}/${action}`, b, k));
-      notify(successMsg || "Perubahan tersimpan.");
+      // G3-E1 (tinjauan putaran 1, Minor 3) — pesan bisa bergantung jawaban server (mis. biaya bank di atas batas =
+      // "diajukan", bukan "dibukukan").
+      notify((typeof successMsg === "function" ? successMsg(r?.data || {}) : successMsg) || "Perubahan tersimpan.");
       setMatchFor(null);
       await loadData();
       return true;

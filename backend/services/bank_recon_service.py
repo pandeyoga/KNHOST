@@ -1917,6 +1917,8 @@ async def list_lines(bank_account_id: str, entity_ids: Optional[List[str]] = Non
                              for a in allocs if a.get("txn_id") in tmap]
         l["matched_txn"] = l["matched_txns"][0] if len(l["matched_txns"]) == 1 else None
         l["allocated_total"] = _round(sum(_round(a.get("amount")) for a in allocs))
+        if l.get("lampiran_catat"):   # G3-E1 (tinjauan putaran 1, Minor 10) — jalur berkas internal tidak dikirim
+            l["lampiran_catat"] = [{k: v for k, v in a.items() if k != "path"} for a in l["lampiran_catat"]]
     return [safe_doc(l) for l in lines]
 
 

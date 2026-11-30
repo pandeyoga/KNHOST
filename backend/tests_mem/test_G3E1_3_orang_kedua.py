@@ -158,6 +158,8 @@ async def test_G3E1_T3_U4_putus_sendiri_lewat_izin_dan_satu_pemegang(klien, db, 
     r = await klien.post(f"{BASE}/{lid2}/catat/setujui", headers=dua_orang["h1"])
     assert r.status_code == 200, r.text
     assert (await _line(db, lid2))["status"] == "matched"
+    jejak = await db.approval_matrix_log.find_one({"stage": "catat_mutasi", "doc_id": lid2}, {"_id": 0})
+    assert jejak and "satu-satunya pemegang izin" in jejak["outcome"], jejak
 
 
 async def test_G3E1_T3_U5_tolak_dan_batal_ajuan(klien, db, pt, dua_orang):

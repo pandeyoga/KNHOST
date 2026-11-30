@@ -109,3 +109,43 @@ async def test_G3E1_T6_U4_izin_payroll_pay(klien, db, pt, akun, sesi, peran_tanp
     rid2 = await peran_tanpa_acuan({"cash": ["view", "create"], "payroll": ["pay"]})
     h2 = await sesi(await akun(rid2, entitas=(pt["id"],)), entitas=pt["id"])
     assert (await _catat(klien, h2, lid, gaji_jenis="bpjs")).status_code == 200
+
+
+
+# ── Perbaikan putaran 1 (Minor 6) — gagal di tiap langkah + ulang dari Posting Gagal + Manajer kosong ────────────────
+async def test_G3E1_T6_U6_periode_tertutup_akun_nonaktif_tanpa_tulisan(klien, db, pt):
+    from pembantu import aktifkan_akun, nonaktifkan_akun, tutup_periode
+    lid = await _baris(db, pt["id"], 10_000)
+    n = await db.hr_statutory_remittances.count_documents({})
+    c = await tutup_periode(pt["id"], "2026-11")
+    try:
+        assert (await _catat(klien, pt["h"], lid, gaji_jenis="bpjs")).status_code == 409
+    finally:
+        await db.period_closings.delete_one({"id": c["id"]})
+    await nonaktifkan_akun(pt["id"], "2-1700")
+    try:
+        assert (await _catat(klien, pt["h"], lid, gaji_jenis="bpjs")).status_code == 400
+    finally:
+        await aktifkan_akun(pt["id"], "2-1700")
+    assert await db.hr_statutory_remittances.count_documents({}) == n
+    ln = await _line(db, lid)
+    assert ln["status"] == "unmatched" and "saga_lock" not in ln and not ln.get("dari_mutasi")
+
+
+async def test_G3E1_T6_U7_ulang_dari_posting_gagal_menautkan(klien, db, pt, paksa_jurnal_gagal):
+    lid = await _baris(db, pt["id"], 9_000)
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=1):
+        assert (await _catat(klien, pt["h"], lid, gaji_jenis="bpjs")).status_code == 409
+    rid = (await _line(db, lid))["dari_mutasi"]["doc_id"]
+    kas = await db.cash_transactions.find_one({"ref_type": "statutory_remittance", "ref_id": rid}, {"_id": 0})
+    r = await klien.post(f"/api/finance/posting-failures/cash_transaction/{kas['id']}/retry", headers=pt["h"])
+    assert r.status_code == 200, r.text
+    assert (await db.hr_statutory_remittances.find_one({"id": rid}))["status"] == "done"
+    ln = await _line(db, lid)
+    assert ln["status"] == "matched" and ln["dari_mutasi"]["status"] == "tertaut"
+
+
+async def test_G3E1_T6_U8_manajer_kosong_403(klien, db, pt, akun, sesi, peran_manajer_kosong):
+    h = await sesi(await akun(await peran_manajer_kosong(), entitas=(pt["id"],)), entitas=pt["id"])
+    lid = await _baris(db, pt["id"], 8_000)
+    assert (await _catat(klien, h, lid, gaji_jenis="bpjs")).status_code == 403

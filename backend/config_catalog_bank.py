@@ -195,6 +195,7 @@ E("bank.catat_mutasi_akun_keluar", group="bank-kasus", section="catat-mutasi", t
           "akun yang bukan beban tidak pernah ditawarkan."),
   example="6-2000, 6-3000 · mutasi PLN Rp 850.000 dicatat ke Beban Utilitas 6-3000",
   consumers=(f"{_CDM}:akun_pilihan",), risk="high", requires_reason=True, permission=("accounting", "manage"),
+  bertanggal=False,
   related=("bank.catat_mutasi_akun_masuk", "kas.batas_biaya_tanpa_tagihan"))
 
 E("bank.catat_mutasi_akun_masuk", group="bank-kasus", section="catat-mutasi", type="list", items="text", default=[],
@@ -206,6 +207,7 @@ E("bank.catat_mutasi_akun_masuk", group="bank-kasus", section="catat-mutasi", ty
           "nonaktif, dan akun yang bukan pendapatan tidak pernah ditawarkan."),
   example="4-9000 · klaim asuransi masuk Rp 2.000.000 dicatat ke Pendapatan Lain-lain 4-9000",
   consumers=(f"{_CDM}:akun_pilihan",), risk="high", requires_reason=True, permission=("accounting", "manage"),
+  bertanggal=False,
   related=("bank.catat_mutasi_akun_keluar",))
 
 E("bank.catat_mutasi_lampiran", group="bank-kasus", section="catat-mutasi", type="enum", default="di_atas_batas",
@@ -218,7 +220,7 @@ E("bank.catat_mutasi_lampiran", group="bank-kasus", section="catat-mutasi", type
         "Bawaan: wajib bila nominalnya perlu persetujuan orang kedua, opsional di bawahnya."),
   impact="Tanpa lampiran yang diwajibkan, pencatatan atau pengajuannya ditolak dengan pesan.",
   example="Wajib bila perlu persetujuan · biaya sewa Rp 3.000.000 dari mutasi → nota sewa harus dilampirkan",
-  consumers=(f"{_CDM}:wajib_lampiran",), risk="medium", permission=("accounting", "manage"))
+  consumers=(f"{_CDM}:wajib_lampiran",), risk="medium", permission=("accounting", "manage"), bertanggal=False)
 
 E("kas.batas_biaya_tanpa_tagihan", group="bank-kasus", section="catat-mutasi", type="money", default=0, min=0,
   max=100000000000, step=100000, unit="Rp", scopes=G,
@@ -229,4 +231,5 @@ E("kas.batas_biaya_tanpa_tagihan", group="bank-kasus", section="catat-mutasi", t
           "tersedia, jadi biaya di atas batas tertahan sampai batasnya dinaikkan."),
   example="Rp 5.000.000 · mutasi sewa gudang Rp 12.000.000 → ditolak, dicatat sebagai tagihan biaya",
   consumers=(f"{_CDM}:batas_f8",), risk="high", requires_reason=True, permission=("accounting", "manage"),
+  bertanggal=False,
   related=("bank.catat_mutasi_akun_keluar",))

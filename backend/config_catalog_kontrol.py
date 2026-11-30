@@ -272,11 +272,13 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
               "jurnalnya baru tercatat sesudah disetujui orang selain pengajunya. 0 = tidak dipakai."),
         impact="Menaikkan nilai ini memperbesar beban dari mutasi bank yang bisa dicatat satu orang tanpa persetujuan.",
         example="Rp 1.000.000 · Rina mencatat biaya sewa Rp 3.000.000 dari mutasi → menunggu persetujuan rekan lain",
-        consumers=_TITIK["catat_mutasi"] + (f"{_DC}:butuh_orang_kedua",),
+        consumers=_TITIK["catat_mutasi"] + (f"{_DC}:butuh_orang_kedua",), bertanggal=False,
         related=(kunci_min_orang("catat_mutasi"), "bank.catat_mutasi_lampiran")),
 }
 #: KF-T4 — kartu di "Semua pengaturan" tanpa editor: kontrol dua orang diubah di satu tempat (tab Kontrol dua orang).
 _EDIT_AT = {"view": "settings-dual-control", "label": "Persetujuan › Kontrol dua orang"}
+#: G3-E1 — aksi kontrol baru sesudah konvensi kunci G2-D: `permission`, `scopes`, `bertanggal` ditulis eksplisit.
+_KONV_EKSPLISIT = ("catat_mutasi",)
 
 for _x in KONTROL_AKSI:
     _cons = tuple(_x["titik"]) + (f"{_DC}:butuh_orang_kedua",)
@@ -288,6 +290,8 @@ for _x in KONTROL_AKSI:
       example=(_CONTOH[_x["aksi"]][0] if _x["aksi"] in _CONTOH else
                f"Rina mengajukan “{_x['label']}” lalu memutuskannya sendiri → ditolak bila 2, lolos bila 1"),
       consumers=_cons, risk="high", requires_reason=True, permission=("settings", "manage"), edit_at=_EDIT_AT,
+      # G3-E1 (INV-CFG-KONV) — kunci kontrol baru menulis `bertanggal` eksplisit (nilai sama dengan bawaan registry).
+      **({"bertanggal": False} if _x["aksi"] in _KONV_EKSPLISIT else {}),
       related=((kunci_batas(_x["aksi"]),) if _x["punya_nominal"] else ()) + (K_ADMIN_BOLEH,),
       status="not_used" if _x["aksi"] in _BELUM_DIPASANG else "active",
       not_used_reason=_BELUM_DIPASANG.get(_x["aksi"], ""))

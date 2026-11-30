@@ -171,7 +171,9 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
     const ok = await confirmMoney({ title: j.title, effect: j.effect(l), amount: l.amount, entityId: l.entity_id,
       entities, confirmLabel: j.confirmLabel, testId: `recon-${jenis}-confirm` });
     if (!ok) return;
-    await onAction(l.id, j.action, j.body, j.done);
+    // G3-E1 (tinjauan putaran 1, Minor 3) — biaya bank di atas batas orang kedua hanya DIAJUKAN: pesan dari server.
+    await onAction(l.id, j.action, j.body, j.action === "book-charge"
+      ? (res) => (res?.hasil === "diajukan" && res?.pesan ? res.pesan : j.done) : j.done);
   }
 
   // G3-E1 — pengajuan "catat dari mutasi" di atas batas orang kedua, dan batal pencatatan jenis dokumen.
@@ -417,7 +419,7 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                     ) : <span className="text-[#C7C7CC]">—</span>}
                   </td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">
-                    {canEdit && l.status === "matched" && (
+                    {canEdit && l.status === "matched" && (l.match_type !== "charge" || bolehCatatLangsung) && (
                       <button data-testid={`recon-unmatch-${l.id}`} className="link-button"
                         style={{ color: "#B4231F" }} disabled={busy === l.id + "unmatch"}
                         onClick={async () => {
@@ -437,7 +439,8 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                       </button>
                     )}
                     {/* G3-E1 — dokumen yang dicatat dari mutasi ini: lepas + batalkan dokumennya (alasan wajib). */}
-                    {onCatat && l.status === "matched" && l.match_type === "dokumen" && l.dari_mutasi?.doc_id && (
+                    {onCatat && l.dari_mutasi?.doc_id && ((l.status === "matched" && l.match_type === "dokumen")
+                      || (l.status === "unmatched" && l.dari_mutasi?.status === "proses")) && (
                       <button type="button" data-testid={`recon-catat-batal-${l.id}`} className="link-button ml-2 text-kn-danger-text"
                         disabled={busy === l.id + "catat/batal"} onClick={() => batalCatat(l)}>
                         <XCircle size={12} aria-hidden="true" /> Batalkan pencatatan

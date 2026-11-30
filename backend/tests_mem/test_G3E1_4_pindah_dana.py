@@ -370,3 +370,18 @@ async def test_G3E1_T4_U16_rekening_lawan_beda_dengan_pdn_baris_ini_409(klien, d
     r = await _catat(klien, pt["h"], keluar, rekening_lawan_id=C)
     assert r.status_code == 409 and "rekening lain" in r.json()["detail"], r.text
     assert await db.fund_transfers.count_documents({"dari_mutasi.line_id": keluar}) == 1
+
+
+async def test_G3E1_T4_U17_akun_transit_nonaktif_tanpa_dokumen(klien, db, pt):
+    from pembantu import aktifkan_akun, nonaktifkan_akun
+    lid = await _baris(db, pt["id"], A, "out", 888_000, "2026-11-27")
+    n = await db.fund_transfers.count_documents({})
+    await nonaktifkan_akun(pt["id"], "1-1150")
+    try:
+        r = await _catat(klien, pt["h"], lid, rekening_lawan_id=B)
+        assert r.status_code in (400, 409), r.text
+    finally:
+        await aktifkan_akun(pt["id"], "1-1150")
+    assert await db.fund_transfers.count_documents({}) == n
+    ln = await _line(db, lid)
+    assert ln["status"] == "unmatched" and "saga_lock" not in ln and not ln.get("dari_mutasi")
