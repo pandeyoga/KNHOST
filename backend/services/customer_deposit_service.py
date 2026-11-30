@@ -187,8 +187,11 @@ async def ubah(customer_id: str, entity_id: str, delta: float, *,
         eff = await _efektif(ent)
         r = _ringkas(c, eid, ent, eff)
         lepas = eff.get(cabut, 0.0) if cabut else 0.0
-        if -d > r["siap"] + lepas + EPS:
-            raise HTTPException(status_code=409, detail=pesan_kurang({**r, "siap": round(r["siap"] + lepas, 2)}, -d))
+        # G5-A R3 (I-1) — lantai: tarik tidak pernah melebihi titipan PT itu (Σ efektif bisa sementara > titipan bila
+        # `bank_verified` berbalik sebelum ember dirapikan); diperiksa di tulisan bersyarat yang sama.
+        boleh = round(min(max(r["saldo"], 0.0), r["siap"] + lepas), 2)
+        if -d > boleh + EPS:
+            raise HTTPException(status_code=409, detail=pesan_kurang({**r, "siap": boleh}, -d))
         inc: Dict[str, float] = {"deposit_balance": d, FIELD_REV: 1}
         if d < 0:
             lama = max(sisa_lama(c), 0.0) if eid and eid == pemilik else 0.0
@@ -303,12 +306,14 @@ async def siap(customer_id: str, entity_id: str) -> float:
 
 
 async def tersedia_untuk_cabut(customer_id: str, entity_id: str, receipt_id: str) -> float:
-    """Titipan yang boleh ditarik bila kwitansi asal `receipt_id` dibatalkan: siap + nilai efektif entrinya."""
+    """Titipan yang boleh ditarik bila kwitansi asal `receipt_id` dibatalkan: min(titipan PT, siap + nilai efektif
+    entrinya) — G5-A R3 (I-1): dilantai titipan PT, jadi pembatalan tidak pernah membuat titipan negatif."""
     c = await baca(customer_id)
     eid = str(entity_id or "") or ((c or {}).get("entity_id") or "")
     ent = entri_pt(c, eid)
     eff = await _efektif(ent)
-    return round(_ringkas(c, eid, ent, eff)["siap"] + eff.get(receipt_id, 0.0), 2)
+    r = _ringkas(c, eid, ent, eff)
+    return round(max(min(r["saldo"], r["siap"] + eff.get(receipt_id, 0.0)), 0.0), 2)
 
 
 async def sebab_uang_baru(receipt: Dict[str, Any]) -> str:
@@ -442,16 +447,18 @@ async def rapikan(customer_id: str, entity_id: str, karena: str = "") -> List[st
 
 
 async def kunci_ulang(receipt_id: str, sebab: str = SEBAB_TRANSFER, karena: str = "") -> Dict[str, float]:
-    """Peristiwa KEBALIKAN (tautan mutasi dilepas → `bank_verified` kembali false): titipan yang dulu dilepas kwitansi ini
-    (`titipan_dilepas.nominal`) dikunci lagi sebesar min(yang dilepas, siap sekarang) — bagian yang sudah terpakai tidak
-    bisa ditarik; kekurangannya dicatat di kwitansi (`titipan_kunci_ulang`) dan jejak audit. Tidak pernah melempar.
-    → `{diminta, dikunci, kurang}`."""
+    """Peristiwa KEBALIKAN (tautan mutasi dilepas → `bank_verified` kembali false). Yang diminta dikunci lagi = titipan
+    yang dulu DILEPAS kwitansi ini (`titipan_dilepas.nominal`, lewat `rapikan`) + entri kwitansi ini yang BELUM dirapikan
+    (G5-A R3, I-1: `rapikan` terlewat → nilai efektifnya kini naik lagi tanpa tulisan). Yang benar-benar dikunci =
+    min(diminta, titipan PT − Σ efektif entri lain), jadi Σ menunggu efektif ≤ titipan PT; bagian yang sudah terpakai
+    tidak bisa ditarik — kekurangannya dicatat di kwitansi (`titipan_kunci_ulang`) dan jejak audit. Tidak pernah
+    melempar. → `{diminta, dikunci, kurang}`."""
     try:
         rc = await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0, "id": 1, "number": 1, "customer_id": 1,
                                                                 "entity_id": 1, "titipan_dilepas": 1, "status": 1})
-        lepas = _f(((rc or {}).get("titipan_dilepas") or {}).get("nominal"))
-        if not rc or lepas <= EPS or rc.get("status") == "void":
+        if not rc or rc.get("status") == "void":
             return {}
+        lepas = _f((rc.get("titipan_dilepas") or {}).get("nominal"))
         cid = rc.get("customer_id") or ""
         for _ in range(PERCOBAAN):
             c = await baca(cid)
@@ -460,20 +467,26 @@ async def kunci_ulang(receipt_id: str, sebab: str = SEBAB_TRANSFER, karena: str 
             eid = ((rc.get("titipan_dilepas") or {}).get("entity_id") or rc.get("entity_id") or c.get("entity_id")
                    or "")
             ent = entri_pt(c, eid)
-            r = _ringkas(c, eid, ent, await _efektif(ent))
-            kunci = round(min(lepas, max(r["siap"], 0.0)), 2)
-            kurang = round(lepas - kunci, 2)
+            eff = await _efektif(ent)
+            sekarang = eff.get(receipt_id, 0.0)   # entri yang belum dirapikan (nilai efektif naik lagi)
+            diminta = round(lepas + sekarang, 2)
+            if diminta <= EPS:
+                return {}
+            lain = sum(v for k, v in eff.items() if k != receipt_id)
+            kunci = round(min(diminta, max(saldo_dari(c, eid) - lain, 0.0)), 2)
+            kurang = round(diminta - kunci, 2)
             k = f"{FIELD_MENUNGGU}.{eid}.{receipt_id}"
             ops: Dict[str, Any] = {"$inc": {FIELD_REV: 1}, "$set": {"updated_at": now_iso()}}
             if kunci > EPS:
-                ops["$inc"][f"{k}.nominal"] = kunci
-                ops["$set"].update({f"{k}.sebab": sebab, f"{k}.nomor": rc.get("number") or "",
-                                    f"{k}.sumber": "kunci_ulang",
+                ops["$set"].update({f"{k}.nominal": kunci, f"{k}.sebab": (ent.get(receipt_id) or {}).get("sebab") or sebab,
+                                    f"{k}.nomor": rc.get("number") or "", f"{k}.sumber": "kunci_ulang",
                                     f"{k}.sejak": (ent.get(receipt_id) or {}).get("sejak") or now_iso()})
+            elif receipt_id in ent:
+                ops["$unset"] = {k: ""}
             res = await db.customers.update_one({"id": cid, FIELD_REV: c.get(FIELD_REV)}, ops)
             if not res.modified_count:
                 continue
-            hasil = {"diminta": lepas, "dikunci": kunci, "kurang": kurang}
+            hasil = {"diminta": diminta, "dikunci": kunci, "kurang": kurang}
             await db.ar_receipts.update_one({"id": receipt_id}, {
                 "$inc": {"titipan_dilepas.nominal": -lepas},
                 "$set": {"titipan_kunci_ulang": {**hasil, "at": now_iso(), "karena": karena}}})

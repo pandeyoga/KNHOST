@@ -37,6 +37,7 @@ import uuid
 import pytest
 
 from core_utils import now_iso
+from test_G5A_R3_lantai import invarian   # G5-A R3 (I-1) — titipan PT ≥ 0, Σ menunggu efektif ≤ titipan PT
 
 pytestmark = pytest.mark.anyio
 
@@ -128,11 +129,13 @@ async def test_G5A_R2_U1_tanpa_kunci_hantu_sesudah_ganti_dasar_bayar(klien, db, 
         assert r.status_code == 200, r.text
         rc = r.json()
         assert await _rinci(P) == (80_000, 0, 80_000)
+        await invarian(db, P)
         ln = await _mutasi(db, siap, 80_000)
         r = await klien.post(f"/api/bank-reconciliation/lines/{ln['id']}/match", headers=siap["h_fin"],
                              json={"txn_id": rc["cash_txn_id"]})
         assert r.status_code == 200, r.text
         assert await _rinci(P) == (80_000, 80_000, 0)                     # dulu: menunggu 80.000 (kunci hantu)
+        await invarian(db, P)
         so2 = await _pesanan(db, P, 50_000)
         r = await klien.post("/api/ar-receipts", headers=siap["h_fin"], json=_kw(
             P, 0, use_deposit_amount=50_000, allocations=[{"order_id": so2["id"], "amount": 50_000}]))
@@ -140,6 +143,7 @@ async def test_G5A_R2_U1_tanpa_kunci_hantu_sesudah_ganti_dasar_bayar(klien, db, 
         r = await klien.post(f"/api/bank-reconciliation/lines/{ln['id']}/unmatch", headers=siap["h_fin"])
         assert r.status_code == 200, r.text
         assert await _rinci(P) == (30_000, 0, 30_000)                     # dikunci ulang sebesar yang masih ada
+        await invarian(db, P)
         doc = await db.ar_receipts.find_one({"id": rc["id"]}, {"_id": 0})
         assert doc["titipan_kunci_ulang"]["kurang"] == 50_000
     finally:
@@ -157,6 +161,7 @@ async def test_G5A_R2_U2_data_lama_giro_terpakai_tidak_mengunci_titipan_baru(kli
                                                                              account_id=siap["T"]))
     assert r.status_code == 200, r.text
     assert await _rinci(P) == (80_000, 80_000, 0)                         # dulu: siap 0 / menunggu 80.000
+    await invarian(db, P)
 
 
 async def test_G5A_R2_U3_uang_muka_tunai_belum_disetor_pindah_ke_titipan_tetap_menunggu(klien, db, siap):
@@ -171,6 +176,7 @@ async def test_G5A_R2_U3_uang_muka_tunai_belum_disetor_pindah_ke_titipan_tetap_m
     await db.sales_orders.update_one({"id": a["id"]}, {"$set": {"status": "cancelled"}})               # FIXTURE batal
     assert await ars.uang_muka_pesanan_batal_ke_titipan(a["id"], {"name": "uji"}, "uji batal") == 100_000
     assert await _rinci(P) == (100_000, 0, 100_000)                       # dulu: siap 100.000
+    await invarian(db, P)
     from services import customer_deposit_service as cds
     entri = (await cds.rincian(P, KSC))["pending"]
     assert [(x["receipt_id"], x["sebab"], x["amount"]) for x in entri] == [(rc["id"], cds.SEBAB_TUNAI, 100_000)]
@@ -184,6 +190,7 @@ async def test_G5A_R2_U3_uang_muka_tunai_belum_disetor_pindah_ke_titipan_tetap_m
                          json={"account_id": siap["K"]})
     assert r.status_code == 200, r.text
     assert await _rinci(P) == (100_000, 100_000, 0)
+    await invarian(db, P)
     r = await klien.post("/api/ar-receipts", headers=siap["h_fin"], json=_kw(
         P, 0, use_deposit_amount=100_000, allocations=[{"order_id": b["id"], "amount": 100_000}]))
     assert r.status_code == 200, r.text
@@ -200,6 +207,7 @@ async def test_G5A_R2_U4_pemakaian_bersamaan_tidak_memakan_ember_menunggu(klien,
                                                                              account_id=siap["T"]))
     assert r.status_code == 200, r.text
     assert await _rinci(P) == (200_000, 100_000, 100_000)
+    await invarian(db, P)
     s1, s2 = await _pesanan(db, P, 100_000), await _pesanan(db, P, 100_000)
     asli, tiba, ev = cds.periksa_cukup, {"n": 0}, asyncio.Event()
 
@@ -220,3 +228,4 @@ async def test_G5A_R2_U4_pemakaian_bersamaan_tidak_memakan_ember_menunggu(klien,
     assert tiba["n"] == 2
     assert sorted(x.status_code for x in hasil) == [200, 409], [x.text for x in hasil]
     assert await _rinci(P) == (100_000, 0, 100_000)                       # giro belum cair tidak terpakai
+    await invarian(db, P)
