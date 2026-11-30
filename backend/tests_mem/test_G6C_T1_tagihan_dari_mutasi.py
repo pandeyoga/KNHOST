@@ -203,3 +203,20 @@ def test_G6C_T1_U9_nominal_terdaftar():
     assert nominal.jalur_untuk("/api/bank-reconciliation/lines/bl_1/catat") == "catat_mutasi"
     for k in ("amount", "batas_nominal", "grand_total", "total"):
         assert k in nr.KUNCI_CATAT_MUTASI, k
+
+
+async def test_G6C_T1_U10_jurnal_bayar_gagal_ulang_dari_posting_gagal(klien, db, pt, paksa_jurnal_gagal):
+    """Kas bayar yang jurnalnya gagal diulang dari panel Posting Gagal (Transaksi Kas) → baris mutasi asalnya ikut
+    tertaut (`lanjut_dari_kas` → `tautkan_dokumen("vendor_bill", …)`), tetap satu kas."""
+    lid = await _baris(db, pt["id"])
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=2):
+        r = await klien.post(f"{BASE}/{lid}/catat", headers=pt["h"], json=_isi(pt["vid"]))
+    assert r.status_code == 409, r.text
+    bid = (await _line(db, lid))["dari_mutasi"]["doc_id"]
+    kas = await db.cash_transactions.find_one({"ref_id": bid, "status": {"$ne": "void"}}, {"_id": 0})
+    assert kas["gl_status"] == "failed"
+    r = await klien.post(f"/api/finance/posting-failures/cash_transaction/{kas['id']}/retry", headers=pt["h"])
+    assert r.status_code == 200, r.text
+    ln = await _line(db, lid)
+    assert ln["status"] == "matched" and ln["dari_mutasi"]["status"] == "tertaut", ln
+    assert await db.cash_transactions.count_documents({"ref_id": bid, "status": {"$ne": "void"}}) == 1
