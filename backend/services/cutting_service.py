@@ -292,6 +292,9 @@ async def change_catalogue_soft(order: Dict[str, Any], soft_product_id: str, act
         "updated_at": now_iso()},
         "$push": {"timeline": {"event": "catalogue_soft_changed", "label": "Warna soft catalogue diganti",
                                "actor": actor.get("name", ""), "at": now_iso(), "note": f"{old} → {fresh['soft']['color']}"}}})
+    # G2-fix (tinjauan akhir uang M-2) — nilai pesanan berubah → jadwal tagihan & kode bayar disegarkan.
+    from services import billing_schedule_service as _bss
+    await _bss.kait_aman("warna soft catalogue diganti", _bss.on_order_changed, order["id"], actor)
     return safe_doc(await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0}))
 
 

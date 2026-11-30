@@ -979,12 +979,6 @@
   "kontrol.retur_penjualan.min_orang": [
    "bertanggal"
   ],
-  "kontrol.satu_pemegang_boleh_sendiri": [
-   "bertanggal"
-  ],
-  "kontrol.selisih_kas.batas_nominal": [
-   "bertanggal"
-  ],
   "kontrol.selisih_kas.min_orang": [
    "bertanggal"
   ],
@@ -1072,22 +1066,13 @@
   "makloon.jasa_jadi_hutang": [
    "bertanggal"
   ],
-  "makloon.peringatan_sebelum_tenggat_hari": [
-   "bertanggal"
-  ],
   "makloon.peruntukan_wajib_tahap": [
-   "bertanggal"
-  ],
-  "makloon.rantai_artikel": [
    "bertanggal"
   ],
   "makloon.require_output_product": [
    "bertanggal"
   ],
   "makloon.require_yield_reason": [
-   "bertanggal"
-  ],
-  "makloon.tolak_produk_tanpa_tahap": [
    "bertanggal"
   ],
   "makloon.variance_tolerance_pct": [

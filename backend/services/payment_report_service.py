@@ -71,7 +71,7 @@ PESAN_SUDAH_BERKWITANSI = "Laporan ini sudah punya kwitansi {nomor} — tidak bi
 PESAN_KEMBAR = ("Kwitansi tidak jadi dibuat karena bentrok dengan data yang sudah ada. Muat ulang laporan ini lalu coba "
                 "lagi; bila berulang, minta admin memeriksanya.")
 PESAN_PESANAN_MATI = "Pesanan sudah batal/kedaluwarsa — tolak laporan ini"
-PESAN_DIAJUKAN_BATAL = ("Pesanan {nomor} sedang diajukan batal/tutup sisa — laporan bayar ini belum bisa diterima. "
+PESAN_DIAJUKAN_BATAL = ("Pesanan {nomor} sedang diajukan batal — laporan bayar ini belum bisa diterima. "
                         "Tunggu keputusan permintaan itu dulu, lalu putuskan laporan ini.")
 PESAN_ALASAN = "Alasan tolak wajib diisi (min. {n} huruf)."
 PESAN_DIPROSES = "Laporan ini sedang diproses Finance lain. Tunggu sebentar lalu muat ulang."
@@ -419,11 +419,7 @@ async def _beritahu_putusan(report: Dict[str, Any], order: Dict[str, Any], jenis
     `penanggung_tagih.penerima_kabar`; per orang, `create_addressed`). Efek samping: tidak melempar."""
     from services import notification_service as ns
     from services import penanggung_tagih
-    try:
-        tagih = await penanggung_tagih.penerima_kabar(order)
-    except Exception as err:  # noqa: BLE001 — penerima cadangan: pemilik pesanan seperti sebelumnya
-        logger.warning("[payment_report] penerima kabar %s gagal: %s", order.get("id"), err)
-        tagih = [order.get("sales_id"), order.get("assigned_sales_id")]
+    tagih = await penanggung_tagih.penerima_kabar_aman(order)   # G2-fix — satu pintu; galat → penerima lama
     orang = tuple(dict.fromkeys(x for x in (report.get("created_by"), *tagih) if x))
     try:
         await ns.create_addressed(also_users=orang, notif_type=jenis, title=title, body=body, severity="info",
@@ -457,9 +453,11 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
         raise HTTPException(status_code=409, detail=PESAN_TANPA_BUKTI, headers=dict(HEADER_ULANG))
     if order.get("status") in DEAD_STATUSES:
         raise HTTPException(status_code=409, detail=PESAN_PESANAN_MATI)
-    if (order.get("cancel_request") or {}).get("status") == "pending":
-        # G2-A T4 (10-DP-06, M4) — uang tidak diterima biasa selama pesanan diajukan batal/tutup sisa; laporan tetap
-        # `menunggu` (sebelum klaim, tanpa tulisan) dan bisa diterima/ditolak sesudah permintaannya diputus.
+    from services.so_cancel_service import menahan_uang
+    if menahan_uang(order):
+        # G2-A T4 (10-DP-06, M4) — uang tidak diterima biasa selama pesanan diajukan BATAL; laporan tetap `menunggu`
+        # (sebelum klaim, tanpa tulisan) dan bisa diterima/ditolak sesudah permintaannya diputus. G2-fix (I-2) —
+        # permintaan tutup sisa tidak menahan uang.
         raise HTTPException(status_code=409, detail=PESAN_DIAJUKAN_BATAL.format(nomor=order.get("number") or ""),
                             headers=dict(HEADER_ULANG))
     if not await _kwitansi_laporan(report["id"]):   # pemulihan (kwitansi sudah ada) sudah tercatat di sisa tagihan

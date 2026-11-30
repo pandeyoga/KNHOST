@@ -15,9 +15,12 @@ Tidak ada koleksi, akun, atau jurnal baru:
   dikirim ke langkah SPK B (`bucket_ref.type = subcon`, `bucket_ref.mko_id = B`). Keduanya ber-indeks (`ROLL_REF_FIELDS`).
 """
 import datetime as _dt
+import logging
 from typing import Any, Dict, List, Optional
 
 from db import db
+
+logger = logging.getLogger(__name__)
 
 #: Dasar tenggat langkah — dari mana lead time-nya diambil (urutan G1-D `_lead_days`).
 DASAR_TENGGAT = {"langkah": "lead time langkah", "kontrak": "lead time kontrak", "mitra": "lead time mitra"}
@@ -51,12 +54,29 @@ def tenggat_untuk(step: Dict[str, Any], contracts: Dict[str, Dict[str, Any]], pa
     return {"due_date": "", "due_lead_days": 0, "due_basis": ""}
 
 
-async def pasang_tenggat(step: Dict[str, Any]) -> None:
-    """Tulis tenggat ke dict langkah yang BARU dikirim (dipanggil `issue_step` sebelum tulisan CAS-nya, jadi tenggat
-    tersimpan dalam tulisan yang sama dengan status `issued`)."""
+async def peta_tenggat(step: Dict[str, Any]) -> Optional[tuple]:
+    """Peta lead time (kontrak, mitra) untuk tenggat langkah yang AKAN dikirim — dibaca `issue_step` SEBELUM klaim saga
+    (G2-fix, tinjauan akhir makloon I2): di antara roll pindah ke mitra dan tulisan CAS SPK tidak boleh ada bacaan
+    database yang bisa gagal. Galat → None (dicatat): tenggat bersifat informasi, tidak boleh menggagalkan pengiriman."""
     from services import makloon_order_service as _mos
-    contracts, partners = await _mos.lead_time_maps([{"steps": [step]}])
+    try:
+        return await _mos.lead_time_maps([{"steps": [step]}])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[makloon_wip] lead time langkah %s gagal dibaca, tenggat dikosongkan: %s",
+                       step.get("issue_ref") or step.get("seq"), exc)
+        return None
+
+
+def pasang_tenggat(step: Dict[str, Any], peta: Optional[tuple]) -> bool:
+    """Tulis tenggat ke dict langkah yang BARU dikirim (murni; dipanggil `issue_step` sesudah `issued_at` diisi dan
+    sebelum tulisan CAS-nya, jadi tenggat tersimpan dalam tulisan yang sama dengan status `issued`). `peta` = hasil
+    `peta_tenggat`; None (bacaan gagal) → tenggat kosong. → False bila tenggat tidak terbaca."""
+    if peta is None:
+        step.update({"due_date": "", "due_lead_days": 0, "due_basis": ""})
+        return False
+    contracts, partners = peta
     step.update(tenggat_untuk(step, contracts, partners, step.get("issued_at") or ""))
+    return True
 
 
 # ─── Catatan progres mitra (N10-06, O10-2) ──────────────────────────────────────────────────────────────────────────
@@ -142,6 +162,25 @@ async def catat_progres(mko_id: str, seq: int, data: Dict[str, Any], actor: Dict
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="SPK berubah bersamaan (sedang diterima atau dikirim) — muat ulang.")
     return {"catatan": cat, "teks": teks}
+
+
+#: Bidang langkah yang dikirim jawaban catat progres — posisi, tenggat, progres; TANPA angka uang (G2-fix makloon
+#: Minor 6: dulu rincian SPK penuh, termasuk nilai bahan & HPP, ke pemegang `makloon_order.update` tanpa `costing.view`).
+_BIDANG_LANGKAH_PROGRES = ("seq", "status", "stage_label", "stage_code", "process_type", "makloon_id", "makloon_name",
+                           "input_product_id", "input_name", "input_unit", "input_qty", "output_name", "output_unit",
+                           "expected_output_qty", "issued_at", "due_date", "due_basis", "due_lead_days",
+                           "promised_date", "progress_pct", "progress_qty_done", "progress_at", "progress_notes")
+
+
+async def ringkasan_progres(mko_id: str) -> Dict[str, Any]:
+    """Jawaban `POST /makloon-wip/{id}/steps/{seq}/progress`: SPK + langkah (bidang `_BIDANG_LANGKAH_PROGRES`) + posisi.
+    Layar memuat ulang daftar posisi sesudahnya (nilai di sana mengikuti izin lihat HPP)."""
+    from services.book_date import tanggal_buku
+    o = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "timeline": 0}) or {}
+    steps = sorted(o.get("steps") or [], key=lambda s: int(s.get("seq") or 0))
+    return {"mko_id": o.get("id") or mko_id, "mko_number": o.get("mko_number") or "", "status": o.get("status") or "",
+            "entity_id": o.get("entity_id") or "", "posisi": posisi_label(o, tanggal_buku()) if o else "",
+            "steps": [{k: s.get(k) for k in _BIDANG_LANGKAH_PROGRES if k in s} for s in steps]}
 
 
 # ─── Posisi WIP di mitra (tambahan pemilik 4) ───────────────────────────────────────────────────────────────────────
@@ -232,32 +271,129 @@ async def _hari_peringatan(entity_ids: List[str]) -> Dict[str, int]:
 
 
 async def _roll_di_mitra(refs: List[str]) -> Dict[str, Dict[str, Any]]:
-    """{issue_ref: {qty, roll, nilai_sen}} roll `subcon` aktif — satu kueri (indeks `bucket_ref.id`)."""
+    """{issue_ref: {qty, roll, nilai_sen, jasa_sen}} roll `subcon` aktif — satu kueri (indeks `bucket_ref.id`).
+
+    G2-fix (tinjauan akhir makloon I3) — `jasa_sen` = bagian jasa yang MELEKAT pada roll yang kini di mitra (nilai roll ×
+    pecahan jasa langkah asalnya, `PenilaiJasa`), bukan jasa semua langkah sebelumnya di SPK ini."""
     from services.roll_service import roll_value_cents
     out: Dict[str, Dict[str, Any]] = {}
     if not refs:
         return out
+    penilai = PenilaiJasa()
     async for r in db.inventory_rolls.find(
             {"bucket_ref.id": {"$in": refs}, "status": "subcon"},
-            {"_id": 0, "bucket_ref.id": 1, "length_remaining": 1, "unit_cost": 1, "base_unit_cost": 1}):
+            {"_id": 0, "id": 1, "bucket_ref.id": 1, "length_remaining": 1, "unit_cost": 1, "base_unit_cost": 1,
+             "acquired": 1, "lot_id": 1, "lot": 1}):
         ref = (r.get("bucket_ref") or {}).get("id") or ""
-        a = out.setdefault(ref, {"qty": 0.0, "roll": 0, "nilai_sen": 0})
+        a = out.setdefault(ref, {"qty": 0.0, "roll": 0, "nilai_sen": 0, "jasa_sen": 0})
         if float(r.get("length_remaining") or 0) <= 0:
             continue
+        nilai = roll_value_cents(r)
         a["qty"] += float(r.get("length_remaining") or 0)
         a["roll"] += 1
-        a["nilai_sen"] += roll_value_cents(r)
+        a["nilai_sen"] += nilai
+        a["jasa_sen"] += int(round(nilai * await penilai.pecahan_roll(r)))
     return out
 
 
-def _jasa_diterima_sebelum(order: Dict[str, Any], seq: int) -> float:
-    """Jasa (tarif + biaya lain + jasa murni yang diserap) langkah sebelumnya yang SUDAH diterima di SPK ini — sudah
-    menempel di nilai kain yang kini dikirim (akrual: nilai bertambah saat jasa diterima, bukan saat dibayar)."""
-    total = 0.0
-    for s in order.get("steps") or []:
-        if int(s.get("seq") or 0) < int(seq) and s.get("status") == "received":
-            total += float(s.get("service_value") or 0) + float(s.get("absorbed_service_value") or 0)
-    return round(total, 2)
+#: Batas kedalaman penelusuran asal jasa (langkah → bahan → langkah asal …); rantai nyata ≤ 5 langkah.
+_BATAS_ASAL = 12
+
+
+class PenilaiJasa:
+    """G2-fix (tinjauan akhir makloon I3) — pecahan JASA di nilai roll hasil makloon (akrual: nilai kain bertambah saat
+    jasa diterima). Untuk hasil langkah `k` SPK X:
+
+        jasa_k = bahan_k × p_masuk_k + jasa langkah k (tarif + biaya lain) + jasa murni yang diserap − nilai sisa × p_masuk_k
+        p_hasil_k = jasa_k ÷ nilai hasil_k
+
+    `p_masuk_k` = pecahan jasa bahan yang dikirim ke langkah k (rata-rata tertimbang nilai roll yang dikirim, dari mutasi
+    `subcon_issue` langkah itu, tiap roll dinilai dari langkah asalnya — juga SPK lain, O10-3). Bahan dari gudang/beli =
+    0. Nilai sisa (barang sisa) dinilai HPP bahan, jadi membawa pecahan bahan masuk. Semua angka dari dokumen tersimpan
+    (`material_value`, `service_value`, `absorbed_service_value`, `byproduct_value`, `output_value`) — sumber yang sama
+    dengan jurnal langkah; satu penilai per permintaan (singgah)."""
+
+    def __init__(self) -> None:
+        self._order: Dict[str, Optional[Dict[str, Any]]] = {}
+        self._hasil: Dict[tuple, float] = {}
+        self._masuk: Dict[str, float] = {}
+
+    async def _spk(self, mko_id: str) -> Optional[Dict[str, Any]]:
+        if mko_id not in self._order:
+            self._order[mko_id] = await db.makloon_orders.find_one(
+                {"id": mko_id}, {"_id": 0, "id": 1, "steps": 1}) if mko_id else None
+        return self._order[mko_id]
+
+    @staticmethod
+    def _langkah_asal(roll: Dict[str, Any], order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Langkah SPK `order` yang melahirkan roll ini (id roll, lot hasil, atau pola id `roll_mko_<mko>_<seq>_<i>`)."""
+        rid, lot_id, lot = roll.get("id") or "", roll.get("lot_id") or "", roll.get("lot") or ""
+        steps = order.get("steps") or []
+        for s in steps:
+            if any(x.get("roll_id") == rid for x in s.get("lots") or []):
+                return s
+        for s in steps:
+            if lot_id and (lot_id in (s.get("output_lot_ids") or []) or
+                           any(x.get("lot_id") == lot_id for x in s.get("lots") or [])):
+                return s
+        awal = f"roll_mko_{order.get('id')}_"
+        if rid.startswith(awal):
+            seq = rid[len(awal):].split("_", 1)[0]
+            return next((s for s in steps if str(s.get("seq")) == seq), None)
+        if lot and any(s.get("byproduct_lot") == lot for s in steps):
+            return next(s for s in steps if s.get("byproduct_lot") == lot)
+        return None
+
+    async def pecahan_roll(self, roll: Dict[str, Any], kedalaman: int = 0) -> float:
+        acq = roll.get("acquired") or {}
+        via = acq.get("via") or ""
+        if via not in ("subcon_receipt", "subcon_receipt_byproduct") or kedalaman > _BATAS_ASAL:
+            return 0.0
+        order = await self._spk(acq.get("ref_id") or "")
+        s = self._langkah_asal(roll, order) if order else None
+        if not s:
+            return 0.0
+        if via == "subcon_receipt_byproduct":
+            return await self.pecahan_masuk(order, s, kedalaman + 1)
+        return await self.pecahan_hasil(order, s, kedalaman + 1)
+
+    async def pecahan_hasil(self, order: Dict[str, Any], s: Dict[str, Any], kedalaman: int = 0) -> float:
+        key = (order.get("id"), int(s.get("seq") or 0))
+        if key in self._hasil:
+            return self._hasil[key]
+        self._hasil[key] = 0.0   # pengaman siklus
+        nilai = float(s.get("output_value") or 0)
+        if s.get("status") != "received" or nilai <= 0:
+            return 0.0
+        p_masuk = await self.pecahan_masuk(order, s, kedalaman + 1)
+        jasa = (float(s.get("material_value") or 0) * p_masuk + float(s.get("service_value") or 0)
+                + float(s.get("absorbed_service_value") or 0) - float(s.get("byproduct_value") or 0) * p_masuk)
+        self._hasil[key] = min(1.0, max(0.0, jasa / nilai))
+        return self._hasil[key]
+
+    async def pecahan_masuk(self, order: Dict[str, Any], s: Dict[str, Any], kedalaman: int = 0) -> float:
+        ref = s.get("issue_ref") or f"{order.get('id')}:{s.get('seq')}"
+        if ref in self._masuk:
+            return self._masuk[ref]
+        self._masuk[ref] = 0.0   # pengaman siklus
+        if kedalaman > _BATAS_ASAL:
+            return 0.0
+        qty: Dict[str, float] = {}
+        async for m in db.inventory_movements.find({"source_document": ref, "movement_type": "subcon_issue"},
+                                                   {"_id": 0, "roll_id": 1, "quantity": 1}):
+            if m.get("roll_id"):
+                qty[m["roll_id"]] = qty.get(m["roll_id"], 0.0) + float(m.get("quantity") or 0)
+        if not qty:
+            return 0.0
+        bobot = jasa = 0.0
+        async for r in db.inventory_rolls.find({"id": {"$in": list(qty)}},
+                                               {"_id": 0, "id": 1, "unit_cost": 1, "base_unit_cost": 1, "acquired": 1,
+                                                "lot_id": 1, "lot": 1}):
+            w = qty[r["id"]] * float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
+            bobot += w
+            jasa += w * await self.pecahan_roll(r, kedalaman + 1)
+        self._masuk[ref] = jasa / bobot if bobot > 0 else 0.0
+        return self._masuk[ref]
 
 
 def _baris(order: Dict[str, Any], s: Dict[str, Any], roll: Dict[str, Any], today: str, hari_peringatan: int,
@@ -298,9 +434,10 @@ def _baris(order: Dict[str, Any], s: Dict[str, Any], roll: Dict[str, Any], today
         "estimasi_hasil": round(float(s.get("expected_output_qty") or 0), 3),
         "estimasi_akhir": round(float((order.get("forecast") or {}).get("expected_finished_qty") or 0), 3),
         "posisi": posisi_label(order, today),
+        # G2-fix (I3) — nilai di mitra = Σ nilai roll (sejalan 1-1350) = bahan + jasa yang melekat pada porsi itu.
         "nilai_di_mitra": _rp(roll.get("nilai_sen", 0)),
-        "nilai_bahan_dikirim": round(float(s.get("material_value") or 0), 2),
-        "jasa_diterima": _jasa_diterima_sebelum(order, int(s.get("seq") or 0)),
+        "nilai_bahan_dikirim": _rp(roll.get("nilai_sen", 0) - roll.get("jasa_sen", 0)),
+        "jasa_diterima": _rp(roll.get("jasa_sen", 0)),
     }
 
 

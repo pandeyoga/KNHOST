@@ -2128,6 +2128,8 @@ async def run_bootstrap() -> None:
     await _kb0_penerima()
     from services.custom_role_service import migrate_nominal_permission as _g3c_nominal   # G3-C — visibilitas nominal
     await _g3c_nominal()
+    from services.custom_role_service import migrate_pickup_code_permission as _g2c1_kode_ambil   # G2-fix Z-I4
+    await _g2c1_kode_ambil()
     from services.custom_role_service import migrate_prt5_catalog as _prt5_katalog   # PR-T5 — izin mati, modul dipecah
     await _prt5_katalog()
     from services.custom_role_service import migrate_crt1_catalog as _crt1_katalog   # CR-T1 — customer.manage_credit

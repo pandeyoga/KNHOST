@@ -523,6 +523,9 @@ async def resolve_outbound_escalation(
                               f"{original_qty:g} → {adjusted_qty:g} (roll dilepas {released:g}). "
                               f"{resolution_notes}").strip(),
                  }}})
+            # G2-fix (tinjauan akhir uang M-2) — nilai pesanan berubah → jadwal tagihan & kode bayar disegarkan.
+            from services import billing_schedule_service as _bss
+            await _bss.kait_aman("qty disesuaikan eskalasi gudang", _bss.on_order_changed, order["id"], actor)
 
     # FIX-3b (STM-OUT-2) — CAS: status masih `escalated` (atau sedang diklaim resolve ber-qty di atas).
     updated_task = await _ots.transition(

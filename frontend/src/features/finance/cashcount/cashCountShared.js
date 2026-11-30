@@ -44,7 +44,8 @@ export const PILIHAN_PERLAKUAN = [
   ...Object.entries(PERLAKUAN).map(([value, label]) => ({ value, label })),
 ];
 
-export const JEJAK_LABEL = { hitung: "Dihitung", setujui: "Disetujui", tolak: "Ditolak", batal: "Dibatalkan" };
+export const JEJAK_LABEL = { hitung: "Dihitung", setujui: "Disetujui", tolak: "Ditolak", batal: "Dibatalkan",
+  bukukan_sendiri: "Dibukukan sendiri" };   // G2-fix (M7 c) — selisih dalam toleransi PT
 
 /** Cadangan bila server belum menilai Batal (`kontrol.batal_pesan` tidak dikirim) dan pembuka = penghitung. Kalimat
  *  server selalu didahulukan (aturan kontrol dua orang bisa diubah Admin). */
@@ -61,8 +62,10 @@ export const PECAHAN_RUPIAH = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 50
 
 export const TEKS_BANTU = "Opname kas mencocokkan uang fisik di rekening tunai (kas kasir, kas kecil, kas besar tunai) "
   + "dengan saldo bukunya. Hitung uangnya dulu: saldo buku dipotret sistem saat hitungan disimpan, lalu selisih = uang "
-  + "fisik − saldo buku. Tanpa selisih, opname langsung selesai. Ada selisih → orang kedua yang berizin menyetujui kas "
-  + "memutuskan: selisih kas (lebih atau kurang) atau piutang karyawan (kurang saja, atas nama karyawan yang menanggung). "
+  + "fisik − saldo buku. Tanpa selisih, opname langsung selesai. Selisih kecil sampai toleransi PT (Pengaturan › "
+  + "Persetujuan › Kontrol dua orang) langsung dibukukan sebagai selisih kas oleh penghitungnya. Selisih di atas "
+  + "toleransi → orang kedua yang berizin menyetujui kas memutuskan: selisih kas (lebih atau kurang) atau piutang "
+  + "karyawan (kurang saja, atas nama karyawan yang menanggung). "
   + "Ditolak → hitung ulang. Putusan yang keliru (karyawan atau perlakuan salah) dibatalkan orang kedua dengan Batal: "
   + "kas penyesuaiannya dibalik, lalu rekening dihitung ulang. Saldo rekening bank dicocokkan lewat Rekonsiliasi Bank.";
 

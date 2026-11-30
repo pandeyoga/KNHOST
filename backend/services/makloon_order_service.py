@@ -1010,6 +1010,10 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
     ref = {"type": "subcon", "id": step["issue_ref"], "makloon_id": step.get("makloon_id"),
            "makloon_name": step.get("makloon_name"), "mko_id": mko_id, "mko_number": order.get("mko_number"),
            "step": seq, "created_by": actor_name, "created_at": now_iso()}
+    # G2-F (N10-03) — peta lead time tenggat dibaca SEBELUM klaim (G2-fix, tinjauan akhir makloon I2): sesudah roll
+    # keluar sampai tulisan CAS tidak ada bacaan database yang bisa memutus saga; galat → tenggat kosong + catatan.
+    from services import makloon_wip_service as _wip
+    _peta_tenggat = await _wip.peta_tenggat(step)
     # FIX-3b (B2b STM-OUT-6 / MKO-01) — klaim MKO (langkah masih `pending`, order belum batal) SEBELUM roll keluar &
     # jurnal; tulisan akhir CAS token klaim (dulu `replace_one({id})` dari snapshot tanpa prasyarat: issue ganda /
     # issue ↔ batal bersamaan saling menimpa).
@@ -1035,9 +1039,11 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
                  "issue_uom_trail": uom_trail, "issue_mode": "rolls" if picked else "qty",
                  "issued_roll_ids": [m.get("roll_id") for m in res.get("rolls") or [] if m.get("roll_id")],
                  "issue_deviation": deviation})
-    # G2-F (N10-03) — tenggat langkah dari lead time langkah > kontrak > mitra, tersimpan di tulisan CAS yang sama.
-    from services import makloon_wip_service as _wip
-    await _wip.pasang_tenggat(step)
+    # G2-F (N10-03) — tenggat langkah dari lead time langkah > kontrak > mitra, tersimpan di tulisan CAS yang sama
+    # (murni: peta dibaca sebelum klaim).
+    if not _wip.pasang_tenggat(step, _peta_tenggat):
+        _tl(order, "due_unread", f"Step {seq}: tenggat belum terbaca (lead time kontrak/mitra gagal dibaca) — catat "
+            "janji kirim mitra lewat Catat progres.")
     _tl(order, "issued", f"Step {seq}: issue {input_qty} {step.get('input_unit')} "
         f"{step.get('input_name')} → {step.get('makloon_name') or 'makloon'} ({rupiah(material_value)})"
         + (f" · dokumen {uom_trail['doc_qty']:g} {uom_trail['doc_uom']}" if uom_trail else "")

@@ -8,8 +8,10 @@ Rancangan: `docs/superpowers/specs/2026-11-28-kas-bank-3-kasir-dana-tetap-opname
   rekening bank → 400, dicocokkan lewat Rekonsiliasi Bank). Isian: jumlah fisik (≥ 0) dan/atau rincian pecahan
   (opsional; bila keduanya diisi harus sama), catatan. Sistem MEMOTRET saldo buku rekening saat dihitung (saldo awal +
   semua kas tidak-batal, sama dengan saldo di Rekening & Saldo) dan **selisih = fisik − buku**. Selisih 0 → `selesai`
-  tanpa kas. Selisih ≠ 0 → `menunggu_persetujuan`, pemegang `cash.approve` diberi tahu. Satu opname menunggu per
-  rekening (hitung ulang sesudah diputus).
+  tanpa kas. G2-fix (keputusan pemilik M7 c) — |selisih| sampai toleransi PT (`kontrol.selisih_kas.batas_nominal` > 0,
+  `min_orang` 1) → DIBUKUKAN penghitung sendiri saat itu juga sebagai selisih kas (`_bukukan`, jalur Setujui yang sama;
+  `dibukukan_sendiri`, jejak `bukukan_sendiri`); gagal PERIKSA → tetap menunggu. Selisih lain → `menunggu_persetujuan`,
+  pemegang `cash.approve` diberi tahu. Satu opname menunggu per rekening (hitung ulang sesudah diputus).
 * **Setujui** (`cash.approve`; Aturan Persetujuan jenis `cash_count` dijaga rute) — bukan penghitung (kontrol
   `kontrol.selisih_kas`, juga Admin lewat `kontrol.admin_tetap_dua_orang`; G2-C1 / M7 c: |selisih| sampai toleransi
   `kontrol.selisih_kas.batas_nominal` — bawaan Rp 5.000 per PT — boleh diputus penghitungnya sendiri). Perlakuan:
@@ -347,6 +349,13 @@ async def buat(payload: Any, actor: Dict[str, Any]) -> Dict[str, Any]:
     now = now_iso()
     penghitung = {"id": (actor or {}).get("id") or "", "name": (actor or {}).get("name") or ""}
     status = SELESAI if selisih == 0 else MENUNGGU
+    toleransi = await _toleransi_sendiri(eid, _f(abs(selisih))) if selisih else None
+    if selisih == 0:
+        catat = "tanpa selisih"
+    elif toleransi:
+        catat = f"selisih {rupiah(selisih)} dalam toleransi {rupiah(toleransi)} — dibukukan penghitung"
+    else:
+        catat = f"selisih {rupiah(selisih)} menunggu persetujuan orang kedua"
     doc: Dict[str, Any] = {
         "id": new_id("opk"), "number": "", "entity_id": eid, "status": status,
         "account_id": acc["id"], "account_name": acc.get("name") or "", "cash_type": bs.account_cash_type(acc),
@@ -357,12 +366,25 @@ async def buat(payload: Any, actor: Dict[str, Any]) -> Dict[str, Any]:
         "perlakuan": "", "karyawan_id": "", "karyawan_nama": "", "karyawan_kode": "",
         "cash_id": "", "cash_number": "", "terbit_error": "", "alasan_tolak": "",
         "created_by": penghitung["name"], "created_by_id": penghitung["id"], "created_at": now, "updated_at": now,
-        "jejak": [_jejak("hitung", actor, "tanpa selisih" if selisih == 0 else
-                         f"selisih {rupiah(selisih)} menunggu persetujuan orang kedua")],
+        "jejak": [_jejak("hitung", actor, catat)],
     }
     # ── NIAT ──
     doc["number"] = await next_doc_number(COLL, "number", "OPK-", entity_id=eid)
     await db[COLL].insert_one(dict(doc))
+    if status == MENUNGGU and toleransi:
+        # G2-fix (M7 c) — dibukukan penghitung sendiri: jalur Setujui yang sama (PERIKSA → KLAIM → kas → SELESAI),
+        # perlakuan selisih kas. Gagal (periode tertutup, akun/rekening nonaktif, …) → tanpa kas, opname tetap menunggu
+        # orang kedua seperti sebelum paket ini; alasannya di `terbit_error`.
+        try:
+            await _bukukan(doc, P_SELISIH, None, actor, sendiri=True, toleransi=toleransi)
+            return await rincian(doc["id"])
+        except Exception as exc:  # noqa: BLE001 — hitungan tetap tercatat; putusan jatuh ke orang kedua
+            alasan = (exc.detail if isinstance(exc, HTTPException) and isinstance(exc.detail, str) else str(exc))
+            logger.warning("[cash_count] %s tidak bisa dibukukan sendiri: %s", doc["number"], alasan)
+            await db[COLL].update_one({"id": doc["id"], "status": MENUNGGU}, {
+                "$set": {"terbit_error": str(alasan)[:300], "updated_at": now_iso()},
+                "$push": {"jejak": _jejak("hitung", actor, f"tidak bisa dibukukan sendiri — {str(alasan)[:200]} "
+                                                           "Menunggu persetujuan orang kedua.")}})
     if status == MENUNGGU:
         from services import notification_service as ns
         await _beritahu(ns.notify_opname_selisih_menunggu, doc)
@@ -501,27 +523,34 @@ async def _klaim(doc: Dict[str, Any], aksi: str, langkah: str, actor: Dict[str, 
         raise
 
 
-async def setujui(count_id: str, payload: Any, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """`POST /api/cash-counts/{id}/approve` — orang kedua memilih perlakuan selisih; kas penyesuaian terbit sebesar
-    selisih yang dipotret. Juga meneruskan opname yang kasnya gagal terbit (`terbit_error`)."""
+async def _toleransi_sendiri(entity_id: str, nominal: float) -> Optional[float]:
+    """G2-fix (tinjauan akhir izin Important 3; keputusan pemilik M7 c) — toleransi selisih opname yang DIBUKUKAN
+    penghitung sendiri saat hitungan disimpan: `kontrol.selisih_kas.batas_nominal` PT (> 0) bila `min_orang` = 1 dan
+    |selisih| tidak butuh orang kedua (`dual_control.butuh_orang_kedua`, satu penilai). → batas (Rp), atau None (di atas
+    toleransi, toleransi 0 = tidak dipakai, atau dua orang untuk semua selisih → menunggu orang kedua)."""
+    from services import dual_control
+    try:
+        n = await dual_control.nilai_aksi("selisih_kas", entity_id)
+        batas = _f(n["batas_nominal"])   # nilai efektif (galat baca → bawaan registry, `dual_control._nilai`)
+        if str(n.get("min_orang")) != "1" or batas <= EPS or nominal <= EPS:
+            return None
+        if await dual_control.butuh_orang_kedua("selisih_kas", entity_id, nominal):
+            return None
+        return batas
+    except Exception as exc:  # noqa: BLE001 — ragu → jalur dua orang (yang paling aman)
+        logger.warning("[cash_count] toleransi selisih %s gagal dibaca: %s", entity_id, exc)
+        return None
+
+
+async def _bukukan(doc: Dict[str, Any], perlakuan: str, emp: Optional[Dict[str, Any]], actor: Dict[str, Any], *,
+                   sendiri: bool = False, toleransi: float = 0.0) -> Dict[str, Any]:
+    """Bukukan selisih opname `doc` (status menunggu) — satu jalur untuk Setujui orang kedua dan dibukukan sendiri
+    dalam toleransi (G2-fix M7 c). PERIKSA (digantikan, kas lain, rekening, jurnal) → KLAIM berprasyarat status → kas
+    penyesuaian lewat pintu kas tunggal (id tetap dari rujukan) → SELESAI. → kas."""
     from services import atomic_claim as _saga
     from services import cash_ledger
-    from services import dual_control
-    isian = _isi(payload)
-    doc = await _ambil(count_id)
-    if doc.get("status") != MENUNGGU:
-        raise _galat(409, _pesan_status(doc, "setujui"))
-    eid = doc.get("entity_id") or ""
-    try:
-        await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, eid, nominal=_nominal(doc),
-                                                  pengaju=_penghitung(doc))
-    except HTTPException as exc:
-        if exc.status_code == 403:
-            raise _galat(403, PESAN_ORANG_KEDUA) from exc
-        raise
+    count_id, eid = doc["id"], doc.get("entity_id") or ""
     # ── PERIKSA ──
-    perlakuan = _perlakuan(doc, isian)
-    emp = await _karyawan(eid, isian.get("karyawan_id")) if perlakuan == P_PIUTANG else None
     await _tolak_bila_digantikan(doc)
     await _tolak_bila_kas_lain(doc, perlakuan, emp)
     rencana = _rencana(doc, perlakuan, emp)
@@ -544,7 +573,8 @@ async def setujui(count_id: str, payload: Any, actor: Dict[str, Any]) -> Dict[st
                 actor=(lk.get("penghitung") or {}).get("name") or "system",   # pembuat kas = penghitung
                 contra_account_code=rencana["contra"],
                 extra={"cash_count_number": _nomor(lk), "perlakuan": perlakuan, **karyawan,
-                       "disetujui_oleh": nama, "disetujui_oleh_id": nama_id, "disetujui_pada": now})
+                       "disetujui_oleh": nama, "disetujui_oleh_id": nama_id, "disetujui_pada": now,
+                       **({"dibukukan_sendiri": True} if sendiri else {})})
         except cash_ledger.CashPostingError as exc:
             kas = exc.txn   # kas TETAP tercatat (jurnal gagal → Posting Gagal); opname tetap disetujui
         except cash_ledger.CashRejected as exc:
@@ -555,12 +585,39 @@ async def setujui(count_id: str, payload: Any, actor: Dict[str, Any]) -> Dict[st
         upd = _saga.finish_set({
             "status": DISETUJUI, "perlakuan": perlakuan, **karyawan, "cash_id": kas.get("id") or "",
             "cash_number": kas.get("number") or "", "disetujui_oleh": nama, "disetujui_oleh_id": nama_id,
-            "disetujui_pada": now, "terbit_error": "", "updated_at": now_iso()})
+            "disetujui_pada": now, "terbit_error": "", "updated_at": now_iso(),
+            **({"dibukukan_sendiri": True, "toleransi_sendiri": _f(toleransi)} if sendiri else {})})
         catatan = f"{PERLAKUAN_LABEL[perlakuan].lower()} · kas {kas.get('number') or ''}".strip()
-        upd["$push"] = {"jejak": _jejak("setujui", actor, catatan)}
+        if sendiri:
+            catatan = (f"dibukukan sendiri — selisih {rupiah(doc.get('selisih'))} dalam toleransi {rupiah(toleransi)} "
+                       f"· {catatan}")
+        upd["$push"] = {"jejak": _jejak("bukukan_sendiri" if sendiri else "setujui", actor, catatan)}
         await db[COLL].update_one({"id": count_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
         await _saga.release(COLL, count_id, token)
+    return kas
+
+
+async def setujui(count_id: str, payload: Any, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """`POST /api/cash-counts/{id}/approve` — orang kedua memilih perlakuan selisih; kas penyesuaian terbit sebesar
+    selisih yang dipotret. Juga meneruskan opname yang kasnya gagal terbit (`terbit_error`)."""
+    from services import dual_control
+    isian = _isi(payload)
+    doc = await _ambil(count_id)
+    if doc.get("status") != MENUNGGU:
+        raise _galat(409, _pesan_status(doc, "setujui"))
+    eid = doc.get("entity_id") or ""
+    try:
+        await dual_control.tolak_bila_pelaku_sama("selisih_kas", doc, actor, eid, nominal=_nominal(doc),
+                                                  pengaju=_penghitung(doc))
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            raise _galat(403, PESAN_ORANG_KEDUA) from exc
+        raise
+    # ── PERIKSA (isian) ──
+    perlakuan = _perlakuan(doc, isian)
+    emp = await _karyawan(eid, isian.get("karyawan_id")) if perlakuan == P_PIUTANG else None
+    kas = await _bukukan(doc, perlakuan, emp, actor)
     await _beritahu_diputus(doc, DISETUJUI, actor, kas_number=kas.get("number") or "")
     return await rincian(count_id)
 

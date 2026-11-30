@@ -194,7 +194,11 @@ export function HasilHitung({ doc }) {
         {menunggu
           ? `Opname ${doc.number} menunggu keputusan orang kedua yang berizin menyetujui kas: selisih kas`
             + `${doc.boleh_piutang ? " atau piutang karyawan" : ""}. Kas rekening belum berubah sampai diputuskan.`
-          : `Opname ${doc.number} selesai — uang fisik sama dengan saldo buku, tanpa jurnal.`}
+          : doc.dibukukan_sendiri
+            // G2-fix (M7 c) — selisih dalam toleransi PT dibukukan penghitung saat hitungan disimpan.
+            ? `Opname ${doc.number}: selisih dalam toleransi PT (${formatCurrency(doc.toleransi_sendiri)}) langsung `
+              + `dibukukan sebagai selisih kas${doc.cash_number ? ` (kas ${doc.cash_number})` : ""}.`
+            : `Opname ${doc.number} selesai — uang fisik sama dengan saldo buku, tanpa jurnal.`}
         {doc.dihitung_pada ? ` Dihitung ${formatDateTime(doc.dihitung_pada)}.` : ""}
       </p>
     </div>

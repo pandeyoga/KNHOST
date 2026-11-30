@@ -389,9 +389,10 @@ async def nilai_baris(line: Dict[str, Any]) -> Dict[str, Any]:
         from services.pdf_engine import status_label
         return _kartu("pesanan_mati", f"Pesanan {nomor} berstatus {status_label(order['status']) or order['status']} "
                                       f"— tidak menerima pembayaran", order=order)
-    if (order.get("cancel_request") or {}).get("status") == "pending":
-        # G2-A T4 (10-DP-06, M4) — uang tidak diterima biasa selama pesanan diajukan batal/tutup sisa: kartu Finance
-        from services.so_cancel_service import kalimat_uang_ditahan
+    from services.so_cancel_service import kalimat_uang_ditahan, menahan_uang
+    if menahan_uang(order):
+        # G2-A T4 (10-DP-06, M4) — uang tidak diterima biasa selama pesanan diajukan BATAL: kartu Finance. G2-fix (I-2) —
+        # permintaan tutup sisa tidak menahan uang (tagihan SJ yang sudah dikirim tetap dibayar biasa).
         return _kartu("diajukan_batal", kalimat_uang_ditahan(order), order=order)
     amount = round(float(line.get("amount") or 0), 2)
     sisa = prs.sisa_tagihan(order)

@@ -136,9 +136,62 @@ async def _so_langkah_aktor(order: Dict[str, Any], actor: Optional[Dict[str, Any
         if entry.get("status") != "pending" or not entry.get("id"):
             continue
         kind, amount = await so_entry_kind(order, entry)
-        if (await aps.can_decide(kind, order.get("entity_id"), amount, actor, action="approve"))["allowed"]:
-            return entry
+        if not (await aps.can_decide(kind, order.get("entity_id"), amount, actor, action="approve"))["allowed"]:
+            continue
+        if entry.get("type") == "special_price" and await _harga_khusus_ditolak(order, entry, actor):
+            continue   # G2-fix (izin Important 2) — pengaju harga khusus tidak memutus sendiri (pintu yang sama)
+        return entry
     return None
+
+
+async def _harga_khusus_ditolak(order: Dict[str, Any], entry: Dict[str, Any], actor: Dict[str, Any]) -> bool:
+    """Kontrol dua orang `harga_khusus` untuk entri harga khusus SO — pengaju & dokumen sama dengan pintu keputusannya
+    (`routers/so_approvals.decide_approval`)."""
+    pra = await db.price_approvals.find_one({"id": entry.get("ref_id")}, {"_id": 0}) if entry.get("ref_id") else None
+    pra = pra or {}
+    doc = {**pra, "entity_id": order.get("entity_id", "")}
+    pengaju = [entry.get("requested_by_id") or pra.get("requested_by_id") or "", pra.get("requested_by") or ""]
+    return await _dua_orang_menolak((("harga_khusus", doc, 0.0, pengaju),), actor, order.get("entity_id") or "")
+
+
+async def _dua_orang_menolak(cek, actor: Dict[str, Any], entity_id: str) -> bool:
+    """G2-fix (tinjauan akhir izin Important 2) — True bila salah satu kontrol dua orang `(aksi, dokumen, nominal, pengaju)`
+    menolak pelaku (`dual_control.periksa`, penilaian tanpa efek: hanya dokumen yang diajukan pelaku sendiri yang membaca
+    pengaturan & pemegang izin)."""
+    from services import dual_control as dc
+    for aksi, doc, nominal, pengaju in cek:
+        if not dc.pelaku_sama(doc, actor, pengaju):
+            continue
+        if (await dc.periksa(aksi, doc, actor, entity_id, nominal=nominal, pengaju=pengaju))["ditolak"]:
+            return True
+    return False
+
+
+async def _kontrol_dua_orang(kind: str, doc: Dict[str, Any], actor: Dict[str, Any]) -> bool:
+    """Kontrol dua orang yang SAMA dengan pintu keputusan tiap jenis baris (aksi, nominal, pengaju):
+    PO `setujui_po` + `po_tingkat_berikut` (`routers/purchase_orders.approve_purchase_order`), retur jual
+    `retur_penjualan` (`routers/sales_returns.approve_return`), retur beli `retur_pembelian`
+    (`routers/purchase_returns.approve_purchase_return`), harga khusus `harga_khusus`
+    (`routers/price_approvals.approve_price_approval`). → True bila ditolak."""
+    eid = doc.get("entity_id") or ""
+    if kind == "purchase_order":
+        from routers.purchase_orders import _po_nominal
+        d = {**doc, "number": doc.get("po_number")}
+        disetujui = [lv.get("approved_by_id") for lv in doc.get("approval_chain") or [] if lv.get("status") == "approved"]
+        cek = (("setujui_po", d, _po_nominal(doc), [doc.get("created_by_id")]),
+               ("po_tingkat_berikut", d, 0.0, disetujui))
+    elif kind == "sales_return":
+        from routers.sales_returns import _nilai_retur
+        cek = (("retur_penjualan", doc, _nilai_retur(doc), [doc.get("created_by_id"), doc.get("created_by")]),)
+    elif kind == "purchase_return":
+        cek = (("retur_pembelian", doc, float(doc.get("grand_total") or doc.get("total_amount") or 0),
+                [doc.get("created_by_id"), doc.get("created_by")]),)
+    elif kind == "price":
+        from routers.price_approvals import _pengaju_harga
+        cek = (("harga_khusus", doc, 0.0, _pengaju_harga(doc)),)
+    else:
+        return False
+    return await _dua_orang_menolak(cek, actor, eid)
 
 
 async def _so_acc_rows(docs: List[Dict[str, Any]], actor: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -163,17 +216,20 @@ async def _boleh_putus(kind: str, doc: Dict[str, Any], actor: Optional[Dict[str,
     """G2-C2 (12-IZ-04) — pelaku boleh memutus dokumen persetujuan ini? Pemeriksa yang SAMA dengan pintu keputusannya:
     retur jual/beli & harga khusus = izin `*.approve` (router) + `guard_door` Aturan Persetujuan
     (`approval_policy_service.can_decide`, izin ikut diperiksa); PO = jenjang berjalan (`routers.purchase_orders.
-    _po_policy_level`, sama dengan `_assert_po_policy`)."""
+    _po_policy_level`, sama dengan `_assert_po_policy`).
+
+    G2-fix (tinjauan akhir izin Important 2, C1 × C2) — juga kontrol dua orang pintu itu (`_kontrol_dua_orang`): dokumen
+    yang diajukan pelaku sendiri saat aturan dua orang berlaku → `False` (dulu tombol Putuskan tampil, server 403)."""
     if not actor:
         return False
     from services import approval_policy_service as aps
-    level, snap = 1, None
+    jenis, level, snap = kind, 1, None
     if kind == "purchase_order":
         from routers.purchase_orders import _po_policy_level
-        kind, level, snap = await _po_policy_level(doc)
+        jenis, level, snap = await _po_policy_level(doc)
         amount = float(doc.get("total_amount") or 0)
-    res = await aps.can_decide(kind, doc.get("entity_id"), amount, actor, level, action="approve", snapshot_roles=snap)
-    return bool(res.get("allowed"))
+    res = await aps.can_decide(jenis, doc.get("entity_id"), amount, actor, level, action="approve", snapshot_roles=snap)
+    return bool(res.get("allowed")) and not await _kontrol_dua_orang(kind, doc, actor)
 
 
 async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:

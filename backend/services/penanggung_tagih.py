@@ -95,3 +95,23 @@ async def penerima_kabar(o: Dict[str, Any]) -> List[str]:
     p = Penilai()
     await p.muat([o])
     return [u for u in dict.fromkeys([p.penanggung_jawab(o), *p.pengamat(o)]) if u]
+
+
+def penerima_lama(o: Dict[str, Any]) -> List[str]:
+    """Penerima sebelum aturan penanggung jawab tagih (anggota tim, sales pesanan, sales pelanggan yang dicatat di
+    pesanan) — cadangan bila penilai galat, supaya notifikasi pembayaran tidak pernah hilang karena galat baca."""
+    return [u for u in dict.fromkeys([*anggota_tim(o), str(o.get("sales_id") or ""),
+                                      str(o.get("assigned_sales_id") or "")]) if u]
+
+
+async def penerima_kabar_aman(o: Dict[str, Any]) -> List[str]:
+    """G2-fix (tinjauan akhir uang I-1, M-4) — SATU pintu "siapa diberi tahu soal pembayaran pesanan": `penerima_kabar`;
+    galat → `penerima_lama` (dicatat di log). Dipakai notifikasi pembayaran pesanan: instruksi bayar berubah, batas bayar
+    segera habis, bayar masuk lewat mutasi, putusan Lapor Bayar."""
+    import logging
+    try:
+        return await penerima_kabar(o)
+    except Exception as exc:  # noqa: BLE001 — pemberitahuan tidak boleh hilang karena galat baca
+        logging.getLogger(__name__).warning("[penanggung_tagih] penerima kabar %s gagal, pakai penerima lama: %s",
+                                            (o or {}).get("id"), exc)
+        return penerima_lama(o or {})

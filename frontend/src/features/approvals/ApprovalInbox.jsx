@@ -178,6 +178,11 @@ export default function ApprovalInbox({ currentUser, onNavigate, onOpenDocument 
     }
     onNavigate?.(it.target, it.targetView, it.targetTab);
   };
+  /** Layar tujuan `handleReview` boleh dibuka? (pesanan → "orders"; lainnya `targetView`/`target`). */
+  const bolehBukaPenuh = (it) => {
+    const view = (it?.isSO || it?.openOrder) && onOpenDocument ? "orders" : (it?.targetView || it?.target);
+    return !!(view && resolveDeepLinkTarget(view, currentUser?.role));
+  };
   const listTab = tab !== "matrix" && tab !== "amendment";
 
   return (
@@ -392,7 +397,10 @@ export default function ApprovalInbox({ currentUser, onNavigate, onOpenDocument 
           })()}
           queueTotal={filtered.length}
           onClose={() => setReviewItem(null)}
-          onOpenFull={() => { const it = reviewItem; setReviewItem(null); handleReview(it); }}
+          // G2-fix (tinjauan akhir izin Minor 7; M43 c) — "Buka layar penuh" disembunyikan bila layar tujuannya tidak
+          // boleh dibuka peran ini (aturan yang sama dengan tombol "Buka layarnya" di ringkasan antrean).
+          onOpenFull={bolehBukaPenuh(reviewItem)
+            ? () => { const it = reviewItem; setReviewItem(null); handleReview(it); } : undefined}
           onDecided={(msg) => {
             /* KEPUTUSAN BERUNTUN (2026-06) — dokumen berikutnya dalam saringan yang
                sama langsung dibuka, supaya antrean habis tanpa klik ekstra. */

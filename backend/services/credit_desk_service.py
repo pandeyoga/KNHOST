@@ -370,7 +370,8 @@ async def _kaji_ulang(ents: List[str], scope: Optional[Set[str]], today: str,
         if akhir_d and akhir_d <= batas:
             calon.append((p, "bebas_denda", akhir_d))
     names = await _nama_pelanggan(p.get("customer_id") for p, _, _ in calon)
-    sejak_pt = {e: _geser(today, -await jendela(K_JENDELA_RIWAYAT, e)) for e in ents}
+    hari_pt = {e: await jendela(K_JENDELA_RIWAYAT, e) for e in ents}
+    sejak_pt = {e: _geser(today, -hari_pt[e]) for e in ents}
     tolak: Dict[Tuple[str, str], int] = {}
     rows = []
     for p, jenis, akhir in calon:
@@ -381,6 +382,9 @@ async def _kaji_ulang(ents: List[str], scope: Optional[Set[str]], today: str,
         rows.append({"id": f"{p.get('id') or key[0]}:{jenis}", "customer_id": key[0],
                      "customer_name": names.get(key[0], ""), "entity_id": key[1], "kind": jenis, "valid_until": akhir,
                      "state": "lewat" if akhir < today else "mendekati", "rejections_90d": tolak[key],
+                     # G2-fix (izin Minor 4) — jendela hitung penolakan PT itu (`ar.meja_kredit_riwayat_hari`) untuk judul
+                     # kolom; nama bidang lama `rejections_90d` dipertahankan (layar & ekspor membacanya).
+                     "riwayat_hari": hari_pt.get(key[1]),
                      "credit_limit": (round(float(p.get("credit_limit") or 0), 2) if jenis == "plafon" else None)})
     rows.sort(key=lambda r: (r["state"] != "lewat", r["valid_until"], r["customer_name"]))
     return rows

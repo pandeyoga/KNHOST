@@ -242,10 +242,17 @@ function JanjiTable({ rows, ctx }) {
   );
 }
 
+/** G2-fix (izin Minor 4) — judul kolom penolakan dari jendela riwayat PT (`riwayat_hari`, pengaturan
+ *  `ar.meja_kredit_riwayat_hari`), bukan "90 hari" tertulis mati. PT berbeda jendela → judul umum. */
+export function judulPenolakan(rows = []) {
+  const hari = [...new Set(rows.map((r) => r.riwayat_hari).filter((h) => Number(h) > 0))];
+  return hari.length === 1 ? `Penolakan ${hari[0]} hari` : "Penolakan (jendela riwayat PT)";
+}
+
 function KajiTable({ rows, ctx }) {
   return (
     <table className="data-table head-wrap" data-testid="credit-desk-table-kaji_ulang">
-      <Head cols={[["Pelanggan"], ["Jenis"], ["Berakhir"], ["Keadaan"], ["Penolakan 90 hari", "text-right"]]}
+      <Head cols={[["Pelanggan"], ["Jenis"], ["Berakhir"], ["Keadaan"], [judulPenolakan(rows), "text-right"]]}
         action={false} />
       <tbody>
         {rows.map((r) => (
@@ -331,7 +338,7 @@ export const CSV_COLUMNS = {
     C("status", "Status", "", (r) => ({ menunggu: "Menunggu", ditepati: "Ditepati", ingkar: "Ingkar" }[r.status] || "")),
     C("created_by", "Pencatat")],
   kaji_ulang: [C("customer_name", "Pelanggan"), C("kind", "Jenis", "", KIND_TEXT), C("valid_until", "Berakhir", "date"),
-    C("state", "Keadaan", "", (r) => STATE[r.state]?.label || ""), C("rejections_90d", "Penolakan 90 hari", "int")],
+    C("state", "Keadaan", "", (r) => STATE[r.state]?.label || ""), C("rejections_90d", "Penolakan (jendela riwayat PT)", "int")],
   denda: [C("number", "Nota"), C("customer_name", "Pelanggan"), C("doc_number", "Pesanan"), C("amount", "Nominal", "num"),
     C("days_late", "Telat (hari)", "int")],
 };

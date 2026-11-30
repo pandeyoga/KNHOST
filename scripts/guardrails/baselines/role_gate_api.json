@@ -1,6 +1,6 @@
 {
  "_catatan": "Garis dasar ratchet INV-ROLE-03 (gerbang nama/kategori peran di backend: role_in(…), category_of(…), == / != \"admin\"), dibuat G2-C1 sesudah Fase 0 audit 06. Hanya boleh TURUN; kencangkan dengan --update.",
- "total": 67,
+ "total": 64,
  "files": {
   "bootstrap.py": 1,
   "dependencies.py": 1,
@@ -11,7 +11,7 @@
   "routers/auth.py": 1,
   "routers/config.py": 3,
   "routers/customers.py": 1,
-  "routers/sales_orders.py": 2,
+  "routers/sales_orders.py": 1,
   "routers/settings.py": 2,
   "routers/warehouses.py": 1,
   "services/ai_insights.py": 1,
@@ -24,8 +24,6 @@
   "services/escalation_service.py": 1,
   "services/export_engine.py": 1,
   "services/finance_case_service.py": 2,
-  "services/hr_payroll_service.py": 1,
-  "services/incentive_targets.py": 1,
   "services/location_scope.py": 2,
   "services/logistics_service.py": 1,
   "services/notification_scope.py": 1,

@@ -345,27 +345,32 @@ async def _notify_pay_due_soon(now_iso_: str, soon_iso: str) -> int:
     from services import payment_report_service as prs
     orders = await db.sales_orders.find(
         {"status": "approved", "pay_hold.due_at": {"$gt": now_iso_, "$lte": soon_iso}}, {"_id": 0}).to_list(200)
+    from services.penanggung_tagih import penerima_kabar_aman   # G2-B (DP-02/03) — penanggung jawab tagih + co-sales
     dilapor = await prs.laporan_tertunda([o["id"] for o in orders])
     created = 0
     for order in orders:
-        # hanya pesanan yang BENAR-BENAR gugur saat batas lewat (nasib penyapu yang sama): bukan yang laporannya menunggu,
-        # yang sudah terbayar / tidak lagi wajib bayar, atau yang uangnya tercatat menunggu cocok mutasi bank
-        if order["id"] in dilapor or await phs.nasib_lewat_batas(order) != phs.NASIB_KEDALUWARSA:
-            continue
-        st = await gate.evaluate(order)
-        nomor = order.get("number", "")
-        batas = _jam_wib((order.get("pay_hold") or {}).get("due_at"))
-        from services.penanggung_tagih import penerima_kabar   # G2-B (DP-02/03) — penanggung jawab tagih + co-sales
-        notes = await create_addressed(
-            permission=("order", "confirm"),
-            also_users=tuple(await penerima_kabar(order)) or (order.get("sales_id") or order.get("assigned_sales_id") or "",),
-            notif_type=PAY_DUE_SOON_TYPE, ref=f"paydue:{order['id']}", dedupe_scope="ever",
-            title=f"Batas bayar segera habis: {nomor}",
-            body=(f"{nomor} ({order.get('customer_name', '')}) belum dibayar {_rupiah_aman(st.get('shortfall'))}. "
-                  f"Batas bayar {batas} — lewat batas tanpa laporan bayar, pesanan gugur dan stok dilepas. Lapor bayar "
-                  "di rincian pesanan."),
-            severity="warning", link=f"/?view=orders&id={order['id']}", entity_id=order.get("entity_id"))
-        created += len(notes)
+        # G2-fix (tinjauan akhir uang M-4) — satu pesanan yang galat tidak menghentikan pengingat pesanan berikutnya.
+        try:
+            # hanya pesanan yang BENAR-BENAR gugur saat batas lewat (nasib penyapu yang sama): bukan yang laporannya
+            # menunggu, yang sudah terbayar / tidak lagi wajib bayar, atau yang uangnya tercatat menunggu cocok mutasi
+            if order["id"] in dilapor or await phs.nasib_lewat_batas(order) != phs.NASIB_KEDALUWARSA:
+                continue
+            st = await gate.evaluate(order)
+            nomor = order.get("number", "")
+            batas = _jam_wib((order.get("pay_hold") or {}).get("due_at"))
+            notes = await create_addressed(
+                permission=("order", "confirm"),
+                also_users=tuple(await penerima_kabar_aman(order)) or (order.get("sales_id") or
+                                                                       order.get("assigned_sales_id") or "",),
+                notif_type=PAY_DUE_SOON_TYPE, ref=f"paydue:{order['id']}", dedupe_scope="ever",
+                title=f"Batas bayar segera habis: {nomor}",
+                body=(f"{nomor} ({order.get('customer_name', '')}) belum dibayar {_rupiah_aman(st.get('shortfall'))}. "
+                      f"Batas bayar {batas} — lewat batas tanpa laporan bayar, pesanan gugur dan stok dilepas. Lapor "
+                      "bayar di rincian pesanan."),
+                severity="warning", link=f"/?view=orders&id={order['id']}", entity_id=order.get("entity_id"))
+            created += len(notes)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[pay_due_soon] pengingat %s gagal: %s", order.get("number") or order.get("id"), exc)
     return created
 
 
@@ -424,8 +429,8 @@ async def notify_bayar_masuk_mutasi(order: Dict[str, Any], *, amount: float, rec
     (`dedupe_scope="ever"`). `keadaan` ∈ `KEADAAN_SESUDAH_MUTASI` (dilepas ke gudang / menunggu Admin Sales / masih
     tertahan). Pesanan yang tidak tertahan tidak diberi tahu (pemanggil yang memutuskan)."""
     # G2-B (10-DP-02/03; M2, O1-6) — penanggung jawab tagih + co-sales (dulu `sales_id` pesanan saja)
-    from services.penanggung_tagih import penerima_kabar
-    sales = tuple(await penerima_kabar(order)) or tuple(
+    from services.penanggung_tagih import penerima_kabar_aman   # G2-fix — galat baca → penerima lama
+    sales = tuple(await penerima_kabar_aman(order)) or tuple(
         dict.fromkeys(x for x in (order.get("sales_id"), order.get("assigned_sales_id")) if x))
     if not sales:
         return []

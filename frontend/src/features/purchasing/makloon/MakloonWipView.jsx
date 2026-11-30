@@ -196,7 +196,11 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
                     {nilai && (
                       <td className="text-right tabular-nums">
                         <p className="font-semibold" data-testid={`wip-nilai-${key}`}>{formatCurrency(r.nilai_di_mitra)}</p>
-                        {r.jasa_diterima > 0 && <p className="text-fs-12 text-kn-text-2">termasuk jasa {formatCurrency(r.jasa_diterima)}</p>}
+                        {/* G2-fix (I3) — rincian porsi yang ada di mitra: bahan + jasa yang sudah melekat (akrual). */}
+                        {r.jasa_diterima > 0 && (
+                          <p className="text-fs-12 text-kn-text-2" data-testid={`wip-nilai-rinci-${key}`}>
+                            bahan {formatCurrency(r.nilai_bahan_dikirim)} + jasa {formatCurrency(r.jasa_diterima)}</p>
+                        )}
                       </td>
                     )}
                     <td className="text-right">

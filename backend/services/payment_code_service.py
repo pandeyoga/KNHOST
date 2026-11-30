@@ -393,13 +393,18 @@ async def keadaan_kode(order: Dict[str, Any], codes: Optional[List[Dict[str, Any
 
 async def _beri_tahu_berubah(order: Dict[str, Any], berubah: List[Dict[str, Any]],
                              actor: Optional[Dict[str, Any]]) -> None:
-    """Sales pemilik pesanan (sales, anggota tim, pembuat) diberi tahu nominal instruksi bayar yang berubah — instruksi
-    yang sudah dikirim ke pelanggan perlu dikirim ulang. Per orang (`create_addressed`); galat dicatat.
+    """Penanggung jawab tagih + co-sales aktif (`penanggung_tagih.penerima_kabar_aman`, aturan O1-6 yang sama dengan
+    notifikasi pembayaran lain) dan pembuat pesanan diberi tahu nominal instruksi bayar yang berubah — instruksi yang
+    sudah dikirim ke pelanggan perlu dikirim ulang. Per orang (`create_addressed`), pelaku dikecualikan; galat dicatat.
 
     Perbaikan putaran 1 (M-1) — hanya kode yang tampil di instruksi bayar transfer (`instruction_for`, aturan yang sama
     dengan cetak/salin/WA): pesanan tanpa instruksi transfer tidak pernah mengirim instruksi, jadi tidak ada yang perlu
-    dikirim ulang."""
+    dikirim ulang.
+
+    G2-fix (tinjauan akhir uang I-1) — dulu tim + `sales_id` + pembuat: pemilik nonaktif membuat penagih baru (sales
+    pelanggan sekarang) tidak tahu nominal berubah, sehingga pelanggan membayar nominal lama."""
     from services import notification_service as ns
+    from services import penanggung_tagih
     try:
         tampil = {it["pay_code"] for it in (await instruction_for(order))["items"]}
     except Exception as exc:  # noqa: BLE001
@@ -408,8 +413,8 @@ async def _beri_tahu_berubah(order: Dict[str, Any], berubah: List[Dict[str, Any]
     berubah = [b for b in berubah if b["code"] in tampil]
     if not berubah:
         return
-    orang = [str(m.get("sales_id")) for m in order.get("sales_team") or [] if isinstance(m, dict) and m.get("sales_id")]
-    orang += [str(order[k]) for k in ("sales_id", "created_by") if order.get(k)]
+    orang = list(await penanggung_tagih.penerima_kabar_aman(order))
+    orang += [str(order["created_by"])] if order.get("created_by") else []
     pelaku = str((actor or {}).get("id") or "")
     nomor = order.get("number") or order.get("id") or ""
     for b in berubah:
