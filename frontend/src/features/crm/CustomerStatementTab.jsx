@@ -44,14 +44,17 @@ const Money = ({ v }) => <span className="whitespace-nowrap tabular-nums">{forma
 /** Jenis baris yang punya pratinjau (selain itu tetap tombol Jejak). */
 const PREVIEW_TYPES = ["sales_order", "ar_receipt"];
 
-function StatementTable({ part, from, to, testId, perms, entityId }) {
+/** Tabel debit/kredit/saldo (rekening koran piutang, denda; G5 perbaikan akhir C-1: juga bagian Jaminan rekening koran
+ * pemasok, label kolom lewat `labelDebit`/`labelCredit`). */
+export function StatementTable({ part, from, to, testId, perms, entityId, labelDebit = "Tagihan",
+  labelCredit = "Pembayaran / Kredit" }) {
   return (
     <div className="table-wrap">
       <table className="data-table head-wrap" data-testid={testId}>
         <thead>
           <tr>
             <th>Tanggal</th><th>Dokumen</th><th>Keterangan</th>
-            <th className="text-right">Tagihan</th><th className="text-right">Pembayaran / Kredit</th>
+            <th className="text-right">{labelDebit}</th><th className="text-right">{labelCredit}</th>
             <th className="text-right col-sticky-end">Saldo</th>
           </tr>
         </thead>

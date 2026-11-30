@@ -7,11 +7,16 @@ Dua sumber angka, dua jawaban (rancangan §6 E5, keputusan builder 10):
   - Pelanggan: Piutang = `penjualan.piutang` (debit − kredit); Titipan & kredit = `penjualan.uang_muka_pelanggan` +
     `retur.store_credit` (kredit − debit); Posisi bersih = saldo piutang − saldo titipan & kredit. Denda tetap tabel
     terpisah (`penjualan.piutang_denda`), tidak menambah posisi bersih.
-  - Pemasok: Hutang = `pembelian.hutang` (kredit − debit); Uang muka = `hutang.uang_muka_pemasok` + baris akun uang muka
-    karyawan (1-1400, `kas_bank.uang_muka_karyawan`) pada jurnal milik dokumen uang muka pemasok
-    (`gl_service.jurnal_uang_muka_pemasok`; PT yang belum memindah saldonya, Kas & Bank 4) (debit − kredit); jurnal
-    reklas pindah saldo dilewati (memindah saldo semua pemasok sekaligus; per pemasok bersih nol). Posisi bersih = saldo
-    hutang − saldo uang muka.
+  - Pemasok: Hutang = `pembelian.hutang` + `hutang.biaya` (Hutang Biaya, G4-C) (kredit − debit); Uang muka =
+    `hutang.uang_muka_pemasok` + `hutang.uang_muka_vendor_biaya` (1-1420, G5-B) + baris akun uang muka karyawan (1-1400,
+    `kas_bank.uang_muka_karyawan`) pada jurnal milik dokumen uang muka pemasok (`gl_service.jurnal_uang_muka_pemasok`; PT
+    yang belum memindah saldonya, Kas & Bank 4) (debit − kredit); jurnal reklas pindah saldo dilewati (memindah saldo
+    semua pemasok sekaligus; per pemasok bersih nol). Posisi bersih = saldo hutang − saldo uang muka.
+    G5 perbaikan akhir (C-1, ruling pemimpin) — rekening koran memuat SEMUA gerak buku besar pihak: kas bayar & kembali
+    Uang Muka Pemasok, potongan uang muka (+ pembaliknya), Hutang Biaya, uang muka vendor biaya. **Jaminan** (UMP jenis
+    jaminan: dibayar, dikembalikan, hangus) ditulis di BAGIAN TERSENDIRI (`jaminan`, debit/kredit/saldo) dan TIDAK ikut
+    posisi bersih — sama dengan kepala kartu (hutang − uang muka tersedia, tanpa jaminan). Kolom per jenis hutang yang
+    boleh dilihat pembaca (`terlihat`, I-1): usaha = 2-1100 + uang muka pemasok, biaya = 2-1120 + 1-1420 + jaminan.
 * **Posisi bersih kepala kartu** = BUKU PEMBANTU (angka tersimpan yang sudah dipakai layar lain, `02` D1). Selisih
   keduanya hanya muncul lewat cek harian (Bagian 4).
 
@@ -32,6 +37,7 @@ JUDUL_PEMASOK = "Rekening Koran Pemasok"
 CATATAN_GABUNGAN = ("Posisi bersih = piutang − titipan & saldo kredit pelanggan di PT ini. Denda ditulis terpisah dan "
                     "tidak ikut posisi bersih.")
 CATATAN_PEMASOK = "Posisi bersih = hutang − uang muka ke pemasok di PT ini."
+CATATAN_JAMINAN = "Jaminan ditulis terpisah dan tidak ikut posisi bersih."
 
 
 async def _kode(key: str, entity_id: str) -> List[str]:
@@ -126,23 +132,38 @@ async def gabungan_pelanggan(customer_id: str, entity_id: str, date_from: Option
 
 
 # ─── Pemasok ───────────────────────────────────────────────────────────────────────────────────────────────────────
+#: Akun per jenis hutang (G4-C `vendor_kind.LEDGER`): hutang & uang muka. Jaminan vendor biaya ada di akun uang muka
+#: biaya (1-1420) — dipisah per dokumen (`party_resolver.DOC_JAMINAN`).
+_AKUN_HUTANG = {"usaha": "pembelian.hutang", "biaya": "hutang.biaya"}
+_AKUN_UANG_MUKA = {"usaha": "hutang.uang_muka_pemasok", "biaya": "hutang.uang_muka_vendor_biaya"}
+
+
 async def rekening_pemasok(supplier_id: str, entity_id: str, date_from: Optional[str] = None,
-                           date_to: Optional[str] = None) -> Dict[str, Any]:
-    """Rekening koran (pemasok, PT): `{supplier, entity, from, to, opening, rows[], closing, note}`; baris `hutang`,
-    `uang_muka`, `saldo_hutang`, `saldo_uang_muka`, `bersih`. Tanggal salah → ValueError berkalimat."""
+                           date_to: Optional[str] = None,
+                           terlihat: Tuple[str, ...] = ("usaha", "biaya")) -> Dict[str, Any]:
+    """Rekening koran (pemasok, PT): `{supplier, entity, from, to, opening, rows[], closing, jaminan, note}`; baris
+    `hutang`, `uang_muka`, `saldo_hutang`, `saldo_uang_muka`, `bersih`; `jaminan` = `{opening_balance, rows[] (debit,
+    credit, balance), closing_balance}` (tidak ikut posisi bersih). `terlihat` = jenis hutang yang boleh dilihat pembaca
+    (`vendor_kind.jenis_terlihat`): akun jenis lain tidak dibaca. Tanggal salah → ValueError berkalimat."""
     from services import credit_profile_service as cps
     from services import customer_statement_service as css
     from services import gl_service as gl
     dari, sampai = css.periode(date_from, date_to)
-    k_hutang = await _kode("pembelian.hutang", entity_id)
-    k_um = await _kode("hutang.uang_muka_pemasok", entity_id)
-    k_um_lama = [c for c in await _kode("kas_bank.uang_muka_karyawan", entity_id) if c not in k_um]
+    k_hutang: List[str] = []
+    k_um: List[str] = []
+    for lg in ("usaha", "biaya"):
+        if lg in terlihat:
+            k_hutang += await _kode(_AKUN_HUTANG[lg], entity_id)
+            k_um += await _kode(_AKUN_UANG_MUKA[lg], entity_id)
+    k_um_lama = ([c for c in await _kode("kas_bank.uang_muka_karyawan", entity_id) if c not in k_um]
+                 if "usaha" in terlihat else [])
     supplier = safe_doc(await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "id": 1, "name": 1, "code": 1}) or {})
     journals = await _jurnal(entity_id, k_hutang + k_um + k_um_lama, sampai)
     cache: Dict[Tuple[str, str], Any] = {}
     await pr.siapkan_pemasok(journals, cache)
     awal = [0, 0]
     rows: List[Dict[str, Any]] = []
+    jaminan = {"opening_sen": 0, "rows": []}
     for je in journals:
         if (je.get("source_type") or "") in pr.CAMPURAN_PEMASOK:
             continue
@@ -158,23 +179,36 @@ async def rekening_pemasok(supplier_id: str, entity_id: str, date_from: Optional
                 asal = await pr._doc("journal_entries", je["ref"]["reverses_entry_id"], cache) or je   # noqa: SLF001
             if await gl.jurnal_uang_muka_pemasok(asal):
                 u += _sen(je, [], 1, lama)
-        if not h and not u:
+        j = 0
+        if src["doc_type"] == pr.DOC_JAMINAN:   # C-1 — jaminan: bagian tersendiri, tidak ikut posisi bersih
+            j, u = u, 0
+        if not h and not u and not j:
             continue
         tgl = str(je.get("date") or "")
+        info = {"date": tgl[:10], "doc_type": src["doc_type"],
+                "doc_label": pr.DOC_LABEL_PEMASOK.get(src["doc_type"], "Penyesuaian"),
+                "doc_number": src["doc_number"], "doc_id": src["doc_id"], "trace_type": src["trace_type"],
+                "reversal": bool(src.get("reversal")), "description": je.get("description") or "",
+                "je_id": je.get("id") or "", "je_number": je.get("number") or ""}
+        if j:
+            dj = sum(to_cents(float(ln.get("debit") or 0)) for ln in je.get("lines") or []
+                     if ln.get("account_code") in k_um)
+            if tgl < dari:
+                jaminan["opening_sen"] += j
+            else:
+                jaminan["rows"].append({**info, "debit": from_cents(dj), "credit": from_cents(dj - j), "_d": dj,
+                                        "_c": dj - j})
+        if not h and not u:
+            continue
         if tgl < dari:
             awal[0] += h
             awal[1] += u
             continue
-        rows.append({"date": tgl[:10], "doc_type": src["doc_type"],
-                     "doc_label": pr.DOC_LABEL_PEMASOK.get(src["doc_type"], "Penyesuaian"),
-                     "doc_number": src["doc_number"], "doc_id": src["doc_id"], "trace_type": src["trace_type"],
-                     "reversal": bool(src.get("reversal")), "description": je.get("description") or "",
-                     "je_id": je.get("id") or "", "je_number": je.get("number") or "",
-                     "hutang": h, "uang_muka": u, "_a": h, "_b": u})
+        rows.append({**info, "hutang": h, "uang_muka": u, "_a": h, "_b": u})
     pt = (await cps.ringkas_pt([entity_id]) or [{"id": entity_id}])[0]
     return {"supplier": {"id": supplier_id, "name": supplier.get("name") or "", "code": supplier.get("code") or ""},
             "entity": pt, "from": dari, "to": sampai, **_tutup(tuple(awal), rows, "hutang", "uang_muka"),
-            "note": CATATAN_PEMASOK}
+            "jaminan": css._tutup(jaminan), "note": CATATAN_PEMASOK}   # noqa: SLF001
 
 
 # ─── Posisi bersih kepala kartu (buku pembantu) ─────────────────────────────────────────────────────────────────────
@@ -243,10 +277,25 @@ async def posisi_pelanggan(customer_id: str, entity_ids: List[str], *, boleh_tit
     return {"single_entity": single, "entity_id": entity_ids[0] if single else "all", "by_entity": rows}
 
 
+async def _jaminan_sen(supplier_id: str, entity_id: str) -> int:
+    """G5 perbaikan akhir (C-1) — sisa jaminan vendor biaya yang DIBAYAR & terjurnal pihak itu di PT itu (buku pembantu,
+    `supplier_advance_service.sisa_jaminan`). Tidak ikut posisi bersih (ruling pemimpin); sama dengan bagian Jaminan
+    rekening koran."""
+    from services import supplier_advance_service as sas
+    sen = 0
+    async for u in db.supplier_prepayments.find({"entity_id": entity_id, "pihak_id": supplier_id, "status": "paid",
+                                                 "jenis": "jaminan"}, {"_id": 0}):
+        kas = await db.cash_transactions.find_one({"id": (u.get("pembayaran") or {}).get("cash_txn_id") or "__none__"},
+                                                  {"_id": 0, "gl_status": 1}) or {}
+        if kas.get("gl_status") == "posted":
+            sen += to_cents(await sas.sisa_jaminan(u))
+    return sen
+
+
 async def posisi_pemasok(supplier_id: str, entity_ids: List[str]) -> Dict[str, Any]:
     """Posisi bersih pemasok per PT: `{single_entity, entity_id, by_entity: [{entity_id, label, hutang, nota_debit,
-    uang_muka, potongan, bersih, overdue, bill_count, kalimat}]}` — pembaca yang sama dengan Hutang per Pemasok
-    (`vendor_bill_service.open_payables`, `ap_party_service._credits`)."""
+    uang_muka, potongan, bersih, jaminan, overdue, bill_count, kalimat}]}` — pembaca yang sama dengan Hutang per Pemasok
+    (`vendor_bill_service.open_payables`, `ap_party_service._credits`). `jaminan` = keterangan (tidak dikurangkan)."""
     from services import ap_party_service as aps
     from services.party_card import _nama_pt
     from services.vendor_bill_service import open_payables
@@ -269,7 +318,8 @@ async def posisi_pemasok(supplier_id: str, entity_ids: List[str]) -> Dict[str, A
         bersih = per[e]["hutang"] - nd - um
         rows.append({"entity_id": e, "label": names.get(e, e), "hutang": from_cents(per[e]["hutang"]),
                      "nota_debit": from_cents(nd), "uang_muka": from_cents(um), "potongan": from_cents(nd + um),
-                     "bersih": from_cents(bersih), "overdue": from_cents(per[e]["overdue"]),
+                     "bersih": from_cents(bersih), "jaminan": from_cents(await _jaminan_sen(supplier_id, e)),
+                     "overdue": from_cents(per[e]["overdue"]),
                      "bill_count": per[e]["bill_count"],
                      "kalimat": _kalimat(bersih, "Kita masih harus membayar {rp}.",
                                          "Uang muka & potongan lebih besar {rp} — siap dipotong.")})
@@ -281,6 +331,25 @@ async def posisi_pemasok(supplier_id: str, entity_ids: List[str]) -> Dict[str, A
 def _rp(v: Any) -> str:
     from services.pdf_engine import fmt_rp
     return fmt_rp(v)
+
+
+def _tabel_jaminan(st: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """G5 perbaikan akhir (C-1) — bagian Jaminan rekening koran pemasok di cetakan (tidak ikut posisi bersih)."""
+    jm = st.get("jaminan") or {}
+    if not (jm.get("rows") or jm.get("opening_balance") or jm.get("closing_balance")):
+        return []
+    cols = [{"key": "date", "label": "Tanggal", "align": ""}, {"key": "doc", "label": "Dokumen", "align": ""},
+            {"key": "desc", "label": "Keterangan", "align": ""}, {"key": "a", "label": "Diserahkan", "align": "num"},
+            {"key": "b", "label": "Kembali / hangus", "align": "num"}, {"key": "net", "label": "Saldo", "align": "num"}]
+    items = [{"date": tanggal_panjang(st["from"]), "doc": "", "desc": "Saldo awal", "a": "", "b": "",
+              "net": _rp(jm.get("opening_balance"))}]
+    for r in jm.get("rows") or []:
+        items.append({"date": tanggal_panjang(r["date"]), "doc": f"{r['doc_label']} {r['doc_number']}".strip(),
+                      "desc": r["description"], "a": _rp(r["debit"]) if r["debit"] else "",
+                      "b": _rp(r["credit"]) if r["credit"] else "", "net": _rp(r["balance"])})
+    items.append({"date": tanggal_panjang(st["to"]), "doc": "", "desc": "Saldo akhir", "a": "", "b": "",
+                  "net": _rp(jm.get("closing_balance"))})
+    return [{"title": "Jaminan", "columns": cols, "items": items, "note": CATATAN_JAMINAN}]
 
 
 def _dokumen(st: Dict[str, Any], *, judul: str, pihak: Dict[str, Any], a: str, b: str, label_a: str,
@@ -308,7 +377,7 @@ def _dokumen(st: Dict[str, Any], *, judul: str, pihak: Dict[str, Any], a: str, b
             "columns": cols, "items": items,
             "totals": [{"label": label_a, "value": _rp(c[a])}, {"label": label_b, "value": _rp(c[b])},
                        {"label": "Posisi bersih", "value": _rp(c["bersih"]), "strong": True}],
-            "extra_tables": [], "notes": st.get("note") or ""}
+            "extra_tables": _tabel_jaminan(st), "notes": st.get("note") or ""}
 
 
 async def html(st: Dict[str, Any], jenis: str, viewer: Optional[Dict[str, Any]] = None) -> str:

@@ -7,6 +7,8 @@
  *    "Tampilkan"; "Cetak PDF" (`document.print`, `statement.pdf`, berkop PT).
  *  · Tabel `PartyStatementTable`: Tanggal · Dokumen · Keterangan · Hutang · Uang muka · Posisi bersih.
  *  · Mode "Semua PT": PT pemilik data pemasok (server menolak gabungan), PT ditulis di atas tabel.
+ *  · G5 perbaikan akhir (C-1) — bagian **Jaminan** (vendor biaya: diserahkan · kembali/hangus · saldo) di bawah tabel,
+ *    tidak ikut posisi bersih; tampil bila ada gerak atau saldo jaminan.
  */
 import { useCallback, useEffect, useState } from "react";
 import { FileDown, Search } from "lucide-react";
@@ -18,7 +20,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { formatDate, todayWib } from "../../utils/formatters";
 import { can } from "../../config/roles";
 import PartyStatementTable from "../finance/cards/partyStatement";
-import { namaBerkas } from "../crm/CustomerStatementTab";
+import { namaBerkas, StatementTable } from "../crm/CustomerStatementTab";
 import { OPSI_TANGGAL_PILIHAN, RENTANG_BAWAAN, RENTANG_OPSI, RENTANG_PILIHAN, rentangRekening } from "../crm/statementRange";
 
 export default function SupplierStatementTab({ supplier, currentUser, selectedEntity }) {
@@ -72,6 +74,7 @@ export default function SupplierStatementTab({ supplier, currentUser, selectedEn
     } finally { setBusy(false); }
   }
 
+  const jm = data?.jaminan;
   return (
     <div data-testid="supplier-statement-tab">
       <div className="mb-2 flex flex-wrap items-end gap-2" data-testid="supplier-statement-bar">
@@ -111,6 +114,14 @@ export default function SupplierStatementTab({ supplier, currentUser, selectedEn
                 <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="supplier-statement-empty">Tidak ada mutasi hutang atau uang muka pada periode ini.</p>
               )}
               <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="supplier-statement-note">{data.note}</p>
+              {jm && (jm.rows.length > 0 || jm.opening_balance || jm.closing_balance) ? (
+                <>
+                  <h4 className="mb-1 mt-3 text-fs-13 font-bold text-kn-text">Jaminan</h4>
+                  <StatementTable part={jm} from={data.from} to={data.to} testId="supplier-statement-jaminan" perms={perms}
+                    entityId={entityId} labelDebit="Diserahkan" labelCredit="Kembali / hangus" />
+                  <p className="mt-1 text-fs-12 text-kn-text-2">Jaminan ditulis terpisah dan tidak ikut posisi bersih.</p>
+                </>
+              ) : null}
             </>
           )}
     </div>
