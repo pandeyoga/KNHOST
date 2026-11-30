@@ -11,7 +11,7 @@ Mode dipotret di tagihan (`ap_mode`) saat lahir, sehingga jurnal ulang tidak ber
 """
 from typing import Any, Dict, List, Optional
 
-from core_utils import from_cents, now_iso, to_cents
+from core_utils import from_cents, new_id, now_iso, to_cents
 from db import db
 
 MODE_LAMA, MODE_FAKTUR = "saat_terima", "saat_faktur"
@@ -359,7 +359,8 @@ async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_na
         iv = await _siapkan_selisih(order, step, bill, selisih=selisih, net=net, tol=tol, jalur="otomatis",
                                     tanggal=tanggal)
     return await _jalankan_cocok(order, step, seq, bill, inv_no=inv_no, tanggal=tanggal, ppn=ppn, iv=iv,
-                                 actor_name=actor_name)
+                                 actor_name=actor_name,
+                                 syarat={"invoice_variance_request.status": {"$ne": "menunggu"}})
 
 
 async def ajukan_selisih(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill: Dict[str, Any], *, inv_no: str,
@@ -375,7 +376,7 @@ async def ajukan_selisih(order: Dict[str, Any], step: Dict[str, Any], seq: int, 
     selisih = round(net - expected, 2)
     eid = bill.get("entity_id") or order.get("entity_id") or ""
     now = now_iso()
-    rq = {"status": "menunggu", "supplier_invoice_no": inv_no, "invoice_date": tanggal, "net_amount": net,
+    rq = {"id": new_id("ivr"), "status": "menunggu", "supplier_invoice_no": inv_no, "invoice_date": tanggal, "net_amount": net,
           "ppn_amount": ppn, "amount": selisih, "pct": round(selisih / expected * 100, 4) if expected else None,
           "tolerance_pct": tol, "alasan": alasan, "requested_by": actor.get("name", ""),
           "requested_by_id": actor.get("id", ""), "requested_at": now,
@@ -398,11 +399,16 @@ async def ajukan_selisih(order: Dict[str, Any], step: Dict[str, Any], seq: int, 
 
 
 async def putus_selisih(mko_id: str, seq: int, bill_id: str, *, setuju: bool, actor: Dict[str, Any],
-                        catatan: str = "") -> Dict[str, Any]:
+                        catatan: str = "", request_id: str = "", nominal: Optional[float] = None) -> Dict[str, Any]:
     """G6-B (O9-2) — putuskan pengajuan selisih faktur. Setuju: kontrol dua orang aksi `tagihan_pemasok` (pembanding =
     pengaju, potret saat diajukan), PERIKSA ulang (periode tanggal faktur, pembagian menurut keadaan roll SAAT diputus,
     akun selisih) lalu pencocokan seperti selisih otomatis (jalur `disetujui`). Tolak: catatan wajib; pengajuan pindah ke
-    riwayat dan tagihan kembali menunggu faktur."""
+    riwayat dan tagihan kembali menunggu faktur.
+
+    Putaran perbaikan 1 (T3-I1) — keputusan BERVERSI: tubuh membawa id pengajuan (`request_id`) dan nominal selisih yang
+    dilihat pemutus (`nominal`); pengajuan yang sudah diganti / nominal berbeda → 409, dan CAS tagihan mensyaratkan id
+    pengajuan yang sama. Setuju juga menolak (409) bila nilai jasa diterima tagihan bergeser sejak diajukan (mis. klaim
+    potong bon atas tagihan yang menunggu faktur), karena selisihnya tidak lagi sama dengan yang diajukan."""
     from fastapi import HTTPException
     from services import dual_control as _dc
     from services.book_date import periksa_periode_dokumen_409
@@ -411,6 +417,19 @@ async def putus_selisih(mko_id: str, seq: int, bill_id: str, *, setuju: bool, ac
     rq = bill.get("invoice_variance_request") or {}
     if bill.get("status") != "awaiting_invoice" or rq.get("status") != "menunggu":
         raise HTTPException(status_code=409, detail="Tidak ada selisih faktur yang menunggu persetujuan pada tagihan ini.")
+    if not request_id:
+        raise HTTPException(status_code=400, detail="Muat ulang layar: pengajuan selisih yang diputus tidak disebut.")
+    jumlah = round(float(rq.get("amount") or 0), 2)
+    if request_id != rq.get("id") or (nominal is not None and abs(round(float(nominal), 2) - jumlah) > 0.005):
+        raise HTTPException(status_code=409, detail=(
+            f"Pengajuan selisih faktur tagihan {bill.get('bill_number')} sudah berubah: sekarang selisih "
+            f"{'+' if jumlah > 0 else '−'}{_rp(abs(jumlah))} (faktur {rq.get('supplier_invoice_no') or '-'}, diajukan "
+            f"{rq.get('requested_by') or '-'}). Muat ulang lalu periksa nominalnya sebelum memutus."))
+    if setuju and abs(round(float(rq.get("net_amount") or 0) - float(bill.get("net_amount") or 0), 2) - jumlah) > 0.005:
+        raise HTTPException(status_code=409, detail=(
+            f"Nilai jasa yang diterima tagihan {bill.get('bill_number')} berubah sejak selisih diajukan (sekarang "
+            f"{_rp(float(bill.get('net_amount') or 0))}, mis. karena klaim potong bon), jadi selisihnya tidak lagi "
+            f"{_rp(abs(jumlah))}. Tolak pengajuan ini, lalu cocokkan faktur lagi dengan nilai yang baru."))
     catatan = (catatan or "").strip()
     eid = bill.get("entity_id") or order.get("entity_id") or ""
     now = now_iso()
@@ -421,7 +440,8 @@ async def putus_selisih(mko_id: str, seq: int, bill_id: str, *, setuju: bool, ac
         if len(catatan) < 5:
             raise HTTPException(status_code=400, detail="Alasan penolakan wajib diisi (minimal 5 huruf).")
         res = await db.vendor_bills.update_one(
-            {"id": bill["id"], "status": "awaiting_invoice", "invoice_variance_request.status": "menunggu"},
+            {"id": bill["id"], "status": "awaiting_invoice", "invoice_variance_request.status": "menunggu",
+             "invoice_variance_request.id": request_id},
             {"$unset": {"invoice_variance_request": ""}, "$set": {"updated_at": now},
              "$push": {"invoice_variance_history": jejak}})
         if not res.modified_count:
@@ -449,7 +469,7 @@ async def putus_selisih(mko_id: str, seq: int, bill_id: str, *, setuju: bool, ac
     out = await _jalankan_cocok(
         order, step, seq, bill, inv_no=rq.get("supplier_invoice_no") or "", tanggal=rq.get("invoice_date") or "",
         ppn=float(rq.get("ppn_amount") or 0), iv=iv, actor_name=actor.get("name", ""),
-        syarat={"invoice_variance_request.status": "menunggu"},
+        syarat={"invoice_variance_request.status": "menunggu", "invoice_variance_request.id": request_id},
         tambahan={"$unset": {"invoice_variance_request": ""}, "$push": {"invoice_variance_history": jejak}})
     return {**out, "keputusan": "disetujui"}
 
@@ -473,7 +493,8 @@ async def _jalankan_cocok(order: Dict[str, Any], step: Dict[str, Any], seq: int,
         patch["invoice_variance"] = iv
     tulis: Dict[str, Any] = {"$set": patch, **(tambahan or {})}
     # CAS: hanya pemenang yang memindah tagihan dari `awaiting_invoice`; SPK & jurnal sesudahnya idempoten.
-    res = await db.vendor_bills.update_one({"id": bill["id"], "status": "awaiting_invoice", **(syarat or {})}, tulis)
+    res = await db.vendor_bills.update_one({"id": bill["id"], "status": "awaiting_invoice",
+                                            "net_amount": bill.get("net_amount"), **(syarat or {})}, tulis)
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Tagihan berubah — muat ulang.")
     catatan = f"Langkah {seq}: faktur {inv_no} dicocokkan ke {bill.get('bill_number')} oleh {actor_name}"

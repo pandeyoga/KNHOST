@@ -230,6 +230,9 @@ async def match_service_invoice(mko_id: str, seq: int, payload: ServiceInvoiceIn
 class ServiceInvoiceDecisionIn(BaseModel):
     bill_id: str = Field("", max_length=80)
     catatan: str = Field("", max_length=300)
+    # Putaran perbaikan 1 (T3-I1) — potret pengajuan yang DILIHAT pemutus: id pengajuan + nominal selisihnya.
+    request_id: str = Field("", max_length=80)
+    nominal: Optional[float] = None
 
 
 async def _putus_selisih(mko_id: str, seq: int, payload: ServiceInvoiceDecisionIn, request: Request,
@@ -237,7 +240,8 @@ async def _putus_selisih(mko_id: str, seq: int, payload: ServiceInvoiceDecisionI
     ctx = await entity_ctx(request)
     await _assert_access(mko_id, ctx)
     from services import makloon_ap_service as _ap
-    out = await _ap.putus_selisih(mko_id, seq, payload.bill_id, setuju=setuju, actor=actor, catatan=payload.catatan)
+    out = await _ap.putus_selisih(mko_id, seq, payload.bill_id, setuju=setuju, actor=actor, catatan=payload.catatan,
+                                  request_id=payload.request_id, nominal=payload.nominal)
     await audit(actor.get("name", ""), "makloon_service_invoice_variance_" + ("approved" if setuju else "rejected"),
                 "makloon_order", mko_id, {"step_seq": seq, "bill_id": out.get("bill_id"), "catatan": payload.catatan})
     return out

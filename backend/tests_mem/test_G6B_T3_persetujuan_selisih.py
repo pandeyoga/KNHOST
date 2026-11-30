@@ -23,6 +23,15 @@ async def ajukan(klien, h, mko, net=2_100_000, **lain):
                                                        "ppn_amount": 0, **lain})
 
 
+async def putus(klien, h, db, mko, bill, aksi="approve", *, dilihat=None, **lain):
+    """Keputusan dari layar: tubuh membawa id pengajuan + nominal selisih YANG DILIHAT penyetuju (`dilihat` = potret
+    pengajuan saat layar dimuat; bawaan = pengajuan sekarang)."""
+    rq = dilihat if dilihat is not None else \
+        ((await db.vendor_bills.find_one({"id": bill}, {"_id": 0})) or {}).get("invoice_variance_request") or {}
+    body = {"bill_id": bill, "request_id": rq.get("id", ""), "nominal": rq.get("amount"), **lain}
+    return await klien.post(url(mko, f"/{aksi}"), headers=h, json=body)
+
+
 @pytest.fixture(scope="module")
 async def orang(akun, sesi, peran_tanpa_acuan):
     rid_a = await peran_tanpa_acuan({"vendor_bill": ["view", "create"], "makloon_order": ["view"]},
@@ -76,8 +85,7 @@ async def test_G6B_T3_U4_disetujui_orang_lain(klien, orang, db):
     mko, bill, ra, rb = await spk(db)
     assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
     async with terpetakan():
-        r = await klien.post(url(mko, "/approve"), headers=orang["penyetuju"], json={"bill_id": bill,
-                                                                                     "catatan": "sesuai kontrak"})
+        r = await putus(klien, orang["penyetuju"], db, mko, bill, catatan="sesuai kontrak")
     assert r.status_code == 200, r.text
     vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
     assert (vb["status"], vb["grand_total"], vb["invoice_variance"]["path"]) == ("posted", 2_100_000.0, "disetujui")
@@ -94,7 +102,7 @@ async def test_G6B_T3_U5_pengaju_menyetujui_sendiri_403(klien, orang, db):
     mko, bill, *_ = await spk(db)
     assert (await ajukan(klien, orang["keduanya"], mko, alasan=ALASAN)).status_code == 200
     async with terpetakan():
-        r = await klien.post(url(mko, "/approve"), headers=orang["keduanya"], json={"bill_id": bill})
+        r = await putus(klien, orang["keduanya"], db, mko, bill)
     assert r.status_code == 403, r.text
     vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
     assert vb["status"] == "awaiting_invoice" and vb["invoice_variance_request"]["status"] == "menunggu"
@@ -103,10 +111,9 @@ async def test_G6B_T3_U5_pengaju_menyetujui_sendiri_403(klien, orang, db):
 async def test_G6B_T3_U6_ditolak_lalu_boleh_ajukan_ulang(klien, orang, db):
     mko, bill, *_ = await spk(db)
     assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
-    r = await klien.post(url(mko, "/reject"), headers=orang["penyetuju"], json={"bill_id": bill, "catatan": ""})
+    r = await putus(klien, orang["penyetuju"], db, mko, bill, "reject", catatan="")
     assert r.status_code == 400, r.text
-    r = await klien.post(url(mko, "/reject"), headers=orang["penyetuju"],
-                         json={"bill_id": bill, "catatan": "tarif tidak disepakati"})
+    r = await putus(klien, orang["penyetuju"], db, mko, bill, "reject", catatan="tarif tidak disepakati")
     assert r.status_code == 200, r.text
     vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
     assert vb["status"] == "awaiting_invoice" and "invoice_variance_request" not in vb
@@ -119,7 +126,7 @@ async def test_G6B_T3_U6_ditolak_lalu_boleh_ajukan_ulang(klien, orang, db):
 async def test_G6B_T3_U7_tanpa_izin_setujui_403(klien, orang, db):
     mko, bill, *_ = await spk(db)
     assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
-    r = await klien.post(url(mko, "/approve"), headers=orang["pengaju"], json={"bill_id": bill})
+    r = await putus(klien, orang["pengaju"], db, mko, bill)
     assert r.status_code == 403, r.text
 
 
@@ -128,7 +135,7 @@ async def test_G6B_T3_U8_periode_tertutup_saat_disetujui_tanpa_tulisan(klien, or
     mko, bill, ra, _ = await spk(db)
     assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN, invoice_date=tanggal_buku())).status_code == 200
     async with terpetakan(), paksa_jurnal_gagal("periode", entity_id=KSC, period_key=tanggal_buku()[:7]):
-        r = await klien.post(url(mko, "/approve"), headers=orang["penyetuju"], json={"bill_id": bill})
+        r = await putus(klien, orang["penyetuju"], db, mko, bill)
     assert r.status_code == 409, r.text
     vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
     assert vb["status"] == "awaiting_invoice" and vb["invoice_variance_request"]["status"] == "menunggu"
@@ -145,3 +152,48 @@ async def test_G6B_T3_U9_jalur_faktur_jasa_terdaftar_nominal_hutang():
         assert jenis and "hutang" in nr.JENIS[jenis]["kelompok"], p
     from idempotency import is_idempotent_path
     assert is_idempotent_path("/api/makloon-orders/mko_x/steps/1/service-invoice/approve")
+
+
+
+async def test_G6B_T3_U10_pengajuan_diganti_sesudah_layar_dimuat_409(klien, orang, db):
+    """Tinjauan G6-B T3-I1 (probe P3): layar penyetuju memuat pengajuan A (+100.000); A ditolak orang lain, pengaju
+    mengajukan B (+600.000). Penyetuju menekan Setujui dengan potret A → 409, B tetap menunggu, tanpa jurnal."""
+    mko, bill, ra, _ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    layar_a = (await db.vendor_bills.find_one({"id": bill}, {"_id": 0}))["invoice_variance_request"]
+    assert (await putus(klien, orang["penyetuju"], db, mko, bill, "reject", catatan="tarif belum")).status_code == 200
+    assert (await ajukan(klien, orang["pengaju"], mko, net=2_600_000, alasan=ALASAN)).status_code == 200
+    async with terpetakan():
+        r = await putus(klien, orang["penyetuju"], db, mko, bill, dilihat=layar_a)
+    assert r.status_code == 409 and "berubah" in r.json()["detail"], r.text
+    vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
+    assert vb["status"] == "awaiting_invoice" and vb["invoice_variance_request"]["amount"] == 600_000.0
+    assert await jurnal(db, "subcon_service_invoice", bill) is None and await biaya(db, ra) == 30_000.0
+    r = await putus(klien, orang["penyetuju"], db, mko, bill, "reject", dilihat=layar_a, catatan="tarif belum")
+    assert r.status_code == 409, r.text   # tolak juga terikat pada pengajuan yang dilihat
+    r = await klien.post(url(mko, "/approve"), headers=orang["penyetuju"], json={"bill_id": bill})
+    assert r.status_code == 400 and "Muat ulang" in r.json()["detail"], r.text   # tanpa potret pengajuan
+
+
+async def test_G6B_T3_U11_nominal_dilihat_beda_409(klien, orang, db):
+    mko, bill, *_ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    rq = (await db.vendor_bills.find_one({"id": bill}, {"_id": 0}))["invoice_variance_request"]
+    async with terpetakan():
+        r = await putus(klien, orang["penyetuju"], db, mko, bill, dilihat={**rq, "amount": 50_000.0})
+    assert r.status_code == 409, r.text
+    assert (await db.vendor_bills.find_one({"id": bill}, {"_id": 0}))["status"] == "awaiting_invoice"
+
+
+async def test_G6B_T3_U12_dasar_bergeser_karena_potong_bon_409(klien, orang, db):
+    """Selama menunggu, klaim potong bon mengurangi nilai diterima tagihan (2.000.000 → 1.900.000): pengajuan dibuat atas
+    dasar lama (faktur 2.100.000 = +100.000), kini selisihnya +200.000 → persetujuan ditolak 409, pengajuan tetap."""
+    mko, bill, *_ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    await db.vendor_bills.update_one({"id": bill}, {"$inc": {"net_amount": -100_000.0, "grand_total": -100_000.0,
+                                                             "claim_deduction": 100_000.0}})
+    async with terpetakan():
+        r = await putus(klien, orang["penyetuju"], db, mko, bill)
+    assert r.status_code == 409 and "nilai jasa yang diterima" in r.json()["detail"].lower(), r.text
+    vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
+    assert vb["status"] == "awaiting_invoice" and vb["invoice_variance_request"]["status"] == "menunggu"

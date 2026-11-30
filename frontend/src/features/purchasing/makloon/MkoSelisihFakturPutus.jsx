@@ -22,7 +22,8 @@ export default function MkoSelisihFakturPutus({ mkoId, bill, entityId, canDecide
   const tanda = selisih > 0 ? "+" : "−";
   const kirim = async (aksi) => {
     setBusy(true); setErr("");
-    const body = { bill_id: bill.id, catatan: catatan.trim() };
+    // Putaran perbaikan 1 (T3-I1) — keputusan terikat pada pengajuan yang tampil: id + nominal selisihnya.
+    const body = { bill_id: bill.id, catatan: catatan.trim(), request_id: rq.id || "", nominal: selisih };
     try {
       await intent.send({ aksi, ...body }, (k) => moneyPost(`${API}/makloon-orders/${mkoId}/steps/${bill.step_seq}/service-invoice/${aksi}`, body, k));
       setMode(""); setCatatan("");

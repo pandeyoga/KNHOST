@@ -73,7 +73,7 @@ test("faktur berselisih: kotak selisih + alasan ikut terkirim; jawaban menunggu 
 });
 
 const MENUNGGU = { ...BILL, status: "awaiting_invoice", invoice_variance_request: {
-  status: "menunggu", supplier_invoice_no: "INV-10", net_amount: 2100000, ppn_amount: 0, amount: 100000, pct: 5,
+  id: "ivr_1", status: "menunggu", supplier_invoice_no: "INV-10", net_amount: 2100000, ppn_amount: 0, amount: 100000, pct: 5,
   tolerance_pct: 0.5, alasan: "obat celup naik", requested_by: "Rina", requested_at: "2026-11-30T03:00:00Z" } };
 
 test("putus selisih: tanpa izin hanya ringkasan; dengan izin setujui minta konfirmasi bernominal", async () => {
@@ -90,7 +90,7 @@ test("putus selisih: tanpa izin hanya ringkasan; dengan izin setujui minta konfi
   await act(async () => q("mko-selisih-ya-vb_1").click());
   await flush();
   expect(mockPost.mock.calls[0][0]).toBe("/api/makloon-orders/mko_1/steps/2/service-invoice/approve");
-  expect(mockPost.mock.calls[0][1]).toMatchObject({ bill_id: "vb_1" });
+  expect(mockPost.mock.calls[0][1]).toMatchObject({ bill_id: "vb_1", request_id: "ivr_1", nominal: 100000 });
   expect(done).toHaveBeenCalled();
 });
 
