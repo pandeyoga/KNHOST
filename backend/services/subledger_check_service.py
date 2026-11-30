@@ -9,7 +9,7 @@ per buku pembantu, saldo akun buku besar vs Σ buku pembantu per pihak.
 | piutang_denda | `penjualan.piutang_denda` | nota denda terbit/disesuaikan − terbayar (INV-PEN-03) |
 | titipan | `penjualan.uang_muka_pelanggan` | Laporan Uang Muka Pelanggan per PT: uang muka pesanan + titipan per PT (G5-A) |
 | saldo_kredit | `retur.store_credit` | Σ buku saldo kredit per pelanggan per PT |
-| hutang_usaha | `pembelian.hutang` | sisa tagihan berhutang usaha − nota debit retur beli belum dipotong |
+| hutang_usaha | `pembelian.hutang` | sisa tagihan berhutang usaha − nota debit terbuka (`nota_debit_terbuka`, rumus G6-A) |
 | hutang_biaya | `hutang.biaya` | sisa tagihan biaya (G4-C; dipisah per jenis hutang — DP-K10) |
 | uang_muka_pemasok | `hutang.uang_muka_pemasok` | buku pembantu uang muka pemasok kolam usaha (`supplier_advance_service`) |
 | uang_muka_vendor_biaya | `hutang.uang_muka_vendor_biaya` | kolam biaya (uang muka & jaminan vendor non-produk) |
@@ -178,9 +178,48 @@ def _tambah(d: Dict[str, int], pid: str, sen: int) -> None:
         d[pid] = d.get(pid, 0) + sen
 
 
+async def nota_debit_terbuka(entity_id: str) -> Dict[str, Dict[str, Any]]:
+    """Nota debit (retur beli) yang sudah menurunkan akun hutang tetapi belum menurunkan sisa tagihan mana pun — rumus
+    SAMA dengan rekonsiliasi hutang G6-A / PK-41 (`routers.vendor_bills._ap_reconciliation` `debit_notes_open`, butir
+    tutup buku `hutang_cocok`): per retur = Σ (debit − kredit) akun hutang usaha (`pembelian.hutang`, semua kode yang pernah
+    dipakai PT) jurnal `purchase_return` / `purchase_return_reversal` retur itu − Σ potongan retur itu di kontrabon
+    berstatus `paid` (potongan baru memotong tagihan saat kontrabonnya LUNAS), paling kecil 0. Semua tanggal (sama dengan
+    rekonsiliasi G6-A). → {id retur: {"sen", "supplier_id"}} (hanya yang > 0).
+
+    Tinjauan akhir G6 (kursi pihak I-1) — dulu cek harian memakai `contra_bon_service.used_deduction_refs` (kontrabon
+    draf/diajukan/disetujui/dijadwalkan/lunas) sehingga retur di kontrabon yang belum lunas membuat MERAH palsu."""
+    from services.gl_mapping_service import known_codes
+    kode = set(await known_codes("pembelian.hutang", entity_id or None))
+    per: Dict[str, int] = {}
+    async for je in db.journal_entries.find(
+            {"entity_id": entity_id, "status": {"$ne": "void"},
+             "source_type": {"$in": ["purchase_return", "purchase_return_reversal"]}},
+            {"_id": 0, "source_id": 1, "lines": 1}):
+        sen = sum(to_cents(float(ln.get("debit") or 0)) - to_cents(float(ln.get("credit") or 0))
+                  for ln in je.get("lines") or [] if ln.get("account_code") in kode)
+        if sen:
+            rid = je.get("source_id") or ""
+            per[rid] = per.get(rid, 0) + sen
+    if not per:
+        return {}
+    dipotong: Dict[str, int] = {}
+    async for cb in db.contra_bons.find({"status": "paid", "deductions.ref_id": {"$in": list(per)}},
+                                        {"_id": 0, "deductions": 1}):
+        for d in cb.get("deductions") or []:
+            if d.get("kind") == "purchase_return" and d.get("ref_id") in per:
+                dipotong[d["ref_id"]] = dipotong.get(d["ref_id"], 0) + to_cents(float(d.get("amount") or 0))
+    pemasok = {r["id"]: r.get("supplier_id") or "" async for r in db.purchase_returns.find(
+        {"id": {"$in": list(per)}}, {"_id": 0, "id": 1, "supplier_id": 1})}
+    out: Dict[str, Dict[str, Any]] = {}
+    for rid, sen in per.items():
+        sisa = max(0, sen - dipotong.get(rid, 0))
+        if sisa:
+            out[rid] = {"sen": sisa, "supplier_id": pemasok.get(rid, "")}
+    return out
+
+
 async def _pembantu(entity_id: str, tanggal: str) -> Dict[str, Dict[str, int]]:
     from services import advance_report_service as ars
-    from services import contra_bon_service as cbsvc
     from services import customer_balance_service as cbs
     from services import penalty_service as pen
     from services import supplier_advance_service as sas
@@ -202,15 +241,8 @@ async def _pembantu(entity_id: str, tanggal: str) -> Dict[str, Dict[str, int]]:
         b = item["bill"]
         buku = "hutang_biaya" if str(b.get("ap_ledger") or "") == "biaya" else "hutang_usaha"
         _tambah(out[buku], b.get("supplier_id") or "", to_cents(item["fin"]["outstanding"]))
-    dipakai = await cbsvc.used_deduction_refs()
-    async for r in db.purchase_returns.find({"entity_id": entity_id, "status": "approved",
-                                             "supplier_outcome": "ap_credit"}, {"_id": 0}):
-        if r.get("ap_basis") in ("gr_ir", "kas"):
-            continue   # jurnal retur tidak mendebit hutang (PK-28)
-        total = r.get("grand_total") if r.get("grand_total") not in (None, "") else r.get("total_amount")
-        sisa = to_cents(float(total or 0)) - to_cents(float((dipakai.get(r["id"]) or {}).get("amount") or 0))
-        if sisa > 0:
-            _tambah(out["hutang_usaha"], r.get("supplier_id") or "", -sisa)
+    for nota in (await nota_debit_terbuka(entity_id)).values():   # satu rumus dengan rekonsiliasi hutang G6-A
+        _tambah(out["hutang_usaha"], nota["supplier_id"], -nota["sen"])
     for buku, kolam in (("uang_muka_pemasok", sas.USAHA), ("uang_muka_vendor_biaya", sas.BIAYA)):
         for row in (await sas.subledger(entity_id, kolam)).get("baris") or []:
             _tambah(out[buku], row.get("supplier_id") or "", to_cents(row.get("sisa")))
