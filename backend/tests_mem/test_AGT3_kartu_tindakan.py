@@ -65,8 +65,10 @@ async def siap(klien, db, kepala_admin, akun, sesi, peran_tanpa_acuan):
     for cid, nama, ent in (("cus_agt3_c", "Toko Cahaya", KSC), ("cus_agt3_d", "Toko Dirga", KANDA)):
         await db.customers.insert_one({"id": cid, "name": nama, "entity_id": ent, "status": "active",
                                        "deposit_balance": 0.0, "payment_profile": {}, "created_at": now_iso()})
+    # Tinjauan G3 (susulan 2, M36 d) — sisa tagihan per pesanan (`/ar-receipts/open-orders`) tersamar tanpa izin lihat
+    # harga jual; peran pencatat kwitansi uji memegangnya (uji kartu tersamar: `test_G3C_FX3_susulan2` U7).
     izin = {"ai": ["view"], "ai_finance": ["view", "create"], "ar_receipt": ["view", "create"],
-            "order": ["view", "update"]}
+            "order": ["view", "update"], "nominal": ["harga_jual"]}
     rid = await peran_tanpa_acuan(izin, label="AGT3 fin")
     fin = await akun(rid, entitas=(KSC,))
     fin2 = await akun(rid, entitas=(KSC, KANDA))

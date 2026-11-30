@@ -291,12 +291,20 @@ KUNCI_PENJUALAN = frozenset({
 #: pengingat tagih, nota kredit, baris per pesanan Meja Kredit. Angka per PELANGGAN (`credit.*`, eksposur, saldo, total
 #: Meja Kredit) TIDAK — tetap kelompok `piutang` (pertanyaan pemilik terbuka).
 KUNCI_PIUTANG_PESANAN = frozenset({"debit", "credit", "balance", "opening_balance", "closing_balance", "outstanding",
-                                   "total_outstanding", "amount", "paid_amount", "exposure", "total", "promise_amount",
-                                   "gross_amount", "net_amount", "dpp_amount", "ppn_amount", "sisa", "tagihan"})
+                                   "total_outstanding", "amount", "paid_amount", "exposure", "promise_amount",
+                                   "gross_amount", "net_amount", "dpp_amount", "ppn_amount", "sisa", "tagihan",
+                                   "base_amount", "sum"})
+#: Putaran susulan 2 — `total` BILANGAN BULAT bersaudara salah satu kunci ini = HITUNGAN, bukan uang (`/credit-notes`
+#: `total = len(docs)`, `GET /sales-returns` tanpa halaman, alur pesanan `progress.total`): tidak disamarkan.
+HITUNG_TOTAL_SAUDARA = frozenset({"items", "done", "skipped"})
 #: Kelompok rantai pesanan × piutang (sama dengan `CETAK["credit_note"]`, `CETAK["payment_plan"]`).
 PIUTANG_PESANAN = ("harga_jual", "piutang")
-#: Meja Kredit (`/credit-desk`): baris jenis ini bernilai PER PESANAN (nilai pesanan ditahan/ditolak, izin kredit pesanan).
-MEJA_KREDIT_BARIS_PESANAN = frozenset({"pesanan_ditahan", "pesanan_ditolak", "izin_kredit"})
+#: Meja Kredit (`/credit-desk`) GAGAL-TERTUTUP (putaran susulan 2): SEMUA baris antrean disamarkan (nilai pesanan
+#: ditahan/ditolak, izin kredit, janji bayar, dasar denda, `lines[]` jatuh tempo, antrean baru), KECUALI isian per
+#: PELANGGAN yang terdaftar di sini — tetap kelompok `piutang` (pertanyaan pemilik): total sisa per pelanggan (jatuh
+#: tempo), plafon (kaji ulang), dan baris pengajuan ubah profil kredit (plafon/termin pelanggan).
+MEJA_KREDIT_ISIAN_PELANGGAN = frozenset({"total_outstanding", "credit_limit"})
+MEJA_KREDIT_BARIS_PELANGGAN = frozenset({"ubah_profil"})
 #: Penjualan Saya (G4-E, N2-b) — kunci uang layar "Penjualan Saya": total pesanan (harga jual) + outstanding/eksposur/total tagihan
 #: (piutang; M36 d: sisa tagihan satu rantai dengan harga jual). `jumlah` bukan uang (jumlah SO/pelanggan).
 KUNCI_PENJUALAN_SAYA = KUNCI_PENJUALAN | frozenset({"exposure", "total"})
@@ -357,11 +365,16 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "setor_pajak": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_SETOR_PAJAK, "pola": True, "teks": True},
     "catat_mutasi": {"kelompok": ("kas_bank",), "kunci": KUNCI_CATAT_MUTASI, "pola": True, "teks": True},
-    # Putaran susulan (M36 d) — `sub` = hanya subpohon kunci ini (di mana pun); `baris_kind` = objek ber-`kind` ini.
+    # Putaran susulan (M36 d) — `kecuali` = isian yang tidak pernah disamarkan (per pelanggan, piutang); `baris_bebas_kind`
+    # = objek ber-`kind` ini dibiarkan utuh. Selain itu seluruh respons dijalani (gagal-tertutup).
     "piutang_pesanan": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PENJUALAN | KUNCI_PIUTANG_PESANAN, "pola": True,
                         "teks": True},
     "meja_kredit": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PENJUALAN | KUNCI_PIUTANG_PESANAN, "pola": True,
-                    "teks": True, "sub": ("lines",), "baris_kind": MEJA_KREDIT_BARIS_PESANAN},
+                    "teks": True, "kecuali": MEJA_KREDIT_ISIAN_PELANGGAN,
+                    "baris_bebas_kind": MEJA_KREDIT_BARIS_PELANGGAN},
+    # Putaran susulan 2 — dokumen di balik satu sel capaian (`amount` per dokumen penjualan/kwitansi + `sum`).
+    "capaian_sumber": {"kelompok": ("harga_jual",), "kunci": frozenset({"amount", "sum"}), "pola": True,
+                       "teks": True},
     "kalimat_piutang_pesanan": {"kelompok": PIUTANG_PESANAN, "kunci": frozenset(), "pola": False, "teks": True},
     "capaian_piutang": {"kelompok": PIUTANG_PESANAN, "kunci": frozenset({"sisa_piutang", "lewat_tempo"}),
                         "pola": False, "teks": False},
@@ -404,6 +417,10 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/credit-desk$", "meja_kredit"),                                      # `lines[]` + baris per pesanan
     (r"^/api/customers/[^/]+/credit-status$", "kalimat_piutang_pesanan"),        # "… senilai Rp …"
     (r"^/api/incentive/achievement$", "capaian_piutang"),                        # `sisa_piutang`, `lewat_tempo`
+    (r"^/api/incentive/achievement/sources$", "capaian_sumber"),                 # susulan 2 — dokumen per sel
+    # susulan 2 — kwitansi (daftar, rincian, pesanan terbuka untuk alokasi = sisa per pesanan); saldo titipan per
+    # PELANGGAN (`/deposit`) tidak (pertanyaan pemilik)
+    (r"^/api/ar-receipts(?!/deposit$)(/|$)", "piutang_pesanan"),
     # Tinjauan akhir G3 (I-2) — layar harga jual yang dulu terlewat. Retur jual: daftar, rincian, dan panel uangnya
     # (nota kredit, kompensasi, rugi turun grade, penyelesaian per roll); jalur pembuatan retur (qty terkirim
     # `remaining`, pemilih SO, hitungan status, kamus) sengaja TIDAK terdaftar supaya pekerjaan non-harga tetap jalan.
