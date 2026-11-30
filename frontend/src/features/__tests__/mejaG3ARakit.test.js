@@ -3,7 +3,7 @@
 // alternatif izin kerja `requires_alt` (semua pasangannya wajib). Dulu `needs_category` saja: peran tanpa kategori yang
 // memegang izin menyetujui PO tidak bisa memilih Meja Saya, dan servernya menjawab 404.
 import { CATEGORY_EFFECT, homeAllowed } from "../settings/entities/RoleTraitsPanel";
-import { rowLink } from "../sales_admin/workDeskApi";
+import { badgeLabel, DEFAULT_QUEUE_META, queueMeta, rowLink } from "../sales_admin/workDeskApi";
 
 const MEJA_SAYA = {
   view: "my-desk", label: "Meja Saya", requires: null, needs_category: false, or_category: true,
@@ -39,4 +39,12 @@ test("baris opname kas di Meja Saya → Opname Kas tersaring rekening", () => {
   expect(rowLink(row, "opname_kas_jatuh_tempo", "me")).toEqual({
     view: "cash-counts", nav_id: "cash-bank", focus_type: "bank_account", focus_id: "acc1", number: "Kas Kasir", tab: undefined });
   expect(rowLink(row, "opname_kas_jatuh_tempo", "finance").view).toBe("cash-counts");
+});
+
+// G3-A T4 (N10-04) — kartu "SPK makloon mendekati / lewat tenggat" di Meja MD: ikon sendiri dan lencana berbahasa
+// Indonesia (bukan kata mentah server).
+test("kartu tenggat makloon punya ikon & lencana", () => {
+  expect(queueMeta("makloon_tenggat")).not.toBe(DEFAULT_QUEUE_META);
+  expect(badgeLabel("lewat tenggat")).toBe("Lewat tenggat");
+  expect(badgeLabel("mendekati tenggat")).toBe("Mendekati tenggat");
 });

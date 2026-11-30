@@ -1064,6 +1064,77 @@ def _ent_q(scope: Dict[str, Any]) -> Dict[str, Any]:
     return {"entity_id": scope["entity_id"]} if scope.get("entity_id") is not None else {}
 
 
+def _dqa_pegang(perms: Optional[Dict[str, Any]], res: str, act: str) -> bool:
+    acts = (perms or {}).get(res) or []
+    return act in acts or "*" in acts
+
+
+async def makloon_queues(eq: Dict[str, Any], *, nilai_terlihat: bool) -> List[Dict[str, Any]]:
+    """G3-A (N10-04) — dua antrean makloon (Meja MD & sumber `makloon` Meja Saya), dari baris posisi yang SAMA dengan layar
+    Stok di Mitra (`makloon_wip_service.langkah_di_mitra`):
+
+    * `makloon_jalan` — satu baris per SPK berjalan (`in_process`/`partially_received`). Umur = hari sejak langkah yang
+      kainnya di mitra dikirim (dulu `issued_at` SPK yang tidak ada → `created_at`); di antara dua langkah = sejak langkah
+      terakhir diterima. Nilai = Σ nilai roll di mitra (dulu biaya jasa RENCANA) — hanya bila `nilai_terlihat`
+      (`costing.view`, aturan Stok di Mitra); selain itu `None` dan tanpa total. Subjudul = kalimat posisi server.
+    * `makloon_tenggat` — satu baris per langkah di mitra yang tenggatnya LEWAT (umur = hari telat) atau MENDEKATI
+      (H-n per PT, `makloon.peringatan_sebelum_tenggat_hari`; umur = sejak dikirim). Lewat lebih dulu."""
+    from services import makloon_wip_service as wip
+    from services.book_date import tanggal_buku, tanggal_panjang
+    today = tanggal_buku()
+    mkos = await db.makloon_orders.find({**eq, "status": {"$in": ["in_process", "partially_received"]}},
+                                        {"_id": 0, "timeline": 0}).sort("created_at", 1).to_list(200)
+    per_spk: Dict[str, List[Dict[str, Any]]] = {}
+    for b in await wip.langkah_di_mitra(mkos, today):
+        per_spk.setdefault(b["mko_id"], []).append(b)
+    jalan, tenggat = [], []
+    for m in mkos:
+        di_mitra = per_spk.get(m["id"]) or []
+        cur = di_mitra[0] if di_mitra else None
+        terima = max((str(x.get("received_at") or "") for x in m.get("steps") or [] if x.get("status") == "received"),
+                     default="")
+        sejak = (cur or {}).get("kirim_tanggal") or terima or m.get("created_at") or ""
+        umur = cur["umur_hari"] if cur and cur.get("umur_hari") is not None else _age_days(terima or m.get("created_at"))
+        nilai = round(sum(x["nilai_di_mitra"] for x in di_mitra), 2) if nilai_terlihat else None
+        sisa = " · ".join(" ".join(y for y in ("di mitra", wip.angka(x["sisa_qty"]), x["input_unit"],
+                                                 f"({x['sisa_roll']} roll)") if y)
+                          for x in di_mitra if x["sisa_qty"] > 0)
+        jalan.append(_row(ref_type="makloon_order", ref_id=m["id"], number=m.get("mko_number") or m.get("number", ""),
+                          title=m.get("final_output_name") or "SPK makloon",
+                          subtitle=" · ".join(x for x in (wip.posisi_label(m, today), sisa) if x),
+                          value=nilai, age_days=umur, at=sejak,
+                          badge="partially_received" if m.get("status") == "partially_received" else "in_process",
+                          action="Buka", action_kind="open", entity_id=m.get("entity_id", "")))
+        for x in di_mitra:
+            if x["status_tenggat"] not in ("lewat", "mendekati"):
+                continue
+            lewat = x["status_tenggat"] == "lewat"
+            kapan = (f"lewat {-x['sisa_hari']} hari" if lewat
+                     else (f"{x['sisa_hari']} hari lagi" if x["sisa_hari"] > 0 else "hari ini"))
+            tenggat.append(_row(
+                ref_type="makloon_order", ref_id=m["id"], number=m.get("mko_number") or m.get("number", ""),
+                title=f"{x['stage_label'] or 'Proses'} di {x['makloon_name'] or 'mitra'}",
+                subtitle=" · ".join(y for y in (
+                    f"langkah {x['seq']}/{x['step_count']}", f"tenggat {tanggal_panjang(x['due_date'])} ({kapan})",
+                    f"janji kirim {tanggal_panjang(x['promised_date'])}" if x.get("promised_date") else "",
+                    m.get("final_output_name") or "") if y),
+                value=0, age_days=(-x["sisa_hari"] if lewat else (x["umur_hari"] or 0)),
+                at=(x["due_date"] if lewat else x["kirim_tanggal"]), age_kind="overdue" if lewat else "wait",
+                badge="lewat tenggat" if lewat else "mendekati tenggat", action="Buka", action_kind="open",
+                extra={"seq": x["seq"], "due_date": x["due_date"], "sisa_hari": x["sisa_hari"],
+                       "status_tenggat": x["status_tenggat"]}, entity_id=m.get("entity_id", "")))
+    tenggat.sort(key=lambda r: (r["sisa_hari"], r["number"], r["seq"]))
+    return [
+        _queue("makloon_jalan", "SPK makloon berjalan",
+               "Pekerjaan di mitra makloon yang belum selesai diterima. Kejar mitra sesuai tahap berjalan.",
+               jalan, action_label="Buka", owner="md", value_label="Nilai bahan di mitra", total=nilai_terlihat),
+        _queue("makloon_tenggat", "SPK makloon mendekati / lewat tenggat",
+               "Langkah yang kainnya masih di mitra dan tenggatnya sudah lewat atau tinggal beberapa hari (jarak "
+               "peringatan diatur di Pengaturan › Pembelian › Makloon). Catat progres atau janji kirim baru.",
+               tenggat, action_label="Buka", owner="md", value_kind="count", value_label="Langkah"),
+    ]
+
+
 async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                   entity_ids: List[str], perms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`perms` (izin pelaku) — G3-A: antrean disaring di server menurut `desk_queue_access.MD` (gagal-tertutup).
@@ -1170,26 +1241,12 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               extra=pr_putus.get(p["id"])) for p in prs],
         action_label="Buka", owner="md"))
 
-    # 3b — M5: SPK makloon berjalan (dikirim ke mitra, belum selesai diterima)
-    mkos = await db.makloon_orders.find({**eq, "status": {"$in": ["in_process", "partially_received"]}},
-                                        {"_id": 0}).sort("created_at", 1).to_list(200)
-    step_lbl = {"issued": "dikirim ke mitra", "pending": "menunggu", "in_process": "dikerjakan mitra",
-                "partially_received": "diterima sebagian", "received": "diterima"}
-
-    def _mko_now(m: Dict[str, Any]) -> str:
-        steps = m.get("steps") or []
-        cur = next((st for st in steps if st.get("status") not in ("received", "done", "completed")), steps[-1] if steps else {})
-        return " · ".join(x for x in (cur.get("makloon_name") or "", step_lbl.get(cur.get("status") or "", "")) if x)
-    queues.append(_queue(
-        "makloon_jalan", "SPK makloon berjalan",
-        "Pekerjaan di mitra makloon yang belum selesai diterima. Kejar mitra sesuai tahap berjalan.",
-        [_row(ref_type="makloon_order", ref_id=m["id"], number=m.get("mko_number") or m.get("number", ""),
-              title=m.get("final_output_name") or "SPK makloon", subtitle=_mko_now(m),
-              value=float(m.get("planned_service_cost") or 0),
-              age_days=_age_days(m.get("issued_at") or m.get("created_at")), at=m.get("issued_at") or m.get("created_at"),
-              badge="partially_received" if m.get("status") == "partially_received" else "in_process",
-              action="Buka", action_kind="open", entity_id=m.get("entity_id", "")) for m in mkos],
-        action_label="Buka", owner="md", value_label="Biaya jasa rencana"))
+    # 3b — M5: SPK makloon berjalan (dikirim ke mitra, belum selesai diterima). G3-A (N10-04) — + kartu tenggat; umur,
+    # nilai & kalimat posisi dari baris posisi Stok di Mitra (`makloon_queues`). Nilai = `costing.view` (aturan G2-F).
+    from dependencies import has_permission as _has_perm_md
+    nilai_makloon = (_dqa_pegang(perms, "costing", "view") if perms is not None
+                     else await _has_perm_md(actor, "costing", "view"))
+    queues.extend(await makloon_queues(eq, nilai_terlihat=nilai_makloon))
 
     # 3c — M5: jasa makloon sudah diterima, menunggu faktur mitra (GR/IR, K-63/K-82)
     bills = await db.vendor_bills.find({**eq, "status": "awaiting_invoice", "makloon_order_id": {"$nin": [None, ""]}},

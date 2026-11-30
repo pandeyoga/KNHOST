@@ -122,6 +122,9 @@ ME: Dict[str, List[Alternatif]] = {
     "eskalasi_keputusan": salah_satu(("wms", "approve")),
     # G3-A (M43 a) — antrean kasir: syarat sama dengan baris Meja Keuangan (penghitung + daftar rekening).
     "opname_kas_jatuh_tempo": semua(("cash", "create"), ("cash", "view")),
+    # G3-A (N10-04) — antrean makloon (pembangun bersama Meja MD): rincian SPK = `makloon_order.view`.
+    "makloon_jalan": salah_satu(("makloon_order", "view")),
+    "makloon_tenggat": salah_satu(("makloon_order", "view")),
 }
 
 #: G3-A (06-D1) — izin KERJA tiap antrean Meja Saya = dasar meja yang DIRAKIT untuk peran tanpa tata letak bawaan (tanpa
@@ -157,6 +160,10 @@ KERJA_ME: Dict[str, List[Alternatif]] = {
     "kiriman": semua(("logistics", "update"), ("logistics", "view")),
     # G3-A (M43 a) — hitung fisik kas — POST /cash-counts (`cash.create`); form memuat GET /bank-accounts (`cash.view`)
     "opname_kas_jatuh_tempo": semua(("cash", "create"), ("cash", "view")),
+    # G3-A (N10-04) — kelola SPK makloon (catat progres/janji kirim, teruskan) — `makloon_order.update`; penerima bawaan
+    # pengingat tenggat G2-F (`reminder_policy` "makloon_tenggat") memakai izin yang sama.
+    "makloon_jalan": semua(("makloon_order", "update"), ("makloon_order", "view")),
+    "makloon_tenggat": semua(("makloon_order", "update"), ("makloon_order", "view")),
 }
 
 _PINTU_MD: Pasangan = ("design_request", "view")
@@ -171,6 +178,7 @@ MD: Dict[str, List[Alternatif]] = {
     "pr": semua(_PINTU_MD, ("purchase_requisition", "view")),             # GET /purchase-requisitions/{id}
     # N10-04 — antrean makloon (audit 15 §3.4 butir 6): `makloon_order.view` (GET /makloon-orders/{id}).
     "makloon_jalan": semua(_PINTU_MD, ("makloon_order", "view")),
+    "makloon_tenggat": semua(_PINTU_MD, ("makloon_order", "view")),
     "makloon_faktur": semua(_PINTU_MD, ("makloon_order", "view")),
     "po_bahan": semua(_PINTU_MD, ("purchase_order", "view")),             # GET /purchase-orders/{id}
     "acuan": semua(_PINTU_MD, ("inspection", "view")),                    # GET /inspections/{id}

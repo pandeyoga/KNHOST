@@ -570,3 +570,20 @@ async def job_tenggat_reminder() -> Dict[str, Any]:
             log.warning("[makloon_tenggat] pemberitahuan %s langkah %s gagal: %s", nomor, s.get("seq"), exc)
     detail = f"{dibuat} pemberitahuan tenggat makloon" + (f", {gagal} gagal (lihat log)" if gagal else "")
     return {"created": dibuat, "scanned": len(calon), "detail": detail}
+
+
+# ─── Antrean meja (G3-A, N10-04) ────────────────────────────────────────────────────────────────────────────────────
+
+async def langkah_di_mitra(orders: List[Dict[str, Any]], today: str = "") -> List[Dict[str, Any]]:
+    """G3-A (N10-04) — baris posisi (bentuk `_baris`, SAMA dengan layar Stok di Mitra) untuk setiap langkah SPK `orders` yang
+    kainnya sedang di mitra (`steps[].status = issued`): umur sejak dikirim, tenggat + `status_tenggat` (H-n per PT dari
+    `makloon.peringatan_sebelum_tenggat_hari`), sisa qty/roll dan nilai roll di mitra. Untuk antrean makloon Meja MD dan
+    Meja Saya; tanpa ETA, rantai, dan buku besar. Nilai SELALU dihitung — pemanggil menyembunyikannya tanpa `costing.view`."""
+    from services.book_date import tanggal_buku
+    today = today or tanggal_buku()
+    issued = [(o, s) for o in orders for s in sorted(o.get("steps") or [], key=lambda x: int(x.get("seq") or 0))
+              if s.get("status") == "issued"]
+    rolls = await _roll_di_mitra([s.get("issue_ref") or f"{o['id']}:{s.get('seq')}" for o, s in issued])
+    peringatan = await _hari_peringatan(sorted({o.get("entity_id") or "" for o, _s in issued}))
+    return [_baris(o, s, rolls.get(s.get("issue_ref") or f"{o['id']}:{s.get('seq')}", {}), today,
+                   peringatan.get(o.get("entity_id") or "", 0), ("", "")) for o, s in issued]

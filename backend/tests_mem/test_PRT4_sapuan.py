@@ -33,8 +33,8 @@ RUTE = ["/api/customers", "/api/sales-orders", "/api/price-approvals", "/api/cre
 WAKTU = "2026-11-10T03:00:00+00:00"
 
 #: G3-A (06-D1) — peran bawaan tanpa kategori kerja yang memegang izin kerja antrean Meja Saya (Admin Sales: pesanan
-#: buatan sendiri + kiriman; Admin Gudang: eskalasi, antrean gudang, kiriman) — dulu 404.
-G3A_DIRAKIT = ("sales_admin", "warehouse_admin")
+#: buatan sendiri + kiriman; Admin Gudang: eskalasi, antrean gudang, kiriman, makloon; MD: makloon) — dulu 404.
+G3A_DIRAKIT = ("sales_admin", "warehouse_admin", "md")
 
 
 async def siapkan(db, akun) -> Dict[str, Dict[str, Any]]:
