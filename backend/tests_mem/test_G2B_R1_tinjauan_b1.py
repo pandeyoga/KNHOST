@@ -229,7 +229,10 @@ async def test_G2B_R1_I2b_retur_pesanan_tutup_sisa(db, akun):
 
 async def test_G2B_R1_I3_bulan_final_memakai_potret_jenis_uang(db, akun):
     """I3 — Okt final KB-0 dengan potret jenis uang tiga jenis: kas 9 jt + hapus sisa 1 jt → 90.000. Pengaturan PT diubah
-    memuat hapus sisa sesudahnya → Okt tetap 90.000; Nov (terbuka, pola sama) mengikuti pengaturan baru = 100.000."""
+    memuat hapus sisa sesudahnya → Okt tetap 90.000; Nov (terbuka, pola sama) mengikuti pengaturan baru = 100.000.
+
+    Putaran 2 — waktu berlaku TETAP 1 Okt 2026 (bukan "sekarang"): nilai akhir Oktober pun sudah memuat hapus sisa,
+    jadi Okt 90.000 hanya karena potret; Nov terbuka memakai nilai akhir November. Tidak bergantung jam dinding."""
     from services import config_resolver as resolver
     from services import sales_force_service as sf
     s = await akun("sales", entitas=(KSC,))
@@ -246,14 +249,17 @@ async def test_G2B_R1_I3_bulan_final_memakai_potret_jenis_uang(db, akun):
                          {"id": f"p2_{bulan}", "kind": "hapus_sisa", "amount": 1_000_000, "date": tgl,
                           "created_at": tgl}]})
     await _final_kb0(db, s["id"], "2026-10", 90_000.0, jenis_uang=["deposit", "kas", "titipan_bank"])
+    berlaku = "2026-10-01T00:00:00+07:00"
     await resolver.set_value("insentif.jenis_uang_dibayar", ["kas", "deposit", "titipan_bank", "hapus_sisa"],
-                             scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B R1 I3")
+                             scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B R1 I3",
+                             effective_from=berlaku)
     try:
         assert (await sf.compute_commission(s["id"], "2026-10", KSC))["total_incentive"] == 90_000
         assert (await sf.compute_commission(s["id"], "2026-11", KSC))["total_incentive"] == 100_000
     finally:
         await resolver.set_value("insentif.jenis_uang_dibayar", ["kas", "deposit", "titipan_bank"],
-                                 scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B R1 I3 pulih")
+                                 scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B R1 I3 pulih",
+                                 effective_from=berlaku)
 
 
 # ── C1b — finalisasi lewat posting gaji, dua mode ────────────────────────────────────────────────────────────────────

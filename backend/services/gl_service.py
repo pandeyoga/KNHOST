@@ -4133,9 +4133,9 @@ async def post_incentive_accrual(entity_id: str, period: str,
     if total is None:
         total, rincian_sales, dikeluarkan = await incentive_accrual_rincian_lengkap(entity_id, period)
         sumber_rincian = "akrual"
-        # G2-B putaran 1 (b2-I1) — sales yang komisinya tidak diakru (tidak bisa dibayar) diberi tahu ke pemegang izin
-        # akrual dan disimpan di potret bulan itu (`commission_period_rules.dikeluarkan`, sesudah pembekuan)
-        await _beritahu_dikeluarkan(entity_id, period, dikeluarkan)
+        # G2-B putaran 1 (b2-I1) — sales yang komisinya tidak diakru (tidak bisa dibayar) disimpan di potret bulan itu
+        # (`commission_period_rules.dikeluarkan`, sesudah pembekuan) dan diberi tahu ke pemegang izin akrual — putaran 2:
+        # SESUDAH jurnal/finalisasi berhasil (jurnal ditolak → tidak ada peringatan untuk akrual yang tidak terjadi)
     total = round(float(total or 0), 2)
     tgl = date or now_iso()
     # lokal: modul aturan memanggil mesin komisi
@@ -4148,6 +4148,7 @@ async def post_incentive_accrual(entity_id: str, period: str,
             # BTP-5 (R13) — bulan difinalkan bertotal 0 (mis. semua komisi habis dipotong koreksi): tanpa jurnal, tetapi
             # saldo potongan tetap dicatat supaya terbawa ke bulan berikutnya.
             await catat_saldo_potongan(entity_id, period, rincian_sales, oleh=created_by, sumber=sumber_saldo)
+            await _beritahu_dikeluarkan(entity_id, period, dikeluarkan)
             return None
         lines = _balanced_pair(ACC_BEBAN_INSENTIF, ACC_HUTANG_INSENTIF, total,
                                f"Akrual insentif penjualan {period}")
@@ -4160,6 +4161,7 @@ async def post_incentive_accrual(entity_id: str, period: str,
         await _simpan_dikeluarkan(entity_id, period, dikeluarkan)
         await catat_saldo_potongan(entity_id, period, rincian_sales, oleh=created_by, sumber=sumber_saldo,
                                    journal_id=entry["id"])
+        await _beritahu_dikeluarkan(entity_id, period, dikeluarkan)
         return entry
     # KA-6 — akrual hidup sudah ada: pastikan potretnya ada (idempoten), juga bila tidak ada selisih — pembekuan yang
     # gagal sesudah jurnal akrual pertama dibuat di panggilan berikutnya.
@@ -4184,6 +4186,7 @@ async def post_incentive_accrual(entity_id: str, period: str,
     # SESUDAH jurnal koreksinya berhasil (jurnal ditolak → galat merambat, catatan tidak berubah).
     await catat_saldo_potongan(entity_id, period, rincian_sales, oleh=created_by, sumber=sumber_saldo,
                                journal_id=akrual["id"])
+    await _beritahu_dikeluarkan(entity_id, period, dikeluarkan)
     return koreksi
 
 
@@ -4195,7 +4198,7 @@ async def _simpan_dikeluarkan(entity_id: str, period: str, dikeluarkan: Optional
                                                 {"$set": {"dikeluarkan": dikeluarkan}})
 
 
-async def _beritahu_dikeluarkan(entity_id: str, period: str, dikeluarkan: List[Dict[str, Any]]) -> None:
+async def _beritahu_dikeluarkan(entity_id: str, period: str, dikeluarkan: Optional[List[Dict[str, Any]]]) -> None:
     """G2-B putaran 1 (b2-I1) — peringatan Finance: komisi mesin yang tidak ikut diakru karena tidak bisa dibayar."""
     if not dikeluarkan:
         return
@@ -4311,8 +4314,10 @@ async def incentive_accrual_estimate(entity_id: str, period: str) -> float:
     return (await incentive_accrual_rincian(entity_id, period))[0]
 
 
-async def incentive_accrual_status(entity_id: str, period: str) -> Dict[str, Any]:
-    """Status akrual insentif (entitas, periode): sudah diposting? + ringkasan jurnal."""
+async def incentive_accrual_status(entity_id: str, period: str, *, dengan_dikeluarkan: bool = True
+                                   ) -> Dict[str, Any]:
+    """Status akrual insentif (entitas, periode): sudah diposting? + ringkasan jurnal. `dengan_dikeluarkan=False` (PT
+    yang tidak memakai akrual terpisah) → `dikeluarkan` kosong tanpa menjalankan mesin (G2-B putaran 2)."""
     src_id = f"{entity_id}:{period}"
     je = await db.journal_entries.find_one(
         {"source_type": "incentive_accrual", "source_id": src_id, "status": {"$ne": "void"}},
@@ -4326,7 +4331,8 @@ async def incentive_accrual_status(entity_id: str, period: str) -> Dict[str, Any
         "journal_id": je.get("id") if je else None,
         "posted_at": je.get("created_at") if je else None,
         # G2-B putaran 1 (b2-I1) — komisi mesin yang tidak ikut diakru (tidak bisa dibayar) + alasannya
-        "dikeluarkan": await incentive_accrual_dikeluarkan(entity_id, period, sudah_akru=bool(je)),
+        "dikeluarkan": (await incentive_accrual_dikeluarkan(entity_id, period, sudah_akru=bool(je))
+                        if dengan_dikeluarkan else []),
     }
 
 

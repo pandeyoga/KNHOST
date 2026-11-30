@@ -393,8 +393,11 @@ async def _kumpulkan(entity_id: str, per: Periode, defn: Dict[str, Any], flt: Sa
               kind=dasar, cents=net)
     uang_tersedia = not flt.produk and group_by in ("sales", "customer")
     if uang_tersedia:
-        from services.komisi_kb0 import jenis_uang_dibayar
-        jenis_masuk = await jenis_uang_dibayar(entity_id)   # G2-B — satu daftar dengan mesin komisi & KPI (D-26)
+        # G2-B (D-26) — satu daftar dengan mesin komisi & KPI. Putaran 2: per (pemilik angka, bulan tanggal baris) lewat
+        # pembaca yang sama (`komisi_kb0.jenis_bulan`: potret catatan final, selain itu pengaturan pada akhir bulan) —
+        # dulu nilai SAAT INI, jadi sesudah pengaturan diubah lewat akhir bulan uang masuk berbeda dari komisi/KPI.
+        from services.komisi_kb0 import JenisUangPerSales
+        jenis_masuk = JenisUangPerSales(entity_id)
         rids = sorted({r.get("receipt_id") for r in coll if r.get("receipt_id")})
         kwitansi: Set[str] = set()
         for i in range(0, len(rids), KELOMPOK):
@@ -407,7 +410,7 @@ async def _kumpulkan(entity_id: str, per: Periode, defn: Dict[str, Any], flt: Sa
             k = _kunci(group_by, o, r)
             kind = r.get("source_kind") or ""
             s = _slot(k)
-            if not semua_baris and kind not in jenis_masuk:
+            if not semua_baris and kind not in await jenis_masuk(o, (r.get("date_wib") or "")[:7]):
                 if kind == "kasus":
                     s["n_kasus"] += 1
                 continue

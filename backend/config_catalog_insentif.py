@@ -74,4 +74,8 @@ E("insentif.jenis_uang_dibayar", group="harga-diskon", section="komisi", type="l
        "Capaian. Jenis yang tidak dicentang tidak menambah komisi.",
   impact="Mengubah komisi dan uang masuk bulan yang belum final; bulan yang sudah final tidak berubah.",
   example="Pesanan Rp 10 jt dibayar Rp 9 jt, sisa Rp 1 jt dihapus → komisi atas Rp 9 jt",
-  consumers=("services/komisi_kb0.py:jenis_uang_dibayar",), risk="high", requires_reason=True, permission=_IZIN)
+  consumers=("services/komisi_kb0.py:jenis_uang_dibayar",), risk="high", requires_reason=True, permission=_IZIN,
+  # G2-B putaran 2 — `bertanggal` (PK-46, pola KA-6): mesin, KPI, dan Capaian membaca nilai pada AKHIR bulan
+  # (`resolve(at=…)`). Tanpa ini nilai diproyeksikan ke `system_settings` (tidak bertanggal) dan perubahan Desember
+  # ikut terbaca untuk November.
+  bertanggal=True)

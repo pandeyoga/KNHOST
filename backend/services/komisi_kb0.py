@@ -12,7 +12,9 @@ dibayar/diakru tidak pernah berubah karena paket ini (`02_STANDAR.md` §5 D3).
 **Uang dibayar klien (D-26, M28/O0-3).** Satu daftar jenis sumber dana (`ar_allocation_service.PAYMENT_KINDS`) di
 pengaturan `insentif.jenis_uang_dibayar` (bawaan: tunai/transfer `kas`, titipan yang dipakai `deposit`, titipan bank
 `titipan_bank`). Nota kredit, hapus sisa, saldo kredit, dan kasus tidak dihitung. Dibaca mesin komisi, KPI sales, dan
-Capaian.
+Capaian lewat SATU pembaca per (sales, bulan) — `jenis_bulan`: potret di catatan finalisasi yang berlaku, selain itu nilai
+pengaturan pada akhir bulan itu (kunci `bertanggal`). Perubahan pengaturan sesudah akhir bulan tidak mengubah bulan itu
+di ketiganya (putaran 2).
 
 **Bulan bayar (D-27, M26 b).** Satu pembaca `bulan_bayar`: bulan tanggal kwitansi (`date`, cadangan `created_at`).
 Baris bayar yang dicatat (`recorded_at`) SESUDAH bulan tanggalnya final dihitung di bulan pencatatannya. Bulan yang
@@ -114,6 +116,42 @@ def dihitung_bayar(p: Dict[str, Any], versi: int, jenis: Iterable[str]) -> bool:
     return payment_kind(p) in jenis
 
 
+async def jenis_bulan(catatan: Any, ent: Optional[str], bulan: str,
+                      cache: Optional[Dict[Tuple[str, str], FrozenSet[str]]] = None) -> FrozenSet[str]:
+    """Daftar jenis uang "dibayar klien" satu sales (`catatan` = `commission_rules.CatatanFinal` sales itu, `None` =
+    tanpa sales) untuk bulan `bulan` di PT `ent`: potret `jenis_uang` catatan finalisasi yang berlaku (b1-I3), selain itu
+    nilai pengaturan pada akhir bulan itu. `cache` = nilai pengaturan per (PT, bulan) yang dibagi satu proses hitung."""
+    snap = await catatan.jenis_uang(ent, bulan) if (catatan is not None and bulan) else None
+    if snap is not None:
+        return frozenset(snap)
+    kunci = (ent or "", bulan)
+    if cache is None:
+        return await jenis_uang_dibayar(ent, bulan)
+    if kunci not in cache:
+        cache[kunci] = await jenis_uang_dibayar(ent, bulan)
+    return cache[kunci]
+
+
+class JenisUangPerSales:
+    """Putaran 2 (D-26 satu daftar) — pembaca `jenis_bulan` untuk banyak sales satu PT (Capaian): catatan finalisasi
+    dimuat sekali per sales, nilai pengaturan sekali per bulan. Sama persis dengan yang dipakai mesin & KPI
+    (`PembacaBayar.jenis`)."""
+
+    def __init__(self, entity_id: Optional[str]):
+        self.entity_id = entity_id
+        self._catatan: Dict[str, Any] = {}
+        self._atur: Dict[Tuple[str, str], FrozenSet[str]] = {}
+
+    async def __call__(self, sales_id: str, bulan: str) -> FrozenSet[str]:
+        cat = None
+        if sales_id:
+            if sales_id not in self._catatan:
+                from services.commission_rules import CatatanFinal
+                self._catatan[sales_id] = CatatanFinal(sales_id, self.entity_id)
+            cat = self._catatan[sales_id]
+        return await jenis_bulan(cat, self.entity_id, bulan, self._atur)
+
+
 class PembacaBayar:
     """Satu pembaca baris bayar untuk satu proses hitung (sales, PT): bulan bayar, versi aturan bulan itu, dan apakah
     baris itu dihitung. Penilai versi & final dimuat sekali (cache per proses)."""
@@ -130,8 +168,7 @@ class PembacaBayar:
         pengaturan pada akhir bulan itu."""
         kunci = (ent, bulan)
         if kunci not in self._jenis:
-            snap = await self.catatan.jenis_uang(ent, bulan) if bulan else None
-            self._jenis[kunci] = frozenset(snap) if snap is not None else await jenis_uang_dibayar(ent, bulan)
+            self._jenis[kunci] = await jenis_bulan(self.catatan, ent, bulan)
         return self._jenis[kunci]
 
     async def bulan(self, p: Dict[str, Any], ent: str) -> str:

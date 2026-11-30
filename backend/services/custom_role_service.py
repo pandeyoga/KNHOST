@@ -389,7 +389,14 @@ async def migrate_commission_earner_permission() -> Dict[str, Any]:
     if not record or record.get("migrations_applied") is None or \
             KB0_EARNER_MIGRATION_ID in (record.get("migrations_applied") or []):
         return {"diberi": []}
-    await sync_registry()
+    try:   # putaran 2 — seperti `server.lifespan`; gagal memuat registri → migrasi DITUNDA (tidak ditandai sudah jalan,
+        # dicoba lagi saat menyala berikutnya) supaya peran kustom tidak terlewat permanen (b1-C2)
+        await sync_registry()
+    except Exception as exc:  # noqa: BLE001
+        import logging
+        logging.getLogger("server").warning("[custom-roles] sync gagal, migrasi %s ditunda: %s",
+                                            KB0_EARNER_MIGRATION_ID, exc)
+        return {"diberi": [], "ditunda": str(exc)}
     matrix: Dict[str, Any] = record.get("matrix") or {}
     customs = {c["id"]: c async for c in db.custom_roles.find({}, {"_id": 0})}
     granted: List[str] = []
