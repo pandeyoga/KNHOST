@@ -124,7 +124,7 @@ async def test_G4C_T2_U5_ubah_jenis(klien, kepala_admin, akun, sesi, peran_tanpa
 
 
 async def test_G4C_T2_U6_opsi_vendor_kampanye(klien, kepala_admin, data):
+    # R1 (keputusan lead) — sesuai rancangan: non-produk + produk yang pernah ditagih kampanye (uji lengkap di
+    # test_G4C_R1_L_keputusan_lead); pemasok kain biasa tidak ditawarkan.
     rows = (await klien.get("/api/marketing/vendor-options", headers=kepala_admin)).json()
-    jenis = [r["vendor_kind"] for r in rows]
-    assert "non_produk" in jenis and "produk" in jenis
-    assert jenis.index("produk") > max(i for i, j in enumerate(jenis) if j == "non_produk")
+    assert {r["vendor_kind"] for r in rows} == {"non_produk"} and "sup_t2_kain" not in {r["id"] for r in rows}

@@ -60,9 +60,8 @@ async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
         sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0}) or {}
         if not sup:
             raise ValueError("Supplier tidak ditemukan")
-        from services import vendor_kind as _vk   # G4-C (VB-1) — retur beli hanya ke pemasok produk
-        if _vk.non_produk(sup):
-            raise ValueError(_vk.pesan_bukan_produk(sup, "retur pembelian"))
+        from services import vendor_kind as _vk   # G4-C (VB-1) — retur beli hanya ke pemasok produk (R1: 409)
+        _vk.tolak_bukan_produk(sup, "retur pembelian")
         supplier_name = sup.get("name", "")
 
     po = None
@@ -73,6 +72,10 @@ async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
         po = await db.purchase_orders.find_one({"id": payload.po_id}, {"_id": 0})
         if not po:
             raise ValueError("Purchase Order tidak ditemukan")
+        if not sup and po.get("supplier_id"):   # G4-C R1 (keputusan lead, probe P5) — pemasok dari PO juga dipagari
+            from services import vendor_kind as _vk
+            _vk.tolak_bukan_produk(await db.suppliers.find_one({"id": po["supplier_id"]}, {"_id": 0}) or {},
+                                   "retur pembelian")
         supplier_id = supplier_id or po.get("supplier_id", "")
         supplier_name = supplier_name or po.get("supplier_name", "")
         warehouse_id = warehouse_id or po.get("warehouse_id", "")

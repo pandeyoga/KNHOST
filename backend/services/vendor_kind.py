@@ -42,6 +42,13 @@ def pesan_bukan_produk(sup: Dict[str, Any], doc_label: str) -> str:
             "Bila pemasok ini juga memasok barang, buat kartu pemasok produk tersendiri.")
 
 
+def tolak_bukan_produk(sup: Optional[Dict[str, Any]], doc_label: str) -> None:
+    """G4-C R1 (keputusan lead T1) — pemasok non-produk di dokumen pembelian → 409 berkalimat (seragam di semua pintu,
+    termasuk kontrak, barang pemasok, retur beli, sampel R&D yang dulu 400). Tanpa pagar entitas grup."""
+    if non_produk(sup):
+        raise HTTPException(status_code=409, detail=pesan_bukan_produk(sup or {}, doc_label))
+
+
 async def assert_pemasok_produk(sup: Optional[Dict[str, Any]], *, doc_label: str) -> None:
     """Pagar tulis dokumen PEMBELIAN: entitas grup (409, kalimat E7.2) dan pemasok non-produk (409) ditolak."""
     from services import group_partner_service as _grp

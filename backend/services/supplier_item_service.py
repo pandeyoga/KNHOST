@@ -167,8 +167,7 @@ async def _supplier_snapshot(supplier_id: str) -> Dict[str, str]:
     if not sup:
         raise SupplierItemError(f"Supplier {supplier_id} tidak ditemukan.")
     from services import vendor_kind as _vk   # G4-C (VB-1) — barang pemasok hanya untuk pemasok produk
-    if _vk.non_produk(sup):
-        raise SupplierItemError(_vk.pesan_bukan_produk(sup, "barang pemasok"))
+    _vk.tolak_bukan_produk(sup, "barang pemasok")   # G4-C R1 — 409 seragam
     return {"name": sup.get("name", "")}
 
 

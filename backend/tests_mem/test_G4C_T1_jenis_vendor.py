@@ -77,13 +77,14 @@ async def test_G4C_T1_U1_pr_preferensi_ditolak(klien, kepala_admin, pemasok):
 async def test_G4C_T1_U1_kontrak_barang_harga(klien, kepala_admin, pemasok):
     from services import contract_service as cs
     from services import supplier_item_service as sis
-    with pytest.raises(cs.ContractError) as e:
+    from fastapi import HTTPException   # R1 (keputusan lead) — 409 seragam
+    with pytest.raises(HTTPException) as e:
         await cs._partner_snapshot("purchase", "sup_atk")
-    assert _non_produk(e.value)
+    assert e.value.status_code == 409 and _non_produk(e.value.detail)
     assert (await cs._partner_snapshot("purchase", "sup_kain"))["name"] == "Pabrik Kain Jaya"
-    with pytest.raises(sis.SupplierItemError) as e:
+    with pytest.raises(HTTPException) as e:
         await sis._supplier_snapshot("sup_atk")
-    assert _non_produk(e.value)
+    assert e.value.status_code == 409 and _non_produk(e.value.detail)
     r = await klien.post("/api/suppliers/sup_atk/price-list", headers=kepala_admin,
                          json={"product_id": "x", "price": 1000})
     assert r.status_code == 409 and _non_produk(r.json()["detail"]), r.text
@@ -94,13 +95,14 @@ async def test_G4C_T1_U1_retur_beli_sampel_rute(pemasok):
     from services import product_route_service as prs
     from services import purchase_return_service as prt
     from services import rnd_sample_service as rss
-    with pytest.raises(ValueError) as e:
+    from fastapi import HTTPException   # R1 (keputusan lead) — 409 seragam
+    with pytest.raises(HTTPException) as e:
         await prt.create_purchase_return(PurchaseReturnCreate(supplier_id="sup_atk", items=[], warehouse_id="wh"),
                                          "uji")
-    assert _non_produk(e.value)
-    with pytest.raises(Exception) as e:
+    assert e.value.status_code == 409 and _non_produk(e.value.detail)
+    with pytest.raises(HTTPException) as e:
         await rss._supplier_snapshot("sup_atk")
-    assert _non_produk(e.value)
+    assert e.value.status_code == 409 and _non_produk(e.value.detail)
     ids = {p["id"] for p in await rss.partner_options({"entity_id": KSC})}
     assert "sup_kain" in ids and "sup_atk" not in ids
     assert await prs._partner("supplier", "sup_atk", KSC) is None

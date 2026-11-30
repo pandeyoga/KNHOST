@@ -283,8 +283,7 @@ async def _supplier_snapshot(supplier_id: str, kinds: Optional[List[str]] = None
     row = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "name": 1, "vendor_kind": 1})
     if row:
         from services import vendor_kind as _vk   # G4-C (VB-1) — sampel R&D hanya ke pemasok produk
-        if _vk.non_produk(row):
-            raise RndError(_vk.pesan_bukan_produk(row, "pengiriman sampel R&D"))
+        _vk.tolak_bukan_produk(row, "pengiriman sampel R&D")   # G4-C R1 — 409 seragam
         return {"supplier_id": supplier_id, "supplier_name": row.get("name", ""), "partner_kind": "supplier"}
     mk = await db.makloons.find_one({"id": supplier_id}, {"_id": 0, "name": 1, "process_types": 1})
     if not mk:
