@@ -31,6 +31,8 @@ jest.mock("../../services/apiClient", () => ({
 }));
 jest.mock("../../services/confirmService", () => ({ askConfirm: () => Promise.resolve(true) }));
 jest.mock("../../components/EntityBadge", () => (p) => <span data-testid="pt">{p.entityId}</span>);
+// G6-D T8 — panel cek buku pembantu di layar ini memuat datanya sendiri (diuji `g6dCekBukuPembantu.test.js`).
+jest.mock("../finance/SubledgerCheckPanel", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 

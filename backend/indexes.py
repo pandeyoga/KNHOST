@@ -227,8 +227,16 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("source_type", A), ("source_id", A)],
         [("status", A), ("date", D)],
         [("entity_id", A), ("lines.account_code", A), ("date", A)],   # Tanya KN F0.3
+        [("entity_id", A), ("lines.party_id", A), ("date", A)],       # G6-D — baris jurnal per pihak (rekening koran, cek)
         [("number", A)],
         [("date", D)],
+    ],
+    "subledger_checks": [            # G6-D — cek harian buku pembantu (satu per PT per hari; id `slc:<PT>:<tanggal>`)
+        [("entity_id", A), ("tanggal", D)],
+    ],
+    "journal_party_backfills": [     # G6-D — catatan skrip ID pihak jurnal lama (per jurnal per putaran)
+        [("run_id", A), ("dibatalkan_pada", A)],
+        [("dibatalkan_pada", A), ("at", D)],
     ],
     "gl_accounts": [
         [("entity_id", A), ("code", A)],

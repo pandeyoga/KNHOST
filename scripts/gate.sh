@@ -323,6 +323,11 @@ STATIK=(
   # usaha 2-1100 / biaya 2-1120); kode harfiah, ACC_HUTANG(_BIAYA), dan kunci pemetaannya di cakupan itu = MERAH.
   "guard:akun_hutang_satu_pintu SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py --self-test"
   "guard:akun_hutang_satu_pintu (INV-HB-01, akun hutang lewat satu pembantu)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py"
+  # G6-D (kartu pihak Bagian 4, E8) — INV-PIHAK-01. Setiap jenis jurnal di pemanggil pintu posting terklasifikasi di
+  # `party_resolver.KLASIFIKASI` dan dikenal pemeta jenis pihaknya; jenis baru tanpa klasifikasi = MERAH (jurnalnya bisa
+  # menulis akun piutang/hutang/uang muka/titipan tanpa ID pihak).
+  "guard:party_journal SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_party_journal.py --self-test"
+  "guard:party_journal (INV-PIHAK-01, jenis jurnal terklasifikasi di pemeta pihak)|python scripts/guardrails/verify_party_journal.py"
   # FIX-10 (audit 2026-11-09 B3a SSOT-1) — INV-ROLL-02. Status roll dulu ditulis 63+ panggilan di 18 berkas tanpa
   # tabel transisi; kini satu pintu `services/roll_state.transition()` (daftar-izin + CAS + jejak + saldo). Ratchet:
   # penulis `status` inventory_rolls di luar roll_state hanya boleh turun (baseline 0); berkas baru = MERAH.

@@ -104,6 +104,9 @@ CANONICAL_COLLECTIONS = {
     "recurring_templates",   # G6-A (VB-3) — templat tagihan & jurnal berulang per PT (draf lahir lewat job `recurring_drafts`)
     # ── G5-B (E7 + VB-4) — uang muka pemasok (UMP-), pemakaiannya (potong tagihan, kembali, hangus), kunci kolam ──
     "supplier_prepayments", "uang_muka_pemakaian", "uang_muka_kunci",
+    # ── G6-D (kartu pihak Bagian 4, E8) — cek harian buku pembantu (satu per PT per hari) + catatan skrip ID pihak jurnal
+    #    lama (sumber `--batalkan`; skrip disiapkan, dijalankan hanya atas izin pemilik — H3) ──
+    "subledger_checks", "journal_party_backfills",
     # ── KM-T1 (blueprint) — Meja Insentif: target per PT (kunci baru), komponen, versi definisi, dua fakta turunan ──
     "sales_targets", "incentive_components", "incentive_definitions", "fact_shipment_sales", "fact_collections",
     # ── KM-T3 (blueprint) — lembar insentif (dokumen keputusan, potret angka dasar per baris) ──

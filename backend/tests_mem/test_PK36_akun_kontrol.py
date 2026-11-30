@@ -25,10 +25,20 @@ HARI_INI = _tanggal_buku()
 N = 100_000
 
 
-def _jurnal(debit, kredit, n=N, ket="uji PK-36"):
+#: G6-D T6 — jurnal manual ke akun pihak (piutang) wajib memilih pelanggan milik PT itu: pelanggan uji milik `ent_ksc`.
+PELANGGAN_KSC = {"party_type": "pelanggan", "party_id": "cus_pk36_ksc"}
+
+
+def _jurnal(debit, kredit, n=N, ket="uji PK-36", pihak=None):
     return {"date": HARI_INI, "description": ket, "lines": [
-        {"account_code": debit, "debit": n, "credit": 0, "description": ket},
+        {"account_code": debit, "debit": n, "credit": 0, "description": ket, **(pihak or {})},
         {"account_code": kredit, "debit": 0, "credit": n, "description": ket}]}
+
+
+async def _pelanggan_ksc(db) -> None:
+    if not await db.customers.find_one({"id": PELANGGAN_KSC["party_id"]}):
+        await db.customers.insert_one({"id": PELANGGAN_KSC["party_id"], "name": "Toko PK36", "entity_id": KSC,
+                                       "status": "active"})   # FIXTURE (G6-D T6)
 
 
 def _h(h, ent):
@@ -115,12 +125,15 @@ async def test_PK36_U4_pemetaan_pt_menjadi_akun_kontrol(klien, kepala_admin):
 
 
 # ── U5 — pengaturan per PT ────────────────────────────────────────────────────────────────────────────────────────
-async def test_PK36_U5_izinkan_di_satu_pt(klien, kepala_admin):
+async def test_PK36_U5_izinkan_di_satu_pt(klien, db, kepala_admin):
+    await _pelanggan_ksc(db)
     r = await klien.put("/api/config/values", headers=kepala_admin, json=_isi("izinkan", "entity", KSC))
     assert r.status_code == 200, r.text
     try:
-        r1 = await klien.post("/api/gl/journal", headers=kepala_admin, json=_jurnal("1-1200", "4-9000"))
-        r2 = await klien.post("/api/gl/journal", headers=_h(kepala_admin, KANDA), json=_jurnal("1-1200", "4-9000"))
+        r1 = await klien.post("/api/gl/journal", headers=kepala_admin,
+                              json=_jurnal("1-1200", "4-9000", pihak=PELANGGAN_KSC))
+        r2 = await klien.post("/api/gl/journal", headers=_h(kepala_admin, KANDA),
+                              json=_jurnal("1-1200", "4-9000", pihak=PELANGGAN_KSC))
         assert [r1.status_code, r2.status_code] == [200, 422], (r1.text, r2.text)
     finally:
         await _pulihkan(klien, kepala_admin, KSC)
@@ -320,7 +333,9 @@ async def test_PK36_U16b_usulan_jurnal_dua_orang_kena_penjaga(klien, db, kepala_
         # usulan dibuat saat PT mengizinkan, disetujui sesudah aturan kembali "tolak" → 422, usulan tetap menunggu
         r = await klien.put("/api/config/values", headers=kepala_admin, json=_isi("izinkan", "entity", KSC))
         assert r.status_code == 200, r.text
-        r = await klien.post("/api/gl/journal", headers=kepala_admin, json=_jurnal("1-1200", "4-9000"))
+        await _pelanggan_ksc(db)
+        r = await klien.post("/api/gl/journal", headers=kepala_admin,
+                             json=_jurnal("1-1200", "4-9000", pihak=PELANGGAN_KSC))
         assert r.status_code == 202, r.text
         pid = r.json()["proposal_id"]
         await _pulihkan(klien, kepala_admin, KSC)

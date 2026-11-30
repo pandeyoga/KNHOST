@@ -1736,11 +1736,53 @@ Key Fields:
   Tipe pembalik: source_type `reversal`, berakhiran `_reversal` atau `_void` → tidak bisa dibalik
   (`gl_service.is_reversal_type`). Jurnal sudah dibalik: `gl_service.reversal_of`.
   Invarian: INV-GL-REV-02 (`scripts/verify_data_integrity.py`) — satu jurnal ≤ 1 pembalik bukan void.
+  -- ID pihak per baris (G6-D, kartu pihak Bagian 4 E8) — hanya baris AKUN PIHAK (`gl_mapping_service.party_accounts`) --
+  lines[].party_type    enum    pelanggan | pemasok (termasuk mitra makloon) | karyawan
+  lines[].party_id      string  FK customers.id / suppliers.id / makloons.id / karyawan
+  lines[].party_src     enum    pemanggil (pemanggil posting / pembalik menyalin asal / jurnal manual) | dokumen (pemeta
+                                `party_resolver.cap_baris` dari dokumen sumber) | isi_lama (skrip
+                                `backend/scripts/isi_pihak_jurnal.py`, hanya atas izin pemilik — H3)
+  lines[].party_status  enum    ada | belum (akun wajib, pihak tak ditemukan; ditolak bila `gl.pihak_wajib_akun_kontrol` =
+                                tolak) | campuran (reklas pindah saldo uang muka pemasok) | tak_terdaftar (biaya masuk:
+                                penyedia jasa tanpa kartu pemasok)
+  Dicap di `gl_service._insert_entry` (`_cap_pihak`) untuk jurnal yang lahir SESUDAH G6-D; jurnal lama tanpa bidang ini
+  dibaca lewat pemeta yang sama. Akun opsional (1-1400, hutang reimburse, piutang kekurangan kas) hanya dicap bila
+  pihaknya ditemukan. Indeks: `(entity_id, lines.party_id, date)`.
 Laporan derived: Neraca Saldo (GET /api/gl/trial-balance) & Buku Besar per-akun
   (GET /api/gl/accounts/{code}/ledger). KPI: GET /api/gl/summary.
 ℹ️ Endpoint: GET/POST /api/gl/journal, GET /api/gl/journal/{id},
   POST /api/gl/journal/{id}/void, POST /api/gl/sync. RBAC: permission "accounting".
 ⚠️ JANGAN BUAT: journals, general_ledger, gl, jurnal, ledger (sebagai koleksi).
+```
+
+### subledger_checks — Cek harian buku pembantu  [G6-D — kartu pihak Bagian 4, E8]
+```
+Collection:  subledger_checks           Id: slc:<entity_id>:<YYYY-MM-DD> (satu per PT per hari, upsert)
+Router:      routers/subledger_check.py (GET /api/finance/subledger-check · accounting.view;
+             POST /api/finance/subledger-check/run · accounting.manage, PT aktif)
+Service:     services/subledger_check_service.py (periksa, terakhir, job_cek_buku_pembantu 00.40 WIB, butir_tutup_buku)
+Component:   features/finance/SubledgerCheckPanel.jsx (panel di Posting Gagal)
+Key Fields:
+  entity_id, tanggal (WIB), status hijau|kuning|merah, toleransi (Rp, `gl.cek_buku_pembantu_toleransi`), dibuat_pada
+  buku[]  {buku: piutang|piutang_denda|titipan|saldo_kredit|hutang_usaha|hutang_biaya|uang_muka_pemasok|
+           uang_muka_vendor_biaya, label, akun[], saldo_akun, saldo_pembantu, selisih, terjelaskan[{sebab, nilai}],
+           tak_terjelaskan, tanpa_pihak {jumlah, nilai, contoh[]}, per_pihak[≤20 {party_id, nama, buku_besar, pembantu,
+           selisih}], status hijau|kuning|merah|lewat, catatan}
+Turunan (dihitung ulang tiap job/Periksa sekarang; bukan sumber angka). Invarian: INV-SUB-01…03 (WARN,
+`scripts/verify_data_integrity.py`). Pemberitahuan `subledger_mismatch` (pemegang accounting.view, tanpa angka rupiah).
+```
+
+### journal_party_backfills — Catatan skrip ID pihak jurnal lama  [G6-D — kartu pihak Bagian 4, E8; H3]
+```
+Collection:  journal_party_backfills    Id: jpb:<run_id>:<je_id> (satu per jurnal per putaran)
+Script:      backend/scripts/isi_pihak_jurnal.py (--cek baca-saja · --apply --sidik · --batalkan [--apply])
+             + kueri baca-saja scripts/kartu_pihak/cek_pihak_jurnal_vps.js. DISIAPKAN; dijalankan hanya atas izin
+             tertulis pemilik sesudah cadangan K2 (keputusan M11, M46).
+Key Fields:
+  run_id, je_id, je_number, entity_id, sidik, oleh, at
+  lines_lama / lines_baru   baris jurnal sebelum/sesudah (akun, debit, kredit identik; hanya bidang party_* bertambah)
+  dibatalkan_pada / dibatalkan_oleh   diisi `--batalkan` (baris kembali ke lines_lama bila belum diubah sesudahnya)
+Jurnal yang diisi mendapat `journal_entries.party_backfill_run` = run_id dan baris `party_src = "isi_lama"`.
 ```
 
 ### Penanda jurnal dokumen (`gl_status` dan kerabatnya) + registri Posting Gagal  [PK-18]

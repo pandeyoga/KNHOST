@@ -5265,6 +5265,77 @@ async def layer_expense_bill_invariants(db):
         line("PASS", G, f"INV-VB-02: Σ sisa tagihan biaya = saldo akun Hutang Biaya di {len(ents)} PT")
 
 
+async def layer_party_subledger_invariants(db):
+    """G6-D (kartu pihak Bagian 4, E8) — Invarian **ID PIHAK di baris jurnal & cek buku pembantu**. Semua WARN: jurnal
+    lama belum berpihak sampai pemilik mengizinkan `backend/scripts/isi_pihak_jurnal.py --apply` (H3, M11/M46).
+
+    INV-SUB-01  (WARN) baris jurnal BARU (dicap pintu posting) di akun pihak wajib berstatus `belum` — pihaknya tidak
+                ditemukan pemeta (`party_resolver`); lengkapi dokumennya atau koreksi lewat dokumen.
+    INV-SUB-02  (WARN) cek buku pembantu per PT (`subledger_check_service.periksa`, satu rumus dengan job & layar): buku
+                berstatus kuning/merah.
+    INV-SUB-03  (WARN) `lines.party_id` menunjuk pihak yang tidak ada (pelanggan/pemasok/mitra makloon/karyawan).
+    """
+    print(f"\n{C}{B}L4-SUB — Invarian ID Pihak Jurnal & Buku Pembantu (G6-D){X}")
+    sys.path.insert(0, "/app/backend")
+    try:
+        from services import subledger_check_service as slc
+    except Exception as exc:  # noqa: BLE001
+        results["warn"] += 1
+        line("WARN", Y, "INV-SUB: layanan cek buku pembantu tidak bisa diimpor", str(exc))
+        return
+
+    # ── INV-SUB-01 ──────────────────────────────────────────────────────────
+    belum = [je.get("number") or je.get("id") async for je in db.journal_entries.find(
+        {"status": {"$ne": "void"}, "lines.party_status": "belum"}, {"_id": 0, "number": 1, "id": 1})]
+    if belum:
+        results["warn"] += 1
+        line("WARN", Y, f"INV-SUB-01: {len(belum)} jurnal baru punya baris akun pihak tanpa ID pihak", str(belum[:5]))
+    else:
+        results["pass"] += 1
+        line("PASS", G, "INV-SUB-01: semua baris akun pihak di jurnal baru berpihak (atau terjelaskan)")
+
+    # ── INV-SUB-02 ──────────────────────────────────────────────────────────
+    tidak: List[str] = []
+    ents = [e["id"] async for e in db.business_entities.find({}, {"_id": 0, "id": 1}) if e.get("id")]
+    for eid in ents:
+        try:
+            h = await slc.periksa(eid, simpan=False)
+        except Exception as exc:  # noqa: BLE001
+            tidak.append(f"{eid}: tidak bisa diperiksa ({exc.__class__.__name__})")
+            continue
+        buruk = [f"{b['buku']}={b['status']}" for b in h["buku"] if b["status"] in ("kuning", "merah")]
+        if buruk:
+            tidak.append(f"{eid}: {', '.join(buruk)}")
+    if tidak:
+        results["warn"] += 1
+        line("WARN", Y, f"INV-SUB-02: buku pembantu ≠ buku besar di {len(tidak)} PT", "; ".join(tidak[:5]))
+    else:
+        results["pass"] += 1
+        line("PASS", G, f"INV-SUB-02: buku pembantu cocok dengan buku besar di {len(ents)} PT")
+
+    # ── INV-SUB-03 ──────────────────────────────────────────────────────────
+    pihak: Dict[str, set] = {}
+    async for g in db.journal_entries.aggregate([
+            {"$match": {"lines.party_id": {"$exists": True}}}, {"$unwind": "$lines"},
+            {"$match": {"lines.party_id": {"$nin": [None, ""]}}},
+            {"$group": {"_id": {"t": "$lines.party_type", "p": "$lines.party_id"}}}]):
+        k = g.get("_id") or {}
+        pihak.setdefault(str(k.get("t") or ""), set()).add(str(k.get("p") or ""))
+    koleksi = {"pelanggan": ("customers",), "pemasok": ("suppliers", "makloons"), "karyawan": ("hr_employees",)}
+    hilang: List[str] = []
+    for jenis, ids in pihak.items():
+        ada: set = set()
+        for coll in koleksi.get(jenis, ()):
+            ada |= {d["id"] async for d in db[coll].find({"id": {"$in": sorted(ids)}}, {"_id": 0, "id": 1})}
+        hilang += [f"{jenis}:{i}" for i in sorted(ids - ada)]
+    if hilang:
+        results["warn"] += 1
+        line("WARN", Y, f"INV-SUB-03: {len(hilang)} ID pihak di baris jurnal tidak ditemukan", str(hilang[:5]))
+    else:
+        results["pass"] += 1
+        line("PASS", G, f"INV-SUB-03: {sum(len(v) for v in pihak.values())} ID pihak di baris jurnal semuanya terdaftar")
+
+
 def _layer_registry():
     return [
         ("self",        layer0_self_check,                False, ()),
@@ -5305,6 +5376,7 @@ def _layer_registry():
         ("case",        layer_finance_case_invariants,    True,  ("INV-CASE",)),
         ("contrabon",   layer_contra_bon_invariants,      True,  ("INV-CB",)),
         ("tagihan_biaya", layer_expense_bill_invariants,  True,  ("INV-VB",)),   # G4-C
+        ("pihak",       layer_party_subledger_invariants, True,  ("INV-SUB",)),   # G6-D
         ("interco",     layer_interco_invariants,         True,  ("INV-IC",)),
         ("closing",     layer_closing_invariants,         True,  ("INV-CLS",)),
         ("rnd",         layer_rnd_invariants,             True,  ("INV-RND",)),

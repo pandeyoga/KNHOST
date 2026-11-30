@@ -19,6 +19,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
 import { useAppNav } from "../../context/AppNavContext";
 import { canCurrent } from "../../config/roles";
+import SubledgerCheckPanel from "./SubledgerCheckPanel";
 
 const PAGE_SIZE = 50;
 export const KETERANGAN = "Dokumen yang jurnalnya gagal tercatat. Perbaiki penyebabnya lalu tekan “Ulang Posting”.";
@@ -162,6 +163,9 @@ export default function PostingFailuresView() {
           </div>
         </div>
       )}
+
+      {/* G6-D T8 (E8) — cek harian buku pembantu: saldo akun vs rincian per pihak (izin lihat akuntansi, sama dengan layar ini). */}
+      <SubledgerCheckPanel />
     </div>
   );
 }

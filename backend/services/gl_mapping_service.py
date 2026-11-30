@@ -111,6 +111,40 @@ async def control_accounts(entity_id: Optional[str]) -> Dict[str, str]:
     return out
 
 
+def gabung_pihak(lama: Optional[Dict[str, Any]], baru: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-D — satu kode dipakai dua kebutuhan akun pihak: kebutuhan WAJIB menang atas yang opsional; sesama tingkat =
+    yang pertama (urutan registri)."""
+    if lama is None or (baru["wajib"] and not lama["wajib"]):
+        return baru
+    return lama
+
+
+async def party_accounts(entity_id: Optional[str]) -> Dict[str, Dict[str, Any]]:
+    """G6-D (kartu pihak Bagian 4, E8) — peta `{kode akun: {"types", "wajib", "key"}}` akun pihak satu PT (tanpa PT =
+    lapisan grup): baris jurnal akun ini membawa ID pihak (`party_resolver.cap_baris`).
+
+    Kode = bawaan registri ∪ akun pemetaan efektif (PT → grup → bawaan) ∪ `from_code`/`to_code` riwayat pemetaan grup atau
+    PT itu — pola `control_accounts` (PK-36): akun lama tetap berpihak karena saldo lamanya masih di sana."""
+    eid = _eid(entity_id)
+    by_key = {e["key"]: {"types": tuple(e["party"]), "wajib": bool(e.get("party_wajib")), "key": e["key"]}
+              for e in reg.ENTRIES if e.get("party")}
+    out: Dict[str, Dict[str, Any]] = {}
+
+    def pasang(code: str, info: Dict[str, Any]) -> None:
+        if code:
+            out[code] = gabung_pihak(out.get(code), info)
+
+    for key, info in by_key.items():
+        pasang(reg.require(key)["default"], info)
+        pasang((await resolve(key, eid))["account_code"], info)
+    lapisan: List[Any] = ["", None] + ([eid] if eid else [])
+    async for h in db[HIST].find({"key": {"$in": list(by_key)}, "entity_id": {"$in": lapisan}},
+                                 {"_id": 0, "key": 1, "from_code": 1, "to_code": 1}):
+        for code in (h.get("from_code"), h.get("to_code")):
+            pasang(code or "", by_key[h["key"]])
+    return out
+
+
 async def _accounts(entity_id: str) -> Dict[str, Dict[str, Any]]:
     from services.gl_service import effective_accounts
     return await effective_accounts(None, entity_id or None)

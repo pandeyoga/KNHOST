@@ -134,7 +134,9 @@ async def test_U05_U06_pembalik_otomatis_tidak_dibalik_lagi(klien, db, kepala_ad
 
 
 async def _jurnal_sca(sid):
-    return await gl._insert_entry(lines=[{"account_code": "2-1450", "debit": 500000, "credit": 0},
+    # G6-D T5 — 2-1450 kini akun kontrol (pembalikan manual ditolak, PK-36); uji ini tentang urutan dua mekanisme
+    # pembalik, jadi fixture memakai akun bukan kontrol (5-9500 beban penghapusan, lawan penyesuaian saldo kredit).
+    return await gl._insert_entry(lines=[{"account_code": "5-9500", "debit": 500000, "credit": 0},
                                          {"account_code": "4-9000", "debit": 0, "credit": 500000}],
                                   description="uji store credit", date=gl.now_iso(), source_type="store_credit_adjust",
                                   source_id=sid, entity_id=E1, created_by="uji")

@@ -642,6 +642,17 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   `scripts/vendor_biaya/usulan_jenis_vendor.py` (lapor saja) + `terapkan_jenis_vendor.py` (bawaan uji-kering) — belum
   dijalankan di data nyata (keputusan pemilik). Layar: panel "Uang muka ke pemasok" di rincian Hutang per Pemasok,
   Pemasok Non-produk, dan Makloon 360.
+- 2026-11-30 G6-D Kartu pihak Bagian 4 (E8; rencana `docs/superpowers/plans/2026-11-29-g6-d-kartu-bagian-4.md`;
+  keputusan E8, M11, M46): setiap jurnal BARU di akun pihak (piutang, denda, titipan, saldo kredit; hutang usaha, uang
+  muka pemasok, hutang biaya, uang muka vendor biaya; opsional 1-1400/hutang reimburse/piutang kekurangan kas) membawa
+  `party_type`/`party_id`/`party_src`/`party_status` per baris, dicap di pintu posting dari SATU pemeta
+  (`party_resolver`, kini juga UMP/pemakaian, makloon, saldo kredit, karyawan). Pengaturan `gl.pihak_wajib_akun_kontrol`
+  (laporkan bawaan | tolak → Posting Gagal) dan `gl.cek_buku_pembantu_toleransi` (Rp 1). 2-1400, 2-1450, 1-1270 menjadi
+  akun kontrol PK-36. Jurnal manual ke akun pihak wajib memilih pihak milik PT (`GET /gl/party-options`). **Cek harian**
+  buku pembantu per PT per buku (`subledger_check_service`, job 00.40 WIB, `subledger_checks`, panel di Posting Gagal,
+  pemberitahuan berizin, INV-SUB-01…03). Penjaga INV-PIHAK-01 (`verify_party_journal.py`). Jurnal lama: skrip
+  `backend/scripts/isi_pihak_jurnal.py` (--cek / --apply --sidik / --batalkan) + kueri `cek_pihak_jurnal_vps.js` —
+  disiapkan, TIDAK dijalankan (H3: menunggu cadangan K2 + izin tertulis).
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).

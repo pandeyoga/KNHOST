@@ -201,6 +201,8 @@ _sisip_sub_kft7("pembayaran-pelanggan", _S("penagihan", "Penagihan & Meja Kredit
 _sisip_sub_kft7("persetujuan", _S("meja-kerja", "Meja kerja: jendela & warna umur"), sesudah="tenggat-pengingat")
 # G3-E2 (AT-1) — kategori aset tetap, bulan pertama penyusutan, dan penyusutan otomatis per PT (`config_catalog_aset.py`).
 _sisip_sub_kft7("pajak-pembukuan", _S("aset-tetap", "Aset tetap & penyusutan"), sesudah="setor-pajak")
+# G6-D (kartu pihak Bagian 4, E8) — ID pihak di baris jurnal & cek harian buku pembantu (`config_catalog_pihak.py`).
+_sisip_sub_kft7("pajak-pembukuan", _S("buku-pembantu", "Buku pembantu & pihak jurnal"), sesudah="tutup-buku")
 GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})
@@ -1079,3 +1081,4 @@ import config_catalog_aset  # noqa: E402,F401  (G3-E2 AT-1 — kategori aset, bu
 import config_catalog_tugas  # noqa: E402,F401  (G4-E N5-1 — tugas manual & berulang)
 import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan biaya vendor non-produk)
 import config_catalog_uang_muka  # noqa: E402,F401  (G5-B — uang muka pemasok: potong otomatis)
+import config_catalog_pihak  # noqa: E402,F401  (G6-D — ID pihak di baris jurnal & cek harian buku pembantu)

@@ -431,6 +431,8 @@ from routers import recurring_templates as _recurring_templates  # noqa: E402 �
 app.include_router(_recurring_templates.router)
 from routers import supplier_prepayments as _supplier_prepayments  # noqa: E402 — G5-B uang muka pemasok (E7+VB-4)
 app.include_router(_supplier_prepayments.router)
+from routers import subledger_check as _subledger_check  # noqa: E402 — G6-D cek harian buku pembantu (E8)
+app.include_router(_subledger_check.router)
 
 
 @app.get("/api/")

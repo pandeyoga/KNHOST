@@ -369,6 +369,13 @@ async def create_cash(*, entity_id: str, direction: str, amount: float, ref_type
             doc["gl_posted"] = True   # dijurnal dokumen induknya (CN/nota debit/pinjaman antar-PT)
             doc["parent_journal"] = journal_by_parent
         doc.update(tambahan)
+        # G6-D putaran 1 (tinjauan T3 I2) — PERIKSA pihak sebelum kas tersimpan: `gl.pihak_wajib_akun_kontrol` = tolak
+        # dan jurnalnya akan ditolak → `CashRejected` (tanpa tulisan & tanpa nomor), bukan kas `failed` yang tak bisa
+        # sukses diulang. Kas yang sudah ada (ulang) tidak diperiksa lagi: jalurnya tetap `post_cash_durable`.
+        try:
+            await gl.periksa_pihak_kas(doc)
+        except gl.JournalValidationError as exc:
+            raise CashRejected(str(exc)) from exc
         if not doc.get("number"):
             doc["number"] = await next_cash_number(ent)
         try:

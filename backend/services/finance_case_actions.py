@@ -149,7 +149,7 @@ async def _jurnal(case: Dict[str, Any], *, entity_id: str, amount: float, debit_
 async def _cash_txn(*, direction: str, amount: float, category: str, description: str,
                     entity_id: str, account_id: str = "", cash_type: str = "kas_besar",
                     ref_type: str = "", ref_id: str = "", contra: str = "",
-                    owner_entity_id: str = "", actor: str = "system") -> Dict[str, Any]:
+                    owner_entity_id: str = "", actor: str = "system", customer_id: str = "") -> Dict[str, Any]:
     """Catat mutasi kas NYATA + jurnalnya lewat pembuat kas satu pintu (PK-20, `cash_ledger.create_cash`).
 
     Memakai koleksi & bentuk dokumen yang sama dengan layar Transaksi Kas supaya saldo rekening di layar Kas & Bank ikut
@@ -177,7 +177,9 @@ async def _cash_txn(*, direction: str, amount: float, category: str, description
             entity_id=cash_owner, direction=direction, amount=amount, ref_type=ref_type or "finance_case",
             ref_id=ref_id or cash_owner, seq=seq, txn_id=txn_id, account_id=account_id,
             cash_type=cash_type if cash_type in ("kas_besar", "kas_kecil") else "kas_besar", category=category,
-            description=description, contra_account_code=contra, owner_entity_id=owner_entity_id, actor=actor)
+            description=description, contra_account_code=contra, owner_entity_id=owner_entity_id, actor=actor,
+            # G6-D putaran 1 — pelanggan uang yang keluar (refund titipan / saldo kredit): pihak baris jurnal kas
+            extra={"customer_id": customer_id} if customer_id else None)
     except cash_ledger.CashPostingError as exc:
         _jadi(f"kas:{seq}")   # kas TERSIMPAN (gl_status failed) — niat tidak boleh dicabut
         raise CaseActionError(f"Kas {exc.txn.get('number', '')} tercatat, tetapi jurnalnya gagal: {exc.error}. "
@@ -780,7 +782,7 @@ async def act_refund_pelanggan(case: Dict[str, Any], p: Dict[str, Any],
         entity_id=case.get("entity_id", ""), account_id=p.get("account_id", ""),
         cash_type=p.get("cash_type") or "kas_besar", ref_type="ar_refund",
         ref_id=case["id"], owner_entity_id=case.get("entity_id", ""),
-        actor=actor.get("name", "system"))
+        actor=actor.get("name", "system"), customer_id=cust)
     await _sekali("deposit_berkurang", lambda: ar.adjust_deposit(cust, -amount, case.get("entity_id") or ""))
     return {"documents": res["documents"], "amount": amount}
 
@@ -805,7 +807,7 @@ async def act_refund_store_credit(case: Dict[str, Any], p: Dict[str, Any],
             entity_id=ent, account_id=p.get("account_id", ""),
             cash_type=p.get("cash_type") or "kas_besar", ref_type="finance_case",
             ref_id=case["id"], contra=gl.ACC_STORE_CREDIT, owner_entity_id=ent,
-            actor=actor.get("name", "system"))
+            actor=actor.get("name", "system"), customer_id=cust)
     except cash_rejected_types() as exc:
         # Kas DITOLAK sebelum tertulis → saldo yang sudah dikurangi dikembalikan dan penandanya dicabut.
         await sc._append(customer_id=cust, entity_id=ent, kind="payout_reversal", amount_signed=amount,

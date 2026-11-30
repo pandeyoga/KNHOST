@@ -324,6 +324,11 @@
      "advanced": false
     },
     {
+     "id": "buku-pembantu",
+     "label": "Buku pembantu & pihak jurnal",
+     "advanced": false
+    },
+    {
      "id": "antar-pt",
      "label": "Jual-beli antar-PT",
      "advanced": false
@@ -2894,6 +2899,14 @@
   "finance.potong_uang_muka_pemasok": [
    "pembelian",
    "uang-muka-pemasok"
+  ],
+  "gl.pihak_wajib_akun_kontrol": [
+   "pajak-pembukuan",
+   "buku-pembantu"
+  ],
+  "gl.cek_buku_pembantu_toleransi": [
+   "pajak-pembukuan",
+   "buku-pembantu"
   ]
  }
 }

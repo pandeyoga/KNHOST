@@ -170,6 +170,9 @@ class JournalLineIn(BaseModel):
     job: Optional[str] = None       # kode job/proyek (analitik)
     memo: Optional[str] = None      # catatan tambahan per baris
     tax_code: Optional[str] = None  # kode pajak (mis. PPN/PPh) untuk voucher
+    # G6-D T6 — pihak baris akun piutang/hutang/uang muka/titipan (wajib untuk akun pihak wajib; pelanggan/pemasok/karyawan)
+    party_type: Optional[str] = None
+    party_id: Optional[str] = None
 
 
 class JournalEntryCreate(BaseModel):

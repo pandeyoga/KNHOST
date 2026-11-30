@@ -341,29 +341,35 @@ async def verify_stored(today: Any = None) -> Dict[str, Any]:
 SEBAB = {"manual": "jurnal tanpa pesanan", "manual_void": "jurnal tanpa pesanan", "finance_case": "kasus keuangan"}
 
 
-async def reconcile_gl(entity_id: str, today: Any = None) -> Dict[str, Any]:
-    """INV-BAL-02 per PT: Σ `ar_delivered` (dihitung dari dokumen untuk semua pasangan PT itu) vs saldo akun piutang
-    (`penjualan.piutang`, semua akun yang pernah dipakai) per hari ini. Selisih dipecah per sebab (`SEBAB`); sisa yang
-    tidak terjelaskan = merah. → `{entity_id, ar_delivered, gl_balance, difference, explained: {sebab: rupiah},
-    unexplained}`."""
+async def sebab_selisih_sen(entity_id: str, hari: str) -> Dict[str, int]:
+    """INV-BAL-02 — selisih saldo akun piutang (`penjualan.piutang`) vs Σ `ar_delivered` PT itu yang TERJELASKAN, per sebab
+    (`SEBAB`), dalam sen. SATU daftar untuk `reconcile_gl` dan cek harian buku pembantu (G6-D,
+    `subledger_check_service`): jurnal tanpa pesanan (manual) dan kasus keuangan (dikurangi bagian yang menempel ke
+    pesanan). Jurnal per `hari` (≤ hari itu, tidak-void). G6-D putaran 1 (tinjauan T7 I3) — jurnal PEMBALIK
+    (`ref.reverses_entry_id`, PK-10) ikut sebab jurnal asalnya: membalik jurnal manual lama ke piutang tidak lagi
+    meninggalkan selisih "tak terjelaskan" sebesar nominalnya."""
     from services.gl_mapping_service import known_codes
-    hari = _hari(today)
-    pairs = [p for p in await _semua_pasangan(entity_id) if p[1] == entity_id]
-    total = 0
-    for cid, eid in pairs:
-        total += to_cents((await compute(cid, eid, hari))["ar_delivered"])
-    gl = await rb.saldo_akun_sen("penjualan.piutang", [entity_id], hari)
     codes = [c for c in await known_codes("penjualan.piutang", entity_id) if c]
     explained: Dict[str, int] = {}
     kasus: set = set()
     if codes:
-        async for je in db.journal_entries.find(
-                {"entity_id": entity_id, "status": {"$ne": "void"}, "source_type": {"$in": sorted(SEBAB)},
-                 "lines.account_code": {"$in": codes}, "date": {"$lte": f"{hari}T23:59:59.999999"}},
-                {"_id": 0, "source_type": 1, "source_id": 1, "lines": 1}):
+        jurnal = [je async for je in db.journal_entries.find(
+            {"entity_id": entity_id, "status": {"$ne": "void"},
+             "$or": [{"source_type": {"$in": sorted(SEBAB)}}, {"ref.reverses_entry_id": {"$nin": [None, ""]}}],
+             "lines.account_code": {"$in": codes}, "date": {"$lte": f"{hari}T23:59:59.999999"}},
+            {"_id": 0, "source_type": 1, "source_id": 1, "lines": 1, "ref.reverses_entry_id": 1})]
+        asal_ids = sorted({(je.get("ref") or {}).get("reverses_entry_id") for je in jurnal
+                           if je.get("source_type") not in SEBAB} - {None, ""})
+        asal = {a["id"]: a.get("source_type") or "" async for a in db.journal_entries.find(
+            {"id": {"$in": asal_ids}}, {"_id": 0, "id": 1, "source_type": 1})} if asal_ids else {}
+        for je in jurnal:
+            st = je["source_type"] if je.get("source_type") in SEBAB else \
+                asal.get((je.get("ref") or {}).get("reverses_entry_id") or "", "")
+            if st not in SEBAB:
+                continue
             net = sum(to_cents(float(ln.get("debit") or 0)) - to_cents(float(ln.get("credit") or 0))
                       for ln in je.get("lines") or [] if ln.get("account_code") in codes)
-            sebab = SEBAB[je["source_type"]]
+            sebab = SEBAB[st]
             explained[sebab] = explained.get(sebab, 0) + net
             if je["source_type"] == "finance_case" and je.get("source_id"):
                 kasus.add(str(je["source_id"]).split(":")[0])   # kunci jurnal kasus = `{id kasus}:{akhiran}`
@@ -384,6 +390,21 @@ async def reconcile_gl(entity_id: str, today: Any = None) -> Dict[str, Any]:
                     continue
                 tempel += to_cents(float(p.get("amount") or 0))
         explained[SEBAB["finance_case"]] = explained.get(SEBAB["finance_case"], 0) + tempel
+    return explained
+
+
+async def reconcile_gl(entity_id: str, today: Any = None) -> Dict[str, Any]:
+    """INV-BAL-02 per PT: Σ `ar_delivered` (dihitung dari dokumen untuk semua pasangan PT itu) vs saldo akun piutang
+    (`penjualan.piutang`, semua akun yang pernah dipakai) per hari ini. Selisih dipecah per sebab (`sebab_selisih_sen`);
+    sisa yang tidak terjelaskan = merah. → `{entity_id, ar_delivered, gl_balance, difference, explained: {sebab: rupiah},
+    unexplained}`."""
+    hari = _hari(today)
+    pairs = [p for p in await _semua_pasangan(entity_id) if p[1] == entity_id]
+    total = 0
+    for cid, eid in pairs:
+        total += to_cents((await compute(cid, eid, hari))["ar_delivered"])
+    gl = await rb.saldo_akun_sen("penjualan.piutang", [entity_id], hari)
+    explained = await sebab_selisih_sen(entity_id, hari)
     diff = gl - total
     return {"entity_id": entity_id, "ar_delivered": from_cents(total), "gl_balance": from_cents(gl),
             "difference": from_cents(diff), "explained": {k: from_cents(v) for k, v in explained.items() if v},
