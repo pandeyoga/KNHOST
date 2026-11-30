@@ -229,3 +229,44 @@ async def test_G6B_T2_U10_selisih_pembulatan_rp1_seperti_dulu(klien, kepala_admi
     vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
     assert vb["grand_total"] == 2_000_000.0 and not vb.get("invoice_variance")
     assert await jurnal(db, "subcon_invoice_variance", bill) is None and await biaya(db, ra) == 30_000.0
+
+
+async def test_G6B_T2_U11_pembulatan_sen_tidak_jadi_bagian_keluar(db):
+    """Tinjauan ulang G6-B R2 (probe RR2): semua roll masih di gudang dengan panjang/biaya pecahan → pembulatan sen per roll
+    tidak boleh muncul sebagai `out_amount` (bagian 'sudah keluar' palsu yang akan diposting ke akun selisih/HPP); sisa
+    sen masuk porsi persediaan, jumlah porsi = nilai yang dibagi."""
+    import random
+
+    from services import makloon_ap_service as ap
+    rnd = random.Random(7)
+    salah = []
+    for t in range(60):
+        lots = []
+        for _ in range(rnd.randint(2, 6)):
+            rid = f"roll_u11_{uuid.uuid4().hex[:8]}"
+            ln = round(rnd.uniform(20, 900), 2)
+            uc = round(rnd.uniform(5_000, 60_000), 6)
+            await db.inventory_rolls.insert_one({"id": rid, "status": "available", "length_initial": ln,
+                                                 "length_remaining": ln, "unit_cost": uc, "base_unit_cost": uc,
+                                                 "product_id": "p_u11", "owner_entity_id": KSC})
+            lots.append({"roll_id": rid})
+        for nilai, naik in ((100.0, True), (123_456.78, True), (98_765.43, False)):
+            sp = await ap.bagi_nilai(lots, nilai, naik=naik)
+            if float(sp["out_amount"]) > 0.005 or round(sp["inventory_amount"] + sp["wip_amount"], 2) != nilai:
+                salah.append((t, nilai, naik, sp["inventory_amount"], sp["out_amount"]))
+    assert salah == []
+
+
+async def test_G6B_T2_U12_bagian_keluar_nyata_tetap_terbaca(db):
+    """Roll 100 yd dipotong: 33,33 yd masih di gudang, potongan 66,67 yd sudah terkirim; roll kedua 50 yd di mitra
+    berikut. Nilai 1.500.000 dibagi per panjang awal (150 yd → 10.000/yd): gudang 333.300, mitra 500.000, keluar 666.700
+    — perbaikan pembulatan tidak menelan bagian yang benar-benar keluar."""
+    from services import makloon_ap_service as ap
+    a, b, c = (f"roll_u12_{x}_{uuid.uuid4().hex[:6]}" for x in "abc")
+    await db.inventory_rolls.insert_many([
+        {"id": a, "status": "available", "length_initial": 100.0, "length_remaining": 33.33, "unit_cost": 20_000.0},
+        {"id": b, "status": "delivered", "length_initial": 66.67, "length_remaining": 0.0, "unit_cost": 20_000.0,
+         "root_roll_id": a, "parent_roll_id": a},
+        {"id": c, "status": "subcon", "length_initial": 50.0, "length_remaining": 50.0, "unit_cost": 20_000.0}])
+    sp = await ap.bagi_nilai([{"roll_id": a}, {"roll_id": c}], 1_500_000, naik=True)
+    assert (sp["inventory_amount"], sp["wip_amount"], sp["out_amount"]) == (333_300.0, 500_000.0, 666_700.0)

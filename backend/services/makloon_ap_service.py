@@ -96,6 +96,7 @@ async def bagi_nilai(lots: List[Dict[str, Any]], amount: float, *, naik: bool) -
         {"$or": [{"id": {"$in": ids}}, {"root_roll_id": {"$in": ids}}, {"parent_roll_id": {"$in": ids}}]},
         {"_id": 0}).to_list(5000)
     sen = {"persediaan": 0, "wip": 0}
+    hidup_persis = 0.0   # Σ sisa × tarif roll hidup TANPA pembulatan — pemisah bagian keluar nyata dari sisa sen
     per_roll: List[Dict[str, Any]] = []
     for r in sorted(family, key=lambda x: x["id"]):
         golongan = _treatment(r)
@@ -106,12 +107,19 @@ async def bagi_nilai(lots: List[Dict[str, Any]], amount: float, *, naik: bool) -
         per = rate if naik else min(rate, biaya)
         ubah = (to_cents(sisa * (biaya + per)) - to_cents(sisa * biaya)) if naik \
             else (to_cents(sisa * biaya) - to_cents(sisa * (biaya - per)))
+        hidup_persis += sisa * per
         if ubah <= 0:
             continue
         sen[golongan] += ubah
         per_roll.append({"roll_id": r["id"], "treatment": golongan, "per_unit": round(per, 6),
                          "value": from_cents(ubah)})
     out = amount_c - sen["persediaan"] - sen["wip"]
+    # R2 (probe RR2) — sisa pembulatan sen per roll BUKAN bagian yang keluar: bagian keluar = nilai − Σ porsi hidup tanpa
+    # pembulatan; selisih sen ditaruh di porsi roll hidup (persediaan, atau WIP bila semua roll hidup di mitra).
+    out_nyata = max(amount_c - to_cents(hidup_persis), 0)
+    if sen["persediaan"] or sen["wip"]:
+        sen["persediaan" if sen["persediaan"] or not sen["wip"] else "wip"] += out - out_nyata
+        out = out_nyata
     if out < 0:   # pembulatan sen ke atas — kurangi dari porsi persediaan, jangan biarkan sisa negatif
         sen["persediaan"] += out
         out = 0
