@@ -942,8 +942,9 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # pemasok produk menunggu ACC tetap di papan `/home/finance` (`vendor_bill`).
     # R1 (M9-1) — satu definisi tagihan biaya (`vendor_kind.Q_TAGIHAN_BIAYA`); M9-3 — urut waktu DIAJUKAN (dasar umur).
     from services import vendor_kind as _vkb
+    # R2 — syarat jenis lewat `saring_tagihan` (masuk `$and`), bukan `{**scope, **Q}`: `$or` cakupan tidak tertimpa.
     biaya_tunggu = await db.vendor_bills.find(
-        _q(scope, {"status": "pending_approval", **_vkb.Q_TAGIHAN_BIAYA}),
+        _vkb.saring_tagihan(_q(scope, {"status": "pending_approval"}), (_vkb.BIAYA,)),
         {"_id": 0, "id": 1, "bill_number": 1, "supplier_name": 1, "supplier_id": 1, "supplier_invoice_no": 1,
          "grand_total": 1, "submitted_at": 1, "submitted_by": 1, "created_at": 1, "entity_id": 1}
     ).to_list(200)
