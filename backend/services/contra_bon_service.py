@@ -1401,6 +1401,13 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
     klaim = await _saga.claim(COLL, cb_id, "contra_bon_payment_void", actor=name,
                               precondition={"payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}})
     token = klaim[_saga.LOCK]["token"]
+    # Perbaikan G4 putaran susulan (NB-3) — kas dibaca ULANG di bawah klaim: pencocokan mutasi bank tidak memakai kunci
+    # saga kontrabon, jadi kas yang tercocok di sela pemeriksaan dan klaim ditolak di sini (kunci dilepas, 409).
+    kini = await db.cash_transactions.find_one({"id": txn["id"]}, {"_id": 0, "reconciled_amount": 1, "status": 1}) or {}
+    if float(kini.get("reconciled_amount") or 0) > 0:
+        await _saga.release(COLL, cb_id, token)
+        raise ContraBonConflict("Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
+    kas_void = kas_void or kini.get("status") == "void"
     rev: Dict[str, Any] = {}
     if not kas_void:
         try:
