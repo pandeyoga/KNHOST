@@ -19,7 +19,8 @@ router = APIRouter(prefix="/api")
 
 @router.get("/makloon-wip")
 async def list_wip(request: Request, entity_id: Optional[str] = None, line: Optional[str] = None, q: str = "",
-                   makloon_id: str = "", tenggat: str = "", sort: str = "umur") -> Dict[str, Any]:
+                   makloon_id: str = "", tenggat: str = "", sort: str = "umur",
+                   artikel: str = "") -> Dict[str, Any]:
     """Tambahan pemilik 4 — kain yang sedang di mitra: per mitra × SPK × tahap (dikirim, kembali, sisa qty & roll, umur,
     tenggat, janji/progres, ETA, estimasi hasil). Kolom nilai (bahan + jasa diterima) hanya untuk pemegang `costing.view`
     (izin lihat HPP yang sudah ada); tanpa izin itu server tidak mengirim angkanya."""
@@ -30,7 +31,7 @@ async def list_wip(request: Request, entity_id: Optional[str] = None, line: Opti
     query = _lines.narrow(query, actor, line)   # FASE L — pagar & penyaring lini (sama dengan daftar Order Makloon)
     active = getattr(ctx, "active_entity_id", "") or ""
     return await wip.posisi_di_mitra(query, nilai_terlihat=await has_permission(actor, "costing", "view"), q=q,
-                                     makloon_id=makloon_id, tenggat=tenggat, sort=sort,
+                                     makloon_id=makloon_id, tenggat=tenggat, sort=sort, artikel=artikel,
                                      active_entity="" if active == "all" else active)
 
 

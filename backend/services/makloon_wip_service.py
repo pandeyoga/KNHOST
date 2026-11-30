@@ -414,6 +414,9 @@ def _baris(order: Dict[str, Any], s: Dict[str, Any], roll: Dict[str, Any], today
         "input_sku": s.get("input_sku") or "", "input_unit": s.get("input_unit") or "",
         "output_name": s.get("output_name") or "", "output_unit": s.get("output_unit") or "",
         "final_output_name": order.get("final_output_name") or "", "final_output_unit": order.get("final_output_unit") or "",
+        # G4-D — artikel = artikel jadi SPK (kelompok "per artikel"); produk keluaran langkah untuk MK-1/MK-5 & rantai artikel.
+        "artikel_id": order.get("final_output_product_id") or "", "artikel_nama": order.get("final_output_name") or "",
+        "output_product_id": s.get("output_product_id") or "",
         "dikirim_qty": round(float(s.get("input_qty") or 0), 3),
         "dikirim_roll": (len(s.get("issued_roll_ids") or []) or None),
         "sisa_qty": round(roll.get("qty", 0.0), 3), "sisa_roll": int(roll.get("roll", 0)),
@@ -566,8 +569,52 @@ async def buku_besar_wip(entity_ids: List[str]) -> List[Dict[str, Any]]:
     return out
 
 
+#: Pengelompok baris posisi — SATU-SATUNYA fungsi pengelompokan (layar Stok di Mitra; nanti MK-1 rekonsiliasi G6-A dan
+#: MK-5 hasil/susut G5-D memakai ini, bukan menghitung ulang dari roll/langkah). kunci → (id, nama) dari satu baris.
+KUNCI_AGREGAT = {
+    "mitra": (lambda r: r.get("makloon_id") or "", lambda r: r.get("makloon_name") or ""),
+    "artikel": (lambda r: r.get("artikel_id") or "", lambda r: r.get("artikel_nama") or "Tanpa artikel"),
+    "tahap": (lambda r: r.get("stage_label") or "", lambda r: r.get("stage_label") or "Tanpa tahap"),
+    "spk": (lambda r: r.get("mko_id") or "", lambda r: r.get("mko_number") or r.get("mko_id") or ""),
+}
+#: Nama bidang kunci lama yang dipertahankan di keluaran supaya `per_mitra` tidak berubah bentuk.
+_BIDANG_KUNCI_LAMA = {"mitra": ("makloon_id", "makloon_name"), "artikel": ("artikel_id", "artikel_nama")}
+
+
+def agregat_posisi(rows: List[Dict[str, Any]], kunci: str = "mitra") -> List[Dict[str, Any]]:
+    """Kelompokkan baris posisi (`_baris` / `langkah_di_mitra`) per `kunci` ∈ mitra | artikel | tahap | spk. Keluaran per
+    kelompok: `{kunci_id, kunci_nama, baris, spk, sisa: [{unit, qty}], sisa_roll, lewat, nilai_di_mitra}` (+ bidang
+    kunci lama untuk mitra/artikel). `nilai_di_mitra` = Σ nilai roll di mitra (bahan + jasa melekat; sama dengan Σ saldo
+    1-1350 per PT) — nilai selalu dihitung; pemanggil menyamarkannya tanpa `costing.view`. Urut: nilai terbesar, lalu
+    nama. Fungsi murni (tanpa I/O)."""
+    if kunci not in KUNCI_AGREGAT:
+        raise ValueError(f"Kunci pengelompokan tidak dikenal: {kunci}")
+    kid, knama = KUNCI_AGREGAT[kunci]
+    per: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        k = kid(r)
+        m = per.setdefault(k, {"kunci_id": k, "kunci_nama": knama(r), "baris": 0, "spk": set(), "sisa": {},
+                               "sisa_roll": 0, "lewat": 0, "nilai_di_mitra": 0.0})
+        m["baris"] += 1
+        m["spk"].add(r.get("mko_id"))
+        unit = r.get("input_unit") or ""
+        m["sisa"][unit] = round(m["sisa"].get(unit, 0.0) + float(r.get("sisa_qty") or 0), 3)
+        m["sisa_roll"] += int(r.get("sisa_roll") or 0)
+        m["lewat"] += 1 if r.get("status_tenggat") == "lewat" else 0
+        m["nilai_di_mitra"] = round(m["nilai_di_mitra"] + float(r.get("nilai_di_mitra") or 0), 2)
+    keluar: List[Dict[str, Any]] = []
+    for m in per.values():
+        o = {**m, "spk": len(m["spk"]), "sisa": [{"unit": u, "qty": v} for u, v in sorted(m["sisa"].items())]}
+        for lama, baru in zip(_BIDANG_KUNCI_LAMA.get(kunci, ()), ("kunci_id", "kunci_nama")):
+            o[lama] = o[baru]
+        keluar.append(o)
+    keluar.sort(key=lambda m: (-m["nilai_di_mitra"], m["kunci_nama"].lower()))
+    return keluar
+
+
 async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str = "", makloon_id: str = "",
-                          tenggat: str = "", sort: str = "umur", active_entity: str = "") -> Dict[str, Any]:
+                          tenggat: str = "", sort: str = "umur", active_entity: str = "",
+                          artikel: str = "") -> Dict[str, Any]:
     """Daftar kain di mitra: satu baris per (SPK × langkah) yang kainnya sedang di mitra. `query` = saringan PT & lini
     dari router (cakupan pelaku). Nilai hanya dikirim bila `nilai_terlihat` (izin lihat HPP `costing.view`)."""
     from services import makloon_order_service as _mos
@@ -604,6 +651,8 @@ async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str
             "stage_label"))]
     if makloon_id:
         rows = [r for r in rows if r["makloon_id"] == makloon_id]
+    if artikel:
+        rows = [r for r in rows if r["artikel_id"] == artikel]
     ringkasan = {"baris": len(rows), **{k: sum(1 for r in rows if r["status_tenggat"] == k) for k in STATUS_TENGGAT}}
     if tenggat in STATUS_TENGGAT:
         rows = [r for r in rows if r["status_tenggat"] == tenggat]
@@ -618,30 +667,21 @@ async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str
         "mitra": lambda r: (r["makloon_name"].lower(), -(r["umur_hari"] or 0), r["mko_number"], r["seq"]),
     }[urut]
     rows.sort(key=kunci)
-    per: Dict[str, Dict[str, Any]] = {}
-    for r in rows:
-        m = per.setdefault(r["makloon_id"] or r["makloon_name"], {
-            "makloon_id": r["makloon_id"], "makloon_name": r["makloon_name"], "baris": 0, "spk": set(),
-            "sisa": {}, "sisa_roll": 0, "lewat": 0, "nilai_di_mitra": 0.0})
-        m["baris"] += 1
-        m["spk"].add(r["mko_id"])
-        m["sisa"][r["input_unit"]] = round(m["sisa"].get(r["input_unit"], 0.0) + r["sisa_qty"], 3)
-        m["sisa_roll"] += r["sisa_roll"]
-        m["lewat"] += 1 if r["status_tenggat"] == "lewat" else 0
-        m["nilai_di_mitra"] = round(m["nilai_di_mitra"] + r["nilai_di_mitra"], 2)
-    per_mitra = sorted(({**m, "spk": len(m["spk"]), "sisa": [{"unit": u, "qty": v} for u, v in sorted(m["sisa"].items())]}
-                        for m in per.values()), key=lambda m: (-m["nilai_di_mitra"], m["makloon_name"].lower()))
+    per_mitra = agregat_posisi(rows, "mitra")
+    per_artikel = agregat_posisi(rows, "artikel")
     if not nilai_terlihat:
         for r in rows:
             for k in NILAI_KOLOM:
                 r[k] = None
-        for m in per_mitra:
-            m["nilai_di_mitra"] = None
-        # G3-C — urutan mitra "nilai terbesar" membocorkan peringkat nilai yang disembunyikan: tanpa izin nilai, mitra
+        for kel in (per_mitra, per_artikel):
+            for m in kel:
+                m["nilai_di_mitra"] = None
+        # G3-C — urutan "nilai terbesar" membocorkan peringkat nilai yang disembunyikan: tanpa izin nilai, kelompok
         # diurut nama (sama dengan pemutus seri urutan bawaan).
-        per_mitra.sort(key=lambda m: m["makloon_name"].lower())
+        per_mitra.sort(key=lambda m: m["kunci_nama"].lower())
+        per_artikel.sort(key=lambda m: m["kunci_nama"].lower())
     ents = sorted({o.get("entity_id") or "" for o in orders} | ({active_entity} if active_entity else set()))
-    return {"items": rows, "total": len(rows), "ringkasan": ringkasan, "per_mitra": per_mitra,
+    return {"items": rows, "total": len(rows), "ringkasan": ringkasan, "per_mitra": per_mitra, "per_artikel": per_artikel,
             "nilai_terlihat": nilai_terlihat, "urut": urut,
             "buku_besar": (await buku_besar_wip(ents)) if nilai_terlihat else None,
             "hari_peringatan": peringatan, "hari_ini": today}
