@@ -30,6 +30,7 @@ from dependencies import audit, require_permission
 from entity_scope import EntityContext, entity_ctx, resolve_scope_ids
 from routers.ar_receipts import ReceiptPayload
 from services import bank_auto_receipt_service as f1
+from services import bank_line_booking_service as cdm   # G3-E1 — catat dari mutasi
 from services import bank_recon_service as svc
 
 router = APIRouter(prefix="/api")
@@ -499,6 +500,18 @@ async def book_charge(line_id: str, payload: BookChargeInput, request: Request,
                 {"kind": payload.kind, "account_code": res.get("account_code", ""),
                  "cash_number": res.get("cash_number", "")})
     return res
+
+
+# ═══════════════════════ CATAT DARI MUTASI (G3-E1, RB-1) ═════════════════════
+@router.get("/bank-reconciliation/lines/{line_id}/catat-pilihan")
+async def catat_pilihan(line_id: str, request: Request, ctx: EntityContext = Depends(entity_ctx),
+                        entity_id: str = Query(None)) -> Dict[str, Any]:
+    """Jenis pencatatan untuk satu baris mutasi (sesuai arah, izin, dan pengaturan PT baris). Tanpa tulisan."""
+    actor = await require_permission(request, "cash", "view")
+    try:
+        return await cdm.pilihan(line_id, actor, _ids(ctx, entity_id), ctx.active_entity_id)
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
 
 
 # ═══════════════════════ ATURAN PEMBELAJARAN ═════════════════════════════════

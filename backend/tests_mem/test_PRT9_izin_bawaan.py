@@ -203,6 +203,10 @@ for _res, _aksi in (("inventory", {"override_grade"}), ("logistics", {"view_pick
 for _r, _tambah in _pc.G2C1_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# G3-E1 (RB-1) — catat dari mutasi bank `bank_line.*`: Admin, Manajer, Finance (`G3E1_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.G3E1_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

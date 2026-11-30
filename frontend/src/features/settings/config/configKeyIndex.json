@@ -305,6 +305,11 @@
      "advanced": false
     },
     {
+     "id": "catat-mutasi",
+     "label": "Catat dari mutasi bank",
+     "advanced": false
+    },
+    {
      "id": "kasus",
      "label": "Kasus keuangan",
      "advanced": false
@@ -1698,6 +1703,22 @@
   "kas.opname_kas_besar_hari": [
    "bank-kasus",
    "opname-kas"
+  ],
+  "bank.catat_mutasi_akun_keluar": [
+   "bank-kasus",
+   "catat-mutasi"
+  ],
+  "bank.catat_mutasi_akun_masuk": [
+   "bank-kasus",
+   "catat-mutasi"
+  ],
+  "bank.catat_mutasi_lampiran": [
+   "bank-kasus",
+   "catat-mutasi"
+  ],
+  "kas.batas_biaya_tanpa_tagihan": [
+   "bank-kasus",
+   "catat-mutasi"
   ],
   "case.sla_hours": [
    "bank-kasus",

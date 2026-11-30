@@ -1206,6 +1206,21 @@ for _role, _mods in G2C1_DEFAULT_PAIRS.items():
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
+# G3-E1 (RB-1, permintaan pemilik N6) — "Catat dari mutasi" di Rekonsiliasi Bank. Sumber daya baru `bank_line` (modul
+# "Kas, Bank & Kasus Keuangan"): `post` = mencatat biaya bank, bunga, biaya berakun pilihan, pendapatan lain, dan prive
+# langsung dari baris mutasi (kas + jurnal + tautan) dan membatalkannya (jurnal balik) — terpisah dari `cash.create`
+# (mencocokkan) supaya membebankan uang bisa diatur sendiri (usulan audit 14 §1.5 butir 4). Penerima bawaan = pemegang
+# `cash.create` hari ini (Admin, Manajer, Finance — K-FIN-01); peran kustom/bawaan yang matriksnya memegang `cash.create`
+# diberi pasangan ini sekali lewat migrasi `g3e1:izin-catat-mutasi` (`services/custom_role_service`, keputusan M44:
+# perilaku hari pertama sama). Instalasi lama menerima pasangan bawaan lewat `bootstrap.sync_permission_modules`.
+# ═══════════════════════════════════════════════════════════════════════════
+G3E1_DEFAULT_PAIRS = {r: {"bank_line": ("post",)} for r in ("admin", "manager", "finance")}
+for _role, _mods in G3E1_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
 # K-FIN-01 (keputusan pemilik 17 Nov 2026 malam, kata-kata asli: "untuk sekarang finance juga memiliki akses yang sama
 # dengan manager dan jangan dipisah") — izin bawaan peran Finance = izin bawaan peran Manajer (SEMUA sumber daya & aksi),
 # ditambah izin bawaan Finance sendiri yang tidak dimiliki Manajer (keputusan pemilik sebelumnya: `gl_mapping.update`

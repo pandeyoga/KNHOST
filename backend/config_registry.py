@@ -163,6 +163,8 @@ _sisip_sub_kft7("persetujuan", _S("tanda-tangan", "Tanda tangan elektronik"), se
 # dengan mutasi bank. Sub-judul "Mencocokkan mutasi bank" sudah 14 kunci (batas sub-judul biasa, KF-T4).
 _sisip_sub_kft7("pembayaran-pelanggan", _S("kwitansi", "Kwitansi pelanggan"), sesudah="syarat-bayar")
 _sisip_sub_kft7("bank-kasus", _S("kwitansi-bank", "Kwitansi menunggu cocok bank"), sesudah="bank")
+# G3-E1 (RB-1) — "Catat dari mutasi": daftar akun per PT, bukti wajib, batas biaya tanpa tagihan (F8).
+_sisip_sub_kft7("bank-kasus", _S("catat-mutasi", "Catat dari mutasi bank"), sesudah="kwitansi-bank")
 # Kas & Bank 3 — jarak opname kas per jenis kas (`kas.opname_*_hari`) dan kontrol dua orang selisih opname kas
 # (`kontrol.selisih_kas.*`; sub-judul "Dua orang: pembukuan" sudah 14 kunci).
 _sisip_sub_kft7("bank-kasus", _S("opname-kas", "Opname kas (hitung uang fisik)"), sesudah="kwitansi-bank")
