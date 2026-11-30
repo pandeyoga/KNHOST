@@ -409,7 +409,7 @@ export function PengeluaranDetail({ doc, currentUser, entities = [], flash, onRe
           {/* G5-C R2 (N5) — pengaturan "Pengeluaran melebihi saldo kas kecil" = Boleh, dengan peringatan */}
           {doc.saldo_peringatan && (
             <p className="text-fs-12 text-kn-warning-text" data-testid="pe-saldo-peringatan">{doc.saldo_peringatan}</p>)}
-          {alasanTampil &&<p className="text-fs-12 text-kn-text" data-testid="pe-alasan"><b>Alasan:</b> {alasanTampil}</p>}
+          {alasanTampil && <p className="text-fs-12 text-kn-text" data-testid="pe-alasan"><b>Alasan:</b> {alasanTampil}</p>}
           <BudgetCheckNotice check={doc.budget_check} testId="pe-budget-check" />
           <div className="grid gap-2 sm:grid-cols-2">
             <Meta k="Tanggal" v={formatDate(doc.tanggal) || "—"} />
