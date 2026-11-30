@@ -29,7 +29,7 @@ import { sourceLabel } from "../finance/glSourceLabels";
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason } from "../../components/CashAccountField";   // PK-20
 import { CATEGORIES, categoryLabel, kategoriSahUntukArah, kategoriUntukArah } from "./cashCategories";
 import CashOutPendingSection from "../finance/cashout/CashOutPendingSection";   // Kas & Bank 2 — pengajuan menunggu
-import { bacaBatas, butuhPersetujuan } from "../finance/cashout/cashOutShared";
+import { bacaBatas, butuhPersetujuan, catatanBatasBiaya } from "../finance/cashout/cashOutShared";
 import { jenisKasRekening, judulJenisKas } from "../finance/jenisKas";   // Kas & Bank 3 — label jenis kas (+ kas kasir)
 
 /**
@@ -140,6 +140,7 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
   const voidIntent = useIntentKey("kasv");
   // Kas & Bank 2 — batas kontrol kas keluar manual PT aktif (dimuat saat form dibuka) + muat ulang bagian menunggu.
   const [batasKas, setBatasKas] = useState(null);
+  const [batasBiaya, setBatasBiaya] = useState(null);   // G5-B (F8) — batas biaya kas manual PT (jawaban /batas)
   const [pengajuanKey, setPengajuanKey] = useState(0);
   const [sorotPengajuan, setSorotPengajuan] = useState("");
 
@@ -168,11 +169,12 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
     if (!showForm || !scoped || !canCreate) return undefined;
     let hidup = true;
     axios.get(`${API}/cash-out-requests/batas`, { params: { entity_id: selectedEntity } })
-      .then((r) => { if (hidup) setBatasKas(bacaBatas(r?.data)); })
-      .catch(() => { if (hidup) setBatasKas(null); });
+      .then((r) => { if (hidup) { setBatasKas(bacaBatas(r?.data)); setBatasBiaya(r?.data || null); } })
+      .catch(() => { if (hidup) { setBatasKas(null); setBatasBiaya(null); } });
     return () => { hidup = false; };
   }, [showForm, scoped, selectedEntity, canCreate]);
   const pengajuan = butuhPersetujuan(batasKas, form);
+  const catatanBiaya = catatanBatasBiaya(batasBiaya, form);   // G5-B (F8)
 
   // Pusat Persetujuan / pratinjau "Buka layar penuh" → bagian "Menunggu persetujuan" (baris pengajuan disorot).
   useViewPreset("cash-management", (p) => {
@@ -503,6 +505,10 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
             {pengajuan.butuh && (
               // Kas & Bank 2 (C6) — kas keluar di atas batas PT menjadi pengajuan (aturan sama dengan server).
               <p className="notice-bar warning text-fs-12" data-testid="cash-approval-note">{pengajuan.catatan}</p>
+            )}
+            {catatanBiaya && (
+              // G5-B (F8) — biaya di atas batas PT dicatat sebagai tagihan biaya (server menolak kas manual berakun beban).
+              <p className="notice-bar warning text-fs-12" data-testid="cash-expense-limit-note">{catatanBiaya}</p>
             )}
             <Field label="Deskripsi">
               <input data-testid="cash-description-input" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="field" placeholder="Keterangan transaksi..." />

@@ -841,6 +841,10 @@ async def _prep_cash_manual(api: SelfApi, args: Dict[str, Any]) -> Dict[str, Any
         raise _err(400, _cl.PESAN_KATEGORI_TRANSFER_DITUTUP)
     if _cl.kategori_kas_manual_ditutup(category):   # Kas & Bank 2 (C5) — Pembelian/Gaji ditutup di kas manual
         raise _err(400, _cl.PESAN_KATEGORI_PEMBELIAN_GAJI_DITUTUP)
+    try:   # G5-B (F8) — biaya di atas batas PT → tagihan biaya (aturan yang sama dengan rute kas manual)
+        await _cl.batas_biaya_kas_manual(api.entity_header, direction, category, amount)
+    except _cl.CashRejected as exc:
+        raise _err(409, str(exc.detail)) from exc
     tgl = _date(a.get("txn_date"), "Tanggal transaksi") or _today_wib()
     accs = await api.call("GET", "/api/bank-accounts")
     acc = next((x for x in accs or [] if isinstance(x, dict) and str(x.get("id")) == acc_id), None)

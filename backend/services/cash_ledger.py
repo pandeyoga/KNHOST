@@ -113,6 +113,50 @@ async def periksa_kategori_arah(category: Any, direction: str, entity_id: str) -
     return ""
 
 
+#: G5-B (F8; keputusan pemilik F8 "sesudah tagihan biaya ada, kas manual kategori Operasional/Lain dibatasi nominal kecil",
+#: O5-2 "sama dengan kas manual") — SATU angka batas biaya tanpa tagihan per PT untuk kas keluar manual dan catat dari
+#: mutasi (kunci G3-E1 `kas.batas_biaya_tanpa_tagihan`, D1 satu angka satu pemilik). Untuk kas manual berlaku hanya di PT
+#: yang memakai tagihan biaya (`tagihan_biaya.aktif`): tujuan pengalihannya harus ada (rancangan vendor biaya §5.8).
+K_BATAS_BIAYA = "kas.batas_biaya_tanpa_tagihan"
+PESAN_BATAS_BIAYA = ("Biaya di atas {batas} dicatat sebagai tagihan biaya (Keuangan › Hutang › Tagihan), lalu dibayar "
+                     "dari sana. Kas keluar manual hanya untuk biaya kecil.")
+
+
+async def batas_biaya_berlaku(entity_id: str) -> float:
+    """Batas biaya kas manual PT `entity_id` yang BERLAKU (rupiah): 0 bila PT belum memakai tagihan biaya atau batasnya 0
+    (= tanpa batas, perilaku sebelum F8)."""
+    from services import expense_bill_service as ebs
+    from services.config_resolver import value_of
+    if not entity_id or entity_id == "all" or not await ebs.aktif(entity_id):
+        return 0.0
+    try:
+        return round(float(await value_of(K_BATAS_BIAYA, {"entity_id": entity_id}) or 0), 2)
+    except (TypeError, ValueError):
+        import config_registry as registry
+        return round(float(registry.require(K_BATAS_BIAYA)["default"] or 0), 2)
+
+
+async def batas_biaya_kas_manual(entity_id: str, direction: str, category: Any, amount: Any) -> None:
+    """F8 — PERIKSA kas keluar MANUAL (tanpa tulisan): lawan akunnya berjenis BEBAN (`gl_service.cash_contra_account`,
+    satu sumber dengan jurnalnya) dan nominal > batas PT yang berlaku → `CashRejected` 409 berkalimat (arahkan ke tagihan
+    biaya). Kas masuk, kategori bukan beban (Prive, setoran modal, uang muka), PT tanpa tagihan biaya, dan batas 0 tidak
+    terpengaruh. Dipanggil rute kas manual (sebelum aturan pengajuan dua orang), Setujui pengajuan kas keluar manual,
+    dan kartu Asisten kas manual; kas buatan sistem (`create_cash`) tidak dijaga."""
+    from services import gl_service as gl
+    if direction != "out":
+        return
+    batas = await batas_biaya_berlaku(entity_id)
+    if batas <= 0 or round(float(amount or 0), 2) <= batas + EPS:
+        return
+    akun = gl.cash_contra_account({"ref_type": "manual", "direction": "out", "category": str(category or "")})
+    if not akun:
+        return
+    info = (await gl.effective_accounts([akun], entity_id or None)).get(akun) or {}
+    if str(info.get("type") or "") != "expense":
+        return
+    raise CashRejected(PESAN_BATAS_BIAYA.format(batas=rupiah(batas)), 409)
+
+
 #: Field dokumen kas yang hanya ditentukan pembuat ini — `extra` tidak boleh menimpanya.
 _PROTECTED = frozenset({"id", "amount", "direction", "entity_id", "account_id", "account_code", "cash_type",
                         "ref_type", "ref_id", "seq", "status", "gl_status", "gl_error", "gl_posted",

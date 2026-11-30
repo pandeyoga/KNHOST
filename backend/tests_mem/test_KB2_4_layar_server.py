@@ -87,13 +87,16 @@ async def test_KB2_4_U3_batas_pt_efektif(klien, db, akun, sesi, peran_tanpa_acua
     h = pt["o"]["aju2"]["h"]
     r = await klien.get(URL_BATAS, headers=h, params={"entity_id": pt["id"]})
     assert r.status_code == 200, r.text
-    assert r.json() == {"entity_id": pt["id"], "min_orang": "1", "batas_nominal": 1_000_000, "semua": False}
+    # G5-B T9 (F8) — + batas biaya kas manual yang berlaku (0 = tanpa batas / PT belum memakai tagihan biaya).
+    assert r.json() == {"entity_id": pt["id"], "min_orang": "1", "batas_nominal": 1_000_000, "semua": False,
+                        "batas_biaya": 0.0}
     await _atur("kontrol.kas_keluar_manual.batas_nominal", 5_000_000, pt["id"])
     r = await klien.get(URL_BATAS, headers=h, params={"entity_id": pt["id"]})
     assert (r.json()["batas_nominal"], r.json()["semua"]) == (5_000_000, False)
     await _atur("kontrol.kas_keluar_manual.min_orang", "2", pt["id"])
     r = await klien.get(URL_BATAS, headers=h)            # tanpa entity_id = PT aktif di kepala aplikasi
-    assert r.json() == {"entity_id": pt["id"], "min_orang": "2", "batas_nominal": 5_000_000, "semua": True}
+    assert r.json() == {"entity_id": pt["id"], "min_orang": "2", "batas_nominal": 5_000_000, "semua": True,
+                        "batas_biaya": 0.0}
     # PT lain tidak ikut berubah
     r = await klien.get(URL_BATAS, headers=lain["o"]["aju2"]["h"], params={"entity_id": lain["id"]})
     assert r.json()["batas_nominal"] == 1_000_000 and r.json()["min_orang"] == "1"

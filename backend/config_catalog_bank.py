@@ -233,10 +233,12 @@ E("kas.batas_biaya_tanpa_tagihan", group="bank-kasus", section="catat-mutasi", t
   max=100000000000, step=100000, unit="Rp", scopes=G,
   label="Biaya di atas ini wajib lewat tagihan biaya",
   help=("Biaya yang dicatat dari mutasi bank dengan nominal di atas nilai ini ditolak: biaya sebesar itu dicatat sebagai "
-        "tagihan biaya dengan pemasok tercatat. 0 = tanpa batas: semua biaya boleh dicatat langsung dari mutasi."),
-  impact=("Menurunkan nilai ini membuat biaya besar tidak bisa dicatat langsung dari rekonsiliasi. Tagihan biaya belum "
-          "tersedia, jadi biaya di atas batas tertahan sampai batasnya dinaikkan."),
+        "tagihan biaya dengan pemasok tercatat. Berlaku juga untuk kas keluar manual berakun beban di PT yang memakai "
+        "tagihan biaya. 0 = tanpa batas: semua biaya boleh dicatat langsung dari mutasi dan kas manual."),
+  impact=("Menurunkan nilai ini membuat biaya besar tidak bisa dicatat langsung dari rekonsiliasi maupun kas manual; "
+          "biaya itu dicatat sebagai tagihan biaya lalu dibayar dari sana."),
   example="Rp 5.000.000 · mutasi sewa gudang Rp 12.000.000 → ditolak, dicatat sebagai tagihan biaya",
-  consumers=(f"{_CDM}:batas_f8",), risk="high", requires_reason=True, permission=("accounting", "manage"),
+  consumers=(f"{_CDM}:batas_f8", "services/cash_ledger.py:batas_biaya_berlaku"), risk="high", requires_reason=True,
+  permission=("accounting", "manage"),
   bertanggal=False,
   related=("bank.catat_mutasi_akun_keluar",))
