@@ -44,6 +44,13 @@ CONTROL_LEDGERS: Dict[str, Dict[str, str]] = {
     # (UMP) dan lebih bayar tagihan biaya, turun lewat potongan tagihan/kontrabon, pengembalian, dan jaminan hangus.
     "uang_muka_vendor_biaya": {"label": "uang muka & jaminan vendor biaya",
                                "dokumen": "Uang Muka Pemasok (UMP) atau Tagihan Biaya"},
+    # G6-D T5 (kartu pihak Bagian 4, E8; rancangan §6, §13 butir 16) — buku pembantu per pelanggan yang dicek harian:
+    # titipan/uang muka pelanggan, saldo kredit pelanggan, piutang denda. Koreksi lewat dokumennya.
+    "titipan_pelanggan": {"label": "titipan pelanggan",
+                          "dokumen": "Kwitansi, Keputusan Selisih Bayar, atau Kasus Keuangan"},
+    "saldo_kredit": {"label": "saldo kredit pelanggan",
+                     "dokumen": "Retur Penjualan, Nota Kredit, atau Penyesuaian Saldo Kredit"},
+    "piutang_denda": {"label": "piutang denda", "dokumen": "Nota Denda"},
 }
 
 
@@ -117,9 +124,11 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("penjualan.ppn_keluaran", "2-1200", "PPN keluaran", "penjualan ber-PPN",
        ("Piutang", "PPN keluaran"), ["Penjualan", "Faktur pajak"]),
     _e("penjualan.uang_muka_pelanggan", "2-1400", "Uang muka pelanggan", "DP / kelebihan bayar pelanggan",
-       ("Kas", "Uang muka pelanggan"), ["Kwitansi AR"], party=("pelanggan",), party_wajib=True),
+       ("Kas", "Uang muka pelanggan"), ["Kwitansi AR"], control="titipan_pelanggan",
+       party=("pelanggan",), party_wajib=True),
     _e("penjualan.piutang_denda", "1-1270", "Piutang denda pelanggan", "denda keterlambatan dibebankan",
-       ("Piutang denda", "Pendapatan denda"), ["Denda"], party=("pelanggan",), party_wajib=True),
+       ("Piutang denda", "Pendapatan denda"), ["Denda"], control="piutang_denda", party=("pelanggan",),
+       party_wajib=True),
     _e("penjualan.pendapatan_denda", "4-9300", "Pendapatan denda", "denda keterlambatan dibebankan",
        ("Piutang denda", "Pendapatan denda"), ["Denda"]),
     _e("penjualan.selisih_bayar", "6-9100", "Beban selisih pembayaran", "kurang bayar kecil dihapus",
@@ -184,7 +193,8 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("pembelian.beban_operasional", "6-4000", "Beban operasional", "pengeluaran operasional umum",
        ("Beban operasional", "Kas"), ["Kas & Bank"]),
     _e("retur.store_credit", "2-1450", "Saldo kredit pelanggan", "retur diselesaikan sebagai saldo kredit pelanggan",
-       ("Retur penjualan", "Saldo kredit"), ["Retur penjualan"], party=("pelanggan",), party_wajib=True),
+       ("Retur penjualan", "Saldo kredit"), ["Retur penjualan"], control="saldo_kredit", party=("pelanggan",),
+       party_wajib=True),
     _e("retur.ongkir_perusahaan", "6-4500", "Beban ongkir retur (ditanggung perusahaan)",
        "ongkir retur/QC/kirim pengganti ditanggung perusahaan", ("Beban ongkir", "Kas/Bank/Hutang ekspedisi"),
        ["Biaya logistik retur"], remap=False),
