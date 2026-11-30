@@ -165,18 +165,25 @@ E("bank.kwitansi_otomatis_mutasi", group="bank-kasus", section="kwitansi-bank", 
 # `services/bank_service.py:hari_opname` (peta jenis kas → kunci `KUNCI_OPNAME_HARI`); dipakai pengingat "Opname kas
 # jatuh tempo" di Meja Keuangan. Rekening tanpa transaksi kas tidak diingatkan.
 _OPNAME_TERKAIT = ("kas.opname_kasir_hari", "kas.opname_kas_kecil_hari", "kas.opname_kas_besar_hari")
-for _kunci, _awal, _jenis, _contoh in (
+# G3-B (4e, M13 c) — kas kasir & kas kecil berlokasi (`bank_accounts.location_id`): jaraknya bisa dibedakan per lokasi di
+# dalam PT (global → PT → lokasi). Kas besar tidak berlokasi.
+_PER_LOKASI = " Bisa dibedakan per lokasi rekening di dalam satu PT."
+for _kunci, _awal, _jenis, _contoh, _lingkup in (
         ("kas.opname_kasir_hari", 1, "kas kasir",
-         "1 hari · kas kasir Toko terakhir dihitung kemarin pagi → hari ini muncul di Meja Keuangan"),
+         "1 hari · kas kasir Toko terakhir dihitung kemarin pagi → hari ini muncul di Meja Keuangan",
+         ("global", "entity", "location")),
         ("kas.opname_kas_kecil_hari", 7, "kas kecil",
-         "7 hari · kas kecil Soreang terakhir dihitung Senin lalu → Senin ini muncul di Meja Keuangan"),
+         "7 hari · kas kecil Soreang terakhir dihitung Senin lalu → Senin ini muncul di Meja Keuangan",
+         ("global", "entity", "location")),
         ("kas.opname_kas_besar_hari", 7, "kas besar tunai",
-         "7 hari · brankas kas besar terakhir dihitung 8 hari lalu → muncul di Meja Keuangan")):
+         "7 hari · brankas kas besar terakhir dihitung 8 hari lalu → muncul di Meja Keuangan", G)):
     E(_kunci, group="bank-kasus", section="opname-kas", type="duration", default=_awal, min=1, max=90, step=1,
-      unit="hari", scopes=G,
+      unit="hari", scopes=_lingkup,
       label=f"Jarak opname {_jenis} (hari)",
       help=(f"Rekening {_jenis} yang terakhir dihitung uang fisiknya lebih lama dari sekian hari muncul sebagai "
-            f"“Opname kas jatuh tempo” di Meja Keuangan. Rekening yang belum punya transaksi kas tidak diingatkan."),
+            f"“Opname kas jatuh tempo” di Meja Keuangan. Rekening yang belum punya transaksi kas tidak diingatkan."
+            + (_PER_LOKASI if "location" in _lingkup else "")),
+      permission=("settings", "manage"), bertanggal=False,
       impact=f"Makin kecil angkanya, makin sering uang fisik {_jenis} dihitung dan dicocokkan dengan buku kas.",
       example=_contoh, consumers=("services/bank_service.py:hari_opname",), risk="medium",
       related=tuple(k for k in _OPNAME_TERKAIT if k != _kunci))

@@ -510,11 +510,13 @@ async def test_KB3_1_U11_pengaturan_opname_dan_kontrol_selisih(db, lama):
     import config_registry as registry
     from services import bank_service as bs, config_resolver as resolver
     from config_catalog_kontrol import ADMIN_TETAP_DUA_ORANG_AWAL, AKSI_BY_ID
-    for key, awal in (("kas.opname_kasir_hari", 1), ("kas.opname_kas_kecil_hari", 7),
-                      ("kas.opname_kas_besar_hari", 7)):
+    # G3-B (4e, M13 c) — kas kasir & kas kecil berlokasi: jaraknya kini juga bisa dibedakan per lokasi di dalam PT.
+    for key, awal, lingkup in (("kas.opname_kasir_hari", 1, ["global", "entity", "location"]),
+                               ("kas.opname_kas_kecil_hari", 7, ["global", "entity", "location"]),
+                               ("kas.opname_kas_besar_hari", 7, ["global", "entity"])):
         e = registry.require(key)
         assert (e["default"], e["type"], e["unit"], e["scopes"], e["group"], e["section"]) == (
-            awal, "duration", "hari", ["global", "entity"], "bank-kasus", "opname-kas"), key
+            awal, "duration", "hari", lingkup, "bank-kasus", "opname-kas"), key
         assert "services/bank_service.py:hari_opname" in e["consumers"]
     assert bs.KUNCI_OPNAME_HARI == {"kas_kasir": "kas.opname_kasir_hari", "kas_kecil": "kas.opname_kas_kecil_hari",
                                     "kas_besar": "kas.opname_kas_besar_hari"}

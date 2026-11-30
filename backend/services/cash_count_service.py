@@ -858,7 +858,7 @@ async def jatuh_tempo(entity_ids: List[str]) -> List[Dict[str, Any]]:
         if not any((_waktu(t.get("created_at")) or aktif) >= aktif for t in txns if t.get("created_at")):
             continue   # rekening tanpa kas sesudah fitur aktif tidak diingatkan
         ct = bs.account_cash_type(acc)
-        jarak = await bs.hari_opname(acc.get("entity_id") or "", ct)
+        jarak = await bs.hari_opname(acc.get("entity_id") or "", ct, acc.get("location_id") or "")   # G3-B lokasi
         terakhir = await db[COLL].find_one({"account_id": acc["id"], "status": {"$in": list(TERHITUNG)}},
                                            {"_id": 0, "id": 1, "number": 1, "dihitung_pada": 1},
                                            sort=[("dihitung_pada", -1)])

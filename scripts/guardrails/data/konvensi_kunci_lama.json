@@ -719,18 +719,6 @@
   "kas.lpj_tenggat_hari": [
    "bertanggal"
   ],
-  "kas.opname_kas_besar_hari": [
-   "permission",
-   "bertanggal"
-  ],
-  "kas.opname_kas_kecil_hari": [
-   "permission",
-   "bertanggal"
-  ],
-  "kas.opname_kasir_hari": [
-   "permission",
-   "bertanggal"
-  ],
   "kas.pd_terbuka_maks": [
    "bertanggal"
   ],
