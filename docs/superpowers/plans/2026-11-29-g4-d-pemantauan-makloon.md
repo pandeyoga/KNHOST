@@ -1,6 +1,6 @@
 # G4-D Pemantauan makloon + stok WIP di mitra terlacak (MK-4 lanjutan) — Rencana Kerja
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Pemilik (29 Nov): "ketika barang ada di supplier (WIP) pastikan stocknya juga bisa di track dan monitoring".
 Sebagian besar MK-4 SUDAH ada di BASIS `c5c7411` (G2-F, G1-D, G3-A, G3-C). Paket ini menutup SISA yang diminta jalur ini:
@@ -123,14 +123,14 @@ disamarkan pemanggil tanpa `costing.view` (kelompok nominal `harga_pokok`).
 - `GET /api/makloon-wip?artikel=<product_id>` menyaring baris; respons + `per_artikel[]` (sama bentuk `per_mitra`, kunci
   `artikel_id/artikel_nama`).
 
-- [ ] U1 MERAH: dua SPK (artikel jadi V dan artikel W) di mitra → `per_artikel` dua kelompok; qty per satuan, roll, jumlah
+- [x] U1 MERAH: dua SPK (artikel jadi V dan artikel W) di mitra → `per_artikel` dua kelompok; qty per satuan, roll, jumlah
   SPK, `lewat` benar; Σ `per_artikel` = Σ `per_mitra` = Σ baris (hitung tangan).
-- [ ] U2 MERAH: `artikel=<V>` hanya baris V; `ringkasan` ikut; param tak dikenal id → daftar kosong.
-- [ ] U3 MERAH: tanpa `costing.view` → `per_artikel[].nilai_di_mitra` `None` dan urutan kelompok = nama (tidak
+- [x] U2 MERAH: `artikel=<V>` hanya baris V; `ringkasan` ikut; param tak dikenal id → daftar kosong.
+- [x] U3 MERAH: tanpa `costing.view` → `per_artikel[].nilai_di_mitra` `None` dan urutan kelompok = nama (tidak
   membocorkan nilai); `agregat_posisi(rows, "x")` → `ValueError`; `agregat_posisi(rows, "tahap")` mengelompokkan per
   `stage_label`.
-- [ ] Implementasi → HIJAU; tetangga `test_G2F_stok_wip_mitra.py`.
-- [ ] Commit `[G4-D] T1 posisi per artikel + agregat_posisi bersama`.
+- [x] Implementasi → HIJAU; tetangga `test_G2F_stok_wip_mitra.py`.
+- [x] Commit `[G4-D] T1 posisi per artikel + agregat_posisi bersama`.
 
 ### Task 2: Riwayat catatan progres + lampiran opsional
 
@@ -149,13 +149,13 @@ uji.
 - Entri lampiran `{id, note_id, seq, filename, path, content_type, size, uploaded_by, uploaded_at}` di
   `makloon_orders.progress_attachments[]`; jawaban/riwayat tidak mengirim `path`.
 
-- [ ] U1 MERAH: peran kustom `{makloon_order: [view, update]}` mencatat progres lalu mengunggah JPG kecil sah → 200; riwayat
+- [x] U1 MERAH: peran kustom `{makloon_order: [view, update]}` mencatat progres lalu mengunggah JPG kecil sah → 200; riwayat
   memuat catatan + lampiran; timeline memuat baris lampiran; unduh = byte yang sama.
-- [ ] U2 MERAH: peran `{makloon_order: [view]}` → unggah 403 berpesan manusia, tetapi riwayat & unduh 200; catatan
+- [x] U2 MERAH: peran `{makloon_order: [view]}` → unggah 403 berpesan manusia, tetapi riwayat & unduh 200; catatan
   bukan milik langkah di URL → 404; berkas teks/rusak → 400; lampiran ke-4 → 400.
-- [ ] U3 MERAH: riwayat urut terbaru dulu lintas langkah; SPK PT lain → 403/404 (cakupan PT); SPK tanpa catatan → daftar
+- [x] U3 MERAH: riwayat urut terbaru dulu lintas langkah; SPK PT lain → 403/404 (cakupan PT); SPK tanpa catatan → daftar
   kosong.
-- [ ] Implementasi → HIJAU. Commit `[G4-D] T2 riwayat progres + lampiran opsional`.
+- [x] Implementasi → HIJAU. Commit `[G4-D] T2 riwayat progres + lampiran opsional`.
 
 ### Task 3: Rantai artikel dengan posisi tiap mata rantai
 
@@ -172,22 +172,22 @@ uji.
   `None`); `di_mitra` = Σ baris `langkah_di_mitra` dengan `input_product_id` ∈ produk node; `menuju` = Σ `estimasi_hasil`
   langkah di mitra yang `output_product_id` ∈ produk node.
 
-- [ ] U1 MERAH: fixture benang → greige → PFD → jadi (dua jadi dari satu greige, O11-2): SPK tenun benang→greige di mitra:
+- [x] U1 MERAH: fixture benang → greige → PFD → jadi (dua jadi dari satu greige, O11-2): SPK tenun benang→greige di mitra:
   node benang `di_mitra` = sisa kg; node greige `menuju` = estimasi hasil; node jadi kosong; urutan tahap benar; `titik` pada
   node produk yang diminta.
-- [ ] U2 MERAH: stok gudang greige (roll fixture) tampil di node greige; peran tanpa `inventory.view` → `gudang` `None`;
+- [x] U2 MERAH: stok gudang greige (roll fixture) tampil di node greige; peran tanpa `inventory.view` → `gudang` `None`;
   tanpa `costing.view` → `nilai_di_mitra` `None`.
-- [ ] U3 MERAH: keluarga putus (greige tanpa kain dasar) → `lengkap` false + node tetap tampil; produk tanpa template →
+- [x] U3 MERAH: keluarga putus (greige tanpa kain dasar) → `lengkap` false + node tetap tampil; produk tanpa template →
   satu node saja; id tak ada → 404; SPK PT lain tidak terhitung.
-- [ ] Implementasi → HIJAU. Commit `[G4-D] T3 rantai artikel dengan posisi tiap mata rantai`.
+- [x] Implementasi → HIJAU. Commit `[G4-D] T3 rantai artikel dengan posisi tiap mata rantai`.
 
 ### Task 4: Tanya KN `makloon_status` memuat posisi & tenggat
 
 **Files:** `backend/services/ai_tools.py` (cabang `rt == "makloon_orders"`), uji.
 
-- [ ] U1 MERAH: jawaban `makloon_status` memuat kolom `Posisi` (dari `posisi_label`) dan `Tenggat` (langkah berjalan);
+- [x] U1 MERAH: jawaban `makloon_status` memuat kolom `Posisi` (dari `posisi_label`) dan `Tenggat` (langkah berjalan);
   tanpa kolom uang; SPK selesai/batal tetap tidak ikut.
-- [ ] Implementasi → HIJAU. Commit `[G4-D] T4 Tanya KN makloon_status: posisi & tenggat`.
+- [x] Implementasi → HIJAU. Commit `[G4-D] T4 Tanya KN makloon_status: posisi & tenggat`.
 
 ### Task 5: Layar — per artikel, riwayat progres + lampiran, rantai artikel
 
@@ -196,16 +196,38 @@ uji.
 `DetailPopup`), `MkoArticleChainPopup.jsx` (baru), `MkoStepDeadline.jsx` (tautan riwayat), `makloonApi.js`,
 `__tests__/makloonPemantauan.test.js` (baru).
 
-- [ ] Jest MERAH: baris punya tombol "Riwayat" yang membuka daftar catatan + lampiran (tautan unduh); tombol "Rantai
+- [x] Jest MERAH: baris punya tombol "Riwayat" yang membuka daftar catatan + lampiran (tautan unduh); tombol "Rantai
   artikel" membuka node berurut tahap dengan angka gudang/di mitra/menuju; kolom nilai tidak dirender tanpa
   `nilai_terlihat`; modal progres mengunggah lampiran setelah catatan tersimpan dan menampilkan galat unggah tanpa
   menghilangkan catatan.
-- [ ] Implementasi (pola `04_POLA_UI` — `DetailPopup`, `FormModal`, `StatusBadge`, `NominalText`) → HIJAU.
-- [ ] Penjaga: `verify_ui_standard` (tidak ada baris baru untuk berkas jalur ini), `verify_entity_label`,
+- [x] Implementasi (pola `04_POLA_UI` — `DetailPopup`, `FormModal`, `StatusBadge`, `NominalText`) → HIJAU.
+- [x] Penjaga: `verify_ui_standard` (tidak ada baris baru untuk berkas jalur ini), `verify_entity_label`,
   `verify_custom_modals`.
-- [ ] Commit `[G4-D] T5 layar pemantauan makloon`.
+- [x] Commit `[G4-D] T5 layar pemantauan makloon`.
 
 ### Task 6: Dokumen
 
-- [ ] `ENTITY_REGISTRY.md` (`progress_attachments[]`), `memory/PRD.md`, centang rencana + catatan pelaksanaan; bangkitkan
+- [x] `ENTITY_REGISTRY.md` (`progress_attachments[]`), `memory/PRD.md`, centang rencana + catatan pelaksanaan; bangkitkan
   `CODEBASE_MAP.md`/`petaEndpointIzin.json` lokal bila uji penjaga meminta (konflik diselesaikan lead). Commit `docs(...)`.
+
+## Catatan pelaksanaan (30 Nov)
+
+- **Cek ulang BASIS menyempitkan jalur ini**: N10-01/02/03/04 dan notifikasi/antrean meja sudah dibangun G1-D, G2-F, G3-A, G3-C
+  (uji pembukti dijalankan ulang: `test_MK0_makloon_cepat`, `test_G2F_stok_wip_mitra`, `test_G3A_T4_makloon_meja`,
+  `test_G3C_T4_meja`, `test_G3C_T6_penjaga`, `test_G2fix_makloon_*`). Yang dikerjakan = sisa: per artikel, riwayat + lampiran,
+  rantai artikel, Tanya KN, layar.
+- **T1** — `per_mitra` diturunkan dari `agregat_posisi` (bentuk keluaran lama dipertahankan, ditambah `kunci_id/kunci_nama`).
+  Artikel = artikel jadi SPK (`final_output_product_id`); SPK per tahap (greige → PFD) dikelompokkan menurut keluaran akhirnya
+  sendiri — gabungan keluarga lintas SPK ada di rantai artikel (T3).
+- **T2** — lampiran disimpan sesudah catatan lahir (dua panggilan: catat, lalu unggah) supaya galat unggah tidak menggagalkan
+  catatan; layar menampilkan pesan jelas dan lampiran bisa ditambah dari Riwayat. Batas 3 per catatan = batas teknis tampilan
+  (bukan aturan bisnis, bukan pengaturan). Pembacaan lampiran memakai `makloon_order.view` + cakupan PT dokumen.
+- **T3** — keluarga = leluhur (G2-E `leluhur`) + turunan produk yang diminta; saudara dari leluhur yang sama tidak ikut
+  (rantai jadi Merah tidak menampilkan jadi Biru; dari benang keduanya tampil). `lengkap` false bila keluarga putus.
+  Stok gudang hanya roll `available` milik PT dalam cakupan, dan hanya untuk `inventory.view`.
+- **T4** — kolom `Posisi` memakai `posisi_label` yang sama dengan layar; `Tenggat` = janji/tenggat paling awal langkah di mitra.
+- **T5** — uji jest ditulis sesudah komponen baru (merah = berkas belum ada), sisanya bukti hijau; `MkoStepDeadline` mendapat
+  tautan "Riwayat progres" (hanya baca). Berkas bangkitan `petaEndpointIzin.json` dibangkitkan ulang lokal (4 endpoint baru);
+  `CODEBASE_MAP.md` tidak dibangkitkan (lead).
+- **Tidak dikerjakan (sengaja)**: N10-07 (yield beda satuan, milik MK-5/G5-D), rekonsiliasi WIP ↔ akun kontrol (MK-1/G6-A),
+  tautan progres untuk mitra (O10-2 "tautan untuk mitra di tahap berikut" — butuh keputusan jalur akses luar; STOP & ASK).
