@@ -6,7 +6,8 @@
  *  · Kepala: "Eksposur" · "Plafon" (`GET /customers/{id}/exposure`, angka mesin = kotak Eksposur CR-T5) · "Lewat jatuh
  *    tempo" · "Titipan & saldo kredit" (`GET /customers/{id}/balance`, saldo tersimpan CR-T2). PT = PT aktif; mode
  *    Semua PT = PT pemilik data pelanggan, ditulis labelnya (N3, tanpa menjumlah lintas PT).
- *  · Pembayaran: `GET /ar-receipts?customer_id` (berhalaman, jumlah total), `GET /ar-receipts/deposit`,
+ *  · Pembayaran: `GET /ar-receipts?customer_id` (berhalaman, jumlah total), `GET /ar-receipts/deposit?entity_id`
+ *    (G5-A T1 — titipan per PT; Semua PT = baris per PT),
  *    `GET /store-credit/ledger?customer_id` (`ar_receipt.view`).
  *  · Kasus: `GET /customers/{id}/card/cases` (`finance_case.view`; G4-A — berhalaman, Semua | Terbuka).
  * Lebar tabel (kartu ±864 px; halaman CRM 1280 px kolom kanan ±686 px): kwitansi 5 kolom ±590 px; kasus 4 kolom ±500 px.
@@ -74,8 +75,9 @@ export function CustomerPaymentsSection({ customerId, selectedEntity }) {
   const params = selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {};
   const rc = useLoad(async () => (await axios.get(`${API}/ar-receipts`, {
     params: { customer_id: customerId, page, page_size: PAGE, ...params } })).data, [customerId, page, selectedEntity]);
-  const dep = useLoad(async () => (await axios.get(`${API}/ar-receipts/deposit`, { params: { customer_id: customerId } })).data,
-    [customerId]);
+  // G5-A T1 (keputusan pemilik M1) — titipan PER PT: PT aktif; Semua PT = baris per PT (tidak dijumlah, N3).
+  const dep = useLoad(async () => (await axios.get(`${API}/ar-receipts/deposit`, {
+    params: { customer_id: customerId, ...params } })).data, [customerId, selectedEntity]);
   const sc = useLoad(async () => (await axios.get(`${API}/store-credit/ledger`, {
     params: { customer_id: customerId, ...params } })).data || [], [customerId, selectedEntity]);
   const items = rc.data?.items || [];
@@ -118,7 +120,20 @@ export function CustomerPaymentsSection({ customerId, selectedEntity }) {
         <div className="rounded-md border border-kn-divider p-3" data-testid="customer-card-deposit-box">
           <p className="field-label">Titipan pelanggan</p>
           <SectionState loading={dep.loading} error={dep.error} onRetry={dep.reload} testId="customer-card-deposit-state">
-            <p className="whitespace-nowrap text-fs-16 font-bold tabular-nums">{formatCurrency(dep.data?.deposit_balance || 0)}</p>
+            {dep.data?.entity_id === "all" ? (
+              <ul className="divide-y divide-kn-divider text-fs-12" data-testid="customer-card-deposit-per-pt">
+                {(dep.data?.by_entity || []).filter((x) => Number(x.deposit_balance) !== 0).map((x) => (
+                  <li key={x.entity_id} className="flex justify-between gap-2 py-1">
+                    <span className="min-w-0 truncate">{x.label}</span>
+                    <span className="whitespace-nowrap tabular-nums">{formatCurrency(x.deposit_balance)}</span>
+                  </li>
+                ))}
+                {!(dep.data?.by_entity || []).some((x) => Number(x.deposit_balance) !== 0) && <li className="py-1 text-kn-text-2">Tidak ada titipan.</li>}
+              </ul>
+            ) : (
+              <p className="whitespace-nowrap text-fs-16 font-bold tabular-nums" data-testid="customer-card-deposit-amount">{formatCurrency(dep.data?.deposit_balance || 0)}</p>
+            )}
+            <p className="text-fs-12 text-kn-text-2">Titipan hanya bisa dipakai di PT tempat uangnya diterima.</p>
           </SectionState>
         </div>
         <div className="rounded-md border border-kn-divider p-3" data-testid="customer-card-store-credit">

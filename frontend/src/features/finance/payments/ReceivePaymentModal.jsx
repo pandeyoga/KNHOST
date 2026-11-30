@@ -171,7 +171,9 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
     try {
       const [ro, rd] = await Promise.all([
         axios.get(`${API}/ar-receipts/open-orders`, { params: { customer_id: customerId } }),
-        axios.get(`${API}/ar-receipts/deposit`, { params: { customer_id: customerId } }).catch(() => ({ data: {} })),
+        // G5-A T1 (keputusan pemilik M1) — hanya titipan milik PT kwitansi ini yang ditawarkan (server menolak PT lain).
+        axios.get(`${API}/ar-receipts/deposit`, { params: { customer_id: customerId, ...(allPt ? {} : { entity_id: selectedEntity }) } })
+          .catch(() => ({ data: {} })),
       ]);
       const list = Array.isArray(ro.data) ? ro.data : [];
       const pre = preselectOrderId && list.find((o) => o.order_id === preselectOrderId);
@@ -202,7 +204,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
     } catch (e) {
       setLoadError(apiErrorText(e, "Tagihan terbuka pelanggan belum bisa dimuat."));
     } finally { setLoading(false); }
-  }, [customerId, preselectOrderId, hintAmount]);
+  }, [customerId, preselectOrderId, hintAmount, allPt, selectedEntity]);
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {

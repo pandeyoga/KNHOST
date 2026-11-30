@@ -17,7 +17,8 @@ Rumus (per pesanan hidup pasangan itu; uang dalam sen bulat `02` D5, tanggal WIB
 * `overdue_amount`  = Σ sisa baris jadwal tagihan (`billing_schedule_service`) ber-jatuh tempo < hari ini, pesanan
                       berpiutang saja; `oldest_due_date` = jatuh tempo tertua baris yang masih bersisa; `overdue_as_of`
 * `giro_outstanding` = Σ kwitansi giro tidak-batal yang belum terverifikasi bank (PM-T3 `bank_verified`)
-* `deposit_balance` = cermin `customers.deposit_balance` pada PT pemilik data pelanggan (titipan belum per PT);
+* `deposit_balance` = titipan pelanggan di PT pasangan itu (G5-A T1, M1 — `customer_deposit_service.saldo_dari`:
+  buku titipan PT + titipan lama di PT pemilik data);
   `store_credit_balance` = buku saldo kredit pasangan itu; `penalty_outstanding` = Σ nota denda terbit − terbayar
 * `last_payment_at`, `last_payment_amount` = kwitansi tidak-batal terakhir pasangan itu
 
@@ -95,7 +96,8 @@ async def compute(customer_id: str, entity_id: str, today: Any = None) -> Dict[s
             oldest = r["due_date"] if oldest is None else min(oldest, r["due_date"])
             if r["due_date"] < hari:
                 overdue += to_cents(r["outstanding"])
-    deposit = round(float(customer.get("deposit_balance") or 0), 2) if customer.get("entity_id") == entity_id else 0.0
+    from services import customer_deposit_service as _cds
+    deposit = _cds.saldo_dari(customer, entity_id)   # G5-A T1 (M1) — titipan per PT
     store = round(float(await store_credit_service.balance(customer_id, entity_id) or 0), 2)
     pen = 0
     async for p in db.penalties.find({"customer_id": customer_id, "entity_id": entity_id,
@@ -177,11 +179,13 @@ async def _tulis(doc: Dict[str, Any], *, rebuilt: bool = False) -> Dict[str, Any
 
 
 async def _pasangan_pelanggan(customer_id: str) -> List[str]:
+    from services import customer_deposit_service as _cds
     ents = set(e for e in await db.sales_orders.distinct("entity_id", {"customer_id": customer_id}) if e)
     ents |= set(e for e in await db[COLL].distinct("entity_id", {"customer_id": customer_id}) if e)
-    c = await db.customers.find_one({"id": customer_id}, {"_id": 0, "entity_id": 1})
+    c = await db.customers.find_one({"id": customer_id}, _cds.PROYEKSI)
     if (c or {}).get("entity_id"):
         ents.add(c["entity_id"])
+    ents |= set(_cds.per_pt_dari(c))   # G5-A T1 — PT tempat titipan pelanggan berada
     return sorted(ents)
 
 
@@ -269,10 +273,12 @@ async def _semua_pasangan(entity_id: Optional[str] = None) -> List[Tuple[str, st
                                                                                  "entity_id": 1}):
         if b.get("customer_id") and b.get("entity_id"):
             pairs.add((b["customer_id"], b["entity_id"]))
-    async for c in db.customers.find({"entity_id": entity_id} if entity_id else {"entity_id": {"$nin": [None, ""]}},
-                                     {"_id": 0, "id": 1, "entity_id": 1, "deposit_balance": 1}):
-        if c.get("id") and c.get("entity_id") and float(c.get("deposit_balance") or 0):
-            pairs.add((c["id"], c["entity_id"]))
+    # G5-A T1 (M1) — pasangan bertitipan: tiap PT di buku titipan + PT pemilik data untuk titipan lama.
+    from services import customer_deposit_service as _cds
+    async for c in db.customers.find(_cds.saringan_bertitipan(entity_id), _cds.PROYEKSI):
+        for eid in _cds.per_pt_dari(c):
+            if c.get("id") and eid and (not entity_id or eid == entity_id):
+                pairs.add((c["id"], eid))
     return sorted(pairs)
 
 

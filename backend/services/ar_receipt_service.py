@@ -356,31 +356,28 @@ async def repost_receipt(receipt_id: str) -> Dict[str, Any]:
     return safe_doc(await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0}))
 
 
-# ─── Deposit (P2-5) ──────────────────────────────────────────────────────────
-async def get_deposit_balance(customer_id: str) -> float:
+# ─── Deposit (P2-5) — G5-A T1 (M1): titipan pelanggan PER PT (`customer_deposit_service`) ────────────────────────────
+async def get_deposit_balance(customer_id: str, entity_id: Optional[str] = None) -> float:
+    """Titipan pelanggan di PT `entity_id` (G5-A T1, M1). Tanpa PT = jumlah semua PT (`deposit_balance`, keterangan saja —
+    pemakaian titipan selalu menyebut PT dokumennya)."""
+    from services import customer_deposit_service as _cds
+    if entity_id:
+        return await _cds.saldo(customer_id, entity_id)
     c = await db.customers.find_one({"id": customer_id}, {"_id": 0, "deposit_balance": 1})
     return round(float((c or {}).get("deposit_balance", 0) or 0), 2)
 
 
-async def _adjust_deposit(customer_id: str, delta: float) -> None:
-    if abs(delta) < EPS:
-        return
-    pred: Dict[str, Any] = {"id": customer_id}
-    if delta < 0:
-        # KN-B08 — pemakaian deposit berprasyarat saldo cukup (CAS): dua pemakaian
-        # bersamaan tidak bisa membuat deposit negatif.
-        pred["deposit_balance"] = {"$gte": round(-delta, 2) - EPS}
-    res = await db.customers.update_one(
-        pred, {"$inc": {"deposit_balance": round(delta, 2)}, "$set": {"updated_at": now_iso()}})
-    if res.matched_count == 0 and delta < 0:
-        raise HTTPException(status_code=409, detail="Deposit pelanggan tidak cukup (baru saja terpakai proses lain).")
-    from services import customer_balance_service as _cbs   # CR-T2 — cermin titipan di saldo tersimpan (turunan)
-    await _cbs.refresh_safe(customer_id)
+async def _adjust_deposit(customer_id: str, delta: float, entity_id: str) -> None:
+    """KN-B08 + G5-A T1 — titipan pelanggan di PT `entity_id` (PT dokumen pemicu) berubah `delta`; pengurangan
+    berprasyarat titipan PT itu cukup (tulis bersyarat `customer_deposit_service.ubah`): dua pemakaian bersamaan tidak
+    bisa membuat titipan negatif, dan titipan PT lain tidak pernah terpakai (409)."""
+    from services import customer_deposit_service as _cds
+    await _cds.ubah(customer_id, entity_id, delta)
 
 
-async def adjust_deposit(customer_id: str, delta: float) -> None:
-    """FASE G-3 — penyesuaian deposit dari keputusan selisih pembayaran (publik)."""
-    await _adjust_deposit(customer_id, delta)
+async def adjust_deposit(customer_id: str, delta: float, entity_id: str) -> None:
+    """FASE G-3 — penyesuaian deposit dari keputusan selisih pembayaran / kasus (publik). G5-A T1 — PT wajib."""
+    await _adjust_deposit(customer_id, delta, entity_id)
 
 
 async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason: str, amount: float,
@@ -430,7 +427,7 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
         if not klaim.modified_count:
             return 0.0
         try:
-            await _adjust_deposit(order.get("customer_id") or "", held)
+            await _adjust_deposit(order.get("customer_id") or "", held, order.get("entity_id") or "")   # G5-A — PT pesanan
         except Exception:
             await db.sales_orders.update_one({"id": order_id}, {"$set": {"advance_to_deposit.deposit_done": False}})
             raise
@@ -702,12 +699,6 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     if amount < 0 or use_deposit_amount < 0:
         raise HTTPException(status_code=400, detail="Jumlah pembayaran tidak valid")
 
-    deposit_avail = await get_deposit_balance(customer["id"])
-    if use_deposit_amount > deposit_avail + EPS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Deposit tidak cukup (tersedia {rupiah(deposit_avail)})")
-
     total_funds = round(amount + use_deposit_amount, 2)
     if total_funds <= EPS:
         raise HTTPException(status_code=400, detail="Jumlah pembayaran harus > 0")
@@ -716,6 +707,10 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     # FASE E-1 (E1.10) — kwitansi milik badan usaha pelanggan/konteks, bukan default.
     entity_id = (payload.get("entity_id") or customer.get("entity_id")
                  or active_entity_or(DEFAULT_ENTITY_ID))
+    # G5-A T1 (M1) — titipan yang dipakai hanya titipan PT kwitansi ini (400 sebelum tulisan apa pun).
+    if use_deposit_amount > EPS:
+        from services import customer_deposit_service as _cds
+        await _cds.periksa_cukup(customer["id"], entity_id, use_deposit_amount)
     # PM-T1 — cara bayar dari daftar induk (kata lama → kode kanonik; tak dikenal / nonaktif di PT ini → 400)
     # SEBELUM apa pun ditulis.
     from services import payment_method_service as _pms
@@ -767,7 +762,7 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     receipt_id = new_id("arc")
     number = await next_doc_number("ar_receipts", "number", "AR-", entity_id=entity_id)
     # W2-017 — dana deposit DIRESERVASI (CAS) sebelum alokasi SO; gagal → 409 tanpa efek apa pun.
-    await _adjust_deposit(customer["id"], -use_deposit_amount)
+    await _adjust_deposit(customer["id"], -use_deposit_amount, entity_id)
     try:
         return await _create_receipt_after_reserve(payload, actor, customer, amount, use_deposit_amount,
                                                    total_funds, method, receipt_date, entity_id,
@@ -777,12 +772,12 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
         # alokasi SO dicari dari data (payments.receipt_id), bukan daftar di memori.
         r = await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0})
         if not r or r.get("effects_done") is False:
-            await _rollback_unfinished_receipt(receipt_id, r, customer["id"], use_deposit_amount)
+            await _rollback_unfinished_receipt(receipt_id, r, customer["id"], use_deposit_amount, entity_id)
         raise
 
 
 async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, Any]], customer_id: str,
-                                       use_deposit_amount: float) -> None:
+                                       use_deposit_amount: float, entity_id: str) -> None:
     # PK-19 — kwitansi yang gagal lahir tidak pernah sah: barisnya DICABUT (bukan dibalik) lewat modul alokasi.
     from services import ar_allocation_service as _aas
     await _aas.remove_unborn(receipt_id)
@@ -804,10 +799,10 @@ async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, An
         except Exception as exc:  # noqa: BLE001
             logger.error("[create_receipt] rollback reklas deposit %s gagal: %s", receipt_id, exc)
         if r.get("deposit_credited"):
-            await _adjust_deposit(customer_id, -float(r.get("unapplied_amount") or 0))
+            await _adjust_deposit(customer_id, -float(r.get("unapplied_amount") or 0), entity_id)
         await db.ar_receipt_failures.insert_one({**r, "failed_at": now_iso()})
         await db.ar_receipts.delete_one({"id": receipt_id, "effects_done": False})
-    await _adjust_deposit(customer_id, use_deposit_amount)   # kompensasi reservasi
+    await _adjust_deposit(customer_id, use_deposit_amount, entity_id)   # kompensasi reservasi
 
 
 async def _create_receipt_after_reserve(payload, actor, customer, amount, use_deposit_amount, total_funds,
@@ -956,7 +951,7 @@ async def _create_receipt_after_reserve(payload, actor, customer, amount, use_de
                 _al.get("order_id"), number, exc)
 
     # P2-5 — sesuaikan saldo deposit customer (pemakaian sudah direservasi di awal — W2-017).
-    await _adjust_deposit(customer["id"], unapplied)
+    await _adjust_deposit(customer["id"], unapplied, entity_id)   # G5-A T1 — titipan PT kwitansi
     await db.ar_receipts.update_one({"id": receipt_id}, {"$set": {"deposit_credited": True, "effects_done": True}})
 
     # ── FASE G-3 — selesaikan selisih pembayaran ────────────────────────────
@@ -1032,7 +1027,7 @@ async def void_receipt(receipt_id: str, actor: Dict[str, Any], reason: str = "")
                                       jenis="pembatalan kwitansi")
     dep_delta = round(float(r.get("deposit_delta", 0) or 0), 2)
     if dep_delta > EPS and not ((r.get("void_intent") or {}).get("steps") or {}).get("deposit_pulled") \
-            and await get_deposit_balance(r.get("customer_id") or "") < dep_delta - EPS:
+            and await get_deposit_balance(r.get("customer_id") or "", r.get("entity_id") or "") < dep_delta - EPS:
         raise HTTPException(status_code=409, detail=_pesan_deposit_terpakai(r, dep_delta))
     # PK-19 — pembalik baris pembayaran tidak boleh membuat terbayar negatif (sudah dipindah lewat kasus) → 409 di sini,
     # sebelum niat dan efek apa pun.
@@ -1062,7 +1057,7 @@ async def void_receipt(receipt_id: str, actor: Dict[str, Any], reason: str = "")
         # EFEK 1 — P20 APAR-02 / W2-016: kelebihan bayar kwitansi ini ditarik atomik (CAS) lebih dulu.
         if dep_delta > EPS and not steps.get("deposit_pulled"):
             try:
-                await _adjust_deposit(r["customer_id"], -dep_delta)
+                await _adjust_deposit(r["customer_id"], -dep_delta, r.get("entity_id") or "")
             except HTTPException:
                 raise HTTPException(status_code=409, detail=_pesan_deposit_terpakai(r, dep_delta))
             await _void_step(receipt_id, {"$set": {"void_intent.steps.deposit_pulled": True}})
@@ -1107,7 +1102,7 @@ async def void_receipt(receipt_id: str, actor: Dict[str, Any], reason: str = "")
 
         # EFEK 5 — deposit yang dipakai kwitansi ini dikembalikan (porsi kelebihan sudah ditarik di langkah 1).
         if dep_delta < -EPS and not steps.get("deposit_restored"):
-            await _adjust_deposit(r["customer_id"], -dep_delta)
+            await _adjust_deposit(r["customer_id"], -dep_delta, r.get("entity_id") or "")
             await _void_step(receipt_id, {"$set": {"void_intent.steps.deposit_restored": True}})
 
         # JURNAL — PK-18 (GL-02): pembalik kas, reklas deposit, dan reklas uang muka lewat pintu tahan-gagal
