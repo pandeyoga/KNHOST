@@ -1227,6 +1227,10 @@
    "pembelian",
    "makloon"
   ],
+  "makloon.toleransi_selisih_faktur_pct": [
+   "pembelian",
+   "makloon"
+  ],
   "makloon.peruntukan_wajib_tahap": [
    "pembelian",
    "makloon"
@@ -1268,6 +1272,14 @@
    "makloon-hasil"
   ],
   "makloon.realisasi_jendela_bulan": [
+   "pembelian",
+   "makloon-hasil"
+  ],
+  "makloon.susut_di_atas_toleransi": [
+   "pembelian",
+   "makloon-hasil"
+  ],
+  "makloon.posting_kiriman_sebagian": [
    "pembelian",
    "makloon-hasil"
   ],
