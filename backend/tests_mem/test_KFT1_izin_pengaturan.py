@@ -253,8 +253,9 @@ G5C_KUNCI = 8
 # `.batas_nominal` (T2), dan `finance.potong_uang_muka_pemasok` (T5); semua berizin `settings.manage`.
 G5B_KUNCI_KONTROL = 2
 G5B_KUNCI = 1
-# G6-C (AT-2) — kunci aset berizin `accounting.manage` (U04 saja): `aset.sumber_hutang_tanpa_tagihan` (T6, O6-5).
-G6C_KUNCI = 1
+# G6-C (AT-2) — kunci aset berizin `accounting.manage` (U04 saja): `aset.sumber_hutang_tanpa_tagihan` (T6, O6-5),
+# `aset.susutkan_bulan_pelepasan` (T11, 14-AT-16).
+G6C_KUNCI = 2
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):

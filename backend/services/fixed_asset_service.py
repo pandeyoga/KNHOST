@@ -1217,6 +1217,7 @@ async def _finish_disposal(a: Dict[str, Any], intent: Dict[str, Any], jr: Dict[s
         "tax_snapshot": intent.get("tax_snapshot") or {}, "total_received": terima,
         "receivable_account": intent.get("receivable_account") or "", "receivable": piutang, "received": 0.0,
         "receivable_outstanding": piutang, "receipts": [], "source_id": sid,
+        "susut_otomatis": list(intent.get("susut_otomatis") or []),   # G6-C (14-AT-16) — periode disusutkan dulu
     }
     if intent.get("cash_txn_id") and je.get("id"):   # tautan kas pelepasan → jurnal induknya (`02` L8)
         await db.cash_transactions.update_one({"id": intent["cash_txn_id"], "journal_entry_id": {"$in": ["", None]}},
@@ -1343,14 +1344,18 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
     await _assert_no_open_depreciation(a)
     ddate = tanggal_buku(date or "")
     await _preflight_period(a.get("entity_id") or DEFAULT_ENTITY_ID, ddate)
-    porsi = _porsi_pelepasan(a, dict(dokumen or {}), dict(dokumen or {}))           # G6-C — pelepasan sebagian
-    rencana = await _rencana_pelepasan(a, proceeds, ddate, dict(dokumen or {}))   # G6-C — tanpa tulisan
-    intent = {"prev_status": status_lama, "proceeds": proceeds, "date": ddate, "note": (note or "").strip(),
-              "by": actor.get("name", "system"), "at": now_iso(), **rencana,
-              "source_id": porsi.get("source_id") or asset_id, "seq": porsi.get("seq") or "",
-              **({"porsi": porsi} if porsi else {})}
-    # G6-C — penyusutan / ubah estimasi di sela baca & klaim → klaim kalah (nilai yang dilepas dihitung dari bacaan ini)
-    syarat.update({"depreciated_months": a.get("depreciated_months"), "estimate_rev": a.get("estimate_rev")})
+    dok = dict(dokumen or {})
+    porsi = _porsi_pelepasan(a, dok, dok)                                     # G6-C — pelepasan sebagian
+    rencana = await _rencana_pelepasan(a, proceeds, ddate, dok)               # G6-C — tanpa tulisan
+    # G6-C (14-AT-16) — periode yang disusutkan dulu (s.d. bulan lepas); PERIKSA periodenya tanpa tulisan
+    susut = await _rencana_susut_lepas(a, ddate) if syarat.get("status") == "active" else []
+
+    def _niat() -> Dict[str, Any]:
+        return {"prev_status": status_lama, "proceeds": proceeds, "date": ddate, "note": (note or "").strip(),
+                "by": actor.get("name", "system"), "at": now_iso(), **rencana,
+                "source_id": porsi.get("source_id") or asset_id, "seq": porsi.get("seq") or "",
+                **({"porsi": porsi} if porsi else {}), **({"susut_otomatis": susut} if susut else {})}
+    intent = _niat()
     try:   # G6-C — baris jurnal yang akan terbit diperiksa sebelum klaim (akun aktif, pemetaan, periode)
         await gl_service.preflight_pelepasan(entity_id=a.get("entity_id") or DEFAULT_ENTITY_ID, date=ddate,
                                              **{**_dasar_pelepasan(a, intent),
@@ -1360,6 +1365,14 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
     except ValueError as exc:
         raise AssetError(f"Aset {a.get('number') or asset_id} belum bisa dilepas: {exc}. Tidak ada yang berubah.",
                          409) from exc
+    if susut:   # semua PERIKSA lolos → penyusutan s.d. bulan lepas dulu, lalu nilai yang dilepas dihitung ulang
+        await _jalankan_susut_lepas(a, susut, actor)
+        a = await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0}) or a
+        syarat = {"id": asset_id, "status": a.get("status")}
+        porsi = _porsi_pelepasan(a, dok, dok)
+        intent = _niat()
+    # G6-C — penyusutan / ubah estimasi di sela baca & klaim → klaim kalah (nilai yang dilepas dihitung dari bacaan ini)
+    syarat.update({"depreciated_months": a.get("depreciated_months"), "estimate_rev": a.get("estimate_rev")})
     won = await db.fin_fixed_assets.find_one_and_update(
         syarat, {"$set": {"status": "disposing", "disposal_intent": intent, "disposal_gl_status": "pending",
                           "updated_at": now_iso()}}, projection={"_id": 0, "id": 1})
@@ -1852,3 +1865,62 @@ async def _selesai_sebagian(a: Dict[str, Any], intent: Dict[str, Any], disposal:
         "$push": {"disposals": disposal, "estimate_changes": change},
         "$unset": {"disposal_intent": ""}})
     return safe_doc(await db.fin_fixed_assets.find_one({"id": a["id"]}, {"_id": 0}) or merged)
+
+
+# ── G6-C (AT-2, 14-AT-16) — penyusutan s.d. bulan pelepasan dijalankan otomatis sebelum aset dilepas ────────────────────
+async def _rencana_susut_lepas(a: Dict[str, Any], ddate: str) -> List[str]:
+    """PERIKSA tanpa tulisan. Pengaturan PT `aset.susutkan_bulan_pelepasan` menyala → periode harapan aset s.d. periode
+    tanggal lepas (dibatasi umur) yang harus disusutkan dulu. Bulan lepas belum dimulai, periode jurnal penyusutan
+    tertutup, atau unit produksi tanpa pemakaian → AssetError 409. Mati / tidak ada yang tertinggal → []."""
+    from services import periodic_posting
+    from services.config_resolver import value_of
+    ent = a.get("entity_id") or DEFAULT_ENTITY_ID
+    if a.get("status") != "active" or not await value_of("aset.susutkan_bulan_pelepasan", {"entity_id": ent}):
+        return []
+    start = dm.asset_start(a)
+    akhir = ddate[:7]
+    if akhir < start:
+        return []
+    sisa = int(a.get("useful_life_months") or 0) - int(a.get("depreciated_months") or 0)
+    periods: List[str] = []
+    p = _expected_period(a, start)
+    while p <= akhir and len(periods) < sisa:
+        periods.append(p)
+        p = _add_months(p, 1)
+    if not periods:
+        return []
+    nomor = a.get("number") or a["id"]
+    try:
+        periodic_posting.assert_period_started(akhir)
+    except ValueError as exc:
+        raise AssetError(f"Tanggal lepas {ddate} jatuh di bulan yang belum dimulai — penyusutan bulan itu belum bisa "
+                         "dijalankan. Pakai tanggal hari ini atau sebelumnya.", 409) from exc
+    for per in periods:
+        try:
+            await gl_service.preflight_posting(ent, await periodic_posting.journal_date(ent, per))
+        except gl_service.ClosedPeriodError as exc:
+            raise AssetError(f"Aset {nomor} harus disusutkan sampai {per} sebelum dilepas, tetapi periodenya tertutup: "
+                             f"{exc}", 409) from exc
+        if dm.segment_at(a, int(a.get("depreciated_months") or 0))["method"] == "units_of_production" \
+                and dm.usage_of(a, per) is None:
+            raise AssetError(f"Catat pemakaian {a.get('unit_label') or 'unit'} aset {nomor} periode {per} dulu — "
+                             "penyusutannya dijalankan sebelum aset dilepas.", 409)
+    return periods
+
+
+async def _jalankan_susut_lepas(a: Dict[str, Any], periods: List[str], actor: Dict[str, Any]) -> None:
+    """Penyusutan periode yang direncanakan lewat `run_depreciation` yang SAMA (idempoten per aset × periode, bertanggal
+    akhir periode, jurnal gagal → Posting Gagal). Satu periode gagal / dilewati → 409 dan aset belum dilepas (periode
+    sebelumnya yang sudah terjurnal tetap sah)."""
+    ent = a.get("entity_id") or DEFAULT_ENTITY_ID
+    for per in periods:
+        res = await run_depreciation(per, actor, asset_id=a["id"], scope={"entity_id": {"$in": [ent]}})
+        if res["failed"]:
+            raise AssetError(f"Penyusutan {per} gagal dijurnal: {res['failed'][0].get('error') or 'galat'}. Aset belum "
+                             "dilepas; ulangi dari Posting Gagal lalu lepas lagi.", 409)
+        if not res["posted"] and not res.get("recorded_zero"):
+            alasan = next((x.get("reason") for x in res.get("skipped_assets") or [] if x.get("reason")), "")
+            fresh = await db.fin_fixed_assets.find_one({"id": a["id"]}, {"_id": 0, "applied_periods": 1}) or {}
+            if per not in (fresh.get("applied_periods") or []):
+                raise AssetError(f"Penyusutan {per} belum bisa dijalankan{': ' + alasan if alasan else ''}. Aset "
+                                 "belum dilepas.", 409)

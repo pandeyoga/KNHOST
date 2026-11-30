@@ -112,3 +112,16 @@ E("aset.sumber_hutang_tanpa_tagihan", group="pajak-pembukuan", section="aset-tet
   example="Mati → beli mobil kredit dicatat sebagai tagihan biaya baris aset Kendaraan; asetnya tercatat saat tagihan disahkan",
   consumers=("services/fixed_asset_service.py:hutang_tanpa_tagihan",),
   permission=("accounting", "manage"), bertanggal=False, risk="high", requires_reason=True)
+
+# G6-C (AT-2, 14-AT-16) — penyusutan sampai bulan pelepasan dijalankan sendiri sebelum aset dilepas (keputusan AT-2,
+# "semua usul disetujui"). Mati = perilaku sebelum G6-C (bulan lepas tidak disusutkan; pengguna menjalankan dulu).
+E("aset.susutkan_bulan_pelepasan", group="pajak-pembukuan", section="aset-tetap", type="bool", default=True,
+  scopes=("global", "entity"),
+  label="Susutkan sampai bulan lepas sebelum dilepas",
+  help="Bila menyala, saat aset dilepas sistem lebih dulu mencatat penyusutan yang belum dijalankan sampai bulan "
+       "pelepasan, lalu menghitung laba/rugi dari nilai buku sesudahnya. Bila mati, bulan pelepasan tidak disusutkan.",
+  impact="Menyala: nilai buku saat lepas sudah dikurangi penyusutan bulan lepas; jurnal penyusutannya bertanggal akhir "
+         "bulan. Periode yang tertutup menahan pelepasan sampai dibuka atau tanggal lepas diganti.",
+  example="Aset tersusut sampai September, dilepas 15 Oktober → penyusutan Oktober dicatat dulu, baru pelepasannya",
+  consumers=("services/fixed_asset_service.py:_rencana_susut_lepas",),
+  permission=("accounting", "manage"), bertanggal=False, risk="high", requires_reason=True)
