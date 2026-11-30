@@ -316,7 +316,12 @@ tunai titipan sales (`cash_holding_id`) kecuali PT `tercatat` + `finance.tunai_b
 terverifikasi (semua dasar); non-tunai belum terverifikasi di PT `terverifikasi`. Kwitansi dari mutasi bank (`bank_line_id`)
 = pasti. Uang muka pesanan yang dipindah ke titipan (batal/kedaluwarsa, tutup sisa) membawa kepastian baris `kas` pesanan
 per kwitansi asal (rumus `dispatch_payment_gate._kwitansi_kas` + giro): bagian belum pasti = min(nominal dipindah, Σ baris
-kas kwitansi belum pasti), dibebankan per kwitansi asal.
+kas kwitansi belum pasti), dibebankan per kwitansi asal URUT BARIS kas pesanan (R3 M3 — dipilih urutan, bukan
+proporsional; disimpan per entri di `uang_muka.{pesanan}`). Bila kwitansi asal yang dibebani DIBATALKAN, bagian uang
+mukanya dialihkan (`alihkan_uang_muka`, langkah pembatalan sebelum titipannya ditarik, tulisan bersyarat yang sama) ke
+kwitansi belum pasti lain pesanan yang sama sebatas kas kwitansi itu di pesanan dikurangi yang sudah dibebankan
+kepadanya; sisa yang tidak bersandar kwitansi belum pasti mana pun dilepas (sandarannya uang pasti). Jadi membatalkan
+satu kwitansi tidak membuat bagian kwitansi belum pasti lain menjadi siap.
 
 **Nilai efektif entri (dibaca saat menghitung, idempoten):** kwitansi batal / tidak ada → 0; titipan tunai `disetor`/`batal`
 → 0, `dipegang`/`sebagian` → min(nominal, sisa belum disetor), dokumen titipan hilang → nominal; non-tunai

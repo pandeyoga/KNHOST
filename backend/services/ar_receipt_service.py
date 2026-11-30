@@ -1116,6 +1116,13 @@ async def void_receipt(receipt_id: str, actor: Dict[str, Any], reason: str = "")
         # setoran → 409 sebelum efek lain). Jurnal pembaliknya di langkah JURNAL (`posting_registry.post_receipt_void`).
         await _cth.batalkan_untuk_kwitansi(r, reason or label)
 
+        # EFEK 0b — G5-A R3 (M3): bagian uang muka pesanan yang dibebankan ke entri titipan menunggu kwitansi ini
+        # dialihkan ke kwitansi belum pasti lain pesanan yang sama SEBELUM entrinya dicabut/bernilai 0.
+        if not steps.get("uang_muka_dialihkan"):
+            from services import customer_deposit_service as _cds_m3
+            await _cds_m3.alihkan_uang_muka(r)
+            await _void_step(receipt_id, {"$set": {"void_intent.steps.uang_muka_dialihkan": True}})
+
         # EFEK 1 — P20 APAR-02 / W2-016: kelebihan bayar kwitansi ini ditarik atomik (CAS) lebih dulu.
         if dep_delta > EPS and not steps.get("deposit_pulled"):
             try:

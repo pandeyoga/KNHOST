@@ -169,6 +169,9 @@ async def ubah(customer_id: str, entity_id: str, delta: float, *,
                     continue
                 kunci = f"{FIELD_MENUNGGU}.{eid}.{rid}"
                 inc[f"{kunci}.nominal"] = round(inc.get(f"{kunci}.nominal", 0.0) + nom, 2)
+                if e.get("pesanan"):   # G5-A R3 (M3) — bagian uang muka per pesanan (bahan `alihkan_uang_muka`)
+                    k_um = f"{kunci}.uang_muka.{e['pesanan']}"
+                    inc[k_um] = round(inc.get(k_um, 0.0) + nom, 2)
                 setel.update({f"{kunci}.sebab": e.get("sebab") or "", f"{kunci}.nomor": e.get("nomor") or "",
                               f"{kunci}.sumber": e.get("sumber") or "kwitansi",
                               f"{kunci}.sejak": (lama.get(rid) or {}).get("sejak") or now_iso()})
@@ -350,36 +353,33 @@ async def menunggu_kwitansi(receipt: Dict[str, Any], nominal: float) -> List[Dic
              "sumber": "kwitansi"}]
 
 
-async def menunggu_dari_pesanan(order: Dict[str, Any], amount: float) -> List[Dict[str, Any]]:
-    """G5-A R2 (Q2) — uang muka pesanan yang dipindah ke titipan (batal/kedaluwarsa, tutup sisa) membawa kepastian baris
-    `kas` pesanan per kwitansi asal (`dispatch_payment_gate._kwitansi_kas`: titipan tunai belum disetor penuh, terverifikasi,
-    tunai) + giro belum cair. Bagian belum pasti = min(`amount`, Σ baris kas kwitansi belum pasti), dibebankan per kwitansi
-    asal urut baris. → entri ember menunggu (sumber `uang_muka:{pesanan}`)."""
+async def _calon_pesanan(order: Dict[str, Any], kecuali: Iterable[str] = ()) -> List[Dict[str, Any]]:
+    """Kwitansi asal baris `kas` pesanan yang uangnya SEKARANG belum pasti (`dispatch_payment_gate._kwitansi_kas`: titipan
+    tunai belum disetor penuh, terverifikasi, tunai; + giro belum cair; + transfer belum terverifikasi di PT `terverifikasi`),
+    urut baris → `[{receipt_id, kapasitas (Σ baris kas kwitansi itu di pesanan), sebab, nomor}]`."""
     from services import dispatch_payment_gate as dpg
     from services.ar_allocation_service import payment_kind
     from services.customer_balance_service import GIRO
-    sisa = _f(amount)
-    if sisa <= EPS:
-        return []
     rows = await dpg._baris_pembayaran(order)                                         # noqa: SLF001
     eid = order.get("entity_id") or ""
     cache: Dict = {}
     await dpg._kwitansi_kas(order, rows, cache)                                       # noqa: SLF001
     basis = await dpg._basis(eid, cache)                                              # noqa: SLF001
     tunai_dihitung = basis != "terverifikasi" and await dpg._tunai_dihitung(eid, cache)   # noqa: SLF001
+    lewati = set(kecuali or ())
     per: Dict[str, float] = {}
     for r in rows:
-        if payment_kind(r) == "kas" and r.get("receipt_id"):
+        if payment_kind(r) == "kas" and r.get("receipt_id") and r["receipt_id"] not in lewati:
             per[r["receipt_id"]] = round(per.get(r["receipt_id"], 0.0) + _f(r.get("amount")), 2)
     info = {rc["id"]: rc async for rc in db.ar_receipts.find(
         {"id": {"$in": sorted(per)}}, {"_id": 0, "id": 1, "number": 1, "method": 1, "payment_method_code": 1,
-                                       "bank_line_id": 1})} if per else {}
+                                       "bank_line_id": 1, "status": 1})} if per else {}
     out: List[Dict[str, Any]] = []
     for rid, amt in per.items():
-        if amt <= EPS or sisa <= EPS:
-            continue
         k = cache.get(("rc", rid)) or {}
         rc = info.get(rid) or {}
+        if amt <= EPS or rc.get("status") == "void":
+            continue
         cara = str(rc.get("payment_method_code") or rc.get("method") or "").lower()
         if k.get("titipan_terbuka"):
             sebab = "" if tunai_dihitung else SEBAB_TUNAI
@@ -391,13 +391,80 @@ async def menunggu_dari_pesanan(order: Dict[str, Any], amount: float) -> List[Di
             sebab = SEBAB_TRANSFER
         else:
             sebab = ""
-        if not sebab:
-            continue
-        take = round(min(sisa, amt), 2)
-        out.append({"receipt_id": rid, "nominal": take, "sebab": sebab, "nomor": rc.get("number") or "",
-                    "sumber": f"uang_muka:{order.get('id') or ''}"})
+        if sebab:
+            out.append({"receipt_id": rid, "kapasitas": amt, "sebab": sebab, "nomor": rc.get("number") or ""})
+    return out
+
+
+async def menunggu_dari_pesanan(order: Dict[str, Any], amount: float) -> List[Dict[str, Any]]:
+    """G5-A R2 (Q2) — uang muka pesanan yang dipindah ke titipan (batal/kedaluwarsa, tutup sisa) membawa kepastian baris
+    `kas` pesanan per kwitansi asal (`_calon_pesanan`). Bagian belum pasti = min(`amount`, Σ kas kwitansi belum pasti),
+    dibebankan per kwitansi asal URUT BARIS (G5-A R3 M3 — pilihan dicatat di rencana; pembatalan kwitansi asal
+    mengalihkan bagiannya, `alihkan_uang_muka`). → entri ember menunggu (sumber `uang_muka:{pesanan}`, `pesanan` = id
+    pesanan → disimpan per entri di `uang_muka.{pesanan}`)."""
+    sisa = _f(amount)
+    if sisa <= EPS:
+        return []
+    out: List[Dict[str, Any]] = []
+    for k in await _calon_pesanan(order):
+        if sisa <= EPS:
+            break
+        take = round(min(sisa, k["kapasitas"]), 2)
+        out.append({"receipt_id": k["receipt_id"], "nominal": take, "sebab": k["sebab"], "nomor": k["nomor"],
+                    "sumber": f"uang_muka:{order.get('id') or ''}", "pesanan": order.get("id") or ""})
         sisa = round(sisa - take, 2)
     return out
+
+
+async def alihkan_uang_muka(receipt: Dict[str, Any]) -> Dict[str, float]:
+    """G5-A R3 (M3) — kwitansi asal `receipt` DIBATALKAN: bagian uang muka pesanan yang dibebankan ke entrinya
+    (`uang_muka.{pesanan}`) dialihkan ke kwitansi belum pasti LAIN pesanan yang sama (`_calon_pesanan`, urut baris,
+    sebatas kas kwitansi itu di pesanan dikurangi yang sudah dibebankan kepadanya), di tulisan bersyarat `titipan_rev`
+    yang sama dengan pengurangan entri kwitansi ini. Sisa yang tidak bersandar kwitansi belum pasti mana pun dilepas
+    (sandarannya uang pasti). Aman diulang (entri tanpa bagian uang muka = tanpa tulisan). → `{pesanan: dialihkan}`."""
+    rid = receipt.get("id") or ""
+    cid = receipt.get("customer_id") or ""
+    for _ in range(PERCOBAAN):
+        c = await baca(cid)
+        eid = str(receipt.get("entity_id") or "") or ((c or {}).get("entity_id") or "")
+        ent = entri_pt(c, eid)
+        e = ent.get(rid) or {}
+        bagian = {o: round(min(_f(v), _f(e.get("nominal"))), 2) for o, v in (e.get("uang_muka") or {}).items()
+                  if _f(v) > EPS}
+        if not c or not bagian:
+            return {}
+        inc: Dict[str, float] = {FIELD_REV: 1}
+        setel: Dict[str, Any] = {"updated_at": now_iso()}
+        unset: Dict[str, str] = {}
+        hasil: Dict[str, float] = {}
+        for oid, amt in bagian.items():
+            order = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
+            calon = await _calon_pesanan(order, kecuali=[rid]) if order else []
+            sisa = amt
+            for k in calon:
+                lain = ent.get(k["receipt_id"]) or {}
+                ruang = round(k["kapasitas"] - _f((lain.get("uang_muka") or {}).get(oid)), 2)
+                take = round(min(sisa, ruang), 2)
+                if take <= EPS:
+                    continue
+                kunci = f"{FIELD_MENUNGGU}.{eid}.{k['receipt_id']}"
+                inc[f"{kunci}.nominal"] = round(inc.get(f"{kunci}.nominal", 0.0) + take, 2)
+                inc[f"{kunci}.uang_muka.{oid}"] = round(inc.get(f"{kunci}.uang_muka.{oid}", 0.0) + take, 2)
+                setel.update({f"{kunci}.sebab": lain.get("sebab") or k["sebab"], f"{kunci}.nomor": k["nomor"],
+                              f"{kunci}.sumber": lain.get("sumber") or f"uang_muka:{oid}",
+                              f"{kunci}.sejak": lain.get("sejak") or now_iso()})
+                sisa = round(sisa - take, 2)
+            inc[f"{FIELD_MENUNGGU}.{eid}.{rid}.nominal"] = round(
+                inc.get(f"{FIELD_MENUNGGU}.{eid}.{rid}.nominal", 0.0) - amt, 2)
+            unset[f"{FIELD_MENUNGGU}.{eid}.{rid}.uang_muka.{oid}"] = ""
+            hasil[oid] = round(amt - sisa, 2)
+        res = await db.customers.update_one({"id": cid, FIELD_REV: c.get(FIELD_REV)},
+                                            {"$inc": inc, "$set": setel, "$unset": unset})
+        if res.modified_count:
+            from services import customer_balance_service as _cbs
+            await _cbs.refresh_safe(cid, eid or None)
+            return hasil
+    raise HTTPException(status_code=409, detail=PESAN_BERSAING)
 
 
 async def rapikan(customer_id: str, entity_id: str, karena: str = "") -> List[str]:
