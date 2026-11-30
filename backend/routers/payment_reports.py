@@ -42,6 +42,13 @@ class LaporBayarIn(BaseModel):
     note: Optional[str] = ""
     # LB-T4 (R10-a) — alasan bila rekening tujuan ≠ rekening instruksi bayar pesanan (wajib ≥ 5 huruf dalam kasus itu)
     mismatch_note: Optional[str] = ""
+    # G4-B T1 (D2) — pelapor mengonfirmasi nominal di atas sisa tagihan (kelebihan → titipan pelanggan saat diterima)
+    lebih_sisa_dikonfirmasi: Optional[bool] = False
+
+
+class TerimaIn(BaseModel):
+    # G4-B T1 (D2) — "Terima + kelebihan jadi titipan": kelebihan di atas sisa tagihan pesanan → titipan pelanggan
+    kelebihan_titipan: Optional[bool] = False
 
 
 async def _pesanan_berpagar(request: Request, actor: Dict[str, Any], order_id: str,
@@ -82,9 +89,9 @@ async def _laporan_berpagar(request: Request, actor: Dict[str, Any], report_id: 
 @router.get("/sales-orders/{order_id}/payment-reports")
 async def list_payment_reports(order_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "order", "view")
-    await _pesanan_berpagar(request, actor, order_id, tulis=False)
+    order = await _pesanan_berpagar(request, actor, order_id, tulis=False)
     return {
-        "items": await prs.list_for_order(order_id),
+        "items": await prs.list_for_order(order_id, order=order),
         "bisa_lapor": await has_permission(actor, "payment_report", "create"),
         "bisa_putuskan": await has_permission(actor, "payment_report", "decide"),
     }
@@ -128,16 +135,17 @@ async def upload_attachment(report_id: str, request: Request, file: UploadFile =
 
 
 @router.post("/payment-reports/{report_id}/terima")
-async def terima_payment_report(report_id: str, request: Request) -> Dict[str, Any]:
+async def terima_payment_report(report_id: str, request: Request, body: Optional[TerimaIn] = None) -> Dict[str, Any]:
     """Finance menerima laporan → kwitansi AR + kas + jurnal (lewat `create_receipt`), tahan bayar dibuka, lepas otomatis
-    ke gudang bila Admin Sales sudah "Periksa & lepas". Klaim CAS pada status laporan: Terima ganda = satu kwitansi."""
+    ke gudang bila Admin Sales sudah "Periksa & lepas". Klaim CAS pada status laporan: Terima ganda = satu kwitansi.
+    G4-B T1 (D2) — `{"kelebihan_titipan": true}` = "Terima + kelebihan jadi titipan" (tanpa isi = Terima biasa)."""
     actor = await require_permission(request, "payment_report", "decide")
     rep, order = await _laporan_berpagar(request, actor, report_id)
-    out = await prs.terima(rep, order, actor)
+    out = await prs.terima(rep, order, actor, kelebihan_titipan=bool(body and body.kelebihan_titipan))
     await audit(actor["name"], "payment_report_accepted", "payment_report", report_id,
                 {"number": rep.get("number", ""), "order_id": order["id"], "amount": rep.get("amount"),
                  "receipt_number": out["receipt_number"], "released": out["released"],
-                 "waiting_bank": out["waiting_bank"]})
+                 "waiting_bank": out["waiting_bank"], "lebih_bayar_titipan": out.get("lebih_bayar_titipan", 0)})
     # Sama dengan `POST /ar-receipts`: kirim WhatsApp kwitansi bila ada aturan aktif (efek samping, tidak menggagalkan).
     try:
         from services import delivery_service as _ds

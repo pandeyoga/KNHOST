@@ -694,8 +694,11 @@ async def test_R10b_nominal_melebihi_sisa_ditolak_saat_lapor_dan_sebelum_klaim(k
     so = await _pesan(klien, db, siap)
     r = await _lapor_mentah(klien, siap, so["id"], amount=1_200_000)
     assert r.status_code == 409, r.text
-    assert r.json()["detail"] == ("Nominal melebihi sisa tagihan pesanan (Rp 1.000.000). Kelebihan bayar dicatat "
-                                  "Finance lewat kwitansi + keputusan selisih.")
+    # G4-B T1 (keputusan pemilik D2) — laporan di atas sisa kini bisa dibuat DENGAN konfirmasi pelapor (kelebihan jadi
+    # titipan saat diterima; `test_G4B_T1_kelebihan_titipan.py`). Tanpa konfirmasi tetap 409 (penjaga salah ketik R10-b),
+    # kalimatnya berkode dan menyebut kelebihannya.
+    assert r.json()["detail"]["code"] == "lebih_sisa", r.text
+    assert "melebihi sisa tagihan pesanan (Rp 1.000.000)" in r.json()["detail"]["message"], r.text
     rep = await _lapor(klien, siap, so["id"])                           # pas = boleh
     r = await klien.post("/api/ar-receipts", headers=siap["h_fin"], json=_kw(siap, so["id"], 300_000))
     assert r.status_code == 200, r.text                                 # Finance mencatat sebagian lebih dulu
