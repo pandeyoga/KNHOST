@@ -436,7 +436,7 @@ E("makloon.peringatan_sebelum_tenggat_hari", group="pembelian", section="makloon
   example="2 → celup dikirim 1 Des dengan lead time 10 hari (tenggat 11 Des) diingatkan mulai 9 Des",
   consumers=("services/makloon_wip_service.py:posisi_di_mitra",
              "services/makloon_wip_service.py:job_tenggat_reminder"), risk="low",
-  permission=_MAKLOON_PERM)
+  permission=_MAKLOON_PERM, bertanggal=False)   # G2-fix — dibaca saat daftar/pengingat dihitung
 
 E("makloon.auto_claim", group="pembelian", section="makloon", type="bool", default=True, scopes=G,
   label="Buka klaim otomatis saat selisih besar",
@@ -488,7 +488,7 @@ E("makloon.rantai_artikel", group="pembelian", section="makloon", type="enum", d
          "sesuai kain dasar ditolak. Mode peringatan hanya mencatat.",
   example="Jadi Lurik Merah berkain dasar PFD Lurik ← Greige Lurik: SPK dari Greige Polos ditolak tanpa alasan dan izin",
   consumers=("services/article_chain_service.py:mode",), risk="high",
-  permission=_MAKLOON_PERM)
+  permission=_MAKLOON_PERM, bertanggal=False)   # G2-fix — dibaca saat SPK/rute dibuat
 
 E("makloon.tolak_produk_tanpa_tahap", group="pembelian", section="makloon", type="bool", default=False, scopes=G,
   label="Tolak SPK berbahan atau berhasil tanpa tahap",
@@ -497,7 +497,7 @@ E("makloon.tolak_produk_tanpa_tahap", group="pembelian", section="makloon", type
   impact="Tahap barang wajib diisi MD sebelum SPK dibuat; urutan tahap SPK selalu bisa diperiksa.",
   example="Menyala → SPK celup dari kain tanpa tahap ditolak sampai tahapnya diisi di Master Produk",
   consumers=("services/article_chain_service.py:tolak_tanpa_tahap",), risk="medium",
-  permission=_MAKLOON_PERM)
+  permission=_MAKLOON_PERM, bertanggal=False)   # G2-fix — dibaca saat SPK dibuat
 
 E("makloon.default_shrinkage_pct", group="pembelian", section="makloon", type="pct", default=0.0,
   min=0, max=100, step=0.5, unit="%", scopes=G, simulate="makloon_variance",

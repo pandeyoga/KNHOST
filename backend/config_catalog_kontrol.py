@@ -258,7 +258,8 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
         example="Rp 5.000 · kasir menghitung kurang Rp 3.000 → langsung dibukukan; kurang Rp 7.000 → rekan lain",
         consumers=_TITIK["selisih_kas"] + ("services/cash_count_service.py:_toleransi_sendiri",
                                            f"{_DC}:butuh_orang_kedua"),
-        related=(kunci_min_orang("selisih_kas"),)),
+        related=(kunci_min_orang("selisih_kas"),),
+        bertanggal=False),   # G2-fix (izin Minor 3) — dibaca saat opname dihitung/diputus, bukan pada tanggal dokumen
 }
 #: KF-T4 — kartu di "Semua pengaturan" tanpa editor: kontrol dua orang diubah di satu tempat (tab Kontrol dua orang).
 _EDIT_AT = {"view": "settings-dual-control", "label": "Persetujuan › Kontrol dua orang"}
@@ -328,7 +329,8 @@ E(K_SATU_PEMEGANG, group="persetujuan", section="dua-orang-admin", type="bool", 
   example=("Ya · di PT B hanya Rina yang berizin menyetujui kas keluar · Rina mengajukan lalu menyetujuinya → lolos, "
            "tercatat"),
   consumers=(f"{_DC}:alasan_putus_sendiri",), risk="high", requires_reason=True,
-  permission=("settings", "manage"), related=(K_ADMIN_BOLEH, K_ADMIN_TETAP), edit_at=_EDIT_AT)
+  permission=("settings", "manage"), related=(K_ADMIN_BOLEH, K_ADMIN_TETAP), edit_at=_EDIT_AT,
+  bertanggal=False)   # G2-fix (izin Minor 3) — dibaca saat keputusan diambil
 
 E(K_ADMIN_TETAP, group="persetujuan", section="dua-orang-admin", type="list", default=list(ADMIN_TETAP_DUA_ORANG_AWAL), scopes=G,
   label="Aksi yang selalu dua orang",

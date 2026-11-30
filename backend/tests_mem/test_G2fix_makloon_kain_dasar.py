@@ -75,3 +75,49 @@ async def test_G2fix_M_I1b_varian_yang_menimpa_tetap(klien, kepala_admin, db, du
     assert r.status_code == 200, r.text
     got = {p["id"]: p.get("base_fabric_template_id") async for p in db.products.find({"template_id": t}, {"_id": 0})}
     assert got == {v: "", kosong: "", timpa: dunia["tgb"]}, got
+
+
+async def _rantai_putus(db, dunia):
+    """FIXTURE: greige antara TANPA kain dasar ← PFD X (kain dasar greige itu) ← jadi X (kain dasar PFD X), jadi X
+    artikel makloon (rute makloon aktif di PT KSC)."""
+    tg, g = uid("tgx"), uid("gx")
+    await db.product_templates.insert_one({"id": tg, "name": "Greige Tanpa Dasar Uji", "stage": "grey",
+                                           "status": "active", "base_fabric_template_id": "", "created_at": now_iso()})
+    await db.products.insert_one({"id": g, "sku": f"G2FX-GX-{g[-4:]}", "name": "Greige Tanpa Dasar varian",
+                                  "stage": "grey", "template_id": tg, "status": "active"})
+    tp, p = uid("tpx"), uid("px")
+    await db.product_templates.insert_one({"id": tp, "name": "PFD X Uji", "stage": "pfd", "status": "active",
+                                           "base_fabric_template_id": tg, "created_at": now_iso()})
+    await db.products.insert_one({"id": p, "sku": f"G2FX-PX-{p[-4:]}", "name": "PFD X varian", "stage": "pfd",
+                                  "template_id": tp, "status": "active"})
+    tj, j = uid("tjx"), uid("jx")
+    await db.product_templates.insert_one({"id": tj, "name": "Jadi X Uji", "stage": "finished", "status": "active",
+                                           "base_fabric_template_id": tp, "created_at": now_iso()})
+    await db.products.insert_one({"id": j, "sku": f"G2FX-JX-{j[-4:]}", "name": "Jadi X varian", "stage": "finished",
+                                  "template_id": tj, "base_fabric_template_id": tp, "status": "active"})
+    await db.product_routes.insert_one({"id": uid("rt"), "entity_id": KSC, "template_id": tj, "status": "active",
+                                        "name": "Rute X", "steps": [{"seq": 1, "kind": "makloon", "stage_code": "celup"}],
+                                        "created_at": now_iso()})
+    return {"tg": tg, "g": g, "tp": tp, "p": p, "tj": tj, "j": j}
+
+
+async def test_G2fix_M_m1_kain_dasar_antara_kosong_data_belum_lengkap(db, dunia):
+    """Makloon Minor 1: greige antara tanpa kain dasar → benang di langkah tenun BUKAN "bukan keluarga" (penyimpangan)
+    melainkan data belum lengkap yang menyebut greige itu; greige itu masuk daftar "Artikel makloon tanpa kain dasar"
+    (leluhur artikel makloon), dulu tidak terdaftar karena ia sendiri bukan artikel makloon. PFD lain yang bukan
+    keluarga (tahap sesudah titik putus) tetap "bukan keluarga"."""
+    from services import article_chain_service as chain
+    x = await _rantai_putus(db, dunia)
+    steps = [{"seq": 1, "stage_code": "tenun", "input_product_id": dunia["y"], "output_product_id": x["g"]},
+             {"seq": 2, "stage_code": "pfd", "input_product_id": x["g"], "output_product_id": x["p"]},
+             {"seq": 3, "stage_code": "celup", "input_product_id": x["p"], "output_product_id": x["j"]}]
+    out = await chain.periksa_spk(steps, final_pid=x["j"], entity_id=KSC)
+    assert not [f for f in out["findings"] if f["kind"] == "bukan_keluarga"], out["findings"]
+    data = [f for f in out["findings"] if f["kind"] == "tanpa_kain_dasar" and f["product_id"] == dunia["y"]]
+    assert data and "Greige Tanpa Dasar Uji" in data[0]["message"], out["findings"]
+    lain = await chain.periksa_spk([{"seq": 1, "stage_code": "celup", "input_product_id": dunia["da"],
+                                     "output_product_id": x["j"]}], final_pid=x["j"], entity_id=KSC)
+    assert any(f["kind"] == "bukan_keluarga" and f["product_id"] == dunia["da"] for f in lain["findings"]), lain
+    gap = await chain.data_belum_lengkap(KSC, kind="tanpa_kain_dasar", q="Greige Tanpa Dasar")
+    assert [r["template_id"] for r in gap["items"]] == [x["tg"]], gap
+    assert "Jadi X Uji" in gap["items"][0]["alasan"], gap["items"]

@@ -59,17 +59,21 @@ async def _induk(ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
                                 "base_fabric_template_id": 1, "base_fabric_alt_template_ids": 1})}
 
 
-async def leluhur(template_id: str, product: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def leluhur(template_id: str, product: Optional[Dict[str, Any]] = None, *,
+                  dengan_putus: bool = False) -> Dict[str, Any]:
     """Keluarga ke atas satu artikel: kain dasar utama + kain dasar pengganti, transitif (O11-1, O11-2).
 
     Kain dasar utama varian (`products.base_fabric_template_id`) menimpa milik induk — sama dengan
     `product_variant_service` yang mewariskannya; kain dasar pengganti selalu dari induk (satu sumber). → `{"ids": set,
     "filled": bool}`; `filled` = artikel ini sendiri punya kain dasar atau pengganti (bila tidak, keluarganya belum
-    bisa diperiksa — data belum lengkap)."""
+    bisa diperiksa — data belum lengkap). G2-fix (tinjauan akhir makloon Minor 1) — `dengan_putus=True` menambah `putus` = induk
+    tingkat antara di keluarga itu yang kain dasarnya belum diisi (selain benang): rantai terputus di sana, jadi bahan
+    bertahap lebih awal dari induk itu belum bisa diperiksa (`{"id", "name", "stage"}`)."""
     tpl = (await _induk([template_id])).get(template_id) or {}
     main = str((product or {}).get("base_fabric_template_id") or tpl.get("base_fabric_template_id") or "").strip()
     first = ([main] if main else []) + [i for i in _ids(tpl.get("base_fabric_alt_template_ids")) if i != main]
     seen: Set[str] = set()
+    putus: List[Dict[str, Any]] = []
     frontier = [i for i in first if i != template_id]
     for _ in range(_MAKS_TINGKAT):
         frontier = [i for i in frontier if i not in seen]
@@ -80,10 +84,32 @@ async def leluhur(template_id: str, product: Optional[Dict[str, Any]] = None) ->
         nxt: List[str] = []
         for i in frontier:
             r = rows.get(i) or {}
-            nxt += ([r["base_fabric_template_id"]] if r.get("base_fabric_template_id") else []) \
+            naik = ([r["base_fabric_template_id"]] if r.get("base_fabric_template_id") else []) \
                 + _ids(r.get("base_fabric_alt_template_ids"))
+            tahap = dr.normalize_stage(r.get("stage")) or ""
+            if r and not naik and tahap != "yarn":
+                putus.append({"id": i, "name": r.get("name") or i, "stage": tahap})
+            nxt += naik
         frontier = nxt
-    return {"ids": seen, "filled": bool(first)}
+    out: Dict[str, Any] = {"ids": seen, "filled": bool(first)}
+    if dengan_putus:
+        out["putus"] = putus
+    return out
+
+
+#: Urutan tahap rantai (benang → greige → PFD/PFP → jadi) — untuk menilai apakah bahan bisa berada di atas titik putus.
+_URUT_TAHAP = {"yarn": 0, "grey": 1, "pfd": 2, "pfp": 2, "finished": 3}
+
+
+def _di_atas_putus(prod: Dict[str, Any], putus: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Induk antara tanpa kain dasar yang MUNGKIN menjadi turunan bahan `prod` (tahap bahan lebih awal dari tahap induk
+    itu, atau bahan tanpa tahap) — keluarganya belum bisa dinilai. None bila tidak ada."""
+    t = _URUT_TAHAP.get(stage_of(prod))
+    for x in putus:
+        u = _URUT_TAHAP.get(x.get("stage") or "")
+        if t is None or u is None or t < u:
+            return x
+    return None
 
 
 def stage_of(prod: Optional[Dict[str, Any]]) -> str:
@@ -123,7 +149,7 @@ async def cek_keluarga(target_tpl_id: str, target_prod: Optional[Dict[str, Any]]
     """Setiap produk rantai (`items` = [(langkah, "bahan masuk"|"hasil", product_id)]) harus berinduk artikel hasil itu
     sendiri atau salah satu leluhurnya (O11-1/O11-2). `ketat` (SPK) = data yang belum lengkap ikut menjadi temuan
     (O11-4); rute (master) hanya ditolak bila kain dasar artikel sudah diisi."""
-    fam = await leluhur(target_tpl_id, target_prod)
+    fam = await leluhur(target_tpl_id, target_prod, dengan_putus=True)
     boleh = fam["ids"] | {target_tpl_id}
     out: List[Dict[str, Any]] = []
     sudah: Set[tuple] = set()
@@ -156,6 +182,13 @@ async def cek_keluarga(target_tpl_id: str, target_prod: Optional[Dict[str, Any]]
                                                      "bahan tidak bisa diperiksa.", ""))
             continue
         if tid not in boleh:
+            antara = _di_atas_putus(p, fam.get("putus") or [])
+            if antara:   # G2-fix (makloon Minor 1) — data belum lengkap di tingkat antara, bukan penyimpangan
+                if ketat:
+                    tambah(temuan("tanpa_kain_dasar", seq, f"Langkah {seq}: {apa} {lbl} belum bisa diperiksa — kain "
+                                                           f"dasar {antara['name']} belum diisi di Master Produk › Kain "
+                                                           f"dasar (rantai {artikel} terputus di situ).", pid))
+                continue
             tambah(temuan("bukan_keluarga", seq, f"Langkah {seq}: {apa} {lbl} bukan kain dasar atau kain dasar "
                                                  f"pengganti terdaftar {artikel}. Bila memang sekeluarga, daftarkan "
                                                  "di Master Produk › Kain dasar.", pid))
@@ -307,6 +340,20 @@ async def _artikel_makloon(entity_id: str) -> Dict[str, List[str]]:
     return {k: sorted(set(v)) for k, v in out.items()}
 
 
+async def _dengan_leluhur(makloon: Dict[str, List[str]]) -> Dict[str, List[str]]:
+    """G2-fix (tinjauan akhir makloon Minor 1) — artikel makloon + induk-induk kain dasarnya (tingkat antara: greige yang
+    hanya lahir di dalam SPK berlangkah bukan "artikel makloon", tetapi kain dasarnya yang kosong memutus rantai artikel
+    di atasnya). Alasan induk antara = "kain dasar <artikel>"."""
+    out = {k: list(v) for k, v in makloon.items()}
+    induk = await _induk(makloon)
+    for tid in sorted(makloon):
+        nama = (induk.get(tid) or {}).get("name") or tid
+        for anc in sorted((await leluhur(tid))["ids"]):
+            if anc not in makloon:
+                out.setdefault(anc, []).append(f"kain dasar {nama}")
+    return {k: sorted(set(v)) for k, v in out.items()}
+
+
 async def _baris_gap(kind: str, entity_id: str, q: str) -> List[Dict[str, Any]]:
     if kind == "tanpa_tahap":
         flt = {"$and": [_AKTIF, {"$or": [{"stage": {"$exists": False}}, {"stage": {"$in": ["", None]}}]}]
@@ -318,6 +365,8 @@ async def _baris_gap(kind: str, entity_id: str, q: str) -> List[Dict[str, Any]]:
                  "template_id": r.get("template_id", ""),
                  "template_name": (tpls.get(r.get("template_id") or "") or {}).get("name", "")} for r in rows]
     makloon = await _artikel_makloon(entity_id)
+    if kind == "tanpa_kain_dasar":
+        makloon = await _dengan_leluhur(makloon)
     if kind in ("tanpa_kain_dasar", "tanpa_rute"):
         syarat: List[Dict[str, Any]] = [_AKTIF, {"id": {"$in": sorted(makloon)}},
                                         {"stage": {"$in": list(_TAHAP_LANJUT)}}] + ([_cari(q, ("name", "sku_prefix"))]

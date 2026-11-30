@@ -13,7 +13,6 @@ from db import db
 from dependencies import audit, has_permission, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
 from services import makloon_wip_service as wip
-from services.makloon_order_service import makloon_order_detail
 
 router = APIRouter(prefix="/api")
 
@@ -58,7 +57,7 @@ class ProgressIn(BaseModel):
 @router.post("/makloon-wip/{mko_id}/steps/{seq}/progress")
 async def record_progress(mko_id: str, seq: int, payload: ProgressIn, request: Request) -> Dict[str, Any]:
     """O10-2 — catat progres mitra (persen, jumlah selesai, janji kirim baru → perkiraan tiba) di langkah yang kainnya
-    sedang di mitra. Tercatat di Riwayat SPK. Tanpa jurnal."""
+    sedang di mitra. Tercatat di Riwayat SPK. Tanpa jurnal. Jawaban = ringkasan langkah tanpa nilai uang."""
     actor = await require_permission(request, "makloon_order", "update")
     ctx = await entity_ctx(request)
     doc = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "entity_id": 1})
@@ -68,4 +67,5 @@ async def record_progress(mko_id: str, seq: int, payload: ProgressIn, request: R
     out = await wip.catat_progres(mko_id, seq, payload.model_dump(), actor)
     await audit(actor.get("name", ""), "makloon_progress_recorded", "makloon_order", mko_id,
                 {"step_seq": seq, **{k: v for k, v in out["catatan"].items() if k not in ("by", "by_id", "at")}})
-    return await makloon_order_detail(mko_id)
+    # G2-fix (tinjauan akhir makloon Minor 6) — ringkasan langkah tanpa angka uang (dulu rincian SPK penuh).
+    return await wip.ringkasan_progres(mko_id)

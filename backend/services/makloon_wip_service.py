@@ -164,6 +164,25 @@ async def catat_progres(mko_id: str, seq: int, data: Dict[str, Any], actor: Dict
     return {"catatan": cat, "teks": teks}
 
 
+#: Bidang langkah yang dikirim jawaban catat progres — posisi, tenggat, progres; TANPA angka uang (G2-fix makloon
+#: Minor 6: dulu rincian SPK penuh, termasuk nilai bahan & HPP, ke pemegang `makloon_order.update` tanpa `costing.view`).
+_BIDANG_LANGKAH_PROGRES = ("seq", "status", "stage_label", "stage_code", "process_type", "makloon_id", "makloon_name",
+                           "input_product_id", "input_name", "input_unit", "input_qty", "output_name", "output_unit",
+                           "expected_output_qty", "issued_at", "due_date", "due_basis", "due_lead_days",
+                           "promised_date", "progress_pct", "progress_qty_done", "progress_at", "progress_notes")
+
+
+async def ringkasan_progres(mko_id: str) -> Dict[str, Any]:
+    """Jawaban `POST /makloon-wip/{id}/steps/{seq}/progress`: SPK + langkah (bidang `_BIDANG_LANGKAH_PROGRES`) + posisi.
+    Layar memuat ulang daftar posisi sesudahnya (nilai di sana mengikuti izin lihat HPP)."""
+    from services.book_date import tanggal_buku
+    o = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "timeline": 0}) or {}
+    steps = sorted(o.get("steps") or [], key=lambda s: int(s.get("seq") or 0))
+    return {"mko_id": o.get("id") or mko_id, "mko_number": o.get("mko_number") or "", "status": o.get("status") or "",
+            "entity_id": o.get("entity_id") or "", "posisi": posisi_label(o, tanggal_buku()) if o else "",
+            "steps": [{k: s.get(k) for k in _BIDANG_LANGKAH_PROGRES if k in s} for s in steps]}
+
+
 # ─── Posisi WIP di mitra (tambahan pemilik 4) ───────────────────────────────────────────────────────────────────────
 
 #: SPK yang mungkin punya kain di mitra: berjalan, sebagian diterima, atau batal dengan bahan belum diretur.
