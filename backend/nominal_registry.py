@@ -315,7 +315,33 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/tax/remittances(/|$)", "setor_pajak"),
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
+    # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.
+    (r"^/api/approvals/queue$", "dokumen_penjualan"),
+    (r"^/api/approvals/queue-board/(?P<doc>[a-z_]+)$", "papan_setuju"),
+    (r"^/api/approvals/backlog$", "papan_setuju"),
 ]
+#: Antrean Pusat Persetujuan (`approval_backlog_service.QUEUES`, kunci) → kelompok nilai barisnya · `None` = tanpa
+#: nominal. Kunci baru wajib diklasifikasi (uji T6).
+PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
+    "sales_order": ("harga_jual",), "so_cancel": ("harga_jual",), "price": ("harga_jual",),
+    "sales_return": ("harga_jual",), "special_order": ("harga_jual",), "so_verify": ("harga_jual",),
+    "payment_variance": ("harga_jual", "piutang"), "credit_override": ("harga_jual", "piutang"),
+    "od_cancel_credit_note": ("harga_jual",), "sales_return_exception": ("harga_jual",),
+    "purchase_order": ("harga_beli",), "purchase_requisition": ("harga_beli",), "purchase_return": ("harga_beli",),
+    "landed_cost": ("harga_beli",), "makloon_claim": ("harga_beli",), "makloon_loss": ("harga_pokok",),
+    "po_variance": ("harga_beli",), "vendor_bill": ("hutang",), "contra_bon_verify": ("hutang",),
+    "contra_bon_approve": ("hutang",), "contra_bon_dispute": ("hutang",), "amendment": ("harga_jual", "hutang"),
+    "interco": ("harga_pokok",), "interco_return": ("harga_pokok",), "transfer": ("harga_pokok",),
+    "cash_advance": ("kas_bank",), "cash_advance_settlement": ("kas_bank",), "fund_transfer": ("kas_bank",),
+    "pindah_saldo_kas": ("kas_bank",), "pindah_uang_muka_pemasok": ("hutang",), "cash_out_request": ("kas_bank",),
+    "cash_count": ("kas_bank",), "journal_proposal": ("laporan_keuangan",), "period_unlock": None,
+    "hr_payroll": ("komisi_gaji",), "incentive_sheet": ("komisi_gaji",), "hr_leave": None, "hr_overtime": None,
+    "cycle_count": None, "rnd_spec": None, "rnd_sample": None, "internal_request": None, "design_request": None,
+    "inspection_hold": None, "ai_card_second": None, "design_gallery": None, "design_claim": None,
+}
+#: Antrean persetujuan yang ditunda: harga antar-PT (M41 c) dan nilai harga pokok di papan (penegakan harga pokok di
+#: luar syarat izin biaya lama = G9-A langkah 16; hari ini gudang melihat nilai transfer/susut).
+PAPAN_SETUJU_TUNDA = frozenset({"interco", "interco_return", "transfer", "makloon_loss"})
 
 # ─── Cetak, ekspor, Tanya KN ────────────────────────────────────────────────────────────────────────────────────────
 #: Jenis cetak (`pdf_resolvers.DOC_REGISTRY`) → kelompok nominalnya · `None` = dokumen tanpa nominal (disebut supaya
@@ -347,7 +373,7 @@ EKSPOR: Dict[str, Dict[str, Any]] = {
     "special_orders": _e("harga_jual"), "sales_finance": _e("harga_jual", "piutang"), "sales_report": _e("harga_jual"),
     "tax_invoices": _e("harga_jual"), "credit_notes": _e("harga_jual"), "design_sales": _e("harga_jual"),
     "payment_variance_decisions": _e("harga_jual", "piutang"),
-    "return_grade_impairments": _e("harga_pokok", "harga_jual"),
+    "return_grade_impairments": _e("harga_jual"),   # rugi turun grade dinilai harga daftar (rantai harga jual)
     "products": _e("harga_jual", tunda=MENUNGGU_M38), "product_templates": _e("harga_jual", tunda=MENUNGGU_M38),
     "entity_prices": _e("harga_jual", tunda=MENUNGGU_M38),
     # harga pokok (kolom `cost=True` tetap ditolak tanpa izin HPP)

@@ -70,9 +70,17 @@ def test_G3C_T6_U4_kelompok_dan_jenis_konsisten():
     meja = {m for m, _ in nr.ANTREAN}
     for _rx, jenis in nr.JALUR:
         assert ((jenis.split(":", 1)[1] in meja) if jenis.startswith("meja:")
-                else jenis == "cetak_daftar" or jenis in nr.JENIS), jenis
+                else jenis in ("cetak_daftar", "papan_setuju") or jenis in nr.JENIS), jenis
     for k, v in nr.KELOMPOK.items():
         assert len(v["label"]) <= 45 and v["status"] in ("aktif", "rencana"), k
+
+
+def test_G3C_T6_U4b_setiap_antrean_persetujuan_terklasifikasi():
+    from services.approval_backlog_service import QUEUES
+    kunci = {q[0] for q in QUEUES}
+    belum = sorted(k for k in kunci if k not in nr.PAPAN_SETUJU)
+    assert not belum, f"antrean Pusat Persetujuan tanpa kelompok nominal (nominal_registry.PAPAN_SETUJU): {belum}"
+    assert not sorted(set(nr.PAPAN_SETUJU) - kunci), sorted(set(nr.PAPAN_SETUJU) - kunci)
 
 
 def test_G3C_T6_U5_isian_g1_g2_terdaftar():
@@ -123,14 +131,18 @@ async def test_G3C_T6_U6_sapuan_peran_tersamar_tanpa_angka(klien, db, peran_tanp
           "updated_at": "2026-11-26T00:00:00+00:00",
           "items": [{"product_id": "p_g3c6", "product_name": "Kain Sapuan", "quantity": 25, "unit": "yard",
                      "price": 100000.0, "line_total": 2500000.0}],
-          "payments": [{"amount": 1000000.0, "method": "transfer"}]}
+          "payments": [{"amount": 1000000.0, "method": "transfer"}],
+          "pending_approvals": [{"id": "pa_g3c6", "type": "nilai", "status": "pending", "amount": 2750000.0,
+                                 "reason": "Nilai order Rp 2.750.000 memerlukan persetujuan.",
+                                 "requested_at": "2026-11-26T00:00:00+00:00"}]}
     await db.sales_orders.insert_one(dict(so))
     await db.sales_orders.insert_one({**so, "id": sid + "_s", "number": so["number"] + "-S", "order_type": "sample",
                                       "sample_billing": "paid", "status": "waiting_approval"})
     rid = await peran_tanpa_acuan({
         "order": ["view", "confirm", "view_sales_kpi"], "sample_order": ["view"], "price_approval": ["view"],
         "customer": ["view"], "product": ["view"], "manager_home": ["view"], "design_request": ["view"],
-        "wms": ["view"], "ar_receipt": ["view", "create"], "payment_report": ["decide"], "makloon_order": ["view"]},
+        "wms": ["view"], "ar_receipt": ["view", "create"], "payment_report": ["decide"], "makloon_order": ["view"],
+        "approval": ["view"]},
         label="Sapuan Tanpa Nominal Uji")
     h = await sesi(await akun(rid, entitas=(KSC,)), entitas=KSC)
     jalur = ["/api/sales-orders", "/api/sales-orders?page=1&page_size=10", f"/api/sales-orders/{sid}",
@@ -138,7 +150,8 @@ async def test_G3C_T6_U6_sapuan_peran_tersamar_tanpa_angka(klien, db, peran_tanp
              "/api/sample-orders/desk", "/api/price-approvals", "/api/special-orders", "/api/dashboard",
              "/api/desks/so-tracker", "/api/sales-admin/desk", "/api/finance/desk", "/api/md/desk",
              "/api/warehouse-admin/desk", f"/api/customers/{cid}/360", "/api/sales/kpi", "/api/sales/order-dashboard",
-             "/api/sales/my-rank", "/api/home/sales", "/api/home/manager"]
+             "/api/sales/my-rank", "/api/home/sales", "/api/home/manager", "/api/approvals/queue",
+             "/api/approvals/queue-board/sales_order", "/api/approvals/backlog?oldest=8"]
     from services import nominal
 
     def _yang_dinilai(url: str, body):
@@ -163,5 +176,8 @@ async def test_G3C_T6_U6_sapuan_peran_tersamar_tanpa_angka(klien, db, peran_tanp
         b = _bocor(_yang_dinilai(url, r.json()))
         if b:
             temuan[url] = b[:8]
-    assert diuji >= 15, f"terlalu sedikit jalur yang terbuka untuk peran uji ({diuji})"
+    assert diuji >= 18, f"terlalu sedikit jalur yang terbuka untuk peran uji ({diuji})"
+    r = await klien.get("/api/approvals/queue", headers=h)
+    assert any(x.get("order_id") == sid or x.get("id") == sid or sid in json.dumps(x) for x in r.json()), \
+        "antrean persetujuan memuat SO uji (sapuan benar-benar menilai barisnya)"
     assert not temuan, json.dumps(temuan, ensure_ascii=False, indent=1)

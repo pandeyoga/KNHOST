@@ -298,13 +298,41 @@ _JALUR = [(re.compile(rx), jenis) for rx, jenis in reg.JALUR]
 
 
 def jalur_untuk(path: str) -> Optional[str]:
-    """Jenis nominal jalur API ini (`meja:<meja>`, `cetak_daftar:<jenis cetak>`, atau kunci `JENIS`), None = jalur
-    tidak terdaftar."""
+    """Jenis nominal jalur API ini (`meja:<meja>`, `cetak_daftar:<jenis cetak>`, `papan_setuju[:<antrean>]`, atau kunci
+    `JENIS`), None = jalur tidak terdaftar."""
     for rx, jenis in _JALUR:
         m = rx.search(path or "")
         if m:
-            return f"{jenis}:{m.group('doc')}" if jenis == "cetak_daftar" else jenis
+            doc = m.groupdict().get("doc")
+            return f"{jenis}:{doc}" if doc else jenis
     return None
+
+
+def _kelompok_papan(key: str) -> Tuple[str, ...]:
+    if key in reg.PAPAN_SETUJU_TUNDA:
+        return ()
+    if key not in reg.PAPAN_SETUJU:
+        return _TIDAK_TERDAFTAR
+    return tuple(reg.PAPAN_SETUJU[key] or ())
+
+
+def _kena_papan(key: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
+    kel = _kelompok_papan(key)
+    return frozenset(hidden or ()) if kel == _TIDAK_TERDAFTAR else kena(kel, hidden)
+
+
+def _samarkan_papan(body: Any, hidden: FrozenSet[str], hit: set, key: str = "") -> Any:
+    """Ringkasan/papan Pusat Persetujuan: objek ber-`key` antrean yang kelompoknya tersembunyi disamarkan."""
+    if isinstance(body, dict):
+        k = body.get("key") if isinstance(body.get("key"), str) else key
+        h = _kena_papan(k, hidden) if k else frozenset()
+        if h:
+            hit |= set(h)
+            return _walk(body, _ATURAN_DAFTAR, False)
+        return {kk: _samarkan_papan(v, hidden, hit, k) for kk, v in body.items()}
+    if isinstance(body, list):
+        return [_samarkan_papan(v, hidden, hit, key) for v in body]
+    return body
 
 
 _ATURAN_DAFTAR = {"kunci": reg.KUNCI_PENJUALAN, "pola": True, "teks": True}
@@ -322,6 +350,12 @@ def samarkan_jalur(body: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
         if isinstance(out, dict):
             out[reg.FLAG] = sorted(hit)
         return out
+    if jenis.startswith("papan_setuju"):
+        hit: set = set()
+        out = _samarkan_papan(body, hidden, hit, jenis.split(":", 1)[1] if ":" in jenis else "")
+        if hit and isinstance(out, dict):
+            out[reg.FLAG] = sorted(hit)
+        return out
     return samarkan(body, jenis, hidden)
 
 
@@ -331,6 +365,10 @@ def kena_jalur(jenis: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
         return frozenset(hidden or ())
     if jenis.startswith("cetak_daftar:"):
         return perlu_samar_cetak(jenis.split(":", 1)[1], hidden)
+    if jenis.startswith("papan_setuju:"):
+        return _kena_papan(jenis.split(":", 1)[1], hidden)
+    if jenis == "papan_setuju":
+        return frozenset(hidden or ())   # lintas antrean — per baris
     return kena((reg.JENIS.get(jenis) or {}).get("kelompok"), hidden)
 
 
