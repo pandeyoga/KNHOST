@@ -822,6 +822,22 @@ async def tolak_bila_kas_tertinggal(ln: Dict[str, Any], jenis: str, isi: Dict[st
         raise CatatConflict(_pesan_kas_tertinggal(kas))
 
 
+async def _tolak_bila_kas_tercocok_lain(ln: Dict[str, Any], kas: Dict[str, Any]) -> None:
+    """Tinjauan akhir G3 (U-I1) — kas tertinggal baris ini yang sudah DICOCOKKAN ke mutasi lain (data dari sebelum
+    `bank_recon_service.milik_baris_lain` menyaring calon pasangan) tidak di-void: mutasi lain itu akan tampil "cocok"
+    padahal buku kas tidak punya geraknya. Lepas dulu tautan mutasi itu (409, tanpa tulisan)."""
+    from core_utils import rupiah
+    lain = [i for i in (kas.get("matched_line_ids") or []) if i and i != ln.get("id")]
+    if _r(kas.get("reconciled_amount")) <= EPS and not lain:
+        return
+    rows = await db.bank_statement_lines.find({"id": {"$in": lain}}, {"_id": 0, "stmt_date": 1, "amount": 1,
+                                                                     "description": 1}).to_list(10)
+    ket = "; ".join(f"{r.get('stmt_date') or ''} {rupiah(r.get('amount'))} {(r.get('description') or '')[:40]}".strip()
+                    for r in rows) or "mutasi lain"
+    raise CatatConflict(f"Kas {kas.get('number', '')} dari mutasi ini sudah dicocokkan ke mutasi lain ({ket}). Lepas "
+                        "dulu tautan mutasi itu di Rekonsiliasi, lalu batalkan pencatatan ini.")
+
+
 async def _batal_kas_tertinggal(ln: Dict[str, Any], kas: Dict[str, Any], alasan: str, actor: Dict[str, Any],
                                 ent: str) -> Dict[str, Any]:
     """Batalkan kas catat-langsung yang tertinggal (baris belum tertaut): PERIKSA periode pembalik → KLAIM baris →
@@ -832,6 +848,7 @@ async def _batal_kas_tertinggal(ln: Dict[str, Any], kas: Dict[str, Any], alasan:
     from services import cash_ledger
     from services import gl_service as gl
     from services.posting_registry import tanggal_pembalik
+    await _tolak_bila_kas_tercocok_lain(ln, kas)   # tinjauan akhir G3 (U-I1)
     tgl = tanggal_pembalik(kas.get("txn_date"))
     await gl.preflight_posting(ent, tgl or now_iso())
     nama = _nama(actor)

@@ -764,6 +764,14 @@ async def _book_query(acc: Dict[str, Any], entity_ids: Optional[List[str]]) -> D
     return {"status": {"$ne": "void"}, "$or": pilihan, **_scope_q(entity_ids)}
 
 
+def milik_baris_lain(t: Dict[str, Any], line_id: str) -> bool:
+    """Tinjauan akhir G3 (U-I1) — kas yang lahir DARI baris mutasi (`ref_type="bank_statement_line"`: catat dari mutasi,
+    titipan) adalah gerak buku baris itu sendiri. Kas seperti itu milik baris LAIN tidak pernah menjadi pasangan baris
+    ini — dulu kas tertinggal baris A (jurnal gagal) ditawarkan & diterima sebagai pasangan baris B bernominal sama,
+    lalu "Batalkan pencatatan" di A mem-void kas yang sudah tercocok ke B (B "cocok" tanpa gerak buku)."""
+    return (t or {}).get("ref_type") == "bank_statement_line" and ((t or {}).get("ref_id") or "") != (line_id or "")
+
+
 async def _candidate_txns(bank_account_id: str, entity_ids: Optional[List[str]],
                           include_partial: bool = True) -> List[Dict[str, Any]]:
     acc = await db.bank_accounts.find_one({"id": bank_account_id}, {"_id": 0})
@@ -912,7 +920,8 @@ async def candidates(line_id: str, entity_ids: Optional[List[str]] = None, limit
     cfg = await load_cfg(ln.get("entity_id", ""))
     rules = await _active_rules(ln["bank_account_id"], entity_ids)
     rule = _rule_for(ln, rules)
-    txns = await _candidate_txns(ln["bank_account_id"], entity_ids)
+    txns = [t for t in await _candidate_txns(ln["bank_account_id"], entity_ids)
+            if not milik_baris_lain(t, ln["id"])]   # tinjauan akhir G3 (U-I1)
     scored = []
     for t in txns:
         s = score_pair(ln, t, cfg, rule) if mode == "single" else _score_part(ln, t, cfg, rule, mode, total)
@@ -946,6 +955,9 @@ async def _assert_target(ln: Dict[str, Any], t: Dict[str, Any], entity_ids: Opti
     buku rekening baris ini, arah dana sama, belum void."""
     if t.get("status") == "void":
         raise ValueError(f"Transaksi {t.get('number')} sudah void")
+    if milik_baris_lain(t, ln.get("id") or ""):   # tinjauan akhir G3 (U-I1)
+        raise ValueError(f"Kas {t.get('number')} lahir dari mutasi bank lain, jadi hanya bisa ditautkan ke mutasi itu "
+                         "sendiri. Pilih transaksi buku lain.")
     if _norm_dir(t.get("direction")) != _norm_dir(ln.get("direction")):
         raise ValueError(f"Arah dana transaksi {t.get('number')} berbeda dgn mutasi")
     acc = await db.bank_accounts.find_one({"id": ln.get("bank_account_id")}, {"_id": 0})
@@ -1190,6 +1202,8 @@ async def auto_match(bank_account_id: str, entity_ids: Optional[List[str]] = Non
         rule = _rule_for(ln, rules)
         scored = []
         for t in txns:
+            if milik_baris_lain(t, ln["id"]):   # tinjauan akhir G3 (U-I1) — kas tertinggal baris lain bukan pasangan
+                continue
             avail = _round(_round(t.get("amount")) - _round(t.get("reconciled_amount")) - used.get(t["id"], 0.0))
             if avail <= EPS:
                 continue
