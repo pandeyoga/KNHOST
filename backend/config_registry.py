@@ -239,6 +239,11 @@ REFS = ("payment_term", "uom", "department")
 _REGISTRY: Dict[str, Dict[str, Any]] = {}
 _ORDER: List[str] = []
 
+#: G2-D (4c) — bidang yang WAJIB ditulis setiap kunci baru: izin pengubah · lingkup · bertanggal atau tidak.
+KONVENSI: Tuple[str, ...] = ("permission", "scopes", "bertanggal")
+#: kunci → bidang `KONVENSI` yang ditulis pemanggil `E()` (bukan bawaan diam-diam).
+_EKSPLISIT: Dict[str, frozenset] = {}
+
 
 def legacy_target(key: str) -> Tuple[str, str]:
     """Peta kunci registry → (scope dokumen `system_settings`, dot-path di dalam dokumen).
@@ -269,7 +274,7 @@ def E(
     step: Optional[float] = None,
     options: Optional[Sequence[Dict[str, str]]] = None,
     unit: str = "",
-    scopes: Sequence[str] = ("global", "entity"),
+    scopes: Optional[Sequence[str]] = None,
     consumers: Sequence[str] = (),
     risk: str = "low",
     requires_reason: bool = False,
@@ -282,7 +287,7 @@ def E(
     permission: Optional[Tuple[str, str]] = None,
     value_format: str = "",
     sensitif_baca: Optional[bool] = None,
-    bertanggal: bool = False,
+    bertanggal: Optional[bool] = None,
     section: str = "",
     items: str = "",
     ordered: bool = False,
@@ -293,7 +298,15 @@ def E(
 
     KF-T4 — `section` (wajib: sub-judul yang terdaftar pada kelompoknya; id kelompok lama diterjemahkan lewat
     `GROUP_ALIASES` dan memberi sub-judul tujuannya bila ada) · `items`/`ordered` (isi daftar) · `ref` (teks rujukan
-    master) · `edit_at` (`{view, preset}`: kartu tanpa editor, diubah di layar lain)."""
+    master) · `edit_at` (`{view, preset}`: kartu tanpa editor, diubah di layar lain).
+
+    G2-D (4c, 08-IZ-08) — `permission`, `scopes`, `bertanggal` yang DITULIS pemanggil dicatat (`eksplisit(key)`); tanpa
+    itu tetap berbawaan `settings.manage` · `(global, entity)` · tidak bertanggal. Kunci baru wajib menulis ketiganya
+    (penjaga `scripts/guardrails/verify_config_convention.py`, INV-CFG-KONV)."""
+    ditulis = frozenset(n for n, v in (("permission", permission), ("scopes", scopes), ("bertanggal", bertanggal))
+                        if v is not None)
+    scopes = ("global", "entity") if scopes is None else scopes
+    bertanggal = bool(bertanggal)
     if key in _REGISTRY:
         raise ValueError(f"config_registry: kunci ganda '{key}'")
     if type not in TYPES:
@@ -393,6 +406,7 @@ def E(
     }
     _REGISTRY[key] = entry
     _ORDER.append(key)
+    _EKSPLISIT[key] = ditulis
     return entry
 
 
@@ -410,6 +424,13 @@ def require(key: str) -> Dict[str, Any]:
     if not entry:
         raise KeyError(f"Setting '{key}' tidak ada di registry")
     return entry
+
+
+def eksplisit(key: str) -> frozenset:
+    """G2-D (4c) — bidang `KONVENSI` yang ditulis eksplisit saat kunci didaftarkan. Kunci tak dikenal → `KeyError`."""
+    if key not in _REGISTRY:
+        raise KeyError(f"Setting '{key}' tidak ada di registry")
+    return _EKSPLISIT.get(key, frozenset())
 
 
 def default_of(key: str) -> Any:

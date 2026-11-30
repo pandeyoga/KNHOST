@@ -273,6 +273,10 @@ STATIK=(
   "guard:config_text SELF-TEST (bukti-merah satu kasus per aturan T1–T7)|python scripts/guardrails/verify_config_text.py --self-test"
   "guard:config_text (INV-CFG-TXT, teks Pengaturan awam & bersub-judul)|python scripts/guardrails/verify_config_text.py"
   "config_key_index (KF-T4, indeks kunci layar selaras registry)|python scripts/gen_config_key_index.py --check"
+  # G2-D (4c) — kunci BARU menulis izin pengubah, lingkup, dan bertanggal-tidaknya di `E(...)`; kunci lama di garis
+  # dasar `scripts/guardrails/data/konvensi_kunci_lama.json` (hanya menyusut).
+  "guard:config_convention SELF-TEST (bukti-merah tujuh kasus)|python scripts/guardrails/verify_config_convention.py --self-test"
+  "guard:config_convention (INV-CFG-KONV, kunci baru menyebut izin, lingkup, bertanggal)|python scripts/guardrails/verify_config_convention.py"
   # PM-T1 — kosakata cara bayar hanya dari daftar induk: layar lewat `config/paymentMethods.js`, server lewat
   # `services/payment_method_service.py` (pengecualian beralasan: termin, kategori kas, jenis pengembalian retur/rekening).
   "guard:payment_vocab SELF-TEST (bukti-merah dua arah, 18 kasus)|python scripts/guardrails/verify_payment_vocab.py --self-test"
