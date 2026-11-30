@@ -2638,7 +2638,8 @@ async def post_contra_bon_deduction(*, cb_id: str, deduction_id: str, entity_id:
 
     Lawan akun per jenis potongan:
       * `supplier_advance` → Dr 2-1100 Hutang / Cr uang muka pemasok (aset dipakai; `akun_uang_muka_pemasok`: 1-1400
-        sampai PT memindah saldonya, sesudahnya akun pemetaan PT bawaan 1-1410 — Kas & Bank 4)
+        sampai PT memindah saldonya, sesudahnya akun pemetaan PT bawaan 1-1410 — Kas & Bank 4). G5-B — kontrabon Hutang
+        Biaya: Dr 2-1120 / Cr uang muka vendor biaya 1-1420 (`akun_uang_muka_vendor`, potret `ap_ledger` kontrabon)
       * `supplier_penalty` → Dr 2-1100 Hutang / Cr 4-9300 Pendapatan Denda
       * `match_variance`   → Dr 2-1100 Hutang / Cr 2-1150 GR/IR (barangnya memang tak diterima)
       * `other_agreed`     → Dr 2-1100 Hutang / Cr 4-9000 Pendapatan Lain-lain
@@ -2653,8 +2654,11 @@ async def post_contra_bon_deduction(*, cb_id: str, deduction_id: str, entity_id:
         "match_variance": ACC_GRIR,
         "other_agreed": ACC_PENDAPATAN_LAIN,
     }
-    credit = (await akun_uang_muka_pemasok(entity_id) if kind == "supplier_advance"
-              else credit_by_kind.get(kind))
+    if kind == "supplier_advance":   # G5-B (VB-4) — akun uang muka kolam jenis hutang potret kontrabon (biaya → 1-1420)
+        cb_doc = await db.contra_bons.find_one({"id": cb_id or "__none__"}, {"_id": 0, "ap_ledger": 1}) or {}
+        credit = await akun_uang_muka_vendor(entity_id, cb_doc.get("ap_ledger"))
+    else:
+        credit = credit_by_kind.get(kind)
     amount = round(float(amount or 0), 2)
     src = f"{cb_id}:{deduction_id}"
     if not credit or amount <= EPS or await _already_posted("contra_bon_deduction", src):

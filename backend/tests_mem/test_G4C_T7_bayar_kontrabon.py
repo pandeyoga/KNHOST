@@ -80,11 +80,16 @@ async def test_G4C_T7_U5_kontrabon_satu_jenis_dan_potongan(klien, kepala_admin, 
     assert r.status_code == 200, r.text
     cb = r.json()
     assert cb["ap_ledger"] == "biaya"
-    for kind in ("purchase_return", "supplier_advance", "match_variance"):
+    for kind in ("purchase_return", "match_variance"):
         r = await klien.post(f"/api/contra-bons/{cb['id']}/deductions", headers=kepala_admin,
                              json={"kind": kind, "ref_id": "x", "bill_id": siap["b2"], "amount": 1000,
                                    "reason_code": "cb_qty_shortfall"})
         assert r.status_code == 400 and "tidak berlaku untuk kontrabon tagihan biaya" in r.text, (kind, r.text)
+    # G5-B T6 (VB-4) — potongan uang muka kini berlaku untuk kontrabon Hutang Biaya (kolam 1-1420); dokumen sumber yang
+    # tidak ada tetap ditolak (`test_G5B_T6_kontrabon.py` U2 menguji yang sah).
+    r = await klien.post(f"/api/contra-bons/{cb['id']}/deductions", headers=kepala_admin,
+                         json={"kind": "supplier_advance", "ref_id": "x", "amount": 1000})
+    assert r.status_code == 400 and "tidak tersedia" in r.text, r.text
     r = await klien.post(f"/api/contra-bons/{cb['id']}/deductions", headers=kepala_admin,
                          json={"kind": "supplier_penalty", "amount": 27000, "reason_code": "cb_supplier_late"})
     assert r.status_code == 200, r.text
