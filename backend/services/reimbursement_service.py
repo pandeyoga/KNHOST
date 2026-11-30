@@ -691,16 +691,50 @@ def _kunci_masukan(doc: Dict[str, Any]) -> str:
     return f"reimbursement:{doc['id']}" if gen <= 0 else f"reimbursement:{doc['id']}#{gen}"
 
 
+def _semua_kunci_masukan(doc: Dict[str, Any]) -> List[str]:
+    """Kunci sumber masukan gaji klaim untuk SEMUA generasi (`reimbursement:<id>`, `…#1` … `…#gaji_gen`)."""
+    gen = int((doc.get("hutang") or {}).get("gaji_gen") or 0)
+    return [f"reimbursement:{doc['id']}"] + [f"reimbursement:{doc['id']}#{n}" for n in range(1, gen + 1)]
+
+
+async def _masukan_hidup(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """G5-C R3 (R2-B1) — masukan gaji klaim yang BELUM dibatalkan, dicari dari kunci sumber semua generasi, bukan dari
+    `hutang.pay_input_id` saja: kiriman yang mati sesudah masukan terbit tetapi sebelum hutang ditandai `lewat_gaji`
+    meninggalkan masukan hidup tanpa tautan (gaji tetap akan membayarnya)."""
+    return await db.hr_pay_inputs.find({"source_key": {"$in": _semua_kunci_masukan(doc)},
+                                        "status": {"$ne": "cancelled"}}, {"_id": 0}).to_list(None)
+
+
+PESAN_MASUKAN_HIDUP = ("Klaim {nomor} masih punya masukan gaji yang belum dibatalkan ({label}, periode {periode}, "
+                       "{status}), jadi tidak bisa dibayar Finance — uangnya akan keluar dua kali. Tekan Kirim ulang ke "
+                       "slip gaji agar klaim tersambung ke masukan itu, atau minta HR membatalkannya di SDM › Penggajian › "
+                       "Komponen & Masukan lalu Bayar lagi.")
+
+
+async def _tolak_bila_masukan_hidup(doc: Dict[str, Any]) -> None:
+    """R2-B1 — klaim jalur slip yang masih punya masukan gaji hidup tidak boleh dibayar Finance (409 berkalimat)."""
+    from services import hr_pay_inputs
+    hidup = await _masukan_hidup(doc) if doc.get("cara_bayar") == "slip_gaji" else []
+    if hidup:
+        m = hidup[0]
+        raise _galat(409, PESAN_MASUKAN_HIDUP.format(
+            nomor=_nomor(doc), label=m.get("label") or "masukan gaji", periode=m.get("pay_period") or "",
+            status=hr_pay_inputs.STATUS_LABEL.get(m.get("status", ""), m.get("status", "")).lower()))
+
+
 async def _boleh_alih_finance(doc: Dict[str, Any]) -> bool:
     """G5-C R1 (T4 M1) + R2 (N4) — klaim jalur slip gaji yang hutangnya TIDAK akan dilunasi gaji, jadi boleh dibayar
     Finance: masukan gajinya dibatalkan (`lewat_gaji` + masukan batal), atau kirimannya ke slip gaji belum pernah berhasil
-    (`open` tanpa masukan hidup — gagal saat disetujui atau saat dikirim ulang)."""
+    (`open` tanpa masukan — gagal saat disetujui atau saat dikirim ulang). R3 (R2-B1): "tanpa masukan" dibaca dari kunci
+    sumber semua generasi (`_masukan_hidup`), bukan dari `pay_input_id` saja."""
     h = doc.get("hutang") or {}
     if doc.get("cara_bayar") != "slip_gaji":
         return False
     if h.get("status") == "open":
-        return not h.get("pay_input_id")
-    return await _masukan_dibatalkan(doc)
+        boleh = not h.get("pay_input_id")
+    else:
+        boleh = await _masukan_dibatalkan(doc)
+    return boleh and not await _masukan_hidup(doc)
 
 
 PESAN_KIRIM_ULANG_GAGAL = ("Klaim {nomor} belum bisa dikirim ke slip gaji: {sebab} Hutangnya tetap terbuka — bayar lewat "
@@ -748,17 +782,26 @@ async def status_gaji(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Keadaan masukan gaji klaim jalur slip (dibaca, bukan disimpan): menunggu proses gaji / terpakai di penggajian /
     dibatalkan."""
     from services import hr_pay_inputs
-    pid = (doc.get("hutang") or {}).get("pay_input_id") or ""
-    if not pid:
-        return None
-    inp = await hr_pay_inputs.get_input(pid) or {}
+    h = doc.get("hutang") or {}
+    pid = h.get("pay_input_id") or ""
+    if pid:
+        inp = await hr_pay_inputs.get_input(pid) or {}
+    else:
+        # G5-C R3 (R2-B1) — kiriman yang mati sesudah masukan terbit (sebelum `lewat_gaji`): masukannya tetap terbaca
+        # lewat kunci sumber generasi ini → terlihat di rincian, dihormati Bayar, dibatalkan Anulir.
+        if doc.get("cara_bayar") != "slip_gaji" or not h:
+            return None
+        inp = safe_doc(await db.hr_pay_inputs.find_one({"source_key": _kunci_masukan(doc)}, {"_id": 0}))
+        if not inp:
+            return None
+        pid = inp["id"]
     run = {}
     if inp.get("used_run_id"):
         run = await db.hr_payroll_runs.find_one({"id": inp["used_run_id"]}, {"_id": 0, "number": 1, "status": 1}) or {}
     return {"input_id": pid, "status": inp.get("status", ""),
             "status_label": hr_pay_inputs.STATUS_LABEL.get(inp.get("status", ""), inp.get("status", "")),
             "periode": inp.get("pay_period", ""), "run_number": run.get("number", ""),
-            "run_status": run.get("status", "")}
+            "run_status": run.get("status", ""), "tersambung": bool(h.get("pay_input_id"))}
 
 
 PESAN_BERUBAH_SETUJUI = ("Klaim {nomor} sudah berubah ({keadaan}) saat disetujui lagi, jadi tidak ada yang diproses. Muat "
@@ -878,6 +921,7 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
         return await rincian(doc_id)
     # G5-C R1 (T4 M1) — klaim slip yang masukan gajinya dibatalkan HR boleh dibayar Finance (tidak macet). Masukan yang
     # masih hidup → 409 (uang tidak keluar dua kali: gaji + kas).
+    await _tolak_bila_masukan_hidup(doc)   # G5-C R3 (R2-B1) — uang tidak keluar dua kali (gaji + kas)
     alih = await _boleh_alih_finance(doc)
     if doc.get("cara_bayar") != "finance" and not alih:
         raise _galat(409, f"Klaim {_nomor(doc)} dibayar lewat slip gaji, bukan oleh Finance.")
@@ -908,6 +952,7 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
                            detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
+        await _tolak_bila_masukan_hidup(lk)   # R2-B1 — diperiksa ulang di bawah klaim (masukan terbit di jendela)
         if alih and not await _boleh_alih_finance(lk):
             raise _galat(409, f"Klaim {_nomor(lk)} dibayar lewat slip gaji, bukan oleh Finance.")
         try:

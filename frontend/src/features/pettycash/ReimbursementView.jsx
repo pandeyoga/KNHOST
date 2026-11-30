@@ -61,7 +61,12 @@ export const gajiDibatalkan = (r) => r?.status === "disetujui" && r?.cara_bayar 
 /** G5-C R2 (N4) — klaim slip yang kirimannya ke slip gaji belum pernah berhasil (hutang terbuka tanpa masukan, galat
  *  kiriman tercatat): sama dengan server `_boleh_alih_finance`. */
 export const gajiGagalDikirim = (r) => r?.status === "disetujui" && r?.cara_bayar === "slip_gaji"
-  && r?.hutang?.status === "open" && !r?.hutang?.pay_input_id && !!r?.hutang?.gaji_error;
+  && r?.hutang?.status === "open" && !r?.hutang?.pay_input_id && !!r?.hutang?.gaji_error
+  && !(r?.gaji && r.gaji.status !== "cancelled");
+/** G5-C R3 (R2-B1) — kiriman ke slip gaji terhenti sesudah masukan gajinya terbit (rincian `gaji.tersambung=false`,
+ *  masukan masih hidup): Bayar Finance ditolak server; Kirim ulang menyambungkan klaim ke masukan itu. */
+export const gajiBelumTersambung = (r) => r?.status === "disetujui" && r?.cara_bayar === "slip_gaji"
+  && r?.hutang?.status === "open" && r?.gaji?.tersambung === false && r?.gaji?.status !== "cancelled";
 /** Tombol "Bayar": klaim disetujui jalur Finance yang hutangnya terbuka, atau klaim slip yang tidak akan dilunasi gaji. */
 export const bolehBayarKlaim = (r) => (r?.status === "disetujui" && r?.cara_bayar === "finance" && r?.hutang?.status === "open")
   || gajiDibatalkan(r) || gajiGagalDikirim(r);
@@ -507,7 +512,7 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
             {bolehBatal && (
               <button type="button" data-testid="rmb-batal-btn" className="secondary-button btn-sm whitespace-nowrap" disabled={busy}
                 onClick={batal}><Ban size={13} aria-hidden="true" /> Batalkan</button>)}
-            {canApprove && (gajiDibatalkan(doc) || gajiGagalDikirim(doc)) && (
+            {canApprove && (gajiDibatalkan(doc) || gajiGagalDikirim(doc) || gajiBelumTersambung(doc)) && (
               <button type="button" data-testid="rmb-kirim-ulang-btn" className="secondary-button btn-sm whitespace-nowrap"
                 disabled={busy} onClick={() => act("approve", {}, `${doc.number} dikirim ulang ke slip gaji.`)}>
                 <Send size={13} aria-hidden="true" /> Kirim ulang ke slip gaji</button>)}
@@ -546,6 +551,11 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
                       : `Jurnal pembalik ${doc.number} masih gagal.`))}>
                   <RotateCcw size={13} aria-hidden="true" /> Ulangi jurnal pembalik</button>)}
             </div>)}
+          {gajiBelumTersambung(doc) && (
+            <p className="text-fs-12 text-kn-warning-text" data-testid="rmb-gaji-belum-tersambung">
+              Masukan gaji klaim ini sudah ada ({(doc.gaji.status_label || "").toLowerCase()}) tetapi belum tersambung karena
+              prosesnya terhenti. Tekan Kirim ulang ke slip gaji untuk menyambungkannya. Selama masukan itu hidup, klaim ini
+              tidak bisa dibayar Finance.</p>)}
           {gajiDibatalkan(doc) && (
             <p className="text-fs-12 text-kn-warning-text" data-testid="rmb-gaji-batal">
               Masukan gaji klaim ini dibatalkan, jadi hutangnya belum dilunasi gaji. Kirim ulang ke slip gaji, atau bayar lewat

@@ -440,6 +440,21 @@ describe("Kas Kecil › Reimbursement", () => {
     expect(q(host, "rmb-kirim-ulang-btn")).not.toBeNull();
   });
 
+  test("G5-C R3 (R2-B1): masukan gaji hidup belum tersambung → tanpa Bayar, Kirim ulang + kalimat", async () => {
+    const hutang = { amount: 70000, status: "open", pay_input_id: "", gaji_error: "galat kiriman lama" };
+    const baris = RMB("rmb_7", { status: "disetujui", cara_bayar: "slip_gaji", periode_gaji: "2026-12", gl_status: "posted",
+      hutang });
+    const rinci = { ...baris, gaji: { input_id: "pinp_7", status: "approved", status_label: "Disahkan", periode: "2026-12",
+      tersambung: false } };
+    routeGet({ "/expense-categories": KAT, "/kas-kecil/reimbursement": RMB_LIST([baris]), "/kas-kecil/reimbursement/rmb_7": rinci,
+      "/bank-accounts": REK });
+    const host = await kasKecil(user({ reimbursement: ["view", "approve", "pay"] }, "usr_fin", "Fina"));
+    await click(q(host, "rmb-row-rmb_7"));
+    expect(teks(q(host, "rmb-gaji-belum-tersambung"))).toContain("belum tersambung");
+    expect(q(host, "rmb-kirim-ulang-btn")).not.toBeNull();
+    expect(q(host, "rmb-bayar-btn")).toBeNull();
+  });
+
   test("G5-C R2 (N3): jurnal pembalik anulir gagal → kalimat + Ulangi jurnal pembalik (reimbursement.void)", async () => {
     const doc = RMB("rmb_5", { status: "dianulir", cara_bayar: "slip_gaji", hutang: { amount: 200000, status: "batal" },
       alasan_anulir: "klaim ganda", anulir_gl_status: "failed", anulir_gl_error: "akun beban dinonaktifkan" });
