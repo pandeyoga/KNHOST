@@ -43,3 +43,65 @@ def test_G6D_T4_U3_self_test_bukti_merah():
     out = _jalan("--self-test")
     assert out.returncode == 0, out.stdout + out.stderr
     assert "self-test" in out.stdout.lower()
+
+
+# ─── Putaran perbaikan 1 (tinjauan T4 I1; probe t4_probe/t4_probe2) ─────────────────────────────────────────────────
+def _akar(tmp_path, berkas: dict) -> Path:
+    (tmp_path / "services").mkdir(exist_ok=True)
+    for nama, isi in berkas.items():
+        (tmp_path / "services" / nama).write_text(isi, encoding="utf-8")
+    return tmp_path
+
+
+def test_G6D_T4_U4_pembungkus_yang_meneruskan_source_type_dipindai(tmp_path):
+    """Pembungkus (`twin_je(source_type=…)` → `post_paired_entry(source_type=source_type)`, `_post_opening(…, "x", …)`
+    posisional) membuat pemanggilnya dipindai; jenis baru di pemanggil = merah."""
+    akar = _akar(tmp_path, {
+        "uang.py": ("from services import gl_service as gl\n\n\n"
+                    "async def twin_je(*, source_type, pair_id, lines):\n"
+                    "    await gl.post_paired_entry(source_type=source_type, source_id=pair_id + ':a', lines=lines)\n\n\n"
+                    "async def _post_opening(acc, amount, source_type, source_id):\n"
+                    "    await gl._insert_entry(lines=[], source_type=source_type, source_id=source_id)\n"),
+        "pinjaman.py": ("from services import uang as ims\nfrom services.uang import _post_opening\n\n\n"
+                        "async def a():\n"
+                        "    await ims.twin_je(source_type='pinjaman_baru_uji', pair_id='p', lines=[])\n"
+                        "    await _post_opening({}, 1, 'saldo_awal_baru_uji', 'x')\n"
+                        "    await ims.twin_je(source_type='interco_loan', pair_id='p', lines=[])\n")})
+    out = _jalan("--akar", str(akar))
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "pinjaman_baru_uji" in out.stdout and "saldo_awal_baru_uji" in out.stdout, out.stdout
+    assert "`interco_loan`" not in out.stdout                       # terklasifikasi → tidak merah
+
+
+def test_G6D_T4_U5_posisional_konstanta_atribut_dan_fungsi_pembantu(tmp_path):
+    """`reverse_document('x', …)` posisional; `gl.SOURCE_*` (konstanta modul lain); fungsi pembantu yang mengembalikan
+    (jenis, id) harfiah — semuanya diselesaikan dan diperiksa."""
+    akar = _akar(tmp_path, {
+        "gl_service.py": "SOURCE_BARU = 'konstanta_baru_uji'\nSOURCE_LAMA = 'vendor_bill'\n",
+        "b.py": ("from services import gl_service as gl\n\n\n"
+                 "def sumber(d):\n"
+                 "    if d.get('x'):\n        return 'pembantu_baru_uji', d['id']\n"
+                 "    return ('subcon_issue', d['id']) if d else ('subcon_receipt', '')\n\n\n"
+                 "async def a(d):\n"
+                 "    await gl.reverse_document('balik_baru_uji', d['id'], reason='x')\n"
+                 "    await gl.preflight_entry(lines=[], entity_id='', source_type=gl.SOURCE_BARU)\n"
+                 "    await gl.preflight_entry(lines=[], entity_id='', source_type=gl.SOURCE_LAMA)\n"
+                 "    st, sid = sumber(d)\n"
+                 "    await gl.post_durable('c', d['id'], None, source_type=st, source_id=sid)\n")})
+    out = _jalan("--akar", str(akar))
+    assert out.returncode == 1, out.stdout + out.stderr
+    for jenis in ("balik_baru_uji", "konstanta_baru_uji", "pembantu_baru_uji"):
+        assert f"`{jenis}`" in out.stdout, (jenis, out.stdout)
+    for jenis in ("vendor_bill", "subcon_issue", "subcon_receipt"):
+        assert f"`{jenis}`" not in out.stdout, (jenis, out.stdout)
+
+
+def test_G6D_T4_U6_nilai_tak_terselesaikan_merah_bukan_dilewati(tmp_path):
+    """`source_type` yang tidak bisa dipastikan statik (bukan parameter yang diteruskan) = merah [4] "perlu ditinjau"."""
+    akar = _akar(tmp_path, {"c.py": ("from services import gl_service as gl\nfrom services import registri\n\n\n"
+                                     "async def a(doc):\n"
+                                     "    st = registri.jenis_untuk(doc)\n"
+                                     "    await gl._insert_entry(lines=[], source_type=st, source_id=doc['id'])\n")})
+    out = _jalan("--akar", str(akar))
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "[4]" in out.stdout and "c.py" in out.stdout and "perlu ditinjau" in out.stdout, out.stdout
