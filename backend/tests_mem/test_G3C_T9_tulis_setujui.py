@@ -33,7 +33,10 @@ async def test_G3C_T9_U1_setujui_dan_ubah_harga_ditolak_tanpa_lihat(klien, db, p
         assert r.status_code == 403, (url, r.status_code, r.text)
         assert "Admin" in r.json().get("detail", "")   # kalimat manusia (standar Z6), bukan kode izin
     me = (await klien.get("/api/auth/me", headers=h)).json()["permissions"]
-    assert "approve" not in (me.get("order") or []) and "override" not in (me.get("order") or [])
+    assert "approve" not in (me.get("order") or [])
+    # Tinjauan akhir G3 (I-4) — override bukan izin harga: tetap berlaku (alamat/termin/qty); ubah harga baris ditolak
+    # di `so_override_service.apply` (uji `test_G3C_FX_I4_override`).
+    assert "override" in (me.get("order") or [])
     assert "set_price" not in (me.get("od_pricing") or []) and "create" not in (me.get("price_approval") or [])
 
 

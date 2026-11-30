@@ -204,7 +204,10 @@ PRASYARAT: Dict[Pasangan, str] = {
     ("incentive", "view_margin"): "harga_pokok",
     # M39 (a) pengguna tersamar tidak mengajukan harga khusus / mengubah harga baris; (b) tidak menyetujui dokumen
     # bernilai — izin tulis/setujui harga jual berlaku bersama izin lihat harga jual.
-    ("order", "approve"): "harga_jual", ("order", "override"): "harga_jual", ("order", "approve_price_edit"): "harga_jual",
+    # Tinjauan akhir G3 (I-4): `order.override` BUKAN prasyarat — override juga mengubah alamat, tanggal, termin, catatan,
+    # qty, dan baris (pekerjaan inti Admin Sales); syarat lihat harga jual ditegakkan HANYA saat harga/diskon baris
+    # berubah (`so_override_service.apply` → `nominal.wajib_lihat`).
+    ("order", "approve"): "harga_jual", ("order", "approve_price_edit"): "harga_jual",
     ("price_approval", "create"): "harga_jual", ("price_approval", "update"): "harga_jual",
     ("price_approval", "approve"): "harga_jual", ("price_approval", "reject"): "harga_jual",
     ("od_pricing", "set_price"): "harga_jual", ("od_pricing", "lock"): "harga_jual",

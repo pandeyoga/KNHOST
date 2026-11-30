@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Trash2, RotateCcw, Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency } from "../../utils/formatters";
+import { NOMINAL_MASK_RP, formatCurrency, isMasked } from "../../utils/formatters";
 
 /** Baris SO yang bisa di-override: qty (non-roll), harga/diskon (butuh persetujuan), hapus, tambah. */
 export function OverrideLinesEditor({ items, lines, setLines, adds, setAdds }) {
@@ -12,6 +12,9 @@ export function OverrideLinesEditor({ items, lines, setLines, adds, setAdds }) {
         const v = lines[it.product_id] || {};
         const removed = !!v.remove;
         const roll = it.purchase_mode === "roll";
+        // Tinjauan akhir G3 (I-4, M39 a) — harga tersamar untuk peran ini: harga & diskon baris tidak bisa diubah
+        // (server menolak 403) dan penanda "••••" tidak pernah dikirim balik; qty, hapus, dan tambah barang tetap.
+        const masked = isMasked(it.price);
         return (
           <div key={it.product_id} data-testid={`override-line-${it.product_id}`}
             className={`rounded-md border px-2.5 py-2 ${removed ? "border-[#F5C2C0] bg-[#FDF2F1] opacity-70" : "border-[#EFF0F2] bg-white"}`}>
@@ -26,13 +29,23 @@ export function OverrideLinesEditor({ items, lines, setLines, adds, setAdds }) {
               <div className="mt-1.5 grid grid-cols-3 gap-2">
                 <Field label={`Qty (${it.unit})`} testId={`override-qty-${it.product_id}`} disabled={roll}
                   value={v.quantity ?? it.quantity} onChange={(x) => set(it.product_id, { quantity: x })} />
-                <Field label="Harga satuan" testId={`override-price-${it.product_id}`}
-                  value={v.price ?? it.price} onChange={(x) => set(it.product_id, { price: x })} />
-                <Field label="Diskon %" testId={`override-disc-${it.product_id}`}
+                {masked ? (
+                  <MaskedField label="Harga satuan" testId={`override-price-${it.product_id}`} value={NOMINAL_MASK_RP} />
+                ) : (
+                  <Field label="Harga satuan" testId={`override-price-${it.product_id}`}
+                    value={v.price ?? it.price} onChange={(x) => set(it.product_id, { price: x })} />
+                )}
+                <Field label="Diskon %" testId={`override-disc-${it.product_id}`} disabled={masked}
+                  title={masked ? PETUNJUK_HARGA_TERSAMAR : undefined}
                   value={v.discount_percent ?? (it.discount_percent || 0)} onChange={(x) => set(it.product_id, { discount_percent: x })} />
               </div>
             )}
             {roll && !removed && <p className="mt-1 text-[10px] text-[#8E8E93]">Baris per-roll — qty mengikuti roll; ubah lewat tombol "Ganti Roll".</p>}
+            {masked && !removed && (
+              <p className="mt-1 text-[10px] text-[#8E8E93]" data-testid={`override-price-locked-${it.product_id}`}>
+                {PETUNJUK_HARGA_TERSAMAR}
+              </p>
+            )}
           </div>
         );
       })}
@@ -41,13 +54,24 @@ export function OverrideLinesEditor({ items, lines, setLines, adds, setAdds }) {
   );
 }
 
-function Field({ label, value, onChange, testId, disabled = false }) {
+const PETUNJUK_HARGA_TERSAMAR = "Harga disembunyikan untuk peran Anda — harga & diskon baris diubah oleh pemegang izin harga.";
+
+function Field({ label, value, onChange, testId, disabled = false, title }) {
   return (
-    <label className="block">
+    <label className="block" title={title}>
       <span className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</span>
       <input data-testid={testId} type="number" min="0" className="field" disabled={disabled} value={value}
         onChange={(e) => onChange(e.target.value)} />
     </label>
+  );
+}
+
+function MaskedField({ label, value, testId }) {
+  return (
+    <div className="block" title={PETUNJUK_HARGA_TERSAMAR}>
+      <span className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</span>
+      <p data-testid={testId} className="field tabular-nums text-[#8E8E93]">{value}</p>
+    </div>
   );
 }
 

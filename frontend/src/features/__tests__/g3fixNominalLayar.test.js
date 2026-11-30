@@ -3,12 +3,15 @@
 //         nominal per pembaca), bukan `documents/generate|preview` (mesin lama yang mencetak harga utuh); tombol tampil
 //         bagi pemegang `document.print` (izin yang sama dengan server).
 //   I-2 — Jejak Dokumen: simpul bernominal tersamar ("••••") menulis "Rp ••••" (bukan hilang) dan tetap bisa dibuka.
+//   I-4 — editor override: harga tersamar → isian harga "Rp ••••" (tidak bisa diubah), diskon terkunci, qty tetap bisa
+//         diubah; penanda tidak pernah masuk ke baris yang dikirim.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { OrderDetailPanel } from "../orders/OrderDetailPanel";
 import { useAppActions } from "../../hooks/useAppActions";
 import TraceGraph from "../documents/trace/TraceGraph";
 import { hasAmount } from "../documents/trace/traceApi";
+import { OverrideLinesEditor } from "../orders/OverrideLinesEditor";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -123,4 +126,27 @@ test("I-2 — Jejak: simpul SO bernilai tersamar menulis 'Rp ••••' dan t
   const buka = host.querySelector('[data-testid="trace-open-so_fx"]');
   expect(buka.disabled).toBe(false);
   expect(hasAmount({ amount: MASK }) && hasAmount({ amount: 5 }) && !hasAmount({ amount: 0 })).toBe(true);
+});
+
+test("I-4 — editor override: harga tersamar terkunci 'Rp ••••', qty tetap bisa diubah tanpa mengirim penanda", async () => {
+  let lines = {};
+  const setLines = (f) => { lines = typeof f === "function" ? f(lines) : f; };
+  const items = [{ product_id: "p1", product_name: "Kain A", sku: "A", quantity: 10, unit: "yard", price: MASK,
+    discount_percent: 0 }];
+  const host = await mount(<OverrideLinesEditor items={items} lines={lines} setLines={setLines} adds={[]} setAdds={() => {}} />);
+  const harga = host.querySelector('[data-testid="override-price-p1"]');
+  expect(harga.tagName).not.toBe("INPUT");
+  expect(harga.textContent).toBe("Rp ••••");
+  expect(host.querySelector('[data-testid="override-disc-p1"]').disabled).toBe(true);
+  expect(host.querySelector('[data-testid="override-price-locked-p1"]').textContent).toMatch(/Harga disembunyikan/);
+  const qty = host.querySelector('[data-testid="override-qty-p1"]');
+  expect(qty.disabled).toBe(false);
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  await act(async () => { setter.call(qty, "12"); qty.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(lines).toEqual({ p1: { quantity: "12" } });
+  expect(JSON.stringify(lines)).not.toContain(MASK);
+  // harga terlihat (pemegang izin) → isian harga tetap bisa diubah
+  const host2 = await mount(<OverrideLinesEditor items={[{ ...items[0], price: 111043 }]} lines={{}} setLines={() => {}}
+    adds={[]} setAdds={() => {}} />);
+  expect(host2.querySelector('[data-testid="override-price-p1"]').tagName).toBe("INPUT");
 });
