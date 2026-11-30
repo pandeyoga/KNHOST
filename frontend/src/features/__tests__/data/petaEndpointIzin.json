@@ -429,7 +429,6 @@
 "GET /payment-variances/pending": {"salah_satu": [], "semua": [["payment_variance", "view"]]},
 "GET /payment-variances/receipt/*": {"salah_satu": [], "semua": [["payment_variance", "view"]]},
 "GET /pdf/branding/*": {"salah_satu": [], "semua": [["pdf_template", "view"]]},
-"GET /pdf/doc-types": {"salah_satu": [], "semua": [["document", "view"]]},
 "GET /pdf/documents/*": {"salah_satu": [], "semua": [["document", "view"]]},
 "GET /pdf/render/*/*": {"salah_satu": [], "semua": [["document", "print"]]},
 "GET /pdf/sample/*": {"salah_satu": [], "semua": [["pdf_template", "view"]]},
