@@ -495,8 +495,12 @@ async def catat(line_id: str, isi: Dict[str, Any], actor: Dict[str, Any], entity
     await tolak_tanpa_izin(jenis, actor)
     ln = await brs._line(line_id, entity_ids)
     ent = await _ent_baris(ln, entity_ids, active_entity)
+    _tolak_bila_dokumen_lain(ln, jenis)
     if JENIS[jenis]["golongan"] == "langsung":
         return await catat_langsung(ln, jenis, isi or {}, actor, ent)
+    _tolak_bila_ada_ajuan(ln)
+    if jenis == "pindah_dana":
+        return await _catat_pindah_dana(ln, isi or {}, actor, ent)
     raise ValueError(PESAN_JENIS)
 
 
@@ -523,6 +527,7 @@ async def catat_langsung(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], ac
     Dipakai juga pintasan lama `bank_recon_service.book_charge`."""
     from core_utils import rupiah, safe_doc
     from services import dual_control
+    _tolak_bila_dokumen_lain(ln, jenis)
     sama = _tolak_bila_ada_ajuan(ln, jenis, isi)
     if sama is not None:
         return {**safe_doc(ln), "hasil": "diajukan", "jenis": jenis, "pesan": _pesan_diajukan(sama)}
@@ -765,3 +770,327 @@ async def _akun_nama(kode: str, ent: str) -> str:
     if not kode:
         return ""
     return ((await gl.effective_accounts([kode], ent or None)).get(kode) or {}).get("name") or ""
+
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+#  JENIS DOKUMEN — Pindah Dana (KB1), Setor pajak (G1-B), setoran PPh 21 / BPJS (PK-22)
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+#: Status `dari_mutasi` di baris: dokumen sedang dibuat/diposting (jurnal gagal → ulang), menunggu orang kedua di
+#: dokumennya, atau tertaut ke kas dokumen.
+DM_PROSES, DM_MENUNGGU, DM_TERTAUT = "proses", "menunggu_persetujuan", "tertaut"
+DOC_LABEL = {"fund_transfer": "Pindah Dana", "tax_remittance": "Setor pajak", "statutory_remittance": "Setoran gaji"}
+#: Izin membatalkan pencatatan per jenis (semua wajib) = izin batal dokumennya + `cash.create` (melepas tautan).
+IZIN_BATAL: Dict[str, Tuple[Tuple[str, str], ...]] = {
+    "pindah_dana": (("cash", "create"), ("cash", "delete")),
+    "setor_pajak": (("cash", "create"), ("tax_remittance", "void")),
+    "setor_gaji": (("cash", "create"), ("payroll", "void")),
+}
+
+
+def _generasi(ln: Dict[str, Any]) -> int:
+    return int(ln.get("catat_generasi") or 0)
+
+
+def kunci_dokumen(ln: Dict[str, Any], jenis: str) -> str:
+    """Kunci idempotensi dokumen dari baris: id baris + jenis + generasi (naik tiap pencatatan dokumen dibatalkan,
+    supaya catat lagi sesudah batal membuat dokumen baru, bukan memakai dokumen yang sudah batal)."""
+    return f"bank_line:{ln['id']}:{jenis}:{_generasi(ln)}"
+
+
+def _tolak_bila_dokumen_lain(ln: Dict[str, Any], jenis: str) -> None:
+    dm = ln.get("dari_mutasi") or {}
+    if dm.get("status") in (DM_PROSES, DM_MENUNGGU) and dm.get("jenis") != jenis:
+        ket = "menunggu persetujuan" if dm["status"] == DM_MENUNGGU else "sedang diproses"
+        raise CatatConflict(f"Mutasi ini sedang dicatat sebagai {dm.get('label') or ''} {dm.get('doc_number') or ''} "
+                            f"({ket}). Selesaikan atau batalkan dokumen itu dulu.")
+
+
+async def _klaim(ln: Dict[str, Any], actor_name: str, syarat: Optional[Dict[str, Any]] = None) -> str:
+    from services import atomic_claim as _saga
+    lk = await _saga.claim("bank_statement_lines", ln["id"], "catat_mutasi", actor=actor_name,
+                           precondition={"status": "unmatched", "ajuan_catat.status": {"$ne": MENUNGGU},
+                                         **(syarat or {})})
+    return (lk.get(_saga.LOCK) or {}).get("token", "")
+
+
+async def _tandai_dokumen(lid: str, info: Dict[str, Any], status: str, actor_name: str) -> None:
+    from core_utils import now_iso
+    await db.bank_statement_lines.update_one({"id": lid}, {"$set": {
+        "dari_mutasi": {**info, "status": status, "at": now_iso(), "by": actor_name}, "updated_at": now_iso()}})
+
+
+async def _tautkan_dokumen(lid: str, kas: Dict[str, Any], info: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
+    """Baris → kas dokumen (1:1, `match_type="dokumen"`). Kas wajib terposting, searah, dan sebesar nominal baris."""
+    from core_utils import now_iso
+    from services import bank_recon_service as brs
+    ln = await brs._line(lid, None)
+    if not kas or kas.get("status") == "void":
+        raise CatatConflict(f"Kas {info.get('label')} {info.get('doc_number')} tidak ditemukan atau sudah dibatalkan.")
+    if kas.get("gl_status") != "posted":
+        await _tandai_dokumen(lid, {**info, "cash_txn_id": kas["id"], "cash_number": kas.get("number", "")},
+                              DM_PROSES, actor_name)
+        raise CatatConflict(f"Kas {kas.get('number', '')} untuk {info.get('label')} {info.get('doc_number')} sudah "
+                            f"tercatat, tetapi jurnalnya gagal: {kas.get('gl_error') or 'belum terbit'}. Perbaiki "
+                            "sebabnya lalu catat lagi dari baris ini (atau ulang dari Posting Gagal).")
+    if abs(_r(kas.get("amount")) - _r(ln.get("amount"))) > EPS or brs._norm_dir(kas.get("direction")) != \
+            brs._norm_dir(ln.get("direction")):
+        raise CatatConflict(f"Kas {kas.get('number', '')} tidak sama nominal/arahnya dengan mutasi ini.")
+    dm = {**info, "cash_txn_id": kas["id"], "cash_number": kas.get("number", ""), "status": DM_TERTAUT,
+          "at": now_iso(), "by": actor_name}
+    await db.bank_statement_lines.update_one({"id": lid}, {"$set": {"dari_mutasi": dm, "suggestions": [],
+                                                                     "updated_at": now_iso()}})
+    try:
+        await brs._link(ln, [{"txn_id": kas["id"], "amount": _r(ln.get("amount"))}], actor_name, "dokumen", "1:1")
+    except Exception:
+        await db.bank_statement_lines.update_one({"id": lid, "status": {"$ne": "matched"}},
+                                                 {"$set": {"dari_mutasi": {**dm, "status": DM_PROSES}}})
+        raise
+    return dm
+
+
+async def _hasil_dokumen(lid: str, info: Dict[str, Any], hasil: str, pesan: str) -> Dict[str, Any]:
+    from core_utils import safe_doc
+    out = safe_doc(await db.bank_statement_lines.find_one({"id": lid}, {"_id": 0}))
+    return {**out, "hasil": hasil, "jenis": info["jenis"], "label": info["label"], "doc_type": info["doc_type"],
+            "doc_id": info["doc_id"], "doc_number": info.get("doc_number", ""),
+            "cash_number": (out.get("dari_mutasi") or {}).get("cash_number", ""), "pesan": pesan}
+
+
+async def _periksa_periode(ent: str, ln: Dict[str, Any]) -> None:
+    from services import gl_service as gl
+    from services.book_date import periksa_periode_dokumen
+    await gl.seed_default_coa()
+    await periksa_periode_dokumen(ent, ln.get("stmt_date") or None, jenis="transaksi bank")
+    await gl.preflight_posting(ent, ln.get("stmt_date") or "")
+
+
+# ── Pindah Dana ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def id_pindah_dana(ent: str, ln: Dict[str, Any]) -> str:
+    import hashlib
+    return "pdn_" + hashlib.sha1(f"{ent}|{kunci_dokumen(ln, 'pindah_dana')}".encode("utf-8")).hexdigest()[:20]
+
+
+def _info_pdn(ln: Dict[str, Any], doc: Dict[str, Any]) -> Dict[str, Any]:
+    return {"jenis": "pindah_dana", "label": "Pindah Dana", "doc_type": "fund_transfer", "doc_id": doc["id"],
+            "doc_number": doc.get("number", ""), "generasi": _generasi(ln),
+            "rekening_lawan_id": (doc["rekening_tujuan_id"] if doc.get("rekening_asal_id") == ln.get("bank_account_id")
+                                  else doc.get("rekening_asal_id"))}
+
+
+async def _pasangan_pdn(ln: Dict[str, Any], doc: Dict[str, Any], kas_lain: Dict[str, Any],
+                        lawan_id: str) -> List[Dict[str, Any]]:
+    """Mutasi pasangan di rekening lawan: belum cocok, arah berlawanan, nominal sama, tanggal dalam jendela
+    `bank.date_window_days`, tanpa pengajuan/pencatatan lain dan tidak sedang diproses."""
+    from datetime import date, timedelta
+    from services import atomic_claim as _saga
+    from services import bank_recon_service as brs
+    cfg = await brs.load_cfg(doc.get("entity_id") or "")
+    w = int(cfg.get("window_days") or 0)
+    try:
+        d0 = date.fromisoformat(str(ln.get("stmt_date") or "")[:10])
+        rentang = {"$gte": (d0 - timedelta(days=w)).isoformat(), "$lte": (d0 + timedelta(days=w)).isoformat() + "~"}
+    except ValueError:
+        rentang = {"$exists": True}
+    arah = "in" if brs._norm_dir(ln.get("direction")) == "out" else "out"
+    rows = await db.bank_statement_lines.find(
+        {"bank_account_id": lawan_id, "entity_id": doc.get("entity_id"), "status": "unmatched", "direction": arah,
+         "amount": _r(kas_lain.get("amount")), "stmt_date": rentang, "id": {"$ne": ln["id"]},
+         "ajuan_catat.status": {"$ne": MENUNGGU}, "dari_mutasi.status": {"$exists": False},
+         _saga.LOCK: {"$exists": False}}, {"_id": 0}).to_list(5)
+    return rows
+
+
+async def _tautkan_pindah_dana(ln: Dict[str, Any], doc: Dict[str, Any], actor_name: str) -> Tuple[str, str]:
+    """Baris → kas kirim (baris keluar) / terima (baris masuk); lalu mutasi pasangan satu-satunya di rekening lawan →
+    kas sisi lainnya. → (status tautan, kalimat pasangan)."""
+    from services import bank_recon_service as brs
+    keluar = brs._norm_dir(ln.get("direction")) == "out"
+    kas_ids = doc.get("kas_ids") or {}
+    kas = await db.cash_transactions.find_one({"id": kas_ids.get("kirim" if keluar else "terima") or "__none__"},
+                                              {"_id": 0})
+    info = _info_pdn(ln, doc)
+    await _tautkan_dokumen(ln["id"], kas, info, actor_name)
+    lain = await db.cash_transactions.find_one({"id": kas_ids.get("terima" if keluar else "kirim") or "__none__"},
+                                               {"_id": 0})
+    lawan = info["rekening_lawan_id"]
+    nama_lawan = (await db.bank_accounts.find_one({"id": lawan}, {"_id": 0, "name": 1}) or {}).get("name") or lawan
+    if not lain or lain.get("status") == "void" or lain.get("gl_status") != "posted":
+        return DM_TERTAUT, f"Sisi rekening {nama_lawan} belum punya kas terposting; cocokkan mutasinya nanti."
+    if float(lain.get("reconciled_amount") or 0) > EPS:
+        return DM_TERTAUT, f"Sisi rekening {nama_lawan} sudah dicocokkan."
+    calon = await _pasangan_pdn(ln, doc, lain, lawan)
+    if len(calon) != 1:
+        ket = "belum ditemukan" if not calon else f"ada {len(calon)} yang mirip"
+        return DM_TERTAUT, (f"Mutasi pasangan di rekening {nama_lawan} {ket}; cocokkan sisi itu dari rekeningnya "
+                            "nanti.")
+    try:
+        await _tautkan_dokumen(calon[0]["id"], lain, {**info, "pasangan_dari": ln["id"],
+                                                       "rekening_lawan_id": ln.get("bank_account_id")}, actor_name)
+    except Exception as exc:  # noqa: BLE001 — sisi utama sudah tertaut; pasangan bisa dicocokkan manual
+        logger.warning("[G3-E1] pasangan Pindah Dana %s gagal ditautkan: %s", doc.get("number"), exc)
+        return DM_TERTAUT, f"Mutasi pasangan di rekening {nama_lawan} belum bisa ditautkan; cocokkan manual."
+    return DM_TERTAUT, f"Mutasi pasangan di rekening {nama_lawan} ikut tertaut."
+
+
+async def _catat_pindah_dana(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any],
+                             ent: str) -> Dict[str, Any]:
+    """PERIKSA (rekening lawan aktif milik PT, periode) → KLAIM baris → Pindah Dana sekali jalan ber-id tetap dari baris
+    (`fund_transfer_service.buat(doc_id=…)`; kontrol `pindah_dana` → menunggu persetujuan) → tautan dua sisi."""
+    from core_utils import now_iso
+    from services import atomic_claim as _saga
+    from services import bank_recon_service as brs
+    from services import fund_transfer_service as fts
+    _periksa_status(ln)
+    keluar = brs._norm_dir(ln.get("direction")) == "out"
+    lawan = str(isi.get("rekening_lawan_id") or "").strip()
+    if not lawan:
+        raise ValueError("Pilih rekening lawan pindah dana (rekening lain PT ini).")
+    if lawan not in {r["id"] for r in await _rekening_lawan(ln, ent)}:
+        raise ValueError("Rekening lawan harus rekening aktif lain milik PT ini.")
+    amount = _r(ln.get("amount"))
+    if amount <= EPS:
+        raise ValueError("Nominal mutasi nol — tidak ada yang bisa dicatat.")
+    asal, tujuan = (ln["bank_account_id"], lawan) if keluar else (lawan, ln["bank_account_id"])
+    doc_id = id_pindah_dana(ent, ln)
+    lama = await db[fts.COLL].find_one({"id": doc_id}, {"_id": 0})
+    if lama and (lama.get("rekening_asal_id"), lama.get("rekening_tujuan_id")) != (asal, tujuan):
+        raise CatatConflict(f"Pindah Dana {lama.get('number')} dari mutasi ini sudah dibuat dengan rekening lain. "
+                            "Batalkan pencatatannya dulu untuk memilih rekening lain.")
+    if not lama:
+        await _periksa_periode(ent, ln)
+    nama = _nama(actor)
+    token = await _klaim(ln, nama)
+    try:
+        if not lama:
+            await fts.buat({"entity_id": ent, "rekening_asal_id": asal, "rekening_tujuan_id": tujuan,
+                            "nominal": amount, "biaya": 0, "tanggal_kirim": ln.get("stmt_date") or "",
+                            "tanggal_terima": ln.get("stmt_date") or "",
+                            "catatan": (str(isi.get("note") or "").strip()
+                                        or f"Dari mutasi bank {(ln.get('description') or '')[:80]}")[:500]},
+                           actor, doc_id=doc_id, dari_mutasi={"line_id": ln["id"], "jenis": "pindah_dana"})
+        doc = await fts._ambil(doc_id)
+        info = _info_pdn(ln, doc)
+        if doc.get("status") == fts.MENUNGGU:
+            await _tandai_dokumen(ln["id"], info, DM_MENUNGGU, nama)
+            await _saga.release("bank_statement_lines", ln["id"], token)
+            return await _hasil_dokumen(ln["id"], info, "menunggu_persetujuan",
+                                        f"Pindah Dana {doc.get('number')} menunggu persetujuan orang kedua di Kas & "
+                                        "Bank › Pindah Dana. Mutasi ini tertaut otomatis sesudah disetujui.")
+        if doc.get("status") not in (fts.SELESAI, fts.PERJALANAN):
+            raise CatatConflict(f"Pindah Dana {doc.get('number')} berstatus {fts.STATUS_LABEL.get(doc.get('status'))}.")
+        _, pasangan = await _tautkan_pindah_dana(ln, doc, nama)
+    except Exception:
+        await _saga.release("bank_statement_lines", ln["id"], token)
+        raise
+    await db.bank_statement_lines.update_one({"id": ln["id"]}, _saga.finish_set({"updated_at": now_iso()}))
+    return await _hasil_dokumen(ln["id"], info, "dicatat",
+                                f"Pindah Dana {doc.get('number')} dicatat dan mutasi ini tertaut. {pasangan}")
+
+
+# ── Lanjut dari dokumen (disetujui di layarnya / ulang Posting Gagal) ───────────────────────────────────────────────
+async def tautkan_dokumen(doc_type: str, doc_id: str) -> None:
+    """Dokumen dari mutasi yang kini punya kas terposting (Pindah Dana disetujui orang kedua, setoran yang jurnalnya
+    diulang dari Posting Gagal): baris asalnya yang masih belum cocok dan tidak sedang diproses ditautkan. Efek samping:
+    galat dicatat di log, tidak menggagalkan dokumen."""
+    from services import atomic_claim as _saga
+    rows = await db.bank_statement_lines.find(
+        {"dari_mutasi.doc_type": doc_type, "dari_mutasi.doc_id": doc_id, "dari_mutasi.pasangan_dari": {"$exists": False},
+         "status": "unmatched", _saga.LOCK: {"$exists": False}}, {"_id": 0}).to_list(5)
+    for ln in rows:
+        token = ""
+        try:
+            token = await _klaim(ln, "Sistem (dokumen dari mutasi)", {"dari_mutasi.doc_id": doc_id})
+            await _selesaikan_dokumen(ln, doc_type, doc_id, "Sistem (dokumen dari mutasi)")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[G3-E1] tautan baris %s ke %s %s gagal: %s", ln.get("id"), doc_type, doc_id, exc)
+        finally:
+            if token:
+                await _saga.release("bank_statement_lines", ln["id"], token)
+
+
+async def _selesaikan_dokumen(ln: Dict[str, Any], doc_type: str, doc_id: str, actor_name: str) -> None:
+    if doc_type == "fund_transfer":
+        from services import fund_transfer_service as fts
+        doc = await fts._ambil(doc_id)
+        if doc.get("status") in (fts.SELESAI, fts.PERJALANAN):
+            await _tautkan_pindah_dana(ln, doc, actor_name)
+
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+#  BATAL PENCATATAN — jurnal balik + baris kembali belum cocok
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+async def _batal_dokumen_asal(jenis: str, doc_id: str, alasan: str, actor: Dict[str, Any]) -> None:
+    if jenis == "pindah_dana":
+        from services import fund_transfer_service as fts
+        await fts.batal(doc_id, alasan, actor)
+        return
+    raise ValueError(PESAN_JENIS)
+
+
+async def _dokumen_hidup(jenis: str, doc_id: str) -> bool:
+    if jenis == "pindah_dana":
+        from services import fund_transfer_service as fts
+        d = await db[fts.COLL].find_one({"id": doc_id}, {"_id": 0, "status": 1}) or {}
+        return d.get("status") in fts.HIDUP
+    return False
+
+
+async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_ids: Optional[List[str]] = None,
+                      active_entity: str = "") -> Dict[str, Any]:
+    """Batalkan pencatatan dari mutasi. Jenis langsung = Lepas (kas void + jurnal balik). Jenis dokumen: PERIKSA (izin
+    batal dokumen, alasan, periode) → lepas tautan semua baris dokumen itu (layanan dokumen menolak kas tercocok) →
+    batalkan dokumen (jurnal balik) → baris kembali belum cocok, generasi naik. Dokumen gagal dibatalkan → tautan
+    dipulihkan dan 409."""
+    from core_utils import new_id, now_iso, safe_doc
+    from dependencies import denied, has_permission
+    from input_rules import count_letters
+    from services import bank_recon_service as brs
+    from services import gl_service as gl
+    from services.nilai_pengaturan import nilai
+    ln = await brs._line(line_id, entity_ids)
+    ent = await _ent_baris(ln, entity_ids, active_entity)
+    nama = _nama(actor)
+    if ln.get("status") == "matched" and ln.get("match_type") == "charge":
+        await tolak_tanpa_izin("biaya_bank", actor)   # izin jenis langsung = `bank_line.post`
+        return await brs.unmatch(line_id, nama, entity_ids)
+    dm = ln.get("dari_mutasi") or {}
+    if not dm.get("doc_id") or dm.get("jenis") not in IZIN_BATAL:
+        raise ValueError("Mutasi ini tidak dicatat dari mutasi, jadi tidak ada pencatatan yang bisa dibatalkan. Pakai "
+                         "Lepas untuk tautan biasa.")
+    jenis = dm["jenis"]
+    kurang = [(r, a) for r, a in IZIN_BATAL[jenis] if not await has_permission(actor or {}, r, a)]
+    if kurang:
+        raise denied(kurang)
+    teks = (alasan or "").strip()
+    n = int(await nilai("payment.alasan_min_huruf", ent))
+    if count_letters(teks) < n:
+        raise ValueError(f"Alasan pembatalan wajib diisi (minimal {n} huruf).")
+    await gl.preflight_posting(ent, ln.get("stmt_date") or "")
+    terkait = await db.bank_statement_lines.find(
+        {"dari_mutasi.doc_type": dm.get("doc_type"), "dari_mutasi.doc_id": dm["doc_id"]}, {"_id": 0}).to_list(10)
+    dilepas = []
+    for row in terkait:
+        if row.get("status") == "matched":
+            await brs._unlink(row, new_id("bunmatch"), nama)
+            dilepas.append(row)
+    try:
+        await _batal_dokumen_asal(jenis, dm["doc_id"], teks, actor)
+    except Exception as exc:
+        if await _dokumen_hidup(jenis, dm["doc_id"]):
+            for row in dilepas:   # dokumen masih hidup → tautan dipulihkan (keadaan sebelum aksi)
+                try:
+                    kas = await db.cash_transactions.find_one({"id": (row.get("dari_mutasi") or {}).get("cash_txn_id")},
+                                                              {"_id": 0})
+                    info = {k: v for k, v in (row.get("dari_mutasi") or {}).items()
+                            if k not in ("status", "at", "by", "cash_txn_id", "cash_number")}
+                    await _tautkan_dokumen(row["id"], kas, info, nama)
+                except Exception as e2:  # noqa: BLE001
+                    logger.warning("[G3-E1] tautan %s gagal dipulihkan: %s", row.get("id"), e2)
+        raise CatatConflict(f"{dm.get('label')} {dm.get('doc_number')} belum bisa dibatalkan: {_pesan_http(exc)}") \
+            from exc
+    for row in terkait:
+        await db.bank_statement_lines.update_one({"id": row["id"]}, {
+            "$set": {"dari_mutasi": {}, "updated_at": now_iso()}, "$inc": {"catat_generasi": 1},
+            "$push": {"catat_riwayat": {**(row.get("dari_mutasi") or {}), "status": "dibatalkan", "alasan": teks[:500],
+                                        "dibatalkan_oleh": nama, "dibatalkan_pada": now_iso()}}})
+    return safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))

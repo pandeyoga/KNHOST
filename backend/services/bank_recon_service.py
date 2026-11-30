@@ -1002,6 +1002,11 @@ async def _unlink(line: Dict[str, Any], op: str = "", actor: str = "") -> None:
             logger.warning("[PK-21 _unlink] %s → %s: alokasi %s sudah dilepas sebelumnya (dilewati)",
                            line["id"], a.get("txn_id"), amt)
     lepas_f1 = {"f1.dilepas_at": now} if (claimed.get("f1") or {}).get("pernah_otomatis") else {}
+    # G3-E1 — tautan "dokumen dari mutasi" (Pindah Dana, Setor pajak, setoran gaji) dilepas: dokumennya TETAP hidup
+    # (dibatalkan lewat "Batalkan pencatatan" atau menunya); penanda di baris dikosongkan. Catat lagi dengan jenis yang
+    # sama memakai dokumen yang sama (id tetap dari baris + generasi).
+    if claimed.get("match_type") == "dokumen":
+        lepas_f1 = {**lepas_f1, "dari_mutasi": {}}
     res = await db.bank_statement_lines.update_one({"id": line["id"], "match_lock": op}, {
         "$set": {"status": "unmatched", "match_kind": "", "matched_txn_id": "", "matched_txn_ids": [],
                  "allocations": [], "match_type": "", "matched_at": "", "matched_by": "",

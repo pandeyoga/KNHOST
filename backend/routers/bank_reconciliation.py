@@ -592,6 +592,21 @@ async def batal_ajuan_catat(line_id: str, request: Request, ctx: EntityContext =
     return res
 
 
+@router.post("/bank-reconciliation/lines/{line_id}/catat/batal")
+async def batal_catat(line_id: str, payload: CatatAlasanInput, request: Request,
+                      ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
+    """Batalkan pencatatan dari mutasi: jurnal balik (kas jenis langsung, atau dokumennya — Pindah Dana, Setor pajak,
+    setoran gaji) dan baris kembali belum cocok. Izin per jenis = izin batal dokumennya (layanan)."""
+    actor = await require_any_permission(request, [("bank_line", "post"), ("cash", "create")])
+    try:
+        res = await cdm.batal_catat(line_id, payload.reason or "", actor, _ids(ctx), ctx.active_entity_id)
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+    await audit(_actor_name(actor), "bank_line_catat_cancelled", "bank_statement_line", line_id, {},
+                reason=payload.reason or "", scope_entity_id=res.get("entity_id") or "")
+    return res
+
+
 @router.post("/bank-reconciliation/lines/{line_id}/lampiran")
 async def unggah_lampiran_mutasi(line_id: str, request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
     """Bukti transfer/nota untuk catat dari mutasi (JPG, PNG, WEBP, GIF, PDF ≤ 10 MB). Pola izin dependency F1: cakupan
