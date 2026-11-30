@@ -625,6 +625,7 @@
 "GET /sales-returns/*/roll-settlement": {"salah_satu": [], "semua": [["sales_return", "view"]]},
 "GET /sales-returns/eligible-orders": {"salah_satu": [], "semua": [["sales_return", "create"]]},
 "GET /sales-returns/returnable": {"salah_satu": [], "semua": [["sales_return", "create"]]},
+"GET /sales-team/rules": {"salah_satu": [["order", "create"], ["sample_order", "create"]], "semua": []},
 "GET /sales-users": {"salah_satu": [["customer", "view"], ["order", "view"], ["sales_force", "view"]], "semua": []},
 "GET /sales/incentive/gl-status": {"salah_satu": [], "semua": [["sales_force", "view"]]},
 "GET /sales/keep-pending": {"salah_satu": [["order", "verify"], ["order", "view"]], "semua": []},

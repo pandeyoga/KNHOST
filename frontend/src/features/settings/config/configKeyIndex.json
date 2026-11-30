@@ -2591,6 +2591,10 @@
    "penjualan",
    "komisi"
   ],
+  "insentif.jenis_uang_dibayar": [
+   "penjualan",
+   "komisi"
+  ],
   "ar.periksa_kredit_pesanan_dibuat": [
    "pembayaran-pelanggan",
    "kredit"

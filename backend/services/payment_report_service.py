@@ -415,10 +415,16 @@ async def _perpanjang_sesudah_putusan(order_id: str, actor: Dict[str, Any], repo
 
 
 async def _beritahu_putusan(report: Dict[str, Any], order: Dict[str, Any], jenis: str, title: str, body: str) -> None:
-    """Notifikasi ke pelapor + sales pemilik pesanan (per orang, `create_addressed`). Efek samping: tidak melempar."""
+    """Notifikasi ke pelapor + penanggung jawab tagih + co-sales aktif (G2-B 10-DP-02/03, O1-6 —
+    `penanggung_tagih.penerima_kabar`; per orang, `create_addressed`). Efek samping: tidak melempar."""
     from services import notification_service as ns
-    orang = tuple(dict.fromkeys(x for x in (report.get("created_by"), order.get("sales_id"),
-                                            order.get("assigned_sales_id")) if x))
+    from services import penanggung_tagih
+    try:
+        tagih = await penanggung_tagih.penerima_kabar(order)
+    except Exception as err:  # noqa: BLE001 — penerima cadangan: pemilik pesanan seperti sebelumnya
+        logger.warning("[payment_report] penerima kabar %s gagal: %s", order.get("id"), err)
+        tagih = [order.get("sales_id"), order.get("assigned_sales_id")]
+    orang = tuple(dict.fromkeys(x for x in (report.get("created_by"), *tagih) if x))
     try:
         await ns.create_addressed(also_users=orang, notif_type=jenis, title=title, body=body, severity="info",
                                   link=f"/?view=orders&id={order.get('id', '')}",

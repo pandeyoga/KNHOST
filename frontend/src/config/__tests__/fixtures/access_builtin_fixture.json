@@ -382,7 +382,8 @@
     "approve_cancel",
     "release_unpaid",
     "tax_override",
-    "view_sales_kpi"
+    "view_sales_kpi",
+    "set_sales_team"
    ],
    "payment_plan": [
     "view",
@@ -1116,7 +1117,8 @@
     "exact_cut",
     "override",
     "cancel",
-    "tax_override"
+    "tax_override",
+    "set_sales_team"
    ],
    "payment_plan": [
     "view",
@@ -1712,7 +1714,8 @@
     "approve_cancel",
     "release_unpaid",
     "tax_override",
-    "view_sales_kpi"
+    "view_sales_kpi",
+    "set_sales_team"
    ],
    "payment_plan": [
     "view",
@@ -2272,6 +2275,9 @@
     "view",
     "create"
    ],
+   "commission_earner": [
+    "receive"
+   ],
    "credit_override": [
     "view",
     "create"
@@ -2555,7 +2561,8 @@
     "exact_cut",
     "override",
     "cancel",
-    "view_sales_kpi"
+    "view_sales_kpi",
+    "set_sales_team"
    ],
    "payment_plan": [
     "view",

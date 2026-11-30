@@ -215,6 +215,8 @@ G2F_KUNCI = 1
 G2C1_KUNCI_KONTROL = 2
 # G2-A (M4, 10-DP-05) — `sales.ubah_pesanan_sesudah_instruksi_bayar`, izin `settings.manage`: U02 dan U04.
 G2A_KUNCI = 1
+# G2-B (KB-0, 11-D-26) — `insentif.jenis_uang_dibayar` (izin insentif, bukan settings.manage): U04 saja.
+G2B_KUNCI = 1
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -297,7 +299,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + R0_FIX7_KUNCI + MPT1_KUNCI + MPT5_KUNCI + MPT5B_KUNCI + MPT4B_KUNCI + KA1_KUNCI + BTP_KUNCI + LBT1_KUNCI \
         + LB_R18_KUNCI + F1_KUNCI + KB13_KUNCI_KONTROL + KB14_KUNCI_KONTROL + KB22_KUNCI_KONTROL + KB31_KUNCI \
         + KB33_KUNCI_KONTROL + KB41_KUNCI_BELUM + KB43_KUNCI_KONTROL + G1B_KUNCI + G1A_KUNCI + G2E_KUNCI + G2F_KUNCI \
-        + G2C1_KUNCI_KONTROL + G2A_KUNCI
+        + G2C1_KUNCI_KONTROL + G2A_KUNCI + G2B_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):
