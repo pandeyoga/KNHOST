@@ -551,41 +551,45 @@ _BPJS = (
     ("jkm_rate_employer", 0.3, "JKM — beban perusahaan",
      "Persen gaji yang dibayar perusahaan untuk Jaminan Kematian."),
 )
+# G3-B (4d) — tarif & plafon BPJS bertanggal: slip dibaca pada AKHIR PERIODE GAJI (`aturan_bpjs`), jadi tarif baru
+# yang dijadwalkan tidak mengubah slip periode sebelumnya, juga bila dihitung ulang. Nilai dokumen HR lama = nilai awal.
+_BPJS_BERTANGGAL = dict(scopes=G, bertanggal=True, awal_dari_lama=True)
+_BPJS_PEMAKAI = ("services/hr_payroll_service.py:aturan_bpjs", "services/hr_payroll_service.py:bpjs_breakdown",
+                 "services/hr_service.py")
 for _f, _d, _lab, _help in _BPJS:
     E(f"hr.bpjs.{_f}", group="sdm", section="bpjs", type="pct", default=_d, min=0, max=100, step=0.1,
-      unit="%", scopes=G, simulate="payroll_bpjs",
+      unit="%", simulate="payroll_bpjs",
       # KF-T4 — arti 0 (tarif × upah = 0) dan istilah glosarium ("penggajian", tanpa "diposting").
       label=_lab, help=_help + (" Isi 0 = tidak ada potongan ini." if _f.endswith("_employee")
                                 else " Isi 0 = tidak ada iuran ini."),
       impact="Mengubah potongan/iuran pada slip gaji periode berikutnya. "
              "Slip gaji yang sudah disahkan tidak berubah.",
       example=f"Gaji Rp 5.000.000 · tarif {_d}% → {rupiah(int(5_000_000 * _d / 100))}",
-      consumers=("services/hr_payroll_service.py", "services/hr_service.py"), risk="high",
-      permission=_HR_PAYROLL)
+      consumers=_BPJS_PEMAKAI, risk="high", permission=_HR_PAYROLL, **_BPJS_BERTANGGAL)
 
 E("hr.bpjs.kes_ceiling", group="sdm", section="bpjs", type="money", default=12000000, min=0,
-  max=1000000000, step=100000, unit="Rp", scopes=G, simulate="payroll_bpjs",
+  max=1000000000, step=100000, unit="Rp", simulate="payroll_bpjs", **_BPJS_BERTANGGAL,
   label="Batas atas upah BPJS Kesehatan",
   help="Upah di atas angka ini tidak menambah iuran BPJS Kesehatan. Isi 0 = tanpa batas atas.",
   impact="Membatasi iuran BPJS Kesehatan untuk karyawan bergaji tinggi.",
   example="Batas Rp 12.000.000 · gaji Rp 20.000.000 → iuran dihitung dari Rp 12.000.000",
-  consumers=("services/hr_payroll_service.py", "services/hr_service.py"), risk="high",
+  consumers=_BPJS_PEMAKAI, risk="high",
   permission=_HR_PAYROLL)
 
 E("hr.bpjs.jp_ceiling", group="sdm", section="bpjs", type="money", default=10042300, min=0,
-  max=1000000000, step=100000, unit="Rp", scopes=G, simulate="payroll_bpjs",
+  max=1000000000, step=100000, unit="Rp", simulate="payroll_bpjs", **_BPJS_BERTANGGAL,
   label="Batas atas upah Jaminan Pensiun",
   help="Upah di atas angka ini tidak menambah iuran Jaminan Pensiun (batas resmi BPJS). Isi 0 = tanpa batas atas.",
   impact="Membatasi iuran Jaminan Pensiun untuk karyawan bergaji tinggi.",
   example="Batas Rp 10.042.300 · gaji Rp 15.000.000 → iuran dari Rp 10.042.300",
-  consumers=("services/hr_payroll_service.py", "services/hr_service.py"), risk="high",
+  consumers=_BPJS_PEMAKAI, risk="high",
   permission=_HR_PAYROLL)
 
 E("hr.jkk_classes", group="sdm", section="bpjs", type="table",
   default=[{"class": "I", "rate": 0.24}, {"class": "II", "rate": 0.54},
            {"class": "III", "rate": 0.89}, {"class": "IV", "rate": 1.27},
            {"class": "V", "rate": 1.74}],
-  scopes=G,
+  **_BPJS_BERTANGGAL,
   row_shape="list",
   columns=({"name": "class", "label": "Kelas risiko", "type": "text", "default": "VI",
             "width": "140px"},
@@ -596,7 +600,7 @@ E("hr.jkk_classes", group="sdm", section="bpjs", type="table",
        "dipetakan ke salah satu kelas.",
   impact="Mengubah beban JKK perusahaan pada slip gaji periode berikutnya.",
   example="Kelas III 0,89% · gaji Rp 5.000.000 → JKK Rp 44.500",
-  consumers=("routers/hr.py", "routers/hr_payroll.py"), risk="high",
+  consumers=("services/hr_payroll_service.py:aturan_bpjs", "routers/hr.py", "routers/hr_payroll.py"), risk="high",
   permission=_HR_PAYROLL)
 
 E("hr.ter_enabled", group="sdm", section="pph21", type="bool", default=True, scopes=G,

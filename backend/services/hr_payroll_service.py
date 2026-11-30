@@ -139,6 +139,31 @@ def ter_rate(category: str, gross: float, aturan: Dict[str, Any]) -> float:
 # ── akhir blok PK-46 ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 
+# ── G3-B (4d) — tarif & plafon BPJS dari pengaturan BERTANGGAL ──────────────────────────────────────────────────────
+#: jalur dokumen HR (`cfg`) → kunci registry. Dibaca SEKALI per proses gaji pada akhir periode gaji (WIB).
+BPJS_KUNCI: Dict[str, str] = {
+    "bpjs.kes_rate_employee": "hr.bpjs.kes_rate_employee", "bpjs.kes_rate_employer": "hr.bpjs.kes_rate_employer",
+    "bpjs.kes_ceiling": "hr.bpjs.kes_ceiling",
+    "bpjs.jht_rate_employee": "hr.bpjs.jht_rate_employee", "bpjs.jht_rate_employer": "hr.bpjs.jht_rate_employer",
+    "bpjs.jp_rate_employee": "hr.bpjs.jp_rate_employee", "bpjs.jp_rate_employer": "hr.bpjs.jp_rate_employer",
+    "bpjs.jp_ceiling": "hr.bpjs.jp_ceiling", "bpjs.jkm_rate_employer": "hr.bpjs.jkm_rate_employer",
+    "jkk_classes": "hr.jkk_classes",
+}
+
+
+async def aturan_bpjs(entity_id: str, tanggal: str) -> Dict[str, Any]:
+    """Tarif & plafon BPJS + kelas JKK yang BERLAKU untuk PT itu pada akhir hari `tanggal` (WIB) — bentuk dokumen HR
+    (`{"bpjs": {kes_rate_employee, …, jp_ceiling}, "jkk_classes": [...]}`) untuk ditimpakan ke `cfg` proses gaji."""
+    from services.config_resolver import nilai_pada_banyak
+    ent = entity_id if entity_id and entity_id != "all" else ""
+    res = await nilai_pada_banyak(list(BPJS_KUNCI.values()), {"entity_id": ent}, str(tanggal)[:10])
+    out: Dict[str, Any] = {"bpjs": {}, "jkk_classes": res["hr.jkk_classes"]["value"] or []}
+    for jalur, kunci in BPJS_KUNCI.items():
+        if jalur.startswith("bpjs."):
+            out["bpjs"][jalur.split(".", 1)[1]] = res[kunci]["value"]
+    return out
+
+
 def _pct(v: Any) -> float:
     """Config menyimpan rate sebagai persen (1.0 = 1%)."""
     return float(v or 0) / 100.0
@@ -690,8 +715,11 @@ async def _build_slips(entity_id: str, period: str, run_type: str, *, run: Optio
     # FASE E-4 (E4.5) — BPJS/PPh21/lembur mengikuti badan usaha yang digaji.
     from services import hr_pay_rules as _pr
     from services import hr_work_calendar as _wc
-    cfg = await hr_service.get_hr_settings(entity_id)
-    aturan = await aturan_pph21(akhir_periode_gaji(period))   # PK-46 — sekali per proses gaji
+    akhir = akhir_periode_gaji(period)
+    # G3-B (4d) — kunci bertanggal dokumen HR (BPJS, JKK, lembur) pada akhir periode gaji; BPJS dibaca eksplisit.
+    cfg = await hr_service.get_hr_settings(entity_id, at=akhir)
+    cfg.update(await aturan_bpjs(entity_id, akhir))
+    aturan = await aturan_pph21(akhir)                        # PK-46 — sekali per proses gaji
     comps = await _components_map(entity_id)                  # PY-T1 — komponen PT, sekali per proses gaji
     rl = await _pr.rules(entity_id)                           # PY-T3 — aturan hitung PT, sekali per proses gaji
     p0, p1 = _bulan(period)

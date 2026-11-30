@@ -515,9 +515,16 @@ async def read_hr_settings(request: Request) -> Dict[str, Any]:
 async def update_hr_settings(payload: HrSettingsUpdate, request: Request) -> Dict[str, Any]:
     """Update config HR (partial). Hanya hr.manage_settings (admin)."""
     actor = await require_permission(request, "hr", "manage_settings")
+    # G3-B (4d) — tarif BPJS, kelas JKK, dan PTKP adalah pengaturan BERTANGGAL: nilai baru wajib bertanggal berlaku
+    # (Pusat Pengaturan), supaya slip periode sebelumnya tidak berubah. Jalur lama ini menimpa dokumen tanpa tanggal
+    # (dan untuk PTKP sejak PK-46 tidak dibaca mesin sama sekali), jadi ditolak.
+    ditolak = [f for f in ("bpjs", "jkk_classes", "ptkp_table") if getattr(payload, f, None) is not None]
+    if ditolak:
+        raise HTTPException(status_code=400, detail=(
+            "Tarif BPJS, kelas JKK, dan PTKP diubah di Pusat Pengaturan › SDM (dengan tanggal berlaku), "
+            "supaya slip periode sebelumnya tidak ikut berubah."))
     data: Dict[str, Any] = {"updated_at": now_iso()}
-    for field in ("bpjs", "jkk_classes", "ptkp_table", "ter_enabled",
-                  "feature_toggles", "employment_types", "payroll_commission_mode"):
+    for field in ("ter_enabled", "feature_toggles", "employment_types", "payroll_commission_mode"):
         val = getattr(payload, field, None)
         if val is not None:
             data[field] = val

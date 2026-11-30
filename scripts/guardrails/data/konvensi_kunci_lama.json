@@ -575,33 +575,6 @@
   "gl.tanggal_jurnal_periodik": [
    "bertanggal"
   ],
-  "hr.bpjs.jht_rate_employee": [
-   "bertanggal"
-  ],
-  "hr.bpjs.jht_rate_employer": [
-   "bertanggal"
-  ],
-  "hr.bpjs.jkm_rate_employer": [
-   "bertanggal"
-  ],
-  "hr.bpjs.jp_ceiling": [
-   "bertanggal"
-  ],
-  "hr.bpjs.jp_rate_employee": [
-   "bertanggal"
-  ],
-  "hr.bpjs.jp_rate_employer": [
-   "bertanggal"
-  ],
-  "hr.bpjs.kes_ceiling": [
-   "bertanggal"
-  ],
-  "hr.bpjs.kes_rate_employee": [
-   "bertanggal"
-  ],
-  "hr.bpjs.kes_rate_employer": [
-   "bertanggal"
-  ],
   "hr.employment_types": [
    "permission",
    "bertanggal"
@@ -616,9 +589,6 @@
    "bertanggal"
   ],
   "hr.feature_toggles.pph21": [
-   "bertanggal"
-  ],
-  "hr.jkk_classes": [
    "bertanggal"
   ],
   "hr.overtime.ambang_menit": [
