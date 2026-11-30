@@ -203,6 +203,91 @@ async def _rencana_potongan(bill: Dict[str, Any], amount: float, potongan: Optio
             "alasan": alasan if nominal < u["usulan"] - EPS else ""}
 
 
+async def potong_saat_faktur(bill_id: str, actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """G5-B (O9-3; telusur N9-07 "uang muka dipotongkan saat faktur") — sesudah faktur jasa mitra makloon dicocokkan
+    (tagihan jasa `posted`, hutang lahir), uang muka mitra itu di PT tagihan (kolam usaha) dipotong OTOMATIS sebesar
+    min(tersedia, sisa tagihan) bila `finance.potong_uang_muka_pemasok` PT ya. Tanpa kas.
+
+    Kontrak `02` §1: PERIKSA jurnal potongan (tanpa tulisan) → KLAIM tagihan (saga, status `posted`) → NIAT pemakaian
+    `faktur_makloon` (id tetap `umf_<tagihan>`, kunci kolam bersyarat versi) → EFEK pelunasan non-kas
+    `uang_muka:deduction` (tulisan bersyarat sisa) → pemakaian diterapkan → kunci dilepas → JURNAL tahan-gagal.
+    Tidak menggagalkan pencocokan faktur: periode/akun ditolak, kunci kolam berubah, atau tagihan sedang dibayar →
+    `{"dilewati": kalimat}` (catatan linimasa tagihan) dan potongan menyusul otomatis saat tagihan dibayar. Panggilan
+    ulang = satu pemakaian, satu jurnal."""
+    from pymongo import ReturnDocument
+    from services import atomic_claim as _saga
+    from services import gl_service as gl
+    from services import supplier_advance_service as _sas
+    from services import uang_muka_pemakaian_service as _ump
+    from services.vendor_bill_service import bill_financials
+    pid = f"umf_{bill_id}"
+    lama = await _ump.ambil(pid)
+    if lama and lama.get("status") == "diterapkan":
+        await _ump.jurnal(pid)
+        return await _ump.ambil(pid)
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
+    if not bill or bill.get("status") != "posted":
+        return None
+    u = await usulan_potongan(bill, 0.0)
+    nominal = _r(lama["nominal"]) if lama and lama.get("status") == "dipesan" else u["usulan"]
+    if nominal <= EPS:
+        return None
+
+    async def lewati(sebab: str) -> Dict[str, Any]:
+        kalimat = (f"Uang muka mitra belum dipotong saat faktur: {sebab} Potongan diusulkan lagi saat tagihan ini "
+                   "dibayar.")
+        await db.vendor_bills.update_one({"id": bill_id}, {"$push": {"timeline": timeline_entry(
+            "uang_muka_dilewati", "Potong uang muka dilewati", actor.get("name", ""), kalimat)}})
+        return {"dilewati": kalimat}
+    sumber = lama["sumber"] if lama and lama.get("status") == "dipesan" else _sas.bagi_fifo(u["sumber"], nominal)
+    pem = {"id": pid, "entity_id": bill.get("entity_id") or DEFAULT_ENTITY_ID, "pihak_id": bill.get("supplier_id", ""),
+           "pihak_nama": bill.get("supplier_name") or bill.get("makloon_name") or "", "ledger": u["ledger"],
+           "pintu": "faktur_makloon", "dokumen_jenis": "vendor_bill", "dokumen_id": bill_id,
+           "dokumen_nomor": bill.get("bill_number", ""), "nominal": nominal, "sumber": sumber,
+           "tanggal": bill.get("invoice_date") or now_iso()}
+    try:
+        await gl.post_uang_muka_pemakaian(pem, dry_run=True)
+    except (gl.ClosedPeriodError, gl.JournalValidationError) as exc:
+        return await lewati(f"{exc}.")
+    try:
+        klaim = await _saga.claim("vendor_bills", bill_id, "potong_uang_muka_faktur", precondition={"status": "posted"},
+                                  actor=actor.get("name", ""))
+    except HTTPException:
+        return await lewati("tagihan sedang diproses pintu lain.")
+    token = klaim[_saga.LOCK]["token"]
+    try:
+        try:
+            await _ump.pesan(pid=pid, entity_id=pem["entity_id"], pihak_id=pem["pihak_id"],
+                             pihak_nama=pem["pihak_nama"], ledger=pem["ledger"], pintu="faktur_makloon",
+                             dokumen_jenis="vendor_bill", dokumen_id=bill_id, dokumen_nomor=pem["dokumen_nomor"],
+                             nominal=nominal, sumber=sumber, versi=u["versi"], actor=actor, tanggal=pem["tanggal"])
+        except _ump.UangMukaBerubah:
+            return await lewati("uang mukanya baru saja dipakai dokumen lain.")
+        pay_id = f"pay_{pid}"
+        entry = {"id": pay_id, "amount": nominal, "method": "uang_muka:deduction", "cash_txn_id": "",
+                 "cash_txn_number": "", "cash_type": "", "pemakaian_id": pid, "paid_by": actor.get("name", ""),
+                 "paid_at": now_iso(), "notes": "Dipotong uang muka mitra saat faktur jasa dicocokkan · "
+                 + ", ".join(x.get("nomor") or "" for x in sumber)}
+        res = await db.vendor_bills.find_one_and_update(
+            {"id": bill_id, "status": "posted", "payments.id": {"$ne": pay_id},
+             "$expr": {"$lte": [{"$add": [{"$ifNull": ["$amount_paid", 0]}, nominal]},
+                                {"$add": [{"$ifNull": ["$grand_total", 0]}, EPS]}]}},
+            {"$inc": {"amount_paid": nominal}, "$set": {"updated_at": now_iso()},
+             "$push": {"payments": entry, "timeline": timeline_entry(
+                 "paid", "Dipotong uang muka mitra", actor.get("name", ""), f"{rupiah(nominal)} · faktur jasa")}},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        if res is None and not await db.vendor_bills.find_one({"id": bill_id, "payments.id": pay_id}, {"_id": 1}):
+            await _ump.batal(pid, "sisa tagihan berubah sebelum potongan diterapkan")
+            return await lewati("sisa tagihan baru saja berubah.")
+        if res is not None and _r(res.get("amount_paid")) + EPS >= _r(bill_financials(res)["grand_total"]):
+            await db.vendor_bills.update_one({"id": bill_id, "status": "posted"}, {"$set": {"status": "paid"}})
+        await _ump.terapkan(pid)
+    finally:
+        await _saga.release("vendor_bills", bill_id, token)
+    await _ump.jurnal(pid)
+    return await _ump.ambil(pid)
+
+
 def _pemakaian_niat(bill: Dict[str, Any], pot: Dict[str, Any], iid: str, paid_at: str) -> Dict[str, Any]:
     """Bentuk pemakaian (untuk PERIKSA jurnal dan sisip NIAT) — id tetap dari niat bayar."""
     return {"id": f"ump_{_h(iid)}", "entity_id": bill.get("entity_id") or DEFAULT_ENTITY_ID,
