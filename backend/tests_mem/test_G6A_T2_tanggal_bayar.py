@@ -111,3 +111,33 @@ async def test_G6A_T2_U4_tagihan_usaha_tidak_berubah(klien, db, siap):
         "bill_date": _hari(3), "posted_at": now_iso(), "created_at": now_iso()})
     r = await _bayar(klien, siap["h"], bid, _hari(-1))
     assert r.status_code == 200, r.text
+
+
+async def test_G6A_T2_U5_jurnal_potongan_kontrabon_bertanggal_bayar(klien, db, siap):
+    """Putaran perbaikan 1 (probe a1 P1) — potongan berjurnal kontrabon dibukukan pada TANGGAL BAYAR, bukan hari ini.
+
+    Tagihan biaya Rp 700.000 bertanggal H+30, denda pemasok Rp 50.000 → bayar Rp 650.000 bertanggal H+30. Dulu Dr 2-1120
+    50.000 / Cr 4-9300 50.000 bertanggal hari ini (mendahului Cr 2-1120 700.000 milik tagihan). Kini ketiga jurnal (tagihan,
+    kas, potongan) bertanggal H+30."""
+    maju = _hari(30)
+    bid = await _terposting(klien, siap, maju)
+    r = await klien.post("/api/contra-bons", headers=siap["h"], json={
+        "supplier_id": siap["vid"], "entity_id": KSC, "bills": [{"bill_id": bid}]})
+    assert r.status_code == 200, r.text
+    cb = r.json()
+    r = await klien.post(f"/api/contra-bons/{cb['id']}/deductions", headers=siap["h"],
+                         json={"kind": "supplier_penalty", "amount": 50_000, "reason_code": "cb_supplier_late"})
+    assert r.status_code == 200, r.text
+    await db.contra_bons.update_one({"id": cb["id"]}, {"$set": {"status": "approved"}})
+    r = await klien.post(f"/api/contra-bons/{cb['id']}/pay",
+                         headers={**siap["h"], "Idempotency-Key": f"g6a-t2-u5-{cb['id']}"},
+                         json={"amount": 650_000, "paid_at": maju, "bank_account_id": REK, "method": "transfer"})
+    assert r.status_code == 200, r.text
+    jd = [j async for j in db.journal_entries.find({"source_type": "contra_bon_deduction",
+                                                     "source_id": {"$regex": cb["id"]}}, {"_id": 0})]
+    assert len(jd) == 1
+    assert str(jd[0]["date"])[:10] == maju, jd[0]["date"]
+    assert ("2-1120", 50000.0, 0) in {(ln["account_code"], ln["debit"], ln["credit"]) for ln in jd[0]["lines"]}
+    kas = await db.cash_transactions.find_one({"ref_type": "contra_bon", "ref_id": cb["id"]}, {"_id": 0, "id": 1})
+    jk = await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": kas["id"]}, {"_id": 0})
+    assert str(jk["date"])[:10] == maju
