@@ -38,7 +38,7 @@ async def pt(aplikasi, db, kepala_admin):
     for rid, loc in ((KK_A, "loc_g5c2_a"), (KK_B, "loc_g5c2_b")):
         await db.bank_accounts.insert_one({"id": rid, "name": f"Kas Kecil {loc}", "account_type": "cash",
                                            "cash_type": "kas_kecil", "entity_id": eid, "location_id": loc,
-                                           "is_active": True, "status": "active", "opening_balance": 0})
+                                           "is_active": True, "status": "active", "opening_balance": 50_000_000})
     await resolver.set_value("kontrol.pengeluaran_kas_kecil.batas_nominal", 300_000, scope_type="location",
                              scope_id=resolver.lokasi_scope_id(eid, "loc_g5c2_b"), actor="uji", reason="uji G5-C T2")
     return {"id": eid, "h": {**kepala_admin, "X-Entity-Id": eid}}

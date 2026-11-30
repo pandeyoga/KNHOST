@@ -209,6 +209,18 @@ async def akun_kategori(entity_id: str, kategori: Dict[str, Any]) -> Dict[str, A
     return {"code": kode, "name": akun.get("name") or ""}
 
 
+PESAN_SALDO = ("Saldo buku {nama} tinggal {saldo}, kurang dari pengeluaran {nominal}. Isi ulang kas kecil dulu (Kas Kecil "
+               "› Dana tetap) atau catat sebesar uang yang ada.")
+
+
+async def saldo_rekening(account_id: str) -> float:
+    """Saldo buku rekening kas kecil — aturan yang sama dengan Rekening & Saldo dan dana tetap (`bank_service._txns_for`,
+    `_balance`: saldo awal + kas masuk − kas keluar, kas batal tidak dihitung)."""
+    from services import bank_service as bs
+    acc = await db.bank_accounts.find_one({"id": account_id}, {"_id": 0, "opening_balance": 1}) or {}
+    return bs._balance(float(acc.get("opening_balance") or 0), await bs._txns_for(account_id))   # noqa: SLF001
+
+
 async def _periksa_periode(entity_id: str, tanggal: str) -> None:
     from services import gl_service as gl
     try:
@@ -454,6 +466,12 @@ async def _periksa_catat(doc: Dict[str, Any], actor: Dict[str, Any], *, aksi: st
     amount = _f(doc.get("amount"))
     if wajib_lampiran and not (doc.get("lampiran") or []):
         raise _galat(400, PESAN_LAMPIRAN.format(aksi=aksi))
+    # G5-C R1 (T1 M2) — uang fisik kas kecil tidak bisa minus: pengeluaran di atas saldo buku rekening ditolak berkalimat
+    # (dinilai saat Catat dan lagi saat Setujui). Pintu kas lain belum memeriksa saldo — lihat laporan G5-C R1.
+    saldo = await saldo_rekening(rek["account_id"])
+    if amount > saldo + EPS:
+        raise _galat(409, PESAN_SALDO.format(nama=(rek.get("account") or {}).get("name") or "rekening ini",
+                                             saldo=rupiah(saldo), nominal=rupiah(amount)))
     batas = await batas_tanpa_tagihan(eid)
     if batas > EPS and amount > batas + EPS:
         raise _galat(409, PESAN_F8.format(nominal=rupiah(amount), batas=rupiah(batas)))

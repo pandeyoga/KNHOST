@@ -452,3 +452,40 @@ async def test_R1_T1M1_kirim_ulang_draf_sesudah_rekening_dinonaktifkan(klien, db
     finally:
         await db.bank_accounts.update_one({"id": KK2}, {"$set": {"is_active": True}})
     assert d2["id"] == d["id"] and d2["number"] == d["number"]
+
+
+# ── T1 M2 — saldo kas kecil tidak boleh negatif; usulan isi ulang tidak melebihi dana tetap ───────────────────────────
+async def test_R1_T1M2_pengeluaran_melebihi_saldo_ditolak(klien, db, pt, kasir, akun, sesi, peran_tanpa_acuan):
+    kk3 = "ba_g5cr1_kk3"
+    await db.bank_accounts.insert_one({"id": kk3, "name": "Kas Kecil Tipis", "account_type": "cash",
+                                       "cash_type": "kas_kecil", "entity_id": pt["id"], "location_id": "loc_r1_a",
+                                       "is_active": True, "status": "active", "opening_balance": 100_000})
+    d = await _draf_pe(klien, kasir["h"], account_id=kk3, amount=150_000)
+    r = await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])
+    assert r.status_code == 409 and "Saldo buku Kas Kecil Tipis" in r.json()["detail"], r.text
+    assert "Rp 100.000" in r.json()["detail"] and await _kas_pe(db, d["id"]) == []
+    assert (await db.petty_expenses.find_one({"id": d["id"]}))["status"] == "draf"
+    assert not (await db.petty_expenses.find_one({"id": d["id"]})).get("saga_lock")
+    d = await _draf_pe(klien, kasir["h"], account_id=kk3, amount=100_000)   # pas saldo → boleh (saldo 0)
+    r = await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])
+    assert r.status_code == 200 and r.json()["status"] == "dicatat", r.text
+    # Setujui memeriksa saldo lagi: pengajuan di atas batas, saldo habis sebelum disetujui → tetap menunggu
+    await db.bank_accounts.update_one({"id": kk3}, {"$set": {"opening_balance": 2_100_000}})
+    d = await _draf_pe(klien, kasir["h"], account_id=kk3, amount=1_500_000)
+    assert (await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])).json()["status"] == "menunggu_persetujuan"
+    await db.bank_accounts.update_one({"id": kk3}, {"$set": {"opening_balance": 1_000_000}})
+    rid = await peran_tanpa_acuan({"petty_expense": ["view", "approve"]}, label="Penyetuju R1 G5C")
+    h2 = await sesi(await akun(rid, entitas=(pt["id"],)), entitas=pt["id"])
+    r = await klien.post(f"{PE}/{d['id']}/approve", headers=h2)
+    assert r.status_code == 409 and "tetap menunggu" in r.json()["detail"] and "Saldo buku" in r.json()["detail"], r.text
+
+
+async def test_R1_T1M2_usulan_isi_ulang_tidak_melebihi_dana_tetap(db, pt):
+    from services import petty_float_service as pfs
+    dt = "ba_g5cr1_dt"
+    await db.bank_accounts.insert_one({"id": dt, "name": "Kas Kecil Minus", "account_type": "cash",
+                                       "cash_type": "kas_kecil", "entity_id": pt["b"], "location_id": "",
+                                       "is_active": True, "status": "active", "opening_balance": -200_000,
+                                       "dana_tetap": 1_000_000})
+    pos = await pfs.posisi(dt)
+    assert pos["saldo_buku"] == -200_000 and pos["usulan_isi_ulang"] == 1_000_000, pos

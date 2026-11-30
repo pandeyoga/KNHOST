@@ -37,7 +37,7 @@ async def pt(aplikasi, db, kepala_admin):
     from pembantu import pt_uji
     eid = await pt_uji("G5C1")
     for rid, nama, at, ct, loc, extra in (
-            (KK, "Kas Kecil Soreang", "cash", "kas_kecil", "loc_soreang", {}),
+            (KK, "Kas Kecil Soreang", "cash", "kas_kecil", "loc_soreang", {"opening_balance": 50_000_000}),
             (KK_DT, "Kas Kecil Dana Tetap", "cash", "kas_kecil", "loc_dt",
              {"dana_tetap": 1_000_000, "opening_balance": 1_000_000}),
             (BANK, "BCA G5C1", "bank", "kas_besar", "", {}),
