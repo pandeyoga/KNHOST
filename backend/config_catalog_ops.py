@@ -695,8 +695,11 @@ E("hr.pph21.biaya_jabatan_maks_bulanan", type="money", **_PPH21,
 # ── akhir blok PK-46 ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 # PY-T3 — dua kunci lama ini kini dibaca lewat `hr_pay_rules.rules` (satu pembaca aturan hitung gaji).
+# G3-B (4d) — semua kunci LEMBUR bertanggal: dibaca pada akhir periode gaji (slip) / tanggal absensi (menit lembur),
+# jadi perubahan aturan lembur tidak mengubah periode sebelumnya. Nilai dokumen HR lama = nilai awal.
+_LEMBUR_BERTANGGAL = dict(bertanggal=True, awal_dari_lama=True)
 E("hr.overtime.multiplier", group="sdm", section="lembur", type="decimal", default=1.5, min=1, max=5,
-  step=0.1, unit="× upah/jam", scopes=G, simulate="payroll_overtime",
+  step=0.1, unit="× upah/jam", scopes=G, simulate="payroll_overtime", **_LEMBUR_BERTANGGAL,
   label="Pengali upah lembur",
   help="Kelipatan upah per jam untuk jam lembur. Dipakai hanya bila cara hitung pengali = flat.",
   impact="Langsung mengubah nominal lembur pada slip gaji periode berikutnya.",
@@ -705,7 +708,7 @@ E("hr.overtime.multiplier", group="sdm", section="lembur", type="decimal", defau
   related=("hr.overtime.hours_divisor", "hr.overtime.mode"), risk="medium", permission=_HR_PAYROLL)
 
 E("hr.overtime.hours_divisor", group="sdm", section="lembur", type="int", default=173, min=1, max=400,
-  step=1, unit="jam/bulan", scopes=G, simulate="payroll_overtime",
+  step=1, unit="jam/bulan", scopes=G, simulate="payroll_overtime", **_LEMBUR_BERTANGGAL,
   label="Pembagi jam untuk upah per jam",
   help="Angka pembagi gaji bulanan menjadi upah per jam. Standar Kemnaker = 173.",
   impact="Mengubah dasar upah per jam sehingga seluruh nominal lembur berubah.",
@@ -723,14 +726,14 @@ E("hr.overtime.sumber", section="lembur", type="enum", default="pengajuan",   # 
   label="Lembur dibayar berdasarkan",
   help="Pengajuan lembur yang disetujui saja, atau juga menit lebih di absensi pada tanggal tanpa pengajuan.",
   impact="Pada pilihan pengajuan, lembur tanpa pengajuan tidak dibayar.",
-  example="Pulang 2 jam lebih lama tanpa pengajuan → tidak dibayar", **_PYT3)
+  example="Pulang 2 jam lebih lama tanpa pengajuan → tidak dibayar", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.ambang_menit", section="lembur", type="int", default=0, min=0, max=240, step=5, unit="menit",
   label="Lembur absensi minimal (menit)",
   help="Menit lebih di absensi di bawah angka ini tidak dihitung. 0 = semua dihitung. Hanya untuk lembur yang dibayar "
        "dari absensi.",
   impact="Menit lebih yang lebih pendek dari angka ini tidak dibayar.",
-  example="Minimal 30 → lebih 20 menit diabaikan", **_PYT3)
+  example="Minimal 30 → lebih 20 menit diabaikan", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.mode", section="lembur", type="enum", default="bertingkat",
   options=({"value": "bertingkat", "label": "Bertingkat menurut aturan lembur"},
@@ -739,14 +742,14 @@ E("hr.overtime.mode", section="lembur", type="enum", default="bertingkat",
   label="Cara menghitung pengali lembur",
   help="Bertingkat: 1,5× jam pertama lalu 2× (hari libur 2×/3×/4×). Flat: satu pengali dari \"Pengali upah lembur\".",
   impact="Mengubah nominal lembur.",
-  example="2 jam, upah sejam Rp 30.000 → Rp 105.000 atau Rp 90.000", **_PYT3)
+  example="2 jam, upah sejam Rp 30.000 → Rp 105.000 atau Rp 90.000", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.work_days_per_week", section="lembur", type="enum", default="5",
   options=({"value": "5", "label": "5 hari (Senin–Jumat)"}, {"value": "6", "label": "6 hari (Senin–Sabtu)"}),
   label="Hari kerja seminggu",
   help="Menentukan Sabtu hari kerja atau hari istirahat, untuk lembur dan hitungan hari kerja.",
   impact="Mengubah jenis hari lembur Sabtu dan banyaknya hari kerja untuk prorata dan potongan.",
-  example="6 → Sabtu dihitung hari kerja", **_PYT3)
+  example="6 → Sabtu dihitung hari kerja", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.hitung_absensi", section="lembur", type="enum", default="jam_kerja_lebih",
   options=({"value": "jam_kerja_lebih", "label": "Jam kerja melebihi durasi shift"},
@@ -754,7 +757,8 @@ E("hr.overtime.hitung_absensi", section="lembur", type="enum", default="jam_kerj
   label="Menit lembur di absensi dihitung dari",
   help="Jam kerja melebihi durasi shift, atau hanya waktu setelah jam pulang.",
   impact="Datang lebih awal tidak lagi terhitung pada pilihan kedua. Berlaku untuk absensi yang dicatat sesudahnya.",
-  example="Masuk 07.00, pulang 17.30, shift 08–17 → 90 atau 30 menit", **_PYT3)
+  # G3-B — TIDAK bertanggal: menit lembur dihitung saat absensi DICATAT (PY-T3), bukan pada tanggal absensinya.
+  example="Masuk 07.00, pulang 17.30, shift 08–17 → 90 atau 30 menit", **_PYT3, bertanggal=False)
 
 E("hr.prorata_masuk_keluar", section="prorata-potongan", type="enum", default="mati",
   options=({"value": "mati", "label": "Tidak diprorata: gaji sebulan penuh"},

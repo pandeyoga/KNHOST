@@ -266,7 +266,7 @@ async def overtime_events(emp_id: str, period: str, entity_id: str, cfg: Optiona
     from services import hr_pay_rules as _pr
     from services import hr_work_calendar as _wc
     if rl is None:
-        rl = await _pr.rules(entity_id)
+        rl = await _pr.rules(entity_id, akhir_periode_gaji(period))   # G3-B — aturan lembur periode itu
     if cal is None:
         p0, p1 = _bulan(period)
         cal = await _wc.calendar_for(entity_id, p0, p1, rl)
@@ -503,7 +503,7 @@ async def compute_payslip(emp: Dict[str, Any], period: str, entity_id: str,
     if comps is None:
         comps = await _components_map(entity_id)
     if rl is None:
-        rl = await _pr.rules(entity_id)
+        rl = await _pr.rules(entity_id, akhir_periode_gaji(period))   # G3-B — aturan lembur bertanggal periode itu
 
     def bul(x: Any) -> float:
         return _pr.bulatkan(x, rl)
@@ -721,7 +721,7 @@ async def _build_slips(entity_id: str, period: str, run_type: str, *, run: Optio
     cfg.update(await aturan_bpjs(entity_id, akhir))
     aturan = await aturan_pph21(akhir)                        # PK-46 — sekali per proses gaji
     comps = await _components_map(entity_id)                  # PY-T1 — komponen PT, sekali per proses gaji
-    rl = await _pr.rules(entity_id)                           # PY-T3 — aturan hitung PT, sekali per proses gaji
+    rl = await _pr.rules(entity_id, akhir)                    # PY-T3 — sekali per proses gaji; G3-B: lembur bertanggal
     p0, p1 = _bulan(period)
     cal = await _wc.calendar_for(entity_id, p0, p1, rl)       # PY-T3 — hari libur PT + pola hari kerja
     openings = await _pr.tax_openings(entity_id, period[:4])  # PY-T3 — saldo awal pajak PT itu tahun itu
@@ -1270,7 +1270,7 @@ async def overtime_impact(entity_id: str, period: str) -> Dict[str, Any]:
     from services import hr_pay_rules as _pr
     from services import hr_work_calendar as _wc
     period = _pi.check_period(period)
-    rl = await _pr.rules(entity_id)
+    rl = await _pr.rules(entity_id, akhir_periode_gaji(period))   # G3-B — aturan lembur bertanggal periode itu
     p0, p1 = _bulan(period)
     cal = await _wc.calendar_for(entity_id, p0, p1, rl)
     comps = await _components_map(entity_id)

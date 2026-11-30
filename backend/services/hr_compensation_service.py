@@ -717,8 +717,8 @@ async def rapel_lines(row: Dict[str, Any]) -> List[Dict[str, Any]]:
             tetap = [c for c, v in comps.items() if v.get("calc") == "tetap_bulanan" and c != "GAJI_POKOK"]
             segs = build_segments(emp, ent, period, await prorata_mode(ent), comp, asg)
             # PY-T3 — nilai menurut aturan slip PT itu (prorata masuk/keluar, hari kerja), supaya rapel = selisih nyata.
-            rl = await _pr.rules(ent)
             p0, p1, _ = period_bounds(period)
+            rl = await _pr.rules(ent, p1)   # G3-B — aturan bertanggal (hari kerja seminggu) periode itu
             segs = _pr.atur_potongan(segs, emp, period, rl, await _wc.calendar_for(ent, p0, p1, rl))
             potong = len(segs) > 1 or bool(segs and not segs[0].get("full"))
             baru = round(sum(segment_total(s, dim, tetap, comps, potong) for s in segs), 2)

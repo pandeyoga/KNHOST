@@ -591,27 +591,6 @@
   "hr.feature_toggles.pph21": [
    "bertanggal"
   ],
-  "hr.overtime.ambang_menit": [
-   "bertanggal"
-  ],
-  "hr.overtime.hitung_absensi": [
-   "bertanggal"
-  ],
-  "hr.overtime.hours_divisor": [
-   "bertanggal"
-  ],
-  "hr.overtime.mode": [
-   "bertanggal"
-  ],
-  "hr.overtime.multiplier": [
-   "bertanggal"
-  ],
-  "hr.overtime.sumber": [
-   "bertanggal"
-  ],
-  "hr.overtime.work_days_per_week": [
-   "bertanggal"
-  ],
   "hr.payroll_commission_mode": [
    "bertanggal"
   ],
