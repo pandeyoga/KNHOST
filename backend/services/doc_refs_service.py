@@ -727,6 +727,8 @@ async def refs_of(doc_type: str, doc_id: str, resolve_targets: bool = True,
                 row["doc_number"] = number_of(r["doc_type"], tgt)
                 row["status"] = tgt.get("status") or ""
                 row["link"] = node_of(r["doc_type"], tgt)["link"]
+                if r["doc_type"] in _BERJENIS_HUTANG:   # G4-C R2 — samaran & tombol buka per jenis hutang target
+                    row["ap_ledger"] = ledger_simpul(r["doc_type"], tgt)
         out.append(redact_node(row, viewer_perms))
     return {"doc_type": doc_type, "doc_id": doc_id,
             "number": number_of(doc_type, doc), "refs": out,
