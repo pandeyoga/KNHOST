@@ -133,15 +133,47 @@ def _akar_amplop(k: str, v: Any, aturan: Dict[str, Any]) -> Any:
     return v
 
 
+def _kena_butir(aturan: Dict[str, Any], hidden: FrozenSet[str]) -> Dict[str, FrozenSet[str]]:
+    """`key` butir → kelompok tersembunyi yang mengenai jenis butirnya (`JENIS[...]["butir"]`; kosong = tidak kena)."""
+    out: Dict[str, FrozenSet[str]] = {}
+    for key, jenis in (aturan.get("butir") or {}).items():
+        h = kena(reg.JENIS[jenis]["kelompok"], hidden)
+        if h:
+            out[key] = h
+    return out
+
+
+def _samarkan_butir(obj: Any, aturan: Dict[str, Any], hidden: FrozenSet[str]) -> Tuple[Any, FrozenSet[str]]:
+    """G6-A putaran perbaikan 1 — unsur `items` ber-`key` terdaftar di `butir` disamarkan menurut jenis butirnya.
+    → (objek, kelompok yang benar-benar menyamarkan unsur)."""
+    kb = _kena_butir(aturan, hidden)
+    if not kb or not isinstance(obj, dict) or not isinstance(obj.get("items"), list):
+        return obj, frozenset()
+    hit: set = set()
+    items = []
+    for it in obj["items"]:
+        key = it.get("key") if isinstance(it, dict) else None
+        if key in kb:
+            hit |= kb[key]
+            it = _walk(it, reg.JENIS[aturan["butir"][key]], False)
+        items.append(it)
+    return ({**obj, "items": items}, frozenset(hit)) if hit else (obj, frozenset())
+
+
 def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
     """Samarkan `obj` (respons/dokumen) menurut aturan jenis `jenis` bila salah satu kelompoknya tersembunyi.
-    Tanpa kelompok tersembunyi yang mengenai → `obj` apa adanya (objek yang sama). Objek akar dict diberi `FLAG`."""
+    Tanpa kelompok tersembunyi yang mengenai → `obj` apa adanya (objek yang sama). Objek akar dict diberi `FLAG`.
+    Unsur `items` yang terdaftar di `butir` jenis ini disamarkan lebih dulu menurut jenis butirnya sendiri."""
     aturan = reg.JENIS.get(jenis)
     if not aturan:
         raise KeyError(f"jenis nominal tidak terdaftar: {jenis}")
+    obj, hit_butir = _samarkan_butir(obj, aturan, hidden)
     hit = kena(aturan["kelompok"], hidden)
     if not hit:
+        if hit_butir and isinstance(obj, dict):
+            obj[reg.FLAG] = sorted(hit_butir)
         return obj
+    hit = hit | hit_butir
     di = aturan.get("di")
     if isinstance(obj, dict) and "items" in obj and ("page" in obj or "page_size" in obj):
         # amplop daftar berhalaman (`pagination.envelope`): `total`/`page`/`page_size`/`has_more` = jumlah baris &
@@ -502,7 +534,8 @@ def kena_jalur(jenis: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
         return _kena_papan(jenis.split(":", 1)[1], hidden)
     if jenis == "papan_setuju":
         return frozenset(hidden or ())   # lintas antrean — per baris
-    return kena((reg.JENIS.get(jenis) or {}).get("kelompok"), hidden)
+    aturan = reg.JENIS.get(jenis) or {}
+    return kena(aturan.get("kelompok"), hidden).union(*_kena_butir(aturan, hidden).values())
 
 
 # ─── Tanya KN (M42 a) ──────────────────────────────────────────────────────────────────────────────────────────────

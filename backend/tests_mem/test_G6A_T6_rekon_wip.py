@@ -97,6 +97,39 @@ async def test_G6A_T6_U3_izin_dan_pt(klien, kepala_admin, pt, peran_tanpa_acuan,
     assert r.status_code == 400, r.text
 
 
+async def test_G6A_T6_U5_butir_disamarkan_seperti_endpoint_rekon(klien, kepala_admin, pt, peran_tanpa_acuan, akun,
+                                                                  sesi):
+    """Putaran perbaikan 1 (T6 I-1, probe a2 P2) — pelaku `accounting.view` tanpa `nominal.harga_pokok`: endpoint rekon
+    sudah `••••`; butir `wip_makloon_cocok` di daftar periksa memuat angka yang SAMA, jadi ikut disamarkan (rincian,
+    `value`, kalimat "Rp …"). Butir lain tidak tersentuh; pelaku berizin tetap melihat angkanya."""
+    import re
+
+    import nominal_registry as nr
+    rid = await peran_tanpa_acuan({"accounting": ["view"]}, label="Akuntansi tanpa HPP G6A T6")
+    h = await sesi(await akun(rid, entitas=(pt,)), entitas=pt)
+    r = await klien.get(URL, headers=h, params={"entity_id": pt})
+    assert r.json()["wip"]["roll_di_mitra"] == nr.MASK   # prasyarat: endpoint rekon tersamar untuk pelaku ini
+    q = {"period_type": "month", "period_key": "2026-10", "entity_id": pt}
+    r = await klien.get("/api/finance/closing/checklist", headers=h, params=q)
+    assert r.status_code == 200, r.text
+    assert "harga_pokok" in (r.headers.get(nr.HEADER) or ""), dict(r.headers)
+    it = next(x for x in r.json()["items"] if x["key"] == "wip_makloon_cocok")
+    w, g = it["rincian"]["wip"], it["rincian"]["gr_ir"]
+    assert {w[k] for k in ("saldo_akun", "roll_di_mitra", "buku_pembantu", "selisih")} == {nr.MASK}, w
+    assert {g[k] for k in ("saldo_akun", "tak_terhubung", "selisih")} == {nr.MASK}, g
+    assert it["value"] == nr.MASK and it["status"] == "warning"
+    assert not re.search(r"Rp\.?\s?-?\d", it["detail"]), it["detail"]
+    assert w["akun"] == "1-1350" and w["cocok"] is False
+    # Butir lain apa adanya (kelompoknya `laporan_keuangan` masih rencana).
+    asli = (await klien.get("/api/finance/closing/checklist", headers=kepala_admin, params=q)).json()["items"]
+    lain = {x["key"]: x for x in asli if x["key"] != "wip_makloon_cocok"}
+    for x in r.json()["items"]:
+        if x["key"] in lain and x["status"] != "unknown":
+            assert (x["value"], x["detail"]) == (lain[x["key"]]["value"], lain[x["key"]]["detail"]), x["key"]
+    it_admin = next(x for x in asli if x["key"] == "wip_makloon_cocok")
+    assert isinstance(it_admin["rincian"]["wip"]["roll_di_mitra"], float)
+
+
 def test_G6A_T6_U4_jalur_terdaftar_di_redaktor_nominal():
     import nominal_registry as nr
     from services import nominal

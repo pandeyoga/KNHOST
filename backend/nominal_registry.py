@@ -398,10 +398,15 @@ KUNCI_TEMPLAT = frozenset({"amount", "ppn_amount", "total", "grand_total", "tota
 #: dokumen; butir rupiah lama — suspense, neraca saldo, stok — dirinci ulang saat kelompok ini aktif, G9-A).
 KUNCI_TUTUP_BUKU = KUNCI_REKON_WIP | frozenset({"total", "saldo", "daftar", "expected_gl", "gl_balance", "unexplained",
                                                "bills_outstanding", "landed_cost_outstanding", "debit_notes_open"})
+#: G6-A putaran perbaikan 1 (T6 I-1) — butir `wip_makloon_cocok` memuat angka rekonsiliasi yang SAMA dengan
+#: `/finance/closing/wip-makloon` (`rekon_wip`, harga pokok aktif) → disamarkan per butir dengan kelompok yang sama:
+#: rincian, `value`, dan kalimat "Rp …" butir itu (`JENIS[...]["butir"]`).
+KUNCI_BUTIR_REKON_WIP = KUNCI_REKON_WIP | frozenset({"value"})
 
 #: Jenis data → aturan penyamaran. `kelompok` = tuple (disamarkan bila SALAH SATU tersembunyi); `kunci` eksplisit;
 #: `pola` = pakai `POLA_UANG`; `di` = hanya subpohon kunci akar ini (agregator: dasbor, kartu); `teks` = samarkan
-#: "Rp …" di semua teks subpohon itu.
+#: "Rp …" di semua teks subpohon itu; `butir` = {`key` unsur `items` → jenis lain}: unsur itu disamarkan menurut jenis
+#: lain tersebut (kelompoknya sendiri), terlepas dari kelompok jenis induk (daftar periksa tutup buku).
 JENIS: Dict[str, Dict[str, Any]] = {
     "dokumen_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
     "dasbor": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True, "di": ("orders",)},
@@ -457,7 +462,10 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # G6-A (MK-1, BR-05) — rekonsiliasi WIP makloon & GR/IR (seksi Tutup Buku) dan daftar periksa tutup buku.
     "rekon_wip": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": KUNCI_REKON_WIP, "pola": False,
                   "teks": True},
-    "tutup_buku": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_TUTUP_BUKU, "pola": False, "teks": True},
+    "tutup_buku": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_TUTUP_BUKU, "pola": False, "teks": True,
+                   "butir": {"wip_makloon_cocok": "butir_rekon_wip"}},
+    "butir_rekon_wip": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": KUNCI_BUTIR_REKON_WIP, "pola": False,
+                        "teks": True},
     # G6-A (VB-3) — templat berulang: tagihan biaya (hutang) dan jurnal berulang (laporan keuangan).
     "templat_tagihan": {"kelompok": ("hutang",), "kunci": KUNCI_TEMPLAT, "pola": True, "teks": True},
     "templat_jurnal": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_TEMPLAT, "pola": True, "teks": True},
