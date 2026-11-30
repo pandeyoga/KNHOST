@@ -1654,6 +1654,17 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         actual_by = round(actual_by + sum(float(x.get("by_qty") or 0) for x in pend), 2)
         if not data.get("byproduct_lot"):
             data = {**data, "byproduct_lot": next((x.get("byproduct_lot") for x in pend if x.get("byproduct_lot")), "")}
+    # G6-B (O9-4) — kiriman sebagian yang SUDAH jadi stok & tagihan per kiriman: bahan, jasa, dan nilai kain-nya sudah
+    # dijurnal; penerimaan akhir hanya menyelesaikan SISA (bahan sisa di mitra, jasa kumulatif − jasa kiriman), langkah
+    # menyimpan TOTAL. Sisa bahan (barang sisa) yang ikut kiriman per kiriman diposting di sini.
+    kir = [x for x in step.get("partial_receipts") or [] if x.get("mode") == "per_kiriman" and x.get("posted")]
+    kir_q = round(sum(float(x.get("out_qty") or 0) for x in kir), 2)
+    kir_nilai = round(sum(float(x.get("value") or 0) for x in kir), 2)
+    kir_jasa = round(sum(float(x.get("service_value") or 0) for x in kir), 2)
+    if kir:
+        actual_by = round(actual_by + sum(float(x.get("by_qty") or 0) for x in kir), 2)
+        if not data.get("byproduct_lot"):
+            data = {**data, "byproduct_lot": next((x.get("byproduct_lot") for x in kir if x.get("byproduct_lot")), "")}
     if actual_out <= 0:
         raise HTTPException(status_code=400, detail="Qty output aktual harus > 0")
     # LOT manual WAJIB (keputusan user §13.3). Bila rolls kosong → tolak.
@@ -1703,7 +1714,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         consumed = prog["consumed"]
     else:
         consumed = await sb.consume_subcon_by_ref(step["issue_ref"])
-        if float(consumed.get("consumed_qty") or 0) <= 0:
+        if float(consumed.get("consumed_qty") or 0) <= 0 and not kir:   # G6-B — bahan bisa habis di kiriman sebagian
             await _saga.release("makloon_orders", mko_id, token)
             raise HTTPException(status_code=409, detail=(
                 f"Bahan input langkah {seq} sudah tidak ada di mitra (sudah dikonsumsi) tanpa catatan "
@@ -1711,6 +1722,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         prog.update({"op_id": new_id("rcv"), "consumed": consumed, "started_at": now_iso()})
         await _save_prog()
     material_value = consumed["consumed_value"] or step.get("material_value", 0.0)
+    if kir:   # G6-B — sisa bahan di mitra saja (bagian kiriman sudah keluar dari WIP)
+        material_value = round(float(consumed.get("consumed_value") or 0), 2)
 
     # 2) Tagihan jasa makloon — FASE D (D-07): tarif DIHITUNG dari kontrak/basis memakai
     #    qty AKTUAL bila user tidak menimpa manual; jejak perhitungan disimpan.
@@ -1737,8 +1750,11 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         if qty_source == "input":
             t_prod = await db.products.find_one({"id": step.get("input_product_id")}, {"_id": 0}) or {}
             t_qty = consumed.get("consumed_qty") or step.get("input_qty") or 0
+            if kir:   # G6-B — tarif kumulatif atas seluruh bahan yang dipakai
+                t_qty = round(float(consumed.get("consumed_qty") or 0)
+                              + sum(float(x.get("consumed_qty") or 0) for x in kir), 4)
         else:
-            t_prod, t_qty = out_prod, actual_out
+            t_prod, t_qty = out_prod, round(actual_out + kir_q, 2)
         try:
             tariff_trace = await cs.compute_tariff(
                 product=t_prod, qty_base=t_qty, contract=contract, override=override,
@@ -1749,6 +1765,11 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             await _saga.mark_failed("makloon_orders", mko_id, str(exc))
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         tariff = round(parse_decimal(tariff_trace.get("amount"), 2), 2)
+        if kir:   # G6-B — jasa kiriman terakhir = tarif kumulatif − jasa kiriman per kiriman
+            total_tarif = tariff
+            tariff = max(round(total_tarif - kir_jasa, 2), 0.0)
+            tariff_trace = {**tariff_trace, "amount": tariff, "explain": list(tariff_trace.get("explain") or []) + [
+                f"Kumulatif {rupiah(total_tarif)} − jasa kiriman sebelumnya {rupiah(kir_jasa)} = {rupiah(tariff)}."]}
     aux = round(float(data.get("aux_cost") if data.get("aux_cost") is not None else step.get("aux_cost", 0)) or 0, 2)
     ppn = round(float(data.get("ppn") or 0), 2)
     net_service = round(tariff + aux, 2)
@@ -1913,19 +1934,23 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         _tl(order, "partial_absorbed",
             f"Step {seq}: {len(pend)} kiriman sebagian ({', '.join(x.get('grn_number') or '-' for x in pend)}) "
             f"digabung ke penerimaan akhir {final_ref} — total {actual_out} {step.get('output_unit') or ''}.")
+    total_q = round(actual_out + kir_q, 2)
+    total_nilai = round(output_value + kir_nilai, 2)
+    uc_total = round(total_nilai / (cost_qty + kir_q), 4) if kir and (cost_qty + kir_q) > 0 else out_uc
     step.update({
-        "status": "received", "actual_output_qty": actual_out, "actual_byproduct_qty": actual_by,
+        "status": "received", "actual_output_qty": total_q, "actual_byproduct_qty": actual_by,
         # FASE U — DUA SATUAN pada hasil langkah: jumlah roll yang BENAR-BENAR lahir
         # (dihitung dari roll yang dibuat, bukan diketik) di samping ukurannya.
         "qty_rolls_out": (len(created_lots) if created_lots else None),
-        "tariff": tariff, "aux_cost": aux, "service_value": net_service, "service_bill_id": service_bill_id,
+        "tariff": tariff, "aux_cost": aux, "service_value": round(net_service + kir_jasa, 2),
+        "service_bill_id": service_bill_id,
         "service_invoice_status": "menunggu_faktur" if (_mode == _ap.MODE_FAKTUR and service_bill_id) else "",   # MP-T4b
         "tariff_actual": tariff_trace,
         "receive_uom_trail": receive_trail,
-        "output_value": output_value, "output_unit_cost": out_uc,
+        "output_value": total_nilai, "output_unit_cost": uc_total,
         "byproduct_value": sisa_value, "byproduct_lot": byproduct_lot,
         "byproduct_product_id": by_pid, "byproduct_value_cap_pct": batas_sisa, "received_at": now_iso(),
-        "lots": created_lots, "output_warehouse_id": out_wh,
+        "lots": [lt for x in kir for lt in x.get("lots") or []] + created_lots, "output_warehouse_id": out_wh,
         "input_lot_ids": _input_lot_ids,
         "output_lot_ids": sorted({l["lot_id"] for l in created_lots if l.get("lot_id")}),
         "output_lot_id": (created_lots[0].get("lot_id") if created_lots else ""),
@@ -1950,21 +1975,23 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     # FASE D (PS-11 · D-05/D-09) — selisih estimasi vs aktual + klaim otomatis.
     settings = await cs.get_settings()
     variance = mcalc.evaluate_variance(
-        expected_qty=step.get("expected_output_qty"), actual_qty=actual_out,
+        expected_qty=step.get("expected_output_qty"), actual_qty=total_q,
         tolerance_pct=step.get("tolerance_pct", settings.get("variance_tolerance_pct")),
-        unit=step.get("output_unit") or "", unit_value=out_uc)
+        unit=step.get("output_unit") or "", unit_value=uc_total)
     step["variance"] = variance
     step["claim"] = mclaim.build_claim_from_variance(
         variance, auto_open=bool(settings.get("auto_claim", True)))
 
     _tl(order, "received", f"Step {seq}: terima {actual_out} {step.get('output_unit')} "
         f"{step.get('output_name')} (HPP {rupiah(output_value)})" +
+        (f" — bersama {len(kir)} kiriman per kiriman ({kir_q:g}) total {total_q:g} senilai {rupiah(total_nilai)}"
+         if kir else "") +
         (f" + sisa {actual_by} {step.get('input_unit') or ''} ({rupiah(sisa_value)})" if actual_by > 0 else ""))
     if variance.get("message"):
         _tl(order, "variance", f"Step {seq}: {variance['message']}")
 
     # Rantai: set input step berikutnya = output aktual step ini (estimasi ulang berbasis GSM)
-    await _reestimate_next(order, seq, actual_out)
+    await _reestimate_next(order, seq, total_q)
 
     _recompute_status_and_costing(order)
     order["claim_summary"] = mclaim.summarize(order)
@@ -2038,6 +2065,10 @@ async def cancel_partial_receipt(mko_id: str, seq: int, grn_id: str, reason: str
     entry = next((x for x in step.get("partial_receipts") or [] if x.get("grn_id") == grn_id), None)
     if not entry:
         raise HTTPException(status_code=404, detail="Kiriman sebagian tidak ditemukan di langkah ini.")
+    if entry.get("mode") == "per_kiriman":   # G6-B (O9-4) — roll, nilai, dan tagihan jasanya sudah lahir
+        raise HTTPException(status_code=409, detail=(
+            "Kiriman ini sudah menjadi stok dan tagihan jasa (per kiriman) — tidak bisa dibatalkan dari sini. Koreksi "
+            "lewat retur ke mitra atau klaim selisih langkah."))
     if entry.get("posted") or step.get("status") != "issued":
         raise HTTPException(status_code=409, detail="Kiriman ini sudah digabung ke penerimaan akhir — tidak bisa dibatalkan.")
     at = now_iso()

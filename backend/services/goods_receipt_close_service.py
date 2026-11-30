@@ -343,10 +343,19 @@ async def _post_mko(grn: Dict[str, Any], mko_id: str, seq: int, lines: List[Dict
                  "byproduct_lot": by_rolls[0]["lot"] if by_rolls else "",
                  "rolls": rolls, "warehouse_id": grn.get("warehouse_id") or "",  # W2-003
                  "by": actor["name"], "by_id": actor.get("id", ""), "at": now_iso(), "posted": False}
+        # G6-B (MK-2; O9-4) — PT ber-pengaturan "per kiriman": kiriman langsung jadi stok bernilai & tagihan jasa.
+        from services import makloon_kiriman_service as _kir
+        _ent = ((await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "entity_id": 1})) or {}).get("entity_id")
+        sebab = ""
+        if await _kir.mode_kiriman(_ent or "") == _kir.PER_KIRIMAN:
+            if await _kir.terima_per_kiriman(grn, mko_id, seq, entry, actor) is not None:
+                return
+            sebab = " (perkiraan hasil langkah kosong, jadi tidak bisa dibagi per kiriman)"
+        entry["mode"] = _kir.DITAHAN
         tl = {"at": now_iso(), "event": "partial_received",
               "note": f"Step {seq}: kiriman sebagian {entry['out_qty']} ({len(rolls)} roll) via "
                       f"{entry['grn_number']}{' / SJ ' + entry['dn_number'] if entry['dn_number'] else ''} "
-                      "ditahan — diposting bersama kiriman terakhir."}
+                      f"ditahan — diposting bersama kiriman terakhir{sebab}."}
         res = await db.makloon_orders.update_one(
             {"id": mko_id, "saga_lock": {"$exists": False}, "steps": {"$elemMatch": {"seq": seq, "status": "issued",
                                                     "partial_receipts.grn_id": {"$ne": grn["id"]}}}},

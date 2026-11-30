@@ -656,7 +656,8 @@ def _baris(order: Dict[str, Any], s: Dict[str, Any], roll: Dict[str, Any], today
            eta: tuple) -> Dict[str, Any]:
     steps = order.get("steps") or []
     kirim = _tgl(s.get("issued_at"))
-    pend = [x for x in s.get("partial_receipts") or [] if not x.get("posted")]
+    # Kiriman yang sudah kembali: ditahan (belum diposting) + G6-B (O9-4) kiriman per kiriman (sudah jadi stok).
+    pend = [x for x in s.get("partial_receipts") or [] if not x.get("posted") or x.get("mode") == "per_kiriman"]
     due = _tgl(s.get("due_date"))
     janji = _tgl(s.get("promised_date"))
     notes = s.get("progress_notes") or []

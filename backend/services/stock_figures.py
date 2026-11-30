@@ -457,7 +457,9 @@ async def incoming_rows(product_ids: Optional[Iterable[str]] = None, *,
             pid = last.get("output_product_id") or m.get("final_output_product_id")
             if not ok(pid) or last.get("status") in ("received", "completed", "cancelled"):
                 continue
-            qty = float(last.get("expected_output_qty") or 0) - float(last.get("actual_output_qty") or 0)
+            # G6-B (O9-4) — kiriman sebagian per kiriman sudah jadi stok: tidak dihitung lagi sebagai akan datang.
+            qty = float(last.get("expected_output_qty") or 0) - float(last.get("actual_output_qty") or 0) \
+                - float(last.get("kiriman_qty") or 0)
             if qty <= 0.01:
                 continue
             mkos.append({**m, "_pid": pid, "_last": last, "_qty": qty})

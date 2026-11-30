@@ -2566,13 +2566,15 @@ async def post_subcon_invoice_variance(*, bill_id: str, entity_id: str, split: D
 
 
 async def post_subcon_receipt(*, mko_id: str, step_seq: int, entity_id: str,
-                              amount: float, label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
+                              amount: float, label: str = "", date: str = "",
+                              part: str = "") -> Optional[Dict[str, Any]]:
     """M2 — Terima output makloon: Dr Persediaan (1-1300) / Cr WIP (1-1350).
     `amount` = total nilai WIP yang di-clear (material + jasa + aux) → jadi HPP output.
     Byproduct/barang sisa dinilai 0 (metode conservative) → tak menambah 1-1300 di luar
-    subledger (anti-drift). Idempotent per (mko,step)."""
+    subledger (anti-drift). Idempotent per (mko,step).
+    G6-B (O9-4) — `part` = kiriman sebagian per kiriman (`k<n>`): satu jurnal per kiriman (`<mko>:<step>:k<n>`)."""
     amount = round(float(amount or 0), 2)
-    src = f"{mko_id}:{step_seq}"
+    src = f"{mko_id}:{step_seq}" + (f":{part}" if part else "")
     if amount <= EPS or not mko_id or await _already_posted("subcon_receipt", src):
         return None
     await seed_default_coa()

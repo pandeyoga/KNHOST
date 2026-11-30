@@ -153,9 +153,12 @@ def makloon_step_source(order: Dict[str, Any], seq: int) -> tuple:
 
 
 def makloon_step_amount(step: Dict[str, Any]) -> float:
+    """Nominal jurnal UTAMA langkah. Terima hasil = hasil + sisa − nilai kiriman sebagian yang sudah dijurnal per kiriman
+    (G6-B O9-4; langkah menyimpan TOTAL hasil, jurnal akhir hanya bagian kiriman terakhir)."""
     if step.get("status") == "received":
         if _moves(step):
-            return round(float(step.get("output_value") or 0) + float(step.get("byproduct_value") or 0), 2)
+            return round(float(step.get("output_value") or 0) + float(step.get("byproduct_value") or 0)
+                         - float(step.get("kiriman_value") or 0), 2)
         return round(float(step.get("service_value") or 0), 2)
     return round(float(step.get("material_value") or 0), 2)
 
@@ -205,6 +208,15 @@ async def post_makloon_step(order: Dict[str, Any], seq: int) -> None:
                                    amount=float(step.get("material_value") or 0), label=label)
     if step.get("service_bill_id"):
         await _post_tagihan_jasa(order, step, seq, step["service_bill_id"], label)
+    # G6-B (O9-4) — kiriman sebagian per kiriman: jasa per tagihan kiriman + terima kiriman (Dr 1-1300 / Cr 1-1350).
+    for kir in step.get("partial_receipts") or []:
+        if kir.get("mode") != "per_kiriman" or not kir.get("posted"):
+            continue
+        lbl = f"{label} kiriman {kir.get('n')}"
+        if kir.get("bill_id"):
+            await _post_tagihan_jasa(order, step, seq, kir["bill_id"], lbl)
+        await gl.post_subcon_receipt(mko_id=mko, step_seq=int(seq), entity_id=eid, amount=float(kir.get("value") or 0),
+                                     label=lbl, part=kir.get("gl_part") or f"k{kir.get('n')}")
     if _moves(step) and step.get("status") == "received":
         await gl.post_subcon_receipt(mko_id=mko, step_seq=int(seq), entity_id=eid,
                                      amount=makloon_step_amount(step), label=label)
