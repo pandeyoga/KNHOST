@@ -55,7 +55,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
     {"id": "supplier", "group": "Pembelian", "label": "Pemasok & Makloon",
      "description": "Master pemasok, mitra makloon, kontrak, barang supplier, resep proses & order makloon.",
      "resources": ["supplier", "supplier_contract", "supplier_item", "makloon",
-                   "makloon_order", "process_recipe"],
+                   "makloon_order", "process_recipe", "makloon_estimate"],
      "nav": ["pembelian", "master-pembelian", "suppliers", "makloons", "supplier-contracts",
              "supplier-items", "process-recipes", "purchase-orders", "makloon-orders", "makloon-claim-recap",
              "makloon-claims",
@@ -659,6 +659,7 @@ RESOURCE_LABEL = {
     "interco": "Transaksi Antar PT (barang)", "interco_finance": "Keuangan Antar PT", "interco_price": "Harga Internal Antar PT", "internal_request": "Permintaan Internal (PIN)",
     "inventory": "Stok & Persediaan", "label": "Label & RFID", "landed_cost": "Landed Cost", "logistics": "Pengiriman & Logistik",
     "makloon": "Mitra Makloon", "makloon_order": "Order Makloon", "order": "Pesanan Penjualan (SO)",
+    "makloon_estimate": "Perkiraan Hasil Makloon",   # G5-D — perkiraan hasil jadi dari stok, di mitra, dan PO
     "payment_plan": "Rencana Pembayaran", "payment_variance": "Selisih Pembayaran", "pdf_template": "Template PDF",
     "penalty": "Denda", "period": "Periode & Tutup Buku", "permission": "Peran & Hak Akses", "price_approval": "Persetujuan Harga",
     "pricelist": "Daftar Harga", "process_recipe": "Resep Proses", "product": "Produk & Varian", "product_route": "Rute Produk", "production": "Produksi",

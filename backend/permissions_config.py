@@ -1163,6 +1163,20 @@ for _role, _mods in G2E_DEFAULT_PAIRS.items():
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
+# G5-D (MK-5; audit 15 §5.3, O12-2) — "Lihat perkiraan hasil" (`makloon_estimate.view`): Perkiraan Hasil Jadi (stok ·
+# kain di mitra · PO bahan belum datang → jadi A), terpisah dari `makloon_order.create` (dulu satu-satunya jalan ke
+# rencana dari rute). Bawaan = semua peran bawaan yang hari ini melihat Order Makloon (`makloon_order.view`) — paling
+# tidak membatasi (00 §4.1); Finance lewat K-FIN-01 di bawah. HPP per satuan jadi tetap disamarkan tanpa
+# `nominal.harga_pokok` (O12-4). Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules`.
+# ═══════════════════════════════════════════════════════════════════════════
+G5D_DEFAULT_PAIRS = {r: {"makloon_estimate": ("view",)}
+                     for r in ("admin", "manager", "sales", "sales_admin", "warehouse", "warehouse_admin", "md")}
+for _role, _mods in G5D_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
 # G2-C1 Fase 0 (audit `docs/audit/permintaan-pemilik-2026-11-29/06_asumsi_nama_peran.md` §6; prinsip pemilik 29 Nov
 # "stop asumsi ini role siapa") — dua gerbang nama peran di backend menjadi izin, bawaan = siapa yang lolos hari ini:
 #   * F4 `inventory.override_grade` — koreksi grade roll tanpa inspeksi (dulu `grade_service.OVERRIDE_ROLES` admin,

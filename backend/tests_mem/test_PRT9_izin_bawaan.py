@@ -195,6 +195,11 @@ for _r, _tambah in _pc.G1B_DEFAULT_PAIRS.items():
 for _r, _tambah in _pc.G2E_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# G5-D (MK-5, O12-2) — perkiraan hasil jadi `makloon_estimate.view`: peran bawaan pemegang `makloon_order.view`
+# (`permissions_config.G5D_DEFAULT_PAIRS`); Finance lewat K-FIN-01 (blok di atas sudah menghitungnya).
+for _r, _tambah in _pc.G5D_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 # G2-C1 Fase 0 (audit 06 F4, W2) — `inventory.override_grade` (Admin, Manajer; Finance lewat K-FIN-01) dan
 # `logistics.view_pickup_code` (pemegang `logistics.view` bawaan kecuali Gudang & Sopir) — `G2C1_FASE0_PAIRS`.
 for _r, _tambah in _pc.G2C1_FASE0_PAIRS.items():

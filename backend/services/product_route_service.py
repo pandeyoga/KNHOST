@@ -545,35 +545,34 @@ def _peringatan(n: int, st: Dict[str, Any], fx: Dict[str, Any]) -> List[str]:
     return out
 
 
-async def plan_makloon(product_id: str, qty: float, entity_id: str) -> Dict[str, Any]:
-    """Payload SPK makloon (bentuk `POST /makloon-orders`) dari rute utama varian; qty bahan dihitung mundur dari hasil.
-
-    G1-D MK-0 (N12-02) — mundur = kebalikan rumus maju SPK (GSM × lebar, kg ↔ yard, susut langkah > kontrak > resep >
-    kebijakan; `makloon_order_service.step_forward_estimate`). Dulu yield resep × (1 − susut) tanpa konversi satuan:
-    4.500 yd greige "butuh 4.500 kg benang". Langkah yang tidak bisa dihitung (GSM/lebar kosong, satuan beda) →
-    `qty_ready=False`, `material_qty=None`, peringatan per langkah; tidak pernah diam-diam 1:1."""
-    import math
+async def rantai_rute(product_id: str, entity_id: str) -> Dict[str, Any]:
+    """G5-D — rantai langkah makloon dari rute utama varian (dipecah dari `plan_makloon`; dipakai juga perkiraan hasil
+    jadi, supaya rantainya satu). → `{reason, prod, route, buy, material_pid, out_steps, explain}`; `reason` terisi bila
+    rantai tidak bisa dibangun (pesan siap tampil). `out_steps` = langkah bentuk payload SPK (+ `seq` rute)."""
+    out: Dict[str, Any] = {"reason": "", "prod": {}, "route": None, "buy": None, "material_pid": "", "out_steps": [],
+                           "explain": []}
     prod = await db.products.find_one({"id": product_id}, {"_id": 0}) or {}
-    base = {"ready": False, "qty_ready": False, "source": "rute", "output_product_id": product_id,
-            "target_output_qty": qty, "explain": [], "warnings": []}
+    out["prod"] = prod
     if not prod:
-        return {**base, "reason": "Produk tidak ditemukan."}
+        return {**out, "reason": "Produk tidak ditemukan."}
     route = await effective_for_product(prod, entity_id)
     if not route:
-        return {**base, "reason": f"{prod.get('sku') or prod.get('name')} belum punya rute utama di PT ini. "
-                                  "Atur di Master Produk › Rute."}
-    base["route"] = {"id": route["id"], "name": route["name"]}
+        return {**out, "reason": f"{prod.get('sku') or prod.get('name')} belum punya rute utama di PT ini. "
+                                 "Atur di Master Produk › Rute."}
+    out["route"] = route
     mode = route_mode(route)
     if mode != "makloon":
         why = "beli dari pemasok — buat PO" if mode == "purchase" else "produksi sendiri — buat perintah kerja"
-        return {**base, "reason": f"Rute utama {prod.get('sku')} adalah {why}, bukan SPK makloon."}
+        return {**out, "reason": f"Rute utama {prod.get('sku')} adalah {why}, bukan SPK makloon."}
     steps = [dict(s) for s in route.get("steps") or []]
     buy = steps[0] if steps and steps[0].get("kind") == "purchase" else None
     mk_steps = [s for s in steps if s.get("kind") == "makloon"]
     material_pid = (buy or {}).get("output_product_id") or (mk_steps[0].get("input_product_id") if mk_steps else "")
+    out.update(buy=buy, material_pid=material_pid)
     if not material_pid:
-        return {**base, "reason": "Rute belum menyebut bahan masuk langkah pertama. Lengkapi di Master Produk › Rute."}
+        return {**out, "reason": "Rute belum menyebut bahan masuk langkah pertama. Lengkapi di Master Produk › Rute."}
     explain: List[str] = [f"Rute utama '{route['name']}' ({len(mk_steps)} langkah makloon)"]
+    out["explain"] = explain
     out_steps: List[Dict[str, Any]] = []
     prev_out = material_pid
     for n, s in enumerate(mk_steps, start=1):
@@ -581,9 +580,8 @@ async def plan_makloon(product_id: str, qty: float, entity_id: str) -> Dict[str,
         passthru = s.get("from_stage") == s.get("to_stage")
         out_pid = product_id if last else (s.get("output_product_id") or (prev_out if passthru else ""))
         if not out_pid:
-            return {**base, "explain": explain,
-                    "reason": f"Rute belum menyebut hasil langkah {s['seq']} ({s.get('stage_label') or s.get('stage_code')})."
-                              " Lengkapi di Master Produk › Rute."}
+            return {**out, "reason": f"Rute belum menyebut hasil langkah {s['seq']} "
+                                     f"({s.get('stage_label') or s.get('stage_code')}). Lengkapi di Master Produk › Rute."}
         out_snap = await _product(out_pid) or {}
         out_steps.append({"stage_code": s.get("stage_code", ""), "process_type": s.get("process_type", ""),
                           "makloon_id": s.get("partner_id", ""), "makloon_name": s.get("partner_name", ""),
@@ -594,6 +592,27 @@ async def plan_makloon(product_id: str, qty: float, entity_id: str) -> Dict[str,
                                           or {}).get("base_unit", ""),
                           "seq": s["seq"]})
         prev_out = out_pid
+    out["out_steps"] = out_steps
+    return out
+
+
+async def plan_makloon(product_id: str, qty: float, entity_id: str) -> Dict[str, Any]:
+    """Payload SPK makloon (bentuk `POST /makloon-orders`) dari rute utama varian; qty bahan dihitung mundur dari hasil.
+
+    G1-D MK-0 (N12-02) — mundur = kebalikan rumus maju SPK (GSM × lebar, kg ↔ yard, susut langkah > kontrak > resep >
+    kebijakan; `makloon_order_service.step_forward_estimate`). Dulu yield resep × (1 − susut) tanpa konversi satuan:
+    4.500 yd greige "butuh 4.500 kg benang". Langkah yang tidak bisa dihitung (GSM/lebar kosong, satuan beda) →
+    `qty_ready=False`, `material_qty=None`, peringatan per langkah; tidak pernah diam-diam 1:1."""
+    import math
+    base = {"ready": False, "qty_ready": False, "source": "rute", "output_product_id": product_id,
+            "target_output_qty": qty, "explain": [], "warnings": []}
+    rr = await rantai_rute(product_id, entity_id)
+    if rr.get("route"):
+        base["route"] = {"id": rr["route"]["id"], "name": rr["route"]["name"]}
+    if rr["reason"]:
+        return {**base, "explain": rr["explain"], "reason": rr["reason"]}
+    prod, route, buy, material_pid = rr["prod"], rr["route"], rr["buy"], rr["material_pid"]
+    explain, out_steps = rr["explain"], rr["out_steps"]
     from fastapi import HTTPException
     mesin = await _mesin(entity_id)
     try:

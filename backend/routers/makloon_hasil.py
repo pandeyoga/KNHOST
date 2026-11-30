@@ -74,6 +74,37 @@ async def hasil_nyata(request: Request, entity_id: Optional[str] = None, stage_c
                               stage_code=stage_code, artikel_id=artikel_id, makloon_id=makloon_id)
 
 
+def _pt_tunggal(ctx: Any) -> str:
+    ent = getattr(ctx, "active_entity_id", "") or ""
+    if not ent or ent == "all":
+        raise HTTPException(status_code=400, detail="Pilih satu PT di bilah atas: perkiraan dihitung dari stok, kain di "
+                                                    "mitra, dan PO milik satu PT.")
+    return ent
+
+
+@router.get("/makloon-perkiraan")
+async def perkiraan_hasil_jadi(request: Request, product_id: str) -> Dict[str, Any]:
+    """N12-01 / O12-2 — perkiraan qty barang jadi dari stok tersedia, kain di mitra / SPK berjalan, dan PO bahan yang
+    belum datang (terpisah), lewat rute utama artikel di PT aktif. HPP per satuan jadi disamarkan redaktor nominal tanpa
+    `nominal.harga_pokok` (O12-4)."""
+    await require_permission(request, "makloon_estimate", "view")
+    ctx = await entity_ctx(request)
+    from services import makloon_perkiraan_service as mp
+    return await mp.perkiraan_jadi(product_id, entity_id=_pt_tunggal(ctx))
+
+
+@router.get("/makloon-perkiraan/dari-bahan")
+async def perkiraan_dari_bahan(request: Request, product_id: str, qty: Optional[float] = None) -> Dict[str, Any]:
+    """Bahan → artikel jadi yang rute utamanya memakai bahan itu, faktor, dan perkiraan jadi untuk `qty` (bawaan: stok
+    tersedia bahan di PT aktif)."""
+    await require_permission(request, "makloon_estimate", "view")
+    ctx = await entity_ctx(request)
+    from services import makloon_perkiraan_service as mp
+    if qty is not None and qty < 0:
+        raise HTTPException(status_code=400, detail="Qty bahan tidak boleh negatif.")
+    return await mp.dari_bahan(product_id, entity_id=_pt_tunggal(ctx), qty=qty)
+
+
 @router.post("/makloon-hasil/aturan")
 async def simpan_aturan(payload: AturanIn, request: Request) -> Dict[str, Any]:
     """Versi baru aturan hasil di PT aktif. Berlaku sejak tanggal mulai (paling cepat hari ini)."""

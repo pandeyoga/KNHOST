@@ -303,6 +303,9 @@ KUNCI_PENJUALAN_SAYA = KUNCI_PENJUALAN | frozenset({"exposure", "total"})
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
                        "nilai_total", "harga_bahan", "unit_cost"})
+#: G5-D (O12-4) — Perkiraan Hasil Jadi (`makloon_perkiraan_service`): HPP per satuan jadi + nilai bahan + jasa langkah
+#: tersisa. Harga pokok (HPP), ditambah harga beli karena baris PO dinilai dari harga PO (kelompok `rencana`).
+KUNCI_PERKIRAAN = frozenset({"hpp_per_unit", "hpp_total", "nilai_bahan", "biaya_jasa", "harga_bahan", "hpp_rata"})
 #: Setor pajak (G1-B, `tax_remittance*`) — kewajiban per masa dari buku besar → laporan keuangan (kelompok `rencana`).
 KUNCI_SETOR_PAJAK = frozenset({"nominal", "kewajiban", "disetor", "disetor_akun", "sisa", "selisih", "amount",
                                "saldo"})
@@ -355,6 +358,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
     "penjualan_saya": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN_SAYA, "pola": True, "teks": True},
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
+    "perkiraan_hasil": {"kelompok": ("harga_pokok", "harga_beli"), "kunci": KUNCI_PERKIRAAN, "pola": False,
+                        "teks": True},   # G5-D (O12-4)
     "setor_pajak": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_SETOR_PAJAK, "pola": True, "teks": True},
     "catat_mutasi": {"kelompok": ("kas_bank",), "kunci": KUNCI_CATAT_MUTASI, "pola": True, "teks": True},
     # Putaran susulan (M36 d) — `sub` = hanya subpohon kunci ini (di mana pun); `baris_kind` = objek ber-`kind` ini.
@@ -430,6 +435,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/penjualan-saya(/|$)", "penjualan_saya"),   # G4-E (N2-b)
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
+    (r"^/api/makloon-perkiraan(/|$)", "perkiraan_hasil"),   # G5-D (O12-4) — HPP perkiraan hasil jadi
     (r"^/api/tax/remittances(/|$)", "setor_pajak"),
     # M-3 — G3-E1 catat dari mutasi (pilihan jenis + pencatatan/persetujuan) dan G3-E2 aset tetap (daftar, ringkasan,
     # rincian, jadwal penyusutan, jalankan penyusutan); kelompok `rencana`.
