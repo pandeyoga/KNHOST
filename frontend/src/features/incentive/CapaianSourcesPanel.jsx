@@ -18,7 +18,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNPager from "../../components/KNPager";
 import { useAppNav } from "../../context/AppNavContext";
 import { apiErrorText } from "../../utils/apiError";
-import { formatCurrency, formatDate } from "../../utils/formatters";
+import { NOMINAL_MASK_RP, formatCurrency, formatDate, isMasked, sumMoney } from "../../utils/formatters";
 
 export const UKURAN_HALAMAN = 50;
 
@@ -29,8 +29,10 @@ export const judulPanel = ({ metricLabel, name, periodLabel }) => `${metricLabel
 export function teksPilihanDokumen(items, selected) {
   const pilih = (items || []).filter((it) => selected.has(kunciDokumen(it)));
   if (!pilih.length) return "";
-  const jumlah = pilih.reduce((s, it) => s + Number(it.amount || 0), 0);
-  return `${pilih.length} dokumen dipilih · jumlah ${formatCurrency(jumlah)} · rata-rata ${formatCurrency(Math.round(jumlah / pilih.length))}`;
+  // Tinjauan G3 (putaran terakhir) — nilai dokumen tersamar → "Rp ••••" (dulu "jumlah Rp 0 · rata-rata Rp 0").
+  const jumlah = sumMoney(pilih.map((it) => it.amount));
+  const rata = isMasked(jumlah) ? NOMINAL_MASK_RP : formatCurrency(Math.round(jumlah / pilih.length));
+  return `${pilih.length} dokumen dipilih · jumlah ${formatCurrency(jumlah)} · rata-rata ${rata}`;
 }
 
 export const kunciDokumen = (it) => `${it.doc_type}:${it.doc_id}:${it.so_id}:${it.source_kind}`;

@@ -31,7 +31,7 @@ import MoneyInput from "../../../components/MoneyInput";
 import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
 import FilterChips from "../../../components/FilterChips";
-import { formatCurrency, formatDate, todayWib } from "../../../utils/formatters";
+import { formatCurrency, formatDate, isMasked, todayWib } from "../../../utils/formatters";
 import { heldMoney } from "../../../utils/parseMoney";
 import { apiErrorText } from "../../../utils/apiError";
 import { offlinePost } from "../../../utils/offlineQueue";
@@ -181,10 +181,14 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
       if (amountTouched.current) {
         // Nominal sudah diketik: tidak ditimpa. Pesanan yang dibuka & nominal ≤ sisanya → "Atur sendiri" ke pesanan itu
         // sebesar ketikan; selain itu tetap "Tertua dulu" dengan ketikan (lebih bayar → dialog selisih seperti biasa).
-        if (pre && diketik > 0 && diketik <= (Number(pre.outstanding) || 0) + 0.005) {
+        if (pre && !isMasked(pre.outstanding) && diketik > 0 && diketik <= (Number(pre.outstanding) || 0) + 0.005) {
           setMode("manual");
           setAlloc({ [pre.order_id]: diketik });
         }
+      } else if (pre && isMasked(pre.outstanding)) {
+        // Tinjauan G3 (putaran terakhir) — sisa tersamar untuk peran ini (izin catat kwitansi kini berprasyarat lihat
+        // harga jual; jalur lain): tidak ada isian otomatis — kotak nominal kosong, bukan "NaN" / "••••".
+        setAmount("");
       } else if (pre) {
         setMode("manual");
         // S3 (pelatihan 18 Nov) — termin DP: isian bawaan = yang DITAGIH sekarang (uang muka, `due_now` server — angka
@@ -196,7 +200,8 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
       } else if (hintAmount) {
         setAmount(String(hintAmount));
       } else {
-        setAmount(String(list.reduce((s, o) => s + Number(o.outstanding || 0), 0)));
+        setAmount(list.some((o) => isMasked(o.outstanding)) ? ""
+          : String(list.reduce((s, o) => s + Number(o.outstanding || 0), 0)));
       }
       setLoadError("");
     } catch (e) {
@@ -273,7 +278,8 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   useEffect(() => { setVariance(null); }, [effectiveAmount, depositUse, mode]);
 
   function setAllocFor(orderId, value, max) {
-    setAlloc((p) => ({ ...p, [orderId]: Math.min(Math.max(heldMoney(value) || 0, 0), max) }));
+    const batas = isMasked(max) ? Infinity : max;   // sisa tersamar: tidak dibatasi di layar (server tetap memeriksa)
+    setAlloc((p) => ({ ...p, [orderId]: Math.min(Math.max(heldMoney(value) || 0, 0), batas) }));
   }
 
   async function submit(vpayload) {

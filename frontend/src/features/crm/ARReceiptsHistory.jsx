@@ -22,7 +22,7 @@ import JournalStatusBadge from "../../components/JournalStatusBadge";   // PK-18
 import PaginationBar from "../../components/PaginationBar";
 import { SearchBox } from "../../components/ListControls";
 import { usePagedList } from "../../hooks/usePagedList";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, isMasked } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { fmtDate } from "./crmUtils";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
@@ -53,7 +53,8 @@ export function receiptStatus(r, isCash = () => false) {
   if (r?.status === "void") return { key: "void", label: docStatusLabel("void"), icon: Ban, cls: "bg-kn-danger-soft text-kn-danger-text" };
   // PM-T4 — tunai yang dicatat sebagai titipan di tangan sales (belum masuk kas sampai setorannya diterima).
   if (r?.cash_holding_id) return { key: "titipan", label: "Titipan sales", icon: Wallet, cls: "bg-kn-warning-soft text-kn-warning-text" };
-  if (Number(r?.amount || 0) > 0 && isCash(r?.payment_method_code || r?.method)) {
+  // Tinjauan G3 (putaran terakhir) — nominal kwitansi tersamar ("••••") tetap kwitansi bernilai: label Tunai tidak hilang.
+  if ((isMasked(r?.amount) || Number(r?.amount || 0) > 0) && isCash(r?.payment_method_code || r?.method)) {
     return { key: "cash", label: "Tunai", icon: Banknote, cls: "bg-kn-neutral-soft text-kn-text" };
   }
   if (r?.bank_verified) return { key: "verified", label: "Terverifikasi bank", icon: BadgeCheck, cls: "bg-kn-success-soft text-kn-success-text" };

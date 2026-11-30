@@ -179,7 +179,9 @@ function Targets({ selectedEntity }) {
         <div className="min-w-0 flex-1">
           <p className="text-fs-12 font-semibold uppercase text-kn-text-2">Peringkat saya</p>
           <p className="text-fs-14 font-bold" data-testid="m-targets-rank-value">
-            {rank && rank.rank && Number(rank.total_sales) > 0 ? `#${rank.rank} dari ${rank.total} sales` : "Belum ada penjualan periode ini"}</p>
+            {/* tinjauan G3 (putaran terakhir) — penjualan tersamar: peringkat tetap tampil, nominal "Rp ••••" */}
+            {rank && rank.rank && isMasked(rank.total_sales) ? `#${rank.rank} dari ${rank.total} sales · penjualan Rp ••••`
+              : rank && rank.rank && Number(rank.total_sales) > 0 ? `#${rank.rank} dari ${rank.total} sales` : "Belum ada penjualan periode ini"}</p>
         </div>
       </div>
       {otomatis && <KomisiOtomatis period={period} selectedEntity={selectedEntity} capaian={kartu.achievement || {}} />}
