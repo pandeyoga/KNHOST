@@ -508,6 +508,13 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
             "Lanjutkan pembayaran itu dulu.", 409, code="AP_PAYMENT_PENDING", intent_id=other["id"])
 
     doc = await _target(kind, target_id)
+    # G6-A T2 — tagihan biaya tidak dibayar sebelum tanggal tagihannya (jurnalnya bertanggal tagihan).
+    from services.expense_bill_service import alasan_tolak_tanggal_bayar
+    tagihan = [doc] if kind == "vendor_bill" else [b async for b in db.vendor_bills.find(
+        {"id": {"$in": [x.get("bill_id") for x in doc.get("bills") or []]}},
+        {"_id": 0, "bill_type": 1, "bill_date": 1, "bill_number": 1})]
+    if tolak := await alasan_tolak_tanggal_bayar(tagihan, paid_at):
+        raise ApPaymentError(tolak, 409)
     # PM-T1 — cara bayar dari daftar induk (kata lama → kode kanonik; tak dikenal / nonaktif → 400) sebelum niat lahir.
     from services import payment_method_service as _pms
     try:

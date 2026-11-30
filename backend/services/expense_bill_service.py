@@ -549,6 +549,30 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
     return safe_doc(baru)
 
 
+async def alasan_tolak_tanggal_bayar(bills: List[Dict[str, Any]], tanggal_bayar: str) -> str:
+    """G6-A T2 (butir parkir tinjauan akhir G4) — tagihan biaya dijurnal pada TANGGAL TAGIHAN (boleh maju, perbaikan G4
+    I-2), jadi pembayaran yang bertanggal SEBELUM tanggal itu mendebit Hutang Biaya sebelum kreditnya ada. Aturan yang
+    dipilih: tanggal bayar ≥ tanggal tagihan (bukan "tanggal tagihan ≤ hari ini", supaya tagihan maju tetap bisa dicatat).
+    → kalimat penolakan untuk tagihan biaya pertama yang terlanggar, atau "" bila boleh. Tagihan usaha tidak dinilai
+    (jurnalnya bertanggal saat diposting). `tanggal_bayar` kosong = hari ini (WIB)."""
+    from services.book_date import tanggal_buku, tanggal_panjang
+    try:
+        tgl = tanggal_buku(tanggal_bayar or None)
+    except ValueError:
+        return ""   # tanggal tak dikenal ditolak pintu bayarnya sendiri
+    for b in bills:
+        if b.get("bill_type") != BILL_TYPE or not b.get("bill_date"):
+            continue
+        try:
+            tgl_tagihan = tanggal_buku(b["bill_date"])
+        except ValueError:
+            continue
+        if tgl < tgl_tagihan:
+            return (f"Tagihan {b.get('bill_number') or ''} dibukukan per {tgl_tagihan} ({tanggal_panjang(tgl_tagihan)}); "
+                    f"pembayaran bertanggal {tgl} mendahului hutangnya. Bayar pada atau sesudah {tgl_tagihan}.")
+    return ""
+
+
 _KOLOM_PEMASOK = ("id", "code", "name", "default_expense_account_code", "payment_term_code")
 
 
