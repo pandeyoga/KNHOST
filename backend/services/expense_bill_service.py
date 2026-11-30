@@ -241,7 +241,8 @@ async def tambah_lampiran(bill: Dict[str, Any], filename: str, content_type: str
     att = {"id": att_id, "filename": filename or "lampiran", "content_type": ct, "size": len(data), "path": path,
            "uploaded_by": actor.get("name", ""), "uploaded_by_id": actor.get("id", ""), "uploaded_at": now_iso()}
     res = await db.vendor_bills.update_one({"id": bill["id"], "status": {"$in": list(UBAH_DIBOLEHKAN)}},
-                                           {"$push": {"attachments": att}, "$set": {"updated_at": now_iso()}})
+                                           {"$push": {"attachments": att}, "$set": {"updated_at": now_iso()},
+                                            "$addToSet": {"editors": actor.get("id", "")}})   # R1 M6-3 — pengubah draf
     if not res.modified_count:
         try:
             await storage.delete_object(path)
@@ -273,7 +274,8 @@ async def hapus_lampiran(bill: Dict[str, Any], att_id: str, actor: Dict[str, Any
     if not att:
         raise HTTPException(status_code=404, detail="Lampiran tidak ditemukan.")
     res = await db.vendor_bills.update_one({"id": bill["id"], "status": {"$in": list(UBAH_DIBOLEHKAN)}},
-                                           {"$pull": {"attachments": {"id": att_id}}, "$set": {"updated_at": now_iso()}})
+                                           {"$pull": {"attachments": {"id": att_id}}, "$set": {"updated_at": now_iso()},
+                                            "$addToSet": {"editors": actor.get("id", "")}})   # R1 M6-3 — pengubah draf
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan — lampiran tidak dihapus.")
     try:
@@ -291,7 +293,8 @@ JENIS_SETUJU = "vendor_bill.biaya"
 
 
 def pengaju(bill: Dict[str, Any]) -> List[str]:
-    """Pembanding orang kedua (F6): pembuat, setiap pengubah draf, dan pengaju (id akun)."""
+    """Pembanding orang kedua (F6): pembuat, setiap pengubah draf (termasuk pengunggah & penghapus lampiran, R1 M6-3),
+    dan pengaju (id akun)."""
     out: List[str] = []
     for x in [bill.get("created_by_id"), *(bill.get("editors") or []), bill.get("submitted_by_id")]:
         if x and x not in out:
@@ -321,8 +324,17 @@ async def _periksa_posting(bill: Dict[str, Any], actor: Dict[str, Any], when: st
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def versi(bill: Dict[str, Any]) -> Dict[str, Any]:
+    """G4-C R1 (C6-1) — syarat VERSI bacaan untuk tulisan perpindahan status: setiap tulisan isi/status tagihan biaya
+    (ubah, lampiran, ajukan, tolak) memperbarui `updated_at`, jadi tulisan bersyarat versi ini gagal bila isi yang dinilai
+    (potret kontrol, PERIKSA jurnal & anggaran) sudah berubah."""
+    return {"updated_at": bill.get("updated_at")}
+
+
 async def ajukan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Draf → (≤ batas, jumlah orang 1) diposting pengajunya, atau → `pending_approval` dengan potret keputusan."""
+    """Draf → (≤ batas, jumlah orang 1) diposting pengajunya, atau → `pending_approval` dengan potret keputusan.
+    G4-C R1 (C6-1, M6-1) — satu tulisan bersyarat `status=draft` + versi bacaan; jalur langsung menulis potret & pengaju
+    di tulisan `posted` yang sama (`_post_bill(match=…, tambahan=…)`)."""
     from dependencies import audit
     from pymongo import ReturnDocument
     from services import dual_control as dc
@@ -337,22 +349,21 @@ async def ajukan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     langsung = not potret["dua_orang"]
     budget = await _periksa_posting(bill, actor, "bill_approve" if langsung else "bill_submit")
     sets = {"kontrol_potret": potret, "submitted_by": actor.get("name", ""), "submitted_by_id": actor.get("id", ""),
-            "submitted_at": now_iso(), "budget_check": budget, "updated_at": now_iso()}
+            "submitted_at": now_iso(), "budget_check": budget}
     if langsung:
-        res = await db.vendor_bills.update_one({"id": bill["id"], "status": "draft"}, {"$set": sets})
-        if not res.modified_count:
-            raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan orang lain. Muat ulang.")
         from routers.vendor_bills import _post_bill
-        return await _post_bill(bill["id"], actor, note="diposting pengaju (di bawah batas dua orang)")
+        return await _post_bill(bill["id"], actor, note="diposting pengaju (di bawah batas dua orang)",
+                                match={"status": "draft", **versi(bill)}, tambahan=sets)
     baru = await db.vendor_bills.find_one_and_update(
-        {"id": bill["id"], "status": "draft"},
-        {"$set": {**sets, "status": "pending_approval", "approval_required": True, "approval_status": "pending",
+        {"id": bill["id"], "status": "draft", **versi(bill)},
+        {"$set": {**sets, "updated_at": now_iso(), "status": "pending_approval", "approval_required": True, "approval_status": "pending",
                   "rejection_reason": ""},
          "$push": {"timeline": timeline_entry("submitted_for_approval", "Menunggu persetujuan", actor.get("name", ""),
                                               "di atas batas dua orang — disetujui orang selain pembuat & pengajunya")}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not baru:
-        raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan orang lain. Muat ulang.")
+        raise HTTPException(status_code=409, detail=("Tagihan berubah sejak diperiksa (diubah atau diajukan orang lain) — "
+                                                     "tidak ada yang diajukan. Muat ulang lalu ajukan lagi."))
     await audit(actor.get("name", ""), "expense_bill_submitted", "vendor_bill", bill["id"],
                 {"bill_number": bill.get("bill_number"), "to": "pending_approval", "grand_total": grand})
     return safe_doc(baru)
@@ -372,13 +383,13 @@ async def setujui(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]
     await dc.tolak_bila_pelaku_sama("tagihan_biaya", bill, actor, ent, nominal=grand, pengaju=pengaju(bill),
                                     dua_orang=dc.dua_orang_dari(bill.get("kontrol_potret")))
     budget = await _periksa_posting(bill, actor, "bill_approve")
-    res = await db.vendor_bills.update_one({"id": bill["id"], "status": "pending_approval"}, {"$set": {
-        "approval_status": "approved", "approved_by": actor.get("name", ""), "approved_by_id": actor.get("id", ""),
-        "approved_at": now_iso(), "budget_check": budget}})
-    if not res.modified_count:
-        raise HTTPException(status_code=409, detail="Tagihan sudah diproses orang lain. Muat ulang.")
+    # G4-C R1 (C6-1, M6-2) — setuju + posting dalam SATU tulisan bersyarat `pending_approval` + versi bacaan: tolak (→ draf)
+    # lalu ubah di sela membuat tulisan ini gagal (409) — tanpa kolom setuju basi.
     from routers.vendor_bills import _post_bill
-    return await _post_bill(bill["id"], actor, note=f"disetujui oleh {actor.get('name', '')}")
+    return await _post_bill(bill["id"], actor, note=f"disetujui oleh {actor.get('name', '')}",
+                            match={"status": "pending_approval", **versi(bill)},
+                            tambahan={"approved_by": actor.get("name", ""), "approved_by_id": actor.get("id", ""),
+                                      "approved_at": now_iso(), "budget_check": budget})
 
 
 async def tolak(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -395,7 +406,7 @@ async def tolak(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dic
         {"$set": {"status": "draft", "approval_required": False, "approval_status": "rejected",
                   "rejection_reason": alasan, "rejected_by": actor.get("name", ""), "rejected_at": now_iso(),
                   "updated_at": now_iso()},
-         "$unset": {"kontrol_potret": ""},
+         "$unset": {"kontrol_potret": "", "approved_by": "", "approved_by_id": "", "approved_at": ""},
          "$push": {"timeline": timeline_entry("rejected", "Tagihan ditolak — kembali ke draf", actor.get("name", ""),
                                               alasan)}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)

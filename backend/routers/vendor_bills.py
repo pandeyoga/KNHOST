@@ -632,7 +632,12 @@ async def _do_submit(bill_id: str, actor: Dict[str, Any], locked: bool = False) 
     return await _post_bill(bill_id, actor, note="otomatis diposting (3-way match bersih)")
 
 
-async def _post_bill(bill_id: str, actor: Dict[str, Any], note: str = "") -> Dict[str, Any]:
+async def _post_bill(bill_id: str, actor: Dict[str, Any], note: str = "", *, match: Optional[Dict[str, Any]] = None,
+                     tambahan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Tulisan `posted` + jurnal tahan-gagal. G4-C R1 (C6-1) — `match` = syarat tulisan pengganti `status ∈ {draft,
+    pending_approval}`: tagihan biaya mengirim status yang diharapkan + VERSI bacaan (`updated_at`) sehingga isi yang
+    dinilai kontrol dua orang = isi yang dibukukan (berubah di sela → 409, tanpa tulisan). `tambahan` = kolom keputusan
+    (potret, pengaju, penyetuju) yang ditulis DALAM tulisan posting yang sama (M6-1/M6-2)."""
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum tagihan berubah status (jalur ajukan → langsung posting).
     from services.book_date import periksa_periode_dokumen_409
     _b = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}) or {}
@@ -645,13 +650,18 @@ async def _post_bill(bill_id: str, actor: Dict[str, Any], note: str = "") -> Dic
     _grir = await grir_fields(_b)
     # KN-B05 — posting berprasyarat status: dua submit/approve bersamaan → tepat satu jurnal AP.
     updated = await db.vendor_bills.find_one_and_update(
-        {"id": bill_id, "status": {"$in": ["draft", "pending_approval"]}},
-        {"$set": {"status": "posted", "approval_status": "approved" if note.startswith("disetujui") else "not_required",
+        {"id": bill_id, **(match if match is not None else {"status": {"$in": ["draft", "pending_approval"]}})},
+        {"$set": {**(tambahan or {}),
+                  "status": "posted", "approval_status": "approved" if note.startswith("disetujui") else "not_required",
                   "posted_by": actor.get("name", ""), "posted_at": now_iso(), "updated_at": now_iso(),
                   "gl_status": "pending", **_grir},   # PK-18 — efek ditulis, jurnal belum dicoba
          "$push": {"timeline": timeline_entry("posted", "Tagihan diposting (hutang diakui)", actor.get("name", ""), note)}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not updated:
+        if match is not None:
+            raise HTTPException(status_code=409, detail=(
+                "Tagihan berubah sejak diperiksa (diubah, ditolak, atau diproses orang lain) — tidak ada yang dibukukan. "
+                "Muat ulang lalu ajukan atau setujui lagi."))
         raise HTTPException(status_code=409, detail="Bill sudah di-posting/berubah oleh proses lain. Muat ulang.")
     # T4 DIBAYAR (2026-06c): dulu `updated["po_id"]` → `KeyError` (HTTP 500) untuk
     # tagihan tanpa PO (mis. tagihan makloon). Tagihan tanpa PO memang tak punya
