@@ -404,6 +404,10 @@ KLASIFIKASI: Dict[str, str] = {
     "bank_opening_balance": "tanpa", "bank_opening_adjustment": "tanpa", "tanpa sumber": "manual",
 }
 _AKHIRAN_PEMBALIK = ("_reversal", "_void")
+#: Jenis jurnal yang pihaknya dibaca dari rujukan jurnal itu sendiri (cadangan `ref.*` di pemeta), bukan dari tabel
+#: dokumen — dikenali penjaga INV-PIHAK-01 sebagai "terpetakan".
+PELANGGAN_LEWAT_REF = ("return_logistics", "store_credit_adjust")
+PEMASOK_LEWAT_REF: Tuple[str, ...] = ()
 
 
 def kelas(source_type: Any) -> str:
