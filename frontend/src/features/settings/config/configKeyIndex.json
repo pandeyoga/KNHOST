@@ -2626,6 +2626,10 @@
    "persetujuan",
    "meja-kerja"
   ],
+  "bank.kwitansi_otomatis_selisih_rp": [
+   "bank-kasus",
+   "kwitansi-bank"
+  ],
   "budget.mode": [
    "pajak-pembukuan",
    "tutup-buku"

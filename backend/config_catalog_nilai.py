@@ -411,3 +411,15 @@ E("desk.umur_merah_hari", group="persetujuan", section="meja-kerja", type="durat
   impact="Warna umur baris antrean di Meja Saya, Meja Keuangan, Meja Admin Sales, dan meja lain berubah.",
   example="7 → dokumen menunggu 8 hari ditulis merah",
   consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_jingga_hari",), risk="low")
+
+# ── Kwitansi otomatis dari mutasi (T8; audit 05-A2-7) — batas "cocok sempurna" (dulu konstanta Rp 1) ──────────────────
+E("bank.kwitansi_otomatis_selisih_rp", group="bank-kasus", section="kwitansi-bank", type="money", default=1, min=1,
+  max=100000, step=1, unit="Rp", scopes=_GE, **_TIDAK_BERTANGGAL, **_P,
+  label="Kwitansi otomatis: selisih dianggap sama (Rp)",
+  help="Mutasi berkode bayar dianggap cocok sempurna dengan tagihan, laporan bayar, atau kwitansi bila selisih "
+       "nominalnya DI BAWAH angka ini. 1 = harus sama sampai rupiah (selisih sen pada tagihan DP berpecahan masih lolos).",
+  impact="Makin besar, makin banyak mutasi yang langsung menjadi kwitansi; selisih di atasnya menjadi kartu \"Nominal "
+         "beda\" di Meja Keuangan.",
+  example="1 → mutasi Rp 1.000.000 dan tagihan Rp 1.000.000,50 cocok; Rp 1.000.002 tidak",
+  consumers=("services/bank_auto_receipt_service.py:selisih_cocok",), related=("bank.kwitansi_otomatis_mutasi",),
+  risk="medium")

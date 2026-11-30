@@ -114,8 +114,17 @@ KODE_KARTU = ("pt_tidak_jelas", "kode_ganda", "pesanan_mati", "sudah_lunas", "no
               "selisih_perlu_putusan", "otomatis_mati", "kemungkinan_ganda", KODE_GALAT)
 #: Kode alasan keputusan cocok sempurna (jalur A/B/C).
 KODE_COCOK = "cocok"
-#: "Cocok sempurna" — selisih nominal di bawah Rp 1 (transfer selalu rupiah bulat; tagihan DP bisa berpecahan).
-SELISIH_COCOK = 1.0
+#: "Cocok sempurna" — selisih nominal DI BAWAH batas `bank.kwitansi_otomatis_selisih_rp` PT mutasi (bawaan Rp 1: transfer
+#: selalu rupiah bulat; tagihan DP bisa berpecahan). G2-D (4a, audit 05-A2-7) — dulu konstanta `SELISIH_COCOK = 1.0`.
+K_SELISIH_COCOK = "bank.kwitansi_otomatis_selisih_rp"
+
+
+async def selisih_cocok(entity_id: Any) -> float:
+    """Batas selisih nominal "cocok sempurna" (rupiah, eksklusif) untuk PT `entity_id`; galat baca = bawaan registry."""
+    from services.nilai_pengaturan import nilai
+    return float(await nilai(K_SELISIH_COCOK, str(entity_id or "")))
+
+
 # Kwitansi calon jalur A harus sama persis dengan mutasi (≤ `brs.EPS`, 1 sen): CAS kapasitas kas `brs._link`.
 _ANGKA = {2: "Dua", 3: "Tiga", 4: "Empat"}
 
@@ -199,6 +208,7 @@ async def _calon_kwitansi(order_id: str, line: Dict[str, Any], amount: float) ->
     tanggal: → (sama persis di buku rekening mutasi, sama persis di rekening lain, berselisih pecahan < Rp 1, semua
     kwitansi terbuka). Kwitansi yang lahir dari mutasi LAIN (`bank_line_id` ≠ baris ini) milik mutasi itu: bukan calon,
     hanya ikut terhitung terbuka."""
+    cocok = await selisih_cocok(line.get("entity_id"))   # G2-D
     rows = await db.ar_receipts.find(
         {"allocations.order_id": order_id, "status": {"$ne": "void"}, "bank_verified": {"$ne": True},
          "amount": {"$gt": brs.EPS}, "cash_txn_id": {"$nin": ["", None]}}, {"_id": 0}).to_list(200)
@@ -219,7 +229,7 @@ async def _calon_kwitansi(order_id: str, line: Dict[str, Any], amount: float) ->
         beda = abs(nilai - amount)
         if beda <= brs.EPS and ruang + brs.EPS >= amount:
             (sama if t["id"] in buku else lain).append((rc, t))
-        elif brs.EPS < beda < SELISIH_COCOK and ruang > brs.EPS:
+        elif brs.EPS < beda < cocok and ruang > brs.EPS:
             pecahan.append((rc, t))
     return sama, lain, pecahan, terbuka
 
@@ -237,10 +247,11 @@ def _nomor_laporan(rows: list) -> str:
 
 
 async def _laporan_beda(menunggu: list, line: Dict[str, Any], amount: float) -> str:
+    cocok = await selisih_cocok(line.get("entity_id"))   # G2-D
     if len(menunggu) > 1:
         return f"{_ANGKA.get(len(menunggu), len(menunggu))} laporan bayar menunggu: {_nomor_laporan(menunggu)}"
     rep = menunggu[0]
-    if abs(float(rep.get("amount") or 0) - amount) >= SELISIH_COCOK:
+    if abs(float(rep.get("amount") or 0) - amount) >= cocok:
         return (f"Laporan bayar {rep.get('number', '')} menunggu dengan nominal {_rp(rep.get('amount'))} ≠ mutasi "
                 f"{_rp(amount)}")
     nama = await _nama_rekening(rep.get("account_id") or "", line.get("bank_account_id") or "")
@@ -340,6 +351,7 @@ async def _mutasi_kembar(line: Dict[str, Any], kode: str, order: Dict[str, Any],
 async def nilai_baris(line: Dict[str, Any]) -> Dict[str, Any]:
     """Nilai satu baris mutasi bank TANPA menulis apa pun (rancangan §5.1–§5.2, R3). →
     `{keputusan: "A"|"B"|"C"|"kartu"|"lewati", alasan_kode, alasan, order, harapan, receipt, report}`."""
+    cocok = await selisih_cocok(line.get("entity_id"))   # G2-D
     from services import payment_report_service as prs
     from services.customer_service import DEAD_STATUSES
 
@@ -399,7 +411,7 @@ async def nilai_baris(line: Dict[str, Any]) -> Dict[str, Any]:
     menunggu, memproses = await _laporan_tertunda(order["id"])
     if sama:
         rc, kas = sama[0]
-        setara = [r for r in menunggu if abs(float(r.get("amount") or 0) - amount) < SELISIH_COCOK]
+        setara = [r for r in menunggu if abs(float(r.get("amount") or 0) - amount) < cocok]
         if setara:
             return _kartu("laporan_dan_kwitansi", f"Kwitansi {rc.get('number', '')} dan laporan "
                                                   f"{setara[0].get('number', '')} sama-sama menunggu — putuskan",
@@ -426,14 +438,14 @@ async def nilai_baris(line: Dict[str, Any]) -> Dict[str, Any]:
                                       f"{_rp(abs(nilai - amount))} dari mutasi {_rp(amount)}", order=order, receipt=rc)
 
     # 5. nominal = salah satu harapan (selisih < Rp 1)
-    if sisa < SELISIH_COCOK:
+    if sisa < cocok:
         if terbuka:   # R5-M2 — lunas karena kwitansi yang belum cocok mutasi (nominal ≠ mutasi): uangnya mungkin sama
             return _kartu("sudah_lunas", f"Pesanan {nomor} sudah lunas oleh kwitansi "
                                          f"{', '.join(r.get('number', '') for r in terbuka)} yang belum cocok mutasi",
                           order=order, receipt=terbuka[0])
         return _kartu("sudah_lunas", f"Pesanan {nomor} sudah lunas", order=order)
     daftar = await _harapan(order, kode, sisa)
-    harapan = next((h for h in daftar if abs(amount - h) < SELISIH_COCOK), None)
+    harapan = next((h for h in daftar if abs(amount - h) < cocok), None)
     if harapan is None:
         beda = round(amount - daftar[0], 2)
         return _kartu("nominal_beda", f"Nominal mutasi {_rp(amount)} ≠ tagihan {_rp(daftar[0])} "
@@ -446,7 +458,7 @@ async def nilai_baris(line: Dict[str, Any]) -> Dict[str, Any]:
                       order=order, harapan=harapan)
     if menunggu:
         rep = menunggu[0]
-        if (len(menunggu) == 1 and abs(float(rep.get("amount") or 0) - amount) < SELISIH_COCOK
+        if (len(menunggu) == 1 and abs(float(rep.get("amount") or 0) - amount) < cocok
                 and rep.get("account_id") == line.get("bank_account_id")):
             report = rep
         else:
@@ -976,9 +988,11 @@ async def _tolak_bila_berkwitansi(line_id: str) -> None:
 
 async def _laporan_untuk_mutasi(report_id: str, line: Dict[str, Any], payload: Dict[str, Any],
                                 actor: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Laporan bayar yang diterima BERSAMA mutasi ini (§5.5): menunggu, PT sama, nominal sama (selisih < Rp 1), rekening
+    """Laporan bayar yang diterima BERSAMA mutasi ini (§5.5): menunggu, PT sama, nominal sama (selisih di bawah
+    `bank.kwitansi_otomatis_selisih_rp`, bawaan Rp 1), rekening
     sama; isian form tidak boleh menunjuk pelanggan/pesanan lain (kwitansi mengikuti laporan). Tanpa tulisan.
     → (laporan, pesanannya)."""
+    cocok = await selisih_cocok(line.get("entity_id"))   # G2-D
     from services import payment_report_service as prs
     from services import sales_ownership
     rep = await db.payment_reports.find_one({"id": report_id}, {"_id": 0})
@@ -994,7 +1008,7 @@ async def _laporan_untuk_mutasi(report_id: str, line: Dict[str, Any], payload: D
     if rep.get("status") != prs.MENUNGGU:
         raise prs._galat_status(rep.get("status"))
     uang = brs._round(line.get("amount"))
-    if abs(float(rep.get("amount") or 0) - uang) >= SELISIH_COCOK:
+    if abs(float(rep.get("amount") or 0) - uang) >= cocok:
         raise _galat_409(PESAN_LAPORAN_NOMINAL.format(nomor=nomor, laporan=_rp(rep.get("amount")), mutasi=_rp(uang)))
     if (rep.get("account_id") or "") != (line.get("bank_account_id") or ""):
         nama = await _nama_rekening(rep.get("account_id") or "", line.get("bank_account_id") or "")
@@ -1107,9 +1121,10 @@ async def kwitansi_dari_mutasi(line_id: str, payload: Dict[str, Any], actor: Dic
     from services import payment_report_service as prs
     line = await _baris_berpagar(line_id, entity_ids)
     _periksa_baris_masuk(line)
+    cocok = await selisih_cocok(line.get("entity_id"))   # G2-D
     uang = brs._round(line.get("amount"))
     badan = round(float(payload.get("amount") or 0), 2)
-    if abs(badan - uang) >= SELISIH_COCOK:   # R9 — juga bila membawa keputusan selisih
+    if abs(badan - uang) >= cocok:   # R9 — juga bila membawa keputusan selisih
         raise HTTPException(status_code=400, detail=PESAN_NOMINAL.format(badan=_rp(badan), mutasi=_rp(uang)))
     report_id = str(payload.get("payment_report_id") or "").strip()
     report, order_laporan = None, None

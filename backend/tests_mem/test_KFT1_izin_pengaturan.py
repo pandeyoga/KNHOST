@@ -215,10 +215,11 @@ G2F_KUNCI = 1
 G2C1_KUNCI_KONTROL = 2
 # G2-D (4a, nilai yang dulu ditulis mati) — kunci baru per izin pengubah. `settings.manage` (U02 dan U04):
 # `inventory.stock_analytics.age_buckets` (T6), `ar.followup_cooldown_days`, `ar.collection_horizon_days`,
-# `sales.meja_ditolak_hari`, `desk.umur_jingga_hari`, `desk.umur_merah_hari` (T7). Izin lain (U04 saja):
+# `sales.meja_ditolak_hari`, `desk.umur_jingga_hari`, `desk.umur_merah_hari` (T7), `bank.kwitansi_otomatis_selisih_rp`
+# (T8). Izin lain (U04 saja):
 # `ap.aging_buckets` (`accounting.manage`, T4), `notif.ar_overdue_critical_days` (`scheduler.configure`, T7), tiga
 # `ar.meja_kredit_*_hari` (`credit_profile.approve`, T7).
-G2D_KUNCI_SETTINGS = 6
+G2D_KUNCI_SETTINGS = 7
 G2D_KUNCI_LAIN = 5
 
 
