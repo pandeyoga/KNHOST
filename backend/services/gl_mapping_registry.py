@@ -239,6 +239,19 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("aset.sumber_hutang", "", "Lawan perolehan aset yang dibeli secara hutang",
        "aset tetap dibeli secara hutang (pilihan di form aset aktif sesudah pemetaan ini disimpan; bukan akun kontrol)",
        ("Aset tetap", "Hutang"), ["Aset tetap"], remap=False, types=["liability"], required=False, tolak_kontrol=True),
+    # G6-C (AT-2) — akun yang TIDAK disebut keputusan pemilik (titik henti H4): bawaan kosong; fiturnya menolak dengan
+    # pesan "belum ditetapkan di Pemetaan Akun" sampai Finance memetakan. `tolak_kontrol` (P10): modul aset bukan pemilik
+    # buku pembantu piutang/hutang usaha.
+    #  * aset dalam penyelesaian — baris tagihan biaya "aset dalam penyelesaian" (Dr) dan penyelesaiannya (Cr);
+    #  * piutang pelepasan aset — pelepasan aset yang dijual secara piutang (Dr) dan pelunasannya (Cr).
+    _e("aset.dalam_penyelesaian", "", "Aset dalam penyelesaian",
+       "tagihan biaya untuk aset yang belum selesai dibangun/dipasang; diselesaikan menjadi aset tetap",
+       ("Aset dalam penyelesaian", "Hutang biaya"), ["Aset tetap", "Tagihan biaya"], remap=False, types=["asset"],
+       required=False, tolak_kontrol=True),
+    _e("aset.piutang_pelepasan", "", "Piutang pelepasan aset",
+       "aset tetap dijual secara piutang (belum dibayar pembeli); turun saat pelunasan diterima",
+       ("Piutang pelepasan aset", "Aset tetap"), ["Aset tetap"], remap=False, types=["asset"], required=False,
+       tolak_kontrol=True),
     _e("aset.sumber_saldo_awal", "3-2900", "Lawan aset lama yang dicatat sebagai saldo awal",
        "aset lama dicatat sebagai saldo awal (pilihan di form aset aktif sesudah pemetaan ini disimpan)",
        ("Aset tetap", "Ekuitas saldo awal"), ["Aset tetap"], remap=False, required=False),
