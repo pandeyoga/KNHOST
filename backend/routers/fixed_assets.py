@@ -81,9 +81,10 @@ async def fixed_asset_meta(request: Request, entity_id: str = Query(None)) -> Di
     ctx = await entity_ctx(request)
     eid = entity_id if entity_id and entity_id != "all" else (
         ctx.active_entity_id if getattr(ctx, "active_entity_id", "") != "all" else None)
+    cats = await svc.category_options(eid)   # G3-E2 — kategori & isian penyusutan per PT (pengaturan `aset.kategori`)
     return {
-        "categories": svc.ASSET_CATEGORIES,
-        "category_account": svc.CATEGORY_ACCOUNT,
+        "categories": cats,
+        "category_account": {c["name"]: c["asset_account"] for c in cats},
         "asset_accounts": await svc.asset_accounts(eid),
         "acc_dep_account": gl_service.ACC_FA_ACCUM_DEP,
         "dep_expense_account": gl_service.ACC_DEP_EXPENSE,

@@ -173,6 +173,8 @@ _sisip_sub_kft7("bank-kasus", _S("uang-muka-karyawan", "Uang muka karyawan (PD) 
 # G1-B (TAX-S) — dokumen Setor pajak: daftar jenis setoran (`tax.setor_pajak_jenis`) dan pagar kas manual
 # (`tax.setor_pajak_kata_kas_manual`). Sub-judul "Pajak" sudah 13 kunci; dua kunci baru di sub-judul sendiri.
 _sisip_sub_kft7("pajak-pembukuan", _S("setor-pajak", "Setor pajak"), sesudah="pajak")
+# G3-E2 (AT-1) — kategori aset tetap, bulan pertama penyusutan, dan penyusutan otomatis per PT (`config_catalog_aset.py`).
+_sisip_sub_kft7("pajak-pembukuan", _S("aset-tetap", "Aset tetap & penyusutan"), sesudah="setor-pajak")
 GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})
@@ -510,7 +512,9 @@ VALUE_FORMATS = ("regex", "json_map", "tarif_berjenjang",
                  # PM-T2 — `kode_huruf`: 2–4 huruf besar A–Z (awalan kode bayar, mis. `KN`).
                  "kode_huruf",
                  # G1-B (TAX-S) — `jenis_setor_pajak`: baris {aktif, kode, nama, akun} tabel jenis setor pajak.
-                 "jenis_setor_pajak")
+                 "jenis_setor_pajak",
+                 # G3-E2 (AT-1) — `kategori_aset`: baris tabel kategori aset tetap (metode, umur, residu, tarif).
+                 "kategori_aset")
 
 
 def _check_format(entry: Dict[str, Any], value: Any) -> Any:
@@ -547,6 +551,8 @@ def _check_format(entry: Dict[str, Any], value: Any) -> Any:
         return teks
     if fmt == "jenis_setor_pajak":
         return _jenis_setor_pajak(entry, value)
+    if fmt == "kategori_aset":
+        return _kategori_aset(entry, value)
     if fmt == "date":
         import datetime as _dt
         teks = str(value or "").strip()
@@ -595,6 +601,62 @@ def _jenis_setor_pajak(entry: Dict[str, Any], value: Any) -> List[Dict[str, Any]
         if not isinstance(aktif, bool):
             raise ValueError(f"{label} baris {i}: kolom aktif harus Ya atau Tidak.")
         out.append({"aktif": aktif, "kode": kode, "nama": nama, "akun": akun})
+    return out
+
+
+# ── G3-E2 (AT-1) — `value_format="kategori_aset"`: kategori aset tetap per PT ─────────────────────────────────────────
+def _angka_baris(label: str, i: int, nama: str, nilai: Any, lo: float, hi: float, bulat: bool = False) -> float:
+    if isinstance(nilai, bool):
+        raise ValueError(f"{label} baris {i}: {nama} harus angka.")
+    try:
+        num = float(nilai if nilai not in (None, "") else 0)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label} baris {i}: {nama} harus angka.") from exc
+    if bulat and not float(num).is_integer():
+        raise ValueError(f"{label} baris {i}: {nama} harus bilangan bulat.")
+    if not lo <= num <= hi:
+        raise ValueError(f"{label} baris {i}: {nama} harus {lo:g}–{hi:g}.")
+    return int(num) if bulat else num
+
+
+def _kategori_aset(entry: Dict[str, Any], value: Any) -> List[Dict[str, Any]]:
+    """Tiap baris = satu kategori: `nama` wajib unik (≤ 40 huruf), `kelompok` = pilihan kolom (kelompok akun Pemetaan
+    Akun), `metode` = pilihan kolom, `masa_bulan` 1–1200, `residu_pct` 0–99,99, `tarif_pct` 0–100 (wajib 1–100 bila
+    saldo menurun), `satuan` ≤ 20 huruf, `aktif` ya/tidak. Minimal satu kategori aktif."""
+    label = "'Kategori aset tetap'"
+    if not isinstance(value, list) or not value:
+        raise ValueError(f"{label} harus berisi paling sedikit satu kategori.")
+    kol = {c.get("name"): c for c in entry.get("columns") or []}
+    pilihan = {n: {str(o["value"]) for o in (kol.get(n) or {}).get("options") or []} for n in ("kelompok", "metode")}
+    out: List[Dict[str, Any]] = []
+    nama_ada: set = set()
+    for i, r in enumerate(value, 1):
+        if not isinstance(r, dict):
+            raise ValueError(f"{label} baris {i}: isinya tidak sah.")
+        nama = str(r.get("nama") or "").strip()
+        if not nama or len(nama) > 40:
+            raise ValueError(f"{label} baris {i}: nama wajib diisi (paling banyak 40 huruf).")
+        if nama.lower() in nama_ada:
+            raise ValueError(f"{label}: nama '{nama}' tertulis dua kali.")
+        nama_ada.add(nama.lower())
+        for n in ("kelompok", "metode"):
+            if str(r.get(n) or "") not in pilihan[n]:
+                raise ValueError(f"{label} baris {i}: {kol[n]['label'].lower()} '{r.get(n)}' tidak dikenal.")
+        masa = _angka_baris(label, i, "masa manfaat (bulan)", r.get("masa_bulan"), 1, 1200, bulat=True)
+        residu = _angka_baris(label, i, "nilai sisa (%)", r.get("residu_pct"), 0, 99.99)
+        tarif = _angka_baris(label, i, "tarif saldo menurun (%)", r.get("tarif_pct"), 0, 100)
+        if r.get("metode") == "declining_balance" and tarif < 1:
+            raise ValueError(f"{label} baris {i}: metode saldo menurun wajib bertarif 1–100% per tahun.")
+        satuan = str(r.get("satuan") or "").strip()
+        if len(satuan) > 20:
+            raise ValueError(f"{label} baris {i}: satuan paling banyak 20 huruf.")
+        aktif = r.get("aktif", True)
+        if not isinstance(aktif, bool):
+            raise ValueError(f"{label} baris {i}: kolom aktif harus Ya atau Tidak.")
+        out.append({"aktif": aktif, "nama": nama, "kelompok": str(r["kelompok"]), "metode": str(r["metode"]),
+                    "masa_bulan": masa, "residu_pct": residu, "tarif_pct": tarif, "satuan": satuan})
+    if not any(r["aktif"] for r in out):
+        raise ValueError(f"{label}: paling sedikit satu kategori harus aktif.")
     return out
 
 
@@ -923,3 +985,4 @@ import config_catalog_budget  # noqa: E402,F401  (PK-39 — mode pemeriksaan ang
 import config_catalog_insentif  # noqa: E402,F401  (KM-T1 — definisi angka insentif per PT)
 import config_catalog_kredit  # noqa: E402,F401  (CR-T3 — gerbang kredit: titik periksa, eksposur, izin kredit)
 import config_catalog_tax  # noqa: E402,F401  (G1-B TAX-S — jenis setor pajak & pagar kas manual)
+import config_catalog_aset  # noqa: E402,F401  (G3-E2 AT-1 — kategori aset, bulan pertama, penyusutan otomatis)

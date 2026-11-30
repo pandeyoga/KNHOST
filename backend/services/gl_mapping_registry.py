@@ -42,9 +42,12 @@ CONTROL_LEDGERS: Dict[str, Dict[str, str]] = {
 
 
 def _e(key, default, label, used_when, dr_cr, used_by, remap=True, types=None, required=True, control="",
-       tolak_kontrol=False):
+       tolak_kontrol=False, ikut=""):
     assert not control or control in CONTROL_LEDGERS, f"buku pembantu tidak dikenal: {control}"
     return {"key": key, "module": key.split(".")[0], "default": default, "label": label,
+            # G3-E2 (AT-1) — `ikut`: tanpa pemetaan PT/grup, kebutuhan ini memakai akun kebutuhan lain (mis. akumulasi
+            # kelompok Kendaraan → akumulasi penyusutan umum), bukan bawaan registrinya (`gl_mapping_service.resolve`).
+            "ikut": ikut,
             "used_when": used_when, "example": dr_cr, "used_by": list(used_by), "remap": remap,
             "allowed_types": list(types or [TYPE_BY_DIGIT[default[0]]]), "required": required,
             "control": control,   # PK-36 — id buku pembantu pemilik akun ini; "" = bukan akun kontrol
@@ -249,6 +252,28 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("lain.suspense", "1-9999", "Akun penampung (suspense)", "posting yang belum jelas akunnya",
        ("Suspense", "Kas"), ["Posting gagal", "Reklas suspense"]),
 ]
+
+#: G3-E2 (AT-1, keputusan O6-1) — kelompok akun aset tetap. Kategori aset (pengaturan `aset.kategori`, per PT) menunjuk
+#: satu kelompok; akun aset/akumulasi/beban kelompok itu diatur di Pemetaan Akun. Bawaan akun aset = kode kategori yang
+#: dulu tertanam di `fixed_asset_service.CATEGORY_ACCOUNT`; akumulasi & beban tanpa pemetaan = ikut akun umum
+#: (`aset.akumulasi_penyusutan` / `aset.beban_penyusutan`), persis perilaku sebelum G3-E2. `remap=False`: dipanggil
+#: eksplisit saat aset dibuat (akun dipotret ke aset), tidak mengalihkan baris jurnal lain.
+ASSET_GROUPS = (("peralatan_mesin", "Peralatan & mesin", "1-2100"), ("kendaraan", "Kendaraan", "1-2200"),
+                ("inventaris", "Inventaris & perabot kantor", "1-2300"), ("bangunan", "Bangunan", "1-2400"))
+ASSET_GROUP_LABEL = {g: lbl for g, lbl, _ in ASSET_GROUPS}
+for _g, _lbl, _kode in ASSET_GROUPS:
+    ENTRIES += [
+        _e(f"aset.akun.{_g}", _kode, f"Akun aset tetap — {_lbl}", f"aset kategori kelompok {_lbl} dibeli/dicatat",
+           ("Aset tetap", "Sumber dana"), ["Aset tetap"], remap=False, types=["asset"], required=False),
+        _e(f"aset.akumulasi.{_g}", "1-2900", f"Akumulasi penyusutan — {_lbl}",
+           f"penyusutan aset kelompok {_lbl} (tanpa pemetaan: ikut akumulasi penyusutan umum)",
+           ("Beban penyusutan", "Akumulasi penyusutan"), ["Aset tetap"], remap=False, types=["asset"], required=False,
+           ikut="aset.akumulasi_penyusutan"),
+        _e(f"aset.beban.{_g}", "6-6000", f"Beban penyusutan — {_lbl}",
+           f"penyusutan aset kelompok {_lbl} (tanpa pemetaan: ikut beban penyusutan umum)",
+           ("Beban penyusutan", "Akumulasi penyusutan"), ["Aset tetap"], remap=False, types=["expense"],
+           required=False, ikut="aset.beban_penyusutan"),
+    ]
 
 BY_KEY: Dict[str, Dict[str, Any]] = {e["key"]: e for e in ENTRIES}
 

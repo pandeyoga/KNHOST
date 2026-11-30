@@ -33,15 +33,11 @@ from services.book_date import tanggal_buku
 
 EPS = 0.01
 
-# Kategori aset → akun GL aset default (boleh dioverride saat create).
-CATEGORY_ACCOUNT = {
-    "Peralatan & Mesin": "1-2100",
-    "Kendaraan": "1-2200",
-    "Inventaris & Perabot Kantor": "1-2300",
-    "Bangunan": "1-2400",
-}
+# G3-E2 (AT-1, O6-1) — kategori aset = pengaturan `aset.kategori` per PT (`categories`); akun aset/akumulasi/beban per
+# kelompok akun dari Pemetaan Akun (`group_accounts`). Dulu `CATEGORY_ACCOUNT` (4 kategori, akun tertanam).
+#: Cadangan akun aset untuk aset LAMA tanpa `gl_account_asset` (dibaca pelepasan & pindah). Aset baru selalu menyimpan
+#: akun dari kelompok kategorinya.
 DEFAULT_ASSET_ACC = "1-2100"
-ASSET_CATEGORIES = list(CATEGORY_ACCOUNT.keys())
 
 # ── PK-23 — sumber dana perolehan (FY-03) ───────────────────────────────────────────────────────────────────────────
 #: Urutan = urutan pilihan di form. `antar_pt` tidak ditawarkan di form: hanya diisi fungsi pindah aset.
@@ -102,13 +98,68 @@ async def _preflight_period(entity_id: str, date: str) -> None:
         raise AssetError(f"{await _entity_name(entity_id)}: {exc}", 409) from exc
 
 
+async def categories(entity_id: Optional[str], *, include_inactive: bool = False) -> List[Dict[str, Any]]:
+    """G3-E2 — kategori aset PT (pengaturan `aset.kategori`, global → PT); bawaan registry = empat kategori lama."""
+    from services.config_resolver import value_of
+    eid = entity_id if entity_id and entity_id != "all" else ""
+    rows = await value_of("aset.kategori", {"entity_id": eid}) or []
+    return [dict(r) for r in rows if isinstance(r, dict) and (include_inactive or r.get("aktif", True))]
+
+
+async def group_accounts(entity_id: Optional[str], group: str) -> Dict[str, Any]:
+    """G3-E2 — akun kelompok aset untuk PT: `asset` (`aset.akun.<k>`), `acc_dep`/`dep_exp` (`aset.akumulasi.<k>` /
+    `aset.beban.<k>`). Akumulasi/beban yang TIDAK dipetakan sendiri = kode umum lama (1-2900 / 6-6000) yang dialihkan
+    pemetaan umum saat jurnal dibuat — persis perilaku sebelum G3-E2. Yang dipetakan sendiri masuk `fixed`: baris jurnal
+    akun itu tidak dialihkan pemetaan umum."""
+    from services import gl_mapping_service as glm
+    eid = entity_id if entity_id and entity_id != "all" else None
+    out: Dict[str, Any] = {"asset": await glm.account_for(f"aset.akun.{group}", eid),
+                           "acc_dep": gl_service.ACC_FA_ACCUM_DEP, "dep_exp": gl_service.ACC_DEP_EXPENSE, "fixed": []}
+    for kind, key in (("acc_dep", f"aset.akumulasi.{group}"), ("dep_exp", f"aset.beban.{group}")):
+        r = await glm.resolve(key, eid)
+        if r["source"] in ("entity", "global"):
+            out[kind] = r["account_code"]
+            out["fixed"].append(r["account_code"])
+    return out
+
+
+async def category_options(entity_id: Optional[str]) -> List[Dict[str, Any]]:
+    """Kategori aktif PT untuk form Tambah Aset: isian penyusutan bawaan + akun aset kelompoknya."""
+    from services import depreciation_methods as dm
+    from services.gl_mapping_registry import ASSET_GROUP_LABEL
+    out = []
+    for r in await categories(entity_id):
+        g = r.get("kelompok") or ""
+        out.append({"name": r["nama"], "group": g, "group_label": ASSET_GROUP_LABEL.get(g, g),
+                    "method": r.get("metode") or "straight_line",
+                    "method_label": dm.METHOD_LABEL.get(r.get("metode") or "straight_line", ""),
+                    "life_months": int(r.get("masa_bulan") or 0), "salvage_pct": float(r.get("residu_pct") or 0),
+                    "rate_pct": float(r.get("tarif_pct") or 0), "unit_label": r.get("satuan") or "",
+                    "asset_account": (await group_accounts(entity_id, g))["asset"] if g else ""})
+    return out
+
+
+async def _category_for(entity_id: str, name: str) -> Dict[str, Any]:
+    """Baris kategori aktif PT bernama `name` (tanpa beda huruf besar); tidak ada → 400 tanpa tulisan."""
+    key = (name or "").strip().lower()
+    for r in await categories(entity_id):
+        if str(r.get("nama") or "").strip().lower() == key:
+            return r
+    raise AssetError(f'Kategori aset "{(name or "").strip()}" tidak ada di daftar kategori PT ini. Pilih kategori lain '
+                     "atau tambahkan di Pengaturan › Pajak, pembukuan & antar-PT › Aset tetap.", 400)
+
+
 async def asset_accounts(entity_id: Optional[str]) -> List[Dict[str, str]]:
     """Akun aset tetap yang boleh dipakai PT: anak 1-2000 yang aktif dan boleh diposting, bukan akumulasi penyusutan
-    (bawaan maupun hasil pemetaan `aset.akumulasi_penyusutan`). Satu sumber untuk form (meta) dan PERIKSA."""
+    (bawaan maupun hasil pemetaan `aset.akumulasi_penyusutan` / akumulasi kelompok G3-E2). Satu sumber untuk form
+    (meta) dan PERIKSA."""
     from services import gl_mapping_service as glm
+    from services.gl_mapping_registry import ASSET_GROUPS
     await gl_service.seed_default_coa()
     eid = entity_id if entity_id and entity_id != "all" else None
     akumulasi = {gl_service.ACC_FA_ACCUM_DEP, await glm.account_for("aset.akumulasi_penyusutan", eid)}
+    for g, _l, _k in ASSET_GROUPS:
+        akumulasi.add(await glm.account_for(f"aset.akumulasi.{g}", eid))
     accs = await gl_service.effective_accounts(None, eid)
     out = [{"code": c, "name": a.get("name", "")} for c, a in accs.items()
            if c.startswith("1-2") and a.get("is_postable") and a.get("is_active") is not False and c not in akumulasi]
@@ -305,12 +356,16 @@ async def create_asset(payload: Dict[str, Any], actor: Dict[str, Any], *, entity
     salvage = round(float(payload.get("salvage_value", 0) or 0), 2)
     if salvage < 0 or salvage >= cost:
         raise ValueError("Nilai residu harus ≥ 0 dan < harga perolehan.")
-    category = (payload.get("category") or "Peralatan & Mesin").strip()
     ent = entity_id or payload.get("entity_id") or DEFAULT_ENTITY_ID
+    # G3-E2 (O6-1) — kategori dari pengaturan PT; akun dari kelompok akunnya (Pemetaan Akun). Kebijakan dipotret.
+    pilihan = (payload.get("category") or "").strip() or ((await categories(ent)) or [{}])[0].get("nama", "")
+    pol = await _category_for(ent, pilihan)
+    category = pol["nama"]
+    akun = await group_accounts(ent, pol.get("kelompok") or "")
     source = (payload.get("funding_source") or "").strip()
     if not source:
         raise AssetError("Pilih sumber dana perolehan aset.", 400)
-    asset_acc = (payload.get("gl_account_asset") or CATEGORY_ACCOUNT.get(category, DEFAULT_ASSET_ACC))
+    asset_acc = (payload.get("gl_account_asset") or akun["asset"])
     await _check_asset_account(ent, asset_acc)
     fund = await _resolve_funding(ent, source, payload.get("account_id") or "")
     acq_date = tanggal_buku(payload.get("acquisition_date") or "")
@@ -332,8 +387,11 @@ async def create_asset(payload: Dict[str, Any], actor: Dict[str, Any], *, entity
             "method": "straight_line",
             "entity_id": ent,
             "gl_account_asset": asset_acc,
-            "gl_account_dep_exp": gl_service.ACC_DEP_EXPENSE,
-            "gl_account_acc_dep": gl_service.ACC_FA_ACCUM_DEP,
+            "gl_account_dep_exp": akun["dep_exp"],   # G3-E2 — akun kelompok kategori, dipotret
+            "gl_account_acc_dep": akun["acc_dep"],
+            "gl_accounts_fixed": akun["fixed"],      # akun kelompok yang dipetakan sendiri: tidak dialihkan
+            "account_group": pol.get("kelompok") or "",
+            "category_policy": dict(pol),
             "funding_source": source,
             "funding_account": fund["funding_account"],   # PK-23 — diturunkan dari sumber dana
             "account_id": fund["account_id"],
@@ -550,6 +608,7 @@ async def _post_dep_entry(a: Dict[str, Any], entry: Dict[str, Any], *, raise_on_
             asset_id=aid, period=period, entity_id=a.get("entity_id", ""), amount=amt, asset_label=_label(a),
             dep_exp_acc=a.get("gl_account_dep_exp", gl_service.ACC_DEP_EXPENSE),
             acc_dep_acc=a.get("gl_account_acc_dep", gl_service.ACC_FA_ACCUM_DEP),
+            fixed_codes=tuple(a.get("gl_accounts_fixed") or ()),   # G3-E2 — akun kelompok tidak dialihkan
             date=entry.get("journal_date") or ""),   # PK-22 (FY-02) — tanggal buku periodik yang dicatat di entri
         source_type="fixed_asset_depreciation", source_id=f"{aid}:{period}", raise_on_fail=raise_on_fail)
     if jr["gl_status"] != "posted":
@@ -745,6 +804,7 @@ async def _durable_disposal(a: Dict[str, Any], intent: Dict[str, Any]) -> Dict[s
             accumulated=acc, proceeds=float(intent.get("proceeds") or 0),
             asset_acc=a.get("gl_account_asset", DEFAULT_ASSET_ACC),
             acc_dep_acc=a.get("gl_account_acc_dep", gl_service.ACC_FA_ACCUM_DEP),
+            fixed_codes=tuple(a.get("gl_accounts_fixed") or ()),   # G3-E2
             label=_label(a), date=intent.get("date") or ""),
         source_type="fixed_asset_disposal", source_id=a["id"], field="disposal_gl_status", raise_on_fail=True)
 

@@ -41,6 +41,9 @@ async def resolve(key: str, entity_id: Optional[str] = None) -> Dict[str, Any]:
         return {"account_code": rows[(key, eid)]["account_code"], "source": "entity", "row": rows[(key, eid)]}
     if (key, "") in rows:
         return {"account_code": rows[(key, "")]["account_code"], "source": "global", "row": rows[(key, "")]}
+    if entry.get("ikut"):   # G3-E2 — tanpa pemetaan sendiri: akun kebutuhan yang diikuti (mis. akumulasi umum)
+        return {"account_code": (await resolve(entry["ikut"], entity_id))["account_code"], "source": "default",
+                "row": None, "ikut": entry["ikut"]}
     return {"account_code": entry["default"], "source": "default", "row": None}
 
 

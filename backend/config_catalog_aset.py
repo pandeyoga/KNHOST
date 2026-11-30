@@ -1,0 +1,50 @@
+"""G3-E2 (AT-1) — katalog pengaturan **ASET TETAP & PENYUSUTAN** (permintaan pemilik N7, keputusan O6-1/O6-3/O6-4).
+
+  * `aset.kategori` — kategori yang bisa dipilih saat menambah aset, beserta metode, masa manfaat, nilai sisa, dan tarif
+    yang diisikan otomatis ke form (bisa ditimpa per aset). Tiap kategori menunjuk satu **kelompok akun**; akun aset,
+    akumulasi, dan beban kelompok itu diatur di Pemetaan Akun (`services/gl_mapping_registry.ASSET_GROUPS`). Bawaan =
+    empat kategori yang dulu tertanam di `fixed_asset_service.CATEGORY_ACCOUNT`, garis lurus, 60 bulan (isian form
+    sebelum G3-E2), nilai sisa 0 %.
+
+Pembaca: `services/fixed_asset_service.py`. Pengubah = izin `accounting.manage` (pola `gl.tanggal_jurnal_periodik`).
+"""
+from config_registry import E
+from services.depreciation_methods import METHOD_LABEL, METHODS
+from services.gl_mapping_registry import ASSET_GROUPS
+
+G = ("global", "entity")
+_IZIN = ("accounting", "manage")
+
+_KELOMPOK = tuple({"value": g, "label": lbl} for g, lbl, _ in ASSET_GROUPS)
+_METODE = tuple({"value": m, "label": METHOD_LABEL[m]} for m in METHODS)
+
+
+def _baris(nama: str, kelompok: str) -> dict:
+    return {"aktif": True, "nama": nama, "kelompok": kelompok, "metode": "straight_line", "masa_bulan": 60,
+            "residu_pct": 0, "tarif_pct": 0, "satuan": ""}
+
+
+E("aset.kategori", group="pajak-pembukuan", section="aset-tetap", type="table", row_shape="list",
+  value_format="kategori_aset", scopes=G,
+  default=[_baris("Peralatan & Mesin", "peralatan_mesin"), _baris("Kendaraan", "kendaraan"),
+           _baris("Inventaris & Perabot Kantor", "inventaris"), _baris("Bangunan", "bangunan")],
+  columns=({"name": "aktif", "label": "Aktif", "type": "bool", "default": True, "width": "60px"},
+           {"name": "nama", "label": "Nama kategori", "type": "text", "default": "Kategori baru"},
+           {"name": "kelompok", "label": "Kelompok akun", "type": "enum", "default": "peralatan_mesin",
+            "options": list(_KELOMPOK), "width": "170px"},
+           {"name": "metode", "label": "Metode penyusutan", "type": "enum", "default": "straight_line",
+            "options": list(_METODE), "width": "170px"},
+           {"name": "masa_bulan", "label": "Masa manfaat (bulan)", "type": "int", "default": 60, "width": "110px"},
+           {"name": "residu_pct", "label": "Nilai sisa (%)", "type": "decimal", "default": 0, "width": "90px"},
+           {"name": "tarif_pct", "label": "Tarif saldo menurun (% per tahun)", "type": "decimal", "default": 25,
+            "width": "110px"},
+           {"name": "satuan", "label": "Satuan unit produksi", "type": "text", "default": "", "width": "110px"}),
+  label="Kategori aset tetap & isian penyusutannya",
+  help="Kategori yang bisa dipilih saat menambah aset, dengan metode, masa manfaat, nilai sisa, dan tarif yang "
+       "otomatis terisi di form (masih bisa diganti per aset). Akun aset, akumulasi, dan beban tiap kelompok akun "
+       "diatur di Pemetaan Akun.",
+  impact="Aset baru memakai isian kategori saat dibuat dan menyimpannya; aset lama tidak berubah. Kategori nonaktif "
+         "tidak bisa dipilih untuk aset baru.",
+  example="Tambah 'Komputer' · kelompok Inventaris · saldo menurun ganda · 48 bulan → laptop baru otomatis begitu",
+  consumers=("services/fixed_asset_service.py:categories",),
+  permission=_IZIN, risk="high", requires_reason=True)
