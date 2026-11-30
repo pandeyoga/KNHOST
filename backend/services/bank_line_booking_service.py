@@ -1048,6 +1048,7 @@ IZIN_BATAL: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "pindah_dana": (("cash", "create"), ("cash", "delete")),
     "setor_pajak": (("cash", "create"), ("tax_remittance", "void")),
     "setor_gaji": (("cash", "create"), ("payroll", "void")),
+    "tagihan_biaya_baru": (("expense_bill", "update"), ("expense_bill", "pay")),   # G6-C (RB-2)
 }
 
 
@@ -1785,6 +1786,13 @@ async def _batal_dokumen_asal(jenis: str, doc_id: str, alasan: str, actor: Dict[
     if jenis == "setor_gaji":
         from services import hr_remittance_service as hrr
         await hrr.void_remittance(doc_id, actor, alasan)
+        return
+    if jenis == J_TB:   # G6-C (RB-2) — pembayaran dari mutasi dibatalkan, lalu tagihannya
+        from services import expense_bill_service as ebs
+        bill = await db.vendor_bills.find_one({"id": doc_id}, {"_id": 0})
+        if not bill:
+            raise ValueError("Tagihan biaya dari mutasi ini tidak ditemukan.")
+        await ebs.batal_dari_mutasi(bill, alasan, actor)
         return
     raise ValueError(PESAN_JENIS)
 

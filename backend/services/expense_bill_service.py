@@ -605,6 +605,66 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
     return safe_doc(baru)
 
 
+async def batal_dari_mutasi(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-C (RB-2) — "Batalkan pencatatan" tagihan biaya dari mutasi (dipanggil `bank_line_booking_service.batal_catat`
+    SESUDAH tautan baris dilepas): pembayaran yang lahir dari baris itu dibatalkan (kas void + jurnal balik kas, tanggal
+    balik = tanggal kas bila masih di depan — aturan V5 yang sama dengan Batalkan pembayaran), lalu tagihan dibatalkan
+    (`batalkan`: jurnal balik tagihan). PERIKSA dulu tanpa tulisan: kontrabon, keputusan selisih/uang muka, periode
+    pembalik kas & tagihan."""
+    from pymongo import ReturnDocument
+    from dependencies import audit
+    from services import bank_line_booking_service as cdm
+    from services import cash_ledger
+    from services import contra_bon_service as cbs
+    from services import gl_service as gl
+    from services.book_date import tanggal_buku
+    dm = bill.get("dari_mutasi") or {}
+    pay = cdm.pembayaran_dari_baris(bill, {"id": dm.get("line_id") or "", "catat_generasi": dm.get("generasi") or 0})
+    alasan = (alasan or "").strip()
+    if pay:
+        if holder := await cbs.active_holder_of(bill["id"]):
+            raise HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — "
+                                                        "keluarkan dulu dari kontrabon.")
+        if await db.payment_variance_decisions.count_documents({"bill_id": bill["id"], "status": {"$ne": "reversed"}}):
+            raise HTTPException(status_code=409, detail="Tagihan ini punya keputusan selisih — batalkan keputusannya dulu.")
+        txn = await db.cash_transactions.find_one({"id": pay.get("cash_txn_id") or "__none__"}, {"_id": 0}) or {}
+        if float(txn.get("reconciled_amount") or 0) > 0:
+            raise HTTPException(status_code=409, detail="Kas pembayaran ini masih tertaut ke mutasi bank lain.")
+        try:
+            tgl_kas = tanggal_buku(txn.get("txn_date")) if txn.get("txn_date") else ""
+        except ValueError:
+            tgl_kas = ""
+        tgl_balik = tgl_kas if tgl_kas and tgl_kas > tanggal_buku() else ""
+        try:
+            await gl.preflight_posting(bill.get("entity_id", ""), tgl_balik or now_iso())
+        except gl.ClosedPeriodError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        await _periksa_pembalik(bill)   # periode & baris jurnal balik tagihan — sebelum pembayaran disentuh
+        amount = _r(pay.get("amount"))
+        nama = actor.get("name", "")
+        diklaim = await db.vendor_bills.find_one_and_update(
+            {"id": bill["id"], "payments": {"$elemMatch": {"id": pay["id"], "voided": {"$ne": True}}}},
+            {"$set": {"payments.$.voided": True, "payments.$.voided_at": now_iso(), "payments.$.voided_by": nama,
+                      "payments.$.void_reason": alasan, "status": "posted", "payment_status": "unpaid",
+                      "updated_at": now_iso()},
+             "$inc": {"amount_paid": -amount},
+             "$push": {"timeline": timeline_entry("payment_voided", "Pembayaran dari mutasi dibatalkan", nama,
+                                                  f"{rupiah(amount)} · {alasan}")}},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        if not diklaim:
+            raise HTTPException(status_code=409, detail="Pembayaran sedang/sudah dibatalkan. Muat ulang.")
+        if txn:
+            await cash_ledger.ensure_posted(txn["id"])
+            rev = await gl.post_cash_void(txn["id"], label=txn.get("number", ""), created_by=nama, date=tgl_balik)
+            await db.cash_transactions.update_one({"id": txn["id"]}, {"$set": {
+                "status": "void", "updated_at": now_iso(), "void_journal_entry_id": (rev or {}).get("id", "")}})
+        await audit(nama, "vendor_bill_payment_voided", "vendor_bill", bill["id"],
+                    {"payment_id": pay["id"], "amount": amount, "cash": txn.get("number", ""), "dari_mutasi": True},
+                    reason=alasan)
+        bill = diklaim
+    return await batalkan(bill, alasan, actor)
+
+
 _KOLOM_PEMASOK = ("id", "code", "name", "default_expense_account_code", "payment_term_code")
 
 

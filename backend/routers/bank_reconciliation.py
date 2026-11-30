@@ -606,8 +606,9 @@ async def batal_ajuan_catat(line_id: str, request: Request, ctx: EntityContext =
 async def batal_catat(line_id: str, payload: CatatAlasanInput, request: Request,
                       ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     """Batalkan pencatatan dari mutasi: jurnal balik (kas jenis langsung, atau dokumennya — Pindah Dana, Setor pajak,
-    setoran gaji) dan baris kembali belum cocok. Izin per jenis = izin batal dokumennya (layanan)."""
-    actor = await require_any_permission(request, [("bank_line", "post"), ("cash", "create")])
+    setoran gaji, tagihan biaya) dan baris kembali belum cocok. Izin per jenis = izin batal dokumennya (layanan)."""
+    actor = await require_any_permission(request, [("bank_line", "post"), ("cash", "create"),
+                                                   ("expense_bill", "update")])
     try:
         res = await cdm.batal_catat(line_id, payload.reason or "", actor, _ids(ctx), ctx.active_entity_id)
     except Exception as e:  # noqa: BLE001
