@@ -2715,6 +2715,25 @@ async def post_uang_muka_pemakaian(p: Dict[str, Any], *, dry_run: bool = False) 
                                source_label=p.get("dokumen_nomor") or "")
 
 
+async def reverse_uang_muka_pemakaian(p: Dict[str, Any], *, reason: str = "",
+                                      actor_name: str = "system") -> Optional[Dict[str, Any]]:
+    """G5-B putaran 1 (butir 2) — PEMBALIK jurnal pemakaian uang muka (potongan tagihan / faktur jasa makloon yang
+    dibatalkan): Dr akun uang muka kolam / Cr akun hutang tagihan, lewat satu jalur pembalik `_reverse_once_ex` (PK-10;
+    baris uang muka pra-pindah saldo diarahkan ke akun uang muka pemasok PT). Tanggal = tanggal jurnal asal bila masih
+    DI DEPAN tanggal buku, selain itu hari ini (`tanggal_pembalik_tagihan`, tidak mendahului jurnal asal). Idempoten:
+    `source_type="uang_muka_pemakaian_reversal"`, `source_id` = id pemakaian. Jurnal asal tidak ada → None."""
+    pid = p.get("id") or ""
+    je = await db.journal_entries.find_one(
+        {"source_type": "uang_muka_pemakaian", "source_id": pid or "__none__", "status": {"$ne": "void"}}, {"_id": 0})
+    if not je:
+        return None
+    rev, _baru = await _reverse_once_ex(
+        je, source_type="uang_muka_pemakaian_reversal", source_id=pid, date=tanggal_pembalik_tagihan(je),
+        description=f"Pembalik {je.get('number', '')} — potongan uang muka dibatalkan: {reason}".strip(": "),
+        created_by=actor_name, source_label=p.get("dokumen_nomor") or "", line_prefix="Pembalik:", reason=reason)
+    return rev
+
+
 async def post_production_output(*, wo_id: str, entity_id: str, overhead: float,
                                  label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
     """R6.4 — Produksi in-house: kapitalisasi OVERHEAD ke Persediaan Barang Jadi.
@@ -5249,6 +5268,7 @@ JOURNAL_SOURCE_LABEL: Dict[str, str] = {
     "pindah_saldo_kas": "Pindah Saldo Kas per Rekening",   # Kas & Bank 1 (Tugas 3)
     "pindah_uang_muka_pemasok": "Pindah Saldo Uang Muka Pemasok",   # Kas & Bank 4 (Tugas 3/4b)
     "uang_muka_pemakaian": "Pemakaian Uang Muka Pemasok",   # G5-B — potongan tagihan/faktur jasa, jaminan hangus
+    "uang_muka_pemakaian_reversal": "Pembalik Pemakaian Uang Muka Pemasok",   # G5-B putaran 1 — potongan dibatalkan
 }
 
 

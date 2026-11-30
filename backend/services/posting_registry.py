@@ -1009,7 +1009,9 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "number_field": "dokumen_nomor", "amount_field": "nominal", "status_field": "gl_status",
         "error_field": "gl_error", "failed_at_field": "gl_failed_at", "doc_type": "",
         "link": {"view": "ap-by-supplier", "tab": "", "focus_type": "uang_muka_pemakaian"},
-        "posters": ("post_uang_muka_pemakaian",), "retry": _retry_uang_muka_pemakaian},
+        # G5-B putaran 1 (butir 2) — pembalik potongan yang dibatalkan (`batalkan_potongan`, `balik_gl_status`): gagal =
+        # 409 tanpa perubahan di pintu batal (diulang dari sana), jadi tidak menunggu di panel ini.
+        "posters": ("post_uang_muka_pemakaian", "reverse_uang_muka_pemakaian"), "retry": _retry_uang_muka_pemakaian},
     "cash_count_cancel": {
         "label": "Pembatalan Opname Kas", "collection": "cash_counts",
         "failed_query": {"status": "batal", "batal_gl_status": "failed"}, "entity_field": "entity_id",

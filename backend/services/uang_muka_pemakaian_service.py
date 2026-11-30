@@ -20,6 +20,13 @@ potongan Dr akun hutang tagihan (potret `ap_ledger`) / Cr akun uang muka kolam; 
 uang muka kolam; `source_type="uang_muka_pemakaian"`, `source_id` = id pemakaian (unik per pemakaian, P4). Kembali dijurnal
 kasnya (`create_cash`, kas masuk Cr akun uang muka). Gagal → `gl_status: failed`, panel Posting Gagal (jenis
 `uang_muka_pemakaian`), ulang = satu jurnal.
+
+**Batal potongan** (G5-B putaran 1, butir 2; ruling pemimpin): pelunasan `uang_muka:deduction` satu tagihan (bayar
+tagihan T5 atau faktur jasa makloon T8) boleh dibatalkan lewat pintu batal pembayaran tagihan dan membalik SEMUANYA —
+`batalkan_potongan`: PERIKSA (periode & baris jurnal pembalik) → klaim tagihan → jurnal pembalik `post_durable`
+(`balik_gl_status`, gagal = kunci dilepas, 409, tidak ada yang berubah) → pemakaian `batal` (bersyarat `diterapkan`) +
+versi kunci kolam naik → pelunasan tagihan dibatalkan, tagihan terbuka lagi. Pemakaian yang jurnalnya belum pernah terbit
+tidak dibalik (`gl_status=not_required`, keluar dari Posting Gagal).
 """
 from __future__ import annotations
 
@@ -102,6 +109,97 @@ async def jurnal(pid: str) -> Dict[str, Any]:
         return {"gl_status": (p or {}).get("gl_status", ""), "gl_error": "", "journal_entry_id": ""}
     return await gl.post_durable(COLL, pid, lambda: gl.post_uang_muka_pemakaian(p),
                                  source_type="uang_muka_pemakaian", source_id=pid)
+
+
+METODE_POTONGAN = "uang_muka:deduction"
+
+
+async def _periksa_balik(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """PERIKSA (tanpa tulisan): jurnal asal potongan + periode & baris jurnal pembaliknya. → jurnal asal atau None
+    (jurnal potongan belum pernah terbit — tidak ada yang dibalik)."""
+    from services import gl_service as gl
+    from services.book_date import periksa_periode_dokumen_409
+    je = await db.journal_entries.find_one({"source_type": "uang_muka_pemakaian", "source_id": p["id"],
+                                            "status": {"$ne": "void"}}, {"_id": 0})
+    tgl = gl.tanggal_pembalik_tagihan(je)
+    await periksa_periode_dokumen_409(p.get("entity_id") or "", tgl, jenis="pembatalan potongan uang muka")
+    if not je:
+        return None
+    lines = [{"account_code": ln.get("account_code"), "debit": float(ln.get("credit") or 0),
+              "credit": float(ln.get("debit") or 0), "description": ln.get("description", "")}
+             for ln in je.get("lines") or []]
+    try:
+        await gl.preflight_entry(lines=lines, entity_id=p.get("entity_id") or "", date=tgl,
+                                 source_type="uang_muka_pemakaian_reversal")
+    except gl.ClosedPeriodError as exc:
+        raise HTTPException(status_code=409, detail=f"{exc} Tidak ada yang berubah.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=(f"Jurnal pembalik potongan uang muka {p.get('dokumen_nomor') or ''} "
+                                                     f"belum bisa diterbitkan: {exc}. Tidak ada yang berubah.")) from exc
+    return je
+
+
+async def batalkan_potongan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: str,
+                            actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Batalkan SATU pelunasan potongan uang muka tagihan dan balik semuanya (lihat docstring modul). Pemanggil (pintu
+    `POST /vendor-bills/{id}/payments/{pid}/void`) sudah memeriksa izin, kontrabon (X-1), alasan, dan pembayaran belum
+    batal. → tagihan sesudah dibatalkan."""
+    from pymongo import ReturnDocument
+
+    from core_utils import rupiah, timeline_entry
+    from dependencies import audit
+    from services import atomic_claim as saga
+    from services import gl_service as gl
+    from services import supplier_advance_service as sas
+    nama = actor.get("name", "")
+    p = await ambil(pay.get("pemakaian_id") or "")
+    lanjut = bool(p) and p.get("status") == "batal" and p.get("batal_pembayaran_id") == pay.get("id")
+    if not p or p.get("dokumen_id") != bill.get("id") or (p.get("status") != "diterapkan" and not lanjut):
+        raise HTTPException(status_code=409, detail=("Potongan uang muka ini tidak bisa dibatalkan: catatan pemakaiannya "
+                                                     "tidak ditemukan atau belum selesai diterapkan. Muat ulang."))
+    je = await _periksa_balik(p)   # PERIKSA (periode & baris pembalik) sebelum klaim
+    klaim = await saga.claim("vendor_bills", bill["id"], "uang_muka_potongan_batal",
+                             precondition={"payments": {"$elemMatch": {"id": pay["id"], "voided": {"$ne": True}}}},
+                             actor=nama)
+    token = ((klaim or {}).get("saga_lock") or {}).get("token", "")
+    if je:
+        try:
+            await gl.post_durable(COLL, p["id"], lambda: gl.reverse_uang_muka_pemakaian(p, reason=alasan, actor_name=nama),
+                                  source_type="uang_muka_pemakaian_reversal", source_id=p["id"],
+                                  field="balik_gl_status", raise_on_fail=True)
+        except Exception as exc:  # noqa: BLE001 — `balik_gl_status=failed` tercatat; kunci dilepas, batal bisa diulang
+            await saga.release("vendor_bills", bill["id"], token)
+            raise HTTPException(status_code=409, detail=(
+                f"Jurnal pembalik potongan uang muka {bill.get('bill_number') or ''} gagal diterbitkan: {str(exc)[:200]}. "
+                "Tidak ada yang berubah; perbaiki penyebabnya lalu batalkan lagi.")) from exc
+    now = now_iso()
+    versi = await sas.versi_kolam(p["entity_id"], p["pihak_id"], p["ledger"])
+    await db[COLL].update_one({"id": p["id"], "status": "diterapkan"}, {"$set": {
+        "status": "batal", "batal_alasan": alasan[:300], "batal_pembayaran_id": pay["id"], "dibatalkan_oleh": nama,
+        "dibatalkan_at": now, "updated_at": now,
+        **({} if je else {"gl_status": "not_required", "gl_error": ""})}})
+    # Uang muka kembali ke kolam: versi naik supaya penilai yang sedang berjalan membaca ulang (bertambah, tidak pernah
+    # melebihi). Kalah balapan versi = penulis lain baru saja menaikkannya → baca ulang lalu coba lagi.
+    for _ in range(5):
+        if await sas.naikkan_versi(p["entity_id"], p["pihak_id"], p["ledger"], versi):
+            break
+        versi = await sas.versi_kolam(p["entity_id"], p["pihak_id"], p["ledger"])
+    amount = round(float(pay.get("amount") or 0), 2)
+    baru = await db.vendor_bills.find_one_and_update(
+        {"id": bill["id"], "saga_lock.token": token,
+         "payments": {"$elemMatch": {"id": pay["id"], "voided": {"$ne": True}}}},
+        {**saga.finish_set({"payments.$.voided": True, "payments.$.voided_at": now, "payments.$.voided_by": nama,
+                            "payments.$.void_reason": alasan, "status": "posted", "updated_at": now}),
+         "$inc": {"amount_paid": -amount},
+         "$push": {"timeline": timeline_entry("payment_voided", "Potongan uang muka dibatalkan", nama,
+                                              f"{rupiah(amount)} · uang muka kembali tersedia · {alasan}")}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not baru:   # kunci diambil alih (Kunci Saga) — pemakaian sudah batal; ulangi batal untuk menuntaskan tagihan
+        raise HTTPException(status_code=409, detail="Tagihan baru saja berubah. Muat ulang lalu batalkan lagi.")
+    await audit(nama, "vendor_bill_payment_voided", "vendor_bill", bill["id"],
+                {"payment_id": pay["id"], "amount": amount, "pemakaian": p["id"], "metode": METODE_POTONGAN,
+                 "reversal_je": (await ambil(p["id"]) or {}).get("balik_journal_entry_id", "")}, reason=alasan)
+    return baru
 
 
 async def retry(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> None:

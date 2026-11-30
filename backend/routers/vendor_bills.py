@@ -916,6 +916,14 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
     if await db.payment_variance_decisions.count_documents({"bill_id": bill_id, "status": {"$ne": "reversed"}}) \
             or await db.cash_transactions.count_documents({"ref_type": "ap_advance", "ref_id": bill_id, "status": {"$ne": "void"}}):
         raise HTTPException(status_code=409, detail="Bill ini punya keputusan selisih/uang muka — batalkan keputusan itu dulu.")
+    if pay.get("method") == "uang_muka:deduction" and pay.get("pemakaian_id"):
+        # G5-B putaran 1 (butir 2; ruling pemimpin) — potongan uang muka (bayar tagihan / faktur jasa makloon): klaim
+        # tagihan, jurnal potongan dibalik, pemakaian batal & kembali ke kolam, tagihan terbuka lagi.
+        from services import uang_muka_pemakaian_service as _ump
+        baru = await _ump.batalkan_potongan(bill, pay, payload.notes.strip(), actor)
+        if baru.get("po_id"):
+            await sync_po_billing(baru["po_id"])
+        return _hydrate(safe_doc(baru))
     txn = await db.cash_transactions.find_one({"id": pay.get("cash_txn_id")}, {"_id": 0}) or {}
     # PK-21 — yang menahan hanya pencocokan nyata (`reconciled_amount`); tanda manual lama tidak bisa dilepas lagi.
     if float(txn.get("reconciled_amount") or 0) > 0:
