@@ -121,9 +121,9 @@ async def test_G6A_T6_U5_butir_disamarkan_seperti_endpoint_rekon(klien, kepala_a
     assert it["value"] == nr.MASK and it["status"] == "warning"
     assert not re.search(r"Rp\.?\s?-?\d", it["detail"]), it["detail"]
     assert w["akun"] == "1-1350" and w["cocok"] is False
-    # Butir lain apa adanya (kelompoknya `laporan_keuangan` masih rencana).
+    # Butir lain apa adanya (kelompoknya `laporan_keuangan` masih rencana); `stok_cocok` = harga pokok juga (R1.8, U7).
     asli = (await klien.get("/api/finance/closing/checklist", headers=kepala_admin, params=q)).json()["items"]
-    lain = {x["key"]: x for x in asli if x["key"] != "wip_makloon_cocok"}
+    lain = {x["key"]: x for x in asli if x["key"] not in ("wip_makloon_cocok", "stok_cocok")}
     for x in r.json()["items"]:
         if x["key"] in lain and x["status"] != "unknown":
             assert (x["value"], x["detail"]) == (lain[x["key"]]["value"], lain[x["key"]]["detail"]), x["key"]
@@ -154,6 +154,36 @@ async def test_G6A_T6_U6_potongan_selisih_3way_kontrabon_bukan_selisih(klien, ke
     g = (await klien.get(URL, headers=kepala_admin, params={"entity_id": eid})).json()["gr_ir"]
     assert (g["saldo_akun"], g["potongan_kontrabon"], g["tak_terhubung"], g["selisih"], g["cocok"]) == \
         (30000.0, 100000.0, 30000.0, 30000.0, False), g
+
+
+async def test_G6A_T6_U7_butir_nilai_stok_disamarkan_harga_pokok(klien, kepala_admin, peran_tanpa_acuan, akun, sesi,
+                                                                   db):
+    """Putaran perbaikan 1 R1.8 (putusan lead) — butir `stok_cocok` ("Nilai stok Rp … · akun persediaan Rp … · selisih
+    Rp …") = nilai stok, kelompok `harga_pokok` (aktif). Pelaku `accounting.view` tanpa `costing.view` (jadi tanpa
+    `nominal.harga_pokok`): `value` dan semua "Rp <angka>" disamarkan; pelaku berizin tetap melihat angkanya.
+
+    Fixture: roll tersedia PT uji 10 yd × Rp 12.345 = Rp 123.450 nilai stok, akun persediaan 0 → selisih 123.450."""
+    import re
+
+    import nominal_registry as nr
+    eid = await pt_uji("G6AT6S")
+    await db.inventory_rolls.insert_one({"id": "roll_g6a_t6_stok", "owner_entity_id": eid, "entity_id": eid,
+                                         "status": "available", "length_remaining": 10.0, "unit_cost": 12345.0,
+                                         "warehouse_id": "wh_g6a_t6s", "product_id": "p_g6a_t6s"})
+    q = {"period_type": "month", "period_key": "2026-10", "entity_id": eid}
+    asli = next(x for x in (await klien.get("/api/finance/closing/checklist", headers=kepala_admin,
+                                            params=q)).json()["items"] if x["key"] == "stok_cocok")
+    assert asli["status"] != "unknown" and re.search(r"Rp\.?\s?-?\d", asli["detail"]), asli
+    assert isinstance(asli["value"], (int, float)), asli
+    rid = await peran_tanpa_acuan({"accounting": ["view"]}, label="Akuntansi tanpa biaya G6A R1.8")
+    h = await sesi(await akun(rid, entitas=(eid,)), entitas=eid)
+    r = await klien.get("/api/finance/closing/checklist", headers=h, params=q)
+    assert r.status_code == 200, r.text
+    assert "harga_pokok" in (r.headers.get(nr.HEADER) or ""), dict(r.headers)
+    it = next(x for x in r.json()["items"] if x["key"] == "stok_cocok")
+    assert it["value"] == nr.MASK and it["status"] == asli["status"], it
+    assert not re.search(r"Rp\.?\s?-?\d", it["detail"]) and "Rp ••••" in it["detail"], it["detail"]
+    assert it["link"] == asli["link"] and it["label"] == asli["label"]
 
 
 def test_G6A_T6_U4_jalur_terdaftar_di_redaktor_nominal():

@@ -155,7 +155,7 @@ async def _stok_cocok(k: Konteks) -> Dict[str, Any]:
 
 
 # G6-A T6 (MK-1; laporan 15 N9-03) — WIP makloon 1-1350 dan GR/IR 2-1150 (akun kontrol sejak G6-A T5) dibanding buku
-# pembantunya (`makloon_rekon_service`, keadaan hari ini seperti `stok_cocok`). `value` = jumlah akun berselisih.
+# pembantunya (`makloon_rekon_service`, keadaan hari ini seperti `stok_cocok`). `value` = jumlah selisih rupiah.
 @butir("wip_makloon_cocok", "Saldo WIP makloon & GR/IR sama dengan buku pembantunya",
        {"view": "closing", "preset": {"seksi": "wip-makloon"}})
 async def _wip_makloon_cocok(k: Konteks) -> Dict[str, Any]:

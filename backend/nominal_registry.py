@@ -464,9 +464,12 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "rekon_wip": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": KUNCI_REKON_WIP, "pola": False,
                   "teks": True},
     "tutup_buku": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_TUTUP_BUKU, "pola": False, "teks": True,
-                   "butir": {"wip_makloon_cocok": "butir_rekon_wip"}},
+                   "butir": {"wip_makloon_cocok": "butir_rekon_wip", "stok_cocok": "butir_nilai_stok"}},
     "butir_rekon_wip": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": KUNCI_BUTIR_REKON_WIP, "pola": False,
                         "teks": True},
+    # Putaran perbaikan 1 R1.8 (putusan lead) — butir `stok_cocok`: nilai stok vs akun persediaan = harga pokok.
+    "butir_nilai_stok": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": frozenset({"value"}), "pola": False,
+                         "teks": True},
     # G6-A (VB-3) — templat berulang: tagihan biaya (hutang) dan jurnal berulang (laporan keuangan).
     "templat_tagihan": {"kelompok": ("hutang",), "kunci": KUNCI_TEMPLAT, "pola": True, "teks": True},
     "templat_jurnal": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_TEMPLAT, "pola": True, "teks": True},
