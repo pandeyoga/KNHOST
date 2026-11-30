@@ -61,6 +61,19 @@ async def riwayat_aturan(request: Request, stage_code: str, artikel_id: str = ""
     return await mh.riwayat(ent, stage_code, artikel_id, makloon_id)
 
 
+@router.get("/makloon-hasil/realisasi")
+async def hasil_nyata(request: Request, entity_id: Optional[str] = None, stage_code: str = "", artikel_id: str = "",
+                      makloon_id: str = "", bulan: int = 0) -> Dict[str, Any]:
+    """O12-1 — hasil nyata langkah makloon yang diterima dalam N bulan terakhir (bawaan `makloon.realisasi_jendela_bulan`)
+    per tahap × artikel × mitra × satuan: susut rencana vs susut nyata (pembanding aturan)."""
+    await require_any_permission(request, LIHAT_ATURAN)
+    ctx = await entity_ctx(request)
+    from entity_scope import resolve_scope_ids
+    ids = resolve_scope_ids(ctx, entity_id)
+    return await mh.realisasi([i for i in ids if i and i != "all"], bulan=max(0, min(int(bulan or 0), 36)) or None,
+                              stage_code=stage_code, artikel_id=artikel_id, makloon_id=makloon_id)
+
+
 @router.post("/makloon-hasil/aturan")
 async def simpan_aturan(payload: AturanIn, request: Request) -> Dict[str, Any]:
     """Versi baru aturan hasil di PT aktif. Berlaku sejak tanggal mulai (paling cepat hari ini)."""

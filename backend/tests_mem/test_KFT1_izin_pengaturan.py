@@ -239,8 +239,8 @@ G4E_KUNCI = 3
 # `settings.manage`): U02 dan U04.
 G4B_KUNCI_KONTROL = 2
 # G5-D (MK-5) — kunci rumus hasil makloon berizin `makloon.configure` (U04 saja): `makloon.urutan_sumber_hasil` (T2),
-# `makloon.konversi_berat_utama` (T3).
-G5D_KUNCI = 2
+# `makloon.konversi_berat_utama` (T3), `makloon.realisasi_jendela_bulan` (T4).
+G5D_KUNCI = 3
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):

@@ -254,8 +254,19 @@ async def daftar(query: Dict[str, Any], *, tanggal: str = "", stage_code: str = 
                             r.get("makloon_name") or "", r["berlaku_dari"], r.get("created_at") or ""))
     size = max(1, min(int(page_size or 50), 200))
     pg = max(1, int(page or 1))
-    return {"items": out[(pg - 1) * size: pg * size], "total": len(out), "page": pg, "page_size": size,
+    halaman = out[(pg - 1) * size: pg * size]
+    await pasang_pembanding(halaman)
+    return {"items": halaman, "total": len(out), "page": pg, "page_size": size,
             "hari_ini": hari_ini(), "tanggal": day}
+
+
+async def pasang_pembanding(rows: List[Dict[str, Any]]) -> None:
+    """Pasang `pembanding` (hasil nyata N bulan, O12-1) ke tiap baris aturan — satu hitungan realisasi per PT."""
+    per_pt: Dict[str, List[Dict[str, Any]]] = {}
+    for eid in sorted({r["entity_id"] for r in rows}):
+        per_pt[eid] = (await realisasi([eid]))["items"]
+    for r in rows:
+        r["pembanding"] = pembanding(r, per_pt.get(r["entity_id"], []))
 
 
 async def riwayat(entity_id: str, stage_code: str, artikel_id: str = "", makloon_id: str = "") -> Dict[str, Any]:
@@ -268,3 +279,133 @@ async def riwayat(entity_id: str, stage_code: str, artikel_id: str = "", makloon
     berlaku_ids = {v["id"] for v in _terbaru(aktif).values()}
     rows.sort(key=lambda r: (r["berlaku_dari"], r.get("created_at") or ""), reverse=True)
     return {"items": [{**_publik(r), "status_berlaku": _status_berlaku(r, berlaku_ids, day)} for r in rows]}
+
+
+# ─── Hasil nyata (pembanding O12-1; N12-05 / N10-07 per satuan) ───────────────────────────────────────────────────────
+
+K_JENDELA = "makloon.realisasi_jendela_bulan"
+#: Metode estimasi yang berbentuk hasil = dasar × (1 − susut) — hanya ini yang bisa dibalik menjadi "susut nyata".
+METODE_BERSUSUT = ("gsm", "yard_per_kg", "same_unit", "yield_override")
+
+
+async def jendela_bulan(entity_id: str) -> int:
+    """Jendela hasil nyata (bulan) PT. Galat baca → bawaan registri (KF-06)."""
+    from services import config_resolver
+    import config_registry
+    try:
+        v = await config_resolver.value_of(K_JENDELA, {"entity_id": entity_id or ""})
+    except Exception:  # noqa: BLE001
+        v = config_registry.require(K_JENDELA)["default"]
+    try:
+        return max(1, int(v))
+    except (TypeError, ValueError):
+        return int(config_registry.require(K_JENDELA)["default"])
+
+
+def mundur_bulan(day: str, n: int) -> str:
+    d = datetime.date.fromisoformat(day)
+    y, m = divmod(d.month - 1 - int(n), 12)
+    y, m = d.year + y, m + 1
+    import calendar
+    return datetime.date(y, m, min(d.day, calendar.monthrange(y, m)[1])).isoformat()
+
+
+def susut_nyata_langkah(s: Dict[str, Any]) -> Optional[Dict[str, float]]:
+    """Satu langkah diterima → {bahan, hasil, kotor, estimasi} atau None bila tidak bisa dibandingkan. `kotor` = hasil
+    tanpa susut = estimasi ÷ (1 − susut rencana); susut nyata = 1 − hasil ÷ kotor."""
+    if s.get("status") != "received" or s.get("changes_stage") is False:
+        return None
+    est = s.get("estimate") or {}
+    if est.get("method") not in METODE_BERSUSUT:
+        return None
+    hasil, exp = parse_decimal(s.get("actual_output_qty")), parse_decimal(s.get("expected_output_qty"))
+    susut = parse_decimal(s.get("shrinkage_pct", s.get("waste_pct")))
+    if hasil <= 0 or exp <= 0 or susut >= 100:
+        return None
+    return {"bahan": parse_decimal(s.get("input_qty")), "hasil": hasil, "kotor": exp / (1 - susut / 100.0),
+            "estimasi": exp}
+
+
+async def realisasi(entity_ids: List[str], *, bulan: Optional[int] = None, stage_code: str = "", artikel_id: str = "",
+                    makloon_id: str = "", sampai: str = "") -> Dict[str, Any]:
+    """Hasil nyata langkah makloon yang DITERIMA dalam `bulan` terakhir (bawaan pengaturan PT pertama), per (PT, tahap,
+    artikel barang hasil, mitra, satuan hasil): jumlah langkah, Σ bahan, Σ hasil, susut rencana & nyata berbobot.
+    Satuan tidak pernah dicampur (N12-05)."""
+    from services.book_date import tanggal_buku
+    ids = [e for e in dict.fromkeys(entity_ids or []) if e]
+    if not ids:
+        return {"items": [], "bulan": 0, "dari": "", "sampai": ""}
+    n = bulan if bulan else await jendela_bulan(ids[0])
+    akhir = sampai or hari_ini()
+    awal = mundur_bulan(akhir, n)
+    q: Dict[str, Any] = {"entity_id": {"$in": ids}, "steps.status": "received"}
+    calon: List[tuple] = []
+    async for o in db.makloon_orders.find(q, {"_id": 0, "entity_id": 1, "steps": 1}):
+        for s in o.get("steps") or []:
+            if stage_code and s.get("stage_code") != stage_code:
+                continue
+            if makloon_id and s.get("makloon_id") != makloon_id:
+                continue
+            try:
+                tgl = tanggal_buku(s.get("received_at")) if s.get("received_at") else ""
+            except ValueError:
+                tgl = ""
+            if not tgl or tgl < awal or tgl > akhir:
+                continue
+            nilai = susut_nyata_langkah(s)
+            if nilai:
+                calon.append((o["entity_id"], s, nilai))
+    pids = sorted({s.get("output_product_id") for _e, s, _n in calon if s.get("output_product_id")})
+    tpl = {p["id"]: p.get("template_id") or "" async for p in db.products.find(
+        {"id": {"$in": pids}}, {"_id": 0, "id": 1, "template_id": 1})} if pids else {}
+    per: Dict[tuple, Dict[str, Any]] = {}
+    for eid, s, nilai in calon:
+        art = tpl.get(s.get("output_product_id") or "", "")
+        if artikel_id and art != artikel_id:
+            continue
+        k = (eid, s.get("stage_code") or "", art, s.get("makloon_id") or "", s.get("output_unit") or "")
+        g = per.setdefault(k, {"entity_id": eid, "stage_code": k[1], "stage_label": s.get("stage_label") or "",
+                               "artikel_id": art, "makloon_id": k[3], "makloon_name": s.get("makloon_name") or "",
+                               "satuan_bahan": s.get("input_unit") or "", "satuan": k[4], "langkah": 0,
+                               "bahan": 0.0, "hasil": 0.0, "kotor": 0.0, "estimasi": 0.0})
+        g["langkah"] += 1
+        for f in ("bahan", "hasil", "kotor", "estimasi"):
+            g[f] += nilai[f]
+    nama = {}
+    arts = sorted({g["artikel_id"] for g in per.values() if g["artikel_id"]})
+    if arts:
+        nama = {t["id"]: t.get("name") or "" async for t in db.product_templates.find(
+            {"id": {"$in": arts}}, {"_id": 0, "id": 1, "name": 1})}
+    out = []
+    for g in per.values():
+        g["artikel_nama"] = nama.get(g["artikel_id"], "")
+        g["susut_rencana_pct"] = round((1 - g["estimasi"] / g["kotor"]) * 100, 2) if g["kotor"] else None
+        g["susut_nyata_pct"] = round((1 - g["hasil"] / g["kotor"]) * 100, 2) if g["kotor"] else None
+        for f in ("bahan", "hasil", "kotor", "estimasi"):
+            g[f] = round(g[f], 3)
+        out.append(g)
+    out.sort(key=lambda g: (g["stage_label"], g["artikel_nama"], g["makloon_name"], g["satuan"]))
+    return {"items": out, "bulan": n, "dari": awal, "sampai": akhir}
+
+
+def pembanding(rule: Dict[str, Any], rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Hasil nyata yang cocok dengan satu aturan (tahap sama; artikel/mitra aturan kosong = semua) — gabungan berbobot
+    per satuan hasil. None bila belum ada langkah diterima; `per_satuan` bila satuannya lebih dari satu."""
+    cocok = [g for g in rows if g["stage_code"] == rule.get("stage_code")
+             and (not rule.get("artikel_id") or g["artikel_id"] == rule["artikel_id"])
+             and (not rule.get("makloon_id") or g["makloon_id"] == rule["makloon_id"])
+             and g["entity_id"] == rule.get("entity_id", g["entity_id"])]
+    if not cocok:
+        return None
+    per: Dict[str, Dict[str, float]] = {}
+    for g in cocok:
+        a = per.setdefault(g["satuan"], {"langkah": 0, "hasil": 0.0, "kotor": 0.0})
+        a["langkah"] += g["langkah"]
+        a["hasil"] += g["hasil"]
+        a["kotor"] += g["kotor"]
+    satuan = [{"satuan": u, "langkah": a["langkah"],
+               "susut_nyata_pct": round((1 - a["hasil"] / a["kotor"]) * 100, 2) if a["kotor"] else None}
+              for u, a in sorted(per.items())]
+    utama = satuan[0] if len(satuan) == 1 else None
+    return {"langkah": sum(x["langkah"] for x in satuan), "susut_nyata_pct": (utama or {}).get("susut_nyata_pct"),
+            "satuan": (utama or {}).get("satuan", ""), "per_satuan": satuan}

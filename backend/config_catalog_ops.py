@@ -552,6 +552,19 @@ E("makloon.konversi_berat_utama", group="pembelian", section="makloon-hasil", ty
   consumers=("services/makloon_order_service.py:konversi_berat",), risk="medium",
   permission=_MAKLOON_PERM, bertanggal=False)
 
+# G5-D (O12-1 "hasil nyata (rata-rata 6 bulan) tampil sebagai pembanding") — jendela hasil nyata di layar Aturan Hasil
+# dan Perkiraan Hasil Jadi. Pembanding saja: tidak mengubah estimasi SPK.
+E("makloon.realisasi_jendela_bulan", group="pembelian", section="makloon-hasil", type="int", default=6, min=1, max=36,
+  step=1, unit="bulan", scopes=G,
+  label="Hasil nyata makloon dihitung dari (bulan)",
+  help="Berapa bulan terakhir penerimaan hasil makloon yang dirata-rata menjadi susut nyata per tahap, artikel, dan "
+       "mitra, sebagai pembanding angka Aturan Hasil. Hanya pembanding: estimasi SPK tidak berubah.",
+  impact="Angka makin besar = rata-rata lebih stabil tetapi lambat mengikuti perubahan mitra; makin kecil = lebih "
+         "cepat berubah.",
+  example="6 → susut nyata celup Lurik Merah di Pencelup A dari penerimaan 6 bulan terakhir",
+  consumers=("services/makloon_hasil_service.py:jendela_bulan",), risk="low",
+  permission=_MAKLOON_PERM, bertanggal=False)
+
 E("makloon.require_output_product", group="pembelian", section="makloon", type="bool", default=True, scopes=G,
   label="Wajib tentukan produk hasil",
   help="Order makloon harus menyebutkan produk hasil, bukan hanya produk bahan.",
