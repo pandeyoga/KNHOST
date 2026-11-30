@@ -761,9 +761,11 @@ async def _update_document(intent: Dict[str, Any], actor: Dict[str, Any]) -> Non
         if d.get("id") in ded_ids and not d.get("applied_at"):
             d["applied_at"] = now_iso()
             d["applied_by"] = actor.get("name", "")
+    status_sebelum = cb.get("status")   # perbaikan G4 (X-1) — status dipulihkan bila pembayaran ini dibatalkan
     if intent["amount"] > EPS:
         cb.setdefault("payments", []).append({
             "id": pay_id, "amount": intent["amount"], "method": intent.get("method") or "transfer",
+            "status_sebelum": status_sebelum,
             "cash_type": intent.get("cash_type", ""), "cash_txn_id": intent.get("cash_txn_id", ""),
             "cash_txn_number": intent.get("cash_txn_number", ""), "bank_account_id": intent.get("bank_account_id", ""),
             "bank_line_id": intent.get("bank_line_id", ""), "notes": intent.get("notes", ""),

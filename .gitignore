@@ -31,6 +31,10 @@ frontend/node_modules/.cache/default-development/1.pack
 backend/uploads/exports/
 # Lapor Bayar — bukti bayar unggahan pengguna/uji (berkas lokal, bukan isi repo; uji LB3–LB6 memakai folder sementara)
 backend/uploads/kn7/payment_reports/
+# Perbaikan G4 (M-3) — semua unggahan lokal (lampiran tagihan, bukti, arsip) bukan isi repo; uji `backend/tests_mem`
+# menulis ke folder sementara (`boot_app.py`). Berkas `kn7/` & `sales_returns/` yang dilacak sejak e8c7739 tetap dilacak
+# (aturan abaikan tidak mencabut berkas terlacak); berkas baru yang memang perlu ikut repo: `git add -f` beralasan.
+backend/uploads/**
 
 # Bukti paket review audit (docs/reviews/) wajib ikut ter-commit, termasuk log.
 !docs/reviews/**/*.log

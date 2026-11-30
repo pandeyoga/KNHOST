@@ -329,6 +329,21 @@ async def pay_contra_bon(cb_id: str, payload: ContraBonPayIn,
     return cb
 
 
+@router.post("/contra-bons/{cb_id}/payments/{payment_id}/void")
+async def void_contra_bon_payment(cb_id: str, payment_id: str, payload: ContraBonNoteIn,
+                                  request: Request) -> Dict[str, Any]:
+    """Perbaikan G4 (X-1) — batalkan satu pembayaran kontrabon: kas dibalik dan SEMUA tagihan yang dilunasinya terbuka
+    lagi (`contra_bon_service.void_payment`). Izin sama dengan bayar (`contra_bon.pay`; Hutang Biaya + `expense_bill.pay`)."""
+    actor = await require_permission(request, "contra_bon", "pay")
+    try:
+        cb = await cbs.void_payment(cb_id, payment_id, payload.model_dump(), actor, await _scope(request))
+    except cbs.ContraBonError as exc:
+        raise _fail(exc) from exc
+    await audit(actor["name"], "contra_bon_payment_voided", "contra_bon", cb_id,
+                {"number": cb.get("number"), "payment_id": payment_id}, reason=payload.note)
+    return cb
+
+
 @router.post("/contra-bons/{cb_id}/pay-from-bank-line/{line_id}")
 async def pay_from_bank_line(cb_id: str, line_id: str, request: Request,
                              payload: Optional[ContraBonNoteIn] = None) -> Dict[str, Any]:

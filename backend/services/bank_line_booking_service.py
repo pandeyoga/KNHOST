@@ -12,7 +12,10 @@ Golongan jenis (`JENIS`):
     (`bank.catat_mutasi_akun_keluar` / `…_masuk`, bawaan KOSONG — akun tidak ditebak, H4). Akun kontrol ditolak (P10).
   * **dokumen** — Pindah Dana, Setor pajak, setoran PPh 21 / BPJS: dokumen dibuat lewat layanannya sendiri dengan id
     tetap dari id baris, lalu baris ditautkan ke kas dokumen itu.
-  * **nanti** — tagihan biaya (G4-C belum ada): tampil mati berpesan.
+  * **arahan** — tagihan biaya (G4-C): TIDAK dicatat di pintu ini. Pilihan mengarahkan ke jalur yang ada — buat/pilih
+    Tagihan Biaya lalu bayar dari mutasi ini lewat Bayar pemasok (`POST /vendor-bills/{id}/pay` dengan `bank_line_id`,
+    klaim `match_lock` G3 U-I2). Tersedia bila `tagihan_biaya.aktif` PT mutasi dan izin `expense_bill.view` + `.pay`
+    (perbaikan tinjauan akhir G4, I-3).
 
 Wewenang per jenis = izin (`IZIN`), tidak pernah nama peran. Nilai aturan = Pusat Pengaturan
 (`config_catalog_bank.py`, `config_catalog_kontrol.py`).
@@ -63,8 +66,10 @@ JENIS: Dict[str, Dict[str, Any]] = {
                     "keterangan": "Hutang pajak masa yang dipilih turun (dokumen Setor pajak)."},
     "setor_gaji": {"label": "Setor PPh 21 / BPJS", "arah": "out", "golongan": "dokumen",
                    "keterangan": "Setoran kewajiban gaji masa yang dipilih (Penggajian › Setoran & Pajak)."},
-    "tagihan_biaya": {"label": "Tagihan biaya (pemasok tercatat)", "arah": "out", "golongan": "nanti",
-                      "keterangan": "Biaya besar dengan pemasok tercatat."},
+    "tagihan_biaya": {"label": "Tagihan biaya (pemasok tercatat)", "arah": "out", "golongan": "arahan",
+                      "keterangan": ("Biaya besar dengan pemasok tercatat: pilih tagihan biayanya (atau buat dulu di "
+                                     "Keuangan › Hutang › Tagihan › Buat tagihan biaya), lalu bayar dari mutasi ini."),
+                      "arahan": {"aksi": "bayar_pemasok", "ledger": "biaya"}},
 }
 URUTAN = ("biaya_bank", "biaya", "prive", "bunga", "pendapatan", "pindah_dana", "setor_pajak", "setor_gaji",
           "tagihan_biaya")
@@ -80,11 +85,16 @@ IZIN: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "pindah_dana": (("cash", "create"),),
     "setor_pajak": (("cash", "create"), ("tax_remittance", "create"), ("tax_remittance", "post")),
     "setor_gaji": (("cash", "create"), ("payroll", "pay")),
-    "tagihan_biaya": (),
+    "tagihan_biaya": (("expense_bill", "view"), ("expense_bill", "pay")),   # arahan: izin jalur Bayar pemasok
 }
 
-PESAN_NANTI = ("Belum tersedia: tagihan biaya dengan pemasok tercatat menyusul. Biaya kecil dicatat dengan jenis "
-               "Biaya.")
+LETAK_TAGIHAN_BIAYA = "Keuangan › Hutang › Tagihan › Buat tagihan biaya"
+#: Perbaikan G4 (I-3) — tagihan biaya tidak dicatat dari pintu ini: arahkan ke jalur yang ada.
+PESAN_ARAHAN = ("Tagihan biaya tidak dicatat dari sini: pilih tagihan biayanya (atau buat dulu di "
+                f"{LETAK_TAGIHAN_BIAYA}), lalu bayar dari mutasi ini lewat Bayar pemasok — kas pembayarannya langsung "
+                "tertaut ke mutasi.")
+PESAN_TAGIHAN_MATI = ("Tagihan biaya belum dipakai di {pt}. Pemegang izin kelola pengaturan bisa menyalakannya di "
+                      "Pengaturan › Pembelian, makloon & tagihan pemasok › Tagihan biaya (pemasok non-produk).")
 PESAN_DAFTAR_KOSONG = ("Daftar akun {apa} untuk catat dari mutasi belum diisi untuk {pt}. Minta Finance mengisinya di "
                        f"{LETAK_PENGATURAN}.")
 STATUS_BARIS = {"matched": "sudah dicocokkan", "holding": "sudah dititipkan", "ignored": "diabaikan"}
@@ -165,6 +175,20 @@ async def batas_f8(entity_id: str) -> float:
         return _r(registry.require(KUNCI_F8)["default"])
 
 
+async def pesan_f8(entity_id: str, batas: float) -> str:
+    """Kalimat penolakan F8: biaya di atas batas dicatat sebagai tagihan biaya. Menunjuk jalur yang ada (buat tagihan
+    biaya lalu bayar dari mutasi), atau cara menyalakan tagihan biaya bila PT belum memakainya — tidak pernah menyuruh
+    menaikkan batas (kontrol pemilik O5-2; perbaikan tinjauan akhir G4, I-3)."""
+    from core_utils import rupiah
+    from services import expense_bill_service as ebs
+    awal = f"Biaya di atas {rupiah(batas)} wajib dicatat sebagai tagihan biaya dengan pemasok tercatat"
+    if not await ebs.aktif(entity_id):
+        return f"{awal}. {PESAN_TAGIHAN_MATI.format(pt=await _nama_pt(entity_id))} Sesudah itu buat tagihan biayanya " \
+               "lalu bayar dari mutasi ini lewat Bayar pemasok."
+    return (f"{awal}: buat tagihan biayanya di {LETAK_TAGIHAN_BIAYA} (atau pilih yang sudah ada), lalu bayar dari "
+            "mutasi ini lewat Bayar pemasok — kas pembayarannya langsung tertaut ke mutasi.")
+
+
 async def _akun_peta(kunci: str, entity_id: str) -> Dict[str, Any]:
     """Akun Pemetaan Akun PT itu + namanya; kode kosong bila belum dipetakan."""
     from services import gl_mapping_service as glm
@@ -209,14 +233,20 @@ async def _satu_pilihan(jenis: str, ln: Dict[str, Any], ent: str, actor: Dict[st
     info = JENIS[jenis]
     row: Dict[str, Any] = {"id": jenis, "label": info["label"], "arah": info["arah"], "golongan": info["golongan"],
                            "keterangan": info.get("keterangan", ""), "tersedia": False, "alasan": ""}
-    if info["golongan"] == "nanti":
-        row["alasan"] = PESAN_NANTI
-        return row
     alasan = alasan_baris
     kurang = await izin_kurang(jenis, actor) if not alasan else []
     if kurang:
         from dependencies import denied_message
         alasan = denied_message(list(kurang))
+    if info["golongan"] == "arahan":   # perbaikan G4 (I-3) — tagihan biaya: arahkan ke Bayar pemasok
+        from services import expense_bill_service as ebs
+        if not alasan and not await ebs.aktif(ent):
+            alasan = PESAN_TAGIHAN_MATI.format(pt=await _nama_pt(ent))
+        if not alasan:
+            row["arahan"] = dict(info["arahan"])
+        row["tersedia"] = not alasan
+        row["alasan"] = alasan
+        return row
     sumber = info.get("akun")
     if sumber and sumber[0] == "peta":
         akun = await _akun_peta(sumber[1], ent)
@@ -382,7 +412,6 @@ async def periksa_langsung(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], 
     """PERIKSA jenis langsung tanpa tulisan: status & arah baris, akun (pemetaan PT / daftar akun PT, bukan akun
     kontrol), batas F8 (jenis Biaya), periode tanggal mutasi, dan baris jurnal yang akan terbit. → niat pencatatan.
     Galat: `ValueError` (400), `CatatConflict` (409), `gl.ClosedPeriodError` (409)."""
-    from core_utils import rupiah
     from services import bank_recon_service as brs
     from services import gl_mapping_registry as reg
     from services import gl_mapping_service as glm
@@ -425,12 +454,10 @@ async def periksa_langsung(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], 
             raise ValueError(f"Akun {kode} tidak ada di daftar akun {apa} untuk catat dari mutasi {pt}, atau tidak "
                              f"aktif. Pilih akun dari daftar, atau minta Finance menambahkannya di {LETAK_PENGATURAN}.")
         akun = {"code": kode, "name": pilih[kode]["name"]}
-    if jenis == "biaya":   # F8 (O5-2) — biaya besar wajib lewat tagihan biaya (belum ada → ditolak berpesan)
+    if jenis == "biaya":   # F8 (O5-2) — biaya besar wajib lewat tagihan biaya (perbaikan G4 I-3: tunjuk jalurnya)
         batas = await batas_f8(ent)
         if batas > EPS and amount > batas + EPS:
-            raise CatatConflict(f"Biaya di atas {rupiah(batas)} wajib dicatat sebagai tagihan biaya dengan pemasok "
-                                "tercatat. Tagihan biaya belum tersedia di aplikasi; bila biaya ini memang dicatat "
-                                f"langsung, minta Admin menaikkan batasnya di {LETAK_PENGATURAN}.")
+            raise CatatConflict(await pesan_f8(ent, batas))
     await gl.seed_default_coa()   # akun bawaan ada (database baru) — jurnal tidak jatuh ke Suspense
     await periksa_periode_dokumen(ent, ln.get("stmt_date") or None, jenis="transaksi bank")   # PK-37 (K-03)
     await gl.preflight_posting(ent, ln.get("stmt_date") or "")                             # P2 (PK-15)
@@ -541,8 +568,8 @@ async def catat(line_id: str, isi: Dict[str, Any], actor: Dict[str, Any], entity
     jenis = str((isi or {}).get("jenis") or "").strip()
     if jenis not in JENIS:
         raise ValueError(PESAN_JENIS)
-    if JENIS[jenis]["golongan"] == "nanti":
-        raise ValueError(PESAN_NANTI)
+    if JENIS[jenis]["golongan"] == "arahan":   # perbaikan G4 (I-3) — tagihan biaya dibayar lewat Bayar pemasok
+        raise ValueError(PESAN_ARAHAN)
     await tolak_tanpa_izin(jenis, actor)
     ln = await brs._line(line_id, entity_ids)
     ent = await _ent_baris(ln, entity_ids, active_entity)

@@ -46,7 +46,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import FormModal from "../../../components/FormModal";
 import { apiErrorText } from "../../../utils/apiError";
 import { askConfirm } from "../../../services/confirmService";
-import ReconPayablePicker from "./ReconPayablePicker";   // MN-T3 — pilih dokumen, bayar lewat satu form Bayar pemasok
+import ReconPayablePicker, { jenisBayar } from "./ReconPayablePicker";   // MN-T3 — pilih dokumen, bayar lewat satu form Bayar pemasok
 import { can } from "../../../config/roles";
 import useListSearch from "@/hooks/useListSearch";
 import { confirmMoney } from "../../../utils/moneyConfirm";   // pelatihan 18 Nov — `02` N5 (aksi uang berkonfirmasi)
@@ -105,9 +105,10 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
   const bolehCatatLangsung = canBook === null ? canEdit : canBook;   // G3-E1 — pintasan biaya/bunga = `bank_line.post`
   // Uji peran kustom 18 Nov (agen A) — cocokkan/lepas/abaikan/titipkan/biaya & bunga bank = `cash.create` di server
   // (routers/bank_reconciliation.py). Pemegang lihat saja (`canEdit=false`) tidak lagi melihat tombol yang pasti 403.
-  // MN-T3 — "Bayar pemasok" dari mutasi keluar hanya bagi pemegang izin bayar dokumennya.
+  // MN-T3 — "Bayar pemasok" dari mutasi keluar hanya bagi pemegang izin bayar dokumennya. Perbaikan G4 (I-3) — tagihan
+  // per jenis: izin tagihan usaha ATAU tagihan biaya (`jenisBayar`, sama dengan pemilihnya).
   const canPaySupplier = (can(perms, "contra_bon", "pay") && can(perms, "contra_bon", "view"))
-    || (can(perms, "vendor_bill", "pay") && can(perms, "vendor_bill", "view"));
+    || jenisBayar(perms).length > 0;
   const srch = useListSearch(lines || [], null, { testId: "recon-lines", pageSize: 50, placeholder: "Cari keterangan / nominal / status…" });
   const [picked, setPicked] = useState([]);
   const [groupTxn, setGroupTxn] = useState(null);   // { candidates, total }

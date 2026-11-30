@@ -2887,10 +2887,28 @@ async def preflight_tagihan_biaya(bill: Dict[str, Any]) -> None:
                           source_type="vendor_bill")
 
 
+def tanggal_pembalik_tagihan(je: Optional[Dict[str, Any]]) -> str:
+    """Perbaikan G4 (I-2) — tanggal jurnal pembalik tagihan (`reverse_vendor_bill`) dari jurnal asalnya: tanggal jurnal
+    asal bila masih DI DEPAN tanggal buku hari ini, selain itu sekarang (`posting_registry.tanggal_pembalik`, pola V5).
+    Satu sumber untuk PERIKSA (periode, `preflight_entry`) dan jurnal pembaliknya."""
+    from services.posting_registry import tanggal_pembalik
+    return tanggal_pembalik((je or {}).get("date")) or now_iso()
+
+
+async def jurnal_tagihan_aktif(bill_id: str) -> Optional[Dict[str, Any]]:
+    """Jurnal asal tagihan (`vendor_bill`) yang belum dianulir, atau None (Posting Gagal / belum terbit)."""
+    return await db.journal_entries.find_one(
+        {"source_type": "vendor_bill", "source_id": bill_id or "", "status": {"$ne": "void"}}, {"_id": 0})
+
+
 async def reverse_vendor_bill(bill: Dict[str, Any], reason: str = "",
                               actor_name: str = "system") -> Optional[Dict[str, Any]]:
     """Session #074 (VB-CANCEL-GL) — balik jurnal Vendor Bill saat bill posted dibatalkan.
-    Idempotent (source_type='vendor_bill_reversal'). Membalik Dr↔Cr dari JE vendor_bill."""
+    Idempotent (source_type='vendor_bill_reversal'). Membalik Dr↔Cr dari JE vendor_bill.
+
+    Perbaikan G4 (I-2) — tanggal pembalik = `tanggal_pembalik_tagihan(je)`: tanggal jurnal asal bila masih di depan
+    (tagihan biaya dijurnal pada tanggal tagihan, boleh maju), selain itu hari ini — pembalik tidak mendahului jurnal
+    asalnya (aturan `reverse_entry`, V5)."""
     bid = bill.get("id")
     if not bid:
         return None
@@ -2899,7 +2917,7 @@ async def reverse_vendor_bill(bill: Dict[str, Any], reason: str = "",
     if not je:
         return None
     rev, created = await _reverse_once_ex(   # PK-10 — satu jalur pembalik
-        je, source_type="vendor_bill_reversal", source_id=bid, date=now_iso(),
+        je, source_type="vendor_bill_reversal", source_id=bid, date=tanggal_pembalik_tagihan(je),
         description=f"Reversal {je.get('number')} — {reason or 'bill dibatalkan'}", created_by=actor_name,
         source_label=je.get("source_label", ""), line_prefix="Reversal:", reason=reason)
     return rev if created else None

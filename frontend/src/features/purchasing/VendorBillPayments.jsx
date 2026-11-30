@@ -11,6 +11,10 @@ import { apiErrorText } from "../../utils/apiError";
 // P18 APAR-01 — daftar pembayaran bill + batalkan satu pembayaran (alasan wajib).
 // PK-42 (UX-09) — galat batal-bayar tampil DI SINI (di dalam pop-up rincian tagihan), bukan hanya dikirim ke halaman di
 // belakang pop-up yang tak terlihat; `onError` tetap dipanggil.
+// Perbaikan G4 (X-1) — pelunasan lewat KONTRABON (kas bersama semua tagihannya) tidak dibatalkan per tagihan: tanpa tombol,
+// dengan petunjuk "Batalkan lewat kontrabon …" (server menolak 409 dengan kalimat yang sama).
+/** Entri pembayaran yang lahir dari pelunasan kontrabon — sama dengan server `routers/vendor_bills.dari_kontrabon`. */
+export const dariKontrabon = (p) => Boolean(p?.contra_bon_id) || String(p?.method || "").startsWith("kontrabon");
 export default function VendorBillPayments({ bill, canVoid, onAction, onError }) {
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -66,7 +70,12 @@ export default function VendorBillPayments({ bill, canVoid, onAction, onError })
                 </span>
               </>
             )}
-            {!p.voided && canVoid && (
+            {!p.voided && canVoid && dariKontrabon(p) && (
+              <span className="ml-auto text-fs-12 text-kn-text-2" data-testid={`vb-payment-via-cb-${p.id}`}>
+                Batalkan lewat kontrabon {p.contra_bon_number || ""}
+              </span>
+            )}
+            {!p.voided && canVoid && !dariKontrabon(p) && (
               <button type="button" className="ghost-button btn-sm ml-auto" disabled={!!busy}
                       data-testid={`vb-payment-void-${p.id}`} onClick={() => voidPay(p)}>
                 <Undo2 size={12} /> Batalkan

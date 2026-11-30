@@ -55,6 +55,7 @@ export const EVENT_LABEL = {
   disetujui: "Disetujui",
   dijadwalkan: "Pembayaran dijadwalkan",
   dibayar: "Pembayaran dicatat",
+  pembayaran_dibatalkan: "Pembayaran dibatalkan",   // perbaikan G4 (X-1)
   potongan: "Potongan ditambah",
   potongan_hapus: "Potongan dihapus",
   keputusan: "Keputusan selisih",

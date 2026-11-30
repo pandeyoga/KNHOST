@@ -8,6 +8,11 @@
  * server membuat kas dan menautkan baris; tagihan → kas pembayaran ditautkan ke baris).
  * Tombol "Pilih" hanya bagi pemegang izin bayar dokumen itu (`contra_bon.pay` / `vendor_bill.pay`).
  * Lebar daftar (pop-up `lg` 896 px): satu baris = nomor · pemasok · sisa + lencana selisih + tombol (membungkus di HP).
+ *
+ * Perbaikan tinjauan akhir G4 (I-3) — tagihan PER JENIS hutang, sama dengan kontrabon: tab Tagihan bagi pemegang izin
+ * lihat + bayar tagihan usaha (`vendor_bill.*`) ATAU tagihan biaya (`expense_bill.*`); baris hanya jenis yang boleh
+ * dibayar pelaku (server sudah menyaring jenis yang boleh dilihat). `ledger="biaya"` (dari "Catat dari mutasi › Tagihan
+ * biaya") membuka tab Tagihan berisi tagihan biaya saja.
  */
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Receipt, CheckCircle2 } from "lucide-react";
@@ -21,11 +26,19 @@ import { can } from "../../../config/roles";
 import PaySupplierModal from "../payments/PaySupplierModal";
 
 const near = (a, b) => Math.abs(Number(a || 0) - Number(b || 0)) < 0.5;
+/** Jenis hutang satu tagihan — sama dengan server `vendor_kind.ledger_tagihan`. */
+export const jenisTagihan = (b) => (b?.bill_type === "expense" || b?.ap_ledger === "biaya" ? "biaya" : "usaha");
+/** Jenis tagihan yang boleh DIBAYAR pelaku dari mutasi (izin lihat + bayar per jenis). */
+export function jenisBayar(perms) {
+  return [can(perms, "vendor_bill", "pay") && can(perms, "vendor_bill", "view") && "usaha",
+    can(perms, "expense_bill", "pay") && can(perms, "expense_bill", "view") && "biaya"].filter(Boolean);
+}
 
-export default function ReconPayablePicker({ line, perms, onClose, onDone, onError }) {
+export default function ReconPayablePicker({ line, perms, onClose, onDone, onError, ledger = "" }) {
   const canCb = can(perms, "contra_bon", "pay") && can(perms, "contra_bon", "view");
-  const canVb = can(perms, "vendor_bill", "pay") && can(perms, "vendor_bill", "view");
-  const [kind, setKind] = useState(canCb ? "contra_bon" : "vendor_bill");
+  const jenisKunci = jenisBayar(perms).filter((j) => !ledger || j === ledger).join(",");   // nilai tetap untuk useCallback
+  const canVb = jenisKunci !== "";
+  const [kind, setKind] = useState(canCb && !ledger ? "contra_bon" : "vendor_bill");
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState("");
   const [target, setTarget] = useState(null);
@@ -38,21 +51,24 @@ export default function ReconPayablePicker({ line, perms, onClose, onDone, onErr
         setRows((r.data?.candidates || []).map((c) => ({ id: c.id, number: c.number, supplier: c.supplier_name,
           outstanding: c.outstanding, exact: c.exact, note: `${c.status_label || ""} · ${c.bills_count} faktur` })));
       } else {
-        const params = { status: "posted", ...(line.entity_id && line.entity_id !== "all" ? { entity_id: line.entity_id } : {}) };
+        const params = { status: "posted", ...(line.entity_id && line.entity_id !== "all" ? { entity_id: line.entity_id } : {}),
+          ...(ledger ? { ledger } : {}) };
         const r = await axios.get(`${API}/vendor-bills`, { params });
         const list = (Array.isArray(r.data) ? r.data : r.data?.items || [])
+          .filter((b) => jenisKunci.split(",").includes(jenisTagihan(b)))
           .map((b) => ({ id: b.id, number: b.bill_number, supplier: b.supplier_name, outstanding: b.financials?.outstanding ?? 0,
-            exact: near(b.financials?.outstanding, line.amount), note: b.po_number ? `PO ${b.po_number}` : "" }))
+            exact: near(b.financials?.outstanding, line.amount),
+            note: jenisTagihan(b) === "biaya" ? "Tagihan biaya" : b.po_number ? `PO ${b.po_number}` : "" }))
           .filter((b) => Number(b.outstanding) > 0.01)
           .sort((a, b) => Number(b.exact) - Number(a.exact) || Math.abs(a.outstanding - line.amount) - Math.abs(b.outstanding - line.amount));
         setRows(list);
       }
     } catch (e) { setErr(apiErrorText(e)); setRows([]); onError?.(e); }
-  }, [kind, line, onError]);
+  }, [kind, line, onError, ledger, jenisKunci]);
   useEffect(() => { load(); }, [load]);
 
-  const options = [canCb && { key: "contra_bon", label: "Kontrabon" }, canVb && { key: "vendor_bill", label: "Tagihan pemasok" }]
-    .filter(Boolean);
+  const options = [canCb && { key: "contra_bon", label: "Kontrabon" },
+    canVb && { key: "vendor_bill", label: ledger === "biaya" ? "Tagihan biaya" : "Tagihan pemasok" }].filter(Boolean);
 
   if (target) {
     return (
@@ -77,7 +93,8 @@ export default function ReconPayablePicker({ line, perms, onClose, onDone, onErr
         ) : rows.length === 0 ? (
           <p className="p-4 text-center text-fs-12 text-kn-text-2" data-testid="recon-payable-empty">
             {kind === "contra_bon" ? "Tidak ada kontrabon yang siap dibayar. Setujui kontrabonnya lebih dulu di Keuangan › Hutang › Kontrabon."
-              : "Tidak ada tagihan pemasok terposting yang masih bersisa."}
+              : ledger === "biaya" ? "Belum ada tagihan biaya terposting yang masih bersisa. Buat dulu di Keuangan › Hutang › Tagihan › Buat tagihan biaya, lalu kembali ke mutasi ini."
+                : "Tidak ada tagihan pemasok terposting yang masih bersisa."}
           </p>
         ) : rows.map((r) => (
           <div key={r.id} data-testid={`recon-payable-${r.id}`} className="flex flex-wrap items-center justify-between gap-2 border-b border-kn-divider px-3 py-2 last:border-0">

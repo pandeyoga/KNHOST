@@ -190,8 +190,9 @@ for _kunci, _awal, _jenis, _contoh, _lingkup in (
 
 # G3-E1 (RB-1, keputusan pemilik O5, 29 Nov) — "Catat dari mutasi" di Rekonsiliasi Bank: jenis berakun pilihan memakai
 # daftar akun per PT (bawaan KOSONG — akun tidak ditebak, H4), lampiran wajib di atas batas orang kedua (O5-5), dan batas
-# F8 jenis Biaya (O5-2: di atas batas wajib lewat tagihan biaya; tagihan biaya belum ada → ditolak berpesan; bawaan 0 =
-# tanpa batas = perilaku hari ini). Pembaca: `services/bank_line_booking_service.py`.
+# F8 jenis Biaya (O5-2: di atas batas wajib lewat tagihan biaya — ditolak berpesan yang menunjuk Tagihan Biaya lalu Bayar
+# pemasok dari mutasi, perbaikan G4 I-3; bawaan 0 = tanpa batas = perilaku hari ini).
+# Pembaca: `services/bank_line_booking_service.py`.
 _CDM = "services/bank_line_booking_service.py"
 E("bank.catat_mutasi_akun_keluar", group="bank-kasus", section="catat-mutasi", type="list", items="text", default=[],
   scopes=G,
@@ -233,10 +234,12 @@ E("kas.batas_biaya_tanpa_tagihan", group="bank-kasus", section="catat-mutasi", t
   max=100000000000, step=100000, unit="Rp", scopes=G,
   label="Biaya di atas ini wajib lewat tagihan biaya",
   help=("Biaya yang dicatat dari mutasi bank atau dibayar dari kas kecil dengan nominal di atas nilai ini ditolak: "
-        "biaya sebesar itu dicatat sebagai tagihan biaya dengan pemasok tercatat. Berlaku juga untuk kas keluar manual "
-        "berakun beban di PT yang memakai tagihan biaya. 0 = tanpa batas: semua biaya boleh dicatat langsung."),
+        "biaya sebesar itu dicatat sebagai tagihan biaya dengan pemasok tercatat (Keuangan › Hutang › Tagihan › Buat "
+        "tagihan biaya), lalu dibayar lewat Bayar pemasok. Berlaku juga untuk kas keluar manual berakun beban di PT yang "
+        "memakai tagihan biaya. 0 = tanpa batas: semua biaya boleh dicatat langsung."),
   impact=("Menurunkan nilai ini membuat biaya besar tidak bisa dicatat langsung dari rekonsiliasi, kas kecil, maupun kas "
-          "manual; biaya itu dicatat sebagai tagihan biaya lalu dibayar dari sana."),
+          "manual: biaya itu wajib punya tagihan biaya dengan pemasok tercatat (bukti dan persetujuan tagihan biaya "
+          "berlaku). Di PT yang belum memakai tagihan biaya, nyalakan dulu Tagihan biaya (pemasok non-produk)."),
   example="Rp 5.000.000 · mutasi sewa gudang Rp 12.000.000 → ditolak, dicatat sebagai tagihan biaya",
   # G5-C (KK-1) — satu fungsi batas untuk biaya dari mutasi dan pengeluaran kas kecil (audit 14 §3.6, 09-DP-08);
   # G5-B (F8) — kas keluar manual berakun beban di PT bertagihan biaya.

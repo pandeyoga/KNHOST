@@ -154,6 +154,10 @@ def _tanggal(nilai: str, *, wajib: bool, label: str) -> str:
         raise HTTPException(status_code=400, detail=f"{label} tidak dikenali (YYYY-MM-DD).") from exc
 
 
+def _pesan_invoice_ganda(inv_no: str) -> str:
+    return f"No. invoice pemasok “{inv_no}” sudah pernah ditagihkan."
+
+
 async def _invoice_ganda(supplier_id: str, inv_no: str, kecuali: str = "") -> None:
     from services.vendor_bill_service import ACTIVE_BILL_STATUSES
     if not inv_no:
@@ -163,7 +167,14 @@ async def _invoice_ganda(supplier_id: str, inv_no: str, kecuali: str = "") -> No
     if kecuali:
         q["id"] = {"$ne": kecuali}
     if await db.vendor_bills.find_one(q, {"_id": 1}):
-        raise HTTPException(status_code=409, detail=f"No. invoice pemasok “{inv_no}” sudah pernah ditagihkan.")
+        raise HTTPException(status_code=409, detail=_pesan_invoice_ganda(inv_no))
+
+
+def _tolak_kembar(inv_no: str) -> HTTPException:
+    """Perbaikan G4 (M-2) — `DuplicateKeyError` dari indeks unik `uq_supplier_invoice` (dua pembuat bersamaan lolos
+    `_invoice_ganda` yang sama; yang kalah ditolak indeks) → 409 berkalimat, bukan 500. Pola `POST /vendor-bills`."""
+    return HTTPException(status_code=409, detail=_pesan_invoice_ganda(inv_no) if inv_no else
+                         "Tagihan ini bertabrakan dengan tagihan lain yang baru disimpan. Muat ulang lalu ulangi.")
 
 
 async def _isi(data: Dict[str, Any], entity_id: str, kecuali: str = "") -> Dict[str, Any]:
@@ -202,7 +213,11 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> D
                 "created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),
                 f"{isi['supplier_name']} · {rupiah(isi['grand_total'])}")],
             "created_at": now, "updated_at": now}
-    await db.vendor_bills.insert_one(dict(bill))
+    from pymongo.errors import DuplicateKeyError
+    try:
+        await db.vendor_bills.insert_one(dict(bill))
+    except DuplicateKeyError as exc:   # M-2 — balapan cek-lalu-sisip nomor invoice
+        raise _tolak_kembar(isi["supplier_invoice_no"]) from exc
     await audit(actor.get("name", ""), "expense_bill_created", "vendor_bill", bill["id"],
                 {"bill_number": bill["bill_number"], "grand_total": bill["grand_total"], "supplier_id": bill["supplier_id"]})
     return safe_doc(bill)
@@ -225,15 +240,20 @@ async def ubah(bill: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
     """Ubah draf (isi lengkap seperti saat dibuat). Pengubah dicatat (`editors`) — pembanding orang kedua (F6)."""
     from dependencies import audit
     from pymongo import ReturnDocument
+    from pymongo.errors import DuplicateKeyError
     _harus_draf(bill)
     isi = await _isi(data, bill["entity_id"], kecuali=bill["id"])
     sebelum = {k: bill.get(k) for k in ("grand_total", "ppn_amount", "bill_date", "supplier_id")}
-    baru = await db.vendor_bills.find_one_and_update(
-        {"id": bill["id"], "status": {"$in": list(UBAH_DIBOLEHKAN)}},
-        {"$set": {**isi, "updated_at": now_iso()}, "$addToSet": {"editors": actor.get("id", "")},
-         "$push": {"timeline": timeline_entry("edited", "Draf tagihan biaya diubah", actor.get("name", ""),
-                                              f"{rupiah(sebelum['grand_total'] or 0)} → {rupiah(isi['grand_total'])}")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    try:
+        baru = await db.vendor_bills.find_one_and_update(
+            {"id": bill["id"], "status": {"$in": list(UBAH_DIBOLEHKAN)}},
+            {"$set": {**isi, "updated_at": now_iso()}, "$addToSet": {"editors": actor.get("id", "")},
+             "$push": {"timeline": timeline_entry("edited", "Draf tagihan biaya diubah", actor.get("name", ""),
+                                                  f"{rupiah(sebelum['grand_total'] or 0)} → "
+                                                  f"{rupiah(isi['grand_total'])}")}},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    except DuplicateKeyError as exc:   # M-2 — balapan nomor invoice dengan tagihan lain
+        raise _tolak_kembar(isi["supplier_invoice_no"]) from exc
     if not baru:
         raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan orang lain. Muat ulang.")
     await audit(actor.get("name", ""), "expense_bill_updated", "vendor_bill", bill["id"],
@@ -434,19 +454,25 @@ async def tolak(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dic
 
 
 async def _periksa_pembalik(bill: Dict[str, Any]) -> None:
-    """G4-C R1 (I6-1) — PERIKSA (P2) baris jurnal pembalik SEBELUM klaim saga: Dr↔Cr jurnal asal tagihan, tanggal hari ini
-    (`reverse_vendor_bill`), lewat `preflight_entry` (pemetaan, akun aktif, periode). Gagal → 409 berkalimat, tanpa
-    tulisan. Tagihan tanpa jurnal asal (Posting Gagal) tidak punya pembalik."""
+    """G4-C R1 (I6-1) — PERIKSA (P2) baris jurnal pembalik SEBELUM klaim saga: Dr↔Cr jurnal asal tagihan, tanggal pembalik
+    (`gl_service.tanggal_pembalik_tagihan`, sama dengan `reverse_vendor_bill`), lewat periode dokumen + `preflight_entry`
+    (pemetaan, akun aktif, periode). Gagal → 409 berkalimat, tanpa tulisan. Tagihan tanpa jurnal asal (Posting Gagal)
+    tidak punya pembalik: hanya periode hari ini yang diperiksa.
+
+    Perbaikan G4 (I-2) — tanggal tagihan biaya boleh maju (jurnal asal bertanggal tagihan); pembalik tidak boleh
+    mendahului jurnal asalnya, jadi periode yang diperiksa = periode tanggal pembalik itu, bukan selalu hari ini."""
     from services import gl_service as gl
-    je = await db.journal_entries.find_one({"source_type": "vendor_bill", "source_id": bill["id"],
-                                            "status": {"$ne": "void"}}, {"_id": 0, "lines": 1, "number": 1})
+    from services.book_date import periksa_periode_dokumen_409
+    je = await gl.jurnal_tagihan_aktif(bill["id"])
+    tgl = gl.tanggal_pembalik_tagihan(je)
+    await periksa_periode_dokumen_409(bill.get("entity_id") or "", tgl, jenis="pembatalan tagihan")
     if not je:
         return
     lines = [{"account_code": ln.get("account_code"), "debit": float(ln.get("credit") or 0),
               "credit": float(ln.get("debit") or 0), "description": ln.get("description", "")}
              for ln in je.get("lines") or []]
     try:
-        await gl.preflight_entry(lines=lines, entity_id=bill.get("entity_id") or "", date=now_iso(),
+        await gl.preflight_entry(lines=lines, entity_id=bill.get("entity_id") or "", date=tgl,
                                  source_type="vendor_bill_reversal")
     except gl.ClosedPeriodError as exc:
         raise HTTPException(status_code=409, detail=f"{exc} Tidak ada yang berubah.") from exc
@@ -457,7 +483,7 @@ async def _periksa_pembalik(bill: Dict[str, Any]) -> None:
 
 async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Batal: draf / menunggu (tanpa jurnal) atau terposting yang BELUM dibayar dan tidak dipegang kontrabon (jurnal
-    pembalik `reverse_vendor_bill`, P7; periode hari ini diperiksa dulu). Alasan wajib.
+    pembalik `reverse_vendor_bill`, P7; periode tanggal pembalik diperiksa dulu). Alasan wajib.
 
     G4-C R1 (I6-1) — terposting: PERIKSA baris pembalik dulu (`_periksa_pembalik`), lalu klaim saga, lalu pembalik lewat
     pintu tahan-gagal `post_durable(field="void_gl_status", raise_on_fail=True)`. Pembalik gagal → `void_gl_status=failed`,
@@ -475,10 +501,12 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
         raise HTTPException(status_code=409, detail=f"Tagihan berstatus '{status}' tidak bisa dibatalkan.")
     if _r(bill.get("amount_paid")) > 0.01:
         raise HTTPException(status_code=400, detail="Tagihan yang sudah ada pembayaran tidak bisa dibatalkan.")
-    holder = await cbs.active_holder_of(bill["id"])
-    if holder:
-        raise HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
-                                                     "dulu dari kontrabon.")
+
+    def _dipegang(holder: Dict[str, Any]) -> HTTPException:
+        return HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
+                                                      "dulu dari kontrabon.")
+    if status != "posted" and (holder := await cbs.active_holder_of(bill["id"])):
+        raise _dipegang(holder)   # draf/menunggu: kontrabon hanya memuat tagihan terposting (pemeriksaan dini saja)
     akhir = {"status": "cancelled", "cancelled_by": actor.get("name", ""), "cancel_reason": alasan,
              "cancelled_at": now_iso(), "updated_at": now_iso()}
     tl = timeline_entry("cancelled", "Tagihan biaya dibatalkan", actor.get("name", ""), alasan)
@@ -490,12 +518,16 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
             raise HTTPException(status_code=409, detail="Tagihan baru saja berubah. Muat ulang.")
     else:
         from services import gl_service as gl
-        from services.book_date import periksa_periode_dokumen_409
-        await periksa_periode_dokumen_409(bill.get("entity_id") or "", None, jenis="pembatalan tagihan")
-        await _periksa_pembalik(bill)
+        await _periksa_pembalik(bill)   # periode tanggal pembalik + baris jurnal pembalik (I-2)
         klaim = await _saga.claim("vendor_bills", bill["id"], "vendor_bill_cancel",
                                   precondition={"status": "posted", "amount_paid": {"$not": {"$gt": 0.01}}},
                                   actor=actor.get("name", ""))
+        # Perbaikan G4 (M-5) — pemegang kontrabon diperiksa SESUDAH klaim: kontrabon yang lahir di sela pemeriksaan dan
+        # klaim terlihat di sini; kontrabon yang lahir sesudah klaim melihat kunci `vendor_bill_cancel` dan mundur
+        # (`contra_bon_service.create` / `_mundur_bila_bentrok`). Paling banyak satu yang bertahan.
+        if holder := await cbs.active_holder_of(bill["id"]):
+            await _saga.release("vendor_bills", bill["id"], ((klaim or {}).get("saga_lock") or {}).get("token", ""))
+            raise _dipegang(holder)
         try:
             await gl.post_durable(
                 "vendor_bills", bill["id"],
