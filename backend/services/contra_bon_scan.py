@@ -71,7 +71,9 @@ async def totals_mismatch() -> List[Dict[str, Any]]:
     async for cb in db[COLL].find({}, {"_id": 0}):
         bills = _round(sum(_round(b.get("applied_amount")) for b in (cb.get("bills") or [])))
         ded = _round(sum(_round(d.get("amount")) for d in (cb.get("deductions") or [])))
-        paid = _round(sum(_round(p.get("amount")) for p in (cb.get("payments") or [])))
+        # Perbaikan G4 (NB-2) — pembayaran yang dibatalkan (`void_payment`) tidak dihitung: satu definisi dengan
+        # `contra_bon_service.recompute`.
+        paid = _round(sum(_round(p.get("amount")) for p in (cb.get("payments") or []) if not p.get("voided")))
         tot = cb.get("totals") or {}
         net = _round(tot.get("net_payable"))
         if abs(net - _round(bills - ded)) > EPS:
@@ -113,8 +115,9 @@ async def settlement_mismatch() -> List[Dict[str, Any]]:
                                                   {"_id": 0, "payments": 1, "bill_number": 1})
             if not bill:
                 continue
+            # NB-2 — entri pelunasan yang dibatalkan (batal bayar kontrabon) tidak menempel di subledger faktur.
             via_cb = _round(sum(_round(p.get("amount")) for p in (bill.get("payments") or [])
-                                if p.get("contra_bon_id") == cb["id"]))
+                                if p.get("contra_bon_id") == cb["id"] and not p.get("voided")))
             if abs(via_cb - applied) > EPS:
                 bad.append({"number": cb.get("number"), "bill": b.get("bill_number"),
                             "reason": f"pelunasan tercatat di faktur {via_cb} ≠ "
