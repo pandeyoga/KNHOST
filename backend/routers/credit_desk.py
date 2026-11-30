@@ -6,6 +6,9 @@
   GET /api/customers/{id}/statement?entity_id=&from=&to=   salah satu: credit_profile.view, ar_receipt.view
                                                            + can_access_customer
   GET /api/customers/{id}/statement.pdf?…                  sama + document.print (`format=html` untuk uji)
+  GET /api/customers/{id}/statement/combined[.pdf]?…       G5-A T4 — rekening koran gabungan (piutang + titipan), izin sama
+  GET /api/customers/{id}/net-position?entity_id=          G5-A T6 — posisi bersih kepala kartu (payment_plan.view ∨
+                                                           credit_profile.view; komponen titipan: ar_receipt.view)
   GET /api/customers/{id}/reminder-text?entity_id=         order.view + can_collect_customer
   GET /api/customers/{id}/exposure?entity_id=              salah satu: customer.view, credit_profile.view
                                                            + can_view_credit (kotak Eksposur kartu pelanggan)
@@ -122,6 +125,79 @@ async def customer_statement_pdf(customer_id: str, request: Request, entity_id: 
     nama = f"rekening-koran-{(st['customer'].get('code') or customer_id)}-{st['from']}-{st['to']}.pdf".replace("/", "-")
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{nama}"'})
+
+
+@router.get("/customers/{customer_id}/statement/combined")
+async def customer_statement_combined(customer_id: str, request: Request, entity_id: Optional[str] = None,
+                                      date_from: Optional[str] = Query(None, alias="from"),
+                                      date_to: Optional[str] = Query(None, alias="to")) -> Dict[str, Any]:
+    """G5-A T4 (E5) — rekening koran GABUNGAN pelanggan satu PT: piutang + titipan & saldo kredit + posisi bersih
+    (`services/party_statement_service.gabungan_pelanggan`). Izin & pagar sama dengan rekening koran pelanggan."""
+    actor = await require_any_permission(request, IZIN_RK, detail=PESAN_RK)
+    return await _rekening_koran_gabungan(request, actor, customer_id, entity_id, date_from, date_to)
+
+
+async def _rekening_koran_gabungan(request: Request, actor: Dict[str, Any], customer_id: str,
+                                   entity_id: Optional[str], date_from: Optional[str],
+                                   date_to: Optional[str]) -> Dict[str, Any]:
+    from services import party_statement_service as pss
+    customer = await _pelanggan(customer_id)
+    if not await can_access_customer(actor, customer):
+        raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
+    eid = _satu_pt(await entity_ctx(request), entity_id)
+    try:
+        return await pss.gabungan_pelanggan(customer_id, eid, date_from, date_to)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/customers/{customer_id}/statement/combined.pdf")
+async def customer_statement_combined_pdf(customer_id: str, request: Request, entity_id: Optional[str] = None,
+                                          date_from: Optional[str] = Query(None, alias="from"),
+                                          date_to: Optional[str] = Query(None, alias="to"),
+                                          format: str = Query("pdf", pattern="^(pdf|html)$")):
+    """G5-A T4 — cetak rekening koran gabungan (+ `document.print`; nominal tersamar per pembaca)."""
+    from services import party_statement_service as pss
+    actor = await require_any_permission(request, IZIN_RK, detail=PESAN_RK)
+    await require_permission(request, "document", "print", detail=PESAN_CETAK)
+    st = await _rekening_koran_gabungan(request, actor, customer_id, entity_id, date_from, date_to)
+    html = await pss.html(st, "pelanggan", viewer=actor)
+    if format == "html":
+        return HTMLResponse(content=html)
+    from services.pdf_engine import render_pdf
+    try:
+        pdf, _engine = render_pdf(html)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"Gagal membuat PDF rekening koran: {exc}") from exc
+    nama = (f"rekening-koran-gabungan-{(st['customer'].get('code') or customer_id)}-{st['from']}-{st['to']}.pdf"
+            .replace("/", "-"))
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{nama}"'})
+
+
+@router.get("/customers/{customer_id}/net-position")
+async def customer_net_position(customer_id: str, request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
+    """G5-A T6 (E5) — posisi bersih kepala kartu pelanggan per PT (buku pembantu): piutang − (uang muka pesanan + titipan
+    + saldo kredit). Izin kepala kartu (`payment_plan.view` ∨ `credit_profile.view`) + cakupan pelanggan; komponen titipan
+    & saldo kredit hanya dengan `ar_receipt.view` (K-18). PT: `entity_id` (∈ penugasan) / PT aktif; Semua PT = baris per
+    PT tempat pelanggan punya data (tanpa dijumlah, N3)."""
+    from dependencies import has_permission
+    from entity_scope import resolve_scope_ids
+    from services import customer_balance_service as cbs
+    from services import party_statement_service as pss
+    actor = await require_any_permission(request, [("payment_plan", "view"), ("credit_profile", "view")],
+                                         detail=PESAN_EKSPOSUR)
+    customer = await _pelanggan(customer_id)
+    if not await can_access_customer(actor, customer):
+        raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
+    ctx = await entity_ctx(request)
+    req = (entity_id or "").strip()
+    if req == "all" or (not req and ctx.view_all):
+        cakupan = resolve_scope_ids(ctx, None)
+        ents = [e for e in await cbs._pasangan_pelanggan(customer_id) if e in cakupan] or cakupan[:1]   # noqa: SLF001
+    else:
+        ents = [resolve_requested_entity(ctx, req or None)]
+    return await pss.posisi_pelanggan(customer_id, ents, boleh_titipan=await has_permission(actor, "ar_receipt", "view"))
 
 
 @router.get("/customers/{customer_id}/reminder-text")

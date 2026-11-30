@@ -592,6 +592,41 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   pemegang `vendor_bill.pay` tersimpan diberi sekali lewat migrasi `g4c:izin-bayar-tagihan-biaya`). Pembaca hutang per
   jenis (`by_ledger`, rekonsiliasi usaha tanpa tagihan biaya + rekonsiliasi biaya, `?ledger=`), antrean terpisah
   `expense_bill` (Pusat Persetujuan) dan `tagihan_biaya` (Meja Keuangan), unduhan `expense_bills`, invarian INV-VB-01/02.
+- 2026-11-30 G5-A Kartu pelanggan & pemasok Bagian 2 (E5, E6; keputusan M1 titipan per PT; rencana
+  `docs/superpowers/plans/2026-11-29-g5-a-kartu-bagian-2.md`): **titipan pelanggan per PT** (`customers.titipan_per_pt`,
+  satu pintu `customer_deposit_service.ubah`; titipan lama dibaca milik PT pemilik data; skrip
+  `backend/scripts/titipan_per_pt.py` mode lapor, `--apply` H3) — semua jalur titipan (kwitansi, batal, pesanan batal/tutup
+  sisa, selisih bayar, kasus, saldo tersimpan, umur piutang, Laporan Uang Muka, form kwitansi) menyebut PT dokumennya.
+  **Terima titipan** di kartu pelanggan (`POST /ar-receipts` + `jadikan_titipan`: tanpa alokasi/titipan lama/selisih;
+  tunai D1 = titipan sampai disetor; transfer oleh bukan pemutus → **Lapor titipan** = laporan bayar tanpa pesanan
+  `POST/GET /customers/{id}/payment-reports`, diputus di antrean Lapor bayar). Kwitansi titipan tunai bertanda belum/sudah
+  disetor. **Posisi bersih** di kepala kedua kartu (`GET /customers|suppliers/{id}/net-position`, per PT, komponen titipan
+  tanpa izin kwitansi "••••"), **rekening koran gabungan** pelanggan (`…/statement/combined[.pdf]`, Tampilan Gabungan |
+  Piutang saja) dan **rekening koran pemasok** (`/suppliers/{id}/statement[.pdf]`, sama sebelum/sesudah pindah saldo uang
+  muka). Satu pemeta jurnal → pihak `services/party_resolver.py`. Satu kartu pemasok produk & non-produk (`vendor_kind`,
+  bawaan produk). Tanpa jurnal baru, tanpa akun, pengaturan, atau izin baru. Uji `test_G5A_T1…T6_*.py`, jest
+  `g5aKartuBagian2`.
+- 2026-11-30 G5-C kas kecil + bukti kas (KK-1, BK-1; N8, N13, N14, tambahan pemilik 1; keputusan O7-1…O7-6; O7-7 potong
+  gaji MENUNGGU pemilik, tidak dibangun; rencana `docs/superpowers/plans/2026-11-29-g5-c-kas-kecil-bkk.md`). Kas & Bank ›
+  Kas Kecil dua chip baru (tanpa menu baru):
+  **Pengeluaran** — belanja kecil langsung dari rekening Kas Kecil (O7-6), berkategori master LPJ (O7-1), draf → bukti →
+  Catat = kas keluar + jurnal Dr beban kategori / Cr kas kecil lewat `create_cash`; di atas batas **lokasi** rekening
+  (`kontrol.pengeluaran_kas_kecil.batas_nominal`, berlapis grup → PT → lokasi, bawaan Rp 1.000.000, O7-2) atau jumlah
+  orang "2" → menunggu orang kedua (Setujui/Tolak, pengaju tidak memutus sendiri, Aturan Persetujuan `petty_expense`,
+  antrean Pusat Persetujuan); PPN di nota ditandai, nominal penuh ke beban; F8 & anggaran akun+kategori diperiksa; Anulir
+  beralasan = jurnal balik + kas batal. **Reimbursement** — klaim karyawan tanpa uang muka (O7-5): baris berkategori,
+  uang dikeluarkan oleh saya / karyawan HR, Ajukan → Setujui berjurnal Dr beban / Cr Hutang Reimburse (2-1650, pemetaan
+  `kas_bank.hutang_reimburse`; Posting Gagal `reimbursement_claim`) → dibayar **Finance** (kas keluar Dr hutang / Cr kas)
+  atau **lewat slip gaji** dipilih per klaim (masukan gaji disahkan ke komponen pendapatan ber-akun hutang reimburse yang
+  dibuat HR; tanpa komponen → 409); Laporan Hutang Reimburse memuat klaim terbuka; Anulir beralasan. **Bukti Kas Keluar /
+  Masuk** (O7-3/O7-4): dokumen bernomor `{KODE PT}/BKK-YYMM-NNNN` / `BKM-…` (Penomoran `bkk`/`bkm`) menunjuk 1…n kas satu
+  rekening & arah, bawaan per transaksi, Finance boleh menggabung; tidak menjurnal; cetak registri PDF
+  (`cash_voucher_out|in`); tombol di baris Transaksi Kas, bagian Bukti kas (daftar + Gabung), baris tercocok
+  **Rekonsiliasi Bank**, rincian jurnal kas, rincian pengeluaran/klaim. Izin baru `petty_expense.*`,
+  `reimbursement.*`, `cash_voucher.*` (migrasi `g5c:izin-kas-kecil` dari izin kas/LPJ lama); pengaturan baru
+  `kas.pengeluaran_lampiran`, `kas.reimbursement_cara_bayar`, `kas.reimbursement_lampiran`, `kontrol.pengeluaran_kas_kecil.*`,
+  `kontrol.reimbursement.*`. Koleksi `petty_expenses`, `reimbursement_claims`, `cash_vouchers`. Uji `test_G5C_T1…T5`,
+  jest `g5cKasKecil`, `g5cBuktiKas`.
 - 2026-11-30 G5-B uang muka satu paket (rencana `docs/superpowers/plans/2026-11-29-g5-b-uang-muka.md`; keputusan E7,
   VB-4, F8, O9-3, F10): dokumen **Uang Muka Pemasok** (`supplier_prepayments`, nomor `UMP-` per PT) ke pemasok produk,
   pemasok non-produk, atau mitra makloon tanpa PO — draf → ajukan (kontrol `kontrol.uang_muka_pemasok_langsung`, bawaan

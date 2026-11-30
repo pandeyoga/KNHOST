@@ -35,7 +35,8 @@ for _r in DEFAULT_PERMISSIONS:   # PR-T2 — izin pengganti gerbang nama peran (
 # G2-fix (Z-I4) — + `g2c1:izin-lihat-kode-ambil` (peran tersimpan yang melihat kode ambil diberi `view_pickup_code`).
 # G3-E1 (RB-1) — + `g3e1:izin-catat-mutasi` (pemegang `cash.create` diberi `bank_line.post`, M44).
 # G4-C (M25 a) — + `g4c:izin-bayar-tagihan-biaya` (pemegang `vendor_bill.pay` tersimpan diberi `expense_bill.pay`).
-JUMLAH_MIGRASI = 26
+# G5-C (KK-1/BK-1) — + `g5c:izin-kas-kecil` (pemegang izin kas lama diberi `petty_expense.*`, M44).
+JUMLAH_MIGRASI = 27   # G4-C g4c:izin-bayar-tagihan-biaya + G5-C g5c:izin-kas-kecil (26 di masing-masing cabang)
 # Pencabutan izin bawaan yang SENGAJA dibuat unit sesudah PR-T9.
 DICABUT_SESUDAH = {r: {"vendor_bill": {"view"}, "landed_cost": {"view"}, "input_tax": {"view"}}
                    for r in ("warehouse", "warehouse_admin")}   # PK-17 (IA-02)
@@ -240,6 +241,13 @@ for _r, _tambah in _pc.G4C_VB2_DEFAULT_PAIRS.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("expense_bill", set()).update(
     _pc.G4C_VB2_DEFAULT_PAIRS["manager"]["expense_bill"])
+# G5-C (KK-1/BK-1) — pengeluaran kas kecil `petty_expense.*` & reimbursement `reimbursement.*`: Admin, Manajer; pembuat LPJ
+# bawaan → `reimbursement.view/create` (`G5C_DEFAULT_PAIRS`); Finance setara Manajer (K-FIN-01).
+for _r, _tambah in _pc.G5C_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+for _res in ("petty_expense", "reimbursement", "cash_voucher"):
+    TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault(_res, set()).update(DEFAULT_PERMISSIONS["finance"][_res])
 # G5-B (E7) — uang muka pemasok `supplier_prepayment.*`: Admin, Manajer (`G5B_UMP_DEFAULT_PAIRS`); Finance lewat K-FIN-01.
 for _r, _tambah in _pc.G5B_UMP_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():

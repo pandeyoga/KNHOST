@@ -1090,6 +1090,7 @@ async def sinkron_verifikasi_kwitansi(txn_ids: List[str], actor: str, now: str =
     now = now or now_iso()
     kwitansi: List[str] = []
     baru_cocok: List[str] = []
+    dilepas: List[str] = []   # G5-A R2 — kwitansi yang kembali belum terverifikasi (kunci ulang titipan)
     async for t in db.cash_transactions.find({"id": {"$in": ids}, "ref_type": "ar_receipt"},
                                              {"_id": 0, "id": 1, "ref_id": 1, "amount": 1, "status": 1,
                                               "reconciled_amount": 1, "matched_line_ids": 1}):
@@ -1103,12 +1104,15 @@ async def sinkron_verifikasi_kwitansi(txn_ids: List[str], actor: str, now: str =
             if res.modified_count:
                 baru_cocok.append(t.get("ref_id"))
         else:
-            await db.ar_receipts.update_one(
+            res = await db.ar_receipts.update_one(
                 {"id": t.get("ref_id"), "bank_verified": True},
                 {"$set": {"bank_verified": False, "bank_verified_at": "", "bank_verified_by": "",
                           "bank_line_ids": lines, "updated_at": now}})
+            if res.modified_count:
+                dilepas.append(t.get("ref_id"))
     if baru_cocok:
         await _lepas_tahan_bayar(baru_cocok, actor)
+    await _titipan_ikut_verifikasi(baru_cocok, dilepas, actor)
     try:   # CR-T2 — saldo pelanggan (giro belum cair = kwitansi giro belum terverifikasi); belum ada di HEAD
         from services import customer_balance_service as _cbs   # type: ignore[attr-defined]
     except ImportError:
@@ -1121,6 +1125,30 @@ async def sinkron_verifikasi_kwitansi(txn_ids: List[str], actor: str, now: str =
                 await refresh(rc.get("customer_id"))
             except Exception as exc:  # noqa: BLE001 — saldo turunan; dibangun ulang pembangunnya
                 logger.warning("[PM-T3] refresh saldo pelanggan %s gagal: %s", rc.get("customer_id"), exc)
+
+
+async def _titipan_ikut_verifikasi(cocok: List[str], dilepas: List[str], actor: str) -> None:
+    """G5-A R2 — peristiwa kepastian titipan pelanggan: kwitansi baru cocok mutasi (transfer terverifikasi / giro cair)
+    → ember menunggu pelanggannya dirapikan (`customer_deposit_service.rapikan`); kwitansi yang tautannya dilepas →
+    titipan yang dulu dilepas dikunci lagi (`kunci_ulang`). Efek samping: tidak pernah menggagalkan pencocokan."""
+    if not cocok and not dilepas:
+        return
+    try:
+        from services import customer_deposit_service as _cds
+        from services.customer_balance_service import GIRO
+        pasangan = set()
+        async for rc in db.ar_receipts.find({"id": {"$in": list(cocok)}}, {"_id": 0, "customer_id": 1, "entity_id": 1}):
+            pasangan.add((rc.get("customer_id") or "", rc.get("entity_id") or ""))
+        for cid, eid in sorted(pasangan):
+            if cid:
+                await _cds.rapikan(cid, eid, f"cocok mutasi bank ({actor or 'sistem'})")
+        async for rc in db.ar_receipts.find({"id": {"$in": list(dilepas)}},
+                                            {"_id": 0, "id": 1, "method": 1, "payment_method_code": 1}):
+            cara = str(rc.get("payment_method_code") or rc.get("method") or "").lower()
+            await _cds.kunci_ulang(rc["id"], _cds.SEBAB_GIRO if cara in GIRO else _cds.SEBAB_TRANSFER,
+                                   f"tautan mutasi dilepas ({actor or 'sistem'})")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[G5-A R2] titipan pelanggan ikut verifikasi bank gagal: %s", exc)
 
 
 async def _lepas_tahan_bayar(receipt_ids: List[str], actor: str) -> None:

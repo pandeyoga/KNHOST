@@ -19,7 +19,8 @@ from core_utils import new_id, now_iso, safe_doc
 
 STATUSES = ("pending", "approved", "used", "cancelled")
 STATUS_LABEL = {"pending": "Menunggu disahkan", "approved": "Disahkan", "used": "Terpakai", "cancelled": "Dibatalkan"}
-SOURCE_TYPES = ("incentive_sheet", "overtime", "cash_advance", "rapel", "manual")
+SOURCE_TYPES = ("incentive_sheet", "overtime", "cash_advance", "rapel", "manual",
+                "reimbursement")   # G5-C (KK-1, O7-5) — klaim reimbursement karyawan lewat slip gaji
 PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 PERIOD_MSG = "Periode harus berbentuk TTTT-BB, mis. 2026-10."
 

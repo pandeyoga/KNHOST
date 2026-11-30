@@ -4,7 +4,7 @@
  *
  * Sumber (tidak digabung di server — `02` D1, satu angka satu pemilik; label sumber di kepala kolom):
  *  · `GET /api/ar/advance-report` (`accounting.view` / `penalty.issue`) → "Uang muka pesanan belum dikirim" (+ pesanan
- *    penyumbangnya) dan "Deposit" (`customers.deposit_balance`: satu angka per pelanggan, tanpa PT, tanpa riwayat);
+ *    penyumbangnya) dan "Deposit" (titipan pelanggan PER PT cakupan — G5-A T1, keputusan M1; tanpa riwayat);
  *  · `GET /api/store-credit` (`ar_receipt.view`) → "Saldo kredit" per PT (buku saldo kredit, ada riwayat
  *    `GET /api/store-credit/ledger`).
  * Kolom yang sumbernya tidak boleh dibaca peran ini tidak ditampilkan (keterangan di atas tabel), bukan diisi 0.

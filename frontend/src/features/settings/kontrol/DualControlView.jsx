@@ -19,7 +19,7 @@
  * selalu dua orang (`kontrol.admin_tetap_dua_orang`).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Building2, ChevronDown, ChevronRight, Eye, Save, Users } from "lucide-react";
+import { Building2, ChevronDown, ChevronRight, Eye, MapPin, Save, Users } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { askConfirm, askReason } from "../../../services/confirmService";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -31,6 +31,7 @@ import { HelpTip } from "../../../components/ListPageParts";
 import { entityOptions, entityShortById } from "../../../utils/entityLabel";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { formatCurrency } from "../../../utils/formatters";
+import { openConfig } from "../config/configDeepLink";   // G5-C R1 — batas per lokasi di kartu pengaturannya
 
 export const SEMUA_PT = "all";
 const OPSI_ORANG = [{ value: "1", label: "Cukup satu orang" }, { value: "2", label: "Harus dua orang" }];
@@ -172,8 +173,23 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
       confirmLabel: "Buang", testId: "dual-discard-confirm" })) setDraft(KOSONG);
   };
 
-  // Kolom batas: isian hanya bila berlaku; selain itu "—" (aksi tanpa nominal, atau "Harus dua orang").
+  // G5-C R1 (T2 M3) — batas berlapis LOKASI (server `batas_per_lokasi`, mis. pengeluaran kas kecil): tab ini hanya
+  // lapisan Semua PT / satu PT, jadi barisnya menautkan kartu Pusat Pengaturan yang punya panel "Atur per lokasi".
   const kolomBatas = (r) => {
+    const isi = kolomBatasIsi(r);
+    if (!r.batas_per_lokasi || !batasBerlaku(r, nilai(r, "min_orang"))) return isi;
+    return (
+      <>
+        {isi}
+        <button type="button" className="link-button ml-2 whitespace-nowrap" data-testid={`dual-limit-loc-${r.aksi}`}
+          title="Batas bisa dibedakan per lokasi rekening — diatur di kartu pengaturannya"
+          onClick={() => openConfig({ key: r.kunci_batas })}>
+          <MapPin size={12} aria-hidden="true" /> Per lokasi</button>
+      </>
+    );
+  };
+  // Kolom batas: isian hanya bila berlaku; selain itu "—" (aksi tanpa nominal, atau "Harus dua orang").
+  const kolomBatasIsi = (r) => {
     if (!batasBerlaku(r, nilai(r, "min_orang"))) {
       return (
         <span className="text-kn-text-2" data-testid={`dual-limit-${r.aksi}`}

@@ -5,7 +5,8 @@ akun yang pernah dipakai PT itu) yang SUMBERNYA milik pelanggan itu, di PT itu �
 sama dengan buku besar (aturan tanggal & status sama dengan `report_basis.saldo_akun_sen`: jurnal tidak-void, `date` ≤
 akhir hari). Bagian `penalties` memakai akun piutang denda (`penjualan.piutang_denda`) dan tidak menambah saldo utama.
 
-Pemetaan sumber jurnal → pelanggan ada di SATU fungsi (`customer_of_journal`): pengakuan penjualan (lewat pesanan),
+Pemetaan sumber jurnal → pelanggan ada di SATU fungsi (`customer_of_journal`, sejak G5-A T3 di
+`services/party_resolver.py`): pengakuan penjualan (lewat pesanan),
 kas kwitansi (lewat kwitansi), nota kredit/debit, retur, keputusan selisih bayar, kasus keuangan, saldo kredit, titipan
 mutasi bank, denda; jurnal pembalik mengikuti jurnal asalnya (`ref.reverses_entry_id`). Jurnal akun piutang yang tidak
 terpetakan (mis. jurnal manual) tidak tampil — selisihnya sudah dilaporkan INV-BAL-02
@@ -16,171 +17,24 @@ Catatan (RISIKO unit): uang muka yang belum menjadi pengurang piutang di buku be
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import from_cents, safe_doc, to_cents
 from db import db
 from services.book_date import tanggal_buku, tanggal_panjang
 
-DOC_SURAT_JALAN, DOC_KWITANSI, DOC_NOTA_KREDIT, DOC_PENYESUAIAN = "surat_jalan", "kwitansi", "nota_kredit", "penyesuaian"
-DOC_NOTA_DENDA = "nota_denda"
-DOC_LABEL = {DOC_SURAT_JALAN: "Surat jalan", DOC_KWITANSI: "Kwitansi", DOC_NOTA_KREDIT: "Nota kredit",
-             DOC_PENYESUAIAN: "Penyesuaian", DOC_NOTA_DENDA: "Nota denda"}
+# G5-A T3 — pemeta jurnal → pelanggan pindah ke `services/party_resolver.py` (satu pemeta untuk rekening koran, posting,
+# isi jurnal lama, dan cek harian); nama lama tetap diekspor dari sini supaya pemanggil lama tidak berubah.
+from services.party_resolver import (  # noqa: E402,F401
+    DOC_KWITANSI, DOC_LABEL, DOC_NOTA_DENDA, DOC_NOTA_KREDIT, DOC_PENYESUAIAN, DOC_SURAT_JALAN, _LEWAT_DOKUMEN,
+    _LEWAT_PESANAN, _PROYEKSI, _dasar, _doc, _muat, _pelanggan_pesanan, customer_of_journal,
+    siapkan_pelanggan as _siapkan, sumber_pelanggan as _sumber,
+)
 PESAN_SEMUA_PT = "Pilih satu PT untuk rekening koran."
 PESAN_TANGGAL = "Tanggal rekening koran harus berupa tanggal yang sah (tahun-bulan-tanggal)."
 PESAN_URUTAN = "Tanggal \"Dari\" tidak boleh sesudah tanggal \"Sampai\"."
 CATATAN_TITIPAN = "Titipan dan uang muka ada di kotak Eksposur."
 JUDUL_PDF = "Rekening Koran Pelanggan"
-
-#: Pesanan → pelanggan: jenis jurnal yang `source_id`-nya (sebelum ":") = id pesanan.
-_LEWAT_PESANAN = {"sales_order": DOC_SURAT_JALAN, "advance_reclass": DOC_PENYESUAIAN,
-                  "advance_reclass_reversal": DOC_PENYESUAIAN}
-#: Dokumen ber-`customer_id` (atau ber-`order_id`): jenis jurnal → (koleksi, jenis baris, jenis Jejak Dokumen, isian nomor).
-_LEWAT_DOKUMEN: Dict[str, Tuple[str, str, str, str]] = {
-    "ar_receipt_deposit": ("ar_receipts", DOC_KWITANSI, "ar_receipt", "number"),
-    "ar_receipt_deposit_void": ("ar_receipts", DOC_KWITANSI, "ar_receipt", "number"),
-    "amendment_credit_note": ("credit_notes", DOC_NOTA_KREDIT, "credit_note", "number"),
-    "amendment_debit_note": ("credit_notes", DOC_PENYESUAIAN, "credit_note", "number"),
-    "sales_return": ("sales_returns", DOC_NOTA_KREDIT, "sales_return", "number"),
-    "payment_variance_writeoff": ("payment_variance_decisions", DOC_PENYESUAIAN, "payment_variance", "number"),
-    "payment_variance_alloc": ("payment_variance_decisions", DOC_PENYESUAIAN, "payment_variance", "number"),
-    "payment_variance_reversal": ("payment_variance_decisions", DOC_PENYESUAIAN, "payment_variance", "number"),
-    "finance_case": ("finance_cases", DOC_PENYESUAIAN, "finance_case", "number"),
-    "store_credit_redeem": ("store_credit_redemptions", DOC_PENYESUAIAN, "", "number"),
-    "penalty": ("penalties", DOC_NOTA_DENDA, "penalty", "number"),
-    "penalty_reversal": ("penalties", DOC_NOTA_DENDA, "penalty", "number"),
-    "penalty_payment": ("penalties", DOC_KWITANSI, "penalty", "number"),
-}
-_PROYEKSI = {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "order_id": 1, "ref_type": 1, "ref_id": 1,
-             "shipment_no": 1, "customer_name": 1, "holding_allocated": 1, "entity_id": 1}
-
-
-async def _doc(coll: str, doc_id: Any, cache: Dict[Tuple[str, str], Any]) -> Optional[Dict[str, Any]]:
-    key = (coll, str(doc_id or ""))
-    if not key[1]:
-        return None
-    if key not in cache:
-        cache[key] = await db[coll].find_one({"id": key[1]}, _PROYEKSI if coll != "journal_entries" else {"_id": 0})
-    return cache[key]
-
-
-async def _muat(coll: str, ids: Iterable[str], cache: Dict[Tuple[str, str], Any]) -> None:
-    """Isi `cache` sekaligus untuk banyak id (satu kueri per 500)."""
-    perlu = sorted({str(i) for i in ids if i and (coll, str(i)) not in cache})
-    for i in range(0, len(perlu), 500):
-        part = perlu[i:i + 500]
-        for x in part:
-            cache[(coll, x)] = None
-        async for d in db[coll].find({"id": {"$in": part}}, _PROYEKSI):
-            cache[(coll, d["id"])] = d
-
-
-def _dasar(sid: Any) -> str:
-    return str(sid or "").split(":")[0]
-
-
-async def _pelanggan_pesanan(order_id: Any, cache) -> Tuple[str, Optional[Dict[str, Any]]]:
-    o = await _doc("sales_orders", order_id, cache)
-    return ((o or {}).get("customer_id") or ""), o
-
-
-async def _sumber(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any], depth: int = 0) -> Dict[str, Any]:
-    """{customer_id, doc_type, doc_number, doc_id, trace_type} dokumen sumber satu jurnal (lihat kepala modul)."""
-    ref = je.get("ref") or {}
-    st = str(je.get("source_type") or "")
-    sid = str(je.get("source_id") or "")
-    out = {"customer_id": "", "doc_type": DOC_PENYESUAIAN, "doc_number": je.get("source_label") or je.get("number") or "",
-           "doc_id": je.get("id") or "", "trace_type": "journal_entry"}
-    asal = ref.get("reverses_entry_id")
-    if asal and depth < 3:
-        orig = await _doc("journal_entries", asal, cache)
-        if orig:
-            return {**await _sumber(orig, cache, depth + 1), "reversal": True}
-    if st == "shipment_revenue":
-        shp = await _doc("shipments", sid, cache)
-        cid, _o = await _pelanggan_pesanan(ref.get("order_id") or (shp or {}).get("order_id"), cache)
-        return {**out, "customer_id": cid, "doc_type": DOC_SURAT_JALAN,
-                "doc_number": je.get("source_label") or (shp or {}).get("shipment_no") or "", "doc_id": sid,
-                "trace_type": "shipment"}
-    if st in _LEWAT_PESANAN:
-        cid, o = await _pelanggan_pesanan(ref.get("order_id") or _dasar(sid), cache)
-        return {**out, "customer_id": cid, "doc_type": _LEWAT_PESANAN[st],
-                "doc_number": (o or {}).get("number") or out["doc_number"], "doc_id": (o or {}).get("id") or "",
-                "trace_type": "sales_order"}
-    if st == "cash_transaction":
-        txn = await _doc("cash_transactions", sid, cache) or {}
-        rt, rid = txn.get("ref_type") or "", txn.get("ref_id") or ""
-        if rt == "ar_receipt":
-            rc = await _doc("ar_receipts", rid, cache) or {}
-            return {**out, "customer_id": rc.get("customer_id") or "", "doc_type": DOC_KWITANSI,
-                    "doc_number": rc.get("number") or out["doc_number"], "doc_id": rid, "trace_type": "ar_receipt"}
-        if rt == "penalty":
-            p = await _doc("penalties", rid, cache) or {}
-            return {**out, "customer_id": p.get("customer_id") or "", "doc_type": DOC_KWITANSI,
-                    "doc_number": p.get("number") or out["doc_number"], "doc_id": rid, "trace_type": "penalty"}
-        if rt in ("sales_order", "order"):
-            cid, o = await _pelanggan_pesanan(rid, cache)
-            return {**out, "customer_id": cid, "doc_type": DOC_KWITANSI}
-        return {**out, "customer_id": txn.get("customer_id") or ""}
-    if st in ("cash_holding", "cash_holding_reversal"):
-        rc = await _doc("ar_receipts", ref.get("receipt_id"), cache) or {}
-        return {**out, "customer_id": rc.get("customer_id") or "", "doc_type": DOC_KWITANSI,
-                "doc_number": rc.get("number") or out["doc_number"], "doc_id": rc.get("id") or "",
-                "trace_type": "ar_receipt" if rc else "journal_entry"}
-    if st == "bank_holding_alloc":
-        line_id, _, item_id = sid.partition(":")
-        ln = await _doc("bank_statement_lines", line_id, cache) or {}
-        item = next((a for a in ln.get("holding_allocated") or [] if a.get("id") == item_id), {})
-        cid, _o = await _pelanggan_pesanan(item.get("order_id"), cache)
-        return {**out, "customer_id": cid, "doc_type": DOC_KWITANSI}
-    if st in _LEWAT_DOKUMEN:
-        coll, jenis, trace, fld = _LEWAT_DOKUMEN[st]
-        d = await _doc(coll, _dasar(sid), cache) or {}
-        cid = d.get("customer_id") or ""
-        if not cid:
-            cid, _o = await _pelanggan_pesanan(d.get("order_id") or ref.get("order_id"), cache)
-        return {**out, "customer_id": cid, "doc_type": jenis, "doc_number": d.get(fld) or out["doc_number"],
-                "doc_id": (d.get("id") or _dasar(sid)) if trace else out["doc_id"],
-                "trace_type": trace or "journal_entry"}
-    # cadangan: rujukan umum di jurnal (bukan jurnal manual tanpa rujukan)
-    if ref.get("customer_id"):
-        return {**out, "customer_id": str(ref["customer_id"])}
-    if ref.get("order_id"):
-        cid, _o = await _pelanggan_pesanan(ref["order_id"], cache)
-        return {**out, "customer_id": cid}
-    if ref.get("receipt_id"):
-        rc = await _doc("ar_receipts", ref["receipt_id"], cache) or {}
-        return {**out, "customer_id": rc.get("customer_id") or "", "doc_type": DOC_KWITANSI}
-    return out
-
-
-async def customer_of_journal(je: Dict[str, Any], cache: Optional[Dict[Tuple[str, str], Any]] = None) -> str:
-    """SATU-SATUNYA pemetaan jurnal → pelanggan (id, atau "" bila tidak terpetakan). `cache` = per panggilan daftar."""
-    return (await _sumber(je, cache if cache is not None else {}))["customer_id"]
-
-
-async def _siapkan(journals: List[Dict[str, Any]], cache: Dict[Tuple[str, str], Any]) -> None:
-    """Muat sekaligus dokumen sumber yang paling sering (surat jalan, kas, kwitansi, pesanan, nota)."""
-    by: Dict[str, set] = {}
-    for je in journals:
-        st, sid = je.get("source_type"), str(je.get("source_id") or "")
-        if st == "shipment_revenue":
-            by.setdefault("shipments", set()).add(sid)
-        elif st == "cash_transaction":
-            by.setdefault("cash_transactions", set()).add(sid)
-        elif st in _LEWAT_DOKUMEN:
-            by.setdefault(_LEWAT_DOKUMEN[st][0], set()).add(_dasar(sid))
-        oid = (je.get("ref") or {}).get("order_id")
-        if oid:
-            by.setdefault("sales_orders", set()).add(oid)
-    for coll in ("shipments", "cash_transactions", "credit_notes", "sales_returns", "penalties"):
-        await _muat(coll, by.get(coll, ()), cache)
-    rc = {d.get("ref_id") for (c, _), d in cache.items() if c == "cash_transactions" and d
-          and d.get("ref_type") == "ar_receipt"}
-    await _muat("ar_receipts", (by.get("ar_receipts") or set()) | rc, cache)
-    so = set(by.get("sales_orders") or ()) | {d.get("order_id") for (c, _), d in cache.items()
-                                               if c in ("shipments", "credit_notes", "sales_returns") and d}
-    await _muat("sales_orders", so, cache)
 
 
 def _sah(tgl: str) -> bool:

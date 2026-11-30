@@ -288,6 +288,11 @@
      "advanced": false
     },
     {
+     "id": "dua-orang-kas-kecil",
+     "label": "Dua orang: kas kecil & reimbursement",
+     "advanced": false
+    },
+    {
      "id": "dua-orang-admin",
      "label": "Dua orang: memutuskan dokumen sendiri",
      "advanced": false
@@ -347,6 +352,11 @@
     {
      "id": "uang-muka-karyawan",
      "label": "Uang muka karyawan (PD) & LPJ",
+     "advanced": false
+    },
+    {
+     "id": "kas-kecil",
+     "label": "Pengeluaran kas kecil & reimbursement",
      "advanced": false
     },
     {
@@ -1541,6 +1551,22 @@
    "bank-kasus",
    "uang-muka-karyawan"
   ],
+  "kas.pengeluaran_lampiran": [
+   "bank-kasus",
+   "kas-kecil"
+  ],
+  "kas.kas_kecil_saldo_minus": [
+   "bank-kasus",
+   "kas-kecil"
+  ],
+  "kas.reimbursement_cara_bayar": [
+   "bank-kasus",
+   "kas-kecil"
+  ],
+  "kas.reimbursement_lampiran": [
+   "bank-kasus",
+   "kas-kecil"
+  ],
   "kas.lpj_tenggat_hari": [
    "bank-kasus",
    "uang-muka-karyawan"
@@ -2544,6 +2570,22 @@
   "kontrol.tagihan_biaya.batas_nominal": [
    "persetujuan",
    "dua-orang-hutang"
+  ],
+  "kontrol.pengeluaran_kas_kecil.min_orang": [
+   "persetujuan",
+   "dua-orang-kas-kecil"
+  ],
+  "kontrol.pengeluaran_kas_kecil.batas_nominal": [
+   "persetujuan",
+   "dua-orang-kas-kecil"
+  ],
+  "kontrol.reimbursement.min_orang": [
+   "persetujuan",
+   "dua-orang-kas-kecil"
+  ],
+  "kontrol.reimbursement.batas_nominal": [
+   "persetujuan",
+   "dua-orang-kas-kecil"
   ],
   "kontrol.uang_muka_pemasok_langsung.min_orang": [
    "persetujuan",

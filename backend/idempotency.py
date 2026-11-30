@@ -80,7 +80,10 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        "/api/cash-out-requests",
                        # G1-B (TAX-S) — setor pajak: buat draf / posting / batal dikirim ulang = satu dokumen, satu kas,
                        # satu jurnal (layanan juga mengklaim per status; id draf turunan kunci).
-                       "/api/tax/remittances")
+                       "/api/tax/remittances",
+                       # G5-C (BK-1) — bukti kas BKK/BKM: buat (per transaksi / gabung / dari mutasi) & batal dikirim
+                       # ulang = satu bukti (id tetap dari kas / kunci; kas diklaim bersyarat).
+                       "/api/bukti-kas")
 #: CR-T1 — jalur ber-id di tengah yang tidak bisa dinyatakan sebagai awalan (`/api/customers/{id}/credit-profile-requests`:
 #: mengajukan perubahan kredit). Dicocokkan penuh terhadap jalur permintaan.
 IDEMPOTENT_PATTERNS = (re.compile(r"^/api/customers/[^/]+/credit-profile-requests/?$"),
@@ -89,7 +92,9 @@ IDEMPOTENT_PATTERNS = (re.compile(r"^/api/customers/[^/]+/credit-profile-request
                        # PY-T2 — usulan riwayat kompensasi / penugasan PT karyawan: kirim ulang = satu baris usulan
                        re.compile(r"^/api/hr/employees/[^/]+/(compensation|assignments)/?$"),
                        # CR-T3 — pengajuan izin kredit: klik ganda = satu izin
-                       re.compile(r"^/api/customers/[^/]+/credit-override/?$"))
+                       re.compile(r"^/api/customers/[^/]+/credit-override/?$"),
+                       # G5-A T2 — "Lapor titipan" (laporan bayar tanpa pesanan): klik ganda = satu laporan
+                       re.compile(r"^/api/customers/[^/]+/payment-reports/?$"))
 
 
 def is_idempotent_path(path: str) -> bool:

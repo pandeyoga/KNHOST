@@ -55,7 +55,9 @@ JENIS_KP35 = {"vbm", "emp", "sord"}
 # G1-B (TAX-S) — deret baru `STP-` (setor pajak, per PT): alasan sama.
 # G5-B (E7 + VB-4) — deret baru `UMP-` (uang muka pemasok, per PT): alasan sama.
 AWALAN_SESUDAH_KPT5 = {"PKR-", "STR-", "TTP-", "STT-", "LIN-", "ICC-", "SJM-", "LB-", "PDN-", "PKK-", "OPK-", "STP-",
-                       "UMP-"}
+                       "EXP-", "RMB-",   # G5-C — pengeluaran kas kecil (`EXP-`), klaim reimbursement (`RMB-`), per PT
+                       "BKK-", "BKM-",   # G5-C — bukti kas keluar/masuk (per PT, sisipan YYMM dari titik panggil)
+                       "UMP-"}   # G5-B — uang muka pemasok
 
 
 # ── Fungsi LAMA (salinan utuh `backend/core_utils.py` di 1392969; oracle setara) ──────────────────────────────────

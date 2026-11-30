@@ -459,6 +459,53 @@ async def _actual_by_account(scope: Optional[Dict[str, Any]], year: int,
     return out
 
 
+#: G5-C (KK-1) — dokumen kas kecil berkategori di luar LPJ yang ikut realisasi anggaran KATEGORI (dulu hanya LPJ, padahal
+#: pengeluaran kas kecil & klaim reimbursement memakai master kategori yang sama, O7-1). Realisasi AKUN tetap dari jurnal.
+PETTY_EXPENSE_SOURCE, REIMBURSEMENT_SOURCE = "petty_expense", "reimbursement_claim"
+
+
+async def _actual_kas_kecil(out: Dict[str, Dict[int, float]], scope: Optional[Dict[str, Any]], year: int,
+                            docs: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> None:
+    """G5-C — pengeluaran kas kecil `dicatat` (bulan tanggal pengeluarannya; dianulir tidak dihitung) ditambahkan ke
+    realisasi kategori `out` (diubah di tempat). G5-C R1 (T1 M4) — hanya yang jurnal kasnya sudah terbit (`posted`),
+    sama dengan realisasi akun (jurnal): kas `failed` di Posting Gagal belum dihitung sampai diulang."""
+    q: Dict[str, Any] = {"status": "dicatat", "tanggal": {"$gte": f"{year}-01-01", "$lte": f"{year}-12-31"},
+                         **(scope or {})}
+    rows = await db.petty_expenses.find(q, {"_id": 0, "number": 1, "category": 1, "amount": 1, "tanggal": 1,
+                                            "cash_number": 1, "cash_id": 1}).to_list(None)
+    kas_ids = [d.get("cash_id") for d in rows if d.get("cash_id")]
+    terjurnal = {k["id"] for k in await db.cash_transactions.find(
+        {"id": {"$in": kas_ids}, "gl_status": "posted"}, {"_id": 0, "id": 1}).to_list(None)} if kas_ids else set()
+    for d in rows:
+        if d.get("cash_id") not in terjurnal:
+            continue
+        cat, amt = d.get("category") or "", _r(d.get("amount"))
+        yy, mm = _periode(d.get("tanggal"))
+        if not cat or abs(amt) <= EPS or yy != year:
+            continue
+        slot = out.setdefault(cat, {})
+        slot[mm] = round(slot.get(mm, 0.0) + amt, 2)
+        if docs is not None:
+            _bump_doc(docs, cat, {"ref": d.get("number", ""), "source_type": PETTY_EXPENSE_SOURCE,
+                                  "label": d.get("cash_number", ""), "month": mm, "amount": amt})
+    # klaim reimbursement yang jurnal pengakuannya terbit (bulan tanggal jurnalnya; dianulir = status lain)
+    qk: Dict[str, Any] = {"status": "disetujui", "gl_status": "posted",
+                          "tanggal_jurnal": {"$gte": f"{year}-01-01", "$lte": f"{year}-12-31"}, **(scope or {})}
+    async for d in db.reimbursement_claims.find(qk, {"_id": 0, "number": 1, "category_totals": 1,
+                                                     "tanggal_jurnal": 1}):
+        yy, mm = _periode(d.get("tanggal_jurnal"))
+        if yy != year:
+            continue
+        for cat, amt in (d.get("category_totals") or {}).items():
+            if abs(_r(amt)) <= EPS:
+                continue
+            slot = out.setdefault(cat, {})
+            slot[mm] = round(slot.get(mm, 0.0) + _r(amt), 2)
+            if docs is not None:
+                _bump_doc(docs, cat, {"ref": d.get("number", ""), "source_type": REIMBURSEMENT_SOURCE,
+                                      "label": d.get("number", ""), "month": mm, "amount": _r(amt)})
+
+
 async def _actual_by_category(scope: Optional[Dict[str, Any]], year: int,
                               docs: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Dict[int, float]]:
     """Realisasi per (kategori beban, month) = LPJ yang dijurnal pada tahun buku tsb, pada bulan JURNALNYA (PK-39,
@@ -474,6 +521,7 @@ async def _actual_by_category(scope: Optional[Dict[str, Any]], year: int,
             continue
         months[je["source_id"]] = (mm, je.get("number", ""))
     out: Dict[str, Dict[int, float]] = {}
+    await _actual_kas_kecil(out, scope, year, docs)   # G5-C — pengeluaran kas kecil & klaim reimbursement
     if not months:
         return out
     async for stl in db.cash_advance_settlements.find(

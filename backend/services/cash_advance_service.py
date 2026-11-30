@@ -1613,8 +1613,13 @@ def _reimburse_bucket(days: int) -> str:
     return ">30"
 
 
-async def reimburse_payables(ctx: EntityContext, entity_id: Optional[str] = None) -> Dict[str, Any]:
-    """Laporan Hutang Reimburse (2-1650) terbuka per karyawan + umur sejak LPJ disetujui."""
+async def reimburse_payables(ctx: EntityContext, entity_id: Optional[str] = None,
+                             sertakan_klaim: bool = False) -> Dict[str, Any]:
+    """Laporan Hutang Reimburse (2-1650) terbuka per karyawan + umur sejak LPJ disetujui.
+
+    G5-C (KK-1) — `sertakan_klaim` (pemanggil berizin memutus/bayar reimbursement): klaim reimbursement karyawan jalur
+    Finance yang hutangnya terbuka ikut dihitung (sumber `klaim`, umur sejak disetujui), supaya laporan = saldo hutang
+    reimburse yang sama akunnya. Baris LPJ ber-`sumber` `lpj`."""
     from datetime import datetime, timezone
     q = resolve_list_scope(STL_COLL, {"status": "posted_to_gl", "hutang_reimburse.status": "open"}, ctx, entity_id)
     now = datetime.now(timezone.utc)
@@ -1642,7 +1647,32 @@ async def reimburse_payables(ctx: EntityContext, entity_id: Optional[str] = None
         rows.append({"id": d["id"], "number": d.get("number"), "employee": emp,
                      "cash_advance_number": d.get("cash_advance_number", ""), "entity_id": d.get("entity_id"),
                      "divisi": d.get("divisi", ""), "approved_at": d.get("approved_at", ""),
-                     "amount": amt, "days": days, "bucket": bucket})
+                     "amount": amt, "days": days, "bucket": bucket, "sumber": "lpj"})
+    if sertakan_klaim:   # G5-C — klaim reimbursement karyawan jalur Finance, hutang terbuka
+        from services import reimbursement_service as rms
+        qk = resolve_list_scope(rms.COLL, {}, ctx, entity_id)
+        for d in await rms.hutang_terbuka(qk):
+            amt = _r((d.get("hutang") or {}).get("amount") or 0)
+            if amt <= 0:
+                continue
+            ref = d.get("disetujui_pada") or d.get("updated_at") or d.get("created_at") or ""
+            try:
+                dt = datetime.fromisoformat(str(ref).replace("Z", "+00:00"))
+                days = max((now - (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc))).days, 0)
+            except ValueError:
+                days = 0
+            bucket = _reimburse_bucket(days)
+            emp = ((d.get("karyawan") or {}).get("nama") or "—").strip() or "—"
+            e = by_emp.setdefault(emp, {"employee": emp, "outstanding": 0.0, "count": 0, "oldest_days": 0,
+                                         "aging": dict(blank)})
+            e["outstanding"] = _r(e["outstanding"] + amt)
+            e["count"] += 1
+            e["oldest_days"] = max(e["oldest_days"], days)
+            e["aging"][bucket] = _r(e["aging"][bucket] + amt)
+            rows.append({"id": d["id"], "number": d.get("number"), "employee": emp, "cash_advance_number": "",
+                         "entity_id": d.get("entity_id"), "divisi": "", "approved_at": d.get("disetujui_pada", ""),
+                         "amount": amt, "days": days, "bucket": bucket,
+                         "sumber": "klaim_gaji" if d.get("cara_bayar") == "slip_gaji" else "klaim"})
     aging = dict(blank)
     for r in rows:
         aging[r["bucket"]] = _r(aging[r["bucket"]] + r["amount"])

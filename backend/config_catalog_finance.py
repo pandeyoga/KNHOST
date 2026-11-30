@@ -119,6 +119,60 @@ E("kas.pd_terbuka_maks", group="bank-kasus", section="uang-muka-karyawan", type=
   consumers=("services/cash_advance_service.py:batas_pd_terbuka",),
   risk="medium", permission=("accounting", "manage"),
   related=("kas.lpj_tenggat_hari", "finance.lpj_wajib_lampiran"))
+# ── G5-C (KK-1, keputusan pemilik O7-1/O7-2) — pengeluaran kas kecil berkategori ────────────────────────────────────
+# Bukti belanja wajib = pengaturan (audit 14 §3.7). Belum ada keputusan pemilik → bawaan paling longgar (`00` §4.1):
+# tidak wajib. "Bila perlu persetujuan" = wajib bila pengeluaran melewati batas orang kedua (pola O5-5 catat mutasi).
+E("kas.pengeluaran_lampiran", group="bank-kasus", section="kas-kecil", type="enum", default="tidak",
+  options=({"value": "tidak", "label": "Tidak wajib"},
+           {"value": "di_atas_batas", "label": "Wajib bila perlu persetujuan"},
+           {"value": "selalu", "label": "Selalu wajib"}),
+  scopes=G, bertanggal=False, permission=("settings", "manage"),
+  label="Bukti wajib untuk pengeluaran kas kecil",
+  help=("Kapan foto nota atau bukti belanja wajib dilampirkan sebelum pengeluaran kas kecil dicatat atau diajukan. "
+        "Wajib bila perlu persetujuan = hanya untuk pengeluaran di atas batas orang kedua."),
+  impact="Pengeluaran tanpa bukti yang diwajibkan ditolak saat dicatat atau diajukan.",
+  example="Selalu wajib · belanja ATK Rp 85.000 tanpa foto nota → tidak bisa dicatat",
+  consumers=("services/petty_expense_service.py:aturan_lampiran",), risk="medium")
+# G5-C R2 (N5) — "kas kecil tidak boleh minus" = nilai aturan bisnis → pengaturan per PT (`02` §3). Ruling lead: bawaan
+# `tolak` (pintu pengeluaran kas kecil baru di G5-C — belum ada perilaku hari ini — dan uang fisik tidak bisa minus);
+# pemilik cukup mengganti satu pengaturan ini. Pembatasan usulan isi ulang dana tetap ikut kunci yang sama.
+E("kas.kas_kecil_saldo_minus", group="bank-kasus", section="kas-kecil", type="enum", default="tolak",
+  options=({"value": "tolak", "label": "Tolak pengeluaran"},
+           {"value": "peringatkan", "label": "Boleh, dengan peringatan"}),
+  scopes=G, bertanggal=False, permission=("settings", "manage"),
+  label="Pengeluaran melebihi saldo kas kecil",
+  help=("Pengeluaran kas kecil yang lebih besar dari saldo buku rekening kas kecil ditolak, atau tetap dicatat dengan "
+        "peringatan bila saldo buku belum dipelihara. Bila ditolak, usulan isi ulang dana tetap juga tidak melebihi "
+        "dana tetapnya."),
+  impact=("Tolak: saldo buku kas kecil tidak pernah minus lewat pengeluaran kas kecil. Boleh: pengeluaran tetap "
+          "dicatat dan bertanda peringatan; usulan isi ulang menutup seluruh kekurangan."),
+  example="Tolak · saldo Kas Kecil Soreang Rp 50.000, belanja Rp 80.000 → ditolak, isi ulang dulu",
+  consumers=("services/petty_expense_service.py:aturan_saldo_minus",
+             "services/petty_float_service.py:_posisi"), risk="high")
+
+# ── G5-C (KK-1, keputusan pemilik O7-5) — klaim reimbursement karyawan tanpa uang muka ─────────────────────────────────
+# O7-5: "Keduanya, dipilih per klaim" → bawaan `keduanya`; PT bisa membatasi ke satu cara. Bukti wajib: belum ada
+# keputusan → bawaan paling longgar (tidak wajib, `00` §4.1).
+E("kas.reimbursement_cara_bayar", group="bank-kasus", section="kas-kecil", type="enum", default="keduanya",
+  options=({"value": "keduanya", "label": "Dipilih per klaim"},
+           {"value": "finance", "label": "Selalu dibayar Finance"},
+           {"value": "slip_gaji", "label": "Selalu lewat slip gaji"}),
+  scopes=G, bertanggal=False, permission=("settings", "manage"),
+  label="Cara bayar reimbursement karyawan",
+  help=("Klaim reimbursement karyawan dibayar Finance dari kas atau bank, ditambahkan ke slip gaji, atau dipilih "
+        "pengaju per klaim."),
+  impact="Pilihan cara bayar di form klaim mengikuti pengaturan ini; klaim lama tidak berubah.",
+  example="Dipilih per klaim · bensin Rp 150.000 lewat slip gaji, parkir tamu Rp 50.000 dibayar Finance hari ini",
+  consumers=("services/reimbursement_service.py:cara_bayar_boleh",), risk="medium")
+E("kas.reimbursement_lampiran", group="bank-kasus", section="kas-kecil", type="enum", default="tidak",
+  options=({"value": "tidak", "label": "Tidak wajib"}, {"value": "selalu", "label": "Selalu wajib"}),
+  scopes=G, bertanggal=False, permission=("settings", "manage"),
+  label="Bukti wajib untuk klaim reimbursement",
+  help="Bila selalu wajib, klaim reimbursement karyawan tidak bisa diajukan tanpa foto nota atau bukti pengeluaran.",
+  impact="Klaim tanpa bukti yang diwajibkan ditolak saat diajukan.",
+  example="Selalu wajib · klaim bensin Rp 150.000 tanpa foto struk → tidak bisa diajukan",
+  consumers=("services/reimbursement_service.py:aturan_lampiran",), risk="medium")
+
 E("kas.lpj_tenggat_hari", group="bank-kasus", section="uang-muka-karyawan", type="duration", default=7, min=1,
   max=90, step=1, unit="hari", scopes=G,
   label="Tenggat LPJ uang muka (hari sesudah cair)",

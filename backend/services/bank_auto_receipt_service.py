@@ -716,11 +716,11 @@ async def _tuntaskan_laporan(receipt: Dict[str, Any], order: Optional[Dict[str, 
     laporan `diterima` (tanpa kwitansi kedua). Klaim laporan yang belum basi → `terima` menolak tanpa tulisan (proses
     pemiliknya yang menuntaskan). Efek samping: galat dicatat, tautan tetap dipulihkan."""
     rid = receipt.get("payment_report_id") or ""
-    if not rid or not order:
+    if not rid:
         return
     from services import payment_report_service as prs
     rep = await db.payment_reports.find_one({"id": rid}, {"_id": 0})
-    if not rep or rep.get("status") != prs.MEMPROSES:
+    if not rep or rep.get("status") != prs.MEMPROSES or (not order and not prs.laporan_titipan(rep)):
         return
     try:
         await prs.terima(rep, order, dict(AKTOR_MUTASI), bank_line=line)
@@ -929,6 +929,9 @@ PESAN_LAPORAN_REKENING = ("Laporan bayar {nomor} ke rekening {laporan} ≠ reken
 PESAN_LAPORAN_PT = "Laporan bayar {nomor} bukan milik PT mutasi ini."
 PESAN_LAPORAN_PESANAN = "Kwitansi dari laporan bayar {nomor} hanya untuk pesanan {pesanan} — alokasi mengikuti laporan."
 PESAN_LAPORAN_PELANGGAN = "Pelanggan berbeda dari laporan bayar {nomor}."
+#: G5-A R1 (T2 I-2) — laporan titipan diterima bersama mutasi: seluruh uangnya menjadi titipan pelanggan.
+PESAN_LAPORAN_TITIPAN_ALOKASI = ("Kwitansi dari laporan titipan {nomor} seluruhnya menjadi titipan pelanggan — tanpa "
+                                 "alokasi pesanan.")
 PESAN_TAUTAN_GAGAL = ("Mutasi gagal ditautkan ke kwitansi {nomor}: {galat}. Kwitansi itu dibatalkan lagi (tidak ada "
                       "kwitansi tanpa mutasi) — muat ulang lalu coba lagi.")
 #: Gelombang akhir (Minor 1 tinjauan) — jalur "Terima laporan ini dengan mutasi ini": laporan ikut kembali `menunggu`.
@@ -995,11 +998,12 @@ async def _tolak_bila_berkwitansi(line_id: str) -> None:
 
 
 async def _laporan_untuk_mutasi(report_id: str, line: Dict[str, Any], payload: Dict[str, Any],
-                                actor: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+                                actor: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
     """Laporan bayar yang diterima BERSAMA mutasi ini (§5.5): menunggu, PT sama, nominal sama (selisih di bawah
     `bank.kwitansi_otomatis_selisih_rp`, bawaan Rp 1), rekening
     sama; isian form tidak boleh menunjuk pelanggan/pesanan lain (kwitansi mengikuti laporan). Tanpa tulisan.
-    → (laporan, pesanannya)."""
+    G5-A R1 (T2 I-2) — laporan TITIPAN (tanpa pesanan) ikut: pelanggannya dalam cakupan pemanggil, isian tanpa alokasi
+    (seluruh uang menjadi titipan PT laporan). → (laporan, pesanannya — None untuk laporan titipan)."""
     cocok = await selisih_cocok(line.get("entity_id"))   # G2-D
     from services import payment_report_service as prs
     from services import sales_ownership
@@ -1007,12 +1011,24 @@ async def _laporan_untuk_mutasi(report_id: str, line: Dict[str, Any], payload: D
     if not rep:
         raise HTTPException(status_code=404, detail="Laporan bayar tidak ditemukan")
     nomor = rep.get("number") or rep["id"]
-    order = await db.sales_orders.find_one({"id": rep.get("order_id") or ""}, {"_id": 0})
-    if not order:
-        raise HTTPException(status_code=404, detail="Order tidak ditemukan")
-    if (rep.get("entity_id") or order.get("entity_id") or "") != (line.get("entity_id") or ""):
-        raise _galat_409(PESAN_LAPORAN_PT.format(nomor=nomor))
-    sales_ownership.assert_may_open(order, actor)
+    titipan = prs.laporan_titipan(rep)
+    order: Optional[Dict[str, Any]] = None
+    if titipan:
+        if (rep.get("entity_id") or "") != (line.get("entity_id") or ""):
+            raise _galat_409(PESAN_LAPORAN_PT.format(nomor=nomor))
+        from services.customer_service import can_access_customer
+        pelanggan_doc = await db.customers.find_one({"id": rep.get("customer_id") or ""}, {"_id": 0})
+        if not pelanggan_doc:
+            raise HTTPException(status_code=404, detail="Pelanggan tidak ditemukan.")
+        if not await can_access_customer(actor, pelanggan_doc):
+            raise HTTPException(status_code=403, detail="Pelanggan laporan ini di luar cakupan Anda.")
+    else:
+        order = await db.sales_orders.find_one({"id": rep.get("order_id") or ""}, {"_id": 0})
+        if not order:
+            raise HTTPException(status_code=404, detail="Order tidak ditemukan")
+        if (rep.get("entity_id") or order.get("entity_id") or "") != (line.get("entity_id") or ""):
+            raise _galat_409(PESAN_LAPORAN_PT.format(nomor=nomor))
+        sales_ownership.assert_may_open(order, actor)
     if rep.get("status") != prs.MENUNGGU:
         raise prs._galat_status(rep.get("status"))
     uang = brs._round(line.get("amount"))
@@ -1023,9 +1039,13 @@ async def _laporan_untuk_mutasi(report_id: str, line: Dict[str, Any], payload: D
         raise _galat_409(PESAN_LAPORAN_REKENING.format(
             nomor=nomor, laporan=nama.get(rep.get("account_id"), rep.get("account_name") or "-"),
             mutasi=nama.get(line.get("bank_account_id"), "-")))
-    pelanggan = rep.get("customer_id") or order.get("customer_id") or ""
+    pelanggan = rep.get("customer_id") or (order or {}).get("customer_id") or ""
     if payload.get("customer_id") and payload["customer_id"] != pelanggan:
         raise HTTPException(status_code=400, detail=PESAN_LAPORAN_PELANGGAN.format(nomor=nomor))
+    if order is None:
+        if payload.get("allocations") or float(payload.get("use_deposit_amount") or 0) > 0 or payload.get("variance"):
+            raise HTTPException(status_code=400, detail=PESAN_LAPORAN_TITIPAN_ALOKASI.format(nomor=nomor))
+        return rep, None
     if any(a.get("order_id") and a["order_id"] != order["id"] for a in payload.get("allocations") or []):
         raise HTTPException(status_code=400, detail=PESAN_LAPORAN_PESANAN.format(
             nomor=nomor, pesanan=order.get("number") or order["id"]))
@@ -1152,7 +1172,7 @@ async def kwitansi_dari_mutasi(line_id: str, payload: Dict[str, Any], actor: Dic
         await _tolak_bila_berkwitansi(line_id)
         isi: Dict[str, Any] = {}
         if report:
-            target = [order_laporan["id"]]
+            target = [order_laporan["id"]] if order_laporan else []   # laporan titipan: tanpa pesanan
         else:
             isi = await _isi_kwitansi_manual(line, payload)
             target = await _pesanan_tujuan(isi)
@@ -1160,6 +1180,12 @@ async def kwitansi_dari_mutasi(line_id: str, payload: Dict[str, Any], actor: Dic
             if tertunda:
                 nomor = ", ".join(n for oid in target for n in tertunda.get(oid, []))
                 raise _galat_409(PESAN_LAPORAN_TERTUNDA.format(nomor=nomor), ulang=True)
+            # G5-A R1 (T2 I-2) — Lapor titipan pelanggan ini yang menunggu dan mungkin uang yang sama (nominal, jendela
+            # tanggal mutasi) → putuskan laporannya dulu (Terima bersama mutasi ini, atau Tolak).
+            titip = await prs.laporan_titipan_tertunda(isi.get("customer_id") or "", isi.get("entity_id") or "",
+                                                       isi.get("amount"), line.get("stmt_date") or "")
+            if titip:
+                raise _galat_409(prs.PESAN_TITIPAN_TERTUNDA.format(nomor=", ".join(titip)), ulang=True)
         sebelum = {o["id"]: o.get("status") async for o in db.sales_orders.find({"id": {"$in": target}},
                                                                                {"_id": 0, "id": 1, "status": 1})}
     except BaseException:

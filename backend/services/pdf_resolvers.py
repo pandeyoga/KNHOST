@@ -1771,6 +1771,58 @@ async def resolve_fund_transfer(doc, db):
     }
 
 
+# ── Bukti Kas Keluar / Masuk (G5-C BK-1) — dari cash_vouchers ────────────────────────────────────────────────────────
+_JENIS_KAS_CETAK = {"kas_kecil": "Kas Kecil", "kas_kasir": "Kas Kasir", "kas_besar": "Kas Besar / Bank"}
+
+
+async def resolve_cash_voucher(doc, db):
+    """BKK/BKM: satu baris per transaksi kas (tanggal, nomor kas, uraian, akun lawan dari jurnal kasnya, nominal).
+    Kas yang batal sesudah masuk bukti ditandai di uraian (bukti tidak menjurnal; kertasnya tetap utuh). G5-C R1 (T5 M4)
+    — Total & terbilang hanya kas yang hidup; kas batal ditulis di baris total tersendiri "(tidak dihitung)"."""
+    from services import cash_voucher_service as cvs
+    r = await cvs.rincian(doc["id"])
+    keluar = r.get("direction") == "out"
+    items = []
+    for i, it in enumerate(r.get("items") or [], 1):
+        lawan = ", ".join(f"{a['code']} {a.get('name') or ''}".strip() for a in it.get("akun_lawan") or []) or "-"
+        uraian = it.get("description") or it.get("category") or "-"
+        if it.get("kas_batal"):
+            uraian = f"{uraian} (transaksi kas dibatalkan)"
+        items.append({"no": i, "tgl": fmt_date(it.get("txn_date")) or "-", "kas": it.get("number") or "-",
+                      "uraian": uraian, "akun": lawan, "nilai": fmt_rp(it.get("amount"))})
+    batal = sum(_num(it.get("amount")) for it in r.get("items") or [] if it.get("kas_batal"))
+    total = round(sum(_num(it.get("amount")) for it in r.get("items") or [] if not it.get("kas_batal")), 2)
+    totals = [{"label": "Total", "value": fmt_rp(total), "strong": True}]
+    if batal:
+        totals.append({"label": "Transaksi kas batal (tidak dihitung)", "value": fmt_rp(batal)})
+    return {
+        "title": r.get("judul") or ("Bukti Kas Keluar" if keluar else "Bukti Kas Masuk"), "number": r.get("number"),
+        "date": fmt_date(r.get("tanggal") or r.get("created_at")), "status": r.get("status"),
+        "meta": [{"label": "Rekening", "value": r.get("account_name") or "-"},
+                 {"label": "Jenis kas", "value": _JENIS_KAS_CETAK.get(r.get("cash_type") or "", "-")},
+                 {"label": "Jumlah transaksi", "value": str(len(items))},
+                 {"label": "Dibuat oleh", "value": r.get("dibuat_oleh") or "-"}],
+        "columns": [_col("no", "No", "num"), _col("tgl", "Tanggal", "ctr"), _col("kas", "No. Transaksi"),
+                    _col("uraian", "Uraian"), _col("akun", "Akun"), _col("nilai", "Nominal", "num")],
+        "items": items, "totals": totals,
+        "terbilang": terbilang(total), "notes": r.get("alasan_batal") or None,
+        "signatures": [{"label": "Dibuat", "role": "Kasir", "name": r.get("dibuat_oleh")},
+                       {"label": "Diperiksa", "role": "Finance", "name": ""},
+                       {"label": "Disetujui", "role": "Pimpinan", "name": ""},
+                       {"label": "Diterima oleh" if keluar else "Disetor oleh", "role": "", "name": ""}],
+        "_amount": total,
+    }
+
+
+async def _cash_voucher_rows_out(rows, db):
+    """Pusat Dokumen jenis BKK: hanya bukti arah keluar (BKK & BKM satu koleksi)."""
+    return [r for r in rows if r.get("direction") == "out"]
+
+
+async def _cash_voucher_rows_in(rows, db):
+    return [r for r in rows if r.get("direction") == "in"]
+
+
 # ── Rencana Pembayaran (G3-D) — dari payment_plans ───────────────────────────────────────────────────────────────────
 async def resolve_payment_plan(doc, db):
     items = [{"no": ln.get("seq") or i, "label": ln.get("label") or "-", "jt": fmt_date(ln.get("due_date")) or "-",
@@ -1868,6 +1920,12 @@ DOC_REGISTRY = {
                         "resolver": resolve_journal_entry},
     "fund_transfer":   {"label": "Bukti Pindah Dana", "collection": "fund_transfers", "module": "cash", "esignable": False,
                         "resolver": resolve_fund_transfer},
+    # G5-C (BK-1, O7-3/O7-4) — Bukti Kas Keluar / Masuk (satu koleksi `cash_vouchers`, dipisah per arah supaya naskah &
+    # tanda tangan BKK dan BKM diatur sendiri di Desainer PDF). Izin lihat = `cash_voucher.view`.
+    "cash_voucher_out": {"label": "Bukti Kas Keluar (BKK)", "collection": "cash_vouchers", "module": "cash_voucher",
+                         "esignable": False, "resolver": resolve_cash_voucher, "list_rows": _cash_voucher_rows_out},
+    "cash_voucher_in":  {"label": "Bukti Kas Masuk (BKM)", "collection": "cash_vouchers", "module": "cash_voucher",
+                         "esignable": False, "resolver": resolve_cash_voucher, "list_rows": _cash_voucher_rows_in},
     "payment_plan":    {"label": "Rencana Pembayaran", "collection": "payment_plans", "module": "payment_plan", "esignable": True,
                         "resolver": resolve_payment_plan,
                         "tokens": {"no_pesanan": _tok("Nomor pesanan penjualan", "No. Pesanan Penjualan"),

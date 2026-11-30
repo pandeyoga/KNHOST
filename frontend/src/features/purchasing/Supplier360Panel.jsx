@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Edit3, Truck, Building2, Clock, MapPin, PhoneCall, Wallet, AlertTriangle, PiggyBank, FileText } from "lucide-react";
+import { Edit3, Truck, Building2, Clock, MapPin, PhoneCall, Wallet, AlertTriangle, PiggyBank, FileText, Scale } from "lucide-react";
 import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import RecordDetailModal from "../documents/RecordDetailModal";
@@ -18,6 +18,7 @@ import { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
 // G4-A (Kartu Bagian 1) — daftar kartu pemasok berhalaman di server, barang di baris.
 import { SupplierBills, SupplierContraBons, SupplierLanded, SupplierPayments, SupplierPos, SupplierReceipts,
   SupplierReturns } from "./SupplierCardLists";
+import SupplierStatementTab from "./SupplierStatementTab";   // G5-A T7 — rekening koran pemasok (E5)
 
 /**
  * Kartu pemasok (dulu "Supplier 360°") — MN-T3.
@@ -33,6 +34,10 @@ import { SupplierBills, SupplierContraBons, SupplierLanded, SupplierPayments, Su
  * membuka satu form `PaySupplierModal`; Semua PT → tombol mati + alasan tertulis di atas tabel.
  * Lebar tabel (kartu ±864 px; halaman 1280 px kolom kanan ±686 px): Tagihan 7 kolom ±666 px, Kontrabon 7 kolom ±652 px,
  * Pembayaran 5 kolom ±588 px; kolom aksi `col-sticky-end`.
+ * G5-A T7 (keputusan pemilik E5, konflik 1) — kepala + "Posisi bersih" per PT (`GET /suppliers/{id}/net-position`: hutang −
+ * nota debit − uang muka; kalimat server; lewat jatuh tempo di bawah Saldo hutang); kartu angka itu membuka bagian baru
+ * **Rekening koran** (`SupplierStatementTab`, `vendor_bill.view`). Satu kartu untuk pemasok produk & non-produk: bagian
+ * khusus barang tidak dikirim server (`sections_allowed`) untuk `vendor_kind = non_produk`; jenisnya ditulis di kepala.
  */
 const SECTIONS = [
   { key: "tagihan", label: "Tagihan" },
@@ -41,8 +46,11 @@ const SECTIONS = [
   { key: "retur", label: "Retur" },
   { key: "po_biaya", label: "PO & Biaya Masuk" },
   { key: "penerimaan", label: "Penerimaan" },
+  { key: "rekening_koran", label: "Rekening koran" },
   { key: "lainnya", label: "Lainnya" },
 ];
+/** G5-A T7 — label jenis vendor (bawaan produk; isian `vendor_kind` lahir di paket vendor biaya). */
+const JENIS_VENDOR = { produk: "Pemasok produk", non_produk: "Vendor non-produk" };
 const OTHER = [
   { key: "prices", label: "Daftar harga" },
   { key: "documents", label: "Dokumen" },
@@ -77,6 +85,17 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   const allPt = !selectedEntity || selectedEntity === "all";
 
   useEffect(() => { load(); }, [supplierId]); // eslint-disable-line
+  // G5-A T7 — posisi bersih per PT (buku pembantu; galat tidak mengosongkan kepala lain).
+  const [net, setNet] = useState(null);
+  const canNet = can(perms, "vendor_bill", "view");
+  useEffect(() => {
+    let alive = true;
+    if (!canNet) { setNet(null); return undefined; }
+    axios.get(`${API}/suppliers/${supplierId}/net-position`)
+      .then((r) => { if (alive) setNet(r.data); })
+      .catch(() => { if (alive) setNet(null); });
+    return () => { alive = false; };
+  }, [supplierId, canNet, selectedEntity]);
   async function load() {
     setLoading(true);
     try { const r = await axios.get(`${API}/suppliers/${supplierId}/360`); setData(r.data); setLoadErr(""); }
@@ -106,6 +125,10 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   const hitungPoBiaya = (counts.po ?? null) === null && (counts.biaya_masuk ?? null) === null ? undefined
     : (Number(counts.po) || 0) + (Number(counts.biaya_masuk) || 0);
   const ptOf = (id) => (data.scope_entities || []).find((e) => e.entity_id === id)?.label || "";
+  const netOf = (id) => (net?.by_entity || []).find((e) => e.entity_id === id) || null;
+  const bukaRk = allowed.has("rekening_koran") ? () => setSection("rekening_koran") : undefined;
+  const netItem = (row, tid) => (row ? [{ label: "Posisi bersih", value: money(row.bersih), icon: Scale, hint: row.kalimat,
+    onClick: bukaRk, testId: tid }] : []);
 
   function openDoc(d) {
     setRecord({
@@ -147,6 +170,9 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
             {data.city && <span className="flex items-center gap-1"><Building2 size={12} aria-hidden="true" />{data.city}</span>}
             {entityId && <span>· PT {ptOf(entityId) || entityId}</span>}
             {data.goods_type && <span>· {data.goods_type}</span>}
+            {data.vendor_kind && data.vendor_kind !== "produk" && (
+              <span data-testid="supplier-360-kind">· {JENIS_VENDOR[data.vendor_kind] || data.vendor_kind}</span>
+            )}
             {data.lead_time_days > 0 && <span className="flex items-center gap-1"><Clock size={12} aria-hidden="true" />{data.lead_time_days} hari lead</span>}
           </p>
         </div>
@@ -156,9 +182,11 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
         <div className="section-body pt-0" data-testid="supplier-card-head">
           {pay.single_entity ? (
             <MetricRow testId="supplier-card-metrics" items={[
-              { label: "Saldo hutang", value: money(pay.outstanding), icon: Wallet, testId: "supplier-card-payable" },
+              { label: "Saldo hutang", value: money(pay.outstanding), icon: Wallet, testId: "supplier-card-payable",
+                hint: netOf(pay.entity_id) && Number(netOf(pay.entity_id).overdue) ? `lewat jatuh tempo ${money(netOf(pay.entity_id).overdue)}` : "" },
               { label: `Jatuh tempo ${pay.due_soon_days} hari`, value: money(pay.due_soon), icon: AlertTriangle, testId: "supplier-card-due" },
               { label: "Uang muka ke pemasok", value: money(pay.advance), icon: PiggyBank, testId: "supplier-card-advance" },
+              ...netItem(netOf(pay.entity_id), "supplier-card-net"),
             ]} />
           ) : (
             <div className="grid gap-2" data-testid="supplier-card-per-pt">
@@ -169,6 +197,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
                     { label: "Saldo hutang", value: money(e.outstanding), icon: Wallet },
                     { label: `Jatuh tempo ${e.due_soon_days ?? pay.due_soon_days} hari`, value: money(e.due_soon), icon: AlertTriangle },
                     { label: "Uang muka ke pemasok", value: money(e.advance), icon: PiggyBank },
+                    ...netItem(netOf(e.entity_id), `supplier-card-net-${e.entity_id}`),
                   ]} />
                 </div>
               ))}
@@ -201,6 +230,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
           </div>
         )}
         {active === "penerimaan" && <SupplierReceipts {...listProps} />}
+        {active === "rekening_koran" && <SupplierStatementTab supplier={data} currentUser={currentUser} selectedEntity={selectedEntity} />}
         {active === "lainnya" && (
           <div className="grid gap-2">
             <FilterChips testId="supplier-360-other" ariaLabel="Lainnya" value={other} onChange={setOther}

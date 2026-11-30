@@ -365,10 +365,24 @@ KUNCI_KARTU_PIUTANG = frozenset({"amount", "debit", "credit", "balance", "openin
 KUNCI_KARTU_PELANGGAN = ("credit_limit", "deposit_balance", "ar_outstanding", "outstanding", "overdue_amount",
                          "available_credit", "store_credit_balance", "credit")
 
+#: G5-A (Kartu Bagian 2) — rekening koran gabungan pelanggan (piutang + titipan & saldo kredit + posisi bersih: rantai
+#: pesanan × piutang, sama dengan rekening koran pelanggan, M36 d), posisi bersih kepala kartu pelanggan (angka PER
+#: PELANGGAN → `piutang`), rekening koran & posisi bersih pemasok (`hutang`).
+KUNCI_RK_GABUNGAN = frozenset({"piutang", "titipan", "bersih", "saldo_piutang", "saldo_titipan", "debit", "credit",
+                               "balance", "opening_balance", "closing_balance"})
+KUNCI_POSISI_PELANGGAN = frozenset({"piutang", "uang_muka_pesanan", "titipan", "titipan_siap", "titipan_menunggu",
+                                    "saldo_kredit", "titipan_total", "bersih", "overdue"})
+KUNCI_PEMASOK_BERSIH = frozenset({"hutang", "uang_muka", "saldo_hutang", "saldo_uang_muka", "bersih", "nota_debit",
+                                  "potongan", "overdue", "due_soon"})
+
 #: Tinjauan akhir G3 (M-3) — uang baru G3-E (E1 "Catat dari mutasi", E2 aset tetap & penyusutan) terdaftar sejak lahir pada
 #: kelompoknya (`kas_bank` / `laporan_keuangan`, keduanya masih `rencana`: tidak ada yang disamarkan sampai izinnya lahir
 #: di G9-A — paket itu tidak perlu menebak jalurnya).
 KUNCI_CATAT_MUTASI = frozenset({"amount", "nominal", "debit", "credit", "saldo", "balance", "selisih", "sisa"})
+#: G5-C (KK-1/BK-1) — dokumen kas kecil (pengeluaran berkategori, klaim reimbursement) dan bukti kas BKK/BKM: kelompok
+#: `kas_bank` (keputusan M41 a: kas & bank kelompok sendiri; status `rencana`, terdaftar sejak lahir).
+KUNCI_KAS_KECIL = frozenset({"amount", "ppn_termasuk", "total", "total_amount", "nominal", "debit", "credit",
+                             "batas_tanpa_tagihan", "batas_orang_kedua", "batas_nominal", "sisa"})
 KUNCI_ASET_TETAP = frozenset({"acquisition_cost", "salvage_value", "book_value", "net_book_value",
                               "accumulated_depreciation", "monthly_depreciation", "next_depreciation", "first_amount",
                               "transferred_book_value", "gross_cost", "cost", "amount", "total_amount", "value"})
@@ -419,6 +433,13 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # di daftar ini wajib diklasifikasi ulang).
     "kartu_penerimaan": {"kelompok": (), "kunci": frozenset(), "pola": False, "teks": False},
     "kas_lama": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_LAMA, "pola": False, "teks": True},   # G4-B T4 (B5)
+    # G5-A — Kartu Bagian 2 (rekening koran gabungan, posisi bersih, rekening koran pemasok).
+    "rk_gabungan": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PIUTANG_PESANAN | KUNCI_RK_GABUNGAN, "pola": True,
+                    "teks": True},
+    "posisi_pelanggan": {"kelompok": ("piutang",), "kunci": KUNCI_POSISI_PELANGGAN, "pola": True, "teks": True},
+    "pemasok_bersih": {"kelompok": ("hutang",), "kunci": KUNCI_PEMASOK_BERSIH, "pola": True, "teks": True},
+    "kas_kecil_dokumen": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C
+    "bukti_kas": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C (BK-1)
     # G5-B (E7 + VB-4) — uang muka pemasok (dokumen UMP, sisa, pemakaian, uang muka tersedia saat bayar tagihan).
     "uang_muka_pemasok": {"kelompok": ("hutang",), "kunci": KUNCI_UANG_MUKA, "pola": True, "teks": True},
 }
@@ -438,6 +459,14 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/md/desk$", "meja:md"),
     (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
+    # G5-A (Kartu Bagian 2) — rekening koran gabungan (rantai pesanan), posisi bersih kepala kartu (per pelanggan),
+    # rekening koran & posisi bersih pemasok.
+    (r"^/api/customers/[^/]+/statement/combined$", "rk_gabungan"),
+    (r"^/api/customers/[^/]+/net-position$", "posisi_pelanggan"),
+    (r"^/api/suppliers/[^/]+/(statement|net-position)$", "pemasok_bersih"),
+    # G5-A T1/T2 — titipan pelanggan per PT (`by_entity`) dan laporan titipan (tanpa pesanan) → kelompok piutang.
+    (r"^/api/ar-receipts/deposit$", "kartu_piutang"),
+    (r"^/api/customers/[^/]+/payment-reports$", "kartu_piutang"),
     # Putaran susulan (M36 d) — angka PER PESANAN di rantai piutang (per pelanggan tetap `piutang`, lihat atas).
     (r"^/api/customers/[^/]+/(statement|reminder-text|billing-schedule)$", "piutang_pesanan"),
     (r"^/api/collection-(worklist|reminders)$", "piutang_pesanan"),              # baris = satu pesanan
@@ -482,6 +511,8 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/bank-reconciliation/lines/[^/]+/catat(-pilihan|/[a-z-]+)?$", "catat_mutasi"),
     (r"^/api/fixed-assets(/|$)", "aset_tetap"),
     (r"^/api/bank-accounts/kas-lama(/|$)", "kas_lama"),   # G4-B T4 (B5) — penetapan kas lama tanpa rekening
+    (r"^/api/kas-kecil/(pengeluaran|reimbursement)(/|$)", "kas_kecil_dokumen"),   # G5-C (KK-1) — kas kecil
+    (r"^/api/bukti-kas(/|$)", "bukti_kas"),   # G5-C (BK-1) — Bukti Kas Keluar/Masuk
     (r"^/api/supplier-prepayments(?!/meta$)(/|$)", "uang_muka_pemasok"),   # G5-B (E7 + VB-4) — uang muka pemasok
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
@@ -507,6 +538,8 @@ PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "cash_advance": ("kas_bank",), "cash_advance_settlement": ("kas_bank",), "fund_transfer": ("kas_bank",),
     "pindah_saldo_kas": ("kas_bank",), "pindah_uang_muka_pemasok": ("hutang",), "cash_out_request": ("kas_bank",),
     "cash_count": ("kas_bank",), "journal_proposal": ("laporan_keuangan",), "period_unlock": None,
+    "petty_expense": ("kas_bank",),   # G5-C — pengeluaran kas kecil menunggu persetujuan
+    "reimbursement": ("kas_bank",),   # G5-C — klaim reimbursement karyawan menunggu persetujuan
     "hr_payroll": ("komisi_gaji",), "incentive_sheet": ("komisi_gaji",), "hr_leave": None, "hr_overtime": None,
     "cycle_count": None, "rnd_spec": None, "rnd_sample": None, "internal_request": None, "design_request": None,
     "inspection_hold": None, "ai_card_second": None, "design_gallery": None, "design_claim": None,
@@ -531,6 +564,7 @@ CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
     # G3-D (N3-a) — jenis cetak baru di registri.
     "credit_note": ("harga_jual", "piutang"), "penalty": ("piutang",), "journal_entry": ("laporan_keuangan",),
     "fund_transfer": ("kas_bank",), "payment_plan": ("harga_jual", "piutang"),
+    "cash_voucher_out": ("kas_bank",), "cash_voucher_in": ("kas_bank",),   # G5-C (BK-1) — BKK/BKM
 }
 #: Jenis cetak terdaftar yang BELUM disamarkan (keputusan pemilik terbuka).
 CETAK_TUNDA: Dict[str, str] = {"interco_return": "menunggu M41 c (harga antar-PT belum diputus)"}

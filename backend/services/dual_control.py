@@ -281,6 +281,14 @@ _SUMBER = {"entity": "entity", "legacy_entity": "entity", "global": "global", "l
            "code_default": "default"}
 
 
+def _batas_per_lokasi(a: Dict[str, Any]) -> bool:
+    import config_registry as registry
+    if not a.get("punya_nominal"):
+        return False
+    k = registry.get(kunci_batas(a["aksi"])) or {}
+    return "location" in (k.get("scopes") or ())
+
+
 async def aturan(entity_id: str = "") -> Dict[str, Any]:
     """Tabel aturan untuk tab Kontrol dua orang. `entity_id` kosong/"all" = lapisan "Semua PT"."""
     from services import config_resolver as resolver
@@ -308,7 +316,10 @@ async def aturan(entity_id: str = "") -> Dict[str, Any]:
                      "sumber": _SUMBER.get(m["source_layer"], "default"),
                      "sumber_batas": _SUMBER.get(b["source_layer"], "default") if b else None,
                      "kunci_min_orang": kunci_min_orang(a["aksi"]),
-                     "kunci_batas": kunci_batas(a["aksi"]) if a["punya_nominal"] else None})
+                     "kunci_batas": kunci_batas(a["aksi"]) if a["punya_nominal"] else None,
+                     # G5-C R1 (T2 M3) — batas berlapis lokasi (mis. pengeluaran kas kecil): tab menautkan panel per
+                     # lokasi di kartu Pusat Pengaturan (tab ini hanya lapisan semua PT / satu PT).
+                     "batas_per_lokasi": _batas_per_lokasi(a)})
     # PK-38 — batas pengurang piutang yang DIPAKAI mesin (L6): selama kunci baru belum diisi, nilai kunci lama.
     from services import ar_reduction_guard as _arg
     for r in rows:

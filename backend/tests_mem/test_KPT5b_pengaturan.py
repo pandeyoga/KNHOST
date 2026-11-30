@@ -23,6 +23,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 URL = "/api/doc-numbering"
+# G5-C (KK-1/BK-1) — jenis nomor baru: `exp` (pengeluaran kas kecil), `rmb` (klaim reimbursement), `bkk`, `bkm`.
+G5C_JENIS = 4
 
 
 @pytest.fixture(autouse=True)
@@ -263,7 +265,7 @@ async def test_KPT5_U14_izin(klien, akun, sesi, peran_sopir, peran_tanpa_acuan):
     # KM-T4 — + jenis `icc` (tagihan insentif antar-PT). LB-T1 — + jenis `lb` (laporan bayar pelanggan).
     # Kas & Bank 1 (Tugas 4) — + jenis `pdn` (Pindah Dana). Kas & Bank 2 (C6) — + jenis `pkk` (pengajuan kas keluar).
     # Kas & Bank 3 (C3) — + jenis `opk` (opname kas).
-    assert r.status_code == 200 and len(r.json()["rows"]) == 66 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1   # MP-T5a — `msj` surat jalan kirim bahan makloon; G1-B `stp` setor pajak
+    assert r.status_code == 200 and len(r.json()["rows"]) == 66 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + G5C_JENIS   # MP-T5a — `msj` surat jalan kirim bahan makloon; G1-B `stp` setor pajak; G5-C
     r = await klien.put(f"{URL}/so", headers=lihat, json=_isi(entity_id="ent_ksc"))
     assert r.status_code == 403 and "penomoran dokumen" in r.json()["detail"]
     # Baris grup hanya untuk orang yang ditugaskan di semua PT (penugasan, bukan nama peran)
@@ -293,7 +295,7 @@ async def test_KPT5_daftar_lengkap_dan_contoh_berikutnya(klien, kepala_admin, db
     j = (await klien.get(URL, headers=kepala_admin, params={"entity_id": "ent_ksc"})).json()
     rows = {x["kind"]: x for x in j["rows"]}
     # CR-T1 — + jenis `pkr`; PK-22 — + jenis `str`; PM-T4 — + jenis `ttp`, `stt`; KM-T3 — + jenis `lin`; KM-T4 — `icc`
-    assert len(rows) == 66 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 and j["groups"][0] == "Penjualan"   # + `msj`, `lb`, `pdn`, `pkk`, `opk`, `stp` (G1-B)
+    assert len(rows) == 66 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + G5C_JENIS and j["groups"][0] == "Penjualan"   # + `msj`, `lb`, `pdn`, `pkk`, `opk`, `stp` (G1-B), G5-C
     assert rows["sret"]["next_preview"] == "SRET-00008" and rows["sret"]["format"]["scope"] == "bersama"
     assert rows["so"]["next_preview"] == "KSC/SO-00001" and rows["so"]["last_no"] == 0
     assert rows["inv"]["locked"] and rows["inv"]["next_preview"].startswith("INV-")

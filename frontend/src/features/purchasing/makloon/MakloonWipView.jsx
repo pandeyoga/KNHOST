@@ -18,6 +18,7 @@ import PagedRows from "@/components/PagedRows";
 import DocLink from "../../documents/preview/DocLink";
 import StatusBadge from "../../../components/StatusBadge";
 import { can } from "../../../config/roles";
+import useViewPreset from "../../../hooks/useViewPreset";
 import { formatCurrency, formatDate, formatQty } from "../../../utils/formatters";
 import { fetchWip, TENGGAT_META } from "./makloonApi";
 import MkoProgressHistory from "./MkoProgressHistory";
@@ -49,11 +50,15 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
   const [search, setSearch] = useState("");
   const [cari, setCari] = useState("");          // nilai cari yang dikirim (ditunda 300 ms)
   const [line, setLine] = useState("");
-  const [mitra, setMitra] = useState("");
+  // Tinjauan akhir G4 R-1 — dibuka dari kartu mitra ("Barang kita di mitra ini"): preset `{ mitra, mitraNama }` menjadi
+  // saringan mitra SEJAK muatan pertama (tanpa muatan tak tersaring yang bisa datang belakangan).
+  const presetAwal = useViewPreset("makloon-wip");
+  const [mitra, setMitra] = useState(presetAwal?.mitra || "");
   const [tenggat, setTenggat] = useState("");
   const [urut, setUrut] = useState("umur");
   const [artikel, setArtikel] = useState("");
-  const [mitraOpsi, setMitraOpsi] = useState([]);
+  const [mitraOpsi, setMitraOpsi] = useState(presetAwal?.mitra
+    ? [{ value: presetAwal.mitra, label: presetAwal.mitraNama || "Mitra" }] : []);
   const [artikelOpsi, setArtikelOpsi] = useState([]);
   const [riwayat, setRiwayat] = useState(null);   // {mko_id, mko_number}
   const [rantaiArtikel, setRantaiArtikel] = useState(null);   // {id, label}
@@ -61,6 +66,11 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
   const [rantai, setRantai] = useState(null);     // {mko_id, mko_number}
 
   useEffect(() => { const t = setTimeout(() => setCari(search.trim()), 300); return () => clearTimeout(t); }, [search]);
+  useViewPreset("makloon-wip", (p) => {   // navigasi ber-preset baru saat layar sudah terbuka
+    if (!p.mitra) return;
+    setMitraOpsi((o) => (o.some((x) => x.value === p.mitra) ? o : [...o, { value: p.mitra, label: p.mitraNama || "Mitra" }]));
+    setMitra(p.mitra);
+  });
 
   const load = useCallback(async () => {
     setLoading(true);

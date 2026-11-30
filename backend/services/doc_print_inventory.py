@@ -30,6 +30,7 @@ KIND_PRINT: Dict[str, str] = {
     # Keuangan
     "fkt": "tax_invoice", "ar": "ar_receipt", "cb": "contra_bon", "denda": "penalty",
     "je": "journal_entry", "rpb": "payment_plan", "pdn": "fund_transfer",
+    "bkk": "cash_voucher_out", "bkm": "cash_voucher_in",   # G5-C (BK-1)
     # Gudang
     "trf": "transfer", "grn": "goods_receipt", "ins": "inspection_spk", "reg": "cycle_count", "lg": "delivery_manifest",
     # Antar-PT, R&D
@@ -61,21 +62,28 @@ NOT_PRINTED: Dict[str, Dict[str, str]] = {
     # Keuangan
     "fpm": _tdc("Faktur pajak masukan: dokumen milik pemasok (dicatat, tidak diterbitkan KN)."),
     "lb": _tdc("Laporan bayar pelanggan: masukan dari pelanggan, bukan dokumen terbit KN."),
-    "cash": _tunda("Transaksi kas/bank = BKK/BKM (bukti kas keluar/masuk); belum ada cetakan sama sekali.", "BK-1 (G5-C)"),
+    "cash": _tdc("Transaksi kas/bank dicetak sebagai Bukti Kas Keluar/Masuk (jenis nomor bkk/bkm) yang menunjuk satu atau "
+                 "beberapa transaksi kas."),
     "slb": _tdc("Keputusan selisih bayar: catatan keputusan internal."),
     "case": _tdc("Kasus keuangan: catatan internal Pusat Kasus."),
     "fa": _tunda("Voucher aset tetap: dicetak auditor; menunggu paket aset tetap.", "AT-1/AT-2 (G3-E, G6-C)"),
-    "pd": _tunda("Uang muka karyawan (PD): bukti kas keluar mengikuti BKK.", "BK-1 (G5-C)"),
-    "stl": _tunda("Pertanggungjawaban uang muka (LPJ): dicetak bersama BKK.", "BK-1 (G5-C)"),
+    "pd": _tunda("Uang muka karyawan (PD): kas pencairannya dicetak sebagai BKK (G5-C); formulir PD masih dicetak di layar "
+                 "(docPrint.js).", "N3 tahap lanjut"),
+    "stl": _tunda("Pertanggungjawaban uang muka (LPJ): kas pengembalian/bayar kelebihannya dicetak sebagai BKM/BKK (G5-C); "
+                  "lembar LPJ masih dicetak di layar (docPrint.js).", "N3 tahap lanjut"),
     "mcc": _tdc("Biaya kampanye pemasaran: catatan internal."),
     "pkr": _tdc("Pengajuan perubahan profil kredit: alur persetujuan internal."),
     "ttp": _tunda("Titipan tunai sales: tanda terima titipan belum dirancang.", "belum dijadwalkan"),
     "stt": _tunda("Setoran titipan tunai sales: bukti setor belum dirancang.", "belum dijadwalkan"),
-    "pkk": _tunda("Pengajuan kas keluar manual: dicetak bersama BKK.", "BK-1 (G5-C)"),
-    "opk": _tunda("Opname kas: berita acara hitung kas belum dirancang.", "BK-1 (G5-C)"),
+    "pkk": _tdc("Pengajuan kas keluar manual: kas yang terbit sesudah disetujui dicetak sebagai BKK (G5-C)."),
+    "opk": _tunda("Opname kas: berita acara hitung kas belum dirancang; kas penyesuaiannya dicetak sebagai BKK/BKM.",
+                  "belum dijadwalkan"),
     "stp": _tunda("Setor pajak: bukti setor (NTPN) dicetak di paket pajak.", "belum dijadwalkan"),
-    # G5-B (E7 + VB-4) — uang muka pemasok: kas keluarnya tercatat sebagai transaksi kas (bukti kas keluar BK-1).
-    "ump": _tunda("Uang muka pemasok: bukti pembayarannya dicetak sebagai bukti kas keluar (BKK).", "BK-1 (G5-C)"),
+    "exp": _tdc("Pengeluaran kas kecil: catatan pencatatan; kertasnya Bukti Kas Keluar (BKK) dari transaksi kasnya."),
+    "rmb": _tunda("Klaim reimbursement karyawan: formulir klaim belum dirancang; bukti bayar Finance = BKK dari kas bayarnya.",
+                  "belum dijadwalkan"),
+    # G5-B (E7 + VB-4) — uang muka pemasok: kas keluarnya tercatat sebagai transaksi kas; kertasnya BKK (BK-1, G5-C).
+    "ump": _tdc("Uang muka pemasok: catatan persetujuan; kertasnya Bukti Kas Keluar (BKK) dari transaksi kas bayarnya."),
     # Gudang
     "lot": _tdc("Nomor lot: atribut stok; dicetak sebagai label roll, bukan dokumen."),
     "rtn": _tdc("Nomor roll hasil retur: label roll (editor label RFID)."),
@@ -125,6 +133,11 @@ OTHER_ENGINES: List[Dict[str, Any]] = [
      "catatan": "Memakai gaya `__default__` saja; cukup didaftarkan ke registri. Tagihan & pembayaran per pesanan = rantai "
      "harga jual (M36 d): tersamar per pembaca (`statement_html(viewer=…)`).",
      "nominal": ("harga_jual", "piutang"), "penjaga": "tersamar"},
+    {"nama": "Rekening koran gabungan pelanggan & rekening koran pemasok", "berkas": "backend/services/party_statement_service.py",
+     "mesin": "desainer-bawaan",
+     "catatan": "G5-A (Kartu Bagian 2): gaya `__default__`. Pelanggan = rantai harga jual × piutang (M36 d), pemasok = hutang; "
+     "tersamar per pembaca (`html(st, jenis, viewer=…)`).",
+     "nominal": ("harga_jual", "piutang", "hutang"), "penjaga": "tersamar"},
     {"nama": "Jejak dokumen", "berkas": "backend/services/trace_print_service.py", "mesin": "desainer-bawaan",
      "catatan": "Memakai `__default__`; cukup didaftarkan. Nominal per simpul menurut jenis dokumennya "
      "(`doc_refs_service.redact_node` → `nominal_registry.JEJAK`/`CETAK`).",

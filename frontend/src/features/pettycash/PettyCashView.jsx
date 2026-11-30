@@ -36,6 +36,11 @@
  * memilihnya). PD dibatalkan = tahap Selesai bertanda "Dibatalkan". Rincian PD SELALU dibaca dari `GET /cash-advances/{id}`
  * (bidang turunan `bisa_ajukan`/`alasan_ajukan`, `pemegang`, tenggat) — juga sesudah simpan form dan sesudah aksi, karena
  * jawaban aksi server adalah dokumen mentah tanpa bidang turunan.
+ *
+ * G5-C (KK-1, O7-1/O7-5) — chip bagian **"Pengeluaran"** (`PengeluaranKasKecilView`, izin `petty_expense.view`) dan
+ * **"Reimbursement"** (`ReimbursementView`, izin `reimbursement.view`), dimuat saat chip dipilih (tanpa menu baru).
+ * Preset `{ bagian: "pengeluaran" | "reimbursement", status }` (Pusat Persetujuan) membuka bagian itu dengan saringan
+ * statusnya.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banknote, CheckCheck, FileText, FolderOpen, HandCoins, Plus, ReceiptText, RefreshCw, Send, Wallet } from "lucide-react";
@@ -64,6 +69,8 @@ import SettlementCashModal from "./SettlementCashModal";   // PK-24 — Bayar pe
 import FilterChips from "../../components/FilterChips";
 import DanaTetapView from "./DanaTetapView";   // Kas & Bank 3 — chip Dana tetap
 import UangMukaTerbukaView from "./UangMukaTerbukaView";   // Kas & Bank 4 — chip Uang muka terbuka
+import PengeluaranKasKecilView from "./PengeluaranKasKecilView";   // G5-C — chip Pengeluaran
+import ReimbursementView from "./ReimbursementView";   // G5-C — chip Reimbursement
 
 export const PAGE_SIZE = 25;
 /** Tahap kas kecil (kunci = `stage` server). Status = ikon + teks + warna (`status-pill` dengan kelas yang ada). */
@@ -85,6 +92,10 @@ export const TEKS_KOSONG = "Belum ada pengajuan dana.";
 export const BAGIAN_DANA_TETAP = "dana-tetap";
 /** Kas & Bank 4 — bagian Kas Kecil (chip) "Uang muka terbuka". */
 export const BAGIAN_UANG_MUKA = "uang-muka-terbuka";
+/** G5-C — bagian Kas Kecil (chip) "Pengeluaran" dan "Reimbursement". */
+export const BAGIAN_PENGELUARAN = "pengeluaran";
+export const BAGIAN_REIMBURSEMENT = "reimbursement";
+const BAGIAN_SENDIRI = [BAGIAN_DANA_TETAP, BAGIAN_UANG_MUKA, BAGIAN_PENGELUARAN, BAGIAN_REIMBURSEMENT];
 const TEKS_TANPA_AKSES = "Anda belum punya akses untuk melihat kas kecil. Minta Admin menambahkan akses 'Kas Kecil "
   + "(pengajuan dana & pertanggungjawaban)'.";
 
@@ -129,20 +140,24 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
   const canSettle = can(perms, "cash_settlement", "create");
   const canPay = can(perms, "cash_settlement", "pay");
   const lihatDanaTetap = can(perms, "cash", "view");   // Kas & Bank 3 — rute dana tetap = `cash.view`
+  const lihatPengeluaran = can(perms, "petty_expense", "view");   // G5-C
+  const lihatReimburse = can(perms, "reimbursement", "view");     // G5-C
   const [pilihan, setPilihan] = useState(null);   // null = belum memilih chip → ikut preset / rute cadangan
   const [bagianPilih, setBagianPilih] = useState(null);   // null = ikut preset
   const [q, setQ] = useState("");
   const [qDebounced, setQDebounced] = useState("");
   const [page, setPage] = useState(1);
+  const [statusBagian, setStatusBagian] = useState(null);   // G5-C — saringan status awal Pengeluaran/Reimbursement
   const preset = useViewPreset("petty-cash", (p) => {
-    if (p.bagian === BAGIAN_DANA_TETAP || p.bagian === BAGIAN_UANG_MUKA) { setBagianPilih(p.bagian); return; }
+    if (BAGIAN_SENDIRI.includes(p.bagian)) { setBagianPilih(p.bagian); setStatusBagian(p.status || ""); return; }
     if (p.tahap !== undefined || p.bagian !== undefined) { setBagianPilih("pengajuan"); setPilihan(tahapAwal(p)); setPage(1); }
   });
   const bagianTabs = [bolehLihat && { key: "pengajuan", label: "Pengajuan dana" },
+    lihatPengeluaran && { key: BAGIAN_PENGELUARAN, label: "Pengeluaran" },
+    lihatReimburse && { key: BAGIAN_REIMBURSEMENT, label: "Reimbursement" },
     lihatDanaTetap && { key: BAGIAN_DANA_TETAP, label: "Dana tetap" },
     lihatDanaTetap && { key: BAGIAN_UANG_MUKA, label: "Uang muka terbuka" }].filter(Boolean);   // Kas & Bank 4 — `cash.view`
-  const bagianMau = bagianPilih
-    || ([BAGIAN_DANA_TETAP, BAGIAN_UANG_MUKA].includes(preset?.bagian) ? preset.bagian : "pengajuan");
+  const bagianMau = bagianPilih || (BAGIAN_SENDIRI.includes(preset?.bagian) ? preset.bagian : "pengajuan");
   const bagian = bagianTabs.some((t) => t.key === bagianMau) ? bagianMau : bagianTabs[0]?.key;
   const stage = pilihan !== null ? pilihan : tahapAwal(preset, bagianAwal);
   const setStage = setPilihan;
@@ -211,11 +226,12 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
     }
   }, onClearFocus);
 
-  if (!bolehLihat && !lihatDanaTetap) {
+  if (!bolehLihat && !lihatDanaTetap && !lihatPengeluaran && !lihatReimburse) {
     return <div className="empty-state" data-testid="petty-cash-no-access">{TEKS_TANPA_AKSES}</div>;
   }
   const tabBagian = bagianTabs.length > 1 ? (
-    <FilterChips testId="pc-bagian" ariaLabel="Bagian kas kecil" value={bagian} onChange={setBagianPilih} options={bagianTabs} />
+    <FilterChips testId="pc-bagian" ariaLabel="Bagian kas kecil" value={bagian}
+      onChange={(k) => { setBagianPilih(k); setStatusBagian(""); }} options={bagianTabs} />
   ) : null;
   if (bagian === BAGIAN_DANA_TETAP) {
     return (
@@ -223,6 +239,17 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
         {tabBagian}
         <EntityScopeBanner testId="pc-scope" />
         <DanaTetapView currentUser={currentUser} selectedEntity={selectedEntity} />
+      </div>
+    );
+  }
+  if (bagian === BAGIAN_PENGELUARAN || bagian === BAGIAN_REIMBURSEMENT) {
+    const Bagian = bagian === BAGIAN_PENGELUARAN ? PengeluaranKasKecilView : ReimbursementView;
+    const statusAwal = statusBagian !== null ? statusBagian : (preset?.bagian === bagian ? preset.status || "" : "");
+    return (
+      <div className="grid gap-3" data-testid="petty-cash-view">
+        {tabBagian}
+        <EntityScopeBanner testId="pc-scope" />
+        <Bagian currentUser={currentUser} selectedEntity={selectedEntity} entities={entities} statusAwal={statusAwal} />
       </div>
     );
   }

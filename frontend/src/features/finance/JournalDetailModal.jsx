@@ -11,6 +11,10 @@
  * PK-43 (UX-13, `02` L8) — bilah **Dokumen sumber** (`gl-journal-source`): `source_doc` dari `GET /gl/journal/{id}`
  * (dimuat sendiri bila baris daftar belum membawanya). Ada tautan → tombol **Buka Dokumen Sumber**
  * (`gl-journal-open-source`, `onOpenDocument(link)`); tanpa tautan → teks alasannya; jurnal tanpa sumber → tidak tampil.
+ * G5-C (BK-1) — jurnal kas (`source_type` `cash_transaction`) dibuka dengan `currentUser` berizin `cash_voucher.view`:
+ * cetak bukti kas lewat dokumen **Bukti Kas Keluar/Masuk** bernomor (registri PDF, `BuktiKasModal` — buka bukti kas
+ * transaksinya atau buat bila belum ada; `gl-journal-bukti-kas`), menggantikan cetak cepat dari baris jurnal. Pemanggil tanpa
+ * `currentUser` (Buku Besar) tetap memakai cetak cepat.
  */
 import { useEffect, useState } from "react";
 import { ArrowLeftRight, ExternalLink, FileStack, Printer, X } from "lucide-react";
@@ -25,6 +29,8 @@ import { printPaymentVoucher, printReceivedVoucher } from "../../utils/docPrint"
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import { openTrace } from "../documents/trace/traceDeepLink";
 import { useAppNav } from "../../context/AppNavContext";
+import { can } from "../../config/roles";
+import BuktiKasModal from "./buktikas/BuktiKasModal";   // G5-C (BK-1)
 
 
 /** PK-10 — sama dengan `gl_service.is_reversal_type`: jurnal penutup/pembalik tidak bisa dibalik lagi. */
@@ -43,7 +49,7 @@ export function sourceDocNote(doc) {
 }
 
 export default function JournalDetailModal({ je, sourceMeta, entities = [], selectedEntity, onClose, onVoid, onReverse,
-  onOpenDocument }) {
+  onOpenDocument, currentUser = null }) {
   const nav = useAppNav();
   const openDoc = onOpenDocument || (nav.role ? nav.openDocument : null);   // cadangan: jalur navigasi bersama
   const [srcDoc, setSrcDoc] = useState(je.source_doc);
@@ -74,6 +80,10 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
   const cashDir = cashIn > 0 && cashOut <= 0 ? "in" : cashOut > 0 && cashIn <= 0 ? "out" : "";
   // Jurnal tanpa baris kas/bank (mis. pendapatan, HPP, penyesuaian) tidak punya bukti kas — tombol disembunyikan.
   const adaKas = cashLines.length > 0;
+  // G5-C (BK-1) — jurnal satu transaksi kas: bukti kas bernomor dari registri (bukan cetak cepat) bila izinnya ada.
+  const buktiRegistri = !!currentUser && je.source_type === "cash_transaction" && !!je.source_id
+    && can(currentUser.permissions, "cash_voucher", "view");
+  const [buktiBuka, setBuktiBuka] = useState(false);
 
   // S4 (pelatihan 18 Nov, standar N5) — pembatalan meminta alasan dan menyebut nominal & PT. Dulu hanya "Ya/Batal":
   // jurnal hilang dari buku besar tanpa alasan tercatat (Balik Jurnal sudah wajib alasan).
@@ -188,10 +198,14 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
         )}
         {/* G1-26 — hanya bukti kas yang sesuai arah kas jurnal ini (dulu "Payment Voucher" & "Received Voucher"
             selalu tampil berdua, juga untuk jurnal kas masuk). Arah tak jelas → keduanya; tanpa baris kas → tidak ada. */}
-        {adaKas && cashDir !== "in" && (
+        {buktiRegistri && (
+          <button type="button" data-testid="gl-journal-bukti-kas" className="secondary-button" onClick={() => setBuktiBuka(true)}>
+            <Printer size={13} aria-hidden="true" /> {cashDir === "in" ? "Bukti Kas Masuk" : "Bukti Kas Keluar"}</button>
+        )}
+        {!buktiRegistri && adaKas && cashDir !== "in" && (
           <button type="button" data-testid="gl-print-payment-voucher" className="secondary-button" onClick={() => printPaymentVoucher(je, entityName)}><Printer size={13} /> Bukti Kas Keluar</button>
         )}
-        {adaKas && cashDir !== "out" && (
+        {!buktiRegistri && adaKas && cashDir !== "out" && (
           <button type="button" data-testid="gl-print-received-voucher" className="secondary-button" onClick={() => printReceivedVoucher(je, entityName)}><Printer size={13} /> Bukti Kas Masuk</button>
         )}
         {/* Uji S4 (18 Nov): jurnal yang sudah dibalik tidak bisa dianulir (server menolak "sudah/sedang dibalik") — dulu
@@ -206,6 +220,9 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
         <AskKnButton type="journal_entry" id={je.id} label={je.number} buttonLabel="Tanya soal layar ini" />
         <button type="button" className="primary-button" onClick={onClose}>Tutup</button>
       </div>
+      {buktiBuka && (
+        <BuktiKasModal cashId={je.source_id} currentUser={currentUser} entities={entities} onClose={() => setBuktiBuka(false)} />
+      )}
     </DetailModal>
   );
 }

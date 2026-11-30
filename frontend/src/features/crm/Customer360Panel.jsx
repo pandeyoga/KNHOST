@@ -2,7 +2,7 @@ import { AskKnButton } from "../../components/AskKnButton";
 import KNDatePicker from "@/components/KNDatePicker";
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Edit3, UserCog, ShieldAlert, PhoneCall, MapPin, X, Wallet, Plus } from "lucide-react";
+import { Edit3, UserCog, ShieldAlert, PhoneCall, MapPin, X, Wallet, Plus, PiggyBank } from "lucide-react";
 import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
 import { formatCurrency } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
@@ -29,6 +29,7 @@ import { PromiseFields, PromiseStatusPill, promiseError, promiseText } from "./p
 import { CustomerCardHead, CustomerCasesSection, CustomerPaymentsSection } from "./CustomerCardSections";
 import CustomerOrdersShipments from "./CustomerOrdersShipments";   // G4-A — Pesanan & Surat Jalan berbarang
 import ReceivePaymentModal, { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
+import LaporBayarDialog from "../orders/payReport/LaporBayarDialog";   // G5-A T7 — Lapor titipan (E6 + B3)
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { entityShortById } from "../../utils/entityLabel";
 
@@ -59,6 +60,9 @@ const HIST_TABS = [
  *    "Riwayat Perubahan" (audit).
  * Kepala: nama, PT, empat angka (bagian `ringkasan`), tombol "Terima pembayaran" (`ar_receipt.create`; Semua PT → mati
  * + alasan tertulis di bilah sendiri). Bagian di luar `sections_allowed` tidak ditampilkan dan tidak dimuat.
+ * G5-A T7 (keputusan pemilik E6) — tombol "Terima titipan" di samping "Terima pembayaran" (`ar_receipt.create`, atau
+ * `payment_report.create` saja → langsung Lapor titipan); Semua PT → mati dengan `TEKS_PILIH_PT`. Kartu angka "Posisi
+ * bersih" membuka bagian Rekening Koran (tampilan Gabungan).
  */
 export default function Customer360Panel({ customerId, currentUser, salesUsers, selectedEntity, onBack, onChanged, onError,
   variant = "page" }) {
@@ -79,6 +83,8 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
   const canCredit = can(perms, "credit_profile", "view");   // CR-T1 — bagian Kredit (halaman CRM)
   const canAskCredit = can(perms, "credit_override", "create");   // CR-T3 — = POST …/credit-override
   const canReceive = can(perms, "ar_receipt", "create");   // MN-T3 — = POST /ar-receipts
+  const canLapor = can(perms, "payment_report", "create");   // G5-A T7 — = POST /customers/{id}/payment-reports
+  const canPutus = can(perms, "payment_report", "decide");   // G5-A T7 — transfer titipan langsung jadi kwitansi
   const allPt = !selectedEntity || selectedEntity === "all";
 
   useEffect(() => { load(); }, [customerId]); // eslint-disable-line
@@ -118,6 +124,11 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
     <button type="button" data-testid="customer-360-receive" className="primary-button btn-sm whitespace-nowrap" disabled={allPt}
       onClick={() => setModal("receive")}><Wallet size={13} aria-hidden="true" /> Terima pembayaran</button>
   );
+  const titipanBtn = (canReceive || canLapor) && (
+    <button type="button" data-testid="customer-360-receive-deposit" className="secondary-button btn-sm whitespace-nowrap"
+      disabled={allPt} onClick={() => setModal(canReceive ? "titipan" : "lapor_titipan")}>
+      <PiggyBank size={13} aria-hidden="true" /> Terima titipan</button>
+  );
 
   const body = (
     <div className="section-card self-start" data-testid="customer-360-sections">
@@ -141,7 +152,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
           </div>
         )}
         {active === "tindak_lanjut" && <HistoryTable data={data} tab="followups" />}
-        {active === "rekening_koran" && <CustomerStatementTab customer={data} currentUser={currentUser} selectedEntity={selectedEntity} />}
+        {active === "rekening_koran" && <CustomerStatementTab customer={data} currentUser={currentUser} selectedEntity={selectedEntity} bawaan="gabungan" />}
         {active === "riwayat" && (
           <div className="grid gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -188,17 +199,19 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
           </div>
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {receiveBtn}
+            {titipanBtn}
             {!isCard && <button data-testid="customer-360-edit" onClick={() => setShowEdit(true)} className="secondary-button btn-sm whitespace-nowrap"><Edit3 size={13} /> Ubah</button>}
             {!isCard && <AskKnButton type="customer" id={data.id} label={data.name} />}
             {!isCard && canReassign && <button data-testid="customer-360-reassign" onClick={() => setModal("reassign")} className="secondary-button btn-sm whitespace-nowrap"><UserCog size={13} /> Pindah Sales</button>}
           </div>
         </div>
-        {canReceive && allPt && (
+        {(canReceive || canLapor) && allPt && (
           <p className="section-body pt-0 text-fs-12 text-kn-text-2" data-testid="customer-360-receive-reason">{TEKS_PILIH_PT}</p>
         )}
         {allowed.has("ringkasan") && (
           <div className="section-body pt-0">
-            <CustomerCardHead customer={data} selectedEntity={selectedEntity} entityLabel={allPt ? headEntity : ""} />
+            <CustomerCardHead customer={data} selectedEntity={selectedEntity} entityLabel={allPt ? headEntity : ""}
+              onOpenStatement={allowed.has("rekening_koran") ? () => setSection("rekening_koran") : undefined} />
           </div>
         )}
       </div>
@@ -242,6 +255,15 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
 
       {modal === "receive" && (
         <ReceivePaymentModal customerId={data.id} customerName={data.name} onClose={() => setModal(null)} onDone={(m) => done(m)} />
+      )}
+      {modal === "titipan" && (
+        <ReceivePaymentModal customerId={data.id} customerName={data.name} titipanMode canDecide={canPutus}
+          testId="ar-receipt-titipan-modal" onLaporTitipan={canLapor ? () => setModal("lapor_titipan") : null}
+          onClose={() => setModal(null)} onDone={(m) => done(m)} />
+      )}
+      {modal === "lapor_titipan" && (
+        <LaporBayarDialog titipan={{ customerId: data.id, customerName: data.name, entityId: allPt ? "" : selectedEntity }}
+          onClose={() => setModal(null)} onDone={(rep) => done(`Laporan titipan ${rep?.number || ""} dikirim ke Finance.`)} />
       )}
       {modal === "reassign" && <ReassignModal customer={data} salesUsers={salesUsers} onClose={() => setModal(null)}
         onDone={(msg) => done(msg)} onError={onError} />}

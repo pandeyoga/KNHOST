@@ -616,7 +616,9 @@ BARIS_LAMA: dict = {'kas_keluar_manual': [{'account_code': '6-2000',
                        'description': 'Saldo awal Kas Toko KB1 KSC'}]}
 
 #: Perbaikan putaran 1 (I2) — `_entity_financials(ent_ksc)` direkam dari 663d0b2 (sebelum perbaikan I2).
-BARIS_LAMA["ringkasan_pt_tidak_aktif"] = {'ap': 0.0,
+# G4-C T4 — ringkasan per PT menambah kunci `ap_biaya` (Hutang Biaya 2-1120); PT tanpa tagihan biaya = 0.0, kunci lain
+# tidak berubah (pembanding sebelum/sesudah tetap berlaku untuk semua angka lama).
+BARIS_LAMA["ringkasan_pt_tidak_aktif"] = {'ap': 0.0, 'ap_biaya': 0.0,
  'ar': 0.0,
  'assets': 105400000.0,
  'balanced': True,

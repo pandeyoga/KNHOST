@@ -784,6 +784,84 @@ async def migrate_g3e1_bank_line_permission() -> Dict[str, Any]:
     return {"diberi": granted}
 
 
+G5C_MIGRATION_ID = "g5c:izin-kas-kecil"
+#: G5-C (KK-1/BK-1) — izin lama → izin baru kas kecil & bukti kas (keputusan M44: pemegang izin lama otomatis
+#: mendapatkannya). Pengeluaran kas kecil = pintu kas keluar kas kecil (dulu lewat kas manual `cash.*`).
+G5C_TURUNAN = (
+    (("cash", "view"), ("petty_expense", "view")),
+    (("cash", "create"), ("petty_expense", "create")),
+    (("cash", "approve"), ("petty_expense", "approve")),
+    (("cash", "delete"), ("petty_expense", "void")),
+    (("cash_settlement", "view"), ("reimbursement", "view")),
+    (("cash_settlement", "create"), ("reimbursement", "create")),
+    (("cash_settlement", "approve"), ("reimbursement", "approve")),
+    (("cash_settlement", "approve"), ("reimbursement", "void")),
+    (("cash_settlement", "pay"), ("reimbursement", "pay")),
+    (("cash", "view"), ("cash_voucher", "view")),
+    (("cash", "create"), ("cash_voucher", "create")),
+    (("cash", "delete"), ("cash_voucher", "void")),
+)
+#: Sumber daya baru G5-C (`pending_defaults` peran kustom yang barunya sudah diberikan migrasi ini dibersihkan).
+G5C_SUMBER_DAYA = ("petty_expense", "reimbursement", "cash_voucher")
+
+
+async def migrate_g5c_kas_kecil_permission() -> Dict[str, Any]:
+    """G5-C — sekali jalan (`g5c:izin-kas-kecil`): peran (kustom maupun bawaan yang matriksnya diubah Admin) yang memegang
+    izin lama (`G5C_TURUNAN`, mis. `cash.create` — dulu pintu satu-satunya untuk belanja dari kas kecil) diberi izin
+    barunya bila belum punya. Pasangan bawaan (`permissions_config.G5C_DEFAULT_PAIRS`) dicatat di `defaults_applied`
+    supaya `sync_permission_modules` tidak meneruskannya lagi (pencabutan sesudahnya bertahan). Pola
+    `migrate_g3e1_bank_line_permission`; dipanggil `bootstrap.run_bootstrap` sesudahnya."""
+    from permissions_config import G5C_DEFAULT_PAIRS
+    record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0})
+    if not record or record.get("migrations_applied") is None or \
+            G5C_MIGRATION_ID in (record.get("migrations_applied") or []):
+        return {"diberi": []}
+    matrix: Dict[str, Any] = record.get("matrix") or {}
+    customs = {c["id"]: c for c in await db.custom_roles.find({}, {"_id": 0}).to_list(500)}
+    granted: List[str] = []
+    for rid, perms in matrix.items():
+        if not isinstance(perms, dict):
+            continue
+        tambah = False
+        for (r_lama, a_lama), (r_baru, a_baru) in G5C_TURUNAN:
+            cur = list(perms.get(r_baru) or [])
+            if a_lama in (perms.get(r_lama) or []) and a_baru not in cur:
+                perms[r_baru] = cur + [a_baru]
+                tambah = True
+        if tambah:
+            granted.append(rid)
+    patch: Dict[str, Any] = {}
+    applied = record.get("defaults_applied")
+    if applied is not None:   # None = instalasi sebelum L01: garis dasar dibuat dari bawaan oleh sync_permission_modules
+        for rid, mods in G5C_DEFAULT_PAIRS.items():
+            done = applied.setdefault(rid, {})
+            for res, acts in mods.items():
+                cur = list(done.get(res) or [])
+                done[res] = cur + [a for a in acts if a not in cur]
+        patch["defaults_applied"] = applied
+    if granted:
+        patch.update({"matrix": matrix, "updated_at": now_iso()})
+    update: Dict[str, Any] = {"$addToSet": {"migrations_applied": G5C_MIGRATION_ID}}
+    if patch:
+        update["$set"] = patch
+    await db.permission_settings.update_one({"id": "default"}, update)
+    for cid in granted:
+        c = customs.get(cid)
+        if not c:
+            continue
+        pending = {k: v for k, v in (c.get("pending_defaults") or {}).items() if k not in G5C_SUMBER_DAYA}
+        await db.custom_roles.update_one({"id": cid}, {"$set": {
+            "levels": {k: v["level"] for k, v in levels_of(matrix.get(cid) or {}).items()},
+            "pending_defaults": pending, "updated_at": now_iso()}})
+    if granted:
+        from dependencies import audit
+        await audit("Sistem (migrasi G5-C)", "role_kas_kecil_permission_migrated", "permission_settings", "default",
+                    {"sumber_daya": list(G5C_SUMBER_DAYA), "peran": granted},
+                    reason="G5-C — pengeluaran kas kecil & reimbursement kini izin sendiri; pemegang izin lama "
+                           "mendapatkannya")
+    return {"diberi": granted}
+
+
 async def _buang_pasangan_tersimpan(migration_id: str, pairs: Any, resources: Any, *, pelaku: str,
                                     alasan: str) -> Dict[str, Any]:
     """Buang pasangan izin `pairs` (dan seluruh sumber daya `resources`) dari matriks tersimpan sekali jalan

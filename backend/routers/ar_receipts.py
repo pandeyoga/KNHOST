@@ -44,6 +44,9 @@ class ReceiptPayload(BaseModel):
     proof_url: str = Field("", max_length=500)
     mismatch_note: str = Field("", max_length=500)
     allocations: List[AllocationIn] = Field(default_factory=list)
+    # G5-A T2 (keputusan pemilik E6) — "Terima titipan": seluruh uang menjadi titipan pelanggan di PT kwitansi (tanpa
+    # alokasi, tanpa pakai titipan lama, tanpa keputusan selisih). Non-tunai oleh bukan pemutus → 409 `lapor_titipan`.
+    jadikan_titipan: bool = False
     # FASE G-3 — keputusan selisih pembayaran yang dipilih petugas di dialog:
     #   {"kind": "outstanding|reschedule|writeoff|deposit|allocate|refund",
     #    "reason_code": "...", "note": "...", "due_date": "...", "amount": 0,
@@ -61,11 +64,25 @@ async def open_orders(request: Request, customer_id: str = Query(...)) -> List[D
 
 
 @router.get("/ar-receipts/deposit")
-async def deposit_balance(request: Request, customer_id: str = Query(...)) -> Dict[str, Any]:
-    """Saldo deposit/kelebihan bayar customer (P2-5)."""
+async def deposit_balance(request: Request, customer_id: str = Query(...),
+                          entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
+    """Titipan pelanggan (P2-5) — G5-A T1 (keputusan pemilik M1): PER PT. `entity_id` (bawaan PT aktif; di luar
+    penugasan → 403) → `deposit_balance` titipan PT itu; G5-A R1 (T2 I-1) `deposit_ready` = yang boleh dipakai kwitansi PT
+    itu, `deposit_pending` + `pending[]` = titipan dari uang yang belum pasti (per kwitansi + sebab). Mode "Semua PT" →
+    `entity_id: "all"`, `deposit_balance: null` (tidak dijumlah lintas PT, N3) dan `by_entity` per PT cakupan."""
     await require_permission(request, "ar_receipt", "view")
-    bal = await ar_receipt_service.get_deposit_balance(customer_id)
-    return {"customer_id": customer_id, "deposit_balance": bal}
+    from entity_scope import resolve_scope_ids
+    from services import customer_deposit_service as cds
+    ctx = await entity_ctx(request)
+    req = (entity_id or "").strip()
+    rows = await cds.baris_per_pt(customer_id, resolve_scope_ids(ctx, None))
+    if req == "all" or (not req and ctx.view_all):
+        return {"customer_id": customer_id, "entity_id": "all", "deposit_balance": None, "by_entity": rows}
+    eid = resolve_requested_entity(ctx, req or None)
+    r = await cds.rincian(customer_id, eid)   # G5-A R1 (T2 I-1) — siap pakai vs menunggu kepastian
+    return {"customer_id": customer_id, "entity_id": eid,
+            "deposit_balance": await ar_receipt_service.get_deposit_balance(customer_id, eid),
+            "deposit_ready": r["siap"], "deposit_pending": r["menunggu"], "pending": r["pending"], "by_entity": rows}
 
 
 @router.get("/ar-receipts")

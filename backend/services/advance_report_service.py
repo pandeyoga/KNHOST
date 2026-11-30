@@ -3,7 +3,8 @@
 Saldo 2-1400 per pelanggan dari dua sumber:
 * **Uang muka pesanan** — pembayaran ber-`gl_bucket=advance` yang belum direklas ke Piutang
   (barang belum keluar), per pesanan, dengan umur sejak kwitansi tertua.
-* **Deposit / kelebihan bayar** — `customers.deposit_balance` (kas tak teralokasi, FASE G-3).
+* **Deposit / kelebihan bayar** — titipan pelanggan PER PT (G5-A T1, M1: `customer_deposit_service`; kas tak
+  teralokasi, FASE G-3). Baris per pelanggan = jumlah titipan di PT cakupan; `deposit_by_entity` merinci per PT.
 """
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -76,15 +77,21 @@ async def advance_report(entity_id: Optional[Any] = None, q: str = "") -> Dict[s
         c["advance_orders"] = round(c["advance_orders"] + tertahan, 2)
         c["oldest_days"] = max(c["oldest_days"], age)
 
-    # deposit / kelebihan bayar (tak terikat pesanan)
-    dep_flt: Dict[str, Any] = {"deposit_balance": {"$gt": EPS}}
-    if entity_id and entity_id != "all":
-        dep_flt["entity_id"] = entity_id
-    async for cst in db.customers.find(dep_flt, {"_id": 0, "id": 1, "name": 1, "deposit_balance": 1}):
+    # deposit / kelebihan bayar (tak terikat pesanan) — G5-A T1 (M1): titipan PER PT, hanya PT cakupan.
+    from services import customer_deposit_service as _cds
+    cakupan = entity_id if entity_id and entity_id != "all" else None
+    tunggal = cakupan if isinstance(cakupan, str) else None
+    async for cst in db.customers.find(_cds.saringan_bertitipan(tunggal), _cds.PROYEKSI):
+        per = {e: v for e, v in _cds.per_pt_dari(cst).items()
+               if cakupan is None or e in (set(cakupan.get("$in") or []) if isinstance(cakupan, dict) else {cakupan})}
+        dep = round(sum(per.values()), 2)
+        if dep <= EPS:
+            continue
         c = per_cust.setdefault(cst["id"], {
             "customer_id": cst["id"], "customer_name": cst.get("name", "—"),
             "advance_orders": 0.0, "deposit_balance": 0.0, "total": 0.0, "oldest_days": 0, "orders": []})
-        c["deposit_balance"] = round(float(cst.get("deposit_balance") or 0), 2)
+        c["deposit_balance"] = dep
+        c["deposit_by_entity"] = [{"entity_id": e, "deposit_balance": v} for e, v in sorted(per.items())]
 
     rows: List[Dict[str, Any]] = []
     ql = (q or "").strip().lower()

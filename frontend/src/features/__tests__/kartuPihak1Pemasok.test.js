@@ -128,6 +128,23 @@ test("kontrabon: faktur yang dipegang tampil di bawah baris; Bayar pada 'Dijadwa
   expect(q("supplier-360-pay-cb1")).toBeTruthy();
 });
 
+test("kontrabon tersamar (PK-17, tinjauan akhir G4 Kartu I-1) → Rp •••• di Bersih/Sisa/Nilai faktur, tanpa Bayar", async () => {
+  const M = "••••";
+  mockGet.mockImplementation((url) => {
+    if (url.endsWith("/suppliers/s1/360")) return Promise.resolve({ data: SUP(["kontrabon", "lainnya"]) });
+    if (url.includes("/card/kontrabon")) return Promise.resolve({ data: env([{ ...CB, amount_hidden: true,
+      totals: { net_payable: M, outstanding: M }, bills: [{ ...CB.bills[0], applied_amount: M }] }]) });
+    return Promise.resolve({ data: [] });
+  });
+  await mount(panel({ supplier: ["view"], contra_bon: ["view", "pay"] }));
+  await click(q("supplier-360-tab-kontrabon"));
+  const row = norm(q("supplier-360-cb-cb1").textContent);
+  expect(row).toContain("Rp ••••");
+  expect(row).not.toMatch(/Rp\s*0\b/);
+  expect(norm(q("supplier-360-cb-bills-cb1").textContent)).toContain("Rp ••••");
+  expect(q("supplier-360-pay-cb1")).toBeNull();
+});
+
 test("PO & retur berbarang; biaya masuk berhalaman tanpa Tampilkan; pembayaran tersamar → Rp ••••", async () => {
   await mount(panel());
   await click(q("supplier-360-tab-po_biaya"));

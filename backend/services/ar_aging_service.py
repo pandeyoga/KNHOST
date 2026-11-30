@@ -32,6 +32,7 @@ from services.customer_service import (
     DEAD_STATUSES,
 )
 from services import report_basis as rb
+from services import customer_deposit_service as _cds   # G5-A T1 (M1) — titipan per PT
 
 EPS = 0.01
 BUCKET_KEYS = ["current", "b1_30", "b31_60", "b61_90", "b90_plus"]
@@ -155,7 +156,7 @@ async def _load_scope(entity_id: Optional[Any], sales_id: Optional[str]):
     customers = [c async for c in db.customers.find(
         cust_filter,
         {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1, "payment_profile": 1,
-         "credit_limit": 1, "status": 1, "entity_id": 1, "deposit_balance": 1})]
+         "credit_limit": 1, "status": 1, "entity_id": 1, "deposit_balance": 1, "titipan_per_pt": 1})]
     sales_ids = {c.get("assigned_sales_id") for c in customers if c.get("assigned_sales_id")}
     smap = {}
     if sales_ids:
@@ -373,7 +374,8 @@ async def aging_report(entity_id: Optional[str] = None, sales_id: Optional[str] 
                     "assigned_sales_id": cust.get("assigned_sales_id", ""),
                     "assigned_sales_name": smap.get(cust.get("assigned_sales_id", ""), ""),
                     "credit_limit": 0.0,   # CR-T1 — diisi dari profil kredit efektif di bawah
-                    "deposit_balance": round(float(cust.get("deposit_balance", 0) or 0), 2),
+                    # G5-A T1 (M1) — titipan pelanggan di PT cakupan daftar ini (bukan jumlah semua PT)
+                    "deposit_balance": _cds.saldo_cakupan(cust, entity_id),
                     **_empty_buckets(),
                     "outstanding": 0.0, "overdue": 0.0, "denda": 0.0,
                     "oldest_days": 0, "orders": 0,
@@ -520,7 +522,8 @@ async def customer_aging_detail(customer_id: str, as_of: Optional[str] = None,
     customer = await db.customers.find_one(
         cust_q,
         {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1, "payment_profile": 1,
-         "credit_limit": 1, "status": 1, "deposit_balance": 1, "entity_id": 1},   # CR-T1: credit_limit/status → data lama
+         "credit_limit": 1, "status": 1, "deposit_balance": 1, "entity_id": 1,   # CR-T1: credit_limit/status → data lama
+         "titipan_per_pt": 1},
     )
     if not customer:
         return None
@@ -619,7 +622,7 @@ async def customer_aging_detail(customer_id: str, as_of: Optional[str] = None,
         "as_of": per,
         # CR-T1 — plafon yang BERLAKU (profil kredit PT pemilik data pelanggan), bukan `customers.credit_limit`.
         "credit_limit": round(float((await _plafon(customer))["credit_limit"] or 0), 2),
-        "deposit_balance": round(float(customer.get("deposit_balance", 0) or 0), 2),
+        "deposit_balance": _cds.saldo_cakupan(customer, list(entity_ids) if entity_ids else None),   # G5-A T1 (M1)
         "config": cfg,
         "bucket_labels": rb.label_kelompok_umur(edges),   # PK-41 (RP-12)
         "definitions": AR_DEFINITIONS,

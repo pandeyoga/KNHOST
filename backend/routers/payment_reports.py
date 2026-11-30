@@ -78,10 +78,34 @@ async def _pesanan_berpagar(request: Request, actor: Dict[str, Any], order_id: s
     return order
 
 
+LUAR_CAKUPAN = "Pelanggan ini di luar cakupan Anda."
+PESAN_PT_LAIN_LAPORAN = "Laporan ini milik badan usaha lain"
+
+
+async def _pelanggan_berpagar(request: Request, actor: Dict[str, Any], customer_id: str) -> Dict[str, Any]:
+    """G5-A T2 — pelanggan laporan titipan: ada (404) dan dalam cakupan pemanggil (`can_access_customer`, 403)."""
+    from services.customer_service import can_access_customer
+    customer = safe_doc(await db.customers.find_one({"id": customer_id}, {"_id": 0}))
+    if not customer:
+        raise HTTPException(status_code=404, detail="Pelanggan tidak ditemukan.")
+    if not await can_access_customer(actor, customer):
+        raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
+    return customer
+
+
 async def _laporan_berpagar(request: Request, actor: Dict[str, Any], report_id: str, *, tulis: bool = True):
     rep = await db.payment_reports.find_one({"id": report_id}, {"_id": 0})
     if not rep:
         raise HTTPException(status_code=404, detail="Laporan bayar tidak ditemukan")
+    if prs.laporan_titipan(rep):
+        # G5-A T2 — laporan titipan (tanpa pesanan): PT laporan ∈ penugasan (tulis: PT aktif kecuali mode Semua PT) +
+        # pelanggan dalam cakupan pemanggil. Kembalian pesanan = None.
+        ctx = await entity_ctx(request)
+        ent = rep.get("entity_id") or ""
+        if ent not in ctx.allowed_entity_ids or (tulis and not ctx.view_all and ent != ctx.active_entity_id):
+            raise HTTPException(status_code=403, detail=PESAN_PT_LAIN_LAPORAN)
+        await _pelanggan_berpagar(request, actor, rep.get("customer_id") or "")
+        return rep, None
     order = await _pesanan_berpagar(request, actor, rep.get("order_id", ""), tulis=tulis)
     return rep, order
 
@@ -106,6 +130,59 @@ async def create_payment_report(order_id: str, body: LaporBayarIn, request: Requ
     rep = await prs.create_report(order, body.model_dump(), actor)
     await audit(actor["name"], "payment_report_created", "sales_order", order_id,
                 {"report_id": rep["id"], "number": rep["number"], "amount": rep["amount"]})
+    return rep
+
+
+@router.get("/customers/{customer_id}/payment-reports")
+async def list_customer_payment_reports(customer_id: str, request: Request, cocok_nominal: Optional[float] = None,
+                                        cocok_tanggal: Optional[str] = None,
+                                        cocok_line_id: Optional[str] = None) -> Dict[str, Any]:
+    """G5-A T2 — laporan titipan (laporan bayar tanpa pesanan) satu pelanggan, PT cakupan sesi. Izin: salah satu
+    `payment_report.create`, `payment_report.decide`, `ar_receipt.view`; pelanggan dalam cakupan.
+
+    G5-A R2 — `cocok_nominal` + `cocok_tanggal` (form kwitansi dari mutasi): `cocok_ids` = laporan titipan menunggu di PT
+    aktif yang mungkin uang itu, menurut aturan pagar catat ganda yang SAMA (`laporan_titipan_cocok`: toleransi
+    `bank.kwitansi_otomatis_selisih_rp`, jendela `bank.date_window_days`). Mode Semua PT → `[]`.
+    G5-A R3 (M2) — `cocok_line_id` (dipakai layar): PT, nominal, dan tanggal BARIS MUTASI itu (PT yang sama dengan pagar
+    server = PT kwitansi), juga di mode Semua PT / PT sesi ≠ PT rekening; PT baris di luar penugasan → `[]`."""
+    from dependencies import require_any_permission
+    from entity_scope import resolve_scope_ids
+    actor = await require_any_permission(request, [("payment_report", "create"), ("payment_report", "decide"),
+                                                   ("ar_receipt", "view")])
+    await _pelanggan_berpagar(request, actor, customer_id)
+    putuskan = await has_permission(actor, "payment_report", "decide")
+    ctx = await entity_ctx(request)
+    cocok: list = []
+    if cocok_line_id:
+        ln = await db.bank_statement_lines.find_one({"id": cocok_line_id}, {"_id": 0, "entity_id": 1, "amount": 1,
+                                                                            "stmt_date": 1, "direction": 1})
+        if ln and (ln.get("direction") or "in") == "in" and (ln.get("entity_id") or "") in ctx.allowed_entity_ids:
+            cocok = [r["id"] for r in await prs.laporan_titipan_cocok(customer_id, ln["entity_id"], ln.get("amount"),
+                                                                      ln.get("stmt_date") or "")]
+    elif cocok_nominal is not None and cocok_tanggal and not ctx.view_all and ctx.active_entity_id:
+        cocok = [r["id"] for r in await prs.laporan_titipan_cocok(customer_id, ctx.active_entity_id, cocok_nominal,
+                                                                  cocok_tanggal)]
+    return {
+        "items": await prs.list_for_customer(customer_id, entity_ids=resolve_scope_ids(ctx, None),
+                                             pemutus=actor if putuskan else None),
+        "bisa_lapor": await has_permission(actor, "payment_report", "create"),
+        "bisa_putuskan": putuskan,
+        "cocok_ids": cocok,
+    }
+
+
+@router.post("/customers/{customer_id}/payment-reports")
+async def create_customer_payment_report(customer_id: str, body: LaporBayarIn, request: Request) -> Dict[str, Any]:
+    """G5-A T2 (E6 + B3) — "Lapor titipan": pelanggan mentransfer uang untuk dititipkan (tanpa pesanan). PT = PT aktif
+    sesi (mode Semua PT → 400). Finance menerima lewat `POST /payment-reports/{id}/terima` (kwitansi titipan)."""
+    actor = await require_permission(request, "payment_report", "create")
+    customer = await _pelanggan_berpagar(request, actor, customer_id)
+    ctx = await entity_ctx(request)
+    if ctx.view_all:
+        raise HTTPException(status_code=400, detail="Pilih satu PT untuk mencatat pembayaran.")
+    rep = await prs.create_report_titipan(customer, ctx.active_entity_id, body.model_dump(), actor)
+    await audit(actor["name"], "payment_report_created", "customer", customer_id,
+                {"report_id": rep["id"], "number": rep["number"], "amount": rep["amount"], "jenis": prs.JENIS_TITIPAN})
     return rep
 
 
@@ -145,7 +222,7 @@ async def terima_payment_report(report_id: str, request: Request, body: Optional
     rep, order = await _laporan_berpagar(request, actor, report_id)
     out = await prs.terima(rep, order, actor, kelebihan_titipan=bool(body and body.kelebihan_titipan))
     await audit(actor["name"], "payment_report_accepted", "payment_report", report_id,
-                {"number": rep.get("number", ""), "order_id": order["id"], "amount": rep.get("amount"),
+                {"number": rep.get("number", ""), "order_id": (order or {}).get("id", ""), "amount": rep.get("amount"),
                  "receipt_number": out["receipt_number"], "released": out["released"],
                  "waiting_bank": out["waiting_bank"], "lebih_bayar_titipan": out.get("lebih_bayar_titipan", 0)})
     # Sama dengan `POST /ar-receipts`: kirim WhatsApp kwitansi bila ada aturan aktif (efek samping, tidak menggagalkan).
@@ -153,7 +230,7 @@ async def terima_payment_report(report_id: str, request: Request, body: Optional
         from services import delivery_service as _ds
         rid = (out.get("report") or {}).get("receipt_id")
         if rid:
-            await _ds.dispatch_event("ar_receipt", rid, "created", order.get("entity_id"), actor.get("name"))
+            await _ds.dispatch_event("ar_receipt", rid, "created", (order or rep).get("entity_id"), actor.get("name"))
     except Exception as exc:  # noqa: BLE001
         logger.warning("[payment_report] kirim kwitansi %s gagal diabaikan: %s", report_id, exc)
     return out
@@ -166,7 +243,8 @@ async def tolak_payment_report(report_id: str, body: TolakIn, request: Request) 
     rep, order = await _laporan_berpagar(request, actor, report_id)
     out = await prs.tolak(rep, order, body.reason or "", actor)
     await audit(actor["name"], "payment_report_rejected", "payment_report", report_id,
-                {"number": rep.get("number", ""), "order_id": order["id"], "reason": out.get("reason", "")})
+                {"number": rep.get("number", ""), "order_id": (order or {}).get("id", ""),
+                 "reason": out.get("reason", "")})
     return out
 
 

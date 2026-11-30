@@ -213,3 +213,16 @@ test("G2-C1: itemsPerubahan mengirim sakelar satu-satunya pemegang izin hanya bi
   expect(itemsPerubahan(d, { rows: {}, satu_pemegang_boleh_sendiri: false }, "all", "x")).toEqual([
     { key: "kontrol.satu_pemegang_boleh_sendiri", value: false, reason: "x", scope_type: "global", scope_id: "" }]);
 });
+
+test("G5-C R1 (T2 M3): batas berlapis lokasi menautkan kartu pengaturannya (panel Atur per lokasi)", async () => {
+  const kk = { ...row("pengeluaran_kas_kecil", "Pengeluaran kas kecil", BAGIAN[0], "1", true), batas_per_lokasi: true };
+  mockGet.mockResolvedValue({ data: DATA({ rows: [kk, row("setujui_po", "Persetujuan PO", BAGIAN[0], "1", true)] }) });
+  const terima = [];
+  const dengar = (e) => terima.push(e.detail);
+  window.addEventListener("kn-open-config", dengar);
+  await mount();
+  expect(q("dual-limit-loc-setujui_po")).toBeNull();
+  await click(q("dual-limit-loc-pengeluaran_kas_kecil"));
+  window.removeEventListener("kn-open-config", dengar);
+  expect(terima.map((d) => d.key)).toEqual(["kontrol.pengeluaran_kas_kecil.batas_nominal"]);
+});
