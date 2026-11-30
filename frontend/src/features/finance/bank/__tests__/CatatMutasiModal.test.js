@@ -215,3 +215,14 @@ test("ReconLinesTable: Tolak pengajuan beralasan; baris terkunci tanpa Cocokkan/
   expect(q(host, "recon-dok-menunggu-C2").textContent).toContain("KSC/PDN-0002");
   for (const tid of ["recon-matchbtn", "recon-ignore", "recon-pick", "recon-catat"]) expect(q(host, `${tid}-C3`)).not.toBeNull();
 });
+
+test("Pindah dana: Pindah Dana yang sudah ada untuk sisi ini → ditautkan tanpa memilih rekening", async () => {
+  mockGet.mockImplementation(() => Promise.resolve({ data: pilihan({ jenis: [
+    { id: "pindah_dana", label: "Pindah dana", tersedia: true, alasan: "", rekening: [{ id: "ba_b", name: "Mandiri" }],
+      pdn_terbuka: [{ id: "pdn_1", number: "KSC/PDN-0007", status: "selesai", rekening_lawan: "BCA Operasional" }] }] }) }));
+  const host = await mount(<CatatMutasiModal line={{ ...LINE, direction: "in" }} onClose={() => {}} onDone={() => {}} />);
+  expect(q(host, "recon-catat-pdn-ada").textContent).toContain("KSC/PDN-0007");
+  expect(q(host, "recon-catat-rekening")).toBeNull();
+  await klik(q(host, "recon-catat-submit"));
+  expect(mockPost.mock.calls[0][1]).toEqual({ jenis: "pindah_dana", note: "" });
+});

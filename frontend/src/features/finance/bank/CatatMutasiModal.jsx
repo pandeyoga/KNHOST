@@ -61,9 +61,11 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
   const pilih = useMemo(() => (data?.jenis || []).find((j) => j.id === jenis) || null, [data, jenis]);
   const berakunPilihan = pilih && ["biaya", "pendapatan"].includes(pilih.id);
   const lampiran = data?.lampiran || [];
+  // Perbaikan putaran 1 (I-3) — Pindah Dana yang sudah ada untuk sisi rekening ini: baris menaut ke kasnya.
+  const pdnAda = pilih?.id === "pindah_dana" && (pilih.pdn_terbuka || []).length === 1 ? pilih.pdn_terbuka[0] : null;
   const kurang = !pilih || !pilih.tersedia
     || (berakunPilihan && !isi.account_code)
-    || (pilih.id === "pindah_dana" && !isi.rekening_lawan_id)
+    || (pilih.id === "pindah_dana" && !pdnAda && !isi.rekening_lawan_id)
     || (pilih.id === "setor_pajak" && (!isi.pajak_jenis || !isi.masa))
     || (pilih.id === "setor_gaji" && (!isi.gaji_jenis || !isi.masa))
     || (pilih.lampiran_wajib && lampiran.length === 0);
@@ -106,7 +108,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
     if (kurang) return;
     const body = { jenis: pilih.id, note: isi.note };
     if (berakunPilihan) body.account_code = isi.account_code;
-    if (pilih.id === "pindah_dana") body.rekening_lawan_id = isi.rekening_lawan_id;
+    if (pilih.id === "pindah_dana" && !pdnAda) body.rekening_lawan_id = isi.rekening_lawan_id;
     if (pilih.id === "setor_pajak") Object.assign(body, { pajak_jenis: isi.pajak_jenis, masa: isi.masa, referensi: isi.referensi });
     if (pilih.id === "setor_gaji") Object.assign(body, { gaji_jenis: isi.gaji_jenis, masa: isi.masa, referensi: isi.referensi });
     setBusy(true); setErr("");
@@ -175,7 +177,13 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
                   Akun: <b>{akunLabel(pilih.akun[0])}</b> (dari Pemetaan Akun PT ini)
                 </p>
               )}
-              {pilih.id === "pindah_dana" && (
+              {pdnAda && (
+                <p className="text-fs-12 text-kn-text" data-testid="recon-catat-pdn-ada">
+                  Ditautkan ke Pindah Dana <b>{pdnAda.number}</b> yang sudah ada (rekening {pdnAda.rekening_lawan}) —
+                  tidak membuat Pindah Dana baru.
+                </p>
+              )}
+              {pilih.id === "pindah_dana" && !pdnAda && (
                 <div>
                   <label className="field-label">
                     {ln.direction === "in" ? "Rekening asal" : "Rekening tujuan"} <span className="req">*</span>

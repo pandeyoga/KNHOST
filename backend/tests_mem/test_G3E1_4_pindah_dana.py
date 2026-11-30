@@ -299,3 +299,74 @@ async def test_G3E1_T4_U12_setujui_pdn_yang_barisnya_sudah_cocok_lain_ditolak(kl
     finally:
         await resolver.clear_layer("kontrol.pindah_dana.min_orang", scope_type="entity", scope_id=pt["id"],
                                    actor="uji", reason="pulihkan")
+
+
+# ── Perbaikan putaran 1 (I-3) — sisi lain yang diimpor belakangan menaut ke Pindah Dana yang sudah ada ───────────────
+async def test_G3E1_T4_U13_sisi_lain_diimpor_hari_berbeda_menaut_pdn_yang_ada(klien, db, pt):
+    keluar = await _baris(db, pt["id"], A, "out", 444_000, "2026-11-21")
+    r = await _catat(klien, pt["h"], keluar, rekening_lawan_id=B)
+    assert r.status_code == 200 and "belum ditemukan" in r.json()["pesan"], r.text
+    d = await db.fund_transfers.find_one({"dari_mutasi.line_id": keluar}, {"_id": 0})
+    # mutasi rekening B diimpor dua hari kemudian (bank lain, hari berbeda)
+    masuk = await _baris(db, pt["id"], B, "in", 444_000, "2026-11-23")
+    j = (await klien.get(f"{BASE}/{masuk}/catat-pilihan", headers=pt["h"])).json()
+    pd = {x["id"]: x for x in j["jenis"]}["pindah_dana"]
+    assert pd["tersedia"] is True and [x["number"] for x in pd["pdn_terbuka"]] == [d["number"]], pd
+    n = await db.fund_transfers.count_documents({})
+    r = await _catat(klien, pt["h"], masuk)   # tanpa rekening lawan: Pindah Dana yang ada dipakai
+    assert r.status_code == 200 and d["number"] in r.json()["pesan"], r.text
+    assert await db.fund_transfers.count_documents({}) == n   # tidak ada Pindah Dana kedua
+    lm = await _line(db, masuk)
+    assert lm["status"] == "matched" and lm["allocations"] == [{"txn_id": d["kas_ids"]["terima"], "amount": 444_000.0}]
+    assert lm["dari_mutasi"]["doc_id"] == d["id"] and lm["dari_mutasi"]["pasangan_dari"] == keluar
+    # memilih rekening lawan yang berbeda dengan Pindah Dana itu = perpindahan lain → boleh dokumen baru
+    lain = await _baris(db, pt["id"], B, "in", 444_000, "2026-11-23")
+    r = await _catat(klien, pt["h"], lain, rekening_lawan_id=C)
+    assert r.status_code == 200, r.text
+    assert await db.fund_transfers.count_documents({}) == n + 1
+
+
+async def test_G3E1_T4_U14_pdn_manual_dari_menu_dipakai_baris_mutasi(klien, db, pt):
+    r = await klien.post("/api/fund-transfers", headers=pt["h"], json={
+        "entity_id": pt["id"], "rekening_asal_id": A, "rekening_tujuan_id": C, "nominal": 555_000, "biaya": 0,
+        "tanggal_kirim": "2026-11-24", "tanggal_terima": "2026-11-24", "catatan": "pindah manual"})
+    assert r.status_code == 200, r.text
+    d = await db.fund_transfers.find_one({"id": r.json()["id"]}, {"_id": 0})
+    keluar = await _baris(db, pt["id"], A, "out", 555_000, "2026-11-24")
+    n = await db.fund_transfers.count_documents({})
+    r = await _catat(klien, pt["h"], keluar, rekening_lawan_id=C)
+    assert r.status_code == 200 and d["number"] in r.json()["pesan"], r.text
+    assert await db.fund_transfers.count_documents({}) == n
+    assert (await _line(db, keluar))["allocations"] == [{"txn_id": d["kas_ids"]["kirim"], "amount": 555_000.0}]
+
+
+async def test_G3E1_T4_U15_pdn_lain_menunggu_menolak_dokumen_kedua(klien, db, pt, akun, sesi):
+    await resolver.set_value("kontrol.pindah_dana.min_orang", "2", scope_type="entity", scope_id=pt["id"],
+                             actor="uji", reason="uji G3-E1 T4")
+    try:
+        h_fin = await sesi(await akun("finance", entitas=(pt["id"],)), entitas=pt["id"])
+        keluar = await _baris(db, pt["id"], A, "out", 666_000, "2026-11-25")
+        assert (await _catat(klien, h_fin, keluar, rekening_lawan_id=B)).json()["hasil"] == "menunggu_persetujuan"
+        d = await db.fund_transfers.find_one({"dari_mutasi.line_id": keluar}, {"_id": 0})
+        masuk = await _baris(db, pt["id"], B, "in", 666_000, "2026-11-25")
+        n = await db.fund_transfers.count_documents({})
+        r = await _catat(klien, pt["h"], masuk, rekening_lawan_id=A)
+        assert r.status_code == 409 and d["number"] in r.json()["detail"], r.text
+        assert await db.fund_transfers.count_documents({}) == n
+        # disetujui → sisi utama tertaut DAN pasangan di rekening B ikut tertaut
+        assert (await klien.post(f"/api/fund-transfers/{d['id']}/approve", headers=pt["h"])).status_code == 200
+        assert (await _line(db, keluar))["status"] == "matched"
+        assert (await _line(db, masuk))["status"] == "matched"
+    finally:
+        await resolver.clear_layer("kontrol.pindah_dana.min_orang", scope_type="entity", scope_id=pt["id"],
+                                   actor="uji", reason="pulihkan")
+
+
+async def test_G3E1_T4_U16_rekening_lawan_beda_dengan_pdn_baris_ini_409(klien, db, pt, paksa_jurnal_gagal):
+    """Rencana T4: PDN dari baris ini sudah ada (jurnal gagal → baris belum tertaut) lalu dicatat dengan rekening lain."""
+    keluar = await _baris(db, pt["id"], A, "out", 777_000, "2026-11-26")
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=1):
+        assert (await _catat(klien, pt["h"], keluar, rekening_lawan_id=B)).status_code == 409
+    r = await _catat(klien, pt["h"], keluar, rekening_lawan_id=C)
+    assert r.status_code == 409 and "rekening lain" in r.json()["detail"], r.text
+    assert await db.fund_transfers.count_documents({"dari_mutasi.line_id": keluar}) == 1
