@@ -253,6 +253,39 @@ def _harus_draf(bill: Dict[str, Any]) -> None:
                                                      "atau batalkan dulu bila perlu dikoreksi."))
 
 
+async def _periksa_dari_mutasi(bill: Dict[str, Any], isi: Dict[str, Any]) -> None:
+    """G6-C (RB-2) — tagihan yang lahir dari baris mutasi dibayar PENUH dari mutasi itu: total tetap = nominal mutasi dan
+    tanggal tagihan tidak sesudah tanggal mutasi (400, tanpa tulisan)."""
+    dm = bill.get("dari_mutasi") or {}
+    if not dm.get("line_id"):
+        return
+    ln = await db.bank_statement_lines.find_one({"id": dm["line_id"]}, {"_id": 0, "amount": 1, "stmt_date": 1}) or {}
+    if ln and _sen(isi["grand_total"]) != _sen(ln.get("amount")):
+        raise HTTPException(status_code=400, detail=(
+            f"Tagihan ini dibuat dari mutasi bank {rupiah(_r(ln.get('amount')))}: totalnya harus tetap sama dengan "
+            "nominal mutasi. Untuk nominal lain, batalkan tagihan ini lalu catat lagi dari mutasinya."))
+    tgl = ln.get("stmt_date") or dm.get("stmt_date") or ""
+    if tgl and isi.get("bill_date") and isi["bill_date"] > tgl:
+        raise HTTPException(status_code=400, detail=(f"Tanggal tagihan {isi['bill_date']} tidak boleh sesudah tanggal "
+                                                     f"mutasi bank {tgl} yang membayarnya."))
+
+
+async def _sesudah_posting(hasil: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-C — kait SESUDAH tagihan biaya terposting (ajukan jalur langsung, setujui): (RB-2) tagihan dari baris mutasi
+    dibayar dari baris itu dan barisnya ditautkan (`bank_line_booking_service.tautkan_dokumen`; baris yang sedang
+    dipegang alur "Catat dari mutasi" dilewati — alur itu sendiri yang membayar). Galat kait tidak membatalkan posting:
+    penanda baris memuat pesannya dan "Catat dari mutasi" di baris itu meneruskan."""
+    if not (hasil.get("dari_mutasi") or {}).get("line_id"):
+        return hasil
+    from services import bank_line_booking_service as cdm
+    await cdm.tautkan_dokumen("vendor_bill", hasil["id"])
+    fresh = await db.vendor_bills.find_one({"id": hasil["id"]}, {"_id": 0})
+    if not fresh:
+        return hasil
+    from routers.vendor_bills import _hydrate
+    return _hydrate(safe_doc(fresh))
+
+
 async def ubah(bill: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Ubah draf (isi lengkap seperti saat dibuat). Pengubah dicatat (`editors`) — pembanding orang kedua (F6)."""
     from dependencies import audit
@@ -260,6 +293,7 @@ async def ubah(bill: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
     from pymongo.errors import DuplicateKeyError
     _harus_draf(bill)
     isi = await _isi(data, bill["entity_id"], kecuali=bill["id"])
+    await _periksa_dari_mutasi(bill, isi)
     sebelum = {k: bill.get(k) for k in ("grand_total", "ppn_amount", "bill_date", "supplier_id")}
     try:
         baru = await db.vendor_bills.find_one_and_update(
@@ -405,8 +439,9 @@ async def ajukan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
             "submitted_at": now_iso(), "budget_check": budget}
     if langsung:
         from routers.vendor_bills import _post_bill
-        return await _post_bill(bill["id"], actor, note="diposting pengaju (di bawah batas dua orang)",
-                                match={"status": "draft", **versi(bill)}, tambahan=sets)
+        return await _sesudah_posting(await _post_bill(
+            bill["id"], actor, note="diposting pengaju (di bawah batas dua orang)",
+            match={"status": "draft", **versi(bill)}, tambahan=sets))
     baru = await db.vendor_bills.find_one_and_update(
         {"id": bill["id"], "status": "draft", **versi(bill)},
         {"$set": {**sets, "updated_at": now_iso(), "status": "pending_approval", "approval_required": True, "approval_status": "pending",
@@ -439,10 +474,11 @@ async def setujui(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]
     # G4-C R1 (C6-1, M6-2) — setuju + posting dalam SATU tulisan bersyarat `pending_approval` + versi bacaan: tolak (→ draf)
     # lalu ubah di sela membuat tulisan ini gagal (409) — tanpa kolom setuju basi.
     from routers.vendor_bills import _post_bill
-    return await _post_bill(bill["id"], actor, note=f"disetujui oleh {actor.get('name', '')}",
-                            match={"status": "pending_approval", **versi(bill)},
-                            tambahan={"approved_by": actor.get("name", ""), "approved_by_id": actor.get("id", ""),
-                                      "approved_at": now_iso(), "budget_check": budget})
+    return await _sesudah_posting(await _post_bill(
+        bill["id"], actor, note=f"disetujui oleh {actor.get('name', '')}",
+        match={"status": "pending_approval", **versi(bill)},
+        tambahan={"approved_by": actor.get("name", ""), "approved_by_id": actor.get("id", ""),
+                  "approved_at": now_iso(), "budget_check": budget}))
 
 
 async def tolak(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -563,6 +599,9 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
             projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     await audit(actor.get("name", ""), "expense_bill_cancelled", "vendor_bill", bill["id"],
                 {"bill_number": bill.get("bill_number"), "from": status}, reason=alasan)
+    if (bill.get("dari_mutasi") or {}).get("line_id"):   # G6-C (RB-2) — baris mutasi asalnya bebas lagi
+        from services import bank_line_booking_service as cdm
+        await cdm.lepas_tanda_dokumen("vendor_bill", bill["id"])
     return safe_doc(baru)
 
 
