@@ -91,6 +91,32 @@ async def _target(kind: str, target_id: str) -> Dict[str, Any]:
     return doc
 
 
+async def pagar_dari_mutasi(kind: str, target_id: str, bank_line_id: str = "") -> None:
+    """G6-C putaran perbaikan 1 (RB-2) — tagihan biaya yang lahir dari baris mutasi bank ("dibayar dari mutasi ini",
+    `vendor_bills.dari_mutasi`) hanya dibayar dari baris itu (Catat dari mutasi). Bayar pemasok / kontrabon dari sumber
+    lain → 409 yang menunjuk mutasinya; tanpa itu baris mutasi tertahan selamanya oleh tagihan yang lunas di tempat lain."""
+    if kind == "vendor_bill":
+        bills = [await db.vendor_bills.find_one({"id": target_id}, {"_id": 0, "bill_number": 1, "dari_mutasi": 1})]
+    else:
+        cb = await db.contra_bons.find_one({"id": target_id}, {"_id": 0, "bills": 1}) or {}
+        ids = [b.get("bill_id") for b in cb.get("bills") or [] if b.get("bill_id")]
+        bills = [b async for b in db.vendor_bills.find({"id": {"$in": ids}, "dari_mutasi.line_id": {"$exists": True}},
+                                                         {"_id": 0, "bill_number": 1, "dari_mutasi": 1})]
+    for b in bills:
+        dm = (b or {}).get("dari_mutasi") or {}
+        if not dm.get("line_id") or (kind == "vendor_bill" and bank_line_id == dm["line_id"]):
+            continue
+        ln = await db.bank_statement_lines.find_one({"id": dm["line_id"]}, {"_id": 0, "amount": 1, "stmt_date": 1,
+                                                                            "bank_account_id": 1}) or {}
+        acc = await db.bank_accounts.find_one({"id": ln.get("bank_account_id") or dm.get("bank_account_id") or ""},
+                                              {"_id": 0, "name": 1}) or {}
+        raise ApPaymentError(
+            f"Tagihan {b.get('bill_number') or ''} dibuat dari mutasi bank {ln.get('stmt_date') or dm.get('stmt_date', '')}"
+            f" {rupiah(float(ln.get('amount') or 0))} di {acc.get('name') or 'rekening mutasinya'} dan dibayar dari "
+            "mutasi itu — selesaikan dari Keuangan › Rekonsiliasi Bank, baris mutasinya (Catat dari mutasi), bukan dari "
+            "Bayar pemasok atau kontrabon.", 409)
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 #  Bacaan pendukung layar
 # ═════════════════════════════════════════════════════════════════════════════
@@ -491,6 +517,7 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
                       alasan_potongan: str = "") -> Dict[str, Any]:
     if kind not in KINDS:
         raise ApPaymentError(f"Jenis dokumen tidak dikenal: {kind}", 400)
+    await pagar_dari_mutasi(kind, target_id, bank_line_id)   # G6-C putaran perbaikan 1 (RB-2)
     key = idempotency_key or (f"bank_line:{bank_line_id}" if bank_line_id else "") or new_id("acak")
     iid = intent_id_for(kind, target_id, key)
     req_hash = _request_hash(amount, paid_at, bank_account_id, method, potongan_uang_muka, alasan_potongan)

@@ -47,6 +47,8 @@ REF_LABEL = {
     "reimbursement_claim": "klaim reimbursement",        # G5-C (KK-1) — bayar hutang reimburse klaim karyawan
     "supplier_prepayment": "uang muka pemasok",          # G5-B (E7 + VB-4) — bayar Uang Muka Pemasok (UMP)
     "supplier_prepayment_return": "pengembalian uang muka pemasok",   # G5-B — kembali / jaminan kembali
+    "fixed_asset_disposal": "pelepasan aset tetap",       # G6-C (AT-2) — hasil jual aset ke rekening
+    "fixed_asset_disposal_receipt": "pelunasan pelepasan aset",   # G6-C — pelunasan piutang pelepasan
 }
 
 #: Kas & Bank 1 (Tugas 5) — kategori kas manual "Transfer / Top-up" ditutup untuk kas manual BARU: setor tunai, isi kas

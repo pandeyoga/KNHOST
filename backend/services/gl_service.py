@@ -3734,58 +3734,92 @@ def _tandai_akun_tetap(lines: List[Dict[str, Any]], fixed_codes: Sequence[str]) 
             ln["fixed_account"] = True
 
 
-async def post_asset_disposal(*, asset_id: str, entity_id: str, acquisition_cost: float,
-                              accumulated: float, proceeds: float, asset_acc: str,
-                              acc_dep_acc: str = ACC_FA_ACCUM_DEP, cash_acc: str = "",
-                              gain_acc: str = ACC_FA_GAIN, loss_acc: str = ACC_FA_LOSS,
-                              label: str = "", date: str = "",
-                              fixed_codes: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
-    """R6.2 — Pelepasan/disposal aset tetap → GL (menyertakan gain/loss).
-      Dr 1-2900 Akumulasi Penyusutan (hapus akumulasi)
-      Dr 1-1100 Kas/Bank (proceeds, bila ada)
-      [Dr 6-9500 Rugi Pelepasan]   ← bila proceeds < book value
-      Cr <akun aset>  (harga perolehan)
-      [Cr 4-9100 Laba Pelepasan]   ← bila proceeds > book value
-    book_value = acquisition_cost − accumulated; gain_loss = proceeds − book_value.
-    Self-balancing (lihat pembuktian POC). Idempotent per asset (source_type='fixed_asset_disposal').
-    Kas & Bank 1 — hasil pelepasan tidak punya dokumen kas / rekening: `cash_acc` kosong = akun kas besar lama
-    (`akun_kas` tanpa rekening); di PT yang sudah memakai akun per rekening jurnalnya ditandai
-    `ref.kas_belum_tertaut`."""
+def baris_pelepasan(*, acquisition_cost: float, accumulated: float, proceeds: float, asset_acc: str,
+                    acc_dep_acc: str = ACC_FA_ACCUM_DEP, cash_acc: str = "", gain_acc: str = ACC_FA_GAIN,
+                    loss_acc: str = ACC_FA_LOSS, label: str = "", ppn_amount: float = 0.0,
+                    ppn_acc: str = ACC_PPN_OUT, receivable_acc: str = "",
+                    fixed_codes: Sequence[str] = ()) -> List[Dict[str, Any]]:
+    """R6.2 · G6-C (AT-2) — baris jurnal pelepasan aset (SATU sumber untuk jurnal dan PERIKSA-nya):
+      Dr Akumulasi (yang dihapus) · Dr Kas rekening ATAU Piutang pelepasan (hasil + PPN) · [Dr Rugi]
+      / Cr Aset (harga perolehan yang dilepas) · [Cr PPN Keluaran] · [Cr Laba].
+    Laba/rugi = hasil (DPP, tanpa PPN) − nilai buku; akun laba/rugi & PPN keluaran = kode bawaan yang dialihkan
+    Pemetaan Akun PT (`aset.laba_pelepasan`, `aset.rugi_pelepasan`, `penjualan.ppn_keluaran`). Akun piutang pelepasan
+    sudah hasil pemetaan khusus (`aset.piutang_pelepasan`) → dipakai apa adanya."""
     acquisition_cost = round(float(acquisition_cost or 0), 2)
     accumulated = round(float(accumulated or 0), 2)
     proceeds = round(float(proceeds or 0), 2)
-    if await _already_posted("fixed_asset_disposal", asset_id):
-        return None
-    await seed_default_coa()
-    ref = None
-    if not cash_acc:
-        kas = await akun_kas_tanpa_dokumen(entity_id or "", "kas_besar")
-        cash_acc = kas["account_code"]
-        if proceeds > EPS and kas["belum_tertaut"]:
-            ref = {"kas_belum_tertaut": True}
+    ppn = round(float(ppn_amount or 0), 2)
+    terima = round(proceeds + ppn, 2)
     book_value = round(acquisition_cost - accumulated, 2)
     gain_loss = round(proceeds - book_value, 2)
-    lbl = label or asset_id
+    lbl = label or ""
     lines: List[Dict[str, Any]] = []
     if accumulated > EPS:
         lines.append({"account_code": acc_dep_acc, "debit": accumulated, "credit": 0.0,
                       "description": f"Hapus akumulasi penyusutan {lbl}"})
-    if proceeds > EPS:
-        lines.append({"account_code": cash_acc, "debit": proceeds, "credit": 0.0,
-                      "description": f"Hasil pelepasan {lbl}"})
+    if terima > EPS:
+        if receivable_acc:
+            lines.append({"account_code": receivable_acc, "debit": terima, "credit": 0.0, "fixed_account": True,
+                          "description": f"Piutang hasil pelepasan {lbl}"})
+        else:
+            lines.append({"account_code": cash_acc, "debit": terima, "credit": 0.0,
+                          "description": f"Hasil pelepasan {lbl}"})
     if gain_loss < -EPS:  # RUGI
         lines.append({"account_code": loss_acc, "debit": round(-gain_loss, 2), "credit": 0.0,
                       "description": f"Rugi pelepasan {lbl}"})
     lines.append({"account_code": asset_acc, "debit": 0.0, "credit": acquisition_cost,
                   "description": f"Hapus aset {lbl} (harga perolehan)"})
+    if ppn > EPS:
+        lines.append({"account_code": ppn_acc, "debit": 0.0, "credit": ppn, "description": f"PPN keluaran pelepasan {lbl}"})
     if gain_loss > EPS:  # LABA
         lines.append({"account_code": gain_acc, "debit": 0.0, "credit": round(gain_loss, 2),
                       "description": f"Laba pelepasan {lbl}"})
     _tandai_akun_tetap([ln for ln in lines if ln["account_code"] == acc_dep_acc], fixed_codes)
+    return lines
+
+
+async def preflight_pelepasan(*, entity_id: str, date: str, **kw: Any) -> None:
+    """G6-C (AT-2) — PERIKSA baris jurnal pelepasan (`baris_pelepasan`) tanpa tulisan: akun aktif & boleh diposting,
+    pemetaan, periode. Melempar `JournalValidationError` / `ClosedPeriodError`."""
+    await seed_default_coa()
+    lines = baris_pelepasan(**kw)
+    await preflight_entry(lines=lines, entity_id=entity_id or "", date=date or now_iso(),
+                          source_type="fixed_asset_disposal")
+
+
+async def post_asset_disposal(*, asset_id: str, entity_id: str, acquisition_cost: float,
+                              accumulated: float, proceeds: float, asset_acc: str,
+                              acc_dep_acc: str = ACC_FA_ACCUM_DEP, cash_acc: str = "",
+                              gain_acc: str = ACC_FA_GAIN, loss_acc: str = ACC_FA_LOSS,
+                              label: str = "", date: str = "",
+                              fixed_codes: Sequence[str] = (), ppn_amount: float = 0.0,
+                              receivable_acc: str = "", source_id: str = "") -> Optional[Dict[str, Any]]:
+    """R6.2 — Pelepasan/disposal aset tetap → GL (baris: `baris_pelepasan`). Idempotent per `source_id`
+    (source_type='fixed_asset_disposal'; bawaan = id aset; pelepasan sebagian G6-C = `<aset>:lepas:<n>`, P4).
+    Kas & Bank 1 — hasil pelepasan LAMA tanpa dokumen kas / rekening: `cash_acc` kosong = akun kas besar lama
+    (`akun_kas` tanpa rekening); di PT yang sudah memakai akun per rekening jurnalnya ditandai `ref.kas_belum_tertaut`.
+    G6-C (AT-2) — pelepasan berdokumen mengirim `cash_acc` rekening (kas lewat `cash_ledger.create_cash`, jurnal milik
+    pelepasan) atau `receivable_acc` (piutang pelepasan), dan `ppn_amount` (PPN keluaran)."""
+    sid = source_id or asset_id
+    if await _already_posted("fixed_asset_disposal", sid):
+        return None
+    await seed_default_coa()
+    ref = None
+    terima = round(float(proceeds or 0) + float(ppn_amount or 0), 2)
+    if not cash_acc and not receivable_acc:
+        kas = await akun_kas_tanpa_dokumen(entity_id or "", "kas_besar")
+        cash_acc = kas["account_code"]
+        if terima > EPS and kas["belum_tertaut"]:
+            ref = {"kas_belum_tertaut": True}
+    lbl = label or asset_id
+    lines = baris_pelepasan(acquisition_cost=acquisition_cost, accumulated=accumulated, proceeds=proceeds,
+                            asset_acc=asset_acc, acc_dep_acc=acc_dep_acc, cash_acc=cash_acc, gain_acc=gain_acc,
+                            loss_acc=loss_acc, label=lbl, ppn_amount=ppn_amount, receivable_acc=receivable_acc,
+                            fixed_codes=fixed_codes)
     return await _insert_entry(
         lines=lines, description=f"Pelepasan aset {lbl} (gain/loss)",
         date=date or now_iso(), source_type="fixed_asset_disposal",
-        source_id=asset_id, entity_id=entity_id or "", created_by="system", source_label=lbl, ref=ref)
+        source_id=sid, entity_id=entity_id or "", created_by="system", source_label=lbl, ref=ref)
 
 
 

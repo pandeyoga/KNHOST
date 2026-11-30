@@ -98,3 +98,31 @@ E("aset.tanggal_penyusutan_otomatis", group="pajak-pembukuan", section="aset-tet
   consumers=("services/fixed_asset_service.py:job_depreciation_auto",),
   permission=("accounting", "manage"), bertanggal=False, risk="medium",
   related=("aset.penyusutan_otomatis",))
+
+# G6-C (AT-2; keputusan O6-5 = N7-Q5 "aset yang dibeli secara hutang wajib lewat tagihan pemasok", M22) — sumber dana
+# "Dibeli secara hutang" di form aset DITUTUP sesudah aset lahir dari baris tagihan biaya. Bawaan mati = keputusan
+# pemilik; PT yang masih butuh jalur lama (mis. aset lama yang hutangnya di luar sistem) bisa menyalakannya.
+E("aset.sumber_hutang_tanpa_tagihan", group="pajak-pembukuan", section="aset-tetap", type="bool", default=False,
+  scopes=("global", "entity"),
+  label="Aset boleh dicatat hutang tanpa tagihan",
+  help="Bila menyala, form aset menawarkan sumber dana \"Dibeli secara hutang\" (lawan akun dari Pemetaan Akun). Bila "
+       "mati, aset yang dibeli secara hutang dicatat lewat tagihan biaya dengan baris aset tetap.",
+  impact="Mati: hutang aset selalu punya tagihan pemasok, bisa dibayar lewat Bayar pemasok, dan tampil di kartu "
+         "pemasok. Menyala: hutang dicatat ke akun pemetaan tanpa tagihan.",
+  example="Mati → beli mobil kredit dicatat sebagai tagihan biaya baris aset Kendaraan; asetnya tercatat saat tagihan disahkan",
+  consumers=("services/fixed_asset_service.py:hutang_tanpa_tagihan",),
+  permission=("accounting", "manage"), bertanggal=False, risk="high", requires_reason=True)
+
+# G6-C (AT-2, 14-AT-16) — penyusutan sampai bulan pelepasan dijalankan sendiri sebelum aset dilepas (keputusan AT-2,
+# "semua usul disetujui"). Mati = perilaku sebelum G6-C (bulan lepas tidak disusutkan; pengguna menjalankan dulu).
+E("aset.susutkan_bulan_pelepasan", group="pajak-pembukuan", section="aset-tetap", type="bool", default=True,
+  scopes=("global", "entity"),
+  label="Susutkan sampai bulan lepas sebelum dilepas",
+  help="Bila menyala, saat aset dilepas sistem lebih dulu mencatat penyusutan bulan pelepasan, lalu menghitung "
+       "laba/rugi dari nilai buku sesudahnya. Penyusutan bulan-bulan sebelumnya yang belum dijalankan harus dijalankan "
+       "dulu lewat Jalankan penyusutan. Bila mati, bulan pelepasan tidak disusutkan.",
+  impact="Menyala: nilai buku saat lepas sudah dikurangi penyusutan bulan lepas; jurnal penyusutannya bertanggal akhir "
+         "bulan. Penyusutan tertinggal sebelum bulan lepas atau periode yang tertutup menahan pelepasan.",
+  example="Aset tersusut sampai September, dilepas 15 Oktober → penyusutan Oktober dicatat dulu, baru pelepasannya",
+  consumers=("services/fixed_asset_service.py:_rencana_susut_lepas",),
+  permission=("accounting", "manage"), bertanggal=False, risk="high", requires_reason=True)

@@ -12,7 +12,10 @@ Golongan jenis (`JENIS`):
     (`bank.catat_mutasi_akun_keluar` / `…_masuk`, bawaan KOSONG — akun tidak ditebak, H4). Akun kontrol ditolak (P10).
   * **dokumen** — Pindah Dana, Setor pajak, setoran PPh 21 / BPJS: dokumen dibuat lewat layanannya sendiri dengan id
     tetap dari id baris, lalu baris ditautkan ke kas dokumen itu.
-  * **arahan** — tagihan biaya (G4-C): TIDAK dicatat di pintu ini. Pilihan mengarahkan ke jalur yang ada — buat/pilih
+  * **dokumen (G6-C, RB-2)** — `tagihan_biaya_baru`: tagihan biaya DIBUAT dari baris (pemasok non-produk, baris
+    beban/aset, PPN, lampiran baris) lalu DIBAYAR dari baris yang sama dalam satu alur; di atas batas orang kedua
+    tagihan menunggu persetujuan dan dibayar dari baris itu sesudah disetujui (`tautkan_dokumen("vendor_bill", …)`).
+  * **arahan** — tagihan biaya yang SUDAH ada (G4-C): TIDAK dicatat di pintu ini. Pilihan mengarahkan ke jalur yang ada — buat/pilih
     Tagihan Biaya lalu bayar dari mutasi ini lewat Bayar pemasok (`POST /vendor-bills/{id}/pay` dengan `bank_line_id`,
     klaim `match_lock` G3 U-I2). Tersedia bila `tagihan_biaya.aktif` PT mutasi dan izin `expense_bill.view` + `.pay`
     (perbaikan tinjauan akhir G4, I-3).
@@ -66,13 +69,17 @@ JENIS: Dict[str, Dict[str, Any]] = {
                     "keterangan": "Hutang pajak masa yang dipilih turun (dokumen Setor pajak)."},
     "setor_gaji": {"label": "Setor PPh 21 / BPJS", "arah": "out", "golongan": "dokumen",
                    "keterangan": "Setoran kewajiban gaji masa yang dipilih (Penggajian › Setoran & Pajak)."},
-    "tagihan_biaya": {"label": "Tagihan biaya (pemasok tercatat)", "arah": "out", "golongan": "arahan",
-                      "keterangan": ("Biaya besar dengan pemasok tercatat: pilih tagihan biayanya (atau buat dulu di "
-                                     "Keuangan › Hutang › Tagihan › Buat tagihan biaya), lalu bayar dari mutasi ini."),
+    "tagihan_biaya_baru": {"label": "Buat tagihan biaya dari mutasi ini", "arah": "out", "golongan": "dokumen",
+                           "keterangan": ("Sewa, listrik, jasa, atau aset dari pemasok tercatat: tagihan biaya dibuat dari "
+                                          "mutasi ini lalu langsung dibayar dari mutasi yang sama. Di atas batas orang "
+                                          "kedua, tagihan menunggu persetujuan dan dibayar sesudah disetujui.")},
+    "tagihan_biaya": {"label": "Bayar tagihan biaya yang sudah ada", "arah": "out", "golongan": "arahan",
+                      "keterangan": ("Tagihan biaya yang sudah tercatat: pilih tagihannya (dibuat di Keuangan › Hutang › "
+                                     "Tagihan › Buat tagihan biaya), lalu bayar dari mutasi ini."),
                       "arahan": {"aksi": "bayar_pemasok", "ledger": "biaya"}},
 }
 URUTAN = ("biaya_bank", "biaya", "prive", "bunga", "pendapatan", "pindah_dana", "setor_pajak", "setor_gaji",
-          "tagihan_biaya")
+          "tagihan_biaya_baru", "tagihan_biaya")
 
 #: Izin per jenis (semua pasangan wajib). Jenis dokumen = pola F1 kwitansi dari mutasi: `cash.create` (menautkan baris)
 #: + izin dokumennya.
@@ -86,6 +93,8 @@ IZIN: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "setor_pajak": (("cash", "create"), ("tax_remittance", "create"), ("tax_remittance", "post")),
     "setor_gaji": (("cash", "create"), ("payroll", "pay")),
     "tagihan_biaya": (("expense_bill", "view"), ("expense_bill", "pay")),   # arahan: izin jalur Bayar pemasok
+    # G6-C (RB-2) — buat + ajukan + bayar tagihan biaya (izin pintu-pintu tagihan biaya yang dipakai).
+    "tagihan_biaya_baru": (("expense_bill", "create"), ("expense_bill", "update"), ("expense_bill", "pay")),
 }
 
 LETAK_TAGIHAN_BIAYA = "Keuangan › Hutang › Tagihan › Buat tagihan biaya"
@@ -185,8 +194,9 @@ async def pesan_f8(entity_id: str, batas: float) -> str:
     if not await ebs.aktif(entity_id):
         return f"{awal}. {PESAN_TAGIHAN_MATI.format(pt=await _nama_pt(entity_id))} Sesudah itu buat tagihan biayanya " \
                "lalu bayar dari mutasi ini lewat Bayar pemasok."
-    return (f"{awal}: buat tagihan biayanya di {LETAK_TAGIHAN_BIAYA} (atau pilih yang sudah ada), lalu bayar dari "
-            "mutasi ini lewat Bayar pemasok — kas pembayarannya langsung tertaut ke mutasi.")
+    return (f"{awal}: pilih Buat tagihan biaya dari mutasi ini (tagihan dibuat dan dibayar sekaligus), atau buat "
+            f"tagihannya di {LETAK_TAGIHAN_BIAYA} / pilih yang sudah ada lalu bayar dari mutasi ini lewat Bayar pemasok "
+            "— kas pembayarannya langsung tertaut ke mutasi.")
 
 
 async def _akun_peta(kunci: str, entity_id: str) -> Dict[str, Any]:
@@ -279,6 +289,16 @@ async def _satu_pilihan(jenis: str, ln: Dict[str, Any], ent: str, actor: Dict[st
             alasan = "Belum ada jenis setor pajak yang aktif untuk PT ini."
     elif jenis == "setor_gaji":
         row["gaji_jenis"] = [dict(x) for x in SETOR_GAJI]
+    elif jenis == "tagihan_biaya_baru":   # G6-C (RB-2) — isian form tagihan biaya (sama dengan form di menu Hutang)
+        from services import expense_bill_service as ebs
+        if not alasan and not await ebs.aktif(ent):
+            alasan = PESAN_TAGIHAN_MATI.format(pt=await _nama_pt(ent))
+        if not alasan:
+            m = await ebs.meta(ent)
+            row.update({k: m[k] for k in ("pemasok", "akun_beban", "wajib_lampiran", "ppn_rate", "ppn_efektif",
+                                          "kontrol", "kategori_aset", "adp", "adp_siap", "lokasi")})
+            if not row["pemasok"]:
+                alasan = "Belum ada pemasok non-produk yang aktif. Tambahkan dulu di Keuangan › Vendor biaya."
     if jenis == "biaya":
         row["batas_f8"] = await batas_f8(ent)
     row["tersedia"] = not alasan
@@ -321,7 +341,11 @@ async def pilihan(line_id: str, actor: Dict[str, Any], entity_ids: Optional[List
         "line": {"id": ln["id"], "amount": _r(ln.get("amount")), "direction": arah, "stmt_date": ln.get("stmt_date"),
                  "description": ln.get("description") or "", "entity_id": ent, "entity_name": await _nama_pt(ent),
                  "bank_account_id": ln.get("bank_account_id"), "bank_account_name": acc.get("name") or "",
-                 "status": ln.get("status")},
+                 "status": ln.get("status"),
+                 # G6-C putaran perbaikan 1 — dokumen dari baris ini yang belum selesai (lanjutkan tanpa isian ulang)
+                 "dari_mutasi": {k: (ln.get("dari_mutasi") or {}).get(k) for k in (
+                     "jenis", "doc_id", "doc_number", "status", "menunggu_bayar", "pesan")
+                     if (ln.get("dari_mutasi") or {}).get(k) not in (None, "")}},
         "jenis": jenis, "alasan_baris": alasan_baris,
         "batas": {"f8": await batas_f8(ent),
                   "orang_kedua": (await dual_control.nilai_aksi(AKSI, ent))["batas_nominal"]},
@@ -587,6 +611,8 @@ async def catat(line_id: str, isi: Dict[str, Any], actor: Dict[str, Any], entity
         return await _catat_setor_pajak(ln, isi or {}, actor, ent)
     if jenis == "setor_gaji":
         return await _catat_setor_gaji(ln, isi or {}, actor, ent)
+    if jenis == "tagihan_biaya_baru":
+        return await _catat_tagihan_biaya(ln, isi or {}, actor, ent)
     raise ValueError(PESAN_JENIS)
 
 
@@ -853,7 +879,8 @@ async def hapus_lampiran(line_id: str, att_id: str, actor: Dict[str, Any],
 # ── Ulang dari Posting Gagal ─────────────────────────────────────────────────────────────────────────────────────────
 #: `ref_type` kas dokumen → jenis dokumen di penanda baris (`dari_mutasi.doc_type`).
 KAS_DOKUMEN = {"fund_transfer": "fund_transfer", "tax_remittance": "tax_remittance",
-               "statutory_remittance": "statutory_remittance"}
+               "statutory_remittance": "statutory_remittance",
+               "vendor_bill": "vendor_bill"}   # G6-C (RB-2) — kas bayar tagihan biaya dari mutasi
 
 
 def _jenis_dari_kas(kas: Dict[str, Any]) -> str:
@@ -1025,6 +1052,7 @@ IZIN_BATAL: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "pindah_dana": (("cash", "create"), ("cash", "delete")),
     "setor_pajak": (("cash", "create"), ("tax_remittance", "void")),
     "setor_gaji": (("cash", "create"), ("payroll", "void")),
+    "tagihan_biaya_baru": (("expense_bill", "update"), ("expense_bill", "pay")),   # G6-C (RB-2)
 }
 
 
@@ -1519,6 +1547,293 @@ async def _catat_setor_gaji(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dict
                                 f"Setoran {hrr.KIND_LABEL[kind]} {info['doc_number']} dicatat dan mutasi ini tertaut.")
 
 
+# ── Tagihan biaya dari mutasi (G6-C, RB-2; keputusan O5-2/N6-Q2, F6, M22) ──────────────────────────────────────────────
+J_TB = "tagihan_biaya_baru"
+#: Status tagihan biaya yang masih "hidup" (menahan baris mutasi); `cancelled` membebaskan baris.
+TB_HIDUP = ("draft", "pending_approval", "posted", "partial", "paid")
+
+
+def _info_tb(ln: Dict[str, Any], bill: Dict[str, Any]) -> Dict[str, Any]:
+    return {"jenis": J_TB, "label": "Tagihan biaya", "doc_type": "vendor_bill", "doc_id": bill["id"],
+            "doc_number": bill.get("bill_number", ""), "generasi": _generasi(ln)}
+
+
+async def _periksa_tagihan(ln: Dict[str, Any], isi: Dict[str, Any], ent: str) -> Dict[str, Any]:
+    """PERIKSA tanpa tulisan: tagihan biaya aktif di PT, isi tagihan (pemasok non-produk, baris, PPN — aturan yang SAMA
+    dengan form Hutang, `expense_bill_service._isi`), tanggal tagihan ≤ tanggal mutasi, total = nominal mutasi (dibayar
+    penuh dari mutasi ini), lampiran baris (wajib bila `tagihan_biaya.wajib_lampiran`), periode tanggal tagihan & mutasi,
+    baris jurnal tagihan dan baris jurnal kas bayarnya. → {data, isian, lampiran}."""
+    from core_utils import rupiah
+    from services import bank_service as bs
+    from services import expense_bill_service as ebs
+    from services import gl_service as gl
+    from services.book_date import periksa_periode_dokumen
+    data = dict(isi.get("tagihan") or {})
+    tgl_mutasi = ln.get("stmt_date") or ""
+    data["bill_date"] = str(data.get("bill_date") or "").strip() or tgl_mutasi
+    try:
+        await ebs.periksa_aktif(ent)
+        isian = await ebs._isi(data, ent)
+    except HTTPException as exc:
+        if exc.status_code == 409:
+            raise CatatConflict(str(exc.detail)) from exc
+        raise ValueError(str(exc.detail)) from exc
+    if tgl_mutasi and isian["bill_date"] > tgl_mutasi:
+        raise ValueError(f"Tanggal tagihan {isian['bill_date']} tidak boleh sesudah tanggal mutasi {tgl_mutasi}.")
+    amount = _r(ln.get("amount"))
+    if ebs._sen(isian["grand_total"]) != ebs._sen(amount):
+        raise ValueError(f"Total tagihan {rupiah(isian['grand_total'])} harus sama dengan nominal mutasi "
+                         f"{rupiah(amount)} — tagihan ini dibayar penuh dari mutasi ini.")
+    ada = {a["id"]: a for a in ln.get("lampiran_catat") or [] if a.get("id")}
+    pilih: List[str] = []
+    for x in data.get("lampiran_ids") or []:
+        if str(x) not in ada:
+            raise ValueError("Lampiran yang dipilih tidak ada di mutasi ini. Muat ulang lalu pilih lagi.")
+        if str(x) not in pilih:
+            pilih.append(str(x))
+    if await value_of(ebs.K_LAMPIRAN, {"entity_id": ent}) and not pilih:
+        raise CatatConflict("Lampirkan bukti tagihan (faktur, nota, atau foto) dulu — di PT ini tagihan biaya wajib "
+                            "berlampiran. Unggah di pop-up ini lalu pilih lampirannya.")
+    await _periksa_periode(ent, ln)
+    await periksa_periode_dokumen(ent, isian["bill_date"], jenis="tagihan biaya")
+    await gl.preflight_posting(ent, isian["bill_date"])
+    draf = {**isian, "entity_id": ent, "ap_ledger": "biaya", "bill_type": ebs.BILL_TYPE, "bill_number": "", "id": ""}
+    try:
+        await gl.preflight_tagihan_biaya(draf)
+    except gl.JournalValidationError as exc:
+        raise CatatConflict(f"Tagihan belum bisa dibukukan: {exc}. Tidak ada yang berubah.") from exc
+    acc = await db.bank_accounts.find_one({"id": ln.get("bank_account_id")}, {"_id": 0}) or {}
+    try:
+        await gl.preflight_cash({"direction": "out", "amount": amount, "entity_id": ent,
+                                 "account_id": ln.get("bank_account_id") or "",
+                                 "cash_type": bs.account_cash_type(acc) if acc else "kas_besar", "ref_type": "vendor_bill",
+                                 "contra_account_code": gl.akun_hutang_dokumen(draf), "txn_date": tgl_mutasi})
+    except gl.JournalValidationError as exc:
+        raise ValueError(f"Mutasi ini belum bisa dicatat: {exc}") from exc
+    return {"data": data, "isian": isian, "lampiran": [ada[x] for x in pilih]}
+
+
+async def _salin_lampiran(bill_id: str, atts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Lampiran baris mutasi DISALIN ke penyimpanan tagihan (id sama): menghapus lampiran draf tagihan tidak menghapus
+    bukti di baris mutasi, dan sebaliknya."""
+    from core_utils import now_iso
+    from services import storage_service as storage
+    out = []
+    for a in atts:
+        data, _ = await storage.get_object(a["path"])
+        ext = a["path"].rsplit(".", 1)[-1] if "." in a["path"] else storage.ext_of(a.get("filename") or "")
+        path = f"vendor_bills/{bill_id}/{a['id']}.{ext}"
+        await storage.put_object(path, data, a.get("content_type") or "application/octet-stream")
+        out.append({"id": a["id"], "filename": a.get("filename") or "lampiran", "content_type": a.get("content_type"),
+                    "size": a.get("size"), "path": path, "uploaded_by": a.get("uploaded_by") or "",
+                    "uploaded_by_id": a.get("uploaded_by_id") or "", "uploaded_at": a.get("uploaded_at") or now_iso(),
+                    "dari_mutasi": True})
+    return out
+
+
+def _pesan_belum_bisa_bayar(bill: Dict[str, Any]) -> str:
+    """G6-C putaran perbaikan 1 — kalimat "belum bisa dibayar dari mutasi ini" menurut keadaan tagihannya."""
+    nomor = bill.get("bill_number") or ""
+    st = bill.get("status")
+    if st in ("paid", "partial") or _r(bill.get("amount_paid")) > EPS:
+        return (f"Tagihan biaya {nomor} sudah dibayar dari sumber lain (bukan dari mutasi ini). Batalkan pembayaran itu di "
+                "Keuangan › Hutang › Tagihan, lalu catat lagi dari baris ini — atau Batalkan pencatatan.")
+    if st == "pending_approval":
+        return (f"Tagihan biaya {nomor} masih menunggu persetujuan orang kedua; dibayar dari mutasi ini sesudah "
+                "disetujui.")
+    if st == "draft":
+        return (f"Tagihan biaya {nomor} kembali ke draf (ditolak). Perbaiki lalu ajukan lagi di Keuangan › Hutang › "
+                "Tagihan, atau Batalkan pencatatan.")
+    if st == "cancelled":
+        return f"Tagihan biaya {nomor} sudah dibatalkan. Muat ulang baris ini lalu catat lagi."
+    return f"Tagihan biaya {nomor} berstatus {st} — belum bisa dibayar dari mutasi ini."
+
+
+def pembayaran_dari_baris(bill: Dict[str, Any], ln: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Entri pembayaran tagihan (belum dibatalkan) yang lahir dari niat bayar baris ini (`payment_intent_id` = niat
+    berkunci `kunci_dokumen(baris, tagihan_biaya_baru)`)."""
+    from services import ap_payment_service as aps
+    iid = aps.intent_id_for("vendor_bill", bill["id"], kunci_dokumen(ln, J_TB))
+    return next((p for p in bill.get("payments") or [] if p.get("payment_intent_id") == iid and not p.get("voided")),
+                None)
+
+
+async def _bayar_tagihan(ln: Dict[str, Any], bill: Dict[str, Any], pembayar: Dict[str, Any], info: Dict[str, Any],
+                         actor_name: str, catatan: str = "") -> Dict[str, Any]:
+    """Tagihan terposting → dibayar dari baris (`ap_payment_service.pay_payable`, kunci niat tetap dari baris: satu
+    mutasi = satu gerak kas, kirim ulang = niat yang sama) → kas jurnalnya dipastikan → baris tertaut 1:1. Pembayaran
+    yang sudah ada (ber-`bank_line_id` baris ini) dipakai ulang."""
+    try:
+        hasil = await _bayar_tagihan_inti(ln, bill, pembayar, info, actor_name, catatan)
+    except Exception as exc:
+        await _catat_bayar_gagal(bill["id"], _pesan_http(exc), actor_name)
+        raise
+    await _catat_bayar_selesai(bill["id"])
+    return hasil
+
+
+async def _catat_bayar_gagal(bill_id: str, pesan: str, actor_name: str) -> None:
+    """G6-C putaran perbaikan 1 (T2) — kait bayar dari mutasi gagal SESUDAH tagihan terposting: dicatat di tagihannya
+    (linimasa + `dari_mutasi.bayar_status: failed`) → tampil di Posting Gagal (`vendor_bill_bayar_mutasi`), diulang dari
+    sana atau dengan Catat dari mutasi di barisnya. Tagihan yang tidak lagi terbuka (lunas/batal) tidak ditandai."""
+    from core_utils import now_iso, timeline_entry
+    pesan = (pesan or "galat tidak dikenal")[:300]
+    await db.vendor_bills.update_one({"id": bill_id, "status": {"$in": ["posted", "partial"]}}, {
+        "$set": {"dari_mutasi.bayar_status": "failed", "dari_mutasi.bayar_error": pesan,
+                 "dari_mutasi.bayar_failed_at": now_iso()},
+        "$push": {"timeline": timeline_entry(
+            "payment_from_line_failed", "Bayar dari mutasi gagal", actor_name,
+            f"{pesan[:200]} — ulangi dari Keuangan › Posting Gagal, atau Catat dari mutasi di baris mutasinya.")}})
+
+
+async def _catat_bayar_selesai(bill_id: str) -> None:
+    await db.vendor_bills.update_one({"id": bill_id, "dari_mutasi": {"$exists": True}}, {
+        "$set": {"dari_mutasi.bayar_status": "done"},
+        "$unset": {"dari_mutasi.bayar_error": "", "dari_mutasi.bayar_failed_at": ""}})
+
+
+PESAN_TUNGGU_PEMBAYAR = ("Tagihan biaya {nomor} sudah disetujui dan menunggu dibayar dari mutasi ini oleh pemegang izin "
+                         "bayar tagihan biaya — buka Keuangan › Rekonsiliasi Bank, baris mutasinya, lalu Catat dari "
+                         "mutasi.")
+
+
+async def _pembayar_berizin(bill: Dict[str, Any], pelaku: Optional[Dict[str, Any]] = None
+                            ) -> Optional[Dict[str, Any]]:
+    """Pembayar kait bayar dari mutasi: pengaju tagihan (aktif), lalu `pelaku` (mis. pengulang Posting Gagal) — yang
+    pertama memegang SEMUA izin jenis `tagihan_biaya_baru` (bayar tagihan biaya + catat mutasi). None bila tidak ada."""
+    calon: List[Dict[str, Any]] = []
+    if bill.get("submitted_by_id"):
+        u = await db.users.find_one({"id": bill["submitted_by_id"], "status": "active"},
+                                    {"_id": 0, "id": 1, "name": 1, "role": 1})
+        if u:
+            calon.append(u)
+    if pelaku and pelaku.get("id"):
+        calon.append(pelaku)
+    for c in calon:
+        if not await izin_kurang(J_TB, c):
+            return {"id": c.get("id") or "", "name": c.get("name") or "", "role": c.get("role") or ""}
+    return None
+
+
+async def _tunggu_pembayar(ln: Dict[str, Any], bill: Dict[str, Any], info: Dict[str, Any], actor_name: str) -> None:
+    """Tagihan terposting, pengajunya tidak memegang izin bayar + catat mutasi: TANPA kas. Baris tetap tertahan
+    (`proses`, `menunggu_bayar`) dan tagihan ditandai `dari_mutasi.bayar_status: menunggu_pembayar` + linimasa (sekali)."""
+    from core_utils import timeline_entry
+    pesan = PESAN_TUNGGU_PEMBAYAR.format(nomor=bill.get("bill_number") or "")
+    await _tandai_dokumen(ln["id"], {**info, "menunggu_bayar": True, "pesan": pesan}, DM_PROSES, actor_name)
+    await db.vendor_bills.update_one(
+        {"id": bill["id"], "status": {"$in": ["posted", "partial"]},
+         "dari_mutasi.bayar_status": {"$ne": "menunggu_pembayar"}},
+        {"$set": {"dari_mutasi.bayar_status": "menunggu_pembayar"},
+         "$unset": {"dari_mutasi.bayar_error": "", "dari_mutasi.bayar_failed_at": ""},
+         "$push": {"timeline": timeline_entry(
+             "payment_from_line_waiting", "Disetujui — menunggu bayar dari mutasi", actor_name,
+             f"Pengaju {bill.get('submitted_by') or ''} tidak memegang izin bayar tagihan biaya dan catat mutasi; "
+             "pemegang izin menyelesaikannya dari Keuangan › Rekonsiliasi Bank (Catat dari mutasi di baris mutasinya).")}})
+
+
+async def ulang_bayar_dari_mutasi(bill_id: str, actor: Dict[str, Any]) -> None:
+    """Jalur ulang Posting Gagal `vendor_bill_bayar_mutasi`: baris asal diklaim lagi lalu kait bayar yang sama
+    dijalankan (kunci niat tetap dari baris → kas tidak berganda). Masih gagal → melempar (panel: 409)."""
+    from services import atomic_claim as _saga
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}) or {}
+    line_id = (bill.get("dari_mutasi") or {}).get("line_id") or ""
+    ln = await db.bank_statement_lines.find_one({"id": line_id or "__none__", "dari_mutasi.doc_id": bill_id},
+                                                {"_id": 0})
+    if not ln:
+        raise ValueError("Baris mutasi asal tagihan ini tidak ditemukan atau tidak lagi menunjuk tagihan ini — "
+                         "selesaikan dari Keuangan › Rekonsiliasi Bank.")
+    if ln.get("status") != "unmatched":
+        if pembayaran_dari_baris(bill, ln):
+            await _catat_bayar_selesai(bill_id)
+            return
+        raise ValueError("Baris mutasi asal sudah dicocokkan dengan transaksi lain — batalkan pencocokan itu di "
+                         "Rekonsiliasi Bank dulu.")
+    nama = f"{_nama(actor)} (ulang Posting Gagal)"
+    token = await _klaim(ln, nama, {"dari_mutasi.doc_id": bill_id})
+    try:
+        await _selesaikan_dokumen(ln, "vendor_bill", bill_id, nama, pelaku=actor)
+    finally:
+        if token:
+            await _saga.release("bank_statement_lines", ln["id"], token)
+
+
+async def _bayar_tagihan_inti(ln: Dict[str, Any], bill: Dict[str, Any], pembayar: Dict[str, Any],
+                              info: Dict[str, Any], actor_name: str, catatan: str = "") -> Dict[str, Any]:
+    from services import ap_payment_service as aps
+    from services import cash_ledger
+    bill = await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0}) or bill
+    pay = pembayaran_dari_baris(bill, ln)
+    kas_id = (pay or {}).get("cash_txn_id") or ""
+    if not pay:
+        if bill.get("status") not in ("posted", "partial"):
+            raise CatatConflict(_pesan_belum_bisa_bayar(bill))
+        try:
+            res = await aps.pay_payable(
+                kind="vendor_bill", target_id=bill["id"], actor=pembayar, amount=_r(ln.get("amount")),
+                paid_at=ln.get("stmt_date") or "", bank_account_id=ln.get("bank_account_id") or "", method="transfer",
+                notes=catatan or f"Dibayar dari mutasi bank {(ln.get('description') or '')[:80]}".strip(),
+                idempotency_key=kunci_dokumen(ln, J_TB), bank_line_id=ln["id"])
+        except aps.ApPaymentError as exc:
+            if exc.status_code == 409:
+                raise CatatConflict(str(exc)) from exc
+            raise ValueError(str(exc)) from exc
+        kas_id = (res.get("cash_transaction") or {}).get("id") or (res.get("intent") or {}).get("cash_txn_id") or ""
+    kas = await db.cash_transactions.find_one({"id": kas_id or "__none__"}, {"_id": 0})
+    if kas and kas.get("status") != "void" and kas.get("gl_status") != "posted":
+        try:   # ulang: jurnal kas yang dulu gagal dicoba lagi lewat pembuat kas (tahan-gagal)
+            await cash_ledger.ensure_posted(kas["id"])
+        except cash_ledger.CashPostingError:
+            pass
+        kas = await db.cash_transactions.find_one({"id": kas["id"]}, {"_id": 0})
+    return await _tautkan_dokumen(ln["id"], kas, {**info, "doc_number": bill.get("bill_number", "")}, actor_name)
+
+
+async def _catat_tagihan_biaya(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any],
+                               ent: str) -> Dict[str, Any]:
+    """RB-2 — PERIKSA tanpa tulisan → KLAIM baris → tagihan biaya ber-id tetap dari baris (draf berisi isian yang sudah
+    diperiksa, lampiran baris disalin) → Ajukan (`expense_bill_service.ajukan`: kontrol dua orang + potret, anggaran,
+    posting) → (terposting) bayar dari baris + tautkan, atau (menunggu orang kedua) baris DITAHAN tanpa kas dan dibayar
+    dari baris ini sesudah disetujui (`tautkan_dokumen("vendor_bill", …)`). Ulang dengan baris yang sama meneruskan
+    tagihan yang sudah ada (isian kiriman ulang diabaikan)."""
+    from core_utils import now_iso
+    from services import atomic_claim as _saga
+    from services import expense_bill_service as ebs
+    _periksa_status(ln)
+    ln, bid, lama = await _generasi_bebas(
+        ln, "vendor_bills", lambda b: ebs.bill_id_dari_mutasi(ent, kunci_dokumen(b, J_TB)), ("cancelled",))
+    cek = await _periksa_tagihan(ln, isi, ent) if not lama else None
+    if lama:
+        await _periksa_periode(ent, ln)
+    nama = _nama(actor)
+    token = await _klaim(ln, nama)
+    try:
+        await _simpan_generasi(ln)
+        bill = lama
+        if not bill:
+            bill = await ebs.buat(cek["data"], actor, ent, bill_id=bid, isi=cek["isian"],
+                                  lampiran=await _salin_lampiran(bid, cek["lampiran"]),
+                                  dari_mutasi={"line_id": ln["id"], "bank_account_id": ln.get("bank_account_id") or "",
+                                               "stmt_date": ln.get("stmt_date") or "", "generasi": _generasi(ln)})
+        info = _info_tb(ln, bill)
+        await _tandai_dokumen(ln["id"], info, DM_PROSES, nama)
+        if bill.get("status") == "draft":
+            bill = await ebs.ajukan(bill, actor)
+        if bill.get("status") == "pending_approval":
+            await _tandai_dokumen(ln["id"], info, DM_MENUNGGU, nama)
+            await _saga.release("bank_statement_lines", ln["id"], token)
+            return await _hasil_dokumen(ln["id"], info, "diajukan", (
+                f"Tagihan biaya {info['doc_number']} diajukan dan menunggu persetujuan orang kedua. Sesudah disetujui, "
+                "tagihan dibayar dari mutasi ini dan mutasi tertaut."))
+        await _bayar_tagihan(ln, bill, actor, info, nama)
+    except Exception:
+        await _saga.release("bank_statement_lines", ln["id"], token)
+        raise
+    await db.bank_statement_lines.update_one({"id": ln["id"]}, _saga.finish_set({"updated_at": now_iso()}))
+    return await _hasil_dokumen(ln["id"], info, "dicatat",
+                                f"Tagihan biaya {info['doc_number']} dicatat, dibayar dari mutasi ini, dan mutasi tertaut.")
+
+
 # ── Lanjut dari dokumen (disetujui di layarnya / ulang Posting Gagal) ───────────────────────────────────────────────
 async def tautkan_dokumen(doc_type: str, doc_id: str) -> None:
     """Dokumen dari mutasi yang kini punya kas terposting (Pindah Dana disetujui orang kedua, setoran yang jurnalnya
@@ -1540,7 +1855,8 @@ async def tautkan_dokumen(doc_type: str, doc_id: str) -> None:
                 await _saga.release("bank_statement_lines", ln["id"], token)
 
 
-async def _selesaikan_dokumen(ln: Dict[str, Any], doc_type: str, doc_id: str, actor_name: str) -> None:
+async def _selesaikan_dokumen(ln: Dict[str, Any], doc_type: str, doc_id: str, actor_name: str,
+                              pelaku: Optional[Dict[str, Any]] = None) -> None:
     if doc_type == "fund_transfer":
         from services import fund_transfer_service as fts
         doc = await fts._ambil(doc_id)
@@ -1557,6 +1873,26 @@ async def _selesaikan_dokumen(ln: Dict[str, Any], doc_type: str, doc_id: str, ac
         if doc.get("status") == "done":
             kas = await db.cash_transactions.find_one({"id": doc.get("cash_txn_id") or "__none__"}, {"_id": 0})
             await _tautkan_dokumen(ln["id"], kas, _info_str(ln, doc), actor_name)
+    elif doc_type == "vendor_bill":   # G6-C (RB-2) — tagihan dari mutasi kini terposting (disetujui / ulang jurnal)
+        bill = await db.vendor_bills.find_one({"id": doc_id}, {"_id": 0}) or {}
+        if bill.get("status") in ("posted", "partial", "paid"):
+            info = _info_tb(ln, bill)
+            # Pembayar tercatat = pengaju yang meminta "bayar dari mutasi ini" (uangnya sudah keluar dari bank); yang
+            # disetujui orang kedua adalah pembebanannya (14 §1.6). G6-C putaran perbaikan 1 (wewenang) — kas & jurnal
+            # hanya terbit atas nama pemegang izin bayar + catat mutasi (`IZIN[J_TB]`): pengaju (ulang) tanpa izin itu →
+            # tagihan berhenti "disetujui, menunggu bayar dari mutasi"; pemegang izin menyelesaikan dari Rekonsiliasi.
+            pembayar = await _pembayar_berizin(bill, pelaku)
+            if not pembayar and not pembayaran_dari_baris(bill, ln):
+                await _tunggu_pembayar(ln, bill, info, actor_name)
+                return
+            pembayar = pembayar or {"id": bill.get("submitted_by_id") or "", "name": bill.get("submitted_by") or ""}
+            setuju = f" (lanjutan sesudah disetujui {bill['approved_by']})" if bill.get("approved_by") else ""
+            try:
+                await _bayar_tagihan(ln, bill, pembayar, info, actor_name, catatan=(
+                    f"Dibayar dari mutasi bank {(ln.get('description') or '')[:60]}{setuju}").strip())
+            except Exception as exc:
+                await _tandai_dokumen(ln["id"], {**info, "pesan": _pesan_http(exc)[:300]}, DM_PROSES, actor_name)
+                raise
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -1575,7 +1911,24 @@ async def _batal_dokumen_asal(jenis: str, doc_id: str, alasan: str, actor: Dict[
         from services import hr_remittance_service as hrr
         await hrr.void_remittance(doc_id, actor, alasan)
         return
+    if jenis == J_TB:   # G6-C (RB-2) — pembayaran dari mutasi dibatalkan, lalu tagihannya
+        from services import expense_bill_service as ebs
+        bill = await db.vendor_bills.find_one({"id": doc_id}, {"_id": 0})
+        if not bill:
+            raise ValueError("Tagihan biaya dari mutasi ini tidak ditemukan.")
+        await ebs.batal_dari_mutasi(bill, alasan, actor)
+        return
     raise ValueError(PESAN_JENIS)
+
+
+async def _periksa_batal_dokumen(jenis: str, doc_id: str, alasan: str) -> None:
+    """PERIKSA tanpa tulisan pembatalan dokumen dari mutasi (sebelum `_unlink`). Tagihan biaya: semua penolakan batal
+    tagihan + batal pembayaran (`expense_bill_service.periksa_batal_dari_mutasi`)."""
+    if jenis == J_TB:
+        from services import expense_bill_service as ebs
+        bill = await db.vendor_bills.find_one({"id": doc_id}, {"_id": 0})
+        if bill:
+            await ebs.periksa_batal_dari_mutasi(bill, alasan)
 
 
 async def _dokumen_hidup(jenis: str, doc_id: str) -> bool:
@@ -1589,6 +1942,9 @@ async def _dokumen_hidup(jenis: str, doc_id: str) -> bool:
     if jenis == "setor_gaji":
         d = await db.hr_statutory_remittances.find_one({"id": doc_id}, {"_id": 0, "status": 1}) or {}
         return d.get("status") in ("pending", "done", "voiding")
+    if jenis == J_TB:
+        d = await db.vendor_bills.find_one({"id": doc_id}, {"_id": 0, "status": 1}) or {}
+        return d.get("status") in TB_HIDUP
     return False
 
 
@@ -1637,6 +1993,8 @@ async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_i
         await lepas_tanda_dokumen(dm.get("doc_type") or "", dm["doc_id"])
         return safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
     await gl.preflight_posting(ent, ln.get("stmt_date") or "")
+    # G6-C putaran perbaikan 1 — semua penolakan pembatalan dokumen diperiksa SEBELUM tautan dilepas / uang dibalik.
+    await _periksa_batal_dokumen(jenis, dm["doc_id"], teks)
     terkait = await db.bank_statement_lines.find(
         {"dari_mutasi.doc_type": dm.get("doc_type"), "dari_mutasi.doc_id": dm["doc_id"]}, {"_id": 0}).to_list(10)
     dilepas = []

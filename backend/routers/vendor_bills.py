@@ -890,9 +890,7 @@ async def _klaim_mutasi_bayar(request: Request, line_id: str, payload: VendorBil
     return op
 
 
-def dari_kontrabon(pay: Dict[str, Any]) -> bool:
-    """Entri pembayaran tagihan yang lahir dari pelunasan kontrabon (kas kontrabon atau potongan non-kasnya)."""
-    return bool(pay.get("contra_bon_id")) or str(pay.get("method") or "").startswith("kontrabon")
+from services.bill_payment_void_service import dari_kontrabon  # noqa: E402,F401 — G6-C: satu sumber (impor lama tetap)
 
 
 @router.post("/vendor-bills/{bill_id}/payments/{payment_id}/void")
@@ -909,85 +907,17 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
     (periode & baris pembalik pada `tanggal_pembalik`) → klaim saga TAGIHAN berprasyarat pembayaran ini belum batal →
     kas diklaim bersyarat (`kas_void_klaim`: pencocok mutasi bank yang datang sesudahnya gagal) → pembalik tahan-gagal →
     tagihan dibuka bersyarat token kunci + kunci dicabut. Pembalik gagal → kas dipulihkan, tagihan TIDAK dibuka, kunci
-    dilepas, 409 (dulu 500 dengan tagihan sudah terbuka dan kas tanpa pembalik)."""
+    dilepas, 409 (dulu 500 dengan tagihan sudah terbuka dan kas tanpa pembalik).
+
+    G6-C putaran perbaikan 1 (putusan pemimpin) — SATU layanan batal bayar `services/bill_payment_void_service.py` memuat
+    seluruh urutan di atas (+ pagar selisih/uang muka, G5-B potongan uang muka, veto niat bayar berjalan); dipakai juga
+    "Batalkan pencatatan" tagihan biaya dari mutasi."""
+    from services import bill_payment_void_service as bpv
     actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
     await _izin_jenis(actor, bill, "pay")   # G4-C (M25 a)
-    pay = next((p for p in bill.get("payments") or [] if p.get("id") == payment_id), None)
-    if pay and dari_kontrabon(pay):
-        nomor = pay.get("contra_bon_number") or pay.get("contra_bon_id") or "asalnya"
-        raise HTTPException(status_code=409, detail=(f"Pembayaran ini bagian dari kontrabon {nomor}; batalkan "
-                                                     "pembayaran kontrabon itu."))
-    if len((payload.notes or "").strip()) < 5:
-        raise HTTPException(status_code=400, detail="Alasan pembatalan pembayaran wajib (min. 5 karakter).")
-    if not pay or pay.get("voided"):
-        raise HTTPException(status_code=409, detail="Pembayaran tidak ditemukan atau sudah dibatalkan.")
-    if await db.payment_variance_decisions.count_documents({"bill_id": bill_id, "status": {"$ne": "reversed"}}) \
-            or await db.cash_transactions.count_documents({"ref_type": "ap_advance", "ref_id": bill_id, "status": {"$ne": "void"}}):
-        raise HTTPException(status_code=409, detail="Bill ini punya keputusan selisih/uang muka — batalkan keputusan itu dulu.")
-    if pay.get("method") == "uang_muka:deduction" and pay.get("pemakaian_id"):
-        # G5-B putaran 1 (butir 2; ruling pemimpin) — potongan uang muka (bayar tagihan / faktur jasa makloon): klaim
-        # tagihan, jurnal potongan dibalik, pemakaian batal & kembali ke kolam, tagihan terbuka lagi.
-        from services import uang_muka_pemakaian_service as _ump
-        baru = await _ump.batalkan_potongan(bill, pay, payload.notes.strip(), actor)
-        if baru.get("po_id"):
-            await sync_po_billing(baru["po_id"])
-        return _hydrate(safe_doc(baru))
-    from services import atomic_claim as _saga
-    from services import kas_void_klaim as kvk
-    from services.posting_registry import tanggal_pembalik
-    alasan = payload.notes.strip()
-    txn = await db.cash_transactions.find_one({"id": pay.get("cash_txn_id") or "__none__"}, {"_id": 0}) or {}
-    # PK-21 — yang menahan hanya pencocokan nyata (`reconciled_amount`); tanda manual lama tidak bisa dilepas lagi.
-    if float(txn.get("reconciled_amount") or 0) > 0:
-        raise HTTPException(status_code=409, detail="Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
-    # Pelatihan 18 Nov (uji variasi V5) — pembayaran bertanggal MAJU (mis. 15 Des) yang dibatalkan hari ini dulu dibalik
-    # bertanggal hari ini: November mendapat Dr Bank / Cr Hutang tanpa jurnal aslinya. Pembalik tidak boleh sebelum jurnal
-    # aslinya: tanggal pembalik = tanggal kas asli bila masih di depan, selain itu hari ini (`tanggal_pembalik`).
-    tgl_balik = tanggal_pembalik(txn.get("txn_date"))
-    # Kas void lama tanpa penanda klaim (atau tanpa kas) tidak dibalik lagi; kas `void` + `void_klaim` = pembatalan yang
-    # terputus sesudah klaim kas → diteruskan (pembalik idempoten).
-    balik_kas = bool(txn) and not (txn.get("status") == "void" and not kvk.terputus(txn))
-    try:
-        if balik_kas:
-            await kvk.periksa_pembalik(txn, bill.get("entity_id", ""), tgl_balik)
-        else:
-            await gl_service.preflight_posting(bill.get("entity_id", ""), tgl_balik or now_iso())
-    except gl_service.ClosedPeriodError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except kvk.KasTidakDibatalkan as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    amount = round(float(pay.get("amount") or 0), 2)
-    belum_batal = {"payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}}
-    klaim = await _saga.claim("vendor_bills", bill_id, "vendor_bill_payment_void", actor=actor["name"],
-                              precondition=belum_batal)
-    token = klaim[_saga.LOCK]["token"]
-    rev: Dict[str, Any] = {}
-    if balik_kas:
-        try:
-            rev = (await kvk.batalkan(txn, token, alasan=alasan, oleh=actor["name"], tgl=tgl_balik))["jurnal"]
-        except kvk.KasTidakDibatalkan as exc:   # kas tidak berubah → tagihan tidak dibuka
-            await _saga.release("vendor_bills", bill_id, token)
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-    tulis = _saga.finish_set({"payments.$.voided": True, "payments.$.voided_at": now_iso(),
-                              "payments.$.voided_by": actor["name"], "payments.$.void_reason": alasan,
-                              "payments.$.void_journal_entry_id": rev.get("id", ""), "status": "posted",
-                              "updated_at": now_iso()})
-    tulis["$inc"] = {"amount_paid": -amount}
-    tulis["$push"] = {"timeline": timeline_entry("payment_voided", "Pembayaran dibatalkan", actor["name"],
-                                                 f"{rupiah(amount)} · {alasan}")}
-    baru = await db.vendor_bills.find_one_and_update({"id": bill_id, f"{_saga.LOCK}.token": token, **belum_batal},
-                                                     tulis, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if not baru:   # kunci dicabut paksa di tengah (Pengaturan › Kunci Saga): kas sudah dibalik, tagihan belum dibuka.
-        # Mengulang aman: kas kini `void` tanpa penanda → tidak dibalik lagi, hanya tagihan yang dibuka.
-        raise HTTPException(status_code=409, detail="Kunci tagihan ini dilepas di tengah pembatalan. Muat ulang lalu "
-                                                    "ulangi Batalkan Pembayaran (kas tidak dibalik dua kali).")
-    if bill.get("po_id"):   # G4-C — tagihan tanpa PO (biaya, kampanye) tidak punya ringkasan PO
-        await sync_po_billing(bill["po_id"])
-    await audit(actor["name"], "vendor_bill_payment_voided", "vendor_bill", bill_id,
-                {"payment_id": payment_id, "amount": amount, "cash": txn.get("number", ""),
-                 "reversal_je": rev.get("number", "")}, reason=alasan)
+    baru = await bpv.batalkan_pembayaran(bill, payment_id, payload.notes or "", actor)
     return _hydrate(safe_doc(baru))
 
 

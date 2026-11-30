@@ -12,6 +12,10 @@
  *
  * Perbaikan tinjauan akhir G4 (I-3) — jenis ber-golongan `arahan` (Tagihan biaya) TIDAK dicatat di sini: tombolnya
  * membuka pemilih Bayar pemasok berisi tagihan biaya (`onBayarPemasok(line, ledger)`), lalu dibayar dari mutasi ini.
+ *
+ * G6-C (RB-2) — jenis `tagihan_biaya_baru` (golongan dokumen): isian tagihan biaya (`TagihanDariMutasiForm`) dikirim
+ * bersama lampiran baris; tagihan dibuat lalu dibayar dari mutasi ini sekaligus (atau diajukan ke orang kedua di atas
+ * batas, lalu dibayar dari mutasi ini sesudah disetujui). Konfirmasi menyebut nominal dan PT (N5).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FilePlus2, Paperclip, Trash2 } from "lucide-react";
@@ -26,6 +30,9 @@ import { moneyDelete, moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { askReason } from "../../../services/confirmService";
 import { downloadFile } from "../../../hooks/useBlobUrl";   // berkas terlindung: Authorization + X-Entity-Id
+import { confirmMoney } from "../../../utils/moneyConfirm";
+import { useEntityScope } from "../../../context/EntityScopeContext";
+import TagihanDariMutasiForm, { cekTagihan, kirimTagihan, perluOrangKedua, tagihanAwal } from "./TagihanDariMutasiForm";
 
 /** Masa bawaan = bulan sebelum tanggal mutasi (setoran pajak/gaji biasanya untuk masa lalu). */
 export function masaSebelum(tanggal) {
@@ -39,7 +46,7 @@ export function masaSebelum(tanggal) {
 
 const akunLabel = (a) => `${a.code}${a.name ? ` · ${a.name}` : ""}`;
 /** Jenis yang terkena kontrol orang kedua & bukti (`bank_line_booking_service.JENIS[..].dua_orang`). */
-const BERBUKTI = ["biaya_bank", "biaya", "prive"];
+const BERBUKTI = ["biaya_bank", "biaya", "prive", "tagihan_biaya_baru"];   // G6-C — + bukti tagihan biaya
 
 export default function CatatMutasiModal({ line, onClose, onDone, onError, onBayarPemasok = null }) {
   const [data, setData] = useState(null);
@@ -48,6 +55,8 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
   const [jenis, setJenis] = useState("");
   const [isi, setIsi] = useState({ account_code: "", rekening_lawan_id: "", pajak_jenis: "", gaji_jenis: "",
     masa: masaSebelum(line?.stmt_date), note: "", referensi: "" });
+  const [tagihan, setTagihan] = useState(() => tagihanAwal(line));   // G6-C (RB-2)
+  const { entities } = useEntityScope();
   const intent = useIntentKey("brcatat");
   const batalIntent = useIntentKey("brcatatbatal");
   const set = (p) => setIsi((cur) => ({ ...cur, ...p }));
@@ -66,6 +75,13 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
   const berakunPilihan = pilih && ["biaya", "pendapatan"].includes(pilih.id);
   const arahan = pilih?.golongan === "arahan" ? pilih.arahan || null : null;   // G4 (I-3) — bukan dicatat di sini
   const lampiran = data?.lampiran || [];
+  const tb = pilih?.id === "tagihan_biaya_baru";   // G6-C (RB-2) — buat tagihan biaya dari mutasi ini
+  const tarifTb = pilih?.ppn_efektif ?? pilih?.ppn_rate;
+  // G6-C putaran perbaikan 1 — tagihan dari baris ini sudah ada tetapi belum dibayar (disetujui, menunggu pemegang izin
+  // bayar; atau kait bayar gagal): lanjutkan "bayar dari mutasi ini" tanpa mengisi ulang (server memakai tagihan itu).
+  const dmBaris = (data?.line || line)?.dari_mutasi || {};
+  const lanjutTb = tb && dmBaris.jenis === "tagihan_biaya_baru" && Boolean(dmBaris.doc_id) && dmBaris.status === "proses";
+  const salahTb = tb && !lanjutTb ? cekTagihan(tagihan, data?.line || line, tarifTb) : "";
   // Perbaikan putaran 1 (I-3) — Pindah Dana yang sudah ada untuk sisi rekening ini: baris menaut ke kasnya.
   const pdnAda = pilih?.id === "pindah_dana" && (pilih.pdn_terbuka || []).length === 1 ? pilih.pdn_terbuka[0] : null;
   const kurang = !pilih || !pilih.tersedia
@@ -74,7 +90,8 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
     || (pilih.id === "pindah_dana" && !pdnAda && !isi.rekening_lawan_id)
     || (pilih.id === "setor_pajak" && (!isi.pajak_jenis || !isi.masa))
     || (pilih.id === "setor_gaji" && (!isi.gaji_jenis || !isi.masa))
-    || (pilih.lampiran_wajib && lampiran.length === 0);
+    || Boolean(salahTb)
+    || ((pilih.lampiran_wajib || (tb && !lanjutTb && pilih.wajib_lampiran)) && lampiran.length === 0);
 
   async function unggah(file) {
     if (!file) return;
@@ -118,6 +135,23 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
     if (pilih.id === "pindah_dana" && !pdnAda) body.rekening_lawan_id = isi.rekening_lawan_id;
     if (pilih.id === "setor_pajak") Object.assign(body, { pajak_jenis: isi.pajak_jenis, masa: isi.masa, referensi: isi.referensi });
     if (pilih.id === "setor_gaji") Object.assign(body, { gaji_jenis: isi.gaji_jenis, masa: isi.masa, referensi: isi.referensi });
+    if (lanjutTb) {
+      const lnx = data?.line || line;
+      const ok = await confirmMoney({ title: `Bayar tagihan ${dmBaris.doc_number || ""} dari mutasi ini?`,
+        effect: "Tagihan biaya yang sudah terposting dibayar dari mutasi ini atas nama Anda; mutasi ini tertaut.",
+        amount: lnx.amount, entityId: lnx.entity_id, entities, confirmLabel: "Bayar tagihan", testId: "recon-tb-confirm" });
+      if (!ok) return;
+    } else if (tb) {
+      const lnx = data?.line || line;
+      const ok = await confirmMoney({
+        title: ajukanTb ? "Ajukan tagihan biaya dari mutasi ini?" : "Buat dan bayar tagihan biaya dari mutasi ini?",
+        effect: ajukanTb ? "Tagihan biaya diajukan ke orang kedua; sesudah disetujui, tagihan dibayar dari mutasi ini."
+          : "Tagihan biaya dicatat sebagai hutang lalu langsung dibayar dari mutasi ini; mutasi ini tertaut.",
+        amount: lnx.amount, entityId: lnx.entity_id, entities,
+        confirmLabel: ajukanTb ? "Ajukan tagihan" : "Buat & bayar", testId: "recon-tb-confirm" });
+      if (!ok) return;
+      body.tagihan = { ...kirimTagihan(tagihan, tarifTb), notes: isi.note, lampiran_ids: lampiran.map((a) => a.id) };
+    }
     setBusy(true); setErr("");
     try {
       const r = await intent.send({ id: line.id, ...body },
@@ -128,14 +162,19 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
   }
 
   const ln = data?.line || line;
-  const ajukan = Boolean(pilih?.dua_orang);
+  const ajukanTb = tb && perluOrangKedua(pilih?.kontrol, ln.amount);
+  const ajukan = Boolean(pilih?.dua_orang) || ajukanTb;
+  const labelKirim = arahan ? "Pilih tagihan biaya"
+    : lanjutTb ? `Bayar tagihan ${formatCurrency(ln.amount)}`
+    : tb ? `${ajukanTb ? "Ajukan tagihan" : "Buat & bayar tagihan"} ${formatCurrency(ln.amount)}`
+      : `${ajukan ? "Ajukan" : "Catat"} ${formatCurrency(ln.amount)}`;
   const opsi = (rows, fn) => (rows || []).map(fn);
   return (
     <FormModal open onClose={onClose} size="md" icon={FilePlus2} title="Catat dari mutasi" testId="recon-catat-modal"
       subtitle={`${formatDate(ln.stmt_date)} · ${ln.direction === "in" ? "dana masuk" : "dana keluar"} `
         + `${formatCurrency(ln.amount)} · ${ln.entity_name || ""} · ${ln.bank_account_name || ""}`}
       onSubmit={kirim} busy={busy} submitDisabled={kurang} submitTestId="recon-catat-submit"
-      submitLabel={arahan ? "Pilih tagihan biaya" : `${ajukan ? "Ajukan" : "Catat"} ${formatCurrency(ln.amount)}`}>
+      submitLabel={labelKirim}>
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="recon-catat-error" />
       {data === null ? (
         <p className="text-fs-12 text-kn-text-2" data-testid="recon-catat-loading">Memuat jenis pencatatan…</p>
@@ -178,6 +217,18 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
           )}
           {pilih?.tersedia && !arahan && (
             <div className="mt-3 grid grid-cols-1 gap-3" data-testid="recon-catat-isian">
+              {lanjutTb && (
+                <p className="text-fs-12 text-kn-text" data-testid="recon-tb-lanjut">
+                  {dmBaris.pesan || `Tagihan biaya ${dmBaris.doc_number || ""} dari mutasi ini sudah ada dan belum dibayar.`}{" "}
+                  Tekan <b>Bayar tagihan</b> untuk membayarnya dari mutasi ini — isian tagihan tidak perlu diulang.
+                </p>
+              )}
+              {tb && !lanjutTb && (
+                <>
+                  <TagihanDariMutasiForm pilih={pilih} line={ln} value={tagihan} onChange={setTagihan} />
+                  {salahTb && <p className="text-fs-12 text-kn-warning-text" data-testid="recon-tb-salah">{salahTb}</p>}
+                </>
+              )}
               {berakunPilihan && (
                 <div>
                   <label className="field-label">Akun <span className="req">*</span></label>
@@ -246,17 +297,22 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
               {pilih.batas_f8 > 0 && (
                 <p className="text-fs-12 text-kn-text-2" data-testid="recon-catat-f8">
                   Biaya di atas {formatCurrency(pilih.batas_f8)} dicatat sebagai tagihan biaya (pilihan Tagihan biaya di
-                  atas), bukan dari sini.
+                  atas: buat dari mutasi ini, atau bayar yang sudah ada), bukan dari sini.
                 </p>
               )}
-              {ajukan && (
+              {ajukan && !tb && (
                 <StatusBadge tone="warning" icon="clock" testId="recon-catat-dua-orang"
                   label={`Di atas ${formatCurrency(data.batas?.orang_kedua || 0)}: diajukan, tercatat sesudah disetujui orang lain`} />
+              )}
+              {ajukanTb && (
+                <StatusBadge tone="warning" icon="clock" testId="recon-tb-dua-orang"
+                  label="Diajukan ke orang kedua; dibayar dari mutasi ini sesudah disetujui" />
               )}
               {BERBUKTI.includes(pilih.id) && (
                 <div data-testid="recon-catat-lampiran">
                   <p className="field-label">
-                    Bukti transfer / nota {pilih.lampiran_wajib ? <span className="req">*</span> : <span className="text-kn-text-2">(opsional)</span>}
+                    Bukti transfer / nota {(pilih.lampiran_wajib || (tb && pilih.wajib_lampiran))
+                      ? <span className="req">*</span> : <span className="text-kn-text-2">(opsional)</span>}
                   </p>
                   {lampiran.map((a) => (
                     <div key={a.id} className="flex items-center justify-between gap-2 text-fs-12" data-testid={`recon-catat-lampiran-${a.id}`}>

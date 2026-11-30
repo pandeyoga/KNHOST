@@ -204,7 +204,9 @@ async def alasan_tertahan(ln: Dict[str, Any], kecuali_seq: str = "") -> str:
         if dm.get("doc_id") and not await cdm._dokumen_hidup(dm.get("jenis") or "", dm["doc_id"]):
             await cdm.lepas_tanda_dokumen(dm.get("doc_type") or "", dm["doc_id"])
         else:
-            ket = "menunggu persetujuan" if dm["status"] == "menunggu_persetujuan" else "sedang diproses"
+            ket = "menunggu persetujuan" if dm["status"] == "menunggu_persetujuan" else (
+                "disetujui, menunggu dibayar dari mutasi ini oleh pemegang izin bayar — tekan Catat dari mutasi"
+                if dm.get("menunggu_bayar") else "sedang diproses")
             return (f"Mutasi ini sedang dicatat sebagai {dm.get('label') or 'dokumen'} {dm.get('doc_number') or ''} "
                     f"({ket}). Selesaikan atau batalkan dokumen itu dulu.")
     if (ln or {}).get("id") and (ln.get("status") or "unmatched") == "unmatched":

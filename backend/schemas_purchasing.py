@@ -276,10 +276,19 @@ class VendorBillCreate(BaseModel):
 
 
 class ExpenseBillLine(BaseModel):
-    """G4-C (VB-2) — satu baris tagihan biaya: uraian, akun beban (aktif & boleh diposting di PT), nominal (> 0)."""
+    """G4-C (VB-2) — satu baris tagihan biaya: uraian, akun beban (aktif & boleh diposting di PT), nominal (> 0).
+    G6-C (AT-2) — `jenis` biaya | aset | aset_dp: baris aset tetap (kategori, nama, nomor seri, lokasi, pemegang) atau
+    aset dalam penyelesaian (ADP baru: kategori + nama; ADP yang ada: `adp_id`); akunnya diturunkan server."""
     description: str = ""
     expense_account_code: str = ""
     amount: MoneyDecimal = Field(0.0, ge=0)
+    jenis: str = Field("biaya", max_length=10)
+    category: str = Field("", max_length=80)
+    asset_name: str = Field("", max_length=120)
+    serial_number: str = Field("", max_length=60)
+    location_id: str = Field("", max_length=80)
+    holder_name: str = Field("", max_length=80)
+    adp_id: str = Field("", max_length=80)
 
 
 class ExpenseBillCreate(BaseModel):

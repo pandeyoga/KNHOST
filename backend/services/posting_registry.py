@@ -106,6 +106,20 @@ async def _retry_shipment_billing(doc: Dict[str, Any], actor: Dict[str, Any]) ->
     await bss.retry_shipment_billing(doc, actor)
 
 
+async def _retry_bayar_dari_mutasi(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G6-C putaran perbaikan 1 (T2) — tagihan biaya dari mutasi sudah terposting tetapi kait "bayar dari mutasi ini"
+    gagal: kait diulang dari baris asalnya (`bank_line_booking_service.ulang_bayar_dari_mutasi`)."""
+    from services.bank_line_booking_service import ulang_bayar_dari_mutasi
+    await ulang_bayar_dari_mutasi(doc["id"], actor)
+
+
+async def _retry_aset_tagihan(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G6-C putaran perbaikan 1 (T6) — tagihan biaya berbaris aset terposting tetapi asetnya belum lahir: kait diulang
+    (`expense_bill_service.ulang_aset` → `fixed_asset_service.lahirkan_dari_tagihan`, idempoten)."""
+    from services.expense_bill_service import ulang_aset
+    await ulang_aset(doc["id"], actor)
+
+
 async def _retry_contra_bon(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services.ap_payment_service import repost_contra_bon
     await repost_contra_bon(doc["id"])
@@ -804,6 +818,23 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "entity_field": "entity_id", "number_field": "bill_number", "amount_field": "grand_total",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "vendor_bill", "posters": ("post_vendor_bill",), "retry": _retry_vendor_bill},
+    # G6-C putaran perbaikan 1 (T2) — kait "bayar dari mutasi ini" (bukan jurnal) gagal sesudah tagihan biaya dari
+    # baris mutasi terposting: tagihan `posted` belum dibayar, baris mutasinya belum tertaut.
+    "vendor_bill_bayar_mutasi": {
+        "label": "Bayar Tagihan dari Mutasi", "collection": "vendor_bills",
+        "failed_query": {"dari_mutasi.bayar_status": "failed", "status": {"$in": ["posted", "partial"]}},
+        "entity_field": "entity_id", "number_field": "bill_number", "amount_field": "grand_total",
+        "status_field": "dari_mutasi.bayar_status", "error_field": "dari_mutasi.bayar_error",
+        "failed_at_field": "dari_mutasi.bayar_failed_at", "doc_type": "vendor_bill", "posters": (),
+        "retry": _retry_bayar_dari_mutasi},
+    # G6-C putaran perbaikan 1 (T6) — kait melahirkan aset dari tagihan biaya berbaris aset (bukan jurnal: jurnal
+    # perolehannya = jurnal tagihan) gagal, atau proses mati di antara tulisan `posted` dan lahirnya aset (`pending`).
+    "vendor_bill_aset": {
+        "label": "Aset dari Tagihan Biaya", "collection": "vendor_bills",
+        "failed_query": {"aset_status": {"$in": ["failed", "pending"]}, "status": {"$in": ["posted", "partial", "paid"]}},
+        "entity_field": "entity_id", "number_field": "bill_number", "amount_field": "grand_total",
+        "status_field": "aset_status", "error_field": "aset_error", "failed_at_field": "aset_failed_at",
+        "doc_type": "vendor_bill", "posters": (), "retry": _retry_aset_tagihan},
     "landed_cost": {
         "label": "Landed Cost", "collection": "landed_cost_vouchers", "failed_query": {"gl_status": "failed"},
         "entity_field": "entity_id", "number_field": "voucher_number", "amount_field": "allocated_total",
@@ -903,7 +934,10 @@ KINDS: Dict[str, Dict[str, Any]] = {
     # di `disposing` (pengembalian status tidak sempat ditulis); ulang = selesaikan pelepasan dari niatnya.
     "fixed_asset_disposal": {
         "label": "Pelepasan Aset", "collection": "fin_fixed_assets",
-        "failed_query": {"status": "disposing", "disposal_gl_status": "failed"},
+        # G6-C putaran perbaikan 1 (T9) — juga kas hasil yang sudah lahir tanpa jurnal (proses mati sebelum jurnal):
+        # Lepas baru tidak mengambil alih niat berefek, jadi penyelesaiannya di sini.
+        "failed_query": {"status": "disposing", "$or": [{"disposal_gl_status": "failed"},
+                                                        {"disposal_intent.cash_txn_id": {"$nin": [None, ""]}}]},
         "entity_field": "entity_id", "number_field": "number", "amount_field": "book_value",
         "status_field": "disposal_gl_status", "error_field": "disposal_gl_error",
         "failed_at_field": "disposal_gl_failed_at", "doc_type": "",

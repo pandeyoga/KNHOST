@@ -123,3 +123,16 @@ test("ReconLinesTable: tombol Bayar pemasok bagi pemegang izin lihat + bayar tag
   host = await mount(<ReconLinesTable {...props} perms={{ expense_bill: ["view"] }} />);
   expect(q(host, "recon-contrabon-L9")).toBeNull();
 });
+
+// G6-C putaran perbaikan 1 (wewenang) — tagihan dari mutasi disetujui, pengajunya tanpa izin bayar: baris menjelaskan
+// keadaannya, tetap tertahan dari Cocokkan, dan tombol Catat dari mutasi tersedia untuk pemegang izin.
+test("ReconLinesTable: baris tagihan dari mutasi yang menunggu pembayar berizin", async () => {
+  const line = { ...LINE, dari_mutasi: { jenis: "tagihan_biaya_baru", label: "Tagihan biaya", doc_id: "vb_9",
+    doc_number: "VB-9", status: "proses", menunggu_bayar: true } };
+  const props = { lines: [line], busy: "", onAction: () => {}, onOpenMatch: () => {}, onReload: () => {},
+    onError: () => {}, onNotify: () => {}, onCatat: () => {} };
+  const host = await mount(<ReconLinesTable {...props} perms={{ bank_reconciliation: ["view", "update"] }} />);
+  expect(q(host, "recon-dok-tunggu-bayar-L9").textContent).toContain("VB-9");
+  expect(q(host, "recon-catat-L9")).not.toBeNull();
+  expect(q(host, "recon-matchbtn-L9")).toBeNull();
+});

@@ -15,8 +15,10 @@ PANEL = "/api/finance/posting-failures"
 
 async def siapkan_hutang(*pt: str) -> None:
     from services import gl_mapping_service as glm
+    from pembantu import buka_sumber_hutang
     for eid in pt or (KSC, KANDA):
         await glm.set_mapping("aset.sumber_hutang", eid, "2-1900", "fixture uji G3-E2", AKTOR_UJI)
+    await buka_sumber_hutang(*(pt or (KSC, KANDA)))   # G6-C (O6-5)
 
 
 def isi(**kw: Any) -> Dict[str, Any]:

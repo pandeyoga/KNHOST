@@ -111,6 +111,7 @@ async def cash_flow_statement(start: Optional[str] = None, end: Optional[str] = 
     from services import report_basis as rb
     amap = await fs._accounts_map(scope)
     cash = await rb.kode_kas(scope)
+    kas_inv = await rb.kas_investasi(scope)   # G6-C putaran perbaikan 1 — pelunasan piutang pelepasan aset
 
     begin_agg: Dict[str, Dict[str, float]] = {}
     if start:
@@ -131,11 +132,11 @@ async def cash_flow_statement(start: Optional[str] = None, end: Optional[str] = 
     buckets: Dict[str, Dict[str, float]] = {"pnl": {}, "operating": {}, "investing": {}, "financing": {}}
     noncash: Dict[str, float] = {}
     opening_add = 0.0
-    async for je in db.journal_entries.find(q, {"_id": 0, "lines": 1, "source_type": 1}):
+    async for je in db.journal_entries.find(q, {"_id": 0, "lines": 1, "source_type": 1, "source_id": 1}):
         lines = [ln for ln in je.get("lines", []) if ln.get("account_code")]
         kas_jurnal = sum(float(ln.get("debit", 0) or 0) - float(ln.get("credit", 0) or 0)
                          for ln in lines if ln["account_code"] in cash)
-        gol = rb.golongan_arus_kas({**je, "lines": lines}, cash, amap) if abs(kas_jurnal) > EPS else None
+        gol = rb.golongan_arus_kas({**je, "lines": lines}, cash, amap, kas_inv) if abs(kas_jurnal) > EPS else None
         if gol == "saldo_awal":
             opening_add += kas_jurnal
             continue

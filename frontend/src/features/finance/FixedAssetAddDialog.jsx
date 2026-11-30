@@ -38,6 +38,7 @@ export function AddAssetDialog({ meta, entities = [], selectedEntity, busy, erro
     useful_life_months: awal.life_months || 60, salvage_value: "", gl_account_asset: awal.asset_account || "",
     notes: "", funding_source: "", account_id: "", method: awal.method, declining_rate_pct: awal.rate_pct || "",
     units_total: "", unit_label: awal.unit_label || "",
+    location_id: "", holder_name: "", serial_number: "",   // G6-C (AT-2, 14-AT-13)
   });
   const [accState, setAccState] = useState("");
   const [localErr, setLocalErr] = useState("");
@@ -79,6 +80,7 @@ export function AddAssetDialog({ meta, entities = [], selectedEntity, busy, erro
       declining_rate_pct: form.method === "declining_balance" ? Number(form.declining_rate_pct) : null,
       units_total: form.method === "units_of_production" ? Number(form.units_total) : null,
       unit_label: form.method === "units_of_production" ? form.unit_label.trim() : "",
+      location_id: form.location_id, holder_name: form.holder_name.trim(), serial_number: form.serial_number.trim(),
     });
   }
 
@@ -179,6 +181,26 @@ export function AddAssetDialog({ meta, entities = [], selectedEntity, busy, erro
                 placeholder={cat.salvage_pct ? `kosong = ${cat.salvage_pct}% dari harga perolehan` : "opsional"}
                 invalid={salvageBad} hint={salvageBad ? "Residu harus lebih kecil dari harga perolehan" : undefined}
                 onChange={(v) => set("salvage_value", v)} />
+            </label>
+          </div>
+
+          {/* G6-C (AT-2, 14-AT-13) — lokasi kerja, pemegang, nomor seri; lokasi diubah kemudian lewat Pindah lokasi */}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="grid gap-1">
+              <span className="field-label">Lokasi kerja</span>
+              <KNSelect data-testid="asset-lokasi-select" value={form.location_id} className="field" placeholder="Pilih lokasi"
+                onValueChange={(v) => set("location_id", v || "")}
+                options={[{ value: "", label: "— Tanpa lokasi —" }, ...(meta?.lokasi || []).map((x) => ({ value: x.id, label: x.name }))]} />
+            </label>
+            <label className="grid gap-1">
+              <span className="field-label">Pemegang</span>
+              <input data-testid="asset-pemegang-input" className="field" maxLength={80} value={form.holder_name}
+                onChange={(e) => set("holder_name", e.target.value)} />
+            </label>
+            <label className="grid gap-1">
+              <span className="field-label">Nomor seri</span>
+              <input data-testid="asset-seri-input" className="field" maxLength={60} value={form.serial_number}
+                onChange={(e) => set("serial_number", e.target.value)} />
             </label>
           </div>
 
