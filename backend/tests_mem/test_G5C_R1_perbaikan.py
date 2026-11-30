@@ -747,3 +747,28 @@ async def test_R1_T5M5_nomor_bukti_memakai_tanggal_bukti(klien, db, pt):
         assert f"BKK-{lalu[:4]}{lalu[5:7]}-" in b["number"], b["number"]
     finally:
         await klien.put("/api/doc-numbering/bkk", headers=pt["h"], json={**put, "prefix": "BKK-", "date_token": "YYMM"})
+
+
+async def test_R1_T5M8_upsert_bersamaan_membaca_pemenang(klien, db, pt, monkeypatch):
+    """Dua klik bersamaan pada kas yang sama: upsert yang kalah (indeks unik `uq_id`) → DuplicateKeyError ditangkap,
+    bukti pemenang dikembalikan (bukan 500)."""
+    from pymongo.errors import DuplicateKeyError
+    from services import cash_voucher_service as cvs
+    k = await _kas_manual(klien, pt["h"], 14_000)
+    kelas = type(db.cash_vouchers)
+    asli = kelas.update_one
+    sekali = {"n": 0}
+
+    async def kalah_balapan(self, flt, upd, *a, **kw):
+        if self.name == "cash_vouchers" and "$setOnInsert" in upd and not sekali["n"]:
+            sekali["n"] = 1
+            menang = {**upd["$setOnInsert"], "number": upd["$setOnInsert"]["number"] + "-menang"}
+            await self.insert_one(menang)   # pemenang menyimpan lebih dulu
+            raise DuplicateKeyError("E11000 duplicate key uq_id")
+        return await asli(self, flt, upd, *a, **kw)
+    monkeypatch.setattr(kelas, "update_one", kalah_balapan)
+    b = await cvs.buat([k["id"]], {"id": "uji", "name": "Uji"}, [pt["id"]])
+    monkeypatch.undo()
+    assert b["number"].endswith("-menang") and b["status"] == "aktif"
+    assert (await db.cash_transactions.find_one({"id": k["id"]}))["bukti_kas_number"] == b["number"]
+

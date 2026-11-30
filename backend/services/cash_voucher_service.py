@@ -243,7 +243,13 @@ async def buat(cash_ids: List[str], actor: Dict[str, Any], entity_ids: List[str]
            "tanggal": tanggal, "status": AKTIF, "dibuat_oleh": (actor or {}).get("name") or "",
            "dibuat_oleh_id": (actor or {}).get("id") or "", "jejak": [_jejak("buat", actor, judul)],
            "idempotency_key": (idem_key or "")[:120], "created_at": now, "updated_at": now}
-    await db[COLL].update_one({"id": vid}, {"$setOnInsert": doc}, upsert=True)
+    from pymongo.errors import DuplicateKeyError
+    try:
+        await db[COLL].update_one({"id": vid}, {"$setOnInsert": doc}, upsert=True)
+    except DuplicateKeyError:
+        # G5-C R1 (T5 M8) — dua klik bersamaan: upsert yang kalah pada indeks unik `uq_id` membaca bukti pemenangnya
+        # (pola `hr_pay_inputs.enqueue_input`); nomor yang diambil permintaan ini tidak terpakai (celah nomor).
+        pass
     simpan = await _ambil(vid)
     await db.cash_transactions.update_many({"id": {"$in": simpan["cash_ids"]}, "bukti_kas_id": vid},
                                            {"$set": {"bukti_kas_number": simpan["number"]},
