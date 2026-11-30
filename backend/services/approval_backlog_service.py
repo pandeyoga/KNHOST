@@ -931,6 +931,22 @@ async def _location_clause(key: str, location_ids: Optional[List[str]]) -> Optio
     return ors[0] if len(ors) == 1 else {"$or": ors}
 
 
+async def _row_links(key: str, docs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Tautan dokumen per baris yang BUKAN dokumen papan itu sendiri ({id dokumen: link}); baris lain memakai tautan papan.
+    G6-B (putaran perbaikan 2, b) — selisih faktur jasa makloon yang menunggu diputus di Order Makloon (tubuh berversi),
+    jadi barisnya membuka SPK itu (layar `makloon-orders`, fokus `makloon_order`), bukan layar Tagihan Supplier."""
+    if key != "vendor_bill":
+        return {}
+    tunggu = {d["id"]: d["makloon_order_id"] for d in docs
+              if (d.get("invoice_variance_request") or {}).get("status") == "menunggu" and d.get("makloon_order_id")}
+    if not tunggu:
+        return {}
+    nomor = {o["id"]: o.get("mko_number") or "" async for o in db.makloon_orders.find(
+        {"id": {"$in": sorted(set(tunggu.values()))}}, {"_id": 0, "id": 1, "mko_number": 1})}
+    return {bid: {"view": "makloon-orders", "nav_id": "purchase-orders", "focus_type": "makloon_order",
+                  "focus_id": mko, "number": nomor.get(mko, "")} for bid, mko in tunggu.items()}
+
+
 async def queue_detail(key: str, entity_id: Optional[Any] = None,
                        limit: int = 12,
                        allowed: Optional[Dict[str, List[str]]] = None,
@@ -975,6 +991,7 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
                   .limit(_OLDEST_SCAN).to_list(_OLDEST_SCAN))
     rows = []
     hold_extra = await inspection_hold_extras(docs) if key == "inspection_hold" else {}
+    tautan = await _row_links(key, docs)
     for d in docs:
         since = _pick(d, meta["since"])
         row = {
@@ -988,6 +1005,8 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
             "since": since, "days_waiting": days_waiting(since),
         }
         _apply_hold_extras(row, hold_extra.get(d.get("id", "")), with_note=True)
+        if d.get("id") in tautan:
+            row["link"] = tautan[d["id"]]
         rows.append(row)
     rows.sort(key=lambda r: (-r["days_waiting"], r["since"] or ""))
     rows = rows[:max(1, limit)]

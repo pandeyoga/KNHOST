@@ -149,3 +149,24 @@ test("tutup langkah ditolak saga: pesan dari detail objek {code, message} tampil
   expect(norm(q("mko-step-tutup-error-1").textContent)).toBe(
     "Langkah 1 sedang diproses pengguna lain — muat ulang lalu coba lagi.");
 });
+
+test("papan tagihan supplier: baris selisih faktur makloon membuka Order Makloon (row.link); baris lain layar papan", async () => {
+  const { boardRowLink } = require("../../../../config/waitingBoards");
+  const WaitingQueueBoard = require("../../../../components/WaitingQueueBoard").default;
+  const link = { view: "makloon-orders", nav_id: "purchase-orders", focus_type: "makloon_order", focus_id: "mko_1",
+    number: "KSC/MKO-00001" };
+  const board = { key: "vendor_bill", view: "vendor-bills", count: 2, shown: 2, hidden: 0, truncated: false, rows: [
+    { id: "vb_1", number: "VBM-00001", title: "Pencelup Jaya", amount: 100000, days_waiting: 1, action: null, link },
+    { id: "vb_2", number: "VB-00002", title: "Pemasok B", amount: 5000, days_waiting: 0, action: null }] };
+  expect(boardRowLink(board, board.rows[0])).toEqual(link);
+  expect(boardRowLink(board, board.rows[1])).toEqual({ view: "vendor-bills" });
+  const opened = []; const navs = [];
+  await mount(<WaitingQueueBoard board={board} testIdBase="vb" rowTestIdBase="vb-row" onNavigate={(v) => navs.push(v)}
+    onOpenRow={(r) => opened.push(boardRowLink(board, r))} />);
+  await act(async () => q("vb-row-vb_1").click());
+  expect(opened).toEqual([link]);
+  expect(navs).toEqual([]);
+  await act(async () => q("vb-row-vb_2").click());
+  expect(navs).toEqual(["vendor-bills"]);
+  expect(opened).toHaveLength(1);
+});

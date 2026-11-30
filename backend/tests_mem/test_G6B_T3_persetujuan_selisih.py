@@ -273,3 +273,22 @@ async def test_G6B_T3_U14_sinyal_pengajuan_bagi_penyetuju(klien, kepala_admin, o
         assert (await putus(klien, orang["penyetuju"], db, mko, bill)).status_code == 200
     papan = await abs_.queue_detail("vendor_bill", KSC, limit=200)
     assert all(x["id"] != bill for x in papan["rows"])
+
+
+async def test_G6B_T3_U15_baris_papan_menaut_ke_order_makloon(klien, orang, db):
+    """Tinjauan ulang G6-B R2 (b): baris papan `vendor_bill` untuk selisih faktur yang menunggu membawa TAUTAN dokumen ke
+    Order Makloon tempat memutusnya (`link` per baris: layar `makloon-orders`, fokus SPK), bukan hanya layar Tagihan
+    Supplier. Tagihan pemasok biasa yang menunggu ACC tidak membawa `link` (tetap tautan papan)."""
+    from services import approval_backlog_service as abs_
+    mko, bill, *_ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    biasa = f"vb_g6bt3u15_{mko[-6:]}"
+    await db.vendor_bills.insert_one({"id": biasa, "bill_number": f"VB-U15-{mko[-4:]}", "status": "pending_approval",
+                                      "bill_type": "purchase", "entity_id": KSC, "supplier_name": "Pemasok U15",
+                                      "grand_total": 1_000.0, "created_at": "2026-11-30T00:00:00+00:00"})
+    nomor = (await db.makloon_orders.find_one({"id": mko}, {"_id": 0, "mko_number": 1}))["mko_number"]
+    papan = await abs_.queue_detail("vendor_bill", KSC, limit=200)
+    baris_ = {x["id"]: x for x in papan["rows"]}
+    assert baris_[bill]["link"] == {"view": "makloon-orders", "nav_id": "purchase-orders", "focus_type": "makloon_order",
+                                    "focus_id": mko, "number": nomor}
+    assert "link" not in baris_[biasa]
