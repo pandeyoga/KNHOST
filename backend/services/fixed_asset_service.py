@@ -1221,6 +1221,8 @@ async def _finish_disposal(a: Dict[str, Any], intent: Dict[str, Any], jr: Dict[s
     if intent.get("cash_txn_id") and je.get("id"):   # tautan kas pelepasan → jurnal induknya (`02` L8)
         await db.cash_transactions.update_one({"id": intent["cash_txn_id"], "journal_entry_id": {"$in": ["", None]}},
                                               {"$set": {"journal_entry_id": je["id"]}})
+    if intent.get("porsi"):   # G6-C — pelepasan sebagian: aset tetap dipakai dengan nilai sisanya
+        return await _selesai_sebagian(a, intent, disposal)
     await db.fin_fixed_assets.update_one({"id": a["id"], "status": "disposing"}, {
         "$set": {"status": "disposed", "disposal": disposal, "updated_at": now_iso()},
         "$unset": {"disposal_intent": ""}})
@@ -1287,6 +1289,32 @@ async def _rencana_pelepasan(a: Dict[str, Any], proceeds: float, ddate: str, dok
     return out
 
 
+def _porsi_pelepasan(a: Dict[str, Any], dok: Dict[str, Any], rencana: Dict[str, Any]) -> Dict[str, Any]:
+    # `rencana` = isian cara terima (`payment`) — diperiksa SEBELUM pemetaan akun piutang (isian salah → 400 dulu)
+    """G6-C (AT-2, 14-AT-11) — porsi pelepasan sebagian (tanpa tulisan). `portion_pct` kosong/100 = seluruh aset ({}).
+    0 < p < 100 → biaya, akumulasi, dan nilai sisa yang dilepas = p % (sen), kejadian ke-n (`<aset>:lepas:<n>`, P4)."""
+    raw = dok.get("portion_pct")
+    if raw in (None, ""):
+        return {}
+    try:
+        p = round(float(raw), 4)
+    except (TypeError, ValueError) as exc:
+        raise AssetError("Porsi pelepasan harus angka persen.", 400) from exc
+    if p <= 0 or p > 100:
+        raise AssetError("Porsi pelepasan harus lebih dari 0 dan paling banyak 100 %.", 400)
+    if p >= 100:
+        return {}
+    if rencana.get("payment") == "piutang":
+        raise AssetError("Pelepasan sebagian secara piutang belum didukung — terima hasilnya ke rekening, atau lepas "
+                         "seluruh aset.", 400)
+    n = len(a.get("disposals") or []) + 1
+    f = p / 100.0
+    return {"pct": p, "no": n, "source_id": f"{a['id']}:lepas:{n}", "seq": str(n),
+            "cost": round(float(a.get("acquisition_cost") or 0) * f, 2),
+            "accumulated": round(float(a.get("accumulated_depreciation") or 0) * f, 2),
+            "salvage": round(float(a.get("salvage_value") or 0) * f, 2)}
+
+
 async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
                         date: str = "", note: str = "", *, dokumen: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """PK-23 — PERIKSA (status, jurnal perolehan, penyusutan terbuka, periode) → klaim `disposing` bersyarat status
@@ -1315,9 +1343,14 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
     await _assert_no_open_depreciation(a)
     ddate = tanggal_buku(date or "")
     await _preflight_period(a.get("entity_id") or DEFAULT_ENTITY_ID, ddate)
+    porsi = _porsi_pelepasan(a, dict(dokumen or {}), dict(dokumen or {}))           # G6-C — pelepasan sebagian
     rencana = await _rencana_pelepasan(a, proceeds, ddate, dict(dokumen or {}))   # G6-C — tanpa tulisan
     intent = {"prev_status": status_lama, "proceeds": proceeds, "date": ddate, "note": (note or "").strip(),
-              "by": actor.get("name", "system"), "at": now_iso(), **rencana, "source_id": asset_id}
+              "by": actor.get("name", "system"), "at": now_iso(), **rencana,
+              "source_id": porsi.get("source_id") or asset_id, "seq": porsi.get("seq") or "",
+              **({"porsi": porsi} if porsi else {})}
+    # G6-C — penyusutan / ubah estimasi di sela baca & klaim → klaim kalah (nilai yang dilepas dihitung dari bacaan ini)
+    syarat.update({"depreciated_months": a.get("depreciated_months"), "estimate_rev": a.get("estimate_rev")})
     try:   # G6-C — baris jurnal yang akan terbit diperiksa sebelum klaim (akun aktif, pemetaan, periode)
         await gl_service.preflight_pelepasan(entity_id=a.get("entity_id") or DEFAULT_ENTITY_ID, date=ddate,
                                              **{**_dasar_pelepasan(a, intent),
@@ -1393,7 +1426,8 @@ async def summary(scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     net = round(gross - accum, 2)
     disposed = [r for r in rows if r.get("status") == "disposed"]
     transferred = [r for r in rows if r.get("status") == "transferred"]
-    disposal_gain = round(sum(float((r.get("disposal") or {}).get("gain_loss", 0) or 0) for r in disposed), 2)
+    disposal_gain = round(sum(float((r.get("disposal") or {}).get("gain_loss", 0) or 0) for r in disposed)
+                          + sum(float(d.get("gain_loss") or 0) for r in rows for d in r.get("disposals") or []), 2)
     # Nilai buku saat berpindah + apakah pembayarannya sudah dicatat — supaya layar bisa
     # menagih "utang antar-PT atas aset yang belum dibayar" tanpa menghitung ulang.
     tr_book = round(sum(float((r.get("transfer") or {}).get("book_value", 0) or 0) for r in transferred), 2)
@@ -1782,3 +1816,39 @@ async def terima_pelunasan(asset_id: str, payload: Dict[str, Any], actor: Dict[s
     if not res.matched_count:
         raise AssetError("Piutang pelepasan ini baru saja berubah. Muat ulang.", 409)
     return safe_doc(await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0}))
+
+
+async def _selesai_sebagian(a: Dict[str, Any], intent: Dict[str, Any], disposal: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-C — sesudah jurnal pelepasan sebagian terbit: biaya/akumulasi/nilai sisa aset dikurangi porsinya, ruas estimasi
+    baru mulai periode berikutnya (basis = nilai buku sisa, umur sisa; `sebab: lepas_sebagian`), kejadian dicatat di
+    `disposals`, status kembali ke status sebelum klaim."""
+    p = intent["porsi"]
+    disposal = {**disposal, "portion_pct": p["pct"], "no": p["no"], "cost": p["cost"], "accumulated": p["accumulated"]}
+    cost = round(float(a.get("acquisition_cost") or 0) - p["cost"], 2)
+    acc = round(float(a.get("accumulated_depreciation") or 0) - p["accumulated"], 2)
+    salvage = round(float(a.get("salvage_value") or 0) - p["salvage"], 2)
+    n = int(a.get("depreciated_months") or 0)
+    before = _estimate_of(a)
+    after = {**before, "salvage_value": salvage}
+    rev = int(a.get("estimate_rev") or 0) + 1
+    expected = _expected_period(a, dm.asset_start(a))
+    used = dm.used_in_segment(a, {"offset": 0}, expected) if before["method"] == "units_of_production" else 0.0
+    change = {"rev": rev, "effective_period": expected, "months_done": n, "book_value": round(cost - acc, 2),
+              "accumulated": acc, "units_used": used, "before": before, "after": after,
+              "reason": f"Pelepasan sebagian {p['pct']:g}%", "sebab": "lepas_sebagian", "by": intent.get("by") or "",
+              "at": now_iso()}
+    merged = {**a, "acquisition_cost": cost, "accumulated_depreciation": acc, "salvage_value": salvage,
+              "status": intent.get("prev_status") or "active", "estimate_rev": rev,
+              "estimate_changes": [*(a.get("estimate_changes") or []), change]}
+    _recompute(merged)
+    try:
+        bulanan = dm.amount_for(merged, expected) if merged["status"] == "active" else 0.0
+    except dm.NeedsUsage:
+        bulanan = 0.0
+    await db.fin_fixed_assets.update_one({"id": a["id"], "status": "disposing"}, {
+        "$set": {"acquisition_cost": cost, "accumulated_depreciation": acc, "salvage_value": salvage,
+                 "book_value": merged["book_value"], "status": merged["status"], "estimate_rev": rev,
+                 "monthly_depreciation": bulanan, "updated_at": now_iso()},
+        "$push": {"disposals": disposal, "estimate_changes": change},
+        "$unset": {"disposal_intent": ""}})
+    return safe_doc(await db.fin_fixed_assets.find_one({"id": a["id"]}, {"_id": 0}) or merged)
