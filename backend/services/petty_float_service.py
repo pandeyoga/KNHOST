@@ -376,9 +376,11 @@ async def daftar(entity_ids: List[str]) -> Dict[str, Any]:
 
 
 # ── Kunci per rekening ───────────────────────────────────────────────────────────────────────────────────────────────
-async def _kunci(account_id: str, nama: str, actor: Dict[str, Any]) -> str:
+async def _kunci(account_id: str, nama: str, actor: Dict[str, Any], pesan: str = "") -> str:
     """Kunci isi ulang satu rekening (pola PK-11): satu dokumen ber-`_id` = id rekening. Kunci basi (proses mati) diambil
-    alih; kunci hidup milik orang lain → 409. → token pemilik."""
+    alih; kunci hidup milik orang lain → 409. → token pemilik. G5-C R2 (N2) — kunci yang sama dipegang pengeluaran kas
+    kecil selama cek saldo + kas terbit (`pesan` = kalimat 409 pemanggil itu), jadi isi ulang dan pengeluaran satu
+    rekening berurutan."""
     from pymongo.errors import DuplicateKeyError
     sekarang = datetime.now(timezone.utc)
     basi = (sekarang - timedelta(seconds=KUNCI_BASI_DETIK)).isoformat()
@@ -388,7 +390,7 @@ async def _kunci(account_id: str, nama: str, actor: Dict[str, Any]) -> str:
         await db[COLL_KUNCI].insert_one({"_id": account_id, "token": token, "oleh": (actor or {}).get("name") or "",
                                          "mulai": sekarang.isoformat()})
     except DuplicateKeyError:
-        raise _galat(409, pesan_diproses(nama)) from None
+        raise _galat(409, pesan or pesan_diproses(nama)) from None
     return token
 
 

@@ -114,3 +114,36 @@ async def test_R2_N1_setujui_ulang_sesudah_kas_terbit(klien, db, pt, kasir, peny
     j = r.json()
     assert r.status_code == 200 and j["status"] == "dicatat" and j["disetujui_oleh"] == penyetuju["u"]["name"], r.text
     assert len(await _kas(db, d["id"])) == 1
+
+
+# ── N2 — cek saldo + penerbitan kas di bawah kunci per rekening kas kecil ────────────────────────────────────────────
+async def test_R2_N2_dua_catat_bersamaan_tepat_satu_lolos(klien, db, pt, kasir, monkeypatch):
+    """Probe c3 P2: dua Catat Rp 600.000 bersamaan dari rekening bersaldo Rp 1.000.000 → dulu keduanya dicatat (saldo
+    −200.000). Kini Catat kedua yang mendarat di jendela pertama 409 (rekening sedang dipakai); diulang → 409 saldo."""
+    from services import petty_expense_service as pes
+    kk = await _rekening(db, pt, "ba_g5cr2_kk_dua", 1_000_000)
+    d1 = await _draf(klien, kasir["h"], kk, 600_000)
+    d2 = await _draf(klien, kasir["h"], kk, 600_000)
+    asli = pes._terbitkan_kas
+    kedua: dict = {}
+
+    async def selip(doc, periksa, **kw):
+        if not kedua:
+            kedua["mulai"] = True
+            try:   # permintaan kedua mendarat sesudah PERIKSA pertama, sebelum kas pertama terbit
+                await pes.catat(d2["id"], kasir["aktor"])
+                kedua["status"] = 200
+            except HTTPException as exc:
+                kedua["status"], kedua["detail"] = exc.status_code, exc.detail
+        return await asli(doc, periksa, **kw)
+    monkeypatch.setattr(pes, "_terbitkan_kas", selip)
+    r = await klien.post(f"{PE}/{d1['id']}/catat", headers=kasir["h"])
+    monkeypatch.undo()
+    assert r.status_code == 200 and r.json()["status"] == "dicatat", r.text
+    assert kedua["status"] == 409 and "sedang dipakai" in kedua["detail"], kedua
+    s2 = await db.petty_expenses.find_one({"id": d2["id"]}, {"_id": 0})
+    assert s2["status"] == "draf" and not s2.get("saga_lock") and await _kas(db, d2["id"]) == []
+    assert await pes.saldo_rekening(kk) == 400_000
+    assert await db.petty_float_locks.count_documents({"_id": kk}) == 0   # kunci dilepas
+    r = await klien.post(f"{PE}/{d2['id']}/catat", headers=kasir["h"])
+    assert r.status_code == 409 and "Saldo buku" in r.json()["detail"], r.text

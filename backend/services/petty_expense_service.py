@@ -221,6 +221,25 @@ async def saldo_rekening(account_id: str) -> float:
     return bs._balance(float(acc.get("opening_balance") or 0), await bs._txns_for(account_id))   # noqa: SLF001
 
 
+PESAN_REKENING_DIPAKAI = ("Rekening kas kecil {nama} sedang dipakai mencatat pengeluaran atau isi ulang lain. Tunggu "
+                          "sebentar lalu ulangi.")
+
+
+async def _kunci_rekening(rek: Dict[str, Any], actor: Dict[str, Any]) -> str:
+    """G5-C R2 (N2) — kunci per rekening kas kecil selama cek saldo + kas terbit: kunci dana tetap yang sudah ada
+    (`petty_float_service._kunci`, `petty_float_locks`, ambil-alih kunci basi). Dua Catat/Setujui bersamaan dari satu
+    rekening → yang kedua 409, sehingga saldo yang diperiksa = saldo saat kas terbit. → token."""
+    from services import petty_float_service as pfs
+    nama = (rek.get("account") or {}).get("name") or rek["account_id"]
+    return await pfs._kunci(rek["account_id"], nama, actor, pesan=PESAN_REKENING_DIPAKAI.format(nama=nama))
+
+
+async def _lepas_rekening(account_id: str, token: str) -> None:
+    from services import petty_float_service as pfs
+    if token:
+        await pfs._lepas(account_id, token)
+
+
 async def _periksa_periode(entity_id: str, tanggal: str) -> None:
     from services import gl_service as gl
     try:
@@ -529,6 +548,7 @@ async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                            actor=(actor or {}).get("name") or "",
                            detail=f"Pengeluaran {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    kunci_rek, rek_id = "", ""
     try:
         kas_ada = await _kas(lk)
         if kas_ada:   # G5-C R2 (N1) — kas sudah terbit oleh Catat sebelumnya yang mati sebelum SELESAI
@@ -541,6 +561,9 @@ async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         potret = await keputusan_orang_kedua(lk, location_id=loc)
         dua = bool(potret.get("dua_orang"))
         wajib = lampiran == "selalu" or (lampiran == "di_atas_batas" and dua)
+        if not dua:   # G5-C R2 (N2) — cek saldo + kas terbit di bawah kunci rekening
+            rek_id = rek["account_id"]
+            kunci_rek = await _kunci_rekening(rek, actor)
         periksa = await _periksa_catat(lk, actor, aksi="diajukan" if dua else "dicatat", wajib_lampiran=wajib)
         if dua:   # ── pengajuan: tanpa kas, tanpa jurnal ──
             upd = _saga.finish_set({"status": MENUNGGU, "kontrol_potret": potret, "location_id": loc,
@@ -561,6 +584,7 @@ async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         upd["$push"] = {"jejak": _jejak("catat", actor, f"kas {kas.get('number') or ''}".strip())}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
+        await _lepas_rekening(rek_id, kunci_rek)
         await _saga.release(COLL, doc_id, token)
     return await rincian(doc_id)
 
@@ -638,12 +662,16 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                            detail=f"Pengeluaran {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     nama, nama_id = (actor or {}).get("name") or "", (actor or {}).get("id") or ""
+    kunci_rek, rek_id = "", ""
     try:
         kas_ada = await _kas(lk)
         if kas_ada:   # G5-C R2 (N1) — kas sudah terbit oleh Setujui sebelumnya yang mati sebelum SELESAI
             await _tuntaskan_dari_kas(lk, kas_ada, token, actor, "setujui")
             return await rincian(doc_id)
         try:
+            rek = await periksa_rekening(lk["entity_id"], lk.get("account_id") or "")
+            rek_id = rek["account_id"]
+            kunci_rek = await _kunci_rekening(rek, actor)   # G5-C R2 (N2) — cek saldo + kas terbit berkunci
             periksa = await _periksa_catat(lk, actor)
         except HTTPException as exc:
             raise _galat(exc.status_code, f"{exc.detail} Pengajuan {_nomor(doc)} tetap menunggu.") from exc
@@ -665,6 +693,7 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         upd["$push"] = {"jejak": _jejak("setujui", actor, f"kas {kas.get('number') or ''}".strip())}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
+        await _lepas_rekening(rek_id, kunci_rek)
         await _saga.release(COLL, doc_id, token)
     return await rincian(doc_id)
 
