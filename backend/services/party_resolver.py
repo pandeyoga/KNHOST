@@ -43,6 +43,11 @@ _LEWAT_DOKUMEN: Dict[str, Tuple[str, str, str, str]] = {
     "penalty_reversal": ("penalties", DOC_NOTA_DENDA, "penalty", "number"),
     "penalty_payment": ("penalties", DOC_KWITANSI, "penalty", "number"),
 }
+#: G6-D putaran 1 (tinjauan T2 I1) — kas `ref_type` sisi pelanggan → koleksi dokumen ber-`customer_id`, dicoba berurutan:
+#: pengembalian dana pelanggan (`ar_refund`: kasus "kembalikan dari uang muka", Dr 2-1400, atau refund keputusan selisih
+#: bayar) dan kas kasus keuangan (`finance_case`: cairkan saldo kredit Dr 2-1450, dll.; kasus pemasok → pemeta pemasok).
+_KAS_PELANGGAN: Dict[str, Tuple[str, ...]] = {"ar_refund": ("finance_cases", "payment_variance_decisions"),
+                                               "finance_case": ("finance_cases",)}
 _PROYEKSI = {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "order_id": 1, "ref_type": 1, "ref_id": 1,
              "shipment_no": 1, "customer_name": 1, "holding_allocated": 1, "entity_id": 1,
              # G5-A T3 — isian pemeta pemasok (tagihan, kontrabon, retur beli, kasus, voucher, keputusan selisih)
@@ -132,6 +137,15 @@ async def _sumber_pelanggan_dokumen(je: Dict[str, Any], cache: Dict[Tuple[str, s
         if rt in ("sales_order", "order"):
             cid, o = await _pelanggan_pesanan(rid, cache)
             return {**out, "customer_id": cid, "doc_type": DOC_KWITANSI}
+        for coll in _KAS_PELANGGAN.get(rt, ()):   # G6-D putaran 1 — kas kasus / pengembalian dana pelanggan
+            d = await _doc(coll, rid, cache)
+            if d:
+                cid = d.get("customer_id") or ""
+                if not cid:
+                    cid, _o = await _pelanggan_pesanan(d.get("order_id"), cache)
+                return {**out, "customer_id": cid, "doc_type": DOC_PENYESUAIAN,
+                        "doc_number": d.get("number") or out["doc_number"], "doc_id": rid,
+                        "trace_type": "finance_case" if coll == "finance_cases" else "payment_variance"}
         return {**out, "customer_id": txn.get("customer_id") or ""}
     if st in ("cash_holding", "cash_holding_reversal"):
         rc = await _doc("ar_receipts", ref.get("receipt_id"), cache) or {}
@@ -206,6 +220,10 @@ async def siapkan_pelanggan(journals: List[Dict[str, Any]], cache: Dict[Tuple[st
     rc = {d.get("ref_id") for (c, _), d in cache.items() if c == "cash_transactions" and d
           and d.get("ref_type") == "ar_receipt"}
     await _muat("ar_receipts", (by.get("ar_receipts") or set()) | rc, cache)
+    kasus = {d.get("ref_id") for (c, _), d in list(cache.items()) if c == "cash_transactions" and d
+             and d.get("ref_type") in _KAS_PELANGGAN}
+    for coll in ("finance_cases", "payment_variance_decisions"):
+        await _muat(coll, kasus, cache)
     so = set(by.get("sales_orders") or ()) | {d.get("order_id") for (c, _), d in cache.items()
                                                if c in ("shipments", "credit_notes", "sales_returns") and d}
     await _muat("sales_orders", so, cache)
@@ -225,7 +243,9 @@ _KAS_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
     "ap_advance": ("vendor_bills", DOC_UANG_MUKA, "vendor_bill", "bill_number"),
     "contra_bon": ("contra_bons", DOC_KONTRABON, "contra_bon", "number"),
     "finance_case": ("finance_cases", DOC_KASUS, "finance_case", "number"),
-    "landed_cost_voucher": ("landed_cost_vouchers", DOC_BAYAR, "landed_cost", "voucher_number"),
+    # G6-D putaran 1 — kas bayar voucher biaya masuk ber-`ref_type="landed_cost"` (routers/landed_cost.py); kunci lama
+    # `landed_cost_voucher` tidak pernah dipakai kas. Penyedia jasa teks bebas → `KAS_TAK_TERDAFTAR`.
+    "landed_cost": ("landed_cost_vouchers", DOC_BAYAR, "landed_cost", "voucher_number"),
     "purchase_return": ("purchase_returns", DOC_RETUR_BELI, "purchase_return", "return_number"),
     # G6-D T2 (sisa G5-B) — bayar Uang Muka Pemasok (UMP) dan pemasok mengembalikan uang muka (`ref_id` = pemakaian).
     "supplier_prepayment": ("supplier_prepayments", DOC_UANG_MUKA, "supplier_prepayment", "number"),
@@ -467,6 +487,27 @@ def kelas(source_type: Any) -> str:
     return "tak_dikenal"
 
 
+#: G6-D putaran 1 — kas yang membayar pihak TIDAK terdaftar: bayar voucher biaya masuk (penyedia jasa teks bebas).
+KAS_TAK_TERDAFTAR = frozenset({"landed_cost"})
+
+
+async def kelas_jurnal(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any], depth: int = 0) -> str:
+    """Kelas SATU jurnal (status baris tanpa pihak di pintu posting, sebab terjelaskan cek harian): jurnal pembalik
+    (`ref.reverses_entry_id`) = kelas jurnal asalnya (pembalik jurnal manual tetap `manual`); kas = menurut `ref_type`
+    kasnya (bayar biaya masuk → `tak_terdaftar`); selain itu `kelas(source_type)`. Data hilang → kelas jenisnya saja."""
+    asal = (je.get("ref") or {}).get("reverses_entry_id")
+    if asal and depth < 3:
+        orig = await _doc("journal_entries", asal, cache)
+        if orig:
+            return await kelas_jurnal(orig, cache, depth + 1)
+    k = kelas(je.get("source_type"))
+    if k == "kas":
+        txn = await _doc("cash_transactions", _dasar(je.get("source_id")), cache) or {}
+        if txn.get("ref_type") in KAS_TAK_TERDAFTAR:
+            return "tak_terdaftar"
+    return k
+
+
 PIHAK_FIELDS = ("party_type", "party_id", "party_src", "party_status")
 #: Status baris akun pihak. `ada` = berpihak; `belum` = tak terpetakan (dihitung cek harian; ditolak bila
 #: `gl.pihak_wajib_akun_kontrol` = tolak); `campuran` / `tak_terdaftar` = terjelaskan, tidak ditolak.
@@ -505,7 +546,7 @@ async def cap_baris(je: Dict[str, Any], akun: Dict[str, Dict[str, Any]],
     try:
         perlu = {t for ln in lines for t in (akun.get(ln.get("account_code") or "") or {}).get("types", ())}
         dok = await pihak_jurnal(je, cache, sorted(perlu)) if perlu else {}
-        st_kelas = kelas(je.get("source_type"))
+        st_kelas = await kelas_jurnal(je, cache) if perlu else ""
     except Exception:  # noqa: BLE001
         dok, st_kelas = {}, ""
     sepakat = {t: pihak_baris(je, t) for t in ("pelanggan", "pemasok", "karyawan")}

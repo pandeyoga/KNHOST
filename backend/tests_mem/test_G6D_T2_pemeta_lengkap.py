@@ -156,3 +156,84 @@ async def test_G6D_T2_U6_cap_baris(db, dok, monkeypatch):
     monkeypatch.setattr(pr, "sumber_pemasok", _rusak)
     b = (await pr.cap_baris(_je("vendor_bill", "vb_x", [_b("2-1100", c=9), _b("1-1300", d=9)]), akun, {}))[0]
     assert b["party_status"] == "belum" and not b.get("party_id")
+
+
+# ─── Putaran perbaikan 1 (tinjauan T2 I1; probe P5/P6) ──────────────────────────────────────────────────────────────
+async def _kas(db, ref_type: str, ref_id: str, **lain) -> str:
+    kid = _id("cash")
+    await db.cash_transactions.insert_one({"id": kid, "number": kid.upper(), "ref_type": ref_type, "ref_id": ref_id,
+                                           "entity_id": KSC, **lain})   # FIXTURE
+    return kid
+
+
+async def test_G6D_T2_U7_kas_kasus_dan_refund_pelanggan(db):
+    """Kas kasus keuangan sisi pelanggan: refund titipan (`ar_refund`, Dr 2-1400), cairkan saldo kredit (`finance_case`,
+    Dr 2-1450), dan refund keputusan selisih bayar (`ar_refund` → `payment_variance_decisions`) → pelanggan, `ada`."""
+    from services import gl_mapping_service as glm
+    from services import party_resolver as pr
+    akun = await glm.party_accounts(KSC)
+    fc, pvd = _id("fc"), _id("pvd")
+    await db.finance_cases.insert_one({"id": fc, "number": "FC-G6D2", "customer_id": CUS, "entity_id": KSC})
+    await db.payment_variance_decisions.insert_one({"id": pvd, "number": "PVD-G6D2", "customer_id": CUS2,
+                                                    "entity_id": KSC})
+    for rt, rid, kode, harap in (("ar_refund", fc, "2-1400", CUS), ("finance_case", fc, "2-1450", CUS),
+                                 ("ar_refund", pvd, "2-1400", CUS2)):
+        kid = await _kas(db, rt, rid)
+        je = _je("cash_transaction", kid, [_b(kode, d=100), _b("1-1100", c=100)])
+        b = (await pr.cap_baris(je, akun, {}))[0]
+        assert (b.get("party_type"), b.get("party_id"), b.get("party_status")) == ("pelanggan", harap, "ada"), (rt, b)
+        src = await pr.sumber_pelanggan(je, {})
+        assert (src["customer_id"], src["doc_number"]) == (harap, "FC-G6D2" if rid == fc else "PVD-G6D2"), src
+
+
+async def test_G6D_T2_U8_kas_bayar_biaya_masuk_tak_terdaftar(db, dok):
+    """Kas bayar voucher biaya masuk (`ref_type="landed_cost"`, Dr 2-1100): penyedia jasa teks bebas → `tak_terdaftar`
+    (terjelaskan), bukan `belum`; mode `tolak` tidak menolaknya; pembaliknya ikut kelas jurnal asal."""
+    from services import config_resolver as cfg
+    from services import gl_mapping_service as glm
+    from services import gl_service as gl
+    from services import party_resolver as pr
+    akun = await glm.party_accounts(KSC)
+    baris = [_b("2-1100", d=300), _b("1-1100", c=300)]
+    b = (await pr.cap_baris(_je("cash_transaction", await _kas(db, "landed_cost", dok["lcv"]), baris), akun, {}))[0]
+    assert (b["party_status"], b.get("party_id", "")) == ("tak_terdaftar", ""), b
+    await cfg.set_value("gl.pihak_wajib_akun_kontrol", "tolak", scope_type="entity", scope_id=KSC, reason="uji G6-D")
+    try:
+        kid = await _kas(db, "landed_cost", dok["lcv"])
+        je = await gl._insert_entry(lines=[dict(x) for x in baris], description="bayar biaya masuk",   # noqa: SLF001
+                                    date=gl.now_iso(), source_type="cash_transaction", source_id=kid, entity_id=KSC,
+                                    created_by="uji")
+        assert je["lines"][0]["party_status"] == "tak_terdaftar"
+        rev = (await gl.reverse_document("cash_transaction", kid, reason="uji batal", rev_suffix="_void"))[0]
+        assert rev["lines"][0]["party_status"] == "tak_terdaftar", rev["lines"][0]
+    finally:
+        await cfg.clear_layer("gl.pihak_wajib_akun_kontrol", scope_type="entity", scope_id=KSC, actor="uji",
+                              reason="pulihkan uji G6-D")
+
+
+async def test_G6D_T2_U9_tiap_kas_ke_akun_pihak_wajib_terpetakan(db, dok):
+    """Setiap `ref_type` kas yang lawannya akun pihak WAJIB (lawan `_cash_out_contra` + kas berlawan eksplisit kasus) →
+    baris `ada` atau terjelaskan, tidak pernah `belum`. Daftar ini wajib mencakup semua kunci tabel kas pemeta."""
+    from services import gl_mapping_service as glm
+    from services import party_resolver as pr
+    akun = await glm.party_accounts(KSC)
+    fc_c, fc_s, vb, cb, rc, pen, prt = _id("fc"), _id("fc"), _id("vb"), _id("cb"), _id("arc"), _id("pen"), _id("prt")
+    await db.finance_cases.insert_many([{"id": fc_c, "number": "FC-C", "customer_id": CUS, "entity_id": KSC},
+                                        {"id": fc_s, "number": "FC-S", "supplier_id": SUP, "entity_id": KSC}])
+    await db.vendor_bills.insert_one({"id": vb, "bill_number": "VB-U9", "supplier_id": SUP, "entity_id": KSC})
+    await db.contra_bons.insert_one({"id": cb, "number": "CB-U9", "supplier_id": SUP, "entity_id": KSC})
+    await db.ar_receipts.insert_one({"id": rc, "number": "AR-U9", "customer_id": CUS, "entity_id": KSC})
+    await db.penalties.insert_one({"id": pen, "number": "DND-U9", "customer_id": CUS, "entity_id": KSC})
+    await db.purchase_returns.insert_one({"id": prt, "return_number": "PRT-U9", "supplier_id": SUP, "entity_id": KSC})
+    kasus = [  # (ref_type, ref_id, akun pihak wajib lawan kas)
+        ("ar_receipt", rc, "2-1400"), ("ar_refund", fc_c, "2-1400"), ("penalty", pen, "1-1270"),
+        ("finance_case", fc_c, "2-1450"), ("finance_case", fc_s, "1-1410"),
+        ("vendor_bill", vb, "2-1100"), ("contra_bon", cb, "2-1100"), ("ap_advance", vb, "1-1410"),
+        ("supplier_prepayment", dok["ump"], "1-1410"), ("supplier_prepayment_return", dok["pakai"], "1-1410"),
+        ("purchase_return", prt, "2-1100"), ("landed_cost", dok["lcv"], "2-1100")]
+    tercakup = {rt for rt, _r, _k in kasus}
+    assert set(pr._KAS_PEMASOK) <= tercakup and set(pr._KAS_PELANGGAN) <= tercakup   # noqa: SLF001
+    for rt, rid, kode in kasus:
+        je = _je("cash_transaction", await _kas(db, rt, rid), [_b(kode, d=50), _b("1-1100", c=50)])
+        b = (await pr.cap_baris(je, akun, {}))[0]
+        assert b["party_status"] in ("ada", "tak_terdaftar"), (rt, b)
