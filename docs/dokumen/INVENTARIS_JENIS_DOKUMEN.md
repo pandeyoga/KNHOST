@@ -132,7 +132,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 
 | Cetakan | Berkas | Mesin | Nominal | Penjaga nominal | Catatan |
 |---|---|---|---|---|---|
-| Rekening koran pelanggan | `backend/services/customer_statement_service.py` | desainer-bawaan | `piutang` | Kelompok masih rencana — disamarkan saat izinnya lahir (G9-A) | Memakai gaya `__default__` saja; cukup didaftarkan ke registri. |
+| Rekening koran pelanggan | `backend/services/customer_statement_service.py` | desainer-bawaan | `harga_jual`, `piutang` | Tersamar per pembaca (redaktor nominal) | Memakai gaya `__default__` saja; cukup didaftarkan ke registri. Tagihan & pembayaran per pesanan = rantai harga jual (M36 d): tersamar per pembaca (`statement_html(viewer=…)`). |
 | Jejak dokumen | `backend/services/trace_print_service.py` | desainer-bawaan | `harga_jual`, `harga_pokok`, `harga_beli`, `piutang`, `hutang`, `komisi_gaji`, `laporan_keuangan`, `kas_bank` | Tersamar per pembaca (redaktor nominal) | Memakai `__default__`; cukup didaftarkan. Nominal per simpul menurut jenis dokumennya (`doc_refs_service.redact_node` → `nominal_registry.JEJAK`/`CETAK`). |
 | Slip gaji | `backend/services/hr_payroll_pdf.py` | reportlab | `komisi_gaji` | Kelompok masih rencana — disamarkan saat izinnya lahir (G9-A) | Tata letak di kode; ditulis ulang ke HTML (butir terakhir O2-3). |
 | Kalender pemasaran | `backend/routers/marketing.py` | html-sendiri | — | Tanpa nominal | Cetakan sendiri. |

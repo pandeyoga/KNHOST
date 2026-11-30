@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { Receipt, AlertTriangle, PhoneCall, BellRing, BellOff, CheckCircle2, Wallet } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, sumMoney } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
@@ -71,8 +71,9 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
 
   const view = useMemo(() => (mode === "overdue" ? rows.filter((r) => r.overdue) : rows), [rows, mode]);
   const totals = useMemo(() => ({
-    outstanding: rows.reduce((s, r) => s + Number(r.outstanding || 0), 0),
-    overdue: rows.filter((r) => r.overdue).reduce((s, r) => s + Number(r.outstanding || 0), 0),
+    // Putaran susulan tinjauan G3 (M36 d) — sisa per pesanan tersamar ("••••") → total "Rp ••••", bukan "Rp 0" dari NaN.
+    outstanding: sumMoney(rows.map((r) => r.outstanding)),
+    overdue: sumMoney(rows.filter((r) => r.overdue).map((r) => r.outstanding)),
     needReminder: rows.filter((r) => (r.overdue || r.due_soon) && !r.reminded).length,
   }), [rows]);
 

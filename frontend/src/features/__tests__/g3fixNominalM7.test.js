@@ -2,6 +2,7 @@
 // bukan "Rp 0", bukan NaN. Server mengirim penanda "••••" (`nominal_registry.MASK`); `Number("••••")` = NaN.
 //   PaymentBadge (sisa tagihan) · CancelOrderDialog (pemberitahuan sudah dibayar) · CreditOverrideModal dari
 //   OrderCreditHold (nilai pesanan) · MobileCustomerDetail (tagihan terbuka & total belum lunas) · CustomerFollowupSheet.
+// Putaran susulan (M36 d): CollectionWorklist — sisa per pesanan tersamar → KPI total "Rp ••••", bukan "Rp 0" dari NaN.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import PaymentBadge from "../../components/PaymentBadge";
@@ -10,6 +11,7 @@ import CreditOverrideModal from "../crm/CreditOverrideModal";
 import { MobileCustomerDetail } from "../sales/mobile/MobileCustomers";
 import { CustomerFollowupSheet } from "../sales/mobile/MobileSalesFlows";
 import { diffMoney, NOMINAL_MASK } from "../../utils/formatters";
+import CollectionWorklist from "../crm/CollectionWorklist";
 
 const mockGet = jest.fn();
 jest.mock("../../services/apiClient", () => ({
@@ -26,6 +28,9 @@ jest.mock("../../components/KNSelect", () => {
     </select>);
   return { __esModule: true, default: M, KNSelect: M };
 });
+jest.mock("../documents/trace/traceDeepLink", () => ({ openTrace: () => {}, TRACE_EVENT: "kn:trace" }));
+jest.mock("../../components/AskKnButton", () => ({ __esModule: true, AskKnButton: () => null, PENDING_KEY: "x" }));
+jest.mock("../../components/KNDatePicker", () => ({ __esModule: true, default: () => null, KNDatePicker: () => null }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const MASK = NOMINAL_MASK;
@@ -105,4 +110,15 @@ test("M-7 CustomerFollowupSheet — pilihan pesanan menulis 'sisa Rp •••�
   const opt = Array.from(document.body.querySelectorAll('[data-testid="m-followup-order"] option')).map((o) => o.textContent);
   expect(opt).toContain("SO-1 · sisa Rp ••••");
   tanpaAngkaPalsu(opt.join(" "));
+});
+
+test("M36 d CollectionWorklist — sisa per pesanan tersamar: KPI total & lewat tempo 'Rp ••••'", async () => {
+  mockGet.mockImplementation((url) => Promise.resolve({ data: String(url).includes("/collection-reminders") ? [
+    { order_id: "so1", order_number: "SO-1", customer_id: "c1", customer_name: "Toko A", outstanding: MASK,
+      due_date: "2026-11-01", days_late: 3, overdue: true, sales_name: "Ayu", entity_id: "ent_ksc" }]
+    : { items: [], total: 0 } }));
+  await mount(<CollectionWorklist currentUser={{ role: "x", permissions: { order: ["view"] } }} selectedEntity="ent_ksc" />);
+  expect(q("collection-total").textContent).toContain("Rp ••••");
+  expect(q("collection-overdue").textContent).toContain("Rp ••••");
+  tanpaAngkaPalsu(q("collection-total").textContent + q("collection-overdue").textContent);
 });

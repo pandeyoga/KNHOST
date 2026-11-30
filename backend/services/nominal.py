@@ -111,6 +111,23 @@ def kena(kelompok: Any, hidden: FrozenSet[str]) -> FrozenSet[str]:
     return frozenset(kelompok or ()) & frozenset(hidden or ())
 
 
+#: Kunci akar amplop daftar berhalaman yang berupa jumlah/halaman (bukan uang).
+_AMPLOP = frozenset({"total", "page", "page_size", "pages", "has_more", "total_pages"})
+
+
+def _walk_sub(o: Any, aturan: Dict[str, Any]) -> Any:
+    """Putaran susulan — samarkan hanya subpohon kunci `sub` (di kedalaman mana pun) dan objek ber-`kind` di
+    `baris_kind`; sisanya utuh (angka per pelanggan di Meja Kredit tetap kelompok piutang)."""
+    sub, kinds = frozenset(aturan.get("sub") or ()), frozenset(aturan.get("baris_kind") or ())
+    if isinstance(o, dict):
+        if kinds and o.get("kind") in kinds:
+            return _walk(o, aturan, False)
+        return {k: (_walk(v, aturan, False) if k in sub else _walk_sub(v, aturan)) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_walk_sub(v, aturan) for v in o]
+    return o
+
+
 def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
     """Samarkan `obj` (respons/dokumen) menurut aturan jenis `jenis` bila salah satu kelompoknya tersembunyi.
     Tanpa kelompok tersembunyi yang mengenai → `obj` apa adanya (objek yang sama). Objek akar dict diberi `FLAG`."""
@@ -121,9 +138,15 @@ def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
     if not hit:
         return obj
     di = aturan.get("di")
-    if isinstance(obj, dict) and "items" in obj and ("page" in obj or "page_size" in obj):
-        di = ("items",)   # amplop daftar berhalaman (`pagination.envelope`): `total` = jumlah baris, bukan uang
-    if di and isinstance(obj, dict):
+    if aturan.get("sub") or aturan.get("baris_kind"):
+        out = _walk_sub(obj, aturan)   # putaran susulan — hanya subpohon/baris terdaftar (Meja Kredit)
+    elif isinstance(obj, dict) and "items" in obj and ("page" in obj or "page_size" in obj):
+        # amplop daftar berhalaman (`pagination.envelope`): `total`/`page` = jumlah baris & halaman, bukan uang. Putaran
+        # susulan — kunci akar lain (ringkasan `totals`, `total_amount`) ikut disamarkan (dulu hanya `items`).
+        di = set(di or ()) | {"items"} if di else None
+        out = {k: (v if k in _AMPLOP else _walk(v, aturan, False)) if di is None
+               else (_walk(v, aturan, False) if k in di else v) for k, v in obj.items()}
+    elif di and isinstance(obj, dict):
         out = {k: (_walk(v, aturan, False) if k in di else v) for k, v in obj.items()}
     else:
         out = _walk(obj, aturan, False)
@@ -153,9 +176,10 @@ def _kena_baris(kel: Optional[Tuple[str, ...]], hidden: FrozenSet[str]) -> bool:
     return kel == _TIDAK_TERDAFTAR or bool(kena(kel, hidden))
 
 
-def _samarkan_baris(row: Dict[str, Any]) -> Dict[str, Any]:
+def _samarkan_baris(row: Dict[str, Any], jumlah: bool = False) -> Dict[str, Any]:
+    """`jumlah=True` — antrean jumlah/qty: `value` baris = jumlah (bukan uang), tidak disamarkan."""
     out = {k: (v if k in _BARIS_TETAP else _walk({k: v}, _ATURAN_BARIS, False)[k]) for k, v in row.items()}
-    if out.get("value") is not None:
+    if out.get("value") is not None and not jumlah:
         out["value"] = reg.MASK
     for k in ("title", "subtitle"):
         out[k] = samarkan_teks(out.get(k))
@@ -176,10 +200,11 @@ def _samarkan_teks_antrean(q: Dict[str, Any], peta: Dict[str, Tuple[str, ...]], 
         if not _kena_baris(rk, hidden):
             rows.append(r)
             continue
-        hit_all |= set(hidden) if rk == _TIDAK_TERDAFTAR else set(kena(rk, hidden))
         nr_ = {**r, "title": samarkan_teks(r.get("title")), "subtitle": samarkan_teks(r.get("subtitle"))}
         if nr_["title"] != r.get("title") or nr_["subtitle"] != r.get("subtitle"):
             nr_[reg.FLAG] = True
+            # putaran susulan (minor) — header hanya mengaku kelompok yang BENAR-BENAR menyamarkan teks
+            hit_all |= set(hidden) if rk == _TIDAK_TERDAFTAR else set(kena(rk, hidden))
         rows.append(nr_)
     return {**q, "rows": rows}
 
@@ -202,9 +227,22 @@ def samarkan_antrean(body: Any, meja: str, hidden: FrozenSet[str]) -> Any:
         qid = str(q.get("id") or "")
         kel = _kelompok_antrean(meja, qid)
         per_ref = reg.ANTREAN_PER_REF.get((meja, qid))
-        if q.get("value_kind") in ("count", "qty") or kel is None:
-            teks = reg.ANTREAN_TEKS_PER_REF.get((meja, qid))
-            queues.append(_samarkan_teks_antrean(q, teks, hidden, hit_all) if teks else q)
+        teks = reg.ANTREAN_TEKS_PER_REF.get((meja, qid))
+        if teks:
+            queues.append(_samarkan_teks_antrean(q, teks, hidden, hit_all))
+            continue
+        if kel is None:
+            queues.append(q)
+            continue
+        if q.get("value_kind") in ("count", "qty"):
+            # putaran susulan — antrean JUMLAH bernilai baris (Meja Sample: total & bayar sample per baris): baris
+            # disamarkan, nilai antrean & baris (= jumlah) tetap angka, tanpa `value_masked`.
+            if _kena_baris(kel, hidden):
+                queues.append({**q, "rows": [_samarkan_baris(r, jumlah=True) if isinstance(r, dict) else r
+                                             for r in q.get("rows") or []]})
+                hit_all |= set(hidden) if kel == _TIDAK_TERDAFTAR else set(kena(kel, hidden))
+            else:
+                queues.append(q)
             continue
         rows, hit_q = [], set()
         for r in q.get("rows") or []:
@@ -309,6 +347,14 @@ def perlu_samar_jejak(doc_type: str, pdf_type: str, hidden: FrozenSet[str]) -> F
     if kel == _TIDAK_TERDAFTAR:
         return frozenset(hidden or ())
     return kena(kel, hidden)
+
+
+def samarkan_html_kelompok(html: Any, kelompok: Tuple[str, ...], hidden: FrozenSet[str]) -> Tuple[Any, FrozenSet[str]]:
+    """HTML cetakan mesin lain (rekening koran): "Rp …" → "Rp ••••" bila salah satu `kelompok` tersembunyi."""
+    hit = kena(kelompok, hidden)
+    if not hit or not isinstance(html, str):
+        return html, frozenset()
+    return samarkan_teks(html), hit
 
 
 def jenis_cetak_lama(document_type: str) -> str:

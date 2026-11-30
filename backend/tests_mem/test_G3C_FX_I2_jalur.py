@@ -84,10 +84,10 @@ async def test_G3C_FX_I2_U1_retur_jual_tersamar(klien, db, kepala_admin, akun, s
     det = await klien.get(f"/api/sales-returns/{d['rid']}", headers=h)
     assert det.status_code == 200, det.text
     assert det.json()["total_refund"] == MASK and not _bocor(det.text)
-    # jalur pembuatan retur (qty "remaining" terkirim) TIDAK disamarkan — pekerjaan non-harga tetap jalan
+    # jalur pembuatan retur (qty "remaining" terkirim, pemilih SO) TIDAK disamarkan — pekerjaan non-harga tetap jalan.
+    # Putaran susulan: hitungan status & kamus kini ikut awalan terdaftar (tanpa angka uang; uji FX2 R3).
     from services import nominal
-    for p in ("/api/sales-returns/returnable", "/api/sales-returns/eligible-orders", "/api/sales-returns/status-counts",
-              "/api/sales-returns/meta/complaint-reasons"):
+    for p in ("/api/sales-returns/returnable", "/api/sales-returns/eligible-orders"):
         assert nominal.jalur_untuk(p) is None, p
 
 
