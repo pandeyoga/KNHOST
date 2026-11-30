@@ -2179,6 +2179,25 @@ Berkas data pajak:
    backend/tests_mem/data/pph21_snapshot_kode_lama.json — perilaku kode lama (dibuat buat_snapshot_pph21.py)
 ```
 
+### config_values — pembaca umum bertanggal + lapisan lokasi  [G3-B, 4d–4e]
+```
+Collection:  config_values            Prefix: cfgv_   (append-only; FASE G-0) — tanpa field baru, tanpa migrasi
+Service:     services/config_resolver.py — saat_tanggal · nilai_pada · nilai_pada_banyak · timpa_bertanggal ·
+             lokasi_scope_id · urai_lokasi
+Registry:    config_registry.E(..., bertanggal=True, awal_dari_lama=True) · SCOPE_LEVELS memuat "location"
+
+⚠️ SATU pembaca kunci bertanggal: nilai_pada(_banyak)(keys, ctx, tanggal_dokumen) — TTTT-BB-HH = akhir hari WIB,
+   TTTT-BB = akhir bulan WIB. Kunci TIDAK bertanggal dalam panggilan yang sama dibaca SEKARANG.
+⚠️ awal_dari_lama (kunci lama yang dijadikan bertanggal: tax.ppn_rate/dpp_nilai_lain/ppn_mode/faktor DPP, hr.bpjs.*,
+   hr.jkk_classes, hr.overtime.* kecuali hitung_absensi, ar.denda_rate_pct_per_month, ar.grace_days,
+   payment.penalty_mode/_base/_cap_pct/_min_amount): nilai system_settings dibaca sebagai BARIS AWAL lapisan grup/PT
+   (bila lapisan sudah punya baris: prev_value baris pertama). Tidak diproyeksikan; "Ikuti nilai grup" tidak menghapus
+   nilai lama. get_effective_settings / get_hr_settings(at=) menimpa jalurnya dengan nilai resolver.
+⚠️ scope_type "location": scope_id = "<entity_id>|<warehouse_sites.id>" (nilai lokasi milik PT itu; lokasi bisa
+   dipakai beberapa PT). Konteks baca {entity_id, location_id}; tanpa PT lapisan lokasi tidak dibaca. Kunci berlapis
+   lokasi wajib berlapis PT. Pertama: kas.opname_kasir_hari, kas.opname_kas_kecil_hari (bank_service.hari_opname).
+```
+
 ### config_values — pembatalan jadwal  [KF-T3]
 ```
 Collection:  config_values            Prefix: cfgv_   (append-only; FASE G-0)

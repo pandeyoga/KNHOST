@@ -58,7 +58,7 @@ Di `backend/config_catalog_<domain>.py` memakai `E(...)` dari `backend/config_re
 | `ref` | Untuk `text` yang merujuk master (KF-T4): `payment_term` · `uom` · `department` — layar menampilkan daftar pilih, server menolak nilai di luar daftar. Teks lain berformat: `value_format` `regex`, `json_map`, `date`, `multiline` |
 | `default` | **Perilaku yang berjalan hari ini.** Untuk aturan baru: yang paling tidak membatasi (`00` §4.1) |
 | `min`, `max`, `unit` | Wajib untuk tipe angka |
-| `scopes` | **Wajib ditulis** (G2-D): `("global", "entity")` untuk aturan per PT; `("global",)` bila satu angka untuk grup. Lapisan `customer`/`product` hanya bila layar pengaturnya ada (unit KF-T5); lapisan lokasi menunggu 4e |
+| `scopes` | **Wajib ditulis** (G2-D): `("global", "entity")` untuk aturan per PT; `("global",)` bila satu angka untuk grup. Lapisan `customer`/`product` hanya bila layar pengaturnya ada (unit KF-T5). G3-B (4e) — `("global", "entity", "location")` untuk aturan yang berbeda per lokasi kerja di dalam PT (showroom, kasir, kas kecil); wajib bersama `entity`; pembaca memberi `location_id` dokumen |
 | `label` | Bahasa Indonesia, ≤ 45 karakter, tanpa istilah teknis, berbentuk pernyataan yang jelas arahnya ("Tahan pesanan bila telat lebih dari (hari)"); istilah glosarium `KN_32` §9.3 |
 | `help` | 1–2 kalimat: apa yang diatur, untuk siapa. Sebut arti nilai khusus ("0 = tanpa batas"); kunci angka yang boleh 0 **wajib** menyebut akibat nyata nilai 0 |
 | `impact` | Apa yang berubah bagi pengguna bila nilainya diubah |
@@ -66,7 +66,7 @@ Di `backend/config_catalog_<domain>.py` memakai `E(...)` dari `backend/config_re
 | `risk`, `requires_reason` | `high` + `True` untuk yang mengubah uang, pajak, atau wewenang |
 | `consumers` | `berkas.py:fungsi` yang **benar-benar** membaca kunci; fungsi harus ada |
 | `permission` | **Wajib ditulis** (G2-D): izin domain yang boleh mengubah, mis. `("accounting", "configure")`; `("settings", "manage")` pun ditulis, bukan diandalkan sebagai bawaan. **Jangan** memakai `roles=` atau mengandalkan `owner_role` (KF-01, KF-02) |
-| `bertanggal` | **Wajib ditulis** (G2-D): `True` bila nilainya berubah menurut waktu dan dibaca "pada tanggal dokumen" (`resolve(key, ctx, at=…)`, PK-46); `False` bila tidak |
+| `bertanggal` | **Wajib ditulis** (G2-D): `True` bila nilainya berubah menurut waktu dan dibaca "pada tanggal dokumen" (G3-B: lewat `nilai_pada`/`nilai_pada_banyak`, PK-46); `False` bila tidak. Kunci LAMA yang dijadikan bertanggal menulis juga `awal_dari_lama=True` (nilai tersimpan lama = nilai awal, tanpa migrasi) |
 | `edit_at` | Opsional (KF-T4): `{view, preset, label}` bila kunci diubah di layar lain (kartu tanpa editor, mis. `receiving.mode`, `kontrol.*`) |
 
 Penjaga `scripts/guardrails/verify_config_text.py` (INV-CFG-TXT, gate statik) menolak label > 45 huruf, label kembar,
@@ -87,7 +87,11 @@ from services.config_resolver import value_of
 hari = await value_of("ar.overdue_block_days", {"entity_id": entity_id})
 ```
 
-- Selalu dengan `entity_id` dokumen yang sedang diproses. Lapisan pelanggan/produk: sertakan `customer_id`/`product_id`.
+- Selalu dengan `entity_id` dokumen yang sedang diproses. Lapisan pelanggan/produk: sertakan `customer_id`/`product_id`;
+  lapisan lokasi: sertakan `location_id` (lokasi kerja dokumen/rekening).
+- G3-B (4d) — kunci **bertanggal** dibaca pada tanggal dokumennya lewat satu pembaca:
+  `await nilai_pada(key, ctx, tanggal)` / `await nilai_pada_banyak(keys, ctx, tanggal)` (faktur/tagihan → tanggal
+  dokumen; slip gaji → akhir periode; nota denda → tanggal hitung). `value_of` = nilai hari ini (layar).
 - **Tidak ada nilai cadangan yang berbeda dari registry.** Bila perlu cadangan saat galat, ambil
   `config_registry.require(key)["default"]` (KF-06).
 - Tidak membaca `system_settings` langsung dan tidak menambah kunci ke `DEFAULT_GLOBAL_SETTINGS`.

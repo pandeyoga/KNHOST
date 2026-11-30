@@ -219,3 +219,16 @@ harian/peringatan saldo/isi ulang kasir.
 (`config_values.scope_type = location`), `CODEBASE_MAP.md` (komponen baru).
 
 - [ ] Commit `[G3-B] T10 dokumen`.
+
+## Catatan pelaksanaan
+
+- T5: `hr.overtime.hitung_absensi` **tidak** dijadikan bertanggal (ditulis `bertanggal=False`): menit lembur absensi
+  dihitung saat absensi DICATAT (teks registry PY-T3 "Berlaku untuk absensi yang dicatat sesudahnya"; uji
+  `test_PYT3_aturan_hitung` U15). Enam kunci lembur lain bertanggal.
+- T6: `test_CRT4_denda_berlapis` U3 menyimpan nilai PT uji `effective_from = TGL` (tanggal hitung beku), karena aturan
+  denda kini dibaca pada tanggal hitungnya; angka harapan tidak berubah.
+- T3 susulan (`70a9ed7`): `test_KFT8` U2 (mutasi "proyeksi mati") memakai kunci grup tidak bertanggal, karena
+  `tax.ppn_mode` kini bertanggal.
+- T8: `test_KB3_1_fondasi` U11 — harapan lingkup `kas.opname_kasir_hari`/`_kas_kecil_hari` memuat lokasi.
+- Usulan kunci showroom (modal kembalian, batas saldo kasir, jenis kas berdana tetap) tidak didaftarkan: belum ada
+  pembacanya (L5/INV-CFG-01); bentuknya tercatat di tabel "Pengaturan yang berubah".
