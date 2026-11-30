@@ -10,6 +10,10 @@ baca, tanpa tulisan apa pun saat pembaruan. Skrip ini:
                              akun/arah antar-PT bukan keputusan yang ada, H4), pelanggan tanpa PT pemilik (titipan lamanya
                              tidak bisa dipakai di kwitansi mana pun sampai PT pemiliknya diisi), titipan lama negatif.
                              Ditutup dengan SIDIK data yang dibaca.
+                             G5-A R2 — juga `asal_belum_pasti`: titipan per PT yang (sebagian) berasal dari uang yang
+                             MENURUT KEADAAN KWITANSI HARI INI belum pasti (tunai belum disetor, giro belum cair,
+                             transfer belum cocok mutasi di PT `terverifikasi`) tetapi tidak tercatat di ember menunggu
+                             (titipan lama sebelum dua ember = siap). Perkiraan untuk pemilik; tidak ada `--apply`.
   --apply --sidik <sidik>    memindahkan titipan lama ke buku PT pemilik secara eksplisit (`titipan_per_pt.<PT> +=
                              titipan lama`), `deposit_balance` dan saldo per PT TIDAK berubah. Ditolak bila data sudah
                              berubah sejak `--cek` (sidik beda). Tiap pelanggan dicatat di `titipan_pemetaan` + jejak
@@ -64,16 +68,73 @@ async def _asal_per_pt(customer_id: str) -> Dict[str, float]:
     return {e: v for e, v in out.items() if abs(v) > EPS}
 
 
+async def _belum_pasti_lama(customer_id: str, entity_id: str, kecuali: set) -> List[Dict[str, Any]]:
+    """G5-A R2 — kwitansi pelanggan di PT itu yang menyisakan titipan dan asal uangnya MENURUT KEADAAN HARI INI belum pasti,
+    di luar kwitansi yang sudah tercatat di ember menunggu (`kecuali`). Aturan sama dengan `sebab_uang_baru`/`_efektif`
+    (dinilai sekarang, bukan saat dicatat) — hanya bahan laporan."""
+    from db import db
+    from services import customer_deposit_service as cds
+    from services import dispatch_payment_gate as dpg
+    from services.cash_holding_service import TERBUKA, _sisa
+    from services.customer_balance_service import GIRO
+    from services.payment_method_service import is_cash
+    cache: Dict = {}
+    basis = await dpg._basis(entity_id, cache)                                       # noqa: SLF001
+    tunai_dihitung = basis != "terverifikasi" and await dpg._tunai_dihitung(entity_id, cache)   # noqa: SLF001
+    rcs = [rc async for rc in db.ar_receipts.find(
+        {"customer_id": customer_id, "entity_id": entity_id, "status": {"$ne": "void"},
+         "unapplied_amount": {"$gt": EPS}},
+        {"_id": 0, "id": 1, "number": 1, "amount": 1, "applied_total": 1, "method": 1, "payment_method_code": 1,
+         "bank_verified": 1, "cash_holding_id": 1, "bank_line_id": 1}) if rc.get("id") not in kecuali]
+    hids = sorted({rc["cash_holding_id"] for rc in rcs if rc.get("cash_holding_id")})
+    titipan = {h["id"]: h async for h in db.cash_holdings.find(
+        {"id": {"$in": hids}}, {"_id": 0, "id": 1, "status": 1, "amount": 1, "deposited_amount": 1})} if hids else {}
+    out: List[Dict[str, Any]] = []
+    for rc in rcs:
+        dari = round(_f(rc.get("amount")) - _f(rc.get("applied_total")), 2)
+        cara = str(rc.get("payment_method_code") or rc.get("method") or "").lower()
+        if dari <= EPS or rc.get("bank_line_id"):
+            continue
+        if rc.get("cash_holding_id"):
+            h = titipan.get(rc["cash_holding_id"])
+            if tunai_dihitung or (h is not None and h.get("status") not in TERBUKA):
+                continue
+            amt, sebab = round(min(dari, _sisa(h) if h else _f(rc.get("amount"))), 2), cds.SEBAB_TUNAI
+        elif rc.get("bank_verified"):
+            continue
+        elif cara in GIRO:
+            amt, sebab = dari, cds.SEBAB_GIRO
+        elif basis == "terverifikasi" and not await is_cash(entity_id, cara):
+            amt, sebab = dari, cds.SEBAB_TRANSFER
+        else:
+            continue
+        if amt > EPS:
+            out.append({"number": rc.get("number") or rc["id"], "sebab": sebab, "amount": amt})
+    return out
+
+
 async def lapor() -> Dict[str, Any]:
     """Baca-saja. → `{pelanggan: [...], ringkas: {...}, sidik}`."""
     from db import db
     from services import customer_deposit_service as cds
     rows: List[Dict[str, Any]] = []
+    belum_pasti: List[Dict[str, Any]] = []
     h = hashlib.sha1()
     async for c in db.customers.find(cds.saringan_bertitipan(None), cds.PROYEKSI).sort("id", 1):
         lama = cds.sisa_lama(c)
         h.update(json.dumps([c.get("id"), _f(c.get("deposit_balance")), cds.buku_pt(c), c.get(cds.FIELD_REV),
                              c.get("entity_id") or ""], sort_keys=True).encode())
+        # G5-A R2 — titipan siap per PT yang asalnya (menurut keadaan kwitansi hari ini) belum pasti
+        for eid, total in sorted(cds.per_pt_dari(c).items()):
+            ent = cds.entri_pt(c, eid)
+            siap = round(total - sum(_f((e or {}).get("nominal")) for e in ent.values()), 2)
+            if siap <= EPS:
+                continue
+            kw = await _belum_pasti_lama(c["id"], eid, set(ent))
+            perkiraan = round(min(siap, sum(x["amount"] for x in kw)), 2)
+            if perkiraan > EPS:
+                belum_pasti.append({"customer_id": c["id"], "name": c.get("name") or "", "entity_id": eid,
+                                    "titipan_siap": siap, "perkiraan": perkiraan, "kwitansi": kw})
         if abs(lama) <= EPS:
             continue
         pemilik = c.get("entity_id") or ""
@@ -85,8 +146,10 @@ async def lapor() -> Dict[str, Any]:
     ringkas = {"pelanggan": len(rows), "titipan_lama": round(sum(r["titipan_lama"] for r in rows), 2),
                "asal_beda": sum(1 for r in rows if r["asal_beda"]),
                "tanpa_pemilik": sum(1 for r in rows if r["tanpa_pemilik"]),
-               "negatif": sum(1 for r in rows if r["negatif"])}
-    return {"pelanggan": rows, "ringkas": ringkas, "sidik": h.hexdigest()[:16]}
+               "negatif": sum(1 for r in rows if r["negatif"]),
+               "asal_belum_pasti": len(belum_pasti),
+               "asal_belum_pasti_nominal": round(sum(x["perkiraan"] for x in belum_pasti), 2)}
+    return {"pelanggan": rows, "ringkas": ringkas, "asal_belum_pasti": belum_pasti, "sidik": h.hexdigest()[:16]}
 
 
 async def terapkan(sidik: str, *, oleh: str = "skrip titipan_per_pt") -> Dict[str, Any]:
@@ -189,6 +252,12 @@ async def main(args) -> int:
         tanda += " · NEGATIF" if r["negatif"] else ""
         print(f"  {r['name'] or r['customer_id']}: titipan lama {r['titipan_lama']:,.2f} → PT {r['pt_pemilik'] or '-'}"
               f" · asal {r['asal_per_pt']}{tanda}")
+    if lap["asal_belum_pasti"]:
+        print("Titipan siap yang asalnya (menurut keadaan kwitansi hari ini) belum pasti — perkiraan, tanpa --apply:")
+        for x in lap["asal_belum_pasti"][: args.show or None]:
+            rinci = ", ".join(f"{k['number']} {k['sebab']} {k['amount']:,.2f}" for k in x["kwitansi"])
+            print(f"  {x['name'] or x['customer_id']} · PT {x['entity_id']}: ±{x['perkiraan']:,.2f} dari titipan "
+                  f"{x['titipan_siap']:,.2f} ({rinci})")
     print(lap["ringkas"])
     print(f"SIDIK: {lap['sidik']}  (terapkan: --apply --sidik {lap['sidik']})")
     if args.report:
