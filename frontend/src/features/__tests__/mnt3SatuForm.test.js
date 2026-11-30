@@ -424,12 +424,15 @@ test("U6 — Rekonsiliasi: pemberi `onRecordReceipt` = izin ar_receipt.create; k
   const src = fs.readFileSync(path.join(__dirname, "..", "finance", "BankReconciliationView.jsx"), "utf8");
   expect(src).toMatch(/const canRecordReceipt = can\(user\?\.permissions \|\| \{\}, "ar_receipt", "create"\)/);
   expect(src).toMatch(/onRecordReceipt=\{canRecordReceipt \?/);
+  // G4-A — daftar tagihan & kontrabon kartu pemasok dibaca berhalaman dari `/suppliers/{id}/card/{daftar}`.
   const sup = { id: "s1", name: "Pemasok S", entity_id: "ent_ksc", status: "active", sections_allowed: ["tagihan", "kontrabon", "lainnya"],
-    bills: [BILL], contra_bons: [{ id: "cb1", number: "CB-1", status: "approved", bills: [], totals: { outstanding: 100, net_payable: 100 } }],
-    payments: [], documents: [], price_history: [], payables: null };
+    documents: [], price_history: [], payables: null, counts: { tagihan: 1, kontrabon: 1 } };
+  const env = (items) => ({ items, total: items.length, page: 1, page_size: 10, has_more: false });
   for (const [perms, harapB, harapC] of [[{ supplier: ["view"], vendor_bill: ["view"], contra_bon: ["view"] }, false, false],
     [{ supplier: ["view"], vendor_bill: ["view", "pay"], contra_bon: ["view", "pay"] }, true, true]]) {
-    routeGet({ "/suppliers/s1/360": sup, "/price-list": [] });
+    routeGet({ "/suppliers/s1/360": sup, "/price-list": [], "/suppliers/s1/card/tagihan": env([BILL]),
+      "/suppliers/s1/card/kontrabon": env([{ id: "cb1", number: "CB-1", status: "approved", bills: [],
+        totals: { outstanding: 100, net_payable: 100 } }]) });
     await mount(<Supplier360Panel variant="card" supplierId="s1" currentUser={{ role: "x", permissions: perms }} selectedEntity="ent_ksc" />);
     expect(Boolean(q("supplier-360-pay-vb1"))).toBe(harapB);
     await click(q("supplier-360-tab-kontrabon"));

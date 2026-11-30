@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { Edit3, Truck, Building2, Clock, MapPin, PhoneCall, Wallet, AlertTriangle, PiggyBank,
-  ClipboardList, Receipt, Undo2, FileText } from "lucide-react";
+import { Edit3, Truck, Building2, Clock, MapPin, PhoneCall, Wallet, AlertTriangle, PiggyBank, FileText } from "lucide-react";
 import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import RecordDetailModal from "../documents/RecordDetailModal";
@@ -12,19 +11,24 @@ import FilterChips from "../../components/FilterChips";
 import PagedRows from "../../components/PagedRows";
 import { MetricRow } from "../../components/ListPageParts";
 import { can } from "../../config/roles";
-import { PO_PAYMENT_LABEL } from "../admin/po/poUtils";
 import { docStatusLabel } from "../../utils/docStatus";
 import { DocPill, SectionState } from "../finance/cards/partyCards";
 import PaySupplierModal from "../finance/payments/PaySupplierModal";
 import { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
+// G4-A (Kartu Bagian 1) — daftar kartu pemasok berhalaman di server, barang di baris.
+import { SupplierBills, SupplierContraBons, SupplierLanded, SupplierPayments, SupplierPos, SupplierReceipts,
+  SupplierReturns } from "./SupplierCardLists";
 
 /**
  * Kartu pemasok (dulu "Supplier 360°") — MN-T3.
  *  · `variant="card"`: dibuka dari baris mana pun lewat `openSupplierCard(id)` (pop-up rincian `PartyCardHost`).
  *  · `variant="page"` (bawaan): layar Pemasok — komponen sama, ditambah kolom profil & tombol Ubah.
  * Kepala: nama, PT, tiga angka "Saldo hutang" · "Jatuh tempo 7 hari" · "Uang muka ke pemasok" (`payables` dari
- * `GET /suppliers/{id}/360`; Semua PT = angka per PT berlabel, tanpa dijumlah). Bagian (enam, menurut `sections_allowed`):
- * Tagihan · Kontrabon · Pembayaran · Retur · PO & Biaya Masuk · Lainnya (harga, dokumen, skor, riwayat perubahan).
+ * `GET /suppliers/{id}/360`; Semua PT = angka per PT berlabel, tanpa dijumlah). Bagian (menurut `sections_allowed`):
+ * Tagihan · Kontrabon · Pembayaran · Retur · PO & Biaya Masuk · Penerimaan · Lainnya (harga, dokumen, skor, riwayat).
+ * G4-A — isi bagian dibaca berhalaman dari `GET /suppliers/{id}/card/{daftar}` (`SupplierCardLists.jsx`); barang tampil
+ * di bawah baris dokumen tanpa klik; chip = `counts` dari `/360`. Pagar layar = pagar server: PO `purchase_order.view`,
+ * Biaya Masuk `landed_cost.view`, Penerimaan `goods_receipt.view` ATAU `purchase_order.view`.
  * Baris tagihan/kontrabon yang masih bersisa punya tombol "Bayar" (izin `vendor_bill.pay` / `contra_bon.pay`) yang
  * membuka satu form `PaySupplierModal`; Semua PT → tombol mati + alasan tertulis di atas tabel.
  * Lebar tabel (kartu ±864 px; halaman 1280 px kolom kanan ±686 px): Tagihan 7 kolom ±666 px, Kontrabon 7 kolom ±652 px,
@@ -36,6 +40,7 @@ const SECTIONS = [
   { key: "pembayaran", label: "Pembayaran" },
   { key: "retur", label: "Retur" },
   { key: "po_biaya", label: "PO & Biaya Masuk" },
+  { key: "penerimaan", label: "Penerimaan" },
   { key: "lainnya", label: "Lainnya" },
 ];
 const OTHER = [
@@ -47,7 +52,7 @@ const OTHER = [
 // kebijakan PT tidak mewajibkan persetujuan). Dulu "scheduled" (tidak ada status itu) → kontrabon "Dijadwalkan bayar" —
 // langkah bayar yang sebenarnya — tidak punya tombol Bayar di kartu pemasok.
 const CB_PAYABLE = new Set(["approved", "scheduled_payment", "verified"]);
-const money = (v) => formatCurrency(Number(v || 0));
+const money = (v) => formatCurrency(v === null || v === undefined || v === "" ? 0 : v);
 const fmtDate = (s) => (s ? formatDate(s) : "—");
 
 export default function Supplier360Panel({ supplierId, currentUser, selectedEntity, onBack, onEdit, onError, variant = "page" }) {
@@ -59,6 +64,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   const [other, setOther] = useState("prices");
   const [record, setRecord] = useState(null);
   const [payFor, setPayFor] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);   // G4-A — naik sesudah Bayar → daftar kartu dimuat ulang
   const [notice, setNotice] = useState("");
   const perms = currentUser?.permissions;
   const canManage = can(perms, "supplier", "update");
@@ -90,88 +96,14 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   const allowed = new Set(data.sections_allowed || []);
   const pay = data.payables;
   const entityId = data.entity_id;
-  const pos = data.purchase_orders || [];
-  const bills = data.bills || [];
-  const cbs = data.contra_bons || [];
-  const lcs = data.landed_costs || [];
-  const rets = data.returns || [];
   const docs = data.documents || [];
+  const counts = data.counts || {};
+  const canPo = can(perms, "purchase_order", "view");          // = GET /suppliers/{id}/card/po
+  const canLanded = can(perms, "landed_cost", "view");         // = GET /suppliers/{id}/card/biaya_masuk
+  const hitungPoBiaya = (counts.po ?? null) === null && (counts.biaya_masuk ?? null) === null ? undefined
+    : (Number(counts.po) || 0) + (Number(counts.biaya_masuk) || 0);
   const ptOf = (id) => (data.scope_entities || []).find((e) => e.entity_id === id)?.label || "";
 
-  function openPO(p) {
-    setRecord({
-      icon: <ClipboardList size={17} className="text-kn-action" />, title: p.po_number || p.id, code: p.po_number,
-      statusText: docStatusLabel(p.status), statusTone: "muted",
-      docType: "purchase_order", sourceId: p.id, number: p.po_number, entityId, esignable: true,
-      meta: [
-        { label: "Tanggal", value: fmtDate(p.created_at) },
-        { label: "Status", value: docStatusLabel(p.status) },
-        { label: "Status Bayar", value: PO_PAYMENT_LABEL[p.payment_status] || p.payment_status || "—" },
-        { label: "Total", value: money(p.total_amount) },
-        { label: "Dibayar", value: money(p.amount_paid) },
-        { label: "Sudah Ditagih", value: money(p.billed_total) },
-      ],
-      items: p.items || [],
-      itemColumns: [
-        { label: "Produk", render: (r) => <span className="font-medium">{r.product_name || r.sku || r.product_id}</span> },
-        { label: "Qty", align: "right", render: (r) => `${r.quantity ?? r.qty ?? 0} ${r.unit || ""}` },
-        { label: "Harga", align: "right", render: (r) => money(r.price) },
-        { label: "Subtotal", align: "right", render: (r) => money(r.line_total ?? r.subtotal) },
-      ],
-      totals: [
-        { label: "Subtotal", value: money(p.net_subtotal ?? p.total_amount) },
-        ...(p.ppn_amount ? [{ label: "PPN", value: money(p.ppn_amount) }] : []),
-        { label: "Grand Total", value: money(p.grand_total ?? p.total_amount), bold: true },
-      ],
-    });
-  }
-  function openBill(b) {
-    const fin = b.financials || {};
-    setRecord({
-      icon: <Receipt size={17} className="text-kn-action" />, title: b.bill_number || b.id, code: b.bill_number,
-      statusText: docStatusLabel(b.status), statusTone: "muted",
-      docType: "vendor_bill", sourceId: b.id, number: b.bill_number, entityId: b.entity_id || entityId, esignable: true,
-      meta: [
-        { label: "Tanggal", value: fmtDate(b.bill_date || b.created_at) },
-        { label: "Jatuh Tempo", value: fmtDate(b.due_date) },
-        { label: "No. Faktur", value: b.supplier_invoice_no || "—" },
-        { label: "Grand Total", value: money(fin.grand_total ?? b.grand_total) },
-        { label: "Belum Lunas", value: money(fin.outstanding) },
-      ],
-      items: b.items || [],
-      // Meja gelombang 2 — barang yang ditagih (`billed_qty`; `line_total` menyusul `subtotal` untuk tagihan lama).
-      itemColumns: [
-        { label: "Barang", render: (r) => <span className="font-medium">{r.product_name || r.sku || "—"}</span> },
-        { label: "SKU", render: (r) => r.sku || "—" },
-        { label: "Ditagih", align: "right", render: (r) => `${r.billed_qty ?? r.quantity ?? 0} ${r.unit || ""}`.trim() },
-        { label: "Harga", align: "right", render: (r) => money(r.price) },
-        { label: "Jumlah", align: "right", render: (r) => money(r.line_total ?? r.subtotal ?? Number(r.price || 0) * Number(r.billed_qty ?? r.quantity ?? 0)) },
-      ],
-      totals: [{ label: "Grand Total", value: money(fin.grand_total ?? b.grand_total), bold: true }],
-    });
-  }
-  function openReturn(r) {
-    setRecord({
-      icon: <Undo2 size={17} className="text-kn-action" />, title: r.debit_note_number || r.number || r.id,
-      code: r.debit_note_number || r.number, statusText: docStatusLabel(r.status), statusTone: "muted",
-      docType: "purchase_return", sourceId: r.id, number: r.debit_note_number || r.number, entityId, esignable: false,
-      meta: [
-        { label: "Tanggal", value: fmtDate(r.created_at) },
-        { label: "PO Sumber", value: r.po_number || "—" },
-        { label: "Total", value: money(r.total_amount) },
-        { label: "Alasan", value: r.reason || "—" },
-      ],
-      items: r.items || [],
-      itemColumns: [
-        { label: "Barang", render: (it) => <span className="font-medium">{it.product_name || it.sku || "—"}</span> },
-        { label: "SKU", render: (it) => it.sku || "—" },
-        { label: "Jumlah", align: "right", render: (it) => `${it.quantity ?? 0} ${it.unit || ""}`.trim() },
-        { label: "Harga", align: "right", render: (it) => money(it.price) },
-        { label: "Subtotal", align: "right", render: (it) => money(it.subtotal) },
-      ],
-      totals: [{ label: "Total Retur", value: money(r.total_amount), bold: true }],
-    });
-  }
   function openDoc(d) {
     setRecord({
       icon: <FileText size={17} className="text-kn-action" />, title: d.number, code: d.number,
@@ -243,104 +175,27 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
     </div>
   );
 
+  const listProps = { supplierId: data.id, perms, allPt, ptOf, refreshKey };
   const body = (
     <div className="section-card self-start" data-testid="supplier-360-sections">
       <div className="section-head">
         <FilterChips testId="supplier-360-section" ariaLabel="Bagian kartu pemasok" value={active} onChange={setSection}
-          options={sections.map((s) => ({ ...s, count: { tagihan: bills.length, kontrabon: cbs.length, pembayaran: (data.payments || []).length,
-            retur: rets.length }[s.key] }))} chipTestId={(k) => `supplier-360-tab-${k}`} />
+          options={sections.map((s) => ({ ...s, count: { tagihan: counts.tagihan, kontrabon: counts.kontrabon, pembayaran: counts.pembayaran,
+            retur: counts.retur, po_biaya: hitungPoBiaya, penerimaan: counts.penerimaan }[s.key] ?? undefined }))}
+          chipTestId={(k) => `supplier-360-tab-${k}`} />
       </div>
       <div className="section-body">
-        {active === "tagihan" && (
-          <SectionState empty={!bills.length} testId="supplier-360-bills">
-            {payNote}
-            <div className="table-wrap">
-              <table className="data-table head-wrap" data-testid="supplier-360-bills-table">
-                <thead><tr><th>Nomor</th><th>Tanggal</th><th>Jatuh tempo</th><th className="text-right">Total</th>
-                  <th className="text-right">Sisa</th><th>Status</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-                <tbody>
-                  <PagedRows rows={bills} pageSize={10} testId="supplier-360-bills-pager">{(b) => (
-                    <tr key={b.id} data-testid={`supplier-360-bill-${b.id}`}>
-                      <td className="whitespace-nowrap"><button type="button" className="link-button font-semibold" onClick={() => openBill(b)}>{b.bill_number || b.id}</button></td>
-                      <td className="whitespace-nowrap">{fmtDate(b.bill_date || b.created_at)}</td>
-                      <td className="whitespace-nowrap">{fmtDate(b.due_date)}</td>
-                      <td className="whitespace-nowrap text-right tabular-nums">{money(b.financials?.grand_total)}</td>
-                      <td className="whitespace-nowrap text-right font-semibold tabular-nums">{money(b.financials?.outstanding)}</td>
-                      <td><DocPill status={b.status} /></td>
-                      <td className="col-sticky-end text-right"><PayBtn type="vendor_bill" row={b} outstanding={b.financials?.outstanding} /></td>
-                    </tr>
-                  )}</PagedRows>
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="supplier-360-bills-total">{bills.length} tagihan</p>
-          </SectionState>
-        )}
-        {active === "kontrabon" && (
-          <SectionState empty={!cbs.length} testId="supplier-360-cbs">
-            {payNote}
-            <div className="table-wrap">
-              <table className="data-table head-wrap" data-testid="supplier-360-cbs-table">
-                <thead><tr><th>Nomor</th><th>Tanggal</th><th className="text-right">Faktur</th><th className="text-right">Bersih</th>
-                  <th className="text-right">Sisa</th><th>Status</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
-                <tbody>
-                  <PagedRows rows={cbs} pageSize={10} testId="supplier-360-cbs-pager">{(c) => (
-                    <tr key={c.id} data-testid={`supplier-360-cb-${c.id}`}>
-                      <td className="whitespace-nowrap font-semibold">{c.number}</td>
-                      <td className="whitespace-nowrap">{fmtDate(c.created_at)}</td>
-                      <td className="text-right tabular-nums">{(c.bills || []).length}</td>
-                      <td className="whitespace-nowrap text-right tabular-nums">{money(c.totals?.net_payable)}</td>
-                      <td className="whitespace-nowrap text-right font-semibold tabular-nums">{money(c.totals?.outstanding)}</td>
-                      <td><DocPill status={c.status} label={c.status_label} /></td>
-                      <td className="col-sticky-end text-right"><PayBtn type="contra_bon" row={c} outstanding={c.totals?.outstanding} /></td>
-                    </tr>
-                  )}</PagedRows>
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-1 text-fs-12 text-kn-text-2">{cbs.length} kontrabon</p>
-          </SectionState>
-        )}
-        {active === "pembayaran" && (
-          <SectionState empty={!(data.payments || []).length} testId="supplier-360-payments">
-            <div className="table-wrap">
-              <table className="data-table head-wrap" data-testid="supplier-360-payments-table">
-                <thead><tr><th>Tanggal</th><th>Dokumen</th><th>Cara bayar</th><th>Kas</th><th className="text-right">Nominal</th></tr></thead>
-                <tbody>
-                  <PagedRows rows={data.payments || []} pageSize={10} testId="supplier-360-payments-pager">{(p) => (
-                    <tr key={p.id} data-testid={`supplier-360-payment-${p.id}`}>
-                      <td className="whitespace-nowrap">{fmtDate(p.paid_at)}</td>
-                      <td><span className="font-semibold">{p.bill_number}</span>
-                        {p.contra_bon_number && <span className="block text-fs-12 text-kn-text-2">lewat {p.contra_bon_number}</span>}</td>
-                      <td>{p.non_cash ? "Potongan (non-kas)" : p.method === "kontrabon" ? "Kontrabon" : (p.method || "—")}</td>
-                      <td className="whitespace-nowrap">{p.cash_txn_number || "—"}</td>
-                      <td className="whitespace-nowrap text-right tabular-nums">{money(p.amount)}</td>
-                    </tr>
-                  )}</PagedRows>
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-1 text-fs-12 text-kn-text-2">{(data.payments || []).length} pembayaran</p>
-          </SectionState>
-        )}
-        {active === "retur" && (
-          <RowList testId="supplier-360-list-returns" rows={rets} onClick={openReturn}
-            render={(r) => ({ id: r.id, title: r.debit_note_number || r.number || r.id, sub: `${fmtDate(r.created_at)} · ${docStatusLabel(r.status)}`, amount: money(r.total_amount) })} />
-        )}
+        {active === "tagihan" && <SupplierBills {...listProps} PayBtn={PayBtn} payNote={payNote} />}
+        {active === "kontrabon" && <SupplierContraBons {...listProps} PayBtn={PayBtn} payNote={payNote} />}
+        {active === "pembayaran" && <SupplierPayments {...listProps} />}
+        {active === "retur" && <SupplierReturns {...listProps} />}
         {active === "po_biaya" && (
-          <div className="grid gap-3">
-            {data.purchase_orders !== null && (
-              <div><h4 className="mb-1 text-fs-13 font-bold">Pesanan pembelian</h4>
-                <RowList testId="supplier-360-list-po" rows={pos} onClick={openPO}
-                  render={(p) => ({ id: p.id, title: p.po_number || p.id, sub: `${fmtDate(p.created_at)} · ${docStatusLabel(p.status)}`, amount: money(p.total_amount) })} /></div>
-            )}
-            {data.landed_costs !== null && (
-              <div><h4 className="mb-1 text-fs-13 font-bold">Biaya masuk barang</h4>
-                <RowList testId="supplier-360-list-landed" rows={lcs} onClick={() => {}}
-                  render={(v) => ({ id: v.id, title: v.voucher_number || v.id, sub: `${fmtDate(v.created_at)} · ${docStatusLabel(v.status)} · sisa ${money(v.financials?.outstanding)}`, amount: money(v.financials?.total_cost) })} /></div>
-            )}
+          <div className="grid gap-4">
+            {canPo && <div><h4 className="mb-1 text-fs-13 font-bold">Pesanan pembelian</h4><SupplierPos {...listProps} /></div>}
+            {canLanded && <div><h4 className="mb-1 text-fs-13 font-bold">Biaya masuk barang</h4><SupplierLanded {...listProps} /></div>}
           </div>
         )}
+        {active === "penerimaan" && <SupplierReceipts {...listProps} />}
         {active === "lainnya" && (
           <div className="grid gap-2">
             <FilterChips testId="supplier-360-other" ariaLabel="Lainnya" value={other} onChange={setOther}
@@ -379,7 +234,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
       <RecordDetailModal open={!!record} onClose={() => setRecord(null)} currentUser={currentUser} onChanged={load} {...(record || {})} />
       {payFor && (
         <PaySupplierModal target={payFor} onClose={() => setPayFor(null)}
-          onPaid={(_, msg) => { setPayFor(null); setNotice(msg || "Pembayaran dicatat."); load(); }} />
+          onPaid={(_, msg) => { setPayFor(null); setNotice(msg || "Pembayaran dicatat."); setRefreshKey((k) => k + 1); load(); }} />
       )}
     </div>
   );
