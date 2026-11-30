@@ -57,8 +57,9 @@ def mata_render(monkeypatch):
     panggilan = []
 
     async def _palsu(doc_type, source_id, entity_id, fmt="pdf", cfg_override=None, public_base="", hidden=None,
-                     override_layer=""):
-        panggilan.append({"doc_type": doc_type, "hidden": set(hidden or ())})
+                     override_layer="", nominal_hidden=None):   # G3-C — + kelompok nominal tersembunyi pelaku
+        panggilan.append({"doc_type": doc_type, "hidden": set(hidden or ()),
+                          "nominal_hidden": set(nominal_hidden or ())})
         return b"%PDF-uji", "application/pdf", {"source": {"id": source_id, "number": "NOMOR-UJI", "entity_id": KSC},
                                                 "doc": {}}
     monkeypatch.setattr(ps, "render_document", _palsu)
