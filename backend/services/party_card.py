@@ -43,8 +43,8 @@ SUPPLIER_SECTIONS: Sequence[Tuple[str, Sequence[Izin]]] = (
 )
 
 #: Field nominal kredit/piutang di dokumen pelanggan yang ikut tampil di `…/360` (dikosongkan tanpa izin kepala).
-_NOMINAL_PELANGGAN = ("credit_limit", "deposit_balance", "ar_outstanding", "outstanding", "overdue_amount",
-                      "available_credit", "store_credit_balance", "credit")
+#: G3-C — dari registri nominal satu sumber (kelompok piutang; 12-NM-07), isinya tidak berubah.
+from nominal_registry import KUNCI_KARTU_PELANGGAN as _NOMINAL_PELANGGAN  # noqa: E402
 
 JATUH_TEMPO_HARI = 7   # "Jatuh tempo 7 hari" = nama angka di kepala kartu pemasok (spesifikasi layar), bukan aturan
 

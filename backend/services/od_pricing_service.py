@@ -285,11 +285,8 @@ async def apply_nego(order: Dict[str, Any], idx: int, entry: Dict[str, Any], act
 
 
 # ─── P2.5 — visibilitas biaya ────────────────────────────────────────────────
-COST_KEYS = frozenset({"cost_price", "margin_pct", "default_margin_pct", "supplier_id", "supplier_name",
-                       "contract_number", "contract_id", "harga_pokok", "rnd_supplier", "supplier_colors",
-                       "partner_name", "unit_cost", "comparator_unit_price", "margin_actual_pct", "loss", "loss_lines",
-                       "revalidation_ref", "eta_warning"})
-SO_LINE_KEYS = frozenset({"cost_price", "margin_pct", "unit_cost"})
+# G3-C — kunci biaya OD dari registri nominal satu sumber (kelompok harga pokok; 12-NM-07), isinya tidak berubah.
+from nominal_registry import KUNCI_BIAYA_BARIS_SO_OD as SO_LINE_KEYS, KUNCI_BIAYA_OD as COST_KEYS  # noqa: E402
 OD_PATH = "/api/special-orders"
 SO_PATH = "/api/sales-orders"
 _cache: Dict[str, Tuple[float, bool]] = {}
