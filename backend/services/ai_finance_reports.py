@@ -374,8 +374,8 @@ async def _rows_wip_makloon(api: SelfApi, entity_id: str, today: str) -> List[Di
     out: List[Dict[str, Any]] = []
     for key, label, note in (
             ("wip", "WIP makloon", f"Barang di mitra + jasa murni tertunda saat paket dibuat ({_day(today)})"),
-            ("gr_ir", "GR/IR", f"PO + jasa makloon menunggu faktur; tak terhubung ke PO/SPK dihitung selisih "
-                               f"({_day(today)})")):
+            ("gr_ir", "GR/IR", f"PO + jasa makloon menunggu faktur + potongan kontrabon selisih 3-way; tak "
+                               f"terhubung ke PO/SPK dihitung selisih ({_day(today)})")):
         b = (r or {}).get(key) or {}
         if any(isinstance(b.get(k), str) for k in ("saldo_akun", "selisih")):   # nominal disamarkan (redaktor)
             out.append({"item": f"{label} ({b.get('akun') or ''})", "gl": None, "sub": None, "difference": None,

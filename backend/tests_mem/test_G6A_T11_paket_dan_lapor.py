@@ -83,3 +83,27 @@ async def test_G6A_T11_U3_skrip_lapor_hasil_tanpa_tulisan(db, siap):
     pt = next(x for x in hasil["wip_per_pt"] if x["entity_id"] == KSC)
     assert pt["selisih"] == 300000.0
     assert {k: await db[k].count_documents({}) for k in koleksi} == sebelum
+
+
+@pytest.mark.anyio
+async def test_G6A_T11_U4_potongan_selisih_3way_tidak_menambah_selisih(klien, db, siap):
+    """Putaran perbaikan 1 (T6 I-2 diwarisi T11) — GR/IR PO yang selesai lewat potongan kontrabon selisih 3-way
+    (GR Cr 1.000.000, tagihan Dr 1.100.000, potongan Cr 100.000 → bersih 0) tidak menambah selisih GR/IR di paket
+    Asisten maupun skrip lapor: tetap Rp 40.000 dari jurnal manual lama."""
+    from services import gl_service as gl
+    for baris, st, sid, ref in (
+            ([("1-1300", 1000000.0, 0), ("2-1150", 0, 1000000.0)], "goods_receipt", "wms_t11b", {"po_id": "po_t11b"}),
+            ([("2-1150", 1100000.0, 0), ("2-1100", 0, 1100000.0)], "vendor_bill", "vb_t11b", {"po_id": "po_t11b"}),
+            ([("2-1100", 100000.0, 0), ("2-1150", 0, 100000.0)], "contra_bon_deduction", "cb_t11b:cbd_1", None)):
+        await gl._insert_entry(lines=[{"account_code": a, "debit": d, "credit": k} for a, d, k in baris],
+                               description=f"fixture G6-A T11 {sid}", date=now_iso(), source_type=st, source_id=sid,
+                               entity_id=KSC, created_by="uji", ref=ref)
+    grir = next(r for r in await _pencocokan(klien, siap["h"]) if r["item"].startswith("GR/IR"))
+    assert (grir["gl"], grir["difference"]) == (40000.0, 40000.0), grir
+    assert "potongan kontrabon" in grir["note"], grir
+    jalur = Path(__file__).resolve().parents[2] / "scripts" / "cek_data_2026_11_30_g6a_wip_makloon.py"
+    spec = importlib.util.spec_from_file_location("cek_g6a_wip3", jalur)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    pt = next(x for x in (await mod.cari(db))["wip_per_pt"] if x["entity_id"] == KSC)
+    assert pt["grir_tak_terhubung"] == 40000.0, pt

@@ -27,7 +27,7 @@ const TEMPLAT = { id: "rtpl_1", kind: "tagihan", name: "Sewa gudang Soreang", ve
 const REKON = { dinilai_per: "2026-11-30",
   wip: { akun: "1-1350", saldo_akun: 5350000, roll_di_mitra: 5000000, terikat_langkah: 4000000, roll_yatim: 1000000,
     jasa_murni_tertunda: 250000, buku_pembantu: 5250000, selisih: 100000, cocok: false },
-  gr_ir: { akun: "2-1150", saldo_akun: 950000, po: 0, makloon: 900000, tak_terhubung: 50000,
+  gr_ir: { akun: "2-1150", saldo_akun: 1050000, po: 0, makloon: 900000, potongan_kontrabon: 100000, tak_terhubung: 50000,
     tagihan_jasa_menunggu_faktur: 900000, selisih_makloon: 0, selisih: 50000, cocok: false },
   per_spk: [{ mko_id: "mko_1", mko_number: "MKO-001", status: "in_process", nilai_di_mitra: 4000000,
     jasa_murni_tertunda: 250000, nilai_wip: 4250000 }] };
@@ -118,6 +118,7 @@ test("panel rekonsiliasi WIP makloon menampilkan selisih per akun dan nilai WIP 
   expect(q("wip-recon-wip-status").textContent).toContain("Berselisih");
   expect(q("wip-recon-wip-selisih").textContent).toContain("100.000");
   expect(q("wip-recon-grir-selisih").textContent).toContain("50.000");
+  expect(q("wip-recon-grir-potongan").textContent).toContain("100.000");
   expect(q("wip-recon-spk").textContent).toContain("MKO-001");
   expect(q("wip-recon-spk").textContent).toContain("4.250.000");
 });

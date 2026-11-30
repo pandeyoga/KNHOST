@@ -390,7 +390,8 @@ KUNCI_ASET_TETAP = frozenset({"acquisition_cost", "salvage_value", "book_value",
 #: keuangan) dan nilai barang di mitra / nilai WIP per SPK (harga pokok).
 KUNCI_REKON_WIP = frozenset({"saldo_akun", "roll_di_mitra", "terikat_langkah", "roll_yatim", "jasa_murni_tertunda",
                              "buku_pembantu", "selisih", "nilai_di_mitra", "nilai_wip", "po", "makloon",
-                             "tak_terhubung", "tagihan_jasa_menunggu_faktur", "selisih_makloon"})
+                             "tak_terhubung", "tagihan_jasa_menunggu_faktur", "selisih_makloon",
+                             "potongan_kontrabon"})
 #: G6-A (VB-3) — templat berulang: nominal baris, PPN, total templat, nominal draf terakhir/riwayat draf.
 KUNCI_TEMPLAT = frozenset({"amount", "ppn_amount", "total", "grand_total", "total_debit", "debit", "credit"})
 #: G6-A — daftar periksa tutup buku: angka rupiah di `rincian` butir (rekonsiliasi WIP & GR/IR, hutang per jenis, dana

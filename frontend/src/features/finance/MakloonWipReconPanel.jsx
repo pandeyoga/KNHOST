@@ -65,6 +65,8 @@ export default function MakloonWipReconPanel({ selectedEntity, refreshKey = 0 })
           <Baris label="Barang PO diterima belum ditagih" nilai={g.po} />
           <Baris label="Jasa makloon diterima belum difakturkan" nilai={g.makloon} />
           <Baris label="Tagihan jasa menunggu faktur (dokumen)" nilai={g.tagihan_jasa_menunggu_faktur} />
+          <Baris label="Potongan kontrabon selisih 3-way (dokumen kontrabon)" nilai={g.potongan_kontrabon}
+            testId="wip-recon-grir-potongan" />
           <Baris label="Tidak terhubung ke PO/SPK" nilai={g.tak_terhubung} />
           <Baris label="Selisih" nilai={g.selisih} tegas testId="wip-recon-grir-selisih" />
         </section>

@@ -10,6 +10,10 @@ Baca saja. Pemilik angka (`02` D1) tidak dihitung ulang di sini:
     saldo akun → `grir_ledger_balance`. Bagian SPK dicocokkan dengan dokumennya: Σ nilai bersih tagihan jasa makloon yang
     menunggu faktur (`net_amount`, sesudah potongan klaim). Bagian PO tidak dicocokkan ke dokumen di sini (rumusnya milik
     Hutang › GR/IR, per PO); baris tak terhubung (jurnal manual lama, dokumen sumber hilang) = selisih.
+  * G6-A putaran perbaikan 1 (T6 I-2) — potongan kontrabon selisih 3-way (`match_variance`: Dr hutang / Cr GR/IR, posting
+    sistem tanpa `ref.po_id`) jatuh ke kelompok tak terhubung `grir_by_po`, padahal dijelaskan dokumen kontrabonnya
+    (tagihan PO dibayar kurang sebesar barang yang tak diterima). Ia dipisah sebagai `potongan_kontrabon`, bukan selisih:
+    GR 1.000.000 + tagihan 1.100.000 + potongan 100.000 → saldo 0 = PO −100.000 + potongan 100.000, cocok.
 
 Keadaan HARI INI (roll tidak punya potret per tanggal) — sama dengan butir `stok_cocok`. Selisih = buku besar − buku
 pembantu; toleransi = `finance.rounding_tolerance_rupiah` PT.
@@ -26,11 +30,32 @@ def _rp(sen: int) -> float:
     return from_cents(int(sen))
 
 
+#: Jurnal potongan kontrabon — satu-satunya posting sistem ke GR/IR tanpa `ref.po_id` selain makloon.
+SUMBER_POTONGAN = "contra_bon_deduction"
+
+
+async def _potongan_kontrabon_sen(entity_id: str, codes: List[str]) -> int:
+    """Σ (kredit − debit) baris GR/IR jurnal potongan kontrabon PT itu yang tidak ber-`ref.po_id` (yang ber-PO sudah di
+    bagian PO `grir_by_po`) dan tidak dibalik (jurnal yang dibalik + pembaliknya sama-sama tetap di tak terhubung, saling
+    meniadakan)."""
+    sen = 0
+    async for je in db.journal_entries.find({"entity_id": entity_id, "status": {"$ne": "void"},
+                                             "source_type": SUMBER_POTONGAN, "reversed": {"$ne": True},
+                                             "lines.account_code": {"$in": codes}}, {"_id": 0, "lines": 1, "ref": 1}):
+        if (je.get("ref") or {}).get("po_id"):
+            continue
+        for ln in je.get("lines") or []:
+            if ln.get("account_code") in codes:
+                sen += to_cents(float(ln.get("credit") or 0)) - to_cents(float(ln.get("debit") or 0))
+    return sen
+
+
 async def rekonsiliasi(entity_id: str) -> Dict[str, Any]:
     from services import gl_mapping_service as glm
     from services import makloon_wip_service as wip
     from services.book_date import tanggal_buku
     from services.nilai_pengaturan import nilai
+    from services.gl_mapping_service import known_codes
     from services.vendor_bill_service import MKO_KEY, grir_by_po, grir_ledger_balance
     eid = entity_id
     tol = to_cents(float(await nilai("finance.rounding_tolerance_rupiah", eid)))
@@ -78,6 +103,9 @@ async def rekonsiliasi(entity_id: str) -> Dict[str, Any]:
     # PO tanpa dokumen sumber (dihapus) masuk "tak terhubung" di layar GR/IR; di sini tetap di bagian PO (angka buku besar
     # sama, rinciannya milik layar GR/IR). Sisa pembulatan agregat (saldo − Σ kelompok) ikut tak terhubung.
     lepas_sen += grir_sen - (po_sen + mko_sen + lepas_sen)
+    # Potongan kontrabon selisih 3-way = bagian dari kelompok tak terhubung yang dijelaskan dokumen kontrabon → bukan selisih.
+    potongan_sen = await _potongan_kontrabon_sen(eid, [c for c in await known_codes("pembelian.gr_ir") if c])
+    lepas_sen -= potongan_sen
     selisih_grir = lepas_sen + selisih_mko
     return {
         "entity_id": eid, "dinilai_per": tanggal_buku(),
@@ -87,7 +115,8 @@ async def rekonsiliasi(entity_id: str) -> Dict[str, Any]:
                 "buku_pembantu": _rp(pembantu_sen), "selisih": _rp(selisih_wip), "cocok": abs(selisih_wip) <= tol},
         "per_spk": per_spk,
         "gr_ir": {"akun": await glm.account_for("pembelian.gr_ir", eid), "saldo_akun": _rp(grir_sen),
-                  "po": _rp(po_sen), "makloon": _rp(mko_sen), "tak_terhubung": _rp(lepas_sen),
+                  "po": _rp(po_sen), "makloon": _rp(mko_sen), "potongan_kontrabon": _rp(potongan_sen),
+                  "tak_terhubung": _rp(lepas_sen),
                   "tagihan_jasa_menunggu_faktur": _rp(menunggu_sen), "selisih_makloon": _rp(selisih_mko),
                   "selisih": _rp(selisih_grir), "cocok": abs(selisih_grir) <= tol},
     }

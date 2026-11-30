@@ -20,11 +20,11 @@ URL = "/api/finance/closing/wip-makloon"
 S: dict = {}
 
 
-async def _jurnal(eid, baris, st, sid):
+async def _jurnal(eid, baris, st, sid, ref=None):
     from services import gl_service as gl
     await gl._insert_entry(lines=[{"account_code": a, "debit": d, "credit": k} for a, d, k in baris],
                            description=f"fixture G6-A T6 {sid}", date=now_iso(), source_type=st, source_id=sid,
-                           entity_id=eid, created_by="uji")
+                           entity_id=eid, created_by="uji", ref=ref)
 
 
 @pytest.fixture(scope="module")
@@ -128,6 +128,31 @@ async def test_G6A_T6_U5_butir_disamarkan_seperti_endpoint_rekon(klien, kepala_a
             assert (x["value"], x["detail"]) == (lain[x["key"]]["value"], lain[x["key"]]["detail"]), x["key"]
     it_admin = next(x for x in asli if x["key"] == "wip_makloon_cocok")
     assert isinstance(it_admin["rincian"]["wip"]["roll_di_mitra"], float)
+
+
+async def test_G6A_T6_U6_potongan_selisih_3way_kontrabon_bukan_selisih(klien, kepala_admin):
+    """Putaran perbaikan 1 (T6 I-2, probe a2 P1) — potongan kontrabon `match_variance` (Dr 2-1100 / Cr 2-1150, posting
+    sistem tanpa `ref.po_id`) dijelaskan dokumen kontrabonnya, bukan "tak terhubung".
+
+    Hitungan: terima barang PO Cr 2-1150 Rp 1.000.000; tagihan PO Dr 2-1150 Rp 1.100.000; potongan selisih 3-way Cr 2-1150
+    Rp 100.000 → saldo GR/IR 0 = bagian PO −100.000 + potongan kontrabon 100.000; tak terhubung 0; selisih 0; cocok.
+    Jurnal manual sesudahnya (Cr 2-1150 Rp 30.000) tetap tak terhubung = selisih."""
+    eid = await pt_uji("G6AT6B")
+    po = {"po_id": "po_g6a_t6b"}
+    await _jurnal(eid, [("1-1300", 1000000.0, 0), ("2-1150", 0, 1000000.0)], "goods_receipt", "wms_g6a_t6b", po)
+    await _jurnal(eid, [("2-1150", 1100000.0, 0), ("2-1100", 0, 1100000.0)], "vendor_bill", "vb_g6a_t6b", po)
+    await _jurnal(eid, [("2-1100", 100000.0, 0), ("2-1150", 0, 100000.0)], "contra_bon_deduction", "cb_t6b:cbd_1")
+    g = (await klien.get(URL, headers=kepala_admin, params={"entity_id": eid})).json()["gr_ir"]
+    assert (g["saldo_akun"], g["po"], g["potongan_kontrabon"], g["tak_terhubung"], g["selisih"], g["cocok"]) == \
+        (0.0, -100000.0, 100000.0, 0.0, 0.0, True), g
+    r = await klien.get("/api/finance/closing/checklist", headers=kepala_admin,
+                        params={"period_type": "month", "period_key": "2026-10", "entity_id": eid})
+    it = next(x for x in r.json()["items"] if x["key"] == "wip_makloon_cocok")
+    assert it["status"] == "ok", it
+    await _jurnal(eid, [("6-4000", 30000.0, 0), ("2-1150", 0, 30000.0)], "manual", "lama_t6b")
+    g = (await klien.get(URL, headers=kepala_admin, params={"entity_id": eid})).json()["gr_ir"]
+    assert (g["saldo_akun"], g["potongan_kontrabon"], g["tak_terhubung"], g["selisih"], g["cocok"]) == \
+        (30000.0, 100000.0, 30000.0, 30000.0, False), g
 
 
 def test_G6A_T6_U4_jalur_terdaftar_di_redaktor_nominal():
