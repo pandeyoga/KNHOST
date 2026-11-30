@@ -2554,6 +2554,32 @@ batas_nominal}` (bawaan "1" + 0). Antrean Pusat Persetujuan
 "Klaim reimbursement karyawan menunggu persetujuan". Anggaran: akun & kategori; realisasi kategori memuat klaim dijurnal.
 ```
 
+### cash_vouchers  [G5-C BK-1 — Bukti Kas Keluar / Masuk (BKK/BKM), tanpa jurnal]
+```
+Collection:  cash_vouchers  Prefix: bkv_ (per transaksi: turunan id kas + generasi batal; gabungan: turunan
+             Idempotency-Key, tanpa kunci acak)
+             Nomor: {KODE PT}/BKK-YYMM-NNNN · {KODE PT}/BKM-YYMM-NNNN (per PT, ulang tiap bulan; `doc_number_kinds`
+             `bkk`/`bkm`, sisipan dari tanggal bukti = tanggal kas terakhir)
+Router:      routers/cash_vouchers.py (`/api/bukti-kas`; lihat & cetak `cash_voucher.view` (+ `document.print`), buat
+             per transaksi / gabung / dari mutasi `cash_voucher.create`, batal `cash_voucher.void`)
+Service:     services/cash_voucher_service.py · cetak `pdf_resolvers.resolve_cash_voucher` (jenis `cash_voucher_out` /
+             `cash_voucher_in`)
+Index:       uq_id (unik) · uq_number (unik) · (entity_id, jenis, status, tanggal) · (cash_ids, status)
+**SCOPED** (`entity_id` = PT kas-nya).
+
+  id · number · jenis (bkk | bkm) · direction (out | in) · entity_id · status  aktif | batal
+  account_id · account_name · account_code · cash_type · location_id (rekening kas/bank yang sama untuk semua kas)
+  mode (per_transaksi | gabung) · sumber ("" | `mutasi:<id baris>` — dibuat dari Rekonsiliasi Bank)
+  cash_ids[] · items[{cash_id, number, txn_date, description, category, amount, ref_type, ref_label}] (potret saat
+  dibuat) · total · tanggal · dibuat_oleh(_id) · idempotency_key · alasan_batal · dibatalkan_oleh(_id) ·
+  dibatalkan_pada · jejak[{aksi (buat | batal), oleh, oleh_id, pada, catatan}] · created_at · updated_at
+Tidak menjurnal dan tidak mengubah kas selain penanda di `cash_transactions`: `bukti_kas_id` (klaim bersyarat — satu
+kas di satu bukti aktif; klaim tertinggal tanpa dokumen > 10 menit diambil alih), `bukti_kas_number`,
+`bukti_kas_klaim_pada` (selama dibuat). Batal (beralasan ≥ 5 huruf) melepas penanda kas. Kas yang batal sesudah masuk
+bukti: bukti tetap, rinciannya menandai `kas_batal` / `ada_batal`. Nominal kelompok `kas_bank` (`nominal_registry`
+jalur `bukti_kas`).
+```
+
 ### cash_count_locks  [G2-fix (M7 c; putaran 4) — kunci keputusan opname per rekening tunai]
 ```
 Collection:  cash_count_locks   `_id` = id rekening tunai (satu kunci per rekening)
@@ -3769,6 +3795,9 @@ INV-CASH-01 `scripts/guardrails/verify_cash_single_door.py`); nomor hanya dari `
   counterparty_name  string  PM-T3 — kas kwitansi: nama pelanggan (bahan skor nama rekonsiliasi); `reference_no` =
                              nomor referensi kwitansi; `description` memuat nomor referensi dan kode bayar pesanan
                              yang dialokasi ("Penerimaan AR-… — {pelanggan} · Ref … · Kode KN-…").
+  bukti_kas_id       string  G5-C (BK-1) — id `cash_vouchers` aktif yang memuat kas ini (PEMILIK:
+                             `services/cash_voucher_service.py`); `bukti_kas_number` = nomornya; `bukti_kas_klaim_pada`
+                             = selama bukti dibuat. Kosong = belum berbukti.
 Rekonsiliasi bank (PK-21, satu pemilik — `02` D1):
   reconciled_amount  float   PEMILIK: hanya services/bank_recon_service.py (`_link`, `_unlink`, titipan,
                              biaya bank). = Σ allocations[].amount baris bank_statement_lines `matched` yang

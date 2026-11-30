@@ -734,9 +734,12 @@ G5C_TURUNAN = (
     (("cash_settlement", "approve"), ("reimbursement", "approve")),
     (("cash_settlement", "approve"), ("reimbursement", "void")),
     (("cash_settlement", "pay"), ("reimbursement", "pay")),
+    (("cash", "view"), ("cash_voucher", "view")),
+    (("cash", "create"), ("cash_voucher", "create")),
+    (("cash", "delete"), ("cash_voucher", "void")),
 )
 #: Sumber daya baru G5-C (`pending_defaults` peran kustom yang barunya sudah diberikan migrasi ini dibersihkan).
-G5C_SUMBER_DAYA = ("petty_expense", "reimbursement")
+G5C_SUMBER_DAYA = ("petty_expense", "reimbursement", "cash_voucher")
 
 
 async def migrate_g5c_kas_kecil_permission() -> Dict[str, Any]:

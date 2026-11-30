@@ -307,6 +307,8 @@ SCOPED_COLLECTIONS = {
     "petty_expenses",
     # G5-C (KK-1) — klaim reimbursement karyawan satu PT (jurnal beban / hutang reimburse, bayar kas atau slip gaji).
     "reimbursement_claims",
+    # G5-C (BK-1) — Bukti Kas Keluar/Masuk satu PT (menunjuk 1…n kas satu rekening & arah; tanpa jurnal).
+    "cash_vouchers",
 }
 
 # Temuan lama #19 — koleksi Tanya KN (ai_*) TIDAK disaring per entitas melainkan per PENGGUNA

@@ -802,6 +802,11 @@ ACTION_LABEL.update({"reimbursement.view": "Lihat klaim reimbursement (tanpa izi
 SENSITIVE_ACTIONS[("reimbursement", "approve")] = "mengakui beban dan hutang reimbursement karyawan"
 SENSITIVE_ACTIONS[("reimbursement", "pay")] = "membayar reimbursement karyawan dari kas atau bank"
 SENSITIVE_ACTIONS[("reimbursement", "void")] = "mengakui beban dan hutang reimbursement karyawan"
+# G5-C (BK-1) — Bukti Kas Keluar/Masuk (modul Kas, Bank & Kasus Keuangan; tanpa menu sendiri).
+RESOURCE_LABEL["cash_voucher"] = "Bukti Kas (BKK/BKM)"
+ACTION_LABEL.update({"cash_voucher.view": "Lihat dan cetak bukti kas keluar/masuk",
+                     "cash_voucher.create": "Buat bukti kas per transaksi atau gabungan, juga dari mutasi bank",
+                     "cash_voucher.void": "Batalkan bukti kas (transaksinya bebas untuk bukti baru)"})
 # G2-E (MK-3, O11-3) — SPK makloon menyimpang dari rantai artikel saat `makloon.rantai_artikel` = "block" (modul Pemasok &
 # Makloon, sumber daya `makloon_order`).
 ACTION_LABEL.update({"makloon_order.deviate_route": "Menyimpang dari rute artikel (alasan wajib)"})
@@ -1014,6 +1019,10 @@ MODULE_BY_ID["petty_cash"]["resources"].extend(["petty_expense", "reimbursement"
 MODULE_BY_ID["petty_cash"]["description"] += " Pengeluaran kas kecil berkategori, reimbursement karyawan."
 RESOURCE_NAV_ONLY["petty_expense"] = ("keuangan", "cash-bank", "petty-cash")
 RESOURCE_NAV_ONLY["reimbursement"] = ("keuangan", "cash-bank", "petty-cash")
+# G5-C (BK-1) — `cash_voucher` masuk modul "Kas, Bank & Kasus Keuangan" tanpa membuka menu sendiri (pola `bank_line`): bagian
+# Bukti kas di Transaksi Kas dan tombol di Rekonsiliasi Bank dibuka `cash.view`.
+MODULE_BY_ID["finance_ops"]["resources"].append("cash_voucher")
+RESOURCE_NAV_ONLY["cash_voucher"] = ()
 
 
 #: PR-T5 — menu yang butuh AKSI tertentu (bukan sekadar "ada aksi apa pun pada sumber daya modulnya"). Dikirim

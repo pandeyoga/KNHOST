@@ -386,6 +386,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "kartu_penerimaan": {"kelompok": (), "kunci": frozenset(), "pola": False, "teks": False},
     "kas_lama": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_LAMA, "pola": False, "teks": True},   # G4-B T4 (B5)
     "kas_kecil_dokumen": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C
+    "bukti_kas": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C (BK-1)
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -442,6 +443,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/fixed-assets(/|$)", "aset_tetap"),
     (r"^/api/bank-accounts/kas-lama(/|$)", "kas_lama"),   # G4-B T4 (B5) — penetapan kas lama tanpa rekening
     (r"^/api/kas-kecil/(pengeluaran|reimbursement)(/|$)", "kas_kecil_dokumen"),   # G5-C (KK-1) — kas kecil
+    (r"^/api/bukti-kas(/|$)", "bukti_kas"),   # G5-C (BK-1) — Bukti Kas Keluar/Masuk
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.
@@ -490,6 +492,7 @@ CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
     # G3-D (N3-a) — jenis cetak baru di registri.
     "credit_note": ("harga_jual", "piutang"), "penalty": ("piutang",), "journal_entry": ("laporan_keuangan",),
     "fund_transfer": ("kas_bank",), "payment_plan": ("harga_jual", "piutang"),
+    "cash_voucher_out": ("kas_bank",), "cash_voucher_in": ("kas_bank",),   # G5-C (BK-1) — BKK/BKM
 }
 #: Jenis cetak terdaftar yang BELUM disamarkan (keputusan pemilik terbuka).
 CETAK_TUNDA: Dict[str, str] = {"interco_return": "menunggu M41 c (harga antar-PT belum diputus)"}

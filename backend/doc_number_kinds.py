@@ -110,6 +110,13 @@ KINDS_LIST: List[Dict[str, Any]] = [
     _k("exp", "Pengeluaran kas kecil", "Keuangan", "petty_expenses", "number", "EXP-"),
     # G5-C (KK-1) — klaim reimbursement karyawan tanpa uang muka (per PT).
     _k("rmb", "Klaim reimbursement karyawan", "Keuangan", "reimbursement_claims", "number", "RMB-"),
+    # G5-C (BK-1, keputusan pemilik O7-3: "format diatur di penomoran", contoh `BKK/KSC/2611/0001`) — Bukti Kas Keluar /
+    # Masuk per PT, sisipan tahun-bulan tanggal bukti, ulang tiap bulan, 4 angka: `KSC/BKK-2611-0001`. Susunan
+    # `{KODE PT}/{awalan}{sisipan}-{angka}` = bentuk baku Penomoran Dokumen (pemisah "/" di awalan tidak didukung).
+    _k("bkk", "Bukti kas keluar (BKK)", "Keuangan", "cash_vouchers", "number", "BKK-", width=4, date_token="YYMM",
+       reset="bulanan"),
+    _k("bkm", "Bukti kas masuk (BKM)", "Keuangan", "cash_vouchers", "number", "BKM-", width=4, date_token="YYMM",
+       reset="bulanan"),
     # ── Gudang ─────────────────────────────────────────────────────────────────────────────────────────────────────
     _k("trf", "Mutasi gudang", "Gudang", "warehouse_transfers", "code", "TRF-"),
     _k("grn", "Penerimaan barang", "Gudang", "goods_receipts", "number", "GRN-"),

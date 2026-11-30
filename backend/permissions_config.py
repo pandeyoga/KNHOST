@@ -1284,7 +1284,13 @@ G5C_PETTY_EXPENSE_ACTIONS = ("view", "create", "approve", "void")
 # peran bawaan yang hari ini membuat LPJ kas kecil (`cash_settlement.create`) → `view` + `create` (karyawan mengajukan
 # klaimnya). Migrasi `g5c:izin-kas-kecil` memberi pasangan dari izin LPJ lama (`cash_settlement.*`, M44).
 G5C_REIMBURSEMENT_ACTIONS = ("view", "create", "approve", "pay", "void")
-G5C_DEFAULT_PAIRS = {r: {"petty_expense": G5C_PETTY_EXPENSE_ACTIONS, "reimbursement": G5C_REIMBURSEMENT_ACTIONS}
+# G5-C (BK-1, O7-3/O7-4) — BUKTI KAS KELUAR/MASUK (modul "Kas, Bank & Kasus Keuangan", tanpa menu sendiri: bagian Bukti
+# kas di Transaksi Kas, tombol di Rekonsiliasi Bank & rincian jurnal). Sumber daya baru `cash_voucher`: `view` (lihat &
+# cetak bersama `document.print`) · `create` (buat per transaksi / gabung / dari mutasi) · `void` (batalkan bukti).
+# Bawaan: Admin & Manajer (Finance lewat K-FIN-01); migrasi dari `cash.view/create/delete` (M44).
+G5C_CASH_VOUCHER_ACTIONS = ("view", "create", "void")
+G5C_DEFAULT_PAIRS = {r: {"petty_expense": G5C_PETTY_EXPENSE_ACTIONS, "reimbursement": G5C_REIMBURSEMENT_ACTIONS,
+                         "cash_voucher": G5C_CASH_VOUCHER_ACTIONS}
                      for r in ("admin", "manager")}
 for _r, _mods in DEFAULT_PERMISSIONS.items():
     if _r not in G5C_DEFAULT_PAIRS and _r != "finance" and "create" in (_mods.get("cash_settlement") or []):

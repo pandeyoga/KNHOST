@@ -228,7 +228,7 @@ TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("task", set()).update(DEFA
 for _r, _tambah in _pc.G5C_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
-for _res in ("petty_expense", "reimbursement"):
+for _res in ("petty_expense", "reimbursement", "cash_voucher"):
     TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault(_res, set()).update(DEFAULT_PERMISSIONS["finance"][_res])
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
