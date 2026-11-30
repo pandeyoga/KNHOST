@@ -2364,7 +2364,8 @@ Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, dihitung_pa
   id · number · entity_id · account_id · account_name · cash_type
   status            selesai (selisih 0, tanpa kas) | menunggu_persetujuan | disetujui (kas terbit) | ditolak | batal
   tanggal (tanggal buku saat dihitung = tanggal kas penyesuaian) · dihitung_pada · potret_pada (G2-fix: waktu saldo buku
-  dipotret, sebelum dibaca)
+  dipotret, sebelum dibaca) · urutan_potret (G2-fix putaran 4: urutan keputusan rekening `cash_count_urutan` yang dibaca
+  SEBELUM saldo; ≠ urutan sekarang → potret basi)
   saldo_buku (DIPOTRET saat dihitung) · jumlah_fisik · pecahan[] (opsional) · selisih (= fisik − buku) ·
   selisih_nominal (|selisih|, `amount_field` Aturan Persetujuan) · arah_selisih (lebih | kurang | "") · catatan
   penghitung {id, name} · created_by(_id) (= penghitung)
@@ -2395,14 +2396,24 @@ Pengingat: antrean Meja Keuangan `opname_kas_jatuh_tempo` (`kas.opname_kasir_har
 Pusat Export · `saga_locks.LOCKED_COLLECTIONS`.
 ```
 
-### cash_count_locks  [G2-fix (M7 c) — kunci pembukuan sendiri selisih opname per rekening tunai]
+### cash_count_locks  [G2-fix (M7 c; putaran 4) — kunci keputusan opname per rekening tunai]
 ```
 Collection:  cash_count_locks   `_id` = id rekening tunai (satu kunci per rekening)
-Service:     services/cash_count_service.py (`_kunci_rekening`, `_lepas_rekening`, dipakai `_bukukan_sendiri`)
-  _id · token · oleh · mulai — kunci basi > 300 dtk (`KUNCI_BASI_DETIK`) diambil alih; kunci hidup → opname menunggu
-  orang kedua (tanpa kas); dilepas dengan token. Bukan `saga_lock` (tidak tampil di Kunci Saga; lepas sendiri sesudah
-  300 dtk). Pola `petty_float_locks`.
+Service:     services/cash_count_service.py (`_kunci_rekening`, `_lepas_rekening_aman`, `_pegang_rekening`; dipegang
+             pembukuan sendiri `_bukukan_sendiri`, Setujui, dan Batal)
+  _id · token · oleh · mulai — kunci basi > 300 dtk (`KUNCI_BASI_DETIK`) diambil alih; kunci hidup → pembukuan sendiri
+  menunggu orang kedua (tanpa kas), Setujui/Batal 409 sementara; dilepas dengan token (galat melepas dicatat di log).
+  Bukan `saga_lock` (tidak tampil di Kunci Saga; lepas sendiri sesudah 300 dtk). Pola `petty_float_locks`.
 Bukan dokumen bisnis.
+```
+
+### cash_count_urutan  [G2-fix putaran 4 — urutan keputusan opname per rekening tunai]
+```
+Collection:  cash_count_urutan  `_id` = id rekening tunai
+Service:     services/cash_count_service.py (`_urutan`, `_naikkan_urutan`)
+  _id · urutan (int, naik `$inc` di bawah kunci rekening SESUDAH kas penyesuaian opname tersimpan / SESUDAH dibalik) ·
+  sebab ("opname X disetujui" / "… dibatalkan") · diubah_pada. Hitung mencatat `urutan_potret` sebelum membaca saldo.
+Bukan dokumen bisnis; tidak ada pembangun ulang (hilang = semua opname menunggu dinilai basi → tolak lalu hitung ulang).
 ```
 
 ### petty_float_locks  [Kas & Bank 3, C2 — kunci isi ulang dana tetap per rekening kas kecil]

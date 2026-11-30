@@ -256,3 +256,149 @@ async def test_G2fix_Z_I3m_galat_kunci_rekening_jadi_menunggu_bukan_500(klien, d
     assert r.status_code == 200, r.text
     assert (r.json()["status"], r.json()["cash_id"]) == ("menunggu_persetujuan", ""), r.json()
     assert "galat DB sesaat" in r.json()["terbit_error"] and not r.json()["alasan_menunggu"], r.json()
+
+
+# ═══ Putaran 4 (tinjauan ulang 3) — urutan keputusan per rekening, kunci yang sama untuk Setujui & Batal ═════════════
+async def test_G2fix_Z_I3u_P1_potret_di_sela_stempel_dan_simpan_kas(klien, db, akun, sesi, peran_tanpa_acuan,
+                                                                    monkeypatch):
+    """Probe peninjau ulang 3 P1: potret saldo B jatuh SESUDAH stempel waktu kas A (`disetujui_pada`/`created_at`, diambil
+    sebelum kas tersimpan) dan SEBELUM kas A benar-benar tersimpan → saldo B tidak memuat kas A, tetapi cek stempel
+    (putaran 3) tidak melihatnya → Setujui B 200, dua kas, saldo 994.000 ≠ fisik 997.000 (merah di `49beb2f`). Kini B
+    mencatat urutan keputusan rekening SEBELUM membaca saldo (0); A menaikkannya SESUDAH kasnya tersimpan (1) → Setujui B
+    409 potret basi; satu kas, saldo 997.000."""
+    from services import bank_service
+    from services import cash_count_service as ccs
+    from services import cash_ledger
+    pt = await _pt(akun, sesi, peran_tanpa_acuan)
+    e0, e1, e2 = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    c_pesan, c_saldo, c_nomor = itertools.count(1), itertools.count(1), itertools.count(1)
+    asli_pesan, asli_saldo, asli_nomor = (bank_service.pesan_saldo_belum_pasti, ccs.saldo_buku,
+                                          cash_ledger.next_cash_number)
+
+    async def pesan(*a, **k):
+        if next(c_pesan) == 2:                     # B: sudah lolos "masih menunggu" (A belum disisipkan)
+            e0.set()
+            await asyncio.wait_for(e1.wait(), 5)   # tunggu A sedang memberi nomor kas (stempel sudah diambil)
+        return await asli_pesan(*a, **k)
+
+    async def saldo(a):
+        n = next(c_saldo)
+        if n == 1:
+            await asyncio.wait_for(e0.wait(), 5)
+        v = await asli_saldo(a)
+        if n == 2:                                 # B: saldo dibaca sebelum kas A tersimpan
+            e2.set()
+        return v
+
+    async def nomor(*a, **k):
+        if next(c_nomor) == 1:                     # kas A: sudah distempel, belum tersimpan
+            e1.set()
+            await asyncio.wait_for(e2.wait(), 5)
+        return await asli_nomor(*a, **k)
+    monkeypatch.setattr(bank_service, "pesan_saldo_belum_pasti", pesan)
+    monkeypatch.setattr(ccs, "saldo_buku", saldo)
+    monkeypatch.setattr(cash_ledger, "next_cash_number", nomor)
+
+    async def kirim():
+        return await klien.post(URL, headers={**pt["h"], "Idempotency-Key": uuid.uuid4().hex},
+                                json={"account_id": pt["rek"], "jumlah_fisik": 997_000, "catatan": "P1"})
+    r1, r2 = await asyncio.gather(kirim(), kirim())
+    monkeypatch.setattr(bank_service, "pesan_saldo_belum_pasti", asli_pesan)
+    monkeypatch.setattr(ccs, "saldo_buku", asli_saldo)
+    monkeypatch.setattr(cash_ledger, "next_cash_number", asli_nomor)
+    assert sorted(r.json()["status"] for r in (r1, r2)) == ["disetujui", "menunggu_persetujuan"], (r1.text, r2.text)
+    b = next(r.json() for r in (r1, r2) if r.json()["status"] == "menunggu_persetujuan")
+    assert (b["urutan_potret"], await ccs._urutan(pt["rek"])) == (0, 1), b
+    h_admin = await sesi("admin@kainnusantara.id", entitas=pt["id"])
+    assert POTRET_BASI in (await klien.get(f"{URL}/{b['id']}", headers=h_admin)).json()["potret_basi"]
+    r = await klien.post(f"{URL}/{b['id']}/approve", headers=h_admin, json={"perlakuan": "selisih_kas"})
+    assert r.status_code == 409 and POTRET_BASI in r.json()["detail"], r.text
+    kas = await _kas_opname(db, pt["id"])
+    saldo_akhir = await ccs.saldo_buku(await db.bank_accounts.find_one({"id": pt["rek"]}, {"_id": 0}))
+    assert (len(kas), saldo_akhir) == (1, 997_000.0), (kas, saldo_akhir)
+
+
+async def test_G2fix_Z_I3u_P2_galat_lepas_kunci_bukan_500(klien, db, akun, sesi, peran_tanpa_acuan, monkeypatch):
+    """P2: galat DB saat melepas kunci rekening sesudah opname dibukukan sendiri → tetap 200 (keputusan sudah tercatat);
+    kunci yang tertinggal diambil alih sesudah 300 detik."""
+    from services import cash_count_service as ccs
+    pt = await _pt(akun, sesi, peran_tanpa_acuan)
+
+    async def rusak(*_a, **_k):
+        raise RuntimeError("galat DB sesaat saat lepas kunci (uji)")
+    monkeypatch.setattr(ccs, "_lepas_rekening", rusak)
+    r = await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 997_000})
+    assert r.status_code == 200 and r.json()["status"] == "disetujui", r.text
+    assert len(await _kas_opname(db, pt["id"])) == 1
+    assert await db.cash_count_locks.count_documents({"_id": pt["rek"]}) == 1   # tertinggal; diambil alih sesudah TTL
+
+
+async def test_G2fix_Z_I3u_P3_setujui_ulang_kas_sendiri_tidak_buntu(klien, db, akun, sesi, peran_tanpa_acuan,
+                                                                     monkeypatch):
+    """P3: A dibukukan sendiri (−3.000, saldo 997.000). B (fisik 990.000 → −7.000) menunggu. Setujui B terhenti SESUDAH
+    kas B tercatat (tulisan akhir gagal). A dibatalkan. Dulu Setujui ulang B 409 (potret basi) dan Tolak B 409 (kas sudah
+    tercatat) → buntu. Kini Setujui ulang B menuntaskan sagannya (kas B yang sama, tanpa kas baru) → 200. Hitung tangan:
+    1.000.000 − 3.000 (A) + 3.000 (A dibalik) − 7.000 (B) = 993.000; tepat satu kas B."""
+    from services import atomic_claim
+    from services import cash_count_service as ccs
+    pt = await _pt(akun, sesi, peran_tanpa_acuan)
+    h_admin = await sesi("admin@kainnusantara.id", entitas=pt["id"])
+    a = (await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 997_000})).json()
+    assert a["status"] == "disetujui", a
+    b = (await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 990_000})).json()
+    assert b["status"] == "menunggu_persetujuan", b
+    asli = atomic_claim.finish_set
+
+    def mati(*_a, **_k):
+        raise RuntimeError("proses mati sesudah kas tercatat (uji)")
+    monkeypatch.setattr(atomic_claim, "finish_set", mati)
+    r = await klien.post(f"{URL}/{b['id']}/approve", headers=h_admin, json={"perlakuan": "selisih_kas"})
+    monkeypatch.setattr(atomic_claim, "finish_set", asli)
+    assert r.status_code == 500, r.text
+    kas_b = [k for k in await _kas_opname(db, pt["id"]) if k.get("ref_id") == b["id"]]
+    assert len(kas_b) == 1 and (await db.cash_counts.find_one({"id": b["id"]}))["status"] == "menunggu_persetujuan"
+    r = await klien.post(f"{URL}/{a['id']}/batal", headers=h_admin, json={"alasan": "uji P3 batal A"})
+    assert r.status_code == 200 and r.json()["status"] == "batal", r.text
+    r = await klien.post(f"{URL}/{b['id']}/approve", headers=h_admin, json={"perlakuan": "selisih_kas"})
+    assert r.status_code == 200 and r.json()["status"] == "disetujui", r.text
+    assert [k["id"] for k in await _kas_opname(db, pt["id"]) if k.get("ref_id") == b["id"]] == [kas_b[0]["id"]]
+    acc = await db.bank_accounts.find_one({"id": pt["rek"]}, {"_id": 0})
+    assert await ccs.saldo_buku(acc) == 993_000.0
+
+
+async def test_G2fix_Z_I3u_kunci_rekening_dipegang_setujui_dan_batal_409(klien, db, akun, sesi, peran_tanpa_acuan):
+    """Setujui dan Batal memegang kunci rekening yang sama dengan pembukuan sendiri: kunci hidup → 409 sementara
+    (`X-Idempotency-Retry`), tanpa kas; urutan keputusan naik sesudah kas (Setujui) dan sesudah pembalikan (Batal)."""
+    from core_utils import now_iso
+    from services import cash_count_service as ccs
+    pt = await _pt(akun, sesi, peran_tanpa_acuan)
+    h_admin = await sesi("admin@kainnusantara.id", entitas=pt["id"])
+    a = (await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 990_000})).json()
+    assert a["status"] == "menunggu_persetujuan", a
+    await db.cash_count_locks.insert_one({"_id": pt["rek"], "token": "lk_uji", "oleh": "uji", "mulai": now_iso()})
+    r = await klien.post(f"{URL}/{a['id']}/approve", headers=h_admin, json={"perlakuan": "selisih_kas"})
+    assert r.status_code == 409 and r.json()["detail"] == ccs.PESAN_REKENING_DIPROSES, r.text
+    assert r.headers.get("x-idempotency-retry") == "true" and await _kas_opname(db, pt["id"]) == []
+    await db.cash_count_locks.delete_one({"_id": pt["rek"]})
+    r = await klien.post(f"{URL}/{a['id']}/approve", headers=h_admin, json={"perlakuan": "selisih_kas"})
+    assert r.status_code == 200 and await ccs._urutan(pt["rek"]) == 1, r.text
+    await db.cash_count_locks.insert_one({"_id": pt["rek"], "token": "lk_uji", "oleh": "uji", "mulai": now_iso()})
+    r = await klien.post(f"{URL}/{a['id']}/batal", headers=h_admin, json={"alasan": "uji kunci batal"})
+    assert r.status_code == 409 and r.json()["detail"] == ccs.PESAN_REKENING_DIPROSES, r.text
+    await db.cash_count_locks.delete_one({"_id": pt["rek"]})
+    r = await klien.post(f"{URL}/{a['id']}/batal", headers=h_admin, json={"alasan": "uji kunci batal"})
+    assert r.status_code == 200 and await ccs._urutan(pt["rek"]) == 2, r.text
+
+
+async def test_G2fix_Z_I3u_opname_lama_tanpa_urutan_pakai_stempel(db, akun, sesi, peran_tanpa_acuan, klien):
+    """Cadangan: opname lama tanpa `urutan_potret` dinilai dengan cek stempel waktu (putaran 3). FIXTURE: opname menunggu
+    lama berpotret 1 Januari; opname lain di rekening itu disetujui sesudahnya → potret basi."""
+    from services import cash_count_service as ccs
+    pt = await _pt(akun, sesi, peran_tanpa_acuan)
+    a = (await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 997_000})).json()
+    assert a["status"] == "disetujui", a
+    lama = {"id": f"opk_g2fxlm_{uuid.uuid4().hex[:6]}", "number": "OPK-LAMA", "account_id": pt["rek"],
+            "status": "menunggu_persetujuan", "potret_pada": "2026-01-01T00:00:00+00:00",
+            "dihitung_pada": "2026-01-01T00:00:00+00:00"}
+    assert POTRET_BASI in await ccs._potret_basi(lama) and a["number"] in await ccs._potret_basi(lama)
+    assert await ccs._potret_basi({**lama, "urutan_potret": await ccs._urutan(pt["rek"])}) == ""
