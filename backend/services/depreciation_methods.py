@@ -22,7 +22,7 @@ lama) · `bulan_berikutnya` · `batas_tanggal` (bulan perolehan bila tanggal ≤
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 EPS = 0.01
 
@@ -115,9 +115,28 @@ def _seg(fields: Dict[str, Any], *, offset: int, basis: float, life: int, units_
             "units": max(round(float(fields.get("units_total") or 0) - float(units_used or 0), 6), 0.0)}
 
 
+def biaya_awal(asset: Dict[str, Any]) -> float:
+    """Biaya perolehan SEBELUM pelepasan sebagian (G6-C): biaya register + porsi biaya tiap pelepasan sebagian
+    (`disposals[].cost`). Aset tanpa pelepasan sebagian = biaya register."""
+    return round(float(asset.get("acquisition_cost") or 0)
+                 + sum(float(d.get("cost") or 0) for d in asset.get("disposals") or []), 2)
+
+
+def _lompatan_lepas(asset: Dict[str, Any]) -> Dict[int, Tuple[float, float]]:
+    """G6-C putaran perbaikan 1 (T10) — bulan ke-n (sesudah pelepasan sebagian) → (biaya, akumulasi) register sesudah
+    pelepasan itu (ruas `sebab: lepas_sebagian` menyimpan nilai buku & akumulasi sisanya)."""
+    out: Dict[int, Tuple[float, float]] = {}
+    for c in asset.get("estimate_changes") or []:
+        if c.get("sebab") == "lepas_sebagian" and c.get("accumulated") is not None:
+            acc = round(float(c.get("accumulated") or 0), 2)
+            out[int(c.get("months_done") or 0)] = (round(float(c.get("book_value") or 0) + acc, 2), acc)
+    return out
+
+
 def segments(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Ruas aset, urut `offset`. Tanpa riwayat ubah estimasi: satu ruas dari field aset (aset lama = garis lurus)."""
-    cost = float(asset.get("acquisition_cost") or 0)
+    """Ruas aset, urut `offset`. Tanpa riwayat ubah estimasi: satu ruas dari field aset (aset lama = garis lurus).
+    Ruas pertama berbasis biaya SEBELUM pelepasan sebagian (`biaya_awal`)."""
+    cost = biaya_awal(asset)
     changes = [c for c in asset.get("estimate_changes") or [] if c.get("after")]
     if not changes:
         return [_seg(asset, offset=0, basis=cost, life=int(asset.get("useful_life_months") or 0))]
@@ -256,8 +275,13 @@ def amount_for(asset: Dict[str, Any], period: str) -> float:
 
 def project(asset: Dict[str, Any], entries: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """Jadwal seluruh umur: periode yang punya entri = angka entri (riwayat); sisanya = perkiraan mesin. Unit produksi
-    tanpa pemakaian tercatat diperkirakan merata dari sisa kapasitas (`estimated`)."""
-    cost = round(float(asset.get("acquisition_cost") or 0), 2)
+    tanpa pemakaian tercatat diperkirakan merata dari sisa kapasitas (`estimated`).
+
+    G6-C putaran perbaikan 1 (T10) — aset yang dilepas sebagian: bulan sebelum pelepasan memakai biaya awal (riwayat
+    dihitung dari biaya itu); mulai bulan sesudahnya biaya & akumulasi melompat ke nilai register sisa (`_lompatan_lepas`),
+    jadi nilai buku jadwal = register dan sisa umur menyebar nilai buku sisa sampai akhir."""
+    cost = biaya_awal(asset)
+    lompat = _lompatan_lepas(asset)
     life = int(asset.get("useful_life_months") or 0)
     start = asset_start(asset)
     by_period = {e.get("period"): e for e in entries or []}
@@ -266,6 +290,8 @@ def project(asset: Dict[str, Any], entries: Optional[List[Dict[str, Any]]] = Non
     acc = 0.0
     used: Dict[int, float] = {}
     for i in range(life):
+        if i in lompat:
+            cost, acc = lompat[i]
         period = add_months(start, i)
         seg = segment_at(asset, i)
         j = i - seg["offset"]

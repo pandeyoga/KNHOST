@@ -1880,12 +1880,17 @@ async def _selesai_sebagian(a: Dict[str, Any], intent: Dict[str, Any], disposal:
     rev = int(a.get("estimate_rev") or 0) + 1
     expected = _expected_period(a, dm.asset_start(a))
     used = dm.used_in_segment(a, {"offset": 0}, expected) if before["method"] == "units_of_production" else 0.0
+    if before["method"] == "units_of_production":
+        # G6-C putaran perbaikan 1 (T10) — kapasitas sisa ikut dilepas porsinya (tarif per unit tetap): kapasitas total
+        # = pemakaian yang sudah disusutkan + sisa kapasitas × porsi yang tinggal.
+        sisa_u = max(float(before["units_total"] or 0) - used, 0.0)
+        after["units_total"] = round(used + sisa_u * (1 - p["pct"] / 100.0), 4)
     change = {"rev": rev, "effective_period": expected, "months_done": n, "book_value": round(cost - acc, 2),
               "accumulated": acc, "units_used": used, "before": before, "after": after,
               "reason": f"Pelepasan sebagian {p['pct']:g}%", "sebab": "lepas_sebagian", "by": intent.get("by") or "",
               "at": now_iso()}
     merged = {**a, "acquisition_cost": cost, "accumulated_depreciation": acc, "salvage_value": salvage,
-              "status": intent.get("prev_status") or "active", "estimate_rev": rev,
+              "units_total": after["units_total"], "status": intent.get("prev_status") or "active", "estimate_rev": rev,
               "estimate_changes": [*(a.get("estimate_changes") or []), change]}
     _recompute(merged)
     try:
@@ -1894,6 +1899,7 @@ async def _selesai_sebagian(a: Dict[str, Any], intent: Dict[str, Any], disposal:
         bulanan = 0.0
     await db.fin_fixed_assets.update_one({"id": a["id"], "status": "disposing"}, {
         "$set": {"acquisition_cost": cost, "accumulated_depreciation": acc, "salvage_value": salvage,
+                 "units_total": after["units_total"],
                  "book_value": merged["book_value"], "status": merged["status"], "estimate_rev": rev,
                  "monthly_depreciation": bulanan, "updated_at": now_iso()},
         "$push": {"disposals": disposal, "estimate_changes": change},
