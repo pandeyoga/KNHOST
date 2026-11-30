@@ -154,6 +154,10 @@ def _tanggal(nilai: str, *, wajib: bool, label: str) -> str:
         raise HTTPException(status_code=400, detail=f"{label} tidak dikenali (YYYY-MM-DD).") from exc
 
 
+def _pesan_invoice_ganda(inv_no: str) -> str:
+    return f"No. invoice pemasok “{inv_no}” sudah pernah ditagihkan."
+
+
 async def _invoice_ganda(supplier_id: str, inv_no: str, kecuali: str = "") -> None:
     from services.vendor_bill_service import ACTIVE_BILL_STATUSES
     if not inv_no:
@@ -163,7 +167,14 @@ async def _invoice_ganda(supplier_id: str, inv_no: str, kecuali: str = "") -> No
     if kecuali:
         q["id"] = {"$ne": kecuali}
     if await db.vendor_bills.find_one(q, {"_id": 1}):
-        raise HTTPException(status_code=409, detail=f"No. invoice pemasok “{inv_no}” sudah pernah ditagihkan.")
+        raise HTTPException(status_code=409, detail=_pesan_invoice_ganda(inv_no))
+
+
+def _tolak_kembar(inv_no: str) -> HTTPException:
+    """Perbaikan G4 (M-2) — `DuplicateKeyError` dari indeks unik `uq_supplier_invoice` (dua pembuat bersamaan lolos
+    `_invoice_ganda` yang sama; yang kalah ditolak indeks) → 409 berkalimat, bukan 500. Pola `POST /vendor-bills`."""
+    return HTTPException(status_code=409, detail=_pesan_invoice_ganda(inv_no) if inv_no else
+                         "Tagihan ini bertabrakan dengan tagihan lain yang baru disimpan. Muat ulang lalu ulangi.")
 
 
 async def _isi(data: Dict[str, Any], entity_id: str, kecuali: str = "") -> Dict[str, Any]:
@@ -202,7 +213,11 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> D
                 "created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),
                 f"{isi['supplier_name']} · {rupiah(isi['grand_total'])}")],
             "created_at": now, "updated_at": now}
-    await db.vendor_bills.insert_one(dict(bill))
+    from pymongo.errors import DuplicateKeyError
+    try:
+        await db.vendor_bills.insert_one(dict(bill))
+    except DuplicateKeyError as exc:   # M-2 — balapan cek-lalu-sisip nomor invoice
+        raise _tolak_kembar(isi["supplier_invoice_no"]) from exc
     await audit(actor.get("name", ""), "expense_bill_created", "vendor_bill", bill["id"],
                 {"bill_number": bill["bill_number"], "grand_total": bill["grand_total"], "supplier_id": bill["supplier_id"]})
     return safe_doc(bill)
@@ -225,15 +240,20 @@ async def ubah(bill: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
     """Ubah draf (isi lengkap seperti saat dibuat). Pengubah dicatat (`editors`) — pembanding orang kedua (F6)."""
     from dependencies import audit
     from pymongo import ReturnDocument
+    from pymongo.errors import DuplicateKeyError
     _harus_draf(bill)
     isi = await _isi(data, bill["entity_id"], kecuali=bill["id"])
     sebelum = {k: bill.get(k) for k in ("grand_total", "ppn_amount", "bill_date", "supplier_id")}
-    baru = await db.vendor_bills.find_one_and_update(
-        {"id": bill["id"], "status": {"$in": list(UBAH_DIBOLEHKAN)}},
-        {"$set": {**isi, "updated_at": now_iso()}, "$addToSet": {"editors": actor.get("id", "")},
-         "$push": {"timeline": timeline_entry("edited", "Draf tagihan biaya diubah", actor.get("name", ""),
-                                              f"{rupiah(sebelum['grand_total'] or 0)} → {rupiah(isi['grand_total'])}")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    try:
+        baru = await db.vendor_bills.find_one_and_update(
+            {"id": bill["id"], "status": {"$in": list(UBAH_DIBOLEHKAN)}},
+            {"$set": {**isi, "updated_at": now_iso()}, "$addToSet": {"editors": actor.get("id", "")},
+             "$push": {"timeline": timeline_entry("edited", "Draf tagihan biaya diubah", actor.get("name", ""),
+                                                  f"{rupiah(sebelum['grand_total'] or 0)} → "
+                                                  f"{rupiah(isi['grand_total'])}")}},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    except DuplicateKeyError as exc:   # M-2 — balapan nomor invoice dengan tagihan lain
+        raise _tolak_kembar(isi["supplier_invoice_no"]) from exc
     if not baru:
         raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan orang lain. Muat ulang.")
     await audit(actor.get("name", ""), "expense_bill_updated", "vendor_bill", bill["id"],
