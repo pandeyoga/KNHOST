@@ -21,19 +21,33 @@ export const AGING_BUCKETS = [
 
 export const AGING_KEYS = AGING_BUCKETS.map((b) => b.key);
 
-/** Kelompok untuk umur `days` (≤ 0 → "current"). */
-export function bucketForDays(days) {
+/** Batas bawaan (= bawaan `ar.aging_buckets`); dipakai hanya bila server tidak mengirim batas. */
+const BATAS_BAWAAN = [30, 60, 90];
+const batasPakai = (edges) => {
+  const e = (Array.isArray(edges) ? edges : []).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  return (e.length ? [...new Set(e)].sort((a, b) => a - b) : BATAS_BAWAAN).slice(0, 3);
+};
+const KUNCI_UMUR = ["b1_30", "b31_60", "b61_90"];
+
+/** Kelompok untuk umur `days` (≤ 0 → "current"). G2-D (4a) — `edges` = batas `ar.aging_buckets` dari server
+ * (`totals.aging_batas` laporan uang muka); tanpa itu batas bawaan 30/60/90. */
+export function bucketForDays(days, edges) {
   const d = Number(days);
   if (!Number.isFinite(d) || d <= 0) return "current";
-  if (d <= 30) return "b1_30";
-  if (d <= 60) return "b31_60";
-  if (d <= 90) return "b61_90";
+  const e = batasPakai(edges);
+  for (let i = 0; i < e.length; i += 1) if (d <= e[i]) return KUNCI_UMUR[i];
   return "b90_plus";
 }
 
-/** Metadata kelompok (label/warna) dari kuncinya; kunci tak dikenal → "Lancar". */
-export function bucketMeta(key) {
-  return AGING_BUCKETS.find((b) => b.key === key) || AGING_BUCKETS[0];
+/** Metadata kelompok (label/warna) dari kuncinya; kunci tak dikenal → "Lancar". Dengan `edges` judulnya mengikuti batas
+ * server ("1-15 hr", …, "75+ hr"); tanpa `edges` judul baku. */
+export function bucketMeta(key, edges) {
+  const m = AGING_BUCKETS.find((b) => b.key === key) || AGING_BUCKETS[0];
+  if (!edges || m.key === "current") return m;
+  const e = batasPakai(edges);
+  const i = KUNCI_UMUR.indexOf(m.key);
+  const label = i < 0 ? `${e[e.length - 1]}+ hr` : `${i === 0 ? 1 : e[i - 1] + 1}-${e[i]} hr`;
+  return { ...m, label, short: label.replace(" hr", "") };
 }
 
 /** Jumlahkan `amountOf(item)` per kelompok umur `daysOf(item)` → { current, b1_30, b31_60, b61_90, b90_plus }. */

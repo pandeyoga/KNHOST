@@ -27,14 +27,15 @@ def _age_days(iso: str) -> int:
         return 0
 
 
-def _bucket(days: int) -> str:
-    if days <= 30:
-        return "0_30"
-    if days <= 60:
-        return "31_60"
-    if days <= 90:
-        return "61_90"
-    return "90_plus"
+#: Id kolom umur uang muka (tetap). G2-D (4a, audit 05-A2-2) — batasnya = `ar.aging_buckets` PT (keputusan D-12 B: kelompok
+#: umur Uang Muka Pelanggan disamakan dengan Piutang; bawaan 30/60/90 = perilaku sebelumnya). Umur 0 masuk kolom pertama.
+BUCKETS = ("0_30", "31_60", "61_90", "90_plus")
+K_UMUR = "ar.aging_buckets"
+
+
+def _bucket(days: int, batas: Optional[List[int]] = None) -> str:
+    from services import report_basis as rb
+    return rb.kelompok_hari(days, batas or rb.batas_kelompok(None, K_UMUR, len(BUCKETS) - 1), BUCKETS)
 
 
 async def advance_report(entity_id: Optional[Any] = None, q: str = "") -> Dict[str, Any]:
@@ -43,6 +44,8 @@ async def advance_report(entity_id: Optional[Any] = None, q: str = "") -> Dict[s
     if entity_id and entity_id != "all":
         flt["entity_id"] = entity_id
     orders = await db.sales_orders.find(flt, {"_id": 0, "items": 0}).to_list(5000)
+    from services import report_basis as rb
+    batas = await rb.batas_pengaturan(K_UMUR, rb.pt_tunggal({"entity_id": entity_id}), len(BUCKETS) - 1)
 
     per_cust: Dict[str, Dict[str, Any]] = {}
     for o in orders:
@@ -60,7 +63,7 @@ async def advance_report(entity_id: Optional[Any] = None, q: str = "") -> Dict[s
             "paid_total": round(float(o.get("paid_total") or 0), 2),
             "advance_total": _gl.order_advance_total(o), "advance_unrecognized": tertahan,
             "revenue_recognized_pct": round(100.0 * rec["ar"] / grand, 1) if grand > 0 else 0.0,
-            "oldest_receipt_date": oldest, "age_days": age, "bucket": _bucket(age),
+            "oldest_receipt_date": oldest, "age_days": age, "bucket": _bucket(age, batas),
             "receipts": [{"receipt_number": p.get("receipt_number", ""), "amount": p.get("amount"),
                           "date": p.get("date") or p.get("created_at", "")} for p in adv_pay],
         }
@@ -96,7 +99,7 @@ async def advance_report(entity_id: Optional[Any] = None, q: str = "") -> Dict[s
     # Ringkasan mengikuti hasil filter supaya kartu metrik konsisten dengan tabel.
     tot_adv = round(sum(c["advance_orders"] for c in rows), 2)
     tot_dep = round(sum(c["deposit_balance"] for c in rows), 2)
-    buckets = {k: 0.0 for k in ("0_30", "31_60", "61_90", "90_plus")}
+    buckets = {k: 0.0 for k in BUCKETS}
     for c in rows:
         for r in c["orders"]:
             buckets[r["bucket"]] = round(buckets[r["bucket"]] + r["advance_unrecognized"], 2)
@@ -106,6 +109,7 @@ async def advance_report(entity_id: Optional[Any] = None, q: str = "") -> Dict[s
         "totals": {"advance_orders": tot_adv, "deposit_balance": tot_dep,
                    "liability": round(tot_adv + tot_dep, 2),
                    "customers": len(rows), "orders": sum(len(c["orders"]) for c in rows),
-                   "buckets": buckets},
+                   "buckets": buckets, "aging_batas": batas,
+                   "bucket_labels": rb.judul_kelompok(batas, BUCKETS, mulai=0)},
         "rows": rows,
     })

@@ -113,6 +113,7 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
   const [adjustFor, setAdjustFor] = useState(null);
   const [reverseFor, setReverseFor] = useState(null);
   const [mutasi, setMutasi] = useState({});   // `${customer}|${entity}` → {state, rows}
+  const [advBatas, setAdvBatas] = useState(null);
 
   const load = useCallback(async () => {
     if (!bacaTitipan && !bacaSaldo) return;
@@ -124,6 +125,7 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
         bacaSaldo ? axios.get(`${API}/store-credit`, { params }) : Promise.resolve(null),
       ]);
       setAdv(a ? (a.data?.rows || []) : null);
+      setAdvBatas(a ? (a.data?.totals?.aging_batas || null) : null);   // G2-D — batas `ar.aging_buckets` dari server
       setSc(s ? (Array.isArray(s.data) ? s.data : []) : null);
       setError(""); setState("ready"); setMutasi({});
     } catch (e) {
@@ -254,7 +256,7 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
                       <tr data-testid={`cc-detail-${r.customer_id}`}>
                         <td colSpan={kolom} className="bg-kn-neutral-soft">
                           <div className="grid gap-3">
-                            {bacaTitipan && <PesananUangMuka orders={r.orders} onOpenDocument={onOpenDocument} />}
+                            {bacaTitipan && <PesananUangMuka orders={r.orders} batas={advBatas} onOpenDocument={onOpenDocument} />}
                             {bacaSaldo && (
                               <SaldoKreditPerPt baris={r.saldo_pt} mutasi={mutasi} semuaPt={semuaPt}
                                 bolehPakai={bolehPakai} bolehUbah={bolehUbah} onRetry={muatMutasi}
@@ -297,7 +299,7 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
   );
 }
 
-function PesananUangMuka({ orders, onOpenDocument }) {
+export function PesananUangMuka({ orders, batas, onOpenDocument }) {
   return (
     <div className="grid gap-1" data-testid="cc-orders">
       <p className="flex items-center gap-1.5 text-fs-12 font-bold text-kn-text">
@@ -309,7 +311,7 @@ function PesananUangMuka({ orders, onOpenDocument }) {
           <thead><tr><th>Pesanan</th><th className="text-right">Uang muka</th><th className="text-right">Umur</th></tr></thead>
           <tbody>
             {orders.map((o) => {
-              const b = bucketMeta(bucketForDays(o.age_days));
+              const b = bucketMeta(bucketForDays(o.age_days, batas), batas);
               return (
                 <tr key={o.order_id} data-testid={`cc-order-${o.order_id}`}>
                   <td>
