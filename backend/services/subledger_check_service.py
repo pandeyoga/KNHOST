@@ -368,26 +368,39 @@ async def _pt_aktif() -> List[Dict[str, Any]]:
 
 
 async def job_cek_buku_pembantu() -> Dict[str, Any]:
-    """JOB harian 00.40 WIB: cek semua PT aktif, simpan, beri tahu pemegang `accounting.view` bila kuning/merah."""
+    """JOB harian 00.40 WIB: cek semua PT aktif dan simpan (kuning & merah tampil di panel Posting Gagal); pemegang
+    `accounting.view` PT itu diberi tahu hanya bila MERAH (selisih tak terjelaskan) — kuning (terjelaskan / baris tanpa
+    pihak, mis. jurnal lama sebelum skrip isi jurnal lama) tidak memicu pemberitahuan harian (putaran 1, tinjauan T7).
+    Satu PT gagal diperiksa tidak menghentikan PT lain (dicatat di `gagal`)."""
+    import logging
     from services.notification_service import create_addressed
     tidak_cocok: List[str] = []
+    gagal: List[str] = []
     created = 0
     pts = await _pt_aktif()
     for e in pts:
-        hasil = await periksa(e["id"])
+        try:
+            hasil = await periksa(e["id"])
+        except Exception as exc:  # noqa: BLE001 — isolasi per PT (sama dengan INV-SUB-02)
+            logging.getLogger("subledger_check").warning("cek buku pembantu %s gagal: %s", e["id"], exc)
+            gagal.append(e["id"])
+            continue
         if hasil["status"] not in ("kuning", "merah"):
             continue
         tidak_cocok.append(e["id"])
+        if hasil["status"] != "merah":
+            continue
         nama = e.get("short_name") or e.get("legal_name") or e.get("name") or e["id"]
         notes = await create_addressed(
             permission=("accounting", "view"), notif_type=NOTIF_TYPE, ref=f"subledger_check:{e['id']}",
-            title=f"Buku pembantu tidak cocok — {nama}", body=_kalimat(hasil),
-            severity="critical" if hasil["status"] == "merah" else "warning", link="posting-failures",
-            entity_id=e["id"], dedupe_scope="day")
+            title=f"Buku pembantu tidak cocok — {nama}", body=_kalimat(hasil), severity="critical",
+            link="posting-failures", entity_id=e["id"], dedupe_scope="day")
         created += len(notes)
-    return {"scanned": len(pts), "created": created, "tidak_cocok": tidak_cocok,
-            "detail": (f"{len(tidak_cocok)} PT buku pembantunya tidak cocok" if tidak_cocok
-                       else "semua buku pembantu cocok dengan buku besar")}
+    detail = (f"{len(tidak_cocok)} PT buku pembantunya tidak cocok" if tidak_cocok
+              else "semua buku pembantu cocok dengan buku besar")
+    if gagal:
+        detail += f"; {len(gagal)} PT gagal diperiksa"
+    return {"scanned": len(pts), "created": created, "tidak_cocok": tidak_cocok, "gagal": gagal, "detail": detail}
 
 
 async def butir_tutup_buku(entity_id: str, tanggal: str = "") -> Dict[str, Any]:

@@ -351,3 +351,34 @@ async def test_G6D_T7_U12_pembalik_jurnal_manual_ikut_sebab_manual(db):
         assert (b["status"], b["selisih"], b["tak_terjelaskan"], b["terjelaskan"], b["tanpa_pihak"]["jumlah"]) == (
             "hijau", 0, 0, [], 0), b
     assert (await cbs.reconcile_gl(eid))["unexplained"] == 0
+
+
+async def test_G6D_T7_U13_semua_PT_job_terisolasi_dan_hanya_merah_diberitahukan(klien, db, kepala_admin, monkeypatch,
+                                                                                pt):
+    """Brief U6 (mode Semua PT: GET daftar per PT, POST 400) + minor tinjauan: satu PT yang gagal diperiksa tidak
+    menghentikan job; PT kuning tidak diberi tahu (hanya merah)."""
+    from services import subledger_check_service as slc
+    h = {**kepala_admin, "X-Entity-Id": "all"}
+    r = await klien.get("/api/finance/subledger-check", headers=h)
+    assert r.status_code == 200 and len({i["entity_id"] for i in r.json()["items"]}) >= 1, r.text
+    r = await klien.post("/api/finance/subledger-check/run", headers=h)
+    # pagar tulis mode Semua PT aplikasi (409) menjawab lebih dulu; router sendiri menolak 400 bila lolos
+    assert r.status_code in (400, 409) and "Pilih satu" in r.json()["detail"], r.text
+    kuning = await pt_uji("G6D7F")
+    await db.customers.insert_one({"id": _id("cus"), "name": "Toko F", "entity_id": kuning, "status": "active"})
+    from services import gl_service as gl
+    await gl._insert_entry(lines=[{"account_code": "1-1200", "debit": 5_000, "credit": 0},   # noqa: SLF001 FIXTURE
+                                  {"account_code": "4-9000", "debit": 0, "credit": 5_000}],
+                           description="manual", date=now_iso(), source_type="manual", source_id="", entity_id=kuning,
+                           created_by="uji")
+    asli = slc.periksa
+
+    async def _kadang_rusak(eid, *a, **kw):
+        if eid == "ent_kanda":
+            raise RuntimeError("rusak (uji)")
+        return await asli(eid, *a, **kw)
+    monkeypatch.setattr(slc, "periksa", _kadang_rusak)
+    hasil = await slc.job_cek_buku_pembantu()
+    assert "ent_kanda" in hasil["gagal"] and pt["eid"] in hasil["tidak_cocok"] and kuning in hasil["tidak_cocok"]
+    assert await db.notifications.count_documents({"type": "subledger_mismatch", "entity_id": kuning}) == 0
+    assert (await db.subledger_checks.find_one({"entity_id": kuning}, {"_id": 0}))["status"] == "kuning"
