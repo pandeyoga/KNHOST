@@ -22,6 +22,7 @@ import ExpenseVendorDetail from "./ExpenseVendorDetail";
 import ExpenseVendorModal from "./ExpenseVendorModal";
 import ExpenseBillModal from "../../purchasing/ExpenseBillModal";   // G4-C T10 — Buat tagihan biaya dari rincian
 import EntityGatedButton from "../../../components/EntityGatedButton";
+import SupplierPrepaymentsPanel from "./SupplierPrepaymentsPanel";   // G5-B (VB-4) — uang muka & jaminan vendor biaya
 
 const STATUS = [{ key: "active", label: "Aktif" }, { key: "inactive", label: "Nonaktif" }, { key: "", label: "Semua" }];
 const CSV = [
@@ -129,6 +130,12 @@ export default function ExpenseVendorsView({ currentUser, selectedEntity = "all"
               <EntityGatedButton selectedEntity={selectedEntity} what="membuat tagihan biaya" className="primary-button btn-sm"
                 data-testid="expense-vendor-create-bill" onClick={() => setTagihanUntuk(open.id)}>
                 <Plus size={13} aria-hidden="true" /> Buat tagihan</EntityGatedButton>) : null} />
+          {open && (
+            <div className="px-4 pb-4">
+              <SupplierPrepaymentsPanel pihakId={open.id} pihakNama={open.name} vendorKind="non_produk" currentUser={currentUser}
+                selectedEntity={selectedEntity} testId="expense-vendor-ump" />
+            </div>
+          )}
         </DetailModal>
       )}
       <ExpenseBillModal open={!!tagihanUntuk} vendorId={tagihanUntuk} selectedEntity={selectedEntity}

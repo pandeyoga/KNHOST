@@ -74,6 +74,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Penjualan Saya *(G4-E, N2-b)* | — (membaca `sales_orders`, `sales_returns`, daftar tagih; tanpa koleksi baru) | `routers/penjualan_saya.py` (`/api/penjualan-saya/{ringkasan,pesanan,retur,outstanding}`), `services/penjualan_saya_service.py` (kelompok status kerja; kepemilikan = `sales_ownership.owner_clause`, outstanding = `customer_service.collection_worklist`) | — | `PenjualanSayaView` (tab Pesanan › Penjualan Saya) |
 | Setor Pajak *(G1-B, TAX-S)* | `tax_remittances` (nomor `STP-` per PT; kas keluar `ref_type: tax_remittance`) | `routers/tax_remittances.py` (`/api/tax/remittances*`, izin `tax_remittance.*`), `services/tax_remittance_service.py` | model di router (`SetorPajakInput`, `SetorPajakUbah`, `AlasanInput`) | `TaxCenterView` tab Setor pajak |
 | Kunci Masa Pajak *(PK-40)* | `tax_period_locks` | `routers/tax_center.py` (`/api/tax/periods*`), `services/tax_center_service.py` (`assert_masa_terbuka` dipanggil layanan faktur & PPh) | `TaxPeriodLockInput`, `TaxPeriodUnlockInput` | `TaxCenterView` (Akuntansi & Pajak › Pusat Pajak) |
+| Uang Muka Pemasok *(G5-B: E7, VB-4, O9-3)* | `supplier_prepayments` (nomor `UMP-` per PT; kas keluar `ref_type: supplier_prepayment`, kas masuk kembali `supplier_prepayment_return`), `uang_muka_pemakaian` (pemakaian bernama: potong saat bayar tagihan / faktur makloon, kembali, hangus), `uang_muka_kunci` (kunci kolam berversi per PT × pihak × jenis hutang) | `routers/supplier_prepayments.py` (`/api/supplier-prepayments*`, izin `supplier_prepayment.*` / `expense_bill.*` per jenis hutang), `services/supplier_prepayment_service.py`, `services/uang_muka_pemakaian_service.py`, `services/supplier_advance_service.py` (buku pembantu & `uang_muka_tersedia`), `ap_payment_service` (potong saat bayar, `potong_saat_faktur`) | model di router (`UangMukaIsi`, `_Bayar`, `_Kembali`, `_Hangus`, `_Alasan`) | `SupplierPrepaymentsPanel` (rincian Hutang per Pemasok, rincian Pemasok Non-produk, Makloon 360); potongan di `PaySupplierModal` |
 | Niat Bayar Hutang *(PK-05)* | `ap_payment_intents` | `routers/ap_payments.py`, `services/ap_payment_service.py` (dipanggil bayar faktur & bayar kontrabon) | `VendorBillPaymentCreate`, `ContraBonPayIn` | `VendorBillDetailPanel` & `contrabon/PayModal` (panel bayar, `features/purchasing/apPayment.jsx`) |
 | Kontrabon *(FASE G-7)* | `contra_bons` | `routers/contra_bons.py`, `services/contra_bon_service.py`, `services/contra_bon_reminder.py` | `ContraBonCreate`, `ContraBonDeductionIn`, `ContraBonDecisionIn`, `ContraBonScheduleIn`, `ContraBonPayIn`, `InvoiceExchangeIn` | `ContraBonsView` (Pembelian → Hutang Supplier (AP) → Kontrabon) |
 | Transaksi Antar Entitas *(FASE G-6)* | `interco_transactions`, `interco_accounts`, `interco_settlements` | `routers/interco.py`, `services/interco_service.py`, `services/consolidation_service.py` (eliminasi margin) | `IntercoCreate`, `IntercoActionIn`, `IntercoSettlementCreate` | `IntercoView` (Pembelian → Hutang Supplier (AP) → Antar Entitas (Jual-Beli)) · `GroupConsolidationView` (eliminasi AUTO G-6) |
@@ -2614,10 +2615,55 @@ vendor_bills (tambahan G4-C):
     definisi `vendor_kind.Q_TAGIHAN_BIAYA` (tagihan biaya ATAU berpotret Hutang Biaya, termasuk tagihan kampanye; R1 M9-1)
   Sakelar PT: `tagihan_biaya.aktif` (bawaan mati) · `tagihan_biaya.wajib_lampiran` · batas `kontrol.tagihan_biaya.*`
 contra_bons (tambahan G4-C): ap_ledger  usaha | biaya — satu jenis per kontrabon (campur ditolak); kontrabon biaya
-  menolak potongan retur beli, uang muka pemasok, selisih 3-way; bayar butuh `expense_bill.pay`
+  menolak potongan retur beli dan selisih 3-way; bayar butuh `expense_bill.pay`. G5-B: potongan uang muka pemasok
+  memakai kolam jenis hutang kontrabon (biaya → 1-1420), dari `supplier_advance_service.uang_muka_tersedia`.
 Invarian: verify_data_integrity INV-VB-01 (potret jenis, pemasok non-produk, jurnal ke Hutang Biaya) · INV-VB-02
   (Σ sisa tagihan biaya = saldo akun Hutang Biaya per PT)
 ```
+
+### supplier_prepayments — Uang Muka Pemasok  [G5-B — E7 tanpa PO, VB-4 jaminan vendor biaya, O9-3 mitra makloon]
+```
+Collection:  supplier_prepayments   Prefix: ump_   Nomor: {KODE PT}/UMP-NNNNN (`doc_number_kinds` `ump`; cetak ditunda BK-1)
+Router:      routers/supplier_prepayments.py (GET daftar · /meta · /tersedia?bill_id&amount · /{id}; POST buat · PATCH ubah ·
+             /submit · /approve · /reject · /cancel · /pay (+ bank_line_id: klaim baris mutasi dulu) · /return · /forfeit ·
+             lampiran). Izin per jenis hutang (M25 a): usaha → `supplier_prepayment.*`, biaya → `expense_bill.*`; hangus =
+             `expense_bill.approve` + kontrol `kontrol.tagihan_biaya.*`
+Service:     services/supplier_prepayment_service.py · services/uang_muka_pemakaian_service.py
+Index:       uq_id · number UNIK · (entity_id, status, created_at↓) · (entity_id, pihak_id, ledger, status)
+**SCOPED** (`entity_id` = PT aktif saat dibuat, N1).
+  id · number · entity_id · pihak_jenis (pemasok | makloon) · pihak_id · pihak_nama · vendor_kind (potret)
+  ledger (usaha | biaya — potret saat dibuat; pemasok non-produk → biaya, hanya di PT `tagihan_biaya.aktif`)
+  jenis (uang_muka | jaminan — jaminan hanya biaya; tidak pernah dipotong otomatis) · amount · alasan (wajib ≥ 5)
+  rencana_tanggal · rencana_rekening_id · notes · attachments[] · editors[]
+  status draft → submitted → approved → paid (sisa 0 = "Habis") | rejected (bisa diubah & diajukan lagi) | cancelled
+  kontrol_potret (dual_control.potret_keputusan aksi `uang_muka_pemasok_langsung`, bawaan dua orang) · submitted_by(_id)
+  approved_by(_id) · pembayaran {cash_txn_id, …} · akun_kode (akun uang muka saat dibayar)
+  gl_status/gl_error (dibaca dari kas) · version (tulisan status bersyarat versi) · saga_lock · timeline[]
+  Jurnal bayar (kas keluar `ref_type: supplier_prepayment`): Dr `gl_service.akun_uang_muka_vendor(PT, ledger)` / Cr kas
+    — usaha: `akun_uang_muka_pemasok` (1-1400; 1-1410 sesudah pindah saldo PT) · biaya: `hutang.uang_muka_vendor_biaya`
+    (bawaan 1-1420 Uang Muka & Jaminan Vendor Biaya; AKUN_TERPISAH dari uang muka pemasok & uang muka karyawan).
+  Antrean: approval_backlog_service.QUEUES `supplier_prepayment` (Pusat Persetujuan); Aturan Persetujuan
+    `supplier_prepayment` / `supplier_prepayment.biaya`. Isian uang: `nominal_registry` JENIS `uang_muka_pemasok`.
+
+uang_muka_pemakaian  (id tetap per niat — bayar tagihan `ump_<hash niat>`, faktur makloon `umf_<tagihan>`, kembali
+  `umk_*`, hangus `umh_*`; SCOPED; index (entity_id, pihak_id, ledger, status) · dokumen_id)
+  entity_id · pihak_id · pihak_nama · ledger · pintu (bayar_tagihan | faktur_makloon | kembali | hangus) · dokumen_jenis ·
+  dokumen_id · dokumen_nomor · nominal · sumber[] (FIFO tertua dulu; jaminan tidak ikut potong) · tanggal · kunci_versi ·
+  akun_beban/alasan (hangus) · status dipesan → diterapkan | batal · gl_status/gl_error/journal_entry_id (Posting Gagal
+  jenis `uang_muka_pemakaian`) · created_by(_id) · created_at · updated_at
+  Jurnal: potong — Dr akun hutang tagihan (`akun_hutang_rujukan`) / Cr akun uang muka kolam; hangus — Dr akun beban
+    pilihan / Cr 1-1420; kembali — kas masuk `ref_type: supplier_prepayment_return` Dr kas / Cr akun uang muka kolam.
+uang_muka_kunci  `id` = "{PT}|{pihak}|{ledger}" · versi — naik di setiap pemakaian (pesan bersyarat versi; bentrok → 409
+  "uang muka berubah, muat ulang").
+Pembaca: supplier_advance_service.uang_muka_tersedia(PT, pihak, ledger) (sumber: ap_advance lebih bayar, UMP dibayar, kasus
+  refund; dikurangi pemakaian & potongan kontrabon) · subledger(PT, ledger) · closing_checklist `uang_muka_cocok`
+  (+ UMP belum dibayar, pemakaian gagal) · expense_vendor_service.penahan_ubah_jenis (sisa uang muka/UMP menahan ubah jenis).
+Pengaturan: `finance.potong_uang_muka_pemasok` (bawaan ya; per PT) · `kontrol.uang_muka_pemasok_langsung.min_orang`
+  ("2") / `.batas_nominal` · F8 `kas.batas_biaya_tanpa_tagihan` (kas keluar manual berakun beban di PT bertagihan biaya).
+```
+
+⚠️ **JANGAN BUAT** koleksi uang muka pemasok kedua (`supplier_deposits`, `vendor_advances`, …) — uang muka tanpa PO,
+jaminan vendor biaya, dan uang muka mitra makloon semuanya `supplier_prepayments`; pemakaiannya `uang_muka_pemakaian`.
 
 ### payment_plans — jadwal tagihan  [CR-T2 — tambahan field; satu jadwal hidup per pesanan]
 ```
