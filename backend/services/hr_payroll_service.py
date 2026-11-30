@@ -157,11 +157,18 @@ async def aturan_bpjs(entity_id: str, tanggal: str) -> Dict[str, Any]:
     from services.config_resolver import nilai_pada_banyak
     ent = entity_id if entity_id and entity_id != "all" else ""
     res = await nilai_pada_banyak(list(BPJS_KUNCI.values()), {"entity_id": ent}, str(tanggal)[:10])
-    out: Dict[str, Any] = {"bpjs": {}, "jkk_classes": res["hr.jkk_classes"]["value"] or []}
+    out: Dict[str, Any] = {"bpjs": {}, "jkk_classes": res["hr.jkk_classes"]["value"]}
     for jalur, kunci in BPJS_KUNCI.items():
         if jalur.startswith("bpjs."):
             out["bpjs"][jalur.split(".", 1)[1]] = res[kunci]["value"]
     return out
+
+
+def _kelas_jkk(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Kelas risiko JKK dokumen HR proses gaji; tanpa isian → bawaan registry `hr.jkk_classes` (02 §2.2, KF-06)."""
+    from config_registry import default_of
+    v = cfg.get("jkk_classes")
+    return v if v is not None else default_of("hr.jkk_classes")
 
 
 def _pct(v: Any) -> float:
@@ -185,7 +192,7 @@ def bpjs_breakdown(base: float, emp: Dict[str, Any], cfg: Dict[str, Any]) -> Tup
     # JKK kelas risiko per karyawan (default kelas II) → rate dari jkk_classes.
     jkk_class = emp.get("jkk_risk_class") or "II"
     jkk_rate = 0.0
-    for c in cfg.get("jkk_classes", []):
+    for c in _kelas_jkk(cfg):
         if str(c.get("class")) == str(jkk_class):
             jkk_rate = _pct(c.get("rate"))
             break
@@ -212,7 +219,7 @@ def bpjs_info(emp: Dict[str, Any], cfg: Dict[str, Any]) -> Tuple[Dict[str, float
     on = {"kes": bool(toggles.get("bpjs_kesehatan", True)) and emp.get("bpjs_kes_enabled", True) is not False,
           "tk": bool(toggles.get("bpjs_ketenagakerjaan", True)) and emp.get("bpjs_tk_enabled", True) is not False}
     jkk = 0.0
-    for c in cfg.get("jkk_classes", []) or []:
+    for c in _kelas_jkk(cfg):
         if str(c.get("class")) == str(emp.get("jkk_risk_class") or "II"):
             jkk = float(c.get("rate") or 0)
             break

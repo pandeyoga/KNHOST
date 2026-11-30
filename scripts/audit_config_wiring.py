@@ -630,7 +630,10 @@ def leaf_rows(declared, be, fe_consumers, fe_editors, reg_index, wired: bool):
                 # PK-46 — kunci `bertanggal`: resolver TIDAK membaca nilai di `system_settings` dan tidak memproyeksikan
                 # ke sana (`config_resolver.build_layers`/`_project`); mesin membaca `config_values` menurut tanggal
                 # berlaku. Nilai lama yang masih tersimpan di dokumen ini memang tidak dipakai.
-                rows.append(_row(scope, path, rkey, default, "NOT_USED", [], [], not_used_reason=BERTANGGAL_REASON))
+                # G3-B (4d) — kunci LAMA yang dijadikan bertanggal (`awal_dari_lama`): nilai di dokumen ini dibaca resolver
+                # sebagai NILAI AWAL lapisannya (sebelum baris bertanggal pertama), tetapi tidak pernah ditulis lagi.
+                alasan = BERTANGGAL_AWAL_REASON if entry.get("awal_dari_lama") else BERTANGGAL_REASON
+                rows.append(_row(scope, path, rkey, default, "NOT_USED", [], [], not_used_reason=alasan))
             continue   # KF-T8 — dinilai lewat baris registry `rkey`
         parts = path.split(".")
         leaf, parent = parts[-1], (parts[-2] if len(parts) > 1 else scope)
@@ -704,6 +707,9 @@ def collect(declared=None, reg_index=None, wired=None) -> Dict[str, Any]:
 
 BERTANGGAL_REASON = ("Pengaturan bertanggal (PK-46): nilai di system_settings tidak dibaca mesin maupun resolver; "
                      "nilainya dari config_values menurut tanggal berlaku.")
+BERTANGGAL_AWAL_REASON = ("Pengaturan bertanggal (G3-B): nilai di system_settings hanya dibaca resolver sebagai nilai "
+                          "awal (sebelum perubahan bertanggal pertama) dan tidak ditulis lagi; perubahan dari "
+                          "config_values menurut tanggal berlaku.")
 
 
 # Status yang dianggap PELANGGARAN oleh gate (INV-CFG).
