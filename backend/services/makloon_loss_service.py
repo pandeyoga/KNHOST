@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
-from core_utils import new_id, now_iso, safe_doc
+from core_utils import from_cents, new_id, now_iso, safe_doc
 from db import db
 from services import atomic_claim as _claim
 from services import gl_service as gl
@@ -28,10 +28,17 @@ def _find_step(order: Dict[str, Any], seq: int) -> Dict[str, Any]:
     raise HTTPException(status_code=404, detail=f"Step {seq} tidak ada pada order")
 
 
-def _posted_value(step: Dict[str, Any]) -> float:
-    rets = sum(float(r.get("value") or 0) for r in step.get("material_returns") or [])
-    loss = sum(float(x.get("value") or 0) for x in step.get("material_losses") or [] if x["status"] == "posted")
-    return rets + loss
+async def nilai_roll_di_mitra(issue_ref: str) -> Dict[str, Dict[str, Any]]:
+    """Tinjauan akhir G6 I-1 — roll bahan yang MASIH di mitra untuk langkah ini → `{roll_id: {qty, sen}}`; `sen` =
+    `roll_service.roll_value_cents` (pemilik angka buku pembantu WIP, sama dengan rekon MK-1 dan konsumsi kiriman).
+    Retur dan susut bahan SPK batal dinilai dari roll yang benar-benar bergerak. Dulu dari `material_value` (nilai bahan
+    saat DIKIRIM) dikurangi retur/susut — bahan yang sudah keluar dari WIP lewat kiriman per kiriman (G6-B O9-4) ikut
+    terbalik dua kali (1-1300 lebih, klaim mitra berlebih)."""
+    from services.roll_service import roll_value_cents
+    rows = await db.inventory_rolls.find({"bucket_ref.id": issue_ref, "status": "subcon"},
+                                         {"_id": 0, "id": 1, "length_remaining": 1, "unit_cost": 1,
+                                          "base_unit_cost": 1}).to_list(10000)
+    return {r["id"]: {"qty": float(r.get("length_remaining") or 0), "sen": roll_value_cents(r)} for r in rows}
 
 
 def _tol_used(step: Dict[str, Any]) -> float:
@@ -50,8 +57,13 @@ async def _locked(mko_id: str, actor: str, fn):
 
 
 def _issued_total(step: Dict[str, Any], at_partner: float) -> float:
+    """Bahan yang dikirim ke mitra (dasar toleransi susut) = kembali + masih di mitra + susut terposting + dipakai
+    kiriman per kiriman (tinjauan akhir G6 I-1: bagian itu sudah keluar dari roll di mitra, bukan berkurang dari yang
+    dikirim)."""
+    from services.makloon_kiriman_service import kiriman_per_kiriman
     lost = sum(float(x.get("qty") or 0) for x in step.get("material_losses") or [] if x["status"] == "posted")
-    return float(step.get("returned_qty") or 0) + at_partner + lost
+    dipakai = sum(float(k.get("consumed_qty") or 0) for k in kiriman_per_kiriman(step))
+    return float(step.get("returned_qty") or 0) + at_partner + lost + dipakai
 
 
 async def deductible_bills(mko_id: str, seq: int) -> List[Dict[str, Any]]:
@@ -106,10 +118,9 @@ async def _undeduct(bill_id: str, amount: float, loss_id: str) -> None:
 
 async def _execute(order: Dict[str, Any], step: Dict[str, Any], loss: Dict[str, Any], actor: str,
                    settle: str = "tagih_ganti", bill_id: str = "") -> None:
-    remaining_qty = await sb.subcon_qty_by_ref(step["issue_ref"])
-    remaining_value = round(float(step.get("material_value") or 0) - _posted_value(step), 2)
-    est_value = remaining_value if loss["qty"] >= remaining_qty - EPS else (
-        round(remaining_value * float(loss["qty"]) / remaining_qty, 2) if remaining_qty else 0.0)
+    # Tinjauan akhir G6 I-1 — nilai = roll yang benar-benar hilang (dibaca SEBELUM dikonsumsi), bukan `material_value`.
+    sebelum = await nilai_roll_di_mitra(step["issue_ref"])
+    est_value = from_cents(sum(sebelum[r]["sen"] for r in loss["roll_ids"] if r in sebelum))
     est_claim = round(est_value * float(loss["over_qty"]) / float(loss["qty"]), 2) if loss["qty"] else 0.0
     bill_before: Dict[str, Any] = {}
     if settle == "potong_bon":   # potong DULU (batas atas), dikoreksi sesudah qty aktual diketahui
@@ -123,7 +134,8 @@ async def _execute(order: Dict[str, Any], step: Dict[str, Any], loss: Dict[str, 
         raise HTTPException(status_code=409, detail="Roll yang dicatat hilang sudah tidak berada di mitra "
                                                     "(mungkin sudah diretur). Catat ulang.")
     left = await sb.subcon_qty_by_ref(step["issue_ref"])
-    value = remaining_value if left <= EPS else round(remaining_value * qty / remaining_qty, 2)
+    value_sen = sum(sebelum[r]["sen"] for r in moved.get("roll_ids") or [] if r in sebelum)
+    value = from_cents(value_sen)
     within_qty = min(float(loss["within_qty"]), qty)
     within_value = round(value * within_qty / qty, 2)
     claim_value = round(value - within_value, 2)
@@ -138,7 +150,7 @@ async def _execute(order: Dict[str, Any], step: Dict[str, Any], loss: Dict[str, 
                        gl.ACC_GRIR if bill_before.get("status") == "awaiting_invoice" else gl.ACC_HUTANG),
         grir_mko_id=bill_before.get("makloon_order_id") or "")
     loss.update({"settle": settle if claim_value > EPS else "", "bill_id": bill_id if settle == "potong_bon" else ""})
-    step["material_value_open"] = round(remaining_value - value, 2)
+    step["material_value_open"] = from_cents(sum(x["sen"] for x in sebelum.values()) - value_sen)
     loss.update({"status": "posted", "qty": round(qty, 2), "within_qty": round(within_qty, 2),
                  "over_qty": round(qty - within_qty, 2), "value": value, "expense_value": within_value,
                  "claim_value": claim_value, "consumed_roll_ids": moved.get("roll_ids", []),

@@ -27,7 +27,7 @@ from fastapi import HTTPException
 
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
-from core_utils import new_id, now_iso, parse_decimal, safe_doc, rupiah
+from core_utils import from_cents, new_id, now_iso, parse_decimal, safe_doc, rupiah
 from services import stock_bucket_service as sb
 from services import gl_service as gl
 from services import contract_service as cs
@@ -2533,7 +2533,8 @@ async def return_cancelled_material(mko_id: str, seq: int, *, reason: str, roll_
                                     partial: Optional[List[Dict[str, Any]]] = None,
                                     actor_name: str = "system") -> Dict[str, Any]:
     """P05 DEC-13 + L00 — retur bahan (seluruh atau sebagian roll) dari mitra untuk MKO batal.
-    Nilai WIP dibalik pro-rata qty yang benar-benar kembali; sisa tetap di mitra (WIP tetap)."""
+    Nilai WIP dibalik = nilai roll yang benar-benar kembali (tinjauan akhir G6 I-1; dulu pro-rata qty dari nilai bahan
+    saat dikirim); sisa tetap di mitra (WIP tetap)."""
     if len((reason or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="Alasan/keterangan retur wajib diisi (min. 5 karakter).")
     from services import atomic_claim as _claim
@@ -2560,12 +2561,13 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
     step = _find_step(order, seq)
     if step.get("status") != "issued" or not step.get("awaiting_return"):
         raise HTTPException(status_code=409, detail=f"Langkah {seq} tidak punya bahan yang menunggu retur.")
-    remaining_qty = await sb.subcon_qty_by_ref(step["issue_ref"])
     returns = step.get("material_returns") or []
-    remaining_value = round(float(step.get("material_value", 0) or 0)
-                            - sum(float(r.get("value") or 0) for r in returns)
-                            - sum(float(x.get("value") or 0) for x in step.get("material_losses") or []
-                                  if x.get("status") == "posted"), 2)
+    # Tinjauan akhir G6 I-1 — nilai bahan di mitra = nilai roll `subcon` langkah (buku pembantu WIP), dibaca SEBELUM roll
+    # dipindah. Dulu `material_value` (saat dikirim) − retur − susut: bahan yang sudah keluar lewat kiriman per kiriman
+    # (G6-B O9-4) ikut dibalik lagi (1-1300 lebih, WIP SPK negatif).
+    from services.makloon_loss_service import nilai_roll_di_mitra
+    from services.roll_service import roll_value_cents
+    sebelum = await nilai_roll_di_mitra(step["issue_ref"])
     # L04 — retur SEBAGIAN panjang satu roll: roll dipecah, anak kembali ke gudang, induk tetap di mitra.
     whole = list(roll_ids or [])
     all_ids = whole + [str(p.get("roll_id") or "") for p in partial or []]
@@ -2589,6 +2591,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
     if (roll_ids is not None or partial is not None) and not whole and not cut:
         raise HTTPException(status_code=400, detail="Pilih minimal satu roll yang kembali dari mitra.")
     moved = {"released": 0.0, "rolls": 0, "roll_ids": []}
+    value_sen = 0
     if whole or (roll_ids is None and partial is None):
         try:
             moved = await sb.move_rolls_by_ref(step["issue_ref"], "available", movement_type="subcon_return_cancel",
@@ -2596,6 +2599,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
                                                from_statuses=["subcon"])   # FIX-3b (MKO-03) — hanya yang masih di mitra
         except HTTPException:
             raise HTTPException(status_code=409, detail="Roll yang dipilih tidak (lagi) berada di mitra untuk langkah ini.")
+        value_sen += sum(sebelum[r]["sen"] for r in moved["roll_ids"] if r in sebelum)
     for c in cut:
         child = await sb.split_off_from_ref(step["issue_ref"], c["roll_id"], c["qty"], "available",
                                             movement_type="subcon_return_cancel")
@@ -2603,6 +2607,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
             moved.setdefault("failed", []).append(c["roll_id"])
             continue
         moved["released"] = round(float(moved["released"]) + c["qty"], 2)
+        value_sen += roll_value_cents(child)   # anak = potongan induk, biaya per satuan sama
         moved["roll_ids"] = [*moved["roll_ids"], child["id"]]
         moved["rolls"] = len(moved["roll_ids"])
         moved.setdefault("split", []).append({"parent_roll_id": c["roll_id"], "child_roll_id": child["id"],
@@ -2611,7 +2616,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
         raise HTTPException(status_code=409, detail="Roll yang dipilih sudah dicatat kembali sebelumnya.")
     left = await sb.subcon_qty_by_ref(step["issue_ref"])
     qty = float(moved.get("released") or 0)
-    value = remaining_value if left <= 1e-6 else round(remaining_value * qty / remaining_qty, 2) if remaining_qty else 0.0
+    value = from_cents(value_sen)
     part = "" if (not returns and left <= 1e-6) else hashlib.sha1(
         ",".join(sorted(moved["roll_ids"])).encode()).hexdigest()[:12]
     # PK-18 — jurnal pembalik diterbitkan sesudah retur tersimpan (`_post_step_gl`); `gl_part` = akhiran sumbernya.
@@ -2620,7 +2625,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
                     "split": moved.get("split") or [], "failed_partial_roll_ids": moved.get("failed") or [],
                     "ignored_roll_ids": sorted(set(whole) - set(moved["roll_ids"]))})
     step["material_returns"] = returns
-    step["material_value_open"] = round(remaining_value - value, 2)   # nilai bahan yang MASIH di mitra
+    step["material_value_open"] = from_cents(sum(x["sen"] for x in sebelum.values()) - value_sen)   # MASIH di mitra
     step["returned_qty"] = round(sum(float(r.get("qty") or 0) for r in returns), 2)
     step["gl_status"] = "pending"
     if left <= 1e-6:
