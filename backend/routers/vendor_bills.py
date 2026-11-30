@@ -884,18 +884,31 @@ async def _klaim_mutasi_bayar(request: Request, line_id: str, payload: VendorBil
     return op
 
 
+def dari_kontrabon(pay: Dict[str, Any]) -> bool:
+    """Entri pembayaran tagihan yang lahir dari pelunasan kontrabon (kas kontrabon atau potongan non-kasnya)."""
+    return bool(pay.get("contra_bon_id")) or str(pay.get("method") or "").startswith("kontrabon")
+
+
 @router.post("/vendor-bills/{bill_id}/payments/{payment_id}/void")
 async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: VendorBillDecision,
                                    request: Request) -> Dict[str, Any]:
     """P18 APAR-01 — batalkan SATU pembayaran bill (salah nominal/rekening): jurnal kas dibalik,
-    kas di-void, hutang kembali terbuka. Kas turunan bill tak bisa di-void dari layar kas (FN-07)."""
+    kas di-void, hutang kembali terbuka. Kas turunan bill tak bisa di-void dari layar kas (FN-07).
+
+    Perbaikan G4 (X-1) — pelunasan LEWAT KONTRABON (kas bersama semua tagihan kontrabon itu, termasuk potongan non-kas)
+    tidak dibatalkan per tagihan: dulu kas kontrabon utuh di-void sementara hanya tagihan ini yang terbuka lagi (buku
+    besar ≠ buku pembantu). → 409, tanpa tulisan; batalkan di tingkat kontrabon (`contra_bon_service.void_payment`)."""
     actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
     await _izin_jenis(actor, bill, "pay")   # G4-C (M25 a)
+    pay = next((p for p in bill.get("payments") or [] if p.get("id") == payment_id), None)
+    if pay and dari_kontrabon(pay):
+        nomor = pay.get("contra_bon_number") or pay.get("contra_bon_id") or "asalnya"
+        raise HTTPException(status_code=409, detail=(f"Pembayaran ini bagian dari kontrabon {nomor}; batalkan "
+                                                     "pembayaran kontrabon itu."))
     if len((payload.notes or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="Alasan pembatalan pembayaran wajib (min. 5 karakter).")
-    pay = next((p for p in bill.get("payments") or [] if p.get("id") == payment_id), None)
     if not pay or pay.get("voided"):
         raise HTTPException(status_code=409, detail="Pembayaran tidak ditemukan atau sudah dibatalkan.")
     if await db.payment_variance_decisions.count_documents({"bill_id": bill_id, "status": {"$ne": "reversed"}}) \

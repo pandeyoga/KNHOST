@@ -296,7 +296,8 @@ def recompute(cb: Dict[str, Any]) -> Dict[str, Any]:
     """Hitung ulang total & ringkasan match dari isi dokumen. PURE."""
     bills_total = _round(sum(_round(b.get("applied_amount")) for b in (cb.get("bills") or [])))
     ded_total = _round(sum(_round(d.get("amount")) for d in (cb.get("deductions") or [])))
-    paid_total = _round(sum(_round(p.get("amount")) for p in (cb.get("payments") or [])))
+    # Perbaikan G4 (X-1) — pembayaran yang dibatalkan di tingkat kontrabon (`void_payment`) tidak dihitung.
+    paid_total = _round(sum(_round(p.get("amount")) for p in (cb.get("payments") or []) if not p.get("voided")))
     net = _round(bills_total - ded_total)
     decided = {d.get("exception_key") for d in (cb.get("decisions") or []) if d.get("exception_key")}
     exceptions = [e for b in (cb.get("bills") or [])
@@ -1260,6 +1261,157 @@ async def pay_from_bank_line(cb_id: str, line_id: str, actor: Dict[str, Any],
     if res["bank_line_error"]:
         res["warning"] = " ".join(x for x in (res.get("warning") or "", res["bank_line_error"]) if x)
     return res
+
+
+def _status_bisa_dibayar(cb: Dict[str, Any]) -> str:
+    """Status kontrabon sebelum lunas untuk pembayaran lama tanpa `status_sebelum`: dijadwalkan bila ada jadwal bayar,
+    disetujui bila pernah disetujui, selain itu terverifikasi."""
+    if (cb.get("schedule") or {}).get("planned_payment_date"):
+        return "scheduled_payment"
+    return "approved" if cb.get("approved_at") or cb.get("approved_by") else "verified"
+
+
+async def _periksa_pembalik_kas(txn: Dict[str, Any], entity_id: str, tgl: str) -> None:
+    """PERIKSA tanpa tulisan: periode tanggal pembalik + baris pembalik jurnal kas (Dr↔Cr) lolos `preflight_entry`."""
+    from services import gl_service as gl
+    try:
+        await gl.preflight_posting(entity_id, tgl or now_iso())
+        je = await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": txn["id"],
+                                                "status": {"$ne": "void"}}, {"_id": 0, "lines": 1})
+        if je:
+            await gl.preflight_entry(lines=[{"account_code": ln.get("account_code"),
+                                             "debit": float(ln.get("credit") or 0),
+                                             "credit": float(ln.get("debit") or 0)} for ln in je.get("lines") or []],
+                                     entity_id=entity_id, date=tgl or now_iso(), source_type="cash_transaction_void")
+    except gl.ClosedPeriodError as exc:
+        raise ContraBonConflict(f"{exc} Tidak ada yang dibatalkan.") from exc
+    except ValueError as exc:
+        raise ContraBonConflict(f"Jurnal pembalik kas {txn.get('number') or ''} belum bisa diterbitkan: {exc}. Tidak "
+                                "ada yang dibatalkan.") from exc
+
+
+async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
+                       entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Perbaikan tinjauan akhir G4 (X-1) — batalkan SATU pembayaran kontrabon di tingkat KONTRABON.
+
+    Kas pembayaran kontrabon dipakai bersama semua tagihannya, jadi pembatalannya membuka kembali SEMUA tagihan yang
+    dilunasi kas itu (buku besar = buku pembantu); batal per tagihan ditolak di `routers/vendor_bills`.
+
+    PERIKSA tanpa tulisan: izin bayar per jenis (kontrabon Hutang Biaya → `expense_bill.pay`, sama dengan `pay`);
+    alasan ≥ 5 huruf; pembayaran ada & belum batal; niat bayarnya selesai; kas ada dan belum dicocokkan dengan mutasi
+    bank; periode & baris jurnal pembalik pada tanggal pembalik (`posting_registry.tanggal_pembalik`: kas bertanggal maju
+    dibalik pada tanggalnya). KLAIM saga kontrabon berprasyarat pembayaran belum batal (pintu bayar memakai kunci yang
+    sama). EFEK: pembalik kas lewat pintu tahan-gagal `post_durable(raise_on_fail)` — gagal → kunci dilepas, 409, tidak
+    ada yang berubah — lalu kas `void`; pelunasan KAS tiap tagihan dari kas itu dibatalkan (`amount_paid` turun,
+    tagihan kembali `posted`); kontrabon: pembayaran ditandai batal, `settled_amount` faktur turun, total dihitung
+    ulang, status kembali ke status sebelum lunas, kunci dilepas. Potongan non-kas yang sudah diterapkan tetap (jurnal
+    potongannya tetap); pembayaran berikutnya melunasi sisa kas.
+
+    Kas yang SUDAH void (data yang terkena cacat lama X-1: kas kontrabon di-void dari satu tagihan) tidak dibalik lagi;
+    tagihan lain & kontrabon dirapikan ke keadaan yang sama (buku pembantu kembali = buku besar)."""
+    from fastapi import HTTPException
+    from core_utils import rupiah, timeline_entry
+    from services import atomic_claim as _saga
+    from services import gl_service as gl
+    from services.posting_registry import tanggal_pembalik
+    from services.vendor_bill_service import sync_po_billing
+    cb = await _get(cb_id, entity_ids)
+    if _ledger(cb) == "biaya":
+        from dependencies import has_permission
+        if not await has_permission(actor, "expense_bill", "pay"):
+            raise HTTPException(status_code=403, detail=("Anda belum punya akses untuk membatalkan pembayaran tagihan "
+                                                         "biaya. Minta Admin menambahkan akses 'Pemasok Non-produk & "
+                                                         "Tagihan Biaya'."))
+    alasan = str(payload.get("note") or "").strip()
+    if len(alasan) < 5:
+        raise ContraBonError("Alasan pembatalan pembayaran wajib diisi (min. 5 karakter).")
+    pay = next((p for p in cb.get("payments") or [] if p.get("id") == payment_id), None)
+    if not pay or pay.get("voided"):
+        raise ContraBonConflict("Pembayaran tidak ditemukan atau sudah dibatalkan.")
+    if pay.get("payment_intent_id"):
+        niat = await db.ap_payment_intents.find_one({"id": pay["payment_intent_id"]}, {"_id": 0, "status": 1}) or {}
+        if niat and niat.get("status") != "done":
+            raise ContraBonConflict("Pembayaran ini masih diproses. Lanjutkan sampai selesai, lalu batalkan.")
+    txn = await db.cash_transactions.find_one({"id": pay.get("cash_txn_id") or "__none__"}, {"_id": 0})
+    if not txn:
+        raise ContraBonConflict("Kas pembayaran ini tidak ditemukan, jadi pembayarannya tidak bisa dibatalkan di sini.")
+    if float(txn.get("reconciled_amount") or 0) > 0:
+        raise ContraBonConflict("Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
+    tgl = tanggal_pembalik(txn.get("txn_date"))
+    kas_void = txn.get("status") == "void"
+    if not kas_void:
+        await _periksa_pembalik_kas(txn, cb.get("entity_id") or "", tgl)
+    name = actor.get("name", "")
+    klaim = await _saga.claim(COLL, cb_id, "contra_bon_payment_void", actor=name,
+                              precondition={"payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}})
+    token = klaim[_saga.LOCK]["token"]
+    rev: Dict[str, Any] = {}
+    if not kas_void:
+        try:
+            from services import cash_ledger
+            await cash_ledger.ensure_posted(txn["id"])
+            res = await gl.post_durable(
+                "cash_transactions", txn["id"],
+                lambda: gl.post_cash_void(txn["id"], label=txn.get("number", ""), created_by=name, date=tgl),
+                source_type="cash_transaction_void", source_id=txn["id"], field="void_gl_status", raise_on_fail=True)
+            rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else {})
+        except Exception as exc:  # noqa: BLE001 — `void_gl_status=failed` tercatat; kunci dilepas, batal bisa diulang
+            await _saga.release(COLL, cb_id, token)
+            raise ContraBonConflict(f"Jurnal pembalik kas {txn.get('number') or ''} gagal diterbitkan: "
+                                    f"{str(exc)[:200]}. Tidak ada yang dibatalkan; perbaiki penyebabnya lalu ulangi."
+                                    ) from exc
+        await db.cash_transactions.update_one({"id": txn["id"]}, {"$set": {
+            "status": "void", "updated_at": now_iso(), "void_journal_entry_id": rev.get("id", ""),
+            "void_reason": alasan, "voided_by": name, "voided_at": now_iso()}})
+    # Pelunasan KAS tiap tagihan dari kas ini (entri potongan non-kas tidak tersentuh).
+    nomor = cb.get("number") or ""
+    po_ids = set()
+    for ref in cb.get("bills") or []:
+        bill = await db.vendor_bills.find_one({"id": ref.get("bill_id")}, {"_id": 0}) or {}
+        for p in bill.get("payments") or []:
+            if p.get("voided") or p.get("cash_txn_id") != txn["id"]:
+                continue
+            amt = _round(p.get("amount"))
+            await db.vendor_bills.update_one(
+                {"id": bill["id"], "payments": {"$elemMatch": {"id": p["id"], "voided": {"$ne": True}}}},
+                {"$set": {"payments.$.voided": True, "payments.$.voided_at": now_iso(), "payments.$.voided_by": name,
+                          "payments.$.void_reason": alasan, "status": "posted", "updated_at": now_iso()},
+                 "$inc": {"amount_paid": -amt},
+                 "$push": {"timeline": timeline_entry("payment_voided", "Pembayaran kontrabon dibatalkan", name,
+                                                      f"{rupiah(amt)} · {nomor} · {alasan}")}})
+        if bill.get("po_id"):
+            po_ids.add(bill["po_id"])
+    # Dokumen kontrabon (bersyarat kunci milik pembatalan ini).
+    cur = await db[COLL].find_one({"id": cb_id}, {"_id": 0}) or cb
+    per_bill: Dict[str, float] = {}
+    for a in pay.get("allocations") or []:
+        per_bill[a["bill_id"]] = _round(per_bill.get(a["bill_id"], 0) + _round(a.get("amount")))
+    for b in cur.get("bills") or []:
+        if b.get("bill_id") in per_bill:
+            b["settled_amount"] = _round(max(_round(b.get("settled_amount")) - per_bill[b["bill_id"]], 0.0))
+    for p in cur.get("payments") or []:
+        if p.get("id") == payment_id:
+            p.update({"voided": True, "voided_at": now_iso(), "voided_by": name, "void_reason": alasan,
+                      "void_journal_entry_id": rev.get("id", "")})
+    recompute(cur)
+    buka = cur.get("status") == "paid" and cur["totals"]["outstanding"] > EPS
+    if buka:
+        cur["status"] = pay.get("status_sebelum") or _status_bisa_dibayar(cur)
+    cur.setdefault("timeline", []).append(_tl("pembayaran_dibatalkan", "Pembayaran dibatalkan", name,
+                                              f"{rupiah(pay.get('amount'))} · kas {txn.get('number') or ''} · {alasan}"))
+    fields = {k: cur[k] for k in ("bills", "payments", "totals", "status", "timeline")}
+    fields["updated_at"] = now_iso()
+    hasil = await db[COLL].update_one({"id": cb_id, f"{_saga.LOCK}.token": token},
+                                      {"$set": fields, "$unset": {_saga.LOCK: "", **({"paid_at": ""} if buka else {})},
+                                       "$inc": {"version": 1}})
+    if hasil.matched_count == 0:
+        raise ContraBonConflict("Kunci kontrabon ini dilepas di tengah pembatalan. Muat ulang lalu ulangi.")
+    if pay.get("payment_intent_id"):
+        await db.ap_payment_intents.update_one({"id": pay["payment_intent_id"]}, {"$set": {
+            "voided_at": now_iso(), "voided_by": name, "void_reason": alasan, "updated_at": now_iso()}})
+    for pid in po_ids:
+        await sync_po_billing(pid)
+    return await decorate(await _get(cb_id))
 
 
 # ═════════════════════════════════════════════════════════════════════════════

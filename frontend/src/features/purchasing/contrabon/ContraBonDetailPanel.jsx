@@ -32,6 +32,7 @@ import PaymentScheduleModal from "./PaymentScheduleModal";
 import ReasonNoteModal from "./ReasonNoteModal";
 import { STATUS_CLASS, fmtDate, nextStep, pendingExceptions, slaText } from "./contraBonApi";
 import { can } from "../../../config/roles";
+import { askReason } from "../../../services/confirmService";
 import { useCanDecideMap } from "../../../hooks/useCanDecide";   // KP-T4
 
 const EDITABLE = ["draft", "submitted", "disputed"];
@@ -52,10 +53,13 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
   // PK-12 — aksi alur (ajukan/verifikasi/setujui) & hapus potongan: satu niat per aksi = satu Idempotency-Key.
   const runIntents = { submit: useIntentKey("cbsub"), verify: useIntentKey("cbver"), approve: useIntentKey("cbapv") };
   const dedDelIntent = useIntentKey("cbdeddel");
+  const voidPayIntent = useIntentKey("cbpayvoid");   // perbaikan G4 (X-1) — batal satu pembayaran kontrabon
   // Sisir lanjutan gerbang peran (2026-10-21): tiap langkah = izin endpointnya (ajukan/jadwal/sengketa/batal/potongan = contra_bon.update,
   // verifikasi = .verify, setujui = .approve, bayar = .pay).
   const canWrite = can(currentUser?.permissions, "contra_bon", "update");
   const canPayCb = can(currentUser?.permissions, "contra_bon", "pay");
+  // Perbaikan G4 (X-1) — batal bayar = izin bayar (kontrabon Hutang Biaya + `expense_bill.pay`, sama dengan server).
+  const canVoidPay = canPayCb && (cb.ap_ledger !== "biaya" || can(currentUser?.permissions, "expense_bill", "pay"));
   const STEP_PERM = { submit: "update", verify: "verify", approve: "approve", schedule: "update", pay: "pay" };
   const canEdit = canWrite && EDITABLE.includes(cb.status);
   const step = nextStep(cb);
@@ -98,6 +102,29 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         (k) => moneyDelete(`${API}/contra-bons/${cb.id}/deductions/${dedId}`, k));
       onChanged(r.data);
       onNotify?.("Potongan dihapus — nilai bersih kontrabon dihitung ulang.");
+    } catch (e) {
+      setErr(apiErrorText(e));
+      onError?.(e);
+    } finally { setBusy(""); }
+  }
+
+  /** Perbaikan G4 (X-1) — batalkan satu pembayaran: kas dibalik dan SEMUA faktur yang dilunasinya terbuka lagi. */
+  async function voidPayment(p) {
+    const reason = await askReason({
+      title: `Batalkan pembayaran ${formatCurrency(p.amount)}?`,
+      message: `Kas ${p.cash_txn_number || ""} dianulir dan jurnalnya dibalik; semua faktur yang dilunasinya `
+        + `(${(p.allocations || []).map((a) => a.bill_number).join(", ") || "kontrabon ini"}) kembali terbuka.`,
+      reasonLabel: "Alasan pembatalan (min. 5 karakter)", reasonRequired: true, reasonMinLength: 5,
+      confirmLabel: "Batalkan pembayaran", danger: true, testId: "cb-payment-void-confirm",
+    });
+    if (!reason) return;
+    setBusy(`void-${p.id}`); setErr("");
+    try {
+      const body = { note: reason };
+      const r = await voidPayIntent.send({ id: cb.id, bayar: p.id, aksi: "void", ...body },
+        (k) => moneyPost(`${API}/contra-bons/${cb.id}/payments/${p.id}/void`, body, k));
+      onChanged(r.data);
+      onNotify?.(`Pembayaran ${formatCurrency(p.amount)} dibatalkan — faktur kontrabon ${cb.number} terbuka lagi.`);
     } catch (e) {
       setErr(apiErrorText(e));
       onError?.(e);
@@ -233,7 +260,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
 
         <DecisionsSection cb={cb} />
 
-        <PaymentsSection cb={cb} />
+        <PaymentsSection cb={cb} canVoid={canVoidPay} onVoid={voidPayment} busy={busy} />
 
         <ReceiptSection receipt={receipt} loading={loadingReceipt} />
 
