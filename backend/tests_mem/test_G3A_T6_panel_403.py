@@ -65,7 +65,9 @@ def test_peta_endpoint_izin_tidak_basi():
 
 
 async def test_alasan_dan_takaran_selisih_untuk_pencatat_kwitansi(klien, sesi, akun, peran_tanpa_acuan):
-    rid = await peran_tanpa_acuan({"ar_receipt": ["create", "view"]}, label="G3A Pencatat Kwitansi")
+    # tinjauan G3 (putaran terakhir): `ar_receipt.create` berprasyarat lihat harga jual (M39/M36 d)
+    rid = await peran_tanpa_acuan({"ar_receipt": ["create", "view"], "nominal": ["harga_jual"]},
+                                  label="G3A Pencatat Kwitansi")
     h = await sesi(await akun(rid))
     r = await klien.get("/api/payment-variances/meta", headers=h)
     assert r.status_code == 200, r.text

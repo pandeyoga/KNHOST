@@ -257,7 +257,9 @@ async def test_PMT4_U6_setoran_melebihi_titipan_ditolak(klien, db, siap, akun, s
 
 
 async def test_PMT4_U7_penerima_tidak_boleh_pemegang(klien, db, siap, akun, sesi, peran_tanpa_acuan):
-    rid = await peran_tanpa_acuan({"ar_receipt": ["create"], "cash_holding": ["create", "approve"]})
+    # tinjauan G3 (putaran terakhir): `ar_receipt.create` berprasyarat lihat harga jual (M39/M36 d)
+    rid = await peran_tanpa_acuan({"ar_receipt": ["create"], "cash_holding": ["create", "approve"],
+                                   "nominal": ["harga_jual"]})
     u = await akun(rid, entitas=(KANDA,))
     h = await sesi(u, entitas=KANDA)
     so = await _tagihan(db, siap)

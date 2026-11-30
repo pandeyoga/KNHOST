@@ -80,23 +80,15 @@ def kunci_uang(key: str, kunci: frozenset, pola: bool) -> bool:
     return bool(pola and _UANG.search(key) and not _BUKAN.search(key))
 
 
-def _hitung_total(o: Dict[str, Any]) -> bool:
-    """Putaran susulan 2 — `total` bilangan bulat yang bersaudara `items`/`done`/`skipped` = hitungan, bukan uang."""
-    t = o.get("total")
-    return isinstance(t, int) and not isinstance(t, bool) and any(
-        (isinstance(o.get(s), list) if s == "items" else s in o) for s in reg.HITUNG_TOTAL_SAUDARA)
-
-
 def _walk(o: Any, aturan: Dict[str, Any], uang: bool) -> Any:
     kunci, pola, teks = aturan.get("kunci") or frozenset(), bool(aturan.get("pola")), bool(aturan.get("teks"))
     kecuali, bebas = aturan.get("kecuali") or frozenset(), aturan.get("baris_bebas_kind") or frozenset()
     if isinstance(o, dict):
         if bebas and o.get("kind") in bebas:
             return o
-        hitung = _hitung_total(o)
         out = {}
         for k, v in o.items():
-            if not isinstance(k, str) or k in kecuali or (hitung and k == "total"):
+            if not isinstance(k, str) or k in kecuali:
                 out[k] = v
                 continue
             eks = k in kunci
@@ -127,8 +119,9 @@ _AMPLOP = frozenset({"total", "page", "page_size", "pages", "has_more", "total_p
 
 
 def _akar_amplop(k: str, v: Any, aturan: Dict[str, Any]) -> Any:
-    """Putaran susulan 2 — kunci akar amplop berhalaman selain jumlah/halaman: objek/daftar dijalani; SKALAR angka
-    disamarkan GAGAL-TERTUTUP (kecuali namanya bukan-uang: jumlah, status, hari, …), teks "Rp …" disamarkan."""
+    """Putaran susulan 2 — kunci akar amplop berhalaman selain `_AMPLOP` (total/page/page_size/has_more/pages):
+    objek/daftar dijalani; SKALAR angka disamarkan GAGAL-TERTUTUP kecuali namanya cocok `POLA_BUKAN_UANG` (count, qty,
+    status, `_days`, rank, `_id`, …); teks "Rp …" disamarkan."""
     if k in _AMPLOP or k in (aturan.get("kecuali") or ()):
         return v
     if isinstance(v, (dict, list)):
@@ -450,8 +443,36 @@ def _samarkan_papan(body: Any, hidden: FrozenSet[str], hit: set, key: str = "") 
 _ATURAN_DAFTAR = {"kunci": reg.KUNCI_PENJUALAN, "pola": True, "teks": True}
 
 
-def samarkan_jalur(body: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
-    """Satu pintu untuk middleware: antrean meja, daftar Pusat Dokumen per jenis cetak, atau jenis data biasa."""
+_HITUNGAN = [(re.compile(rx), kunci) for rx, kunci in reg.HITUNGAN_JALUR]
+
+
+def _pulihkan_hitungan(asli: Any, out: Any, path: str) -> Any:
+    """Putaran terakhir — HITUNGAN terdaftar per jalur (`nominal_registry.HITUNGAN_JALUR`) dipulihkan dari respons asli
+    bila bilangan bulat (bukan heuristik saudara)."""
+    if not path or not isinstance(asli, dict) or not isinstance(out, dict):
+        return out
+    for rx, kunci in _HITUNGAN:
+        if not rx.search(path):
+            continue
+        for jalur in kunci:
+            a, o = asli, out
+            bagian = jalur.split(".")
+            for p in bagian[:-1]:
+                a = a.get(p) if isinstance(a, dict) else None
+                o = o.get(p) if isinstance(o, dict) else None
+            v = a.get(bagian[-1]) if isinstance(a, dict) else None
+            if isinstance(o, dict) and isinstance(v, int) and not isinstance(v, bool):
+                o[bagian[-1]] = v
+    return out
+
+
+def samarkan_jalur(body: Any, jenis: str, hidden: FrozenSet[str], path: str = "") -> Any:
+    """Satu pintu untuk middleware: antrean meja, daftar Pusat Dokumen per jenis cetak, atau jenis data biasa.
+    `path` = jalur API (hitungan terdaftar per jalur dipulihkan, `_pulihkan_hitungan`)."""
+    return _pulihkan_hitungan(body, _samarkan_jalur(body, jenis, hidden), path)
+
+
+def _samarkan_jalur(body: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
     if jenis.startswith("meja:"):
         return samarkan_antrean(body, jenis.split(":", 1)[1], hidden)
     if jenis.startswith("cetak_daftar:"):

@@ -206,6 +206,9 @@ PRASYARAT: Dict[Pasangan, str] = {
     ("costing", "view"): "harga_pokok", ("od_pricing", "view_cost"): "harga_pokok",
     ("ai", "view_margin"): "harga_pokok", ("ai", "view_stock_value"): "harga_pokok",
     ("incentive", "view_margin"): "harga_pokok",
+    # Putaran terakhir (pola M39) — mencatat kwitansi beralokasi butuh melihat sisa tagihan per pesanan (M36 d): kwitansi
+    # langsung & pengesahan lapor bayar (yang membuat kwitansi). Pemegang bawaan semuanya memegang harga jual.
+    ("ar_receipt", "create"): "harga_jual", ("payment_report", "decide"): "harga_jual",
     # M39 (a) pengguna tersamar tidak mengajukan harga khusus / mengubah harga baris; (b) tidak menyetujui dokumen
     # bernilai — izin tulis/setujui harga jual berlaku bersama izin lihat harga jual.
     # Tinjauan akhir G3 (I-4): `order.override` BUKAN prasyarat — override juga mengubah alamat, tanggal, termin, catatan,
@@ -293,10 +296,23 @@ KUNCI_PENJUALAN = frozenset({
 KUNCI_PIUTANG_PESANAN = frozenset({"debit", "credit", "balance", "opening_balance", "closing_balance", "outstanding",
                                    "total_outstanding", "amount", "paid_amount", "exposure", "promise_amount",
                                    "gross_amount", "net_amount", "dpp_amount", "ppn_amount", "sisa", "tagihan",
-                                   "base_amount", "sum"})
-#: Putaran susulan 2 — `total` BILANGAN BULAT bersaudara salah satu kunci ini = HITUNGAN, bukan uang (`/credit-notes`
-#: `total = len(docs)`, `GET /sales-returns` tanpa halaman, alur pesanan `progress.total`): tidak disamarkan.
-HITUNG_TOTAL_SAUDARA = frozenset({"items", "done", "skipped"})
+                                   "base_amount", "sum",
+                                   # putaran terakhir — blok `variance` kwitansi & takaran selisih (`payment_variance_
+                                   # service`): dana, yang diharapkan, kapasitas, batas, selisih; `due_now` tagih sekarang
+                                   "funds", "expected", "capacity", "boundary", "delta", "open_capacity", "due_now"})
+#: Putaran terakhir — HITUNGAN bukan uang yang namanya cocok pola uang (`total`, `paid`), didaftarkan PER JALUR (bukan
+#: heuristik saudara: `total` bulat bersaudara `items` dulu membuka `pricing.total` UANG bilangan bulat). Jalur (regex
+#: atas path) → jalur isian bertitik di respons; nilainya dipulihkan dari respons asli bila bilangan bulat.
+HITUNGAN_JALUR: List[Tuple[str, Tuple[str, ...]]] = [
+    (r"^/api/price-approvals/stats/summary$", ("total", "pending")),
+    (r"^/api/sample-orders/stats/summary$", ("total", "paid", "free")),          # `paid_value` = uang
+    (r"^/api/sales/my-rank$", ("total", "rank")),                                # "#n dari {total}"; `total_sales` = uang
+    (r"^/api/credit-notes$", ("total",)),                                        # `total = len(docs)`
+    (r"^/api/sales-returns$", ("total",)),                                       # daftar tanpa halaman
+    (r"^/api/sales-orders/[^/]+/journey$", ("progress.total", "progress.done", "progress.skipped")),
+    (r"^/api/sales-orders/[^/]+/pod-progress$", ("total",)),                     # "POD n dari {total} Surat Jalan"
+    (r"^/api/home/(admin|manager)$", ("approvals.total",)),                      # jumlah persetujuan menunggu
+]
 #: Kelompok rantai pesanan × piutang (sama dengan `CETAK["credit_note"]`, `CETAK["payment_plan"]`).
 PIUTANG_PESANAN = ("harga_jual", "piutang")
 #: Meja Kredit (`/credit-desk`) GAGAL-TERTUTUP (putaran susulan 2): SEMUA baris antrean disamarkan (nilai pesanan
@@ -381,9 +397,9 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "aset_tetap": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_ASET_TETAP, "pola": True, "teks": True},
     # G4-A (Kartu Bagian 1; 12-NM-07) — daftar kartu pihak. Kolom tidak pernah hilang: angka → "••••" per kelompok.
     # Pesanan, Surat Jalan, jadwal tagihan = rantai pesanan (harga, total, bayar, sisa, nilai tagihan SJ; M36 d).
-    # `amplop_ikut` = kunci akar amplop berhalaman yang ikut disamarkan (jadwal tagihan: `totals`).
+    # Kunci akar amplop berhalaman (mis. `totals` jadwal tagihan) ikut disamarkan oleh `nominal._akar_amplop`.
     "kartu_pesanan": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN | KUNCI_KARTU_SJ, "pola": True,
-                      "teks": True, "amplop_ikut": ("totals",)},
+                      "teks": True},
     # Denda, kasus, rekening koran pelanggan — kelompok `piutang` (rencana; izin lahir G9-A).
     "kartu_piutang": {"kelompok": ("piutang",), "kunci": KUNCI_KARTU_PIUTANG, "pola": True, "teks": True},
     # Kartu pemasok: kepala `/360`, tagihan, kontrabon, pembayaran — `hutang` (+ `harga_beli` untuk PO di `/360`).
@@ -421,6 +437,7 @@ JALUR: List[Tuple[str, str]] = [
     # susulan 2 — kwitansi (daftar, rincian, pesanan terbuka untuk alokasi = sisa per pesanan); saldo titipan per
     # PELANGGAN (`/deposit`) tidak (pertanyaan pemilik)
     (r"^/api/ar-receipts(?!/deposit$)(/|$)", "piutang_pesanan"),
+    (r"^/api/payment-variances/assess$", "piutang_pesanan"),                     # putaran terakhir — takaran selisih
     # Tinjauan akhir G3 (I-2) — layar harga jual yang dulu terlewat. Retur jual: daftar, rincian, dan panel uangnya
     # (nota kredit, kompensasi, rugi turun grade, penyelesaian per roll); jalur pembuatan retur (qty terkirim
     # `remaining`, pemilih SO, hitungan status, kamus) sengaja TIDAK terdaftar supaya pekerjaan non-harga tetap jalan.

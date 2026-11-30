@@ -394,7 +394,8 @@ async def test_PMT3_U13_periode_tertutup_lalu_jurnal_gagal_diulang(klien, db, si
 async def test_PMT3_U14_izin_kwitansi(klien, db, siap, akun, sesi, peran_tanpa_acuan, peran_manajer_kosong,
                                       peran_sopir):
     so = await _pesanan(db, siap, sisa=1_414_000, rek=siap["A"])
-    rid = await peran_tanpa_acuan({"ar_receipt": ["create", "view"]})
+    # tinjauan G3 (putaran terakhir): `ar_receipt.create` berprasyarat lihat harga jual (M39/M36 d)
+    rid = await peran_tanpa_acuan({"ar_receipt": ["create", "view"], "nominal": ["harga_jual"]})
     h = await sesi(await akun(rid))
     r = await _kwitansi(klien, h, so, 1_414_000)
     assert r.status_code == 200, r.text
