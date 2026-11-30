@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from db import db
-from dependencies import require_permission, current_user, audit
+from dependencies import require_permission, require_any_permission, current_user, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, next_doc_number, rupiah, \
     to_cents, from_cents
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc
@@ -48,6 +48,23 @@ def _lebih_tagih_msg(match: Dict[str, Any], draft: bool = False) -> str:
 def _hydrate(bill: Dict[str, Any]) -> Dict[str, Any]:
     bill["financials"] = bill_financials(bill)
     return bill
+
+
+_MODUL_IZIN = {"vendor_bill": "Hutang Supplier & Kontrabon", "expense_bill": "Pemasok Non-produk & Tagihan Biaya"}
+_KATA_AKSI = {"update": "mengubah atau mengajukan", "pay": "membayar", "view": "melihat"}
+
+
+async def _izin_jenis(actor: Dict[str, Any], bill: Optional[Dict[str, Any]], aksi: str) -> bool:
+    """G4-C (VB-2, M25) — izin per JENIS tagihan: tagihan biaya (`bill_type="expense"`) atau berpotret Hutang Biaya
+    (`ap_ledger="biaya"`) → `expense_bill.<aksi>`; tagihan lain → `vendor_bill.<aksi>`. Tidak dipegang → 403 (Z6)."""
+    from dependencies import has_permission
+    biaya = (bill or {}).get("bill_type") == "expense" or (bill or {}).get("ap_ledger") == gl_service.LEDGER_BIAYA
+    res = "expense_bill" if biaya else "vendor_bill"
+    if not await has_permission(actor, res, aksi):
+        jenis = "tagihan biaya" if biaya else "tagihan pemasok"
+        raise HTTPException(status_code=403, detail=(f"Anda belum punya akses untuk {_KATA_AKSI.get(aksi, aksi)} "
+                                                     f"{jenis}. Minta Admin menambahkan akses '{_MODUL_IZIN[res]}'."))
+    return True
 
 
 # ── Billing context (pre-fill form) — STATIC sebelum route /{id} ──────────────
@@ -552,7 +569,10 @@ async def _post_bill(bill_id: str, actor: Dict[str, Any], note: str = "") -> Dic
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum tagihan berubah status (jalur ajukan → langsung posting).
     from services.book_date import periksa_periode_dokumen_409
     _b = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}) or {}
-    await periksa_periode_dokumen_409(_b.get("entity_id") or DEFAULT_ENTITY_ID, None, jenis="tagihan pemasok")
+    # G4-C (VB-2) — tagihan biaya dibukukan pada TANGGAL TAGIHANNYA (bukan hari ini): periodenya yang diperiksa.
+    _tgl = _b.get("bill_date") if _b.get("bill_type") == "expense" else None
+    await periksa_periode_dokumen_409(_b.get("entity_id") or DEFAULT_ENTITY_ID, _tgl,
+                                      jenis="tagihan biaya" if _tgl else "tagihan pemasok")
     # PK-28 (IV-03) — nilai GR/IR yang dihapus faktur + selisih harga terhadap PO, dihitung SEBELUM status berubah dan
     # ditulis sekali pada tulisan `posted` (jurnal & ulang posting membaca angka tersimpan ini).
     _grir = await grir_fields(_b)
@@ -602,10 +622,15 @@ async def _post_bill(bill_id: str, actor: Dict[str, Any], note: str = "") -> Dic
 
 @router.post("/vendor-bills/{bill_id}/submit")
 async def submit_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
-    """Submit bill: posted (match bersih) atau pending_approval (ada variance)."""
-    actor = await require_permission(request, "vendor_bill", "update")
-    await guard_doc(request, "vendor_bills", await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}),
-                    not_found="Vendor Bill tidak ditemukan")  # KN-A04
+    """Submit bill: posted (match bersih) atau pending_approval (ada variance).
+    G4-C (VB-2) — tagihan biaya (`bill_type="expense"`) dicabangkan ke `expense_bill_service.ajukan` (izin
+    `expense_bill.update`); tagihan lain tetap `vendor_bill.update`."""
+    actor = await require_any_permission(request, [("vendor_bill", "update"), ("expense_bill", "update")])
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
+    await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")  # KN-A04
+    if await _izin_jenis(actor, bill, "update") and bill.get("bill_type") == "expense":
+        from services import expense_bill_service as _ebs
+        return _hydrate(safe_doc(await _ebs.ajukan(bill, actor)))
     return await _do_submit(bill_id, actor)
 
 
@@ -616,6 +641,9 @@ async def approve_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     # KN-A04 — aksi tulis dijaga entitas (dulu hanya pangkat peran).
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    if bill.get("bill_type") == "expense":   # G4-C (VB-2) — izin expense_bill.approve + Aturan `vendor_bill.biaya`
+        from services import expense_bill_service as _ebs
+        return _hydrate(safe_doc(await _ebs.setujui(bill, actor)))
     if bill.get("bill_type") == "campaign_expense":   # COMM-04 — aturan tagihan kampanye satu sumber
         from services import marketing_cost_service as _mcost
         return _hydrate(safe_doc(await _mcost.approve_campaign_bill(bill, actor)))
@@ -657,6 +685,9 @@ async def reject_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     # KN-A04 — aksi tulis dijaga entitas (dulu hanya pangkat peran).
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    if bill.get("bill_type") == "expense":   # G4-C (VB-2) — kembali ke draf beralasan (izin expense_bill.reject)
+        from services import expense_bill_service as _ebs
+        return _hydrate(safe_doc(await _ebs.tolak(bill, payload.notes or "", actor)))
     if bill.get("bill_type") == "campaign_expense":
         from services import marketing_cost_service as _mcost
         out = await _mcost.reject_campaign_bill(bill, payload.notes or "", actor)
@@ -798,11 +829,14 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
 
 @router.post("/vendor-bills/{bill_id}/cancel")
 async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request: Request) -> Dict[str, Any]:
-    """Batalkan bill (draft/pending_approval/posted yang belum dibayar)."""
-    actor = await require_permission(request, "vendor_bill", "update")
+    """Batalkan bill (draft/pending_approval/posted yang belum dibayar). G4-C — tagihan biaya → `batalkan` layanannya."""
+    actor = await require_any_permission(request, [("vendor_bill", "update"), ("expense_bill", "update")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     # KN-A04 — aksi tulis dijaga entitas (dulu hanya pangkat peran).
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    if await _izin_jenis(actor, bill, "update") and bill.get("bill_type") == "expense":
+        from services import expense_bill_service as _ebs
+        return _hydrate(safe_doc(await _ebs.batalkan(bill, payload.notes or "", actor)))
     if float(bill.get("amount_paid", 0) or 0) > 0.01:
         raise HTTPException(status_code=400, detail="Bill yang sudah ada pembayaran tidak bisa dibatalkan.")
     if bill.get("status") in ("cancelled", "paid"):

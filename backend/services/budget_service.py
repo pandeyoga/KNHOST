@@ -66,7 +66,8 @@ VALID_UNBUDGETED = ("allow", "warn", "block")
 MODE_FROM_SETTING = {"mati": "off", "peringatan": "warn", "blokir": "block"}
 SETTING_FROM_MODE = {v: k for k, v in MODE_FROM_SETTING.items()}
 PO_POINTS = {"po_create": "enforce_po_create", "po_approve": "enforce_po_approve"}
-SOFT_POINTS = ("lpj_submit",)   # mode tolak = peringatan (pengaju tidak dihalangi; yang ditahan persetujuannya)
+#: mode tolak = peringatan (pengaju tidak dihalangi; yang ditahan persetujuannya). G4-C — + ajukan tagihan biaya.
+SOFT_POINTS = ("lpj_submit", "bill_submit")
 COMBINED_NOTE = "Penjumlahan pagu dan realisasi tiap PT; transaksi antar-PT belum dieliminasi."
 DUPLICATE_MSG = "Pagu untuk PT, tahun, bulan, dan akun/kategori ini sudah ada. Ubah pagu yang ada."
 HISTORY_FIELDS = ("amount", "year", "month", "note")
@@ -841,6 +842,15 @@ async def bill_budget_targets(bill: Dict[str, Any]) -> List[Dict[str, Any]]:
     (dicakup komitmen PO) dan tagihan jasa makloon (lawan akunnya persediaan dalam proses) tidak diperiksa."""
     if bill.get("po_id"):
         return []
+    if bill.get("bill_type") == "expense":
+        # G4-C (VB-2) — tagihan biaya multi-baris: SATU sasaran per akun beban baris (Σ nilai baris akun itu = DPP-nya).
+        per_akun: Dict[str, float] = {}
+        for it in bill.get("items") or []:
+            c = str(it.get("expense_account_code") or "").strip()
+            if c:
+                per_akun[c] = _r(per_akun.get(c, 0) + float(it.get("line_total", it.get("subtotal", 0)) or 0))
+        return [{"dimension": DIM_ACCOUNT, "key": c, "amount": v} for c, v in per_akun.items()
+                if v > 0 and await _is_expense(c, bill.get("entity_id") or "")]
     code = (bill.get("expense_account_code") or "").strip()
     if not code or not await _is_expense(code, bill.get("entity_id") or ""):
         return []

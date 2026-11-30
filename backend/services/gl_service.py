@@ -2783,6 +2783,21 @@ def _baris_beban_tagihan(bill: Dict[str, Any], num: str) -> List[Dict[str, Any]]
     return out
 
 
+async def preflight_tagihan_biaya(bill: Dict[str, Any]) -> None:
+    """G4-C (VB-2) — langkah PERIKSA posting tagihan biaya: baris jurnal yang SAMA dengan `post_vendor_bill` (beban per
+    akun + PPN masukan / Cr akun hutang potret) diperiksa `preflight_entry` (akun aktif & boleh diposting, pemetaan,
+    periode tanggal tagihan) tanpa menulis apa pun. Melempar `JournalValidationError` / `ClosedPeriodError`."""
+    num = bill.get("bill_number") or bill.get("id") or ""
+    lines = _baris_beban_tagihan(bill, num)
+    ppn = round(float(bill.get("ppn_amount") or 0), 2)
+    if ppn > EPS:
+        lines.append({"account_code": ACC_PPN_IN, "debit": ppn, "credit": 0.0, "description": f"PPN Masukan {num}"})
+    lines.append({"account_code": akun_hutang_dokumen(bill), "debit": 0.0,
+                  "credit": round(float(bill.get("grand_total") or 0), 2), "description": f"Hutang biaya {num}"})
+    await preflight_entry(lines=lines, entity_id=bill.get("entity_id") or "", date=bill.get("bill_date") or now_iso(),
+                          source_type="vendor_bill")
+
+
 async def reverse_vendor_bill(bill: Dict[str, Any], reason: str = "",
                               actor_name: str = "system") -> Optional[Dict[str, Any]]:
     """Session #074 (VB-CANCEL-GL) — balik jurnal Vendor Bill saat bill posted dibatalkan.

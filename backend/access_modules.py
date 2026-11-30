@@ -775,7 +775,9 @@ RESOURCE_LABEL["vendor_biaya"] = "Pemasok Non-produk"   # G4-C (VB-1)
 RESOURCE_LABEL["expense_bill"] = "Tagihan Biaya"   # G4-C (VB-2)
 ACTION_LABEL.update({"expense_bill.view": "Lihat tagihan biaya dan lampirannya",
                      "expense_bill.create": "Buat draf tagihan biaya",
-                     "expense_bill.update": "Ubah draf tagihan biaya, lampiran, ajukan, dan batalkan"})
+                     "expense_bill.update": "Ubah draf tagihan biaya, lampiran, ajukan, dan batalkan",
+                     "expense_bill.approve": "Setujui tagihan biaya yang menunggu persetujuan",
+                     "expense_bill.reject": "Tolak tagihan biaya (kembali ke draf beralasan)"})
 ACTION_LABEL.update({"vendor_biaya.view": "Lihat pemasok non-produk (pemasok biaya)",
                      "vendor_biaya.create": "Tambah pemasok non-produk",
                      "vendor_biaya.update": "Ubah pemasok non-produk dan jenis pemasok",

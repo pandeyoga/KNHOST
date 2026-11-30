@@ -287,13 +287,184 @@ async def hapus_lampiran(bill: Dict[str, Any], att_id: str, actor: Dict[str, Any
     return {"deleted": att_id}
 
 
+# ─── Ajukan · Setujui · Tolak · Batalkan (kontrak posting `02` §1; kontrol dua orang `kontrol.tagihan_biaya.*`) ─────────
+AKSI_KONTROL = "tagihan_biaya"
+JENIS_SETUJU = "vendor_bill.biaya"
+
+
+def pengaju(bill: Dict[str, Any]) -> List[str]:
+    """Pembanding orang kedua (F6): pembuat, setiap pengubah draf, dan pengaju (id akun)."""
+    out: List[str] = []
+    for x in [bill.get("created_by_id"), *(bill.get("editors") or []), bill.get("submitted_by_id")]:
+        if x and x not in out:
+            out.append(str(x))
+    return out
+
+
+async def _periksa_posting(bill: Dict[str, Any], actor: Dict[str, Any], when: str) -> Dict[str, Any]:
+    """PERIKSA sebelum tulisan apa pun: akun beban tiap baris masih aktif di PT, baris jurnal (akun hutang, PPN,
+    periode TANGGAL TAGIHAN) lolos `preflight_entry`, anggaran per akun baris (`budget.mode` PT). → hasil anggaran."""
+    from services import budget_service as bs
+    from services import gl_service as gl
+    from services.expense_vendor_service import akun_beban
+    ent = bill.get("entity_id") or ""
+    for it in bill.get("items") or []:
+        await akun_beban(it.get("expense_account_code") or "", ent)
+    try:
+        await gl.preflight_tagihan_biaya(bill)
+    except gl.ClosedPeriodError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except gl.JournalValidationError as exc:
+        raise HTTPException(status_code=409, detail=f"Tagihan belum bisa dibukukan: {exc}. Tidak ada yang berubah.") from exc
+    try:
+        return await bs.enforce_budget(ent, await bs.bill_budget_targets(bill), when=when,
+                                       date=bill.get("bill_date") or "", actor=actor)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+async def ajukan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Draf → (≤ batas, jumlah orang 1) diposting pengajunya, atau → `pending_approval` dengan potret keputusan."""
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    from services import dual_control as dc
+    _harus_draf(bill)
+    ent = bill.get("entity_id") or ""
+    await periksa_aktif(ent)
+    await _vendor(bill.get("supplier_id") or "")
+    await _invoice_ganda(bill.get("supplier_id") or "", bill.get("supplier_invoice_no") or "", bill["id"])
+    await periksa_lampiran(bill)
+    grand = _r(bill.get("grand_total"))
+    potret = await dc.potret_keputusan(AKSI_KONTROL, ent, grand)
+    langsung = not potret["dua_orang"]
+    budget = await _periksa_posting(bill, actor, "bill_approve" if langsung else "bill_submit")
+    sets = {"kontrol_potret": potret, "submitted_by": actor.get("name", ""), "submitted_by_id": actor.get("id", ""),
+            "submitted_at": now_iso(), "budget_check": budget, "updated_at": now_iso()}
+    if langsung:
+        res = await db.vendor_bills.update_one({"id": bill["id"], "status": "draft"}, {"$set": sets})
+        if not res.modified_count:
+            raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan orang lain. Muat ulang.")
+        from routers.vendor_bills import _post_bill
+        return await _post_bill(bill["id"], actor, note="diposting pengaju (di bawah batas dua orang)")
+    baru = await db.vendor_bills.find_one_and_update(
+        {"id": bill["id"], "status": "draft"},
+        {"$set": {**sets, "status": "pending_approval", "approval_required": True, "approval_status": "pending",
+                  "rejection_reason": ""},
+         "$push": {"timeline": timeline_entry("submitted_for_approval", "Menunggu persetujuan", actor.get("name", ""),
+                                              "di atas batas dua orang — disetujui orang selain pembuat & pengajunya")}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not baru:
+        raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan orang lain. Muat ulang.")
+    await audit(actor.get("name", ""), "expense_bill_submitted", "vendor_bill", bill["id"],
+                {"bill_number": bill.get("bill_number"), "to": "pending_approval", "grand_total": grand})
+    return safe_doc(baru)
+
+
+async def setujui(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Tagihan menunggu → diposting. Izin `expense_bill.approve` + Aturan Persetujuan `vendor_bill.biaya`; pembuat,
+    pengubah, dan pengaju ditolak kecuali izin putus sendiri / satu-satunya pemegang izin (G2-C1, O0-1) — memakai
+    keputusan yang DIPOTRET saat diajukan (G2-D)."""
+    from services import approval_policy_service as aps
+    from services import dual_control as dc
+    ent = bill.get("entity_id") or ""
+    grand = _r(bill.get("grand_total"))
+    await aps.assert_can_decide(JENIS_SETUJU, ent, grand, actor)
+    if bill.get("status") != "pending_approval":
+        raise HTTPException(status_code=409, detail=f"Tagihan berstatus '{bill.get('status')}', tidak menunggu persetujuan.")
+    await dc.tolak_bila_pelaku_sama("tagihan_biaya", bill, actor, ent, nominal=grand, pengaju=pengaju(bill),
+                                    dua_orang=dc.dua_orang_dari(bill.get("kontrol_potret")))
+    budget = await _periksa_posting(bill, actor, "bill_approve")
+    res = await db.vendor_bills.update_one({"id": bill["id"], "status": "pending_approval"}, {"$set": {
+        "approval_status": "approved", "approved_by": actor.get("name", ""), "approved_by_id": actor.get("id", ""),
+        "approved_at": now_iso(), "budget_check": budget}})
+    if not res.modified_count:
+        raise HTTPException(status_code=409, detail="Tagihan sudah diproses orang lain. Muat ulang.")
+    from routers.vendor_bills import _post_bill
+    return await _post_bill(bill["id"], actor, note=f"disetujui oleh {actor.get('name', '')}")
+
+
+async def tolak(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Tagihan menunggu → kembali ke DRAF beralasan (bisa diperbaiki lalu diajukan lagi; keputusan builder §11.7)."""
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    from services import approval_policy_service as aps
+    await aps.assert_can_decide(JENIS_SETUJU, bill.get("entity_id"), _r(bill.get("grand_total")), actor, action="reject")
+    alasan = (alasan or "").strip()
+    if len(alasan) < 5:
+        raise HTTPException(status_code=400, detail="Alasan penolakan wajib diisi (min. 5 karakter).")
+    baru = await db.vendor_bills.find_one_and_update(
+        {"id": bill["id"], "status": "pending_approval"},
+        {"$set": {"status": "draft", "approval_required": False, "approval_status": "rejected",
+                  "rejection_reason": alasan, "rejected_by": actor.get("name", ""), "rejected_at": now_iso(),
+                  "updated_at": now_iso()},
+         "$unset": {"kontrol_potret": ""},
+         "$push": {"timeline": timeline_entry("rejected", "Tagihan ditolak — kembali ke draf", actor.get("name", ""),
+                                              alasan)}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not baru:
+        raise HTTPException(status_code=409, detail="Tagihan tidak menunggu persetujuan (sudah diproses). Muat ulang.")
+    await audit(actor.get("name", ""), "expense_bill_rejected", "vendor_bill", bill["id"],
+                {"bill_number": bill.get("bill_number")}, reason=alasan)
+    return safe_doc(baru)
+
+
+async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Batal: draf / menunggu (tanpa jurnal) atau terposting yang BELUM dibayar dan tidak dipegang kontrabon (jurnal
+    pembalik `reverse_vendor_bill`, P7; periode hari ini diperiksa dulu). Alasan wajib."""
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    from services import atomic_claim as _saga
+    from services import contra_bon_service as cbs
+    alasan = (alasan or "").strip()
+    if len(alasan) < 5:
+        raise HTTPException(status_code=400, detail="Alasan pembatalan wajib diisi (min. 5 karakter).")
+    status = bill.get("status")
+    if status not in ("draft", "pending_approval", "posted"):
+        raise HTTPException(status_code=409, detail=f"Tagihan berstatus '{status}' tidak bisa dibatalkan.")
+    if _r(bill.get("amount_paid")) > 0.01:
+        raise HTTPException(status_code=400, detail="Tagihan yang sudah ada pembayaran tidak bisa dibatalkan.")
+    holder = await cbs.active_holder_of(bill["id"])
+    if holder:
+        raise HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
+                                                     "dulu dari kontrabon.")
+    akhir = {"status": "cancelled", "cancelled_by": actor.get("name", ""), "cancel_reason": alasan,
+             "cancelled_at": now_iso(), "updated_at": now_iso()}
+    tl = timeline_entry("cancelled", "Tagihan biaya dibatalkan", actor.get("name", ""), alasan)
+    if status != "posted":
+        baru = await db.vendor_bills.find_one_and_update({"id": bill["id"], "status": status},
+                                                          {"$set": akhir, "$push": {"timeline": tl}},
+                                                          projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        if not baru:
+            raise HTTPException(status_code=409, detail="Tagihan baru saja berubah. Muat ulang.")
+    else:
+        from services import gl_service as gl
+        from services.book_date import periksa_periode_dokumen_409
+        await periksa_periode_dokumen_409(bill.get("entity_id") or "", None, jenis="pembatalan tagihan")
+        await _saga.claim("vendor_bills", bill["id"], "vendor_bill_cancel",
+                          precondition={"status": "posted", "amount_paid": {"$not": {"$gt": 0.01}}},
+                          actor=actor.get("name", ""))
+        try:
+            await gl.reverse_vendor_bill(bill, reason=alasan, actor_name=actor.get("name", ""))
+        except Exception as exc:  # noqa: BLE001 — kunci dibiarkan + alasan tercatat (Kunci Saga)
+            await _saga.mark_failed("vendor_bills", bill["id"], f"reverse_vendor_bill: {exc}")
+            raise
+        baru = await db.vendor_bills.find_one_and_update(
+            {"id": bill["id"]}, {**_saga.finish_set(akhir), "$push": {"timeline": tl}},
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    await audit(actor.get("name", ""), "expense_bill_cancelled", "vendor_bill", bill["id"],
+                {"bill_number": bill.get("bill_number"), "from": status}, reason=alasan)
+    return safe_doc(baru)
+
+
 async def meta(entity_id: str) -> Dict[str, Any]:
     """Isian form: sakelar & lampiran PT, akun beban PT (kode & nama), tarif PPN hari ini (layar menghitung saran)."""
     from services.config_resolver import value_of
     from services.expense_vendor_service import pilihan_akun_beban
     from services.tax_config_service import tax_settings
     pt = entity_id if entity_id and entity_id != "all" else ""
+    from services import dual_control as dc
     return {"entity_id": pt, "aktif": await aktif(pt) if pt else False,
             "wajib_lampiran": bool(await value_of(K_LAMPIRAN, {"entity_id": pt})),
+            "kontrol": await dc.nilai_aksi(AKSI_KONTROL, pt),   # "Di atas Rp … perlu disetujui orang lain"
             "akun_beban": await pilihan_akun_beban(pt or None),
             "ppn_rate": float((await tax_settings(pt))["ppn_rate"] or 0) if pt else 0.0}

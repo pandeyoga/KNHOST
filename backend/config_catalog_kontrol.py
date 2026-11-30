@@ -79,6 +79,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     # admin-tetap); tinjauan akhir Important 2 — Batal opname juga.
     "selisih_kas": ("services/cash_count_service.py:setujui", "services/cash_count_service.py:tolak",
                     "services/cash_count_service.py:batal"),
+    # G4-C (VB-2) — Ajukan menilai & memotret "butuh orang kedua"; Setujui menolak pembuat/pengubah/pengaju.
+    "tagihan_biaya": ("services/expense_bill_service.py:ajukan", "services/expense_bill_service.py:setujui"),
 }
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
@@ -133,6 +135,7 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "kas_keluar_manual": ("cash.approve",),
     "selisih_kas": ("cash.approve",),
     "pindah_uang_muka_pemasok": ("accounting.manage",),
+    "tagihan_biaya": ("expense_bill.approve",),        # G4-C — `vendor_bill.biaya`
 }
 for _x in KONTROL_AKSI:
     # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
@@ -151,7 +154,7 @@ _SUB_JUDUL: Dict[str, Tuple[str, ...]] = {
     "dua-orang-pembelian": ("permintaan_pembelian", "setujui_po", "po_tingkat_berikut", "retur_pembelian"),
     # Kas & Bank 4 — + pindah saldo uang muka pemasok ("Dua orang: pembukuan" sudah 14 kunci).
     "dua-orang-hutang": ("tagihan_pemasok", "biaya_masuk", "kontrabon", "tagihan_kampanye", "bayar_hutang",
-                         "pindah_uang_muka_pemasok"),
+                         "pindah_uang_muka_pemasok", "tagihan_biaya"),   # G4-C — 13 kunci
     "dua-orang-piutang": ("pengurang_piutang", "lewat_batas_kredit", "ubah_profil_kredit"),   # CR-T1 + 1
     # Kas & Bank 3 — sub-judul "Dua orang: pembukuan" sudah 14 kunci (batas sub-judul biasa, KF-T4).
     "dua-orang-kas": ("selisih_kas",),
@@ -260,7 +263,21 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
                                            f"{_DC}:butuh_orang_kedua"),
         related=(kunci_min_orang("selisih_kas"),),
         bertanggal=False),   # G2-fix (izin Minor 3) — dibaca saat opname dihitung/diputus, bukan pada tanggal dokumen
+    # G4-C (VB-2, keputusan pemilik F6 "Rp1.000.000; pembuat ≠ penyetuju") — di atas batas tagihan biaya menunggu orang
+    # kedua; "di atas" = total tagihan lebih dari batas. Dinilai saat diajukan lalu dipotret (`kontrol_potret`).
+    "tagihan_biaya": dict(
+        default=1000000, min=0, max=1000000000000, step=100000, unit="Rp",
+        label="Tagihan biaya: dua orang di atas",
+        help=("Tagihan biaya (pemasok non-produk) di atas nilai ini menunggu disetujui orang selain pembuat, pengubah, "
+              "dan pengajunya; sampai nilai ini langsung dibukukan oleh pengajunya. 0 = tidak dipakai."),
+        impact="Menaikkan nilai ini memperbesar tagihan biaya yang bisa dibukukan satu orang tanpa persetujuan.",
+        example="Rp 1.000.000 · tagihan listrik Rp 1.250.000 diajukan Rina → menunggu persetujuan rekan lain",
+        consumers=_TITIK["tagihan_biaya"] + (f"{_DC}:butuh_orang_kedua",),
+        related=(kunci_min_orang("tagihan_biaya"),),
+        bertanggal=False),   # dinilai saat diajukan (potret), bukan pada tanggal tagihan
 }
+#: G4-C (G2-D konvensi kunci baru) — aksi kontrol yang lahir sesudah garis dasar menulis `bertanggal` eksplisit.
+_KONV_BARU = {"tagihan_biaya"}
 #: KF-T4 — kartu di "Semua pengaturan" tanpa editor: kontrol dua orang diubah di satu tempat (tab Kontrol dua orang).
 _EDIT_AT = {"view": "settings-dual-control", "label": "Persetujuan › Kontrol dua orang"}
 
@@ -274,6 +291,7 @@ for _x in KONTROL_AKSI:
       example=(_CONTOH[_x["aksi"]][0] if _x["aksi"] in _CONTOH else
                f"Rina mengajukan “{_x['label']}” lalu memutuskannya sendiri → ditolak bila 2, lolos bila 1"),
       consumers=_cons, risk="high", requires_reason=True, permission=("settings", "manage"), edit_at=_EDIT_AT,
+      **({"bertanggal": False} if _x["aksi"] in _KONV_BARU else {}),
       related=((kunci_batas(_x["aksi"]),) if _x["punya_nominal"] else ()) + (K_ADMIN_BOLEH,),
       status="not_used" if _x["aksi"] in _BELUM_DIPASANG else "active",
       not_used_reason=_BELUM_DIPASANG.get(_x["aksi"], ""))
