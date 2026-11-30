@@ -64,7 +64,10 @@ describe("P16-K1 → KP-T9 — menu Pengaturan sembilan hub", () => {
 
   test("tiap view hanya di satu hub; Kebijakan Retur pindah dari hub Retur; Koreksi Harga di Produk & Harga", () => {
     const seen = {};
-    Object.entries(HUB_TABS).forEach(([hub, tabs]) => tabs.forEach((t) => { (seen[t.view] = seen[t.view] || []).push(hub); }));
+    // G4-B T5 (B12): tab TERSEMBUNYI ber-`aliasOf` (mis. `kas-per-rekening` di Kas & Bank, alias `bank-accounts`) bukan tab
+    // yang tampil — hanya jalan pintas ke view yang tab utamanya di hub lain (navigationConfig: hub UTAMA = hub pertama).
+    Object.entries(HUB_TABS).forEach(([hub, tabs]) => tabs.filter((t) => !(t.hidden && t.aliasOf))
+      .forEach((t) => { (seen[t.view] = seen[t.view] || []).push(hub); }));
     expect(Object.entries(seen).filter(([, hubs]) => hubs.length > 1)).toEqual([]);
     expect(HUB_TABS["returns-hub"].map((t) => t.view)).not.toContain("return-policies");
     expect(seen["return-policies"]).toEqual(["settings-sales"]);
