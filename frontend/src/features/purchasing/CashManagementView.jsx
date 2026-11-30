@@ -31,6 +31,8 @@ import { CATEGORIES, categoryLabel, kategoriSahUntukArah, kategoriUntukArah } fr
 import CashOutPendingSection from "../finance/cashout/CashOutPendingSection";   // Kas & Bank 2 — pengajuan menunggu
 import { bacaBatas, butuhPersetujuan } from "../finance/cashout/cashOutShared";
 import { jenisKasRekening, judulJenisKas } from "../finance/jenisKas";   // Kas & Bank 3 — label jenis kas (+ kas kasir)
+import BuktiKasView from "../finance/buktikas/BuktiKasView";   // G5-C (BK-1) — bagian Bukti kas
+import BuktiKasModal from "../finance/buktikas/BuktiKasModal";
 
 /**
  * CashManagementView (Fase 3 — Pengelolaan Kas).
@@ -140,6 +142,8 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
   const [accState, setAccState] = useState("memuat");
   const [voidingId, setVoidingId] = useState("");
   const [journal, setJournal] = useState(null);   // jurnal kas yang sedang dibuka (`GET /gl/journal/{id}`)
+  const [buktiKas, setBuktiKas] = useState("");   // G5-C — id kas yang bukti kasnya sedang dibuka
+  const [buktiKey, setBuktiKey] = useState(0);
   const [journalErr, setJournalErr] = useState("");
   const createIntent = useIntentKey("kas");
   const voidIntent = useIntentKey("kasv");
@@ -156,6 +160,8 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
   // tetap muncul sesudah simpan (`budget_check.warnings`) dan mode Tolak tetap ditegakkan server.
   const canBudget = can(currentUser?.permissions, "budget", "view");
   const canJournal = can(currentUser?.permissions, "accounting", "view");   // izin yang sama dengan `GET /gl/journal/{id}`
+  // G5-C (BK-1, O7-3) — Bukti Kas Keluar/Masuk: tombol per baris (bawaan per transaksi) + bagian Bukti kas (gabung).
+  const lihatBukti = can(currentUser?.permissions, "cash_voucher", "view");
 
   // PK-42 — daftar berhalaman di server; saringan jenis kas & cari ikut kueri (kembali ke halaman 1 saat berubah).
   const scoped = !!selectedEntity && selectedEntity !== "all";
@@ -575,6 +581,11 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
                         <button type="button" className="link-button ml-2 text-fs-12" data-testid={`cash-journal-${t.id}`}
                           title={`Lihat jurnal ${t.number}`} onClick={() => openJournal(t.journal_entry_id)}>Jurnal</button>
                       )}
+                      {lihatBukti && (t.status !== "void" || t.bukti_kas_id) && (
+                        <button type="button" className="link-button ml-2 text-fs-12" data-testid={`cash-bukti-${t.id}`}
+                          title={t.bukti_kas_number ? `Bukti kas ${t.bukti_kas_number}` : `Bukti kas ${t.number}`}
+                          onClick={() => setBuktiKas(t.id)}>{t.bukti_kas_number ? "Bukti kas ✓" : "Bukti kas"}</button>
+                      )}
                     </td>
                     <td className="whitespace-nowrap text-kn-text-2" data-testid={`cash-row-date-${t.id}`}>{fmtDate(t.txn_date)}</td>
                     <td className="min-w-[200px]">
@@ -626,9 +637,18 @@ export default function CashManagementView({ currentUser, selectedEntity, focusD
         )}
       </div>
 
+      {lihatBukti && (
+        <BuktiKasView currentUser={currentUser} selectedEntity={selectedEntity} entities={entities} refreshKey={buktiKey}
+          onChanged={() => paged.refresh()} />
+      )}
+      {buktiKas && (
+        <BuktiKasModal cashId={buktiKas} currentUser={currentUser} entities={entities}
+          onClose={() => setBuktiKas("")} onChanged={() => { paged.refresh(); setBuktiKey((n) => n + 1); }} />
+      )}
+
       {journal && (
         <JournalDetailModal je={journal} sourceMeta={(c) => ({ label: sourceLabel(c), tone: "bg-kn-neutral-soft text-kn-text-2" })}
-          entities={entities} selectedEntity={selectedEntity} onClose={() => setJournal(null)} />
+          entities={entities} selectedEntity={selectedEntity} onClose={() => setJournal(null)} currentUser={currentUser} />
       )}
     </div>
   );

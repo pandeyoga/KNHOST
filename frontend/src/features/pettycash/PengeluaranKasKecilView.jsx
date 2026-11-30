@@ -39,6 +39,7 @@ import { confirmMoney, reasonMoney, rupiahText } from "../../utils/moneyConfirm"
 import { askReason } from "../../services/confirmService";
 import { entityShortById } from "../../utils/entityLabel";
 import { can } from "../../config/roles";
+import BuktiKasModal from "../finance/buktikas/BuktiKasModal";   // G5-C (BK-1) — bukti kas kas yang terbit
 import { DokumenStatus, KasTerbit, LampiranBagian, Meta, PE_STATUS, butuhOrangKedua, opsiKategori, useKategori } from "./kasKecilDokumenParts";
 
 export const PE_PAGE_SIZE = 25;
@@ -293,6 +294,7 @@ export function PengeluaranDetail({ doc, currentUser, entities = [], flash, onRe
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [aturan, setAturan] = useState(null);
+  const [bukti, setBukti] = useState(false);
   const intents = { catat: useIntentKey("pec"), approve: useIntentKey("pea"), reject: useIntentKey("per"),
     batal: useIntentKey("peb"), anulir: useIntentKey("pev") };
   const pengaju = sama(doc, currentUser);
@@ -421,7 +423,14 @@ export function PengeluaranDetail({ doc, currentUser, entities = [], flash, onRe
           </div>
           {isDraf && catatanOrangKedua(aturan, doc.amount) && (
             <p className="text-fs-12 text-kn-text-2" data-testid="pe-detail-note">{catatanOrangKedua(aturan, doc.amount)}</p>)}
-          <KasTerbit kas={doc.kas} testId="pe-kas" />
+          <KasTerbit kas={doc.kas} testId="pe-kas">
+            {can(perms, "cash_voucher", "view") && (
+              <button type="button" data-testid="pe-kas-bukti-btn" className="secondary-button btn-sm whitespace-nowrap"
+                onClick={() => setBukti(true)}>Bukti kas</button>)}
+          </KasTerbit>
+          {bukti && doc.kas?.id && (
+            <BuktiKasModal cashId={doc.kas.id} currentUser={currentUser} entities={entities}
+              onClose={() => { setBukti(false); onReload?.(); }} />)}
           <LampiranBagian dasar={dasar} lampiran={doc.lampiran || []} bolehUbah={isDraf && pengaju && canCreate}
             wajib={wajibBukti} onChanged={onReload} flash={flash} testId="pe-lampiran" />
         </div>

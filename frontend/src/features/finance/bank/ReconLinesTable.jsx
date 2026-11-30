@@ -28,6 +28,10 @@
  * Tinjauan akhir G3 (U-I3) — pengajuan yang Setujui-nya sudah melahirkan kas (jurnal gagal, `kas_tertinggal`): Tolak dan
  * Batalkan pengajuan tidak ditawarkan (server menolak); kalimat mengarahkan ke Setujui lagi / Posting Gagal, dan
  * **Batalkan pencatatan** (`recon-ajuan-kas-batal-{id}`, jurnal balik) tersedia bagi pencatat (`onCatat`).
+ *
+ * G5-C (BK-1, tambahan pemilik 1: "harus ada juga di rekonsiliasi") — baris tercocok / dicatat dari mutasi punya tombol
+ * **Bukti kas** (`recon-bukti-{id}`, `cash_voucher.view`) → `BuktiKasModal` untuk kas baris itu: buka/cetak bukti yang ada,
+ * atau buat untuk kas yang belum berbukti (`cash_voucher.create`).
  */
 import { useMemo, useState } from "react";
 import {
@@ -51,6 +55,7 @@ import { badgeLabel } from "../../sales_admin/workDeskApi";
 import { kwitansiDariMutasi } from "./bankLineReceiptApi";
 import { reasonMoney } from "../../../utils/moneyConfirm";
 import { askReason } from "../../../services/confirmService";
+import BuktiKasModal from "../buktikas/BuktiKasModal";   // G5-C (BK-1)
 
 // PK-42 (UX-18) — satu pemformat tanggal WIB bersama (`utils/formatters`); dulu zona perangkat / bentuk sendiri.
 const fmtDate = (s) => formatDate(s);
@@ -111,6 +116,9 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
   // INV-UI-03 — modal WAJIB menampilkan penolakannya sendiri: bilah error layar
   // induk berada di belakang lapisan modal ini, jadi tak terlihat pengguna.
   const [mErr, setMErr] = useState("");
+  // G5-C (BK-1) — bukti kas baris tercocok (izin `cash_voucher.view`; buat/batal diperiksa di pop-up & server).
+  const lihatBukti = can(perms, "cash_voucher", "view");
+  const [buktiLine, setBuktiLine] = useState("");
 
   const selectable = useMemo(
     () => (lines || []).filter((l) => l.status === "unmatched"), [lines]);
@@ -476,6 +484,10 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                         <Unlink size={12} /> Lepas
                       </button>
                     )}
+                    {lihatBukti && l.status === "matched" && (
+                      <button type="button" data-testid={`recon-bukti-${l.id}`} className="link-button ml-2"
+                        onClick={() => setBuktiLine(l.id)}>Bukti kas</button>
+                    )}
                     {/* G3-E1 — dokumen yang dicatat dari mutasi ini: lepas + batalkan dokumennya (alasan wajib). */}
                     {onCatat && l.dari_mutasi?.doc_id && ((l.status === "matched" && l.match_type === "dokumen")
                       || (l.status === "unmatched" && l.dari_mutasi?.status === "proses")) && (
@@ -612,6 +624,10 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
             ))}
           </div>
         </FormModal>
+      )}
+      {buktiLine && (
+        <BuktiKasModal lineId={buktiLine} currentUser={{ id: userId, permissions: perms }}
+          onClose={() => setBuktiLine("")} onChanged={() => onReload?.()} />
       )}
       {cbLine && (
         <ReconPayablePicker line={cbLine} perms={perms} onClose={() => setCbLine(null)}

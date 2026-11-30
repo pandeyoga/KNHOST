@@ -41,6 +41,7 @@ import { confirmMoney, reasonMoney, rupiahText } from "../../utils/moneyConfirm"
 import { askReason } from "../../services/confirmService";
 import { entityFullById, entityShortById } from "../../utils/entityLabel";
 import { can } from "../../config/roles";
+import BuktiKasModal from "../finance/buktikas/BuktiKasModal";   // G5-C (BK-1) — bukti kas kas yang terbit
 import { DokumenStatus, KasTerbit, LampiranBagian, Meta, RMB_STATUS, opsiKategori, useKategori } from "./kasKecilDokumenParts";
 
 export const RMB_PAGE_SIZE = 25;
@@ -398,6 +399,7 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [aturan, setAturan] = useState(null);
+  const [bukti, setBukti] = useState(false);
   const intents = { ajukan: useIntentKey("rmbs"), approve: useIntentKey("rmba"), reject: useIntentKey("rmbr"),
     batal: useIntentKey("rmbb"), anulir: useIntentKey("rmbv") };
   const kat = useKategori(true, doc.entity_id);
@@ -541,7 +543,14 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
           </div>
           <p className="text-right text-fs-13 font-bold text-kn-text" data-testid="rmb-detail-total">Total {formatCurrency(doc.total)}</p>
           {doc.catatan && <p className="text-fs-12 text-kn-text"><b>Catatan:</b> {doc.catatan}</p>}
-          <KasTerbit kas={doc.kas} judul="Kas bayar" testId="rmb-kas" />
+          <KasTerbit kas={doc.kas} judul="Kas bayar" testId="rmb-kas">
+            {can(perms, "cash_voucher", "view") && (
+              <button type="button" data-testid="rmb-kas-bukti-btn" className="secondary-button btn-sm whitespace-nowrap"
+                onClick={() => setBukti(true)}>Bukti kas</button>)}
+          </KasTerbit>
+          {bukti && doc.kas?.id && (
+            <BuktiKasModal cashId={doc.kas.id} currentUser={currentUser} entities={entities}
+              onClose={() => { setBukti(false); onReload?.(); }} />)}
           <LampiranBagian dasar={dasar} lampiran={doc.lampiran || []} bolehUbah={isDraf && pengaju && canCreate}
             wajib={aturan?.lampiran === "selalu"} onChanged={onReload} flash={flash} testId="rmb-lampiran" />
         </div>
