@@ -12,6 +12,9 @@
  *  · Lebar tabel ±650 px (Tanggal 84 · Dokumen 130 · Keterangan 132 · Tagihan 96 · Pembayaran 104 · Saldo 104) — muat di
  *    kolom kanan kartu 1280 px; di 1024 px kartu ditumpuk (lebar penuh ±728). Kolom Saldo menempel kanan.
  *  · Mode "Semua PT": rekening koran memakai PT pemilik data pelanggan (server menolak gabungan).
+ *  · G5-A T7 (keputusan pemilik E5) — dropdown "Tampilan": **Gabungan** (piutang + titipan & saldo kredit + posisi bersih,
+ *    `GET …/statement/combined`, tabel `PartyStatementTable`) | **Piutang saja** (tabel lama). Prop `bawaan` (kartu
+ *    pelanggan = "gabungan"; rincian piutang = "piutang"). Cetak PDF mengikuti tampilan (`…/statement/combined.pdf`).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Copy, FileDown, Route, Search } from "lucide-react";
@@ -26,6 +29,10 @@ import { openTrace } from "../documents/trace/traceDeepLink";
 import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — nomor pesanan / kwitansi membuka rincian
 import { copyText } from "../finance/creditDeskParts";
 import { OPSI_TANGGAL_PILIHAN, RENTANG_BAWAAN, RENTANG_OPSI, RENTANG_PILIHAN, rentangRekening } from "./statementRange";
+import PartyStatementTable from "../finance/cards/partyStatement";   // G5-A T7 — rekening koran gabungan
+
+/** G5-A T7 — pilihan tampilan rekening koran pelanggan. */
+export const TAMPILAN_RK = [{ value: "gabungan", label: "Gabungan" }, { value: "piutang", label: "Piutang saja" }];
 
 /** S5 (pelatihan 18 Nov) — nama berkas PDF hanya huruf/angka/tanda hubung. Dulu nama pelanggan dipakai apa adanya
  *  ("rekening-koran-latihan-91-·-toko-…pdf"): peramban menolak nama ber-"·" dan menyimpan berkas sebagai "download" tanpa
@@ -99,7 +106,7 @@ function StatementTable({ part, from, to, testId, perms, entityId }) {
   );
 }
 
-export default function CustomerStatementTab({ customer, currentUser, selectedEntity }) {
+export default function CustomerStatementTab({ customer, currentUser, selectedEntity, bawaan = "piutang" }) {
   const perms = currentUser?.permissions;
   const entityId = selectedEntity && selectedEntity !== "all" ? selectedEntity : (customer?.entity_id || "");
   const [awal] = useState(() => rentangRekening(RENTANG_BAWAAN, todayWib()));
@@ -111,20 +118,29 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
+  const [tampilan, setTampilan] = useState(bawaan === "gabungan" ? "gabungan" : "piutang");
+  const gabungan = tampilan === "gabungan";
   const params = { entity_id: entityId || undefined, from, to };
+  const jalur = gabungan ? "statement/combined" : "statement";
 
-  const load = useCallback(async (rng) => {
+  const load = useCallback(async (rng, jalurIni) => {
     setLoading(true);
     try {
-      const r = await axios.get(`${API}/customers/${customer.id}/statement`, {
+      const r = await axios.get(`${API}/customers/${customer.id}/${jalurIni || jalur}`, {
         params: rng ? { ...params, from: rng.from, to: rng.to } : params });
       setData(r.data); setError("");
     } catch (e) {
       setError(apiErrorText(e, "Rekening koran belum bisa dimuat."));
     } finally { setLoading(false); }
-  }, [customer?.id, entityId, from, to]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [customer?.id, entityId, from, to, jalur]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Memuat sendiri saat dibuka / pelanggan atau PT berganti; tanggal baru dimuat lewat "Tampilkan".
   useEffect(() => { load(); }, [customer?.id, entityId]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  function pilihTampilan(v) {
+    if (!v || v === tampilan) return;
+    setTampilan(v); setData(null);
+    load(null, v === "gabungan" ? "statement/combined" : "statement");
+  }
 
   function pilihRentang(k) {
     if (!k || k === RENTANG_PILIHAN) return;
@@ -138,11 +154,11 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
   async function cetak() {
     setBusy("pdf"); setNotice("");
     try {
-      const r = await axios.get(`${API}/customers/${customer.id}/statement.pdf`, { params, responseType: "blob" });
+      const r = await axios.get(`${API}/customers/${customer.id}/${jalur}.pdf`, { params, responseType: "blob" });
       const url = URL.createObjectURL(r.data);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `rekening-koran-${namaBerkas(customer.code || customer.name)}-${from}-${to}.pdf`;
+      a.download = `rekening-koran-${gabungan ? "gabungan-" : ""}${namaBerkas(customer.code || customer.name)}-${from}-${to}.pdf`;
       a.click();
       URL.revokeObjectURL(url);
       setNotice("PDF rekening koran sudah diunduh.");
@@ -168,6 +184,11 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
   return (
     <div data-testid="customer-statement-tab">
       <div className="mb-2 flex flex-wrap items-end gap-2" data-testid="customer-statement-bar">
+        <div>
+          <label className="field-label">Tampilan</label>
+          <KNSelect value={tampilan} onValueChange={pilihTampilan} options={TAMPILAN_RK} className="field w-36"
+            data-testid="customer-statement-view" />
+        </div>
         <div>
           <label className="field-label">Rentang</label>
           <KNSelect value={rentang} onValueChange={pilihRentang} options={opsiRentang} className="field w-36"
@@ -202,9 +223,14 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
         : loading && !data ? <p className="py-6 text-center text-fs-13 text-kn-text-2" data-testid="customer-statement-loading">Memuat rekening koran…</p>
           : data && (
             <>
-              <StatementTable part={data} from={data.from} to={data.to} testId="customer-statement-table" perms={perms} entityId={entityId} />
+              {gabungan && data.opening
+                ? <PartyStatementTable data={data} a="piutang" b="titipan" labelA="Piutang" labelB="Titipan & kredit"
+                  testId="customer-statement-combined" perms={perms} entityId={entityId} previewTypes={PREVIEW_TYPES} />
+                : !gabungan && <StatementTable part={data} from={data.from} to={data.to} testId="customer-statement-table" perms={perms} entityId={entityId} />}
               {data.rows.length === 0 && (
-                <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="customer-statement-empty">Tidak ada mutasi piutang pada periode ini.</p>
+                <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="customer-statement-empty">
+                  {gabungan ? "Tidak ada mutasi piutang atau titipan pada periode ini." : "Tidak ada mutasi piutang pada periode ini."}
+                </p>
               )}
               <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="customer-statement-note">{data.note}</p>
               <h4 className="mb-1 mt-3 text-fs-13 font-bold text-kn-text">Denda</h4>

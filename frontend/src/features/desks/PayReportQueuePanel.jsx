@@ -7,6 +7,8 @@
  * Sukses → toast (dari `PayReportList`) + `onRowChanged(row, queue)` (meja memuat ulang kartunya diam-diam) + pop-up menutup.
  * Galat → bilah galat di dalam panel; pop-up tetap terbuka dan laporan dimuat ulang (mis. sudah diputus orang lain).
  * Hanya pemegang `payment_report.decide` melihat baris ini (server tidak mengirimnya ke yang lain; meja ikut menyaring).
+ * G5-A T7 — baris laporan titipan (`row.jenis === "titipan"`, tanpa pesanan): laporan dimuat dari
+ * `GET /customers/{id}/payment-reports`; tanpa pratinjau pesanan (keterangan "Titipan pelanggan, tanpa pesanan").
  */
 import { useCallback, useEffect, useState } from "react";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -14,7 +16,7 @@ import { can } from "../../config/roles";
 import { rememberDocEntities } from "../../services/docEntityRegistry";
 import { apiErrorText } from "../../utils/apiError";
 import PayReportList from "../orders/payReport/PayReportList";
-import { listReports } from "../orders/payReport/payReportApi";
+import { listCustomerReports, listReports } from "../orders/payReport/payReportApi";
 import DeskDocPanel from "./DeskDocPanel";
 import { permsOf } from "./deskPerms";
 
@@ -22,19 +24,21 @@ export default function PayReportQueuePanel({ row, queue, currentUser, testPrefi
                                               onClose, onRowChanged }) {
   const perms = permsOf(currentUser);
   const orderId = row?.order_id || "";
+  const titipan = row?.jenis === "titipan";   // G5-A T7
+  const customerId = row?.customer_id || "";
   const [data, setData] = useState(null);      // { items, bisa_putuskan } | null
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    if (!orderId) { setLoading(false); return; }
+    if (!orderId && !(titipan && customerId)) { setLoading(false); return; }
     // Mode "Semua PT": aksi & muat laporan atas nama PT pesanannya (interseptor memakai registri ini; server tetap memeriksa).
-    if (row.entity_id) rememberDocEntities([{ id: orderId, entity_id: row.entity_id }, { id: row.ref_id, entity_id: row.entity_id }]);
+    if (row.entity_id) rememberDocEntities([{ id: orderId || customerId, entity_id: row.entity_id }, { id: row.ref_id, entity_id: row.entity_id }]);
     try {
-      setData(await listReports(orderId)); setError("");
+      setData(titipan ? await listCustomerReports(customerId) : await listReports(orderId)); setError("");
     } catch (e) { setError(apiErrorText(e, "Laporan bayar tidak bisa dimuat.")); }
     finally { setLoading(false); }
-  }, [orderId, row.entity_id, row.ref_id]);
+  }, [orderId, titipan, customerId, row.entity_id, row.ref_id]);
   useEffect(() => { load(); }, [load]);
 
   const report = (data?.items || []).find((r) => r.id === row.ref_id) || null;
@@ -54,8 +58,14 @@ export default function PayReportQueuePanel({ row, queue, currentUser, testPrefi
           Laporan ini sudah tidak ada di daftar — kemungkinan sudah diputus. Muat ulang kartu untuk melihat keadaan terbaru.
         </p>
       )}
-      <DeskDocPanel row={row} queue={queue} currentUser={currentUser} docType="sales_order" docId={orderId}
-        testPrefix={testPrefix} pt={pt} traceEnabled={traceEnabled} />
+      {titipan ? (
+        <p className="text-fs-12 text-kn-text-2" data-testid={`${testPrefix}-payreport-titipan`}>
+          Titipan pelanggan, tanpa pesanan: diterima = kwitansi titipan di PT laporan (tidak melunasi tagihan apa pun).
+        </p>
+      ) : (
+        <DeskDocPanel row={row} queue={queue} currentUser={currentUser} docType="sales_order" docId={orderId}
+          testPrefix={testPrefix} pt={pt} traceEnabled={traceEnabled} />
+      )}
     </div>
   );
 }

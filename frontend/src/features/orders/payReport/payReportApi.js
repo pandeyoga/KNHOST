@@ -17,6 +17,18 @@ export const listReports = (orderId) =>
 export const createReport = (orderId, body, key) =>
   moneyPost(`${API}/sales-orders/${orderId}/payment-reports`, body, key).then((r) => r.data);
 
+/** G5-A T2/T7 — "Lapor titipan": laporan bayar tanpa pesanan untuk pelanggan di PT aktif (Finance menerima → titipan). */
+export const createTitipanReport = (customerId, body, key) =>
+  moneyPost(`${API}/customers/${customerId}/payment-reports`, body, key).then((r) => r.data);
+
+/** G5-A T2/T7 — laporan titipan satu pelanggan `{items, bisa_lapor, bisa_putuskan}`. */
+export const listCustomerReports = (customerId) =>
+  axios.get(`${API}/customers/${customerId}/payment-reports`).then((r) => r.data);
+
+/** G5-A T2 — kode 409 server: "Terima titipan" non-tunai oleh bukan pemutus → wajib Lapor titipan. */
+export const KODE_LAPOR_TITIPAN = "lapor_titipan";
+export const isLaporTitipan = (e) => e?.response?.status === 409 && e.response.data?.detail?.code === KODE_LAPOR_TITIPAN;
+
 /** Unggah bukti (multipart: JPG/PNG/WEBP/GIF/PDF ≤ 10 MB). */
 export const uploadProof = (reportId, file, key) => {
   const fd = new FormData();

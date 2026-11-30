@@ -21,6 +21,11 @@
  * Kunci idempotensi dari `useIntentKey` (N4); klik ganda ditahan; galat server tampil di dalam pop-up.
  * Selisih bayar: dialog selisih yang ada (`PaymentVarianceDialog`, FASE G-3). Isi permintaan = `receiptBody` (dibagi
  * dengan uji lapis B lewat `__tests__/fixtures/mnt3_isi_form.json`).
+ * G5-A T7 (keputusan pemilik E6) — `titipanMode` = "Terima titipan" dari kartu pelanggan: tanpa daftar tagihan, tanpa
+ * "Pakai titipan", tanpa alokasi & selisih; isi permintaan `jadikan_titipan: true` (seluruh uang menjadi titipan
+ * pelanggan di PT aktif). Tunai mengikuti D1 (titipan di tangan pencatat sampai disetor). Non-tunai oleh pelaku tanpa
+ * izin memutus laporan bayar (`canDecide=false`) → tombol simpan mati beralasan + tombol "Lapor titipan"
+ * (`onLaporTitipan`, laporan ke Finance; server tetap menolak 409 `lapor_titipan`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Building2, Landmark, Scale, Wallet } from "lucide-react";
@@ -66,7 +71,7 @@ export function kalimatTunai(label, st) {
 
 export function receiptBody({ customerId, amount, method, date, notes = "", depositUse = 0, accountId = "",
   reference = "", giroDue = "", proofUrl = "", mismatchNote = "", mismatch = false, needsAccount = true,
-  needsDueDate = false, allocations = null, variance = null }) {
+  needsDueDate = false, allocations = null, variance = null, jadikanTitipan = false }) {
   const body = {
     customer_id: customerId, amount, method, receipt_date: new Date(date).toISOString(), notes,
     use_deposit_amount: depositUse,
@@ -78,8 +83,12 @@ export function receiptBody({ customerId, amount, method, date, notes = "", depo
   };
   if (variance) body.variance = variance;
   if (allocations) body.allocations = allocations;
+  if (jadikanTitipan) body.jadikan_titipan = true;   // G5-A T7 (E6) — seluruh uang menjadi titipan pelanggan
   return body;
 }
+
+/** G5-A T7 — alasan tombol mati "Terima titipan" non-tunai oleh bukan pemutus (server 409 `lapor_titipan`). */
+export const TEKS_LAPOR_TITIPAN = "Transfer titipan dicek Finance dulu — pakai “Lapor titipan” dengan bukti transfernya.";
 
 /** Kalimat konfirmasi N5 (persis spesifikasi). */
 export const receiptConfirmText = ({ amount, customer, account, pt }) =>
@@ -112,7 +121,8 @@ function CustomerStep({ value, onPick }) {
 
 export default function ReceivePaymentModal({ customerId: customerIdProp = "", customerName: customerNameProp = "",
   preselectOrderId, bankLineId = "", paymentReportId = "", amountHint, onClose, onDone, onError, offline = false,
-  testId = "ar-receipt-modal", preset = null, cashOnly = false }) {
+  testId = "ar-receipt-modal", preset = null, cashOnly = false, titipanMode = false, canDecide = true,
+  onLaporTitipan = null }) {
   // F1 — kwitansi dari mutasi bank: nominal kas = nominal mutasi (server menolak nominal lain, R9).
   const fromLine = Boolean(bankLineId);
   const [picked, setPicked] = useState({ id: customerIdProp || "", name: customerNameProp || "" });
@@ -166,7 +176,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   const [variance, setVariance] = useState(null);
 
   const load = useCallback(async () => {
-    if (!customerId) { setLoading(false); return; }
+    if (!customerId || titipanMode) { setLoading(false); return; }   // G5-A T7 — titipan: tanpa tagihan & titipan lama
     setLoading(true);
     try {
       const [ro, rd] = await Promise.all([
@@ -204,7 +214,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
     } catch (e) {
       setLoadError(apiErrorText(e, "Tagihan terbuka pelanggan belum bisa dimuat."));
     } finally { setLoading(false); }
-  }, [customerId, preselectOrderId, hintAmount, allPt, selectedEntity]);
+  }, [customerId, preselectOrderId, hintAmount, allPt, selectedEntity, titipanMode]);
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
@@ -258,7 +268,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   const needsAccount = effectiveAmount > 0 && !titipan;
 
   useEffect(() => {
-    if (!customerId || totalFunds <= 0) { setAssessment(null); return undefined; }
+    if (!customerId || totalFunds <= 0 || titipanMode) { setAssessment(null); return undefined; }
     const t = setTimeout(async () => {
       setAssessing(true);
       try {
@@ -291,15 +301,16 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
       customerId, amount: effectiveAmount, method, date, notes, depositUse, accountId: pay.accountId,
       reference: pay.reference, giroDue: pay.giroDue, proofUrl: pay.proofUrl, mismatchNote: pay.mismatchNote,
       mismatch: (payState?.mismatch || []).length > 0, needsAccount, needsDueDate: Boolean(methodRow?.needs_due_date),
-      allocations, variance: vp || null,
+      allocations, variance: vp || null, jadikanTitipan: titipanMode,
     });
     const rek = titipan ? "titipan tunai di tangan Anda (belum masuk kas)"
       : needsAccount ? (payState?.accountLabel || "rekening bawaan PT") : "titipan pelanggan (tanpa uang baru)";
     inFlight.current = true;
     try {
       const ok = await askConfirm({
-        title: "Simpan kwitansi",
-        message: receiptConfirmText({ amount: totalFunds, customer: customerName, account: rek, pt: ptName }),
+        title: titipanMode ? "Simpan titipan" : "Simpan kwitansi",
+        message: receiptConfirmText({ amount: totalFunds, customer: customerName, account: rek, pt: ptName })
+          + (titipanMode ? ` Seluruh uang menjadi titipan pelanggan di ${ptName}.` : ""),
         confirmLabel: "Ya, simpan", cancelLabel: "Batal", testId: "ar-receipt-confirm",
       });
       if (!ok) return;
@@ -337,6 +348,11 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
       const diterima = sisaTitipan > 0.01 ? (data?.total_funds ?? data?.amount) : (data?.applied_total ?? data?.amount);
       const rinci = sisaTitipan > 0.01
         ? ` ${formatCurrency(data?.applied_total || 0)} melunasi tagihan, ${formatCurrency(sisaTitipan)} menjadi titipan pelanggan.` : "";
+      if (titipanMode) {   // G5-A T7 — seluruh uang menjadi titipan (tanpa "melunasi tagihan Rp 0")
+        const tunai = data?.cash_holding_id ? " Uangnya titipan tunai di tangan Anda sampai disetor." : "";
+        onDone?.(`Titipan ${data?.number || ""} (${formatCurrency(data?.amount ?? totalFunds)}) dicatat untuk ${customerName} di ${ptName}.${tunai}`, data);
+        return;
+      }
       onDone?.(`Kwitansi ${data?.number || ""} (${formatCurrency(diterima)}) dicatat untuk ${customerName}.${rinci}${extra}${bank}`, data);
     } catch (e) {
       const msg = apiErrorText(e, "Kwitansi belum bisa disimpan.");
@@ -346,8 +362,11 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
 
   const blockReason = (needsAccount || titipan) ? receiptBlockReason(payState) : "";
   // Tombol mati selalu beralasan tertulis di sampingnya (KN_37).
+  // G5-A T7 — Terima titipan non-tunai hanya oleh pemutus laporan bayar (B3); selain itu Lapor titipan.
+  const perluLapor = titipanMode && !canDecide && effectiveAmount > 0 && !pm.isCash(method);
   const reason = allPt ? TEKS_PILIH_PT : !customerId ? "Pilih pelanggan dulu." : (!loading && totalFunds < 0)
-    ? "Nominal tidak boleh minus." : (!loading && totalFunds <= 0) ? "Isi nominal diterima." : blockReason;
+    ? "Nominal tidak boleh minus." : (!loading && totalFunds <= 0) ? "Isi nominal diterima."
+      : perluLapor ? TEKS_LAPOR_TITIPAN : blockReason;
   const cashHint = titipan ? TEKS_TITIPAN
     : pm.isCash(method) ? kalimatTunai(pm.labelOf(method), needsAccount ? payState : null)
       : `${pm.labelOf(method)} → masuk Kas Besar (bank).`;
@@ -365,9 +384,13 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
         {reason && <span className="text-fs-12 text-kn-text-2"
           data-testid={allPt ? "ar-receipt-scope-note" : reason === blockReason ? "ar-receipt-account-reason" : "ar-receipt-reason"}>{reason}</span>}
         <button type="button" onClick={onClose} className="secondary-button btn-sm whitespace-nowrap" disabled={busy} data-testid="ar-receipt-cancel">Batal</button>
+        {perluLapor && onLaporTitipan && (
+          <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="ar-receipt-lapor-titipan"
+            onClick={() => onLaporTitipan({ amount: effectiveAmount, method })}>Lapor titipan</button>
+        )}
         <button type="button" data-testid="ar-receipt-submit" className="primary-button btn-sm whitespace-nowrap"
           disabled={busy || !customerId || totalFunds <= 0 || Boolean(reason)} onClick={() => submit()}>
-          {busy ? "Menyimpan…" : "Simpan kwitansi"}
+          {busy ? "Menyimpan…" : titipanMode ? "Simpan titipan" : "Simpan kwitansi"}
         </button>
       </div>
     </div>
@@ -375,7 +398,9 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
 
   return (
     <>
-      <FormModal open onClose={onClose} title={customerName ? `Terima pembayaran · ${customerName}` : "Terima pembayaran pelanggan"}
+      <FormModal open onClose={onClose}
+        title={titipanMode ? `Terima titipan · ${customerName || "pelanggan"}`
+          : customerName ? `Terima pembayaran · ${customerName}` : "Terima pembayaran pelanggan"}
         icon={Wallet} size="md" testId={testId} busy={busy || showVariance} error={error} footer={footer}>
         <div className="space-y-3">
           <p className="notice-bar info text-fs-12" data-testid="ar-receipt-pt">
@@ -431,7 +456,12 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                   orders={allocatedOrders} refRequired={refRequired} value={pay} onChange={setPay} onState={setPayState}
                   lockAccount={fromLine && Boolean(preset?.accountId)} />
               )}
-              {deposit > 0 && !cashOnly && (   // LB-T8 R16: pesanan tertahan bayar + non-pemutus = HANYA tunai baru tanpa titipan (server 409 bila titipan dipakai)
+              {titipanMode && (
+                <p className="notice-bar info text-fs-12" data-testid="ar-receipt-titipan-note">
+                  Seluruh uang menjadi titipan pelanggan di {ptName} (tanpa pesanan). Titipan hanya bisa dipakai di PT ini.
+                </p>
+              )}
+              {deposit > 0 && !cashOnly && !titipanMode && (   // LB-T8 R16: pesanan tertahan bayar + non-pemutus = HANYA tunai baru tanpa titipan (server 409 bila titipan dipakai)
                 <div className="rounded-md border border-kn-divider bg-kn-success-soft px-3 py-2" data-testid="ar-receipt-deposit-box">
                   <label className="flex cursor-pointer items-center gap-2 text-fs-12 font-semibold text-kn-success-text">
                     <input type="checkbox" data-testid="ar-receipt-use-deposit" checked={useDeposit}
@@ -444,6 +474,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                   )}
                 </div>
               )}
+              {!titipanMode && (<>
               <div>
                 <label className="field-label">Alokasi ke tagihan</label>
                 <FilterChips testId="ar-receipt-mode" ariaLabel="Alokasi ke tagihan" value={mode} onChange={setMode}
@@ -494,6 +525,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                   </div>
                 )}
               </div>
+              </>)}
               <div>
                 <label className="field-label">Catatan</label>
                 <input data-testid="ar-receipt-notes" className="field" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Opsional" />

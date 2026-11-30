@@ -48,7 +48,9 @@ const isDecidable = (r) => r?.status === "menunggu" || isStuckReport(r);
 /** Kalimat pratinjau konfirmasi Terima (satu bentuk, dipakai layar dan uji). */
 export const terimaPreviewText = (r) =>
   `Kwitansi ${formatCurrency(r.amount)} ke rekening ${r.account_name || "tujuan laporan"} akan diterbitkan` +
-  `${r.order_number ? ` untuk pesanan ${r.order_number}` : ""}. Lanjutkan?`;
+  (r.jenis === "titipan"   // G5-A T7 — laporan titipan (tanpa pesanan): seluruh uang jadi titipan pelanggan di PT laporan
+    ? ` sebagai titipan pelanggan (tanpa pesanan)${r.pt_nama ? ` di ${r.pt_nama}` : ""}`
+    : `${r.order_number ? ` untuk pesanan ${r.order_number}` : ""}`) + ". Lanjutkan?";
 
 /** G4-B T1 (D2) — laporan di atas sisa tagihan pesanan (penilaian server, laporan yang masih bisa diputus). */
 export const hasOverpay = (r) => r?.ada_kelebihan === true;

@@ -10,10 +10,15 @@
  *    (G5-A T1 — titipan per PT; Semua PT = baris per PT),
  *    `GET /store-credit/ledger?customer_id` (`ar_receipt.view`).
  *  · Kasus: `GET /customers/{id}/card/cases` (`finance_case.view`; G4-A — berhalaman, Semua | Terbuka).
+ *  · G5-A T7 (keputusan pemilik E5) — kartu angka keempat = **Posisi bersih** (`GET /customers/{id}/net-position`: piutang
+ *    − uang muka pesanan − titipan − saldo kredit; kalimat server) dan baris rinciannya; diklik → bagian Rekening Koran
+ *    (`onOpenStatement`). Semua PT = satu baris posisi bersih per PT (tidak dijumlah, N3). Komponen titipan tanpa izin
+ *    kwitansi tampil "Rp ••••" (server). Kwitansi "Terima titipan" berlabel "Titipan (tanpa pesanan)"; kwitansi tunai yang
+ *    uangnya masih di tangan pencatat bertanda "Belum disetor" / "Sudah disetor" (`setor` server).
  * Lebar tabel (kartu ±864 px; halaman CRM 1280 px kolom kanan ±686 px): kwitansi 5 kolom ±590 px; kasus 4 kolom ±500 px.
  */
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CalendarClock, Scale, Wallet } from "lucide-react";
+import { AlertTriangle, Scale, Wallet, Wallet2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { MetricRow } from "../../components/ListPageParts";
 import { formatCurrency, formatDate } from "../../utils/formatters";
@@ -22,7 +27,10 @@ import { CardListBar, CardListBody, CardListFoot, useCardList } from "../finance
 
 const PAGE = 10;
 
-export function CustomerCardHead({ customer, selectedEntity, entityLabel }) {
+/** G5-A T7 — label tanda setor kwitansi titipan tunai (`ar_receipt_service.SETOR`). */
+export const LABEL_SETOR = { belum_disetor: "Belum disetor", sebagian_disetor: "Sebagian disetor", sudah_disetor: "Sudah disetor" };
+
+export function CustomerCardHead({ customer, selectedEntity, entityLabel, onOpenStatement }) {
   const eid = selectedEntity && selectedEntity !== "all" ? selectedEntity : customer?.entity_id || "";
   const [state, setState] = useState({ loading: true, error: false, exposure: null, balance: null });
   const load = useCallback(async () => {
@@ -37,10 +45,21 @@ export function CustomerCardHead({ customer, selectedEntity, entityLabel }) {
     } catch { setState({ loading: false, error: true, exposure: null, balance: null }); }
   }, [customer.id, eid]);
   useEffect(() => { load(); }, [load]);
+  // G5-A T7 — posisi bersih per PT (dimuat sendiri: galatnya tidak mengosongkan angka lain).
+  const allPt = !selectedEntity || selectedEntity === "all";
+  const [net, setNet] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    axios.get(`${API}/customers/${customer.id}/net-position`, { params: allPt ? {} : { entity_id: selectedEntity } })
+      .then((r) => { if (alive) setNet(r.data); })
+      .catch(() => { if (alive) setNet(null); });
+    return () => { alive = false; };
+  }, [customer.id, selectedEntity, allPt]);
   const row = (k) => (state.exposure?.rows || []).find((r) => r.key === k) || {};
   const b = state.balance || {};
-  const titipan = (Number(b.deposit_balance) || 0) + (Number(b.store_credit_balance) || 0);
   const plafon = row("plafon");
+  const satu = net?.single_entity ? (net.by_entity || [])[0] : null;
+  const perPt = net && !net.single_entity ? net.by_entity || [] : [];
   return (
     <div data-testid="customer-card-head">
       <SectionState loading={state.loading && !state.exposure} error={state.error} onRetry={load} testId="customer-card-head">
@@ -50,8 +69,27 @@ export function CustomerCardHead({ customer, selectedEntity, entityLabel }) {
             icon: Wallet, testId: "customer-card-limit" },
           { label: "Lewat jatuh tempo", value: formatCurrency(b.overdue_amount || 0), icon: AlertTriangle,
             hint: Number(b.days_overdue) > 0 ? `telat terlama ${b.days_overdue} hari` : "", testId: "customer-card-overdue" },
-          { label: "Titipan & saldo kredit", value: formatCurrency(titipan), icon: CalendarClock, testId: "customer-card-deposit" },
+          { label: "Posisi bersih", value: satu ? formatCurrency(satu.bersih) : (perPt.length ? "per PT" : "—"), icon: Wallet2,
+            hint: satu?.kalimat || (perPt.length ? "lihat baris per PT di bawah" : ""), onClick: onOpenStatement,
+            testId: "customer-card-net" },
         ]} />
+        {satu && (
+          <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="customer-card-net-parts">
+            Piutang {formatCurrency(satu.piutang)} − uang muka pesanan {formatCurrency(satu.uang_muka_pesanan)} − titipan{" "}
+            {formatCurrency(satu.titipan)} − saldo kredit {formatCurrency(satu.saldo_kredit)}
+          </p>
+        )}
+        {perPt.length > 0 && (
+          <ul className="mt-1 divide-y divide-kn-divider text-fs-12" data-testid="customer-card-net-per-pt">
+            {perPt.map((x) => (
+              <li key={x.entity_id} className="flex flex-wrap justify-between gap-2 py-1">
+                <span className="min-w-0 truncate">PT {x.label} · {x.kalimat}</span>
+                <span className="whitespace-nowrap font-semibold tabular-nums">{formatCurrency(x.bersih)}</span>
+              </li>
+            ))}
+            <li className="py-1 text-kn-text-2">Semua PT: posisi bersih per PT, tidak dijumlah lintas PT.</li>
+          </ul>
+        )}
         {entityLabel && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="customer-card-head-pt">Angka untuk {entityLabel}.</p>}
       </SectionState>
     </div>
@@ -97,10 +135,20 @@ export function CustomerPaymentsSection({ customerId, selectedEntity }) {
               <tbody>
                 {items.map((r) => (
                   <tr key={r.id} data-testid={`customer-card-receipt-${r.id}`}>
-                    <td className="whitespace-nowrap font-semibold">{r.number}</td>
+                    <td className="whitespace-nowrap font-semibold">
+                      {r.number}
+                      {r.jadikan_titipan && <span className="block text-fs-12 font-normal text-kn-text-2" data-testid={`customer-card-receipt-titipan-${r.id}`}>Titipan (tanpa pesanan)</span>}
+                    </td>
                     <td className="whitespace-nowrap">{formatDate(r.receipt_date || r.created_at)}</td>
                     <td>{r.method_label || r.method || "—"}</td>
-                    <td><DocPill status={r.status === "void" ? "void" : "posted"} label={r.status === "void" ? "Dibatalkan" : "Tercatat"} /></td>
+                    <td>
+                      <DocPill status={r.status === "void" ? "void" : "posted"} label={r.status === "void" ? "Dibatalkan" : "Tercatat"} />
+                      {r.status !== "void" && LABEL_SETOR[r.setor] && (
+                        <span className="mt-0.5 block" data-testid={`customer-card-receipt-setor-${r.id}`}>
+                          <DocPill status={r.setor === "sudah_disetor" ? "done" : "pending"} label={LABEL_SETOR[r.setor]} />
+                        </span>
+                      )}
+                    </td>
                     <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(r.amount)}</td>
                   </tr>
                 ))}
