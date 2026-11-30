@@ -38,6 +38,16 @@ from db import db
 SO_DEAD_STATUSES: Tuple[str, ...] = ("cancelled", "expired", "rejected", "void", "done")
 
 #: (kunci, label, layar tujuan, koleksi, query) — urut sesuai kelaziman kerja.
+
+#: Tinjauan akhir G6 M-1 (INV-HOME-01) — SATU definisi "tagihan menunggu keputusan": diajukan (`pending_approval`) ATAU
+#: faktur jasa makloon yang SELISIHNYA menunggu persetujuan (tagihan tetap `awaiting_invoice`, pengajuan
+#: `invoice_variance_request` menunggu — G6-B T3-I3). Dipakai antrean `vendor_bill` (+ saringan jenis Hutang Usaha) dan
+#: tab "Menunggu Persetujuan" Tagihan Supplier (`GET /vendor-bills?status=pending_approval` + hitungan tabnya). `$nor`
+#: (bukan `$or`/`$and`) supaya tidak bertabrakan dengan saringan cakupan/lokasi/jenis.
+Q_TAGIHAN_MENUNGGU_ACC: Dict[str, Any] = {
+    "status": {"$in": ["pending_approval", "awaiting_invoice"]},
+    "$nor": [{"status": "awaiting_invoice", "invoice_variance_request.status": {"$ne": "menunggu"}}]}
+
 QUEUES: List[tuple] = [
     ("sales_order", "Pesanan penjualan menunggu ACC", "approval-inbox", "sales_orders",
      # SSOT persetujuan SO = `pending_approvals`; `status` lama tetap dihitung supaya
@@ -142,10 +152,10 @@ QUEUES: List[tuple] = [
     # G6-B (putaran perbaikan 1, T3-I3; L3 tanpa antrean baru) — + faktur jasa makloon yang SELISIHNYA menunggu
     # persetujuan (tagihan tetap `awaiting_invoice`, pengajuan `invoice_variance_request` menunggu). `$nor` (bukan
     # `$or`/`$and`) supaya tidak bertabrakan dengan saringan cakupan/lokasi papan.
+    # Tinjauan akhir G6 M-1 (INV-HOME-01) — definisinya SATU dengan tab "Menunggu Persetujuan" layar tujuannya
+    # (`Q_TAGIHAN_MENUNGGU_ACC`; layar dibuka dengan saringan itu, `QUEUE_PRESETS`).
     ("vendor_bill", "Tagihan supplier menunggu ACC", "vendor-bills", "vendor_bills",
-     {"status": {"$in": ["pending_approval", "awaiting_invoice"]}, "bill_type": {"$ne": "expense"},
-      "ap_ledger": {"$ne": "biaya"},
-      "$nor": [{"status": "awaiting_invoice", "invoice_variance_request.status": {"$ne": "menunggu"}}]}),
+     {**Q_TAGIHAN_MENUNGGU_ACC, "bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"}}),
     ("expense_bill", "Tagihan biaya menunggu ACC", "vendor-bills", "vendor_bills",
      {"status": "pending_approval", "$or": [{"bill_type": "expense"}, {"ap_ledger": "biaya"}]}),
     # G5-B (E7 + VB-4) — Uang Muka Pemasok tanpa PO yang diajukan (pemasok produk, mitra makloon, pemasok non-produk);
@@ -291,7 +301,10 @@ QUEUE_PRESETS: Dict[str, Dict[str, str]] = {"ai_card_second": {"tab": "actions",
                                             # G5-C — Kas Kecil dibuka di bagian Pengeluaran, saringan menunggu.
                                             "petty_expense": {"bagian": "pengeluaran",
                                                               "status": "menunggu_persetujuan"},
-                                            "reimbursement": {"bagian": "reimbursement", "status": "diajukan"}}
+                                            "reimbursement": {"bagian": "reimbursement", "status": "diajukan"},
+                                            # Tinjauan akhir G6 M-1 — Tagihan Supplier dibuka di tab "Menunggu
+                                            # Persetujuan" (definisinya `Q_TAGIHAN_MENUNGGU_ACC`, sama dengan antrean).
+                                            "vendor_bill": {"status": "pending_approval"}}
 
 
 def _preset(key: str) -> Dict[str, Any]:

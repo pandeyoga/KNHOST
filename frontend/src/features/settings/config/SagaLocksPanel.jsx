@@ -52,11 +52,18 @@ export default function SagaLocksPanel() {
       const { data: ins } = await axios.get(`${API}/saga-locks/${r.collection}/${r.id}/inspect`);
       if (ins.active) { setErr("Kunci masih aktif (proses mungkin masih berjalan) — tunggu 5 menit atau sampai tercatat gagal."); return; }
       const fx = ins.effects || [];
+      // Tinjauan akhir G6 I-2 — kiriman makloon per kiriman yang gagal di tengah: dituntaskan dengan menutup ulang
+      // penerimaannya (melanjutkan catatannya), bukan dengan penerimaan lain.
+      const kir = ins.kiriman_tertunda || [];
+      const fxLain = fx.filter((e) => e.collection !== "kiriman_setengah_jalan");
+      const pesanKir = kir.length
+        ? `KIRIMAN SETENGAH JALAN: ${kir.map((k) => `langkah ${k.seq} lewat penerimaan ${k.grn_number}`).join(", ")} — bahan di mitra mungkin sudah terpotong. Sesudah kunci dilepas, tutup ulang penerimaan itu untuk menuntaskannya. Kiriman lain, penerimaan akhir, tutup langkah, dan pembatalan langkah itu ditolak sampai tuntas. `
+        : "";
       const reason = await askReason({
         title: `Lepas kunci "${r.saga_lock?.action}" pada ${r.id}?`,
-        message: fx.length
-          ? `EFEK SUDAH TERPOSTING: ${fx.map((e) => `${e.count} ${e.collection} (${e.samples.join(", ")})`).join(" · ")}. Aksi ulang bisa menggandakan — lanjut hanya bila sudah dikompensasi/diperiksa.`
-          : "Tidak ditemukan efek hilir sesudah kunci diklaim. Aksi dapat dijalankan ulang sesudah kunci dilepas.",
+        message: pesanKir + (fxLain.length
+          ? `EFEK SUDAH TERPOSTING: ${fxLain.map((e) => `${e.count} ${e.collection} (${e.samples.join(", ")})`).join(" · ")}. Aksi ulang bisa menggandakan — lanjut hanya bila sudah dikompensasi/diperiksa.`
+          : kir.length ? "" : "Tidak ditemukan efek hilir sesudah kunci diklaim. Aksi dapat dijalankan ulang sesudah kunci dilepas."),
         reasonLabel: "Alasan pelepasan (min. 10 karakter)", reasonRequired: true, reasonMinLength: 10,
         confirmLabel: fx.length ? "Saya sudah memeriksa — lepas" : "Lepas kunci", danger: fx.length > 0,
         testId: "saga-lock-release-confirm",

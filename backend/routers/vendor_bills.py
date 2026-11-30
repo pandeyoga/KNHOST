@@ -48,7 +48,20 @@ def _lebih_tagih_msg(match: Dict[str, Any], draft: bool = False) -> str:
 
 def _hydrate(bill: Dict[str, Any]) -> Dict[str, Any]:
     bill["financials"] = bill_financials(bill)
+    if bill.get("makloon_order_id") and (bill.get("invoice_variance_request") or {}).get("status") == "menunggu":
+        # Tinjauan akhir G6 M-1 — selisih faktur jasa makloon diputus di Order Makloon: baris membawa tautannya.
+        from services.doc_refs_service import link_of
+        bill["makloon_order_link"] = link_of("makloon_order", {"id": bill["makloon_order_id"]})
     return bill
+
+
+def _saring_status(query: Dict[str, Any], status: Optional[str]) -> Dict[str, Any]:
+    """Saringan `?status=`. Tinjauan akhir G6 M-1 (INV-HOME-01) — "Menunggu Persetujuan" (`pending_approval`) = definisi
+    antrean papan `Q_TAGIHAN_MENUNGGU_ACC`: juga tagihan jasa makloon menunggu faktur yang selisihnya menunggu putusan."""
+    if status == "pending_approval":
+        from services.approval_backlog_service import Q_TAGIHAN_MENUNGGU_ACC
+        return {**query, **Q_TAGIHAN_MENUNGGU_ACC}
+    return {**query, "status": status} if status else query
 
 
 #: G4-C T8 (M25) — pembaca tagihan: SALAH SATU izin lihat jenis hutang (`vendor_bill.view` / `expense_bill.view`, ditulis
@@ -313,6 +326,8 @@ async def vendor_bill_status_counts(request: Request, entity_id: str = None, led
     agg = await db.vendor_bills.aggregate(pipeline).to_list(100)
     counts: Dict[str, int] = {row["_id"]: int(row["n"]) for row in agg if row.get("_id")}
     counts["all"] = sum(counts.values())
+    # M-1 — hitungan tab "Menunggu Persetujuan" = daftarnya (`_saring_status`), termasuk selisih faktur menunggu.
+    counts["pending_approval"] = await db.vendor_bills.count_documents(_saring_status(query, "pending_approval"))
     return counts
 
 
@@ -329,9 +344,7 @@ async def list_vendor_bills(
                                           detail=_TOLAK_LIHAT)
     _actor, terlihat, ledger = await _pembaca_tagihan(_actor, ledger)
     ctx = await entity_ctx(request)
-    query: Dict[str, Any] = {}
-    if status:
-        query["status"] = status
+    query: Dict[str, Any] = _saring_status({}, status)
     if po_id:
         query["po_id"] = po_id
     if supplier_id:

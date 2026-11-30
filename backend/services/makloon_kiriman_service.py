@@ -48,6 +48,45 @@ def kiriman_per_kiriman(step: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [k for k in step.get("partial_receipts") or [] if k.get("mode") == PER_KIRIMAN and k.get("posted")]
 
 
+async def kiriman_tertunda(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Kiriman per kiriman langkah ini yang belum tuntas: `kiriman_progress` hanya hidup selama kiriman berjalan dan
+    dicabut di tulisan akhirnya; yang tertinggal = proses gagal/mati di tengah (bahan bisa sudah dipotong, tagihan/roll
+    bisa sudah lahir). → `{seq, grn_id, grn_number}` atau None."""
+    prog = step.get("kiriman_progress") or {}
+    if not prog:
+        return None
+    gid = prog.get("grn_id") or ""
+    nomor = prog.get("grn_number") or ""
+    if not nomor and gid:
+        nomor = ((await db.goods_receipts.find_one({"id": gid}, {"_id": 0, "number": 1})) or {}).get("number") or ""
+    return {"seq": int(step.get("seq") or 0), "grn_id": gid, "grn_number": nomor or gid or "?"}
+
+
+async def tolak_bila_kiriman_tertunda(step: Dict[str, Any], *, kecuali_grn: str = "") -> None:
+    """Tinjauan akhir G6 I-2 — kiriman lain, penerimaan akhir, tutup langkah, dan batal SPK DITOLAK (409, tanpa tulisan)
+    selama langkah membawa kiriman setengah jalan milik GRN lain: dulu GRN lain menimpa kemajuannya (bahan dipotong dua
+    kali) dan penerimaan akhir mengabaikannya (kiriman yatim). GRN yang gagal ditutup ulang lalu melanjutkan dari
+    potretnya."""
+    t = await kiriman_tertunda(step)
+    if not t or (kecuali_grn and t["grn_id"] == kecuali_grn):
+        return
+    raise HTTPException(status_code=409, detail=(
+        f"Kiriman {t['grn_number']} di langkah {t['seq']} gagal di tengah dan belum tuntas (bahan mitra mungkin sudah "
+        f"terpotong). Tutup ulang penerimaan {t['grn_number']} dulu — prosesnya melanjutkan catatan yang ada — baru "
+        "kiriman, penerimaan, atau pembatalan lain untuk langkah ini bisa diproses."))
+
+
+def tarif_jasa_langkah(step: Dict[str, Any]) -> float:
+    """Tinjauan akhir G6 M-2 — ongkos jasa (tarif, tanpa biaya tambahan) langkah TERMASUK jasa kiriman per kiriman.
+    Langkah yang sudah diterima menyimpan `tariff` = jasa bagian akhir saja (tarif kumulatif − jasa kiriman); langkah
+    yang belum diterima = tarif rencana (sudah mencakup seluruh hasil). Dibaca kartu "Ongkos jasa", lencana "Ongkos"
+    langkah, dan skor mitra."""
+    t = float(step.get("tariff") or 0)
+    if step.get("status") == "received":
+        t += sum(float(k.get("service_value") or 0) for k in kiriman_per_kiriman(step))
+    return round(t, 2)
+
+
 def jumlah_roll(kir: Dict[str, Any]) -> int:
     """Jumlah roll hasil satu kiriman (dasar tarif basis per roll kumulatif)."""
     return len(kir.get("lots") or kir.get("rolls") or [])
@@ -214,8 +253,11 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
             if ada.get("mode") == PER_KIRIMAN:
                 await _preg.durable_makloon_step(order, int(seq))
             return ada
+        if order.get("status") == "cancelled":   # sama dengan `receive_step`: SPK batal = retur bahan, bukan hasil
+            raise HTTPException(status_code=409, detail="Order sudah dibatalkan — catat retur bahan, bukan kiriman hasil.")
         if step.get("status") != "issued":
             raise HTTPException(status_code=409, detail=f"Langkah MKO #{seq} sudah tidak menunggu kiriman.")
+        await tolak_bila_kiriman_tertunda(step, kecuali_grn=grn["id"])   # I-2 — sebelum tulisan apa pun
         if float(step.get("expected_output_qty") or 0) <= 0:
             return None
         eid = order.get("entity_id") or ""
@@ -233,10 +275,13 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
         mode_hutang = await _ap.ap_mode(eid)
         # ── KLAIM saga berversi (satu kiriman per SPK pada satu saat; langkah yang dibaca = langkah yang ditulis) ──
         try:
+            # I-2 — prasyarat juga: kemajuan kiriman yang tertinggal (bila ada) milik GRN INI (null = tidak ada).
             order = await _saga.claim(
                 "makloon_orders", mko_id, "makloon_kiriman", actor=actor.get("name", ""),
-                precondition={"steps": {"$elemMatch": {"seq": int(seq), "status": "issued",
+                precondition={"status": {"$ne": "cancelled"},
+                              "steps": {"$elemMatch": {"seq": int(seq), "status": "issued",
                                                        "partial_receipts.grn_id": {"$ne": grn["id"]},
+                                                       "kiriman_progress.grn_id": {"$in": [grn["id"], None]},
                                                        "kiriman_n": step.get("kiriman_n")}}})
             break
         except HTTPException as exc:
@@ -251,13 +296,19 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
     async def simpan() -> None:
         await db.makloon_orders.update_one(milik, {"$set": {"steps.$.kiriman_progress": prog}})
 
-    if prog.get("grn_id") != grn["id"] or not prog.get("hit"):
+    if prog and prog.get("grn_id") != grn["id"]:
+        # I-2 — kemajuan GRN lain TIDAK PERNAH ditimpa (efeknya bisa sudah terjadi); prasyarat klaim sudah menyaringnya,
+        # ini jaring terakhir. Belum ada tulisan kiriman ini → kunci dilepas.
+        await _saga.release("makloon_orders", mko_id, token)
+        await tolak_bila_kiriman_tertunda(step, kecuali_grn=grn["id"])
+    if not prog.get("hit"):
         try:
             hit = await _hitung(order, step, q=q, rolls_in=rolls_in, out_prod=out_prod)
         except HTTPException:
             await _saga.release("makloon_orders", mko_id, token)   # belum ada tulisan apa pun
             raise
-        prog = {"grn_id": grn["id"], "op_id": new_id("kir"), "n": hit["n"], "hit": hit}
+        prog = {"grn_id": grn["id"], "grn_number": grn.get("number") or "", "op_id": new_id("kir"), "n": hit["n"],
+                "hit": hit}
         await simpan()
     hit = prog["hit"]
     n, f, jasa, jejak_tarif = hit["n"], float(hit["f"]), float(hit["jasa"]), hit["jejak_tarif"]
@@ -348,13 +399,18 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
               "note": f"Step {seq}: kiriman ke-{n} {q:g} {step.get('output_unit') or ''} via {entry.get('grn_number')}"
                       f" langsung jadi stok — bahan {rupiah(bahan)} ({f * 100:.1f} % bahan di mitra) + jasa "
                       f"{rupiah(jasa)} = {rupiah(nilai)}"}
+        # Tinjauan akhir G6 I-2 — kemajuan yang tertinggal kini MENGHENTIKAN pintu lain, jadi pencabutannya harus pasti.
+        # Jalur langkah ditulis dengan INDEKS (filter `steps.<i>.seq` = seq; setara operator posisi di MongoDB): database
+        # tiruan uji tidak mencabut `steps.$.…` bila update yang sama mendorong medan puncak (`timeline`).
+        i = next(j for j, x in enumerate(order["steps"]) if int(x.get("seq") or 0) == int(seq))
+        p = f"steps.{i}"
         res = await db.makloon_orders.update_one(
-            milik,
-            {"$set": {"updated_at": now, "steps.$.gl_status": "pending"},
-             "$inc": {"steps.$.kiriman_qty": q, "steps.$.kiriman_value": nilai, "steps.$.kiriman_service": jasa,
-                      "steps.$.kiriman_material": bahan, "steps.$.kiriman_n": 1},
-             "$push": {"steps.$.partial_receipts": kir, "timeline": tl},
-             "$unset": {"steps.$.kiriman_progress": "", "saga_lock": ""}})
+            {"id": mko_id, "saga_lock.token": token, f"{p}.seq": step.get("seq")},
+            {"$set": {"updated_at": now, f"{p}.gl_status": "pending"},
+             "$inc": {f"{p}.kiriman_qty": q, f"{p}.kiriman_value": nilai, f"{p}.kiriman_service": jasa,
+                      f"{p}.kiriman_material": bahan, f"{p}.kiriman_n": 1},
+             "$push": {f"{p}.partial_receipts": kir, "timeline": tl},
+             "$unset": {f"{p}.kiriman_progress": "", "saga_lock": ""}})
         if res.matched_count != 1:
             raise HTTPException(status_code=409, detail="Kunci kiriman sudah dilepas proses lain — muat ulang order.")
     except HTTPException:

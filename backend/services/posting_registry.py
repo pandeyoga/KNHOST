@@ -15,7 +15,7 @@ koleksi, saringan "jurnal gagal", nomor, nominal, dan jalur ulang tiap jenis (`0
                    `post_*` yang dipanggil memeriksa `_already_posted`, jadi ulang tidak menggandakan jurnal. Gagal lagi →
                    melempar (router: 409 "Posting masih gagal: …", penanda galat diperbarui `post_durable`)
   per_step         (opsional) satu baris panel per unsur larik yang gagal; id baris = `<id dokumen>:<seq>`. Lariknya
-                   `items_field` (bawaan `steps`), nominal unsur `item_amount` (bawaan `makloon_step_amount`), sebutan
+                   `items_field` (bawaan `steps`), nominal unsur `item_amount` (bawaan `makloon_step_panel_amount`), sebutan
                    unsur di nomor baris `item_label` (bawaan "langkah") — PK-28 memakai `grir_clearings[]`
   link             (opsional) tujuan tautan tetap bila jenis dokumennya tidak ada di `DOC_TYPES`; `link_id_field`
                    (opsional) = field id dokumen tujuan (bawaan `id`), mis. entri penyusutan → asetnya
@@ -162,6 +162,11 @@ def makloon_step_source(order: Dict[str, Any], seq: int) -> tuple:
         part = rets[-1].get("gl_part") or ""
         return "subcon_issue_reversal", src + (f":{part}" if part else "")
     if step.get("status") == "received":
+        if _moves(step) and float((step.get("tutup_kiriman") or {}).get("nilai") or 0) > 0.005 \
+                and makloon_step_amount(step) <= 0.005:
+            # Tinjauan akhir G6 M-3 — langkah ditutup tanpa hasil tambahan: jurnal terima akhirnya Rp 0 (tidak terbit),
+            # jurnal utamanya = jurnal nilai penutup (dulu `not_required` walau jurnal penutup terbit/kurang).
+            return "subcon_tutup_kiriman", src
         return ("subcon_receipt", src) if _moves(step) else ("subcon_service", step.get("service_bill_id") or "")
     return "subcon_issue", src
 
@@ -169,11 +174,23 @@ def makloon_step_source(order: Dict[str, Any], seq: int) -> tuple:
 def makloon_step_amount(step: Dict[str, Any]) -> float:
     """Nominal jurnal UTAMA langkah. Terima hasil = hasil + sisa − nilai kiriman sebagian yang sudah dijurnal per kiriman
     (G6-B O9-4; langkah menyimpan TOTAL hasil, jurnal akhir hanya bagian kiriman terakhir)."""
+    if step.get("status") == "received" and _moves(step):
+        return round(_nilai_akhir_dan_tutup(step) - float((step.get("tutup_kiriman") or {}).get("nilai") or 0), 2)
+    return makloon_step_panel_amount(step)
+
+
+def _nilai_akhir_dan_tutup(step: Dict[str, Any]) -> float:
+    return float(step.get("output_value") or 0) + float(step.get("byproduct_value") or 0) \
+        - float(step.get("kiriman_value") or 0)
+
+
+def makloon_step_panel_amount(step: Dict[str, Any]) -> float:
+    """Nominal baris Posting Gagal langkah makloon. Sama dengan `makloon_step_amount`, kecuali langkah yang DITUTUP
+    tanpa hasil tambahan (G6-B R1): jurnal terima akhirnya Rp 0, jurnal yang menunggu = nilai penutup (tinjauan akhir
+    G6 M-3; dulu panel menampilkan Rp 0) → hasil + sisa − kiriman per kiriman (terima akhir + nilai penutup)."""
     if step.get("status") == "received":
         if _moves(step):
-            return round(float(step.get("output_value") or 0) + float(step.get("byproduct_value") or 0)
-                         - float(step.get("kiriman_value") or 0)
-                         - float((step.get("tutup_kiriman") or {}).get("nilai") or 0), 2)
+            return round(_nilai_akhir_dan_tutup(step), 2)
         return round(float(step.get("service_value") or 0), 2)
     return round(float(step.get("material_value") or 0), 2)
 
@@ -1154,7 +1171,7 @@ def rows_of(kind: str, doc: Dict[str, Any]) -> List[Dict[str, Any]]:
     base = {"kind": kind, "kind_label": spec["label"], "entity_id": pick(doc, spec["entity_field"]) or "",
             "updated_at": doc.get("updated_at") or doc.get("created_at") or "", "link": _link(spec, doc, number)}
     if spec.get("per_step"):
-        amount_of, unsur = spec.get("item_amount") or makloon_step_amount, spec.get("item_label") or "langkah"
+        amount_of, unsur = spec.get("item_amount") or makloon_step_panel_amount, spec.get("item_label") or "langkah"
         return [{**base, "id": f"{doc['id']}:{st.get('seq')}", "number": f"{number} · {unsur} {st.get('seq')}",
                  "amount": amount_of(st), "error": st.get("gl_error") or "",
                  "failed_at": st.get("gl_failed_at") or base["updated_at"]}

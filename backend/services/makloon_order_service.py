@@ -27,7 +27,7 @@ from fastapi import HTTPException
 
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
-from core_utils import new_id, now_iso, parse_decimal, safe_doc, rupiah
+from core_utils import from_cents, new_id, now_iso, parse_decimal, safe_doc, rupiah
 from services import stock_bucket_service as sb
 from services import gl_service as gl
 from services import contract_service as cs
@@ -1608,6 +1608,10 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             detail=f"Langkah {seq} ({step.get('stage_label') or step.get('process_type')}) "
                    "adalah JASA MURNI — tidak ada kain yang diterima. Selesaikan dengan "
                    "aksi \"Catat Jasa\".")
+    # Tinjauan akhir G6 I-2 — kiriman per kiriman yang gagal di tengah dituntaskan dulu (GRN-nya ditutup ulang);
+    # penerimaan akhir/tutup langkah tidak boleh mengabaikannya (bahan sudah terpotong tanpa jurnal & roll).
+    from services.makloon_kiriman_service import tolak_bila_kiriman_tertunda
+    await tolak_bila_kiriman_tertunda(step)
     if not can_set_service_value:   # PK-38 (IA-08) — sebelum klaim & konsumsi roll input
         data = _nilai_jasa_dari_kontrak(data, step)
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum roll hasil lahir (jurnal WIP → persediaan).
@@ -1706,9 +1710,11 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     n_pend = len(pend)
     # G6-B R1 (T5) — klaim BERVERSI: kiriman per kiriman yang dibaca di atas (`kir`) = yang ada saat dikunci
     # (`kiriman_n`); kiriman lain yang selesai di sela baca dan klaim → 409 tanpa tulisan (ulang memakai angka baru).
+    # I-2 — prasyarat juga: tidak ada kiriman setengah jalan di langkah ini (muncul di sela baca dan klaim → 409).
     order = await _saga.claim("makloon_orders", mko_id, "makloon_receive_step", actor=actor_name,
                               precondition={"steps": {"$elemMatch": {"seq": step["seq"], "status": "issued",
-                                                                     "kiriman_n": step.get("kiriman_n")}}})
+                                                                     "kiriman_n": step.get("kiriman_n"),
+                                                                     "kiriman_progress": {"$exists": False}}}})
     token = order["saga_lock"]["token"]
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — baris Riwayat saga didorong, bukan menimpa larik
     step = _find_step(order, seq)
@@ -2032,6 +2038,13 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                                              _tulisan_akhir_saga(order, tl_awal))
     if res.matched_count != 1:
         raise HTTPException(status_code=409, detail="Kunci penerimaan sudah dilepas proses lain — muat ulang order.")
+    if tutup_kiriman and float(tutup_kiriman.get("nilai") or 0) > 0.005 and tutup_kiriman.get("per_roll"):
+        # Tinjauan akhir G6 M-3 — EFEK nilai penutup ke biaya roll kiriman segera sesudah tulisan akhir (pola selisih
+        # faktur & susut abnormal), tidak menunggu resep jurnal sampai ke situ: jurnal yang lebih dulu gagal tidak lagi
+        # menahan biaya roll (roll terjual di sela memakai biaya lama). Idempoten per `ref`; resep memanggilnya lagi.
+        from services import makloon_ap_service as _ap_t
+        await _ap_t.terapkan_ke_roll(tutup_kiriman["ref"], tutup_kiriman["per_roll"], naik=True, actor=actor_name,
+                                     alasan="makloon_tutup_kiriman")
     await _post_step_gl(order, step)
     await _link_staged_receipts(pend, data.get("grn_id") or "", service_bill_id, seq)
     await _release_leftover_reservation(order, actor_name)
@@ -2232,7 +2245,8 @@ def _recompute_status_and_costing(order: Dict[str, Any]) -> None:
         if val:
             material_cost = val
             break
-    service_cost = round(sum(float(s.get("tariff", 0) or 0) for s in steps), 2)
+    from services.makloon_kiriman_service import tarif_jasa_langkah   # M-2 — termasuk jasa kiriman per kiriman
+    service_cost = round(sum(tarif_jasa_langkah(s) for s in steps), 2)
     aux_cost = round(sum(float(s.get("aux_cost", 0) or 0) for s in steps), 2)
     byproduct_credit = round(sum(float(s.get("byproduct_value", 0) or 0) for s in steps), 2)
     hpp_output = 0.0
@@ -2293,10 +2307,16 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
     if any(s.get("status") == "received" for s in order.get("steps", [])):
         raise HTTPException(status_code=409,
                             detail="Ada step yang sudah diterima — order tidak bisa dibatalkan")
+    # Tinjauan akhir G6 I-2 — kiriman per kiriman setengah jalan dituntaskan dulu: bahan yang sudah terpotong tanpa
+    # jurnal tidak terbaca retur/susut bahan sesudah batal.
+    from services.makloon_kiriman_service import tolak_bila_kiriman_tertunda
+    for _s in order.get("steps", []):
+        await tolak_bila_kiriman_tertunda(_s)
     # FIX-3b (B2b STM-OUT-6 / MKO-02) — klaim berprasyarat (status hidup, tidak ada langkah diterima) lalu baca ULANG
-    # dokumen dari klaim; tulisan akhir CAS token (dulu replace_one dari snapshot).
+    # dokumen dari klaim; tulisan akhir CAS token (dulu replace_one dari snapshot). I-2 — juga tanpa kiriman tertunda.
     _lk = await _saga.claim("makloon_orders", mko_id, "mko_cancel", actor=actor_name,
-                            precondition={"status": {"$nin": [COMPLETED, CANCELLED]}, "steps.status": {"$ne": "received"}})
+                            precondition={"status": {"$nin": [COMPLETED, CANCELLED]}, "steps.status": {"$ne": "received"},
+                                          "steps.kiriman_progress": {"$exists": False}})
     _tok = (_lk.get(_saga.LOCK) or {}).get("token")
     order = {k: v for k, v in _lk.items() if k != _saga.LOCK}
     tl_awal = len(order.get("timeline") or [])   # G4 MT I-1
@@ -2533,7 +2553,8 @@ async def return_cancelled_material(mko_id: str, seq: int, *, reason: str, roll_
                                     partial: Optional[List[Dict[str, Any]]] = None,
                                     actor_name: str = "system") -> Dict[str, Any]:
     """P05 DEC-13 + L00 — retur bahan (seluruh atau sebagian roll) dari mitra untuk MKO batal.
-    Nilai WIP dibalik pro-rata qty yang benar-benar kembali; sisa tetap di mitra (WIP tetap)."""
+    Nilai WIP dibalik = nilai roll yang benar-benar kembali (tinjauan akhir G6 I-1; dulu pro-rata qty dari nilai bahan
+    saat dikirim); sisa tetap di mitra (WIP tetap)."""
     if len((reason or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="Alasan/keterangan retur wajib diisi (min. 5 karakter).")
     from services import atomic_claim as _claim
@@ -2560,12 +2581,13 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
     step = _find_step(order, seq)
     if step.get("status") != "issued" or not step.get("awaiting_return"):
         raise HTTPException(status_code=409, detail=f"Langkah {seq} tidak punya bahan yang menunggu retur.")
-    remaining_qty = await sb.subcon_qty_by_ref(step["issue_ref"])
     returns = step.get("material_returns") or []
-    remaining_value = round(float(step.get("material_value", 0) or 0)
-                            - sum(float(r.get("value") or 0) for r in returns)
-                            - sum(float(x.get("value") or 0) for x in step.get("material_losses") or []
-                                  if x.get("status") == "posted"), 2)
+    # Tinjauan akhir G6 I-1 — nilai bahan di mitra = nilai roll `subcon` langkah (buku pembantu WIP), dibaca SEBELUM roll
+    # dipindah. Dulu `material_value` (saat dikirim) − retur − susut: bahan yang sudah keluar lewat kiriman per kiriman
+    # (G6-B O9-4) ikut dibalik lagi (1-1300 lebih, WIP SPK negatif).
+    from services.makloon_loss_service import nilai_roll_di_mitra
+    from services.roll_service import roll_value_cents
+    sebelum = await nilai_roll_di_mitra(step["issue_ref"])
     # L04 — retur SEBAGIAN panjang satu roll: roll dipecah, anak kembali ke gudang, induk tetap di mitra.
     whole = list(roll_ids or [])
     all_ids = whole + [str(p.get("roll_id") or "") for p in partial or []]
@@ -2589,6 +2611,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
     if (roll_ids is not None or partial is not None) and not whole and not cut:
         raise HTTPException(status_code=400, detail="Pilih minimal satu roll yang kembali dari mitra.")
     moved = {"released": 0.0, "rolls": 0, "roll_ids": []}
+    value_sen = 0
     if whole or (roll_ids is None and partial is None):
         try:
             moved = await sb.move_rolls_by_ref(step["issue_ref"], "available", movement_type="subcon_return_cancel",
@@ -2596,6 +2619,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
                                                from_statuses=["subcon"])   # FIX-3b (MKO-03) — hanya yang masih di mitra
         except HTTPException:
             raise HTTPException(status_code=409, detail="Roll yang dipilih tidak (lagi) berada di mitra untuk langkah ini.")
+        value_sen += sum(sebelum[r]["sen"] for r in moved["roll_ids"] if r in sebelum)
     for c in cut:
         child = await sb.split_off_from_ref(step["issue_ref"], c["roll_id"], c["qty"], "available",
                                             movement_type="subcon_return_cancel")
@@ -2603,6 +2627,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
             moved.setdefault("failed", []).append(c["roll_id"])
             continue
         moved["released"] = round(float(moved["released"]) + c["qty"], 2)
+        value_sen += roll_value_cents(child)   # anak = potongan induk, biaya per satuan sama
         moved["roll_ids"] = [*moved["roll_ids"], child["id"]]
         moved["rolls"] = len(moved["roll_ids"])
         moved.setdefault("split", []).append({"parent_roll_id": c["roll_id"], "child_roll_id": child["id"],
@@ -2611,7 +2636,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
         raise HTTPException(status_code=409, detail="Roll yang dipilih sudah dicatat kembali sebelumnya.")
     left = await sb.subcon_qty_by_ref(step["issue_ref"])
     qty = float(moved.get("released") or 0)
-    value = remaining_value if left <= 1e-6 else round(remaining_value * qty / remaining_qty, 2) if remaining_qty else 0.0
+    value = from_cents(value_sen)
     part = "" if (not returns and left <= 1e-6) else hashlib.sha1(
         ",".join(sorted(moved["roll_ids"])).encode()).hexdigest()[:12]
     # PK-18 — jurnal pembalik diterbitkan sesudah retur tersimpan (`_post_step_gl`); `gl_part` = akhiran sumbernya.
@@ -2620,7 +2645,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
                     "split": moved.get("split") or [], "failed_partial_roll_ids": moved.get("failed") or [],
                     "ignored_roll_ids": sorted(set(whole) - set(moved["roll_ids"]))})
     step["material_returns"] = returns
-    step["material_value_open"] = round(remaining_value - value, 2)   # nilai bahan yang MASIH di mitra
+    step["material_value_open"] = from_cents(sum(x["sen"] for x in sebelum.values()) - value_sen)   # MASIH di mitra
     step["returned_qty"] = round(sum(float(r.get("qty") or 0) for r in returns), 2)
     step["gl_status"] = "pending"
     if left <= 1e-6:
@@ -2667,8 +2692,10 @@ async def makloon_order_detail(mko_id: str) -> Optional[Dict[str, Any]]:
     if not o:
         return None
     # Enrich: subcon qty aktif per step (untuk UI)
+    from services.makloon_kiriman_service import tarif_jasa_langkah
     for s in o.get("steps", []):
         s["subcon_qty"] = await sb.subcon_qty_by_ref(s["issue_ref"]) if s.get("status") == "issued" else 0.0
+        s["tariff_total"] = tarif_jasa_langkah(s)   # M-2 — lencana "Ongkos" langkah (termasuk jasa kiriman)
         # FASE T — aksi yang SAH untuk langkah ini. Dihitung server supaya layar tidak
         # menebak: langkah jasa murni tidak punya tombol Issue/Terima sama sekali.
         flow = str(s.get("material_flow") or FLOW_MOVES)
