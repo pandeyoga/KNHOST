@@ -734,6 +734,43 @@ async def repost_depreciation_entry(entry: Dict[str, Any], actor: Optional[Dict[
     await _post_dep_entry(a, entry, raise_on_fail=True)
 
 
+async def record_usage(asset_id: str, period: str, quantity: Any, actor: Dict[str, Any],
+                       note: str = "") -> Dict[str, Any]:
+    """G3-E2 (O6-1) — unit produksi: catat pemakaian satu periode (jam mesin, meter kain, …). Periode yang sudah
+    diklaim/disusutkan terkunci (tulisan bersyarat `depreciation_periods ≠ periode`), jadi angka di entri penyusutan
+    dan register tidak bisa bergeser sesudahnya. Tanpa jurnal; jurnalnya lahir saat penyusutan periode itu jalan."""
+    from services import periodic_posting
+    a = await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0})
+    if not a:
+        raise AssetError("Aset tidak ditemukan.", 404)
+    await _assert_usable(a)
+    if dm.method_of(a) != "units_of_production" and dm.segment_at(
+            a, int(a.get("depreciated_months") or 0))["method"] != "units_of_production":
+        raise AssetError("Aset ini tidak memakai metode unit produksi.", 409)
+    period = str(period or "").strip()[:7]
+    periodic_posting.assert_period_started(period)   # bentuk TTTT-BB + periode depan ditolak (ValueError → 400)
+    mulai = dm.asset_start(a)
+    if period < mulai:
+        raise AssetError(f"Aset ini mulai disusutkan {mulai}; pemakaian sebelum itu tidak dicatat.", 400)
+    try:
+        qty = round(float(quantity), 4)
+    except (TypeError, ValueError):
+        qty = -1.0
+    if isinstance(quantity, bool) or qty < 0:
+        raise AssetError("Pemakaian harus angka ≥ 0.", 400)
+    terkunci = AssetError(f"Pemakaian periode {period} sudah dipakai penyusutan dan tidak bisa diubah.", 409)
+    if period in (a.get("depreciation_periods") or []) or period in (a.get("applied_periods") or []):
+        raise terkunci
+    row = {"quantity": qty, "note": (note or "").strip()[:200], "by": actor.get("name", ""), "at": now_iso()}
+    res = await db.fin_fixed_assets.update_one(
+        {"id": asset_id, "status": a.get("status"), "depreciation_periods": {"$ne": period},
+         "applied_periods": {"$ne": period}},
+        {"$set": {f"usage.{period}": row, "updated_at": now_iso()}})
+    if not res.matched_count:
+        raise terkunci
+    return await get_asset(asset_id) or {}
+
+
 async def run_depreciation(period: str, actor: Dict[str, Any],
                            asset_id: Optional[str] = None,
                            scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -758,6 +795,7 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
     posted: List[Dict[str, Any]] = []
     failed: List[Dict[str, Any]] = []
     skipped_assets: List[Dict[str, Any]] = []
+    recorded_zero: List[Dict[str, Any]] = []   # G3-E2 — unit produksi berpemakaian 0 (tanpa jurnal)
     skipped = 0
     total = 0.0
 
@@ -804,7 +842,8 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
                     failed.append({"asset_id": a["id"], "number": a.get("number", ""), "error": res["error"]})
                 continue
             if st in (None, "", "posted", "not_required") and period not in (a.get("applied_periods") or []) \
-                    and float(done.get("amount") or 0) > EPS and a.get("applied_periods") is not None:
+                    and (float(done.get("amount") or 0) > EPS or st == "not_required") \
+                    and a.get("applied_periods") is not None:   # G3-E2 — entri nol unit produksi juga diterapkan
                 await _apply_dep_to_register(a, period, float(done["amount"]), depreciable, life)
             lewati(a)
             continue
@@ -837,7 +876,9 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
         if not won:
             lewati(a)
             continue
-        if amt <= EPS:
+        seg_method = dm.segment_at(a, int(a.get("depreciated_months") or 0))["method"]
+        nol = amt <= EPS and seg_method == "units_of_production"   # pemakaian 0: periode maju tanpa jurnal
+        if amt <= EPS and not nol:
             lewati(a)
             continue
         new_acc = round(acc + amt, 2)
@@ -847,12 +888,17 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
             "asset_id": a["id"], "asset_number": a.get("number", ""),
             "entity_id": a.get("entity_id", ""), "period": period, "amount": amt,
             "accumulated_after": new_acc, "book_value_after": round(cost - new_acc, 2),
-            "method": dm.segment_at(a, int(a.get("depreciated_months") or 0))["method"],   # G3-E2
-            "estimate_rev": int(a.get("estimate_rev") or 0),
+            "method": seg_method, "estimate_rev": int(a.get("estimate_rev") or 0),   # G3-E2
+            "units": dm.usage_of(a, period) if seg_method == "units_of_production" else None,
             "je_id": "", "je_number": "", "journal_date": tgl_pt.get(a.get("entity_id", ""), ""),   # PK-22
-            "gl_status": "pending", "gl_error": "", "gl_label": f"{a.get('number', '')} · {period}",
+            "gl_status": "not_required" if nol else "pending", "gl_error": "",
+            "gl_label": f"{a.get('number', '')} · {period}",
             "created_by": actor.get("name", "system"), "created_at": now_iso(),
         }}, upsert=True)
+        if nol:   # entri nol: tidak ada jurnal; register maju satu periode (akumulasi tetap)
+            await _apply_dep_to_register(a, period, 0.0, depreciable, life)
+            recorded_zero.append({"asset_id": a["id"], "number": a.get("number", ""), "name": a.get("name", "")})
+            continue
         entry = await db.fin_depreciation_entries.find_one({"id": eid}, {"_id": 0})
         res = await _post_dep_entry(a, entry)
         if res["status"] != "posted":
@@ -866,7 +912,8 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
                        "book_value": round(float(fresh.get("book_value") or 0), 2),
                        "status": fresh.get("status", "active")})
     return {"period": period, "posted": len(posted), "skipped": skipped,
-            "total_amount": total, "assets": posted, "failed": failed, "skipped_assets": skipped_assets}
+            "total_amount": total, "assets": posted, "failed": failed, "skipped_assets": skipped_assets,
+            "recorded_zero": recorded_zero}
 
 
 def _expected_period(a: Dict[str, Any], start: str) -> str:

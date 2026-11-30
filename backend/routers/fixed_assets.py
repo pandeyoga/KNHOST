@@ -58,6 +58,13 @@ class RunDepreciationIn(BaseModel):
     entity_id: Optional[str] = ""
 
 
+class UsageIn(BaseModel):
+    """G3-E2 — pemakaian satu periode untuk aset bermetode unit produksi."""
+    period: str
+    quantity: Any = None
+    note: Optional[str] = ""
+
+
 class DisposeIn(BaseModel):
     proceeds: float = 0
     date: Optional[str] = ""
@@ -176,6 +183,20 @@ async def patch_fixed_asset(asset_id: str, payload: FixedAssetPatch, request: Re
     if a is None:
         raise HTTPException(status_code=404, detail="Aset tidak ditemukan")
     await audit(actor.get("name", ""), "fixed_asset_updated", "fixed_asset", asset_id, {})
+    return a
+
+
+@router.post("/fixed-assets/{asset_id}/usage")
+async def record_fixed_asset_usage(asset_id: str, payload: UsageIn, request: Request) -> Dict[str, Any]:
+    """G3-E2 (O6-1) — catat pemakaian periode (unit produksi). Periode yang sudah disusutkan terkunci (409)."""
+    actor = await require_permission(request, "fixed_asset", "update")
+    await guard_doc(request, "fin_fixed_assets", await svc.get_asset(asset_id), not_found="Aset tidak ditemukan")
+    try:
+        a = await svc.record_usage(asset_id, payload.period, payload.quantity, actor, payload.note or "")
+    except ValueError as e:
+        raise _galat(e)
+    await audit(actor.get("name", ""), "fixed_asset_usage_recorded", "fixed_asset", asset_id,
+                {"period": payload.period, "quantity": payload.quantity})
     return a
 
 
