@@ -69,6 +69,29 @@ async def test_G6A_T9_U2_isi_templat_ditolak(klien, db, h):
     assert await db.recurring_templates.count_documents({}) == n0
 
 
+async def test_G6A_T9_U2b_isi_templat_akun_rekening_ditolak(klien, db, h):
+    """Putaran perbaikan 1 (minor T9) — kasus akun rekening brief U2: akun bagan ber-`bank_account_id` (sub-akun rekening
+    Kas & Bank 1) ditolak 400 berkalimat yang sama dengan jurnal manual, tanpa templat tersimpan; saat disimpan maupun
+    saat diubah."""
+    from services import cash_account_mode as mode
+    rek = {"id": "rek_g6a_t9", "name": "BCA G6A T9", "entity_id": KSC, "account_type": "bank",
+           "cash_type": "kas_besar", "is_active": True, "opening_balance": 0}
+    await db.bank_accounts.insert_one(dict(rek))
+    kode = await mode.buat_subakun(rek)
+    assert (await db.gl_accounts.find_one({"code": kode}, {"_id": 0}))["bank_account_id"] == rek["id"]
+    lines = [{"account_code": "6-4100", "debit": 1000, "credit": 0},
+             {"account_code": kode, "debit": 0, "credit": 1000}]
+    n0 = await db.recurring_templates.count_documents({})
+    r = await klien.post(URL, headers=h, json=_isi(name="Rekening U2b", lines=lines))
+    assert r.status_code == 400, r.text
+    assert f"Akun {kode} adalah akun rekening BCA G6A T9" in r.json()["detail"], r.text
+    assert await db.recurring_templates.count_documents({}) == n0
+    r = await klien.post(URL, headers=h, json=_isi(name="Rekening U2b sah"))
+    assert r.status_code == 200, r.text
+    r = await klien.patch(f"{URL}/{r.json()['id']}", headers=h, json={"lines": lines})
+    assert r.status_code == 400 and "akun rekening" in r.text, r.text
+
+
 async def test_G6A_T9_U1_U3_draf_jurnal_akhir_periode_satu_kali(klien, db, h):
     r = await klien.post(URL, headers=h, json=_isi())
     assert r.status_code == 200, r.text
