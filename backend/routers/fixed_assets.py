@@ -36,6 +36,17 @@ class FixedAssetIn(BaseModel):
     funding_source: Optional[str] = ""    # PK-23 (FY-03) — wajib: kas · hutang · saldo_awal
     account_id: Optional[str] = ""        # PK-23 — rekening kas/bank untuk sumber `kas`
     notes: Optional[str] = ""
+    serial_number: Optional[str] = ""     # G6-C (14-AT-13) — nomor seri, lokasi kerja, pemegang
+    location_id: Optional[str] = ""
+    holder_name: Optional[str] = ""
+
+
+class PindahLokasiIn(BaseModel):
+    """G6-C (14-AT-13) — pindah lokasi kerja / pemegang dalam PT (tanpa jurnal)."""
+    location_id: Optional[str] = ""
+    holder_name: Optional[str] = None
+    date: Optional[str] = ""
+    note: Optional[str] = ""
 
 
 class FixedAssetPatch(BaseModel):
@@ -51,6 +62,9 @@ class FixedAssetPatch(BaseModel):
     declining_rate_pct: Optional[float] = None
     units_total: Optional[float] = None
     unit_label: Optional[str] = None
+    serial_number: Optional[str] = None   # G6-C
+    holder_name: Optional[str] = None
+    location_id: Optional[str] = None     # ditolak bila berubah: lokasi lewat Pindah lokasi
 
 
 class RunDepreciationIn(BaseModel):
@@ -103,10 +117,14 @@ def _galat(e: ValueError) -> HTTPException:
 
 
 @router.get("/fixed-assets")
-async def list_fixed_assets(request: Request, entity_id: str = Query(None)) -> List[Dict[str, Any]]:
+async def list_fixed_assets(request: Request, entity_id: str = Query(None),
+                            location_id: str = Query(None)) -> List[Dict[str, Any]]:
     await require_permission(request, "fixed_asset", "view")
     ctx = await entity_ctx(request)
-    return await svc.list_assets(scope=_scope(ctx, entity_id))
+    scope = _scope(ctx, entity_id)
+    if location_id:   # G6-C (14-AT-13) — saring lokasi kerja
+        scope = {**scope, "location_id": location_id}
+    return await svc.list_assets(scope=scope)
 
 
 @router.get("/fixed-assets/meta")
@@ -129,6 +147,7 @@ async def fixed_asset_meta(request: Request, entity_id: str = Query(None)) -> Di
         "acc_dep_account": gl_service.ACC_FA_ACCUM_DEP,
         "dep_expense_account": gl_service.ACC_DEP_EXPENSE,
         "funding_sources": await svc.funding_options(eid),
+        "lokasi": await svc.lokasi_options(),   # G6-C (14-AT-13) — lokasi kerja aktif
     }
 
 
@@ -238,6 +257,21 @@ async def record_fixed_asset_usage(asset_id: str, payload: UsageIn, request: Req
         raise _galat(e)
     await audit(actor.get("name", ""), "fixed_asset_usage_recorded", "fixed_asset", asset_id,
                 {"period": payload.period, "quantity": payload.quantity})
+    return a
+
+
+@router.post("/fixed-assets/{asset_id}/pindah-lokasi")
+async def pindah_lokasi_fixed_asset(asset_id: str, payload: PindahLokasiIn, request: Request) -> Dict[str, Any]:
+    """G6-C (14-AT-13) — pindah lokasi kerja / pemegang aset dalam PT, berriwayat, tanpa jurnal."""
+    actor = await require_permission(request, "fixed_asset", "update")
+    await guard_doc(request, "fin_fixed_assets", await svc.get_asset(asset_id), not_found="Aset tidak ditemukan")
+    try:
+        a = await svc.pindah_lokasi(asset_id, payload.model_dump(), actor)
+    except ValueError as e:
+        raise _galat(e)
+    h = (a.get("location_history") or [{}])[-1]
+    await audit(actor.get("name", ""), "fixed_asset_moved", "fixed_asset", asset_id,
+                {"from": h.get("from"), "to": h.get("to"), "holder": h.get("holder_to")})
     return a
 
 

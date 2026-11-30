@@ -507,6 +507,7 @@ async def create_asset(payload: Dict[str, Any], actor: Dict[str, Any], *, entity
     await _check_asset_account(ent, asset_acc)
     fund = {"funding_account": "", "account_id": "", "cash_type": ""} if sumber_tagihan \
         else await _resolve_funding(ent, source, payload.get("account_id") or "")
+    await lokasi_sah(payload.get("location_id") or "")   # G6-C (14-AT-13)
     acq_date = tanggal_buku(payload.get("acquisition_date") or "")
     await _preflight_period(ent, acq_date)
     fm = await first_month_rule(ent)   # O6-3 — dipotret: aturan PT yang berubah kemudian tidak menggeser aset ini
@@ -671,10 +672,15 @@ async def update_asset(asset_id: str, patch: Dict[str, Any]) -> Optional[Dict[st
         return None
     if a.get("status") == "disposed":
         raise ValueError("Aset sudah dilepas (disposed) — tidak bisa diubah.")
+    if patch.get("location_id") is not None and patch.get("location_id") != (a.get("location_id") or ""):
+        raise ValueError("Lokasi aset diubah lewat Pindah lokasi (riwayat perpindahannya tercatat).")
+    if a.get("status") == STATUS_ADP:   # G6-C — ADP: hanya keterangan (biayanya dari tagihan, kebijakan saat selesai)
+        return await _ubah_keterangan(a, patch)
     await _assert_usable(a)   # PK-23 (FY-05) — sudah pindah / sedang diproses / belum berjurnal
     status_lama = a.get("status")
     allowed = {"name", "category", "notes"}
     upd: Dict[str, Any] = {k: patch[k] for k in allowed if k in patch and patch[k] is not None}
+    upd.update(_keterangan(patch))   # G6-C — nomor seri & pemegang
     # FN-12 — field finansial terkunci setelah kapitalisasi (jurnal perolehan ada): ubah lewat
     # reversal/amendment, bukan edit master yang membuat register ≠ GL.
     capitalized = bool(await db.journal_entries.find_one(
@@ -1308,6 +1314,7 @@ async def akun_baris_tagihan(entity_id: str, it: Dict[str, Any]) -> Dict[str, An
         if not akun:
             raise AssetError(f'Akun aset kategori "{pol["nama"]}" belum ditetapkan di Pemetaan Akun.', 409)
         await _check_asset_account(entity_id, akun)
+        await lokasi_sah(str(it.get("location_id") or "").strip())
         return {"account_code": akun, "aset": {"category": pol["nama"], "name": nama,
                                                "serial_number": str(it.get("serial_number") or "").strip()[:60],
                                                "location_id": str(it.get("location_id") or "").strip(),
@@ -1531,3 +1538,79 @@ async def selesaikan_adp(asset_id: str, payload: Dict[str, Any], actor: Dict[str
     doc = {**a, **upd}
     doc.update(await post_acquisition_gl(doc))
     return safe_doc(doc)
+
+
+# ── G6-C (AT-2, 14-AT-13) — lokasi kerja, pemegang, nomor seri; pindah lokasi berriwayat ───────────────────────────────
+def _site_aktif(s: Dict[str, Any]) -> bool:
+    return s.get("is_active") is not False and str(s.get("status") or "active") not in ("inactive", "archived")
+
+
+async def lokasi_options() -> List[Dict[str, Any]]:
+    """Lokasi kerja aktif (`warehouse_sites`, lingkup lokasi G3-B) untuk isian lokasi aset."""
+    out = [{"id": s["id"], "name": s.get("name") or s["id"]}
+           async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1, "is_active": 1, "status": 1})
+           if _site_aktif(s)]
+    return sorted(out, key=lambda x: x["name"])
+
+
+async def lokasi_sah(location_id: str) -> None:
+    """Lokasi kosong boleh; selain itu harus lokasi kerja aktif (AssetError 400, tanpa tulisan)."""
+    if not location_id:
+        return
+    s = await db.warehouse_sites.find_one({"id": location_id}, {"_id": 0})
+    if not s or not _site_aktif(s):
+        raise AssetError("Lokasi kerja tidak dikenal atau tidak aktif. Pilih lokasi dari daftar.", 400)
+
+
+def _keterangan(patch: Dict[str, Any]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    if patch.get("serial_number") is not None:
+        out["serial_number"] = str(patch["serial_number"]).strip()[:60]
+    if patch.get("holder_name") is not None:
+        out["holder_name"] = str(patch["holder_name"]).strip()[:80]
+    return out
+
+
+async def _ubah_keterangan(a: Dict[str, Any], patch: Dict[str, Any]) -> Dict[str, Any]:
+    upd = {k: patch[k] for k in ("name", "notes") if patch.get(k) is not None}
+    upd.update(_keterangan(patch))
+    if upd:
+        upd["updated_at"] = now_iso()
+        res = await db.fin_fixed_assets.update_one({"id": a["id"], "status": a.get("status")}, {"$set": upd})
+        if not res.matched_count:
+            raise AssetError(f"Aset {a.get('number') or a['id']} sedang diproses. Muat ulang.")
+    return safe_doc({**a, **upd})
+
+
+async def pindah_lokasi(asset_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pindah lokasi kerja / pemegang dalam PT (tanpa jurnal). PERIKSA: aset masih dimiliki (bukan dilepas/dipindah
+    PT/batal/sedang diproses), lokasi tujuan aktif, ada yang berubah. Tulisan bersyarat lokasi & status yang dibaca +
+    riwayat `location_history`."""
+    a = await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0})
+    if not a:
+        raise ValueError("Aset tidak ditemukan.")
+    nomor = a.get("number") or asset_id
+    if a.get("status") in ("disposed", "transferred", STATUS_BATAL) + BUSY_STATUSES:
+        raise AssetError(f"Aset {nomor} sudah dilepas, dipindah ke PT lain, dibatalkan, atau sedang diproses — "
+                         "lokasinya tidak bisa diubah.", 409)
+    ke = str(payload.get("location_id") or "").strip()
+    await lokasi_sah(ke)
+    dari = a.get("location_id") or ""
+    pemegang_baru = payload.get("holder_name")
+    pemegang_baru = (a.get("holder_name") or "") if pemegang_baru is None else str(pemegang_baru).strip()[:80]
+    if ke == dari and pemegang_baru == (a.get("holder_name") or ""):
+        raise AssetError("Lokasi dan pemegang tidak berubah.", 400)
+    try:
+        tgl = tanggal_buku(payload.get("date") or "")
+    except ValueError as exc:
+        raise AssetError("Tanggal pindah tidak dikenali (YYYY-MM-DD).", 400) from exc
+    riwayat = {"from": dari, "to": ke, "holder_from": a.get("holder_name") or "", "holder_to": pemegang_baru,
+               "date": tgl, "note": str(payload.get("note") or "").strip()[:300], "by": actor.get("name", ""),
+               "at": now_iso()}
+    res = await db.fin_fixed_assets.update_one(
+        {"id": asset_id, "status": a.get("status"), "location_id": a.get("location_id")},
+        {"$set": {"location_id": ke, "holder_name": pemegang_baru, "updated_at": now_iso()},
+         "$push": {"location_history": riwayat}})
+    if not res.matched_count:
+        raise AssetError(f"Aset {nomor} baru saja berubah. Muat ulang.", 409)
+    return safe_doc(await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0}))
