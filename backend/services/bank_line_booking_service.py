@@ -499,8 +499,12 @@ async def catat(line_id: str, isi: Dict[str, Any], actor: Dict[str, Any], entity
     if JENIS[jenis]["golongan"] == "langsung":
         return await catat_langsung(ln, jenis, isi or {}, actor, ent)
     _tolak_bila_ada_ajuan(ln)
+    if not _arah_cocok(jenis, brs._norm_dir(ln.get("direction"))):
+        raise ValueError(f"{JENIS[jenis]['label']} hanya untuk dana KELUAR — baris ini dana masuk.")
     if jenis == "pindah_dana":
         return await _catat_pindah_dana(ln, isi or {}, actor, ent)
+    if jenis == "setor_pajak":
+        return await _catat_setor_pajak(ln, isi or {}, actor, ent)
     raise ValueError(PESAN_JENIS)
 
 
@@ -731,6 +735,11 @@ async def hapus_lampiran(line_id: str, att_id: str, actor: Dict[str, Any],
 
 
 # ── Ulang dari Posting Gagal ─────────────────────────────────────────────────────────────────────────────────────────
+#: `ref_type` kas dokumen → jenis dokumen di penanda baris (`dari_mutasi.doc_type`).
+KAS_DOKUMEN = {"fund_transfer": "fund_transfer", "tax_remittance": "tax_remittance",
+               "statutory_remittance": "statutory_remittance"}
+
+
 def _jenis_dari_kas(kas: Dict[str, Any]) -> str:
     if kas.get("catat_mutasi_jenis") in JENIS:
         return kas["catat_mutasi_jenis"]
@@ -743,6 +752,9 @@ async def lanjut_dari_kas(kas: Dict[str, Any]) -> None:
     (`ref_type="bank_statement_line"`) yang jurnalnya kini terbit menautkan barisnya bila baris masih belum cocok dan
     tidak sedang diproses. Efek samping: galat dicatat di log, tidak menggagalkan ulang jurnal."""
     from services import atomic_claim as _saga
+    if (kas or {}).get("ref_type") in KAS_DOKUMEN and kas.get("ref_id"):
+        await tautkan_dokumen(KAS_DOKUMEN[kas["ref_type"]], kas["ref_id"])
+        return
     if (kas or {}).get("ref_type") != "bank_statement_line" or not kas.get("ref_id"):
         return
     try:
@@ -987,6 +999,70 @@ async def _catat_pindah_dana(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dic
                                 f"Pindah Dana {doc.get('number')} dicatat dan mutasi ini tertaut. {pasangan}")
 
 
+# ── Setor pajak (G1-B, keputusan O5-3) ───────────────────────────────────────────────────────────────────────────────
+def _info_stp(ln: Dict[str, Any], doc: Dict[str, Any]) -> Dict[str, Any]:
+    return {"jenis": "setor_pajak", "label": "Setor pajak", "doc_type": "tax_remittance", "doc_id": doc["id"],
+            "doc_number": doc.get("number", ""), "generasi": _generasi(ln), "pajak_jenis": doc.get("jenis", ""),
+            "masa": doc.get("masa", "")}
+
+
+async def _catat_setor_pajak(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any],
+                             ent: str) -> Dict[str, Any]:
+    """PERIKSA tanpa tulisan (jenis aktif, masa, rekening baris, akun hutang terpetakan & boleh — H4/P10, periode, baris
+    jurnal) → KLAIM baris → draf ber-id tetap dari baris (`buat_draf(idem_key)`) → posting (kas + jurnal tahan-gagal) →
+    tautan. Jurnal gagal → setoran `memposting` (Posting Gagal) dan baris menandai prosesnya; ulang meneruskan."""
+    from core_utils import now_iso
+    from services import atomic_claim as _saga
+    from services import bank_service as bs
+    from services import cash_ledger
+    from services import tax_remittance_service as trm
+    _periksa_status(ln)
+    kunci = kunci_dokumen(ln, "setor_pajak")
+    sid = trm.setoran_id(ent, kunci)
+    lama = await db[trm.COLL].find_one({"id": sid}, {"_id": 0})
+    pj = str(isi.get("pajak_jenis") or "").strip().lower()
+    masa = str(isi.get("masa") or "").strip()
+    if lama and (lama.get("jenis"), lama.get("masa")) != (pj, masa):
+        raise CatatConflict(f"Setor pajak {lama.get('number')} dari mutasi ini sudah dibuat untuk "
+                            f"{lama.get('jenis_nama') or lama.get('jenis')} masa {lama.get('masa')}. Batalkan "
+                            "pencatatannya dulu untuk mengganti jenis atau masa.")
+    acc = await db.bank_accounts.find_one({"id": ln.get("bank_account_id")}, {"_id": 0}) or {}
+    payload = {"jenis": pj, "masa": masa, "nominal": _r(ln.get("amount")), "tanggal_setor": ln.get("stmt_date") or "",
+               "account_id": ln.get("bank_account_id") or "", "cash_type": bs.account_cash_type(acc) if acc else "",
+               "ntpn": str(isi.get("referensi") or "").strip(),
+               "catatan": (str(isi.get("note") or "").strip()
+                           or f"Dari mutasi bank {(ln.get('description') or '')[:80]}")}
+    if not lama:
+        isian = await trm._isian_draf(ent, payload)   # SetorPajakError (ValueError) → 400
+        try:
+            await trm._periksa_posting({**isian, "entity_id": ent, "id": sid, "number": ""})
+        except trm.SetorPajakConflict as exc:
+            raise CatatConflict(str(exc)) from exc
+        await _periksa_periode(ent, ln)
+    nama = _nama(actor)
+    token = await _klaim(ln, nama)
+    try:
+        doc = lama or await trm.buat_draf(ent, payload, actor, idem_key=kunci)
+        info = _info_stp(ln, doc)
+        await _tandai_dokumen(ln["id"], info, DM_PROSES, nama)
+        try:
+            doc = await trm.posting(sid, actor)
+        except cash_ledger.CashPostingError as exc:
+            raise CatatConflict(f"Kas {exc.txn.get('number', '')} untuk Setor pajak {info['doc_number']} sudah "
+                                f"tercatat, tetapi jurnalnya gagal: {exc.error}. Perbaiki sebabnya lalu catat lagi dari "
+                                "baris ini (atau ulang dari Posting Gagal).") from exc
+        except trm.SetorPajakConflict as exc:
+            raise CatatConflict(str(exc)) from exc
+        kas = await db.cash_transactions.find_one({"id": doc.get("cash_txn_id") or "__none__"}, {"_id": 0})
+        await _tautkan_dokumen(ln["id"], kas, info, nama)
+    except Exception:
+        await _saga.release("bank_statement_lines", ln["id"], token)
+        raise
+    await db.bank_statement_lines.update_one({"id": ln["id"]}, _saga.finish_set({"updated_at": now_iso()}))
+    return await _hasil_dokumen(ln["id"], info, "dicatat",
+                                f"Setor pajak {info['doc_number']} diposting dan mutasi ini tertaut.")
+
+
 # ── Lanjut dari dokumen (disetujui di layarnya / ulang Posting Gagal) ───────────────────────────────────────────────
 async def tautkan_dokumen(doc_type: str, doc_id: str) -> None:
     """Dokumen dari mutasi yang kini punya kas terposting (Pindah Dana disetujui orang kedua, setoran yang jurnalnya
@@ -1014,6 +1090,12 @@ async def _selesaikan_dokumen(ln: Dict[str, Any], doc_type: str, doc_id: str, ac
         doc = await fts._ambil(doc_id)
         if doc.get("status") in (fts.SELESAI, fts.PERJALANAN):
             await _tautkan_pindah_dana(ln, doc, actor_name)
+    elif doc_type == "tax_remittance":
+        from services import tax_remittance_service as trm
+        doc = await trm.ambil(doc_id)
+        if doc.get("status") == "diposting":
+            kas = await db.cash_transactions.find_one({"id": doc.get("cash_txn_id") or "__none__"}, {"_id": 0})
+            await _tautkan_dokumen(ln["id"], kas, _info_stp(ln, doc), actor_name)
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -1024,6 +1106,10 @@ async def _batal_dokumen_asal(jenis: str, doc_id: str, alasan: str, actor: Dict[
         from services import fund_transfer_service as fts
         await fts.batal(doc_id, alasan, actor)
         return
+    if jenis == "setor_pajak":
+        from services import tax_remittance_service as trm
+        await trm.batal(doc_id, actor, alasan)
+        return
     raise ValueError(PESAN_JENIS)
 
 
@@ -1032,6 +1118,9 @@ async def _dokumen_hidup(jenis: str, doc_id: str) -> bool:
         from services import fund_transfer_service as fts
         d = await db[fts.COLL].find_one({"id": doc_id}, {"_id": 0, "status": 1}) or {}
         return d.get("status") in fts.HIDUP
+    if jenis == "setor_pajak":
+        d = await db.tax_remittances.find_one({"id": doc_id}, {"_id": 0, "status": 1}) or {}
+        return d.get("status") in ("memposting", "diposting")
     return False
 
 
