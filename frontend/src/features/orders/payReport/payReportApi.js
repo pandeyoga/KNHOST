@@ -24,9 +24,15 @@ export const uploadProof = (reportId, file, key) => {
   return moneyPost(`${API}/payment-reports/${reportId}/attachments`, fd, key).then((r) => r.data);
 };
 
-/** → `{report, receipt_number, released, waiting_bank}`. */
-export const terima = (reportId, key) =>
-  moneyPost(`${API}/payment-reports/${reportId}/terima`, null, key).then((r) => r.data);
+/** → `{report, receipt_number, released, waiting_bank, lebih_bayar_titipan}`. G4-B T1 (D2) — `titipan` = "Terima +
+ *  kelebihan jadi titipan": kelebihan di atas sisa tagihan pesanan menjadi titipan pelanggan (tanpa = Terima biasa). */
+export const terima = (reportId, key, { titipan = false } = {}) =>
+  moneyPost(`${API}/payment-reports/${reportId}/terima`, titipan ? { kelebihan_titipan: true } : null, key)
+    .then((r) => r.data);
+
+/** G4-B T1 (D2) — kode 409 server saat laporan melebihi sisa tagihan dan pelapor belum mengonfirmasi kelebihannya. */
+export const KODE_LEBIH_SISA = "lebih_sisa";
+export const isLebihSisa = (e) => e?.response?.status === 409 && e.response.data?.detail?.code === KODE_LEBIH_SISA;
 
 export const tolak = (reportId, reason, key) =>
   moneyPost(`${API}/payment-reports/${reportId}/tolak`, { reason }, key).then((r) => r.data);

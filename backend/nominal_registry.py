@@ -306,6 +306,9 @@ KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima",
 #: Setor pajak (G1-B, `tax_remittance*`) — kewajiban per masa dari buku besar → laporan keuangan (kelompok `rencana`).
 KUNCI_SETOR_PAJAK = frozenset({"nominal", "kewajiban", "disetor", "disetor_akun", "sisa", "selisih", "amount",
                                "saldo"})
+#: G4-B T4 (B5) — layar penetapan kas lama tanpa rekening (`/api/bank-accounts/kas-lama*`): nilai bersih kas lama per
+#: jenis kas → saldo kas & bank (kelompok `rencana`; terdaftar sejak lahir).
+KUNCI_KAS_LAMA = frozenset({"bersih"})
 #: S-10/PR-T2 — kunci biaya/HPP global yang DIBUANG `core_utils.strip_cost_fields` tanpa izin lihat HPP (kelompok harga
 #: pokok; perilaku lama dipertahankan, dibaca dari sini).
 KUNCI_HPP_GLOBAL = frozenset({
@@ -377,6 +380,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # Penerimaan barang (GRN) di kartu pemasok — qty, roll, satuan; tanpa nominal (terdaftar supaya isian uang baru
     # di daftar ini wajib diklasifikasi ulang).
     "kartu_penerimaan": {"kelompok": (), "kunci": frozenset(), "pola": False, "teks": False},
+    "kas_lama": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_LAMA, "pola": False, "teks": True},   # G4-B T4 (B5)
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -431,6 +435,7 @@ JALUR: List[Tuple[str, str]] = [
     # rincian, jadwal penyusutan, jalankan penyusutan); kelompok `rencana`.
     (r"^/api/bank-reconciliation/lines/[^/]+/catat(-pilihan|/[a-z-]+)?$", "catat_mutasi"),
     (r"^/api/fixed-assets(/|$)", "aset_tetap"),
+    (r"^/api/bank-accounts/kas-lama(/|$)", "kas_lama"),   # G4-B T4 (B5) — penetapan kas lama tanpa rekening
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.

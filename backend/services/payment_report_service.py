@@ -24,7 +24,11 @@ MESIN STATUS LAPORAN (LB-T4)
   diteruskan (status & pesan utuh, Review Focus 2). Ada kwitansi tuntas + galat langkah turunan → `diterima` dengan
   kwitansi itu. Ada kwitansi (setengah jadi, atau tuntas tetapi penghentian paksa) → tetap `memproses`: laporan
   berkwitansi tidak pernah kembali bisa ditolak (tolak juga menolak laporan yang sudah berkwitansi).
-* Sebelum klaim (tanpa tulisan): lampiran ≥ 1, pesanan hidup, nominal ≤ sisa tagihan pesanan (R10-b).
+* Sebelum klaim (tanpa tulisan): lampiran ≥ 1, pesanan hidup, nominal ≤ sisa tagihan pesanan (R10-b) — kecuali
+  "Terima + kelebihan jadi titipan" (G4-B T1, keputusan pemilik D2): kwitansi bernominal penuh laporan dialokasikan
+  sebesar sisa tagihan; sisanya masuk titipan pelanggan (`customers.deposit_balance`, Cr 2-1400 di PT pesanan) dengan
+  keputusan selisih `deposit` sebagai jejak (`payment_variance_service`). Laporan di atas sisa hanya bisa DIBUAT bila
+  pelapor mengonfirmasi kelebihannya (`lebih_sisa_dikonfirmasi`; tanpa itu 409 berkode `lebih_sisa`).
 * R18-b — laporan `memproses` basi (pekerja mati di tengah Terima) tidak buntu: layar menerima `claim_stale`/`claim_at`
   (`tampil`) dan menawarkan "ulangi Terima / Tolak"; Tolak mengambil alih klaim basi bila laporan belum berkwitansi.
 * R18-c — memutus laporan (Terima/Tolak) pada pesanan yang batasnya sudah lewat memberi tenggang
@@ -63,8 +67,23 @@ KLAIM_BASI_MENIT = 10
 ALASAN_MIN = 5   # bawaan registri `payment.alasan_min_huruf` (G1-A, 10-CC-03); nilai berlaku dibaca di `tolak`
 
 PESAN_TANPA_BUKTI = "Lampirkan bukti bayar dulu"
-PESAN_LEBIH_SISA = ("Nominal melebihi sisa tagihan pesanan ({sisa}). Kelebihan bayar dicatat Finance lewat kwitansi + "
-                    "keputusan selisih.")
+#: G4-B T1 (D2) — Terima biasa atas laporan di atas sisa: pemandu ke tombol "Terima + kelebihan jadi titipan".
+PESAN_LEBIH_SISA = ("Nominal laporan melebihi sisa tagihan pesanan ({sisa}). Pakai “Terima + kelebihan jadi titipan”, "
+                    "atau tolak bila nominalnya salah.")
+#: G4-B T1 (D2) — buat laporan di atas sisa tanpa konfirmasi pelapor (penjaga salah ketik R10-b tetap ada).
+KODE_LEBIH_SISA = "lebih_sisa"
+PESAN_LEBIH_SISA_LAPOR = ("Nominal {nominal} melebihi sisa tagihan pesanan ({sisa}). Bila pelanggan memang mentransfer "
+                          "lebih, kirim lagi dengan konfirmasi: kelebihan {lebih} menjadi titipan pelanggan saat Finance "
+                          "menerima laporan ini.")
+PESAN_SUDAH_LUNAS_LAPOR = "Tagihan pesanan ini sudah lunas — laporan bayar tidak diperlukan."
+PESAN_LUNAS_TITIPAN = ("Tagihan pesanan ini sudah lunas — tidak ada bagian laporan yang bisa dialokasikan. Tolak laporan "
+                       "ini, lalu catat uangnya sebagai titipan lewat kwitansi Finance.")
+#: G4-B T1 (D2) — label alasan keputusan selisih untuk kelebihan yang dijadikan titipan: label bawaan taksonomi G-1
+#: (`amendment_service.DEFAULT_REASONS`, "Pelanggan transfer berlebih"); pola alasan otomatis pembulatan `rounding_diff`.
+ALASAN_KELEBIHAN = "customer_overtransfer"
+#: G4-B T2 (keputusan pemilik D3) — aksi kontrol dua orang "Terima lapor bayar" (`kontrol_aksi.py`): pelapor tidak menerima
+#: laporannya sendiri bila di PT ada pemegang `payment_report.decide` lain (O0-1), kecuali berizin putus sendiri (M7 a).
+AKSI_KONTROL = "lapor_bayar"
 PESAN_BERJATUH_TEMPO = ("Lapor bayar tidak untuk {nama} (cara bayar berjatuh tempo). Serahkan ke Finance untuk dicatat "
                         "sebagai kwitansi ber-jatuh tempo.")
 PESAN_SUDAH_BERKWITANSI = "Laporan ini sudah punya kwitansi {nomor} — tidak bisa ditolak."
@@ -140,13 +159,37 @@ def sisa_tagihan(order: Dict[str, Any]) -> float:
     return round(_order_grand_total(order) - _order_paid(order), 2)
 
 
-def _periksa_sisa(order: Dict[str, Any], amount: float) -> None:
-    """LB-T4 (R10-b) — 409 pemandu bila nominal laporan melebihi sisa tagihan pesanan (laporan ganda / salah ketik;
-    kelebihan bayar sungguhan dicatat Finance lewat kwitansi + keputusan selisih, bukan lewat Terima)."""
-    from core_utils import rupiah
+def lebih_dari_sisa(order: Dict[str, Any], amount: float) -> float:
+    """G4-B T1 (D2) — kelebihan nominal `amount` di atas sisa tagihan pesanan (0 bila tidak melebihi; selisih ≤ Rp 0,01
+    bukan kelebihan)."""
     sisa = sisa_tagihan(order)
-    if amount > sisa + 0.01:
-        raise HTTPException(status_code=409, detail=PESAN_LEBIH_SISA.format(sisa=rupiah(max(sisa, 0.0))))
+    return round(amount - max(sisa, 0.0), 2) if amount > sisa + 0.01 else 0.0
+
+
+def _periksa_sisa(order: Dict[str, Any], amount: float) -> None:
+    """LB-T4 (R10-b) — 409 pemandu bila nominal laporan melebihi sisa tagihan pesanan (Terima biasa). G4-B T1 (D2):
+    kelebihan yang sungguh dibayar pelanggan diterima lewat "Terima + kelebihan jadi titipan"."""
+    from core_utils import rupiah
+    if lebih_dari_sisa(order, amount):
+        raise HTTPException(status_code=409, detail=PESAN_LEBIH_SISA.format(sisa=rupiah(max(sisa_tagihan(order), 0.0))))
+
+
+def _periksa_sisa_lapor(order: Dict[str, Any], amount: float, dikonfirmasi: bool) -> float:
+    """G4-B T1 (D2) — laporan di atas sisa tagihan pesanan: tanpa konfirmasi pelapor → 409 berkode `lebih_sisa` (kalimat
+    menyebut sisa & kelebihan; layar meminta konfirmasi lalu mengirim ulang); pesanan tanpa sisa → 409. → kelebihan (0 =
+    tidak melebihi)."""
+    from core_utils import rupiah
+    lebih = lebih_dari_sisa(order, amount)
+    if not lebih:
+        return 0.0
+    sisa = sisa_tagihan(order)
+    if sisa <= 0.01:
+        raise HTTPException(status_code=409, detail=PESAN_SUDAH_LUNAS_LAPOR)
+    if not dikonfirmasi:
+        raise HTTPException(status_code=409, detail={
+            "code": KODE_LEBIH_SISA,
+            "message": PESAN_LEBIH_SISA_LAPOR.format(nominal=rupiah(amount), sisa=rupiah(sisa), lebih=rupiah(lebih))})
+    return lebih
 
 
 async def create_report(order: Dict[str, Any], payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -167,7 +210,8 @@ async def create_report(order: Dict[str, Any], payload: Dict[str, Any], actor: D
         amount = 0.0
     if not math.isfinite(amount) or amount <= 0:
         raise HTTPException(status_code=400, detail="Nominal harus lebih dari nol")
-    _periksa_sisa(order, amount)   # LB-T4 (R10-b) — nominal di atas sisa tagihan pesanan tidak diterima
+    # LB-T4 (R10-b) + G4-B T1 (D2) — di atas sisa tagihan pesanan hanya dengan konfirmasi pelapor (kelebihan → titipan)
+    lebih = _periksa_sisa_lapor(order, amount, bool(payload.get("lebih_sisa_dikonfirmasi")))
     try:
         tgl = date.fromisoformat(str(payload.get("transfer_date") or "")[:10]).isoformat()
     except ValueError:
@@ -197,7 +241,13 @@ async def create_report(order: Dict[str, Any], payload: Dict[str, Any], actor: D
     if await db.payment_reports.find_one({"order_id": order["id"], "status": MENUNGGU, "amount": amount,
                                           "transfer_date": tgl}, {"_id": 1}):
         raise HTTPException(status_code=409, detail="Laporan yang sama masih menunggu dicek")
+    # G4-B T2 (D3) — potret keputusan "butuh orang kedua" SAAT DIAJUKAN (`02_STANDAR.md` §2.3): Terima memakai potret ini,
+    # jadi mengubah jumlah orang/batas sesudahnya tidak menggeser laporan yang sudah menunggu.
+    from services import dual_control
+    potret = await dual_control.potret_keputusan(AKSI_KONTROL, entity_id, amount)
     now = now_iso()
+    from core_utils import rupiah
+    catatan_buat = "Laporan dibuat" + (f" — melebihi sisa tagihan {rupiah(lebih)} (dikonfirmasi pelapor)" if lebih else "")
     doc = {
         "id": new_id("lb"), "number": await next_number(entity_id), "entity_id": entity_id,
         "order_id": order["id"], "order_number": order.get("number", ""),
@@ -210,7 +260,9 @@ async def create_report(order: Dict[str, Any], payload: Dict[str, Any], actor: D
         "status": MENUNGGU, "attachments": [],
         "created_by": actor.get("id", ""), "created_by_name": actor.get("name", ""),
         "created_at": now, "updated_at": now,
-        "status_history": [status_history.entry(MENUNGGU, user=actor.get("name", ""), note="Laporan dibuat")],
+        "status_history": [status_history.entry(MENUNGGU, user=actor.get("name", ""), note=catatan_buat)],
+        **({"lebih_sisa_dikonfirmasi": True} if lebih else {}),
+        "kontrol_potret": potret,
     }
     await db.payment_reports.insert_one(dict(doc))
     await _beritahu_finance(doc)
@@ -240,9 +292,41 @@ async def add_attachment(report: Dict[str, Any], att: Dict[str, Any]) -> Dict[st
     return {k: v for k, v in att.items() if k != "storage_path"}
 
 
-async def list_for_order(order_id: str) -> List[Dict[str, Any]]:
+async def penilaian_terima(report: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G4-B T2 (D3) — penilaian empat mata Terima untuk layar, tanpa efek (`dual_control.periksa`, aturan & potret yang
+    SAMA dengan `terima`). → `{ditolak, pesan}`."""
+    from services import dual_control
+    res = await dual_control.periksa(AKSI_KONTROL, report, actor, report.get("entity_id") or "",
+                                     nominal=float(report.get("amount") or 0), pengaju=[report.get("created_by")],
+                                     dua_orang=dual_control.dua_orang_dari(report.get("kontrol_potret")))
+    return {"ditolak": bool(res["ditolak"]), "pesan": res["pesan"]}
+
+
+async def list_for_order(order_id: str, *, order: Optional[Dict[str, Any]] = None,
+                         pemutus: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Laporan bayar satu pesanan (terbaru dulu). G4-B T1 (D2) — laporan yang masih bisa diputus (`menunggu`,
+    `memproses`) membawa `sisa_tagihan` (sisa pesanan SEKARANG — satu hitungan dengan Terima), `lebih_bayar` (kelebihan
+    laporan di atas sisa itu, 0 bila tidak) dan `ada_kelebihan`; layar memakainya untuk tombol "Terima + kelebihan jadi
+    titipan". Angka bernama uang di jalur `/api/sales-orders` disamarkan redaktor nominal (kelompok harga jual).
+    `pt_nama` = PT pesanan (konfirmasi uang menyebut nominal DAN PT, `02_STANDAR.md` §3.4 N5).
+
+    G4-B T2 (D3) — `pemutus` (pemegang `payment_report.decide`, dari router): laporan yang masih bisa diputus membawa
+    `terima_kontrol` `{ditolak, pesan}` (empat mata) — tombol Terima mati beralasan, server tetap penentu."""
     rows = await db.payment_reports.find({"order_id": order_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
-    return [tampil(r) for r in rows]
+    out = [tampil(r) for r in rows]
+    tertunda = [r for r in out if r.get("status") in (MENUNGGU, MEMPROSES)]
+    if pemutus is not None:
+        asli = {r["id"]: r for r in rows}
+        for r in tertunda:
+            r["terima_kontrol"] = await penilaian_terima(asli.get(r["id"]) or r, pemutus)
+    if order is not None and tertunda:
+        from services.cash_ledger import _nama_pt
+        sisa = round(max(sisa_tagihan(order), 0.0), 2)
+        pt = await _nama_pt(order.get("entity_id") or "")
+        for r in tertunda:
+            lebih = lebih_dari_sisa(order, float(r.get("amount") or 0))
+            r.update({"sisa_tagihan": sisa, "lebih_bayar": lebih, "ada_kelebihan": lebih > 0, "pt_nama": pt})
+    return out
 
 
 # ── LB-T4 — keputusan Finance: terima / tolak ────────────────────────────────────────────────────────────────────────
@@ -268,7 +352,7 @@ async def _kwitansi_laporan(report_id: str) -> Optional[Dict[str, Any]]:
 
 
 def isi_kwitansi(report: Dict[str, Any], order: Dict[str, Any],
-                 bank_line: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                 bank_line: Optional[Dict[str, Any]] = None, *, kelebihan: float = 0.0) -> Dict[str, Any]:
     """Isian `create_receipt` dari laporan: kwitansi AR biasa (jurnal uang muka/piutang menurut pesanan), bertanggal
     transfer, ke rekening & cara bayar yang dilaporkan, bukti = lampiran pertama (rute unduh berpagar), dialokasikan
     penuh ke pesanan laporan. `payment_report_id`/`payment_report_number` = rujukan balik (isian opsional kwitansi).
@@ -277,7 +361,12 @@ def isi_kwitansi(report: Dict[str, Any], order: Dict[str, Any],
     sama): mutasi = buktinya (lampiran tidak wajib, `proof_url` kosong bila tidak ada). Kas kwitansi = nominal & tanggal
     MUTASI supaya kasnya cocok penuh dengan mutasi itu (`bank_recon_service._link` menautkan cent-tepat); alokasi =
     nominal laporan, paling banyak nominal mutasi — selisih pecahan diputus aturan pembulatan selisih bayar. Kwitansi
-    bersumber `mutasi_bank` + `bank_line_id` (indeks `uq_bank_line_receipt`: satu kwitansi hidup per mutasi)."""
+    bersumber `mutasi_bank` + `bank_line_id` (indeks `uq_bank_line_receipt`: satu kwitansi hidup per mutasi).
+
+    G4-B T1 (D2) — `kelebihan` > 0 ("Terima + kelebihan jadi titipan", tanpa mutasi): kas = nominal laporan, alokasi =
+    nominal − kelebihan (sisa tagihan pesanan); sisa tak teralokasi menjadi titipan pelanggan oleh `create_receipt`
+    (P2-5) dan keputusan selisih `deposit` berlabel `ALASAN_KELEBIHAN` dicatat saat kwitansi dibuat (jejak per PT
+    pesanan; gagal memutus tidak membatalkan uang — selisih menunggu di antrean Selisih Bayar)."""
     lampiran = _lampiran(report)
     nominal = float(report.get("amount") or 0)
     isi = {
@@ -296,6 +385,12 @@ def isi_kwitansi(report: Dict[str, Any], order: Dict[str, Any],
         "payment_report_id": report["id"],
         "payment_report_number": report.get("number", ""),
     }
+    if kelebihan > 0 and not bank_line:
+        from core_utils import rupiah
+        isi["allocations"] = [{"order_id": order["id"], "amount": round(nominal - kelebihan, 2)}]
+        isi["variance"] = {"kind": "deposit", "reason_code": ALASAN_KELEBIHAN,
+                           "note": (f"Lapor bayar {report.get('number', '')}: kelebihan {rupiah(kelebihan)} jadi "
+                                    "titipan pelanggan")}
     if bank_line:
         from services.bank_auto_receipt_service import SUMBER
         uang = round(float(bank_line.get("amount") or 0), 2)
@@ -323,17 +418,28 @@ async def _klaim(report_id: str, actor: Dict[str, Any]) -> tuple:
     return rep, token
 
 
+def titipan_kwitansi(receipt: Optional[Dict[str, Any]]) -> float:
+    """G4-B T1 (D2) — bagian kwitansi laporan yang menjadi titipan pelanggan (dana tak teralokasi)."""
+    return round(max(float((receipt or {}).get("unapplied_amount") or 0), 0.0), 2)
+
+
 async def _tulis_diterima(saring: Dict[str, Any], receipt: Dict[str, Any], actor: Dict[str, Any],
                           catatan: str = "") -> Optional[Dict[str, Any]]:
     """SATU tulisan `diterima` (CAS pada `saring`): kwitansi + pemutus + riwayat status, klaim dicabut. → dokumen sesudah,
-    atau `None` bila CAS kalah. Dipakai Terima (`_selesai_diterima`) dan penyapu pesanan mati (R13)."""
+    atau `None` bila CAS kalah. Dipakai Terima (`_selesai_diterima`) dan penyapu pesanan mati (R13).
+
+    G4-B T1 (D2) — kwitansi bertitipan: `lebih_bayar_titipan` ditulis dan riwayat menyebut kelebihannya."""
+    from core_utils import rupiah
     p = _pelaku(actor)
     now = now_iso()
-    note = f"Kwitansi {receipt.get('number', '')}" + (f" — {catatan}" if catatan else "")
+    titipan = titipan_kwitansi(receipt)
+    note = (f"Kwitansi {receipt.get('number', '')}" + (f" — {catatan}" if catatan else "")
+            + (f" — kelebihan {rupiah(titipan)} jadi titipan pelanggan" if titipan else ""))
     return await db.payment_reports.find_one_and_update(
         saring,
         {"$set": {"status": DITERIMA, "receipt_id": receipt.get("id", ""), "receipt_number": receipt.get("number", ""),
-                  "decided_by": p["id"], "decided_by_name": p["name"], "decided_at": now, "updated_at": now},
+                  "decided_by": p["id"], "decided_by_name": p["name"], "decided_at": now, "updated_at": now,
+                  **({"lebih_bayar_titipan": titipan} if titipan else {})},
          "$unset": {"claim": ""},
          "$push": {"status_history": status_history.entry(DITERIMA, user=p["name"], note=note)}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
@@ -430,7 +536,7 @@ async def _beritahu_putusan(report: Dict[str, Any], order: Dict[str, Any], jenis
 
 
 async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str, Any], *,
-                 bank_line: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                 bank_line: Optional[Dict[str, Any]] = None, kelebihan_titipan: bool = False) -> Dict[str, Any]:
     """Finance menerima laporan: kwitansi AR lewat `create_receipt` (pintu kas satu-satunya; pencatat = Finance, jadi
     pagar B3 tidak menghalanginya), tahan bayar dibuka + lepas otomatis (di dalam `create_receipt`, R5), notifikasi.
 
@@ -440,7 +546,12 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
 
     F1 — `bank_line` = baris mutasi bank yang menjadi bukti laporan ini (jalur B kwitansi otomatis, §5.2-11): lampiran
     tidak wajib, kwitansinya bersumber mutasi (`isi_kwitansi`). Pemanggil yang menautkan mutasi ke kas kwitansinya.
-    Pelaku sistem mutasi (`actor.sistem == "mutasi_bank"`) → riwayat laporan "Diterima otomatis dari mutasi bank …"."""
+    Pelaku sistem mutasi (`actor.sistem == "mutasi_bank"`) → riwayat laporan "Diterima otomatis dari mutasi bank …".
+
+    G4-B T1 (D2) — `kelebihan_titipan` ("Terima + kelebihan jadi titipan", hanya tanpa `bank_line`): laporan di atas
+    sisa tagihan diterima dengan alokasi = sisa (dihitung sebelum klaim) dan kelebihan menjadi titipan pelanggan
+    (`isi_kwitansi`); pesanan tanpa sisa → 409 (tidak ada alokasi otomatis ke pesanan lain). Laporan yang tidak melebihi
+    sisa = Terima biasa. Jawaban + `lebih_bayar_titipan` (0 bila tidak ada)."""
     from services import ar_receipt_service as ars
     from services.bank_auto_receipt_service import SUMBER
     from services.customer_service import DEAD_STATUSES
@@ -460,8 +571,24 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
         # permintaan tutup sisa tidak menahan uang.
         raise HTTPException(status_code=409, detail=PESAN_DIAJUKAN_BATAL.format(nomor=order.get("number") or ""),
                             headers=dict(HEADER_ULANG))
+    kelebihan = 0.0
     if not await _kwitansi_laporan(report["id"]):   # pemulihan (kwitansi sudah ada) sudah tercatat di sisa tagihan
-        _periksa_sisa(order, float(report.get("amount") or 0))   # R10-b — sebelum klaim, tanpa tulisan
+        nominal = float(report.get("amount") or 0)
+        if kelebihan_titipan and not bank_line:
+            # G4-B T1 (D2) — sebelum klaim, tanpa tulisan: sisa 0 → 409 (tidak pernah alokasi FIFO ke pesanan lain)
+            if sisa_tagihan(order) <= 0.01:
+                raise HTTPException(status_code=409, detail=PESAN_LUNAS_TITIPAN)
+            kelebihan = lebih_dari_sisa(order, nominal)
+        else:
+            _periksa_sisa(order, nominal)   # R10-b — sebelum klaim, tanpa tulisan
+    # G4-B T2 (D3) — empat mata SESUDAH pemeriksaan tanpa tulisan lain dan SEBELUM klaim: pelapor tidak menerima laporannya
+    # sendiri (403), kecuali izin putus sendiri / satu-satunya pemegang izin terima di PT (tercatat di jejak persetujuan).
+    # Pelaku sistem mutasi bank (F1) bukan pelapor. Keputusan dua orang = potret saat laporan dibuat.
+    from services import dual_control
+    await dual_control.tolak_bila_pelaku_sama("lapor_bayar", report, actor, report.get("entity_id") or "",
+                                              nominal=float(report.get("amount") or 0),
+                                              pengaju=[report.get("created_by")],
+                                              dua_orang=dual_control.dua_orang_dari(report.get("kontrol_potret")))
     rep, token = await _klaim(report["id"], actor)
     lama = await _kwitansi_laporan(rep["id"])
     if lama and lama.get("effects_done") is False:
@@ -475,7 +602,7 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
         released = await _lepas(order["id"], actor)
     else:
         try:
-            receipt = await ars.create_receipt(isi_kwitansi(rep, order, bank_line), actor)
+            receipt = await ars.create_receipt(isi_kwitansi(rep, order, bank_line, kelebihan=kelebihan), actor)
             released = order["id"] in (receipt.get("released_order_ids") or [])
         except BaseException as exc:
             try:
@@ -516,13 +643,15 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
     from core_utils import rupiah
     # R18-c — diterima tetapi pesanan masih kurang (atau belum disetujui) dan batasnya sudah lewat: diberi tenggang
     batas = "" if released else await _perpanjang_sesudah_putusan(order["id"], actor, doc or rep, "diterima")
+    titipan = titipan_kwitansi(receipt)
+    kabar_titipan = f" Kelebihan {rupiah(titipan)} dicatat sebagai titipan pelanggan." if titipan else ""
     await _beritahu_putusan(doc or rep, order, "lapor_bayar_diterima",
                             f"Lapor bayar diterima — {rep.get('order_number', '')}",
                             f"{rep.get('number', '')} {rupiah(rep.get('amount') or 0)} diterima "
                             f"{'otomatis dari mutasi bank' if sistem else 'Finance'}; kwitansi "
-                            f"{receipt.get('number', '')}." + batas)
+                            f"{receipt.get('number', '')}." + kabar_titipan + batas)
     return {"report": tampil(doc), "receipt_number": receipt.get("number", ""), "released": bool(released),
-            "waiting_bank": await _menunggu_bank(order["id"])}
+            "waiting_bank": await _menunggu_bank(order["id"]), "lebih_bayar_titipan": titipan}
 
 
 # ── LB-T5 — penyapu batas bayar ──────────────────────────────────────────────────────────────────────────────────────

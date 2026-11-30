@@ -2497,6 +2497,14 @@
    "persetujuan",
    "dua-orang-mutasi"
   ],
+  "kontrol.lapor_bayar.min_orang": [
+   "persetujuan",
+   "dua-orang-piutang"
+  ],
+  "kontrol.lapor_bayar.batas_nominal": [
+   "persetujuan",
+   "dua-orang-piutang"
+  ],
   "kontrol.kas_keluar_manual.batas_harian": [
    "persetujuan",
    "dua-orang-kas"

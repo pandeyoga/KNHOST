@@ -285,8 +285,9 @@ function App() {
       }}
     />
   );
-  // Restrukturisasi IA — tab bar sekunder bila view aktif bagian dari sebuah hub.
-  const hubInfo = hubForView(activeView, user?.role);
+  // Restrukturisasi IA — tab bar sekunder bila view aktif bagian dari sebuah hub. G4-B T5 (B12) — view yang ada di dua hub
+  // memakai bilah hub menu yang sedang dibuka.
+  const hubInfo = hubForView(activeView, user?.role, effectiveNavId);
 
   return (
     <EntityScopeProvider

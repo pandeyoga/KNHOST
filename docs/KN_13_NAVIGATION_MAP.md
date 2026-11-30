@@ -538,7 +538,7 @@ dalam 4 grup); grup "Kas & Aset" dihapus.
 | Keuangan › Hutang (`accounts-payable`) | Tagihan (`vendor-bills`) | A M F |
 | Keuangan › Hutang (`accounts-payable`) | Kontrabon (`contra-bons`) | A M F G GA |
 | Keuangan › Hutang (`accounts-payable`) | GR/IR (Diterima Belum Ditagih) (`gr-ir`) — PK-28; kliring butuh `accounting.manage` | A M F |
-| Keuangan › Kas & Bank (`cash-bank`) | Rekening & Saldo (`bank-accounts`) | A M F |
+| Keuangan › Kas & Bank (`cash-bank`) | Rekening & Saldo (`bank-accounts`) — G4-B T4 (B5): panel "kas lama tanpa rekening" per jenis kas bila PT punya dua rekening sejenis + pop-up "Tetapkan rekening" (`cash.configure`) | A M F |
 | Keuangan › Kas & Bank (`cash-bank`) | Transaksi Kas (`cash-management`) | A M F |
 | Keuangan › Kas & Bank (`cash-bank`) | Rekonsiliasi (`bank-reconciliation`) | A M F |
 | Keuangan › Kas & Bank (`cash-bank`) | Kas Kecil (`petty-cash`) — MN-T2: satu daftar bertahap (`GET /api/petty-cash/worklist`; chip Diajukan · Dicairkan · Dipertanggungjawabkan · Selesai), panel PD + LPJ dalam satu pop-up, Ajukan dana / Pertanggungjawabkan / Bayar per baris. PK-24: Finance & Manajer mencairkan PD (`cash_advance.disburse`), membayar reimburse & menerima pengembalian sisa (`cash_settlement.pay`) | A M F S SA |
@@ -550,6 +550,7 @@ dalam 4 grup); grup "Kas & Aset" dihapus.
 | Keuangan › Antar-PT (`interco-transactions`) | — (view `interco-transactions`) | A M F SA G GA |
 | Akuntansi & Pajak › Buku Besar (`ledger`) | Jurnal (`general-ledger`) — MN-T2: tinggal Jurnal · Neraca Saldo · Buku Besar (Rekonsiliasi Persediaan & Suspense pindah ke Tutup Buku; preset lama dialihkan) | A M F |
 | Akuntansi & Pajak › Buku Besar (`ledger`) | Bagan Akun (`chart-of-accounts`) | A M F |
+| Akuntansi & Pajak › Buku Besar (`ledger`) | Akun per Rekening (`kas-per-rekening`) — G4-B T5 (keputusan pemilik B12): view yang sama dengan tab tersembunyi Kas & Bank › Akun per rekening, jalan bagi peran ber-Akuntansi tanpa Kas & Bank (`accounting.manage`); bilah tab mengikuti menu yang sedang dibuka | A M F |
 | Akuntansi & Pajak › Tutup Buku (`closing`) | Daftar Periksa & Tutup (`closing`) — MN-T2: + seksi lipat "Persediaan vs buku besar" dan "Akun sementara" (preset `{seksi}`); lencana posting gagal di entri menu ini | A M |
 | Akuntansi & Pajak › Tutup Buku (`closing`) | Buka Periode (`period-unlock`) | A M |
 | Akuntansi & Pajak › Tutup Buku (`closing`) | Posting Gagal (`posting-failures`) | A M |

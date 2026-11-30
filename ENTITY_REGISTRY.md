@@ -1916,6 +1916,11 @@ Key Fields:
                        gudang (sub-status `menunggu_bayar`);
                        ditulis `pay_hold_service.start` (idempoten), dicabut `clear_if_paid` / `confirm_core` / OD;
                        `release.waiting = "bayar"` = "Periksa & lepas" sudah ditekan, dilepas otomatis sesudah dibuka
+                       · laporan bayarnya di koleksi `payment_reports` (`services/payment_report_service.py`). G4-B:
+                       `lebih_sisa_dikonfirmasi` bool (T1/D2 — pelapor mengonfirmasi nominal di atas sisa tagihan),
+                       `lebih_bayar_titipan` float (T1 — bagian kwitansi laporan yang jadi titipan pelanggan; jejak =
+                       keputusan selisih `deposit` alasan `customer_overtransfer`), `kontrol_potret` object (T2/D3 —
+                       potret `dual_control.potret_keputusan("lapor_bayar")` saat laporan dibuat; empat mata Terima)
   credit_gate_at_order potret hasil gerbang kredit saat pesanan dibuat (D3) · credit_override_id · credit_override_used
                        {id, amount, reason_label, decided_by}
   total_amount float    = Σ items.subtotal (GROSS — invarian verify_data_integrity L4)
@@ -3687,6 +3692,11 @@ INV-CASH-01 `scripts/guardrails/verify_cash_single_door.py`); nomor hanya dari `
                              ditetapkan (jawaban `kas_lama_tertinggal`). ≥ 2 rekening + kas tanpa rekening = saldo belum
                              pasti → opname & isi ulang jenis itu 409 (`pesan_saldo_belum_pasti`). Saringan kas tanpa
                              rekening satu ejaan: `bank_service.saring_kas_tanpa_rekening` / `TANPA_REKENING`.
+                             G4-B T4 (B5) — keadaan ambigu itu ditetapkan Finance ke rekening PILIHAN lewat layar
+                             penetapan (`bank_service.tetapkan_kas_lama_pilihan`, `POST /bank-accounts/kas-lama/tetapkan`,
+                             `cash.configure`): bentuk jejak sama, `alasan` "Ditetapkan lewat layar penetapan kas lama ke
+                             …"; audit `kas_lama_rekening_ditetapkan` ber-`pilihan: true`. Kas pra-penanda PT ber-akun per
+                             rekening tetap tidak ditetapkan (butuh jurnal pindah akun — ditahan H4).
   counterparty_name  string  PM-T3 — kas kwitansi: nama pelanggan (bahan skor nama rekonsiliasi); `reference_no` =
                              nomor referensi kwitansi; `description` memuat nomor referensi dan kode bayar pesanan
                              yang dialokasi ("Penerimaan AR-… — {pelanggan} · Ref … · Kode KN-…").

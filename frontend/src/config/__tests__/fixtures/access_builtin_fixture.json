@@ -541,7 +541,8 @@
     "kas_keluar_manual",
     "selisih_kas",
     "pindah_uang_muka_pemasok",
-    "catat_mutasi"
+    "catat_mutasi",
+    "lapor_bayar"
    ],
    "qc": [
     "view",
@@ -652,6 +653,13 @@
     "update",
     "configure"
    ],
+   "task": [
+    "view",
+    "create",
+    "assign",
+    "view_team",
+    "template_manage"
+   ],
    "tax_invoice": [
     "view",
     "create",
@@ -757,6 +765,10 @@
    ],
    "rnd": [
     "view"
+   ],
+   "task": [
+    "view",
+    "create"
    ]
   },
   "driver": {
@@ -768,6 +780,10 @@
    "logistics": [
     "view",
     "update"
+   ],
+   "task": [
+    "view",
+    "create"
    ]
   },
   "finance": {
@@ -1320,6 +1336,13 @@
    "system_tools": [
     "view",
     "update"
+   ],
+   "task": [
+    "view",
+    "create",
+    "assign",
+    "view_team",
+    "template_manage"
    ],
    "tax_invoice": [
     "view",
@@ -1926,6 +1949,13 @@
     "view",
     "update"
    ],
+   "task": [
+    "view",
+    "create",
+    "assign",
+    "view_team",
+    "template_manage"
+   ],
    "tax_invoice": [
     "view",
     "create",
@@ -2154,6 +2184,10 @@
    "supplier_item": [
     "view"
    ],
+   "task": [
+    "view",
+    "create"
+   ],
    "template": [
     "view"
    ],
@@ -2216,6 +2250,10 @@
    "supplier": [
     "view"
    ],
+   "task": [
+    "view",
+    "create"
+   ],
    "warehouse": [
     "view"
    ]
@@ -2263,6 +2301,10 @@
    ],
    "supplier": [
     "view"
+   ],
+   "task": [
+    "view",
+    "create"
    ],
    "warehouse": [
     "view"
@@ -2422,6 +2464,10 @@
     "view",
     "create",
     "cancel"
+   ],
+   "task": [
+    "view",
+    "create"
    ],
    "tax_invoice": [
     "view"
@@ -2651,6 +2697,10 @@
    "supplier_item": [
     "view"
    ],
+   "task": [
+    "view",
+    "create"
+   ],
    "tax_invoice": [
     "view"
    ],
@@ -2723,6 +2773,10 @@
     "confirm",
     "cancel",
     "cutting_receive"
+   ],
+   "task": [
+    "view",
+    "create"
    ],
    "template": [
     "view"
@@ -2861,6 +2915,10 @@
    ],
    "supplier_item": [
     "view"
+   ],
+   "task": [
+    "view",
+    "create"
    ],
    "template": [
     "view"
@@ -3049,6 +3107,10 @@
    ],
    "supplier_item": [
     "view"
+   ],
+   "task": [
+    "view",
+    "create"
    ],
    "template": [
     "view"
@@ -4910,6 +4972,13 @@
   "my-approvals": [
    "approval"
   ],
+  "my-sales": [
+   "internal_request",
+   "od_fulfillment",
+   "od_pricing",
+   "order",
+   "sales_return"
+  ],
   "operations": [
    "goods_receipt",
    "inventory",
@@ -5644,6 +5713,9 @@
    "payment_variance",
    "penalty",
    "tax_invoice"
+  ],
+  "todo-tasks": [
+   "task"
   ],
   "uang-muka-pemasok": [
    "accounting",

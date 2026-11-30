@@ -14,6 +14,12 @@
  * R18-b — laporan `memproses` yang klaimnya basi (server: `claim_stale`, Terima sebelumnya macet di tengah) berstatus
  * "Macet"; pemutus mendapat "Macet sejak … — ulangi Terima / Tolak" dengan tombol Ulangi Terima dan Tolak (server
  * mengambil alih klaim basi; yang belum basi tetap "Sedang diproses Finance" tanpa tombol).
+ *
+ * G4-B T1 (keputusan pemilik D2) — laporan di atas sisa tagihan pesanan (server: `ada_kelebihan`, `sisa_tagihan`,
+ * `lebih_bayar`) menulis sisa & kelebihannya; tombolnya "Terima + kelebihan jadi titipan" (Terima biasa server-nya 409):
+ * pratinjau menyebut bagian pesanan, kelebihan, dan PT (`pt_nama`) → `POST terima {kelebihan_titipan: true}`.
+ * G4-B T2 (keputusan pemilik D3) — `terima_kontrol.ditolak` (server: pelapor = pemutus saat aturan empat mata berlaku)
+ * → tombol Terima mati dengan kalimat server; Tolak tetap bisa.
  */
 import { useRef, useState } from "react";
 import { CheckCircle2, Paperclip, XCircle } from "lucide-react";
@@ -44,6 +50,15 @@ export const terimaPreviewText = (r) =>
   `Kwitansi ${formatCurrency(r.amount)} ke rekening ${r.account_name || "tujuan laporan"} akan diterbitkan` +
   `${r.order_number ? ` untuk pesanan ${r.order_number}` : ""}. Lanjutkan?`;
 
+/** G4-B T1 (D2) — laporan di atas sisa tagihan pesanan (penilaian server, laporan yang masih bisa diputus). */
+export const hasOverpay = (r) => r?.ada_kelebihan === true;
+
+/** G4-B T1 (D2) — pratinjau "Terima + kelebihan jadi titipan": nominal kwitansi, bagian pesanan, kelebihan, PT. */
+export const terimaTitipanPreviewText = (r) =>
+  `Kwitansi ${formatCurrency(r.amount)} ke rekening ${r.account_name || "tujuan laporan"} akan diterbitkan: ` +
+  `${formatCurrency(r.sisa_tagihan)} untuk pesanan ${r.order_number || ""}`.trimEnd() +
+  `, kelebihan ${formatCurrency(r.lebih_bayar)} menjadi titipan pelanggan${r.pt_nama ? ` di ${r.pt_nama}` : ""}. Lanjutkan?`;
+
 function Bukti({ report, att, testId }) {
   const url = attachmentUrl(report.id, att.id);
   const { src, status } = useBlobUrl(url);
@@ -73,6 +88,11 @@ function Row({ r, canDecide, canCreate, onAct, busyId }) {
   const noProof = r.status === "menunggu" && atts.length === 0;
   const busy = busyId === r.id;
   const tp = `pay-report-${r.id}`;
+  const lebih = isDecidable(r) && hasOverpay(r);   // G4-B T1 (D2)
+  // G4-B T2 (D3) — empat mata: pelapor tidak menerima laporannya sendiri (penilaian server `terima_kontrol`; Tolak tetap).
+  const empatMata = r.terima_kontrol?.ditolak === true;
+  const alasanTerima = noProof ? "Terima menunggu bukti terunggah." : empatMata ? r.terima_kontrol.pesan || "" : "";
+  const terimaMati = busy || noProof || empatMata;
   return (
     <li className="space-y-1.5 rounded-md border border-kn-divider bg-white p-2.5" data-testid={tp}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -108,7 +128,16 @@ function Row({ r, canDecide, canCreate, onAct, busyId }) {
         <p className="text-fs-12 text-kn-danger-text" data-testid={`${tp}-reason`}>Alasan ditolak: {r.reason}</p>
       )}
       {r.status === "diterima" && r.receipt_number && (
-        <p className="text-fs-12 text-kn-success-text">Kwitansi {r.receipt_number}</p>
+        <p className="text-fs-12 text-kn-success-text">
+          Kwitansi {r.receipt_number}
+          {r.lebih_bayar_titipan > 0 ? ` · kelebihan ${formatCurrency(r.lebih_bayar_titipan)} jadi titipan pelanggan` : ""}
+        </p>
+      )}
+      {lebih && (
+        <p className="text-fs-12 text-kn-warning-text" data-testid={`${tp}-lebih`}>
+          Melebihi sisa tagihan pesanan <span className="tabular-nums">{formatCurrency(r.sisa_tagihan)}</span> —
+          kelebihan <span className="tabular-nums">{formatCurrency(r.lebih_bayar)}</span> menjadi titipan pelanggan bila diterima.
+        </p>
       )}
       {canDecide && stuck && (
         <p className="text-fs-12 font-semibold text-kn-warning-text" data-testid={`${tp}-stale`}>
@@ -117,15 +146,22 @@ function Row({ r, canDecide, canCreate, onAct, busyId }) {
       )}
       {canDecide && isDecidable(r) && (
         <div className="flex flex-wrap items-center gap-2">
-          {/* R15 M2 — tanpa bukti server menolak Terima (409); tombolnya mati dengan alasan, Tolak tetap bisa. */}
-          <button type="button" className="primary-button btn-sm" disabled={busy || noProof} data-testid={`${tp}-terima`}
-            aria-describedby={noProof ? `${tp}-terima-reason` : undefined}
-            onClick={() => onAct("terima", r)}><CheckCircle2 size={13} aria-hidden="true" /> {stuck ? "Ulangi Terima" : "Terima"}</button>
+          {/* R15 M2 — tanpa bukti server menolak Terima (409); tombolnya mati dengan alasan, Tolak tetap bisa.
+              G4-B T2 (D3) — laporan sendiri saat aturan empat mata berlaku: mati dengan kalimat server. */}
+          {lebih ? (
+            <button type="button" className="primary-button btn-sm" disabled={terimaMati} data-testid={`${tp}-terima-titipan`}
+              aria-describedby={alasanTerima ? `${tp}-terima-reason` : undefined}
+              onClick={() => onAct("terima_titipan", r)}><CheckCircle2 size={13} aria-hidden="true" /> Terima + kelebihan jadi titipan</button>
+          ) : (
+            <button type="button" className="primary-button btn-sm" disabled={terimaMati} data-testid={`${tp}-terima`}
+              aria-describedby={alasanTerima ? `${tp}-terima-reason` : undefined}
+              onClick={() => onAct("terima", r)}><CheckCircle2 size={13} aria-hidden="true" /> {stuck ? "Ulangi Terima" : "Terima"}</button>
+          )}
           <button type="button" className="secondary-button btn-sm" disabled={busy} data-testid={`${tp}-tolak`}
             onClick={() => onAct("tolak", r)}><XCircle size={13} aria-hidden="true" /> Tolak</button>
-          {noProof && (
+          {alasanTerima && (
             <span id={`${tp}-terima-reason`} className="text-fs-12 text-kn-text-2" data-testid={`${tp}-terima-reason`}>
-              Terima menunggu bukti terunggah.
+              {alasanTerima}
             </span>
           )}
         </div>
@@ -147,15 +183,19 @@ export default function PayReportList({ reports = [], canDecide = false, canCrea
     if (inFlight.current) return;
     setError(""); setInfo("");
     try {
-      if (kind === "terima") {
-        if (!(await askConfirm({ title: "Terima laporan bayar", message: terimaPreviewText(r),
+      if (kind === "terima" || kind === "terima_titipan") {
+        const titipan = kind === "terima_titipan";   // G4-B T1 (D2)
+        if (!(await askConfirm({ title: titipan ? "Terima + kelebihan jadi titipan" : "Terima laporan bayar",
+          message: titipan ? terimaTitipanPreviewText(r) : terimaPreviewText(r),
           confirmLabel: "Ya, terbitkan kwitansi", cancelLabel: "Batal", testId: "pay-report-confirm" }))) return;
         inFlight.current = true; setBusyId(r.id);
-        const out = await intent.send({ t: "terima", id: r.id }, (k) => terima(r.id, k));
+        const out = await intent.send({ t: kind, id: r.id }, (k) => terima(r.id, k, { titipan }));
         const bank = out.waiting_bank ? "Menunggu cocok mutasi bank" : "";
         const lepas = out.released ? "Pesanan dilepas ke gudang." : "";
-        notifySuccess(`Kwitansi ${out.receipt_number || ""} terbit`, [lepas, bank].filter(Boolean).join(" "));
-        setInfo([`Kwitansi ${out.receipt_number || ""} diterbitkan.`, lepas, bank].filter(Boolean).join(" "));
+        const sisaTitipan = out.lebih_bayar_titipan > 0
+          ? `Kelebihan ${formatCurrency(out.lebih_bayar_titipan)} dicatat sebagai titipan pelanggan.` : "";
+        notifySuccess(`Kwitansi ${out.receipt_number || ""} terbit`, [lepas, sisaTitipan, bank].filter(Boolean).join(" "));
+        setInfo([`Kwitansi ${out.receipt_number || ""} diterbitkan.`, lepas, sisaTitipan, bank].filter(Boolean).join(" "));
       } else if (kind === "tolak") {
         const reason = await askReason({ title: `Tolak laporan ${r.number}?`, danger: true, reasonLabel: "Alasan menolak",
           reasonMinLength: ALASAN_MIN, confirmLabel: "Tolak laporan", testId: "pay-report-reason" });
@@ -174,7 +214,7 @@ export default function PayReportList({ reports = [], canDecide = false, canCrea
     } catch (e) {
       // R15 M1 — galat 409 Terima menyebut laporannya (daftar ini bisa memuat beberapa laporan, dan meja tak menampilkan nomor di bilah galat).
       const msg = apiErrorText(e, "Aksi belum bisa diproses.");
-      setError(kind === "terima" && e?.response?.status === 409 ? `${r.number}: ${msg}` : msg);
+      setError(kind.startsWith("terima") && e?.response?.status === 409 ? `${r.number}: ${msg}` : msg);
       onChanged?.({ ok: false, kind, report: r });   // 409 "sudah diputus / sedang diproses" — muat ulang supaya keadaan baris benar
     } finally { inFlight.current = false; setBusyId(""); }
   };

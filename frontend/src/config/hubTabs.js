@@ -206,6 +206,10 @@ export const HUB_TABS = {
   "ledger": [
     { view: "general-ledger",    label: "Jurnal",                roles: ["admin", "manager"] },
     { view: "chart-of-accounts", label: "Bagan Akun",            roles: ["admin", "manager"] },
+    // G4-B T5 (keputusan pemilik B12) — jalan ke alat pindah saldo kas per rekening dari menu Akuntansi (peran ber-Akuntansi
+    // tanpa Kas & Bank). View yang SAMA dengan tab tersembunyi Kas & Bank › Akun per rekening (hub utamanya; dibuka dari
+    // Rekening & Saldo); syarat server tetap `accounting.manage`. Bilah tab mengikuti menu yang sedang dibuka (`hubForView`).
+    { view: "kas-per-rekening",  label: "Akun per Rekening",     roles: ["admin", "manager", "finance"] },
   ],
   "fin-reports": [
     { view: "financial-statements", label: "Laba-Rugi, Neraca & Arus Kas", roles: ["admin", "manager"] },

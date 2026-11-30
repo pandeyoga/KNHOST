@@ -348,6 +348,115 @@ async def pesan_saldo_belum_pasti(entity_id: str, cash_type: str) -> str:
             f"rekening {jenis}. Minta admin menetapkan rekening kas lama itu dulu.")
 
 
+# ─── G4-B T4 (keputusan pemilik B5, 29 Nov) — layar penetapan kas lama: Finance memilih rekeningnya per PT ────────────
+#: Urutan jenis kas di layar penetapan (sama dengan hitungan pindah saldo `cash_account_cutover_service._hitung`).
+URUTAN_JENIS_KAS = ("kas_besar", "kas_kecil", "kas_kasir")
+
+
+class KasLamaError(Exception):
+    """Penolakan penetapan kas lama (kalimat siap tampil); `status_code` = kode jawaban router."""
+
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code, self.detail = status_code, detail
+
+
+def _frasa_tertahan(entity_nama: str, tinggal: List[Dict[str, Any]]) -> str:
+    """Kalimat kas lama yang TIDAK bisa ditetapkan tanpa jurnal (PT ber-akun per rekening, kas pra-penanda) — H4: jurnal
+    pindah akun tidak disebut keputusan B5, jadi diputus akuntan, bukan layar ini."""
+    return (f"{len(tinggal)} kas lama tanpa rekening ({_frasa_bersih(_bersih(tinggal))}) tercatat sebelum {entity_nama} "
+            "memakai akun buku besar per rekening: jurnalnya milik akun kas lama, jadi tidak bisa ditetapkan di sini "
+            "tanpa jurnal pindah akun. Minta akuntan memutuskan jurnal pindah akunnya.")
+
+
+async def kas_lama_ambigu(entity_id: str) -> List[Dict[str, Any]]:
+    """B5 — keadaan ambigu PT `entity_id` per jenis kas: ≥ 2 rekening aktif jenis itu DAN kas tidak-batal tanpa rekening
+    jenis itu (keadaan yang menahan opname & isi ulang, `pesan_saldo_belum_pasti`). Tanpa tulisan.
+
+    → `[{cash_type, label, jumlah, bersih, rekening: [{id, name}], dapat_ditetapkan: {jumlah, bersih},
+    tertahan: {jumlah, bersih}, alasan_tertahan, pesan_tertahan}]` — `dapat_ditetapkan` = kas yang aman diberi
+    rekening tanpa jurnal (aturan `_pembalik_tetap`, sama dengan penetapan otomatis); `tertahan` = sisanya (PT ber-akun
+    per rekening); `pesan_tertahan` = kalimat penahan opname/isi ulang yang sedang berlaku."""
+    out: List[Dict[str, Any]] = []
+    if not entity_id or entity_id == "all":
+        return out
+    nama_pt = ""
+    for ct in URUTAN_JENIS_KAS:
+        ids = await _rekening_aktif_jenis(entity_id, ct)
+        if len(ids) < 2:
+            continue
+        rows = await kas_tanpa_rekening(entity_id, ct)
+        if not rows:
+            continue
+        nama_pt = nama_pt or await _nama_pt_kas(entity_id)
+        aman, tinggal = await _pembalik_tetap(entity_id, rows)
+        nama = {a["id"]: a.get("name") or a["id"] async for a in db.bank_accounts.find(
+            {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1})}
+        out.append({"cash_type": ct, "label": LABEL_JENIS_KAS.get(ct, ct), "jumlah": len(rows),
+                    "bersih": _bersih(rows), "rekening": [{"id": i, "name": nama.get(i, i)} for i in ids],
+                    "dapat_ditetapkan": {"jumlah": len(aman), "bersih": _bersih(aman)},
+                    "tertahan": {"jumlah": len(tinggal), "bersih": _bersih(tinggal)},
+                    "alasan_tertahan": _frasa_tertahan(nama_pt, tinggal) if tinggal else "",
+                    "pesan_tertahan": await pesan_saldo_belum_pasti(entity_id, ct)})
+    return out
+
+
+async def tetapkan_kas_lama_pilihan(entity_id: str, cash_type: str, account_id: str, actor: Dict[str, Any], *,
+                                    catatan: str = "") -> Dict[str, Any]:
+    """B5 — kas lama tanpa rekening jenis `cash_type` di PT `entity_id` (keadaan ambigu) ditetapkan ke rekening PILIHAN
+    Finance `account_id`: hanya `account_id` + jejak `rekening_ditetapkan` ({id, pada, oleh, oleh_id, alasan}), TANPA
+    jurnal — nominal/tanggal/status/kode akun tetap, buku besar tidak berubah, saldo buku rekening terpilih bertambah
+    bersih kas itu; opname & isi ulang jenis itu terbuka lagi bila tidak ada yang tertinggal. Hanya kas yang aman
+    (`_pembalik_tetap`, aturan penetapan otomatis); sisanya dilaporkan `tertahan` (H4).
+
+    Rekening wajib milik PT itu, aktif, dan berjenis kas `cash_type` (400). Tidak ambigu / tidak ada yang bisa ditetapkan →
+    409. Tulisan bersyarat `account_id` masih kosong: panggilan bersamaan tidak menetapkan kas yang sama dua kali.
+    → `{jumlah, bersih, account_id, rekening_nama, tertahan: {jumlah, bersih}, pesan}`."""
+    if cash_type not in CASH_TYPES:
+        raise KasLamaError(400, "Jenis kas tidak dikenal.")
+    acc = await db.bank_accounts.find_one({"id": account_id or ""}, {"_id": 0})
+    jenis = LABEL_JENIS_KAS.get(cash_type, cash_type)
+    if not acc or (acc.get("entity_id") or "") != entity_id:
+        raise KasLamaError(400, "Rekening bukan milik PT ini.")
+    if not _aktif(acc):
+        raise KasLamaError(400, "Rekening ini sudah tidak aktif.")
+    if account_cash_type(acc) != cash_type:
+        raise KasLamaError(400, f"Rekening ini bukan rekening {jenis}.")
+    nama_pt = await _nama_pt_kas(entity_id)
+    if len(await _rekening_aktif_jenis(entity_id, cash_type)) < 2:
+        raise KasLamaError(409, f"{nama_pt} hanya punya satu rekening {jenis} aktif — kas lama tanpa rekening sudah ikut "
+                                "rekening itu.")
+    rows = await kas_tanpa_rekening(entity_id, cash_type)
+    if not rows:
+        raise KasLamaError(409, f"Tidak ada kas lama tanpa rekening {jenis} di {nama_pt}.")
+    aman, tinggal = await _pembalik_tetap(entity_id, rows)
+    if not aman:
+        raise KasLamaError(409, _frasa_tertahan(nama_pt, tinggal))
+    nama = acc.get("name") or account_id
+    catat = str(catatan or "").strip()[:300]
+    oleh = actor or AKTOR_SISTEM
+    jejak = {"id": new_id("tkr"), "pada": now_iso(), "oleh": oleh.get("name") or "", "oleh_id": oleh.get("id") or "",
+             "alasan": f"Ditetapkan lewat layar penetapan kas lama ke {nama}" + (f": {catat}" if catat else "")}
+    await db.cash_transactions.update_many(
+        {**saring_kas_tanpa_rekening(entity_id, cash_type), "id": {"$in": [t["id"] for t in aman]}},
+        {"$set": {"account_id": account_id, "rekening_ditetapkan": jejak, "updated_at": now_iso()}})
+    ditulis = [t async for t in db.cash_transactions.find(
+        {"entity_id": entity_id, "account_id": account_id, "rekening_ditetapkan.id": jejak["id"]},
+        {"_id": 0, "id": 1, "amount": 1, "direction": 1})]
+    if not ditulis:   # kalah balapan: panggilan lain menetapkan kas yang sama lebih dulu
+        raise KasLamaError(409, f"Tidak ada kas lama tanpa rekening {jenis} di {nama_pt}.")
+    out = {"jumlah": len(ditulis), "bersih": _bersih(ditulis), "account_id": account_id, "rekening_nama": nama,
+           "tertahan": {"jumlah": len(tinggal), "bersih": _bersih(tinggal)},
+           "pesan": (f"{len(ditulis)} kas lama tanpa rekening ({_frasa_bersih(_bersih(ditulis))}) ditetapkan ke {nama}."
+                     + (f" {_frasa_tertahan(nama_pt, tinggal)}" if tinggal else ""))}
+    from dependencies import audit
+    await audit(oleh.get("name") or "", "kas_lama_rekening_ditetapkan", "bank_account", account_id,
+                {"jumlah": out["jumlah"], "bersih": out["bersih"], "kas_ids": sorted(t["id"] for t in ditulis),
+                 "tertinggal_ids": sorted(t["id"] for t in tinggal), "cash_type": cash_type, "pilihan": True,
+                 "alasan": jejak["alasan"]}, scope_entity_id=entity_id)
+    return out
+
+
 async def _txns_for(account_id: str) -> List[Dict[str, Any]]:
     """Mutasi rekening. UAT 24 Okt (audit UI 060↔061) — transaksi kas TANPA rekening (kas manual lama, kwitansi,
     refund) dulu tidak masuk saldo rekening mana pun sehingga saldo rekening ≠ ringkasan kas. Bila rekening ini

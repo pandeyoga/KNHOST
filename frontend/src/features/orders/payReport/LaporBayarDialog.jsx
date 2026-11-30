@@ -11,6 +11,8 @@
  * instruksi bayar pesanan → "Alasan rekening berbeda" wajib (`mismatch_note`); nomor referensi wajib bila PT memintanya
  * (`payment.wajib_nomor_referensi`) dan cara bayarnya memakai referensi; bukti wajib.
  * Urutan kirim: buat laporan → unggah bukti. Bila unggah gagal laporan tetap ada; baris laporan menawarkan unggah ulang.
+ * G4-B T1 (D2) — nominal di atas sisa tagihan pesanan: server menjawab 409 berkode `lebih_sisa` (kalimat menyebut sisa &
+ * kelebihan); pop-up konfirmasi → kirim ulang `lebih_sisa_dikonfirmasi: true`. Batal = tidak ada laporan.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Send } from "lucide-react";
@@ -27,7 +29,8 @@ import { toast } from "../../../hooks/use-toast";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { usePaymentMethods } from "../../../config/paymentMethods";
 import { accountText } from "../../pos/CheckoutPaymentDestination";
-import { ALASAN_MIN, createReport, proofProblem, uploadProof } from "./payReportApi";
+import { askConfirm } from "../../../services/confirmService";
+import { ALASAN_MIN, createReport, isLebihSisa, proofProblem, uploadProof } from "./payReportApi";
 
 export const PESAN_BUKTI_BELUM = "Bukti belum terunggah — unggah ulang dari daftar laporan.";
 
@@ -130,7 +133,18 @@ export default function LaporBayarDialog({ order, shortfall = 0, camera = false,
     };
     let rep;
     try {
-      rep = await intent.send(body, (k) => createReport(order.id, body, k));
+      try {
+        rep = await intent.send(body, (k) => createReport(order.id, body, k));
+      } catch (e) {
+        // G4-B T1 (keputusan pemilik D2) — nominal di atas sisa tagihan: server menyebut sisa & kelebihannya; pelapor
+        // mengonfirmasi lalu laporan dikirim ulang bertanda (kelebihan jadi titipan pelanggan saat Finance menerima).
+        if (!isLebihSisa(e)) throw e;
+        const ok = await askConfirm({ title: "Nominal melebihi sisa tagihan", message: apiErrorText(e, ""),
+          confirmLabel: "Ya, kirim ke Finance", cancelLabel: "Periksa lagi", testId: "lapor-bayar-lebih" });
+        if (!ok) { setBusy(false); inFlight.current = false; return; }
+        const lagi = { ...body, lebih_sisa_dikonfirmasi: true };
+        rep = await intent.send(lagi, (k) => createReport(order.id, lagi, k));
+      }
     } catch (e) {
       setError(apiErrorText(e, "Laporan bayar belum bisa dikirim."));
       setBusy(false); inFlight.current = false;

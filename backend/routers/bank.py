@@ -2,10 +2,11 @@
 
 Akses: permission module "cash" (admin/manager). Respons OBJEK/ARRAY telanjang.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Request, Query, HTTPException
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from dependencies import require_any_permission, require_permission, audit
 from entity_scope import entity_ctx, resolve_scope_ids
@@ -65,6 +66,45 @@ async def receiving_bank_accounts(request: Request, entity_id: str = Query(None)
     from entity_scope import resolve_requested_entity
     from services import bank_account_change_service as bacs
     return await bacs.daftar_penerima(resolve_requested_entity(ctx, entity_id), method)
+
+
+class KasLamaTetapkanIn(BaseModel):
+    """G4-B T4 (B5) — penetapan kas lama tanpa rekening ke rekening pilihan Finance."""
+    entity_id: str = ""
+    cash_type: str
+    account_id: str
+    catatan: Optional[str] = ""
+
+
+async def _pt_kas_lama(request: Request, entity_id: str) -> str:
+    """PT di permintaan: wajib dalam penugasan pengguna (403, `resolve_requested_entity` N1); kosong = PT aktif."""
+    from entity_scope import resolve_requested_entity
+    return resolve_requested_entity(await entity_ctx(request), entity_id)
+
+
+@router.get("/bank-accounts/kas-lama")
+async def kas_lama_ambigu(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
+    """G4-B T4 (keputusan pemilik B5) — kas lama tanpa rekening di PT yang punya ≥ 2 rekening sejenis: per jenis kas,
+    jumlah & bersih, rekening pilihan, bagian yang bisa ditetapkan dan yang tertahan. Tanpa tulisan. "Semua PT" = kosong
+    (penetapan selalu per PT)."""
+    await require_permission(request, "cash", "view")
+    eid = await _pt_kas_lama(request, entity_id)
+    return {"entity_id": eid if eid != "all" else "", "items": await bank_service.kas_lama_ambigu(eid)}
+
+
+@router.post("/bank-accounts/kas-lama/tetapkan")
+async def kas_lama_tetapkan(payload: KasLamaTetapkanIn, request: Request) -> Dict[str, Any]:
+    """G4-B T4 (B5) — Finance memilih rekening untuk kas lama tanpa rekening satu jenis kas di satu PT (tanpa jurnal).
+    Izin kelola rekening `cash.configure` (sama dengan membuat/mengubah rekening — PK-17)."""
+    actor = await require_permission(request, "cash", "configure", detail=PESAN_KELOLA_REKENING)
+    eid = await _pt_kas_lama(request, payload.entity_id)
+    if not eid or eid == "all":
+        raise HTTPException(status_code=400, detail="Pilih satu PT dulu — kas lama ditetapkan per PT.")
+    try:
+        return await bank_service.tetapkan_kas_lama_pilihan(eid, payload.cash_type, payload.account_id, actor,
+                                                            catatan=payload.catatan or "")
+    except bank_service.KasLamaError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 def _jawab(status: int, body: Dict[str, Any]):

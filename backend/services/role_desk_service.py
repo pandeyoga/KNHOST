@@ -236,8 +236,31 @@ async def _boleh_putus(kind: str, doc: Dict[str, Any], actor: Optional[Dict[str,
     return bool(res.get("allowed")) and not await _kontrol_dua_orang(kind, doc, actor)
 
 
-async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    """`actor` (pelaku) — bila ada, baris `so_acc` membawa `approval_id` langkah yang bisa ia putuskan."""
+async def _harga_khusus_di_so(so: List[Dict[str, Any]], actor: Dict[str, Any]) -> Dict[str, bool]:
+    """G4-B T3 (D6) — id permintaan harga khusus yang menjadi LANGKAH menunggu SO di "SO menunggu ACC" → apakah pelaku
+    bisa memutus langkah itu dari baris SO (aturan yang SAMA dengan `_so_langkah_aktor`: jenis entri + Aturan Persetujuan
+    + kontrol dua orang `harga_khusus`)."""
+    from routers.so_approvals import so_entry_kind
+    from services import approval_policy_service as aps
+    out: Dict[str, bool] = {}
+    for order in so:
+        for entry in order.get("pending_approvals") or []:
+            if entry.get("type") != "special_price" or entry.get("status") != "pending" or not entry.get("ref_id"):
+                continue
+            kind, amount = await so_entry_kind(order, entry)
+            boleh = (await aps.can_decide(kind, order.get("entity_id"), amount, actor, action="approve"))["allowed"]
+            out[entry["ref_id"]] = bool(boleh) and not await _harga_khusus_ditolak(order, entry, actor)
+    return out
+
+
+async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None, *,
+                         satukan_harga_khusus: bool = False) -> List[Dict[str, Any]]:
+    """`actor` (pelaku) — bila ada, baris `so_acc` membawa `approval_id` langkah yang bisa ia putuskan.
+
+    G4-B T3 (keputusan pemilik D6: "tampil di satu tempat") — `satukan_harga_khusus` (pemanggil: `role_desk`, bila "SO
+    menunggu ACC" TAMPIL bagi pelaku): permintaan harga khusus yang menjadi langkah SO di antrean itu tidak digandakan di
+    "Harga khusus" — kecuali pelaku hanya bisa memutusnya lewat pintu harga khusus (bukan langkah SO), supaya
+    keputusannya tidak kehilangan tempat. Tanpa tanda (pemanggil lama) = dua antrean apa adanya."""
     sq = _scope_q(scope, ids)
     so = await _find("sales_orders", {**sq, "status": "waiting_approval", "order_type": {"$ne": "sample"}})
     po = await _find("purchase_orders", {**sq, "status": "waiting_approval"})
@@ -257,6 +280,10 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None) -> 
             for kind, docs in (("purchase_order", po), ("sales_return", sr), ("purchase_return", pr), ("price", pa)):
                 for d in docs:
                     putus[(kind, d["id"])] = await _boleh_putus(kind, d, actor)
+            if satukan_harga_khusus:   # G4-B T3 (D6) — satu tempat: baris SO menunggu ACC
+                di_so = await _harga_khusus_di_so(so, actor)
+                pa = [d for d in pa if d["id"] not in di_so
+                      or (putus.get(("price", d["id"])) and not di_so[d["id"]])]
     queues = [
         _queue("so_acc", "Pesanan penjualan menunggu ACC", "Setujui atau tolak — sales & pelanggan menunggu.", await _so_acc_rows(so, actor), action_label="Putuskan", owner="manager",
                value_label=TOTAL_LABEL),
@@ -531,14 +558,15 @@ async def tugas_queue(actor: Dict[str, Any], scope: Dict[str, Any]) -> Dict[str,
 
 
 async def _bangun_sumber(sumber: str, actor: Dict[str, Any], scope: Dict[str, Any], ids: List[str],
-                        perms: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Antrean satu sumber (pembangun lama, tidak diubah)."""
+                        perms: Optional[Dict[str, Any]], tampil=lambda qid: True) -> List[Dict[str, Any]]:
+    """Antrean satu sumber (pembangun lama). G4-B T3 (D6) — `tampil(qid)` = predikat saringan antrean `role_desk` yang
+    SAMA (dipakai menyatukan harga khusus ke baris SO menunggu ACC hanya bila antrean SO itu memang tampil)."""
     if sumber == "tugas":
         return [await tugas_queue(actor, scope)]
     if sumber == "eskalasi":
         return [await escalation_queue(scope, ids)]
     if sumber == "persetujuan":
-        return await manager_queues(scope, ids, actor)
+        return await manager_queues(scope, ids, actor, satukan_harga_khusus=tampil("so_acc"))
     if sumber == "pesanan_saya":
         return await sales_queues(actor, scope, ids)
     if sumber == "gudang":
@@ -567,15 +595,18 @@ async def role_desk(role: str, actor: Dict[str, Any], scope: Dict[str, Any], ids
         sumber = TATA_LETAK.get(role, ())
     # pesanan sample (SOS) bukan giliran meja persetujuan (§5.6): giliran sample disaring bila sumber persetujuan dirakit
     queues: List[Dict[str, Any]] = [await _turn_queue(actor, skip_sample_orders="persetujuan" in sumber)]
+
+    def tampil(qid: str) -> bool:
+        """Predikat saringan di bawah untuk satu id antrean (rakit → izin kerja; tata letak bawaan → izin lihat)."""
+        if role == RAKIT:
+            # G4-E — `tugas_saya` bukan izin KERJA (tidak membuat meja) — hanya disaring izin lihatnya (`task.view`).
+            return (qid == "giliran_saya" or (qid == "tugas_saya" and _queue_allowed({"id": qid}, perms or {}))
+                    or dqa.pegang_kerja(qid, perms))
+        return perms is None or _queue_allowed({"id": qid}, perms)
+
     for s in sumber:
-        queues += await _bangun_sumber(s, actor, scope, ids, perms)
-    if role == RAKIT:
-        # `tugas_saya` bukan izin KERJA (tidak membuat meja) — hanya disaring izin lihatnya (`task.view`), gagal-tertutup.
-        queues = [q for q in queues if q.get("id") == "giliran_saya"
-                  or (q.get("id") == "tugas_saya" and _queue_allowed(q, perms or {}))
-                  or dqa.pegang_kerja(str(q.get("id") or ""), perms)]
-    elif perms is not None:
-        queues = [q for q in queues if _queue_allowed(q, perms)]
+        queues += await _bangun_sumber(s, actor, scope, ids, perms, tampil=tampil)
+    queues = [q for q in queues if tampil(str(q.get("id") or ""))]
     from services.work_desk_service import tandai_pratinjau
     queues = await tandai_pratinjau(queues, actor)   # G2-C2 (12-IZ-06) — "boleh pratinjau" per baris
     return {"role": role, "title": LABEL.get(role, "Meja Saya"), "queues": queues,

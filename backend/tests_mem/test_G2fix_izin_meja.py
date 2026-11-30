@@ -91,11 +91,21 @@ async def test_G2fix_Z_I2c_harga_khusus_dan_so_acc_pengaju_sendiri(klien, db, ak
         "customer_name": "Toko Z", "created_at": t, "updated_at": t, "items": [],
         "pending_approvals": [{"id": _id("apr"), "status": "pending", "type": "special_price", "amount": 90_000,
                                "ref_id": pa, "requested_by_id": mgr["id"]}]})
+    # G4-B T3 (keputusan pemilik D6, "tampil di satu tempat") — harga khusus yang menjadi langkah SO di "SO menunggu ACC"
+    # tidak lagi digandakan di antrean "Harga khusus" (pelaku tidak bisa memutusnya lewat pintu harga khusus saja).
+    # Kontrol dua orang antrean "Harga khusus" tetap diuji pada permintaan harga langganan (tanpa pesanan) `pa2`.
+    pa2 = _id("pa")
+    await db.price_approvals.insert_one({"id": pa2, "status": "pending", "entity_id": KSC, "customer_name": "Toko Z",
+                                         "product_name": "Katun", "requested_price": 90_000, "normal_price": 100_000,
+                                         "unit": "yard", "requested_by": mgr["id"], "requested_by_id": mgr["id"],
+                                         "created_at": t})
     m = await _meja(klien, sesi, mgr)
-    assert _baris(m, "harga_khusus", pa)["can_decide"] is False
+    assert _baris(m, "harga_khusus", pa2)["can_decide"] is False
+    assert pa not in {x["ref_id"] for q in m["queues"] if q["id"] == "harga_khusus" for x in q["rows"]}
     assert _baris(m, "so_acc", sid)["can_decide"] is False and not _baris(m, "so_acc", sid).get("approval_id")
     m2 = await _meja(klien, sesi, mgr2)
-    assert _baris(m2, "harga_khusus", pa)["can_decide"] is True
+    assert _baris(m2, "harga_khusus", pa2)["can_decide"] is True
+    assert pa not in {x["ref_id"] for q in m2["queues"] if q["id"] == "harga_khusus" for x in q["rows"]}
     assert _baris(m2, "so_acc", sid)["can_decide"] is True
 
 
