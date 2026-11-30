@@ -176,13 +176,15 @@ async def penahan_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> List[Dict[str,
                      {"provider_name": sup.get("name") or "__tanpa_nama__",
                       "status": {"$in": ["draft", "pending_approval", "applied"]}},
                      "{n} voucher biaya masuk belum selesai (bayar atau batalkan dulu)")
-    # G5-B (konflik 2 gap 00 §c0; 09-DP-02/DP-07) — sisa uang muka/jaminan di PT MANA PUN dan jenis hutang mana pun
-    # (buku pembantu per PT), dan Uang Muka Pemasok yang belum dibayar: ubah jenis memindah kolam uang muka berikutnya
+    # G5-B (konflik 2 gap 00 §c0; 09-DP-02/DP-07) — sisa uang muka tersedia di PT MANA PUN dan jenis hutang mana pun
+    # (pembaca kolam per PT), dan Uang Muka Pemasok yang belum dibayar: ubah jenis memindah kolam uang muka berikutnya
     # (1-1410 ↔ 1-1420), jadi sisa lama tertinggal di kolam lama. Berlaku dua arah.
-    uang_muka = await _sisa_uang_muka(sid) or (1 if float(sup.get("advance_balance") or 0) > 0.01 else 0)
+    # G5-B putaran 1 (butir 7, tinjauan T10 I10-1) — dari uang muka TERSEDIA pembaca kolam, bukan `advance_balance`
+    # (keterangan yang naik saat UMP dibayar tetapi tidak turun oleh potongan: dulu menahan tanpa sisa, selamanya).
+    uang_muka = await _sisa_uang_muka(sid)
     if uang_muka:
         out.append({"jenis": "uang_muka", "jumlah": uang_muka,
-                    "kalimat": "masih ada sisa uang muka/jaminan ke pemasok ini (pakai atau kembalikan dulu)"})
+                    "kalimat": "masih ada sisa uang muka ke pemasok ini (pakai atau kembalikan dulu)"})
     await tambah("uang_muka_pemasok", "supplier_prepayments",
                  {"pihak_id": sid, "status": {"$in": ["draft", "submitted", "approved", "rejected"]}},
                  "{n} uang muka pemasok belum dibayar (bayar atau batalkan dulu)")
@@ -190,15 +192,16 @@ async def penahan_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> List[Dict[str,
 
 
 async def _sisa_uang_muka(supplier_id: str) -> int:
-    """G5-B — jumlah (PT, jenis hutang) yang buku pembantu uang mukanya untuk pemasok ini tidak nol."""
-    from core_utils import to_cents
+    """G5-B — jumlah (PT, jenis hutang) yang uang muka TERSEDIA-nya untuk pemasok ini tidak nol (satu pembaca
+    `supplier_advance_service.uang_muka_tersedia`, sama dengan potong bayar tagihan & kontrabon: lebih bayar, kasus, UMP
+    terjurnal, dikurangi pemakaian/potongan/pengembalian). Jaminan tidak ikut: tidak pernah dipotong otomatis, dan
+    kembali/hangusnya memakai jenis hutang dokumen UMP itu sendiri, jadi tidak tertinggal saat jenis vendor berubah."""
     from services import contra_bon_service as cbs
     from services import supplier_advance_service as sas
     n = 0
     for ent in await cbs._pt_uang_muka(supplier_id):
         for lg in (sas.USAHA, sas.BIAYA):
-            baris = next((r for r in (await sas.subledger(ent, lg))["baris"] if r["supplier_id"] == supplier_id), None)
-            if baris and to_cents(baris["sisa"]) != 0:
+            if (await sas.uang_muka_tersedia(ent, supplier_id, lg))["tersedia"] > 0.005:
                 n += 1
     return n
 

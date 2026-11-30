@@ -12,7 +12,7 @@ Per pemasok berjenis produk (kosong = produk), dibaca:
   jasa, …);
 * sisa hutang terbuka (tagihan terposting belum lunas — tetap di Hutang Usaha 2-1100 sampai lunas, M21);
 * PENAHAN ubah jenis (sama dengan layar ubah jenis `expense_vendor_service.penahan_ubah_jenis`): PO berjalan, kontrabon
-  belum selesai, kontrak aktif, nota debit belum dipotong, sisa uang muka/jaminan di PT mana pun, Uang Muka Pemasok
+  belum selesai, kontrak aktif, nota debit belum dipotong, sisa uang muka TERSEDIA di PT mana pun, Uang Muka Pemasok
   yang belum dibayar, voucher biaya masuk terbuka.
 Usulan: `non_produk` (ada tanda biaya, tanpa tanda produk sama sekali) · `periksa` (tanda campuran) · `tetap_produk`.
 
