@@ -237,6 +237,17 @@ async def _nomor(coll: str, q: Dict[str, Any]) -> List[str]:
     return [str(d.get("number") or d.get("id") or "") async for d in db[coll].find(q, {"_id": 0, "number": 1, "id": 1})]
 
 
+def _sampai(nilai: Any, akhir: str) -> bool:
+    """Tinjauan akhir G6 (kursi tutup M-2) — tanggal BUKU WIB dokumen ≤ `akhir`: stempel ber-zona (UTC `now_iso`) diubah ke
+    WIB, tanggal yang diketik apa adanya (`book_date.tanggal_buku`). Saringan kueri `≤ "<akhir>T23:59:59"` tetap dipakai
+    sebagai himpunan calon (WIB di depan UTC, jadi tidak ada yang terlewat); bentuk tak dikenal → 10 huruf pertama."""
+    from services.book_date import tanggal_buku
+    try:
+        return tanggal_buku(nilai) <= akhir
+    except ValueError:
+        return str(nilai or "")[:10] <= akhir
+
+
 #: (koleksi, field tanggal, label) — dokumen kas yang menunggu orang kedua (`approval_backlog_service.QUEUES`).
 KAS_MENUNGGU = (("cash_out_requests", "txn_date", "kas keluar manual (PKK)"),
                 ("cash_counts", "tanggal", "selisih opname kas"),
@@ -248,8 +259,9 @@ KAS_MENUNGGU = (("cash_out_requests", "txn_date", "kas keluar manual (PKK)"),
 async def _kas_menunggu(k: Konteks) -> Dict[str, Any]:
     per: Dict[str, List[str]] = {}
     for coll, fld, label in KAS_MENUNGGU:
-        nomor = await _nomor(coll, {"entity_id": k.entity_id, "status": "menunggu_persetujuan",
-                                    fld: {"$lte": gl._gl_day_end(k.end)}})
+        nomor = [str(d.get("number") or d.get("id") or "") async for d in db[coll].find(
+            {"entity_id": k.entity_id, "status": "menunggu_persetujuan", fld: {"$lte": gl._gl_day_end(k.end)}},
+            {"_id": 0, "number": 1, "id": 1, fld: 1}) if _sampai(d.get(fld), k.end)]
         if nomor:
             per[label] = nomor
     total = sum(len(v) for v in per.values())
@@ -269,7 +281,10 @@ async def _tunai_belum_disetor(k: Konteks) -> Dict[str, Any]:
     sisa_sen = 0
     async for h in db.cash_holdings.find({"entity_id": k.entity_id, "status": {"$in": list(chs.TERBUKA)},
                                           "received_at": {"$lte": gl._gl_day_end(k.end)}},
-                                         {"_id": 0, "number": 1, "id": 1, "amount": 1, "deposited_amount": 1}):
+                                         {"_id": 0, "number": 1, "id": 1, "amount": 1, "deposited_amount": 1,
+                                          "received_at": 1}):
+        if not _sampai(h.get("received_at"), k.end):
+            continue
         titipan.append(str(h.get("number") or h.get("id") or ""))
         sisa_sen += to_cents(float(h.get("amount") or 0)) - to_cents(float(h.get("deposited_amount") or 0))
     setoran: List[str] = []
