@@ -54,15 +54,11 @@ async def _credits(supplier_id: str, entity_id: str) -> Dict[str, Any]:
     from services.contra_bon_service import available_credits
     cr = await available_credits(supplier_id, entity_id)
     notes = cr.get("purchase_returns") or []
-    adv = cr.get("supplier_advances") or []
-    # Review S5 (R-S5-01) — `available_credits` menyaring nota debit per PT tetapi uang muka (`ap_advance`) TIDAK: uang
-    # muka pemasok dari PT lain ikut, sehingga baris PT lain menampilkannya dan "Semua PT" menjumlahnya sekali per PT.
-    # Uang muka milik PT kas-nya (`cash_transactions.entity_id` = PT tagihan yang lebih bayar, `ap_payment_service`).
-    if adv:
-        ids = [x.get("ref_id") for x in adv if x.get("ref_id")]
-        pemilik = {t["id"]: t.get("entity_id") or "" async for t in db.cash_transactions.find(
-            {"id": {"$in": ids}}, {"_id": 0, "id": 1, "entity_id": 1})}
-        adv = [x for x in adv if pemilik.get(x.get("ref_id")) == entity_id]
+    # Review S5 (R-S5-01) — uang muka milik PT-nya: dulu disaring lewat pemilik KAS (`cash_transactions`). G5-B putaran 1
+    # (butir 4, tinjauan T6 I6-1) — `available_credits` kini membaca uang muka per PT dari satu pembaca
+    # (`supplier_advance_service.uang_muka_tersedia`: lebih bayar, kasus, Uang Muka Pemasok) dan tiap butir membawa
+    # `entity_id`; saringan kas dulu membuang UMP (`ump_…`) dan kasus (`fcs_…`). Angka layar = angka tawaran kontrabon.
+    adv = [x for x in cr.get("supplier_advances") or [] if (x.get("entity_id") or entity_id) == entity_id]
     return {"debit_notes": from_cents(sum(to_cents(x.get("amount")) for x in notes)), "debit_note_count": len(notes),
             "advance": from_cents(sum(to_cents(x.get("amount")) for x in adv)), "advance_count": len(adv),
             "items": [{**x, "entity_id": entity_id} for x in notes + adv]}
