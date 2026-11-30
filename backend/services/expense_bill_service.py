@@ -689,6 +689,23 @@ async def batal_dari_mutasi(bill: Dict[str, Any], alasan: str, actor: Dict[str, 
         await _periksa_pembalik(bill)   # periode & baris jurnal balik tagihan — sebelum pembayaran disentuh
         amount = _r(pay.get("amount"))
         nama = actor.get("name", "")
+        rev: Dict[str, Any] = {}
+        if txn and txn.get("status") != "void":   # pembalik kas DULU (tahan-gagal); gagal → tidak ada yang berubah
+            try:
+                await cash_ledger.ensure_posted(txn["id"])
+                res = await gl.post_durable(
+                    "cash_transactions", txn["id"],
+                    lambda: gl.post_cash_void(txn["id"], label=txn.get("number", ""), created_by=nama, date=tgl_balik),
+                    source_type="cash_transaction_void", source_id=txn["id"], field="void_gl_status",
+                    raise_on_fail=True)
+                rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else {})
+            except Exception as exc:  # noqa: BLE001 — `void_gl_status=failed` tercatat; batal bisa diulang
+                raise HTTPException(status_code=409, detail=(
+                    f"Jurnal pembalik kas {txn.get('number') or ''} gagal diterbitkan: {str(exc)[:200]}. Tidak ada "
+                    "yang dibatalkan; perbaiki penyebabnya lalu ulangi.")) from exc
+            await db.cash_transactions.update_one({"id": txn["id"]}, {"$set": {
+                "status": "void", "updated_at": now_iso(), "void_journal_entry_id": rev.get("id", ""),
+                "void_reason": alasan, "voided_by": nama, "voided_at": now_iso()}})
         diklaim = await db.vendor_bills.find_one_and_update(
             {"id": bill["id"], "payments": {"$elemMatch": {"id": pay["id"], "voided": {"$ne": True}}}},
             {"$set": {"payments.$.voided": True, "payments.$.voided_at": now_iso(), "payments.$.voided_by": nama,
@@ -700,14 +717,9 @@ async def batal_dari_mutasi(bill: Dict[str, Any], alasan: str, actor: Dict[str, 
             projection={"_id": 0}, return_document=ReturnDocument.AFTER)
         if not diklaim:
             raise HTTPException(status_code=409, detail="Pembayaran sedang/sudah dibatalkan. Muat ulang.")
-        if txn:
-            await cash_ledger.ensure_posted(txn["id"])
-            rev = await gl.post_cash_void(txn["id"], label=txn.get("number", ""), created_by=nama, date=tgl_balik)
-            await db.cash_transactions.update_one({"id": txn["id"]}, {"$set": {
-                "status": "void", "updated_at": now_iso(), "void_journal_entry_id": (rev or {}).get("id", "")}})
         await audit(nama, "vendor_bill_payment_voided", "vendor_bill", bill["id"],
-                    {"payment_id": pay["id"], "amount": amount, "cash": txn.get("number", ""), "dari_mutasi": True},
-                    reason=alasan)
+                    {"payment_id": pay["id"], "amount": amount, "cash": txn.get("number", ""),
+                     "reversal_je": rev.get("id", ""), "dari_mutasi": True}, reason=alasan)
         bill = diklaim
     return await batalkan(bill, alasan, actor)
 
