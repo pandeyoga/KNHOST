@@ -627,6 +627,21 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   `kas.pengeluaran_lampiran`, `kas.reimbursement_cara_bayar`, `kas.reimbursement_lampiran`, `kontrol.pengeluaran_kas_kecil.*`,
   `kontrol.reimbursement.*`. Koleksi `petty_expenses`, `reimbursement_claims`, `cash_vouchers`. Uji `test_G5C_T1…T5`,
   jest `g5cKasKecil`, `g5cBuktiKas`.
+- 2026-11-30 G5-B uang muka satu paket (rencana `docs/superpowers/plans/2026-11-29-g5-b-uang-muka.md`; keputusan E7,
+  VB-4, F8, O9-3, F10): dokumen **Uang Muka Pemasok** (`supplier_prepayments`, nomor `UMP-` per PT) ke pemasok produk,
+  pemasok non-produk, atau mitra makloon tanpa PO — draf → ajukan (kontrol `kontrol.uang_muka_pemasok_langsung`, bawaan
+  dua orang) → setujui → bayar (kas keluar + jurnal Dr akun uang muka per jenis hutang / Cr kas; bisa dari baris mutasi
+  bank). Akun **1-1420 Uang Muka & Jaminan Vendor Biaya** (kebutuhan `hutang.uang_muka_vendor_biaya`) untuk pemasok
+  non-produk; jenis **jaminan** (hanya vendor biaya) selesai dengan kembali (kas masuk) atau hangus (akun beban pilihan,
+  persetujuan seperti tagihan biaya). Lebih bayar tagihan biaya kini menjadi uang muka 1-1420. Kolam uang muka per (PT,
+  pihak, jenis hutang) dengan kunci berversi + pemakaian bernama (`uang_muka_pemakaian`): dipotong **otomatis** saat
+  membayar tagihan berikutnya pihak itu di PT yang sama (`finance.potong_uang_muka_pemasok`, bawaan ya; form Bayar
+  pemasok mengusulkan potongan, turun wajib beralasan), saat faktur jasa makloon dicocokkan (O9-3), atau lewat kontrabon.
+  Izin `supplier_prepayment.*` (Hutang Usaha) / `expense_bill.*` (Hutang Biaya). **F8**: kas keluar manual berakun beban
+  di PT yang memakai tagihan biaya dibatasi `kas.batas_biaya_tanpa_tagihan` (bawaan tanpa batas). **F10**: skrip
+  `scripts/vendor_biaya/usulan_jenis_vendor.py` (lapor saja) + `terapkan_jenis_vendor.py` (bawaan uji-kering) — belum
+  dijalankan di data nyata (keputusan pemilik). Layar: panel "Uang muka ke pemasok" di rincian Hutang per Pemasok,
+  Pemasok Non-produk, dan Makloon 360.
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).

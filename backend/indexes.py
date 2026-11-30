@@ -288,6 +288,17 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("masa", A), ("jenis", A), ("status", A)],
         [("entity_id", A), ("tanggal_setor", D), ("created_at", D)],
     ],
+    # G5-B (E7 + VB-4) — uang muka pemasok: daftar per PT/pihak & antrean (status, terbaru dulu); pembaca kolam uang muka
+    # per (PT, pihak, jenis hutang). Unik `number`: UNIQUE_DOC_NUMBER_FIELDS; `id`: uq_id.
+    "supplier_prepayments": [
+        [("entity_id", A), ("status", A), ("created_at", D)],
+        [("entity_id", A), ("pihak_id", A), ("ledger", A), ("status", A)],
+    ],
+    # G5-B — pemakaian uang muka (potong tagihan / faktur makloon, kembali, hangus) per kolam; id turunan niat (uq_id).
+    "uang_muka_pemakaian": [
+        [("entity_id", A), ("pihak_id", A), ("ledger", A), ("status", A)],
+        [("dokumen_id", A)],
+    ],
     # G4-E (N5-1) — tugas per PT: daftar "tugas saya" (pelaksana, status, tenggat) & "dibuat saya"; tugas berulang lahir idempoten
     # (`id` turunan templat+periode+penerima: uq_id).
     "todo_tasks": [
@@ -587,6 +598,7 @@ UNIQUE_DOC_NUMBER_FIELDS = [
     ("cash_vouchers", "number"),   # G5-C (BK-1) — Bukti Kas Keluar/Masuk (`BKK-`/`BKM-` per PT; id per transaksi turunan kas, gabungan dari kunci)
     ("reimbursement_claims", "number"),   # G5-C (KK-1) — klaim reimbursement karyawan (`RMB-` per PT; id turunan PT + Idempotency-Key)
     ("petty_expenses", "number"),   # G5-C (KK-1) — pengeluaran kas kecil (`EXP-` per PT; id turunan PT + Idempotency-Key)
+    ("supplier_prepayments", "number"),   # G5-B — uang muka pemasok (`UMP-` per PT)
 ]
 
 
@@ -675,6 +687,9 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "cash_vouchers",
     # G4-E (N5-1) — tugas: id turunan templat+periode+penerima (upsert bersamaan = satu tugas) atau kunci klien.
     "todo_tasks", "todo_templates",
+    # G5-B — uang muka pemasok (dicari per `id` di setiap aksi; kas menunjuknya lewat `ref_id`). Pemakaiannya dan kunci
+    # kolam uang muka: indeks WAJIB di REQUIRED_UNIQUE_INDEXES (G5-B putaran 1, butir 1 — dibuat saat mulai).
+    "supplier_prepayments",
 ]
 # FIX-7 (butir 7, FIX-5 §8.7) — koleksi bisnis/master lain yang dicari per `id` di jalur permintaan (sensus kode: ≥ 3
 # pemakaian `find_one/update_one({"id": …})`; sensus data acuan 10 Nov 2026: 0 `id` kembar di semua kandidat).
@@ -1269,6 +1284,18 @@ REQUIRED_UNIQUE_INDEXES += [
      "keys": [("entity_id", 1), ("period", 1)], "partial": {"period": dict(_NONEMPTY)},
      "finder": _finder_dup("commission_period_rules", '{period:{$type:"string",$gt:""}}',
                            '{e:"$entity_id",p:"$period"}', "$id")},
+]
+
+# G5-B (putaran perbaikan 1, butir 1; tinjauan T4 Critical / I6-4) — kunci kolam uang muka (`id` = PT|pihak|jenis hutang)
+# dan pemakaian uang muka (id turunan niat: potong tagihan / faktur makloon / kembali / hangus). Penulis PERTAMA tiap kolam
+# dan setiap kiriman ulang pemakaian bergantung pada keunikan `id`: indeks dibuat SAAT MULAI (koleksi kosong pun), bukan
+# menunggu start berikutnya sesudah koleksinya lahir (`ensure_id_indexes`). Data kembar → start ditolak (mode `enforce`)
+# dengan kueri pencarinya. Bentuk = `uq_id` FIX-5 (parsial `id > ""`).
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": c, "name": "uq_id", "label": lbl, "keys": [("id", 1)], "partial": {"id": {"$gt": ""}},
+     "finder": _finder_dup(c, '{id:{$gt:""}}', '"$id"', "$_id")}
+    for c, lbl in (("uang_muka_kunci", "satu kunci kolam uang muka per PT, pihak, dan jenis hutang"),
+                   ("uang_muka_pemakaian", "satu pemakaian uang muka per niat"))
 ]
 
 # BTP-5 (A1-6, ruling R13) — satu catatan saldo potongan komisi per (PT, sales, bulan): finalisasi bulan (akrual manual,

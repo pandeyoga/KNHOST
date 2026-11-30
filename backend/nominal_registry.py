@@ -337,6 +337,9 @@ KUNCI_SETOR_PAJAK = frozenset({"nominal", "kewajiban", "disetor", "disetor_akun"
 #: G4-B T4 (B5) — layar penetapan kas lama tanpa rekening (`/api/bank-accounts/kas-lama*`): nilai bersih kas lama per
 #: jenis kas → saldo kas & bank (kelompok `rencana`; terdaftar sejak lahir).
 KUNCI_KAS_LAMA = frozenset({"bersih"})
+#: G5-B — isian uang dokumen uang muka pemasok & pemakaiannya (selain pola umum `amount`/`sisa`/`nilai`).
+KUNCI_UANG_MUKA = frozenset({"amount", "sisa", "dipakai", "dipotong", "dikembalikan", "hangus", "tersedia", "usulan",
+                             "nominal", "total", "ruang"})
 #: S-10/PR-T2 — kunci biaya/HPP global yang DIBUANG `core_utils.strip_cost_fields` tanpa izin lihat HPP (kelompok harga
 #: pokok; perilaku lama dipertahankan, dibaca dari sini).
 KUNCI_HPP_GLOBAL = frozenset({
@@ -437,6 +440,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "pemasok_bersih": {"kelompok": ("hutang",), "kunci": KUNCI_PEMASOK_BERSIH, "pola": True, "teks": True},
     "kas_kecil_dokumen": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C
     "bukti_kas": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C (BK-1)
+    # G5-B (E7 + VB-4) — uang muka pemasok (dokumen UMP, sisa, pemakaian, uang muka tersedia saat bayar tagihan).
+    "uang_muka_pemasok": {"kelompok": ("hutang",), "kunci": KUNCI_UANG_MUKA, "pola": True, "teks": True},
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -508,6 +513,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/bank-accounts/kas-lama(/|$)", "kas_lama"),   # G4-B T4 (B5) — penetapan kas lama tanpa rekening
     (r"^/api/kas-kecil/(pengeluaran|reimbursement)(/|$)", "kas_kecil_dokumen"),   # G5-C (KK-1) — kas kecil
     (r"^/api/bukti-kas(/|$)", "bukti_kas"),   # G5-C (BK-1) — Bukti Kas Keluar/Masuk
+    (r"^/api/supplier-prepayments(?!/meta$)(/|$)", "uang_muka_pemasok"),   # G5-B (E7 + VB-4) — uang muka pemasok
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.
@@ -526,6 +532,7 @@ PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "landed_cost": ("harga_beli",), "makloon_claim": ("harga_beli",), "makloon_loss": ("harga_pokok",),
     "po_variance": ("harga_beli",), "vendor_bill": ("hutang",), "contra_bon_verify": ("hutang",),
     "expense_bill": ("hutang",),   # G4-C T9 — tagihan biaya menunggu ACC
+    "supplier_prepayment": ("hutang",),   # G5-B — uang muka pemasok menunggu ACC
     "contra_bon_approve": ("hutang",), "contra_bon_dispute": ("hutang",), "amendment": ("harga_jual", "hutang"),
     "interco": ("harga_pokok",), "interco_return": ("harga_pokok",), "transfer": ("harga_pokok",),
     "cash_advance": ("kas_bank",), "cash_advance_settlement": ("kas_bank",), "fund_transfer": ("kas_bank",),

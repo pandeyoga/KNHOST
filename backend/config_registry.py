@@ -177,6 +177,8 @@ _sisip_sub_kft7("persetujuan", _S("dua-orang-mutasi", "Dua orang: catat dari mut
 # G5-C (KK-1) — kontrol dua orang pengeluaran kas kecil (batas per lokasi) dan klaim reimbursement karyawan.
 _sisip_sub_kft7("persetujuan", _S("dua-orang-kas-kecil", "Dua orang: kas kecil & reimbursement"),
                 sesudah="dua-orang-mutasi")
+# G5-B (E7) — kontrol dua orang Uang Muka Pemasok tanpa PO ("Dua orang: tagihan pemasok" sudah 14 kunci).
+_sisip_sub_kft7("persetujuan", _S("dua-orang-uang-muka", "Dua orang: uang muka pemasok"), sesudah="dua-orang-mutasi")
 # Kas & Bank 4 (C7) — batas uang muka karyawan (PD) terbuka per pemegang dan tenggat LPJ (`kas.pd_terbuka_maks`,
 # `kas.lpj_tenggat_hari`; sub-judul "Mata uang & tutup buku" tempat `finance.lpj_wajib_lampiran` sudah 14 kunci).
 _sisip_sub_kft7("bank-kasus", _S("uang-muka-karyawan", "Uang muka karyawan (PD) & LPJ"), sesudah="opname-kas")
@@ -193,6 +195,8 @@ _sisip_sub_kft7("pembelian", _S("umur-hutang", "Umur hutang & jatuh tempo"), ses
 _sisip_sub_kft7("pembelian", _S("makloon-hasil", "Makloon: susut & hasil"), sesudah="makloon")
 # G4-C (VB-2) — tagihan biaya vendor non-produk (`config_catalog_vendor_biaya.py`): sakelar per PT & lampiran wajib.
 _sisip_sub_kft7("pembelian", _S("tagihan-biaya", "Tagihan biaya (pemasok non-produk)"), sesudah="umur-hutang")
+# G5-B (E7) — uang muka pemasok: potong otomatis saat bayar tagihan (`config_catalog_uang_muka.py`).
+_sisip_sub_kft7("pembelian", _S("uang-muka-pemasok", "Uang muka pemasok"), sesudah="tagihan-biaya")
 _sisip_sub_kft7("pembayaran-pelanggan", _S("penagihan", "Penagihan & Meja Kredit"), sesudah="kredit")
 _sisip_sub_kft7("persetujuan", _S("meja-kerja", "Meja kerja: jendela & warna umur"), sesudah="tenggat-pengingat")
 # G3-E2 (AT-1) — kategori aset tetap, bulan pertama penyusutan, dan penyusutan otomatis per PT (`config_catalog_aset.py`).
@@ -1060,3 +1064,4 @@ import config_catalog_tax  # noqa: E402,F401  (G1-B TAX-S — jenis setor pajak 
 import config_catalog_aset  # noqa: E402,F401  (G3-E2 AT-1 — kategori aset, bulan pertama, penyusutan otomatis)
 import config_catalog_tugas  # noqa: E402,F401  (G4-E N5-1 — tugas manual & berulang)
 import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan biaya vendor non-produk)
+import config_catalog_uang_muka  # noqa: E402,F401  (G5-B — uang muka pemasok: potong otomatis)

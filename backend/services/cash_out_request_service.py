@@ -201,9 +201,12 @@ async def batas_pt(entity_id: str) -> Dict[str, Any]:
     Transaksi). Keputusan tetap di rute kas (`dual_control.butuh_orang_kedua`): "di atas" = nominal > batas (batas 0 =
     tidak dipakai); `min_orang` "2" = semua kas keluar manual (`semua`)."""
     from services import dual_control
+    from services import cash_ledger as cl
     n = await dual_control.nilai_aksi(AKSI, entity_id)
     return {"entity_id": entity_id, "min_orang": n["min_orang"], "batas_nominal": n["batas_nominal"] or 0,
-            "semua": n["min_orang"] == "2"}
+            "semua": n["min_orang"] == "2",
+            # G5-B (F8) — batas biaya kas manual yang berlaku (0 = tanpa batas / PT belum memakai tagihan biaya)
+            "batas_biaya": await cl.batas_biaya_berlaku(entity_id)}
 
 
 async def rincian(request_id: str, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -421,6 +424,11 @@ async def _periksa_terbit(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[st
     kata_pajak = await trm.kas_manual_setor_pajak(eid, "out", kategori, doc.get("description") or "")
     if kata_pajak:
         raise _galat(409, f"{trm.PESAN_KAS_MANUAL.format(kata=kata_pajak)} {tetap}")
+    # G5-B (F8) — pagar biaya kas manual juga untuk pengajuan yang menunggu sebelum batasnya diisi/diturunkan.
+    try:
+        await cl.batas_biaya_kas_manual(eid, "out", kategori, doc.get("amount"))
+    except cl.CashRejected as exc:
+        raise _galat(409, f"{exc.detail} {tetap}") from exc
     try:
         await cl.periksa_rekening(eid, doc.get("account_id") or "", doc.get("cash_type") or "")
     except cl.CashRejected as exc:

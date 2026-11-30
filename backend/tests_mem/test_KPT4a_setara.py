@@ -280,8 +280,9 @@ async def test_KPT4_U1_baris_bawaan_semua_antrean(db):
     # menunggu orang kedua) = 46; Kas & Bank 4 (Tugas 4b) menambah `pindah_uang_muka_pemasok` (usulan pindah saldo uang
     # muka pemasok menunggu persetujuan) = 47; G4-C T9 menambah `expense_bill` (tagihan biaya pemasok non-produk menunggu
     # orang kedua) = 48; G5-C (KK-1) menambah `petty_expense` (pengeluaran kas kecil di atas batas menunggu orang kedua)
-    # dan `reimbursement` (klaim reimbursement karyawan menunggu persetujuan) = 50.
-    assert len(antrean) == 50
+    # dan `reimbursement` (klaim reimbursement karyawan menunggu persetujuan) = 50; G5-B T2 menambah
+    # `supplier_prepayment` (uang muka pemasok tanpa PO menunggu persetujuan) = 51.
+    assert len(antrean) == 51
     assert antrean <= tercakup, sorted(antrean - tercakup)
     po = sorted([r for r in rows if r["doc_kind"] == "purchase_order"], key=lambda r: (r["level"], r["min_amount"]))
     j1 = [r for r in po if r["level"] == 1 and r["roles"]]

@@ -218,9 +218,19 @@ async def _uang_muka_cocok(k: Konteks) -> Dict[str, Any]:
     keadaan = (f"(dinilai dengan keadaan {_tgl(str(k.today)[:10])}, bukan per akhir periode {_tgl(str(k.end)[:10])} — "
                f"uang muka yang lahir atau selesai sesudah {_tgl(str(k.end)[:10])} ikut terhitung)"
                if lampau else "(keadaan hari ini)")
+    # G5-B (08-DP-K9) — Uang Muka Pemasok yang sudah diajukan/disetujui tetapi belum dibayar, dan pemakaian uang muka
+    # (potongan tagihan, kembali, hangus) yang jurnalnya gagal: dua butir yang dulu tidak tampil di daftar periksa.
+    ump_belum = [u.get("number") or u.get("id") async for u in db.supplier_prepayments.find(
+        {"entity_id": k.entity_id, "status": {"$in": ["submitted", "approved"]}}, {"_id": 0, "number": 1, "id": 1})]
+    pakai_gagal = [p.get("dokumen_nomor") or p.get("id") async for p in db.uang_muka_pemakaian.find(
+        {"entity_id": k.entity_id, "gl_status": "failed", "status": {"$in": ["dipesan", "diterapkan"]}},
+        {"_id": 0, "dokumen_nomor": 1, "id": 1})]
     rincian = {"akun": d["akun"], "pemasok_pindah": d["pemasok_pindah"],
                "pd_lewat_tenggat": {"jumlah": len(lewat), "nomor": lewat},
-               "masalah": {"akun_berselisih": len(beda), "pd_lewat_tenggat": len(lewat)},
+               "uang_muka_pemasok_belum_dibayar": {"jumlah": len(ump_belum), "nomor": ump_belum},
+               "pemakaian_uang_muka_gagal": {"jumlah": len(pakai_gagal), "nomor": pakai_gagal},
+               "masalah": {"akun_berselisih": len(beda), "pd_lewat_tenggat": len(lewat),
+                           **({"pemakaian_uang_muka_gagal": len(pakai_gagal)} if pakai_gagal else {})},
                "dinilai_per": str(k.today or "")[:10], "akhir_periode": str(k.end or "")[:10]}
     teks = " — ".join(f"{a['akun']} {a['nama']}: buku {rupiah(a['saldo'])} · daftar {rupiah(a['daftar'])} · selisih "
                       f"{rupiah(a['selisih'])}" for a in d["akun"])
@@ -232,10 +242,17 @@ async def _uang_muka_cocok(k: Konteks) -> Dict[str, Any]:
         teks_lewat = "Tidak ada PD yang lewat tenggat LPJ."
     ket = " ".join(dict.fromkeys(a["keterangan"] for a in beda if a["keterangan"]))
     masalah = " dan ".join(x for x in (f"{len(beda)} akun berselisih" if beda else "",
-                                       f"{len(lewat)} PD lewat tenggat LPJ" if lewat else "") if x)
+                                       f"{len(lewat)} PD lewat tenggat LPJ" if lewat else "",
+                                       f"{len(pakai_gagal)} jurnal pemakaian uang muka pemasok gagal" if pakai_gagal
+                                       else "") if x)
+    teks_ump = (f"{len(ump_belum)} uang muka pemasok sudah diajukan/disetujui tetapi belum dibayar: "
+                f"{', '.join(ump_belum[:PD_LEWAT_DISEBUT])}{' …' if len(ump_belum) > PD_LEWAT_DISEBUT else ''}."
+                if ump_belum else "")
+    teks_gagal = ("Ulangi jurnal pemakaian uang muka di Keuangan › Posting Gagal." if pakai_gagal else "")
     kalimat = " ".join(x for x in (f"Perlu dilihat: {masalah}." if masalah else "", f"{teks} {keadaan}.", ket,
-                                   teks_lewat) if x)
-    return {**_hasil("warning" if masalah else "ok", len(beda) + len(lewat), kalimat), "rincian": rincian}
+                                   teks_lewat, teks_ump, teks_gagal) if x)
+    jumlah = len(beda) + len(lewat) + len(pakai_gagal)
+    return {**_hasil("warning" if masalah else "ok", jumlah, kalimat), "rincian": rincian}
 
 
 async def _sisa_dokumen_antar_pt(entity_id: str) -> Dict[str, int]:

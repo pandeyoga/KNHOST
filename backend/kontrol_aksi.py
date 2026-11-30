@@ -131,4 +131,10 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # dan orang yang diganti uangnya; bernominal = total klaim. Kelompok C, bawaan SATU orang tanpa batas (0 = tidak
     # dipakai) — aturan baru tanpa perilaku hari ini (`00` §4.1). Longgar (M7 a).
     _a("reimbursement", "Klaim reimbursement karyawan", "C", "1", True, _SDM),
+    # G5-B (E7 "dengan persetujuan" + M7 a "longgar … E7" + O0-1) — menyetujui Uang Muka Pemasok tanpa PO/tagihan (juga
+    # jaminan vendor biaya & uang muka mitra makloon); pembanding = pembuat, setiap pengubah draf, dan pengaju; bernominal
+    # = nominal uang muka. Kelompok B, bawaan DUA orang (rancangan E7: pengaju ≠ penyetuju; pola `lapor_bayar`). TIDAK
+    # di daftar selalu-dua-orang (M7 a): pemegang izin putus sendiri / satu-satunya pemegang izin memutus di PT boleh
+    # memutus sendiri, tercatat.
+    _a("uang_muka_pemasok_langsung", "Uang muka pemasok tanpa PO", "B", "2", True, _PB),
 ]

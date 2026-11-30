@@ -4,7 +4,7 @@
 
 Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu edit dokumen?": **semua jenis yang terdaftar di registri cetak** bisa diatur naskah, kop, tanda tangan, dan bagian tampil/sembunyi-nya di Desainer PDF (keputusan O2-1, tahap 1; kolom tabel tahap berikut). Jenis lain tercantum di bawah dengan alasannya.
 
-* Jenis nomor di katalog: **82** · dicetak lewat registri: **35** · tidak dicetak: **30** · ditunda: **17**.
+* Jenis nomor di katalog: **83** · dicetak lewat registri: **35** · tidak dicetak: **31** · ditunda: **17**.
 * Jenis cetak di registri (`DOC_REGISTRY`): **35**.
 
 ## 1. Jenis nomor × cetakan
@@ -62,6 +62,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `rmb` | Klaim reimbursement karyawan | Keuangan | `reimbursement_claims` | — | Ditunda (akan dicetak): Klaim reimbursement karyawan: formulir klaim belum dirancang; bukti bayar Finance = BKK dari kas bayarnya. (belum dijadwalkan) |
 | `bkk` | Bukti kas keluar (BKK) | Keuangan | `cash_vouchers` | `cash_voucher_out` — Bukti Kas Keluar (BKK) | Dapat diedit |
 | `bkm` | Bukti kas masuk (BKM) | Keuangan | `cash_vouchers` | `cash_voucher_in` — Bukti Kas Masuk (BKM) | Dapat diedit |
+| `ump` | Uang muka pemasok | Keuangan | `supplier_prepayments` | — | Tidak dicetak: Uang muka pemasok: catatan persetujuan; kertasnya Bukti Kas Keluar (BKK) dari transaksi kas bayarnya. |
 | `trf` | Mutasi gudang | Gudang | `warehouse_transfers` | `transfer` — Surat Jalan Transfer | Dapat diedit |
 | `grn` | Penerimaan barang | Gudang | `goods_receipts` | `goods_receipt` — Bukti Kedatangan Barang (GRN) | Dapat diedit |
 | `ins` | Inspeksi mutu | Gudang | `inspections` | `inspection_spk` — SPK Inspeksi & QC | Dapat diedit |

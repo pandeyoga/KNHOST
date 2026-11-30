@@ -172,5 +172,11 @@ async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_na
     from services import posting_registry as _preg
     order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
     jr = await _preg.durable_makloon_step(order, int(seq))
-    return {"bill_id": bill["id"], "status": "posted", "grand_total": round(expected + ppn, 2),
-            "gl_status": jr.get("gl_status"), "gl_error": jr.get("gl_error")}
+    # G5-B (O9-3) — mitra yang dibayar di muka: uang mukanya dipotong saat faktur jasa dicocokkan (hutang baru lahir);
+    # tidak pernah menggagalkan pencocokan (dilewati → diusulkan lagi saat tagihan dibayar).
+    from services import ap_payment_service as _aps
+    potong = await _aps.potong_saat_faktur(bill["id"], {"name": actor_name, "id": ""})
+    fresh = await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0, "status": 1}) or {}
+    return {"bill_id": bill["id"], "status": fresh.get("status") or "posted", "grand_total": round(expected + ppn, 2),
+            "gl_status": jr.get("gl_status"), "gl_error": jr.get("gl_error"),
+            "potongan_uang_muka": potong}

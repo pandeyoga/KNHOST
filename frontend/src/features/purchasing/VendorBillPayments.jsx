@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Ban, Undo2 } from "lucide-react";
+import { Undo2 } from "lucide-react";
 import { API } from "../../services/apiClient";
 import { moneyPost } from "../../utils/moneyRequest";
 import useIntentKey from "../../hooks/useIntentKey";
 import { formatCurrency } from "../../utils/formatters";
 import { askReason } from "../../services/confirmService";
 import ErrorNotice from "../../components/ErrorNotice";
+import StatusBadge from "../../components/StatusBadge";
 import { apiErrorText } from "../../utils/apiError";
 
 // P18 APAR-01 — daftar pembayaran bill + batalkan satu pembayaran (alasan wajib).
@@ -15,6 +16,20 @@ import { apiErrorText } from "../../utils/apiError";
 // dengan petunjuk "Batalkan lewat kontrabon …" (server menolak 409 dengan kalimat yang sama).
 /** Entri pembayaran yang lahir dari pelunasan kontrabon — sama dengan server `routers/vendor_bills.dari_kontrabon`. */
 export const dariKontrabon = (p) => Boolean(p?.contra_bon_id) || String(p?.method || "").startsWith("kontrabon");
+/** G5-B putaran 1 (butir 2) — pelunasan dari uang muka pemasok (bayar tagihan / faktur jasa makloon), tanpa kas. */
+export const potonganUangMuka = (p) => p?.method === "uang_muka:deduction";
+/** Isi dialog Batalkan per jenis pelunasan: potongan uang muka dibalik (uang muka kembali tersedia), kas dianulir. */
+export function batalBayarTeks(p) {
+  if (potonganUangMuka(p)) {
+    return { title: `Batalkan potongan uang muka ${formatCurrency(p.amount)}?`,
+      message: "Jurnal potongan uang muka dibalik, uang muka kembali tersedia untuk pemasok ini, dan hutang kembali "
+        + "terbuka. Tidak ada kas yang bergerak.",
+      confirmLabel: "Batalkan potongan" };
+  }
+  return { title: `Batalkan pembayaran ${formatCurrency(p.amount)}?`,
+    message: `Kas ${p.cash_txn_number || ""} dianulir dan jurnalnya dibalik; hutang kembali terbuka.`,
+    confirmLabel: "Batalkan pembayaran" };
+}
 export default function VendorBillPayments({ bill, canVoid, onAction, onError }) {
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -25,10 +40,9 @@ export default function VendorBillPayments({ bill, canVoid, onAction, onError })
 
   async function voidPay(p) {
     const reason = await askReason({
-      title: `Batalkan pembayaran ${formatCurrency(p.amount)}?`,
-      message: `Kas ${p.cash_txn_number || ""} dianulir dan jurnalnya dibalik; hutang kembali terbuka.`,
+      ...batalBayarTeks(p),
       reasonLabel: "Alasan pembatalan (min. 5 karakter)", reasonRequired: true, reasonMinLength: 5,
-      confirmLabel: "Batalkan pembayaran", danger: true, testId: "vb-payment-void-confirm",
+      danger: true, testId: "vb-payment-void-confirm",
     });
     if (!reason) return;
     setBusy(p.id);
@@ -57,12 +71,10 @@ export default function VendorBillPayments({ bill, canVoid, onAction, onError })
         {pays.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-fs-13" data-testid={`vb-payment-${p.id}`}>
             <span className={`font-bold tabular-nums ${p.voided ? "line-through text-kn-text-2" : ""}`}>{formatCurrency(p.amount)}</span>
-            <span className="text-kn-text-2">{p.method} · {p.cash_txn_number}</span>
+            <span className="text-kn-text-2">{potonganUangMuka(p) ? (p.notes || "Dipotong uang muka") : `${p.method} · ${p.cash_txn_number || ""}`}</span>
             {p.voided && (
               <>
-                <span className="status-pill bg-kn-danger-soft text-kn-danger-text" data-testid={`vb-payment-voided-${p.id}`}>
-                  <Ban size={12} aria-hidden="true" /> Dibatalkan
-                </span>
+                <StatusBadge testId={`vb-payment-voided-${p.id}`} tone="danger" icon="ban" label="Dibatalkan" />
                 {/* S4 (pelatihan 18 Nov) — alasan & pembatal di luar pil: pil status berhuruf kapital tiap kata dan tidak
                     turun baris, jadi alasan tampil "Salah Rekening: Dibayar Dari Kas Toko…" dan terpotong. */}
                 <span className="min-w-0 break-words text-fs-12 text-kn-text-2" data-testid={`vb-payment-void-reason-${p.id}`}>

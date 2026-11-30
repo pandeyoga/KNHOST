@@ -310,6 +310,8 @@ SCOPED_COLLECTIONS = {
     "reimbursement_claims",
     # G5-C (BK-1) — Bukti Kas Keluar/Masuk satu PT (menunjuk 1…n kas satu rekening & arah; tanpa jurnal).
     "cash_vouchers",
+    # G5-B (E7 + VB-4) — uang muka pemasok (UMP) dan pemakaiannya (potongan tagihan, kembali, hangus): uang satu PT.
+    "supplier_prepayments", "uang_muka_pemakaian",
 }
 
 # Temuan lama #19 — koleksi Tanya KN (ai_*) TIDAK disaring per entitas melainkan per PENGGUNA

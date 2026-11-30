@@ -1305,8 +1305,9 @@ async def assess_bill(bill: Dict[str, Any], amount: float) -> Dict[str, Any]:
              "requires_role": policy["writeoff_approver_role"] if policy["writeoff_requires_approval"] else ""},
         ]
     elif direction == DIR_OVER:
-        # Kas & Bank 4 (C8) — akun uang muka pemasok dari satu pembantu (1-1400 sampai PT memindah saldonya).
-        akun_um = await gl_service.akun_uang_muka_pemasok(entity_id)
+        # Kas & Bank 4 (C8) — akun uang muka pemasok dari satu pembantu (1-1400 sampai PT memindah saldonya). G5-B
+        # (VB-4) — per jenis hutang potret tagihan: tagihan biaya → uang muka vendor biaya (1-1420).
+        akun_um = await gl_service.akun_uang_muka_vendor(entity_id, bill.get("ap_ledger"))
         options = [
             {"value": "ap_advance", "label": KIND_LABEL["ap_advance"],
              "help": (f"Kelebihan {_rp(delta)} dicatat sebagai uang muka ke supplier dan bisa "
@@ -1344,9 +1345,7 @@ async def decide_bill(bill: Dict[str, Any], assessment: Dict[str, Any],
                         else "ap_rounding_advance")
     if kind not in AP_KINDS + ("ap_rounding_writeoff", "ap_rounding_advance"):
         raise VarianceError(f"Pilihan '{kind}' tidak dikenal untuk selisih pembayaran supplier.")
-    if kind in ("ap_advance", "ap_rounding_advance") and bill.get("ap_ledger") == "biaya":
-        # G4-C (VB-2) — uang muka pemasok non-produk (1-1420) baru lahir di paket uang muka (VB-4).
-        raise VarianceError("Kelebihan bayar tagihan biaya belum bisa menjadi uang muka pemasok non-produk.")
+    # G5-B (VB-4) — kelebihan bayar tagihan biaya menjadi uang muka vendor biaya (1-1420; dulu ditolak sampai VB-4).
     entity_id = assessment["entity_id"]
     await _periksa_periode(entity_id)   # PK-37 (K-03) — sebelum nomor keputusan & jurnal selisih
     policy = assessment["policy"]
@@ -1373,7 +1372,8 @@ async def decide_bill(bill: Dict[str, Any], assessment: Dict[str, Any],
     elif kind in ("ap_advance", "ap_rounding_advance"):
         effect = {"advance_amount": gap,
                   "cash_txn_number": (advance_cash or {}).get("number", ""),
-                  "account": await gl_service.akun_uang_muka_pemasok(entity_id)}   # Kas & Bank 4 (C8)
+                  # Kas & Bank 4 (C8); G5-B — per jenis hutang potret tagihan (biaya → 1-1420)
+                  "account": await gl_service.akun_uang_muka_vendor(entity_id, bill.get("ap_ledger"))}
     else:  # ap_outstanding
         effect = {"note": "Sisa tetap hutang supplier — tidak ada perubahan pembukuan."}
 
@@ -1415,7 +1415,10 @@ async def decide_bill(bill: Dict[str, Any], assessment: Dict[str, Any],
         await db.vendor_bills.update_one({"id": bill["id"]}, {"$set": {
             "status": "paid", "ap_variance_closed": gap,
             "ap_variance_decision_id": decision_id, "updated_at": now_iso()}})
-    elif kind in ("ap_advance", "ap_rounding_advance") and bill.get("supplier_id"):
+    elif kind in ("ap_advance", "ap_rounding_advance") and bill.get("supplier_id") \
+            and gl_service.ledger_uang_muka(bill.get("ap_ledger")) == gl_service.LEDGER_USAHA:
+        # G5-B — `advance_balance` (keterangan lama, semua PT) hanya untuk uang muka pemasok produk; uang muka vendor
+        # biaya dibaca dari buku pembantunya sendiri (per PT, `supplier_advance_service`).
         await db.suppliers.update_one({"id": bill["supplier_id"]},
                                       {"$inc": {"advance_balance": gap},
                                        "$set": {"updated_at": now_iso()}})

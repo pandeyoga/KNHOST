@@ -488,7 +488,9 @@ async def assert_case_refs(case: Dict[str, Any], payload: Dict[str, Any],
 
 
 #: PK-25 — isi permintaan yang TIDAK ikut dibandingkan saat niat `pending` diteruskan (bukan bagian keputusan uang).
-_ISI_BEBAS = ("note", "attachments")
+#: G5-B putaran 2 (NB-R6) — `kunci_kolam_versi` = versi kunci kolam uang muka yang ditulis PERIKSA ke isi niat (bukan
+#: isian pengguna): Selesaikan ulang dari layar kasus dengan isi yang sama tetap meneruskan niatnya.
+_ISI_BEBAS = ("note", "attachments", "kunci_kolam_versi")
 
 
 def _isi_inti(p: Dict[str, Any]) -> str:
@@ -615,7 +617,9 @@ async def _resolve_claimed(case_id, case, pb, action, reason, payload, amount, i
         res = await acts.execute(action["code"], case, payload, actor, op_id=op)
     except Exception as e:  # noqa: BLE001 — nasib niat ditentukan apakah efek sudah tertulis
         tertulis = bool(getattr(e, "efek_tertulis", False))
-        if baru and not tertulis:
+        # G5-B putaran 2 (NB-R6) — `cabut_niat`: pelaksana menyatakan niat belum berefek dan tidak bisa diteruskan
+        # (langkah pertamanya ditolak) → dicabut juga saat diteruskan dari panel/layar, bukan ditahan `pending`.
+        if (baru or getattr(e, "cabut_niat", False)) and not tertulis:
             # Belum ada efek apa pun: niat dicabut, kasus kembali seperti sebelum diselesaikan.
             await db[COLL].update_one({"id": case_id}, {"$unset": {"resolution_intent": ""}})
         else:

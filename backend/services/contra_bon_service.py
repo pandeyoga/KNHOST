@@ -440,14 +440,19 @@ async def active_holder_of(bill_id: str) -> Optional[Dict[str, Any]]:
 
 
 async def used_deduction_refs(exclude_cb_id: str = "") -> Dict[str, Dict[str, Any]]:
-    """{ref_id: {kontrabon, amount}} untuk dokumen potongan yang sudah dipakai."""
+    """{ref_id: {kontrabon, amount}} untuk dokumen potongan yang sudah dipakai (satu dokumen sekali: nota debit).
+
+    G5-B putaran 1 (butir 5, tinjauan T6 I6-2) — potongan UANG MUKA (`supplier_advance`) tidak ikut: uang muka dijaga
+    per NOMINAL — sisa tiap sumber dari `supplier_advance_service.uang_muka_tersedia` (dikurangi potongan kontrabon lain)
+    + kunci kolam berversi di `add_deduction` — jadi sisa Uang Muka Pemasok sesudah kontrabon pertama bisa dipakai
+    kontrabon berikutnya. Satu sumber dua kali di kontrabon yang SAMA tetap ditolak `add_deduction`."""
     q: Dict[str, Any] = {"status": {"$in": list(HOLDING_STATUSES)}}
     if exclude_cb_id:
         q["id"] = {"$ne": exclude_cb_id}
     out: Dict[str, Dict[str, Any]] = {}
     async for cb in db[COLL].find(q, {"_id": 0, "number": 1, "deductions": 1}):
         for d in (cb.get("deductions") or []):
-            if d.get("ref_id"):
+            if d.get("ref_id") and d.get("kind") != "supplier_advance":
                 row = out.setdefault(d["ref_id"], {"number": cb.get("number", ""), "amount": 0.0})
                 row["amount"] = _round(row["amount"] + _round(d.get("amount")))
     return out
@@ -518,14 +523,30 @@ def _ledger(doc: Dict[str, Any]) -> str:
     return "biaya" if (doc or {}).get("ap_ledger") == "biaya" else "usaha"
 
 
-#: G4-C (VB-2) — potongan yang tidak berlaku untuk kontrabon Hutang Biaya: retur beli (nota debit pemasok produk), uang
-#: muka pemasok (akun pemasok produk; uang muka pemasok non-produk = paket VB-4), selisih 3-way (tanpa PO/GR/IR).
-POTONGAN_BUKAN_BIAYA = ("purchase_return", "supplier_advance", "match_variance")
+#: G4-C (VB-2) — potongan yang tidak berlaku untuk kontrabon Hutang Biaya: retur beli (nota debit pemasok produk), selisih
+#: 3-way (tanpa PO/GR/IR). G5-B (VB-4) — uang muka kini boleh: kolam uang muka vendor biaya (1-1420, rancangan §5.5).
+POTONGAN_BUKAN_BIAYA = ("purchase_return", "match_variance")
+
+
+async def _pt_uang_muka(supplier_id: str) -> List[str]:
+    """G5-B — PT yang mungkin memegang uang muka pihak ini (tagihan, UMP dibayar, kasus) — untuk pembaca lintas PT."""
+    ents = set(await db.vendor_bills.distinct("entity_id", {"supplier_id": supplier_id}))
+    ents |= set(await db.supplier_prepayments.distinct("entity_id", {"pihak_id": supplier_id, "status": "paid"}))
+    ents |= set(await db.finance_cases.distinct("entity_id", {"supplier_id": supplier_id}))
+    return sorted(e for e in ents if e and e != "all")
+
+
+LABEL_SUMBER = {"ap_advance": "Uang muka (lebih bayar)", "kasus": "Uang muka (kasus)", "ump": "Uang muka pemasok"}
 
 
 async def available_credits(supplier_id: str, entity_id: str,
-                            exclude_cb_id: str = "") -> Dict[str, List[Dict[str, Any]]]:
-    """Dokumen potongan yang BOLEH dipakai: retur beli `ap_credit` + uang muka supplier."""
+                            exclude_cb_id: str = "", ledger: str = "") -> Dict[str, List[Dict[str, Any]]]:
+    """Dokumen potongan yang BOLEH dipakai: retur beli `ap_credit` + uang muka supplier.
+
+    G5-B (E7 + VB-4) — uang muka dibaca dari SATU pembaca `supplier_advance_service.uang_muka_tersedia` per (PT, pemasok,
+    jenis hutang): lebih bayar, kasus, dan Uang Muka Pemasok (UMP) yang terjurnal, tanpa jaminan, dikurangi potongan
+    kontrabon lain, potongan bayar tagihan, dan pengembalian kasus (dulu hanya kas lebih bayar, tanpa jenis hutang).
+    `ledger` = jenis hutang kontrabon (`usaha`/`biaya`); kosong = keduanya (tiap butir membawa `ap_ledger`)."""
     used = await used_deduction_refs(exclude_cb_id)
     ent_q: Dict[str, Any] = {}
     if entity_id and entity_id != "all":
@@ -553,28 +574,22 @@ async def available_credits(supplier_id: str, entity_id: str,
             "reason": r.get("reason", ""),
         })
 
-    # (2) Uang muka supplier (kelebihan bayar Fase G-3) yang belum dipakai.
+    # (2) Uang muka supplier yang belum dipakai — per PT (ulasan 18 Nov R-S5-02: uang muka milik PT kas-nya) dan per
+    #     jenis hutang (G5-B).
+    from services import supplier_advance_service as sas
     advances: List[Dict[str, Any]] = []
-    bill_ids = [b["id"] async for b in db.vendor_bills.find(
-        {"supplier_id": supplier_id}, {"_id": 0, "id": 1})]
-    if bill_ids:
-        # Ulasan 18 Nov (R-S5-02): uang muka milik PT kas-nya — dulu dibaca lintas PT sehingga form kontrabon PT lain
-        # menawarkannya dan potongannya dijurnal di PT yang salah.
-        async for t in db.cash_transactions.find(
-                {"ref_type": "ap_advance", "ref_id": {"$in": bill_ids},
-                 "status": {"$ne": "void"}, **ent_q}, {"_id": 0}):
-            total = _round(t.get("amount"))
-            spent = _round((used.get(t["id"]) or {}).get("amount"))
-            if total - spent <= EPS:
-                continue
-            advances.append({
-                "kind": "supplier_advance", "ref_id": t["id"],
-                "ref_number": t.get("number", ""),
-                "label": f"Uang muka {t.get('number', '')}",
-                "date": t.get("txn_date", ""),
-                "amount": _round(total - spent), "total_amount": total,
-                "reason": t.get("description", ""),
-            })
+    ents = [entity_id] if entity_id and entity_id != "all" else await _pt_uang_muka(supplier_id)
+    for ent in ents:
+        for lg in ([ledger] if ledger else ["usaha", "biaya"]):
+            t = await sas.uang_muka_tersedia(ent, supplier_id, lg)
+            for x in t["sumber"]:
+                if _round(x["sisa"]) <= EPS:
+                    continue
+                advances.append({
+                    "kind": "supplier_advance", "ref_id": x["id"], "ref_number": x.get("nomor", ""),
+                    "label": f"{LABEL_SUMBER.get(x['jenis'], 'Uang muka')} {x.get('nomor', '')}".strip(),
+                    "date": x.get("tanggal", ""), "amount": _round(x["sisa"]), "total_amount": _round(x["total"]),
+                    "reason": "", "ap_ledger": lg, "entity_id": ent, "sumber_jenis": x["jenis"]})
     return {"purchase_returns": returns, "supplier_advances": advances}
 
 
@@ -986,7 +1001,11 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
             raise ContraBonError(
                 f"Dokumen itu sudah dipakai sebagai potongan di kontrabon "
                 f"{used[ref_id]['number']} — satu nota/uang muka tidak boleh dipotong dua kali.")
-        avail = await available_credits(cb["supplier_id"], cb["entity_id"], exclude_cb_id=cb_id)
+        if kind == "supplier_advance":   # G5-B — versi kunci kolam dibaca SEBELUM menilai uang muka tersedia
+            from services import supplier_advance_service as sas
+            versi_kolam = await sas.versi_kolam(cb["entity_id"], cb["supplier_id"], _ledger(cb))
+        avail = await available_credits(cb["supplier_id"], cb["entity_id"], exclude_cb_id=cb_id,
+                                        ledger=_ledger(cb) if kind == "supplier_advance" else "")
         pool = {c["ref_id"]: c for c in avail["purchase_returns"] + avail["supplier_advances"]}
         src = pool.get(ref_id)
         if not src:
@@ -1036,6 +1055,15 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
         "potongan", f"Potongan ditambah: {spec['label']}", actor.get("name", ""),
         f"{_rp(amount)}" + (f" · {ref_number}" if ref_number else "")))
     await _save(cb)
+    if kind == "supplier_advance":
+        # G5-B — potongan uang muka = pengurang kolam: tulisan bersyarat versi kunci kolam yang dibaca saat menilai. Kalah
+        # (pemakaian lain di sela) → potongan dicabut lagi, 409; uang belum bergerak (potongan baru dijurnal saat bayar).
+        if not await sas.naikkan_versi(cb["entity_id"], cb["supplier_id"], _ledger(cb), versi_kolam):
+            cb["deductions"] = [d for d in cb.get("deductions") or [] if d.get("id") != ded["id"]]
+            cb["timeline"] = cb.get("timeline", [])[:-1]
+            await _save(cb)
+            raise ContraBonConflict("Uang muka pemasok ini baru saja dipakai dokumen lain sejak dihitung. Muat ulang "
+                                    "lalu pilih lagi.")
     if ref_id and spec["ref_type"] == "purchase_return":
         from services import doc_refs_service as refs
         await refs.safe_link(("contra_bon", cb["id"]), ("purchase_return", ref_id),

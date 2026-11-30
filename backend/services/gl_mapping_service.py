@@ -178,9 +178,13 @@ async def _periksa_akun_terpisah(key: str, eid: str, code: str) -> None:
             continue
         lain = b if key == a else a
         if code in await known_codes(lain, eid or None):
+            # G5-B — pasangan lain (hutang usaha/biaya, uang muka vendor biaya) menyebut kedua kebutuhannya; kalimat
+            # pasangan pertama (uang muka karyawan & pemasok, Kas & Bank 4) tetap.
+            pasangan = ("Uang muka karyawan dan uang muka pemasok" if {key, lain} == set(reg.AKUN_TERPISAH[0])
+                        else f"\"{reg.require(key)['label']}\" dan \"{reg.require(lain)['label']}\"")
             raise ValueError(f"Akun {code} dipakai (atau pernah dipakai) untuk \"{reg.require(lain)['label']}\" "
-                             f"({lain}). Uang muka karyawan dan uang muka pemasok harus di akun berbeda supaya saldonya "
-                             f"bisa dicocokkan — pilih akun lain.")
+                             f"({lain}). {pasangan} harus di akun berbeda supaya saldonya bisa dicocokkan — pilih "
+                             f"akun lain.")
 
 
 async def set_mapping(key: str, entity_id: Optional[str], account_code: str, reason: str,

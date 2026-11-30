@@ -69,6 +69,8 @@ BTP5_INDEKS = 1
 LB4_INDEKS = 1
 F11_INDEKS = 1   # F1-T1 — satu kwitansi per mutasi bank (`uq_bank_line_receipt`)
 KB22_INDEKS = 1   # Kas & Bank 2 (C6) — satu pengajuan kas keluar manual per PT dan kunci kiriman (`uq_cor_idem_key`)
+#: G5-B (putaran 1, butir 1) — `uang_muka_kunci.uq_id` (kunci kolam uang muka) + `uang_muka_pemakaian.uq_id`.
+G5B_INDEKS = 2
 
 
 def _info_lengkap() -> dict:
@@ -122,11 +124,12 @@ def test_U12_pembanding_indeks():
     # LB-T4 — + satu kwitansi per laporan bayar: + LB4_INDEKS.
     # F1-T1 — + satu kwitansi per mutasi bank: + F11_INDEKS.
     # Kas & Bank 2 (C6) — + satu pengajuan kas keluar manual per (PT, Idempotency-Key): + KB22_INDEKS.
+    # G5-B (putaran 1) — + kunci kolam uang muka & pemakaian uang muka (`uq_id`, dibuat saat mulai): + G5B_INDEKS.
     assert len(indexes.REQUIRED_UNIQUE_INDEXES) == (9 + PK40_INDEKS + 1 + PMT1_INDEKS + CRT1_INDEKS + PK31_INDEKS
                                                     + PMT2_INDEKS + PK39_INDEKS + AGT3_INDEKS + KMT1_INDEKS
                                                     + PYT1_INDEKS + PYT2_INDEKS + CRT2_INDEKS + PMT4_INDEKS + PYT3_INDEKS
                                                     + KMT3_INDEKS + KMT4_INDEKS + KA2_INDEKS + KA6_INDEKS + BTP5_INDEKS
-                                                    + LB4_INDEKS + F11_INDEKS + KB22_INDEKS)
+                                                    + LB4_INDEKS + F11_INDEKS + KB22_INDEKS + G5B_INDEKS)
 
 
 async def test_U13_mode_enforce_dan_warn(aplikasi, monkeypatch):

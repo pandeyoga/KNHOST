@@ -215,6 +215,9 @@ async def create_cash_transaction(payload: CashTransactionCreate, request: Reque
     # Diperiksa di sini supaya kas keluar di atas batas tidak menjadi pengajuan yang pasti ditolak saat disetujui; pintu
     # tunggal `create_cash` memeriksanya lagi.
     await _cl.periksa_kategori_arah(payload.category, payload.direction, entity_id)
+    # G5-B (F8) — kas keluar manual berakun beban di atas batas PT (PT yang memakai tagihan biaya) → arahkan ke tagihan
+    # biaya. Sebelum aturan pengajuan dua orang (rancangan vendor biaya §5.8).
+    await _cl.batas_biaya_kas_manual(entity_id, payload.direction, payload.category, payload.amount)
     # PK-20 — PERIKSA rekening & periode lebih dulu (urutan lama: rekening → periode → anggaran), tanpa tulisan.
     from ai_card_context import card_field
     from services import cash_ledger

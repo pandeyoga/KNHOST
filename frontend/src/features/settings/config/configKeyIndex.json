@@ -122,6 +122,11 @@
      "id": "tagihan-biaya",
      "label": "Tagihan biaya (pemasok non-produk)",
      "advanced": false
+    },
+    {
+     "id": "uang-muka-pemasok",
+     "label": "Uang muka pemasok",
+     "advanced": false
     }
    ]
   },
@@ -275,6 +280,11 @@
     {
      "id": "dua-orang-mutasi",
      "label": "Dua orang: catat dari mutasi",
+     "advanced": false
+    },
+    {
+     "id": "dua-orang-uang-muka",
+     "label": "Dua orang: uang muka pemasok",
      "advanced": false
     },
     {
@@ -2577,6 +2587,14 @@
    "persetujuan",
    "dua-orang-kas-kecil"
   ],
+  "kontrol.uang_muka_pemasok_langsung.min_orang": [
+   "persetujuan",
+   "dua-orang-uang-muka"
+  ],
+  "kontrol.uang_muka_pemasok_langsung.batas_nominal": [
+   "persetujuan",
+   "dua-orang-uang-muka"
+  ],
   "kontrol.kas_keluar_manual.batas_harian": [
    "persetujuan",
    "dua-orang-kas"
@@ -2868,6 +2886,10 @@
   "tagihan_biaya.wajib_lampiran": [
    "pembelian",
    "tagihan-biaya"
+  ],
+  "finance.potong_uang_muka_pemasok": [
+   "pembelian",
+   "uang-muka-pemasok"
   ]
  }
 }

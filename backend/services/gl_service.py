@@ -78,6 +78,9 @@ DEFAULT_COA: List = [
     # Kas & Bank 4 (C8) — uang muka ke pemasok, akun sendiri (dulu satu akun 1-1400 bersama uang muka karyawan). Diisi
     # hanya lewat `akun_uang_muka_pemasok` sesudah PT memindah saldonya; akun kontrol buku pembantu uang muka pemasok.
     ("1-1410", "Uang Muka Pemasok", "asset", "1-1000", True),
+    # G5-B (VB-4, keputusan pemilik F5 + M20) — uang muka & jaminan ke vendor non-produk, akun sendiri (terpisah dari uang
+    # muka pemasok produk). Diisi hanya lewat `akun_uang_muka_vendor(PT, "biaya")`; akun kontrol `uang_muka_vendor_biaya`.
+    ("1-1420", "Uang Muka & Jaminan Vendor Biaya", "asset", "1-1000", True),
     ("1-1500", "PPN Masukan", "asset", "1-1000", True),
     ("1-1900", "Aset Lancar Lainnya", "asset", "1-1000", True),
     ("1-9999", "Akun Sementara (Suspense)", "asset", "1-1000", True),
@@ -340,6 +343,38 @@ async def akun_uang_muka_pemasok(entity_id: Optional[str]) -> str:
     if entity_id and await _mode.aktif(entity_id):
         return await account_for("hutang.uang_muka_pemasok", entity_id)
     return ACC_UANG_MUKA
+
+
+def ledger_uang_muka(ledger: Any) -> str:
+    """G5-B (VB-4) — jenis hutang kolam uang muka = potret `ap_ledger` dokumen hutang: `biaya` (vendor non-produk) atau
+    `usaha` (pemasok produk & mitra makloon; kosong/dokumen lama = usaha)."""
+    return LEDGER_BIAYA if str(ledger or "") == LEDGER_BIAYA else LEDGER_USAHA
+
+
+async def akun_uang_muka_vendor(entity_id: Optional[str], ledger: Any) -> str:
+    """G5-B (VB-4; rancangan vendor biaya §5.6, konflik 2 gap 00 §c0) — SATU pembantu akun uang muka ke pihak pemasok
+    menurut jenis hutang yang DIPOTRET di dokumen uang muka: `biaya` → pemetaan PT `hutang.uang_muka_vendor_biaya`
+    (bawaan 1-1420), `usaha` → `akun_uang_muka_pemasok(PT)` (1-1400 sampai PT memindah saldo, sesudahnya 1-1410). Dipakai
+    bayar Uang Muka Pemasok (UMP), potong di tagihan/kontrabon, lebih bayar (`ap_advance`), kembali, dan hangus. Penjaga
+    INV-UMP-01 menolak akun uang muka harfiah di jalur itu."""
+    if ledger_uang_muka(ledger) == LEDGER_BIAYA:
+        return await account_for("hutang.uang_muka_vendor_biaya", entity_id or None)
+    return await akun_uang_muka_pemasok(entity_id)
+
+
+async def ledger_uang_muka_rujukan(ref_type: str, ref_id: str) -> str:
+    """G5-B — jenis hutang kolam uang muka kas `ap_advance` (potret `ap_ledger` tagihan yang dilebihbayar) atau kas UMP
+    (`supplier_prepayment`, potret `ledger` dokumen UMP). Dokumen tak ada → usaha (perilaku sebelum G5-B)."""
+    if ref_type == "ap_advance":
+        b = await db.vendor_bills.find_one({"id": ref_id or "__none__"}, {"_id": 0, "ap_ledger": 1}) or {}
+        return ledger_uang_muka(b.get("ap_ledger"))
+    if ref_type in ("supplier_prepayment", "supplier_prepayment_return"):
+        u = await db.supplier_prepayments.find_one({"id": ref_id or "__none__"}, {"_id": 0, "ledger": 1}) or {}
+        return ledger_uang_muka(u.get("ledger"))
+    if ref_type == "uang_muka_pemakaian":
+        u = await db.uang_muka_pemakaian.find_one({"id": ref_id or "__none__"}, {"_id": 0, "ledger": 1}) or {}
+        return ledger_uang_muka(u.get("ledger"))
+    return LEDGER_USAHA
 
 
 def akun_hutang_dokumen(doc: Optional[Dict[str, Any]]) -> str:
@@ -1538,22 +1573,32 @@ async def jurnal_uang_muka_pemasok(je: Dict[str, Any]) -> bool:
     """Kas & Bank 4 (C8) — jurnal `je` milik dokumen uang muka PEMASOK: kas `ap_advance` (kelebihan bayar tagihan &
     keputusan selisih bayar "jadi uang muka"), kas masuk pengembalian dana kasus `terima_refund_supplier`, jurnal kasus
     `uang_muka_supplier` (`finance_case`, `{kasus}:ap_adv…`), potongan kontrabon `supplier_advance`. Uang muka karyawan
-    (PD cair, LPJ, sisa PD), jurnal reklas pindah saldo, dan jurnal lain → False."""
+    (PD cair, LPJ, sisa PD), jurnal reklas pindah saldo, dan jurnal lain → False.
+
+    G5-B — hanya kolam jenis hutang USAHA (akun `akun_uang_muka_pemasok`; uang muka vendor biaya 1-1420 tidak pernah di
+    1-1400/1-1410): juga kas bayar Uang Muka Pemasok (`supplier_prepayment`), kas kembali UMP
+    (`supplier_prepayment_return`), dan jurnal pemakaian (`uang_muka_pemakaian`: potongan tagihan/faktur, hangus)."""
     st, sid = je.get("source_type") or "", je.get("source_id") or ""
     if st == "cash_transaction":
         t = await db.cash_transactions.find_one({"id": sid or "__none__"},
                                                 {"_id": 0, "ref_type": 1, "ref_id": 1, "direction": 1}) or {}
-        if t.get("ref_type") == "ap_advance":
-            return True
+        if t.get("ref_type") in ("ap_advance", "supplier_prepayment"):
+            return await ledger_uang_muka_rujukan(t["ref_type"], t.get("ref_id") or "") == LEDGER_USAHA
+        if t.get("ref_type") == "supplier_prepayment_return":
+            return await ledger_uang_muka_rujukan("uang_muka_pemakaian", t.get("ref_id") or "") == LEDGER_USAHA
         return (t.get("ref_type") == "finance_case" and t.get("direction") == "in"
                 and await _aksi_kasus(t.get("ref_id") or "") == "terima_refund_supplier")
+    if st == "uang_muka_pemakaian":
+        return await ledger_uang_muka_rujukan("uang_muka_pemakaian", sid) == LEDGER_USAHA
     if st == "finance_case":
         case_id, _, sfx = sid.partition(":")
         return sfx.split(":")[0] == "ap_adv" and await _aksi_kasus(case_id) == "uang_muka_supplier"
     if st == "contra_bon_deduction":
         cb_id, _, ded = sid.partition(":")
-        cb = await db.contra_bons.find_one({"id": cb_id or "__none__"}, {"_id": 0, "deductions": 1}) or {}
-        return any(d.get("id") == ded and d.get("kind") == "supplier_advance" for d in cb.get("deductions") or [])
+        cb = await db.contra_bons.find_one({"id": cb_id or "__none__"}, {"_id": 0, "deductions": 1,
+                                                                         "ap_ledger": 1}) or {}
+        return ledger_uang_muka(cb.get("ap_ledger")) == LEDGER_USAHA and any(
+            d.get("id") == ded and d.get("kind") == "supplier_advance" for d in cb.get("deductions") or [])
     return False
 
 
@@ -2593,7 +2638,8 @@ async def post_contra_bon_deduction(*, cb_id: str, deduction_id: str, entity_id:
 
     Lawan akun per jenis potongan:
       * `supplier_advance` → Dr 2-1100 Hutang / Cr uang muka pemasok (aset dipakai; `akun_uang_muka_pemasok`: 1-1400
-        sampai PT memindah saldonya, sesudahnya akun pemetaan PT bawaan 1-1410 — Kas & Bank 4)
+        sampai PT memindah saldonya, sesudahnya akun pemetaan PT bawaan 1-1410 — Kas & Bank 4). G5-B — kontrabon Hutang
+        Biaya: Dr 2-1120 / Cr uang muka vendor biaya 1-1420 (`akun_uang_muka_vendor`, potret `ap_ledger` kontrabon)
       * `supplier_penalty` → Dr 2-1100 Hutang / Cr 4-9300 Pendapatan Denda
       * `match_variance`   → Dr 2-1100 Hutang / Cr 2-1150 GR/IR (barangnya memang tak diterima)
       * `other_agreed`     → Dr 2-1100 Hutang / Cr 4-9000 Pendapatan Lain-lain
@@ -2608,8 +2654,11 @@ async def post_contra_bon_deduction(*, cb_id: str, deduction_id: str, entity_id:
         "match_variance": ACC_GRIR,
         "other_agreed": ACC_PENDAPATAN_LAIN,
     }
-    credit = (await akun_uang_muka_pemasok(entity_id) if kind == "supplier_advance"
-              else credit_by_kind.get(kind))
+    if kind == "supplier_advance":   # G5-B (VB-4) — akun uang muka kolam jenis hutang potret kontrabon (biaya → 1-1420)
+        cb_doc = await db.contra_bons.find_one({"id": cb_id or "__none__"}, {"_id": 0, "ap_ledger": 1}) or {}
+        credit = await akun_uang_muka_vendor(entity_id, cb_doc.get("ap_ledger"))
+    else:
+        credit = credit_by_kind.get(kind)
     amount = round(float(amount or 0), 2)
     src = f"{cb_id}:{deduction_id}"
     if not credit or amount <= EPS or await _already_posted("contra_bon_deduction", src):
@@ -2626,6 +2675,63 @@ async def post_contra_bon_deduction(*, cb_id: str, deduction_id: str, entity_id:
         lines=lines, description=desc, date=date or now_iso(),
         source_type="contra_bon_deduction", source_id=src, entity_id=entity_id,
         created_by="system", source_label=label)
+
+
+async def post_uang_muka_pemakaian(p: Dict[str, Any], *, dry_run: bool = False) -> Optional[Dict[str, Any]]:
+    """G5-B (E7 + VB-4 + O9-3) — jurnal PEMAKAIAN uang muka pemasok (bukan kas; `uang_muka_pemakaian_service`).
+    Idempotent per pemakaian (`source_id` = id pemakaian, unik per kejadian — P4). Kredit selalu akun uang muka kolam
+    dari pembantu `akun_uang_muka_vendor(PT, jenis hutang)` (usaha → uang muka pemasok 1-1400/1-1410, biaya → 1-1420):
+      * potongan (`bayar_tagihan`, `faktur_makloon`) → Dr akun hutang tagihan (potret `ap_ledger`,
+        `akun_hutang_rujukan`: usaha 2-1100 / biaya 2-1120) / Cr uang muka;
+      * jaminan hangus (`hangus`) → Dr akun beban PILIHAN pengguna (`akun_beban`, diperiksa saat diputus) / Cr uang muka.
+    `dry_run` = langkah PERIKSA: baris diperiksa `preflight_entry` (pemetaan, akun aktif, periode) tanpa tulisan."""
+    pid = p.get("id") or ""
+    amount = round(float(p.get("nominal") or 0), 2)
+    ent = p.get("entity_id") or ""
+    if amount <= EPS or not pid:
+        return None
+    if not dry_run and await _already_posted("uang_muka_pemakaian", pid):
+        return None
+    pintu = p.get("pintu") or ""
+    kredit = await akun_uang_muka_vendor(ent, p.get("ledger"))
+    if pintu in ("bayar_tagihan", "faktur_makloon"):
+        debit = await akun_hutang_rujukan("vendor_bill", p.get("dokumen_id") or "")
+        desc = f"Potongan uang muka pemasok · {p.get('dokumen_nomor') or ''} · {p.get('pihak_nama') or ''}".strip(" ·")
+    elif pintu == "hangus":
+        debit = str(p.get("akun_beban") or "").strip()
+        if not debit:
+            raise JournalValidationError("Akun beban jaminan hangus belum dipilih.")
+        desc = f"Jaminan hangus · {p.get('dokumen_nomor') or ''} · {p.get('pihak_nama') or ''}".strip(" ·")
+    else:
+        return None
+    lines = _balanced_pair(debit, kredit, amount, desc)
+    date = p.get("tanggal") or now_iso()
+    if dry_run:
+        await preflight_entry(lines=lines, entity_id=ent, date=date, source_type="uang_muka_pemakaian")
+        return None
+    await seed_default_coa()
+    return await _insert_entry(lines=lines, description=desc, date=date, source_type="uang_muka_pemakaian",
+                               source_id=pid, entity_id=ent, created_by=p.get("created_by") or "system",
+                               source_label=p.get("dokumen_nomor") or "")
+
+
+async def reverse_uang_muka_pemakaian(p: Dict[str, Any], *, reason: str = "",
+                                      actor_name: str = "system") -> Optional[Dict[str, Any]]:
+    """G5-B putaran 1 (butir 2) — PEMBALIK jurnal pemakaian uang muka (potongan tagihan / faktur jasa makloon yang
+    dibatalkan): Dr akun uang muka kolam / Cr akun hutang tagihan, lewat satu jalur pembalik `_reverse_once_ex` (PK-10;
+    baris uang muka pra-pindah saldo diarahkan ke akun uang muka pemasok PT). Tanggal = tanggal jurnal asal bila masih
+    DI DEPAN tanggal buku, selain itu hari ini (`tanggal_pembalik_tagihan`, tidak mendahului jurnal asal). Idempoten:
+    `source_type="uang_muka_pemakaian_reversal"`, `source_id` = id pemakaian. Jurnal asal tidak ada → None."""
+    pid = p.get("id") or ""
+    je = await db.journal_entries.find_one(
+        {"source_type": "uang_muka_pemakaian", "source_id": pid or "__none__", "status": {"$ne": "void"}}, {"_id": 0})
+    if not je:
+        return None
+    rev, _baru = await _reverse_once_ex(
+        je, source_type="uang_muka_pemakaian_reversal", source_id=pid, date=tanggal_pembalik_tagihan(je),
+        description=f"Pembalik {je.get('number', '')} — potongan uang muka dibatalkan: {reason}".strip(": "),
+        created_by=actor_name, source_label=p.get("dokumen_nomor") or "", line_prefix="Pembalik:", reason=reason)
+    return rev
 
 
 async def post_production_output(*, wo_id: str, entity_id: str, overhead: float,
@@ -3902,9 +4008,11 @@ def _cash_out_contra(txn: Dict[str, Any], akun_um: str = "", akun_hutang: str = 
         if not akun_hutang:
             raise ValueError("Akun hutang kas pembayaran kontrabon belum ditentukan (pakai _lawan_kas_keluar).")
         contra = akun_hutang
-    elif ref_type == "ap_advance":
+    elif ref_type in ("ap_advance", "supplier_prepayment"):
         # FASE G-3 — kelebihan bayar ke supplier menjadi UANG MUKA (aset), bukan beban. Kas & Bank 4 — akunnya dari
-        # pembantu `akun_uang_muka_pemasok` (1-1400 sampai PT memindah saldo uang muka pemasoknya).
+        # pembantu `akun_uang_muka_pemasok` (1-1400 sampai PT memindah saldo uang muka pemasoknya). G5-B — juga kas
+        # bayar Uang Muka Pemasok (UMP); akun per jenis hutang potret dokumennya (`akun_uang_muka_vendor`: usaha →
+        # uang muka pemasok, biaya → 1-1420).
         if not akun_um:
             raise ValueError("Akun uang muka pemasok kas ap_advance belum ditentukan (pakai _lawan_kas_keluar).")
         contra = akun_um
@@ -3934,7 +4042,9 @@ async def _lawan_kas_keluar(txn: Dict[str, Any], entity_id: str) -> str:
     """Lawan akun kas KELUAR untuk jurnal dan PERIKSA kas (`_cash_out_contra`). Kas & Bank 4 (C8) — kelebihan bayar ke
     pemasok (`ap_advance`) memakai pembantu `akun_uang_muka_pemasok` PT buku jurnal `entity_id`."""
     rt = txn.get("ref_type") or ""
-    um = await akun_uang_muka_pemasok(entity_id) if rt == "ap_advance" else ""
+    # G5-B (VB-4) — akun uang muka per jenis hutang potret dokumen rujukan (tagihan yang dilebihbayar / dokumen UMP).
+    um = (await akun_uang_muka_vendor(entity_id, await ledger_uang_muka_rujukan(rt, txn.get("ref_id") or ""))
+          if rt in ("ap_advance", "supplier_prepayment") else "")
     # G4-C (VB-2) — bayar tagihan / kontrabon: akun hutang potret dokumen yang dibayar (usaha 2-1100 / biaya 2-1120).
     hut = await akun_hutang_rujukan(rt, txn.get("ref_id") or "") if rt in _DOKUMEN_HUTANG else ""
     lawan = _cash_out_contra(txn, um, hut)
@@ -5157,6 +5267,8 @@ JOURNAL_SOURCE_LABEL: Dict[str, str] = {
     "cash_holding": "Titipan Tunai Sales", "cash_holding_reversal": "Pembalik Titipan Tunai",   # PM-T4
     "pindah_saldo_kas": "Pindah Saldo Kas per Rekening",   # Kas & Bank 1 (Tugas 3)
     "pindah_uang_muka_pemasok": "Pindah Saldo Uang Muka Pemasok",   # Kas & Bank 4 (Tugas 3/4b)
+    "uang_muka_pemakaian": "Pemakaian Uang Muka Pemasok",   # G5-B — potongan tagihan/faktur jasa, jaminan hangus
+    "uang_muka_pemakaian_reversal": "Pembalik Pemakaian Uang Muka Pemasok",   # G5-B putaran 1 — potongan dibatalkan
 }
 
 

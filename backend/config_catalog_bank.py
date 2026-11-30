@@ -235,14 +235,16 @@ E("kas.batas_biaya_tanpa_tagihan", group="bank-kasus", section="catat-mutasi", t
   label="Biaya di atas ini wajib lewat tagihan biaya",
   help=("Biaya yang dicatat dari mutasi bank atau dibayar dari kas kecil dengan nominal di atas nilai ini ditolak: "
         "biaya sebesar itu dicatat sebagai tagihan biaya dengan pemasok tercatat (Keuangan › Hutang › Tagihan › Buat "
-        "tagihan biaya), lalu dibayar dari mutasinya lewat Bayar pemasok. 0 = tanpa batas: semua biaya boleh dicatat "
-        "langsung."),
-  impact=("Menurunkan nilai ini membuat biaya besar tidak bisa dicatat langsung dari rekonsiliasi atau kas kecil: biaya "
-          "itu wajib punya tagihan biaya dengan pemasok tercatat (bukti dan persetujuan tagihan biaya berlaku). Di PT "
-          "yang belum memakai tagihan biaya, nyalakan dulu Tagihan biaya (pemasok non-produk)."),
+        "tagihan biaya), lalu dibayar dari mutasinya lewat Bayar pemasok. Berlaku juga untuk kas keluar manual berakun "
+        "beban di PT yang memakai tagihan biaya. 0 = tanpa batas: semua biaya boleh dicatat langsung."),
+  impact=("Menurunkan nilai ini membuat biaya besar tidak bisa dicatat langsung dari rekonsiliasi, kas kecil, maupun kas "
+          "manual: biaya itu wajib punya tagihan biaya dengan pemasok tercatat (bukti dan persetujuan tagihan biaya "
+          "berlaku). Di PT yang belum memakai tagihan biaya, nyalakan dulu Tagihan biaya (pemasok non-produk)."),
   example="Rp 5.000.000 · mutasi sewa gudang Rp 12.000.000 → ditolak, dicatat sebagai tagihan biaya",
-  # G5-C (KK-1) — satu fungsi batas untuk biaya dari mutasi dan pengeluaran kas kecil (audit 14 §3.6, 09-DP-08).
-  consumers=(f"{_CDM}:batas_f8", "services/petty_expense_service.py:batas_tanpa_tagihan"), risk="high",
+  # G5-C (KK-1) — satu fungsi batas untuk biaya dari mutasi dan pengeluaran kas kecil (audit 14 §3.6, 09-DP-08);
+  # G5-B (F8) — kas keluar manual berakun beban di PT bertagihan biaya.
+  consumers=(f"{_CDM}:batas_f8", "services/petty_expense_service.py:batas_tanpa_tagihan",
+             "services/cash_ledger.py:batas_biaya_berlaku"), risk="high",
   requires_reason=True, permission=("accounting", "manage"),
   bertanggal=False,
   related=("bank.catat_mutasi_akun_keluar",))

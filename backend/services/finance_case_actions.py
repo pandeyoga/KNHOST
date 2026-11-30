@@ -46,6 +46,14 @@ class CaseConflict(CaseActionError):
     status_code = 409
 
 
+class CaseIntentDropped(CaseConflict):
+    """G5-B putaran 2 (NB-R6) — niat penyelesaian yang BELUM berefek dan tidak bisa diteruskan lagi (mis. uang muka
+    pemasok tidak cukup sesudah diperiksa ulang): pemanggil mencabut niatnya (juga saat diteruskan dari panel/layar),
+    sehingga ia berhenti mengurangi uang muka tersedia. 409."""
+
+    cabut_niat = True
+
+
 def _rp(v: Any) -> str:
     """Alias tipis ke `core_utils.rupiah` — satu sumber format uang untuk seluruh backend."""
     return rupiah(v)
@@ -601,6 +609,9 @@ async def _cek_terima_refund_supplier(case, p):
     # pengembalian kasus lain yang tertunda), bukan `advance_balance` gabungan semua PT: PT B tidak bisa membukukan
     # pengembalian atas uang muka PT A (akun uang muka PT B minus, PT A lebih).
     from services import supplier_advance_service as _sas
+    # G5-B putaran 1 (butir 6, tinjauan T6 I6-3) — peserta kunci kolam uang muka (PT, pemasok, Hutang Usaha): versi
+    # dibaca SEBELUM sisa dinilai; langkah pertama pelaksana menaikkannya bersyarat (`_naik_kolam_refund`).
+    p[KUNCI_VERSI] = await _sas.versi_kolam(ent, sup["id"], _sas.USAHA)
     sisa = await _sas.sisa_pemasok(ent, sup["id"], kecuali_kasus=case.get("id") or "")
     if amount > sisa + EPS:
         raise CaseActionError(await _sas.pesan_lebih_sisa(ent, sup, amount, sisa))
@@ -1107,14 +1118,47 @@ async def _inc_uang_muka(sup_id: str, delta: float) -> Dict[str, Any]:
     return {"delta": round(delta, 2)}
 
 
+#: G5-B putaran 1 (butir 6) — versi kunci kolam uang muka yang dibaca PERIKSA pengembalian kasus (disimpan di isi niat).
+KUNCI_VERSI = "kunci_kolam_versi"
+
+
+async def _naik_kolam_refund(case: Dict[str, Any], entity_id: str, supplier_id: str, p: Dict[str, Any],
+                             amount: float) -> Dict[str, Any]:
+    """Kunci kolam uang muka (pola `uang_muka_pemakaian.pesan`): niat penyelesaian sudah tertulis (pembaca lain
+    menghitungnya sebagai pengurang, `supplier_advance_service._refund_kasus`); versi kolam dinaikkan BERSYARAT versi
+    yang dibaca PERIKSA.
+
+    G5-B putaran 2 (NB-R6) — kalah CAS atau versi tidak tersimpan (niat diteruskan dari panel/layar kasus sesudah proses
+    mati, termasuk mati SESUDAH niat ini sendiri menaikkan versi) → PERIKSA ULANG di bawah niat yang sudah tertulis:
+    versi segar dulu, lalu sisa kolam TANPA niat kasus ini (`sisa_pemasok(kecuali_kasus=…)`); cukup → versi segar
+    dinaikkan bersyarat (pembaca lain sudah menghitung niat ini sejak tertulis, jadi tidak ada uang yang dipakai dua kali).
+    Tidak cukup lagi → `CaseIntentDropped` (409): niat yang belum berefek dicabut, tanpa uang bergerak."""
+    from services import supplier_advance_service as _sas
+    from services.uang_muka_pemakaian_service import PESAN_BERUBAH
+    versi = p.get(KUNCI_VERSI)
+    if versi is not None and await _sas.naikkan_versi(entity_id, supplier_id, _sas.USAHA, int(versi or 0)):
+        return {"versi": int(versi or 0) + 1}
+    for _ in range(5):
+        segar = await _sas.versi_kolam(entity_id, supplier_id, _sas.USAHA)
+        sisa = await _sas.sisa_pemasok(entity_id, supplier_id, kecuali_kasus=case.get("id") or "")
+        if amount > sisa + EPS:
+            raise CaseIntentDropped(PESAN_BERUBAH)
+        if await _sas.naikkan_versi(entity_id, supplier_id, _sas.USAHA, segar):
+            return {"versi": segar + 1, "diperiksa_ulang": True}
+    raise CaseConflict(PESAN_BERUBAH)
+
+
 async def act_terima_refund_supplier(case: Dict[str, Any], p: Dict[str, Any],
                                      actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Supplier mengembalikan uang → Dr Kas-Bank / Cr uang muka pemasok (Kas & Bank 4 — `akun_uang_muka_pemasok`)."""
+    """Supplier mengembalikan uang → Dr Kas-Bank / Cr uang muka pemasok (Kas & Bank 4 — `akun_uang_muka_pemasok`).
+    G5-B putaran 1 (butir 6) — langkah pertama: kunci kolam uang muka (sekali per niat)."""
     amount = round(float(p.get("amount") or 0), 2)
     sup_id = p.get("supplier_id") or case.get("supplier_id") or ""
     sup = await db.suppliers.find_one({"id": sup_id}, {"_id": 0})
     if not sup:
         raise CaseActionError("Supplier tidak ditemukan")
+    await _sekali("kunci_kolam_uang_muka",
+                  lambda: _naik_kolam_refund(case, case.get("entity_id", ""), sup_id, p, amount))
     res = await _cash_txn(
         direction="in", amount=amount, category="refund supplier",
         description=f"Pengembalian dana dari {sup.get('name', '')} · {case['number']}",

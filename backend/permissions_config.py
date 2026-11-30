@@ -1347,6 +1347,20 @@ for _role, _mods in G5C_DEFAULT_PAIRS.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
+# G5-B (E7; keputusan pemilik E7, M25 a) — UANG MUKA PEMASOK tanpa PO/tagihan (`supplier_prepayments`, UMP-). Sumber daya
+# baru `supplier_prepayment` (modul "Hutang Supplier & Kontrabon") untuk jenis hutang USAHA (pemasok produk & mitra
+# makloon): `view` daftar/rincian/lampiran, `create` buat/ubah/ajukan/batal, `approve`/`reject` memutus (Aturan
+# Persetujuan `supplier_prepayment` + kontrol dua orang `kontrol.uang_muka_pemasok_langsung.*`), `pay` membayar dan
+# mencatat pengembalian. UMP ke pemasok non-produk memakai `expense_bill.*` yang sudah ada (izin per jenis hutang).
+# Penerima bawaan = Admin, Manajer (Finance lewat K-FIN-01); MD, gudang, sales tidak. Peran kustom ber-dasar
+# Finance/Manajer mengikuti bila modulnya belum diubah (M45, `bootstrap.sync_permission_modules`).
+G5B_UMP_ACTIONS = ("view", "create", "approve", "reject", "pay")
+G5B_UMP_DEFAULT_PAIRS = {r: {"supplier_prepayment": G5B_UMP_ACTIONS} for r in ("admin", "manager")}
+for _role, _mods in G5B_UMP_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
 # ═══════════════════════════════════════════════════════════════════════════
 # K-FIN-01 (keputusan pemilik 17 Nov 2026 malam, kata-kata asli: "untuk sekarang finance juga memiliki akses yang sama
 # dengan manager dan jangan dipisah") — izin bawaan peran Finance = izin bawaan peran Manajer (SEMUA sumber daya & aksi),

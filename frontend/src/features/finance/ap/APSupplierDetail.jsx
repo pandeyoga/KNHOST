@@ -9,7 +9,10 @@
  *    `PaySupplierModal`). Tagihan yang dipegang kontrabon aktif tidak bisa dicentang/dibayar langsung (PK-05) — ditulis
  *    "Bayar lewat kontrabon …".
  *  · Kontrabon terbuka: status, sisa bersih, [Bayar] bila status kontrabon boleh dibayar (kebijakan PT dari server).
- *  · Potongan belum dipakai (nota debit + uang muka ke pemasok): dipotong lewat kontrabon.
+ *  · Potongan belum dipakai (nota debit + uang muka ke pemasok): nota debit dipotong lewat kontrabon; uang muka dipotong
+ *    otomatis di form Bayar tagihan (G5-B) atau lewat kontrabon.
+ *  · G5-B (E7) — Uang muka ke pemasok (`SupplierPrepaymentsPanel`): daftar UMP pemasok ini + "Beri uang muka" + aksi;
+ *    izin per jenis hutang pemasok (`vendorKind` dari baris daftar: non-produk → Hutang Biaya).
  *  · Semua PT: tombol bayar mati + alasan tertulis (L4).
  */
 import { useMemo, useState } from "react";
@@ -27,6 +30,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import EmptyState from "../../../components/EmptyState";
 import { TEKS_PILIH_PT } from "../payments/ReceivePaymentModal";
 import { CSV_TAGIHAN, bisaDibayarLangsung } from "./apPartyApi";
+import SupplierPrepaymentsPanel from "./SupplierPrepaymentsPanel";
 
 const SARING_TAGIHAN = [
   { value: "semua", label: "Semua tagihan" },
@@ -46,7 +50,7 @@ function UmurPill({ b }) {
 }
 
 export default function APSupplierDetail({ detail, loading, error, onRetry, onClose, currentUser, allPt, ptName,
-  onPayOne, onPayMany, notice = "" }) {
+  onPayOne, onPayMany, notice = "", vendorKind = "" }) {
   const perms = currentUser?.permissions;
   const canPayBill = can(perms, "vendor_bill", "pay");
   const canPayCb = can(perms, "contra_bon", "pay");
@@ -269,10 +273,15 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
                       </tbody>
                     </table>
                   </div>
-                  <p className="mt-1 text-fs-12 text-kn-text-2">Potongan dipakai lewat kontrabon (Hutang › Kontrabon), bukan di form bayar.</p>
+                  <p className="mt-1 text-fs-12 text-kn-text-2">Nota debit dipotong lewat kontrabon (Hutang › Kontrabon). Uang muka
+                    dipotong otomatis saat membayar tagihan berikutnya pemasok ini di PT yang sama, atau lewat kontrabon.</p>
                 </>
               )}
             </div>
+            {detail.supplier?.id && (
+              <SupplierPrepaymentsPanel pihakId={detail.supplier.id} pihakNama={nama} vendorKind={vendorKind}
+                currentUser={currentUser} selectedEntity={allPt ? "all" : undefined} onChanged={onRetry} testId="ap-detail-ump" />
+            )}
             {ptName && !allPt && <p className="text-fs-12 text-kn-text-2">Angka milik PT {ptName} saja.</p>}
           </>
         )}

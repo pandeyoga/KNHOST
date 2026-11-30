@@ -62,6 +62,19 @@ export function butuhPersetujuan(batas, { direction, amount } = {}) {
   return kosong;
 }
 
+/**
+ * G5-B (F8) — catatan batas biaya kas manual: kas KELUAR di atas `batas_biaya` PT (0 = tanpa batas / PT belum memakai
+ * tagihan biaya) ditolak server bila akun lawannya beban → catatan sebelum dikirim. Server tetap penentu (kategori
+ * bukan beban, mis. Prive, tidak terkena).
+ */
+export function catatanBatasBiaya(data, { direction, amount } = {}) {
+  const batas = Number(data?.batas_biaya) || 0;
+  const n = Number(amount);
+  if (direction !== "out" || batas <= 0 || !Number.isFinite(n) || n <= batas) return "";
+  return `Biaya di atas ${formatCurrency(batas)} dicatat sebagai tagihan biaya (Keuangan › Hutang › Tagihan), lalu `
+    + "dibayar dari sana.";
+}
+
 /** Apakah `user` = pengaju (penilaian server `kontrol.sendiri` bila ada; selain itu id pengaju). */
 export function pengajuSendiri(d, user) {
   if (typeof d?.kontrol?.sendiri === "boolean") return d.kontrol.sendiri;

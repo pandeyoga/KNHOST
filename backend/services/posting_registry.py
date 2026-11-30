@@ -707,6 +707,18 @@ async def _retry_cash_count_cancel(doc: Dict[str, Any], actor: Dict[str, Any]) -
 
 
 # ── Registri ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def _retry_uang_muka_pemakaian_balik(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G5-B putaran 2 (NB-R2b) — ulang pembalik jurnal potongan uang muka yang dibatalkan; idempoten per pemakaian."""
+    from services import uang_muka_pemakaian_service as ump
+    await ump.retry_balik(doc, actor)
+
+
+async def _retry_uang_muka_pemakaian(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G5-B — ulang jurnal pemakaian uang muka (potongan / hangus); idempoten per pemakaian."""
+    from services import uang_muka_pemakaian_service as ump
+    await ump.retry(doc, actor)
+
+
 KINDS: Dict[str, Dict[str, Any]] = {
     # PK-20 — jurnal kas lewat pintu `post_cash_durable` (fungsi pribadi `_post_cash_transaction`, bukan `post_*`).
     "cash_transaction": {
@@ -995,6 +1007,26 @@ KINDS: Dict[str, Dict[str, Any]] = {
     #    (opname `batal`, `batal_gl_status: failed`); ulang = teruskan pembalik kas yang tersisa. Jurnal kas penyesuaian
     #    yang gagal saat Setujui tampil sebagai Transaksi Kas biasa (`cash_transaction`). Tautan = Jejak Dokumen
     #    `cash_count` (layar Kas & Bank › Opname Kas). ──
+    # ── G5-B (E7 + VB-4) — pemakaian uang muka pemasok (potongan saat bayar tagihan / faktur jasa makloon, jaminan
+    #    hangus); ulang = `uang_muka_pemakaian_service.retry` (satu jurnal per pemakaian). Kas kembali = Transaksi Kas. ──
+    "uang_muka_pemakaian": {
+        "label": "Pemakaian Uang Muka Pemasok", "collection": "uang_muka_pemakaian",
+        "failed_query": {"gl_status": "failed", "status": "diterapkan"}, "entity_field": "entity_id",
+        "number_field": "dokumen_nomor", "amount_field": "nominal", "status_field": "gl_status",
+        "error_field": "gl_error", "failed_at_field": "gl_failed_at", "doc_type": "",
+        "link": {"view": "ap-by-supplier", "tab": "", "focus_type": "uang_muka_pemakaian"},
+        # G5-B putaran 1 (butir 2) — pembalik potongan yang dibatalkan (`batalkan_potongan`, `balik_gl_status`): gagal =
+        # 409 tanpa perubahan di pintu batal (diulang dari sana), jadi tidak menunggu di panel ini.
+        "posters": ("post_uang_muka_pemakaian", "reverse_uang_muka_pemakaian"), "retry": _retry_uang_muka_pemakaian},
+    # G5-B putaran 2 (NB-R2b) — pembalik potongan uang muka yang sudah BATAL tetapi jurnal potongannya masih hidup tanpa
+    # pembalik (jurnal terbit belakangan lewat ulang Posting Gagal, atau pembaliknya gagal/tertahan): ulang = satu pembalik.
+    "uang_muka_pemakaian_balik": {
+        "label": "Pembalik Potongan Uang Muka Pemasok", "collection": "uang_muka_pemakaian",
+        "failed_query": {"status": "batal", "balik_gl_status": "failed"}, "entity_field": "entity_id",
+        "number_field": "dokumen_nomor", "amount_field": "nominal", "status_field": "balik_gl_status",
+        "error_field": "balik_gl_error", "failed_at_field": "balik_gl_failed_at", "doc_type": "",
+        "link": {"view": "ap-by-supplier", "tab": "", "focus_type": "uang_muka_pemakaian"},
+        "posters": (), "retry": _retry_uang_muka_pemakaian_balik},
     "cash_count_cancel": {
         "label": "Pembatalan Opname Kas", "collection": "cash_counts",
         "failed_query": {"status": "batal", "batal_gl_status": "failed"}, "entity_field": "entity_id",

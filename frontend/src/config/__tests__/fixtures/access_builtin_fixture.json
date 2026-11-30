@@ -567,7 +567,8 @@
     "lapor_bayar",
     "tagihan_biaya",
     "pengeluaran_kas_kecil",
-    "reimbursement"
+    "reimbursement",
+    "uang_muka_pemasok_langsung"
    ],
    "qc": [
     "view",
@@ -679,6 +680,13 @@
     "update",
     "delete",
     "import"
+   ],
+   "supplier_prepayment": [
+    "view",
+    "create",
+    "approve",
+    "reject",
+    "pay"
    ],
    "system_tools": [
     "view",
@@ -1400,6 +1408,13 @@
     "delete",
     "import"
    ],
+   "supplier_prepayment": [
+    "view",
+    "create",
+    "approve",
+    "reject",
+    "pay"
+   ],
    "system_tools": [
     "view",
     "update"
@@ -2046,6 +2061,13 @@
     "update",
     "delete",
     "import"
+   ],
+   "supplier_prepayment": [
+    "view",
+    "create",
+    "approve",
+    "reject",
+    "pay"
    ],
    "system_tools": [
     "view",
@@ -4330,6 +4352,7 @@
    "expense_bill",
    "input_tax",
    "landed_cost",
+   "supplier_prepayment",
    "vendor_biaya",
    "vendor_bill"
   ],
@@ -4364,6 +4387,7 @@
    "penalty",
    "period",
    "reports",
+   "supplier_prepayment",
    "tax_invoice",
    "tax_remittance",
    "vendor_bill"
@@ -4543,6 +4567,7 @@
    "contra_bon",
    "input_tax",
    "landed_cost",
+   "supplier_prepayment",
    "vendor_bill"
   ],
   "costing": [
@@ -4904,6 +4929,7 @@
    "contra_bon",
    "input_tax",
    "landed_cost",
+   "supplier_prepayment",
    "vendor_bill"
   ],
   "inspections": [
@@ -4993,6 +5019,7 @@
    "reimbursement",
    "sales_force",
    "sales_return",
+   "supplier_prepayment",
    "tax_invoice",
    "tax_remittance",
    "vendor_biaya",
@@ -5002,6 +5029,7 @@
    "contra_bon",
    "input_tax",
    "landed_cost",
+   "supplier_prepayment",
    "vendor_bill"
   ],
   "ledger": [
@@ -5193,6 +5221,7 @@
    "supplier",
    "supplier_contract",
    "supplier_item",
+   "supplier_prepayment",
    "vendor_bill"
   ],
   "penjualan": [
@@ -5324,6 +5353,7 @@
    "supplier",
    "supplier_contract",
    "supplier_item",
+   "supplier_prepayment",
    "vendor_bill"
   ],
   "purchase-requisitions": [
@@ -5693,6 +5723,7 @@
    "supplier",
    "supplier_contract",
    "supplier_item",
+   "supplier_prepayment",
    "tax_invoice",
    "template",
    "transfer",
@@ -5774,6 +5805,7 @@
    "supplier",
    "supplier_contract",
    "supplier_item",
+   "supplier_prepayment",
    "transfer",
    "vendor_bill",
    "warehouse",
@@ -5877,6 +5909,7 @@
    "payment_report",
    "payment_variance",
    "penalty",
+   "supplier_prepayment",
    "tax_invoice",
    "tax_remittance",
    "vendor_bill"
@@ -5909,6 +5942,7 @@
    "expense_bill",
    "input_tax",
    "landed_cost",
+   "supplier_prepayment",
    "vendor_biaya",
    "vendor_bill"
   ],

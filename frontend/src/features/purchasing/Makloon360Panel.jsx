@@ -9,6 +9,7 @@ import RecordDetailModal from "../documents/RecordDetailModal";
 import LinkCard from "../../components/LinkCard";
 import { can } from "../../config/roles";
 import { fetchWip } from "./makloon/makloonApi";
+import SupplierPrepaymentsPanel from "../finance/ap/SupplierPrepaymentsPanel";   // G5-B (O9-3) — uang muka mitra makloon
 
 const TABS = [
   { key: "recipes", label: "Resep", icon: BookOpen },
@@ -196,6 +197,13 @@ export default function Makloon360Panel({ makloonId, reloadKey = 0, currentUser,
                 render={(d) => ({ id: d.source_id, title: `${d.label} · ${d.number}`, sub: `${fmtDate(d.date)} · ${d.status || "—"}`, amount: money(d.amount) })} />
             )}
           </div>
+        </div>
+      </div>
+
+      <div className="section-card mt-3">
+        <div className="section-body">
+          <SupplierPrepaymentsPanel pihakJenis="makloon" pihakId={makloonId} pihakNama={data.name} currentUser={currentUser}
+            testId="makloon-360-ump" />
         </div>
       </div>
 

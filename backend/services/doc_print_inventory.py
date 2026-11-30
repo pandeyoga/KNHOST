@@ -82,6 +82,8 @@ NOT_PRINTED: Dict[str, Dict[str, str]] = {
     "exp": _tdc("Pengeluaran kas kecil: catatan pencatatan; kertasnya Bukti Kas Keluar (BKK) dari transaksi kasnya."),
     "rmb": _tunda("Klaim reimbursement karyawan: formulir klaim belum dirancang; bukti bayar Finance = BKK dari kas bayarnya.",
                   "belum dijadwalkan"),
+    # G5-B (E7 + VB-4) — uang muka pemasok: kas keluarnya tercatat sebagai transaksi kas; kertasnya BKK (BK-1, G5-C).
+    "ump": _tdc("Uang muka pemasok: catatan persetujuan; kertasnya Bukti Kas Keluar (BKK) dari transaksi kas bayarnya."),
     # Gudang
     "lot": _tdc("Nomor lot: atribut stok; dicetak sebagai label roll, bukan dokumen."),
     "rtn": _tdc("Nomor roll hasil retur: label roll (editor label RFID)."),

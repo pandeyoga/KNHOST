@@ -18,6 +18,16 @@ Rancangan: `docs/superpowers/specs/2026-11-28-kas-bank-4-uang-muka-design.md` §
   atau sisa LPJ yang belum kembali) dibanding saldo akun uang muka karyawan (1-1400); pemasok: buku pembantu dibanding saldo
   akun uang muka pemasok PT (PT sudah pindah), atau digabung ke 1-1400 dengan catatan (PT belum pindah). Dipakai layar
   dan butir tutup buku `uang_muka_cocok`.
+
+G5-B (E7 + VB-4 + O9-3; konflik 2 gap 00 §c0) — SATU buku pembantu untuk dua KOLAM per jenis hutang (`ledger`, = potret
+`ap_ledger` tagihan): `usaha` (pemasok produk & mitra makloon; akun `akun_uang_muka_pemasok`) dan `biaya` (pemasok
+non-produk; akun `hutang.uang_muka_vendor_biaya`, bawaan 1-1420). Sumber baru: Uang Muka Pemasok (UMP) dibayar & terjurnal
+(+, `dari_ump`), pemakaian `uang_muka_pemakaian` terjurnal (− potongan tagihan/faktur makloon `dipotong_tagihan`, −
+pengembalian & jaminan hangus `kembali_hangus`). Kas lebih bayar `ap_advance` dan potongan kontrabon dibaca per jenis hutang
+dokumennya; kasus "lebih bayar pemasok" hanya kolam usaha. `uang_muka_tersedia(PT, pihak, jenis hutang)` = sumber
+terjurnal (lebih bayar, kasus, UMP; TANPA jaminan) − pemakaian bernama (potongan kontrabon, pemakaian dipesan/diterapkan)
+− pengembalian dana kasus, tertua dulu (FIFO). Semua pembaca membaca per (pihak, PT, jenis hutang), bukan
+`suppliers.advance_balance` (keterangan, semua PT).
 """
 from __future__ import annotations
 
@@ -28,8 +38,24 @@ from db import db
 
 AKSI_UANG_MUKA = "uang_muka_supplier"       # kasus "lebih bayar pemasok" → uang muka (Dr uang muka / Cr 2-1100)
 AKSI_REFUND = "terima_refund_supplier"      # kasus → pemasok mengembalikan uang (Dr kas / Cr uang muka)
-KOLOM = ("dari_kas", "dipotong_terjurnal", "dari_kasus", "refund_kasus")
-TANDA = {"dari_kas": 1, "dipotong_terjurnal": -1, "dari_kasus": 1, "refund_kasus": -1}
+KOLOM = ("dari_kas", "dipotong_terjurnal", "dari_kasus", "refund_kasus", "dari_ump", "dipotong_tagihan",
+         "kembali_hangus")
+TANDA = {"dari_kas": 1, "dipotong_terjurnal": -1, "dari_kasus": 1, "refund_kasus": -1, "dari_ump": 1,
+         "dipotong_tagihan": -1, "kembali_hangus": -1}
+#: G5-B — jenis hutang kolam uang muka (= `gl_service.LEDGER_USAHA` / `LEDGER_BIAYA`).
+USAHA, BIAYA = "usaha", "biaya"
+#: G5-B — pemakaian yang masih menahan uang muka (dipesan pintu yang sedang berjalan, atau sudah diterapkan).
+PEMAKAIAN_HIDUP = ("dipesan", "diterapkan")
+PINTU_POTONG = ("bayar_tagihan", "faktur_makloon")
+KOLAM_KUNCI = "uang_muka_kunci"
+
+
+def _q_ledger(ledger: str) -> Any:
+    return BIAYA if ledger == BIAYA else {"$ne": BIAYA}
+
+
+def _lg(v: Any) -> str:
+    return BIAYA if str(v or "") == BIAYA else USAHA
 
 KET_1400_BIAYA = "Akun ini juga memuat biaya dibayar dimuka; selisih sebesar biaya dibayar dimuka itu wajar."
 KET_1400_PEMASOK = ("Akun ini masih memuat uang muka pemasok sampai PT ini memindah saldonya ke akun Uang Muka "
@@ -80,7 +106,7 @@ def _kata(keadaan: str, batal: bool = False) -> str:
     return "sedang dibatalkan" if batal else "sedang dibalik" if keadaan == "membalik" else "belum terbit"
 
 
-async def _baca(entity_id: str, *, berdiri: bool = False, pt_luas: bool = True) -> Tuple[
+async def _baca(entity_id: str, *, berdiri: bool = False, pt_luas: bool = True, ledger: str = USAHA) -> Tuple[
         List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, str]]:
     """Semua dokumen uang muka pemasok PT itu → (gerak `[{supplier_id, kolom, sen}]`, tertunda `[{jenis, nomor,
     kalimat}]`, nama pemasok dari dokumen `{supplier_id: nama}`).
@@ -93,7 +119,10 @@ async def _baca(entity_id: str, *, berdiri: bool = False, pt_luas: bool = True) 
 
     `pt_luas=False` (gelombang akhir M10) — pemeriksaan PT-luas jurnal uang muka pemasok yang sedang dibalik (hanya
     menambah `tertunda`, tidak mengubah gerak) dilewati: pembaca yang hanya butuh buku pembantu (`subledger`: butir tutup
-    buku, Uang muka terbuka) tidak memindai jurnal PT."""
+    buku, Uang muka terbuka) tidak memindai jurnal PT.
+
+    G5-B — `ledger` = kolam yang dibaca (`usaha` bawaan = perilaku sebelum G5-B ditambah UMP & pemakaian; `biaya` =
+    uang muka & jaminan vendor non-produk, 1-1420)."""
     from services import gl_service as gl
     gerak: List[Dict[str, Any]] = []
     tertunda: List[Dict[str, Any]] = []
@@ -118,43 +147,59 @@ async def _baca(entity_id: str, *, berdiri: bool = False, pt_luas: bool = True) 
             ditandai.add(je["id"])
 
     # ── Dokumen ───────────────────────────────────────────────────────────────────────────────────────────────────────
-    # (1) Kas `ap_advance` — kelebihan bayar tagihan PT itu (juga keputusan selisih bayar "jadi uang muka").
+    # (1) Kas `ap_advance` — kelebihan bayar tagihan PT itu (juga keputusan selisih bayar "jadi uang muka"). G5-B —
+    #     kolam = jenis hutang potret tagihan yang dilebihbayar (tagihan biaya → kolam biaya, 1-1420).
     kas = [t async for t in db.cash_transactions.find(
         {"ref_type": "ap_advance", "entity_id": entity_id, "status": {"$ne": "void"}},
         {"_id": 0, "id": 1, "number": 1, "ref_id": 1, "ref_number": 1, "amount": 1, "voiding": 1,
          "counterparty_name": 1})]
     tagihan = {b["id"]: b async for b in db.vendor_bills.find(
         {"id": {"$in": sorted({t.get("ref_id") or "" for t in kas})}},
-        {"_id": 0, "id": 1, "supplier_id": 1, "supplier_name": 1, "bill_number": 1})}
+        {"_id": 0, "id": 1, "supplier_id": 1, "supplier_name": 1, "bill_number": 1, "ap_ledger": 1})}
+    kas = [t for t in kas if _lg((tagihan.get(t.get("ref_id") or "") or {}).get("ap_ledger")) == ledger]
     # (2) Potongan kontrabon `supplier_advance` PT itu (jurnal Cr uang muka terbit saat kontrabon dibayar,
-    #     `ap_payment_service._post_journals`).
+    #     `ap_payment_service._post_journals`). G5-B — kolam = jenis hutang potret kontrabon.
     potongan = [(cb, d) async for cb in db.contra_bons.find(
-        {"entity_id": entity_id, "deductions.kind": "supplier_advance"},
+        {"entity_id": entity_id, "deductions.kind": "supplier_advance", "ap_ledger": _q_ledger(ledger)},
         {"_id": 0, "id": 1, "number": 1, "status": 1, "supplier_id": 1, "supplier_name": 1, "deductions": 1})
         for d in cb.get("deductions") or []
         if d.get("kind") == "supplier_advance" and d.get("posts_gl") and to_cents(d.get("amount")) > 0]
     # (3) Kasus "lebih bayar pemasok" PT itu — uang muka (jurnal `finance_case` `{kasus}:ap_adv…`) dan pengembalian
-    #     dana (kas masuk `ref_type=finance_case`).
-    kasus = [c async for c in db.finance_cases.find(
+    #     dana (kas masuk `ref_type=finance_case`). G5-B — hanya kolam usaha (pemasok non-produk ditolak di kasus).
+    kasus = [] if ledger == BIAYA else [c async for c in db.finance_cases.find(
         {"entity_id": entity_id, "$or": [{"resolution_intent.action": {"$in": [AKSI_UANG_MUKA, AKSI_REFUND]}},
                                          {"resolution.action": {"$in": [AKSI_UANG_MUKA, AKSI_REFUND]}}]},
         {"_id": 0, "id": 1, "number": 1, "supplier_id": 1, "resolution_intent": 1, "resolution": 1})]
     jurnal_kasus: Dict[str, List[Dict[str, Any]]] = {}
-    async for je in db.journal_entries.find({"source_type": "finance_case", "entity_id": entity_id,
-                                             "source_id": {"$regex": r":ap_adv(:|$)"}, "status": {"$ne": "void"}},
-                                            {"_id": 0}):
-        jurnal_kasus.setdefault((je.get("source_id") or "").split(":")[0], []).append(je)
+    if kasus:
+        async for je in db.journal_entries.find({"source_type": "finance_case", "entity_id": entity_id,
+                                                 "source_id": {"$regex": r":ap_adv(:|$)"}, "status": {"$ne": "void"}},
+                                                {"_id": 0}):
+            jurnal_kasus.setdefault((je.get("source_id") or "").split(":")[0], []).append(je)
     kas_refund: Dict[str, List[Dict[str, Any]]] = {}
     async for t in db.cash_transactions.find(
             {"ref_type": "finance_case", "ref_id": {"$in": [c["id"] for c in kasus]}, "direction": "in",
              "entity_id": entity_id, "status": {"$ne": "void"}},
             {"_id": 0, "id": 1, "number": 1, "ref_id": 1, "amount": 1, "voiding": 1}):
         kas_refund.setdefault(t["ref_id"], []).append(t)
+    # (4) G5-B — Uang Muka Pemasok (UMP) yang sudah dibayar (jurnal kas Dr uang muka / Cr kas).
+    umps = [u async for u in db.supplier_prepayments.find(
+        {"entity_id": entity_id, "status": "paid", "ledger": _q_ledger(ledger)},
+        {"_id": 0, "id": 1, "number": 1, "pihak_id": 1, "pihak_nama": 1, "amount": 1, "pembayaran": 1})]
+    # (5) G5-B — pemakaian uang muka (potong tagihan / faktur makloon, hangus: jurnal `uang_muka_pemakaian`; kembali:
+    #     jurnal kas masuk).
+    pakai = [p async for p in db.uang_muka_pemakaian.find(
+        {"entity_id": entity_id, "ledger": _q_ledger(ledger), "status": {"$in": list(PEMAKAIAN_HIDUP)}},
+        {"_id": 0, "id": 1, "pintu": 1, "status": 1, "pihak_id": 1, "pihak_nama": 1, "nominal": 1, "kas_id": 1,
+         "dokumen_nomor": 1})]
     # ── Jurnalnya, berkelompok ────────────────────────────────────────────────────────────────────────────────────────
     jurnal = await _jurnal_banyak(
         [("cash_transaction", t["id"]) for t in kas]
         + [("contra_bon_deduction", f"{cb['id']}:{d.get('id')}") for cb, d in potongan]
-        + [("cash_transaction", t["id"]) for ts in kas_refund.values() for t in ts])
+        + [("cash_transaction", t["id"]) for ts in kas_refund.values() for t in ts]
+        + [("cash_transaction", (u.get("pembayaran") or {}).get("cash_txn_id") or "") for u in umps]
+        + [("cash_transaction", p.get("kas_id") or "") if p.get("pintu") == "kembali"
+           else ("uang_muka_pemakaian", p["id"]) for p in pakai])
     dibalik = await _dibalik(list(jurnal.values()) + [je for js in jurnal_kasus.values() for je in js])
 
     for t in kas:
@@ -236,8 +281,40 @@ async def _baca(entity_id: str, *, berdiri: bool = False, pt_luas: bool = True) 
                     f"jurnalnya {_kata(keadaan, batal)}. Ulangi di Keuangan › Posting Gagal, atau tunggu "
                     "pembatalan/pembalikannya selesai."))
 
+    for u in umps:   # G5-B (4)
+        sid = u.get("pihak_id") or ""
+        nama.setdefault(sid, u.get("pihak_nama") or "")
+        je = jurnal.get(("cash_transaction", (u.get("pembayaran") or {}).get("cash_txn_id") or ""))
+        keadaan = _keadaan(je, dibalik)
+        n = nilai(keadaan)
+        if n == "hitung":
+            catat(sid, "dari_ump", to_cents(u.get("amount")))
+        elif n == "tertunda":
+            nomor = u.get("number") or u["id"]
+            tahan(je, "ump_tertunda", nomor, (
+                f"Jurnal pembayaran uang muka pemasok {nomor} ({rupiah(u.get('amount'))}, "
+                f"{u.get('pihak_nama') or 'pemasok'}) {_kata(keadaan)}. Ulangi di Keuangan › Posting Gagal."))
+
+    for p in pakai:  # G5-B (5)
+        sid = p.get("pihak_id") or ""
+        nama.setdefault(sid, p.get("pihak_nama") or "")
+        kunci = (("cash_transaction", p.get("kas_id") or "") if p.get("pintu") == "kembali"
+                 else ("uang_muka_pemakaian", p["id"]))
+        je = jurnal.get(kunci)
+        keadaan = _keadaan(je, dibalik)
+        n = nilai(keadaan)
+        kolom = "dipotong_tagihan" if p.get("pintu") in PINTU_POTONG else "kembali_hangus"
+        nomor = p.get("dokumen_nomor") or p["id"]
+        if n == "hitung":
+            catat(sid, kolom, to_cents(p.get("nominal")))
+        elif n == "tertunda":
+            sebab = ("sedang diproses (belum diterapkan)" if p.get("status") == "dipesan" else _kata(keadaan))
+            tahan(je, "pemakaian_tertunda", nomor, (
+                f"Pemakaian uang muka {rupiah(p.get('nominal'))} ({nomor}, {p.get('pihak_nama') or 'pemasok'}) — "
+                f"jurnalnya {sebab}. Lanjutkan pembayarannya, atau ulangi di Keuangan › Posting Gagal."))
+
     # ── PT-luas (pola KB-1 `pembalik_tertunda`): jurnal uang muka pemasok yang sedang dibalik, apa pun dokumennya ─────
-    if pt_luas and not berdiri:
+    if pt_luas and not berdiri and ledger == USAHA:
         async for je in db.journal_entries.find({"entity_id": entity_id, "reversed_by_entry_id": "pending",
                                                  "status": {"$ne": "void"}}, {"_id": 0}):
             if je["id"] not in ditandai and await gl.jurnal_uang_muka_pemasok(je):
@@ -260,13 +337,14 @@ def _baris(gerak: List[Dict[str, Any]], nama: Dict[str, str]) -> List[Dict[str, 
     return out
 
 
-async def subledger(entity_id: str) -> Dict[str, Any]:
+async def subledger(entity_id: str, ledger: str = USAHA) -> Dict[str, Any]:
     """Buku pembantu uang muka pemasok PT `entity_id` (§7.9.1). → `{baris: [{supplier_id, nama, dari_kas,
-    dipotong_terjurnal, dari_kasus, refund_kasus, sisa}], total, advance_balance_info: [{supplier_id, nama,
-    advance_balance, sisa, kalimat}]}` — `advance_balance_info` = pemasok yang saldo kartunya (`advance_balance`, semua PT)
-    berbeda dengan buku pembantu PT ini (keterangan saja)."""
-    gerak, _tertunda, nama = await _baca(entity_id, pt_luas=False)   # penahan dibuang → tanpa pemindaian PT-luas
-    return await _susun(gerak, nama)
+    dipotong_terjurnal, dari_kasus, refund_kasus, dari_ump, dipotong_tagihan, kembali_hangus, sisa}], total,
+    advance_balance_info: [{supplier_id, nama, advance_balance, sisa, kalimat}]}` — `advance_balance_info` = pemasok yang
+    saldo kartunya (`advance_balance`, semua PT) berbeda dengan buku pembantu PT ini (keterangan saja; hanya kolam usaha).
+    G5-B — `ledger` = kolam (`usaha` bawaan, `biaya` = uang muka & jaminan vendor non-produk)."""
+    gerak, _tertunda, nama = await _baca(entity_id, pt_luas=False, ledger=ledger)   # penahan dibuang
+    return await _susun(gerak, nama, info=ledger == USAHA)
 
 
 async def sisa_pemasok(entity_id: str, supplier_id: str, *, kecuali_kasus: str = "") -> float:
@@ -274,9 +352,13 @@ async def sisa_pemasok(entity_id: str, supplier_id: str, *, kecuali_kasus: str =
 
     = buku pembantu PT itu untuk pemasok itu (dokumen berjurnal, `_baca`) − niat pengembalian dana kasus LAIN di PT itu
     yang masih `pending` dan kasnya belum terjurnal (dua kasus tidak boleh sama-sama mengembalikan uang muka yang sama).
-    `kecuali_kasus` = kasus yang sedang diperiksa. `suppliers.advance_balance` (semua PT) tidak dipakai."""
+    `kecuali_kasus` = kasus yang sedang diperiksa. `suppliers.advance_balance` (semua PT) tidak dipakai.
+    G5-B — juga dikurangi pemakaian yang sudah dipesan tetapi belum terjurnal (potongan kontrabon yang belum dibayar,
+    potongan bayar tagihan/faktur makloon yang sedang berjalan) dan jaminan UMP yang masih bersisa (jaminan tidak
+    dikembalikan lewat kasus): pengembalian tidak boleh memakai uang muka yang sudah dijanjikan ke dokumen lain."""
     gerak, _tertunda, _nama = await _baca(entity_id, pt_luas=False)
     sen = sum(TANDA[g["kolom"]] * g["sen"] for g in gerak if g["supplier_id"] == supplier_id)
+    sen -= await _dipesan_belum_terjurnal(entity_id, supplier_id, USAHA)
     async for c in db.finance_cases.find({"entity_id": entity_id, "id": {"$ne": kecuali_kasus or "__tanpa__"},
                                           "resolution_intent.status": "pending",
                                           "resolution_intent.action": AKSI_REFUND},
@@ -313,8 +395,11 @@ async def pesan_lebih_sisa(entity_id: str, supplier: Dict[str, Any], nominal: fl
     return kalimat
 
 
-async def _susun(gerak: List[Dict[str, Any]], nama: Dict[str, str]) -> Dict[str, Any]:
+async def _susun(gerak: List[Dict[str, Any]], nama: Dict[str, str], *, info: bool = True) -> Dict[str, Any]:
     baris = _baris(gerak, nama)
+    if not info:   # G5-B — kolam biaya: tanpa pembanding `advance_balance` (keterangan lama kolam usaha)
+        total = sum(r.pop("_sisa") for r in baris)
+        return {"baris": baris, "total": from_cents(total), "advance_balance_info": []}
     kartu = {s["id"]: s async for s in db.suppliers.find({"id": {"$in": [r["supplier_id"] for r in baris]}},
                                                         {"_id": 0, "id": 1, "name": 1, "advance_balance": 1})}
     info = []
@@ -458,7 +543,263 @@ async def uang_muka_terbuka(entity_id: str) -> Dict[str, Any]:
         akun = [baris(kode_k, saldo_k, sen_karyawan + sen_pemasok, ["karyawan", "pemasok"],
                       [KET_1400_PEMASOK, KET_1400_BIAYA])]
         akun_pemasok = kode_k
+    # G5-B (VB-4; 09 §4.1-4) — uang muka & jaminan vendor non-produk (1-1420) vs buku pembantu kolam biaya. Baris tampil
+    # bila PT memakai tagihan biaya atau akun/daftarnya tidak nol (PT lain tidak melihat baris kosong baru).
+    from services import expense_bill_service as ebs
+    sl_b = await subledger(entity_id, BIAYA)
+    kode_b = await glm.account_for("hutang.uang_muka_vendor_biaya", entity_id)
+    saldo_b = await gl.accounts_balance_cents(await glm.known_codes("hutang.uang_muka_vendor_biaya", entity_id),
+                                              entity_id)
+    sen_b = to_cents(sl_b["total"])
+    if saldo_b or sen_b or await ebs.aktif(entity_id):
+        nama_b = await gl.effective_accounts([kode_b], entity_id)
+        nama_akun.update(nama_b)
+        akun.append(baris(kode_b, saldo_b, sen_b, ["vendor_biaya"], []))
     return {"entity_id": entity_id, "pt": await _nama_pt(entity_id), "pemasok_pindah": pindah,
             "aktif_sejak": await mode.aktif_sejak(entity_id),
             "karyawan": {"pemegang": kelompok, "total": from_cents(sen_karyawan), "akun": kode_k},
-            "pemasok": {**sl, "akun": akun_pemasok}, "akun": akun}
+            "pemasok": {**sl, "akun": akun_pemasok}, "vendor_biaya": {**sl_b, "akun": kode_b}, "akun": akun}
+
+
+# ══ G5-B — pembaca "uang muka tersedia" per (PT, pihak, jenis hutang) + kunci kolam ══════════════════════════════════
+async def versi_kolam(entity_id: str, pihak_id: str, ledger: str) -> int:
+    """Versi kunci kolam (PT, pihak, jenis hutang); 0 = belum pernah ada penulis pengurang. Dibaca SEBELUM menilai
+    tersedia; penulis pengurang menaikkannya dengan tulisan bersyarat versi itu (`naikkan_versi`)."""
+    k = await db[KOLAM_KUNCI].find_one({"id": kunci_kolam(entity_id, pihak_id, ledger)}, {"_id": 0, "versi": 1}) or {}
+    return int(k.get("versi") or 0)
+
+
+def kunci_kolam(entity_id: str, pihak_id: str, ledger: str) -> str:
+    return f"{entity_id}|{pihak_id}|{_lg(ledger)}"
+
+
+async def naikkan_versi(entity_id: str, pihak_id: str, ledger: str, versi: int) -> bool:
+    """Tulisan bersyarat: versi kolam masih `versi` → `versi + 1`. False = ada penulis pengurang lain di sela (pemanggil
+    membatalkan catatan pemakaiannya dan menolak 409, tanpa uang bergerak)."""
+    from core_utils import now_iso
+    kid = kunci_kolam(entity_id, pihak_id, ledger)
+    if versi <= 0:
+        # Penulis PERTAMA kolam: `_id` = kunci kolam → sisipan kedua ditolak Mongo walau indeks unik `id`
+        # (REQUIRED_UNIQUE_INDEXES `uang_muka_kunci.uq_id`) belum terpasang (G5-B putaran 1, butir 1).
+        try:
+            await db[KOLAM_KUNCI].insert_one({"_id": kid, "id": kid, "versi": 1, "updated_at": now_iso()})
+            return True
+        except Exception as exc:  # noqa: BLE001 — kunci ganda: penulis lain lebih dulu
+            if "E11000" in str(exc) or "duplicate" in str(exc).lower():
+                return False
+            raise
+    res = await db[KOLAM_KUNCI].update_one({"id": kid, "versi": versi},
+                                           {"$inc": {"versi": 1}, "$set": {"updated_at": now_iso()}})
+    return bool(res.modified_count)
+
+
+async def _pakai_bernama(entity_id: str, pihak_id: str, ledger: str) -> Tuple[Dict[str, int], int]:
+    """Pemakaian bernama per dokumen sumber (sen) + pemakaian tanpa sumber: potongan kontrabon `supplier_advance` yang
+    masih dipegang kontrabon (bukan batal) dan pemakaian `uang_muka_pemakaian` yang dipesan/diterapkan."""
+    from services import contra_bon_service as cbs
+    per: Dict[str, int] = {}
+    async for cb in db.contra_bons.find({"entity_id": entity_id, "supplier_id": pihak_id,
+                                         "status": {"$in": list(cbs.HOLDING_STATUSES)},
+                                         "deductions.kind": "supplier_advance", "ap_ledger": _q_ledger(ledger)},
+                                        {"_id": 0, "deductions": 1}):
+        for d in cb.get("deductions") or []:
+            if d.get("kind") == "supplier_advance" and d.get("ref_id"):
+                per[d["ref_id"]] = per.get(d["ref_id"], 0) + to_cents(d.get("amount"))
+    async for p in db.uang_muka_pemakaian.find({"entity_id": entity_id, "pihak_id": pihak_id,
+                                                "ledger": _q_ledger(ledger),
+                                                "status": {"$in": list(PEMAKAIAN_HIDUP)}},
+                                               {"_id": 0, "sumber": 1}):
+        for x in p.get("sumber") or []:
+            per[x.get("id") or ""] = per.get(x.get("id") or "", 0) + to_cents(x.get("nominal"))
+    return per, 0
+
+
+async def sumber_uang_muka(entity_id: str, pihak_id: str, ledger: str) -> List[Dict[str, Any]]:
+    """Dokumen sumber uang muka TERJURNAL pihak itu di PT itu (kolam jenis hutang), tertua dulu, TANPA jaminan:
+    kas lebih bayar `ap_advance`, kasus "lebih bayar pemasok" (kolam usaha), UMP jenis uang muka yang dibayar. → `[{jenis,
+    id, nomor, tanggal, total}]` (sen)."""
+    out: List[Dict[str, Any]] = []
+    bills = [b["id"] async for b in db.vendor_bills.find({"supplier_id": pihak_id, "entity_id": entity_id,
+                                                          "ap_ledger": _q_ledger(ledger)}, {"_id": 0, "id": 1})]
+    kas = [t async for t in db.cash_transactions.find(
+        {"ref_type": "ap_advance", "ref_id": {"$in": bills}, "entity_id": entity_id, "status": {"$ne": "void"},
+         "voiding": {"$ne": True}}, {"_id": 0, "id": 1, "number": 1, "amount": 1, "txn_date": 1, "gl_status": 1})] \
+        if bills else []
+    for t in kas:
+        # Kas lama tanpa `gl_status` (sebelum PK-20) = terjurnal seperti dibaca BASIS; `pending`/`failed` belum.
+        if (t.get("gl_status") or "posted") == "posted":
+            out.append({"jenis": "ap_advance", "id": t["id"], "nomor": t.get("number", ""),
+                        "tanggal": str(t.get("txn_date") or "")[:10], "total": to_cents(t.get("amount"))})
+    if _lg(ledger) == USAHA:
+        async for c in db.finance_cases.find({"entity_id": entity_id, "resolution.action": AKSI_UANG_MUKA,
+                                              "$or": [{"supplier_id": pihak_id},
+                                                      {"resolution.payload.supplier_id": pihak_id}]},
+                                             {"_id": 0, "id": 1, "number": 1, "resolved_at": 1, "created_at": 1}):
+            sen = await _total_kasus(entity_id, c["id"])
+            if sen > 0:
+                out.append({"jenis": "kasus", "id": c["id"], "nomor": c.get("number", ""),
+                            "tanggal": str(c.get("resolved_at") or c.get("created_at") or "")[:10], "total": sen})
+    async for u in db.supplier_prepayments.find({"entity_id": entity_id, "pihak_id": pihak_id, "status": "paid",
+                                                 "jenis": {"$ne": "jaminan"}, "ledger": _q_ledger(ledger)},
+                                                {"_id": 0, "id": 1, "number": 1, "amount": 1, "pembayaran": 1}):
+        kas_u = await db.cash_transactions.find_one({"id": (u.get("pembayaran") or {}).get("cash_txn_id") or "__none__"},
+                                                    {"_id": 0, "gl_status": 1}) or {}
+        if kas_u.get("gl_status") == "posted":
+            out.append({"jenis": "ump", "id": u["id"], "nomor": u.get("number", ""),
+                        "tanggal": str((u.get("pembayaran") or {}).get("txn_date") or "")[:10],
+                        "total": to_cents(u.get("amount"))})
+    out.sort(key=lambda x: (x["tanggal"], x["nomor"], x["id"]))
+    return out
+
+
+async def _total_kasus(entity_id: str, case_id: str) -> int:
+    """Nilai uang muka kasus "lebih bayar pemasok" (sen) = Σ debit jurnal `ap_adv` kasus itu yang tidak void."""
+    sen = 0
+    async for je in db.journal_entries.find({"source_type": "finance_case", "entity_id": entity_id,
+                                             "source_id": {"$regex": f"^{case_id}:ap_adv(:|$)"},
+                                             "status": {"$ne": "void"}}, {"_id": 0, "total_debit": 1}):
+        sen += to_cents(je.get("total_debit"))
+    return sen
+
+
+async def sumber_menurut_ref(ref_id: str) -> Optional[Dict[str, Any]]:
+    """G5-B putaran 2 (OS-1) — dokumen sumber uang muka menurut `ref_id` potongan kontrabon `supplier_advance`: kas lebih
+    bayar (`cash_transactions`, rujukan lama), Uang Muka Pemasok dibayar (`ump_…`, tanpa jaminan), atau kasus "lebih bayar
+    pemasok" (`fcs_…`). → `{jenis, id, nomor, total (sen)}` atau None (dokumennya tidak ada)."""
+    if not ref_id:
+        return None
+    t = await db.cash_transactions.find_one({"id": ref_id}, {"_id": 0, "amount": 1, "number": 1})
+    if t:
+        return {"jenis": "ap_advance", "id": ref_id, "nomor": t.get("number", ""), "total": to_cents(t.get("amount"))}
+    u = await db.supplier_prepayments.find_one({"id": ref_id, "status": "paid", "jenis": {"$ne": "jaminan"}},
+                                               {"_id": 0, "amount": 1, "number": 1})
+    if u:
+        return {"jenis": "ump", "id": ref_id, "nomor": u.get("number", ""), "total": to_cents(u.get("amount"))}
+    c = await db.finance_cases.find_one({"id": ref_id, "resolution.action": AKSI_UANG_MUKA},
+                                        {"_id": 0, "number": 1, "entity_id": 1})
+    if c:
+        return {"jenis": "kasus", "id": ref_id, "nomor": c.get("number", ""),
+                "total": await _total_kasus(c.get("entity_id") or "", ref_id)}
+    return None
+
+
+async def pemakaian_per_sumber(ref_ids: List[str]) -> Dict[str, int]:
+    """Σ pemakaian hidup (dipesan/diterapkan: potong bayar tagihan, faktur makloon, kembali, hangus) per dokumen sumber."""
+    out: Dict[str, int] = {}
+    if not ref_ids:
+        return out
+    async for p in db.uang_muka_pemakaian.find({"status": {"$in": list(PEMAKAIAN_HIDUP)}, "sumber.id": {"$in": ref_ids}},
+                                               {"_id": 0, "sumber": 1}):
+        for x in p.get("sumber") or []:
+            if x.get("id") in ref_ids:
+                out[x["id"]] = out.get(x["id"], 0) + to_cents(x.get("nominal"))
+    return out
+
+
+async def _refund_kasus(entity_id: str, pihak_id: str) -> int:
+    """Pengembalian dana lewat kasus (terjurnal + niat yang tertunda) pihak itu di PT itu — pengurang kolam usaha tanpa
+    rujukan dokumen sumber (dibagi tertua dulu)."""
+    sen = 0
+    async for c in db.finance_cases.find({"entity_id": entity_id,
+                                          "$or": [{"resolution.action": AKSI_REFUND},
+                                                  {"resolution_intent.action": AKSI_REFUND}]},
+                                         {"_id": 0, "id": 1, "supplier_id": 1, "resolution": 1,
+                                          "resolution_intent": 1}):
+        r = (c.get("resolution_intent") or {}) if (c.get("resolution_intent") or {}).get("action") == AKSI_REFUND \
+            else (c.get("resolution") or {})
+        if ((r.get("payload") or {}).get("supplier_id") or c.get("supplier_id") or "") != pihak_id:
+            continue
+        if r.get("status") in ("failed", "cancelled"):
+            continue
+        sen += to_cents((r.get("payload") or {}).get("amount"))
+    return sen
+
+
+async def uang_muka_tersedia(entity_id: str, pihak_id: str, ledger: str = USAHA) -> Dict[str, Any]:
+    """Uang muka yang BOLEH dipotong ke tagihan pihak itu di PT itu (kolam jenis hutang). → `{versi, tersedia (rupiah),
+    sumber: [{jenis, id, nomor, tanggal, total, dipakai, sisa}]}` (tertua dulu). Versi kunci kolam dibaca LEBIH DULU
+    (penulis pengurang menaikkannya bersyarat versi ini). Jaminan tidak pernah termasuk."""
+    versi = await versi_kolam(entity_id, pihak_id, ledger)
+    sumber = await sumber_uang_muka(entity_id, pihak_id, ledger)
+    per, _ = await _pakai_bernama(entity_id, pihak_id, ledger)
+    refund = await _refund_kasus(entity_id, pihak_id) if _lg(ledger) == USAHA else 0
+    rows = []
+    for x in sumber:
+        dipakai = min(x["total"], per.get(x["id"], 0))
+        sisa = x["total"] - dipakai
+        ambil = min(sisa, refund)   # pengembalian kasus memakai yang tertua dulu
+        refund -= ambil
+        sisa -= ambil
+        rows.append({**x, "dipakai": from_cents(x["total"] - sisa), "sisa": from_cents(sisa),
+                     "total": from_cents(x["total"]), "_sisa": sisa})
+    tersedia = sum(r["_sisa"] for r in rows)
+    for r in rows:
+        r.pop("_sisa")
+    return {"versi": versi, "tersedia": from_cents(tersedia), "sumber": rows}
+
+
+def bagi_fifo(sumber: List[Dict[str, Any]], nominal: float) -> List[Dict[str, Any]]:
+    """Atribusi nominal pemakaian ke dokumen sumber (tertua dulu) → `[{jenis, id, nomor, nominal}]`. Nominal melebihi
+    sisa sumber → `ValueError`."""
+    sisa_sen = to_cents(nominal)
+    out = []
+    for x in sumber:
+        if sisa_sen <= 0:
+            break
+        ambil = min(to_cents(x.get("sisa")), sisa_sen)
+        if ambil > 0:
+            out.append({"jenis": x["jenis"], "id": x["id"], "nomor": x.get("nomor", ""), "nominal": from_cents(ambil)})
+            sisa_sen -= ambil
+    if sisa_sen > 0:
+        raise ValueError("Nominal melebihi uang muka yang tersedia.")
+    return out
+
+
+async def _dipesan_belum_terjurnal(entity_id: str, pihak_id: str, ledger: str) -> int:
+    """Pemakaian yang sudah dipesan tetapi belum terjurnal (sen): potongan kontrabon `supplier_advance` yang belum
+    dibayar/terjurnal, pemakaian `uang_muka_pemakaian` tanpa jurnal; ditambah sisa jaminan (bukan uang muka biasa)."""
+    from services import contra_bon_service as cbs
+    sen = 0
+    async for cb in db.contra_bons.find({"entity_id": entity_id, "supplier_id": pihak_id,
+                                         "status": {"$in": list(cbs.HOLDING_STATUSES)},
+                                         "deductions.kind": "supplier_advance", "ap_ledger": _q_ledger(ledger)},
+                                        {"_id": 0, "id": 1, "deductions": 1}):
+        for d in cb.get("deductions") or []:
+            if d.get("kind") != "supplier_advance" or to_cents(d.get("amount")) <= 0:
+                continue
+            if not await db.journal_entries.find_one({"source_type": "contra_bon_deduction",
+                                                      "source_id": f"{cb['id']}:{d.get('id')}",
+                                                      "status": {"$ne": "void"}}, {"_id": 0, "id": 1}):
+                sen += to_cents(d.get("amount"))
+    async for p in db.uang_muka_pemakaian.find({"entity_id": entity_id, "pihak_id": pihak_id,
+                                                "ledger": _q_ledger(ledger),
+                                                "status": {"$in": list(PEMAKAIAN_HIDUP)}},
+                                               {"_id": 0, "id": 1, "pintu": 1, "kas_id": 1, "nominal": 1}):
+        st, sid = (("cash_transaction", p.get("kas_id") or "") if p.get("pintu") == "kembali"
+                   else ("uang_muka_pemakaian", p["id"]))
+        if not await db.journal_entries.find_one({"source_type": st, "source_id": sid, "status": {"$ne": "void"}},
+                                                  {"_id": 0, "id": 1}):
+            sen += to_cents(p.get("nominal"))
+    async for u in db.supplier_prepayments.find({"entity_id": entity_id, "pihak_id": pihak_id, "status": "paid",
+                                                 "jenis": "jaminan", "ledger": _q_ledger(ledger)},
+                                                {"_id": 0, "id": 1, "amount": 1}):
+        sen += to_cents(await sisa_jaminan(u))
+    return sen
+
+
+async def sisa_jaminan(ump: Dict[str, Any]) -> float:
+    """Sisa jaminan (atau uang muka) satu UMP = nominal − pemakaian bernama yang menunjuknya (kembali / hangus / potong)."""
+    per: Dict[str, int] = {}
+    async for p in db.uang_muka_pemakaian.find({"sumber.id": ump["id"], "status": {"$in": list(PEMAKAIAN_HIDUP)}},
+                                               {"_id": 0, "sumber": 1}):
+        for x in p.get("sumber") or []:
+            if x.get("id") == ump["id"]:
+                per[ump["id"]] = per.get(ump["id"], 0) + to_cents(x.get("nominal"))
+    async for cb in db.contra_bons.find({"deductions.ref_id": ump["id"]}, {"_id": 0, "status": 1, "deductions": 1}):
+        from services import contra_bon_service as cbs
+        if cb.get("status") not in cbs.HOLDING_STATUSES:
+            continue
+        for d in cb.get("deductions") or []:
+            if d.get("ref_id") == ump["id"]:
+                per[ump["id"]] = per.get(ump["id"], 0) + to_cents(d.get("amount"))
+    return from_cents(max(0, to_cents(ump.get("amount")) - per.get(ump["id"], 0)))

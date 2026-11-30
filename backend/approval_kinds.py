@@ -92,6 +92,14 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
     "vendor_bill.biaya": _k("Tagihan biaya — pemasok non-produk", "Keuangan", "expense_bill",   # T9 — antrean sendiri
                             ("expense_bill.approve",), amount_field="grand_total",
                             reject_permissions=("expense_bill.reject",)),
+    # G5-B (E7 + VB-4) — Uang Muka Pemasok tanpa PO; izin per jenis hutang (M25 a): pemasok produk & mitra makloon
+    # `supplier_prepayment.approve`, pemasok non-produk `expense_bill.approve`. Bawaan satu jenjang (mekanisme G).
+    "supplier_prepayment": _k("Uang muka pemasok — pemasok produk & mitra makloon", "Keuangan", "supplier_prepayment",
+                              ("supplier_prepayment.approve",), amount_field="amount",
+                              reject_permissions=("supplier_prepayment.reject",)),
+    "supplier_prepayment.biaya": _k("Uang muka & jaminan — pemasok non-produk", "Keuangan", "supplier_prepayment",
+                                    ("expense_bill.approve",), amount_field="amount",
+                                    reject_permissions=("expense_bill.reject",)),
     "landed_cost": _k("Voucher biaya masuk", "Keuangan", "landed_cost", ("landed_cost.approve",),
                       amount_field="total_cost", reject_permissions=("landed_cost.reject",)),
     "contra_bon_verify": _k("Verifikasi kontrabon", "Keuangan", "contra_bon_verify", ("contra_bon.verify",)),
