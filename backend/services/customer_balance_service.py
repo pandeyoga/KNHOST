@@ -341,18 +341,12 @@ async def verify_stored(today: Any = None) -> Dict[str, Any]:
 SEBAB = {"manual": "jurnal tanpa pesanan", "manual_void": "jurnal tanpa pesanan", "finance_case": "kasus keuangan"}
 
 
-async def reconcile_gl(entity_id: str, today: Any = None) -> Dict[str, Any]:
-    """INV-BAL-02 per PT: Σ `ar_delivered` (dihitung dari dokumen untuk semua pasangan PT itu) vs saldo akun piutang
-    (`penjualan.piutang`, semua akun yang pernah dipakai) per hari ini. Selisih dipecah per sebab (`SEBAB`); sisa yang
-    tidak terjelaskan = merah. → `{entity_id, ar_delivered, gl_balance, difference, explained: {sebab: rupiah},
-    unexplained}`."""
+async def sebab_selisih_sen(entity_id: str, hari: str) -> Dict[str, int]:
+    """INV-BAL-02 — selisih saldo akun piutang (`penjualan.piutang`) vs Σ `ar_delivered` PT itu yang TERJELASKAN, per sebab
+    (`SEBAB`), dalam sen. SATU daftar untuk `reconcile_gl` dan cek harian buku pembantu (G6-D,
+    `subledger_check_service`): jurnal tanpa pesanan (manual) dan kasus keuangan (dikurangi bagian yang menempel ke
+    pesanan). Jurnal per `hari` (≤ hari itu, tidak-void)."""
     from services.gl_mapping_service import known_codes
-    hari = _hari(today)
-    pairs = [p for p in await _semua_pasangan(entity_id) if p[1] == entity_id]
-    total = 0
-    for cid, eid in pairs:
-        total += to_cents((await compute(cid, eid, hari))["ar_delivered"])
-    gl = await rb.saldo_akun_sen("penjualan.piutang", [entity_id], hari)
     codes = [c for c in await known_codes("penjualan.piutang", entity_id) if c]
     explained: Dict[str, int] = {}
     kasus: set = set()
@@ -384,6 +378,21 @@ async def reconcile_gl(entity_id: str, today: Any = None) -> Dict[str, Any]:
                     continue
                 tempel += to_cents(float(p.get("amount") or 0))
         explained[SEBAB["finance_case"]] = explained.get(SEBAB["finance_case"], 0) + tempel
+    return explained
+
+
+async def reconcile_gl(entity_id: str, today: Any = None) -> Dict[str, Any]:
+    """INV-BAL-02 per PT: Σ `ar_delivered` (dihitung dari dokumen untuk semua pasangan PT itu) vs saldo akun piutang
+    (`penjualan.piutang`, semua akun yang pernah dipakai) per hari ini. Selisih dipecah per sebab (`sebab_selisih_sen`);
+    sisa yang tidak terjelaskan = merah. → `{entity_id, ar_delivered, gl_balance, difference, explained: {sebab: rupiah},
+    unexplained}`."""
+    hari = _hari(today)
+    pairs = [p for p in await _semua_pasangan(entity_id) if p[1] == entity_id]
+    total = 0
+    for cid, eid in pairs:
+        total += to_cents((await compute(cid, eid, hari))["ar_delivered"])
+    gl = await rb.saldo_akun_sen("penjualan.piutang", [entity_id], hari)
+    explained = await sebab_selisih_sen(entity_id, hari)
     diff = gl - total
     return {"entity_id": entity_id, "ar_delivered": from_cents(total), "gl_balance": from_cents(gl),
             "difference": from_cents(diff), "explained": {k: from_cents(v) for k, v in explained.items() if v},

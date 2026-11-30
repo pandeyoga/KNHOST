@@ -17,8 +17,10 @@ per buku pembantu, saldo akun buku besar vs Σ buku pembantu per pihak.
 Buku besar per pihak: ID pihak di baris (G6-D T3) atau pemeta yang sama (`party_resolver`) untuk jurnal lama. Uang muka
 pemasok mengikuti rekening koran pemasok (G5-A): baris 1-1400 jurnal dokumen uang muka pemasok ikut, jurnal reklas pindah
 saldo dilewati; PT yang belum memindah saldonya hanya dibandingkan per pemasok (1-1400 juga memuat PD karyawan & biaya
-dibayar dimuka → status `lewat`). Sebab terjelaskan: jurnal manual / reklas akun penampung, biaya masuk tanpa pemasok
-terdaftar. Antar-PT di luar cakupan (DP-K11; sudah dicek butir tutup buku `antar_pt_cocok`).
+dibayar dimuka → status `lewat`). Sebab terjelaskan: piutang = daftar INV-BAL-02 yang sama dengan `reconcile_gl`
+(`customer_balance_service.sebab_selisih_sen`); titipan + "titipan belum per PT" (pelanggan bertitipan lama); buku lain:
+jurnal manual / reklas akun penampung, biaya masuk tanpa pemasok terdaftar. Antar-PT di luar cakupan (DP-K11; sudah dicek
+butir tutup buku `antar_pt_cocok`).
 
 Status buku: `merah` |tak terjelaskan| > toleransi · `kuning` selisih terjelaskan, ada baris akun pihak tanpa ID pihak,
 atau ada selisih per pihak · `hijau` · `lewat` (tidak dibandingkan). Status PT = terburuk. Toleransi =
@@ -49,6 +51,7 @@ URUTAN_BUKU = tuple(BUKU)
 PERINGKAT = {"hijau": 0, "lewat": 0, "kuning": 1, "merah": 2}
 SEBAB_MANUAL = "jurnal manual"
 SEBAB_TAK_TERDAFTAR = "biaya masuk tanpa pemasok terdaftar"
+SEBAB_TITIPAN_LAMA = "titipan belum per PT"
 PER_PIHAK_MAKS = 20
 CONTOH_MAKS = 5
 KELOMPOK_JURNAL = 2000   # jurnal per kelompok baca (batas memori teknis, bukan aturan bisnis)
@@ -68,7 +71,8 @@ async def toleransi_sen(entity_id: str) -> int:
 
 # ─── Buku besar per pihak ─────────────────────────────────────────────────────────────────────────────────────────────
 def _baru() -> Dict[str, Any]:
-    return {"per_pihak": {}, "terjelaskan": {}, "tanpa": {"jumlah": 0, "sen": 0, "contoh": []}, "rekon": 0}
+    return {"per_pihak": {}, "manual_pihak": {}, "terjelaskan": {}, "tanpa": {"jumlah": 0, "sen": 0, "contoh": []},
+            "rekon": 0}
 
 
 async def _buku_besar(entity_id: str, tanggal: str, kode: Dict[str, List[str]],
@@ -137,6 +141,8 @@ async def _proses(jurnal: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]], 
                     pid = dok.get(jenis, "")
                 if kls == "manual":
                     o["terjelaskan"][SEBAB_MANUAL] = o["terjelaskan"].get(SEBAB_MANUAL, 0) + sen
+                    if pid:   # jurnal manual berpihak: tidak ikut sebab "titipan belum per PT" (sudah terjelaskan)
+                        o["manual_pihak"][pid] = o["manual_pihak"].get(pid, 0) + sen
                 elif ln.get("party_status") == "tak_terdaftar" or kls == "tak_terdaftar":
                     o["terjelaskan"][SEBAB_TAK_TERDAFTAR] = o["terjelaskan"].get(SEBAB_TAK_TERDAFTAR, 0) + sen
                     continue
@@ -196,6 +202,32 @@ async def _pembantu(entity_id: str, tanggal: str) -> Dict[str, Dict[str, int]]:
     return out
 
 
+async def _pelanggan_titipan_lama() -> List[str]:
+    """Pelanggan yang titipan LAMA-nya (`deposit_balance` − Σ buku titipan per PT, G5-A) belum dipetakan per PT."""
+    from services import customer_deposit_service as cds
+    return [c["id"] async for c in db.customers.find(cds.saringan_bertitipan(None), cds.PROYEKSI)
+            if c.get("id") and abs(cds.sisa_lama(c)) > cds.EPS]
+
+
+async def _sebab_bersama(entity_id: str, tanggal: str, gl_buku: Dict[str, Dict[str, Any]],
+                         pembantu: Dict[str, Dict[str, int]]) -> None:
+    """Putaran 1 (tinjauan T7 I1) — sebab terjelaskan bersama (rancangan §6 "daftar INV-BAL-02 + titipan belum per PT"):
+
+    * piutang: daftar sebab INV-BAL-02 yang SAMA dengan `customer_balance_service.reconcile_gl`
+      (`sebab_selisih_sen`: jurnal tanpa pesanan, kasus keuangan dikurangi bagian yang menempel ke pesanan) — bukan
+      sebab per baris, supaya cek harian dan INV-BAL-02 tidak pernah berbeda warna untuk selisih yang sama;
+    * titipan: selisih per pelanggan bertitipan lama (belum dipetakan ke buku titipan per PT; buku pembantu mencatatnya
+      di PT pemilik data, jurnalnya di PT tempat uang diterima) = "titipan belum per PT" (jurnal manual berpihak tidak
+      ikut — sudah "jurnal manual")."""
+    from services import customer_balance_service as cbs
+    gl_buku["piutang"]["terjelaskan"] = dict(await cbs.sebab_selisih_sen(entity_id, tanggal))
+    lama = await _pelanggan_titipan_lama()
+    g, s = gl_buku["titipan"], pembantu["titipan"]
+    beda = sum(g["per_pihak"].get(c, 0) - g["manual_pihak"].get(c, 0) - s.get(c, 0) for c in lama)
+    if beda:
+        g["terjelaskan"][SEBAB_TITIPAN_LAMA] = g["terjelaskan"].get(SEBAB_TITIPAN_LAMA, 0) + beda
+
+
 async def _nama_pihak(ids: List[str]) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for coll in ("customers", "suppliers", "makloons"):
@@ -222,6 +254,7 @@ async def periksa(entity_id: str, tanggal: str = "", *, simpan: bool = True) -> 
     kode_1400 = [c for c in await known_codes("kas_bank.uang_muka_karyawan", entity_id) if c and c not in um]
     gl_buku = await _buku_besar(entity_id, tgl, kode, kode_1400)
     pembantu = await _pembantu(entity_id, tgl)
+    await _sebab_bersama(entity_id, tgl, gl_buku, pembantu)
     pindah = await mode.aktif(entity_id)
     hasil: List[Dict[str, Any]] = []
     for buku, (label, key, _jenis, tanda) in BUKU.items():

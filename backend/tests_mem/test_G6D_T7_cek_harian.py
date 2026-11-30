@@ -131,7 +131,8 @@ async def test_G6D_T7_U3_sisipan_manual_kuning_tanpa_sumber_merah(db, pt):
     hasil = await slc.periksa(eid)
     p = _buku(hasil, "piutang")
     assert (p["status"], p["selisih"], p["tak_terjelaskan"]) == ("kuning", 100_000, 0), p
-    assert p["terjelaskan"] == [{"sebab": "jurnal manual", "nilai": 100_000}]
+    # putaran 1 — buku piutang memakai daftar sebab INV-BAL-02 (`customer_balance_service.sebab_selisih_sen`)
+    assert p["terjelaskan"] == [{"sebab": "jurnal tanpa pesanan", "nilai": 100_000}]
     assert p["tanpa_pihak"]["jumlah"] == 1 and p["tanpa_pihak"]["nilai"] == 100_000 and p["tanpa_pihak"]["contoh"]
     assert hasil["status"] == "kuning"
     await gl._insert_entry(lines=[{"account_code": "1-1270", "debit": 50_000, "credit": 0},   # noqa: SLF001 FIXTURE
@@ -141,6 +142,7 @@ async def test_G6D_T7_U3_sisipan_manual_kuning_tanpa_sumber_merah(db, pt):
     hasil = await slc.periksa(eid)
     d = _buku(hasil, "piutang_denda")
     assert (d["status"], d["selisih"], d["tak_terjelaskan"]) == ("merah", 50_000, 50_000), d
+    assert d["tanpa_pihak"]["jumlah"] == 1, d   # brief U3 — baris denda tanpa sumber dihitung tanpa pihak
     assert hasil["status"] == "merah"
 
 
@@ -257,3 +259,48 @@ async def test_G6D_T7_U8_penjaga_data_INV_SUB(db, pt, capsys):
              for k in ("INV-SUB-01", "INV-SUB-02", "INV-SUB-03")}
     assert all(v.startswith("[WARN]") for v in baris.values()), baris
     assert pt["eid"] in keluar and "cus_hantu_g6d7" in baris["INV-SUB-03"]
+
+
+# ─── Putaran perbaikan 1 (tinjauan T7 I1–I3; probe P3–P5) ───────────────────────────────────────────────────────────
+async def test_G6D_T7_U9_kasus_keuangan_terjelaskan_seperti_INV_BAL_02(db):
+    """Probe P3: jurnal kasus keuangan Cr 1-1200 yang tidak menempel ke pesanan = sebab "kasus keuangan" (daftar
+    INV-BAL-02 yang sama dengan `reconcile_gl`) → piutang kuning, bukan merah; tidak ada pemberitahuan critical."""
+    from services import customer_balance_service as cbs
+    from services import gl_service as gl
+    from services import subledger_check_service as slc
+    eid = await pt_uji("G6D7A")
+    cus, fc = _id("cus"), _id("fc")
+    await db.customers.insert_one({"id": cus, "name": "Toko Kasus", "entity_id": eid, "status": "active"})   # FIXTURE
+    await db.finance_cases.insert_one({"id": fc, "number": "KK-G6D7", "customer_id": cus, "entity_id": eid})
+    await gl._insert_entry(lines=[{"account_code": "6-4000", "debit": 30_000, "credit": 0},   # noqa: SLF001 FIXTURE
+                                  {"account_code": "1-1200", "debit": 0, "credit": 30_000}],
+                           description="kasus", date=now_iso(), source_type="finance_case", source_id=f"{fc}:biaya",
+                           entity_id=eid, created_by="uji")
+    rec = await cbs.reconcile_gl(eid)
+    p = _buku(await slc.periksa(eid, simpan=False), "piutang")
+    assert rec["unexplained"] == 0 and p["tak_terjelaskan"] == 0, (rec, p)
+    assert {x["sebab"]: x["nilai"] for x in p["terjelaskan"]} == rec["explained"] == {"kasus keuangan": -30_000}
+    assert p["status"] == "kuning", p
+
+
+async def test_G6D_T7_U10_titipan_belum_per_PT_terjelaskan(db):
+    """Rancangan §6 / risiko 2: titipan LAMA (belum dipetakan ke buku titipan per PT) dicatat buku pembantu di PT pemilik
+    data, sedangkan jurnalnya di PT tempat uang diterima → selisih per pelanggan itu = sebab "titipan belum per PT"
+    (kuning), bukan merah; pelanggan tanpa titipan lama tetap dinilai biasa."""
+    from services import gl_service as gl
+    from services import subledger_check_service as slc
+    a, b = await pt_uji("G6D7B"), await pt_uji("G6D7C")
+    cus, rc = _id("cus"), _id("arc")
+    await db.customers.insert_one({"id": cus, "name": "Toko Lama", "entity_id": a, "status": "active",
+                                   "deposit_balance": 100_000.0})   # FIXTURE titipan lama milik PT a
+    await db.ar_receipts.insert_one({"id": rc, "number": "AR-G6D7-LAMA", "customer_id": cus, "entity_id": b})
+    await gl._insert_entry(lines=[{"account_code": "1-1100", "debit": 100_000, "credit": 0},   # noqa: SLF001 FIXTURE
+                                  {"account_code": "2-1400", "debit": 0, "credit": 100_000}],
+                           description="titipan lama diterima di PT b", date=now_iso(), source_type="ar_receipt_deposit",
+                           source_id=rc, entity_id=b, created_by="uji")
+    tb = _buku(await slc.periksa(b, simpan=False), "titipan")
+    assert (tb["saldo_akun"], tb["saldo_pembantu"], tb["tak_terjelaskan"]) == (100_000, 0, 0), tb
+    assert tb["terjelaskan"] == [{"sebab": "titipan belum per PT", "nilai": 100_000}] and tb["status"] == "kuning", tb
+    ta = _buku(await slc.periksa(a, simpan=False), "titipan")
+    assert (ta["saldo_akun"], ta["saldo_pembantu"], ta["tak_terjelaskan"]) == (0, 100_000, 0), ta
+    assert ta["terjelaskan"] == [{"sebab": "titipan belum per PT", "nilai": -100_000}] and ta["status"] == "kuning"
