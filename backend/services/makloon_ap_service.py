@@ -157,6 +157,48 @@ async def apply_claim_to_rolls(ref: str, per_roll: List[Dict[str, Any]], *, acto
                                   refs_field="claim_refs", total_field="claim_value_total")
 
 
+def nilai_susut_abnormal(step: Dict[str, Any], claim: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-B (O9-5) — nilai susut hasil DI ATAS toleransi (biaya proses: susut wajar diserap hasil, susut abnormal dinilai
+    dengan biaya per satuan yang sama dengan hasil baik).
+
+    hasil wajar = perkiraan × (1 − toleransi %); susut abnormal = max(hasil wajar − hasil nyata, 0);
+    nilai = nilai hasil × susut abnormal ÷ hasil wajar (sen). Toleransi = potret klaim (sama dengan yang dilihat pemutus),
+    cadangan toleransi langkah."""
+    e = float(step.get("expected_output_qty") or 0)
+    a = float(step.get("actual_output_qty") or 0)
+    tol = float(claim.get("tolerance_pct") if claim.get("tolerance_pct") is not None else step.get("tolerance_pct") or 0)
+    wajar = round(e * (1 - tol / 100.0), 6)
+    abnormal = round(max(wajar - a, 0.0), 6)
+    nilai = from_cents(to_cents(float(step.get("output_value") or 0) * abnormal / wajar)) if wajar > 0 and abnormal > 0 \
+        else 0.0
+    return {"expected_qty": e, "actual_qty": a, "tolerance_pct": tol, "allowed_qty": round(wajar, 3),
+            "abnormal_qty": round(abnormal, 3), "value": nilai}
+
+
+async def siapkan_susut_abnormal(order: Dict[str, Any], step: Dict[str, Any], claim: Dict[str, Any]) -> Dict[str, Any]:
+    """PERIKSA + potret perlakuan susut di atas toleransi untuk keputusan "terima dengan catatan" (tanpa tulisan).
+    Pengaturan `makloon.susut_di_atas_toleransi` PT dibaca pada tanggal hasil langkah diterima. `ke_beban` dengan nilai
+    > 0: akun `makloon.beban_susut_abnormal` wajib terpetakan (H4, 409), pembagian ke roll hasil menurut keadaan roll SAAT
+    diputus (stok → 1-1300, di mitra → 1-1350; bagian yang sudah keluar tetap di harga pokok penjualan), baris jurnal lolos
+    `preflight_entry`. → `{perlakuan, …nilai_susut_abnormal, inventory_amount, wip_amount, out_amount, per_roll, ref}`."""
+    from services import gl_service as gl
+    from services.book_date import tanggal_buku
+    eid = order.get("entity_id") or ""
+    n = nilai_susut_abnormal(step, claim)
+    beban = await susut_ke_beban(eid, tanggal_buku(step["received_at"]) if step.get("received_at") else "")
+    out: Dict[str, Any] = {"perlakuan": "ke_beban" if beban else "ke_hpp", **n,
+                           "ref": f"{order['id']}:{step.get('seq')}:susut"}
+    if not beban or n["value"] <= 0:
+        return out
+    await akun_wajib(AKUN_BEBAN_SUSUT, eid)
+    split = await bagi_nilai(step.get("lots") or [], n["value"], naik=False)
+    out.update({k: split[k] for k in ("rate", "inventory_amount", "wip_amount", "out_amount", "per_roll")})
+    if float(split["inventory_amount"]) + float(split["wip_amount"]) > 0.005:
+        await gl.preflight_entry(lines=gl.baris_susut_abnormal_makloon(out, "Susut makloon di atas toleransi"),
+                                 entity_id=eid, date=now_iso(), source_type="makloon_susut_abnormal")
+    return out
+
+
 async def alasan_tolak_batal(bill: Dict[str, Any]) -> str:
     """G1-D MK-0 (N9-01) — pesan 409 bila tagihan TIDAK boleh dibatalkan dari Hutang › Tagihan; "" bila boleh.
 

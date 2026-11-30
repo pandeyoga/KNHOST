@@ -2667,6 +2667,37 @@ async def post_makloon_claim(*, mko_id: str, step_seq: int, entity_id: str, acti
         created_by="system", source_label=label)
 
 
+def baris_susut_abnormal_makloon(split: Dict[str, Any], desc: str) -> List[Dict[str, Any]]:
+    """G6-B (O9-5) — baris jurnal susut makloon di atas toleransi dari potret pembagian: Dr akun pemetaan
+    `makloon.beban_susut_abnormal` (porsi stok + di mitra) / Cr 1-1300 porsi stok / Cr 1-1350 porsi di mitra. Bagian hasil
+    yang sudah keluar tidak dijurnal (sudah masuk harga pokok penjualan)."""
+    inv = round(float(split.get("inventory_amount") or 0), 2)
+    wip = round(float(split.get("wip_amount") or 0), 2)
+    lines: List[Dict[str, Any]] = [{"account_key": "makloon.beban_susut_abnormal", "debit": round(inv + wip, 2),
+                                    "credit": 0.0, "description": desc}]
+    if inv > EPS:
+        lines.append({"account_code": ACC_PERSEDIAAN, "debit": 0.0, "credit": inv, "description": desc})
+    if wip > EPS:
+        lines.append({"account_code": ACC_WIP_SUBCON, "debit": 0.0, "credit": wip, "description": desc})
+    return lines
+
+
+async def post_makloon_susut_abnormal(*, mko_id: str, step_seq: int, entity_id: str, split: Dict[str, Any],
+                                      label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
+    """G6-B (MK-2; keputusan O9-5) — klaim selisih diputus "terima dengan catatan" pada PT ber-pengaturan susut di atas
+    toleransi → beban: `baris_susut_abnormal_makloon`. Idempoten per (SPK, langkah) — satu keputusan klaim per langkah.
+    Tanggal = saat klaim diputus (potret), jadi ulang dari Posting Gagal tetap di periode keputusannya."""
+    amount = round(float(split.get("inventory_amount") or 0) + float(split.get("wip_amount") or 0), 2)
+    src = f"{mko_id}:{step_seq}"
+    if amount <= EPS or not mko_id or await _already_posted("makloon_susut_abnormal", src):
+        return None
+    await seed_default_coa()
+    desc = f"Susut makloon di atas toleransi {label}".strip()
+    return await _insert_entry(lines=baris_susut_abnormal_makloon(split, desc), description=desc,
+                               date=date or now_iso(), source_type="makloon_susut_abnormal", source_id=src,
+                               entity_id=entity_id, created_by="system", source_label=label)
+
+
 async def post_contra_bon_deduction(*, cb_id: str, deduction_id: str, entity_id: str,
                                     kind: str, amount: float, label: str = "",
                                     date: str = "", dry_run: bool = False) -> Optional[Dict[str, Any]]:

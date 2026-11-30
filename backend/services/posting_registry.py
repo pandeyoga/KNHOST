@@ -208,6 +208,14 @@ async def post_makloon_step(order: Dict[str, Any], seq: int) -> None:
     if _moves(step) and step.get("status") == "received":
         await gl.post_subcon_receipt(mko_id=mko, step_seq=int(seq), entity_id=eid,
                                      amount=makloon_step_amount(step), label=label)
+    # G6-B (O9-5) — klaim "terima dengan catatan" berperlakuan ke beban: biaya roll turun (potret, idempoten) lalu jurnal.
+    klaim = step.get("claim") or {}
+    sa = (klaim.get("effect") or {}).get("susut_abnormal") or {}
+    if klaim.get("status") == "approved" and sa.get("perlakuan") == "ke_beban" and sa.get("per_roll"):
+        from services import makloon_ap_service as _ap
+        await _ap.terapkan_ke_roll(sa["ref"], sa["per_roll"], naik=False, actor="system", alasan="makloon_susut_abnormal")
+        await gl.post_makloon_susut_abnormal(mko_id=mko, step_seq=int(seq), entity_id=eid, split=sa, label=label,
+                                             date=sa.get("at") or "")
     for ret in step.get("material_returns") or []:
         await gl.reverse_subcon_issue(mko_id=mko, step_seq=int(seq), entity_id=eid,
                                       amount=float(ret.get("value") or 0), label=label, part=ret.get("gl_part") or "")
@@ -833,7 +841,8 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "doc_type": "makloon_order", "per_step": True,
         "posters": ("post_subcon_issue", "post_subcon_service", "post_subcon_receipt", "reverse_subcon_issue",
                     "post_subcon_service_invoice",   # MP-T4b (K-78) — faktur mitra dicocokkan: GR/IR → hutang
-                    "post_subcon_invoice_variance"),   # G6-B (O9-2 b) — selisih faktur ke nilai kain / akun selisih
+                    "post_subcon_invoice_variance",   # G6-B (O9-2 b) — selisih faktur ke nilai kain / akun selisih
+                    "post_makloon_susut_abnormal"),   # G6-B (O9-5) — susut di atas toleransi tanpa klaim ke beban
         "retry": _retry_makloon_step},
     "cut_waste": {
         "label": "Susut Potong", "collection": "inventory_movements",
