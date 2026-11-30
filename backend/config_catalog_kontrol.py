@@ -84,7 +84,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     # G4-B T2 (D3) — Terima laporan bayar menolak pelapornya; potret keputusan diambil saat laporan dibuat.
     "lapor_bayar": ("services/payment_report_service.py:terima", "services/payment_report_service.py:create_report"),
     # G4-C (VB-2) — Ajukan menilai & memotret "butuh orang kedua"; Setujui menolak pembuat/pengubah/pengaju.
-    "tagihan_biaya": ("services/expense_bill_service.py:ajukan", "services/expense_bill_service.py:setujui"),
+    "tagihan_biaya": ("services/expense_bill_service.py:ajukan", "services/expense_bill_service.py:setujui",
+                      "services/supplier_prepayment_service.py:hanguskan"),   # G5-B — jaminan hangus (VB-4)
     # G5-B (E7) — Ajukan menilai & memotret "butuh orang kedua"; Setujui menolak pembuat/pengubah/pengaju.
     "uang_muka_pemasok_langsung": ("services/supplier_prepayment_service.py:ajukan",
                                    "services/supplier_prepayment_service.py:setujui"),

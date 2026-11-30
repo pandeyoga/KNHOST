@@ -549,6 +549,199 @@ async def bayar(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
     return out
 
 
+# ─── Kembali (kas masuk) & hangus (jaminan → beban) — pemakaian uang muka ber-kunci kolam ─────────────────────────────
+def _pid(prefix: str, doc: Dict[str, Any], kunci: str) -> str:
+    import hashlib
+    return f"{prefix}_" + hashlib.sha1(f"{doc['id']}|{kunci or new_id('acak')}".encode()).hexdigest()[:24]
+
+
+async def sisa_dokumen(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Sisa UMP yang boleh dikembalikan/dihanguskan + versi kunci kolam (dibaca LEBIH DULU). Jaminan: nominal − pemakaian
+    bernama (kembali/hangus/potongan kontrabon). Uang muka: sisa sumbernya di pembaca `uang_muka_tersedia` (juga dikurangi
+    potongan tagihan & pengembalian kasus, tertua dulu); belum terjurnal → 0."""
+    from services import supplier_advance_service as sas
+    versi = await sas.versi_kolam(doc["entity_id"], doc["pihak_id"], ledger(doc))
+    if doc.get("jenis") == "jaminan":
+        return {"versi": versi, "sisa": await sas.sisa_jaminan(doc)}
+    t = await sas.uang_muka_tersedia(doc["entity_id"], doc["pihak_id"], ledger(doc))
+    x = next((s for s in t["sumber"] if s["id"] == doc["id"]), None)
+    return {"versi": t["versi"], "sisa": _r((x or {}).get("sisa"))}
+
+
+def _nominal_pemakaian(data: Dict[str, Any], sisa: float, kata: str) -> float:
+    nominal = _r(data.get("amount"))
+    if nominal <= 0:
+        raise HTTPException(status_code=400, detail=f"Nominal {kata} harus lebih dari 0.")
+    if nominal > sisa + EPS:
+        raise HTTPException(status_code=400, detail=f"Nominal {kata} {rupiah(nominal)} melebihi sisa {rupiah(sisa)}.")
+    return nominal
+
+
+async def kembalikan(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any], kunci: str = "") -> Dict[str, Any]:
+    """Pemasok mengembalikan uang muka/jaminan (VB-4 "jaminan kembali", E7 pengembalian): kas MASUK Dr kas / Cr akun uang
+    muka kolam. PERIKSA (izin bayar jenis hutang, status dibayar, sisa, rekening PT, periode, baris jurnal) tanpa tulisan
+    → NIAT pemakaian `kembali` (id tetap dari kunci; kunci kolam bersyarat versi) → EFEK kas lewat pembuat kas satu pintu
+    (id tetap dari rujukan pemakaian; jurnal tahan-gagal) → SELESAI pemakaian diterapkan."""
+    from dependencies import audit
+    from services import cash_ledger
+    from services import gl_service as gl
+    from services import uang_muka_pemakaian_service as ump
+    await periksa_izin(actor, doc, "pay")
+    if doc.get("status") != "paid":
+        raise HTTPException(status_code=409, detail="Hanya uang muka yang sudah dibayar yang bisa dikembalikan.")
+    pid = _pid("umk", doc, kunci)
+    lama = await ump.ambil(pid)
+    if lama and lama.get("status") == "diterapkan":   # kirim ulang
+        return {**safe_doc(doc), "pemakaian": safe_doc(lama), "replayed": True}
+    lanjut = bool(lama and lama.get("status") == "dipesan")   # proses sebelumnya terhenti sesudah NIAT → teruskan
+    s = await sisa_dokumen(doc)
+    nominal = _r(lama["nominal"]) if lanjut else _nominal_pemakaian(data, s["sisa"], "pengembalian")
+    ent = doc["entity_id"]
+    rek = await cash_ledger.periksa_rekening(ent, str(data.get("account_id") or "").strip(), "")
+    tanggal = _tanggal(str(data.get("txn_date") or ""), "Tanggal terima") or now_iso()
+    akun_um = await gl.akun_uang_muka_vendor(ent, ledger(doc))
+    try:
+        await gl.preflight_entry(lines=[{"account_code": rek["account_code"], "debit": nominal, "credit": 0.0},
+                                        {"account_code": akun_um, "debit": 0.0, "credit": nominal}],
+                                 entity_id=ent, date=tanggal, source_type="cash_transaction")
+    except gl.ClosedPeriodError as exc:
+        raise HTTPException(status_code=409, detail=f"{exc} Tidak ada yang berubah.") from exc
+    except gl.JournalValidationError as exc:
+        raise HTTPException(status_code=409, detail=f"Pengembalian belum bisa dicatat: {exc}. Tidak ada yang berubah.") from exc
+    kas_id = cash_ledger.cash_id("supplier_prepayment_return", pid, "in")
+    # Pelajaran jalur uang — menilai lalu menulis uang ATAS dokumen yang diklaim: UMP diklaim (status dibayar) sesudah
+    # PERIKSA, sebelum NIAT; dua pengembalian/hangus atas UMP yang sama berurutan. Kunci kolam tetap menjaga pemakaian
+    # dari dokumen lain (potongan tagihan/kontrabon).
+    from services import atomic_claim as saga
+    klaim = await saga.claim(COLL, doc["id"], "supplier_prepayment_return", precondition={"status": "paid"},
+                             actor=actor.get("name", ""))
+    token = klaim[saga.LOCK]["token"]
+    try:
+        txn, gagal = await _kembali_efek(doc, data, actor, pid=pid, kas_id=kas_id, lanjut=lanjut, nominal=nominal,
+                                         versi=s["versi"], tanggal=tanggal, rek=rek, akun_um=akun_um)
+    except BaseException:
+        await saga.release(COLL, doc["id"], token)
+        raise
+    await db[COLL].update_one({"id": doc["id"], f"{saga.LOCK}.token": token}, {
+        **saga.finish_set({"updated_at": now_iso()}), "$push": {"timeline": timeline_entry(
+            "returned", "Dikembalikan pemasok", actor.get("name", ""),
+            f"{rupiah(nominal)} · kas {txn.get('number', '')}" + (" · jurnal gagal (Posting Gagal)" if gagal else ""))}})
+    if doc.get("pihak_jenis") == "pemasok" and ledger(doc) == USAHA:
+        await db.suppliers.update_one({"id": doc["pihak_id"]}, {"$inc": {"advance_balance": -nominal},
+                                                                 "$set": {"updated_at": now_iso()}})
+    await audit(actor.get("name", ""), "supplier_prepayment_returned", "supplier_prepayment", doc["id"],
+                {"number": doc.get("number"), "amount": nominal, "cash": txn.get("number", ""), "pemakaian": pid})
+    out = {**safe_doc(await ambil(doc["id"])), "pemakaian": safe_doc(await ump.ambil(pid))}
+    if gagal:
+        out["warning"] = (f"Pengembalian tercatat (kas {txn.get('number', '')}), tetapi jurnalnya belum terbit: {gagal}. "
+                          "Buka Keuangan › Posting Gagal untuk mengulang.")
+    return out
+
+
+async def _kembali_efek(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any], *, pid: str, kas_id: str,
+                        lanjut: bool, nominal: float, versi: int, tanggal: str, rek: Dict[str, Any],
+                        akun_um: str) -> Tuple[Dict[str, Any], str]:
+    """NIAT pemakaian `kembali` (kunci kolam bersyarat versi) → EFEK kas masuk (id tetap) → pemakaian diterapkan.
+    Dipanggil SESUDAH UMP diklaim. → (kas, galat jurnal kas atau "")."""
+    from services import cash_ledger
+    from services import uang_muka_pemakaian_service as ump
+    ent = doc["entity_id"]
+    if not lanjut:
+        await ump.pesan(pid=pid, entity_id=ent, pihak_id=doc["pihak_id"], pihak_nama=doc.get("pihak_nama", ""),
+                        ledger=ledger(doc), pintu="kembali", dokumen_jenis="supplier_prepayment", dokumen_id=doc["id"],
+                        dokumen_nomor=doc.get("number", ""), nominal=nominal,
+                        sumber=[{"jenis": "ump", "id": doc["id"], "nomor": doc.get("number", ""), "nominal": nominal}],
+                        versi=versi, actor=actor, tanggal=tanggal,
+                        extra={"kas_id": kas_id, "alasan": str(data.get("notes") or "").strip()})
+    gagal = ""
+    try:
+        txn = await cash_ledger.create_cash(
+            entity_id=ent, direction="in", amount=nominal, ref_type="supplier_prepayment_return", ref_id=pid,
+            account_id=rek["account_id"], cash_type=rek["cash_type"], txn_date=tanggal,
+            category="pengembalian uang muka pemasok", contra_account_code=akun_um, txn_id=kas_id,
+            description=f"Pengembalian {LABEL_JENIS.get(doc.get('jenis'), 'uang muka').lower()} {doc.get('number', '')} — "
+                        f"{doc.get('pihak_nama', '')}",
+            actor=actor.get("name", ""), extra={"counterparty_name": doc.get("pihak_nama", ""),
+                                                "ref_number": doc.get("number", "")})
+    except cash_ledger.CashPostingError as exc:   # kas tersimpan (Posting Gagal) — uang sudah masuk
+        txn, gagal = exc.txn, exc.error
+    except BaseException:
+        await ump.batal(pid, "kas pengembalian ditolak")
+        raise
+    await ump.terapkan(pid, gl_status="failed" if gagal else "posted", gl_error=gagal,
+                       journal_entry_id=txn.get("journal_entry_id", ""))
+    return txn, gagal
+
+
+async def hanguskan(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any], kunci: str = "") -> Dict[str, Any]:
+    """Jaminan hangus/dipakai (VB-4): Dr akun beban PILIHAN / Cr 1-1420. Persetujuan seperti tagihan biaya: izin
+    `expense_bill.approve` + kontrol `kontrol.tagihan_biaya.*` (di atas batas, pembuat/pengubah/pengaju jaminan tidak
+    menghanguskan sendiri; izin putus sendiri & satu-satunya pemegang izin berlaku). Alasan wajib. PERIKSA jurnal sebelum
+    tulisan; NIAT pemakaian `hangus` (kunci kolam bersyarat versi); JURNAL lewat pintu tahan-gagal (Posting Gagal)."""
+    from dependencies import audit, denied, has_permission
+    from services import dual_control as dc
+    from services import gl_service as gl
+    from services import uang_muka_pemakaian_service as ump
+    from services.expense_vendor_service import akun_beban
+    if not await has_permission(actor, "expense_bill", "approve"):
+        raise denied([("expense_bill", "approve")], detail=(
+            "Anda belum punya akses untuk menghanguskan jaminan (persetujuan seperti tagihan biaya). Minta Admin "
+            f"menambahkan akses '{NAMA_MODUL[BIAYA]}'."))
+    if doc.get("jenis") != "jaminan" or doc.get("status") != "paid":
+        raise HTTPException(status_code=409, detail="Hanya jaminan yang sudah dibayar yang bisa dihanguskan.")
+    pid = _pid("umh", doc, kunci)
+    lama = await ump.ambil(pid)
+    if lama and lama.get("status") == "diterapkan":   # kirim ulang: jurnal yang kurang diteruskan, hasil sama
+        await ump.jurnal(pid)
+        return {**safe_doc(doc), "pemakaian": safe_doc(await ump.ambil(pid)), "replayed": True}
+    alasan = str(data.get("alasan") or "").strip()
+    if len(alasan) < 5:
+        raise HTTPException(status_code=400, detail="Alasan jaminan hangus wajib diisi (min. 5 karakter).")
+    ent = doc["entity_id"]
+    s = await sisa_dokumen(doc)
+    nominal = _nominal_pemakaian(data, s["sisa"], "jaminan hangus")
+    akun = await akun_beban(str(data.get("akun_beban") or ""), ent)
+    if not akun:
+        raise HTTPException(status_code=400, detail="Pilih akun beban untuk jaminan yang hangus.")
+    await dc.tolak_bila_pelaku_sama("tagihan_biaya", doc, actor, ent, nominal=nominal, pengaju=pengaju(doc))
+    tanggal = _tanggal(str(data.get("tanggal") or ""), "Tanggal") or now_iso()
+    niat = {"id": pid, "entity_id": ent, "pihak_id": doc["pihak_id"], "pihak_nama": doc.get("pihak_nama", ""),
+            "ledger": ledger(doc), "pintu": "hangus", "dokumen_nomor": doc.get("number", ""), "nominal": nominal,
+            "akun_beban": akun, "tanggal": tanggal}
+    try:
+        await gl.post_uang_muka_pemakaian(niat, dry_run=True)
+    except gl.ClosedPeriodError as exc:
+        raise HTTPException(status_code=409, detail=f"{exc} Tidak ada yang berubah.") from exc
+    except gl.JournalValidationError as exc:
+        raise HTTPException(status_code=409, detail=f"Jaminan hangus belum bisa dibukukan: {exc}. Tidak ada yang "
+                                                    "berubah.") from exc
+    from services import atomic_claim as saga
+    klaim = await saga.claim(COLL, doc["id"], "supplier_prepayment_forfeit", precondition={"status": "paid"},
+                             actor=actor.get("name", ""))
+    token = klaim[saga.LOCK]["token"]
+    try:
+        await ump.pesan(pid=pid, entity_id=ent, pihak_id=doc["pihak_id"], pihak_nama=doc.get("pihak_nama", ""),
+                        ledger=ledger(doc), pintu="hangus", dokumen_jenis="supplier_prepayment", dokumen_id=doc["id"],
+                        dokumen_nomor=doc.get("number", ""), nominal=nominal,
+                        sumber=[{"jenis": "ump", "id": doc["id"], "nomor": doc.get("number", ""), "nominal": nominal}],
+                        versi=s["versi"], actor=actor, tanggal=tanggal, extra={"akun_beban": akun, "alasan": alasan})
+        await ump.terapkan(pid)
+    except BaseException:
+        await saga.release(COLL, doc["id"], token)
+        raise
+    res = await ump.jurnal(pid)   # pintu tahan-gagal: gagal → Posting Gagal, hangus tetap tercatat
+    await db[COLL].update_one({"id": doc["id"], f"{saga.LOCK}.token": token}, {
+        **saga.finish_set({"updated_at": now_iso()}), "$push": {"timeline": timeline_entry(
+            "forfeited", "Jaminan hangus", actor.get("name", ""), f"{rupiah(nominal)} ke {akun} · {alasan}")}})
+    await audit(actor.get("name", ""), "supplier_prepayment_forfeited", "supplier_prepayment", doc["id"],
+                {"number": doc.get("number"), "amount": nominal, "akun_beban": akun, "pemakaian": pid}, reason=alasan)
+    out = {**safe_doc(await ambil(doc["id"])), "pemakaian": safe_doc(await ump.ambil(pid))}
+    if res.get("gl_status") == "failed":
+        out["warning"] = (f"Jaminan hangus tercatat, tetapi jurnalnya belum terbit: {res.get('gl_error')}. Buka "
+                          "Keuangan › Posting Gagal untuk mengulang.")
+    return out
+
+
 # ─── Bacaan ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def hiasi(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Dokumen + label + aksi yang boleh dipakai pelaku (izin & status; kontrol dua orang dinilai pintunya)."""
@@ -559,9 +752,10 @@ async def hiasi(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> 
     d["ledger_label"] = "Hutang Biaya" if ledger(d) == BIAYA else "Hutang Usaha"
     st = d.get("status")
     aksi = []
+
+    async def boleh(a: str) -> bool:
+        return actor is not None and await has_permission(actor, *izin(ledger(d), a))
     if actor is not None:
-        async def boleh(a: str) -> bool:
-            return await has_permission(actor, *izin(ledger(d), a))
         if st in UBAH_DIBOLEHKAN and await boleh("create"):
             aksi += ["ubah", "ajukan", "batal"]
         if st == "submitted":
@@ -576,6 +770,15 @@ async def hiasi(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> 
                 aksi.append("bayar")
             if await boleh("create"):
                 aksi.append("batal")
+    if st == "paid":   # G5-B T7 — sisa (uang muka/jaminan) + aksi kembali / hangus
+        d["sisa"] = (await sisa_dokumen(d))["sisa"]
+        if d["sisa"] <= EPS:
+            d["status_label"] = "Habis"
+        elif actor is not None:
+            if await boleh("pay"):
+                aksi.append("kembalikan")
+            if d.get("jenis") == "jaminan" and await has_permission(actor, "expense_bill", "approve"):
+                aksi.append("hanguskan")
     d["aksi"] = aksi
     kas_id = (d.get("pembayaran") or {}).get("cash_txn_id")
     if kas_id:   # status jurnal terkini dari kasnya (ulang di Posting Gagal memperbarui kas, bukan dokumen ini)

@@ -162,6 +162,41 @@ async def pay_supplier_prepayment(ump_id: str, payload: _Bayar, request: Request
     return {**await sps.hiasi(out, actor), **tambahan}
 
 
+class _Kembali(BaseModel):
+    amount: float = 0
+    account_id: str = ""
+    txn_date: str = ""
+    notes: str = ""
+
+
+class _Hangus(BaseModel):
+    amount: float = 0
+    akun_beban: str = ""
+    alasan: str = ""
+    tanggal: str = ""
+
+
+@router.post("/supplier-prepayments/{ump_id}/return")
+async def return_supplier_prepayment(ump_id: str, payload: _Kembali, request: Request) -> Dict[str, Any]:
+    """Pemasok mengembalikan uang muka / jaminan: kas masuk Dr kas / Cr akun uang muka kolam (izin bayar jenis hutang)."""
+    actor = await require_any_permission(request, [("supplier_prepayment", "pay"), ("expense_bill", "pay")])
+    doc = await _dok(request, ump_id)
+    out = await sps.kembalikan(doc, payload.model_dump(), actor,
+                               kunci=(request.headers.get("Idempotency-Key") or "").strip())
+    return {**await sps.hiasi(out, actor), **{k: out[k] for k in ("pemakaian", "warning", "replayed") if k in out}}
+
+
+@router.post("/supplier-prepayments/{ump_id}/forfeit")
+async def forfeit_supplier_prepayment(ump_id: str, payload: _Hangus, request: Request) -> Dict[str, Any]:
+    """Jaminan hangus ke akun beban pilihan (persetujuan seperti tagihan biaya: `expense_bill.approve` + kontrol dua
+    orang tagihan biaya)."""
+    actor = await require_any_permission(request, [("expense_bill", "approve")])
+    doc = await _dok(request, ump_id)
+    out = await sps.hanguskan(doc, payload.model_dump(), actor,
+                              kunci=(request.headers.get("Idempotency-Key") or "").strip())
+    return {**await sps.hiasi(out, actor), **{k: out[k] for k in ("pemakaian", "warning", "replayed") if k in out}}
+
+
 @router.post("/supplier-prepayments/{ump_id}/attachments")
 async def upload_supplier_prepayment_attachment(ump_id: str, request: Request,
                                                 file: UploadFile = File(...)) -> Dict[str, Any]:
