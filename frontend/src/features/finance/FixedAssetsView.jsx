@@ -8,13 +8,14 @@
  * `btn-sm`); kartu ringkasan tidak memotong angka (grid 2 → 3+2 → 5, `kpiValueParts`). Tombol Pindah PT & Lepas mati
  * BERALASAN TERTULIS untuk aset yang sudah dipindahkan, sedang diproses, atau belum berjurnal (server menolak hal yang
  * sama). Hasil Jalankan Penyusutan menyebut jumlah yang gagal dijurnal + tautan ke Posting Gagal.
+ * G3-E2 (AT-1) — metode per aset (lima metode); kartu Jalankan Penyusutan (dengan status penyusutan otomatis PT),
+ * Ubah Estimasi, dan Catat Pemakaian ada di FixedAssetMethodParts. Perkiraan nominal dari server (`next_depreciation`).
  */
 import { apiErrorText } from "../../utils/apiError";
-import KNMonthPicker from "@/components/KNMonthPicker";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  RefreshCw, Building2, Plus, PlayCircle, CalendarClock, PackageMinus,
-  Layers3, TrendingDown, Wallet, Scale, CheckCircle2, AlertTriangle, ChevronRight,
+  RefreshCw, Building2, Plus, CalendarClock, PackageMinus,
+  Layers3, TrendingDown, Wallet, Scale, CheckCircle2,
 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -36,6 +37,7 @@ import { confirmMoney } from "../../utils/moneyConfirm";
 import { entityFullById } from "../../utils/entityLabel";
 import { useAppNav } from "../../context/AppNavContext";
 import { canCurrent } from "../../config/roles";
+import { DepreciationRunCard, useAssetMethodActions } from "./FixedAssetMethodParts";   // G3-E2
 
 // Periode bawaan = bulan berjalan WIB (dulu potongan ISO UTC: 1 Des pukul 00.00–07.00 WIB masih "November").
 const thisPeriod = () => todayWib().slice(0, 7);
@@ -76,6 +78,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
   const transferIntent = useIntentKey("fatrf");
   const settleIntent = useIntentKey("fastl");
   const canSeeFailures = canCurrent("accounting", "view");
+  const canEditAsset = canCurrent("fixed_asset", "update");   // G3-E2 — Ubah Estimasi & Catat Pemakaian
 
   async function submitTransfer({ to_entity_id, transfer_price, reason }) {
     if (!transferFor) return;
@@ -157,6 +160,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
   useEffect(() => { load(); }, [load]);
 
   const notify = (m) => { setMsg(m); setTimeout(() => setMsg(""), 6000); };
+  const methodActions = useAssetMethodActions({ methods: meta?.methods, reload: load, notify });
 
   async function createAsset(payload) {
     setBusy("create");
@@ -177,12 +181,15 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
     } finally { setBusy(""); }
   }
 
-  // G1-25 — aset yang masih bisa disusutkan + perkiraan beban sebulan (garis lurus) untuk dialog konfirmasi.
+  // G1-25 — aset yang masih bisa disusutkan + perkiraan beban sebulan untuk dialog konfirmasi. G3-E2 — nominal dari
+  // mesin server (`next_depreciation`, metode tiap aset); data lama tanpa field itu = garis lurus.
   // PK-23 — hanya aset aktif yang jurnal perolehannya terbit (server melewati yang lain beserta alasannya).
   const depreciable = useMemo(() => assets.filter((a) => a.status === "active" && !assetActionBlock(a)
     && Number(a.depreciated_months || 0) < Number(a.useful_life_months || 0)), [assets]);
-  const estMonthly = useMemo(() => depreciable.reduce((s, a) => s
-    + Math.max(0, Number(a.acquisition_cost || 0) - Number(a.salvage_value || 0)) / Math.max(1, Number(a.useful_life_months || 1)), 0),
+  const estMonthly = useMemo(() => depreciable.reduce((s, a) => s + (a.next_depreciation
+    ? Number(a.next_depreciation.amount || 0)
+    : Math.max(0, Number(a.acquisition_cost || 0) - Number(a.salvage_value || 0))
+      / Math.max(1, Number(a.useful_life_months || 1))), 0),
   [depreciable]);
 
   async function runDepreciation() {
@@ -192,7 +199,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
       danger: true,
       title: `Jalankan penyusutan ${formatPeriod(period)} untuk ${depreciable.length} aset?`,
       message: `Jurnal Beban Penyusutan / Akumulasi Penyusutan diterbitkan ± ${formatCurrency(estMonthly)} `
-        + "(perkiraan garis lurus; aset yang sudah disusutkan pada periode ini dilewati).",
+        + "(perkiraan menurut metode tiap aset; aset yang sudah disusutkan pada periode ini dilewati).",
       confirmLabel: "Jalankan Penyusutan",
     });
     if (!ok) return;
@@ -290,52 +297,11 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
         )}
       </div>
 
-      {/* Kontrol penyusutan */}
-      <div className="section-card section-pad mb-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex items-center gap-2 mr-auto min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-kn-action-soft flex items-center justify-center shrink-0">
-              <CalendarClock size={17} className="text-kn-action" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-fs-13 font-bold text-kn-text">Jalankan Penyusutan Bulanan</p>
-              <p className="text-fs-12 text-kn-text-2">Metode garis lurus; aman dijalankan ulang (satu kali per aset per periode). Dicatat ke Beban Penyusutan / Akumulasi Penyusutan.</p>
-            </div>
-          </div>
-          <label className="grid gap-1">
-            <span className="field-label">Periode</span>
-            <KNMonthPicker data-testid="fa-period-input" className="w-[170px]" value={period} onChange={setPeriod} />
-          </label>
-          <div className="grid gap-1 justify-items-end">
-            <button data-testid="run-depreciation-btn" className="primary-button whitespace-nowrap"
-              disabled={busy === "run" || depreciable.length === 0} onClick={runDepreciation}>
-              {busy === "run" ? <RefreshCw size={14} className="animate-spin" /> : <PlayCircle size={14} />}
-              Jalankan Penyusutan
-            </button>
-            {loaded && depreciable.length === 0 && (
-              <p className="text-fs-12 text-kn-text-2" data-testid="run-depreciation-reason">
-                Tidak ada aset aktif berjurnal yang perlu disusutkan.
-              </p>
-            )}
-          </div>
-        </div>
-        {depResult && (
-          <div className="notice-bar warning mt-3" data-testid="fa-dep-failed">
-            <AlertTriangle size={14} aria-hidden="true" />
-            <span>
-              {depResult.text} Gagal: {depResult.failed.map((f) => f.number).join(", ")}.
-              {" "}Jurnalnya tersimpan untuk diulang.
-            </span>
-            {canSeeFailures && (
-              <button type="button" className="link-button whitespace-nowrap" data-testid="fa-dep-failed-open"
-                onClick={() => go("posting-failures")}>
-                Buka Posting Gagal <ChevronRight size={12} aria-hidden="true" />
-              </button>
-            )}
-            <button type="button" onClick={() => setDepResult(null)} aria-label="Tutup">×</button>
-          </div>
-        )}
-      </div>
+      {/* Kontrol penyusutan — G3-E2: komponen sendiri (+ status penyusutan otomatis PT) */}
+      <DepreciationRunCard period={period} setPeriod={setPeriod} busy={busy === "run"} count={depreciable.length}
+        loaded={loaded} onRun={runDepreciation} depResult={depResult} onCloseResult={() => setDepResult(null)}
+        canSeeFailures={canSeeFailures} onOpenFailures={() => go("posting-failures")} auto={meta?.auto}
+        entitySelected={!!entParam} />
 
       {/* Daftar aset */}
       <div className="section-card">
@@ -469,9 +435,9 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
             </div>
           )}
           <p className="text-fs-12 text-kn-text-2 mt-2">
-            Metode <b>garis lurus</b>: penyusutan bulanan = (perolehan − nilai residu) / masa manfaat; bulan terakhir
-            mengambil seluruh sisanya. Perolehan dicatat ke akun aset dengan lawan sesuai sumber dananya. Aset yang dilepas
-            atau dipindah tidak dihapus — statusnya berubah dan riwayatnya tetap tersimpan.
+            Metode tiap aset (garis lurus, saldo menurun, saldo menurun ganda, jumlah angka tahun, unit produksi) ikut
+            kategorinya dan bisa diganti per aset; bulan terakhir mengambil seluruh sisanya. Perolehan dicatat ke akun aset
+            dengan lawan sesuai sumber dananya. Aset yang dilepas atau dipindah tidak dihapus — riwayatnya tetap tersimpan.
           </p>
         </div>
       </div>
@@ -485,12 +451,16 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
         />
       )}
       {scheduleFor && (
-        <ScheduleDialog asset={scheduleFor} loading={scheduleLoading} onClose={() => setScheduleFor(null)} />
+        <ScheduleDialog asset={scheduleFor} loading={scheduleLoading} onClose={() => setScheduleFor(null)}
+          canEdit={canEditAsset} methods={meta?.methods}
+          onEstimate={(a) => { setScheduleFor(null); methodActions.openEstimate(a); }}
+          onUsage={(a) => { setScheduleFor(null); methodActions.openUsage(a); }} />
       )}
       {disposeFor && (
         <DisposeDialog asset={disposeFor} busy={busy === "dispose"} error={error}
           onCancel={() => setDisposeFor(null)} onSubmit={submitDispose} />
       )}
+      {methodActions.dialogs}
       {/* FASE E-7 (E7g) — pindah aset tetap antar badan usaha */}
       {transferFor && (
         <TransferAssetDialog asset={transferFor} entities={entities} busy={busy === "transfer"} error={error}

@@ -1006,6 +1006,14 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
 AUTO_ACTOR = {"id": "system", "name": "Penyusutan otomatis"}
 
 
+async def auto_status(entity_id: Optional[str]) -> Dict[str, Any]:
+    """Status penyusutan otomatis yang berlaku untuk PT (kartu Jalankan Penyusutan menampilkannya)."""
+    from services.config_resolver import value_of
+    ctx = {"entity_id": entity_id if entity_id and entity_id != "all" else ""}
+    return {"enabled": bool(await value_of("aset.penyusutan_otomatis", ctx)),
+            "day": int(await value_of("aset.tanggal_penyusutan_otomatis", ctx) or 1)}
+
+
 async def job_depreciation_auto() -> Dict[str, Any]:
     """G3-E2 (O6-4) — job penjadwal harian `depreciation_auto`: untuk tiap PT aktif yang menyalakan
     `aset.penyusutan_otomatis` (bawaan mati) dan hari ini (WIB) ≥ `aset.tanggal_penyusutan_otomatis` (bawaan 1),

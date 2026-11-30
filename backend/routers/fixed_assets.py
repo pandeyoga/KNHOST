@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from dependencies import require_permission, audit
 from entity_scope import entity_ctx, resolve_scope_ids, guard_doc, resolve_requested_entity
 from schemas_interco_loan import FixedAssetTransferIn, FixedAssetTransferSettleIn
+from services import depreciation_methods as dm   # G3-E2 — pilihan metode untuk layar
 from services import fixed_asset_service as svc
 from services import fixed_asset_transfer_service as tsvc   # PK-23 — pindah antar-PT & pembayarannya
 from services import gl_service
@@ -110,6 +111,10 @@ async def fixed_asset_meta(request: Request, entity_id: str = Query(None)) -> Di
     return {
         "categories": cats,
         "category_account": {c["name"]: c["asset_account"] for c in cats},
+        # G3-E2 — pilihan metode, aturan bulan pertama, dan penyusutan otomatis yang berlaku untuk PT itu (`02` §4 L6)
+        "methods": [{"value": m, "label": dm.METHOD_LABEL[m]} for m in dm.METHODS],
+        "first_month": await svc.first_month_rule(eid),
+        "auto": await svc.auto_status(eid),
         "asset_accounts": await svc.asset_accounts(eid),
         "acc_dep_account": gl_service.ACC_FA_ACCUM_DEP,
         "dep_expense_account": gl_service.ACC_DEP_EXPENSE,
