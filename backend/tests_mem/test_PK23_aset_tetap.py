@@ -38,6 +38,8 @@ async def siap(db):
         await glm.set_mapping("aset.sumber_hutang", KSC, "2-1900", "fixture uji PK-23", AKTOR_UJI)
     except KeyError:
         pass   # kode lama: kunci pemetaan belum ada (uji tetap jalan supaya merahnya terbaca)
+    from pembantu import buka_sumber_hutang
+    await buka_sumber_hutang(KSC, KANDA)   # G6-C (O6-5) — sumber hutang lama dipakai uji ini
     return True
 
 

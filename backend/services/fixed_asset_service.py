@@ -59,6 +59,27 @@ FUNDING_NOT_MAPPED = "Akun lawannya belum ditetapkan di Pemetaan Akun."
 #: 2-1100) tanpa tagihan pemasok: hutang itu tidak bisa dibayar lewat pintu baku dan rekonsiliasi hutang menjadi selisih.
 FUNDING_CONTROL = ("Akun lawannya ({code}) adalah akun kontrol {label}. Aset yang dibeli secara hutang dicatat lewat "
                    "tagihan pemasok; sementara itu petakan ke akun kewajiban lain di Pemetaan Akun.")
+#: G6-C (AT-2, 14-AT-12; M22) — aset yang lahir dari baris tagihan biaya: jurnal perolehannya = jurnal tagihan
+#: (Dr akun aset kelompok / Cr Hutang Biaya), jadi aset ini tidak punya jurnal perolehan sendiri (`gl_status`
+#: `not_required`) dan baru boleh disusutkan bila jurnal tagihannya terbit (`acquisition_posted`).
+SUMBER_TAGIHAN = "tagihan"
+#: G6-C — aset dalam penyelesaian (ADP): biaya dikumpulkan dari baris tagihan biaya (Dr akun `aset.dalam_penyelesaian`);
+#: jurnal perolehannya (Dr aset kelompok / Cr ADP) terbit saat diselesaikan (`selesaikan_adp`).
+SUMBER_ADP = "aset_dalam_penyelesaian"
+FUNDING_LABEL.update({SUMBER_TAGIHAN: "Dari tagihan biaya", SUMBER_ADP: "Aset dalam penyelesaian"})
+#: G6-C — status: ADP belum selesai; aset dari tagihan yang tagihannya dibatalkan.
+STATUS_ADP, STATUS_BATAL = "in_progress", "cancelled"
+#: G6-C (O6-5 = N7-Q5) — sumber dana "Dibeli secara hutang" ditutup (pengaturan `aset.sumber_hutang_tanpa_tagihan`).
+HUTANG_DITUTUP = ("Aset yang dibeli secara hutang dicatat lewat tagihan biaya: buat tagihan biaya dengan baris \"Aset "
+                  "tetap\" (Keuangan › Hutang › Tagihan › Buat tagihan biaya) — asetnya lahir saat tagihan diposting.")
+KUNCI_ADP = "aset.dalam_penyelesaian"
+
+
+async def hutang_tanpa_tagihan(entity_id: Optional[str]) -> bool:
+    """G6-C (O6-5) — PT masih membuka sumber dana "Dibeli secara hutang" tanpa tagihan? (bawaan: tidak)."""
+    from services.config_resolver import value_of
+    return bool(await value_of("aset.sumber_hutang_tanpa_tagihan",
+                               {"entity_id": entity_id if entity_id and entity_id != "all" else ""}))
 
 
 async def _akun_kontrol(entity_id: Optional[str], code: str) -> str:
@@ -69,7 +90,7 @@ async def _akun_kontrol(entity_id: Optional[str], code: str) -> str:
     return reg.CONTROL_LEDGERS[ledger]["label"] if ledger else ""
 
 #: Status antara (klaim) dan status akhir yang menutup aksi lain atas aset.
-BUSY_STATUSES = ("transferring", "disposing")
+BUSY_STATUSES = ("transferring", "disposing", "cancelling")   # G6-C — tagihan asal sedang dibatalkan
 CLOSED_STATUSES = ("disposed", "transferred") + BUSY_STATUSES
 #: Klaim yang macet lebih lama dari ini (proses mati di tengah) boleh diambil alih — batas teknis, sama dengan
 #: klaim penyusutan G3 D4-ASSET-01; bukan aturan bisnis.
@@ -256,7 +277,8 @@ async def asset_accounts(entity_id: Optional[str]) -> List[Dict[str, str]]:
     from services.gl_mapping_registry import ASSET_GROUPS
     await gl_service.seed_default_coa()
     eid = entity_id if entity_id and entity_id != "all" else None
-    akumulasi = {gl_service.ACC_FA_ACCUM_DEP, await glm.account_for("aset.akumulasi_penyusutan", eid)}
+    akumulasi = {gl_service.ACC_FA_ACCUM_DEP, await glm.account_for("aset.akumulasi_penyusutan", eid),
+                 await glm.account_for(KUNCI_ADP, eid)}   # G6-C — akun ADP bukan akun aset tetap pilihan form
     for g, _l, _k in ASSET_GROUPS:
         akumulasi.add(await glm.account_for(f"aset.akumulasi.{g}", eid))
     accs = await gl_service.effective_accounts(None, eid)
@@ -278,6 +300,10 @@ async def funding_options(entity_id: Optional[str]) -> List[Dict[str, Any]]:
     for src in ("kas", "hutang", "saldo_awal"):
         row: Dict[str, Any] = {"value": src, "label": FUNDING_LABEL[src], "available": True, "reason": "",
                                "account_code": ""}
+        if src == "hutang" and not await hutang_tanpa_tagihan(eid):   # G6-C (O6-5)
+            row.update({"available": False, "reason": HUTANG_DITUTUP})
+            out.append(row)
+            continue
         if src in FUNDING_KEY:
             r = await glm.resolve(FUNDING_KEY[src], eid)
             row["available"] = r["source"] in ("entity", "global")
@@ -302,6 +328,8 @@ async def _resolve_funding(entity_id: str, source: str, account_id: str) -> Dict
         raise AssetError("Sumber dana tidak dikenal. Pilih kas/bank, hutang, atau saldo awal.", 400)
     if source == "antar_pt":
         raise AssetError("Sumber dana antar-PT hanya terbentuk dari Pindah PT.", 400)
+    if source == "hutang" and not await hutang_tanpa_tagihan(entity_id):   # G6-C (O6-5) — tanpa tulisan
+        raise AssetError(HUTANG_DITUTUP, 409)
     if source in FUNDING_KEY:
         r = await glm.resolve(FUNDING_KEY[source], entity_id)
         if r["source"] not in ("entity", "global"):
@@ -327,7 +355,12 @@ async def _resolve_funding(entity_id: str, source: str, account_id: str) -> Dict
 
 
 async def acquisition_posted(a: Dict[str, Any]) -> bool:
-    """Jurnal perolehan sudah ada? Aset lama tanpa `gl_status` dianggap berjurnal bila jurnal perolehannya ada."""
+    """Jurnal perolehan sudah ada? Aset lama tanpa `gl_status` dianggap berjurnal bila jurnal perolehannya ada.
+    G6-C — aset dari tagihan biaya: jurnal perolehannya = jurnal tagihan (harus terbit, tagihan tidak batal)."""
+    if a.get("funding_source") == SUMBER_TAGIHAN:
+        b = await db.vendor_bills.find_one({"id": (a.get("acquisition_bill") or {}).get("bill_id") or "__none__"},
+                                           {"_id": 0, "gl_status": 1, "status": 1}) or {}
+        return b.get("gl_status") == "posted" and b.get("status") != "cancelled"
     st = a.get("gl_status")
     if st in ("posted", "not_required"):
         return True
@@ -342,6 +375,10 @@ async def _assert_usable(a: Dict[str, Any]) -> None:
     """FY-01/FY-05 — aset yang sudah pindah, sedang diproses, atau belum berjurnal tidak bisa diubah/disusutkan/
     dilepas/dipindah."""
     nomor = a.get("number") or a.get("id")
+    if a.get("status") == STATUS_BATAL:   # G6-C
+        raise AssetError(f"Aset {nomor} dibatalkan bersama tagihan asalnya.")
+    if a.get("status") == STATUS_ADP:     # G6-C
+        raise AssetError(f"Aset {nomor} masih dalam penyelesaian — selesaikan dulu menjadi aset.")
     if a.get("status") == "transferred":
         tr = a.get("transfer") or {}
         nama = tr.get("to_entity_name") or await _entity_name(tr.get("to_entity_id", ""))
@@ -409,7 +446,7 @@ def _recompute(asset: Dict[str, Any]) -> Dict[str, Any]:
     salvage = round(float(asset.get("salvage_value", 0) or 0), 2)
     depreciable = max(round(cost - salvage, 2), 0.0)
     asset["book_value"] = round(cost - acc, 2)
-    if asset.get("status") not in CLOSED_STATUSES:
+    if asset.get("status") not in CLOSED_STATUSES + (STATUS_ADP, STATUS_BATAL):
         asset["status"] = "fully_depreciated" if acc >= depreciable - EPS and depreciable > 0 else "active"
     return asset
 
@@ -443,10 +480,11 @@ def asset_id_for(entity_id: str, idem_key: str) -> str:
 
 
 async def create_asset(payload: Dict[str, Any], actor: Dict[str, Any], *, entity_id: Optional[str] = None,
-                       idem_key: str = "") -> Dict[str, Any]:
+                       idem_key: str = "", sumber_tagihan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """PK-23 (FY-01, FY-03) — perolehan aset: PERIKSA → NIAT (`gl_status: pending`) → EFEK (kas, sumber `kas`) →
     JURNAL (`post_durable`). `entity_id` = PT hasil `resolve_requested_entity` (router), bukan isi permintaan;
-    `funding_account` klien diabaikan."""
+    `funding_account` klien diabaikan. G6-C — `sumber_tagihan` = {bill_id, bill_number, line_no}: aset lahir dari baris
+    tagihan biaya (sumber dana `tagihan`, tanpa jurnal perolehan sendiri)."""
     # ── 1. PERIKSA (tanpa tulisan) ─────────────────────────────────────────────────────────────────────────────────
     name = (payload.get("name") or "").strip()
     if not name:
@@ -462,12 +500,13 @@ async def create_asset(payload: Dict[str, Any], actor: Dict[str, Any], *, entity
     kebijakan = _resolve_policy(payload, pol, cost)   # metode/umur/residu: isian form, selain itu bawaan kategori
     life, salvage = kebijakan["useful_life_months"], kebijakan["salvage_value"]
     akun = await group_accounts(ent, pol.get("kelompok") or "")
-    source = (payload.get("funding_source") or "").strip()
+    source = SUMBER_TAGIHAN if sumber_tagihan else (payload.get("funding_source") or "").strip()
     if not source:
         raise AssetError("Pilih sumber dana perolehan aset.", 400)
     asset_acc = (payload.get("gl_account_asset") or akun["asset"])
     await _check_asset_account(ent, asset_acc)
-    fund = await _resolve_funding(ent, source, payload.get("account_id") or "")
+    fund = {"funding_account": "", "account_id": "", "cash_type": ""} if sumber_tagihan \
+        else await _resolve_funding(ent, source, payload.get("account_id") or "")
     acq_date = tanggal_buku(payload.get("acquisition_date") or "")
     await _preflight_period(ent, acq_date)
     fm = await first_month_rule(ent)   # O6-3 — dipotret: aturan PT yang berubah kemudian tidak menggeser aset ini
@@ -514,10 +553,16 @@ async def create_asset(payload: Dict[str, Any], actor: Dict[str, Any], *, entity
             "last_depreciation_period": "",
             "status": "active",
             "acquisition_je": "",
-            "gl_status": "pending",   # PK-18 — aset tersimpan, jurnal perolehan belum dicoba
+            # PK-18 — aset tersimpan, jurnal perolehan belum dicoba; G6-C — aset dari tagihan: jurnal milik tagihan
+            "gl_status": "not_required" if sumber_tagihan else "pending",
             "gl_error": "",
             "disposal": None,
             "notes": (payload.get("notes") or "").strip(),
+            # G6-C (AT-2, 14-AT-13) — nomor seri, lokasi kerja, pemegang (lokasi diperiksa `lokasi_sah`)
+            "serial_number": str(payload.get("serial_number") or "").strip()[:60],
+            "location_id": str(payload.get("location_id") or "").strip(),
+            "holder_name": str(payload.get("holder_name") or "").strip()[:80],
+            **({"acquisition_bill": dict(sumber_tagihan)} if sumber_tagihan else {}),
             "created_by": actor.get("name", "system"),
             "created_at": now_iso(),
             "updated_at": now_iso(),
@@ -1217,8 +1262,9 @@ async def summary(scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     # ini lagi. Dulu hanya `disposed` yang dikeluarkan, sehingga buku penjual mengaku
     # masih memegang Rp 420 jt aset yang fisik & haknya sudah berpindah (dan nilai buku
     # barisnya sudah 0). Untuk urusan angka, mengaku punya yang tidak dipunya itu cacat.
-    gone = {"disposed", "transferred"}
+    gone = {"disposed", "transferred", STATUS_BATAL, STATUS_ADP}   # G6-C — ADP dihitung terpisah, batal tidak
     owned = [r for r in rows if r.get("status") not in gone]
+    adp = [r for r in rows if r.get("status") == STATUS_ADP]
     gross = round(sum(float(r.get("acquisition_cost", 0) or 0) for r in owned), 2)
     accum = round(sum(float(r.get("accumulated_depreciation", 0) or 0) for r in owned), 2)
     net = round(gross - accum, 2)
@@ -1238,4 +1284,193 @@ async def summary(scope: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         "transferred_unsettled": len(tr_unsettled),
         "gross_cost": gross, "accumulated_depreciation": accum, "net_book_value": net,
         "disposal_gain_loss": disposal_gain, "generated_at": now_iso(),
+        "in_progress": len(adp),   # G6-C — aset dalam penyelesaian (belum disusutkan)
+        "in_progress_cost": round(sum(float(r.get("acquisition_cost", 0) or 0) for r in adp), 2),
     }
+
+
+# ── G6-C (AT-2) — aset dari baris tagihan biaya & aset dalam penyelesaian ────────────────────────────────────────────
+JENIS_BARIS_ASET = ("aset", "aset_dp")
+
+
+async def akun_baris_tagihan(entity_id: str, it: Dict[str, Any]) -> Dict[str, Any]:
+    """PERIKSA baris tagihan biaya berjenis `aset` / `aset_dp` tanpa tulisan → {account_code, aset}. `aset`: akun debit
+    = akun aset kelompok kategori PT (kategori aktif wajib). `aset_dp`: akun debit = Pemetaan Akun
+    `aset.dalam_penyelesaian` (tanpa bawaan, H4 → 409 berpesan sampai dipetakan); `adp_id` = ADP yang sudah ada di PT
+    (masih dalam penyelesaian), kosong = ADP baru (kategori + nama)."""
+    from services import gl_mapping_service as glm
+    jenis = it.get("jenis")
+    nama = str(it.get("asset_name") or it.get("description") or "").strip()[:120]
+    if jenis == "aset":
+        pol = await _category_for(entity_id, it.get("category") or "")
+        akun = (await group_accounts(entity_id, pol.get("kelompok") or ""))["asset"]
+        if not akun:
+            raise AssetError(f'Akun aset kategori "{pol["nama"]}" belum ditetapkan di Pemetaan Akun.', 409)
+        await _check_asset_account(entity_id, akun)
+        return {"account_code": akun, "aset": {"category": pol["nama"], "name": nama,
+                                               "serial_number": str(it.get("serial_number") or "").strip()[:60],
+                                               "location_id": str(it.get("location_id") or "").strip(),
+                                               "holder_name": str(it.get("holder_name") or "").strip()[:80]}}
+    r = await glm.resolve(KUNCI_ADP, entity_id)
+    akun = r.get("account_code") or ""
+    if r["source"] not in ("entity", "global") or not akun:
+        raise AssetError(f"Akun aset dalam penyelesaian belum ditetapkan di Pemetaan Akun {await _entity_name(entity_id)}. "
+                         "Minta Finance memetakannya di Pengaturan › Keuangan & Pajak › Pemetaan Akun.", 409)
+    a = (await gl_service.effective_accounts([akun], entity_id)).get(akun) or {}
+    if not a or a.get("is_active") is False or a.get("is_postable") is False:
+        raise AssetError(f"Akun aset dalam penyelesaian {akun} tidak aktif atau tidak bisa diposting di PT ini.", 409)
+    adp_id = str(it.get("adp_id") or "").strip()
+    if adp_id:
+        adp = await db.fin_fixed_assets.find_one({"id": adp_id}, {"_id": 0}) or {}
+        if adp.get("entity_id") != entity_id or adp.get("status") != STATUS_ADP:
+            raise AssetError("Aset dalam penyelesaian yang dipilih tidak ada di PT ini atau sudah diselesaikan.", 400)
+        return {"account_code": akun, "aset": {"adp_id": adp_id, "category": adp.get("category", ""),
+                                               "name": adp.get("name", "")}}
+    pol = await _category_for(entity_id, it.get("category") or "")
+    return {"account_code": akun, "aset": {"adp_id": "", "category": pol["nama"], "name": nama}}
+
+
+def _ref_tagihan(bill: Dict[str, Any], it: Dict[str, Any]) -> Dict[str, Any]:
+    return {"bill_id": bill["id"], "bill_number": bill.get("bill_number", ""), "line_no": int(it.get("line_no") or 0)}
+
+
+async def _tambah_adp(bill: Dict[str, Any], it: Dict[str, Any], actor: Dict[str, Any]) -> str:
+    """Kontribusi baris tagihan ke ADP (baru atau yang dipilih), tepat sekali per (tagihan, baris)."""
+    ent = bill.get("entity_id") or DEFAULT_ENTITY_ID
+    a = it.get("aset") or {}
+    ref = _ref_tagihan(bill, it)
+    kunci = f"tagihan:{bill['id']}:{ref['line_no']}"
+    amount = round(float(it.get("line_total", it.get("subtotal", 0)) or 0), 2)
+    target = a.get("adp_id") or ""
+    if not target:
+        target = asset_id_for(ent, kunci)
+        if not await db.fin_fixed_assets.find_one({"id": target}, {"_id": 0, "id": 1}):
+            pol = await _category_for(ent, a.get("category") or "")
+            akun = await group_accounts(ent, pol.get("kelompok") or "")
+            doc = {"id": target, "number": await next_doc_number("fin_fixed_assets", "number", "FA-", entity_id=ent),
+                   "name": a.get("name") or it.get("description") or "Aset dalam penyelesaian",
+                   "category": pol["nama"], "account_group": pol.get("kelompok") or "", "category_policy": dict(pol),
+                   "acquisition_cost": 0.0, "acquisition_date": "", "entity_id": ent, "status": STATUS_ADP,
+                   "funding_source": SUMBER_ADP, "funding_account": it.get("expense_account_code") or "",
+                   "gl_account_asset": akun["asset"], "gl_account_dep_exp": akun["dep_exp"],
+                   "gl_account_acc_dep": akun["acc_dep"], "gl_accounts_fixed": akun["fixed"],
+                   "account_id": "", "funding_cash_type": "", "acquisition_cash_txn_id": "", "adp_contributions": [],
+                   "accumulated_depreciation": 0.0, "book_value": 0.0, "depreciated_months": 0,
+                   "last_depreciation_period": "", "monthly_depreciation": 0.0, "usage": {}, "estimate_changes": [],
+                   "estimate_rev": 0, "acquisition_je": "", "gl_status": "not_required", "gl_error": "",
+                   "disposal": None, "serial_number": "", "location_id": "", "holder_name": "",
+                   "notes": f"Aset dalam penyelesaian dari tagihan biaya {ref['bill_number']}",
+                   "created_by": actor.get("name", "system"), "created_at": now_iso(), "updated_at": now_iso()}
+            try:
+                await db.fin_fixed_assets.update_one({"id": target}, {"$setOnInsert": doc}, upsert=True)
+            except Exception as exc:  # noqa: BLE001 — balapan id tetap: yang kalah memakai dokumen pemenang
+                if "E11000" not in str(exc) and "duplicate key" not in str(exc).lower():
+                    raise
+    kontrib = {**ref, "key": kunci, "amount": amount, "date": bill.get("bill_date") or "",
+               "description": it.get("description") or ""}
+    await db.fin_fixed_assets.update_one(
+        {"id": target, "status": STATUS_ADP, "adp_contributions.key": {"$ne": kunci}},
+        [{"$set": {"adp_contributions": {"$concatArrays": [{"$ifNull": ["$adp_contributions", []]}, [kontrib]]},
+                   "acquisition_cost": {"$round": [{"$add": [{"$ifNull": ["$acquisition_cost", 0]}, amount]}, 2]},
+                   "book_value": {"$round": [{"$add": [{"$ifNull": ["$book_value", 0]}, amount]}, 2]},
+                   "updated_at": now_iso()}}])
+    return target
+
+
+async def lahirkan_dari_tagihan(bill: Dict[str, Any], actor: Dict[str, Any]) -> List[str]:
+    """Sesudah tagihan biaya terposting: tiap baris `aset` → satu aset (id tetap dari tagihan + baris; kirim ulang = aset
+    yang sama), tiap baris `aset_dp` → kontribusi ADP. → id aset/ADP per baris aset (urutan baris); disimpan di
+    `vendor_bills.aset_ids`."""
+    ent = bill.get("entity_id") or DEFAULT_ENTITY_ID
+    out: List[str] = []
+    for it in bill.get("items") or []:
+        jenis = it.get("jenis_baris") or "biaya"
+        if jenis not in JENIS_BARIS_ASET:
+            continue
+        if jenis == "aset_dp":
+            aid = await _tambah_adp(bill, it, actor)
+        else:
+            a = it.get("aset") or {}
+            ref = _ref_tagihan(bill, it)
+            doc = await create_asset({
+                "name": a.get("name") or it.get("description") or "Aset", "category": a.get("category") or "",
+                "acquisition_cost": round(float(it.get("line_total", it.get("subtotal", 0)) or 0), 2),
+                "acquisition_date": bill.get("bill_date") or "", "gl_account_asset": it.get("expense_account_code"),
+                "serial_number": a.get("serial_number") or "", "location_id": a.get("location_id") or "",
+                "holder_name": a.get("holder_name") or "",
+                "notes": f"Dari tagihan biaya {ref['bill_number']} baris {ref['line_no']}"},
+                actor, entity_id=ent, idem_key=f"tagihan:{bill['id']}:{ref['line_no']}", sumber_tagihan=ref)
+            aid = doc["id"]
+        if aid not in out:
+            out.append(aid)
+    if out:
+        await db.vendor_bills.update_one({"id": bill["id"]}, {"$set": {"aset_ids": out}})
+    return out
+
+
+async def _aset_tagihan(bill_id: str) -> List[Dict[str, Any]]:
+    return await db.fin_fixed_assets.find({"$or": [{"acquisition_bill.bill_id": bill_id},
+                                                   {"adp_contributions.bill_id": bill_id}]}, {"_id": 0}).to_list(500)
+
+
+async def periksa_batal_tagihan(bill: Dict[str, Any]) -> None:
+    """PERIKSA tanpa tulisan sebelum tagihan biaya dibatalkan: aset dari tagihan ini belum disusutkan/dilepas/dipindah
+    (masih `active` tanpa penyusutan) dan ADP yang menerima biayanya belum diselesaikan. Selain itu → 409."""
+    for a in await _aset_tagihan(bill["id"]):
+        label = _label(a)
+        if (a.get("acquisition_bill") or {}).get("bill_id") == bill["id"]:
+            if a.get("status") == STATUS_BATAL:
+                continue
+            terbuka = await db.fin_depreciation_entries.find_one({"asset_id": a["id"]}, {"_id": 0, "id": 1})
+            if a.get("status") != "active" or int(a.get("depreciated_months") or 0) > 0 or terbuka:
+                raise AssetError(f"Aset {label} dari tagihan ini sudah disusutkan, dilepas, atau dipindah — tagihannya "
+                                 "tidak bisa dibatalkan. Koreksi lewat pelepasan aset atau jurnal koreksi.", 409)
+        elif a.get("status") != STATUS_ADP:
+            raise AssetError(f"Aset dalam penyelesaian {label} sudah diselesaikan menjadi aset — tagihan yang menjadi "
+                             "bagian biayanya tidak bisa dibatalkan.", 409)
+
+
+async def tahan_aset_tagihan(bill: Dict[str, Any]) -> bool:
+    """Klaim aset langsung dari tagihan (`active` → `cancelling`, bersyarat belum disusutkan) supaya penyusutan/lepas/
+    pindah tidak menyela pembatalan tagihan. → False bila ada yang tidak bisa diklaim (klaim yang sudah dipasang dilepas)."""
+    ids = [a["id"] for a in await _aset_tagihan(bill["id"])
+           if (a.get("acquisition_bill") or {}).get("bill_id") == bill["id"] and a.get("status") != STATUS_BATAL]
+    dapat: List[str] = []
+    for aid in ids:
+        res = await db.fin_fixed_assets.update_one({"id": aid, "status": "active", "depreciated_months": 0},
+                                                   {"$set": {"status": "cancelling", "updated_at": now_iso()}})
+        if not res.modified_count:
+            await lepas_tahan_aset_tagihan(bill, dapat)
+            return False
+        dapat.append(aid)
+    return True
+
+
+async def lepas_tahan_aset_tagihan(bill: Dict[str, Any], ids: Optional[List[str]] = None) -> None:
+    q: Dict[str, Any] = {"acquisition_bill.bill_id": bill["id"], "status": "cancelling"}
+    if ids is not None:
+        q["id"] = {"$in": ids}
+    await db.fin_fixed_assets.update_many(q, {"$set": {"status": "active", "updated_at": now_iso()}})
+
+
+async def batalkan_dari_tagihan(bill: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """Sesudah tagihan biaya dibatalkan (jurnal balik terbit): aset langsungnya → `cancelled`; kontribusinya di ADP
+    dicabut (ADP tanpa kontribusi tersisa → `cancelled`)."""
+    alasan = f"Tagihan biaya {bill.get('bill_number') or ''} dibatalkan".strip()
+    for a in await _aset_tagihan(bill["id"]):
+        if (a.get("acquisition_bill") or {}).get("bill_id") == bill["id"]:
+            await db.fin_fixed_assets.update_one(
+                {"id": a["id"], "status": {"$in": ["cancelling", "active"]}, "depreciated_months": 0},
+                {"$set": {"status": STATUS_BATAL, "book_value": 0.0, "cancelled_at": now_iso(),
+                          "cancel_reason": alasan, "cancelled_by": actor.get("name", ""), "updated_at": now_iso()}})
+            continue
+        amt = round(sum(float(c.get("amount") or 0) for c in a.get("adp_contributions") or []
+                        if c.get("bill_id") == bill["id"]), 2)
+        await db.fin_fixed_assets.update_one(
+            {"id": a["id"], "status": STATUS_ADP},
+            {"$pull": {"adp_contributions": {"bill_id": bill["id"]}},
+             "$inc": {"acquisition_cost": -amt, "book_value": -amt}, "$set": {"updated_at": now_iso()}})
+        await db.fin_fixed_assets.update_one(
+            {"id": a["id"], "status": STATUS_ADP, "adp_contributions": {"$size": 0}},
+            {"$set": {"status": STATUS_BATAL, "acquisition_cost": 0.0, "book_value": 0.0, "cancelled_at": now_iso(),
+                      "cancel_reason": alasan, "updated_at": now_iso()}})

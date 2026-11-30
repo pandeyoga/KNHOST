@@ -90,3 +90,13 @@ async def jurnal_dari(source_type: str, awalan_source_id: str) -> List[Dict[str,
 
 async def jumlah(koleksi: str, saring: Dict[str, Any]) -> int:
     return await db[koleksi].count_documents(saring)
+
+async def buka_sumber_hutang(*pt: str) -> None:
+    """G6-C (O6-5) — sumber dana "Dibeli secara hutang" kini DITUTUP bawaan (aset secara hutang lewat tagihan biaya).
+    Uji lama yang memakai sumber itu sebagai jalan pintas tanpa kas menyalakan `aset.sumber_hutang_tanpa_tagihan` untuk
+    PT-nya (lapisan PT, bukan global — PT uji G6-C tetap tertutup)."""
+    from services import config_resolver as resolver
+    for eid in pt:
+        await resolver.set_value("aset.sumber_hutang_tanpa_tagihan", True, scope_type="entity", scope_id=eid,
+                                 actor="uji", reason="fixture uji: sumber hutang lama")
+

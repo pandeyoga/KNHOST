@@ -119,7 +119,8 @@ async def test_G3E2_R1_U4_patch_tanpa_isian_nominal_tidak_menaikkan_revisi(klien
 def test_G3E2_R1_U5_kunci_aset_menulis_konvensi():
     pohon = ast.parse((ROOT / "backend/config_catalog_aset.py").read_text())
     panggilan = [n for n in ast.walk(pohon) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "E"]
-    assert len(panggilan) == 5
+    # G6-C (AT-2) — + `aset.sumber_hutang_tanpa_tagihan` (O6-5); semua tetap menulis tiga bidang konvensi.
+    assert len(panggilan) == 5 + 1
     for n in panggilan:
         kw = {k.arg for k in n.keywords}
         assert {"bertanggal", "permission", "scopes"} <= kw, (n.args[0].value, kw)

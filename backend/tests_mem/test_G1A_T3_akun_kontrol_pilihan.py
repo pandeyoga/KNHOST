@@ -27,6 +27,8 @@ async def pt(db):
     from services.entity_lifecycle_service import invalidate_status_cache
     eid = await pt_uji("G1A3")
     invalidate_status_cache()
+    from pembantu import buka_sumber_hutang
+    await buka_sumber_hutang(eid)   # G6-C (O6-5) — uji ini menguji jalur "Dibeli secara hutang" yang dibuka PT
     return eid
 
 
