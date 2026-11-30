@@ -866,7 +866,11 @@ KINDS: Dict[str, Dict[str, Any]] = {
     # G5-C R2 (N3) — Anulir klaim: masukan gaji dibatalkan dulu, lalu jurnal pembalik tahan-gagal; gagal → di sini.
     "reimbursement_claim_anulir": {
         "label": "Anulir Klaim Reimbursement", "collection": "reimbursement_claims",
-        "failed_query": {"status": "dianulir", "anulir_gl_status": "failed"}, "entity_field": "entity_id",
+        # G5-C R3 (R2-n1) — juga `pending` TANPA klaim dokumen: proses Anulir mati di antara NIAT dan jurnal pembalik
+        # (yang masih memegang `saga_lock` sedang diproses, bukan gagal).
+        "failed_query": {"status": "dianulir", "$or": [{"anulir_gl_status": "failed"},
+                                                       {"anulir_gl_status": "pending", "saga_lock": {"$exists": False}}]},
+        "entity_field": "entity_id",
         "number_field": "number", "amount_field": "total", "status_field": "anulir_gl_status",
         "error_field": "anulir_gl_error", "failed_at_field": "anulir_gl_failed_at", "doc_type": "",
         "link": {"view": "petty-cash", "tab": "", "focus_type": "reimbursement_claim"},

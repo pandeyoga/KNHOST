@@ -65,6 +65,10 @@ export const gajiGagalDikirim = (r) => r?.status === "disetujui" && r?.cara_baya
   && !(r?.gaji && r.gaji.status !== "cancelled");
 /** G5-C R3 (R2-B1) — kiriman ke slip gaji terhenti sesudah masukan gajinya terbit (rincian `gaji.tersambung=false`,
  *  masukan masih hidup): Bayar Finance ditolak server; Kirim ulang menyambungkan klaim ke masukan itu. */
+/** G5-C R3 (R2-n1) — Anulir yang jurnal pembaliknya gagal, atau tertinggal `pending` tanpa klaim dokumen (prosesnya
+ *  terhenti): sama dengan saringan Posting Gagal jenis `reimbursement_claim_anulir`. */
+export const pembalikTertinggal = (r) => r?.status === "dianulir"
+  && (r?.anulir_gl_status === "failed" || (r?.anulir_gl_status === "pending" && !r?.saga_lock));
 export const gajiBelumTersambung = (r) => r?.status === "disetujui" && r?.cara_bayar === "slip_gaji"
   && r?.hutang?.status === "open" && r?.gaji?.tersambung === false && r?.gaji?.status !== "cancelled";
 /** Tombol "Bayar": klaim disetujui jalur Finance yang hutangnya terbuka, atau klaim slip yang tidak akan dilunasi gaji. */
@@ -538,12 +542,15 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
               Slip gaji {formatPeriodId(doc.gaji.periode || doc.periode_gaji)}: {doc.gaji.status_label || "—"}
               {doc.gaji.run_number ? ` · ${doc.gaji.run_number}` : ""}</p>)}
           {h.gaji_error && <p className="text-fs-12 text-kn-danger-text" data-testid="rmb-gaji-error">{h.gaji_error}</p>}
-          {/* G5-C R2 (N3) — Anulir: masukan gaji sudah dibatalkan, jurnal pembaliknya gagal → ulangi (tepat sekali). */}
-          {doc.status === "dianulir" && doc.anulir_gl_status === "failed" && (
+          {/* G5-C R2 (N3) + R3 (R2-n1) — Anulir: masukan gaji sudah dibatalkan, jurnal pembaliknya gagal atau tertinggal
+              (proses terhenti) → ulangi (tepat sekali). */}
+          {pembalikTertinggal(doc) && (
             <div className="flex flex-wrap items-center gap-2" data-testid="rmb-pembalik-gagal">
               <p className="min-w-0 flex-1 text-fs-12 text-kn-danger-text">
-                Jurnal pembalik anulir gagal: {doc.anulir_gl_error || "lihat Posting Gagal"}. Ulangi di sini atau dari
-                Keuangan › Posting Gagal.</p>
+                {doc.anulir_gl_status === "failed"
+                  ? `Jurnal pembalik anulir gagal: ${doc.anulir_gl_error || "lihat Posting Gagal"}.`
+                  : "Jurnal pembalik anulir belum terbit karena prosesnya terhenti."} Ulangi di sini atau dari Keuangan ›
+                Posting Gagal.</p>
               {canVoid && (
                 <button type="button" data-testid="rmb-ulang-pembalik-btn" className="secondary-button btn-sm whitespace-nowrap"
                   disabled={busy} onClick={() => act("anulir", { alasan: doc.alasan_anulir || "ulang jurnal pembalik" },

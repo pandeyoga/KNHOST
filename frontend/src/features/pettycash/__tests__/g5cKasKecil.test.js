@@ -455,6 +455,21 @@ describe("Kas Kecil › Reimbursement", () => {
     expect(q(host, "rmb-bayar-btn")).toBeNull();
   });
 
+  test("G5-C R3 (R2-n1): pembalik anulir tertinggal pending tanpa klaim → kalimat + Ulangi (reimbursement.void)", async () => {
+    const doc = RMB("rmb_8", { status: "dianulir", cara_bayar: "finance", hutang: { amount: 90000, status: "batal" },
+      alasan_anulir: "salah input", anulir_gl_status: "pending" });
+    const diproses = { ...doc, id: "rmb_9", number: "KSC/RMB-00009", saga_lock: { token: "t", op: "reimbursement_anulir" } };
+    routeGet({ "/expense-categories": KAT, "/kas-kecil/reimbursement": RMB_LIST([doc, diproses]),
+      "/kas-kecil/reimbursement/rmb_8": doc, "/kas-kecil/reimbursement/rmb_9": diproses });
+    const host = await kasKecil(user({ reimbursement: ["view", "void"] }));
+    await click(q(host, "rmb-open-rmb_9"));
+    expect(q(host, "rmb-pembalik-gagal")).toBeNull();   // masih diproses: bukan tertinggal
+    await click(q(host, "rmb-open-rmb_8"));
+    expect(teks(q(host, "rmb-pembalik-gagal"))).toContain("belum terbit");
+    await click(q(host, "rmb-ulang-pembalik-btn"));
+    expect(posts("/rmb_8/anulir")[0][1]).toEqual({ alasan: "salah input" });
+  });
+
   test("G5-C R2 (N3): jurnal pembalik anulir gagal → kalimat + Ulangi jurnal pembalik (reimbursement.void)", async () => {
     const doc = RMB("rmb_5", { status: "dianulir", cara_bayar: "slip_gaji", hutang: { amount: 200000, status: "batal" },
       alasan_anulir: "klaim ganda", anulir_gl_status: "failed", anulir_gl_error: "akun beban dinonaktifkan" });

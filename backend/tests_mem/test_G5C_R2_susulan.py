@@ -521,3 +521,29 @@ async def test_R3_B1_anulir_membatalkan_masukan_yang_belum_tersambung(klien, db,
     r = await klien.post(f"{RMB}/{cid}/anulir", headers=slip["hf"], json={"alasan": "klaim ganda setengah jalan"})
     assert r.status_code == 200 and (r.json()["status"], r.json()["anulir_gl_status"]) == ("dianulir", "posted"), r.text
     assert (await db.hr_pay_inputs.find_one({"source_ref.id": cid}))["status"] == "cancelled"
+
+
+# ── R2-n1 — pembalik Anulir yang tertinggal `pending` (proses mati di antara NIAT dan jurnal) tampil di Posting Gagal ──
+async def test_R3_n1_pembalik_pending_tanpa_klaim_tampil_di_posting_gagal(klien, db, slip, monkeypatch):
+    from services import reimbursement_service as rms
+    c = await _klaim_slip_disetujui(klien, slip, amount=20_000)
+    cid = c["id"]
+
+    async def mati(*a, **kw):   # proses mati sesudah NIAT `dianulir` + `anulir_gl_status=pending`, sebelum jurnal
+        raise RuntimeError("proses berhenti")
+    monkeypatch.setattr(rms, "_jurnal_pembalik", mati)
+    with pytest.raises(RuntimeError):
+        await rms.anulir(cid, "klaim ganda pending", {"id": slip["f"]["id"], "name": slip["f"]["name"]})
+    monkeypatch.undo()
+    d = await db.reimbursement_claims.find_one({"id": cid}, {"_id": 0})
+    assert (d["status"], d["anulir_gl_status"], bool(d.get("saga_lock"))) == ("dianulir", "pending", False)
+    pf = "/api/finance/posting-failures"
+    await db.reimbursement_claims.update_one({"id": cid}, {"$set": {"saga_lock": {"token": "t", "op": "x"}}})
+    r = await klien.get(pf, headers=slip["hf"], params={"kind": "reimbursement_claim_anulir"})
+    assert not any(x["id"].startswith(cid) for x in r.json()["items"]), "pending yang masih diproses bukan gagal"
+    await db.reimbursement_claims.update_one({"id": cid}, {"$unset": {"saga_lock": ""}})
+    r = await klien.get(pf, headers=slip["hf"], params={"kind": "reimbursement_claim_anulir"})
+    assert r.status_code == 200 and any(x["id"].startswith(cid) for x in r.json()["items"]), r.text
+    r = await klien.post(f"{pf}/reimbursement_claim_anulir/{cid}/retry", headers=slip["hf"])
+    assert r.status_code == 200, r.text
+    assert await _jurnal_klaim(db, cid) == (1, 1)
