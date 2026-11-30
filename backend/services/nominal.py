@@ -200,10 +200,11 @@ def _samarkan_teks_antrean(q: Dict[str, Any], peta: Dict[str, Tuple[str, ...]], 
         if not _kena_baris(rk, hidden):
             rows.append(r)
             continue
-        hit_all |= set(hidden) if rk == _TIDAK_TERDAFTAR else set(kena(rk, hidden))
         nr_ = {**r, "title": samarkan_teks(r.get("title")), "subtitle": samarkan_teks(r.get("subtitle"))}
         if nr_["title"] != r.get("title") or nr_["subtitle"] != r.get("subtitle"):
             nr_[reg.FLAG] = True
+            # putaran susulan (minor) — header hanya mengaku kelompok yang BENAR-BENAR menyamarkan teks
+            hit_all |= set(hidden) if rk == _TIDAK_TERDAFTAR else set(kena(rk, hidden))
         rows.append(nr_)
     return {**q, "rows": rows}
 
