@@ -1448,22 +1448,13 @@ def _status_bisa_dibayar(cb: Dict[str, Any]) -> str:
 
 
 async def _periksa_pembalik_kas(txn: Dict[str, Any], entity_id: str, tgl: str) -> None:
-    """PERIKSA tanpa tulisan: periode tanggal pembalik + baris pembalik jurnal kas (Dr↔Cr) lolos `preflight_entry`."""
-    from services import gl_service as gl
+    """PERIKSA tanpa tulisan: periode tanggal pembalik + baris pembalik jurnal kas (Dr↔Cr) lolos `preflight_entry`.
+    G6-A putaran perbaikan 1 — pemeriksaannya dipakai bersama pintu batal bayar per tagihan (`kas_void_klaim`)."""
+    from services import kas_void_klaim as kvk
     try:
-        await gl.preflight_posting(entity_id, tgl or now_iso())
-        je = await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": txn["id"],
-                                                "status": {"$ne": "void"}}, {"_id": 0, "lines": 1})
-        if je:
-            await gl.preflight_entry(lines=[{"account_code": ln.get("account_code"),
-                                             "debit": float(ln.get("credit") or 0),
-                                             "credit": float(ln.get("debit") or 0)} for ln in je.get("lines") or []],
-                                     entity_id=entity_id, date=tgl or now_iso(), source_type="cash_transaction_void")
-    except gl.ClosedPeriodError as exc:
-        raise ContraBonConflict(f"{exc} Tidak ada yang dibatalkan.") from exc
-    except ValueError as exc:
-        raise ContraBonConflict(f"Jurnal pembalik kas {txn.get('number') or ''} belum bisa diterbitkan: {exc}. Tidak "
-                                "ada yang dibatalkan.") from exc
+        await kvk.periksa_pembalik(txn, entity_id, tgl)
+    except kvk.KasTidakDibatalkan as exc:
+        raise ContraBonConflict(str(exc)) from exc
 
 
 async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
@@ -1488,7 +1479,6 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
     from fastapi import HTTPException
     from core_utils import rupiah, timeline_entry
     from services import atomic_claim as _saga
-    from services import gl_service as gl
     from services.posting_registry import tanggal_pembalik
     from services.vendor_bill_service import sync_po_billing
     cb = await _get(cb_id, entity_ids)
@@ -1526,38 +1516,15 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
     token = klaim[_saga.LOCK]["token"]
     rev: Dict[str, Any] = {}
     if not kas_void:
-        try:
-            from services import cash_ledger
-            await cash_ledger.ensure_posted(txn["id"])
-        except Exception as exc:  # noqa: BLE001 — jurnal kas asal belum bisa dipastikan: tidak ada yang berubah
-            await _saga.release(COLL, cb_id, token)
-            raise ContraBonConflict(f"Jurnal kas {txn.get('number') or ''} belum bisa dipastikan: {str(exc)[:200]}. "
-                                    "Tidak ada yang dibatalkan; perbaiki penyebabnya lalu ulangi.") from exc
         # Perbaikan G4 NB-3 + G6-A T3 — kas DIKLAIM bersyarat (belum tercocok, belum void) SEBELUM pembalik: pencocok
         # mutasi bank (CAS `status != void`, tanpa kunci saga kontrabon) yang datang sesudahnya gagal; yang tercocok di
-        # sela pemeriksaan dan klaim → kunci dilepas, 409, tidak ada yang berubah.
-        hasil = await kvk.klaim(txn["id"], token, alasan=alasan, oleh=name)
-        if hasil in (kvk.TERCOCOK, kvk.BERUBAH):
-            await _saga.release(COLL, cb_id, token)
-            raise ContraBonConflict("Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu."
-                                    if hasil == kvk.TERCOCOK else
-                                    "Kas pembayaran ini baru saja berubah. Muat ulang lalu ulangi.")
-        kas_void = hasil == kvk.SUDAH_VOID
-    if not kas_void:
+        # sela pemeriksaan dan klaim, jurnal kas asal yang belum bisa dipastikan, atau pembalik yang gagal → kas tidak
+        # berubah (dipulihkan), kunci dilepas, 409. Urutannya dipakai bersama batal bayar per tagihan (`kas_void_klaim`).
         try:
-            res = await gl.post_durable(
-                "cash_transactions", txn["id"],
-                lambda: gl.post_cash_void(txn["id"], label=txn.get("number", ""), created_by=name, date=tgl),
-                source_type="cash_transaction_void", source_id=txn["id"], field="void_gl_status", raise_on_fail=True)
-            rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else {})
-        except Exception as exc:  # noqa: BLE001 — `void_gl_status=failed` tercatat; kas dipulihkan, kunci dilepas
-            if hasil == kvk.DIKLAIM:   # pembalik belum pernah terbit dari klaim ini → kas kembali seperti semula
-                await kvk.pulihkan(txn["id"], token)
+            rev = (await kvk.batalkan(txn, token, alasan=alasan, oleh=name, tgl=tgl))["jurnal"]
+        except kvk.KasTidakDibatalkan as exc:
             await _saga.release(COLL, cb_id, token)
-            raise ContraBonConflict(f"Jurnal pembalik kas {txn.get('number') or ''} gagal diterbitkan: "
-                                    f"{str(exc)[:200]}. Tidak ada yang dibatalkan; perbaiki penyebabnya lalu ulangi."
-                                    ) from exc
-        await kvk.selesai(txn["id"], token, rev.get("id", ""))
+            raise ContraBonConflict(str(exc)) from exc
     # Pelunasan KAS tiap tagihan dari kas ini (entri potongan non-kas tidak tersentuh).
     nomor = cb.get("number") or ""
     po_ids = set()

@@ -899,7 +899,13 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
 
     Perbaikan G4 (X-1) — pelunasan LEWAT KONTRABON (kas bersama semua tagihan kontrabon itu, termasuk potongan non-kas)
     tidak dibatalkan per tagihan: dulu kas kontrabon utuh di-void sementara hanya tagihan ini yang terbuka lagi (buku
-    besar ≠ buku pembantu). → 409, tanpa tulisan; batalkan di tingkat kontrabon (`contra_bon_service.void_payment`)."""
+    besar ≠ buku pembantu). → 409, tanpa tulisan; batalkan di tingkat kontrabon (`contra_bon_service.void_payment`).
+
+    G6-A putaran perbaikan 1 (putusan pemimpin) — urutan yang sama dengan batal bayar kontrabon: PERIKSA tanpa tulisan
+    (periode & baris pembalik pada `tanggal_pembalik`) → klaim saga TAGIHAN berprasyarat pembayaran ini belum batal →
+    kas diklaim bersyarat (`kas_void_klaim`: pencocok mutasi bank yang datang sesudahnya gagal) → pembalik tahan-gagal →
+    tagihan dibuka bersyarat token kunci + kunci dicabut. Pembalik gagal → kas dipulihkan, tagihan TIDAK dibuka, kunci
+    dilepas, 409 (dulu 500 dengan tagihan sudah terbuka dan kas tanpa pembalik)."""
     actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
@@ -924,49 +930,61 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
         if baru.get("po_id"):
             await sync_po_billing(baru["po_id"])
         return _hydrate(safe_doc(baru))
-    txn = await db.cash_transactions.find_one({"id": pay.get("cash_txn_id")}, {"_id": 0}) or {}
+    from services import atomic_claim as _saga
+    from services import kas_void_klaim as kvk
+    from services.posting_registry import tanggal_pembalik
+    alasan = payload.notes.strip()
+    txn = await db.cash_transactions.find_one({"id": pay.get("cash_txn_id") or "__none__"}, {"_id": 0}) or {}
     # PK-21 — yang menahan hanya pencocokan nyata (`reconciled_amount`); tanda manual lama tidak bisa dilepas lagi.
     if float(txn.get("reconciled_amount") or 0) > 0:
         raise HTTPException(status_code=409, detail="Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
     # Pelatihan 18 Nov (uji variasi V5) — pembayaran bertanggal MAJU (mis. 15 Des) yang dibatalkan hari ini dulu dibalik
-    # bertanggal hari ini: November mendapat Dr Bank / Cr Hutang tanpa jurnal aslinya (saldo kas & hutang menggelembung
-    # sampai 15 Des). Pembalik tidak boleh sebelum jurnal aslinya (aturan yang sama dengan `gl_service.reverse_entry`):
-    # tanggal pembalik = tanggal kas asli bila masih di depan, selain itu hari ini (perilaku lama).
-    from services.book_date import tanggal_buku
+    # bertanggal hari ini: November mendapat Dr Bank / Cr Hutang tanpa jurnal aslinya. Pembalik tidak boleh sebelum jurnal
+    # aslinya: tanggal pembalik = tanggal kas asli bila masih di depan, selain itu hari ini (`tanggal_pembalik`).
+    tgl_balik = tanggal_pembalik(txn.get("txn_date"))
+    # Kas void lama tanpa penanda klaim (atau tanpa kas) tidak dibalik lagi; kas `void` + `void_klaim` = pembatalan yang
+    # terputus sesudah klaim kas → diteruskan (pembalik idempoten).
+    balik_kas = bool(txn) and not (txn.get("status") == "void" and not kvk.terputus(txn))
     try:
-        tgl_kas = tanggal_buku(txn.get("txn_date")) if txn.get("txn_date") else ""
-    except ValueError:
-        tgl_kas = ""
-    tgl_balik = tgl_kas if tgl_kas and tgl_kas > tanggal_buku() else ""
-    try:
-        await gl_service.preflight_posting(bill.get("entity_id", ""), tgl_balik or now_iso())
+        if balik_kas:
+            await kvk.periksa_pembalik(txn, bill.get("entity_id", ""), tgl_balik)
+        else:
+            await gl_service.preflight_posting(bill.get("entity_id", ""), tgl_balik or now_iso())
     except gl_service.ClosedPeriodError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except kvk.KasTidakDibatalkan as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     amount = round(float(pay.get("amount") or 0), 2)
-    claimed = await db.vendor_bills.find_one_and_update(
-        {"id": bill_id, "payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}},
-        {"$set": {"payments.$.voided": True, "payments.$.voided_at": now_iso(), "payments.$.voided_by": actor["name"],
-                  "payments.$.void_reason": payload.notes, "status": "posted", "updated_at": now_iso()},
-         "$inc": {"amount_paid": -amount},
-         "$push": {"timeline": timeline_entry("payment_voided", "Pembayaran dibatalkan", actor["name"],
-                                              f"{rupiah(amount)} · {payload.notes}")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if not claimed:
-        raise HTTPException(status_code=409, detail="Pembayaran sedang/sudah dibatalkan.")
-    rev = None
-    if txn:
-        from services import cash_ledger   # PK-20 — jurnal asal dipastikan ada lewat pembuat kas
-        await cash_ledger.ensure_posted(txn["id"])
-        rev = await gl_service.post_cash_void(txn["id"], label=txn.get("number", ""), created_by=actor["name"],
-                                              date=tgl_balik)
-        await db.cash_transactions.update_one({"id": txn["id"]}, {"$set": {
-            "status": "void", "updated_at": now_iso(), "void_journal_entry_id": (rev or {}).get("id", "")}})
+    belum_batal = {"payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}}
+    klaim = await _saga.claim("vendor_bills", bill_id, "vendor_bill_payment_void", actor=actor["name"],
+                              precondition=belum_batal)
+    token = klaim[_saga.LOCK]["token"]
+    rev: Dict[str, Any] = {}
+    if balik_kas:
+        try:
+            rev = (await kvk.batalkan(txn, token, alasan=alasan, oleh=actor["name"], tgl=tgl_balik))["jurnal"]
+        except kvk.KasTidakDibatalkan as exc:   # kas tidak berubah → tagihan tidak dibuka
+            await _saga.release("vendor_bills", bill_id, token)
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    tulis = _saga.finish_set({"payments.$.voided": True, "payments.$.voided_at": now_iso(),
+                              "payments.$.voided_by": actor["name"], "payments.$.void_reason": alasan,
+                              "payments.$.void_journal_entry_id": rev.get("id", ""), "status": "posted",
+                              "updated_at": now_iso()})
+    tulis["$inc"] = {"amount_paid": -amount}
+    tulis["$push"] = {"timeline": timeline_entry("payment_voided", "Pembayaran dibatalkan", actor["name"],
+                                                 f"{rupiah(amount)} · {alasan}")}
+    baru = await db.vendor_bills.find_one_and_update({"id": bill_id, f"{_saga.LOCK}.token": token, **belum_batal},
+                                                     tulis, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not baru:   # kunci dicabut paksa di tengah (Pengaturan › Kunci Saga): kas sudah dibalik, tagihan belum dibuka.
+        # Mengulang aman: kas kini `void` tanpa penanda → tidak dibalik lagi, hanya tagihan yang dibuka.
+        raise HTTPException(status_code=409, detail="Kunci tagihan ini dilepas di tengah pembatalan. Muat ulang lalu "
+                                                    "ulangi Batalkan Pembayaran (kas tidak dibalik dua kali).")
     if bill.get("po_id"):   # G4-C — tagihan tanpa PO (biaya, kampanye) tidak punya ringkasan PO
         await sync_po_billing(bill["po_id"])
     await audit(actor["name"], "vendor_bill_payment_voided", "vendor_bill", bill_id,
                 {"payment_id": payment_id, "amount": amount, "cash": txn.get("number", ""),
-                 "reversal_je": (rev or {}).get("number", "")}, reason=payload.notes)
-    return _hydrate(safe_doc(await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})))
+                 "reversal_je": rev.get("number", "")}, reason=alasan)
+    return _hydrate(safe_doc(baru))
 
 
 
