@@ -334,6 +334,16 @@ KUNCI_KARTU_PIUTANG = frozenset({"amount", "debit", "credit", "balance", "openin
 KUNCI_KARTU_PELANGGAN = ("credit_limit", "deposit_balance", "ar_outstanding", "outstanding", "overdue_amount",
                          "available_credit", "store_credit_balance", "credit")
 
+#: G5-A (Kartu Bagian 2) — rekening koran gabungan pelanggan (piutang + titipan & saldo kredit + posisi bersih: rantai
+#: pesanan × piutang, sama dengan rekening koran pelanggan, M36 d), posisi bersih kepala kartu pelanggan (angka PER
+#: PELANGGAN → `piutang`), rekening koran & posisi bersih pemasok (`hutang`).
+KUNCI_RK_GABUNGAN = frozenset({"piutang", "titipan", "bersih", "saldo_piutang", "saldo_titipan", "debit", "credit",
+                               "balance", "opening_balance", "closing_balance"})
+KUNCI_POSISI_PELANGGAN = frozenset({"piutang", "uang_muka_pesanan", "titipan", "saldo_kredit", "titipan_total", "bersih",
+                                    "overdue"})
+KUNCI_PEMASOK_BERSIH = frozenset({"hutang", "uang_muka", "saldo_hutang", "saldo_uang_muka", "bersih", "nota_debit",
+                                  "potongan", "overdue", "due_soon"})
+
 #: Tinjauan akhir G3 (M-3) — uang baru G3-E (E1 "Catat dari mutasi", E2 aset tetap & penyusutan) terdaftar sejak lahir pada
 #: kelompoknya (`kas_bank` / `laporan_keuangan`, keduanya masih `rencana`: tidak ada yang disamarkan sampai izinnya lahir
 #: di G9-A — paket itu tidak perlu menebak jalurnya).
@@ -381,6 +391,11 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # di daftar ini wajib diklasifikasi ulang).
     "kartu_penerimaan": {"kelompok": (), "kunci": frozenset(), "pola": False, "teks": False},
     "kas_lama": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_LAMA, "pola": False, "teks": True},   # G4-B T4 (B5)
+    # G5-A — Kartu Bagian 2 (rekening koran gabungan, posisi bersih, rekening koran pemasok).
+    "rk_gabungan": {"kelompok": PIUTANG_PESANAN, "kunci": KUNCI_PIUTANG_PESANAN | KUNCI_RK_GABUNGAN, "pola": True,
+                    "teks": True},
+    "posisi_pelanggan": {"kelompok": ("piutang",), "kunci": KUNCI_POSISI_PELANGGAN, "pola": True, "teks": True},
+    "pemasok_bersih": {"kelompok": ("hutang",), "kunci": KUNCI_PEMASOK_BERSIH, "pola": True, "teks": True},
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -398,6 +413,11 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/md/desk$", "meja:md"),
     (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
+    # G5-A (Kartu Bagian 2) — rekening koran gabungan (rantai pesanan), posisi bersih kepala kartu (per pelanggan),
+    # rekening koran & posisi bersih pemasok.
+    (r"^/api/customers/[^/]+/statement/combined$", "rk_gabungan"),
+    (r"^/api/customers/[^/]+/net-position$", "posisi_pelanggan"),
+    (r"^/api/suppliers/[^/]+/(statement|net-position)$", "pemasok_bersih"),
     # Putaran susulan (M36 d) — angka PER PESANAN di rantai piutang (per pelanggan tetap `piutang`, lihat atas).
     (r"^/api/customers/[^/]+/(statement|reminder-text|billing-schedule)$", "piutang_pesanan"),
     (r"^/api/collection-(worklist|reminders)$", "piutang_pesanan"),              # baris = satu pesanan
