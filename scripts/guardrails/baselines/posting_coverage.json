@@ -90,13 +90,6 @@
    "alasan": "pembalik tagihan pemasok"
   },
   {
-   "lokasi": "routers/vendor_bills.py:void_vendor_bill_payment",
-   "fungsi_gl": "post_cash_void",
-   "jumlah": 1,
-   "pemilik": "PK-05",
-   "alasan": "batal bayar faktur pemasok"
-  },
-  {
    "lokasi": "services/ap_payment_service.py:_post_journals",
    "fungsi_gl": "post_contra_bon_deduction",
    "jumlah": 1,
