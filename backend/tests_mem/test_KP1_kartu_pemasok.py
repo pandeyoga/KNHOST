@@ -92,8 +92,11 @@ async def data(db):
     def grn(wh, st, nomor):
         return {"id": _id("grn"), "number": nomor, "entity_id": KSC, "partner_type": "supplier", "partner_id": sup,
                 "partner_name": "Pemasok KP1", "warehouse_id": wh, "status": st, "version": 1,
-                "dn": {"number": f"DN-{nomor}", "date": "2026-11-01"}, "po_refs": ["PO-approved"],
-                "source": {"po_ids": [po_ids[1]]}, "created_at": now_iso(), "files": [], "discrepancies": [],
+                # Bentuk penulis nyata (`goods_receipt_service.create_grn`, tinjauan akhir G4 Kartu I-2): nomor PO di
+                # kepala SJ `dn.po_refs`, id PO di `source.po_ids`; TANPA akar `po_refs` (tidak pernah ditulis aplikasi).
+                "dn": {"number": f"DN-{nomor}", "date": "2026-11-01", "po_refs": ["PO-approved"]},
+                "source": {"opened_from": "po", "po_ids": [po_ids[1]], "mko_ids": []}, "created_at": now_iso(),
+                "files": [], "discrepancies": [],
                 "lines": [{"id": "ln1", "target": {"type": "po_task", "product_id": "pA", "product_name": "Kain A",
                                                    "sku": "KA", "unit": "yard"},
                            "declared": {"qty": 999, "rolls": 9}, "read": {"qty": 998}, "converted": {"qty": 997},
