@@ -17,9 +17,11 @@ buku PT (`sisa_lama` = `deposit_balance − Σ titipan_per_pt`) DIBACA sebagai m
 menghabiskan titipan lama lebih dulu. Skrip `backend/scripts/titipan_per_pt.py` (mode lapor bawaan; `--apply` hanya atas
 izin pemilik) memindahkan titipan lama ke buku PT pemilik secara eksplisit tanpa mengubah saldo PT mana pun.
 
-TULISAN — satu pintu `ubah(pelanggan, PT, delta)`: baca dokumen → periksa titipan PT itu cukup (pengurangan) → tulis
+TULISAN — satu pintu `ubah(pelanggan, PT, delta)`. PENGURANGAN: baca dokumen → periksa titipan PT itu cukup → tulis
 bersyarat `titipan_rev` (sama dengan versi yang dibaca) dengan `$inc` pada `deposit_balance` dan buku PT sekaligus →
-kalah balapan = baca ulang (≤ `PERCOBAAN`) → habis = 409. Titipan tidak menjurnal di sini: jurnal milik dokumen
+kalah balapan = baca ulang (≤ `PERCOBAAN`) → habis = 409. PENAMBAHAN (G5-A R1, T1 M-1): `$inc` tanpa syarat versi (tetap
+menaikkan `titipan_rev`) — kelebihan kwitansi dan kompensasi (rollback, batal, gagal kas) tidak pernah gagal karena
+persaingan. Titipan tidak menjurnal di sini: jurnal milik dokumen
 pemicunya (kwitansi, pindah uang muka, kasus, keputusan selisih) di PT dokumen itu.
 """
 from __future__ import annotations
@@ -62,9 +64,10 @@ def sisa_lama(customer: Optional[Dict[str, Any]]) -> float:
 
 
 def saldo_dari(customer: Optional[Dict[str, Any]], entity_id: str) -> float:
-    """Titipan pelanggan di PT `entity_id` = buku PT itu + titipan lama bila PT itu = PT pemilik data."""
+    """Titipan pelanggan di PT `entity_id` = buku PT itu + titipan lama bila PT itu = PT pemilik data. G5-A R1 (T1 M-2) —
+    PT kosong = PT pemilik data (tafsir yang sama dengan penulis `ubah`)."""
     c = customer or {}
-    eid = str(entity_id or "")
+    eid = str(entity_id or "") or (c.get("entity_id") or "")
     out = buku_pt(c).get(eid, 0.0)
     if eid and eid == (c.get("entity_id") or ""):
         out += sisa_lama(c)
@@ -125,25 +128,32 @@ async def ubah(customer_id: str, entity_id: str, delta: float) -> None:
     d = round(float(delta or 0), 2)
     if abs(d) < EPS:
         return
+    if d > 0:   # G5-A R1 (T1 M-1) — penambahan tanpa syarat versi
+        c = await baca(customer_id)
+        if not c:
+            return
+        eid = str(entity_id or "") or (c.get("entity_id") or "")
+        inc: Dict[str, float] = {"deposit_balance": d, FIELD_REV: 1}
+        if eid:
+            inc[f"{FIELD_PT}.{eid}"] = d
+        await db.customers.update_one({"id": customer_id}, {"$inc": inc, "$set": {"updated_at": now_iso()}})
+        from services import customer_balance_service as _cbs
+        await _cbs.refresh_safe(customer_id, eid or None)
+        return
     for _ in range(PERCOBAAN):
         c = await baca(customer_id)
         if not c:
-            if d < 0:
-                raise HTTPException(status_code=409, detail=PESAN_KURANG.format(tersedia=rupiah(0)))
-            return
+            raise HTTPException(status_code=409, detail=PESAN_KURANG.format(tersedia=rupiah(0)))
         pemilik = c.get("entity_id") or ""
         eid = str(entity_id or "") or pemilik
         inc: Dict[str, float] = {"deposit_balance": d, FIELD_REV: 1}
-        if d < 0:
-            tersedia = saldo_dari(c, eid)
-            if tersedia < -d - EPS:
-                raise HTTPException(status_code=409, detail=PESAN_KURANG.format(tersedia=rupiah(max(tersedia, 0))))
-            lama = max(sisa_lama(c), 0.0) if eid and eid == pemilik else 0.0
-            dari_buku = round(-d - min(lama, -d), 2)   # titipan lama di PT pemilik dipakai lebih dulu
-            if dari_buku > EPS and eid:
-                inc[f"{FIELD_PT}.{eid}"] = -dari_buku
-        elif eid:
-            inc[f"{FIELD_PT}.{eid}"] = d
+        tersedia = saldo_dari(c, eid)
+        if tersedia < -d - EPS:
+            raise HTTPException(status_code=409, detail=PESAN_KURANG.format(tersedia=rupiah(max(tersedia, 0))))
+        lama = max(sisa_lama(c), 0.0) if eid and eid == pemilik else 0.0
+        dari_buku = round(-d - min(lama, -d), 2)   # titipan lama di PT pemilik dipakai lebih dulu
+        if dari_buku > EPS and eid:
+            inc[f"{FIELD_PT}.{eid}"] = -dari_buku
         res = await db.customers.update_one({"id": customer_id, FIELD_REV: c.get(FIELD_REV)},
                                             {"$inc": inc, "$set": {"updated_at": now_iso()}})
         if res.modified_count:

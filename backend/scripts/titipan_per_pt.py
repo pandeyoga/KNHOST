@@ -14,7 +14,12 @@ baca, tanpa tulisan apa pun saat pembaruan. Skrip ini:
                              titipan lama`), `deposit_balance` dan saldo per PT TIDAK berubah. Ditolak bila data sudah
                              berubah sejak `--cek` (sidik beda). Tiap pelanggan dicatat di `titipan_pemetaan` + jejak
                              audit `titipan_dipetakan`. Aman diulang (titipan lama 0 = dilewati).
-  --undo --apply             mencabut pemetaan terakhir tiap pelanggan (buku PT −, saldo per PT tetap sama).
+  --batalkan --apply         (alias `--undo`) mencabut pemetaan terakhir buatan skrip ini tiap pelanggan (buku PT −,
+                             saldo per PT tetap sama) — hanya bila PT pemilik masih PT pemetaan itu; pemetaan "ganti
+                             PT pemilik" (layar pelanggan) tidak pernah dicabut. Tanpa `--apply` = daftar saja.
+
+Sidik mencakup SEMUA pelanggan bertitipan: kwitansi/titipan apa pun di antara `--cek` dan `--apply` membuat `--apply`
+ditolak (sidik beda). Jalankan di jendela sepi (di luar jam kerja kasir/Finance), `--cek` lalu langsung `--apply`.
 
 Menjalankan di data nyata = titik henti H3: hanya atas izin pemilik, sesudah cadangan (`deploy/backup.sh`).
 
@@ -117,28 +122,46 @@ async def terapkan(sidik: str, *, oleh: str = "skrip titipan_per_pt") -> Dict[st
 
 
 async def batalkan(*, apply: bool, oleh: str = "skrip titipan_per_pt") -> Dict[str, Any]:
-    """`--undo`: cabut pemetaan terakhir tiap pelanggan (buku PT −, titipan lama kembali; saldo per PT sama)."""
+    """`--batalkan` (alias `--undo`): cabut pemetaan terakhir BUATAN SKRIP tiap pelanggan (buku PT −, titipan lama
+    kembali; saldo per PT sama). Dilewati (dan disebut): pemetaan terakhir bukan buatan skrip (mis. "ganti PT pemilik"),
+    atau PT pemilik sekarang ≠ PT pemetaan (mencabutnya akan memindah titipan ke PT pemilik baru). Hanya pembatalan yang
+    benar-benar tertulis (CAS `titipan_rev`) yang dihitung. → `{dicabut: [id], dilewati: [{customer_id, sebab}]}`."""
     from db import db
     from services import customer_deposit_service as cds
-    n = 0
+    dicabut: List[str] = []
+    dilewati: List[Dict[str, Any]] = []
     async for c in db.customers.find({"titipan_pemetaan.0": {"$exists": True}},
                                      {**cds.PROYEKSI, "titipan_pemetaan": 1}):
         last = (c.get("titipan_pemetaan") or [])[-1]
-        n += 1
-        if apply:
-            await db.customers.update_one(
-                {"id": c["id"], cds.FIELD_REV: c.get(cds.FIELD_REV)},
-                {"$inc": {f"{cds.FIELD_PT}.{last['pt']}": -_f(last["amount"]), cds.FIELD_REV: 1},
-                 "$pop": {"titipan_pemetaan": 1}})
-            from dependencies import audit
-            await audit(oleh, "titipan_pemetaan_dicabut", "customer", c["id"], last)
-    return {"pelanggan": n}
+        if last.get("sebab"):
+            dilewati.append({"customer_id": c["id"], "sebab": f"pemetaan terakhir bukan buatan skrip ({last['sebab']})"})
+            continue
+        if (c.get("entity_id") or "") != (last.get("pt") or ""):
+            dilewati.append({"customer_id": c["id"], "sebab": "PT pemilik sudah berganti sesudah pemetaan"})
+            continue
+        if not apply:
+            dicabut.append(c["id"])
+            continue
+        res = await db.customers.update_one(
+            {"id": c["id"], cds.FIELD_REV: c.get(cds.FIELD_REV), "entity_id": last["pt"]},
+            {"$inc": {f"{cds.FIELD_PT}.{last['pt']}": -_f(last["amount"]), cds.FIELD_REV: 1},
+             "$pop": {"titipan_pemetaan": 1}})
+        if not res.modified_count:
+            dilewati.append({"customer_id": c["id"], "sebab": "berubah saat dibatalkan — jalankan ulang"})
+            continue
+        dicabut.append(c["id"])
+        from dependencies import audit
+        await audit(oleh, "titipan_pemetaan_dicabut", "customer", c["id"], last)
+    return {"dicabut": dicabut, "dilewati": dilewati}
 
 
 def _args():
     from services import data_fix_guard as G
     ap = G.build_parser(__doc__.splitlines()[0], db_default=os.environ.get("DB_NAME", ""))
-    ap.add_argument("--cek", action="store_true", help="laporan baca-saja (bawaan bila tanpa --apply)")
+    ap.add_argument("--cek", action="store_true", help="laporan baca-saja (bawaan bila tanpa --apply); jalankan di "
+                    "jendela sepi lalu langsung --apply (sidik mencakup semua pelanggan bertitipan)")
+    ap.add_argument("--batalkan", dest="undo", action="store_true",
+                    help="cabut pemetaan terakhir buatan skrip (sama dengan --undo)")
     ap.add_argument("--sidik", default="", help="sidik dari --cek (wajib bersama --apply)")
     return G.parse_and_guard(ap, FLAG)
 
@@ -148,13 +171,16 @@ async def main(args) -> int:
     G.banner(args)
     if args.undo:
         print(await batalkan(apply=args.apply))
+        await G.drain_tasks()
         return 0
     if args.apply:
         try:
             print(await terapkan(args.sidik))
         except ValueError as exc:
             print(f"DITOLAK: {exc}")
+            await G.drain_tasks()
             return 2
+        await G.drain_tasks()
         return 0
     lap = await lapor()
     for r in lap["pelanggan"][: args.show or None]:

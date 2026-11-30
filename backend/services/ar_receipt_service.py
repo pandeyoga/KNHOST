@@ -362,10 +362,11 @@ async def repost_receipt(receipt_id: str) -> Dict[str, Any]:
 
 # ─── Deposit (P2-5) — G5-A T1 (M1): titipan pelanggan PER PT (`customer_deposit_service`) ────────────────────────────
 async def get_deposit_balance(customer_id: str, entity_id: Optional[str] = None) -> float:
-    """Titipan pelanggan di PT `entity_id` (G5-A T1, M1). Tanpa PT = jumlah semua PT (`deposit_balance`, keterangan saja —
+    """Titipan pelanggan di PT `entity_id` (G5-A T1, M1). G5-A R1 (T1 M-2) — PT kosong ("") = PT pemilik data, sama dengan
+    penulis; hanya `None` (tidak menyebut PT sama sekali) = jumlah semua PT (`deposit_balance`, keterangan saja —
     pemakaian titipan selalu menyebut PT dokumennya)."""
     from services import customer_deposit_service as _cds
-    if entity_id:
+    if entity_id is not None:
         return await _cds.saldo(customer_id, entity_id)
     c = await db.customers.find_one({"id": customer_id}, {"_id": 0, "deposit_balance": 1})
     return round(float((c or {}).get("deposit_balance", 0) or 0), 2)
