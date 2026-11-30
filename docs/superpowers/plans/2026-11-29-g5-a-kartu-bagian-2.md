@@ -297,3 +297,49 @@ muka `ap_advance` Dr 1-1400) → hutang 0, uang muka 200.000, bersih −200.000.
 (`verify_role_gate_api`, `verify_config_convention`, G3-C T4/T6, G3-D).
 
 - [ ] **Step 1:** Perbarui dokumen; jalankan penjaga; commit `[G5-A] T8 Dokumen …`.
+
+## Putaran perbaikan 2 — dua ember titipan terlacak (keputusan lead, 30 Nov)
+
+Masalah R1: `menunggu` dihitung ulang dari kwitansi ber-`unapplied_amount` dengan aturan HARI INI — tidak melacak konsumsi
+dan menilai ulang kwitansi lama saat pengaturan berubah ("kunci hantu", probe Q1a/Q1b); cek siap → pakai tidak satu tulisan
+(Q3); uang muka pesanan yang dipindah ke titipan kehilangan asal (Q2).
+
+**Data (dokumen pelanggan, satu versi `titipan_rev`):**
+* `titipan_per_pt.{PT}` (+ titipan lama di PT pemilik) = jumlah kedua ember PT itu (tetap).
+* `titipan_menunggu.{PT}.{id kwitansi asal}` = `{nominal, sebab, sejak, nomor, sumber}` — ember MENUNGGU per kwitansi asal.
+* `siap` PT = jumlah PT − Σ menunggu efektif PT (angka, dibaca dari dokumen yang sama → dicek di tulisan bersyarat yang
+  sama). Data lama tanpa entri = seluruhnya siap (perilaku hari ini, tanpa menulis).
+
+**Masuk ember (penulis satu pintu `customer_deposit_service.ubah(..., menunggu=entri)`):** sisa kwitansi uang baru
+(`amount − applied_total`, uang baru dialokasikan lebih dulu) menjadi entri bila kwitansinya DINILAI SAAT DIBUAT belum pasti:
+tunai titipan sales (`cash_holding_id`) kecuali PT `tercatat` + `finance.tunai_belum_disetor_dihitung`; giro/cek belum
+terverifikasi (semua dasar); non-tunai belum terverifikasi di PT `terverifikasi`. Kwitansi dari mutasi bank (`bank_line_id`)
+= pasti. Uang muka pesanan yang dipindah ke titipan (batal/kedaluwarsa, tutup sisa) membawa kepastian baris `kas` pesanan
+per kwitansi asal (rumus `dispatch_payment_gate._kwitansi_kas` + giro): bagian belum pasti = min(nominal dipindah, Σ baris
+kas kwitansi belum pasti), dibebankan per kwitansi asal.
+
+**Nilai efektif entri (dibaca saat menghitung, idempoten):** kwitansi batal / tidak ada → 0; titipan tunai `disetor`/`batal`
+→ 0, `dipegang`/`sebagian` → min(nominal, sisa belum disetor), dokumen titipan hilang → nominal; non-tunai
+`bank_verified` → 0, selain itu nominal. Pengaturan dasar bayar TIDAK dibaca ulang (kepastian dinilai saat uang masuk).
+
+**Peristiwa kepastian (idempoten, `customer_deposit_service.rapikan`):** setoran tunai diterima (`terima_setoran`) dan
+kwitansi cocok mutasi bank / giro cair (`bank_recon_service.sinkron_verifikasi_kwitansi`) → entri bernilai efektif 0
+dihapus, yang menyusut diperkecil; nominal yang dilepas dicatat di kwitansi (`titipan_dilepas`).
+**Kebalikan:** tautan mutasi dilepas (`bank_verified` kembali false) → entri dipasang lagi sebesar min(nominal yang dulu
+dilepas, siap sekarang) (`kunci_ulang`); bagian yang sudah terpakai tidak bisa ditarik — dicatat di kwitansi
+(`titipan_kunci_ulang.kurang`) dan Finance diberi tahu. Giro ditolak = kwitansi dibatalkan → entri dicabut di tulisan yang
+sama dengan penarikan titipannya (`ubah(..., cabut=id)`). Setoran yang sudah diterima tidak bisa dibatalkan di sistem (tidak
+ada kebalikan).
+
+**Pemakaian** (kwitansi pakai titipan + F1, keputusan selisih alokasikan/kembalikan, kasus, pembatalan kwitansi yang
+menarik kelebihannya) = `ubah(−)` bersyarat `titipan_rev` dengan batas `siap` (+ entri yang dicabut) — dua pemakaian
+bersamaan tidak bisa memakan ember menunggu (Q3). Eksposur kredit & tampilan siap/menunggu membaca kedua ember.
+
+**Data lama:** skrip `titipan_per_pt.py --cek` melaporkan titipan lama yang asalnya belum pasti menurut keadaan kwitansi
+hari ini (perkiraan, baca-saja, H3); tidak ada `--apply` untuk ini.
+
+**Pagar catat ganda diperluas (Q4/Q6):** setiap kwitansi non-tunai yang bukan dari laporan (manual, Terima titipan, dari
+mutasi) untuk pelanggan dengan Lapor titipan menunggu yang cocok → 409 "… Terima laporan itu dulu bila uangnya sah …";
+Terima Lapor titipan (tanpa mutasi) saat sudah ada kwitansi dari mutasi bank yang cocok → 409 berarah (jalan keluar: Terima
+bersama mutasinya sendiri, atau Tolak). Cocok = pelanggan & PT sama, nominal < `bank.kwitansi_otomatis_selisih_rp`, tanggal
+dalam `bank.date_window_days`; layar memakai daftar cocok dari server (aturan yang sama).

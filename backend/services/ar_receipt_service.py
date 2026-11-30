@@ -372,16 +372,19 @@ async def get_deposit_balance(customer_id: str, entity_id: Optional[str] = None)
     return round(float((c or {}).get("deposit_balance", 0) or 0), 2)
 
 
-async def _adjust_deposit(customer_id: str, delta: float, entity_id: str) -> None:
+async def _adjust_deposit(customer_id: str, delta: float, entity_id: str, *,
+                          menunggu: Optional[List[Dict[str, Any]]] = None, cabut: str = "") -> None:
     """KN-B08 + G5-A T1 — titipan pelanggan di PT `entity_id` (PT dokumen pemicu) berubah `delta`; pengurangan
     berprasyarat titipan PT itu cukup (tulis bersyarat `customer_deposit_service.ubah`): dua pemakaian bersamaan tidak
-    bisa membuat titipan negatif, dan titipan PT lain tidak pernah terpakai (409)."""
+    bisa membuat titipan negatif, dan titipan PT lain tidak pernah terpakai (409). G5-A R2 — dua ember: penambahan
+    dari uang belum pasti membawa entri `menunggu`; pengurangan dibatasi titipan SIAP (+ entri kwitansi `cabut`)."""
     from services import customer_deposit_service as _cds
-    await _cds.ubah(customer_id, entity_id, delta)
+    await _cds.ubah(customer_id, entity_id, delta, menunggu=menunggu, cabut=cabut)
 
 
 async def adjust_deposit(customer_id: str, delta: float, entity_id: str) -> None:
-    """FASE G-3 — penyesuaian deposit dari keputusan selisih pembayaran / kasus (publik). G5-A T1 — PT wajib."""
+    """FASE G-3 — penyesuaian deposit dari keputusan selisih pembayaran / kasus (publik). G5-A T1 — PT wajib. G5-A R2 —
+    pengurangan hanya dari titipan SIAP; penambahan (pengembalian pemakaian) kembali ke ember siap."""
     await _adjust_deposit(customer_id, delta, entity_id)
 
 
@@ -432,7 +435,10 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
         if not klaim.modified_count:
             return 0.0
         try:
-            await _adjust_deposit(order.get("customer_id") or "", held, order.get("entity_id") or "")   # G5-A — PT pesanan
+            # G5-A — PT pesanan; R2 (Q2) — bagian dari uang kwitansi yang belum pasti masuk ember menunggu
+            from services import customer_deposit_service as _cds
+            tunggu = await _cds.menunggu_dari_pesanan(order, held)
+            await _adjust_deposit(order.get("customer_id") or "", held, order.get("entity_id") or "", menunggu=tunggu)
         except Exception:
             await db.sales_orders.update_one({"id": order_id}, {"$set": {"advance_to_deposit.deposit_done": False}})
             raise
@@ -842,8 +848,8 @@ async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, An
                                                    created_by="system")
         except Exception as exc:  # noqa: BLE001
             logger.error("[create_receipt] rollback reklas deposit %s gagal: %s", receipt_id, exc)
-        if r.get("deposit_credited"):
-            await _adjust_deposit(customer_id, -float(r.get("unapplied_amount") or 0), entity_id)
+        if r.get("deposit_credited"):   # G5-A R2 — entri ember menunggu kwitansi ini ikut dicabut
+            await _adjust_deposit(customer_id, -float(r.get("unapplied_amount") or 0), entity_id, cabut=receipt_id)
         await db.ar_receipt_failures.insert_one({**r, "failed_at": now_iso()})
         await db.ar_receipts.delete_one({"id": receipt_id, "effects_done": False})
     await _adjust_deposit(customer_id, use_deposit_amount, entity_id)   # kompensasi reservasi
@@ -1002,7 +1008,11 @@ async def _create_receipt_after_reserve(payload, actor, customer, amount, use_de
                 _al.get("order_id"), number, exc)
 
     # P2-5 — sesuaikan saldo deposit customer (pemakaian sudah direservasi di awal — W2-017).
-    await _adjust_deposit(customer["id"], unapplied, entity_id)   # G5-A T1 — titipan PT kwitansi
+    # G5-A T1 — titipan PT kwitansi; R2 — sisa UANG BARU (uang baru dialokasikan lebih dulu) dari uang yang belum pasti
+    # saat dicatat masuk ember menunggu (`customer_deposit_service.sebab_uang_baru`).
+    from services import customer_deposit_service as _cds_r2
+    tunggu = await _cds_r2.menunggu_kwitansi(doc, max(0.0, round(amount - applied_total, 2))) if unapplied > EPS else []
+    await _adjust_deposit(customer["id"], unapplied, entity_id, menunggu=tunggu)
     await db.ar_receipts.update_one({"id": receipt_id}, {"$set": {"deposit_credited": True, "effects_done": True}})
 
     # ── FASE G-3 — selesaikan selisih pembayaran ────────────────────────────
@@ -1077,8 +1087,10 @@ async def void_receipt(receipt_id: str, actor: Dict[str, Any], reason: str = "")
     await periksa_periode_dokumen_409(r.get("entity_id") or "", tanggal_pembalik(r.get("receipt_date")) or None,
                                       jenis="pembatalan kwitansi")
     dep_delta = round(float(r.get("deposit_delta", 0) or 0), 2)
+    from services import customer_deposit_service as _cds_v   # G5-A R2 — siap + entri menunggu kwitansi ini
     if dep_delta > EPS and not ((r.get("void_intent") or {}).get("steps") or {}).get("deposit_pulled") \
-            and await get_deposit_balance(r.get("customer_id") or "", r.get("entity_id") or "") < dep_delta - EPS:
+            and await _cds_v.tersedia_untuk_cabut(r.get("customer_id") or "", r.get("entity_id") or "",
+                                                  receipt_id) < dep_delta - EPS:
         raise HTTPException(status_code=409, detail=_pesan_deposit_terpakai(r, dep_delta))
     # PK-19 — pembalik baris pembayaran tidak boleh membuat terbayar negatif (sudah dipindah lewat kasus) → 409 di sini,
     # sebelum niat dan efek apa pun.
@@ -1108,7 +1120,7 @@ async def void_receipt(receipt_id: str, actor: Dict[str, Any], reason: str = "")
         # EFEK 1 — P20 APAR-02 / W2-016: kelebihan bayar kwitansi ini ditarik atomik (CAS) lebih dulu.
         if dep_delta > EPS and not steps.get("deposit_pulled"):
             try:
-                await _adjust_deposit(r["customer_id"], -dep_delta, r.get("entity_id") or "")
+                await _adjust_deposit(r["customer_id"], -dep_delta, r.get("entity_id") or "", cabut=receipt_id)
             except HTTPException:
                 raise HTTPException(status_code=409, detail=_pesan_deposit_terpakai(r, dep_delta))
             await _void_step(receipt_id, {"$set": {"void_intent.steps.deposit_pulled": True}})

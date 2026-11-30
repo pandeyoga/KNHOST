@@ -24,18 +24,22 @@ menaikkan `titipan_rev`) — kelebihan kwitansi dan kompensasi (rollback, batal,
 persaingan. Titipan tidak menjurnal di sini: jurnal milik dokumen
 pemicunya (kwitansi, pindah uang muka, kasus, keputusan selisih) di PT dokumen itu.
 
-SIAP PAKAI vs MENUNGGU KEPASTIAN (G5-A R1, tinjauan T2 I-1 — keputusan lead, sejalan M3 "Kamis" / 10-CC-01): titipan dari
-uang yang BELUM PASTI boleh dicatat tetapi belum bisa dipakai. Belum pasti = sisa titipan kwitansi asalnya
-(`amount − applied_total`, uang baru dialokasikan lebih dulu) bila kwitansi itu:
-* tunai yang uangnya titipan di tangan pencatat (`cash_holdings` belum `disetor`; bagian = min(sisa titipan kwitansi,
-  sisa belum disetor)) — kecuali PT berdasar `tercatat` memilih `finance.tunai_belum_disetor_dihitung`;
-* giro/cek yang belum terverifikasi bank (giro belum cair) — semua dasar;
-* non-tunai yang belum terverifikasi bank di PT berdasar `terverifikasi` (`finance.tahan_kirim_dasar_bayar`).
-Aturan dasar & tunai = aturan gerbang bayar (`dispatch_payment_gate._basis`, `_tunai_dihitung`), jadi titipan dan
-pembayaran langsung ke pesanan menilai "pasti" dengan cara yang sama. `menunggu = min(titipan PT, Σ bagian belum pasti)`,
-`siap = titipan PT − menunggu` (status kwitansi hanya bergerak dari belum pasti ke pasti; pemakaian hanya mengambil
-titipan siap, jadi titipan menunggu tidak pernah termakan). Pemakaian (kwitansi pakai titipan, keputusan selisih
-alokasi/kembalikan, kasus) memeriksa `siap`; eksposur kredit hanya dikurangi titipan siap (`menunggu_eksposur`).
+SIAP PAKAI vs MENUNGGU KEPASTIAN — DUA EMBER TERLACAK (G5-A R2, keputusan lead; R1 menghitungnya ulang dari kwitansi
+dengan aturan hari ini → "kunci hantu", probe Q1a/Q1b): titipan dari uang yang BELUM PASTI boleh dicatat tetapi belum bisa
+dipakai sampai sumbernya pasti (sejalan M3 "Kamis" / 10-CC-01).
+* Ember MENUNGGU = `titipan_menunggu.{PT}.{id kwitansi asal}` = `{nominal, sebab, sejak, nomor, sumber}`, ditulis
+  `ubah(..., menunggu=[entri])` SAAT uangnya masuk: sisa uang baru kwitansi (`sebab_uang_baru`, dinilai saat itu — tunai
+  titipan sales kecuali PT `tercatat` + `finance.tunai_belum_disetor_dihitung`; giro/cek belum cair; non-tunai belum
+  terverifikasi di PT `terverifikasi`; kwitansi dari mutasi = pasti) dan uang muka pesanan yang dipindah ke titipan
+  (`menunggu_dari_pesanan`, kepastian baris `kas` pesanan per kwitansi asal).
+* Ember SIAP = jumlah PT (`saldo_dari`) − Σ menunggu EFEKTIF (`_efektif`: kwitansi batal → 0; titipan tunai disetor → 0,
+  sebagian → min(nominal, sisa belum disetor); non-tunai `bank_verified` → 0). Data lama tanpa entri = seluruhnya siap.
+* Pemakaian = `ubah(−)` bersyarat `titipan_rev` dengan batas SIAP di tulisan yang sama (dua pemakaian bersamaan tidak bisa
+  memakan ember menunggu — Q3); pembatalan kwitansi asal mencabut entrinya di tulisan yang sama (`cabut=`).
+* Peristiwa kepastian (`rapikan`: setoran diterima, cocok mutasi / giro cair) melepas entri yang bernilai efektif 0 dan
+  mencatat `ar_receipts.titipan_dilepas`; kebalikannya (`kunci_ulang`: tautan mutasi dilepas) mengunci lagi sebesar
+  min(yang dulu dilepas, siap sekarang) dan mencatat kekurangannya di kwitansi (`titipan_kunci_ulang`).
+Eksposur kredit dan tampilan siap/menunggu membaca kedua ember (`rincian`, `menunggu_eksposur`).
 """
 from __future__ import annotations
 
@@ -51,11 +55,13 @@ logger = logging.getLogger(__name__)
 
 FIELD_PT = "titipan_per_pt"
 FIELD_REV = "titipan_rev"
+FIELD_MENUNGGU = "titipan_menunggu"   # G5-A R2 — ember menunggu per PT per kwitansi asal
 EPS = 0.01
 PERCOBAAN = 8
 PESAN_KURANG = "Titipan pelanggan di PT ini tidak cukup (tersedia {tersedia})."
 PESAN_BERSAING = "Titipan pelanggan baru saja dipakai proses lain. Muat ulang lalu coba lagi."
-PROYEKSI = {"_id": 0, "id": 1, "name": 1, "entity_id": 1, "deposit_balance": 1, FIELD_PT: 1, FIELD_REV: 1}
+PROYEKSI = {"_id": 0, "id": 1, "name": 1, "entity_id": 1, "deposit_balance": 1, FIELD_PT: 1, FIELD_REV: 1,
+            FIELD_MENUNGGU: 1}
 
 
 def _f(x: Any) -> float:
@@ -135,21 +141,39 @@ def saringan_bertitipan(entity_id: Optional[str] = None) -> Dict[str, Any]:
                     {"entity_id": entity_id, "deposit_balance": {"$gt": EPS}}]}
 
 
-async def ubah(customer_id: str, entity_id: str, delta: float) -> None:
-    """Tambah (+) / kurangi (−) titipan pelanggan di PT `entity_id`. Pengurangan melebihi titipan PT itu → 409
-    `PESAN_KURANG` tanpa tulisan. PT kosong → PT pemilik data pelanggan (data lama tanpa PT)."""
+async def ubah(customer_id: str, entity_id: str, delta: float, *,
+               menunggu: Optional[List[Dict[str, Any]]] = None, cabut: str = "") -> None:
+    """Tambah (+) / kurangi (−) titipan pelanggan di PT `entity_id`. PT kosong → PT pemilik data pelanggan.
+
+    G5-A R2 — dua ember. Penambahan: `menunggu` = entri ember menunggu `{receipt_id, nominal, sebab, nomor, sumber}`
+    (Σ nominal ≤ delta; sisanya siap), satu `$inc` tanpa syarat versi. Pengurangan: dibatasi titipan SIAP PT itu (+ nilai
+    efektif entri `cabut` — kwitansi asal yang dibatalkan, entrinya dihapus di tulisan yang sama), bersyarat `titipan_rev`;
+    kurang → 409 (`pesan_kurang`) tanpa tulisan; kalah balapan → baca ulang (≤ `PERCOBAAN`) → 409 `PESAN_BERSAING`."""
     d = round(float(delta or 0), 2)
-    if abs(d) < EPS:
+    if abs(d) < EPS and not cabut:
         return
-    if d > 0:   # G5-A R1 (T1 M-1) — penambahan tanpa syarat versi
+    if d > 0 and not cabut:   # G5-A R1 (T1 M-1) — penambahan tanpa syarat versi
         c = await baca(customer_id)
         if not c:
             return
         eid = str(entity_id or "") or (c.get("entity_id") or "")
         inc: Dict[str, float] = {"deposit_balance": d, FIELD_REV: 1}
+        setel: Dict[str, Any] = {"updated_at": now_iso()}
         if eid:
             inc[f"{FIELD_PT}.{eid}"] = d
-        await db.customers.update_one({"id": customer_id}, {"$inc": inc, "$set": {"updated_at": now_iso()}})
+            lama = entri_pt(c, eid)
+            sisa = d
+            for e in menunggu or []:
+                rid, nom = str(e.get("receipt_id") or ""), round(min(_f(e.get("nominal")), sisa), 2)
+                if not rid or nom <= EPS:
+                    continue
+                kunci = f"{FIELD_MENUNGGU}.{eid}.{rid}"
+                inc[f"{kunci}.nominal"] = round(inc.get(f"{kunci}.nominal", 0.0) + nom, 2)
+                setel.update({f"{kunci}.sebab": e.get("sebab") or "", f"{kunci}.nomor": e.get("nomor") or "",
+                              f"{kunci}.sumber": e.get("sumber") or "kwitansi",
+                              f"{kunci}.sejak": (lama.get(rid) or {}).get("sejak") or now_iso()})
+                sisa = round(sisa - nom, 2)
+        await db.customers.update_one({"id": customer_id}, {"$inc": inc, "$set": setel})
         from services import customer_balance_service as _cbs
         await _cbs.refresh_safe(customer_id, eid or None)
         return
@@ -159,16 +183,24 @@ async def ubah(customer_id: str, entity_id: str, delta: float) -> None:
             raise HTTPException(status_code=409, detail=PESAN_KURANG.format(tersedia=rupiah(0)))
         pemilik = c.get("entity_id") or ""
         eid = str(entity_id or "") or pemilik
+        ent = entri_pt(c, eid)
+        eff = await _efektif(ent)
+        r = _ringkas(c, eid, ent, eff)
+        lepas = eff.get(cabut, 0.0) if cabut else 0.0
+        if -d > r["siap"] + lepas + EPS:
+            raise HTTPException(status_code=409, detail=pesan_kurang({**r, "siap": round(r["siap"] + lepas, 2)}, -d))
         inc: Dict[str, float] = {"deposit_balance": d, FIELD_REV: 1}
-        tersedia = saldo_dari(c, eid)
-        if tersedia < -d - EPS:
-            raise HTTPException(status_code=409, detail=PESAN_KURANG.format(tersedia=rupiah(max(tersedia, 0))))
-        lama = max(sisa_lama(c), 0.0) if eid and eid == pemilik else 0.0
-        dari_buku = round(-d - min(lama, -d), 2)   # titipan lama di PT pemilik dipakai lebih dulu
-        if dari_buku > EPS and eid:
-            inc[f"{FIELD_PT}.{eid}"] = -dari_buku
-        res = await db.customers.update_one({"id": customer_id, FIELD_REV: c.get(FIELD_REV)},
-                                            {"$inc": inc, "$set": {"updated_at": now_iso()}})
+        if d < 0:
+            lama = max(sisa_lama(c), 0.0) if eid and eid == pemilik else 0.0
+            dari_buku = round(-d - min(lama, -d), 2)   # titipan lama di PT pemilik dipakai lebih dulu
+            if dari_buku > EPS and eid:
+                inc[f"{FIELD_PT}.{eid}"] = -dari_buku
+        elif d > 0 and eid:
+            inc[f"{FIELD_PT}.{eid}"] = d
+        ops: Dict[str, Any] = {"$inc": inc, "$set": {"updated_at": now_iso()}}
+        if cabut and cabut in ent:
+            ops["$unset"] = {f"{FIELD_MENUNGGU}.{eid}.{cabut}": ""}
+        res = await db.customers.update_one({"id": customer_id, FIELD_REV: c.get(FIELD_REV)}, ops)
         if res.modified_count:
             from services import customer_balance_service as _cbs   # CR-T2 — titipan di saldo tersimpan (turunan)
             await _cbs.refresh_safe(customer_id, eid or None)
@@ -197,7 +229,7 @@ def ganti_pemilik(existing: Dict[str, Any], entity_baru: str, oleh: str) -> Tupl
             {"$inc": {f"{FIELD_PT}.{lama_pt}": lama, FIELD_REV: 1}, "$push": {"titipan_pemetaan": catat}})
 
 
-# ─── G5-A R1 (T2 I-1) — titipan siap pakai vs menunggu kepastian (lihat kepala modul) ─────────────────────────────────
+# ─── G5-A R1/R2 — titipan siap pakai vs menunggu kepastian: dua ember terlacak (lihat kepala modul) ─────────────────
 SEBAB_TUNAI = "tunai belum disetor"
 SEBAB_GIRO = "giro belum cair"
 SEBAB_TRANSFER = "transfer belum cocok mutasi bank"
@@ -207,81 +239,255 @@ PESAN_MENUNGGU = ("Titipan pelanggan di PT ini yang siap dipakai {siap}; {menung
                   "dan baru bisa dipakai sesudah {langkah}.")
 
 
-async def baris_menunggu(customer_id: str, entity_id: str) -> List[Dict[str, Any]]:
-    """Kwitansi pelanggan di PT itu yang sisa titipannya belum pasti → `[{receipt_id, number, receipt_date, method,
-    sebab, amount}]` (aturan di kepala modul). Satu kueri kwitansi bersisa + satu kueri titipan tunai."""
-    from services import dispatch_payment_gate as dpg
-    from services.cash_holding_service import TERBUKA, _sisa
-    from services.customer_balance_service import GIRO
-    from services.payment_method_service import is_cash
-    cache: Dict = {}
-    basis = await dpg._basis(entity_id, cache)                                       # noqa: SLF001
-    tunai_dihitung = basis != "terverifikasi" and await dpg._tunai_dihitung(entity_id, cache)   # noqa: SLF001
-    rcs = [rc async for rc in db.ar_receipts.find(
-        {"customer_id": customer_id or "__none__", "entity_id": entity_id, "status": {"$ne": "void"},
-         "unapplied_amount": {"$gt": EPS}},
-        {"_id": 0, "id": 1, "number": 1, "amount": 1, "applied_total": 1, "method": 1, "payment_method_code": 1,
-         "bank_verified": 1, "cash_holding_id": 1, "receipt_date": 1})]
-    hids = sorted({rc["cash_holding_id"] for rc in rcs if rc.get("cash_holding_id")})
-    titipan: Dict[str, Dict[str, Any]] = {}
-    if hids:
-        async for h in db.cash_holdings.find({"id": {"$in": hids}},
-                                             {"_id": 0, "id": 1, "status": 1, "amount": 1, "deposited_amount": 1}):
-            titipan[h["id"]] = h
-    tunai: Dict[str, bool] = {}
-    out: List[Dict[str, Any]] = []
-    for rc in rcs:
-        dari = round(_f(rc.get("amount")) - _f(rc.get("applied_total")), 2)
-        if dari <= EPS:
-            continue
-        cara = str(rc.get("payment_method_code") or rc.get("method") or "").lower()
-        hid = rc.get("cash_holding_id") or ""
-        if hid:
-            if tunai_dihitung:
-                continue
-            h = titipan.get(hid)
-            if h is None:
-                belum = _f(rc.get("amount"))   # gagal-tertutup: dokumen titipan hilang = belum disetor
-            elif h.get("status") in TERBUKA:
-                belum = _sisa(h)
+def entri_pt(customer: Optional[Dict[str, Any]], entity_id: str) -> Dict[str, Dict[str, Any]]:
+    """Ember menunggu PT itu apa adanya: {id kwitansi asal: entri}."""
+    return dict(((customer or {}).get(FIELD_MENUNGGU) or {}).get(str(entity_id or "")) or {})
+
+
+async def _efektif(entri: Dict[str, Dict[str, Any]]) -> Dict[str, float]:
+    """Nilai efektif tiap entri menunggu menurut keadaan kwitansi asalnya SEKARANG (idempoten; tanpa tulisan): kwitansi
+    batal / tidak ada → 0; titipan tunai `disetor` → 0, `dipegang`/`sebagian` → min(nominal, sisa belum disetor), dokumen
+    titipan hilang / `batal` (kwitansi sedang dibatalkan) → nominal (gagal-tertutup); non-tunai `bank_verified` → 0,
+    selain itu nominal. Pengaturan dasar
+    bayar TIDAK dibaca ulang (kepastian dinilai saat uang masuk)."""
+    if not entri:
+        return {}
+    from services.cash_holding_service import DISETOR, TERBUKA, _sisa
+    rcs = {r["id"]: r async for r in db.ar_receipts.find(
+        {"id": {"$in": sorted(entri)}}, {"_id": 0, "id": 1, "status": 1, "bank_verified": 1, "cash_holding_id": 1})}
+    hids = sorted({r.get("cash_holding_id") for r in rcs.values() if r.get("cash_holding_id")})
+    titipan = {h["id"]: h async for h in db.cash_holdings.find(
+        {"id": {"$in": hids}}, {"_id": 0, "id": 1, "status": 1, "amount": 1, "deposited_amount": 1})} if hids else {}
+    out: Dict[str, float] = {}
+    for rid, e in entri.items():
+        nom, rc = _f((e or {}).get("nominal")), rcs.get(rid)
+        if nom <= EPS or not rc or rc.get("status") == "void":
+            out[rid] = 0.0
+        elif rc.get("cash_holding_id"):
+            h = titipan.get(rc["cash_holding_id"])
+            if h is None or h.get("status") not in (*TERBUKA, DISETOR):
+                out[rid] = nom   # hilang (gagal-tertutup) / `batal` saat kwitansinya sedang dibatalkan (entri dicabut)
             else:
-                continue                        # disetor (pasti) / batal (kwitansinya ikut batal)
-            amt, sebab = round(min(dari, belum), 2), SEBAB_TUNAI
-        elif rc.get("bank_verified"):
-            continue
-        elif cara in GIRO:
-            amt, sebab = dari, SEBAB_GIRO
-        elif basis == "terverifikasi":
-            if cara not in tunai:
-                tunai[cara] = bool(await is_cash(entity_id, cara))
-            if tunai[cara]:
-                continue
-            amt, sebab = dari, SEBAB_TRANSFER
+                out[rid] = round(min(nom, max(_sisa(h), 0.0)), 2) if h.get("status") in TERBUKA else 0.0
         else:
-            continue
-        if amt > EPS:
-            out.append({"receipt_id": rc.get("id"), "number": rc.get("number") or "",
-                        "receipt_date": rc.get("receipt_date") or "", "method": cara, "sebab": sebab, "amount": amt})
+            out[rid] = 0.0 if rc.get("bank_verified") else nom
     return out
 
 
-async def rincian(customer_id: str, entity_id: str) -> Dict[str, Any]:
-    """Titipan pelanggan di PT itu dipecah: `{entity_id, saldo, siap, menunggu, pending: baris_menunggu, per_sebab}`.
-    PT kosong = PT pemilik data (tafsir `saldo_dari`)."""
-    c = await baca(customer_id)
-    eid = str(entity_id or "") or ((c or {}).get("entity_id") or "")
+def _ringkas(c: Optional[Dict[str, Any]], eid: str, ent: Dict[str, Dict[str, Any]],
+             eff: Dict[str, float]) -> Dict[str, Any]:
     total = saldo_dari(c, eid)
-    rows = await baris_menunggu(customer_id, eid) if (c and eid and total > EPS) else []
-    tunggu = round(min(max(total, 0.0), sum(r["amount"] for r in rows)), 2)
+    rows = [{"receipt_id": rid, "number": (ent[rid] or {}).get("nomor") or "", "sebab": (ent[rid] or {}).get("sebab") or "",
+             "sejak": (ent[rid] or {}).get("sejak") or "", "sumber": (ent[rid] or {}).get("sumber") or "kwitansi",
+             "amount": v} for rid, v in eff.items() if v > EPS]
+    rows.sort(key=lambda x: (x["sejak"], x["receipt_id"]))
+    tunggu = round(min(max(total, 0.0), sum(x["amount"] for x in rows)), 2)
     per: Dict[str, float] = {}
-    for r in rows:
-        per[r["sebab"]] = round(per.get(r["sebab"], 0.0) + r["amount"], 2)
+    for x in rows:
+        per[x["sebab"]] = round(per.get(x["sebab"], 0.0) + x["amount"], 2)
     return {"entity_id": eid, "saldo": total, "siap": round(max(total - tunggu, 0.0), 2) if total > 0 else total,
             "menunggu": tunggu, "pending": rows, "per_sebab": per}
 
 
+async def rincian(customer_id: str, entity_id: str) -> Dict[str, Any]:
+    """Titipan pelanggan di PT itu dalam dua ember: `{entity_id, saldo, siap, menunggu, pending: [entri efektif],
+    per_sebab}`. PT kosong = PT pemilik data (tafsir `saldo_dari`)."""
+    c = await baca(customer_id)
+    eid = str(entity_id or "") or ((c or {}).get("entity_id") or "")
+    ent = entri_pt(c, eid)
+    return _ringkas(c, eid, ent, await _efektif(ent))
+
+
 async def siap(customer_id: str, entity_id: str) -> float:
     return (await rincian(customer_id, entity_id))["siap"]
+
+
+async def tersedia_untuk_cabut(customer_id: str, entity_id: str, receipt_id: str) -> float:
+    """Titipan yang boleh ditarik bila kwitansi asal `receipt_id` dibatalkan: siap + nilai efektif entrinya."""
+    c = await baca(customer_id)
+    eid = str(entity_id or "") or ((c or {}).get("entity_id") or "")
+    ent = entri_pt(c, eid)
+    eff = await _efektif(ent)
+    return round(_ringkas(c, eid, ent, eff)["siap"] + eff.get(receipt_id, 0.0), 2)
+
+
+async def sebab_uang_baru(receipt: Dict[str, Any]) -> str:
+    """Sebab uang baru kwitansi belum pasti SAAT DICATAT ("" = pasti): tunai titipan sales (`cash_holding_id`) kecuali PT
+    `tercatat` + `finance.tunai_belum_disetor_dihitung`; giro/cek belum terverifikasi (semua dasar); non-tunai belum
+    terverifikasi di PT `terverifikasi`. Kwitansi dari mutasi bank (`bank_line_id`) / sudah terverifikasi = pasti. Aturan
+    dasar & tunai = gerbang bayar (`dispatch_payment_gate`)."""
+    from services import dispatch_payment_gate as dpg
+    from services.customer_balance_service import GIRO
+    from services.payment_method_service import is_cash
+    if receipt.get("bank_line_id") or receipt.get("bank_verified"):
+        return ""
+    eid = receipt.get("entity_id") or ""
+    cache: Dict = {}
+    basis = await dpg._basis(eid, cache)                                              # noqa: SLF001
+    if receipt.get("cash_holding_id"):
+        if basis != "terverifikasi" and await dpg._tunai_dihitung(eid, cache):       # noqa: SLF001
+            return ""
+        return SEBAB_TUNAI
+    cara = str(receipt.get("payment_method_code") or receipt.get("method") or "").lower()
+    if cara in GIRO:
+        return SEBAB_GIRO
+    if basis == "terverifikasi" and not await is_cash(eid, cara):
+        return SEBAB_TRANSFER
+    return ""
+
+
+async def menunggu_kwitansi(receipt: Dict[str, Any], nominal: float) -> List[Dict[str, Any]]:
+    """Entri ember menunggu untuk sisa uang baru kwitansi (`nominal`), atau [] bila uangnya pasti."""
+    sebab = await sebab_uang_baru(receipt)
+    if not sebab or _f(nominal) <= EPS:
+        return []
+    return [{"receipt_id": receipt["id"], "nominal": _f(nominal), "sebab": sebab, "nomor": receipt.get("number") or "",
+             "sumber": "kwitansi"}]
+
+
+async def menunggu_dari_pesanan(order: Dict[str, Any], amount: float) -> List[Dict[str, Any]]:
+    """G5-A R2 (Q2) — uang muka pesanan yang dipindah ke titipan (batal/kedaluwarsa, tutup sisa) membawa kepastian baris
+    `kas` pesanan per kwitansi asal (`dispatch_payment_gate._kwitansi_kas`: titipan tunai belum disetor penuh, terverifikasi,
+    tunai) + giro belum cair. Bagian belum pasti = min(`amount`, Σ baris kas kwitansi belum pasti), dibebankan per kwitansi
+    asal urut baris. → entri ember menunggu (sumber `uang_muka:{pesanan}`)."""
+    from services import dispatch_payment_gate as dpg
+    from services.ar_allocation_service import payment_kind
+    from services.customer_balance_service import GIRO
+    sisa = _f(amount)
+    if sisa <= EPS:
+        return []
+    rows = await dpg._baris_pembayaran(order)                                         # noqa: SLF001
+    eid = order.get("entity_id") or ""
+    cache: Dict = {}
+    await dpg._kwitansi_kas(order, rows, cache)                                       # noqa: SLF001
+    basis = await dpg._basis(eid, cache)                                              # noqa: SLF001
+    tunai_dihitung = basis != "terverifikasi" and await dpg._tunai_dihitung(eid, cache)   # noqa: SLF001
+    per: Dict[str, float] = {}
+    for r in rows:
+        if payment_kind(r) == "kas" and r.get("receipt_id"):
+            per[r["receipt_id"]] = round(per.get(r["receipt_id"], 0.0) + _f(r.get("amount")), 2)
+    info = {rc["id"]: rc async for rc in db.ar_receipts.find(
+        {"id": {"$in": sorted(per)}}, {"_id": 0, "id": 1, "number": 1, "method": 1, "payment_method_code": 1,
+                                       "bank_line_id": 1})} if per else {}
+    out: List[Dict[str, Any]] = []
+    for rid, amt in per.items():
+        if amt <= EPS or sisa <= EPS:
+            continue
+        k = cache.get(("rc", rid)) or {}
+        rc = info.get(rid) or {}
+        cara = str(rc.get("payment_method_code") or rc.get("method") or "").lower()
+        if k.get("titipan_terbuka"):
+            sebab = "" if tunai_dihitung else SEBAB_TUNAI
+        elif k.get("verified") or rc.get("bank_line_id"):
+            sebab = ""
+        elif cara in GIRO:
+            sebab = SEBAB_GIRO
+        elif basis == "terverifikasi" and not k.get("tunai"):
+            sebab = SEBAB_TRANSFER
+        else:
+            sebab = ""
+        if not sebab:
+            continue
+        take = round(min(sisa, amt), 2)
+        out.append({"receipt_id": rid, "nominal": take, "sebab": sebab, "nomor": rc.get("number") or "",
+                    "sumber": f"uang_muka:{order.get('id') or ''}"})
+        sisa = round(sisa - take, 2)
+    return out
+
+
+async def rapikan(customer_id: str, entity_id: str, karena: str = "") -> List[str]:
+    """Peristiwa kepastian (idempoten): entri ember menunggu yang nilai efektifnya 0 dihapus, yang menyusut (setoran
+    sebagian) diperkecil — bersyarat `titipan_rev`. Nominal yang dilepas dicatat di kwitansi asal (`titipan_dilepas`,
+    bahan `kunci_ulang`). Tidak pernah melempar (efek samping peristiwa). → id kwitansi yang entrinya berubah."""
+    try:
+        for _ in range(PERCOBAAN):
+            c = await baca(customer_id)
+            eid = str(entity_id or "") or ((c or {}).get("entity_id") or "")
+            ent = entri_pt(c, eid)
+            if not c or not ent:
+                return []
+            eff = await _efektif(ent)
+            unset: Dict[str, str] = {}
+            setel: Dict[str, Any] = {}
+            dilepas: Dict[str, float] = {}
+            for rid, e in ent.items():
+                nom, v = _f((e or {}).get("nominal")), eff.get(rid, 0.0)
+                if v <= EPS:
+                    unset[f"{FIELD_MENUNGGU}.{eid}.{rid}"] = ""
+                    dilepas[rid] = nom
+                elif v < nom - EPS:
+                    setel[f"{FIELD_MENUNGGU}.{eid}.{rid}.nominal"] = v
+                    dilepas[rid] = round(nom - v, 2)
+            if not dilepas:
+                return []
+            ops: Dict[str, Any] = {"$inc": {FIELD_REV: 1}, "$set": {**setel, "updated_at": now_iso()}}
+            if unset:
+                ops["$unset"] = unset
+            res = await db.customers.update_one({"id": customer_id, FIELD_REV: c.get(FIELD_REV)}, ops)
+            if not res.modified_count:
+                continue
+            for rid, nom in dilepas.items():
+                await db.ar_receipts.update_one({"id": rid}, {"$inc": {"titipan_dilepas.nominal": nom},
+                                                              "$set": {"titipan_dilepas.at": now_iso(),
+                                                                       "titipan_dilepas.karena": karena,
+                                                                       "titipan_dilepas.entity_id": eid}})
+            from services import customer_balance_service as _cbs
+            await _cbs.refresh_safe(customer_id, eid or None)
+            return list(dilepas)
+        logger.warning("[titipan] rapikan %s/%s kalah balapan terus — dibaca efektif sampai peristiwa berikutnya",
+                       customer_id, entity_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.error("[titipan] rapikan %s/%s gagal: %s", customer_id, entity_id, exc)
+    return []
+
+
+async def kunci_ulang(receipt_id: str, sebab: str = SEBAB_TRANSFER, karena: str = "") -> Dict[str, float]:
+    """Peristiwa KEBALIKAN (tautan mutasi dilepas → `bank_verified` kembali false): titipan yang dulu dilepas kwitansi ini
+    (`titipan_dilepas.nominal`) dikunci lagi sebesar min(yang dilepas, siap sekarang) — bagian yang sudah terpakai tidak
+    bisa ditarik; kekurangannya dicatat di kwitansi (`titipan_kunci_ulang`) dan jejak audit. Tidak pernah melempar.
+    → `{diminta, dikunci, kurang}`."""
+    try:
+        rc = await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0, "id": 1, "number": 1, "customer_id": 1,
+                                                                "entity_id": 1, "titipan_dilepas": 1, "status": 1})
+        lepas = _f(((rc or {}).get("titipan_dilepas") or {}).get("nominal"))
+        if not rc or lepas <= EPS or rc.get("status") == "void":
+            return {}
+        cid = rc.get("customer_id") or ""
+        for _ in range(PERCOBAAN):
+            c = await baca(cid)
+            if not c:
+                return {}
+            eid = ((rc.get("titipan_dilepas") or {}).get("entity_id") or rc.get("entity_id") or c.get("entity_id")
+                   or "")
+            ent = entri_pt(c, eid)
+            r = _ringkas(c, eid, ent, await _efektif(ent))
+            kunci = round(min(lepas, max(r["siap"], 0.0)), 2)
+            kurang = round(lepas - kunci, 2)
+            k = f"{FIELD_MENUNGGU}.{eid}.{receipt_id}"
+            ops: Dict[str, Any] = {"$inc": {FIELD_REV: 1}, "$set": {"updated_at": now_iso()}}
+            if kunci > EPS:
+                ops["$inc"][f"{k}.nominal"] = kunci
+                ops["$set"].update({f"{k}.sebab": sebab, f"{k}.nomor": rc.get("number") or "",
+                                    f"{k}.sumber": "kunci_ulang",
+                                    f"{k}.sejak": (ent.get(receipt_id) or {}).get("sejak") or now_iso()})
+            res = await db.customers.update_one({"id": cid, FIELD_REV: c.get(FIELD_REV)}, ops)
+            if not res.modified_count:
+                continue
+            hasil = {"diminta": lepas, "dikunci": kunci, "kurang": kurang}
+            await db.ar_receipts.update_one({"id": receipt_id}, {
+                "$inc": {"titipan_dilepas.nominal": -lepas},
+                "$set": {"titipan_kunci_ulang": {**hasil, "at": now_iso(), "karena": karena}}})
+            if kurang > EPS:
+                from dependencies import audit
+                await audit("system", "titipan_kunci_ulang_kurang", "ar_receipt", receipt_id,
+                            {**hasil, "number": rc.get("number") or "", "customer_id": cid, "karena": karena},
+                            scope_entity_id=eid)
+            from services import customer_balance_service as _cbs
+            await _cbs.refresh_safe(cid, eid or None)
+            return hasil
+    except Exception as exc:  # noqa: BLE001
+        logger.error("[titipan] kunci ulang kwitansi %s gagal: %s", receipt_id, exc)
+    return {}
 
 
 def kalimat_menunggu(r: Dict[str, Any]) -> str:
@@ -308,7 +514,8 @@ def pesan_kurang(r: Dict[str, Any], amount: float) -> str:
 
 
 async def periksa_cukup(customer_id: str, entity_id: str, amount: float) -> float:
-    """Tanpa tulisan: titipan SIAP PAKAI PT itu (→ angka) atau 400 bila `amount` melebihinya (`pesan_kurang`)."""
+    """Tanpa tulisan: titipan SIAP PAKAI PT itu (→ angka) atau 400 bila `amount` melebihinya (`pesan_kurang`). Pagar
+    sebenarnya ada di tulisan bersyarat `ubah` (pemeriksaan ini hanya supaya galat datang sebelum tulisan apa pun)."""
     r = await rincian(customer_id, entity_id)
     pesan = pesan_kurang(r, amount)
     if pesan:
@@ -317,9 +524,9 @@ async def periksa_cukup(customer_id: str, entity_id: str, amount: float) -> floa
 
 
 async def menunggu_eksposur(customer_id: str, entity_id: str, *, giro_dihitung: bool) -> float:
-    """Bagian titipan PT itu yang TIDAK mengurangi eksposur kredit: titipan menunggu kepastian — kecuali giro belum cair
-    bila PT menghitung giro belum cair di eksposur (`ar.eksposur_giro_belum_cair`): giro itu sudah ditambahkan sebagai
-    "giro belum cair", jadi titipannya dibiarkan mengurangi supaya tidak terhitung dua kali (bersihnya tetap 0)."""
+    """Bagian titipan PT itu yang TIDAK mengurangi eksposur kredit: ember menunggu — kecuali giro belum cair bila PT
+    menghitung giro belum cair di eksposur (`ar.eksposur_giro_belum_cair`): giro itu sudah ditambahkan sebagai "giro belum
+    cair", jadi titipannya dibiarkan mengurangi supaya tidak terhitung dua kali (bersihnya tetap 0)."""
     r = await rincian(customer_id, entity_id)
     jumlah = sum(x["amount"] for x in r["pending"] if not (giro_dihitung and x["sebab"] == SEBAB_GIRO))
     return round(min(max(r["saldo"], 0.0), jumlah), 2)

@@ -439,8 +439,26 @@ async def terima_setoran(dep_id: str, actor: Dict[str, Any], account_id: str) ->
             "receive_intent.status": "done", "receive_intent.done_at": now_iso(), "updated_at": now_iso()}))
     finally:
         await _saga.release("cash_deposits", dep_id, token)
+    await _lepas_titipan_pelanggan(d)
     await _buka_tahan_sesudah_setor(d, actor)
     return _bentuk_setoran(await _setoran(dep_id))
+
+
+async def _lepas_titipan_pelanggan(dep: Dict[str, Any]) -> None:
+    """G5-A R2 — peristiwa kepastian: setoran DITERIMA → ember menunggu titipan pelanggan yang asalnya kwitansi tunai
+    setoran ini dilepas ke siap (`customer_deposit_service.rapikan`, idempoten; yang baru disetor sebagian diperkecil).
+    Efek samping: tidak pernah menggagalkan setoran."""
+    try:
+        from services import customer_deposit_service as _cds
+        hids = [a.get("holding_id") for a in dep.get("allocations") or [] if a.get("holding_id")]
+        pasangan = {(h.get("customer_id") or "", h.get("entity_id") or "")
+                    async for h in db.cash_holdings.find({"id": {"$in": hids}},
+                                                         {"_id": 0, "customer_id": 1, "entity_id": 1})}
+        for cid, eid in sorted(pasangan):
+            if cid:
+                await _cds.rapikan(cid, eid, f"setoran {dep.get('number') or dep.get('id')}")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[cash_holding] lepas titipan pelanggan sesudah setoran %s gagal: %s", dep.get("id"), exc)
 
 
 async def _buka_tahan_sesudah_setor(dep: Dict[str, Any], actor: Dict[str, Any]) -> List[str]:

@@ -17,7 +17,8 @@ Hitung tangan (PT `ent_ksc`, `pembayaran.sales_terima_tunai = titipan`):
      eksposur: titipan dihitung 0. Setoran 150.000 diterima → siap 150.000; pakai 100.000 → siap 50.000; eksposur −50.000.
   U2 sales tunai 120.000 untuk pesanan 100.000 → kelebihan 20.000 menunggu.
   U3 giro titipan 70.000 (Finance) → menunggu (giro belum cair) sampai terverifikasi bank.
-  U4 PT berdasar `terverifikasi`: transfer titipan 80.000 → menunggu (transfer belum cocok mutasi bank) → terverifikasi → siap.
+  U4 PT berdasar `terverifikasi`: transfer titipan 80.000 → menunggu (transfer belum cocok mutasi bank) → terverifikasi → siap
+     (R2: transfer 30.000 yang dicatat sebelum PT pindah dasar tetap siap).
 
     python -m pytest backend/tests_mem/test_G5A_R1_T2_titipan_menunggu.py -n 0 -q -p no:cacheprovider
 """
@@ -158,7 +159,9 @@ async def test_G5A_R1_T2_U4_transfer_belum_cocok_mutasi_di_PT_terverifikasi(klie
         assert r.status_code == 200, r.text
         d = await _deposit(klien, siap)
         assert "transfer belum cocok mutasi bank" in {x["sebab"] for x in d["pending"]}
-        assert d["deposit_pending"] == 20_000 + 30_000 + 80_000           # transfer 30.000 kini juga belum terverifikasi
+        # G5-A R2 — kepastian dinilai SAAT uang masuk: transfer 30.000 yang dicatat di dasar `tercatat` tetap siap
+        # (R1 dulu ikut menguncinya sesudah PT pindah dasar — "kunci hantu", probe Q1a)
+        assert d["deposit_pending"] == 20_000 + 80_000
         await db.ar_receipts.update_many({"customer_id": siap["P"], "method": "transfer"},
                                          {"$set": {"bank_verified": True}})                            # FIXTURE: cocok
         assert (await _deposit(klien, siap))["deposit_pending"] == 20_000
