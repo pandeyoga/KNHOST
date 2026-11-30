@@ -305,7 +305,11 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
         example="Rp 1.000.000 · kasir Soreang mencatat belanja Rp 1.250.000 → menunggu persetujuan rekan lain",
         consumers=_TITIK["pengeluaran_kas_kecil"] + ("services/petty_expense_service.py:batas_lokasi",
                                                      f"{_DC}:butuh_orang_kedua"),
-        related=(kunci_min_orang("pengeluaran_kas_kecil"), "kas.pengeluaran_lampiran")),
+        related=(kunci_min_orang("pengeluaran_kas_kecil"), "kas.pengeluaran_lampiran"),
+        # G5-C R1 (T2 M3) — tab Kontrol dua orang hanya mengubah lapisan Semua PT / satu PT; lapisan LOKASI diubah di panel
+        # "Atur per lokasi" kartu Pusat Pengaturan ini (tab itu menautkannya per baris).
+        edit_at={"view": "settings-dual-control",
+                 "label": "Persetujuan › Kontrol dua orang (semua PT / satu PT); per lokasi: Atur per lokasi di bawah"}),
 }
 #: KF-T4 — kartu di "Semua pengaturan" tanpa editor: kontrol dua orang diubah di satu tempat (tab Kontrol dua orang).
 _EDIT_AT = {"view": "settings-dual-control", "label": "Persetujuan › Kontrol dua orang"}
@@ -343,8 +347,8 @@ for _x in KONTROL_AKSI:
     if _x["punya_nominal"] and _x["aksi"] in _BATAS_KHUSUS:
         # G5-C — batas khusus boleh menulis lingkupnya sendiri (pengeluaran kas kecil berlapis lokasi); bawaan G.
         E(kunci_batas(_x["aksi"]), group="persetujuan", section=_x["sub_judul"], type="money",
-          risk="high", requires_reason=True, permission=("settings", "manage"), edit_at=_EDIT_AT,
-          **{"scopes": G, **_BATAS_KHUSUS[_x["aksi"]]})
+          risk="high", requires_reason=True, permission=("settings", "manage"),
+          **{"scopes": G, "edit_at": _EDIT_AT, **_BATAS_KHUSUS[_x["aksi"]]})
     elif _x["punya_nominal"]:
         E(kunci_batas(_x["aksi"]), group="persetujuan", section=_x["sub_judul"], type="money", default=0, min=0, max=1000000000000,
           step=1000000, unit="Rp", scopes=G, **_konvensi(_x["aksi"]),

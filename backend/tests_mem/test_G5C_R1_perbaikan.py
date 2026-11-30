@@ -506,3 +506,15 @@ async def test_R1_T1M4_realisasi_kategori_menunggu_jurnal_kas(klien, db, pt, kas
     r = await klien.post(f"/api/finance/posting-failures/cash_transaction/{kas['id']}/retry", headers=pt["h"])
     assert r.status_code == 200, r.text
     assert sum((await bs._actual_by_category(sc, tahun)).get("transportasi", {}).values()) == awal + 12_345
+
+
+# ── T2 M3 — batas per lokasi menunjuk tempat yang bisa mengubah lapisan lokasi ───────────────────────────────────────
+async def test_R1_T2M3_batas_lokasi_menunjuk_panel_per_lokasi(klien, pt):
+    import config_registry as registry
+    k = registry.require("kontrol.pengeluaran_kas_kecil.batas_nominal")
+    assert k["edit_at"]["view"] == "settings-dual-control" and "per lokasi" in k["edit_at"]["label"]
+    assert "per lokasi" not in registry.require("kontrol.kas_keluar_manual.batas_nominal")["edit_at"]["label"]
+    r = await klien.get("/api/kontrol/aturan", headers=pt["h"], params={"entity_id": pt["id"]})
+    baris = {x["aksi"]: x for x in r.json()["rows"]}
+    assert baris["pengeluaran_kas_kecil"]["batas_per_lokasi"] is True
+    assert baris["kas_keluar_manual"]["batas_per_lokasi"] is False and baris["reimbursement"]["batas_per_lokasi"] is False
