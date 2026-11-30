@@ -2038,6 +2038,13 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                                              _tulisan_akhir_saga(order, tl_awal))
     if res.matched_count != 1:
         raise HTTPException(status_code=409, detail="Kunci penerimaan sudah dilepas proses lain — muat ulang order.")
+    if tutup_kiriman and float(tutup_kiriman.get("nilai") or 0) > 0.005 and tutup_kiriman.get("per_roll"):
+        # Tinjauan akhir G6 M-3 — EFEK nilai penutup ke biaya roll kiriman segera sesudah tulisan akhir (pola selisih
+        # faktur & susut abnormal), tidak menunggu resep jurnal sampai ke situ: jurnal yang lebih dulu gagal tidak lagi
+        # menahan biaya roll (roll terjual di sela memakai biaya lama). Idempoten per `ref`; resep memanggilnya lagi.
+        from services import makloon_ap_service as _ap_t
+        await _ap_t.terapkan_ke_roll(tutup_kiriman["ref"], tutup_kiriman["per_roll"], naik=True, actor=actor_name,
+                                     alasan="makloon_tutup_kiriman")
     await _post_step_gl(order, step)
     await _link_staged_receipts(pend, data.get("grn_id") or "", service_bill_id, seq)
     await _release_leftover_reservation(order, actor_name)
