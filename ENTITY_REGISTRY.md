@@ -2490,15 +2490,20 @@ vendor_bills (tambahan G4-C):
   bill_type="expense" (tagihan biaya, tanpa PO: po_id="") · ap_ledger  usaha | biaya — POTRET jenis hutang saat dibuat
     (tagihan biaya selalu "biaya"; tagihan kampanye "biaya" bila pemasoknya non-produk DAN PT memakai tagihan biaya)
   items[]: description · expense_account_code · expense_account_name · line_total (unit "jasa", qty 1)
-  dpp · ppn_amount (≤ ⌈DPP × tarif PPN PT pada bill_date⌉) · grand_total · editors[] (pengubah draf) · attachments[]
-  kontrol_potret (dual_control.potret_keputusan aksi `tagihan_biaya`, saat diajukan) · submitted_by(_id)
+  total_amount (harga) · dpp (DPP nilai lain bila aturan PT memakainya) · ppn_rate · ppn_mode · dpp_nilai_lain · is_pkp ·
+  tax_snapshot (aturan pajak PT pada bill_date, R1) · ppn_amount (≤ ⌈harga × tarif efektif⌉) · grand_total ·
+  editors[] (pengubah draf + pengunggah/penghapus lampiran) · attachments[]
+  kontrol_potret (dual_control.potret_keputusan aksi `tagihan_biaya`; ditulis dalam tulisan ajukan/posting bersyarat
+  versi `updated_at`, R1 C6-1) · submitted_by(_id) · void_gl_status/void_gl_error/void_journal_entry_id (pembalik batal,
+  `post_durable`, R1 I6-1)
   Jurnal (gl_service.post_vendor_bill, tanggal = bill_date): Dr akun beban per baris + Dr PPN masukan / Cr akun hutang
     dari `gl_service.akun_hutang_dokumen` (ap_ledger "biaya" → 2-1120 Hutang Biaya, kebutuhan `hutang.biaya`; lainnya
     `pembelian.hutang`). Bayar/kontrabon/selisih bayar membaca akun yang sama lewat `akun_hutang_rujukan` (INV-HB-01).
   Router: routers/expense_bills.py (/api/expense-bills: buat, ubah, lampiran, ajukan/setujui/tolak/batalkan; izin
     `expense_bill.*`) + routers/vendor_bills.py (daftar/rincian/ringkasan per jenis: `vendor_bill.view` → usaha,
     `expense_bill.view` → biaya; `?ledger=usaha|biaya`; bayar/ajukan/batal per jenis `_izin_jenis`)
-  Antrean: approval_backlog_service.QUEUES `expense_bill` (Pusat Persetujuan) · Meja Keuangan `tagihan_biaya`
+  Antrean: approval_backlog_service.QUEUES `expense_bill` (Pusat Persetujuan) · Meja Keuangan `tagihan_biaya` — satu
+    definisi `vendor_kind.Q_TAGIHAN_BIAYA` (tagihan biaya ATAU berpotret Hutang Biaya, termasuk tagihan kampanye; R1 M9-1)
   Sakelar PT: `tagihan_biaya.aktif` (bawaan mati) · `tagihan_biaya.wajib_lampiran` · batas `kontrol.tagihan_biaya.*`
 contra_bons (tambahan G4-C): ap_ledger  usaha | biaya — satu jenis per kontrabon (campur ditolak); kontrabon biaya
   menolak potongan retur beli, uang muka pemasok, selisih 3-way; bayar butuh `expense_bill.pay`
