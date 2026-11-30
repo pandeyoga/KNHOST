@@ -553,6 +553,20 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   redaktor `services/nominal.py`, satu middleware respons `services/redaksi_respons.py` (menggantikan middleware atribut
   stok + biaya OD). Kelompok harga beli, piutang, hutang, komisi & gaji, laporan keuangan, kas & bank: isiannya
   terdaftar, izinnya lahir bersama penegakannya (G9-A). Katalog/daftar harga/POS menunggu M38.
+- 2026-11-30 G4-A Kartu pelanggan & pemasok Bagian 1 (E1–E4; pemilik "E: ya semua"; rencana
+  `docs/superpowers/plans/2026-11-29-kartu-pihak-bagian-1.md` + "Revisi G4"): kartu pop-up **lebar penuh** (1.400 px);
+  kartu pelanggan bagian baru **Pesanan & Surat Jalan** (pertama & bawaan) — barang langsung tampil di bawah baris,
+  tim sales, SJ per **muatan** G1-E ("Pengiriman ke-n", tahap, roll, nilai tagihan, cetak per muatan & Rekap Pengiriman);
+  semua daftar kartu **"Tampilkan: Semua | Terbuka"** (bawaan Semua, tersimpan per sesi) dan **berhalaman di server**
+  (10 baris): jadwal tagihan, nota denda, kasus; rekening koran bawaan **12 bulan** + rentang cepat. Kartu pemasok: barang
+  di baris tagihan/PO/retur, faktur di bawah kontrabon, bagian **Penerimaan** (GRN, ringkasan hitung; hitung buta tidak
+  bocor), `/suppliers/{id}/360` tanpa larik penuh (+ `counts`). Pintu baca `GET /api/customers/{id}/card/{orders|
+  shipments|penalties|cases}` dan `GET /api/suppliers/{id}/card/{tagihan|kontrabon|pembayaran|po|retur|biaya_masuk|
+  penerimaan}` (izin = izin daftar sumber; tanpa izin baru, tanpa pengaturan baru). Satu cakupan pesanan untuk kartu &
+  jadwal tagihan: milik sendiri + penanggung jawab tagih (M2, O1-6). Kolom uang terdaftar di redaktor nominal G3-C
+  (kolom tetap, "Rp ••••"; kelompok piutang/hutang/harga beli masih `rencana`). Indeks `shipments (order_id, created_at)`,
+  `goods_receipts (partner_id, created_at)`. Uji `test_KP1_kartu_pelanggan.py`, `test_KP1_kartu_pemasok.py`, jest
+  `kartuPihak1*`.
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).

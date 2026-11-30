@@ -238,13 +238,16 @@ test("U5 — Semua PT: tombol simpan dan bayar mati dengan petunjuknya", async (
 
 // ── U15 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Cermin tabel bagian server (`services/party_card.py`): bagian → izin (salah satu cukup).
-const C_SEC = [["ringkasan", [["payment_plan", "view"], ["credit_profile", "view"]]], ["tagihan", [["payment_plan", "view"]]],
+// G4-A (Kartu Bagian 1) — + `pesanan_sj` (pelanggan) dan `penerimaan` (pemasok).
+const C_SEC = [["ringkasan", [["payment_plan", "view"], ["credit_profile", "view"]]], ["pesanan_sj", [["order", "view"], ["wms", "view"]]],
+  ["tagihan", [["payment_plan", "view"]]],
   ["pembayaran", [["ar_receipt", "view"]]], ["denda_kasus", [["penalty", "view"], ["finance_case", "view"]]],
   ["tindak_lanjut", [["order", "view"]]], ["rekening_koran", [["credit_profile", "view"], ["ar_receipt", "view"]]],
   ["riwayat", [["order", "view"]]]];
 const S_SEC = [["ringkasan", [["vendor_bill", "view"]]], ["tagihan", [["vendor_bill", "view"]]], ["kontrabon", [["contra_bon", "view"]]],
   ["pembayaran", [["vendor_bill", "view"]]], ["retur", [["purchase_return", "view"]]],
-  ["po_biaya", [["purchase_order", "view"], ["landed_cost", "view"]]], ["lainnya", [["supplier", "view"]]]];
+  ["po_biaya", [["purchase_order", "view"], ["landed_cost", "view"]]], ["penerimaan", [["goods_receipt", "view"], ["purchase_order", "view"]]],
+  ["lainnya", [["supplier", "view"]]]];
 const secOf = (perms, table) => table.filter(([, izin]) => izin.some(([r, a]) => can(perms, r, a))).map(([k]) => k);
 // Endpoint GET yang boleh dipanggil kartu → izin (salah satu cukup).
 const GET_IZIN = [
@@ -255,20 +258,31 @@ const GET_IZIN = [
   [/\/store-credit\/ledger$/, [["ar_receipt", "view"]]], [/\/customers\/[^/]+\/statement$/, [["credit_profile", "view"], ["ar_receipt", "view"]]],
   [/\/suppliers\/[^/]+\/(360|price-list|scorecard)$/, [["supplier", "view"]]], [/\/products$/, [["product", "view"]]],
   [/\/audit/, [["audit", "view"]]],
+  // G4-A — pintu daftar kartu (cermin `services/party_card_lists.CUSTOMER_LISTS` & `supplier_card_lists.SUPPLIER_LISTS`).
+  [/\/customers\/[^/]+\/card\/orders$/, [["order", "view"]]], [/\/customers\/[^/]+\/card\/shipments$/, [["order", "view"], ["wms", "view"]]],
+  [/\/customers\/[^/]+\/card\/penalties$/, [["penalty", "view"]]], [/\/customers\/[^/]+\/card\/cases$/, [["finance_case", "view"]]],
+  [/\/suppliers\/[^/]+\/card\/(tagihan|pembayaran)$/, [["vendor_bill", "view"]]], [/\/suppliers\/[^/]+\/card\/kontrabon$/, [["contra_bon", "view"]]],
+  [/\/suppliers\/[^/]+\/card\/po$/, [["purchase_order", "view"]]], [/\/suppliers\/[^/]+\/card\/retur$/, [["purchase_return", "view"]]],
+  [/\/suppliers\/[^/]+\/card\/biaya_masuk$/, [["landed_cost", "view"]]],
+  [/\/suppliers\/[^/]+\/card\/penerimaan$/, [["goods_receipt", "view"], ["purchase_order", "view"]]],
 ];
 function izinGet(perms) {
   const salah = [];
   for (const [url] of mockGet.mock.calls) {
     const path = url.replace(/^\/api/, "").split("?")[0];
     const aturan = GET_IZIN.find(([re]) => re.test(path));
-    if (!aturan) continue;
+    if (!aturan) {
+      if (/\/card\//.test(path)) salah.push(`${path} (pintu kartu tanpa aturan cermin)`);   // G4-A — daftar kartu baru wajib dicerminkan
+      continue;
+    }
     if (!aturan[1].some(([r, a]) => can(perms, r, a))) salah.push(path);
   }
   return salah;
 }
-const LABEL_C = { tagihan: "Tagihan & Jadwal", pembayaran: "Pembayaran", denda_kasus: "Denda & Kasus", tindak_lanjut: "Tindak Lanjut",
+const LABEL_C = { pesanan_sj: "Pesanan & Surat Jalan", tagihan: "Tagihan & Jadwal", pembayaran: "Pembayaran", denda_kasus: "Denda & Kasus", tindak_lanjut: "Tindak Lanjut",
   rekening_koran: "Rekening Koran", riwayat: "Riwayat Lain" };
-const LABEL_S = { tagihan: "Tagihan", kontrabon: "Kontrabon", pembayaran: "Pembayaran", retur: "Retur", po_biaya: "PO & Biaya Masuk", lainnya: "Lainnya" };
+const LABEL_S = { tagihan: "Tagihan", kontrabon: "Kontrabon", pembayaran: "Pembayaran", retur: "Retur", po_biaya: "PO & Biaya Masuk",
+  penerimaan: "Penerimaan", lainnya: "Lainnya" };
 
 test.each(Object.keys(BUILTIN.permissions))("U15 — kartu pelanggan & pemasok, peran bawaan %s: bagian = izin; tanpa GET tanpa izin", async (role) => {
   const perms = BUILTIN.permissions[role];
@@ -290,6 +304,7 @@ test.each(Object.keys(BUILTIN.permissions))("U15 — kartu pelanggan & pemasok, 
       purchase_orders: can(perms, "purchase_order", "view") ? [] : null, landed_costs: can(perms, "landed_cost", "view") ? [] : null,
       documents: [], price_history: [] },
     "/price-list": [], "/scorecard": { metrics: {} },
+    "/card/": { items: [], total: 0, page: 1, page_size: 10, has_more: false },   // G4-A — daftar kartu berhalaman
   });
   // Kartu hanya dibuka pemegang izin lihat (`CustomerCardLink`/`SupplierCardLink`): tanpa izin → nama teks biasa.
   if (can(perms, "customer", "view")) {
