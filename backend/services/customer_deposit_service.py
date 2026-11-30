@@ -25,7 +25,7 @@ pemicunya (kwitansi, pindah uang muka, kasus, keputusan selisih) di PT dokumen i
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -151,6 +151,27 @@ async def ubah(customer_id: str, entity_id: str, delta: float) -> None:
             await _cbs.refresh_safe(customer_id, eid or None)
             return
     raise HTTPException(status_code=409, detail=PESAN_BERSAING)
+
+
+SEBAB_GANTI_PEMILIK = "ganti PT pemilik"
+PESAN_GANTI_BERSAING = "Titipan pelanggan ini sedang berubah. Muat ulang lalu simpan lagi."
+
+
+def ganti_pemilik(existing: Dict[str, Any], entity_baru: str, oleh: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """G5-A R1 (tinjauan T1 I-1) — PT pemilik data pelanggan berganti: titipan lama (dibaca milik PT pemilik) DIPINDAH ke
+    buku PT pemilik LAMA dalam tulisan yang sama dengan pergantiannya, supaya tidak ikut pindah PT tanpa jurnal.
+
+    → (saringan tambahan, operasi tambahan) untuk `find_one_and_update` pemanggil: bersyarat PT pemilik lama + `titipan_rev`
+    yang dibaca (kalah balapan = tidak ada dokumen → pemanggil menjawab 409 `PESAN_GANTI_BERSAING`). Tanpa titipan lama
+    atau PT tidak berubah → ({}, {})."""
+    lama_pt = existing.get("entity_id") or ""
+    lama = sisa_lama(existing)
+    if not lama_pt or lama_pt == (entity_baru or "") or abs(lama) <= EPS:
+        return {}, {}
+    catat = {"at": now_iso(), "oleh": oleh, "pt": lama_pt, "amount": lama, "sebab": SEBAB_GANTI_PEMILIK,
+             "pt_baru": entity_baru}
+    return ({"entity_id": lama_pt, FIELD_REV: existing.get(FIELD_REV)},
+            {"$inc": {f"{FIELD_PT}.{lama_pt}": lama, FIELD_REV: 1}, "$push": {"titipan_pemetaan": catat}})
 
 
 async def periksa_cukup(customer_id: str, entity_id: str, amount: float) -> float:

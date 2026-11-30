@@ -281,10 +281,21 @@ async def update_customer(customer_id: str, payload: GenericPatch, request: Requ
         await _grp.assert_new_customer_allowed(
             data.get("name", existing.get("name", "")),
             data.get("npwp", existing.get("npwp", "")))
+    # G5-A R1 (T1 I-1, keputusan M1) — ganti PT pemilik data: titipan lama (dibaca milik PT pemilik) dipindah ke buku PT
+    # pemilik LAMA dalam tulisan yang sama (bersyarat), jadi tidak ikut pindah PT tanpa jurnal.
+    from services import customer_deposit_service as _cds
+    saring, ops = ({}, {})
+    if "entity_id" in data:
+        saring, ops = _cds.ganti_pemilik(existing, data.get("entity_id") or "", actor.get("name", ""))
     customer = await db.customers.find_one_and_update(
-        {"id": customer_id}, {"$set": data},
+        {"id": customer_id, **saring}, {"$set": data, **ops},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER
     )
+    if customer is None:
+        raise HTTPException(status_code=409, detail=_cds.PESAN_GANTI_BERSAING)
+    if ops:
+        from services import customer_balance_service as _cbs   # titipan per PT di saldo tersimpan kedua PT
+        await _cbs.refresh_safe(customer_id)
     await audit(actor["name"], "customer_updated", "customer", customer_id,
                 {k: customer.get(k) for k in data}, before={k: existing.get(k) for k in data})
     out = await enrich_customer(customer, with_credit=True)
