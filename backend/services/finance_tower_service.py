@@ -35,6 +35,10 @@ async def _cash_position(scope: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return {"total": round(total, 2), "accounts": lines}
 
 
+#: Id kolom umur hutang Menara Keuangan (tetap; batasnya `ap.aging_buckets`, G2-D).
+TOWER_AP_KEYS = ("d0_30", "d31_60", "d61_90", "d90_plus")
+
+
 async def _ap_summary(scope: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     from services import report_basis as rb
     today = rb.tanggal_buku()
@@ -43,7 +47,11 @@ async def _ap_summary(scope: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     q: Dict[str, Any] = {"status": {"$in": PAYABLE_BILL_STATUSES}, "payment_status": {"$ne": "paid"}, **(scope or {})}
     bills = [b async for b in db.vendor_bills.find(q, {"_id": 0})]
     term_cache: Dict[str, int] = {}
-    aging = {"d0_30": 0.0, "d31_60": 0.0, "d61_90": 0.0, "d90_plus": 0.0}
+    # G2-D (4a, audit 05-A2-1) — batas kolom dari `ap.aging_buckets` PT yang dilihat (beberapa/semua PT = grup); id kolom
+    # tetap, judulnya `aging_labels`. Kolom pertama memuat juga tagihan yang belum jatuh tempo (seperti sebelumnya).
+    from services.vendor_bill_service import batas_umur_hutang
+    batas = await batas_umur_hutang(rb.pt_tunggal(scope))
+    aging = {k: 0.0 for k in TOWER_AP_KEYS}
     total = 0.0
     top: List[Dict[str, Any]] = []
     for b in bills:
@@ -53,7 +61,7 @@ async def _ap_summary(scope: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         total += out
         due, _basis = await rb.jatuh_tempo_tagihan(b, term_cache)
         days = rb.hari_antara(due, today) if due else 0
-        bk = "d0_30" if days <= 30 else "d31_60" if days <= 60 else "d61_90" if days <= 90 else "d90_plus"
+        bk = rb.kelompok_hari(days, batas, TOWER_AP_KEYS)
         aging[bk] = round(aging[bk] + out, 2)
         top.append({"number": b.get("bill_number"), "party": b.get("supplier_name", ""),
                     "party_id": b.get("supplier_id", ""), "amount": out, "days": days})
@@ -68,7 +76,8 @@ async def _ap_summary(scope: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         g["bill_count"] += 1
         g["days"] = max(g["days"], t["days"])
     grouped = sorted(by_party.values(), key=lambda x: x["amount"], reverse=True)
-    return {"outstanding": round(total, 2), "aging": aging, "top": grouped[:5]}
+    return {"outstanding": round(total, 2), "aging": aging, "top": grouped[:5],
+            "aging_labels": rb.judul_kelompok(batas, TOWER_AP_KEYS, mulai=0)}
 
 
 def _pl_snapshot(stmt: Dict[str, Any]) -> Dict[str, Any]:

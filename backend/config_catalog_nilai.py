@@ -301,3 +301,20 @@ E("esign.max_attempts", group="dokumen", section="tanda-tangan", type="int", def
   example="5 → salah kode kelima membatalkan permintaan tanda tangan",
   consumers=("services/esign_service.py:verify_and_sign",), **_P)
 # ── akhir blok KF-T7 ───────────────────────────────────────────────────────────────────────────────────────────────
+
+# ═══ G2-D (4a) — nilai kecil yang dulu ditulis mati (audit 29 Nov `05_nilai_aturan_tertanam.md` A2-x, A4-1; `08` NL-07;
+# `09` NL-01/NL-06; `12` CC-05). Bawaan = perilaku sebelum G2-D (uji "angka sama" di `tests_mem/test_G2D_T*`). Konvensi
+# G2-D: setiap kunci menulis `permission=`, `scopes=`, `bertanggal=` (penjaga INV-CFG-KONV). ═══════════════════════════
+_TIDAK_BERTANGGAL = {"bertanggal": False}
+
+# ── Umur hutang (T4) — satu batas untuk Hutang › Tagihan, Hutang per Pemasok, kartu pemasok, Menara Keuangan, GR/IR ──
+E("ap.aging_buckets", group="pembelian", section="umur-hutang", type="list", default=[30, 60, 90],
+  scopes=_GE, permission=("accounting", "manage"), items="int_asc", **_TIDAK_BERTANGGAL,
+  label="Kelompok umur hutang (hari)",
+  help="Batas hari tiap kolom umur hutang pemasok dan barang diterima yang belum ditagih (GR/IR). 30, 60, 90 berarti "
+       "kolom 1–30, 31–60, 61–90, dan di atas 90 hari lewat jatuh tempo; tiga batas pertama yang dipakai.",
+  impact="Kolom umur di Hutang › Tagihan, Hutang per Pemasok, kartu pemasok, Menara Keuangan, dan daftar GR/IR mengikuti "
+         "batas ini; judul kolomnya ikut berubah.",
+  example="15, 45, 75 → tagihan lewat 20 hari masuk kolom 16–45 hari",
+  consumers=("services/vendor_bill_service.py:batas_umur_hutang", "services/vendor_bill_service.py:ap_aging_bucket"),
+  related=("ar.aging_buckets",), risk="low")

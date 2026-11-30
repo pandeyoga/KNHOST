@@ -30,7 +30,7 @@ import { SupplierCardLink } from "../cards/partyCards";
 import PaySupplierModal from "../payments/PaySupplierModal";
 import APSupplierDetail from "./APSupplierDetail";
 import PayManyBillsModal from "./PayManyBillsModal";
-import { CSV_PEMASOK, SARINGAN, URUTAN, apBucketColumns, filterSupplierRows, potonganOf, sumSupplierRows } from "./apPartyApi";
+import { CSV_PEMASOK, URUTAN, apBucketColumns, filterSupplierRows, lewatLabel, potonganOf, saringanUntuk, sumSupplierRows } from "./apPartyApi";
 
 const sel = "!h-auto !w-auto min-w-[200px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13";
 const TONE = { "1-30": "text-kn-warning-text", "31-60": "text-kn-warning-text", "61-90": "text-kn-danger-text", ">90": "text-kn-danger-text" };
@@ -99,7 +99,7 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
   const kartu = [
     { k: "semua", label: "Total hutang", value: formatCurrency(tot.outstanding), icon: Wallet, hint: `${tot.supplier_count || 0} pemasok · ${tot.bill_count || 0} tagihan`, testId: "ap-party-kpi-total" },
     { k: "lewat", label: "Lewat jatuh tempo", value: formatCurrency(tot.overdue), icon: AlertTriangle, tone: "var(--kn-danger-text)", testId: "ap-party-kpi-overdue" },
-    { k: "lewat60", label: "Lewat lebih dari 60 hari", value: formatCurrency(Number(tot.aging?.["61-90"] || 0) + Number(tot.aging?.[">90"] || 0)), icon: AlertTriangle, tone: "var(--kn-danger-text)", testId: "ap-party-kpi-60" },
+    { k: "lewat60", label: lewatLabel(data?.aging_batas), value: formatCurrency(Number(tot.aging?.["61-90"] || 0) + Number(tot.aging?.[">90"] || 0)), icon: AlertTriangle, tone: "var(--kn-danger-text)", testId: "ap-party-kpi-60" },
     { k: "potongan", label: "Potongan belum dipakai", value: formatCurrency(Number(tot.advance || 0) + Number(tot.debit_notes || 0)), icon: PiggyBank, hint: "nota debit + uang muka", testId: "ap-party-kpi-credit" },
   ].map(({ k, ...c }) => ({ ...c, active: saring === k, onClick: () => setSaring(saring === k ? "semua" : k) }));
 
@@ -127,7 +127,7 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
           <SearchInput testId="ap-party-search" placeholder="Cari pemasok / PT…" value={q} onChange={setQ}
             className="min-w-[200px] flex-1 sm:max-w-[300px]" />
           <KNSelect data-testid="ap-party-filter" aria-label="Saringan" value={saring} onValueChange={(v) => setSaring(v || "semua")}
-            options={SARINGAN} className={sel} />
+            options={saringanUntuk(data?.aging_batas)} className={sel} />
           <KNSelect data-testid="ap-party-sort" aria-label="Urutan" value={urut} onValueChange={(v) => setUrut(v || "telat")}
             options={URUTAN} className={sel} />
         </ListToolbar>

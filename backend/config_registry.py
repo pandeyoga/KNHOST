@@ -173,6 +173,11 @@ _sisip_sub_kft7("bank-kasus", _S("uang-muka-karyawan", "Uang muka karyawan (PD) 
 # G1-B (TAX-S) — dokumen Setor pajak: daftar jenis setoran (`tax.setor_pajak_jenis`) dan pagar kas manual
 # (`tax.setor_pajak_kata_kas_manual`). Sub-judul "Pajak" sudah 13 kunci; dua kunci baru di sub-judul sendiri.
 _sisip_sub_kft7("pajak-pembukuan", _S("setor-pajak", "Setor pajak"), sesudah="pajak")
+# G2-D (4a) — nilai yang dulu ditulis mati (`config_catalog_nilai.py` blok G2-D): umur hutang & jatuh tempo pemasok
+# ("Tagihan pemasok & kontrabon" sudah 14 kunci), penagihan & Meja Kredit, dan jendela/warna umur meja kerja.
+_sisip_sub_kft7("pembelian", _S("umur-hutang", "Umur hutang & jatuh tempo"), sesudah="tagihan")
+_sisip_sub_kft7("pembayaran-pelanggan", _S("penagihan", "Penagihan & Meja Kredit"), sesudah="kredit")
+_sisip_sub_kft7("persetujuan", _S("meja-kerja", "Meja kerja: jendela & warna umur"), sesudah="tenggat-pengingat")
 GROUPS.append({"id": "keamanan", "label": "Keamanan akun & sesi", "order": 14,
                "question": "Berapa kali salah sandi sebelum akun dikunci, dan berapa lama sesi masuk berlaku?",
                "sections": [_S("masuk", "Salah sandi & lama sesi")]})
