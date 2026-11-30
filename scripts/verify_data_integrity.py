@@ -1523,6 +1523,44 @@ async def layer_fixed_asset_invariants(db):
             results["pass"] += 1
             line("PASS", G, f"FA-5: GL aset dalam penyelesaian == Σ biaya ADP berjalan ({exp_adp:.0f})")
 
+    # FA-6 (G6-C putaran perbaikan 1, D2) — piutang pelepasan aset: saldo akun `aset.piutang_pelepasan` (pemetaan +
+    # riwayatnya + potret `disposal.receivable_account`) == Σ sisa piutang pelepasan (`disposal.receivable_outstanding`).
+    # Akun ini khusus piutang pelepasan (tanpa bawaan, H4), jadi tidak tercampur saldo piutang lain.
+    piutang = [a for a in assets if (a.get("disposal") or {}).get("payment") == "piutang"]
+    piu_codes = {(a.get("disposal") or {}).get("receivable_account") for a in piutang} - {None, ""}
+    for koll, kolom in (("gl_account_mappings", ("account_code",)), ("gl_account_mapping_history",
+                                                                     ("from_code", "to_code"))):
+        async for m in db[koll].find({"key": "aset.piutang_pelepasan"}, {"_id": 0}):
+            piu_codes |= {m.get(k) for k in kolom} - {None, ""}
+    if piu_codes:
+        exp_piu = round(sum(float((a.get("disposal") or {}).get("receivable_outstanding") or 0) for a in piutang), 2)
+        actual_piu = round(sum(gl_net.get(c, 0.0) for c in piu_codes), 2)
+        akun_piu = ", ".join(sorted(piu_codes))
+        if abs(actual_piu - exp_piu) > 0.5:
+            results["fail"] += 1
+            line("FAIL", R, f"FA-6: GL piutang pelepasan ({akun_piu})={actual_piu:.0f} ≠ Σsisa piutang pelepasan="
+                            f"{exp_piu:.0f}", "→ pelunasan / pelepasan secara piutang tidak seimbang di GL")
+        else:
+            results["pass"] += 1
+            line("PASS", G, f"FA-6: GL piutang pelepasan ({akun_piu}) == Σ sisa piutang pelepasan ({exp_piu:.0f})")
+    # FA-6b — per aset: diterima == Σ pelunasan tercatat, dan sisa == piutang − diterima
+    v6b = []
+    for a in piutang:
+        d = a.get("disposal") or {}
+        diterima = round(sum(float(r.get("amount") or 0) for r in d.get("receipts") or []), 2)
+        if abs(round(float(d.get("received") or 0), 2) - diterima) > 0.01 or abs(
+                round(float(d.get("receivable") or 0) - float(d.get("received") or 0), 2)
+                - round(float(d.get("receivable_outstanding") or 0), 2)) > 0.01:
+            v6b.append(a.get("number") or a.get("id"))
+    if piutang:
+        if v6b:
+            results["fail"] += 1
+            line("FAIL", R, f"FA-6b: {len(v6b)} aset piutang pelepasan received≠Σpelunasan / sisa≠piutang−diterima: "
+                            f"{v6b[:5]}", "→ register pelunasan piutang pelepasan drift")
+        else:
+            results["pass"] += 1
+            line("PASS", G, f"FA-6b: received == Σ pelunasan, sisa == piutang − diterima ({len(piutang)} aset)")
+
 
 async def layer_budget_invariants(db):
     """R6.3 — Budget Control: konsistensi master anggaran & kebijakan per entitas."""
