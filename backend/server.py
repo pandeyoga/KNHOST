@@ -257,6 +257,10 @@ from routers import credit_profiles as _credit_profiles  # noqa: E402 — CR-T1 
 app.include_router(_credit_profiles.router)
 from routers import customer_balances as _customer_balances  # noqa: E402 — CR-T2 jadwal tagihan & saldo piutang tersimpan
 app.include_router(_customer_balances.router)
+from routers import customer_card_lists as _customer_card_lists  # noqa: E402 — G4-A daftar kartu pelanggan berhalaman
+app.include_router(_customer_card_lists.router)
+from routers import supplier_card_lists as _supplier_card_lists  # noqa: E402 — G4-A daftar kartu pemasok berhalaman
+app.include_router(_supplier_card_lists.router)
 from routers import credit_desk as _credit_desk  # noqa: E402 — CR-T5 daftar kerja Kredit & Plafon, rekening koran pelanggan
 app.include_router(_credit_desk.router)
 from routers import incentive as _incentive  # noqa: E402 — KM-T1 Meja Insentif: target per PT, fakta, pencocokan

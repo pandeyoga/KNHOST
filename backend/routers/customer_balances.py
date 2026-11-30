@@ -54,6 +54,12 @@ async def billing_schedule(customer_id: str, request: Request, entity_id: Option
     q: Dict[str, Any] = {"customer_id": customer_id, "entity_id": eid, "status": {"$nin": sorted(DEAD_STATUSES)}}
     if status == "open":
         q["payment_status"] = {"$ne": "paid"}
+    # G4-A (R5; M2, O1-6) — satu cakupan pesanan untuk semua daftar kartu: pengguna berkakupan sendiri hanya melihat
+    # tagihan pesanan miliknya / yang ia tagih (sama dengan kartu › Pesanan & Surat Jalan).
+    from services.party_card_lists import lingkup_pesanan
+    lingkup = await lingkup_pesanan(actor, customer)
+    if lingkup is not None:
+        q = {"$and": [q, lingkup.clause]}
     orders = [o async for o in db.sales_orders.find(q, {"_id": 0})]
     per = await bss.lines_for_orders(orders, {customer_id: customer})
     rows = [r for v in per.values() for r in v["rows"] if status == "all" or r["outstanding"] > 0.0049]

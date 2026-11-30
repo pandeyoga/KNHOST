@@ -132,6 +132,8 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     ],
     "shipments": [
         [("entity_id", A), ("created_at", A)],
+        # G4-A — kartu pelanggan › Surat Jalan (id pesanan → muatan) dan SJ per pesanan (`shipment_load_service`).
+        [("order_id", A), ("created_at", A)],
     ],
     "credit_notes": [
         [("entity_id", A), ("created_at", A)],
@@ -193,6 +195,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("status", A), ("created_at", D)],
         [("lines.target.task_id", A)],
         [("source.po_ids", A)],
+        [("partner_id", A), ("created_at", D)],   # G4-A — kartu pemasok › Penerimaan
         [("entity_id", A), ("files.sha256_original", A)],
     ],
     "supplier_dn_profiles": [[("entity_id", A), ("partner_id", A)]],

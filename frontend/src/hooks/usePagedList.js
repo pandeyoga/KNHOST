@@ -38,6 +38,7 @@ export function usePagedList(endpoint, opts = {}) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(initialSize);
   const [hasMore, setHasMore] = useState(false);
+  const [raw, setRaw] = useState(null);   // G4-A — badan jawaban utuh (kunci di luar amplop, mis. `totals` jadwal tagihan)
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [debSearch, setDebSearch] = useState(search);
@@ -71,6 +72,7 @@ export function usePagedList(endpoint, opts = {}) {
       });
       if (seq !== reqSeq.current) return;   // respons kadaluarsa → abaikan
       const d = res.data;
+      setRaw(d);
       if (Array.isArray(d)) {
         setItems(d);
         setTotal(d.length);
@@ -85,6 +87,7 @@ export function usePagedList(endpoint, opts = {}) {
     } catch (e) {
       if (seq !== reqSeq.current) return;
       setError(e.response?.data?.detail || "Gagal memuat data.");
+      setRaw(null);
       setItems([]);
       setTotal(0);
       setHasMore(false);
@@ -148,7 +151,7 @@ export function usePagedList(endpoint, opts = {}) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return {
-    items, total, page, pageSize, hasMore, loading, error, totalPages,
+    items, total, page, pageSize, hasMore, loading, error, totalPages, raw,
     setPage, setPageSize,
     next: () => setPage((p) => (hasMore ? p + 1 : p)),
     prev: () => setPage((p) => Math.max(1, p - 1)),

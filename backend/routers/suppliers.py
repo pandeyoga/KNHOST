@@ -368,8 +368,9 @@ async def get_supplier_scorecard(supplier_id: str, request: Request) -> Dict[str
 async def get_supplier_360(supplier_id: str, request: Request) -> Dict[str, Any]:
     """Supplier 360 — profil + PO + tagihan + retur + scorecard (data nyata).
 
-    MN-T3 (K-18) — kartu pemasok: + `payables`, `bills`, `contra_bons`, `payments`, `landed_costs`, `sections_allowed`
-    (PT dari sesi; Semua PT = angka per PT). Bagian keuangan yang izin sumbernya tidak dipegang bernilai `null`."""
+    MN-T3 (K-18) — kartu pemasok: + `payables`, `sections_allowed` (PT dari sesi; Semua PT = angka per PT). Bagian
+    keuangan yang izin sumbernya tidak dipegang bernilai `null`. G4-A — daftar tagihan/kontrabon/pembayaran/biaya masuk
+    dibaca berhalaman dari `GET /suppliers/{id}/card/{daftar}`; di sini hanya `counts` per daftar."""
     actor = await require_permission(request, "supplier", "view")
     ctx = await entity_ctx(request)
     data = await supplier_360(supplier_id)
@@ -378,7 +379,7 @@ async def get_supplier_360(supplier_id: str, request: Request) -> Dict[str, Any]
     assert_entity_access(data, "suppliers", ctx)
     from entity_scope import resolve_scope_ids
     from services.party_card import supplier_card
-    return await supplier_card(data, actor, resolve_scope_ids(ctx, None))
+    return await supplier_card(data, actor, resolve_scope_ids(ctx, None), ctx)
 
 
 @router.get("/suppliers/{supplier_id}/return-policy")

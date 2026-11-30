@@ -226,7 +226,8 @@ async def test_MNT3_U8_customer_view_saja_tanpa_nominal(klien, data, peran_tanpa
 
 async def test_MNT3_U8b_admin_semua_bagian(klien, kepala_admin, data):
     j = (await klien.get(f"/api/customers/{data['C']}/360", headers=kepala_admin)).json()
-    assert j["sections_allowed"] == ["ringkasan", "tagihan", "pembayaran", "denda_kasus", "tindak_lanjut",
+    # G4-A — bagian "Pesanan & Surat Jalan" (`pesanan_sj`) sesudah kepala.
+    assert j["sections_allowed"] == ["ringkasan", "pesanan_sj", "tagihan", "pembayaran", "denda_kasus", "tindak_lanjut",
                                      "rekening_koran", "riwayat"]
     assert j["credit"]["credit_limit"] is not None and isinstance(j["order_history"], list)
 
@@ -279,9 +280,15 @@ async def test_MNT3_U12_kartu_pemasok_hutang_dan_pembayaran(klien, kepala_admin,
     # Cek layar integrator: label PT = nama dari `business_entities`, bukan kode mentah ("PT ent_ksc" di kepala kartu).
     assert all(e["label"] != e["entity_id"] for e in j["scope_entities"]), j["scope_entities"]
     assert j["payables"]["by_entity"][0]["label"] != KSC, j["payables"]["by_entity"]
-    assert [p["amount"] for p in j["payments"]] == [2 * JT]
-    assert {b["id"] for b in j["bills"]} == {data["T1"], data["T2"]}
-    assert j["contra_bons"] == [] and j["landed_costs"] == []
+    # G4-A — daftar kartu pemasok berhalaman (`card/{daftar}`); `/360` hanya kepala + hitungan.
+    kartu = f"/api/suppliers/{data['S']}/card"
+    assert [p["amount"] for p in (await klien.get(f"{kartu}/pembayaran", headers=kepala_admin)).json()["items"]] \
+        == [2 * JT]
+    assert {b["id"] for b in (await klien.get(f"{kartu}/tagihan", headers=kepala_admin)).json()["items"]} \
+        == {data["T1"], data["T2"]}
+    assert (await klien.get(f"{kartu}/kontrabon", headers=kepala_admin)).json()["items"] == []
+    assert (await klien.get(f"{kartu}/biaya_masuk", headers=kepala_admin)).json()["items"] == []
+    assert j["counts"]["tagihan"] == 2 and j["counts"]["pembayaran"] == 1 and j["counts"]["kontrabon"] == 0
     assert set(j["sections_allowed"]) >= {"ringkasan", "tagihan", "kontrabon", "pembayaran", "lainnya"}
 
 
@@ -291,8 +298,12 @@ async def test_MNT3_U13_supplier_view_saja_bagian_keuangan_null(klien, data, per
     r = await klien.get(f"/api/suppliers/{data['S']}/360", headers=h)
     assert r.status_code == 200, r.text
     j = r.json()
-    for k in ("payables", "bills", "contra_bons", "payments", "landed_costs"):
-        assert j[k] is None, k
+    assert j["payables"] is None
+    for k in ("bills", "contra_bons", "payments", "landed_costs"):   # G4-A — larik penuh tidak lagi dikirim
+        assert k not in j, k
+    assert set(j["counts"].values()) == {None}, j["counts"]
+    for daftar in ("tagihan", "kontrabon", "pembayaran", "biaya_masuk"):
+        assert (await klien.get(f"/api/suppliers/{data['S']}/card/{daftar}", headers=h)).status_code == 403, daftar
     assert j["sections_allowed"] == ["lainnya"]
     assert j.get("vendor_bills") is None and (j.get("finance") or {}).get("ap_outstanding") is None
     assert all(d.get("doc_type") != "vendor_bill" for d in j.get("documents") or [])

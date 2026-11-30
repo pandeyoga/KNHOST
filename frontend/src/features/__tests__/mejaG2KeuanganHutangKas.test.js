@@ -150,19 +150,23 @@ test("Kontrabon: nomor faktur membuka pratinjau tagihan; tanpa id / tanpa izin t
 });
 
 // ---------- 3. Kartu pemasok › rincian barang ---------------------------------------------------------
+// G4-A (Kartu Bagian 1) — barang kini tampil SEBARIS di bawah baris tagihan/retur (dulu pop-up sesudah klik); daftar
+// dibaca berhalaman dari `/suppliers/{id}/card/{daftar}`. Yang tetap diuji: lima kolom barang dan isinya.
 const SUP = { id: "s1", name: "Pemasok S", code: "S1", entity_id: "ent_ksc", status: "active", sections_allowed: ["tagihan", "retur"],
-  payables: null, contra_bons: null, payments: null, documents: [], price_history: [], purchase_orders: null, landed_costs: null,
-  bills: [{ id: "vb1", bill_number: "VB-1", status: "posted", bill_date: "2026-11-01", entity_id: "ent_ksc",
-    financials: { grand_total: 150000, outstanding: 0 },
-    items: [{ product_name: "Katun A", sku: "KA-01", billed_qty: 10, unit: "meter", price: 15000, line_total: 150000 }] }],
-  returns: [{ id: "pr1", debit_note_number: "ND-1", status: "posted", created_at: "2026-11-02", total_amount: 30000,
-    items: [{ product_name: "Rayon B", sku: "RB-02", quantity: 3, unit: "roll", price: 10000, subtotal: 30000 }] }] };
+  payables: null, documents: [], price_history: [], purchase_orders: null, counts: { tagihan: 1, retur: 1 } };
+const env = (items) => ({ items, total: items.length, page: 1, page_size: 10, has_more: false });
+const BILLS = env([{ id: "vb1", bill_number: "VB-1", status: "posted", bill_date: "2026-11-01", entity_id: "ent_ksc",
+  financials: { grand_total: 150000, outstanding: 0 }, items_more: 0,
+  items: [{ product_name: "Katun A", sku: "KA-01", billed_qty: 10, unit: "meter", price: 15000, line_total: 150000 }] }]);
+const RETS = env([{ id: "pr1", debit_note_number: "ND-1", status: "posted", created_at: "2026-11-02", total_amount: 30000, items_more: 0,
+  items: [{ product_name: "Rayon B", sku: "RB-02", quantity: 3, unit: "roll", price: 10000, subtotal: 30000 }] }]);
+const supGet = (url) => Promise.resolve({ data: url.endsWith("/suppliers/s1/360") ? SUP
+  : url.endsWith("/card/tagihan") ? BILLS : url.endsWith("/card/retur") ? RETS : [] });
 
-test("Kartu pemasok: pop-up tagihan memuat tabel barang 5 kolom", async () => {
-  mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/suppliers/s1/360") ? SUP : [] }));
+test("Kartu pemasok: tabel barang tagihan 5 kolom sebaris di bawah baris", async () => {
+  mockGet.mockImplementation(supGet);
   await mount(<Supplier360Panel variant="card" supplierId="s1" currentUser={user({ ...P_AP })} selectedEntity="ent_ksc" />);
-  await click(q("supplier-360-bill-vb1").querySelector("button"));
-  const t = q("record-detail-items");
+  const t = q("supplier-360-bill-items-vb1-lines-lines");
   expect(t).not.toBeNull();
   expect([...t.querySelectorAll("th")].map((x) => norm(x.textContent))).toEqual(["Barang", "SKU", "Ditagih", "Harga", "Jumlah"]);
   const cells = [...t.querySelectorAll("tbody td")].map((x) => norm(x.textContent));
@@ -173,12 +177,11 @@ test("Kartu pemasok: pop-up tagihan memuat tabel barang 5 kolom", async () => {
   expect(cells[4]).toMatch(/150\.000/);
 });
 
-test("Kartu pemasok: pop-up retur beli memuat tabel barang 5 kolom (jumlah + satuan)", async () => {
-  mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/suppliers/s1/360") ? SUP : [] }));
+test("Kartu pemasok: tabel barang retur beli 5 kolom sebaris (jumlah + satuan)", async () => {
+  mockGet.mockImplementation(supGet);
   await mount(<Supplier360Panel variant="card" supplierId="s1" currentUser={user({ ...P_AP, purchase_return: ["view"] })} selectedEntity="ent_ksc" />);
   await click(q("supplier-360-tab-retur") || [...document.body.querySelectorAll("button")].find((b) => norm(b.textContent) === "Retur"));
-  await click(q("supplier-360-list-returns-row-pr1"));
-  const t = q("record-detail-items");
+  const t = q("supplier-360-return-items-pr1-lines-lines");
   expect(t).not.toBeNull();
   expect([...t.querySelectorAll("th")].map((x) => norm(x.textContent))).toEqual(["Barang", "SKU", "Jumlah", "Harga", "Subtotal"]);
   const cells = [...t.querySelectorAll("tbody td")].map((x) => norm(x.textContent));

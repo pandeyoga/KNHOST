@@ -54,10 +54,11 @@ export function SectionState({ loading, error, empty, onRetry, testId, children 
 }
 
 /** Wadah kartu = pop-up rincian baku `DetailModal` (Esc, klik latar INV-UI-01, kunci gulir, layar penuh ≤ 640 px).
- *  Lebar `lg` = 896 px (isi 864 px sesudah bantalan) di layar 1024 dan 1280 px. */
+ *  G4-A (E1, pemilik 29 Nov "popup dibuat besar") — lebar `full` = 1.400 px (isi ±1.370 px); kartu bergulir sendiri
+ *  (`framed`). Tabel kartu menaruh barang di bawah baris dokumen supaya varian halaman CRM (±686 px) tetap muat. */
 export function PartyCardDrawer({ open = true, onClose, label = "Kartu", testId = "party-card", children }) {
   return (
-    <DetailModal open={open} onClose={onClose} size="lg" framed label={label} testId={testId}>
+    <DetailModal open={open} onClose={onClose} size="full" framed label={label} testId={testId}>
       {children}
     </DetailModal>
   );

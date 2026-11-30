@@ -219,11 +219,13 @@ test("Form bayar beberapa tagihan: satu konfirmasi N5 lalu satu POST ber-kunci p
 });
 
 test("Kartu pemasok: kontrabon 'Dijadwalkan bayar' punya tombol Bayar (dulu status ditulis 'scheduled')", async () => {
+  // G4-A — daftar kontrabon kartu pemasok dibaca berhalaman dari `/suppliers/{id}/card/kontrabon`.
   const sup = { id: "s1", name: "Pemasok S", entity_id: "ent_ksc", status: "active", sections_allowed: ["kontrabon"],
-    bills: [], payments: [], documents: [], price_history: [], payables: null,
-    contra_bons: [{ id: "cbx", number: "KB-9", status: "scheduled_payment", status_label: "Dijadwalkan bayar", bills: [],
-      totals: { outstanding: 100, net_payable: 100 } }] };
-  mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/suppliers/s1/360") ? sup : [] }));
+    documents: [], price_history: [], payables: null, counts: { kontrabon: 1 } };
+  const cbs = { items: [{ id: "cbx", number: "KB-9", status: "scheduled_payment", status_label: "Dijadwalkan bayar", bills: [],
+    totals: { outstanding: 100, net_payable: 100 } }], total: 1, page: 1, page_size: 10, has_more: false };
+  mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/suppliers/s1/360") ? sup
+    : url.endsWith("/suppliers/s1/card/kontrabon") ? cbs : [] }));
   await mount(<Supplier360Panel variant="card" supplierId="s1" currentUser={USER} selectedEntity="ent_ksc" />);
   expect(q("supplier-360-pay-cbx")).not.toBeNull();
 });
