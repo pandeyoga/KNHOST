@@ -131,24 +131,44 @@ HEADER_ULANG = {"X-Idempotency-Retry": "true"}
 
 
 def kalimat_uang_ditahan(order: Dict[str, Any]) -> str:
-    """Kalimat penolakan uang untuk pesanan yang sedang diajukan batal/tutup sisa (dipakai pagar uang dan kartu F1)."""
+    """Kalimat penolakan uang untuk pesanan yang sedang diajukan batal (dipakai pagar uang dan kartu F1)."""
     req = (order or {}).get("cancel_request") or {}
     return PESAN_UANG_DITAHAN.format(nomor=(order or {}).get("number") or (order or {}).get("id") or "",
                                      aksi=ACTION_LABEL.get(req.get("action") or "cancel", "pembatalan"))
 
 
+#: G2-fix (tinjauan akhir uang I-2, ketetapan lead) — aksi permintaan yang MENAHAN uang (M4 b: "uang untuk pesanan yang
+#: sedang diajukan batal"). Tutup sisa tidak: bagian yang sudah dikirim & ditagih tidak bisa dibatalkan, dan eksekusinya
+#: memindahkan kelebihan bayar ke titipan (BTP-4). Permintaan lama tanpa `action` = batal.
+AKSI_MENAHAN_UANG = ("cancel",)
+
+
+def menahan_uang(order: Optional[Dict[str, Any]]) -> bool:
+    """SATU predikat pagar uang M4 (b): permintaan BATAL pesanan ini sedang menunggu. Dipakai `pagar_uang`, saringan FIFO
+    `ar_receipt_service.list_open_orders(kecuali_diajukan_batal=…)`, Terima Lapor Bayar, dan kwitansi otomatis mutasi."""
+    req = (order or {}).get("cancel_request") or {}
+    return req.get("status") == "pending" and (req.get("action") or "cancel") in AKSI_MENAHAN_UANG
+
+
+def saringan_menahan_uang() -> Dict[str, Any]:
+    """Pasangan Mongo `menahan_uang` (permintaan lama tanpa `action` ikut)."""
+    return {"cancel_request.status": "pending", "cancel_request.action": {"$nin": ["close_remaining"]}}
+
+
 async def pagar_uang(order_ids: List[Any]) -> None:
     """G2-A T4 (10-DP-06, M4) — SATU pagar uang ke pesanan: alokasi uang/titipan/saldo ke pesanan yang permintaan
-    batal/tutup sisanya masih menunggu → 409 berkalimat (keadaan sementara, `HEADER_ULANG`), untuk SEMUA pelaku (Finance,
-    tunai baru, kwitansi dari mutasi). Dipanggil `ar_receipt_service.pagar_lapor_bayar` / `_pagar_lapor_bayar`. Eksekusi
-    batal/tutup sisa sendiri (uang muka → titipan) tidak lewat sini. Tanpa tulisan."""
+    BATALnya masih menunggu (`menahan_uang`) → 409 berkalimat (keadaan sementara, `HEADER_ULANG`), untuk SEMUA pelaku
+    (Finance, tunai baru, kwitansi dari mutasi). Dipanggil `ar_receipt_service.pagar_lapor_bayar` / `_pagar_lapor_bayar`.
+    Eksekusi batal/tutup sisa sendiri (uang muka → titipan) tidak lewat sini. Tanpa tulisan.
+
+    G2-fix (I-2) — permintaan TUTUP SISA tidak lagi menolak uang (dulu 409 untuk tagihan SJ yang sudah terkirim)."""
     from services.ar_allocation_service import id_pesanan
     ids = list(dict.fromkeys(i for i in (id_pesanan(x) for x in order_ids or []) if i))
     if not ids:
         return
-    o = await db.sales_orders.find_one({"id": {"$in": ids}, "cancel_request.status": "pending"},
+    o = await db.sales_orders.find_one({"id": {"$in": ids}, **saringan_menahan_uang()},
                                        {"_id": 0, "id": 1, "number": 1, "cancel_request": 1})
-    if o:
+    if o and menahan_uang(o):
         raise HTTPException(status_code=409, detail=kalimat_uang_ditahan(o), headers=dict(HEADER_ULANG))
 
 

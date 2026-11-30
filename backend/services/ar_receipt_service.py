@@ -502,8 +502,10 @@ async def list_open_orders(customer_id: str, entity_id: Any = None, *,
 
     G2-A perbaikan putaran 1 (I-2, keputusan lead) — `kecuali_diajukan_batal=True` (SATU saringan untuk semua jalan
     FIFO: rencana & efek kwitansi, penilaian selisih tanpa alokasi, penebusan saldo kredit): pesanan yang permintaan
-    batal/tutup sisanya menunggu dikeluarkan, sehingga uang tanpa alokasi mengalir ke pesanan berikutnya atau menjadi
-    titipan. Alokasi EKSPLISIT ke pesanan itu tetap ditolak `so_cancel_service.pagar_uang` (409)."""
+    BATALnya menunggu (`so_cancel_service.menahan_uang`) dikeluarkan, sehingga uang tanpa alokasi mengalir ke pesanan
+    berikutnya atau menjadi titipan. Alokasi EKSPLISIT ke pesanan itu tetap ditolak `so_cancel_service.pagar_uang` (409).
+    G2-fix (tinjauan akhir uang I-2) — permintaan tutup sisa tidak lagi dikeluarkan dari FIFO."""
+    from services.so_cancel_service import menahan_uang
     q: Dict[str, Any] = {"customer_id": customer_id}
     if isinstance(entity_id, list):
         q["entity_id"] = {"$in": entity_id}
@@ -520,7 +522,7 @@ async def list_open_orders(customer_id: str, entity_id: Any = None, *,
     for o in orders:
         if o.get("status") in DEAD_STATUSES:
             continue
-        if kecuali_diajukan_batal and (o.get("cancel_request") or {}).get("status") == "pending":
+        if kecuali_diajukan_batal and menahan_uang(o):   # G2-fix (I-2) — hanya permintaan BATAL
             continue
         if order_payment_method(o) in NON_AR_METHODS and o["id"] not in cash_with_sj:
             continue
