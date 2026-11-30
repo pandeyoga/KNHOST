@@ -136,6 +136,22 @@ class CardAction:
 REGISTRY: Dict[str, CardAction] = {}
 
 
+async def pintu_kartu(action: "CardAction", doc: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """Izin PINTU kartu yang wajib dipegang orang kedua. G4-C R1 (M7-1, M25 a) — per JENIS hutang: bayar tagihan biaya =
+    `expense_bill.pay` (bukan `vendor_bill.pay`); bayar kontrabon berjenis biaya = `contra_bon.pay` + `expense_bill.pay`."""
+    if not action.door[0]:
+        return []
+    from services import vendor_kind as _vk
+    args = (doc or {}).get("args") or {}
+    if action.code == "vendor_bill_pay":
+        bill = await db.vendor_bills.find_one({"id": args.get("bill_id") or ""}, {"_id": 0, "bill_type": 1, "ap_ledger": 1})
+        return [(_vk.modul_tagihan(bill), "pay")]
+    if action.code == "contra_bon_pay":
+        cb = await db.contra_bons.find_one({"id": args.get("cb_id") or ""}, {"_id": 0, "ap_ledger": 1}) or {}
+        return [action.door] + ([("expense_bill", "pay")] if cb.get("ap_ledger") == _vk.BIAYA else [])
+    return [action.door]
+
+
 def _pattern(path: str) -> "re.Pattern[str]":
     return re.compile("^" + re.sub(r"\\\{[a-z_]+\\\}", "[^/]+", re.escape(path)) + "/?$")
 
@@ -1481,8 +1497,9 @@ async def second(card_id: str, *, request: Any, user: Dict[str, Any], ctx: Any, 
                                      pengaju=_pengaju(doc),
                                      # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
                                      tindakan="approve" if decision == "approve" else "reject")
-    if action.door[0] and not await has_permission(user, action.door[0], action.door[1]):
-        raise denied([action.door])
+    for pintu in await pintu_kartu(action, doc):   # G4-C R1 (M7-1) — izin pintu per jenis hutang
+        if not await has_permission(user, *pintu):
+            raise denied([pintu])
     reason = _text(reason)
     now = now_iso()
     if decision == "reject":
@@ -1533,9 +1550,10 @@ async def _bisa_kedua(doc: Dict[str, Any], user: Dict[str, Any], ctx: Any) -> Tu
     if res["ditolak"]:
         return False, res["pesan"]
     action = REGISTRY.get(doc.get("type") or "")
-    if action and action.door[0] and not await has_permission(user, action.door[0], action.door[1]):
-        from dependencies import denied_message
-        return False, denied_message([action.door])
+    for pintu in (await pintu_kartu(action, doc) if action else []):   # G4-C R1 (M7-1)
+        if not await has_permission(user, *pintu):
+            from dependencies import denied_message
+            return False, denied_message([pintu])
     return True, ""
 
 
