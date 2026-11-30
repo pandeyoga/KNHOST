@@ -2,15 +2,18 @@
 // Tiga keadaan: Lunas · Bayar Sebagian (opsional dengan sisa) · Belum bayar.
 // Dulu `partial` jatuh ke "Belum bayar" (bohong) atau tampil mentah "partial" (Inggris).
 import { Check } from "lucide-react";
-import { formatCurrency } from "../utils/formatters";
+import { NOMINAL_MASK, formatCurrency, isMasked } from "../utils/formatters";
 import { billingTotal } from "../utils/orderBilling";   // PK-32 — nilai tagihan (+ tagihan tambahan nota debit)
 
 export default function PaymentBadge({ order, showRemaining = false, className = "", testId = "payment-badge" }) {
   const ps = String(order?.payment_status || "").toLowerCase();
-  const paid = Number(order?.paid_total || 0);
-  const grand = billingTotal(order);
+  // Tinjauan akhir G3 (M-7) — nominal tersamar untuk peran pembaca: status dibaca dari `payment_status` (bukan angka),
+  // sisa ditulis "Rp ••••" (dulu NaN → teks sisa hilang).
+  const masked = [order?.paid_total, order?.grand_total, order?.total_amount].some(isMasked);
+  const paid = masked ? 0 : Number(order?.paid_total || 0);
+  const grand = masked ? 0 : billingTotal(order);
   const partial = ps === "partial" || (ps !== "paid" && paid > 0);
-  const remaining = Math.max(grand - paid, 0);
+  const remaining = masked ? NOMINAL_MASK : Math.max(grand - paid, 0);
 
   if (ps === "paid") {
     return (
@@ -29,7 +32,7 @@ export default function PaymentBadge({ order, showRemaining = false, className =
         <span className="inline-flex items-center whitespace-nowrap rounded-full border border-[#F5D9A8] bg-[#FFF4E5] px-1.5 py-0.5 text-[9.5px] font-bold text-[#8A5300]">
           Bayar Sebagian
         </span>
-        {showRemaining && remaining > 0 && (
+        {showRemaining && (masked || remaining > 0) && (
           <span className="whitespace-nowrap text-fs-12 font-semibold text-kn-warning-text">sisa {formatCurrency(remaining)}</span>
         )}
       </span>

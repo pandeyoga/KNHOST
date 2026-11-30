@@ -14,6 +14,7 @@ tidak pernah boleh tersimpan sebagai harga.
 from __future__ import annotations
 
 import json
+import logging
 from urllib.parse import parse_qsl, urlencode
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -24,6 +25,10 @@ from services import field_visibility as fv
 from services import nominal
 from services import od_pricing_service as odp
 
+_log = logging.getLogger("redaksi")
+#: M-2 — kalimat bila penyamaran gagal (respons ditahan, bukan dikirim utuh).
+PESAN_GAGAL = ("Data ini memuat nilai yang harus disamarkan untuk peran Anda, tetapi penyamaran gagal sehingga data "
+               "ditahan. Coba lagi; bila berulang, laporkan ke Admin.")
 _TULIS = ("POST", "PUT", "PATCH")
 #: Jalur yang badan tulisnya boleh memuat "••••" (rahasia integrasi yang tersamar ditulis ulang apa adanya, sesi).
 _TULIS_BEBAS = ("/api/auth", "/api/integrations", "/api/admin/integrations", "/api/settings/integrations")
@@ -76,15 +81,23 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
         data = None
         try:
             data = json.loads(body)
-            if hidden_attr:
-                data = fv.redact(data, hidden_attr)
-            if od_redact:
-                data = odp.redact_od(data) if is_od else odp.redact_so(data)
-            if hidden_nom:
-                data = nominal.samarkan_jalur(data, jenis, hidden_nom)
-            content = json.dumps(data, ensure_ascii=False, default=str).encode()
-        except ValueError:
+        except ValueError:   # badan bukan JSON (berkas, teks) — diteruskan apa adanya, tidak ada yang disamarkan
             content = body
+        else:
+            # Tinjauan akhir G3 (M-2) — galat di langkah penyamaran = GAGAL-TERTUTUP: badan asli tidak pernah dikirim
+            # (dulu satu `try` membungkus urai + penyamaran, dan `ValueError` redaktor mengirim angka utuh).
+            try:
+                if hidden_attr:
+                    data = fv.redact(data, hidden_attr)
+                if od_redact:
+                    data = odp.redact_od(data) if is_od else odp.redact_so(data)
+                if hidden_nom:
+                    data = nominal.samarkan_jalur(data, jenis, hidden_nom)
+                content = json.dumps(data, ensure_ascii=False, default=str).encode()
+            except Exception:  # noqa: BLE001 — apa pun galatnya, angka asli tidak boleh lolos
+                _log.exception("[redaksi] penyamaran %s gagal — respons ditahan", path)
+                return Response(content=json.dumps({"detail": PESAN_GAGAL}, ensure_ascii=False).encode(),
+                                status_code=500, media_type="application/json")
         headers = [h for h in response.raw_headers if h[0].lower() != b"content-length"]
         headers.append((b"content-length", str(len(content)).encode()))
         if hidden_attr:

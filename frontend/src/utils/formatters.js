@@ -15,6 +15,9 @@ export const sumMoney = (values) => {
   return total;
 };
 
+/** Selisih uang aman-penanda (mis. sisa = total − bayar): salah satu tersamar → penanda (M36 d; tinjauan akhir G3 M-7). */
+export const diffMoney = (a, b) => (isMasked(a) || isMasked(b) ? NOMINAL_MASK : Number(a || 0) - Number(b || 0));
+
 const _IDR = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 export const formatCurrency = (value) => (isMasked(value) ? NOMINAL_MASK_RP : _IDR.format(value || 0));
 

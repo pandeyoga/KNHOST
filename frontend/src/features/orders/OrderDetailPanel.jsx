@@ -103,6 +103,7 @@ export function OrderDetailPanel({
   const canConfirm = can(perms, "order", "confirm");     // rutin → + Admin Sales
   const canDeliver = can(perms, "order", "deliver");     // gudang & Admin Sales
   const canIssueTax = can(perms, "tax_invoice", "create");   // Finance
+  const canPrintDoc = can(perms, "document", "print");       // C-1 — tombol "Faktur (PPN)" = `GET /pdf/render/invoice`
   const doRelease = () => setReleaseOpen(true);
   // AUDIT SALES vs ADMIN SALES (2026-08-15) — `GET /shipments` menuntut `wms.view`,
   // izin yang SENGAJA dicabut dari sales di E8.3. Dulu panggilannya tetap jalan dan
@@ -708,7 +709,8 @@ export function OrderDetailPanel({
               <PackageX size={13} /> Tutup sisa
             </button>
           )}
-          {["confirmed", "partially_picked", "picked", "partially_shipped", "shipped", "done"].includes(sel.status) && (
+          {/* Tinjauan akhir G3 (C-1) — cetak lewat `/pdf/render` (izin `document.print`, nominal tersamar per pembaca). */}
+          {["confirmed", "partially_picked", "picked", "partially_shipped", "shipped", "done"].includes(sel.status) && canPrintDoc && (
             <>
               <button data-testid={`generate-invoice-button-${sel.id}`} className="secondary-button" onClick={() => onGenerateDocument("invoice", sel.id)}>
                 <FileText size={13} /> Faktur (PPN)

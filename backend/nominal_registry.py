@@ -143,6 +143,14 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
     ("me", "retur_acc"): {"sales_return": ("harga_jual",), "purchase_return": ("harga_beli",)},
 }
+#: Tinjauan akhir G3 (I-1) — antrean JUMLAH/qty yang TEKS barisnya (judul/subjudul) memuat Rupiah: kelompok per
+#: `ref_type` baris. Angka antrean tetap tidak disentuh (nilai = item); `ref_type` yang tidak ada di peta disamarkan
+#: (gagal-tertutup). "Giliran saya" = notifikasi giliran (`turn_notification_service`: pihak · total dokumen · tahap);
+#: `ANTREAN` giliran tetap `None` karena pintunya SELALU (tidak boleh ikut `SUMBER` pemberian awal harga jual).
+ANTREAN_TEKS_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
+    ("me", "giliran_saya"): {"sales_order": ("harga_jual",), "sales_return": ("harga_jual",),
+                             "purchase_order": ("harga_beli",), "purchase_return": ("harga_beli",)},
+}
 #: Ringkasan meja (`totals`) yang berisi uang → kelompok (kunci lain di `totals` = jumlah, tidak disentuh).
 RINGKASAN_MEJA: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "finance": {"advance_liability": ("harga_jual", "piutang")},   # Σ uang muka pesanan belum dikirim (DP)
@@ -196,7 +204,10 @@ PRASYARAT: Dict[Pasangan, str] = {
     ("incentive", "view_margin"): "harga_pokok",
     # M39 (a) pengguna tersamar tidak mengajukan harga khusus / mengubah harga baris; (b) tidak menyetujui dokumen
     # bernilai — izin tulis/setujui harga jual berlaku bersama izin lihat harga jual.
-    ("order", "approve"): "harga_jual", ("order", "override"): "harga_jual", ("order", "approve_price_edit"): "harga_jual",
+    # Tinjauan akhir G3 (I-4): `order.override` BUKAN prasyarat — override juga mengubah alamat, tanggal, termin, catatan,
+    # qty, dan baris (pekerjaan inti Admin Sales); syarat lihat harga jual ditegakkan HANYA saat harga/diskon baris
+    # berubah (`so_override_service.apply` → `nominal.wajib_lihat`).
+    ("order", "approve"): "harga_jual", ("order", "approve_price_edit"): "harga_jual",
     ("price_approval", "create"): "harga_jual", ("price_approval", "update"): "harga_jual",
     ("price_approval", "approve"): "harga_jual", ("price_approval", "reject"): "harga_jual",
     ("od_pricing", "set_price"): "harga_jual", ("od_pricing", "lock"): "harga_jual",
@@ -242,9 +253,15 @@ def kelompok_awal(perms: Mapping[str, Any]) -> Tuple[str, ...]:
 #: dikecualikan di `POLA_BUKAN_UANG` (uji dinamis T6 menangkap kebocoran, uji T2/T3 menangkap salah samar).
 POLA_UANG = (r"(price|amount|subtotal|dpp|ppn|grand|paid|outstanding|balance|sisa|nilai|value|revenue|omzet|harga|"
              r"tagihan|refund|deposit|cost|biaya|komisi|commission|plafon|credit|nominal|bayar|piutang|hutang|setor|"
-             r"total|margin|bruto|neto|gross|exposure|overdue|discount_amount|billing)")
+             r"total|margin|bruto|neto|gross|exposure|overdue|discount_amount|billing|savings)")
+#: Tinjauan akhir G3 (I-3) — pengecualian satuan (`unit$`, `^unit`) tidak berlaku untuk kunci berakar uang
+#: (`…price_per_unit`, `savings_per_unit`, `unit_price_net`): dulu `savings_per_unit` lolos dan bersama diskon % membuka
+#: harga normal & harga diminta (M36 d).
+_UANG_SATUAN = r"(?:price|harga|cost|biaya|savings|nilai|value|amount|margin|tagihan)"
 POLA_BUKAN_UANG = (r"(percent|_pct$|^pct|rate$|_rate|factor|_days$|^days|count|qty|quantity|rolls|rank|_id$|_ids$|"
-                   r"_at$|^at$|number|_no$|label|name|status|unit$|^unit|basis|source|mode|kind|type|code|version|"
+                   r"_at$|^at$|number|_no$|label|name|status|"
+                   r"^(?!.*" + _UANG_SATUAN + r").*unit$|^unit(?!_?" + _UANG_SATUAN + r")|"
+                   r"basis|source|mode|kind|type|code|version|"
                    r"page|limit|index|seq|level|score|orders|items|lines|customers|products|rows|shown|_by$|note|"
                    r"reason_label|warning|hours|_hold$|flag|^is_|^has_|_ok$|allowed|required|^can_|tenor|term)")
 #: Kunci uang EKSPLISIT dokumen penjualan (SO, sample, harga khusus, Pesanan Khusus) — menang atas `POLA_BUKAN_UANG`.
@@ -257,6 +274,11 @@ KUNCI_PENJUALAN = frozenset({
     "billing_total", "gross", "net", "applied", "remaining", "cost_price", "unit_cost", "base_unit_cost", "margin",
     "margin_pct", "margin_actual_pct", "harga_pokok", "hpp", "total_sales", "net_sales", "gross_sales", "revenue",
     "avg_order_value", "value", "total_value", "omzet", "komisi", "commission",
+    # Tinjauan akhir G3 (I-2) — nilai nota kredit retur jual (namanya memuat "note" yang dikecualikan pola).
+    "credit_note_amount",
+    # Tinjauan akhir G3 (I-3) — turunan harga dalam satu rantai (M36 d): selisih harga khusus per satuan, harga per
+    # satuan negosiasi Pesanan Khusus (sekarang & sebelumnya), kelebihan uang pembatalan SO yang pindah ke titipan.
+    "savings_per_unit", "price_per_unit", "previous_price_per_unit", "excess",
 })
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
@@ -284,6 +306,14 @@ KUNCI_BIAYA_BARIS_SO_OD = frozenset({"cost_price", "margin_pct", "unit_cost"})
 KUNCI_KARTU_PELANGGAN = ("credit_limit", "deposit_balance", "ar_outstanding", "outstanding", "overdue_amount",
                          "available_credit", "store_credit_balance", "credit")
 
+#: Tinjauan akhir G3 (M-3) — uang baru G3-E (E1 "Catat dari mutasi", E2 aset tetap & penyusutan) terdaftar sejak lahir pada
+#: kelompoknya (`kas_bank` / `laporan_keuangan`, keduanya masih `rencana`: tidak ada yang disamarkan sampai izinnya lahir
+#: di G9-A — paket itu tidak perlu menebak jalurnya).
+KUNCI_CATAT_MUTASI = frozenset({"amount", "nominal", "debit", "credit", "saldo", "balance", "selisih", "sisa"})
+KUNCI_ASET_TETAP = frozenset({"acquisition_cost", "salvage_value", "book_value", "net_book_value",
+                              "accumulated_depreciation", "monthly_depreciation", "next_depreciation", "first_amount",
+                              "transferred_book_value", "gross_cost", "cost", "amount", "total_amount", "value"})
+
 #: Jenis data → aturan penyamaran. `kelompok` = tuple (disamarkan bila SALAH SATU tersembunyi); `kunci` eksplisit;
 #: `pola` = pakai `POLA_UANG`; `di` = hanya subpohon kunci akar ini (agregator: dasbor, kartu); `teks` = samarkan
 #: "Rp …" di semua teks subpohon itu.
@@ -297,6 +327,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "setor_pajak": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_SETOR_PAJAK, "pola": True, "teks": True},
+    "catat_mutasi": {"kelompok": ("kas_bank",), "kunci": KUNCI_CATAT_MUTASI, "pola": True, "teks": True},
+    "aset_tetap": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_ASET_TETAP, "pola": True, "teks": True},
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -314,10 +346,25 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/md/desk$", "meja:md"),
     (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
-    (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard)$", "kpi_penjualan"),
+    # Tinjauan akhir G3 (I-2) — layar harga jual yang dulu terlewat. Retur jual: daftar, rincian, dan panel uangnya
+    # (nota kredit, kompensasi, rugi turun grade, penyelesaian per roll); jalur pembuatan retur (qty terkirim
+    # `remaining`, pemilih SO, hitungan status, kamus) sengaja TIDAK terdaftar supaya pekerjaan non-harga tetap jalan.
+    (r"^/api/sales-returns(/(?!returnable$|eligible-orders$|status-counts$|meta/|cutloss/|discount/)[^/]+)?$",
+     "dokumen_penjualan"),
+    (r"^/api/sales-returns/[^/]+/(compensation|grade-impairments|roll-settlement(/preview)?)$", "dokumen_penjualan"),
+    (r"^/api/reports/(summary|top-customers|order-velocity|reservation-funnel)$", "kpi_penjualan"),   # M36 b
+    (r"^/api/sales-admin/orders/[^/]+/fulfillment$", "dokumen_penjualan"),          # `order_preview` (US16)
+    (r"^/api/sales/keep-pending$", "dokumen_penjualan"),   # M-5 (sapuan) — antrean Keep & Pending: total per SO
+    (r"^/api/documents/relations/sales_order/", "dokumen_penjualan"),               # linimasa proses SO (EPIC6)
+    # M-5 (sapuan semua GET) — riwayat komisi per periode memuat omzet pesanan sales (komisi = % × omzet, rantai M36 d).
+    (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard|commission-history)$", "kpi_penjualan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
     (r"^/api/tax/remittances(/|$)", "setor_pajak"),
+    # M-3 — G3-E1 catat dari mutasi (pilihan jenis + pencatatan/persetujuan) dan G3-E2 aset tetap (daftar, ringkasan,
+    # rincian, jadwal penyusutan, jalankan penyusutan); kelompok `rencana`.
+    (r"^/api/bank-reconciliation/lines/[^/]+/catat(-pilihan|/[a-z-]+)?$", "catat_mutasi"),
+    (r"^/api/fixed-assets(/|$)", "aset_tetap"),
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.
@@ -366,6 +413,29 @@ CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
 }
 #: Jenis cetak terdaftar yang BELUM disamarkan (keputusan pemilik terbuka).
 CETAK_TUNDA: Dict[str, str] = {"interco_return": "menunggu M41 c (harga antar-PT belum diputus)"}
+#: Tinjauan akhir G3 (I-2) — Jejak Dokumen (`doc_refs_service`: trace, refs, pencarian, cetak jejak): kelompok nominal
+#: simpul = jenis cetak padanannya (`CETAK`, lewat `doc_refs_service.pdf_type_of`); jenis yang belum bisa dicetak
+#: diklasifikasi di sini (`None` = tanpa nominal). Jenis baru tanpa klasifikasi = gagal-tertutup (uji I-2 U5 menjaga).
+JEJAK: Dict[str, Optional[Tuple[str, ...]]] = {
+    "supplier_contract": ("harga_beli",), "grn": ("harga_beli",), "picking_task": None,
+    "doc_amendment": ("harga_jual", "hutang"), "payment_variance": ("harga_jual", "piutang"),
+    "interco_transaction": ("harga_pokok",), "interco_settlement": ("harga_pokok",),
+    "input_tax_invoice": ("harga_beli",), "md_spec": None, "md_sample": None, "finance_case": ("piutang",),
+    "cash_transaction": ("kas_bank",), "cash_out_request": ("kas_bank",), "cash_count": ("kas_bank",),
+    "internal_request": None, "interco_loan": ("laporan_keuangan",), "design_request": None,
+    "repair_order": ("harga_beli",), "payroll_run": ("komisi_gaji",), "cash_advance": ("kas_bank",),
+    "cash_settlement": ("kas_bank",), "fixed_asset": ("laporan_keuangan",),
+}
+#: Jenis Jejak terdaftar yang BELUM disamarkan (harga antar-PT, keputusan pemilik M41 c terbuka).
+JEJAK_TUNDA: Dict[str, str] = {"interco_transaction": "menunggu M41 c (harga antar-PT belum diputus)",
+                               "interco_settlement": "menunggu M41 c (harga antar-PT belum diputus)"}
+#: Tinjauan akhir G3 (C-1) — mesin cetak LAMA (`routers/documents.py` → `inventory_service.render_order_html`: generate,
+#: cetak dokumen tersimpan, pratinjau templat, pratinjau pesanan) selalu merender PESANAN PENJUALAN berharga apa pun
+#: `document_type`-nya. Jenis lama → jenis cetak registri padanannya (kelompoknya dibaca dari `CETAK`); jenis lama lain
+#: (`receipt`, `surat_barang_keluar`, nama bebas) = pesanan penjualan (gagal-tertutup ke kelompok harga jual).
+CETAK_LAMA: Dict[str, str] = {"invoice": "invoice", "quotation": "quotation", "sales_order": "sales_order",
+                              "faktur": "tax_invoice", "tax_invoice": "tax_invoice"}
+CETAK_LAMA_BAWAAN = "sales_order"
 #: Dataset Pusat Export (`export_registry*.DATASETS`, kolom bertipe `money`) → kelompok. Kolom `cost=True` tetap dijaga
 #: `COST_SAFE_ROLES` (harga pokok). `{"kelompok": …, "tunda": alasan}` = terdaftar tetapi belum disamarkan.
 MENUNGGU_M41C = "menunggu M41 c (harga antar-PT: harga pokok atau kelompok sendiri belum diputus)"

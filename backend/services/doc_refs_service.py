@@ -446,9 +446,34 @@ def redact_node(node: Dict[str, Any], viewer_perms: Optional[Dict[str, List[str]
         from services.pdf_service import boleh_cetak
         if not boleh_cetak(viewer_perms, node["pdf_doc_type"]):
             node.update({"pdf_doc_type": "", "pdf_denied": True})
-    if may_see_amount(node.get("doc_type") or "", viewer_perms):
+    if not may_see_amount(node.get("doc_type") or "", viewer_perms):
+        node.update({"amount": None, "amount_hidden": True, "can_open": False, "pdf_doc_type": ""})
         return node
-    node.update({"amount": None, "amount_hidden": True, "can_open": False, "pdf_doc_type": ""})
+    return _samar_nominal(node, viewer_perms)
+
+
+def _samar_nominal(node: Dict[str, Any], viewer_perms: Optional[Dict[str, List[str]]]) -> Dict[str, Any]:
+    """Tinjauan akhir G3 (I-2) — mekanisme penyembunyian ke-5 disambungkan ke registri nominal (12-NM-07): modul boleh
+    dilihat tetapi kelompok nominal jenis dokumennya (`nominal_registry.JEJAK`/`CETAK`) tersembunyi bagi pembaca →
+    nilai "••••" dan "Rp …" di judul/catatan → "Rp ••••"; nomor, status, tanggal, tombol buka & cetak TETAP (cetaknya
+    sendiri tersamar di `/pdf/render`). `viewer_perms=None` = sistem (tidak disamarkan)."""
+    if viewer_perms is None:
+        return node
+    from services import nominal
+    hidden = nominal.tersembunyi(viewer_perms)
+    if not hidden:
+        return node
+    dt = node.get("doc_type") or ""
+    hit = nominal.perlu_samar_jejak(dt, pdf_type_of(dt) if dt in DOC_TYPES else "", hidden)
+    if not hit:
+        return node
+    import nominal_registry as nreg
+    if node.get("amount") is not None:
+        node["amount"] = nreg.MASK
+    for k in ("title", "note", "description"):
+        if isinstance(node.get(k), str):
+            node[k] = nominal.samarkan_teks(node[k])
+    node[nreg.FLAG] = sorted(hit)
     return node
 
 
@@ -770,6 +795,11 @@ async def trace(doc_type: str, doc_id: str, depth: Optional[int] = None,
             if f"{t}:{i}" not in seen:
                 queue.append((t, i, level + 1))
 
+    import nominal_registry as nreg   # I-2 — catatan relasi yang menyentuh simpul tersamar ikut tersamar
+    for e in edges:
+        if e.get("note") and any((seen.get(k) or {}).get(nreg.FLAG) for k in (e["from"], e["to"])):
+            from services.nominal import samarkan_teks
+            e["note"] = samarkan_teks(e["note"])
     nodes = sorted(seen.values(), key=lambda n: (n["order"], n.get("date") or ""))
     groups: List[Dict[str, Any]] = []
     for n in nodes:

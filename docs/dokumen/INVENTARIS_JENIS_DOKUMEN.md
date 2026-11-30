@@ -130,17 +130,17 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 
 ## 3. Cetakan di luar Desainer PDF (mesin lain)
 
-| Cetakan | Berkas | Mesin | Catatan |
-|---|---|---|---|
-| Rekening koran pelanggan | `backend/services/customer_statement_service.py` | desainer-bawaan | Memakai gaya `__default__` saja; cukup didaftarkan ke registri. |
-| Jejak dokumen | `backend/services/trace_print_service.py` | desainer-bawaan | Memakai `__default__`; cukup didaftarkan. |
-| Slip gaji | `backend/services/hr_payroll_pdf.py` | reportlab | Tata letak di kode; ditulis ulang ke HTML (butir terakhir O2-3). |
-| Kalender pemasaran | `backend/routers/marketing.py` | html-sendiri | Cetakan sendiri. |
-| Kartu warna | `backend/services/color_card_pdf.py` | reportlab | Cetakan sendiri. |
-| Label RFID | `backend/services/rfid_label_template.py` | zpl | Editor label sendiri. |
-| Manifest dan rencana trip (layar) | `frontend/src/features/logistics/ManifestPanel.jsx` | window.print | Manifest resmi sudah di registri (`delivery_manifest`, G1-E); cetak layar tetap tersedia. |
-| Lembar inspeksi | `frontend/src/features/inspections/InspectSheetGrid.jsx` | window.print | SPK Inspeksi sudah di registri; lembar isian grid dicetak dari layar. |
-| Templat lama `document_templates` | `backend/routers/documents.py` | document_templates | Mesin kedua (header/footer/kolom/logo, khusus pesanan); pensiun di N3-c (G9-B). |
+| Cetakan | Berkas | Mesin | Nominal | Penjaga nominal | Catatan |
+|---|---|---|---|---|---|
+| Rekening koran pelanggan | `backend/services/customer_statement_service.py` | desainer-bawaan | `piutang` | Kelompok masih rencana — disamarkan saat izinnya lahir (G9-A) | Memakai gaya `__default__` saja; cukup didaftarkan ke registri. |
+| Jejak dokumen | `backend/services/trace_print_service.py` | desainer-bawaan | `harga_jual`, `harga_pokok`, `harga_beli`, `piutang`, `hutang`, `komisi_gaji`, `laporan_keuangan`, `kas_bank` | Tersamar per pembaca (redaktor nominal) | Memakai `__default__`; cukup didaftarkan. Nominal per simpul menurut jenis dokumennya (`doc_refs_service.redact_node` → `nominal_registry.JEJAK`/`CETAK`). |
+| Slip gaji | `backend/services/hr_payroll_pdf.py` | reportlab | `komisi_gaji` | Kelompok masih rencana — disamarkan saat izinnya lahir (G9-A) | Tata letak di kode; ditulis ulang ke HTML (butir terakhir O2-3). |
+| Kalender pemasaran | `backend/routers/marketing.py` | html-sendiri | — | Tanpa nominal | Cetakan sendiri. |
+| Kartu warna | `backend/services/color_card_pdf.py` | reportlab | — | Tanpa nominal | Cetakan sendiri. |
+| Label RFID | `backend/services/rfid_label_template.py` | zpl | — | Tanpa nominal | Editor label sendiri. |
+| Manifest dan rencana trip (layar) | `frontend/src/features/logistics/ManifestPanel.jsx` | window.print | — | Tanpa nominal | Manifest resmi sudah di registri (`delivery_manifest`, G1-E); cetak layar tetap tersedia. |
+| Lembar inspeksi | `frontend/src/features/inspections/InspectSheetGrid.jsx` | window.print | — | Tanpa nominal | SPK Inspeksi sudah di registri; lembar isian grid dicetak dari layar. |
+| Templat lama `document_templates` | `backend/routers/documents.py` | document_templates | `harga_jual` | Tersamar per pembaca (redaktor nominal) | Mesin kedua (header/footer/kolom/logo, khusus pesanan); pensiun di N3-c (G9-B). Nominal per pembaca (`nominal_registry.CETAK_LAMA`; generate, cetak tersimpan, pratinjau templat & pesanan). |
 
 ## 4. Urutan dokumen baru dicetak (keputusan O2-3)
 

@@ -113,23 +113,43 @@ REGISTRY_TURUNAN: Dict[str, str] = {
 }
 
 #: cetakan di luar Desainer PDF (belum dipindah). `mesin`: reportlab · desainer-bawaan · window.print · zpl · html-sendiri.
-OTHER_ENGINES: List[Dict[str, str]] = [
+#: Tinjauan akhir G3 (C-1) — setiap mesin menyatakan `nominal` (kelompok `nominal_registry.KELOMPOK`; `None` = tanpa
+#: nominal) dan `penjaga` (`PENJAGA_LABEL`): kelompok AKTIF wajib `tersamar` (berkasnya memanggil redaktor nominal),
+#: kelompok `rencana` boleh `rencana` (disamarkan saat izinnya lahir, G9-A). Mesin cetak baru tidak lahir tanpa keputusan.
+_SEMUA_KELOMPOK = ("harga_jual", "harga_pokok", "harga_beli", "piutang", "hutang", "komisi_gaji", "laporan_keuangan",
+                   "kas_bank")
+OTHER_ENGINES: List[Dict[str, Any]] = [
     {"nama": "Rekening koran pelanggan", "berkas": "backend/services/customer_statement_service.py", "mesin": "desainer-bawaan",
-     "catatan": "Memakai gaya `__default__` saja; cukup didaftarkan ke registri."},
+     "catatan": "Memakai gaya `__default__` saja; cukup didaftarkan ke registri.",
+     "nominal": ("piutang",), "penjaga": "rencana"},
     {"nama": "Jejak dokumen", "berkas": "backend/services/trace_print_service.py", "mesin": "desainer-bawaan",
-     "catatan": "Memakai `__default__`; cukup didaftarkan."},
+     "catatan": "Memakai `__default__`; cukup didaftarkan. Nominal per simpul menurut jenis dokumennya "
+     "(`doc_refs_service.redact_node` → `nominal_registry.JEJAK`/`CETAK`).",
+     "nominal": _SEMUA_KELOMPOK, "penjaga": "tersamar"},
     {"nama": "Slip gaji", "berkas": "backend/services/hr_payroll_pdf.py", "mesin": "reportlab",
-     "catatan": "Tata letak di kode; ditulis ulang ke HTML (butir terakhir O2-3)."},
-    {"nama": "Kalender pemasaran", "berkas": "backend/routers/marketing.py", "mesin": "html-sendiri", "catatan": "Cetakan sendiri."},
-    {"nama": "Kartu warna", "berkas": "backend/services/color_card_pdf.py", "mesin": "reportlab", "catatan": "Cetakan sendiri."},
-    {"nama": "Label RFID", "berkas": "backend/services/rfid_label_template.py", "mesin": "zpl", "catatan": "Editor label sendiri."},
+     "catatan": "Tata letak di kode; ditulis ulang ke HTML (butir terakhir O2-3).",
+     "nominal": ("komisi_gaji",), "penjaga": "rencana"},
+    {"nama": "Kalender pemasaran", "berkas": "backend/routers/marketing.py", "mesin": "html-sendiri", "catatan": "Cetakan sendiri.",
+     "nominal": None, "penjaga": "tanpa_nominal"},
+    {"nama": "Kartu warna", "berkas": "backend/services/color_card_pdf.py", "mesin": "reportlab", "catatan": "Cetakan sendiri.",
+     "nominal": None, "penjaga": "tanpa_nominal"},
+    {"nama": "Label RFID", "berkas": "backend/services/rfid_label_template.py", "mesin": "zpl", "catatan": "Editor label sendiri.",
+     "nominal": None, "penjaga": "tanpa_nominal"},
     {"nama": "Manifest dan rencana trip (layar)", "berkas": "frontend/src/features/logistics/ManifestPanel.jsx", "mesin": "window.print",
-     "catatan": "Manifest resmi sudah di registri (`delivery_manifest`, G1-E); cetak layar tetap tersedia."},
+     "catatan": "Manifest resmi sudah di registri (`delivery_manifest`, G1-E); cetak layar tetap tersedia.",
+     "nominal": None, "penjaga": "tanpa_nominal"},
     {"nama": "Lembar inspeksi", "berkas": "frontend/src/features/inspections/InspectSheetGrid.jsx", "mesin": "window.print",
-     "catatan": "SPK Inspeksi sudah di registri; lembar isian grid dicetak dari layar."},
+     "catatan": "SPK Inspeksi sudah di registri; lembar isian grid dicetak dari layar.",
+     "nominal": None, "penjaga": "tanpa_nominal"},
     {"nama": "Templat lama `document_templates`", "berkas": "backend/routers/documents.py", "mesin": "document_templates",
-     "catatan": "Mesin kedua (header/footer/kolom/logo, khusus pesanan); pensiun di N3-c (G9-B)."},
+     "catatan": "Mesin kedua (header/footer/kolom/logo, khusus pesanan); pensiun di N3-c (G9-B). Nominal per pembaca "
+     "(`nominal_registry.CETAK_LAMA`; generate, cetak tersimpan, pratinjau templat & pesanan).",
+     "nominal": ("harga_jual",), "penjaga": "tersamar"},
 ]
+#: penjaga nominal mesin cetak lain (bahasa awam untuk dokumen inventaris).
+PENJAGA_LABEL = {"tersamar": "Tersamar per pembaca (redaktor nominal)",
+                 "rencana": "Kelompok masih rencana — disamarkan saat izinnya lahir (G9-A)",
+                 "tanpa_nominal": "Tanpa nominal"}
 
 #: bahasa awam untuk status tampil di dokumen inventaris.
 STATUS_LABEL = {"tidak_dicetak": "Tidak dicetak", "ditunda": "Ditunda (akan dicetak)"}
@@ -170,6 +190,30 @@ def pelanggaran() -> List[str]:
     for jenis in REGISTRY_TURUNAN:
         if jenis not in DOC_REGISTRY:
             out.append(f"REGISTRY_TURUNAN memuat '{jenis}' yang tidak ada di DOC_REGISTRY (entri basi).")
+    out += _pelanggaran_nominal()
+    return out
+
+
+def _pelanggaran_nominal() -> List[str]:
+    """C-1 (tinjauan akhir G3) — mesin cetak lain tanpa keputusan nominal, atau berkelompok AKTIF tanpa penyamaran."""
+    import nominal_registry as nr
+    out: List[str] = []
+    for m in OTHER_ENGINES:
+        nama = m.get("nama", "?")
+        if "nominal" not in m or m.get("penjaga") not in PENJAGA_LABEL:
+            out.append(f"Mesin cetak '{nama}' belum menyatakan kelompok nominal & penjaganya (OTHER_ENGINES: `nominal`, "
+                       f"`penjaga` ∈ {sorted(PENJAGA_LABEL)}).")
+            continue
+        kel = tuple(m["nominal"] or ())
+        if set(kel) - set(nr.KELOMPOK):
+            out.append(f"Mesin cetak '{nama}' merujuk kelompok nominal yang tidak ada: {sorted(set(kel) - set(nr.KELOMPOK))}.")
+        if not kel and m["penjaga"] != "tanpa_nominal":
+            out.append(f"Mesin cetak '{nama}' tanpa kelompok nominal harus berpenjaga 'tanpa_nominal'.")
+        if kel and m["penjaga"] == "tanpa_nominal":
+            out.append(f"Mesin cetak '{nama}' memuat nominal ({', '.join(kel)}) tetapi ditulis 'tanpa_nominal'.")
+        if set(kel) & set(nr.AKTIF) and m["penjaga"] != "tersamar":
+            out.append(f"Mesin cetak '{nama}' memuat kelompok aktif ({', '.join(sorted(set(kel) & set(nr.AKTIF)))}) — "
+                       "wajib disamarkan per pembaca (penjaga 'tersamar').")
     return out
 
 
@@ -216,9 +260,12 @@ def render_markdown() -> str:
         nomor = ", ".join(f"`{x}`" for x in dari.get(jenis, [])) or ("turunan: " + REGISTRY_TURUNAN.get(jenis, "—"))
         L.append(f"| `{jenis}` | {reg['label']} | `{reg['collection']}` | `{reg['module']}` | "
                  f"{'ya' if reg.get('esignable') else 'tidak'} | {nomor} |")
-    L += ["", "## 3. Cetakan di luar Desainer PDF (mesin lain)", "", "| Cetakan | Berkas | Mesin | Catatan |", "|---|---|---|---|"]
+    L += ["", "## 3. Cetakan di luar Desainer PDF (mesin lain)", "",
+          "| Cetakan | Berkas | Mesin | Nominal | Penjaga nominal | Catatan |", "|---|---|---|---|---|---|"]
     for m in OTHER_ENGINES:
-        L.append(f"| {m['nama']} | `{m['berkas']}` | {m['mesin']} | {m['catatan']} |")
+        kel = ", ".join(f"`{k}`" for k in (m.get("nominal") or ())) or "—"
+        L.append(f"| {m['nama']} | `{m['berkas']}` | {m['mesin']} | {kel} | "
+                 f"{PENJAGA_LABEL.get(m.get('penjaga') or '', '—')} | {m['catatan']} |")
     L += ["", "## 4. Urutan dokumen baru dicetak (keputusan O2-3)", "",
           "1. Surat Jalan per pengiriman — **sudah** (G1-E, `shipment`).",
           "2. BKK/BKM (`cash`, `pkk`, `pd`, `stl`, `opk`) — ditunda ke paket BK-1 (G5-C).",

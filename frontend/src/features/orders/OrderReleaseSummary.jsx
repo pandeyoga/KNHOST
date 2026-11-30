@@ -9,7 +9,7 @@
  * - akibatnya ditulis terang (belum masuk gudang, belum dikabarkan ke pelanggan) dan batas booking stok selalu tampil.
  */
 import { CheckCircle2, Circle, Clock, Hourglass, Info, PauseCircle, XCircle } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
+import { NOMINAL_MASK_RP, formatCurrency, isMasked } from "../../utils/formatters";
 
 const PRE_RELEASE = ["reserved", "waiting_approval", "waiting_stock", "draft", "approved"];
 
@@ -55,6 +55,11 @@ export default function OrderReleaseSummary({ order }) {
   const saving = openSp.reduce((s, p) => s + (Number(p.normal_price || 0) - Number(p.requested_price || 0)) * qtyOf(p.product_id), 0);
   const ratio = Number(order.total_amount || 0) > 0 ? Number(order.grand_total || 0) / Number(order.total_amount) : 1;
   const grand = Number(order.grand_total || order.total_amount || 0);
+  // Tinjauan akhir G3 (I-5) — nominal tersamar untuk peran pembaca ("••••"): `Number("••••")` = NaN dan dulu
+  // `formatCurrency(NaN)` menulis "Rp 0" (angka palsu). Total ditulis "Rp ••••"; harga normal/diminta per baris tetap
+  // lewat `formatCurrency` (penanda → "Rp ••••").
+  const tersamar = [order.grand_total, order.total_amount].some(isMasked)
+    || openSp.some((p) => isMasked(p.normal_price) || isMasked(p.requested_price));
   const spState = rejected.some((p) => p.type === "special_price") ? "bad" : openSp.length ? "wait" : "done";
   const toneCls = tone === "danger" ? "border-[#F5C2C2] bg-[#FDE2E2] text-[#9B1C1C]" : "border-[#FFE2B8] bg-[#FFF7EC] text-[#9A5B00]";
   return (
@@ -88,8 +93,8 @@ export default function OrderReleaseSummary({ order }) {
                   {p.status === "rejected" ? "ditolak" : "menunggu"}</span></span>
             </p>
           ))}
-          <p className="flex justify-between border-t border-[#F3E2C0] pt-1 text-[11px]"><span>Total harga normal</span><b className="tabular-nums" data-testid="order-release-total-normal">{formatCurrency(grand)}</b></p>
-          <p className="flex justify-between text-[11px]"><span>Total bila disetujui</span><b className="tabular-nums text-[#9A5B00]" data-testid="order-release-total-requested">≈ {formatCurrency(Math.max(grand - saving * ratio, 0))}</b></p>
+          <p className="flex justify-between border-t border-[#F3E2C0] pt-1 text-[11px]"><span>Total harga normal</span><b className="tabular-nums" data-testid="order-release-total-normal">{tersamar ? NOMINAL_MASK_RP : formatCurrency(grand)}</b></p>
+          <p className="flex justify-between text-[11px]"><span>Total bila disetujui</span><b className="tabular-nums text-[#9A5B00]" data-testid="order-release-total-requested">{tersamar ? NOMINAL_MASK_RP : `≈ ${formatCurrency(Math.max(grand - saving * ratio, 0))}`}</b></p>
         </div>
       )}
       <p className="mt-1.5 flex items-start gap-1 text-[10.5px] text-[#6B6B73]">

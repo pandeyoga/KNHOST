@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Camera, Check, ClipboardPen, MapPin, MessageCircle, Phone, Plus, RotateCcw, Send, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import LocationFields, { locationIncomplete } from "../../../components/LocationFields";
-import { formatCurrency, formatDate, formatQty, todayWib } from "../../../utils/formatters";
+import { diffMoney, formatCurrency, formatDate, formatQty, todayWib } from "../../../utils/formatters";
 import { odPhaseOf, PHASE_LABEL } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
 import KNSelect from "../../../components/KNSelect";
@@ -145,7 +145,7 @@ export function CustomerFollowupSheet({ customer, orders = [], onClose, onSaved 
         {orders.length > 0 && (
           <Field label="Untuk pesanan (opsional)">
             <KNSelect className="field" value={f.order_id} onValueChange={(v) => setF({ ...f, order_id: v })} data-testid="m-followup-order" aria-label="Pesanan"
-              options={[{ value: "", label: "— Umum —" }, ...orders.map((o) => ({ value: o.id, label: `${o.number} · sisa ${formatCurrency(Number(o.grand_total || 0) - Number(o.paid || 0))}` }))]} />
+              options={[{ value: "", label: "— Umum —" }, ...orders.map((o) => ({ value: o.id, label: `${o.number} · sisa ${formatCurrency(diffMoney(o.grand_total || 0, o.paid || 0))}` }))]} />
           </Field>
         )}
         <Field label="Catatan" req><textarea className="field" rows={3} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Hasil pembicaraan, janji bayar, dll." data-testid="m-followup-note" /></Field>

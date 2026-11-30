@@ -413,6 +413,10 @@ async def apply(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], *,
         if kunci:
             raise OverrideError(kunci)
     if price_changes:   # validasi dulu supaya tidak ada yang setengah jalan
+        # Tinjauan akhir G3 (I-4, M39 a) — mengubah harga/diskon baris butuh izin lihat harga jual; bagian override
+        # lain (alamat, tanggal, termin, catatan, qty, baris) tidak.
+        from services import nominal
+        await nominal.wajib_lihat(actor, "harga_jual", "mengubah harga atau diskon baris pesanan")
         await amd_svc.preview("sales_order", order_id, price_changes, "admin_override_price")
 
     if hdr_patch.get("shipping_address"):

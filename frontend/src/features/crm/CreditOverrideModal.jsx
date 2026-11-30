@@ -17,7 +17,7 @@ import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
 import { parseDecimal } from "../../utils/decimalInput";
-import { formatCurrency } from "../../utils/formatters";
+import { NOMINAL_MASK_RP, formatCurrency, isMasked } from "../../utils/formatters";
 
 const MIN_LETTERS = 5;
 const countLetters = (t) => (String(t || "").match(/\p{L}/gu) || []).length;
@@ -98,7 +98,14 @@ export default function CreditOverrideModal({ open, customer, entityId = "", ent
             <KNSelect value={scope} onValueChange={setScope} className="field" data-testid="credit-override-scope" options={scopeOptions} />
           </Field>
           <Field label="Nominal (Rp)" req>
-            <MoneyInput testId="credit-override-amount" value={nominal} onChange={(v) => setNominal(v)} className="field" placeholder="Rp 0" />
+            <MoneyInput testId="credit-override-amount" value={nominal} onChange={(v) => setNominal(v)} className="field"
+              placeholder={isMasked(amount) ? "Isi nominal izin" : "Rp 0"} />
+            {/* Tinjauan akhir G3 (M-7) — nilai pesanan tersamar untuk peran ini: tidak diisikan otomatis, ditulis "Rp ••••". */}
+            {isMasked(amount) && (
+              <p className="mt-0.5 text-fs-12 text-kn-text-2" data-testid="credit-override-amount-masked">
+                Nilai pesanan {NOMINAL_MASK_RP} (disembunyikan untuk peran Anda) — isi nominal izin yang diminta.
+              </p>
+            )}
           </Field>
         </div>
       </FormSection>

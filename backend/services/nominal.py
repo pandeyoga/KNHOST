@@ -163,10 +163,32 @@ def _samarkan_baris(row: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _samarkan_teks_antrean(q: Dict[str, Any], peta: Dict[str, Tuple[str, ...]], hidden: FrozenSet[str],
+                           hit_all: set) -> Dict[str, Any]:
+    """I-1 — antrean jumlah/qty: ANGKA tidak disentuh (nilai = item), teks baris (judul/subjudul) yang memuat Rupiah
+    disamarkan menurut kelompok `ref_type` barisnya (`nominal_registry.ANTREAN_TEKS_PER_REF`; tak dikenal = tertutup)."""
+    rows = []
+    for r in q.get("rows") or []:
+        if not isinstance(r, dict):
+            rows.append(r)
+            continue
+        rk = peta.get(str(r.get("ref_type") or ""), _TIDAK_TERDAFTAR)
+        if not _kena_baris(rk, hidden):
+            rows.append(r)
+            continue
+        hit_all |= set(hidden) if rk == _TIDAK_TERDAFTAR else set(kena(rk, hidden))
+        nr_ = {**r, "title": samarkan_teks(r.get("title")), "subtitle": samarkan_teks(r.get("subtitle"))}
+        if nr_["title"] != r.get("title") or nr_["subtitle"] != r.get("subtitle"):
+            nr_[reg.FLAG] = True
+        rows.append(nr_)
+    return {**q, "rows": rows}
+
+
 def samarkan_antrean(body: Any, meja: str, hidden: FrozenSet[str]) -> Any:
     """Antrean meja: baris berkelompok tersembunyi → nilai "••••", subjudul tanpa angka (pencarian layar hanya membaca
     teks yang terlihat, NM-04); total antrean dikirim hanya bila SEMUA baris terlihat (selain itu "••••") dan antrean
-    diberi `value_masked` supaya layar mematikan urut "Nilai terbesar" (07 §3.2-4). Antrean jumlah/qty tidak disentuh.
+    diberi `value_masked` supaya layar mematikan urut "Nilai terbesar" (07 §3.2-4). Antrean jumlah/qty: angkanya tidak
+    disentuh, teks barisnya disamarkan per `ref_type` bila terdaftar di `ANTREAN_TEKS_PER_REF` (I-1).
     Ringkasan meja (`totals`) disamarkan per kunci terdaftar (`nominal_registry.RINGKASAN_MEJA`)."""
     if not hidden or not isinstance(body, dict):
         return body
@@ -181,7 +203,8 @@ def samarkan_antrean(body: Any, meja: str, hidden: FrozenSet[str]) -> Any:
         kel = _kelompok_antrean(meja, qid)
         per_ref = reg.ANTREAN_PER_REF.get((meja, qid))
         if q.get("value_kind") in ("count", "qty") or kel is None:
-            queues.append(q)
+            teks = reg.ANTREAN_TEKS_PER_REF.get((meja, qid))
+            queues.append(_samarkan_teks_antrean(q, teks, hidden, hit_all) if teks else q)
             continue
         rows, hit_q = [], set()
         for r in q.get("rows") or []:
@@ -269,6 +292,38 @@ def samarkan_cetak(doc: Dict[str, Any], doc_type: str, hidden: FrozenSet[str]) -
     out = walk(doc)
     out[reg.FLAG] = sorted(hit)
     return out
+
+
+def kelompok_jejak(doc_type: str, pdf_type: str = "") -> Tuple[str, ...]:
+    """I-2 — kelompok nominal simpul Jejak Dokumen: `JEJAK` (jenis yang belum bisa dicetak) atau jenis cetak
+    padanannya (`CETAK`); ditunda (M41 c) = kosong; tak terdaftar = gagal-tertutup."""
+    if doc_type in reg.JEJAK_TUNDA:
+        return ()
+    if doc_type in reg.JEJAK:
+        return tuple(reg.JEJAK[doc_type] or ())
+    return kelompok_cetak(pdf_type) if pdf_type else _TIDAK_TERDAFTAR
+
+
+def perlu_samar_jejak(doc_type: str, pdf_type: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
+    kel = kelompok_jejak(doc_type, pdf_type)
+    if kel == _TIDAK_TERDAFTAR:
+        return frozenset(hidden or ())
+    return kena(kel, hidden)
+
+
+def jenis_cetak_lama(document_type: str) -> str:
+    """Jenis cetak registri padanan `document_type` mesin lama (`nominal_registry.CETAK_LAMA`; lainnya = pesanan
+    penjualan, gagal-tertutup)."""
+    return reg.CETAK_LAMA.get(str(document_type or ""), reg.CETAK_LAMA_BAWAAN)
+
+
+def samarkan_html(html: Any, doc_type: str, hidden: FrozenSet[str]) -> Tuple[Any, FrozenSet[str]]:
+    """HTML jadi (mesin cetak lama, C-1): setiap "Rp …" → "Rp ••••" bila kelompok jenis cetak `doc_type` tersembunyi.
+    Kolom, qty, dan baris tetap (M37 a). Mengembalikan (html, kelompok yang disamarkan)."""
+    hit = perlu_samar_cetak(doc_type, hidden)
+    if not hit or not isinstance(html, str):
+        return html, frozenset()
+    return samarkan_teks(html), hit
 
 
 # ─── Tulis-balik (07 §3.2-11) ──────────────────────────────────────────────────────────────────────────────────────

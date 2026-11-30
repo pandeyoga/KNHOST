@@ -3,7 +3,7 @@ import { XCircle, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { overlayDismiss } from "../../utils/overlayDismiss";
 import { apiErrorText } from "../../utils/apiError";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, isMasked } from "../../utils/formatters";
 import { alasanPersetujuan, diajukan, pesanDiajukan, pesanHasil } from "./cancelRequestUtil";
 
 /** 2026-10 — Batalkan SO dengan alasan (izin order.cancel); reservasi dilepas, sales diberi tahu.
@@ -54,7 +54,9 @@ export default function CancelOrderDialog({ order, onClose, onDone }) {
               {check.can_self_approve ? " Anda berwenang memutus, jadi pembatalan langsung dijalankan." : " Permintaan dikirim ke penyetuju; stok tetap dipesan sampai diputus."}</span>
           </div>
         )}
-        {Number(order.paid_total || 0) > 0 && (
+        {/* Tinjauan akhir G3 (M-7) — bayar tersamar: pemberitahuan tetap muncul dari status bayar, nominal "Rp ••••". */}
+        {(isMasked(order.paid_total) ? ["partial", "paid"].includes(String(order.payment_status || "").toLowerCase())
+          : Number(order.paid_total || 0) > 0) && (
           <div className="notice-bar warning mt-2" data-testid="cancel-order-paid-note">
             <span>Pesanan ini sudah dibayar {formatCurrency(order.paid_total)}. Sesudah dibatalkan, uang itu menjadi
               titipan pelanggan (Keuangan › Piutang › Titipan & Saldo Kredit). Finance mengembalikannya lewat Kasus

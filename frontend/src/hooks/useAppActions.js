@@ -23,6 +23,8 @@ const RESOURCE_LABEL = {
   "document-templates": "template dokumen", templates: "template dokumen", suppliers: "supplier", users: "pengguna",
 };
 const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+// Tinjauan akhir G3 (C-1) — jenis dokumen tombol lama → jenis cetak registri (`pdf_resolvers.DOC_REGISTRY`).
+const PDF_JENIS_LAMA = { invoice: "invoice", faktur: "invoice", quotation: "quotation", sales_order: "sales_order" };
 
 // Cek UI UAT v3 — notifikasi SO baru dulu menampilkan kode mentah ("waiting stock"); kini "Dipesan · Menunggu stok (backorder)".
 const soStatusText = (o) => [stageMeta(getStage(o))?.label, ...(getSubStatus(o) || []).map(subStatusLabel)].filter(Boolean).join(" · ");
@@ -45,7 +47,7 @@ export function useAppActions(state) {
     setUser, setToken, setActiveView, setNotice,
     setData, setTemplates, setUoms, setMovements, setTasks, setUsers, setPermissions, setAuditLogs,
     setSelectedCustomer, setSelectedAddress, setSelectedProduct, setBreakdown,
-    setCart, setLastDocument, setLastLabel, setPreviewHtml,
+    setCart, setLastLabel, setPreviewHtml,   // C-1 — setLastDocument tidak dipakai lagi (cetak lewat /pdf/render)
     setActiveDetail, setLoading, setEntities, setNotifications, setUnreadCount,
     setNotifMeta,
     setSettings, setPaymentTerms, setEntityContext, setSelectedEntity,
@@ -523,15 +525,13 @@ export function useAppActions(state) {
     }
   };
 
-  const generateDocument = async (documentType, orderId) => {
-    try {
-      const response = await axios.post(`${API}/documents/generate`, { document_type: documentType, source_id: orderId, actor: user?.name || "Admin Demo" });
-      setLastDocument(response.data);
-      setNotice(`Dokumen ${documentType} berhasil dibuat. Buka Print Center untuk mencetak.`);
-      window.open(`${API}/documents/preview/${orderId}?document_type=${documentType}`, "_blank", "noopener,noreferrer");
-    } catch (error) {
-      setNotice(error.response?.data?.detail || "Gagal generate dokumen.");
-    }
+  // Tinjauan akhir G3 (C-1) — tombol "Faktur (PPN)" mencetak lewat mesin registri (`/pdf/render`: `document.print` + izin
+  // modul dokumen, nominal tersamar "Rp ••••" untuk peran tanpa izin lihat harga), bukan mesin templat lama
+  // `documents/generate|preview` yang dulu mencetak harga utuh untuk semua pembaca.
+  const generateDocument = (documentType, orderId) => {
+    const jenis = PDF_JENIS_LAMA[documentType] || documentType;
+    window.open(`${API}/pdf/render/${jenis}/${orderId}?format=html&download=false`, "_blank", "noopener,noreferrer");
+    setNotice("Dokumen dibuka di tab baru untuk dicetak.");
   };
 
   const generateLabel = async (targetType, targetId) => {
