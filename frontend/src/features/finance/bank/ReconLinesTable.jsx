@@ -25,6 +25,9 @@
  * (pengaju, `userId`). Baris yang dicatat sebagai dokumen (`match_type` `dokumen`: Pindah Dana, Setor pajak, setoran gaji)
  * menampilkan dokumennya + **Batalkan pencatatan** (alasan wajib; jurnal balik, baris kembali belum cocok). Pintasan
  * Catat biaya/bunga bank hanya bagi `canBook` (`bank_line.post`; bawaan = `canEdit` untuk pemanggil lama).
+ * Tinjauan akhir G3 (U-I3) — pengajuan yang Setujui-nya sudah melahirkan kas (jurnal gagal, `kas_tertinggal`): Tolak dan
+ * Batalkan pengajuan tidak ditawarkan (server menolak); kalimat mengarahkan ke Setujui lagi / Posting Gagal, dan
+ * **Batalkan pencatatan** (`recon-ajuan-kas-batal-{id}`, jurnal balik) tersedia bagi pencatat (`onCatat`).
  */
 import { useMemo, useState } from "react";
 import {
@@ -197,6 +200,17 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
       message: "Pengajuan dicabut tanpa kas dan jurnal; mutasi kembali perlu keputusan.", testId: "recon-ajuan-batal-confirm" });
     if (ok) await onAction(l.id, "catat/batal-ajuan", {}, "Pengajuan dibatalkan.");
   }
+  async function batalKasAjuan(l) {   // tinjauan akhir G3 (U-I3)
+    const kt = l.kas_tertinggal || {};
+    const reason = await reasonMoney({ title: `Batalkan kas ${kt.number || ""}?`, amount: l.amount, entityId: l.entity_id,
+      entities, confirmLabel: "Batalkan pencatatan", danger: true, reasonLabel: "Alasan membatalkan",
+      testId: "recon-ajuan-kas-batal-reason",
+      effect: `Kas ${kt.number || ""} dari persetujuan dibatalkan (jurnal pembalik terbit). Pengajuannya tetap menunggu: `
+        + "sesudah itu bisa ditolak, dibatalkan, atau disetujui lagi." });
+    if (reason !== null && reason !== undefined) {
+      await onAction(l.id, "catat/batal", { reason }, `Kas ${kt.number || ""} dibatalkan; pengajuan masih menunggu.`);
+    }
+  }
   async function batalCatat(l) {
     const dm = l.dari_mutasi || {};
     const reason = await reasonMoney({ title: `Batalkan ${dm.label || "pencatatan"} ${dm.doc_number || ""}?`,
@@ -334,23 +348,39 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                           {l.ajuan_catat.label} {l.ajuan_catat.account_code} · {formatCurrency(l.ajuan_catat.nominal)} ·
                           diajukan {l.ajuan_catat.diajukan_oleh}
                         </p>
+                        {/* Tinjauan akhir G3 (U-I3) — Setujui sudah melahirkan kas (jurnal gagal): selesaikan atau batalkan kasnya. */}
+                        {l.kas_tertinggal && (
+                          <p className="mt-1 text-fs-12 text-kn-warning-text" data-testid={`recon-ajuan-kas-${l.id}`}>
+                            Kas {l.kas_tertinggal.number} dari persetujuan sudah tercatat
+                            {l.kas_tertinggal.gl_status === "failed" ? " (jurnalnya gagal)" : ""}. Tekan Setujui lagi atau ulang
+                            dari Posting Gagal untuk menyelesaikannya; selama kas ini hidup pengajuan tidak bisa ditolak atau
+                            dibatalkan.
+                          </p>
+                        )}
                         <div className="mt-1 flex flex-wrap gap-2">
                           {canApprove && (
                             <>
                               <button type="button" className="primary-button btn-sm" data-testid={`recon-ajuan-setujui-${l.id}`}
                                 disabled={busy === l.id + "catat/setujui"} onClick={() => setujuiAjuan(l)}>Setujui</button>
-                              <button type="button" className="secondary-button btn-sm" data-testid={`recon-ajuan-tolak-${l.id}`}
-                                disabled={busy === l.id + "catat/tolak"} onClick={() => tolakAjuan(l)}>Tolak</button>
+                              {!l.kas_tertinggal && (
+                                <button type="button" className="secondary-button btn-sm" data-testid={`recon-ajuan-tolak-${l.id}`}
+                                  disabled={busy === l.id + "catat/tolak"} onClick={() => tolakAjuan(l)}>Tolak</button>
+                              )}
                             </>
                           )}
-                          {userId && userId === l.ajuan_catat.diajukan_oleh_id && (
+                          {!l.kas_tertinggal && userId && userId === l.ajuan_catat.diajukan_oleh_id && (
                             <button type="button" className="ghost-button btn-sm" data-testid={`recon-ajuan-batal-${l.id}`}
                               onClick={() => batalAjuan(l)}>Batalkan pengajuan</button>
+                          )}
+                          {l.kas_tertinggal && onCatat && (
+                            <button type="button" className="ghost-button btn-sm text-kn-danger-text"
+                              data-testid={`recon-ajuan-kas-batal-${l.id}`} disabled={busy === l.id + "catat/batal"}
+                              onClick={() => batalKasAjuan(l)}>Batalkan pencatatan</button>
                           )}
                         </div>
                       </div>
                     )}
-                    {l.status === "unmatched" && l.kas_tertinggal && (
+                    {l.status === "unmatched" && l.kas_tertinggal && l.ajuan_catat?.status !== "menunggu" && (
                       <p className="mt-1 text-fs-12 text-kn-warning-text whitespace-normal" data-testid={`recon-kas-tertinggal-${l.id}`}>
                         Kas {l.kas_tertinggal.number} dari Catat dari mutasi belum selesai
                         {l.kas_tertinggal.gl_status === "failed" ? " (jurnalnya gagal)" : ""}. Buka Catat dari mutasi untuk

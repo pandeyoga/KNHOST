@@ -441,7 +441,8 @@ async def periksa_langsung(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], 
             "note": str(isi.get("note") or "").strip()[:500]}
 
 
-async def _kas_langsung(ln: Dict[str, Any], niat: Dict[str, Any], pembuat: str) -> Dict[str, Any]:
+async def _kas_langsung(ln: Dict[str, Any], niat: Dict[str, Any], pembuat: str,
+                       kas_ekstra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """EFEK + JURNAL: kas ber-id tetap (`seq` jenis) lewat pintu tunggal; kas yang sudah ada (jurnal gagal tadi)
     dipakai ulang. Jurnal gagal → `CatatConflict` (kas tersimpan `failed`, tampil di Posting Gagal "Transaksi Kas")."""
     from services import cash_ledger
@@ -463,7 +464,8 @@ async def _kas_langsung(ln: Dict[str, Any], niat: Dict[str, Any], pembuat: str) 
             entity_id=niat["entity_id"], direction=niat["arah"], amount=niat["amount"], ref_type="bank_statement_line",
             ref_id=ln["id"], seq=niat["seq"], txn_id=(prior or {}).get("id", ""), account_id=ln["bank_account_id"],
             txn_date=ln.get("stmt_date") or "", category=niat["kategori"], contra_account_code=niat["account_code"],
-            actor=pembuat, description=teks, extra={"reconciled_amount": 0.0, "catat_mutasi_jenis": niat["jenis"]})
+            actor=pembuat, description=teks, extra={"reconciled_amount": 0.0, "catat_mutasi_jenis": niat["jenis"],
+                                                    **(kas_ekstra or {})})
     except cash_ledger.CashPostingError as exc:
         raise CatatConflict(f"Kas {exc.txn.get('number', '')} sudah tercatat, tetapi jurnalnya gagal: {exc.error}. "
                             "Perbaiki sebabnya lalu catat lagi dari baris ini.") from exc
@@ -498,9 +500,11 @@ async def _tautkan_langsung(lid: str, cdoc: Dict[str, Any], niat: Dict[str, Any]
 async def bukukan_langsung(ln: Dict[str, Any], niat: Dict[str, Any], actor_name: str, *, pembuat: str = "",
                            ekstra: Optional[Dict[str, Any]] = None,
                            syarat: Optional[Dict[str, Any]] = None,
-                           akhir: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                           akhir: Optional[Dict[str, Any]] = None,
+                           kas_ekstra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """KLAIM baris → kas + jurnal → tautan → SELESAI. Gagal di tengah → klaim dicabut (bisa diulang tanpa admin);
-    kas yang sudah tercatat dipakai ulang saat diulang (id tetap)."""
+    kas yang sudah tercatat dipakai ulang saat diulang (id tetap). `kas_ekstra` = isian tambahan kas baru (mis. jejak
+    persetujuan pengajuan, supaya ulang dari Posting Gagal bisa menyelesaikan pengajuannya)."""
     from core_utils import now_iso, safe_doc
     from services import atomic_claim as _saga
     lid = ln["id"]
@@ -514,7 +518,7 @@ async def bukukan_langsung(ln: Dict[str, Any], niat: Dict[str, Any], actor_name:
         if kt and (_jenis_dari_kas(kt) != niat["jenis"]
                    or (kt.get("contra_account_code") or "") != niat["account_code"]):
             raise CatatConflict(_pesan_kas_tertinggal(kt))
-        cdoc = await _kas_langsung(lk, niat, pembuat or actor_name)
+        cdoc = await _kas_langsung(lk, niat, pembuat or actor_name, kas_ekstra)
         charge = await _tautkan_langsung(lid, cdoc, niat, actor_name, ekstra)
     except Exception:
         await _saga.release("bank_statement_lines", lid, token)
@@ -676,10 +680,15 @@ async def setujui(line_id: str, actor: Dict[str, Any], entity_ids: Optional[List
     ekstra = {"diajukan_oleh": aj.get("diajukan_oleh"), "diajukan_oleh_id": aj.get("diajukan_oleh_id"),
               "disetujui_oleh": _nama(actor), "disetujui_oleh_id": (actor or {}).get("id", ""),
               "disetujui_pada": now_iso(), "lampiran": list(aj.get("lampiran") or [])}
+    # Tinjauan akhir G3 (U-I3) — jejak persetujuan menempel di kas: bila jurnalnya gagal, ulang dari Posting Gagal
+    # (`lanjut_dari_kas`) menyelesaikan pengajuan INI (riwayat "disetujui" atas nama penyetuju) + menautkan baris.
+    jejak = {"catat_ajuan_id": aj["id"], "disetujui_oleh": ekstra["disetujui_oleh"],
+             "disetujui_oleh_id": ekstra["disetujui_oleh_id"], "disetujui_pada": ekstra["disetujui_pada"]}
     out = await bukukan_langsung(ln, niat, _nama(actor), pembuat=aj.get("diajukan_oleh") or "", ekstra=ekstra,
                                  syarat={"ajuan_catat.id": aj["id"], "ajuan_catat.status": MENUNGGU},
                                  akhir={"$unset": {"ajuan_catat": ""},
-                                        "$push": {"ajuan_catat_riwayat": _riwayat(aj, "disetujui", actor)}})
+                                        "$push": {"ajuan_catat_riwayat": _riwayat(aj, "disetujui", actor)}},
+                                 kas_ekstra=jejak)
     out.pop("ajuan_catat", None)
     return out
 
@@ -713,12 +722,35 @@ async def batal_ajuan(line_id: str, actor: Dict[str, Any], entity_ids: Optional[
     return await _cabut_ajuan(ln, aj, _riwayat(aj, "dibatalkan", actor))
 
 
+PESAN_AJUAN_BERKAS = ("Kas {nomor} dari mutasi ini sudah tercatat ({ket}), jadi pengajuan ini tidak bisa {aksi} lagi. "
+                      "Ulang jurnalnya dari Posting Gagal atau tekan Setujui lagi (mutasi ikut tercocokkan); bila memang "
+                      "tidak jadi, pakai Batalkan pencatatan (jurnal balik) lebih dulu.")
+
+
 async def _cabut_ajuan(ln: Dict[str, Any], aj: Dict[str, Any], riwayat: Dict[str, Any]) -> Dict[str, Any]:
+    """Tolak / Batalkan pengajuan. Tinjauan akhir G3 (U-I3) — KLAIM baris (sama dengan Setujui, jadi keduanya tidak
+    berjalan bersamaan) lalu periksa kas di bawah klaim: Setujui yang jurnalnya gagal sudah melahirkan kas (+ jurnal bila
+    diulang dari Posting Gagal). Pengajuan seperti itu tidak dicabut — riwayat "ditolak/dibatalkan" akan bertentangan
+    dengan beban yang tercatat di buku besar — 409 berarah: selesaikan (ulang jurnal / Setujui lagi) atau Batalkan
+    pencatatan (jurnal balik) dulu."""
     from core_utils import now_iso, safe_doc
     from services import atomic_claim as _saga
-    res = await db.bank_statement_lines.update_one(
-        {"id": ln["id"], "ajuan_catat.id": aj["id"], "ajuan_catat.status": MENUNGGU, _saga.LOCK: {"$exists": False}},
-        {"$unset": {"ajuan_catat": ""}, "$push": {"ajuan_catat_riwayat": riwayat}, "$set": {"updated_at": now_iso()}})
+    try:
+        lk = await _saga.claim("bank_statement_lines", ln["id"], "cabut_ajuan", actor=riwayat.get("diputus_oleh") or "",
+                               precondition={"ajuan_catat.id": aj["id"], "ajuan_catat.status": MENUNGGU})
+    except HTTPException as exc:
+        raise CatatConflict("Pengajuan ini baru saja diputus proses lain. Muat ulang.") from exc
+    token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    kas = await kas_tertinggal(ln["id"])
+    if kas:
+        await _saga.release("bank_statement_lines", ln["id"], token)
+        ket = "jurnalnya gagal" if kas.get("gl_status") == "failed" else "belum tertaut ke mutasi ini"
+        aksi = "ditolak" if riwayat.get("status") == "ditolak" else "dibatalkan"
+        raise CatatConflict(PESAN_AJUAN_BERKAS.format(nomor=kas.get("number", ""), ket=ket, aksi=aksi))
+    selesai = _saga.finish_set({"updated_at": now_iso()})
+    selesai["$unset"]["ajuan_catat"] = ""
+    selesai["$push"] = {"ajuan_catat_riwayat": riwayat}
+    res = await db.bank_statement_lines.update_one({"id": ln["id"], f"{_saga.LOCK}.token": token}, selesai)
     if not res.modified_count:
         raise CatatConflict("Pengajuan ini baru saja diputus proses lain. Muat ulang.")
     return safe_doc(await db.bank_statement_lines.find_one({"id": ln["id"]}, {"_id": 0}))
@@ -871,7 +903,9 @@ async def _batal_kas_tertinggal(ln: Dict[str, Any], kas: Dict[str, Any], alasan:
     tgl = tanggal_pembalik(kas.get("txn_date"))
     await gl.preflight_posting(ent, tgl or now_iso())
     nama = _nama(actor)
-    token = await _klaim(ln, nama)
+    # Tinjauan akhir G3 (U-I3) — juga selagi pengajuan menunggu: kas dari Setujui yang jurnalnya gagal dibatalkan di
+    # sini (jurnal balik); pengajuannya tetap menunggu dan sesudah itu bisa ditolak/dibatalkan atau disetujui lagi.
+    token = await _klaim(ln, nama, izinkan_ajuan=True)
     try:
         cid = kas["id"]
         try:
@@ -920,7 +954,27 @@ async def lanjut_dari_kas(kas: Dict[str, Any]) -> None:
                 "arah": fresh.get("direction"), "seq": JENIS[jenis]["seq"], "kategori": fresh.get("category") or "",
                 "account_code": kode, "account_name": a, "amount": _r(fresh.get("amount")),
                 "entity_id": fresh.get("entity_id") or "", "note": ""}
-        await bukukan_langsung(ln, niat, "Sistem (ulang Posting Gagal)", pembuat=fresh.get("created_by") or "")
+        lanjut: Dict[str, Any] = {}
+        aj = ln.get("ajuan_catat") or {}
+        if aj.get("status") == MENUNGGU:
+            # Tinjauan akhir G3 (U-I3) — kas lahir dari Setujui pengajuan INI (jejak di kas; jenis & nominal sama):
+            # pengajuan diselesaikan sebagai "disetujui" atas nama penyetujunya dalam tulisan akhir yang sama. Dulu
+            # klaim selalu kalah oleh pengajuan menunggu → kas & jurnal hidup, baris tak tertaut, pengajuan bisa
+            # dibatalkan. Pengajuan lain (tanpa jejak) tetap menunggu keputusan orang kedua.
+            if fresh.get("catat_ajuan_id") != aj.get("id") or aj.get("jenis") != jenis \
+                    or abs(_r(aj.get("nominal")) - _r(fresh.get("amount"))) > EPS:
+                return
+            penyetuju = {"name": fresh.get("disetujui_oleh") or "", "id": fresh.get("disetujui_oleh_id") or ""}
+            riwayat = {**_riwayat(aj, "disetujui", penyetuju), "diputus_pada": fresh.get("disetujui_pada") or "",
+                       "diselesaikan": "ulang Posting Gagal"}
+            lanjut = {"syarat": {"ajuan_catat.id": aj["id"], "ajuan_catat.status": MENUNGGU},
+                      "akhir": {"$unset": {"ajuan_catat": ""}, "$push": {"ajuan_catat_riwayat": riwayat}},
+                      "ekstra": {"diajukan_oleh": aj.get("diajukan_oleh"), "diajukan_oleh_id": aj.get("diajukan_oleh_id"),
+                                 "disetujui_oleh": penyetuju["name"], "disetujui_oleh_id": penyetuju["id"],
+                                 "disetujui_pada": fresh.get("disetujui_pada") or "",
+                                 "lampiran": list(aj.get("lampiran") or [])}}
+        await bukukan_langsung(ln, niat, "Sistem (ulang Posting Gagal)", pembuat=fresh.get("created_by") or "",
+                               **lanjut)
     except Exception as exc:  # noqa: BLE001 — jurnal sudah terbit; tautan bisa diulang dari baris
         logger.warning("[G3-E1] tautan baris mutasi sesudah ulang kas %s gagal: %s", kas.get("id"), exc)
 
@@ -1008,11 +1062,14 @@ async def lepas_tanda_dokumen(doc_type: str, doc_id: str) -> None:
         logger.warning("[G3-E1] penanda %s %s di baris mutasi gagal dikosongkan: %s", doc_type, doc_id, exc)
 
 
-async def _klaim(ln: Dict[str, Any], actor_name: str, syarat: Optional[Dict[str, Any]] = None) -> str:
+async def _klaim(ln: Dict[str, Any], actor_name: str, syarat: Optional[Dict[str, Any]] = None, *,
+                 izinkan_ajuan: bool = False) -> str:
     from services import atomic_claim as _saga
+    pra: Dict[str, Any] = {"status": "unmatched"}
+    if not izinkan_ajuan:
+        pra["ajuan_catat.status"] = {"$ne": MENUNGGU}
     lk = await _saga.claim("bank_statement_lines", ln["id"], "catat_mutasi", actor=actor_name,
-                           precondition={"status": "unmatched", "ajuan_catat.status": {"$ne": MENUNGGU},
-                                         **(syarat or {}), **bebas_kunci_cocok()})
+                           precondition={**pra, **(syarat or {}), **bebas_kunci_cocok()})
     return (lk.get(_saga.LOCK) or {}).get("token", "")
 
 

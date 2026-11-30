@@ -321,3 +321,77 @@ async def test_G3E1_T7_U8_tagihan_pemasok_dari_baris_diklaim_server(klien, db, p
     assert body["bank_line"]["status"] == "matched" and body["bank_line_error"] == ""
     kas = await db.cash_transactions.find_one({"id": ln["matched_txn_ids"][0]}, {"_id": 0})
     assert kas["amount"] == 900_000 and kas["ref_id"] == bid2
+
+
+# ── U-I3 (probe P5) — Setujui yang jurnalnya gagal: pengajuan tidak bisa dicabut selama kasnya hidup ───────────────
+@pytest.fixture(scope="module")
+async def penolak(pt, akun, sesi, peran_tanpa_acuan):
+    rid = await peran_tanpa_acuan({"cash": ["view"], "bank_line": ["post", "approve"]}, label="Penolak Mutasi T7")
+    u = await akun(rid, entitas=(pt["id"],))
+    return await sesi(u, entitas=pt["id"])
+
+
+async def _setujui_gagal(klien, db, pt, paksa_jurnal_gagal, nominal):
+    e = await _baris(db, pt["id"], A, "out", nominal)
+    r = await klien.post(f"{BASE}/{e}/catat", headers=pt["h"], json={"jenis": "biaya", "account_code": "6-3000"})
+    assert r.status_code == 200 and r.json()["hasil"] == "diajukan", r.text
+    aj_id = (await _line(db, e))["ajuan_catat"]["id"]
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=1):
+        r = await klien.post(f"{BASE}/{e}/catat/setujui", headers=pt["h"])
+    assert r.status_code == 409, r.text
+    x = await db.cash_transactions.find_one({"ref_type": "bank_statement_line", "ref_id": e}, {"_id": 0})
+    assert x["gl_status"] == "failed" and (await _line(db, e))["ajuan_catat"]["status"] == "menunggu"
+    return e, x, aj_id
+
+
+async def _jurnal_hidup(db, kas_id):
+    return await db.journal_entries.count_documents({"source_type": "cash_transaction", "source_id": kas_id,
+                                                     "status": {"$ne": "void"}})
+
+
+async def test_G3E1_T7_U9_setujui_gagal_tidak_bisa_dicabut_ulang_posting_gagal_menyelesaikan(
+        klien, db, pt, paksa_jurnal_gagal, penolak):
+    from services import posting_registry as preg
+    e, x, aj_id = await _setujui_gagal(klien, db, pt, paksa_jurnal_gagal, 3_000_000)
+    # pengaju membatalkan / orang lain menolak → 409 berarah, tanpa tulisan
+    r = await klien.post(f"{BASE}/{e}/catat/batal-ajuan", headers=pt["h"])
+    assert r.status_code == 409 and "Batalkan pencatatan" in r.json()["detail"], r.text
+    assert "tidak bisa dibatalkan" in r.json()["detail"] and x["number"] in r.json()["detail"]
+    r = await klien.post(f"{BASE}/{e}/catat/tolak", headers=penolak, json={"reason": "akun beban salah pilih"})
+    assert r.status_code == 409 and "tidak bisa ditolak" in r.json()["detail"], r.text
+    ln = await _line(db, e)
+    assert ln["ajuan_catat"]["status"] == "menunggu" and not ln.get("ajuan_catat_riwayat") and "saga_lock" not in ln
+    # jejak persetujuan menempel di kas
+    assert x["catat_ajuan_id"] == aj_id and x["disetujui_oleh"] and x["disetujui_pada"]
+    # ulang dari Posting Gagal → jurnal terbit, baris tertaut, pengajuan selesai "disetujui" atas nama penyetuju
+    await preg._retry_cash(x, {"id": "uji", "name": "uji"})
+    ln = await _line(db, e)
+    assert ln["status"] == "matched" and ln["matched_txn_ids"] == [x["id"]] and "ajuan_catat" not in ln
+    riwayat = ln["ajuan_catat_riwayat"]
+    assert [h["status"] for h in riwayat] == ["disetujui"] and riwayat[0]["id"] == aj_id
+    assert riwayat[0]["diputus_oleh"] == x["disetujui_oleh"] and riwayat[0]["diputus_pada"] == x["disetujui_pada"]
+    assert ln["charge"]["disetujui_oleh"] == x["disetujui_oleh"]
+    assert await _jurnal_hidup(db, x["id"]) == 1
+    assert await _kas_keluar(db, A, 3_000_000) == 1
+
+
+async def test_G3E1_T7_U10_batalkan_pencatatan_selagi_menunggu_lalu_pengajuan_bisa_dicabut(
+        klien, db, pt, paksa_jurnal_gagal):
+    # kas dari Setujui gagal dibatalkan (jurnal balik) selagi pengajuan menunggu, lalu pengajuan bisa dicabut
+    f, y, aj2 = await _setujui_gagal(klien, db, pt, paksa_jurnal_gagal, 3_200_000)
+    r = await klien.post(f"{BASE}/{f}/catat/batal", headers=pt["h"], json={"reason": "salah pilih akun beban"})
+    assert r.status_code == 200, r.text
+    y2 = await db.cash_transactions.find_one({"id": y["id"]}, {"_id": 0})
+    assert y2["status"] == "void" and y2["void_gl_status"] == "posted"
+    ln = await _line(db, f)
+    assert ln["ajuan_catat"]["id"] == aj2 and ln["ajuan_catat"]["status"] == "menunggu" and "saga_lock" not in ln
+    r = await klien.post(f"{BASE}/{f}/catat/batal-ajuan", headers=pt["h"])
+    assert r.status_code == 200, r.text
+    ln = await _line(db, f)
+    assert "ajuan_catat" not in ln and [h["status"] for h in ln["ajuan_catat_riwayat"]] == ["dibatalkan"]
+    assert await _kas_keluar(db, A, 3_200_000) == 0
+    # jurnal asal + pembaliknya: tidak ada beban yang tersisa di buku besar
+    je = await db.journal_entries.find({"source_id": y["id"], "status": {"$ne": "void"}}, {"_id": 0}).to_list(5)
+    debit = sum(l["debit"] for j in je for l in j["lines"] if l["account_code"] == "6-3000")
+    kredit = sum(l["credit"] for j in je for l in j["lines"] if l["account_code"] == "6-3000")
+    assert round(debit - kredit, 2) == 0
