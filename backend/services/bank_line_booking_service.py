@@ -341,7 +341,11 @@ async def pilihan(line_id: str, actor: Dict[str, Any], entity_ids: Optional[List
         "line": {"id": ln["id"], "amount": _r(ln.get("amount")), "direction": arah, "stmt_date": ln.get("stmt_date"),
                  "description": ln.get("description") or "", "entity_id": ent, "entity_name": await _nama_pt(ent),
                  "bank_account_id": ln.get("bank_account_id"), "bank_account_name": acc.get("name") or "",
-                 "status": ln.get("status")},
+                 "status": ln.get("status"),
+                 # G6-C putaran perbaikan 1 — dokumen dari baris ini yang belum selesai (lanjutkan tanpa isian ulang)
+                 "dari_mutasi": {k: (ln.get("dari_mutasi") or {}).get(k) for k in (
+                     "jenis", "doc_id", "doc_number", "status", "menunggu_bayar", "pesan")
+                     if (ln.get("dari_mutasi") or {}).get(k) not in (None, "")}},
         "jenis": jenis, "alasan_baris": alasan_baris,
         "batas": {"f8": await batas_f8(ent),
                   "orang_kedua": (await dual_control.nilai_aksi(AKSI, ent))["batas_nominal"]},
@@ -1688,6 +1692,46 @@ async def _catat_bayar_selesai(bill_id: str) -> None:
         "$unset": {"dari_mutasi.bayar_error": "", "dari_mutasi.bayar_failed_at": ""}})
 
 
+PESAN_TUNGGU_PEMBAYAR = ("Tagihan biaya {nomor} sudah disetujui dan menunggu dibayar dari mutasi ini oleh pemegang izin "
+                         "bayar tagihan biaya — buka Keuangan › Rekonsiliasi Bank, baris mutasinya, lalu Catat dari "
+                         "mutasi.")
+
+
+async def _pembayar_berizin(bill: Dict[str, Any], pelaku: Optional[Dict[str, Any]] = None
+                            ) -> Optional[Dict[str, Any]]:
+    """Pembayar kait bayar dari mutasi: pengaju tagihan (aktif), lalu `pelaku` (mis. pengulang Posting Gagal) — yang
+    pertama memegang SEMUA izin jenis `tagihan_biaya_baru` (bayar tagihan biaya + catat mutasi). None bila tidak ada."""
+    calon: List[Dict[str, Any]] = []
+    if bill.get("submitted_by_id"):
+        u = await db.users.find_one({"id": bill["submitted_by_id"], "status": "active"},
+                                    {"_id": 0, "id": 1, "name": 1, "role": 1})
+        if u:
+            calon.append(u)
+    if pelaku and pelaku.get("id"):
+        calon.append(pelaku)
+    for c in calon:
+        if not await izin_kurang(J_TB, c):
+            return {"id": c.get("id") or "", "name": c.get("name") or "", "role": c.get("role") or ""}
+    return None
+
+
+async def _tunggu_pembayar(ln: Dict[str, Any], bill: Dict[str, Any], info: Dict[str, Any], actor_name: str) -> None:
+    """Tagihan terposting, pengajunya tidak memegang izin bayar + catat mutasi: TANPA kas. Baris tetap tertahan
+    (`proses`, `menunggu_bayar`) dan tagihan ditandai `dari_mutasi.bayar_status: menunggu_pembayar` + linimasa (sekali)."""
+    from core_utils import timeline_entry
+    pesan = PESAN_TUNGGU_PEMBAYAR.format(nomor=bill.get("bill_number") or "")
+    await _tandai_dokumen(ln["id"], {**info, "menunggu_bayar": True, "pesan": pesan}, DM_PROSES, actor_name)
+    await db.vendor_bills.update_one(
+        {"id": bill["id"], "status": {"$in": ["posted", "partial"]},
+         "dari_mutasi.bayar_status": {"$ne": "menunggu_pembayar"}},
+        {"$set": {"dari_mutasi.bayar_status": "menunggu_pembayar"},
+         "$unset": {"dari_mutasi.bayar_error": "", "dari_mutasi.bayar_failed_at": ""},
+         "$push": {"timeline": timeline_entry(
+             "payment_from_line_waiting", "Disetujui — menunggu bayar dari mutasi", actor_name,
+             f"Pengaju {bill.get('submitted_by') or ''} tidak memegang izin bayar tagihan biaya dan catat mutasi; "
+             "pemegang izin menyelesaikannya dari Keuangan › Rekonsiliasi Bank (Catat dari mutasi di baris mutasinya).")}})
+
+
 async def ulang_bayar_dari_mutasi(bill_id: str, actor: Dict[str, Any]) -> None:
     """Jalur ulang Posting Gagal `vendor_bill_bayar_mutasi`: baris asal diklaim lagi lalu kait bayar yang sama
     dijalankan (kunci niat tetap dari baris → kas tidak berganda). Masih gagal → melempar (panel: 409)."""
@@ -1708,7 +1752,7 @@ async def ulang_bayar_dari_mutasi(bill_id: str, actor: Dict[str, Any]) -> None:
     nama = f"{_nama(actor)} (ulang Posting Gagal)"
     token = await _klaim(ln, nama, {"dari_mutasi.doc_id": bill_id})
     try:
-        await _selesaikan_dokumen(ln, "vendor_bill", bill_id, nama)
+        await _selesaikan_dokumen(ln, "vendor_bill", bill_id, nama, pelaku=actor)
     finally:
         if token:
             await _saga.release("bank_statement_lines", ln["id"], token)
@@ -1811,7 +1855,8 @@ async def tautkan_dokumen(doc_type: str, doc_id: str) -> None:
                 await _saga.release("bank_statement_lines", ln["id"], token)
 
 
-async def _selesaikan_dokumen(ln: Dict[str, Any], doc_type: str, doc_id: str, actor_name: str) -> None:
+async def _selesaikan_dokumen(ln: Dict[str, Any], doc_type: str, doc_id: str, actor_name: str,
+                              pelaku: Optional[Dict[str, Any]] = None) -> None:
     if doc_type == "fund_transfer":
         from services import fund_transfer_service as fts
         doc = await fts._ambil(doc_id)
@@ -1833,9 +1878,14 @@ async def _selesaikan_dokumen(ln: Dict[str, Any], doc_type: str, doc_id: str, ac
         if bill.get("status") in ("posted", "partial", "paid"):
             info = _info_tb(ln, bill)
             # Pembayar tercatat = pengaju yang meminta "bayar dari mutasi ini" (uangnya sudah keluar dari bank); yang
-            # disetujui orang kedua adalah pembebanannya (14 §1.6).
-            pembayar = {"id": bill.get("submitted_by_id") or bill.get("created_by_id") or "",
-                        "name": bill.get("submitted_by") or bill.get("created_by") or actor_name}
+            # disetujui orang kedua adalah pembebanannya (14 §1.6). G6-C putaran perbaikan 1 (wewenang) — kas & jurnal
+            # hanya terbit atas nama pemegang izin bayar + catat mutasi (`IZIN[J_TB]`): pengaju (ulang) tanpa izin itu →
+            # tagihan berhenti "disetujui, menunggu bayar dari mutasi"; pemegang izin menyelesaikan dari Rekonsiliasi.
+            pembayar = await _pembayar_berizin(bill, pelaku)
+            if not pembayar and not pembayaran_dari_baris(bill, ln):
+                await _tunggu_pembayar(ln, bill, info, actor_name)
+                return
+            pembayar = pembayar or {"id": bill.get("submitted_by_id") or "", "name": bill.get("submitted_by") or ""}
             setuju = f" (lanjutan sesudah disetujui {bill['approved_by']})" if bill.get("approved_by") else ""
             try:
                 await _bayar_tagihan(ln, bill, pembayar, info, actor_name, catatan=(

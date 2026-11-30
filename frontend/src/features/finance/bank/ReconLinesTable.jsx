@@ -401,6 +401,13 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                         {l.dari_mutasi.label} {l.dari_mutasi.doc_number} menunggu persetujuan; mutasi tertaut otomatis sesudah disetujui.
                       </p>
                     )}
+                    {/* G6-C putaran perbaikan 1 — disetujui, pengajunya tanpa izin bayar: pemegang izin menyelesaikan di sini. */}
+                    {l.status === "unmatched" && l.dari_mutasi?.status === "proses" && l.dari_mutasi?.menunggu_bayar && (
+                      <p className="mt-1 text-fs-12 text-kn-warning-text whitespace-normal" data-testid={`recon-dok-tunggu-bayar-${l.id}`}>
+                        {l.dari_mutasi.label} {l.dari_mutasi.doc_number} sudah disetujui dan menunggu dibayar dari mutasi ini oleh
+                        pemegang izin bayar tagihan biaya. Tekan Catat dari mutasi untuk membayarnya.
+                      </p>
+                    )}
                     {canEdit && !tertahan && sugs.length > 0 && (
                       <div className="mt-1 flex flex-wrap gap-1" data-testid={`recon-suggestions-${l.id}`}>
                         {sugs.map((s) => (

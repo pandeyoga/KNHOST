@@ -116,3 +116,26 @@ test("total beda menahan tombol; di atas batas label Ajukan tagihan", async () =
   expect(q(host, "recon-catat-submit").textContent).toContain("Ajukan tagihan");
   expect(q(host, "recon-tb-dua-orang")).not.toBeNull();
 });
+
+// G6-C putaran perbaikan 1 (wewenang) — tagihan dari baris ini sudah disetujui tetapi pengajunya tanpa izin bayar:
+// pemegang izin melanjutkan "bayar dari mutasi ini" tanpa mengisi ulang form (POST catat tanpa isian tagihan).
+test("lanjutkan tagihan yang menunggu pembayar: tanpa form, kirim catat tanpa isian tagihan", async () => {
+  const p = PILIH({ min_orang: 1, batas_nominal: 500000 });
+  p.data.line.dari_mutasi = { jenis: "tagihan_biaya_baru", doc_id: "vb_9", doc_number: "VB-9", status: "proses",
+    menunggu_bayar: true, pesan: "Tagihan biaya VB-9 sudah disetujui dan menunggu dibayar dari mutasi ini." };
+  mockGet.mockResolvedValue(p);
+  mockPost.mockResolvedValue({ data: { hasil: "dicatat", pesan: "Tagihan biaya VB-9 dicatat." } });
+  const done = jest.fn();
+  const host = await mount(<CatatMutasiModal line={LINE} onClose={() => {}} onDone={done} />);
+  expect(q(host, "recon-tb-vendor")).toBeNull();
+  expect(q(host, "recon-tb-lanjut").textContent).toContain("VB-9");
+  expect(q(host, "recon-catat-submit").textContent).toContain("Bayar tagihan");
+  expect(q(host, "recon-catat-submit").disabled).toBe(false);
+  await klik(q(host, "recon-catat-submit"));
+  expect(mockAsk).toHaveBeenCalledTimes(1);
+  const [url, body] = mockPost.mock.calls[0];
+  expect(url).toBe("/api/bank-reconciliation/lines/L7/catat");
+  expect(body.jenis).toBe("tagihan_biaya_baru");
+  expect(body.tagihan).toBeUndefined();
+  expect(done).toHaveBeenCalledWith("Tagihan biaya VB-9 dicatat.");
+});

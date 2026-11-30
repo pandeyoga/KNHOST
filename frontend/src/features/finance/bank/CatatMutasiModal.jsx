@@ -77,7 +77,11 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
   const lampiran = data?.lampiran || [];
   const tb = pilih?.id === "tagihan_biaya_baru";   // G6-C (RB-2) — buat tagihan biaya dari mutasi ini
   const tarifTb = pilih?.ppn_efektif ?? pilih?.ppn_rate;
-  const salahTb = tb ? cekTagihan(tagihan, data?.line || line, tarifTb) : "";
+  // G6-C putaran perbaikan 1 — tagihan dari baris ini sudah ada tetapi belum dibayar (disetujui, menunggu pemegang izin
+  // bayar; atau kait bayar gagal): lanjutkan "bayar dari mutasi ini" tanpa mengisi ulang (server memakai tagihan itu).
+  const dmBaris = (data?.line || line)?.dari_mutasi || {};
+  const lanjutTb = tb && dmBaris.jenis === "tagihan_biaya_baru" && Boolean(dmBaris.doc_id) && dmBaris.status === "proses";
+  const salahTb = tb && !lanjutTb ? cekTagihan(tagihan, data?.line || line, tarifTb) : "";
   // Perbaikan putaran 1 (I-3) — Pindah Dana yang sudah ada untuk sisi rekening ini: baris menaut ke kasnya.
   const pdnAda = pilih?.id === "pindah_dana" && (pilih.pdn_terbuka || []).length === 1 ? pilih.pdn_terbuka[0] : null;
   const kurang = !pilih || !pilih.tersedia
@@ -87,7 +91,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
     || (pilih.id === "setor_pajak" && (!isi.pajak_jenis || !isi.masa))
     || (pilih.id === "setor_gaji" && (!isi.gaji_jenis || !isi.masa))
     || Boolean(salahTb)
-    || ((pilih.lampiran_wajib || (tb && pilih.wajib_lampiran)) && lampiran.length === 0);
+    || ((pilih.lampiran_wajib || (tb && !lanjutTb && pilih.wajib_lampiran)) && lampiran.length === 0);
 
   async function unggah(file) {
     if (!file) return;
@@ -131,7 +135,13 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
     if (pilih.id === "pindah_dana" && !pdnAda) body.rekening_lawan_id = isi.rekening_lawan_id;
     if (pilih.id === "setor_pajak") Object.assign(body, { pajak_jenis: isi.pajak_jenis, masa: isi.masa, referensi: isi.referensi });
     if (pilih.id === "setor_gaji") Object.assign(body, { gaji_jenis: isi.gaji_jenis, masa: isi.masa, referensi: isi.referensi });
-    if (tb) {
+    if (lanjutTb) {
+      const lnx = data?.line || line;
+      const ok = await confirmMoney({ title: `Bayar tagihan ${dmBaris.doc_number || ""} dari mutasi ini?`,
+        effect: "Tagihan biaya yang sudah terposting dibayar dari mutasi ini atas nama Anda; mutasi ini tertaut.",
+        amount: lnx.amount, entityId: lnx.entity_id, entities, confirmLabel: "Bayar tagihan", testId: "recon-tb-confirm" });
+      if (!ok) return;
+    } else if (tb) {
       const lnx = data?.line || line;
       const ok = await confirmMoney({
         title: ajukanTb ? "Ajukan tagihan biaya dari mutasi ini?" : "Buat dan bayar tagihan biaya dari mutasi ini?",
@@ -155,6 +165,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
   const ajukanTb = tb && perluOrangKedua(pilih?.kontrol, ln.amount);
   const ajukan = Boolean(pilih?.dua_orang) || ajukanTb;
   const labelKirim = arahan ? "Pilih tagihan biaya"
+    : lanjutTb ? `Bayar tagihan ${formatCurrency(ln.amount)}`
     : tb ? `${ajukanTb ? "Ajukan tagihan" : "Buat & bayar tagihan"} ${formatCurrency(ln.amount)}`
       : `${ajukan ? "Ajukan" : "Catat"} ${formatCurrency(ln.amount)}`;
   const opsi = (rows, fn) => (rows || []).map(fn);
@@ -206,7 +217,13 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError, onBay
           )}
           {pilih?.tersedia && !arahan && (
             <div className="mt-3 grid grid-cols-1 gap-3" data-testid="recon-catat-isian">
-              {tb && (
+              {lanjutTb && (
+                <p className="text-fs-12 text-kn-text" data-testid="recon-tb-lanjut">
+                  {dmBaris.pesan || `Tagihan biaya ${dmBaris.doc_number || ""} dari mutasi ini sudah ada dan belum dibayar.`}{" "}
+                  Tekan <b>Bayar tagihan</b> untuk membayarnya dari mutasi ini — isian tagihan tidak perlu diulang.
+                </p>
+              )}
+              {tb && !lanjutTb && (
                 <>
                   <TagihanDariMutasiForm pilih={pilih} line={ln} value={tagihan} onChange={setTagihan} />
                   {salahTb && <p className="text-fs-12 text-kn-warning-text" data-testid="recon-tb-salah">{salahTb}</p>}
