@@ -13,8 +13,9 @@ Hitungan tangan:
 """
 from __future__ import annotations
 
+import re
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 import pytest
 
@@ -22,6 +23,54 @@ from test_MK0_makloon_cepat import KSC, _filter_larik, buat_spk, kirim, rantai  
 
 pytestmark = pytest.mark.anyio
 AKTOR = {"name": "Uji G6-B T5", "id": "u_g6b_t5"}
+
+
+@contextmanager
+def _filter_larik_indeks():
+    """Penyesuai database tiruan (R2 d): mongomock tidak mendukung `array_filters`. Setiap penanda `$[x]` dengan saringan
+    kesetaraan satu medan (`{"x.seq": n}`) diterjemahkan menjadi INDEKS unsur yang cocok pada dokumen yang disaring —
+    mendukung lebih dari satu penanda (tulisan `forwarded_to`/`forwarded_from` di `forward_step`). Unsur cocok ≠ 1 atau
+    dokumen tidak ada → `NotImplementedError` (bukan tebakan)."""
+    import mongomock.collection as mc
+    asli = mc.Collection.update_one
+
+    def _larik(doc, jalur):
+        cur = doc
+        for bag in jalur.split("."):
+            cur = cur[int(bag)] if isinstance(cur, list) else (cur or {}).get(bag)
+        return cur or []
+
+    def update_one(self, filter, update, upsert=False, bypass_document_validation=False, collation=None,
+                   array_filters=None, hint=None, session=None, let=None):
+        if array_filters:
+            doc = self.find_one(filter)
+            if doc is None:
+                raise NotImplementedError(f"penyesuai uji: dokumen tidak ditemukan untuk {filter}")
+            syarat = {}
+            for af in array_filters:
+                if len(af) != 1:
+                    raise NotImplementedError(f"penyesuai uji hanya saringan satu medan: {af}")
+                (kunci, nilai), = af.items()
+                penanda, medan = kunci.split(".", 1)
+                syarat[penanda] = (medan, nilai)
+
+            def ganti(jalur):
+                while (m := re.search(r"\.\$\[(\w+)\]", jalur)):
+                    medan, nilai = syarat[m.group(1)]
+                    cocok = [i for i, e in enumerate(_larik(doc, jalur[:m.start()])) if e.get(medan) == nilai]
+                    if len(cocok) != 1:
+                        raise NotImplementedError(f"penyesuai uji: {len(cocok)} unsur cocok untuk {jalur}")
+                    jalur = f"{jalur[:m.start()]}.{cocok[0]}{jalur[m.end():]}"
+                return jalur
+            update = {op: {ganti(j): v for j, v in isi.items()} for op, isi in update.items()}
+        return asli(self, filter, update, upsert=upsert, bypass_document_validation=bypass_document_validation,
+                    collation=collation, hint=hint, session=session, let=let)
+
+    mc.Collection.update_one = update_one
+    try:
+        yield
+    finally:
+        mc.Collection.update_one = asli
 
 
 def satu_langkah(d, kontrak=None):
@@ -391,8 +440,8 @@ async def test_G6B_T5_U18_teruskan_tidak_membawa_roll_kiriman_di_gudang(klien, k
     """Tinjauan G6-B T5 (probe P5): SPK tiga langkah; kiriman per kiriman 2.000 yd langkah 1 sudah di gudang, lalu
     2.900 yd diteruskan mitra → mitra langkah 2. Hanya roll yang lahir di penerimaan terusan (2.900 yd) dikirim ke mitra
     langkah 2; roll kiriman tetap di gudang (bukan `subcon`). Selisih faktur tagihan akhir juga hanya menilai roll akhir.
-    Catatan tiruan: tulisan penanda `forwarded_*` forward_step memakai dua `array_filters` (tidak didukung mongomock) —
-    terima & kirim langkah 2 sudah terjadi sebelum itu."""
+    R2 (d): tulisan penanda `forwarded_*` (dua `array_filters`) dijalankan lewat penyesuai indeks, jadi terusan selesai
+    utuh dan penandanya diperiksa."""
     from services import makloon_ap_service as ap
     from services.makloon_order_service import forward_step
     from test_MK0_makloon_cepat import tiga_langkah
@@ -405,14 +454,13 @@ async def test_G6B_T5_U18_teruskan_tidak_membawa_roll_kiriman_di_gudang(klien, k
                                            {"$set": {"steps.$.expected_output_qty": 5_000.0}})
         await kiriman(db, d, mko, 2_000)
         kroll = (await langkah(db, mko))["partial_receipts"][0]["lots"][0]["roll_id"]
-        with _filter_larik():
-            try:
-                await forward_step(mko, 1, {"actual_output_qty": 2_900, "rolls": [{"lot": "TRS", "length": 2_900}]},
-                                   actor_name="uji", can_set_service_value=True)
-            except NotImplementedError:
-                pass
+        with _filter_larik_indeks():
+            await forward_step(mko, 1, {"actual_output_qty": 2_900, "rolls": [{"lot": "TRS", "length": 2_900}]},
+                               actor_name="uji", can_set_service_value=True)
     o = await db.makloon_orders.find_one({"id": mko}, {"_id": 0})
     s1, s2 = o["steps"][0], o["steps"][1]
+    assert (s1["forwarded_to"]["seq"], s1["forwarded_to"]["qty"], s2["forwarded_from"]["seq"]) == (2, 2_900.0, 1)
+    assert kroll not in s1["forwarded_to"]["roll_ids"]
     assert (await db.inventory_rolls.find_one({"id": kroll}, {"_id": 0}))["status"] != "subcon"
     assert s2["status"] == "issued" and round(float(s2["input_qty"]), 2) == 2_900.0
     akhir_ids = {x["roll_id"] for x in s1["lots"] if not x.get("kiriman_ke")}
