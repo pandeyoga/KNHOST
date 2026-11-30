@@ -373,6 +373,24 @@ describe("Opname Kas — daftar", () => {
     expect(q(host, "opk-approve-opk_3")).toBeNull();   // selesai: tidak ada yang diputus
   });
 
+  test("G2-fix putaran 3: alasan menunggu = keterangan (bukan 'Kas belum terbit'); potret basi → Setujui mati", async () => {
+    const basi = "Saldo buku opname KSC/OPK-00001 sudah berubah sejak dihitung (opname KSC/OPK-00000 disetujui "
+      + "sesudahnya) — tolak lalu hitung ulang.";
+    const alasan = "Opname lain pada rekening ini sedang dibukukan bersamaan — selisih ini diputus orang kedua.";
+    expect(aksiOpname(OPK({ potret_basi: basi, terbit_error: "x" }), izinPenuh, { id: "usr_lain" }).setujui)
+      .toEqual({ label: "Setujui", alasan: basi });
+    expect(aksiOpname(OPK({ alasan_menunggu: alasan }), izinPenuh, { id: "usr_lain" }).setujui)
+      .toEqual({ label: "Setujui", alasan: "" });
+    pasang({ items: [OPK({ alasan_menunggu: alasan, potret_basi: basi })] });
+    const host = await daftar(izinPenuh);
+    expect(txt(q(host, "opk-wait-note-opk_1"))).toBe(alasan);
+    expect(txt(q(host, "opk-stale-opk_1"))).toBe(basi);
+    expect(q(host, "opk-publish-error-opk_1")).toBeNull();
+    expect(q(host, "opk-approve-opk_1").disabled).toBe(true);
+    expect(txt(q(host, "opk-approve-opk_1"))).not.toContain("lagi");
+    expect(q(host, "opk-reject-opk_1").disabled).toBe(false);
+  });
+
   test("penghitung: Setujui & Tolak nonaktif dengan kalimat server (tanpa pop-up alasan, tanpa kiriman)", async () => {
     pasang({ items: [OPK({ kontrol: KONTROL_SENDIRI })] });
     const host = await daftar(izinPenuh, {}, AKU);

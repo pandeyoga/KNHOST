@@ -3,10 +3,15 @@
 * Balapan (Important, probe peninjau `test_zz_probe_opname_race.py`): dua Hitung bersamaan untuk SATU rekening, selisih
   sama-sama −3.000 dalam toleransi. Dulu keduanya lolos "satu opname menunggu per rekening" (cek & sisip tidak atomik) dan
   keduanya dibukukan sendiri → dua kas Rp3.000, saldo buku 994.000 padahal uang fisik 997.000. Kini pembukuan sendiri
-  memegang klaim per REKENING (`bank_accounts`, `atomic_claim`) dan, di bawah klaim itu, menolak bila ada opname lain di
-  rekening itu yang disimpan/berubah sesudah saldo buku opname ini dipotret (`potret_pada`) → opname itu menunggu orang
-  kedua. Hasil: paling banyak satu kas, saldo buku = uang fisik bila dibukukan.
-* Aturan Persetujuan `cash_count` tersimpan yang menyebut pemutus tertentu untuk nominal itu → tidak dibukukan sendiri.
+  memegang KUNCI per rekening (`cash_count_locks`, pola `petty_float_locks`) dan, di bawah kunci itu, tidak membukukan bila
+  ada opname lain di rekening itu yang disimpan/berubah sesudah saldo buku opname ini dipotret (`potret_pada`) → opname itu
+  menunggu orang kedua (alasan di `alasan_menunggu`, bukan `terbit_error`).
+* Putaran 3 (probe `test_zz_probe2_opname_basi_setujui.py`): opname yang ditinggal menunggu dengan POTRET BASI (sebelum kas
+  opname lain terbit) dulu masih bisa di-Setujui orang kedua → kas ganda. Kini `_bukukan` (Setujui DAN pembukuan sendiri)
+  menolak 409 "Saldo buku opname … sudah berubah sejak dihitung — tolak lalu hitung ulang" bila opname lain di rekening
+  itu disetujui, dibatalkan, atau kasnya terbit sesudah potret opname ini; juga jalur Batal opname lama.
+* Aturan Persetujuan `cash_count` tersimpan yang membatasi pemutus ke peran tertentu untuk nominal itu (rentang yang
+  memuatnya ATAU rentang terendah yang menjaga nilai di bawahnya — keputusan lead) → tidak dibukukan sendiri.
 * Jalur cadangan: penghitung yang memegang `cash.approve` (dan tercantum di aturan) menyetujui selisih dalam toleransi
   lewat Setujui (kontrol dua orang tidak menuntut orang kedua di bawah toleransi).
 
@@ -73,7 +78,7 @@ async def test_G2fix_Z_I3r_dua_hitung_bersamaan_paling_banyak_satu_kas(klien, db
     assert status in (["disetujui", "menunggu_persetujuan"], ["menunggu_persetujuan", "menunggu_persetujuan"]), status
     for r in (r1, r2):
         if r.json()["status"] == "menunggu_persetujuan":
-            assert r.json()["terbit_error"], r.json()        # alasan tidak dibukukan sendiri tertulis
+            assert r.json()["alasan_menunggu"] and not r.json()["terbit_error"], r.json()   # alasan, bukan kegagalan
     assert await db.cash_count_locks.count_documents({"_id": pt["rek"]}) == 0   # kunci rekening dilepas
 
 
@@ -85,7 +90,8 @@ async def test_G2fix_Z_I3r_kunci_rekening_hidup_menunggu_basi_diambil_alih(klien
     pt = await _pt(akun, sesi, peran_tanpa_acuan)
     await db.cash_count_locks.insert_one({"_id": pt["rek"], "token": "lk_uji", "oleh": "uji", "mulai": now_iso()})
     d = (await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 997_000})).json()
-    assert (d["status"], d["terbit_error"]) == ("menunggu_persetujuan", ccs.PESAN_REKENING_SIBUK), d
+    assert (d["status"], d["alasan_menunggu"], d["terbit_error"]) == ("menunggu_persetujuan",
+                                                                       ccs.PESAN_REKENING_SIBUK, ""), d
     r = await klien.post(f"{URL}/{d['id']}/reject", headers=await sesi("admin@kainnusantara.id", entitas=pt["id"]),
                          json={"alasan": "uji kunci rekening"})
     assert r.status_code == 200, r.text
@@ -111,8 +117,8 @@ async def test_G2fix_Z_I3r_opname_lain_sesudah_potret_tidak_dibukukan_sendiri(kl
            "cash_id": "", "cash_number": "", "perlakuan": "", "dibukukan_sendiri": False}
     await db.cash_counts.insert_one(dict(doc))
     await db.cash_counts.update_one({"id": b["id"]}, {"$set": {"updated_at": now_iso()}})
-    alasan = await ccs._bukukan_sendiri(doc, pt["kasir"], 5_000.0)
-    assert alasan and b["number"] in alasan, alasan
+    jenis, alasan = await ccs._bukukan_sendiri(doc, pt["kasir"], 5_000.0)
+    assert jenis == ccs.MENUNGGU_ALASAN and b["number"] in alasan, (jenis, alasan)
     assert (await db.cash_counts.find_one({"id": doc["id"]}, {"_id": 0}))["status"] == "menunggu_persetujuan"
 
 
@@ -129,8 +135,8 @@ async def test_G2fix_Z_I3p_aturan_persetujuan_tersimpan_dihormati_dan_jalur_cada
                                            "id": rid, "version": 1})
     try:
         d = (await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 997_000})).json()
-        assert (d["status"], d["cash_id"]) == ("menunggu_persetujuan", ""), d
-        assert "Aturan Persetujuan" in d["terbit_error"], d["terbit_error"]
+        assert (d["status"], d["cash_id"], d["terbit_error"]) == ("menunggu_persetujuan", "", ""), d
+        assert "Aturan Persetujuan" in d["alasan_menunggu"], d["alasan_menunggu"]
         assert await _kas_opname(db, pt["id"]) == []
         r = await klien.post(f"{URL}/{d['id']}/approve", headers=pt["h"], json={"perlakuan": "selisih_kas"})
         assert r.status_code == 200 and r.json()["status"] == "disetujui", r.text
@@ -142,9 +148,10 @@ async def test_G2fix_Z_I3p_aturan_persetujuan_tersimpan_dihormati_dan_jalur_cada
         await db.approval_policies.delete_one({"id": rid})
 
 
-async def test_G2fix_Z_I3p_aturan_hanya_di_atas_nilai_tidak_menahan(klien, db, akun, sesi, peran_tanpa_acuan):
-    """Aturan tersimpan hanya untuk selisih ≥ Rp4.000 (peran Admin) → selisih −3.000 tidak tercakup → tetap dibukukan
-    sendiri; teks bantuan toleransi menyebut Aturan Persetujuan."""
+async def test_G2fix_Z_I3p_aturan_di_atas_nilai_juga_menahan(klien, db, akun, sesi, peran_tanpa_acuan):
+    """Putaran 3 (keputusan lead, tafsir `terendah`): aturan tersimpan hanya untuk selisih ≥ Rp4.000 (peran Admin) →
+    selisih −3.000 dijaga rentang terendah itu (`can_decide` membatasi pemutus ke Admin) → TIDAK dibukukan sendiri
+    (menunggu); teks bantuan toleransi menyebut Aturan Persetujuan dan rentang terendah."""
     import config_registry as reg
     from services import approval_policy_service as aps
     pt = await _pt(akun, sesi, peran_tanpa_acuan)
@@ -153,7 +160,99 @@ async def test_G2fix_Z_I3p_aturan_hanya_di_atas_nilai_tidak_menahan(klien, db, a
                                                       min_amount=4_000), "id": rid, "version": 1})
     try:
         d = (await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 997_000})).json()
-        assert (d["status"], d.get("dibukukan_sendiri")) == ("disetujui", True), d
+        assert (d["status"], d["cash_id"], d["terbit_error"]) == ("menunggu_persetujuan", "", ""), d
+        assert "Aturan Persetujuan" in d["alasan_menunggu"], d
     finally:
         await db.approval_policies.delete_one({"id": rid})
-    assert "Aturan Persetujuan" in reg.require("kontrol.selisih_kas.batas_nominal")["help"]
+    teks = reg.require("kontrol.selisih_kas.batas_nominal")["help"]
+    assert "Aturan Persetujuan" in teks and "terendah" in teks, teks
+
+
+POTRET_BASI = "sudah berubah sejak dihitung"
+
+
+async def test_G2fix_Z_I3s_potret_basi_tidak_bisa_disetujui(klien, db, akun, sesi, peran_tanpa_acuan, monkeypatch):
+    """Probe peninjau ulang 2: Hitung 1 memotret saldo, Hitung 2 memotret saldo yang SAMA lalu tertahan; Hitung 1
+    dibukukan sendiri (kas −3.000, saldo 997.000); Hitung 2 disimpan dan menunggu (opname lain berubah sesudah potretnya).
+    Orang kedua menyetujui Hitung 2 → dulu 200 dan kas kedua (saldo 994.000 ≠ fisik 997.000); kini 409 potret basi, satu
+    kas, layar mematikan Setujui (`potret_basi`)."""
+    from services import cash_count_service as ccs
+    pt = await _pt(akun, sesi, peran_tanpa_acuan)
+    asli = ccs.saldo_buku
+    panggil = itertools.count(1)
+    sudah_baca = asyncio.Event()
+
+    async def lambat(a):
+        v = await asli(a)
+        n = next(panggil)
+        if n == 1:
+            await asyncio.wait_for(sudah_baca.wait(), 5)
+        elif n == 2:
+            sudah_baca.set()
+            await asyncio.sleep(0.4)
+        return v
+    monkeypatch.setattr(ccs, "saldo_buku", lambat)
+
+    async def kirim():
+        return await klien.post(URL, headers={**pt["h"], "Idempotency-Key": uuid.uuid4().hex},
+                                json={"account_id": pt["rek"], "jumlah_fisik": 997_000, "catatan": "potret basi"})
+    r1, r2 = await asyncio.gather(kirim(), kirim())
+    monkeypatch.setattr(ccs, "saldo_buku", asli)
+    hasil = sorted(r.json().get("status") for r in (r1, r2))
+    assert hasil == ["disetujui", "menunggu_persetujuan"], (r1.json(), r2.json())
+    d = next(r.json() for r in (r1, r2) if r.json()["status"] == "menunggu_persetujuan")
+    h_admin = await sesi("admin@kainnusantara.id", entitas=pt["id"])
+    rinci = (await klien.get(f"{URL}/{d['id']}", headers=h_admin)).json()
+    assert POTRET_BASI in rinci["potret_basi"], rinci.get("potret_basi")
+    r = await klien.post(f"{URL}/{d['id']}/approve", headers=h_admin, json={"perlakuan": "selisih_kas"})
+    assert r.status_code == 409 and POTRET_BASI in r.json()["detail"] and "tolak lalu hitung ulang" in \
+        r.json()["detail"], r.text
+    kas = await _kas_opname(db, pt["id"])
+    saldo = await ccs.saldo_buku(await db.bank_accounts.find_one({"id": pt["rek"]}, {"_id": 0}))
+    assert (len(kas), saldo) == (1, 997_000.0), (kas, saldo)
+    assert (await db.cash_counts.find_one({"id": d["id"]}, {"_id": 0}))["status"] == "menunggu_persetujuan"
+    r = await klien.post(f"{URL}/{d['id']}/reject", headers=h_admin, json={"alasan": "potret basi, hitung ulang"})
+    assert r.status_code == 200, r.text
+
+
+async def test_G2fix_Z_I3s_batal_opname_lama_sesudah_potret_menunggu(klien, db, akun, sesi, peran_tanpa_acuan):
+    """A: fisik 997.000 → −3.000 dibukukan sendiri (saldo 997.000). B: fisik 990.000 → −7.000 > toleransi → menunggu
+    (potret 997.000). A dibatalkan (kas dibalik, saldo 1.000.000) → potret B basi → Setujui B 409; Tolak B lalu hitung
+    ulang 990.000 → selisih −10.000 menunggu, potret segar → Setujui 200, saldo 990.000 = fisik."""
+    from services import cash_count_service as ccs
+    pt = await _pt(akun, sesi, peran_tanpa_acuan)
+    h_admin = await sesi("admin@kainnusantara.id", entitas=pt["id"])
+    a = (await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 997_000})).json()
+    assert a["status"] == "disetujui", a
+    b = (await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 990_000})).json()
+    assert (b["status"], b["saldo_buku"], b["selisih"], b["potret_basi"]) == (
+        "menunggu_persetujuan", 997_000.0, -7_000.0, ""), b
+    r = await klien.post(f"{URL}/{a['id']}/batal", headers=h_admin, json={"alasan": "uji potret basi"})
+    assert r.status_code == 200 and r.json()["status"] == "batal", r.text
+    r = await klien.post(f"{URL}/{b['id']}/approve", headers=h_admin, json={"perlakuan": "selisih_kas"})
+    assert r.status_code == 409 and POTRET_BASI in r.json()["detail"] and a["number"] in r.json()["detail"], r.text
+    assert POTRET_BASI in (await klien.get(f"{URL}/{b['id']}", headers=h_admin)).json()["potret_basi"]
+    r = await klien.post(f"{URL}/{b['id']}/reject", headers=h_admin, json={"alasan": "potret basi, hitung ulang"})
+    assert r.status_code == 200, r.text
+    c = (await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 990_000})).json()
+    assert (c["status"], c["saldo_buku"], c["selisih"], c["potret_basi"]) == (
+        "menunggu_persetujuan", 1_000_000.0, -10_000.0, ""), c
+    r = await klien.post(f"{URL}/{c['id']}/approve", headers=h_admin, json={"perlakuan": "selisih_kas"})
+    assert r.status_code == 200, r.text
+    acc = await db.bank_accounts.find_one({"id": pt["rek"]}, {"_id": 0})
+    assert await ccs.saldo_buku(acc) == 990_000.0
+
+
+async def test_G2fix_Z_I3m_galat_kunci_rekening_jadi_menunggu_bukan_500(klien, db, akun, sesi, peran_tanpa_acuan,
+                                                                        monkeypatch):
+    """Minor putaran 3: galat DB saat memasang kunci rekening → opname menunggu bertanda (kegagalan → `terbit_error`)."""
+    from services import cash_count_service as ccs
+    pt = await _pt(akun, sesi, peran_tanpa_acuan)
+
+    async def rusak(*_a, **_k):
+        raise RuntimeError("galat DB sesaat (uji)")
+    monkeypatch.setattr(ccs, "_kunci_rekening", rusak)
+    r = await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": 997_000})
+    assert r.status_code == 200, r.text
+    assert (r.json()["status"], r.json()["cash_id"]) == ("menunggu_persetujuan", ""), r.json()
+    assert "galat DB sesaat" in r.json()["terbit_error"] and not r.json()["alasan_menunggu"], r.json()

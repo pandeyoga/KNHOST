@@ -251,8 +251,9 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
         default=5000, min=0, max=1000000000, step=1000, unit="Rp",
         label="Selisih opname: dua orang di atas",
         help=("Selisih opname kas (lebih atau kurang) sampai nilai ini langsung dibukukan sebagai selisih kas oleh "
-              "penghitungnya saat hitungan disimpan, kecuali Aturan Persetujuan selisih opname PT itu menyebut pemutus "
-              "tertentu untuk nilai tersebut; di atasnya harus diputuskan orang lain. 0 = tidak dipakai: tidak ada "
+              "penghitungnya saat hitungan disimpan, kecuali Aturan Persetujuan selisih opname PT itu membatasi pemutus "
+              "untuk nilai tersebut (termasuk nilai di bawah rentang terendahnya); di atasnya harus diputuskan orang "
+              "lain. 0 = tidak dipakai: tidak ada "
               "selisih yang dibukukan otomatis, dan semua selisih boleh diputus penghitungnya bila jumlah orang diatur 1."),
         impact="Menaikkan nilai ini memperbesar selisih kas yang dibukukan satu orang tanpa persetujuan rekan.",
         example="Rp 5.000 · kasir menghitung kurang Rp 3.000 → langsung dibukukan; kurang Rp 7.000 → rekan lain",

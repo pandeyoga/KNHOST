@@ -56,8 +56,8 @@ export default function CashCountApproveModal({ doc, onClose, onSetujui }) {
     <FormModal open onClose={onClose} title={`Setujui selisih opname ${doc.number}`} icon={Check} size="sm" testId="opk-approve-form"
       subtitle={`${doc.account_name || "Rekening tunai"} · dihitung ${doc.penghitung?.name || doc.created_by || "—"}`
         + `${doc.dihitung_pada ? `, ${formatDateTime(doc.dihitung_pada)}` : ""}`}
-      submitLabel={doc.terbit_error ? "Setujui lagi" : "Setujui"} submitTestId="opk-approve-submit" busy={busy} error={err}
-      submitDisabled={!siap} onSubmit={kirim}>
+      submitLabel={doc.terbit_error && !doc.potret_basi ? "Setujui lagi" : "Setujui"} submitTestId="opk-approve-submit"
+      busy={busy} error={err} submitDisabled={!siap || Boolean(doc.potret_basi)} onSubmit={kirim}>
       <div className="grid gap-3">
         <dl className="grid gap-1 text-fs-13" data-testid="opk-approve-facts">
           <div className="flex justify-between gap-3"><dt className="text-kn-text-2">Saldo buku saat dihitung</dt>
@@ -69,6 +69,13 @@ export default function CashCountApproveModal({ doc, onClose, onSetujui }) {
         </dl>
         {doc.terbit_error && (
           <p className="text-fs-12 text-kn-danger-text" data-testid="opk-approve-publish-error">Kas belum terbit: {doc.terbit_error}</p>
+        )}
+        {/* G2-fix putaran 3 — keterangan menunggu (bukan kegagalan) dan potret saldo basi (Setujui mati). */}
+        {doc.alasan_menunggu && (
+          <p className="text-fs-12 text-kn-text-2" data-testid="opk-approve-wait-note">{doc.alasan_menunggu}</p>
+        )}
+        {doc.potret_basi && (
+          <p className="text-fs-12 text-kn-warning-text" data-testid="opk-approve-stale">{doc.potret_basi}</p>
         )}
         <div>
           <label className="field-label">Perlakuan selisih <span className="req">*</span></label>

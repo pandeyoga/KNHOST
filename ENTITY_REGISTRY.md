@@ -2374,6 +2374,9 @@ Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, dihitung_pa
   alasan_batal · dibatalkan_oleh(_id) · dibatalkan_pada · batal_gl_status (pending | posted | failed — Posting Gagal
   jenis `cash_count_cancel`) · batal_gl_error · batal_gl_failed_at · batal_selesai_pada
   dibukukan_sendiri · toleransi_sendiri (G2-fix M7 c: selisih dalam toleransi PT dibukukan penghitung saat disimpan)
+  alasan_menunggu (G2-fix putaran 3: mengapa tidak dibukukan sendiri — aturan, rekening sibuk, potret basi; BUKAN
+  kegagalan seperti `terbit_error`); jawaban API menambah potret_basi (kalimat bila opname lain diputus/dibatalkan/kasnya
+  terbit sesudah potret — Setujui ditolak 409, tolak lalu hitung ulang)
   jejak[{aksi (hitung | setujui | bukukan_sendiri | tolak | batal), oleh, oleh_id, pada, catatan}] · saga_lock (selama
   aksi berjalan)
   created_at · updated_at

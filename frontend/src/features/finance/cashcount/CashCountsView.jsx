@@ -243,6 +243,17 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
                             Kas belum terbit: {d.terbit_error}
                           </span>
                         )}
+                        {/* G2-fix putaran 3 — keterangan (bukan kegagalan): mengapa tidak dibukukan sendiri. */}
+                        {d.alasan_menunggu && d.status === "menunggu_persetujuan" && (
+                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-text-2" data-testid={`opk-wait-note-${d.id}`}>
+                            {d.alasan_menunggu}
+                          </span>
+                        )}
+                        {d.potret_basi && d.status === "menunggu_persetujuan" && (
+                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-warning-text" data-testid={`opk-stale-${d.id}`}>
+                            {d.potret_basi}
+                          </span>
+                        )}
                       </td>
                       <td className="col-sticky-end text-right">
                         <BarisAksi d={d} aksi={aksiOpname(d, perms, currentUser)} mati={sibukId === d.id}

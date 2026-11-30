@@ -169,7 +169,10 @@ export function aksiOpname(d, perms, user) {
   const sibuk = d.dalam_proses ? PESAN_SEDANG_DIPROSES : "";
   if (d.status === MENUNGGU) {
     const ditolak = d.kontrol?.ditolak ? (d.kontrol.pesan || "Selisih opname ini harus diputuskan orang lain.") : "";
-    out.setujui = { label: d.terbit_error ? "Setujui lagi" : "Setujui", alasan: sibuk || ditolak };
+    // G2-fix putaran 3 — potret saldo basi (opname lain diputus/dibatalkan sesudah dihitung): Setujui mati, kalimat
+    // server menyuruh tolak lalu hitung ulang; "Setujui lagi" hanya untuk kas yang gagal terbit (`terbit_error`).
+    const basi = d.potret_basi || "";
+    out.setujui = { label: d.terbit_error && !basi ? "Setujui lagi" : "Setujui", alasan: sibuk || basi || ditolak };
     out.tolak = { label: "Tolak", alasan: sibuk || d.kontrol?.tolak_pesan || "" };
   } else if (d.status === DISETUJUI) {
     out.batal = { label: "Batal", alasan: sibuk || alasanBatal(d, user) };
