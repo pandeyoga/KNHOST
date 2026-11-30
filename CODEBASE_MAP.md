@@ -34,6 +34,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `indexes.py` | 1276 |
 | `bootstrap.py` | 2375 |
 | `login_only_endpoints.py` | 104 |
+| `nominal_registry.py` | 421 |
 
 ### Fungsi utilitas — JANGAN re-implementasi
 
@@ -457,7 +458,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `export_registry_wms.py` | 81 | FIX-4 (audit WMS-RFID 9 Nov 2026 · EXP-01/EXP-05 · K-B4-07 · K-B3b-04) — dataset Pusat Export untuk dokumen |
 | `export_schedule.py` | 105 | L11 — Export terjadwal: template berjalan mingguan/bulanan dengan identitas & hak PEMILIK saat itu. |
 | `fabric_type_master_service.py` | 51 | L01 — MASTER JENIS KAIN (`md_fabric_types`): woven/knit benih + tambahan admin (mis. dari laporan |
-| `field_visibility.py` | 245 | L01 (LN-012) — visibilitas atribut stok per peran: grade · LOT · asal lokal/impor. |
+| `field_visibility.py` | 211 | L01 (LN-012) — visibilitas atribut stok per peran: grade · LOT · asal lokal/impor. |
 | `finance_bi_service.py` | 133 | FINANCE — BI Keuangan (dashboard analitik) diturunkan dari GL. |
 | `finance_case_actions.py` | 1173 | FASE G-9 — EKSEKUTOR AKSI PLAYBOOK KASUS KEUANGAN. |
 | `finance_case_playbooks.py` | 248 | FASE G-9 — REGISTRY 11 PLAYBOOK KASUS KEUANGAN. |
@@ -584,6 +585,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `mdq_cut_service.py` | 114 | L04 LN-042 — POTONG MD QUALITY (default 0,25 yard) sebagai MUTASI PEMAKAIAN tersendiri. |
 | `movement_label_service.py` | 269 | movement_label_service — nomor dokumen yang LAYAK DIBACA pada mutasi stok. |
 | `nilai_pengaturan.py` | 25 | KF-T7 — pembaca SATU nilai pengaturan untuk mesin; galat baca = bawaan registry (`02_STANDAR.md` §2.2, KF-06). |
+| `nominal.py` | 423 | G3-C — REDAKTOR NOMINAL satu pintu (permintaan pemilik 29 Nov; M36–M42): kelompok tersembunyi dari izin `nominal.*`, penyamaran per jenis data ("••••", teks "Rp ••••"), antrean meja (total hanya bila semua baris terlihat, `value_masked`), konteks cetak, ekspor, Tanya KN, tolak penanda dikirim balik, `wajib_lihat` (M39), peringatan editor peran. Registri: `backend/nominal_registry.py`. |
 | `notification_audience.py` | 189 | notification_audience — SATU penyelesai "siapa yang harus diberi tahu". |
 | `notification_doc_ref.py` | 94 | notification_doc_ref — DOKUMEN yang dituju sebuah notifikasi (bukan hanya layarnya). |
 | `notification_read.py` | 35 | Status DIBACA per orang. |
@@ -593,7 +595,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `ocr_sample_service.py` | 245 | Sample Uji OCR — foto SJ nyata + kunci jawaban yang dicek manusia, untuk mengukur ketepatan baca sebelum dipak |
 | `ocr_sj_v2.py` | 159 | GRN Fase 4 — prompt & JSON Schema `sj-v2` (disalin persis dari Lampiran A & B spesifikasi GRN/OCR). |
 | `od_cancel_credit_note.py` | 118 | Keputusan owner 2026-10-21 — batal item Pesanan Khusus pada SO yang SUDAH TERBIT → NOTA KREDIT otomatis. |
-| `od_pricing_service.py` | 363 | UAT 24 Okt (P2) — harga Pesanan Khusus sesuai arahan pemilik SO-12 + nego lewat harga khusus SO. |
+| `od_pricing_service.py` | 336 | UAT 24 Okt (P2) — harga Pesanan Khusus sesuai arahan pemilik SO-12 + nego lewat harga khusus SO. |
 | `order_journey_service.py` | 385 | FASE E-8 (E8.14 · US12) — **PERJALANAN PESANAN** (read-only, untuk sales lapangan). |
 | `outbound_task_state.py` | 142 | FIX-3b — TABEL TRANSISI status tugas ambil BARANG KELUAR (`wms_tasks`, `flow_type=outbound`, sumber SO & sampe |
 | `party_card.py` | 204 | MN-T3 — kartu pelanggan & kartu pemasok: bagian kartu menurut izin (K-18) dan bagian keuangan kartu pemasok. |
@@ -645,6 +647,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `putaway_state.py` | 98 | FIX-10 — TABEL TRANSISI status Putaway Order (`putaway_orders`, termasuk DRAF PA PREP-C/FIX-3a). |
 | `qc_inspection_service.py` | 409 | QC 4-Point Inspection service — Fase 6.2 (P1). |
 | `qc_service.py` | 592 | Depth #3a — QC Hold / Quarantine saat Goods Receipt. |
+| `redaksi_respons.py` | 100 | G3-C (12-NM-07) — SATU middleware redaksi respons JSON: atribut stok (`field_visibility`) → biaya Pesanan Khusus (`od_pricing.view_cost`) → nominal per kelompok (`nominal.py`); satu parse, di luar idempotensi; tolak penanda "••••" dikirim balik. |
 | `receiving_mode_service.py` | 84 | GRN Fase 7 — beralih penuh: mode penerimaan per badan usaha (`receiving.mode` = legacy | grn). |
 | `receiving_roll_service.py` | 426 | Kelahiran roll `receiving` saat penerimaan (GRN Fase 1: dipindah dari `routers/inbound_scan_label.py`). |
 | `receiving_uom_service.py` | 525 | FASE F-1 — PENERIMAAN BERBASIS **SATUAN SUPPLIER** (lanjutan Fase B & Fase E). |

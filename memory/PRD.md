@@ -506,6 +506,19 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   PIC kampanye, pencari sales asisten, pratinjau ringkasan, WebSocket pelacakan dari izin; layar (lonceng, PO, amandemen,
   kampanye, kunjungan, pelanggan, HP sales) dari izin / jawaban server / sifat peran (gerbang layar 18 → 4, sisa RFID H7);
   ratchet backend baru `scripts/guardrails/verify_role_gate_api.py` (INV-ROLE-03).
+- 2026-11-29 G3-C inti visibilitas nominal (permintaan pemilik 29 Nov "nominal SO disamarkan untuk Admin Sales, kolom
+  tetap ada"; keputusan M36–M42; rencana `docs/superpowers/plans/2026-11-29-g3-c-nominal.md`): modul akses **Visibilitas
+  Nominal** (`nominal.harga_jual`, `nominal.harga_pokok`; sakelar + "Atur rinci"); tanpa kelompok, angkanya tampil
+  **"Rp ••••"** di daftar/rincian/ringkasan status SO, sample, harga khusus, Pesanan Khusus, dasbor, meja (Admin Sales,
+  Saya, Keuangan, MD, Gudang, Sample), pelacak SO, kartu pelanggan, KPI/beranda penjualan, Pusat Persetujuan, Pusat
+  Dokumen, cetak & WA (terbilang "—"), Pusat Export (kolom tetap, isi "••••", saring/urut kolom itu ditolak) dan Tanya KN
+  ("nominal disembunyikan"); qty, satuan, status, status bayar, diskon %, tarif PPN, DP % tetap. Total meja hanya bila
+  semua baris terlihat; urut menurut nilai dimatikan/diabaikan. `harga_pokok` = syarat tambahan izin biaya lama (M41 b);
+  `harga_jual` = syarat izin setujui/ubah/ajukan harga jual (M39). Pemberian awal = yang hari ini melihat angkanya
+  (migrasi `g3c:izin-nominal`, peran bawaan & kustom; Admin eksplisit). Satu registri `backend/nominal_registry.py`, satu
+  redaktor `services/nominal.py`, satu middleware respons `services/redaksi_respons.py` (menggantikan middleware atribut
+  stok + biaya OD). Kelompok harga beli, piutang, hutang, komisi & gaji, laporan keuangan, kas & bank: isiannya
+  terdaftar, izinnya lahir bersama penegakannya (G9-A). Katalog/daftar harga/POS menunggu M38.
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).
