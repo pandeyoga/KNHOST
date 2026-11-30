@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from dependencies import audit, require_permission
 from entity_scope import EntityContext, entity_ctx, resolve_scope_ids
 from schemas_finance_case import (
-    CaseAssignInput, CaseCreate, CaseNoteInput, CaseRejectInput, CaseResolveInput,
+    CaseAssignInput, CaseCreate, CaseIntentCancelInput, CaseNoteInput, CaseRejectInput, CaseResolveInput,
 )
 from services import finance_case_scan as scanner
 from services import finance_case_service as svc
@@ -162,6 +162,34 @@ async def resolve_case(case_id: str, payload: CaseResolveInput, request: Request
                  "reason_code": payload.reason_code,
                  "documents": len(case.get("documents") or []),
                  "status": case.get("status"), "gl_status": case.get("gl_status", "")})
+    return case
+
+
+@router.post("/finance-cases/{case_id}/intent/resume")
+async def resume_case_intent(case_id: str, request: Request,
+                             ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
+    """G5 perbaikan akhir (NB-R6) — teruskan penyelesaian tertunda (niat `pending`) dari rincian kasus."""
+    actor = await require_permission(request, "finance_case", "resolve")
+    try:
+        case = await svc.lanjutkan_niat(case_id, actor, _ids(ctx))
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+    await audit(actor.get("name", ""), "finance_case_intent_resumed", "finance_case", case_id,
+                {"number": case["number"], "status": case.get("status"), "gl_status": case.get("gl_status", "")})
+    return case
+
+
+@router.post("/finance-cases/{case_id}/intent/cancel")
+async def cancel_case_intent(case_id: str, payload: CaseIntentCancelInput, request: Request,
+                             ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
+    """G5 perbaikan akhir (NB-R6) — cabut penyelesaian tertunda yang belum berefek (alasan wajib)."""
+    actor = await require_permission(request, "finance_case", "resolve")
+    try:
+        case = await svc.batalkan_niat(case_id, payload.reason, actor, _ids(ctx))
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+    await audit(actor.get("name", ""), "finance_case_intent_cancelled", "finance_case", case_id,
+                {"number": case["number"]}, reason=payload.reason)
     return case
 
 

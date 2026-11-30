@@ -1,6 +1,7 @@
 // G5 perbaikan akhir — wilayah PEMASOK (layar): bagian Jaminan rekening koran pemasok (C-1); posisi bersih kartu pemasok
 // bagi pemegang `expense_bill.view` saja (M-3); Hutang per Pemasok memuat pemasok ber-UMP tanpa tagihan + "Beri uang muka"
-// dengan pemilih pemasok (I-3); Uang muka terbuka menampilkan kolam vendor biaya berlabel (T4 M1).
+// dengan pemilih pemasok (I-3); Uang muka terbuka menampilkan kolam vendor biaya berlabel (T4 M1); rincian kasus dengan
+// penyelesaian tertunda tanpa jurnal gagal punya tombol Lanjutkan/Batalkan (NB-R6).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import ConfirmHost from "../../components/ConfirmHost";
@@ -50,6 +51,7 @@ import SupplierStatementTab from "../purchasing/SupplierStatementTab";
 import Supplier360Panel from "../purchasing/Supplier360Panel";
 import APBySupplierView from "../finance/ap/APBySupplierView";
 import UangMukaTerbukaView, { isiAkun } from "../pettycash/UangMukaTerbukaView";
+import CaseDetailPanel from "../finance/cases/CaseDetailPanel";
 /* eslint-enable import/first */
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -185,4 +187,41 @@ test("Uang muka terbuka: baris 1-1420 berlabel vendor biaya + bagian daftar pemb
   expect(norm(q("umt-account-1-1420").textContent)).not.toContain("vendor_biaya");
   expect(q("umt-sec-vendor-biaya")).not.toBeNull();
   expect(norm(q("umt-vendor-biaya-row-v1").textContent)).toContain("Sewa Gudang");
+});
+
+// ── NB-R6: penyelesaian kasus tertunda (tanpa jurnal gagal) diputus dari rincian kasus ──────────────────────────────────
+const KASUS = { id: "fcs_1", number: "KSC/CASE-00001", status: "in_progress", case_type: "lebih_bayar_supplier",
+  case_type_label: "Lebih bayar pemasok", title: "", amount: 200000, sla_hours: 24, age_hours: 1, playbook: [], documents: [],
+  attachments: [], timeline: [], refs: [], reason_codes: [],
+  resolution_intent: { status: "pending", action: "terima_refund_supplier", op_id: "op1" } };
+const PROPS_KASUS = { reasons: [], canResolve: true, onClose() {}, onChanged() {}, onOpenWizard: jest.fn(), onError() {},
+  onNotify() {} };
+async function ketikInput(el, v) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await flush();
+}
+
+test("rincian kasus: niat tertunda tanpa jurnal gagal → Lanjutkan / Batalkan (bukan menyuruh ke Posting Gagal)", async () => {
+  mockPost.mockImplementation(() => Promise.resolve({ data: KASUS }));
+  await mount(<CaseDetailPanel caseData={KASUS} {...PROPS_KASUS} />);
+  expect(q("case-intent-pending")).not.toBeNull();
+  expect(q("case-journal-failed")).toBeNull();
+  expect(q("case-resolve-locked").textContent).toBe("Penyelesaian sebelumnya belum tuntas — lanjutkan atau batalkan di atas.");
+  await click(q("case-intent-resume"));
+  expect(mockPost.mock.calls[0][0]).toBe("/api/finance-cases/fcs_1/intent/resume");
+  await click(q("case-intent-cancel-toggle"));
+  expect(q("case-intent-cancel").disabled).toBe(true);
+  await ketikInput(q("case-intent-cancel-reason"), "salah pilih kasus");
+  await click(q("case-intent-cancel"));
+  const [url, body] = mockPost.mock.calls[1];
+  expect([url, body]).toEqual(["/api/finance-cases/fcs_1/intent/cancel", { reason: "salah pilih kasus" }]);
+});
+
+test("rincian kasus: jurnal gagal tetap diarahkan ke Posting Gagal (tanpa tombol niat)", async () => {
+  await mount(<CaseDetailPanel caseData={{ ...KASUS, gl_status: "failed", gl_error: "akun nonaktif" }} {...PROPS_KASUS} />);
+  expect(q("case-journal-failed")).not.toBeNull();
+  expect(q("case-intent-resume")).toBeNull();
 });

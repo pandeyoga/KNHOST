@@ -4,6 +4,11 @@
  * Isi panel = yang dibutuhkan auditor & petugas dalam satu tarikan napas: sumber uang,
  * langkah playbook, bukti, **dokumen turunan yang benar-benar lahir**, jejak waktu
  * (siapa melakukan apa kapan), dan relasi dokumen (FASE G-4).
+ *
+ * G5 perbaikan akhir (NB-R6) — penyelesaian yang niatnya `pending` TANPA jurnal gagal (proses terhenti; tidak tampil di
+ * Posting Gagal) punya tombol di sini: **Lanjutkan penyelesaian** (`POST …/intent/resume`, isi niat tersimpan) dan
+ * **Batalkan penyelesaian** (`POST …/intent/cancel`, alasan wajib; server menolak 409 bila sudah berefek). Jurnal gagal
+ * tetap diulang dari Posting Gagal.
  */
 import { useMemo, useState } from "react";
 import {
@@ -45,7 +50,12 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
   const noteIntent = useIntentKey("fc-catat");
   const rejectIntent = useIntentKey("fc-tolak");
   const reopenIntent = useIntentKey("fc-buka");
-  const intents = { assign: assignIntent, note: noteIntent, reject: rejectIntent, reopen: reopenIntent };
+  const resumeIntent = useIntentKey("fc-niat-lanjut");
+  const cancelIntent = useIntentKey("fc-niat-batal");
+  const intents = { assign: assignIntent, note: noteIntent, reject: rejectIntent, reopen: reopenIntent,
+    "intent/resume": resumeIntent, "intent/cancel": cancelIntent };
+  const [batalNiat, setBatalNiat] = useState(false);
+  const [alasanBatalNiat, setAlasanBatalNiat] = useState("");
   // US3 — pilihan alasan penutupan disaring ke yang NYAMBUNG dengan jenis kasus ini
   // (daftar sahnya dari backend, `reason_codes`). Backend menolak yang lain dengan 400,
   // jadi menawarkannya di layar hanya memancing kesalahan.
@@ -75,6 +85,8 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
   // PK-25 — penyelesaian yang tersimpan tetapi belum tuntas (jurnalnya gagal): dilanjutkan dari Posting Gagal, bukan
   // diselesaikan ulang dengan isi lain (server menolak 409).
   const tertahan = c.resolution_intent?.status === "pending" || c.gl_status === "failed";
+  // G5 perbaikan akhir (NB-R6) — niat tertunda tanpa jurnal gagal: tidak ada di Posting Gagal → diputus di sini.
+  const niatTertunda = c.resolution_intent?.status === "pending" && c.gl_status !== "failed";
   const galatJurnal = c.gl_error || c.resolution_intent?.last_error || "galat tidak diketahui";
   const { openDocument } = useAppNav();
 
@@ -126,7 +138,45 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
         </div>
       </div>
 
-      {tertahan ? (
+      {niatTertunda ? (
+        <div className="border-b border-kn-divider px-4 py-3" data-testid="case-intent-pending">
+          <div className="notice-bar warning flex flex-wrap items-start gap-2">
+            <AlertTriangle size={14} className="mt-[2px] shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 text-fs-13">
+              Penyelesaian sebelumnya belum tuntas (prosesnya terhenti){c.resolution_intent?.last_error
+                ? `: ${c.resolution_intent.last_error}` : ""}. Lanjutkan dengan isi yang sama, atau batalkan bila belum ada
+              dokumen maupun kas yang tercatat.
+            </span>
+          </div>
+          {canResolve && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid="case-intent-resume"
+                disabled={Boolean(busy)} onClick={() => post("intent/resume", {}, "Penyelesaian kasus diteruskan.")}>
+                <RotateCcw size={13} /> Lanjutkan penyelesaian
+              </button>
+              <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid="case-intent-cancel-toggle"
+                disabled={Boolean(busy)} onClick={() => setBatalNiat((v) => !v)}>
+                <Ban size={13} /> Batalkan penyelesaian
+              </button>
+            </div>
+          )}
+          {canResolve && batalNiat && (
+            <div className="mt-2 flex flex-wrap items-end gap-2" data-testid="case-intent-cancel-form">
+              <input className="field min-w-[240px] flex-1" data-testid="case-intent-cancel-reason" value={alasanBatalNiat}
+                onChange={(e) => setAlasanBatalNiat(e.target.value)} placeholder="Alasan membatalkan (min. 5 karakter)" />
+              <button type="button" className="danger-button btn-sm whitespace-nowrap" data-testid="case-intent-cancel"
+                disabled={Boolean(busy) || alasanBatalNiat.trim().length < 5}
+                onClick={async () => {
+                  const ok = await post("intent/cancel", { reason: alasanBatalNiat.trim() }, "Penyelesaian tertunda dibatalkan.");
+                  if (ok) { setBatalNiat(false); setAlasanBatalNiat(""); }
+                }}>
+                Ya, batalkan
+              </button>
+            </div>
+          )}
+          {err && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid="case-intent-error">{err}</p>}
+        </div>
+      ) : tertahan ? (
         <div className="border-b border-kn-divider px-4 py-3" data-testid="case-journal-failed">
           <div className="notice-bar danger flex flex-wrap items-start gap-2">
             <AlertTriangle size={14} className="mt-[2px] shrink-0" aria-hidden="true" />
@@ -342,7 +392,8 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
               </button>
               {tertahan && (
                 <span className="text-fs-12 text-kn-warning-text" data-testid="case-resolve-locked">
-                  Penyelesaian sebelumnya belum tuntas — lanjutkan dari Posting Gagal.
+                  {niatTertunda ? "Penyelesaian sebelumnya belum tuntas — lanjutkan atau batalkan di atas."
+                    : "Penyelesaian sebelumnya belum tuntas — lanjutkan dari Posting Gagal."}
                 </span>
               )}
             </div>
