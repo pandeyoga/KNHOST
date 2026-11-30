@@ -592,14 +592,18 @@ async def _periksa_jalur_gaji(doc: Dict[str, Any]) -> None:
 
 
 async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """`POST …/{id}/approve` — PERIKSA → NIAT (`diajukan → disetujui`, `gl_status` pending, satu penyetuju menang) →
-    JURNAL pintu tahan-gagal → SELESAI (`hutang` terbuka / lewat gaji). Jurnal gagal → tetap `disetujui` +
-    `gl_status=failed` (Posting Gagal; ulang = `repost`)."""
+    """`POST …/{id}/approve` — KLAIM → PERIKSA (atas dokumen yang diklaim) → NIAT (`diajukan → disetujui`, `gl_status`
+    pending) → JURNAL pintu tahan-gagal → SELESAI (`hutang` terbuka / lewat gaji) → klaim dilepas. G5-C R1 (T3 C1):
+    klaim dipegang sampai jurnal & hutang selesai, jadi Anulir/Bayar tidak bisa menyelip di tengah. Jurnal gagal → tetap
+    `disetujui` + `gl_status=failed` (Posting Gagal; ulang = `repost`). Klaim yang sudah disetujui: Setujui lagi
+    menuntaskan jurnal yang tertinggal (pending/failed) atau kiriman slip gaji yang tertunda."""
+    from services import atomic_claim as _saga
     from services import dual_control
     doc = await _ambil(doc_id)
     if doc.get("status") == DISETUJUI:
-        if doc.get("gl_status") == "posted":   # Tugas 4 — meneruskan kiriman ke slip gaji yang tertunda
-            await _kirim_ke_gaji(doc, actor)
+        if doc.get("gl_status") != "posted":
+            return await repost(doc_id, actor, http=True)
+        await _teruskan_gaji(doc_id, actor)   # Tugas 4 — meneruskan kiriman ke slip gaji yang tertunda
         return await rincian(doc_id)
     if doc.get("status") != DIAJUKAN:
         raise _galat(409, f"Klaim {_nomor(doc)} tidak menunggu persetujuan "
@@ -614,23 +618,28 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         if exc.status_code == 403:
             raise _galat(403, PESAN_ORANG_KEDUA) from exc
         raise
-    periksa = await _periksa_setujui(doc, actor)
+    lk = await _saga.claim(COLL, doc_id, "reimbursement_setujui", precondition={"status": DIAJUKAN},
+                           actor=(actor or {}).get("name") or "",
+                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+    token = (lk.get(_saga.LOCK) or {}).get("token", "")
     nama, nama_id = (actor or {}).get("name") or "", (actor or {}).get("id") or ""
-    approved = await db[COLL].find_one_and_update(
-        {"id": doc_id, "status": DIAJUKAN, "saga_lock": {"$exists": False}},
-        {"$set": {"status": DISETUJUI, "gl_status": "pending", "gl_error": "", "budget_check": periksa["budget_check"],
-                  "jurnal_baris": periksa["lines"], "tanggal_jurnal": tanggal_jurnal(doc),
-                  "disetujui_oleh": nama, "disetujui_oleh_id": nama_id, "disetujui_pada": now_iso(),
-                  "updated_at": now_iso()},
-         "$push": {"jejak": _jejak("setujui", actor)}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if not approved:
-        raise _galat(409, f"Klaim {_nomor(doc)} berubah saat disetujui. Muat ulang.")
-    return await _jurnal_dan_selesai(approved, actor)
+    try:
+        periksa = await _periksa_setujui(lk, actor)
+        await db[COLL].update_one(
+            {"id": doc_id, f"{_saga.LOCK}.token": token},
+            {"$set": {"status": DISETUJUI, "gl_status": "pending", "gl_error": "",
+                      "budget_check": periksa["budget_check"], "jurnal_baris": periksa["lines"],
+                      "tanggal_jurnal": tanggal_jurnal(lk), "disetujui_oleh": nama, "disetujui_oleh_id": nama_id,
+                      "disetujui_pada": now_iso(), "updated_at": now_iso()},
+             "$push": {"jejak": _jejak("setujui", actor)}})
+        return await _jurnal_dan_selesai(await _ambil(doc_id), actor)
+    finally:
+        await _saga.release(COLL, doc_id, token)
 
 
 async def _jurnal_dan_selesai(doc: Dict[str, Any], actor: Dict[str, Any], *, raise_on_fail: bool = False
                               ) -> Dict[str, Any]:
+    """JURNAL → SELESAI. Dipanggil HANYA oleh pemegang klaim dokumen (Setujui / `repost`)."""
     from services import gl_service as gl
     doc_id = doc["id"]
     lines = doc.get("jurnal_baris") or await _baris_jurnal(doc)
@@ -699,12 +708,40 @@ async def status_gaji(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "run_status": run.get("status", "")}
 
 
-async def repost(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Jalur ulang Posting Gagal: klaim `disetujui` yang jurnalnya gagal diteruskan dari langkah JURNAL."""
+async def repost(doc_id: str, actor: Dict[str, Any], *, http: bool = False) -> Dict[str, Any]:
+    """Jalur ulang Posting Gagal (dan Setujui lagi): klaim `disetujui` yang jurnalnya gagal/tertinggal diteruskan dari
+    langkah JURNAL — di bawah klaim dokumen (G5-C R1, T3 C1), sehingga tidak bersilang dengan Anulir/Bayar. `http` =
+    dipanggil dari Setujui (jurnal gagal → jawaban berisi `gl_status=failed`, bukan galat)."""
+    from services import atomic_claim as _saga
     doc = await db[COLL].find_one({"id": doc_id}, {"_id": 0})
     if not doc or doc.get("status") != DISETUJUI or doc.get("gl_status") == "posted":
         raise RuntimeError("Klaim reimbursement ini tidak menunggu jurnal.")
-    return await _jurnal_dan_selesai(doc, actor, raise_on_fail=True)
+    lk = await _saga.claim(COLL, doc_id, "reimbursement_jurnal",
+                           precondition={"status": DISETUJUI, "gl_status": {"$ne": "posted"}},
+                           actor=(actor or {}).get("name") or "",
+                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+    token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    try:
+        return await _jurnal_dan_selesai(lk, actor, raise_on_fail=not http)
+    finally:
+        await _saga.release(COLL, doc_id, token)
+
+
+async def _teruskan_gaji(doc_id: str, actor: Dict[str, Any]) -> None:
+    """Setujui lagi pada klaim disetujui berjurnal: kiriman slip gaji yang tertunda diteruskan di bawah klaim dokumen."""
+    from services import atomic_claim as _saga
+    doc = await _ambil(doc_id)
+    if doc.get("cara_bayar") != "slip_gaji" or (doc.get("hutang") or {}).get("status") != "open":
+        return
+    lk = await _saga.claim(COLL, doc_id, "reimbursement_ke_gaji",
+                           precondition={"status": DISETUJUI, "hutang.status": "open"},
+                           actor=(actor or {}).get("name") or "",
+                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+    token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    try:
+        await _kirim_ke_gaji(lk, actor)
+    finally:
+        await _saga.release(COLL, doc_id, token)
 
 
 # ── Tolak / batal ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -815,9 +852,19 @@ async def _boleh_anulir_gaji(doc: Dict[str, Any]) -> None:
                       "tidak bisa dianulir lagi.")
 
 
+PESAN_JURNAL_PENDING = ("Jurnal pengakuan klaim {nomor} sedang terbit, jadi belum bisa dianulir. Muat ulang sebentar "
+                        "lagi; bila tetap tertahan, tuntaskan dengan Setujui lagi.")
+
+
 async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """`POST …/{id}/anulir` (`reimbursement.void`) — klaim disetujui yang hutangnya belum dibayar: jurnal pengakuan
-    dibalik (`reverse_document`, pintu tahan-gagal) → `dianulir`. Sudah dibayar → 409."""
+    dibalik (`reverse_document`, pintu tahan-gagal) → `dianulir`. Sudah dibayar → 409.
+
+    G5-C R1 (T3 C1) — PERIKSA tanpa tulisan → KLAIM atomik (syarat: `disetujui`, hutang belum dibayar, jurnal pengakuan
+    tidak sedang terbit) → masukan gaji & pembalik → SELESAI dengan token klaim. Bayar/Setujui yang memegang klaim
+    membuat Anulir 409 (dan sebaliknya), sehingga hutang tidak dibalik untuk klaim yang dibayar dan jurnal pengakuan tidak
+    yatim."""
+    from services import atomic_claim as _saga
     from services import gl_service as gl
     from services.posting_registry import tanggal_pembalik
     teks = (alasan or "").strip()
@@ -831,28 +878,40 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
     if (doc.get("hutang") or {}).get("status") == "paid":
         raise _galat(409, f"Klaim {_nomor(doc)} sudah dibayar ({(doc.get('hutang') or {}).get('cash_number', '')}), "
                           "jadi tidak bisa dianulir.")
+    if doc.get("gl_status") == "pending":
+        raise _galat(409, PESAN_JURNAL_PENDING.format(nomor=_nomor(doc)))
     await _boleh_anulir_gaji(doc)
     tgl = tanggal_pembalik(doc.get("tanggal_jurnal"))
     try:
         await gl.preflight_posting(doc["entity_id"], tgl or now_iso())
     except gl.ClosedPeriodError as exc:
         raise _galat(409, str(exc)) from exc
-    # Tugas 4 — masukan gaji dibatalkan LEBIH DULU (gagal → tidak ada yang berubah); jurnal pembalik gagal sesudahnya →
-    # Anulir diulang (masukan yang sudah batal dilewati).
-    await _batalkan_masukan_gaji(doc, actor, teks)
-    res = await gl.post_durable(
-        COLL, doc_id, lambda: gl.reverse_document(SOURCE_TYPE, doc_id, reason=teks[:200],
-                                                  actor_name=(actor or {}).get("name") or "system", date=tgl),
-        source_type=f"{SOURCE_TYPE}_reversal", source_id=doc_id, field="anulir_gl_status", raise_on_fail=False)
-    if res["gl_status"] == "failed":
-        raise _galat(409, f"Jurnal pembalik klaim {_nomor(doc)} gagal: {res['gl_error']}. Klaim tidak dianulir.")
-    out = await db[COLL].find_one_and_update(
-        {"id": doc_id, "status": DISETUJUI, "hutang.status": {"$ne": "paid"}},
-        {"$set": {"status": DIANULIR, "hutang.status": "batal", "alasan_anulir": teks[:500],
-                  "dianulir_oleh": (actor or {}).get("name") or "", "dianulir_oleh_id": (actor or {}).get("id") or "",
-                  "dianulir_pada": now_iso(), "updated_at": now_iso()},
-         "$push": {"jejak": _jejak("anulir", actor, teks[:500])}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    lk = await _saga.claim(COLL, doc_id, "reimbursement_anulir",
+                           precondition={"status": DISETUJUI, "hutang.status": {"$ne": "paid"},
+                                         "gl_status": {"$ne": "pending"}},
+                           actor=(actor or {}).get("name") or "",
+                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah (mungkin baru dibayar). "
+                                  "Muat ulang.")
+    token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    try:
+        await _boleh_anulir_gaji(lk)
+        # Tugas 4 — masukan gaji dibatalkan LEBIH DULU (gagal → tidak ada yang berubah); jurnal pembalik gagal
+        # sesudahnya → Anulir diulang (masukan yang sudah batal dilewati).
+        await _batalkan_masukan_gaji(lk, actor, teks)
+        res = await gl.post_durable(
+            COLL, doc_id, lambda: gl.reverse_document(SOURCE_TYPE, doc_id, reason=teks[:200],
+                                                      actor_name=(actor or {}).get("name") or "system", date=tgl),
+            source_type=f"{SOURCE_TYPE}_reversal", source_id=doc_id, field="anulir_gl_status", raise_on_fail=False)
+        if res["gl_status"] == "failed":
+            raise _galat(409, f"Jurnal pembalik klaim {_nomor(lk)} gagal: {res['gl_error']}. Klaim tidak dianulir.")
+        upd = _saga.finish_set({"status": DIANULIR, "hutang.status": "batal", "alasan_anulir": teks[:500],
+                                "dianulir_oleh": (actor or {}).get("name") or "",
+                                "dianulir_oleh_id": (actor or {}).get("id") or "", "dianulir_pada": now_iso(),
+                                "updated_at": now_iso()})
+        upd["$push"] = {"jejak": _jejak("anulir", actor, teks[:500])}
+        await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
+    finally:
+        await _saga.release(COLL, doc_id, token)
     return await rincian(doc_id)
 
 

@@ -230,3 +230,125 @@ async def test_R1_T3M1_lampiran_dan_ubah_klaim_ditolak_selama_klaim(klien, db, p
     r = await klien.patch(f"{RMB}/{c['id']}", headers=karyawan["h"], json={"catatan": "ubah saat diklaim"})
     assert r.status_code == 409 and "sedang diproses" in r.json()["detail"], r.text
     await db.reimbursement_claims.update_one({"id": c["id"]}, {"$unset": {"saga_lock": ""}})
+
+
+# ── T3 C1 — Anulir klaim memakai klaim atomik; Setujui memegang klaim sampai jurnal & hutang selesai ──────────────────
+FIN = {"id": "uji_fin_r1", "name": "Finance R1"}
+VOID = {"id": "uji_void_r1", "name": "Penganulir R1"}
+
+
+async def _klaim_diajukan(klien, h, amount=200_000):
+    c = await _klaim(klien, h, amount=amount)
+    r = await klien.post(f"{RMB}/{c['id']}/ajukan", headers=h)
+    assert r.status_code == 200, r.text
+    return c["id"]
+
+
+async def _hitung_jurnal(db, cid):
+    akui = await db.journal_entries.count_documents({"source_type": "reimbursement_claim", "source_id": cid,
+                                                     "status": {"$ne": "void"}})
+    balik = await db.journal_entries.count_documents({"source_type": "reimbursement_claim_reversal",
+                                                      "source_id": cid})
+    kas = await db.cash_transactions.count_documents({"ref_type": "reimbursement_claim", "ref_id": cid,
+                                                      "status": {"$ne": "void"}})
+    return akui, balik, kas
+
+
+async def test_R1_T3C1_bayar_di_jendela_anulir_ditolak_hutang_tidak_terbalik_dua_kali(klien, db, pt, monkeypatch):
+    """Probe P2 peninjau: Bayar selesai di jendela Anulir → dulu pembalik terbit walau klaim dibayar (2-1650 dari
+    +200.000 ke −200.000). Kini Anulir memegang klaim: Bayar di jendela 409, Anulir tuntas, saldo hutang kembali nol."""
+    from pembantu import saldo_akun
+    from services import gl_service as gl
+    from services import reimbursement_service as rms
+    cid = await _klaim_diajukan(klien, pt["h"])
+    r = await klien.post(f"{RMB}/{cid}/approve", headers=pt["h"])
+    assert r.status_code == 200 and r.json()["hutang"]["status"] == "open", r.text
+    h0 = await saldo_akun("2-1650", pt["id"])
+    asli = gl.reverse_document
+    bayar: dict = {}
+
+    async def bayar_dulu_lalu_balik(*a, **kw):
+        try:
+            await rms.bayar(cid, {"account_id": BANK, "tanggal": HARI}, FIN)
+            bayar["status"] = 200
+        except HTTPException as exc:
+            bayar["status"] = exc.status_code
+        return await asli(*a, **kw)
+    monkeypatch.setattr(gl, "reverse_document", bayar_dulu_lalu_balik)
+    res = await rms.anulir(cid, "klaim ganda R1", VOID)
+    monkeypatch.setattr(gl, "reverse_document", asli)
+    akui, balik, kas = await _hitung_jurnal(db, cid)
+    assert bayar["status"] == 409 and res["status"] == "dianulir", (bayar, res.get("status"))
+    assert (balik, kas) == (1, 0) and res["hutang"]["status"] == "batal"
+    assert await saldo_akun("2-1650", pt["id"]) == h0 - 200_000
+
+
+async def test_R1_T3C1_anulir_di_jendela_bayar_ditolak(klien, db, pt, monkeypatch):
+    """Arah sebaliknya: Anulir mendarat saat Bayar memegang klaim → 409; Bayar tuntas, tanpa pembalik."""
+    from services import cash_ledger
+    from services import reimbursement_service as rms
+    cid = await _klaim_diajukan(klien, pt["h"])
+    assert (await klien.post(f"{RMB}/{cid}/approve", headers=pt["h"])).status_code == 200
+    asli = cash_ledger.create_cash
+    anulir: dict = {}
+
+    async def anulir_lalu_kas(**kw):
+        try:
+            await rms.anulir(cid, "klaim ganda R1", VOID)
+            anulir["status"] = 200
+        except HTTPException as exc:
+            anulir["status"] = exc.status_code
+        return await asli(**kw)
+    monkeypatch.setattr(cash_ledger, "create_cash", anulir_lalu_kas)
+    r = await klien.post(f"{RMB}/{cid}/bayar", headers=pt["h"], json={"account_id": BANK, "tanggal": HARI})
+    monkeypatch.setattr(cash_ledger, "create_cash", asli)
+    assert r.status_code == 200 and r.json()["hutang"]["status"] == "paid", r.text
+    assert anulir["status"] == 409 and await _hitung_jurnal(db, cid) == (1, 0, 1)
+
+
+async def test_R1_T3C1_anulir_saat_jurnal_pengakuan_terbit_ditolak(klien, db, pt, monkeypatch):
+    """Probe P3 peninjau: Anulir saat Setujui sedang menerbitkan jurnal pengakuan → dulu jurnal yatim (klaim dianulir,
+    jurnal pengakuan aktif, tanpa pembalik). Kini Setujui memegang klaim → Anulir 409; sesudahnya Anulir membalik."""
+    from services import gl_service as gl
+    from services import reimbursement_service as rms
+    cid = await _klaim_diajukan(klien, pt["h"], amount=70_000)
+    asli = gl.post_reimbursement_claim
+    anulir: dict = {}
+
+    async def anulir_dulu(**kw):
+        try:
+            await rms.anulir(cid, "batal R1 di jendela", VOID)
+            anulir["status"] = 200
+        except HTTPException as exc:
+            anulir["status"] = exc.status_code
+        return await asli(**kw)
+    monkeypatch.setattr(gl, "post_reimbursement_claim", anulir_dulu)
+    r = await klien.post(f"{RMB}/{cid}/approve", headers=pt["h"])
+    monkeypatch.setattr(gl, "post_reimbursement_claim", asli)
+    j = r.json()
+    assert r.status_code == 200 and anulir["status"] == 409, (r.text[:200], anulir)
+    assert (j["status"], j["gl_status"], j["hutang"]["status"]) == ("disetujui", "posted", "open")
+    assert not (await db.reimbursement_claims.find_one({"id": cid})).get("saga_lock")
+    r = await klien.post(f"{RMB}/{cid}/anulir", headers=pt["h"], json={"alasan": "batal sesudah disetujui"})
+    assert r.status_code == 200 and r.json()["status"] == "dianulir", r.text
+    assert await _hitung_jurnal(db, cid) == (1, 1, 0)
+
+
+async def test_R1_T3C1_anulir_ditolak_bila_jurnal_pengakuan_masih_pending(klien, db, pt):
+    cid = await _klaim_diajukan(klien, pt["h"], amount=50_000)
+    assert (await klien.post(f"{RMB}/{cid}/approve", headers=pt["h"])).status_code == 200
+    await db.reimbursement_claims.update_one({"id": cid}, {"$set": {"gl_status": "pending"}})
+    r = await klien.post(f"{RMB}/{cid}/anulir", headers=pt["h"], json={"alasan": "pending tidak boleh"})
+    assert r.status_code == 409 and "sedang terbit" in r.json()["detail"], r.text
+    await db.reimbursement_claims.update_one({"id": cid}, {"$set": {"gl_status": "posted"}})
+
+
+async def test_R1_T3C1_setujui_lagi_menuntaskan_jurnal_tertinggal(klien, db, pt):
+    """Setujui yang mati sesudah NIAT (`gl_status` pending, klaim dilepas admin) → Setujui lagi meneruskan JURNAL."""
+    cid = await _klaim_diajukan(klien, pt["h"], amount=40_000)
+    await db.reimbursement_claims.update_one({"id": cid}, {"$set": {"status": "disetujui", "gl_status": "pending",
+                                                                     "tanggal_jurnal": HARI}})
+    r = await klien.post(f"{RMB}/{cid}/approve", headers=pt["h"])
+    j = r.json()
+    assert r.status_code == 200 and (j["gl_status"], j["hutang"]["status"]) == ("posted", "open"), r.text
+    assert await _hitung_jurnal(db, cid) == (1, 0, 0)
