@@ -271,6 +271,21 @@ def samarkan_cetak(doc: Dict[str, Any], doc_type: str, hidden: FrozenSet[str]) -
     return out
 
 
+def jenis_cetak_lama(document_type: str) -> str:
+    """Jenis cetak registri padanan `document_type` mesin lama (`nominal_registry.CETAK_LAMA`; lainnya = pesanan
+    penjualan, gagal-tertutup)."""
+    return reg.CETAK_LAMA.get(str(document_type or ""), reg.CETAK_LAMA_BAWAAN)
+
+
+def samarkan_html(html: Any, doc_type: str, hidden: FrozenSet[str]) -> Tuple[Any, FrozenSet[str]]:
+    """HTML jadi (mesin cetak lama, C-1): setiap "Rp …" → "Rp ••••" bila kelompok jenis cetak `doc_type` tersembunyi.
+    Kolom, qty, dan baris tetap (M37 a). Mengembalikan (html, kelompok yang disamarkan)."""
+    hit = perlu_samar_cetak(doc_type, hidden)
+    if not hit or not isinstance(html, str):
+        return html, frozenset()
+    return samarkan_teks(html), hit
+
+
 # ─── Tulis-balik (07 §3.2-11) ──────────────────────────────────────────────────────────────────────────────────────
 _MASK_BYTES = (reg.MASK.encode("utf-8"), b"\\u2022\\u2022\\u2022\\u2022")
 

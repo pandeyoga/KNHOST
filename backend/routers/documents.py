@@ -4,7 +4,7 @@ FASE G-4 menambahkan lapisan **relasi dokumen tersimpan** (`refs[]`):
 `/documents/trace/...` (graf dari jangkar mana pun), `/documents/refs/...`,
 pencarian dokumen lintas jenis, dan backfill idempotent untuk data lama.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, FrozenSet, List, Tuple
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from pymongo import ReturnDocument
@@ -87,6 +87,26 @@ async def _assert_printable_entity(request: Request, source_id: str) -> None:
             raise HTTPException(status_code=404,
                                 detail="Dokumen tidak ditemukan untuk entitas ini")
         return
+
+
+# ─── Tinjauan akhir G3 (C-1) — nominal di mesin cetak lama ────────────────────────────────────────────────────────
+# Mesin ini (`render_order_html`) selalu merender pesanan penjualan berharga; dulu hanya `/pdf/render` dan kirim WA yang
+# lewat redaktor nominal, sehingga "Admin Sales tanpa harga" membaca faktur utuh dari tombol "Faktur (PPN)". Kini keempat
+# rute (generate, cetak tersimpan, pratinjau templat, pratinjau pesanan) menyamarkan setiap "Rp …" per PEMBACA bila
+# kelompok jenis cetak padanannya tersembunyi (`nominal_registry.CETAK_LAMA` → `CETAK`); HTML tersimpan tetap asli
+# sehingga pemegang izin harga yang membuka dokumen yang sama melihat angka utuh. Pensiun mesin: N3-c (G9-B).
+async def _samar_lama(actor: Dict[str, Any], document_type: str, html: Any) -> Tuple[Any, FrozenSet[str]]:
+    from services import nominal
+    return nominal.samarkan_html(html, nominal.jenis_cetak_lama(document_type),
+                                 await nominal.tersembunyi_untuk(actor))
+
+
+def _html_lama(content: Any, hit: FrozenSet[str]) -> HTMLResponse:
+    import nominal_registry as nreg
+    out = HTMLResponse(content=content)
+    if hit:
+        out.headers[nreg.HEADER] = ",".join(sorted(hit))
+    return out
 
 
 async def _viewer_perms(actor: Dict[str, Any]) -> Dict[str, List[str]]:
@@ -278,21 +298,27 @@ async def generate_document(payload: DocumentGenerate, request: Request) -> Dict
         "created_by": actor["name"],
         "created_at": now_iso(),
     }
-    await db.generated_documents.insert_one(doc)
+    await db.generated_documents.insert_one(dict(doc))
     await audit(actor["name"], "document_generated", "document", doc["id"],
                 {"document_type": payload.document_type, "source_id": payload.source_id})
-    return safe_doc(doc)
+    out = safe_doc(doc)
+    out["html"], hit = await _samar_lama(actor, payload.document_type, html_content)   # C-1 — per pembaca
+    if hit:
+        import nominal_registry as nreg
+        out[nreg.FLAG] = sorted(hit)
+    return out
 
 
 @router.get("/documents/{doc_id}/print", response_class=HTMLResponse)
 async def print_generated_document(doc_id: str, request: Request) -> HTMLResponse:
     """U-02 (audit 2026-09-02) — tautan "Buka tampilan cetak" dulu menunjuk rute yang tidak ada."""
-    await require_permission(request, "document", "view")
+    actor = await require_permission(request, "document", "view")
     doc = await db.generated_documents.find_one({"id": doc_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
     await _assert_printable_entity(request, doc.get("source_id", ""))
-    return HTMLResponse(content=doc.get("html") or "<p>Dokumen kosong.</p>")
+    html, hit = await _samar_lama(actor, doc.get("document_type") or "", doc.get("html") or "<p>Dokumen kosong.</p>")
+    return _html_lama(html, hit)
 
 
 @router.post("/document-templates/{template_id}/preview", response_class=HTMLResponse)
@@ -305,7 +331,7 @@ async def preview_template(template_id: str, request: Request,
     generated_documents / jurnal yang dibuat.
     """
     await require_permission(request, "template", "view")
-    await require_permission(request, "document", "view")
+    actor = await require_permission(request, "document", "view")
     source_id = str(payload.get("source_id") or "").strip()
     if not source_id:
         raise HTTPException(status_code=400, detail="source_id (pesanan sumber) wajib diisi")
@@ -327,16 +353,16 @@ async def preview_template(template_id: str, request: Request,
         raise HTTPException(status_code=400, detail="Template milik badan usaha lain dari pesanan sumber")
     html_content = await render_order_html(source_id, tmpl.get("document_type") or "invoice",
                                            template_override=tmpl)
-    return HTMLResponse(content=html_content)
+    return _html_lama(*await _samar_lama(actor, tmpl.get("document_type") or "invoice", html_content))
 
 
 @router.get("/documents/preview/{order_id}")
 async def preview_document(order_id: str, request: Request, document_type: str = "surat_jalan") -> HTMLResponse:
     # INV-AUTH-01 (KN-076-AUTH-DOC-PREVIEW P0): dokumen bisnis WAJIB login + izin view.
-    await require_permission(request, "document", "view")
+    actor = await require_permission(request, "document", "view")
     await _assert_printable_entity(request, order_id)            # FASE E-0 (L18)
     html_content = await render_order_html(order_id, document_type)
-    return HTMLResponse(content=html_content)
+    return _html_lama(*await _samar_lama(actor, document_type, html_content))   # C-1
 
 
 @router.post("/documents/barcode")

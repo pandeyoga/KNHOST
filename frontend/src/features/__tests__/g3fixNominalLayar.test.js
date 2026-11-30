@@ -1,0 +1,107 @@
+// Tinjauan akhir G3 (gelombang perbaikan IZIN, NOMINAL & MEJA) — layar untuk peran yang nominalnya tersamar.
+//   C-1 — tombol "Faktur (PPN)" di rincian SO mencetak lewat `/pdf/render/invoice/{id}` (mesin registri yang menyamarkan
+//         nominal per pembaca), bukan `documents/generate|preview` (mesin lama yang mencetak harga utuh); tombol tampil
+//         bagi pemegang `document.print` (izin yang sama dengan server).
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { OrderDetailPanel } from "../orders/OrderDetailPanel";
+import { useAppActions } from "../../hooks/useAppActions";
+
+const mockGet = jest.fn();
+const mockPost = jest.fn();
+jest.mock("../../services/apiClient", () => ({
+  __esModule: true,
+  default: {
+    get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), patch: () => Promise.resolve({ data: {} }),
+    defaults: { headers: { common: {} } },
+  },
+  API: "/api",
+  setActiveEntity: () => {}, setAuthToken: () => {}, setLocationScope: () => {},
+}));
+jest.mock("../../components/KNSelect", () => {
+  const M = ({ value, onValueChange, options = [], "data-testid": tid }) => (
+    <select data-testid={tid} value={value ?? ""} onChange={(e) => onValueChange(e.target.value)}>
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+  return { __esModule: true, default: M, KNSelect: M };
+});
+jest.mock("../documents/ProcessTimeline", () => () => null);
+jest.mock("../documents/DocumentActionsBar", () => () => null);
+jest.mock("../documents/RelatedDocsPanel", () => () => null);
+jest.mock("../documents/trace/DocRefsPanel", () => () => null);
+jest.mock("../finance/payments/SoPaymentPanel", () => () => null);
+jest.mock("../orders/DispatchPaymentGatePanel", () => () => null);
+jest.mock("../orders/PodProgressNote", () => () => null);
+jest.mock("../orders/SoApprovalsPanel", () => () => null);
+jest.mock("../orders/OrderFulfillmentBadges", () => () => null);
+jest.mock("../orders/OrderIntercoSupplyPanel", () => () => null);
+jest.mock("../orders/OrderTransferLinks", () => () => null);
+jest.mock("../orders/RestockPanel", () => () => null);
+jest.mock("../finance/amendments/AmendmentTrailPanel", () => () => null);
+jest.mock("../orders/OrderFeedbackPanel", () => () => null);
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+
+let roots = [];
+async function mount(el) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  roots.push(root);
+  await act(async () => { root.render(el); });
+  await act(async () => {});
+  return host;
+}
+beforeEach(() => {
+  mockGet.mockImplementation(() => Promise.resolve({ data: [] }));
+  mockPost.mockImplementation(() => Promise.resolve({ data: {} }));
+});
+afterEach(async () => {
+  for (const r of roots) await act(async () => r.unmount());
+  roots = [];
+  document.body.innerHTML = "";
+});
+
+const MASK = "••••";
+const SO = {
+  id: "so_fx", number: "KSC/SO-FX", customer_name: "Toko FX", status: "confirmed", entity_id: "ent_ksc",
+  payment_status: "unpaid", items: [{ product_id: "p1", product_name: "Kain A", sku: "A", quantity: 10, unit: "yard",
+    price: MASK, subtotal: MASK }], total_amount: MASK, net_subtotal: MASK, grand_total: MASK, ppn_amount: MASK,
+  is_pkp: false, created_at: "2026-11-29T03:00:00Z", _nominal_hidden: ["harga_jual"],
+};
+
+test("C-1 — tombol Faktur (PPN) hanya untuk pemegang document.print dan memanggil cetak jenis invoice", async () => {
+  const onGen = jest.fn();
+  const tanpa = { role: "x", permissions: { order: ["view"] } };
+  let host = await mount(<OrderDetailPanel order={SO} user={tanpa} embedded onGenerateDocument={onGen} />);
+  expect(host.querySelector(`[data-testid="generate-invoice-button-${SO.id}"]`)).toBeNull();
+  const dengan = { role: "x", permissions: { order: ["view"], document: ["print"] } };
+  host = await mount(<OrderDetailPanel order={SO} user={dengan} embedded onGenerateDocument={onGen} />);
+  const btn = host.querySelector(`[data-testid="generate-invoice-button-${SO.id}"]`);
+  expect(btn).not.toBeNull();
+  await act(async () => { btn.click(); });
+  expect(onGen).toHaveBeenCalledWith("invoice", SO.id);
+});
+
+function Harness({ onReady }) {
+  const noop = () => {};
+  const state = new Proxy({ user: null, token: "", data: {}, cart: [], entities: [], selectedEntity: "ent_ksc" }, {
+    get: (t, k) => (k in t ? t[k] : noop),
+  });
+  onReady(useAppActions(state));
+  return null;
+}
+
+test("C-1 — generateDocument membuka /pdf/render (mesin registri), tidak lagi documents/generate|preview", async () => {
+  const open = jest.spyOn(window, "open").mockImplementation(() => null);
+  let actions = null;
+  await mount(<Harness onReady={(a) => { actions = a; }} />);
+  await act(async () => { await actions.generateDocument("invoice", "so_fx"); });
+  expect(open).toHaveBeenCalledTimes(1);
+  const url = open.mock.calls[0][0];
+  expect(url).toBe("/api/pdf/render/invoice/so_fx?format=html&download=false");
+  expect(url).not.toMatch(/documents\/(preview|generate)/);
+  expect(mockPost.mock.calls.map((c) => c[0]).filter((u) => /documents\/generate/.test(u))).toEqual([]);
+  open.mockRestore();
+});

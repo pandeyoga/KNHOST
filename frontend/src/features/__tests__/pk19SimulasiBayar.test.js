@@ -60,7 +60,8 @@ const SO = {
 
 test("PK-19 U17 (layar): tombol Simulasi Pembayaran tidak ada untuk pesanan terkonfirmasi yang belum lunas", async () => {
   mockGet.mockImplementation(() => Promise.resolve({ data: [] }));   // CRA `resetMocks` — pasang di dalam uji
-  const user = { role: "admin", permissions: { ar_receipt: ["create", "view"], order: ["view"] } };
+  // Tinjauan akhir G3 (C-1) — tombol "Faktur (PPN)" kini mencetak lewat `/pdf/render` dan tampil bagi pemegang `document.print`.
+  const user = { role: "admin", permissions: { ar_receipt: ["create", "view"], order: ["view"], document: ["print"] } };
   const host = await mount(<OrderDetailPanel order={SO} user={user} embedded onGenerateDocument={() => {}} />);
   expect(host.querySelector(`[data-testid="simulate-payment-button-${SO.id}"]`)).toBeNull();
   expect(host.textContent).not.toContain("Simulasi Pembayaran");

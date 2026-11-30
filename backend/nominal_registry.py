@@ -366,6 +366,13 @@ CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
 }
 #: Jenis cetak terdaftar yang BELUM disamarkan (keputusan pemilik terbuka).
 CETAK_TUNDA: Dict[str, str] = {"interco_return": "menunggu M41 c (harga antar-PT belum diputus)"}
+#: Tinjauan akhir G3 (C-1) — mesin cetak LAMA (`routers/documents.py` → `inventory_service.render_order_html`: generate,
+#: cetak dokumen tersimpan, pratinjau templat, pratinjau pesanan) selalu merender PESANAN PENJUALAN berharga apa pun
+#: `document_type`-nya. Jenis lama → jenis cetak registri padanannya (kelompoknya dibaca dari `CETAK`); jenis lama lain
+#: (`receipt`, `surat_barang_keluar`, nama bebas) = pesanan penjualan (gagal-tertutup ke kelompok harga jual).
+CETAK_LAMA: Dict[str, str] = {"invoice": "invoice", "quotation": "quotation", "sales_order": "sales_order",
+                              "faktur": "tax_invoice", "tax_invoice": "tax_invoice"}
+CETAK_LAMA_BAWAAN = "sales_order"
 #: Dataset Pusat Export (`export_registry*.DATASETS`, kolom bertipe `money`) → kelompok. Kolom `cost=True` tetap dijaga
 #: `COST_SAFE_ROLES` (harga pokok). `{"kelompok": …, "tunda": alasan}` = terdaftar tetapi belum disamarkan.
 MENUNGGU_M41C = "menunggu M41 c (harga antar-PT: harga pokok atau kelompok sendiri belum diputus)"

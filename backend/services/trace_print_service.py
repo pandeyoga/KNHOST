@@ -17,6 +17,9 @@ NILAI_DISEMBUNYIKAN = "Nilai disembunyikan"
 
 
 def _nilai(n: Dict[str, Any]) -> str:
+    import nominal_registry as nreg
+    if n.get("amount") == nreg.MASK:   # tinjauan akhir G3 — nominal tersamar untuk pencetak (kelompok nominal jenisnya)
+        return nreg.MASK_RP
     if n.get("amount_hidden"):
         return NILAI_DISEMBUNYIKAN
     return fmt_rp(n["amount"]) if n.get("amount") else "-"
