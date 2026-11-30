@@ -245,7 +245,8 @@ KUNCI_PENJUALAN = frozenset({
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
                        "nilai_total", "harga_bahan", "unit_cost"})
 #: Setor pajak (G1-B, `tax_remittance*`) — kewajiban per masa dari buku besar → laporan keuangan (kelompok `rencana`).
-KUNCI_SETOR_PAJAK = frozenset({"amount", "jumlah", "kewajiban", "terbayar", "sisa", "nominal", "total", "saldo"})
+KUNCI_SETOR_PAJAK = frozenset({"nominal", "kewajiban", "disetor", "disetor_akun", "sisa", "selisih", "amount",
+                               "saldo"})
 #: S-10/PR-T2 — kunci biaya/HPP global yang DIBUANG `core_utils.strip_cost_fields` tanpa izin lihat HPP (kelompok harga
 #: pokok; perilaku lama dipertahankan, dibaca dari sini).
 KUNCI_HPP_GLOBAL = frozenset({
@@ -299,7 +300,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard)$", "kpi_penjualan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
-    (r"^/api/tax-remittances(/|$)", "setor_pajak"),
+    (r"^/api/tax/remittances(/|$)", "setor_pajak"),
 ]
 
 # ─── Cetak, ekspor, Tanya KN ────────────────────────────────────────────────────────────────────────────────────────
@@ -354,4 +355,12 @@ EKSPOR: Dict[str, Dict[str, Any]] = {
 }
 #: Metrik Tanya KN bersatuan Rupiah (`analytics_catalog.METRICS`, `unit == "idr"`) → kelompok. Kelompok aktif dipasang
 #: sebagai syarat metrik (`analytics_catalog`, M42 a: dijawab "nominal disembunyikan"); kelompok rencana terdaftar.
-METRIK: Dict[str, Tuple[str, ...]] = {}
+METRIK: Dict[str, Tuple[str, ...]] = {
+    "net_sales": ("harga_jual",), "gross_sales": ("harga_jual",), "discount_total": ("harga_jual",),
+    "ppn_amount": ("harga_jual",), "avg_order_value": ("harga_jual",), "returns_value": ("harga_jual",),
+    "gross_margin": ("harga_jual",),                       # + syarat lama `ai.view_margin` (∧ harga pokok, M41 b)
+    "sales_target": ("komisi_gaji",), "collections_amount": ("piutang",), "ar_outstanding": ("piutang",),
+    "ar_overdue": ("piutang",), "ap_outstanding": ("hutang",), "ap_due": ("hutang",),
+    "purchase_value": ("harga_beli",), "recognized_revenue": ("laporan_keuangan",),
+    "stock_value": ("harga_pokok",),                       # syarat lama `ai.view_stock_value` (∧ harga pokok, M41 b)
+}
