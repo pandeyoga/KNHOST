@@ -124,3 +124,141 @@ async def test_G4D_T1_U3_tanpa_izin_nilai_dan_agregat_murni(klien, kepala_admin,
     mitra = agregat_posisi(baris, "mitra")
     assert len(mitra) == 1 and mitra[0]["sisa"] == [{"unit": "kg", "qty": 5.0}, {"unit": "yard", "qty": 7.0}] \
         and mitra[0]["nilai_di_mitra"] == 120.0 and mitra[0]["spk"] == 2
+
+
+# ═══ Task 2 — riwayat catatan progres + lampiran opsional ═══════════════════════════════════════════════════════════
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"G4D-uji-lampiran" * 8
+
+
+@pytest.fixture
+def simpanan(tmp_path, monkeypatch):
+    """Berkas lampiran uji ditulis ke folder sementara, bukan ke `backend/uploads`."""
+    from services import storage_service
+    monkeypatch.setattr(storage_service, "STORAGE_DIR", tmp_path)
+    return tmp_path
+
+
+async def spk_progres(klien, h, d, qty=1000):
+    """SPK 3 langkah, langkah 1 dikirim (di mitra) — lewat API utuh."""
+    from test_G2F_stok_wip_mitra import buat_spk, kirim, tiga_langkah
+    o = await buat_spk(klien, h, d, material=d["y"], qty=qty, steps=tiga_langkah(d))
+    return await kirim(klien, h, d, o["id"], 1)
+
+
+def url_catat(mko, seq):
+    return f"/api/makloon-wip/{mko}/steps/{seq}/progress"
+
+
+def url_riwayat(mko):
+    return f"/api/makloon-wip/{mko}/progress"
+
+
+def url_lampiran(mko, seq, note_id):
+    return f"/api/makloon-wip/{mko}/steps/{seq}/progress/{note_id}/lampiran"
+
+
+async def catat(klien, h, mko, seq=1, **isi):
+    r = await klien.post(url_catat(mko, seq), headers=h, json=isi or {"progress_pct": 40, "note": "Tenun jalan"})
+    assert r.status_code == 200, r.text
+    return r.json()["steps"][seq - 1]["progress_notes"][-1]
+
+
+async def test_G4D_T2_U1_catat_unggah_lampiran_riwayat_dan_unduh(klien, kepala_admin, db, rantai, akun, sesi,
+                                                                 peran_tanpa_acuan, simpanan):
+    """MD (peran kustom `makloon_order` view + update) mencatat progres 60 %, mengunggah foto PNG ke catatan itu. Riwayat
+    SPK memuat catatan (siapa, kapan, isi) + lampiran (tanpa `path` server); timeline SPK memuat baris lampiran; unduh
+    mengembalikan byte yang sama."""
+    d = rantai
+    o = await spk_progres(klien, kepala_admin, d)
+    rid = await peran_tanpa_acuan({"makloon_order": ["view", "update"]}, label="Pencatat Lampiran G4D")
+    u = await akun(rid)
+    h = await sesi(u)
+    cat = await catat(klien, h, o["id"], 1, progress_pct=60, qty_done=1200, note="Foto mesin tenun")
+    r = await klien.post(url_lampiran(o["id"], 1, cat["id"]), headers=h,
+                         files={"file": ("mesin.png", PNG, "image/png")})
+    assert r.status_code == 200, r.text
+    att = r.json()
+    assert att["filename"] == "mesin.png" and att["content_type"] == "image/png" and att["size"] == len(PNG)
+    assert "path" not in att and att["uploaded_by"] == u["name"]
+    j = (await klien.get(url_riwayat(o["id"]), headers=h)).json()
+    (c,) = j["catatan"]
+    assert (c["id"], c["seq"], c["by"], c["pct"], c["qty_done"], c["note"]) == (
+        cat["id"], 1, u["name"], 60, 1200.0, "Foto mesin tenun")
+    assert c["stage_label"] and c["makloon_name"] and c["at"]
+    (la,) = c["lampiran"]
+    assert la["id"] == att["id"] and "path" not in la
+    simpan = await db.makloon_orders.find_one({"id": o["id"]}, {"_id": 0})
+    assert any(t.get("event") == "progress_attachment" and "mesin.png" in t["note"] for t in simpan["timeline"])
+    dl = await klien.get(f"{url_riwayat(o['id'])}/{cat['id']}/lampiran/{att['id']}", headers=h)
+    assert dl.status_code == 200 and dl.content == PNG and dl.headers["content-type"] == "image/png"
+    assert "inline" in dl.headers["content-disposition"]
+    dl2 = await klien.get(f"{url_riwayat(o['id'])}/{cat['id']}/lampiran/{att['id']}?download=true", headers=h)
+    assert "attachment" in dl2.headers["content-disposition"]
+
+
+async def test_G4D_T2_U2_izin_catatan_milik_langkah_berkas_sah_dan_batas(klien, kepala_admin, db, rantai, akun, sesi,
+                                                                       peran_tanpa_acuan, simpanan):
+    """Pemegang `view` saja: unggah 403 (berpesan manusia), tetapi riwayat & unduh 200. Catatan yang bukan milik langkah di
+    URL → 404; berkas teks berekstensi .png → 400; tipe tak didukung → 400; lampiran ke-4 → 400."""
+    d = rantai
+    o = await spk_progres(klien, kepala_admin, d)
+    cat = await catat(klien, kepala_admin, o["id"], 1)
+    lihat = await peran_tanpa_acuan({"makloon_order": ["view"]}, label="Pantau Progres G4D")
+    hv = await sesi(await akun(lihat))
+    r = await klien.post(url_lampiran(o["id"], 1, cat["id"]), headers=hv, files={"file": ("a.png", PNG, "image/png")})
+    assert r.status_code == 403 and "akses" in r.json()["detail"].lower(), r.text
+    r = await klien.post(url_lampiran(o["id"], 1, cat["id"]), headers=kepala_admin,
+                         files={"file": ("a.png", PNG, "image/png")})
+    assert r.status_code == 200, r.text
+    att = r.json()
+    assert (await klien.get(url_riwayat(o["id"]), headers=hv)).status_code == 200
+    assert (await klien.get(f"{url_riwayat(o['id'])}/{cat['id']}/lampiran/{att['id']}", headers=hv)).status_code == 200
+    r = await klien.post(url_lampiran(o["id"], 2, cat["id"]), headers=kepala_admin,
+                         files={"file": ("a.png", PNG, "image/png")})
+    assert r.status_code == 404, r.text
+    r = await klien.post(url_lampiran(o["id"], 1, "mkp_tidak_ada"), headers=kepala_admin,
+                         files={"file": ("a.png", PNG, "image/png")})
+    assert r.status_code == 404, r.text
+    r = await klien.post(url_lampiran(o["id"], 1, cat["id"]), headers=kepala_admin,
+                         files={"file": ("palsu.png", b"ini teks biasa", "image/png")})
+    assert r.status_code == 400, r.text
+    r = await klien.post(url_lampiran(o["id"], 1, cat["id"]), headers=kepala_admin,
+                         files={"file": ("a.exe", b"MZ....", "application/octet-stream")})
+    assert r.status_code == 400, r.text
+    for _ in range(2):
+        r = await klien.post(url_lampiran(o["id"], 1, cat["id"]), headers=kepala_admin,
+                             files={"file": ("b.png", PNG, "image/png")})
+        assert r.status_code == 200, r.text
+    r = await klien.post(url_lampiran(o["id"], 1, cat["id"]), headers=kepala_admin,
+                         files={"file": ("ke4.png", PNG, "image/png")})
+    assert r.status_code == 400 and "3" in r.json()["detail"], r.text
+    # lampiran milik catatan lain tidak bisa diunduh lewat catatan ini
+    cat2 = await catat(klien, kepala_admin, o["id"], 1, progress_pct=70)
+    assert (await klien.get(f"{url_riwayat(o['id'])}/{cat2['id']}/lampiran/{att['id']}",
+                            headers=kepala_admin)).status_code == 404
+
+
+async def test_G4D_T2_U3_riwayat_terbaru_dulu_lintas_langkah_dan_cakupan_pt(klien, kepala_admin, db, rantai, akun,
+                                                                           sesi, peran_tanpa_acuan, simpanan):
+    """Riwayat urut terbaru dulu; SPK tanpa catatan → daftar kosong; SPK PT lain tidak terbaca dari sesi KSC."""
+    d = rantai
+    o = await spk_progres(klien, kepala_admin, d)
+    assert (await klien.get(url_riwayat(o["id"]), headers=kepala_admin)).json()["catatan"] == []
+    c1 = await catat(klien, kepala_admin, o["id"], 1, progress_pct=10)
+    c2 = await catat(klien, kepala_admin, o["id"], 1, progress_pct=50)
+    # sisipkan catatan langkah 2 (fixture) yang lebih baru
+    await db.makloon_orders.update_one({"id": o["id"], "steps.seq": 2}, {"$set": {
+        "steps.$.progress_notes": [{"id": "mkp_l2", "at": "2999-01-01T00:00:00+00:00", "by": "Uji", "by_id": "x",
+                                    "pct": 5, "qty_done": None, "promised_date": "", "note": "langkah dua"}]}})
+    urut = [c["id"] for c in (await klien.get(url_riwayat(o["id"]), headers=kepala_admin)).json()["catatan"]]
+    assert urut == ["mkp_l2", c2["id"], c1["id"]], urut
+    lain = await spk_fix(db, d, nomor=f"G4DU3KD-{d['t']}", mitra="m", nama_mitra="M", artikel=d["v"],
+                         nama_artikel="V", produk_bahan=d["y"], entity=KANDA)
+    # pelaku yang hanya berhak di PT KSC tidak boleh membaca riwayat SPK milik PT KANDA
+    rid = await peran_tanpa_acuan({"makloon_order": ["view"]}, label="Pantau KSC G4D")
+    hk = await sesi(await akun(rid, entitas=("ent_ksc",)))
+    assert (await klien.get(url_riwayat(o["id"]), headers=hk)).status_code == 200
+    r = await klien.get(url_riwayat(lain), headers=hk)
+    assert r.status_code in (403, 404), r.text
+    assert (await klien.get(url_riwayat("tidak-ada"), headers=kepala_admin)).status_code == 404

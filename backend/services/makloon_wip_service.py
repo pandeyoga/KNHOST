@@ -183,6 +183,99 @@ async def ringkasan_progres(mko_id: str) -> Dict[str, Any]:
             "steps": [{k: s.get(k) for k in _BIDANG_LANGKAH_PROGRES if k in s} for s in steps]}
 
 
+# ─── Riwayat catatan progres + lampiran opsional (G4-D, N10-06 / O10-2) ─────────────────────────────────────────────
+
+#: Batas teknis tampilan (bukan aturan bisnis): lampiran per catatan progres. Tipe/ukuran = batas bersama `storage_service`.
+MAKS_LAMPIRAN_CATATAN = 3
+_BIDANG_LAMPIRAN = ("id", "filename", "content_type", "size", "uploaded_by", "uploaded_at")
+
+
+def _lampiran_publik(a: Dict[str, Any]) -> Dict[str, Any]:
+    """Bentuk lampiran yang dikirim ke layar — tanpa `path` penyimpanan server."""
+    return {k: a.get(k) for k in _BIDANG_LAMPIRAN}
+
+
+async def riwayat_progres(mko_id: str) -> Dict[str, Any]:
+    """Semua catatan progres SPK (semua langkah), terbaru dulu: siapa, kapan, isi (persen, jumlah selesai, janji kirim,
+    catatan) + lampiran opsionalnya. Tanpa angka uang. Router memeriksa izin lihat dan cakupan PT."""
+    from fastapi import HTTPException
+    o = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "timeline": 0})
+    if not o:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    lampiran: Dict[str, List[Dict[str, Any]]] = {}
+    for a in o.get("progress_attachments") or []:
+        if not a.get("is_deleted"):
+            lampiran.setdefault(a.get("note_id") or "", []).append(_lampiran_publik(a))
+    catatan: List[Dict[str, Any]] = []
+    for st in sorted(o.get("steps") or [], key=lambda x: int(x.get("seq") or 0)):
+        for c in st.get("progress_notes") or []:
+            catatan.append({"id": c.get("id") or "", "seq": int(st.get("seq") or 0),
+                            "stage_label": st.get("stage_label") or st.get("process_type") or "",
+                            "makloon_name": st.get("makloon_name") or "", "at": c.get("at") or "",
+                            "by": c.get("by") or "", "pct": c.get("pct"), "qty_done": c.get("qty_done"),
+                            "output_unit": st.get("output_unit") or "", "promised_date": c.get("promised_date") or "",
+                            "note": c.get("note") or "", "lampiran": lampiran.get(c.get("id") or "", [])})
+    catatan.sort(key=lambda c: (c["at"], c["id"]), reverse=True)
+    return {"mko_id": o["id"], "mko_number": o.get("mko_number") or "", "catatan": catatan}
+
+
+async def tambah_lampiran(mko_id: str, seq: int, note_id: str, filename: str, content_type: str, data: bytes,
+                          actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Lampirkan satu foto/PDF ke catatan progres milik langkah `seq` (opsional; diunggah sesudah catatan tersimpan).
+    Tipe, ukuran, dan tanda-tangan isi diperiksa `storage_service.validate_upload`; paling banyak
+    `MAKS_LAMPIRAN_CATATAN` per catatan. Tulisan `$push` ke larik tingkat dokumen + baris Riwayat SPK; tanpa jurnal."""
+    from fastapi import HTTPException
+    from core_utils import new_id, now_iso
+    from services import storage_service as storage
+    o = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "timeline": 0})
+    if not o:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    st = next((x for x in o.get("steps") or [] if int(x.get("seq") or 0) == int(seq)), None)
+    if not st or not any(c.get("id") == note_id for c in st.get("progress_notes") or []):
+        raise HTTPException(status_code=404, detail="Catatan progres tidak ditemukan di langkah ini.")
+    ada = [a for a in o.get("progress_attachments") or [] if a.get("note_id") == note_id and not a.get("is_deleted")]
+    if len(ada) >= MAKS_LAMPIRAN_CATATAN:
+        raise HTTPException(status_code=400, detail=(
+            f"Satu catatan progres paling banyak {MAKS_LAMPIRAN_CATATAN} lampiran. Catat progres baru untuk "
+            "lampiran berikutnya."))
+    try:
+        ct = storage.validate_upload(filename, content_type, len(data), data[:16])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    att_id = new_id("att")
+    path = storage.build_path(f"makloon-progres/{mko_id}", storage.ext_of(filename))
+    await storage.put_object(path, data, ct)
+    at = now_iso()
+    att = {"id": att_id, "note_id": note_id, "seq": int(seq), "filename": filename or "lampiran", "path": path,
+           "content_type": ct, "size": len(data), "uploaded_by": actor.get("name") or "", "uploaded_by_id": actor.get("id") or "",
+           "uploaded_at": at, "is_deleted": False}
+    res = await db.makloon_orders.update_one(
+        {"id": mko_id},
+        {"$push": {"progress_attachments": att, "timeline": {
+            "at": at, "event": "progress_attachment",
+            "note": f"Langkah {seq}: lampiran progres \"{att['filename']}\" ditambahkan oleh {att['uploaded_by']}"}},
+         "$set": {"updated_at": at}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    return _lampiran_publik(att)
+
+
+async def ambil_lampiran(mko_id: str, note_id: str, att_id: str) -> tuple:
+    """(lampiran, byte) — lampiran harus milik catatan `note_id` di SPK ini; selain itu 404."""
+    from fastapi import HTTPException
+    from services import storage_service as storage
+    o = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "id": 1, "progress_attachments": 1})
+    a = next((x for x in (o or {}).get("progress_attachments") or []
+              if x.get("id") == att_id and x.get("note_id") == note_id and not x.get("is_deleted")), None)
+    if not a:
+        raise HTTPException(status_code=404, detail="Lampiran tidak ditemukan")
+    try:
+        data, _ = await storage.get_object(a["path"])
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Berkas lampiran tidak ditemukan di penyimpanan.")
+    return a, data
+
+
 # ─── Posisi WIP di mitra (tambahan pemilik 4) ───────────────────────────────────────────────────────────────────────
 
 #: SPK yang mungkin punya kain di mitra: berjalan, sebagian diterima, atau batal dengan bahan belum diretur.

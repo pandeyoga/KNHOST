@@ -6,7 +6,8 @@ Wewenang hanya dari izin: lihat = `makloon_order.view`; kolom nilai = `costing.v
 """
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from db import db
@@ -70,3 +71,44 @@ async def record_progress(mko_id: str, seq: int, payload: ProgressIn, request: R
                 {"step_seq": seq, **{k: v for k, v in out["catatan"].items() if k not in ("by", "by_id", "at")}})
     # G2-fix (tinjauan akhir makloon Minor 6) — ringkasan langkah tanpa angka uang (dulu rincian SPK penuh).
     return await wip.ringkasan_progres(mko_id)
+
+
+async def _dokumen_terbaca(mko_id: str, request: Request) -> None:
+    """Entitas dokumen SPK harus dalam cakupan pelaku (404 bila SPK tidak ada)."""
+    ctx = await entity_ctx(request)
+    doc = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "entity_id": 1})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    assert_entity_access(doc, "makloon_orders", ctx)
+
+
+@router.get("/makloon-wip/{mko_id}/progress")
+async def progress_history(mko_id: str, request: Request) -> Dict[str, Any]:
+    """N10-06 — riwayat catatan progres SPK (semua langkah, terbaru dulu): siapa, kapan, isi, lampiran. Tanpa angka uang."""
+    await require_permission(request, "makloon_order", "view")
+    await _dokumen_terbaca(mko_id, request)
+    return await wip.riwayat_progres(mko_id)
+
+
+@router.post("/makloon-wip/{mko_id}/steps/{seq}/progress/{note_id}/lampiran")
+async def upload_progress_attachment(mko_id: str, seq: int, note_id: str, request: Request,
+                                     file: UploadFile = File(...)) -> Dict[str, Any]:
+    """O10-2 — lampiran opsional (foto/PDF) pada catatan progres. Izin `makloon_order.update`; paling banyak 3 per catatan."""
+    actor = await require_permission(request, "makloon_order", "update")
+    await _dokumen_terbaca(mko_id, request)
+    data = await file.read()
+    att = await wip.tambah_lampiran(mko_id, seq, note_id, file.filename or "", file.content_type or "", data, actor)
+    await audit(actor.get("name", ""), "makloon_progress_attachment", "makloon_order", mko_id,
+                {"step_seq": seq, "note_id": note_id, "filename": att["filename"], "size": att["size"]})
+    return att
+
+
+@router.get("/makloon-wip/{mko_id}/progress/{note_id}/lampiran/{att_id}")
+async def get_progress_attachment(mko_id: str, note_id: str, att_id: str, request: Request,
+                                  download: bool = False) -> Response:
+    await require_permission(request, "makloon_order", "view")
+    await _dokumen_terbaca(mko_id, request)
+    att, data = await wip.ambil_lampiran(mko_id, note_id, att_id)
+    from services.return_attachment_service import disposition
+    return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
+                    headers={"Content-Disposition": disposition(att, download)})
