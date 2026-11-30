@@ -584,15 +584,17 @@ async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                                             if potret.get("sebab") == "batas_nominal" else "harus dua orang")}
             await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
             return await rincian(doc_id)
+        isi = {"account_code": periksa["akun"]["code"], "account_code_name": periksa["akun"]["name"],
+               "budget_check": periksa.get("budget_check"), "kontrol_potret": potret,
+               "saldo_peringatan": periksa.get("saldo_peringatan") or "", "location_id": loc}
+        await _simpan_niat_kas(doc_id, token, isi)   # G5-C R3 (R2-n3) — dipakai Catat ulang bila mati sesudah kas
         try:
             kas = await _terbitkan_kas(lk, periksa, pembuat=(actor or {}).get("name") or "")
         except cash_ledger.CashRejected as exc:
             raise _galat(exc.status_code, str(exc.detail)) from exc
-        upd = _saga.finish_set({"status": DICATAT, "cash_id": kas.get("id") or "", "cash_number": kas.get("number") or "",
-                                "account_code": periksa["akun"]["code"], "account_code_name": periksa["akun"]["name"],
-                                "budget_check": periksa.get("budget_check"), "kontrol_potret": potret,
-                                "saldo_peringatan": periksa.get("saldo_peringatan") or "",
-                                "location_id": loc, "dicatat_pada": now_iso(), "updated_at": now_iso()})
+        upd = _saga.finish_set({**isi, "status": DICATAT, "cash_id": kas.get("id") or "",
+                                "cash_number": kas.get("number") or "", "dicatat_pada": now_iso(), "updated_at": now_iso()})
+        upd["$unset"][NIAT_KAS] = ""
         upd["$push"] = {"jejak": _jejak("catat", actor, f"kas {kas.get('number') or ''}".strip())}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
@@ -626,6 +628,16 @@ async def _tolak_bila_kas_terbit(doc: Dict[str, Any]) -> None:
                                                   tombol="Setujui" if doc.get("status") == MENUNGGU else "Catat"))
 
 
+NIAT_KAS = "niat_kas"
+
+
+async def _simpan_niat_kas(doc_id: str, token: str, isi: Dict[str, Any]) -> None:
+    """G5-C R3 (R2-n3) — NIAT di bawah klaim dokumen, tepat sebelum kas terbit: isi dokumen hasil PERIKSA. Dibaca
+    `_tuntaskan_dari_kas` bila proses mati sesudah kas terbit; dicabut saat SELESAI."""
+    from services import atomic_claim as _saga
+    await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, {"$set": {NIAT_KAS: isi}})
+
+
 async def _tuntaskan_dari_kas(lk: Dict[str, Any], kas: Dict[str, Any], token: str, actor: Dict[str, Any],
                               aksi: str) -> None:
     """G5-C R2 (N1) — kas dokumen ini sudah terbit (Catat/Setujui sebelumnya mati sesudah kas, sebelum SELESAI): dokumen
@@ -634,12 +646,27 @@ async def _tuntaskan_dari_kas(lk: Dict[str, Any], kas: Dict[str, Any], token: st
     from services import atomic_claim as _saga
     now = now_iso()
     nama, nama_id = (actor or {}).get("name") or "", (actor or {}).get("id") or ""
-    fields: Dict[str, Any] = {"status": DICATAT, "cash_id": kas["id"], "cash_number": kas.get("number") or "",
-                              "account_code": kas.get("contra_account_code") or lk.get("account_code") or "",
+    # G5-C R3 (R2-n3) — isi = NIAT yang disimpan tepat sebelum kas terbit (hasil PERIKSA saat itu: nama akun, cek
+    # anggaran, potret kontrol, lokasi; penyetuju yang menerbitkan kas), sama dengan jalur normal.
+    niat = dict(lk.get(NIAT_KAS) or {})
+    if not niat.get("account_code_name"):   # tanpa niat (mis. kas terbit sebelum niat ada): nama akun dari kategori
+        try:
+            akun = await akun_kategori(lk["entity_id"], await kategori_pt(lk["entity_id"], lk.get("category") or ""))
+            niat.setdefault("account_code", akun["code"])
+            niat["account_code_name"] = akun["name"]
+        except HTTPException:
+            pass
+    fields: Dict[str, Any] = {**niat, "status": DICATAT, "cash_id": kas["id"], "cash_number": kas.get("number") or "",
+                              "account_code": kas.get("contra_account_code") or niat.get("account_code")
+                              or lk.get("account_code") or "",
                               "dicatat_pada": now, "updated_at": now}
     if aksi == "setujui":
-        fields.update({"disetujui_oleh": nama, "disetujui_oleh_id": nama_id, "disetujui_pada": now, "terbit_error": ""})
+        fields.update({"disetujui_oleh": kas.get("disetujui_oleh") or niat.get("disetujui_oleh") or nama,
+                       "disetujui_oleh_id": kas.get("disetujui_oleh_id") or niat.get("disetujui_oleh_id") or nama_id,
+                       "disetujui_pada": kas.get("disetujui_pada") or niat.get("disetujui_pada") or now,
+                       "terbit_error": ""})
     upd = _saga.finish_set(fields)
+    upd["$unset"][NIAT_KAS] = ""
     upd["$push"] = {"jejak": _jejak(aksi, actor, f"dituntaskan dari kas {kas.get('number') or ''} yang sudah terbit")}
     await db[COLL].update_one({"id": lk["id"], f"{_saga.LOCK}.token": token}, upd)
 
@@ -688,6 +715,10 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         except HTTPException as exc:
             raise _galat(exc.status_code, f"{exc.detail} Pengajuan {_nomor(doc)} tetap menunggu.") from exc
         now = now_iso()
+        isi = {"account_code": periksa["akun"]["code"], "account_code_name": periksa["akun"]["name"],
+               "budget_check_setuju": periksa.get("budget_check"), "saldo_peringatan": periksa.get("saldo_peringatan") or "",
+               "disetujui_oleh": nama, "disetujui_oleh_id": nama_id, "disetujui_pada": now}
+        await _simpan_niat_kas(doc_id, token, isi)   # G5-C R3 (R2-n3) — dipakai Setujui ulang bila mati sesudah kas
         try:
             kas = await _terbitkan_kas(lk, periksa, pembuat=(lk.get("pengaju") or {}).get("name") or "system",
                                        extra={"disetujui_oleh": nama, "disetujui_oleh_id": nama_id,
@@ -697,12 +728,10 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                 "terbit_error": str(exc.detail)[:300], "updated_at": now_iso()}})
             raise _galat(409, f"Kas pengeluaran {_nomor(lk)} belum terbit: {exc.detail} Pengajuan tetap menunggu; "
                               "ulangi lewat Setujui atau batalkan pengajuan ini.") from exc
-        upd = _saga.finish_set({"status": DICATAT, "cash_id": kas.get("id") or "", "cash_number": kas.get("number") or "",
-                                "account_code": periksa["akun"]["code"], "account_code_name": periksa["akun"]["name"],
-                                "budget_check_setuju": periksa.get("budget_check"), "terbit_error": "",
-                                "saldo_peringatan": periksa.get("saldo_peringatan") or "",
-                                "disetujui_oleh": nama, "disetujui_oleh_id": nama_id, "disetujui_pada": now,
-                                "dicatat_pada": now, "updated_at": now_iso()})
+        upd = _saga.finish_set({**isi, "status": DICATAT, "cash_id": kas.get("id") or "",
+                                "cash_number": kas.get("number") or "", "terbit_error": "", "dicatat_pada": now,
+                                "updated_at": now_iso()})
+        upd["$unset"][NIAT_KAS] = ""
         upd["$push"] = {"jejak": _jejak("setujui", actor, f"kas {kas.get('number') or ''}".strip())}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
     finally:

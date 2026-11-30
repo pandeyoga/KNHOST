@@ -577,3 +577,44 @@ async def test_R3_n2_pesan_kalah_kunci_menyebut_pemegang(klien, db, pt, kasir, m
     finally:
         await pfs._lepas(rek, tok)
     assert r.status_code == 409 and r.json()["detail"].startswith("Isi ulang rekening"), r.text
+
+
+# ── R2-n3 — dokumen yang dituntaskan dari kas yang sudah terbit berisi sama dengan jalur normal ──────────────────────
+async def test_R3_n3_catat_ulang_mengisi_field_seperti_jalur_normal(klien, db, pt, kasir, monkeypatch):
+    from services import petty_expense_service as pes
+    kk = await _rekening(db, pt, "ba_g5cr3_kk_n3", 300_000)
+    normal = await _draf(klien, kasir["h"], kk, 10_000)
+    n = (await klien.post(f"{PE}/{normal['id']}/catat", headers=kasir["h"])).json()
+    d = await _draf(klien, kasir["h"], kk, 20_000)
+    monkeypatch.setattr(pes, "_terbitkan_kas", _gagal_sesudah_kas(pes))
+    with pytest.raises(RuntimeError):
+        await pes.catat(d["id"], kasir["aktor"])
+    monkeypatch.undo()
+    j = (await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])).json()
+    assert j["status"] == "dicatat", j
+    assert (j.get("account_code"), j.get("account_code_name"), j.get("location_id")) == \
+        (n["account_code"], n["account_code_name"], n["location_id"]) and j["location_id"] == "loc_r2"
+    assert (j.get("kontrol_potret") or {}).get("dua_orang") is False and (j.get("budget_check") or {}).get("checks")
+    assert "niat_kas" not in await db.petty_expenses.find_one({"id": d["id"]}, {"_id": 0})
+
+
+async def test_R3_n3_setujui_ulang_mengisi_field_dan_penyetuju_kas(klien, db, pt, kasir, penyetuju, akun, sesi,
+                                                                   peran_tanpa_acuan, monkeypatch):
+    from services import petty_expense_service as pes
+    rid = await peran_tanpa_acuan({"petty_expense": ["view", "approve"]}, label="Penyetuju Kedua R3 G5C")
+    u2 = await akun(rid, entitas=(pt["id"],))
+    h2 = await sesi(u2, entitas=pt["id"])
+    kk = await _rekening(db, pt, "ba_g5cr3_kk_n3b", 5_000_000)
+    d = await _draf(klien, kasir["h"], kk, 1_200_000)
+    assert (await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])).json()["status"] == "menunggu_persetujuan"
+    monkeypatch.setattr(pes, "_terbitkan_kas", _gagal_sesudah_kas(pes))
+    with pytest.raises(RuntimeError):
+        await pes.setujui(d["id"], penyetuju["aktor"])
+    monkeypatch.undo()
+    r = await klien.post(f"{PE}/{d['id']}/approve", headers=h2)   # orang lain menuntaskan
+    j = r.json()
+    assert r.status_code == 200 and j["status"] == "dicatat", r.text
+    kas = (await _kas(db, d["id"]))[0]
+    assert (j["disetujui_oleh"], j["disetujui_oleh_id"]) == (penyetuju["u"]["name"], penyetuju["u"]["id"]) == \
+        (kas["disetujui_oleh"], kas["disetujui_oleh_id"])
+    assert j.get("account_code_name") and (j.get("budget_check_setuju") or {}).get("checks")
