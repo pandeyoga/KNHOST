@@ -43,7 +43,8 @@ async def _kode(klien, metode: str, jalur: str, headers, json=None) -> int:
 async def test_U01_hpp(klien, akun, sesi, peran_tanpa_acuan, peran_manajer_kosong, peran_sopir):
     mk, sopir = await _kosong_dan_sopir(akun, sesi, peran_manajer_kosong, peran_sopir)
     assert [await _kode(klien, "GET", "/api/costing/wac", h) for h in (mk, sopir)] == [403, 403]
-    ta = await _tanpa_acuan(akun, sesi, peran_tanpa_acuan, {"costing": ["view"]}, "TA HPP")
+    # G3-C (M41 b) — izin lihat HPP berlaku bersama kelompok nominal harga pokok (peran kustom baru diberi eksplisit).
+    ta = await _tanpa_acuan(akun, sesi, peran_tanpa_acuan, {"costing": ["view"], "nominal": ["harga_pokok"]}, "TA HPP")
     assert await _kode(klien, "GET", "/api/costing/wac", ta) == 200
 
 

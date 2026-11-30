@@ -42,7 +42,13 @@ async def _tiru_instalasi_lama(db) -> None:
                     perms.pop(res, None)
                 elif res in perms:
                     perms[res] = [a for a in perms[res] if a not in acts or (res, a) == ("goods_receipt", "configure")]
-    rec["migrations_applied"] = [m for m in rec.get("migrations_applied") or [] if m != ID]
+    # G3-C — instalasi sebelum PR-T2 juga belum menjalankan migrasi visibilitas nominal (`g3c:izin-nominal`, sesudah
+    # PR-T2 di `run_bootstrap`): kelompok nominal dibuang dari matriks dan migrasinya ikut berjalan di start yang sama.
+    from services.custom_role_service import G3C_NOMINAL_MIGRATION_ID
+    for perms in (rec.get("matrix") or {}).values():
+        perms.pop("nominal", None)
+    rec["migrations_applied"] = [m for m in rec.get("migrations_applied") or []
+                                 if m not in (ID, G3C_NOMINAL_MIGRATION_ID)]
     await db.permission_settings.replace_one({"id": "default"}, rec)
 
 
@@ -102,9 +108,12 @@ async def test_U11_peran_kustom_lama_menerima_baris_N(klien, kepala_admin, db, a
     # Baris N berperan manager: Tim Sales (5), pengecualian kredit, HPP, beranda manajer, kebersihan data (lihat/ubah),
     # pemakaian asisten (`ai.manage`, tabel "Endpoint"), dan `ai.view` (manager ada di `ai.enabled_roles`).
     # Tidak ada baris P+N (matriks kosong → tidak memegang P), tidak ada `ai.view_margin`/templat (nama persis).
+    # G3-C — + kelompok nominal dari migrasi `g3c:izin-nominal` di start yang sama: `costing.view` → harga pokok;
+    # `sales_force.view`/`manager_home.view` (papan peringkat, beranda manajer) → harga jual.
     assert _himpunan(ml["permissions"]) == {
         "sales_force": {"view", "update", "delete", "post", "assign"}, "credit_override": {"approve"},
-        "costing": {"view"}, "manager_home": {"view"}, "system_tools": {"view", "update"}, "ai": {"view", "manage"}}
+        "costing": {"view"}, "manager_home": {"view"}, "system_tools": {"view", "update"}, "ai": {"view", "manage"},
+        "nominal": {"harga_jual", "harga_pokok"}}
     assert ml["levels"]["costing"]["level"] == "view"
     u = await akun("cr_manajer_lama")
     r = await klien.get("/api/costing/wac", headers=await sesi(u))

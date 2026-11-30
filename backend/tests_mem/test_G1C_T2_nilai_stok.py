@@ -69,7 +69,8 @@ async def test_admin_menerima_nilai_persediaan(klien, kepala_admin, stok_bernila
 
 async def test_peran_kustom_menurut_izin_costing_view(klien, sesi, akun, peran_tanpa_acuan, stok_bernilai):
     tanpa = await peran_tanpa_acuan({"product": ["view"]})
-    dengan = await peran_tanpa_acuan({"product": ["view"], "costing": ["view"]})
+    # G3-C (M41 b) — izin lihat HPP berlaku bersama kelompok nominal harga pokok (peran kustom baru diberi eksplisit).
+    dengan = await peran_tanpa_acuan({"product": ["view"], "costing": ["view"], "nominal": ["harga_pokok"]})
     r1 = await klien.get("/api/inventory/stock-analytics", headers=await sesi(await akun(tanpa)))
     r2 = await klien.get("/api/inventory/stock-analytics", headers=await sesi(await akun(dengan)))
     assert r1.status_code == 200 and r2.status_code == 200
