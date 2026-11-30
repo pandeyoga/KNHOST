@@ -47,10 +47,21 @@ CONTROL_LEDGERS: Dict[str, Dict[str, str]] = {
 }
 
 
+#: G6-D (kartu pihak Bagian 4, E8) — jenis pihak yang bisa dicap pada baris jurnal akun pihak (`party_type`). Mitra makloon
+#: = `pemasok` (id dari `makloons`, sama dengan `vendor_bills.supplier_id` tagihan jasanya).
+PARTY_TYPES = ("pelanggan", "pemasok", "karyawan")
+
+
 def _e(key, default, label, used_when, dr_cr, used_by, remap=True, types=None, required=True, control="",
-       tolak_kontrol=False, ikut=""):
+       tolak_kontrol=False, ikut="", party=(), party_wajib=False):
     assert not control or control in CONTROL_LEDGERS, f"buku pembantu tidak dikenal: {control}"
+    assert set(party) <= set(PARTY_TYPES), f"jenis pihak tidak dikenal: {party}"
+    assert party or not party_wajib, "akun pihak wajib harus menyebut jenis pihaknya"
     return {"key": key, "module": key.split(".")[0], "default": default, "label": label,
+            # G6-D — akun pihak: baris jurnalnya membawa ID pihak (`gl_mapping_service.party_accounts`). `party_wajib`:
+            # baris tanpa pihak dihitung cek harian dan ditolak bila `gl.pihak_wajib_akun_kontrol` = tolak; opsional =
+            # dicap bila pemeta menemukan pihaknya saja.
+            "party": tuple(party), "party_wajib": bool(party_wajib),
             # G3-E2 (AT-1) — `ikut`: tanpa pemetaan PT/grup, kebutuhan ini memakai akun kebutuhan lain (mis. akumulasi
             # kelompok Kendaraan → akumulasi penyusutan umum), bukan bawaan registrinya (`gl_mapping_service.resolve`).
             "ikut": ikut,
@@ -82,10 +93,12 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("kas_bank.pendapatan_bunga", "4-9000", "Pendapatan bunga / jasa giro",
        "bunga atau jasa giro yang masuk sendiri ke rekening", ("Bank", "Pendapatan bunga"), ["Rekonsiliasi bank"],
        remap=False),
+    # G6-D — akun pihak OPSIONAL: 1-1400 memuat PD karyawan, uang muka pemasok PT yang belum pindah saldo (Kas & Bank 4),
+    # dan biaya dibayar dimuka (tanpa pihak) — dicap bila pemeta menemukan pihaknya, tidak dihitung "tanpa pihak".
     _e("kas_bank.uang_muka_karyawan", "1-1400", "Uang muka & biaya dibayar dimuka", "pengajuan dana (PD) kas kecil",
-       ("Uang muka", "Kas"), ["PD/LPJ"]),
+       ("Uang muka", "Kas"), ["PD/LPJ"], party=("pemasok", "karyawan")),
     _e("kas_bank.hutang_reimburse", "2-1650", "Hutang reimburse karyawan", "LPJ melebihi uang muka",
-       ("Beban", "Hutang reimburse"), ["PD/LPJ"]),
+       ("Beban", "Hutang reimburse"), ["PD/LPJ"], party=("karyawan",)),
     _e("kas_bank.piutang_karyawan", "1-1280", "Piutang titipan karyawan", "uang perusahaan dipegang karyawan",
        ("Piutang karyawan", "Kas"), ["Kas & Bank"]),
     # Kas & Bank 3 (C3) — opname kas: selisih yang disetujui orang kedua. Satu akun dua arah (lebih: Dr kas / Cr
@@ -94,17 +107,19 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("kas_bank.selisih_kas", "6-9200", "Selisih kas", "selisih opname kas disetujui (lebih atau kurang)",
        ("Kas", "Selisih kas"), ["Opname kas"], types=["expense", "income"]),
     _e("kas_bank.piutang_kurang_kas", "1-1290", "Piutang karyawan kekurangan kas",
-       "kekurangan opname kas dibebankan ke karyawan", ("Piutang karyawan", "Kas"), ["Opname kas"]),
+       "kekurangan opname kas dibebankan ke karyawan", ("Piutang karyawan", "Kas"), ["Opname kas"],
+       party=("karyawan",)),
     _e("penjualan.piutang", "1-1200", "Piutang usaha", "penjualan kredit & penagihan",
-       ("Piutang", "Pendapatan"), ["Penjualan", "Kwitansi AR", "Aging"], control="piutang"),
+       ("Piutang", "Pendapatan"), ["Penjualan", "Kwitansi AR", "Aging"], control="piutang",
+       party=("pelanggan",), party_wajib=True),
     _e("penjualan.pendapatan", "4-1000", "Pendapatan penjualan", "barang dikirim ke pelanggan",
        ("Piutang", "Pendapatan"), ["Penjualan", "Surat Jalan"]),
     _e("penjualan.ppn_keluaran", "2-1200", "PPN keluaran", "penjualan ber-PPN",
        ("Piutang", "PPN keluaran"), ["Penjualan", "Faktur pajak"]),
     _e("penjualan.uang_muka_pelanggan", "2-1400", "Uang muka pelanggan", "DP / kelebihan bayar pelanggan",
-       ("Kas", "Uang muka pelanggan"), ["Kwitansi AR"]),
+       ("Kas", "Uang muka pelanggan"), ["Kwitansi AR"], party=("pelanggan",), party_wajib=True),
     _e("penjualan.piutang_denda", "1-1270", "Piutang denda pelanggan", "denda keterlambatan dibebankan",
-       ("Piutang denda", "Pendapatan denda"), ["Denda"]),
+       ("Piutang denda", "Pendapatan denda"), ["Denda"], party=("pelanggan",), party_wajib=True),
     _e("penjualan.pendapatan_denda", "4-9300", "Pendapatan denda", "denda keterlambatan dibebankan",
        ("Piutang denda", "Pendapatan denda"), ["Denda"]),
     _e("penjualan.selisih_bayar", "6-9100", "Beban selisih pembayaran", "kurang bayar kecil dihapus",
@@ -132,26 +147,28 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("persediaan.beban_rnd", "6-7000", "Beban sample & pengembangan", "bahan sample keluar gudang",
        ("Beban R&D", "Persediaan"), ["R&D Sample"]),
     _e("pembelian.hutang", "2-1100", "Hutang usaha", "tagihan supplier",
-       ("Barang diterima belum ditagih", "Hutang"), ["Tagihan supplier", "Pembayaran supplier"], control="hutang"),
+       ("Barang diterima belum ditagih", "Hutang"), ["Tagihan supplier", "Pembayaran supplier"], control="hutang",
+       party=("pemasok",), party_wajib=True),
     # Kas & Bank 4 (C8) — uang muka ke pemasok, akun sendiri (dulu satu akun 1-1400 bersama uang muka karyawan). Dibaca
     # hanya lewat pembantu `gl_service.akun_uang_muka_pemasok`, dan baru dipakai sesudah PT memindah saldo uang muka
     # pemasoknya (penanda `supplier_advance_mode`); sebelum itu jalur pemasok PT tetap 1-1400. Akun kontrol (PK-36).
     _e("hutang.uang_muka_pemasok", "1-1410", "Uang muka pemasok",
        "kelebihan bayar / uang muka ke pemasok, sesudah PT memindah saldo uang muka pemasoknya",
        ("Uang muka pemasok", "Kas"), ["Pembayaran supplier", "Selisih bayar", "Kasus keuangan", "Kontrabon"],
-       control="uang_muka_pemasok"),
+       control="uang_muka_pemasok", party=("pemasok",), party_wajib=True),
     # G4-C (VB-2, keputusan pemilik F1 "akun terpisah") — Hutang Biaya: hutang ke vendor non-produk (tagihan biaya tanpa
     # PO), terpisah dari Hutang Usaha. Dibaca hanya lewat `gl_service.akun_hutang_dokumen` (potret `ap_ledger` dokumen).
     # `remap=True`: baris 2-1120 dialihkan ke pemetaan PT. Akun kontrol (PK-36): jurnal manual ke akun ini ditolak.
     _e("hutang.biaya", "2-1120", "Hutang biaya (vendor non-produk)", "tagihan biaya vendor non-produk",
-       ("Beban", "Hutang biaya"), ["Tagihan biaya", "Pembayaran vendor biaya", "Kontrabon"], control="hutang_biaya"),
+       ("Beban", "Hutang biaya"), ["Tagihan biaya", "Pembayaran vendor biaya", "Kontrabon"], control="hutang_biaya",
+       party=("pemasok",), party_wajib=True),
     # G5-B (VB-4; rancangan vendor biaya §5.2, keputusan pemilik F5 "akun terpisah dari uang muka pemasok produk" + M20
     # "satu akun untuk uang muka dan jaminan") — uang muka & jaminan ke vendor non-produk. Dibaca hanya lewat pembantu
     # `gl_service.akun_uang_muka_vendor(PT, "biaya")`. `remap=True`: baris 1-1420 dialihkan ke pemetaan PT. Akun kontrol.
     _e("hutang.uang_muka_vendor_biaya", "1-1420", "Uang muka & jaminan vendor biaya",
        "uang muka / jaminan ke vendor non-produk, lebih bayar tagihan biaya",
        ("Uang muka & jaminan vendor biaya", "Kas"), ["Uang muka pemasok", "Tagihan biaya", "Kontrabon"],
-       control="uang_muka_vendor_biaya"),
+       control="uang_muka_vendor_biaya", party=("pemasok",), party_wajib=True),
     _e("pembelian.gr_ir", "2-1150", "Barang diterima belum ditagih (GR/IR)", "barang PO diterima gudang",
        ("Persediaan", "Barang diterima belum ditagih"), ["Penerimaan PO", "Tagihan supplier"]),
     _e("pembelian.ppn_masukan", "1-1500", "PPN masukan", "tagihan supplier ber-PPN",
@@ -167,7 +184,7 @@ ENTRIES: List[Dict[str, Any]] = [
     _e("pembelian.beban_operasional", "6-4000", "Beban operasional", "pengeluaran operasional umum",
        ("Beban operasional", "Kas"), ["Kas & Bank"]),
     _e("retur.store_credit", "2-1450", "Saldo kredit pelanggan", "retur diselesaikan sebagai saldo kredit pelanggan",
-       ("Retur penjualan", "Saldo kredit"), ["Retur penjualan"]),
+       ("Retur penjualan", "Saldo kredit"), ["Retur penjualan"], party=("pelanggan",), party_wajib=True),
     _e("retur.ongkir_perusahaan", "6-4500", "Beban ongkir retur (ditanggung perusahaan)",
        "ongkir retur/QC/kirim pengganti ditanggung perusahaan", ("Beban ongkir", "Kas/Bank/Hutang ekspedisi"),
        ["Biaya logistik retur"], remap=False),
