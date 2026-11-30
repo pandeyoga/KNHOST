@@ -108,6 +108,8 @@ KINDS_LIST: List[Dict[str, Any]] = [
     _k("stp", "Setor pajak", "Keuangan", "tax_remittances", "number", "STP-"),
     # G5-C (KK-1) — pengeluaran kas kecil berkategori (per PT). `EXP-` (audit 14 §3.7); bukti kasnya = BKK.
     _k("exp", "Pengeluaran kas kecil", "Keuangan", "petty_expenses", "number", "EXP-"),
+    # G5-C (KK-1) — klaim reimbursement karyawan tanpa uang muka (per PT).
+    _k("rmb", "Klaim reimbursement karyawan", "Keuangan", "reimbursement_claims", "number", "RMB-"),
     # ── Gudang ─────────────────────────────────────────────────────────────────────────────────────────────────────
     _k("trf", "Mutasi gudang", "Gudang", "warehouse_transfers", "code", "TRF-"),
     _k("grn", "Penerimaan barang", "Gudang", "goods_receipts", "number", "GRN-"),

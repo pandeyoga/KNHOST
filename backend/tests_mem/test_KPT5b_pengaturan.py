@@ -23,8 +23,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 URL = "/api/doc-numbering"
-# G5-C (KK-1/BK-1) — jenis nomor baru: `exp` (pengeluaran kas kecil).
-G5C_JENIS = 1
+# G5-C (KK-1/BK-1) — jenis nomor baru: `exp` (pengeluaran kas kecil), `rmb` (klaim reimbursement).
+G5C_JENIS = 2
 
 
 @pytest.fixture(autouse=True)

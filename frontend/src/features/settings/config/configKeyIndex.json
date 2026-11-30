@@ -1523,6 +1523,14 @@
    "bank-kasus",
    "kas-kecil"
   ],
+  "kas.reimbursement_cara_bayar": [
+   "bank-kasus",
+   "kas-kecil"
+  ],
+  "kas.reimbursement_lampiran": [
+   "bank-kasus",
+   "kas-kecil"
+  ],
   "kas.lpj_tenggat_hari": [
    "bank-kasus",
    "uang-muka-karyawan"
@@ -2524,6 +2532,14 @@
    "dua-orang-kas-kecil"
   ],
   "kontrol.pengeluaran_kas_kecil.batas_nominal": [
+   "persetujuan",
+   "dua-orang-kas-kecil"
+  ],
+  "kontrol.reimbursement.min_orang": [
+   "persetujuan",
+   "dua-orang-kas-kecil"
+  ],
+  "kontrol.reimbursement.batas_nominal": [
    "persetujuan",
    "dua-orang-kas-kecil"
   ],

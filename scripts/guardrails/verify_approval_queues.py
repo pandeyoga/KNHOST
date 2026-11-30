@@ -231,6 +231,10 @@ DOOR_QUEUE: Dict[str, str] = {
     # `petty-cash`, bagian Pengeluaran) + jenis `approval_kinds` `petty_expense` + `guard_door`.
     "petty_expenses.py::/api/kas-kecil/pengeluaran/{doc_id}/approve": "petty_expense",
     "petty_expenses.py::/api/kas-kecil/pengeluaran/{doc_id}/reject": "petty_expense",
+    # G5-C (KK-1) — klaim reimbursement karyawan menunggu persetujuan: baris QUEUES (layar Kas Kecil, bagian
+    # Reimbursement) + jenis `approval_kinds` `reimbursement` + `guard_door`.
+    "reimbursements.py::/api/kas-kecil/reimbursement/{doc_id}/approve": "reimbursement",
+    "reimbursements.py::/api/kas-kecil/reimbursement/{doc_id}/reject": "reimbursement",
 }
 
 #: pintu yang SENGAJA tak punya antrean — alasannya WAJIB ditulis (dan diperiksa).

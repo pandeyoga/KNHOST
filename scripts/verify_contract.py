@@ -96,6 +96,7 @@ CANONICAL_COLLECTIONS = {
     "hr_payroll_runs", "hr_statutory_remittances",
     # ── G1-B (TAX-S) — setor pajak (PPN, PPh 23, PPh 4(2)) per PT; kas keluar `ref_type="tax_remittance"` ──
     "tax_remittances",
+    "reimbursement_claims",   # G5-C (KK-1) — klaim reimbursement karyawan (`RMB-` per PT; id turunan PT + Idempotency-Key)
     "petty_expenses",   # G5-C (KK-1) — pengeluaran kas kecil (`EXP-` per PT; id turunan PT + Idempotency-Key)
     # ── G4-E (N5-1) — tugas manual & templat berulang per PT ──
     "todo_tasks", "todo_templates",

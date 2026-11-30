@@ -153,6 +153,13 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
                         note="Pengajuan hanya ada bila pengeluaran kas kecil melewati batas lokasi rekeningnya.",
                         max_levels=1,
                         max_levels_message="Pengeluaran kas kecil diputus satu orang: satu jenjang persetujuan."),
+    # G5-C (KK-1) — klaim reimbursement karyawan menunggu persetujuan (`POST /api/kas-kecil/reimbursement/{id}/approve|
+    # reject` = `reimbursement.approve`; pengaju ≠ penyetuju dijaga `kontrol.reimbursement`).
+    "reimbursement": _k("Klaim reimbursement karyawan", "Keuangan", "reimbursement", ("reimbursement.approve",),
+                        amount_field="total",
+                        note="Klaim karyawan yang membayar dulu dari uangnya sendiri, tanpa uang muka.",
+                        max_levels=1,
+                        max_levels_message="Klaim reimbursement diputus satu orang: satu jenjang persetujuan."),
     "cash_count": _k("Selisih opname kas", "Keuangan", "cash_count", ("cash.approve",),
                      amount_field="selisih_nominal",
                      note="Opname hanya menunggu bila uang fisik berbeda dari saldo buku rekening tunai.",

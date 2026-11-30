@@ -1277,7 +1277,18 @@ for _role, _mods in G4E_DEFAULT_PAIRS.items():
 # migrasi `g5c:izin-kas-kecil` (`services/custom_role_service`, keputusan M44: perilaku hari pertama sama).
 # ═══════════════════════════════════════════════════════════════════════════
 G5C_PETTY_EXPENSE_ACTIONS = ("view", "create", "approve", "void")
-G5C_DEFAULT_PAIRS = {r: {"petty_expense": G5C_PETTY_EXPENSE_ACTIONS} for r in ("admin", "manager")}
+# G5-C (KK-1, O7-5) — KLAIM REIMBURSEMENT KARYAWAN tanpa uang muka (modul "Kas Kecil", bagian Reimbursement). Sumber daya
+# baru `reimbursement`: `view` (tanpa approve/pay/void hanya klaim sendiri) · `create` (draf, bukti, ajukan) · `approve`
+# (setujui → jurnal beban / hutang reimburse; tolak) · `pay` (bayar hutang klaim jalur Finance) · `void` (batal klaim
+# orang lain, anulir klaim disetujui yang belum dibayar). Bawaan: Admin & Manajer semua aksi (Finance lewat K-FIN-01);
+# peran bawaan yang hari ini membuat LPJ kas kecil (`cash_settlement.create`) → `view` + `create` (karyawan mengajukan
+# klaimnya). Migrasi `g5c:izin-kas-kecil` memberi pasangan dari izin LPJ lama (`cash_settlement.*`, M44).
+G5C_REIMBURSEMENT_ACTIONS = ("view", "create", "approve", "pay", "void")
+G5C_DEFAULT_PAIRS = {r: {"petty_expense": G5C_PETTY_EXPENSE_ACTIONS, "reimbursement": G5C_REIMBURSEMENT_ACTIONS}
+                     for r in ("admin", "manager")}
+for _r, _mods in DEFAULT_PERMISSIONS.items():
+    if _r not in G5C_DEFAULT_PAIRS and _r != "finance" and "create" in (_mods.get("cash_settlement") or []):
+        G5C_DEFAULT_PAIRS[_r] = {"reimbursement": ("view", "create")}
 for _role, _mods in G5C_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])

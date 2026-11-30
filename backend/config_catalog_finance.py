@@ -134,6 +134,29 @@ E("kas.pengeluaran_lampiran", group="bank-kasus", section="kas-kecil", type="enu
   example="Selalu wajib · belanja ATK Rp 85.000 tanpa foto nota → tidak bisa dicatat",
   consumers=("services/petty_expense_service.py:aturan_lampiran",), risk="medium")
 
+# ── G5-C (KK-1, keputusan pemilik O7-5) — klaim reimbursement karyawan tanpa uang muka ─────────────────────────────────
+# O7-5: "Keduanya, dipilih per klaim" → bawaan `keduanya`; PT bisa membatasi ke satu cara. Bukti wajib: belum ada
+# keputusan → bawaan paling longgar (tidak wajib, `00` §4.1).
+E("kas.reimbursement_cara_bayar", group="bank-kasus", section="kas-kecil", type="enum", default="keduanya",
+  options=({"value": "keduanya", "label": "Dipilih per klaim"},
+           {"value": "finance", "label": "Selalu dibayar Finance"},
+           {"value": "slip_gaji", "label": "Selalu lewat slip gaji"}),
+  scopes=G, bertanggal=False, permission=("settings", "manage"),
+  label="Cara bayar reimbursement karyawan",
+  help=("Klaim reimbursement karyawan dibayar Finance dari kas atau bank, ditambahkan ke slip gaji, atau dipilih "
+        "pengaju per klaim."),
+  impact="Pilihan cara bayar di form klaim mengikuti pengaturan ini; klaim lama tidak berubah.",
+  example="Dipilih per klaim · bensin Rp 150.000 lewat slip gaji, parkir tamu Rp 50.000 dibayar Finance hari ini",
+  consumers=("services/reimbursement_service.py:cara_bayar_boleh",), risk="medium")
+E("kas.reimbursement_lampiran", group="bank-kasus", section="kas-kecil", type="enum", default="tidak",
+  options=({"value": "tidak", "label": "Tidak wajib"}, {"value": "selalu", "label": "Selalu wajib"}),
+  scopes=G, bertanggal=False, permission=("settings", "manage"),
+  label="Bukti wajib untuk klaim reimbursement",
+  help="Bila selalu wajib, klaim reimbursement karyawan tidak bisa diajukan tanpa foto nota atau bukti pengeluaran.",
+  impact="Klaim tanpa bukti yang diwajibkan ditolak saat diajukan.",
+  example="Selalu wajib · klaim bensin Rp 150.000 tanpa foto struk → tidak bisa diajukan",
+  consumers=("services/reimbursement_service.py:aturan_lampiran",), risk="medium")
+
 E("kas.lpj_tenggat_hari", group="bank-kasus", section="uang-muka-karyawan", type="duration", default=7, min=1,
   max=90, step=1, unit="hari", scopes=G,
   label="Tenggat LPJ uang muka (hari sesudah cair)",

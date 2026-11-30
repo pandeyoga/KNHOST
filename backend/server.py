@@ -411,6 +411,8 @@ from routers import petty_float as _petty_float  # noqa: E402 — Kas & Bank 3 d
 app.include_router(_petty_float.router)
 from routers import petty_expenses as _petty_expenses  # noqa: E402 — G5-C (KK-1) pengeluaran kas kecil
 app.include_router(_petty_expenses.router)
+from routers import reimbursements as _reimbursements  # noqa: E402 — G5-C (KK-1) klaim reimbursement karyawan
+app.include_router(_reimbursements.router)
 from routers import tax_remittances as _tax_remittances  # noqa: E402 — G1-B Setor pajak (PPN, PPh 23, PPh 4(2))
 app.include_router(_tax_remittances.router)
 from routers import penjualan_saya as _penjualan_saya  # noqa: E402 — G4-E (N2-b) layar Penjualan Saya

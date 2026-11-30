@@ -792,6 +792,16 @@ ACTION_LABEL.update({"petty_expense.view": "Lihat pengeluaran kas kecil",
 SENSITIVE_ACTIONS[("petty_expense", "create")] = "mengeluarkan uang kas kecil dan membebankannya ke akun beban"
 SENSITIVE_ACTIONS[("petty_expense", "void")] = "mengeluarkan uang kas kecil dan membebankannya ke akun beban"
 SENSITIVE_ACTIONS[("petty_expense", "approve")] = "mengeluarkan uang kas kecil dan membebankannya ke akun beban"
+# G5-C (KK-1, O7-5) — klaim reimbursement karyawan tanpa uang muka (modul Kas Kecil).
+RESOURCE_LABEL["reimbursement"] = "Reimbursement Karyawan"
+ACTION_LABEL.update({"reimbursement.view": "Lihat klaim reimbursement (tanpa izin memutus: hanya klaim sendiri)",
+                     "reimbursement.create": "Buat dan ajukan klaim reimbursement",
+                     "reimbursement.approve": "Setujui atau tolak klaim reimbursement (jurnal beban dan hutang)",
+                     "reimbursement.pay": "Bayar hutang reimbursement karyawan dari kas/bank",
+                     "reimbursement.void": "Batalkan klaim orang lain dan anulir klaim yang belum dibayar"})
+SENSITIVE_ACTIONS[("reimbursement", "approve")] = "mengakui beban dan hutang reimbursement karyawan"
+SENSITIVE_ACTIONS[("reimbursement", "pay")] = "membayar reimbursement karyawan dari kas atau bank"
+SENSITIVE_ACTIONS[("reimbursement", "void")] = "mengakui beban dan hutang reimbursement karyawan"
 # G2-E (MK-3, O11-3) — SPK makloon menyimpang dari rantai artikel saat `makloon.rantai_artikel` = "block" (modul Pemasok &
 # Makloon, sumber daya `makloon_order`).
 ACTION_LABEL.update({"makloon_order.deviate_route": "Menyimpang dari rute artikel (alasan wajib)"})
@@ -1000,9 +1010,10 @@ RESOURCE_NAV_ONLY: Dict[str, Tuple[str, ...]] = {"tax_remittance": ("keuangan", 
 # G5-C (KK-1) — `petty_expense` masuk modul Kas Kecil dan hanya membuka tab Kas & Bank › Kas Kecil (bagian Pengeluaran)
 # beserta grup & hubnya; menu lama modul itu (Pengajuan Dana, LPJ, Kategori Beban, Hutang Reimburse) tetap dibuka sumber
 # daya PD/LPJ, supaya pemegang izin pengeluaran saja tidak mendapat menu yang langsung menolak.
-MODULE_BY_ID["petty_cash"]["resources"].append("petty_expense")
-MODULE_BY_ID["petty_cash"]["description"] += " Pengeluaran kas kecil berkategori."
+MODULE_BY_ID["petty_cash"]["resources"].extend(["petty_expense", "reimbursement"])
+MODULE_BY_ID["petty_cash"]["description"] += " Pengeluaran kas kecil berkategori, reimbursement karyawan."
 RESOURCE_NAV_ONLY["petty_expense"] = ("keuangan", "cash-bank", "petty-cash")
+RESOURCE_NAV_ONLY["reimbursement"] = ("keuangan", "cash-bank", "petty-cash")
 
 
 #: PR-T5 — menu yang butuh AKSI tertentu (bukan sekadar "ada aksi apa pun pada sumber daya modulnya"). Dikirim

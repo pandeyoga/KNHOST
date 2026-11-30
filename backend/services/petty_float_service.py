@@ -62,6 +62,7 @@ _JENIS_KAS = {
     ("fund_transfer", "out"): ("pindah_dana_keluar", "Pindah Dana keluar"),
     # G5-C (KK-1) — belanja langsung dari kas kecil berkategori (pengeluaran kas kecil).
     ("petty_expense", "out"): ("pengeluaran_kas_kecil", "Pengeluaran kas kecil"),
+    ("reimbursement_claim", "out"): ("reimbursement_dibayar", "Reimbursement karyawan dibayar"),
 }
 
 

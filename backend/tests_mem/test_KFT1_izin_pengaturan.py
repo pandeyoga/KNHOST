@@ -239,8 +239,9 @@ G4E_KUNCI = 3
 # `settings.manage`): U02 dan U04.
 G4B_KUNCI_KONTROL = 2
 # G5-C (KK-1/BK-1) — kunci kas kecil berizin `settings.manage` (U02 dan U04): T1 `kas.pengeluaran_lampiran`; T2
-# `kontrol.pengeluaran_kas_kecil.{min_orang,batas_nominal}`.
-G5C_KUNCI = 3
+# `kontrol.pengeluaran_kas_kecil.{min_orang,batas_nominal}`; T3 `kontrol.reimbursement.{min_orang,batas_nominal}`,
+# `kas.reimbursement_cara_bayar`, `kas.reimbursement_lampiran`.
+G5C_KUNCI = 7
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):

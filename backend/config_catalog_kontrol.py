@@ -85,6 +85,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "lapor_bayar": ("services/payment_report_service.py:terima", "services/payment_report_service.py:create_report"),
     # G5-C (KK-1) — Catat menilai "jadi pengajuan" (batas lokasi rekening); Setujui menolak pengaju.
     "pengeluaran_kas_kecil": ("services/petty_expense_service.py:catat", "services/petty_expense_service.py:setujui"),
+    # G5-C (KK-1) — Ajukan memotret keputusan; Setujui menolak pengaju / penerima reimbursement.
+    "reimbursement": ("services/reimbursement_service.py:ajukan", "services/reimbursement_service.py:setujui"),
 }
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
@@ -142,6 +144,7 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "catat_mutasi": ("bank_line.approve",),              # G3-E1
     "lapor_bayar": ("payment_report.decide",),           # G4-B T2 (D3) — pintu `POST /payment-reports/{id}/terima`
     "pengeluaran_kas_kecil": ("petty_expense.approve",),  # G5-C — pintu `POST /kas-kecil/pengeluaran/{id}/approve`
+    "reimbursement": ("reimbursement.approve",),          # G5-C — pintu `POST /kas-kecil/reimbursement/{id}/approve`
 }
 for _x in KONTROL_AKSI:
     # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
@@ -166,7 +169,7 @@ _SUB_JUDUL: Dict[str, Tuple[str, ...]] = {
     # Kas & Bank 3 — sub-judul "Dua orang: pembukuan" sudah 14 kunci (batas sub-judul biasa, KF-T4).
     "dua-orang-kas": ("selisih_kas",),
     "dua-orang-mutasi": ("catat_mutasi",),   # G3-E1 — sub-judul sendiri ("Dua orang: opname kas" khusus opname)
-    "dua-orang-kas-kecil": ("pengeluaran_kas_kecil",),   # G5-C — pengeluaran kas kecil (batas per lokasi)
+    "dua-orang-kas-kecil": ("pengeluaran_kas_kecil", "reimbursement"),   # G5-C — kas kecil & reimbursement
 }
 _SUB_BAGIAN = {_PJ: "dua-orang-penjualan", _GD: "dua-orang-gudang", _SDM: "dua-orang-sdm", _BB: "dua-orang-buku"}
 #: KF-T4 (T1) — nama pendek untuk label Pengaturan (≤ 45 huruf); nama panjang tetap dipakai tab Kontrol dua orang.
@@ -183,6 +186,7 @@ _PENDEK: Dict[str, str] = {
     "pindah_uang_muka_pemasok": "Pindah saldo uang muka pemasok",   # Kas & Bank 4
     "catat_mutasi": "Catat beban dari mutasi",   # G3-E1
     "pengeluaran_kas_kecil": "Pengeluaran kas kecil",   # G5-C
+    "reimbursement": "Reimbursement karyawan",   # G5-C
 }
 #: AG-T5 — contoh khusus (`example`) untuk kunci min_orang / batas_nominal satu aksi (spesifikasi unit).
 _CONTOH: Dict[str, Tuple[str, str]] = {
@@ -312,6 +316,7 @@ _KONV_EKSPLISIT = ("catat_mutasi", "pengeluaran_kas_kecil")   # G5-C — + penge
 #: putaran di bawah). Kunci aksi lama tidak disentuh (tetap di garis dasar).
 _BERTANGGAL: Dict[str, bool] = {
     "lapor_bayar": False,   # dibaca saat laporan dibuat (potret keputusan) dan saat Terima, bukan pada tanggal dokumen
+    "reimbursement": False,   # G5-C — dibaca saat klaim diajukan (potret keputusan) dan saat disetujui
 }
 
 

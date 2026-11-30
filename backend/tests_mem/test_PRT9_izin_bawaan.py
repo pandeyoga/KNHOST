@@ -223,12 +223,12 @@ for _r, _tambah in _pc.G4E_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("task", set()).update(DEFAULT_PERMISSIONS["finance"]["task"])
-# G5-C (KK-1/BK-1) — pengeluaran kas kecil `petty_expense.*`: Admin, Manajer (`G5C_DEFAULT_PAIRS`); Finance setara Manajer
-# (K-FIN-01).
+# G5-C (KK-1/BK-1) — pengeluaran kas kecil `petty_expense.*` & reimbursement `reimbursement.*`: Admin, Manajer; pembuat LPJ
+# bawaan → `reimbursement.view/create` (`G5C_DEFAULT_PAIRS`); Finance setara Manajer (K-FIN-01).
 for _r, _tambah in _pc.G5C_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
-for _res in ("petty_expense",):
+for _res in ("petty_expense", "reimbursement"):
     TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault(_res, set()).update(DEFAULT_PERMISSIONS["finance"][_res])
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):

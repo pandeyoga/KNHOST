@@ -1,0 +1,724 @@
+"""G5-C (KK-1, permintaan pemilik N14; keputusan O7-1, O7-5) — **klaim reimbursement karyawan tanpa uang muka**
+(`reimbursement_claims`, nomor `RMB-` per PT): uang karyawan keluar dulu → klaim berbukti → disetujui → hutang ke
+karyawan → dibayar Finance (kas) atau lewat slip gaji (Tugas 4), dipilih per klaim.
+
+Rancangan: `docs/superpowers/plans/2026-11-29-g5-c-kas-kecil-bkk.md` (Tugas 3–4); audit sumber
+`docs/audit/permintaan-pemilik-2026-11-29/14_keuangan_rekon_aset_kas_gaji.md` §3.2, §3.7 KK-1, §3.8.
+
+* **Isi:** karyawan (pengguna pembuat, atau karyawan HR aktif PT), baris `{tanggal, category, uraian, amount}` berkategori
+  master LPJ (O7-1), cara bayar (`finance` | `slip_gaji`, O7-5; pilihan yang boleh = `kas.reimbursement_cara_bayar`),
+  bukti (`kas.reimbursement_lampiran`).
+* **Alur:** `draf` → `ajukan` (`diajukan`, potret kontrol dua orang `kontrol.reimbursement`) → `setujui` (izin
+  `reimbursement.approve` + Aturan Persetujuan `reimbursement`) → jurnal pengakuan lewat pintu tahan-gagal
+  `post_durable(gl_service.post_reimbursement_claim)`: Dr beban per kategori (akun kategori PT, sama dengan LPJ) / Cr
+  hutang reimburse (pemetaan `kas_bank.hutang_reimburse`) → `hutang.status = open`. Jurnal gagal → `gl_status` failed
+  (Keuangan › Posting Gagal › Klaim reimbursement; ulang = `repost`). `tolak` beralasan; `batal` draf/diajukan.
+* **Bayar Finance:** kas keluar `create_cash(ref_type="reimbursement_claim", contra_account_code=<hutang reimburse PT>)`
+  Dr hutang / Cr kas → `hutang.status = paid`. Kas tercatat tetapi jurnal kasnya gagal → tetap `paid` (uang sudah
+  keluar), jurnal kas diulang di Posting Gagal › Transaksi Kas.
+* **Anulir** (izin `reimbursement.void`) selama hutang belum dibayar: jurnal pengakuan dibalik (`reverse_document`).
+* **PERIKSA tanpa tulisan** sebelum setiap efek: periode tanggal jurnal (tanggal pengeluaran terakhir), akun kategori
+  aktif/beban/bukan akun kontrol (H4, P9, P10), akun hutang reimburse aktif, anggaran akun & kategori.
+* **Cakupan baca:** pemegang `reimbursement.approve` / `pay` / `void` melihat semua klaim PT; selain itu hanya klaim yang
+  ia buat atau atas namanya.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+from typing import Any, Dict, List, Optional
+
+from fastapi import HTTPException
+from pymongo import ReturnDocument
+
+from core_utils import new_id, next_doc_number, now_iso, safe_doc
+from db import db
+
+logger = logging.getLogger(__name__)
+
+COLL = "reimbursement_claims"
+SOURCE_TYPE = "reimbursement_claim"   # jurnal pengakuan & rujukan kas bayar
+AKSI = "reimbursement"
+DRAF, DIAJUKAN, DISETUJUI, DITOLAK, DIBATALKAN, DIANULIR = (
+    "draf", "diajukan", "disetujui", "ditolak", "dibatalkan", "dianulir")
+STATUS_LABEL = {DRAF: "Draf", DIAJUKAN: "Diajukan", DISETUJUI: "Disetujui", DITOLAK: "Ditolak",
+                DIBATALKAN: "Dibatalkan", DIANULIR: "Dianulir"}
+HUTANG_LABEL = {"open": "Belum dibayar", "paid": "Dibayar", "lewat_gaji": "Dibayar lewat slip gaji",
+                "batal": "Dibatalkan"}
+CARA_BAYAR = ("finance", "slip_gaji")
+CARA_LABEL = {"finance": "Dibayar Finance", "slip_gaji": "Lewat slip gaji"}
+K_CARA_BAYAR = "kas.reimbursement_cara_bayar"
+K_LAMPIRAN = "kas.reimbursement_lampiran"
+ALASAN_MIN = 5
+EPS = 0.005
+MAKS_BARIS = 50
+IZIN_LIHAT_SEMUA = (("reimbursement", "approve"), ("reimbursement", "pay"), ("reimbursement", "void"))
+
+PESAN_TIDAK_ADA = "Klaim reimbursement tidak ditemukan."
+PESAN_BARIS = "Isi minimal satu baris pengeluaran (tanggal, kategori, uraian, nominal)."
+PESAN_BARIS_MAKS = f"Satu klaim paling banyak {MAKS_BARIS} baris pengeluaran."
+PESAN_NOMINAL = "Nominal tiap baris pengeluaran harus lebih dari 0."
+PESAN_URAIAN = "Uraian tiap baris pengeluaran wajib diisi (minimal 3 huruf)."
+PESAN_CARA = "Pilih cara bayar: dibayar Finance atau lewat slip gaji."
+PESAN_CARA_TUTUP = "Cara bayar {cara} tidak dipakai di {pt}. Pilih cara bayar yang tersedia."
+PESAN_KARYAWAN_JENIS = "Klaim atas nama pembuat sendiri atau karyawan PT ini."
+PESAN_KARYAWAN_PENGGUNA = "Klaim atas nama pengguna hanya untuk pembuatnya sendiri. Untuk orang lain, pilih karyawan."
+PESAN_KARYAWAN_KOSONG = "Pilih karyawan yang mengeluarkan uang."
+PESAN_KARYAWAN_TIDAK_ADA = "Karyawan tidak ditemukan."
+PESAN_LAMPIRAN = "Lampirkan foto nota atau bukti pengeluaran sebelum klaim ini diajukan."
+PESAN_ALASAN = f"Alasan wajib diisi (minimal {ALASAN_MIN} huruf)."
+PESAN_ORANG_KEDUA = ("Klaim reimbursement ini harus disetujui orang lain: Anda yang mengajukannya. Minta orang lain yang "
+                     "berizin menyetujui reimbursement. Admin dapat mengubah aturan ini di Pengaturan › Persetujuan › "
+                     "Kontrol dua orang.")
+PESAN_TOLAK_SENDIRI = "Klaim ini Anda ajukan sendiri, jadi tidak bisa Anda tolak. Pakai Batal bila tidak jadi."
+PESAN_BUKAN_PENGAJU = "Hanya pembuat klaim ini atau pemegang akses membatalkan reimbursement yang bisa {aksi}."
+PESAN_HUTANG_AKUN = ("Akun hutang reimburse karyawan {kode} di Pemetaan Akun {pt} tidak aktif atau tidak bisa diposting. "
+                     "Perbaiki pemetaannya dulu.")
+
+
+def _galat(status: int, pesan: str) -> HTTPException:
+    return HTTPException(status_code=status, detail=pesan)
+
+
+def _f(x: Any) -> float:
+    try:
+        return round(float(x or 0), 2)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _nomor(doc: Dict[str, Any]) -> str:
+    return doc.get("number") or "klaim ini"
+
+
+def _jejak(aksi: str, actor: Dict[str, Any], catatan: str = "") -> Dict[str, Any]:
+    return {"aksi": aksi, "oleh": (actor or {}).get("name") or "", "oleh_id": (actor or {}).get("id") or "",
+            "pada": now_iso(), "catatan": catatan}
+
+
+def pengaju_sendiri(doc: Dict[str, Any], actor: Dict[str, Any]) -> bool:
+    p = doc.get("pengaju") or {}
+    if p.get("id"):
+        return p["id"] == (actor or {}).get("id")
+    return bool(p.get("name")) and p.get("name") == (actor or {}).get("name")
+
+
+def _pengaju(doc: Dict[str, Any]) -> List[str]:
+    """Pembanding kontrol dua orang: pengaju dan akun login orang yang diganti uangnya (penerima tidak menyetujui
+    klaimnya sendiri bila aturannya dua orang)."""
+    p, k = doc.get("pengaju") or {}, doc.get("karyawan") or {}
+    out = [p.get("id"), p.get("name")]
+    if k.get("jenis") == "pengguna":
+        out.append(k.get("id"))
+    elif k.get("user_id"):
+        out.append(k.get("user_id"))
+    return [x for x in out if x]
+
+
+async def _nama_pt(entity_id: str) -> str:
+    from services.cash_ledger import _nama_pt as nama
+    return await nama(entity_id)
+
+
+async def _nilai(key: str, entity_id: str) -> Any:
+    from services.petty_expense_service import _nilai as nilai
+    return await nilai(key, {"entity_id": entity_id or ""})
+
+
+# ── Pengaturan ──────────────────────────────────────────────────────────────────────────────────────────────────────
+async def cara_bayar_boleh(entity_id: str) -> List[str]:
+    """O7-5 — cara bayar yang boleh dipilih per klaim di PT ini (`kas.reimbursement_cara_bayar`: keduanya · finance ·
+    slip_gaji; bawaan keduanya)."""
+    v = str(await _nilai(K_CARA_BAYAR, entity_id) or "keduanya").strip()
+    return list(CARA_BAYAR) if v not in CARA_BAYAR else [v]
+
+
+async def aturan_lampiran(entity_id: str) -> str:
+    """`kas.reimbursement_lampiran`: `tidak` (bawaan) · `selalu` (bukti wajib saat diajukan)."""
+    v = str(await _nilai(K_LAMPIRAN, entity_id) or "tidak").strip()
+    return v if v in ("tidak", "selalu") else "tidak"
+
+
+# ── Isian ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def _karyawan_isian(isian: Any, entity_id: str, pembuat: Dict[str, Any]) -> Dict[str, str]:
+    """Orang yang mengeluarkan uang → `{jenis, id, nama}` (+ `user_id` karyawan bertaut akun). Kosong / "pengguna" =
+    pembuat klaim; "karyawan" = karyawan HR aktif PT dokumen (nama dari master, bukan dari klien)."""
+    from services.cash_count_service import KARYAWAN_KELUAR
+    d = dict(isian or {})
+    jenis = str(d.get("jenis") or "pengguna").strip()
+    pid = str(d.get("id") or "").strip()
+    if jenis == "pengguna":
+        if pid and pid != (pembuat.get("id") or ""):
+            raise _galat(400, PESAN_KARYAWAN_PENGGUNA)
+        return {"jenis": "pengguna", "id": pembuat.get("id") or "", "nama": pembuat.get("name") or ""}
+    if jenis != "karyawan":
+        raise _galat(400, PESAN_KARYAWAN_JENIS)
+    if not pid:
+        raise _galat(400, PESAN_KARYAWAN_KOSONG)
+    emp = await db.hr_employees.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "entity_id": 1, "status": 1,
+                                                       "user_id": 1})
+    if not emp:
+        raise _galat(400, PESAN_KARYAWAN_TIDAK_ADA)
+    nama = emp.get("name") or pid
+    if (emp.get("entity_id") or "") != entity_id:
+        raise _galat(400, f"{nama} bukan karyawan PT ini. Pilih karyawan PT klaim ini.")
+    if (emp.get("status") or "") in KARYAWAN_KELUAR:
+        raise _galat(400, f"{nama} sudah tidak aktif sebagai karyawan.")
+    out = {"jenis": "karyawan", "id": emp["id"], "nama": nama}
+    if emp.get("user_id"):
+        out["user_id"] = str(emp["user_id"])
+    return out
+
+
+async def _baris_isian(entity_id: str, raw: Any) -> Dict[str, Any]:
+    """Baris pengeluaran dibersihkan + kategori efektif PT (aktif). → `{lines, category_totals, total}`."""
+    from services.book_date import tanggal_buku
+    from services.petty_expense_service import kategori_pt
+    rows = list(raw or [])
+    if not rows:
+        raise _galat(400, PESAN_BARIS)
+    if len(rows) > MAKS_BARIS:
+        raise _galat(400, PESAN_BARIS_MAKS)
+    lines: List[Dict[str, Any]] = []
+    totals: Dict[str, float] = {}
+    for r in rows:
+        d = r.model_dump() if hasattr(r, "model_dump") else dict(r or {})
+        uraian = str(d.get("uraian") or "").strip()
+        if len(uraian) < 3:
+            raise _galat(400, PESAN_URAIAN)
+        amt = _f(d.get("amount"))
+        if amt <= EPS:
+            raise _galat(400, PESAN_NOMINAL)
+        try:
+            tgl = tanggal_buku(d.get("tanggal") or None)
+        except ValueError as exc:
+            raise _galat(400, "Tanggal pengeluaran tidak dikenali. Pilih tanggal dari kalender.") from exc
+        kat = await kategori_pt(entity_id, str(d.get("category") or ""))
+        lines.append({"tanggal": tgl, "category": kat["code"], "category_label": kat.get("label") or kat["code"],
+                      "uraian": uraian[:300], "amount": amt})
+        totals[kat["code"]] = _f(totals.get(kat["code"], 0) + amt)
+    return {"lines": lines, "category_totals": totals, "total": _f(sum(ln["amount"] for ln in lines))}
+
+
+async def _cara_isian(entity_id: str, cara: Any, periode: Any) -> Dict[str, Any]:
+    from services import hr_pay_inputs
+    c = str(cara or "finance").strip()
+    if c not in CARA_BAYAR:
+        raise _galat(400, PESAN_CARA)
+    if c not in await cara_bayar_boleh(entity_id):
+        raise _galat(400, PESAN_CARA_TUTUP.format(cara=CARA_LABEL[c].lower(), pt=await _nama_pt(entity_id)))
+    per = ""
+    if c == "slip_gaji":
+        try:
+            per = hr_pay_inputs.check_period(str(periode or "").strip())
+        except ValueError as exc:
+            raise _galat(400, f"Pilih periode slip gaji yang memuat reimbursement ini. {exc}") from exc
+    return {"cara_bayar": c, "periode_gaji": per}
+
+
+def tanggal_jurnal(doc: Dict[str, Any]) -> str:
+    """Tanggal buku jurnal pengakuan = tanggal pengeluaran TERAKHIR (pola LPJ PK-22)."""
+    from services.book_date import tanggal_buku
+    tanggal = [str(ln.get("tanggal") or "") for ln in (doc.get("lines") or []) if ln.get("tanggal")]
+    return max(tanggal) if tanggal else tanggal_buku()
+
+
+def _id_dari_kunci(entity_id: str, kunci: str) -> str:
+    return "rmb_" + hashlib.sha1(f"{entity_id}|{kunci}".encode("utf-8")).hexdigest()[:24]
+
+
+def _bentuk(doc: Dict[str, Any]) -> Dict[str, Any]:
+    out = safe_doc(dict(doc))
+    out["status_label"] = STATUS_LABEL.get(out.get("status"), out.get("status") or "")
+    out["cara_bayar_label"] = CARA_LABEL.get(out.get("cara_bayar"), "")
+    h = out.get("hutang") or {}
+    if h:
+        out["hutang_label"] = HUTANG_LABEL.get(h.get("status"), h.get("status") or "")
+    out["lampiran"] = [{k: v for k, v in a.items() if k != "path"} for a in (out.get("lampiran") or [])]
+    return out
+
+
+async def _ambil(doc_id: str) -> Dict[str, Any]:
+    doc = await db[COLL].find_one({"id": doc_id}, {"_id": 0})
+    if not doc:
+        raise _galat(404, PESAN_TIDAK_ADA)
+    return doc
+
+
+async def boleh_lihat_semua(actor: Dict[str, Any]) -> bool:
+    from dependencies import has_permission
+    for res, act in IZIN_LIHAT_SEMUA:
+        if await has_permission(actor or {}, res, act):
+            return True
+    return False
+
+
+def milik(doc: Dict[str, Any], actor: Dict[str, Any]) -> bool:
+    uid = (actor or {}).get("id") or ""
+    k = doc.get("karyawan") or {}
+    return bool(uid) and uid in ((doc.get("pengaju") or {}).get("id"), k.get("user_id"),
+                                 k.get("id") if k.get("jenis") == "pengguna" else None)
+
+
+def _saring_milik(actor: Dict[str, Any]) -> Dict[str, Any]:
+    uid = (actor or {}).get("id") or "__none__"
+    return {"$or": [{"pengaju.id": uid}, {"karyawan.user_id": uid},
+                    {"karyawan.jenis": "pengguna", "karyawan.id": uid}]}
+
+
+# ── Baca ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def rincian(doc_id: str) -> Dict[str, Any]:
+    doc = await _ambil(doc_id)
+    out = _bentuk(doc)
+    je = await db.journal_entries.find_one({"source_type": SOURCE_TYPE, "source_id": doc_id,
+                                            "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "number": 1})
+    out["journal_entry_id"] = (je or {}).get("id", "")
+    out["journal_entry_number"] = (je or {}).get("number", "")
+    h = doc.get("hutang") or {}
+    if h.get("cash_id"):
+        kas = await db.cash_transactions.find_one({"id": h["cash_id"]}, {"_id": 0}) or {}
+        out["kas"] = {"id": kas.get("id", ""), "number": kas.get("number", ""), "status": kas.get("status", ""),
+                      "gl_status": kas.get("gl_status", ""), "bukti_kas_id": kas.get("bukti_kas_id", ""),
+                      "bukti_kas_number": kas.get("bukti_kas_number", "")}
+    return out
+
+
+async def daftar(entity_ids: List[str], actor: Dict[str, Any], *, status: str = "", q: str = "", page: int = 1,
+                 page_size: int = 25) -> Dict[str, Any]:
+    from pagination import build_search, envelope, merge_query
+    base: Dict[str, Any] = {"entity_id": {"$in": list(entity_ids or [])}}
+    if not await boleh_lihat_semua(actor):
+        base = merge_query(base, _saring_milik(actor))
+    query = dict(base)
+    if status == "belum_dibayar":
+        query.update({"status": DISETUJUI, "hutang.status": "open"})
+    elif status:
+        query["status"] = status
+    query = merge_query(query, build_search(q, ("number", "karyawan.nama", "lines.uraian", "pengaju.name")))
+    total = await db[COLL].count_documents(query)
+    rows = await db[COLL].find(query, {"_id": 0}).sort([("created_at", -1), ("id", -1)]) \
+        .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    counts = {st: await db[COLL].count_documents({**base, "status": st}) for st in STATUS_LABEL}
+    counts["belum_dibayar"] = await db[COLL].count_documents({**base, "status": DISETUJUI, "hutang.status": "open"})
+    res = envelope([_bentuk(r) for r in rows], total, page, page_size)
+    res["status_counts"] = counts
+    return res
+
+
+async def aturan(entity_id: str) -> Dict[str, Any]:
+    from services import dual_control
+    n = await dual_control.nilai_aksi(AKSI, entity_id)
+    return {"cara_bayar": await cara_bayar_boleh(entity_id), "lampiran": await aturan_lampiran(entity_id),
+            "min_orang": n["min_orang"], "batas_orang_kedua": n["batas_nominal"]}
+
+
+# ── Draf ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def buat(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, idem_key: str = "") -> Dict[str, Any]:
+    kunci = (idem_key or "").strip()[:120]
+    doc_id = _id_dari_kunci(entity_id, kunci) if kunci else new_id("rmb")
+    if kunci:
+        ada = await db[COLL].find_one({"id": doc_id}, {"_id": 0})
+        if ada:
+            return _bentuk(ada)
+    karyawan = await _karyawan_isian(payload.get("karyawan"), entity_id, actor)
+    baris = await _baris_isian(entity_id, payload.get("lines"))
+    cara = await _cara_isian(entity_id, payload.get("cara_bayar"), payload.get("periode_gaji"))
+    now = now_iso()
+    nomor = await next_doc_number(COLL, "number", "RMB-", entity_id=entity_id)
+    doc = {"id": doc_id, "number": nomor, "entity_id": entity_id, "karyawan": karyawan, **baris, **cara,
+           "catatan": str(payload.get("catatan") or "").strip()[:500], "status": DRAF, "lampiran": [],
+           "pengaju": {"id": (actor or {}).get("id") or "", "name": (actor or {}).get("name") or ""},
+           "idempotency_key": kunci, "gl_status": "", "jejak": [_jejak("buat", actor)],
+           "created_at": now, "updated_at": now}
+    await db[COLL].update_one({"id": doc_id}, {"$setOnInsert": doc}, upsert=True)
+    return _bentuk(await _ambil(doc_id))
+
+
+async def ubah(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    doc = await _ambil(doc_id)
+    if doc.get("status") != DRAF:
+        raise _galat(409, f"Klaim {_nomor(doc)} sudah diajukan, jadi isinya tidak bisa diubah.")
+    if not pengaju_sendiri(doc, actor):
+        raise _galat(403, "Hanya pembuat klaim ini yang bisa mengubah drafnya.")
+    eid = doc["entity_id"]
+    upd: Dict[str, Any] = {}
+    if payload.get("karyawan") is not None:
+        upd["karyawan"] = await _karyawan_isian(payload["karyawan"], eid, actor)
+    if payload.get("lines") is not None:
+        upd.update(await _baris_isian(eid, payload["lines"]))
+    if payload.get("cara_bayar") is not None or payload.get("periode_gaji") is not None:
+        upd.update(await _cara_isian(eid, payload.get("cara_bayar") or doc.get("cara_bayar"),
+                                     payload.get("periode_gaji") if payload.get("periode_gaji") is not None
+                                     else doc.get("periode_gaji")))
+    if payload.get("catatan") is not None:
+        upd["catatan"] = str(payload["catatan"]).strip()[:500]
+    res = await db[COLL].find_one_and_update(
+        {"id": doc_id, "status": DRAF}, {"$set": {**upd, "updated_at": now_iso()}, "$push": {"jejak": _jejak("ubah", actor)}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not res:
+        raise _galat(409, f"Klaim {_nomor(doc)} berubah saat disimpan. Muat ulang.")
+    return _bentuk(res)
+
+
+# ── Lampiran (hanya saat draf) ────────────────────────────────────────────────────────────────────────────────────────
+async def tambah_lampiran(doc_id: str, filename: str, content_type: str, data: bytes,
+                          actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import storage_service as storage
+    doc = await _ambil(doc_id)
+    if doc.get("status") != DRAF:
+        raise _galat(409, f"Klaim {_nomor(doc)} sudah diajukan, jadi lampirannya tidak bisa diubah.")
+    try:
+        ct = storage.validate_upload(filename, content_type, len(data), data[:16])
+    except ValueError as exc:
+        raise _galat(400, str(exc)) from exc
+    att_id = new_id("att")
+    path = f"{COLL}/{doc_id}/{att_id}.{storage.ext_of(filename)}"
+    await storage.put_object(path, data, ct)
+    att = {"id": att_id, "filename": filename or "lampiran", "content_type": ct, "size": len(data), "path": path,
+           "uploaded_by": (actor or {}).get("name") or "", "uploaded_by_id": (actor or {}).get("id") or "",
+           "uploaded_at": now_iso()}
+    res = await db[COLL].update_one({"id": doc_id, "status": DRAF},
+                                    {"$push": {"lampiran": att}, "$set": {"updated_at": now_iso()}})
+    if not res.modified_count:
+        try:
+            await storage.delete_object(path)
+        except Exception:  # noqa: BLE001
+            pass
+        raise _galat(409, f"Klaim {_nomor(doc)} sudah diajukan, jadi lampirannya tidak bisa diubah.")
+    return {k: v for k, v in att.items() if k != "path"}
+
+
+async def ambil_lampiran(doc_id: str, att_id: str):
+    from services import storage_service as storage
+    att = next((a for a in ((await _ambil(doc_id)).get("lampiran") or []) if a.get("id") == att_id), None)
+    if not att:
+        raise _galat(404, "Lampiran tidak ditemukan")
+    try:
+        data, _ = await storage.get_object(att["path"])
+    except (FileNotFoundError, ValueError) as exc:
+        raise _galat(404, "Berkas lampiran tidak ditemukan di penyimpanan.") from exc
+    return att, data
+
+
+async def hapus_lampiran(doc_id: str, att_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import storage_service as storage
+    doc = await _ambil(doc_id)
+    att = next((a for a in (doc.get("lampiran") or []) if a.get("id") == att_id), None)
+    if not att:
+        raise _galat(404, "Lampiran tidak ditemukan")
+    res = await db[COLL].update_one({"id": doc_id, "status": DRAF},
+                                    {"$pull": {"lampiran": {"id": att_id}}, "$set": {"updated_at": now_iso()}})
+    if not res.modified_count:
+        raise _galat(409, f"Klaim {_nomor(doc)} sudah diajukan, jadi lampirannya tidak bisa diubah.")
+    try:
+        await storage.delete_object(att.get("path", ""))
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True}
+
+
+# ── Ajukan ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def ajukan(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import dual_control
+    doc = await _ambil(doc_id)
+    if doc.get("status") == DIAJUKAN:
+        return await rincian(doc_id)
+    if doc.get("status") != DRAF:
+        raise _galat(409, f"Klaim {_nomor(doc)} sudah {STATUS_LABEL.get(doc.get('status'), '').lower()}.")
+    if not pengaju_sendiri(doc, actor):
+        raise _galat(403, "Hanya pembuat klaim ini yang bisa mengajukannya.")
+    eid = doc["entity_id"]
+    if await aturan_lampiran(eid) == "selalu" and not (doc.get("lampiran") or []):
+        raise _galat(400, PESAN_LAMPIRAN)
+    if doc.get("cara_bayar") not in await cara_bayar_boleh(eid):
+        raise _galat(409, PESAN_CARA_TUTUP.format(cara=CARA_LABEL.get(doc.get("cara_bayar"), "").lower(),
+                                                  pt=await _nama_pt(eid)))
+    potret = await dual_control.potret_keputusan(AKSI, eid, _f(doc.get("total")))
+    res = await db[COLL].find_one_and_update(
+        {"id": doc_id, "status": DRAF, "saga_lock": {"$exists": False}},
+        {"$set": {"status": DIAJUKAN, "kontrol_potret": potret, "diajukan_pada": now_iso(), "updated_at": now_iso()},
+         "$push": {"jejak": _jejak("ajukan", actor)}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not res:
+        raise _galat(409, f"Klaim {_nomor(doc)} berubah saat diajukan. Muat ulang.")
+    return await rincian(doc_id)
+
+
+# ── Setujui (berjurnal) ──────────────────────────────────────────────────────────────────────────────────────────────
+async def _baris_jurnal(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Baris beban per kategori dengan akun kategori PT (diperiksa: aktif, beban, bukan akun kontrol)."""
+    from services.petty_expense_service import akun_kategori, kategori_pt
+    eid = doc["entity_id"]
+    out = []
+    for cat, amt in (doc.get("category_totals") or {}).items():
+        if _f(amt) <= EPS:
+            continue
+        kat = await kategori_pt(eid, cat)
+        akun = await akun_kategori(eid, kat)
+        out.append({"account_code": akun["code"], "amount": _f(amt), "category": cat,
+                    "desc": f"Reimbursement {kat.get('label') or cat} — {(doc.get('karyawan') or {}).get('nama', '')}"})
+    if not out:
+        raise _galat(400, PESAN_BARIS)
+    return out
+
+
+async def akun_hutang(entity_id: str) -> str:
+    """Akun hutang reimburse karyawan PT (pemetaan `kas_bank.hutang_reimburse`, kunci LPJ yang sudah ada). Nonaktif →
+    409 berpesan."""
+    from services import gl_service as gl
+    kode = await gl.account_for("kas_bank.hutang_reimburse", entity_id or None)
+    akun = (await gl.effective_accounts([kode], entity_id or None)).get(kode) or {}
+    if not kode or not akun or akun.get("is_active") is False or akun.get("is_postable") is False:
+        raise _galat(409, PESAN_HUTANG_AKUN.format(kode=kode or "(kosong)", pt=await _nama_pt(entity_id)))
+    return kode
+
+
+async def _periksa_setujui(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """PERIKSA tanpa tulisan sebelum jurnal pengakuan. → `{"lines", "budget_check"}`."""
+    from services import budget_service as bs
+    from services.petty_expense_service import _periksa_periode
+    eid = doc["entity_id"]
+    tgl = tanggal_jurnal(doc)
+    await _periksa_periode(eid, tgl)
+    lines = await _baris_jurnal(doc)
+    await akun_hutang(eid)
+    if doc.get("cara_bayar") not in await cara_bayar_boleh(eid):
+        raise _galat(409, PESAN_CARA_TUTUP.format(cara=CARA_LABEL.get(doc.get("cara_bayar"), "").lower(),
+                                                  pt=await _nama_pt(eid)))
+    await _periksa_jalur_gaji(doc)
+    targets = [{"dimension": bs.DIM_ACCOUNT, "key": ln["account_code"], "amount": ln["amount"]} for ln in lines] + \
+              [{"dimension": bs.DIM_CATEGORY, "key": ln["category"], "amount": ln["amount"]} for ln in lines]
+    try:
+        budget_check = await bs.enforce_budget(eid, targets, when="cash_out", date=tgl, actor=actor)
+    except ValueError as exc:
+        raise _galat(400, str(exc)) from exc
+    return {"lines": lines, "budget_check": budget_check}
+
+
+async def _periksa_jalur_gaji(doc: Dict[str, Any]) -> None:
+    """Tugas 4 — jalur slip gaji diperiksa sebelum disetujui (komponen gaji PT berakun hutang reimburse). Tugas 3:
+    tanpa pemeriksaan tambahan."""
+    return None
+
+
+async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """`POST …/{id}/approve` — PERIKSA → NIAT (`diajukan → disetujui`, `gl_status` pending, satu penyetuju menang) →
+    JURNAL pintu tahan-gagal → SELESAI (`hutang` terbuka / lewat gaji). Jurnal gagal → tetap `disetujui` +
+    `gl_status=failed` (Posting Gagal; ulang = `repost`)."""
+    from services import dual_control
+    doc = await _ambil(doc_id)
+    if doc.get("status") == DISETUJUI:
+        return await rincian(doc_id)
+    if doc.get("status") != DIAJUKAN:
+        raise _galat(409, f"Klaim {_nomor(doc)} tidak menunggu persetujuan "
+                          f"({STATUS_LABEL.get(doc.get('status'), '').lower()}).")
+    eid = doc["entity_id"]
+    try:
+        # literal aksi di baris pemanggilan: dikenali penjaga titik pasang KF-T6 (U15)
+        await dual_control.tolak_bila_pelaku_sama("reimbursement", doc, actor, eid,
+                                                  nominal=_f(doc.get("total")), pengaju=_pengaju(doc),
+                                                  dua_orang=dual_control.dua_orang_dari(doc.get("kontrol_potret")))
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            raise _galat(403, PESAN_ORANG_KEDUA) from exc
+        raise
+    periksa = await _periksa_setujui(doc, actor)
+    nama, nama_id = (actor or {}).get("name") or "", (actor or {}).get("id") or ""
+    approved = await db[COLL].find_one_and_update(
+        {"id": doc_id, "status": DIAJUKAN, "saga_lock": {"$exists": False}},
+        {"$set": {"status": DISETUJUI, "gl_status": "pending", "gl_error": "", "budget_check": periksa["budget_check"],
+                  "jurnal_baris": periksa["lines"], "tanggal_jurnal": tanggal_jurnal(doc),
+                  "disetujui_oleh": nama, "disetujui_oleh_id": nama_id, "disetujui_pada": now_iso(),
+                  "updated_at": now_iso()},
+         "$push": {"jejak": _jejak("setujui", actor)}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not approved:
+        raise _galat(409, f"Klaim {_nomor(doc)} berubah saat disetujui. Muat ulang.")
+    return await _jurnal_dan_selesai(approved, actor)
+
+
+async def _jurnal_dan_selesai(doc: Dict[str, Any], actor: Dict[str, Any], *, raise_on_fail: bool = False
+                              ) -> Dict[str, Any]:
+    from services import gl_service as gl
+    doc_id = doc["id"]
+    lines = doc.get("jurnal_baris") or await _baris_jurnal(doc)
+    res = await gl.post_durable(
+        COLL, doc_id, lambda: gl.post_reimbursement_claim(
+            claim_id=doc_id, entity_id=doc["entity_id"], category_lines=lines,
+            actor_name=(actor or {}).get("name") or "system", date=doc.get("tanggal_jurnal") or tanggal_jurnal(doc),
+            label=f"{doc.get('number', '')} · {(doc.get('karyawan') or {}).get('nama', '')}".strip(" ·")),
+        source_type=SOURCE_TYPE, source_id=doc_id, raise_on_fail=raise_on_fail)
+    if res["gl_status"] != "posted":
+        return await rincian(doc_id)
+    hutang = {"amount": _f(doc.get("total")), "status": "open", "cash_id": "", "cash_number": "",
+              "dibuka_pada": now_iso()}
+    await db[COLL].update_one({"id": doc_id, "status": DISETUJUI, "hutang": {"$exists": False}},
+                              {"$set": {"hutang": hutang, "updated_at": now_iso()}})
+    await _kirim_ke_gaji(await _ambil(doc_id), actor)
+    return await rincian(doc_id)
+
+
+async def _kirim_ke_gaji(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """Tugas 4 — klaim lewat slip gaji: masukan gaji disahkan ke komponen berakun hutang reimburse. Tugas 3: tidak
+    ada (semua klaim dibayar Finance)."""
+    return None
+
+
+async def repost(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Jalur ulang Posting Gagal: klaim `disetujui` yang jurnalnya gagal diteruskan dari langkah JURNAL."""
+    doc = await db[COLL].find_one({"id": doc_id}, {"_id": 0})
+    if not doc or doc.get("status") != DISETUJUI or doc.get("gl_status") == "posted":
+        raise RuntimeError("Klaim reimbursement ini tidak menunggu jurnal.")
+    return await _jurnal_dan_selesai(doc, actor, raise_on_fail=True)
+
+
+# ── Tolak / batal ───────────────────────────────────────────────────────────────────────────────────────────────────
+async def tolak(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    teks = (alasan or "").strip()
+    if len(teks) < ALASAN_MIN:
+        raise _galat(400, PESAN_ALASAN)
+    doc = await _ambil(doc_id)
+    if doc.get("status") != DIAJUKAN:
+        raise _galat(409, f"Klaim {_nomor(doc)} tidak menunggu persetujuan.")
+    if pengaju_sendiri(doc, actor):
+        raise _galat(403, PESAN_TOLAK_SENDIRI)
+    res = await db[COLL].find_one_and_update(
+        {"id": doc_id, "status": DIAJUKAN, "saga_lock": {"$exists": False}},
+        {"$set": {"status": DITOLAK, "alasan_tolak": teks[:500], "ditolak_oleh": (actor or {}).get("name") or "",
+                  "ditolak_oleh_id": (actor or {}).get("id") or "", "ditolak_pada": now_iso(), "updated_at": now_iso()},
+         "$push": {"jejak": _jejak("tolak", actor, teks[:500])}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not res:
+        raise _galat(409, f"Klaim {_nomor(doc)} berubah saat ditolak. Muat ulang.")
+    return _bentuk(res)
+
+
+async def batal(doc_id: str, actor: Dict[str, Any], alasan: str = "") -> Dict[str, Any]:
+    doc = await _ambil(doc_id)
+    if doc.get("status") not in (DRAF, DIAJUKAN):
+        raise _galat(409, f"Klaim {_nomor(doc)} sudah {STATUS_LABEL.get(doc.get('status'), '').lower()}, jadi tidak "
+                          "bisa dibatalkan dari sini.")
+    teks = (alasan or "").strip()[:500]
+    res = await db[COLL].find_one_and_update(
+        {"id": doc_id, "status": doc.get("status"), "saga_lock": {"$exists": False}},
+        {"$set": {"status": DIBATALKAN, "alasan_batal": teks, "dibatalkan_oleh": (actor or {}).get("name") or "",
+                  "dibatalkan_oleh_id": (actor or {}).get("id") or "", "dibatalkan_pada": now_iso(),
+                  "updated_at": now_iso()}, "$push": {"jejak": _jejak("batal", actor, teks)}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not res:
+        raise _galat(409, f"Klaim {_nomor(doc)} berubah saat dibatalkan. Muat ulang.")
+    return _bentuk(res)
+
+
+# ── Bayar Finance ───────────────────────────────────────────────────────────────────────────────────────────────────
+async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """`POST …/{id}/bayar` (`reimbursement.pay`) — hutang klaim jalur Finance dibayar: kas keluar Dr hutang reimburse /
+    Cr kas-bank lewat pintu kas tunggal (id kas tetap dari rujukan klaim: bayar dua kali = satu kas)."""
+    from services import atomic_claim as _saga
+    from services import cash_ledger
+    from services import gl_service as gl
+    doc = await _ambil(doc_id)
+    h = doc.get("hutang") or {}
+    if doc.get("status") == DISETUJUI and h.get("status") == "paid":
+        return await rincian(doc_id)
+    if doc.get("cara_bayar") != "finance":
+        raise _galat(409, f"Klaim {_nomor(doc)} dibayar lewat slip gaji, bukan oleh Finance.")
+    if doc.get("status") != DISETUJUI or h.get("status") != "open":
+        raise _galat(409, f"Klaim {_nomor(doc)} tidak punya hutang reimburse terbuka"
+                          + (" (jurnal pengakuannya belum terbit — ulangi dari Posting Gagal)."
+                             if doc.get("status") == DISETUJUI and doc.get("gl_status") != "posted" else "."))
+    eid = doc["entity_id"]
+    tanggal = str(payload.get("tanggal") or "").strip() or now_iso()
+    try:
+        rek = await cash_ledger.periksa_rekening(eid, str(payload.get("account_id") or ""), "")
+    except cash_ledger.CashRejected as exc:
+        raise _galat(exc.status_code, str(exc.detail)) from exc
+    try:
+        await gl.preflight_posting(eid, tanggal)
+    except gl.ClosedPeriodError as exc:
+        raise _galat(409, str(exc)) from exc
+    hutang_acc = await akun_hutang(eid)
+    lk = await _saga.claim(COLL, doc_id, "reimbursement_bayar", precondition={"status": DISETUJUI,
+                                                                             "hutang.status": "open"},
+                           actor=(actor or {}).get("name") or "",
+                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+    token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    try:
+        try:
+            kas = await cash_ledger.create_cash(
+                entity_id=eid, direction="out", amount=_f(h.get("amount")), ref_type=SOURCE_TYPE, ref_id=doc_id,
+                account_id=rek["account_id"], cash_type=rek["cash_type"], txn_date=tanggal,
+                category="reimburse karyawan", contra_account_code=hutang_acc,
+                description=f"Bayar reimbursement {doc.get('number', '')} — {(doc.get('karyawan') or {}).get('nama', '')}",
+                actor=(actor or {}).get("name") or "system",
+                extra={"reimbursement_number": doc.get("number") or ""})
+        except cash_ledger.CashPostingError as exc:
+            kas = exc.txn   # uang sudah keluar: hutang dibayar; jurnal kas diulang di Posting Gagal › Transaksi Kas
+        except cash_ledger.CashRejected as exc:
+            raise _galat(exc.status_code, str(exc.detail)) from exc
+        upd = _saga.finish_set({"hutang.status": "paid", "hutang.cash_id": kas.get("id") or "",
+                                "hutang.cash_number": kas.get("number") or "", "hutang.account_id": rek["account_id"],
+                                "hutang.paid_at": now_iso(), "hutang.paid_by": (actor or {}).get("name") or "",
+                                "hutang.paid_by_id": (actor or {}).get("id") or "", "updated_at": now_iso()})
+        upd["$push"] = {"jejak": _jejak("bayar", actor, f"kas {kas.get('number') or ''}".strip())}
+        await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
+    finally:
+        await _saga.release(COLL, doc_id, token)
+    return await rincian(doc_id)
+
+
+# ── Anulir (disetujui, belum dibayar) ────────────────────────────────────────────────────────────────────────────────
+async def _boleh_anulir_gaji(doc: Dict[str, Any]) -> None:
+    """Tugas 4 — klaim lewat slip gaji hanya bisa dianulir selama masukan gajinya belum terpakai. Tugas 3: tidak ada."""
+    return None
+
+
+async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """`POST …/{id}/anulir` (`reimbursement.void`) — klaim disetujui yang hutangnya belum dibayar: jurnal pengakuan
+    dibalik (`reverse_document`, pintu tahan-gagal) → `dianulir`. Sudah dibayar → 409."""
+    from services import gl_service as gl
+    from services.posting_registry import tanggal_pembalik
+    teks = (alasan or "").strip()
+    if len(teks) < ALASAN_MIN:
+        raise _galat(400, PESAN_ALASAN)
+    doc = await _ambil(doc_id)
+    if doc.get("status") == DIANULIR:
+        return await rincian(doc_id)
+    if doc.get("status") != DISETUJUI:
+        raise _galat(409, f"Klaim {_nomor(doc)} belum disetujui, jadi tidak ada jurnal yang dianulir. Pakai Batal.")
+    if (doc.get("hutang") or {}).get("status") == "paid":
+        raise _galat(409, f"Klaim {_nomor(doc)} sudah dibayar ({(doc.get('hutang') or {}).get('cash_number', '')}), "
+                          "jadi tidak bisa dianulir.")
+    await _boleh_anulir_gaji(doc)
+    tgl = tanggal_pembalik(doc.get("tanggal_jurnal"))
+    try:
+        await gl.preflight_posting(doc["entity_id"], tgl or now_iso())
+    except gl.ClosedPeriodError as exc:
+        raise _galat(409, str(exc)) from exc
+    res = await gl.post_durable(
+        COLL, doc_id, lambda: gl.reverse_document(SOURCE_TYPE, doc_id, reason=teks[:200],
+                                                  actor_name=(actor or {}).get("name") or "system", date=tgl),
+        source_type=f"{SOURCE_TYPE}_reversal", source_id=doc_id, field="anulir_gl_status", raise_on_fail=False)
+    if res["gl_status"] == "failed":
+        raise _galat(409, f"Jurnal pembalik klaim {_nomor(doc)} gagal: {res['gl_error']}. Klaim tidak dianulir.")
+    out = await db[COLL].find_one_and_update(
+        {"id": doc_id, "status": DISETUJUI, "hutang.status": {"$ne": "paid"}},
+        {"$set": {"status": DIANULIR, "hutang.status": "batal", "alasan_anulir": teks[:500],
+                  "dianulir_oleh": (actor or {}).get("name") or "", "dianulir_oleh_id": (actor or {}).get("id") or "",
+                  "dianulir_pada": now_iso(), "updated_at": now_iso()},
+         "$push": {"jejak": _jejak("anulir", actor, teks[:500])}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    await _batalkan_masukan_gaji(out or doc, actor)
+    return await rincian(doc_id)
+
+
+async def _batalkan_masukan_gaji(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """Tugas 4 — masukan gaji klaim yang dianulir dibatalkan. Tugas 3: tidak ada."""
+    return None
+
+
+# ── Laporan hutang reimburse (dipakai `cash_advance_service.reimburse_payables`) ───────────────────────────────────
+async def hutang_terbuka(query_scope: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Klaim jalur Finance yang hutangnya terbuka (untuk laporan Hutang Reimburse 2-1650 per karyawan)."""
+    q = {**(query_scope or {}), "status": DISETUJUI, "hutang.status": "open", "cara_bayar": "finance"}
+    return await db[COLL].find(q, {"_id": 0}).to_list(None)

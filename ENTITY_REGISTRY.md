@@ -2519,6 +2519,37 @@ Pengaturan: `kas.pengeluaran_lampiran` (tidak | di_atas_batas | selalu), `kas.ba
 Anggaran: akun & kategori (`budget_service.enforce_budget`); realisasi kategori menghitung pengeluaran `dicatat`.
 ```
 
+### reimbursement_claims  [G5-C KK-1 — klaim reimbursement karyawan tanpa uang muka (O7-5)]
+```
+Collection:  reimbursement_claims  Prefix: rmb_ (turunan PT + Idempotency-Key; tanpa kunci: acak)
+             Nomor: {KODE PT}/RMB-NNNNN (deret per PT, `doc_number_kinds` `rmb`)
+Router:      routers/reimbursements.py (`/api/kas-kecil/reimbursement`; lihat `reimbursement.view` — tanpa izin memutus
+             hanya klaim sendiri; draf/bukti/ajukan `create`; setujui/tolak `approve` + Aturan Persetujuan
+             `reimbursement`; bayar `pay`; batal klaim orang lain & anulir `void`)
+Service:     services/reimbursement_service.py
+Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, created_at) · (entity_id, hutang.status)
+**SCOPED** (`entity_id` = PT aktif saat dibuat).
+
+  id · number · entity_id · status  draf | diajukan | disetujui | ditolak | dibatalkan | dianulir
+  karyawan {jenis (pengguna | karyawan), id, nama, user_id?} (orang yang mengeluarkan uang)
+  lines[{tanggal, category, category_label, uraian, amount}] · category_totals {kategori: nominal} · total
+  cara_bayar (finance | slip_gaji, O7-5 — `kas.reimbursement_cara_bayar`) · periode_gaji (YYYY-MM, slip) · catatan
+  lampiran[{id, filename, content_type, size, path (tidak dikirim API), uploaded_by(_id), uploaded_at}]
+  pengaju {id, name} · idempotency_key · kontrol_potret (saat diajukan) · diajukan_pada
+  gl_status (pending | posted | failed) · gl_error · journal_entry_id · jurnal_baris[{account_code, amount, category,
+  desc}] · tanggal_jurnal (tanggal pengeluaran terakhir) · budget_check · disetujui_oleh(_id) · disetujui_pada
+  hutang {amount, status (open | paid | lewat_gaji | batal), cash_id, cash_number, account_id, paid_at, paid_by(_id),
+  dibuka_pada} · alasan_tolak · ditolak_oleh(_id) · alasan_batal · alasan_anulir · anulir_gl_status
+  jejak[{aksi, oleh, oleh_id, pada, catatan}] · saga_lock (selama bayar) · created_at · updated_at
+Jurnal: `gl_service.post_reimbursement_claim` lewat `post_durable` (source_type `reimbursement_claim`, source_id = id):
+Dr akun beban kategori PT / Cr pemetaan `kas_bank.hutang_reimburse` (2-1650). Posting Gagal jenis `reimbursement_claim`
+(ulang `reimbursement_service.repost`). Anulir = `reverse_document` (`reimbursement_claim_reversal`).
+Bayar Finance: `create_cash(ref_type="reimbursement_claim", ref_id=id, contra_account_code=hutang reimburse PT)`
+Dr hutang / Cr kas; `extra.reimbursement_number`. Laporan Hutang Reimburse (`reimburse_payables`) memuat klaim terbuka
+(`sumber` klaim). Kontrol: `kontrol.reimbursement.{min_orang,batas_nominal}` (bawaan "1" + 0). Antrean Pusat Persetujuan
+"Klaim reimbursement karyawan menunggu persetujuan". Anggaran: akun & kategori; realisasi kategori memuat klaim dijurnal.
+```
+
 ### cash_count_locks  [G2-fix (M7 c; putaran 4) — kunci keputusan opname per rekening tunai]
 ```
 Collection:  cash_count_locks   `_id` = id rekening tunai (satu kunci per rekening)

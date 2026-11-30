@@ -148,9 +148,11 @@ async def list_settlements(request: Request, entity_id: str = Query(None),
 async def reimburse_payables(request: Request, entity_id: str = Query(None)) -> Dict[str, Any]:
     """Laporan Hutang Reimburse Karyawan (2-1650) terbuka per karyawan + umur hutang.
     PK-24 (IA-05) — izin kas kecil `cash_settlement.view` (dulu `accounting.view`)."""
-    await require_permission(request, "cash_settlement", "view")
+    actor = await require_permission(request, "cash_settlement", "view")
     ctx = await entity_ctx(request)
-    return await svc.reimburse_payables(ctx, entity_id=entity_id)
+    # G5-C — klaim reimbursement karyawan ikut bagi pemegang izin memutus/bayar reimbursement (cakupan semua klaim PT).
+    from services import reimbursement_service as _rms
+    return await svc.reimburse_payables(ctx, entity_id=entity_id, sertakan_klaim=await _rms.boleh_lihat_semua(actor))
 
 
 @router.post("/cash-advance-settlements")

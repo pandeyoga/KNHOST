@@ -729,9 +729,14 @@ G5C_TURUNAN = (
     (("cash", "create"), ("petty_expense", "create")),
     (("cash", "approve"), ("petty_expense", "approve")),
     (("cash", "delete"), ("petty_expense", "void")),
+    (("cash_settlement", "view"), ("reimbursement", "view")),
+    (("cash_settlement", "create"), ("reimbursement", "create")),
+    (("cash_settlement", "approve"), ("reimbursement", "approve")),
+    (("cash_settlement", "approve"), ("reimbursement", "void")),
+    (("cash_settlement", "pay"), ("reimbursement", "pay")),
 )
 #: Sumber daya baru G5-C (`pending_defaults` peran kustom yang barunya sudah diberikan migrasi ini dibersihkan).
-G5C_SUMBER_DAYA = ("petty_expense",)
+G5C_SUMBER_DAYA = ("petty_expense", "reimbursement")
 
 
 async def migrate_g5c_kas_kecil_permission() -> Dict[str, Any]:
@@ -786,7 +791,8 @@ async def migrate_g5c_kas_kecil_permission() -> Dict[str, Any]:
         from dependencies import audit
         await audit("Sistem (migrasi G5-C)", "role_kas_kecil_permission_migrated", "permission_settings", "default",
                     {"sumber_daya": list(G5C_SUMBER_DAYA), "peran": granted},
-                    reason="G5-C — pengeluaran kas kecil kini izin sendiri; pemegang izin kas lama mendapatkannya")
+                    reason="G5-C — pengeluaran kas kecil & reimbursement kini izin sendiri; pemegang izin lama "
+                           "mendapatkannya")
     return {"diberi": granted}
 
 

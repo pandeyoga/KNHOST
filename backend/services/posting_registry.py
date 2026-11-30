@@ -635,6 +635,13 @@ async def _retry_petty_cash_settlement(doc: Dict[str, Any], actor: Dict[str, Any
     await repost_settlement(doc["id"], actor)
 
 
+async def _retry_reimbursement_claim(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G5-C (KK-1) — klaim reimbursement disetujui yang jurnal pengakuannya gagal: diteruskan dari langkah JURNAL
+    (`reimbursement_service.repost`), lalu SELESAI (hutang reimburse terbuka / masukan slip gaji)."""
+    from services.reimbursement_service import repost
+    await repost(doc["id"], actor)
+
+
 async def _retry_cash_holding(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     """PM-T4 — jurnal titipan tunai sales yang gagal (Dr piutang titipan karyawan / Cr sisi kredit kwitansi): diulang
     lewat pintu yang sama; status kwitansinya ikut diperbarui."""
@@ -841,6 +848,14 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "amount_field": "total_pengeluaran", "status_field": "gl_status", "error_field": "gl_error",
         "failed_at_field": "gl_failed_at", "doc_type": "cash_settlement",
         "posters": ("post_petty_cash_settlement",), "retry": _retry_petty_cash_settlement},
+    # ── G5-C (KK-1) — klaim reimbursement karyawan disetujui; jurnal beban per kategori / Cr hutang reimburse ──
+    "reimbursement_claim": {
+        "label": "Klaim Reimbursement Karyawan", "collection": "reimbursement_claims",
+        "failed_query": {"status": "disetujui", "gl_status": "failed"}, "entity_field": "entity_id",
+        "number_field": "number", "amount_field": "total", "status_field": "gl_status", "error_field": "gl_error",
+        "failed_at_field": "gl_failed_at", "doc_type": "",
+        "link": {"view": "petty-cash", "tab": "", "focus_type": "reimbursement_claim"},
+        "posters": ("post_reimbursement_claim",), "retry": _retry_reimbursement_claim},
     # ── PK-23 — penyusutan per (aset, periode) dan pelepasan aset ──
     "asset_depreciation": {
         "label": "Penyusutan Aset", "collection": "fin_depreciation_entries", "failed_query": {"gl_status": "failed"},

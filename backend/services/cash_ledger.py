@@ -44,6 +44,7 @@ REF_LABEL = {
     "cash_count": "opname kas",                          # Kas & Bank 3 (C3) — kas penyesuaian selisih opname
     "tax_remittance": "setor pajak",                     # G1-B (TAX-S) — setor PPN / PPh 23 / PPh 4(2)
     "petty_expense": "pengeluaran kas kecil",            # G5-C (KK-1) — belanja langsung dari kas kecil berkategori
+    "reimbursement_claim": "klaim reimbursement",        # G5-C (KK-1) — bayar hutang reimburse klaim karyawan
 }
 
 #: Kas & Bank 1 (Tugas 5) — kategori kas manual "Transfer / Top-up" ditutup untuk kas manual BARU: setor tunai, isi kas

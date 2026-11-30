@@ -186,6 +186,10 @@ QUEUES: List[tuple] = [
     # Kecil bagian Pengeluaran (preset saringan "Menunggu persetujuan").
     ("petty_expense", "Pengeluaran kas kecil menunggu persetujuan", "petty-cash", "petty_expenses",
      {"status": "menunggu_persetujuan"}),
+    # G5-C (KK-1) — klaim reimbursement karyawan yang diajukan dan menunggu persetujuan (`reimbursement.approve`). Pintunya
+    # `POST /api/kas-kecil/reimbursement/{id}/approve|reject`; layar Kas Kecil bagian Reimbursement (preset).
+    ("reimbursement", "Klaim reimbursement karyawan menunggu persetujuan", "petty-cash", "reimbursement_claims",
+     {"status": "diajukan"}),
     # AG-T5 — kartu tindakan asisten golongan C (uang keluar dan jurnal) yang disetujui pembuatnya dan menunggu orang
     # kedua (`kontrol.asisten_uang_keluar.*`). Pintu keputusannya `POST /api/ai/actions/{id}/second`; layar Tanya KN ›
     # Tindakan › Menunggu orang lain (preset `QUEUE_PRESETS`).
@@ -272,7 +276,8 @@ QUEUE_PRESETS: Dict[str, Dict[str, str]] = {"ai_card_second": {"tab": "actions",
                                             "cash_count": {"status": "menunggu_persetujuan"},
                                             # G5-C — Kas Kecil dibuka di bagian Pengeluaran, saringan menunggu.
                                             "petty_expense": {"bagian": "pengeluaran",
-                                                              "status": "menunggu_persetujuan"}}
+                                                              "status": "menunggu_persetujuan"},
+                                            "reimbursement": {"bagian": "reimbursement", "status": "diajukan"}}
 
 
 def _preset(key: str) -> Dict[str, Any]:
@@ -391,6 +396,8 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
     # G5-C — pengeluaran kas kecil: menunggu sejak diajukan; judul = uraian belanja, cadangan nama pengaju.
     "petty_expense": {"since": ["diajukan_pada", "created_at"], "number": ["number"],
                       "title": ["uraian", "pengaju.name"]},
+    "reimbursement": {"since": ["diajukan_pada", "created_at"], "number": ["number"],
+                      "title": ["karyawan.nama", "pengaju.name"]},
     # AG-T5 — umur tunggu sejak pembuat menyetujui (`first_at`), bukan sejak kartu disiapkan.
     "ai_card_second": {"since": ["first_at", "created_at"], "number": ["title"],
                        "title": ["user_name"]},

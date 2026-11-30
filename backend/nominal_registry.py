@@ -465,6 +465,7 @@ PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "pindah_saldo_kas": ("kas_bank",), "pindah_uang_muka_pemasok": ("hutang",), "cash_out_request": ("kas_bank",),
     "cash_count": ("kas_bank",), "journal_proposal": ("laporan_keuangan",), "period_unlock": None,
     "petty_expense": ("kas_bank",),   # G5-C — pengeluaran kas kecil menunggu persetujuan
+    "reimbursement": ("kas_bank",),   # G5-C — klaim reimbursement karyawan menunggu persetujuan
     "hr_payroll": ("komisi_gaji",), "incentive_sheet": ("komisi_gaji",), "hr_leave": None, "hr_overtime": None,
     "cycle_count": None, "rnd_spec": None, "rnd_sample": None, "internal_request": None, "design_request": None,
     "inspection_hold": None, "ai_card_second": None, "design_gallery": None, "design_claim": None,
