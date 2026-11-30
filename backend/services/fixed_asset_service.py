@@ -626,7 +626,8 @@ async def post_acquisition_gl(asset: Dict[str, Any], *, raise_on_fail: bool = Fa
     """Posting perolehan → GL (Dr aset / Cr sumber dana), idempoten. PK-18 (GL-02) — lewat pintu tahan-gagal: jurnal
     gagal tercatat di `gl_status` aset. Akun dan tanggal dari yang tersimpan di aset. PK-23 — akun lawan sumber
     `hutang`/`saldo_awal` dipakai apa adanya (tidak dialihkan pemetaan lain); aset lama tanpa sumber dana = kas."""
-    fixed = asset.get("funding_source") in FUNDING_KEY
+    # G6-C — ADP yang diselesaikan: lawan = akun aset dalam penyelesaian yang dipotret (dipakai apa adanya)
+    fixed = asset.get("funding_source") in FUNDING_KEY or asset.get("funding_source") == SUMBER_ADP
     eid = asset.get("entity_id") or DEFAULT_ENTITY_ID
     funding = asset.get("funding_account") or ""
     if not fixed:
@@ -1474,3 +1475,59 @@ async def batalkan_dari_tagihan(bill: Dict[str, Any], actor: Dict[str, Any]) -> 
             {"id": a["id"], "status": STATUS_ADP, "adp_contributions": {"$size": 0}},
             {"$set": {"status": STATUS_BATAL, "acquisition_cost": 0.0, "book_value": 0.0, "cancelled_at": now_iso(),
                       "cancel_reason": alasan, "updated_at": now_iso()}})
+
+
+async def selesaikan_adp(asset_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-C (AT-2) — ADP → aset. PERIKSA tanpa tulisan: status ADP, biaya > 0, tanggal selesai ≥ tanggal kontribusi
+    terakhir, kebijakan penyusutan (isian, selain itu bawaan kategori), akun aset kelompok, periode tanggal selesai, baris
+    jurnal Dr aset / Cr ADP. Lalu tulisan bersyarat (status ADP + biaya yang dibaca) → aset `active` bertanggal perolehan
+    = tanggal selesai (bulan mulai menurut aturan PT, dipotret) → jurnal perolehan lewat pintu tahan-gagal
+    (`post_acquisition_gl`; gagal → `gl_status=failed`, Ulang dari Posting Gagal, aset belum disusutkan)."""
+    a = await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0})
+    if not a:
+        raise ValueError("Aset tidak ditemukan.")
+    nomor = a.get("number") or asset_id
+    if a.get("status") != STATUS_ADP:
+        raise AssetError(f"Aset {nomor} bukan aset dalam penyelesaian (atau sudah diselesaikan).", 409)
+    cost = round(float(a.get("acquisition_cost") or 0), 2)
+    if cost <= EPS:
+        raise AssetError(f"Aset dalam penyelesaian {nomor} belum punya biaya dari tagihan.", 409)
+    ent = a.get("entity_id") or DEFAULT_ENTITY_ID
+    try:
+        tgl = tanggal_buku(payload.get("date") or "")
+    except ValueError as exc:
+        raise AssetError("Tanggal selesai tidak dikenali (YYYY-MM-DD).", 400) from exc
+    terakhir = max((str(c.get("date") or "") for c in a.get("adp_contributions") or []), default="")
+    if terakhir and tgl < terakhir:
+        raise AssetError(f"Tanggal selesai tidak boleh sebelum biaya terakhirnya ({terakhir}).", 400)
+    pol = a.get("category_policy") or await _category_for(ent, a.get("category") or "")
+    kebijakan = _resolve_policy(payload, pol, cost)
+    akun = await group_accounts(ent, pol.get("kelompok") or "")
+    asset_acc = (payload.get("gl_account_asset") or a.get("gl_account_asset") or akun["asset"])
+    await _check_asset_account(ent, asset_acc)
+    adp_acc = a.get("funding_account") or ""
+    await _preflight_period(ent, tgl)
+    try:
+        await gl_service.preflight_entry(lines=[
+            {"account_code": asset_acc, "debit": cost, "credit": 0.0, "description": "preflight"},
+            {"account_code": adp_acc, "debit": 0.0, "credit": cost, "description": "preflight", "fixed_account": True}],
+            entity_id=ent, date=tgl, source_type="fixed_asset_acquisition")
+    except gl_service.ClosedPeriodError as exc:
+        raise AssetError(f"{await _entity_name(ent)}: {exc}", 409) from exc
+    except ValueError as exc:
+        raise AssetError(f"Aset {nomor} belum bisa diselesaikan: {exc}. Tidak ada yang berubah.", 409) from exc
+    fm = await first_month_rule(ent)
+    upd: Dict[str, Any] = {
+        **kebijakan, "status": "active", "acquisition_date": tgl, "first_month_rule": fm,
+        "depreciation_start_period": dm.start_period(tgl, fm["rule"], fm["cutoff_day"]),
+        "gl_account_asset": asset_acc, "gl_account_dep_exp": akun["dep_exp"], "gl_account_acc_dep": akun["acc_dep"],
+        "gl_accounts_fixed": akun["fixed"], "gl_status": "pending", "gl_error": "", "book_value": cost,
+        "completed_at": now_iso(), "completed_by": actor.get("name", ""), "updated_at": now_iso()}
+    upd["monthly_depreciation"] = _first_amount({**a, **upd})
+    res = await db.fin_fixed_assets.update_one({"id": asset_id, "status": STATUS_ADP, "acquisition_cost": cost},
+                                               {"$set": upd})
+    if not res.modified_count:
+        raise AssetError(f"Aset {nomor} baru saja berubah (biaya bertambah atau diproses orang lain). Muat ulang.", 409)
+    doc = {**a, **upd}
+    doc.update(await post_acquisition_gl(doc))
+    return safe_doc(doc)

@@ -76,6 +76,16 @@ class UsageIn(BaseModel):
     note: Optional[str] = ""
 
 
+class SelesaikanIn(BaseModel):
+    """G6-C (AT-2) — selesaikan aset dalam penyelesaian. Kosong = bawaan kategori."""
+    date: Optional[str] = ""
+    useful_life_months: Optional[int] = None
+    salvage_value: Optional[float] = None
+    method: Optional[str] = ""
+    declining_rate_pct: Optional[float] = None
+    units_total: Optional[float] = None
+
+
 class DisposeIn(BaseModel):
     proceeds: float = 0
     date: Optional[str] = ""
@@ -228,6 +238,20 @@ async def record_fixed_asset_usage(asset_id: str, payload: UsageIn, request: Req
         raise _galat(e)
     await audit(actor.get("name", ""), "fixed_asset_usage_recorded", "fixed_asset", asset_id,
                 {"period": payload.period, "quantity": payload.quantity})
+    return a
+
+
+@router.post("/fixed-assets/{asset_id}/selesaikan")
+async def selesaikan_fixed_asset(asset_id: str, payload: SelesaikanIn, request: Request) -> Dict[str, Any]:
+    """G6-C (AT-2) — aset dalam penyelesaian → aset (jurnal Dr aset kelompok / Cr aset dalam penyelesaian)."""
+    actor = await require_permission(request, "fixed_asset", "update")
+    await guard_doc(request, "fin_fixed_assets", await svc.get_asset(asset_id), not_found="Aset tidak ditemukan")
+    try:
+        a = await svc.selesaikan_adp(asset_id, payload.model_dump(exclude_none=True), actor)
+    except ValueError as e:
+        raise _galat(e)
+    await audit(actor.get("name", ""), "fixed_asset_completed", "fixed_asset", asset_id,
+                {"acquisition_cost": a.get("acquisition_cost"), "date": a.get("acquisition_date")})
     return a
 
 
