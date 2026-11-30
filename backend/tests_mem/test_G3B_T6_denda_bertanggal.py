@@ -96,3 +96,31 @@ async def test_G3B_T6_U2_nota_memakai_aturan_tanggal_hitungnya(aplikasi, db, mon
         await db.penalties.delete_many({"plan_id": PLAN["id"]})
         await db.sales_orders.delete_many({"id": "so_g3b_t6"})
         await _bersihkan(db)
+
+
+# ── U3 (perbaikan putaran 1, I1) — Umur Piutang per tanggal posisi memakai aturan denda tanggal itu ─────────────────
+# Bunga sintetis 4 % mulai 1 Jan 2027: posisi 31 Des 2026 → 2 %, posisi 31 Jan 2027 → 4 %; posisi 31 Des yang dibuka
+# sesudah bunga baru diterapkan (Februari) tetap 2 %.
+async def test_G3B_T6_U3_umur_piutang_per_tanggal_posisi(aplikasi, db, monkeypatch):
+    from services import ar_aging_service as aging
+    await _bersihkan(db)
+    try:
+        await resolver.set_value("ar.denda_rate_pct_per_month", 4.0, reason="uji G3-B bunga sintetis",
+                                 effective_from="2027-01-01")
+        des = await aging.aging_report(KSC, as_of="2026-12-31")
+        jan = await aging.aging_report(KSC, as_of="2027-01-31")
+        assert (des["config"]["denda_rate_pct_per_month"], jan["config"]["denda_rate_pct_per_month"]) == (2.0, 4.0)
+        assert (await aging.get_ar_config(KSC, today="2027-01-31"))["denda_rate_pct_per_month"] == 4.0
+
+        class _Jam(_dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return _dt.datetime(2027, 2, 1, tzinfo=timezone.utc)
+
+        monkeypatch.setattr(resolver, "datetime", _Jam)
+        await resolver.apply_due_values()
+        monkeypatch.setattr(resolver, "datetime", _dt.datetime)
+        ulang = await aging.aging_report(KSC, as_of="2026-12-31")
+        assert ulang["config"]["denda_rate_pct_per_month"] == 2.0
+    finally:
+        await _bersihkan(db)
