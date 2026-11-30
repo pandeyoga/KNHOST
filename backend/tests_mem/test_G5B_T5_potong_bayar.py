@@ -148,21 +148,32 @@ async def test_G5B_T5_U4_pengaturan_mati_pihak_lain_pt_lain(klien, kepala_admin,
 
 
 async def test_G5B_T5_U5_kunci_kolam_berubah_tanpa_uang_bergerak(klien, kepala_admin, db, siap, monkeypatch):
-    from services import supplier_advance_service as sas
+    """G5-B putaran 1 (butir 1) — balapan NYATA, tanpa menambal `naikkan_versi` (tambalan lama menutupi cacat penulis
+    pertama): tagihan D menilai (versi kolam dibaca), tagihan D2 dipotong 50.000 di sela, D melanjutkan → 409."""
+    from services import ap_payment_service as aps
     d = await siap["tagihan"]("vb_g5b5_d", 200_000)
+    d2 = await siap["tagihan"]("vb_g5b5_d2", 50_000)
+    asli = aps._plan_vendor_bill
+    sela = {}
 
-    async def _kalah(*a, **kw):
-        return False
-    monkeypatch.setattr(sas, "naikkan_versi", _kalah)
+    async def _plan_lalu_sela(bill, *a, **kw):
+        plan = await asli(bill, *a, **kw)
+        if bill["id"] == d and "d2" not in sela:
+            sela["d2"] = await aps.pay_payable(kind="vendor_bill", target_id=d2, actor={"id": "u_t5", "name": "Uji D2"},
+                                               amount=0, paid_at=now_iso()[:10], bank_account_id="",
+                                               idempotency_key="t5-u5-d2")
+        return plan
+    monkeypatch.setattr(aps, "_plan_vendor_bill", _plan_lalu_sela)
     r = await klien.post(f"/api/vendor-bills/{d}/pay", headers=kepala_admin, json=_bayar(0))
-    assert r.status_code == 409 and "Muat ulang" in r.text, r.text
     monkeypatch.undo()
+    assert r.status_code == 409 and "Muat ulang" in r.text, r.text
     bill = await db.vendor_bills.find_one({"id": d}, {"_id": 0})
     assert bill["amount_paid"] == 0 and "saga_lock" not in bill
     assert await jumlah("cash_transactions", {"ref_id": d}) == 0
     assert (await db.uang_muka_pemakaian.find_one({"dokumen_id": d}))["status"] == "batal"
     assert await jumlah("ap_payment_intents", {"target_id": d}) == 0
-    assert await _tersedia() == 900_000
+    assert (await db.vendor_bills.find_one({"id": d2}, {"_id": 0}))["amount_paid"] == 50_000
+    assert await _tersedia() == 850_000
 
 
 async def test_G5B_T5_U6_jurnal_potongan_gagal_lalu_ulang(klien, kepala_admin, db, siap, paksa_jurnal_gagal):

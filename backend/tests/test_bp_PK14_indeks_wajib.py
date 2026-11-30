@@ -139,7 +139,8 @@ def test_U02_pemeriksa_hijau():
     # F1-T1 menambah `ar_receipts.uq_bank_line_receipt` (satu kwitansi per mutasi bank): + 1 (angka di sini belum ikut).
     # Kas & Bank 2 (C6) menambah `cash_out_requests.uq_cor_idem_key` (satu pengajuan kas keluar manual per PT dan kunci
     # kiriman): + 1.
-    assert out.count(": terpasang · 0 kelompok kembar") == len(REQUIRED_UNIQUE_INDEXES) == 44
+    # G5-B (putaran 1, butir 1) menambah `uang_muka_kunci.uq_id` dan `uang_muka_pemakaian.uq_id`: + 2.
+    assert out.count(": terpasang · 0 kelompok kembar") == len(REQUIRED_UNIQUE_INDEXES) == 46
 
 
 def test_U03_U04_U05_indeks_tak_terpasang_menolak_mulai():

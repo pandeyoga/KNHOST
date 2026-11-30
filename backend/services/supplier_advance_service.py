@@ -579,8 +579,10 @@ async def naikkan_versi(entity_id: str, pihak_id: str, ledger: str, versi: int) 
     from core_utils import now_iso
     kid = kunci_kolam(entity_id, pihak_id, ledger)
     if versi <= 0:
+        # Penulis PERTAMA kolam: `_id` = kunci kolam → sisipan kedua ditolak Mongo walau indeks unik `id`
+        # (REQUIRED_UNIQUE_INDEXES `uang_muka_kunci.uq_id`) belum terpasang (G5-B putaran 1, butir 1).
         try:
-            await db[KOLAM_KUNCI].insert_one({"id": kid, "versi": 1, "updated_at": now_iso()})
+            await db[KOLAM_KUNCI].insert_one({"_id": kid, "id": kid, "versi": 1, "updated_at": now_iso()})
             return True
         except Exception as exc:  # noqa: BLE001 — kunci ganda: penulis lain lebih dulu
             if "E11000" in str(exc) or "duplicate" in str(exc).lower():
