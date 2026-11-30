@@ -99,6 +99,12 @@ async def _makloon_tenggat_job():
     return await job_tenggat_reminder()
 
 
+async def _todo_recurring_job():
+    """G4-E (N5-1) — tugas berulang + pemberitahuan lewat tenggat (impor tunda: layanan tugas memuat pengaturan & notifikasi)."""
+    from services.todo_berulang_service import job_todo_recurring
+    return await job_todo_recurring()
+
+
 async def _depreciation_auto_job():
     """G3-E2 (O6-4) — penyusutan otomatis bulan lalu per PT (impor tunda: layanan aset memuat buku besar)."""
     from services.fixed_asset_service import job_depreciation_auto
@@ -221,6 +227,13 @@ JOBS: List[Dict[str, Any]] = [
                     "(mendekati, lewat) per orang, jadi boleh dijalankan berkali-kali.",
      "kind": "daily", "hour": 7, "minute": 25, "fn": _makloon_tenggat_job,
      "link": "makloon-wip"},
+    # ── G4-E (N5-1) ──────────────────────────────────────────────────────
+    {"id": "todo_recurring", "label": "Tugas Berulang & Tugas Lewat Tenggat",
+     "description": "Membuat tugas dari templat tugas berulang (harian, mingguan, bulanan) untuk periode berjalan dan memberi "
+                    "tahu pemberi tugas bila tugas melewati tenggat (Pengaturan › Persetujuan, pengingat & dokumen › Meja kerja: "
+                    "tenggat bawaan, pemberitahuan lewat tenggat, harian hanya hari kerja). Idempotent: satu tugas per templat "
+                    "per periode per penerima dan satu pemberitahuan per tugas, jadi boleh dijalankan berkali-kali.",
+     "kind": "daily", "hour": 5, "minute": 35, "fn": _todo_recurring_job, "link": "todo-tasks"},
     # ── FASE G-6b ─────────────────────────────────────────────────────────
     {"id": "interco_settlement_reminder", "label": "Pengingat Settlement Antar-PT",
      "description": "Ingatkan Keuangan bila saldo satu pasangan PT tidak bergerak lebih lama dari batas di Pusat Pengaturan (antar_entitas.settlement_reminder_days). MENGINGATKAN, bukan memaksa — netting tetap dijalankan manual lewat tombol 'Buat Pelunasan' (keputusan pemilik). Umur saldo dihitung dari aktivitas NYATA (dokumen & settlement terakhir), bukan dari kapan barisnya terakhir dihitung ulang. Idempotent: satu notifikasi per hari per pasangan PT.",
@@ -454,6 +467,7 @@ JOB_THRESHOLDS: Dict[str, tuple] = {
     "lpj_tenggat_reminder": ("kas.lpj_tenggat_hari",),
     "makloon_tenggat_reminder": ("makloon.peringatan_sebelum_tenggat_hari",),   # G2-F
     "depreciation_auto": ("aset.tanggal_penyusutan_otomatis",),   # G3-E2 (O6-4)
+    "todo_recurring": ("tugas.berulang_hari_kerja", "tugas.lewat_tenggat_beri_tahu"),   # G4-E (N5-1)
 }
 
 

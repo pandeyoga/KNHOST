@@ -5,7 +5,7 @@
   * `tugas.lewat_tenggat_beri_tahu` — tugas yang lewat tenggat diberitahukan ke PEMBERI tugas satu kali (O4-3 usul: ya).
   * `tugas.berulang_hari_kerja` — tugas berulang HARIAN tidak dibuat pada Sabtu-Minggu (bawaan: dibuat setiap hari).
 
-Pembaca: `services/todo_service.py`. Pengubah = izin `settings.manage`.
+Pembaca: `services/todo_service.py` dan `services/todo_berulang_service.py`. Pengubah = izin `settings.manage`.
 """
 from config_registry import E
 
@@ -24,10 +24,10 @@ E("tugas.lewat_tenggat_beri_tahu", group="persetujuan", section="meja-kerja", ty
   help="Tugas yang sudah lewat tenggat dan belum selesai diberitahukan satu kali ke orang yang memberi tugas itu.",
   impact="Pemberi tugas menerima notifikasi untuk tiap tugas bertenggat lewat; mati = tidak ada pemberitahuan.",
   example="Menyala · tugas Rina lewat tenggat 1 Desember → pemberi tugas diberi tahu sekali",
-  consumers=("services/todo_service.py:pindai_lewat_tenggat",), risk="low")
+  consumers=("services/todo_berulang_service.py:pindai_lewat_tenggat",), risk="low")
 E("tugas.berulang_hari_kerja", group="persetujuan", section="meja-kerja", type="bool", default=False, scopes=_GE, **_P,
   label="Tugas berulang harian: hanya hari kerja",
   help="Bila menyala, templat tugas berulang HARIAN tidak membuat tugas pada hari Sabtu dan Minggu.",
   impact="Templat harian berhenti membuat tugas di akhir pekan; templat mingguan dan bulanan tidak terpengaruh.",
   example="Menyala → templat \"Setor kas sore\" tidak melahirkan tugas pada Sabtu",
-  consumers=("services/todo_service.py:lahirkan_berulang",), risk="low")
+  consumers=("services/todo_berulang_service.py:lahirkan_berulang",), risk="low")

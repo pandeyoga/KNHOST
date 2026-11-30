@@ -10,8 +10,9 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, has_permission, require_any_permission, require_permission
-from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
+from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope, resolve_requested_entity
 from pagination import build_search, envelope, fetch_page, get_page_params, merge_query, parse_sort
+from services import todo_berulang_service as ber
 from services import todo_service as svc
 
 router = APIRouter(prefix="/api/todo")
@@ -141,6 +142,64 @@ async def batal_tugas(tugas_id: str, payload: AlasanIn, request: Request) -> Dic
 async def komentar_tugas(tugas_id: str, payload: TeksIn, request: Request) -> Dict[str, Any]:
     actor, t = await _muat(request, tugas_id)
     return svc.tampil(await svc.komentar(actor, t, payload.text), detail=True)
+
+
+# ── Templat tugas berulang (`task.template_manage`) ───────────────────────────────────────────────────────────────
+class TemplatIn(BaseModel):
+    title: str = Field(..., max_length=400)
+    note: str = ""
+    priority: str = "normal"
+    jadwal: Dict[str, Any]
+    target: Dict[str, Any]
+    tenggat_hari: int = Field(0, ge=0, le=90)
+    perlu_periksa: bool = False
+    entity_id: str = ""
+
+
+class TemplatUbah(BaseModel):
+    title: Optional[str] = None
+    note: Optional[str] = None
+    priority: Optional[str] = None
+    jadwal: Optional[Dict[str, Any]] = None
+    target: Optional[Dict[str, Any]] = None
+    tenggat_hari: Optional[int] = Field(None, ge=0, le=90)
+    perlu_periksa: Optional[bool] = None
+    active: Optional[bool] = None
+
+
+@router.get("/templates")
+async def daftar_templat(request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
+    await require_permission(request, "task", "template_manage")
+    q = resolve_list_scope("todo_templates", {}, await entity_ctx(request), entity_id)
+    page, page_size, qs, sort_raw = get_page_params(request)
+    if qs:
+        q = merge_query(q, build_search(qs, ["title", "note"]))
+    field, arah = parse_sort(sort_raw, ("created_at", "title", "active"), default=("created_at", -1))
+    items, total = await fetch_page(db.todo_templates, q, page, page_size, sort_field=field, sort_dir=arah)
+    return envelope([ber.tampil_templat(i) for i in items], total, page, page_size)
+
+
+@router.post("/templates")
+async def buat_templat(payload: TemplatIn, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "task", "template_manage")
+    ent = resolve_requested_entity(await entity_ctx(request), payload.entity_id)
+    t = await ber.buat_templat(actor, payload.model_dump(), ent)
+    await audit(actor.get("name", ""), "create", "todo_template", t["id"], {"title": t["title"], "jadwal": t["jadwal"]},
+                scope_entity_id=ent)
+    return ber.tampil_templat(t)
+
+
+@router.patch("/templates/{templat_id}")
+async def ubah_templat(templat_id: str, payload: TemplatUbah, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "task", "template_manage")
+    t = await db.todo_templates.find_one({"id": templat_id}, {"_id": 0})
+    if not t:
+        raise HTTPException(status_code=404, detail="Templat tidak ditemukan.")
+    assert_entity_access(t, "todo_templates", await entity_ctx(request))
+    isi = payload.model_dump(exclude_unset=True)
+    t2 = await ber.ubah_templat(t, isi)
+    await audit(actor.get("name", ""), "update", "todo_template", templat_id, isi, scope_entity_id=t["entity_id"])
+    return ber.tampil_templat(t2)
 
 
 @router.post("/tasks/{tugas_id}/tugaskan")
