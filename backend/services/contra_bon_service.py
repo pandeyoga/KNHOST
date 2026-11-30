@@ -349,6 +349,73 @@ async def decorate(cb: Dict[str, Any], pol: Optional[Dict[str, Any]] = None) -> 
 
 
 # ═════════════════════════════════════════════════════════════════════════════
+#  NOMINAL PER PEMBACA — PK-17 (IA-09) + G4-C R1/R2: SATU aturan untuk semua pintu baca kontrabon
+#  (daftar/rincian/tanda terima `routers/contra_bons.py` dan kartu pemasok › Kontrabon `supplier_card_lists`)
+# ═════════════════════════════════════════════════════════════════════════════
+# Kontrabon adalah kumpulan tagihan pemasok; `contra_bon.view` (dipegang gudang untuk "GR belum ditagih") tidak membuka
+# nilai uangnya. Nomor, status, pemasok, tanggal, dan hitungan tetap tampil.
+#: Kolom bernilai uang di baris tagihan, potongan, keputusan, pembayaran, pengecualian 3-way, dan GR belum ditagih.
+KOLOM_NILAI = frozenset({"amount", "applied_amount", "grand_total", "outstanding_at_pick", "settled_amount",
+                         "claim_deduction_info", "bill_price", "po_price", "price", "unbilled_value"})
+#: Teks bebas yang ditulis mesin dengan nominal di dalamnya (catatan linimasa, rincian pengecualian).
+TEKS_BERNILAI = ("detail", "note", "notes")
+NILAI_DISEMBUNYIKAN = "Nilai disembunyikan"
+
+
+def _kosongkan_nilai(obj: Any, penanda: Any = None) -> Any:
+    if isinstance(obj, list):
+        return [_kosongkan_nilai(x, penanda) for x in obj]
+    if not isinstance(obj, dict):
+        return obj
+    out: Dict[str, Any] = {}
+    for k, v in obj.items():
+        if k in KOLOM_NILAI and isinstance(v, (int, float)) and not isinstance(v, bool):
+            out[k] = penanda
+        elif k in TEKS_BERNILAI and isinstance(v, str) and "Rp" in v:
+            out[k] = NILAI_DISEMBUNYIKAN
+        else:
+            out[k] = _kosongkan_nilai(v, penanda)
+    return out
+
+
+def redact_contra_bon(cb: Dict[str, Any], penanda: Any = None) -> Dict[str, Any]:
+    """Kontrabon tanpa nominal: seluruh isi `totals`, nilai di baris tagihan/potongan/keputusan/pembayaran, dan
+    `match_summary.exceptions_value` menjadi `penanda`; `amount_hidden: true`. `penanda` = `None` di pintu Kontrabon
+    (perilaku PK-17); kartu pemasok memakai penanda registri "••••" (konvensi kartu 12-NM-07 — `formatCurrency(null)`
+    menulis "Rp 0" palsu)."""
+    out = dict(cb)
+    out["totals"] = {k: penanda for k in (cb.get("totals") or {})}
+    for key in ("bills", "deductions", "decisions", "payments", "timeline"):
+        if key in out:
+            out[key] = _kosongkan_nilai(out[key], penanda)
+    if isinstance(out.get("match_summary"), dict):
+        out["match_summary"] = {**out["match_summary"], "exceptions_value": penanda}
+    out["amount_hidden"] = True
+    return out
+
+
+async def boleh_nominal(actor: Dict[str, Any], cb: Optional[Dict[str, Any]] = None, ledger: str = "",
+                        terlihat: Optional[Sequence[str]] = None) -> bool:
+    """Nominal kontrabon = izin lihat JENIS hutangnya (`vendor_kind.jenis_terlihat`): kontrabon berjenis Hutang Biaya →
+    `expense_bill.view`, lainnya `vendor_bill.view` (G4-C R1/R2, I8-2). `ledger` = jenis data tanpa dokumen kontrabon
+    (mis. GR belum ditagih = Hutang Usaha). `terlihat` = hasil `jenis_terlihat(actor)` yang sudah dibaca (daftar
+    berhalaman: sekali per halaman)."""
+    from services import vendor_kind as vk
+    jenis = ledger or (vk.BIAYA if (cb or {}).get("ap_ledger") == vk.BIAYA else vk.USAHA)
+    if terlihat is None:
+        terlihat = await vk.jenis_terlihat(actor)
+    return jenis in terlihat
+
+
+async def untuk_pembaca(actor: Dict[str, Any], cb: Dict[str, Any], *, penanda: Any = None,
+                        terlihat: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """Kontrabon (sudah `decorate`) apa adanya bila pelaku boleh melihat nominalnya, selain itu `redact_contra_bon`."""
+    if await boleh_nominal(actor, cb, terlihat=terlihat):
+        return cb
+    return redact_contra_bon(cb, penanda)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
 #  KETERSEDIAAN: faktur & dokumen potongan yang belum terpakai
 # ═════════════════════════════════════════════════════════════════════════════
 async def occupied_bills(exclude_cb_id: str = "") -> Dict[str, str]:

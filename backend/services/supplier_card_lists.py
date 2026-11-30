@@ -17,7 +17,8 @@ peran lain (mis. keuangan) melihat semua gudang PT-nya. Perilaku kartu ikut beru
 (W1) dibangun.
 
 Nominal: jalur terdaftar di `nominal_registry.JALUR` (`kartu_hutang`, `kartu_pembelian`, `kartu_penerimaan`); kelompok
-`hutang`/`harga_beli` masih `rencana` (izin lahir G9-A) → hari ini tidak disamarkan.
+`hutang`/`harga_beli` masih `rencana` (izin lahir G9-A) → hari ini tidak disamarkan registri. Kontrabon sudah disamarkan
+per jenis hutang oleh aturan pintu Kontrabon (PK-17, `contra_bon_service.untuk_pembaca`).
 """
 from __future__ import annotations
 
@@ -120,14 +121,20 @@ async def daftar_tagihan(sid, scope_ids, actor, ctx, *, state, page, page_size, 
 
 
 async def daftar_kontrabon(sid, scope_ids, actor, ctx, *, state, page, page_size, q) -> Dict[str, Any]:
+    """Kontrabon pemasok berhalaman. Nominal per baris mengikuti aturan pintu Kontrabon (PK-17 + G4-C R1/R2:
+    `contra_bon_service.untuk_pembaca`, izin lihat JENIS hutang kontrabon) — tanpa izin itu angka menjadi penanda "••••"
+    (tinjauan akhir G4 Kartu I-1: dulu kartu mengirim nominal yang disamarkan Keuangan › Kontrabon)."""
+    from nominal_registry import MASK
     from services import contra_bon_service as cbs
-    flt: Dict[str, Any] = await _q_kontrabon(sid, scope_ids, actor)
+    from services import vendor_kind as vk
+    terlihat = await vk.jenis_terlihat(actor)
+    flt: Dict[str, Any] = vk.saring_kontrabon({"supplier_id": sid, **_ent_q(scope_ids)}, terlihat)
     if state == "open":
         flt.update(kueri_terbuka_kontrabon())
     if q:
         flt = merge_query(flt, build_search(q, ["number", "bills.bill_number"]))
     rows, total = await _halaman(cbs.COLL, flt, page, page_size)
-    out = [await cbs.decorate(r) for r in rows]
+    out = [await cbs.untuk_pembaca(actor, await cbs.decorate(r), penanda=MASK, terlihat=terlihat) for r in rows]
     bill_ids = sorted({b.get("bill_id") for c in out for b in (c.get("bills") or []) if b.get("bill_id")})
     tgl: Dict[str, Tuple[str, str]] = {}
     if bill_ids:   # satu kueri tanggal faktur untuk satu halaman
