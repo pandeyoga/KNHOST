@@ -536,8 +536,9 @@ PESAN_KOMPONEN_TIDAK_ADA = (
     "Finance.")
 PESAN_KOMPONEN_GANDA = ("Ada lebih dari satu komponen gaji berakun Hutang reimburse karyawan {kode} di {pt} ({kode_komp}). "
                         "Nonaktifkan yang tidak dipakai supaya reimbursement masuk ke satu komponen.")
-PESAN_KOMPONEN_PAJAK = ("Komponen gaji {kode_komp} berakun Hutang reimburse tetapi bertanda kena pajak atau dasar BPJS. "
-                        "Reimbursement bukan penghasilan: minta HR mematikan tanda itu dulu.")
+PESAN_KOMPONEN_PAJAK = ("Komponen gaji {kode_komp} berakun Hutang reimburse tetapi bertanda kena pajak, dasar BPJS, dasar "
+                        "upah lembur, atau dipotong prorata. Reimbursement bukan penghasilan: minta HR mematikan tanda "
+                        "itu dulu.")
 PESAN_KARYAWAN_HR = ("{nama} belum tercatat sebagai karyawan HR di {pt}, jadi reimbursement-nya tidak bisa lewat slip "
                      "gaji. Pilih dibayar Finance.")
 PESAN_NOMINAL_BULAT = "Reimbursement lewat slip gaji harus bernominal rupiah bulat (tanpa sen)."
@@ -560,7 +561,8 @@ async def komponen_gaji(entity_id: str) -> Dict[str, Any]:
         raise _galat(409, PESAN_KOMPONEN_GANDA.format(pt=pt, kode=hutang,
                                                       kode_komp=", ".join(c.get("code", "") for c in cocok)))
     k = cocok[0]
-    if k.get("taxable") or k.get("in_bpjs_base"):
+    # G5-C R1 (T4 M3) — juga dasar upah lembur & potongan harian (prorata): reimbursement tidak boleh ikut `basis`.
+    if k.get("taxable") or k.get("in_bpjs_base") or k.get("in_overtime_base") or k.get("prorate"):
         raise _galat(409, PESAN_KOMPONEN_PAJAK.format(kode_komp=k.get("code", "")))
     return k
 

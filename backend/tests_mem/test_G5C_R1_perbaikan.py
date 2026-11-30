@@ -654,3 +654,18 @@ async def test_R1_T4M2_masukan_terpakai_di_jendela_ditandai(klien, db, slip, mon
     j = r.json()
     assert r.status_code == 200 and j["status"] == "dianulir", r.text
     assert "UJI/PAY-R1" in j["anulir_gaji_peringatan"] and j["jejak"][-1]["aksi"] == "anulir"
+
+
+@pytest.mark.parametrize("tanda", ["in_overtime_base", "prorate"])
+async def test_R1_T4M3_komponen_dasar_lembur_atau_prorata_ditolak(db, tanda):
+    """Komponen reimbursement yang ikut dasar upah lembur / potongan harian (prorata) → 409, seperti kena pajak/BPJS."""
+    from pembantu import pt_uji
+    from services import hr_pay_components as comps
+    from services import reimbursement_service as rms
+    eid = await pt_uji(f"G5CR1{'L' if tanda == 'in_overtime_base' else 'P'}")
+    await comps.create_component(eid, {"code": "REIMB", "name": "Reimbursement", "kind": "pendapatan", "calc": "masukan",
+                                       "bucket": "other_earnings", "taxable": False, "account_code": "2-1650",
+                                       tanda: True}, {"name": "uji"})
+    with pytest.raises(HTTPException) as exc:
+        await rms.komponen_gaji(eid)
+    assert exc.value.status_code == 409 and "REIMB" in exc.value.detail and "lembur" in exc.value.detail
