@@ -27,7 +27,10 @@ E("tax.ppn_rate", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
   # TX-T1 — mesin membaca lewat `tax_settings` (tanggal dokumen, lapisan PT); `compute_tax` memakai hasilnya.
   consumers=("services/tax_config_service.py:tax_settings", "services/config_service.py:compute_tax",
              "services/tax_invoice_service.py"),
-  related=("tax.dpp_nilai_lain", "tax.ppn_mode"), risk="high")
+  related=("tax.dpp_nilai_lain", "tax.ppn_mode"), risk="high",
+  # G3-B (4d, 08-NL-06) — bertanggal: dokumen dibaca pada TANGGAL DOKUMENNYA (tagihan pemasok = tanggal tagihan),
+  # perubahan tarif terjadwal tidak mengubah dokumen yang lebih lama. Nilai lama tersimpan = nilai awal.
+  permission=("settings", "manage"), bertanggal=True, awal_dari_lama=True)
 
 E("tax.dpp_nilai_lain", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
   group="pajak-pembukuan", section="pajak", type="bool", default=True,
@@ -38,7 +41,8 @@ E("tax.dpp_nilai_lain", sensitif_baca=False,  # KF-T1 — dibaca layar semua pen
   impact="Nominal rupiah PPN turun ke setara 11%. Kolom DPP pada Faktur Pajak berubah.",
   example="Harga jual Rp 12.000.000 → DPP Rp 11.000.000 → PPN 12% × DPP = Rp 1.320.000",
   related=("tax.dpp_nilai_lain_pembilang", "tax.dpp_nilai_lain_penyebut"),
-  consumers=("services/tax_config_service.py:tax_settings",), risk="high")
+  consumers=("services/tax_config_service.py:tax_settings",), risk="high",
+  permission=("settings", "manage"), bertanggal=True, awal_dari_lama=True)   # G3-B (4d) — bersama tarif PPN
 
 E("tax.ppn_mode", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
   group="pajak-pembukuan", section="pajak", type="enum", default="excluded",
@@ -50,7 +54,8 @@ E("tax.ppn_mode", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
        "menjadi DPP + PPN; bila belum, PPN ditambahkan di atas harga.",
   impact="Mengubah total tagihan. 'Harga SUDAH termasuk PPN' membuat harga jual dipecah menjadi DPP + PPN.",
   example="Rp 11.100.000 · Harga SUDAH termasuk PPN → DPP Rp 10.000.000 + PPN Rp 1.100.000",
-  consumers=("services/tax_config_service.py:tax_settings",), risk="high")
+  consumers=("services/tax_config_service.py:tax_settings",), risk="high",
+  permission=("settings", "manage"), bertanggal=True, awal_dari_lama=True)   # G3-B (4d)
 
 # KF-T3 (KF-11) — sakelar ini tidak pernah dibaca saat menghitung PPN maupun menerbitkan faktur; sumbernya status PKP
 # di profil PT (keputusan K-08). Pusat Pajak kini mengirim `efaktur_enabled = is_pkp`.
@@ -108,6 +113,7 @@ _KODE_TRANSAKSI = tuple({"value": k, "label": k} for k in ("01", "02", "03", "04
 E("tax.dpp_nilai_lain_pembilang", sensitif_baca=False, **{**_TXT1, "consumers": (
       "services/tax_config_service.py:tax_settings", "utils/pricing.js")},
   type="int", default=11, min=1, max=1000, step=1, unit="bagian", simulate="tax",
+  bertanggal=True, awal_dari_lama=True,   # G3-B (4d) — faktor ikut rezim tarif PPN
   label="Faktor DPP nilai lain — pembilang",
   help="Bagian atas pecahan DPP nilai lain. Dipakai bila 'Pakai DPP nilai lain' menyala.",
   impact="Mengubah DPP dan PPN semua dokumen baru PT ini. Dokumen yang sudah dibuat tetap memakai aturan saat dibuat.",
@@ -116,6 +122,7 @@ E("tax.dpp_nilai_lain_pembilang", sensitif_baca=False, **{**_TXT1, "consumers": 
 E("tax.dpp_nilai_lain_penyebut", sensitif_baca=False, **{**_TXT1, "consumers": (
       "services/tax_config_service.py:tax_settings", "utils/pricing.js")},
   type="int", default=12, min=1, max=1000, step=1, unit="bagian", simulate="tax",
+  bertanggal=True, awal_dari_lama=True,   # G3-B (4d)
   label="Faktor DPP nilai lain — penyebut",
   help="Bagian bawah pecahan DPP nilai lain. Dipakai bila 'Pakai DPP nilai lain' menyala.",
   impact="Mengubah DPP dan PPN semua dokumen baru PT ini. Dokumen yang sudah dibuat tetap memakai aturan saat dibuat.",

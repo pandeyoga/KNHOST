@@ -1776,16 +1776,6 @@
    "permission",
    "bertanggal"
   ],
-  "tax.dpp_nilai_lain": [
-   "permission",
-   "bertanggal"
-  ],
-  "tax.dpp_nilai_lain_pembilang": [
-   "bertanggal"
-  ],
-  "tax.dpp_nilai_lain_penyebut": [
-   "bertanggal"
-  ],
   "tax.efaktur_enabled": [
    "permission",
    "bertanggal"
@@ -1809,14 +1799,6 @@
    "bertanggal"
   ],
   "tax.pph_items": [
-   "permission",
-   "bertanggal"
-  ],
-  "tax.ppn_mode": [
-   "permission",
-   "bertanggal"
-  ],
-  "tax.ppn_rate": [
    "permission",
    "bertanggal"
   ],
