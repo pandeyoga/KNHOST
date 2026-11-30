@@ -1771,6 +1771,19 @@ Turunan (dihitung ulang tiap job/Periksa sekarang; bukan sumber angka). Invarian
 `scripts/verify_data_integrity.py`). Pemberitahuan `subledger_mismatch` (pemegang accounting.view, tanpa angka rupiah).
 ```
 
+### journal_party_backfills — Catatan skrip ID pihak jurnal lama  [G6-D — kartu pihak Bagian 4, E8; H3]
+```
+Collection:  journal_party_backfills    Id: jpb:<run_id>:<je_id> (satu per jurnal per putaran)
+Script:      backend/scripts/isi_pihak_jurnal.py (--cek baca-saja · --apply --sidik · --batalkan [--apply])
+             + kueri baca-saja scripts/kartu_pihak/cek_pihak_jurnal_vps.js. DISIAPKAN; dijalankan hanya atas izin
+             tertulis pemilik sesudah cadangan K2 (keputusan M11, M46).
+Key Fields:
+  run_id, je_id, je_number, entity_id, sidik, oleh, at
+  lines_lama / lines_baru   baris jurnal sebelum/sesudah (akun, debit, kredit identik; hanya bidang party_* bertambah)
+  dibatalkan_pada / dibatalkan_oleh   diisi `--batalkan` (baris kembali ke lines_lama bila belum diubah sesudahnya)
+Jurnal yang diisi mendapat `journal_entries.party_backfill_run` = run_id dan baris `party_src = "isi_lama"`.
+```
+
 ### Penanda jurnal dokumen (`gl_status` dan kerabatnya) + registri Posting Gagal  [PK-18]
 
 Status jurnal ditulis dari **hasil** posting oleh satu pintu tahan-gagal `gl_service.post_durable(...)` (kas:

@@ -234,6 +234,10 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "subledger_checks": [            # G6-D — cek harian buku pembantu (satu per PT per hari; id `slc:<PT>:<tanggal>`)
         [("entity_id", A), ("tanggal", D)],
     ],
+    "journal_party_backfills": [     # G6-D — catatan skrip ID pihak jurnal lama (per jurnal per putaran)
+        [("run_id", A), ("dibatalkan_pada", A)],
+        [("dibatalkan_pada", A), ("at", D)],
+    ],
     "gl_accounts": [
         [("entity_id", A), ("code", A)],
         [("type", A), ("is_active", A)],
