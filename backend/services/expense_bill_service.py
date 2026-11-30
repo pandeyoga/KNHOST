@@ -106,26 +106,40 @@ async def _baris(lines: List[Any], entity_id: str) -> List[Dict[str, Any]]:
     return out
 
 
-async def _ppn(entity_id: str, bill_date: str, tax_mode: str, ppn_amount: Any, dpp_sen: int) -> float:
-    """PPN tagihan: `non_ppn` → 0; `ppn` → nominal faktur, > 0 dan ≤ ⌈DPP × tarif PPN PT pada tanggal tagihan⌉."""
+async def _pajak(entity_id: str, bill_date: str, tax_mode: str, ppn_amount: Any, harga_sen: int) -> Dict[str, Any]:
+    """Pajak tagihan biaya dari aturan pajak PT pada TANGGAL TAGIHAN, rumus yang SAMA dengan tagihan ber-PO
+    (`config_service.compute_tax` → `ppn_breakdown`, harga belum termasuk PPN): DPP (nilai lain bila aturan PT
+    memakainya), tarif, mode, potret aturan (`tax_snapshot`, TX-T1 D3).
+
+    G4-C R1 (T5) — `non_ppn` → PPN 0 (DPP = harga); `ppn` → nominal faktur, > 0 dan ≤ ⌈harga × tarif efektif⌉ (tarif ×
+    DPP nilai lain; dulu ⌈harga × tarif⌉ menerima 12 % dari harga padahal PPN sah 11 %)."""
+    from services import tax_config_service as tcs
     from services.config_resolver import saat_tanggal
-    from services.tax_config_service import tax_settings
+    from services.config_service import ppn_breakdown
     if tax_mode not in TAX_MODES:
         raise HTTPException(status_code=400, detail="Jenis pajak tagihan harus tanpa PPN atau dengan PPN.")
+    aturan = tcs.potret(await tcs.tax_settings(entity_id, saat_tanggal(bill_date)))
+    harga = round(harga_sen / 100, 2)
+    pajak = {"tax_snapshot": aturan, "ppn_mode": "excluded"}
     if tax_mode == "non_ppn":
-        return 0.0
-    ppn_sen = _sen(ppn_amount)
-    tarif = float((await tax_settings(entity_id, saat_tanggal(bill_date)))["ppn_rate"] or 0)
-    if tarif <= 0:
+        return {**pajak, "dpp": harga, "ppn_rate": 0.0, "dpp_nilai_lain": False, "is_pkp": bool(aturan.get("is_pkp")),
+                "ppn_amount": 0.0}
+    tarif = float(aturan.get("ppn_rate") or 0)
+    if tarif <= 0 or not aturan.get("is_pkp", True):
         raise HTTPException(status_code=400, detail=(f"Tarif PPN PT ini pada {bill_date} adalah 0 (PT bukan PKP): PPN "
                                                      "masukan tidak bisa dikreditkan — masukkan PPN ke nominal baris."))
+    hit = ppn_breakdown(harga, tarif, "excluded", True, bool(aturan.get("dpp_nilai_lain")), aturan=aturan)
+    ppn_sen = _sen(ppn_amount)
     if ppn_sen <= 0:
         raise HTTPException(status_code=400, detail="Isi nominal PPN sesuai faktur, atau pilih tanpa PPN.")
-    batas = math.ceil(dpp_sen * tarif / 100)
+    batas = math.ceil(harga_sen * float(hit["effective_rate"]) / 100)
     if ppn_sen > batas:
-        raise HTTPException(status_code=400, detail=(f"PPN {rupiah(ppn_sen / 100)} melebihi {tarif:g}% dari DPP "
-                                                     f"(paling banyak {rupiah(batas / 100)}, tarif PPN pada {bill_date})."))
-    return round(ppn_sen / 100, 2)
+        dasar = (f"{tarif:g}% × DPP nilai lain {rupiah(hit['dpp'])}" if hit["dpp_nilai_lain"]
+                 else f"{tarif:g}% × DPP {rupiah(hit['dpp'])}")
+        raise HTTPException(status_code=400, detail=(f"PPN {rupiah(ppn_sen / 100)} melebihi PPN faktur yang sah ({dasar} = "
+                                                     f"paling banyak {rupiah(batas / 100)}, aturan pajak pada {bill_date})."))
+    return {**pajak, "dpp": hit["dpp"], "ppn_rate": tarif, "dpp_nilai_lain": bool(hit["dpp_nilai_lain"]),
+            "is_pkp": True, "ppn_amount": round(ppn_sen / 100, 2)}
 
 
 def _tanggal(nilai: str, *, wajib: bool, label: str) -> str:
@@ -160,14 +174,14 @@ async def _isi(data: Dict[str, Any], entity_id: str, kecuali: str = "") -> Dict[
     if due_date and due_date < bill_date:
         raise HTTPException(status_code=400, detail="Jatuh tempo tidak boleh sebelum tanggal tagihan.")
     items = await _baris(list(data.get("lines") or []), entity_id)
-    dpp_sen = sum(_sen(it["line_total"]) for it in items)
+    harga_sen = sum(_sen(it["line_total"]) for it in items)
     tax_mode = str(data.get("tax_mode") or "non_ppn")
-    ppn = await _ppn(entity_id, bill_date, tax_mode, data.get("ppn_amount"), dpp_sen)
-    dpp = round(dpp_sen / 100, 2)
-    grand = round((dpp_sen + _sen(ppn)) / 100, 2)
+    pajak = await _pajak(entity_id, bill_date, tax_mode, data.get("ppn_amount"), harga_sen)
+    harga = round(harga_sen / 100, 2)
+    grand = round((harga_sen + _sen(pajak["ppn_amount"])) / 100, 2)
     return {"supplier_id": sup["id"], "supplier_name": sup.get("name", ""), "supplier_npwp": sup.get("npwp", ""),
             "supplier_invoice_no": inv_no, "bill_date": bill_date, "due_date": due_date, "items": items,
-            "total_amount": dpp, "net_subtotal": dpp, "dpp": dpp, "ppn_amount": ppn, "grand_total": grand,
+            "total_amount": harga, "net_subtotal": harga, **pajak, "grand_total": grand,
             "outstanding": grand, "tax_mode": tax_mode, "notes": str(data.get("notes") or "").strip()}
 
 
@@ -504,6 +518,17 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
 _KOLOM_PEMASOK = ("id", "code", "name", "default_expense_account_code", "payment_term_code")
 
 
+async def _tarif_efektif(entity_id: str) -> float:
+    """Tarif PPN efektif hari ini atas harga (rumus `ppn_breakdown`): layar menghitung saran & batas PPN yang sama."""
+    from services import tax_config_service as tcs
+    from services.config_service import ppn_breakdown
+    a = tcs.potret(await tcs.tax_settings(entity_id))
+    if float(a.get("ppn_rate") or 0) <= 0 or not a.get("is_pkp", True):
+        return 0.0
+    return float(ppn_breakdown(100.0, float(a["ppn_rate"]), "excluded", True, bool(a.get("dpp_nilai_lain")),
+                               aturan=a)["effective_rate"])
+
+
 async def meta(entity_id: str) -> Dict[str, Any]:
     """Isian form: sakelar & lampiran PT, akun beban PT (kode & nama), tarif PPN hari ini (layar menghitung saran).
     G4-C T10 — `pemasok`: pilihan pemasok non-produk AKTIF (id, kode, nama, akun beban bawaan, termin) supaya pembuat
@@ -521,4 +546,6 @@ async def meta(entity_id: str) -> Dict[str, Any]:
             "pemasok": [{k: v.get(k) or "" for k in _KOLOM_PEMASOK} async for v in db.suppliers.find(
                 {**vk.Q_NON_PRODUK, "status": {"$ne": "inactive"}}, {"_id": 0, **{k: 1 for k in _KOLOM_PEMASOK}}
             ).sort("name", 1)],
-            "ppn_rate": float((await tax_settings(pt))["ppn_rate"] or 0) if pt else 0.0}
+            "ppn_rate": float((await tax_settings(pt))["ppn_rate"] or 0) if pt else 0.0,
+            # R1 (T5) — tarif EFEKTIF atas harga (tarif × DPP nilai lain bila dipakai PT) = dasar batas PPN server
+            "ppn_efektif": await _tarif_efektif(pt) if pt else 0.0}

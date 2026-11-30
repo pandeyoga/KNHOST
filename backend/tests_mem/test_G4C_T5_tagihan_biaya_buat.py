@@ -2,10 +2,11 @@
 
 Alur lewat API (`/api/expense-bills`); sakelar PT lewat `PUT /api/config/values` (putaran t1_config); pemasok non-produk
 lewat `/api/expense-vendors`. Hitungan tangan:
-  * 2 baris 6-4100 Rp 400.000 + 6-4500 Rp 300.000 = DPP Rp 700.000; PPN faktur Rp 77.000 (≤ ⌈700.000 × 12 %⌉ = 84.000)
-    → total Rp 777.000.
-  * Tarif sintetis 13 % berlaku sejak 2027-01-01 (H4: bukan tarif nyata): tagihan 2026-12-31 batas ⌈700.000 × 12 %⌉ =
-    84.000 → PPN 90.000 ditolak; tagihan 2027-01-05 batas ⌈700.000 × 13 %⌉ = 91.000 → PPN 90.000 diterima.
+  * 2 baris 6-4100 Rp 400.000 + 6-4500 Rp 300.000 = harga Rp 700.000; aturan bawaan tarif 12 % + DPP nilai lain 11/12
+    (R1 T5: rumus tagihan ber-PO) → DPP Rp 641.666,67; PPN faktur Rp 77.000 (≤ ⌈700.000 × 11 %⌉ = 77.000) → total
+    Rp 777.000.
+  * Tarif sintetis 13 % berlaku sejak 2027-01-01 (H4: bukan tarif nyata): tagihan 2026-12-31 batas ⌈700.000 × 11 %⌉ =
+    77.000 → PPN 80.000 ditolak; tagihan 2027-01-05 batas ⌈700.000 × 13 % × 11/12⌉ = 83.417 → PPN 80.000 diterima.
 """
 import pytest
 
@@ -64,7 +65,7 @@ async def test_G4C_T5_U1_buat_draf_dihitung_server(klien, kepala_admin, db, siap
     b = r.json()
     assert b["entity_id"] == KSC and b["bill_type"] == "expense" and b["ap_ledger"] == "biaya" and b["po_id"] == ""
     assert b["status"] == "draft" and (b["total_amount"], b["dpp"], b["ppn_amount"], b["grand_total"]) == \
-        (700000, 700000, 77000, 777000)
+        (700000, 641666.67, 77000, 777000)   # R1 T5 — DPP nilai lain 11/12 (aturan bawaan)
     assert [(i["expense_account_code"], i["line_total"], i["unit"]) for i in b["items"]] == \
         [("6-4100", 400000, "jasa"), ("6-4500", 300000, "jasa")]
     assert await jumlah("journal_entries", {"source_id": b["id"]}) == 0   # draf belum berjurnal
@@ -103,9 +104,9 @@ async def test_G4C_T5_vendor_produk_akun_nonaktif_invoice_ganda(klien, kepala_ad
 async def test_G4C_T5_ppn_tarif_pada_tanggal_tagihan(klien, kepala_admin, db, siap):
     await resolver.set_value("tax.ppn_rate", 13.0, reason="uji G4-C tarif sintetis", effective_from="2027-01-01")
     try:
-        r = await klien.post("/api/expense-bills", headers=kepala_admin, json=_isi(siap["vid"], tgl="2026-12-31", ppn=90000))
+        r = await klien.post("/api/expense-bills", headers=kepala_admin, json=_isi(siap["vid"], tgl="2026-12-31", ppn=80000))
         assert r.status_code == 400 and "12%" in r.text, r.text
-        r = await klien.post("/api/expense-bills", headers=kepala_admin, json=_isi(siap["vid"], tgl="2027-01-05", ppn=90000))
+        r = await klien.post("/api/expense-bills", headers=kepala_admin, json=_isi(siap["vid"], tgl="2027-01-05", ppn=80000))
         assert r.status_code == 200, r.text
     finally:
         await db.config_values.delete_many({"key": "tax.ppn_rate"})

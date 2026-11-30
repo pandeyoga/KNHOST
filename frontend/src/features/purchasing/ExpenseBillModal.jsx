@@ -23,7 +23,8 @@ import { formatCurrency, todayWib } from "../../utils/formatters";
 const BARIS_KOSONG = { description: "", expense_account_code: "", amount: "" };
 const sen = (v) => Math.round((Number(String(v ?? "").replace(",", ".")) || 0) * 100);
 
-/** Jumlah tagihan dalam SEN: DPP = Σ baris, saran PPN = ⌈DPP × tarif⌉ (aturan server `expense_bill_service._ppn`). */
+/** Jumlah tagihan dalam SEN: harga = Σ baris, saran/batas PPN = ⌈harga × tarif efektif⌉ (tarif × DPP nilai lain bila
+ *  dipakai PT; aturan server `expense_bill_service._pajak`, `meta.ppn_efektif`). `dpp` = harga sebelum PPN. */
 export function hitungTagihan(lines, taxMode, ppnAmount, ppnRate) {
   const dpp = (lines || []).reduce((s, l) => s + sen(l.amount), 0);
   const batasPpn = Math.ceil((dpp * (Number(ppnRate) || 0)) / 100);
@@ -75,7 +76,7 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
 
   const pemasok = Array.isArray(meta?.pemasok) ? meta.pemasok : [];
   const akun = Array.isArray(meta?.akun_beban) ? meta.akun_beban : [];
-  const jumlah = useMemo(() => hitungTagihan(lines, form.tax_mode, form.ppn_amount, meta?.ppn_rate),
+  const jumlah = useMemo(() => hitungTagihan(lines, form.tax_mode, form.ppn_amount, meta?.ppn_efektif ?? meta?.ppn_rate),
     [lines, form.tax_mode, form.ppn_amount, meta]);
   const vendor = pemasok.find((p) => p.id === form.vendor_id);
   const mati = !satuPt ? "Pilih satu PT dulu — tagihan biaya dicatat per PT."
@@ -209,7 +210,7 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
         )}
       </div>
       <div className="mt-3 rounded-md bg-kn-neutral-soft px-3 py-2 text-fs-12" data-testid="expense-bill-totals">
-        <p className="flex justify-between"><span>DPP</span><b className="tabular-nums" data-testid="expense-bill-dpp">{formatCurrency(jumlah.dpp)}</b></p>
+        <p className="flex justify-between"><span>Harga sebelum PPN</span><b className="tabular-nums" data-testid="expense-bill-dpp">{formatCurrency(jumlah.dpp)}</b></p>
         <p className="flex justify-between"><span>PPN</span><b className="tabular-nums" data-testid="expense-bill-ppn-total">{formatCurrency(jumlah.ppn)}</b></p>
         <p className="flex justify-between text-fs-13"><span>Total tagihan</span><b className="tabular-nums" data-testid="expense-bill-total">{formatCurrency(jumlah.total)}</b></p>
       </div>

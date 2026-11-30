@@ -55,7 +55,7 @@ const ubah = async (el, v) => act(async () => {
 const klik = async (el) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await flush(); };
 
 const ENTS = [{ id: "ent_ksc", short_name: "KSC", name: "PT Kain Sejahtera" }];
-const META = { entity_id: "ent_ksc", aktif: true, wajib_lampiran: false, ppn_rate: 11,
+const META = { entity_id: "ent_ksc", aktif: true, wajib_lampiran: false, ppn_rate: 12, ppn_efektif: 11,
   kontrol: { min_orang: "1", batas_nominal: 1000000 },
   akun_beban: [{ code: "6-4100", name: "Beban ATK" }, { code: "6-4500", name: "Beban Kurir" }],
   pemasok: [{ id: "sup_k", code: "SUP-00042", name: "Kurir Kilat", default_expense_account_code: "6-4500", payment_term_code: "" }] };
