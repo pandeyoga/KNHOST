@@ -22,6 +22,11 @@ Pilihan izin per antrean = izin endpoint pekerjaan baris itu (alamatnya di komen
 mensyaratkan `order.confirm` (pekerjaan meja itu) DITAMBAH izin lihat domain barisnya (retur, permintaan internal,
 pelanggan, OD, cetak), supaya pemegang izin domain saja (mis. Sales: `sales_return.update`) tidak membuka antrean
 seluruh PT yang tak bercakupan pemilik.
+
+G3-A (06-D1) — + Meja MD & Meja Gudang (pola Meja Admin Sales: pasangan pertama = pintu router yang sudah ada), dan
+`KERJA_ME`: izin KERJA antrean Meja Saya, dasar meja yang DIRAKIT untuk peran tanpa kategori kerja (`boleh_rakit` = satu
+predikat untuk router `/desks/me`, menu `my-desk`, dan halaman awal). Kategori kerja hanya memilih tata letak bawaan
+(`role_desk_service.TATA_LETAK`).
 """
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
