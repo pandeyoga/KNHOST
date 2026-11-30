@@ -171,11 +171,36 @@ async def penahan_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> List[Dict[str,
         if kredit["purchase_returns"]:
             out.append({"jenis": "nota_debit", "jumlah": len(kredit["purchase_returns"]),
                         "kalimat": f"{len(kredit['purchase_returns'])} nota debit retur beli belum dipotong"})
-        uang_muka = len(kredit["supplier_advances"]) or (1 if float(sup.get("advance_balance") or 0) > 0.01 else 0)
-        if uang_muka:
-            out.append({"jenis": "uang_muka", "jumlah": uang_muka,
-                        "kalimat": "masih ada sisa uang muka ke pemasok ini (pakai atau kembalikan dulu)"})
+        # G5-B (09-DP-07) — voucher biaya masuk (landed cost) yang belum selesai atas nama pemasok ini.
+        await tambah("biaya_masuk", "landed_cost_vouchers",
+                     {"provider_name": sup.get("name") or "__tanpa_nama__",
+                      "status": {"$in": ["draft", "pending_approval", "applied"]}},
+                     "{n} voucher biaya masuk belum selesai (bayar atau batalkan dulu)")
+    # G5-B (konflik 2 gap 00 §c0; 09-DP-02/DP-07) — sisa uang muka/jaminan di PT MANA PUN dan jenis hutang mana pun
+    # (buku pembantu per PT), dan Uang Muka Pemasok yang belum dibayar: ubah jenis memindah kolam uang muka berikutnya
+    # (1-1410 ↔ 1-1420), jadi sisa lama tertinggal di kolam lama. Berlaku dua arah.
+    uang_muka = await _sisa_uang_muka(sid) or (1 if float(sup.get("advance_balance") or 0) > 0.01 else 0)
+    if uang_muka:
+        out.append({"jenis": "uang_muka", "jumlah": uang_muka,
+                    "kalimat": "masih ada sisa uang muka/jaminan ke pemasok ini (pakai atau kembalikan dulu)"})
+    await tambah("uang_muka_pemasok", "supplier_prepayments",
+                 {"pihak_id": sid, "status": {"$in": ["draft", "submitted", "approved", "rejected"]}},
+                 "{n} uang muka pemasok belum dibayar (bayar atau batalkan dulu)")
     return out
+
+
+async def _sisa_uang_muka(supplier_id: str) -> int:
+    """G5-B — jumlah (PT, jenis hutang) yang buku pembantu uang mukanya untuk pemasok ini tidak nol."""
+    from core_utils import to_cents
+    from services import contra_bon_service as cbs
+    from services import supplier_advance_service as sas
+    n = 0
+    for ent in await cbs._pt_uang_muka(supplier_id):
+        for lg in (sas.USAHA, sas.BIAYA):
+            baris = next((r for r in (await sas.subledger(ent, lg))["baris"] if r["supplier_id"] == supplier_id), None)
+            if baris and to_cents(baris["sisa"]) != 0:
+                n += 1
+    return n
 
 
 async def pratinjau_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> Dict[str, Any]:
