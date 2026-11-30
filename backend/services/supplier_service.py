@@ -16,7 +16,7 @@ Modul ini menambahkan kecerdasan pemasok di atas master `suppliers`:
 
 Fungsi murni-orchestration (async I/O ke DB), tanpa JSX/HTTP — mudah diuji.
 """
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 from datetime import datetime, timezone
 
 from db import db
@@ -306,18 +306,24 @@ _PO_CLOSED = {"completed", "closed", "closed_short", "cancelled", "rejected"}
 PO_SELESAI = frozenset(_PO_CLOSED)
 
 
-async def supplier_360(supplier_id: str) -> Optional[Dict[str, Any]]:
+async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None) -> Optional[Dict[str, Any]]:
     """Agregasi 'Supplier 360': profil + PO + tagihan + retur + scorecard +
-    ringkasan keuangan (AP/hutang), daftar dokumen, daftar harga & riwayat harga."""
+    ringkasan keuangan (AP/hutang), daftar dokumen, daftar harga & riwayat harga.
+
+    G4-C susulan gabung (M25) — `ledgers` = jenis hutang yang terlihat pelaku (`vendor_kind.jenis_terlihat`): tagihan,
+    ringkasan keuangan hutang, dan dokumen tagihan hanya jenis itu. `None` = semua jenis (pemanggil sistem)."""
     from services.vendor_bill_service import bill_financials  # hindari import melingkar
+    from services import vendor_kind as _vk
 
     sup = safe_doc(await db.suppliers.find_one({"id": supplier_id}, {"_id": 0}))
     if not sup:
         return None
     pos = await db.purchase_orders.find(
         {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    bill_q: Dict[str, Any] = {"supplier_id": supplier_id}
     bills = await db.vendor_bills.find(
-        {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+        bill_q if ledgers is None else _vk.saring_tagihan(bill_q, tuple(ledgers)),
+        {"_id": 0}).sort("created_at", -1).to_list(200)
     rets = await db.purchase_returns.find(
         {"supplier_id": supplier_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
     price_list = await db.supplier_price_lists.find(

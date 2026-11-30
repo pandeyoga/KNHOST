@@ -29,10 +29,12 @@ from pagination import build_search, envelope, fetch_page, merge_query
 
 Izin = Tuple[str, str]
 
+#: G4-C (M25) — tagihan & pembayaran: pemegang lihat Hutang Usaha ATAU Hutang Biaya; baris disaring per jenis yang
+#: terlihat (`vendor_kind.saring_tagihan`); kontrabon per potret `ap_ledger` (`vendor_kind.saring_kontrabon`).
 SUPPLIER_LISTS: Dict[str, Sequence[Izin]] = {
-    "tagihan": (("vendor_bill", "view"),),
+    "tagihan": (("vendor_bill", "view"), ("expense_bill", "view")),
     "kontrabon": (("contra_bon", "view"),),
-    "pembayaran": (("vendor_bill", "view"),),
+    "pembayaran": (("vendor_bill", "view"), ("expense_bill", "view")),
     "po": (("purchase_order", "view"),),
     "retur": (("purchase_return", "view"),),
     "biaya_masuk": (("landed_cost", "view"),),
@@ -82,6 +84,18 @@ def _ent_q(scope_ids: List[str]) -> Dict[str, Any]:
     return {"entity_id": scope_ids[0]} if len(scope_ids) == 1 else {"entity_id": {"$in": list(scope_ids)}}
 
 
+async def _q_tagihan(sid: str, scope_ids: List[str], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Tagihan pemasok di PT kartu, hanya jenis hutang yang terlihat pelaku (G4-C, M25)."""
+    from services import vendor_kind as vk
+    return vk.saring_tagihan({"supplier_id": sid, **_ent_q(scope_ids)}, await vk.jenis_terlihat(actor))
+
+
+async def _q_kontrabon(sid: str, scope_ids: List[str], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Kontrabon pemasok di PT kartu menurut potret `ap_ledger` yang terlihat pelaku (G4-C, M25)."""
+    from services import vendor_kind as vk
+    return vk.saring_kontrabon({"supplier_id": sid, **_ent_q(scope_ids)}, await vk.jenis_terlihat(actor))
+
+
 def _potong_barang(doc: Dict[str, Any], key: str = "items") -> Dict[str, Any]:
     items = [it for it in (doc.get(key) or []) if isinstance(it, dict)]
     return {**doc, key: items[:MAKS_BARANG], f"{key}_more": max(len(items) - MAKS_BARANG, 0)}
@@ -94,7 +108,7 @@ async def _halaman(coll: str, flt: Dict[str, Any], page: int, page_size: int) ->
 # ─── Daftar ────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def daftar_tagihan(sid, scope_ids, actor, ctx, *, state, page, page_size, q) -> Dict[str, Any]:
     from services.vendor_bill_service import bill_financials
-    flt: Dict[str, Any] = {"supplier_id": sid, **_ent_q(scope_ids)}
+    flt: Dict[str, Any] = await _q_tagihan(sid, scope_ids, actor)
     if state == "open":
         flt.update(kueri_terbuka_tagihan())
     if q:
@@ -107,7 +121,7 @@ async def daftar_tagihan(sid, scope_ids, actor, ctx, *, state, page, page_size, 
 
 async def daftar_kontrabon(sid, scope_ids, actor, ctx, *, state, page, page_size, q) -> Dict[str, Any]:
     from services import contra_bon_service as cbs
-    flt: Dict[str, Any] = {"supplier_id": sid, **_ent_q(scope_ids)}
+    flt: Dict[str, Any] = await _q_kontrabon(sid, scope_ids, actor)
     if state == "open":
         flt.update(kueri_terbuka_kontrabon())
     if q:
@@ -132,7 +146,7 @@ async def daftar_pembayaran(sid, scope_ids, actor, ctx, *, state, page, page_siz
     """Satu agregasi `vendor_bills` ($unwind pembayaran, tanpa yang dibatalkan, terbaru dulu, $facet) — baris berbentuk
     `party_card._payment_rows` (bayar langsung dan pelunasan lewat kontrabon)."""
     from services.party_card import _payment_rows
-    match: Dict[str, Any] = {"supplier_id": sid, **_ent_q(scope_ids)}
+    match: Dict[str, Any] = await _q_tagihan(sid, scope_ids, actor)
     pipe: List[Dict[str, Any]] = [
         {"$match": match}, {"$unwind": "$payments"}, {"$match": {"payments.voided": {"$ne": True}}},
     ]
@@ -242,15 +256,15 @@ async def hitungan(sid: str, scope_ids: List[str], actor: Dict[str, Any], ctx: A
     eq = {"supplier_id": sid, **_ent_q(scope_ids)}
     out: Dict[str, Optional[int]] = {k: None for k in SUPPLIER_LISTS}
     if boleh.get("tagihan"):
-        out["tagihan"] = await db.vendor_bills.count_documents(eq)
+        out["tagihan"] = await db.vendor_bills.count_documents(await _q_tagihan(sid, scope_ids, actor))
     if boleh.get("pembayaran"):
         res = [r async for r in db.vendor_bills.aggregate([
-            {"$match": eq}, {"$unwind": "$payments"}, {"$match": {"payments.voided": {"$ne": True}}},
-            {"$count": "n"}])]
+            {"$match": await _q_tagihan(sid, scope_ids, actor)}, {"$unwind": "$payments"},
+            {"$match": {"payments.voided": {"$ne": True}}}, {"$count": "n"}])]
         out["pembayaran"] = int((res[0] if res else {}).get("n") or 0)
     if boleh.get("kontrabon"):
         from services import contra_bon_service as cbs
-        out["kontrabon"] = await db[cbs.COLL].count_documents(eq)
+        out["kontrabon"] = await db[cbs.COLL].count_documents(await _q_kontrabon(sid, scope_ids, actor))
     if boleh.get("po"):
         out["po"] = await db.purchase_orders.count_documents(eq)
     if boleh.get("retur"):

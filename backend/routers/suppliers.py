@@ -425,7 +425,8 @@ async def get_supplier_360(supplier_id: str, request: Request) -> Dict[str, Any]
     dibaca berhalaman dari `GET /suppliers/{id}/card/{daftar}`; di sini hanya `counts` per daftar."""
     actor = await require_permission(request, "supplier", "view")
     ctx = await entity_ctx(request)
-    data = await supplier_360(supplier_id)
+    from services import vendor_kind as _vk
+    data = await supplier_360(supplier_id, ledgers=await _vk.jenis_terlihat(actor))   # G4-C (M25) per jenis hutang
     if not data:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
     await _tolak_non_produk_tanpa_izin(actor, data)   # G4-C (VB-1)

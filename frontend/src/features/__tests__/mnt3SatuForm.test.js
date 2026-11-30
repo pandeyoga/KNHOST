@@ -244,8 +244,9 @@ const C_SEC = [["ringkasan", [["payment_plan", "view"], ["credit_profile", "view
   ["pembayaran", [["ar_receipt", "view"]]], ["denda_kasus", [["penalty", "view"], ["finance_case", "view"]]],
   ["tindak_lanjut", [["order", "view"]]], ["rekening_koran", [["credit_profile", "view"], ["ar_receipt", "view"]]],
   ["riwayat", [["order", "view"]]]];
-const S_SEC = [["ringkasan", [["vendor_bill", "view"]]], ["tagihan", [["vendor_bill", "view"]]], ["kontrabon", [["contra_bon", "view"]]],
-  ["pembayaran", [["vendor_bill", "view"]]], ["retur", [["purchase_return", "view"]]],
+// G4-C (M25) — tagihan/pembayaran/kepala: Hutang Usaha ATAU Hutang Biaya (cermin `party_card.SUPPLIER_SECTIONS`).
+const S_SEC = [["ringkasan", [["vendor_bill", "view"], ["expense_bill", "view"]]], ["tagihan", [["vendor_bill", "view"], ["expense_bill", "view"]]],
+  ["kontrabon", [["contra_bon", "view"]]], ["pembayaran", [["vendor_bill", "view"], ["expense_bill", "view"]]], ["retur", [["purchase_return", "view"]]],
   ["po_biaya", [["purchase_order", "view"], ["landed_cost", "view"]]], ["penerimaan", [["goods_receipt", "view"], ["purchase_order", "view"]]],
   ["lainnya", [["supplier", "view"]]]];
 const secOf = (perms, table) => table.filter(([, izin]) => izin.some(([r, a]) => can(perms, r, a))).map(([k]) => k);
@@ -261,7 +262,7 @@ const GET_IZIN = [
   // G4-A — pintu daftar kartu (cermin `services/party_card_lists.CUSTOMER_LISTS` & `supplier_card_lists.SUPPLIER_LISTS`).
   [/\/customers\/[^/]+\/card\/orders$/, [["order", "view"]]], [/\/customers\/[^/]+\/card\/shipments$/, [["order", "view"], ["wms", "view"]]],
   [/\/customers\/[^/]+\/card\/penalties$/, [["penalty", "view"]]], [/\/customers\/[^/]+\/card\/cases$/, [["finance_case", "view"]]],
-  [/\/suppliers\/[^/]+\/card\/(tagihan|pembayaran)$/, [["vendor_bill", "view"]]], [/\/suppliers\/[^/]+\/card\/kontrabon$/, [["contra_bon", "view"]]],
+  [/\/suppliers\/[^/]+\/card\/(tagihan|pembayaran)$/, [["vendor_bill", "view"], ["expense_bill", "view"]]], [/\/suppliers\/[^/]+\/card\/kontrabon$/, [["contra_bon", "view"]]],
   [/\/suppliers\/[^/]+\/card\/po$/, [["purchase_order", "view"]]], [/\/suppliers\/[^/]+\/card\/retur$/, [["purchase_return", "view"]]],
   [/\/suppliers\/[^/]+\/card\/biaya_masuk$/, [["landed_cost", "view"]]],
   [/\/suppliers\/[^/]+\/card\/penerimaan$/, [["goods_receipt", "view"], ["purchase_order", "view"]]],

@@ -34,10 +34,12 @@ CUSTOMER_SECTIONS: Sequence[Tuple[str, Sequence[Izin]]] = (
 
 #: Bagian kartu pemasok → izin (salah satu cukup).
 SUPPLIER_SECTIONS: Sequence[Tuple[str, Sequence[Izin]]] = (
-    ("ringkasan", (("vendor_bill", "view"),)),          # kepala: saldo hutang, jatuh tempo 7 hari, uang muka
-    ("tagihan", (("vendor_bill", "view"),)),
+    # G4-C (M25) — tagihan/pembayaran/kepala: pemegang lihat Hutang Usaha ATAU Hutang Biaya; isinya disaring per jenis
+    # yang terlihat (`vendor_kind.jenis_terlihat`, `supplier_card_lists`).
+    ("ringkasan", (("vendor_bill", "view"), ("expense_bill", "view"))),   # kepala: saldo hutang, jatuh tempo, uang muka
+    ("tagihan", (("vendor_bill", "view"), ("expense_bill", "view"))),
     ("kontrabon", (("contra_bon", "view"),)),
-    ("pembayaran", (("vendor_bill", "view"),)),
+    ("pembayaran", (("vendor_bill", "view"), ("expense_bill", "view"))),
     ("retur", (("purchase_return", "view"),)),
     ("po_biaya", (("purchase_order", "view"), ("landed_cost", "view"))),   # PO & Biaya Masuk
     ("penerimaan", (("goods_receipt", "view"), ("purchase_order", "view"))),   # G4-A — Penerimaan barang (GRN)
@@ -139,6 +141,9 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
 
     lihat_tagihan = "tagihan" in sec
     if lihat_tagihan:
+        # G4-C T8 (M25) — tagihan biaya hanya bagi pemegang `expense_bill.view` (`vendor_kind.saring_tagihan`).
+        from services import vendor_kind as _vk
+        tagihan_q = _vk.saring_tagihan({"supplier_id": sid, **ent_q}, await _vk.jenis_terlihat(actor))
         # Kepala kartu: per PT, tanpa dijumlah lintas PT (N3).
         hari_ini = rb.tanggal_buku()
         from services.nilai_pengaturan import nilai

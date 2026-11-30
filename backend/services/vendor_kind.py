@@ -154,3 +154,17 @@ def saring_tagihan(query: Dict[str, Any], terlihat: Tuple[str, ...], ledger: str
     out = dict(query)
     out["$and"] = list(query.get("$and") or []) + [syarat]
     return out
+
+
+def saring_kontrabon(query: Dict[str, Any], terlihat: Tuple[str, ...]) -> Dict[str, Any]:
+    """Saringan Mongo kontrabon (`contra_bons`) per potret `ap_ledger`: kontrabon Hutang Biaya hanya bila jenis `biaya`
+    terlihat; kontrabon Hutang Usaha bila jenis `usaha` terlihat ATAU pelaku tidak memegang izin lihat tagihan jenis apa
+    pun (pemegang `contra_bon.view` saja = perilaku sebelum G4-C). Syarat masuk ke `$and` (kunci atas tidak diubah).
+    G4-C susulan gabung — daftar & hitungan kartu pemasok (`supplier_card_lists`)."""
+    biaya = BIAYA in terlihat
+    usaha = USAHA in terlihat or not terlihat
+    if biaya and usaha:
+        return dict(query)
+    out = dict(query)
+    out["$and"] = list(query.get("$and") or []) + [{"ap_ledger": BIAYA} if biaya else {"ap_ledger": {"$ne": BIAYA}}]
+    return out
