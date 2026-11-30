@@ -730,6 +730,8 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     # G5-A T2 (E6) — "Terima titipan": seluruh uang baru menjadi titipan PT kwitansi; tanpa alokasi, tanpa titipan lama,
     # tanpa keputusan selisih (400 sebelum tulisan apa pun).
     if payload.get("jadikan_titipan"):
+        from services.payment_report_service import periksa_pelanggan_titipan
+        periksa_pelanggan_titipan(customer)   # G5-A R1 (T2 Minor) — pelanggan nonaktif / sudah digabung → 400
         if payload.get("allocations"):
             raise HTTPException(status_code=400, detail=PESAN_TITIPAN_ALOKASI)
         if use_deposit_amount > EPS:

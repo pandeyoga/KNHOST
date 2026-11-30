@@ -106,6 +106,20 @@ HEADER_ULANG = {"X-Idempotency-Retry": "true"}
 JENIS_TITIPAN = "titipan"
 LABEL_TITIPAN = "Titipan (tanpa pesanan)"
 PESAN_TITIPAN_SAMA = "Laporan titipan yang sama masih menunggu dicek"
+#: G5-A R1 (tinjauan T2 Minor) — titipan baru hanya untuk pelanggan aktif (Lapor titipan & Terima titipan).
+PESAN_PELANGGAN_NONAKTIF = "Pelanggan {nama} nonaktif — aktifkan dulu sebelum mencatat titipan."
+PESAN_PELANGGAN_DIGABUNG = ("Pelanggan {nama} sudah digabung ke pelanggan lain — catat titipannya di pelanggan "
+                            "tujuan penggabungan.")
+
+
+def periksa_pelanggan_titipan(customer: Dict[str, Any]) -> None:
+    """G5-A R1 (T2 Minor) — 400 berkalimat bila pelanggan nonaktif / sudah digabung (tanpa tulisan)."""
+    st = (customer or {}).get("status") or "active"
+    nama = (customer or {}).get("name") or ""
+    if st == "merged":
+        raise HTTPException(status_code=400, detail=PESAN_PELANGGAN_DIGABUNG.format(nama=nama))
+    if st == "inactive":
+        raise HTTPException(status_code=400, detail=PESAN_PELANGGAN_NONAKTIF.format(nama=nama))
 #: G5-A R1 (tinjauan T2 I-2, keputusan lead) — pagar catat ganda: uang yang dilaporkan lewat Lapor titipan tidak dicatat
 #: lagi lewat kwitansi lain (kwitansi dari mutasi, Terima titipan manual) selama laporannya menunggu.
 PESAN_TITIPAN_TERTUNDA = ("Putuskan dulu laporan titipan {nomor}: Terima bila uangnya ini (bisa bersama mutasi bank di "
@@ -290,9 +304,11 @@ async def create_report_titipan(customer: Dict[str, Any], entity_id: str, payloa
     """G5-A T2 (E6 + B3) — laporan bayar TANPA pesanan untuk pelanggan di PT `entity_id` (PT sesi; pagar milik router).
     Aturan isian sama dengan laporan berpesanan (nominal > 0, tanggal sah, cara bayar non-tunai tanpa jatuh tempo, rekening
     penerimaan PT itu, nomor referensi bila PT memintanya — `ar_receipt_service.syarat_uang_masuk`), tanpa pemeriksaan
-    pesanan. Potret empat mata `lapor_bayar` saat diajukan (sama dengan laporan berpesanan)."""
+    pesanan. Potret empat mata `lapor_bayar` saat diajukan (sama dengan laporan berpesanan). G5-A R1 — pelanggan nonaktif /
+    sudah digabung → 400 (`periksa_pelanggan_titipan`)."""
     from services import payment_method_service as pms
     from services.bank_account_change_service import daftar_penerima
+    periksa_pelanggan_titipan(customer)
     try:
         amount = float(payload.get("amount") or 0)
     except (TypeError, ValueError):
@@ -529,12 +545,16 @@ async def _tulis_diterima(saring: Dict[str, Any], receipt: Dict[str, Any], actor
     """SATU tulisan `diterima` (CAS pada `saring`): kwitansi + pemutus + riwayat status, klaim dicabut. → dokumen sesudah,
     atau `None` bila CAS kalah. Dipakai Terima (`_selesai_diterima`) dan penyapu pesanan mati (R13).
 
-    G4-B T1 (D2) — kwitansi bertitipan: `lebih_bayar_titipan` ditulis dan riwayat menyebut kelebihannya."""
+    G4-B T1 (D2) — kwitansi bertitipan: `lebih_bayar_titipan` ditulis dan riwayat menyebut kelebihannya. G5-A R1 (T2
+    Minor, probe P2) — kwitansi laporan TITIPAN (`jadikan_titipan`) bukan lebih bayar: tanpa `lebih_bayar_titipan`,
+    riwayat "seluruhnya titipan pelanggan"."""
     from core_utils import rupiah
     p = _pelaku(actor)
     now = now_iso()
-    titipan = titipan_kwitansi(receipt)
+    murni = bool(receipt.get("jadikan_titipan"))
+    titipan = 0.0 if murni else titipan_kwitansi(receipt)
     note = (f"Kwitansi {receipt.get('number', '')}" + (f" — {catatan}" if catatan else "")
+            + (f" — {rupiah(receipt.get('amount') or 0)} seluruhnya titipan pelanggan" if murni else "")
             + (f" — kelebihan {rupiah(titipan)} jadi titipan pelanggan" if titipan else ""))
     return await db.payment_reports.find_one_and_update(
         saring,
@@ -815,7 +835,11 @@ async def _terima_titipan(report: Dict[str, Any], actor: Dict[str, Any], *,
         try:
             receipt = await ars.create_receipt(isi_kwitansi_titipan(rep, bank_line), actor)
         except BaseException as exc:
-            tuntas = await _kwitansi_laporan(rep["id"])
+            try:   # G5-A R1 (T2 Minor) — sama dengan `terima`: galat pemeriksaan tidak menggantikan galat asli
+                tuntas = await _kwitansi_laporan(rep["id"])
+            except Exception as err:  # noqa: BLE001 — galat asli yang diteruskan
+                logger.error("[payment_report] kwitansi laporan titipan %s tidak bisa diperiksa: %s", rep["id"], err)
+                tuntas = None
             if tuntas is None:
                 await _kembali_menunggu(rep["id"], token, actor, exc)
                 if isinstance(exc, DuplicateKeyError):
@@ -925,8 +949,11 @@ async def tutup_laporan_pesanan_mati() -> int:
     `memproses` yang masih baru dibiarkan (pemeriksaan pesanan mati milik Terima sendiri). Aman diulang. → jumlah laporan
     yang ditutup (ditolak + diterima)."""
     basi = _basi_sebelum()
+    # G5-A R1 (T2 Minor) — laporan titipan (tanpa pesanan) tidak pernah ditutup penyapu ini: tidak dimuat (dulu memakan
+    # jatah 500 baris sehingga laporan pesanan mati di belakangnya tidak tersapu).
     rows = await db.payment_reports.find(
-        {"$or": [{"status": MENUNGGU}, {"status": MEMPROSES, "claim.at": {"$lt": basi}}]}, {"_id": 0}).to_list(500)
+        {"$or": [{"status": MENUNGGU}, {"status": MEMPROSES, "claim.at": {"$lt": basi}}],
+         "jenis": {"$ne": JENIS_TITIPAN}}, {"_id": 0}).to_list(500)
     if not rows:
         return 0
     mati = {o["id"]: o async for o in db.sales_orders.find(
