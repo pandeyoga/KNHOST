@@ -189,7 +189,19 @@ PRASYARAT: Dict[Pasangan, str] = {
     ("costing", "view"): "harga_pokok", ("od_pricing", "view_cost"): "harga_pokok",
     ("ai", "view_margin"): "harga_pokok", ("ai", "view_stock_value"): "harga_pokok",
     ("incentive", "view_margin"): "harga_pokok",
+    # M39 (a) pengguna tersamar tidak mengajukan harga khusus / mengubah harga baris; (b) tidak menyetujui dokumen
+    # bernilai — izin tulis/setujui harga jual berlaku bersama izin lihat harga jual.
+    ("order", "approve"): "harga_jual", ("order", "override"): "harga_jual", ("order", "approve_price_edit"): "harga_jual",
+    ("price_approval", "create"): "harga_jual", ("price_approval", "update"): "harga_jual",
+    ("price_approval", "approve"): "harga_jual", ("price_approval", "reject"): "harga_jual",
+    ("od_pricing", "set_price"): "harga_jual", ("od_pricing", "lock"): "harga_jual",
+    ("sample_order", "approve_payment"): "harga_jual",
 }
+# Pemegang pasangan bersyarat hari ini = penerima awal kelompoknya (tidak ada yang berubah pada hari pertama).
+for (_res, _act), _kel in PRASYARAT.items():
+    if _kel in SUMBER and ((_res, _act),) not in SUMBER[_kel]:
+        SUMBER[_kel].append(((_res, _act),))
+del _res, _act, _kel
 
 
 def prasyarat_terpenuhi(perms: Mapping[str, Any], res: str, act: str) -> bool:
@@ -355,6 +367,21 @@ EKSPOR: Dict[str, Dict[str, Any]] = {
     "journal_entries": _e("laporan_keuangan"), "journal_proposals": _e("laporan_keuangan"),
     "hr_employees": _e("komisi_gaji"), "hr_payslips": _e("komisi_gaji"), "sales_targets": _e("komisi_gaji"),
 }
+#: Daftar Tanya KN (`ai_tools.list_records`, jenis `record_type`) → kelompok kolom bersatuan Rupiah. `pending_approvals`
+#: campuran: baris "Pesanan penjualan" = harga jual, "Purchase order" = harga beli.
+AI_DAFTAR: Dict[str, Tuple[str, ...]] = {
+    "sales_orders": ("harga_jual",), "open_orders": ("harga_jual",),
+    "ar_open_items": ("harga_jual", "piutang"), "overdue_invoices": ("harga_jual", "piutang"),   # sisa per pesanan
+    "customer_payments": ("harga_jual", "piutang"),   # nominal kwitansi per pesanan (M36 d)
+    "returns": ("harga_jual",), "pending_approvals": ("harga_jual", "harga_beli"),
+    "purchase_orders": ("harga_beli",), "overdue_purchase_orders": ("harga_beli",), "incoming_goods": ("harga_beli",),
+    "vendor_bills_due": ("hutang",),
+}
+AI_DAFTAR_PER_BARIS: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "pending_approvals": {"Pesanan penjualan": ("harga_jual",), "Purchase order": ("harga_beli",)},
+}
+#: Dokumen Tanya KN (`ai_tools.get_document`) → jenis penyamaran.
+AI_DOKUMEN: Dict[str, str] = {"sales_order": "dokumen_penjualan", "sales_return": "dokumen_penjualan"}
 #: Metrik Tanya KN bersatuan Rupiah (`analytics_catalog.METRICS`, `unit == "idr"`) → kelompok. Kelompok aktif dipasang
 #: sebagai syarat metrik (`analytics_catalog`, M42 a: dijawab "nominal disembunyikan"); kelompok rencana terdaftar.
 METRIK: Dict[str, Tuple[str, ...]] = {

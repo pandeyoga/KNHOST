@@ -66,7 +66,8 @@ DINAMIS: Dict[Pair, Tuple[str, str]] = {
 #: Golongan 4 — menunggu unit KP-T4. KP-T4 selesai: kosong, dan harus tetap kosong.
 MENUNGGU_KPT4: Dict[Pair, str] = {}
 
-TIDAK_DIHITUNG = {"permissions_config.py", "access_modules.py", "bootstrap.py"}
+TIDAK_DIHITUNG = {"permissions_config.py", "access_modules.py", "bootstrap.py",
+                  "nominal_registry.py"}   # G3-C — data registri nominal (pasangan sumber/syarat), bukan pemeriksa
 _UJI = re.compile(r"^(test_|backend_test)|_test\.py$|_smoke|_fase")
 
 

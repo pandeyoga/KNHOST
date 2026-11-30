@@ -462,6 +462,12 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     for _it in payload.items:
         if _it.requested_price and not _it.is_sample and not (_it.special_price_reason or "").strip():
             raise HTTPException(status_code=400, detail="Alasan wajib diisi untuk setiap permintaan harga khusus.")
+    # G3-C (M39 a) — mengetik harga (harga khusus, harga sample) butuh izin LIHAT harga jual: tanpa harga pembanding
+    # orang tidak bisa menawar. Membuat pesanan dengan harga otomatis tetap boleh (07 §4.3).
+    if any((_it.requested_price and not _it.is_sample) or getattr(_it, "sample_price", None) is not None
+           for _it in payload.items):
+        from services.nominal import wajib_lihat
+        await wajib_lihat(actor, "harga_jual", "mengajukan harga khusus atau mengetik harga sample")
     order_id = new_id("so")
     # Sub-fase 1.7 — resolve allocation policy (system→customer→order override)
     alloc_policy = await get_allocation_policy(entity_id, customer)

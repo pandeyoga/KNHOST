@@ -332,3 +332,54 @@ def kena_jalur(jenis: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
     if jenis.startswith("cetak_daftar:"):
         return perlu_samar_cetak(jenis.split(":", 1)[1], hidden)
     return kena((reg.JENIS.get(jenis) or {}).get("kelompok"), hidden)
+
+
+# ─── Tanya KN (M42 a) ──────────────────────────────────────────────────────────────────────────────────────────────
+async def samarkan_daftar_ai(record_type: str, rows: Any, cols: Any, user: Optional[Dict[str, Any]]) -> Any:
+    """Hasil alat daftar Tanya KN: kolom bersatuan Rupiah (`unit == "idr"`) disamarkan bila kelompok jenis daftar
+    (`nominal_registry.AI_DAFTAR`, per baris untuk daftar campuran) tersembunyi — SEBELUM hasil masuk ke model."""
+    kel = reg.AI_DAFTAR.get(record_type)
+    hidden = await tersembunyi_untuk(user)
+    if not kel or not kena(kel, hidden) or not isinstance(rows, list):
+        return rows
+    idr = {c.get("key") for c in cols or [] if isinstance(c, dict) and c.get("unit") == "idr"}
+    per = reg.AI_DAFTAR_PER_BARIS.get(record_type)
+    out = []
+    for r in rows:
+        rk = per.get(str((r or {}).get("type") or ""), kel) if per else kel
+        if isinstance(r, dict) and kena(rk, hidden):
+            r = {k: (reg.MASK if k in idr and v is not None else samarkan_teks(v)) for k, v in r.items()}
+        out.append(r)
+    return out
+
+
+async def samarkan_dokumen_ai(doc_type: str, doc: Any, user: Optional[Dict[str, Any]]) -> Any:
+    """Dokumen Tanya KN (`get_document`) — jenis penjualan disamarkan dengan aturan dokumen penjualan."""
+    jenis = reg.AI_DOKUMEN.get(doc_type)
+    return samarkan(doc, jenis, await tersembunyi_untuk(user)) if jenis else doc
+
+
+# ─── Wewenang yang butuh melihat (M39) ─────────────────────────────────────────────────────────────────────────────
+async def wajib_lihat(user: Dict[str, Any], kelompok: str, aksi: str) -> None:
+    """403 berkalimat manusia bila `user` tidak memegang izin lihat kelompok `kelompok` (M39 a/b)."""
+    if kelompok in await tersembunyi_untuk(user):
+        from dependencies import denied
+        lbl = (reg.KELOMPOK.get(kelompok) or {}).get("label", kelompok)
+        raise denied([(reg.SUMBER_DAYA, kelompok)], detail=(
+            f"Anda belum punya akses untuk {aksi}, karena nominalnya disembunyikan untuk peran Anda. Minta Admin "
+            f"menyalakan “{lbl}” di modul 'Visibilitas Nominal'."))
+
+
+def peringatan_peran(perms: Mapping[str, Any]) -> Dict[str, Any]:
+    """Untuk editor & ringkasan peran (M39 b; 12-SW-07/DP-07): kelompok yang tersamar bagi peran ini dan izin yang
+    tidak berlaku karena izin lihat nominal syaratnya tidak dipasang."""
+    from access_modules import ACTION_LABEL, RESOURCE_LABEL
+    hidden = tersembunyi(perms or {})
+    tersamar = [reg.KELOMPOK[k]["label"] for k in reg.AKTIF if k in hidden and reg.sumber_terpenuhi(perms or {}, k)]
+    tidak_berlaku = []
+    for (res, act), kel in reg.PRASYARAT.items():
+        if act in ((perms or {}).get(res) or []) and kel in hidden:
+            izin = ACTION_LABEL.get(f"{res}.{act}") or ACTION_LABEL.get(act) or act
+            tidak_berlaku.append(f"“{izin}” di {RESOURCE_LABEL.get(res, res)} tidak berlaku tanpa "
+                                 f"“{reg.KELOMPOK[kel]['label']}” (Visibilitas Nominal).")
+    return {"tersamar": tersamar, "tidak_berlaku": tidak_berlaku}

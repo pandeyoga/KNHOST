@@ -86,6 +86,9 @@ async def _approvals_of(rid: Optional[str], rank_label: str) -> Any:
     return out
 
 
+from services.nominal import peringatan_peran  # noqa: E402 — G3-C
+
+
 async def role_summary(rid: Optional[str], *, perms: Optional[Dict[str, Any]] = None, base_role: Optional[str] = None,
                        traits: Optional[Dict[str, Any]] = None, cross_entity: Optional[bool] = None) -> Dict[str, Any]:
     """Ringkasan "peran ini akhirnya bisa apa" (spesifikasi PR-T6 §Server 2): halaman awal, data yang terlihat,
@@ -136,6 +139,9 @@ async def role_summary(rid: Optional[str], *, perms: Optional[Dict[str, Any]] = 
         "modules": modules,
         "risky": risky,
         "follows_base": [f"{TRAIT_TEXT[k]} mengikuti {base_label}" for k in follows] if base_label else [],
+        # G3-C (M39 b; 12-SW-07) — kelompok nominal yang tampil "Rp ••••" bagi peran ini + izin yang tidak berlaku
+        # karena izin lihat nominal syaratnya tidak dipasang.
+        "nominal": peringatan_peran(perms or {}),
     }
 
 
