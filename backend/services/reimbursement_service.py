@@ -660,7 +660,19 @@ async def _jurnal_dan_selesai(doc: Dict[str, Any], actor: Dict[str, Any], *, rai
 
 
 def _kunci_masukan(doc: Dict[str, Any]) -> str:
-    return f"reimbursement:{doc['id']}"
+    """Kunci sumber masukan gaji klaim. G5-C R1 (T4 M1) — bergenerasi: masukan yang dibatalkan HR lalu dikirim ulang
+    memakai `reimbursement:<id>#<n>` (generasi 0 = bentuk lama)."""
+    gen = int((doc.get("hutang") or {}).get("gaji_gen") or 0)
+    return f"reimbursement:{doc['id']}" if gen <= 0 else f"reimbursement:{doc['id']}#{gen}"
+
+
+async def _masukan_dibatalkan(doc: Dict[str, Any]) -> bool:
+    """Klaim jalur slip yang masukan gajinya sudah dibatalkan (mis. oleh HR di SDM › Masukan): hutang masih terbuka di
+    2-1650 dan tidak akan dilunasi gaji → boleh dikirim ulang (Setujui lagi) atau dibayar Finance."""
+    h = doc.get("hutang") or {}
+    if doc.get("cara_bayar") != "slip_gaji" or h.get("status") != "lewat_gaji":
+        return False
+    return ((await status_gaji(doc)) or {}).get("status") == "cancelled"
 
 
 async def _kirim_ke_gaji(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
@@ -728,17 +740,28 @@ async def repost(doc_id: str, actor: Dict[str, Any], *, http: bool = False) -> D
 
 
 async def _teruskan_gaji(doc_id: str, actor: Dict[str, Any]) -> None:
-    """Setujui lagi pada klaim disetujui berjurnal: kiriman slip gaji yang tertunda diteruskan di bawah klaim dokumen."""
+    """Setujui lagi pada klaim disetujui berjurnal: kiriman slip gaji yang tertunda diteruskan di bawah klaim dokumen.
+    G5-C R1 (T4 M1) — masukan yang dibatalkan HR → hutang dibuka lagi (generasi kunci berikutnya) lalu dikirim ulang."""
     from services import atomic_claim as _saga
     doc = await _ambil(doc_id)
-    if doc.get("cara_bayar") != "slip_gaji" or (doc.get("hutang") or {}).get("status") != "open":
+    h = doc.get("hutang") or {}
+    batal = await _masukan_dibatalkan(doc)
+    if doc.get("cara_bayar") != "slip_gaji" or (h.get("status") != "open" and not batal):
         return
     lk = await _saga.claim(COLL, doc_id, "reimbursement_ke_gaji",
-                           precondition={"status": DISETUJUI, "hutang.status": "open"},
+                           precondition={"status": DISETUJUI, "hutang.status": h.get("status")},
                            actor=(actor or {}).get("name") or "",
                            detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
+        if batal and await _masukan_dibatalkan(lk):
+            gen = int((lk.get("hutang") or {}).get("gaji_gen") or 0) + 1
+            await db[COLL].update_one(
+                {"id": doc_id, f"{_saga.LOCK}.token": token, "hutang.status": "lewat_gaji"},
+                {"$set": {"hutang.status": "open", "hutang.gaji_gen": gen, "hutang.pay_input_id": "",
+                          "hutang.gaji_error": "", "updated_at": now_iso()},
+                 "$push": {"jejak": _jejak("kirim_ulang_gaji", actor, "masukan gaji sebelumnya dibatalkan")}})
+            lk = await _ambil(doc_id)
         await _kirim_ke_gaji(lk, actor)
     finally:
         await _saga.release(COLL, doc_id, token)
@@ -793,9 +816,12 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
     h = doc.get("hutang") or {}
     if doc.get("status") == DISETUJUI and h.get("status") == "paid":
         return await rincian(doc_id)
-    if doc.get("cara_bayar") != "finance":
+    # G5-C R1 (T4 M1) — klaim slip yang masukan gajinya dibatalkan HR boleh dibayar Finance (tidak macet). Masukan yang
+    # masih hidup → 409 (uang tidak keluar dua kali: gaji + kas).
+    alih = await _masukan_dibatalkan(doc)
+    if doc.get("cara_bayar") != "finance" and not alih:
         raise _galat(409, f"Klaim {_nomor(doc)} dibayar lewat slip gaji, bukan oleh Finance.")
-    if doc.get("status") != DISETUJUI or h.get("status") != "open":
+    if doc.get("status") != DISETUJUI or h.get("status") != ("lewat_gaji" if alih else "open"):
         raise _galat(409, f"Klaim {_nomor(doc)} tidak punya hutang reimburse terbuka"
                           + (" (jurnal pengakuannya belum terbit — ulangi dari Posting Gagal)."
                              if doc.get("status") == DISETUJUI and doc.get("gl_status") != "posted" else "."))
@@ -815,12 +841,14 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
     except gl.ClosedPeriodError as exc:
         raise _galat(409, str(exc)) from exc
     hutang_acc = await akun_hutang(eid)
-    lk = await _saga.claim(COLL, doc_id, "reimbursement_bayar", precondition={"status": DISETUJUI,
-                                                                             "hutang.status": "open"},
+    lk = await _saga.claim(COLL, doc_id, "reimbursement_bayar",
+                           precondition={"status": DISETUJUI, "hutang.status": "lewat_gaji" if alih else "open"},
                            actor=(actor or {}).get("name") or "",
                            detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
+        if alih and not await _masukan_dibatalkan(lk):
+            raise _galat(409, f"Klaim {_nomor(lk)} dibayar lewat slip gaji, bukan oleh Finance.")
         try:
             kas = await cash_ledger.create_cash(
                 entity_id=eid, direction="out", amount=_f(h.get("amount")), ref_type=SOURCE_TYPE, ref_id=doc_id,
@@ -836,8 +864,10 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
         upd = _saga.finish_set({"hutang.status": "paid", "hutang.cash_id": kas.get("id") or "",
                                 "hutang.cash_number": kas.get("number") or "", "hutang.account_id": rek["account_id"],
                                 "hutang.paid_at": now_iso(), "hutang.paid_by": (actor or {}).get("name") or "",
-                                "hutang.paid_by_id": (actor or {}).get("id") or "", "updated_at": now_iso()})
-        upd["$push"] = {"jejak": _jejak("bayar", actor, f"kas {kas.get('number') or ''}".strip())}
+                                "hutang.paid_by_id": (actor or {}).get("id") or "", "hutang.dialihkan_finance": alih,
+                                "updated_at": now_iso()})
+        upd["$push"] = {"jejak": _jejak("bayar", actor, f"kas {kas.get('number') or ''}".strip()
+                                        + (" — masukan gaji dibatalkan, dibayar Finance" if alih else ""))}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
         await _saga.release(COLL, doc_id, token)

@@ -533,3 +533,79 @@ async def test_R1_T3M3_tanggal_bayar_dinormalisasi(klien, db, pt):
     assert r.status_code == 200, r.text
     kas = await db.cash_transactions.find_one({"ref_type": "reimbursement_claim", "ref_id": cid}, {"_id": 0})
     assert kas["txn_date"] == tanggal_buku(f"{HARI}T20:00:00+00:00")
+
+
+# ── T4 — reimbursement lewat slip gaji ───────────────────────────────────────────────────────────────────────────────
+PERIODE = "2026-12"
+
+
+@pytest.fixture(scope="module")
+async def slip(pt, db, akun, sesi, peran_tanpa_acuan):
+    """PT slip gaji sendiri (komponen pendapatan berakun hutang reimburse) + karyawan HR yang bertaut akun pengaju."""
+    from pembantu import pt_uji
+    from services import hr_pay_components as comps
+    eid = await pt_uji("G5CR1S")
+    await comps.create_component(eid, {"code": "REIMBURSE", "name": "Reimbursement", "kind": "pendapatan",
+                                       "calc": "masukan", "bucket": "other_earnings", "taxable": False,
+                                       "account_code": "2-1650"}, {"name": "uji"})
+    r_k = await peran_tanpa_acuan({"reimbursement": ["view", "create"]}, label="Karyawan Slip R1 G5C")
+    r_f = await peran_tanpa_acuan({"reimbursement": ["view", "create", "approve", "pay", "void"],
+                                   "payroll": ["approve"]}, label="Finance Slip R1 G5C")
+    k = await akun(r_k, entitas=(eid,))
+    f = await akun(r_f, entitas=(eid,))
+    await db.hr_employees.insert_one({"id": "emp_g5cr1s", "code": "EMP-R1S", "name": k["name"], "entity_id": eid,
+                                      "status": "active", "user_id": k["id"], "base_salary": 5_000_000})
+    await db.bank_accounts.insert_one({"id": "ba_g5cr1s_bank", "name": "BCA Slip R1", "account_type": "bank",
+                                       "cash_type": "kas_besar", "entity_id": eid, "is_active": True,
+                                       "status": "active", "opening_balance": 5_000_000})
+    return {"id": eid, "k": k, "hk": await sesi(k, entitas=eid), "hf": await sesi(f, entitas=eid),
+            "h": {**pt["h"], "X-Entity-Id": eid}}
+
+
+async def _klaim_slip(klien, slip, amount=60_000, **kw):
+    r = await klien.post(RMB, headers={**slip["hk"], "Idempotency-Key": f"g5cr1-slip-{next(_n)}"},
+                         json={"lines": [{"tanggal": HARI, "category": "atk", "uraian": "Materai slip",
+                                          "amount": amount}], "cara_bayar": "slip_gaji", "periode_gaji": PERIODE,
+                               **kw})
+    assert r.status_code == 200, r.text
+    c = r.json()
+    r = await klien.post(f"{RMB}/{c['id']}/ajukan", headers=slip["hk"])
+    assert r.status_code == 200, r.text
+    return c["id"]
+
+
+async def test_R1_T4M1_masukan_dibatalkan_hr_dikirim_ulang(klien, db, slip):
+    """Probe T4 P1 peninjau: HR membatalkan masukan reimbursement → klaim macet (Setujui lagi tidak mengirim, Bayar 409).
+    Kini Setujui lagi mengirim ulang (kunci sumber generasi berikutnya → masukan baru disahkan)."""
+    cid = await _klaim_slip(klien, slip)
+    c = (await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])).json()
+    pid = c["hutang"]["pay_input_id"]
+    r = await klien.post(f"/api/hr/payroll/inputs/{pid}/cancel", headers=slip["hf"], json={"reason": "dikira dobel HR"})
+    assert r.status_code == 200, r.text
+    j = (await klien.get(f"{RMB}/{cid}", headers=slip["hf"])).json()
+    assert j["gaji"]["status"] == "cancelled" and j["hutang"]["status"] == "lewat_gaji"
+    r = await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])
+    j = r.json()
+    assert r.status_code == 200 and j["hutang"]["status"] == "lewat_gaji", r.text
+    assert j["hutang"]["pay_input_id"] != pid and j["gaji"]["status"] == "approved"
+    baru = await db.hr_pay_inputs.find_one({"id": j["hutang"]["pay_input_id"]}, {"_id": 0})
+    assert baru["source_key"] == f"reimbursement:{cid}#1" and baru["amount"] == 60_000
+    assert await db.hr_pay_inputs.count_documents({"source_ref.id": cid, "status": {"$ne": "cancelled"}}) == 1
+
+
+async def test_R1_T4M1_masukan_dibatalkan_hr_dibayar_finance(klien, db, slip):
+    cid = await _klaim_slip(klien, slip, amount=70_000)
+    c = (await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])).json()
+    await klien.post(f"/api/hr/payroll/inputs/{c['hutang']['pay_input_id']}/cancel", headers=slip["hf"],
+                     json={"reason": "dibayar tunai saja"})
+    r = await klien.post(f"{RMB}/{cid}/bayar", headers=slip["hf"],
+                         json={"account_id": "ba_g5cr1s_bank", "tanggal": HARI})
+    j = r.json()
+    assert r.status_code == 200 and j["hutang"]["status"] == "paid" and j["hutang"]["dialihkan_finance"] is True, r.text
+    assert await db.cash_transactions.count_documents({"ref_type": "reimbursement_claim", "ref_id": cid}) == 1
+    # masukan gaji yang masih hidup → Bayar Finance tetap 409 (uang tidak keluar dua kali)
+    cid2 = await _klaim_slip(klien, slip, amount=20_000)
+    assert (await klien.post(f"{RMB}/{cid2}/approve", headers=slip["hf"])).status_code == 200
+    r = await klien.post(f"{RMB}/{cid2}/bayar", headers=slip["hf"],
+                         json={"account_id": "ba_g5cr1s_bank", "tanggal": HARI})
+    assert r.status_code == 409 and "slip gaji" in r.json()["detail"], r.text

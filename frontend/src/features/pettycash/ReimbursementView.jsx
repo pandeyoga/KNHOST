@@ -54,8 +54,13 @@ export const OLEH_SAYA = "__saya__";
 const JENIS_KAS = [{ value: "kas_kecil", label: "Kas Kecil (tunai)" }, { value: "kas_besar", label: "Bank (transfer)" }];
 
 const sama = (doc, user) => !!doc?.pengaju?.id && doc.pengaju.id === user?.id;
-/** Tombol baris "Bayar": klaim disetujui jalur Finance yang hutangnya terbuka. */
-export const bolehBayarKlaim = (r) => r?.status === "disetujui" && r?.cara_bayar === "finance" && r?.hutang?.status === "open";
+/** G5-C R1 (T4 M1) — klaim lewat slip gaji yang masukan gajinya dibatalkan HR (rincian `gaji.status`): bisa dikirim ulang ke
+ *  slip gaji (Setujui lagi) atau dibayar Finance. */
+export const gajiDibatalkan = (r) => r?.status === "disetujui" && r?.cara_bayar === "slip_gaji"
+  && r?.hutang?.status === "lewat_gaji" && r?.gaji?.status === "cancelled";
+/** Tombol "Bayar": klaim disetujui jalur Finance yang hutangnya terbuka, atau klaim slip yang masukan gajinya batal. */
+export const bolehBayarKlaim = (r) => (r?.status === "disetujui" && r?.cara_bayar === "finance" && r?.hutang?.status === "open")
+  || gajiDibatalkan(r);
 
 export default function ReimbursementView({ currentUser, selectedEntity = "all", entities = [], statusAwal = "" }) {
   const perms = currentUser?.permissions || {};
@@ -494,6 +499,10 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
             {bolehBatal && (
               <button type="button" data-testid="rmb-batal-btn" className="secondary-button btn-sm whitespace-nowrap" disabled={busy}
                 onClick={batal}><Ban size={13} aria-hidden="true" /> Batalkan</button>)}
+            {canApprove && gajiDibatalkan(doc) && (
+              <button type="button" data-testid="rmb-kirim-ulang-btn" className="secondary-button btn-sm whitespace-nowrap"
+                disabled={busy} onClick={() => act("approve", {}, `${doc.number} dikirim ulang ke slip gaji.`)}>
+                <Send size={13} aria-hidden="true" /> Kirim ulang ke slip gaji</button>)}
             {canPay && bolehBayarKlaim(doc) && onPay && (
               <button type="button" data-testid="rmb-bayar-btn" className="primary-button btn-sm whitespace-nowrap" disabled={busy}
                 onClick={() => onPay(doc)}><HandCoins size={13} aria-hidden="true" /> Bayar {rupiahText(h.amount)}</button>)}
@@ -516,6 +525,10 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
               Slip gaji {formatPeriodId(doc.gaji.periode || doc.periode_gaji)}: {doc.gaji.status_label || "—"}
               {doc.gaji.run_number ? ` · ${doc.gaji.run_number}` : ""}</p>)}
           {h.gaji_error && <p className="text-fs-12 text-kn-danger-text" data-testid="rmb-gaji-error">{h.gaji_error}</p>}
+          {gajiDibatalkan(doc) && (
+            <p className="text-fs-12 text-kn-warning-text" data-testid="rmb-gaji-batal">
+              Masukan gaji klaim ini dibatalkan, jadi hutangnya belum dilunasi gaji. Kirim ulang ke slip gaji, atau bayar lewat
+              Finance.</p>)}
           <div className="grid gap-2 sm:grid-cols-2">
             <Meta k="Karyawan" v={nama} testId="rmb-detail-karyawan" />
             <Meta k="PT" v={entityShortById(entities, doc.entity_id)} />

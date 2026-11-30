@@ -396,4 +396,26 @@ describe("Kas Kecil › Reimbursement", () => {
     expect(mockAskReason.mock.calls[0][0].message).toBeTruthy();
     expect(posts("/rmb_3/anulir")[0][1]).toEqual({ alasan: "nota tidak terbaca" });
   });
+
+  test("G5-C R1 (T4 M1): masukan gaji dibatalkan → kalimat, Kirim ulang ke slip gaji (approve) dan Bayar (pay)", async () => {
+    const doc = RMB("rmb_4", { status: "disetujui", cara_bayar: "slip_gaji", cara_bayar_label: "Lewat slip gaji",
+      periode_gaji: "2026-12", gl_status: "posted", hutang: { amount: 200000, status: "lewat_gaji" },
+      gaji: { status: "cancelled", status_label: "Dibatalkan", periode: "2026-12", run_number: "" } });
+    routeGet({ "/expense-categories": KAT, "/kas-kecil/reimbursement": RMB_LIST([{ ...doc, gaji: undefined }]),
+      "/kas-kecil/reimbursement/rmb_4": doc,
+      "/bank-accounts": REK });
+    let host = await kasKecil(user({ reimbursement: ["view"] }, "usr_fin", "Fina"));
+    await click(q(host, "rmb-open-rmb_4"));
+    expect(teks(q(host, "rmb-gaji-batal"))).toContain("Masukan gaji klaim ini dibatalkan");
+    expect(q(host, "rmb-kirim-ulang-btn")).toBeNull();
+    expect(q(host, "rmb-bayar-btn")).toBeNull();
+    for (const r of roots.splice(0)) await act(async () => { r.unmount(); });
+    document.body.innerHTML = "";
+    host = await kasKecil(user({ reimbursement: ["view", "approve", "pay"] }, "usr_fin", "Fina"));
+    await click(q(host, "rmb-open-rmb_4"));
+    await click(q(host, "rmb-kirim-ulang-btn"));
+    expect(posts("/rmb_4/approve")).toHaveLength(1);
+    await click(q(host, "rmb-bayar-btn"));
+    expect(q(host, "rmb-pay-modal")).not.toBeNull();
+  });
 });
