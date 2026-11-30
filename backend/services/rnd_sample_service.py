@@ -42,6 +42,7 @@ from services import rnd_spec_service as specs
 from services import storage_service as storage
 from services import supplier_item_service
 from services.rnd_spec_service import RndError
+from config_registry import default_of as _bawaan   # G2-D (05-A5-3) — cadangan kode = bawaan registry (`02` §2.2)
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
 from services import rnd_required_tests as rtests  # W2-REQ-03
 
@@ -910,7 +911,7 @@ async def send_sample(sample_id: str, supplier_ids: List[str], *, due_date: str 
     except _flow.FlowError as exc:
         raise RndError(str(exc)) from exc
     pol = await rnd_gate.policy(cur.get("entity_id", ""))
-    sla = int(pol.get("round_sla_days") or 7)
+    sla = int(pol.get("round_sla_days") or _bawaan("rnd.round_sla_days"))   # G2-D (05-A5-3) — cadangan = registry
     due = (due_date or "")[:10] or _plus_days("", sla)
     existing_parts = {p["supplier_id"] for p in (cur.get("participants") or [])}
     have = {(r.get("supplier_id"), _type_of_round(r, cur)) for r in (cur.get("rounds") or [])}
@@ -991,7 +992,7 @@ async def open_round(sample_id: str, supplier_id: str, *, type_code: str = "",
                 f"pada jenis '{tcode}'. Round tambahan hanya boleh dibuka "
                 "pemegang akses 'Buka ronde di atas batas' (bawaan manajer/admin) DENGAN alasan tertulis "
                 "(ubah batas di Pusat Pengaturan → R&D & Desain).")
-    sla = int(pol.get("round_sla_days") or 7)
+    sla = int(pol.get("round_sla_days") or _bawaan("rnd.round_sla_days"))   # G2-D (05-A5-3) — cadangan = registry
     snap = await _supplier_snapshot(supplier_id, [tcode], cur.get("entity_id", ""))
     row = _new_round(next_no, snap, tcode,
                      (due_date or "")[:10] or _plus_days("", sla),

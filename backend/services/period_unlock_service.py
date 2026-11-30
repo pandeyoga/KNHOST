@@ -32,6 +32,7 @@ from core_utils import new_id, now_iso, safe_doc
 class DecisionConflict(ValueError):
     """IX-08 — keputusan approve/reject kalah balapan (usul sudah diputuskan)."""
 from services import closing_service as cs
+from config_registry import default_of   # G2-D (05-A5-3) — cadangan = bawaan registry
 from services.config_resolver import value_of
 logger = logging.getLogger(__name__)
 
@@ -144,7 +145,8 @@ async def request_unlock(*, period_type: str, period_key: str, entity_id: str,
             "Periode ini belum ditutup (atau sudah dibuka) — tidak perlu izin buka periode.")
 
     # Batas mundur: tak boleh membuka periode yang ditutup terlalu lama.
-    max_days = await _cfg_int("periode.max_days_after_close", entity_id, 7)
+    max_days = await _cfg_int("periode.max_days_after_close", entity_id,
+                              int(default_of("periode.max_days_after_close")))   # G2-D (05-A5-3)
     if max_days > 0:
         closed_at = _as_dt(closing.get("closed_at")) or _as_dt(closing.get("created_at"))
         if closed_at and (_now() - closed_at) > timedelta(days=max_days):

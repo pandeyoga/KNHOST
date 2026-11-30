@@ -32,6 +32,7 @@ from core_utils import (
 )
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
+from config_registry import default_of   # G2-D (05-A5-3) — cadangan = bawaan registry
 from services import config_resolver
 from services import gl_service
 from services import roll_cost_history as _cost_history
@@ -1070,7 +1071,9 @@ async def list_accounts(scope_entity_ids: List[str]) -> List[Dict[str, Any]]:
         r.update(live_rf.get(k, {"refund_due": 0.0, "refund_paid": 0.0, "refund_outstanding": 0.0,
                                  "refund_count": 0}))
     rows.sort(key=lambda r: -float(r.get("outstanding") or 0))
-    reminder_days = int(await _config("antar_entitas.settlement_reminder_days") or 30)
+    # G2-D (05-A5-3) — "0 dibaca sistem sebagai 30 hari" (bantuan kunci) = bawaan registry, bukan angka sendiri.
+    reminder_days = int(await _config("antar_entitas.settlement_reminder_days")
+                        or default_of("antar_entitas.settlement_reminder_days"))
     today = datetime.now(timezone.utc)
     for r in rows:
         # Umur = sejak AKTIVITAS NYATA terakhir (dokumen/settlement). `updated_at`

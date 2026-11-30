@@ -186,10 +186,11 @@ async def _design_due(od: Dict[str, Any], entity_id: str) -> str:
     from services import rnd_gate
     from services.logistics_service import today_wib
     deadline = str(od.get("expected_delivery") or "")[:10]
+    from config_registry import default_of   # G2-D (05-A5-3) — cadangan kode = bawaan registry (`02` §2.2)
     try:
-        sla = int((await rnd_gate.policy(entity_id)).get("round_sla_days") or 7)
+        sla = int((await rnd_gate.policy(entity_id)).get("round_sla_days") or default_of("rnd.round_sla_days"))
     except (TypeError, ValueError):
-        sla = 7
+        sla = int(default_of("rnd.round_sla_days"))
     due = (date.fromisoformat(today_wib()) + timedelta(days=max(1, sla))).isoformat()
     return min(due, deadline) if deadline else due
 

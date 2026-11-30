@@ -49,6 +49,7 @@ from core_utils import new_id, now_iso, safe_doc, rupiah
 from ai_card_context import card_field
 from services import bank_statement_parser as parser
 from services.book_date import tanggal_buku
+from config_registry import default_of   # G2-D (05-A5-3) — cadangan = bawaan registry
 from services.config_resolver import value_of
 logger = logging.getLogger(__name__)
 
@@ -88,10 +89,11 @@ async def load_cfg(entity_id: str = "") -> Dict[str, Any]:
         "suggest_min": float(raw.get("suggest_min_score") or 0),
         "window_days": int(raw.get("date_window_days") or 0),
         "amount_tol": float(raw.get("amount_tolerance") or 0),
-        "learn_after": int(raw.get("rule_learn_after") or 3),
+        # G2-D (05-A5-3) — registry `min` ≥ 1: 0 tidak bisa disimpan; cadangan = bawaan registry.
+        "learn_after": int(raw.get("rule_learn_after") or default_of("bank.rule_learn_after")),
         "rule_bonus": float(raw.get("rule_bonus_score") or 0),
         "holding_acc": await gl_mapping_service.account_for("kas_bank.titipan_dana", entity_id),
-        "holding_max_age_days": int(raw.get("holding_max_age_days") or 7),
+        "holding_max_age_days": int(raw.get("holding_max_age_days") or default_of("bank.holding_max_age_days")),
         # Penutupan FASE G-8 — baris rekening koran yang memang TIDAK punya pasangan di buku
         # (biaya administrasi bank, bunga/jasa giro) dibukukan langsung ke akun ini. Tanpa
         # jalur ini "Selisih rekening vs buku" tidak pernah bisa nol.
