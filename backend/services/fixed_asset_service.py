@@ -1168,37 +1168,59 @@ async def _apply_dep_to_register(a: Dict[str, Any], period: str, amt: float, dep
     return await db.fin_fixed_assets.find_one({"id": a["id"]}, {"_id": 0}) or {}
 
 
+def _dasar_pelepasan(a: Dict[str, Any], intent: Dict[str, Any]) -> Dict[str, Any]:
+    """Isian `gl_service.baris_pelepasan` dari aset + niat pelepasan (satu sumber untuk PERIKSA dan jurnal). G6-C —
+    porsi sebagian (`intent.porsi`) memakai biaya & akumulasi yang dilepas, bukan seluruh aset."""
+    porsi = intent.get("porsi") or {}
+    cost = round(float(porsi.get("cost", a.get("acquisition_cost", 0)) or 0), 2)
+    acc = round(float(porsi.get("accumulated", a.get("accumulated_depreciation", 0)) or 0), 2)
+    return {"acquisition_cost": cost, "accumulated": acc, "proceeds": float(intent.get("proceeds") or 0),
+            "asset_acc": a.get("gl_account_asset", DEFAULT_ASSET_ACC),
+            "acc_dep_acc": a.get("gl_account_acc_dep", gl_service.ACC_FA_ACCUM_DEP),
+            "fixed_codes": tuple(a.get("gl_accounts_fixed") or ()),   # G3-E2
+            "label": _label(a), "ppn_amount": float(intent.get("ppn_amount") or 0),
+            "cash_acc": intent.get("cash_account") or "", "receivable_acc": intent.get("receivable_account") or ""}
+
+
 async def _durable_disposal(a: Dict[str, Any], intent: Dict[str, Any]) -> Dict[str, Any]:
     """JURNAL pelepasan lewat pintu tahan-gagal (status di `disposal_gl_status`); gagal → melempar."""
-    cost = round(float(a.get("acquisition_cost", 0) or 0), 2)
-    acc = round(float(a.get("accumulated_depreciation", 0) or 0), 2)
+    sid = intent.get("source_id") or a["id"]
     return await gl_service.post_durable(
         "fin_fixed_assets", a["id"],
-        lambda: gl_service.post_asset_disposal(
-            asset_id=a["id"], entity_id=a.get("entity_id", ""), acquisition_cost=cost,
-            accumulated=acc, proceeds=float(intent.get("proceeds") or 0),
-            asset_acc=a.get("gl_account_asset", DEFAULT_ASSET_ACC),
-            acc_dep_acc=a.get("gl_account_acc_dep", gl_service.ACC_FA_ACCUM_DEP),
-            fixed_codes=tuple(a.get("gl_accounts_fixed") or ()),   # G3-E2
-            label=_label(a), date=intent.get("date") or ""),
-        source_type="fixed_asset_disposal", source_id=a["id"], field="disposal_gl_status", raise_on_fail=True)
+        lambda: gl_service.post_asset_disposal(asset_id=a["id"], entity_id=a.get("entity_id", ""),
+                                               date=intent.get("date") or "", source_id=sid,
+                                               **_dasar_pelepasan(a, intent)),
+        source_type="fixed_asset_disposal", source_id=sid, field="disposal_gl_status", raise_on_fail=True)
 
 
 async def _finish_disposal(a: Dict[str, Any], intent: Dict[str, Any], jr: Dict[str, Any]) -> Dict[str, Any]:
-    cost = round(float(a.get("acquisition_cost", 0) or 0), 2)
-    acc = round(float(a.get("accumulated_depreciation", 0) or 0), 2)
-    book_value = round(cost - acc, 2)
+    dasar = _dasar_pelepasan(a, intent)
+    book_value = round(dasar["acquisition_cost"] - dasar["accumulated"], 2)
     proceeds = round(float(intent.get("proceeds") or 0), 2)
     gain_loss = round(proceeds - book_value, 2)
+    sid = intent.get("source_id") or a["id"]
     je = jr.get("journal") or await db.journal_entries.find_one(
-        {"source_type": "fixed_asset_disposal", "source_id": a["id"], "status": {"$ne": "void"}},
+        {"source_type": "fixed_asset_disposal", "source_id": sid, "status": {"$ne": "void"}},
         {"_id": 0, "id": 1, "number": 1}) or {}
+    terima = round(proceeds + float(intent.get("ppn_amount") or 0), 2)
+    piutang = terima if intent.get("payment") == "piutang" else 0.0
     disposal = {
         "date": intent.get("date") or tanggal_buku(), "proceeds": proceeds, "book_value": book_value,
         "gain_loss": gain_loss, "result": "gain" if gain_loss > EPS else ("loss" if gain_loss < -EPS else "impas"),
         "je_id": je.get("id", ""), "je_number": je.get("number", ""),
         "note": intent.get("note") or "", "by": intent.get("by") or "system", "at": now_iso(),
+        # G6-C (AT-2, 14-AT-11) — dokumen pelepasan: pembeli, cara terima, kas berekening / piutang, PPN keluaran
+        "buyer_name": intent.get("buyer_name") or "", "customer_id": intent.get("customer_id") or "",
+        "payment": intent.get("payment") or ("tanpa" if proceeds <= EPS else "kas_lama"),
+        "bank_account_id": intent.get("account_id") or "", "cash_txn_id": intent.get("cash_txn_id") or "",
+        "tax_mode": intent.get("tax_mode") or "non_ppn", "ppn_amount": round(float(intent.get("ppn_amount") or 0), 2),
+        "tax_snapshot": intent.get("tax_snapshot") or {}, "total_received": terima,
+        "receivable_account": intent.get("receivable_account") or "", "receivable": piutang, "received": 0.0,
+        "receivable_outstanding": piutang, "receipts": [], "source_id": sid,
     }
+    if intent.get("cash_txn_id") and je.get("id"):   # tautan kas pelepasan → jurnal induknya (`02` L8)
+        await db.cash_transactions.update_one({"id": intent["cash_txn_id"], "journal_entry_id": {"$in": ["", None]}},
+                                              {"$set": {"journal_entry_id": je["id"]}})
     await db.fin_fixed_assets.update_one({"id": a["id"], "status": "disposing"}, {
         "$set": {"status": "disposed", "disposal": disposal, "updated_at": now_iso()},
         "$unset": {"disposal_intent": ""}})
@@ -1207,10 +1229,72 @@ async def _finish_disposal(a: Dict[str, Any], intent: Dict[str, Any], jr: Dict[s
     return safe_doc(a)
 
 
+async def _rencana_pelepasan(a: Dict[str, Any], proceeds: float, ddate: str, dok: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-C (AT-2, 14-AT-11) — PERIKSA dokumen pelepasan tanpa tulisan → isian niat: cara terima (`kas` berekening /
+    `piutang` pelepasan / `tanpa` bila hasil 0), pembeli (wajib bila ada hasil), PPN keluaran (tarif PT pada tanggal
+    lepas; PT bukan PKP → ditolak), rekening (`cash_ledger.periksa_rekening`), akun piutang (Pemetaan Akun, H4)."""
+    from services import cash_ledger
+    from services import gl_mapping_service as glm
+    ent = a.get("entity_id") or DEFAULT_ENTITY_ID
+    payment = str(dok.get("payment") or "").strip()
+    if proceeds <= EPS:
+        payment = "tanpa"
+    elif payment not in ("kas", "piutang"):
+        raise AssetError("Pilih cara terima hasil pelepasan: masuk ke rekening kas/bank, atau piutang pembeli.", 400)
+    buyer = str(dok.get("buyer_name") or "").strip()[:120]
+    cust = str(dok.get("customer_id") or "").strip()
+    if cust:
+        c = await db.customers.find_one({"id": cust}, {"_id": 0, "name": 1}) or {}
+        if not c:
+            raise AssetError("Pelanggan pembeli tidak ditemukan.", 400)
+        buyer = buyer or c.get("name") or ""
+    if proceeds > EPS and len(buyer) < 3:
+        raise AssetError("Isi nama pembeli aset (minimal 3 huruf).", 400)
+    tax_mode = str(dok.get("tax_mode") or "non_ppn").strip()
+    if tax_mode not in ("non_ppn", "ppn"):
+        raise AssetError("Jenis pajak pelepasan harus tanpa PPN atau dengan PPN.", 400)
+    ppn, potret = 0.0, {}
+    if tax_mode == "ppn":
+        from services import tax_config_service as tcs
+        from services.config_resolver import saat_tanggal
+        from services.config_service import ppn_breakdown
+        if proceeds <= EPS:
+            raise AssetError("PPN pelepasan hanya untuk pelepasan yang ada hasilnya.", 400)
+        potret = tcs.potret(await tcs.tax_settings(ent, saat_tanggal(ddate)))
+        tarif = float(potret.get("ppn_rate") or 0)
+        if tarif <= 0 or not potret.get("is_pkp", True):
+            raise AssetError(f"PT ini bukan PKP pada {ddate} (tarif PPN 0) — pelepasan dicatat tanpa PPN.", 400)
+        ppn = float(ppn_breakdown(proceeds, tarif, "excluded", True, bool(potret.get("dpp_nilai_lain")),
+                                  aturan=potret)["ppn_amount"])
+    out: Dict[str, Any] = {"payment": payment, "buyer_name": buyer, "customer_id": cust, "tax_mode": tax_mode,
+                           "ppn_amount": round(ppn, 2), "tax_snapshot": potret, "cash_account": "", "account_id": "",
+                           "cash_type": "", "receivable_account": ""}
+    if payment == "kas":
+        acc_id = str(dok.get("bank_account_id") or "").strip()
+        if not acc_id:
+            raise AssetError("Pilih rekening kas/bank penerima hasil pelepasan.", 400)
+        try:
+            rek = await cash_ledger.periksa_rekening(ent, acc_id, "")
+        except cash_ledger.CashRejected as exc:
+            raise AssetError(str(exc.detail), exc.status_code) from exc
+        out.update({"cash_account": rek["account_code"], "account_id": rek["account_id"], "cash_type": rek["cash_type"]})
+    elif payment == "piutang":
+        r = await glm.resolve("aset.piutang_pelepasan", ent)
+        if r["source"] not in ("entity", "global") or not r.get("account_code"):
+            raise AssetError(f"Akun piutang pelepasan aset belum ditetapkan di Pemetaan Akun {await _entity_name(ent)}. "
+                             "Minta Finance memetakannya di Pengaturan › Keuangan & Pajak › Pemetaan Akun.", 409)
+        out["receivable_account"] = r["account_code"]
+    return out
+
+
 async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
-                        date: str = "", note: str = "") -> Dict[str, Any]:
+                        date: str = "", note: str = "", *, dokumen: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """PK-23 — PERIKSA (status, jurnal perolehan, penyusutan terbuka, periode) → klaim `disposing` bersyarat status
-    lama → jurnal `post_asset_disposal` (pintu tahan-gagal) → `disposed`. Jurnal gagal → status dikembalikan, 409."""
+    lama → jurnal `post_asset_disposal` (pintu tahan-gagal) → `disposed`. Jurnal gagal → status dikembalikan, 409.
+    G6-C (AT-2) — `dokumen` {payment, bank_account_id, buyer_name, customer_id, tax_mode}: hasil > 0 wajib berdokumen;
+    kas masuk berekening lahir lewat pembuat kas satu pintu (jurnalnya = jurnal pelepasan). Bila kas sudah lahir dan
+    jurnal pelepasan gagal, aset tetap `disposing` + `disposal_gl_status=failed` (Ulang dari Posting Gagal) — kas tidak
+    pernah yatim."""
     a = await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0})
     if not a:
         raise ValueError("Aset tidak ditemukan.")
@@ -1231,16 +1315,48 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
     await _assert_no_open_depreciation(a)
     ddate = tanggal_buku(date or "")
     await _preflight_period(a.get("entity_id") or DEFAULT_ENTITY_ID, ddate)
+    rencana = await _rencana_pelepasan(a, proceeds, ddate, dict(dokumen or {}))   # G6-C — tanpa tulisan
     intent = {"prev_status": status_lama, "proceeds": proceeds, "date": ddate, "note": (note or "").strip(),
-              "by": actor.get("name", "system"), "at": now_iso()}
+              "by": actor.get("name", "system"), "at": now_iso(), **rencana, "source_id": asset_id}
+    try:   # G6-C — baris jurnal yang akan terbit diperiksa sebelum klaim (akun aktif, pemetaan, periode)
+        await gl_service.preflight_pelepasan(entity_id=a.get("entity_id") or DEFAULT_ENTITY_ID, date=ddate,
+                                             **{**_dasar_pelepasan(a, intent),
+                                                "cash_acc": intent["cash_account"] or "1-1100"})
+    except gl_service.ClosedPeriodError as exc:
+        raise AssetError(f"{await _entity_name(a.get('entity_id') or '')}: {exc}", 409) from exc
+    except ValueError as exc:
+        raise AssetError(f"Aset {a.get('number') or asset_id} belum bisa dilepas: {exc}. Tidak ada yang berubah.",
+                         409) from exc
     won = await db.fin_fixed_assets.find_one_and_update(
         syarat, {"$set": {"status": "disposing", "disposal_intent": intent, "disposal_gl_status": "pending",
                           "updated_at": now_iso()}}, projection={"_id": 0, "id": 1})
     if not won:
         raise AssetError(f"Aset {a.get('number') or asset_id} sedang diproses. Muat ulang.")
+    if intent["payment"] == "kas":   # G6-C — EFEK: kas masuk berekening (satu kas per pelepasan; jurnal milik induk)
+        from services import cash_ledger
+        try:
+            kas = await cash_ledger.create_cash(
+                entity_id=a.get("entity_id") or DEFAULT_ENTITY_ID, direction="in",
+                amount=round(proceeds + intent["ppn_amount"], 2), ref_type="fixed_asset_disposal", ref_id=asset_id,
+                seq=intent.get("seq") or "", account_id=intent["account_id"], cash_type=intent["cash_type"],
+                txn_date=ddate, category="pelepasan aset tetap",
+                description=f"Hasil pelepasan aset {_label(a)} — {intent['buyer_name']}".strip(),
+                actor=actor.get("name", "system"), journal_by_parent=f"fixed_asset_disposal:{intent['source_id']}")
+        except Exception as exc:  # noqa: BLE001 — kas ditolak/gagal sebelum jurnal: pelepasan batal utuh
+            await db.fin_fixed_assets.update_one({"id": asset_id, "status": "disposing"}, {
+                "$set": {"status": status_lama, "updated_at": now_iso()},
+                "$unset": {"disposal_intent": "", "disposal_gl_status": ""}})
+            raise AssetError(f"Kas hasil pelepasan belum bisa dicatat: {getattr(exc, 'detail', None) or exc}. Aset "
+                             "tidak dilepas.", 409) from exc
+        intent["cash_txn_id"] = kas.get("id", "")
+        await db.fin_fixed_assets.update_one({"id": asset_id, "status": "disposing"},
+                                             {"$set": {"disposal_intent.cash_txn_id": intent["cash_txn_id"]}})
     try:
         jr = await _durable_disposal(a, intent)
     except Exception as exc:  # noqa: BLE001 — jurnal gagal: pelepasan dibatalkan utuh (status lama kembali)
+        if intent.get("cash_txn_id"):   # G6-C — kas sudah lahir: tetap `disposing`, ulang dari Posting Gagal
+            raise AssetError(f"Jurnal pelepasan gagal: {str(exc)[:300]}. Kas hasilnya sudah tercatat; ulang posting "
+                             "pelepasan ini di Posting Gagal.", 409) from exc
         await db.fin_fixed_assets.update_one({"id": asset_id, "status": "disposing"}, {
             "$set": {"status": status_lama, "updated_at": now_iso()},
             "$unset": {"disposal_intent": "", "disposal_gl_status": "", "disposal_gl_error": "",
@@ -1613,4 +1729,56 @@ async def pindah_lokasi(asset_id: str, payload: Dict[str, Any], actor: Dict[str,
          "$push": {"location_history": riwayat}})
     if not res.matched_count:
         raise AssetError(f"Aset {nomor} baru saja berubah. Muat ulang.", 409)
+    return safe_doc(await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0}))
+
+
+async def terima_pelunasan(asset_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-C (AT-2, 14-AT-11) — pelunasan piutang pelepasan aset (boleh sebagian): kas masuk berekening lewat pembuat kas
+    satu pintu, lawan = akun piutang pelepasan yang dipotret (jurnal kas: Dr kas / Cr piutang pelepasan). PERIKSA tanpa
+    tulisan: aset dilepas secara piutang, nominal > 0 dan ≤ sisa (dalam sen), rekening, tanggal ≥ tanggal lepas."""
+    from services import cash_ledger
+    from core_utils import rupiah
+    a = await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0})
+    if not a:
+        raise ValueError("Aset tidak ditemukan.")
+    d = a.get("disposal") or {}
+    if a.get("status") != "disposed" or d.get("payment") != "piutang":
+        raise AssetError(f"Aset {a.get('number') or asset_id} tidak dilepas secara piutang.", 409)
+    sisa = round(float(d.get("receivable_outstanding") or 0), 2)
+    amount = round(float(payload.get("amount") or 0), 2)
+    if amount <= EPS:
+        raise AssetError("Nominal pelunasan harus lebih dari 0.", 400)
+    if round(amount * 100) > round(sisa * 100):
+        raise AssetError(f"Nominal pelunasan {rupiah(amount)} melebihi sisa piutang {rupiah(sisa)}.", 400)
+    try:
+        tgl = tanggal_buku(payload.get("date") or "")
+    except ValueError as exc:
+        raise AssetError("Tanggal pelunasan tidak dikenali (YYYY-MM-DD).", 400) from exc
+    if tgl < str(d.get("date") or ""):
+        raise AssetError("Tanggal pelunasan tidak boleh sebelum tanggal pelepasan.", 400)
+    acc_id = str(payload.get("bank_account_id") or "").strip()
+    if not acc_id:
+        raise AssetError("Pilih rekening kas/bank penerima pelunasan.", 400)
+    ke = len(d.get("receipts") or []) + 1
+    try:
+        kas = await cash_ledger.create_cash(
+            entity_id=a.get("entity_id") or DEFAULT_ENTITY_ID, direction="in", amount=amount,
+            ref_type="fixed_asset_disposal_receipt", ref_id=asset_id, seq=str(ke), account_id=acc_id, txn_date=tgl,
+            category="pelunasan pelepasan aset", description=f"Pelunasan pelepasan aset {_label(a)} — "
+                                                             f"{d.get('buyer_name') or ''}".strip(),
+            actor=actor.get("name", "system"), contra_account_code=d.get("receivable_account") or "")
+    except cash_ledger.CashPostingError as exc:   # kas tercatat, jurnalnya di Posting Gagal: pelunasan tetap dicatat
+        kas = exc.txn
+    except cash_ledger.CashRejected as exc:
+        raise AssetError(str(exc.detail), exc.status_code) from exc
+    terima = {"no": ke, "cash_txn_id": kas.get("id", ""), "cash_number": kas.get("number", ""), "amount": amount,
+              "date": tgl, "bank_account_id": acc_id, "by": actor.get("name", ""), "at": now_iso()}
+    res = await db.fin_fixed_assets.update_one(
+        {"id": asset_id, "disposal.receivable_outstanding": d.get("receivable_outstanding"),
+         "disposal.receipts.no": {"$ne": ke}},
+        {"$set": {"disposal.received": round(float(d.get("received") or 0) + amount, 2),
+                  "disposal.receivable_outstanding": round(sisa - amount, 2), "updated_at": now_iso()},
+         "$push": {"disposal.receipts": terima}})
+    if not res.matched_count:
+        raise AssetError("Piutang pelepasan ini baru saja berubah. Muat ulang.", 409)
     return safe_doc(await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0}))

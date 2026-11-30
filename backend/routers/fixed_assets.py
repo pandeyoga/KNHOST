@@ -104,6 +104,20 @@ class DisposeIn(BaseModel):
     proceeds: float = 0
     date: Optional[str] = ""
     note: Optional[str] = ""
+    # G6-C (AT-2, 14-AT-11) — dokumen pelepasan
+    payment: Optional[str] = ""           # kas (rekening) · piutang · kosong = tanpa hasil
+    bank_account_id: Optional[str] = ""
+    buyer_name: Optional[str] = ""
+    customer_id: Optional[str] = ""
+    tax_mode: Optional[str] = "non_ppn"   # non_ppn · ppn (PPN keluaran tarif PT pada tanggal lepas)
+    portion_pct: Optional[float] = None   # pelepasan sebagian (0 < p ≤ 100; kosong = seluruhnya)
+
+
+class TerimaPelunasanIn(BaseModel):
+    """G6-C — pelunasan piutang pelepasan aset (boleh sebagian)."""
+    amount: float = 0
+    bank_account_id: Optional[str] = ""
+    date: Optional[str] = ""
 
 
 def _scope(ctx, entity_id: Optional[str]) -> Dict[str, Any]:
@@ -260,6 +274,20 @@ async def record_fixed_asset_usage(asset_id: str, payload: UsageIn, request: Req
     return a
 
 
+@router.post("/fixed-assets/{asset_id}/disposal/terima")
+async def terima_pelunasan_pelepasan(asset_id: str, payload: TerimaPelunasanIn, request: Request) -> Dict[str, Any]:
+    """G6-C (AT-2) — pelunasan piutang pelepasan aset: kas masuk berekening (Dr kas / Cr piutang pelepasan)."""
+    actor = await require_permission(request, "fixed_asset", "dispose")
+    await guard_doc(request, "fin_fixed_assets", await svc.get_asset(asset_id), not_found="Aset tidak ditemukan")
+    try:
+        a = await svc.terima_pelunasan(asset_id, payload.model_dump(), actor)
+    except ValueError as e:
+        raise _galat(e)
+    await audit(actor.get("name", ""), "fixed_asset_disposal_receipt", "fixed_asset", asset_id,
+                {"amount": payload.amount, "outstanding": (a.get("disposal") or {}).get("receivable_outstanding")})
+    return a
+
+
 @router.post("/fixed-assets/{asset_id}/pindah-lokasi")
 async def pindah_lokasi_fixed_asset(asset_id: str, payload: PindahLokasiIn, request: Request) -> Dict[str, Any]:
     """G6-C (14-AT-13) — pindah lokasi kerja / pemegang aset dalam PT, berriwayat, tanpa jurnal."""
@@ -295,7 +323,8 @@ async def dispose_fixed_asset(asset_id: str, payload: DisposeIn, request: Reques
     await guard_doc(request, "fin_fixed_assets", await svc.get_asset(asset_id), not_found="Aset tidak ditemukan")  # KN-B32
     try:
         a = await svc.dispose_asset(asset_id, payload.proceeds, actor,
-                                    date=payload.date or "", note=payload.note or "")
+                                    date=payload.date or "", note=payload.note or "",
+                                    dokumen=payload.model_dump(exclude={"proceeds", "date", "note"}))
     except ValueError as e:
         raise _galat(e)
     await audit(actor.get("name", ""), "fixed_asset_disposed", "fixed_asset", asset_id,
