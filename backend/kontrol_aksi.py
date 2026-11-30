@@ -105,4 +105,10 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # sendiri (sekali per PT, menyalakan akun uang muka pemasok); pembanding = PENYIAP usulan; tanpa nominal. Kelompok B,
     # bawaan DUA orang (juga Admin — `ADMIN_TETAP_DUA_ORANG_AWAL`), pola `pindah_saldo_kas`.
     _a("pindah_uang_muka_pemasok", "Pindah saldo uang muka pemasok ke akun sendiri", "B", "2", False, _BB),
+    # G4-B T2 (keputusan pemilik D3, 29 Nov: "Larang satu orang melapor bayar sekaligus menerima laporannya sendiri? Ya",
+    # dibaca bersama M7 a "longgar … D3" dan O0-1) — menerima laporan bayar pelanggan; pembanding = PELAPOR
+    # (`payment_reports.created_by`); bernominal = nominal laporan. Kelompok B, bawaan DUA orang (keputusan pemilik; pola
+    # `pindah_saldo_kas`). TIDAK di daftar selalu-dua-orang (M7 a): pemegang izin putus sendiri (bawaan Admin) dan
+    # satu-satunya pemegang `payment_report.decide` di PT boleh menerima laporannya sendiri, tercatat.
+    _a("lapor_bayar", "Terima lapor bayar", "B", "2", True, _PJ),
 ]

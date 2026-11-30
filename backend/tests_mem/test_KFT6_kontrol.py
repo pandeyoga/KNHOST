@@ -20,7 +20,8 @@ AWAL_DUA = {"acc_desain", "acc_sample", "po_custom", "permintaan_pembelian", "ha
             "retur_antar_pt", "susut_makloon", "pengecualian_retur", "klaim_desain", "registrasi_stok_awal",
             "pindah_saldo_kas",   # Kas & Bank 1 (Tugas 3) — aksi baru, rancangan mewajibkan orang kedua
             # Kas & Bank 3 `selisih_kas` dulu di sini; G2-C1 (M7 c) — satu orang sampai toleransi (bernominal)
-            "pindah_uang_muka_pemasok"}   # Kas & Bank 4 (Tugas 1) — pindah saldo uang muka pemasok, orang kedua
+            "pindah_uang_muka_pemasok",   # Kas & Bank 4 (Tugas 1) — pindah saldo uang muka pemasok, orang kedua
+            "lapor_bayar"}   # G4-B T2 — keputusan pemilik D3: pelapor tidak menerima laporannya sendiri
 BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "tagihan_pemasok", "biaya_masuk",
               "kontrabon", "tagihan_kampanye", "retur_antar_pt", "susut_makloon", "retur_penjualan",
               "retur_pembelian", "proses_gaji", "uang_muka", "lpj_uang_muka", "pengurang_piutang",
@@ -32,7 +33,8 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
               "lembar_insentif",   # KM-T3 (K-25) — nominal = total lembar insentif
               "pindah_dana",   # Kas & Bank 1 (Tugas 4) — nominal = nominal yang dipindah
               "kas_keluar_manual",   # Kas & Bank 2 (C6) — nominal = nominal kas keluar manual
-              "selisih_kas"}   # G2-C1 (M7 c) — nominal = |selisih opname|
+              "selisih_kas",   # G2-C1 (M7 c) — nominal = |selisih opname|
+              "lapor_bayar"}   # G4-B T2 (D3) — nominal = nominal laporan bayar
 # PK-38 — aksi ke-36 `bayar_hutang` (bayar kontrabon; bawaan satu orang, bernominal) → 36 aksi, 21 bernominal,
 # 59 kunci `kontrol.*`. Batas pengurang piutang: bawaan Rp 1.000.000, maksimum Rp 1.000.000.000 (K-11).
 # PM-T1 — aksi ke-37 `ubah_rekening` (ubah/buat rekening kas-bank; bawaan satu orang, TANPA nominal) → 37 aksi,
@@ -58,10 +60,13 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
 # DUA orang, TANPA nominal, juga Admin) → 46 aksi, 27 bernominal, 75 kunci `kontrol.*`. Tugas 3 memasang titiknya
 # (`supplier_advance_cutover_service.setujui`): `_BELUM_DIPASANG` kosong lagi, kuncinya aktif.
 # G2-C1 (O0-1) — kunci ke-76 `kontrol.satu_pemegang_boleh_sendiri` (satu-satunya pemegang izin boleh memutus sendiri).
-N_AKSI = 46   # Kas & Bank 4 — aksi ke-46 `pindah_uang_muka_pemasok`
+# G4-B T2 (keputusan pemilik D3) — aksi ke-47 `lapor_bayar` (Terima lapor bayar; bawaan DUA orang, bernominal, tidak di
+# daftar selalu-dua-orang — M7 a) → 47 aksi, 29 bernominal, +2 kunci `kontrol.lapor_bayar.{min_orang,batas_nominal}`.
+N_AKSI = 47   # Kas & Bank 4 — aksi ke-46 `pindah_uang_muka_pemasok`; G4-B T2 — ke-47 `lapor_bayar`
 # G2-C1 (M7 c) — `selisih_kas` bernominal → kunci ke-77 `kontrol.selisih_kas.batas_nominal` (toleransi Rp 5.000).
-N_KUNCI = 78   # G2-C1 — `kontrol.satu_pemegang_boleh_sendiri` + `kontrol.selisih_kas.batas_nominal`; G2-D —
-#                `kontrol.kas_keluar_manual.batas_harian` (batas total kas keluar manual per hari, bawaan 0 = mati)
+N_KUNCI = 80   # G2-C1 — `kontrol.satu_pemegang_boleh_sendiri` + `kontrol.selisih_kas.batas_nominal`; G2-D —
+#                `kontrol.kas_keluar_manual.batas_harian` (batas total kas keluar manual per hari, bawaan 0 = mati);
+#                G4-B T2 — `kontrol.lapor_bayar.min_orang` + `kontrol.lapor_bayar.batas_nominal` (78 + 2)
 BATAS_KHUSUS = {"pengurang_piutang": (1000000, 1000000000),
                 "kas_keluar_manual": (1000000, 1000000000000),   # Kas & Bank 2 (C6) — batas bawaan Rp 1.000.000
                 "selisih_kas": (5000, 1000000000)}   # G2-C1 (M7 c) — toleransi selisih opname Rp 5.000

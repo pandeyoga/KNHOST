@@ -18,6 +18,8 @@
  * G4-B T1 (keputusan pemilik D2) — laporan di atas sisa tagihan pesanan (server: `ada_kelebihan`, `sisa_tagihan`,
  * `lebih_bayar`) menulis sisa & kelebihannya; tombolnya "Terima + kelebihan jadi titipan" (Terima biasa server-nya 409):
  * pratinjau menyebut bagian pesanan, kelebihan, dan PT (`pt_nama`) → `POST terima {kelebihan_titipan: true}`.
+ * G4-B T2 (keputusan pemilik D3) — `terima_kontrol.ditolak` (server: pelapor = pemutus saat aturan empat mata berlaku)
+ * → tombol Terima mati dengan kalimat server; Tolak tetap bisa.
  */
 import { useRef, useState } from "react";
 import { CheckCircle2, Paperclip, XCircle } from "lucide-react";
@@ -87,6 +89,10 @@ function Row({ r, canDecide, canCreate, onAct, busyId }) {
   const busy = busyId === r.id;
   const tp = `pay-report-${r.id}`;
   const lebih = isDecidable(r) && hasOverpay(r);   // G4-B T1 (D2)
+  // G4-B T2 (D3) — empat mata: pelapor tidak menerima laporannya sendiri (penilaian server `terima_kontrol`; Tolak tetap).
+  const empatMata = r.terima_kontrol?.ditolak === true;
+  const alasanTerima = noProof ? "Terima menunggu bukti terunggah." : empatMata ? r.terima_kontrol.pesan || "" : "";
+  const terimaMati = busy || noProof || empatMata;
   return (
     <li className="space-y-1.5 rounded-md border border-kn-divider bg-white p-2.5" data-testid={tp}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -140,21 +146,22 @@ function Row({ r, canDecide, canCreate, onAct, busyId }) {
       )}
       {canDecide && isDecidable(r) && (
         <div className="flex flex-wrap items-center gap-2">
-          {/* R15 M2 — tanpa bukti server menolak Terima (409); tombolnya mati dengan alasan, Tolak tetap bisa. */}
+          {/* R15 M2 — tanpa bukti server menolak Terima (409); tombolnya mati dengan alasan, Tolak tetap bisa.
+              G4-B T2 (D3) — laporan sendiri saat aturan empat mata berlaku: mati dengan kalimat server. */}
           {lebih ? (
-            <button type="button" className="primary-button btn-sm" disabled={busy || noProof} data-testid={`${tp}-terima-titipan`}
-              aria-describedby={noProof ? `${tp}-terima-reason` : undefined}
+            <button type="button" className="primary-button btn-sm" disabled={terimaMati} data-testid={`${tp}-terima-titipan`}
+              aria-describedby={alasanTerima ? `${tp}-terima-reason` : undefined}
               onClick={() => onAct("terima_titipan", r)}><CheckCircle2 size={13} aria-hidden="true" /> Terima + kelebihan jadi titipan</button>
           ) : (
-            <button type="button" className="primary-button btn-sm" disabled={busy || noProof} data-testid={`${tp}-terima`}
-              aria-describedby={noProof ? `${tp}-terima-reason` : undefined}
+            <button type="button" className="primary-button btn-sm" disabled={terimaMati} data-testid={`${tp}-terima`}
+              aria-describedby={alasanTerima ? `${tp}-terima-reason` : undefined}
               onClick={() => onAct("terima", r)}><CheckCircle2 size={13} aria-hidden="true" /> {stuck ? "Ulangi Terima" : "Terima"}</button>
           )}
           <button type="button" className="secondary-button btn-sm" disabled={busy} data-testid={`${tp}-tolak`}
             onClick={() => onAct("tolak", r)}><XCircle size={13} aria-hidden="true" /> Tolak</button>
-          {noProof && (
+          {alasanTerima && (
             <span id={`${tp}-terima-reason`} className="text-fs-12 text-kn-text-2" data-testid={`${tp}-terima-reason`}>
-              Terima menunggu bukti terunggah.
+              {alasanTerima}
             </span>
           )}
         </div>

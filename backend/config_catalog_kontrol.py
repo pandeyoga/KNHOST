@@ -79,6 +79,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     # admin-tetap); tinjauan akhir Important 2 — Batal opname juga.
     "selisih_kas": ("services/cash_count_service.py:setujui", "services/cash_count_service.py:tolak",
                     "services/cash_count_service.py:batal"),
+    # G4-B T2 (D3) — Terima laporan bayar menolak pelapornya; potret keputusan diambil saat laporan dibuat.
+    "lapor_bayar": ("services/payment_report_service.py:terima", "services/payment_report_service.py:create_report"),
 }
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
@@ -133,6 +135,7 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "kas_keluar_manual": ("cash.approve",),
     "selisih_kas": ("cash.approve",),
     "pindah_uang_muka_pemasok": ("accounting.manage",),
+    "lapor_bayar": ("payment_report.decide",),           # G4-B T2 (D3) — pintu `POST /payment-reports/{id}/terima`
 }
 for _x in KONTROL_AKSI:
     # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
@@ -152,7 +155,8 @@ _SUB_JUDUL: Dict[str, Tuple[str, ...]] = {
     # Kas & Bank 4 — + pindah saldo uang muka pemasok ("Dua orang: pembukuan" sudah 14 kunci).
     "dua-orang-hutang": ("tagihan_pemasok", "biaya_masuk", "kontrabon", "tagihan_kampanye", "bayar_hutang",
                          "pindah_uang_muka_pemasok"),
-    "dua-orang-piutang": ("pengurang_piutang", "lewat_batas_kredit", "ubah_profil_kredit"),   # CR-T1 + 1
+    "dua-orang-piutang": ("pengurang_piutang", "lewat_batas_kredit", "ubah_profil_kredit",   # CR-T1 + 1
+                          "lapor_bayar"),   # G4-B T2 (D3) — 8 kunci di sub-judul ini
     # Kas & Bank 3 — sub-judul "Dua orang: pembukuan" sudah 14 kunci (batas sub-judul biasa, KF-T4).
     "dua-orang-kas": ("selisih_kas",),
 }
@@ -191,7 +195,8 @@ AKSI_BY_ID: Dict[str, Dict[str, Any]] = {a["aksi"]: a for a in KONTROL_AKSI}
 #: G2-C1 (keputusan pemilik M7 a, 29 Nov: "longgar untuk kas keluar, pengecualian retur, E7, tagihan biaya, dan D3.
 #: Pindah saldo (sekali per PT) tetap dua orang. B8/B11 diganti jawaban ini") — `kas_keluar_manual` dan
 #: `pengecualian_retur` KELUAR dari daftar (pemegang izin putus sendiri — bawaan Admin — boleh memutus sendiri, tercatat).
-#: Aksi E7, tagihan biaya, dan Lapor Bayar (D3) belum dibangun: saat lahir, JANGAN dimasukkan ke daftar ini. Isian yang
+#: Aksi E7 dan tagihan biaya belum dibangun: saat lahir, JANGAN dimasukkan ke daftar ini. G4-B T2 — Lapor Bayar (D3,
+#: aksi `lapor_bayar`) lahir di luar daftar ini (longgar: izin putus sendiri & satu-satunya pemegang berlaku). Isian yang
 #: sudah TERSIMPAN (VPS) tidak berubah oleh bawaan ini — lihat `scripts/blueprint/lapor_kontrol_longgar.py` (H3).
 ADMIN_TETAP_DUA_ORANG_AWAL = ["susut_makloon", "klaim_desain", "registrasi_stok_awal",
                               "pindah_saldo_kas", "selisih_kas", "pindah_uang_muka_pemasok"]
@@ -263,10 +268,22 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
 }
 #: KF-T4 — kartu di "Semua pengaturan" tanpa editor: kontrol dua orang diubah di satu tempat (tab Kontrol dua orang).
 _EDIT_AT = {"view": "settings-dual-control", "label": "Persetujuan › Kontrol dua orang"}
+#: G4-B T2 — konvensi kunci baru (G2-D 4c, INV-CFG-KONV): aksi yang lahir sesudah garis dasar
+#: `scripts/guardrails/data/konvensi_kunci_lama.json` menulis `bertanggal=` eksplisit (izin & lingkup sudah ditulis
+#: putaran di bawah). Kunci aksi lama tidak disentuh (tetap di garis dasar).
+_BERTANGGAL: Dict[str, bool] = {
+    "lapor_bayar": False,   # dibaca saat laporan dibuat (potret keputusan) dan saat Terima, bukan pada tanggal dokumen
+}
+
+
+def _konvensi(aksi: str) -> Dict[str, Any]:
+    return {"bertanggal": _BERTANGGAL[aksi]} if aksi in _BERTANGGAL else {}
+
 
 for _x in KONTROL_AKSI:
     _cons = tuple(_x["titik"]) + (f"{_DC}:butuh_orang_kedua",)
     E(kunci_min_orang(_x["aksi"]), group="persetujuan", section=_x["sub_judul"], type="enum", default=_x["awal"], options=_OPSI, scopes=G,
+      **_konvensi(_x["aksi"]),
       label=f"{_PENDEK.get(_x['aksi'], _x['label'])}: jumlah orang",
       help="1 = orang yang mengajukan boleh memutuskan sendiri. 2 = harus diputuskan orang lain.",
       impact=(f"Bila 2, pengaju “{_x['label']}” tidak bisa memutuskannya sendiri — rekan lain yang berwenang "
@@ -283,7 +300,7 @@ for _x in KONTROL_AKSI:
           **_BATAS_KHUSUS[_x["aksi"]])
     elif _x["punya_nominal"]:
         E(kunci_batas(_x["aksi"]), group="persetujuan", section=_x["sub_judul"], type="money", default=0, min=0, max=1000000000000,
-          step=1000000, unit="Rp", scopes=G,
+          step=1000000, unit="Rp", scopes=G, **_konvensi(_x["aksi"]),
           label=f"{_PENDEK.get(_x['aksi'], _x['label'])}: dua orang di atas",
           help="Di atas nilai ini selalu dua orang walau jumlah orang = 1. 0 = tidak dipakai.",
           impact=("Dokumen bernilai di atas batas ini wajib diputuskan orang selain pengajunya, walau jumlah "

@@ -169,3 +169,35 @@ describe("G4-B T1 — daftar laporan: Terima + kelebihan jadi titipan", () => {
     expect(q("pay-report-lb1", host).textContent).toMatch(/Kwitansi AR-0009 · kelebihan Rp\s?200\.000 jadi titipan pelanggan/);
   });
 });
+
+// G4-B T2 (keputusan pemilik D3) — empat mata: pelapor tidak menerima laporannya sendiri (penilaian server).
+const PESAN_EMPAT_MATA = "Terima lapor bayar harus diputuskan orang lain: Anda yang mengajukannya. Minta rekan yang berwenang. "
+  + "Admin dapat mengubah aturan ini di Pengaturan › Persetujuan › Kontrol dua orang.";
+
+describe("G4-B T2 — daftar laporan: empat mata", () => {
+  const mountList = (reports, props = {}) => mount(
+    <PayReportList reports={reports} canDecide canCreate={false} onChanged={() => {}} {...props} />);
+
+  test("laporan sendiri: Terima mati dengan kalimat server, Tolak tetap bisa, tanpa POST", async () => {
+    const { host } = await mountList([{ ...REPORT, terima_kontrol: { ditolak: true, pesan: PESAN_EMPAT_MATA } }]);
+    expect(q("pay-report-lb1-terima", host).disabled).toBe(true);
+    expect(q("pay-report-lb1-terima", host).getAttribute("aria-describedby")).toBe("pay-report-lb1-terima-reason");
+    expect(q("pay-report-lb1-terima-reason", host).textContent).toBe(PESAN_EMPAT_MATA);
+    expect(q("pay-report-lb1-tolak", host).disabled).toBe(false);
+    await act(async () => { q("pay-report-lb1-terima", host).click(); });
+    expect(askConfirm).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  test("laporan sendiri di atas sisa: tombol titipan juga mati", async () => {
+    const { host } = await mountList([{ ...LEBIH, terima_kontrol: { ditolak: true, pesan: PESAN_EMPAT_MATA } }]);
+    expect(q("pay-report-lb1-terima-titipan", host).disabled).toBe(true);
+    expect(q("pay-report-lb1-terima-reason", host).textContent).toBe(PESAN_EMPAT_MATA);
+  });
+
+  test("laporan orang lain (ditolak: false) → Terima aktif, tanpa kalimat alasan", async () => {
+    const { host } = await mountList([{ ...REPORT, terima_kontrol: { ditolak: false, pesan: "" } }]);
+    expect(q("pay-report-lb1-terima", host).disabled).toBe(false);
+    expect(q("pay-report-lb1-terima-reason", host)).toBeNull();
+  });
+});

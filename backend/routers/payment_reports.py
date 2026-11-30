@@ -90,10 +90,12 @@ async def _laporan_berpagar(request: Request, actor: Dict[str, Any], report_id: 
 async def list_payment_reports(order_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "order", "view")
     order = await _pesanan_berpagar(request, actor, order_id, tulis=False)
+    putuskan = await has_permission(actor, "payment_report", "decide")
     return {
-        "items": await prs.list_for_order(order_id, order=order),
+        # G4-B T2 (D3) — pemegang izin terima mendapat penilaian empat mata per laporan (`terima_kontrol`).
+        "items": await prs.list_for_order(order_id, order=order, pemutus=actor if putuskan else None),
         "bisa_lapor": await has_permission(actor, "payment_report", "create"),
-        "bisa_putuskan": await has_permission(actor, "payment_report", "decide"),
+        "bisa_putuskan": putuskan,
     }
 
 

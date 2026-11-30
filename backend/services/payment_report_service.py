@@ -81,6 +81,9 @@ PESAN_LUNAS_TITIPAN = ("Tagihan pesanan ini sudah lunas — tidak ada bagian lap
 #: G4-B T1 (D2) — label alasan keputusan selisih untuk kelebihan yang dijadikan titipan: label bawaan taksonomi G-1
 #: (`amendment_service.DEFAULT_REASONS`, "Pelanggan transfer berlebih"); pola alasan otomatis pembulatan `rounding_diff`.
 ALASAN_KELEBIHAN = "customer_overtransfer"
+#: G4-B T2 (keputusan pemilik D3) — aksi kontrol dua orang "Terima lapor bayar" (`kontrol_aksi.py`): pelapor tidak menerima
+#: laporannya sendiri bila di PT ada pemegang `payment_report.decide` lain (O0-1), kecuali berizin putus sendiri (M7 a).
+AKSI_KONTROL = "lapor_bayar"
 PESAN_BERJATUH_TEMPO = ("Lapor bayar tidak untuk {nama} (cara bayar berjatuh tempo). Serahkan ke Finance untuk dicatat "
                         "sebagai kwitansi ber-jatuh tempo.")
 PESAN_SUDAH_BERKWITANSI = "Laporan ini sudah punya kwitansi {nomor} — tidak bisa ditolak."
@@ -238,6 +241,10 @@ async def create_report(order: Dict[str, Any], payload: Dict[str, Any], actor: D
     if await db.payment_reports.find_one({"order_id": order["id"], "status": MENUNGGU, "amount": amount,
                                           "transfer_date": tgl}, {"_id": 1}):
         raise HTTPException(status_code=409, detail="Laporan yang sama masih menunggu dicek")
+    # G4-B T2 (D3) — potret keputusan "butuh orang kedua" SAAT DIAJUKAN (`02_STANDAR.md` §2.3): Terima memakai potret ini,
+    # jadi mengubah jumlah orang/batas sesudahnya tidak menggeser laporan yang sudah menunggu.
+    from services import dual_control
+    potret = await dual_control.potret_keputusan(AKSI_KONTROL, entity_id, amount)
     now = now_iso()
     from core_utils import rupiah
     catatan_buat = "Laporan dibuat" + (f" — melebihi sisa tagihan {rupiah(lebih)} (dikonfirmasi pelapor)" if lebih else "")
@@ -255,6 +262,7 @@ async def create_report(order: Dict[str, Any], payload: Dict[str, Any], actor: D
         "created_at": now, "updated_at": now,
         "status_history": [status_history.entry(MENUNGGU, user=actor.get("name", ""), note=catatan_buat)],
         **({"lebih_sisa_dikonfirmasi": True} if lebih else {}),
+        "kontrol_potret": potret,
     }
     await db.payment_reports.insert_one(dict(doc))
     await _beritahu_finance(doc)
@@ -284,15 +292,33 @@ async def add_attachment(report: Dict[str, Any], att: Dict[str, Any]) -> Dict[st
     return {k: v for k, v in att.items() if k != "storage_path"}
 
 
-async def list_for_order(order_id: str, *, order: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+async def penilaian_terima(report: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G4-B T2 (D3) — penilaian empat mata Terima untuk layar, tanpa efek (`dual_control.periksa`, aturan & potret yang
+    SAMA dengan `terima`). → `{ditolak, pesan}`."""
+    from services import dual_control
+    res = await dual_control.periksa(AKSI_KONTROL, report, actor, report.get("entity_id") or "",
+                                     nominal=float(report.get("amount") or 0), pengaju=[report.get("created_by")],
+                                     dua_orang=dual_control.dua_orang_dari(report.get("kontrol_potret")))
+    return {"ditolak": bool(res["ditolak"]), "pesan": res["pesan"]}
+
+
+async def list_for_order(order_id: str, *, order: Optional[Dict[str, Any]] = None,
+                         pemutus: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Laporan bayar satu pesanan (terbaru dulu). G4-B T1 (D2) — laporan yang masih bisa diputus (`menunggu`,
     `memproses`) membawa `sisa_tagihan` (sisa pesanan SEKARANG — satu hitungan dengan Terima), `lebih_bayar` (kelebihan
     laporan di atas sisa itu, 0 bila tidak) dan `ada_kelebihan`; layar memakainya untuk tombol "Terima + kelebihan jadi
     titipan". Angka bernama uang di jalur `/api/sales-orders` disamarkan redaktor nominal (kelompok harga jual).
-    `pt_nama` = PT pesanan (konfirmasi uang menyebut nominal DAN PT, `02_STANDAR.md` §3.4 N5)."""
+    `pt_nama` = PT pesanan (konfirmasi uang menyebut nominal DAN PT, `02_STANDAR.md` §3.4 N5).
+
+    G4-B T2 (D3) — `pemutus` (pemegang `payment_report.decide`, dari router): laporan yang masih bisa diputus membawa
+    `terima_kontrol` `{ditolak, pesan}` (empat mata) — tombol Terima mati beralasan, server tetap penentu."""
     rows = await db.payment_reports.find({"order_id": order_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
     out = [tampil(r) for r in rows]
     tertunda = [r for r in out if r.get("status") in (MENUNGGU, MEMPROSES)]
+    if pemutus is not None:
+        asli = {r["id"]: r for r in rows}
+        for r in tertunda:
+            r["terima_kontrol"] = await penilaian_terima(asli.get(r["id"]) or r, pemutus)
     if order is not None and tertunda:
         from services.cash_ledger import _nama_pt
         sisa = round(max(sisa_tagihan(order), 0.0), 2)
@@ -555,6 +581,14 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
             kelebihan = lebih_dari_sisa(order, nominal)
         else:
             _periksa_sisa(order, nominal)   # R10-b — sebelum klaim, tanpa tulisan
+    # G4-B T2 (D3) — empat mata SESUDAH pemeriksaan tanpa tulisan lain dan SEBELUM klaim: pelapor tidak menerima laporannya
+    # sendiri (403), kecuali izin putus sendiri / satu-satunya pemegang izin terima di PT (tercatat di jejak persetujuan).
+    # Pelaku sistem mutasi bank (F1) bukan pelapor. Keputusan dua orang = potret saat laporan dibuat.
+    from services import dual_control
+    await dual_control.tolak_bila_pelaku_sama("lapor_bayar", report, actor, report.get("entity_id") or "",
+                                              nominal=float(report.get("amount") or 0),
+                                              pengaju=[report.get("created_by")],
+                                              dua_orang=dual_control.dua_orang_dari(report.get("kontrol_potret")))
     rep, token = await _klaim(report["id"], actor)
     lama = await _kwitansi_laporan(rep["id"])
     if lama and lama.get("effects_done") is False:
