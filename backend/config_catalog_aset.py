@@ -48,3 +48,30 @@ E("aset.kategori", group="pajak-pembukuan", section="aset-tetap", type="table", 
   example="Tambah 'Komputer' · kelompok Inventaris · saldo menurun ganda · 48 bulan → laptop baru otomatis begitu",
   consumers=("services/fixed_asset_service.py:categories",),
   permission=_IZIN, risk="high", requires_reason=True)
+
+# O6-3 — bulan pertama penyusutan aset baru, per PT; bawaan = perilaku sebelum G3-E2 (penuh di bulan perolehan). Dipotret
+# ke aset saat dibuat (`depreciation_start_period`), jadi mengubahnya tidak memindahkan jadwal aset lama.
+E("aset.bulan_pertama", group="pajak-pembukuan", section="aset-tetap", type="enum", default="bulan_perolehan",
+  options=({"value": "bulan_perolehan", "label": "Penuh di bulan perolehan"},
+           {"value": "bulan_berikutnya", "label": "Mulai bulan sesudah perolehan"},
+           {"value": "batas_tanggal", "label": "Bulan berikutnya bila dibeli sesudah batas tanggal"}),
+  scopes=G,
+  label="Bulan pertama penyusutan aset baru",
+  help="Menentukan bulan pertama aset baru disusutkan: bulan perolehan berapa pun tanggalnya, selalu bulan sesudahnya, "
+       "atau bulan sesudahnya bila tanggal beli lewat dari batas tanggal.",
+  impact="Berlaku untuk aset yang dibuat sesudah diubah; aset lama tetap memakai bulan mulainya.",
+  example="Batas tanggal 15 · beli 20 September → penyusutan pertama Oktober",
+  consumers=("services/fixed_asset_service.py:first_month_rule",),
+  permission=_IZIN, risk="high", requires_reason=True,
+  related=("aset.batas_tanggal_bulan_pertama",))
+
+E("aset.batas_tanggal_bulan_pertama", group="pajak-pembukuan", section="aset-tetap", type="int", default=15,
+  min=1, max=28, step=1, unit="tanggal", scopes=G,
+  label="Batas tanggal beli untuk bulan pertama",
+  help="Hanya dipakai bila bulan pertama memakai batas tanggal: aset yang dibeli pada atau sebelum tanggal ini mulai "
+       "disusutkan bulan itu, sesudahnya mulai bulan berikutnya.",
+  impact="Menggeser bulan mulai aset baru yang dibeli di sekitar tanggal itu.",
+  example="15 · beli 15 September → mulai September; beli 16 September → mulai Oktober",
+  consumers=("services/fixed_asset_service.py:first_month_rule",),
+  permission=_IZIN, risk="high", requires_reason=True,
+  related=("aset.bulan_pertama",))

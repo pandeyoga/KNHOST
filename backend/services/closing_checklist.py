@@ -297,11 +297,11 @@ async def _buka_periode_aktif(k: Konteks) -> Dict[str, Any]:
 @butir("penyusutan", "Penyusutan aset periode ini sudah dijalankan", {"view": "fixed-assets", "preset": None},
        hanya_bulanan=True)
 async def _penyusutan(k: Konteks) -> Dict[str, Any]:
-    from services import fixed_asset_service as fas
+    from services import depreciation_methods as dm
     period = k.period_key[:7]
     belum = 0
     async for a in db.fin_fixed_assets.find({"entity_id": k.entity_id, "status": "active"}, {"_id": 0}):
-        if fas._period_of(a.get("acquisition_date", "")) > period:
+        if dm.asset_start(a) > period:   # G3-E2 — bulan mulai dipotret aset (aturan bulan pertama per PT)
             continue   # belum mulai disusutkan
         sisa = (max(round(float(a.get("acquisition_cost") or 0) - float(a.get("salvage_value") or 0), 2), 0.0)
                 - float(a.get("accumulated_depreciation") or 0))

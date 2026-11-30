@@ -23,8 +23,12 @@ class FixedAssetIn(BaseModel):
     category: str = "Peralatan & Mesin"
     acquisition_cost: float = 0
     acquisition_date: str = ""
-    useful_life_months: int = 0
-    salvage_value: float = 0
+    useful_life_months: int = 0           # G3-E2 — 0 = masa manfaat bawaan kategori
+    salvage_value: Optional[float] = None  # G3-E2 — kosong = nilai sisa % bawaan kategori × harga perolehan
+    method: Optional[str] = ""            # G3-E2 (O6-1) — kosong = metode bawaan kategori
+    declining_rate_pct: Optional[float] = None
+    units_total: Optional[float] = None
+    unit_label: Optional[str] = ""
     entity_id: Optional[str] = ""
     gl_account_asset: Optional[str] = ""
     funding_account: Optional[str] = ""   # PK-23 — diabaikan: akun lawan diturunkan dari `funding_source`
@@ -42,6 +46,10 @@ class FixedAssetPatch(BaseModel):
     useful_life_months: Optional[int] = None
     salvage_value: Optional[float] = None
     acquisition_date: Optional[str] = None
+    method: Optional[str] = None               # G3-E2 — hanya sebelum ada penyusutan (sesudahnya: Ubah Estimasi)
+    declining_rate_pct: Optional[float] = None
+    units_total: Optional[float] = None
+    unit_label: Optional[str] = None
 
 
 class RunDepreciationIn(BaseModel):
@@ -131,6 +139,22 @@ async def run_depreciation(payload: RunDepreciationIn, request: Request) -> Dict
                 payload.asset_id or "batch", {"period": res["period"], "posted": res["posted"],
                                               "total": res["total_amount"]})
     return res
+
+
+@router.get("/fixed-assets/schedule-preview")
+async def fixed_asset_schedule_preview(
+        request: Request, entity_id: str = Query(None), category: str = Query(""),
+        acquisition_cost: float = Query(0), acquisition_date: str = Query(""), useful_life_months: int = Query(0),
+        salvage_value: Optional[float] = Query(None), method: str = Query(""),
+        declining_rate_pct: Optional[float] = Query(None), units_total: Optional[float] = Query(None)) -> Dict[str, Any]:
+    """G3-E2 — pratinjau jadwal penyusutan form Tambah Aset (tanpa tulisan): metode & bulan mulai menurut kategori dan
+    aturan PT. Isian yang tidak sah dijawab 200 dengan `error` (ditampilkan di form)."""
+    await require_permission(request, "fixed_asset", "view")
+    ent = resolve_requested_entity(await entity_ctx(request), entity_id or "")
+    return await svc.preview_schedule({
+        "category": category, "acquisition_cost": acquisition_cost, "acquisition_date": acquisition_date,
+        "useful_life_months": useful_life_months, "salvage_value": salvage_value, "method": method,
+        "declining_rate_pct": declining_rate_pct, "units_total": units_total}, ent)
 
 
 @router.get("/fixed-assets/{asset_id}")
