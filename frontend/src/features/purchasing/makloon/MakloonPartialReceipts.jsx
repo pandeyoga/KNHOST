@@ -54,7 +54,8 @@ function TutupLangkah({ mkoId, step, onChanged }) {
   const submit = async () => {
     setBusy(true); setErr("");
     try {
-      await axios.post(`${API}/makloon-orders/${mkoId}/receive`, { step_seq: step.seq, actual_output_qty: 0, rolls: [] });
+      // R2 — pintu tersendiri (bukan penerimaan barang): sama di mode penerimaan layar lama maupun Kedatangan Barang.
+      await axios.post(`${API}/makloon-orders/${mkoId}/steps/${step.seq}/tutup-kiriman`, {});
       setOpen(false);
       onChanged && onChanged();
     } catch (e) {

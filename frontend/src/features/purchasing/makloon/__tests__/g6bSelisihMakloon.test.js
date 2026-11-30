@@ -132,7 +132,7 @@ test("tutup langkah: tombol hanya bila semua kiriman per kiriman & boleh menerim
   expect(mockPost).not.toHaveBeenCalled();
   await act(async () => q("mko-step-tutup-ya-1").click());
   await flush();
-  expect(mockPost.mock.calls[0][0]).toBe("/api/makloon-orders/mko_1/receive");
-  expect(mockPost.mock.calls[0][1]).toEqual({ step_seq: 1, actual_output_qty: 0, rolls: [] });
+  expect(mockPost.mock.calls[0][0]).toBe("/api/makloon-orders/mko_1/steps/1/tutup-kiriman");
+  expect(mockPost.mock.calls[0][1]).toEqual({});
   expect(done).toHaveBeenCalled();
 });

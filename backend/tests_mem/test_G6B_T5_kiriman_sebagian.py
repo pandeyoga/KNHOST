@@ -421,13 +421,76 @@ async def test_G6B_T5_U18_teruskan_tidak_membawa_roll_kiriman_di_gudang(klien, k
 
 
 async def tutup(db, mko):
-    """Tutup langkah: penerimaan akhir TANPA hasil tambahan (semua hasil sudah datang per kiriman)."""
-    from services.makloon_order_service import receive_step
-    order = await db.makloon_orders.find_one({"id": mko}, {"_id": 0, "target_warehouse_id": 1})
+    """Tutup langkah (aksi tersendiri, bukan penerimaan barang): semua hasil sudah datang per kiriman."""
+    from services.makloon_order_service import tutup_langkah_kiriman
     with _filter_larik():
-        await receive_step(mko, 1, {"actual_output_qty": 0, "output_warehouse_id": order["target_warehouse_id"],
-                                    "rolls": []}, actor_name="Uji G6-B T5")
+        await tutup_langkah_kiriman(mko, 1, actor_name="Uji G6-B T5")
     return (await db.makloon_orders.find_one({"id": mko}, {"_id": 0}))["steps"][0]
+
+
+async def kontrak_lot(db, d, tarif=3_000_000):
+    k = f"klot_g6bt5_{uuid.uuid4().hex[:6]}"
+    await db.supplier_contracts.insert_one({
+        "id": k, "contract_number": f"KSC/SCT-LOTX-{k[-4:]}", "contract_type": "makloon", "partner_kind": "makloon",
+        "partner_id": d["mA"], "process_type": "tenun", "tariff_basis": "lot", "tariff_rate": tarif,
+        "shrinkage_pct": 3, "status": "active", "entity_id": KSC, "tariff_qty_source": "output"})
+    return k
+
+
+async def test_G6B_T5_U23_tutup_langkah_di_pt_mode_grn(klien, kepala_admin, db, rantai):
+    """Tinjauan ulang G6-B (temuan 7 / I-2, probe RR3): PT bermode penerimaan "Per kedatangan (surat jalan)". Kiriman per
+    kiriman lewat GRN 4.500 yd (kontrak lot Rp 3.000.000; f = 0,9 → bahan 36.000.000, sisa 4.000.000 di mitra), lalu
+    pintu "Tutup langkah" (`POST …/steps/1/tutup-kiriman`, aksi tersendiri — tidak terkena penjaga mode penerimaan) →
+    langkah selesai; selisih hasil dinilai (4.500 vs perkiraan 5.000 = −10 % → klaim terbuka); jasa lot ditagih;
+    nilai penutup = 4.000.000 + 3.000.000 = Rp 7.000.000."""
+    from services import config_resolver as resolver
+    d = rantai
+    k = await kontrak_lot(db, d)
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d, kontrak=k)
+        await kiriman(db, d, mko, 4_500)
+        await resolver.set_value("receiving.mode", "grn", scope_type="entity", scope_id=KSC, reason="uji G6-B mode grn",
+                                 actor="uji")
+        try:
+            r = await klien.post(f"/api/makloon-orders/{mko}/receive", headers=kepala_admin,
+                                 json={"step_seq": 1, "actual_output_qty": 0, "rolls": []})
+            assert r.status_code == 409, r.text   # penerimaan barang tetap dijaga mode GRN
+            with _filter_larik():
+                r = await klien.post(f"/api/makloon-orders/{mko}/steps/1/tutup-kiriman", headers=kepala_admin, json={})
+        finally:
+            await resolver.clear_layer("receiving.mode", scope_type="entity", scope_id=KSC, actor="uji",
+                                       reason="pulihkan uji G6-B mode grn")
+    assert r.status_code == 200, r.text
+    s = await langkah(db, mko)
+    assert (s["status"], s["actual_output_qty"], s["claim"]["status"]) == ("received", 4_500.0, "open")
+    assert s["tutup_kiriman"]["nilai"] == 7_000_000.0
+    assert (await db.vendor_bills.find_one({"id": s["service_bill_id"]}, {"_id": 0}))["net_amount"] == 3_000_000.0
+    assert await wip_spk(db, mko) == 0.0
+
+
+async def test_G6B_T5_U24_tutup_langkah_mode_legacy_lewat_pintu_sendiri(klien, kepala_admin, db, rantai,
+                                                                       peran_tanpa_acuan, akun, sesi):
+    """Mode penerimaan bawaan (layar lama): pintu yang sama menutup langkah; izin = `makloon_order.receive` (bukan nama
+    peran) — tanpa izin 403; penerimaan biasa qty 0 tanpa roll TIDAK menutup langkah (400, perilaku lama)."""
+    d = rantai
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        await kiriman(db, d, mko, 5_000)
+    with _filter_larik():
+        r = await klien.post(f"/api/makloon-orders/{mko}/receive", headers=kepala_admin,
+                             json={"step_seq": 1, "actual_output_qty": 0, "rolls": []})
+    assert r.status_code == 400, r.text
+    tanpa = await sesi(await akun(await peran_tanpa_acuan({"makloon_order": ["view"]}, label="Lihat MKO G6B")))
+    r = await klien.post(f"/api/makloon-orders/{mko}/steps/1/tutup-kiriman", headers=tanpa, json={})
+    assert r.status_code == 403, r.text
+    boleh = await sesi(await akun(await peran_tanpa_acuan({"makloon_order": ["view", "receive"]},
+                                                          label="Terima MKO G6B")))
+    with _filter_larik():
+        r = await klien.post(f"/api/makloon-orders/{mko}/steps/1/tutup-kiriman", headers=boleh, json={})
+    assert r.status_code == 200, r.text
+    assert (await langkah(db, mko))["status"] == "received" and await wip_spk(db, mko) == 0.0
+    r = await klien.post(f"/api/makloon-orders/{mko}/steps/1/tutup-kiriman", headers=boleh, json={})
+    assert r.status_code == 409, r.text   # sudah ditutup
 
 
 async def test_G6B_T5_U19_semua_datang_per_kiriman_langkah_bisa_ditutup(klien, kepala_admin, db, rantai):

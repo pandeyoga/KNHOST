@@ -1669,7 +1669,9 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     # (qty 0, tanpa roll) menyelesaikan langkah: selisih hasil dinilai, sisa bahan di mitra & jasa yang ditunda (basis
     # lot/borongan) menjadi NILAI PENUTUP yang dibagi ke roll kiriman (O9-2 b: yang masih ada naik nilainya, bagian yang
     # sudah keluar ke akun `makloon.selisih_harga_jasa`).
-    tutup = bool(kir) and actual_out <= 0 and not rolls_in
+    # R2 — hanya lewat pintu tersendiri `tutup_langkah_kiriman` (penanda `tutup_kiriman`); penerimaan barang biasa
+    # qty 0 tanpa roll tetap ditolak seperti dulu.
+    tutup = bool(kir) and actual_out <= 0 and not rolls_in and bool(data.get("tutup_kiriman"))
     if actual_out <= 0 and not tutup:
         raise HTTPException(status_code=400, detail="Qty output aktual harus > 0")
     # LOT manual WAJIB (keputusan user §13.3). Bila rolls kosong → tolak.
@@ -2060,6 +2062,30 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         except Exception as exc:  # noqa: BLE001
             logger.warning("auto_fulfill_backorders setelah terima makloon %s gagal: %s", mko_id, exc)
     return safe_doc(order)
+
+
+async def tutup_langkah_kiriman(mko_id: str, seq: int, *, actor_name: str = "system",
+                                can_set_service_value: bool = True) -> Dict[str, Any]:
+    """G6-B putaran perbaikan 2 (temuan 7 / I-2) — TUTUP LANGKAH sebagai aksi tersendiri, BUKAN penerimaan barang: semua
+    hasil langkah sudah datang per kiriman (mode `per_kiriman`, lewat Kedatangan Barang/GRN atau layar lama), jadi tidak
+    ada barang yang diterima di sini dan penjaga mode penerimaan (`guard_makloon_receive`) tidak berlaku. Menjalankan blok
+    akhir `receive_step` tanpa hasil tambahan (klaim saga berversi `kiriman_n`, selisih hasil/klaim/susut dinilai, jasa
+    lot/borongan ditagih, nilai penutup ke roll kiriman lewat jurnal `subcon_tutup_kiriman`). Kiriman yang masih DITAHAN
+    ikut diposting sebagai penerimaan akhir (roll-nya)."""
+    order = await _get_order(mko_id)
+    if order.get("status") == CANCELLED:
+        raise HTTPException(status_code=409, detail="Order sudah dibatalkan.")
+    step = _find_step(order, seq)
+    if step.get("status") != "issued":
+        raise HTTPException(status_code=409, detail=f"Langkah {seq} tidak sedang menunggu hasil (sudah selesai/belum dikirim).")
+    if not any(x.get("mode") == "per_kiriman" and x.get("posted") for x in step.get("partial_receipts") or []):
+        raise HTTPException(status_code=409, detail=(
+            f"Langkah {seq} belum punya kiriman yang langsung jadi stok — terima hasilnya seperti biasa."))
+    wh = step.get("output_warehouse_id") or order.get("target_warehouse_id") or step.get("from_warehouse_id") \
+        or order.get("from_warehouse_id") or ""
+    return await receive_step(mko_id, seq, {"step_seq": seq, "actual_output_qty": 0, "rolls": [],
+                                            "output_warehouse_id": wh, "tutup_kiriman": True},
+                              actor_name=actor_name, can_set_service_value=can_set_service_value)
 
 
 async def _link_staged_receipts(pend: List[Dict[str, Any]], final_grn: str, bill_id: str, seq: int) -> None:

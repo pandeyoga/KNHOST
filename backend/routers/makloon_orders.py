@@ -22,7 +22,7 @@ from services import master_registry as mreg
 from services.makloon_order_service import (
     create_makloon_order, issue_step, receive_step, cancel_order, return_cancelled_material, partner_rolls,
     list_makloon_orders, makloon_order_detail, estimate_step_preview,
-    record_service_step, cancel_partial_receipt,
+    record_service_step, cancel_partial_receipt, tutup_langkah_kiriman,
 )
 
 router = APIRouter(prefix="/api")
@@ -357,6 +357,20 @@ async def receive_order_step(mko_id: str, payload: MakloonReceiveIn, request: Re
                                can_set_service_value=await has_permission(actor, "vendor_bill", "create"))   # PK-38
     await audit(actor.get("name", ""), "makloon_order_received", "makloon_order", mko_id,
                 {"step_seq": payload.step_seq})
+    return order
+
+
+@router.post("/makloon-orders/{mko_id}/steps/{seq}/tutup-kiriman")
+async def close_step_after_shipments(mko_id: str, seq: int, request: Request) -> Dict[str, Any]:
+    """G6-B (O9-4; putaran perbaikan 2) — tutup langkah yang seluruh hasilnya sudah datang per kiriman. Aksi tersendiri,
+    bukan penerimaan barang: tidak terkena penjaga mode penerimaan (berlaku sama di PT bermode Kedatangan Barang). Izin =
+    menerima hasil makloon (`makloon_order.receive`)."""
+    actor = await require_permission(request, "makloon_order", "receive")
+    ctx = await entity_ctx(request)
+    await _assert_access(mko_id, ctx)
+    order = await tutup_langkah_kiriman(mko_id, seq, actor_name=actor.get("name", ""),
+                                        can_set_service_value=await has_permission(actor, "vendor_bill", "create"))
+    await audit(actor.get("name", ""), "makloon_step_closed_after_shipments", "makloon_order", mko_id, {"step_seq": seq})
     return order
 
 
