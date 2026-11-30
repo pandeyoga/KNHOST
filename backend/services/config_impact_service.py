@@ -194,6 +194,7 @@ async def _apply_plan(product_id, new_price, old_price, plan, selected, before, 
                      "documents_updated": sorted(selected)}, reason=reason)
 
     from services.config_service import compute_order_pricing
+    from services.tax_config_service import potret_dokumen
 
     changed: List[Dict[str, Any]] = []
     for row in plan["editable_documents"]:
@@ -206,10 +207,13 @@ async def _apply_plan(product_id, new_price, old_price, plan, selected, before, 
         for it in items:
             if it.get("product_id") == product_id:
                 it["price"] = new_price
+        # Tinjauan akhir G3 (B-M4) — aturan pajak SAAT pesanan dibuat (potret, TX-T1), sama dengan amandemen / batal baris;
+        # dulu aturan PT hari ini: sesudah tarif bertanggal baru berlaku, PPN pesanan lama ikut tarif baru.
         priced = await compute_order_pricing(
             items, entity_id=order.get("entity_id"),
             order_discount_percent=float(order.get("order_discount_percent") or 0),
-            cfg_section="sales")
+            cfg_section="sales", tax_override=(order.get("tax_override") or None),
+            snapshot=potret_dokumen(order))
         update: Dict[str, Any] = {
             "items": priced["items"],
             "total_amount": priced["total_amount"],
