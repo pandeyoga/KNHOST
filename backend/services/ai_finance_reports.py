@@ -48,8 +48,12 @@ BRIEF_ROWS = 20
 
 #: Kunci pemetaan akun yang SUDAH ada untuk akun kontrol (registri `gl_mapping_registry`, `control=`); kode akunnya
 #: dibaca dari endpoint Pemetaan Akun, tidak ditulis di sini (H4: tidak ditebak).
-CONTROL_KEYS = (("piutang", "penjualan.piutang", "Piutang usaha"), ("hutang", "pembelian.hutang", "Hutang usaha"))
+#: Perbaikan G4 (I-1) — hutang dicocokkan PER JENIS: Hutang usaha ↔ sisa tagihan usaha, Hutang biaya ↔ sisa tagihan biaya.
+CONTROL_KEYS = (("piutang", "penjualan.piutang", "Piutang usaha"), ("hutang", "pembelian.hutang", "Hutang usaha"),
+                ("hutang_biaya", "hutang.biaya", "Hutang biaya"))
 NOT_MAPPED = "Akun kontrol belum dipetakan"
+#: Jenis hutang (`vendor_kind.LEDGER`) per baris pencocokan hutang; modul izin lihatnya untuk kalimat "tidak tersedia".
+AP_LEDGER_OF = {"hutang": ("usaha", "vendor_bill"), "hutang_biaya": ("biaya", "expense_bill")}
 
 #: Urutan lembar paket (kunci, judul lembar = nama sheet Excel, sumber daya izin endpoint untuk pesan "belum punya akses").
 SHEETS: Tuple[Tuple[str, str, str], ...] = (
@@ -290,15 +294,21 @@ async def _sheet_ar(api: SelfApi, sec: _Section, end: str) -> None:
 
 async def _sheet_ap(api: SelfApi, sec: _Section, today: str) -> None:
     ap = await api.call("GET", "/api/vendor-bills/payables/summary")
+    # Perbaikan G4 (I-1) — per JENIS hutang: `by_ledger` server (hanya jenis yang izin lihatnya dipegang) dan label jenis
+    # tiap tagihan (`ap_ledger` baris = satu definisi `vendor_kind.ledger_tagihan`).
+    by_ledger = ap.get("by_ledger") or {}
+    label_jenis = {j: v.get("label") or j for j, v in by_ledger.items()}
     # PK-41 (RP-07) — "Umur" diganti hari lewat jatuh tempo; kelompok pertama "Belum jatuh tempo" (label dari server)
-    sec.columns = [_txt("bill_number", "Nomor tagihan"), _txt("supplier", "Pemasok"), _txt("due_date", "Jatuh tempo"),
-                   _col("days", "Hari lewat jatuh tempo", "count"), _txt("bucket", "Kelompok umur"),
-                   _col("outstanding", "Sisa hutang", "idr")]
+    sec.columns = [_txt("bill_number", "Nomor tagihan"), _txt("supplier", "Pemasok"), _txt("ledger", "Jenis hutang"),
+                   _txt("due_date", "Jatuh tempo"), _col("days", "Hari lewat jatuh tempo", "count"),
+                   _txt("bucket", "Kelompok umur"), _col("outstanding", "Sisa hutang", "idr")]
     sec.rows = [{"bill_number": b.get("bill_number") or "", "supplier": b.get("supplier_name") or "",
+                 "ledger": label_jenis.get(b.get("ap_ledger") or "", b.get("ap_ledger") or ""),
                  "due_date": str(b.get("due_date") or "")[:10], "days": int(b.get("days_past_due") or 0),
                  "bucket": b.get("aging_label") or "", "outstanding": _num(b.get("outstanding"))}
                 for b in ap.get("bills") or []]
     sec.totals = {"total_outstanding": _num(ap.get("total_outstanding")),
+                  **{f"outstanding_{j}": _num(v.get("total_outstanding")) for j, v in by_ledger.items()},
                   **{f"aging_{k}": _num(v) for k, v in (ap.get("aging") or {}).items()},
                   "suppliers": len(ap.get("by_supplier") or []), "bills": len(sec.rows)}
     sec.notes = [f"Posisi saat paket dibuat ({_day(today)}), bukan akhir bulan"]
@@ -314,20 +324,27 @@ async def _sheet_recon(api: SelfApi, sec: _Section, end: str, today: str, entity
     sec.columns = [_txt("item", "Hal"), _col("gl", "Buku besar", "idr"), _col("sub", "Buku pembantu", "idr"),
                    _col("difference", "Selisih", "idr"), _txt("note", "Keterangan")]
     rows: List[Dict[str, Any]] = []
-    subs = {"piutang": (ar, "ar_ledger", "Umur Piutang (sudah diakui) per " + _day(end)),
-            "hutang": (ap, "total_outstanding", f"Umur Hutang saat paket dibuat ({_day(today)})")}
+    subs = {"piutang": (ar, "ar_ledger", "Umur Piutang (sudah diakui) per " + _day(end))}
+    for ctl, (jenis, _res) in AP_LEDGER_OF.items():
+        subs[ctl] = (ap, f"outstanding_{jenis}", f"Umur Hutang ({jenis}) saat paket dibuat ({_day(today)})")
     for ctl, key, label in CONTROL_KEYS:
         m = by_key.get(key) or {}
         code = (m.get("account_code") or "") if m and m.get("status") != "unset" else ""
         src, field, src_label = subs[ctl]
-        sub = _num(src.totals.get(field)) if src.status == "ok" else None
+        # Perbaikan G4 (I-1) — jenis hutang yang tidak terlihat pelaku tidak punya total di lembar Umur Hutang.
+        sub = _num(src.totals.get(field)) if src.status == "ok" and field in src.totals else None
         if not code:
             rows.append({"item": label, "gl": None, "sub": sub, "difference": None, "note": NOT_MAPPED})
             continue
         r = bal.get(code) or {}
         dr, cr = _num(r.get("debit_balance")), _num(r.get("credit_balance"))
         gl = _diff(dr, cr) if ctl == "piutang" else _diff(cr, dr)
-        note = src_label if sub is not None else f"Buku pembantu tidak tersedia (lembar {src.title} tidak disertakan)"
+        if sub is not None:
+            note = src_label
+        elif src.status == "ok" and ctl in AP_LEDGER_OF:
+            note = f"Buku pembantu tidak tersedia: Anda belum punya akses {_module_label(AP_LEDGER_OF[ctl][1])}."
+        else:
+            note = f"Buku pembantu tidak tersedia (lembar {src.title} tidak disertakan)"
         rows.append({"item": f"{label} ({code})", "gl": gl, "sub": sub,
                      "difference": _diff(gl, sub) if sub is not None else None, "note": note})
     inv = await api.call("GET", "/api/gl/inventory-reconciliation")

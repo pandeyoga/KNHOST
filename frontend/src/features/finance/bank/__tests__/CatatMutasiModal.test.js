@@ -67,7 +67,8 @@ const pilihan = (over = {}) => ({
       dua_orang: false, lampiran_wajib: false, batas_f8: 0 },
     { id: "prive", label: "Prive (diambil pemilik)", tersedia: false, alasan: "Akun Prive belum ditetapkan untuk KSC.",
       akun: [], dua_orang: false, lampiran_wajib: false },
-    { id: "tagihan_biaya", label: "Tagihan biaya", tersedia: false, alasan: "Belum tersedia: tagihan biaya menyusul." },
+    { id: "tagihan_biaya", label: "Tagihan biaya", tersedia: false, golongan: "arahan",
+      alasan: "Tagihan biaya belum dipakai di KSC. Pemegang izin kelola pengaturan bisa menyalakannya." },
   ],
   ...over,
 });

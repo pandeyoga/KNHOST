@@ -60,7 +60,8 @@ async def test_G3E1_T1_U3_pilihan_baris_keluar(klien, db, kepala_admin):
     j = r.json()
     jn = _jenis(j)
     assert set(jn) == {"biaya_bank", "biaya", "prive", "pindah_dana", "setor_pajak", "setor_gaji", "tagihan_biaya"}
-    assert jn["tagihan_biaya"]["tersedia"] is False and "belum tersedia" in jn["tagihan_biaya"]["alasan"].lower()
+    # Perbaikan G4 (I-3) — tagihan biaya = arahan ke Bayar pemasok; PT seed belum menyalakan `tagihan_biaya.aktif`.
+    assert jn["tagihan_biaya"]["tersedia"] is False and "belum dipakai" in jn["tagihan_biaya"]["alasan"].lower()
     # daftar akun bawaan kosong → Biaya tidak tersedia, berpesan (H4: akun tidak ditebak)
     assert jn["biaya"]["tersedia"] is False and "daftar akun" in jn["biaya"]["alasan"].lower(), jn["biaya"]
     assert jn["biaya_bank"]["tersedia"] is True and jn["biaya_bank"]["akun"][0]["code"]

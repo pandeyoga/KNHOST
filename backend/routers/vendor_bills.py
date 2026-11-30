@@ -884,18 +884,31 @@ async def _klaim_mutasi_bayar(request: Request, line_id: str, payload: VendorBil
     return op
 
 
+def dari_kontrabon(pay: Dict[str, Any]) -> bool:
+    """Entri pembayaran tagihan yang lahir dari pelunasan kontrabon (kas kontrabon atau potongan non-kasnya)."""
+    return bool(pay.get("contra_bon_id")) or str(pay.get("method") or "").startswith("kontrabon")
+
+
 @router.post("/vendor-bills/{bill_id}/payments/{payment_id}/void")
 async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: VendorBillDecision,
                                    request: Request) -> Dict[str, Any]:
     """P18 APAR-01 — batalkan SATU pembayaran bill (salah nominal/rekening): jurnal kas dibalik,
-    kas di-void, hutang kembali terbuka. Kas turunan bill tak bisa di-void dari layar kas (FN-07)."""
+    kas di-void, hutang kembali terbuka. Kas turunan bill tak bisa di-void dari layar kas (FN-07).
+
+    Perbaikan G4 (X-1) — pelunasan LEWAT KONTRABON (kas bersama semua tagihan kontrabon itu, termasuk potongan non-kas)
+    tidak dibatalkan per tagihan: dulu kas kontrabon utuh di-void sementara hanya tagihan ini yang terbuka lagi (buku
+    besar ≠ buku pembantu). → 409, tanpa tulisan; batalkan di tingkat kontrabon (`contra_bon_service.void_payment`)."""
     actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
     await _izin_jenis(actor, bill, "pay")   # G4-C (M25 a)
+    pay = next((p for p in bill.get("payments") or [] if p.get("id") == payment_id), None)
+    if pay and dari_kontrabon(pay):
+        nomor = pay.get("contra_bon_number") or pay.get("contra_bon_id") or "asalnya"
+        raise HTTPException(status_code=409, detail=(f"Pembayaran ini bagian dari kontrabon {nomor}; batalkan "
+                                                     "pembayaran kontrabon itu."))
     if len((payload.notes or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="Alasan pembatalan pembayaran wajib (min. 5 karakter).")
-    pay = next((p for p in bill.get("payments") or [] if p.get("id") == payment_id), None)
     if not pay or pay.get("voided"):
         raise HTTPException(status_code=409, detail="Pembayaran tidak ditemukan atau sudah dibatalkan.")
     if await db.payment_variance_decisions.count_documents({"bill_id": bill_id, "status": {"$ne": "reversed"}}) \
@@ -966,9 +979,13 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     from services.makloon_ap_service import alasan_tolak_batal
     if tolak := await alasan_tolak_batal(bill):
         raise HTTPException(status_code=409, detail=tolak)
-    if bill.get("status") == "posted":   # PK-37 (K-03) — pembatalan berjurnal pembalik: PERIKSA periode hari ini
+    if bill.get("status") == "posted":   # PK-37 (K-03) — pembatalan berjurnal pembalik: PERIKSA periode tanggal pembalik
+        # Perbaikan G4 (I-2) — tanggal pembalik = `gl_service.tanggal_pembalik_tagihan` (jurnal asal maju → tanggalnya).
+        from services import gl_service as _gl   # nama lokal: fungsi ini mengimpor `gl_service` lagi di bawah
         from services.book_date import periksa_periode_dokumen_409
-        await periksa_periode_dokumen_409(bill.get("entity_id") or DEFAULT_ENTITY_ID, None, jenis="pembatalan tagihan")
+        await periksa_periode_dokumen_409(bill.get("entity_id") or DEFAULT_ENTITY_ID,
+                                          _gl.tanggal_pembalik_tagihan(await _gl.jurnal_tagihan_aktif(bill_id)),
+                                          jenis="pembatalan tagihan")
     # T-01 Opsi B (INV-ATOMIC-01) — klaim bill sebelum jurnal dibalik + PO disinkronkan;
     # dua "Batalkan" bersamaan tidak membalik jurnal dua kali. Status akhir ditulis finish_set.
     from services import atomic_claim as _saga

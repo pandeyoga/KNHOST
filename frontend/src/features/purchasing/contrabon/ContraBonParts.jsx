@@ -3,7 +3,7 @@
  * ramping): total, daftar faktur + selisih 3-way, potongan, keputusan, pembayaran,
  * penerimaan barang terkait, dan jejak waktu.
  */
-import { Scissors, Trash2, Scale, Banknote, History, PackageCheck, AlertTriangle } from "lucide-react";
+import { Scissors, Trash2, Scale, Banknote, History, PackageCheck, AlertTriangle, Undo2, Ban } from "lucide-react";
 import { formatCurrency } from "../../../utils/formatters";
 import { docStatusLabel } from "../../../utils/docStatus";
 import DocLink from "../../documents/preview/DocLink";   // Meja gelombang 2 — nomor faktur membuka rincian barang
@@ -232,7 +232,9 @@ export function DecisionsSection({ cb }) {
   );
 }
 
-export function PaymentsSection({ cb }) {
+/** Perbaikan G4 (X-1) — `canVoid` + `onVoid(p)`: batalkan satu pembayaran di tingkat kontrabon (semua fakturnya terbuka
+ *  lagi); pembayaran yang dibatalkan tampil dicoret beserta alasannya. */
+export function PaymentsSection({ cb, canVoid = false, onVoid = null, busy = "" }) {
   const rows = cb.payments || [];
   const sch = cb.schedule || {};
   return (
@@ -258,10 +260,26 @@ export function PaymentsSection({ cb }) {
             {rows.map((p) => (
               <div key={p.id} data-testid={`cb-payment-${p.id}`}
                 className="rounded-md border border-[#EFF0F2] bg-white px-2 py-1.5">
-                <p className="flex items-center gap-1 text-[11.5px] font-semibold text-[#1C1C1E]">
+                <p className="flex flex-wrap items-center gap-1 text-[11.5px] font-semibold text-[#1C1C1E]">
                   <Banknote size={11} className="text-[#1B7F4B]" />
-                  {formatCurrency(p.amount)} · {p.method}
+                  <span className={p.voided ? "line-through text-[#8E8E93]" : ""}>{formatCurrency(p.amount)} · {p.method}</span>
+                  {p.voided && (
+                    <span className="status-pill bg-kn-danger-soft text-kn-danger-text" data-testid={`cb-payment-voided-${p.id}`}>
+                      <Ban size={11} aria-hidden="true" /> Dibatalkan
+                    </span>
+                  )}
+                  {!p.voided && canVoid && onVoid && (
+                    <button type="button" className="ghost-button btn-sm ml-auto" disabled={!!busy}
+                      data-testid={`cb-payment-void-${p.id}`} onClick={() => onVoid(p)}>
+                      <Undo2 size={11} aria-hidden="true" /> Batalkan
+                    </button>
+                  )}
                 </p>
+                {p.voided && (
+                  <p className="text-[9.5px] text-[#6B6B73]" data-testid={`cb-payment-void-reason-${p.id}`}>
+                    {p.void_reason}{p.voided_by ? ` · ${p.voided_by}` : ""}
+                  </p>
+                )}
                 <p className="text-[9.5px] text-[#8E8E93]">
                   kas {p.cash_txn_number || "—"} · {fmtDateTime(p.paid_at)} · oleh {p.paid_by}
                   {p.bank_line_id ? " · dari mutasi bank" : ""}
