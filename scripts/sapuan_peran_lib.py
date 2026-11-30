@@ -150,7 +150,8 @@ def parse_nav(text: str) -> List[Dict[str, Any]]:
 
 
 def parse_hub_tabs(text: str) -> Dict[str, List[Dict[str, Any]]]:
-    """`HUB_TABS` (`config/hubTabs.js`) → `{hub: [{view, roles (None = semua peran), hidden, inheritsHiddenFrom}]}`."""
+    """`HUB_TABS` (`config/hubTabs.js`) → `{hub: [{view, roles (None = semua peran), hidden, inheritsHiddenFrom,
+    accessId}]}` (G3-A: `accessId` = syarat akses tab sendiri, dibaca `navigationConfig.hubTabsForRole`)."""
     m = re.search(r"export const HUB_TABS\s*=\s*\{(.*?)\n\};", text, re.S)
     body = _hapus_komentar(m.group(1) if m else text)
     out: Dict[str, List[Dict[str, Any]]] = {}
@@ -166,7 +167,8 @@ def parse_hub_tabs(text: str) -> Dict[str, List[Dict[str, Any]]]:
                 continue
             inh = re.search(r"inheritsHiddenFrom:\s*(\[[^\]]*\]|\"[^\"]+\")", blk)
             tabs.append({"view": view, "roles": _roles(blk), "hidden": bool(re.search(r"\bhidden:\s*true", blk)),
-                         "inheritsHiddenFrom": re.findall(r"\"([\w-]+)\"", inh.group(1)) if inh else []})
+                         "inheritsHiddenFrom": re.findall(r"\"([\w-]+)\"", inh.group(1)) if inh else [],
+                         "accessId": _str_field(blk, "accessId") or ""})
         if tabs:
             out[hm.group(1)] = tabs
     return out
@@ -246,7 +248,8 @@ class KonteksMenu:
     def hub_tabs_for(self, hub: str) -> List[str]:
         return [t["view"] for t in self.hub_tabs.get(hub) or ()
                 if not t.get("hidden") and self.can_see(t.get("roles"), self.role, t["view"])
-                and not any(self.hidden_by_setting(x) for x in t.get("inheritsHiddenFrom") or ())]
+                and not any(self.hidden_by_setting(x) for x in t.get("inheritsHiddenFrom") or ())
+                and not (t.get("accessId") and self.explicitly_hidden(t["accessId"]))]   # G3-A — `tabAccessBlocked`
 
     def hub_without_tabs(self, item: Mapping[str, Any]) -> bool:
         hub = item.get("hub")

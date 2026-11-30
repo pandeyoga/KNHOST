@@ -280,7 +280,9 @@ export const HUB_TABS = {
     // Meja gelombang 1 (R4) — tab Pantau Meja Keuangan (Pelacak SO, retur internal) sebagai tab hub saudara: meja yang
     // sudah menjadi tab hub tidak boleh punya tab Antrean/Pantau sendiri (tingkat ketiga, INV-UI-14).
     { view: "finance-desk-pantau", label: "Pantau",              roles: ["admin", "manager"] },
-    { view: "finance-tower",     label: "Posisi",                roles: ["admin", "manager"] },
+    // G3-A — id tab = id hub, jadi tab ini dulu ikut terbuka bersama hub (modul Piutang) walau layarnya menuntut
+    // `accounting.view` (GET /finance/tower). `accessId` = syarat akses tab sendiri (`view_actions` server).
+    { view: "finance-tower",     label: "Posisi",                roles: ["admin", "manager"], accessId: "finance-posisi" },
     { view: "bi-finance",        label: "Analisis",              roles: ["admin", "manager"] },
   ],
   // MN-T1 — Keuangan › Piutang (dulu satu layar + 4 entri Keuangan + 2 sub-tab CRM). Menagih = sales juga.

@@ -24,8 +24,13 @@ export { PAGE_META, ROLE_HOME_REGISTRY, GUIDANCE_MAP } from "./navMeta";
 // pilihan "sembunyikan Badan Usaha & Akses" yang sudah tersimpan tetap berlaku pada lima tab pecahannya.
 const inheritedHidden = (t, role) => [].concat(t.inheritsHiddenFrom || []).some((id) => hiddenByRoleSetting(role, id));
 
+// G3-A — `accessId`: syarat akses tab yang berbeda dari id hubnya (tab yang id-nya sama dengan hub, mis. Posisi di Beranda
+// Keuangan): tab disembunyikan bila server menolak id itu (`view_actions` / `view_resources` / menu disembunyikan).
+const tabAccessBlocked = (t, role) => Boolean(t.accessId) && navExplicitlyHidden(role, t.accessId);
+
 export function hubTabsForRole(hubId, role) {
-  return (HUB_TABS[hubId] || []).filter((t) => !t.hidden && roleCanSee(t.roles, role, t.view) && !inheritedHidden(t, role));
+  return (HUB_TABS[hubId] || []).filter((t) => !t.hidden && roleCanSee(t.roles, role, t.view) && !inheritedHidden(t, role)
+    && !tabAccessBlocked(t, role));
 }
 
 // ─── KLASIFIKASI VIEW (SSOT — dipakai App.js, jangan disalin ke komponen) ──────
