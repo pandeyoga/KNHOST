@@ -376,9 +376,12 @@ JALUR: List[Tuple[str, str]] = [
     # Tinjauan akhir G3 (I-2) — layar harga jual yang dulu terlewat. Retur jual: daftar, rincian, dan panel uangnya
     # (nota kredit, kompensasi, rugi turun grade, penyelesaian per roll); jalur pembuatan retur (qty terkirim
     # `remaining`, pemilih SO, hitungan status, kamus) sengaja TIDAK terdaftar supaya pekerjaan non-harga tetap jalan.
-    (r"^/api/sales-returns(/(?!returnable$|eligible-orders$|status-counts$|meta/|cutloss/|discount/)[^/]+)?$",
+    # Putaran susulan — SELURUH awalan (rincian, sub-rute, respons aksi POST yang mengembalikan dokumen utuh). Dikecualikan
+    # HANYA rute pembuatan yang memantulkan qty/masukan (`returnable` qty terkirim `remaining`, pemilih SO, dua simulasi)
+    # dan ongkir `/{id}/logistics` (biaya logistik, bukan harga jual; layar menyimpan ulang isian → penanda jadi 0).
+    (r"^/api/sales-returns(?!/(returnable|eligible-orders|cutloss/simulate|discount/simulate|[^/]+/logistics)$)(/|$)",
      "dokumen_penjualan"),
-    (r"^/api/sales-returns/[^/]+/(compensation|grade-impairments|roll-settlement(/preview)?)$", "dokumen_penjualan"),
+    (r"^/api/credit-notes(/|$)", "piutang_pesanan"),                             # M36 d — nota kredit per pesanan
     (r"^/api/reports/(summary|top-customers|order-velocity|reservation-funnel)$", "kpi_penjualan"),   # M36 b
     (r"^/api/sales-admin/orders/[^/]+/fulfillment$", "dokumen_penjualan"),          # `order_preview` (US16)
     (r"^/api/sales/keep-pending$", "dokumen_penjualan"),   # M-5 (sapuan) — antrean Keep & Pending: total per SO
