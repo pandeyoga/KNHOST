@@ -1,6 +1,9 @@
 // G2-F (N10-03, N10-06) — satu baris tenggat · janji kirim · progres terakhir di kartu langkah rincian SPK. Tenggat dipasang
 // server saat bahan dikirim (tanggal kirim + lead time langkah/kontrak/mitra); langkah tanpa lead time tidak bertenggat.
+// G4-D — tautan "Riwayat progres" membuka semua catatan langkah itu (siapa, kapan, isi, lampiran).
+import { useState } from "react";
 import { formatDate, formatQty, todayWib, wibDate } from "../../../utils/formatters";
+import MkoProgressHistory from "./MkoProgressHistory";
 
 const DASAR = { langkah: "lead time langkah", kontrak: "lead time kontrak", mitra: "lead time mitra" };
 
@@ -8,7 +11,8 @@ function hariAntara(a, b) {
   return Math.round((new Date(`${b}T00:00:00Z`) - new Date(`${a}T00:00:00Z`)) / 86400000);
 }
 
-export default function MkoStepDeadline({ step }) {
+export default function MkoStepDeadline({ step, mkoId = "", mkoNumber = "" }) {
+  const [buka, setBuka] = useState(false);
   const due = step.due_date || "";
   if (!due && !step.promised_date && !(step.progress_notes || []).length) return null;
   const notes = step.progress_notes || [];
@@ -29,6 +33,11 @@ export default function MkoStepDeadline({ step }) {
       {last && <>{" · "}progres {last.pct != null ? `${formatQty(last.pct)}%` : "dicatat"}
         {last.qty_done != null ? ` (${formatQty(last.qty_done)} ${step.output_unit || ""} selesai)` : ""}
         {last.note ? ` — ${last.note}` : ""} · {last.by}</>}
+      {last && mkoId && (
+        <>{" · "}<button type="button" className="link-button" data-testid={`mko-step-riwayat-${step.seq}`}
+          onClick={() => setBuka(true)}>Riwayat progres ({notes.length})</button></>
+      )}
+      {buka && <MkoProgressHistory mkoId={mkoId} mkoNumber={mkoNumber} canAttach={false} onClose={() => setBuka(false)} />}
     </p>
   );
 }

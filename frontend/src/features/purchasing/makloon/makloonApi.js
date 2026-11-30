@@ -73,6 +73,19 @@ export const fetchChain = (mkoId) => axios.get(`${API}/makloon-wip/rantai/${mkoI
 export const recordProgress = (mkoId, seq, body) =>
   axios.post(`${API}/makloon-wip/${mkoId}/steps/${seq}/progress`, body).then((r) => r.data);
 
+// ── G4-D — riwayat catatan progres + lampiran opsional, rantai artikel dengan posisi tiap mata rantai ────────────────
+export const fetchProgressHistory = (mkoId) => axios.get(`${API}/makloon-wip/${mkoId}/progress`).then((r) => r.data);
+export const uploadProgressAttachment = (mkoId, seq, noteId, file) => {
+  const fd = new FormData();
+  fd.append("file", file);
+  return axios.post(`${API}/makloon-wip/${mkoId}/steps/${seq}/progress/${noteId}/lampiran`, fd).then((r) => r.data);
+};
+/** URL unduh lampiran progres (dimuat sebagai blob oleh `MediaLightbox`, jadi header badan usaha ikut). */
+export const progressAttachmentUrl = (mkoId, noteId, attId) =>
+  `${API}/makloon-wip/${mkoId}/progress/${noteId}/lampiran/${attId}`;
+export const fetchArticleChain = (productId, params = {}) =>
+  axios.get(`${API}/makloon-wip/rantai-artikel/${productId}`, { params }).then((r) => r.data);
+
 /** Status tenggat langkah (server `makloon_wip_service.status_tenggat`) → label, nada & ikon `StatusBadge`. */
 export const TENGGAT_META = {
   lewat: { label: "Lewat tenggat", tone: "danger", icon: "alert" },
