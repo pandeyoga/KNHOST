@@ -125,12 +125,12 @@ Jenis dokumen memakai izin dokumennya: Pindah Dana `cash.create` (batal `cash.de
 **Interfaces:** `GET /api/bank-reconciliation/lines/{id}/catat-pilihan` (`cash.view`) →
 `{line, jenis: [{id,label,arah,tersedia,alasan,akun:[…],…}], batas:{orang_kedua, f8}, lampiran_wajib_di_atas}`.
 
-- [ ] Uji MERAH: kunci terdaftar dengan bawaan; `kontrol.catat_mutasi.*` ada di `/settings/dual-control`; pilihan baris
+- [x] Uji MERAH: kunci terdaftar dengan bawaan; `kontrol.catat_mutasi.*` ada di `/settings/dual-control`; pilihan baris
   keluar memuat biaya bank, biaya, prive, pindah dana, setor pajak, setoran gaji, tagihan biaya (tidak tersedia);
   baris masuk memuat bunga, pendapatan lain, pindah dana; daftar akun kosong → Biaya tidak tersedia berpesan; akun
   kontrol di daftar disaring; PT lain tidak ikut.
-- [ ] Implementasi → HIJAU; `verify_config_text` 0 pelanggaran untuk kunci baru.
-- [ ] Commit `[G3-e1-catat-mutasi] T1 …`.
+- [x] Implementasi → HIJAU; `verify_config_text` 0 pelanggaran untuk kunci baru.
+- [x] Commit `[G3-e1-catat-mutasi] T1 …`.
 
 ### Task 2: Catat langsung (biaya bank, bunga, biaya, pendapatan lain, prive) + izin `bank_line.post`
 
@@ -139,12 +139,12 @@ Jenis dokumen memakai izin dokumennya: Pindah Dana `cash.create` (batal `cash.de
 `access_modules.py`, `services/custom_role_service.py` + `bootstrap.py` (migrasi M44), `services/posting_registry.py`
 (kait ulang), `backend/tests_mem/test_G3E1_2_langsung.py`.
 
-- [ ] Uji MERAH: tiap jenis → satu kas, satu jurnal, akun benar, baris tercocok; biaya bank/bunga identik dengan jalur
+- [x] Uji MERAH: tiap jenis → satu kas, satu jurnal, akun benar, baris tercocok; biaya bank/bunga identik dengan jalur
   lama; periode tertutup / akun nonaktif / akun di luar daftar / akun kontrol / prive tanpa pemetaan / arah salah /
   F8 terlampaui → 4xx tanpa tulisan; jurnal dipaksa gagal → kas `failed`, baris tidak tertaut → ulang dari baris dan
   dari Posting Gagal → satu kas, satu jurnal, tertaut; Lepas → jurnal balik, baris belum cocok; peran tanpa acuan
   `bank_line.post` → 200, Manajer-kosong → 403; migrasi memberi `bank_line.post` ke pemegang `cash.create`.
-- [ ] Implementasi → HIJAU (+ uji lama PK15/PK21/PK37 tetap hijau). Commit T2.
+- [x] Implementasi → HIJAU (+ uji lama PK15/PK21/PK37 tetap hijau). Commit T2.
 
 ### Task 3: Orang kedua di atas batas + lampiran
 
@@ -153,11 +153,11 @@ Jenis dokumen memakai izin dokumennya: Pindah Dana `cash.create` (batal `cash.de
 (4 tempat + migrasi), router (`/catat/setujui`, `/catat/tolak`, `/catat/batal-ajuan`, `/lampiran`),
 `backend/tests_mem/test_G3E1_3_orang_kedua.py`.
 
-- [ ] Uji MERAH: ≤ batas → langsung; > batas → `diajukan`, tanpa kas; tanpa lampiran > batas → 400; pengaju tanpa izin
+- [x] Uji MERAH: ≤ batas → langsung; > batas → `diajukan`, tanpa kas; tanpa lampiran > batas → 400; pengaju tanpa izin
   putus sendiri menyetujui → 403; orang lain → kas + jurnal + tercocok (kas dibuat atas nama pengaju); satu-satunya
   pemegang izin → boleh, tercatat; tolak (alasan) / batal ajuan → kembali bisa dicatat; baris dicocokkan lain sementara
   → setujui 409; pengaturan lampiran `tidak`/`selalu`, batas PT lain tidak ikut; butir tutup buku tetap menghitung.
-- [ ] Implementasi → HIJAU. Commit T3.
+- [x] Implementasi → HIJAU. Commit T3.
 
 ### Task 4: Pindah dana dari mutasi (dua sisi)
 
@@ -165,28 +165,28 @@ Jenis dokumen memakai izin dokumennya: Pindah Dana `cash.create` (batal `cash.de
 `_terbit` (tautkan sesudah disetujui), `bank_recon_service._unlink` (`dokumen`), router (`/catat/batal`),
 `backend/tests_mem/test_G3E1_4_pindah_dana.py`.
 
-- [ ] Uji MERAH: baris keluar rek A + rekening lawan B → satu PDN sekali jalan, Dr B / Cr A bersih, baris tercocok ke kas
+- [x] Uji MERAH: baris keluar rek A + rekening lawan B → satu PDN sekali jalan, Dr B / Cr A bersih, baris tercocok ke kas
   kirim, pasangan masuk di B tertaut ke kas terima; dua klik → satu PDN; rekening lawan beda dengan PDN yang ada → 409;
   `kontrol.pindah_dana` 2 → menunggu, disetujui orang lain → baris tertaut; batal → PDN batal (jurnal balik), kedua
   baris belum cocok; invarian bank hijau.
-- [ ] Implementasi → HIJAU. Commit T4.
+- [x] Implementasi → HIJAU. Commit T4.
 
 ### Task 5: Setor pajak dari mutasi
 
 **Files:** layanan (`_catat_setor_pajak`), `backend/tests_mem/test_G3E1_5_setor_pajak.py`.
 
-- [ ] Uji MERAH: Dr hutang PPN / Cr bank, setoran `diposting`, baris tercocok; akun hutang belum dipetakan → 409 tanpa
+- [x] Uji MERAH: Dr hutang PPN / Cr bank, setoran `diposting`, baris tercocok; akun hutang belum dipetakan → 409 tanpa
   draf/kas; jurnal gagal → ulang dari Posting Gagal → setoran diposting + baris tertaut; dua klik → satu setoran; batal →
   jurnal balik, baris belum cocok, catat lagi → setoran baru (generasi).
-- [ ] Implementasi → HIJAU. Commit T5.
+- [x] Implementasi → HIJAU. Commit T5.
 
 ### Task 6: Setoran PPh 21 / BPJS dari mutasi
 
 **Files:** layanan (`_catat_setor_gaji`), `backend/tests_mem/test_G3E1_6_setor_gaji.py`.
 
-- [ ] Uji MERAH: Dr hutang PPh 21 / Cr bank, baris tercocok; melebihi sisa kewajiban → 400 tanpa tulisan; batal → void
+- [x] Uji MERAH: Dr hutang PPh 21 / Cr bank, baris tercocok; melebihi sisa kewajiban → 400 tanpa tulisan; batal → void
   setoran, baris belum cocok; izin `payroll.pay` wajib.
-- [ ] Implementasi → HIJAU. Commit T6.
+- [x] Implementasi → HIJAU. Commit T6.
 
 ### Task 7: Layar — tombol "Catat dari mutasi", pop-up jenis, pengajuan, batal
 
@@ -194,8 +194,8 @@ Jenis dokumen memakai izin dokumennya: Pindah Dana `cash.create` (batal `cash.de
 `BankReconciliationView.jsx`, `frontend/src/features/finance/bank/__tests__/CatatMutasiModal.test.js`,
 `ENTITY_REGISTRY.md`.
 
-- [ ] Uji MERAH (jest): tombol tampil untuk baris belum cocok bila berizin; pop-up memuat jenis dari server (yang tidak
+- [x] Uji MERAH (jest): tombol tampil untuk baris belum cocok bila berizin; pop-up memuat jenis dari server (yang tidak
   tersedia mati berpesan); kirim Biaya mengirim `jenis`+`account_code`+kunci idempotensi; pengajuan tampil dengan
   Setujui/Tolak menurut izin; baris dokumen punya "Batalkan pencatatan".
-- [ ] Implementasi → HIJAU; `verify_ui_standard`, `verify_entity_label`, `verify_custom_modals` tanpa baris baru.
-- [ ] Commit T7.
+- [x] Implementasi → HIJAU; `verify_ui_standard`, `verify_entity_label`, `verify_custom_modals` tanpa baris baru.
+- [x] Commit T7.
