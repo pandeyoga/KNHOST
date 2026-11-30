@@ -393,7 +393,8 @@ async def test_G4D_T3_U3_keluarga_putus_tanpa_template_tidak_ada_dan_cakupan_pt(
 
 async def test_G4D_T4_U1_tanya_kn_makloon_memuat_posisi_dan_tenggat(klien, kepala_admin, db, rantai):
     """Daftar SPK berjalan di Tanya KN memuat kolom Posisi (kalimat yang sama dengan layar Stok di Mitra) dan Tenggat
-    (tenggat/janji langkah yang kainnya di mitra); tanpa kolom uang; SPK selesai/batal tetap tidak ikut."""
+    (tenggat/janji langkah yang kainnya di mitra); tanpa kolom uang; SPK selesai tetap tidak ikut (SPK batal hanya ikut bila
+    bahannya masih di mitra — perbaikan tinjauan akhir G4 M-3, `test_G4fix_MT5_tanya_kn_batal`)."""
     from types import SimpleNamespace
     from services import ai_tools
     d = rantai
