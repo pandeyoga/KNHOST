@@ -38,6 +38,8 @@ CONTROL_LEDGERS: Dict[str, Dict[str, str]] = {
     # Kas & Bank 4 (C8, §7.9.6) — uang muka ke pemasok: lahir dari kelebihan bayar / kasus "lebih bayar pemasok", turun
     # lewat potongan kontrabon atau pengembalian dana kasus; reklas pindah saldo per PT adalah posting sistem.
     "uang_muka_pemasok": {"label": "uang muka pemasok", "dokumen": "Kasus Keuangan atau Kontrabon"},
+    # G4-C (VB-2, F1) — hutang ke vendor non-produk: lahir dari tagihan biaya, turun lewat bayar / kontrabon / batal.
+    "hutang_biaya": {"label": "hutang biaya", "dokumen": "Tagihan Biaya atau Kontrabon"},
 }
 
 
@@ -134,6 +136,11 @@ ENTRIES: List[Dict[str, Any]] = [
        "kelebihan bayar / uang muka ke pemasok, sesudah PT memindah saldo uang muka pemasoknya",
        ("Uang muka pemasok", "Kas"), ["Pembayaran supplier", "Selisih bayar", "Kasus keuangan", "Kontrabon"],
        control="uang_muka_pemasok"),
+    # G4-C (VB-2, keputusan pemilik F1 "akun terpisah") — Hutang Biaya: hutang ke vendor non-produk (tagihan biaya tanpa
+    # PO), terpisah dari Hutang Usaha. Dibaca hanya lewat `gl_service.akun_hutang_dokumen` (potret `ap_ledger` dokumen).
+    # `remap=True`: baris 2-1120 dialihkan ke pemetaan PT. Akun kontrol (PK-36): jurnal manual ke akun ini ditolak.
+    _e("hutang.biaya", "2-1120", "Hutang biaya (vendor non-produk)", "tagihan biaya vendor non-produk",
+       ("Beban", "Hutang biaya"), ["Tagihan biaya", "Pembayaran vendor biaya", "Kontrabon"], control="hutang_biaya"),
     _e("pembelian.gr_ir", "2-1150", "Barang diterima belum ditagih (GR/IR)", "barang PO diterima gudang",
        ("Persediaan", "Barang diterima belum ditagih"), ["Penerimaan PO", "Tagihan supplier"]),
     _e("pembelian.ppn_masukan", "1-1500", "PPN masukan", "tagihan supplier ber-PPN",
@@ -281,7 +288,9 @@ BY_KEY: Dict[str, Dict[str, Any]] = {e["key"]: e for e in ENTRIES}
 #: riwayatnya): uang muka karyawan dan uang muka pemasok. Menyatu → pemisahan akun runtuh: jurnal satu jalur dialihkan
 #: (`remap_lines`) ke akun jalur lain, dan akun uang muka karyawan ikut menjadi akun kontrol lewat riwayat pemetaan.
 #: Ditegakkan `gl_mapping_service.set_mapping`.
-AKUN_TERPISAH: List[tuple] = [("kas_bank.uang_muka_karyawan", "hutang.uang_muka_pemasok")]
+AKUN_TERPISAH: List[tuple] = [("kas_bank.uang_muka_karyawan", "hutang.uang_muka_pemasok"),
+                               # G4-C (VB-2, F1) — hutang usaha vs hutang biaya: menyatu = neraca kembali satu angka.
+                               ("pembelian.hutang", "hutang.biaya")]
 REMAP_BY_DEFAULT: Dict[str, str] = {e["default"]: e["key"] for e in ENTRIES if e["remap"]}
 assert len(REMAP_BY_DEFAULT) == sum(1 for e in ENTRIES if e["remap"]), "default remap harus unik"
 

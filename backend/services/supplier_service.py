@@ -187,9 +187,13 @@ async def _po_receipt_date(po: Dict[str, Any]) -> Optional[datetime]:
 
 
 async def compute_scorecard(supplier_id: str) -> Optional[Dict[str, Any]]:
-    """Hitung scorecard supplier dari data transaksi nyata."""
+    """Hitung scorecard supplier dari data transaksi nyata. G4-C R1 (U7, rancangan §5.13) — pemasok non-produk tidak
+    punya PO/penerimaan: tidak dinilai (None)."""
     sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})
     if not sup:
+        return None
+    from services import vendor_kind as _vk
+    if _vk.non_produk(sup):
         return None
 
     pos = await db.purchase_orders.find(
@@ -296,8 +300,10 @@ async def compute_scorecard(supplier_id: str) -> Optional[Dict[str, Any]]:
 
 # ─── Supplier 360 (profil + PO + Tagihan + Retur + Scorecard) ────────────────
 
-# Status PO yang dianggap "terbuka" (belum tuntas / masih menimbulkan komitmen).
+# Status PO TERTUTUP (tidak lagi terbuka / menimbulkan komitmen) — PO biasa (`TERMINAL_PO_STATUSES` router PO) + Blanket PO
+# yang ditutup (`closed`, `blanket_po_service.close_blanket`). G4-C R2 — `PO_SELESAI` publik: penahan ubah jenis pemasok.
 _PO_CLOSED = {"completed", "closed", "closed_short", "cancelled", "rejected"}
+PO_SELESAI = frozenset(_PO_CLOSED)
 
 
 async def supplier_360(supplier_id: str) -> Optional[Dict[str, Any]]:

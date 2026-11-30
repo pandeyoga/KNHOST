@@ -20,6 +20,7 @@ const CSV_COLUMNS = [
   { key: "bill_number", header: "Nomor Tagihan" },
   { key: "supplier_name", header: "Supplier" },
   { key: "po_number", header: "No. PO" },
+  { header: "Jenis", get: (b) => (b.bill_type === "expense" ? "Tagihan biaya" : "Tagihan pemasok") },   // G4-C T10
   { header: "Jumlah Item", type: "int", get: (b) => b.items?.length || 0 },
   { key: "grand_total", header: "Total", type: "num" },
   { header: "Sisa", type: "num", get: (b) => Number(b.financials?.outstanding ?? b.outstanding ?? 0) },
@@ -29,6 +30,7 @@ const CSV_COLUMNS = [
   { key: "due_date", header: "Jatuh Tempo", type: "date" },
 ];
 import VendorBillCreateModal from "./VendorBillCreateModal";
+import ExpenseBillModal from "./ExpenseBillModal";   // G4-C T10 — tagihan biaya pemasok non-produk
 import VendorBillDetailPanel from "./VendorBillDetailPanel";
 import DetailModal from "../../components/DetailModal";
 import { can } from "../../config/roles";
@@ -41,7 +43,16 @@ import PaySupplierModal from "../finance/payments/PaySupplierModal";   // MN-T3 
 /**
  * VendorBillsView (Fase 5.2 — P0-2) — Tagihan Supplier (Vendor Bill) + 3-Way Matching.
  * AP berbasis bill posted. PO ↔ GR ↔ Bill dicocokkan dengan toleransi qty & harga.
+ * G4-C T10 (VB-2) — tagihan BIAYA pemasok non-produk tampil di daftar yang sama bagi pemegang `expense_bill.view`
+ * (server menyaring per jenis hutang, T8); saringan Jenis (`?ledger=usaha|biaya`) bagi pemegang kedua izin lihat;
+ * tombol "Buat tagihan biaya" (`expense_bill.create`, satu PT); rekonsiliasi Hutang Biaya di bawah rekonsiliasi usaha.
  */
+const JENIS = [
+  { value: "", label: "Semua jenis" },
+  { value: "usaha", label: "Tagihan pemasok (Hutang Usaha)" },
+  { value: "biaya", label: "Tagihan biaya (Hutang Biaya)" },
+];
+const biayaBill = (b) => b?.bill_type === "expense";
 const TABS = [
   { key: "all", label: "Semua" },
   { key: "draft", label: "Draf" },
@@ -95,12 +106,32 @@ function MatchPill({ status }) {
 
 // KP-T4 — parameter pertanyaan "boleh memutus?" untuk tagihan yang menunggu persetujuan.
 const vbDecideParams = (b) => (b.status === "pending_approval"
-  ? { docKind: b.bill_type === "campaign_expense" ? "vendor_bill.kampanye" : "vendor_bill", entityId: b.entity_id,
-    amount: b.grand_total || b.total_amount || 0 } : null);
+  ? { docKind: b.bill_type === "campaign_expense" ? "vendor_bill.kampanye" : b.bill_type === "expense" ? "vendor_bill.biaya"
+    : "vendor_bill", entityId: b.entity_id, amount: b.grand_total || b.total_amount || 0 } : null);
+
+/** G4-C T10 — rekonsiliasi Hutang Biaya: sisa tagihan biaya ↔ saldo akun Hutang Biaya (server `reconciliation_by_ledger`). */
+function ApReconciliationBiaya({ rec }) {
+  const beda = Math.abs(Number(rec.unexplained || 0)) >= 0.005;
+  return (
+    <div className="section-card section-pad mt-2 text-fs-12 text-kn-text-2" data-testid="vb-ap-reconciliation-biaya">
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <span>Tagihan biaya belum lunas</span>{" "}
+        <b className="whitespace-nowrap tabular-nums text-kn-text" data-testid="vb-rec-biaya-bills">{formatCurrency(rec.bills_outstanding || 0)}</b>
+        {" "}<span aria-hidden="true">·</span>{" "}<span>Saldo akun Hutang Biaya</span>{" "}
+        <b className="whitespace-nowrap tabular-nums text-kn-text" data-testid="vb-rec-biaya-gl">{formatCurrency(rec.gl_balance || 0)}</b>
+      </p>
+      <p className={`mt-0.5 ${beda ? "text-kn-danger-text" : "text-kn-success-text"}`} data-testid="vb-rec-biaya-unexplained">
+        {beda ? <>Selisih belum dijelaskan <b className="whitespace-nowrap tabular-nums">{formatCurrency(rec.unexplained)}</b> — telusuri jurnal ke akun Hutang Biaya di luar tagihan biaya.</>
+          : "Cocok dengan saldo akun Hutang Biaya."}
+      </p>
+    </div>
+  );
+}
 
 /** Pesan halaman sesudah aksi dari rincian tagihan. S4 (pelatihan 18 Nov) — `payment_void` dulu tampil mentah:
  *  "VB-00012: payment_void." */
 export const PESAN_AKSI_TAGIHAN = { submit: "dikirim", approve: "disetujui & terposting", reject: "ditolak", cancel: "dibatalkan",
+  attachment: "lampiran diunggah",
   pay: "pembayaran dicatat", payment_void: "pembayaran dibatalkan, jurnalnya dibalik — hutang terbuka kembali" };
 
 const AP_STATUS = ["posted", "paid"];   // status tagihan yang sudah menjadi hutang
@@ -118,14 +149,21 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
   const [aging, setAging] = useState("");
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [showBiaya, setShowBiaya] = useState(false);   // G4-C T10 — pop-up Buat tagihan biaya
+  const [ledger, setLedger] = useState("");            // G4-C T10 — saringan Jenis ("" = semua jenis terlihat)
   const [detail, setDetail] = useState(null);
   // PK-12 — aksi cepat baris (Kirim / Setujui): satu niat per aksi = satu Idempotency-Key; tombol mati selama menunggu.
   const [quickBusy, setQuickBusy] = useState("");
   const quickIntents = { submit: useIntentKey("vbsub"), approve: useIntentKey("vbapv") };
 
-  const canCreate = can(currentUser?.permissions, "vendor_bill", "create");   // POST /vendor-bills
-  const canPay = can(currentUser?.permissions, "vendor_bill", "pay");   // MN-T3 — = POST /vendor-bills/{id}/pay
-  const canUpdate = can(currentUser?.permissions, "vendor_bill", "update");   // Kirim cepat = POST …/submit (temuan F11)
+  const perms = currentUser?.permissions;
+  const canCreate = can(perms, "vendor_bill", "create");   // POST /vendor-bills
+  const canCreateBiaya = can(perms, "expense_bill", "create");   // G4-C T10 — POST /expense-bills
+  // G4-C T10 — izin per JENIS tagihan (server `_izin_jenis`): tagihan biaya = `expense_bill.*`, lainnya `vendor_bill.*`.
+  const boleh = (b, aksi) => can(perms, biayaBill(b) ? "expense_bill" : "vendor_bill", aksi);
+  const canPay = (b) => boleh(b, "pay");   // MN-T3 — = POST /vendor-bills/{id}/pay
+  const canUpdate = (b) => boleh(b, "update");   // Kirim cepat = POST …/submit (temuan F11)
+  const duaJenis = can(perms, "vendor_bill", "view") && can(perms, "expense_bill", "view");
   const [payBill, setPayBill] = useState(null);
 
   // P2 — paginasi server-side; tab status jadi filter server, search q server-side.
@@ -133,8 +171,9 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
     const p = {};
     if (selectedEntity && selectedEntity !== "all") p.entity_id = selectedEntity;
     if (tab !== "all") p.status = tab;
+    if (ledger) p.ledger = ledger;
     return p;
-  }, [selectedEntity, tab]);
+  }, [selectedEntity, tab, ledger]);
   const paged = usePagedList("/vendor-bills", { pageSize: 20, params, search });
   const filtered = paged.items;   // sudah difilter status di server
   const loading = paged.loading;
@@ -143,16 +182,19 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
   // S2 (pelatihan 18 Nov) — kontrol dua orang (`kontrol.tagihan_pemasok`): pembuat tagihan tidak menyetujui tagihannya
   // sendiri (server 403). Dulu Manajer pembuat melihat [Setujui & Posting] lalu ditolak; kini petunjuknya tampil — pola
   // yang sama dengan "PO Anda — disetujui orang lain". Tanpa nama peran (INV-ROLE-02): pembuat siapa pun diarahkan ke orang lain.
-  const milikSendiri = (b) => !!(b && b.created_by_id && b.created_by_id === currentUser?.id);
+  // G4-C T10 — tagihan biaya: pengaju & pengubah draf juga bukan pemutusnya (kontrol `tagihan_biaya`, T6).
+  const milikSendiri = (b) => !!(b && currentUser?.id && (b.created_by_id === currentUser.id
+    || (biayaBill(b) && (b.submitted_by_id === currentUser.id || (b.editors || []).includes(currentUser.id)))));
   const canApproveDoc = (b) => !!(b && decide[b.id]?.allowed) && !milikSendiri(b);
 
-  useEffect(() => { loadMeta(); }, [selectedEntity]); // eslint-disable-line
+  useEffect(() => { loadMeta(); }, [selectedEntity, ledger]); // eslint-disable-line
 
   async function loadMeta() {
     try {
       const mp = (selectedEntity && selectedEntity !== "all") ? { entity_id: selectedEntity } : {};
+      if (ledger) mp.ledger = ledger;
       const [poRes, sRes, cRes] = await Promise.all([
-        axios.get(`${API}/purchase-orders`, { params: mp }).catch(() => ({ data: [] })),
+        axios.get(`${API}/purchase-orders`, { params: { ...mp, ledger: undefined } }).catch(() => ({ data: [] })),
         axios.get(`${API}/vendor-bills/payables/summary`, { params: mp }).catch(() => ({ data: null })),
         axios.get(`${API}/vendor-bills/status-counts`, { params: mp }).catch(() => ({ data: {} })),
       ]);
@@ -211,8 +253,16 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
 
   async function onAction(action, data) {
     setNotice(`${data.bill_number}: ${PESAN_AKSI_TAGIHAN[action] || action}.`);
+    if (action === "attachment") { refreshDetail(data.id); return; }   // G4-C T10 — muat ulang rincian (lampiran baru)
     setDetail(data);
     reload();
+  }
+
+  function onCreatedBiaya(bill, msg) {
+    setShowBiaya(false);
+    setNotice(msg);
+    reload();
+    if (bill?.id) refreshDetail(bill.id);   // langsung ke rincian: unggah lampiran lalu Ajukan
   }
 
   async function quickAct(bill, action, body) {
@@ -243,7 +293,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       <td className="max-w-[340px]">
         <p className="truncate font-medium"><SupplierCardLink id={b.supplier_id} name={b.supplier_name}
           perms={currentUser?.permissions} testId={`vb-supplier-card-${b.id}`} /></p>
-        <p className="flex items-center gap-1 truncate text-xs text-muted"><EntityBadge entityId={b.entity_id} /><span className="truncate">{b.po_number || "—"} · {b.aging_bucket ? (b.days_past_due > 0 ? `lewat ${b.days_past_due} hari` : "belum jatuh tempo") : `${b.items?.length || 0} item`}</span></p>
+        <p className="flex items-center gap-1 truncate text-xs text-muted"><EntityBadge entityId={b.entity_id} /><span className="truncate">{biayaBill(b) ? "tagihan biaya" : (b.po_number || "—")} · {b.aging_bucket ? (b.days_past_due > 0 ? `lewat ${b.days_past_due} hari` : "belum jatuh tempo") : `${b.items?.length || 0} item`}</span></p>
       </td>
       <td className="text-right font-semibold tabular-nums">{formatCurrency(b.grand_total)}</td>
       {/* S2 (pelatihan 18 Nov) — hanya tagihan terposting yang menjadi hutang; draf/menunggu/dibatalkan dulu menampilkan
@@ -255,13 +305,13 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       <td className="text-xs text-muted">{b.supplier_invoice_no || "—"}</td>
       <td className="text-right" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-end gap-1.5">
-          {b.status === "draft" && canUpdate && (
+          {b.status === "draft" && canUpdate(b) && (
             <button data-testid={`vb-quick-submit-${b.id}`} onClick={() => quickAct(b, "submit")} disabled={!!quickBusy} className="secondary-button !px-2 !py-1 text-[11px]"><Send size={11} /> Kirim</button>
           )}
           {b.status === "pending_approval" && canApproveDoc(b) && (
             <button data-testid={`vb-quick-approve-${b.id}`} onClick={() => quickAct(b, "approve")} disabled={!!quickBusy} className="primary-button !px-2 !py-1 text-[11px]">Setujui</button>
           )}
-          {b.status === "posted" && canPay && (b.financials?.outstanding ?? b.outstanding) > 0.01 && (
+          {b.status === "posted" && canPay(b) && (b.financials?.outstanding ?? b.outstanding) > 0.01 && (
             <button data-testid={`vb-quick-pay-${b.id}`} onClick={() => setPayBill(b)} className="secondary-button btn-sm whitespace-nowrap"><Wallet size={12} /> Bayar</button>
           )}
           <button className="link-button" onClick={() => openBill(b)} data-testid={`vb-open-${b.id}`}>Detail →</button>
@@ -298,14 +348,25 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
         }))} />
       )}
       {summary?.reconciliation && <ApReconciliation rec={summary.reconciliation} />}
+      {summary?.reconciliation_by_ledger?.biaya && <ApReconciliationBiaya rec={summary.reconciliation_by_ledger.biaya} />}
 
       <div className="mt-3">
         <ListToolbar testId="vb-toolbar" count={aging ? `${rows.length} tagihan berhutang` : `${paged.total ?? 0} tagihan`}
-          actions={canCreate && (
-            <EntityGatedButton selectedEntity={selectedEntity} what="membuat tagihan pemasok"
-              data-testid="create-vendor-bill-button" onClick={() => setShowCreate(true)} className="primary-button">
-              <Plus size={14} /> Buat Tagihan
-            </EntityGatedButton>
+          actions={(canCreate || canCreateBiaya) && (
+            <>
+              {canCreateBiaya && (
+                <EntityGatedButton selectedEntity={selectedEntity} what="membuat tagihan biaya"
+                  data-testid="create-expense-bill-button" onClick={() => setShowBiaya(true)} className="secondary-button">
+                  <Plus size={14} /> Buat tagihan biaya
+                </EntityGatedButton>
+              )}
+              {canCreate && (
+                <EntityGatedButton selectedEntity={selectedEntity} what="membuat tagihan pemasok"
+                  data-testid="create-vendor-bill-button" onClick={() => setShowCreate(true)} className="primary-button">
+                  <Plus size={14} /> Buat Tagihan
+                </EntityGatedButton>
+              )}
+            </>
           )}>
           <SearchInput testId="vb-search" placeholder="Cari no. tagihan / supplier / PO / inv. supplier…" value={search}
             onChange={setSearch} className="min-w-[220px] flex-1 sm:max-w-[360px]" />
@@ -313,6 +374,11 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
             className="!h-auto !w-auto min-w-[210px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
             value={tab} onValueChange={(v) => { setAging(""); setTab(v || "all"); }}
             options={TABS.map((t) => ({ value: t.key, label: `${t.key === "all" ? "Semua status" : t.label} (${counts[t.key] || 0})` }))} />
+          {duaJenis && (
+            <KNSelect data-testid="vb-ledger-filter" aria-label="Jenis"
+              className="!h-auto !w-auto min-w-[210px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
+              value={ledger} onValueChange={(v) => { setAging(""); setLedger(v || ""); }} options={JENIS} />
+          )}
         </ListToolbar>
       </div>
 
@@ -353,6 +419,8 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
         onCreated={onCreated}
         onError={(m) => setError(m)}
       />
+      <ExpenseBillModal open={showBiaya} selectedEntity={selectedEntity} onClose={() => setShowBiaya(false)}
+        onCreated={onCreatedBiaya} />
 
       {detail && (
         <DetailModal onClose={() => setDetail(null)}

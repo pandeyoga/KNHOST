@@ -304,6 +304,8 @@ export const FINANCE_QUEUE_TARGET = {
   // jatuh tempo → aging PER PELANGGAN: fokus ke pelanggannya (row.customer_id), bukan pesanannya
   jatuh_tempo:       { view: "ar-aging", nav_id: "ar-aging", focus_type: "customer", focus_key: "customer_id", number_key: "title" },
   hutang_jatuh_tempo: { view: "purchasing", nav_id: "purchase-orders", focus_type: "purchase_order" },
+  // G4-C T9 — tagihan biaya menunggu ACC → Hutang › Tagihan tersorot (rincian: Setujui / Tolak).
+  tagihan_biaya:     { view: "vendor-bills", nav_id: "accounts-payable", focus_type: "vendor_bill" },
   uang_muka_belum_kirim: { view: "orders", nav_id: "sales-orders", focus_type: "sales_order" },
   // keputusan owner 2026-10-21 — nota kredit batal item OD: tinjau di jejak amandemen detail SO.
   // Saringan tabel memakai nomor SO (row.order_number), bukan nomor nota — nomor CN tidak ada di daftar pesanan.

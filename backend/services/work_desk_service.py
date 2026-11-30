@@ -887,7 +887,10 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "po_id", {"po_id": {"$in": [p["id"] for p in pos]}, "status": {"$in": list(PAYABLE_BILL_STATUSES)}})) \
         if pos else set()
     pos = [p for p in pos if p["id"] not in po_bertagihan]
-    for it in await open_payables(dict(scope or {})):
+    # G4-C T8 (M25) — tagihan biaya hanya untuk pemegang `expense_bill.view`, tagihan usaha hanya untuk pemegang
+    # `vendor_bill.view` (antreannya sendiri tetap berpintu `vendor_bill.view`, `desk_queue_access`).
+    from services import vendor_kind as _vk
+    for it in await open_payables(_vk.saring_tagihan(dict(scope or {}), _vk.jenis_terlihat_dari_izin(perms))):
         due_s = it.get("due") or ""
         if not due_s or due_s > _batas(it["bill"].get("entity_id")):
             continue
@@ -935,6 +938,36 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "Tagihan pemasok (dengan atau tanpa PO) dan PO yang belum ditagih, belum lunas, lewat / ≤7 hari menuju jatuh "
         "tempo bayar.",
         hutang_rows, action_label="Bayar", owner="finance"))
+
+    # 6b — G4-C T9 (VB-2): tagihan BIAYA pemasok non-produk yang menunggu orang kedua (di atas batas satu orang,
+    # `kontrol.tagihan_biaya.*`). Antrean sendiri (izin `expense_bill.approve` + `.view`, `desk_queue_access`); tagihan
+    # pemasok produk menunggu ACC tetap di papan `/home/finance` (`vendor_bill`).
+    # R1 (M9-1) — satu definisi tagihan biaya (`vendor_kind.Q_TAGIHAN_BIAYA`); M9-3 — urut waktu DIAJUKAN (dasar umur).
+    from services import vendor_kind as _vkb
+    # R2 — syarat jenis lewat `saring_tagihan` (masuk `$and`), bukan `{**scope, **Q}`: `$or` cakupan tidak tertimpa.
+    biaya_tunggu = await db.vendor_bills.find(
+        _vkb.saring_tagihan(_q(scope, {"status": "pending_approval"}), (_vkb.BIAYA,)),
+        {"_id": 0, "id": 1, "bill_number": 1, "supplier_name": 1, "supplier_id": 1, "supplier_invoice_no": 1,
+         "grand_total": 1, "submitted_at": 1, "submitted_by": 1, "created_at": 1, "entity_id": 1}
+    ).to_list(200)
+    biaya_tunggu.sort(key=lambda b: str(b.get("submitted_at") or b.get("created_at") or ""))
+
+    def _sub_biaya(b: Dict[str, Any]) -> str:
+        bagian = [f"faktur {b['supplier_invoice_no']}" if b.get("supplier_invoice_no") else "",
+                  f"diajukan {b['submitted_by']}" if b.get("submitted_by") else ""]
+        return " · ".join(x for x in bagian if x) or "tagihan biaya"
+    queues.append(_queue(
+        "tagihan_biaya", "Tagihan biaya menunggu ACC",
+        "Tagihan biaya pemasok non-produk di atas batas satu orang (Pengaturan › Kontrol dua orang): diputus orang "
+        "kedua, bukan pengajunya.",
+        [_row(ref_type="vendor_bill", ref_id=b["id"], number=b.get("bill_number") or "—",
+              title=b.get("supplier_name") or "—", subtitle=_sub_biaya(b),
+              value=float(b.get("grand_total") or 0),
+              age_days=_age_days(b.get("submitted_at") or b.get("created_at")),
+              at=b.get("submitted_at") or b.get("created_at"), badge="menunggu ACC",
+              action="Buka", action_kind="open", entity_id=b.get("entity_id", ""),
+              extra={"supplier_id": b.get("supplier_id", ""), "bill_id": b["id"]}) for b in biaya_tunggu],
+        action_label="Buka", owner="finance"))
 
     # 7 — KEB-PDPT: uang muka pesanan yang BELUM dikirim. Kebijakan: kas ini kewajiban
     # (2-1400) sampai barang keluar. Pesanan historis yang pendapatannya sudah diakui

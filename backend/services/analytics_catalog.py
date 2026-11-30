@@ -61,7 +61,8 @@ _STOCK_VALUE = ("ai", "view_stock_value")
 # lebih longgar dari layar). Dijaga uji `tests_mem/test_AGT2_pengalihan.py` terhadap konstanta router-nya.
 AR_AGING_PERMS = (("accounting", "view"), ("penalty", "issue"))   # = routers/ar_aging.AGING_READ (Saldo & Umur Piutang)
 AR_RECEIPT_PERMS = (("ar_receipt", "view"),)                        # = GET /api/ar-receipts (daftar kwitansi)
-AP_PERMS = (("vendor_bill", "view"),)                               # = GET /api/vendor-bills/payables/summary
+# G4-C R1 (I8-2) — salah satu izin lihat jenis hutang; baris disaring per jenis yang terlihat (`analytics_engine._src_ap`).
+AP_PERMS = (("vendor_bill", "view"), ("expense_bill", "view"))      # = GET /api/vendor-bills/payables/summary
 GL_PERMS = (("accounting", "view"),)                                # = GET /api/gl/journal (jurnal)
 _NOTE_LIVE = "pesanan hidup (bukan batal/draft/kedaluwarsa/ditolak), tanpa sample"
 
@@ -111,10 +112,12 @@ METRICS: Dict[str, Dict[str, Any]] = {
                         date_basis="posisi saat ini"),
     "ar_overdue": M("Piutang lewat jatuh tempo", "ar", "overdue", "idr",
                     "Bagian piutang yang sudah lewat jatuh tempo", perms=AR_AGING_PERMS, date_basis="posisi saat ini"),
-    "ap_outstanding": M("Hutang usaha", "ap", "outstanding", "idr",
-                        "Σ tagihan supplier berstatus posted yang belum lunas", perms=AP_PERMS,
-                        date_basis="posisi saat ini"),
-    "ap_due": M("Hutang jatuh tempo", "ap", "due", "idr", "Hutang usaha dengan jatuh tempo ≤ akhir periode",
+    "ap_outstanding": M("Hutang pemasok", "ap", "outstanding", "idr",
+                        "Σ sisa tagihan terposting yang belum lunas: tagihan pemasok (Hutang Usaha) bagi pemegang izin "
+                        "lihat tagihan pemasok, tagihan biaya (Hutang Biaya) bagi pemegang izin lihat tagihan biaya",
+                        perms=AP_PERMS, date_basis="posisi saat ini"),
+    "ap_due": M("Hutang jatuh tempo", "ap", "due", "idr",
+                "Bagian hutang pemasok (jenis yang boleh dilihat) dengan jatuh tempo ≤ akhir periode",
                 perms=AP_PERMS, date_basis="jatuh tempo"),
     "purchase_value": M("Nilai pembelian", "purchases", "value", "idr",
                         "Σ (grand_total − PPN) PO bukan draft/batal/ditolak", perms=(("purchase_order", "view"),),

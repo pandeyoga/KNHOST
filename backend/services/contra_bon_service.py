@@ -44,7 +44,7 @@ INVARIAN (dijaga `scripts/verify_data_integrity.py` lapisan `contrabon`)
   `cancelled`; potongan makloon yang sudah menempel di faktur tidak boleh jadi potongan.
 """
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from core_utils import DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, rupiah, safe_doc
 from pymongo import ReturnDocument
@@ -414,8 +414,20 @@ async def billable_bills(supplier_id: str, entity_id: str,
             "match_status": b.get("match_status", ""),
             "claim_deduction": _round(b.get("claim_deduction")),
             "entity_id": b.get("entity_id", ""),
+            # G4-C (VB-2) — jenis hutang potret tagihan: satu kontrabon hanya memuat satu jenis.
+            "ap_ledger": _ledger(b),
         })
     return out
+
+
+def _ledger(doc: Dict[str, Any]) -> str:
+    """G4-C (VB-2) — jenis hutang potret dokumen (`ap_ledger`): "biaya" atau "usaha" (kosong = usaha, dokumen lama)."""
+    return "biaya" if (doc or {}).get("ap_ledger") == "biaya" else "usaha"
+
+
+#: G4-C (VB-2) — potongan yang tidak berlaku untuk kontrabon Hutang Biaya: retur beli (nota debit pemasok produk), uang
+#: muka pemasok (akun pemasok produk; uang muka pemasok non-produk = paket VB-4), selisih 3-way (tanpa PO/GR/IR).
+POTONGAN_BUKAN_BIAYA = ("purchase_return", "supplier_advance", "match_variance")
 
 
 async def available_credits(supplier_id: str, entity_id: str,
@@ -697,6 +709,7 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
 
     bills: List[Dict[str, Any]] = []
     po_ids: Set[str] = set()
+    ledger = ""
     for p in picks:
         bid = p.get("bill_id") if isinstance(p, dict) else getattr(p, "bill_id", "")
         want = p.get("applied_amount") if isinstance(p, dict) else getattr(p, "applied_amount", None)
@@ -720,6 +733,13 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
             raise ContraBonError(
                 f"Tagihan {bill.get('bill_number')} sudah ada di kontrabon {taken[bid]} — "
                 "satu faktur tidak boleh masuk dua kontrabon.")
+        # G4-C (VB-2) — satu kontrabon satu jenis hutang (potret tagihan pertama): Hutang Biaya dan Hutang Usaha dibayar
+        # dari akun berbeda, jadi tidak dicampur dalam satu dokumen bayar.
+        ledger = ledger or _ledger(bill)
+        if _ledger(bill) != ledger:
+            raise ContraBonError(
+                f"Tagihan {bill.get('bill_number')} berjenis {'Hutang Biaya' if _ledger(bill) == 'biaya' else 'Hutang Usaha'}, "
+                "sedangkan tagihan lain di kontrabon ini tidak — buat kontrabon terpisah untuk tagihan biaya.")
         fin = bill_financials(bill)
         applied = _round(want) if want not in (None, "") else fin["outstanding"]
         if applied <= EPS:
@@ -745,7 +765,7 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
     today = _hari_ini()
     number = await next_doc_number(COLL, "number", "CB-", entity_id=entity_id)
     doc: Dict[str, Any] = {
-        "id": new_id("cbn"), "number": number, "entity_id": entity_id,
+        "id": new_id("cbn"), "number": number, "entity_id": entity_id, "ap_ledger": ledger or "usaha",
         "supplier_id": supplier_id, "supplier_name": sup.get("name", ""),
         "supplier_code": sup.get("code", ""), "supplier_npwp": sup.get("npwp", ""),
         "supplier_pic": payload.get("supplier_pic") or sup.get("pic_name", ""),
@@ -812,6 +832,9 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
     if not spec:
         valid = ", ".join(f"\u201c{d['label']}\u201d" for d in DEDUCTION_KINDS)
         raise ContraBonError(f"Jenis potongan tidak dikenal. Pilihan: {valid}.")
+    if _ledger(cb) == "biaya" and kind in POTONGAN_BUKAN_BIAYA:
+        raise ContraBonError(f"Potongan \u201c{spec['label']}\u201d tidak berlaku untuk kontrabon tagihan biaya "
+                             "(pemasok non-produk). Yang bisa: denda keterlambatan dan potongan lain yang disepakati.")
     ref_id = (payload.get("ref_id") or "").strip()
     amount = payload.get("amount")
     note = payload.get("note", "")
@@ -1144,6 +1167,13 @@ async def pay(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     `ap_payment_service.pay_payable`. Bentuk jawaban lama dipertahankan (+ `payment_intent`, `warning`).
     Galat `ApPaymentError` diteruskan ke router (400/409)."""
     cb = await _get(cb_id, entity_ids)       # pagar PT sebelum apa pun
+    if _ledger(cb) == "biaya":
+        # G4-C (M25 a) — kontrabon Hutang Biaya dibayar pemegang izin bayar tagihan biaya (di samping `contra_bon.pay`).
+        from dependencies import has_permission
+        if not await has_permission(actor, "expense_bill", "pay"):
+            from fastapi import HTTPException
+            raise HTTPException(status_code=403, detail=("Anda belum punya akses untuk membayar tagihan biaya. Minta "
+                                                         "Admin menambahkan akses 'Pemasok Non-produk & Tagihan Biaya'."))
     # PK-38 (IA-12, K-17) — PERIKSA: bila `kontrol.bayar_hutang.*` menuntut orang kedua (bawaan satu orang), penyetuju
     # kontrabon tidak boleh membayarnya sendiri (403, teks KF-T6). Sebelum niat/kas/jurnal apa pun.
     from services import dual_control as _dc
@@ -1268,9 +1298,14 @@ async def status_counts(entity_ids: Optional[List[str]] = None,
     return counts
 
 
-async def summary(entity_ids: Optional[List[str]] = None, entity_id: str = "") -> Dict[str, Any]:
-    """KPI layar Kontrabon — semuanya dihitung dari dokumen, bukan angka hafalan."""
+async def summary(entity_ids: Optional[List[str]] = None, entity_id: str = "",
+                  ledgers: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """KPI layar Kontrabon — semuanya dihitung dari dokumen, bukan angka hafalan.
+    G4-C R2 — `ledgers` = jenis hutang yang dihitung (None = semua): kontrabon disaring per `ap_ledger`; GR belum ditagih
+    (Hutang Usaha) bernilai `None` bila jenis usaha tidak dihitung."""
     rows = await list_contra_bons(entity_ids, entity_id, limit=500)
+    if ledgers is not None:
+        rows = [r for r in rows if _ledger(r) in ledgers]
     pol = await policy(entity_id)
     waiting = [r for r in rows if r["status"] in ("submitted", "verified")]
     scheduled = [r for r in rows if r["status"] == "scheduled_payment"]
@@ -1297,7 +1332,7 @@ async def summary(entity_ids: Optional[List[str]] = None, entity_id: str = "") -
         "disputed_count": len(disputed),
         "disputed_value": _round(sum(r["totals"]["net_payable"] for r in disputed)),
         "overdue_count": len(overdue),
-        "unbilled_gr_value": gr["total_value"],
+        "unbilled_gr_value": gr["total_value"] if ledgers is None or "usaha" in ledgers else None,
         "unbilled_gr_po_count": gr["po_count"],
         "unbilled_gr_overdue": gr["overdue_count"],
         "sla_days": pol["verify_sla_days"],

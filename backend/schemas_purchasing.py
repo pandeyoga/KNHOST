@@ -275,6 +275,26 @@ class VendorBillCreate(BaseModel):
     created_by: str = "Admin"
 
 
+class ExpenseBillLine(BaseModel):
+    """G4-C (VB-2) — satu baris tagihan biaya: uraian, akun beban (aktif & boleh diposting di PT), nominal (> 0)."""
+    description: str = ""
+    expense_account_code: str = ""
+    amount: MoneyDecimal = Field(0.0, ge=0)
+
+
+class ExpenseBillCreate(BaseModel):
+    """G4-C (VB-2, rancangan vendor biaya §5.4) — tagihan biaya tanpa PO dari vendor non-produk. PT = PT aktif sesi
+    (bukan dari isi permintaan, N1); `items`/total/DPP/PPN/total akhir dihitung server dari `lines`."""
+    vendor_id: str
+    supplier_invoice_no: str = ""
+    bill_date: str = ""               # YYYY-MM-DD (WIB); kosong = hari ini
+    due_date: str = ""                # kosong = tanggal tagihan + termin vendor (dihitung pembaca hutang)
+    lines: List[ExpenseBillLine]
+    tax_mode: str = "non_ppn"         # non_ppn | ppn
+    ppn_amount: MoneyDecimal = Field(0.0, ge=0)   # PPN sesuai faktur (≤ DPP × tarif PPN PT pada tanggal tagihan)
+    notes: str = ""
+
+
 class VendorBillPaymentCreate(BaseModel):
     amount: float = Field(..., ge=0)
     bank_account_id: str = ""         # PK-05 — rekening/kas sumber pembayaran (wajib; harus milik PT tagihan)

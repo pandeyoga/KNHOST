@@ -179,9 +179,8 @@ async def create_requisition(payload, created_by: str, created_by_id: str = "") 
         # Kalau PR sudah menunjuk badan usaha grup sebagai pemasok preferensi, orang
         # akan menyetujuinya lalu baru ditolak saat realisasi ke PO — pekerjaan yang
         # sudah lewat persetujuan jadi mubazir. Lebih jujur menolak di sini.
-        from services import group_partner_service as _grp
-        await _grp.assert_supplier_not_group_entity(
-            sup, doc_label="Permintaan Pembelian (PR)")
+        from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
+        await _vk.assert_pemasok_produk(sup, doc_label="Permintaan Pembelian (PR)")
         pref_sup_name = sup.get("name", "")
 
     appr = await evaluate_approval("purchase_requisition", total, entity_id)
@@ -472,7 +471,8 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None) 
                 lst.append(pr["number"])
 
     # supplier preferensi via master (match nama supplier produk → suppliers)
-    suppliers = await db.suppliers.find({}, {"_id": 0}).to_list(500)
+    from services.vendor_kind import Q_PRODUK   # G4-C (VB-1) — vendor non-produk bukan calon pemasok PR
+    suppliers = await db.suppliers.find(dict(Q_PRODUK), {"_id": 0}).to_list(500)
     sup_by_name = {s["name"]: s for s in suppliers}
 
     from services.supplier_service import resolve_price

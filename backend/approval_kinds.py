@@ -82,9 +82,16 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
     # ── Keuangan ───────────────────────────────────────────────────────────────────────────────────────────────────
     "vendor_bill": _k("Tagihan pemasok", "Keuangan", "vendor_bill", ("vendor_bill.approve",),
                       amount_field="grand_total", reject_permissions=("vendor_bill.reject",)),
+    # G4-C R1 (M9-1) — tagihan kampanye berpotret Hutang Biaya diputus pemegang `expense_bill.approve|reject` (izin per
+    # jenis hutang di pintunya); salah satu izin cukup untuk Aturan Persetujuan.
     "vendor_bill.kampanye": _k("Tagihan pemasok — biaya kampanye", "Keuangan", "vendor_bill",
-                               ("vendor_bill.approve",), amount_field="grand_total",
-                               reject_permissions=("vendor_bill.reject",)),
+                               ("vendor_bill.approve", "expense_bill.approve"), amount_field="grand_total",
+                               reject_permissions=("vendor_bill.reject", "expense_bill.reject")),
+    # G4-C (VB-2, 08-IZ-11) — tagihan biaya pemasok non-produk; bawaan satu jenjang = siapa pun pemegang
+    # `expense_bill.approve` (mekanisme G), jenjang per nominal bisa diatur di Aturan Persetujuan.
+    "vendor_bill.biaya": _k("Tagihan biaya — pemasok non-produk", "Keuangan", "expense_bill",   # T9 — antrean sendiri
+                            ("expense_bill.approve",), amount_field="grand_total",
+                            reject_permissions=("expense_bill.reject",)),
     "landed_cost": _k("Voucher biaya masuk", "Keuangan", "landed_cost", ("landed_cost.approve",),
                       amount_field="total_cost", reject_permissions=("landed_cost.reject",)),
     "contra_bon_verify": _k("Verifikasi kontrabon", "Keuangan", "contra_bon_verify", ("contra_bon.verify",)),

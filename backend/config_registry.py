@@ -186,6 +186,8 @@ _sisip_sub_kft7("pembelian", _S("umur-hutang", "Umur hutang & jatuh tempo"), ses
 # G5-D (MK-5) — rumus hasil makloon: urutan sumber susut & hasil, konversi berat ↔ panjang, jendela hasil nyata
 # (sub-judul "Makloon" sudah 13 kunci).
 _sisip_sub_kft7("pembelian", _S("makloon-hasil", "Makloon: susut & hasil"), sesudah="makloon")
+# G4-C (VB-2) — tagihan biaya vendor non-produk (`config_catalog_vendor_biaya.py`): sakelar per PT & lampiran wajib.
+_sisip_sub_kft7("pembelian", _S("tagihan-biaya", "Tagihan biaya (pemasok non-produk)"), sesudah="umur-hutang")
 _sisip_sub_kft7("pembayaran-pelanggan", _S("penagihan", "Penagihan & Meja Kredit"), sesudah="kredit")
 _sisip_sub_kft7("persetujuan", _S("meja-kerja", "Meja kerja: jendela & warna umur"), sesudah="tenggat-pengingat")
 # G3-E2 (AT-1) — kategori aset tetap, bulan pertama penyusutan, dan penyusutan otomatis per PT (`config_catalog_aset.py`).
@@ -1052,3 +1054,4 @@ import config_catalog_kredit  # noqa: E402,F401  (CR-T3 — gerbang kredit: titi
 import config_catalog_tax  # noqa: E402,F401  (G1-B TAX-S — jenis setor pajak & pagar kas manual)
 import config_catalog_aset  # noqa: E402,F401  (G3-E2 AT-1 — kategori aset, bulan pertama, penyusutan otomatis)
 import config_catalog_tugas  # noqa: E402,F401  (G4-E N5-1 — tugas manual & berulang)
+import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan biaya vendor non-produk)

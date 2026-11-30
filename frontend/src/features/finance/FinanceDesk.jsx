@@ -88,6 +88,9 @@ export const PERLU_TINDAKAN = [
   { key: "hutang_jatuh_tempo", label: "Hutang jatuh tempo", izin: [["vendor_bill", "view"]],
     queues: ["hutang_jatuh_tempo"], boards: ["vendor_bill"],
     hint: "Pesanan pembelian dan tagihan pemasok belum lunas yang lewat atau segera jatuh tempo (jumlah harinya di Pengaturan), dan tagihan pemasok menunggu ACC." },
+  // G4-C T9 — tagihan biaya pemasok non-produk di atas batas satu orang (antrean server `tagihan_biaya`).
+  { key: "tagihan_biaya", label: "Tagihan biaya menunggu", izin: [["expense_bill", "approve"]], queues: ["tagihan_biaya"],
+    hint: "Tagihan biaya pemasok non-produk di atas batas satu orang, menunggu diputus orang kedua (bukan pengajunya)." },
   { key: "kontrabon", label: "Kontrabon menunggu", izin: [["contra_bon", "view"]],
     boards: ["contra_bon_verify", "contra_bon_approve", "contra_bon_dispute"],
     hint: "Kontrabon menunggu verifikasi berkas, persetujuan, atau penyelesaian sengketa — pemasok belum bisa dibayar." },

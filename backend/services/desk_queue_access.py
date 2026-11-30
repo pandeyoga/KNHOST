@@ -66,6 +66,9 @@ FINANCE: Dict[str, List[Alternatif]] = {
     "nota_batal_item": salah_satu(("finance_amendment", "review_credit_note")),
     # kartu pemasok / tagihan pemasok — `vendor_bill.view`
     "hutang_jatuh_tempo": salah_satu(("vendor_bill", "view")),
+    # G4-C T9 — POST /expense-bills/{id}/approve — `expense_bill.approve`; pratinjau/rincian tagihan biaya memuat
+    # GET /vendor-bills/{id} (`expense_bill.view` untuk tagihan biaya)
+    "tagihan_biaya": semua(("expense_bill", "approve"), ("expense_bill", "view")),
     # POST /penalties/{id}/issue — `penalty.issue`
     "denda_draft": salah_satu(("penalty", "issue")),
     # Aging piutang (`accounting.view`) / Rencana & Denda (`penalty.issue`)

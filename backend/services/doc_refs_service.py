@@ -424,9 +424,24 @@ def pdf_type_of(doc_type: str) -> str:
 SOURCE_PERMISSION: Dict[str, Tuple[str, str]] = {t: m["perm"] for t, m in DOC_TYPES.items() if m.get("perm")}
 
 
-def may_see_amount(doc_type: str, viewer_perms: Optional[Dict[str, List[str]]]) -> bool:
-    """`viewer_perms=None` = pemanggil sistem (tanpa penyaringan)."""
-    need = SOURCE_PERMISSION.get(doc_type)
+#: G4-C R1 (I8-2) — tagihan & kontrabon berjenis Hutang Biaya: nominal & tombol buka bagi pemegang `expense_bill.view`.
+_IZIN_BIAYA = ("expense_bill", "view")
+_BERJENIS_HUTANG = ("vendor_bill", "contra_bon")
+
+
+def ledger_simpul(doc_type: str, doc: Dict[str, Any]) -> str:
+    """Jenis hutang dokumen untuk simpul Jejak Dokumen (`""` = bukan dokumen hutang)."""
+    if doc_type not in _BERJENIS_HUTANG:
+        return ""
+    from services import vendor_kind as vk
+    return vk.ledger_tagihan(doc) if doc_type == "vendor_bill" else (vk.BIAYA if doc.get("ap_ledger") == vk.BIAYA
+                                                                      else vk.USAHA)
+
+
+def may_see_amount(doc_type: str, viewer_perms: Optional[Dict[str, List[str]]], ap_ledger: str = "") -> bool:
+    """`viewer_perms=None` = pemanggil sistem (tanpa penyaringan). `ap_ledger="biaya"` (tagihan/kontrabon Hutang Biaya,
+    G4-C R1) → izin `expense_bill.view`."""
+    need = _IZIN_BIAYA if (doc_type in _BERJENIS_HUTANG and ap_ledger == "biaya") else SOURCE_PERMISSION.get(doc_type)
     if viewer_perms is None or not need:
         return True
     acts = viewer_perms.get(need[0]) or []
@@ -446,7 +461,7 @@ def redact_node(node: Dict[str, Any], viewer_perms: Optional[Dict[str, List[str]
         from services.pdf_service import boleh_cetak
         if not boleh_cetak(viewer_perms, node["pdf_doc_type"]):
             node.update({"pdf_doc_type": "", "pdf_denied": True})
-    if not may_see_amount(node.get("doc_type") or "", viewer_perms):
+    if not may_see_amount(node.get("doc_type") or "", viewer_perms, node.get("ap_ledger") or ""):
         node.update({"amount": None, "amount_hidden": True, "can_open": False, "pdf_doc_type": ""})
         return node
     return _samar_nominal(node, viewer_perms)
@@ -509,6 +524,7 @@ def node_of(doc_type: str, doc: Dict[str, Any]) -> Dict[str, Any]:
         "link": link_of(doc_type, doc),
         "order": meta.get("order", 50),
         "pdf_doc_type": pdf_type_of(doc_type),
+        **({"ap_ledger": ledger_simpul(doc_type, doc)} if doc_type in _BERJENIS_HUTANG else {}),   # G4-C R1
     }
 
 
@@ -698,7 +714,7 @@ async def journal_source_doc(je: Dict[str, Any], allowed_entity_ids: Optional[Se
         hidden = ""
         if node.get("entity_id") and allowed_entity_ids is not None and node["entity_id"] not in allowed_entity_ids:
             hidden = "pt"
-        elif not may_see_amount(ref["doc_type"], viewer_perms):
+        elif not may_see_amount(ref["doc_type"], viewer_perms, node.get("ap_ledger") or ""):
             hidden = "izin"
         link = None if hidden or not lk.get("view") else {
             "view": lk["view"], "focus_type": lk.get("focus_type", ""), "focus_id": lk.get("focus_id", ""),
@@ -736,6 +752,8 @@ async def refs_of(doc_type: str, doc_id: str, resolve_targets: bool = True,
                 row["doc_number"] = number_of(r["doc_type"], tgt)
                 row["status"] = tgt.get("status") or ""
                 row["link"] = node_of(r["doc_type"], tgt)["link"]
+                if r["doc_type"] in _BERJENIS_HUTANG:   # G4-C R2 — samaran & tombol buka per jenis hutang target
+                    row["ap_ledger"] = ledger_simpul(r["doc_type"], tgt)
         out.append(redact_node(row, viewer_perms))
     return {"doc_type": doc_type, "doc_id": doc_id,
             "number": number_of(doc_type, doc), "refs": out,

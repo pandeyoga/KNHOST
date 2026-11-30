@@ -1755,7 +1755,7 @@ terdaftar di **`backend/services/posting_registry.py::KINDS`** (dibaca `routers/
 | Koleksi | Letak penanda | Tambahan |
 |---|---|---|
 | `credit_notes` | dokumen (dicerminkan ke `sales_returns` untuk nota kredit retur) | PK-27: **`cogs_source`** (`surat_jalan` · `rata_surat_jalan` · `wac`) — dari mana HPP balik (`cogs_amount`) diambil (`return_service.return_unit_cost`); nota dengan baris campuran memakai sumber paling kasar |
-| `vendor_bills` | dokumen | — |
+| `vendor_bills` | dokumen | G4-C: tagihan biaya (`bill_type="expense"`) memakai penanda yang sama; jurnal tertanggal `bill_date` |
 | `landed_cost_vouchers` | dokumen | **`allocated_total`** (angka, wajib saat `applied`): nominal voucher yang dialokasikan — ulang posting memakai angka ini; sejak PK-26 beserta pecahannya **`capitalization`** (lihat bagian koleksi) |
 | `makloon_orders` | tiap unsur **`steps[]`** (`steps.$.gl_status`, `…gl_error`, `…gl_failed_at`, `…journal_entry_id`) | `steps[].material_returns[].gl_part` = akhiran `source_id` jurnal pembalik retur bahan |
 | `inventory_movements` | baris `movement_type: cut_waste` | `gl_amount` (susut × biaya roll), `gl_source_id` (`cutw:<op>`), `gl_reason`, `gl_label` |
@@ -2584,6 +2584,39 @@ lpj_jatuh_tempo · lpj_tenggat_hari (dipotret saat cair; PD cair sebelum fitur a
 `system_settings.__migrations__.kb4_lpj_tenggat_aktif_sejak`) · status `cancelled` + alasan/oleh/pada pembatalan ·
 pemberitahuan H-1 & lewat (job `lpj_tenggat_reminder`) · antrean Meja `lpj_uang_muka_lewat_tenggat`.
 Pengaturan: `kas.pd_terbuka_maks` (bawaan 1, 0 = tanpa batas), `kas.lpj_tenggat_hari` (bawaan 7).
+```
+
+### suppliers.vendor_kind + tagihan biaya (`vendor_bills` jenis `expense`)  [G4-C VB-1 + VB-2, 29 Nov]
+```
+suppliers (tambahan G4-C): vendor_kind  produk (bawaan; field kosong = produk) | non_produk (pemasok biaya)
+  non_produk: entity_id="all" (dipakai semua PT; tagihannya per PT) · default_expense_account_code (akun beban bawaan baris)
+  Master: /api/expense-vendors (izin `vendor_biaya.*`) · ubah jenis: POST /api/suppliers/{id}/vendor-kind (+ pratinjau
+  penahan: kontrabon terbuka; ke non_produk juga PO terbuka, kontrak aktif, nota debit/uang muka tersisa)
+  Pagar: services/vendor_kind.py — tulis `assert_pemasok_produk` (PO, PR, RFQ, blanket PO, kontrak, barang & harga
+  pemasok, retur beli, sampel R&D, tagihan ber-PO) · baca `Q_PRODUK` (pemilih & daftar pembelian)
+vendor_bills (tambahan G4-C):
+  bill_type="expense" (tagihan biaya, tanpa PO: po_id="") · ap_ledger  usaha | biaya — POTRET jenis hutang saat dibuat
+    (tagihan biaya selalu "biaya"; tagihan kampanye "biaya" bila pemasoknya non-produk DAN PT memakai tagihan biaya)
+  items[]: description · expense_account_code · expense_account_name · line_total (unit "jasa", qty 1)
+  total_amount (harga) · dpp (DPP nilai lain bila aturan PT memakainya) · ppn_rate · ppn_mode · dpp_nilai_lain · is_pkp ·
+  tax_snapshot (aturan pajak PT pada bill_date, R1) · ppn_amount (≤ ⌈harga × tarif efektif⌉) · grand_total ·
+  editors[] (pengubah draf + pengunggah/penghapus lampiran) · attachments[]
+  kontrol_potret (dual_control.potret_keputusan aksi `tagihan_biaya`; ditulis dalam tulisan ajukan/posting bersyarat
+  versi `updated_at`, R1 C6-1) · submitted_by(_id) · void_gl_status/void_gl_error/void_journal_entry_id (pembalik batal,
+  `post_durable`, R1 I6-1)
+  Jurnal (gl_service.post_vendor_bill, tanggal = bill_date): Dr akun beban per baris + Dr PPN masukan / Cr akun hutang
+    dari `gl_service.akun_hutang_dokumen` (ap_ledger "biaya" → 2-1120 Hutang Biaya, kebutuhan `hutang.biaya`; lainnya
+    `pembelian.hutang`). Bayar/kontrabon/selisih bayar membaca akun yang sama lewat `akun_hutang_rujukan` (INV-HB-01).
+  Router: routers/expense_bills.py (/api/expense-bills: buat, ubah, lampiran, ajukan/setujui/tolak/batalkan; izin
+    `expense_bill.*`) + routers/vendor_bills.py (daftar/rincian/ringkasan per jenis: `vendor_bill.view` → usaha,
+    `expense_bill.view` → biaya; `?ledger=usaha|biaya`; bayar/ajukan/batal per jenis `_izin_jenis`)
+  Antrean: approval_backlog_service.QUEUES `expense_bill` (Pusat Persetujuan) · Meja Keuangan `tagihan_biaya` — satu
+    definisi `vendor_kind.Q_TAGIHAN_BIAYA` (tagihan biaya ATAU berpotret Hutang Biaya, termasuk tagihan kampanye; R1 M9-1)
+  Sakelar PT: `tagihan_biaya.aktif` (bawaan mati) · `tagihan_biaya.wajib_lampiran` · batas `kontrol.tagihan_biaya.*`
+contra_bons (tambahan G4-C): ap_ledger  usaha | biaya — satu jenis per kontrabon (campur ditolak); kontrabon biaya
+  menolak potongan retur beli, uang muka pemasok, selisih 3-way; bayar butuh `expense_bill.pay`
+Invarian: verify_data_integrity INV-VB-01 (potret jenis, pemasok non-produk, jurnal ke Hutang Biaya) · INV-VB-02
+  (Σ sisa tagihan biaya = saldo akun Hutang Biaya per PT)
 ```
 
 ### payment_plans — jadwal tagihan  [CR-T2 — tambahan field; satu jadwal hidup per pesanan]

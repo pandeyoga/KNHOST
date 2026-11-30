@@ -74,11 +74,15 @@ export default function SupplierScorecard({ supplierId }) {
 
   const m = card?.metrics || {};
   if (!card?.has_data) {
+    // G4-C R2 — pemasok non-produk tidak dinilai skor: kalimat dari server, bukan ajakan menunggu PO.
+    const tidakBerlaku = card?.applicable === false;
     return (
       <div data-testid="scorecard-empty" className="py-12 text-center text-[12px] text-[#6B6B73]">
         <TrendingUp className="mx-auto mb-2 text-gray-300" size={28} />
-        <p>Belum ada transaksi PO untuk supplier ini.</p>
-        <p className="text-[10.5px] text-[#9A9BA3] mt-1">Scorecard akan terisi otomatis setelah ada PO & penerimaan.</p>
+        <p>{tidakBerlaku ? card.message : "Belum ada transaksi PO untuk supplier ini."}</p>
+        {!tidakBerlaku && (
+          <p className="text-[10.5px] text-[#9A9BA3] mt-1">Scorecard akan terisi otomatis setelah ada PO & penerimaan.</p>
+        )}
       </div>
     );
   }

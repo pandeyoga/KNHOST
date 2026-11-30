@@ -476,6 +476,18 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
                     "tagihan, pembayaran); jumlah, satuan, diskon %, tarif PPN dan status tetap terlihat."),
     "resources": ["nominal"], "nav": [], "sensitive": True})
 
+# ─── G4-C (VB-1; keputusan pemilik F2/F3) — pemasok non-produk (pemasok biaya) dikelola Keuangan ───────────────────────
+# Modul sendiri di grup Keuangan (bukan "Pemasok & Makloon"): pemegang `supplier.*` (mis. peran pembelian/MD) tidak
+# otomatis mengelola atau melihat pemasok biaya. Tab Keuangan › Hutang › Pemasok Non-produk (`expense-vendors`).
+MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "payable") + 1, {
+    "id": "vendor_biaya", "group": "Keuangan", "label": "Pemasok Non-produk & Tagihan Biaya",
+    "description": ("Pemasok non-produk (ATK, sewa, listrik, jasa, kurir) yang dipakai semua PT: daftar, tambah, ubah, "
+                    "nonaktifkan, dan ubah jenis pemasok produk ↔ non-produk. Tagihan biaya tanpa PO per PT (Hutang "
+                    "Biaya): buat, ubah, lampiran, ajukan."),
+    # G4-C (VB-2) — tab Hutang › Tagihan memuat tagihan biaya (pemegang `expense_bill.*` saja melihatnya di sana).
+    "resources": ["vendor_biaya", "expense_bill"], "nav": ["keuangan", "accounts-payable", "expense-vendors",
+                                                           "vendor-bills"]})
+
 MODULE_BY_ID = {m["id"]: m for m in MODULE_CATALOG}
 #: PR-T5 — id modul lama → id modul penggantinya. `apply_levels`/`nav_for_levels` menerima id lama (permintaan, uji, dan
 #: `custom_roles.levels` lama); jawaban selalu memakai id baru.
@@ -773,6 +785,20 @@ RESOURCE_LABEL["payment_report"] = "Lapor Bayar Pelanggan"
 ACTION_LABEL.update({"payment_report.create": "Laporkan pelanggan sudah bayar (CBD & DP) dan unggah bukti",
                      "payment_report.decide": "Terima atau tolak laporan bayar lalu catat uang masuk"})
 # G1-B (TAX-S) — Setor pajak (modul Uang Masuk, Piutang & Faktur Pajak): lihat, buat draf, posting, batal.
+RESOURCE_LABEL["vendor_biaya"] = "Pemasok Non-produk"   # G4-C (VB-1)
+RESOURCE_LABEL["expense_bill"] = "Tagihan Biaya"   # G4-C (VB-2)
+ACTION_LABEL.update({"expense_bill.view": "Lihat tagihan biaya dan lampirannya",
+                     "expense_bill.create": "Buat draf tagihan biaya",
+                     "expense_bill.update": "Ubah draf tagihan biaya, lampiran, ajukan, dan batalkan",
+                     "expense_bill.approve": "Setujui tagihan biaya yang menunggu persetujuan",
+                     "expense_bill.reject": "Tolak tagihan biaya (kembali ke draf beralasan)",
+                     "expense_bill.pay": "Bayar tagihan biaya dan kontrabon Hutang Biaya"})
+SENSITIVE_ACTIONS[("expense_bill", "pay")] = SENSITIVE_ACTIONS[("vendor_bill", "pay")]   # "membayar pemasok …"
+ACTION_LABEL.update({"vendor_biaya.view": "Lihat pemasok non-produk (pemasok biaya)",
+                     "vendor_biaya.create": "Tambah pemasok non-produk",
+                     "vendor_biaya.update": "Ubah pemasok non-produk dan jenis pemasok",
+                     "vendor_biaya.delete": "Nonaktifkan pemasok non-produk"})
+SENSITIVE_ACTIONS[("vendor_biaya", "delete")] = SENSITIVE_ACTIONS[("supplier", "delete")]   # "menghapus data induk"
 RESOURCE_LABEL["tax_remittance"] = "Setor Pajak"
 ACTION_LABEL.update({"tax_remittance.view": "Lihat setor pajak dan kewajiban per masa",
                      "tax_remittance.create": "Buat dan ubah draf setor pajak, nomor bukti setor, lampiran",

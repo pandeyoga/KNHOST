@@ -580,6 +580,18 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   (kolom tetap, "Rp ••••"; kelompok piutang/hutang/harga beli masih `rencana`). Indeks `shipments (order_id, created_at)`,
   `goods_receipts (partner_id, created_at)`. Uji `test_KP1_kartu_pelanggan.py`, `test_KP1_kartu_pemasok.py`, jest
   `kartuPihak1*`.
+- 2026-11-29 G4-C vendor biaya VB-1 + VB-2 (rencana `docs/superpowers/plans/2026-11-29-g4-c-vendor-biaya.md`; keputusan
+  F2, F6, F7, F9, M17, M25 a): satu master pemasok berjenis (`suppliers.vendor_kind` produk | non_produk) — dokumen
+  pembelian menolak pemasok non-produk, pemilih pembelian hanya pemasok produk; menu **Keuangan › Hutang › Pemasok
+  Non-produk** (izin `vendor_biaya.*`, dipakai semua PT). **Tagihan biaya** (`vendor_bills.bill_type="expense"`, tanpa PO,
+  baris uraian + akun beban, PPN masukan ≤ DPP × tarif pada tanggal tagihan, lampiran) dengan izin terpisah
+  `expense_bill.*`; sakelar per PT `tagihan_biaya.aktif` (bawaan mati) dan `tagihan_biaya.wajib_lampiran`; kontrol dua
+  orang `kontrol.tagihan_biaya.*` (bawaan satu orang sampai Rp 1.000.000, potret saat diajukan). Akun **2-1120 Hutang
+  Biaya** (kebutuhan `hutang.biaya`, potret `ap_ledger` per tagihan & kontrabon, satu pembantu
+  `gl_service.akun_hutang_dokumen`, penjaga INV-HB-01); bayar/kontrabon/selisih per jenis (izin `expense_bill.pay`;
+  pemegang `vendor_bill.pay` tersimpan diberi sekali lewat migrasi `g4c:izin-bayar-tagihan-biaya`). Pembaca hutang per
+  jenis (`by_ledger`, rekonsiliasi usaha tanpa tagihan biaya + rekonsiliasi biaya, `?ledger=`), antrean terpisah
+  `expense_bill` (Pusat Persetujuan) dan `tagihan_biaya` (Meja Keuangan), unduhan `expense_bills`, invarian INV-VB-01/02.
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).

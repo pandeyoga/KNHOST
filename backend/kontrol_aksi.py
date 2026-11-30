@@ -116,4 +116,9 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # `pindah_saldo_kas`). TIDAK di daftar selalu-dua-orang (M7 a): pemegang izin putus sendiri (bawaan Admin) dan
     # satu-satunya pemegang `payment_report.decide` di PT boleh menerima laporannya sendiri, tercatat.
     _a("lapor_bayar", "Terima lapor bayar", "B", "2", True, _PJ),
+    # G4-C (VB-2, keputusan pemilik F6 + M7 a "longgar") — menyetujui tagihan biaya (pemasok non-produk, tanpa PO);
+    # pembanding = pembuat, setiap pengubah draf, dan pengaju; bernominal = total tagihan. Kelompok C, bawaan SATU orang
+    # dengan batas Rp 1.000.000 (`_BATAS_KHUSUS`, "di atas" = lebih dari). TIDAK masuk "Aksi yang selalu dua orang"
+    # (M7 a): pemegang izin putus sendiri / satu-satunya pemegang izin memutus di PT (O0-1) boleh memutus sendiri.
+    _a("tagihan_biaya", "Tagihan biaya", "C", "1", True, _PB),
 ]

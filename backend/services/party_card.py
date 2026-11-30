@@ -147,7 +147,7 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
                                               "due_soon": 0.0, "overdue": 0.0, "advance": 0.0, "bill_count": 0,
                                               "due_soon_days": hari_pt[e]}
                                           for e in scope_ids}
-        for item in await open_payables({"supplier_id": sid, **ent_q}):
+        for item in await open_payables(tagihan_q):
             e = item["bill"].get("entity_id") or ""
             row = per.setdefault(e, {"entity_id": e, "label": names.get(e, e), "outstanding": 0.0, "due_soon": 0.0,
                                      "overdue": 0.0, "advance": 0.0, "bill_count": 0})

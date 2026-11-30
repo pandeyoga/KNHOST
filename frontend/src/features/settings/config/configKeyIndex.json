@@ -117,6 +117,11 @@
      "id": "umur-hutang",
      "label": "Umur hutang & jatuh tempo",
      "advanced": false
+    },
+    {
+     "id": "tagihan-biaya",
+     "label": "Tagihan biaya (pemasok non-produk)",
+     "advanced": false
     }
    ]
   },
@@ -2522,6 +2527,14 @@
    "persetujuan",
    "dua-orang-piutang"
   ],
+  "kontrol.tagihan_biaya.min_orang": [
+   "persetujuan",
+   "dua-orang-hutang"
+  ],
+  "kontrol.tagihan_biaya.batas_nominal": [
+   "persetujuan",
+   "dua-orang-hutang"
+  ],
   "kontrol.kas_keluar_manual.batas_harian": [
    "persetujuan",
    "dua-orang-kas"
@@ -2805,6 +2818,14 @@
   "tugas.berulang_hari_kerja": [
    "persetujuan",
    "meja-kerja"
+  ],
+  "tagihan_biaya.aktif": [
+   "pembelian",
+   "tagihan-biaya"
+  ],
+  "tagihan_biaya.wajib_lampiran": [
+   "pembelian",
+   "tagihan-biaya"
   ]
  }
 }

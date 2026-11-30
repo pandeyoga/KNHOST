@@ -318,6 +318,11 @@ STATIK=(
   # kunci pemetaannya di cakupan itu = MERAH; lokasi cakupan yang hilang = MERAH.
   "guard:akun_uang_muka_pemasok SELF-TEST (bukti-merah dua arah, 19 kasus)|python scripts/guardrails/verify_akun_uang_muka_pemasok.py --self-test"
   "guard:akun_uang_muka_pemasok (INV-UMP-01, uang muka pemasok lewat satu pembantu)|python scripts/guardrails/verify_akun_uang_muka_pemasok.py"
+  # G4-C (VB-2, rancangan vendor biaya §5.2) — INV-HB-01. Akun hutang di jalur tagihan, bayar tagihan/kontrabon,
+  # potongan kontrabon, hapus sisa hutang & pembaliknya hanya dari `gl_service.akun_hutang_dokumen` (potret `ap_ledger`:
+  # usaha 2-1100 / biaya 2-1120); kode harfiah, ACC_HUTANG(_BIAYA), dan kunci pemetaannya di cakupan itu = MERAH.
+  "guard:akun_hutang_satu_pintu SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py --self-test"
+  "guard:akun_hutang_satu_pintu (INV-HB-01, akun hutang lewat satu pembantu)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py"
   # FIX-10 (audit 2026-11-09 B3a SSOT-1) — INV-ROLL-02. Status roll dulu ditulis 63+ panggilan di 18 berkas tanpa
   # tabel transisi; kini satu pintu `services/roll_state.transition()` (daftar-izin + CAS + jejak + saldo). Ratchet:
   # penulis `status` inventory_rolls di luar roll_state hanya boleh turun (baseline 0); berkas baru = MERAH.

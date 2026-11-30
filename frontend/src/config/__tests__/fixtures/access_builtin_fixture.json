@@ -188,6 +188,14 @@
     "view",
     "sign"
    ],
+   "expense_bill": [
+    "view",
+    "create",
+    "update",
+    "approve",
+    "reject",
+    "pay"
+   ],
    "field_visibility": [
     "grade",
     "lot",
@@ -545,7 +553,8 @@
     "selisih_kas",
     "pindah_uang_muka_pemasok",
     "catat_mutasi",
-    "lapor_bayar"
+    "lapor_bayar",
+    "tagihan_biaya"
    ],
    "qc": [
     "view",
@@ -703,6 +712,12 @@
     "delete"
    ],
    "vehicle_log": [
+    "view",
+    "create",
+    "update",
+    "delete"
+   ],
+   "vendor_biaya": [
     "view",
     "create",
     "update",
@@ -965,6 +980,14 @@
    "esign": [
     "view",
     "sign"
+   ],
+   "expense_bill": [
+    "view",
+    "create",
+    "update",
+    "approve",
+    "reject",
+    "pay"
    ],
    "field_visibility": [
     "grade",
@@ -1384,6 +1407,12 @@
     "update",
     "delete"
    ],
+   "vendor_biaya": [
+    "view",
+    "create",
+    "update",
+    "delete"
+   ],
    "vendor_bill": [
     "view",
     "approve",
@@ -1585,6 +1614,14 @@
    "esign": [
     "view",
     "sign"
+   ],
+   "expense_bill": [
+    "view",
+    "create",
+    "update",
+    "approve",
+    "reject",
+    "pay"
    ],
    "field_visibility": [
     "grade",
@@ -1994,6 +2031,12 @@
     "view"
    ],
    "vehicle_log": [
+    "view",
+    "create",
+    "update",
+    "delete"
+   ],
+   "vendor_biaya": [
     "view",
     "create",
     "update",
@@ -3248,6 +3291,10 @@
     "view"
    ],
    [
+    "expense_bill",
+    "approve"
+   ],
+   [
     "penalty",
     "issue"
    ],
@@ -3296,6 +3343,10 @@
    [
     "vendor_bill",
     "view"
+   ],
+   [
+    "expense_bill",
+    "approve"
    ],
    [
     "penalty",
@@ -4212,8 +4263,10 @@
  "view_resources": {
   "accounts-payable": [
    "contra_bon",
+   "expense_bill",
    "input_tax",
    "landed_cost",
+   "vendor_biaya",
    "vendor_bill"
   ],
   "admin": [
@@ -4564,6 +4617,10 @@
    "cash_advance",
    "cash_settlement"
   ],
+  "expense-vendors": [
+   "expense_bill",
+   "vendor_biaya"
+  ],
   "export-center": [
    "data_export"
   ],
@@ -4847,6 +4904,7 @@
    "credit_override",
    "credit_profile",
    "customer",
+   "expense_bill",
    "finance_amendment",
    "finance_case",
    "fixed_asset",
@@ -4869,6 +4927,7 @@
    "sales_return",
    "tax_invoice",
    "tax_remittance",
+   "vendor_biaya",
    "vendor_bill"
   ],
   "landed-cost": [
@@ -5777,8 +5836,10 @@
   ],
   "vendor-bills": [
    "contra_bon",
+   "expense_bill",
    "input_tax",
    "landed_cost",
+   "vendor_biaya",
    "vendor_bill"
   ],
   "warehouse-admin-desk": [

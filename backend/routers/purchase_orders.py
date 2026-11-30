@@ -431,8 +431,9 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
         # FASE E-7 (E7.2) — PAGAR "lawan transaksi ternyata PT sendiri". PO biasa ke
         # badan usaha grup melewati dokumen kembar, kontrak internal, faktur pajak
         # internal, DAN eliminasi margin → laba grup jadi kembung. Arahkan ke Antar Entitas.
-        from services import group_partner_service as _grp
-        await _grp.assert_supplier_not_group_entity(supplier, doc_label="Pesanan Pembelian (PO)")
+        # G4-C (VB-1) — + vendor non-produk ditolak (`vendor_kind.assert_pemasok_produk`).
+        from services import vendor_kind as _vk
+        await _vk.assert_pemasok_produk(supplier, doc_label="Pesanan Pembelian (PO)")
         supplier_id = supplier["id"]
         supplier_name = supplier.get("name", "")
         supplier_npwp = supplier.get("npwp", "")

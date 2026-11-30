@@ -114,7 +114,9 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
             "low_stock": ("inventory", "view"), "slow_stock": ("inventory", "view"),
             "makloon_orders": ("makloon_order", "view"),
             "makloon_perkiraan": ("makloon_estimate", "view")}.get(rt, ("order", "view"))
-    if not await sc.allowed((perm,)):
+    # G4-C R1 (I8-2) — tagihan jatuh tempo: salah satu izin lihat jenis hutang; baris disaring per jenis yang terlihat.
+    perms = (perm, ("expense_bill", "view")) if rt == "vendor_bills_due" else (perm,)
+    if not await sc.allowed(perms):
         raise engine.AnalyticsError("Daftar ini tidak tersedia untuk peran Anda.")
     if rt in ("sales_orders", "open_orders"):
         q: Dict[str, Any] = {"entity_id": ents, "status": {"$nin": ["cancelled", "draft", "expired", "rejected"]}}
@@ -173,13 +175,18 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
                  "incoming_goods": "Kedatangan terjadwal"}[rt]
     elif rt == "vendor_bills_due":
         horizon = (now_wib().date() + timedelta(days=int(args.get("days_ahead") or 14))).isoformat()
-        async for b in db.vendor_bills.find({"entity_id": ents, "status": {"$nin": ["draft", "cancelled", "void", "paid"]}}, {"_id": 0}):
+        from services import vendor_kind as vk
+        q_vb = vk.saring_tagihan({"entity_id": ents, "status": {"$nin": ["draft", "cancelled", "void", "paid"]}},
+                                 await vk.jenis_terlihat(user))
+        async for b in db.vendor_bills.find(q_vb, {"_id": 0}):
             due = str(b.get("due_date") or b.get("bill_date") or "")[:10]
             rem = float(b.get("grand_total") or 0) - float(b.get("amount_paid") or 0)
             if rem > 0.005 and due <= horizon:
-                rows.append({"number": b.get("bill_number"), "supplier": b.get("supplier_name"), "due_date": due, "outstanding": round(rem, 2)})
-        cols = [_txt("number", "Nomor tagihan"), _txt("supplier", "Supplier"), _txt("due_date", "Jatuh tempo"), _col("outstanding", "Sisa", "idr")]
-        title = "Tagihan supplier jatuh tempo"
+                rows.append({"number": b.get("bill_number"), "supplier": b.get("supplier_name"), "due_date": due,
+                             "ledger": vk.LABEL_LEDGER[vk.ledger_tagihan(b)], "outstanding": round(rem, 2)})
+        cols = [_txt("number", "Nomor tagihan"), _txt("supplier", "Pemasok"), _txt("ledger", "Jenis hutang"),
+                _txt("due_date", "Jatuh tempo"), _col("outstanding", "Sisa", "idr")]
+        title = "Tagihan jatuh tempo"
     elif rt == "customer_payments":
         q = {"entity_id": ents, "status": "posted", **({"receipt_date": p.mongo_range()} if p else {}),
              **_fq("ar_receipts")}
@@ -474,10 +481,15 @@ async def get_document(args, user, ctx, session_id=None) -> Dict[str, Any]:
     if not spec:
         raise engine.AnalyticsError("Jenis dokumen tidak dikenal.")
     sc = await engine.build_scope(user, ctx)
-    if not await sc.allowed((spec[2],)):
+    izin = (spec[2], ("expense_bill", "view")) if dt == "vendor_bill" else (spec[2],)   # G4-C R1 (I8-2)
+    if not await sc.allowed(izin):
         raise engine.AnalyticsError("Dokumen ini tidak tersedia untuk peran Anda.")
     doc = await db[spec[0]].find_one({spec[1]: number, "entity_id": {"$in": sc.entity_ids}},
                                      {"_id": 0, "status_history": 0, "refs": 0, "payments": 0, "allocations": 0})
+    if doc and dt == "vendor_bill":   # jenis hutang tak terlihat = tidak ditemukan (sama dengan rincian tagihan)
+        from services import vendor_kind as vk
+        if vk.ledger_tagihan(doc) not in await vk.jenis_terlihat(user):
+            doc = None
     if not doc:
         raise engine.AnalyticsError(f"Dokumen {number} tidak ditemukan di entitas Anda.")
     if dt == "sales_order":

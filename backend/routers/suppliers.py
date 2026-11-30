@@ -3,7 +3,7 @@
 Master supplier menggantikan supplier sebagai STRING di purchase_orders.
 Koleksi kanonik: `suppliers` (prefix sup_). Lihat ENTITY_REGISTRY.md.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
 from db import db
@@ -29,14 +29,48 @@ async def _next_supplier_code() -> str:
     return await next_doc_number("suppliers", "code", "SUP-", scheme="shared")
 
 
+async def _boleh_non_produk(actor: Dict[str, Any]) -> bool:
+    """G4-C (VB-1) — baris vendor non-produk hanya untuk pemegang `vendor_biaya.view` (F3: dikelola Keuangan)."""
+    from dependencies import has_permission
+    return await has_permission(actor, "vendor_biaya", "view")
+
+
+async def _tolak_non_produk_tanpa_izin(actor: Dict[str, Any], sup: Optional[Dict[str, Any]], aksi: str = "view") -> None:
+    """Rincian pemasok non-produk tanpa `vendor_biaya.view` → 404 (sama dengan pemasok yang tidak ada).
+    G4-C R1 (T2b) — `aksi` tulis (`update` / `delete`) lewat pintu pemasok produk juga butuh `vendor_biaya.<aksi>`
+    (403): pemegang `supplier.*` tidak otomatis mengelola pemasok non-produk (rekening, PT, status)."""
+    from services import vendor_kind as _vk
+    if not (sup and _vk.non_produk(sup)):
+        return
+    if not await _boleh_non_produk(actor):
+        raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    if aksi != "view":
+        from dependencies import has_permission
+        if not await has_permission(actor, "vendor_biaya", aksi):
+            kata = "menonaktifkan" if aksi == "delete" else "mengubah"
+            raise HTTPException(status_code=403, detail=(f"Anda belum punya akses untuk {kata} pemasok non-produk. Minta "
+                                                         "Admin menambahkan akses 'Pemasok Non-produk & Tagihan Biaya'."))
+
+
 @router.get("/suppliers")
-async def list_suppliers(request: Request, entity_id: str = None, status: str = None) -> Any:
-    """List supplier (optional filter entitas & status). Opt-in paginasi (?page/?page_size)."""
-    await require_permission(request, "supplier", "view")
+async def list_suppliers(request: Request, entity_id: str = None, status: str = None, jenis: str = "produk") -> Any:
+    """List supplier (optional filter entitas & status). Opt-in paginasi (?page/?page_size).
+
+    G4-C (VB-1) — `jenis` = `produk` (bawaan, R1 T2d: semua pemilih pembelian — PO, RFQ, PR, blanket, kontrak, retur,
+    makloon, katalog — memanggil tanpa `jenis`) · `non_produk` · `semua` (layar Keuangan, mis. kontrabon). Baris
+    non-produk hanya dikirim ke pemegang `vendor_biaya.view`."""
+    actor = await require_permission(request, "supplier", "view")
     ctx = await entity_ctx(request)
+    from services import vendor_kind as _vk
     query: Dict[str, Any] = {}
+    if jenis not in ("produk", "non_produk", "semua"):
+        raise HTTPException(status_code=400, detail="Jenis pemasok harus produk, non_produk, atau semua.")
     if status:
         query["status"] = status
+    if jenis == "non_produk":
+        query.update(_vk.Q_NON_PRODUK if await _boleh_non_produk(actor) else {"id": {"$in": []}})
+    elif jenis == "produk" or not await _boleh_non_produk(actor):
+        query.update(_vk.Q_PRODUK)
     query = resolve_list_scope_inherit("suppliers", query, ctx, entity_id)
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
@@ -121,11 +155,12 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
 @router.get("/suppliers/{supplier_id}")
 async def get_supplier(supplier_id: str, request: Request) -> Dict[str, Any]:
     """Detail supplier + ringkasan PO terkait."""
-    await require_permission(request, "supplier", "view")
+    actor = await require_permission(request, "supplier", "view")
     ctx = await entity_ctx(request)
     sup = safe_doc(await db.suppliers.find_one({"id": supplier_id}, {"_id": 0}))
     if not sup:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    await _tolak_non_produk_tanpa_izin(actor, sup)   # G4-C (VB-1)
     assert_entity_access(sup, "suppliers", ctx)
     pos = await db.purchase_orders.find(
         {"supplier_id": supplier_id}, {"_id": 0}
@@ -143,6 +178,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
     sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})
     if not sup:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    await _tolak_non_produk_tanpa_izin(actor, sup, "update")   # G4-C R1 (T2b)
     allowed = {"name", "npwp", "pic_name", "phone", "email", "address", "city",
                "goods_type", "payment_term_code", "lead_time_days", "entity_id", "notes", "status",
                "origin_type", "country", "return_policy", "bank", "label_pattern", *LOCATION_KEYS}
@@ -166,6 +202,13 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
         updates.update(normalize_location({**{k: _ex.get(k, "") for k in LOCATION_KEYS}, **{k: v for k, v in updates.items() if k in LOCATION_KEYS}}))
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
+    from services import vendor_kind as _vk
+    if _vk.non_produk(sup) and "entity_id" in updates and updates["entity_id"] != "all":   # G4-C R1 (T2b), F4
+        raise HTTPException(status_code=409, detail=("Pemasok non-produk dipakai semua PT (tagihannya per PT), jadi PT-nya "
+                                                     "tidak diubah. Ubah jenisnya dulu bila pemasok ini memang khusus satu "
+                                                     "PT."))
+    if _vk.non_produk(sup) and updates.get("status") == "inactive":
+        await _tolak_non_produk_tanpa_izin(actor, sup, "delete")
     if "lead_time_days" in updates:
         try:
             updates["lead_time_days"] = int(updates["lead_time_days"] or 0)
@@ -213,6 +256,7 @@ async def deactivate_supplier(supplier_id: str, request: Request) -> Dict[str, A
     sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})
     if not sup:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    await _tolak_non_produk_tanpa_izin(actor, sup, "delete")   # G4-C R1 (T2b)
     # FASE E-7 (E7.7) — baris pemasok bertipe "Entitas grup" adalah CERMIN
     # `business_entities`. Menonaktifkannya dari layar Pemasok akan membuat cermin
     # berbeda dengan aslinya: badan usahanya masih hidup, tetapi hutang-piutang
@@ -261,6 +305,9 @@ async def create_supplier_price(supplier_id: str, payload: SupplierPriceListCrea
     supplier = safe_doc(await db.suppliers.find_one({"id": supplier_id}, {"_id": 0}))
     if not supplier:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    from services import vendor_kind as _vk   # G4-C (VB-1) — daftar harga beli hanya untuk pemasok produk
+    if _vk.non_produk(supplier):
+        raise HTTPException(status_code=409, detail=_vk.pesan_bukan_produk(supplier, "daftar harga pemasok"))
     product = safe_doc(await db.products.find_one({"id": payload.product_id}, {"_id": 0}))
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
@@ -354,10 +401,15 @@ async def resolve_supplier_price(request: Request, supplier_id: str = "",
 @router.get("/suppliers/{supplier_id}/scorecard")
 async def get_supplier_scorecard(supplier_id: str, request: Request) -> Dict[str, Any]:
     """Scorecard supplier dari data nyata (PO + penerimaan + retur)."""
-    await require_permission(request, "supplier", "view")
-    sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "id": 1, "entity_id": 1})
+    actor = await require_permission(request, "supplier", "view")
+    sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "id": 1, "entity_id": 1, "vendor_kind": 1})
     if sup:
+        await _tolak_non_produk_tanpa_izin(actor, sup)   # G4-C (VB-1)
         assert_entity_access(sup, "suppliers", await entity_ctx(request))   # P18 AUTH-02 IDOR
+        from services import vendor_kind as _vk
+        if _vk.non_produk(sup):   # G4-C R2 — tidak dinilai (U7), bukan "tidak ditemukan"
+            return {"supplier_id": supplier_id, "has_data": False, "applicable": False,
+                    "message": "Pemasok non-produk tidak dinilai skor: tanpa PO dan penerimaan barang."}
     card = await compute_scorecard(supplier_id)
     if card is None:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
@@ -376,6 +428,7 @@ async def get_supplier_360(supplier_id: str, request: Request) -> Dict[str, Any]
     data = await supplier_360(supplier_id)
     if not data:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    await _tolak_non_produk_tanpa_izin(actor, data)   # G4-C (VB-1)
     assert_entity_access(data, "suppliers", ctx)
     from entity_scope import resolve_scope_ids
     from services.party_card import supplier_card

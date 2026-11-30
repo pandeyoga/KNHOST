@@ -113,7 +113,8 @@ export default function ContraBonsView({ currentUser, selectedEntity, entities =
      */
     if (!canWrite) return;
     try {
-      const s = await axios.get(`${API}/suppliers`);
+      // G4-C R1 (T2d) — kontrabon juga untuk tagihan biaya pemasok non-produk: minta semua jenis (bawaan server = produk).
+      const s = await axios.get(`${API}/suppliers`, { params: { jenis: "semua" } });
       setSuppliers(Array.isArray(s.data) ? s.data : (s.data?.items || []));
     } catch { /* wizard tidak tersedia bagi peran ini — bukan kegagalan layar */ }
   }, [fail, canWrite]);

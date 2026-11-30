@@ -52,7 +52,9 @@ async def _product(pid: str) -> Optional[Dict[str, Any]]:
 
 async def _partner(kind: str, pid: str, entity_id: str) -> Optional[Dict[str, Any]]:
     coll = db.makloons if kind == "makloon" else db.suppliers
-    return await coll.find_one({"id": pid, "entity_id": {"$in": [entity_id, *_VISIBLE]}},
+    from services.vendor_kind import Q_PRODUK   # G4-C (VB-1) — vendor non-produk bukan mitra rute produk
+    jenis = {} if kind == "makloon" else dict(Q_PRODUK)
+    return await coll.find_one({"id": pid, "entity_id": {"$in": [entity_id, *_VISIBLE]}, **jenis},
                                {"_id": 0, "id": 1, "name": 1, "process_types": 1, "status": 1, "is_active": 1})
 
 
@@ -388,7 +390,8 @@ async def step_options(entity_id: str, from_stage: str = "") -> Dict[str, Any]:
     out.sort(key=lambda o: o["stage_code"])
     # Daftar pendukung pop-up rute (tanpa nominal tarif): pemasok, kontrak aktif, BOM aktif PT ini — supaya pengelola
     # rute tidak butuh izin modul pembelian/produksi hanya untuk memilih.
-    sups = await db.suppliers.find({"entity_id": {"$in": [entity_id, *_VISIBLE]}},
+    from services.vendor_kind import Q_PRODUK   # G4-C (VB-1)
+    sups = await db.suppliers.find({"entity_id": {"$in": [entity_id, *_VISIBLE]}, **Q_PRODUK},
                                    {"_id": 0, "id": 1, "name": 1, "status": 1, "is_active": 1}).sort("name", 1) \
         .to_list(1000)
     ctrs = await db.supplier_contracts.find({"entity_id": entity_id, "status": "active",

@@ -79,8 +79,9 @@ export default function SuppliersView({ currentUser, selectedEntity }) {
   const canDeactivate = can(currentUser?.permissions, "supplier", "delete");
 
   // P2 — paginasi server-side + pencarian q server-side.
+  // G4-C (VB-1) — Pembelian › Supplier hanya pemasok PRODUK; vendor non-produk dikelola di Keuangan › Hutang.
   const params = useMemo(() => (
-    (selectedEntity && selectedEntity !== "all") ? { entity_id: selectedEntity } : {}
+    (selectedEntity && selectedEntity !== "all") ? { entity_id: selectedEntity, jenis: "produk" } : { jenis: "produk" }
   ), [selectedEntity]);
   const paged = usePagedList("/suppliers", { pageSize: 20, params, search });
   const suppliers = paged.items;

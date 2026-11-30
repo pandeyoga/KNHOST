@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from db import db
-from dependencies import require_permission, current_user, audit
+from dependencies import require_permission, require_any_permission, current_user, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, next_doc_number, rupiah, \
     to_cents, from_cents
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc
@@ -16,6 +16,7 @@ from pagination import is_paged, get_page_params, build_search, merge_query, fet
 from schemas import VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision
 from services.config_service import compute_order_pricing, get_effective_settings
 from services import gl_service
+from services import vendor_kind as vk
 from services.vendor_bill_service import (
     evaluate_match, bill_financials, next_bill_number, sync_po_billing,
     already_billed_map, build_billing_context, ACTIVE_BILL_STATUSES, ensure_line_ids, po_line_id,
@@ -50,6 +51,26 @@ def _hydrate(bill: Dict[str, Any]) -> Dict[str, Any]:
     return bill
 
 
+#: G4-C T8 (M25) — pembaca tagihan: SALAH SATU izin lihat jenis hutang (`vendor_bill.view` / `expense_bill.view`, ditulis
+#: literal di tiap rute supaya peta endpoint→izin statik `sapuan_peran_lib` membacanya); isi disaring per jenis
+#: (`vendor_kind.saring_tagihan`).
+_TOLAK_LIHAT = ("Anda belum punya akses untuk melihat tagihan pemasok atau tagihan biaya. Minta Admin menambahkan akses "
+                "'Hutang Supplier & Kontrabon' atau 'Pemasok Non-produk & Tagihan Biaya'.")
+
+
+async def _pembaca_tagihan(actor: Dict[str, Any], ledger: Optional[str] = None):
+    """→ (pelaku, jenis hutang terlihat, `?ledger=` tervalidasi). Pemanggil sudah memeriksa salah satu izin lihat."""
+    return actor, await vk.jenis_terlihat(actor), vk.ledger_diminta(ledger)
+
+
+async def _izin_jenis(actor: Dict[str, Any], bill: Optional[Dict[str, Any]], aksi: str) -> bool:
+    """G4-C (VB-2, M25) — izin per JENIS tagihan: tagihan biaya (`bill_type="expense"`) atau berpotret Hutang Biaya
+    (`ap_ledger="biaya"`) → `expense_bill.<aksi>`; tagihan lain → `vendor_bill.<aksi>`. Tidak dipegang → 403 (Z6).
+    R1 (I7-1) — satu pembantu `vendor_kind.periksa_izin_tagihan` (dipakai juga pintu niat bayar)."""
+    await vk.periksa_izin_tagihan(actor, bill, aksi)
+    return True
+
+
 # ── Billing context (pre-fill form) — STATIC sebelum route /{id} ──────────────
 
 # A2 (pelatihan 18 Nov) — label Riwayat tagihan dalam Bahasa Indonesia (dulu "match: matched").
@@ -76,15 +97,23 @@ async def po_billing_context(po_id: str, request: Request) -> Dict[str, Any]:
 # ── Payables summary (AP berbasis bill) — STATIC sebelum route /{id} ──────────
 
 @router.get("/vendor-bills/payables/summary")
-async def vendor_bill_payables(request: Request, entity_id: str = None) -> Dict[str, Any]:
+async def vendor_bill_payables(request: Request, entity_id: str = None, ledger: str = None) -> Dict[str, Any]:
     """Ringkasan hutang (AP) berbasis Vendor Bill posted + aging per bill.
 
     PK-41 (RP-01, RP-07) — kueri menyaring status hutang DAN `payment_status` belum lunas, kursor tanpa batas (dulu 2.000
     tagihan tanpa urutan lalu yang lunas dibuang). Hari lewat = `report_basis.hari_antara(jatuh tempo, hari ini)`;
     jatuh tempo = `due_date`, atau tanggal tagihan + termin pemasok bila kosong (`due_basis: "bill_date"`). Kelompok:
     `not_due` (belum jatuh tempo), `1-30`, `31-60`, `61-90`, `>90`. `reconciliation` mencocokkan sisa tagihan + biaya
-    masuk belum dibayar − nota debit belum dipotong dengan saldo akun hutang."""
-    await require_permission(request, "vendor_bill", "view")
+    masuk belum dibayar − nota debit belum dipotong dengan saldo akun hutang.
+
+    G4-C T8 (VB-2, M25) — per JENIS hutang: `by_ledger` (`usaha` / `biaya`: sisa, kelompok umur `ap.aging_buckets`, jumlah
+    tagihan) dan `reconciliation_by_ledger` (usaha = rumus di atas TANPA tagihan biaya; biaya = sisa tagihan biaya vs
+    saldo akun `hutang.biaya`). `reconciliation` = rekonsiliasi usaha (kunci lama; None bila pelaku tidak melihat tagihan
+    pemasok). Jenis yang izin lihatnya (`vendor_bill.view` / `expense_bill.view`) tidak dipegang tidak dikirim;
+    `?ledger=usaha|biaya` menyaring daftar tagihan, total, umur, dan per pemasok."""
+    _actor = await require_any_permission(request, [("vendor_bill", "view"), ("expense_bill", "view")],
+                                          detail=_TOLAK_LIHAT)
+    _actor, terlihat, ledger = await _pembaca_tagihan(_actor, ledger)
     from services import report_basis as rb
     from services.vendor_bill_service import ap_aging_labels, batas_umur_hutang, open_payables
     ctx = await entity_ctx(request)
@@ -97,12 +126,20 @@ async def vendor_bill_payables(request: Request, entity_id: str = None) -> Dict[
     aging_sen = {k: 0 for k in AP_AGING_KEYS}
     total_sen = 0
     rows = []
+    per_jenis = {j: {"sen": 0, "aging": {k: 0 for k in AP_AGING_KEYS}, "n": 0} for j in terlihat}
     # MN-T3 (D1) — satu pembaca tagihan berhutang terbuka bersama kartu pemasok (`vendor_bill_service.open_payables`).
-    for item in await open_payables(q):
+    for item in await open_payables(vk.saring_tagihan(q, terlihat)):
         b, fin, due, basis, days = item["bill"], item["fin"], item["due"], item["basis"], item["days"]
         out = fin["outstanding"]
-        total_sen += to_cents(out)
         bucket = ap_aging_bucket(days, batas)
+        jenis = vk.ledger_tagihan(b)
+        pj = per_jenis[jenis]
+        pj["sen"] += to_cents(out)
+        pj["aging"][bucket] += to_cents(out)
+        pj["n"] += 1
+        if ledger and jenis != ledger:
+            continue
+        total_sen += to_cents(out)
         aging_sen[bucket] += to_cents(out)
         sid = b.get("supplier_id") or b.get("supplier_name") or "—"
         sup = by_supplier.setdefault(sid, {
@@ -120,31 +157,46 @@ async def vendor_bill_payables(request: Request, entity_id: str = None) -> Dict[
             "days_past_due": days, "days_outstanding": days, "aging_bucket": bucket,
             "aging_label": judul[bucket],
             "due_date": due or "", "due_basis": basis, "match_status": b.get("match_status", ""),
+            "ap_ledger": jenis, "bill_type": b.get("bill_type", ""),
         })
     rows.sort(key=lambda r: (-r["days_past_due"], -r["outstanding"]))
     ent_ids = _scope_entity_ids(q)
+    rekon: Dict[str, Any] = {}
+    if vk.USAHA in terlihat:
+        rekon[vk.USAHA] = await _ap_reconciliation(ent_ids, per_jenis[vk.USAHA]["sen"])
+    if vk.BIAYA in terlihat:
+        rekon[vk.BIAYA] = await _ap_reconciliation_biaya(ent_ids, per_jenis[vk.BIAYA]["sen"])
     return {
         "total_outstanding": from_cents(total_sen),
         "aging": {k: from_cents(v) for k, v in aging_sen.items()},
         "aging_labels": ap_aging_labels(batas), "aging_batas": batas,
         "by_supplier": sorted(by_supplier.values(), key=lambda s: -s["outstanding"]),
         "bills": rows,
-        "reconciliation": await _ap_reconciliation(ent_ids, total_sen),
+        "ledger": ledger or "",
+        "by_ledger": {j: {"label": vk.LABEL_LEDGER[j], "total_outstanding": from_cents(v["sen"]),
+                          "aging": {k: from_cents(s) for k, s in v["aging"].items()}, "bill_count": v["n"]}
+                      for j, v in per_jenis.items()},
+        "reconciliation": rekon.get(vk.USAHA),
+        "reconciliation_by_ledger": rekon,
     }
 
 
 # ── Hutang per Pemasok (S5, pelatihan 18 Nov) — STATIC sebelum route /{id} ──────
 
 @router.get("/vendor-bills/payables/by-supplier")
-async def vendor_bill_payables_by_supplier(request: Request, entity_id: str = None) -> Dict[str, Any]:
+async def vendor_bill_payables_by_supplier(request: Request, entity_id: str = None,
+                                           ledger: str = None) -> Dict[str, Any]:
     """Keuangan › Hutang › Hutang per Pemasok: satu baris per (pemasok, PT) — jumlah tagihan terbuka, sisa hutang,
     kelompok umur (sama dengan ringkasan Hutang › Tagihan), jatuh tempo terdekat, tagihan yang dipegang kontrabon, dan
-    potongan belum dipakai (nota debit + uang muka ke pemasok). Logika: `services/ap_party_service.supplier_rows`."""
-    await require_permission(request, "vendor_bill", "view")
+    potongan belum dipakai (nota debit + uang muka ke pemasok). Logika: `services/ap_party_service.supplier_rows`.
+    G4-C T8 — tagihan disaring per jenis hutang yang terlihat pelaku + `?ledger=`; baris membawa `vendor_kind`."""
+    _actor = await require_any_permission(request, [("vendor_bill", "view"), ("expense_bill", "view")],
+                                          detail=_TOLAK_LIHAT)
+    _actor, terlihat, ledger = await _pembaca_tagihan(_actor, ledger)
     from services import ap_party_service as aps
     ctx = await entity_ctx(request)
     q = resolve_list_scope("vendor_bills", {}, ctx, entity_id)
-    out = await aps.supplier_rows(q)
+    out = await aps.supplier_rows(vk.saring_tagihan(q, terlihat, ledger))
     ent_ids = _scope_entity_ids(q)
     out["combined"] = ent_ids is None or len(ent_ids) != 1
     return out
@@ -152,17 +204,22 @@ async def vendor_bill_payables_by_supplier(request: Request, entity_id: str = No
 
 @router.get("/vendor-bills/payables/by-supplier/{supplier_id}")
 async def vendor_bill_payables_supplier_detail(supplier_id: str, request: Request,
-                                               entity_id: str = None) -> Dict[str, Any]:
+                                               entity_id: str = None, ledger: str = None) -> Dict[str, Any]:
     """Rincian hutang satu pemasok: tagihan terbuka (+ kontrabon pemegangnya), kontrabon terbuka (boleh dibayar
-    sekarang atau belum), dan potongan belum dipakai. Kontrabon hanya bagi pemegang `contra_bon.view`."""
-    actor = await require_permission(request, "vendor_bill", "view")
+    sekarang atau belum), dan potongan belum dipakai. Kontrabon hanya bagi pemegang `contra_bon.view`.
+    G4-C T8 — tagihan & kontrabon disaring per jenis hutang yang terlihat pelaku + `?ledger=`."""
+    actor = await require_any_permission(request, [("vendor_bill", "view"), ("expense_bill", "view")],
+                                         detail=_TOLAK_LIHAT)
+    actor, terlihat, ledger = await _pembaca_tagihan(actor, ledger)
     from dependencies import has_permission
     from services import ap_party_service as aps
     ctx = await entity_ctx(request)
     q = resolve_list_scope("vendor_bills", {}, ctx, entity_id)
     ids = _scope_entity_ids(q) or list(ctx.allowed_entity_ids)
-    out = await aps.supplier_detail(supplier_id, ids, {"entity_id": q["entity_id"]} if "entity_id" in q else {},
-                                    with_contra_bons=await has_permission(actor, "contra_bon", "view"))
+    lingkup = {"entity_id": q["entity_id"]} if "entity_id" in q else {}
+    out = await aps.supplier_detail(supplier_id, ids, vk.saring_tagihan(lingkup, terlihat, ledger),
+                                    with_contra_bons=await has_permission(actor, "contra_bon", "view"),
+                                    ledgers=tuple(j for j in terlihat if not ledger or j == ledger))
     if out is None:
         raise HTTPException(status_code=404, detail="Pemasok tidak ditemukan")
     out["combined"] = len(ids) != 1
@@ -228,14 +285,26 @@ async def _ap_reconciliation(ent_ids: Optional[List[str]], bills_sen: int) -> Di
             "gl_balance": from_cents(gl), "unexplained": from_cents(gl - expected)}
 
 
+async def _ap_reconciliation_biaya(ent_ids: Optional[List[str]], bills_sen: int) -> Dict[str, Any]:
+    """G4-C T8 (VB-2) — rekonsiliasi Hutang Biaya: Σ sisa tagihan biaya dibanding saldo akun `hutang.biaya` (semua akun
+    yang pernah dipakainya, per PT). Tagihan biaya tidak punya biaya masuk maupun nota debit (retur beli, uang muka, dan
+    selisih 3-way ditolak di kontrabon biaya, T7), jadi `expected_gl = bills`. Bentuk sama dengan `_ap_reconciliation`."""
+    from services import report_basis as rb
+    gl = await rb.saldo_akun_sen("hutang.biaya", ent_ids, None, kredit=True)
+    return {"bills_outstanding": from_cents(bills_sen), "landed_cost_outstanding": 0.0, "debit_notes_open": 0.0,
+            "expected_gl": from_cents(bills_sen), "gl_balance": from_cents(gl), "unexplained": from_cents(gl - bills_sen)}
+
+
 # ── List & detail ─────────────────────────────────────────────────────────────
 
 @router.get("/vendor-bills/status-counts")
-async def vendor_bill_status_counts(request: Request, entity_id: str = None) -> Dict[str, int]:
-    """Jumlah bill per status (untuk badge tab) — agregasi ringan, tak fetch dokumen."""
-    await require_permission(request, "vendor_bill", "view")
+async def vendor_bill_status_counts(request: Request, entity_id: str = None, ledger: str = None) -> Dict[str, int]:
+    """Jumlah bill per status (untuk badge tab) — agregasi ringan, tak fetch dokumen. G4-C T8 — per jenis terlihat."""
+    _actor = await require_any_permission(request, [("vendor_bill", "view"), ("expense_bill", "view")],
+                                          detail=_TOLAK_LIHAT)
+    _actor, terlihat, ledger = await _pembaca_tagihan(_actor, ledger)
     ctx = await entity_ctx(request)
-    query = resolve_list_scope("vendor_bills", {}, ctx, entity_id)
+    query = vk.saring_tagihan(resolve_list_scope("vendor_bills", {}, ctx, entity_id), terlihat, ledger)
     pipeline = [{"$match": query}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}]
     agg = await db.vendor_bills.aggregate(pipeline).to_list(100)
     counts: Dict[str, int] = {row["_id"]: int(row["n"]) for row in agg if row.get("_id")}
@@ -245,11 +314,16 @@ async def vendor_bill_status_counts(request: Request, entity_id: str = None) -> 
 
 @router.get("/vendor-bills")
 async def list_vendor_bills(
-    request: Request, entity_id: str = None, status: str = None, po_id: str = None, supplier_id: str = None
+    request: Request, entity_id: str = None, status: str = None, po_id: str = None, supplier_id: str = None,
+    ledger: str = None,
 ) -> Any:
     """Daftar Vendor Bill (filter entitas/status/PO/pemasok). Opt-in paginasi (?page/?page_size).
-    MN-T3 — `supplier_id` menyaring tagihan satu pemasok (kartu pemasok › Tagihan)."""
-    await require_permission(request, "vendor_bill", "view")
+    MN-T3 — `supplier_id` menyaring tagihan satu pemasok (kartu pemasok › Tagihan).
+    G4-C T8 (M25) — pemegang `vendor_bill.view` melihat tagihan Hutang Usaha, pemegang `expense_bill.view` tagihan Hutang
+    Biaya; `?ledger=usaha|biaya` menyaring jenis (layar: saringan Jenis)."""
+    _actor = await require_any_permission(request, [("vendor_bill", "view"), ("expense_bill", "view")],
+                                          detail=_TOLAK_LIHAT)
+    _actor, terlihat, ledger = await _pembaca_tagihan(_actor, ledger)
     ctx = await entity_ctx(request)
     query: Dict[str, Any] = {}
     if status:
@@ -258,7 +332,7 @@ async def list_vendor_bills(
         query["po_id"] = po_id
     if supplier_id:
         query["supplier_id"] = supplier_id
-    query = resolve_list_scope("vendor_bills", query, ctx, entity_id)
+    query = vk.saring_tagihan(resolve_list_scope("vendor_bills", query, ctx, entity_id), terlihat, ledger)
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
         if q:
@@ -271,11 +345,14 @@ async def list_vendor_bills(
 
 @router.get("/vendor-bills/{bill_id}")
 async def get_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
-    """Detail satu Vendor Bill + ringkasan keuangan."""
-    await require_permission(request, "vendor_bill", "view")
+    """Detail satu Vendor Bill + ringkasan keuangan. G4-C T8 — tagihan berjenis hutang yang tidak terlihat pelaku = 404
+    (sama dengan tagihan yang tidak ada: keberadaannya tidak dibocorkan)."""
+    _actor = await require_any_permission(request, [("vendor_bill", "view"), ("expense_bill", "view")],
+                                          detail=_TOLAK_LIHAT)
+    _actor, terlihat, _l = await _pembaca_tagihan(_actor)
     ctx = await entity_ctx(request)
     bill = safe_doc(await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}))
-    if not bill:
+    if not bill or vk.ledger_tagihan(bill) not in terlihat:
         raise HTTPException(status_code=404, detail="Vendor Bill tidak ditemukan")
     assert_entity_access(bill, "vendor_bills", ctx)
     out = _hydrate(bill)
@@ -317,9 +394,8 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
     if po.get("supplier_id"):
         _sup = await db.suppliers.find_one({"id": po["supplier_id"]}, {"_id": 0})
         if _sup:
-            from services import group_partner_service as _grp
-            await _grp.assert_supplier_not_group_entity(
-                _sup, doc_label="Tagihan Supplier (Vendor Bill)")
+            from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
+            await _vk.assert_pemasok_produk(_sup, doc_label="Tagihan Supplier (Vendor Bill)")
 
     # Dedupe nomor invoice supplier (cegah double-billing eksternal).
     inv_no = (payload.supplier_invoice_no or "").strip()
@@ -549,23 +625,36 @@ async def _do_submit(bill_id: str, actor: Dict[str, Any], locked: bool = False) 
     return await _post_bill(bill_id, actor, note="otomatis diposting (3-way match bersih)")
 
 
-async def _post_bill(bill_id: str, actor: Dict[str, Any], note: str = "") -> Dict[str, Any]:
+async def _post_bill(bill_id: str, actor: Dict[str, Any], note: str = "", *, match: Optional[Dict[str, Any]] = None,
+                     tambahan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Tulisan `posted` + jurnal tahan-gagal. G4-C R1 (C6-1) — `match` = syarat tulisan pengganti `status ∈ {draft,
+    pending_approval}`: tagihan biaya mengirim status yang diharapkan + VERSI bacaan (`updated_at`) sehingga isi yang
+    dinilai kontrol dua orang = isi yang dibukukan (berubah di sela → 409, tanpa tulisan). `tambahan` = kolom keputusan
+    (potret, pengaju, penyetuju) yang ditulis DALAM tulisan posting yang sama (M6-1/M6-2)."""
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum tagihan berubah status (jalur ajukan → langsung posting).
     from services.book_date import periksa_periode_dokumen_409
     _b = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}) or {}
-    await periksa_periode_dokumen_409(_b.get("entity_id") or DEFAULT_ENTITY_ID, None, jenis="tagihan pemasok")
+    # G4-C (VB-2) — tagihan biaya dibukukan pada TANGGAL TAGIHANNYA (bukan hari ini): periodenya yang diperiksa.
+    _tgl = _b.get("bill_date") if _b.get("bill_type") == "expense" else None
+    await periksa_periode_dokumen_409(_b.get("entity_id") or DEFAULT_ENTITY_ID, _tgl,
+                                      jenis="tagihan biaya" if _tgl else "tagihan pemasok")
     # PK-28 (IV-03) — nilai GR/IR yang dihapus faktur + selisih harga terhadap PO, dihitung SEBELUM status berubah dan
     # ditulis sekali pada tulisan `posted` (jurnal & ulang posting membaca angka tersimpan ini).
     _grir = await grir_fields(_b)
     # KN-B05 — posting berprasyarat status: dua submit/approve bersamaan → tepat satu jurnal AP.
     updated = await db.vendor_bills.find_one_and_update(
-        {"id": bill_id, "status": {"$in": ["draft", "pending_approval"]}},
-        {"$set": {"status": "posted", "approval_status": "approved" if note.startswith("disetujui") else "not_required",
+        {"id": bill_id, **(match if match is not None else {"status": {"$in": ["draft", "pending_approval"]}})},
+        {"$set": {**(tambahan or {}),
+                  "status": "posted", "approval_status": "approved" if note.startswith("disetujui") else "not_required",
                   "posted_by": actor.get("name", ""), "posted_at": now_iso(), "updated_at": now_iso(),
                   "gl_status": "pending", **_grir},   # PK-18 — efek ditulis, jurnal belum dicoba
          "$push": {"timeline": timeline_entry("posted", "Tagihan diposting (hutang diakui)", actor.get("name", ""), note)}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not updated:
+        if match is not None:
+            raise HTTPException(status_code=409, detail=(
+                "Tagihan berubah sejak diperiksa (diubah, ditolak, atau diproses orang lain) — tidak ada yang dibukukan. "
+                "Muat ulang lalu ajukan atau setujui lagi."))
         raise HTTPException(status_code=409, detail="Bill sudah di-posting/berubah oleh proses lain. Muat ulang.")
     # T4 DIBAYAR (2026-06c): dulu `updated["po_id"]` → `KeyError` (HTTP 500) untuk
     # tagihan tanpa PO (mis. tagihan makloon). Tagihan tanpa PO memang tak punya
@@ -603,10 +692,15 @@ async def _post_bill(bill_id: str, actor: Dict[str, Any], note: str = "") -> Dic
 
 @router.post("/vendor-bills/{bill_id}/submit")
 async def submit_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
-    """Submit bill: posted (match bersih) atau pending_approval (ada variance)."""
-    actor = await require_permission(request, "vendor_bill", "update")
-    await guard_doc(request, "vendor_bills", await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}),
-                    not_found="Vendor Bill tidak ditemukan")  # KN-A04
+    """Submit bill: posted (match bersih) atau pending_approval (ada variance).
+    G4-C (VB-2) — tagihan biaya (`bill_type="expense"`) dicabangkan ke `expense_bill_service.ajukan` (izin
+    `expense_bill.update`); tagihan lain tetap `vendor_bill.update`."""
+    actor = await require_any_permission(request, [("vendor_bill", "update"), ("expense_bill", "update")])
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
+    await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")  # KN-A04
+    if await _izin_jenis(actor, bill, "update") and bill.get("bill_type") == "expense":
+        from services import expense_bill_service as _ebs
+        return _hydrate(safe_doc(await _ebs.ajukan(bill, actor)))
     return await _do_submit(bill_id, actor)
 
 
@@ -617,7 +711,12 @@ async def approve_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     # KN-A04 — aksi tulis dijaga entitas (dulu hanya pangkat peran).
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    if bill.get("bill_type") == "expense":   # G4-C (VB-2) — izin expense_bill.approve + Aturan `vendor_bill.biaya`
+        from services import expense_bill_service as _ebs
+        return _hydrate(safe_doc(await _ebs.setujui(bill, actor)))
     if bill.get("bill_type") == "campaign_expense":   # COMM-04 — aturan tagihan kampanye satu sumber
+        # G4-C R1 (M9-1) — izin per JENIS hutang: kampanye berpotret Hutang Biaya → `expense_bill.approve`.
+        await _izin_jenis(actor, bill, "approve")
         from services import marketing_cost_service as _mcost
         return _hydrate(safe_doc(await _mcost.approve_campaign_bill(bill, actor)))
     if bill.get("status") != "pending_approval":
@@ -658,7 +757,11 @@ async def reject_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     # KN-A04 — aksi tulis dijaga entitas (dulu hanya pangkat peran).
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    if bill.get("bill_type") == "expense":   # G4-C (VB-2) — kembali ke draf beralasan (izin expense_bill.reject)
+        from services import expense_bill_service as _ebs
+        return _hydrate(safe_doc(await _ebs.tolak(bill, payload.notes or "", actor)))
     if bill.get("bill_type") == "campaign_expense":
+        await _izin_jenis(actor, bill, "reject")   # G4-C R1 (M9-1) — izin per jenis hutang
         from services import marketing_cost_service as _mcost
         out = await _mcost.reject_campaign_bill(bill, payload.notes or "", actor)
         await audit(actor["name"], "vendor_bill_rejected", "vendor_bill", bill_id,
@@ -690,11 +793,13 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
     Kas selalu milik PT tagihan dan ditarik dari rekening yang dipilih (`bank_account_id`, wajib); `entity_id`,
     `cash_type`, `created_by` dari isi permintaan diabaikan. Header `Idempotency-Key` = satu niat: kirim ulang tidak
     menggandakan kas. FASE G-3 — selisih pembayaran supplier tetap ditakar dan diputus SEKALI per niat.
+    G4-C (M25 a) — tagihan berjenis Hutang Biaya dibayar dengan izin `expense_bill.pay`, lainnya `vendor_bill.pay`.
     """
-    actor = await require_permission(request, "vendor_bill", "pay")
+    actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     # KN-A04 — aksi tulis dijaga entitas (dulu hanya pangkat peran).
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    await _izin_jenis(actor, bill, "pay")
     from services import ap_payment_service as aps
     from services import payment_variance_service as pvs
     vdecision = payload.variance or {}
@@ -784,9 +889,10 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
                                    request: Request) -> Dict[str, Any]:
     """P18 APAR-01 — batalkan SATU pembayaran bill (salah nominal/rekening): jurnal kas dibalik,
     kas di-void, hutang kembali terbuka. Kas turunan bill tak bisa di-void dari layar kas (FN-07)."""
-    actor = await require_permission(request, "vendor_bill", "pay")
+    actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    await _izin_jenis(actor, bill, "pay")   # G4-C (M25 a)
     if len((payload.notes or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="Alasan pembatalan pembayaran wajib (min. 5 karakter).")
     pay = next((p for p in bill.get("payments") or [] if p.get("id") == payment_id), None)
@@ -832,7 +938,8 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
                                               date=tgl_balik)
         await db.cash_transactions.update_one({"id": txn["id"]}, {"$set": {
             "status": "void", "updated_at": now_iso(), "void_journal_entry_id": (rev or {}).get("id", "")}})
-    await sync_po_billing(bill["po_id"])
+    if bill.get("po_id"):   # G4-C — tagihan tanpa PO (biaya, kampanye) tidak punya ringkasan PO
+        await sync_po_billing(bill["po_id"])
     await audit(actor["name"], "vendor_bill_payment_voided", "vendor_bill", bill_id,
                 {"payment_id": payment_id, "amount": amount, "cash": txn.get("number", ""),
                  "reversal_je": (rev or {}).get("number", "")}, reason=payload.notes)
@@ -842,11 +949,14 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
 
 @router.post("/vendor-bills/{bill_id}/cancel")
 async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request: Request) -> Dict[str, Any]:
-    """Batalkan bill (draft/pending_approval/posted yang belum dibayar)."""
-    actor = await require_permission(request, "vendor_bill", "update")
+    """Batalkan bill (draft/pending_approval/posted yang belum dibayar). G4-C — tagihan biaya → `batalkan` layanannya."""
+    actor = await require_any_permission(request, [("vendor_bill", "update"), ("expense_bill", "update")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     # KN-A04 — aksi tulis dijaga entitas (dulu hanya pangkat peran).
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    if await _izin_jenis(actor, bill, "update") and bill.get("bill_type") == "expense":
+        from services import expense_bill_service as _ebs
+        return _hydrate(safe_doc(await _ebs.batalkan(bill, payload.notes or "", actor)))
     if float(bill.get("amount_paid", 0) or 0) > 0.01:
         raise HTTPException(status_code=400, detail="Bill yang sudah ada pembayaran tidak bisa dibatalkan.")
     if bill.get("status") in ("cancelled", "paid"):

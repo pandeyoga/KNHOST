@@ -171,6 +171,9 @@ DOOR_QUEUE: Dict[str, str] = {
     "transfers.py::/api/transfers/{transfer_id}/reject": "transfer",
     "vendor_bills.py::/api/vendor-bills/{bill_id}/approve": "vendor_bill",
     "vendor_bills.py::/api/vendor-bills/{bill_id}/reject": "vendor_bill",
+    # G4-C (VB-2) — tagihan biaya tanpa PO (`vendor_bills` `bill_type=expense`, `pending_approval`).
+    "expense_bills.py::/api/expense-bills/{bill_id}/approve": "expense_bill",
+    "expense_bills.py::/api/expense-bills/{bill_id}/reject": "expense_bill",
     # ── UTANG ALUR F-6.7 DIBAYAR (2026-08-18). Empat pintu di bawah ini DULU ada di
     # `DOOR_EXEMPT` dengan alasan bertanda "UTANG ALUR" — bukan karena pintunya tidak
     # butuh antrean, melainkan karena alurnya belum memungkinkan menghitung dengan

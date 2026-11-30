@@ -94,15 +94,17 @@ const G2F_STOK_MITRA = ["makloon-wip"];
 // G4-E (N2-b, 29 Nov) — tab BARU Penjualan › Pesanan › Penjualan Saya (`order.view`; retur + `sales_return.view`): admin, manajer
 // (Finance mewarisi), sales (Admin Sales mewarisi sales). Admin Sample mencabutnya (sama dengan Keep & Pending).
 const G4E_PENJUALAN_SAYA = ["my-sales"];
+// G4-C (VB-1, F2/F3) — tab BARU Keuangan › Hutang › Vendor Non-produk (`vendor_biaya.view`): admin, manajer, Finance.
+const G4C_VENDOR_BIAYA = ["expense-vendors"];
 export const ROLE_REACH_ADDITIONS = {
   admin: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
-    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5D_PERKIRAAN, ...G5D_ATURAN],
+    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA],
   manager: [...P2_SETTINGS_VIEWS, ...P8_SUPPLIER_INTERNAL, ...KFT6_DUAL_CONTROL, ...KPT5_DOC_NUMBERING, ...MNT1_CRM_TABS,
     ...KPT9_PART_TABS, ...PK28_GRIR, ...PK22_SETORAN, ...KMT1_TARGET_ATURAN, ...KMT2_CAPAIAN, ...PYT1_KOMPONEN, ...PMT4_TITIPAN, ...PYT3_LIBUR,
     ...KMT3_LEMBAR, ...S5_HUTANG_PEMASOK, ...MEJA1_PANTAU_KEUANGAN, ...KB1_KAS_BANK, ...KB3_OPNAME, ...KB4_UANG_MUKA,
-    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5D_PERKIRAAN, ...G5D_ATURAN,
+    ...G2F_STOK_MITRA, ...G4E_PENJUALAN_SAYA, ...G5D_PERKIRAAN, ...G5D_ATURAN, ...G4C_VENDOR_BIAYA,
     "finance-desk",       // MN-T1 — Beranda Keuangan › Perlu Tindakan (Meja Finance; manajer memegang payment_variance.decide)
     "approval-rules",     // D-04 — manajer membaca aturan (dulu lewat Master per Badan Usaha), tulis tetap settings.manage
     "pdf-templates",      // D-01 — tab "Kop & tata letak dasar" (dulu Master per BU kind document-templates); Desainer PDF tetap admin

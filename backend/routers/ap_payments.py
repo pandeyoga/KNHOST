@@ -7,6 +7,10 @@ penugasan → 404).
 PR-T8b (Z1) — endpoint ber-id niat memeriksa sesi + izin bayar (salah satu jenis) SEBELUM niat dimuat, supaya tanpa sesi
 → 401 dan tanpa izin → 403, bukan 404 (dulu id yang tidak ada bisa ditebak tanpa login). Izin sesuai jenis niat tetap
 diperiksa sesudahnya.
+
+G4-C R1 (I7-1/I8-1, M25 a) — izin per JENIS hutang dokumen sasaran: tagihan biaya (`vendor_kind.ledger_tagihan`) =
+`expense_bill.view|pay`, tagihan pemasok = `vendor_bill.view|pay`; kontrabon = `contra_bon.view|pay` + `expense_bill.pay`
+untuk kontrabon berjenis biaya. Tagihan berjenis yang tidak boleh dilihat → 404 (sama dengan rincian tagihan).
 """
 from typing import Any, Dict
 
@@ -14,9 +18,10 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from db import db
-from dependencies import audit, require_any_permission, require_permission
+from dependencies import audit, require_any_permission
 from entity_scope import guard_doc
 from services import ap_payment_service as aps
+from services import vendor_kind as vk
 
 router = APIRouter(prefix="/api")
 
@@ -46,14 +51,29 @@ async def _guard_intent(request: Request, intent_id: str) -> Dict[str, Any]:
     return intent
 
 
-#: PR-T8b — gerbang pertama endpoint ber-id niat: pemegang izin bayar salah satu jenis (pesan Z6).
-_PAY_ANY = [(_RES[k], "pay") for k in _RES]
-_PAY_DENIED = ("Anda belum punya akses untuk membayar tagihan supplier atau kontrabon. Minta Admin menambahkan akses "
-               "'Hutang Supplier & Kontrabon'.")
-_PAY_KIND_DENIED = {"vendor_bill": "Anda belum punya akses untuk membayar tagihan supplier. Minta Admin menambahkan "
-                                   "akses 'Hutang Supplier & Kontrabon'.",
-                    "contra_bon": "Anda belum punya akses untuk membayar kontrabon. Minta Admin menambahkan akses "
-                                  "'Hutang Supplier & Kontrabon'."}
+#: PR-T8b — gerbang pertama endpoint ber-id niat: pemegang izin bayar salah satu jenis (pesan Z6). G4-C R1 — + tagihan biaya.
+_PAY_ANY = [("vendor_bill", "pay"), ("expense_bill", "pay"), ("contra_bon", "pay")]
+_PAY_DENIED = ("Anda belum punya akses untuk membayar tagihan pemasok, tagihan biaya, atau kontrabon. Minta Admin "
+               "menambahkan akses 'Hutang Supplier & Kontrabon' atau 'Pemasok Non-produk & Tagihan Biaya'.")
+
+
+async def _izin_dokumen(actor: Dict[str, Any], kind: str, doc: Dict[str, Any], aksi: str) -> None:
+    """G4-C R1 (I7-1) — izin per jenis hutang dokumen sasaran niat bayar. Lihat tagihan berjenis tak terlihat → 404."""
+    if kind == "contra_bon":
+        await vk.periksa_izin_kontrabon(actor, doc, aksi)
+        return
+    if aksi == "view":
+        if vk.ledger_tagihan(doc) not in await vk.jenis_terlihat(actor):
+            raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan")
+        return
+    await vk.periksa_izin_tagihan(actor, doc, aksi)
+
+
+async def _izin_niat(actor: Dict[str, Any], intent: Dict[str, Any]) -> None:
+    """Lanjutkan/batalkan niat = izin BAYAR jenis hutang dokumen sasarannya (G4-C R1, M25 a)."""
+    kind = _kind(intent.get("kind") or "")
+    doc = await db[_COLL[kind]].find_one({"id": intent.get("target_id") or ""}, {"_id": 0}) or {}
+    await _izin_dokumen(actor, kind, doc, "pay")
 
 
 def _http(exc: aps.ApPaymentError) -> HTTPException:
@@ -62,23 +82,27 @@ def _http(exc: aps.ApPaymentError) -> HTTPException:
 
 @router.get("/ap-payments/pending")
 async def pending_payment(kind: str, target_id: str, request: Request) -> Any:
-    await require_permission(request, _RES[_kind(kind)], "view")
-    await _guard_target(request, kind, target_id)
+    actor = await require_any_permission(request, [("vendor_bill", "view"), ("expense_bill", "view"),
+                                                   ("contra_bon", "view")])
+    doc = await _guard_target(request, _kind(kind), target_id)
+    await _izin_dokumen(actor, kind, doc, "view")
     return await aps.pending_for(kind, target_id)
 
 
 @router.get("/ap-payments/accounts")
 async def payable_accounts(kind: str, target_id: str, request: Request) -> Any:
-    await require_permission(request, _RES[_kind(kind)], "pay")
-    await _guard_target(request, kind, target_id)
+    actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay"),
+                                                   ("contra_bon", "pay")], detail=_PAY_DENIED)
+    doc = await _guard_target(request, _kind(kind), target_id)
+    await _izin_dokumen(actor, kind, doc, "pay")
     return await aps.payable_accounts(kind, target_id)
 
 
 @router.post("/ap-payments/{intent_id}/resume")
 async def resume_payment(intent_id: str, request: Request) -> Dict[str, Any]:
-    await require_any_permission(request, _PAY_ANY, detail=_PAY_DENIED)
+    actor = await require_any_permission(request, _PAY_ANY, detail=_PAY_DENIED)
     intent = await _guard_intent(request, intent_id)
-    actor = await require_permission(request, _RES[intent["kind"]], "pay", detail=_PAY_KIND_DENIED[intent["kind"]])
+    await _izin_niat(actor, intent)
     try:
         res = await aps.resume(intent_id, actor)
     except aps.ApPaymentError as exc:
@@ -89,9 +113,9 @@ async def resume_payment(intent_id: str, request: Request) -> Dict[str, Any]:
 
 @router.post("/ap-payments/{intent_id}/cancel")
 async def cancel_payment(intent_id: str, payload: CancelIn, request: Request) -> Dict[str, Any]:
-    await require_any_permission(request, _PAY_ANY, detail=_PAY_DENIED)
+    actor = await require_any_permission(request, _PAY_ANY, detail=_PAY_DENIED)
     intent = await _guard_intent(request, intent_id)
-    actor = await require_permission(request, _RES[intent["kind"]], "pay", detail=_PAY_KIND_DENIED[intent["kind"]])
+    await _izin_niat(actor, intent)
     try:
         res = await aps.cancel(intent_id, actor, payload.reason)
     except aps.ApPaymentError as exc:

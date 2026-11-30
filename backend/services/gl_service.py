@@ -91,6 +91,9 @@ DEFAULT_COA: List = [
     ("2-0000", "KEWAJIBAN", "liability", "", False),
     ("2-1000", "Kewajiban Lancar", "liability", "2-0000", False),
     ("2-1100", "Hutang Usaha", "liability", "2-1000", True),
+    # G4-C (VB-2, keputusan pemilik F1 "akun terpisah") — hutang ke vendor non-produk (vendor biaya), akun kontrol
+    # sendiri (buku pembantu = tagihan biaya). Kode templat; dipetakan per PT lewat `hutang.biaya` (Pemetaan Akun).
+    ("2-1120", "Hutang Biaya", "liability", "2-1000", True),
     ("2-1150", "Hutang Belum Ditagih (GR/IR)", "liability", "2-1000", True),
     ("2-1250", "Utang Antar-Perusahaan (IC-AP)", "liability", "2-1000", True),
     ("2-1200", "PPN Keluaran", "liability", "2-1000", True),
@@ -171,6 +174,12 @@ ACC_PERSEDIAAN = "1-1300"     # F3 — Persediaan Barang (Inventory)
 ACC_PERSEDIAAN_TRANSIT = "1-1310"  # FASE G-6 — Persediaan Dalam Perjalanan (antar-PT)
 ACC_WIP_SUBCON = "1-1350"     # M2 — Persediaan Dalam Proses (Makloon/WIP-at-vendor)
 ACC_HUTANG = "2-1100"
+#: G4-C (VB-2, F1) — Hutang Biaya (vendor non-produk; bawaan `hutang.biaya`, dialihkan per PT lewat `REMAP_BY_DEFAULT`).
+#: Dipakai HANYA lewat `akun_hutang_dokumen` (penjaga INV-HB-01 `scripts/guardrails/verify_akun_hutang_satu_pintu.py`).
+ACC_HUTANG_BIAYA = "2-1120"
+#: Jenis hutang yang DIPOTRET di dokumen hutang saat dibuat (`ap_ledger`): tagihan, kontrabon. Kosong = usaha (dokumen
+#: lama). Ubah jenis vendor tidak memindah dokumen lama (M21).
+LEDGER_USAHA, LEDGER_BIAYA = "usaha", "biaya"
 ACC_GRIR = "2-1150"            # Gelombang 1 F-3/F-5 — GR/IR (barang diterima belum ditagih)
 ACC_IC_AP = "2-1250"           # M-3 — Utang Antar-Perusahaan (inter-company)
 ACC_UANG_MUKA = "1-1400"       # Uang Muka & Biaya Dibayar Dimuka (cash advance / petty cash)
@@ -331,6 +340,29 @@ async def akun_uang_muka_pemasok(entity_id: Optional[str]) -> str:
     if entity_id and await _mode.aktif(entity_id):
         return await account_for("hutang.uang_muka_pemasok", entity_id)
     return ACC_UANG_MUKA
+
+
+def akun_hutang_dokumen(doc: Optional[Dict[str, Any]]) -> str:
+    """G4-C (VB-2) — SATU pembantu akun hutang dokumen hutang (tagihan, kontrabon): potret `ap_ledger == "biaya"` →
+    `ACC_HUTANG_BIAYA` 2-1120 (dialihkan per PT ke pemetaan `hutang.biaya`), selain itu `ACC_HUTANG` 2-1100 (dokumen lama
+    tanpa potret = usaha, persis seperti sebelumnya). Murni — dipakai jurnal tagihan, lawan kas bayar tagihan/kontrabon,
+    potongan kontrabon, hapus sisa hutang & pembaliknya. Penjaga statik INV-HB-01 menolak akun hutang harfiah di jalur
+    itu di luar fungsi ini."""
+    return ACC_HUTANG_BIAYA if str((doc or {}).get("ap_ledger") or "") == LEDGER_BIAYA else ACC_HUTANG
+
+
+#: Dokumen hutang yang dirujuk kas / potongan / keputusan selisih → koleksinya.
+_DOKUMEN_HUTANG = {"vendor_bill": "vendor_bills", "contra_bon": "contra_bons"}
+
+
+async def akun_hutang_rujukan(ref_type: str, ref_id: str) -> str:
+    """Akun hutang dokumen `ref_type`/`ref_id` (tagihan atau kontrabon) dari potret `ap_ledger`-nya (`akun_hutang_dokumen`).
+    Dokumen tak dikenal/tak ada → akun hutang usaha (perilaku sebelum G4-C). G4-C R1 — menolak rujukan tanpa dokumen
+    MENYUSUL: pemanggil yang ada (mis. uji KB-4 potongan kontrabon) memakai rujukan sintetis; butuh cek data dulu —
+    hitungan per PT: `scripts/cek_data_2026_11_30_g4c_rujukan_hutang_yatim.py` (mode lapor, G4-C R2)."""
+    coll = _DOKUMEN_HUTANG.get(ref_type or "")
+    doc = await db[coll].find_one({"id": ref_id}, {"_id": 0, "ap_ledger": 1}) if coll and ref_id else None
+    return akun_hutang_dokumen(doc)
 
 
 async def menyentuh_kas_lama(entity_id: str, codes: List[str]) -> bool:
@@ -2583,7 +2615,8 @@ async def post_contra_bon_deduction(*, cb_id: str, deduction_id: str, entity_id:
     if not credit or amount <= EPS or await _already_posted("contra_bon_deduction", src):
         return None
     desc = f"Potongan kontrabon {label}".strip()
-    lines = _balanced_pair(ACC_HUTANG, credit, amount, desc)
+    # G4-C (VB-2) — sisi debit = akun hutang potret kontrabon (`ap_ledger`): usaha 2-1100 / biaya 2-1120.
+    lines = _balanced_pair(await akun_hutang_rujukan("contra_bon", cb_id), credit, amount, desc)
     if dry_run:   # PK-05 — langkah PERIKSA: validasi tanpa menulis
         await preflight_entry(lines=lines, entity_id=entity_id, date=date or now_iso(),
                               source_type="contra_bon_deduction")
@@ -2688,12 +2721,14 @@ async def post_vendor_bill(bill: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     num = bill.get("bill_number", bid)
     # COMM-04 lanjutan — tagihan vendor kampanye (tanpa PO): Dr Beban Pemasaran, bukan GR-IR.
     is_campaign = bill.get("bill_type") == "campaign_expense"
+    # G4-C (VB-2) — tagihan biaya tanpa PO: Dr beban TIAP akun baris (dijumlah per akun), tanggal = tanggal tagihan.
+    is_expense = bill.get("bill_type") == "expense"
     debit_acc = (bill.get("expense_account_code") or ACC_BEBAN_PEMASARAN) if is_campaign else ACC_GRIR
     variance = round(float(bill.get("price_variance_amount") or 0), 2)
-    split = (not is_campaign and bill.get("grir_amount") is not None and abs(variance) > 0.005
+    split = (not is_campaign and not is_expense and bill.get("grir_amount") is not None and abs(variance) > 0.005
              and bool(await account_for("pembelian.selisih_harga", bill.get("entity_id") or None)))
     selisih_desc = f"Selisih harga terhadap PO {bill.get('po_number') or ''} — {num}".replace("  ", " ")
-    lines: List[Dict[str, Any]] = [
+    lines: List[Dict[str, Any]] = _baris_beban_tagihan(bill, num) if is_expense else [
         {"account_code": debit_acc, "debit": round(float(bill["grir_amount"]), 2) if split else net, "credit": 0.0,
          "description": (f"Biaya kampanye {bill.get('campaign_name', '')} {num}" if is_campaign
                          else f"Tagihan supplier {num}")}]
@@ -2714,16 +2749,55 @@ async def post_vendor_bill(bill: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         else:
             lines.append({"account_code": ACC_SUSPENSE, "debit": 0.0, "credit": -diff,
                           "description": "Selisih pembulatan"})
-    lines.append({"account_code": ACC_HUTANG, "debit": 0.0, "credit": grand,
-                  "description": f"Hutang usaha {num} — {bill.get('supplier_name', '')}".strip()})
+    biaya = bill.get("ap_ledger") == LEDGER_BIAYA
+    lines.append({"account_code": akun_hutang_dokumen(bill), "debit": 0.0, "credit": grand,
+                  "description": f"{'Hutang biaya' if biaya else 'Hutang usaha'} {num} — {bill.get('supplier_name', '')}"
+                                 .strip()})
     je = await _insert_entry(
-        lines=lines, description=f"Tagihan pemasok {num}",
-        date=bill.get("posted_at") or bill.get("bill_date") or now_iso(),
+        lines=lines, description=f"{'Tagihan biaya' if is_expense else 'Tagihan pemasok'} {num}",
+        date=(bill.get("bill_date") or bill.get("posted_at") or now_iso()) if is_expense
+        else (bill.get("posted_at") or bill.get("bill_date") or now_iso()),
         source_type="vendor_bill", source_id=bid, entity_id=bill.get("entity_id", ""),
         created_by="system", source_label=num, ref={"po_id": bill["po_id"]} if bill.get("po_id") else None)
     if split:   # PK-28 — selisih sudah pindah dari GR/IR ke akun selisih harga
         await db.vendor_bills.update_one({"id": bid}, {"$set": {"price_variance_posted": True}})
     return je
+
+
+def _baris_beban_tagihan(bill: Dict[str, Any], num: str) -> List[Dict[str, Any]]:
+    """G4-C (VB-2) — baris debit tagihan biaya: satu baris per akun beban (urutan kemunculan), nominal = Σ baris akun itu
+    dalam sen (D5), uraian = uraian baris (dipotong). Total = Σ baris = DPP tagihan (selisih pembulatan → suspense di
+    `post_vendor_bill`)."""
+    per_akun: Dict[str, List[Any]] = {}
+    for it in bill.get("items") or []:
+        code = str(it.get("expense_account_code") or "").strip()
+        if not code:   # G4-C R1 (Minor T4) — ditolak, bukan diseimbangkan ke suspense
+            raise JournalValidationError(f"Baris tagihan biaya {num} “{it.get('description') or ''}” tanpa akun beban.")
+        sen = int(round(float(it.get("line_total", it.get("subtotal", 0)) or 0) * 100))
+        cur = per_akun.setdefault(code, [0, []])
+        cur[0] += sen
+        cur[1].append(str(it.get("description") or it.get("product_name") or "").strip())
+    out = []
+    for code, (sen, uraian) in per_akun.items():
+        teks = "; ".join(u for u in uraian if u)
+        out.append({"account_code": code, "debit": round(sen / 100, 2), "credit": 0.0,
+                    "description": f"Tagihan biaya {num} — {teks}"[:200].strip()})
+    return out
+
+
+async def preflight_tagihan_biaya(bill: Dict[str, Any]) -> None:
+    """G4-C (VB-2) — langkah PERIKSA posting tagihan biaya: baris jurnal yang SAMA dengan `post_vendor_bill` (beban per
+    akun + PPN masukan / Cr akun hutang potret) diperiksa `preflight_entry` (akun aktif & boleh diposting, pemetaan,
+    periode tanggal tagihan) tanpa menulis apa pun. Melempar `JournalValidationError` / `ClosedPeriodError`."""
+    num = bill.get("bill_number") or bill.get("id") or ""
+    lines = _baris_beban_tagihan(bill, num)
+    ppn = round(float(bill.get("ppn_amount") or 0), 2)
+    if ppn > EPS:
+        lines.append({"account_code": ACC_PPN_IN, "debit": ppn, "credit": 0.0, "description": f"PPN Masukan {num}"})
+    lines.append({"account_code": akun_hutang_dokumen(bill), "debit": 0.0,
+                  "credit": round(float(bill.get("grand_total") or 0), 2), "description": f"Hutang biaya {num}"})
+    await preflight_entry(lines=lines, entity_id=bill.get("entity_id") or "", date=bill.get("bill_date") or now_iso(),
+                          source_type="vendor_bill")
 
 
 async def reverse_vendor_bill(bill: Dict[str, Any], reason: str = "",
@@ -2954,13 +3028,14 @@ async def post_variance_writeoff(*, decision_id: str, entity_id: str, amount: fl
         source_label=lbl)
 
 
-async def post_ap_variance_writeoff(*, decision_id: str, entity_id: str, amount: float,
+async def post_ap_variance_writeoff(*, decision_id: str, entity_id: str, amount: float, akun_hutang: str,
                                     label: str = "", date: str = "",
                                     created_by: str = "system") -> Optional[Dict[str, Any]]:
     """FASE G-3 (jalur AP) — Sisa hutang supplier yang diputus tidak dibayar:
-      Dr 2-1100 Hutang Usaha / Cr 4-9000 Pendapatan Lain-lain (potongan dari supplier).
+      Dr akun hutang tagihan / Cr 4-9000 Pendapatan Lain-lain (potongan dari supplier).
 
-    Idempotent per (`ap_variance_writeoff`, decision_id).
+    G4-C (VB-2) — `akun_hutang` WAJIB dari potret tagihan (`akun_hutang_dokumen` / `akun_hutang_rujukan`): 2-1100 usaha,
+    2-1120 biaya. Idempotent per (`ap_variance_writeoff`, decision_id).
     """
     amount = round(float(amount or 0), 2)
     if not decision_id or amount <= EPS or await _already_posted(
@@ -2968,7 +3043,7 @@ async def post_ap_variance_writeoff(*, decision_id: str, entity_id: str, amount:
         return None
     await seed_default_coa()
     lbl = label or decision_id
-    lines = _balanced_pair(ACC_HUTANG, ACC_PENDAPATAN_LAIN, amount,
+    lines = _balanced_pair(akun_hutang, ACC_PENDAPATAN_LAIN, amount,
                            f"Selisih pembayaran supplier {lbl}")
     return await _insert_entry(
         lines=lines, description=f"Selisih hutang supplier ditutup · {lbl}",
@@ -3785,7 +3860,7 @@ async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_sig
         source_id=adjust_id, entity_id=entity_id or "", created_by="system", source_label=lbl)
 
 
-def _cash_out_contra(txn: Dict[str, Any], akun_um: str = "") -> str:
+def _cash_out_contra(txn: Dict[str, Any], akun_um: str = "", akun_hutang: str = "") -> str:
     """Lawan akun kas KELUAR menurut `ref_type` / kategori / akun eksplisit. Murni (dipakai juga `preflight_cash`).
 
     Kas & Bank 4 (C8) — `ref_type="ap_advance"` memakai `akun_um`: hasil pembantu `akun_uang_muka_pemasok` untuk PT buku
@@ -3798,12 +3873,17 @@ def _cash_out_contra(txn: Dict[str, Any], akun_um: str = "") -> str:
         # kewajibannya yang berkurang — bukan beban baru.
         contra = ACC_UANG_MUKA_PELANGGAN
     elif ref_type == "vendor_bill":
-        contra = ACC_HUTANG
+        # G4-C (VB-2) — akun hutang dari potret dokumen (`akun_hutang_rujukan`, diisi `_lawan_kas_keluar`).
+        if not akun_hutang:
+            raise ValueError("Akun hutang kas pembayaran tagihan belum ditentukan (pakai _lawan_kas_keluar).")
+        contra = akun_hutang
     elif ref_type == "contra_bon":
         # FASE G-7 — satu kas keluar melunasi BANYAK faktur supplier dalam satu siklus
-        # tukar faktur. Lawan akunnya tetap Hutang Usaha: yang berubah hanya caranya
-        # (borongan, bukan per faktur), bukan sifat kewajibannya.
-        contra = ACC_HUTANG
+        # tukar faktur. Lawan akunnya tetap akun hutang dokumennya: yang berubah hanya caranya
+        # (borongan, bukan per faktur), bukan sifat kewajibannya. G4-C — potret `ap_ledger` kontrabon.
+        if not akun_hutang:
+            raise ValueError("Akun hutang kas pembayaran kontrabon belum ditentukan (pakai _lawan_kas_keluar).")
+        contra = akun_hutang
     elif ref_type == "ap_advance":
         # FASE G-3 — kelebihan bayar ke supplier menjadi UANG MUKA (aset), bukan beban. Kas & Bank 4 — akunnya dari
         # pembantu `akun_uang_muka_pemasok` (1-1400 sampai PT memindah saldo uang muka pemasoknya).
@@ -3835,8 +3915,11 @@ def _cash_out_contra(txn: Dict[str, Any], akun_um: str = "") -> str:
 async def _lawan_kas_keluar(txn: Dict[str, Any], entity_id: str) -> str:
     """Lawan akun kas KELUAR untuk jurnal dan PERIKSA kas (`_cash_out_contra`). Kas & Bank 4 (C8) — kelebihan bayar ke
     pemasok (`ap_advance`) memakai pembantu `akun_uang_muka_pemasok` PT buku jurnal `entity_id`."""
-    um = await akun_uang_muka_pemasok(entity_id) if (txn.get("ref_type") or "") == "ap_advance" else ""
-    lawan = _cash_out_contra(txn, um)
+    rt = txn.get("ref_type") or ""
+    um = await akun_uang_muka_pemasok(entity_id) if rt == "ap_advance" else ""
+    # G4-C (VB-2) — bayar tagihan / kontrabon: akun hutang potret dokumen yang dibayar (usaha 2-1100 / biaya 2-1120).
+    hut = await akun_hutang_rujukan(rt, txn.get("ref_id") or "") if rt in _DOKUMEN_HUTANG else ""
+    lawan = _cash_out_contra(txn, um, hut)
     if not lawan and kategori_prive(txn.get("category")):
         # G1-A (FIX-14) — kas Prive tanpa potret akun (kas lama / ulang): pemetaan PT buku jurnal; kosong → ditolak (H4).
         lawan = await account_for(KUNCI_PRIVE, entity_id or None)
@@ -5319,7 +5402,7 @@ async def post_inventory_opening_balance(actor_name: str = "system",
 _CONS_SUM_FIELDS = [
     "revenue", "cogs", "opex", "expense", "gross_profit", "net_income",
     "assets", "liabilities", "equity", "retained_earnings", "equity_total",
-    "cash", "ar", "ap", "inventory", "ppn_out", "journal_count",
+    "cash", "ar", "ap", "ap_biaya", "inventory", "ppn_out", "journal_count",
 ]
 
 
@@ -5331,9 +5414,11 @@ async def _entity_financials(entity_id: str, as_of: Optional[str] = None) -> Dic
     scope = {"entity_id": entity_id}
     tb = await trial_balance(as_of=as_of, scope=scope)
     kas = await _rb.kode_kas(scope)
+    from services.gl_mapping_service import known_codes as _kc
+    kode_hutang_biaya = set(await _kc("hutang.biaya", entity_id or None))   # G4-C — bawaan + pemetaan + riwayat
     revenue = cogs = opex = 0.0
     assets = liabilities = equity = 0.0
-    cash = ar = ap = ppn_out = inventory = 0.0
+    cash = ar = ap = ap_biaya = ppn_out = inventory = 0.0
     for r in tb["rows"]:
         t = r.get("type")
         code = r.get("code", "")
@@ -5360,6 +5445,8 @@ async def _entity_financials(entity_id: str, as_of: Optional[str] = None) -> Dic
             inventory += debit_net
         elif code == ACC_HUTANG:
             ap += credit_net
+        elif code in kode_hutang_biaya:
+            ap_biaya += credit_net   # G4-C (VB-2) — Hutang Biaya terpisah dari hutang usaha (F1)
         elif code == ACC_PPN_OUT:
             ppn_out += credit_net
     revenue = round(revenue, 2)
@@ -5378,7 +5465,7 @@ async def _entity_financials(entity_id: str, as_of: Optional[str] = None) -> Dic
         "assets": round(assets, 2), "liabilities": round(liabilities, 2),
         "equity": equity, "retained_earnings": net_income,
         "equity_total": round(equity + net_income, 2),
-        "cash": round(cash, 2), "ar": round(ar, 2), "ap": round(ap, 2),
+        "cash": round(cash, 2), "ar": round(ar, 2), "ap": round(ap, 2), "ap_biaya": round(ap_biaya, 2),
         "inventory": round(inventory, 2), "ppn_out": round(ppn_out, 2),
         "journal_count": journal_count, "balanced": tb["balanced"],
     }

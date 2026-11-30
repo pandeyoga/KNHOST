@@ -117,11 +117,48 @@ async def _term_days_map(entity_id: str = "") -> Dict[str, int]:
     return {t.get("code", ""): int(t.get("net_days", 0) or 0) for t in rows if t.get("code")}
 
 
+async def _notify_ap(bill: Dict[str, Any], entity_id: Any, **kw: Any) -> List[Dict[str, Any]]:
+    """G4-C R1 (U7, M25) — pengingat hutang per JENIS: tagihan pemasok lewat penerima pengingat `ap_due` apa adanya;
+    tagihan biaya (Hutang Biaya) hanya kepada penerima yang memegang `expense_bill.view` (mode izin → pemegang izin
+    itu; mode peran → peran penerima yang memegangnya).
+
+    G4-C R2 — mode izin menghormati izin yang diatur pemilik lewat PADANAN per jenis: `vendor_bill.<aksi>` →
+    `expense_bill.<aksi>` (mis. `vendor_bill.pay` → `expense_bill.pay`); izin modul lain dipakai apa adanya. Penerimanya
+    tetap dipersempit ke pemegang `expense_bill.view` (isi pesan menyebut nominal tagihan biaya)."""
+    from services import vendor_kind as _vk
+    if _vk.ledger_tagihan(bill) != _vk.BIAYA:
+        return await policy.notify("ap_due", entity_id, **kw)
+    from services.notification_service import create_addressed
+    row = await policy.recipients_for("ap_due", entity_id)
+    if row["mode"] == "izin":
+        res, _, act = row["permission"].partition(".")
+        if not (res and act):
+            return []
+        izin = ("expense_bill", act) if res == "vendor_bill" else (res, act)
+        if izin == ("expense_bill", "view"):
+            return await create_addressed(permission=izin, entity_id=entity_id, **kw)
+        from services import notification_audience as aud
+        lihat = {str(p.get("id") or "") for p in await aud.resolve_recipients(
+            permission=("expense_bill", "view"), entity_id=entity_id)}
+        calon = await aud.resolve_recipients(permission=izin, entity_id=entity_id)
+        luar = tuple(str(p.get("id") or "") for p in calon if str(p.get("id") or "") not in lihat)
+        return await create_addressed(permission=izin, exclude_users=luar, entity_id=entity_id, **kw)
+    from dependencies import permission_matrix
+    m = await permission_matrix()
+
+    def _lihat(role: str) -> bool:
+        acts = ((m.get(role) or {}).get("expense_bill") or [])
+        return "view" in acts or "*" in acts
+    roles = tuple(r for r in row["roles"] if _lihat(r))
+    return await create_addressed(roles=roles, entity_id=entity_id, **kw) if roles else []
+
+
 async def job_ap_due() -> Dict[str, Any]:
     bills = await db.vendor_bills.find(
         {"status": "posted"},
         {"_id": 0, "id": 1, "bill_number": 1, "bill_date": 1, "grand_total": 1, "total_amount": 1,
-         "amount_paid": 1, "supplier_id": 1, "supplier_name": 1, "entity_id": 1}).to_list(5000)
+         "amount_paid": 1, "supplier_id": 1, "supplier_name": 1, "entity_id": 1, "bill_type": 1,
+         "ap_ledger": 1}).to_list(5000)
     if not bills:
         return {"created": 0, "scanned": 0, "detail": "tidak ada tagihan supplier terposting"}
     sup_ids = [b.get("supplier_id") for b in bills if b.get("supplier_id")]
@@ -164,10 +201,12 @@ async def job_ap_due() -> Dict[str, Any]:
         sev = "critical" if overdue else "warning"
         when = f"LEWAT {abs(left)} hari" if overdue else ("jatuh tempo HARI INI" if left == 0
                                                           else f"jatuh tempo {left} hari lagi")
-        created += len(await policy.notify(
-            "ap_due", b.get("entity_id"),
+        from services import vendor_kind as _vk
+        jenis = "Tagihan biaya" if _vk.ledger_tagihan(b) == _vk.BIAYA else "Tagihan supplier"
+        created += len(await _notify_ap(
+            b, b.get("entity_id"),
             notif_type="ap_due", ref=f"ap_due:{b.get('id')}",
-            title=f"Tagihan supplier {when}: {b.get('bill_number', '')}",
+            title=f"{jenis} {when}: {b.get('bill_number', '')}",
             body=(f"{b.get('supplier_name', '')} · sisa {_rp(fin['outstanding'])}"
                   + (f" dari {_rp(fin['grand_total'])}" if fin["amount_paid"] > 0.01 else "")
                   + f" · jatuh tempo {due.isoformat()} (term {days} hari)."),

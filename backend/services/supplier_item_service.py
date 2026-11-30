@@ -163,9 +163,11 @@ def supplier_alias(p: Dict[str, Any]) -> Dict[str, str]:
 
 
 async def _supplier_snapshot(supplier_id: str) -> Dict[str, str]:
-    sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "name": 1})
+    sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "name": 1, "vendor_kind": 1})
     if not sup:
         raise SupplierItemError(f"Supplier {supplier_id} tidak ditemukan.")
+    from services import vendor_kind as _vk   # G4-C (VB-1) — barang pemasok hanya untuk pemasok produk
+    _vk.tolak_bukan_produk(sup, "barang pemasok")   # G4-C R1 — 409 seragam
     return {"name": sup.get("name", "")}
 
 

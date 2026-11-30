@@ -442,7 +442,10 @@ async def post_variance_decision(d: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         await cash_ledger.ensure_posted(cash_id)
         return await _je("cash_transaction", cash_id)
     if kind in ("ap_writeoff", "ap_rounding_writeoff"):
+        # G4-C (VB-2) — sisi hutang dari potret tagihan keputusan ini (usaha 2-1100 / biaya 2-1120).
         return await gl.post_ap_variance_writeoff(decision_id=d["id"], entity_id=eid,
+                                                  akun_hutang=await gl.akun_hutang_rujukan("vendor_bill",
+                                                                                          d.get("bill_id") or ""),
                                                   amount=float(d.get("amount") or 0), label=_variance_label(d),
                                                   created_by=by) or await _je("ap_variance_writeoff", d["id"])
     return None
@@ -500,8 +503,10 @@ async def post_variance_decision_reversal(d: Dict[str, Any], created_by: str = "
     if kind in ("ap_writeoff", "ap_rounding_writeoff"):
         if not await gl._already_posted("ap_variance_writeoff", did):
             return None
+        # G4-C (VB-2) — kebalikan persis jurnal asal: Cr akun hutang potret tagihannya.
+        hutang = await gl.akun_hutang_rujukan("vendor_bill", d.get("bill_id") or "")
         return await gl.post_variance_reversal(decision_id=did, entity_id=eid, amount=amount,
-                                               debit_acc=gl.ACC_PENDAPATAN_LAIN, credit_acc=gl.ACC_HUTANG,
+                                               debit_acc=gl.ACC_PENDAPATAN_LAIN, credit_acc=hutang,
                                                label=label, created_by=created_by) or await _je(*rev)
     return None
 

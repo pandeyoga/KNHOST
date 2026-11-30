@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import from_cents, to_cents
 from db import db
+from services import vendor_kind as _vk
 
 #: Status kontrabon yang masih memegang tagihannya (aturan `contra_bon_service.active_holder_of`).
 _CB_CLOSED = ("paid", "cancelled")
@@ -93,14 +94,16 @@ def _bill_row(item: Dict[str, Any], holder: Optional[Dict[str, Any]],
         "aging_bucket": bucket, "aging_label": {x["key"]: x["label"] for x in ap_aging_labels(batas)}[bucket],
         "grand_total": fin["grand_total"], "amount_paid": fin["amount_paid"], "outstanding": fin["outstanding"],
         "status": b.get("status", ""), "contra_bon": holder,
+        "ap_ledger": _vk.ledger_tagihan(b), "bill_type": b.get("bill_type", ""),   # G4-C T8 — jenis hutang
     }
 
 
 async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
     """Daftar Hutang per Pemasok: satu baris per (pemasok, PT) yang punya tagihan berhutang terbuka.
 
-    `scope_q` = saringan PT dari `resolve_list_scope("vendor_bills", …)`. Baris diurut: lewat jatuh tempo terbesar,
-    lalu sisa hutang terbesar. Kelompok umur sama dengan ringkasan Hutang › Tagihan."""
+    `scope_q` = saringan PT dari `resolve_list_scope("vendor_bills", …)` (G4-C T8: + saringan jenis hutang
+    `vendor_kind.saring_tagihan`). Baris diurut: lewat jatuh tempo terbesar, lalu sisa hutang terbesar. Kelompok umur sama
+    dengan ringkasan Hutang › Tagihan. G4-C T8 — tiap baris membawa `vendor_kind` (jenis pemasok, `produk`/`non_produk`)."""
     from services import report_basis as rb
     from services.vendor_bill_service import (AP_AGING_KEYS, ap_aging_bucket, ap_aging_labels, batas_umur_hutang,
                                               open_payables)
@@ -134,6 +137,9 @@ async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
         tot_aging[bucket] += sen
         tot_sen += sen
     names = await _pt_names(sorted({e for _, e in rows}))
+    sids = sorted({s for s, _ in rows if s})
+    kind = {s["id"]: _vk.jenis(s) async for s in db.suppliers.find({"id": {"$in": sids}},
+                                                                     {"_id": 0, "id": 1, "vendor_kind": 1})}
     out: List[Dict[str, Any]] = []
     tot_adv = tot_dn = 0
     for (sid, eid), r in rows.items():
@@ -143,6 +149,7 @@ async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
         tot_dn += to_cents(cr["debit_notes"])
         out.append({
             "supplier_id": sid, "supplier_name": r["supplier_name"], "entity_id": eid,
+            "vendor_kind": kind.get(sid, _vk.PRODUK),
             "entity_label": names.get(eid, eid), "bill_count": r["bill_count"],
             "outstanding": from_cents(r["_sen"]), "overdue": from_cents(r["_overdue"]),
             "aging": {k: from_cents(v) for k, v in r["_aging"].items()},
@@ -173,9 +180,12 @@ async def _tolerance(entity_id: str) -> Optional[float]:
 
 
 async def supplier_detail(supplier_id: str, scope_ids: List[str], scope_q: Dict[str, Any], *,
-                          with_contra_bons: bool = True) -> Optional[Dict[str, Any]]:
+                          with_contra_bons: bool = True,
+                          ledgers: Tuple[str, ...] = _vk.LEDGER) -> Optional[Dict[str, Any]]:
     """Rincian hutang satu pemasok di PT dalam cakupan: tagihan terbuka (umur, kontrabon pemegang, toleransi bayar),
-    kontrabon terbuka (boleh dibayar sekarang atau belum), dan potongan belum dipakai. None = pemasok tidak ada."""
+    kontrabon terbuka (boleh dibayar sekarang atau belum), dan potongan belum dipakai. None = pemasok tidak ada.
+    G4-C T8 — `scope_q` membawa saringan jenis hutang tagihan; `ledgers` = jenis hutang kontrabon yang ditampilkan
+    (kontrabon berpotret `ap_ledger`, satu jenis per kontrabon, T7)."""
     from services import contra_bon_service as cbs
     from services.ap_payment_service import cb_payable_statuses
     from services import report_basis as rb
@@ -204,6 +214,8 @@ async def supplier_detail(supplier_id: str, scope_ids: List[str], scope_q: Dict[
         pol_cache: Dict[str, Dict[str, Any]] = {}
         for cb in await cbs.list_contra_bons(scope_ids, "", supplier_id=supplier_id, limit=500):
             if cb.get("status") in _CB_CLOSED:
+                continue
+            if (_vk.BIAYA if cb.get("ap_ledger") == _vk.BIAYA else _vk.USAHA) not in ledgers:
                 continue
             e = cb.get("entity_id") or ""
             if e not in pol_cache:

@@ -747,12 +747,14 @@ async def assert_may_print(user: dict, doc_type: str) -> None:
     membocorkan keberadaan dokumen kepada yang tidak berhak). 403 berkalimat manusia (standar Z6).
 
     G1-fix — pintu yang sama dipakai daftar Pusat Dokumen (Z-I1) dan tanda tangan elektronik (Z-M)."""
-    module = module_of(doc_type)
-    if not module:
+    mods = modul_lihat(doc_type)
+    if not mods:
         return
     from dependencies import denied, has_permission
-    if not await has_permission(user, module, "view"):
-        raise denied([(module, "view")])
+    for m in mods:
+        if await has_permission(user, m, "view"):
+            return
+    raise denied([(m, "view") for m in mods])
 
 
 # ─── G1-fix (Z-I1/Z-I2/Z-I4/Z-I5) — SATU predikat "boleh melihat/mencetak dokumen jenis X" ────────────────────────────
@@ -764,6 +766,17 @@ def module_of(doc_type: str) -> str:
     return (DOC_REGISTRY.get(doc_type) or {}).get("module") or ""
 
 
+#: G4-C R1 (I8-2) — jenis dokumen yang izin lihatnya punya PENGGANTI per jenis hutang: Tagihan Pemasok (`vendor_bills`)
+#: berjenis Hutang Biaya dibaca dengan `expense_bill.view`. Isi per dokumen disaring `assert_doc_scope` / `list_scope`
+#: (`vendor_kind.jenis_terlihat`), jadi pemegang satu izin hanya mencetak/melihat jenisnya sendiri.
+MODUL_PENGGANTI: dict = {"vendor_bill": ("expense_bill",)}
+
+
+def modul_lihat(doc_type: str) -> tuple:
+    m = module_of(doc_type)
+    return (m, *MODUL_PENGGANTI.get(doc_type, ())) if m else ()
+
+
 def _ada(perms: dict, res: str, act: str) -> bool:
     acts = (perms or {}).get(res) or []
     return act in acts or "*" in acts
@@ -773,8 +786,8 @@ def boleh_lihat_jenis(perms: dict | None, doc_type: str) -> bool:
     """Izin lihat modul dokumen jenis itu. `perms=None` = pemanggil sistem (boleh)."""
     if perms is None:
         return True
-    module = module_of(doc_type)
-    return not module or _ada(perms, module, "view")
+    mods = modul_lihat(doc_type)
+    return not mods or any(_ada(perms, m, "view") for m in mods)
 
 
 def boleh_cetak(perms: dict | None, doc_type: str) -> bool:
@@ -839,6 +852,10 @@ async def assert_doc_scope(user: dict, doc_type: str, source: dict) -> None:
         sales_ownership.assert_may_open(source, user)
     elif coll == "sales_returns" and not await _retur_milik(source, user):
         raise HTTPException(status_code=403, detail=f"Retur {source.get('number') or ''} bukan atas pesanan Anda.")
+    elif coll == "vendor_bills":   # G4-C R1 (I8-2) — jenis hutang tak terlihat = 404 (sama dengan rincian tagihan)
+        from services import vendor_kind as vk
+        if vk.ledger_tagihan(source) not in await vk.jenis_terlihat(user):
+            raise HTTPException(status_code=404, detail="Dokumen sumber tidak ditemukan")
 
 
 async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None) -> dict:
@@ -855,6 +872,9 @@ async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None)
     if coll == "sales_returns":
         clause = await sales_ownership.return_clause(user)
         return sales_ownership.merge(query, clause) if clause else query
+    if coll == "vendor_bills":   # G4-C R1 (I8-2) — per jenis hutang yang terlihat pelaku
+        from services import vendor_kind as vk
+        return vk.saring_tagihan(query, await vk.jenis_terlihat(user))
     return query
 
 

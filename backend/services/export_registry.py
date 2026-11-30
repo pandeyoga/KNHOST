@@ -194,7 +194,19 @@ DATASETS: List[Dict[str, Any]] = [
      "columns": [C("code", "Kode"), C("name", "Nama"), C("partner_kind", "Jenis mitra"), C("city", "Kota"),
                  C("origin_type", "Asal", vis="origin"), C("npwp", "NPWP"), C("status", "Status"),
                  C("lead_time_days", "Lead time (hari)", "number"), C("entity_id", "ID badan usaha")],
+     # G4-C (VB-1) — dataset Pembelian = pemasok PRODUK saja; pemasok non-produk lewat `expense_vendors` (izin
+     # `vendor_biaya.view`), supaya pemegang `supplier.view` tidak mengunduh pemasok biaya.
+     "stages": [{"$match": {"vendor_kind": {"$ne": "non_produk"}}}],
      "joins": [ENTITY_JOIN()]},
+    {"id": "expense_vendors", "label": "Pemasok non-produk", "group": "Keuangan", "collection": "suppliers",
+     "grain": "1 baris = 1 pemasok non-produk (dipakai semua PT)", "key": "id", "perm": ("vendor_biaya", "view"),
+     "date_fields": [C("created_at", "Tanggal dibuat", "datetime")],
+     "columns": [C("code", "Kode"), C("name", "Nama"), C("goods_type", "Jenis jasa"), C("npwp", "NPWP"),
+                 C("default_expense_account_code", "Akun beban bawaan"), C("payment_term_code", "Termin"),
+                 C("pic_name", "Kontak"), C("phone", "Telepon"), C("city", "Kota"), C("status", "Status")],
+     # Pemasok non-produk selalu `entity_id="all"` (dipakai semua PT, F4) → tanpa saringan PT (`shared`).
+     "shared": True, "stages": [{"$match": {"vendor_kind": "non_produk"}}], "joins": [],
+     "search_fields": ["name", "code", "npwp", "goods_type", "pic_name", "city"]},   # = cari `GET /expense-vendors`
     {"id": "purchase_orders", "label": "Pesanan Pembelian (PO)", "group": "Pembelian", "collection": "purchase_orders",
      "grain": "1 baris = 1 PO", "key": "id", "perm": ("purchase_order", "view"),
      "date_fields": [C("created_at", "Tanggal PO dibuat", "datetime"),
@@ -219,7 +231,10 @@ DATASETS: List[Dict[str, Any]] = [
      # Latihan Keuangan 17 Nov — `outstanding`/`payment_status` tersimpan TIDAK diperbarui saat tagihan dibayar
      # (ap_payment_service hanya menambah `amount_paid`), jadi Sisa/Status bayar di ekspor dulu basi. Dihitung ulang di
      # sini dengan rumus yang sama dengan `vendor_bill_service.bill_financials` (grand − dibayar − selisih ditutup).
-     "stages": [{"$addFields": {"_vb_grand": {"$cond": [{"$gt": [{"$ifNull": ["$grand_total", 0]}, 0]},
+     # G4-C T8 (M25) — tahap pertama: hanya Hutang Usaha (= `vendor_kind.Q_TAGIHAN_USAHA`); tagihan biaya di dataset
+     # `expense_bills` (izin `expense_bill.view`).
+     "stages": [{"$match": {"bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"}}},
+                {"$addFields": {"_vb_grand": {"$cond": [{"$gt": [{"$ifNull": ["$grand_total", 0]}, 0]},
                                                        "$grand_total", {"$ifNull": ["$total_amount", 0]}]},
                                 "_vb_paid": {"$ifNull": ["$amount_paid", 0]},
                                 "_vb_closed": {"$ifNull": ["$ap_variance_closed", 0]}}},
@@ -359,6 +374,20 @@ EXCLUDED_PREFIXES = {"sys_": "Infrastruktur sistem", "ai_": "Cache/riwayat Tanya
 from services.export_registry_more import EXCLUDED_MORE, FINANCE, MORE, STAFF  # noqa: E402
 from services.export_registry_wms import WMS_RFID  # noqa: E402  — FIX-4: dokumen WMS-RFID (EXP-05)
 
+
+
+def _tagihan_biaya() -> Dict[str, Any]:
+    """G4-C T8 (VB-2, M25) — Tagihan Biaya (pemasok non-produk): baris `vendor_bills` berjenis Hutang Biaya
+    (= `vendor_kind.Q_TAGIHAN_BIAYA`), izin `expense_bill.view`. Rumus sisa & status bayar sama dengan dataset
+    `vendor_bills` (yang kini hanya Hutang Usaha); kolom No. PO tidak ada (tagihan biaya tanpa PO)."""
+    vb = next(d for d in DATASETS if d["id"] == "vendor_bills")
+    return {**vb, "id": "expense_bills", "label": "Tagihan Biaya (pemasok non-produk)",
+            "perm": ("expense_bill", "view"),
+            "columns": [c for c in vb["columns"] if c["key"] != "po_number"],
+            "stages": [{"$match": {"$or": [{"bill_type": "expense"}, {"ap_ledger": "biaya"}]}}] + list(vb["stages"][1:])}
+
+
+DATASETS.append(_tagihan_biaya())
 DATASETS += FINANCE + STAFF + MORE + WMS_RFID
 DATASET_BY_ID = {d["id"]: d for d in DATASETS}
 EXCLUDED.update(EXCLUDED_MORE)

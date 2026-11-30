@@ -1337,6 +1337,9 @@ async def decide_bill(bill: Dict[str, Any], assessment: Dict[str, Any],
                         else "ap_rounding_advance")
     if kind not in AP_KINDS + ("ap_rounding_writeoff", "ap_rounding_advance"):
         raise VarianceError(f"Pilihan '{kind}' tidak dikenal untuk selisih pembayaran supplier.")
+    if kind in ("ap_advance", "ap_rounding_advance") and bill.get("ap_ledger") == "biaya":
+        # G4-C (VB-2) — uang muka pemasok non-produk (1-1420) baru lahir di paket uang muka (VB-4).
+        raise VarianceError("Kelebihan bayar tagihan biaya belum bisa menjadi uang muka pemasok non-produk.")
     entity_id = assessment["entity_id"]
     await _periksa_periode(entity_id)   # PK-37 (K-03) — sebelum nomor keputusan & jurnal selisih
     policy = assessment["policy"]

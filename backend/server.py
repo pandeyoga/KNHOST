@@ -417,6 +417,10 @@ from routers import penjualan_saya as _penjualan_saya  # noqa: E402 — G4-E (N2
 app.include_router(_penjualan_saya.router)
 from routers import todo as _todo  # noqa: E402 — G4-E (N5-1) Tugas Saya (manual & berulang)
 app.include_router(_todo.router)
+from routers import expense_vendors as _expense_vendors  # noqa: E402 — G4-C (VB-1) vendor non-produk + ubah jenis
+app.include_router(_expense_vendors.router)
+from routers import expense_bills as _expense_bills  # noqa: E402 — G4-C (VB-2) tagihan biaya tanpa PO
+app.include_router(_expense_bills.router)
 
 
 @app.get("/api/")
