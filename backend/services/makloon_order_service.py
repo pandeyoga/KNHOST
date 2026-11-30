@@ -514,6 +514,34 @@ async def resolve_hasil(s: Dict[str, Any], rcp: Dict[str, Any], contract: Option
                                 urutan=await urutan_sumber_hasil(entity_id, tanggal))
 
 
+#: G5-D (O12-3, menunggu MD) — konversi berat ↔ panjang: gramasi × lebar dulu (bawaan) atau "yard per kg" artikel dulu.
+K_KONVERSI_BERAT = "makloon.konversi_berat_utama"
+
+
+async def konversi_berat(entity_id: str) -> str:
+    """Cara konversi berat ↔ panjang PT (`makloon_calc_service.KONVERSI`). Galat baca → bawaan registri (KF-06)."""
+    from services import config_resolver
+    import config_registry
+    try:
+        v = await config_resolver.value_of(K_KONVERSI_BERAT, {"entity_id": entity_id or ""})
+    except Exception:  # noqa: BLE001
+        v = config_registry.require(K_KONVERSI_BERAT)["default"]
+    return v if v in mcalc.KONVERSI else "gsm_lebar"
+
+
+async def produk_estimasi(pid: str) -> Dict[str, Any]:
+    """Produk untuk mesin estimasi: dokumen produk + "yard per kg" artikelnya (G5-D, O12-3) bila produk tidak punya
+    angka sendiri. {} bila tidak ada."""
+    if not pid:
+        return {}
+    prod = await db.products.find_one({"id": pid}, {"_id": 0}) or {}
+    if prod and not parse_decimal(prod.get("yard_per_kg")) and prod.get("template_id"):
+        tpl = await db.product_templates.find_one({"id": prod["template_id"]}, {"_id": 0, "yard_per_kg": 1}) or {}
+        if parse_decimal(tpl.get("yard_per_kg")) > 0:
+            prod = {**prod, "yard_per_kg": parse_decimal(tpl.get("yard_per_kg"))}
+    return prod
+
+
 async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, input_qty: float, entity_id: str,
                                 settings: Dict[str, Any], engine: Dict[str, Any], tanggal: str = "") -> Dict[str, Any]:
     """Estimasi MAJU satu langkah payload SPK persis seperti `create_makloon_order` akan menghitungnya (resep, tahap
@@ -533,8 +561,8 @@ async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, 
     par = await resolve_hasil(s, rcp, contract, settings, entity_id=entity_id, stage_code=stage["code"],
                               out_pid=out_pid, makloon_id=mk_id, tanggal=tanggal,
                               changes_stage=changes_stage)   # G5-D — satu penyelesai (aturan hasil bertanggal)
-    in_prod = await db.products.find_one({"id": input_pid}, {"_id": 0}) or {}
-    out_prod = await db.products.find_one({"id": out_pid}, {"_id": 0}) or in_prod
+    in_prod = await produk_estimasi(input_pid)
+    out_prod = await produk_estimasi(out_pid) or in_prod
     est = await mcalc.estimate_output(
         input_product=in_prod, output_product=out_prod, input_qty=input_qty,
         shrinkage_pct=par["shrink"], shrinkage_source=par["shrink_src"],
@@ -542,7 +570,8 @@ async def step_forward_estimate(s: Dict[str, Any], *, seq: int, input_pid: str, 
         yield_reason=s.get("yield_override_reason") or par.get("yield_reason") or "",
         byproduct_pct=par["byproduct_pct"], process_type=process_type, engine=engine,
         changes_stage=changes_stage, stage_code=stage["code"], stage_label=stage["label"],
-        material_flow=flow["flow"], material_flow_source=flow["source"])
+        material_flow=flow["flow"], material_flow_source=flow["source"],
+        konversi=await konversi_berat(entity_id))
     return {"est": est, "in_prod": in_prod, "out_prod": out_prod, "contract": contract, "stage": stage, "par": par}
 
 
@@ -579,6 +608,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     engine = await uomr.load_engine(entity_id or "")   # KF-T3 — toleransi satuan PT dokumen
     from services.book_date import tanggal_buku
     tanggal_spk = tanggal_buku()   # G5-D — SPK memotret aturan hasil yang berlaku pada tanggal dibuat
+    konversi = await konversi_berat(entity_id)   # G5-D (O12-3) — gramasi × lebar atau yard per kg artikel
     order_warnings: List[str] = []
     from services import article_chain_service as _chain   # G2-E (MK-3) — rantai artikel
     tolak_tanpa_tahap = await _chain.tolak_tanpa_tahap(entity_id)
@@ -683,8 +713,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
 
         # ── Estimasi berbasis GSM (PS-03) + override yield sadar ────────────
         yf, byp_pct = par["yield_factor"], par["byproduct_pct"]
-        in_prod = await db.products.find_one({"id": input_pid}, {"_id": 0}) or {}
-        out_prod = await db.products.find_one({"id": out_pid}, {"_id": 0}) or in_prod
+        in_prod = await produk_estimasi(input_pid)
+        out_prod = await produk_estimasi(out_pid) or in_prod
         est = await mcalc.estimate_output(
             input_product=in_prod, output_product=out_prod, input_qty=input_qty,
             shrinkage_pct=shrink, shrinkage_source=shrink_src,
@@ -693,7 +723,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
             # FASE T — tahap tanpa transformasi memotong rumus GSM (lihat calc service).
             changes_stage=changes_stage, stage_code=stage["code"],
             stage_label=stage["label"], material_flow=material_flow,
-            material_flow_source=flow_res["source"])
+            material_flow_source=flow_res["source"], konversi=konversi)
         exp_out = est["expected_output_qty"]
         exp_by = est["expected_byproduct_qty"]
         if not changes_stage:
@@ -1194,7 +1224,7 @@ async def _post_step_gl(order: Dict[str, Any], step: Dict[str, Any]) -> None:
 
 # ─── FASE T — Catat Jasa (langkah "jasa murni": kain TIDAK bergerak) ─────────
 
-async def _reestimate_step(nxt: Dict[str, Any], input_qty: float) -> None:
+async def _reestimate_step(nxt: Dict[str, Any], input_qty: float, entity_id: str = "") -> None:
     """Satu langkah yang belum dikirim: bahan masuk = `input_qty`, estimasi hasil dihitung ulang (rumus GSM yang sama
     dengan saat SPK dibuat).
 
@@ -1206,8 +1236,8 @@ async def _reestimate_step(nxt: Dict[str, Any], input_qty: float) -> None:
     old_out = float(nxt.get("expected_output_qty") or 0)
     old_by = float(nxt.get("expected_byproduct_qty") or 0)
     nxt["input_qty"] = input_qty
-    nxt_in = await db.products.find_one({"id": nxt.get("input_product_id")}, {"_id": 0}) or {}
-    nxt_out = await db.products.find_one({"id": nxt.get("output_product_id")}, {"_id": 0}) or nxt_in
+    nxt_in = await produk_estimasi(nxt.get("input_product_id") or "")
+    nxt_out = await produk_estimasi(nxt.get("output_product_id") or "") or nxt_in
     est_next = await mcalc.estimate_output(
         input_product=nxt_in, output_product=nxt_out, input_qty=input_qty,
         shrinkage_pct=nxt.get("shrinkage_pct", nxt.get("waste_pct") or 0),
@@ -1219,7 +1249,7 @@ async def _reestimate_step(nxt: Dict[str, Any], input_qty: float) -> None:
         changes_stage=nxt.get("changes_stage", True) is not False,
         stage_code=nxt.get("stage_code") or "", stage_label=nxt.get("stage_label") or "",
         material_flow=nxt.get("material_flow") or FLOW_MOVES,
-        material_flow_source=nxt.get("material_flow_source") or "")
+        material_flow_source=nxt.get("material_flow_source") or "", konversi=await konversi_berat(entity_id))
     if est_next["method"] == "unknown" and nxt.get("formula"):
         fc = await compute_forecast({"input_qty": input_qty, "yield_factor": nxt.get("yield_factor") or 1.0,
                                      "waste_pct": nxt.get("waste_pct"), "byproduct_pct": nxt.get("byproduct_pct"),
@@ -1253,7 +1283,7 @@ async def _reestimate_next(order: Dict[str, Any], seq: int, actual_out: float) -
     for nxt in sorted((s for s in order["steps"] if int(s["seq"]) > int(seq)), key=lambda s: int(s["seq"])):
         if nxt.get("status") != "pending":
             break
-        await _reestimate_step(nxt, carried)
+        await _reestimate_step(nxt, carried, order.get("entity_id") or "")
         carried = float(nxt.get("expected_output_qty") or 0)
 
 
@@ -2551,10 +2581,10 @@ async def estimate_step_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     in_pid = payload.get("input_product_id") or ""
     out_pid = payload.get("output_product_id") or ""
-    in_prod = await db.products.find_one({"id": in_pid}, {"_id": 0}) or {}
+    in_prod = await produk_estimasi(in_pid)
     if not in_prod:
         raise HTTPException(status_code=400, detail="Produk bahan (input) tidak ditemukan.")
-    out_prod = await db.products.find_one({"id": out_pid}, {"_id": 0}) or in_prod
+    out_prod = await produk_estimasi(out_pid) or in_prod
     # Kebijakan dibaca PER BADAN USAHA, sama seperti `create_makloon_order`. Pratinjau
     # yang memakai kebijakan GLOBAL sementara penyimpanan memakai kebijakan PT akan
     # menampilkan angka yang berbeda dari yang tersimpan — persis kelas galat yang
@@ -2611,7 +2641,8 @@ async def estimate_step_preview(payload: Dict[str, Any]) -> Dict[str, Any]:
         byproduct_pct=par["byproduct_pct"],
         process_type=process_type, engine=engine,
         changes_stage=changes_stage, stage_code=stage["code"], stage_label=stage["label"],
-        material_flow=flow_res["flow"], material_flow_source=flow_res["source"])
+        material_flow=flow_res["flow"], material_flow_source=flow_res["source"],
+        konversi=await konversi_berat(ent))
     if not changes_stage:
         shrink, shrink_src = 0.0, "tahap tidak mengubah kain"
 

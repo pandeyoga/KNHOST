@@ -36,8 +36,9 @@ async def buat_rantai(db):
                                     "zones": [], "created_at": now_iso()})
     for key, stage, nama in (("tplY", "yarn", "Benang"), ("tplG", "grey", "Greige Lurik"), ("tplP", "pfd", "PFD Lurik"),
                              ("tplV", "finished", "Jadi Lurik"), ("tplG2", "grey", "Greige Polos")):
+        kain = {} if stage == "yarn" else {"fabric_type": "woven", "gramasi": 120, "lebar": 1.5, "base_unit": "yard"}
         await db.product_templates.insert_one({"id": d[key], "name": f"{nama} G5D {t}", "stage": stage,
-                                               "status": "active", "created_at": now_iso()})
+                                               "status": "active", "created_at": now_iso(), **kain})
     produk = (("y", "yarn", "kg", 0, 0, "tplY"), ("g", "grey", "yard", 120, 1.5, "tplG"),
               ("p", "pfd", "yard", 120, 1.5, "tplP"), ("v", "finished", "yard", 120, 1.5, "tplV"),
               ("g2", "grey", "yard", 120, 1.5, "tplG2"))

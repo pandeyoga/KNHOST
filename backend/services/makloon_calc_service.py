@@ -22,6 +22,41 @@ from core_utils import parse_decimal, rupiah
 from services import uom_service
 from services import uom_rules_service as uomr
 
+#: G5-D (O12-3, menunggu MD) — cara konversi berat ↔ panjang bila keduanya tersedia: gramasi × lebar dulu (bawaan =
+#: perilaku sebelum paket ini) atau angka "yard per kg" artikel dulu. Pengaturan `makloon.konversi_berat_utama`.
+KONVERSI = ("gsm_lebar", "yard_per_kg")
+_M_PER_YARD = 0.9144
+
+
+def kg_per_satuan(product: Dict[str, Any], fixed: Dict[str, Any], konversi: str = "gsm_lebar") -> tuple:
+    """(kg per 1 satuan dasar produk, sumber) — sumber `berat` (satuan berat), `gsm` (gramasi × lebar atau kg/m
+    eksplisit, `uom_service`), `yard_per_kg` (angka artikel: kg/satuan = 1 ÷ yard per kg × meter per satuan ÷ 0,9144),
+    atau `""` (tidak bisa). Yard per kg hanya untuk satuan panjang."""
+    unit = uomr.normalize_unit(product.get("base_unit") or "meter")
+    if unit == "kg":
+        return 1.0, "berat"
+    gsm = uom_service.kg_per_base_unit(product, fixed)
+    weights = uom_service.weight_factors()
+    if unit in weights:
+        return gsm, "berat"
+    ypk = parse_decimal(product.get("yard_per_kg"))
+    factors = dict(uom_service.CANONICAL_LENGTH_FACTORS)
+    factors.update({k: v for k, v in (fixed or {}).items() if v})
+    m_per_unit = float(factors.get(unit) or (1.0 if unit in ("meter", "m", "mtr", "") else 0.0))
+    kg_ypk = (1.0 / ypk) * (m_per_unit / _M_PER_YARD) if ypk > 0 and m_per_unit > 0 else 0.0
+    urut = (("yard_per_kg", kg_ypk), ("gsm", gsm)) if konversi == "yard_per_kg" else (("gsm", gsm),
+                                                                                    ("yard_per_kg", kg_ypk))
+    for sumber, v in urut:
+        if v > 0:
+            return v, sumber
+    return 0.0, ""
+
+
+def _teks_konversi(product: Dict[str, Any], unit: str, kg: float, sumber: str) -> str:
+    if sumber == "yard_per_kg":
+        return f"{parse_decimal(product.get('yard_per_kg')):g} yard per kg artikel"
+    return (f"GSM {parse_decimal(product.get('gramasi')):g} × lebar {parse_decimal(product.get('lebar')):g} m")
+
 
 async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict[str, Any],
                           input_qty: Any, shrinkage_pct: Any = 0,
@@ -32,7 +67,7 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
                           changes_stage: bool = True,
                           stage_code: str = "", stage_label: str = "",
                           material_flow: str = "moves",
-                          material_flow_source: str = "") -> Dict[str, Any]:
+                          material_flow_source: str = "", konversi: str = "gsm_lebar") -> Dict[str, Any]:
     """Perkirakan output 1 langkah makloon + rincian angka antara (auditable).
 
     Metode:
@@ -106,14 +141,14 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
         }
 
     # 1) Berat bahan masuk (kg) — dasar semua rumus tekstil (KN_18 §3.3)
-    kg_per_in = 1.0 if in_unit == "kg" else uom_service.kg_per_base_unit(input_product, fixed)
+    # G5-D (O12-3) — kg per satuan: gramasi × lebar atau "yard per kg" artikel menurut `konversi`.
+    kg_per_in, src_in = kg_per_satuan(input_product, fixed, konversi)
     input_kg = round(qty_in * kg_per_in, 3) if kg_per_in > 0 else 0.0
     if in_unit == "kg":
         explain.append(f"Bahan masuk {qty_in:g} kg.")
     elif kg_per_in > 0:
         explain.append(f"Bahan masuk {qty_in:g} {in_unit} × {kg_per_in:g} kg/{in_unit} "
-                       f"(GSM {parse_decimal(input_product.get('gramasi')):g} × lebar "
-                       f"{parse_decimal(input_product.get('lebar')):g} m) = {input_kg:g} kg.")
+                       f"({_teks_konversi(input_product, in_unit, kg_per_in, src_in)}) = {input_kg:g} kg.")
     else:
         warnings.append(
             f"Produk bahan '{input_product.get('sku') or input_product.get('name') or '-'}' "
@@ -125,7 +160,7 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
         explain.append(f"Susut {shrink:g}% ({shrinkage_source}) → berat efektif {kg_eff:g} kg.")
 
     # 3) Konversi berat efektif → satuan output
-    kg_per_out = 1.0 if out_unit == "kg" else uom_service.kg_per_base_unit(output_product, fixed)
+    kg_per_out, src_out = kg_per_satuan(output_product, fixed, konversi)
     method = "gsm"
     expected = 0.0
     if yf > 0:
@@ -143,8 +178,9 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
         else:
             explain.append(
                 f"Output {out_unit}: {kg_eff:g} kg ÷ {kg_per_out:g} kg/{out_unit} "
-                f"(GSM {parse_decimal(output_product.get('gramasi')):g} × lebar "
-                f"{parse_decimal(output_product.get('lebar')):g} m) = {expected:g} {out_unit}.")
+                f"({_teks_konversi(output_product, out_unit, kg_per_out, src_out)}) = {expected:g} {out_unit}.")
+        if "yard_per_kg" in (src_in, src_out):
+            method = "yard_per_kg"
     elif in_unit == out_unit:
         method = "same_unit"
         expected = round(qty_in * (1 - shrink / 100.0), 3)
@@ -164,7 +200,7 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
     keep = 1 - shrink / 100.0
     if method == "yield_override":
         factor = yf * keep
-    elif method == "gsm":
+    elif method in ("gsm", "yard_per_kg"):
         factor = kg_per_in * keep / kg_per_out   # hasil kg: kg_per_out = 1
     elif method == "same_unit":
         factor = keep
@@ -190,6 +226,8 @@ async def estimate_output(*, input_product: Dict[str, Any], output_product: Dict
         "expected_output_qty": expected, "output_unit": out_unit,
         "expected_byproduct_qty": byp,
         "factor": round(factor, 9),
+        # G5-D (O12-3) — asal konversi berat ↔ panjang bahan & hasil (`berat` | `gsm` | `yard_per_kg` | "").
+        "konversi": {"bahan": src_in, "hasil": src_out, "utama": konversi},
         "explain": explain, "warnings": warnings,
     }
 

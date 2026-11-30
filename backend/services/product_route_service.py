@@ -492,7 +492,7 @@ async def ensure_rnd_purchase_route(product_id: str, supplier_id: str, contract_
 
 #: Qty acuan untuk membaca faktor maju (rumus linier; angka besar supaya cabang rumus tidak terpotong pembulatan).
 _ACUAN_FAKTOR = 1000.0
-_METODE = {"gsm": "GSM × lebar", "yield_override": "yield kontrak", "same_unit": "satuan sama (tanpa GSM)",
+_METODE = {"gsm": "GSM × lebar", "yard_per_kg": "yard per kg artikel", "yield_override": "yield kontrak", "same_unit": "satuan sama (tanpa GSM)",
            "no_transform": "tahap tidak mengubah kain", "unknown": "tidak bisa dihitung"}
 
 

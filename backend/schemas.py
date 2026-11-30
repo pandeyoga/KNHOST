@@ -273,6 +273,8 @@ class ProductTemplateCreate(BaseModel):
     harga_pokok: MoneyDecimal = Field(0.0, ge=0)
     gramasi: QtyDecimal = Field(0.0, ge=0)
     lebar: QtyDecimal = Field(0.0, ge=0)
+    # G5-D (O12-3, menunggu MD) — angka "yard per kg" yang biasa dipakai untuk artikel ini (opsional; 0 = tidak dipakai).
+    yard_per_kg: QtyDecimal = Field(0.0, ge=0)
     supplier: str = "Internal"
     sku_prefix: str = ""
     axes: List[Dict[str, Any]] = []       # [{key,label,options:[{code,label,value}]}]
@@ -299,6 +301,7 @@ class ProductTemplatePatch(BaseModel):
     harga_pokok: OptMoneyDecimal = Field(None, ge=0)
     gramasi: OptQtyDecimal = Field(None, ge=0)
     lebar: OptQtyDecimal = Field(None, ge=0)
+    yard_per_kg: OptQtyDecimal = Field(None, ge=0)   # G5-D (O12-3) — 0 = tidak dipakai
     supplier: Optional[str] = None
     sku_prefix: Optional[str] = None
     status: Optional[str] = None

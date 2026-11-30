@@ -535,6 +535,23 @@ E("makloon.urutan_sumber_hasil", group="pembelian", section="makloon-hasil", typ
   consumers=("services/makloon_order_service.py:urutan_sumber_hasil",), risk="medium",
   permission=_MAKLOON_PERM, bertanggal=True)
 
+# G5-D (O12-3, MENUNGGU MD: "GSM dan lebar greige di master sudah benar? Atau ada angka yard per kg per artikel?") — isian
+# opsional "Yard per kg" di Master Produk › artikel. Bawaan = perilaku sebelum paket ini: gramasi × lebar dulu, yard per
+# kg hanya bila gramasi/lebar kosong. Bila MD memutuskan angka yard per kg yang dipakai, cukup ubah pilihan ini.
+E("makloon.konversi_berat_utama", group="pembelian", section="makloon-hasil", type="enum", default="gsm_lebar",
+  options=({"value": "gsm_lebar", "label": "Gramasi × lebar dulu, yard per kg bila kosong"},
+           {"value": "yard_per_kg", "label": "Yard per kg artikel dulu, gramasi × lebar bila kosong"}),
+  scopes=G, requires_reason=True,
+  label="Hitung kg ke yard makloon memakai",
+  help="Estimasi makloon dari benang (kg) ke kain (yard) dan sebaliknya membutuhkan berat per yard. Pilih apakah "
+       "gramasi × lebar di Master Produk atau angka yard per kg artikel yang didahulukan; yang lain dipakai bila "
+       "isian pertama kosong.",
+  impact="Mengubah estimasi hasil, rencana bahan dari rute, dan perkiraan hasil jadi untuk SPK baru. SPK yang sudah "
+         "dibuat tidak dihitung ulang kecuali langkah berikutnya diperkirakan ulang setelah hasil diterima.",
+  example="Greige Lurik yard per kg 6 → 100 kg benang susut 3 % ≈ 582 yard",
+  consumers=("services/makloon_order_service.py:konversi_berat",), risk="medium",
+  permission=_MAKLOON_PERM, bertanggal=False)
+
 E("makloon.require_output_product", group="pembelian", section="makloon", type="bool", default=True, scopes=G,
   label="Wajib tentukan produk hasil",
   help="Order makloon harus menyebutkan produk hasil, bukan hanya produk bahan.",
