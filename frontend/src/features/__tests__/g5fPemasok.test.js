@@ -1,5 +1,6 @@
 // G5 perbaikan akhir — wilayah PEMASOK (layar): bagian Jaminan rekening koran pemasok (C-1); posisi bersih kartu pemasok
-// bagi pemegang `expense_bill.view` saja (M-3).
+// bagi pemegang `expense_bill.view` saja (M-3); Hutang per Pemasok memuat pemasok ber-UMP tanpa tagihan + "Beri uang muka"
+// dengan pemilih pemasok (I-3).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import ConfirmHost from "../../components/ConfirmHost";
@@ -47,6 +48,7 @@ jest.mock("../desks/DeskDocPanel", () => () => <div data-testid="stub-desk-doc" 
 /* eslint-disable import/first */
 import SupplierStatementTab from "../purchasing/SupplierStatementTab";
 import Supplier360Panel from "../purchasing/Supplier360Panel";
+import APBySupplierView from "../finance/ap/APBySupplierView";
 /* eslint-enable import/first */
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -124,4 +126,45 @@ test("kartu pemasok: pemegang expense_bill.view saja tetap melihat Posisi bersih
     currentUser={{ permissions: { expense_bill: ["view"], vendor_biaya: ["view"], supplier: ["view"] } }} />);
   expect(mockGet.mock.calls.filter(([u]) => u.includes("/suppliers/v1/net-position"))).toHaveLength(1);
   expect(norm(q("supplier-card-net").textContent)).toContain("Kita masih harus membayar Rp 777.000.");
+});
+
+// ── I-3: pintu layar Uang Muka Pemasok untuk pemasok tanpa tagihan ──────────────────────────────────────────────────────
+async function click(el) { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await flush(); }
+async function pick(el, value) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, value);
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await flush();
+}
+const BARIS_UMP = { supplier_id: "sa", supplier_name: "Pemasok A", entity_id: "ent_ksc", entity_label: "Sukacita",
+  vendor_kind: "produk", bill_count: 0, outstanding: 0, overdue: 0, aging: {}, nearest_due: "", max_days_past_due: 0,
+  held_count: 0, held_outstanding: 0, advance: 0, advance_count: 0, debit_notes: 0, debit_note_count: 0, ump_proses: 1 };
+const DAFTAR = { rows: [BARIS_UMP], aging_labels: [], aging_batas: [30, 60, 90], combined: false,
+  totals: { outstanding: 0, aging: {}, overdue: 0, bill_count: 0, supplier_count: 0, row_count: 1, advance: 0, debit_notes: 0 } };
+
+test("Hutang per Pemasok: baris pemasok ber-UMP tanpa tagihan + Beri uang muka memilih pemasok mana pun", async () => {
+  routeGet({ "/vendor-bills/payables/by-supplier/": (cfg, url) => ({ supplier: { id: url.split("/").pop(), name: "Pabrik Baru" },
+    bills: [], contra_bons: [], credits: { items: [] }, totals: {} }),
+  "/vendor-bills/payables/by-supplier": DAFTAR,
+  "/suppliers": [{ id: "sb", name: "Pabrik Baru", vendor_kind: "produk", status: "active" },
+    { id: "sx", name: "Pemasok Nonaktif", status: "inactive" }],
+  "/supplier-prepayments": { items: [], total: 0 } });
+  await mount(<APBySupplierView selectedEntity="ent_ksc"
+    currentUser={{ permissions: { vendor_bill: ["view"], supplier_prepayment: ["view", "create"], supplier: ["view"] } }} />);
+  expect(norm(q("ap-party-row-sa").textContent)).toContain("tanpa tagihan terbuka · 1 uang muka dalam proses");
+  await click(q("ap-party-ump-new"));
+  const sel = q("ap-party-ump-supplier");
+  expect([...sel.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["", "Pabrik Baru"]);
+  await pick(sel, "sb");
+  await click(q("ap-party-ump-pick-submit"));
+  expect(mockGet.mock.calls.some(([u]) => u.endsWith("/vendor-bills/payables/by-supplier/sb"))).toBe(true);
+  expect(q("ap-party-detail-modal")).not.toBeNull();
+});
+
+test("Hutang per Pemasok: tanpa izin buat UMP, tombol Beri uang muka tidak ada", async () => {
+  routeGet({ "/vendor-bills/payables/by-supplier": DAFTAR });
+  await mount(<APBySupplierView selectedEntity="ent_ksc" currentUser={{ permissions: { vendor_bill: ["view"] } }} />);
+  expect(q("ap-party-table")).not.toBeNull();
+  expect(q("ap-party-ump-new")).toBeNull();
 });

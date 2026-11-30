@@ -189,14 +189,18 @@ async def vendor_bill_payables_by_supplier(request: Request, entity_id: str = No
     """Keuangan › Hutang › Hutang per Pemasok: satu baris per (pemasok, PT) — jumlah tagihan terbuka, sisa hutang,
     kelompok umur (sama dengan ringkasan Hutang › Tagihan), jatuh tempo terdekat, tagihan yang dipegang kontrabon, dan
     potongan belum dipakai (nota debit + uang muka ke pemasok). Logika: `services/ap_party_service.supplier_rows`.
-    G4-C T8 — tagihan disaring per jenis hutang yang terlihat pelaku + `?ledger=`; baris membawa `vendor_kind`."""
+    G4-C T8 — tagihan disaring per jenis hutang yang terlihat pelaku + `?ledger=`; baris membawa `vendor_kind`.
+    G5 perbaikan akhir (I-3) — pemasok tanpa tagihan terbuka yang punya Uang Muka Pemasok dalam proses / bersisa ikut
+    (jenis hutang UMP yang boleh dilihat pelaku)."""
     _actor = await require_any_permission(request, [("vendor_bill", "view"), ("expense_bill", "view")],
                                           detail=_TOLAK_LIHAT)
     _actor, terlihat, ledger = await _pembaca_tagihan(_actor, ledger)
     from services import ap_party_service as aps
+    from services import supplier_prepayment_service as sps
     ctx = await entity_ctx(request)
     q = resolve_list_scope("vendor_bills", {}, ctx, entity_id)
-    out = await aps.supplier_rows(vk.saring_tagihan(q, terlihat, ledger))
+    ump_lg = tuple(lg for lg in await sps.ledger_terlihat(_actor) if lg in terlihat and (not ledger or lg == ledger))
+    out = await aps.supplier_rows(vk.saring_tagihan(q, terlihat, ledger), ump_ledgers=ump_lg)
     ent_ids = _scope_entity_ids(q)
     out["combined"] = ent_ids is None or len(ent_ids) != 1
     return out
