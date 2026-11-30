@@ -350,7 +350,7 @@ E("sales.cancel_approval_when", group="penjualan", section="alur-pesanan", type=
 E("sales.ubah_pesanan_sesudah_instruksi_bayar", group="penjualan", section="alur-pesanan", type="enum", default="tolak",
   options=({"value": "tolak", "label": "Tolak sampai instruksi dibayar"},
            {"value": "boleh", "label": "Boleh, kode bayar ikut nilai baru"}),
-  scopes=("global", "entity"),
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,   # INV-CFG-KONV (G2-D)
   label="Ubah harga/jumlah sesudah instruksi bayar",
   help="Menentukan apakah harga, jumlah, dan termin pesanan masih bisa diubah sesudah instruksi bayar CBD/DP dikirim "
        "ke pelanggan, belum dibayar, dan barangnya belum dilepas ke gudang. Tagihan surat jalan pesanan tempo tidak "
