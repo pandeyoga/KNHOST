@@ -93,6 +93,8 @@ export const REF_LABEL = {
   // Label pendek: kolom aksi tidak turun baris (teks panjang terpotong).
   payroll_run: "Proses Gaji", statutory_remittance: "Setoran gaji",
   tax_remittance: "Setor pajak",   // G1-B (TAX-S) — label sama dengan backend `cash_ledger.REF_LABEL`
+  // G5-C (KK-1) — kas pengeluaran kas kecil & bayar klaim reimbursement (dianulir dari dokumennya di Kas Kecil).
+  petty_expense: "pengeluaran kas kecil", reimbursement_claim: "klaim reimbursement",
 };
 
 /**
@@ -112,7 +114,10 @@ export const CASH_REF_DOC = {
 
 /** Nomor dokumen asal yang dibawa kas tanpa `ref_number` (Pindah Dana: "Pindah Dana PDN-…"). */
 const refNomor = (t) => (t.ref_type === "fund_transfer" && t.fund_transfer_number ? `Pindah Dana ${t.fund_transfer_number}`
-  : t.ref_type === "cash_count" && t.cash_count_number ? `Opname ${t.cash_count_number}` : "");
+  : t.ref_type === "cash_count" && t.cash_count_number ? `Opname ${t.cash_count_number}`
+    // G5-C — nomor dokumen kas kecil yang dibawa kasnya (`extra` di `cash_ledger.create_cash`).
+    : t.ref_type === "petty_expense" && t.petty_expense_number ? `Pengeluaran ${t.petty_expense_number}`
+      : t.ref_type === "reimbursement_claim" && t.reimbursement_number ? `Reimbursement ${t.reimbursement_number}` : "");
 
 export default function CashManagementView({ currentUser, selectedEntity, focusDoc, onClearFocus }) {
   const nav = useAppNav();

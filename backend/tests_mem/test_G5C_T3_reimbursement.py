@@ -295,3 +295,18 @@ async def test_G5C_T3_U14_migrasi_pemegang_izin_lpj(klien, db, kepala_admin):
     from permissions_config import DEFAULT_PERMISSIONS
     assert {"view", "create"} <= set(DEFAULT_PERMISSIONS["sales"].get("reimbursement") or [])
     assert set(DEFAULT_PERMISSIONS["finance"]["reimbursement"]) == {"view", "create", "approve", "pay", "void"}
+
+
+async def test_G5C_T3_U15_pilihan_karyawan_untuk_form(klien, db, pt, orang, akun, sesi, peran_manajer_kosong):
+    """Tugas 6 — pilihan "uang dikeluarkan oleh" di form: karyawan HR aktif PT (id, kode, nama), dibuka `create`."""
+    await db.hr_employees.insert_many([
+        {"id": "emp_g5c3_budi", "code": "EMP-G5C3B", "name": "Budi Kurir G5C3", "entity_id": pt["id"], "status": "active",
+         "nik": "rahasia"},
+        {"id": "emp_g5c3_lama", "code": "EMP-G5C3L", "name": "Lama Keluar G5C3", "entity_id": pt["id"],
+         "status": "resigned"}])
+    r = await klien.get("/api/kas-kecil/reimbursement/karyawan", headers=orang["hk"], params={"q": "G5C3"})
+    assert r.status_code == 200, r.text
+    assert r.json() == [{"id": "emp_g5c3_budi", "code": "EMP-G5C3B", "name": "Budi Kurir G5C3"}]
+    u = await akun(await peran_manajer_kosong(), entitas=(pt["id"],))
+    r = await klien.get("/api/kas-kecil/reimbursement/karyawan", headers=await sesi(u, entitas=pt["id"]))
+    assert r.status_code == 403

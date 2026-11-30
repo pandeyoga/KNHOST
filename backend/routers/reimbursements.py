@@ -9,6 +9,7 @@ lihat `view` (tanpa approve/pay/void: hanya klaim sendiri), buat/ubah draf/lampi
 
   GET    /api/kas-kecil/reimbursement                     daftar (`entity_id`, `status`, `q`, `page`, `page_size`)
   GET    /api/kas-kecil/reimbursement/aturan              cara bayar yang boleh, bukti wajib, kontrol dua orang
+  GET    /api/kas-kecil/reimbursement/karyawan            karyawan HR aktif PT (pilihan "uang dikeluarkan oleh"; `create`)
   POST   /api/kas-kecil/reimbursement                     draf `{karyawan?, lines[], cara_bayar, periode_gaji?, catatan?}`
   GET    /api/kas-kecil/reimbursement/{id}                rincian (+ jurnal & kas bayar)
   PATCH  /api/kas-kecil/reimbursement/{id}                ubah draf (pembuatnya)
@@ -101,6 +102,17 @@ async def get_reimbursement_rules(request: Request, entity_id: Optional[str] = Q
     await require_any_permission(request, [("reimbursement", "view"), ("reimbursement", "create")])
     eid = resolve_requested_entity(await entity_ctx(request), entity_id)
     return await rms.aturan(eid)
+
+
+@router.get("/karyawan")
+async def list_reimbursement_employees(request: Request, entity_id: Optional[str] = Query(None),
+                                       q: str = Query("")) -> List[Dict[str, Any]]:
+    """Pilihan "uang dikeluarkan oleh": karyawan HR aktif PT (id, kode, nama) — pemilih yang sama dengan pemegang PD
+    dan opname kas (tanpa data pribadi lain), dibuka `reimbursement.create`."""
+    await require_permission(request, "reimbursement", "create")
+    eid = resolve_requested_entity(await entity_ctx(request), entity_id)
+    from services import cash_count_service as ccs
+    return await ccs.karyawan(eid, q)
 
 
 @router.post("")
