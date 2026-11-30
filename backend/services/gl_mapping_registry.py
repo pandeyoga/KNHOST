@@ -153,8 +153,9 @@ ENTRIES: List[Dict[str, Any]] = [
        ("Persediaan", "Barang diterima belum ditagih"), ["Penerimaan", "HPP", "Opname"], control="persediaan"),
     _e("persediaan.transit_antar_pt", "1-1310", "Persediaan dalam perjalanan antar-PT", "transfer antar-PT dikirim",
        ("Persediaan transit", "Persediaan"), ["Transfer antar-PT"]),
+    # G6-B R2 (putusan lead (a)(ii)) — juga porsi nilai penutup langkah makloon per kiriman untuk roll yang sudah terjual.
     _e("persediaan.hpp", "5-1000", "Harga pokok penjualan", "barang terjual dikirim",
-       ("HPP", "Persediaan"), ["Surat Jalan"]),
+       ("HPP", "Persediaan"), ["Surat Jalan", "Tutup langkah makloon per kiriman"]),
     _e("persediaan.penghapusan", "5-9500", "Beban penghapusan persediaan", "stok rusak/BS dibuang",
        ("Beban penghapusan", "Persediaan"), ["Disposisi retur", "Opname"]),
     _e("persediaan.saldo_awal", "3-2900", "Ekuitas saldo awal persediaan", "impor stok awal",
@@ -241,6 +242,22 @@ ENTRIES: List[Dict[str, Any]] = [
        ("Piutang klaim", "Pendapatan klaim"), ["Makloon"]),
     _e("makloon.jasa_tak_terserap", "5-1200", "Jasa makloon tak terserap", "jasa murni yang tak menempel ke kain",
        ("Jasa tak terserap", "Hutang"), ["Makloon"]),
+    # G6-B (MK-2; keputusan O9-2 b) — selisih faktur mitra vs nilai jasa yang diterima: bagian kain yang masih ada menambah
+    # / mengurangi nilai roll (1-1300 / 1-1350); bagian hasil yang SUDAH keluar (terjual, dipakai langkah berikut) ke akun
+    # ini. Bawaan KOSONG (titik henti H4: akunnya tidak disebut keputusan pemilik). Selama kosong, selisih yang punya
+    # bagian keluar ditolak dengan pesan "belum dipetakan" (`makloon_ap_service.akun_wajib`). `required=False`: PT tanpa
+    # makloon tidak dianggap belum siap.
+    _e("makloon.selisih_harga_jasa", "", "Selisih harga jasa makloon",
+       "faktur mitra makloon berbeda dari nilai jasa yang diterima, untuk bagian hasil yang sudah keluar",
+       ("Selisih harga jasa", "Hutang"), ["Makloon", "Cocokkan faktur jasa"], remap=False,
+       types=["expense", "income"], required=False),
+    # G6-B (MK-2; keputusan O9-5 "beban kerugian, bisa diubah per PT") — susut di atas toleransi yang diterima tanpa klaim
+    # (pengaturan `makloon.susut_di_atas_toleransi` = ke beban). Bawaan KOSONG (H4); selama kosong keputusan "terima
+    # dengan catatan" pada PT ber-pengaturan ke beban ditolak dengan pesan jelas.
+    _e("makloon.beban_susut_abnormal", "", "Beban susut makloon di atas toleransi",
+       "susut hasil makloon di atas toleransi yang diterima tanpa klaim dibebankan",
+       ("Beban susut di atas toleransi", "Persediaan"), ["Makloon", "Klaim selisih"], remap=False,
+       types=["expense"], required=False),
     _e("antar_pt.piutang_ic", "1-1250", "Piutang antar-PT", "penjualan/transfer antar-PT",
        ("Piutang antar-PT", "Pendapatan"), ["Transaksi antar-PT"], control="antar_pt"),
     _e("antar_pt.utang_ic", "2-1250", "Utang antar-PT", "pembelian/transfer antar-PT",

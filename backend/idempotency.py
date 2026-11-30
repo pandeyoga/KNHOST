@@ -96,7 +96,9 @@ IDEMPOTENT_PATTERNS = (re.compile(r"^/api/customers/[^/]+/credit-profile-request
                        # CR-T3 — pengajuan izin kredit: klik ganda = satu izin
                        re.compile(r"^/api/customers/[^/]+/credit-override/?$"),
                        # G5-A T2 — "Lapor titipan" (laporan bayar tanpa pesanan): klik ganda = satu laporan
-                       re.compile(r"^/api/customers/[^/]+/payment-reports/?$"))
+                       re.compile(r"^/api/customers/[^/]+/payment-reports/?$"),
+                       # G6-B (MK-2) — cocokkan / ajukan / putuskan selisih faktur jasa makloon: kirim ulang = satu tulisan
+                       re.compile(r"^/api/makloon-orders/[^/]+/steps/\d+/service-invoice(/(approve|reject))?/?$"))
 
 
 def is_idempotent_path(path: str) -> bool:

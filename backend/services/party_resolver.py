@@ -279,6 +279,9 @@ _LEWAT_DOKUMEN_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
     # perbaikan di mitra (Cr hutang ke mitra, `partner_id`).
     "subcon_service": ("vendor_bills", DOC_TAGIHAN, "vendor_bill", "bill_number"),
     "subcon_service_invoice": ("vendor_bills", DOC_TAGIHAN, "vendor_bill", "bill_number"),
+    # Gabung G6-B × G6-D — selisih faktur jasa makloon (MK-2, O9-2 b): `source_id` = id tagihan jasa; Cr/Dr 2-1100 → pihak
+    # = mitra di tagihan itu.
+    "subcon_invoice_variance": ("vendor_bills", DOC_TAGIHAN, "vendor_bill", "bill_number"),
     "repair_order": ("repair_orders", DOC_TAGIHAN, "", "number"),
 }
 #: G6-D T2 — jurnal makloon ber-`source_id` = `{SPK}:{langkah}[:bagian]`: pihak = mitra langkah itu.
@@ -492,7 +495,7 @@ KLASIFIKASI: Dict[str, str] = {
     "vendor_bill": "pemasok", "contra_bon_deduction": "pemasok", "purchase_return": "pemasok",
     "ap_variance_writeoff": "pemasok", "uang_muka_pemakaian": "pemasok", "subcon_service": "pemasok",
     "subcon_service_invoice": "pemasok", "makloon_claim": "pemasok", "makloon_material_loss": "pemasok",
-    "repair_order": "pemasok",
+    "repair_order": "pemasok", "subcon_invoice_variance": "pemasok",
     # karyawan (akun opsional)
     "petty_cash_settlement": "karyawan", "reimbursement_claim": "karyawan",
     # kas & kasus: pihak menurut dokumen kas / kasus
@@ -506,6 +509,9 @@ KLASIFIKASI: Dict[str, str] = {
     "interco_loan_repayment": "tanpa", "interco_incentive_charge": "tanpa",
     "interco_incentive_charge_settlement": "tanpa", "inter_company_transfer": "tanpa", "production_output": "tanpa",
     "subcon_issue": "tanpa", "subcon_receipt": "tanpa", "subcon_service_unabsorbed": "tanpa",
+    # Gabung G6-B × G6-D — susut di atas toleransi ke beban (O9-5) dan tutup langkah per kiriman (O9-4): hanya 1-1300/1-1350/
+    # beban/HPP, tidak menyentuh akun pihak.
+    "makloon_susut_abnormal": "tanpa", "subcon_tutup_kiriman": "tanpa",
     "shipment_cogs": "tanpa", "sales_cogs": "tanpa", "cycle_count_variance": "tanpa", "inventory_writeoff": "tanpa",
     "return_grade_impairment": "tanpa", "return_cutloss": "tanpa", "rnd_sample_issue": "tanpa",
     "fixed_asset_acquisition": "tanpa", "fixed_asset_depreciation": "tanpa", "fixed_asset_disposal": "tanpa",

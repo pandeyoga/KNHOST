@@ -20,7 +20,8 @@ import { boardLook, boardRowLink, selectWaitingBoards } from "../config/waitingB
 /**
  * Fase 3 · P1 — `linkKeys` (mis. `["inspection_hold"]`, D-28): papan dengan kunci ini digambar `mode="link"`
  * (tanpa tombol keputusan; klik baris → `onOpenDocument(boardRowLink(board, row))` membuka dokumennya di
- * layar utama). Papan lain tetap bisa ditindak seperti dulu.
+ * layar utama). Papan lain tetap bisa ditindak seperti dulu; G6-B (R2 b) — barisnya yang membawa tautan sendiri dari
+ * server (`row.link`, mis. selisih faktur jasa makloon → Order Makloon) juga membuka dokumennya.
  */
 export default function WaitingBoardsStrip({
   endpoint, entityId = "all", primaryKey, testIdPrefix, onNavigate, onActed, scopeNote = "",
@@ -62,7 +63,7 @@ export default function WaitingBoardsStrip({
         return (
           <WaitingQueueBoard key={b.key} board={b} loading={loading && !data}
             mode={asLink ? "link" : "act"}
-            onOpenRow={asLink && onOpenDocument ? (row) => onOpenDocument(boardRowLink(b, row)) : undefined}
+            onOpenRow={onOpenDocument ? (row) => onOpenDocument(boardRowLink(b, row)) : undefined}
             entityId={entityId}
             unreadable={unreadable} onRetry={load}
             /* T6 DIBAYAR (2026-06c): sesudah keputusan, BUKAN hanya papan ini yang

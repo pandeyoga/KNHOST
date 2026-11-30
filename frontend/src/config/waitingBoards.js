@@ -91,6 +91,9 @@ export const BOARD_LOOK = {
  * `focusType` → hanya membuka layarnya.
  */
 export function boardRowLink(board, row) {
+  // G6-B (R2 b) — server bisa memberi tautan dokumen per baris (`row.link`) bila dokumen yang diputus BUKAN dokumen papan
+  // (selisih faktur jasa makloon diputus di Order Makloon); selain itu tautan papan seperti biasa.
+  if (row?.link?.view) return { ...row.link };
   const look = BOARD_LOOK[board?.key] || {};
   const link = { view: board?.view };
   if (look.focusType && row?.id) Object.assign(link, { focus_type: look.focusType, focus_id: row.id, number: row.number || "" });

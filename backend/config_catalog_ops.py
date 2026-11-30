@@ -411,6 +411,22 @@ E("makloon.jasa_jadi_hutang", group="pembelian", section="makloon", type="enum",
   consumers=("services/makloon_ap_service.py:ap_mode",), risk="high",
   permission=_MAKLOON_PERM)
 
+# G6-B (MK-2; keputusan pemilik O9-2 "(b), dengan toleransi otomatis per PT (mis. 0,5 %); di atasnya perlu persetujuan").
+# Bawaan 0 = perilaku hari ini (hanya pembulatan Rp 1 yang dicocokkan otomatis). Bertanggal: faktur dinilai pada tanggal
+# fakturnya, jadi menaikkan toleransi tidak mengubah faktur yang tanggalnya sebelum perubahan.
+E("makloon.toleransi_selisih_faktur_pct", group="pembelian", section="makloon", type="pct", default=0.0, min=0, max=20,
+  step=0.1, unit="%", scopes=G, requires_reason=True,
+  label="Toleransi selisih faktur jasa makloon",
+  help="Faktur mitra makloon yang nilai jasanya berbeda dari nilai jasa yang diterima sampai persen ini dicocokkan "
+       "langsung; selisihnya menambah atau mengurangi nilai kain hasil. Di atas persen ini faktur harus diajukan dengan "
+       "alasan dan disetujui pemegang izin menyetujui tagihan pemasok. Isi 0 = setiap selisih di atas Rp 1 harus "
+       "disetujui.",
+  impact="Faktur jasa makloon dengan selisih kecil tidak lagi menunggu persetujuan; nilai kain hasil dan hutang ke mitra "
+         "ikut selisihnya. " + KALIMAT_BERTANGGAL,
+  example="0,5 → nilai jasa diterima Rp 2.000.000, faktur Rp 2.010.000 (0,5 %) dicocokkan langsung; Rp 2.020.000 diajukan",
+  consumers=("services/makloon_ap_service.py:toleransi_selisih",), risk="high",
+  permission=("settings", "manage"), bertanggal=True)
+
 # MP-T5b (K-74, permintaan klien 16 Nov) — pengeluaran bahan dari gudang greige/PFD/PFP wajib menyebut peruntukannya.
 E("makloon.peruntukan_wajib_tahap", group="pembelian", section="makloon", type="list", items="options",
   options=({"value": "yarn", "label": "Benang"}, {"value": "grey", "label": "Greige"},
@@ -567,6 +583,45 @@ E("makloon.realisasi_jendela_bulan", group="pembelian", section="makloon-hasil",
   example="6 → susut nyata celup Lurik Merah di Pencelup A dari penerimaan 6 bulan terakhir",
   consumers=("services/makloon_hasil_service.py:jendela_bulan",), risk="low",
   permission=_MAKLOON_PERM, bertanggal=False)
+
+# G6-B (MK-2; keputusan pemilik O9-5 "susut di atas toleransi yang tidak diklaim → beban kerugian, bisa diubah per PT").
+# Bawaan `ke_hpp` = perilaku hari ini: pilihan "ke beban" baru berlaku sesudah Finance memetakan akun beban susut
+# (`makloon.beban_susut_abnormal`, tanpa bawaan — H4). Bertanggal: dibaca pada tanggal hasil langkah diterima.
+E("makloon.susut_di_atas_toleransi", group="pembelian", section="makloon-hasil", type="enum", default="ke_hpp",
+  options=({"value": "ke_hpp", "label": "Masuk nilai kain hasil"},
+           {"value": "ke_beban", "label": "Dibebankan sebagai kerugian"}),
+  scopes=G, requires_reason=True,
+  label="Susut makloon di atas toleransi tanpa klaim",
+  help="Bila hasil makloon kurang melewati toleransi dan selisihnya diterima dengan catatan (tidak diklaim ke mitra): "
+       "nilai bagian yang hilang di atas toleransi tetap masuk nilai kain hasil, atau dibebankan sebagai kerugian dan "
+       "nilai kain yang masih ada turun. Bagian yang sudah terjual tetap di harga pokok penjualan. Pilihan dibebankan "
+       "membutuhkan akun beban susut makloon di Pemetaan Akun.",
+  impact="Dibebankan: keputusan terima dengan catatan menurunkan nilai roll hasil yang masih ada dan menambah beban "
+         "kerugian; tanpa akun beban susut keputusan itu ditolak. " + KALIMAT_BERTANGGAL,
+  example="Toleransi 3 %, hasil kurang 20 %: 17 % di atas toleransi senilai Rp 1.700.000 → dibebankan, roll di gudang "
+          "turun nilainya",
+  consumers=("services/makloon_ap_service.py:susut_ke_beban",), risk="high",
+  permission=("settings", "manage"), bertanggal=True)
+
+# G6-B (MK-2; keputusan pemilik O9-4 "kiriman sebagian langsung jadi stok yang bisa dijual dan ditagih per kiriman").
+# Bawaan `ditahan` = perilaku hari ini; menyalakan per kiriman untuk PT nyata = sakelar tulis per PT (titik henti H5).
+# Tidak bertanggal: mode DIPOTRET di tiap kiriman saat diterima.
+E("makloon.posting_kiriman_sebagian", group="pembelian", section="makloon-hasil", type="enum", default="ditahan",
+  options=({"value": "ditahan", "label": "Ditahan sampai kiriman terakhir"},
+           {"value": "per_kiriman", "label": "Langsung jadi stok dan tagihan per kiriman"}),
+  scopes=G, requires_reason=True,
+  label="Kiriman hasil makloon sebagian",
+  help="Saat hasil makloon datang sebagian lewat Penerimaan Barang: ditahan (belum jadi stok, nilai, maupun tagihan "
+       "sampai kiriman terakhir), atau langsung jadi stok bernilai dan tagihan jasa per kiriman. Per kiriman membagi "
+       "nilai bahan di mitra menurut jumlah hasil yang datang dibanding perkiraan hasil langkah; kiriman terakhir "
+       "menyelesaikan sisanya.",
+  impact="Per kiriman: kain hasil yang sudah datang bisa dijual dan tagihan mitranya dicocokkan per kiriman; stok di "
+         "mitra dan barang akan datang turun sesuai kiriman. Kiriman yang sudah diterima tidak berubah bila pilihan ini "
+         "diubah.",
+  example="Perkiraan 5.000 yard, datang 2.000 yard → 40 % nilai benang di mitra pindah ke 2.000 yard kain, tagihan jasa "
+          "2.000 yard lahir",
+  consumers=("services/makloon_kiriman_service.py:mode_kiriman",), risk="high",
+  permission=("settings", "manage"), bertanggal=False)
 
 E("makloon.require_output_product", group="pembelian", section="makloon", type="bool", default=True, scopes=G,
   label="Wajib tentukan produk hasil",

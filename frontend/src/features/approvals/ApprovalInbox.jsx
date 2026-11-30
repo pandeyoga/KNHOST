@@ -130,7 +130,10 @@ export default function ApprovalInbox({ currentUser, onNavigate, onOpenDocument 
 
   // Satu penggambar baris "menunggu di layar lain" untuk kartu (cuplikan 5) DAN pop-up "Lihat semua".
   const renderOther = (o, base = "approval-inbox-other") => {
-    const target = resolveDeepLinkTarget(o.view, currentUser?.role);
+    // G6-B R3 (b) — baris bertautan sendiri dari server (`o.link`, mis. selisih faktur jasa → Order Makloon) membuka
+    // dokumennya; selain itu layar antreannya.
+    const docLink = o.link?.view && onOpenDocument ? o.link : null;
+    const target = resolveDeepLinkTarget(docLink ? docLink.view : o.view, currentUser?.role);
     return (
       <div key={`${o.key}-${o.id}`} data-testid={`${base}-${o.id}`}
         className="flex items-center gap-3 px-3 py-2.5 hover:bg-[#FAFBFC]">
@@ -160,11 +163,14 @@ export default function ApprovalInbox({ currentUser, onNavigate, onOpenDocument 
           <button data-testid={`${base}-open-${o.id}`}
             disabled={!target}
             title={target ? `Buka ${o.queue_label}` : "Antrean ini bukan wilayah peran Anda"}
-            onClick={() => target && onNavigate?.(target.navId, target.view, target.tab,
-              o.preset ? { preset: o.preset } : undefined)}
+            onClick={() => {
+              if (!target) return;
+              if (docLink) { onOpenDocument(docLink); return; }
+              onNavigate?.(target.navId, target.view, target.tab, o.preset ? { preset: o.preset } : undefined);
+            }}
             className={`mt-1 inline-flex items-center gap-1 text-[11px] font-bold ${
               target ? "text-[#0058CC] hover:underline" : "text-[#8E8E93] cursor-not-allowed"}`}>
-            Buka layarnya <ArrowRight size={12} />
+            {docLink ? "Buka dokumennya" : "Buka layarnya"} <ArrowRight size={12} />
           </button>
         </div>
       </div>

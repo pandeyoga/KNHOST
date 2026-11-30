@@ -53,7 +53,10 @@ export default function WaitingQueueBoard({
   const go = () => { if (board.view && onNavigate) onNavigate(board.view); };
   const linkMode = mode === "link";
   // Mode tautan: baris membuka DOKUMENNYA (terfokus) bila pemanggil memberi `onOpenRow`; selain itu layarnya.
-  const openRow = (r) => { if (linkMode && typeof onOpenRow === "function") onOpenRow(r); else go(); };
+  // G6-B (R2 b) — baris bertautan sendiri dari server (`row.link`) membuka dokumennya juga di mode keputusan.
+  const openRow = (r) => {
+    if (typeof onOpenRow === "function" && (linkMode || r.link)) onOpenRow(r); else go();
+  };
   const judul = title || (board.label || "Menunggu keputusan");
   const [busyId, setBusyId] = useState("");
   const [actError, setActError] = useState("");

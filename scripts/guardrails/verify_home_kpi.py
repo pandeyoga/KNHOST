@@ -98,8 +98,11 @@ EXPECT = {
     "internal_request": ("internal_requests", {"status": "submitted"}),
     "interco_return": ("interco_returns", {"status": "draft"}),
     # G4-C T9 — tagihan biaya (pemasok non-produk) dihitung antreannya sendiri.
-    "vendor_bill": ("vendor_bills", {"status": "pending_approval", "bill_type": {"$ne": "expense"},
-                                     "ap_ledger": {"$ne": "biaya"}}),
+    # G6-B (T3-I3) — + faktur jasa makloon yang selisihnya menunggu persetujuan (tagihan `awaiting_invoice`).
+    "vendor_bill": ("vendor_bills", {"status": {"$in": ["pending_approval", "awaiting_invoice"]},
+                                     "bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"},
+                                     "$nor": [{"status": "awaiting_invoice",
+                                               "invoice_variance_request.status": {"$ne": "menunggu"}}]}),
     "expense_bill": ("vendor_bills", {"status": "pending_approval",
                                       "$or": [{"bill_type": "expense"}, {"ap_ledger": "biaya"}]}),
     "landed_cost": ("landed_cost_vouchers", {"status": "pending_approval"}),

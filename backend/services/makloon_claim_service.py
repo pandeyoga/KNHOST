@@ -119,6 +119,9 @@ async def propose_claim(mko_id: str, seq: int, *, action: str, amount: Any = Non
         raise ClaimError("Nilai klaim harus lebih besar dari 0 untuk potong bon / ganti rugi.")
     if action == "terima_catatan":
         amt = 0.0
+        # G6-B (O9-5) — PT ber-pengaturan susut di atas toleransi ke beban tanpa akun beban susut: tolak dini (H4).
+        from services import makloon_ap_service as _ap
+        await _ap.siapkan_susut_abnormal(order, step, claim)
     if action == "potong_bon":   # MP-T4a — dulu baru diperiksa saat persetujuan
         bill = await db.vendor_bills.find_one({"id": step.get("service_bill_id") or ""},
                                               {"_id": 0, "grand_total": 1, "amount_paid": 1, "status": 1})
@@ -259,9 +262,20 @@ async def approve_claim(mko_id: str, seq: int, *, actor: str = "system",
         effect.update({"journal_id": (je or {}).get("id", ""),
                        "accounting_effect": "claim_receivable"})
     else:  # terima_catatan
-        effect["accounting_effect"] = "none"
-        effect["note"] = ("Kerugian sudah terserap ke HPP output saat penerimaan "
-                          "(WIP di-clear penuh) — tidak ada jurnal tambahan.")
+        # G6-B (O9-5) — PERIKSA perlakuan susut di atas toleransi (pengaturan PT pada tanggal terima, akun, periode)
+        # sebelum tulisan apa pun; potretnya disimpan di efek klaim, jurnalnya lewat resep langkah sesudah tersimpan.
+        sa = await _ap.siapkan_susut_abnormal(order, step, claim)
+        effect["susut_abnormal"] = {**sa, "at": now_iso()}
+        if sa["perlakuan"] == "ke_beban" and sa.get("per_roll"):
+            effect["accounting_effect"] = "abnormal_loss_expense"
+            effect["note"] = (f"Susut di atas toleransi {sa['abnormal_qty']:g} {step.get('output_unit') or ''} senilai "
+                              f"{rupiah(sa['value'])} dibebankan sebagai kerugian: nilai roll yang masih ada turun "
+                              f"{rupiah(float(sa['inventory_amount']) + float(sa['wip_amount']))}; bagian yang sudah "
+                              "terjual tetap di harga pokok penjualan.").replace("  ", " ")
+        else:
+            effect["accounting_effect"] = "none"
+            effect["note"] = ("Kerugian sudah terserap ke HPP output saat penerimaan "
+                              "(WIP di-clear penuh) — tidak ada jurnal tambahan.")
 
     claim.update({"status": "approved", "approved_by": actor, "approved_at": now_iso(),
                   "approval_note": note, "effect": effect})
@@ -270,6 +284,12 @@ async def approve_claim(mko_id: str, seq: int, *, actor: str = "system",
          "note": note or dr.label_of("claim_action", action)})
     step["claim"] = claim
     await _save(order)
+    sa = effect.get("susut_abnormal") or {}
+    if sa.get("perlakuan") == "ke_beban" and sa.get("per_roll"):   # G6-B (O9-5) — EFEK biaya roll + JURNAL tahan-gagal
+        await _ap.terapkan_ke_roll(sa["ref"], sa["per_roll"], naik=False, actor=actor, alasan="makloon_susut_abnormal")
+        from services import posting_registry as _preg
+        await _preg.durable_makloon_step(await _get_order(mko_id), int(seq))
+        order = await _get_order(mko_id)
     await _close_claim_notices(mko_id, "disetujui", actor)
     return safe_doc(order)
 

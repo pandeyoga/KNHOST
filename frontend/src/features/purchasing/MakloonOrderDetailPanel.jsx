@@ -25,6 +25,7 @@ import { can } from "../../config/roles";
 import MakloonSelect from "../../components/MakloonSelect";   // MP-T2 — isi mitra langkah draf
 import ForwardModal from "./makloon/MkoForwardModal";   // MP-T4a — teruskan kain mitra → mitra
 import InvoiceMatchModal from "./makloon/MkoInvoiceMatchModal";   // MP-T4b (K-78) — faktur mitra → hutang
+import SelisihFakturPutus from "./makloon/MkoSelisihFakturPutus";   // G6-B (O9-2) — selisih faktur di atas toleransi
 import StatusBadge from "../../components/StatusBadge";
 import { recordService } from "./makloon/makloonApi";
 import { IssueModal, ReceiveModal, RecordServiceModal } from "./makloon/MkoStepModals";   // Fase 4 · R3 (L-03)
@@ -73,6 +74,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
   const canSetPartner = can(currentUser?.permissions, "makloon_order", "create") && orderLive;   // MP-T2 (K-61)
   const canForward = can(currentUser?.permissions, "makloon_order", "forward") && orderLive;   // MP-T4a (K-66)
   const canMatchInvoice = can(currentUser?.permissions, "vendor_bill", "create");   // MP-T4b (K-78)
+  const canDecideVariance = can(currentUser?.permissions, "vendor_bill", "approve");   // G6-B (O9-2)
   const [fwdStep, setFwdStep] = useState(null);
   const [invoiceBill, setInvoiceBill] = useState(null);   // MP-T4b (K-78)
   const [shipments, setShipments] = useState([]);   // MP-T5a — surat jalan kirim bahan per langkah
@@ -258,14 +260,23 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
                       <p className="font-semibold">{b.bill_number}</p>
                       <span className="tabular-nums font-semibold">{formatCurrency((b.status === "awaiting_invoice" ? b.net_amount : b.grand_total) || 0)}</span>
                     </div>
-                    <p className="text-[10px] text-kn-text-2">{b.supplier_name} · step {b.step_seq}</p>
-                    {b.status === "awaiting_invoice" && (
+                    <p className="text-[10px] text-kn-text-2">{b.supplier_name} · step {b.step_seq}{b.kiriman_ke ? ` · kiriman ke-${b.kiriman_ke}` : ""}</p>
+                    {b.status === "awaiting_invoice" && b.invoice_variance_request?.status !== "menunggu" && (
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <StatusBadge status="awaiting_invoice" testId={`mko-bill-awaiting-${b.id}`} />
                         {canMatchInvoice && (
                           <button type="button" className="secondary-button btn-sm" data-testid={`mko-bill-match-${b.id}`} onClick={() => setInvoiceBill(b)}>Cocokkan faktur</button>
                         )}
                       </div>
+                    )}
+                    {b.status === "awaiting_invoice" && (
+                      <SelisihFakturPutus mkoId={mkoId} bill={b} entityId={data.entity_id} canDecide={canDecideVariance} onDone={load} />
+                    )}
+                    {Math.abs(Number(b.invoice_variance?.amount || 0)) > 0 && (
+                      <p className="text-[10px] text-kn-text-2" data-testid={`mko-bill-selisih-${b.id}`}>
+                        Selisih faktur {Number(b.invoice_variance.amount) > 0 ? "+" : "−"}{formatCurrency(Math.abs(Number(b.invoice_variance.amount)))}
+                        {" "}({b.invoice_variance.path === "disetujui" ? `disetujui ${b.invoice_variance.disetujui_oleh || ""}` : "dalam toleransi"}) — ikut nilai kain hasil
+                      </p>
                     )}
                   </div>
                 ))}
@@ -353,7 +364,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
                     </p>
                   )}
                   <MkoStepDeadline step={s} mkoId={data.id} mkoNumber={data.mko_number} />
-                  <MakloonPartialReceipts step={s} mkoId={data.id} onChanged={load} />
+                  <MakloonPartialReceipts step={s} mkoId={data.id} onChanged={load} canClose={canReceive} />
                   {/* FASE D — dasar perhitungan (kontrak · susut · tarif) terlihat & bisa diaudit */}
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]" data-testid={`mko-step-basis-${s.seq}`}>
                     {s.contract_number && <span className="rounded bg-[#EAF2FF] px-1.5 py-0.5 font-semibold text-[#0058CC]">Kontrak {s.contract_number}</span>}

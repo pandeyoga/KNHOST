@@ -139,8 +139,13 @@ QUEUES: List[tuple] = [
     # G4-C T9 (VB-2) — tagihan BIAYA punya antreannya sendiri (izin `expense_bill.approve`); antrean tagihan pemasok tidak
     # menghitungnya lagi. R1 (M9-1) — SATU definisi tagihan biaya (`vendor_kind.Q_TAGIHAN_BIAYA`: tagihan biaya ATAU
     # berpotret Hutang Biaya, mis. tagihan kampanye ke pemasok non-produk) — sama dengan pembaca & izin T6–T8.
+    # G6-B (putaran perbaikan 1, T3-I3; L3 tanpa antrean baru) — + faktur jasa makloon yang SELISIHNYA menunggu
+    # persetujuan (tagihan tetap `awaiting_invoice`, pengajuan `invoice_variance_request` menunggu). `$nor` (bukan
+    # `$or`/`$and`) supaya tidak bertabrakan dengan saringan cakupan/lokasi papan.
     ("vendor_bill", "Tagihan supplier menunggu ACC", "vendor-bills", "vendor_bills",
-     {"status": "pending_approval", "bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"}}),
+     {"status": {"$in": ["pending_approval", "awaiting_invoice"]}, "bill_type": {"$ne": "expense"},
+      "ap_ledger": {"$ne": "biaya"},
+      "$nor": [{"status": "awaiting_invoice", "invoice_variance_request.status": {"$ne": "menunggu"}}]}),
     ("expense_bill", "Tagihan biaya menunggu ACC", "vendor-bills", "vendor_bills",
      {"status": "pending_approval", "$or": [{"bill_type": "expense"}, {"ap_ledger": "biaya"}]}),
     # G5-B (E7 + VB-4) — Uang Muka Pemasok tanpa PO yang diajukan (pemasok produk, mitra makloon, pemasok non-produk);
@@ -371,7 +376,7 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
                          "title": ["source_entity_name", "reason", "notes"]},
     "interco_return": {"since": ["created_at"], "number": ["number"],
                        "title": ["counterparty_name", "reason", "notes"]},
-    "vendor_bill": {"since": ["bill_date", "created_at"],
+    "vendor_bill": {"since": ["invoice_variance_request.requested_at", "bill_date", "created_at"],   # G6-B
                     "number": ["bill_number", "number"],
                     "title": ["supplier_name", "supplier_invoice_no"]},
     "expense_bill": {"since": ["submitted_at", "bill_date", "created_at"],   # G4-C T9 — menunggu sejak diajukan
@@ -523,6 +528,7 @@ async def oldest(entity_id: Optional[Any] = None, limit: int = 8) -> List[Dict[s
         except Exception:  # noqa: BLE001
             continue
         hold_extra = await inspection_hold_extras(docs) if key == "inspection_hold" else {}
+        tautan = await _row_links(key, docs)   # G6-B R3 (b) — tautan per baris yang sama dengan papan
         for d in docs:
             since = _pick(d, meta["since"])
             row = {
@@ -534,6 +540,8 @@ async def oldest(entity_id: Optional[Any] = None, limit: int = 8) -> List[Dict[s
                 "since": since, "days_waiting": days_waiting(since),
             }
             _apply_hold_extras(row, hold_extra.get(d.get("id", "")), with_note=False)
+            if d.get("id") in tautan:
+                row["link"] = tautan[d["id"]]
             rows.append(row)
     rows.sort(key=lambda r: (-r["days_waiting"], r["since"] or ""))
     return rows[:limit]
@@ -596,9 +604,10 @@ DETAIL_META: Dict[str, Dict[str, List[str]]] = {
     # 2026-06 (lanjutan ke-4) — TAGIHAN SUPPLIER: papan ini menahan UANG, jadi nominalnya
     # harus terlihat tanpa membuka layar. Field diperiksa dari dokumen `vendor_bills`
     # nyata (`grand_total` · `net_amount`, bukan `total_amount` yang tidak pernah ada).
+    # G6-B — baris selisih faktur jasa makloon: nominal = selisih yang diputus, keterangan menunjuk Order Makloon.
     "vendor_bill": {
-        "amount": ["grand_total", "net_amount"],
-        "note": ["supplier_invoice_no", "bill_type"],
+        "amount": ["invoice_variance_request.amount", "grand_total", "net_amount"],
+        "note": ["invoice_variance_request.keterangan", "supplier_invoice_no", "bill_type"],
         "role": ["required_approval_role"],
     },
     # G4-C T9 — tagihan biaya: total tagihan (DPP + PPN), no. faktur pemasok.
@@ -679,7 +688,9 @@ ACTION_META: Dict[str, Dict[str, Any]] = {
         "path": lambda d: f"/contra-bons/{d['id']}/approve", "note_field": ""},
     "vendor_bill": {
         "label": "Setujui", "method": "POST", "permission": ("vendor_bill", "approve"),
-        "path": lambda d: f"/vendor-bills/{d['id']}/approve", "note_field": ""},
+        # G6-B — selisih faktur jasa makloon diputus di Order Makloon (tubuh berversi), bukan di pintu tagihan biasa.
+        "path": lambda d: ("" if (d.get("invoice_variance_request") or {}).get("status") == "menunggu"
+                           else f"/vendor-bills/{d['id']}/approve"), "note_field": ""},
     # G4-C T9 — pintu tagihan biaya (kontrol dua orang `tagihan_biaya` ditegakkan endpointnya, T6). R1 (M9-1) — tagihan
     # kampanye berpotret Hutang Biaya diputus di pintu tagihan kampanye (izin per jenis `expense_bill.approve`).
     "expense_bill": {
@@ -923,6 +934,22 @@ async def _location_clause(key: str, location_ids: Optional[List[str]]) -> Optio
     return ors[0] if len(ors) == 1 else {"$or": ors}
 
 
+async def _row_links(key: str, docs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Tautan dokumen per baris yang BUKAN dokumen papan itu sendiri ({id dokumen: link}); baris lain memakai tautan papan.
+    G6-B (putaran perbaikan 2, b) — selisih faktur jasa makloon yang menunggu diputus di Order Makloon (tubuh berversi),
+    jadi barisnya membuka SPK itu (layar `makloon-orders`, fokus `makloon_order`), bukan layar Tagihan Supplier."""
+    if key != "vendor_bill":
+        return {}
+    tunggu = {d["id"]: d["makloon_order_id"] for d in docs
+              if (d.get("invoice_variance_request") or {}).get("status") == "menunggu" and d.get("makloon_order_id")}
+    if not tunggu:
+        return {}
+    nomor = {o["id"]: o.get("mko_number") or "" async for o in db.makloon_orders.find(
+        {"id": {"$in": sorted(set(tunggu.values()))}}, {"_id": 0, "id": 1, "mko_number": 1})}
+    return {bid: {"view": "makloon-orders", "nav_id": "purchase-orders", "focus_type": "makloon_order",
+                  "focus_id": mko, "number": nomor.get(mko, "")} for bid, mko in tunggu.items()}
+
+
 async def queue_detail(key: str, entity_id: Optional[Any] = None,
                        limit: int = 12,
                        allowed: Optional[Dict[str, List[str]]] = None,
@@ -967,6 +994,7 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
                   .limit(_OLDEST_SCAN).to_list(_OLDEST_SCAN))
     rows = []
     hold_extra = await inspection_hold_extras(docs) if key == "inspection_hold" else {}
+    tautan = await _row_links(key, docs)
     for d in docs:
         since = _pick(d, meta["since"])
         row = {
@@ -980,6 +1008,8 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
             "since": since, "days_waiting": days_waiting(since),
         }
         _apply_hold_extras(row, hold_extra.get(d.get("id", "")), with_note=True)
+        if d.get("id") in tautan:
+            row["link"] = tautan[d["id"]]
         rows.append(row)
     rows.sort(key=lambda r: (-r["days_waiting"], r["since"] or ""))
     rows = rows[:max(1, limit)]

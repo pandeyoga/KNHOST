@@ -167,11 +167,47 @@ def makloon_step_source(order: Dict[str, Any], seq: int) -> tuple:
 
 
 def makloon_step_amount(step: Dict[str, Any]) -> float:
+    """Nominal jurnal UTAMA langkah. Terima hasil = hasil + sisa − nilai kiriman sebagian yang sudah dijurnal per kiriman
+    (G6-B O9-4; langkah menyimpan TOTAL hasil, jurnal akhir hanya bagian kiriman terakhir)."""
     if step.get("status") == "received":
         if _moves(step):
-            return round(float(step.get("output_value") or 0) + float(step.get("byproduct_value") or 0), 2)
+            return round(float(step.get("output_value") or 0) + float(step.get("byproduct_value") or 0)
+                         - float(step.get("kiriman_value") or 0)
+                         - float((step.get("tutup_kiriman") or {}).get("nilai") or 0), 2)
         return round(float(step.get("service_value") or 0), 2)
     return round(float(step.get("material_value") or 0), 2)
+
+
+async def _post_tagihan_jasa(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill_id: str, label: str) -> None:
+    """Jurnal satu tagihan jasa langkah makloon: jasa diterima (GR/IR atau hutang cara lama), faktur dicocokkan (GR/IR →
+    hutang), dan G6-B (O9-2 b) selisih faktur dari potret `invoice_variance` tagihan (biaya roll lalu jurnal; keduanya
+    idempoten). Dipakai tagihan langkah dan tagihan per kiriman."""
+    from services import gl_service as gl
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}) or {}
+    if not bill:
+        return
+    mko, eid = order["id"], order.get("entity_id", "")
+    await gl.post_subcon_service(
+        bill_id=bill["id"], mko_id=mko, step_seq=int(seq), entity_id=eid,
+        net_amount=float(bill.get("net_amount") or 0) + (float(bill.get("claim_deduction") or 0)
+                                                         if bill.get("ap_mode") == "saat_faktur" else 0),
+        ppn=float(bill.get("ppn_amount") or 0),
+        grand_total=float(bill.get("grand_total") or 0), makloon_name=step.get("makloon_name") or "",
+        label=label, ap_mode=bill.get("ap_mode") or "")
+    # MP-T4b (K-78) — faktur mitra sudah dicocokkan → GR/IR ke hutang (nilai tagihan sesudah potongan klaim).
+    if bill.get("ap_mode") == "saat_faktur" and bill.get("status") in ("posted", "paid", "partially_paid") \
+            and bill.get("invoice_matched_at"):
+        await gl.post_subcon_service_invoice(
+            bill_id=bill["id"], entity_id=eid, net_amount=float(bill.get("net_amount") or 0),
+            ppn=float(bill.get("ppn_amount") or 0), makloon_name=step.get("makloon_name") or "",
+            label=label, invoice_no=bill.get("supplier_invoice_no") or "", mko_id=mko)
+        iv = bill.get("invoice_variance") or {}
+        if abs(float(iv.get("amount") or 0)) > 0.005:
+            from services import makloon_ap_service as _ap
+            await _ap.terapkan_selisih_faktur(bill)
+            await gl.post_subcon_invoice_variance(
+                bill_id=bill["id"], entity_id=eid, split=iv.get("split") or {}, amount=float(iv["amount"]),
+                label=label, invoice_no=bill.get("supplier_invoice_no") or "", date=iv.get("at") or "", mko_id=mko)
 
 
 async def post_makloon_step(order: Dict[str, Any], seq: int) -> None:
@@ -186,25 +222,35 @@ async def post_makloon_step(order: Dict[str, Any], seq: int) -> None:
         await gl.post_subcon_issue(mko_id=mko, step_seq=int(seq), entity_id=eid,
                                    amount=float(step.get("material_value") or 0), label=label)
     if step.get("service_bill_id"):
-        bill = await db.vendor_bills.find_one({"id": step["service_bill_id"]}, {"_id": 0}) or {}
-        if bill:
-            await gl.post_subcon_service(
-                bill_id=bill["id"], mko_id=mko, step_seq=int(seq), entity_id=eid,
-                net_amount=float(bill.get("net_amount") or 0) + (float(bill.get("claim_deduction") or 0)
-                                                                 if bill.get("ap_mode") == "saat_faktur" else 0),
-                ppn=float(bill.get("ppn_amount") or 0),
-                grand_total=float(bill.get("grand_total") or 0), makloon_name=step.get("makloon_name") or "",
-                label=label, ap_mode=bill.get("ap_mode") or "")
-            # MP-T4b (K-78) — faktur mitra sudah dicocokkan → GR/IR ke hutang (nilai tagihan sesudah potongan klaim).
-            if bill.get("ap_mode") == "saat_faktur" and bill.get("status") in ("posted", "paid", "partially_paid") \
-                    and bill.get("invoice_matched_at"):
-                await gl.post_subcon_service_invoice(
-                    bill_id=bill["id"], entity_id=eid, net_amount=float(bill.get("net_amount") or 0),
-                    ppn=float(bill.get("ppn_amount") or 0), makloon_name=step.get("makloon_name") or "",
-                    label=label, invoice_no=bill.get("supplier_invoice_no") or "", mko_id=mko)
+        await _post_tagihan_jasa(order, step, seq, step["service_bill_id"], label)
+    # G6-B (O9-4) — kiriman sebagian per kiriman: jasa per tagihan kiriman + terima kiriman (Dr 1-1300 / Cr 1-1350).
+    for kir in step.get("partial_receipts") or []:
+        if kir.get("mode") != "per_kiriman" or not kir.get("posted"):
+            continue
+        lbl = f"{label} kiriman {kir.get('n')}"
+        if kir.get("bill_id"):
+            await _post_tagihan_jasa(order, step, seq, kir["bill_id"], lbl)
+        await gl.post_subcon_receipt(mko_id=mko, step_seq=int(seq), entity_id=eid, amount=float(kir.get("value") or 0),
+                                     label=lbl, part=kir.get("gl_part") or f"k{kir.get('n')}")
     if _moves(step) and step.get("status") == "received":
         await gl.post_subcon_receipt(mko_id=mko, step_seq=int(seq), entity_id=eid,
                                      amount=makloon_step_amount(step), label=label)
+    # G6-B R1 (T5) — langkah ditutup tanpa hasil tambahan: nilai penutup ke roll kiriman (potret, idempoten) lalu jurnal.
+    tk = step.get("tutup_kiriman") or {}
+    if step.get("status") == "received" and float(tk.get("nilai") or 0) > 0.005:
+        from services import makloon_ap_service as _ap_t
+        await _ap_t.terapkan_ke_roll(tk["ref"], tk.get("per_roll") or [], naik=True, actor="system",
+                                     alasan="makloon_tutup_kiriman")
+        await gl.post_subcon_tutup_kiriman(mko_id=mko, step_seq=int(seq), entity_id=eid, split=tk, label=label,
+                                           date=tk.get("at") or "")
+    # G6-B (O9-5) — klaim "terima dengan catatan" berperlakuan ke beban: biaya roll turun (potret, idempoten) lalu jurnal.
+    klaim = step.get("claim") or {}
+    sa = (klaim.get("effect") or {}).get("susut_abnormal") or {}
+    if klaim.get("status") == "approved" and sa.get("perlakuan") == "ke_beban" and sa.get("per_roll"):
+        from services import makloon_ap_service as _ap
+        await _ap.terapkan_ke_roll(sa["ref"], sa["per_roll"], naik=False, actor="system", alasan="makloon_susut_abnormal")
+        await gl.post_makloon_susut_abnormal(mko_id=mko, step_seq=int(seq), entity_id=eid, split=sa, label=label,
+                                             date=sa.get("at") or "")
     for ret in step.get("material_returns") or []:
         await gl.reverse_subcon_issue(mko_id=mko, step_seq=int(seq), entity_id=eid,
                                       amount=float(ret.get("value") or 0), label=label, part=ret.get("gl_part") or "")
@@ -846,7 +892,10 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "status_field": "steps.$.gl_status", "error_field": "gl_error", "failed_at_field": "updated_at",
         "doc_type": "makloon_order", "per_step": True,
         "posters": ("post_subcon_issue", "post_subcon_service", "post_subcon_receipt", "reverse_subcon_issue",
-                    "post_subcon_service_invoice"),   # MP-T4b (K-78) — faktur mitra dicocokkan: GR/IR → hutang
+                    "post_subcon_service_invoice",   # MP-T4b (K-78) — faktur mitra dicocokkan: GR/IR → hutang
+                    "post_subcon_invoice_variance",   # G6-B (O9-2 b) — selisih faktur ke nilai kain / akun selisih
+                    "post_makloon_susut_abnormal",   # G6-B (O9-5) — susut di atas toleransi tanpa klaim ke beban
+                    "post_subcon_tutup_kiriman"),   # G6-B R1 — langkah per kiriman ditutup: nilai penutup ke roll
         "retry": _retry_makloon_step},
     "cut_waste": {
         "label": "Susut Potong", "collection": "inventory_movements",

@@ -403,6 +403,9 @@ KUNCI_REKON_WIP = frozenset({"saldo_akun", "roll_di_mitra", "terikat_langkah", "
                              "buku_pembantu", "selisih", "nilai_di_mitra", "nilai_wip", "po", "makloon",
                              "tak_terhubung", "tagihan_jasa_menunggu_faktur", "selisih_makloon",
                              "potongan_kontrabon"})
+#: G6-B (MK-2) — jawaban cocokkan/ajukan/putuskan faktur jasa makloon: total hutang, selisih terhadap nilai diterima,
+#: potongan uang muka mitra (`potongan_uang_muka.nominal`).
+KUNCI_FAKTUR_JASA_MAKLOON = frozenset({"grand_total", "selisih", "nominal", "net_amount", "ppn_amount", "amount"})
 #: G6-A (VB-3) — templat berulang: nominal baris, PPN, total templat, nominal draf terakhir/riwayat draf.
 KUNCI_TEMPLAT = frozenset({"amount", "ppn_amount", "total", "grand_total", "total_debit", "debit", "credit"})
 #: G6-A — daftar periksa tutup buku: angka rupiah di `rincian` butir (rekonsiliasi WIP & GR/IR, hutang per jenis, dana
@@ -487,6 +490,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # G6-D T7 (E8) — cek harian buku pembantu: saldo akun, buku pembantu, selisih per buku & per pihak (`laporan_keuangan`,
     # `rencana`: terdaftar sejak lahir, disamarkan sesudah izinnya lahir di G9-A).
     "cek_buku_pembantu": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_CEK_PEMBANTU, "pola": True, "teks": True},
+    # G6-B (MK-2) — cocokkan / ajukan / putuskan faktur jasa makloon: total hutang, selisih, potongan uang muka (hutang).
+    "faktur_jasa_makloon": {"kelompok": ("hutang",), "kunci": KUNCI_FAKTUR_JASA_MAKLOON, "pola": True, "teks": True},
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -564,6 +569,8 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/recurring-bills(/|$)", "templat_tagihan"),       # G6-A (VB-3) — templat tagihan berulang
     (r"^/api/recurring-journals(/|$)", "templat_jurnal"),     # G6-A (VB-3) — templat jurnal berulang
     (r"^/api/finance/subledger-check(/|$)", "cek_buku_pembantu"),   # G6-D T7 (E8) — cek harian buku pembantu
+    # G6-B (MK-2) — faktur jasa makloon: cocokkan, ajukan selisih, setujui/tolak selisih.
+    (r"^/api/makloon-orders/[^/]+/steps/\d+/service-invoice(/(approve|reject))?$", "faktur_jasa_makloon"),
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.

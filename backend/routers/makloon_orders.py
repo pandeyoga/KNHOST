@@ -22,7 +22,7 @@ from services import master_registry as mreg
 from services.makloon_order_service import (
     create_makloon_order, issue_step, receive_step, cancel_order, return_cancelled_material, partner_rolls,
     list_makloon_orders, makloon_order_detail, estimate_step_preview,
-    record_service_step, cancel_partial_receipt,
+    record_service_step, cancel_partial_receipt, tutup_langkah_kiriman,
 )
 
 router = APIRouter(prefix="/api")
@@ -202,21 +202,66 @@ class ServiceInvoiceIn(BaseModel):
     invoice_date: str = ""
     net_amount: float = Field(..., ge=0)
     ppn_amount: float = Field(0, ge=0)
+    # G6-B (MK-2) — tagihan yang dicocokkan (tagihan per kiriman; kosong = tagihan langkah) dan alasan selisih di atas
+    # toleransi PT (pengajuan ke penyetuju tagihan pemasok).
+    bill_id: str = Field("", max_length=80)
+    alasan: str = Field("", max_length=300)
 
 
 @router.post("/makloon-orders/{mko_id}/steps/{seq}/service-invoice")
 async def match_service_invoice(mko_id: str, seq: int, payload: ServiceInvoiceIn, request: Request) -> Dict[str, Any]:
     """MP-T4b (K-78) — cocokkan faktur mitra ke tagihan jasa yang menunggu faktur (sakelar PT `saat_faktur`):
-    GR/IR 2-1150 → Hutang 2-1100 (+ PPN Masukan). Pemegang `vendor_bill.create` (sama dengan nilai tagihan jasa)."""
+    GR/IR 2-1150 → Hutang 2-1100 (+ PPN Masukan). Pemegang `vendor_bill.create` (sama dengan nilai tagihan jasa).
+    G6-B (O9-2 b) — selisih dalam toleransi PT dicocokkan langsung; di atasnya diajukan dengan alasan."""
     actor = await require_permission(request, "vendor_bill", "create")
     ctx = await entity_ctx(request)
     await _assert_access(mko_id, ctx)
     from services import makloon_ap_service as _ap
-    out = await _ap.match_invoice(mko_id, seq, payload.model_dump(), actor_name=actor.get("name", ""))
-    await audit(actor.get("name", ""), "makloon_service_invoice_matched", "makloon_order", mko_id,
+    out = await _ap.match_invoice(mko_id, seq, payload.model_dump(), actor_name=actor.get("name", ""), actor=actor)
+    diajukan = out.get("status") == "menunggu_persetujuan"
+    await audit(actor.get("name", ""), "makloon_service_invoice_variance_requested" if diajukan
+                else "makloon_service_invoice_matched", "makloon_order", mko_id,
                 {"step_seq": seq, "supplier_invoice_no": payload.supplier_invoice_no.strip(),
-                 "net_amount": payload.net_amount, "ppn_amount": payload.ppn_amount, "bill_id": out["bill_id"]})
+                 "net_amount": payload.net_amount, "ppn_amount": payload.ppn_amount, "bill_id": out["bill_id"],
+                 "selisih": out.get("selisih", 0), "alasan": payload.alasan.strip()})
     return out
+
+
+class ServiceInvoiceDecisionIn(BaseModel):
+    bill_id: str = Field("", max_length=80)
+    catatan: str = Field("", max_length=300)
+    # Putaran perbaikan 1 (T3-I1) — potret pengajuan yang DILIHAT pemutus: id pengajuan + nominal selisihnya.
+    request_id: str = Field("", max_length=80)
+    nominal: Optional[float] = None
+
+
+async def _putus_selisih(mko_id: str, seq: int, payload: ServiceInvoiceDecisionIn, request: Request,
+                         actor: Dict[str, Any], setuju: bool) -> Dict[str, Any]:
+    ctx = await entity_ctx(request)
+    await _assert_access(mko_id, ctx)
+    from services import makloon_ap_service as _ap
+    out = await _ap.putus_selisih(mko_id, seq, payload.bill_id, setuju=setuju, actor=actor, catatan=payload.catatan,
+                                  request_id=payload.request_id, nominal=payload.nominal)
+    await audit(actor.get("name", ""), "makloon_service_invoice_variance_" + ("approved" if setuju else "rejected"),
+                "makloon_order", mko_id, {"step_seq": seq, "bill_id": out.get("bill_id"), "catatan": payload.catatan})
+    return out
+
+
+@router.post("/makloon-orders/{mko_id}/steps/{seq}/service-invoice/approve")
+async def approve_service_invoice_variance(mko_id: str, seq: int, payload: ServiceInvoiceDecisionIn,
+                                           request: Request) -> Dict[str, Any]:
+    """G6-B (O9-2) — setujui selisih faktur jasa makloon di atas toleransi (pemegang `vendor_bill.approve`; kontrol dua
+    orang "Tagihan pemasok", pembanding = pengaju)."""
+    actor = await require_permission(request, "vendor_bill", "approve")
+    return await _putus_selisih(mko_id, seq, payload, request, actor, True)
+
+
+@router.post("/makloon-orders/{mko_id}/steps/{seq}/service-invoice/reject")
+async def reject_service_invoice_variance(mko_id: str, seq: int, payload: ServiceInvoiceDecisionIn,
+                                          request: Request) -> Dict[str, Any]:
+    """G6-B (O9-2) — tolak pengajuan selisih faktur (alasan wajib); tagihan kembali menunggu faktur."""
+    actor = await require_permission(request, "vendor_bill", "approve")
+    return await _putus_selisih(mko_id, seq, payload, request, actor, False)
 
 
 @router.get("/makloon-orders/{mko_id}")
@@ -312,6 +357,20 @@ async def receive_order_step(mko_id: str, payload: MakloonReceiveIn, request: Re
                                can_set_service_value=await has_permission(actor, "vendor_bill", "create"))   # PK-38
     await audit(actor.get("name", ""), "makloon_order_received", "makloon_order", mko_id,
                 {"step_seq": payload.step_seq})
+    return order
+
+
+@router.post("/makloon-orders/{mko_id}/steps/{seq}/tutup-kiriman")
+async def close_step_after_shipments(mko_id: str, seq: int, request: Request) -> Dict[str, Any]:
+    """G6-B (O9-4; putaran perbaikan 2) — tutup langkah yang seluruh hasilnya sudah datang per kiriman. Aksi tersendiri,
+    bukan penerimaan barang: tidak terkena penjaga mode penerimaan (berlaku sama di PT bermode Kedatangan Barang). Izin =
+    menerima hasil makloon (`makloon_order.receive`)."""
+    actor = await require_permission(request, "makloon_order", "receive")
+    ctx = await entity_ctx(request)
+    await _assert_access(mko_id, ctx)
+    order = await tutup_langkah_kiriman(mko_id, seq, actor_name=actor.get("name", ""),
+                                        can_set_service_value=await has_permission(actor, "vendor_bill", "create"))
+    await audit(actor.get("name", ""), "makloon_step_closed_after_shipments", "makloon_order", mko_id, {"step_seq": seq})
     return order
 
 
