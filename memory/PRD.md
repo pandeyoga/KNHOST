@@ -642,6 +642,16 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   `scripts/vendor_biaya/usulan_jenis_vendor.py` (lapor saja) + `terapkan_jenis_vendor.py` (bawaan uji-kering) — belum
   dijalankan di data nyata (keputusan pemilik). Layar: panel "Uang muka ke pemasok" di rincian Hutang per Pemasok,
   Pemasok Non-produk, dan Makloon 360.
+- 2026-11-30 G6-B MK-2 makloon (rencana `docs/superpowers/plans/2026-11-29-g6-b-selisih-makloon.md`; keputusan O9-2 b,
+  O9-4, O9-5, O9-7): **selisih faktur jasa** — faktur mitra yang nilainya berbeda dari nilai jasa diterima dicocokkan
+  langsung bila ≤ `makloon.toleransi_selisih_faktur_pct` PT (bertanggal, bawaan 0 = hanya pembulatan Rp 1), di atasnya
+  diajukan dengan alasan lalu diputus pemegang `vendor_bill.approve` (kontrol dua orang "Tagihan pemasok"); selisih
+  menambah/mengurangi nilai roll hasil yang masih ada (1-1300 / 1-1350), bagian yang sudah keluar ke akun pemetaan
+  `makloon.selisih_harga_jasa` (tanpa bawaan, H4). **Susut di atas toleransi tanpa klaim** — keputusan klaim "terima dengan
+  catatan" dibebankan ke akun `makloon.beban_susut_abnormal` (tanpa bawaan) bila `makloon.susut_di_atas_toleransi` PT =
+  ke beban (bawaan masuk nilai kain = perilaku lama). **Kiriman sebagian per kiriman** — `makloon.posting_kiriman_sebagian`
+  PT = per kiriman (bawaan ditahan): kiriman GRN langsung jadi roll bernilai (bahan proporsional + jasa) dan tagihan jasa
+  per kiriman; kiriman terakhir menyelesaikan sisa. Selisih harga benang di faktur PO tetap ke akun selisih pembelian (O9-7).
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).

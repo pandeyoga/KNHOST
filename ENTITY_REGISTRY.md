@@ -356,6 +356,24 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 > hasil langkah diterima (`makloon.batas_nilai_sisa_pct` PT, bawaan 95; null bila tanpa sisa bahan); dipotret dulu di
 > `steps[].receive_progress.batas_sisa_pct` supaya terima ulang memakai angka yang sama. Langkah lama tanpa bidang = 95.
 
+> G6-B (MK-2; O9-2 b, O9-4, O9-5):
+> * `vendor_bills` jasa makloon: `invoice_variance {amount, pct, tolerance_pct, path otomatis|disetujui,
+>   invoice_net_amount, ref, at, split {rate, inventory_amount, wip_amount, out_amount, per_roll[]}, alasan?,
+>   disetujui_oleh?}` (potret selisih faktur; `net_amount` tetap = nilai GR/IR, `grand_total` = nilai diterima + selisih +
+>   PPN) · `invoice_variance_request {status menunggu, supplier_invoice_no, invoice_date, net_amount, ppn_amount, amount,
+>   pct, tolerance_pct, alasan, requested_by(_id), requested_at, kontrol_potret}` · `invoice_variance_history[]` ·
+>   tagihan per kiriman: `kiriman_ke`, `kiriman_grn_id`, `receive_op_id = kiriman:<GRN>`.
+> * `makloon_orders.steps[]`: `partial_receipts[].mode` (`ditahan` | `per_kiriman`) + bidang kiriman per kiriman (`n`,
+>   `fraction`, `consumed_qty`, `material_value`, `service_value`, `value`, `bill_id`, `lots[]`, `gl_part k<n>`,
+>   `tariff_trace`, `receipt_qc`); `kiriman_qty`, `kiriman_value`, `kiriman_service`, `kiriman_material` (Σ kiriman per
+>   kiriman; `kiriman_value` dikurangkan dari jurnal terima akhir); `kiriman_progress` (sementara, saga kiriman);
+>   `claim.effect.susut_abnormal {perlakuan ke_hpp|ke_beban, value, abnormal_qty, allowed_qty, tolerance_pct,
+>   inventory_amount, wip_amount, out_amount, per_roll[], ref, at}`.
+> * `inventory_rolls.biaya_refs[]` — rujukan koreksi biaya roll G6-B (selisih faktur `<tagihan>:selisih_faktur`, susut
+>   `<SPK>:<langkah>:susut`), idempoten.
+> * Jurnal baru: `subcon_invoice_variance` (per tagihan), `makloon_susut_abnormal` (`<SPK>:<langkah>`),
+>   `subcon_receipt` `<SPK>:<langkah>:k<n>` (kiriman per kiriman) — semuanya resep langkah `makloon_step` (Posting Gagal).
+
 
 > MP-T2 (16 Nov 2026): SPK baru menolak langkah yang bahan masuk/hasilnya tidak bertahap sesuai Master Tahapan Proses
 > (`makloon_order_service._assert_stage_chain`); `GET /makloon-orders/plan-from-route` mengisi langkah dari rute utama
