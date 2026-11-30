@@ -101,20 +101,19 @@ async def _pt_opname(akun, sesi, peran_tanpa_acuan):
     return {"id": eid, "rek": rek, "h": await sesi(hitung, entitas=eid), "h_rekan": await sesi(rekan, entitas=eid)}
 
 
-async def _opname(klien, pt, fisik):
+async def _opname(klien, pt, fisik, status="menunggu_persetujuan"):
     r = await klien.post(URL, headers=pt["h"], json={"account_id": pt["rek"], "jumlah_fisik": fisik,
                                                      "catatan": "uji G2C1"})
-    assert r.status_code == 200 and r.json()["status"] == "menunggu_persetujuan", r.text
+    assert r.status_code == 200 and r.json()["status"] == status, r.text
     return r.json()
 
 
 async def test_G2C1_T3_U3_selisih_kecil_dibukukan_sendiri_besar_orang_kedua(klien, akun, sesi, peran_tanpa_acuan):
+    """G2-fix (tinjauan akhir izin Important 3) — selisih dalam toleransi DIBUKUKAN saat hitungan disimpan (dulu menunggu
+    lalu penghitung menyetujui sendiri dengan izin `cash.approve`); uji lengkapnya `test_G2fix_izin_opname.py`."""
     pt = await _pt_opname(akun, sesi, peran_tanpa_acuan)
-    kecil = await _opname(klien, pt, 997_000)                               # selisih −3.000 ≤ 5.000
-    rinci = (await klien.get(f"{URL}/{kecil['id']}", headers=pt["h"])).json()
-    assert rinci["kontrol"]["ditolak"] is False, rinci["kontrol"]
-    r = await klien.post(f"{URL}/{kecil['id']}/approve", headers=pt["h"], json={"perlakuan": "selisih_kas"})
-    assert r.status_code == 200 and r.json()["status"] == "disetujui", r.text
+    kecil = await _opname(klien, pt, 997_000, status="disetujui")           # selisih −3.000 ≤ 5.000
+    assert (kecil["dibukukan_sendiri"], kecil["perlakuan"], kecil["kas"]["amount"]) == (True, "selisih_kas", 3_000.0)
     besar = await _opname(klien, pt, 1_007_000)                             # selisih +7.000 > 5.000
     r = await klien.post(f"{URL}/{besar['id']}/approve", headers=pt["h"], json={"perlakuan": "selisih_kas"})
     assert (r.status_code, r.json()["detail"]) == (403, PESAN_ORANG_KEDUA), r.text
@@ -127,10 +126,8 @@ async def test_G2C1_T3_U4_toleransi_per_pt(klien, akun, sesi, peran_tanpa_acuan)
     b = await _pt_opname(akun, sesi, peran_tanpa_acuan)
     await resolver.set_value("kontrol.selisih_kas.batas_nominal", 10000, scope_type="entity", scope_id=a["id"],
                              reason="uji G2-C1 toleransi PT", actor="uji")
-    da = await _opname(klien, a, 1_007_000)
+    await _opname(klien, a, 1_007_000, status="disetujui")                  # PT A: 7.000 ≤ 10.000 → dibukukan sendiri
     db_ = await _opname(klien, b, 1_007_000)
-    r = await klien.post(f"{URL}/{da['id']}/approve", headers=a["h"], json={"perlakuan": "selisih_kas"})
-    assert r.status_code == 200, r.text                                     # PT A: 7.000 ≤ 10.000
     r = await klien.post(f"{URL}/{db_['id']}/approve", headers=b["h"], json={"perlakuan": "selisih_kas"})
     assert (r.status_code, r.json()["detail"]) == (403, PESAN_ORANG_KEDUA), r.text   # PT B tetap bawaan 5.000
 

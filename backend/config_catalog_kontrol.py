@@ -250,12 +250,14 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
     "selisih_kas": dict(
         default=5000, min=0, max=1000000000, step=1000, unit="Rp",
         label="Selisih opname: dua orang di atas",
-        help=("Selisih opname kas (lebih atau kurang) sampai nilai ini boleh disetujui penghitungnya sendiri; di atasnya "
-              "harus diputuskan orang lain. 0 = tidak dipakai: semua selisih boleh diputus penghitungnya sendiri bila "
-              "jumlah orang diatur 1."),
-        impact="Menaikkan nilai ini memperbesar selisih kas yang bisa dibukukan satu orang tanpa persetujuan rekan.",
-        example="Rp 5.000 · kasir menghitung kurang Rp 3.000 → boleh ia setujui sendiri; kurang Rp 7.000 → rekan lain",
-        consumers=_TITIK["selisih_kas"] + (f"{_DC}:butuh_orang_kedua",),
+        help=("Selisih opname kas (lebih atau kurang) sampai nilai ini langsung dibukukan sebagai selisih kas oleh "
+              "penghitungnya saat hitungan disimpan; di atasnya harus diputuskan orang lain. 0 = tidak dipakai: tidak "
+              "ada selisih yang dibukukan otomatis, dan semua selisih boleh diputus penghitungnya bila jumlah orang "
+              "diatur 1."),
+        impact="Menaikkan nilai ini memperbesar selisih kas yang dibukukan satu orang tanpa persetujuan rekan.",
+        example="Rp 5.000 · kasir menghitung kurang Rp 3.000 → langsung dibukukan; kurang Rp 7.000 → rekan lain",
+        consumers=_TITIK["selisih_kas"] + ("services/cash_count_service.py:_toleransi_sendiri",
+                                           f"{_DC}:butuh_orang_kedua"),
         related=(kunci_min_orang("selisih_kas"),)),
 }
 #: KF-T4 — kartu di "Semua pengaturan" tanpa editor: kontrol dua orang diubah di satu tempat (tab Kontrol dua orang).

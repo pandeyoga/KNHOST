@@ -446,8 +446,10 @@ async def test_KB3_3_U13_antrean_dan_aturan_persetujuan(klien, db, akun, sesi, p
     import approval_kinds
     from services import approval_backlog_service as abl
     pt = await _pt(akun, sesi, peran_tanpa_acuan)
-    a = await _hitung(klien, pt, 1_005_000)
-    b = await _hitung(klien, pt, 499_000, rek="KECIL")
+    # G2-fix (M7 c) — selisih DI ATAS toleransi bawaan Rp5.000 (dulu +5.000 dan −1.000: kini dibukukan penghitung
+    # sendiri, jadi tidak masuk antrean); yang diuji tetap antrean & Aturan Persetujuan selisih yang menunggu.
+    a = await _hitung(klien, pt, 1_015_000)
+    b = await _hitung(klien, pt, 489_000, rek="KECIL")
     await _hitung(klien, pt, 5_000_000, rek="BCA", status=400)
     out = await abl.backlog(pt["id"], with_oldest=True, oldest_limit=50)
     q = {r["key"]: r for r in out["all_items"]}["cash_count"]

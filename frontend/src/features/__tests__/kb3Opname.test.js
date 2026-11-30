@@ -570,6 +570,20 @@ describe("Opname Kas — form Hitung", () => {
     expect(txt(q(host, "opk-form-result"))).toMatch(/selesai/i);
   });
 
+  test("G2-fix (M7 c): selisih dalam toleransi dibukukan sendiri → kalimat hasil menyebut toleransi & kas", async () => {
+    pasang();
+    mockPost.mockResolvedValue({ data: OPK({ status: "disetujui", selisih: -3000, selisih_nominal: 3000,
+      jumlah_fisik: 997000, dibukukan_sendiri: true, toleransi_sendiri: 5000, cash_number: "KSC/KAS-00009",
+      perlakuan: "selisih_kas" }) });
+    const host = await buka({ accountId: "kas_toko" });
+    await type(q(host, "opk-form-amount"), "997000");
+    await submit(host, "opk-form-submit");
+    const kalimat = txt(q(host, "opk-form-result-next"));
+    expect(kalimat).toContain("toleransi PT (Rp 5.000)");
+    expect(kalimat).toContain("dibukukan sebagai selisih kas (kas KSC/KAS-00009)");
+    expect(kalimat).not.toMatch(/orang kedua/);
+  });
+
   test("isian kurang → kalimat di pop-up tanpa permintaan; 409 server (masih menunggu) tampil apa adanya", async () => {
     pasang();
     const kalimat = "Opname KSC/OPK-00001 untuk rekening Kas Kasir Toko masih menunggu keputusan selisih. Putuskan dulu "
