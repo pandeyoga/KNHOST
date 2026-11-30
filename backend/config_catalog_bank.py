@@ -235,8 +235,8 @@ E("kas.batas_biaya_tanpa_tagihan", group="bank-kasus", section="catat-mutasi", t
   label="Biaya di atas ini wajib lewat tagihan biaya",
   help=("Biaya yang dicatat dari mutasi bank atau dibayar dari kas kecil dengan nominal di atas nilai ini ditolak: "
         "biaya sebesar itu dicatat sebagai tagihan biaya dengan pemasok tercatat (Keuangan › Hutang › Tagihan › Buat "
-        "tagihan biaya), lalu dibayar lewat Bayar pemasok. Berlaku juga untuk kas keluar manual berakun beban di PT yang "
-        "memakai tagihan biaya. 0 = tanpa batas: semua biaya boleh dicatat langsung."),
+        "tagihan biaya), lalu dibayar dari mutasinya lewat Bayar pemasok. Berlaku juga untuk kas keluar manual berakun "
+        "beban di PT yang memakai tagihan biaya. 0 = tanpa batas: semua biaya boleh dicatat langsung."),
   impact=("Menurunkan nilai ini membuat biaya besar tidak bisa dicatat langsung dari rekonsiliasi, kas kecil, maupun kas "
           "manual: biaya itu wajib punya tagihan biaya dengan pemasok tercatat (bukti dan persetujuan tagihan biaya "
           "berlaku). Di PT yang belum memakai tagihan biaya, nyalakan dulu Tagihan biaya (pemasok non-produk)."),

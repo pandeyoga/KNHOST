@@ -68,9 +68,10 @@ PESAN_AKUN_BUKAN_BEBAN = "Akun {kode} kategori {kat} bukan akun beban. Kategori 
 PESAN_AKUN_KONTROL = ("Akun {kode} kategori {kat} adalah akun kontrol buku pembantu dan tidak bisa dibebani langsung dari "
                       "kas kecil.")
 PESAN_LAMPIRAN = "Lampirkan foto nota atau bukti belanja sebelum pengeluaran ini {aksi}."
-PESAN_F8 = ("Pengeluaran {nominal} di atas batas biaya tanpa tagihan ({batas}): biaya sebesar itu dicatat sebagai tagihan "
-            "biaya dengan pemasok tercatat. Tagihan biaya belum tersedia, jadi minta Admin menaikkan batasnya di "
-            "Pengaturan › Bank & Kasus › Catat dari mutasi bank bila memang perlu dibayar dari kas kecil.")
+# Gabung G4-fix I-3 × G5-C: penolakan F8 tidak pernah menyuruh menaikkan batas (kontrol pemilik O5-2); tunjuk jalurnya.
+PESAN_F8 = ("Pengeluaran {nominal} di atas batas biaya tanpa tagihan ({batas}): biaya sebesar itu wajib dicatat sebagai "
+            "tagihan biaya dengan pemasok tercatat (Keuangan › Hutang › Tagihan › Buat tagihan biaya), lalu dibayar lewat "
+            "Bayar pemasok.")
 PESAN_ALASAN = f"Alasan wajib diisi (minimal {ALASAN_MIN} huruf)."
 PESAN_URAIAN = "Uraian pengeluaran wajib diisi (minimal 3 huruf)."
 PESAN_NOMINAL = "Nominal pengeluaran harus lebih dari 0."

@@ -408,7 +408,10 @@ async def _plan_contra_bon(cb: Dict[str, Any], amount: Optional[float], paid_at:
         raise ApPaymentError(f"Nominal {rupiah(amount)} melebihi sisa bersih kontrabon ({rupiah(outstanding)}).", 400)
     if amount <= EPS and outstanding > EPS:
         raise ApPaymentError("Nominal pembayaran harus lebih besar dari nol.", 400)
-    first = not (cb.get("payments") or []) and not any(d.get("applied_at") for d in (cb.get("deductions") or []))
+    # NB-1 (perbaikan G4 putaran susulan) — "pembayaran pertama" = tahap potongan belum ditutup (penanda
+    # `potongan_diterapkan` / jejak kontrabon lama), bukan "daftar pembayaran kosong": sesudah batal bayar, bayar ulang
+    # hanya melunasi sisa bersih tanpa menerapkan potongan lagi.
+    first = not cbs.potongan_sudah_diterapkan(cb)
     deductions = []
     ded_total = 0.0
     if first:
@@ -777,12 +780,16 @@ async def _update_document(intent: Dict[str, Any], actor: Dict[str, Any]) -> Non
     if cb["totals"]["outstanding"] <= EPS:
         cb["status"] = "paid"
         cb["paid_at"] = now_iso()
+    # NB-1 — pembayaran (pertama) menutup tahap potongan: penanda eksplisit, tidak disimpulkan dari daftar pembayaran.
+    cb[cbs.K_POTONGAN_DITERAPKAN] = True
+    cb["potongan_diterapkan_at"] = cb.get("potongan_diterapkan_at") or now_iso()
     ded_total = intent.get("deduction_total", 0)
     cb.setdefault("timeline", []).append(cbs._tl(
         "dibayar", "Pembayaran dicatat", actor.get("name", ""),
         f"{rupiah(intent['amount'])}" + (f" + potongan {rupiah(ded_total)}" if ded_total > EPS else "")
         + (f" · kas {intent['cash_txn_number']}" if intent.get("cash_txn_number") else " · tanpa kas (habis dipotong)")))
-    fields = {k: cb[k] for k in ("bills", "deductions", "payments", "totals", "status", "timeline") if k in cb}
+    fields = {k: cb[k] for k in ("bills", "deductions", "payments", "totals", "status", "timeline",
+                                 cbs.K_POTONGAN_DITERAPKAN, "potongan_diterapkan_at") if k in cb}
     if cb.get("paid_at"):
         fields["paid_at"] = cb["paid_at"]
     fields["updated_at"] = now_iso()
