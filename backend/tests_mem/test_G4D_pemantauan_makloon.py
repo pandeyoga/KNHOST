@@ -387,3 +387,32 @@ async def test_G4D_T3_U3_keluarga_putus_tanpa_template_tidak_ada_dan_cakupan_pt(
     tanpa = await peran_tanpa_acuan({"inventory": ["view"]}, label="Tanpa Makloon G4D")
     r = await klien.get(f"/api/makloon-wip/rantai-artikel/{k['z']}", headers=await sesi(await akun(tanpa)))
     assert r.status_code == 403, r.text
+
+
+# ═══ Task 4 — Tanya KN `makloon_status` memuat posisi & tenggat ═════════════════════════════════════════════════════
+
+async def test_G4D_T4_U1_tanya_kn_makloon_memuat_posisi_dan_tenggat(klien, kepala_admin, db, rantai):
+    """Daftar SPK berjalan di Tanya KN memuat kolom Posisi (kalimat yang sama dengan layar Stok di Mitra) dan Tenggat
+    (tenggat/janji langkah yang kainnya di mitra); tanpa kolom uang; SPK selesai/batal tetap tidak ikut."""
+    from types import SimpleNamespace
+    from services import ai_tools
+    d = rantai
+    t = d["t"]
+    tenggat = tambah_hari(hari_ini(), 4)
+    aktif = await spk_fix(db, d, nomor=f"G4DT4A-{t}", mitra=f"mT4_{t}", nama_mitra=f"Penenun T4 {t}", artikel=d["g"],
+                          nama_artikel="Greige T4", produk_bahan=d["y"], tenggat=tenggat)
+    selesai = await spk_fix(db, d, nomor=f"G4DT4S-{t}", mitra=f"mT4_{t}", nama_mitra=f"Penenun T4 {t}", artikel=d["g"],
+                            nama_artikel="Greige T4", produk_bahan=d["y"], status="completed")
+    user = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    ctx = SimpleNamespace(allowed_entity_ids=[KSC], active_entity_id=KSC, is_cross_entity=False,
+                          can_view_combined=False, view_all=False)
+    out = await ai_tools.list_records({"record_type": "makloon_orders", "period": None, "filters": [], "limit": 200},
+                                      user, ctx)
+    kolom = {c["key"]: c for c in out["columns"]}
+    assert "posisi" in kolom and "due" in kolom, list(kolom)
+    assert not any(k in kolom for k in ("nilai", "value", "unit_cost", "total", "hpp"))
+    baris = {r["number"]: r for r in out["rows"]}
+    assert f"G4DT4A-{t}" in baris and f"G4DT4S-{t}" not in baris
+    r = baris[f"G4DT4A-{t}"]
+    assert f"Penenun T4 {t}" in r["posisi"] and "langkah 1/1" in r["posisi"], r["posisi"]
+    assert r["due"] == tenggat and aktif and selesai

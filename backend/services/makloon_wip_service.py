@@ -491,6 +491,15 @@ def posisi_label(order: Dict[str, Any], today: str) -> str:
     return "Diproses"
 
 
+def tenggat_terdekat(order: Dict[str, Any]) -> str:
+    """Tanggal tenggat (atau janji kirim mitra bila ada) paling awal di antara langkah yang kainnya sedang di mitra; kosong
+    bila tidak ada langkah di mitra atau tidak bertenggat. Dipakai Tanya KN."""
+    tgl = [_tgl(s.get("promised_date") or s.get("due_date")) for s in order.get("steps") or []
+           if s.get("status") == "issued"]
+    tgl = [t for t in tgl if t]
+    return min(tgl) if tgl else ""
+
+
 async def _hari_peringatan(entity_ids: List[str]) -> Dict[str, int]:
     from services import reminder_policy as rp
     ambang = rp.per_pt(KUNCI_PERINGATAN)

@@ -222,10 +222,16 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         cols = [_txt("product", "Produk"), _col("available", "Tersedia", "qty"), _col("reorder_point", "Titik pesan ulang", "qty"), _txt("unit", "Satuan")]
         title = "Stok di bawah titik pesan ulang"
     elif rt == "makloon_orders":
-        async for m in db.makloon_orders.find({"entity_id": ents, "status": {"$nin": ["completed", "cancelled"]}}, {"_id": 0}).limit(limit):
+        from services import makloon_wip_service as _wip
+        from services.book_date import tanggal_buku
+        hari = tanggal_buku()
+        async for m in db.makloon_orders.find({"entity_id": ents, "status": {"$nin": ["completed", "cancelled"]}}, {"_id": 0, "timeline": 0}).limit(limit):
+            # G4-D — posisi (kalimat yang sama dengan layar Stok di Mitra) + tenggat/janji terdekat; tanpa angka uang.
             rows.append({"number": m.get("mko_number"), "material": m.get("material_name"), "status": m.get("status"),
-                         "qty": m.get("material_qty"), "unit": m.get("material_unit")})
-        cols = [_txt("number", "Nomor MKO"), _txt("material", "Bahan"), _txt("status", "Status"), _col("qty", "Qty bahan", "qty"), _txt("unit", "Satuan")]
+                         "qty": m.get("material_qty"), "unit": m.get("material_unit"),
+                         "posisi": _wip.posisi_label(m, hari), "due": _wip.tenggat_terdekat(m)})
+        cols = [_txt("number", "Nomor MKO"), _txt("material", "Bahan"), _txt("status", "Status"), _col("qty", "Qty bahan", "qty"), _txt("unit", "Satuan"),
+                _txt("posisi", "Posisi"), _txt("due", "Tenggat")]
         title = "Order makloon berjalan"
     elif rt == "pending_approvals":
         # KN-E31 — SO ikut pagar pemilik sales; PO hanya bila berhak purchase_order.view.
