@@ -364,7 +364,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
                     </p>
                   )}
                   <MkoStepDeadline step={s} mkoId={data.id} mkoNumber={data.mko_number} />
-                  <MakloonPartialReceipts step={s} mkoId={data.id} onChanged={load} />
+                  <MakloonPartialReceipts step={s} mkoId={data.id} onChanged={load} canClose={canReceive} />
                   {/* FASE D — dasar perhitungan (kontrak · susut · tarif) terlihat & bisa diaudit */}
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]" data-testid={`mko-step-basis-${s.seq}`}>
                     {s.contract_number && <span className="rounded bg-[#EAF2FF] px-1.5 py-0.5 font-semibold text-[#0058CC]">Kontrak {s.contract_number}</span>}

@@ -45,7 +45,49 @@ function CancelPartial({ mkoId, seq, row, onChanged }) {
   );
 }
 
-export default function MakloonPartialReceipts({ step, mkoId, onChanged }) {
+/** G6-B R1 (T5) — semua hasil sudah datang per kiriman: tutup langkah tanpa hasil tambahan (penerimaan akhir qty 0).
+ *  Server menilai selisih hasil, menagih jasa borongan/lot, dan membagi sisa bahan di mitra ke roll kiriman. */
+function TutupLangkah({ mkoId, step, onChanged }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const submit = async () => {
+    setBusy(true); setErr("");
+    try {
+      await axios.post(`${API}/makloon-orders/${mkoId}/receive`, { step_seq: step.seq, actual_output_qty: 0, rolls: [] });
+      setOpen(false);
+      onChanged && onChanged();
+    } catch (e) {
+      const d = e?.response?.data?.detail;
+      setErr(typeof d === "string" ? d : "Langkah gagal ditutup.");
+    } finally { setBusy(false); }
+  };
+  if (!open) {
+    return (
+      <button type="button" data-testid={`mko-step-tutup-btn-${step.seq}`} onClick={() => setOpen(true)}
+        className="secondary-button btn-sm mt-1.5">
+        Tutup langkah — semua hasil sudah datang
+      </button>
+    );
+  }
+  return (
+    <div className="mt-1.5" data-testid={`mko-step-tutup-konfirmasi-${step.seq}`}>
+      <p className="text-kn-text-2">
+        Tutup langkah {step.seq} tanpa hasil tambahan? Selisih hasil dinilai sekarang; sisa bahan di mitra dan jasa yang
+        ditagih di akhir dimasukkan ke nilai kain kiriman.
+      </p>
+      <div className="mt-1 flex gap-2">
+        <button type="button" className="primary-button btn-sm" disabled={busy} data-testid={`mko-step-tutup-ya-${step.seq}`} onClick={submit}>
+          {busy ? "Menutup…" : "Ya, tutup langkah"}
+        </button>
+        <button type="button" className="secondary-button btn-sm" disabled={busy} onClick={() => { setOpen(false); setErr(""); }}>Batal</button>
+      </div>
+      {err && <p className="mt-1 text-kn-danger-text" data-testid={`mko-step-tutup-error-${step.seq}`}>{err}</p>}
+    </div>
+  );
+}
+
+export default function MakloonPartialReceipts({ step, mkoId, onChanged, canClose = false }) {
   const rows = step.partial_receipts || [];
   const gone = step.cancelled_partials || [];
   if (!rows.length && !gone.length) return null;
@@ -92,6 +134,9 @@ export default function MakloonPartialReceipts({ step, mkoId, onChanged }) {
           </li>
         ))}
       </ul>
+      {canClose && step.status === "issued" && perKiriman.length > 0 && held.length === 0 && (
+        <TutupLangkah mkoId={mkoId} step={step} onChanged={onChanged} />
+      )}
       {abs && (
         <p data-testid={`mko-step-partial-absorption-${step.seq}`} className="mt-1.5 border-t border-[#DCE7F7] pt-1.5 text-[#3C3C43]">
           Penerimaan akhir <b>{abs.final_ref}</b>{abs.final_dn ? ` (SJ ${abs.final_dn})` : ""} menyerap {abs.count} kiriman sebagian:

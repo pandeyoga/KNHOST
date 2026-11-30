@@ -420,6 +420,85 @@ async def test_G6B_T5_U18_teruskan_tidak_membawa_roll_kiriman_di_gudang(klien, k
     assert {x["roll_id"] for x in ap._lots_tagihan(s1, bill)} == akhir_ids and kroll not in akhir_ids
 
 
+async def tutup(db, mko):
+    """Tutup langkah: penerimaan akhir TANPA hasil tambahan (semua hasil sudah datang per kiriman)."""
+    from services.makloon_order_service import receive_step
+    order = await db.makloon_orders.find_one({"id": mko}, {"_id": 0, "target_warehouse_id": 1})
+    with _filter_larik():
+        await receive_step(mko, 1, {"actual_output_qty": 0, "output_warehouse_id": order["target_warehouse_id"],
+                                    "rolls": []}, actor_name="Uji G6-B T5")
+    return (await db.makloon_orders.find_one({"id": mko}, {"_id": 0}))["steps"][0]
+
+
+async def test_G6B_T5_U19_semua_datang_per_kiriman_langkah_bisa_ditutup(klien, kepala_admin, db, rantai):
+    """Tinjauan G6-B T5 (probe P6): kiriman 5.000 yd (f = 1, bahan habis) lalu tutup langkah (hasil tambahan 0) → langkah
+    diterima, total 5.000 yd, selisih hasil dinilai (sesuai perkiraan → tanpa klaim), tanpa jurnal penutup (nilai 0),
+    WIP SPK 0, rekon MK-1 tidak bergeser."""
+    d = rantai
+    awal = await rekon_wip()
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        await kiriman(db, d, mko, 5_000)
+        s = await tutup(db, mko)
+    assert (s["status"], s["actual_output_qty"], s["output_value"]) == ("received", 5_000.0, 45_000_000.0)
+    assert (s.get("claim") or {}).get("status") in (None, "none")
+    assert not (s.get("tutup_kiriman") or {}).get("nilai")
+    assert await wip_spk(db, mko) == 0.0 and await rekon_wip() == awal
+
+
+async def test_G6B_T5_U20_tutup_menagih_borongan_dan_sisa_bahan_ke_roll_kiriman(klien, kepala_admin, db, rantai):
+    """Kontrak per lot Rp 3.000.000; kiriman 4.000 yd (f = 0,8 → bahan 32.000.000, jasa 0, roll 8.000/yd). Tutup langkah:
+    sisa bahan 200 kg = 8.000.000 + jasa lot 3.000.000 = Rp 11.000.000 → menaikkan biaya roll kiriman (masih di gudang)
+    11.000.000 ÷ 4.000 = 2.750/yd → 10.750; jurnal penutup Dr 1-1300 / Cr 1-1350 11.000.000; tagihan jasa 3.000.000."""
+    d = rantai
+    awal = await rekon_wip()
+    k_lot = f"klot2_g6bt5_{uuid.uuid4().hex[:6]}"
+    await db.supplier_contracts.insert_one({
+        "id": k_lot, "contract_number": f"KSC/SCT-LOT2-{k_lot[-4:]}", "contract_type": "makloon",
+        "partner_kind": "makloon", "partner_id": d["mA"], "process_type": "tenun", "tariff_basis": "lot",
+        "tariff_rate": 3_000_000, "shrinkage_pct": 3, "status": "active", "entity_id": KSC,
+        "tariff_qty_source": "output"})
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d, kontrak=k_lot)
+        await kiriman(db, d, mko, 4_000)
+        kroll = (await langkah(db, mko))["partial_receipts"][0]["lots"][0]["roll_id"]
+        s = await tutup(db, mko)
+    assert s["status"] == "received" and s["tutup_kiriman"]["nilai"] == 11_000_000.0
+    assert (await db.vendor_bills.find_one({"id": s["service_bill_id"]}, {"_id": 0}))["net_amount"] == 3_000_000.0
+    je = await jurnal(db, "subcon_tutup_kiriman", f"{mko}:1")
+    assert jumlah(je, "1-1300") == 11_000_000.0 and jumlah(je, "1-1350") == -11_000_000.0
+    r = await db.inventory_rolls.find_one({"id": kroll}, {"_id": 0})
+    assert round(r["unit_cost"], 2) == 10_750.0
+    assert s["output_value"] == 43_000_000.0 and await wip_spk(db, mko) == 0.0 and await rekon_wip() == awal
+
+
+async def test_G6B_T5_U21_tutup_dengan_roll_kiriman_terjual_butuh_akun_selisih(klien, kepala_admin, db, rantai):
+    """Roll kiriman sudah terkirim ke pelanggan saat langkah ditutup dengan nilai penutup > 0: bagiannya ke akun
+    `makloon.selisih_harga_jasa` (O9-2 b) — tanpa pemetaan ditolak 409 SEBELUM tulisan apa pun (langkah tetap issued)."""
+    from fastapi import HTTPException
+
+    from services import gl_mapping_service as glm
+    d = rantai
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        await kiriman(db, d, mko, 4_000)                     # f = 0,8 → sisa bahan 8.000.000 di mitra
+        kroll = (await langkah(db, mko))["partial_receipts"][0]["lots"][0]["roll_id"]
+        await db.inventory_rolls.update_one({"id": kroll}, {"$set": {"status": "delivered", "length_remaining": 0.0}})
+        with pytest.raises(HTTPException) as e:
+            await tutup(db, mko)
+        assert e.value.status_code == 409 and "belum dipetakan" in e.value.detail
+        s = await langkah(db, mko)
+        assert s["status"] == "issued" and await sisa_mitra(db, mko) == (200.0, 8_000_000.0)
+        await glm.set_mapping("makloon.selisih_harga_jasa", KSC, "6-4000", "uji G6-B T5 U21", AKTOR)
+        try:
+            s = await tutup(db, mko)
+        finally:
+            await glm.reset_mapping("makloon.selisih_harga_jasa", KSC, "pulihkan uji G6-B T5 U21", AKTOR)
+    je = await jurnal(db, "subcon_tutup_kiriman", f"{mko}:1")
+    assert jumlah(je, "6-4000") == 8_000_000.0 and jumlah(je, "1-1350") == -8_000_000.0
+    assert await wip_spk(db, mko) == 0.0
+
+
 def test_G6B_T5_U13_cetak_spk_menyebut_kiriman_jadi_stok():
     """Cetakan SPK (riwayat kiriman bertahap): kiriman per kiriman bukan "Digabung ke penerimaan akhir"."""
     from services.pdf_resolvers import _mko_partial_tables

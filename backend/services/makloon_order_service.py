@@ -1665,11 +1665,24 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         actual_by = round(actual_by + sum(float(x.get("by_qty") or 0) for x in kir), 2)
         if not data.get("byproduct_lot"):
             data = {**data, "byproduct_lot": next((x.get("byproduct_lot") for x in kir if x.get("byproduct_lot")), "")}
-    if actual_out <= 0:
+    # G6-B R1 (T5) — TUTUP LANGKAH: seluruh hasil sudah datang per kiriman → penerimaan akhir tanpa hasil tambahan
+    # (qty 0, tanpa roll) menyelesaikan langkah: selisih hasil dinilai, sisa bahan di mitra & jasa yang ditunda (basis
+    # lot/borongan) menjadi NILAI PENUTUP yang dibagi ke roll kiriman (O9-2 b: yang masih ada naik nilainya, bagian yang
+    # sudah keluar ke akun `makloon.selisih_harga_jasa`).
+    tutup = bool(kir) and actual_out <= 0 and not rolls_in
+    if actual_out <= 0 and not tutup:
         raise HTTPException(status_code=400, detail="Qty output aktual harus > 0")
     # LOT manual WAJIB (keputusan user §13.3). Bila rolls kosong → tolak.
-    if not rolls_in:
+    if not rolls_in and not tutup:
         raise HTTPException(status_code=400, detail="Minimal 1 roll output dengan LOT manual wajib diisi")
+    kir_lots = [lt for x in kir for lt in x.get("lots") or []]
+    if tutup:   # PERIKSA dini (tanpa tulisan): bagian roll kiriman yang sudah keluar butuh akun selisih (H4)
+        from services import makloon_ap_service as _ap_t
+        if float((await _ap_t.bagi_nilai(kir_lots, 100.0, naik=True)).get("out_amount") or 0) > 0.005:
+            sisa_bahan = await sb.subcon_qty_by_ref(step["issue_ref"])
+            if sisa_bahan > 0 or float(order.get("service_absorption_pending") or 0) > 0 \
+                    or await _ap_t.tarif_di_akhir(step):
+                await _ap_t.akun_wajib(_ap_t.AKUN_SELISIH_JASA, order.get("entity_id") or "")
     sum_rolls = round(sum(float(r.get("length") or 0) for r in rolls_in), 2)
     if abs(sum_rolls - actual_out) > 0.5:
         raise HTTPException(status_code=400,
@@ -1847,6 +1860,13 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     by_unit_cost = round(sisa_value / actual_by, 4) if (actual_by > 0 and sisa_value > 0) else 0.0
 
     output_value = round(wip_total - sisa_value, 2)
+    tutup_kiriman = None
+    if tutup:   # nilai penutup → roll kiriman (potret pembagian; biaya roll & jurnal lewat resep langkah)
+        from services import makloon_ap_service as _ap_t
+        split_t = await _ap_t.bagi_nilai(kir_lots, output_value, naik=True) if output_value > 0.005 else {}
+        tutup_kiriman = {"nilai": output_value, "ref": f"{mko_id}:{seq}:tutup", "at": now_iso(),
+                         **{k: split_t.get(k, 0.0) for k in ("rate", "inventory_amount", "wip_amount", "out_amount")},
+                         "per_roll": split_t.get("per_roll") or []}
     # W2-001 — basis costing kanonik = panjang roll TERUKUR (yang benar-benar lahir), bukan qty deklarasi;
     # Σ nilai roll = nilai kapitalisasi (residual pembulatan ditaruh di roll terakhir).
     cost_qty = sum_rolls if sum_rolls > 0 else actual_out
@@ -1966,6 +1986,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         "absorbed_service_steps": absorbed_from,
         # Langkah terakhir — karantina QC / journey hasil (None = langkah tengah, perilaku lama).
         "receipt_qc": prog.get("receipt_qc") or None,
+        "tutup_kiriman": tutup_kiriman,   # G6-B R1 — langkah ditutup tanpa hasil tambahan (None = penerimaan biasa)
         "gl_status": "pending",   # PK-18 — jurnal jasa + terima diterbitkan sesudah tulisan akhir
     })
     if absorbed > 0:

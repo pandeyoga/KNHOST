@@ -158,7 +158,8 @@ def makloon_step_amount(step: Dict[str, Any]) -> float:
     if step.get("status") == "received":
         if _moves(step):
             return round(float(step.get("output_value") or 0) + float(step.get("byproduct_value") or 0)
-                         - float(step.get("kiriman_value") or 0), 2)
+                         - float(step.get("kiriman_value") or 0)
+                         - float((step.get("tutup_kiriman") or {}).get("nilai") or 0), 2)
         return round(float(step.get("service_value") or 0), 2)
     return round(float(step.get("material_value") or 0), 2)
 
@@ -220,6 +221,14 @@ async def post_makloon_step(order: Dict[str, Any], seq: int) -> None:
     if _moves(step) and step.get("status") == "received":
         await gl.post_subcon_receipt(mko_id=mko, step_seq=int(seq), entity_id=eid,
                                      amount=makloon_step_amount(step), label=label)
+    # G6-B R1 (T5) — langkah ditutup tanpa hasil tambahan: nilai penutup ke roll kiriman (potret, idempoten) lalu jurnal.
+    tk = step.get("tutup_kiriman") or {}
+    if step.get("status") == "received" and float(tk.get("nilai") or 0) > 0.005:
+        from services import makloon_ap_service as _ap_t
+        await _ap_t.terapkan_ke_roll(tk["ref"], tk.get("per_roll") or [], naik=True, actor="system",
+                                     alasan="makloon_tutup_kiriman")
+        await gl.post_subcon_tutup_kiriman(mko_id=mko, step_seq=int(seq), entity_id=eid, split=tk, label=label,
+                                           date=tk.get("at") or "")
     # G6-B (O9-5) — klaim "terima dengan catatan" berperlakuan ke beban: biaya roll turun (potret, idempoten) lalu jurnal.
     klaim = step.get("claim") or {}
     sa = (klaim.get("effect") or {}).get("susut_abnormal") or {}
@@ -854,7 +863,8 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "posters": ("post_subcon_issue", "post_subcon_service", "post_subcon_receipt", "reverse_subcon_issue",
                     "post_subcon_service_invoice",   # MP-T4b (K-78) — faktur mitra dicocokkan: GR/IR → hutang
                     "post_subcon_invoice_variance",   # G6-B (O9-2 b) — selisih faktur ke nilai kain / akun selisih
-                    "post_makloon_susut_abnormal"),   # G6-B (O9-5) — susut di atas toleransi tanpa klaim ke beban
+                    "post_makloon_susut_abnormal",   # G6-B (O9-5) — susut di atas toleransi tanpa klaim ke beban
+                    "post_subcon_tutup_kiriman"),   # G6-B R1 — langkah per kiriman ditutup: nilai penutup ke roll
         "retry": _retry_makloon_step},
     "cut_waste": {
         "label": "Susut Potong", "collection": "inventory_movements",

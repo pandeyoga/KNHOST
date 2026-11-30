@@ -2565,6 +2565,31 @@ async def post_subcon_invoice_variance(*, bill_id: str, entity_id: str, split: D
         source_label=label, ref={"mko_id": mko_id, "vendor_bill_id": bill_id} if mko_id else None)
 
 
+async def post_subcon_tutup_kiriman(*, mko_id: str, step_seq: int, entity_id: str, split: Dict[str, Any],
+                                    label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
+    """G6-B R1 (T5; O9-4 + O9-2 b) — langkah yang seluruh hasilnya datang per kiriman DITUTUP tanpa hasil tambahan:
+    nilai penutup (sisa bahan di mitra + jasa yang ditagih di akhir + jasa murni tertunda − barang sisa) keluar dari WIP
+    ke roll kiriman: Dr 1-1300 porsi roll di gudang + Dr 1-1350 porsi roll di mitra berikut + Dr akun
+    `makloon.selisih_harga_jasa` porsi roll yang sudah keluar / Cr 1-1350 nilai penutup. Idempoten per (SPK, langkah)."""
+    nilai = round(float(split.get("nilai") or 0), 2)
+    src = f"{mko_id}:{step_seq}"
+    if nilai <= EPS or not mko_id or await _already_posted("subcon_tutup_kiriman", src):
+        return None
+    await seed_default_coa()
+    desc = f"Tutup langkah makloon per kiriman {label}".strip()
+    lines: List[Dict[str, Any]] = []
+    for kunci, akun in (("inventory_amount", {"account_code": ACC_PERSEDIAAN}),
+                        ("wip_amount", {"account_code": ACC_WIP_SUBCON}),
+                        ("out_amount", {"account_key": "makloon.selisih_harga_jasa"})):
+        v = round(float(split.get(kunci) or 0), 2)
+        if v > EPS:
+            lines.append({**akun, "debit": v, "credit": 0.0, "description": desc})
+    lines.append({"account_code": ACC_WIP_SUBCON, "debit": 0.0, "credit": nilai, "description": desc})
+    return await _insert_entry(lines=lines, description=desc, date=date or now_iso(),
+                               source_type="subcon_tutup_kiriman", source_id=src, entity_id=entity_id,
+                               created_by="system", source_label=label)
+
+
 async def post_subcon_receipt(*, mko_id: str, step_seq: int, entity_id: str,
                               amount: float, label: str = "", date: str = "",
                               part: str = "") -> Optional[Dict[str, Any]]:

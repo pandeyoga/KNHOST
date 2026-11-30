@@ -117,3 +117,22 @@ test("kiriman per kiriman tampil sudah jadi stok tanpa tombol batal; kiriman dit
   expect(q("mko-partial-cancel-btn-1-GRN-1")).toBeNull();
   expect(q("mko-partial-cancel-btn-1-GRN-2")).not.toBeNull();
 });
+
+
+test("tutup langkah: tombol hanya bila semua kiriman per kiriman & boleh menerima; kirim qty 0 tanpa roll", async () => {
+  const done = jest.fn();
+  const step = { seq: 1, status: "issued", output_unit: "yard", partial_receipts: [
+    { grn_id: "g1", grn_number: "GRN-1", out_qty: 5000, rolls: [{}], mode: "per_kiriman", posted: true, n: 1, value: 1 }] };
+  await mount(<MakloonPartialReceipts step={step} mkoId="mko_1" />);
+  expect(q("mko-step-tutup-btn-1")).toBeNull();
+  for (const r of roots) await act(async () => r.unmount());
+  roots = []; document.body.innerHTML = "";
+  await mount(<MakloonPartialReceipts step={step} mkoId="mko_1" canClose onChanged={done} />);
+  await act(async () => q("mko-step-tutup-btn-1").click());
+  expect(mockPost).not.toHaveBeenCalled();
+  await act(async () => q("mko-step-tutup-ya-1").click());
+  await flush();
+  expect(mockPost.mock.calls[0][0]).toBe("/api/makloon-orders/mko_1/receive");
+  expect(mockPost.mock.calls[0][1]).toEqual({ step_seq: 1, actual_output_qty: 0, rolls: [] });
+  expect(done).toHaveBeenCalled();
+});
