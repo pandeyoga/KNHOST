@@ -211,12 +211,15 @@ async def sales_queues(actor, scope, ids) -> List[Dict[str, Any]]:
 
     waiting = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": {"$in": ["waiting_approval", "waiting_stock"]}}))
     approved = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": "approved"}))
-    rejected = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": {"$in": ["rejected", "cancelled"]}, "updated_at": {"$gte": _days_ago(7)}}))
+    # G2-D (4a, audit 12-CC-05) — jendela "Ditolak / dibatalkan" = `sales.meja_ditolak_hari` (bawaan 7; satu angka grup).
+    from services.nilai_pengaturan import nilai
+    hari_tolak = int(await nilai("sales.meja_ditolak_hari", ""))
+    rejected = await _find("sales_orders", _mine({"order_type": {"$ne": "sample"}, "status": {"$in": ["rejected", "cancelled"]}, "updated_at": {"$gte": _days_ago(hari_tolak)}}))
     samples = await _find("sales_orders", _mine({"order_type": "sample", "status": {"$nin": ["done", "cancelled", "expired", "rejected"]}}))
     return [
         _queue("so_menunggu", "Pesanan saya menunggu", "Menunggu ACC manajer atau stok — pantau, jangan janji tanggal kirim dulu.", _so_rows(waiting, "Lihat"), action_label="Lihat", owner="sales", value_label=TOTAL_LABEL),
         _queue("so_konfirmasi", "Disetujui — konfirmasi ke pelanggan", "Kabari pelanggan; admin sales akan memproses.", _so_rows(approved, "Lihat"), action_label="Lihat", owner="sales", value_label=TOTAL_LABEL),
-        _queue("so_ditolak", "Ditolak / dibatalkan (7 hari)", "Hubungi pelanggan & ajukan ulang bila perlu.", _so_rows(rejected, "Lihat"), action_label="Lihat", owner="sales", value_label=TOTAL_LABEL),
+        _queue("so_ditolak", f"Ditolak / dibatalkan ({hari_tolak} hari)", "Hubungi pelanggan & ajukan ulang bila perlu.", _so_rows(rejected, "Lihat"), action_label="Lihat", owner="sales", value_label=TOTAL_LABEL),
         _queue("sampel_saya", "Pesanan sample saya", "Pesanan berisi baris sample yang sedang dipotong / disiapkan gudang.",
                _so_rows(samples, "Lihat"), action_label="Lihat", owner="sales", value_kind="count", value_label="Item"),
     ]

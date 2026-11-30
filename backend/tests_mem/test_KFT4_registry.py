@@ -45,6 +45,9 @@ CRT3_PEMBAYARAN_PELANGGAN = 9
 #: G1-A — `finance.tunai_belum_disetor_dihitung` (10-CC-01, Syarat bayar) dan `payment.alasan_min_huruf` (10-CC-03,
 #: Kwitansi pelanggan) di "Pembayaran pelanggan".
 G1A_PEMBAYARAN_PELANGGAN = 2
+#: G2-D (T7) — `ar.followup_cooldown_days`, `ar.collection_horizon_days`, tiga `ar.meja_kredit_*_hari` di "Pembayaran
+#: pelanggan" › sub-judul baru "Penagihan & Meja Kredit".
+G2D_PEMBAYARAN_PELANGGAN = 5
 #: Editor KF-T4 (tabel "Editor baru") memberi PILIHAN pada daftar yang dulu tanpa pilihan: urutan alokasi dan sumbu
 #: varian. Nilai pilihan kunci lain tidak boleh berubah.
 PILIHAN_BARU = {"allocation.priority_order", "rnd.variant_axes_default", "rnd.variant_axes_optional"}
@@ -162,7 +165,7 @@ async def test_KFT4_U4_effective_menerima_id_kelompok_lama(klien, kepala_admin):
     assert items and {it["group"] for it in items} == {"pembayaran-pelanggan"}
     assert len(items) == len(registry.by_group("pembayaran-pelanggan")) == 24 + KFT7_PEMBAYARAN_PELANGGAN \
         + CRT1_PEMBAYARAN_PELANGGAN + PMT2_PEMBAYARAN_PELANGGAN + PMT3_PEMBAYARAN_PELANGGAN \
-        + PMT4_PEMBAYARAN_PELANGGAN + CRT3_PEMBAYARAN_PELANGGAN + G1A_PEMBAYARAN_PELANGGAN
+        + PMT4_PEMBAYARAN_PELANGGAN + CRT3_PEMBAYARAN_PELANGGAN + G1A_PEMBAYARAN_PELANGGAN + G2D_PEMBAYARAN_PELANGGAN
     r = await klien.get("/api/config/effective", headers=kepala_admin, params={"group": "dokumen"})
     assert r.status_code == 200, r.text
     assert {it["group"] for it in r.json()["items"]} == {"persetujuan"}

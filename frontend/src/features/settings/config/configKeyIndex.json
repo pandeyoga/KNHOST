@@ -2590,6 +2590,42 @@
    "stok",
    "laris-lambat"
   ],
+  "notif.ar_overdue_critical_days": [
+   "persetujuan",
+   "pemberitahuan"
+  ],
+  "ar.followup_cooldown_days": [
+   "pembayaran-pelanggan",
+   "penagihan"
+  ],
+  "ar.collection_horizon_days": [
+   "pembayaran-pelanggan",
+   "penagihan"
+  ],
+  "ar.meja_kredit_jatuh_tempo_hari": [
+   "pembayaran-pelanggan",
+   "penagihan"
+  ],
+  "ar.meja_kredit_kaji_ulang_hari": [
+   "pembayaran-pelanggan",
+   "penagihan"
+  ],
+  "ar.meja_kredit_riwayat_hari": [
+   "pembayaran-pelanggan",
+   "penagihan"
+  ],
+  "sales.meja_ditolak_hari": [
+   "persetujuan",
+   "meja-kerja"
+  ],
+  "desk.umur_jingga_hari": [
+   "persetujuan",
+   "meja-kerja"
+  ],
+  "desk.umur_merah_hari": [
+   "persetujuan",
+   "meja-kerja"
+  ],
   "budget.mode": [
    "pajak-pembukuan",
    "tutup-buku"

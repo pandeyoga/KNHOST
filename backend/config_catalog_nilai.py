@@ -330,3 +330,84 @@ E("inventory.stock_analytics.age_buckets", group="stok", section="laris-lambat",
   consumers=("services/stock_analytics_service.py:compute_stock_analytics",
              "services/stock_analytics_service.py:_kelompok_bawaan"),
   risk="low")
+
+# ── Penagihan & Meja Kredit (T7; audit 05-A2-5, A2-8, A2-9, A2-10) ─────────────────────────────────────────────────────
+E("notif.ar_overdue_critical_days", group="persetujuan", section="pemberitahuan", type="duration", default=30, min=0,
+  max=365, step=1, unit="hari", scopes=_GE, permission=("scheduler", "configure"), **_TIDAK_BERTANGGAL,
+  label="Piutang kritis bila telat lebih dari (hari)",
+  help="Pemberitahuan harian piutang jatuh tempo ditandai kritis (merah) bila tagihan tertua pelanggan telat lebih dari "
+       "sekian hari; di bawahnya ditandai peringatan. 0 = setiap piutang yang telat ditandai kritis.",
+  impact="Warna dan tingkat pemberitahuan \"Piutang jatuh tempo\" untuk Finance dan sales pemegang pelanggan berubah.",
+  example="30 → pelanggan telat 20 hari: peringatan; telat 45 hari: kritis",
+  consumers=("services/alert_service.py:job_ar_overdue",), risk="low")
+
+E("ar.followup_cooldown_days", group="pembayaran-pelanggan", section="penagihan", type="duration", default=7, min=0,
+  max=90, step=1, unit="hari", scopes=_GE, **_TIDAK_BERTANGGAL, **_P,
+  label="Jangan tawarkan tagih ulang selama (hari)",
+  help="Sesudah pesanan dicatat \"sudah ditagih\", pesanan itu tidak ditawarkan untuk ditagih lagi selama sekian hari. "
+       "0 = selalu ditawarkan lagi.",
+  impact="Tanda \"sudah diingatkan\" dan tombol \"Catat sudah ditagih\" di Meja Admin Sales dan Meja Keuangan mengikuti "
+         "angka ini.",
+  example="7 → ditagih 1 Desember, ditawarkan lagi mulai 8 Desember",
+  consumers=("services/customer_service.py:collection_reminders",), risk="low")
+
+E("ar.collection_horizon_days", group="pembayaran-pelanggan", section="penagihan", type="duration", default=30, min=0,
+  max=365, step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
+  label="Meja: tagihan jatuh tempo dalam (hari)",
+  help="Antrean jatuh tempo di Meja Admin Sales dan Meja Keuangan memuat tagihan yang sudah lewat jatuh tempo dan yang "
+       "jatuh tempo paling lambat sekian hari lagi. 0 = hanya yang jatuh tempo hari ini atau sudah lewat.",
+  impact="Antrean \"Jatuh tempo & pengingat\" dan \"Jatuh tempo\" di meja kerja memuat lebih banyak atau lebih sedikit "
+         "tagihan.",
+  example="30 → tagihan jatuh tempo 20 hari lagi tampil; 40 hari lagi belum",
+  consumers=("services/work_desk_service.py:jendela_tagih",), risk="low")
+
+_JENDELA_KREDIT = {"permission": ("credit_profile", "approve"), **_TIDAK_BERTANGGAL}
+E("ar.meja_kredit_jatuh_tempo_hari", group="pembayaran-pelanggan", section="penagihan", type="duration", default=3,
+  min=0, max=90, step=1, unit="hari", scopes=_GE, **_JENDELA_KREDIT,
+  label="Meja Kredit: jatuh tempo dalam (hari)",
+  help="Antrean \"Jatuh tempo\" di Meja Kredit memuat tagihan yang sudah lewat dan yang jatuh tempo paling lambat "
+       "sekian hari lagi; naskah pengingat memakai tagihan yang sama. 0 = hanya yang jatuh tempo hari ini atau lewat.",
+  impact="Pelanggan muncul lebih awal atau lebih lambat di antrean Jatuh tempo Meja Kredit.",
+  example="3 → tagihan jatuh tempo 2 hari lagi tampil; 5 hari lagi belum",
+  consumers=("services/credit_desk_service.py:due_lines",), risk="low")
+E("ar.meja_kredit_kaji_ulang_hari", group="pembayaran-pelanggan", section="penagihan", type="duration", default=14,
+  min=0, max=180, step=1, unit="hari", scopes=_GE, **_JENDELA_KREDIT,
+  label="Meja Kredit: kaji ulang sebelum habis (hari)",
+  help="Plafon khusus atau bebas denda pelanggan yang berakhir paling lambat sekian hari lagi masuk antrean "
+       "\"Kaji ulang\". 0 = hanya yang berakhir hari ini atau sudah lewat.",
+  impact="Pengingat kaji ulang plafon dan bebas denda muncul lebih awal atau lebih lambat.",
+  example="14 → plafon khusus berakhir 10 hari lagi masuk antrean",
+  consumers=("services/credit_desk_service.py:_kaji_ulang",), risk="low")
+E("ar.meja_kredit_riwayat_hari", group="pembayaran-pelanggan", section="penagihan", type="duration", default=90,
+  min=1, max=365, step=1, unit="hari", scopes=_GE, **_JENDELA_KREDIT,
+  label="Meja Kredit: riwayat janji & tolak (hari)",
+  help="Janji bayar yang dicatat dalam sekian hari terakhir tampil di antrean \"Janji bayar\", dan penolakan izin kredit "
+       "dalam rentang yang sama dihitung di antrean \"Kaji ulang\".",
+  impact="Janji bayar lama hilang dari antrean lebih cepat (angka kecil) atau lebih lambat (angka besar).",
+  example="90 → janji dicatat 100 hari lalu tidak tampil lagi",
+  consumers=("services/credit_desk_service.py:_janji_bayar", "services/credit_desk_service.py:_kaji_ulang"),
+  risk="low")
+
+# ── Meja kerja (T7; audit 12-CC-05) — jendela antrean Sales dan warna umur baris kartu antrean ─────────────────────────
+E("sales.meja_ditolak_hari", group="persetujuan", section="meja-kerja", type="duration", default=7, min=1, max=90,
+  step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
+  label="Meja Sales: pesanan ditolak tampil (hari)",
+  help="Pesanan sales yang ditolak atau dibatalkan tetap tampil di antrean \"Ditolak / dibatalkan\" Meja Saya selama "
+       "sekian hari sejak terakhir diubah.",
+  impact="Judul dan isi antrean Ditolak / dibatalkan di meja sales mengikuti angka ini.",
+  example="7 → pesanan ditolak 1 Desember tampil sampai 8 Desember",
+  consumers=("services/role_desk_service.py:sales_queues",), risk="low")
+E("desk.umur_jingga_hari", group="persetujuan", section="meja-kerja", type="duration", default=3, min=1, max=90,
+  step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
+  label="Meja kerja: umur jingga mulai (hari)",
+  help="Baris antrean di meja kerja yang sudah menunggu sekian hari ditulis jingga.",
+  impact="Warna umur baris antrean di Meja Saya, Meja Keuangan, Meja Admin Sales, dan meja lain berubah.",
+  example="3 → dokumen menunggu 4 hari ditulis jingga",
+  consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_merah_hari",), risk="low")
+E("desk.umur_merah_hari", group="persetujuan", section="meja-kerja", type="duration", default=7, min=1, max=180,
+  step=1, unit="hari", scopes=_G, **_TIDAK_BERTANGGAL, **_P,
+  label="Meja kerja: umur merah mulai (hari)",
+  help="Baris antrean yang sudah menunggu sekian hari, atau yang sudah lewat jatuh tempo, ditulis merah.",
+  impact="Warna umur baris antrean di Meja Saya, Meja Keuangan, Meja Admin Sales, dan meja lain berubah.",
+  example="7 → dokumen menunggu 8 hari ditulis merah",
+  consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_jingga_hari",), risk="low")

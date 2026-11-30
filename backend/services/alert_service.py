@@ -75,7 +75,9 @@ async def job_ar_overdue() -> Dict[str, Any]:
     for r in rows[:maks]:
         days = int(r.get("oldest_days", 0) or 0)
         overdue = float(r.get("overdue", 0) or 0)
-        sev = "critical" if days > 30 else "warning"
+        # G2-D (4a, audit 05-A2-5) — "kritis" bila telat lebih dari `notif.ar_overdue_critical_days` (bawaan 30).
+        kritis = int(await policy.threshold("notif.ar_overdue_critical_days", r.get("entity_id") or ""))
+        sev = "critical" if days > kritis else "warning"
         body = (f"{_rp(overdue)} lewat jatuh tempo (tertua {days} hari) dari "
                 f"{r.get('orders', 0)} order. Segera tagih / follow-up.")
         created += len(await policy.notify(

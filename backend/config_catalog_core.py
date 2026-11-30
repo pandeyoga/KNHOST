@@ -1264,9 +1264,12 @@ E("notif.ap_due_soon_days", group="notifikasi", section="tenggat-pengingat", typ
   label="Ingatkan hutang jatuh tempo dalam (hari)",
   help="Tagihan pemasok yang jatuh tempo dalam sekian hari atau sudah lewat diingatkan. 0 = hanya yang sudah "
        "lewat jatuh tempo (dan jatuh tempo hari ini).",
-  impact="Makin besar, makin awal tagihan diingatkan ke penerima pengingat hutang.",
+  impact="Makin besar, makin awal tagihan diingatkan ke penerima pengingat hutang. Antrean \"Hutang jatuh tempo\" Meja "
+         "Keuangan dan angka \"Jatuh tempo n hari\" di kartu pemasok memakai angka yang sama.",
   example="7 → tagihan yang jatuh tempo 5 hari lagi ikut diingatkan",
-  consumers=("services/alert_service.py:job_ap_due",), **_KPT7)
+  # G2-D (4a, audit 05-A2-10, 12-CC-05) — antrean meja & kartu pemasok dulu menulis 7 hari sendiri (satu angka satu pemilik).
+  consumers=("services/alert_service.py:job_ap_due", "services/work_desk_service.py:finance_desk",
+             "services/party_card.py:supplier_card"), **_KPT7)
 
 E("notif.wo_released_stale_days", group="notifikasi", section="tenggat-pengingat", type="duration", default=3, min=1, max=90, step=1, unit="hari",
   label="Perintah kerja dirilis tertunda setelah",

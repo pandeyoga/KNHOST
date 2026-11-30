@@ -7,7 +7,7 @@
  * (tagihannya dibayar dari sana dengan satu form `PaySupplierModal`). Aksi lain membuka pop-up rincian baris dulu.
  * MN-T3 — nama pelanggan baris "Uang masuk perlu dicatat" membuka kartu pelanggan. Sumber angka:
  *  · antrean meja `GET /api/finance/desk` (G2-C2: pintu = salah satu izin antreannya; antrean disaring server dan
- *    membawa `izin`-nya) — uang masuk, selisih bayar, faktur pajak, nota kredit, hutang (PO) jatuh tempo ≤ 7 hari, denda,
+ *    membawa `izin`-nya) — uang masuk, selisih bayar, faktur pajak, nota kredit, hutang jatuh tempo ≤ `notif.ap_due_soon_days`, denda,
  *    piutang lewat jatuh tempo, sample berbayar, retur;
  *  · papan hutang `GET /api/home/finance` (`contra_bon.view` / `vendor_bill.view`, PK-17) — kontrabon menunggu
  *    verifikasi/ACC/sengketa, tagihan pemasok menunggu ACC (`approval_backlog_service`, INV-HOME-01);
@@ -87,7 +87,7 @@ export const PERLU_TINDAKAN = [
     queues: ["nota_batal_item"], hint: "Nota kredit batal item pesanan khusus menunggu tinjauan: koreksi nilai, terbitkan, atau batalkan." },
   { key: "hutang_jatuh_tempo", label: "Hutang jatuh tempo", izin: [["vendor_bill", "view"]],
     queues: ["hutang_jatuh_tempo"], boards: ["vendor_bill"],
-    hint: "Pesanan pembelian belum lunas yang lewat / ≤ 7 hari menuju jatuh tempo, dan tagihan pemasok menunggu ACC." },
+    hint: "Pesanan pembelian dan tagihan pemasok belum lunas yang lewat atau segera jatuh tempo (jumlah harinya di Pengaturan), dan tagihan pemasok menunggu ACC." },
   { key: "kontrabon", label: "Kontrabon menunggu", izin: [["contra_bon", "view"]],
     boards: ["contra_bon_verify", "contra_bon_approve", "contra_bon_dispute"],
     hint: "Kontrabon menunggu verifikasi berkas, persetujuan, atau penyelesaian sengketa — pemasok belum bisa dibayar." },
