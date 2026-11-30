@@ -146,7 +146,10 @@ async def test_G5B_R1_2_U3_periode_tertutup_dan_jurnal_gagal_tanpa_tulisan(klien
         assert await jumlah("journal_entries", {"source_type": "uang_muka_pemakaian_reversal",
                                                 "source_id": p["id"]}) == 0
         assert await _tersedia("sup_r12c") == 800_000
-    async with paksa_jurnal_gagal("periode", entity_id=KSC, period_key=now_iso()[:7]):
+    from services.book_date import tanggal_buku
+    # Tinjauan akhir G6 I-1 — pembalik potongan bertanggal `tanggal_buku()` (WIB): bulan yang ditutup = bulan WIB, bukan
+    # bulan UTC (pukul 00.00–07.00 WIB tanggal 1 keduanya berbeda bulan).
+    async with paksa_jurnal_gagal("periode", entity_id=KSC, period_key=tanggal_buku()[:7]):
         r = await _batal(klien, kepala_admin, b, pay["id"])
     assert r.status_code == 409, r.text
     await utuh()

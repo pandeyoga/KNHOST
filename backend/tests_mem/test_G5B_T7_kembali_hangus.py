@@ -107,9 +107,13 @@ async def test_G5B_T7_U2_uang_muka_produk_kembali_dan_hangus_ditolak(klien, kepa
 async def test_G5B_T7_U3_periode_tertutup_tanpa_tulisan(klien, kepala_admin, db, siap, paksa_jurnal_gagal):
     uid = await siap["ump"](siap["vid"], 400_000, "jaminan")
     n_kas = await jumlah("cash_transactions", {})
-    async with paksa_jurnal_gagal("periode", entity_id=KSC, period_key=now_iso()[:7]):
+    # Tinjauan akhir G6 I-1 — bulan yang ditutup = bulan tanggal buku WIB (hangus bertanggal `tanggal_buku()`), bukan
+    # bulan UTC: pukul 00.00–07.00 WIB tanggal 1 keduanya berbeda bulan.
+    from services.book_date import tanggal_buku
+    hari = tanggal_buku()
+    async with paksa_jurnal_gagal("periode", entity_id=KSC, period_key=hari[:7]):
         r = await klien.post(f"/api/supplier-prepayments/{uid}/return", headers=kepala_admin,
-                             json={"amount": 100_000, "account_id": "rek_g5b7", "txn_date": now_iso()[:10]})
+                             json={"amount": 100_000, "account_id": "rek_g5b7", "txn_date": hari})
         assert r.status_code == 409, r.text
         r = await klien.post(f"/api/supplier-prepayments/{uid}/forfeit", headers=kepala_admin,
                              json={"amount": 100_000, "akun_beban": "6-4100", "alasan": "uji periode tertutup"})
