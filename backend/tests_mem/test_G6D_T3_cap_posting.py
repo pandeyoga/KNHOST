@@ -272,3 +272,62 @@ async def test_G6D_T3_U9_batal_dokumen_jurnal_belum_saat_tolak(db, dunia):
                                         ("2-1100", "ada", SUP2, "pemanggil"), ("1-1100", None, None, None)]
     assert (await db.journal_entries.find_one({"id": asal["id"]}, {"_id": 0}))["reversed_by_entry_id"] == rev["id"]
     assert rev_reklas["lines"][0]["party_status"] == "campuran" and reklas["lines"][0]["party_status"] == "campuran"
+
+
+# ─── Putaran perbaikan 1 — cairkan saldo kredit lewat kasus: buku saldo & kas terjadi bersama atau tidak sama sekali ──
+async def _cairkan(klien, kepala_admin, rek: str, cust: str, nominal: float):
+    """ALUR: kasus "pengembalian dana ke pelanggan" → aksi `refund_store_credit`. → (kasus, jawaban resolve)."""
+    r = await klien.post("/api/finance-cases", headers=kepala_admin, json={
+        "case_type": "refund_pelanggan", "amount": nominal, "customer_id": cust, "entity_id": KSC,
+        "source": {"kind": "manual", "label": "uji G6-D T3 cairkan"}})
+    assert r.status_code == 200, r.text
+    case = r.json()
+    r = await klien.post(f"/api/finance-cases/{case['id']}/resolve", headers=kepala_admin, json={
+        "action": "refund_store_credit", "reason_code": "customer_refund_request", "customer_id": cust,
+        "amount": nominal, "account_id": rek})
+    return case, r
+
+
+async def test_G6D_T3_U10_cairkan_saldo_kredit_ditolak_tanpa_sisa(klien, db, kepala_admin, dunia, monkeypatch):
+    """Tinjauan T3 I2: `tolak` + pihak tak ditemukan → kas DITOLAK sebelum tersimpan (PERIKSA pihak di pembuat kas);
+    buku saldo kredit yang sudah dikurangi dikembalikan; tidak ada kas `failed` yang tak bisa diulang."""
+    from services import party_resolver as pr
+    from services import store_credit_service as scs
+    cust = _id("cus")
+    await db.customers.insert_one({"id": cust, "name": "Toko Cair", "entity_id": KSC, "status": "active"})  # FIXTURE
+    await scs.issue(customer_id=cust, entity_id=KSC, amount=60_000, ref_type="uji", ref_id=_id("ret"), note="uji")
+
+    async def _tak_ketemu(je, cache, jenis=("pelanggan", "pemasok", "karyawan")):
+        return {j: "" for j in jenis}
+    monkeypatch.setattr(pr, "pihak_jurnal", _tak_ketemu)
+    await _tolak(True)
+    try:
+        case, r = await _cairkan(klien, kepala_admin, dunia["rek"], cust, 40_000)
+    finally:
+        await _tolak(False)
+    assert r.status_code in (400, 409), r.text
+    assert "2-1450" in r.text and "tanpa pihak" in r.text, r.text
+    assert await scs.balance(cust, KSC) == 60_000                                  # saldo kembali utuh
+    assert await db.cash_transactions.count_documents({"ref_id": case["id"]}) == 0  # tidak ada kas tertinggal
+    assert await db.journal_entries.count_documents({"ref.reverses_entry_id": {"$exists": False},
+                                                     "lines.account_code": "2-1450", "source_id": case["id"]}) == 0
+
+
+async def test_G6D_T3_U11_cairkan_saldo_kredit_berpihak_saat_tolak(klien, db, kepala_admin, dunia):
+    """Alur sah saat `tolak`: kas + jurnal Dr 2-1450 berpihak pelanggan kasus (kas menyimpan `customer_id`)."""
+    from services import store_credit_service as scs
+    cust = _id("cus")
+    await db.customers.insert_one({"id": cust, "name": "Toko Cair 2", "entity_id": KSC, "status": "active"})
+    await scs.issue(customer_id=cust, entity_id=KSC, amount=60_000, ref_type="uji", ref_id=_id("ret"), note="uji")
+    await _tolak(True)
+    try:
+        case, r = await _cairkan(klien, kepala_admin, dunia["rek"], cust, 40_000)
+    finally:
+        await _tolak(False)
+    assert r.status_code == 200, r.text
+    assert await scs.balance(cust, KSC) == 20_000
+    kas = await db.cash_transactions.find_one({"ref_type": "finance_case", "ref_id": case["id"]}, {"_id": 0})
+    assert kas["customer_id"] == cust and kas["gl_status"] == "posted", kas
+    je = await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": kas["id"]}, {"_id": 0})
+    ln = next(x for x in je["lines"] if x["account_code"] == "2-1450")
+    assert _pihak(ln) == ("pelanggan", cust, "dokumen", "ada"), ln

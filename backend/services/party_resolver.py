@@ -140,7 +140,8 @@ async def _sumber_pelanggan_dokumen(je: Dict[str, Any], cache: Dict[Tuple[str, s
         for coll in _KAS_PELANGGAN.get(rt, ()):   # G6-D putaran 1 — kas kasus / pengembalian dana pelanggan
             d = await _doc(coll, rid, cache)
             if d:
-                cid = d.get("customer_id") or ""
+                # kas menyimpan pelanggan yang uangnya keluar (aksi kasus) — lebih tepat dari pelanggan kasus
+                cid = txn.get("customer_id") or d.get("customer_id") or ""
                 if not cid:
                     cid, _o = await _pelanggan_pesanan(d.get("order_id"), cache)
                 return {**out, "customer_id": cid, "doc_type": DOC_PENYESUAIAN,

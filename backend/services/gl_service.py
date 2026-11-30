@@ -761,7 +761,8 @@ def _tanpa_bidang_pihak(ln: Dict[str, Any]) -> Dict[str, Any]:
 
 async def _cap_pihak(norm: List[Dict[str, Any]], *, source_type: str, source_id: str,
                      ref: Optional[Dict[str, Any]], entity_id: str,
-                     cache: Optional[Dict[Tuple[str, str], Any]] = None) -> List[Dict[str, Any]]:
+                     cache: Optional[Dict[Tuple[str, str], Any]] = None,
+                     pesan: str = "") -> List[Dict[str, Any]]:
     """G6-D T3 — baris akun pihak (`gl_mapping_service.party_accounts`) diberi `party_type`/`party_id`/`party_src`/
     `party_status` lewat SATU pemeta (`party_resolver.cap_baris`); bidang pihak di akun lain dibuang. Pemeta yang gagal
     tidak pernah menggagalkan posting (baris wajib → `belum`). Pengaturan `gl.pihak_wajib_akun_kontrol` = `tolak` →
@@ -799,7 +800,7 @@ async def _cap_pihak(norm: List[Dict[str, Any]], *, source_type: str, source_id:
         if await value_of(K_PIHAK_WAJIB, {"entity_id": entity_id}) == "tolak":
             ln = belum[0]
             info = akun[ln["account_code"]]
-            raise JournalValidationError(PESAN_TANPA_PIHAK.format(
+            raise JournalValidationError((pesan or PESAN_TANPA_PIHAK).format(
                 kode=ln["account_code"], akun=_reg.require(info["key"])["label"].lower(),
                 jenis=info["types"][0] if len(info["types"]) == 1 else "pihak"))
     return lines
@@ -4359,6 +4360,48 @@ async def reverse_cash_holding(holding_id: str, *, label: str = "",
         source_label=orig.get("source_label", ""), line_prefix="Pembalik", reason=label)
 
 
+def _lawan_kas_masuk(txn: Dict[str, Any]) -> str:
+    """Lawan akun kas MASUK selain kwitansi: kata kunci kategori (`CASH_IN_KEYWORDS`), bawaan akun penampung (tidak
+    menggelembungkan pendapatan). FASE G-8 — lawan akun EKSPLISIT menang (bunga/jasa giro dari layar rekonsiliasi)."""
+    contra = ACC_SUSPENSE
+    cat = (txn.get("category") or "").lower()
+    for kw, acc in CASH_IN_KEYWORDS:
+        if kw in cat:
+            contra = acc
+            break
+    return (txn.get("contra_account_code") or "").strip() or contra
+
+
+PESAN_TANPA_PIHAK_KAS = ("Kas tidak dicatat: baris akun {kode} ({akun}) jurnalnya belum punya {jenis} — {jenis} tidak "
+                         "ditemukan dari dokumen kas ini. Pengaturan PT ini menolak jurnal tanpa pihak; lengkapi "
+                         "dokumennya lalu ulangi.")
+
+
+async def periksa_pihak_kas(txn: Dict[str, Any]) -> None:
+    """G6-D putaran 1 (tinjauan T3 I2) — PERIKSA pihak SEBELUM kas tersimpan (`cash_ledger.create_cash`): PT yang memilih
+    `gl.pihak_wajib_akun_kontrol` = tolak dan jurnal kas yang akan terbit punya baris akun pihak wajib tanpa pihak →
+    `JournalValidationError` (pembuat kas → `CashRejected`, tidak ada tulisan; pemanggil yang sudah mengurangi buku
+    pembantu — cairkan saldo kredit lewat kasus — mengembalikannya). Baris = baris `_post_cash_transaction` (kas keluar:
+    `_lawan_kas_keluar`; kas masuk selain kwitansi: `_lawan_kas_masuk`); kwitansi & kas berjurnal induk dilewati
+    (pihaknya dari kwitansi / dokumen induk). Galat akun/rekening dibiarkan ke jalur jurnal biasa."""
+    ent = txn.get("owner_entity_id") or txn.get("entity_id") or ""
+    if not ent or txn.get("gl_posted") is True or (txn.get("direction") == "in" and txn.get("ref_type") == "ar_receipt"):
+        return
+    from services.config_resolver import value_of
+    if await value_of(K_PIHAK_WAJIB, {"entity_id": ent}) != "tolak":
+        return
+    amount = round(float(txn.get("amount") or 0), 2)
+    try:
+        kas = await _cash_account(txn, ent)
+        lines = (_balanced_pair(await _lawan_kas_keluar(txn, ent), kas, amount, "periksa pihak")
+                 if txn.get("direction") == "out" else _balanced_pair(kas, _lawan_kas_masuk(txn), amount, "periksa pihak"))
+    except Exception:  # noqa: BLE001 — bukan urusan pihak: jalur jurnal biasa yang melaporkannya
+        return
+    sid = str(txn.get("id") or "__periksa_kas__")
+    await _cap_pihak(lines, source_type="cash_transaction", source_id=sid, ref=None, entity_id=ent,
+                     cache={("cash_transactions", sid): {**txn, "id": sid}}, pesan=PESAN_TANPA_PIHAK_KAS)
+
+
 async def _post_cash_transaction(txn: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Mutasi kas: Dr/Cr Kas/Bank vs lawan akun berdasar ref_type / kategori.
 
@@ -4410,16 +4453,7 @@ async def _post_cash_transaction(txn: Dict[str, Any]) -> Optional[Dict[str, Any]
                 lines, adv_orders = await _receipt_lines(r, debit_acc=cash_acc, amount=amount, number=number,
                                                          desc=desc)
         else:
-            contra = ACC_SUSPENSE  # default netral (tidak menggelembungkan pendapatan)
-            cat = (txn.get("category") or "").lower()
-            for kw, acc in CASH_IN_KEYWORDS:
-                if kw in cat:
-                    contra = acc
-                    break
-            # FASE G-8 — lawan akun EKSPLISIT menang atas pencocokan kata kunci: bunga/jasa
-            # giro yang dibukukan dari layar rekonsiliasi memakai akun dari Pusat Pengaturan.
-            contra = (txn.get("contra_account_code") or "").strip() or contra
-            lines = _balanced_pair(cash_acc, contra, amount, f"{number} · {desc}")
+            lines = _balanced_pair(cash_acc, _lawan_kas_masuk(txn), amount, f"{number} · {desc}")
     else:  # out
         lines = _balanced_pair(await _lawan_kas_keluar(txn, je_entity), cash_acc, amount, f"{number} · {desc}")
 
