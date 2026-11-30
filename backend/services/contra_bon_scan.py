@@ -208,9 +208,12 @@ async def deduction_over_source() -> List[Dict[str, Any]]:
                     {"id": d["ref_id"]}, {"_id": 0, "total_amount": 1, "number": 1, "status": 1})
                 cap = _round((src or {}).get("total_amount"))
             else:
-                src = await db.cash_transactions.find_one(
-                    {"id": d["ref_id"]}, {"_id": 0, "amount": 1, "number": 1})
-                cap = _round((src or {}).get("amount"))
+                # G5-B putaran 2 (OS-1) — sumber uang muka: kas lebih bayar, Uang Muka Pemasok, atau kasus.
+                from core_utils import from_cents
+                from services import supplier_advance_service as sas
+                um = await sas.sumber_menurut_ref(d["ref_id"])
+                src = {"number": um["nomor"]} if um else None
+                cap = _round(from_cents(um["total"])) if um else 0.0
             if not src:
                 bad.append({"number": cb.get("number"), "ref_id": d["ref_id"],
                             "reason": "dokumen potongan sudah tidak ada"})
