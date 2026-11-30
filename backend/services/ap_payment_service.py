@@ -158,9 +158,11 @@ K_POTONG = "finance.potong_uang_muka_pemasok"
 
 async def usulan_potongan(bill: Dict[str, Any], amount: float = 0.0) -> Dict[str, Any]:
     """Usulan potongan uang muka untuk membayar `bill` dengan kas `amount` (tanpa tulisan). → `{aktif, ledger, pihak_id,
-    tersedia, ruang, usulan, versi, sumber}`. Kolam = (PT tagihan, pemasok tagihan, jenis hutang tagihan); jaminan tidak
-    pernah ikut. `usulan` = min(tersedia, sisa tagihan − kas) bila pengaturan `finance.potong_uang_muka_pemasok` PT ya,
-    selain itu 0 (pembayar tetap boleh memilih potongan sendiri)."""
+    tersedia, ruang, usulan, versi, sumber, rincian}`. Kolam = (PT tagihan, pemasok tagihan, jenis hutang tagihan); jaminan
+    tidak pernah ikut. `usulan` = min(tersedia, sisa tagihan − kas) bila pengaturan `finance.potong_uang_muka_pemasok` PT
+    ya, selain itu 0 (pembayar tetap boleh memilih potongan sendiri). G5 perbaikan akhir (T5 M2) — `rincian` = atribusi
+    usulan ke dokumen sumber (tertua dulu, `[{jenis, id, nomor, nominal}]`) untuk kalimat konfirmasi (form Bayar, Bayar
+    banyak, kartu Asisten)."""
     from services import supplier_advance_service as sas
     from services import vendor_kind as vk
     from services.config_resolver import value_of
@@ -170,9 +172,10 @@ async def usulan_potongan(bill: Dict[str, Any], amount: float = 0.0) -> Dict[str
     aktif = bool(await value_of(K_POTONG, {"entity_id": ent}))
     t = await sas.uang_muka_tersedia(ent, bill.get("supplier_id") or "", lg)
     ruang = _r(max(0.0, bill_financials(bill)["outstanding"] - _r(amount)))
+    usulan = _r(min(t["tersedia"], ruang)) if aktif else 0.0
     return {"aktif": aktif, "ledger": lg, "pihak_id": bill.get("supplier_id") or "", "tersedia": _r(t["tersedia"]),
-            "ruang": ruang, "usulan": _r(min(t["tersedia"], ruang)) if aktif else 0.0, "versi": t["versi"],
-            "sumber": t["sumber"]}
+            "ruang": ruang, "usulan": usulan, "versi": t["versi"], "sumber": t["sumber"],
+            "rincian": sas.bagi_fifo(t["sumber"], usulan) if usulan > EPS else []}
 
 
 async def _rencana_potongan(bill: Dict[str, Any], amount: float, potongan: Optional[float],
