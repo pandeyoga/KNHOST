@@ -305,7 +305,7 @@ async def _redeem_locked(*, customer_id: str, entity_id: Optional[str], amount: 
                 await gl_service.tag_advance_payment(oid, redemption_id)
         je = await gl_service.post_store_credit_redemption(
             redemption_id=redemption_id, entity_id=entity_id, amount=applied_total,
-            customer_label=label, date=now, advance=advance)
+            customer_label=label, date=now, advance=advance, customer_id=customer_id)   # G6-D — ID pihak jurnal
     except Exception as exc:
         await _aas.remove_unborn(redemption_id)   # PK-19 — penebusan tidak pernah sah → barisnya dicabut
         raise HTTPException(status_code=409, detail=f"Jurnal store credit gagal, penebusan dibatalkan: {exc}")
@@ -372,7 +372,8 @@ async def adjust(*, customer_id: str, entity_id: Optional[str], amount_signed: f
     adjust_id = new_id("sca")
     label = f"{customer.get('name', '')} ({'+'if amt>0 else ''}{amt:,.0f})"
     je = await gl_service.post_store_credit_adjust(
-        adjust_id=adjust_id, entity_id=entity_id, amount_signed=amt, customer_label=label)
+        adjust_id=adjust_id, entity_id=entity_id, amount_signed=amt, customer_label=label,
+        customer_id=customer_id)   # G6-D — ID pihak jurnal (jurnal terbit sebelum baris buku saldo kredit)
     entry = await _append(
         customer_id=customer_id, entity_id=entity_id, kind="adjust", amount_signed=amt,
         ref_type="adjust", ref_id=adjust_id, ref_number="", note=note or "Penyesuaian manual",

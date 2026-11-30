@@ -227,6 +227,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("source_type", A), ("source_id", A)],
         [("status", A), ("date", D)],
         [("entity_id", A), ("lines.account_code", A), ("date", A)],   # Tanya KN F0.3
+        [("entity_id", A), ("lines.party_id", A), ("date", A)],       # G6-D — baris jurnal per pihak (rekening koran, cek)
         [("number", A)],
         [("date", D)],
     ],

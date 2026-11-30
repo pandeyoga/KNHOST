@@ -1735,6 +1735,18 @@ Key Fields:
   Tipe pembalik: source_type `reversal`, berakhiran `_reversal` atau `_void` → tidak bisa dibalik
   (`gl_service.is_reversal_type`). Jurnal sudah dibalik: `gl_service.reversal_of`.
   Invarian: INV-GL-REV-02 (`scripts/verify_data_integrity.py`) — satu jurnal ≤ 1 pembalik bukan void.
+  -- ID pihak per baris (G6-D, kartu pihak Bagian 4 E8) — hanya baris AKUN PIHAK (`gl_mapping_service.party_accounts`) --
+  lines[].party_type    enum    pelanggan | pemasok (termasuk mitra makloon) | karyawan
+  lines[].party_id      string  FK customers.id / suppliers.id / makloons.id / karyawan
+  lines[].party_src     enum    pemanggil (pemanggil posting / pembalik menyalin asal / jurnal manual) | dokumen (pemeta
+                                `party_resolver.cap_baris` dari dokumen sumber) | isi_lama (skrip
+                                `backend/scripts/isi_pihak_jurnal.py`, hanya atas izin pemilik — H3)
+  lines[].party_status  enum    ada | belum (akun wajib, pihak tak ditemukan; ditolak bila `gl.pihak_wajib_akun_kontrol` =
+                                tolak) | campuran (reklas pindah saldo uang muka pemasok) | tak_terdaftar (biaya masuk:
+                                penyedia jasa tanpa kartu pemasok)
+  Dicap di `gl_service._insert_entry` (`_cap_pihak`) untuk jurnal yang lahir SESUDAH G6-D; jurnal lama tanpa bidang ini
+  dibaca lewat pemeta yang sama. Akun opsional (1-1400, hutang reimburse, piutang kekurangan kas) hanya dicap bila
+  pihaknya ditemukan. Indeks: `(entity_id, lines.party_id, date)`.
 Laporan derived: Neraca Saldo (GET /api/gl/trial-balance) & Buku Besar per-akun
   (GET /api/gl/accounts/{code}/ledger). KPI: GET /api/gl/summary.
 ℹ️ Endpoint: GET/POST /api/gl/journal, GET /api/gl/journal/{id},

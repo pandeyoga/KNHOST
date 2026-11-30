@@ -733,12 +733,65 @@ def _norm_lines(raw_lines: List[Dict[str, Any]], names: Dict[str, str]) -> List[
             "credit": credit,
             "description": str(ln.get("description", "") or "").strip(),
         }
-        # Digitalisasi Sukacita — bawa metadata voucher opsional bila ada
-        for extra in ("job", "memo", "tax_code", "mapping_key"):
+        # Digitalisasi Sukacita — bawa metadata voucher opsional bila ada. G6-D — bidang pihak baris (pemanggil / cap).
+        for extra in ("job", "memo", "tax_code", "mapping_key", *PIHAK_FIELDS):
             if ln.get(extra) not in (None, ""):
                 norm[extra] = ln.get(extra)
         out.append(norm)
     return out
+
+
+# ─── G6-D (kartu pihak Bagian 4, E8) — ID pihak di baris akun pihak, dicap di pintu posting ──────────────────────────
+PIHAK_FIELDS = ("party_type", "party_id", "party_src", "party_status")
+#: Jurnal yang tidak dicap: penutup periode (memindah saldo laba-rugi, bukan transaksi pihak).
+TANPA_CAP_PIHAK = frozenset({"closing"})
+K_PIHAK_WAJIB = "gl.pihak_wajib_akun_kontrol"
+PESAN_TANPA_PIHAK = ("Baris akun {kode} ({akun}) belum punya {jenis}: {jenis} tidak ditemukan dari dokumen sumbernya. "
+                     "Pengaturan PT ini menolak jurnal tanpa pihak — lengkapi dokumennya, lalu ulangi dari daftar "
+                     "jurnal gagal di menu Keuangan.")
+
+
+def _tanpa_bidang_pihak(ln: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in ln.items() if k not in PIHAK_FIELDS}
+
+
+async def _cap_pihak(norm: List[Dict[str, Any]], *, source_type: str, source_id: str,
+                     ref: Optional[Dict[str, Any]], entity_id: str) -> List[Dict[str, Any]]:
+    """G6-D T3 — baris akun pihak (`gl_mapping_service.party_accounts`) diberi `party_type`/`party_id`/`party_src`/
+    `party_status` lewat SATU pemeta (`party_resolver.cap_baris`); bidang pihak di akun lain dibuang. Pemeta yang gagal
+    tidak pernah menggagalkan posting (baris wajib → `belum`). Pengaturan `gl.pihak_wajib_akun_kontrol` = `tolak` →
+    baris WAJIB `belum` = `JournalValidationError` (dokumen → Posting Gagal; `campuran`/`tak_terdaftar` tidak ditolak)."""
+    if source_type in TANPA_CAP_PIHAK:
+        return [_tanpa_bidang_pihak(ln) for ln in norm]
+    from services import gl_mapping_registry as _reg, gl_mapping_service as _glm, party_resolver as _pr
+    try:
+        akun = await _glm.party_accounts(entity_id)
+    except Exception:  # noqa: BLE001 — pembaca pemetaan gagal: jurnal tetap terbit tanpa cap
+        return [_tanpa_bidang_pihak(ln) for ln in norm]
+    if not any(ln["account_code"] in akun for ln in norm):
+        return [_tanpa_bidang_pihak(ln) for ln in norm]
+    je = {"source_type": source_type, "source_id": source_id, "ref": ref or {}, "entity_id": entity_id, "lines": norm}
+    try:
+        lines = await _pr.cap_baris(je, akun, {})
+    except Exception:  # noqa: BLE001 — sabuk pengaman: `cap_baris` sendiri tidak melempar
+        lines = []
+        for ln in norm:
+            info = akun.get(ln["account_code"])
+            b = _tanpa_bidang_pihak(ln)
+            if info and info.get("wajib"):
+                b["party_status"] = "belum"
+            lines.append(b if info else _tanpa_bidang_pihak(ln))
+    belum = [ln for ln in lines
+             if ln.get("party_status") == "belum" and (akun.get(ln["account_code"]) or {}).get("wajib")]
+    if belum:
+        from services.config_resolver import value_of
+        if await value_of(K_PIHAK_WAJIB, {"entity_id": entity_id}) == "tolak":
+            ln = belum[0]
+            info = akun[ln["account_code"]]
+            raise JournalValidationError(PESAN_TANPA_PIHAK.format(
+                kode=ln["account_code"], akun=_reg.require(info["key"])["label"].lower(),
+                jenis=info["types"][0] if len(info["types"]) == 1 else "pihak"))
+    return lines
 
 
 async def _account_names(codes: List[str], entity_id: Optional[str] = None) -> Dict[str, str]:
@@ -1000,6 +1053,9 @@ async def _insert_entry(*, lines: List[Dict[str, Any]], description: str, date: 
     norm = _norm_lines(lines, names)
     norm = [ln for ln in norm if ln["debit"] or ln["credit"] or ln["debit"] != ln["debit"]]  # buang baris 0/0
     await _validate_entry_lines(norm, entity_id)  # FN-15 — pintu kontrol, bukan tanggung jawab tiap caller
+    # G6-D T3 — ID pihak per baris akun pihak (satu pemeta); `tolak` menolak di sini, sebelum nomor jurnal diambil.
+    norm = await _cap_pihak(norm, source_type=source_type, source_id=source_id, ref=ref,
+                            entity_id=entity_id or DEFAULT_ENTITY_ID)
     total_debit = round(sum(l["debit"] for l in norm), 2)
     total_credit = round(sum(l["credit"] for l in norm), 2)
     from services.book_date import tanggal_buku   # PK-37 (GL-05) — tanggal buku WIB 10 huruf; stempel di created_at
@@ -1424,7 +1480,10 @@ async def _reverse_once_ex(je: Dict[str, Any], *, source_type: str, source_id: s
         rev = await _insert_entry(
             lines=[{"account_code": alih_um.get(i) or (alih.get(i) or {}).get("akun") or ln["account_code"],
                     "debit": float(ln.get("credit", 0) or 0), "credit": float(ln.get("debit", 0) or 0),
-                    "description": line_desc or f"{line_prefix} {ln.get('description', '')}".strip()}
+                    "description": line_desc or f"{line_prefix} {ln.get('description', '')}".strip(),
+                    # G6-D T3 (P7) — pembalik menyalin pihak baris asal (juga bila akunnya dialihkan ke akun baru)
+                    **({"party_type": ln["party_type"], "party_id": ln["party_id"]}
+                       if ln.get("party_type") and ln.get("party_id") else {})}
                    for i, ln in enumerate(je.get("lines", []))],
             description=description, date=date or now_iso(), source_type=source_type, source_id=source_id,
             entity_id=je.get("entity_id", ""), created_by=created_by, source_label=source_label, ref=ref)
@@ -3927,7 +3986,7 @@ async def post_amendment_debit_note(note: Dict[str, Any]) -> Optional[Dict[str, 
 
 async def post_store_credit_redemption(*, redemption_id: str, entity_id: str, amount: float,
                                         customer_label: str = "", date: str = "",
-                                        advance: float = 0.0) -> Optional[Dict[str, Any]]:
+                                        advance: float = 0.0, customer_id: str = "") -> Optional[Dict[str, Any]]:
     """R5.2 — Redeem store credit sebagai pembayaran piutang.
       Dr 2-1450 Saldo Kredit Pelanggan / Cr 1-1200 Piutang (sebesar yang dialokasikan).
     KEB-PDPT (temuan gate INV-BAL-02, 18 Nov) — bagian yang dialokasikan ke pesanan yang pendapatannya BELUM lahir
@@ -3948,14 +4007,17 @@ async def post_store_credit_redemption(*, redemption_id: str, entity_id: str, am
     if advance > 0:
         lines.append({"account_code": ACC_UANG_MUKA_PELANGGAN, "debit": 0.0, "credit": advance,
                       "description": f"Uang muka pesanan belum dikirim via store credit {lbl}"})
+    # G6-D T3 — jurnal ini terbit SEBELUM dokumen penebusannya disimpan: pelanggan dari pemanggil (`ref.customer_id`).
     return await _insert_entry(
         lines=lines, description=f"Redeem store credit {lbl}",
         date=date or now_iso(), source_type="store_credit_redeem",
-        source_id=redemption_id, entity_id=entity_id or "", created_by="system", source_label=lbl)
+        source_id=redemption_id, entity_id=entity_id or "", created_by="system", source_label=lbl,
+        ref={"customer_id": customer_id} if customer_id else None)
 
 
 async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_signed: float,
-                                    customer_label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
+                                    customer_label: str = "", date: str = "",
+                                    customer_id: str = "") -> Optional[Dict[str, Any]]:
     """R5.2 — Penyesuaian manual saldo store credit (admin).
       amount_signed > 0 (tambah saldo)  → Cr 2-1450 / Dr 5-9500 (beban)
       amount_signed < 0 (kurangi saldo) → Dr 2-1450 / Cr 4-9000 (pendapatan lain, hangus)
@@ -3978,10 +4040,13 @@ async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_sig
             {"account_code": ACC_PENDAPATAN_LAIN, "debit": 0.0, "credit": -amt,
              "description": f"Pendapatan store credit hangus {lbl}"},
         ]
+    # G6-D T3 — penyesuaian tidak punya dokumen selain baris buku saldo kredit (ditulis sesudah jurnal): pelanggan dari
+    # pemanggil (`ref.customer_id`).
     return await _insert_entry(
         lines=lines, description=f"Penyesuaian store credit {lbl}",
         date=date or now_iso(), source_type="store_credit_adjust",
-        source_id=adjust_id, entity_id=entity_id or "", created_by="system", source_label=lbl)
+        source_id=adjust_id, entity_id=entity_id or "", created_by="system", source_label=lbl,
+        ref={"customer_id": customer_id} if customer_id else None)
 
 
 def _cash_out_contra(txn: Dict[str, Any], akun_um: str = "", akun_hutang: str = "") -> str:
