@@ -371,7 +371,8 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
                     {s.tariff_basis && <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5 font-semibold text-[#3C3C43]">Basis tarif: {s.tariff_basis}</span>}
                     <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5 text-[#3C3C43]">Susut {formatQty(s.shrinkage_pct ?? s.waste_pct ?? 0)}% ({s.shrinkage_source || "—"})</span>
                     <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5 text-[#3C3C43]">Toleransi {formatQty(s.tolerance_pct ?? 0)}%</span>
-                    {s.tariff > 0 && <span className="rounded bg-[#E6F4EA] px-1.5 py-0.5 font-semibold text-[#1B7F4B]">Ongkos {formatCurrency(s.tariff)}</span>}
+                    {/* Tinjauan akhir G6 M-2 — `tariff_total` (server) memuat jasa kiriman per kiriman; `tariff` langkah diterima = bagian akhir saja */}
+                    {(s.tariff_total ?? s.tariff) > 0 && <span className="rounded bg-[#E6F4EA] px-1.5 py-0.5 font-semibold text-[#1B7F4B]" data-testid={`mko-step-ongkos-${s.seq}`}>Ongkos {formatCurrency(s.tariff_total ?? s.tariff)}</span>}
                   </div>
                   {(s.estimate?.explain?.length > 0 || s.tariff_actual?.explain?.length > 0) && (
                     <details className="mt-1.5" data-testid={`mko-step-explain-${s.seq}`}>

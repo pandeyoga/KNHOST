@@ -37,7 +37,8 @@ async def compute_makloon_scorecard(makloon_id: str) -> Optional[Dict[str, Any]]
     total_output = sum(float(s.get("actual_output_qty", 0) or 0) for s in received)
     total_expected = sum(float(s.get("expected_output_qty", 0) or 0) for s in received)
     total_byproduct = sum(float(s.get("actual_byproduct_qty", 0) or 0) for s in received)
-    total_service = sum(float(s.get("tariff", 0) or 0) for s in steps)
+    from services.makloon_kiriman_service import tarif_jasa_langkah   # tinjauan akhir G6 M-2 — + jasa kiriman
+    total_service = sum(tarif_jasa_langkah(s) for s in steps)
 
     # G5-D (N10-07, N12-05) — hasil per bahan dan capaian dihitung PER PASANGAN SATUAN (kg → yard, yard → yard, …).
     # Dulu kg + yard dijumlah dalam satu rasio (benang 1.000 kg → greige 5.900 yd dan PFD 5.000 yd → 4.800 yd menjadi

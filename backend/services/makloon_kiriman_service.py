@@ -76,6 +76,17 @@ async def tolak_bila_kiriman_tertunda(step: Dict[str, Any], *, kecuali_grn: str 
         "kiriman, penerimaan, atau pembatalan lain untuk langkah ini bisa diproses."))
 
 
+def tarif_jasa_langkah(step: Dict[str, Any]) -> float:
+    """Tinjauan akhir G6 M-2 — ongkos jasa (tarif, tanpa biaya tambahan) langkah TERMASUK jasa kiriman per kiriman.
+    Langkah yang sudah diterima menyimpan `tariff` = jasa bagian akhir saja (tarif kumulatif − jasa kiriman); langkah
+    yang belum diterima = tarif rencana (sudah mencakup seluruh hasil). Dibaca kartu "Ongkos jasa", lencana "Ongkos"
+    langkah, dan skor mitra."""
+    t = float(step.get("tariff") or 0)
+    if step.get("status") == "received":
+        t += sum(float(k.get("service_value") or 0) for k in kiriman_per_kiriman(step))
+    return round(t, 2)
+
+
 def jumlah_roll(kir: Dict[str, Any]) -> int:
     """Jumlah roll hasil satu kiriman (dasar tarif basis per roll kumulatif)."""
     return len(kir.get("lots") or kir.get("rolls") or [])

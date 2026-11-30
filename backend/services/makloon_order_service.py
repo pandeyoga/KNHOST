@@ -2245,7 +2245,8 @@ def _recompute_status_and_costing(order: Dict[str, Any]) -> None:
         if val:
             material_cost = val
             break
-    service_cost = round(sum(float(s.get("tariff", 0) or 0) for s in steps), 2)
+    from services.makloon_kiriman_service import tarif_jasa_langkah   # M-2 — termasuk jasa kiriman per kiriman
+    service_cost = round(sum(tarif_jasa_langkah(s) for s in steps), 2)
     aux_cost = round(sum(float(s.get("aux_cost", 0) or 0) for s in steps), 2)
     byproduct_credit = round(sum(float(s.get("byproduct_value", 0) or 0) for s in steps), 2)
     hpp_output = 0.0
@@ -2691,8 +2692,10 @@ async def makloon_order_detail(mko_id: str) -> Optional[Dict[str, Any]]:
     if not o:
         return None
     # Enrich: subcon qty aktif per step (untuk UI)
+    from services.makloon_kiriman_service import tarif_jasa_langkah
     for s in o.get("steps", []):
         s["subcon_qty"] = await sb.subcon_qty_by_ref(s["issue_ref"]) if s.get("status") == "issued" else 0.0
+        s["tariff_total"] = tarif_jasa_langkah(s)   # M-2 — lencana "Ongkos" langkah (termasuk jasa kiriman)
         # FASE T — aksi yang SAH untuk langkah ini. Dihitung server supaya layar tidak
         # menebak: langkah jasa murni tidak punya tombol Issue/Terima sama sekali.
         flow = str(s.get("material_flow") or FLOW_MOVES)
