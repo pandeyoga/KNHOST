@@ -80,7 +80,11 @@ def redact_contra_bon(cb: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-async def _boleh_nominal(actor: Dict[str, Any]) -> bool:
+async def _boleh_nominal(actor: Dict[str, Any], cb: Optional[Dict[str, Any]] = None) -> bool:
+    """Nominal kontrabon = izin lihat tagihannya. G4-C R1 (I8-2) — kontrabon berjenis Hutang Biaya → `expense_bill.view`;
+    ringkasan & jadwal (tanpa `cb`) tetap `vendor_bill.view`."""
+    if (cb or {}).get("ap_ledger") == "biaya":
+        return await has_permission(actor, "expense_bill", "view")
     return await has_permission(actor, "vendor_bill", "view")
 
 
@@ -199,7 +203,7 @@ async def list_contra_bons(request: Request, entity_id: str = "", status: str = 
     actor = await require_permission(request, "contra_bon", "view")
     rows = await cbs.list_contra_bons(await _scope(request, entity_id), entity_id,
                                       status=status, supplier_id=supplier_id, q=q)
-    return rows if await _boleh_nominal(actor) else [redact_contra_bon(r) for r in rows]
+    return [r if await _boleh_nominal(actor, r) else redact_contra_bon(r) for r in rows]
 
 
 @router.get("/contra-bons/{cb_id}")
@@ -210,7 +214,7 @@ async def get_contra_bon(cb_id: str, request: Request) -> Dict[str, Any]:
     except cbs.ContraBonError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     dec = await cbs.decorate(cb)
-    return dec if await _boleh_nominal(actor) else redact_contra_bon(dec)
+    return dec if await _boleh_nominal(actor, dec) else redact_contra_bon(dec)
 
 
 @router.get("/contra-bons/{cb_id}/receipt")

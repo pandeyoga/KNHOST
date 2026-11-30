@@ -297,8 +297,10 @@ async def _src_ap(metrics, dims, grain, p: Period, filters, sc, w, _s):
     gross = {"$cond": [{"$gt": [{"$ifNull": ["$grand_total", 0]}, 0]}, "$grand_total", {"$ifNull": ["$total_amount", 0]}]}
     remaining = {"$subtract": [gross, {"$ifNull": ["$amount_paid", 0]}]}
     due_field = {"$ifNull": ["$due_date", "$bill_date"]}
+    from services import vendor_kind as vk   # G4-C R1 (I8-2) — Hutang Usaha / Hutang Biaya per izin lihat jenisnya
+    jenis_q = vk.saring_tagihan({}, await vk.jenis_terlihat(sc.user))
     pre = [{"$match": {"entity_id": {"$in": sc.entity_ids},
-                       "status": {"$nin": ["draft", "cancelled", "void", "paid", "rejected"]}, **fq}},
+                       "status": {"$nin": ["draft", "cancelled", "void", "paid", "rejected"]}, **fq, **jenis_q}},
            {"$addFields": {"_rem": remaining, "_due": due_field}}, {"$match": {"_rem": {"$gt": 0.005}}}]
     if grain:
         w.append("Hutang adalah posisi saat ini; tidak dipecah per waktu.")

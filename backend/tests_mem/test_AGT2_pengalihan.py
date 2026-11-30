@@ -84,7 +84,12 @@ async def test_AGT2_U16_admin_sales_metrik_piutang_dan_layar_sepakat(klien, db, 
 def _izin_router(berkas: str, fungsi: str):
     src = (BACKEND / "routers" / berkas).read_text(encoding="utf-8")
     badan = src.split(f"async def {fungsi}(", 1)[1].split("\n@router", 1)[0]
-    return tuple(re.findall(r'require_permission\(request, "([a-z_]+)", "([a-z_]+)"', badan)[:1])
+    satu = tuple(re.findall(r'require_permission\(request, "([a-z_]+)", "([a-z_]+)"', badan)[:1])
+    if satu:
+        return satu
+    # G4-C T8 — pintu "salah satu dari" (`require_any_permission(request, [(…), (…)])`): seluruh daftar literalnya.
+    m = re.search(r'require_any_permission\(\s*request\s*,\s*\[(.*?)\]', badan, re.S)
+    return tuple(re.findall(r'\("([a-z_]+)", "([a-z_]+)"\)', m.group(1))) if m else ()
 
 
 def test_AGT2_U16b_izin_metrik_keuangan_sama_dengan_endpoint_layar():
