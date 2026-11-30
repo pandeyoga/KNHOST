@@ -92,6 +92,40 @@ def jenis_terlihat_dari_izin(perms: Optional[Dict[str, Any]]) -> Tuple[str, ...]
     return tuple(j for j in LEDGER if _pegang(*IZIN_LIHAT[j]))
 
 
+#: G4-C R1 (I7-1) — izin aksi per jenis hutang tagihan (`vendor_bill.*` / `expense_bill.*`), satu tempat untuk router
+#: tagihan, niat bayar (`routers/ap_payments.py`), dan kontrabon berjenis biaya.
+MODUL_LEDGER = {USAHA: "vendor_bill", BIAYA: "expense_bill"}
+NAMA_MODUL = {"vendor_bill": "Hutang Supplier & Kontrabon", "expense_bill": "Pemasok Non-produk & Tagihan Biaya",
+              "contra_bon": "Hutang Supplier & Kontrabon"}
+_KATA_AKSI = {"update": "mengubah atau mengajukan", "pay": "membayar", "view": "melihat"}
+
+
+def modul_tagihan(bill: Optional[Dict[str, Any]]) -> str:
+    return MODUL_LEDGER[ledger_tagihan(bill)]
+
+
+async def periksa_izin_tagihan(actor: Optional[Dict[str, Any]], bill: Optional[Dict[str, Any]], aksi: str) -> None:
+    """Izin `<modul jenis>.<aksi>` untuk satu tagihan; tidak dipegang → 403 berkalimat (Z6)."""
+    from dependencies import has_permission
+    res = modul_tagihan(bill)
+    if not await has_permission(actor, res, aksi):
+        jenis = "tagihan biaya" if res == "expense_bill" else "tagihan pemasok"
+        raise HTTPException(status_code=403, detail=(f"Anda belum punya akses untuk {_KATA_AKSI.get(aksi, aksi)} {jenis}. "
+                                                     f"Minta Admin menambahkan akses '{NAMA_MODUL[res]}'."))
+
+
+async def periksa_izin_kontrabon(actor: Optional[Dict[str, Any]], cb: Optional[Dict[str, Any]], aksi: str) -> None:
+    """Kontrabon: `contra_bon.<aksi>`; membayar kontrabon berjenis Hutang Biaya juga butuh `expense_bill.pay` (M25 a,
+    sama dengan `contra_bon_service.pay`). Tidak dipegang → 403 berkalimat."""
+    from dependencies import has_permission
+    if not await has_permission(actor, "contra_bon", aksi):
+        raise HTTPException(status_code=403, detail=(f"Anda belum punya akses untuk {_KATA_AKSI.get(aksi, aksi)} kontrabon. "
+                                                     f"Minta Admin menambahkan akses '{NAMA_MODUL['contra_bon']}'."))
+    if aksi == "pay" and (cb or {}).get("ap_ledger") == BIAYA and not await has_permission(actor, "expense_bill", "pay"):
+        raise HTTPException(status_code=403, detail=("Kontrabon ini berisi tagihan biaya: membayarnya butuh akses membayar "
+                                                     f"tagihan biaya. Minta Admin menambahkan akses '{NAMA_MODUL['expense_bill']}'."))
+
+
 def ledger_diminta(ledger: Optional[str]) -> str:
     """Parameter `?ledger=` (kosong = semua jenis). Nilai lain → 400 berkalimat."""
     v = str(ledger or "").strip()

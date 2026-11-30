@@ -51,7 +51,6 @@ def _hydrate(bill: Dict[str, Any]) -> Dict[str, Any]:
     return bill
 
 
-_MODUL_IZIN = {"vendor_bill": "Hutang Supplier & Kontrabon", "expense_bill": "Pemasok Non-produk & Tagihan Biaya"}
 #: G4-C T8 (M25) — pembaca tagihan: SALAH SATU izin lihat jenis hutang (`vendor_bill.view` / `expense_bill.view`, ditulis
 #: literal di tiap rute supaya peta endpoint→izin statik `sapuan_peran_lib` membacanya); isi disaring per jenis
 #: (`vendor_kind.saring_tagihan`).
@@ -62,19 +61,13 @@ _TOLAK_LIHAT = ("Anda belum punya akses untuk melihat tagihan pemasok atau tagih
 async def _pembaca_tagihan(actor: Dict[str, Any], ledger: Optional[str] = None):
     """→ (pelaku, jenis hutang terlihat, `?ledger=` tervalidasi). Pemanggil sudah memeriksa salah satu izin lihat."""
     return actor, await vk.jenis_terlihat(actor), vk.ledger_diminta(ledger)
-_KATA_AKSI = {"update": "mengubah atau mengajukan", "pay": "membayar", "view": "melihat"}
 
 
 async def _izin_jenis(actor: Dict[str, Any], bill: Optional[Dict[str, Any]], aksi: str) -> bool:
     """G4-C (VB-2, M25) — izin per JENIS tagihan: tagihan biaya (`bill_type="expense"`) atau berpotret Hutang Biaya
-    (`ap_ledger="biaya"`) → `expense_bill.<aksi>`; tagihan lain → `vendor_bill.<aksi>`. Tidak dipegang → 403 (Z6)."""
-    from dependencies import has_permission
-    biaya = (bill or {}).get("bill_type") == "expense" or (bill or {}).get("ap_ledger") == gl_service.LEDGER_BIAYA
-    res = "expense_bill" if biaya else "vendor_bill"
-    if not await has_permission(actor, res, aksi):
-        jenis = "tagihan biaya" if biaya else "tagihan pemasok"
-        raise HTTPException(status_code=403, detail=(f"Anda belum punya akses untuk {_KATA_AKSI.get(aksi, aksi)} "
-                                                     f"{jenis}. Minta Admin menambahkan akses '{_MODUL_IZIN[res]}'."))
+    (`ap_ledger="biaya"`) → `expense_bill.<aksi>`; tagihan lain → `vendor_bill.<aksi>`. Tidak dipegang → 403 (Z6).
+    R1 (I7-1) — satu pembantu `vendor_kind.periksa_izin_tagihan` (dipakai juga pintu niat bayar)."""
+    await vk.periksa_izin_tagihan(actor, bill, aksi)
     return True
 
 
