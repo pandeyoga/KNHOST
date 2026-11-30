@@ -451,8 +451,8 @@ async def kunci_ulang(receipt_id: str, sebab: str = SEBAB_TRANSFER, karena: str 
     yang dulu DILEPAS kwitansi ini (`titipan_dilepas.nominal`, lewat `rapikan`) + entri kwitansi ini yang BELUM dirapikan
     (G5-A R3, I-1: `rapikan` terlewat → nilai efektifnya kini naik lagi tanpa tulisan). Yang benar-benar dikunci =
     min(diminta, titipan PT − Σ efektif entri lain), jadi Σ menunggu efektif ≤ titipan PT; bagian yang sudah terpakai
-    tidak bisa ditarik — kekurangannya dicatat di kwitansi (`titipan_kunci_ulang`) dan jejak audit. Tidak pernah
-    melempar. → `{diminta, dikunci, kurang}`."""
+    tidak bisa ditarik — kekurangannya dicatat di kwitansi (`titipan_kunci_ulang`), jejak audit, dan diberitahukan ke
+    Finance (G5-A R3 M1, `_beri_tahu_kurang`). Tidak pernah melempar. → `{diminta, dikunci, kurang}`."""
     try:
         rc = await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0, "id": 1, "number": 1, "customer_id": 1,
                                                                 "entity_id": 1, "titipan_dilepas": 1, "status": 1})
@@ -495,12 +495,41 @@ async def kunci_ulang(receipt_id: str, sebab: str = SEBAB_TRANSFER, karena: str 
                 await audit("system", "titipan_kunci_ulang_kurang", "ar_receipt", receipt_id,
                             {**hasil, "number": rc.get("number") or "", "customer_id": cid, "karena": karena},
                             scope_entity_id=eid)
+                await _beri_tahu_kurang(c, eid, rc, hasil)
             from services import customer_balance_service as _cbs
             await _cbs.refresh_safe(cid, eid or None)
             return hasil
     except Exception as exc:  # noqa: BLE001
         logger.error("[titipan] kunci ulang kwitansi %s gagal: %s", receipt_id, exc)
     return {}
+
+
+#: G5-A R3 (M1) — jenis pemberitahuan kekurangan kunci ulang (penerima = pemegang izin Meja Finance di PT itu).
+NOTIF_KUNCI_ULANG_KURANG = "titipan_kunci_ulang_kurang"
+
+
+async def _beri_tahu_kurang(c: Dict[str, Any], eid: str, rc: Dict[str, Any], hasil: Dict[str, float]) -> None:
+    """Pemberitahuan ke pemegang izin Meja Finance (`ar_receipt_service.IZIN_MEJA_FINANCE`, alamat per orang lewat
+    `notification_service.create_addressed` — bukan nama peran) di PT titipan: kwitansi yang tautan mutasinya dilepas
+    sudah menyandari pemakaian titipan yang kini tidak bisa dikunci lagi. Best-effort: tidak pernah melempar."""
+    try:
+        from services import notification_service as _ns
+        from services.ar_receipt_service import IZIN_MEJA_FINANCE
+        from services.party_card import _nama_pt
+        pt = (await _nama_pt([eid])).get(eid, eid) if eid else "-"
+        pelanggan = (c or {}).get("name") or rc.get("customer_id") or "-"
+        nomor = rc.get("number") or rc.get("id")
+        title = f"Titipan {pelanggan} kurang {rupiah(hasil['kurang'])} sesudah tautan mutasi dilepas"
+        body = (f"Tautan mutasi bank kwitansi {nomor} ({pelanggan}, PT {pt}) dilepas, padahal titipan dari kwitansi itu "
+                f"sudah terpakai {rupiah(hasil['kurang'])}. Yang masih bisa dikunci lagi {rupiah(hasil['dikunci'])} "
+                f"dari {rupiah(hasil['diminta'])}. Periksa: cocokkan lagi kwitansi itu dengan mutasinya, atau tagih "
+                "kekurangannya ke pelanggan.")
+        await _ns.create_addressed(
+            permission=IZIN_MEJA_FINANCE, notif_type=NOTIF_KUNCI_ULANG_KURANG,
+            ref=f"{NOTIF_KUNCI_ULANG_KURANG}:{rc.get('id')}:{now_iso()}", title=title[:160], body=body[:400],
+            severity="warning", link="bank-reconciliation", entity_id=eid or None)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[titipan] pemberitahuan kekurangan kunci ulang %s gagal: %s", rc.get("id"), exc)
 
 
 def kalimat_menunggu(r: Dict[str, Any]) -> str:

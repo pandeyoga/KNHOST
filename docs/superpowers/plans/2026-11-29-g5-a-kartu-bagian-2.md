@@ -327,7 +327,10 @@ kwitansi cocok mutasi bank / giro cair (`bank_recon_service.sinkron_verifikasi_k
 dihapus, yang menyusut diperkecil; nominal yang dilepas dicatat di kwitansi (`titipan_dilepas`).
 **Kebalikan:** tautan mutasi dilepas (`bank_verified` kembali false) → entri dipasang lagi sebesar min(nominal yang dulu
 dilepas, siap sekarang) (`kunci_ulang`); bagian yang sudah terpakai tidak bisa ditarik — dicatat di kwitansi
-(`titipan_kunci_ulang.kurang`) dan Finance diberi tahu. Giro ditolak = kwitansi dibatalkan → entri dicabut di tulisan yang
+(`titipan_kunci_ulang.kurang`), jejak audit, dan Finance diberi tahu (R3 M1: pemberitahuan `titipan_kunci_ulang_kurang` ke
+pemegang izin Meja Finance di PT itu, alamat per orang; teks menyebut pelanggan, PT, kwitansi, nominal kurang). R3 I-1 —
+`kunci_ulang` juga menangani entri yang belum dirapikan (diminta = dilepas + efektif sekarang; dikunci = min(diminta,
+titipan PT − Σ efektif entri lain)), dan tarik lewat `cabut` dilantai titipan PT. Giro ditolak = kwitansi dibatalkan → entri dicabut di tulisan yang
 sama dengan penarikan titipannya (`ubah(..., cabut=id)`). Setoran yang sudah diterima tidak bisa dibatalkan di sistem (tidak
 ada kebalikan).
 
