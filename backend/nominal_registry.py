@@ -136,8 +136,11 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("warehouse_admin", "spk"): None, ("warehouse_admin", "persetujuan_gudang"): None,
     ("warehouse_admin", "logistik"): None, ("warehouse_admin", "retur_terima_qc"): None,
     # Meja Sample (`/api/sample-orders/desk`, pintu `sample_order.view`)
-    ("sample", "bayar_sampel"): ("harga_jual",), ("sample", "siap_gudang"): None, ("sample", "di_gudang"): None,
-    ("sample", "kirim_ambil"): None, ("sample", "selesai"): None,
+    # Putaran susulan — antrean JUMLAH Meja Sample: baris membawa `grand_total`/`paid_total`/harga baris → harga jual
+    # (nilai antrean = jumlah pesanan, tetap angka; `samarkan_antrean` menyamarkan barisnya saja).
+    ("sample", "bayar_sampel"): ("harga_jual",), ("sample", "siap_gudang"): ("harga_jual",),
+    ("sample", "di_gudang"): ("harga_jual",), ("sample", "kirim_ambil"): ("harga_jual",),
+    ("sample", "selesai"): ("harga_jual",),
 }
 #: Antrean campuran: kelompok per `ref_type` baris (retur jual = harga jual, retur beli = harga beli; 12-NM-01).
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {

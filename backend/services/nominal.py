@@ -176,9 +176,10 @@ def _kena_baris(kel: Optional[Tuple[str, ...]], hidden: FrozenSet[str]) -> bool:
     return kel == _TIDAK_TERDAFTAR or bool(kena(kel, hidden))
 
 
-def _samarkan_baris(row: Dict[str, Any]) -> Dict[str, Any]:
+def _samarkan_baris(row: Dict[str, Any], jumlah: bool = False) -> Dict[str, Any]:
+    """`jumlah=True` — antrean jumlah/qty: `value` baris = jumlah (bukan uang), tidak disamarkan."""
     out = {k: (v if k in _BARIS_TETAP else _walk({k: v}, _ATURAN_BARIS, False)[k]) for k, v in row.items()}
-    if out.get("value") is not None:
+    if out.get("value") is not None and not jumlah:
         out["value"] = reg.MASK
     for k in ("title", "subtitle"):
         out[k] = samarkan_teks(out.get(k))
@@ -225,9 +226,22 @@ def samarkan_antrean(body: Any, meja: str, hidden: FrozenSet[str]) -> Any:
         qid = str(q.get("id") or "")
         kel = _kelompok_antrean(meja, qid)
         per_ref = reg.ANTREAN_PER_REF.get((meja, qid))
-        if q.get("value_kind") in ("count", "qty") or kel is None:
-            teks = reg.ANTREAN_TEKS_PER_REF.get((meja, qid))
-            queues.append(_samarkan_teks_antrean(q, teks, hidden, hit_all) if teks else q)
+        teks = reg.ANTREAN_TEKS_PER_REF.get((meja, qid))
+        if teks:
+            queues.append(_samarkan_teks_antrean(q, teks, hidden, hit_all))
+            continue
+        if kel is None:
+            queues.append(q)
+            continue
+        if q.get("value_kind") in ("count", "qty"):
+            # putaran susulan — antrean JUMLAH bernilai baris (Meja Sample: total & bayar sample per baris): baris
+            # disamarkan, nilai antrean & baris (= jumlah) tetap angka, tanpa `value_masked`.
+            if _kena_baris(kel, hidden):
+                queues.append({**q, "rows": [_samarkan_baris(r, jumlah=True) if isinstance(r, dict) else r
+                                             for r in q.get("rows") or []]})
+                hit_all |= set(hidden) if kel == _TIDAK_TERDAFTAR else set(kena(kel, hidden))
+            else:
+                queues.append(q)
             continue
         rows, hit_q = [], set()
         for r in q.get("rows") or []:
