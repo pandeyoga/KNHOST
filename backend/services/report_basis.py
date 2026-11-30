@@ -42,6 +42,10 @@ BUCKET_NOTA_TANGGUH = "nota_tangguh"
 #: Golongan arus kas per jenis transaksi (aturan `golongan_arus_kas`, diperiksa berurutan).
 SUMBER_SALDO_AWAL = frozenset({"bank_opening_balance", "bank_opening_adjustment"})
 SUMBER_INVESTASI = frozenset({"fixed_asset_acquisition", "fixed_asset_disposal", "fixed_asset_transfer_settlement"})
+#: G6-C putaran perbaikan 1 (T9) — transaksi kas yang jurnalnya bersumber `cash_transaction` tetapi jenisnya investasi:
+#: pelunasan piutang pelepasan aset tetap (PSAK 2 — penerimaan dari penjualan aset tetap, termasuk yang diterima
+#: belakangan). Dikenali dari `ref_type` kasnya (bukan dari akun lawan, supaya pemetaan akun tidak menggeser golongan).
+REF_KAS_INVESTASI = frozenset({"fixed_asset_disposal_receipt"})
 SUMBER_PINJAMAN_ANTAR_PT = frozenset({"interco_loan", "interco_loan_repayment"})
 
 
@@ -281,12 +285,24 @@ def _jenis_akun(code: str, amap: Dict[str, Dict[str, Any]]) -> str:
     return {"1": "asset", "2": "liability", "3": "equity", "4": "income"}.get((code or "")[:1], "expense")
 
 
-def golongan_arus_kas(je: Dict[str, Any], kas: set, amap: Dict[str, Dict[str, Any]]) -> Optional[str]:
+async def kas_investasi(scope: Any) -> set:
+    """Id transaksi kas ber-`ref_type` investasi (`REF_KAS_INVESTASI`) dalam cakupan laporan — jurnal kas bersumber
+    salah satunya digolongkan investasi oleh `golongan_arus_kas`."""
+    from db import db
+    if isinstance(scope, str):
+        scope = {"entity_id": scope} if scope else None
+    q = {**(scope or {}), "ref_type": {"$in": sorted(REF_KAS_INVESTASI)}}
+    return {k["id"] async for k in db.cash_transactions.find(q, {"_id": 0, "id": 1})}
+
+
+def golongan_arus_kas(je: Dict[str, Any], kas: set, amap: Dict[str, Dict[str, Any]],
+                      kas_inv: Optional[set] = None) -> Optional[str]:
     """Golongan arus kas satu jurnal menurut jenis transaksinya — diperiksa berurutan (spesifikasi PK-41, RP-06):
 
     1. `source_type` saldo awal rekening → `saldo_awal` (bukan arus periode; menambah kas awal);
-    2. `source_type` aset tetap, atau jurnal memuat akun aset tidak lancar (golongan `investing` menurut akun) →
-       `investing` untuk SELURUH kas jurnal (laba/rugi pelepasan tidak dipecah ke operasi);
+    2. `source_type` aset tetap, jurnal kas dari transaksi kas berjenis investasi (`kas_inv`, id kas ber-`ref_type`
+       `REF_KAS_INVESTASI` — pelunasan piutang pelepasan), atau jurnal memuat akun aset tidak lancar (golongan
+       `investing` menurut akun) → `investing` untuk SELURUH kas jurnal (laba/rugi pelepasan tidak dipecah ke operasi);
     3. pinjaman antar-PT → `financing` bila kas berlawanan dengan akun utang (pihak peminjam), `investing` bila berlawanan
        dengan akun piutang (pihak pemberi pinjaman);
     4. selain itu `None` → pemecahan kas per akun lawan seperti sebelumnya.
@@ -297,7 +313,8 @@ def golongan_arus_kas(je: Dict[str, Any], kas: set, amap: Dict[str, Dict[str, An
         return "saldo_awal"
     lawan = [ln["account_code"] for ln in je.get("lines") or []
              if ln.get("account_code") and ln["account_code"] not in kas]
-    if st in SUMBER_INVESTASI or any(_section(_jenis_akun(c, amap), c) == "investing" for c in lawan):
+    if st in SUMBER_INVESTASI or (st == "cash_transaction" and je.get("source_id") in (kas_inv or ())) \
+            or any(_section(_jenis_akun(c, amap), c) == "investing" for c in lawan):
         return "investing"
     if st in SUMBER_PINJAMAN_ANTAR_PT:
         jenis = {_jenis_akun(c, amap) for c in lawan}

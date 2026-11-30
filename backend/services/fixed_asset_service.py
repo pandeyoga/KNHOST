@@ -1252,7 +1252,8 @@ async def _rencana_pelepasan(a: Dict[str, Any], proceeds: float, ddate: str, dok
     from services import cash_ledger
     from services import gl_mapping_service as glm
     ent = a.get("entity_id") or DEFAULT_ENTITY_ID
-    payment = str(dok.get("payment") or "").strip()
+    # G6-C putaran perbaikan 1 — bawaan brief: hasil > 0 tanpa pilihan = `kas` (rekening tetap wajib, diperiksa di bawah)
+    payment = str(dok.get("payment") or "").strip() or "kas"
     if proceeds <= EPS:
         payment = "tanpa"
     elif payment not in ("kas", "piutang"):
