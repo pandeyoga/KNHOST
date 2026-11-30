@@ -117,3 +117,37 @@ async def test_G5D_T5_U5_artikel_tanpa_rute(klien, kepala_admin, rantai):
     r = await klien.get("/api/makloon-perkiraan", headers=kepala_admin, params={"product_id": d["g2"]})
     assert r.status_code == 200, r.text
     assert r.json()["ready"] is False and "rute utama" in r.json()["reason"]
+
+
+# ═══ Task 6 — Tanya KN memakai fungsi perkiraan yang sama ═══════════════════════════════════════════════════════════
+
+def _ctx():
+    from types import SimpleNamespace
+    return SimpleNamespace(allowed_entity_ids=[KSC], active_entity_id=KSC, is_cross_entity=False,
+                           can_view_combined=False, view_all=False)
+
+
+async def test_G5D_T6_U1_tanya_kn_perkiraan_sama_dengan_layar(klien, kepala_admin, db, akun, peran_tanpa_acuan,
+                                                              rantai):
+    """`list_records(makloon_perkiraan)` = baris layanan perkiraan (sumber, bahan, qty, faktor, perkiraan jadi), tanpa
+    kolom Rupiah; tanpa saringan produk → pesan jelas; peran tanpa `makloon_estimate.view` → ditolak."""
+    from services import ai_tools
+    from services import analytics_engine as engine
+    from services import makloon_perkiraan_service as mp
+    d = rantai
+    admin = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    args = {"record_type": "makloon_perkiraan", "period": None, "limit": 50,
+            "filters": [{"dimension": "product", "op": "in", "values": [d["v"]]}]}
+    out = await ai_tools.list_records(args, admin, _ctx())
+    assert not any(c.get("unit") == "idr" for c in out["columns"]), out["columns"]
+    layar = await mp.perkiraan_jadi(d["v"], entity_id=KSC)
+    harap = [(mp.SUMBER[k], b["name"], b["estimasi_jadi"]) for k in mp.SUMBER for b in layar["sumber"][k]]
+    dapat = [(r["source"], r["material"], r["estimate"]) for r in out["rows"] if r["source"] != "Jumlah"]
+    assert dapat == harap
+    assert [r["estimate"] for r in out["rows"] if r["source"] == "Jumlah"] == [layar["total"]["semua"]]
+    with pytest.raises(engine.AnalyticsError) as e:
+        await ai_tools.list_records({**args, "filters": []}, admin, _ctx())
+    assert "produk" in str(e.value)
+    rid = await peran_tanpa_acuan({"makloon_order": ["view"]}, label="SPK Saja Tanya G5D")
+    with pytest.raises(engine.AnalyticsError):
+        await ai_tools.list_records(args, await akun(rid), _ctx())

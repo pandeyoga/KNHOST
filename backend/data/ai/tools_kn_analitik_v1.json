@@ -480,6 +480,7 @@
       "low_stock",
       "slow_stock",
       "makloon_orders",
+      "makloon_perkiraan",
       "pending_approvals"
      ]
     },
