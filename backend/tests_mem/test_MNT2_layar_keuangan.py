@@ -149,7 +149,9 @@ async def test_MNT2_U11_manajer_kosong_dan_semua_pt(klien, akun, sesi, peran_man
 # ── U8 — daftar periksa: dua tautan menunjuk seksi Tutup Buku; butir & aturan penghalang tetap ──────────────────────
 CEKLIS_PK43 = ["periode_berakhir", "tidak_bentrok", "suspense_nol", "posting_gagal", "neraca_saldo", "stok_cocok",
                "wip_makloon_cocok",   # G6-A T6 — WIP makloon & GR/IR (MK-1)
-               "bank_cocok", "dana_dalam_perjalanan", "uang_muka_cocok", "antar_pt_cocok", "buka_periode_aktif",
+               "bank_cocok", "dana_dalam_perjalanan",
+               "kas_menunggu", "tunai_belum_disetor", "reimbursement_belum_dibayar",   # G6-A T7
+               "uang_muka_cocok", "hutang_cocok", "antar_pt_cocok", "buka_periode_aktif",
                "penyusutan", "gaji"]   # Kas & Bank 1 (Tugas 4) — + dana dalam perjalanan; Kas & Bank 4 — + uang muka
 
 
