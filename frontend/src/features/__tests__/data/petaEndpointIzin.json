@@ -203,6 +203,7 @@
 "GET /fixed-assets": {"salah_satu": [], "semua": [["fixed_asset", "view"]]},
 "GET /fixed-assets/*": {"salah_satu": [], "semua": [["fixed_asset", "view"]]},
 "GET /fixed-assets/meta": {"salah_satu": [], "semua": [["fixed_asset", "view"]]},
+"GET /fixed-assets/schedule-preview": {"salah_satu": [], "semua": [["fixed_asset", "view"]]},
 "GET /fixed-assets/summary": {"salah_satu": [], "semua": [["fixed_asset", "view"]]},
 "GET /fulfillment/wizard/*": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /fund-transfers/*": {"salah_satu": [], "semua": [["cash", "view"]]},

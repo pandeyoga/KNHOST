@@ -284,6 +284,11 @@
      "advanced": false
     },
     {
+     "id": "aset-tetap",
+     "label": "Aset tetap & penyusutan",
+     "advanced": false
+    },
+    {
      "id": "tutup-buku",
      "label": "Mata uang & tutup buku",
      "advanced": false
@@ -2709,6 +2714,26 @@
   "tax.setor_pajak_kata_kas_manual": [
    "pajak-pembukuan",
    "setor-pajak"
+  ],
+  "aset.kategori": [
+   "pajak-pembukuan",
+   "aset-tetap"
+  ],
+  "aset.bulan_pertama": [
+   "pajak-pembukuan",
+   "aset-tetap"
+  ],
+  "aset.batas_tanggal_bulan_pertama": [
+   "pajak-pembukuan",
+   "aset-tetap"
+  ],
+  "aset.penyusutan_otomatis": [
+   "pajak-pembukuan",
+   "aset-tetap"
+  ],
+  "aset.tanggal_penyusutan_otomatis": [
+   "pajak-pembukuan",
+   "aset-tetap"
   ]
  }
 }
