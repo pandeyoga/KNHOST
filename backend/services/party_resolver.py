@@ -47,7 +47,10 @@ _PROYEKSI = {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "order_id": 1, "r
              "shipment_no": 1, "customer_name": 1, "holding_allocated": 1, "entity_id": 1,
              # G5-A T3 — isian pemeta pemasok (tagihan, kontrabon, retur beli, kasus, voucher, keputusan selisih)
              "supplier_id": 1, "supplier_name": 1, "bill_number": 1, "return_number": 1, "voucher_number": 1,
-             "bill_id": 1, "deductions": 1}
+             "bill_id": 1, "deductions": 1,
+             # G6-D T2 — Uang Muka Pemasok & pemakaiannya (`pihak_id`), langkah SPK makloon, perbaikan di mitra
+             "pihak_id": 1, "dokumen_nomor": 1, "steps.seq": 1, "steps.makloon_id": 1, "partner_id": 1,
+             "partner_type": 1, "employee_id": 1, "holder_employee_id": 1}
 
 
 async def _doc(coll: str, doc_id: Any, cache: Dict[Tuple[str, str], Any]) -> Optional[Dict[str, Any]]:
@@ -81,7 +84,19 @@ async def _pelanggan_pesanan(order_id: Any, cache) -> Tuple[str, Optional[Dict[s
 
 async def sumber_pelanggan(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any],
                            depth: int = 0) -> Dict[str, Any]:
-    """{customer_id, doc_type, doc_number, doc_id, trace_type} dokumen sumber satu jurnal (lihat kepala modul)."""
+    """{customer_id, doc_type, doc_number, doc_id, trace_type} dokumen sumber satu jurnal (lihat kepala modul).
+
+    G6-D T2 — ID pelanggan yang disepakati baris jurnal (`pihak_baris`, dicap pintu posting / pemanggil / skrip jurnal
+    lama) dipakai lebih dulu; dokumen sumber tetap memberi jenis, nomor, dan Jejak. Hasilnya sama untuk jurnal yang
+    dicap dari dokumen yang sama (rekening koran identik sebelum/sesudah isi jurnal lama)."""
+    src = await _sumber_pelanggan_dokumen(je, cache, depth)
+    pid = pihak_baris(je, "pelanggan")
+    return {**src, "customer_id": pid} if pid and pid != src["customer_id"] else src
+
+
+async def _sumber_pelanggan_dokumen(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any],
+                                    depth: int = 0) -> Dict[str, Any]:
+    """Pemetaan dari DOKUMEN sumber saja (tanpa melihat ID pihak di baris)."""
     ref = je.get("ref") or {}
     st = str(je.get("source_type") or "")
     sid = str(je.get("source_id") or "")
@@ -135,6 +150,8 @@ async def sumber_pelanggan(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any]
         cid = d.get("customer_id") or ""
         if not cid:
             cid, _o = await _pelanggan_pesanan(d.get("order_id") or ref.get("order_id"), cache)
+        if not cid:   # G6-D T2 — jurnal terbit sebelum dokumennya (tebus/sesuaikan saldo kredit): pihak dari pemanggil
+            cid = str(ref.get("customer_id") or "")
         return {**out, "customer_id": cid, "doc_type": jenis, "doc_number": d.get(fld) or out["doc_number"],
                 "doc_id": (d.get("id") or _dasar(sid)) if trace else out["doc_id"],
                 "trace_type": trace or "journal_entry"}
@@ -147,7 +164,22 @@ async def sumber_pelanggan(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any]
     if ref.get("receipt_id"):
         rc = await _doc("ar_receipts", ref["receipt_id"], cache) or {}
         return {**out, "customer_id": rc.get("customer_id") or "", "doc_type": DOC_KWITANSI}
+    if ref.get("return_id"):   # G6-D T2 — ongkir retur ditagih ke pelanggan (`return_logistics`)
+        rt = await _doc("sales_returns", ref["return_id"], cache) or {}
+        cid = rt.get("customer_id") or ""
+        if not cid:
+            cid, _o = await _pelanggan_pesanan(rt.get("order_id"), cache)
+        return {**out, "customer_id": cid, "doc_type": DOC_PENYESUAIAN,
+                "doc_number": rt.get("number") or out["doc_number"]}
     return out
+
+
+def pihak_baris(je: Dict[str, Any], jenis: str) -> str:
+    """G6-D T2 — ID pihak `jenis` yang DISEPAKATI semua baris berpihak jurnal itu (satu id), selain itu "". Baris tanpa
+    pihak tidak membatalkan kesepakatan; dua id berbeda = jurnal campuran → pemeta dokumen yang memutus."""
+    ids = {str(ln.get("party_id")) for ln in je.get("lines") or []
+           if ln.get("party_type") == jenis and ln.get("party_id")}
+    return next(iter(ids)) if len(ids) == 1 else ""
 
 
 async def customer_of_journal(je: Dict[str, Any], cache: Optional[Dict[Tuple[str, str], Any]] = None) -> str:
@@ -195,6 +227,9 @@ _KAS_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
     "finance_case": ("finance_cases", DOC_KASUS, "finance_case", "number"),
     "landed_cost_voucher": ("landed_cost_vouchers", DOC_BAYAR, "landed_cost", "voucher_number"),
     "purchase_return": ("purchase_returns", DOC_RETUR_BELI, "purchase_return", "return_number"),
+    # G6-D T2 (sisa G5-B) — bayar Uang Muka Pemasok (UMP) dan pemasok mengembalikan uang muka (`ref_id` = pemakaian).
+    "supplier_prepayment": ("supplier_prepayments", DOC_UANG_MUKA, "supplier_prepayment", "number"),
+    "supplier_prepayment_return": ("uang_muka_pemakaian", DOC_UANG_MUKA, "", "dokumen_nomor"),
 }
 #: jurnal `source_type` → (koleksi, jenis baris, jenis Jejak, isian nomor) — `source_id` (sebelum ":") = id dokumen.
 _LEWAT_DOKUMEN_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
@@ -205,20 +240,55 @@ _LEWAT_DOKUMEN_PEMASOK: Dict[str, Tuple[str, str, str, str]] = {
     "finance_case": ("finance_cases", DOC_KASUS, "finance_case", "number"),
     "landed_cost": ("landed_cost_vouchers", DOC_TAGIHAN, "landed_cost", "voucher_number"),
     "ap_variance_writeoff": ("payment_variance_decisions", DOC_PENYESUAIAN, "payment_variance", "number"),
+    # G6-D T2 (sisa G5-B) — jurnal pemakaian uang muka (potong tagihan / faktur jasa, hangus) dan pembaliknya.
+    "uang_muka_pemakaian": ("uang_muka_pemakaian", DOC_UANG_MUKA, "", "dokumen_nomor"),
+    "uang_muka_pemakaian_reversal": ("uang_muka_pemakaian", DOC_UANG_MUKA, "", "dokumen_nomor"),
+    # G6-D T2 — makloon: tagihan jasa (`source_id` = tagihan; `supplier_id` = id mitra), faktur jasa dicocokkan,
+    # perbaikan di mitra (Cr hutang ke mitra, `partner_id`).
+    "subcon_service": ("vendor_bills", DOC_TAGIHAN, "vendor_bill", "bill_number"),
+    "subcon_service_invoice": ("vendor_bills", DOC_TAGIHAN, "vendor_bill", "bill_number"),
+    "repair_order": ("repair_orders", DOC_TAGIHAN, "", "number"),
 }
+#: G6-D T2 — jurnal makloon ber-`source_id` = `{SPK}:{langkah}[:bagian]`: pihak = mitra langkah itu.
+_LEWAT_LANGKAH_MAKLOON = {"makloon_claim": DOC_PENYESUAIAN, "makloon_material_loss": DOC_PENYESUAIAN}
 
 
 async def _pemasok_dokumen(coll: str, doc_id: str, cache: Dict[Tuple[str, str], Any]) -> Tuple[str, Dict[str, Any]]:
-    """(id pemasok, dokumen) — keputusan selisih hutang menunjuk tagihannya (`bill_id`)."""
+    """(id pemasok, dokumen) — keputusan selisih hutang menunjuk tagihannya (`bill_id`); dokumen Uang Muka Pemasok &
+    pemakaiannya memakai `pihak_id` (pemasok atau mitra makloon); perbaikan di mitra memakai `partner_id`."""
     d = await _doc(coll, doc_id, cache) or {}
-    sid = d.get("supplier_id") or ""
+    sid = d.get("supplier_id") or d.get("pihak_id") or ""
+    if not sid and d.get("partner_type") == "makloon":
+        sid = d.get("partner_id") or ""
     if not sid and d.get("bill_id"):
         sid = ((await _doc("vendor_bills", d["bill_id"], cache)) or {}).get("supplier_id") or ""
     return sid, d
 
 
+async def _mitra_langkah(sid: str, cache: Dict[Tuple[str, str], Any]) -> Tuple[str, Dict[str, Any]]:
+    """(id mitra, SPK) dari `source_id` `{SPK}:{langkah}[:…]`; langkah tidak ada → "" (tidak menebak)."""
+    bagian = str(sid or "").split(":")
+    mko = await _doc("makloon_orders", bagian[0], cache) or {}
+    try:
+        seq = int(bagian[1]) if len(bagian) > 1 else None
+    except ValueError:
+        seq = None
+    langkah = next((s for s in mko.get("steps") or [] if seq is not None and int(s.get("seq") or 0) == seq), {})
+    return langkah.get("makloon_id") or "", mko
+
+
 async def sumber_pemasok(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any], depth: int = 0) -> Dict[str, Any]:
-    """{supplier_id, doc_type, doc_number, doc_id, trace_type[, reversal]} dokumen sumber satu jurnal sisi hutang."""
+    """{supplier_id, doc_type, doc_number, doc_id, trace_type[, reversal]} dokumen sumber satu jurnal sisi hutang.
+
+    G6-D T2 — ID pemasok yang disepakati baris jurnal (`pihak_baris`) dipakai lebih dulu (lihat `sumber_pelanggan`)."""
+    src = await _sumber_pemasok_dokumen(je, cache, depth)
+    pid = pihak_baris(je, "pemasok")
+    return {**src, "supplier_id": pid} if pid and pid != src["supplier_id"] else src
+
+
+async def _sumber_pemasok_dokumen(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any],
+                                  depth: int = 0) -> Dict[str, Any]:
+    """Pemetaan sisi hutang dari DOKUMEN sumber saja."""
     ref = je.get("ref") or {}
     st = str(je.get("source_type") or "")
     sid = str(je.get("source_id") or "")
@@ -244,12 +314,16 @@ async def sumber_pemasok(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any], 
         coll, jenis, trace, fld = _LEWAT_DOKUMEN_PEMASOK[st]
         pid, d = await _pemasok_dokumen(coll, _dasar(sid), cache)
         return {**out, "supplier_id": pid, "doc_type": jenis, "doc_number": d.get(fld) or out["doc_number"],
-                "doc_id": (d.get("id") or _dasar(sid)) if d else out["doc_id"],
-                "trace_type": trace if d else "journal_entry"}
+                "doc_id": (d.get("id") or _dasar(sid)) if d and trace else out["doc_id"],
+                "trace_type": trace if d and trace else "journal_entry"}
+    if st in _LEWAT_LANGKAH_MAKLOON:   # G6-D T2 — klaim potong bon / susut potong tagihan jasa mitra
+        pid, mko = await _mitra_langkah(sid, cache)
+        return {**out, "supplier_id": pid, "doc_type": _LEWAT_LANGKAH_MAKLOON[st],
+                "doc_number": mko.get("number") or out["doc_number"]}
     if ref.get("supplier_id"):
         return {**out, "supplier_id": str(ref["supplier_id"])}
-    if ref.get("bill_id"):
-        pid, _d = await _pemasok_dokumen("vendor_bills", ref["bill_id"], cache)
+    if ref.get("bill_id") or ref.get("vendor_bill_id"):   # G6-D T2 — `vendor_bill_id` jurnal jasa makloon GR/IR
+        pid, _d = await _pemasok_dokumen("vendor_bills", ref.get("bill_id") or ref["vendor_bill_id"], cache)
         return {**out, "supplier_id": pid}
     return out
 
@@ -268,12 +342,144 @@ async def siapkan_pemasok(journals: List[Dict[str, Any]], cache: Dict[Tuple[str,
             by.setdefault("cash_transactions", set()).add(sid)
         elif st in _LEWAT_DOKUMEN_PEMASOK:
             by.setdefault(_LEWAT_DOKUMEN_PEMASOK[st][0], set()).add(_dasar(sid))
+        elif st in _LEWAT_LANGKAH_MAKLOON:
+            by.setdefault("makloon_orders", set()).add(_dasar(sid))
     await _muat("cash_transactions", by.get("cash_transactions", ()), cache)
     for (c, _), d in list(cache.items()):
         if c == "cash_transactions" and d and d.get("ref_type") in _KAS_PEMASOK:
             by.setdefault(_KAS_PEMASOK[d["ref_type"]][0], set()).add(d.get("ref_id") or "")
     for coll in ("vendor_bills", "contra_bons", "purchase_returns", "finance_cases", "landed_cost_vouchers",
-                 "payment_variance_decisions"):
+                 "payment_variance_decisions", "supplier_prepayments", "uang_muka_pemakaian", "repair_orders",
+                 "makloon_orders"):
         await _muat(coll, by.get(coll, ()), cache)
     tagihan = {d.get("bill_id") for (c, _), d in cache.items() if c == "payment_variance_decisions" and d}
     await _muat("vendor_bills", tagihan, cache)
+
+
+# ─── Karyawan (G6-D T10) ────────────────────────────────────────────────────────────────────────────────────────────
+async def karyawan_of_journal(je: Dict[str, Any], cache: Optional[Dict[Tuple[str, str], Any]] = None) -> str:
+    """ID karyawan pemilik baris akun pihak karyawan (opsional), atau "" — diisi T10."""
+    return pihak_baris(je, "karyawan")
+
+
+# ─── Klasifikasi jenis jurnal & cap pihak per baris (G6-D T2) ───────────────────────────────────────────────────────
+#: Kelas jenis jurnal otomatis (`source_type`) untuk penjaga INV-PIHAK-01 (`scripts/guardrails/verify_party_journal.py`):
+#: `pelanggan` / `pemasok` / `karyawan` — pihaknya dari dokumen sumber jenis itu; `kas` — kas: pihak menurut `ref_type`
+#: dokumen kas (kwitansi, tagihan, UMP, PD, …); `kasus` — kasus keuangan (pelanggan atau pemasok); `campuran` — satu
+#: jurnal milik banyak pihak, tidak dipetakan (reklas pindah saldo uang muka pemasok per PT); `tak_terdaftar` — pihaknya
+#: bukan pihak terdaftar (biaya masuk: penyedia jasa teks bebas); `tanpa` — tidak menyentuh akun pihak; `manual` — jurnal
+#: manual / reklas akun penampung (pihak dari pengisi); `pembalik` — pembalik manual (mengikuti jurnal asalnya).
+KELAS = ("pelanggan", "pemasok", "karyawan", "kas", "kasus", "campuran", "tak_terdaftar", "tanpa", "manual", "pembalik")
+KLASIFIKASI: Dict[str, str] = {
+    # pelanggan
+    "shipment_revenue": "pelanggan", "sales_order": "pelanggan", "advance_reclass": "pelanggan",
+    "ar_receipt_deposit": "pelanggan", "amendment_credit_note": "pelanggan", "amendment_debit_note": "pelanggan",
+    "sales_return": "pelanggan", "payment_variance_writeoff": "pelanggan", "payment_variance_alloc": "pelanggan",
+    "payment_variance_reversal": "pelanggan", "store_credit_redeem": "pelanggan", "store_credit_adjust": "pelanggan",
+    "penalty": "pelanggan", "penalty_payment": "pelanggan", "cash_holding": "pelanggan",
+    "bank_holding_alloc": "pelanggan", "return_logistics": "pelanggan",
+    # pemasok (termasuk mitra makloon)
+    "vendor_bill": "pemasok", "contra_bon_deduction": "pemasok", "purchase_return": "pemasok",
+    "ap_variance_writeoff": "pemasok", "uang_muka_pemakaian": "pemasok", "subcon_service": "pemasok",
+    "subcon_service_invoice": "pemasok", "makloon_claim": "pemasok", "makloon_material_loss": "pemasok",
+    "repair_order": "pemasok",
+    # karyawan (akun opsional)
+    "petty_cash_settlement": "karyawan", "reimbursement_claim": "karyawan",
+    # kas & kasus: pihak menurut dokumen kas / kasus
+    "cash_transaction": "kas", "finance_case": "kasus",
+    # khusus
+    "pindah_uang_muka_pemasok": "campuran", "landed_cost": "tak_terdaftar",
+    "manual": "manual", "manual_void": "manual", "suspense_reclass": "manual", "reversal": "pembalik",
+    # tidak menyentuh akun pihak
+    "closing": "tanpa", "inventory_opening": "tanpa", "goods_receipt": "tanpa", "grir_clearing": "tanpa",
+    "interco_transaction": "tanpa", "interco_return": "tanpa", "interco_settlement": "tanpa", "interco_loan": "tanpa",
+    "interco_loan_repayment": "tanpa", "interco_incentive_charge": "tanpa",
+    "interco_incentive_charge_settlement": "tanpa", "inter_company_transfer": "tanpa", "production_output": "tanpa",
+    "subcon_issue": "tanpa", "subcon_receipt": "tanpa", "subcon_service_unabsorbed": "tanpa",
+    "shipment_cogs": "tanpa", "sales_cogs": "tanpa", "cycle_count_variance": "tanpa", "inventory_writeoff": "tanpa",
+    "return_grade_impairment": "tanpa", "return_cutloss": "tanpa", "rnd_sample_issue": "tanpa",
+    "fixed_asset_acquisition": "tanpa", "fixed_asset_depreciation": "tanpa", "fixed_asset_disposal": "tanpa",
+    "fixed_asset_transfer": "tanpa", "fixed_asset_transfer_settlement": "tanpa", "incentive_accrual": "tanpa",
+    "incentive_accrual_adj": "tanpa", "incentive_sheet": "tanpa", "payroll_run": "tanpa", "pindah_saldo_kas": "tanpa",
+    "bank_opening_balance": "tanpa", "bank_opening_adjustment": "tanpa", "tanpa sumber": "manual",
+}
+_AKHIRAN_PEMBALIK = ("_reversal", "_void")
+
+
+def kelas(source_type: Any) -> str:
+    """Kelas jenis jurnal (`KLASIFIKASI`); jenis pembalik (`…_reversal`, `…_void`) = kelas jenis asalnya; tak dikenal →
+    `tak_dikenal` (penjaga INV-PIHAK-01 merah)."""
+    st = str(source_type or "")
+    if st in KLASIFIKASI:
+        return KLASIFIKASI[st]
+    for akhir in _AKHIRAN_PEMBALIK:
+        if st.endswith(akhir) and st[:-len(akhir)] in KLASIFIKASI:
+            return KLASIFIKASI[st[:-len(akhir)]]
+    return "tak_dikenal"
+
+
+PIHAK_FIELDS = ("party_type", "party_id", "party_src", "party_status")
+#: Status baris akun pihak. `ada` = berpihak; `belum` = tak terpetakan (dihitung cek harian; ditolak bila
+#: `gl.pihak_wajib_akun_kontrol` = tolak); `campuran` / `tak_terdaftar` = terjelaskan, tidak ditolak.
+STATUS_TANPA = {"campuran": "campuran", "tak_terdaftar": "tak_terdaftar"}
+
+
+async def pihak_jurnal(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any],
+                       jenis: Iterable[str] = ("pelanggan", "pemasok", "karyawan")) -> Dict[str, str]:
+    """`{jenis: id | ""}` dari DOKUMEN sumber (baris jurnal tidak dilihat). Pemeta yang melempar → "" untuk jenis itu."""
+    dasar = {**je, "lines": []}
+    out: Dict[str, str] = {}
+    for j in jenis:
+        try:
+            if j == "pelanggan":
+                out[j] = str((await sumber_pelanggan(dasar, cache))["customer_id"] or "")
+            elif j == "pemasok":
+                out[j] = str((await sumber_pemasok(dasar, cache))["supplier_id"] or "")
+            else:
+                out[j] = str(await karyawan_of_journal(dasar, cache) or "")
+        except Exception:  # noqa: BLE001 — pemeta tidak boleh menggagalkan posting (rancangan §6)
+            out[j] = ""
+    return out
+
+
+async def cap_baris(je: Dict[str, Any], akun: Dict[str, Dict[str, Any]],
+                    cache: Dict[Tuple[str, str], Any]) -> List[Dict[str, Any]]:
+    """SALINAN baris jurnal `je` dengan bidang pihak pada baris akun pihak (`akun` = `gl_mapping_service.party_accounts`):
+
+    1. baris membawa `party_type` (jenis akun itu) + `party_id` dari pemanggil → `party_src="pemanggil"`;
+    2. selain itu pihak dokumen sumber (`pihak_jurnal`) → `party_src="dokumen"`;
+    3. selain itu satu-satunya pihak pemanggil sejenis di jurnal itu → `pemanggil`;
+    4. tak ada: akun WAJIB → `party_status` `belum` (atau `campuran` / `tak_terdaftar` menurut kelas jenis jurnal);
+       akun opsional → tidak dicap.
+    Bidang pihak pada baris akun bukan pihak dibuang. TIDAK PERNAH melempar."""
+    lines = [dict(ln) for ln in je.get("lines") or []]
+    try:
+        perlu = {t for ln in lines for t in (akun.get(ln.get("account_code") or "") or {}).get("types", ())}
+        dok = await pihak_jurnal(je, cache, sorted(perlu)) if perlu else {}
+        st_kelas = kelas(je.get("source_type"))
+    except Exception:  # noqa: BLE001
+        dok, st_kelas = {}, ""
+    sepakat = {t: pihak_baris(je, t) for t in ("pelanggan", "pemasok", "karyawan")}
+    for ln in lines:
+        info = akun.get(ln.get("account_code") or "")
+        bawaan = {k: ln.pop(k) for k in PIHAK_FIELDS if k in ln}
+        if not info:
+            continue
+        jenis = info["types"]
+        if bawaan.get("party_id") and bawaan.get("party_type") in jenis:
+            ln.update(party_type=bawaan["party_type"], party_id=str(bawaan["party_id"]), party_src="pemanggil",
+                      party_status="ada")
+            continue
+        t = next((t for t in jenis if dok.get(t)), "")
+        if t:
+            ln.update(party_type=t, party_id=dok[t], party_src="dokumen", party_status="ada")
+            continue
+        t = next((t for t in jenis if sepakat.get(t)), "")
+        if t:
+            ln.update(party_type=t, party_id=sepakat[t], party_src="pemanggil", party_status="ada")
+            continue
+        if info.get("wajib"):
+            ln["party_status"] = STATUS_TANPA.get(st_kelas, "belum")
+            if len(jenis) == 1:
+                ln["party_type"] = jenis[0]
+    return lines
