@@ -232,11 +232,14 @@ E("bank.catat_mutasi_lampiran", group="bank-kasus", section="catat-mutasi", type
 E("kas.batas_biaya_tanpa_tagihan", group="bank-kasus", section="catat-mutasi", type="money", default=0, min=0,
   max=100000000000, step=100000, unit="Rp", scopes=G,
   label="Biaya di atas ini wajib lewat tagihan biaya",
-  help=("Biaya yang dicatat dari mutasi bank dengan nominal di atas nilai ini ditolak: biaya sebesar itu dicatat sebagai "
-        "tagihan biaya dengan pemasok tercatat. 0 = tanpa batas: semua biaya boleh dicatat langsung dari mutasi."),
+  help=("Biaya yang dicatat dari mutasi bank atau dibayar dari kas kecil dengan nominal di atas nilai ini ditolak: "
+        "biaya sebesar itu dicatat sebagai tagihan biaya dengan pemasok tercatat. 0 = tanpa batas: semua biaya boleh "
+        "dicatat langsung."),
   impact=("Menurunkan nilai ini membuat biaya besar tidak bisa dicatat langsung dari rekonsiliasi. Tagihan biaya belum "
           "tersedia, jadi biaya di atas batas tertahan sampai batasnya dinaikkan."),
   example="Rp 5.000.000 · mutasi sewa gudang Rp 12.000.000 → ditolak, dicatat sebagai tagihan biaya",
-  consumers=(f"{_CDM}:batas_f8",), risk="high", requires_reason=True, permission=("accounting", "manage"),
+  # G5-C (KK-1) — satu fungsi batas untuk biaya dari mutasi dan pengeluaran kas kecil (audit 14 §3.6, 09-DP-08).
+  consumers=(f"{_CDM}:batas_f8", "services/petty_expense_service.py:batas_tanpa_tagihan"), risk="high",
+  requires_reason=True, permission=("accounting", "manage"),
   bertanggal=False,
   related=("bank.catat_mutasi_akun_keluar",))

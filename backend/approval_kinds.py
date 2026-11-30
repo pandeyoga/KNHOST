@@ -153,6 +153,20 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
                            max_levels_message="Kas keluar manual diputus satu orang: satu jenjang persetujuan."),
     # Kas & Bank 3 (C3) — selisih opname kas menunggu orang kedua (`POST /api/cash-counts/{id}/approve|reject` =
     # `cash.approve`; penghitung ≠ penyetuju dijaga `kontrol.selisih_kas`). Nominal = besar selisih (lebih/kurang).
+    # G5-C (KK-1) — pengeluaran kas kecil di atas batas lokasi menunggu orang kedua (`POST /api/kas-kecil/pengeluaran/
+    # {id}/approve|reject` = `petty_expense.approve`; pengaju ≠ penyetuju dijaga `kontrol.pengeluaran_kas_kecil`).
+    "petty_expense": _k("Pengeluaran kas kecil di atas batas", "Keuangan", "petty_expense", ("petty_expense.approve",),
+                        amount_field="amount",
+                        note="Pengajuan hanya ada bila pengeluaran kas kecil melewati batas lokasi rekeningnya.",
+                        max_levels=1,
+                        max_levels_message="Pengeluaran kas kecil diputus satu orang: satu jenjang persetujuan."),
+    # G5-C (KK-1) — klaim reimbursement karyawan menunggu persetujuan (`POST /api/kas-kecil/reimbursement/{id}/approve|
+    # reject` = `reimbursement.approve`; pengaju ≠ penyetuju dijaga `kontrol.reimbursement`).
+    "reimbursement": _k("Klaim reimbursement karyawan", "Keuangan", "reimbursement", ("reimbursement.approve",),
+                        amount_field="total",
+                        note="Klaim karyawan yang membayar dulu dari uangnya sendiri, tanpa uang muka.",
+                        max_levels=1,
+                        max_levels_message="Klaim reimbursement diputus satu orang: satu jenjang persetujuan."),
     "cash_count": _k("Selisih opname kas", "Keuangan", "cash_count", ("cash.approve",),
                      amount_field="selisih_nominal",
                      note="Opname hanya menunggu bila uang fisik berbeda dari saldo buku rekening tunai.",

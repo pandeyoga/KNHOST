@@ -376,6 +376,10 @@ KUNCI_PEMASOK_BERSIH = frozenset({"hutang", "uang_muka", "saldo_hutang", "saldo_
 #: kelompoknya (`kas_bank` / `laporan_keuangan`, keduanya masih `rencana`: tidak ada yang disamarkan sampai izinnya lahir
 #: di G9-A — paket itu tidak perlu menebak jalurnya).
 KUNCI_CATAT_MUTASI = frozenset({"amount", "nominal", "debit", "credit", "saldo", "balance", "selisih", "sisa"})
+#: G5-C (KK-1/BK-1) — dokumen kas kecil (pengeluaran berkategori, klaim reimbursement) dan bukti kas BKK/BKM: kelompok
+#: `kas_bank` (keputusan M41 a: kas & bank kelompok sendiri; status `rencana`, terdaftar sejak lahir).
+KUNCI_KAS_KECIL = frozenset({"amount", "ppn_termasuk", "total", "total_amount", "nominal", "debit", "credit",
+                             "batas_tanpa_tagihan", "batas_orang_kedua", "batas_nominal", "sisa"})
 KUNCI_ASET_TETAP = frozenset({"acquisition_cost", "salvage_value", "book_value", "net_book_value",
                               "accumulated_depreciation", "monthly_depreciation", "next_depreciation", "first_amount",
                               "transferred_book_value", "gross_cost", "cost", "amount", "total_amount", "value"})
@@ -431,6 +435,8 @@ JENIS: Dict[str, Dict[str, Any]] = {
                     "teks": True},
     "posisi_pelanggan": {"kelompok": ("piutang",), "kunci": KUNCI_POSISI_PELANGGAN, "pola": True, "teks": True},
     "pemasok_bersih": {"kelompok": ("hutang",), "kunci": KUNCI_PEMASOK_BERSIH, "pola": True, "teks": True},
+    "kas_kecil_dokumen": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C
+    "bukti_kas": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C (BK-1)
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -500,6 +506,8 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/bank-reconciliation/lines/[^/]+/catat(-pilihan|/[a-z-]+)?$", "catat_mutasi"),
     (r"^/api/fixed-assets(/|$)", "aset_tetap"),
     (r"^/api/bank-accounts/kas-lama(/|$)", "kas_lama"),   # G4-B T4 (B5) — penetapan kas lama tanpa rekening
+    (r"^/api/kas-kecil/(pengeluaran|reimbursement)(/|$)", "kas_kecil_dokumen"),   # G5-C (KK-1) — kas kecil
+    (r"^/api/bukti-kas(/|$)", "bukti_kas"),   # G5-C (BK-1) — Bukti Kas Keluar/Masuk
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.
@@ -523,6 +531,8 @@ PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "cash_advance": ("kas_bank",), "cash_advance_settlement": ("kas_bank",), "fund_transfer": ("kas_bank",),
     "pindah_saldo_kas": ("kas_bank",), "pindah_uang_muka_pemasok": ("hutang",), "cash_out_request": ("kas_bank",),
     "cash_count": ("kas_bank",), "journal_proposal": ("laporan_keuangan",), "period_unlock": None,
+    "petty_expense": ("kas_bank",),   # G5-C — pengeluaran kas kecil menunggu persetujuan
+    "reimbursement": ("kas_bank",),   # G5-C — klaim reimbursement karyawan menunggu persetujuan
     "hr_payroll": ("komisi_gaji",), "incentive_sheet": ("komisi_gaji",), "hr_leave": None, "hr_overtime": None,
     "cycle_count": None, "rnd_spec": None, "rnd_sample": None, "internal_request": None, "design_request": None,
     "inspection_hold": None, "ai_card_second": None, "design_gallery": None, "design_claim": None,
@@ -547,6 +557,7 @@ CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
     # G3-D (N3-a) — jenis cetak baru di registri.
     "credit_note": ("harga_jual", "piutang"), "penalty": ("piutang",), "journal_entry": ("laporan_keuangan",),
     "fund_transfer": ("kas_bank",), "payment_plan": ("harga_jual", "piutang"),
+    "cash_voucher_out": ("kas_bank",), "cash_voucher_in": ("kas_bank",),   # G5-C (BK-1) — BKK/BKM
 }
 #: Jenis cetak terdaftar yang BELUM disamarkan (keputusan pemilik terbuka).
 CETAK_TUNDA: Dict[str, str] = {"interco_return": "menunggu M41 c (harga antar-PT belum diputus)"}

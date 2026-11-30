@@ -144,7 +144,11 @@ def test_G3C_FX3_U5_sumber_capaian_dan_kwitansi_terdaftar():
     assert out["items"][0]["split"] == 1.0
     for p in ("/api/ar-receipts", "/api/ar-receipts/ar_1", "/api/ar-receipts/open-orders"):
         assert nominal.jalur_untuk(p) == "piutang_pesanan", p
-    assert nominal.jalur_untuk("/api/ar-receipts/deposit") is None   # saldo titipan per PELANGGAN (pertanyaan pemilik)
+    # saldo titipan per PELANGGAN (pertanyaan pemilik): G5-A T1 mendaftarkannya ke jalur kartu `kartu_piutang` (kelompok
+    # `piutang`, status `rencana`) — terdaftar sejak lahir, BELUM disamarkan sampai pemilik memutus / G9-A.
+    assert nominal.jalur_untuk("/api/ar-receipts/deposit") == "kartu_piutang"
+    assert nominal.reg.JENIS["kartu_piutang"]["kelompok"] == ("piutang",)
+    assert nominal.reg.KELOMPOK["piutang"]["status"] == "rencana"
 
 
 async def test_G3C_FX3_U6_kwitansi_tersamar(klien, db, kepala_admin, akun, sesi):

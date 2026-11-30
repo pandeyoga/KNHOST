@@ -278,6 +278,12 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     ],
     # G1-B (TAX-S) — setor pajak per PT per masa per jenis (tidak unik: boleh >1 setoran per masa); daftar terbaru dulu.
     # Unik `number`: UNIQUE_DOC_NUMBER_FIELDS; `id` turunan kunci idempotensi: uq_id.
+    # G5-C (KK-1) — pengeluaran kas kecil (`EXP-` per PT; id turunan PT + Idempotency-Key)
+    "petty_expenses": [[("entity_id", A), ("status", A), ("tanggal", D)]],
+    # G5-C (KK-1) — klaim reimbursement karyawan (`RMB-` per PT; id turunan PT + Idempotency-Key)
+    "reimbursement_claims": [[("entity_id", A), ("status", A), ("created_at", D)], [("entity_id", A), ("hutang.status", A)]],
+    # G5-C (BK-1) — Bukti Kas Keluar/Masuk (`BKK-`/`BKM-` per PT; id per transaksi turunan kas, gabungan dari kunci)
+    "cash_vouchers": [[("entity_id", A), ("jenis", A), ("status", A), ("tanggal", D)], [("cash_ids", A), ("status", A)]],
     "tax_remittances": [
         [("entity_id", A), ("masa", A), ("jenis", A), ("status", A)],
         [("entity_id", A), ("tanggal_setor", D), ("created_at", D)],
@@ -578,6 +584,9 @@ UNIQUE_DOC_NUMBER_FIELDS = [
     ("cash_out_requests", "number"),  # Kas & Bank 2 (C6) — pengajuan kas keluar manual (`PKK-` per PT)
     ("cash_counts", "number"),        # Kas & Bank 3 (C3) — opname kas (`OPK-` per PT)
     ("tax_remittances", "number"),    # G1-B (TAX-S) — setor pajak (`STP-` per PT)
+    ("cash_vouchers", "number"),   # G5-C (BK-1) — Bukti Kas Keluar/Masuk (`BKK-`/`BKM-` per PT; id per transaksi turunan kas, gabungan dari kunci)
+    ("reimbursement_claims", "number"),   # G5-C (KK-1) — klaim reimbursement karyawan (`RMB-` per PT; id turunan PT + Idempotency-Key)
+    ("petty_expenses", "number"),   # G5-C (KK-1) — pengeluaran kas kecil (`EXP-` per PT; id turunan PT + Idempotency-Key)
 ]
 
 
@@ -658,6 +667,12 @@ ID_INDEX_COLLECTIONS: List[str] = [
     # G1-B (TAX-S) — setor pajak: id dari kunci idempotensi (`trm_` + SHA-1), upsert bersamaan = satu draf; kas setoran
     # menunjuknya lewat `ref_id`.
     "tax_remittances",
+    # G5-C (KK-1) — pengeluaran kas kecil (`EXP-` per PT; id turunan PT + Idempotency-Key)
+    "petty_expenses",
+    # G5-C (KK-1) — klaim reimbursement karyawan (`RMB-` per PT; id turunan PT + Idempotency-Key)
+    "reimbursement_claims",
+    # G5-C (BK-1) — Bukti Kas Keluar/Masuk (`BKK-`/`BKM-` per PT; id per transaksi turunan kas, gabungan dari kunci)
+    "cash_vouchers",
     # G4-E (N5-1) — tugas: id turunan templat+periode+penerima (upsert bersamaan = satu tugas) atau kunci klien.
     "todo_tasks", "todo_templates",
 ]

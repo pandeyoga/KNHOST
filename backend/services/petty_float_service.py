@@ -60,6 +60,9 @@ _JENIS_KAS = {
     ("cash_advance_return", "in"): ("pengembalian_panjar", "Pengembalian sisa panjar"),
     ("fund_transfer", "in"): ("pindah_dana_masuk", "Pindah Dana masuk"),
     ("fund_transfer", "out"): ("pindah_dana_keluar", "Pindah Dana keluar"),
+    # G5-C (KK-1) — belanja langsung dari kas kecil berkategori (pengeluaran kas kecil).
+    ("petty_expense", "out"): ("pengeluaran_kas_kecil", "Pengeluaran kas kecil"),
+    ("reimbursement_claim", "out"): ("reimbursement_dibayar", "Reimbursement karyawan dibayar"),
 }
 
 
@@ -106,6 +109,18 @@ def pesan_sumber_jenis(nama: str) -> str:
 
 def pesan_diproses(nama: str) -> str:
     return f"Isi ulang rekening {nama} sedang diproses orang lain. Tunggu sebentar lalu muat ulang."
+
+
+def pesan_pemegang(nama: str, pemegang: Optional[Dict[str, Any]]) -> str:
+    """G5-C R3 (R2-n2) — kalimat 409 bagi yang kalah rebutan kunci rekening: menyebut pemegang kunci yang SEBENARNYA
+    (isi ulang, atau pengeluaran kas kecil bernomor), bukan jenis proses si penanya."""
+    if not pemegang:   # kunci baru saja dilepas di antara dua baca
+        return f"Rekening kas kecil {nama} baru saja dipakai proses lain. Tunggu sebentar lalu ulangi."
+    if pemegang.get("jenis") == "pengeluaran":
+        nomor = f" {pemegang['nomor']}" if pemegang.get("nomor") else ""
+        return (f"Rekening kas kecil {nama} sedang dipakai mencatat pengeluaran{nomor}. Tunggu sebentar lalu "
+                "ulangi.")
+    return pesan_diproses(nama)
 
 
 def pesan_nonaktif(nama: str) -> str:
@@ -240,7 +255,9 @@ def _baris_kas(t: Dict[str, Any]) -> Dict[str, Any]:
         jenis, label = ("kas_lain", f"{teks[:1].upper()}{teks[1:]} ({'masuk' if arah == 'in' else 'keluar'})")
     nominal = _f(t.get("amount"))
     return {"jenis": jenis, "label": label, "tanggal": _tgl(t.get("txn_date")), "nomor": t.get("number") or "",
-            "dokumen": "", "keterangan": t.get("description") or "", "ref_type": t.get("ref_type") or "",
+            # G5-C — nomor dokumen asal kas kecil (pengeluaran kas kecil / klaim reimbursement) bila dibawa kas.
+            "dokumen": t.get("petty_expense_number") or t.get("reimbursement_number") or "",
+            "keterangan": t.get("description") or "", "ref_type": t.get("ref_type") or "",
             "ref_id": t.get("ref_id") or "", "kas_id": t.get("id") or "", "arah": arah, "nominal": nominal,
             "pengaruh": nominal if arah == "out" else -nominal, "dicatat_pada": t.get("created_at") or ""}
 
@@ -309,7 +326,13 @@ async def _posisi(acc: Dict[str, Any], belum_pasti: Optional[str] = None) -> Dic
     pencairan = await _pencairan({"account_id": rid})
     terbuka = [b for b in pencairan if _sisa_sen(b) > 0]
     panjar_sen = sum(_sisa_sen(b) for b in terbuka)
+    # G5-C R1 (T1 M2) + R2 (N5) — `kas.kas_kecil_saldo_minus` PT = `tolak` (bawaan): usulan isi ulang tidak pernah
+    # melebihi dana tetap (saldo buku minus tidak "ditutup" lewat isi ulang yang lebih besar dari dananya; selisihnya
+    # diperiksa di Rekening & Saldo). `peringatkan`: usulan menutup seluruh kekurangan (perilaku sebelum G5-C R1).
+    from services.petty_expense_service import aturan_saldo_minus
     usulan_sen = max(to_cents(dana) - to_cents(saldo) - panjar_sen, 0) if dana > 0 else 0
+    if usulan_sen > to_cents(dana) and await aturan_saldo_minus(eid) == "tolak":
+        usulan_sen = to_cents(dana)
     rincian = _rincian(rid, txns, pencairan, (terakhir or {}).get("created_at") or "", {d["id"] for d in isi})
     # Temuan tangkapan A (R7) — kas lama tanpa rekening yang tidak ikut rekening mana pun (≥ 2 rekening kas kecil):
     # saldo buku belum pasti → usulan bisa salah; posisi tetap tampil, isi ulang ditahan (409).
@@ -369,9 +392,12 @@ async def daftar(entity_ids: List[str]) -> Dict[str, Any]:
 
 
 # ── Kunci per rekening ───────────────────────────────────────────────────────────────────────────────────────────────
-async def _kunci(account_id: str, nama: str, actor: Dict[str, Any]) -> str:
+async def _kunci(account_id: str, nama: str, actor: Dict[str, Any], *, jenis: str = "isi_ulang",
+                 nomor: str = "") -> str:
     """Kunci isi ulang satu rekening (pola PK-11): satu dokumen ber-`_id` = id rekening. Kunci basi (proses mati) diambil
-    alih; kunci hidup milik orang lain → 409. → token pemilik."""
+    alih; kunci hidup milik orang lain → 409. → token pemilik. G5-C R2 (N2) — kunci yang sama dipegang pengeluaran kas
+    kecil selama cek saldo + kas terbit (`jenis="pengeluaran"`, `nomor` dokumennya), jadi isi ulang dan pengeluaran satu
+    rekening berurutan. R3 (R2-n2) — 409 menyebut pemegang kunci yang sebenarnya (`pesan_pemegang`)."""
     from pymongo.errors import DuplicateKeyError
     sekarang = datetime.now(timezone.utc)
     basi = (sekarang - timedelta(seconds=KUNCI_BASI_DETIK)).isoformat()
@@ -379,9 +405,10 @@ async def _kunci(account_id: str, nama: str, actor: Dict[str, Any]) -> str:
     token = new_id("lk")
     try:
         await db[COLL_KUNCI].insert_one({"_id": account_id, "token": token, "oleh": (actor or {}).get("name") or "",
-                                         "mulai": sekarang.isoformat()})
+                                         "jenis": jenis, "nomor": nomor, "mulai": sekarang.isoformat()})
     except DuplicateKeyError:
-        raise _galat(409, pesan_diproses(nama)) from None
+        pemegang = await db[COLL_KUNCI].find_one({"_id": account_id}, {"_id": 0, "jenis": 1, "nomor": 1})
+        raise _galat(409, pesan_pemegang(nama, pemegang)) from None
     return token
 
 

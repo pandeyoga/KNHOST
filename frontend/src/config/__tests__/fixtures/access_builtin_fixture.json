@@ -111,6 +111,11 @@
     "manage",
     "pay"
    ],
+   "cash_voucher": [
+    "view",
+    "create",
+    "void"
+   ],
    "color": [
     "view",
     "create",
@@ -444,6 +449,12 @@
     "view",
     "update"
    ],
+   "petty_expense": [
+    "view",
+    "create",
+    "approve",
+    "void"
+   ],
    "price_approval": [
     "view",
     "create",
@@ -554,13 +565,22 @@
     "pindah_uang_muka_pemasok",
     "catat_mutasi",
     "lapor_bayar",
-    "tagihan_biaya"
+    "tagihan_biaya",
+    "pengeluaran_kas_kecil",
+    "reimbursement"
    ],
    "qc": [
     "view",
     "inspect",
     "random_check",
     "release"
+   ],
+   "reimbursement": [
+    "view",
+    "create",
+    "approve",
+    "pay",
+    "void"
    ],
    "repair_order": [
     "view",
@@ -909,6 +929,11 @@
     "reject",
     "manage"
    ],
+   "cash_voucher": [
+    "view",
+    "create",
+    "void"
+   ],
    "color": [
     "view",
     "create",
@@ -1218,6 +1243,12 @@
     "unlock",
     "backdate"
    ],
+   "petty_expense": [
+    "view",
+    "create",
+    "approve",
+    "void"
+   ],
    "price_approval": [
     "view",
     "create",
@@ -1275,6 +1306,13 @@
    "qc": [
     "view",
     "release"
+   ],
+   "reimbursement": [
+    "view",
+    "create",
+    "approve",
+    "pay",
+    "void"
    ],
    "repair_order": [
     "view",
@@ -1542,6 +1580,11 @@
     "reject",
     "manage",
     "pay"
+   ],
+   "cash_voucher": [
+    "view",
+    "create",
+    "void"
    ],
    "color": [
     "view",
@@ -1847,6 +1890,12 @@
     "unlock",
     "backdate"
    ],
+   "petty_expense": [
+    "view",
+    "create",
+    "approve",
+    "void"
+   ],
    "price_approval": [
     "view",
     "create",
@@ -1904,6 +1953,13 @@
    "qc": [
     "view",
     "release"
+   ],
+   "reimbursement": [
+    "view",
+    "create",
+    "approve",
+    "pay",
+    "void"
    ],
    "repair_order": [
     "view",
@@ -2509,6 +2565,10 @@
    "product": [
     "view"
    ],
+   "reimbursement": [
+    "view",
+    "create"
+   ],
    "rnd": [
     "view",
     "create"
@@ -2736,6 +2796,10 @@
     "view",
     "create",
     "update"
+   ],
+   "reimbursement": [
+    "view",
+    "create"
    ],
    "reports": [
     "view"
@@ -4411,7 +4475,9 @@
    "finance_case",
    "fixed_asset",
    "gl_mapping",
-   "period"
+   "period",
+   "petty_expense",
+   "reimbursement"
   ],
   "cash-counts": [
    "cash"
@@ -4923,6 +4989,8 @@
    "payment_variance",
    "penalty",
    "period",
+   "petty_expense",
+   "reimbursement",
    "sales_force",
    "sales_return",
    "tax_invoice",
@@ -5160,7 +5228,9 @@
    "cash_settlement",
    "fixed_asset",
    "gl_mapping",
-   "period"
+   "period",
+   "petty_expense",
+   "reimbursement"
   ],
   "po-board": [
    "purchase_order",

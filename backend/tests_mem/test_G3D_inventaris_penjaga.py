@@ -51,5 +51,7 @@ def test_berkas_inventaris_sama_dengan_bangkitan():
 
 
 def test_bkk_bkm_dan_slip_tercatat_sebagai_ditunda():
-    for k in ("cash", "slip"):
-        assert inv.NOT_PRINTED[k]["status"] == "ditunda" and inv.NOT_PRINTED[k]["paket"]
+    assert inv.NOT_PRINTED["slip"]["status"] == "ditunda" and inv.NOT_PRINTED["slip"]["paket"]
+    # G5-C (BK-1) — BKK/BKM sudah dibangun: transaksi kas dicetak lewat jenis nomor `bkk`/`bkm` (dokumen Bukti Kas).
+    assert inv.NOT_PRINTED["cash"]["status"] == "tidak_dicetak" and "Bukti Kas" in inv.NOT_PRINTED["cash"]["alasan"]
+    assert (inv.KIND_PRINT["bkk"], inv.KIND_PRINT["bkm"]) == ("cash_voucher_out", "cash_voucher_in")

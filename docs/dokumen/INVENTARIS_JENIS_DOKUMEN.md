@@ -4,8 +4,8 @@
 
 Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu edit dokumen?": **semua jenis yang terdaftar di registri cetak** bisa diatur naskah, kop, tanda tangan, dan bagian tampil/sembunyi-nya di Desainer PDF (keputusan O2-1, tahap 1; kolom tabel tahap berikut). Jenis lain tercantum di bawah dengan alasannya.
 
-* Jenis nomor di katalog: **78** · dicetak lewat registri: **33** · tidak dicetak: **27** · ditunda: **18**.
-* Jenis cetak di registri (`DOC_REGISTRY`): **33**.
+* Jenis nomor di katalog: **82** · dicetak lewat registri: **35** · tidak dicetak: **30** · ditunda: **17**.
+* Jenis cetak di registri (`DOC_REGISTRY`): **35**.
 
 ## 1. Jenis nomor × cetakan
 
@@ -40,7 +40,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `fpm` | Faktur pajak masukan | Keuangan | `tax_invoices_in` | — | Tidak dicetak: Faktur pajak masukan: dokumen milik pemasok (dicatat, tidak diterbitkan KN). |
 | `ar` | Penerimaan piutang | Keuangan | `ar_receipts` | `ar_receipt` — Kwitansi Penerimaan | Dapat diedit |
 | `lb` | Laporan bayar pelanggan | Keuangan | `payment_reports` | — | Tidak dicetak: Laporan bayar pelanggan: masukan dari pelanggan, bukan dokumen terbit KN. |
-| `cash` | Transaksi kas dan bank | Keuangan | `cash_transactions` | — | Ditunda (akan dicetak): Transaksi kas/bank = BKK/BKM (bukti kas keluar/masuk); belum ada cetakan sama sekali. (BK-1 (G5-C)) |
+| `cash` | Transaksi kas dan bank | Keuangan | `cash_transactions` | — | Tidak dicetak: Transaksi kas/bank dicetak sebagai Bukti Kas Keluar/Masuk (jenis nomor bkk/bkm) yang menunjuk satu atau beberapa transaksi kas. |
 | `je` | Jurnal | Keuangan | `journal_entries` | `journal_entry` — Voucher Jurnal | Dapat diedit |
 | `cb` | Kontrabon | Keuangan | `contra_bons` | `contra_bon` — Tanda Terima Kontrabon | Dapat diedit |
 | `rpb` | Rencana pembayaran | Keuangan | `payment_plans` | `payment_plan` — Rencana Pembayaran | Dapat diedit |
@@ -48,16 +48,20 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `denda` | Nota denda | Keuangan | `penalties` | `penalty` — Nota Denda Keterlambatan | Dapat diedit |
 | `case` | Kasus keuangan | Keuangan | `finance_cases` | — | Tidak dicetak: Kasus keuangan: catatan internal Pusat Kasus. |
 | `fa` | Aset tetap | Keuangan | `fin_fixed_assets` | — | Ditunda (akan dicetak): Voucher aset tetap: dicetak auditor; menunggu paket aset tetap. (AT-1/AT-2 (G3-E, G6-C)) |
-| `pd` | Uang muka karyawan | Keuangan | `cash_advances` | — | Ditunda (akan dicetak): Uang muka karyawan (PD): bukti kas keluar mengikuti BKK. (BK-1 (G5-C)) |
-| `stl` | Pertanggungjawaban uang muka | Keuangan | `cash_advance_settlements` | — | Ditunda (akan dicetak): Pertanggungjawaban uang muka (LPJ): dicetak bersama BKK. (BK-1 (G5-C)) |
+| `pd` | Uang muka karyawan | Keuangan | `cash_advances` | — | Ditunda (akan dicetak): Uang muka karyawan (PD): kas pencairannya dicetak sebagai BKK (G5-C); formulir PD masih dicetak di layar (docPrint.js). (N3 tahap lanjut) |
+| `stl` | Pertanggungjawaban uang muka | Keuangan | `cash_advance_settlements` | — | Ditunda (akan dicetak): Pertanggungjawaban uang muka (LPJ): kas pengembalian/bayar kelebihannya dicetak sebagai BKM/BKK (G5-C); lembar LPJ masih dicetak di layar (docPrint.js). (N3 tahap lanjut) |
 | `mcc` | Biaya kampanye pemasaran | Keuangan | `mkt_campaign_costs` | — | Tidak dicetak: Biaya kampanye pemasaran: catatan internal. |
 | `pkr` | Pengajuan perubahan kredit | Keuangan | `credit_profile_requests` | — | Tidak dicetak: Pengajuan perubahan profil kredit: alur persetujuan internal. |
 | `ttp` | Titipan tunai sales | Keuangan | `cash_holdings` | — | Ditunda (akan dicetak): Titipan tunai sales: tanda terima titipan belum dirancang. (belum dijadwalkan) |
 | `stt` | Setoran titipan tunai sales | Keuangan | `cash_deposits` | — | Ditunda (akan dicetak): Setoran titipan tunai sales: bukti setor belum dirancang. (belum dijadwalkan) |
 | `pdn` | Pindah dana antar rekening | Keuangan | `fund_transfers` | `fund_transfer` — Bukti Pindah Dana | Dapat diedit |
-| `pkk` | Pengajuan kas keluar manual | Keuangan | `cash_out_requests` | — | Ditunda (akan dicetak): Pengajuan kas keluar manual: dicetak bersama BKK. (BK-1 (G5-C)) |
-| `opk` | Opname kas | Keuangan | `cash_counts` | — | Ditunda (akan dicetak): Opname kas: berita acara hitung kas belum dirancang. (BK-1 (G5-C)) |
+| `pkk` | Pengajuan kas keluar manual | Keuangan | `cash_out_requests` | — | Tidak dicetak: Pengajuan kas keluar manual: kas yang terbit sesudah disetujui dicetak sebagai BKK (G5-C). |
+| `opk` | Opname kas | Keuangan | `cash_counts` | — | Ditunda (akan dicetak): Opname kas: berita acara hitung kas belum dirancang; kas penyesuaiannya dicetak sebagai BKK/BKM. (belum dijadwalkan) |
 | `stp` | Setor pajak | Keuangan | `tax_remittances` | — | Ditunda (akan dicetak): Setor pajak: bukti setor (NTPN) dicetak di paket pajak. (belum dijadwalkan) |
+| `exp` | Pengeluaran kas kecil | Keuangan | `petty_expenses` | — | Tidak dicetak: Pengeluaran kas kecil: catatan pencatatan; kertasnya Bukti Kas Keluar (BKK) dari transaksi kasnya. |
+| `rmb` | Klaim reimbursement karyawan | Keuangan | `reimbursement_claims` | — | Ditunda (akan dicetak): Klaim reimbursement karyawan: formulir klaim belum dirancang; bukti bayar Finance = BKK dari kas bayarnya. (belum dijadwalkan) |
+| `bkk` | Bukti kas keluar (BKK) | Keuangan | `cash_vouchers` | `cash_voucher_out` — Bukti Kas Keluar (BKK) | Dapat diedit |
+| `bkm` | Bukti kas masuk (BKM) | Keuangan | `cash_vouchers` | `cash_voucher_in` — Bukti Kas Masuk (BKM) | Dapat diedit |
 | `trf` | Mutasi gudang | Gudang | `warehouse_transfers` | `transfer` — Surat Jalan Transfer | Dapat diedit |
 | `grn` | Penerimaan barang | Gudang | `goods_receipts` | `goods_receipt` — Bukti Kedatangan Barang (GRN) | Dapat diedit |
 | `ins` | Inspeksi mutu | Gudang | `inspections` | `inspection_spk` — SPK Inspeksi & QC | Dapat diedit |
@@ -125,6 +129,8 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `penalty` | Nota Denda Keterlambatan | `penalties` | `penalty` | ya | `denda` |
 | `journal_entry` | Voucher Jurnal | `journal_entries` | `accounting` | tidak | `je` |
 | `fund_transfer` | Bukti Pindah Dana | `fund_transfers` | `cash` | tidak | `pdn` |
+| `cash_voucher_out` | Bukti Kas Keluar (BKK) | `cash_vouchers` | `cash_voucher` | tidak | `bkk` |
+| `cash_voucher_in` | Bukti Kas Masuk (BKM) | `cash_vouchers` | `cash_voucher` | tidak | `bkm` |
 | `payment_plan` | Rencana Pembayaran | `payment_plans` | `payment_plan` | ya | `rpb` |
 | `inspection_spk` | SPK Inspeksi & QC | `inspections` | `inspection` | ya | `ins` |
 

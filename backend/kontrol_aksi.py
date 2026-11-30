@@ -121,4 +121,14 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # dengan batas Rp 1.000.000 (`_BATAS_KHUSUS`, "di atas" = lebih dari). TIDAK masuk "Aksi yang selalu dua orang"
     # (M7 a): pemegang izin putus sendiri / satu-satunya pemegang izin memutus di PT (O0-1) boleh memutus sendiri.
     _a("tagihan_biaya", "Tagihan biaya", "C", "1", True, _PB),
+    # G5-C (KK-1, keputusan pemilik O7-2: "angka sendiri per lokasi, bawaan Rp1.000.000" + O0-1) — pengeluaran kas kecil
+    # di atas batas lokasi rekening kas kecilnya menjadi pengajuan yang baru terbit (kas + jurnal) sesudah disetujui
+    # orang kedua; pembanding = PENGAJU; bernominal = nominal pengeluaran. Kelompok C, bawaan SATU orang; batasnya
+    # berlapis grup → PT → LOKASI (`_BATAS_KHUSUS`, pola `kas_keluar_manual`). Longgar (M7 a): di luar daftar
+    # selalu-dua-orang.
+    _a("pengeluaran_kas_kecil", "Pengeluaran kas kecil", "C", "1", True, _BB),
+    # G5-C (KK-1, O7-5) — menyetujui klaim reimbursement karyawan (jurnal beban / hutang reimburse); pembanding = PENGAJU
+    # dan orang yang diganti uangnya; bernominal = total klaim. Kelompok C, bawaan SATU orang tanpa batas (0 = tidak
+    # dipakai) — aturan baru tanpa perilaku hari ini (`00` §4.1). Longgar (M7 a).
+    _a("reimbursement", "Klaim reimbursement karyawan", "C", "1", True, _SDM),
 ]

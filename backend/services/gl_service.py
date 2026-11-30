@@ -4507,6 +4507,49 @@ async def post_petty_cash_settlement(*, settlement_id: str, entity_id: str,
         source_label=label)
 
 
+async def post_reimbursement_claim(*, claim_id: str, entity_id: str, category_lines: List[Dict[str, Any]],
+                                   actor_name: str = "system", date: str = "",
+                                   label: str = "") -> Optional[Dict[str, Any]]:
+    """G5-C (KK-1, O7-5) — klaim reimbursement karyawan (tanpa uang muka) DISETUJUI → pengakuan beban & hutang:
+
+      Dr [akun beban kategori PT, per kategori] = Σ pengeluaran kategori itu
+      Cr Hutang reimburse karyawan (pemetaan `kas_bank.hutang_reimburse`, bawaan 2-1650) = Σ klaim
+
+    Akun beban sudah diperiksa pemanggil (`reimbursement_service`, akun kategori aktif, beban, bukan akun kontrol).
+    Bayarnya terpisah: kas `reimbursement_claim` Dr hutang / Cr kas (Finance), atau slip gaji (komponen berakun hutang
+    reimburse). Idempoten (`source_type="reimbursement_claim"`, `source_id` = id klaim; satu pengakuan per klaim)."""
+    if not claim_id or await _already_posted("reimbursement_claim", claim_id):
+        return None
+    await seed_default_coa()
+    lines: List[Dict[str, Any]] = []
+    total = 0.0
+    for cl in (category_lines or []):
+        amt = round(float(cl.get("amount", 0) or 0), 2)
+        if amt <= EPS:
+            continue
+        lines.append({"account_code": cl["account_code"], "debit": amt, "credit": 0.0,
+                      "description": cl.get("desc") or f"Beban reimbursement {label}".strip()})
+        total += amt
+    total = round(total, 2)
+    if total <= EPS:
+        return None
+    lines.append({"account_key": "kas_bank.hutang_reimburse", "debit": 0.0, "credit": total,
+                  "description": f"Hutang reimburse karyawan {label}".strip()})
+    return await _insert_entry(
+        lines=lines, description=f"Klaim reimbursement karyawan {label}".strip(), date=date or now_iso(),
+        source_type="reimbursement_claim", source_id=claim_id, entity_id=entity_id, created_by=actor_name,
+        source_label=label)
+
+
+async def post_reimbursement_claim_reversal(*, claim_id: str, reason: str = "", actor_name: str = "system",
+                                            date: str = "") -> Optional[Dict[str, Any]]:
+    """G5-C R2 (N3) — Anulir klaim reimbursement: jurnal pengakuan (`reimbursement_claim`) dibalik lewat
+    `reverse_document` (append-only; idempoten per (`reimbursement_claim_reversal`, id klaim)). Satu nama `post_*` supaya
+    jenis Posting Gagal `reimbursement_claim_anulir` mencakupnya. → jurnal pembalik (atau None bila tidak ada pengakuan)."""
+    hasil = await reverse_document("reimbursement_claim", claim_id, reason=reason, actor_name=actor_name, date=date)
+    return next((je for je in hasil if isinstance(je, dict) and je.get("id")), None)
+
+
 # ═════════════════════════════════════════════════════════════════════════════
 #  H4 — Payroll posting. PK-22 (FY-06): idempoten per PROSES gaji (dulu per entitas+periode). Lihat PLAN_HRD §4.4.
 # ═════════════════════════════════════════════════════════════════════════════

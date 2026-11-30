@@ -2523,6 +2523,105 @@ Pengingat: antrean Meja Keuangan `opname_kas_jatuh_tempo` (`kas.opname_kasir_har
 Pusat Export · `saga_locks.LOCKED_COLLECTIONS`.
 ```
 
+### petty_expenses  [G5-C KK-1 — pengeluaran kas kecil berkategori, langsung terjurnal]
+```
+Collection:  petty_expenses  Prefix: exp_ (turunan PT + Idempotency-Key; tanpa kunci: acak)
+             Nomor: {KODE PT}/EXP-NNNNN (deret per PT, `doc_number_kinds` `exp`)
+Router:      routers/petty_expenses.py (`/api/kas-kecil/pengeluaran`; lihat `petty_expense.view`, draf/bukti/catat
+             `petty_expense.create`, batal draf orang lain & anulir `petty_expense.void`)
+Service:     services/petty_expense_service.py
+Component:   features/pettycash/PengeluaranKasKecilView.jsx (Kas & Bank › Kas Kecil, chip Pengeluaran)
+Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, tanggal)
+**SCOPED** (`entity_id` = PT aktif saat dibuat = PT rekening kas kecil).
+
+  id · number · entity_id · status  draf | menunggu_persetujuan | dicatat | ditolak | dibatalkan | dianulir
+  tanggal (tanggal buku WIB pengeluaran = tanggal kas) · uraian · pihak (opsional) · amount
+  ppn_termasuk (PPN yang termasuk di nota; ditandai, nominal penuh tetap ke beban — E6)
+  category · category_label (master `expense_categories` efektif PT, sama dengan LPJ — O7-1)
+  account_id · account_name · location_id (rekening Kas Kecil; lokasi dipotret) · cash_type ("kas_kecil")
+  account_code · account_code_name (akun beban kategori saat dicatat) · budget_check
+  lampiran[{id, filename, content_type, size, path (tidak dikirim API), uploaded_by(_id), uploaded_at}]
+  pengaju {id, name} · idempotency_key · cash_id · cash_number · dicatat_pada
+  alasan_batal · dibatalkan_oleh(_id) · dibatalkan_pada · alasan_anulir · dianulir_oleh(_id) · dianulir_pada
+  kontrol_potret {aksi, dua_orang, min_orang, batas_nominal (batas LOKASI rekening), location_id, nominal, sebab,
+  dinilai_pada} · diajukan_pada · budget_check_setuju · terbit_error (kas ditolak saat disetujui; bisa disetujui lagi)
+  disetujui_oleh(_id) · disetujui_pada · alasan_tolak · ditolak_oleh(_id) · ditolak_pada
+  jejak[{aksi (buat | ubah | catat | ajukan | setujui | tolak | batal | anulir), oleh, oleh_id, pada, catatan}] ·
+  saga_lock (selama catat / setujui) · created_at · updated_at
+Kontrol: `kontrol.pengeluaran_kas_kecil.{min_orang,batas_nominal}` (bawaan "1" + Rp 1.000.000; batas berlapis grup → PT
+→ lokasi rekening, O7-2); dinilai saat dicatat, dibekukan untuk Setujui. Setujui/Tolak `petty_expense.approve` + Aturan
+Persetujuan `petty_expense`; antrean Pusat Persetujuan "Pengeluaran kas kecil menunggu persetujuan" (layar `petty-cash`).
+Kas: `cash_ledger.create_cash(ref_type="petty_expense", ref_id=id, account_id=rekening kas kecil, txn_date=tanggal,
+contra_account_code=akun kategori)` → jurnal kas tahan-gagal Dr beban / Cr kas kecil; `extra` = `petty_expense_number`,
+`budget_check`. Kas turunan: tidak dianulir dari Transaksi Kas; anulir dokumen = `post_cash_void` + kas `void`.
+Pengaturan: `kas.pengeluaran_lampiran` (tidak | di_atas_batas | selalu), `kas.batas_biaya_tanpa_tagihan` (F8).
+Anggaran: akun & kategori (`budget_service.enforce_budget`); realisasi kategori menghitung pengeluaran `dicatat`.
+```
+
+### reimbursement_claims  [G5-C KK-1 — klaim reimbursement karyawan tanpa uang muka (O7-5)]
+```
+Collection:  reimbursement_claims  Prefix: rmb_ (turunan PT + Idempotency-Key; tanpa kunci: acak)
+             Nomor: {KODE PT}/RMB-NNNNN (deret per PT, `doc_number_kinds` `rmb`)
+Router:      routers/reimbursements.py (`/api/kas-kecil/reimbursement`; lihat `reimbursement.view` — tanpa izin memutus
+             hanya klaim sendiri; draf/bukti/ajukan `create`; setujui/tolak `approve` + Aturan Persetujuan
+             `reimbursement`; bayar `pay`; batal klaim orang lain & anulir `void`)
+Service:     services/reimbursement_service.py
+Component:   features/pettycash/ReimbursementView.jsx (Kas & Bank › Kas Kecil, chip Reimbursement)
+Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, created_at) · (entity_id, hutang.status)
+**SCOPED** (`entity_id` = PT aktif saat dibuat).
+
+  id · number · entity_id · status  draf | diajukan | disetujui | ditolak | dibatalkan | dianulir
+  karyawan {jenis (pengguna | karyawan), id, nama, user_id?} (orang yang mengeluarkan uang)
+  lines[{tanggal, category, category_label, uraian, amount}] · category_totals {kategori: nominal} · total
+  cara_bayar (finance | slip_gaji, O7-5 — `kas.reimbursement_cara_bayar`) · periode_gaji (YYYY-MM, slip) · catatan
+  lampiran[{id, filename, content_type, size, path (tidak dikirim API), uploaded_by(_id), uploaded_at}]
+  pengaju {id, name} · idempotency_key · kontrol_potret (saat diajukan) · diajukan_pada
+  gl_status (pending | posted | failed) · gl_error · journal_entry_id · jurnal_baris[{account_code, amount, category,
+  desc}] · tanggal_jurnal (tanggal pengeluaran terakhir) · budget_check · disetujui_oleh(_id) · disetujui_pada
+  hutang {amount, status (open | paid | lewat_gaji | batal), cash_id, cash_number, account_id, paid_at, paid_by(_id),
+  dibuka_pada, pay_input_id, komponen_gaji, periode_gaji, gaji_error (jalur slip gaji)} · alasan_tolak · ditolak_oleh(_id) · alasan_batal · alasan_anulir · anulir_gl_status
+  jejak[{aksi, oleh, oleh_id, pada, catatan}] · saga_lock (selama bayar) · created_at · updated_at
+Jurnal: `gl_service.post_reimbursement_claim` lewat `post_durable` (source_type `reimbursement_claim`, source_id = id):
+Dr akun beban kategori PT / Cr pemetaan `kas_bank.hutang_reimburse` (2-1650). Posting Gagal jenis `reimbursement_claim`
+(ulang `reimbursement_service.repost`). Anulir = `reverse_document` (`reimbursement_claim_reversal`).
+Bayar Finance: `create_cash(ref_type="reimbursement_claim", ref_id=id, contra_account_code=hutang reimburse PT)`
+Dr hutang / Cr kas; `extra.reimbursement_number`. Laporan Hutang Reimburse (`reimburse_payables`) memuat klaim terbuka
+(`sumber` klaim / klaim_gaji). Slip gaji (O7-5): disetujui → `hr_pay_inputs.enqueue_input` (disahkan, `source_type`
+`reimbursement`, `source_key` `reimbursement:<id>`) ke komponen PENDAPATAN bercara masukan yang akunnya = hutang
+reimburse PT (dibuat HR; tidak ada/ganda/kena pajak → 409) → jurnal gaji Dr hutang reimburse; anulir membatalkan
+masukannya dulu (ditolak bila sudah dipakai penggajian yang diajukan). Kontrol: `kontrol.reimbursement.{min_orang,
+batas_nominal}` (bawaan "1" + 0). Antrean Pusat Persetujuan
+"Klaim reimbursement karyawan menunggu persetujuan". Anggaran: akun & kategori; realisasi kategori memuat klaim dijurnal.
+```
+
+### cash_vouchers  [G5-C BK-1 — Bukti Kas Keluar / Masuk (BKK/BKM), tanpa jurnal]
+```
+Collection:  cash_vouchers  Prefix: bkv_ (per transaksi: turunan id kas + generasi batal; gabungan: turunan
+             Idempotency-Key, tanpa kunci acak)
+             Nomor: {KODE PT}/BKK-YYMM-NNNN · {KODE PT}/BKM-YYMM-NNNN (per PT, ulang tiap bulan; `doc_number_kinds`
+             `bkk`/`bkm`, sisipan dari tanggal bukti = tanggal kas terakhir)
+Router:      routers/cash_vouchers.py (`/api/bukti-kas`; lihat & cetak `cash_voucher.view` (+ `document.print`), buat
+             per transaksi / gabung / dari mutasi `cash_voucher.create`, batal `cash_voucher.void`)
+Service:     services/cash_voucher_service.py · cetak `pdf_resolvers.resolve_cash_voucher` (jenis `cash_voucher_out` /
+             `cash_voucher_in`)
+Component:   features/finance/buktikas/BuktiKasModal.jsx (tombol Bukti kas: baris Transaksi Kas, baris tercocok Rekonsiliasi
+             Bank, rincian jurnal kas, rincian pengeluaran/klaim) · BuktiKasView.jsx (bagian Bukti kas di Transaksi Kas)
+Index:       uq_id (unik) · uq_number (unik) · (entity_id, jenis, status, tanggal) · (cash_ids, status)
+**SCOPED** (`entity_id` = PT kas-nya).
+
+  id · number · jenis (bkk | bkm) · direction (out | in) · entity_id · status  aktif | batal
+  account_id · account_name · account_code · cash_type · location_id (rekening kas/bank yang sama untuk semua kas)
+  mode (per_transaksi | gabung) · sumber ("" | `mutasi:<id baris>` — dibuat dari Rekonsiliasi Bank)
+  cash_ids[] · items[{cash_id, number, txn_date, description, category, amount, ref_type, ref_label}] (potret saat
+  dibuat) · total · tanggal · dibuat_oleh(_id) · idempotency_key · alasan_batal · dibatalkan_oleh(_id) ·
+  dibatalkan_pada · jejak[{aksi (buat | batal), oleh, oleh_id, pada, catatan}] · created_at · updated_at
+Tidak menjurnal dan tidak mengubah kas selain penanda di `cash_transactions`: `bukti_kas_id` (klaim bersyarat — satu
+kas di satu bukti aktif; klaim tertinggal tanpa dokumen > 10 menit diambil alih), `bukti_kas_number`,
+`bukti_kas_klaim_pada` (selama dibuat). Batal (beralasan ≥ 5 huruf) melepas penanda kas. Kas yang batal sesudah masuk
+bukti: bukti tetap, rinciannya menandai `kas_batal` / `ada_batal`. Nominal kelompok `kas_bank` (`nominal_registry`
+jalur `bukti_kas`).
+```
+
 ### cash_count_locks  [G2-fix (M7 c; putaran 4) — kunci keputusan opname per rekening tunai]
 ```
 Collection:  cash_count_locks   `_id` = id rekening tunai (satu kunci per rekening)
@@ -3771,6 +3870,9 @@ INV-CASH-01 `scripts/guardrails/verify_cash_single_door.py`); nomor hanya dari `
   counterparty_name  string  PM-T3 — kas kwitansi: nama pelanggan (bahan skor nama rekonsiliasi); `reference_no` =
                              nomor referensi kwitansi; `description` memuat nomor referensi dan kode bayar pesanan
                              yang dialokasi ("Penerimaan AR-… — {pelanggan} · Ref … · Kode KN-…").
+  bukti_kas_id       string  G5-C (BK-1) — id `cash_vouchers` aktif yang memuat kas ini (PEMILIK:
+                             `services/cash_voucher_service.py`); `bukti_kas_number` = nomornya; `bukti_kas_klaim_pada`
+                             = selama bukti dibuat. Kosong = belum berbukti.
 Rekonsiliasi bank (PK-21, satu pemilik — `02` D1):
   reconciled_amount  float   PEMILIK: hanya services/bank_recon_service.py (`_link`, `_unlink`, titipan,
                              biaya bank). = Σ allocations[].amount baris bank_statement_lines `matched` yang
@@ -5210,7 +5312,7 @@ Jurnal baru `amendment_debit_note` (Dr 1-1200 / Cr 4-1000 / Cr 2-1200, `ref.orde
 | Collection | Prefix/ID | Penulis (SSOT) | Pembaca | Catatan |
 |-----------|-----------|----------------|---------|---------|
 | `hr_pay_components` | `pcomp_` | `services/hr_pay_components.py:ensure_defaults` (isi awal tiap PT, saat server menyala dan saat daftar PT pertama dibaca) · `create_component` / `update_component` | `GET /api/hr/payroll/components`; `hr_payroll_service.compute_payslip`; `PayComponentsView` | **PY-T1 (K-37)** komponen gaji per PT: `entity_id`, `code` (huruf besar), `name` (tampil di slip), `kind` (`pendapatan`·`potongan`·`tanggungan_perusahaan`), `calc` (`tetap_bulanan`·`per_jam`·`masukan`·`undang_undang`), `bucket` (kolom lama slip tempat nominalnya dijumlahkan: `base_salary`·`allowances`·`overtime`·`commission`·`other_earnings`·`bpjs_emp`·`bpjs_er`·`pph21`·`other_deductions`), `taxable`, `in_bpjs_base`/`in_overtime_base`/`prorate` (disimpan; **belum dipakai mesin** sampai PY-T3), `statutory_code` (BPJS & PPh 21), `account_code` (wajib untuk potongan non-undang-undang = akun yang dikredit; opsional untuk pendapatan), `allowed_run_types` (`regular`·`thr`·`susulan`), `sort`, `is_active`, `system` (komponen bawaan: tidak bisa dihapus, diganti jenis, atau dinonaktifkan). Isi awal 14 komponen menghasilkan slip yang sama persis dengan hitungan kolom lama. Unik `(entity_id, code)` (`uq_entity_code`, REQUIRED_UNIQUE_INDEXES). **SCOPED**. |
-| `hr_pay_inputs` | `pinp_` | `services/hr_pay_inputs.py:enqueue_input` (modul sumber, langsung `approved`) · `create_manual_input` (`pending`) · `approve_input` · `cancel_input(_by_id)` · `take_for_run` · `release_for_run` | `GET /api/hr/payroll/inputs`; proses gaji (serah-terima b); `PayComponentsView` | **PY-T1 (K-37, K-40)** antrean masukan komponen: `employee_id`(+`employee_name`), `pay_period` (`YYYY-MM`, proses gaji PT itu yang dituju), `component_code`(+`component_name`, harus `masukan` & aktif), `label` (teks baris slip), `basis_period`, `amount` (rupiah bulat ≠ 0, boleh negatif), `source_type` (`incentive_sheet`·`overtime`·`cash_advance`·`rapel`·`manual`), `source_key` (unik per baris sumber; kirim ulang = dokumen sama), `source_ref`, `status` (`pending` → `approved` → `used` ⇄ `approved`; `cancelled`), `reason` (wajib untuk manual), `created_by(_id)`, `approved_by(_id)/_at`, `used_run_id`, `used_run_number`, `used_at`, `cancelled_by(_id)/_at`, `cancel_reason`, `cancelled_from`. Pindah status bersyarat status lama. Indeks: unik `source_key` (`uq_source_key`), `(entity_id, pay_period, status)`, `(used_run_id)`. **SCOPED**. |
+| `hr_pay_inputs` | `pinp_` | `services/hr_pay_inputs.py:enqueue_input` (modul sumber, langsung `approved`) · `create_manual_input` (`pending`) · `approve_input` · `cancel_input(_by_id)` · `take_for_run` · `release_for_run` | `GET /api/hr/payroll/inputs`; proses gaji (serah-terima b); `PayComponentsView` | **PY-T1 (K-37, K-40)** antrean masukan komponen: `employee_id`(+`employee_name`), `pay_period` (`YYYY-MM`, proses gaji PT itu yang dituju), `component_code`(+`component_name`, harus `masukan` & aktif), `label` (teks baris slip), `basis_period`, `amount` (rupiah bulat ≠ 0, boleh negatif), `source_type` (`incentive_sheet`·`overtime`·`cash_advance`·`rapel`·`manual`·`reimbursement` — G5-C klaim reimbursement lewat slip gaji, `source_key` `reimbursement:<id klaim>`), `source_key` (unik per baris sumber; kirim ulang = dokumen sama), `source_ref`, `status` (`pending` → `approved` → `used` ⇄ `approved`; `cancelled`), `reason` (wajib untuk manual), `created_by(_id)`, `approved_by(_id)/_at`, `used_run_id`, `used_run_number`, `used_at`, `cancelled_by(_id)/_at`, `cancel_reason`, `cancelled_from`. Pindah status bersyarat status lama. Indeks: unik `source_key` (`uq_source_key`), `(entity_id, pay_period, status)`, `(used_run_id)`. **SCOPED**. |
 
 `hr_payslips.components[]` = `{code, name, label, kind, bucket, amount, taxable, statutory_code?, account_code?, qty?,
 rate? (persen), method? (PPh 21), basis_period?, source?: {type, key, id, number?}}` — satu baris per komponen (tunjangan

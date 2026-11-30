@@ -30,6 +30,7 @@ KIND_PRINT: Dict[str, str] = {
     # Keuangan
     "fkt": "tax_invoice", "ar": "ar_receipt", "cb": "contra_bon", "denda": "penalty",
     "je": "journal_entry", "rpb": "payment_plan", "pdn": "fund_transfer",
+    "bkk": "cash_voucher_out", "bkm": "cash_voucher_in",   # G5-C (BK-1)
     # Gudang
     "trf": "transfer", "grn": "goods_receipt", "ins": "inspection_spk", "reg": "cycle_count", "lg": "delivery_manifest",
     # Antar-PT, R&D
@@ -61,19 +62,26 @@ NOT_PRINTED: Dict[str, Dict[str, str]] = {
     # Keuangan
     "fpm": _tdc("Faktur pajak masukan: dokumen milik pemasok (dicatat, tidak diterbitkan KN)."),
     "lb": _tdc("Laporan bayar pelanggan: masukan dari pelanggan, bukan dokumen terbit KN."),
-    "cash": _tunda("Transaksi kas/bank = BKK/BKM (bukti kas keluar/masuk); belum ada cetakan sama sekali.", "BK-1 (G5-C)"),
+    "cash": _tdc("Transaksi kas/bank dicetak sebagai Bukti Kas Keluar/Masuk (jenis nomor bkk/bkm) yang menunjuk satu atau "
+                 "beberapa transaksi kas."),
     "slb": _tdc("Keputusan selisih bayar: catatan keputusan internal."),
     "case": _tdc("Kasus keuangan: catatan internal Pusat Kasus."),
     "fa": _tunda("Voucher aset tetap: dicetak auditor; menunggu paket aset tetap.", "AT-1/AT-2 (G3-E, G6-C)"),
-    "pd": _tunda("Uang muka karyawan (PD): bukti kas keluar mengikuti BKK.", "BK-1 (G5-C)"),
-    "stl": _tunda("Pertanggungjawaban uang muka (LPJ): dicetak bersama BKK.", "BK-1 (G5-C)"),
+    "pd": _tunda("Uang muka karyawan (PD): kas pencairannya dicetak sebagai BKK (G5-C); formulir PD masih dicetak di layar "
+                 "(docPrint.js).", "N3 tahap lanjut"),
+    "stl": _tunda("Pertanggungjawaban uang muka (LPJ): kas pengembalian/bayar kelebihannya dicetak sebagai BKM/BKK (G5-C); "
+                  "lembar LPJ masih dicetak di layar (docPrint.js).", "N3 tahap lanjut"),
     "mcc": _tdc("Biaya kampanye pemasaran: catatan internal."),
     "pkr": _tdc("Pengajuan perubahan profil kredit: alur persetujuan internal."),
     "ttp": _tunda("Titipan tunai sales: tanda terima titipan belum dirancang.", "belum dijadwalkan"),
     "stt": _tunda("Setoran titipan tunai sales: bukti setor belum dirancang.", "belum dijadwalkan"),
-    "pkk": _tunda("Pengajuan kas keluar manual: dicetak bersama BKK.", "BK-1 (G5-C)"),
-    "opk": _tunda("Opname kas: berita acara hitung kas belum dirancang.", "BK-1 (G5-C)"),
+    "pkk": _tdc("Pengajuan kas keluar manual: kas yang terbit sesudah disetujui dicetak sebagai BKK (G5-C)."),
+    "opk": _tunda("Opname kas: berita acara hitung kas belum dirancang; kas penyesuaiannya dicetak sebagai BKK/BKM.",
+                  "belum dijadwalkan"),
     "stp": _tunda("Setor pajak: bukti setor (NTPN) dicetak di paket pajak.", "belum dijadwalkan"),
+    "exp": _tdc("Pengeluaran kas kecil: catatan pencatatan; kertasnya Bukti Kas Keluar (BKK) dari transaksi kasnya."),
+    "rmb": _tunda("Klaim reimbursement karyawan: formulir klaim belum dirancang; bukti bayar Finance = BKK dari kas bayarnya.",
+                  "belum dijadwalkan"),
     # Gudang
     "lot": _tdc("Nomor lot: atribut stok; dicetak sebagai label roll, bukan dokumen."),
     "rtn": _tdc("Nomor roll hasil retur: label roll (editor label RFID)."),
