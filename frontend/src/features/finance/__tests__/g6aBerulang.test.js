@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import RecurringTemplatesView from "../recurring/RecurringTemplatesView";
 import MakloonWipReconPanel, { statusCocok } from "../MakloonWipReconPanel";
 import { checkValueText } from "../ClosingChecklistPanel";
+import { formatCurrency } from "../../../utils/formatters";
 import { labelBerulang, labelPeriode, teksDrafTerakhir, totalJurnal } from "../recurring/recurringShared";
 
 const mockGet = jest.fn();
@@ -105,7 +106,9 @@ test("Jurnal Berulang memakai jalur & izin akuntansi", async () => {
 
 test("satuan butir tutup buku baru", () => {
   expect(checkValueText({ key: "kas_menunggu", status: "warning", value: 3 })).toBe("3 dokumen");
-  expect(checkValueText({ key: "wip_makloon_cocok", status: "warning", value: 2 })).toBe("2 akun berselisih");
+  // Putaran perbaikan 1 — nilai butir WIP makloon & GR/IR = jumlah selisih dalam rupiah (spesifikasi T6).
+  expect(checkValueText({ key: "wip_makloon_cocok", status: "warning", value: 150000 })).toBe(formatCurrency(150000));
+  expect(checkValueText({ key: "wip_makloon_cocok", status: "warning", value: "••••" })).toBe("••••");
   expect(checkValueText({ key: "draf_berulang", status: "warning", value: 4 })).toBe("4 draf");
   expect(checkValueText({ key: "hutang_cocok", status: "ok", value: 0 })).toBe("");
 });

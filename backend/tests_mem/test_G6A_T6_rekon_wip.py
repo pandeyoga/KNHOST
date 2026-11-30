@@ -82,7 +82,8 @@ async def test_G6A_T6_U2_jurnal_lama_menyimpang(klien, kepala_admin, pt):
     r = await klien.get("/api/finance/closing/checklist", headers=kepala_admin,
                         params={"period_type": "month", "period_key": "2026-10", "entity_id": pt})
     it = next(x for x in r.json()["items"] if x["key"] == "wip_makloon_cocok")
-    assert it["status"] == "warning" and it["value"] == 2, it
+    # Putaran perbaikan 1 (spesifikasi T6) — `value` = jumlah selisih dalam rupiah: |100.000| + |50.000|.
+    assert it["status"] == "warning" and it["value"] == 150000.0, it
     assert "Rp 100.000" in it["detail"] and "Rp 50.000" in it["detail"] and "keadaan hari ini" in it["detail"]
 
 

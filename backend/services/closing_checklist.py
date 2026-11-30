@@ -166,10 +166,12 @@ async def _wip_makloon_cocok(k: Konteks) -> Dict[str, Any]:
               f"{rupiah(w['buku_pembantu'])} · selisih {rupiah(w['selisih'])}")
     teks_g = (f"GR/IR {g['akun']}: tak terhubung ke PO/SPK {rupiah(g['tak_terhubung'])} · jasa makloon diterima vs "
               f"tagihan menunggu faktur selisih {rupiah(g['selisih_makloon'])}")
-    masalah = int(not w["cocok"]) + int(not g["cocok"])
+    # Spesifikasi T6 (putaran perbaikan 1) — nilai = jumlah selisih dalam rupiah (|WIP| + |GR/IR|, akun di luar toleransi
+    # saja); disamarkan bersama rincian & kalimat untuk pelaku tanpa izin harga pokok (`nominal_registry` butir_rekon_wip).
+    nilai_sen = sum(abs(to_cents(b["selisih"])) for b in (w, g) if not b["cocok"])
     rincian = {"wip": w, "gr_ir": g}
-    return {**_hasil("ok" if not masalah else "warning", masalah, f"{teks_w} — {teks_g} (keadaan hari ini)."),
-            "rincian": rincian}
+    return {**_hasil("ok" if not nilai_sen else "warning", from_cents(nilai_sen),
+                     f"{teks_w} — {teks_g} (keadaan hari ini)."), "rincian": rincian}
 
 
 @butir("bank_cocok", "Mutasi bank sampai akhir periode sudah dicocokkan", {"view": "bank-reconciliation", "preset": None})

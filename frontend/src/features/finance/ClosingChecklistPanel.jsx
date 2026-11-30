@@ -33,10 +33,11 @@ export const CHECKLIST_ERROR = "Daftar periksa gagal dimuat.";
 const UNIT = { posting_gagal: "dokumen", bank_cocok: "mutasi", buka_periode_aktif: "izin", penyusutan: "aset",
   gaji: "penggajian", dana_dalam_perjalanan: "Pindah Dana",   // Kas & Bank 1 — Pindah Dana masih dalam perjalanan
   uang_muka_cocok: "masalah",   // Kas & Bank 4 — akun uang muka berselisih dengan daftar uang muka terbuka + PD lewat tenggat LPJ
-  // G6-A — WIP makloon & GR/IR (MK-1), kas menunggu (B10), tunai belum disetor, reimbursement, hutang per jenis, draf berulang
-  wip_makloon_cocok: "akun berselisih", kas_menunggu: "dokumen", tunai_belum_disetor: "dokumen",
+  // G6-A — kas menunggu (B10), tunai belum disetor, reimbursement, hutang per jenis, draf berulang
+  kas_menunggu: "dokumen", tunai_belum_disetor: "dokumen",
   reimbursement_belum_dibayar: "klaim", hutang_cocok: "jenis berselisih", draf_berulang: "draf" };
-const RUPIAH = new Set(["suspense_nol", "neraca_saldo", "stok_cocok"]);
+// G6-A putaran perbaikan 1 — `wip_makloon_cocok` bernilai jumlah selisih WIP makloon & GR/IR dalam rupiah.
+const RUPIAH = new Set(["suspense_nol", "neraca_saldo", "stok_cocok", "wip_makloon_cocok"]);
 
 /** "Piutang: buku {a} · dokumen {b} · selisih {c} — Utang: buku {d} · dokumen {e} · selisih {f}" (butir antar-PT). */
 export function intercoValueText(v) {
