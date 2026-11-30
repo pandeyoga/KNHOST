@@ -44,6 +44,9 @@ class ReceiptPayload(BaseModel):
     proof_url: str = Field("", max_length=500)
     mismatch_note: str = Field("", max_length=500)
     allocations: List[AllocationIn] = Field(default_factory=list)
+    # G5-A T2 (keputusan pemilik E6) — "Terima titipan": seluruh uang menjadi titipan pelanggan di PT kwitansi (tanpa
+    # alokasi, tanpa pakai titipan lama, tanpa keputusan selisih). Non-tunai oleh bukan pemutus → 409 `lapor_titipan`.
+    jadikan_titipan: bool = False
     # FASE G-3 — keputusan selisih pembayaran yang dipilih petugas di dialog:
     #   {"kind": "outstanding|reschedule|writeoff|deposit|allocate|refund",
     #    "reason_code": "...", "note": "...", "due_date": "...", "amount": 0,

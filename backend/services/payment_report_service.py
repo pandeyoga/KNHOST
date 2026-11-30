@@ -100,6 +100,13 @@ PESAN_SETENGAH = ("Kwitansi {nomor} dari laporan ini belum tuntas. Tunggu sebent
 #: Header PK-12: jawaban 4xx untuk keadaan SEMENTARA tidak disimpan penyimpan idempotensi (kirim ulang dijalankan lagi).
 HEADER_ULANG = {"X-Idempotency-Retry": "true"}
 
+#: G5-A T2 (E6 + B3, audit 10-DP-08) — laporan bayar TANPA pesanan: pelanggan mentransfer uang untuk dititipkan ("Lapor
+#: titipan"). Finance menerimanya lewat pintu Terima yang sama → kwitansi `jadikan_titipan` (seluruh uang menjadi
+#: titipan pelanggan di PT laporan); tidak ada tahan bayar, lepas gudang, atau sisa tagihan yang dinilai.
+JENIS_TITIPAN = "titipan"
+LABEL_TITIPAN = "Titipan (tanpa pesanan)"
+PESAN_TITIPAN_SAMA = "Laporan titipan yang sama masih menunggu dicek"
+
 #: Isian internal yang tidak pernah dikirim ke layar (kunci idempotensi dan klaim atomik).
 _INTERNAL = ("_id", "idem_key", "claim")
 
@@ -269,10 +276,100 @@ async def create_report(order: Dict[str, Any], payload: Dict[str, Any], actor: D
     return tampil(doc)
 
 
+def laporan_titipan(report: Optional[Dict[str, Any]]) -> bool:
+    """G5-A T2 — laporan bayar tanpa pesanan ("Lapor titipan")."""
+    return (report or {}).get("jenis") == JENIS_TITIPAN
+
+
+async def create_report_titipan(customer: Dict[str, Any], entity_id: str, payload: Dict[str, Any],
+                                actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G5-A T2 (E6 + B3) — laporan bayar TANPA pesanan untuk pelanggan di PT `entity_id` (PT sesi; pagar milik router).
+    Aturan isian sama dengan laporan berpesanan (nominal > 0, tanggal sah, cara bayar non-tunai tanpa jatuh tempo, rekening
+    penerimaan PT itu, nomor referensi bila PT memintanya — `ar_receipt_service.syarat_uang_masuk`), tanpa pemeriksaan
+    pesanan. Potret empat mata `lapor_bayar` saat diajukan (sama dengan laporan berpesanan)."""
+    from services import payment_method_service as pms
+    from services.bank_account_change_service import daftar_penerima
+    try:
+        amount = float(payload.get("amount") or 0)
+    except (TypeError, ValueError):
+        amount = 0.0
+    if not math.isfinite(amount) or amount <= 0:
+        raise HTTPException(status_code=400, detail="Nominal harus lebih dari nol")
+    try:
+        tgl = date.fromisoformat(str(payload.get("transfer_date") or "")[:10]).isoformat()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Tanggal transfer tidak sah (format YYYY-MM-DD)") from None
+    try:
+        cara = await pms.wajib(entity_id, str(payload.get("method") or ""), arah="masuk")
+    except pms.CaraBayarError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    kode = cara["code"]
+    if await pms.is_cash(entity_id, kode):
+        raise HTTPException(status_code=400, detail="Lapor bayar hanya untuk pembayaran non-tunai")
+    if cara.get("needs_due_date"):
+        raise HTTPException(status_code=400, detail=PESAN_BERJATUH_TEMPO.format(nama=cara.get("name") or kode))
+    rekening = next((a for a in await daftar_penerima(entity_id, kode) if a["id"] == payload.get("account_id")), None)
+    if not rekening:
+        raise HTTPException(status_code=400, detail="Rekening tujuan bukan rekening penerimaan PT ini")
+    from services import ar_receipt_service as ars
+    await ars.syarat_uang_masuk(entity_id=entity_id, cara=cara, account_id=rekening["id"], orders=[],
+                                reference_no=str(payload.get("reference_no") or ""), mismatch_note="")
+    if await db.payment_reports.find_one({"customer_id": customer["id"], "jenis": JENIS_TITIPAN, "status": MENUNGGU,
+                                          "amount": amount, "transfer_date": tgl}, {"_id": 1}):
+        raise HTTPException(status_code=409, detail=PESAN_TITIPAN_SAMA)
+    from services import dual_control
+    potret = await dual_control.potret_keputusan(AKSI_KONTROL, entity_id, amount)
+    now = now_iso()
+    doc = {
+        "id": new_id("lb"), "number": await next_number(entity_id), "entity_id": entity_id, "jenis": JENIS_TITIPAN,
+        "order_id": "", "order_number": "", "customer_id": customer["id"], "customer_name": customer.get("name", ""),
+        "amount": amount, "transfer_date": tgl, "method": kode,
+        "account_id": rekening["id"], "account_name": rekening.get("name", ""),
+        "reference_no": str(payload.get("reference_no") or "").strip()[:100],
+        "note": str(payload.get("note") or "").strip()[:500],
+        "instruction_mismatch": False, "mismatch_note": "",
+        "status": MENUNGGU, "attachments": [],
+        "created_by": actor.get("id", ""), "created_by_name": actor.get("name", ""),
+        "created_at": now, "updated_at": now,
+        "status_history": [status_history.entry(MENUNGGU, user=actor.get("name", ""), note="Laporan titipan dibuat")],
+        "kontrol_potret": potret,
+    }
+    await db.payment_reports.insert_one(dict(doc))
+    await _beritahu_finance(doc)
+    return tampil(doc)
+
+
+async def list_for_customer(customer_id: str, *, entity_ids: Optional[List[str]] = None,
+                            pemutus: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """G5-A T2 — laporan titipan satu pelanggan (terbaru dulu), PT cakupan. `pemutus` → `terima_kontrol` empat mata."""
+    q: Dict[str, Any] = {"customer_id": customer_id, "jenis": JENIS_TITIPAN}
+    if entity_ids is not None:
+        q["entity_id"] = {"$in": list(entity_ids)}
+    rows = await db.payment_reports.find(q, {"_id": 0}).sort("created_at", -1).to_list(200)
+    out = [tampil(r) for r in rows]
+    if pemutus is not None:
+        asli = {r["id"]: r for r in rows}
+        for r in out:
+            if r.get("status") in (MENUNGGU, MEMPROSES):
+                r["terima_kontrol"] = await penilaian_terima(asli.get(r["id"]) or r, pemutus)
+    from services.cash_ledger import _nama_pt
+    for r in out:
+        r["pt_nama"] = await _nama_pt(r.get("entity_id") or "")
+    return out
+
+
 async def _beritahu_finance(doc: Dict[str, Any]) -> None:
     """Notifikasi `lapor_bayar_masuk` ke pemegang izin `payment_report.decide` di PT pesanan (satu per orang)."""
     from services import notification_service as ns
     from core_utils import rupiah
+    if laporan_titipan(doc):   # G5-A T2 — laporan titipan: tanpa pesanan, tautan ke Meja Keuangan
+        await ns.create_addressed(
+            permission=("payment_report", "decide"), notif_type="lapor_bayar_masuk",
+            title=f"Lapor titipan masuk — {doc['customer_name']}",
+            body=(f"{doc['customer_name']} menitipkan {rupiah(doc['amount'])} ({doc['number']}, tanpa pesanan). Cek bukti "
+                  "dan putuskan."),
+            severity="info", link="/?view=finance-desk", entity_id=doc["entity_id"] or None, ref=doc["id"])
+        return
     await ns.create_addressed(
         permission=("payment_report", "decide"), notif_type="lapor_bayar_masuk",
         title=f"Lapor bayar masuk — {doc['order_number']}",
@@ -525,11 +622,12 @@ async def _beritahu_putusan(report: Dict[str, Any], order: Dict[str, Any], jenis
     `penanggung_tagih.penerima_kabar`; per orang, `create_addressed`). Efek samping: tidak melempar."""
     from services import notification_service as ns
     from services import penanggung_tagih
-    tagih = await penanggung_tagih.penerima_kabar_aman(order)   # G2-fix — satu pintu; galat → penerima lama
+    # G5-A T2 — laporan titipan (tanpa pesanan): hanya pelapor; tautan ke daftar pelanggan
+    tagih = await penanggung_tagih.penerima_kabar_aman(order) if order else []   # G2-fix — satu pintu
     orang = tuple(dict.fromkeys(x for x in (report.get("created_by"), *tagih) if x))
     try:
         await ns.create_addressed(also_users=orang, notif_type=jenis, title=title, body=body, severity="info",
-                                  link=f"/?view=orders&id={order.get('id', '')}",
+                                  link=(f"/?view=orders&id={order.get('id', '')}" if order else "customers-crm"),
                                   entity_id=report.get("entity_id") or None, ref=report["id"])
     except Exception as err:  # noqa: BLE001
         logger.warning("[payment_report] notifikasi %s laporan %s gagal: %s", jenis, report.get("id"), err)
@@ -555,6 +653,8 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
     from services import ar_receipt_service as ars
     from services.bank_auto_receipt_service import SUMBER
     from services.customer_service import DEAD_STATUSES
+    if laporan_titipan(report):
+        return await _terima_titipan(report, actor)
     if report.get("status") in (DITERIMA, DITOLAK):
         raise _galat_status(report.get("status"))
     if report.get("status") == MEMPROSES and str((report.get("claim") or {}).get("at") or "") >= _basi_sebelum():
@@ -652,6 +752,72 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
                             f"{receipt.get('number', '')}." + kabar_titipan + batas)
     return {"report": tampil(doc), "receipt_number": receipt.get("number", ""), "released": bool(released),
             "waiting_bank": await _menunggu_bank(order["id"]), "lebih_bayar_titipan": titipan}
+
+
+def isi_kwitansi_titipan(report: Dict[str, Any]) -> Dict[str, Any]:
+    """G5-A T2 — isian `create_receipt` dari laporan titipan: kwitansi `jadikan_titipan` di PT laporan (seluruh uang menjadi
+    titipan pelanggan), bertanggal transfer, rekening & cara bayar laporan, bukti = lampiran pertama."""
+    lampiran = _lampiran(report)
+    return {
+        "customer_id": report.get("customer_id") or "", "entity_id": report.get("entity_id") or "",
+        "amount": float(report.get("amount") or 0), "method": report.get("method") or "",
+        "account_id": report.get("account_id") or "", "receipt_date": report.get("transfer_date") or "",
+        "reference_no": report.get("reference_no") or "",
+        "proof_url": f"/api/payment-reports/{report['id']}/attachments/{lampiran[0]['id']}" if lampiran else "",
+        "notes": f"Lapor titipan {report.get('number', '')}".strip(), "jadikan_titipan": True,
+        "payment_report_id": report["id"], "payment_report_number": report.get("number", ""),
+    }
+
+
+async def _terima_titipan(report: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G5-A T2 — Terima laporan titipan: urutan & penjaga yang SAMA dengan `terima` (status, bukti wajib, empat mata
+    `lapor_bayar` dari potret, klaim CAS, kwitansi tunggal lewat rujukan balik `payment_report_id`, gagal tanpa kwitansi →
+    kembali `menunggu`), tanpa pesanan: tidak ada sisa tagihan, tahan bayar, atau lepas gudang."""
+    from services import ar_receipt_service as ars
+    from core_utils import rupiah
+    if report.get("status") in (DITERIMA, DITOLAK):
+        raise _galat_status(report.get("status"))
+    if report.get("status") == MEMPROSES and str((report.get("claim") or {}).get("at") or "") >= _basi_sebelum():
+        raise _galat_status(MEMPROSES)
+    if not _lampiran(report):
+        raise HTTPException(status_code=409, detail=PESAN_TANPA_BUKTI, headers=dict(HEADER_ULANG))
+    from services import dual_control
+    await dual_control.tolak_bila_pelaku_sama("lapor_bayar", report, actor, report.get("entity_id") or "",
+                                              nominal=float(report.get("amount") or 0),
+                                              pengaju=[report.get("created_by")],
+                                              dua_orang=dual_control.dua_orang_dari(report.get("kontrol_potret")))
+    rep, token = await _klaim(report["id"], actor)
+    lama = await _kwitansi_laporan(rep["id"])
+    if lama and lama.get("effects_done") is False:
+        raise HTTPException(status_code=409, detail=PESAN_SETENGAH.format(nomor=lama.get("number", "")),
+                            headers=dict(HEADER_ULANG))
+    if lama:
+        receipt = lama
+    else:
+        try:
+            receipt = await ars.create_receipt(isi_kwitansi_titipan(rep), actor)
+        except BaseException as exc:
+            tuntas = await _kwitansi_laporan(rep["id"])
+            if tuntas is None:
+                await _kembali_menunggu(rep["id"], token, actor, exc)
+                if isinstance(exc, DuplicateKeyError):
+                    raise HTTPException(status_code=409, detail=PESAN_KEMBAR, headers=dict(HEADER_ULANG)) from exc
+                if isinstance(exc, HTTPException):
+                    exc.headers = {**(exc.headers or {}), **HEADER_ULANG}
+                raise
+            if not (isinstance(exc, Exception) and tuntas.get("effects_done")):
+                if isinstance(exc, Exception):
+                    raise HTTPException(status_code=409, detail=PESAN_SETENGAH.format(nomor=tuntas.get("number", "")),
+                                        headers=dict(HEADER_ULANG)) from exc
+                raise
+            receipt = tuntas
+    doc = await _selesai_diterima(rep["id"], token, receipt, actor)
+    await _beritahu_putusan(doc or rep, None, "lapor_bayar_diterima",
+                            f"Lapor titipan diterima — {rep.get('customer_name', '')}",
+                            f"{rep.get('number', '')} {rupiah(rep.get('amount') or 0)} diterima Finance sebagai titipan "
+                            f"pelanggan; kwitansi {receipt.get('number', '')}.")
+    return {"report": tampil(doc), "receipt_number": receipt.get("number", ""), "released": False,
+            "waiting_bank": False, "lebih_bayar_titipan": 0.0, "titipan": round(float(rep.get("amount") or 0), 2)}
 
 
 # ── LB-T5 — penyapu batas bayar ──────────────────────────────────────────────────────────────────────────────────────
@@ -762,7 +928,8 @@ async def tutup_laporan_pesanan_mati() -> int:
     return ditutup
 
 
-async def tolak(report: Dict[str, Any], order: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+async def tolak(report: Dict[str, Any], order: Optional[Dict[str, Any]], reason: str,
+                actor: Dict[str, Any]) -> Dict[str, Any]:
     """Finance menolak laporan (alasan ≥ 5 huruf): CAS `menunggu` → `ditolak`, tanpa uang. Pesanan mati boleh ditolak.
     Sales diberi tahu alasannya (dan batas bayar barunya, R18-c) dan boleh melapor ulang.
 
@@ -799,6 +966,12 @@ async def tolak(report: Dict[str, Any], order: Dict[str, Any], reason: str, acto
         cur = await db.payment_reports.find_one({"id": report["id"]}, {"_id": 0, "status": 1}) or {}
         raise _galat_status(cur.get("status"))
     from core_utils import rupiah
+    if laporan_titipan(doc) or not order:   # G5-A T2 — laporan titipan: tanpa batas pesanan
+        await _beritahu_putusan(doc, None, "lapor_bayar_ditolak",
+                                f"Lapor titipan ditolak — {doc.get('customer_name', '')}",
+                                f"{doc.get('number', '')} {rupiah(doc.get('amount') or 0)} ditolak Finance: {alasan}. "
+                                "Periksa lalu lapor ulang bila perlu.")
+        return tampil(doc)
     batas = await _perpanjang_sesudah_putusan(order["id"], actor, doc, "ditolak")
     await _beritahu_putusan(doc, order, "lapor_bayar_ditolak",
                             f"Lapor bayar ditolak — {doc.get('order_number', '')}",

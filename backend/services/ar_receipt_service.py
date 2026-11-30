@@ -78,9 +78,12 @@ def teks_potret(snap: Optional[Dict[str, Any]]) -> str:
 
 
 async def _rencana_pesanan(customer_id: str, entity_id: str, explicit: List[Dict[str, Any]],
-                           total_funds: float) -> List[str]:
+                           total_funds: float, titipan_murni: bool = False) -> List[str]:
     """Id pesanan yang akan menerima alokasi kwitansi ini (dibaca SEBELUM tulisan): alokasi eksplisit, atau pratinjau
-    FIFO yang sama dengan `_create_receipt_after_reserve` (pesanan terbuka tertua lebih dulu)."""
+    FIFO yang sama dengan `_create_receipt_after_reserve` (pesanan terbuka tertua lebih dulu). G5-A T2 — kwitansi
+    "Terima titipan" (`jadikan_titipan`) tidak pernah dialokasikan: kosong."""
+    if titipan_murni:
+        return []
     if explicit:
         return [str(a.get("order_id") or "") for a in explicit
                 if a.get("order_id") and round(float(a.get("amount", 0) or 0), 2) > 0]
@@ -118,7 +121,8 @@ async def periksa_uang_masuk(payload: Dict[str, Any], *, entity_id: str, cara: D
     kode = cara.get("code") or ""
     perlu = cara.get("needs_account") or ""
     explicit = payload.get("allocations") or []
-    order_ids = await _rencana_pesanan(customer_id, entity_id, explicit, total_funds)
+    order_ids = await _rencana_pesanan(customer_id, entity_id, explicit, total_funds,
+                                       titipan_murni=bool(payload.get("jadikan_titipan")))
     orders = await db.sales_orders.find({"id": {"$in": order_ids}},
                                         {"_id": 0, "id": 1, "number": 1, "receiving_account_id": 1,
                                          "receiving_account": 1}).to_list(len(order_ids) + 1) if order_ids else []
@@ -595,6 +599,16 @@ async def isi_tagih_sekarang(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]
 
 #: LB-T4 (B3) — pesan pemandu kwitansi transfer sales ke pesanan yang menunggu lapor bayar.
 PESAN_PAKAI_LAPOR_BAYAR = "Pesanan ini menunggu lapor bayar — pakai Lapor bayar"
+#: G5-A T2 (E6 + B3, audit 10-DP-08) — "Terima titipan" non-tunai oleh pelaku tanpa `payment_report.decide`: uangnya belum
+#: dicek Finance, jadi tidak langsung berjurnal; jalannya laporan bayar tanpa pesanan ("Lapor titipan").
+KODE_LAPOR_TITIPAN = "lapor_titipan"
+PESAN_LAPOR_TITIPAN = ("Transfer untuk titipan dicek Finance dulu. Kirim lewat “Lapor titipan” dengan bukti transfernya; "
+                       "kwitansi terbit saat Finance menerima.")
+PESAN_TITIPAN_ALOKASI = "Terima titipan tidak dialokasikan ke pesanan. Pakai Terima pembayaran untuk melunasi pesanan."
+PESAN_TITIPAN_PAKAI = "Terima titipan tidak memakai titipan lama. Pakai Terima pembayaran untuk memakai titipan."
+PESAN_TITIPAN_SELISIH = "Terima titipan tidak punya selisih bayar untuk diputus — seluruh uang menjadi titipan."
+#: Kalimat selisih kwitansi titipan murni (disimpan di blok `variance`, tanpa keputusan).
+KET_TITIPAN = "Seluruh uang diterima sebagai titipan pelanggan (tanpa pesanan)"
 
 
 def _tujuan_keputusan_alokasi(payload: Dict[str, Any]) -> List[str]:
@@ -649,7 +663,9 @@ async def _pagar_lapor_bayar(payload: Dict[str, Any], actor: Dict[str, Any], *, 
     selisih "alokasikan" memakai titipan pelanggan, jadi selalu dinilai."""
     # G2-A T4 (10-DP-06, M4) — pesanan tujuan (alokasi eksplisit / rencana FIFO + keputusan selisih) yang sedang
     # diajukan batal/tutup sisa → 409 untuk SEMUA pelaku, termasuk tunai baru dan kwitansi dari mutasi.
-    rencana = await _rencana_pesanan(customer_id, entity_id, payload.get("allocations") or [], total_funds)
+    titipan_murni = bool(payload.get("jadikan_titipan"))
+    rencana = await _rencana_pesanan(customer_id, entity_id, payload.get("allocations") or [], total_funds,
+                                     titipan_murni=titipan_murni)
     tujuan = _tujuan_keputusan_alokasi(payload)
     from services import so_cancel_service as _scs
     await _scs.pagar_uang(rencana + tujuan)
@@ -659,6 +675,14 @@ async def _pagar_lapor_bayar(payload: Dict[str, Any], actor: Dict[str, Any], *, 
         return
     from services import payment_method_service as _pms
     tunai_baru = amount > EPS and use_deposit_amount <= EPS and await _pms.is_cash(entity_id, method)
+    if titipan_murni:
+        # G5-A T2 (E6 + B3) — tunai mengikuti D1 (`cash_holding_service.mode_tunai`); non-tunai hanya oleh pemutus laporan
+        # bayar, selain itu lewat "Lapor titipan" (409 berkode, sebelum tulisan apa pun).
+        from dependencies import has_permission
+        if not tunai_baru and not await has_permission(actor if isinstance(actor, dict) else {},
+                                                       "payment_report", "decide"):
+            raise HTTPException(status_code=409, detail={"code": KODE_LAPOR_TITIPAN, "message": PESAN_LAPOR_TITIPAN})
+        return
     ids: List[str] = [] if tunai_baru else rencana
     await pagar_lapor_bayar(actor, ids + tujuan)
 
@@ -702,6 +726,15 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     total_funds = round(amount + use_deposit_amount, 2)
     if total_funds <= EPS:
         raise HTTPException(status_code=400, detail="Jumlah pembayaran harus > 0")
+    # G5-A T2 (E6) — "Terima titipan": seluruh uang baru menjadi titipan PT kwitansi; tanpa alokasi, tanpa titipan lama,
+    # tanpa keputusan selisih (400 sebelum tulisan apa pun).
+    if payload.get("jadikan_titipan"):
+        if payload.get("allocations"):
+            raise HTTPException(status_code=400, detail=PESAN_TITIPAN_ALOKASI)
+        if use_deposit_amount > EPS:
+            raise HTTPException(status_code=400, detail=PESAN_TITIPAN_PAKAI)
+        if payload.get("variance"):
+            raise HTTPException(status_code=400, detail=PESAN_TITIPAN_SELISIH)
 
     receipt_date = payload.get("receipt_date") or now_iso()
     # FASE E-1 (E1.10) — kwitansi milik badan usaha pelanggan/konteks, bukan default.
@@ -813,8 +846,14 @@ async def _create_receipt_after_reserve(payload, actor, customer, amount, use_de
     # sisi klien tidak bisa mengarang angka "seharusnya".
     from services import payment_variance_service as pvs
     explicit = payload.get("allocations") or []
-    assessment = await pvs.pre_assess(customer["id"], total_funds, explicit,
-                                      as_of=receipt_date, entity_id=entity_id)
+    titipan_murni = bool(payload.get("jadikan_titipan"))
+    if titipan_murni:   # G5-A T2 — tanpa pesanan tujuan: bukan selisih, tidak ada yang diputus
+        assessment = {"expected": 0.0, "funds": total_funds, "capacity": 0.0, "boundary": 0.0,
+                      "boundary_label": "titipan pelanggan", "delta": 0.0, "direction": pvs.DIR_NONE,
+                      "tolerance": 0.0, "needs_decision": False, "targets": [], "explain": [KET_TITIPAN]}
+    else:
+        assessment = await pvs.pre_assess(customer["id"], total_funds, explicit,
+                                          as_of=receipt_date, entity_id=entity_id)
 
     # Tentukan alokasi (dibatasi total dana = kas baru + deposit dipakai). PK-19 — tiap alokasi lewat SATU fungsi
     # alokasi (`ar_allocation_service.allocate`) dan dipecah menurut sumber dananya: kas baru dipakai lebih dulu, lalu
@@ -847,7 +886,7 @@ async def _create_receipt_after_reserve(payload, actor, customer, amount, use_de
                    if round(float(a.get("amount", 0) or 0), 2) > 0]
         for i, (oid, amt, seq) in enumerate(planned):
             allocations.append(await _alokasikan(i, oid, amt, seq))
-    else:
+    elif not titipan_murni:
         remaining = total_funds
         for oo in await list_open_orders(customer["id"], entity_id=entity_id,
                                          kecuali_diajukan_batal=True):   # G2-A I-2 — sama dengan `_rencana_pesanan`
@@ -880,6 +919,7 @@ async def _create_receipt_after_reserve(payload, actor, customer, amount, use_de
         "unapplied_amount": unapplied,
         "deposit_delta": deposit_delta,
         "allocations": allocations,
+        "jadikan_titipan": titipan_murni,   # G5-A T2 (E6) — "Terima titipan": seluruh uang menjadi titipan pelanggan
         "account_id": payload.get("account_id") or "",   # PK-20 — rekening penerima kas (kosong = tanpa kas baru)
         # PM-T3 — cara bayar kanonik (`method` tetap ditulis sama untuk pembaca lama), potret rekening, referensi,
         # tanda tidak sesuai instruksi, dan status verifikasi bank (diisi rekonsiliasi).
@@ -1207,7 +1247,7 @@ async def list_receipts(customer_id: Optional[str] = None,
                         extra: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     rows = await db.ar_receipts.find(_receipt_query(customer_id, scope, extra=extra), {"_id": 0}) \
         .sort(RECEIPT_SORT).to_list(RECEIPT_UNPAGED_LIMIT)
-    return await _isi_id_jurnal([safe_doc(r) for r in rows])
+    return await _isi_setor(await _isi_id_jurnal([safe_doc(r) for r in rows]))
 
 
 async def list_receipts_page(customer_id: Optional[str], scope: Optional[Dict[str, Any]], *, page: int,
@@ -1218,7 +1258,25 @@ async def list_receipts_page(customer_id: Optional[str], scope: Optional[Dict[st
     total = await db.ar_receipts.count_documents(query)
     rows = await db.ar_receipts.find(query, {"_id": 0}).sort(RECEIPT_SORT) \
         .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
-    return envelope(await _isi_id_jurnal([safe_doc(r) for r in rows]), total, page, page_size)
+    return envelope(await _isi_setor(await _isi_id_jurnal([safe_doc(r) for r in rows])), total, page, page_size)
+
+
+#: G5-A T2 (audit 10 §8b-5) — tanda setor kwitansi tunai yang uangnya titipan di tangan pencatat (`cash_holdings`).
+SETOR = {"dipegang": "belum_disetor", "sebagian_disetor": "sebagian_disetor", "disetor": "sudah_disetor"}
+
+
+async def _isi_setor(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Tiap baris + `setor` (`belum_disetor` | `sebagian_disetor` | `sudah_disetor` | "" = bukan titipan tunai / batal)
+    dan `jadikan_titipan` (bawaan false untuk kwitansi lama) — satu kueri `cash_holdings` per halaman."""
+    ids = [r["cash_holding_id"] for r in rows if r.get("cash_holding_id")]
+    status: Dict[str, str] = {}
+    if ids:
+        async for h in db.cash_holdings.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "status": 1}):
+            status[h["id"]] = h.get("status") or ""
+    for r in rows:
+        r["setor"] = SETOR.get(status.get(r.get("cash_holding_id") or "", ""), "")
+        r["jadikan_titipan"] = bool(r.get("jadikan_titipan"))
+    return rows
 
 
 async def get_receipt(receipt_id: str) -> Optional[Dict[str, Any]]:

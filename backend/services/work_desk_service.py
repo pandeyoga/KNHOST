@@ -728,7 +728,7 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
             {**_ent_q(scope), "status": {"$in": [_prs.MENUNGGU, _prs.MEMPROSES]}},
             {"_id": 0, "id": 1, "number": 1, "status": 1, "entity_id": 1, "order_id": 1, "order_number": 1,
              "customer_name": 1, "amount": 1, "transfer_date": 1, "account_name": 1, "attachments.is_deleted": 1,
-             "created_by_name": 1, "created_at": 1, "claim.at": 1}
+             "created_by_name": 1, "created_at": 1, "claim.at": 1, "jenis": 1, "customer_id": 1}
         ).sort("created_at", 1).to_list(500)
         queues.append(_queue(
             "lapor_bayar", "Lapor bayar menunggu dicek",
@@ -736,13 +736,15 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
             "ke gudang bila lunas) atau Tolak dengan alasan.",
             [_row(ref_type="payment_report", ref_id=lp["id"], number=lp.get("number", ""),
                   title=lp.get("customer_name", "—"),
-                  subtitle=f"{lp.get('order_number', '')} · transfer {lp.get('transfer_date', '')} · "
-                           f"{lp.get('account_name', '')}",
+                  # G5-A T2 — laporan titipan (tanpa pesanan) berlabel "Titipan (tanpa pesanan)"
+                  subtitle=f"{lp.get('order_number', '') or _prs.LABEL_TITIPAN} · transfer "
+                           f"{lp.get('transfer_date', '')} · {lp.get('account_name', '')}",
                   value=float(lp.get("amount") or 0), age_days=_age_days(lp.get("created_at")), at=lp.get("created_at"),
                   badge=("macet — ulangi" if _prs.klaim_basi(lp) else
                          "sedang diproses" if lp.get("status") == _prs.MEMPROSES else "menunggu dicek"),
                   action="Putuskan", action_kind="decide_payment_report",
                   extra={"order_id": lp.get("order_id", ""), "order_number": lp.get("order_number", ""),
+                         "jenis": lp.get("jenis") or "", "customer_id": lp.get("customer_id") or "",
                          "amount": float(lp.get("amount") or 0), "transfer_date": lp.get("transfer_date", ""),
                          "account_label": lp.get("account_name", ""),
                          "attachments_count": len([a for a in lp.get("attachments") or [] if not a.get("is_deleted")]),

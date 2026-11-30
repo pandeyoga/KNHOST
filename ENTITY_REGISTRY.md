@@ -1727,6 +1727,7 @@ terdaftar di **`backend/services/posting_registry.py::KINDS`** (dibaca `routers/
 | `makloon_orders` | tiap unsur **`steps[]`** (`steps.$.gl_status`, `…gl_error`, `…gl_failed_at`, `…journal_entry_id`) | `steps[].material_returns[].gl_part` = akhiran `source_id` jurnal pembalik retur bahan |
 | `inventory_movements` | baris `movement_type: cut_waste` | `gl_amount` (susut × biaya roll), `gl_source_id` (`cutw:<op>`), `gl_reason`, `gl_label` |
 | `ar_receipts` | **`void_gl_status`**, `void_gl_error`, `void_gl_failed_at`, `void_journal_entry_id` | status jurnal PEMBALIK saat kwitansi dibatalkan (`gl_status` tetap milik jurnal penerimaan) |
+| `ar_receipts` | **`jadikan_titipan`** (bool, G5-A T2) | "Terima titipan" (E6): seluruh uang menjadi titipan pelanggan di PT kwitansi, tanpa alokasi/keputusan selisih; daftar kwitansi menambah `setor` (`belum_disetor`/`sebagian_disetor`/`sudah_disetor` dari `cash_holdings`, bukan bidang tersimpan) |
 | `fin_fixed_assets` | dokumen | `acquisition_je` (nomor jurnal perolehan) diisi saat `posted`; PK-23: `disposal_gl_status` (jenis `fixed_asset_disposal`, hanya pelepasan macet), `gl_status_transfer` (jenis `fixed_asset_transfer`), `gl_status_settle_payer`/`_payee` (jenis `fixed_asset_settle_payer`/`_payee`); aset pengganti pindah antar-PT memakai `gl_status` (jenis `fixed_asset`, ulang = teruskan niat pindah) |
 | `fin_depreciation_entries` | entri per (aset, periode) — PK-23 | jenis `asset_depreciation` ("Penyusutan Aset"); tautan panel → aset (`link_id_field: asset_id`) |
 | `shipments` | dokumen (sudah ada) | `posted` hanya bila jurnal `shipment_revenue` surat jalan itu ada (GL-12); `journal_entry_id` baru |
@@ -1921,7 +1922,9 @@ Key Fields:
                        `lebih_sisa_dikonfirmasi` bool (T1/D2 — pelapor mengonfirmasi nominal di atas sisa tagihan),
                        `lebih_bayar_titipan` float (T1 — bagian kwitansi laporan yang jadi titipan pelanggan; jejak =
                        keputusan selisih `deposit` alasan `customer_overtransfer`), `kontrol_potret` object (T2/D3 —
-                       potret `dual_control.potret_keputusan("lapor_bayar")` saat laporan dibuat; empat mata Terima)
+                       potret `dual_control.potret_keputusan("lapor_bayar")` saat laporan dibuat; empat mata Terima).
+                       G5-A T2: `jenis` ("titipan" = Lapor titipan tanpa pesanan: `order_id` kosong, `customer_id`
+                       wajib; Terima → kwitansi `jadikan_titipan`) — rute `GET/POST /customers/{id}/payment-reports`
   credit_gate_at_order potret hasil gerbang kredit saat pesanan dibuat (D3) · credit_override_id · credit_override_used
                        {id, amount, reason_label, decided_by}
   total_amount float    = Σ items.subtotal (GROSS — invarian verify_data_integrity L4)
