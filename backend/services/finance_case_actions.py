@@ -569,6 +569,12 @@ async def _supplier(case, p) -> Dict[str, Any]:
     sup = await db.suppliers.find_one({"id": p.get("supplier_id") or case.get("supplier_id") or ""}, {"_id": 0})
     if not sup:
         raise CaseActionError("Supplier tidak ditemukan")
+    from services import vendor_kind as _vk
+    if _vk.non_produk(sup):
+        # G4-C (VB-2) — uang muka/refund pemasok non-produk memakai akun sendiri (1-1420, paket uang muka VB-4); jalur
+        # kasus ini membukukan ke uang muka pemasok PRODUK dan Hutang Usaha.
+        raise CaseActionError(f"“{sup.get('name', '')}” pemasok non-produk: uang muka dan pengembaliannya belum bisa "
+                              "dicatat lewat kasus (menunggu paket uang muka pemasok non-produk).")
     return sup
 
 

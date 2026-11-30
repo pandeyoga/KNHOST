@@ -1247,9 +1247,14 @@ for _role, _mods in G4C_VB1_DEFAULT_PAIRS.items():
 # G4-C (VB-2; keputusan pemilik F3, M25 a) — TAGIHAN BIAYA (vendor non-produk, tanpa PO, Hutang Biaya). Sumber daya baru
 # `expense_bill` (modul "Vendor & Tagihan Biaya"): `view` tagihan biaya (daftar, rincian, lampiran), `create` membuat
 # draf, `update` mengubah draf / lampiran / mengajukan / membatalkan, `approve`/`reject` memutus tagihan yang menunggu
-# (Aturan Persetujuan `vendor_bill.biaya` + kontrol dua orang `kontrol.tagihan_biaya.*`). Aksi bayar lahir bersama pintunya.
+# (Aturan Persetujuan `vendor_bill.biaya` + kontrol dua orang `kontrol.tagihan_biaya.*`), `pay` membayar tagihan dan
+# kontrabon berjenis Hutang Biaya (keputusan pemilik M25 a: izin bayar terpisah per jenis hutang; pemegang izin bayar hari
+# ini — `vendor_bill.pay` — otomatis mendapat keduanya: peran bawaan lewat blok ini/K-FIN-01, peran tersimpan lewat migrasi
+# sekali jalan `custom_role_service.migrate_expense_pay_permission`).
 # Penerima bawaan = Admin, Manajer (Finance lewat K-FIN-01); MD, gudang, sales tidak.
-G4C_EXPENSE_BILL_ACTIONS = ("view", "create", "update", "approve", "reject")
+G4C_EXPENSE_BILL_ACTIONS = ("view", "create", "update", "approve", "reject", "pay")
+#: (sumber, tujuan) migrasi M25 a — pemegang `vendor_bill.pay` tersimpan diberi `expense_bill.pay`.
+G4C_BAYAR_BIAYA = (("vendor_bill", "pay"), ("expense_bill", "pay"))
 G4C_VB2_DEFAULT_PAIRS = {r: {"expense_bill": G4C_EXPENSE_BILL_ACTIONS} for r in ("admin", "manager")}
 for _role, _mods in G4C_VB2_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():

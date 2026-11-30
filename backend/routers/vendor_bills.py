@@ -720,11 +720,13 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
     Kas selalu milik PT tagihan dan ditarik dari rekening yang dipilih (`bank_account_id`, wajib); `entity_id`,
     `cash_type`, `created_by` dari isi permintaan diabaikan. Header `Idempotency-Key` = satu niat: kirim ulang tidak
     menggandakan kas. FASE G-3 — selisih pembayaran supplier tetap ditakar dan diputus SEKALI per niat.
+    G4-C (M25 a) — tagihan berjenis Hutang Biaya dibayar dengan izin `expense_bill.pay`, lainnya `vendor_bill.pay`.
     """
-    actor = await require_permission(request, "vendor_bill", "pay")
+    actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     # KN-A04 — aksi tulis dijaga entitas (dulu hanya pangkat peran).
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    await _izin_jenis(actor, bill, "pay")
     from services import ap_payment_service as aps
     from services import payment_variance_service as pvs
     vdecision = payload.variance or {}
@@ -771,9 +773,10 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
                                    request: Request) -> Dict[str, Any]:
     """P18 APAR-01 — batalkan SATU pembayaran bill (salah nominal/rekening): jurnal kas dibalik,
     kas di-void, hutang kembali terbuka. Kas turunan bill tak bisa di-void dari layar kas (FN-07)."""
-    actor = await require_permission(request, "vendor_bill", "pay")
+    actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    await _izin_jenis(actor, bill, "pay")   # G4-C (M25 a)
     if len((payload.notes or "").strip()) < 5:
         raise HTTPException(status_code=400, detail="Alasan pembatalan pembayaran wajib (min. 5 karakter).")
     pay = next((p for p in bill.get("payments") or [] if p.get("id") == payment_id), None)
@@ -819,7 +822,8 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
                                               date=tgl_balik)
         await db.cash_transactions.update_one({"id": txn["id"]}, {"$set": {
             "status": "void", "updated_at": now_iso(), "void_journal_entry_id": (rev or {}).get("id", "")}})
-    await sync_po_billing(bill["po_id"])
+    if bill.get("po_id"):   # G4-C — tagihan tanpa PO (biaya, kampanye) tidak punya ringkasan PO
+        await sync_po_billing(bill["po_id"])
     await audit(actor["name"], "vendor_bill_payment_voided", "vendor_bill", bill_id,
                 {"payment_id": payment_id, "amount": amount, "cash": txn.get("number", ""),
                  "reversal_je": (rev or {}).get("number", "")}, reason=payload.notes)

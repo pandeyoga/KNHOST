@@ -33,7 +33,8 @@ for _r in DEFAULT_PERMISSIONS:   # PR-T2 — izin pengganti gerbang nama peran (
 # G2-B (KB-0) — + `kb0:izin-penerima-komisi` (peran berkategori sales diberi `commission_earner.receive`).
 # G3-C — + `g3c:izin-nominal` (visibilitas nominal: peran yang hari ini melihat angka kelompok diberi `nominal.*`).
 # G2-fix (Z-I4) — + `g2c1:izin-lihat-kode-ambil` (peran tersimpan yang melihat kode ambil diberi `view_pickup_code`).
-JUMLAH_MIGRASI = 24
+# G4-C (M25 a) — + `g4c:izin-bayar-tagihan-biaya` (pemegang `vendor_bill.pay` tersimpan diberi `expense_bill.pay`).
+JUMLAH_MIGRASI = 25
 # Pencabutan izin bawaan yang SENGAJA dibuat unit sesudah PR-T9.
 DICABUT_SESUDAH = {r: {"vendor_bill": {"view"}, "landed_cost": {"view"}, "input_tax": {"view"}}
                    for r in ("warehouse", "warehouse_admin")}   # PK-17 (IA-02)

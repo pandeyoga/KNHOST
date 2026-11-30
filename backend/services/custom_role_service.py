@@ -515,6 +515,69 @@ async def migrate_pickup_code_permission() -> Dict[str, Any]:
     return {"diberi": granted}
 
 
+#: G4-C (VB-2, keputusan pemilik M25 a, 29 Nov: "izin terpisah per jenis hutang; pemegang izin bayar hari ini otomatis
+#: mendapat keduanya") — sekali jalan: peran TERSIMPAN yang memegang `vendor_bill.pay` diberi `expense_bill.pay`.
+BAYAR_BIAYA_MIGRATION_ID = "g4c:izin-bayar-tagihan-biaya"
+
+
+async def rencana_izin_bayar_biaya(record: Optional[Dict[str, Any]] = None) -> List[str]:
+    """Peran tersimpan (bawaan & kustom) yang AKAN diberi `expense_bill.pay`: memegang `vendor_bill.pay` (atau `*`),
+    belum memegang `expense_bill.pay`. Tanpa tulisan — dipakai migrasi dan skrip lapor (H3)."""
+    from permissions_config import G4C_BAYAR_BIAYA
+    (s_res, s_act), (t_res, t_act) = G4C_BAYAR_BIAYA
+    record = record or await db.permission_settings.find_one({"id": "default"}, {"_id": 0}) or {}
+    out: List[str] = []
+    for rid, perms in (record.get("matrix") or {}).items():
+        sumber = list((perms or {}).get(s_res) or [])
+        if perms is None or t_act in ((perms or {}).get(t_res) or []):
+            continue
+        if s_act in sumber or "*" in sumber:
+            out.append(rid)
+    return out
+
+
+async def migrate_expense_pay_permission() -> Dict[str, Any]:
+    """G4-C (M25 a) — sekali jalan (`BAYAR_BIAYA_MIGRATION_ID`, pola `migrate_pickup_code_permission`): izin baru
+    `expense_bill.pay` untuk setiap peran tersimpan yang HARI INI membayar tagihan pemasok (`vendor_bill.pay`). Sesudahnya
+    izinnya terlihat dan bisa dicabut terpisah. Gagal memuat registri → ditunda (tidak ditandai). Data nyata: lihat dulu
+    dengan `scripts/blueprint/lapor_izin_bayar_tagihan_biaya.py` (mode lapor, H3). Dipanggil `bootstrap.run_bootstrap`
+    sesudah migrasi kode ambil, sebelum `sync_permission_modules`."""
+    from permissions_config import G4C_BAYAR_BIAYA
+    t_res, t_act = G4C_BAYAR_BIAYA[1]
+    record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0})
+    if not record or record.get("migrations_applied") is None or \
+            BAYAR_BIAYA_MIGRATION_ID in (record.get("migrations_applied") or []):
+        return {"diberi": []}
+    try:
+        await sync_registry()
+    except Exception as exc:  # noqa: BLE001
+        import logging
+        logging.getLogger("server").warning("[custom-roles] sync gagal, migrasi %s ditunda: %s",
+                                            BAYAR_BIAYA_MIGRATION_ID, exc)
+        return {"diberi": [], "ditunda": str(exc)}
+    matrix: Dict[str, Any] = record.get("matrix") or {}
+    granted = await rencana_izin_bayar_biaya(record)
+    for rid in granted:
+        perms = matrix[rid]
+        perms[t_res] = list(perms.get(t_res) or []) + [t_act]
+    update: Dict[str, Any] = {"$addToSet": {"migrations_applied": BAYAR_BIAYA_MIGRATION_ID}}
+    if granted:
+        update["$set"] = {"matrix": matrix, "updated_at": now_iso()}
+    await db.permission_settings.update_one({"id": "default"}, update)
+    customs = {c["id"] async for c in db.custom_roles.find({"id": {"$in": granted}}, {"_id": 0, "id": 1})}
+    for cid in granted:
+        if cid in customs:
+            await db.custom_roles.update_one({"id": cid}, {"$set": {
+                "levels": {k: v["level"] for k, v in levels_of(matrix.get(cid) or {}).items()}, "updated_at": now_iso()}})
+    if granted:
+        from dependencies import audit
+        await audit("Sistem (migrasi G4-C izin bayar tagihan biaya)", "role_expense_pay_migrated", "permission_settings",
+                    "default", {f"{t_res}.{t_act}": granted},
+                    reason="G4-C (M25 a) — izin bayar terpisah per jenis hutang; pemegang izin bayar tagihan pemasok "
+                           "otomatis mendapat izin bayar tagihan biaya")
+    return {"diberi": granted}
+
+
 G3C_NOMINAL_MIGRATION_ID = "g3c:izin-nominal"
 
 
