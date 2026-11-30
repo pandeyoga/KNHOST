@@ -346,6 +346,10 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 >   `tanpa_kain_dasar`, `tanpa_rute`), menyimpang (`bukan_keluarga`, `beda_rute`), keterangan (`mitra_beda`).
 > * Endpoint: `POST /makloon-orders/chain-check` (pratinjau Wizard) · `GET /product-routes/chain-gaps` (daftar MD).
 
+> G2-D (4a, O9-6): `makloon_orders.steps[].byproduct_value_cap_pct` — batas nilai barang sisa (% WIP) yang dipakai saat
+> hasil langkah diterima (`makloon.batas_nilai_sisa_pct` PT, bawaan 95; null bila tanpa sisa bahan); dipotret dulu di
+> `steps[].receive_progress.batas_sisa_pct` supaya terima ulang memakai angka yang sama. Langkah lama tanpa bidang = 95.
+
 
 > MP-T2 (16 Nov 2026): SPK baru menolak langkah yang bahan masuk/hasilnya tidak bertahap sesuai Master Tahapan Proses
 > (`makloon_order_service._assert_stage_chain`); `GET /makloon-orders/plan-from-route` mengisi langkah dari rute utama

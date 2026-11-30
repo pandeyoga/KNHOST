@@ -167,28 +167,28 @@ kedua" punya satu bentuk potret di dokumen (4c).
 def eksplisit(key: str) -> frozenset  # bidang yang ditulis eksplisit saat E(): subset {"permission","scopes","bertanggal"}
 KONVENSI = ("permission", "scopes", "bertanggal")
 ```
-- [ ] Uji MERAH: `eksplisit` belum ada; penjaga belum ada; kunci buatan uji tanpa `permission` tidak ditolak.
-- [ ] Implementasi; garis dasar dibangkitkan dari registry BASIS (`--bangun`); self-test merah per kasus.
-- [ ] HIJAU; commit `[G2-d-pengaturan] T1 konvensi kunci baru: izin, lingkup, bertanggal + penjaga`.
+- [x] Uji MERAH: `eksplisit` belum ada; penjaga belum ada; kunci buatan uji tanpa `permission` tidak ditolak.
+- [x] Implementasi; garis dasar dibangkitkan dari registry BASIS (`--bangun`); self-test merah per kasus.
+- [x] HIJAU; commit `[G2-d-pengaturan] T1 konvensi kunci baru: izin, lingkup, bertanggal + penjaga`.
 
 ### Task 2: Satu sumber nilai bawaan grup & HR (4b)
 
 **Files:** `backend/services/config_service.py`, `backend/services/hr_service.py`, `backend/config_catalog_tax.py` /
 katalog pemilik `tax.pph_items`, katalog pemilik `approval.extra_levels`; data `backend/tests_mem/data/potret_bawaan_*.json`;
 Test `backend/tests_mem/test_G2D_T2_satu_sumber_bawaan.py`; `test_KFT4_registry.py` (`BERUBAH_SESUDAH`).
-- [ ] Uji MERAH: bawaan registry `tax.pph_items`/`approval.extra_levels` ≠ literal; berkas sumber masih memuat angka
+- [x] Uji MERAH: bawaan registry `tax.pph_items`/`approval.extra_levels` ≠ literal; berkas sumber masih memuat angka
       BPJS/PTKP/lembur.
-- [ ] `JALUR_BAWAAN_GLOBAL`/`JALUR_BAWAAN_HR` + `bawaan_global()`/`bawaan_hr()`; `DEFAULT_*` lewat `__getattr__` modul.
-- [ ] Uji "angka sama": hasil bangun == potret literal lama (JSON); semai bootstrap; `get_effective_settings` dokumen kosong.
-- [ ] HIJAU; commit `[G2-d-pengaturan] T2 satu sumber bawaan grup & HR`.
+- [x] `JALUR_BAWAAN_GLOBAL`/`JALUR_BAWAAN_HR` + `bawaan_global()`/`bawaan_hr()`; `DEFAULT_*` lewat `__getattr__` modul.
+- [x] Uji "angka sama": hasil bangun == potret literal lama (JSON); semai bootstrap; `get_effective_settings` dokumen kosong.
+- [x] HIJAU; commit `[G2-d-pengaturan] T2 satu sumber bawaan grup & HR`.
 
 ### Task 3: Potret keputusan "butuh orang kedua" (4c)
 
 **Files:** `backend/services/dual_control.py` (pembantu saja), `backend/services/cash_out_request_service.py`,
 `docs/blueprint/02_STANDAR.md` §2.3; Test `backend/tests_mem/test_G2D_T3_potret_keputusan.py`.
-- [ ] Uji MERAH: `potret_keputusan` tidak ada; PKK tidak menyimpan potret; batas diubah sesudah diajukan → pemutus memakai
+- [x] Uji MERAH: `potret_keputusan` tidak ada; PKK tidak menyimpan potret; batas diubah sesudah diajukan → pemutus memakai
       potret (dua orang tetap).
-- [ ] Implementasi; HIJAU; commit `[G2-d-pengaturan] T3 potret keputusan orang kedua`.
+- [x] Implementasi; HIJAU; commit `[G2-d-pengaturan] T3 potret keputusan orang kedua`.
 
 ### Task 4: Umur hutang & GR/IR `ap.aging_buckets` (A2-1, A2-3, NL-07, 09-NL-01)
 
@@ -196,19 +196,19 @@ Test `backend/tests_mem/test_G2D_T2_satu_sumber_bawaan.py`; `test_KFT4_registry.
 `routers/vendor_bills.py`, `services/ap_party_service.py`, `services/finance_tower_service.py`, `services/grir_service.py`,
 `frontend/src/features/finance/FinanceTowerParts.jsx`, `frontend/src/features/purchasing/GrIrView.jsx`,
 `frontend/src/features/finance/ap/APBySupplierView.jsx`; Test `backend/tests_mem/test_G2D_T4_umur_hutang.py` + jest.
-- [ ] MERAH: batas PT [15, 45, 75] tidak mengubah kolom; bawaan memberi angka sama.
-- [ ] Implementasi; HIJAU; commit `[G2-d-pengaturan] T4 umur hutang & GR/IR dari pengaturan`.
+- [x] MERAH: batas PT [15, 45, 75] tidak mengubah kolom; bawaan memberi angka sama.
+- [x] Implementasi; HIJAU; commit `[G2-d-pengaturan] T4 umur hutang & GR/IR dari pengaturan`.
 
 ### Task 5: Umur uang muka pelanggan ikut `ar.aging_buckets` (A2-2, D-12 B)
 
 **Files:** `services/advance_report_service.py`, `frontend/src/features/finance/CustomerCreditView.jsx`; Test
 `test_G2D_T5_umur_uang_muka.py` + jest.
-- [ ] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T5 umur uang muka pelanggan = umur piutang`.
+- [x] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T5 umur uang muka pelanggan = umur piutang`.
 
 ### Task 6: Umur stok `inventory.stock_analytics.age_buckets` (A2-4)
 
 **Files:** `config_catalog_ops.py`, `services/stock_analytics_service.py`; Test `test_G2D_T6_umur_stok.py`.
-- [ ] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T6 umur stok dari pengaturan`.
+- [x] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T6 umur stok dari pengaturan`.
 
 ### Task 7: Penagihan, meja, warna umur (A2-5, A2-8, A2-9, A2-10, 12-CC-05)
 
@@ -216,32 +216,50 @@ Test `backend/tests_mem/test_G2D_T2_satu_sumber_bawaan.py`; `test_KFT4_registry.
 `services/credit_desk_service.py`, `services/work_desk_service.py`, `services/role_desk_service.py`,
 `services/party_card.py`, `routers/work_desks.py`, `frontend/src/features/sales_admin/DeskQueueCard.jsx`; Test
 `test_G2D_T7_meja_penagihan.py` + jest DeskQueueCard.
-- [ ] MERAH (per kunci: nilai lain → perilaku lain; bawaan → sama) → implementasi → HIJAU; commit
+- [x] MERAH (per kunci: nilai lain → perilaku lain; bawaan → sama) → implementasi → HIJAU; commit
       `[G2-d-pengaturan] T7 jendela meja, masa tenang tagih, kritis piutang, warna umur`.
 
 ### Task 8: Toleransi kwitansi otomatis (A2-7)
 
 **Files:** `config_catalog_bank.py`, `services/bank_auto_receipt_service.py`; Test `test_G2D_T8_toleransi_kwitansi.py`.
-- [ ] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T8 toleransi kwitansi otomatis`.
+- [x] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T8 toleransi kwitansi otomatis`.
 
 ### Task 9: Cadangan `or N` → bawaan registry (A5-3)
 
 **Files:** sembilan pembaca di Cek ulang; Test `test_G2D_T9_cadangan.py` (nilai 0 sah tidak berubah jadi N; None → bawaan).
-- [ ] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T9 cadangan or N mengikuti registry`.
+- [x] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T9 cadangan or N mengikuti registry`.
 
 ### Task 10: Batas nilai sisa makloon (A4-1, O9-6)
 
 **Files:** `config_catalog_ops.py`, `services/makloon_order_service.py`; Test `test_G2D_T10_makloon_sisa.py`.
-- [ ] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T10 batas nilai sisa makloon`.
+- [x] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T10 batas nilai sisa makloon`.
 
 ### Task 11: Nilai kas — PD satu angka grup (M9 b) + batas harian kas keluar (09-NL-06)
 
 **Files:** `config_catalog_finance.py`, `config_catalog_kontrol.py`, `services/cash_advance_service.py`,
 `services/cash_out_request_service.py`, `routers/cash.py`, `services/ai_cards.py`; Test `test_G2D_T11_nilai_kas.py`.
-- [ ] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T11 batas PD grup + batas harian kas keluar`.
+- [x] MERAH → implementasi → HIJAU; commit `[G2-d-pengaturan] T11 batas PD grup + batas harian kas keluar`.
 
 ### Task 12: Dokumen + laporan
 
 **Files:** `docs/blueprint/02_STANDAR.md`, `CODEBASE_MAP.md`, `memory/PRD.md`, `docs/KN_32_GLOSARIUM_BAHASA_ANTARMUKA.md`
 (bila istilah baru), rencana ini (centang + catatan pelaksanaan).
-- [ ] commit `[G2-d-pengaturan] T12 dokumen`.
+- [x] commit `[G2-d-pengaturan] T12 dokumen`.
+
+## Catatan pelaksanaan (29–30 Nov)
+
+Menyimpang dari rancangan di atas (alasan):
+- **`ap.due_soon_days` tidak dibuat.** Kunci yang sudah ada `notif.ap_due_soon_days` ("Ingatkan hutang jatuh tempo dalam
+  (hari)", bawaan 7, per PT) bermakna sama; antrean "Hutang jatuh tempo" Meja Keuangan dan "Jatuh tempo n hari" kartu
+  pemasok kini membacanya **per PT dokumen** (satu angka satu pemilik, `02` §5 D1). Konsumennya ditambahkan di katalog.
+- **`ar.collection_horizon_days` lingkup grup saja** (meja lintas PT memakai satu jendela); tiga jendela Meja Kredit
+  berlapis PT dibaca per PT baris.
+- **Uang muka pelanggan** memakai `ar.aging_buckets` (D-12 B), bukan kunci baru (rencana sudah menyebut).
+- **Umur stok**: salinan kedua batas 30/60/90/180 di `analytics_engine._age_bucket_expr` (analitik/Tanya KN) ikut
+  dialihkan — tidak tercatat di audit 05.
+- **Sub-judul** `dua-orang-kas` berganti judul "Dua orang: kas (opname & batas harian)" (id tetap).
+- **T11 (M9 b)** mengubah perilaku yang tertulis di uji lama: isian lapisan PT `kas.pd_terbuka_maks` tidak dibaca lagi;
+  uji KB4 U3/U16 ditulis ulang dengan komentar keputusan; skrip lapor `scripts/blueprint/lapor_pd_terbuka_grup.py` (H3).
+- **`CODEBASE_MAP.md`** dihasilkan generator (penjaga INV-DOC-01 hijau) — tidak disunting tangan; glosarium tanpa
+  istilah baru.
+- Ditahan (Review Focus 4): modal kembalian, batas saldo kasir, jenis kas berdana tetap.

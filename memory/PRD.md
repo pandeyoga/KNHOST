@@ -494,6 +494,24 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   ditolak dan diarahkan ke Setor pajak (dulu jatuh ke 6-4000). Rencana `docs/superpowers/plans/2026-11-29-g1-b-setor-pajak.md`.
 - 2026-11-29 G2-E rantai artikel (MK-3, N11-01…03; keputusan pemilik §O11; rencana `docs/superpowers/plans/2026-11-29-g2-e-rantai-artikel.md`): "A yang sama" = keluarga **kain dasar** (jadi ← PFD/PFP ← greige ← benang) + **kain dasar pengganti** terdaftar di induk (isian baru di Ubah induk › Deskripsi & kain dasar). Pengaturan per PT `makloon.rantai_artikel` (bawaan **Tidak diperiksa** = hari ini · Periksa dan beri peringatan · Menyimpang wajib alasan dan izin) menegakkan: rute (R11 bersambung, R12 sekeluarga, R13 hasil akhir milik artikel) dan setiap SPK baru dari semua pintu (urutan tahap = ekor rute terdaftar, bahan/hasil sekeluarga, data belum lengkap); menyimpang di mode tegas wajib alasan + izin baru `makloon_order.deviate_route` (Admin, Manajer, Finance), tercatat di SPK (`chain_check`), linimasa, dan jejak audit. `makloon.tolak_produk_tanpa_tahap` (bawaan mati) menolak SPK berbahan/berhasil tanpa tahap. R11 juga melengkapi hasil langkah yang kosong sehingga rute buatan layar terbaca rencana SPK. Wizard › Ringkasan memeriksa rantai sebelum simpan; Alat data master › **Data rantai artikel** (produk tanpa tahap, artikel makloon tanpa kain dasar/rute, rute tidak sesuai). Skrip lapor `scripts/cek_data_2026_11_29_mk3_rantai_artikel.py` (H3). Uji `backend/tests_mem/test_G2E_rantai_artikel.py`, jest `makloonWizardRantaiArtikel`, `chainGapsPanel`.
 - 2026-11-29 G2-F stok WIP di mitra (MK-4 dimajukan; tambahan pemilik 4, O10-1/O10-2; rencana `docs/superpowers/plans/2026-11-29-g2-f-stok-wip-mitra.md`): tab **Gudang › Stok & ATP › Stok di Mitra** — kain/benang di mitra makloon per mitra × SPK × tahap (dikirim, kembali ditahan, sisa qty & roll, umur, tenggat, janji & progres, perkiraan tiba, estimasi hasil, rantai SPK; nilai = bahan + jasa yang sudah diterima, hanya untuk pemegang izin lihat HPP; informasi saldo WIP makloon per PT). Tenggat langkah = tanggal kirim + lead time langkah/kontrak/mitra (dipasang saat kirim/teruskan); pengingat harian mendekati (`makloon.peringatan_sebelum_tenggat_hari`, bawaan 2) & lewat tenggat ke pemegang izin `makloon_order.update` (penerima bisa diatur). Catat progres (persen, jumlah selesai, janji kirim baru → perkiraan tiba) oleh pemegang izin baru `makloon_order.update` (bawaan Admin, Manajer, MD, Admin Gudang; Finance setara Manajer). Rantai lintas SPK dari roll hasil yang dikirim ke SPK berikutnya. Skor mitra: tepat waktu.
+- 2026-11-29 G2-D fondasi pengaturan 4a–4c (prinsip pemilik "nilai aturan bisnis jangan di-hardcode"; rencana
+  `docs/superpowers/plans/2026-11-29-g2-d-pengaturan.md`): **4a** nilai yang dulu tertulis di kode menjadi kunci Pusat
+  Pengaturan dengan bawaan = perilaku lama — kelompok umur hutang & GR/IR `ap.aging_buckets` (Hutang › Tagihan, Hutang per
+  Pemasok, kartu pemasok, Menara Keuangan, GR/IR; judul kolom dari server), umur uang muka pelanggan memakai
+  `ar.aging_buckets` (D-12 B), umur stok `inventory.stock_analytics.age_buckets` (Analitik Stok + analitik/Tanya KN),
+  piutang kritis `notif.ar_overdue_critical_days`, masa tenang tagih `ar.followup_cooldown_days`, jendela tagih meja
+  `ar.collection_horizon_days`, jendela Meja Kredit `ar.meja_kredit_{jatuh_tempo,kaji_ulang,riwayat}_hari`, antrean Hutang
+  jatuh tempo & "Jatuh tempo n hari" kartu pemasok = `notif.ap_due_soon_days` per PT, jendela "Ditolak / dibatalkan"
+  `sales.meja_ditolak_hari`, warna umur kartu meja `desk.umur_{jingga,merah}_hari` (server mencap `age_tone`), batas
+  "cocok sempurna" kwitansi otomatis `bank.kwitansi_otomatis_selisih_rp`, batas nilai sisa makloon
+  `makloon.batas_nilai_sisa_pct` (O9-6, dipotret di langkah), batas total kas keluar manual per hari
+  `kontrol.kas_keluar_manual.batas_harian` (bawaan mati), batas PD terbuka satu angka grup (M9 b); sembilan cadangan
+  `or N` → bawaan registry. **4b** `DEFAULT_GLOBAL_SETTINGS`/`DEFAULT_HR_SETTINGS` dibangun dari registry (satu sumber;
+  tarif tidak berubah). **4c** konvensi kunci baru (izin, lingkup, bertanggal; penjaga INV-CFG-KONV) dan potret keputusan
+  "butuh orang kedua" (`dual_control.potret_keputusan`, `kontrol_potret` di pengajuan kas keluar). Ditahan: modal
+  kembalian, batas saldo kasir, jenis kas berdana tetap (butuh lingkup lokasi 4e + paket showroom). Skrip lapor
+  `scripts/blueprint/lapor_pd_terbuka_grup.py` (H3). Uji `backend/tests_mem/test_G2D_T*.py`, jest `g2dUmurHutang`,
+  `g2dUmurUangMuka`, `g2dWarnaUmur`.
 - 2026-11-29 G2-C1 izin putus sendiri + Fase 0 izin (keputusan pemilik M7, O0-1; rencana
   `docs/superpowers/plans/2026-11-29-g2-c1-putus-sendiri.md`): hak **memutuskan dokumen sendiri** = izin per aksi kontrol
   dua orang (`putus_sendiri.<aksi>`, modul "Memutuskan Dokumen Sendiri", bawaan Admin, bisa diberikan ke peran lain)
