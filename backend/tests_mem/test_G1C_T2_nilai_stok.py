@@ -55,7 +55,9 @@ async def test_sales_tidak_menerima_nilai_persediaan(klien, sesi, akun, stok_ber
     assert not (_kunci(j) & NILAI_KEYS), sorted(_kunci(j) & NILAI_KEYS)
     assert "500000" not in json.dumps(j) and "400000" not in json.dumps(j)
     assert j["summary"]["value_hidden"] is True
-    assert j["rows"][0]["on_hand_qty"] == 100.0
+    # G3-C (G1 parkir M3) — baris dicari per produk: tanpa izin nilai, urutan tidak lagi "nilai terbesar" dulu (urutan itu
+    # sendiri membocorkan peringkat nilai), jadi baris pertama bukan lagi produk bernilai ini.
+    assert next(x for x in j["rows"] if x["product_id"] == stok_bernilai)["on_hand_qty"] == 100.0
 
 
 async def test_admin_menerima_nilai_persediaan(klien, kepala_admin, stok_bernilai):

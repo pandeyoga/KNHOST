@@ -500,6 +500,9 @@ async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str
                 r[k] = None
         for m in per_mitra:
             m["nilai_di_mitra"] = None
+        # G3-C — urutan mitra "nilai terbesar" membocorkan peringkat nilai yang disembunyikan: tanpa izin nilai, mitra
+        # diurut nama (sama dengan pemutus seri urutan bawaan).
+        per_mitra.sort(key=lambda m: m["makloon_name"].lower())
     ents = sorted({o.get("entity_id") or "" for o in orders} | ({active_entity} if active_entity else set()))
     return {"items": rows, "total": len(rows), "ringkasan": ringkasan, "per_mitra": per_mitra,
             "nilai_terlihat": nilai_terlihat, "urut": urut,
