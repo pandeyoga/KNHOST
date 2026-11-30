@@ -137,3 +137,41 @@ async def test_G3E1_T7_U3_batal_pencatatan_tolak_kas_tercocok_baris_lain(klien, 
     assert lb["status"] == "matched" and lb["allocations"] == [{"txn_id": x["id"], "amount": 8_000.0}]
     la = await _line(db, a)
     assert la["status"] == "unmatched" and "saga_lock" not in la
+
+
+# ── M-1 (probe P3) — klaim "catat" menghormati `match_lock` pencocokan lain ────────────────────────────────────────
+async def test_G3E1_T7_U4_catat_hormati_match_lock(klien, db, pt, monkeypatch):
+    from services import bank_recon_service as brs
+    d = await _baris(db, pt["id"], A, "out", 9_000)
+    await _kas_manual(db, pt["id"], A, "out", 9_000, "cash_g3e17_y")
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    # T1 (Cocokkan manual) sudah lolos pemeriksaan awal & memasang match_lock, belum menulis "matched"
+    await db.bank_statement_lines.update_one({"id": d}, {"$set": {"match_lock": "op_t1", "match_lock_at": now}})
+    r = await klien.post(f"{BASE}/{d}/catat", headers=pt["h"], json={"jenis": "biaya_bank"})
+    assert r.status_code == 409 and "sedang dicocokkan" in r.json()["detail"], r.text
+    assert not await db.cash_transactions.count_documents({"ref_type": "bank_statement_line", "ref_id": d})
+    # pengajuan (di atas batas orang kedua) juga tidak lahir selama baris dipegang pencocokan lain
+    e = await _baris(db, pt["id"], A, "out", 2_000_000)
+    await db.bank_statement_lines.update_one({"id": e}, {"$set": {"match_lock": "op_t1b", "match_lock_at": now}})
+    r = await klien.post(f"{BASE}/{e}/catat", headers=pt["h"], json={"jenis": "biaya", "account_code": "6-3000"})
+    assert r.status_code == 409, r.text
+    assert "ajuan_catat" not in await _line(db, e)
+
+    async def _sudah_lolos(*a, **k):   # pemeriksaan awal T1 berjalan SEBELUM catat dicoba
+        return None
+
+    # T1 menyelesaikan tautannya → satu kas hidup untuk mutasi ini
+    monkeypatch.setattr(brs, "tolak_bila_tertahan", _sudah_lolos)
+    await brs._link(await _line(db, d), [{"txn_id": "cash_g3e17_y", "amount": 9_000}], "T1", "manual", "1:1",
+                    op="op_t1")
+    ld = await _line(db, d)
+    assert ld["status"] == "matched" and ld["matched_txn_ids"] == ["cash_g3e17_y"]
+    hidup = await db.cash_transactions.count_documents({"status": {"$ne": "void"}, "$or": [
+        {"ref_type": "bank_statement_line", "ref_id": d}, {"id": "cash_g3e17_y"}]})
+    assert hidup == 1
+    monkeypatch.undo()
+    # kunci basi (proses mati) tidak menahan selamanya
+    basi = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=2)).isoformat()
+    await db.bank_statement_lines.update_one({"id": e}, {"$set": {"match_lock_at": basi}})
+    r = await klien.post(f"{BASE}/{e}/catat", headers=pt["h"], json={"jenis": "biaya", "account_code": "6-3000"})
+    assert r.status_code == 200 and r.json()["hasil"] == "diajukan", r.text

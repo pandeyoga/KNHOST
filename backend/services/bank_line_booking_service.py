@@ -333,6 +333,24 @@ def _periksa_status(ln: Dict[str, Any]) -> None:
     st = ln.get("status") or "unmatched"
     if st in PESAN_STATUS:
         raise ValueError(PESAN_STATUS[st])
+    if ln.get("match_lock") and str(ln.get("match_lock_at") or "") >= _basi_sebelum():   # tinjauan akhir G3 (M-1)
+        raise CatatConflict(PESAN_DICOCOKKAN)
+
+
+PESAN_DICOCOKKAN = "Mutasi ini sedang dicocokkan proses lain. Tunggu sebentar lalu muat ulang."
+
+
+def _basi_sebelum() -> str:
+    from services import bank_recon_service as brs
+    return brs._stale_before()
+
+
+def bebas_kunci_cocok() -> Dict[str, Any]:
+    """Tinjauan akhir G3 (M-1) — prasyarat klaim/CAS: baris tidak sedang dipegang pencocokan lain (`match_lock` kosong
+    atau basi, aturan yang sama dengan `bank_recon_service._link`). Dulu klaim "catat" hanya memeriksa `saga_lock`:
+    pencocokan yang sudah memasang `match_lock` dan catat yang berjalan bersamaan sama-sama membuat gerak buku (dua kas
+    hidup untuk satu mutasi)."""
+    return {"$or": [{"match_lock": {"$exists": False}}, {"match_lock_at": {"$lt": _basi_sebelum()}}]}
 
 
 def _label_kas(jenis: str) -> str:
@@ -487,7 +505,7 @@ async def bukukan_langsung(ln: Dict[str, Any], niat: Dict[str, Any], actor_name:
     lid = ln["id"]
     lk = await _saga.claim("bank_statement_lines", lid, "catat_mutasi", actor=actor_name,
                            precondition={"status": "unmatched", "ajuan_catat.status": {"$ne": MENUNGGU},
-                                         **(syarat or {})})
+                                         **(syarat or {}), **bebas_kunci_cocok()})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
         # Perbaikan putaran 2 — diperiksa ULANG di bawah klaim: kas hidup baris ini harus jenis & akun yang sama.
@@ -604,7 +622,7 @@ async def ajukan(ln: Dict[str, Any], niat: Dict[str, Any], akun_dipilih: str, ac
           "diajukan_oleh": _nama(actor), "diajukan_oleh_id": (actor or {}).get("id", ""), "diajukan_pada": now_iso()}
     res = await db.bank_statement_lines.update_one(
         {"id": ln["id"], "status": "unmatched", "ajuan_catat.status": {"$ne": MENUNGGU},
-         _saga.LOCK: {"$exists": False}},
+         _saga.LOCK: {"$exists": False}, **bebas_kunci_cocok()},   # tinjauan akhir G3 (M-1)
         {"$set": {"ajuan_catat": aj, "updated_at": now_iso()}})
     if not res.modified_count:
         raise CatatConflict("Mutasi ini baru saja diubah proses lain. Muat ulang lalu ulangi.")
@@ -993,7 +1011,7 @@ async def _klaim(ln: Dict[str, Any], actor_name: str, syarat: Optional[Dict[str,
     from services import atomic_claim as _saga
     lk = await _saga.claim("bank_statement_lines", ln["id"], "catat_mutasi", actor=actor_name,
                            precondition={"status": "unmatched", "ajuan_catat.status": {"$ne": MENUNGGU},
-                                         **(syarat or {})})
+                                         **(syarat or {}), **bebas_kunci_cocok()})
     return (lk.get(_saga.LOCK) or {}).get("token", "")
 
 
