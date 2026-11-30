@@ -292,3 +292,18 @@ async def test_G6B_T3_U15_baris_papan_menaut_ke_order_makloon(klien, orang, db):
     assert baris_[bill]["link"] == {"view": "makloon-orders", "nav_id": "purchase-orders", "focus_type": "makloon_order",
                                     "focus_id": mko, "number": nomor}
     assert "link" not in baris_[biasa]
+
+
+async def test_G6B_T3_U16_paling_lama_menunggu_menaut_ke_order_makloon(klien, kepala_admin, orang, db):
+    """Tinjauan ulang G6-B R3 (b): daftar "paling lama menunggu" (`oldest()`, `/approvals/backlog?oldest=`) membawa
+    `link` yang SAMA dengan baris papan untuk selisih faktur yang menunggu (Pusat Persetujuan, beranda manajer)."""
+    from services import approval_backlog_service as abs_
+    mko, bill, *_ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    papan = {x["id"]: x for x in (await abs_.queue_detail("vendor_bill", KSC, limit=200))["rows"]}
+    tua = next(x for x in await abs_.oldest(KSC, limit=500) if x["key"] == "vendor_bill" and x["id"] == bill)
+    assert tua["link"] == papan[bill]["link"] and tua["link"]["focus_id"] == mko
+    r = await klien.get("/api/approvals/backlog", headers=kepala_admin, params={"oldest": 500, "entity_id": KSC})
+    assert r.status_code == 200, r.text
+    lewat_api = next(x for x in r.json()["oldest"] if x["key"] == "vendor_bill" and x["id"] == bill)
+    assert lewat_api["link"]["view"] == "makloon-orders"

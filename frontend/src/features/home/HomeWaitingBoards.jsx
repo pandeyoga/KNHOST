@@ -40,7 +40,8 @@ export default function HomeWaitingBoards({
           <WaitingQueueBoard key={b.key} board={b} loading={loading}
             entityId={entityId} unreadable={unreadable} onRetry={onRetry} onActed={onActed}
             mode={asLink ? "link" : "act"}
-            onOpenRow={asLink ? (row) => openDoc?.(boardRowLink(b, row)) : undefined}
+            /* G6-B R3 (b) — di mode keputusan `onOpenRow` hanya dipakai baris bertautan sendiri dari server (`row.link`). */
+            onOpenRow={(row) => openDoc?.(boardRowLink(b, row))}
             onNavigate={goto}
             showEntity={showEntity} icon={look.icon} accent={look.accent} gotoLabel={look.goto}
             title={txt.title || look.title} emptyText={txt.emptyText || look.empty}

@@ -528,6 +528,7 @@ async def oldest(entity_id: Optional[Any] = None, limit: int = 8) -> List[Dict[s
         except Exception:  # noqa: BLE001
             continue
         hold_extra = await inspection_hold_extras(docs) if key == "inspection_hold" else {}
+        tautan = await _row_links(key, docs)   # G6-B R3 (b) — tautan per baris yang sama dengan papan
         for d in docs:
             since = _pick(d, meta["since"])
             row = {
@@ -539,6 +540,8 @@ async def oldest(entity_id: Optional[Any] = None, limit: int = 8) -> List[Dict[s
                 "since": since, "days_waiting": days_waiting(since),
             }
             _apply_hold_extras(row, hold_extra.get(d.get("id", "")), with_note=False)
+            if d.get("id") in tautan:
+                row["link"] = tautan[d["id"]]
             rows.append(row)
     rows.sort(key=lambda r: (-r["days_waiting"], r["since"] or ""))
     return rows[:limit]

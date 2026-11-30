@@ -138,7 +138,10 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
             const asLink = isLinkBoard(b.key);
             return (
               <WaitingQueueBoard key={b.key} board={b} loading={loading && !data} unreadable={boardsUnreadable} onRetry={load}
-                mode={asLink ? "link" : "act"} onOpenRow={asLink ? (row) => openBoardRow(b, row) : undefined}
+                mode={asLink ? "link" : "act"}
+                /* G6-B R3 (b) — mode keputusan: hanya baris bertautan sendiri (`row.link`, mis. selisih faktur → Order Makloon). */
+                onOpenRow={asLink ? (row) => openBoardRow(b, row)
+                  : (onOpenDocument ? (row) => onOpenDocument(boardRowLink(b, row)) : undefined)}
                 onNavigate={(view) => goBoard(view, asLink ? LINK_BOARD_PRESET[b.key] : null)} onActed={load} icon={look.icon} accent={look.accent} gotoLabel={look.goto}
                 emptyText={isSalesRole && b.owner_scoped && b.key === "special_order" ? "Tidak ada PO custom pelanggan Anda yang menunggu keputusan" : look.empty}
                 title={boardTitle(b, look)} testIdBase={`m-home-board-${b.key}`} rowTestIdBase={`m-home-board-${b.key}-row`} />

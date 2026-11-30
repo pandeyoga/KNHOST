@@ -7,9 +7,10 @@ import MkoSelisihFakturPutus from "../MkoSelisihFakturPutus";
 import MakloonPartialReceipts from "../MakloonPartialReceipts";
 
 const mockPost = jest.fn();
+const mockGet = jest.fn();
 jest.mock("../../../../services/apiClient", () => ({
   __esModule: true,
-  default: { get: () => Promise.resolve({ data: {} }), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
+  default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
   API: "/api", setAuthToken: () => {}, setActiveEntity: () => {}, setLocationScope: () => {},
 }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -33,6 +34,7 @@ async function mount(el) {
 }
 beforeEach(() => {
   mockPost.mockImplementation(() => Promise.resolve({ data: { status: "posted" } }));
+  mockGet.mockImplementation(() => Promise.resolve({ data: {} }));
 });
 afterEach(async () => {
   for (const r of roots) await act(async () => r.unmount());
@@ -169,4 +171,68 @@ test("papan tagihan supplier: baris selisih faktur makloon membuka Order Makloon
   await act(async () => q("vb-row-vb_2").click());
   expect(navs).toEqual(["vendor-bills"]);
   expect(opened).toHaveLength(1);
+});
+
+// ── G6-B R3 (b) — tautan baris selisih faktur ke Order Makloon di semua pintu yang menampilkan barisnya ──
+jest.mock("../../../approvals/MyApprovalsPanel", () => () => null);
+const LINK_R3 = { view: "makloon-orders", nav_id: "purchase-orders", focus_type: "makloon_order", focus_id: "mko_1",
+  number: "KSC/MKO-00001" };
+const PAPAN_VB = { key: "vendor_bill", view: "vendor-bills", count: 2, shown: 2, hidden: 0, truncated: false, rows: [
+  { id: "vb_1", number: "VBM-00001", title: "Pencelup Jaya", amount: 100000, days_waiting: 1, action: null, link: LINK_R3 },
+  { id: "vb_2", number: "VB-00002", title: "Pemasok B", amount: 5000, days_waiting: 0, action: null }] };
+const TUA_VB = { key: "vendor_bill", id: "vb_1", number: "VBM-00001", title: "Pencelup Jaya",
+  queue_label: "Tagihan supplier menunggu ACC", view: "vendor-bills", days_waiting: 2, link: LINK_R3 };
+
+test("R3 (b) beranda pemilik/manajer (HomeWaitingBoards): baris selisih membuka Order Makloon, baris lain layar papan", async () => {
+  const HomeWaitingBoards = require("../../../home/HomeWaitingBoards").default;
+  const open = jest.fn(); const navs = [];
+  await mount(<HomeWaitingBoards boards={[PAPAN_VB]} onOpenDocument={open} onNavigate={(v) => navs.push(v)}
+    ids={(b) => ({ testIdBase: `h-${b.key}`, rowTestIdBase: `h-${b.key}-row` })} />);
+  await act(async () => q("h-vendor_bill-row-vb_1").click());
+  expect(open).toHaveBeenCalledWith(LINK_R3);
+  await act(async () => q("h-vendor_bill-row-vb_2").click());
+  expect(navs).toEqual(["vendor-bills"]);
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
+test("R3 (b) beranda HP (MobileSalesHome): baris selisih membuka Order Makloon lewat onOpenDocument", async () => {
+  const MobileSalesHome = require("../../../sales/mobile/MobileSalesHome").default;
+  mockGet.mockImplementation((url) => Promise.resolve({ data: String(url).endsWith("/home/sales")
+    ? { waiting_boards: [{ key: "special_order", view: "special-orders", count: 0, rows: [] }, PAPAN_VB] } : {} }));
+  const onOpenDocument = jest.fn(); const onOpenFull = jest.fn();
+  await mount(<MobileSalesHome user={{ role: "manager" }} onOpenDocument={onOpenDocument} onOpenFull={onOpenFull} />);
+  await flush();
+  await act(async () => q("m-home-board-vendor_bill-row-vb_1").click());
+  expect(onOpenDocument).toHaveBeenCalledWith(LINK_R3);
+});
+
+test("R3 (b) Pusat Persetujuan 'paling lama menunggu': baris bertautan membuka Order Makloon", async () => {
+  const ApprovalInbox = require("../../../approvals/ApprovalInbox").default;
+  const { AppNavProvider } = require("../../../../context/AppNavContext");
+  mockGet.mockImplementation((url) => Promise.resolve({ data: String(url).endsWith("/approvals/backlog")
+    ? { total: 1, items: [], all_items: [{ key: "vendor_bill", count: 1 }], oldest: [TUA_VB] } : [] }));
+  const onOpenDocument = jest.fn(); const onNavigate = jest.fn();
+  await mount(<AppNavProvider role="admin" onNavigateTo={() => {}} onOpenDocument={() => {}}>
+    <ApprovalInbox currentUser={{ role: "admin", permissions: { approval: ["view"], vendor_bill: ["view", "approve"] } }}
+      onNavigate={onNavigate} onOpenDocument={onOpenDocument} />
+  </AppNavProvider>);
+  await flush();
+  await act(async () => q("approval-inbox-other-open-vb_1").click());
+  expect(onOpenDocument).toHaveBeenCalledWith(LINK_R3);
+  expect(onNavigate).not.toHaveBeenCalled();
+});
+
+test("R3 (b) Dasbor Manajer 'paling lama menunggu keputusan Anda': baris bertautan membuka Order Makloon", async () => {
+  const ManagerHome = require("../../../home/ManagerHome").default;
+  const { AppNavProvider } = require("../../../../context/AppNavContext");
+  mockGet.mockImplementation((url) => Promise.resolve({ data: String(url).endsWith("/home/manager")
+    ? { approvals: { total: 1, items: [], oldest: [TUA_VB] }, waiting_boards: [] } : {} }));
+  const open = jest.fn(); const onNavigate = jest.fn();
+  await mount(<AppNavProvider role="manager" onNavigateTo={() => {}} onOpenDocument={open}>
+    <ManagerHome onNavigate={onNavigate} selectedEntity="all" />
+  </AppNavProvider>);
+  await flush();
+  await act(async () => q("manager-home-oldest-vb_1").click());
+  expect(open).toHaveBeenCalledWith(LINK_R3);
+  expect(onNavigate).not.toHaveBeenCalledWith("vendor-bills");
 });

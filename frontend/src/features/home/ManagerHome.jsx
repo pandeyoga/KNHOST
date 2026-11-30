@@ -240,7 +240,9 @@ export default function ManagerHome({ selectedEntity = "all", onNavigate }) {
                 </p>
                 <div className="grid gap-1">
                   {(approvals.oldest || []).map((o) => (
-                    <button key={`${o.key}-${o.id}`} type="button" onClick={() => go(o.view)}
+                    /* G6-B R3 (b) — baris bertautan sendiri dari server (`o.link`) membuka dokumennya. */
+                    <button key={`${o.key}-${o.id}`} type="button"
+                      onClick={() => (o.link?.view && nav.openDocument ? nav.openDocument(o.link) : go(o.view))}
                       data-testid={`manager-home-oldest-${o.id || o.number}`}
                       className="flex w-full items-center gap-2 rounded-lg border border-[#F4F5F7] bg-white px-2 py-1.5 text-left hover:border-[#E0C08A] transition">
                       <span className="shrink-0 text-[12px] font-semibold text-[#1C1C1E]">{o.number}</span>
