@@ -168,14 +168,19 @@ async def _skenario(args: argparse.Namespace) -> int:
                 except Exception as exc:  # noqa: BLE001
                     r["galat"] = f"{type(exc).__name__}: {exc}"
                 out.write(json.dumps(r, sort_keys=True) + "\n")
+            from services.gl_service import post_incentive_accrual
             for a in daftar["akrual"]:
-                _t, rincian = await incentive_accrual_rincian(a["entity_id"], a["period"])
-                per = {x["sales_id"]: x.get("total") for x in rincian}
-                for sid in a["sales_ids"]:
-                    out.write(json.dumps({"butir": a["butir"], "entity_id": a["entity_id"], "sales_id": sid,
-                                          "period": a["period"], "jenis": "akrual",
-                                          "total_incentive": per.get(sid), "diakru": sid in per},
-                                         sort_keys=True) + "\n")
+                # putaran 1 (b2-C1) — rincian akrual pertama, lalu akrual DIBUKUKAN dan rincian dihitung ULANG
+                for jenis in ("akrual", "akrual_ulang"):
+                    if jenis == "akrual_ulang":
+                        await post_incentive_accrual(a["entity_id"], a["period"], "skenario banding")
+                    _t, rincian = await incentive_accrual_rincian(a["entity_id"], a["period"])
+                    per = {x["sales_id"]: x.get("total") for x in rincian}
+                    for sid in a["sales_ids"]:
+                        out.write(json.dumps({"butir": a["butir"], "entity_id": a["entity_id"], "sales_id": sid,
+                                              "period": a["period"], "jenis": jenis,
+                                              "total_incentive": per.get(sid), "diakru": sid in per},
+                                             sort_keys=True) + "\n")
     finally:
         await awal.__aexit__(None, None, None)
     print(f"mesin: {os.path.join(backend, 'services', 'sales_force_service.py')} → {keluaran}")
@@ -209,7 +214,7 @@ def _banding_skenario(args: argparse.Namespace) -> int:
                 catatan.append("beku tetap")
             if a and float(a.get("total_incentive") or 0) != float(beku):
                 catatan.append("mesin LAMA mengubah bulan beku (lama ≠ beku)")
-        if k[3] == "akrual":
+        if k[3].startswith("akrual"):
             catatan.append(f"diakru lama={a.get('diakru')} baru={b.get('diakru')}")
         beda = a.get("total_incentive") != b.get("total_incentive")
         if k[3] == "komisi" and a.get("commission_raw") != b.get("commission_raw"):

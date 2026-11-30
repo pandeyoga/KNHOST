@@ -17,7 +17,10 @@ Butir (sales sendiri per butir; "beku" = bulan dengan catatan finalisasi `commis
   D05_pindah_pelanggan    Nov · pesanan tanpa tim berpotret sales D; pelanggan kini milik sales C
   D09_walkin              Nov · walk-in dibuat sales S (potret S); walk-in dibuat Admin (potret "Tanpa sales")
   D27_bayar_mundur        Sep beku (0, final 2 Okt) · bayar 10 jt bertanggal 28 Sep, dicatat 5 Okt
-  D31_akrual              Nov · dua sales lunas 100.000: satu karyawan PT (bisa digaji), satu tanpa karyawan
+  D31_akrual              Nov · dua sales lunas 100.000: satu karyawan PT (bisa digaji), satu tanpa karyawan; akrual
+                          dibukukan lalu dihitung ULANG (putaran 1, b2-C1)
+  D15_retur_per_roll      Okt beku (500.000) lunas 1.000 m · nota per roll 15 Nov: Refund 100 m, Tukar 100 m, Diskon 100 m
+  D09_walkin_lintas_versi Okt beku (0) walk-in sales S lunas Okt (aturan lama: S tidak berkomisi) · retur 200 m 15 Nov
 """
 from __future__ import annotations
 
@@ -185,4 +188,38 @@ async def isi(db) -> Dict[str, List[Dict[str, Any]]]:
         "bpjs_kes_enabled": False, "bpjs_tk_enabled": False, "join_date": "2025-01-01",
         "created_at": "2025-01-01T00:00:00+00:00"})
     p.akrual.append({"butir": "D31_akrual", "entity_id": KSC, "period": NOV, "sales_ids": [s_gaji, s_tanpa]})
+
+    # putaran 1 (b1-I2) — retur per roll campuran
+    s = await p.sales("d15roll")
+    c = await p.pelanggan("d15roll", s)
+    so = await p.pesanan("d15roll", c, [_bayar(10_000_000, "kas", okt)], qty=1000, harga=10_000,
+                         dibuat=_jam("2026-10-02"))
+    await p.beku(s, OKT, 500_000.0, _jam("2026-11-01"))
+    rid = f"ret_kb0_{so}"
+    await db.sales_returns.insert_one({"id": rid, "number": "RT-ROLL", "order_id": so, "entity_id": KSC,
+                                       "status": "settled", "return_type": "retur",
+                                       "roll_outcomes": {"r1": {"outcome": "refund"}, "r2": {"outcome": "exchange"},
+                                                         "r3": {"outcome": "discount"}}})
+    await db.credit_notes.insert_one({"id": f"cn_{rid}", "number": "CN-ROLL", "order_id": so, "return_id": rid,
+                                      "entity_id": KSC, "status": "posted", "outcome": "per_roll",
+                                      "settlement": "per_roll", "settlement_id": "rst_kb0",
+                                      "lines": [{"product_id": "prd_kb0uji", "quantity": 100, "line_total": 1_000_000,
+                                                 "outcome": "refund"},
+                                                {"product_id": "prd_kb0uji", "quantity": 100, "line_total": 1_000_000,
+                                                 "outcome": "exchange"},
+                                                {"product_id": "prd_kb0uji", "quantity": 100, "line_total": 300_000,
+                                                 "outcome": "discount"}],
+                                      "gross_amount": 2_300_000, "created_at": _jam("2026-11-15")})
+    p.baris("D15_retur_per_roll", s, OKT, beku=500_000.0)
+    p.baris("D15_retur_per_roll", s, NOV)
+
+    # putaran 1 (b1-I1) — koreksi lintas versi memakai bobot versi bulan bayar asal
+    s = await p.sales("d09lv")
+    c = await p.pelanggan("d09lvwalkin", "", shared_walk_in=True)
+    so = await p.pesanan("d09lv", c, [_bayar(10_000_000, "kas", okt)], qty=1000, harga=10_000,
+                         dibuat=_jam("2026-10-02"), potret=[{"sales_id": s, "split": 1.0}], sales_id=s, created_by=s)
+    await p.beku(s, OKT, 0.0, _jam("2026-11-01"))
+    await p.retur(so, 200, _jam("2026-11-15"))
+    p.baris("D09_walkin_lintas_versi", s, OKT, beku=0.0)
+    p.baris("D09_walkin_lintas_versi", s, NOV)
     return {"hitung": p.hitung, "akrual": p.akrual}

@@ -32,6 +32,11 @@ HARAPAN = {
     ("D09_walkin", "usr_kb0_d09", "2026-11"): (100_000, 100_000),
     ("D27_bayar_mundur", "usr_kb0_d27", "2026-09"): (0, 0),
     ("D27_bayar_mundur", "usr_kb0_d27", "2026-10"): (100_000, 100_000),
+    # putaran 1 — retur per roll (hanya Refund 100 m memotong) & koreksi lintas versi (walk-in Okt aturan lama = 0)
+    ("D15_retur_per_roll", "usr_kb0_d15roll", "2026-10"): (500_000, 500_000),
+    ("D15_retur_per_roll", "usr_kb0_d15roll", "2026-11"): (0, -50_000),
+    ("D09_walkin_lintas_versi", "usr_kb0_d09lv", "2026-10"): (0, 0),
+    ("D09_walkin_lintas_versi", "usr_kb0_d09lv", "2026-11"): (0, 0),
 }
 
 
@@ -56,9 +61,13 @@ async def test_G2B_T9_U1_skenario_data_uji_mesin_baru(db):
             assert c["total_incentive"] == h["beku"], h
     assert hasil == HARAPAN
     a = daftar["akrual"][0]
-    _t, rincian = await incentive_accrual_rincian(a["entity_id"], a["period"])
-    per = {r["sales_id"]: r["total"] for r in rincian}
-    assert per.get("usr_kb0_d31gaji") == 100_000 and "usr_kb0_d31tanpa" not in per
+    from services.gl_service import post_incentive_accrual
+    for ulang in (False, True):   # putaran 1 (b2-C1) — juga sesudah akrual dibukukan
+        if ulang:
+            await post_incentive_accrual(a["entity_id"], a["period"], "uji T9")
+        _t, rincian = await incentive_accrual_rincian(a["entity_id"], a["period"])
+        per = {r["sales_id"]: r["total"] for r in rincian}
+        assert per.get("usr_kb0_d31gaji") == 100_000 and "usr_kb0_d31tanpa" not in per, (ulang, per)
 
 
 def test_G2B_T9_U2_banding_skenario_menolak_bulan_beku_berubah(tmp_path, capsys):
