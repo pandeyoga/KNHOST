@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import SettingEditor from "./SettingEditor";
 import { ScopedRulesSummary } from "./ScopedRulesSection";   // KF-T5
+import LocationRulesPanel from "./LocationRulesPanel";   // G3-B (4e) — nilai per lokasi di dalam PT
 import SettingKeyExtra from "./SettingKeyExtra";   // PY-T3 — keterangan/tautan khusus kunci (L6)
 import KNDateTimePicker from "@/components/KNDateTimePicker";
 import { formatDateTime } from "../../../utils/formatters";
@@ -41,7 +42,8 @@ import { askConfirm } from "../../../services/confirmService";
 import { openConfig } from "./configDeepLink";
 import { HelpTip } from "../../../components/ListPageParts";
 import {
-  cleanCfgText, formatValue, isDeprecatedSetting, LAYER_TONE, RISK_LABEL, SCOPE_CAN, WIRING_LABEL, WIRING_TONE,
+  cleanCfgText, formatValue, isDeprecatedSetting, KETERANGAN_BERTANGGAL, LAYER_TONE, RISK_LABEL, SCOPE_CAN,
+  WIRING_LABEL, WIRING_TONE,
 } from "./configApi";
 
 /** KF-T3 — cakupan satu baris jadwal untuk manusia: "Semua PT" atau nama PT (bukan id). */
@@ -61,6 +63,7 @@ export function originLabel(item, scopeLabel = "") {
   if (l === "code_default") return "Bawaan sistem";
   if (l === "global" || l === "legacy_global") return "Aturan grup";
   if (l === "entity" || l === "legacy_entity") return scopeLabel ? `Khusus ${scopeLabel}` : "Khusus PT";
+  if (l === "location") return "Khusus lokasi";   // G3-B (4e)
   return item.source_label || "";
 }
 
@@ -176,6 +179,12 @@ export default function SettingCard({
             <ShieldAlert size={11} /> {RISK_LABEL[item.risk]}
           </span>
         ) : null}
+        {/* G3-B (4d) — kunci bertanggal dibaca menurut tanggal dokumennya. */}
+        {expanded && item.bertanggal ? (
+          <span className="badge-blue" title={KETERANGAN_BERTANGGAL} data-testid={`cfg-bertanggal-badge-${item.key}`}>
+            <CalendarClock size={11} /> Ikut tanggal dokumen
+          </span>
+        ) : null}
       </div>
     </header>
   );
@@ -241,6 +250,10 @@ export default function SettingCard({
 
       {/* KF-T5 — kunci berlapis pelanggan/barang menyebut jumlah yang diatur khusus. */}
       <ScopedRulesSummary item={item} />
+      {/* G3-B (4e) — kunci berlapis lokasi: nilai per lokasi di dalam PT yang dipilih di bilah "Berlaku untuk". */}
+      {(item.scopes || []).includes("location") && !notUsed ? (
+        <LocationRulesPanel item={item} entityId={scopeType === "entity" ? scopeId : ""} entityLabel={scopeLabel} />
+      ) : null}
       {/* PY-T3 — catatan pengali tunggal saat mode bertingkat; "Lihat dampaknya" di bawah sumber lembur. */}
       <SettingKeyExtra item={item} peers={peers} scopeType={scopeType} scopeId={scopeId} />
 
@@ -352,11 +365,9 @@ export default function SettingCard({
                     value={effFrom} onChange={setEffFrom} placeholder="Sekarang (langsung berlaku)"
                     data-testid={`cfg-efffrom-${item.key}`} />
                   <em>Sebelum tanggal ini, nilai lama tetap dipakai mesin.</em>
-                  {/* PK-46 — kunci bertanggal (tabel PPh 21): dibaca menurut tanggal periode, bukan tanggal hitung. */}
+                  {/* PK-46 / G3-B (4d) — kunci bertanggal: dibaca menurut tanggal dokumennya, bukan tanggal hitung. */}
                   {item.bertanggal ? (
-                    <em data-testid={`cfg-efffrom-bertanggal-${item.key}`}>
-                      Slip dengan periode sebelum tanggal ini tetap memakai tabel lama.
-                    </em>
+                    <em data-testid={`cfg-efffrom-bertanggal-${item.key}`}>{KETERANGAN_BERTANGGAL}</em>
                   ) : null}
                 </label>
               ) : null}

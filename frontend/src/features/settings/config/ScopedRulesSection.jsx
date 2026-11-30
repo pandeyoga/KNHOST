@@ -12,6 +12,10 @@
  *
  * `ScopedRulesSummary` — baris di kartu Pusat Pengaturan (`SettingCard.jsx`): "Bisa dibedakan per pelanggan — n
  * pelanggan diatur khusus" dari `configApi.layers`; klik membuka daftar nama dan nilainya.
+ *
+ * G3-B (4e) — lapisan `location` (lokasi kerja di dalam PT; `scope_id` = "PT|lokasi"): kartunya (`ScopedRuleCard`)
+ * dipakai panel "Atur per lokasi" (`LocationRulesPanel.jsx`) di kartu Pusat Pengaturan; ringkasannya "Bisa dibedakan
+ * per lokasi — n lokasi diatur khusus".
  */
 import { useCallback, useEffect, useState } from "react";
 import { RotateCcw, Save, SlidersHorizontal, Users } from "lucide-react";
@@ -25,13 +29,15 @@ import { cleanCfgText, configApi, formatValue } from "./configApi";
 export const KATA = {
   customer: { nama: "pelanggan", judul: "Aturan khusus pelanggan ini", param: "customer_id" },
   product: { nama: "barang", judul: "Aturan khusus barang ini", param: "product_id" },
+  location: { nama: "lokasi", judul: "Aturan khusus lokasi ini", param: "location_id" },   // G3-B (4e)
 };
 
-/** Lapisan aturan khusus yang didukung kunci ini (`customer` / `product`), atau "" bila tidak ada. */
+/** Lapisan aturan khusus yang didukung kunci ini (`customer` / `product` / `location`), atau "" bila tidak ada. */
 export function lapisanKhusus(item) {
   const s = item?.scopes || [];
   if (s.includes("customer")) return "customer";
   if (s.includes("product")) return "product";
+  if (s.includes("location")) return "location";
   return "";
 }
 
@@ -46,7 +52,7 @@ export function kalimatStatus(item, scopeType, induk = "aturan PT") {
   return `Mengikuti ${induk}: ${fv(item.inherited_value)}`;
 }
 
-function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, onDone }) {
+export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, onDone }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(undefined);
   const [reason, setReason] = useState("");

@@ -1,8 +1,10 @@
-// PK-46 — kartu pengaturan BERTANGGAL (tabel PPh 21): di bawah kotak "Berlaku sejak" ada teks bantu bahwa slip periode
-// sebelum tanggal itu tetap memakai tabel lama. Kunci biasa tidak menampilkannya.
+// PK-46 — kartu pengaturan BERTANGGAL (tabel PPh 21): di bawah kotak "Berlaku sejak" ada teks bantu bahwa dokumen
+// sebelum tanggal itu tetap memakai nilai lama. Kunci biasa tidak menampilkannya. G3-B (4d) — kunci bertanggal kini juga
+// PPN, BPJS, lembur, dan denda: teksnya umum (`KETERANGAN_BERTANGGAL`: faktur, slip gaji, nota denda), bukan "tabel".
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import SettingCard from "../SettingCard";
+import { KETERANGAN_BERTANGGAL } from "../configApi";
 
 // Pemilih bawaan (KNSelect → cmdk, KNDateTimePicker → popover) diganti tiruan ringan: yang diuji hanya teks kartu.
 jest.mock("../../../../components/KNSelect", () => () => null);
@@ -36,17 +38,18 @@ const kartu = (over) => ({
 
 afterEach(() => { document.body.innerHTML = ""; });
 
-test("kunci bertanggal: teks bantu slip periode lama di bawah 'Berlaku sejak'", async () => {
+test("kunci bertanggal: teks bantu dokumen lama di bawah 'Berlaku sejak'", async () => {
   const host = await bukaJadwal(kartu({ key: "hr.pph21.uji", bertanggal: true }));
   expect(host.textContent).toContain("Berlaku sejak");
   const em = q(host, "cfg-efffrom-bertanggal-hr.pph21.uji");
   expect(em).not.toBeNull();
-  expect(em.textContent).toBe("Slip dengan periode sebelum tanggal ini tetap memakai tabel lama.");
+  expect(em.textContent).toBe(KETERANGAN_BERTANGGAL);
+  expect(em.textContent).toContain("slip gaji");
 });
 
 test("kunci biasa: teks bantu itu tidak tampil", async () => {
   const host = await bukaJadwal(kartu({ key: "sales.uji", bertanggal: false }));
   expect(host.textContent).toContain("Berlaku sejak");
   expect(q(host, "cfg-efffrom-bertanggal-sales.uji")).toBeNull();
-  expect(host.textContent).not.toContain("tetap memakai tabel lama");
+  expect(host.textContent).not.toContain("tetap memakai nilai lama");
 });
