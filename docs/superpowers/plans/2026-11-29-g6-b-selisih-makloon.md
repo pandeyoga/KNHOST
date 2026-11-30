@@ -128,22 +128,22 @@ pemilik §O "semua usul disetujui".
 - Produces: konstanta `K_TOL_FAKTUR = "makloon.toleransi_selisih_faktur_pct"`, `K_SUSUT = "makloon.susut_di_atas_toleransi"`,
   `K_KIRIMAN = "makloon.posting_kiriman_sebagian"` di `makloon_ap_service.py`.
 
-- [ ] **Step 1: Uji merah** — `test_G6B_T1_U1_kunci_pemetaan_tanpa_bawaan` (`account_for` kedua kunci = "" untuk `ent_ksc`;
+- [x] **Step 1: Uji merah** — `test_G6B_T1_U1_kunci_pemetaan_tanpa_bawaan` (`account_for` kedua kunci = "" untuk `ent_ksc`;
   `akun_wajib` → 409 berkalimat "belum dipetakan"; sesudah `set_mapping` ke `6-4000` → "6-4000"); `U2_tiga_pengaturan_bawaan`
   (`value_of` = 0.0 / `"ke_hpp"` / `"ditahan"`; registri: `bertanggal` True/True/False, `permission == ("settings","manage")`,
   `scopes == ("global","entity")`); `U3_lapisan_pt` (set PT `ent_ksc` → hanya PT itu; nilai tak sah `"x"` → 400 lewat
   `PUT /api/config/values`); `U4_pemetaan_ditolak_akun_kontrol` (`set_mapping("makloon.selisih_harga_jasa", …, "1-1300")`
   ditolak jenis/kontrol); `U6_N9_10_selisih_harga_benang_tetap` (bukti: tagihan PO ber-`price_variance_amount` → jurnal
   memuat akun `pembelian.selisih_harga` bila terpetakan; biaya roll benang `subcon` tidak berubah).
-- [ ] **Step 2:** jalankan → U1–U4 merah (U6 hijau = bukti tidak berlaku).
-- [ ] **Step 3:** registri akun + tiga `E(...)` (label ≤ 45 huruf, help menyebut arti 0, `requires_reason=True`, `risk="high"`,
+- [x] **Step 2:** jalankan → U1–U4 merah (U6 hijau = bukti tidak berlaku).
+- [x] **Step 3:** registri akun + tiga `E(...)` (label ≤ 45 huruf, help menyebut arti 0, `requires_reason=True`, `risk="high"`,
   `consumers` = fungsi yang dibuat T2/T4/T5: `services/makloon_ap_service.py:toleransi_selisih`,
   `services/makloon_ap_service.py:susut_ke_beban`, `services/makloon_kiriman_service.py:mode_kiriman`) + `akun_wajib` +
   tiga pembaca tipis (`toleransi_selisih(entity_id, tanggal) -> float`, `susut_ke_beban(entity_id, tanggal) -> bool`,
   `mode_kiriman(entity_id) -> str` — yang terakhir di berkas baru `makloon_kiriman_service.py`) + KFT1.
-- [ ] **Step 4:** jalankan T1 + `test_KFT1_izin_pengaturan.py` + `python scripts/guardrails/verify_config_text.py` +
+- [x] **Step 4:** jalankan T1 + `test_KFT1_izin_pengaturan.py` + `python scripts/guardrails/verify_config_text.py` +
   `verify_config_convention.py` → hijau, tanpa baris baru.
-- [ ] **Step 5:** commit `[G6-B] T1 fondasi: kunci akun selisih jasa & beban susut tanpa bawaan, tiga pengaturan makloon`.
+- [x] **Step 5:** commit `[G6-B] T1 fondasi: kunci akun selisih jasa & beban susut tanpa bawaan, tiga pengaturan makloon`.
 
 ### Task 2: Selisih faktur jasa dalam toleransi — otomatis, nilai kain ikut (O9-2 b)
 
@@ -167,7 +167,7 @@ pemilik §O "semua usul disetujui".
   `out_amount` / Cr 2-1100 `amount`; amount < 0: sisi dibalik. `source_type="subcon_invoice_variance"`, `source_id=bill_id`.
 - Consumes: `akun_wajib`, `toleransi_selisih` (T1).
 
-- [ ] **Step 1: Uji merah** — fixture `_spk_klaim` pola MP-T4b (roll A 100 yd stok, roll B 100 yd terjual, biaya 30.000,
+- [x] **Step 1: Uji merah** — fixture `_spk_klaim` pola MP-T4b (roll A 100 yd stok, roll B 100 yd terjual, biaya 30.000,
   tagihan menunggu 2.000.000), PT tol 1 %, `makloon.selisih_harga_jasa` → `6-4000`:
   `U1_lebih_mahal_dalam_toleransi`: faktur 2.010.000 + PPN 221.100 → 200; tagihan `posted`, `grand_total` 2.231.100,
   `net_amount` 2.000.000; jurnal faktur Dr 2-1150 2.000.000 + Dr 1-1500 221.100 / Cr 2-1100 2.221.100; jurnal selisih
@@ -181,14 +181,14 @@ pemilik §O "semua usul disetujui".
   `failed`, tagihan `posted`; ulang `_retry_makloon_step` → satu jurnal selisih, roll A 30.050 sekali).
   `U8_grir_spk_tidak_bergeser` (`/api/finance/gr-ir` sisa SPK 0; `makloon_rekon_service` `selisih_makloon` 0).
   `U9_uang_muka_potong_sisa_baru` (uang muka mitra 3.000.000 tersedia → potongan = 2.231.100).
-- [ ] **Step 2:** jalankan → merah.
-- [ ] **Step 3:** `bagi_nilai`/`terapkan_ke_roll`; `match_invoice`: PERIKSA selisih vs `max(1, tol% × nilai diterima)` (tanggal =
+- [x] **Step 2:** jalankan → merah.
+- [x] **Step 3:** `bagi_nilai`/`terapkan_ke_roll`; `match_invoice`: PERIKSA selisih vs `max(1, tol% × nilai diterima)` (tanggal =
   `invoice_date` atau hari ini) → di atas = 400 "Selisih Rp … (… %) di atas toleransi … % — ajukan dengan alasan" (diganti
   pengajuan di T3); bagian keluar ≠ 0 → `akun_wajib`; `preflight_entry` baris selisih; CAS tagihan dengan potret; resep:
   `terapkan_ke_roll` lalu `post_subcon_invoice_variance` sesudah jurnal faktur.
-- [ ] **Step 4:** jalankan T2 + `test_MPT4b_jurnal_makloon.py` + `test_MPT4a_klaim_makloon.py` + `test_G5B_T8_makloon.py` +
+- [x] **Step 4:** jalankan T2 + `test_MPT4b_jurnal_makloon.py` + `test_MPT4a_klaim_makloon.py` + `test_G5B_T8_makloon.py` +
   `test_G6A_T6_rekon_wip.py` → hijau; `python scripts/guardrails/verify_posting_coverage.py` → 0 pelanggaran.
-- [ ] **Step 5:** commit `[G6-B] T2 selisih faktur jasa makloon dalam toleransi: dicocokkan otomatis, nilai kain ikut (O9-2 b)`.
+- [x] **Step 5:** commit `[G6-B] T2 selisih faktur jasa makloon dalam toleransi: dicocokkan otomatis, nilai kain ikut (O9-2 b)`.
 
 ### Task 3: Selisih di atas toleransi — ajukan, setujui, tolak
 
@@ -209,7 +209,7 @@ pemilik §O "semua usul disetujui".
   pengaju=[requested_by_id, requested_by], dua_orang=dua_orang_dari(kontrol_potret))`.
 - Consumes: jalur eksekusi selisih T2 (dipakai ulang dengan `path="disetujui"`).
 
-- [ ] **Step 1: Uji merah** — `U1_tanpa_alasan_400`; `U2_ajukan` (tol 0 %, faktur 2.100.000, alasan "obat celup naik" → 200
+- [x] **Step 1: Uji merah** — `U1_tanpa_alasan_400`; `U2_ajukan` (tol 0 %, faktur 2.100.000, alasan "obat celup naik" → 200
   `{"status": "menunggu_persetujuan"}`; tagihan `awaiting_invoice` + permintaan; tanpa jurnal; biaya roll tetap);
   `U3_ajukan_lagi_409` (dan cocokkan nilai sama saat permintaan menunggu → 409); `U4_setujui_orang_lain` (peran tanpa acuan
   `vendor_bill.create` mengajukan, peran `vendor_bill.approve` menyetujui → jurnal seperti T2, `invoice_variance.path`
@@ -218,12 +218,12 @@ pemilik §O "semua usul disetujui".
   `U7_tanpa_izin_403`; `U8_periode_tertutup_409_tanpa_tulisan` (tanggal faktur di periode tertutup saat disetujui);
   `U9_nominal_tersamar` (peran tanpa `nominal.hutang` — kelompok `rencana`: tidak tersamar; jalur terdaftar
   salah satu regex `nominal_registry.JALUR` cocok dengan jalur faktur jasa dan jenisnya berkelompok `hutang`).
-- [ ] **Step 2:** jalankan → merah.
-- [ ] **Step 3:** cabang ajukan (CAS `awaiting_invoice` + permintaan tidak `menunggu`; `potret_keputusan("tagihan_pemasok",
+- [x] **Step 2:** jalankan → merah.
+- [x] **Step 3:** cabang ajukan (CAS `awaiting_invoice` + permintaan tidak `menunggu`; `potret_keputusan("tagihan_pemasok",
   PT, |selisih|)`), `putus_selisih`, endpoint, pendaftaran titik/idempotensi/nominal.
-- [ ] **Step 4:** jalankan T3 + T2 + `test_KFT6_*` yang memeriksa titik kontrol (`test_KFT6_kontrol_dua_orang.py` bila ada) +
+- [x] **Step 4:** jalankan T3 + T2 + `test_KFT6_*` yang memeriksa titik kontrol (`test_KFT6_kontrol_dua_orang.py` bila ada) +
   `test_G3C_T6_penjaga.py` → hijau; `verify_role_gate_api.py`, `verify_money_idempotency.py` tanpa pelanggaran baru.
-- [ ] **Step 5:** commit `[G6-B] T3 selisih faktur di atas toleransi diajukan dan diputus pemegang izin setujui tagihan`.
+- [x] **Step 5:** commit `[G6-B] T3 selisih faktur di atas toleransi diajukan dan diputus pemegang izin setujui tagihan`.
 
 ### Task 4: Susut di atas toleransi yang tidak diklaim → beban (O9-5)
 
@@ -243,7 +243,7 @@ pemilik §O "semua usul disetujui".
   `makloon.beban_susut_abnormal` (inventory + wip) / Cr 1-1300 inventory / Cr 1-1350 wip; bagian keluar tidak dijurnal
   (sudah di HPP). `source_type="makloon_susut_abnormal"`, `source_id="<mko>:<seq>"`.
 
-- [ ] **Step 1: Uji merah** — fixture langkah diterima E 1.000 yd, tol 3 %, A 800 yd, `output_value` 9.700.000 (biaya roll
+- [x] **Step 1: Uji merah** — fixture langkah diterima E 1.000 yd, tol 3 %, A 800 yd, `output_value` 9.700.000 (biaya roll
   12.125), roll A 400 yd stok, roll B 400 yd terjual; klaim `terima_catatan` menunggu. Hitungan: allowed 970, abnormal 170,
   nilai 1.700.000, tarif 2.125/yd → roll A 10.000, porsi A 850.000, porsi B 850.000 tetap di HPP.
   `U1_bawaan_ke_hpp_tanpa_jurnal` (perilaku lama, biaya roll tetap 12.125); `U2_ke_beban_akun_kosong` (ajukan → 400 berkalimat
@@ -252,13 +252,13 @@ pemilik §O "semua usul disetujui".
   `U4_roll_di_mitra` (roll A `subcon` → Cr 1-1350; selisih rekon WIP tidak bergeser); `U5_bertanggal` (`ke_beban` berlaku mulai
   besok → langkah diterima hari ini tetap `ke_hpp`); `U6_ulang_jurnal_gagal` (gagal → langkah `gl_status` failed, klaim
   `approved`; ulang → satu jurnal, roll A turun sekali); `U7_klaim_potong_bon_tidak_berubah` (MP-T4b U3 tetap).
-- [ ] **Step 2:** jalankan → merah.
-- [ ] **Step 3:** `nilai_susut_abnormal`; `propose_claim` menolak dini bila `ke_beban` & akun kosong; `approve_claim`
+- [x] **Step 2:** jalankan → merah.
+- [x] **Step 3:** `nilai_susut_abnormal`; `propose_claim` menolak dini bila `ke_beban` & akun kosong; `approve_claim`
   `terima_catatan`: baca `susut_ke_beban(PT, received_at)`, PERIKSA (akun, periode, `preflight_entry`), potret split di
   efek, simpan klaim, lalu `durable_makloon_step`; resep: `terapkan_ke_roll(naik=False)` + jurnal.
-- [ ] **Step 4:** jalankan T4 + `test_MPT4a_klaim_makloon.py` + `test_MPT4b_jurnal_makloon.py` → hijau;
+- [x] **Step 4:** jalankan T4 + `test_MPT4a_klaim_makloon.py` + `test_MPT4b_jurnal_makloon.py` → hijau;
   `verify_posting_coverage.py` 0.
-- [ ] **Step 5:** commit `[G6-B] T4 susut makloon di atas toleransi tanpa klaim bisa dibebankan per PT (O9-5)`.
+- [x] **Step 5:** commit `[G6-B] T4 susut makloon di atas toleransi tanpa klaim bisa dibebankan per PT (O9-5)`.
 
 ### Task 5: Kiriman sebagian menjadi stok bernilai dan bertagihan per kiriman (O9-4)
 
@@ -288,7 +288,7 @@ pemilik §O "semua usul disetujui".
   murni tertunda − sisa; langkah menyimpan TOTAL (`actual_output_qty`, `output_value`, `service_value`, `lots`) dan
   `makloon_step_amount` = output + sisa − `kiriman_value`.
 
-- [ ] **Step 1: Uji merah** — SPK satu langkah tenun (fixture `rantai` MK-0), benang 1.000 kg @ 40.000, kontrak 1.000/yd,
+- [x] **Step 1: Uji merah** — SPK satu langkah tenun (fixture `rantai` MK-0), benang 1.000 kg @ 40.000, kontrak 1.000/yd,
   `expected_output_qty` difixture 5.000 yd, PT `per_kiriman`:
   `U1_bawaan_ditahan` (perilaku lama: tanpa roll, tanpa tagihan); `U2_kiriman_2000` (f 0,4 → bahan 16.000.000, sisa di mitra
   600 kg = 24.000.000; jasa 2.000.000; roll 2.000 yd @ 9.000; jurnal Dr 1-1350 2.000.000 / Cr 2-1150; Dr 1-1300 18.000.000 /
@@ -300,13 +300,13 @@ pemilik §O "semua usul disetujui".
   bahan habis; akhir tanpa bahan); `U9_borongan_lot` (jasa kiriman 0, akhir menagih penuh); `U10_tanpa_perkiraan` (expected 0
   → ditahan + catatan); `U11_campuran` (kiriman pertama ditahan, mode diubah, kiriman kedua per kiriman, akhir menggabung yang
   ditahan dan menyelesaikan sisanya); `U12_cocokkan_faktur_tagihan_kiriman` (`bill_id` kiriman → posted).
-- [ ] **Step 2:** jalankan → merah.
-- [ ] **Step 3:** layanan kiriman (saga `atomic_claim` per SPK, kemajuan di entri `kiriman_progress` seperti
+- [x] **Step 2:** jalankan → merah.
+- [x] **Step 3:** layanan kiriman (saga `atomic_claim` per SPK, kemajuan di entri `kiriman_progress` seperti
   `receive_progress`), cabang `_post_mko`, penyelesaian akhir di `receive_step`, resep posting, pembaca dampak.
-- [ ] **Step 4:** jalankan T5 + `test_MK0_makloon_cepat.py` + `test_G2D_T10_makloon_sisa.py` + `test_G2F_stok_wip_mitra.py` +
+- [x] **Step 4:** jalankan T5 + `test_MK0_makloon_cepat.py` + `test_G2D_T10_makloon_sisa.py` + `test_G2F_stok_wip_mitra.py` +
   `test_G4D_pemantauan_makloon.py` + `test_G5D_T5_perkiraan.py` + `test_G6A_T6_rekon_wip.py` → hijau;
   `verify_posting_coverage.py`, `verify_roll_status_writer.py`, `verify_atomic_claim.py` tanpa pelanggaran baru.
-- [ ] **Step 5:** commit `[G6-B] T5 kiriman makloon sebagian jadi stok dan tagihan per kiriman (O9-4)`.
+- [x] **Step 5:** commit `[G6-B] T5 kiriman makloon sebagian jadi stok dan tagihan per kiriman (O9-4)`.
 
 ### Task 6: Layar — faktur berselisih, persetujuan, susut ke beban, kiriman per kiriman
 
@@ -320,14 +320,14 @@ pemilik §O "semua usul disetujui".
   `MakloonClaimPanel.jsx` (keterangan perlakuan susut bila efek `susut_abnormal`)
 - Test: `frontend/src/features/purchasing/makloon/__tests__/g6bSelisihMakloon.test.js`
 
-- [ ] **Step 1: Uji merah (jest)** — modal: nilai sama → tanpa isian alasan; nilai beda → isian alasan wajib; kirim memuat
+- [x] **Step 1: Uji merah (jest)** — modal: nilai sama → tanpa isian alasan; nilai beda → isian alasan wajib; kirim memuat
   `bill_id` & `alasan`; jawaban `menunggu_persetujuan` → pesan "Menunggu persetujuan"; putus: tombol hanya dengan izin
   `vendor_bill.approve`, tolak tanpa catatan dinonaktifkan; kiriman per kiriman tampil "Sudah jadi stok".
-- [ ] **Step 2:** jalankan `CI=true npx craco test --watchAll=false --maxWorkers=1 g6bSelisihMakloon` → merah.
-- [ ] **Step 3:** implementasi (bahasa sehari-hari, `formatCurrency`, pop-up baku `FormModal`).
-- [ ] **Step 4:** jest pola `g6bSelisihMakloon|pk38Wewenang|makloon` → hijau; `python scripts/guardrails/verify_ui_standard.py`,
+- [x] **Step 2:** jalankan `CI=true npx craco test --watchAll=false --maxWorkers=1 g6bSelisihMakloon` → merah.
+- [x] **Step 3:** implementasi (bahasa sehari-hari, `formatCurrency`, pop-up baku `FormModal`).
+- [x] **Step 4:** jest pola `g6bSelisihMakloon|pk38Wewenang|makloon` → hijau; `python scripts/guardrails/verify_ui_standard.py`,
   `verify_entity_label.py`, `verify_custom_modals.py`, `verify_money_idempotency.py` tanpa baris baru untuk berkas ini.
-- [ ] **Step 5:** commit `[G6-B] T6 layar faktur jasa berselisih, persetujuan selisih, kiriman per kiriman`.
+- [x] **Step 5:** commit `[G6-B] T6 layar faktur jasa berselisih, persetujuan selisih, kiriman per kiriman`.
 
 ### Task 7: Uji lintas fitur + dokumen
 
@@ -336,12 +336,27 @@ pemilik §O "semua usul disetujui".
 - Modify: `ENTITY_REGISTRY.md` (isian baru `vendor_bills.invoice_variance*`, `makloon_orders.steps[].kiriman_*`, efek
   `susut_abnormal`), `memory/PRD.md` (satu butir MK-2)
 
-- [ ] **Step 1: Uji** — `U1_satu_spk_semua_jalan` (PT `per_kiriman` + `ke_beban` + tol 1 %, akun dipetakan: kiriman, akhir,
+- [x] **Step 1: Uji** — `U1_satu_spk_semua_jalan` (PT `per_kiriman` + `ke_beban` + tol 1 %, akun dipetakan: kiriman, akhir,
   faktur dalam toleransi per tagihan, klaim terima catatan → `makloon_rekon_service` WIP & GR/IR selisih tidak bergeser;
   rekonsiliasi persediaan buku besar = Σ roll); `U2_perkiraan_hasil_tidak_ganda` (Perkiraan Hasil Jadi: stok 2.000 + di
   mitra/akan datang 3.000); `U3_hpp_dan_tanya_kn` (roll sesudah selisih terjual memakai biaya baru; metrik `ap_outstanding` =
   Σ sisa tagihan).
-- [ ] **Step 2:** jalankan → bila merah, perbaiki di tugas pemiliknya (commit terpisah berawalan tugas itu).
-- [ ] **Step 3:** dokumen.
-- [ ] **Step 4:** jalankan semua uji G6-B + tetangga sekali.
-- [ ] **Step 5:** commit `[G6-B] T7 uji lintas fitur MK-2 dan catatan entitas`.
+- [x] **Step 2:** jalankan → bila merah, perbaiki di tugas pemiliknya (commit terpisah berawalan tugas itu).
+- [x] **Step 3:** dokumen.
+- [x] **Step 4:** jalankan semua uji G6-B + tetangga sekali.
+- [x] **Step 5:** commit `[G6-B] T7 uji lintas fitur MK-2 dan catatan entitas`.
+
+---
+
+## Pelaksanaan (30 Nov) — menyimpang dari rencana
+
+- T3: pengajuan selisih TIDAK memeriksa pembagian/akun selisih saat diajukan (rencana: "PERIKSA dini"); hanya periode
+  tanggal faktur. Pembagian & akun diperiksa saat DIPUTUS — penyetuju (Finance) yang bisa memetakan akunnya, dan keadaan
+  roll saat diputus yang dipakai. Uji T3 U2/U4 mengikuti.
+- T4: penolakan akun beban susut kosong = 409 (`akun_wajib`, sama dengan T2), bukan 400 seperti tertulis di Step 1.
+- T4: pengaturan susut dibaca pada TANGGAL (bukan jam) terima langkah — tanggal dokumen, pola `nilai_pada`.
+- T5: jasa kiriman untuk kontrak per satuan = tarif kumulatif − jasa kiriman sebelumnya; mode QC per kiriman memakai id
+  tugas QC sendiri (`<seq>-k<n>`). Penyaring tulisan langkah memakai `steps: {$elemMatch: {seq}}` (database tiruan salah
+  menerapkan operator posisi `$push` dengan saringan `steps.seq`).
+- Susulan: catatan INV-ATOMIC-01 menunjuk `_jalankan_cocok` (CAS dipindah dari `match_invoice`, T2); cetak SPK (riwayat
+  kiriman) menyebut kiriman per kiriman (T5); hitungan tema "toleransi" KF-T4 +2 (T1); `configKeyIndex.json` dibangkitkan.
