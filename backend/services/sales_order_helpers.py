@@ -78,9 +78,11 @@ async def tim_pesanan(raw: List[Any], customer: Dict[str, Any], actor: Dict[str,
     from services.customer_service import group_sales_max, resolve_customer_sales_team
     from services.incentive_targets import _assigned
     from services.komisi_kb0 import penerima_dari_matriks
-    isian = normalize_sales_team(raw or [], max_members=await group_sales_max(entity_id))
-    if isian and not await has_permission(actor, "order", "set_sales_team"):
-        isian = []
+    isian: List[Dict[str, Any]] = []
+    # putaran 1 (M6) — izin diperiksa dulu: isian pelaku tanpa izin diabaikan tanpa divalidasi (tidak ada 400 untuk isian
+    # yang toh dibuang)
+    if raw and await has_permission(actor, "order", "set_sales_team"):
+        isian = normalize_sales_team(raw, max_members=await group_sales_max(entity_id))
     team = isian or resolve_customer_sales_team(customer)
     if not team or not (isian or dari_checkout):
         return team

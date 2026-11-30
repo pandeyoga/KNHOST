@@ -118,10 +118,16 @@ async def _hitung(args: argparse.Namespace) -> int:
 
 
 async def _angka_beku(db) -> Dict[Tuple[str, str, str], float]:
-    """G2-B — `{(PT, sales, bulan): total difinalkan}` dari `commission_carry_balances` (hanya membaca)."""
+    """G2-B — `{(PT, sales, bulan): total difinalkan}` dari `commission_carry_balances` (hanya membaca). Putaran 1 —
+    hanya catatan yang finalisasinya MASIH berlaku (`commission_rules.catatan_berlaku`: jurnalnya tidak dianulir/dibalik);
+    bulan yang finalisasinya batal dihitung ulang aturan kini dan bukan "bulan beku". Bulan yang final hanya lewat
+    cadangan R25 (jurnal tanpa catatan) tidak punya angka beku di sini — dibandingkan dengan kolom lama saja."""
+    from services.commission_rules import catatan_berlaku
     out: Dict[Tuple[str, str, str], float] = {}
     async for d in db.commission_carry_balances.find({}, {"_id": 0, "entity_id": 1, "sales_id": 1, "period": 1,
-                                                          "total": 1}):
+                                                          "total": 1, "journal_id": 1}):
+        if not await catatan_berlaku(d):
+            continue
         out[(d.get("entity_id") or "", d.get("sales_id") or "", d.get("period") or "")] = float(d.get("total") or 0)
     return out
 
@@ -201,6 +207,8 @@ def _banding_skenario(args: argparse.Namespace) -> int:
                 salah += 1
             else:
                 catatan.append("beku tetap")
+            if a and float(a.get("total_incentive") or 0) != float(beku):
+                catatan.append("mesin LAMA mengubah bulan beku (lama ≠ beku)")
         if k[3] == "akrual":
             catatan.append(f"diakru lama={a.get('diakru')} baru={b.get('diakru')}")
         beda = a.get("total_incentive") != b.get("total_incentive")

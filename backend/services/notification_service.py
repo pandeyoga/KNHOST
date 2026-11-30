@@ -259,7 +259,8 @@ async def generate_system_notifications() -> int:
         created += len(notes)
 
     # 2b) LB-T5 — batas BAYAR segera habis (pesanan wajib bayar dulu yang tertahan, `pay_hold.due_at` dalam jendela yang
-    #     sama, belum lewat). ALAMAT sama dengan (2): sales pemilik + pemegang `order.confirm`. Pesanan yang laporan
+    #     sama, belum lewat). ALAMAT: penanggung jawab tagih + co-sales (G2-B, `penanggung_tagih`) + pemegang
+    #     `order.confirm`. Pesanan yang laporan
     #     bayarnya masih menunggu Finance dilewati — ia tidak gugur (§7-2). Satu pengingat per pesanan per orang
     #     (`ever`): job pindai berjalan tiap beberapa jam, dan batas bayar satu tahan tidak pernah berubah.
     created += await _notify_pay_due_soon(sekarang.isoformat(), soon)

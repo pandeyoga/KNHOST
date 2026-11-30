@@ -149,7 +149,8 @@ export function MobileCartSheet({
               {selectedCustomer?.id && (
                 <div data-testid="mobile-sales-team" className="rounded-md border border-[#EFF0F2] bg-white p-2.5">
                   <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Tim Sales & Bagi Hasil (pesanan ini)</p>
-                  <p className="mb-2 text-[10.5px] text-[#8E8E93]">Terisi dari bawaan pelanggan, bisa diubah per pesanan (total bagi 100%).</p>
+                  <p className="mb-2 text-[10.5px] text-[#8E8E93]">{teamRules.can_set_team
+                    ? "Terisi dari bawaan pelanggan, bisa diubah per pesanan (total bagi 100%)." : "Mengikuti tim sales pelanggan."}</p>
                   <SalesTeamEditor value={salesTeam} onChange={setSalesTeam} rules={teamRules} />
                 </div>
               )}

@@ -478,7 +478,9 @@ export default function CheckoutDrawer({
                   <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">
                     <Users size={13} className="text-[#0058CC]" /> Tim Sales & Bagi Insentif (pesanan ini)
                   </div>
-                  <p className="mb-2 text-[10.5px] text-[#8E8E93]">Terisi otomatis dari bawaan pelanggan — bisa diubah khusus untuk pesanan ini (PIC + pendamping sales, total bagi 100%).</p>
+                  <p className="mb-2 text-[10.5px] text-[#8E8E93]">{teamRules.can_set_team
+                    ? "Terisi otomatis dari bawaan pelanggan — bisa diubah khusus untuk pesanan ini (PIC + pendamping sales, total bagi 100%)."
+                    : "Mengikuti tim sales pelanggan."}</p>
                   <SalesTeamEditor value={salesTeam} onChange={setSalesTeam} rules={teamRules} />
                 </div>
               )}
