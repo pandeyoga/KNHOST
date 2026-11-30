@@ -787,9 +787,11 @@ SENSITIVE_ACTIONS[("bank_line", "approve")] = "membebankan uang yang sudah kelua
 RESOURCE_LABEL["petty_expense"] = "Pengeluaran Kas Kecil"
 ACTION_LABEL.update({"petty_expense.view": "Lihat pengeluaran kas kecil",
                      "petty_expense.create": "Catat pengeluaran kas kecil (kas keluar dan jurnal beban kategori)",
+                     "petty_expense.approve": "Setujui atau tolak pengeluaran kas kecil di atas batas",
                      "petty_expense.void": "Batalkan draf orang lain dan anulir pengeluaran kas kecil (jurnal dibalik)"})
 SENSITIVE_ACTIONS[("petty_expense", "create")] = "mengeluarkan uang kas kecil dan membebankannya ke akun beban"
 SENSITIVE_ACTIONS[("petty_expense", "void")] = "mengeluarkan uang kas kecil dan membebankannya ke akun beban"
+SENSITIVE_ACTIONS[("petty_expense", "approve")] = "mengeluarkan uang kas kecil dan membebankannya ke akun beban"
 # G2-E (MK-3, O11-3) — SPK makloon menyimpang dari rantai artikel saat `makloon.rantai_artikel` = "block" (modul Pemasok &
 # Makloon, sumber daya `makloon_order`).
 ACTION_LABEL.update({"makloon_order.deviate_route": "Menyimpang dari rute artikel (alasan wajib)"})

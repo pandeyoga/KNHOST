@@ -2,7 +2,8 @@
 bagian Pengeluaran.
 
 Izin (`petty_expense.*`, modul Kas Kecil; pemegang izin kas lama mendapatkannya lewat migrasi `g5c:izin-kas-kecil`):
-lihat `view`, buat/ubah draf/lampiran/catat `create`, batal draf orang lain & anulir `void`. Cakupan PT: dokumen hanya
+lihat `view`, buat/ubah draf/lampiran/catat `create`, setujui/tolak pengajuan di atas batas `approve` (+ Aturan
+Persetujuan jenis `petty_expense`, `guard_door`), batal draf/pengajuan orang lain & anulir `void`. Cakupan PT: dokumen hanya
 dibaca/diubah dalam cakupan PT pengguna (`guard_doc`, ketat untuk tulisan); PT dokumen = PT aktif saat dibuat.
 Di bawah awalan idempotensi `/api/kas-kecil/` (kirim `Idempotency-Key`).
 
@@ -15,8 +16,10 @@ Di bawah awalan idempotensi `/api/kas-kecil/` (kirim `Idempotency-Key`).
   POST   /api/kas-kecil/pengeluaran/{id}/lampiran       unggah bukti (draf)
   GET    /api/kas-kecil/pengeluaran/{id}/lampiran/{att} lihat/unduh bukti
   DELETE /api/kas-kecil/pengeluaran/{id}/lampiran/{att} hapus bukti (draf)
-  POST   /api/kas-kecil/pengeluaran/{id}/catat          kas + jurnal
-  POST   /api/kas-kecil/pengeluaran/{id}/batal          `{alasan?}` — draf; pembuat atau pemegang `petty_expense.void`
+  POST   /api/kas-kecil/pengeluaran/{id}/catat          kas + jurnal; di atas batas lokasi → `menunggu_persetujuan`
+  POST   /api/kas-kecil/pengeluaran/{id}/approve        orang kedua; kas + jurnal terbit atas nama pengaju
+  POST   /api/kas-kecil/pengeluaran/{id}/reject         `{alasan}` (≥ 5 huruf), bukan pengaju
+  POST   /api/kas-kecil/pengeluaran/{id}/batal          `{alasan?}` — draf/pengajuan; pembuat atau `petty_expense.void`
   POST   /api/kas-kecil/pengeluaran/{id}/anulir         `{alasan}` (≥ 5 huruf) — jurnal balik, kas void
 """
 from typing import Any, Dict, Optional
@@ -28,7 +31,7 @@ from pydantic import BaseModel, Field
 from dependencies import audit, denied, has_permission, require_any_permission, require_permission
 from entity_scope import entity_ctx, guard_doc, resolve_requested_entity, resolve_scope_ids, resolve_write_entity
 from pagination import MAX_PAGE_SIZE
-from services import petty_expense_service as pes
+from services import approval_policy_service, petty_expense_service as pes
 
 router = APIRouter(prefix="/api/kas-kecil/pengeluaran")
 
@@ -146,6 +149,30 @@ async def record_petty_expense(doc_id: str, request: Request) -> Dict[str, Any]:
     res = await pes.catat(doc_id, actor)
     await audit(actor["name"], "petty_expense_recorded", "petty_expense", doc_id, _jejak_audit(res),
                 scope_entity_id=res.get("entity_id", ""))
+    return res
+
+
+@router.post("/{doc_id}/approve")
+async def approve_petty_expense(doc_id: str, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "petty_expense", "approve")
+    doc = await _dokumen(request, doc_id, tulis=True)
+    # Aturan Persetujuan jenis `petty_expense` (bawaan: semua pemegang `petty_expense.approve`).
+    await approval_policy_service.guard_door("petty_expense", actor, doc=doc, amount=float(doc.get("amount") or 0))
+    res = await pes.setujui(doc_id, actor)
+    await audit(actor["name"], "petty_expense_approved", "petty_expense", doc_id, _jejak_audit(res),
+                scope_entity_id=res.get("entity_id", ""))
+    return res
+
+
+@router.post("/{doc_id}/reject")
+async def reject_petty_expense(doc_id: str, payload: AlasanIn, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "petty_expense", "approve")
+    doc = await _dokumen(request, doc_id, tulis=True)
+    await approval_policy_service.guard_door("petty_expense", actor, doc=doc, amount=float(doc.get("amount") or 0),
+                                             action="reject")
+    res = await pes.tolak(doc_id, payload.alasan, actor)
+    await audit(actor["name"], "petty_expense_rejected", "petty_expense", doc_id,
+                {**_jejak_audit(res), "alasan": payload.alasan}, scope_entity_id=res.get("entity_id", ""))
     return res
 
 

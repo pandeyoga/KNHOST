@@ -2504,8 +2504,14 @@ Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, tanggal)
   lampiran[{id, filename, content_type, size, path (tidak dikirim API), uploaded_by(_id), uploaded_at}]
   pengaju {id, name} · idempotency_key · cash_id · cash_number · dicatat_pada
   alasan_batal · dibatalkan_oleh(_id) · dibatalkan_pada · alasan_anulir · dianulir_oleh(_id) · dianulir_pada
-  jejak[{aksi (buat | ubah | catat | batal | anulir), oleh, oleh_id, pada, catatan}] · saga_lock (selama catat)
-  created_at · updated_at
+  kontrol_potret {aksi, dua_orang, min_orang, batas_nominal (batas LOKASI rekening), location_id, nominal, sebab,
+  dinilai_pada} · diajukan_pada · budget_check_setuju · terbit_error (kas ditolak saat disetujui; bisa disetujui lagi)
+  disetujui_oleh(_id) · disetujui_pada · alasan_tolak · ditolak_oleh(_id) · ditolak_pada
+  jejak[{aksi (buat | ubah | catat | ajukan | setujui | tolak | batal | anulir), oleh, oleh_id, pada, catatan}] ·
+  saga_lock (selama catat / setujui) · created_at · updated_at
+Kontrol: `kontrol.pengeluaran_kas_kecil.{min_orang,batas_nominal}` (bawaan "1" + Rp 1.000.000; batas berlapis grup → PT
+→ lokasi rekening, O7-2); dinilai saat dicatat, dibekukan untuk Setujui. Setujui/Tolak `petty_expense.approve` + Aturan
+Persetujuan `petty_expense`; antrean Pusat Persetujuan "Pengeluaran kas kecil menunggu persetujuan" (layar `petty-cash`).
 Kas: `cash_ledger.create_cash(ref_type="petty_expense", ref_id=id, account_id=rekening kas kecil, txn_date=tanggal,
 contra_account_code=akun kategori)` → jurnal kas tahan-gagal Dr beban / Cr kas kecil; `extra` = `petty_expense_number`,
 `budget_check`. Kas turunan: tidak dianulir dari Transaksi Kas; anulir dokumen = `post_cash_void` + kas `void`.

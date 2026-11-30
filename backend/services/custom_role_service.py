@@ -727,6 +727,7 @@ G5C_MIGRATION_ID = "g5c:izin-kas-kecil"
 G5C_TURUNAN = (
     (("cash", "view"), ("petty_expense", "view")),
     (("cash", "create"), ("petty_expense", "create")),
+    (("cash", "approve"), ("petty_expense", "approve")),
     (("cash", "delete"), ("petty_expense", "void")),
 )
 #: Sumber daya baru G5-C (`pending_defaults` peran kustom yang barunya sudah diberikan migrasi ini dibersihkan).

@@ -227,6 +227,10 @@ DOOR_QUEUE: Dict[str, str] = {
     # › Pindah saldo uang muka pemasok `uang-muka-pemasok`) + jenis `approval_kinds` + `guard_door` (UTANG Tugas 3 dibayar).
     "supplier_advance_cutover.py::/api/uang-muka-pemasok/pindah/{usulan_id}/setujui": "pindah_uang_muka_pemasok",
     "supplier_advance_cutover.py::/api/uang-muka-pemasok/pindah/{usulan_id}/tolak": "pindah_uang_muka_pemasok",
+    # G5-C (KK-1) — pengeluaran kas kecil di atas batas menunggu orang kedua: baris QUEUES (layar Kas & Bank › Kas Kecil
+    # `petty-cash`, bagian Pengeluaran) + jenis `approval_kinds` `petty_expense` + `guard_door`.
+    "petty_expenses.py::/api/kas-kecil/pengeluaran/{doc_id}/approve": "petty_expense",
+    "petty_expenses.py::/api/kas-kecil/pengeluaran/{doc_id}/reject": "petty_expense",
 }
 
 #: pintu yang SENGAJA tak punya antrean — alasannya WAJIB ditulis (dan diperiksa).

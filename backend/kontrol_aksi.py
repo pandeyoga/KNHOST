@@ -116,4 +116,10 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # `pindah_saldo_kas`). TIDAK di daftar selalu-dua-orang (M7 a): pemegang izin putus sendiri (bawaan Admin) dan
     # satu-satunya pemegang `payment_report.decide` di PT boleh menerima laporannya sendiri, tercatat.
     _a("lapor_bayar", "Terima lapor bayar", "B", "2", True, _PJ),
+    # G5-C (KK-1, keputusan pemilik O7-2: "angka sendiri per lokasi, bawaan Rp1.000.000" + O0-1) — pengeluaran kas kecil
+    # di atas batas lokasi rekening kas kecilnya menjadi pengajuan yang baru terbit (kas + jurnal) sesudah disetujui
+    # orang kedua; pembanding = PENGAJU; bernominal = nominal pengeluaran. Kelompok C, bawaan SATU orang; batasnya
+    # berlapis grup → PT → LOKASI (`_BATAS_KHUSUS`, pola `kas_keluar_manual`). Longgar (M7 a): di luar daftar
+    # selalu-dua-orang.
+    _a("pengeluaran_kas_kecil", "Pengeluaran kas kecil", "C", "1", True, _BB),
 ]

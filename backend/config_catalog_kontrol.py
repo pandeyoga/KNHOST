@@ -83,6 +83,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "catat_mutasi": ("services/bank_line_booking_service.py:catat", "services/bank_line_booking_service.py:setujui"),
     # G4-B T2 (D3) — Terima laporan bayar menolak pelapornya; potret keputusan diambil saat laporan dibuat.
     "lapor_bayar": ("services/payment_report_service.py:terima", "services/payment_report_service.py:create_report"),
+    # G5-C (KK-1) — Catat menilai "jadi pengajuan" (batas lokasi rekening); Setujui menolak pengaju.
+    "pengeluaran_kas_kecil": ("services/petty_expense_service.py:catat", "services/petty_expense_service.py:setujui"),
 }
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
@@ -139,6 +141,7 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "pindah_uang_muka_pemasok": ("accounting.manage",),
     "catat_mutasi": ("bank_line.approve",),              # G3-E1
     "lapor_bayar": ("payment_report.decide",),           # G4-B T2 (D3) — pintu `POST /payment-reports/{id}/terima`
+    "pengeluaran_kas_kecil": ("petty_expense.approve",),  # G5-C — pintu `POST /kas-kecil/pengeluaran/{id}/approve`
 }
 for _x in KONTROL_AKSI:
     # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
@@ -163,6 +166,7 @@ _SUB_JUDUL: Dict[str, Tuple[str, ...]] = {
     # Kas & Bank 3 — sub-judul "Dua orang: pembukuan" sudah 14 kunci (batas sub-judul biasa, KF-T4).
     "dua-orang-kas": ("selisih_kas",),
     "dua-orang-mutasi": ("catat_mutasi",),   # G3-E1 — sub-judul sendiri ("Dua orang: opname kas" khusus opname)
+    "dua-orang-kas-kecil": ("pengeluaran_kas_kecil",),   # G5-C — pengeluaran kas kecil (batas per lokasi)
 }
 _SUB_BAGIAN = {_PJ: "dua-orang-penjualan", _GD: "dua-orang-gudang", _SDM: "dua-orang-sdm", _BB: "dua-orang-buku"}
 #: KF-T4 (T1) — nama pendek untuk label Pengaturan (≤ 45 huruf); nama panjang tetap dipakai tab Kontrol dua orang.
@@ -178,6 +182,7 @@ _PENDEK: Dict[str, str] = {
     "pindah_saldo_kas": "Pindah saldo kas per rekening",   # Kas & Bank 1
     "pindah_uang_muka_pemasok": "Pindah saldo uang muka pemasok",   # Kas & Bank 4
     "catat_mutasi": "Catat beban dari mutasi",   # G3-E1
+    "pengeluaran_kas_kecil": "Pengeluaran kas kecil",   # G5-C
 }
 #: AG-T5 — contoh khusus (`example`) untuk kunci min_orang / batas_nominal satu aksi (spesifikasi unit).
 _CONTOH: Dict[str, Tuple[str, str]] = {
@@ -283,11 +288,25 @@ _BATAS_KHUSUS: Dict[str, Dict[str, Any]] = {
         example="Rp 1.000.000 · Rina mencatat biaya sewa Rp 3.000.000 dari mutasi → menunggu persetujuan rekan lain",
         consumers=_TITIK["catat_mutasi"] + (f"{_DC}:butuh_orang_kedua",), bertanggal=False,
         related=(kunci_min_orang("catat_mutasi"), "bank.catat_mutasi_lampiran")),
+    # G5-C (KK-1, keputusan pemilik O7-2: "angka sendiri per lokasi, bawaan Rp1.000.000") — batas orang kedua pengeluaran
+    # kas kecil berlapis grup → PT → LOKASI rekening kas kecilnya (G3-B 4e); dibaca `petty_expense_service.batas_lokasi`
+    # dengan lokasi rekening dan diteruskan ke `butuh_orang_kedua(batas=…)`. "di atas" = lebih dari.
+    "pengeluaran_kas_kecil": dict(
+        default=1000000, min=0, max=1000000000000, step=100000, unit="Rp",
+        scopes=("global", "entity", "location"), bertanggal=False,
+        label="Pengeluaran kas kecil: dua orang di atas",
+        help=("Pengeluaran kas kecil di atas nilai ini menjadi pengajuan: kas dan jurnalnya baru tercatat sesudah "
+              "disetujui orang selain pengajunya. Bisa dibedakan per lokasi rekening kas kecil. 0 = tidak dipakai."),
+        impact="Menaikkan nilai ini memperbesar belanja kas kecil yang bisa dicatat satu orang tanpa persetujuan.",
+        example="Rp 1.000.000 · kasir Soreang mencatat belanja Rp 1.250.000 → menunggu persetujuan rekan lain",
+        consumers=_TITIK["pengeluaran_kas_kecil"] + ("services/petty_expense_service.py:batas_lokasi",
+                                                     f"{_DC}:butuh_orang_kedua"),
+        related=(kunci_min_orang("pengeluaran_kas_kecil"), "kas.pengeluaran_lampiran")),
 }
 #: KF-T4 — kartu di "Semua pengaturan" tanpa editor: kontrol dua orang diubah di satu tempat (tab Kontrol dua orang).
 _EDIT_AT = {"view": "settings-dual-control", "label": "Persetujuan › Kontrol dua orang"}
 #: G3-E1 — aksi kontrol baru sesudah konvensi kunci G2-D: `permission`, `scopes`, `bertanggal` ditulis eksplisit.
-_KONV_EKSPLISIT = ("catat_mutasi",)
+_KONV_EKSPLISIT = ("catat_mutasi", "pengeluaran_kas_kecil")   # G5-C — + pengeluaran kas kecil
 #: G4-B T2 — konvensi kunci baru (G2-D 4c, INV-CFG-KONV): aksi yang lahir sesudah garis dasar
 #: `scripts/guardrails/data/konvensi_kunci_lama.json` menulis `bertanggal=` eksplisit (izin & lingkup sudah ditulis
 #: putaran di bawah). Kunci aksi lama tidak disentuh (tetap di garis dasar).
@@ -317,9 +336,10 @@ for _x in KONTROL_AKSI:
       status="not_used" if _x["aksi"] in _BELUM_DIPASANG else "active",
       not_used_reason=_BELUM_DIPASANG.get(_x["aksi"], ""))
     if _x["punya_nominal"] and _x["aksi"] in _BATAS_KHUSUS:
-        E(kunci_batas(_x["aksi"]), group="persetujuan", section=_x["sub_judul"], type="money", scopes=G,
+        # G5-C — batas khusus boleh menulis lingkupnya sendiri (pengeluaran kas kecil berlapis lokasi); bawaan G.
+        E(kunci_batas(_x["aksi"]), group="persetujuan", section=_x["sub_judul"], type="money",
           risk="high", requires_reason=True, permission=("settings", "manage"), edit_at=_EDIT_AT,
-          **_BATAS_KHUSUS[_x["aksi"]])
+          **{"scopes": G, **_BATAS_KHUSUS[_x["aksi"]]})
     elif _x["punya_nominal"]:
         E(kunci_batas(_x["aksi"]), group="persetujuan", section=_x["sub_judul"], type="money", default=0, min=0, max=1000000000000,
           step=1000000, unit="Rp", scopes=G, **_konvensi(_x["aksi"]),

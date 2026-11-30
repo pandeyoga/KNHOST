@@ -11,6 +11,12 @@ Rancangan: `docs/superpowers/plans/2026-11-29-g5-c-kas-kecil-bkk.md` (Tugas 1–
   dan DITANDAI (`ppn_termasuk`), nominal penuh tetap ke beban.
 * **Sumber dana hanya rekening Kas Kecil** (O7-6: kasir showroom membayar belanja kecil dari kas kecil, uang pelanggan
   disetor utuh). Lokasi rekening dipotret (`location_id`) untuk batas per lokasi (O7-2, Tugas 2) dan showroom.
+* **Orang kedua (Tugas 2, O7-2 + O0-1):** `catat` menilai `kontrol.pengeluaran_kas_kecil` dengan batas LOKASI rekening
+  (berlapis grup → PT → lokasi, bawaan Rp 1.000.000; "di atas" = lebih dari) → di atas batas / jumlah orang 2 =
+  `menunggu_persetujuan` tanpa kas, berpotret keputusan (`kontrol_potret`, dibekukan). `setujui` (izin
+  `petty_expense.approve` + Aturan Persetujuan `petty_expense`) menolak pengaju kecuali izin putus sendiri / satu-
+  satunya pemegang izin (tercatat), PERIKSA ulang, lalu kas terbit atas nama PENGAJU. `tolak` beralasan (bukan
+  pengaju); `batal` draf/pengajuan tanpa kas. Antrean Pusat Persetujuan "Pengeluaran kas kecil menunggu persetujuan".
 * **Alur:** `draf` (isi + lampiran) → `catat` → `dicatat` (kas + jurnal). Kas lewat pintu tunggal
   `cash_ledger.create_cash(ref_type="petty_expense", ref_id=<id>, contra_account_code=<akun kategori>)`: jurnal kas
   tahan-gagal yang sudah ada (Dr beban / Cr kas kecil, P1/P5); id kas tetap dari rujukan → catat dua kali = satu kas.
@@ -122,6 +128,32 @@ async def aturan_lampiran(entity_id: str) -> str:
     """`kas.pengeluaran_lampiran` PT: `tidak` · `di_atas_batas` (wajib bila butuh orang kedua) · `selalu`."""
     v = str(await _nilai(K_LAMPIRAN, {"entity_id": entity_id or ""}) or "tidak").strip()
     return v if v in LAMPIRAN_OPSI else "tidak"
+
+
+AKSI = "pengeluaran_kas_kecil"
+
+
+async def batas_lokasi(entity_id: str, location_id: str = "") -> float:
+    """O7-2 — batas orang kedua pengeluaran kas kecil untuk LOKASI rekening kas kecil (berlapis grup → PT → lokasi;
+    `kontrol.pengeluaran_kas_kecil.batas_nominal`, bawaan Rp 1.000.000; 0 = tidak dipakai)."""
+    from config_catalog_kontrol import kunci_batas
+    ctx: Dict[str, Any] = {"entity_id": entity_id or ""}
+    if location_id:
+        ctx["location_id"] = location_id
+    return _f(await _nilai(kunci_batas(AKSI), ctx))
+
+
+async def keputusan_orang_kedua(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Potret keputusan "butuh orang kedua" (`02` §2.3) dengan batas LOKASI rekening; dipotret saat diajukan sehingga
+    perubahan batas sesudahnya tidak menggeser dokumen yang menunggu."""
+    from services import dual_control
+    eid, amount = doc["entity_id"], _f(doc.get("amount"))
+    batas = await batas_lokasi(eid, doc.get("location_id") or "")
+    dua = await dual_control.butuh_orang_kedua(AKSI, eid, amount, batas=batas)
+    potret = await dual_control.potret_keputusan(AKSI, eid, amount, dua_orang=dua)
+    potret["batas_nominal"] = batas
+    potret["location_id"] = doc.get("location_id") or ""
+    return potret
 
 
 async def batas_tanpa_tagihan(entity_id: str) -> float:
@@ -277,10 +309,16 @@ async def aturan(entity_id: str, account_id: str = "") -> Dict[str, Any]:
     """Untuk layar SEBELUM dikirim (catatan form). Keputusan tetap di `catat`."""
     out: Dict[str, Any] = {"lampiran": await aturan_lampiran(entity_id),
                            "batas_tanpa_tagihan": await batas_tanpa_tagihan(entity_id)}
+    from services import dual_control
+    loc = ""
     if account_id:
         rek = await periksa_rekening(entity_id, account_id)
+        loc = (rek.get("account") or {}).get("location_id") or ""
         out["account_id"] = rek["account_id"]
-        out["location_id"] = (rek.get("account") or {}).get("location_id") or ""
+        out["location_id"] = loc
+    nilai = await dual_control.nilai_aksi(AKSI, entity_id)
+    out["min_orang"] = nilai["min_orang"]
+    out["batas_orang_kedua"] = await batas_lokasi(entity_id, loc)
     return out
 
 
@@ -427,32 +465,45 @@ async def _terbitkan_kas(doc: Dict[str, Any], periksa: Dict[str, Any], *, pembua
 
 
 async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """`POST /api/kas-kecil/pengeluaran/{id}/catat` — draf → kas + jurnal (`dicatat`). Panggilan ulang untuk dokumen
-    yang sudah `dicatat` mengembalikan dokumennya (kas yang sama)."""
+    """`POST /api/kas-kecil/pengeluaran/{id}/catat` — draf → kas + jurnal (`dicatat`), atau — bila butuh orang kedua
+    (`kontrol.pengeluaran_kas_kecil`: jumlah orang 2, atau nominal di atas batas LOKASI rekening, O7-2) — pengajuan
+    `menunggu_persetujuan` tanpa kas, berpotret keputusan. Panggilan ulang untuk dokumen yang sudah `dicatat` /
+    `menunggu_persetujuan` mengembalikan dokumennya (kas/pengajuan yang sama)."""
     from services import atomic_claim as _saga
     from services import cash_ledger
     doc = await _ambil(doc_id)
-    if doc.get("status") == DICATAT:
+    if doc.get("status") in (DICATAT, MENUNGGU):
         return await rincian(doc_id)
     if doc.get("status") != DRAF:
         raise _galat(409, f"Pengeluaran {_nomor(doc)} sudah {STATUS_LABEL.get(doc.get('status'), '').lower()}.")
     if not pengaju_sendiri(doc, actor):
         raise _galat(403, "Hanya pembuat pengeluaran ini yang bisa mencatatnya. Rekan lain cukup membuka rinciannya.")
     lampiran = await aturan_lampiran(doc["entity_id"])
-    periksa = await _periksa_catat(doc, actor, wajib_lampiran=lampiran == "selalu")
+    potret = await keputusan_orang_kedua(doc)
+    dua = bool(potret.get("dua_orang"))
+    wajib = lampiran == "selalu" or (lampiran == "di_atas_batas" and dua)
+    periksa = await _periksa_catat(doc, actor, aksi="diajukan" if dua else "dicatat", wajib_lampiran=wajib)
     lk = await _saga.claim(COLL, doc_id, "petty_expense_catat", precondition={"status": DRAF},
                            actor=(actor or {}).get("name") or "",
                            detail=f"Pengeluaran {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
+        if dua:   # ── pengajuan: tanpa kas, tanpa jurnal ──
+            upd = _saga.finish_set({"status": MENUNGGU, "kontrol_potret": potret,
+                                    "budget_check": periksa.get("budget_check"), "diajukan_pada": now_iso(),
+                                    "updated_at": now_iso()})
+            upd["$push"] = {"jejak": _jejak("ajukan", actor, f"di atas batas {rupiah(potret.get('batas_nominal'))}"
+                                            if potret.get("sebab") == "batas_nominal" else "harus dua orang")}
+            await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
+            return await rincian(doc_id)
         try:
             kas = await _terbitkan_kas(lk, periksa, pembuat=(actor or {}).get("name") or "")
         except cash_ledger.CashRejected as exc:
             raise _galat(exc.status_code, str(exc.detail)) from exc
         upd = _saga.finish_set({"status": DICATAT, "cash_id": kas.get("id") or "", "cash_number": kas.get("number") or "",
                                 "account_code": periksa["akun"]["code"], "account_code_name": periksa["akun"]["name"],
-                                "budget_check": periksa.get("budget_check"), "dicatat_pada": now_iso(),
-                                "updated_at": now_iso()})
+                                "budget_check": periksa.get("budget_check"), "kontrol_potret": potret,
+                                "dicatat_pada": now_iso(), "updated_at": now_iso()})
         upd["$push"] = {"jejak": _jejak("catat", actor, f"kas {kas.get('number') or ''}".strip())}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
@@ -460,18 +511,115 @@ async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     return await rincian(doc_id)
 
 
-# ── Batal (draf) ─────────────────────────────────────────────────────────────────────────────────────────────────────
-async def batal(doc_id: str, actor: Dict[str, Any], alasan: str = "") -> Dict[str, Any]:
-    """Draf dibatalkan (tanpa kas). Siapa yang boleh (pembuat atau pemegang `petty_expense.void`) dijaga rute."""
+# ── Orang kedua: setujui / tolak ─────────────────────────────────────────────────────────────────────────────────────
+PESAN_ORANG_KEDUA = ("Pengeluaran kas kecil ini harus disetujui orang lain: Anda yang mengajukannya. Minta orang lain "
+                     "yang berizin menyetujui pengeluaran kas kecil. Admin dapat mengubah batas atau aturan ini di "
+                     "Pengaturan › Persetujuan › Kontrol dua orang.")
+PESAN_TOLAK_SENDIRI = "Pengeluaran ini Anda ajukan sendiri, jadi tidak bisa Anda tolak. Pakai Batal bila tidak jadi."
+
+
+def _pengaju(doc: Dict[str, Any]) -> List[str]:
+    p = doc.get("pengaju") or {}
+    return [x for x in (p.get("id"), p.get("name")) if x]
+
+
+async def _tolak_bila_kas_terbit(doc: Dict[str, Any]) -> None:
+    kas = await _kas(doc)
+    if kas:
+        raise _galat(409, f"Kas {kas.get('number', '')} pengeluaran {_nomor(doc)} sudah tercatat. Setujui ulang untuk "
+                          "menuntaskannya, lalu anulir bila perlu.")
+
+
+async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """`POST …/{id}/approve` — orang kedua menyetujui pengajuan; kas + jurnal terbit atas nama PENGAJU. Penilaian dua
+    orang DIBEKUKAN dari potret saat diajukan (batas tidak dinilai ulang). PERIKSA ulang tanpa tulisan (periode,
+    rekening, kategori & akun, F8, anggaran); gagal → 409, pengajuan tetap menunggu. Kas ditolak di tengah → tetap
+    menunggu dengan `terbit_error` (Setujui lagi = kas yang sama, id tetap)."""
+    from services import atomic_claim as _saga
+    from services import cash_ledger
+    from services import dual_control
     doc = await _ambil(doc_id)
-    if doc.get("status") != DRAF:
+    if doc.get("status") == DICATAT:
+        return await rincian(doc_id)
+    if doc.get("status") != MENUNGGU:
+        raise _galat(409, f"Pengeluaran {_nomor(doc)} tidak menunggu persetujuan "
+                          f"({STATUS_LABEL.get(doc.get('status'), '').lower()}).")
+    eid = doc["entity_id"]
+    try:
+        # literal aksi di baris pemanggilan: dikenali penjaga titik pasang KF-T6 (U15)
+        await dual_control.tolak_bila_pelaku_sama("pengeluaran_kas_kecil", doc, actor, eid,
+                                                  nominal=_f(doc.get("amount")), pengaju=_pengaju(doc),
+                                                  dua_orang=dual_control.dua_orang_dari(doc.get("kontrol_potret")))
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            raise _galat(403, PESAN_ORANG_KEDUA) from exc
+        raise
+    try:
+        periksa = await _periksa_catat(doc, actor)
+    except HTTPException as exc:
+        raise _galat(exc.status_code, f"{exc.detail} Pengajuan {_nomor(doc)} tetap menunggu.") from exc
+    lk = await _saga.claim(COLL, doc_id, "petty_expense_setujui", precondition={"status": MENUNGGU},
+                           actor=(actor or {}).get("name") or "",
+                           detail=f"Pengeluaran {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+    token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    nama, nama_id = (actor or {}).get("name") or "", (actor or {}).get("id") or ""
+    try:
+        now = now_iso()
+        try:
+            kas = await _terbitkan_kas(lk, periksa, pembuat=(lk.get("pengaju") or {}).get("name") or "system",
+                                       extra={"disetujui_oleh": nama, "disetujui_oleh_id": nama_id,
+                                              "disetujui_pada": now})
+        except cash_ledger.CashRejected as exc:
+            await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, {"$set": {
+                "terbit_error": str(exc.detail)[:300], "updated_at": now_iso()}})
+            raise _galat(409, f"Kas pengeluaran {_nomor(lk)} belum terbit: {exc.detail} Pengajuan tetap menunggu; "
+                              "ulangi lewat Setujui atau batalkan pengajuan ini.") from exc
+        upd = _saga.finish_set({"status": DICATAT, "cash_id": kas.get("id") or "", "cash_number": kas.get("number") or "",
+                                "account_code": periksa["akun"]["code"], "account_code_name": periksa["akun"]["name"],
+                                "budget_check_setuju": periksa.get("budget_check"), "terbit_error": "",
+                                "disetujui_oleh": nama, "disetujui_oleh_id": nama_id, "disetujui_pada": now,
+                                "dicatat_pada": now, "updated_at": now_iso()})
+        upd["$push"] = {"jejak": _jejak("setujui", actor, f"kas {kas.get('number') or ''}".strip())}
+        await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
+    finally:
+        await _saga.release(COLL, doc_id, token)
+    return await rincian(doc_id)
+
+
+async def tolak(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """`POST …/{id}/reject` — alasan ≥ 5 huruf; bukan pengaju (pengaju memakai Batal)."""
+    teks = (alasan or "").strip()
+    if len(teks) < ALASAN_MIN:
+        raise _galat(400, PESAN_ALASAN)
+    doc = await _ambil(doc_id)
+    if doc.get("status") != MENUNGGU:
+        raise _galat(409, f"Pengeluaran {_nomor(doc)} tidak menunggu persetujuan.")
+    if pengaju_sendiri(doc, actor):
+        raise _galat(403, PESAN_TOLAK_SENDIRI)
+    await _tolak_bila_kas_terbit(doc)
+    res = await db[COLL].find_one_and_update(
+        {"id": doc_id, "status": MENUNGGU, "saga_lock": {"$exists": False}},
+        {"$set": {"status": DITOLAK, "alasan_tolak": teks[:500], "ditolak_oleh": (actor or {}).get("name") or "",
+                  "ditolak_oleh_id": (actor or {}).get("id") or "", "ditolak_pada": now_iso(), "updated_at": now_iso()},
+         "$push": {"jejak": _jejak("tolak", actor, teks[:500])}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not res:
+        raise _galat(409, f"Pengeluaran {_nomor(doc)} berubah saat ditolak. Muat ulang.")
+    return _bentuk(res)
+
+
+# ── Batal (draf / pengajuan) ─────────────────────────────────────────────────────────────────────────────────────────
+async def batal(doc_id: str, actor: Dict[str, Any], alasan: str = "") -> Dict[str, Any]:
+    """Draf atau pengajuan yang menunggu dibatalkan (tanpa kas). Siapa yang boleh (pembuat atau pemegang
+    `petty_expense.void`) dijaga rute."""
+    doc = await _ambil(doc_id)
+    if doc.get("status") not in (DRAF, MENUNGGU):
         raise _galat(409, f"Pengeluaran {_nomor(doc)} sudah {STATUS_LABEL.get(doc.get('status'), '').lower()}, jadi "
                           "tidak bisa dibatalkan dari sini.")
-    if await _kas(doc):
-        raise _galat(409, f"Kas pengeluaran {_nomor(doc)} sudah tercatat. Muat ulang lalu anulir bila perlu.")
+    await _tolak_bila_kas_terbit(doc)
     teks = (alasan or "").strip()[:500]
     res = await db[COLL].find_one_and_update(
-        {"id": doc_id, "status": DRAF, "saga_lock": {"$exists": False}},
+        {"id": doc_id, "status": doc.get("status"), "saga_lock": {"$exists": False}},
         {"$set": {"status": DIBATALKAN, "alasan_batal": teks, "dibatalkan_oleh": (actor or {}).get("name") or "",
                   "dibatalkan_oleh_id": (actor or {}).get("id") or "", "dibatalkan_pada": now_iso(),
                   "updated_at": now_iso()}, "$push": {"jejak": _jejak("batal", actor, teks)}},

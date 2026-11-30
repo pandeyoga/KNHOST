@@ -174,6 +174,9 @@ _sisip_sub_kft7("bank-kasus", _S("opname-kas", "Opname kas (hitung uang fisik)")
 _sisip_sub_kft7("persetujuan", _S("dua-orang-kas", "Dua orang: kas (opname & batas harian)"), sesudah="dua-orang-buku")
 # G3-E1 (RB-1) — kontrol dua orang "Catat beban dari mutasi bank" (`kontrol.catat_mutasi.*`).
 _sisip_sub_kft7("persetujuan", _S("dua-orang-mutasi", "Dua orang: catat dari mutasi"), sesudah="dua-orang-kas")
+# G5-C (KK-1) — kontrol dua orang pengeluaran kas kecil (batas per lokasi) dan klaim reimbursement karyawan.
+_sisip_sub_kft7("persetujuan", _S("dua-orang-kas-kecil", "Dua orang: kas kecil & reimbursement"),
+                sesudah="dua-orang-mutasi")
 # Kas & Bank 4 (C7) — batas uang muka karyawan (PD) terbuka per pemegang dan tenggat LPJ (`kas.pd_terbuka_maks`,
 # `kas.lpj_tenggat_hari`; sub-judul "Mata uang & tutup buku" tempat `finance.lpj_wajib_lampiran` sudah 14 kunci).
 _sisip_sub_kft7("bank-kasus", _S("uang-muka-karyawan", "Uang muka karyawan (PD) & LPJ"), sesudah="opname-kas")

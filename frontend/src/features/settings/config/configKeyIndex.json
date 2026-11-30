@@ -268,6 +268,11 @@
      "advanced": false
     },
     {
+     "id": "dua-orang-kas-kecil",
+     "label": "Dua orang: kas kecil & reimbursement",
+     "advanced": false
+    },
+    {
      "id": "dua-orang-admin",
      "label": "Dua orang: memutuskan dokumen sendiri",
      "advanced": false
@@ -2513,6 +2518,14 @@
   "kontrol.lapor_bayar.batas_nominal": [
    "persetujuan",
    "dua-orang-piutang"
+  ],
+  "kontrol.pengeluaran_kas_kecil.min_orang": [
+   "persetujuan",
+   "dua-orang-kas-kecil"
+  ],
+  "kontrol.pengeluaran_kas_kecil.batas_nominal": [
+   "persetujuan",
+   "dua-orang-kas-kecil"
   ],
   "kontrol.kas_keluar_manual.batas_harian": [
    "persetujuan",
