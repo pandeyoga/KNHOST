@@ -1722,6 +1722,78 @@ async def resolve_penalty(doc, db):
     }
 
 
+# ── Jurnal (G3-D) — dari journal_entries; biasanya dicetak auditor ───────────────────────────────────────────────────
+async def resolve_journal_entry(doc, db):
+    """Voucher jurnal: baris debit/kredit apa adanya (sudah berimbang saat diposting)."""
+    items = [{"no": i, "kode": ln.get("account_code") or "-", "akun": ln.get("account_name") or "-",
+              "ket": ln.get("description") or "-",
+              "debit": fmt_rp(ln["debit"]) if _num(ln.get("debit")) else "-",
+              "kredit": fmt_rp(ln["credit"]) if _num(ln.get("credit")) else "-"}
+             for i, ln in enumerate(doc.get("lines") or [], 1)]
+    td, tk = _num(doc.get("total_debit")), _num(doc.get("total_credit"))
+    return {
+        "title": "Voucher Jurnal", "number": doc.get("number"), "date": fmt_date(doc.get("date") or doc.get("created_at")),
+        "status": doc.get("status"),
+        "meta": [{"label": "Uraian", "value": doc.get("description") or "-"},
+                 {"label": "Sumber", "value": doc.get("source_label") or doc.get("source_type") or "-"},
+                 {"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}],
+        "columns": [_col("no", "No", "num"), _col("kode", "Kode Akun"), _col("akun", "Nama Akun"), _col("ket", "Keterangan"),
+                    _col("debit", "Debit", "num"), _col("kredit", "Kredit", "num")],
+        "items": items,
+        "totals": [{"label": "Total Debit", "value": fmt_rp(td)}, {"label": "Total Kredit", "value": fmt_rp(tk), "strong": True}],
+        "notes": None,
+        "signatures": [{"label": "Dibuat", "role": "Finance", "name": doc.get("created_by")},
+                       {"label": "Diperiksa", "role": "Manager Keuangan", "name": ""},
+                       {"label": "Disetujui", "role": "Direksi", "name": ""}],
+        "_amount": td,
+    }
+
+
+# ── Pindah Dana antar rekening (G3-D) — dari fund_transfers ──────────────────────────────────────────────────────────
+async def resolve_fund_transfer(doc, db):
+    nominal, biaya = _num(doc.get("nominal")), _num(doc.get("biaya"))
+    items = [{"no": 1, "uraian": "Rekening asal", "nilai": doc.get("rekening_asal_nama") or "-"},
+             {"no": 2, "uraian": "Rekening tujuan", "nilai": doc.get("rekening_tujuan_nama") or "-"},
+             {"no": 3, "uraian": "Tanggal kirim", "nilai": fmt_date(doc.get("tanggal_kirim")) or "-"},
+             {"no": 4, "uraian": "Tanggal terima", "nilai": fmt_date(doc.get("tanggal_terima")) or "-"}]
+    totals = [{"label": "Nominal dipindahkan", "value": fmt_rp(nominal), "strong": True}]
+    if biaya > 0:
+        totals.append({"label": "Biaya bank", "value": fmt_rp(biaya)})
+    return {
+        "title": "Bukti Pindah Dana", "number": doc.get("number"), "date": fmt_date(doc.get("tanggal_kirim") or doc.get("created_at")),
+        "status": doc.get("status"),
+        "meta": [{"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}],
+        "columns": [_col("no", "No", "num"), _col("uraian", "Uraian"), _col("nilai", "Keterangan")],
+        "items": items, "totals": totals, "terbilang": terbilang(nominal), "notes": doc.get("catatan") or None,
+        "signatures": [{"label": "Dibuat", "role": "Kasir", "name": doc.get("created_by")},
+                       {"label": "Disetujui", "role": "Finance", "name": ""}],
+        "_amount": nominal,
+    }
+
+
+# ── Rencana Pembayaran (G3-D) — dari payment_plans ───────────────────────────────────────────────────────────────────
+async def resolve_payment_plan(doc, db):
+    items = [{"no": ln.get("seq") or i, "label": ln.get("label") or "-", "jt": fmt_date(ln.get("due_date")) or "-",
+              "nilai": fmt_rp(ln.get("amount")), "status": ln.get("status") or "-"}
+             for i, ln in enumerate(doc.get("lines") or [], 1)]
+    total = _num(doc.get("total_amount"))
+    return {
+        "title": "Rencana Pembayaran", "number": doc.get("number"), "date": fmt_date(doc.get("created_at")),
+        "status": doc.get("status"),
+        "party_to": {"title": "Pelanggan", "name": doc.get("customer_name")},
+        "meta": [{"label": "No. Pesanan Penjualan", "value": doc.get("doc_number") or "-"},
+                 {"label": "Skema", "value": doc.get("mode_label") or doc.get("mode") or "-"},
+                 {"label": "Dibuat oleh", "value": doc.get("created_by") or "-"}],
+        "columns": [_col("no", "No", "num"), _col("label", "Tagihan"), _col("jt", "Jatuh Tempo", "ctr"),
+                    _col("nilai", "Nilai", "num"), _col("status", "Status", "ctr")],
+        "items": items, "totals": [{"label": "Total Rencana", "value": fmt_rp(total), "strong": True}],
+        "terbilang": terbilang(total), "notes": doc.get("notes") or None,
+        "signatures": [{"label": "Dibuat", "role": "Finance", "name": doc.get("created_by")},
+                       {"label": "Disetujui", "role": "Pelanggan", "name": ""}],
+        "_amount": total,
+    }
+
+
 # ─── SSOT Registry ───────────────────────────────────────────────────────────
 def _tok(label: str, meta: str) -> dict:
     """Token naskah milik satu jenis (G3-D): nilai = baris info (`meta`) berlabel `meta` pada dokumen yang tercetak. Tanpa uang."""
@@ -1792,5 +1864,13 @@ DOC_REGISTRY = {
                         "resolver": resolve_penalty,
                         "tokens": {"no_pesanan": _tok("Nomor pesanan penjualan", "No. Pesanan Penjualan"),
                                    "jatuh_tempo": _tok("Jatuh tempo tagihan yang terlambat", "Jatuh Tempo")}},
+    "journal_entry":   {"label": "Voucher Jurnal", "collection": "journal_entries", "module": "accounting", "esignable": False,
+                        "resolver": resolve_journal_entry},
+    "fund_transfer":   {"label": "Bukti Pindah Dana", "collection": "fund_transfers", "module": "cash", "esignable": False,
+                        "resolver": resolve_fund_transfer},
+    "payment_plan":    {"label": "Rencana Pembayaran", "collection": "payment_plans", "module": "payment_plan", "esignable": True,
+                        "resolver": resolve_payment_plan,
+                        "tokens": {"no_pesanan": _tok("Nomor pesanan penjualan", "No. Pesanan Penjualan"),
+                                   "skema": _tok("Skema pembayaran", "Skema")}},
     "inspection_spk":  {"label": "SPK Inspeksi & QC",   "collection": "inspections",     "module": "inspection",     "esignable": True,  "resolver": resolve_inspection_spk},
 }
