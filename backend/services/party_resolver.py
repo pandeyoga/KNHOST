@@ -50,7 +50,7 @@ _PROYEKSI = {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "order_id": 1, "r
              "bill_id": 1, "deductions": 1,
              # G6-D T2 — Uang Muka Pemasok & pemakaiannya (`pihak_id`), langkah SPK makloon, perbaikan di mitra
              "pihak_id": 1, "dokumen_nomor": 1, "steps.seq": 1, "steps.makloon_id": 1, "partner_id": 1,
-             "partner_type": 1, "employee_id": 1, "holder_employee_id": 1}
+             "partner_type": 1, "employee_id": 1, "pemegang": 1, "cash_advance_id": 1}
 
 
 async def _doc(coll: str, doc_id: Any, cache: Dict[Tuple[str, str], Any]) -> Optional[Dict[str, Any]]:
@@ -357,9 +357,54 @@ async def siapkan_pemasok(journals: List[Dict[str, Any]], cache: Dict[Tuple[str,
 
 
 # ─── Karyawan (G6-D T10) ────────────────────────────────────────────────────────────────────────────────────────────
+#: G6-D T10 — kas `ref_type` → cara menemukan karyawan: klaim reimbursement (`employee_id`), PD (`pemegang` berjenis
+#: karyawan), LPJ (rujukan LPJ → PD induk).
+_KAS_KARYAWAN = {"reimbursement_claim": "klaim", "cash_advance": "pd", "cash_advance_return": "lpj",
+                 "reimburse_payable": "lpj"}
+
+
+async def _karyawan_pd(pd_id: Any, cache: Dict[Tuple[str, str], Any]) -> str:
+    pd = await _doc("cash_advances", pd_id, cache) or {}
+    pemegang = pd.get("pemegang") or {}
+    return str(pemegang.get("id") or "") if pemegang.get("jenis") == "karyawan" else ""
+
+
+async def _karyawan_lpj(stl_id: Any, cache: Dict[Tuple[str, str], Any]) -> str:
+    stl = await _doc("cash_advance_settlements", stl_id, cache) or {}
+    return await _karyawan_pd(stl.get("cash_advance_id"), cache)
+
+
+async def sumber_karyawan(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any], depth: int = 0) -> str:
+    """G6-D T10 — ID karyawan pemilik baris akun pihak karyawan (akun OPSIONAL: uang muka karyawan, hutang reimburse,
+    piutang kekurangan kas), atau "" (pemegang PD berjenis pengguna, dokumen hilang: tidak menebak). Pembalik mengikuti
+    jurnal asal."""
+    ref = je.get("ref") or {}
+    asal = ref.get("reverses_entry_id")
+    if asal and depth < 3:
+        orig = await _doc("journal_entries", asal, cache)
+        if orig:
+            return pihak_baris(orig, "karyawan") or await sumber_karyawan(orig, cache, depth + 1)
+    st, sid = str(je.get("source_type") or ""), _dasar(je.get("source_id"))
+    if st in ("reimbursement_claim", "reimbursement_claim_reversal"):
+        return str(((await _doc("reimbursement_claims", sid, cache)) or {}).get("employee_id") or "")
+    if st == "petty_cash_settlement":
+        return await _karyawan_lpj(sid, cache)
+    if st in ("cash_transaction", "cash_transaction_void", "cash_transaction_reversal"):
+        txn = await _doc("cash_transactions", sid, cache) or {}
+        cara, rid = _KAS_KARYAWAN.get(txn.get("ref_type") or ""), txn.get("ref_id") or ""
+        if cara == "klaim":
+            return str(((await _doc("reimbursement_claims", rid, cache)) or {}).get("employee_id") or "")
+        if cara == "pd":
+            return await _karyawan_pd(rid, cache)
+        if cara == "lpj":
+            return await _karyawan_lpj(rid, cache)
+        return str(txn.get("employee_id") or "")
+    return str(ref.get("employee_id") or "")
+
+
 async def karyawan_of_journal(je: Dict[str, Any], cache: Optional[Dict[Tuple[str, str], Any]] = None) -> str:
-    """ID karyawan pemilik baris akun pihak karyawan (opsional), atau "" — diisi T10."""
-    return pihak_baris(je, "karyawan")
+    """ID karyawan baris akun pihak karyawan: disepakati baris jurnal lebih dulu, selain itu dokumen sumber."""
+    return pihak_baris(je, "karyawan") or await sumber_karyawan(je, cache if cache is not None else {})
 
 
 # ─── Klasifikasi jenis jurnal & cap pihak per baris (G6-D T2) ───────────────────────────────────────────────────────
