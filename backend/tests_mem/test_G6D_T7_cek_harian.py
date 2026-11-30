@@ -329,3 +329,25 @@ async def test_G6D_T7_U11_hanya_per_hari_ini_butir_tutup_buku_konsisten(db):
     assert (await slc.periksa(eid, HARI_INI, simpan=False))["status"] == "hijau"
     butir = await slc.butir_tutup_buku(eid, lalu)
     assert butir["status"] == "ok" and "per hari ini" in butir["detail"], butir
+
+
+async def test_G6D_T7_U12_pembalik_jurnal_manual_ikut_sebab_manual(db):
+    """Probe P5: jurnal manual lama ke piutang / hutang lalu dibalik manual (PK-10 `reversal`, diizinkan untuk jurnal
+    manual) → pembalik ikut sebab jurnal manual (piutang: daftar INV-BAL-02; buku lain: "jurnal manual"); pasangan
+    jurnal-pembalik tanpa pihak saling meniadakan → hijau, bukan merah."""
+    from services import customer_balance_service as cbs
+    from services import gl_service as gl
+    from services import subledger_check_service as slc
+    eid = await pt_uji("G6D7E")
+    for debit, kredit in (("1-1200", "4-9000"), ("6-4000", "2-1100")):
+        je = await gl._insert_entry(lines=[{"account_code": debit, "debit": 100_000, "credit": 0},   # noqa: SLF001
+                                           {"account_code": kredit, "debit": 0, "credit": 100_000}],
+                                    description="manual lama", date=now_iso(), source_type="manual", source_id="",
+                                    entity_id=eid, created_by="uji")   # FIXTURE
+        await gl.reverse_entry(je["id"], HARI_INI, "koreksi jurnal lama", {"id": "u", "name": "uji"})
+    hasil = await slc.periksa(eid, simpan=False)
+    for nama in ("piutang", "hutang_usaha"):
+        b = _buku(hasil, nama)
+        assert (b["status"], b["selisih"], b["tak_terjelaskan"], b["terjelaskan"], b["tanpa_pihak"]["jumlah"]) == (
+            "hijau", 0, 0, [], 0), b
+    assert (await cbs.reconcile_gl(eid))["unexplained"] == 0

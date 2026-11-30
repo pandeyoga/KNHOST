@@ -72,7 +72,7 @@ async def toleransi_sen(entity_id: str) -> int:
 # ─── Buku besar per pihak ─────────────────────────────────────────────────────────────────────────────────────────────
 def _baru() -> Dict[str, Any]:
     return {"per_pihak": {}, "manual_pihak": {}, "terjelaskan": {}, "tanpa": {"jumlah": 0, "sen": 0, "contoh": []},
-            "rekon": 0}
+            "tanpa_je": {}, "rekon": 0}
 
 
 async def _buku_besar(entity_id: str, tanggal: str, kode: Dict[str, List[str]],
@@ -90,19 +90,33 @@ async def _buku_besar(entity_id: str, tanggal: str, kode: Dict[str, List[str]],
     q = {"entity_id": entity_id, "status": {"$ne": "void"}, "lines.account_code": {"$in": semua},
          "date": {"$lte": f"{tanggal}T23:59:59.999999"}}
     # Per kelompok (`KELOMPOK_JURNAL`) supaya PT berjurnal banyak tidak dimuat sekaligus; dokumen sumber dimuat per kelompok.
+    # Tanpa urutan (penjumlahan; `sort` tanpa indeks = urut blok seluruh jurnal PT di server — tinjauan T7 minor).
     batch: List[Dict[str, Any]] = []
-    async for je in db.journal_entries.find(q, {"_id": 0}).sort("id", 1):
+    pasangan: List[Tuple[str, str]] = []
+    async for je in db.journal_entries.find(q, {"_id": 0}):
         batch.append(je)
         if len(batch) >= KELOMPOK_JURNAL:
-            await _proses(batch, out, per_kode, kode_1400)
+            await _proses(batch, out, per_kode, kode_1400, pasangan)
             batch = []
     if batch:
-        await _proses(batch, out, per_kode, kode_1400)
+        await _proses(batch, out, per_kode, kode_1400, pasangan)
+    for o in out.values():
+        # Putaran 1 (tinjauan T7 I3) — jurnal tanpa pihak dan pembaliknya (keduanya ≤ tanggal) saling meniadakan.
+        for rev, asal in pasangan:
+            if rev in o["tanpa_je"] and asal in o["tanpa_je"]:
+                o["tanpa_je"].pop(rev)
+                o["tanpa_je"].pop(asal)
+        t = o["tanpa"]
+        for jumlah, sen, nomor in o.pop("tanpa_je").values():
+            t["jumlah"] += jumlah
+            t["sen"] += sen
+            if nomor and nomor not in t["contoh"] and len(t["contoh"]) < CONTOH_MAKS:
+                t["contoh"].append(nomor)
     return out
 
 
 async def _proses(jurnal: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]], per_kode: Dict[str, List[str]],
-                  kode_1400: List[str]) -> None:
+                  kode_1400: List[str], pasangan: List[Tuple[str, str]]) -> None:
     from services import gl_service as gl
     from services import party_resolver as pr
     cache: Dict[Tuple[str, str], Any] = {}
@@ -110,7 +124,11 @@ async def _proses(jurnal: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]], 
     await pr.siapkan_pemasok(jurnal, cache)
     for je in jurnal:
         st = str(je.get("source_type") or "")
-        kls = pr.kelas(st)
+        # Putaran 1 (tinjauan T7 I3) — pembalik ikut kelas jurnal asalnya (pembalik jurnal manual = sebab jurnal manual);
+        # kas bayar biaya masuk = tak_terdaftar.
+        kls = await pr.kelas_jurnal(je, cache)
+        if (je.get("ref") or {}).get("reverses_entry_id") and je.get("id"):
+            pasangan.append((je["id"], je["ref"]["reverses_entry_id"]))
         campuran = st in pr.CAMPURAN_PEMASOK
         dok: Optional[Dict[str, str]] = None
         um_1400: Optional[bool] = None
@@ -149,12 +167,9 @@ async def _proses(jurnal: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]], 
                 if pid:
                     o["per_pihak"][pid] = o["per_pihak"].get(pid, 0) + sen
                 else:
-                    t = o["tanpa"]
-                    t["jumlah"] += 1
-                    t["sen"] += sen
-                    nomor = je.get("number") or je.get("id") or ""
-                    if nomor and nomor not in t["contoh"] and len(t["contoh"]) < CONTOH_MAKS:
-                        t["contoh"].append(nomor)
+                    t = o["tanpa_je"].setdefault(je.get("id") or id(je), [0, 0, je.get("number") or je.get("id") or ""])
+                    t[0] += 1
+                    t[1] += sen
 
 
 # ─── Buku pembantu per pihak (pembaca pemilik angka) ──────────────────────────────────────────────────────────────────
