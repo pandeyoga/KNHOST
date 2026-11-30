@@ -55,8 +55,8 @@ export const assessRound = (id, roundId, body) =>
 export const revalContractOptions = (id) => axios.get(`${API}/rnd/samples/${id}/contract-options`).then((r) => r.data);
 export const picDecision = (id, body) =>
   axios.post(`${API}/rnd/samples/${id}/pic-decision`, body).then((r) => r.data);
-export const picQueue = () => axios.get(`${API}/rnd/revalidation/pic-queue`).then((r) => r.data);
-export const revalPartners = (params) => axios.get(`${API}/rnd/revalidation/partners`, { params }).then((r) => r.data);
+// G3-A — `picQueue` & `revalPartners` (uji ulang SKU) pindah ke `rndRevalidationApi.js`: hanya pemanggilnya yang
+// mengimpor endpoint itu (penutupan impor layar lain tidak lagi memuatnya).
 export const supplierEligibility = (productId) =>
   axios.get(`${API}/rnd/products/${productId}/supplier-eligibility`).then((r) => r.data);
 export const decideSample = (id, body) =>

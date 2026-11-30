@@ -1,7 +1,7 @@
 /** L03 LN-034 — antrean "Menunggu keputusan PIC": uji ulang GAGAL yang belum diputus tindak lanjutnya. */
 import { useEffect, useState } from "react";
 import { Gavel } from "lucide-react";
-import { picQueue } from "./rndApi";
+import { picQueue } from "./rndRevalidationApi";
 
 export default function PicQueuePanel({ refreshKey, onOpen }) {
   const [items, setItems] = useState(null);

@@ -425,7 +425,7 @@
 "GET /payment-reports/*/attachments/*": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /payment-variances": {"salah_satu": [], "semua": [["payment_variance", "view"]]},
 "GET /payment-variances/*": {"salah_satu": [], "semua": [["payment_variance", "view"]]},
-"GET /payment-variances/meta": {"salah_satu": [], "semua": [["payment_variance", "view"]]},
+"GET /payment-variances/meta": {"salah_satu": [["payment_variance", "view"], ["ar_receipt", "create"]], "semua": []},
 "GET /payment-variances/pending": {"salah_satu": [], "semua": [["payment_variance", "view"]]},
 "GET /payment-variances/receipt/*": {"salah_satu": [], "semua": [["payment_variance", "view"]]},
 "GET /pdf/branding/*": {"salah_satu": [], "semua": [["pdf_template", "view"]]},

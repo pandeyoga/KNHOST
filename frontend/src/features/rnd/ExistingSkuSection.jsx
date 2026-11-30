@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import ProductSelect from "../../components/ProductSelect";
 import KNSelect from "../../components/KNSelect";
-import { labdipHistory, revalPartners } from "./rndApi";
+import { labdipHistory } from "./rndApi";
+import { revalPartners } from "./rndRevalidationApi";
 import SupplierEligibilityPanel from "./SupplierEligibilityPanel";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";
 

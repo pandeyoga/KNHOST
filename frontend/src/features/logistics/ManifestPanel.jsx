@@ -2,12 +2,17 @@ import { useState } from "react";
 import { ClipboardList } from "lucide-react";
 import { deliveryManifest } from "./logisticsApi";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
+import { can } from "../../config/roles";
 
 // L07 LN-071 — manifest armada: semua SO + SJ + roll yang diangkut satu pengiriman.
 // G1-E (SJ-2) — satu baris per NOMOR Surat Jalan (muatan) dan manifest = dokumen resmi `delivery_manifest` (nomor LG, kop
 // PT, tanda tangan gudang & sopir; Pratinjau/Unduh/Tanda tangan lewat bar dokumen — izin `document.print`/`esign.sign`).
 // Dulu hanya cetak layar peramban (`window.print`) tanpa nomor dokumen, kop, atau tanda tangan.
 export default function ManifestPanel({ deliveryId, currentUser }) {
+  // G3-A — bar dokumen memuat daftar jenis dokumen (`GET /pdf/doc-types` = `document.view`); tanpa izin lihat dokumen
+  // tidak satu tombol pun bisa muncul, jadi bar tidak digambar (sopir bawaan: dulu 403 di rincian pengiriman). Pemanggil
+  // lama tanpa `currentUser` = perilaku lama (server tetap menegakkan).
+  const bolehDokumen = !currentUser?.permissions || can(currentUser.permissions, "document", "view");
   const [m, setM] = useState(null);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState(false);
@@ -23,8 +28,10 @@ export default function ManifestPanel({ deliveryId, currentUser }) {
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" data-testid="logistics-manifest-toggle" className="secondary-button btn-sm" onClick={toggle}>
           <ClipboardList size={12} aria-hidden="true" /> {open ? "Tutup manifest" : "Lihat manifest armada"}</button>
-        <DocumentActionsBar docType="delivery_manifest" sourceId={deliveryId} label="Manifest Kendaraan" esignable
-          currentUser={currentUser} compact autoCheckSignature={false} />
+        {bolehDokumen && (
+          <DocumentActionsBar docType="delivery_manifest" sourceId={deliveryId} label="Manifest Kendaraan" esignable
+            currentUser={currentUser} compact autoCheckSignature={false} />
+        )}
       </div>
       {open && err && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid="logistics-manifest-error">{err}</p>}
       {open && m && (

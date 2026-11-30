@@ -26,6 +26,8 @@ jest.mock("../../services/apiClient", () => ({
   __esModule: true, API: "/api",
   default: { get: jest.fn(() => Promise.resolve({ data: [] })), post: jest.fn(() => Promise.resolve({ data: {} })), defaults: { headers: { common: {} } } },
 }));
+// G3-A — endpoint uji ulang SKU pindah ke modulnya sendiri (`rndRevalidationApi.js`).
+jest.mock("../rnd/rndRevalidationApi", () => ({ picQueue: () => Promise.resolve({ items: [] }) }));
 jest.mock("../rnd/rndApi", () => ({
   listSamples: (...a) => mockListSamples(...a),
   sampleTypes: () => Promise.resolve([
