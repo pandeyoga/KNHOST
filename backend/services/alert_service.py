@@ -120,14 +120,29 @@ async def _term_days_map(entity_id: str = "") -> Dict[str, int]:
 async def _notify_ap(bill: Dict[str, Any], entity_id: Any, **kw: Any) -> List[Dict[str, Any]]:
     """G4-C R1 (U7, M25) — pengingat hutang per JENIS: tagihan pemasok lewat penerima pengingat `ap_due` apa adanya;
     tagihan biaya (Hutang Biaya) hanya kepada penerima yang memegang `expense_bill.view` (mode izin → pemegang izin
-    itu; mode peran → peran penerima yang memegangnya)."""
+    itu; mode peran → peran penerima yang memegangnya).
+
+    G4-C R2 — mode izin menghormati izin yang diatur pemilik lewat PADANAN per jenis: `vendor_bill.<aksi>` →
+    `expense_bill.<aksi>` (mis. `vendor_bill.pay` → `expense_bill.pay`); izin modul lain dipakai apa adanya. Penerimanya
+    tetap dipersempit ke pemegang `expense_bill.view` (isi pesan menyebut nominal tagihan biaya)."""
     from services import vendor_kind as _vk
     if _vk.ledger_tagihan(bill) != _vk.BIAYA:
         return await policy.notify("ap_due", entity_id, **kw)
     from services.notification_service import create_addressed
     row = await policy.recipients_for("ap_due", entity_id)
     if row["mode"] == "izin":
-        return await create_addressed(permission=("expense_bill", "view"), entity_id=entity_id, **kw)
+        res, _, act = row["permission"].partition(".")
+        if not (res and act):
+            return []
+        izin = ("expense_bill", act) if res == "vendor_bill" else (res, act)
+        if izin == ("expense_bill", "view"):
+            return await create_addressed(permission=izin, entity_id=entity_id, **kw)
+        from services import notification_audience as aud
+        lihat = {str(p.get("id") or "") for p in await aud.resolve_recipients(
+            permission=("expense_bill", "view"), entity_id=entity_id)}
+        calon = await aud.resolve_recipients(permission=izin, entity_id=entity_id)
+        luar = tuple(str(p.get("id") or "") for p in calon if str(p.get("id") or "") not in lihat)
+        return await create_addressed(permission=izin, exclude_users=luar, entity_id=entity_id, **kw)
     from dependencies import permission_matrix
     m = await permission_matrix()
 
