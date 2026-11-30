@@ -815,13 +815,14 @@ async def pihak_milik_pt(party_type: str, party_id: str, entity_id: str) -> Opti
 
     Pelanggan: pemilik data PT itu, atau sudah bersaldo piutang tersimpan di PT itu (`customer_balances`). Pemasok:
     pemasok aktif yang bukan PT grup (antar-PT lewat dokumen antar-PT), atau mitra makloon aktif. Karyawan: karyawan
-    terdaftar (`hr_employees`)."""
+    PT itu (master `entity_id` atau penugasan sah `hr_employee_assignments`) yang belum keluar (`KARYAWAN_KELUAR`)."""
     pid = str(party_id or "").strip()
     if not pid:
         return None
     if party_type == "pelanggan":
-        c = await db.customers.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1})
-        if not c:
+        c = await db.customers.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1,
+                                                      "status": 1})
+        if not c or c.get("status") == "inactive":   # putaran 1 — sama dengan saringan `pilihan_pihak`
             return None
         if c.get("entity_id") != entity_id and not await db.customer_balances.find_one(
                 {"customer_id": pid, "entity_id": entity_id}, {"_id": 1}):
@@ -839,9 +840,13 @@ async def pihak_milik_pt(party_type: str, party_id: str, entity_id: str) -> Opti
             return {"id": pid, "name": m.get("name") or "", "code": m.get("code") or "", "jenis": "makloon"}
         return None
     if party_type == "karyawan":
+        # Putaran 1 (tinjauan T6 I1) — karyawan PT itu (master `entity_id` ATAU penugasan sah di PT itu; aturan yang
+        # sama dengan reimbursement & masukan gaji) yang masih aktif.
+        from services.cash_count_service import KARYAWAN_KELUAR
+        from services.reimbursement_service import _karyawan_di_pt
         e = await db.hr_employees.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "full_name": 1,
-                                                         "employee_code": 1})
-        if not e:
+                                                         "employee_code": 1, "entity_id": 1, "status": 1})
+        if not e or (e.get("status") or "") in KARYAWAN_KELUAR or not await _karyawan_di_pt(e, entity_id):
             return None
         return {"id": pid, "name": e.get("name") or e.get("full_name") or "", "code": e.get("employee_code") or "",
                 "jenis": "karyawan"}
@@ -909,7 +914,11 @@ async def pilihan_pihak(party_type: str, entity_id: str, q: str = "", batas: int
             out.append({"id": m["id"], "name": m.get("name") or "", "code": m.get("code") or "", "jenis": "makloon"})
         return out
     if party_type == "karyawan":
-        flt = {"status": {"$nin": ["inactive", "resigned", "terminated"]}}
+        from services.cash_count_service import KARYAWAN_KELUAR
+        tugas = [a["employee_id"] async for a in db.hr_employee_assignments.find(
+            {"entity_id": entity_id, "status": "approved"}, {"_id": 0, "employee_id": 1}) if a.get("employee_id")]
+        flt = {"status": {"$nin": list(KARYAWAN_KELUAR)},
+               "$or": [{"entity_id": entity_id}, {"id": {"$in": sorted(set(tugas))}}]}
         if rx:
             flt = {"$and": [flt, {"$or": [{"name": rx}, {"full_name": rx}, {"employee_code": rx}]}]}
         async for e in db.hr_employees.find(flt, {"_id": 0, "id": 1, "name": 1, "full_name": 1, "employee_code": 1}) \

@@ -107,3 +107,34 @@ async def test_G6D_T6_U5_pilihan_pihak_berizin_dan_milik_PT(klien, kepala_admin,
     assert (await klien.get("/api/gl/party-options", headers=h, params={"party_type": "pelanggan"})).status_code == 200
     h = await sesi(await akun(await peran_manajer_kosong()))
     assert (await klien.get("/api/gl/party-options", headers=h, params={"party_type": "pelanggan"})).status_code == 403
+
+
+async def test_G6D_T6_U6_karyawan_milik_PT_dan_aktif(klien, db, kepala_admin, siap):
+    """Tinjauan T6 I1 (probe P2): pihak karyawan jurnal manual = karyawan PT itu (master `entity_id` atau penugasan sah
+    `hr_employee_assignments` disahkan — aturan `reimbursement_service._karyawan_di_pt`) yang masih aktif; daftar pilihan
+    disaring sama."""
+    from services import gl_service as gl
+    e_ksc, e_tugas, e_kanda, e_keluar = "emp_g6d6_ksc", "emp_g6d6_tugas", "emp_g6d6_kanda", "emp_g6d6_keluar"
+    await db.hr_employees.insert_many([   # FIXTURE
+        {"id": e_ksc, "name": "Karyawan KSC G6D6", "status": "active", "entity_id": KSC},
+        {"id": e_tugas, "name": "Karyawan Tugas G6D6", "status": "active", "entity_id": KANDA},
+        {"id": e_kanda, "name": "Karyawan Kanda G6D6", "status": "active", "entity_id": KANDA},
+        {"id": e_keluar, "name": "Karyawan Keluar G6D6", "status": "resigned", "entity_id": KSC}])
+    await db.hr_employee_assignments.insert_one({"id": "hasg_g6d6", "employee_id": e_tugas, "entity_id": KSC,
+                                                 "status": "approved"})
+    assert {e: bool(await gl.pihak_milik_pt("karyawan", e, KSC)) for e in (e_ksc, e_tugas, e_kanda, e_keluar)} == {
+        e_ksc: True, e_tugas: True, e_kanda: False, e_keluar: False}
+    opsi = {o["id"] for o in await gl.pilihan_pihak("karyawan", KSC, "G6D6")}
+    assert opsi == {e_ksc, e_tugas}, opsi
+    for e in (e_kanda, e_keluar):
+        r = await klien.post("/api/gl/journal", headers=kepala_admin, json=_jurnal(
+            [("1-1400", 20_000, 0, {"party_type": "karyawan", "party_id": e}), ("1-1100", 0, 20_000, {})]))
+        assert r.status_code == 400 and "tidak terdaftar di PT ini" in r.json()["detail"], (e, r.text)
+    r = await klien.post("/api/gl/journal", headers=kepala_admin, json=_jurnal(
+        [("1-1400", 20_000, 0, {"party_type": "karyawan", "party_id": e_tugas}), ("1-1100", 0, 20_000, {})]))
+    assert r.status_code == 200, r.text
+    # pelanggan nonaktif: server menolak, sama dengan daftar pilihan yang tidak menawarkannya
+    await db.customers.insert_one({"id": "cus_g6d6_off", "name": "Toko Tutup G6D6", "entity_id": KSC,
+                                   "status": "inactive"})
+    assert await gl.pihak_milik_pt("pelanggan", "cus_g6d6_off", KSC) is None
+    assert "cus_g6d6_off" not in {o["id"] for o in await gl.pilihan_pihak("pelanggan", KSC, "G6D6")}
