@@ -423,3 +423,14 @@ E("bank.kwitansi_otomatis_selisih_rp", group="bank-kasus", section="kwitansi-ban
   example="1 → mutasi Rp 1.000.000 dan tagihan Rp 1.000.000,50 cocok; Rp 1.000.002 tidak",
   consumers=("services/bank_auto_receipt_service.py:selisih_cocok",), related=("bank.kwitansi_otomatis_mutasi",),
   risk="medium")
+
+# ── Makloon (T10; audit 05-A4-1; keputusan pemilik O9-6 "batas nilai barang sisa 95 % dijadikan pengaturan, bawaan 95") ──
+E("makloon.batas_nilai_sisa_pct", group="pembelian", section="makloon", type="pct", default=95.0, min=0, max=100,
+  step=1, unit="%", scopes=_GE, permission=("makloon", "configure"), **_TIDAK_BERTANGGAL,
+  label="Nilai barang sisa makloon paling banyak",
+  help="Saat hasil makloon diterima, sisa bahan (benang/greige) dinilai dengan harga bahannya, tetapi paling banyak "
+       "persen ini dari nilai barang dalam proses; sisanya masuk harga pokok hasil. 0 = sisa bahan dinilai nol.",
+  impact="Mengubah pembagian nilai antara kain hasil dan sisa bahan (harga pokok dan jurnal persediaan) untuk "
+         "penerimaan berikutnya; penerimaan yang sudah tercatat tidak berubah.",
+  example="95 → nilai proses Rp 10.000.000, sisa bahan senilai Rp 9.800.000 → sisa dinilai Rp 9.500.000",
+  consumers=("services/makloon_order_service.py:receive_step",), risk="high")

@@ -218,9 +218,9 @@ G2C1_KUNCI_KONTROL = 2
 # `sales.meja_ditolak_hari`, `desk.umur_jingga_hari`, `desk.umur_merah_hari` (T7), `bank.kwitansi_otomatis_selisih_rp`
 # (T8). Izin lain (U04 saja):
 # `ap.aging_buckets` (`accounting.manage`, T4), `notif.ar_overdue_critical_days` (`scheduler.configure`, T7), tiga
-# `ar.meja_kredit_*_hari` (`credit_profile.approve`, T7).
+# `ar.meja_kredit_*_hari` (`credit_profile.approve`, T7), `makloon.batas_nilai_sisa_pct` (`makloon.configure`, T10).
 G2D_KUNCI_SETTINGS = 7
-G2D_KUNCI_LAIN = 5
+G2D_KUNCI_LAIN = 6
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):

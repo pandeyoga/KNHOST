@@ -2630,6 +2630,10 @@
    "bank-kasus",
    "kwitansi-bank"
   ],
+  "makloon.batas_nilai_sisa_pct": [
+   "pembelian",
+   "makloon"
+  ],
   "budget.mode": [
    "pajak-pembukuan",
    "tutup-buku"
