@@ -363,3 +363,65 @@ async def test_R2_N6_setujui_lagi_klaim_berubah_di_antara_baca_409(klien, db, sl
     r = await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])
     monkeypatch.undo()
     assert r.status_code == 409 and "sudah berubah" in r.json()["detail"] and "dianulir" in r.json()["detail"], r.text
+
+
+# ── N7 — upsert bukti kas: hanya tabrakan id yang ditelan; tabrakan nomor → nomor berikutnya ────────────────────────
+def _dup(pola):
+    from pymongo.errors import DuplicateKeyError
+    nama = "uq_number" if "number" in pola else "uq_id"
+    return DuplicateKeyError(f"E11000 duplicate key error collection: cash_vouchers index: {nama}",
+                             11000, {"keyPattern": pola})
+
+
+async def _kas_bank(klien, pt, amount):
+    r = await klien.post("/api/cash-transactions", headers={**pt["h"], "Idempotency-Key": f"g5cr2-k-{next(_n)}"},
+                         json={"cash_type": "kas_besar", "direction": "in", "amount": amount, "category": "lain",
+                               "description": f"uji R2 {amount}", "account_id": "ba_g5cr2_bank", "txn_date": HARI})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.fixture(scope="module")
+async def bank(pt, db):
+    await db.bank_accounts.insert_one({"id": "ba_g5cr2_bank", "name": "BCA R2", "account_type": "bank",
+                                       "cash_type": "kas_besar", "entity_id": pt["id"], "is_active": True,
+                                       "status": "active", "opening_balance": 1_000_000})
+
+
+async def test_R2_N7_tabrakan_nomor_memakai_nomor_berikutnya(klien, db, pt, bank, monkeypatch):
+    from services import cash_voucher_service as cvs
+    k = await _kas_bank(klien, pt, 21_000)
+    kelas = type(db.cash_vouchers)
+    asli = kelas.update_one
+    nomor_dicoba: list = []
+
+    async def nomor_bentrok_sekali(self, flt, upd, *a, **kw):
+        if self.name == "cash_vouchers" and "$setOnInsert" in upd:
+            nomor_dicoba.append(upd["$setOnInsert"]["number"])
+            if len(nomor_dicoba) == 1:
+                raise _dup({"number": 1})   # nomor sudah dipakai bukti lain (deret tergeser)
+        return await asli(self, flt, upd, *a, **kw)
+    monkeypatch.setattr(kelas, "update_one", nomor_bentrok_sekali)
+    b = await cvs.buat([k["id"]], {"id": "uji", "name": "Uji"}, [pt["id"]])
+    monkeypatch.undo()
+    assert len(nomor_dicoba) == 2 and nomor_dicoba[0] != nomor_dicoba[1] and b["number"] == nomor_dicoba[1]
+    kas = await db.cash_transactions.find_one({"id": k["id"]}, {"_id": 0})
+    assert (kas["bukti_kas_id"], kas["bukti_kas_number"]) == (b["id"], b["number"])
+
+
+async def test_R2_N7_tabrakan_nomor_terus_menerus_409_kas_dilepas(klien, db, pt, bank, monkeypatch):
+    from services import cash_voucher_service as cvs
+    k = await _kas_bank(klien, pt, 22_000)
+    kelas = type(db.cash_vouchers)
+    asli = kelas.update_one
+
+    async def selalu_bentrok(self, flt, upd, *a, **kw):
+        if self.name == "cash_vouchers" and "$setOnInsert" in upd:
+            raise _dup({"number": 1})
+        return await asli(self, flt, upd, *a, **kw)
+    monkeypatch.setattr(kelas, "update_one", selalu_bentrok)
+    with pytest.raises(HTTPException) as exc:
+        await cvs.buat([k["id"]], {"id": "uji", "name": "Uji"}, [pt["id"]])
+    monkeypatch.undo()
+    assert exc.value.status_code == 409 and "Nomor bukti kas" in exc.value.detail
+    assert not (await db.cash_transactions.find_one({"id": k["id"]})).get("bukti_kas_id")

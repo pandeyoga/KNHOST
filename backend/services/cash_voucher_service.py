@@ -231,8 +231,10 @@ async def buat(cash_ids: List[str], actor: Dict[str, Any], entity_ids: List[str]
     eid = acuan.get("entity_id") or ""
     # G5-C R1 (T5 M5) — `at` = tanggal bukti: sisipan tanggal yang diganti di Penomoran (mis. YYYYMM) tetap memakai
     # bulan kas, bukan jam sekarang (awalan berstempel YYMM tetap untuk format bawaan, KPT5a).
-    nomor = await next_doc_number(COLL, "number", f"BKK-{yymm}-" if arah == "out" else f"BKM-{yymm}-", width=4,
-                                  entity_id=eid, at=datetime.strptime(tanggal, "%Y-%m-%d"))
+    async def _nomor_baru() -> str:
+        return await next_doc_number(COLL, "number", f"BKK-{yymm}-" if arah == "out" else f"BKM-{yymm}-", width=4,
+                                     entity_id=eid, at=datetime.strptime(tanggal, "%Y-%m-%d"))
+    nomor = await _nomor_baru()
     rek = await db.bank_accounts.find_one({"id": acuan.get("account_id")}, {"_id": 0, "name": 1, "location_id": 1}) or {}
     items = [_item(k) for k in kas]
     doc = {"id": vid, "number": nomor, "jenis": jenis, "direction": arah, "entity_id": eid,
@@ -244,17 +246,42 @@ async def buat(cash_ids: List[str], actor: Dict[str, Any], entity_ids: List[str]
            "dibuat_oleh_id": (actor or {}).get("id") or "", "jejak": [_jejak("buat", actor, judul)],
            "idempotency_key": (idem_key or "")[:120], "created_at": now, "updated_at": now}
     from pymongo.errors import DuplicateKeyError
-    try:
-        await db[COLL].update_one({"id": vid}, {"$setOnInsert": doc}, upsert=True)
-    except DuplicateKeyError:
-        # G5-C R1 (T5 M8) — dua klik bersamaan: upsert yang kalah pada indeks unik `uq_id` membaca bukti pemenangnya
-        # (pola `hr_pay_inputs.enqueue_input`); nomor yang diambil permintaan ini tidak terpakai (celah nomor).
-        pass
+    for _coba in range(COBA_NOMOR):
+        try:
+            await db[COLL].update_one({"id": vid}, {"$setOnInsert": doc}, upsert=True)
+            break
+        except DuplicateKeyError as exc:
+            if not _tabrakan_nomor(exc):
+                # G5-C R1 (T5 M8) — dua klik bersamaan: upsert yang kalah pada indeks unik `uq_id` membaca bukti
+                # pemenangnya (pola `hr_pay_inputs.enqueue_input`); nomor permintaan ini tidak terpakai (celah nomor).
+                break
+            # G5-C R2 (N7) — tabrakan NOMOR (`uq_number`, mis. deret tergeser data lama): ambil nomor berikutnya.
+            doc["number"] = await _nomor_baru()
+    else:
+        await db.cash_transactions.update_many({"id": {"$in": doc["cash_ids"]}, "bukti_kas_id": vid},
+                                               {"$unset": {"bukti_kas_id": "", "bukti_kas_klaim_pada": ""}})
+        raise _galat(409, PESAN_NOMOR_BENTROK)
     simpan = await _ambil(vid)
     await db.cash_transactions.update_many({"id": {"$in": simpan["cash_ids"]}, "bukti_kas_id": vid},
                                            {"$set": {"bukti_kas_number": simpan["number"]},
                                             "$unset": {"bukti_kas_klaim_pada": ""}})
     return _bentuk(simpan)
+
+
+COBA_NOMOR = 5
+PESAN_NOMOR_BENTROK = ("Nomor bukti kas berikutnya terus bertabrakan dengan bukti yang sudah ada. Periksa deret nomor BKK/BKM "
+                       "di Pengaturan › Penomoran Dokumen, lalu coba lagi.")
+
+
+def _tabrakan_nomor(exc: Exception) -> bool:
+    """G5-C R2 (N7) — `DuplicateKeyError` karena NOMOR bukti (indeks `uq_number`), bukan id. Dibaca dari `keyPattern`
+    (MongoDB ≥ 4.x) atau nama indeks di pesan galat."""
+    detail = getattr(exc, "details", None) or {}
+    pola = detail.get("keyPattern") or detail.get("keyValue") or {}
+    if pola:
+        return "number" in pola
+    pesan = str(exc)
+    return "uq_number" in pesan or "number_1" in pesan
 
 
 async def batal(vid: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
