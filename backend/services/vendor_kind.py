@@ -12,7 +12,7 @@ Tagihan vendor kampanye SENGAJA tidak memakai pagar tulis (F9: vendor kampanye p
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -48,3 +48,67 @@ async def assert_pemasok_produk(sup: Optional[Dict[str, Any]], *, doc_label: str
     await _grp.assert_supplier_not_group_entity(sup, doc_label=doc_label)
     if non_produk(sup):
         raise HTTPException(status_code=409, detail=pesan_bukan_produk(sup or {}, doc_label))
+
+
+# ── G4-C T8 (VB-2, M25) — jenis HUTANG tagihan + saringan izin baca ─────────────────────────────────────────────────
+#: Jenis hutang tagihan = `gl_service.LEDGER_USAHA` / `LEDGER_BIAYA`. Tagihan biaya = `bill_type="expense"` ATAU berpotret
+#: `ap_ledger="biaya"` (tagihan kampanye ke pemasok non-produk, T5) — definisi yang SAMA dengan izin tulis per jenis
+#: (`routers/vendor_bills._izin_jenis`) dan akun hutang jurnal (`gl_service.akun_hutang_dokumen`).
+USAHA, BIAYA = "usaha", "biaya"
+LEDGER = (USAHA, BIAYA)
+LABEL_LEDGER = {USAHA: "Hutang Usaha", BIAYA: "Hutang Biaya"}
+Q_TAGIHAN_BIAYA: Dict[str, Any] = {"$or": [{"bill_type": "expense"}, {"ap_ledger": BIAYA}]}
+Q_TAGIHAN_USAHA: Dict[str, Any] = {"bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": BIAYA}}
+#: Izin LIHAT per jenis hutang (wewenang hanya dari izin, `02_STANDAR.md` §3).
+IZIN_LIHAT = {USAHA: ("vendor_bill", "view"), BIAYA: ("expense_bill", "view")}
+
+
+def ledger_tagihan(bill: Optional[Dict[str, Any]]) -> str:
+    """Jenis hutang satu tagihan (`usaha` | `biaya`)."""
+    b = bill or {}
+    return BIAYA if b.get("bill_type") == "expense" or b.get("ap_ledger") == BIAYA else USAHA
+
+
+async def jenis_terlihat(actor: Optional[Dict[str, Any]]) -> Tuple[str, ...]:
+    """Jenis hutang yang tagihannya boleh DILIHAT pelaku: `usaha` bila memegang `vendor_bill.view`, `biaya` bila
+    memegang `expense_bill.view`. Urutan tetap (usaha dulu)."""
+    from dependencies import has_permission
+    out = []
+    for j in LEDGER:
+        if await has_permission(actor, *IZIN_LIHAT[j]):
+            out.append(j)
+    return tuple(out)
+
+
+def jenis_terlihat_dari_izin(perms: Optional[Dict[str, Any]]) -> Tuple[str, ...]:
+    """Sama dengan `jenis_terlihat`, dari matriks izin yang sudah dimuat (`{sumber_daya: [aksi]}`; None = tanpa saringan,
+    pola pembangun meja `work_desk_service`)."""
+    if perms is None:
+        return LEDGER
+
+    def _pegang(res: str, act: str) -> bool:
+        acts = (perms or {}).get(res) or []
+        return act in acts or "*" in acts
+    return tuple(j for j in LEDGER if _pegang(*IZIN_LIHAT[j]))
+
+
+def ledger_diminta(ledger: Optional[str]) -> str:
+    """Parameter `?ledger=` (kosong = semua jenis). Nilai lain → 400 berkalimat."""
+    v = str(ledger or "").strip()
+    if v and v not in LEDGER:
+        raise HTTPException(status_code=400, detail="Jenis hutang tidak dikenal — pilih 'usaha' (Hutang Usaha) atau "
+                                                    "'biaya' (Hutang Biaya).")
+    return v
+
+
+def saring_tagihan(query: Dict[str, Any], terlihat: Tuple[str, ...], ledger: str = "") -> Dict[str, Any]:
+    """Saringan Mongo tagihan (`vendor_bills`) menurut jenis yang TERLIHAT pelaku dan `?ledger=` yang diminta. Kunci
+    atas kueri (mis. `entity_id` dari `resolve_list_scope`) tidak diubah: syarat jenis masuk ke `$and`. Tidak ada jenis
+    yang boleh terlihat → kueri yang tidak cocok dengan apa pun."""
+    pilih = [j for j in terlihat if not ledger or j == ledger]
+    if len(pilih) == len(LEDGER):
+        return dict(query)
+    syarat = {"id": {"$in": []}} if not pilih else (Q_TAGIHAN_BIAYA if pilih == [BIAYA] else Q_TAGIHAN_USAHA)
+    out = dict(query)
+    out["$and"] = list(query.get("$and") or []) + [syarat]
+    return out

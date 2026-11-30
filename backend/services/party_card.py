@@ -133,7 +133,10 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
 
     lihat_tagihan = "tagihan" in sec
     if lihat_tagihan:
-        bills = [dict(b) for b in await db.vendor_bills.find({"supplier_id": sid, **ent_q}, {"_id": 0})
+        # G4-C T8 (M25) — tagihan biaya hanya bagi pemegang `expense_bill.view` (`vendor_kind.saring_tagihan`).
+        from services import vendor_kind as _vk
+        tagihan_q = _vk.saring_tagihan({"supplier_id": sid, **ent_q}, await _vk.jenis_terlihat(actor))
+        bills = [dict(b) for b in await db.vendor_bills.find(tagihan_q, {"_id": 0})
                  .sort("created_at", -1).to_list(None)]
         for b in bills:
             b["financials"] = bill_financials(b)
@@ -147,7 +150,7 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
                                               "due_soon": 0.0, "overdue": 0.0, "advance": 0.0, "bill_count": 0,
                                               "due_soon_days": hari_pt[e]}
                                           for e in scope_ids}
-        for item in await open_payables({"supplier_id": sid, **ent_q}):
+        for item in await open_payables(tagihan_q):
             e = item["bill"].get("entity_id") or ""
             row = per.setdefault(e, {"entity_id": e, "label": names.get(e, e), "outstanding": 0.0, "due_soon": 0.0,
                                      "overdue": 0.0, "advance": 0.0, "bill_count": 0})

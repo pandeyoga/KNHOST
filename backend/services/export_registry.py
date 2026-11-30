@@ -231,7 +231,10 @@ DATASETS: List[Dict[str, Any]] = [
      # Latihan Keuangan 17 Nov — `outstanding`/`payment_status` tersimpan TIDAK diperbarui saat tagihan dibayar
      # (ap_payment_service hanya menambah `amount_paid`), jadi Sisa/Status bayar di ekspor dulu basi. Dihitung ulang di
      # sini dengan rumus yang sama dengan `vendor_bill_service.bill_financials` (grand − dibayar − selisih ditutup).
-     "stages": [{"$addFields": {"_vb_grand": {"$cond": [{"$gt": [{"$ifNull": ["$grand_total", 0]}, 0]},
+     # G4-C T8 (M25) — tahap pertama: hanya Hutang Usaha (= `vendor_kind.Q_TAGIHAN_USAHA`); tagihan biaya di dataset
+     # `expense_bills` (izin `expense_bill.view`).
+     "stages": [{"$match": {"bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"}}},
+                {"$addFields": {"_vb_grand": {"$cond": [{"$gt": [{"$ifNull": ["$grand_total", 0]}, 0]},
                                                        "$grand_total", {"$ifNull": ["$total_amount", 0]}]},
                                 "_vb_paid": {"$ifNull": ["$amount_paid", 0]},
                                 "_vb_closed": {"$ifNull": ["$ap_variance_closed", 0]}}},
@@ -371,6 +374,20 @@ EXCLUDED_PREFIXES = {"sys_": "Infrastruktur sistem", "ai_": "Cache/riwayat Tanya
 from services.export_registry_more import EXCLUDED_MORE, FINANCE, MORE, STAFF  # noqa: E402
 from services.export_registry_wms import WMS_RFID  # noqa: E402  — FIX-4: dokumen WMS-RFID (EXP-05)
 
+
+
+def _tagihan_biaya() -> Dict[str, Any]:
+    """G4-C T8 (VB-2, M25) — Tagihan Biaya (pemasok non-produk): baris `vendor_bills` berjenis Hutang Biaya
+    (= `vendor_kind.Q_TAGIHAN_BIAYA`), izin `expense_bill.view`. Rumus sisa & status bayar sama dengan dataset
+    `vendor_bills` (yang kini hanya Hutang Usaha); kolom No. PO tidak ada (tagihan biaya tanpa PO)."""
+    vb = next(d for d in DATASETS if d["id"] == "vendor_bills")
+    return {**vb, "id": "expense_bills", "label": "Tagihan Biaya (pemasok non-produk)",
+            "perm": ("expense_bill", "view"),
+            "columns": [c for c in vb["columns"] if c["key"] != "po_number"],
+            "stages": [{"$match": {"$or": [{"bill_type": "expense"}, {"ap_ledger": "biaya"}]}}] + list(vb["stages"][1:])}
+
+
+DATASETS.append(_tagihan_biaya())
 DATASETS += FINANCE + STAFF + MORE + WMS_RFID
 DATASET_BY_ID = {d["id"]: d for d in DATASETS}
 EXCLUDED.update(EXCLUDED_MORE)

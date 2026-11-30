@@ -885,7 +885,10 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "po_id", {"po_id": {"$in": [p["id"] for p in pos]}, "status": {"$in": list(PAYABLE_BILL_STATUSES)}})) \
         if pos else set()
     pos = [p for p in pos if p["id"] not in po_bertagihan]
-    for it in await open_payables(dict(scope or {})):
+    # G4-C T8 (M25) — tagihan biaya hanya untuk pemegang `expense_bill.view`, tagihan usaha hanya untuk pemegang
+    # `vendor_bill.view` (antreannya sendiri tetap berpintu `vendor_bill.view`, `desk_queue_access`).
+    from services import vendor_kind as _vk
+    for it in await open_payables(_vk.saring_tagihan(dict(scope or {}), _vk.jenis_terlihat_dari_izin(perms))):
         due_s = it.get("due") or ""
         if not due_s or due_s > _batas(it["bill"].get("entity_id")):
             continue

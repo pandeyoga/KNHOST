@@ -5189,6 +5189,82 @@ async def layer_gl_audit_2026_09_invariants(db):
 
 
 
+async def layer_expense_bill_invariants(db):
+    """G4-C (VB-2, keputusan F7) — Invarian **TAGIHAN BIAYA** (pemasok non-produk, akun Hutang Biaya).
+
+    INV-VB-01  Setiap tagihan biaya (`bill_type="expense"`) berpotret jenis Hutang Biaya (`ap_ledger="biaya"`), pemasoknya
+               pemasok non-produk (`vendor_kind="non_produk"`), dan jurnal tagihannya mengkredit akun `hutang.biaya` —
+               tidak pernah akun Hutang Usaha. Kalau bocor: hutang biaya bercampur dengan hutang dagang dan rekonsiliasi
+               kedua buku pembantu salah.
+    INV-VB-02  Per PT: Σ sisa tagihan berjenis Hutang Biaya (`posted`/`paid`, `vendor_kind.Q_TAGIHAN_BIAYA`) = saldo akun
+               `hutang.biaya` (semua kode pemetaannya). Selisih = tagihan tanpa jurnal (Posting Gagal belum diulang) atau
+               jurnal ke akun itu tanpa tagihan.
+    """
+    print(f"\n{C}{B}L4-VB — Invarian Tagihan Biaya (G4-C){X}")
+    sys.path.insert(0, "/app/backend")
+    try:
+        from core_utils import to_cents
+        from services import report_basis as rb
+        from services import vendor_kind as vk
+        from services.gl_mapping_service import known_codes
+        from services.vendor_bill_service import bill_financials
+    except Exception as exc:  # noqa: BLE001
+        results["fail"] += 1
+        line("FAIL", R, "INV-VB: layanan G4-C tidak bisa diimpor", str(exc))
+        return
+
+    # ── INV-VB-01 ───────────────────────────────────────────────────────────
+    salah: List[str] = []
+    n = 0
+    kode: Dict[str, Any] = {}
+    async for b in db.vendor_bills.find({"bill_type": "expense"}, {"_id": 0}):
+        n += 1
+        no = b.get("bill_number") or b.get("id")
+        if b.get("ap_ledger") != vk.BIAYA:
+            salah.append(f"{no}: tanpa potret jenis Hutang Biaya")
+        sup = await db.suppliers.find_one({"id": b.get("supplier_id") or ""}, {"_id": 0, "vendor_kind": 1})
+        if not vk.non_produk(sup):
+            salah.append(f"{no}: pemasoknya bukan pemasok non-produk")
+        if b.get("status") not in ("posted", "paid"):
+            continue
+        eid = b.get("entity_id") or ""
+        if eid not in kode:
+            biaya = set(await known_codes("hutang.biaya", eid or None))
+            kode[eid] = (biaya, set(await known_codes("pembelian.hutang", eid or None)) - biaya)
+        k_biaya, k_usaha = kode[eid]
+        async for je in db.journal_entries.find({"source_type": "vendor_bill", "source_id": b.get("id"),
+                                                 "status": {"$ne": "void"}}, {"_id": 0, "lines": 1}):
+            kredit = {ln.get("account_code") for ln in je.get("lines") or [] if float(ln.get("credit") or 0) > 0}
+            if kredit & k_usaha or not kredit & k_biaya:
+                salah.append(f"{no}: jurnal tagihan tidak mengkredit akun Hutang Biaya")
+    if salah:
+        results["fail"] += 1
+        line("FAIL", R, f"INV-VB-01: {len(salah)} pelanggaran pada tagihan biaya", "; ".join(salah[:5]))
+    else:
+        results["pass"] += 1
+        line("PASS", G, f"INV-VB-01: {n} tagihan biaya berjenis Hutang Biaya, dari pemasok non-produk, berjurnal ke "
+                        "akun Hutang Biaya")
+
+    # ── INV-VB-02 ───────────────────────────────────────────────────────────
+    per_pt: Dict[str, int] = {}
+    async for b in db.vendor_bills.find({"status": {"$in": ["posted", "paid"]}, **vk.Q_TAGIHAN_BIAYA}, {"_id": 0}):
+        eid = b.get("entity_id") or ""
+        per_pt[eid] = per_pt.get(eid, 0) + to_cents(bill_financials(b)["outstanding"])
+    ents = set(per_pt) | {e["id"] async for e in db.business_entities.find({}, {"_id": 0, "id": 1}) if e.get("id")}
+    beda: List[str] = []
+    for eid in sorted(ents):
+        gl = await rb.saldo_akun_sen("hutang.biaya", [eid] if eid else None, None, kredit=True)
+        if abs(gl - per_pt.get(eid, 0)) > 100:
+            beda.append(f"{eid or '(tanpa PT)'}: tagihan Rp {per_pt.get(eid, 0) / 100:,.0f} ≠ saldo akun "
+                        f"Rp {gl / 100:,.0f}")
+    if beda:
+        results["fail"] += 1
+        line("FAIL", R, f"INV-VB-02: sisa tagihan biaya ≠ saldo akun Hutang Biaya di {len(beda)} PT", "; ".join(beda[:5]))
+    else:
+        results["pass"] += 1
+        line("PASS", G, f"INV-VB-02: Σ sisa tagihan biaya = saldo akun Hutang Biaya di {len(ents)} PT")
+
+
 def _layer_registry():
     return [
         ("self",        layer0_self_check,                False, ()),
@@ -5228,6 +5304,7 @@ def _layer_registry():
         ("bank",        layer_bank_invariants,            True,  ("INV-BNK",)),
         ("case",        layer_finance_case_invariants,    True,  ("INV-CASE",)),
         ("contrabon",   layer_contra_bon_invariants,      True,  ("INV-CB",)),
+        ("tagihan_biaya", layer_expense_bill_invariants,  True,  ("INV-VB",)),   # G4-C
         ("interco",     layer_interco_invariants,         True,  ("INV-IC",)),
         ("closing",     layer_closing_invariants,         True,  ("INV-CLS",)),
         ("rnd",         layer_rnd_invariants,             True,  ("INV-RND",)),
