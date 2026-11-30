@@ -652,6 +652,9 @@ async def batal(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, An
         await db[COLL].update_one({"id": doc_id}, upd)
     finally:
         await _saga.release(COLL, doc_id, token)
+    if doc.get("dari_mutasi"):   # G3-E1 — Pindah Dana dari mutasi batal sebelum menaut barisnya: penanda baris dilepas
+        from services import bank_line_booking_service as _cdm
+        await _cdm.lepas_tanda_dokumen("fund_transfer", doc_id)
     return _bentuk(await _ambil(doc_id))
 
 

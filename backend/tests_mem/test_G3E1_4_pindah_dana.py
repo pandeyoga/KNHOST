@@ -186,6 +186,27 @@ async def test_G3E1_T4_U7_izin(klien, db, pt, akun, sesi, peran_tanpa_acuan, per
     assert r.status_code == 403, r.text
 
 
+async def test_G3E1_T4_U9_pdn_menunggu_dibatalkan_di_menunya_baris_bebas(klien, db, pt, akun, sesi):
+    """Pindah Dana dari mutasi yang masih menunggu persetujuan dibatalkan di Kas & Bank › Pindah Dana → penanda baris
+    dilepas; baris bisa dicatat dengan jenis lain (dulu tertahan 409 "sedang dicatat sebagai Pindah Dana")."""
+    await resolver.set_value("kontrol.pindah_dana.min_orang", "2", scope_type="entity", scope_id=pt["id"],
+                             actor="uji", reason="uji G3-E1 T4")
+    try:
+        h_fin = await sesi(await akun("finance", entitas=(pt["id"],)), entitas=pt["id"])
+        lid = await _baris(db, pt["id"], A, "out", 70_000)
+        assert (await _catat(klien, h_fin, lid, rekening_lawan_id=C)).json()["hasil"] == "menunggu_persetujuan"
+        d = await db.fund_transfers.find_one({"dari_mutasi.line_id": lid}, {"_id": 0})
+        r = await klien.post(f"/api/fund-transfers/{d['id']}/cancel", headers=pt["h"], json={"alasan": "salah catat"})
+        assert r.status_code == 200, r.text
+        ln = await _line(db, lid)
+        assert not ln.get("dari_mutasi") and ln["catat_generasi"] == 1, ln
+        r = await klien.post(f"{BASE}/{lid}/catat", headers=pt["h"], json={"jenis": "biaya_bank"})
+        assert r.status_code == 200, r.text
+    finally:
+        await resolver.clear_layer("kontrol.pindah_dana.min_orang", scope_type="entity", scope_id=pt["id"],
+                                   actor="uji", reason="pulihkan")
+
+
 async def test_G3E1_T4_U8_invarian_bank(db, capsys):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     vdi = importlib.import_module("verify_data_integrity")

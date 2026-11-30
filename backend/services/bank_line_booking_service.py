@@ -498,7 +498,7 @@ async def catat(line_id: str, isi: Dict[str, Any], actor: Dict[str, Any], entity
     await tolak_tanpa_izin(jenis, actor)
     ln = await brs._line(line_id, entity_ids)
     ent = await _ent_baris(ln, entity_ids, active_entity)
-    _tolak_bila_dokumen_lain(ln, jenis)
+    ln = await _tolak_bila_dokumen_lain(ln, jenis)
     if JENIS[jenis]["golongan"] == "langsung":
         return await catat_langsung(ln, jenis, isi or {}, actor, ent)
     _tolak_bila_ada_ajuan(ln)
@@ -536,7 +536,7 @@ async def catat_langsung(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], ac
     Dipakai juga pintasan lama `bank_recon_service.book_charge`."""
     from core_utils import rupiah, safe_doc
     from services import dual_control
-    _tolak_bila_dokumen_lain(ln, jenis)
+    ln = await _tolak_bila_dokumen_lain(ln, jenis)
     sama = _tolak_bila_ada_ajuan(ln, jenis, isi)
     if sama is not None:
         return {**safe_doc(ln), "hasil": "diajukan", "jenis": jenis, "pesan": _pesan_diajukan(sama)}
@@ -830,12 +830,32 @@ async def _generasi_bebas(ln: Dict[str, Any], coll: str, id_of, mati: Tuple[str,
     raise CatatConflict("Dokumen dari mutasi ini sudah terlalu sering dibatalkan. Minta Admin memeriksanya.")
 
 
-def _tolak_bila_dokumen_lain(ln: Dict[str, Any], jenis: str) -> None:
+async def _tolak_bila_dokumen_lain(ln: Dict[str, Any], jenis: str) -> Dict[str, Any]:
+    """Baris yang sedang dicatat sebagai dokumen lain (diproses / menunggu persetujuan) menahan jenis lain (409).
+    Dokumen yang ternyata sudah dibatalkan di menunya → penanda baris dikosongkan dulu (tidak menahan). → baris."""
     dm = ln.get("dari_mutasi") or {}
+    if dm.get("status") in (DM_PROSES, DM_MENUNGGU) and dm.get("doc_id") and \
+            not await _dokumen_hidup(dm.get("jenis") or "", dm["doc_id"]):
+        await lepas_tanda_dokumen(dm.get("doc_type") or "", dm["doc_id"])
+        return await db.bank_statement_lines.find_one({"id": ln["id"]}, {"_id": 0}) or ln
     if dm.get("status") in (DM_PROSES, DM_MENUNGGU) and dm.get("jenis") != jenis:
         ket = "menunggu persetujuan" if dm["status"] == DM_MENUNGGU else "sedang diproses"
         raise CatatConflict(f"Mutasi ini sedang dicatat sebagai {dm.get('label') or ''} {dm.get('doc_number') or ''} "
                             f"({ket}). Selesaikan atau batalkan dokumen itu dulu.")
+    return ln
+
+
+async def lepas_tanda_dokumen(doc_type: str, doc_id: str) -> None:
+    """Dokumen dari mutasi dibatalkan sebelum menaut barisnya (mis. Pindah Dana yang menunggu persetujuan dibatalkan
+    di Kas & Bank › Pindah Dana): penanda `dari_mutasi` baris yang belum cocok dikosongkan dan generasinya naik, supaya
+    baris bisa dicatat lagi. Efek samping: galat hanya dicatat."""
+    from core_utils import now_iso
+    try:
+        await db.bank_statement_lines.update_many(
+            {"dari_mutasi.doc_type": doc_type, "dari_mutasi.doc_id": doc_id, "status": {"$ne": "matched"}},
+            {"$set": {"dari_mutasi": {}, "updated_at": now_iso()}, "$inc": {"catat_generasi": 1}})
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[G3-E1] penanda %s %s di baris mutasi gagal dikosongkan: %s", doc_type, doc_id, exc)
 
 
 async def _klaim(ln: Dict[str, Any], actor_name: str, syarat: Optional[Dict[str, Any]] = None) -> str:
@@ -1287,8 +1307,9 @@ async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_i
         raise CatatConflict(f"{dm.get('label')} {dm.get('doc_number')} belum bisa dibatalkan: {_pesan_http(exc)}") \
             from exc
     for row in terkait:
+        # `$max` (bukan `$inc`): kait batal dokumen (`lepas_tanda_dokumen`) mungkin sudah menaikkan generasi baris ini.
         await db.bank_statement_lines.update_one({"id": row["id"]}, {
-            "$set": {"dari_mutasi": {}, "updated_at": now_iso()}, "$inc": {"catat_generasi": 1},
+            "$set": {"dari_mutasi": {}, "updated_at": now_iso()}, "$max": {"catat_generasi": _generasi(row) + 1},
             "$push": {"catat_riwayat": {**(row.get("dari_mutasi") or {}), "status": "dibatalkan", "alasan": teks[:500],
                                         "dibatalkan_oleh": nama, "dibatalkan_pada": now_iso()}}})
     return safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
