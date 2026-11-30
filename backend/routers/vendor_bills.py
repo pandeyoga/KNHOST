@@ -886,9 +886,7 @@ async def _klaim_mutasi_bayar(request: Request, line_id: str, payload: VendorBil
     return op
 
 
-def dari_kontrabon(pay: Dict[str, Any]) -> bool:
-    """Entri pembayaran tagihan yang lahir dari pelunasan kontrabon (kas kontrabon atau potongan non-kasnya)."""
-    return bool(pay.get("contra_bon_id")) or str(pay.get("method") or "").startswith("kontrabon")
+from services.bill_payment_void_service import dari_kontrabon  # noqa: E402,F401 — G6-C: satu sumber (impor lama tetap)
 
 
 @router.post("/vendor-bills/{bill_id}/payments/{payment_id}/void")
@@ -899,74 +897,18 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
 
     Perbaikan G4 (X-1) — pelunasan LEWAT KONTRABON (kas bersama semua tagihan kontrabon itu, termasuk potongan non-kas)
     tidak dibatalkan per tagihan: dulu kas kontrabon utuh di-void sementara hanya tagihan ini yang terbuka lagi (buku
-    besar ≠ buku pembantu). → 409, tanpa tulisan; batalkan di tingkat kontrabon (`contra_bon_service.void_payment`)."""
+    besar ≠ buku pembantu). → 409, tanpa tulisan; batalkan di tingkat kontrabon (`contra_bon_service.void_payment`).
+
+    G6-C putaran perbaikan 1 — inti pembatalan (PERIKSA, klaim saga, NB-3, pembalik kas tahan-gagal, pagar selisih/uang
+    muka, G5-B potongan uang muka) pindah ke SATU modul `services/bill_payment_void_service.py`, dipakai juga
+    "Batalkan pencatatan" tagihan biaya dari mutasi."""
+    from services import bill_payment_void_service as bpv
     actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
     await _izin_jenis(actor, bill, "pay")   # G4-C (M25 a)
-    pay = next((p for p in bill.get("payments") or [] if p.get("id") == payment_id), None)
-    if pay and dari_kontrabon(pay):
-        nomor = pay.get("contra_bon_number") or pay.get("contra_bon_id") or "asalnya"
-        raise HTTPException(status_code=409, detail=(f"Pembayaran ini bagian dari kontrabon {nomor}; batalkan "
-                                                     "pembayaran kontrabon itu."))
-    if len((payload.notes or "").strip()) < 5:
-        raise HTTPException(status_code=400, detail="Alasan pembatalan pembayaran wajib (min. 5 karakter).")
-    if not pay or pay.get("voided"):
-        raise HTTPException(status_code=409, detail="Pembayaran tidak ditemukan atau sudah dibatalkan.")
-    if await db.payment_variance_decisions.count_documents({"bill_id": bill_id, "status": {"$ne": "reversed"}}) \
-            or await db.cash_transactions.count_documents({"ref_type": "ap_advance", "ref_id": bill_id, "status": {"$ne": "void"}}):
-        raise HTTPException(status_code=409, detail="Bill ini punya keputusan selisih/uang muka — batalkan keputusan itu dulu.")
-    if pay.get("method") == "uang_muka:deduction" and pay.get("pemakaian_id"):
-        # G5-B putaran 1 (butir 2; ruling pemimpin) — potongan uang muka (bayar tagihan / faktur jasa makloon): klaim
-        # tagihan, jurnal potongan dibalik, pemakaian batal & kembali ke kolam, tagihan terbuka lagi.
-        from services import uang_muka_pemakaian_service as _ump
-        baru = await _ump.batalkan_potongan(bill, pay, payload.notes.strip(), actor)
-        if baru.get("po_id"):
-            await sync_po_billing(baru["po_id"])
-        return _hydrate(safe_doc(baru))
-    txn = await db.cash_transactions.find_one({"id": pay.get("cash_txn_id")}, {"_id": 0}) or {}
-    # PK-21 — yang menahan hanya pencocokan nyata (`reconciled_amount`); tanda manual lama tidak bisa dilepas lagi.
-    if float(txn.get("reconciled_amount") or 0) > 0:
-        raise HTTPException(status_code=409, detail="Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
-    # Pelatihan 18 Nov (uji variasi V5) — pembayaran bertanggal MAJU (mis. 15 Des) yang dibatalkan hari ini dulu dibalik
-    # bertanggal hari ini: November mendapat Dr Bank / Cr Hutang tanpa jurnal aslinya (saldo kas & hutang menggelembung
-    # sampai 15 Des). Pembalik tidak boleh sebelum jurnal aslinya (aturan yang sama dengan `gl_service.reverse_entry`):
-    # tanggal pembalik = tanggal kas asli bila masih di depan, selain itu hari ini (perilaku lama).
-    from services.book_date import tanggal_buku
-    try:
-        tgl_kas = tanggal_buku(txn.get("txn_date")) if txn.get("txn_date") else ""
-    except ValueError:
-        tgl_kas = ""
-    tgl_balik = tgl_kas if tgl_kas and tgl_kas > tanggal_buku() else ""
-    try:
-        await gl_service.preflight_posting(bill.get("entity_id", ""), tgl_balik or now_iso())
-    except gl_service.ClosedPeriodError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    amount = round(float(pay.get("amount") or 0), 2)
-    claimed = await db.vendor_bills.find_one_and_update(
-        {"id": bill_id, "payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}},
-        {"$set": {"payments.$.voided": True, "payments.$.voided_at": now_iso(), "payments.$.voided_by": actor["name"],
-                  "payments.$.void_reason": payload.notes, "status": "posted", "updated_at": now_iso()},
-         "$inc": {"amount_paid": -amount},
-         "$push": {"timeline": timeline_entry("payment_voided", "Pembayaran dibatalkan", actor["name"],
-                                              f"{rupiah(amount)} · {payload.notes}")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if not claimed:
-        raise HTTPException(status_code=409, detail="Pembayaran sedang/sudah dibatalkan.")
-    rev = None
-    if txn:
-        from services import cash_ledger   # PK-20 — jurnal asal dipastikan ada lewat pembuat kas
-        await cash_ledger.ensure_posted(txn["id"])
-        rev = await gl_service.post_cash_void(txn["id"], label=txn.get("number", ""), created_by=actor["name"],
-                                              date=tgl_balik)
-        await db.cash_transactions.update_one({"id": txn["id"]}, {"$set": {
-            "status": "void", "updated_at": now_iso(), "void_journal_entry_id": (rev or {}).get("id", "")}})
-    if bill.get("po_id"):   # G4-C — tagihan tanpa PO (biaya, kampanye) tidak punya ringkasan PO
-        await sync_po_billing(bill["po_id"])
-    await audit(actor["name"], "vendor_bill_payment_voided", "vendor_bill", bill_id,
-                {"payment_id": payment_id, "amount": amount, "cash": txn.get("number", ""),
-                 "reversal_je": (rev or {}).get("number", "")}, reason=payload.notes)
-    return _hydrate(safe_doc(await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})))
+    baru = await bpv.batalkan_pembayaran(bill, payment_id, payload.notes or "", actor)
+    return _hydrate(safe_doc(baru))
 
 
 

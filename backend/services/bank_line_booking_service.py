@@ -1797,6 +1797,16 @@ async def _batal_dokumen_asal(jenis: str, doc_id: str, alasan: str, actor: Dict[
     raise ValueError(PESAN_JENIS)
 
 
+async def _periksa_batal_dokumen(jenis: str, doc_id: str, alasan: str) -> None:
+    """PERIKSA tanpa tulisan pembatalan dokumen dari mutasi (sebelum `_unlink`). Tagihan biaya: semua penolakan batal
+    tagihan + batal pembayaran (`expense_bill_service.periksa_batal_dari_mutasi`)."""
+    if jenis == J_TB:
+        from services import expense_bill_service as ebs
+        bill = await db.vendor_bills.find_one({"id": doc_id}, {"_id": 0})
+        if bill:
+            await ebs.periksa_batal_dari_mutasi(bill, alasan)
+
+
 async def _dokumen_hidup(jenis: str, doc_id: str) -> bool:
     if jenis == "pindah_dana":
         from services import fund_transfer_service as fts
@@ -1859,6 +1869,8 @@ async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_i
         await lepas_tanda_dokumen(dm.get("doc_type") or "", dm["doc_id"])
         return safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
     await gl.preflight_posting(ent, ln.get("stmt_date") or "")
+    # G6-C putaran perbaikan 1 — semua penolakan pembatalan dokumen diperiksa SEBELUM tautan dilepas / uang dibalik.
+    await _periksa_batal_dokumen(jenis, dm["doc_id"], teks)
     terkait = await db.bank_statement_lines.find(
         {"dari_mutasi.doc_type": dm.get("doc_type"), "dari_mutasi.doc_id": dm["doc_id"]}, {"_id": 0}).to_list(10)
     dilepas = []
