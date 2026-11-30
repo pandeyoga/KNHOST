@@ -60,6 +60,8 @@ DINAMIS: Dict[Pair, Tuple[str, str]] = {
     ("ai_template", "*"): ("routers/ai_analytics.py", 'has_permission(user, "ai_template", tpl["id"])'),
     # G2-C1 (M7 b) — izin memutuskan dokumen sendiri: satu aksi per aksi kontrol dua orang, diperiksa satu pintu.
     ("putus_sendiri", "*"): ("services/dual_control.py", 'has_permission(aktor or {}, "putus_sendiri", aksi)'),
+    # G3-C — visibilitas nominal: satu aksi per kelompok aktif (`nominal_registry.AKTIF`), dibaca satu pintu redaktor.
+    ("nominal", "*"): ("services/nominal.py", "held = set((perms or {}).get(reg.SUMBER_DAYA) or [])"),
 }
 #: Golongan 4 — menunggu unit KP-T4. KP-T4 selesai: kosong, dan harus tetap kosong.
 MENUNGGU_KPT4: Dict[Pair, str] = {}

@@ -435,6 +435,64 @@ async def migrate_commission_earner_permission() -> Dict[str, Any]:
     return {"diberi": granted}
 
 
+G3C_NOMINAL_MIGRATION_ID = "g3c:izin-nominal"
+
+
+async def migrate_nominal_permission() -> Dict[str, Any]:
+    """G3-C — sekali jalan (`g3c:izin-nominal`): aksi `nominal.<kelompok>` untuk SETIAP peran di matriks tersimpan
+    (bawaan & kustom, ber- maupun tanpa peran acuan) yang HARI INI melihat angka kelompok itu (`nominal_registry.SUMBER`
+    — aturan yang sama dengan preset bawaan). Admin (terkunci) memegang semua kelompok aktif lewat
+    `bootstrap.ensure_locked_role_defaults` (pasangan bawaannya). Akibatnya hari pertama
+    tidak ada yang berubah (M40); sesudahnya pemilik mencabut kelompok dari peran (mis. peran kustom "Admin Sales tanpa
+    harga"). Pasangan bawaan dicatat di `defaults_applied` supaya `sync_permission_modules` tidak menambahkannya ke peran
+    bawaan yang hari ini memang tidak melihat angka itu (izin sumbernya dicabut Admin). Dipanggil `bootstrap.
+    run_bootstrap` sesudah migrasi G2-B, sebelum `sync_permission_modules`."""
+    from nominal_registry import SUMBER_DAYA, kelompok_awal
+    record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0})
+    if not record or record.get("migrations_applied") is None or \
+            G3C_NOMINAL_MIGRATION_ID in (record.get("migrations_applied") or []):
+        return {"diberi": {}}
+    matrix: Dict[str, Any] = record.get("matrix") or {}
+    customs = {c["id"]: c async for c in db.custom_roles.find({}, {"_id": 0})}
+    granted: Dict[str, List[str]] = {}
+    for rid, perms in matrix.items():
+        if not isinstance(perms, dict):
+            continue
+        acts = list(perms.get(SUMBER_DAYA) or [])
+        new = [a for a in kelompok_awal(perms) if a not in acts]
+        if new:
+            perms[SUMBER_DAYA] = acts + new
+            granted[rid] = new
+    patch: Dict[str, Any] = {}
+    applied = record.get("defaults_applied")
+    if applied is not None:
+        for rid, mods in DEFAULT_PERMISSIONS.items():
+            if mods.get(SUMBER_DAYA):
+                done = applied.setdefault(rid, {})
+                cur = list(done.get(SUMBER_DAYA) or [])
+                done[SUMBER_DAYA] = cur + [a for a in mods[SUMBER_DAYA] if a not in cur]
+        patch["defaults_applied"] = applied
+    if granted:
+        patch.update({"matrix": matrix, "updated_at": now_iso()})
+    update: Dict[str, Any] = {"$addToSet": {"migrations_applied": G3C_NOMINAL_MIGRATION_ID}}
+    if patch:
+        update["$set"] = patch
+    await db.permission_settings.update_one({"id": "default"}, update)
+    for cid in granted:
+        if cid in customs:
+            await db.custom_roles.update_one({"id": cid}, {"$set": {
+                "levels": {k: v["level"] for k, v in levels_of(matrix.get(cid) or {}).items()}, "updated_at": now_iso()}})
+    if granted:
+        from services.field_visibility import invalidate
+        invalidate()
+        from dependencies import audit
+        await audit("Sistem (migrasi G3-C)", "role_nominal_permission_migrated", "permission_settings", "default",
+                    {f"{SUMBER_DAYA}.{k}": sorted(r for r, acts in granted.items() if k in acts)
+                     for k in sorted({a for acts in granted.values() for a in acts})},
+                    reason="G3-C — visibilitas nominal per kelompok; pemberian awal = yang hari ini melihat angkanya")
+    return {"diberi": granted}
+
+
 PRT5_MIGRATION_ID = "prt5:katalog"
 
 
