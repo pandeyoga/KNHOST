@@ -185,10 +185,19 @@ async def boleh_buka(actor: Dict[str, Any], t: Dict[str, Any], *, view_team: boo
     return ids is None or t.get("assignee_id") in ids
 
 
-async def ambil(actor: Dict[str, Any], tugas_id: str, *, view_team: bool) -> Dict[str, Any]:
-    """Pagar IDOR: bukan pelaksana/pemberi → butuh `task.view_team` dalam cakupan; selain itu 404 (tidak membocorkan ada)."""
+async def ambil(actor: Dict[str, Any], tugas_id: str, *, view_team: bool, ctx: Any) -> Dict[str, Any]:
+    """Pagar IDOR: tugas harus di cakupan PT sesi (`ctx`) seketat daftarnya — PT aktif; mode Semua PT = PT penugasan
+    (`entity_scope.assert_active_entity_access`; tinjauan akhir G4 Tugas I-2) — lalu bukan pelaksana/pemberi → butuh
+    `task.view_team` dalam cakupan data. Selain itu 404 (tidak membocorkan ada)."""
+    from entity_scope import assert_active_entity_access
     t = await db.todo_tasks.find_one({"id": tugas_id}, {"_id": 0})
-    if not t or not await boleh_buka(actor, t, view_team=view_team):
+    if not t:
+        raise _gagal(404, "Tugas tidak ditemukan.")
+    try:
+        assert_active_entity_access(t, "todo_tasks", ctx)
+    except HTTPException:
+        raise _gagal(404, "Tugas tidak ditemukan.")
+    if not await boleh_buka(actor, t, view_team=view_team):
         raise _gagal(404, "Tugas tidak ditemukan.")
     return t
 
@@ -253,7 +262,9 @@ async def tugaskan_ulang(actor: Dict[str, Any], t: Dict[str, Any], assignee_id: 
     """Pindah pelaksana (izin `task.assign` dicek router). Tugas harus masih aktif; pelaksana baru diberi tahu."""
     if t["status"] not in AKTIF:
         raise _gagal(409, "Hanya tugas yang masih aktif yang dapat ditugaskan ulang.")
-    p = actor if assignee_id == actor.get("id") else await _penerima(assignee_id, t["entity_id"])
+    # Tinjauan akhir G4 Tugas I-2 — alih ke DIRI SENDIRI juga diperiksa (dulu dilewati: tugas PT lain bisa dipegang akun
+    # yang tidak ditugaskan di PT itu).
+    p = await _penerima(assignee_id, t["entity_id"])
     t2 = await _simpan(t["id"], {"assignee_id": p["id"], "assignee_name": p.get("name", ""), "status": STATUS_TERBUKA,
                                  "overdue_notified_at": "", "perlu_periksa": bool(t.get("perlu_periksa")) and p["id"] != t.get("created_by_id")},
                        {"status": {"$in": list(AKTIF)}})
