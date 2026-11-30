@@ -226,7 +226,8 @@ async def test_MNT3_U8_customer_view_saja_tanpa_nominal(klien, data, peran_tanpa
 
 async def test_MNT3_U8b_admin_semua_bagian(klien, kepala_admin, data):
     j = (await klien.get(f"/api/customers/{data['C']}/360", headers=kepala_admin)).json()
-    assert j["sections_allowed"] == ["ringkasan", "tagihan", "pembayaran", "denda_kasus", "tindak_lanjut",
+    # G4-A — bagian "Pesanan & Surat Jalan" (`pesanan_sj`) sesudah kepala.
+    assert j["sections_allowed"] == ["ringkasan", "pesanan_sj", "tagihan", "pembayaran", "denda_kasus", "tindak_lanjut",
                                      "rekening_koran", "riwayat"]
     assert j["credit"]["credit_limit"] is not None and isinstance(j["order_history"], list)
 

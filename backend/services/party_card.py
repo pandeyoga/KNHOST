@@ -23,6 +23,7 @@ Izin = Tuple[str, str]
 #: Bagian kartu pelanggan → izin (salah satu cukup). Urutan = urutan tampil di layar.
 CUSTOMER_SECTIONS: Sequence[Tuple[str, Sequence[Izin]]] = (
     ("ringkasan", (("payment_plan", "view"), ("credit_profile", "view"))),   # kepala: eksposur, plafon, lewat tempo
+    ("pesanan_sj", (("order", "view"), ("wms", "view"))),                     # G4-A — Pesanan & Surat Jalan berbarang
     ("tagihan", (("payment_plan", "view"),)),                                # Tagihan & Jadwal
     ("pembayaran", (("ar_receipt", "view"),)),                               # kwitansi, deposit, saldo kredit
     ("denda_kasus", (("penalty", "view"), ("finance_case", "view"))),        # Denda & Kasus

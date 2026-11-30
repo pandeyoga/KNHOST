@@ -281,6 +281,11 @@ KUNCI_BIAYA_OD = frozenset({"cost_price", "margin_pct", "default_margin_pct", "s
 KUNCI_BIAYA_BARIS_SO_OD = frozenset({"cost_price", "margin_pct", "unit_cost"})
 #: MN-T3 (K-18) — nominal kredit/piutang kartu pelanggan yang DIKOSONGKAN tanpa izin bagian ringkasan (kelompok piutang;
 #: dibaca `party_card`). Bagian kartu yang tertutup sama sekali tetap K-18; angka di bagian terbuka ikut redaktor.
+#: G4-A — kunci uang daftar Surat Jalan kartu (harga pesanan per barang, nilai tagihan SJ).
+KUNCI_KARTU_SJ = frozenset({"price", "billed_amount"})
+#: G4-A — kunci uang daftar kartu kelompok piutang (denda, kasus, rekening koran) — `debit` tidak cocok pola uang.
+KUNCI_KARTU_PIUTANG = frozenset({"amount", "debit", "credit", "balance", "opening_balance", "closing_balance",
+                                 "penalty_amount", "base_amount", "accrued", "paid_amount", "outstanding"})
 KUNCI_KARTU_PELANGGAN = ("credit_limit", "deposit_balance", "ar_outstanding", "outstanding", "overdue_amount",
                          "available_credit", "store_credit_balance", "credit")
 
@@ -297,6 +302,20 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "setor_pajak": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_SETOR_PAJAK, "pola": True, "teks": True},
+    # G4-A (Kartu Bagian 1; 12-NM-07) — daftar kartu pihak. Kolom tidak pernah hilang: angka → "••••" per kelompok.
+    # Pesanan, Surat Jalan, jadwal tagihan = rantai pesanan (harga, total, bayar, sisa, nilai tagihan SJ; M36 d).
+    # `amplop_ikut` = kunci akar amplop berhalaman yang ikut disamarkan (jadwal tagihan: `totals`).
+    "kartu_pesanan": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN | KUNCI_KARTU_SJ, "pola": True,
+                      "teks": True, "amplop_ikut": ("totals",)},
+    # Denda, kasus, rekening koran pelanggan — kelompok `piutang` (rencana; izin lahir G9-A).
+    "kartu_piutang": {"kelompok": ("piutang",), "kunci": KUNCI_KARTU_PIUTANG, "pola": True, "teks": True},
+    # Kartu pemasok: kepala `/360`, tagihan, kontrabon, pembayaran — `hutang` (+ `harga_beli` untuk PO di `/360`).
+    "kartu_hutang": {"kelompok": ("hutang", "harga_beli"), "kunci": frozenset(), "pola": True, "teks": True},
+    # PO, retur beli, biaya masuk — `harga_beli` (rencana).
+    "kartu_pembelian": {"kelompok": ("harga_beli",), "kunci": frozenset(), "pola": True, "teks": True},
+    # Penerimaan barang (GRN) di kartu pemasok — qty, roll, satuan; tanpa nominal (terdaftar supaya isian uang baru
+    # di daftar ini wajib diklasifikasi ulang).
+    "kartu_penerimaan": {"kelompok": (), "kunci": frozenset(), "pola": False, "teks": False},
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -314,6 +333,15 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/md/desk$", "meja:md"),
     (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
+    # G4-A (Kartu Bagian 1) — daftar kartu pelanggan & pemasok.
+    (r"^/api/customers/[^/]+/card/(orders|shipments)$", "kartu_pesanan"),
+    (r"^/api/customers/[^/]+/billing-schedule$", "kartu_pesanan"),
+    (r"^/api/customers/[^/]+/card/(penalties|cases)$", "kartu_piutang"),
+    (r"^/api/customers/[^/]+/statement$", "kartu_piutang"),
+    (r"^/api/suppliers/[^/]+/360$", "kartu_hutang"),
+    (r"^/api/suppliers/[^/]+/card/(tagihan|kontrabon|pembayaran)$", "kartu_hutang"),
+    (r"^/api/suppliers/[^/]+/card/(po|retur|biaya_masuk)$", "kartu_pembelian"),
+    (r"^/api/suppliers/[^/]+/card/penerimaan$", "kartu_penerimaan"),
     (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard)$", "kpi_penjualan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),

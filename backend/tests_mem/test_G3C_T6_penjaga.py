@@ -151,7 +151,9 @@ async def test_G3C_T6_U6_sapuan_peran_tersamar_tanpa_angka(klien, db, peran_tanp
              "/api/desks/so-tracker", "/api/sales-admin/desk", "/api/finance/desk", "/api/md/desk",
              "/api/warehouse-admin/desk", f"/api/customers/{cid}/360", "/api/sales/kpi", "/api/sales/order-dashboard",
              "/api/sales/my-rank", "/api/home/sales", "/api/home/manager", "/api/approvals/queue",
-             "/api/approvals/queue-board/sales_order", "/api/approvals/backlog?oldest=8"]
+             "/api/approvals/queue-board/sales_order", "/api/approvals/backlog?oldest=8",
+             # G4-A — daftar kartu pelanggan (Pesanan & Surat Jalan) terdaftar sejak lahir.
+             f"/api/customers/{cid}/card/orders", f"/api/customers/{cid}/card/shipments"]
     from services import nominal
 
     def _yang_dinilai(url: str, body):

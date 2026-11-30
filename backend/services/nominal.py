@@ -122,7 +122,9 @@ def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
         return obj
     di = aturan.get("di")
     if isinstance(obj, dict) and "items" in obj and ("page" in obj or "page_size" in obj):
-        di = ("items",)   # amplop daftar berhalaman (`pagination.envelope`): `total` = jumlah baris, bukan uang
+        # amplop daftar berhalaman (`pagination.envelope`): `total` = jumlah baris, bukan uang. G4-A — `amplop_ikut` =
+        # kunci akar lain di amplop yang berisi uang (jadwal tagihan kartu: `totals`).
+        di = ("items",) + tuple(aturan.get("amplop_ikut") or ())
     if di and isinstance(obj, dict):
         out = {k: (_walk(v, aturan, False) if k in di else v) for k, v in obj.items()}
     else:
