@@ -2492,6 +2492,7 @@ Collection:  petty_expenses  Prefix: exp_ (turunan PT + Idempotency-Key; tanpa k
 Router:      routers/petty_expenses.py (`/api/kas-kecil/pengeluaran`; lihat `petty_expense.view`, draf/bukti/catat
              `petty_expense.create`, batal draf orang lain & anulir `petty_expense.void`)
 Service:     services/petty_expense_service.py
+Component:   features/pettycash/PengeluaranKasKecilView.jsx (Kas & Bank › Kas Kecil, chip Pengeluaran)
 Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, tanggal)
 **SCOPED** (`entity_id` = PT aktif saat dibuat = PT rekening kas kecil).
 
@@ -2527,6 +2528,7 @@ Router:      routers/reimbursements.py (`/api/kas-kecil/reimbursement`; lihat `r
              hanya klaim sendiri; draf/bukti/ajukan `create`; setujui/tolak `approve` + Aturan Persetujuan
              `reimbursement`; bayar `pay`; batal klaim orang lain & anulir `void`)
 Service:     services/reimbursement_service.py
+Component:   features/pettycash/ReimbursementView.jsx (Kas & Bank › Kas Kecil, chip Reimbursement)
 Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, created_at) · (entity_id, hutang.status)
 **SCOPED** (`entity_id` = PT aktif saat dibuat).
 
@@ -2564,6 +2566,8 @@ Router:      routers/cash_vouchers.py (`/api/bukti-kas`; lihat & cetak `cash_vou
              per transaksi / gabung / dari mutasi `cash_voucher.create`, batal `cash_voucher.void`)
 Service:     services/cash_voucher_service.py · cetak `pdf_resolvers.resolve_cash_voucher` (jenis `cash_voucher_out` /
              `cash_voucher_in`)
+Component:   features/finance/buktikas/BuktiKasModal.jsx (tombol Bukti kas: baris Transaksi Kas, baris tercocok Rekonsiliasi
+             Bank, rincian jurnal kas, rincian pengeluaran/klaim) · BuktiKasView.jsx (bagian Bukti kas di Transaksi Kas)
 Index:       uq_id (unik) · uq_number (unik) · (entity_id, jenis, status, tanggal) · (cash_ids, status)
 **SCOPED** (`entity_id` = PT kas-nya).
 

@@ -568,6 +568,27 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   (kolom tetap, "Rp ••••"; kelompok piutang/hutang/harga beli masih `rencana`). Indeks `shipments (order_id, created_at)`,
   `goods_receipts (partner_id, created_at)`. Uji `test_KP1_kartu_pelanggan.py`, `test_KP1_kartu_pemasok.py`, jest
   `kartuPihak1*`.
+- 2026-11-30 G5-C kas kecil + bukti kas (KK-1, BK-1; N8, N13, N14, tambahan pemilik 1; keputusan O7-1…O7-6; O7-7 potong
+  gaji MENUNGGU pemilik, tidak dibangun; rencana `docs/superpowers/plans/2026-11-29-g5-c-kas-kecil-bkk.md`). Kas & Bank ›
+  Kas Kecil dua chip baru (tanpa menu baru):
+  **Pengeluaran** — belanja kecil langsung dari rekening Kas Kecil (O7-6), berkategori master LPJ (O7-1), draf → bukti →
+  Catat = kas keluar + jurnal Dr beban kategori / Cr kas kecil lewat `create_cash`; di atas batas **lokasi** rekening
+  (`kontrol.pengeluaran_kas_kecil.batas_nominal`, berlapis grup → PT → lokasi, bawaan Rp 1.000.000, O7-2) atau jumlah
+  orang "2" → menunggu orang kedua (Setujui/Tolak, pengaju tidak memutus sendiri, Aturan Persetujuan `petty_expense`,
+  antrean Pusat Persetujuan); PPN di nota ditandai, nominal penuh ke beban; F8 & anggaran akun+kategori diperiksa; Anulir
+  beralasan = jurnal balik + kas batal. **Reimbursement** — klaim karyawan tanpa uang muka (O7-5): baris berkategori,
+  uang dikeluarkan oleh saya / karyawan HR, Ajukan → Setujui berjurnal Dr beban / Cr Hutang Reimburse (2-1650, pemetaan
+  `kas_bank.hutang_reimburse`; Posting Gagal `reimbursement_claim`) → dibayar **Finance** (kas keluar Dr hutang / Cr kas)
+  atau **lewat slip gaji** dipilih per klaim (masukan gaji disahkan ke komponen pendapatan ber-akun hutang reimburse yang
+  dibuat HR; tanpa komponen → 409); Laporan Hutang Reimburse memuat klaim terbuka; Anulir beralasan. **Bukti Kas Keluar /
+  Masuk** (O7-3/O7-4): dokumen bernomor `{KODE PT}/BKK-YYMM-NNNN` / `BKM-…` (Penomoran `bkk`/`bkm`) menunjuk 1…n kas satu
+  rekening & arah, bawaan per transaksi, Finance boleh menggabung; tidak menjurnal; cetak registri PDF
+  (`cash_voucher_out|in`); tombol di baris Transaksi Kas, bagian Bukti kas (daftar + Gabung), baris tercocok
+  **Rekonsiliasi Bank**, rincian jurnal kas, rincian pengeluaran/klaim. Izin baru `petty_expense.*`,
+  `reimbursement.*`, `cash_voucher.*` (migrasi `g5c:izin-kas-kecil` dari izin kas/LPJ lama); pengaturan baru
+  `kas.pengeluaran_lampiran`, `kas.reimbursement_cara_bayar`, `kas.reimbursement_lampiran`, `kontrol.pengeluaran_kas_kecil.*`,
+  `kontrol.reimbursement.*`. Koleksi `petty_expenses`, `reimbursement_claims`, `cash_vouchers`. Uji `test_G5C_T1…T5`,
+  jest `g5cKasKecil`, `g5cBuktiKas`.
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).

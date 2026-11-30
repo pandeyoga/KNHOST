@@ -129,6 +129,7 @@ async def test_G5C_T5_U6_cetak_registri_bkk(klien, db, pt):
     assert "Bukti Kas Keluar" in html and b["number"] in html and k["number"] in html
     assert "6-4000" in html   # akun lawan dari jurnal kas manual Operasional
     assert "Diterima oleh" in html
+    assert "empat puluh ribu" in html.lower()   # terbilang total
 
 
 async def test_G5C_T5_U7_izin_cetak_dan_daftar(klien, db, pt, akun, sesi, peran_tanpa_acuan, peran_manajer_kosong):
