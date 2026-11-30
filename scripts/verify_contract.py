@@ -96,6 +96,8 @@ CANONICAL_COLLECTIONS = {
     "hr_payroll_runs", "hr_statutory_remittances",
     # ── G1-B (TAX-S) — setor pajak (PPN, PPh 23, PPh 4(2)) per PT; kas keluar `ref_type="tax_remittance"` ──
     "tax_remittances",
+    # ── G4-E (N5-1) — tugas manual & templat berulang per PT ──
+    "todo_tasks", "todo_templates",
     # ── KM-T1 (blueprint) — Meja Insentif: target per PT (kunci baru), komponen, versi definisi, dua fakta turunan ──
     "sales_targets", "incentive_components", "incentive_definitions", "fact_shipment_sales", "fact_collections",
     # ── KM-T3 (blueprint) — lembar insentif (dokumen keputusan, potret angka dasar per baris) ──

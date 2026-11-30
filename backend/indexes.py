@@ -279,6 +279,16 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("masa", A), ("jenis", A), ("status", A)],
         [("entity_id", A), ("tanggal_setor", D), ("created_at", D)],
     ],
+    # G4-E (N5-1) — tugas per PT: daftar "tugas saya" (pelaksana, status, tenggat) & "dibuat saya"; tugas berulang lahir idempoten
+    # (`id` turunan templat+periode+penerima: uq_id).
+    "todo_tasks": [
+        [("entity_id", A), ("assignee_id", A), ("status", A), ("due_sort", A)],
+        [("entity_id", A), ("created_by_id", A), ("status", A)],
+        [("template_id", A), ("period_key", A)],
+    ],
+    "todo_templates": [
+        [("entity_id", A), ("active", A)],
+    ],
     "hr_pay_inputs": [               # PY-T1 — antrean masukan komponen gaji (unik `source_key`: REQUIRED_UNIQUE_INDEXES)
         [("entity_id", A), ("pay_period", A), ("status", A)],
         [("used_run_id", A)],
@@ -645,6 +655,8 @@ ID_INDEX_COLLECTIONS: List[str] = [
     # G1-B (TAX-S) — setor pajak: id dari kunci idempotensi (`trm_` + SHA-1), upsert bersamaan = satu draf; kas setoran
     # menunjuknya lewat `ref_id`.
     "tax_remittances",
+    # G4-E (N5-1) — tugas: id turunan templat+periode+penerima (upsert bersamaan = satu tugas) atau kunci klien.
+    "todo_tasks", "todo_templates",
 ]
 # FIX-7 (butir 7, FIX-5 §8.7) — koleksi bisnis/master lain yang dicari per `id` di jalur permintaan (sensus kode: ≥ 3
 # pemakaian `find_one/update_one({"id": …})`; sensus data acuan 10 Nov 2026: 0 `id` kembar di semua kandidat).
