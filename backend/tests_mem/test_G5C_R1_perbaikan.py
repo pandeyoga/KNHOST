@@ -727,3 +727,23 @@ async def test_R1_T5M4_cetak_tidak_menjumlah_kas_batal(klien, db, pt):
     assert out["totals"][0] == {"label": "Total", "value": fmt_rp(30_000), "strong": True}
     assert out["totals"][1]["value"] == fmt_rp(20_000) and "batal" in out["totals"][1]["label"]
     assert out["_amount"] == 30_000 and "tiga puluh ribu" in out["terbilang"].lower()
+
+
+async def test_R1_T5M5_nomor_bukti_memakai_tanggal_bukti(klien, db, pt):
+    """Penomoran BKK diganti sisipan YYYYMM → bukti untuk kas bulan lalu bernomor bulan kas itu, bukan bulan ini."""
+    from datetime import date, timedelta
+    lalu = (date.fromisoformat(HARI).replace(day=1) - timedelta(days=1)).replace(day=15).isoformat()
+    put = {"entity_id": "all", "width": 4, "reset": "bulanan", "reason": "uji G5-C R1 sisipan tanggal"}
+    r = await klien.put("/api/doc-numbering/bkk", headers=pt["h"], json={**put, "prefix": "BKK-", "date_token": "YYYYMM"})
+    assert r.status_code == 200, r.text
+    try:
+        r = await klien.post("/api/cash-transactions", headers={**pt["h"], "Idempotency-Key": f"g5cr1-k-{next(_n)}"},
+                             json={"cash_type": "kas_kecil", "direction": "out", "amount": 9_000,
+                                   "category": "operasional", "description": "kas bulan lalu", "account_id": KK,
+                                   "txn_date": lalu})
+        assert r.status_code == 200, r.text
+        b = (await klien.post(BK, headers={**pt["h"], "Idempotency-Key": "g5cr1-tgl"},
+                              json={"cash_ids": [r.json()["id"]]})).json()
+        assert f"BKK-{lalu[:4]}{lalu[5:7]}-" in b["number"], b["number"]
+    finally:
+        await klien.put("/api/doc-numbering/bkk", headers=pt["h"], json={**put, "prefix": "BKK-", "date_token": "YYMM"})

@@ -229,8 +229,10 @@ async def buat(cash_ids: List[str], actor: Dict[str, Any], entity_ids: List[str]
     tanggal = max(_tanggal(k.get("txn_date")) for k in kas)
     yymm = tanggal[2:4] + tanggal[5:7]
     eid = acuan.get("entity_id") or ""
+    # G5-C R1 (T5 M5) — `at` = tanggal bukti: sisipan tanggal yang diganti di Penomoran (mis. YYYYMM) tetap memakai
+    # bulan kas, bukan jam sekarang (awalan berstempel YYMM tetap untuk format bawaan, KPT5a).
     nomor = await next_doc_number(COLL, "number", f"BKK-{yymm}-" if arah == "out" else f"BKM-{yymm}-", width=4,
-                                  entity_id=eid)
+                                  entity_id=eid, at=datetime.strptime(tanggal, "%Y-%m-%d"))
     rek = await db.bank_accounts.find_one({"id": acuan.get("account_id")}, {"_id": 0, "name": 1, "location_id": 1}) or {}
     items = [_item(k) for k in kas]
     doc = {"id": vid, "number": nomor, "jenis": jenis, "direction": arah, "entity_id": eid,
