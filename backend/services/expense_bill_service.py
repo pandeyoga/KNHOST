@@ -417,9 +417,36 @@ async def tolak(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dic
     return safe_doc(baru)
 
 
+async def _periksa_pembalik(bill: Dict[str, Any]) -> None:
+    """G4-C R1 (I6-1) — PERIKSA (P2) baris jurnal pembalik SEBELUM klaim saga: Dr↔Cr jurnal asal tagihan, tanggal hari ini
+    (`reverse_vendor_bill`), lewat `preflight_entry` (pemetaan, akun aktif, periode). Gagal → 409 berkalimat, tanpa
+    tulisan. Tagihan tanpa jurnal asal (Posting Gagal) tidak punya pembalik."""
+    from services import gl_service as gl
+    je = await db.journal_entries.find_one({"source_type": "vendor_bill", "source_id": bill["id"],
+                                            "status": {"$ne": "void"}}, {"_id": 0, "lines": 1, "number": 1})
+    if not je:
+        return
+    lines = [{"account_code": ln.get("account_code"), "debit": float(ln.get("credit") or 0),
+              "credit": float(ln.get("debit") or 0), "description": ln.get("description", "")}
+             for ln in je.get("lines") or []]
+    try:
+        await gl.preflight_entry(lines=lines, entity_id=bill.get("entity_id") or "", date=now_iso(),
+                                 source_type="vendor_bill_reversal")
+    except gl.ClosedPeriodError as exc:
+        raise HTTPException(status_code=409, detail=f"{exc} Tidak ada yang berubah.") from exc
+    except ValueError as exc:   # JournalValidationError dkk. (mis. akun beban nonaktif sesudah tagihan dibukukan)
+        raise HTTPException(status_code=409, detail=(f"Jurnal pembalik tagihan {bill.get('bill_number') or ''} belum bisa "
+                                                     f"diterbitkan: {exc}. Tidak ada yang berubah.")) from exc
+
+
 async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Batal: draf / menunggu (tanpa jurnal) atau terposting yang BELUM dibayar dan tidak dipegang kontrabon (jurnal
-    pembalik `reverse_vendor_bill`, P7; periode hari ini diperiksa dulu). Alasan wajib."""
+    pembalik `reverse_vendor_bill`, P7; periode hari ini diperiksa dulu). Alasan wajib.
+
+    G4-C R1 (I6-1) — terposting: PERIKSA baris pembalik dulu (`_periksa_pembalik`), lalu klaim saga, lalu pembalik lewat
+    pintu tahan-gagal `post_durable(field="void_gl_status", raise_on_fail=True)`. Pembalik gagal → `void_gl_status=failed`,
+    kunci dilepas, tagihan tetap terposting, 409 (batal bisa diulang). M6-4 — tagihan yang jurnal asalnya gagal (tanpa
+    jurnal) → `gl_status`/`void_gl_status = not_required` (keluar dari Posting Gagal: tagihan batal tidak dibukukan)."""
     from dependencies import audit
     from pymongo import ReturnDocument
     from services import atomic_claim as _saga
@@ -449,14 +476,23 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
         from services import gl_service as gl
         from services.book_date import periksa_periode_dokumen_409
         await periksa_periode_dokumen_409(bill.get("entity_id") or "", None, jenis="pembatalan tagihan")
-        await _saga.claim("vendor_bills", bill["id"], "vendor_bill_cancel",
-                          precondition={"status": "posted", "amount_paid": {"$not": {"$gt": 0.01}}},
-                          actor=actor.get("name", ""))
+        await _periksa_pembalik(bill)
+        klaim = await _saga.claim("vendor_bills", bill["id"], "vendor_bill_cancel",
+                                  precondition={"status": "posted", "amount_paid": {"$not": {"$gt": 0.01}}},
+                                  actor=actor.get("name", ""))
         try:
-            await gl.reverse_vendor_bill(bill, reason=alasan, actor_name=actor.get("name", ""))
-        except Exception as exc:  # noqa: BLE001 — kunci dibiarkan + alasan tercatat (Kunci Saga)
-            await _saga.mark_failed("vendor_bills", bill["id"], f"reverse_vendor_bill: {exc}")
-            raise
+            await gl.post_durable(
+                "vendor_bills", bill["id"],
+                lambda: gl.reverse_vendor_bill(bill, reason=alasan, actor_name=actor.get("name", "")),
+                source_type="vendor_bill_reversal", source_id=bill["id"], field="void_gl_status", raise_on_fail=True)
+        except Exception as exc:  # noqa: BLE001 — `void_gl_status=failed` sudah tertulis; kunci dilepas, batal bisa diulang
+            await _saga.release("vendor_bills", bill["id"], ((klaim or {}).get("saga_lock") or {}).get("token", ""))
+            raise HTTPException(status_code=409, detail=(
+                f"Jurnal pembalik tagihan {bill.get('bill_number') or ''} gagal diterbitkan: {str(exc)[:200]}. Tagihan "
+                "tetap terposting; perbaiki penyebabnya lalu batalkan lagi.")) from exc
+        if (await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0, "gl_status": 1}) or {}).get("gl_status") \
+                == "failed":
+            akhir = {**akhir, "gl_status": "not_required", "gl_error": ""}   # M6-4 — jurnal asal tak pernah terbit
         baru = await db.vendor_bills.find_one_and_update(
             {"id": bill["id"]}, {**_saga.finish_set(akhir), "$push": {"timeline": tl}},
             projection={"_id": 0}, return_document=ReturnDocument.AFTER)

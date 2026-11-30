@@ -90,13 +90,6 @@
    "alasan": "pembalik tagihan pemasok"
   },
   {
-   "lokasi": "services/expense_bill_service.py:batalkan",
-   "fungsi_gl": "reverse_vendor_bill",
-   "jumlah": 1,
-   "pemilik": "G4-C",
-   "alasan": "pembalik tagihan biaya — pola cancel_vendor_bill (periode diperiksa, klaim saga, gagal = kunci + alasan, status tidak berubah); penanda tahan-gagal pembalik tagihan menyusul bersama cancel_vendor_bill"
-  },
-  {
    "lokasi": "routers/vendor_bills.py:void_vendor_bill_payment",
    "fungsi_gl": "post_cash_void",
    "jumlah": 1,
