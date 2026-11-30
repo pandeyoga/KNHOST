@@ -52,15 +52,15 @@ dari **Transaksi Kas**, dari **Rekonsiliasi Bank** (tambahan pemilik 1), dan dar
 
 | Butir | Keadaan di HEAD | Status |
 |---|---|---|
-| 14-KK-01 kas kecil hanya ke 6-4000 | kas manual tetap 3 kategori kata kunci (`cashCategories.js`, `gl_service._cash_out_contra`) | berlaku → T2 (pintu baru berkategori master; kas manual tidak diubah) |
-| 14-KK-02 reimbursement tanpa PD tidak ada | `create_settlement` wajib PD cair (`cash_advance_service.py:1106-1113`) | berlaku → T4/T5 |
+| 14-KK-01 kas kecil hanya ke 6-4000 | kas manual tetap 3 kategori kata kunci (`cashCategories.js`, `gl_service._cash_out_contra`) | berlaku → T1 (pintu baru berkategori master; kas manual tidak diubah) |
+| 14-KK-02 reimbursement tanpa PD tidak ada | `create_settlement` wajib PD cair (`cash_advance_service.py:1106-1113`) | berlaku → T3/T4 |
 | 14-KK-03 Setoran Modal keluar | ditutup G1-A (`cash_ledger.periksa_kategori_arah`) | tidak berlaku — bukti `test_G1A_T4_prive_modal.py` |
-| 14-KK-04 vendor/PPN/lampiran per baris | LPJ tanpa vendor/PPN; lampiran di tingkat LPJ | sebagian → pengeluaran punya pihak, PPN termasuk (ditandai) & lampiran (T2); LPJ tidak diubah |
+| 14-KK-04 vendor/PPN/lampiran per baris | LPJ tanpa vendor/PPN; lampiran di tingkat LPJ | sebagian → pengeluaran punya pihak, PPN termasuk (ditandai) & lampiran (T1); LPJ tidak diubah |
 | 14-KK-05 potong gaji kekurangan kas / PD | O7-7 menunggu pemilik | ditahan (H4/keputusan) |
-| 14-KK-06 belanja kecil showroom | pintu = Pengeluaran kas kecil dengan rekening kas kecil lokasi (T2); "Beli tunai" stok = paket showroom G7-B | sebagian |
-| 14-BK-01 BKK/BKM bukan dokumen | `docPrint.js:216-258` cetak browser bernomor jurnal; registri tanpa kas | berlaku → T6/T8 |
-| 14-BK-02 satu bukti banyak transaksi | tidak ada | berlaku → T6 |
-| Inventaris `cash`/`pkk` tunda "BK-1 (G5-C)" | `doc_print_inventory.NOT_PRINTED` | diperbarui T6 |
+| 14-KK-06 belanja kecil showroom | pintu = Pengeluaran kas kecil dengan rekening kas kecil lokasi (T1); "Beli tunai" stok = paket showroom G7-B | sebagian |
+| 14-BK-01 BKK/BKM bukan dokumen | `docPrint.js:216-258` cetak browser bernomor jurnal; registri tanpa kas | berlaku → T5/T7 |
+| 14-BK-02 satu bukti banyak transaksi | tidak ada | berlaku → T5 |
+| Inventaris `cash`/`pkk` tunda "BK-1 (G5-C)" | `doc_print_inventory.NOT_PRINTED` | diperbarui T5 |
 
 ## Global Constraints
 
@@ -94,22 +94,22 @@ dari **Transaksi Kas**, dari **Rekonsiliasi Bank** (tambahan pemilik 1), dan dar
 | Fitur / data | Status | Perubahan / uji |
 |---|---|---|
 | Kas manual (`routers/cash.py`) + PKK | tidak diubah | Pengeluaran kas kecil = pintu terpisah; kas manual tetap 3 kategori (14-KK-01 ditutup lewat pintu baru, bukan merombak kas manual) |
-| Pembuat kas `cash_ledger` | ikut berubah (label) | `REF_LABEL` + `petty_expense`, `reimbursement_claim`; uji pesan kas ganda menyebut label (T2) |
-| Transaksi Kas — anulir baris | ikut berubah (layar) | Kas turunan pengeluaran/reimbursement: "Anulir lewat Pengeluaran kas kecil / Reimbursement" (`REF_LABEL` layar), server menolak void langsung (aturan lama `ref_type` ≠ manual) — uji T2 |
-| Dana tetap kas kecil (`petty_float_service`) | ikut berubah | Rincian isi ulang memberi label baris pengeluaran & reimburse dibayar; rumus `dana tetap − saldo − panjar` tetap: uji usulan naik sebesar pengeluaran (T2) |
-| Anggaran (`budget_service`) | ikut berubah | Pengeluaran & reimbursement diperiksa terhadap anggaran akun dan kategori; realisasi kategori ikut menghitung pengeluaran & reimbursement (dulu hanya LPJ) — uji T2/T4 |
+| Pembuat kas `cash_ledger` | ikut berubah (label) | `REF_LABEL` + `petty_expense`, `reimbursement_claim`; uji pesan kas ganda menyebut label (T1) |
+| Transaksi Kas — anulir baris | ikut berubah (layar) | Kas turunan pengeluaran/reimbursement: "Anulir lewat Pengeluaran kas kecil / Reimbursement" (`REF_LABEL` layar), server menolak void langsung (aturan lama `ref_type` ≠ manual) — uji T1 |
+| Dana tetap kas kecil (`petty_float_service`) | ikut berubah | Rincian isi ulang memberi label baris pengeluaran & reimburse dibayar; rumus `dana tetap − saldo − panjar` tetap: uji usulan naik sebesar pengeluaran (T1) |
+| Anggaran (`budget_service`) | ikut berubah | Pengeluaran & reimbursement diperiksa terhadap anggaran akun dan kategori; realisasi kategori ikut menghitung pengeluaran & reimbursement (dulu hanya LPJ) — uji T1/T3 |
 | Kategori pengeluaran (`expense_categories`) | cukup diverifikasi | Dipakai apa adanya per PT (`list_expense_categories(entity_id=…)`); kategori nonaktif ditolak |
-| Kontrol dua orang (`kontrol_aksi`, tab Kontrol dua orang) | ikut berubah | Aksi baru `pengeluaran_kas_kecil` (batas per lokasi Rp 1.000.000) dan `reimbursement` (batas 0); izin `putus_sendiri.*` lahir otomatis (T1) |
-| Pusat Persetujuan (`approval_backlog_service.QUEUES`, `approval_kinds`) | ikut berubah | Dua antrean + dua jenis; pintu approve/reject `guard_door`; penjaga INV-APPR-01 (T3/T4) |
-| Posting Gagal | ikut berubah | Kas pengeluaran/bayar reimburse gagal jurnal → "Transaksi Kas" (yang ada); jurnal klaim gagal → sumber baru "Klaim reimbursement" (T4) |
-| Laporan hutang reimburse (`reimburse_payables`) + bayar per baris | ikut berubah | Klaim disetujui jalur Finance ikut terhitung (karyawan, umur) — uji T4 |
-| Penggajian (komponen & masukan) | ikut berubah | `hr_pay_inputs.SOURCE_TYPES` + `reimbursement`; masukan disahkan otomatis; jurnal gaji Dr 2-1650 (komponen berakun) — uji T5 |
+| Kontrol dua orang (`kontrol_aksi`, tab Kontrol dua orang) | ikut berubah | Aksi baru `pengeluaran_kas_kecil` (batas per lokasi Rp 1.000.000) dan `reimbursement` (batas 0); izin `putus_sendiri.*` lahir otomatis (T2/T3) |
+| Pusat Persetujuan (`approval_backlog_service.QUEUES`, `approval_kinds`) | ikut berubah | Dua antrean + dua jenis; pintu approve/reject `guard_door`; penjaga INV-APPR-01 (T2/T3) |
+| Posting Gagal | ikut berubah | Kas pengeluaran/bayar reimburse gagal jurnal → "Transaksi Kas" (yang ada); jurnal klaim gagal → sumber baru "Klaim reimbursement" (T3) |
+| Laporan hutang reimburse (`reimburse_payables`) + bayar per baris | ikut berubah | Klaim disetujui jalur Finance ikut terhitung (karyawan, umur) — uji T3 |
+| Penggajian (komponen & masukan) | ikut berubah | `hr_pay_inputs.SOURCE_TYPES` + `reimbursement`; masukan disahkan otomatis; jurnal gaji Dr 2-1650 (komponen berakun) — uji T4 |
 | O7-7 potong gaji kekurangan kas / PD | ditahan | Tidak dibangun (menunggu pemilik) |
-| Penomoran Dokumen (`doc_number_kinds`) | ikut berubah | Jenis `exp`, `rmb`, `bkk`, `bkm` (per PT; BKK/BKM bersisipan YYMM, ulang bulanan) — uji nomor (T2/T4/T6) |
-| Registri PDF + naskah (N3) + inventaris dokumen (G3-D) | ikut berubah | `cash_voucher_out`/`cash_voucher_in`; `KIND_PRINT` bkk/bkm; `NOT_PRINTED` exp/rmb; `cash`/`pkk` diperbarui; `INVENTARIS_JENIS_DOKUMEN.md` dibangkitkan ulang (T6) |
-| Visibilitas nominal (G3-C) | ikut berubah | `JALUR` tiga awalan baru, `JENIS`, `CETAK` dua jenis, `PAPAN_SETUJU` dua antrean (kelompok `kas_bank`, rencana) — uji penjaga T6/G3C |
-| Rekonsiliasi Bank (`ReconLinesTable`) | ikut berubah (layar) | Tombol "Bukti kas" di baris tercocok; server `GET/POST /api/bukti-kas/mutasi/{line_id}` (T6/T8). Inti pencatatan mutasi tidak disentuh |
-| Rincian jurnal (`JournalDetailModal`) | ikut berubah | Jurnal kas yang sudah punya bukti → cetak lewat registri; tanpa bukti → tombol lama tetap (T8) |
+| Penomoran Dokumen (`doc_number_kinds`) | ikut berubah | Jenis `exp`, `rmb`, `bkk`, `bkm` (per PT; BKK/BKM bersisipan YYMM, ulang bulanan) — uji nomor (T1/T3/T5) |
+| Registri PDF + naskah (N3) + inventaris dokumen (G3-D) | ikut berubah | `cash_voucher_out`/`cash_voucher_in`; `KIND_PRINT` bkk/bkm; `NOT_PRINTED` exp/rmb; `cash`/`pkk` diperbarui; `INVENTARIS_JENIS_DOKUMEN.md` dibangkitkan ulang (T1/T3/T5) |
+| Visibilitas nominal (G3-C) | ikut berubah | `JALUR` tiga awalan baru, `JENIS`, `CETAK` dua jenis, `PAPAN_SETUJU` dua antrean (kelompok `kas_bank`, rencana) — uji penjaga T1/T5/G3C |
+| Rekonsiliasi Bank (`ReconLinesTable`) | ikut berubah (layar) | Tombol "Bukti kas" di baris tercocok; server `GET/POST /api/bukti-kas/mutasi/{line_id}` (T5/T7). Inti pencatatan mutasi tidak disentuh |
+| Rincian jurnal (`JournalDetailModal`) | ikut berubah | Jurnal kas yang sudah punya bukti → cetak lewat registri; tanpa bukti → tombol lama tetap (T7) |
 | Jejak Dokumen (IA-10) | belum | BKK/BKM ↔ kas belum menjadi simpul jejak (catatan lanjut; kas tetap simpul) |
 | Showroom (G7-B) | catatan | Rekening kas kecil lokasi dipotret (`location_id`) di pengeluaran & bukti; batas per lokasi siap dipakai |
 | Tutup buku (butir reimbursement belum dibayar) | belum | Ditempatkan audit di langkah 11 (satu kali menyentuh daftar periksa) |
@@ -135,30 +135,18 @@ dari **Transaksi Kas**, dari **Rekonsiliasi Bank** (tambahan pemilik 1), dan dar
 
 ---
 
-### Task 1: Fondasi — izin, kontrol dua orang, pengaturan
+### Task 1: Pengeluaran kas kecil — izin, draf, lampiran, catat langsung, anulir
 
-**Files:** `backend/permissions_config.py`, `backend/access_modules.py`, `backend/services/custom_role_service.py`,
-`backend/bootstrap.py`, `backend/kontrol_aksi.py`, `backend/config_catalog_kontrol.py`, `backend/config_catalog_finance.py`,
-`backend/config_registry.py` (sub-judul), `backend/services/petty_expense_service.py` (baru: `batas_lokasi`,
-`aturan_lampiran`), `backend/services/reimbursement_service.py` (baru: `aturan_lampiran`, `cara_bayar_boleh`),
-`backend/tests_mem/test_G5C_T1_fondasi.py`, `test_KFT1_izin_pengaturan.py`, `test_PRT9_izin_bawaan.py`.
+Penjaga INV-PERM-01 (`test_PRT5_U12`) menuntut setiap izin diperiksa server di commit yang sama, dan uji G2-C1 U3
+menuntut izin pemutus aksi kontrol sudah ada: izin dan aksi kontrol lahir di tugas yang memasang endpointnya.
 
-**Interfaces:** `petty_expense_service.batas_lokasi(entity_id, location_id) -> float`;
-`aturan_lampiran(entity_id) -> str`; `reimbursement_service.cara_bayar_boleh(entity_id) -> list[str]`.
-
-- [ ] Uji MERAH: kunci terdaftar dengan bawaan & lingkup (batas pengeluaran berlapis lokasi: nilai lokasi menang atas
-  PT, PT lain tidak ikut); dua aksi kontrol muncul di `/settings/dual-control`; izin baru di DEFAULT_PERMISSIONS
-  Admin/Manajer/Finance; izin `putus_sendiri.<aksi>` ada; migrasi memberi izin ke peran kustom pemegang izin lama
-  (sekali, idempoten); `verify_config_text`/`verify_config_convention` 0 pelanggaran untuk kunci baru.
-- [ ] Implementasi → HIJAU (+ KFT1/PRT9 disesuaikan, KFIN01 hijau).
-- [ ] Commit `[G5-C] T1 …`.
-
-### Task 2: Pengeluaran kas kecil — draf, lampiran, catat langsung, anulir
-
-**Files:** `petty_expense_service.py`, `backend/routers/petty_expenses.py` (baru), `backend/server.py`,
+**Files:** `petty_expense_service.py` (baru), `backend/routers/petty_expenses.py` (baru), `backend/server.py`,
+`backend/permissions_config.py`, `backend/access_modules.py`, `services/custom_role_service.py` + `bootstrap.py`
+(migrasi `g5c:izin-kas-kecil`), `backend/config_catalog_finance.py` + `config_registry.py` (sub-judul, `kas.pengeluaran_lampiran`),
 `backend/doc_number_kinds.py` (`exp`), `services/doc_print_inventory.py` (`exp`), `services/cash_ledger.py`
 (`REF_LABEL`), `services/petty_float_service.py` (label rincian), `services/budget_service.py` (realisasi kategori),
-`backend/nominal_registry.py`, `docs/dokumen/INVENTARIS_JENIS_DOKUMEN.md`, `backend/tests_mem/test_G5C_T2_pengeluaran.py`.
+`backend/nominal_registry.py`, `docs/dokumen/INVENTARIS_JENIS_DOKUMEN.md`, `backend/tests_mem/test_G5C_T1_pengeluaran.py`, `test_KFT1_izin_pengaturan.py`,
+`test_PRT9_izin_bawaan.py`.
 
 **Interfaces:** `GET/POST /api/kas-kecil/pengeluaran`, `GET/PATCH /{id}`, `POST /{id}/lampiran` (multipart),
 `GET|DELETE /{id}/lampiran/{att}`, `POST /{id}/catat`, `POST /{id}/batal`, `POST /{id}/anulir`, `GET /aturan?account_id=`.
@@ -170,28 +158,31 @@ dari **Transaksi Kas**, dari **Rekonsiliasi Bank** (tambahan pemilik 1), dan dar
   batas → 409; lampiran `selalu` tanpa lampiran → 400; PPN termasuk ditandai, jurnal tetap penuh ke beban; anulir →
   jurnal balik, kas void, status `dianulir`; void kas langsung dari Transaksi Kas ditolak; dana tetap: usulan isi ulang
   naik sebesar pengeluaran + label rincian; peran tanpa acuan `petty_expense.create` → 200, Manajer-kosong → 403.
-- [ ] Implementasi → HIJAU. Commit T2.
+- [ ] Implementasi → HIJAU. Commit T1.
 
-### Task 3: Pengeluaran di atas batas — orang kedua
+### Task 2: Pengeluaran di atas batas — orang kedua
 
-**Files:** `petty_expense_service.py` (`setujui`, `tolak`, potret), router (`/approve`, `/reject`),
+**Files:** `petty_expense_service.py` (`setujui`, `tolak`, potret), router (`/approve`, `/reject`), izin
+`petty_expense.approve` (+ migrasi), `backend/kontrol_aksi.py` + `config_catalog_kontrol.py` (aksi `pengeluaran_kas_kecil`,
+batas berlapis lokasi),
 `services/approval_backlog_service.py`, `backend/approval_kinds.py`, `nominal_registry.PAPAN_SETUJU`,
-`scripts/guardrails/verify_approval_queues.py`, `backend/tests_mem/test_G5C_T3_pengeluaran_orang_kedua.py`.
+`scripts/guardrails/verify_approval_queues.py`, `backend/tests_mem/test_G5C_T2_pengeluaran_orang_kedua.py`.
 
 - [ ] Uji MERAH: > batas lokasi → `menunggu_persetujuan`, tanpa kas, potret {batas lokasi, sebab}; batas lokasi lain /
   PT lain tidak ikut; pengaju menyetujui sendiri (tanpa izin putus sendiri, ada pemegang lain) → 403; orang lain →
   kas atas nama pengaju + `disetujui_oleh`; satu-satunya pemegang izin → boleh, tercatat; batas diturunkan sesudah
   diajukan tidak menggeser potret; tolak (alasan ≥ 5) → `ditolak`; batal pengaju → `dibatalkan`; antrean Pusat
   Persetujuan menghitung; lampiran `di_atas_batas` wajib saat diajukan.
-- [ ] Implementasi → HIJAU. Commit T3.
+- [ ] Implementasi → HIJAU. Commit T2.
 
-### Task 4: Reimbursement karyawan — klaim, persetujuan berjurnal, bayar Finance
+### Task 3: Reimbursement karyawan — klaim, persetujuan berjurnal, bayar Finance
 
-**Files:** `reimbursement_service.py`, `backend/routers/reimbursements.py` (baru), `backend/server.py`,
+**Files:** `reimbursement_service.py` (baru), `backend/routers/reimbursements.py` (baru), `backend/server.py`, izin
+`reimbursement.*` (+ migrasi), aksi kontrol `reimbursement`, `kas.reimbursement_lampiran`, `kas.reimbursement_cara_bayar`,
 `services/gl_service.py` (`post_reimbursement_claim`), `services/posting_registry.py` (sumber `reimbursement_claim`),
 `services/cash_advance_service.py` (`reimburse_payables` + klaim), `services/budget_service.py`, `doc_number_kinds`
 (`rmb`), inventaris, `approval_backlog_service`, `approval_kinds`, `nominal_registry`, `cash_ledger.REF_LABEL`,
-`backend/tests_mem/test_G5C_T4_reimbursement.py`.
+`backend/tests_mem/test_G5C_T3_reimbursement.py`.
 
 - [ ] Uji MERAH: draf berbaris kategori → ajukan → setujui → jurnal Dr beban per kategori / Cr hutang reimburse
   (pemetaan PT), hutang `open`; bayar Finance → kas `reimbursement_claim` Dr hutang / Cr kas, hutang `paid`, dua bayar
@@ -199,25 +190,26 @@ dari **Transaksi Kas**, dari **Rekonsiliasi Bank** (tambahan pemilik 1), dan dar
   failed + Posting Gagal → ulang → satu jurnal, hutang open; pengaju menyetujui sendiri (min_orang 2) → 403; tolak /
   batal; anulir sebelum dibayar → jurnal balik; sesudah dibayar → 409; laporan hutang reimburse memuat klaim; peran
   tanpa acuan → 200, Manajer-kosong → 403; karyawan tanpa izin approve hanya melihat klaimnya sendiri.
-- [ ] Implementasi → HIJAU. Commit T4.
+- [ ] Implementasi → HIJAU. Commit T3.
 
-### Task 5: Reimbursement lewat slip gaji
+### Task 4: Reimbursement lewat slip gaji
 
 **Files:** `reimbursement_service.py` (`_komponen_gaji`, kirim masukan, status turunan, anulir), `services/hr_pay_inputs.py`
-(`SOURCE_TYPES`), `backend/tests_mem/test_G5C_T5_reimbursement_gaji.py`.
+(`SOURCE_TYPES`), `backend/tests_mem/test_G5C_T4_reimbursement_gaji.py`.
 
 - [ ] Uji MERAH: cara `slip_gaji` tanpa komponen PT berakun hutang reimburse → 409 berpesan; karyawan tanpa data HR →
   400; dengan komponen → disetujui = jurnal pengakuan + satu masukan gaji disahkan (kunci sumber per klaim, tidak
   ganda); jurnal gaji dari masukan itu Dr 2-1650 (bukan beban gaji); `kas.reimbursement_cara_bayar=finance` → slip
   ditolak; bayar Finance untuk klaim slip → 409; anulir sebelum masukan terpakai → masukan dibatalkan + jurnal balik.
-- [ ] Implementasi → HIJAU. Commit T5.
+- [ ] Implementasi → HIJAU. Commit T4.
 
-### Task 6: BKK/BKM — dokumen bukti kas, gabung, cetak registri, dari mutasi
+### Task 5: BKK/BKM — dokumen bukti kas, gabung, cetak registri, dari mutasi
 
-**Files:** `cash_voucher_service.py`, `backend/routers/cash_vouchers.py` (baru), `backend/server.py`, `backend/idempotency.py`,
+**Files:** `cash_voucher_service.py` (baru), `backend/routers/cash_vouchers.py` (baru), `backend/server.py`,
+`backend/idempotency.py`, izin `cash_voucher.*` (+ migrasi),
 `doc_number_kinds` (`bkk`, `bkm`), `services/pdf_resolvers.py` (`resolve_cash_voucher` + dua jenis), `nominal_registry`
 (`CETAK`, `JALUR`, `JENIS`), `services/doc_print_inventory.py`, `docs/dokumen/INVENTARIS_JENIS_DOKUMEN.md`,
-`backend/tests_mem/test_G5C_T6_bukti_kas.py`.
+`backend/tests_mem/test_G5C_T5_bukti_kas.py`.
 
 **Interfaces:** `GET/POST /api/bukti-kas`, `GET /api/bukti-kas/{id}`, `GET /api/bukti-kas/kas/{cash_id}`,
 `GET /api/bukti-kas/calon?account_id&direction&dari&sampai`, `POST /api/bukti-kas/{id}/batal`,
@@ -230,9 +222,9 @@ dari **Transaksi Kas**, dari **Rekonsiliasi Bank** (tambahan pemilik 1), dan dar
   `cash_voucher.view`; baris mutasi tercocok (catat biaya bank / cocokkan) → bukti untuk kas baris itu, kedua kali →
   bukti yang sama; baris belum cocok → 409; kas di bukti dianulir → rincian bukti menandai; penjaga inventaris & nominal
   hijau.
-- [ ] Implementasi → HIJAU. Commit T6.
+- [ ] Implementasi → HIJAU. Commit T5.
 
-### Task 7: Layar Kas Kecil — Pengeluaran & Reimbursement
+### Task 6: Layar Kas Kecil — Pengeluaran & Reimbursement
 
 **Files:** `frontend/src/features/pettycash/PettyCashView.jsx`, `PengeluaranKasKecilView.jsx` (baru),
 `ReimbursementView.jsx` (baru), `kasKecilDokumenParts.jsx` (baru), `frontend/src/features/pettycash/__tests__/g5cKasKecil.test.js`.
@@ -241,9 +233,9 @@ dari **Transaksi Kas**, dari **Rekonsiliasi Bank** (tambahan pemilik 1), dan dar
   kategori + rekening + kunci idempotensi; > batas → tombol "Ajukan"; rincian: Setujui/Tolak menurut izin, Anulir
   beralasan, Bayar (reimbursement Finance), bukti kas.
 - [ ] Implementasi → HIJAU; `verify_ui_standard`, `verify_entity_label`, `verify_custom_modals` tanpa baris baru.
-  Commit T7.
+  Commit T6.
 
-### Task 8: Layar Bukti kas — Transaksi Kas, Rekonsiliasi, rincian jurnal
+### Task 7: Layar Bukti kas — Transaksi Kas, Rekonsiliasi, rincian jurnal
 
 **Files:** `frontend/src/features/finance/buktikas/BuktiKasModal.jsx`, `BuktiKasView.jsx`, `buktiKasApi.js` (baru),
 `frontend/src/features/purchasing/CashManagementView.jsx`, `frontend/src/features/finance/bank/ReconLinesTable.jsx`,
@@ -251,11 +243,11 @@ dari **Transaksi Kas**, dari **Rekonsiliasi Bank** (tambahan pemilik 1), dan dar
 
 - [ ] Uji MERAH (jest): Transaksi Kas punya bagian "Bukti kas" (daftar, gabung, cetak) dan tombol per baris; baris
   rekonsiliasi tercocok punya "Bukti kas" (buat/buka/cetak); rincian jurnal kas berbukti mencetak lewat registri.
-- [ ] Implementasi → HIJAU; penjaga layar tanpa baris baru. Commit T8.
+- [ ] Implementasi → HIJAU; penjaga layar tanpa baris baru. Commit T7.
 
-### Task 9: Dokumen ikut berubah
+### Task 8: Dokumen ikut berubah
 
 **Files:** `ENTITY_REGISTRY.md`, `memory/PRD.md`, `docs/KN_32_GLOSARIUM_BAHASA_ANTARMUKA.md` (istilah BKK/BKM,
 reimbursement), rencana ini (centang).
 
-- [ ] Catat koleksi & field baru; fitur di PRD; istilah. Commit T9.
+- [ ] Catat koleksi & field baru; fitur di PRD; istilah. Commit T8.
