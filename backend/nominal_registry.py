@@ -250,9 +250,15 @@ def kelompok_awal(perms: Mapping[str, Any]) -> Tuple[str, ...]:
 #: dikecualikan di `POLA_BUKAN_UANG` (uji dinamis T6 menangkap kebocoran, uji T2/T3 menangkap salah samar).
 POLA_UANG = (r"(price|amount|subtotal|dpp|ppn|grand|paid|outstanding|balance|sisa|nilai|value|revenue|omzet|harga|"
              r"tagihan|refund|deposit|cost|biaya|komisi|commission|plafon|credit|nominal|bayar|piutang|hutang|setor|"
-             r"total|margin|bruto|neto|gross|exposure|overdue|discount_amount|billing)")
+             r"total|margin|bruto|neto|gross|exposure|overdue|discount_amount|billing|savings)")
+#: Tinjauan akhir G3 (I-3) — pengecualian satuan (`unit$`, `^unit`) tidak berlaku untuk kunci berakar uang
+#: (`…price_per_unit`, `savings_per_unit`, `unit_price_net`): dulu `savings_per_unit` lolos dan bersama diskon % membuka
+#: harga normal & harga diminta (M36 d).
+_UANG_SATUAN = r"(?:price|harga|cost|biaya|savings|nilai|value|amount|margin|tagihan)"
 POLA_BUKAN_UANG = (r"(percent|_pct$|^pct|rate$|_rate|factor|_days$|^days|count|qty|quantity|rolls|rank|_id$|_ids$|"
-                   r"_at$|^at$|number|_no$|label|name|status|unit$|^unit|basis|source|mode|kind|type|code|version|"
+                   r"_at$|^at$|number|_no$|label|name|status|"
+                   r"^(?!.*" + _UANG_SATUAN + r").*unit$|^unit(?!_?" + _UANG_SATUAN + r")|"
+                   r"basis|source|mode|kind|type|code|version|"
                    r"page|limit|index|seq|level|score|orders|items|lines|customers|products|rows|shown|_by$|note|"
                    r"reason_label|warning|hours|_hold$|flag|^is_|^has_|_ok$|allowed|required|^can_|tenor|term)")
 #: Kunci uang EKSPLISIT dokumen penjualan (SO, sample, harga khusus, Pesanan Khusus) — menang atas `POLA_BUKAN_UANG`.
@@ -267,6 +273,9 @@ KUNCI_PENJUALAN = frozenset({
     "avg_order_value", "value", "total_value", "omzet", "komisi", "commission",
     # Tinjauan akhir G3 (I-2) — nilai nota kredit retur jual (namanya memuat "note" yang dikecualikan pola).
     "credit_note_amount",
+    # Tinjauan akhir G3 (I-3) — turunan harga dalam satu rantai (M36 d): selisih harga khusus per satuan, harga per
+    # satuan negosiasi Pesanan Khusus (sekarang & sebelumnya), kelebihan uang pembatalan SO yang pindah ke titipan.
+    "savings_per_unit", "price_per_unit", "previous_price_per_unit", "excess",
 })
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
