@@ -721,3 +721,78 @@ async def test_G6B_T5_U27_f1_lanjut_sesudah_gagal_tidak_kehilangan_bahan(klien, 
                                               {"_id": 0, "roll_id": 1}).to_list(50)
     assert pakai and len(pakai) == len({m["roll_id"] for m in pakai})
     assert await wip_spk(db, mko) == 0.0 and await rekon_wip() == awal
+
+
+async def ekor_float(db, mko):
+    """Bahan di mitra dengan panjang berekor float (penulis `$inc` tanpa pembulatan, mis. potong −0,1 lalu −0,2 →
+    `999.6999999999999`). → (panjang total, nilai total) sebelum kiriman."""
+    rolls = await db.inventory_rolls.find({"bucket_ref.id": f"{mko}:1", "status": "subcon"}, {"_id": 0}).to_list(50)
+    for r in rolls:
+        await db.inventory_rolls.update_one({"id": r["id"]}, {"$inc": {"length_remaining": -0.1}})
+        await db.inventory_rolls.update_one({"id": r["id"]}, {"$inc": {"length_remaining": -0.2}})
+    rolls = await db.inventory_rolls.find({"bucket_ref.id": f"{mko}:1", "status": "subcon"}, {"_id": 0}).to_list(50)
+    assert rolls and any(round(r["length_remaining"], 4) != r["length_remaining"] for r in rolls), "prasyarat: ekor float"
+    return await sisa_mitra(db, mko)
+
+
+@pytest.mark.parametrize("qty", [2_000, 5_000])
+async def test_G6B_T5_U28_bahan_berekor_float_kiriman_lulus(klien, kepala_admin, db, rantai, qty):
+    """Tinjauan ulang G6-B R3 (B-1, probe RR4): panjang bahan di mitra berekor float tidak lagi membuat CAS konsumsi
+    kalah permanen (409 + kunci saga tertinggal) — f < 1 (2.000 yd) dan f = 1 (5.000 yd). Nilai bahan kiriman + sisa di
+    mitra = nilai bahan sebelum kiriman; f = 1 menghabiskan bahan."""
+    d = rantai
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        _, nilai_awal = await ekor_float(db, mko)
+        await kiriman(db, d, mko, qty)
+    o = await db.makloon_orders.find_one({"id": mko}, {"_id": 0})
+    assert "saga_lock" not in o
+    k = o["steps"][0]["partial_receipts"]
+    assert len(k) == 1 and k[0]["mode"] == "per_kiriman" and k[0]["posted"]
+    sisa_q, sisa_n = await sisa_mitra(db, mko)
+    assert abs(k[0]["material_value"] + sisa_n - nilai_awal) <= 0.01
+    if qty == 5_000:
+        assert (sisa_q, sisa_n) == (0.0, 0.0) and k[0]["fraction"] == 1.0
+
+
+@pytest.mark.parametrize("qty", [2_000, 5_000])
+async def test_G6B_T5_U29_bahan_berekor_float_lanjut_sesudah_gagal_idempoten(klien, kepala_admin, db, rantai, qty,
+                                                                            monkeypatch):
+    """B-1 × M4: bahan berekor float, proses mati SESUDAH konsumsi sebelum kemajuan tersimpan; admin melepas kunci lalu
+    GRN yang sama ditutup ulang → kiriman tercatat sekali, bahan tidak dipotong dua kali dan tidak terbaca 0, mutasi
+    pemakaian tidak kembar, tanpa kunci tertinggal; rekon MK-1 tidak bergeser oleh kiriman (dibaca sesudah ekor float
+    dipasang — pemasangannya sendiri menulis roll tanpa jurnal)."""
+    from fastapi import HTTPException
+
+    from services import atomic_claim as saga
+    from services import makloon_kiriman_service as mks
+    d = rantai
+    asli = mks._konsumsi
+
+    async def mati_sesudah_konsumsi(*a, **k):
+        await asli(*a, **k)
+        raise HTTPException(status_code=500, detail="proses mati sesudah bahan dikonsumsi (uji)")
+
+    gid = f"grn_g6bt5b1_{uuid.uuid4().hex[:8]}"
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        _, nilai_awal = await ekor_float(db, mko)
+        awal = await rekon_wip()
+        monkeypatch.setattr(mks, "_konsumsi", mati_sesudah_konsumsi)
+        with pytest.raises(HTTPException) as e:
+            await kiriman(db, d, mko, qty, grn_id=gid)
+        assert e.value.status_code == 500, e.value.detail          # bukan 409 CAS
+        monkeypatch.setattr(mks, "_konsumsi", asli)
+        sesudah_mati = await sisa_mitra(db, mko)
+        await saga.release("makloon_orders", mko)
+        await kiriman(db, d, mko, qty, grn_id=gid)
+    s = await langkah(db, mko)
+    o = await db.makloon_orders.find_one({"id": mko}, {"_id": 0, "saga_lock": 1})
+    assert "saga_lock" not in o and len(s["partial_receipts"]) == 1
+    k = s["partial_receipts"][0]
+    assert await sisa_mitra(db, mko) == sesudah_mati                 # tidak dipotong dua kali
+    assert k["material_value"] > 0 and abs(k["material_value"] + sesudah_mati[1] - nilai_awal) <= 0.01
+    pakai = await db.inventory_movements.find({"source_document": s["issue_ref"], "movement_type": "subcon_consume"},
+                                              {"_id": 0, "roll_id": 1}).to_list(50)
+    assert pakai and len(pakai) == len({m["roll_id"] for m in pakai})
+    assert await rekon_wip() == awal

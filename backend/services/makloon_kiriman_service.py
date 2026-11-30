@@ -55,14 +55,18 @@ def jumlah_roll(kir: Dict[str, Any]) -> int:
 
 def _rencana_konsumsi(rolls: List[Dict[str, Any]], f: float) -> List[Dict[str, Any]]:
     """Pemakaian bahan per roll di mitra untuk bagian f (tanpa tulisan), bentuk ringkas yang bisa disimpan di kemajuan
-    saga: `{roll_id, lama, baru, pakai, nilai_sen, product_id, warehouse_id, owner_entity_id, unit, lot, lot_id}`."""
+    saga: `{roll_id, lama, lama_asli, baru, pakai, nilai_sen, product_id, warehouse_id, owner_entity_id, unit, lot,
+    lot_id}`. R3 (B-1) — `lama_asli` = panjang PERSIS seperti tersimpan (bisa berekor float, mis. `999.6999999999999`
+    dari penulis `$inc` tanpa pembulatan) untuk syarat CAS; `lama` dibulatkan hanya untuk hitungan, `baru` dibulatkan
+    karena itulah yang ditulis."""
     out = []
     for r in sorted(rolls, key=lambda x: x["id"]):
-        lama = round(float(r.get("length_remaining") or 0), 4)
+        asli = r.get("length_remaining")
+        lama = round(float(asli or 0), 4)
         biaya = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
         baru = 0.0 if f >= 1 else round(lama - round(lama * f, 2), 4)
-        out.append({"roll_id": r["id"], "lama": lama, "pakai": round(lama - baru, 4), "baru": baru,
-                    "nilai_sen": to_cents(lama * biaya) - to_cents(baru * biaya),
+        out.append({"roll_id": r["id"], "lama": lama, "lama_asli": asli, "pakai": round(lama - baru, 4), "baru": baru,
+                    "nilai_sen": to_cents(float(asli or 0) * biaya) - to_cents(baru * biaya),
                     **{k: r.get(k) or "" for k in ("product_id", "warehouse_id", "owner_entity_id", "lot", "lot_id")},
                     "unit": r.get("unit") or "meter"})
     return out
@@ -85,15 +89,17 @@ async def _konsumsi(ref: str, rencana: List[Dict[str, Any]], f: float, op_id: st
     segmen = set()
     lots, ids = set(), []
     for p in rencana:
+        # R3 (B-1) — syarat CAS = panjang mentah yang dibaca (rencana lama tanpa `lama_asli`: nilai bulatnya).
+        semula = p.get("lama_asli", p["lama"])
         if habis:
             ok = await _rs.transition(p["roll_id"], "consumed", from_="subcon",
                                       reason="bahan makloon terpakai (subcon_consume)", action="subcon_consume",
                                       ref={"type": "makloon", "id": ref},
-                                      extra_filter={"bucket_ref.id": ref, "length_remaining": p["lama"]},
+                                      extra_filter={"bucket_ref.id": ref, "length_remaining": semula},
                                       extra_set={"length_remaining": 0.0, "consumed_ref": ref}, rebuild=False)
         else:
             ok = (await db.inventory_rolls.update_one(
-                {"id": p["roll_id"], "status": "subcon", "bucket_ref.id": ref, "length_remaining": p["lama"]},
+                {"id": p["roll_id"], "status": "subcon", "bucket_ref.id": ref, "length_remaining": semula},
                 {"$set": {"length_remaining": p["baru"], "updated_at": now_iso()}})).modified_count
         if not ok:
             kini = await db.inventory_rolls.find_one({"id": p["roll_id"]}, {"_id": 0, "status": 1, "consumed_ref": 1,
