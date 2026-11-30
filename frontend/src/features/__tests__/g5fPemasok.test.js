@@ -1,6 +1,6 @@
 // G5 perbaikan akhir — wilayah PEMASOK (layar): bagian Jaminan rekening koran pemasok (C-1); posisi bersih kartu pemasok
 // bagi pemegang `expense_bill.view` saja (M-3); Hutang per Pemasok memuat pemasok ber-UMP tanpa tagihan + "Beri uang muka"
-// dengan pemilih pemasok (I-3).
+// dengan pemilih pemasok (I-3); Uang muka terbuka menampilkan kolam vendor biaya berlabel (T4 M1).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import ConfirmHost from "../../components/ConfirmHost";
@@ -49,6 +49,7 @@ jest.mock("../desks/DeskDocPanel", () => () => <div data-testid="stub-desk-doc" 
 import SupplierStatementTab from "../purchasing/SupplierStatementTab";
 import Supplier360Panel from "../purchasing/Supplier360Panel";
 import APBySupplierView from "../finance/ap/APBySupplierView";
+import UangMukaTerbukaView, { isiAkun } from "../pettycash/UangMukaTerbukaView";
 /* eslint-enable import/first */
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -167,4 +168,21 @@ test("Hutang per Pemasok: tanpa izin buat UMP, tombol Beri uang muka tidak ada",
   await mount(<APBySupplierView selectedEntity="ent_ksc" currentUser={{ permissions: { vendor_bill: ["view"] } }} />);
   expect(q("ap-party-table")).not.toBeNull();
   expect(q("ap-party-ump-new")).toBeNull();
+});
+
+// ── T4 M1: Uang muka terbuka — kolam vendor biaya (1-1420) berlabel + daftar pembantunya ─────────────────────────────────
+test("Uang muka terbuka: baris 1-1420 berlabel vendor biaya + bagian daftar pembantu vendor biaya", async () => {
+  expect(isiAkun(["vendor_biaya"])).toBe("uang muka & jaminan vendor biaya");
+  routeGet({ "/uang-muka/terbuka": { entity_id: "ent_ksc", pt: "Sukacita", pemasok_pindah: false, aktif_sejak: "",
+    karyawan: { akun: "1-1400", total: 0, pemegang: [] }, pemasok: { akun: "1-1400", baris: [], total: 0, advance_balance_info: [] },
+    vendor_biaya: { akun: "1-1420", total: 600000, baris: [{ supplier_id: "v1", nama: "Sewa Gudang", dari_ump: 1000000,
+      kembali_hangus: 400000, sisa: 600000 }] },
+    akun: [{ akun: "1-1400", nama: "Uang Muka", saldo: 0, daftar: 0, selisih: 0, isi: ["karyawan", "pemasok"], keterangan: "" },
+      { akun: "1-1420", nama: "Uang Muka & Jaminan Vendor Biaya", saldo: 600000, daftar: 600000, selisih: 0,
+        isi: ["vendor_biaya"], keterangan: "" }] } });
+  await mount(<UangMukaTerbukaView currentUser={{ permissions: { cash: ["view"] } }} selectedEntity="ent_ksc" />);
+  expect(norm(q("umt-account-1-1420").textContent)).toContain("uang muka & jaminan vendor biaya");
+  expect(norm(q("umt-account-1-1420").textContent)).not.toContain("vendor_biaya");
+  expect(q("umt-sec-vendor-biaya")).not.toBeNull();
+  expect(norm(q("umt-vendor-biaya-row-v1").textContent)).toContain("Sewa Gudang");
 });

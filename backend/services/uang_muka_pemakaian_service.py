@@ -162,6 +162,25 @@ async def retry_balik(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = Non
     res = await balik_bila_terbit(doc["id"], doc.get("batal_alasan") or "potongan uang muka dibatalkan", nama)
     if (res or {}).get("gl_status") == "failed":
         raise RuntimeError(res.get("gl_error") or "pembalik potongan uang muka masih gagal")
+    if not res:
+        await _rapikan_balik(doc["id"])
+
+
+async def _rapikan_balik(pid: str) -> None:
+    """G5 perbaikan akhir (retry_balik, ledger G5-B) — tidak ada yang perlu dibalik lagi: jurnal potongan sudah terbalik
+    lewat jalur lain (`posted`, pembaliknya dicatat) atau tidak pernah terbit (`not_required`). Penanda gagal dibersihkan
+    (bersyarat masih `failed`) supaya baris Posting Gagal & butir tutup buku `posting_gagal` tidak tinggal selamanya."""
+    from services import gl_service as gl
+    p = await ambil(pid)
+    if not p or p.get("status") != "batal" or p.get("balik_gl_status") != "failed":
+        return
+    je = await _jurnal_asal(pid)
+    rev = await gl.reversal_of(je) if je else None
+    if je and not rev:
+        return   # masih hidup tanpa pembalik — bukan urusan perapian ini
+    await db[COLL].update_one({"id": pid, "balik_gl_status": "failed"}, {"$set": {
+        "balik_gl_status": "posted" if rev else "not_required", "balik_gl_error": "",
+        **({"balik_journal_entry_id": rev.get("id", "")} if rev else {}), "updated_at": now_iso()}})
 
 
 METODE_POTONGAN = "uang_muka:deduction"

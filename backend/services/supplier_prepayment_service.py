@@ -565,6 +565,22 @@ async def sisa_dokumen(doc: Dict[str, Any]) -> Dict[str, Any]:
     return {"versi": t["versi"], "sisa": _r((x or {}).get("sisa"))}
 
 
+def _tidak_sebelum_bayar(doc: Dict[str, Any], tanggal: str, label: str) -> None:
+    """G5 perbaikan akhir (M7-1, ledger G5-B) — pengembalian / jaminan hangus tidak boleh bertanggal SEBELUM uang muka itu
+    dibayar (akun uang muka bersaldo kredit di bulan yang masih terbuka). Tanggal dibanding sebagai tanggal buku WIB."""
+    from services.book_date import tanggal_buku
+    bayar = str((doc.get("pembayaran") or {}).get("txn_date") or "")
+    if not bayar or not tanggal:
+        return
+    try:
+        t, b = tanggal_buku(tanggal), tanggal_buku(bayar)
+    except ValueError:
+        return
+    if t < b:
+        raise HTTPException(status_code=400, detail=(f"{label} {t} sebelum uang muka {doc.get('number', '')} dibayar "
+                                                     f"({b}). Pilih tanggal pada atau sesudah tanggal bayar."))
+
+
 def _nominal_pemakaian(data: Dict[str, Any], sisa: float, kata: str) -> float:
     nominal = _r(data.get("amount"))
     if nominal <= 0:
@@ -596,6 +612,7 @@ async def kembalikan(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str,
     ent = doc["entity_id"]
     rek = await cash_ledger.periksa_rekening(ent, str(data.get("account_id") or "").strip(), "")
     tanggal = _tanggal(str(data.get("txn_date") or ""), "Tanggal terima") or now_iso()
+    _tidak_sebelum_bayar(doc, tanggal, "Tanggal terima")
     akun_um = await gl.akun_uang_muka_vendor(ent, ledger(doc))
     try:
         await gl.preflight_entry(lines=[{"account_code": rek["account_code"], "debit": nominal, "credit": 0.0},
@@ -702,6 +719,7 @@ async def hanguskan(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, 
         raise HTTPException(status_code=400, detail="Pilih akun beban untuk jaminan yang hangus.")
     await dc.tolak_bila_pelaku_sama("tagihan_biaya", doc, actor, ent, nominal=nominal, pengaju=pengaju(doc))
     tanggal = _tanggal(str(data.get("tanggal") or ""), "Tanggal") or now_iso()
+    _tidak_sebelum_bayar(doc, tanggal, "Tanggal jaminan hangus")
     niat = {"id": pid, "entity_id": ent, "pihak_id": doc["pihak_id"], "pihak_nama": doc.get("pihak_nama", ""),
             "ledger": ledger(doc), "pintu": "hangus", "dokumen_nomor": doc.get("number", ""), "nominal": nominal,
             "akun_beban": akun, "tanggal": tanggal}
