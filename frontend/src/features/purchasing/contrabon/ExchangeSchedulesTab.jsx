@@ -48,7 +48,9 @@ export default function ExchangeSchedulesTab({ data, loading, onEdit, onCreateFo
         <div className="stat-card">
           <p className="stat-label">Belum ditagih supplier</p>
           <p className="stat-value" data-testid="cb-sched-unbilled">
-            {hidden ? "—" : formatCurrency(rows.reduce((a, r) => a + Number(r.unbilled_gr_value || 0), 0))}
+            {/* G4-C R2 — GR belum ditagih = Hutang Usaha: `null` bagi pelaku yang hanya melihat Hutang Biaya → "—" */}
+            {hidden || (rows.length && rows.every((r) => r.unbilled_gr_value == null)) ? "—"
+              : formatCurrency(rows.reduce((a, r) => a + Number(r.unbilled_gr_value || 0), 0))}
           </p>
           <p className="text-[10px] text-[#8E8E93]">barang sudah diterima, faktur belum datang</p>
         </div>
@@ -136,7 +138,7 @@ export default function ExchangeSchedulesTab({ data, loading, onEdit, onCreateFo
                       <p className="text-[10px] text-[#8E8E93]">{r.billable_count} faktur</p>
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">
-                      {hidden ? "—" : formatCurrency(r.unbilled_gr_value)}
+                      {hidden || r.unbilled_gr_value == null ? "—" : formatCurrency(r.unbilled_gr_value)}
                       <p className="text-[10px] text-[#8E8E93]">{r.unbilled_gr_po_count} PO</p>
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">

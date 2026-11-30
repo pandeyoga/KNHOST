@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from core_utils import safe_doc
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
-from dependencies import audit, has_permission, require_permission
+from dependencies import audit, require_permission
 from entity_scope import entity_ctx, resolve_scope_ids
 from schemas_contrabon import (
     ContraBonCreate, ContraBonDecisionIn, ContraBonDeductionIn, ContraBonNoteIn,
@@ -19,6 +19,7 @@ from schemas_contrabon import (
 )
 from services import contra_bon_reminder as reminder
 from services import contra_bon_service as cbs
+from services import vendor_kind as vk
 
 router = APIRouter(prefix="/api")
 
@@ -80,12 +81,12 @@ def redact_contra_bon(cb: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-async def _boleh_nominal(actor: Dict[str, Any], cb: Optional[Dict[str, Any]] = None) -> bool:
-    """Nominal kontrabon = izin lihat tagihannya. G4-C R1 (I8-2) — kontrabon berjenis Hutang Biaya → `expense_bill.view`;
-    ringkasan & jadwal (tanpa `cb`) tetap `vendor_bill.view`."""
-    if (cb or {}).get("ap_ledger") == "biaya":
-        return await has_permission(actor, "expense_bill", "view")
-    return await has_permission(actor, "vendor_bill", "view")
+async def _boleh_nominal(actor: Dict[str, Any], cb: Optional[Dict[str, Any]] = None, ledger: str = "") -> bool:
+    """Nominal kontrabon = izin lihat JENIS hutangnya (`vendor_kind.jenis_terlihat`): kontrabon berjenis Hutang Biaya →
+    `expense_bill.view`, lainnya `vendor_bill.view` (G4-C R1/R2, I8-2). `ledger` = jenis data tanpa dokumen kontrabon
+    (mis. GR belum ditagih = Hutang Usaha)."""
+    jenis = ledger or (vk.BIAYA if (cb or {}).get("ap_ledger") == vk.BIAYA else vk.USAHA)
+    return jenis in await vk.jenis_terlihat(actor)
 
 
 def _tanpa_nilai(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -113,8 +114,11 @@ async def contra_bon_meta(request: Request, entity_id: str = "") -> Dict[str, An
 @router.get("/contra-bons/summary")
 async def contra_bon_summary(request: Request, entity_id: str = "") -> Dict[str, Any]:
     actor = await require_permission(request, "contra_bon", "view")
-    out = await cbs.summary(await _scope(request, entity_id), entity_id)
-    if not await _boleh_nominal(actor):   # PK-17 — nilai (`*_value`) disembunyikan, hitungan tetap
+    # G4-C R2 (keputusan lead) — ringkasan per JENIS hutang yang terlihat pelaku; tanpa izin lihat jenis apa pun → hitungan
+    # semua kontrabon, nilai disembunyikan (PK-17, perilaku lama).
+    terlihat = await vk.jenis_terlihat(actor)
+    out = await cbs.summary(await _scope(request, entity_id), entity_id, ledgers=terlihat or None)
+    if not terlihat:   # PK-17 — nilai (`*_value`) disembunyikan, hitungan tetap
         out = {**_tanpa_nilai(out), "amount_hidden": True}
     return out
 
@@ -145,7 +149,7 @@ async def contra_bon_unbilled(request: Request, entity_id: str = "",
     actor = await require_permission(request, "contra_bon", "view")
     out = await cbs.unbilled_receipts(await _scope(request, entity_id),
                                       supplier_id=supplier_id, entity_id=entity_id)
-    if not await _boleh_nominal(actor):   # PK-17 — qty & umur tetap; nilai & harga disembunyikan
+    if not await _boleh_nominal(actor, ledger=vk.USAHA):   # PK-17 — GR belum ditagih = Hutang Usaha; qty & umur tetap
         out = {**out, "total_value": None, "rows": _kosongkan_nilai(out.get("rows") or []), "amount_hidden": True}
     return out
 
@@ -154,8 +158,9 @@ async def contra_bon_unbilled(request: Request, entity_id: str = "",
 async def contra_bon_schedules(request: Request, entity_id: str = "") -> Dict[str, Any]:
     """US1 — jadwal tukar faktur seluruh supplier + kesiapan siklus berikutnya."""
     actor = await require_permission(request, "contra_bon", "view")
-    out = await reminder.schedules(await _scope(request, entity_id), entity_id)
-    if not await _boleh_nominal(actor):   # PK-17 — "siap dikontrabon"/"belum ditagih" bernilai uang tagihan pemasok
+    terlihat = await vk.jenis_terlihat(actor)   # G4-C R2 — "siap dikontrabon" per jenis hutang yang terlihat
+    out = await reminder.schedules(await _scope(request, entity_id), entity_id, ledgers=terlihat or None)
+    if not terlihat:   # PK-17 — "siap dikontrabon"/"belum ditagih" bernilai uang tagihan pemasok
         out = {**out, "rows": [_tanpa_nilai(r) for r in out.get("rows") or []],
                "due_soon": [_tanpa_nilai(r) for r in out.get("due_soon") or []], "amount_hidden": True}
     return out
@@ -236,7 +241,7 @@ async def contra_bon_receipt(cb_id: str, request: Request) -> Dict[str, Any]:
                              "po_number": b.get("po_number", ""),
                              "grn_task_id": t.get("id", ""), "status": t.get("status", ""),
                              "completed_at": t.get("completed_at", "")})
-    if not await _boleh_nominal(actor):
+    if not await _boleh_nominal(actor, dec):   # G4-C R2 (I8-2, probe C3-P2) — per jenis, sama dengan rincian
         dec = redact_contra_bon(dec)
     return {"contra_bon": dec, "goods_receipts": receipts}
 

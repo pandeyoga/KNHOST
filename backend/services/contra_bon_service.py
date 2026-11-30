@@ -44,7 +44,7 @@ INVARIAN (dijaga `scripts/verify_data_integrity.py` lapisan `contrabon`)
   `cancelled`; potongan makloon yang sudah menempel di faktur tidak boleh jadi potongan.
 """
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from core_utils import DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, rupiah, safe_doc
 from pymongo import ReturnDocument
@@ -1281,9 +1281,14 @@ async def status_counts(entity_ids: Optional[List[str]] = None,
     return counts
 
 
-async def summary(entity_ids: Optional[List[str]] = None, entity_id: str = "") -> Dict[str, Any]:
-    """KPI layar Kontrabon — semuanya dihitung dari dokumen, bukan angka hafalan."""
+async def summary(entity_ids: Optional[List[str]] = None, entity_id: str = "",
+                  ledgers: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """KPI layar Kontrabon — semuanya dihitung dari dokumen, bukan angka hafalan.
+    G4-C R2 — `ledgers` = jenis hutang yang dihitung (None = semua): kontrabon disaring per `ap_ledger`; GR belum ditagih
+    (Hutang Usaha) bernilai `None` bila jenis usaha tidak dihitung."""
     rows = await list_contra_bons(entity_ids, entity_id, limit=500)
+    if ledgers is not None:
+        rows = [r for r in rows if _ledger(r) in ledgers]
     pol = await policy(entity_id)
     waiting = [r for r in rows if r["status"] in ("submitted", "verified")]
     scheduled = [r for r in rows if r["status"] == "scheduled_payment"]
@@ -1310,7 +1315,7 @@ async def summary(entity_ids: Optional[List[str]] = None, entity_id: str = "") -
         "disputed_count": len(disputed),
         "disputed_value": _round(sum(r["totals"]["net_payable"] for r in disputed)),
         "overdue_count": len(overdue),
-        "unbilled_gr_value": gr["total_value"],
+        "unbilled_gr_value": gr["total_value"] if ledgers is None or "usaha" in ledgers else None,
         "unbilled_gr_po_count": gr["po_count"],
         "unbilled_gr_overdue": gr["overdue_count"],
         "sla_days": pol["verify_sla_days"],

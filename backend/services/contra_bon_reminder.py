@@ -126,8 +126,10 @@ async def set_schedule(supplier_id: str, payload: Dict[str, Any],
 
 
 async def schedules(entity_ids: Optional[List[str]] = None,
-                    entity_id: str = "") -> Dict[str, Any]:
-    """Daftar jadwal tukar faktur seluruh supplier + kesiapan siklus berikutnya (US1)."""
+                    entity_id: str = "", ledgers: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Daftar jadwal tukar faktur seluruh supplier + kesiapan siklus berikutnya (US1).
+    G4-C R2 — `ledgers` = jenis hutang yang dihitung (None = semua): "siap dikontrabon" per `ap_ledger` tagihan; GR belum
+    ditagih (Hutang Usaha) bernilai `None` bila jenis usaha tidak dihitung."""
     pol = await cbs.policy(entity_id)
     # UAT 24 Okt (audit UI tahap 2) — G1-02: supplier milik grup (`entity_id="all"`, LN-140) dulu TIDAK ikut
     # daftar karena filter entitas tepat → tab ini menulis "Belum ditagih Rp 0" padahal tab GR Rp 54 jt. Sekarang
@@ -147,7 +149,10 @@ async def schedules(entity_ids: Optional[List[str]] = None,
         sup_ent = sup.get("entity_id") or ""
         bill_ent = entity_id if entity_id and entity_id != "all" else (sup_ent if sup_ent != "all" else "")
         bills = await cbs.billable_bills(sup["id"], bill_ent)
+        if ledgers is not None:
+            bills = [b for b in bills if (b.get("ap_ledger") or "usaha") in ledgers]
         gr = await cbs.unbilled_receipts(entity_ids, supplier_id=sup["id"], entity_id=entity_id or "")
+        gr_nilai = gr["total_value"] if ledgers is None or "usaha" in ledgers else None
         rows.append({
             "supplier_id": sup["id"], "supplier_code": sup.get("code", ""),
             "supplier_name": sup.get("name", ""), "entity_id": sup.get("entity_id", ""),
@@ -159,7 +164,7 @@ async def schedules(entity_ids: Optional[List[str]] = None,
                                  and days_left <= int(pol["reminder_days_before"] or 0)),
             "billable_count": len(bills),
             "billable_value": round(sum(b["outstanding"] for b in bills), 2),
-            "unbilled_gr_value": gr["total_value"], "unbilled_gr_po_count": gr["po_count"],
+            "unbilled_gr_value": gr_nilai, "unbilled_gr_po_count": gr["po_count"],
         })
     scheduled = [r for r in rows if (r["invoice_exchange"] or {}).get("mode") != "none"]
     return {
