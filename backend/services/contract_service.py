@@ -136,7 +136,11 @@ async def _partner_snapshot(contract_type: str, partner_id: str) -> Dict[str, st
     else:
         coll = db.suppliers
         kind = "supplier"
-    doc = await coll.find_one({"id": partner_id}, {"_id": 0, "name": 1}) or {}
+    doc = await coll.find_one({"id": partner_id}, {"_id": 0, "name": 1, "vendor_kind": 1}) or {}
+    if kind == "supplier":   # G4-C (VB-1) — kontrak pemasok hanya untuk pemasok produk
+        from services import vendor_kind as _vk
+        if _vk.non_produk(doc):
+            raise ContractError(_vk.pesan_bukan_produk(doc, "kontrak pemasok"))
     return {"name": doc.get("name", ""), "kind": kind}
 
 

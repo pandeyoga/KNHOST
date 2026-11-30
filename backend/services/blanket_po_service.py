@@ -32,11 +32,12 @@ def _today_iso() -> str:
 
 async def _resolve_supplier(supplier_id: str, supplier_name: str, supplier_contact: str) -> Tuple[str, str, str, str]:
     sid, sname, scontact, snpwp = "", (supplier_name or "").strip(), supplier_contact or "", ""
+    kind = ""
     if supplier_id:
         s = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})
         if not s:
             raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
-        sid, sname, snpwp = s["id"], s.get("name", ""), s.get("npwp", "")
+        sid, sname, snpwp, kind = s["id"], s.get("name", ""), s.get("npwp", ""), s.get("vendor_kind") or ""
         if not scontact:
             scontact = " | ".join([x for x in [s.get("pic_name", ""), s.get("phone", "")] if x])
     if not sname:
@@ -46,9 +47,9 @@ async def _resolve_supplier(supplier_id: str, supplier_name: str, supplier_conta
     # Entitas); kalau lewat sini, call-off-nya akan melahirkan PO biasa dan margin
     # antar-PT tidak pernah dieliminasi. Nama bebas pun ikut dicocokkan supaya tidak
     # ada pintu belakang.
-    from services import group_partner_service as _grp
-    await _grp.assert_supplier_not_group_entity(
-        {"id": sid, "name": sname, "npwp": snpwp} if sid else {"name": sname, "npwp": snpwp},
+    from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
+    await _vk.assert_pemasok_produk(
+        {"id": sid, "name": sname, "npwp": snpwp, "vendor_kind": kind} if sid else {"name": sname, "npwp": snpwp},
         doc_label="Kontrak Blanket PO")
     return sid, sname, scontact, snpwp
 

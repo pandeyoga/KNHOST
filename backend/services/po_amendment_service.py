@@ -67,8 +67,8 @@ async def _resolve_supplier(po: Dict[str, Any], payload) -> Dict[str, Any]:
         if not doc:
             raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
         if doc["id"] != po.get("supplier_id"):   # KN-E46 — pemasok grup tidak boleh lewat amandemen
-            from services import group_partner_service as _grp
-            await _grp.assert_supplier_not_group_entity(doc, doc_label="Pesanan Pembelian (PO)")
+            from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
+            await _vk.assert_pemasok_produk(doc, doc_label="Pesanan Pembelian (PO)")
         sup["supplier_id"] = doc["id"]
         sup["supplier_name"] = doc.get("name", "")
         sup["supplier_npwp"] = doc.get("npwp", "")

@@ -261,6 +261,9 @@ async def create_supplier_price(supplier_id: str, payload: SupplierPriceListCrea
     supplier = safe_doc(await db.suppliers.find_one({"id": supplier_id}, {"_id": 0}))
     if not supplier:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    from services import vendor_kind as _vk   # G4-C (VB-1) — daftar harga beli hanya untuk pemasok produk
+    if _vk.non_produk(supplier):
+        raise HTTPException(status_code=409, detail=_vk.pesan_bukan_produk(supplier, "daftar harga pemasok"))
     product = safe_doc(await db.products.find_one({"id": payload.product_id}, {"_id": 0}))
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")

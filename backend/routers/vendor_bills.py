@@ -317,9 +317,8 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
     if po.get("supplier_id"):
         _sup = await db.suppliers.find_one({"id": po["supplier_id"]}, {"_id": 0})
         if _sup:
-            from services import group_partner_service as _grp
-            await _grp.assert_supplier_not_group_entity(
-                _sup, doc_label="Tagihan Supplier (Vendor Bill)")
+            from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
+            await _vk.assert_pemasok_produk(_sup, doc_label="Tagihan Supplier (Vendor Bill)")
 
     # Dedupe nomor invoice supplier (cegah double-billing eksternal).
     inv_no = (payload.supplier_invoice_no or "").strip()

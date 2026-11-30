@@ -72,8 +72,8 @@ async def build_suppliers(supplier_ids: List[str]) -> List[Dict[str, Any]]:
         # FASE E-7 (E7.2) — RFQ adalah undangan menawar ke pemasok LUAR. Badan usaha
         # grup tidak menawar: harganya diatur kontrak internal. HTTPException di sini
         # SENGAJA (bukan ValueError) supaya kalimat menuntunnya sampai ke pengguna utuh.
-        from services import group_partner_service as _grp
-        await _grp.assert_supplier_not_group_entity(sup, doc_label="Permintaan Penawaran (RFQ)")
+        from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
+        await _vk.assert_pemasok_produk(sup, doc_label="Permintaan Penawaran (RFQ)")
         out.append({
             "supplier_id": sid, "supplier_name": sup.get("name", ""),
             "quote_status": "pending", "quoted_at": "", "valid_until": "",
@@ -347,8 +347,8 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
             # FASE E-7 (E7.2) — undangan RFQ sudah dipagari, tetapi RFQ LAMA (dibuat sebelum
             # fase ini) bisa berisi badan usaha grup. Award-nya melahirkan PO biasa, jadi
             # pagarnya diulang tepat sebelum PO dibuat.
-            from services import group_partner_service as _grp
-            await _grp.assert_supplier_not_group_entity(
+            from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
+            await _vk.assert_pemasok_produk(
                 await db.suppliers.find_one({"id": sid}, {"_id": 0}),
                 doc_label="Pesanan Pembelian (PO) hasil award RFQ")
             po = await _create_po_from_lines(sid, lines, entity_id, warehouse, actor, rfq)

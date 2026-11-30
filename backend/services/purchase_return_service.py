@@ -60,6 +60,9 @@ async def create_purchase_return(payload, created_by: str) -> Dict[str, Any]:
         sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0}) or {}
         if not sup:
             raise ValueError("Supplier tidak ditemukan")
+        from services import vendor_kind as _vk   # G4-C (VB-1) — retur beli hanya ke pemasok produk
+        if _vk.non_produk(sup):
+            raise ValueError(_vk.pesan_bukan_produk(sup, "retur pembelian"))
         supplier_name = sup.get("name", "")
 
     po = None

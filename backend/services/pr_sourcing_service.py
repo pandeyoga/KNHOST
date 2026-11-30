@@ -504,9 +504,8 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     # per-baris) ikut terjaga — bukan ditambal satu-satu di setiap router.
     # HTTPException 409 SENGAJA (bukan SourcingError) supaya kalimat menuntunnya utuh
     # sampai ke pengguna; router hanya menangkap SourcingError.
-    from services import group_partner_service as _grp
-    await _grp.assert_supplier_not_group_entity(
-        supplier, doc_label="Pesanan Pembelian (PO) hasil realisasi PR")
+    from services import vendor_kind as _vk   # G4-C (VB-1) — + vendor non-produk
+    await _vk.assert_pemasok_produk(supplier, doc_label="Pesanan Pembelian (PO) hasil realisasi PR")
     entity_id = pr.get("entity_id") or DEFAULT_ENTITY_ID
     # UAT 24 Okt (P9) — tujuan PO = lokasi PR (atau lokasi gudang pilihan) → gudang penerimaan aktif lokasi itu.
     from fastapi import HTTPException as _HE
