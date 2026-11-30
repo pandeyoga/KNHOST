@@ -85,6 +85,21 @@ test("tab Tim memakai tampil=tim; tab Berulang menampilkan templat (task.templat
   expect(mockPatch).toHaveBeenCalledWith("/api/todo/templates/tdt_1", { active: false });
 });
 
+test("templat: penerima yang dilewati server tampil dengan alasannya (tinjauan akhir G4 Tugas I-3)", async () => {
+  mockGet.mockImplementation((url) => {
+    if (url === "/api/todo/templates") return Promise.resolve({ data: page([{ id: "tdt_2", title: "Cek pesanan pagi", active: true,
+      jadwal: { jenis: "harian" }, target: { jenis: "izin", resource: "order", action: "view" }, tenggat_hari: 0,
+      penerima_dilewati: [{ user_id: "u7", name: "Sari", alasan: "tanpa izin Lihat tugas" }] }, { id: "tdt_3", title: "Lain",
+      active: true, jadwal: { jenis: "harian" }, target: { jenis: "akun", user_ids: ["u1"] }, penerima_dilewati: [] }]) });
+    return Promise.resolve({ data: page([]) });
+  });
+  await mount(<TodoView currentUser={user({ task: ["view", "create", "template_manage"] })} selectedEntity="ent_ksc" />);
+  await act(async () => { q("todo-tab-berulang").click(); });
+  await flush();
+  expect(q("todo-templat-lewati-tdt_2").textContent).toBe("Dilewati 1 akun: Sari (tanpa izin Lihat tugas)");
+  expect(q("todo-templat-lewati-tdt_3")).toBeNull();
+});
+
 test("pelaksana menandai selesai dari rincian; bukan pelaksana tidak melihat tombolnya", async () => {
   await mount(<TodoView currentUser={user(SAYA, "u1")} selectedEntity="ent_ksc" />);
   await act(async () => { q("todo-open-tdo_1").click(); });

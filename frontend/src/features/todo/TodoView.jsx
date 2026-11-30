@@ -23,7 +23,7 @@ import { formatDate } from "../../utils/formatters";
 import TemplatFormModal from "./TemplatFormModal";
 import TodoDetailPopup from "./TodoDetailPopup";
 import TodoFormModal from "./TodoFormModal";
-import { STATUS_TUGAS, teksJadwal, teksTarget, ubahTemplat } from "./todoApi";
+import { STATUS_TUGAS, teksDilewati, teksJadwal, teksTarget, ubahTemplat } from "./todoApi";
 
 const TEKS_BANTU = "Daftar pekerjaan Anda: tugas yang Anda buat sendiri, ditugaskan orang lain, atau dibuat otomatis dari templat "
   + "berulang. Tugas yang lewat tenggat tampil merah dan diberitahukan ke pemberi tugas. Tugas yang menunggu Anda juga muncul di "
@@ -118,7 +118,10 @@ export default function TodoView({ currentUser, selectedEntity, focusDoc, onClea
                 <tr key={t.id} data-testid={`todo-templat-${t.id}`}>
                   <td className="font-semibold">{t.title}</td>
                   <td>{teksJadwal(t.jadwal)}{t.tenggat_hari ? ` · tenggat +${t.tenggat_hari} hari` : ""}</td>
-                  <td>{teksTarget(t.target)}</td>
+                  <td>{teksTarget(t.target)}
+                    {(t.penerima_dilewati || []).length > 0 && (
+                      <span className="block text-fs-12 text-kn-warning-text" data-testid={`todo-templat-lewati-${t.id}`}>
+                        {teksDilewati(t.penerima_dilewati)}</span>)}</td>
                   <td><StatusBadge tone={t.active ? "success" : "neutral"} icon={t.active ? "check" : "pause"} label={t.active ? "Aktif" : "Nonaktif"} /></td>
                   <td className="text-right"><button type="button" className="secondary-button" data-testid={`todo-templat-alih-${t.id}`}
                     onClick={() => alihAktif(t)}>{t.active ? "Nonaktifkan" : "Aktifkan"}</button></td>

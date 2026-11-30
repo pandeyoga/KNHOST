@@ -45,17 +45,20 @@ class AlasanIn(BaseModel):
 
 @router.get("/people")
 async def orang_penugasan(request: Request, q: str = "") -> Dict[str, Any]:
-    """Pilihan penerima tugas untuk pemegang `task.assign`: akun aktif yang ditugaskan di PT aktif — hanya id & nama."""
+    """Pilihan penerima tugas untuk pemegang `task.assign`: akun yang lolos aturan penerima yang SAMA dengan buat/tugaskan
+    (`todo_service.alasan_bukan_penerima`: aktif, ditugaskan di PT aktif, memegang `task.view` — tinjauan akhir G4 Tugas
+    I-3/M-10) — hanya id & nama."""
     actor = await require_permission(request, "task", "assign")
     ctx = await entity_ctx(request)
     ent = ctx.active_entity_id
     cari = q.strip().lower()
     out = []
     async for u in db.users.find({"status": "active", "id": {"$ne": actor["id"]}},
-                                 {"_id": 0, "id": 1, "name": 1, "allowed_entity_ids": 1, "home_entity_id": 1}):
-        if ent not in (u.get("allowed_entity_ids") or [u.get("home_entity_id")]):
-            continue
+                                 {"_id": 0, "id": 1, "name": 1, "role": 1, "status": 1, "allowed_entity_ids": 1,
+                                  "home_entity_id": 1}):
         if cari and cari not in str(u.get("name") or "").lower():
+            continue
+        if await svc.alasan_bukan_penerima(u, ent):
             continue
         out.append({"id": u["id"], "name": u.get("name") or ""})
     out.sort(key=lambda x: x["name"].lower())

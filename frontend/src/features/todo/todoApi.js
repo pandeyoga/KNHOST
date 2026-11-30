@@ -34,3 +34,9 @@ export function teksTarget(t) {
   if (t.jenis === "izin") return `Pemegang izin ${t.resource}.${t.action}`;
   return `${(t.user_ids || []).length} akun`;
 }
+/** Tinjauan akhir G4 Tugas I-3 — penerima yang dilewati saat tugas terakhir dilahirkan (server: `penerima_dilewati`). */
+export function teksDilewati(rows) {
+  const r = rows || [];
+  if (!r.length) return "";
+  return `Dilewati ${r.length} akun: ${r.map((x) => `${x.name} (${x.alasan})`).join(", ")}`;
+}

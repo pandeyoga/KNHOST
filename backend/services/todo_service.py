@@ -5,7 +5,7 @@ dokumen, status (`terbuka` → `selesai` | `batal`; tugas "perlu diperiksa" → 
 
   * `task.view`            — melihat & menyelesaikan tugas yang ditugaskan kepada saya / saya buat, berkomentar;
   * `task.create`          — membuat tugas untuk DIRI SENDIRI;
-  * `task.assign`          — menugaskan ke ORANG LAIN (akun aktif yang ditugaskan di PT tugas);
+  * `task.assign`          — menugaskan ke ORANG LAIN (akun aktif yang ditugaskan di PT tugas DAN memegang `task.view`);
   * `task.view_team`       — melihat tugas orang lain dalam cakupan data peran (`data_scope`: tim / semua);
   * `task.template_manage` — templat berulang (lihat bagian bawah berkas).
 Tidak ada cek nama peran. Selesai dicentang pelaksana (O4-3 usul "dipilih per tugas"): tugas bertanda `perlu_periksa`
@@ -85,14 +85,39 @@ def tampil(d: Dict[str, Any], *, hari: Optional[str] = None, detail: bool = Fals
     return out
 
 
-async def _penerima(assignee_id: str, entity_id: str) -> Dict[str, Any]:
-    """Akun pelaksana: harus ada, aktif, dan ditugaskan di PT tugas."""
+#: Tinjauan akhir G4 Tugas I-3/M-10 — SATU aturan "akun boleh menerima tugas di PT ini", dipakai pemilih orang
+#: (`GET /api/todo/people`), buat & tugaskan (`_penerima`), dan templat berulang (target akun saat disimpan; semua
+#: target saat tugas dilahirkan). Kode → (pesan penolakan, alasan singkat untuk catatan templat).
+BUKAN_PENERIMA = {
+    "tidak_aktif": ("Penerima tugas tidak ditemukan atau tidak aktif.", "tidak aktif"),
+    "bukan_pt": ("Penerima tugas tidak ditugaskan di PT ini.", "tidak ditugaskan di PT ini"),
+    "tanpa_izin": ("{nama} tidak punya izin Lihat tugas, jadi tugas ini tidak akan terlihat olehnya. Tambahkan izin "
+                   "Lihat tugas di Peran & Hak Akses, atau pilih orang lain.", "tanpa izin Lihat tugas"),
+}
+
+
+async def alasan_bukan_penerima(u: Optional[Dict[str, Any]], entity_id: str) -> str:
+    """'' bila akun boleh menerima tugas di PT `entity_id`; selain itu kode `BUKAN_PENERIMA`. Syarat: akun aktif,
+    ditugaskan di PT itu (`entity_scope.allowed_entities_for` — termasuk peran lintas PT), dan memegang izin `task.view`
+    (dari izin, bukan nama peran) — tanpa izin itu tugasnya tidak pernah bisa dibuka atau diselesaikan."""
+    from dependencies import has_permission
     from entity_scope import allowed_entities_for
-    u = await db.users.find_one({"id": assignee_id}, {"_id": 0})
     if not u or u.get("status") != "active":
-        raise _gagal(422, "Penerima tugas tidak ditemukan atau tidak aktif.")
+        return "tidak_aktif"
+    if not await has_permission(u, "task", "view"):
+        return "tanpa_izin"
     if entity_id not in (await allowed_entities_for(u) or []):
-        raise _gagal(422, "Penerima tugas tidak ditugaskan di PT ini.")
+        return "bukan_pt"
+    return ""
+
+
+async def _penerima(assignee_id: str, entity_id: str) -> Dict[str, Any]:
+    """Akun pelaksana: lolos `alasan_bukan_penerima` (aktif, ditugaskan di PT tugas, memegang `task.view`); selain itu
+    422 berpesan."""
+    u = await db.users.find_one({"id": assignee_id}, {"_id": 0})
+    kode = await alasan_bukan_penerima(u, entity_id)
+    if kode:
+        raise _gagal(422, BUKAN_PENERIMA[kode][0].format(nama=(u or {}).get("name") or "Akun ini"))
     return u
 
 
@@ -128,7 +153,7 @@ async def buat(actor: Dict[str, Any], body: Dict[str, Any], entity_id: str, *, b
     pelaksana_id = str(body.get("assignee_id") or actor.get("id") or "")
     if pelaksana_id != actor.get("id") and not boleh_menugaskan:
         raise _gagal(403, "Anda tidak berwenang menugaskan pekerjaan kepada orang lain (izin: Tugaskan pekerjaan kepada orang lain).")
-    penerima = actor if pelaksana_id == actor.get("id") else await _penerima(pelaksana_id, entity_id)
+    penerima = await _penerima(pelaksana_id, entity_id)   # G4 Tugas I-3 — diri sendiri juga wajib bisa melihat tugasnya
     ref = body.get("doc_ref") or {}
     doc_ref = ({"type": _teks(ref.get("type"), 60, "Jenis dokumen"), "id": _teks(ref.get("id"), 80, "Id dokumen"),
                 "number": _teks(ref.get("number"), 80, "Nomor dokumen")} if isinstance(ref, dict) and ref.get("id") else None)
