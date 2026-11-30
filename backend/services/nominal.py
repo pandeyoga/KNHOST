@@ -121,6 +121,8 @@ def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
     if not hit:
         return obj
     di = aturan.get("di")
+    if isinstance(obj, dict) and "items" in obj and ("page" in obj or "page_size" in obj):
+        di = ("items",)   # amplop daftar berhalaman (`pagination.envelope`): `total` = jumlah baris, bukan uang
     if di and isinstance(obj, dict):
         out = {k: (_walk(v, aturan, False) if k in di else v) for k, v in obj.items()}
     else:
@@ -165,11 +167,11 @@ def samarkan_antrean(body: Any, meja: str, hidden: FrozenSet[str]) -> Any:
     """Antrean meja: baris berkelompok tersembunyi → nilai "••••", subjudul tanpa angka (pencarian layar hanya membaca
     teks yang terlihat, NM-04); total antrean dikirim hanya bila SEMUA baris terlihat (selain itu "••••") dan antrean
     diberi `value_masked` supaya layar mematikan urut "Nilai terbesar" (07 §3.2-4). Antrean jumlah/qty tidak disentuh.
-    Angka uang di luar `queues` (ringkasan meja) disamarkan bila ada kelompok aktif tersembunyi (gagal-tertutup)."""
+    Ringkasan meja (`totals`) disamarkan per kunci terdaftar (`nominal_registry.RINGKASAN_MEJA`)."""
     if not hidden or not isinstance(body, dict):
         return body
     out = dict(body)
-    masked_any = False
+    hit_all: set = set()
     queues = []
     for q in body.get("queues") or []:
         if not isinstance(q, dict):
@@ -181,28 +183,36 @@ def samarkan_antrean(body: Any, meja: str, hidden: FrozenSet[str]) -> Any:
         if q.get("value_kind") in ("count", "qty") or kel is None:
             queues.append(q)
             continue
-        rows, any_row = [], False
+        rows, hit_q = [], set()
         for r in q.get("rows") or []:
             rk = per_ref.get(str((r or {}).get("ref_type") or ""), kel) if per_ref else kel
             if isinstance(r, dict) and _kena_baris(rk, hidden):
                 rows.append(_samarkan_baris(r))
-                any_row = True
+                hit_q |= set(hidden) if rk == _TIDAK_TERDAFTAR else set(kena(rk, hidden))
             else:
                 rows.append(r)
+        if not per_ref and _kena_baris(kel, hidden):
+            hit_q |= set(hidden) if kel == _TIDAK_TERDAFTAR else set(kena(kel, hidden))
         nq = {**q, "rows": rows}
-        if any_row or (not per_ref and _kena_baris(kel, hidden)):
+        if hit_q:
             if nq.get("total_value") is not None:
                 nq["total_value"] = reg.MASK
             nq["value_masked"] = True
-            masked_any = True
+            hit_all |= hit_q
         queues.append(nq)
     if "queues" in body:
         out["queues"] = queues
-    rest = {k: v for k, v in out.items() if k != "queues"}
-    if rest:
-        out.update(_walk(rest, _ATURAN_BARIS, False))
-    if masked_any:
-        out[reg.FLAG] = sorted(hidden)
+    ringkas = reg.RINGKASAN_MEJA.get(meja) or {}
+    if ringkas and isinstance(body.get("totals"), dict):
+        tot = dict(body["totals"])
+        for k, kel in ringkas.items():
+            h = kena(kel, hidden)
+            if k in tot and tot[k] is not None and h:
+                tot[k] = reg.MASK
+                hit_all |= set(h)
+        out["totals"] = tot
+    if hit_all:
+        out[reg.FLAG] = sorted(hit_all)
     return out
 
 
@@ -281,3 +291,29 @@ def ada_penanda(body: Any) -> bool:
 
 PESAN_PENANDA = ("Nilai yang tampil “Rp ••••” disembunyikan untuk peran Anda dan tidak bisa disimpan kembali. "
                  "Biarkan isiannya kosong atau minta pemegang izin harga mengisinya.")
+
+
+# ─── Jalur API ─────────────────────────────────────────────────────────────────────────────────────────────────────
+_JALUR = [(re.compile(rx), jenis) for rx, jenis in reg.JALUR]
+
+
+def jalur_untuk(path: str) -> Optional[str]:
+    """Jenis nominal jalur API ini (`meja:<meja>` atau kunci `JENIS`), None = jalur tidak terdaftar."""
+    for rx, jenis in _JALUR:
+        if rx.search(path or ""):
+            return jenis
+    return None
+
+
+def samarkan_jalur(body: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
+    """Satu pintu untuk middleware: antrean meja atau jenis data biasa."""
+    if jenis.startswith("meja:"):
+        return samarkan_antrean(body, jenis.split(":", 1)[1], hidden)
+    return samarkan(body, jenis, hidden)
+
+
+def kena_jalur(jenis: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
+    """Kelompok tersembunyi yang relevan untuk jenis jalur (meja: semua kelompok tersembunyi — per antrean)."""
+    if jenis.startswith("meja:"):
+        return frozenset(hidden or ())
+    return kena((reg.JENIS.get(jenis) or {}).get("kelompok"), hidden)

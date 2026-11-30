@@ -300,7 +300,9 @@ async def test_TXT1_U11_pesanan_tanpa_ppn(klien, db, uji, sesi):
 async def test_TXT1_U12_izin_dari_peran_bukan_nama(klien, db, uji, akun, sesi, peran_tanpa_acuan,
                                                     peran_manajer_kosong, peran_sopir):
     isi = {"tax_override": "non_ppn", "tax_override_reason": "Pelanggan kawasan berikat"}
-    rid = await peran_tanpa_acuan({"order": ["view", "create", "tax_override"], "customer": ["view"]},
+    # G3-C — peran kustom baru melihat nominal pesanan dengan kelompok `nominal.harga_jual` (diberi eksplisit).
+    rid = await peran_tanpa_acuan({"order": ["view", "create", "tax_override"], "customer": ["view"],
+                                   "nominal": ["harga_jual"]},
                                   label="Pesanan Tanpa PPN TX-T1")
     r = await pesan(klien, await sesi(await akun(rid)), **isi)
     assert r.status_code == 200, r.text

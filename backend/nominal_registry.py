@@ -27,7 +27,7 @@ Berkas ini TIDAK mengimpor `db`, `permissions_config`, atau layanan apa pun sela
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from services.desk_queue_access import QUEUE_PERMISSIONS as _ANTREAN_IZIN
 
@@ -129,7 +129,7 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("warehouse_admin", "sj_belum_diangkut"): None, ("warehouse_admin", "outbound"): None,
     ("warehouse_admin", "inbound"): ("harga_beli",), ("warehouse_admin", "qc_pesanan"): None,
     ("warehouse_admin", "spk"): None, ("warehouse_admin", "persetujuan_gudang"): None,
-    ("warehouse_admin", "logistik"): None,
+    ("warehouse_admin", "logistik"): None, ("warehouse_admin", "retur_terima_qc"): None,
     # Meja Sample (`/api/sample-orders/desk`, pintu `sample_order.view`)
     ("sample", "bayar_sampel"): ("harga_jual",), ("sample", "siap_gudang"): None, ("sample", "di_gudang"): None,
     ("sample", "kirim_ambil"): None, ("sample", "selesai"): None,
@@ -137,6 +137,10 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
 #: Antrean campuran: kelompok per `ref_type` baris (retur jual = harga jual, retur beli = harga beli; 12-NM-01).
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
     ("me", "retur_acc"): {"sales_return": ("harga_jual",), "purchase_return": ("harga_beli",)},
+}
+#: Ringkasan meja (`totals`) yang berisi uang → kelompok (kunci lain di `totals` = jumlah, tidak disentuh).
+RINGKASAN_MEJA: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "finance": {"advance_liability": ("harga_jual", "piutang")},   # Σ uang muka pesanan belum dikirim (DP)
 }
 #: Pintu meja berpintu tunggal (bukan tabel `desk_queue_access`) — dipakai `SUMBER`.
 PINTU_MEJA: Dict[str, List[Alternatif]] = {
@@ -176,6 +180,32 @@ del _meja, _qid, _kel
 def _pegang(perms: Mapping[str, Any], res: str, act: str) -> bool:
     acts = (perms or {}).get(res) or []
     return act in acts or "*" in acts
+
+
+#: M41 b — izin biaya lama tetap terpisah, DITAMBAH syarat kelompok nominal: pasangan → kelompok yang wajib dipegang.
+#: Ditegakkan di SATU tempat (`dependencies.has_permission`/`require_any_permission`, `core_utils.COST_SAFE_ROLES`,
+#: izin efektif `/auth/me`). Pemberian awal `harga_pokok` = semua pemegang pasangan ini → tidak ada yang berubah.
+PRASYARAT: Dict[Pasangan, str] = {
+    ("costing", "view"): "harga_pokok", ("od_pricing", "view_cost"): "harga_pokok",
+    ("ai", "view_margin"): "harga_pokok", ("ai", "view_stock_value"): "harga_pokok",
+    ("incentive", "view_margin"): "harga_pokok",
+}
+
+
+def prasyarat_terpenuhi(perms: Mapping[str, Any], res: str, act: str) -> bool:
+    """Syarat kelompok nominal pasangan (res, act) dipenuhi `perms`? Pasangan tanpa syarat → selalu ya."""
+    kel = PRASYARAT.get((res, act))
+    return not kel or _pegang(perms, SUMBER_DAYA, kel)
+
+
+def izin_efektif(perms: Mapping[str, Any]) -> Dict[str, Any]:
+    """Matriks peran dikurangi pasangan yang syarat nominalnya tidak dipenuhi (untuk layar: menu & tombol sama dengan
+    jawaban server)."""
+    out = {k: list(v) if isinstance(v, list) else v for k, v in (perms or {}).items()}
+    for (res, act), _kel in PRASYARAT.items():
+        if act in (out.get(res) or []) and not prasyarat_terpenuhi(perms, res, act):
+            out[res] = [a for a in out[res] if a != act]
+    return out
 
 
 def sumber_terpenuhi(perms: Mapping[str, Any], kelompok: str) -> bool:

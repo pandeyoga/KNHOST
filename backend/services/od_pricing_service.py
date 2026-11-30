@@ -13,12 +13,8 @@
 """
 from __future__ import annotations
 
-import json
 import time
 from typing import Any, Dict, List, Optional, Tuple
-
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
 
 from db import db
 from core_utils import now_iso, rupiah
@@ -336,25 +332,5 @@ async def can_view_cost_token(token: str) -> bool:
     return ok
 
 
-class ODCostVisibilityMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request, call_next):
-        path = request.url.path
-        is_od, is_so = path.startswith(OD_PATH), path.startswith(SO_PATH)
-        if not (is_od or is_so):
-            return await call_next(request)
-        from dependencies import extract_token
-        if await can_view_cost_token(extract_token(request)):
-            return await call_next(request)
-        response = await call_next(request)
-        if "application/json" not in response.headers.get("content-type", ""):
-            return response
-        body = b"".join([chunk async for chunk in response.body_iterator])
-        try:
-            data = json.loads(body)
-            content = json.dumps(redact_od(data) if is_od else redact_so(data), ensure_ascii=False, default=str).encode()
-        except ValueError:
-            content = body
-        out = Response(content=content, status_code=response.status_code)
-        out.raw_headers = [h for h in response.raw_headers if h[0].lower() != b"content-length"] + [
-            (b"content-length", str(len(content)).encode()), (b"x-kn-od-cost-hidden", b"1")]
-        return out
+# G3-C (12-NM-07) — middleware JSON-nya kini satu dengan atribut stok & nominal: `services/redaksi_respons.py` (urutan &
+# header `x-kn-od-cost-hidden` sama); `redact_od`/`redact_so`/`can_view_cost_token` dipakai dari sana.

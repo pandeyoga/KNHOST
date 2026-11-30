@@ -167,12 +167,12 @@ app.add_middleware(IdempotencyMiddleware)
 # AG-T3 — id kartu tindakan asisten (`X-Asisten-Kartu`) ke konteks permintaan, hanya untuk kartu `running` milik sesi.
 from ai_card_context import AiCardMiddleware  # noqa: E402
 app.add_middleware(AiCardMiddleware)
-# L01 LN-012 — grade/LOT/asal disaring per peran di satu choke point (layar, API, ekspor JSON).
-from services.field_visibility import FieldVisibilityMiddleware  # noqa: E402
-app.add_middleware(FieldVisibilityMiddleware)
-# UAT 24 Okt (P2.5) — biaya kontrak/margin/supplier Pesanan Khusus disaring untuk peran tanpa od_pricing.view_cost.
-from services.od_pricing_service import ODCostVisibilityMiddleware  # noqa: E402
-app.add_middleware(ODCostVisibilityMiddleware)
+# G3-C (12-NM-07) — SATU middleware redaksi respons JSON di satu choke point (layar, API, ekspor JSON), menggantikan dua
+# middleware lama dengan urutan langkah yang sama: L01 LN-012 grade/LOT/asal per izin `field_visibility.*` → UAT 24 Okt
+# (P2.5) biaya kontrak/margin/supplier Pesanan Khusus tanpa `od_pricing.view_cost` → visibilitas nominal per kelompok
+# (`nominal.*`, "Rp ••••"). Di luar `IdempotencyMiddleware`: balasan ulang ikut tersamar.
+from services.redaksi_respons import RedaksiResponsMiddleware  # noqa: E402
+app.add_middleware(RedaksiResponsMiddleware)
 
 # T-02 (audit 2026-09) — CORS gagal BERISIK, bukan diam-diam permisif: tanpa
 # CORS_ORIGINS backend menolak start; '*' dilarang bersama allow_credentials=True.

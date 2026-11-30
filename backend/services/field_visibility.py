@@ -2,18 +2,12 @@
 
 Izin: `field_visibility.grade|lot|origin` (boleh melihat) — satu-satunya penentu. (PR-T5: profil "POV Sales komersial"
 `sales_pov.commercial` dihapus dari katalog; janji "grade selalu tersembunyi" tidak pernah ditegakkan kode mana pun.)
-Penegakan di SATU choke point (middleware respons JSON + filter query) supaya layar,
+Penegakan di SATU choke point (middleware respons JSON `services/redaksi_respons.py` + filter query) supaya layar,
 API langsung, detail dan ekspor tidak bisa lupa dipagari. PDF memakai `redact()`.
 """
-import json
 import re
 import time
 from typing import Any, Dict, FrozenSet, Optional, Set
-from urllib.parse import parse_qsl, urlencode
-
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
-
 from db import db
 
 FIELDS = ("grade", "lot", "origin")
@@ -213,33 +207,5 @@ def redact(obj: Any, hidden: Set[str], placeholder: Optional[str] = None) -> Any
     return walk(obj)
 
 
-class FieldVisibilityMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request, call_next):
-        path = request.url.path
-        if not path.startswith("/api/") or path.startswith(EXEMPT_PREFIXES):
-            return await call_next(request)
-        from dependencies import extract_token
-        hidden = await hidden_for_token(extract_token(request))
-        if not hidden:
-            return await call_next(request)
-        await ensure_product_grades()
-        if "lot" in hidden and path.startswith("/api/lots"):
-            return Response(content=json.dumps({"detail": "Registri LOT tidak tersedia untuk peran Anda."}).encode(),
-                            status_code=403, media_type="application/json")
-        drop = set().union(*(QUERY_KEYS[h] for h in hidden))
-        qs = parse_qsl(request.scope.get("query_string", b"").decode(), keep_blank_values=True)
-        if any(k in drop for k, _ in qs):
-            request.scope["query_string"] = urlencode([(k, v) for k, v in qs if k not in drop]).encode()
-        response = await call_next(request)
-        if "application/json" not in response.headers.get("content-type", ""):
-            return response
-        body = b"".join([chunk async for chunk in response.body_iterator])
-        try:
-            content = json.dumps(redact(json.loads(body), hidden), ensure_ascii=False, default=str).encode()
-        except ValueError:
-            content = body
-        out = Response(content=content, status_code=response.status_code)
-        out.raw_headers = [h for h in response.raw_headers if h[0].lower() != b"content-length"] + [
-            (b"content-length", str(len(content)).encode()),
-            (b"x-kn-fields-hidden", ",".join(sorted(hidden)).encode())]
-        return out
+# G3-C (12-NM-07) — middleware JSON-nya kini satu dengan biaya OD & nominal: `services/redaksi_respons.py` (urutan &
+# header sama). Fungsi di atas (`hidden_for_token`, `redact`, `QUERY_KEYS`, `EXEMPT_PREFIXES`) dipakai dari sana.
