@@ -1777,7 +1777,8 @@ _JENIS_KAS_CETAK = {"kas_kecil": "Kas Kecil", "kas_kasir": "Kas Kasir", "kas_bes
 
 async def resolve_cash_voucher(doc, db):
     """BKK/BKM: satu baris per transaksi kas (tanggal, nomor kas, uraian, akun lawan dari jurnal kasnya, nominal).
-    Kas yang batal sesudah masuk bukti ditandai di uraian (bukti tidak menjurnal; kertasnya tetap utuh)."""
+    Kas yang batal sesudah masuk bukti ditandai di uraian (bukti tidak menjurnal; kertasnya tetap utuh). G5-C R1 (T5 M4)
+    — Total & terbilang hanya kas yang hidup; kas batal ditulis di baris total tersendiri "(tidak dihitung)"."""
     from services import cash_voucher_service as cvs
     r = await cvs.rincian(doc["id"])
     keluar = r.get("direction") == "out"
@@ -1789,7 +1790,11 @@ async def resolve_cash_voucher(doc, db):
             uraian = f"{uraian} (transaksi kas dibatalkan)"
         items.append({"no": i, "tgl": fmt_date(it.get("txn_date")) or "-", "kas": it.get("number") or "-",
                       "uraian": uraian, "akun": lawan, "nilai": fmt_rp(it.get("amount"))})
-    total = _num(r.get("total"))
+    batal = sum(_num(it.get("amount")) for it in r.get("items") or [] if it.get("kas_batal"))
+    total = round(sum(_num(it.get("amount")) for it in r.get("items") or [] if not it.get("kas_batal")), 2)
+    totals = [{"label": "Total", "value": fmt_rp(total), "strong": True}]
+    if batal:
+        totals.append({"label": "Transaksi kas batal (tidak dihitung)", "value": fmt_rp(batal)})
     return {
         "title": r.get("judul") or ("Bukti Kas Keluar" if keluar else "Bukti Kas Masuk"), "number": r.get("number"),
         "date": fmt_date(r.get("tanggal") or r.get("created_at")), "status": r.get("status"),
@@ -1799,7 +1804,7 @@ async def resolve_cash_voucher(doc, db):
                  {"label": "Dibuat oleh", "value": r.get("dibuat_oleh") or "-"}],
         "columns": [_col("no", "No", "num"), _col("tgl", "Tanggal", "ctr"), _col("kas", "No. Transaksi"),
                     _col("uraian", "Uraian"), _col("akun", "Akun"), _col("nilai", "Nominal", "num")],
-        "items": items, "totals": [{"label": "Total", "value": fmt_rp(total), "strong": True}],
+        "items": items, "totals": totals,
         "terbilang": terbilang(total), "notes": r.get("alasan_batal") or None,
         "signatures": [{"label": "Dibuat", "role": "Kasir", "name": r.get("dibuat_oleh")},
                        {"label": "Diperiksa", "role": "Finance", "name": ""},

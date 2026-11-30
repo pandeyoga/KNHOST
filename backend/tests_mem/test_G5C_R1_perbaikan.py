@@ -712,3 +712,18 @@ async def test_R1_T5M3_baris_mutasi_tidak_ada_404(klien, pt):
     assert r.status_code == 404 and "tidak ditemukan" in r.json()["detail"], r.text
     r = await klien.post(f"{BK}/mutasi/tidak_ada_r1", headers=pt["h"])
     assert r.status_code == 404, r.text
+
+
+async def test_R1_T5M4_cetak_tidak_menjumlah_kas_batal(klien, db, pt):
+    from services import pdf_resolvers as pr
+    from services.pdf_resolvers import fmt_rp
+    k1 = await _kas_manual(klien, pt["h"], 30_000)
+    k2 = await _kas_manual(klien, pt["h"], 20_000)
+    b = (await klien.post(BK, headers={**pt["h"], "Idempotency-Key": "g5cr1-cetak"},
+                          json={"cash_ids": [k1["id"], k2["id"]]})).json()
+    r = await klien.post(f"/api/cash-transactions/{k2['id']}/void", headers=pt["h"], json={"reason": "salah input kas"})
+    assert r.status_code == 200, r.text
+    out = await pr.resolve_cash_voucher(await db.cash_vouchers.find_one({"id": b["id"]}, {"_id": 0}), db)
+    assert out["totals"][0] == {"label": "Total", "value": fmt_rp(30_000), "strong": True}
+    assert out["totals"][1]["value"] == fmt_rp(20_000) and "batal" in out["totals"][1]["label"]
+    assert out["_amount"] == 30_000 and "tiga puluh ribu" in out["terbilang"].lower()
