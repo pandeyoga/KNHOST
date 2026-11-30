@@ -412,7 +412,6 @@ async def periksa_langsung(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], 
     """PERIKSA jenis langsung tanpa tulisan: status & arah baris, akun (pemetaan PT / daftar akun PT, bukan akun
     kontrol), batas F8 (jenis Biaya), periode tanggal mutasi, dan baris jurnal yang akan terbit. → niat pencatatan.
     Galat: `ValueError` (400), `CatatConflict` (409), `gl.ClosedPeriodError` (409)."""
-    from core_utils import rupiah
     from services import bank_recon_service as brs
     from services import gl_mapping_registry as reg
     from services import gl_mapping_service as glm
