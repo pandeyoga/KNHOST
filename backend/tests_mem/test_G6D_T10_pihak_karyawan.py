@@ -87,3 +87,22 @@ async def test_G6D_T10_U3_pemegang_pengguna_dan_uang_muka_pemasok(dok):
     assert not any(k.startswith("party_") for k in _b(je, "1-1400"))         # opsional tanpa pihak: tidak dicap
     je = await _jurnal("cash_transaction", dok["kas_adv"], [("1-1400", 20_000, 0), ("1-1100", 0, 20_000)])
     assert (_b(je, "1-1400")["party_type"], _b(je, "1-1400")["party_id"]) == ("pemasok", SUP)
+
+
+
+async def test_G6D_T10_U4_kekurangan_opname_berpihak_karyawan(db):
+    """Tinjauan T10 I1 (probe P1): kas opname kurang (`ref_type="cash_count"`, perlakuan piutang karyawan) menyimpan
+    karyawan di `karyawan_id` → baris 1-1290 Piutang Karyawan – Kekurangan Kas berpihak karyawan itu; kas opname lama
+    tanpa `karyawan_id` → dokumen opname (`cash_counts.karyawan_id`). Pembaca `employee_id` lain tetap jalan."""
+    emp2 = "emp_g6d10_kasir"
+    cc, kas, kas_lama = _id("cc"), _id("cash"), _id("cash")
+    await db.cash_counts.insert_one({"id": cc, "number": "OPN-G6D10", "entity_id": KSC, "karyawan_id": emp2})  # FIXTURE
+    await db.cash_transactions.insert_many([
+        {"id": kas, "ref_type": "cash_count", "ref_id": cc, "entity_id": KSC, "perlakuan": "piutang_karyawan",
+         "karyawan_id": EMP},
+        {"id": kas_lama, "ref_type": "cash_count", "ref_id": cc, "entity_id": KSC, "perlakuan": "piutang_karyawan"}])
+    je = await _jurnal("cash_transaction", kas, [("1-1290", 5_000, 0), ("1-1100", 0, 5_000)])
+    b = _b(je, "1-1290")
+    assert (b["party_type"], b["party_id"], b["party_src"], b["party_status"]) == ("karyawan", EMP, "dokumen", "ada")
+    je = await _jurnal("cash_transaction", kas_lama, [("1-1290", 3_000, 0), ("1-1100", 0, 3_000)])
+    assert _b(je, "1-1290")["party_id"] == emp2
