@@ -306,9 +306,12 @@ async def _cek_alokasi_uang_muka(case, p):
     total = _amt(sum(a["amount"] for a in allocs))
     if total <= EPS:
         raise CaseActionError("Pilih pesanan yang dilunasi beserta nominalnya")
-    dep = await ar.get_deposit_balance(cust)
+    from services import customer_deposit_service as _cds
+    rinci = await _cds.rincian(cust, case.get("entity_id") or "")   # G5-A T1 (M1) — PT kasus; R1 (T2 I-1) — siap pakai
+    dep = rinci["siap"]
     if total > dep + EPS:
-        raise CaseActionError(f"Alokasi {_rp(total)} melebihi saldo uang muka pelanggan {_rp(dep)}")
+        raise CaseActionError(f"Alokasi {_rp(total)} melebihi saldo uang muka pelanggan {_rp(dep)}."
+                              + _cds.kalimat_menunggu(rinci))
     ent = case.get("entity_id") or ""
     await _targets("kasus", allocs, customer_id=cust, entity_id=ent)
     plan = _rencana([ent])
@@ -321,9 +324,12 @@ async def _cek_refund_pelanggan(case, p):
     from services import ar_receipt_service as ar
     cust = p.get("customer_id") or case.get("customer_id") or ""
     amount = _nominal(p)
-    dep = await ar.get_deposit_balance(cust)
+    from services import customer_deposit_service as _cds
+    rinci = await _cds.rincian(cust, case.get("entity_id") or "")   # G5-A T1 (M1) — PT kasus; R1 (T2 I-1) — siap pakai
+    dep = rinci["siap"]
     if amount > dep + EPS:
-        raise CaseActionError(f"Pengembalian {_rp(amount)} melebihi saldo uang muka pelanggan {_rp(dep)}")
+        raise CaseActionError(f"Pengembalian {_rp(amount)} melebihi saldo uang muka pelanggan {_rp(dep)}."
+                              + _cds.kalimat_menunggu(rinci))
     ent = case.get("entity_id") or ""
     rek = await _rekening(ent, p.get("account_id", ""), p.get("cash_type") or "kas_besar")
     plan = _rencana([ent])
@@ -743,7 +749,7 @@ async def act_alokasi_uang_muka(case: Dict[str, Any], p: Dict[str, Any],
     for a in allocs:
         docs += await _apply_payment(a["order_id"], float(a["amount"]), case, "deposit", customer_id=cust)
     # Deposit berkurang bersyarat saldo cukup (CAS `_adjust_deposit`), sekali per niat penyelesaian.
-    await _sekali("deposit_berkurang", lambda: ar.adjust_deposit(cust, -total))
+    await _sekali("deposit_berkurang", lambda: ar.adjust_deposit(cust, -total, case.get("entity_id") or ""))
     je = await _jurnal(case, entity_id=case.get("entity_id", ""), amount=total,
                        debit_acc=gl.ACC_UANG_MUKA_PELANGGAN, credit_acc=gl.ACC_PIUTANG,
                        label=f"{case['number']} · uang muka dipakai melunasi pesanan", suffix="alloc", actor=actor)
@@ -764,7 +770,7 @@ async def act_refund_pelanggan(case: Dict[str, Any], p: Dict[str, Any],
         cash_type=p.get("cash_type") or "kas_besar", ref_type="ar_refund",
         ref_id=case["id"], owner_entity_id=case.get("entity_id", ""),
         actor=actor.get("name", "system"))
-    await _sekali("deposit_berkurang", lambda: ar.adjust_deposit(cust, -amount))
+    await _sekali("deposit_berkurang", lambda: ar.adjust_deposit(cust, -amount, case.get("entity_id") or ""))
     return {"documents": res["documents"], "amount": amount}
 
 

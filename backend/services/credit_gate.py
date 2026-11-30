@@ -279,6 +279,12 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
     open_c = to_cents(bal.get("open_orders_amount") or 0) - to_cents(bal.get("cash_term_open_amount") or 0)
     giro_c = to_cents(bal.get("giro_outstanding") or 0)
     dep_c = to_cents(bal.get("deposit_balance") or 0)
+    # G5-A R1 (T2 I-1, keputusan lead; M3 / 10-CC-01) — titipan dari uang yang belum pasti tidak menurunkan eksposur
+    tunggu_c = 0
+    if hitung["deposit"] and dep_c > 0:
+        from services import customer_deposit_service as _cds
+        tunggu_c = min(dep_c, to_cents(await _cds.menunggu_eksposur(customer_id, eid, giro_dihitung=hitung["giro"])))
+        dep_c -= tunggu_c
     dasar = ar_c + (open_c if hitung["open_orders"] else 0) + (giro_c if hitung["giro"] else 0) \
         - (dep_c if hitung["deposit"] else 0)
     if order:   # pesanan yang sudah ada: sudah termuat di saldo pasangan → bagiannya = `this_order`
@@ -355,7 +361,8 @@ async def evaluate(*, customer_id: str, entity_id: str, checkpoint: str, order_i
         "reasons": reasons,
         "exposure": {"ar_delivered": from_cents(ar_c), "open_orders": from_cents(open_c if hitung["open_orders"] else 0),
                      "giro_outstanding": from_cents(giro_c if hitung["giro"] else 0),
-                     "deposit": from_cents(dep_c if hitung["deposit"] else 0), "this_order": from_cents(ini_c),
+                     "deposit": from_cents(dep_c if hitung["deposit"] else 0),
+                     "deposit_pending": from_cents(tunggu_c), "this_order": from_cents(ini_c),
                      "total": from_cents(total_c), "without_this_order": from_cents(tanpa_ini_c)},
         "counted": hitung,
         "limit": {"credit_limit": limit, "limit_source": eff.get("limit_source"), "available": avail,

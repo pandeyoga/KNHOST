@@ -123,6 +123,11 @@ OTHER_ENGINES: List[Dict[str, Any]] = [
      "catatan": "Memakai gaya `__default__` saja; cukup didaftarkan ke registri. Tagihan & pembayaran per pesanan = rantai "
      "harga jual (M36 d): tersamar per pembaca (`statement_html(viewer=…)`).",
      "nominal": ("harga_jual", "piutang"), "penjaga": "tersamar"},
+    {"nama": "Rekening koran gabungan pelanggan & rekening koran pemasok", "berkas": "backend/services/party_statement_service.py",
+     "mesin": "desainer-bawaan",
+     "catatan": "G5-A (Kartu Bagian 2): gaya `__default__`. Pelanggan = rantai harga jual × piutang (M36 d), pemasok = hutang; "
+     "tersamar per pembaca (`html(st, jenis, viewer=…)`).",
+     "nominal": ("harga_jual", "piutang", "hutang"), "penjaga": "tersamar"},
     {"nama": "Jejak dokumen", "berkas": "backend/services/trace_print_service.py", "mesin": "desainer-bawaan",
      "catatan": "Memakai `__default__`; cukup didaftarkan. Nominal per simpul menurut jenis dokumennya "
      "(`doc_refs_service.redact_node` → `nominal_registry.JEJAK`/`CETAK`).",

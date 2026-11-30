@@ -87,7 +87,9 @@ IDEMPOTENT_PATTERNS = (re.compile(r"^/api/customers/[^/]+/credit-profile-request
                        # PY-T2 — usulan riwayat kompensasi / penugasan PT karyawan: kirim ulang = satu baris usulan
                        re.compile(r"^/api/hr/employees/[^/]+/(compensation|assignments)/?$"),
                        # CR-T3 — pengajuan izin kredit: klik ganda = satu izin
-                       re.compile(r"^/api/customers/[^/]+/credit-override/?$"))
+                       re.compile(r"^/api/customers/[^/]+/credit-override/?$"),
+                       # G5-A T2 — "Lapor titipan" (laporan bayar tanpa pesanan): klik ganda = satu laporan
+                       re.compile(r"^/api/customers/[^/]+/payment-reports/?$"))
 
 
 def is_idempotent_path(path: str) -> bool:

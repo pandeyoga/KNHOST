@@ -472,8 +472,8 @@ async def pre_assess(customer_id: str, funds: float,
     ctx = {"has_plan": any(t.get("plan_id") for t in targets),
            "others_total": others_total, "plan_total": capacity,
            "suggested_due_date": suggested_due}
-    cust = await db.customers.find_one({"id": customer_id},
-                                       {"_id": 0, "name": 1, "deposit_balance": 1}) or {}
+    from services import customer_deposit_service as _cds
+    cust = await db.customers.find_one({"id": customer_id}, _cds.PROYEKSI) or {}
     explain = [
         f"Uang masuk {_rp(money)}",
         (f"{boundary_label.capitalize()} ({len(targets)} pesanan tujuan) = {_rp(boundary)}"
@@ -484,7 +484,9 @@ async def pre_assess(customer_id: str, funds: float,
     ]
     return {
         "customer_id": customer_id, "customer_name": cust.get("name", ""),
-        "deposit_balance": round(float(cust.get("deposit_balance") or 0), 2),
+        # G5-A T1 (M1) — titipan PT kwitansi (tanpa PT = jumlah semua PT, keterangan)
+        "deposit_balance": (_cds.saldo_dari(cust, entity_id) if entity_id
+                            else round(float(cust.get("deposit_balance") or 0), 2)),
         "as_of": day, "funds": money, "expected": expected, "delta": delta,
         "capacity": capacity, "open_capacity": open_capacity,
         "boundary": round(float(boundary), 2),
@@ -637,7 +639,7 @@ async def _jalankan_alokasi(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[st
         oid, amt = row["order_id"], round(float(row["amount"]), 2)
         if not row.get("deposit_taken"):
             try:
-                await ars.adjust_deposit(d.get("customer_id", ""), -amt)
+                await ars.adjust_deposit(d.get("customer_id", ""), -amt, d.get("entity_id", ""))
             except HTTPException as exc:
                 raise VarianceConflict(
                     f"Deposit pelanggan tidak cukup untuk alokasi ke pesanan {row.get('order_number') or oid} "
@@ -651,7 +653,7 @@ async def _jalankan_alokasi(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[st
                 customer_id=d.get("customer_id", ""), entity_id=d.get("entity_id", ""),
                 date=d.get("decided_at") or now_iso(), actor=actor, method="deposit", seq=oid)
         except Exception as exc:
-            await ars.adjust_deposit(d.get("customer_id", ""), amt)   # deposit baris ini dikembalikan
+            await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""))   # deposit baris ini dikembalikan
             await _tandai(d["id"], {f"plan.{i}.deposit_taken": False})
             if isinstance(exc, HTTPException):
                 raise _dari_http(exc) from exc
@@ -683,7 +685,7 @@ async def _jalankan_refund(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str
     amt = round(float(d.get("amount") or 0), 2)
     if not ref.get("deposit_taken"):
         try:
-            await ars.adjust_deposit(d.get("customer_id", ""), -amt)
+            await ars.adjust_deposit(d.get("customer_id", ""), -amt, d.get("entity_id", ""))
         except HTTPException as exc:
             raise VarianceConflict("Saldo kelebihan bayar pelanggan tidak cukup untuk dikembalikan "
                                    "(baru saja terpakai proses lain).") from exc
@@ -704,7 +706,7 @@ async def _jalankan_refund(d: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str
     except cash_ledger.CashPostingError as exc:
         cdoc, gl_error = exc.txn, exc.error
     except Exception as exc:
-        await ars.adjust_deposit(d.get("customer_id", ""), amt)   # kas tidak lahir → deposit dikembalikan
+        await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""))   # kas tidak lahir → deposit dikembalikan
         await _tandai(d["id"], {"effect.refund.deposit_taken": False})
         if isinstance(exc, cash_ledger.CashRejected):
             raise _dari_http(exc) from exc
@@ -959,21 +961,26 @@ async def decide_receipt(receipt_id: str, payload: Dict[str, Any],
             await _ars_b3.pagar_lapor_bayar(actor, [r["order_id"] for r in plan])
             if total > gap + EPS:
                 raise VarianceError(f"Total alokasi {_rp(total)} melebihi kelebihan bayar {_rp(gap)}.")
-            from services import ar_receipt_service as ars
-            avail = await ars.get_deposit_balance(receipt.get("customer_id", ""))
+            from services import customer_deposit_service as _cds
+            # G5-A — PT kwitansi; R1 (T2 I-1) — hanya titipan siap pakai
+            rinci = await _cds.rincian(receipt.get("customer_id", ""), entity_id)
+            avail = rinci["siap"]
             if total > avail + EPS:
-                raise VarianceError(f"Deposit pelanggan tidak cukup (tersedia {_rp(avail)}).")
+                raise VarianceError(f"Deposit pelanggan tidak cukup (tersedia {_rp(avail)})."
+                                    + _cds.kalimat_menunggu(rinci))
             await aas.validate_targets("deposit", plan, customer_id=receipt.get("customer_id", ""),
                                        entity_id=entity_id)
             amount = total
         elif kind == "refund":
-            from services import ar_receipt_service as ars
-            avail = await ars.get_deposit_balance(receipt.get("customer_id", ""))
+            from services import customer_deposit_service as _cds
+            # G5-A — PT kwitansi; R1 (T2 I-1) — hanya titipan siap pakai
+            rinci = await _cds.rincian(receipt.get("customer_id", ""), entity_id)
+            avail = rinci["siap"]
             if amount <= EPS:
                 raise VarianceError("Nominal pengembalian harus lebih dari nol.")
             if amount > avail + EPS:
                 raise VarianceError(f"Saldo kelebihan bayar pelanggan tidak cukup untuk dikembalikan "
-                                    f"(tersedia {_rp(avail)}).")
+                                    f"(tersedia {_rp(avail)})." + _cds.kalimat_menunggu(rinci))
             effect = {"refund": refund}
     except HTTPException as exc:
         raise await _kalah_balapan_atau(receipt_id, _dari_http(exc)) from exc
@@ -1216,7 +1223,7 @@ async def reverse_decision(decision_id: str, reason: str,
                 kembali = round(sum(float(r.get("amount") or 0) for r in d.get("plan") or [] if r.get("deposit_taken"))
                                 if d.get("plan") else float(d.get("amount") or 0), 2)
                 if kembali > EPS and not steps.get("deposit_restored"):
-                    await ars.adjust_deposit(d.get("customer_id", ""), kembali)
+                    await ars.adjust_deposit(d.get("customer_id", ""), kembali, d.get("entity_id", ""))
                     await _tandai(decision_id, {"reversal_steps.deposit_restored": True})
                 undone["deposit_restored"] = kembali
         elif kind == "refund":
@@ -1227,7 +1234,7 @@ async def reverse_decision(decision_id: str, reason: str,
                     {"id": cash_id, "status": {"$ne": "void"}}, {"$set": {"status": "void", "updated_at": now_iso()}})
             amt = round(float(d.get("amount") or 0), 2)
             if (ref.get("deposit_taken", True)) and not steps.get("deposit_restored"):
-                await ars.adjust_deposit(d.get("customer_id", ""), amt)
+                await ars.adjust_deposit(d.get("customer_id", ""), amt, d.get("entity_id", ""))
                 await _tandai(decision_id, {"reversal_steps.deposit_restored": True})
             undone = {"cash_voided": cash_id, "deposit_restored": amt}
         elif kind in AP_WRITEOFF_KINDS:

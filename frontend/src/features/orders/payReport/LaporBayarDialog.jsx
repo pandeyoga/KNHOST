@@ -13,6 +13,9 @@
  * Urutan kirim: buat laporan → unggah bukti. Bila unggah gagal laporan tetap ada; baris laporan menawarkan unggah ulang.
  * G4-B T1 (D2) — nominal di atas sisa tagihan pesanan: server menjawab 409 berkode `lebih_sisa` (kalimat menyebut sisa &
  * kelebihan); pop-up konfirmasi → kirim ulang `lebih_sisa_dikonfirmasi: true`. Batal = tidak ada laporan.
+ * G5-A T7 (E6 + B3) — `titipan = { customerId, customerName, entityId }` = "Lapor titipan": laporan tanpa pesanan
+ * (`POST /customers/{id}/payment-reports`) untuk transfer pelanggan yang dititipkan; Finance menerimanya sebagai kwitansi
+ * titipan. Tanpa rekening instruksi pesanan (tidak ada alasan rekening berbeda), tanpa sisa tagihan.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Send } from "lucide-react";
@@ -30,12 +33,12 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import { usePaymentMethods } from "../../../config/paymentMethods";
 import { accountText } from "../../pos/CheckoutPaymentDestination";
 import { askConfirm } from "../../../services/confirmService";
-import { ALASAN_MIN, createReport, isLebihSisa, proofProblem, uploadProof } from "./payReportApi";
+import { ALASAN_MIN, createReport, createTitipanReport, isLebihSisa, proofProblem, uploadProof } from "./payReportApi";
 
 export const PESAN_BUKTI_BELUM = "Bukti belum terunggah — unggah ulang dari daftar laporan.";
 
-export default function LaporBayarDialog({ order, shortfall = 0, camera = false, onClose, onDone }) {
-  const entityId = order?.entity_id || "";
+export default function LaporBayarDialog({ order, shortfall = 0, camera = false, onClose, onDone, titipan = null }) {
+  const entityId = titipan?.entityId || order?.entity_id || "";
   const pm = usePaymentMethods("masuk", entityId);
   // Server menolak tunai (tanpa bukti transfer) dan cara bayar berjatuh tempo (giro/cek): jangan ditawarkan.
   const methodRows = useMemo(
@@ -96,7 +99,7 @@ export default function LaporBayarDialog({ order, shortfall = 0, camera = false,
   }, [entityId, method]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const num = heldMoney(amount);
-  const beda = Boolean(accountId && order?.receiving_account_id && accountId !== order.receiving_account_id);
+  const beda = Boolean(!titipan && accountId && order?.receiving_account_id && accountId !== order.receiving_account_id);
   const chosen = accounts.rows.find((a) => a.id === accountId) || null;
   const needRef = refRequired && Boolean(methodRow?.needs_reference);
 
@@ -134,7 +137,8 @@ export default function LaporBayarDialog({ order, shortfall = 0, camera = false,
     let rep;
     try {
       try {
-        rep = await intent.send(body, (k) => createReport(order.id, body, k));
+        rep = await intent.send(body, (k) => (titipan ? createTitipanReport(titipan.customerId, body, k)
+          : createReport(order.id, body, k)));
       } catch (e) {
         // G4-B T1 (keputusan pemilik D2) — nominal di atas sisa tagihan: server menyebut sisa & kelebihannya; pelapor
         // mengonfirmasi lalu laporan dikirim ulang bertanda (kelebihan jadi titipan pelanggan saat Finance menerima).
@@ -152,7 +156,8 @@ export default function LaporBayarDialog({ order, shortfall = 0, camera = false,
     }
     try {
       await proofIntent.send({ id: rep.id, n: file.name, s: file.size }, (k) => uploadProof(rep.id, file, k));
-      notifySuccess("Laporan bayar dikirim ke Finance", `${rep.number || ""} · ${formatCurrency(num)}`.trim());
+      notifySuccess(titipan ? "Laporan titipan dikirim ke Finance" : "Laporan bayar dikirim ke Finance",
+        `${rep.number || ""} · ${formatCurrency(num)}`.trim());
     } catch (e) {
       // Laporan sudah ada tetapi tanpa bukti — Finance tidak bisa menerimanya; baris laporan menawarkan unggah ulang.
       // R15 M4 — ini kabar GAGAL (bukti belum ada → Finance belum bisa menerima), bukan sukses: toast galat.
@@ -164,10 +169,16 @@ export default function LaporBayarDialog({ order, shortfall = 0, camera = false,
   };
 
   return (
-    <FormModal open onClose={onClose} title="Lapor bayar" subtitle={order?.number ? `Pesanan ${order.number}` : ""}
+    <FormModal open onClose={onClose} title={titipan ? "Lapor titipan" : "Lapor bayar"}
+      subtitle={titipan ? `${titipan.customerName || "Pelanggan"} · tanpa pesanan` : order?.number ? `Pesanan ${order.number}` : ""}
       icon={Send} size="md" testId="lapor-bayar-modal" busy={busy} error={error}
       onSubmit={submit} submitLabel="Kirim ke Finance" submitDisabled={Boolean(block)} submitTestId="lapor-bayar-submit">
       <div className="space-y-3">
+        {titipan && (
+          <p className="notice-bar info text-fs-12" data-testid="lapor-bayar-titipan-note">
+            Uang ini menjadi titipan pelanggan di PT ini setelah Finance memeriksa buktinya (tanpa pesanan).
+          </p>
+        )}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div>
             <label className="field-label" htmlFor="lapor-bayar-amount">Nominal ditransfer *</label>

@@ -592,6 +592,20 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   pemegang `vendor_bill.pay` tersimpan diberi sekali lewat migrasi `g4c:izin-bayar-tagihan-biaya`). Pembaca hutang per
   jenis (`by_ledger`, rekonsiliasi usaha tanpa tagihan biaya + rekonsiliasi biaya, `?ledger=`), antrean terpisah
   `expense_bill` (Pusat Persetujuan) dan `tagihan_biaya` (Meja Keuangan), unduhan `expense_bills`, invarian INV-VB-01/02.
+- 2026-11-30 G5-A Kartu pelanggan & pemasok Bagian 2 (E5, E6; keputusan M1 titipan per PT; rencana
+  `docs/superpowers/plans/2026-11-29-g5-a-kartu-bagian-2.md`): **titipan pelanggan per PT** (`customers.titipan_per_pt`,
+  satu pintu `customer_deposit_service.ubah`; titipan lama dibaca milik PT pemilik data; skrip
+  `backend/scripts/titipan_per_pt.py` mode lapor, `--apply` H3) — semua jalur titipan (kwitansi, batal, pesanan batal/tutup
+  sisa, selisih bayar, kasus, saldo tersimpan, umur piutang, Laporan Uang Muka, form kwitansi) menyebut PT dokumennya.
+  **Terima titipan** di kartu pelanggan (`POST /ar-receipts` + `jadikan_titipan`: tanpa alokasi/titipan lama/selisih;
+  tunai D1 = titipan sampai disetor; transfer oleh bukan pemutus → **Lapor titipan** = laporan bayar tanpa pesanan
+  `POST/GET /customers/{id}/payment-reports`, diputus di antrean Lapor bayar). Kwitansi titipan tunai bertanda belum/sudah
+  disetor. **Posisi bersih** di kepala kedua kartu (`GET /customers|suppliers/{id}/net-position`, per PT, komponen titipan
+  tanpa izin kwitansi "••••"), **rekening koran gabungan** pelanggan (`…/statement/combined[.pdf]`, Tampilan Gabungan |
+  Piutang saja) dan **rekening koran pemasok** (`/suppliers/{id}/statement[.pdf]`, sama sebelum/sesudah pindah saldo uang
+  muka). Satu pemeta jurnal → pihak `services/party_resolver.py`. Satu kartu pemasok produk & non-produk (`vendor_kind`,
+  bawaan produk). Tanpa jurnal baru, tanpa akun, pengaturan, atau izin baru. Uji `test_G5A_T1…T6_*.py`, jest
+  `g5aKartuBagian2`.
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).
