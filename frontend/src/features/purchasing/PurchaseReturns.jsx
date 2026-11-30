@@ -578,6 +578,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       <ReturnDetailPanel
         ret={detail}
         supName={supName}
+        currentUser={currentUser}
         canApprove={canApprove}
         canDelete={canDelete}
         canDecideRolls={canDecideRolls}

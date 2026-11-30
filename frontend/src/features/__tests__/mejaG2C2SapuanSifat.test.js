@@ -106,10 +106,9 @@ const tersaring = (qs, perms) => qs.filter((q) => q.izin.some((alt) => alt.every
 
 /** Panggilan yang server TOLAK menurut peta, tetapi diterima di sini sebagai TEMUAN (bukan pagar layar yang hilang). */
 const TEMUAN_DIKETAHUI = [
-  // Form Terima pembayaran (`ReceivePaymentModal`) memuat alasan selisih secara OPSIONAL (`varianceMeta` dalam try/catch →
-  // daftar kosong, form tetap jalan). Pemegang izin kwitansi tanpa `payment_variance.view` tidak bisa memilih alasan
-  // selisih: pasangan izin, bukan pagar layar — dicatat di laporan G2-C2 untuk editor peran.
-  "/payment-variances/meta",
+  // G3-A — dulu "/payment-variances/meta": form Terima pembayaran memuat alasan selisih, pemegang izin kwitansi tanpa
+  // `payment_variance.view` ditolak. Kini pintunya `payment_variance.view` ATAU `ar_receipt.create` (peta dibangkitkan
+  // ulang) — tidak ada temuan yang dimaafkan.
 ];
 
 const ditolak = [];

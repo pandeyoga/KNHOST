@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from dependencies import audit, require_permission
+from dependencies import audit, require_any_permission, require_permission
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from entity_scope import assert_entity_access, entity_ctx, guard_doc, resolve_requested_entity, scope_value
 from services import payment_variance_service as pvs
@@ -54,8 +54,12 @@ def _err(exc: Exception, code: int = 0) -> HTTPException:
 @router.get("/payment-variances/meta")
 async def variance_meta(request: Request, entity_id: str = Query(""),
                         customer_id: str = Query("")) -> Dict[str, Any]:
-    """Kebijakan berlaku + label alasan + kosakata pilihan (untuk dialog & layar)."""
-    await require_permission(request, "payment_variance", "view")
+    """Kebijakan berlaku + label alasan + kosakata pilihan (untuk dialog & layar).
+
+    G3-A — juga untuk pencatat kwitansi (`ar_receipt.create`): form Terima pembayaran memakai label alasan & kebijakan
+    ini (data rujukan tanpa nominal). Dulu `payment_variance.view` saja — pemegang izin kwitansi tanpa izin itu tidak
+    bisa memilih alasan selisih (temuan uji sifat G2-C2). Memutus selisih tetap izinnya sendiri."""
+    await require_any_permission(request, [("payment_variance", "view"), ("ar_receipt", "create")])
     if entity_id:   # PK-09 E21 — kebijakan PT lain tidak dibaca lewat kueri
         entity_id = resolve_requested_entity(await entity_ctx(request), entity_id)
     return {
@@ -69,8 +73,11 @@ async def variance_meta(request: Request, entity_id: str = Query(""),
 
 @router.post("/payment-variances/assess")
 async def assess(body: AssessBody, request: Request) -> Dict[str, Any]:
-    """Takar selisih SEBELUM kwitansi disimpan — sumber angka dialog Selisih Pembayaran."""
-    await require_permission(request, "payment_variance", "view")
+    """Takar selisih SEBELUM kwitansi disimpan — sumber angka dialog Selisih Pembayaran.
+
+    G3-A — juga untuk pencatat kwitansi (`ar_receipt.create`): takaran atas isian kwitansinya sendiri (tagihan pelanggan
+    yang sama dengan `GET /ar-receipts/open-orders`); keputusan selisih tetap diperiksa saat kwitansi disimpan."""
+    await require_any_permission(request, [("payment_variance", "view"), ("ar_receipt", "create")])
     funds = round(float(body.amount or 0) + float(body.use_deposit_amount or 0), 2)
     ctx = await entity_ctx(request)   # PK-09 E22 — PT dari konteks terverifikasi, pelanggan dijaga
     if body.customer_id:

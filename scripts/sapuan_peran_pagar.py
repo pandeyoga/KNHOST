@@ -38,6 +38,8 @@ _INBOX = 'import { CAN_DECIDE, KIND_META, SO_KIND_BY_TYPE } from "../approvals/a
 _MATRIKS = 'import MyApprovalDecisionModal from "../approvals/MyApprovalDecisionModal";'
 _KUNCI_JEST = "dikunci mejaG3SapuanPagar.test.js"
 _POM = "features/admin/PurchaseOrderManagement.jsx"
+_MANIFEST = "features/logistics/ManifestPanel.jsx"
+_MANIFEST_CARI = 'const bolehDokumen = !currentUser?.permissions || can(currentUser.permissions, "document", "view");'
 _PO_BUAT = salah_satu(("purchase_order", "create"), ("purchase_order", "create_bahan"))
 _PO_CARI = "const canCreate = canCreateFull || canCreateBahan;"
 _ADMIN = "features/admin/AdminView.jsx"
@@ -59,13 +61,16 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
     **{("my-desk", p): Pagar(_RDA, 'can(perms, "design_request", "view") ? { ...row, action_kind: "work_design" }',
                              "laporan desain tidak dipanggil panel desain di tempat (struktural)")
        for p in ("/design/reports/by-designer", "/design/reports/mine")},
-    **{("my-desk", p): Pagar(_RDA, 'can(perms, "rnd", "view") ? { ...row, action_kind: "work_sample" }',
-                             "SampleDetailPanel di tempat (`work_sample`) hanya bila can(rnd.view)", salah_satu(("rnd", "view")))
-       for p in ("/rnd/revalidation/partners", "/rnd/revalidation/pic-queue")},
+    # G3-A — baris `("my-desk", "/rnd/revalidation/*")` dibuang: `picQueue`/`revalPartners` pindah ke
+    # `rnd/rndRevalidationApi.js`, jadi penutupan impor Meja Saya (lewat `rndApi.js`) tidak lagi memuat path itu.
     ("my-desk", "/pdf/doc-types"): Pagar(
-        _RDA, 'can(perms, "logistics", "view") ? { ...row, action_kind: "open_delivery" }',
-        "DocumentActionsBar hanya di panel SPK/pengiriman di tempat (inspection.assign / logistics.view)",
-        salah_satu(("inspection", "assign"), ("logistics", "view"))),
+        _MANIFEST, _MANIFEST_CARI,
+        "DocumentActionsBar hanya di panel SPK di tempat (inspection.assign) dan manifest pengiriman di tempat "
+        "(logistics.view → open_delivery, lalu bar manifest hanya bila can(document.view))",
+        (*salah_satu(("inspection", "assign")), *semua(("logistics", "view"), ("document", "view")))),
+    ("logistics", "/pdf/doc-types"): Pagar(
+        _MANIFEST, _MANIFEST_CARI, "bar manifest (satu-satunya bar dokumen layar Logistik) hanya bila can(document.view)",
+        salah_satu(("document", "view"))),
     **{("my-desk", p): Pagar(
         _RDA, 'return desk === "warehouse_admin" && can(perms, "inspection", "create") ? row : { ...row, action_kind: "open" };',
         "Buat SPK QC di tempat hanya Meja Gudang (desk warehouse_admin); di Meja Saya tidak pernah dipanggil (struktural)")

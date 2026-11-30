@@ -968,6 +968,10 @@ VIEW_ACTION_REQUIREMENTS: Dict[str, List[Tuple[str, str]]] = {
     "kas-per-rekening": [("accounting", "manage")],
     # Kas & Bank 4 (Tugas 4b) — Pindah saldo uang muka pemasok: semua rutenya `accounting.manage` (pola di atas).
     "uang-muka-pemasok": [("accounting", "manage")],
+    # G3-A — tab "Posisi" Beranda Keuangan: id tab = id hub (`finance-tower`), jadi syaratnya ditulis di kunci akses tab
+    # (`accessId` di `hubTabs.js`). Layarnya `GET /finance/tower` = `accounting.view`; hub tetap dibuka modul Piutang
+    # (Meja Keuangan). Kunci ini bukan id menu (tidak di `nav` modul mana pun) — hanya syarat tab.
+    "finance-posisi": [("accounting", "view")],
 }
 
 # CR-T5 — Keuangan › Piutang › tab "Kredit & Plafon" (`credit-overrides`) kini daftar kerja kredit enam antrean

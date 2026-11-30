@@ -117,6 +117,8 @@ export const QUEUE_META = {
   denda_draft:         { icon: AlertTriangle,  tone: "var(--kn-danger-text)",  bg: "var(--kn-danger-soft)" },
   // M5 / M30 (pemilik 16 Nov) — kartu baru Meja MD & keputusan eskalasi gudang.
   makloon_jalan:       { icon: ArrowLeftRight, tone: "var(--kn-action)",       bg: "var(--kn-action-soft)" },
+  // G3-A (N10-04) — langkah makloon yang kainnya di mitra dan tenggatnya lewat / tinggal beberapa hari.
+  makloon_tenggat:     { icon: CalendarClock,  tone: "var(--kn-danger-text)",  bg: "var(--kn-danger-soft)" },
   makloon_faktur:      { icon: FileSignature,  tone: "var(--kn-warning-text)", bg: "var(--kn-warning-soft)" },
   po_bahan:            { icon: PackageSearch,  tone: "var(--kn-success-text)", bg: "var(--kn-success-soft)" },
   eskalasi_keputusan:  { icon: AlertTriangle,  tone: "var(--kn-danger-text)",  bg: "var(--kn-danger-soft)" },
@@ -183,6 +185,8 @@ const BADGE_LABEL = {
   // Masukan 16 Nov — kode yang masih tampil mentah ("Revision") di meja desain/sample.
   revision: "Revisi", sent: "Terkirim ke pelanggan", assessed: "Perlu diputuskan", decided: "Diputuskan",
   in_process: "Di mitra", partially_received: "Diterima sebagian", "menunggu faktur": "Menunggu faktur",
+  // G3-A (N10-04) — kartu tenggat makloon (`status_tenggat` server).
+  "lewat tenggat": "Lewat tenggat", "mendekati tenggat": "Mendekati tenggat",
   "disetujui · belum direalisasi": "Disetujui · belum direalisasi",
 };
 
@@ -197,13 +201,13 @@ const BADGE_TONE = {
 
 const BADGE_GROUP = {
   danger: ["lewat", "terlambat", "uncovered", "cancelled", "quarantine", "failed", "gagal", "diakui (historis)", "ditolak", "critical", "high",
-           "macet — ulangi", "galat"],
+           "macet — ulangi", "galat", "lewat tenggat"],
   warn: ["segera", "partial", "menunggu", "menunggu acc", "menunggu dicek", "ditahan", "waiting_approval", "waiting_stock",
          "pending_approval", "pending_process", "pending", "draft", "warning", "medium",
          // F1 — kartu mutasi berkode: perlu dicek Finance
          "nominal_beda", "kode_ganda", "rekening_beda", "rekening_tolak_cara", "pesanan_mati", "sudah_lunas", "laporan_beda",
          "laporan_diproses", "laporan_dan_kwitansi", "periode_tutup", "pt_tidak_jelas", "selisih_perlu_putusan",
-         "otomatis_mati", "kemungkinan_ganda", "diajukan_batal"],
+         "otomatis_mati", "kemungkinan_ganda", "diajukan_batal", "mendekati tenggat"],
   ok: ["approved", "confirmed", "picked", "shipped", "dispatched", "done", "covered", "delivered", "terkirim", "packed", "loaded"],
   info: ["reserved", "submitted", "open", "partially_picked", "partially_shipped", "picking", "packing", "loading",
          "scheduled", "prepared", "in_transit", "receiving", "assigned", "in_progress", "kewajiban", "info", "low",
@@ -313,6 +317,11 @@ export const FINANCE_QUEUE_TARGET = {
   opname_kas_jatuh_tempo: { view: "cash-counts", nav_id: "cash-bank", focus_type: "bank_account", focus_key: "account_id" },
 };
 
+/** G3-A — antrean Meja Saya yang dibangun pembangun Meja Keuangan (dirakit dari izin): tujuan per antrean. */
+const ME_QUEUE_TARGET = {
+  opname_kas_jatuh_tempo: FINANCE_QUEUE_TARGET.opname_kas_jatuh_tempo,
+};
+
 /** Sesi #087 — tujuan baris Meja MD & Meja Admin Gudang (per ref_type). */
 export const ROLE_DESK_TARGET = {
   design_request:     { view: "design-requests",       nav_id: "designer-hub",   focus_type: "design_request" },
@@ -367,6 +376,12 @@ export function rowLink(row, queueId = "", desk = "sales_admin") {
   // Cek UI UAT v3 (S6) — "Pesanan minta QC — SPK belum dibuat": buka QC & Inspeksi (tempat [Buat SPK Inspeksi]).
   if (row?.link_view === "inspections") return { view: "inspections", nav_id: "wms-operations", focus_type: "", focus_id: "", number: "", tab: undefined };
   if (desk === "md" || desk === "warehouse_admin" || desk === "me") {
+    // G3-A (M43 a) — antrean kasir di Meja Saya: tujuan sama dengan baris Meja Keuangan (Opname Kas tersaring rekening).
+    const q = desk === "me" && ME_QUEUE_TARGET[queueId];
+    if (q) {
+      return { view: q.view, nav_id: q.nav_id, focus_type: q.focus_type, focus_id: (q.focus_key ? row?.[q.focus_key] : row?.ref_id) || "",
+        number: row?.number || "", tab: q.tab };
+    }
     if (row?.ref_type === "wms_task" && row?.flow_type === "inbound") {   // LN-102-T02 — tugas terima → Barang Masuk
       const w = WH_DESK_TARGET.purchase_order;
       return { view: w.view, nav_id: w.nav_id, focus_type: row.po_id ? w.focus_type : "wms_task", focus_id: row.po_id || row.ref_id, number: row?.number, tab: w.tab };

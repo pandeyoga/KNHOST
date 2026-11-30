@@ -223,18 +223,22 @@ async def desk_so_tracker(request: Request, desk: str = Query("me"), entity_id: 
 
 @router.get("/md/desk")
 async def md_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
-    """Antrean MD: permintaan desain, sample/labdip, PR bahan, SPK tanpa acuan."""
+    """Antrean MD: permintaan desain, sample/labdip, PR bahan, SPK tanpa acuan.
+
+    G3-A — pintu tetap `design_request.view` (= `desk_queue_access.pintu("md")`); antrean disaring per izin di server."""
     actor = await require_permission(request, "design_request", "view")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.cap_warna_umur(await desks.md_desk(actor, scope, ids))
+    return await desks.cap_warna_umur(await desks.md_desk(actor, scope, ids, await _perms(actor)))
 
 
 @router.get("/warehouse-admin/desk")
 async def warehouse_admin_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
-    """Antrean Admin Gudang: SJ belum diangkut, outbound, inbound PO, SPK, opname/transfer, logistik."""
+    """Antrean Admin Gudang: SJ belum diangkut, outbound, inbound PO, SPK, opname/transfer, logistik.
+
+    G3-A — pintu tetap `wms.view` (= `desk_queue_access.pintu("warehouse_admin")`); antrean disaring per izin di server."""
     actor = await require_permission(request, "wms", "view")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.cap_warna_umur(await desks.warehouse_admin_desk(actor, scope, ids))
+    return await desks.cap_warna_umur(await desks.warehouse_admin_desk(actor, scope, ids, await _perms(actor)))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -265,17 +269,19 @@ async def finance_desk(request: Request, entity_id: str = Query("")) -> Dict[str
 # ═══════════════════════════════════════════════════════════════════════════
 @router.get("/desks/me")
 async def my_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
-    """Meja kerja sesuai peran pengguna yang login: antrean 'Giliran saya' + antrean khas peran.
+    """Meja kerja pengguna yang login: antrean 'Giliran saya' + antrean berizin.
 
-    PR-T4 — jenis meja dari KATEGORI KERJA peran (Peran & Hak Akses › Sifat peran; dulu peran dasarnya), dan tiap
-    antrean hanya tampil bila pelaku memegang izin lihat dokumennya. Tanpa kategori → 404 berkalimat manusia."""
+    PR-T4 — tiap antrean hanya tampil bila pelaku memegang izin lihat dokumennya. G3-A (06-D1) — kategori kerja (Peran &
+    Hak Akses › Sifat peran) hanya memilih TATA LETAK bawaan; tanpa kategori, meja DIRAKIT dari antrean yang izin kerjanya
+    dipegang (`role_desk_service.rencana_meja`; predikat yang sama dengan menu & halaman awal). Tidak satu pun izin kerja
+    antrean → 404 berkalimat manusia (login saja: meja milik sendiri, isi disaring izin)."""
     from dependencies import current_user, permission_matrix
     from services import role_desk_service as rdesk
     actor = await current_user(request)
-    desk = rdesk.desk_of(actor)
+    perms = (await permission_matrix()).get(actor.get("role", ""), {}) or {}
+    desk, sumber = rdesk.rencana_meja(actor, perms)
     if desk not in rdesk.ROLES:
         raise HTTPException(status_code=404,
                             detail="Peran Anda belum punya meja kerja. Buka menu yang tersedia di samping.")
     _, scope, ids = await _scope(request, entity_id or None)
-    perms = (await permission_matrix()).get(actor.get("role", ""), {}) or {}
-    return await desks.cap_warna_umur(await rdesk.role_desk(desk, actor, scope, ids, perms))
+    return await desks.cap_warna_umur(await rdesk.role_desk(desk, actor, scope, ids, perms, sumber))

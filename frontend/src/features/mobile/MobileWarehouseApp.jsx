@@ -44,7 +44,7 @@ const WAITING_QC = ["qc_pending", "qc_check", "qc_rejected"];
 // sisanya = nada kosakata status (berjalan = info, menunggu = perhatian) — tidak lagi satu warna untuk semua.
 const toneFor = (s) => (s === "escalated" ? "danger" : WAITING_QC.includes(s) ? "neutral" : undefined);
 
-function TaskList({ type, focusTaskId, onFocused }) {
+function TaskList({ type, focusTaskId, onFocused, currentUser }) {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState(focusTaskId || "");
@@ -138,7 +138,7 @@ function TaskList({ type, focusTaskId, onFocused }) {
           </div>
           {t.held_reason && <div className="mt-1"><HeldMark task={t} /></div>}
           <div className="kn-hp-info mt-1">{t.warehouse_name || whNames[t.warehouse_id] || "Gudang"} · qty <b className="tabular-nums">{formatQty(t.quantity)}</b> {t.unit || ""}{t.order_number ? ` · ${t.order_number}` : ""}{t.po_number ? ` · ${t.po_number}` : ""}{t.task_subtype === "sample_cut" ? " · SAMPEL" : ""}</div>
-          {open === t.id && Actions && <div onClick={(e) => e.stopPropagation()}><Actions task={t} onDone={load} onCut={(res) => { setLastCut({ taskId: t.id, res }); load(); }} onCompleted={(res) => { setLastInbound(res); load(); }} /></div>}
+          {open === t.id && Actions && <div onClick={(e) => e.stopPropagation()}><Actions task={t} currentUser={currentUser} onDone={load} onCut={(res) => { setLastCut({ taskId: t.id, res }); load(); }} onCompleted={(res) => { setLastInbound(res); load(); }} /></div>}
         </div>
       ))}
     </div>
@@ -324,7 +324,8 @@ export default function MobileWarehouseApp(props) {
   // Lonceng (L-09): tautan notifikasi → layar penuh sementara (tombol kembali ke aplikasi HP).
   const openNotif = (n) => { const view = linkView(n); if (!view) return false; openFull(view, view); return true; };
   // FIX-1 — ganti cakupan lokasi di bilah cakupan → daftar dimuat ulang (key).
-  const list = (type) => <TaskList key={`${type}|${props.locationChoice || ""}`} type={type} focusTaskId={focus?.type === type ? focus.taskId : ""} onFocused={() => setFocus(null)} />;
+  const list = (type) => <TaskList key={`${type}|${props.locationChoice || ""}`} type={type} focusTaskId={focus?.type === type ? focus.taskId : ""} onFocused={() => setFocus(null)}
+    currentUser={props.user} />;   // G3-A — bar Surat Pengambilan Barang menurut izin pengguna
   const tabs = [
     { id: "inbound", label: "Masuk", icon: PackageCheck, render: () => <><GrnEntryCard onOpen={() => openFull("wms-operations", "goods-receipts")} />{list("inbound")}</> },
     { id: "outbound", label: "Keluar", icon: ClipboardList, render: () => list("outbound") },

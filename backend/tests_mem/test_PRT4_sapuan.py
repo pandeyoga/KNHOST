@@ -32,6 +32,10 @@ RUTE = ["/api/customers", "/api/sales-orders", "/api/price-approvals", "/api/cre
 
 WAKTU = "2026-11-10T03:00:00+00:00"
 
+#: G3-A (06-D1) — peran bawaan tanpa kategori kerja yang memegang izin kerja antrean Meja Saya (Admin Sales: pesanan
+#: buatan sendiri + kiriman; Admin Gudang: eskalasi, antrean gudang, kiriman, makloon; MD: makloon) — dulu 404.
+G3A_DIRAKIT = ("sales_admin", "warehouse_admin", "md")
+
 
 async def siapkan(db, akun) -> Dict[str, Dict[str, Any]]:
     """Akun per peran bawaan + dua akun sales (`sA`, `sB`) dan dokumen ber-pemilik untuk keduanya (fixture sisip)."""
@@ -113,9 +117,17 @@ async def test_U13_kode_dan_jumlah_baris_peran_bawaan_sama_dengan_sebelum(klien,
     sebelum = json.loads(BERKAS_SEBELUM.read_text())
     assert sorted(sebelum) == sorted([*PERAN_BAWAAN, "sales:sA"])
     # K-FIN-01 (pemilik 17 Nov 2026 malam: Finance memegang akses yang sama dengan Manajer) — kode Finance = kode Manajer.
+    # G3-A (06-D1) — perubahan yang DISENGAJA: peran bawaan TANPA kategori kerja yang memegang izin kerja antrean Meja Saya
+    # tidak lagi 404; mejanya dirakit dari izin (menu tertulis peran bawaan tidak berubah). Diperiksa terpisah di bawah.
+    dirakit = {(p, "/api/desks/me") for p in G3A_DIRAKIT}
     beda = [(p, rute, sebelum[p].get(rute), v) for p, rutes in sesudah.items() for rute, v in rutes.items()
-            if sebelum[p].get(rute) != v and not (p == "finance" and v == sesudah["manager"].get(rute))]
+            if sebelum[p].get(rute) != v and not (p == "finance" and v == sesudah["manager"].get(rute))
+            and (p, rute) not in dirakit]
     assert not beda, beda
+    for p in G3A_DIRAKIT:
+        assert sebelum[p]["/api/desks/me"] == [404, None], p
+        kode, isi = sesudah[p]["/api/desks/me"]
+        assert kode == 200 and isi["judul"] == "Meja Saya" and isi["antrean"] >= 2, (p, kode, isi)
     # Bunyi U13 — Manajer termasuk: melihat KPI sA dan kedua pelanggan sA/sB; Sales melihat miliknya saja.
     assert sesudah["manager"]["/api/sales/kpi?sales_id={sA}"][1]["untuk"] == "sA"
     assert sesudah["sales"]["/api/sales/kpi?sales_id={sA}"][1]["untuk"] == "diri"

@@ -22,6 +22,11 @@ Pilihan izin per antrean = izin endpoint pekerjaan baris itu (alamatnya di komen
 mensyaratkan `order.confirm` (pekerjaan meja itu) DITAMBAH izin lihat domain barisnya (retur, permintaan internal,
 pelanggan, OD, cetak), supaya pemegang izin domain saja (mis. Sales: `sales_return.update`) tidak membuka antrean
 seluruh PT yang tak bercakupan pemilik.
+
+G3-A (06-D1) — + Meja MD & Meja Gudang (pola Meja Admin Sales: pasangan pertama = pintu router yang sudah ada), dan
+`KERJA_ME`: izin KERJA antrean Meja Saya, dasar meja yang DIRAKIT untuk peran tanpa kategori kerja (`boleh_rakit` = satu
+predikat untuk router `/desks/me`, menu `my-desk`, dan halaman awal). Kategori kerja hanya memilih tata letak bawaan
+(`role_desk_service.TATA_LETAK`).
 """
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -120,9 +125,87 @@ ME: Dict[str, List[Alternatif]] = {
     "kiriman": salah_satu(("logistics", "view")),
     # M30 — tugas gudang yang dieskalasi = kartu "Perlu keputusan" bagi pemegang izin putus gudang.
     "eskalasi_keputusan": salah_satu(("wms", "approve")),
+    # G3-A (M43 a) — antrean kasir: syarat sama dengan baris Meja Keuangan (penghitung + daftar rekening).
+    "opname_kas_jatuh_tempo": semua(("cash", "create"), ("cash", "view")),
+    # G3-A (N10-04) — antrean makloon (pembangun bersama Meja MD): rincian SPK = `makloon_order.view`.
+    "makloon_jalan": salah_satu(("makloon_order", "view")),
+    "makloon_tenggat": salah_satu(("makloon_order", "view")),
 }
 
-QUEUE_PERMISSIONS: Dict[str, Dict[str, List[Alternatif]]] = {"finance": FINANCE, "sales_admin": SALES_ADMIN, "me": ME}
+#: G3-A (06-D1) — izin KERJA tiap antrean Meja Saya = dasar meja yang DIRAKIT untuk peran tanpa tata letak bawaan (tanpa
+#: kategori kerja; mis. peran kustom tanpa acuan nama). Bentuk sama dengan tabel di atas: alternatif → pasangan yang SEMUANYA
+#: wajib; pasangan pertama = izin pekerjaan antrean (endpoint aksi barisnya), pasangan berikut = izin lihat yang dimuat
+#: barisnya — jadi pemegang izin kerja selalu lolos saringan lihat `ME` (dijaga uji G3-A T1-U7). Peran BERKATEGORI memakai
+#: tata letak bawaan kategorinya; isi tata letak itu tetap disaring `ME` (perilaku sebelum G3-A). "Giliran saya" tidak di
+#: sini: selalu tampil dan tidak membuat seseorang "punya meja".
+KERJA_ME: Dict[str, List[Alternatif]] = {
+    # POST /outbound|inbound/tasks/{id}/resolve-escalation — `wms.approve`
+    "eskalasi_keputusan": semua(("wms", "approve")),
+    # POST /sales-orders/{id}/approvals/{aid}/decide · /purchase-orders/{id}/approve · retur · harga khusus — `*.approve`
+    "so_acc": semua(("order", "approve"), ("order", "view")),
+    "po_acc": semua(("purchase_order", "approve"), ("purchase_order", "view")),
+    "retur_acc": [(("sales_return", "approve"), ("sales_return", "view")),
+                  (("purchase_return", "approve"), ("purchase_return", "view"))],
+    "harga_khusus": semua(("price_approval", "approve"), ("price_approval", "view")),
+    # pesanan buatan sendiri — POST /sales-orders (`order.create`)
+    **{q: semua(("order", "create"), ("order", "view"))
+       for q in ("so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya")},
+    # pindai roll tugas gudang / potong sample — `wms.scan`; terima PO — POST /goods-receipts (`goods_receipt.create`)
+    "tugas_wms": semua(("wms", "scan"), ("wms", "view")),
+    "po_terima": [(("goods_receipt", "create"), ("purchase_order", "view")),
+                  (("goods_receipt", "create"), ("goods_receipt", "view"))],
+    "sampel_potong": semua(("wms", "scan"), ("wms", "view")),
+    # scan terima retur (`wms.scan`) atau periksa QC (`inspection.inspect`)
+    "retur_terima_qc": [(("wms", "scan"), ("sales_return", "view")), (("wms", "scan"), ("inspection", "view")),
+                        (("inspection", "inspect"), ("inspection", "view"))],
+    # serahkan karya desain — `design_request.deliver`
+    "desain_saya": semua(("design_request", "deliver"), ("design_request", "view")),
+    "desain_bebas": semua(("design_request", "deliver"), ("design_request", "view")),
+    # tandai terkirim — POST /logistics/deliveries/{id}/transition (`logistics.update`)
+    "kiriman": semua(("logistics", "update"), ("logistics", "view")),
+    # G3-A (M43 a) — hitung fisik kas — POST /cash-counts (`cash.create`); form memuat GET /bank-accounts (`cash.view`)
+    "opname_kas_jatuh_tempo": semua(("cash", "create"), ("cash", "view")),
+    # G3-A (N10-04) — kelola SPK makloon (catat progres/janji kirim, teruskan) — `makloon_order.update`; penerima bawaan
+    # pengingat tenggat G2-F (`reminder_policy` "makloon_tenggat") memakai izin yang sama.
+    "makloon_jalan": semua(("makloon_order", "update"), ("makloon_order", "view")),
+    "makloon_tenggat": semua(("makloon_order", "update"), ("makloon_order", "view")),
+}
+
+_PINTU_MD: Pasangan = ("design_request", "view")
+
+#: G3-A (06-D1, pola 12-IZ-02) — Meja MD (`GET /api/md/desk`, `work_desk_service.md_desk`). Pasangan pertama = pintu router
+#: yang sudah ada; pasangan berikut = izin lihat dokumen baris (endpoint pratinjau/rincian barisnya). Dulu semua antrean
+#: terkirim ke setiap pemegang `design_request.view` (Desainer menerima PR, PO bahan, nilai jasa makloon).
+MD: Dict[str, List[Alternatif]] = {
+    "desain": semua(_PINTU_MD),                                           # GET /design-requests/{id}
+    "sample": semua(_PINTU_MD, ("rnd", "view")),                          # GET /rnd/samples/{id}
+    "od_pemenuhan": semua(_PINTU_MD, ("order", "view")),                  # GET /special-orders/{id}
+    "pr": semua(_PINTU_MD, ("purchase_requisition", "view")),             # GET /purchase-requisitions/{id}
+    # N10-04 — antrean makloon (audit 15 §3.4 butir 6): `makloon_order.view` (GET /makloon-orders/{id}).
+    "makloon_jalan": semua(_PINTU_MD, ("makloon_order", "view")),
+    "makloon_tenggat": semua(_PINTU_MD, ("makloon_order", "view")),
+    "makloon_faktur": semua(_PINTU_MD, ("makloon_order", "view")),
+    "po_bahan": semua(_PINTU_MD, ("purchase_order", "view")),             # GET /purchase-orders/{id}
+    "acuan": semua(_PINTU_MD, ("inspection", "view")),                    # GET /inspections/{id}
+}
+
+_PINTU_GUDANG: Pasangan = ("wms", "view")
+
+#: G3-A — Meja Gudang (`GET /api/warehouse-admin/desk`, `work_desk_service.warehouse_admin_desk`), pola sama dengan MD.
+WAREHOUSE_ADMIN: Dict[str, List[Alternatif]] = {
+    "sj_belum_diangkut": semua(_PINTU_GUDANG, ("logistics", "view")),     # Surat Jalan → Logistik
+    "outbound": semua(_PINTU_GUDANG),                                     # tugas WMS
+    "retur_terima_qc": [(_PINTU_GUDANG, ("sales_return", "view")), (_PINTU_GUDANG, ("inspection", "view"))],
+    "inbound": [(_PINTU_GUDANG, ("purchase_order", "view")), (_PINTU_GUDANG, ("goods_receipt", "view"))],
+    "qc_pesanan": semua(_PINTU_GUDANG, ("inspection", "view")),           # → QC & Inspeksi (Buat SPK)
+    "spk": semua(_PINTU_GUDANG, ("inspection", "view")),
+    # POST /cycle-count/sessions/{id}/approve (`inventory.approve_count`) · /transfers/{id}/approve (`transfer.approve`)
+    "persetujuan_gudang": [(_PINTU_GUDANG, ("inventory", "approve_count")), (_PINTU_GUDANG, ("transfer", "approve"))],
+    "logistik": semua(_PINTU_GUDANG, ("logistics", "view")),              # GET /logistics/deliveries/{id}
+}
+
+QUEUE_PERMISSIONS: Dict[str, Dict[str, List[Alternatif]]] = {"finance": FINANCE, "sales_admin": SALES_ADMIN, "me": ME,
+                                                             "md": MD, "warehouse_admin": WAREHOUSE_ADMIN}
 
 #: id menu meja → meja di tabel (dipakai `access_modules` dan `role_registry`).
 DESK_VIEWS: Dict[str, str] = {"finance-desk": "finance", "finance-desk-pantau": "finance",
@@ -176,3 +259,30 @@ def memegang_pintu(meja: str, perms: Optional[Dict[str, Any]]) -> bool:
 
 def id_antrean(meja: str) -> Sequence[str]:
     return tuple((QUEUE_PERMISSIONS.get(meja) or {}).keys())
+
+
+def _alt_dipegang(alternatif: Iterable[Alternatif], perms: Optional[Dict[str, Any]]) -> bool:
+    return any(all(_pegang(perms, r, a) for r, a in pas) for pas in alternatif)
+
+
+def pegang_kerja(qid: str, perms: Optional[Dict[str, Any]]) -> bool:
+    """G3-A — pemegang `perms` memegang izin KERJA antrean Meja Saya `qid`? Antrean tanpa baris = tidak."""
+    return _alt_dipegang(KERJA_ME.get(qid) or [], perms)
+
+
+def boleh_rakit(perms: Optional[Dict[str, Any]]) -> bool:
+    """G3-A — peran TANPA tata letak bawaan punya Meja Saya bila memegang izin kerja satu antrean saja. SATU predikat untuk
+    router `/desks/me`, menu `my-desk` (`role_registry.apply_traits`), dan halaman awal (`HOME_CHOICES`)."""
+    return any(pegang_kerja(q, perms) for q in KERJA_ME)
+
+
+def syarat_rakit_json() -> List[List[List[str]]]:
+    """Semua alternatif izin kerja Meja Saya (bentuk JSON, tanpa ganda, urut tabel) — `requires_alt` halaman awal: layar
+    editor peran menghitung ulang predikat `boleh_rakit` selagi izin diubah."""
+    out: List[List[List[str]]] = []
+    for alternatif in KERJA_ME.values():
+        for pas in alternatif:
+            j = [list(p) for p in pas]
+            if j not in out:
+                out.append(j)
+    return out

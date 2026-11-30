@@ -156,7 +156,9 @@ test("(c) sopir melihat nomor SJ unik; manifest dicetak sebagai dokumen resmi", 
     orders: [{ order_id: "so1", order_number: "KSC/SO-1", customer_name: "Toko P", shipments: [
       { shipment_id: "shp_b1", shipment_no: "KSC/SJ-00102", product_name: "Kain Satin + 1 barang lain", qty_text: "200 yard",
         warehouse_name: "Gudang Soreang", rolls: [{ roll_id: "r1", roll_no: "RL-1" }, { roll_id: "r2", roll_no: "RL-2" }] }] }] } }));
-  await mount(<ManifestPanel deliveryId="lgs1" currentUser={{ permissions: { document: ["print"] } }} />);
+  // G3-A — bar manifest digambar bila `document.view` dipegang (daftar jenis dokumen `GET /pdf/doc-types`); editor peran
+  // selalu menyertakan Lihat bersama Cetak, jadi prasyarat uji ini dilengkapi (harapan tidak berubah).
+  await mount(<ManifestPanel deliveryId="lgs1" currentUser={{ permissions: { document: ["view", "print"] } }} />);
   expect(q("dab-delivery_manifest-lgs1").getAttribute("data-label")).toBe("Manifest Kendaraan");
   await act(async () => { q("logistics-manifest-toggle").click(); });
   await tick();

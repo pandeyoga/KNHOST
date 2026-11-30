@@ -236,7 +236,9 @@ export const ROLE_NAV = {
       // yang selalu 403. Kunjungan lapangan memang bukan wilayahnya.
       "hr-visits",
       // FIX-1 (audit B1b UI-48) — "Meja Saya" terwarisi dari `sales` tetapi `/desks/me` menolak peran ini (meja
-      // khususnya = Meja Admin Sales) → galat berkunci peran mentah di atas kartu "0 antrean".
+      // khususnya = Meja Admin Sales) → galat berkunci peran mentah di atas kartu "0 antrean". G3-A: `/desks/me` kini
+      // dirakit dari izin kerja (peran ini mendapat pesanan buatannya + kiriman), tetapi menu tertulis peran bawaan tetap
+      // menunjuk Meja Admin Sales (menu dari katalog = Fase 3/D2).
       "my-desk",
     ],
   },
@@ -347,6 +349,7 @@ export const ROLE_NAV = {
     ],
     // FIX-1 (audit B1b UI-48) — "Meja Saya" terwarisi dari `warehouse`, padahal server menolak peran ini
     // (`/desks/me` 404 "memakai meja khususnya sendiri") → galat berkunci peran + kartu "0 antrean". Mejanya = Meja Gudang.
+    // G3-A: `/desks/me` kini dirakit dari izin kerja; menu tertulis peran bawaan tetap Meja Gudang (Fase 3/D2).
     remove: ["my-desk"],
   },
   // REVISI SAMPEL — Admin Sample: meja sample + daftar pesanan sample + pantau gudang/logistik. Tidak mewarisi siapa pun.
