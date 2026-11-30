@@ -198,21 +198,27 @@ async def _isi(data: Dict[str, Any], entity_id: str, kecuali: str = "") -> Dict[
             "outstanding": grand, "tax_mode": tax_mode, "notes": str(data.get("notes") or "").strip()}
 
 
-async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
-    from dependencies import audit
+async def _draf_baru(isi: Dict[str, Any], entity_id: str, *, bill_id: str, pembuat: Dict[str, Any],
+                     editors: List[str], jejak: Dict[str, Any]) -> Dict[str, Any]:
+    """Dokumen draf tagihan biaya (satu bentuk untuk buat manual & terbit dari templat berulang)."""
     from services.vendor_bill_service import next_bill_number
-    await periksa_aktif(entity_id)
-    isi = await _isi(data, entity_id)
     now = now_iso()
-    bill = {"id": new_id("vbill"), "bill_number": await next_bill_number(entity_id), "bill_type": BILL_TYPE,
+    return {"id": bill_id, "bill_number": await next_bill_number(entity_id), "bill_type": BILL_TYPE,
             "ap_ledger": "biaya", "po_id": "", "po_number": "", "entity_id": entity_id, **isi,
             "discount_total": 0.0, "match_status": "not_applicable", "match_exceptions": [], "status": "draft",
             "approval_required": False, "approval_status": "", "amount_paid": 0.0, "payment_status": "unpaid",
-            "payments": [], "attachments": [], "created_by": actor.get("name", ""), "created_by_id": actor.get("id", ""),
-            "editors": [actor.get("id", "")], "timeline": [timeline_entry(
-                "created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),
-                f"{isi['supplier_name']} · {rupiah(isi['grand_total'])}")],
-            "created_at": now, "updated_at": now}
+            "payments": [], "attachments": [], "created_by": pembuat.get("name", ""),
+            "created_by_id": pembuat.get("id", ""), "editors": [e for e in dict.fromkeys(editors) if e],
+            "timeline": [jejak], "created_at": now, "updated_at": now}
+
+
+async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
+    from dependencies import audit
+    await periksa_aktif(entity_id)
+    isi = await _isi(data, entity_id)
+    bill = await _draf_baru(isi, entity_id, bill_id=new_id("vbill"), pembuat=actor, editors=[actor.get("id", "")],
+                            jejak=timeline_entry("created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),
+                                                 f"{isi['supplier_name']} · {rupiah(isi['grand_total'])}"))
     from pymongo.errors import DuplicateKeyError
     try:
         await db.vendor_bills.insert_one(dict(bill))
@@ -220,6 +226,47 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> D
         raise _tolak_kembar(isi["supplier_invoice_no"]) from exc
     await audit(actor.get("name", ""), "expense_bill_created", "vendor_bill", bill["id"],
                 {"bill_number": bill["bill_number"], "grand_total": bill["grand_total"], "supplier_id": bill["supplier_id"]})
+    return safe_doc(bill)
+
+
+async def terbit_dari_templat(t: Dict[str, Any], period: str, tanggal: str, *, bill_id: str, recurring_key: str,
+                              dipindah_dari: str = "") -> Dict[str, Any]:
+    """G6-A T8 (VB-3; rancangan vendor biaya §5.7) — titik terbit DRAF tagihan biaya dari templat berulang.
+
+    Isi dihitung `_isi` yang SAMA dengan buat manual (pemasok non-produk aktif, akun beban aktif, PPN pada tanggal
+    tagihan); status `draft` — tidak ada jurnal sampai seseorang mengajukan/menyetujui lewat pintu biasa (F2/F7).
+    Pembuat = pembuat templat; `editors` = pembuat + pengubah templat (pembanding orang kedua, F6). Id tetap dari
+    pemanggil (`recurring_template_service`): sudah ada → dokumen itu dikembalikan (draf yang dibatalkan tidak lahir
+    ulang). Galat isi (pemasok nonaktif, akun nonaktif, PPN di luar tarif) dilempar ke pemanggil (`HTTPException`)."""
+    from dependencies import audit
+    from pymongo.errors import DuplicateKeyError
+    from services.periodic_posting import label_periode
+    ada = await db.vendor_bills.find_one({"$or": [{"id": bill_id}, {"recurring_key": recurring_key}]}, {"_id": 0})
+    if ada:
+        return safe_doc(ada)
+    hari = int(t.get("jatuh_tempo_hari") or 0)
+    from datetime import date, timedelta
+    jatuh = (date.fromisoformat(tanggal) + timedelta(days=hari)).isoformat() if hari else ""
+    isi = await _isi({"vendor_id": t.get("vendor_id"), "supplier_invoice_no": "", "bill_date": tanggal,
+                      "due_date": jatuh, "lines": t.get("lines") or [], "tax_mode": t.get("tax_mode") or "non_ppn",
+                      "ppn_amount": t.get("ppn_amount") or 0,
+                      "notes": f"Berulang · {label_periode(period)} · {t.get('name') or ''}"}, t["entity_id"])
+    pembuat = {"id": t.get("created_by_id", ""), "name": t.get("created_by_name", "")}
+    catatan = f"{t.get('name') or ''} · {label_periode(period)} · {rupiah(isi['grand_total'])}"
+    if dipindah_dari:
+        catatan += f" · tanggal dipindah dari {dipindah_dari} (periode itu sudah ditutup)"
+    bill = await _draf_baru(isi, t["entity_id"], bill_id=bill_id, pembuat=pembuat,
+                            editors=[t.get("created_by_id", ""), *(t.get("editors") or [])],
+                            jejak=timeline_entry("created", "Draf lahir dari templat berulang", "Sistem", catatan))
+    bill.update({"recurring_template_id": t["id"], "recurring_key": recurring_key, "recurring_name": t.get("name", ""),
+                 "period": period, "nominal_mode": t.get("nominal_mode") or "tetap", "dipindah_dari": dipindah_dari})
+    try:
+        await db.vendor_bills.insert_one(dict(bill))
+    except DuplicateKeyError:   # pemanggil serentak / indeks `uq_recurring_key` — sudah lahir
+        return safe_doc(await db.vendor_bills.find_one({"recurring_key": recurring_key}, {"_id": 0}) or bill)
+    await audit("Sistem", "expense_bill_recurring_born", "vendor_bill", bill["id"],
+                {"bill_number": bill["bill_number"], "grand_total": bill["grand_total"], "template_id": t["id"],
+                 "period": period, "dipindah_dari": dipindah_dari})
     return safe_doc(bill)
 
 

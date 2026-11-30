@@ -101,6 +101,7 @@ CANONICAL_COLLECTIONS = {
     "petty_expenses",   # G5-C (KK-1) — pengeluaran kas kecil (`EXP-` per PT; id turunan PT + Idempotency-Key)
     # ── G4-E (N5-1) — tugas manual & templat berulang per PT ──
     "todo_tasks", "todo_templates",
+    "recurring_templates",   # G6-A (VB-3) — templat tagihan & jurnal berulang per PT (draf lahir lewat job `recurring_drafts`)
     # ── G5-B (E7 + VB-4) — uang muka pemasok (UMP-), pemakaiannya (potong tagihan, kembali, hangus), kunci kolam ──
     "supplier_prepayments", "uang_muka_pemakaian", "uang_muka_kunci",
     # ── KM-T1 (blueprint) — Meja Insentif: target per PT (kunci baru), komponen, versi definisi, dua fakta turunan ──

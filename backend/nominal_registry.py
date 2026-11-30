@@ -391,6 +391,8 @@ KUNCI_ASET_TETAP = frozenset({"acquisition_cost", "salvage_value", "book_value",
 KUNCI_REKON_WIP = frozenset({"saldo_akun", "roll_di_mitra", "terikat_langkah", "roll_yatim", "jasa_murni_tertunda",
                              "buku_pembantu", "selisih", "nilai_di_mitra", "nilai_wip", "po", "makloon",
                              "tak_terhubung", "tagihan_jasa_menunggu_faktur", "selisih_makloon"})
+#: G6-A (VB-3) — templat berulang: nominal baris, PPN, total templat, nominal draf terakhir/riwayat draf.
+KUNCI_TEMPLAT = frozenset({"amount", "ppn_amount", "total", "grand_total", "total_debit", "debit", "credit"})
 #: G6-A — daftar periksa tutup buku: angka rupiah di `rincian` butir (rekonsiliasi WIP & GR/IR, hutang per jenis, dana
 #: dalam perjalanan, uang muka, tunai belum disetor) + kalimat "Rp …". `value` butir TIDAK didaftar (kebanyakan hitungan
 #: dokumen; butir rupiah lama — suspense, neraca saldo, stok — dirinci ulang saat kelompok ini aktif, G9-A).
@@ -456,6 +458,9 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "rekon_wip": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": KUNCI_REKON_WIP, "pola": False,
                   "teks": True},
     "tutup_buku": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_TUTUP_BUKU, "pola": False, "teks": True},
+    # G6-A (VB-3) — templat berulang: tagihan biaya (hutang) dan jurnal berulang (laporan keuangan).
+    "templat_tagihan": {"kelompok": ("hutang",), "kunci": KUNCI_TEMPLAT, "pola": True, "teks": True},
+    "templat_jurnal": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_TEMPLAT, "pola": True, "teks": True},
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -530,6 +535,8 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/supplier-prepayments(?!/meta$)(/|$)", "uang_muka_pemasok"),   # G5-B (E7 + VB-4) — uang muka pemasok
     (r"^/api/finance/closing/wip-makloon$", "rekon_wip"),     # G6-A T6 (MK-1)
     (r"^/api/finance/closing/checklist$", "tutup_buku"),      # G6-A — butir rupiah daftar periksa
+    (r"^/api/recurring-bills(/|$)", "templat_tagihan"),       # G6-A (VB-3) — templat tagihan berulang
+    (r"^/api/recurring-journals(/|$)", "templat_jurnal"),     # G6-A (VB-3) — templat jurnal berulang
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.

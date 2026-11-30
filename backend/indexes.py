@@ -309,6 +309,11 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "todo_templates": [
         [("entity_id", A), ("active", A)],
     ],
+    # G6-A (VB-3) — templat tagihan & jurnal berulang per PT (job memindai `status`; daftar per PT × jenis)
+    "recurring_templates": [
+        [("status", A), ("next_period", A)],
+        [("entity_id", A), ("kind", A), ("status", A)],
+    ],
     "hr_pay_inputs": [               # PY-T1 — antrean masukan komponen gaji (unik `source_key`: REQUIRED_UNIQUE_INDEXES)
         [("entity_id", A), ("pay_period", A), ("status", A)],
         [("used_run_id", A)],
@@ -687,6 +692,8 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "cash_vouchers",
     # G4-E (N5-1) — tugas: id turunan templat+periode+penerima (upsert bersamaan = satu tugas) atau kunci klien.
     "todo_tasks", "todo_templates",
+    # G6-A (VB-3) — templat berulang (draf turunannya ber-id tetap di `vendor_bills` / `journal_proposals`).
+    "recurring_templates",
     # G5-B — uang muka pemasok (dicari per `id` di setiap aksi; kas menunjuknya lewat `ref_id`). Pemakaiannya dan kunci
     # kolam uang muka: indeks WAJIB di REQUIRED_UNIQUE_INDEXES (G5-B putaran 1, butir 1 — dibuat saat mulai).
     "supplier_prepayments",
@@ -1307,6 +1314,16 @@ REQUIRED_UNIQUE_INDEXES += [
      "keys": [("entity_id", 1), ("sales_id", 1), ("period", 1)], "partial": {"period": dict(_NONEMPTY)},
      "finder": _finder_dup("commission_carry_balances", '{period:{$type:"string",$gt:""}}',
                            '{e:"$entity_id",s:"$sales_id",p:"$period"}', "$id")},
+]
+
+# G6-A (VB-3, D7) — satu draf per templat berulang × periode (`recurring_key = "<templat>:<YYYY-MM>"`). Field baru →
+# data lama tidak kembar; dua job bersamaan → yang kalah kena DuplicateKeyError lalu menganggap draf sudah lahir
+# (`expense_bill_service.terbit_dari_templat`, `journal_proposal_service.draf_dari_templat`).
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": c, "name": "uq_recurring_key", "label": f"satu {lbl} berulang per templat per bulan",
+     "keys": [("recurring_key", 1)], "partial": {"recurring_key": dict(_NONEMPTY)},
+     "finder": _finder_dup(c, '{recurring_key:{$type:"string",$gt:""}}', '"$recurring_key"', "$id")}
+    for c, lbl in (("vendor_bills", "draf tagihan biaya"), ("journal_proposals", "draf jurnal"))
 ]
 
 
