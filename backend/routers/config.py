@@ -287,8 +287,12 @@ async def read_effective(request: Request, group: str = "", q: str = "",
 @router.get("/explain")
 async def explain(request: Request, key: str, entity_id: str = "", customer_id: str = "",
                   supplier_id: str = "", product_id: str = "",
-                  document_id: str = "", location_id: str = "") -> Dict[str, Any]:
-    """Jejak lapisan: default kode → global → entitas → pelanggan → … dan mana yang menang."""
+                  document_id: str = "", location_id: str = "",
+                  at: str = "", scope_type: str = "", scope_id: str = "") -> Dict[str, Any]:
+    """Jejak lapisan: default kode → global → entitas → pelanggan → … dan mana yang menang.
+
+    Tinjauan akhir G3 (B-I1) — `at` (tanggal "berlaku sejak" yang dipilih di dialog) + lapisan tulis `scope_type` /
+    `scope_id`: jawaban membawa `pratinjau_tulisan` = nilai pada tanggal itu dan titik ubah lapisan itu sesudahnya."""
     user = await current_user(request)
     entry = registry.get(key)
     if not entry:
@@ -298,9 +302,16 @@ async def explain(request: Request, key: str, entity_id: str = "", customer_id: 
     ctx = {"entity_id": entity_id, "customer_id": customer_id, "supplier_id": supplier_id,
            "product_id": product_id, "document_id": document_id, "location_id": location_id}
     res = await resolver.resolve(key, ctx)
-    return {"entry": entry, "context": ctx, **res,
-            "layer_order": resolver.LAYER_ORDER,
-            "wiring": config_health.check_entry(entry)}
+    out = {"entry": entry, "context": ctx, **res,
+           "layer_order": resolver.LAYER_ORDER,
+           "wiring": config_health.check_entry(entry)}
+    if at.strip():
+        try:
+            out["pratinjau_tulisan"] = await resolver.pratinjau_tulisan(
+                key, scope_type=scope_type or "global", scope_id=scope_id, effective_from=at, ctx=ctx)
+        except resolver.ConfigWriteError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return out
 
 
 @router.post("/simulate")
@@ -384,8 +395,15 @@ async def write_values(payload: ConfigBulkValuesIn, request: Request) -> Dict[st
         await audit(actor.get("name", ""), "config_value_changed", "config_values", row["id"],
                     {"key": item.key, "scope": f"{item.scope_type}:{item.scope_id or '-'}",
                      "from": row["prev_value"], "to": row["value"],
-                     "effective_from": row["effective_from"]}, reason=item.reason)
+                     "effective_from": row["effective_from"],
+                     **({"from_at_date": row["nilai_pada_tanggal"]} if "nilai_pada_tanggal" in row else {})},
+                    reason=item.reason)
         saved.append(row)
+    # Tinjauan akhir G3 (B-I1) — kunci bertanggal: rentang berlaku sebenarnya, dihitung sesudah SEMUA butir tersimpan
+    # (dialog "Berlakukan juga sejak …" mengirim dua butir).
+    for row in saved:
+        if (registry.get(row["key"]) or {}).get("bertanggal"):
+            row.update(await resolver.rentang_tulisan(row))
     from services import location_scope, product_exclusivity
     location_scope.invalidate()
     product_exclusivity.invalidate_hidden_stages()

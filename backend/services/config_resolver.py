@@ -566,8 +566,17 @@ async def resolve_group(group_id: Optional[str] = None, ctx: Optional[Dict[str, 
             "source_label": res["source_label"], "scheduled": res["scheduled"],
             # KF-T3 — nilai tersimpan + penimpa (null bila tidak ditimpa): kartu menulis siapa yang menimpa.
             "stored_value": res["stored_value"], "overridden_by": res["overridden_by"],
-            "is_default": res["source_layer"] == "code_default"})
+            "is_default": res["source_layer"] == "code_default",
+            # Tinjauan akhir G3 (B-I1) — sejak kapan nilai yang sedang menang berlaku ("" = nilai awal/tanpa tanggal)
+            "effective_from": _berlaku_pemenang(res)})
     return out
+
+
+def _berlaku_pemenang(res: Dict[str, Any]) -> str:
+    for lay in res.get("explain") or []:
+        if lay.get("winner"):
+            return str(lay.get("effective_from") or "")
+    return ""
 
 
 def permission_label(entry: Dict[str, Any]) -> str:
@@ -727,6 +736,12 @@ async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_i
         raise ConfigWriteError("Tanggal 'berlaku sejak' tidak valid (pakai format ISO).")
 
     prev = await resolve(key, {**(ctx or {}), **_ctx_for(scope_type, scope_id)})
+    # Tinjauan akhir G3 (B-I1) — kunci bertanggal: nilai yang berlaku PADA tanggal berlaku baris ini sebelum ditulis
+    # (isian tampilan riwayat "dari"). `prev_value` tetap = nilai tersimpan sekarang (dipakai `_nilai_awal`, C1).
+    pada_tanggal: Dict[str, Any] = {}
+    if entry.get("bertanggal"):
+        pada_tanggal = {"nilai_pada_tanggal": (await resolve(key, {**(ctx or {}), **_ctx_for(scope_type, scope_id)},
+                                                             at=_as_dt(eff)))["stored_value"]}
     row = {
         "id": new_id("cfgv"),
         "key": key,
@@ -745,6 +760,7 @@ async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_i
         "changed_at": _iso_now(),
         "created_at": _iso_now(),
         "applied_at": "",
+        **pada_tanggal,
     }
     await db[COLL].insert_one(dict(row))
     if _is_due(row, datetime.now(timezone.utc)):
@@ -755,6 +771,68 @@ async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_i
         _catat_jadwal(_as_dt(eff))           # KF-T3 — `ensure_due_applied` tahu kapan harus menerapkan
     row.pop("_id", None)
     return row
+
+
+# ── Tinjauan akhir G3 (B-I1) — tulisan "berlaku sejak X" ke tanggal sebelum baris lain di lapisan yang sama ─────────
+#: Baris bertanggal berarti "berlaku sejak X sampai baris berikutnya di lapisan itu". Tulisan mundur ke X < T, sementara
+#: sudah ada baris yang berlaku sejak T, hanya mengisi X … sebelum T; sejak T nilai lama tetap menang. Dulu dialog, pesan
+#: simpan, dan riwayat menyebut nilai "berubah" — kini server menyebut rentang sebenarnya.
+_MIN_DT = datetime.min.replace(tzinfo=timezone.utc)
+
+
+async def titik_ubah_lapisan(key: str, scope_type: str = "global", scope_id: str = "") -> List[Dict[str, Any]]:
+    """Titik ubah SATU lapisan (kunci × lapisan × sasaran), urut saat berlaku: satu titik per `effective_from` (tulisan
+    yang dicatat terakhir menang, sama dengan `_pick_effective`). Jadwal yang dibatalkan diabaikan. → `[{id,
+    effective_from, value, cleared, terjadwal}]`."""
+    q: Dict[str, Any] = {"key": key, "scope_type": scope_type}
+    if scope_type != "global":
+        q["scope_id"] = scope_id or ""
+    rows = [r async for r in db[COLL].find(q, {"_id": 0}) if not r.get("cancelled_at")]
+    rows.sort(key=urutan_baris)
+    per_saat: Dict[datetime, Dict[str, Any]] = {}
+    for r in rows:
+        per_saat[_as_dt(r.get("effective_from")) or _MIN_DT] = r
+    now = datetime.now(timezone.utc)
+    return [{"id": r.get("id", ""), "effective_from": r.get("effective_from") or "",
+             "value": None if r.get("cleared") else r.get("value"), "cleared": bool(r.get("cleared")),
+             "terjadwal": saat > now} for saat, r in sorted(per_saat.items(), key=lambda kv: kv[0])]
+
+
+def berlaku_sampai(sesudah: List[Dict[str, Any]], nilai: Any) -> Optional[Dict[str, Any]]:
+    """Titik ubah pertama sesudah tulisan yang MENGGANTI nilainya (nilai lain / dicabut) — batas akhir berlakunya
+    tulisan itu; None = berlaku terus sampai ada perubahan baru."""
+    for t in sesudah:
+        if t["cleared"] or t["value"] != nilai:
+            return t
+    return None
+
+
+async def pratinjau_tulisan(key: str, *, scope_type: str = "global", scope_id: str = "", effective_from: str = "",
+                            ctx: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Sebelum menulis "berlaku sejak X" di satu lapisan: `dari` = nilai tersimpan yang berlaku PADA X (bukan nilai
+    sekarang), `tertutup_sesudah` = titik ubah lapisan itu SESUDAH X (sudah berlaku maupun terjadwal). Dialog layar
+    memakai keduanya untuk memperingatkan bahwa tulisan baru hanya berlaku sampai titik pertama yang nilainya lain."""
+    eff = (effective_from or "").strip() or _iso_now()
+    at = _as_dt(eff)
+    if at is None:
+        raise ConfigWriteError("Tanggal 'berlaku sejak' tidak valid (pakai format ISO).")
+    konteks = {**(ctx or {}), **_ctx_for(scope_type, scope_id)}
+    dari = (await resolve(key, konteks, at=at))["stored_value"]
+    sesudah = [t for t in await titik_ubah_lapisan(key, scope_type, scope_id)
+               if (_as_dt(t["effective_from"]) or _MIN_DT) > at]
+    return {"key": key, "scope_type": scope_type, "scope_id": scope_id, "effective_from": eff, "dari": dari,
+            "tertutup_sesudah": sesudah}
+
+
+async def rentang_tulisan(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Sesudah menulis: titik ubah lapisan yang sama SESUDAH tanggal berlaku baris ini + batas berlakunya
+    (`berlaku_sampai`). Dipanggil router sesudah SEMUA butir satu permintaan tersimpan ("Berlakukan juga sejak …")."""
+    at = _as_dt(row.get("effective_from")) or _MIN_DT
+    sesudah = [t for t in await titik_ubah_lapisan(row["key"], row.get("scope_type") or "global",
+                                                   row.get("scope_id") or "")
+               if t["id"] != row.get("id") and (_as_dt(t["effective_from"]) or _MIN_DT) > at]
+    return {"tertutup_sesudah": sesudah,
+            "berlaku_sampai": None if row.get("cleared") else berlaku_sampai(sesudah, row.get("value"))}
 
 
 def _ctx_for(scope_type: str, scope_id: str) -> Dict[str, Any]:
@@ -1095,7 +1173,31 @@ async def history(key: str = "", scope_type: str = "", scope_id: str = "",
         r["options"] = e["options"] if e else []
         r["cancelled"] = bool(r.get("cancelled_at"))      # KF-T3 — jadwal yang dibatalkan tetap tercatat
         r["scheduled"] = not r["cancelled"] and not _is_due(r, datetime.now(timezone.utc))
+    await _rentang_riwayat(rows)
     return rows, total
+
+
+async def _rentang_riwayat(rows: List[Dict[str, Any]]) -> None:
+    """Tinjauan akhir G3 (B-I1) — baris riwayat kunci bertanggal membawa `bertanggal`, `berlaku_sampai` (titik ubah
+    pertama sesudahnya yang nilainya lain, dihitung dari baris lapisan SEKARANG) dan `tertimpa` (tulisan lain bertanggal
+    berlaku sama dicatat sesudahnya, jadi baris ini tidak pernah berlaku). Satu kueri per lapisan di halaman ini."""
+    titik: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = {}
+    for r in rows:
+        e = registry.get(r["key"])
+        if not (e and e.get("bertanggal")):
+            continue
+        r["bertanggal"] = True
+        r["berlaku_sampai"], r["tertimpa"] = None, False
+        if r["cancelled"] or r.get("cleared"):
+            continue
+        lap = (r["key"], r.get("scope_type") or "global", r.get("scope_id") or "")
+        if lap not in titik:
+            titik[lap] = await titik_ubah_lapisan(*lap)
+        at = _as_dt(r.get("effective_from")) or _MIN_DT
+        sama = [t for t in titik[lap] if (_as_dt(t["effective_from"]) or _MIN_DT) == at]
+        r["tertimpa"] = bool(sama) and sama[0]["id"] != r.get("id")
+        r["berlaku_sampai"] = berlaku_sampai(
+            [t for t in titik[lap] if (_as_dt(t["effective_from"]) or _MIN_DT) > at], r.get("value"))
 
 
 async def ensure_indexes() -> None:

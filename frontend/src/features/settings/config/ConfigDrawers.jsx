@@ -14,6 +14,7 @@ import KNSelect from "../../../components/KNSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
 import { configApi, errMsg, formatValue, idNum, scopeText, shortVal, LAYER_TONE, VERDICT_TONE } from "./configApi";
 import { formatDateTime } from "../../../utils/formatters";
+import { waktuBerlaku } from "./BerlakuSejakModal";
 
 function Shell({ title, subtitle, icon, onClose, children, testId }) {
   return (
@@ -304,6 +305,24 @@ export function SimulatorPanel({ entry, ctx, draftValue, onClose }) {
 // · kelompok, nilai diformat seperti di kartu, "Muat berikutnya" dengan jumlah total, "Pulihkan nilai ini" (laci kartu).
 const HAL = 50;
 
+const nilai = (r, v) => (r.type ? formatValue(r, v) : shortVal(v));
+/** Tinjauan akhir G3 (B-I1) — kunci bertanggal: "dari" = nilai PADA tanggal berlaku baris (dicatat saat menulis);
+ *  baris lama tanpa isian itu memakai `prev_value` (nilai tersimpan saat menulis). */
+const dariRiwayat = (r) => (r.bertanggal && "nilai_pada_tanggal" in r ? r.nilai_pada_tanggal : r.prev_value);
+
+/** Rentang berlaku sebenarnya: sejak tanggal baris sampai sebelum titik ubah berikutnya yang nilainya lain. */
+function RentangBerlaku({ r }) {
+  const ujung = r.berlaku_sampai;
+  return (
+    <span className="cfg-hint-sm block" data-testid={`cfg-history-rentang-${r.id}`}>
+      {r.tertimpa ? "Tidak pernah berlaku: tertimpa perubahan lain bertanggal sama."
+        : <>Berlaku {waktuBerlaku(r.effective_from)}
+          {ujung ? <> sampai sebelum {waktuBerlaku(ujung.effective_from)} (sejak itu
+            {ujung.cleared ? " ikut nilai grup" : <> {nilai(r, ujung.value)}</>})</> : " dan sesudahnya"}</>}
+    </span>
+  );
+}
+
 function HistoryTable({ rows, onRestore, testId }) {
   return (
     <div className="cfg-table-wrap">
@@ -328,9 +347,10 @@ function HistoryTable({ rows, onRestore, testId }) {
               <td>{r.label}</td>
               <td><span className="badge-muted">{scopeText(r.scope_type, r.scope_id, r.scope_label)}</span></td>
               <td className="tabular-nums">
-                <span className="cfg-from">{r.type ? formatValue(r, r.prev_value) : shortVal(r.prev_value)}</span>
+                <span className="cfg-from">{nilai(r, dariRiwayat(r))}</span>
                 {" → "}
-                <b>{r.cleared ? "dicabut (ikut nilai grup)" : r.type ? formatValue(r, r.value) : shortVal(r.value)}</b>
+                <b>{r.cleared ? "dicabut (ikut nilai grup)" : nilai(r, r.value)}</b>
+                {r.bertanggal ? <RentangBerlaku r={r} /> : null}
               </td>
               <td>{r.changed_by || "—"}</td>
               <td>{r.reason || "—"}</td>
