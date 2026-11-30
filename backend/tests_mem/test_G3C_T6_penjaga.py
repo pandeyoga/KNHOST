@@ -69,7 +69,8 @@ def test_G3C_T6_U4_kelompok_dan_jenis_konsisten():
     assert set(nr.PRASYARAT.values()) <= set(nr.AKTIF) and set(nr.SUMBER) == set(nr.AKTIF)
     meja = {m for m, _ in nr.ANTREAN}
     for _rx, jenis in nr.JALUR:
-        assert (jenis.split(":", 1)[1] in meja) if jenis.startswith("meja:") else jenis in nr.JENIS, jenis
+        assert ((jenis.split(":", 1)[1] in meja) if jenis.startswith("meja:")
+                else jenis == "cetak_daftar" or jenis in nr.JENIS), jenis
     for k, v in nr.KELOMPOK.items():
         assert len(v["label"]) <= 45 and v["status"] in ("aktif", "rencana"), k
 

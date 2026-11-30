@@ -301,6 +301,8 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
     (r"^/api/tax/remittances(/|$)", "setor_pajak"),
+    # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
+    (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
 ]
 
 # ─── Cetak, ekspor, Tanya KN ────────────────────────────────────────────────────────────────────────────────────────

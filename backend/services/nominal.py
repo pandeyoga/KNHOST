@@ -298,17 +298,30 @@ _JALUR = [(re.compile(rx), jenis) for rx, jenis in reg.JALUR]
 
 
 def jalur_untuk(path: str) -> Optional[str]:
-    """Jenis nominal jalur API ini (`meja:<meja>` atau kunci `JENIS`), None = jalur tidak terdaftar."""
+    """Jenis nominal jalur API ini (`meja:<meja>`, `cetak_daftar:<jenis cetak>`, atau kunci `JENIS`), None = jalur
+    tidak terdaftar."""
     for rx, jenis in _JALUR:
-        if rx.search(path or ""):
-            return jenis
+        m = rx.search(path or "")
+        if m:
+            return f"{jenis}:{m.group('doc')}" if jenis == "cetak_daftar" else jenis
     return None
 
 
+_ATURAN_DAFTAR = {"kunci": reg.KUNCI_PENJUALAN, "pola": True, "teks": True}
+
+
 def samarkan_jalur(body: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
-    """Satu pintu untuk middleware: antrean meja atau jenis data biasa."""
+    """Satu pintu untuk middleware: antrean meja, daftar Pusat Dokumen per jenis cetak, atau jenis data biasa."""
     if jenis.startswith("meja:"):
         return samarkan_antrean(body, jenis.split(":", 1)[1], hidden)
+    if jenis.startswith("cetak_daftar:"):
+        hit = perlu_samar_cetak(jenis.split(":", 1)[1], hidden)
+        if not hit:
+            return body
+        out = _walk(body, _ATURAN_DAFTAR, False)
+        if isinstance(out, dict):
+            out[reg.FLAG] = sorted(hit)
+        return out
     return samarkan(body, jenis, hidden)
 
 
@@ -316,4 +329,6 @@ def kena_jalur(jenis: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
     """Kelompok tersembunyi yang relevan untuk jenis jalur (meja: semua kelompok tersembunyi — per antrean)."""
     if jenis.startswith("meja:"):
         return frozenset(hidden or ())
+    if jenis.startswith("cetak_daftar:"):
+        return perlu_samar_cetak(jenis.split(":", 1)[1], hidden)
     return kena((reg.JENIS.get(jenis) or {}).get("kelompok"), hidden)
