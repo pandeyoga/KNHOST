@@ -10,8 +10,8 @@ Golongan jenis (`JENIS`):
     lawan akun eksplisit (`contra_account_code`): akun dari Pemetaan Akun per PT (`kas_bank.beban_bank`,
     `kas_bank.pendapatan_bunga`, `ekuitas.prive`) atau dari daftar akun per PT yang diisi Finance
     (`bank.catat_mutasi_akun_keluar` / `…_masuk`, bawaan KOSONG — akun tidak ditebak, H4). Akun kontrol ditolak (P10).
-  * **dokumen** — Pindah Dana, Setor pajak, setoran PPh 21 / BPJS: dokumen dibuat lewat layanannya sendiri dengan id tetap
-    dari id baris, lalu baris ditautkan ke kas dokumen itu.
+  * **dokumen** — Pindah Dana, Setor pajak, setoran PPh 21 / BPJS: dokumen dibuat lewat layanannya sendiri dengan id
+    tetap dari id baris, lalu baris ditautkan ke kas dokumen itu.
   * **nanti** — tagihan biaya (G4-C belum ada): tampil mati berpesan.
 
 Wewenang per jenis = izin (`IZIN`), tidak pernah nama peran. Nilai aturan = Pusat Pengaturan
@@ -40,13 +40,15 @@ LETAK_PENGATURAN = "Pengaturan › Bank & uang yang nyangkut › Catat dari muta
 #: jenis (id kas tetap `cash_ledger.cash_id("bank_statement_line", id baris, arah, seq)`). Biaya bank & bunga memakai
 #: `seq="charge"` dan kategori jalur lama `book_charge` supaya kasnya identik dengan yang sudah tercatat.
 JENIS: Dict[str, Dict[str, Any]] = {
-    "biaya_bank": {"label": "Biaya bank", "arah": "out", "golongan": "langsung", "dua_orang": True, "kind": "charge", "seq": "charge",
+    "biaya_bank": {"label": "Biaya bank", "arah": "out", "golongan": "langsung", "dua_orang": True, "kind": "charge",
+                   "seq": "charge",
                    "kategori": "biaya administrasi bank", "akun": ("peta", "kas_bank.beban_bank"),
                    "keterangan": "Biaya administrasi atau transfer yang dipotong bank."},
     "biaya": {"label": "Biaya (pilih akun)", "arah": "out", "golongan": "langsung", "dua_orang": True, "seq": "biaya",
               "kategori": "biaya dari mutasi", "akun": ("daftar", KUNCI_AKUN_KELUAR), "tipe_akun": "expense",
               "keterangan": "Listrik, sewa, jasa, dan biaya lain yang dibayar dari rekening ini."},
-    "prive": {"label": "Prive (diambil pemilik)", "arah": "out", "golongan": "langsung", "dua_orang": True, "seq": "prive",
+    "prive": {"label": "Prive (diambil pemilik)", "arah": "out", "golongan": "langsung", "dua_orang": True,
+              "seq": "prive",
               "kategori": "prive", "akun": ("peta", "ekuitas.prive"),
               "keterangan": "Uang perusahaan yang diambil pemilik."},
     "bunga": {"label": "Bunga / jasa giro", "arah": "in", "golongan": "langsung", "kind": "interest", "seq": "charge",
@@ -338,8 +340,8 @@ async def _preflight_jurnal(ent: str, ln: Dict[str, Any], arah: str, amount: flo
 
 
 async def periksa_langsung(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], ent: str) -> Dict[str, Any]:
-    """PERIKSA jenis langsung tanpa tulisan: status & arah baris, akun (pemetaan PT / daftar akun PT, bukan akun kontrol),
-    batas F8 (jenis Biaya), periode tanggal mutasi, dan baris jurnal yang akan terbit. → niat pencatatan.
+    """PERIKSA jenis langsung tanpa tulisan: status & arah baris, akun (pemetaan PT / daftar akun PT, bukan akun
+    kontrol), batas F8 (jenis Biaya), periode tanggal mutasi, dan baris jurnal yang akan terbit. → niat pencatatan.
     Galat: `ValueError` (400), `CatatConflict` (409), `gl.ClosedPeriodError` (409)."""
     from core_utils import rupiah
     from services import bank_recon_service as brs
@@ -464,7 +466,8 @@ async def bukukan_langsung(ln: Dict[str, Any], niat: Dict[str, Any], actor_name:
     from services import atomic_claim as _saga
     lid = ln["id"]
     lk = await _saga.claim("bank_statement_lines", lid, "catat_mutasi", actor=actor_name,
-                           precondition={"status": "unmatched", **(syarat or {})})
+                           precondition={"status": "unmatched", "ajuan_catat.status": {"$ne": MENUNGGU},
+                                         **(syarat or {})})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
         cdoc = await _kas_langsung(lk, niat, pembuat or actor_name)
@@ -811,6 +814,22 @@ def kunci_dokumen(ln: Dict[str, Any], jenis: str) -> str:
     return f"bank_line:{ln['id']}:{jenis}:{_generasi(ln)}"
 
 
+async def _generasi_bebas(ln: Dict[str, Any], coll: str, id_of, mati: Tuple[str, ...]) -> Tuple[
+        Dict[str, Any], str, Optional[Dict[str, Any]]]:
+    """Dokumen ber-id tetap dari baris (generasi sekarang) yang sudah dibatalkan di menunya sendiri (tanpa "Batalkan
+    pencatatan") → generasi baris dinaikkan sampai id-nya bebas atau menunjuk dokumen hidup. → (baris, id, dokumen)."""
+    from core_utils import now_iso
+    for _ in range(20):
+        did = id_of(ln)
+        doc = await db[coll].find_one({"id": did}, {"_id": 0})
+        if not doc or doc.get("status") not in mati:
+            return ln, did, doc
+        await db.bank_statement_lines.update_one({"id": ln["id"], "catat_generasi": ln.get("catat_generasi")},
+                                                 {"$inc": {"catat_generasi": 1}, "$set": {"updated_at": now_iso()}})
+        ln = await db.bank_statement_lines.find_one({"id": ln["id"]}, {"_id": 0}) or ln
+    raise CatatConflict("Dokumen dari mutasi ini sudah terlalu sering dibatalkan. Minta Admin memeriksanya.")
+
+
 def _tolak_bila_dokumen_lain(ln: Dict[str, Any], jenis: str) -> None:
     dm = ln.get("dari_mutasi") or {}
     if dm.get("status") in (DM_PROSES, DM_MENUNGGU) and dm.get("jenis") != jenis:
@@ -965,8 +984,7 @@ async def _catat_pindah_dana(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dic
     if amount <= EPS:
         raise ValueError("Nominal mutasi nol — tidak ada yang bisa dicatat.")
     asal, tujuan = (ln["bank_account_id"], lawan) if keluar else (lawan, ln["bank_account_id"])
-    doc_id = id_pindah_dana(ent, ln)
-    lama = await db[fts.COLL].find_one({"id": doc_id}, {"_id": 0})
+    ln, doc_id, lama = await _generasi_bebas(ln, fts.COLL, lambda b: id_pindah_dana(ent, b), (fts.BATAL,))
     if lama and (lama.get("rekening_asal_id"), lama.get("rekening_tujuan_id")) != (asal, tujuan):
         raise CatatConflict(f"Pindah Dana {lama.get('number')} dari mutasi ini sudah dibuat dengan rekening lain. "
                             "Batalkan pencatatannya dulu untuk memilih rekening lain.")
@@ -1019,9 +1037,9 @@ async def _catat_setor_pajak(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dic
     from services import cash_ledger
     from services import tax_remittance_service as trm
     _periksa_status(ln)
+    ln, sid, lama = await _generasi_bebas(ln, trm.COLL, lambda b: trm.setoran_id(ent, kunci_dokumen(b, "setor_pajak")),
+                                          ("batal",))
     kunci = kunci_dokumen(ln, "setor_pajak")
-    sid = trm.setoran_id(ent, kunci)
-    lama = await db[trm.COLL].find_one({"id": sid}, {"_id": 0})
     pj = str(isi.get("pajak_jenis") or "").strip().lower()
     masa = str(isi.get("masa") or "").strip()
     if lama and (lama.get("jenis"), lama.get("masa")) != (pj, masa):
@@ -1085,9 +1103,9 @@ async def _catat_setor_gaji(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dict
     from services import hr_remittance_service as hrr
     from services import periodic_posting as pp
     _periksa_status(ln)
+    ln, rid, lama = await _generasi_bebas(ln, hrr.COLL, lambda b: hrr.remittance_id(ent, kunci_dokumen(b, "setor_gaji")),
+                                          ("void",))
     kunci = kunci_dokumen(ln, "setor_gaji")
-    rid = hrr.remittance_id(ent, kunci)
-    lama = await db[hrr.COLL].find_one({"id": rid}, {"_id": 0})
     kind = hrr._check_kind(str(isi.get("gaji_jenis") or "").strip().lower())   # RemittanceError (ValueError) → 400
     masa = str(isi.get("masa") or "").strip()
     try:
@@ -1149,8 +1167,8 @@ async def tautkan_dokumen(doc_type: str, doc_id: str) -> None:
     galat dicatat di log, tidak menggagalkan dokumen."""
     from services import atomic_claim as _saga
     rows = await db.bank_statement_lines.find(
-        {"dari_mutasi.doc_type": doc_type, "dari_mutasi.doc_id": doc_id, "dari_mutasi.pasangan_dari": {"$exists": False},
-         "status": "unmatched", _saga.LOCK: {"$exists": False}}, {"_id": 0}).to_list(5)
+        {"dari_mutasi.doc_type": doc_type, "dari_mutasi.doc_id": doc_id,
+         "dari_mutasi.pasangan_dari": {"$exists": False}, "status": "unmatched", _saga.LOCK: {"$exists": False}}, {"_id": 0}).to_list(5)
     for ln in rows:
         token = ""
         try:

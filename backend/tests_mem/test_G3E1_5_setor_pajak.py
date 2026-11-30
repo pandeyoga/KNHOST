@@ -148,3 +148,22 @@ async def test_G3E1_T5_U6_izin(klien, db, pt, akun, sesi, peran_tanpa_acuan):
     assert (await _catat(klien, h2, lid, masa="2026-11")).status_code == 200
     r = await klien.post(f"{BASE}/{lid}/catat/batal", headers=h2, json={"reason": "uji izin batal"})
     assert r.status_code == 403, r.text   # tanpa `tax_remittance.void`
+
+
+async def test_G3E1_T5_U7_lepas_lalu_batal_dari_menu_lalu_catat_lagi(klien, db, pt):
+    """Lepas biasa melepas tautan saja (setoran tetap hidup); setoran dibatalkan dari menu Pajak; catat lagi dari baris
+    yang sama → setoran BARU (generasi naik), bukan menolak karena id lama sudah batal."""
+    lid = await _baris(db, pt["id"], 45_000)
+    assert (await _catat(klien, pt["h"], lid, masa="2026-11")).status_code == 200
+    sid = (await _line(db, lid))["dari_mutasi"]["doc_id"]
+    r = await klien.post(f"{BASE}/{lid}/unmatch", headers=pt["h"])
+    assert r.status_code == 200, r.text
+    ln = await _line(db, lid)
+    assert ln["status"] == "unmatched" and not ln.get("dari_mutasi")
+    assert (await db.tax_remittances.find_one({"id": sid}))["status"] == "diposting"   # dokumen tetap hidup
+    r = await klien.post(f"/api/tax/remittances/{sid}/void", headers=pt["h"], json={"reason": "dibatalkan dari menu"})
+    assert r.status_code == 200, r.text
+    r = await _catat(klien, pt["h"], lid, masa="2026-11")
+    assert r.status_code == 200, r.text
+    baru = (await _line(db, lid))["dari_mutasi"]["doc_id"]
+    assert baru != sid and (await db.tax_remittances.find_one({"id": baru}))["status"] == "diposting"
