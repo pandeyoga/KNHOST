@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: f6bc2b0 pada 2026-11-30 -->
+<!-- Dihasilkan dari commit: 7cce978 pada 2026-11-30 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -595,7 +595,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `mdq_cut_service.py` | 114 | L04 LN-042 — POTONG MD QUALITY (default 0,25 yard) sebagai MUTASI PEMAKAIAN tersendiri. |
 | `movement_label_service.py` | 269 | movement_label_service — nomor dokumen yang LAYAK DIBACA pada mutasi stok. |
 | `nilai_pengaturan.py` | 25 | KF-T7 — pembaca SATU nilai pengaturan untuk mesin; galat baca = bawaan registry (`02_STANDAR.md` §2.2, KF-06). |
-| `nominal.py` | 535 | G3-C — REDAKTOR NOMINAL satu pintu (permintaan pemilik 29 Nov; keputusan M36–M42). |
+| `nominal.py` | 556 | G3-C — REDAKTOR NOMINAL satu pintu (permintaan pemilik 29 Nov; keputusan M36–M42). |
 | `notification_audience.py` | 189 | notification_audience — SATU penyelesai "siapa yang harus diberi tahu". |
 | `notification_doc_ref.py` | 128 | notification_doc_ref — DOKUMEN yang dituju sebuah notifikasi (bukan hanya layarnya). |
 | `notification_read.py` | 35 | Status DIBACA per orang. |
@@ -820,21 +820,21 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 296 | 50684 |
+| `__tests__` | 297 | 50840 |
 | `admin` | 37 | 7127 |
 | `approvals` | 9 | 1798 |
 | `catalog` | 30 | 2167 |
 | `costing` | 1 | 150 |
-| `crm` | 31 | 5096 |
+| `crm` | 31 | 5097 |
 | `design` | 8 | 1586 |
 | `designer` | 8 | 1628 |
 | `desks` | 15 | 1494 |
 | `documents` | 48 | 4607 |
 | `export` | 9 | 700 |
-| `finance` | 152 | 34957 |
+| `finance` | 152 | 34963 |
 | `home` | 6 | 1234 |
 | `hr` | 39 | 7624 |
-| `incentive` | 17 | 4409 |
+| `incentive` | 17 | 4411 |
 | `inspections` | 12 | 2162 |
 | `interco_prices` | 4 | 287 |
 | `internal_requests` | 3 | 854 |
@@ -853,7 +853,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `purchasing` | 101 | 20821 |
 | `rfid` | 21 | 3697 |
 | `rnd` | 67 | 7947 |
-| `sales` | 100 | 16648 |
+| `sales` | 100 | 16650 |
 | `sales_admin` | 15 | 2510 |
 | `samples` | 12 | 1125 |
 | `settings` | 73 | 13942 |
@@ -896,7 +896,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `frontend/src/features/incentive/IncentiveSetupView.jsx` | 582 | 500 |
 | `frontend/src/features/pos/CheckoutDrawer.jsx` | 581 | 500 |
 | `frontend/src/features/internal_requests/InternalRequestsView.jsx` | 561 | 500 |
-| `frontend/src/features/finance/payments/ReceivePaymentModal.jsx` | 541 | 500 |
+| `frontend/src/features/finance/payments/ReceivePaymentModal.jsx` | 547 | 500 |
 | `frontend/src/features/settings/entities/EntityDetailDrawer.jsx` | 537 | 500 |
 | `frontend/src/features/settings/entities/AccountFormDrawer.jsx` | 521 | 500 |
 | `frontend/src/features/settings/entities/RoleEditorDrawer.jsx` | 519 | 500 |
