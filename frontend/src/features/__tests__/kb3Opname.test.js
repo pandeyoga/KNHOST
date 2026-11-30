@@ -16,8 +16,8 @@ import CashCountsView from "../finance/cashcount/CashCountsView";
 import CashCountForm from "../finance/cashcount/CashCountForm";
 import OpnameKartuAksi from "../finance/cashcount/OpnameKartuAksi";
 import {
-  PECAHAN_RUPIAH, PILIHAN_PERLAKUAN, PILIHAN_STATUS, aksiOpname, badanHitung, barisPecahan, opsiPerlakuan, selisihTeks,
-  statusOpname, totalPecahan, validasiHitung,
+  PECAHAN_RUPIAH, PILIHAN_PERLAKUAN, PILIHAN_STATUS, aksiOpname, badanHitung, barisPecahan, ketBatalTertunda, opsiPerlakuan,
+  selisihTeks, statusOpname, totalPecahan, validasiHitung,
 } from "../finance/cashcount/cashCountShared";
 import CashCountPreview from "../documents/preview/bodies/CashCountPreview";
 import { canPreview, previewFor } from "../documents/preview/docPreviewRegistry";
@@ -202,6 +202,12 @@ const DISETUJUI = OPK({ id: "opk_4", number: "KSC/OPK-00004", status: "disetujui
   karyawan_kode: "KAR-001", cash_id: "cash_1", cash_number: "KSC/KK-00009", kontrol: undefined });
 const BATAL = OPK({ id: "opk_5", number: "KSC/OPK-00005", status: "batal", status_label: "Dibatalkan", kontrol: undefined,
   perlakuan: "selisih_kas", perlakuan_label: "Selisih kas", cash_id: "cash_2", cash_number: "KSC/KK-00010" });
+// G2-fix putaran 5 (N3) — opname batal yang jurnal pembaliknya gagal (`batal_tertunda` server): menahan opname lain di
+// rekening itu sampai diteruskan.
+const BATAL_TERTUNDA = OPK({ id: "opk_6", number: "KSC/OPK-00006", status: "batal", status_label: "Dibatalkan",
+  kontrol: undefined, perlakuan: "selisih_kas", perlakuan_label: "Selisih kas", cash_id: "cash_3", cash_number: "KSC/KK-00011",
+  alasan_batal: "perlakuan keliru", batal_tertunda: true, batal_gl_status: "failed",
+  batal_gl_error: "KSC/KK-00011: periode 2026-11 ditutup" });
 const REKENING = [
   { id: "kas_toko", name: "Kas Kasir Toko", entity_id: "ent_ksc", account_type: "cash", cash_type: "kas_kasir", is_active: true,
     balance: 1000000, inflow: 0, outflow: 0, txn_count: 3 },
@@ -306,6 +312,21 @@ describe("Opname Kas — aturan layar (cashCountShared)", () => {
       { value: "selisih_kas", label: "Selisih kas" }, { value: "piutang_karyawan", label: "Piutang karyawan" }]);
   });
 
+  test("G2-fix putaran 5 (N3): batal tertunda → Teruskan pembatalan (cash.approve) + keterangan; batal tuntas → tanpa", () => {
+    expect(aksiOpname(BATAL_TERTUNDA, izinPenuh, { id: "usr_lain" })).toEqual({ setujui: null, tolak: null, batal: null,
+      teruskan: { label: "Teruskan pembatalan", alasan: "" } });
+    // putusan batal sudah tercatat — server meneruskan tanpa kontrol penghitung ulang, layar pun tidak menahannya
+    expect(aksiOpname(BATAL_TERTUNDA, izinPenuh, AKU).teruskan).toEqual({ label: "Teruskan pembatalan", alasan: "" });
+    expect(aksiOpname(BATAL_TERTUNDA, izinHitung).teruskan).toBeUndefined();
+    expect(aksiOpname(BATAL, izinPenuh, { id: "usr_lain" }).teruskan).toBeUndefined();
+    expect(aksiOpname({ ...BATAL_TERTUNDA, dalam_proses: true }, izinPenuh).teruskan.alasan).toMatch(/^Sedang diproses/);
+    expect(ketBatalTertunda(BATAL_TERTUNDA)).toContain("periode 2026-11 ditutup");
+    expect(ketBatalTertunda(BATAL_TERTUNDA)).toContain("Keuangan › Posting Gagal");
+    expect(ketBatalTertunda({ ...BATAL_TERTUNDA, batal_gl_status: "pending" })).not.toContain("Posting Gagal");
+    expect(ketBatalTertunda({ ...BATAL_TERTUNDA, batal_gl_status: "pending" })).toContain("Teruskan pembatalan");
+    expect(ketBatalTertunda(BATAL)).toBe("");
+  });
+
   test("perlakuan: kurang → selisih kas & piutang karyawan; lebih → selisih kas saja", () => {
     expect(opsiPerlakuan(OPK()).map((o) => o.value)).toEqual(["selisih_kas", "piutang_karyawan"]);
     expect(opsiPerlakuan(LEBIH).map((o) => o.value)).toEqual(["selisih_kas"]);
@@ -371,6 +392,24 @@ describe("Opname Kas — daftar", () => {
     expect(q(host, "opk-approve-opk_1")).not.toBeNull();
     expect(q(host, "opk-reject-opk_1")).not.toBeNull();
     expect(q(host, "opk-approve-opk_3")).toBeNull();   // selesai: tidak ada yang diputus
+  });
+
+  test("G2-fix putaran 3: alasan menunggu = keterangan (bukan 'Kas belum terbit'); potret basi → Setujui mati", async () => {
+    const basi = "Saldo buku opname KSC/OPK-00001 sudah berubah sejak dihitung (opname KSC/OPK-00000 disetujui "
+      + "sesudahnya) — tolak lalu hitung ulang.";
+    const alasan = "Opname lain pada rekening ini sedang dibukukan bersamaan — selisih ini diputus orang kedua.";
+    expect(aksiOpname(OPK({ potret_basi: basi, terbit_error: "x" }), izinPenuh, { id: "usr_lain" }).setujui)
+      .toEqual({ label: "Setujui", alasan: basi });
+    expect(aksiOpname(OPK({ alasan_menunggu: alasan }), izinPenuh, { id: "usr_lain" }).setujui)
+      .toEqual({ label: "Setujui", alasan: "" });
+    pasang({ items: [OPK({ alasan_menunggu: alasan, potret_basi: basi })] });
+    const host = await daftar(izinPenuh);
+    expect(txt(q(host, "opk-wait-note-opk_1"))).toBe(alasan);
+    expect(txt(q(host, "opk-stale-opk_1"))).toBe(basi);
+    expect(q(host, "opk-publish-error-opk_1")).toBeNull();
+    expect(q(host, "opk-approve-opk_1").disabled).toBe(true);
+    expect(txt(q(host, "opk-approve-opk_1"))).not.toContain("lagi");
+    expect(q(host, "opk-reject-opk_1").disabled).toBe(false);
   });
 
   test("penghitung: Setujui & Tolak nonaktif dengan kalimat server (tanpa pop-up alasan, tanpa kiriman)", async () => {
@@ -447,7 +486,9 @@ describe("Opname Kas — daftar", () => {
   test("Batal opname disetujui: alasan ≥ 5 huruf → POST batal berkunci idempotensi; status Dibatalkan", async () => {
     pasang({ items: [DISETUJUI, BATAL] });
     mockAskReason.mockResolvedValue("karyawan salah dipilih");
-    mockPost.mockResolvedValue({ data: { ...DISETUJUI, status: "batal", status_label: "Dibatalkan" } });
+    // G2-fix putaran 5 (keputusan lead) — jawaban Batal membawa kalimat hitung ulang server (`hitung_ulang`).
+    const ulang = "Saldo buku rekening Kas Kasir Toko berubah oleh pembatalan ini — hitung ulang rekening ini sekarang.";
+    mockPost.mockResolvedValue({ data: { ...DISETUJUI, status: "batal", status_label: "Dibatalkan", hitung_ulang: ulang } });
     const host = await daftar(izinPenuh);
     expect(txt(q(host, "opk-status-opk_5"))).toBe("Dibatalkan");
     expect(q(host, "opk-cancel-opk_5")).toBeNull();
@@ -464,6 +505,42 @@ describe("Opname Kas — daftar", () => {
     expect(panggil[1]).toEqual({ alasan: "karyawan salah dipilih" });
     expect(kunciIdem(panggil)).toBeTruthy();
     expect(notifySuccess).toHaveBeenCalledWith(expect.stringContaining("KSC/OPK-00004"));
+    expect(notifySuccess).toHaveBeenCalledWith(expect.stringContaining(ulang));
+  });
+
+  test("G2-fix putaran 5 (N3): Teruskan pembatalan → konfirmasi → POST batal (alasan tercatat, berkunci); izin & batal", async () => {
+    pasang({ items: [BATAL_TERTUNDA, BATAL] });
+    mockAskConfirm.mockResolvedValue(true);
+    const ulang = "Saldo buku rekening Kas Kasir Toko berubah oleh pembatalan ini — hitung ulang rekening ini sekarang.";
+    mockPost.mockResolvedValue({ data: { ...BATAL_TERTUNDA, batal_tertunda: false, batal_gl_status: "posted",
+      hitung_ulang: ulang } });
+    let host = await daftar(izinPenuh);
+    expect(q(host, "opk-continue-cancel-opk_5")).toBeNull();               // batal tuntas: tanpa aksi
+    expect(q(host, "opk-cancel-pending-opk_5")).toBeNull();
+    expect(txt(q(host, "opk-cancel-pending-opk_6"))).toContain("Keuangan › Posting Gagal");
+    const tombol = q(host, "opk-continue-cancel-opk_6");
+    expect(tombol.disabled).toBe(false);
+    expect(txt(tombol)).toBe("Teruskan pembatalan");
+    await click(tombol);
+    const tanya = mockAskConfirm.mock.calls[0][0];
+    expect(tanya.title).toContain("KSC/OPK-00006");
+    expect(tanya.message).toContain("KSC/KK-00011");
+    const [panggil] = posts("/cash-counts/opk_6/batal");
+    expect(panggil[0]).toBe("/api/cash-counts/opk_6/batal");
+    expect(panggil[1]).toEqual({ alasan: "perlakuan keliru" });
+    expect(kunciIdem(panggil)).toBeTruthy();
+    expect(notifySuccess).toHaveBeenCalledWith(expect.stringContaining(ulang));
+    // tanpa cash.approve → tidak ada tombol; konfirmasi dibatalkan → tanpa kiriman
+    document.body.innerHTML = "";
+    host = await daftar(izinHitung);
+    expect(q(host, "opk-continue-cancel-opk_6")).toBeNull();
+    document.body.innerHTML = "";
+    mockPost.mockClear();
+    mockAskConfirm.mockResolvedValue(false);
+    host = await daftar(izinPenuh);
+    await click(q(host, "opk-continue-cancel-opk_6"));
+    expect(mockAskConfirm).toHaveBeenCalled();
+    expect(mockPost).not.toHaveBeenCalled();
   });
 
   test("Batal: penghitung → nonaktif dengan kalimat server; tanpa cash.approve → tidak ada; pop-up dibatalkan → tanpa kiriman", async () => {

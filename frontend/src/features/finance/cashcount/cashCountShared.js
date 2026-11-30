@@ -10,7 +10,8 @@
  * (gelombang perbaikan akhir, `POST /cash-counts/{id}/batal {alasan}`) hanya untuk opname `disetujui` dan pemegang
  * `cash.approve`, bukan penghitungnya (kalimat server `kontrol.batal_pesan`; tanpa penilaian server → dibandingkan id
  * penghitung). Piutang karyawan hanya untuk kekurangan kas. Izin, bukan nama peran. Server tetap penentu (galat tampil di
- * tempat aksi).
+ * tempat aksi). G2-fix putaran 5 — opname batal yang pembaliknya belum tuntas (`batal_tertunda`) menawarkan "Teruskan
+ * pembatalan" (`POST …/batal` yang sama, `cash.approve`).
  */
 import { can } from "../../../config/roles";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
@@ -159,9 +160,13 @@ function alasanBatal(d, user) {
 }
 
 /**
- * Aksi baris untuk opname `d`, izin `perms`, dan pengguna `user` → { setujui, tolak, batal }.
+ * Aksi baris untuk opname `d`, izin `perms`, dan pengguna `user` → { setujui, tolak, batal } (+ `teruskan` untuk opname
+ * batal yang pembaliknya belum tuntas).
  * Tiap aksi: null (tidak ditawarkan) atau { label, alasan } (alasan terisi = tombol nonaktif dengan alasan tertulis —
  * kalimat server: `kontrol.pesan` untuk Setujui, `kontrol.tolak_pesan` untuk Tolak, `kontrol.batal_pesan` untuk Batal).
+ * G2-fix putaran 5 (N3) — `batal_tertunda` server (status batal, pembalik `pending`/`failed`): "Teruskan pembatalan" =
+ * `POST …/batal` yang sama, izin yang sama dengan Batal (`cash.approve`); tanpa kontrol penghitung ulang (putusan batal
+ * sudah tercatat, server tidak menilainya lagi). Selama belum tuntas, server menahan keputusan opname lain di rekening itu.
  */
 export function aksiOpname(d, perms, user) {
   const out = { setujui: null, tolak: null, batal: null };
@@ -169,12 +174,45 @@ export function aksiOpname(d, perms, user) {
   const sibuk = d.dalam_proses ? PESAN_SEDANG_DIPROSES : "";
   if (d.status === MENUNGGU) {
     const ditolak = d.kontrol?.ditolak ? (d.kontrol.pesan || "Selisih opname ini harus diputuskan orang lain.") : "";
-    out.setujui = { label: d.terbit_error ? "Setujui lagi" : "Setujui", alasan: sibuk || ditolak };
+    // G2-fix putaran 3 — potret saldo basi (opname lain diputus/dibatalkan sesudah dihitung): Setujui mati, kalimat
+    // server menyuruh tolak lalu hitung ulang; "Setujui lagi" hanya untuk kas yang gagal terbit (`terbit_error`).
+    const basi = d.potret_basi || "";
+    out.setujui = { label: d.terbit_error && !basi ? "Setujui lagi" : "Setujui", alasan: sibuk || basi || ditolak };
     out.tolak = { label: "Tolak", alasan: sibuk || d.kontrol?.tolak_pesan || "" };
   } else if (d.status === DISETUJUI) {
     out.batal = { label: "Batal", alasan: sibuk || alasanBatal(d, user) };
+  } else if (d.status === "batal" && d.batal_tertunda) {
+    out.teruskan = { label: "Teruskan pembatalan", alasan: sibuk };
   }
   return out;
+}
+
+/** G2-fix putaran 5 (N3) — keterangan baris opname batal yang pembaliknya belum tuntas (gagal → Posting Gagal). */
+export function ketBatalTertunda(d) {
+  if (!d || d.status !== "batal" || !d.batal_tertunda) return "";
+  if (d.batal_gl_status === "failed") {
+    return `Pembatalan belum tuntas: jurnal pembalik gagal${d.batal_gl_error ? ` (${d.batal_gl_error})` : ""}. `
+      + "Teruskan pembatalan di sini atau ulangi dari Keuangan › Posting Gagal. Selama itu opname lain di rekening ini "
+      + "tertahan.";
+  }
+  return "Pembatalan belum tuntas: kas penyesuaiannya belum selesai dibalik. Teruskan pembatalan di sini. Selama itu "
+    + "opname lain di rekening ini tertahan.";
+}
+
+/** Kalimat hasil Batal / Teruskan pembatalan (`x` = jawaban server): kalimat `hitung_ulang` server bila dikirim (G2-fix
+ *  putaran 5, keputusan lead — rekening perlu dihitung ulang sekarang, juga sebab dan antrean jatuh tempo). */
+export const pesanBatalTuntas = (d) => (x) => {
+  const ulang = x?.hitung_ulang || `Hitung ulang rekening ${x?.account_name || d?.account_name || "ini"}.`;
+  return `Opname ${x?.number || d?.number || ""} dibatalkan — kas penyesuaiannya dibalik. ${ulang}`;
+};
+
+/** Kalimat konfirmasi "Teruskan pembatalan" (pola N5: apa yang terjadi, di mana). */
+export function pesanTeruskanBatal(d) {
+  if (!d) return "";
+  const kas = d.cash_number ? `kas penyesuaian ${d.cash_number}` : "kas penyesuaian opname ini";
+  return `Pembatalan opname ${d.number || ""} sudah tercatat, tetapi ${kas} di ${d.account_name || "rekening ini"} belum `
+    + "selesai dibalik. Teruskan sekarang: sisa kas dibalik dengan jurnal pembalik, lalu opname lain di rekening ini bisa "
+    + "diputus lagi.";
 }
 
 /** Kalimat konfirmasi Batal (pola N5: kas yang dibalik, rekening, perlakuan, akibat). */

@@ -503,6 +503,17 @@ async def who_can_decide(doc_kind: str, entity_id: Optional[str], amount: float,
     return _labels(list((row or {}).get("roles") or []))
 
 
+async def pemutus_tertentu(doc_kind: str, entity_id: Optional[str], amount: float, level: int = 1) -> bool:
+    """G2-fix (tinjauan ulang Z-I3, keputusan lead) — True bila baris Aturan Persetujuan yang MENJAGA pintu untuk nilai itu
+    (jenjang `level`) menyebut peran tertentu, bukan "semua pemegang akses" — baik rentang yang memuat nilai (`rentang`)
+    maupun rentang terendah yang menjaga nilai di bawahnya (`terendah`, putaran 3: orang yang tidak boleh Setujui/Batal
+    tidak boleh membukukan sendiri). Jenis tanpa penyetuju (`bebas`) → False. Dipakai pembukuan selisih opname sendiri
+    (`cash_count_service._bukukan_sendiri`)."""
+    src = await rows_for(doc_kind, entity_id)
+    row, state = _decider_row(doc_kind, src["rows"], int(level or 1), _amt(doc_kind, amount))
+    return state in ("rentang", "terendah") and bool(row) and not row.get("any_holder") and bool(row.get("roles"))
+
+
 async def roles_allowed(doc_kind: str, entity_id: Optional[str], amount: float = 0.0, level: int = 1) -> List[str]:
     """Id peran yang tercantum (untuk tujuan notifikasi lama ber-peran); `any_holder` → daftar kosong."""
     src = await rows_for(doc_kind, entity_id)
