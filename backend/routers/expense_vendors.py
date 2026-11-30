@@ -86,8 +86,19 @@ async def get_expense_vendor(vendor_id: str, request: Request) -> Dict[str, Any]
 @router.patch("/expense-vendors/{vendor_id}")
 async def update_expense_vendor(vendor_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "vendor_biaya", "update")
-    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
-    return await evs.ubah(vendor_id, dict(data or {}), actor)   # `status` "active" = aktifkan kembali
+    data = dict((payload.get("data") if isinstance(payload.get("data"), dict) else payload) or {})
+    # G4-C R1 (T2a) — `status`: "active" = aktifkan kembali (`update`); "inactive" = menonaktifkan, izin SENSITIF
+    # `vendor_biaya.delete` (sama dengan DELETE) — dulu PATCH melewatinya.
+    if "status" in data:
+        st = str(data.get("status") or "").strip()
+        if st not in ("active", "inactive"):
+            raise HTTPException(status_code=400, detail="Status pemasok harus aktif atau nonaktif.")
+        if st == "inactive" and not await has_permission(actor, "vendor_biaya", "delete"):
+            raise HTTPException(status_code=403, detail=("Anda belum punya akses untuk menonaktifkan pemasok non-produk. "
+                                                         "Minta Admin menambahkan akses 'Pemasok Non-produk & Tagihan "
+                                                         "Biaya' (hapus/nonaktifkan)."))
+        data["status"] = st
+    return await evs.ubah(vendor_id, data, actor)
 
 
 @router.delete("/expense-vendors/{vendor_id}")
