@@ -82,9 +82,11 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
     # ── Keuangan ───────────────────────────────────────────────────────────────────────────────────────────────────
     "vendor_bill": _k("Tagihan pemasok", "Keuangan", "vendor_bill", ("vendor_bill.approve",),
                       amount_field="grand_total", reject_permissions=("vendor_bill.reject",)),
+    # G4-C R1 (M9-1) — tagihan kampanye berpotret Hutang Biaya diputus pemegang `expense_bill.approve|reject` (izin per
+    # jenis hutang di pintunya); salah satu izin cukup untuk Aturan Persetujuan.
     "vendor_bill.kampanye": _k("Tagihan pemasok — biaya kampanye", "Keuangan", "vendor_bill",
-                               ("vendor_bill.approve",), amount_field="grand_total",
-                               reject_permissions=("vendor_bill.reject",)),
+                               ("vendor_bill.approve", "expense_bill.approve"), amount_field="grand_total",
+                               reject_permissions=("vendor_bill.reject", "expense_bill.reject")),
     # G4-C (VB-2, 08-IZ-11) — tagihan biaya pemasok non-produk; bawaan satu jenjang = siapa pun pemegang
     # `expense_bill.approve` (mekanisme G), jenjang per nominal bisa diatur di Aturan Persetujuan.
     "vendor_bill.biaya": _k("Tagihan biaya — pemasok non-produk", "Keuangan", "expense_bill",   # T9 — antrean sendiri

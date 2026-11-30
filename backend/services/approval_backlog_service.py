@@ -136,12 +136,13 @@ QUEUES: List[tuple] = [
      # Dual control: pembuat ≠ penyetuju, dan dokumen retur langsung menunggu begitu
      # dibuat (`draft` → `approved`), jadi `draft` di SINI benar-benar keadaan menunggu.
      "interco_returns", {"status": "draft"}),
-    # G4-C T9 (VB-2) — tagihan BIAYA (pemasok non-produk, `bill_type="expense"`) punya antreannya sendiri (izin
-    # `expense_bill.approve`, pintu `/expense-bills/{id}/approve`); antrean tagihan pemasok tidak menghitungnya lagi.
+    # G4-C T9 (VB-2) — tagihan BIAYA punya antreannya sendiri (izin `expense_bill.approve`); antrean tagihan pemasok tidak
+    # menghitungnya lagi. R1 (M9-1) — SATU definisi tagihan biaya (`vendor_kind.Q_TAGIHAN_BIAYA`: tagihan biaya ATAU
+    # berpotret Hutang Biaya, mis. tagihan kampanye ke pemasok non-produk) — sama dengan pembaca & izin T6–T8.
     ("vendor_bill", "Tagihan supplier menunggu ACC", "vendor-bills", "vendor_bills",
-     {"status": "pending_approval", "bill_type": {"$ne": "expense"}}),
+     {"status": "pending_approval", "bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"}}),
     ("expense_bill", "Tagihan biaya menunggu ACC", "vendor-bills", "vendor_bills",
-     {"status": "pending_approval", "bill_type": "expense"}),
+     {"status": "pending_approval", "$or": [{"bill_type": "expense"}, {"ap_ledger": "biaya"}]}),
     ("landed_cost", "Voucher biaya masuk menunggu ACC", "landed-cost",
      "landed_cost_vouchers", {"status": "pending_approval"}),
     ("cash_advance", "Uang muka (panjar) menunggu ACC", "cash-advances", "cash_advances",
@@ -650,10 +651,12 @@ ACTION_META: Dict[str, Dict[str, Any]] = {
     "vendor_bill": {
         "label": "Setujui", "method": "POST", "permission": ("vendor_bill", "approve"),
         "path": lambda d: f"/vendor-bills/{d['id']}/approve", "note_field": ""},
-    # G4-C T9 — pintu tagihan biaya (kontrol dua orang `tagihan_biaya` ditegakkan endpointnya, T6).
+    # G4-C T9 — pintu tagihan biaya (kontrol dua orang `tagihan_biaya` ditegakkan endpointnya, T6). R1 (M9-1) — tagihan
+    # kampanye berpotret Hutang Biaya diputus di pintu tagihan kampanye (izin per jenis `expense_bill.approve`).
     "expense_bill": {
         "label": "Setujui", "method": "POST", "permission": ("expense_bill", "approve"),
-        "path": lambda d: f"/expense-bills/{d['id']}/approve", "note_field": ""},
+        "path": lambda d: (f"/expense-bills/{d['id']}/approve" if d.get("bill_type") == "expense"
+                           else f"/vendor-bills/{d['id']}/approve"), "note_field": ""},
     "interco_return": {
         "label": "Setujui", "method": "POST", "permission": ("interco", "approve"),
         "path": lambda d: f"/interco/returns/{d['id']}/approve", "note_field": "note"},
@@ -690,6 +693,14 @@ async def _action_block_reason(key: str, doc: Dict[str, Any],
         if ev.get("blocked"):
             return " ".join(r["message"] for r in ev.get("reasons") or [])
         return ""
+    # G4-C R1 (M9-2) — tagihan biaya: kontrol dua orang dari POTRET saat diajukan (`dual_control.periksa`, tanpa efek
+    # samping) — pengaju/pengubah draf tidak ditawari tombol yang pasti 403.
+    if key == "expense_bill" and doc.get("bill_type") == "expense":
+        from services import dual_control as dc
+        from services import expense_bill_service as ebs
+        res = await dc.periksa(ebs.AKSI_KONTROL, doc, actor, entity_id, nominal=_as_float(doc.get("grand_total")),
+                               pengaju=ebs.pengaju(doc), dua_orang=dc.dua_orang_dari(doc.get("kontrol_potret")))
+        return res["pesan"] if res.get("ditolak") else ""
     # Papan tanpa tahap matriks: pemisahan tugas tetap berlaku sebagai kebijakan umum
     # HANYA bila endpointnya memang menegakkannya (dipakai `sod_blocked`).
     return ""

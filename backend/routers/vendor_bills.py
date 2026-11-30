@@ -715,6 +715,8 @@ async def approve_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
         from services import expense_bill_service as _ebs
         return _hydrate(safe_doc(await _ebs.setujui(bill, actor)))
     if bill.get("bill_type") == "campaign_expense":   # COMM-04 — aturan tagihan kampanye satu sumber
+        # G4-C R1 (M9-1) — izin per JENIS hutang: kampanye berpotret Hutang Biaya → `expense_bill.approve`.
+        await _izin_jenis(actor, bill, "approve")
         from services import marketing_cost_service as _mcost
         return _hydrate(safe_doc(await _mcost.approve_campaign_bill(bill, actor)))
     if bill.get("status") != "pending_approval":
@@ -759,6 +761,7 @@ async def reject_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
         from services import expense_bill_service as _ebs
         return _hydrate(safe_doc(await _ebs.tolak(bill, payload.notes or "", actor)))
     if bill.get("bill_type") == "campaign_expense":
+        await _izin_jenis(actor, bill, "reject")   # G4-C R1 (M9-1) — izin per jenis hutang
         from services import marketing_cost_service as _mcost
         out = await _mcost.reject_campaign_bill(bill, payload.notes or "", actor)
         await audit(actor["name"], "vendor_bill_rejected", "vendor_bill", bill_id,

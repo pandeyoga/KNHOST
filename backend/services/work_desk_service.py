@@ -940,11 +940,14 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # 6b — G4-C T9 (VB-2): tagihan BIAYA pemasok non-produk yang menunggu orang kedua (di atas batas satu orang,
     # `kontrol.tagihan_biaya.*`). Antrean sendiri (izin `expense_bill.approve` + `.view`, `desk_queue_access`); tagihan
     # pemasok produk menunggu ACC tetap di papan `/home/finance` (`vendor_bill`).
+    # R1 (M9-1) — satu definisi tagihan biaya (`vendor_kind.Q_TAGIHAN_BIAYA`); M9-3 — urut waktu DIAJUKAN (dasar umur).
+    from services import vendor_kind as _vkb
     biaya_tunggu = await db.vendor_bills.find(
-        _q(scope, {"status": "pending_approval", "bill_type": "expense"}),
+        _q(scope, {"status": "pending_approval", **_vkb.Q_TAGIHAN_BIAYA}),
         {"_id": 0, "id": 1, "bill_number": 1, "supplier_name": 1, "supplier_id": 1, "supplier_invoice_no": 1,
          "grand_total": 1, "submitted_at": 1, "submitted_by": 1, "created_at": 1, "entity_id": 1}
-    ).sort("created_at", 1).to_list(200)
+    ).to_list(200)
+    biaya_tunggu.sort(key=lambda b: str(b.get("submitted_at") or b.get("created_at") or ""))
 
     def _sub_biaya(b: Dict[str, Any]) -> str:
         bagian = [f"faktur {b['supplier_invoice_no']}" if b.get("supplier_invoice_no") else "",
