@@ -41,6 +41,11 @@ EPS = 0.01
 DEFAULT_ASSET_ACC = "1-2100"
 #: G3-E2 — isian metode aset (selain umur & residu) yang boleh diubah langsung sebelum ada penyusutan.
 ESTIMATE_EXTRA = ("method", "declining_rate_pct", "units_total", "unit_label")
+#: G3-E2 putaran 1 (I-1) — isian yang menentukan NOMINAL penyusutan. Mengubahnya (PATCH sebelum penyusutan pertama)
+#: menaikkan `estimate_rev`, jadi klaim penyusutan yang sudah membaca angka lama kalah dan aset diambil lagi di run
+#: berikutnya dengan angka baru (klaim bersyarat revisi, `run_depreciation`).
+AMOUNT_FIELDS = ("acquisition_cost", "useful_life_months", "salvage_value", "acquisition_date", "method",
+                 "declining_rate_pct", "units_total")
 
 # ── PK-23 — sumber dana perolehan (FY-03) ───────────────────────────────────────────────────────────────────────────
 #: Urutan = urutan pilihan di form. `antar_pt` tidak ditawarkan di form: hanya diisi fungsi pindah aset.
@@ -654,19 +659,40 @@ async def update_asset(asset_id: str, patch: Dict[str, Any]) -> Optional[Dict[st
             fm = a["first_month_rule"]
             upd["depreciation_start_period"] = dm.start_period(upd["acquisition_date"], fm.get("rule", ""),
                                                                int(fm.get("cutoff_day") or 15))
+        pol = a.get("category_policy") or {}
+        if pol and any(k in upd for k in ("method", "declining_rate_pct")):   # asal metode ikut dihitung ulang
+            m = {**a, **upd}
+            metode = m.get("method") or "straight_line"
+            upd["method_source"] = "kategori" if metode == (pol.get("metode") or "straight_line") and (
+                metode != "declining_balance"
+                or abs(float(m.get("declining_rate_pct") or 0) - float(pol.get("tarif_pct") or 0)) < 1e-9) else "aset"
     elif any(patch.get(k) is not None and patch.get(k) != a.get(k)
              for k in ("useful_life_months", "salvage_value", *ESTIMATE_EXTRA)):
         raise ValueError("Penyusutan sudah terposting — umur, nilai sisa, dan metode diubah lewat Ubah Estimasi "
                          "(berlaku mulai periode berikutnya).")
     if not upd:
         return safe_doc(a)
+    nominal = [k for k in AMOUNT_FIELDS if k in upd and upd[k] != a.get(k)]
+    # PK-23 (FY-05) — tulisan bersyarat status yang dibaca: klaim pindah/lepas di antaranya tidak tertimpa.
+    syarat: Dict[str, Any] = {"id": asset_id, "status": status_lama}
+    if nominal:
+        # G3-E2 putaran 1 (I-1) — isian nominal: hanya bila belum ada penyusutan di antaranya dan periode pertama tidak
+        # sedang diklaim (klaim yang sudah menang menghitung dengan angka lama); revisi naik → klaim yang membaca angka
+        # lama kalah.
+        harap = _expected_period(a, dm.asset_start(a))
+        syarat.update({"depreciated_months": a.get("depreciated_months"),
+                       "$or": [{"depreciation_periods": {"$ne": harap}},
+                               {f"depreciation_claims.{harap}": {"$lt": _stale_iso()}}]})
     a.update(upd)
     a["monthly_depreciation"] = _first_amount(a)
     _recompute(a)
     a["updated_at"] = now_iso()
     fields = {k: a[k] for k in (*upd.keys(), "monthly_depreciation", "book_value", "status", "updated_at")}
-    # PK-23 (FY-05) — tulisan bersyarat status yang dibaca: klaim pindah/lepas di antaranya tidak tertimpa.
-    res = await db.fin_fixed_assets.update_one({"id": asset_id, "status": status_lama}, {"$set": fields})
+    perubahan: Dict[str, Any] = {"$set": fields}
+    if nominal:
+        perubahan["$inc"] = {"estimate_rev": 1}
+        a["estimate_rev"] = int(a.get("estimate_rev") or 0) + 1
+    res = await db.fin_fixed_assets.update_one(syarat, perubahan)
     if not res.matched_count:
         raise AssetError(f"Aset {a.get('number') or asset_id} sedang diproses. Muat ulang.")
     return safe_doc(a)
@@ -850,7 +876,8 @@ async def record_usage(asset_id: str, period: str, quantity: Any, actor: Dict[st
     res = await db.fin_fixed_assets.update_one(
         {"id": asset_id, "status": a.get("status"), "depreciation_periods": {"$ne": period},
          "applied_periods": {"$ne": period}},
-        {"$set": {f"usage.{period}": row, "updated_at": now_iso()}})
+        # G3-E2 putaran 1 (I-1) — pemakaian = masukan nominal: revisi naik, klaim yang membaca pemakaian lama kalah.
+        {"$set": {f"usage.{period}": row, "updated_at": now_iso()}, "$inc": {"estimate_rev": 1}})
     if not res.matched_count:
         raise terkunci
     return await get_asset(asset_id) or {}

@@ -1404,6 +1404,24 @@ async def layer_fixed_asset_invariants(db):
     # mengabaikan gate, jadi definisi "aktif" disatukan di sini.
     INACTIVE = ("disposed", "transferred")
     aktif = [a for a in assets if a.get("status") not in INACTIVE]
+    # G3-E2 putaran 1 (m3) — akun akumulasi & akun aset bisa dipetakan per PT (umum `aset.akumulasi_penyusutan`, per
+    # kelompok `aset.akumulasi.<k>` / `aset.akun.<k>`) dan dipotret ke aset (`gl_account_acc_dep` / `gl_account_asset`).
+    # FA-3/FA-4 menjumlah SEMUA akun itu (kode bawaan ∪ pemetaan kini & riwayatnya ∪ potret aset), supaya PT yang
+    # memetakan akun kelompok tidak gagal palsu. Akun tersebut khusus aset tetap, jadi tidak tercampur saldo lain.
+    acc_codes, asset_codes = {ACC_DEP}, set(ASSET_ACCS)
+    pola_akum = r"^aset\.akumulasi(_penyusutan$|\.)"
+    pola_aset = r"^aset\.akun\."
+    for koll, kolom in (("gl_account_mappings", ("account_code",)), ("gl_account_mapping_history",
+                                                                     ("from_code", "to_code"))):
+        async for m in db[koll].find({"key": {"$regex": r"^aset\.(akun\.|akumulasi)"}}, {"_id": 0}):
+            kode = {m.get(k) for k in kolom} - {None, ""}
+            if re.match(pola_akum, m.get("key") or ""):
+                acc_codes |= kode
+            elif re.match(pola_aset, m.get("key") or ""):
+                asset_codes |= kode
+    acc_codes |= {a.get("gl_account_acc_dep") for a in assets if a.get("gl_account_acc_dep")}
+    asset_codes |= {a.get("gl_account_asset") for a in assets if a.get("gl_account_asset")}
+    asset_codes -= acc_codes
 
     # FA-1 — accumulated aset == Σ entri penyusutan yang jurnalnya TERBIT (PK-23: entri `pending`/`failed` belum
     # diterapkan ke register; ia tampil di Posting Gagal, bukan drift)
@@ -1454,22 +1472,23 @@ async def layer_fixed_asset_invariants(db):
             code = l.get("account_code")
             gl_net[code] = round(gl_net.get(code, 0) + float(l.get("debit", 0) or 0) - float(l.get("credit", 0) or 0), 2)
 
-    # FA-3 — Akumulasi Penyusutan (1-2900) saldo kredit == Σ accumulated aset non-disposed
+    # FA-3 — akun akumulasi penyusutan (1-2900 + pemetaan) saldo kredit == Σ accumulated aset non-disposed
     exp_accdep = round(sum(float(a.get("accumulated_depreciation", 0) or 0)
                            for a in aktif), 2)
-    actual_accdep = round(-gl_net.get(ACC_DEP, 0.0), 2)  # saldo kredit = −net
+    actual_accdep = round(-sum(gl_net.get(c, 0.0) for c in acc_codes), 2)  # saldo kredit = −net
+    akun_akum = ", ".join(sorted(acc_codes))
     if abs(actual_accdep - exp_accdep) > 0.5:
         results["fail"] += 1
-        line("FAIL", R, f"FA-3: GL 1-2900={actual_accdep} ≠ Σakumulasi aktif={exp_accdep}",
+        line("FAIL", R, f"FA-3: GL akumulasi ({akun_akum})={actual_accdep} ≠ Σakumulasi aktif={exp_accdep}",
              "→ akumulasi penyusutan GL drift dari subledger")
     else:
         results["pass"] += 1
-        line("PASS", G, f"FA-3: GL Akumulasi Penyusutan (1-2900) == Σ akumulasi aset aktif ({exp_accdep:.0f})")
+        line("PASS", G, f"FA-3: GL Akumulasi Penyusutan ({akun_akum}) == Σ akumulasi aset aktif ({exp_accdep:.0f})")
 
     # FA-4 — akun aset (1-21xx..24xx) saldo debit == Σ harga perolehan aset non-disposed
     exp_asset = round(sum(float(a.get("acquisition_cost", 0) or 0)
                           for a in aktif), 2)
-    actual_asset = round(sum(gl_net.get(c, 0.0) for c in ASSET_ACCS), 2)
+    actual_asset = round(sum(gl_net.get(c, 0.0) for c in asset_codes), 2)
     if abs(actual_asset - exp_asset) > 0.5:
         results["fail"] += 1
         line("FAIL", R, f"FA-4: GL akun aset={actual_asset} ≠ Σperolehan aktif={exp_asset}",

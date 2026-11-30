@@ -12,8 +12,6 @@ from config_registry import E
 from services.depreciation_methods import METHOD_LABEL, METHODS
 from services.gl_mapping_registry import ASSET_GROUPS
 
-G = ("global", "entity")
-_IZIN = ("accounting", "manage")
 
 _KELOMPOK = tuple({"value": g, "label": lbl} for g, lbl, _ in ASSET_GROUPS)
 _METODE = tuple({"value": m, "label": METHOD_LABEL[m]} for m in METHODS)
@@ -25,7 +23,7 @@ def _baris(nama: str, kelompok: str) -> dict:
 
 
 E("aset.kategori", group="pajak-pembukuan", section="aset-tetap", type="table", row_shape="list",
-  value_format="kategori_aset", scopes=G,
+  value_format="kategori_aset", scopes=("global", "entity"),
   default=[_baris("Peralatan & Mesin", "peralatan_mesin"), _baris("Kendaraan", "kendaraan"),
            _baris("Inventaris & Perabot Kantor", "inventaris"), _baris("Bangunan", "bangunan")],
   columns=({"name": "aktif", "label": "Aktif", "type": "bool", "default": True, "width": "60px"},
@@ -47,7 +45,7 @@ E("aset.kategori", group="pajak-pembukuan", section="aset-tetap", type="table", 
          "tidak bisa dipilih untuk aset baru.",
   example="Tambah 'Komputer' · kelompok Inventaris · saldo menurun ganda · 48 bulan → laptop baru otomatis begitu",
   consumers=("services/fixed_asset_service.py:categories",),
-  permission=_IZIN, risk="high", requires_reason=True)
+  permission=("accounting", "manage"), bertanggal=False, risk="high", requires_reason=True)
 
 # O6-3 — bulan pertama penyusutan aset baru, per PT; bawaan = perilaku sebelum G3-E2 (penuh di bulan perolehan). Dipotret
 # ke aset saat dibuat (`depreciation_start_period`), jadi mengubahnya tidak memindahkan jadwal aset lama.
@@ -55,30 +53,31 @@ E("aset.bulan_pertama", group="pajak-pembukuan", section="aset-tetap", type="enu
   options=({"value": "bulan_perolehan", "label": "Penuh di bulan perolehan"},
            {"value": "bulan_berikutnya", "label": "Mulai bulan sesudah perolehan"},
            {"value": "batas_tanggal", "label": "Bulan berikutnya bila dibeli sesudah batas tanggal"}),
-  scopes=G,
+  scopes=("global", "entity"),
   label="Bulan pertama penyusutan aset baru",
   help="Menentukan bulan pertama aset baru disusutkan: bulan perolehan berapa pun tanggalnya, selalu bulan sesudahnya, "
        "atau bulan sesudahnya bila tanggal beli lewat dari batas tanggal.",
   impact="Berlaku untuk aset yang dibuat sesudah diubah; aset lama tetap memakai bulan mulainya.",
   example="Batas tanggal 15 · beli 20 September → penyusutan pertama Oktober",
   consumers=("services/fixed_asset_service.py:first_month_rule",),
-  permission=_IZIN, risk="high", requires_reason=True,
+  permission=("accounting", "manage"), bertanggal=False, risk="high", requires_reason=True,
   related=("aset.batas_tanggal_bulan_pertama",))
 
 E("aset.batas_tanggal_bulan_pertama", group="pajak-pembukuan", section="aset-tetap", type="int", default=15,
-  min=1, max=28, step=1, unit="tanggal", scopes=G,
+  min=1, max=28, step=1, unit="tanggal", scopes=("global", "entity"),
   label="Batas tanggal beli untuk bulan pertama",
   help="Hanya dipakai bila bulan pertama memakai batas tanggal: aset yang dibeli pada atau sebelum tanggal ini mulai "
        "disusutkan bulan itu, sesudahnya mulai bulan berikutnya.",
   impact="Menggeser bulan mulai aset baru yang dibeli di sekitar tanggal itu.",
   example="15 · beli 15 September → mulai September; beli 16 September → mulai Oktober",
   consumers=("services/fixed_asset_service.py:first_month_rule",),
-  permission=_IZIN, risk="high", requires_reason=True,
+  permission=("accounting", "manage"), bertanggal=False, risk="high", requires_reason=True,
   related=("aset.bulan_pertama",))
 
 # O6-4 — penyusutan otomatis bulan lalu, per PT; bawaan MATI (perilaku sebelum G3-E2: hanya tombol Jalankan Penyusutan).
 # Menyalakannya untuk PT nyata = titik henti H5 (keputusan pemilik), bukan bagian unit.
-E("aset.penyusutan_otomatis", group="pajak-pembukuan", section="aset-tetap", type="bool", default=False, scopes=G,
+E("aset.penyusutan_otomatis", group="pajak-pembukuan", section="aset-tetap", type="bool", default=False,
+  scopes=("global", "entity"),
   label="Penyusutan aset otomatis tiap bulan",
   help="Bila menyala, penyusutan bulan lalu semua aset aktif PT ini dicatat sendiri oleh sistem mulai tanggal jalan, "
        "sama seperti tombol Jalankan Penyusutan. Bila mati, penyusutan hanya dijalankan dari menu Aset Tetap.",
@@ -86,16 +85,16 @@ E("aset.penyusutan_otomatis", group="pajak-pembukuan", section="aset-tetap", typ
          "daftar jurnal gagal di menu Keuangan; periode yang sudah ditutup tidak disusutkan.",
   example="Menyala · tanggal jalan 1 → 1 November: penyusutan Oktober terbit bertanggal 31 Oktober",
   consumers=("services/fixed_asset_service.py:job_depreciation_auto",),
-  permission=_IZIN, risk="high", requires_reason=True,
+  permission=("accounting", "manage"), bertanggal=False, risk="high", requires_reason=True,
   related=("aset.tanggal_penyusutan_otomatis",))
 
 E("aset.tanggal_penyusutan_otomatis", group="pajak-pembukuan", section="aset-tetap", type="int", default=1,
-  min=1, max=28, step=1, unit="tanggal", scopes=G,
+  min=1, max=28, step=1, unit="tanggal", scopes=("global", "entity"),
   label="Tanggal penyusutan otomatis berjalan",
   help="Mulai tanggal ini tiap bulan, penyusutan otomatis bulan lalu dijalankan (diperiksa tiap hari sampai akhir "
        "bulan, jadi yang terlewat tetap dijalankan).",
   impact="Makin besar, makin lama jurnal penyusutan bulan lalu menunggu, misalnya supaya aset baru sempat dicatat.",
   example="5 → penyusutan Oktober berjalan sendiri mulai 5 November",
   consumers=("services/fixed_asset_service.py:job_depreciation_auto",),
-  permission=_IZIN, risk="medium",
+  permission=("accounting", "manage"), bertanggal=False, risk="medium",
   related=("aset.penyusutan_otomatis",))

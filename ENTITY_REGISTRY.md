@@ -1314,7 +1314,8 @@ fin_fixed_assets fields:
   depreciation_start_period (G3-E2 — bulan pertama dipotret menurut `aset.bulan_pertama`; aset lama tanpa field =
                   bulan perolehan), first_month_rule {rule, cutoff_day},
   estimate_changes [{rev, effective_period, months_done, book_value, accumulated, units_used, before{…}, after{…},
-                  reason, by, at}] (ruas ubah estimasi prospektif) + estimate_rev (revisi; klaim penyusutan bersyarat),
+                  reason, by, at}] (ruas ubah estimasi prospektif) + estimate_rev (revisi masukan nominal — naik saat ubah estimasi,
+                  PATCH isian penyusutan sebelum penyusutan pertama, catat pemakaian; klaim penyusutan bersyarat),
   entity_id (FK business_entities), gl_account_asset (bawaan pemetaan `aset.akun.<kelompok>`),
   account_group (G3-E2 — kelompok akun kategori: peralatan_mesin|kendaraan|inventaris|bangunan),
   gl_account_dep_exp / gl_account_acc_dep (G3-E2: dipotret dari `aset.beban.<k>` / `aset.akumulasi.<k>` bila
@@ -1353,7 +1354,8 @@ Rumus (G3-E2, `services/depreciation_methods.py`): garis lurus (perolehan − re
   (`aset.penyusutan_otomatis`, bawaan mati).
 Posting GL (via gl_service):
   Perolehan  : Dr <akun aset> / Cr <akun sumber dana>          (source_type fixed_asset_acquisition)
-  Penyusutan : Dr 6-6000 Beban Penyusutan / Cr 1-2900 Akum.   (source_type fixed_asset_depreciation, sid=asset:period)
+  Penyusutan : Dr <beban kelompok, bawaan 6-6000> / Cr <akumulasi kelompok, bawaan 1-2900>
+               (source_type fixed_asset_depreciation, sid=asset:period; akun = gl_account_dep_exp/acc_dep aset)
   Disposal   : Dr 1-2900 akum + Dr 1-1100 proceeds [+Dr 6-9500 rugi]
                / Cr <akun aset> perolehan [+Cr 4-9100 laba]   (source_type fixed_asset_disposal)
 Akun COA baru: 1-2200 Kendaraan, 1-2300 Inventaris & Perabot, 1-2400 Bangunan,
@@ -1374,7 +1376,8 @@ Endpoints: GET /api/fixed-assets (+ next_depreciation, method_label) · GET /api
   pembayar)
 RBAC: permission "fixed_asset" (admin/manager).
 Invarian integritas: FA-1 accumulated==Σentri · FA-2 book_value==cost−akum ·
-  FA-3 GL 1-2900==Σakum aktif · FA-4 GL akun aset==Σperolehan aktif.
+  FA-3 GL akun akumulasi (1-2900 + pemetaan umum/kelompok + potret aset)==Σakum aktif ·
+  FA-4 GL akun aset (1-2100…1-2400 + pemetaan kelompok + potret aset)==Σperolehan aktif.
 ⚠️ JANGAN BUAT: fixed_assets, assets, aset, depreciation, penyusutan (koleksi) —
    gunakan fin_fixed_assets & fin_depreciation_entries.
 ```
