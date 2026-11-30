@@ -427,7 +427,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `data_scope.py` | 113 | PR-T4 — CAKUPAN DATA per peran: dokumen ber-pemilik siapa yang terlihat dan bisa diubah (di dalam PT yang bole |
 | `delivery_service.py` | 288 | delivery_service.py — Pengiriman dokumen via WhatsApp (mode simulasi default) + |
 | `demo_seed_service.py` | 97 | Demo Seed Service |
-| `desk_queue_access.py` | 190 | G2-C2 (12-IZ-01/02, M43 b) — SATU tabel antrean meja → izin (Meja Keuangan, Admin Sales, Meja Saya): saringan server gagal-tertutup + `izin` tiap antrean; `pintu(meja)` = pintu meja yang dibaca router, `access_modules.VIEW_ACTION_REQUIREMENTS`, `role_registry.HOME_CHOICES`. |
+| `desk_queue_access.py` | 283 | G2-C2 (12-IZ-01/02, M43 b) — SATU tabel antrean meja → izin (Meja Keuangan, Admin Sales, Meja Saya; G3-A: + Meja MD, Meja Gudang): saringan server gagal-tertutup + `izin` tiap antrean; `pintu(meja)` = pintu meja yang dibaca router, `access_modules.VIEW_ACTION_REQUIREMENTS`, `role_registry.HOME_CHOICES`. G3-A (06-D1): `KERJA_ME` izin kerja antrean Meja Saya → `boleh_rakit` (router `/desks/me`, menu `my-desk`, halaman awal). |
 | `design_gallery_service.py` | 721 | HRD H5 services — Design Gallery (motif kain) + upload gambar (storage lokal). |
 | `design_ownership_service.py` | 267 | UAT 24 Okt (P1 + P6) — KEPEMILIKAN DESAIN & rantai desain → SKU. |
 | `design_request_service.py` | 903 | FASE D — **PERMINTAAN DESAIN** (`<ENT>/DSR-#####`) + rapor desainer. |
@@ -707,7 +707,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `rnd_sample_service.py` | 1739 | FASE F · PS-12/13/14/18/19 — Layanan **PERMINTAAN SAMPLE** (`md_samples`), |
 | `rnd_sla_service.py` | 176 | PS-18 — **ESKALASI SLA SAMPLE R&D** (dari papan pasif menjadi pengingat aktif). |
 | `rnd_spec_service.py` | 526 | FASE F · PS-12 — Layanan **SPESIFIKASI PRODUK versi R&D** (`md_specs`). |
-| `role_desk_service.py` | 345 | U-2 (2026-09) — Meja kerja untuk 6 peran tersisa: admin, manager, sales, warehouse, designer, driver. Meja gelombang 3: baris `so_acc` membawa `approval_id` + `approval_type` langkah yang boleh diputus pelaku (aturan endpoint keputusan, `approval_policy_service.can_decide`). |
+| `role_desk_service.py` | 484 | U-2 (2026-09) — Meja Saya. G3-A (06-D1): antrean per **sumber** (`SUMBER_ANTREAN`: eskalasi, persetujuan, pesanan saya, gudang, desain, kiriman, kas, makloon); kategori kerja / Admin terkunci = **tata letak bawaan** (`TATA_LETAK`); tanpa kategori = meja dirakit dari izin kerja (`rencana_meja`). Meja gelombang 3: baris `so_acc` membawa `approval_id` + `approval_type` langkah yang boleh diputus pelaku (`approval_policy_service.can_decide`). |
 | `role_insight_service.py` | 234 | PR-T6 — RINGKASAN, POTRET, dan RIWAYAT peran untuk layar "Peran & Hak Akses" dan "Akun & Akses". |
 | `role_reality_service.py` | 691 | **CEK KENYATAAN PERAN** — utang migrasi (ii) FASE E-8/E-6. |
 | `roll_cost_history.py` | 103 | services/roll_cost_history.py — JEJAK setiap perubahan HPP satu roll. |
@@ -788,7 +788,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `web_push_service.py` | 110 | Web Push (PWA) — kirim notifikasi lonceng ke HP walau aplikasi sedang ditutup. |
 | `wilayah_service.py` | 213 | Wilayah (2026-09) — registry wilayah Indonesia (Kepmendagri 300.2.2-2138/2025 + kode pos) dan |
 | `wms_health_service.py` | 125 | DASHBOARD KESEHATAN GUDANG — satu layar ringkas per gudang: |
-| `work_desk_service.py` | 1283 | FASE E-8 (E8.7/E8.15/E8.20) — **MEJA KERJA BERBASIS ANTREAN** (Admin Sales & Finance). |
+| `work_desk_service.py` | 1552 | FASE E-8 (E8.7/E8.15/E8.20) — **MEJA KERJA BERBASIS ANTREAN** (Admin Sales, Finance, MD, Gudang). G3-A: pembangun bersama `opname_kas_queue` (Meja Keuangan + Meja Saya) dan `makloon_queues` (Meja MD + Meja Saya; umur/nilai/tenggat dari `makloon_wip_service.langkah_di_mitra`). |
 | `work_labels.py` | 59 | FIX-1 (K-B1-02, B2a FLW-IN-07) — label baris daftar PEKERJAAN FISIK lintas PT. |
 | `zpl_text.py` | 18 | RF-11 — teks bebas di label ZPL di-encode lewat ^FH (hex escape) sehingga ^ ~ _ tidak pernah |
 

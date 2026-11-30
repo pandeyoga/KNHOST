@@ -123,14 +123,14 @@ memang butir N10-04 (G3-C), `deploy/`, `middleware/`, gate RFID.
 `boleh_rakit(perms) -> bool`. `role_desk_service.SUMBER`, `TATA_LETAK`, `rencana_meja(actor, perms) -> (jenis, sumber)`;
 `role_desk(jenis, actor, scope, ids, perms)`. `HOME_CHOICES["my-desk"]`: `requires_any` + `or_category`.
 
-- [ ] Uji merah: Tanpa Acuan {purchase_order.view, .approve} → 200, antrean = `giliran_saya` + `po_acc`; Tanpa Acuan
+- [x] Uji merah: Tanpa Acuan {purchase_order.view, .approve} → 200, antrean = `giliran_saya` + `po_acc`; Tanpa Acuan
   {design_request.view, .deliver} → `desain_saya`, `desain_bebas`; Tanpa Acuan {order.view, .create} → empat antrean pesanan
   saya, hanya miliknya; {customer.view} → 404 kalimat lama; tujuh peran bawaan berkategori → daftar id & urutan sama (tabel
   harapan ditulis tangan dari kode lama); `sales_admin`/`warehouse_admin` → 200 rakit; menu `my-desk` & pilihan halaman
   awal Meja Saya untuk peran kustom ber-izin kerja; jest `homeAllowed` `or_category`.
-- [ ] Implementasi: tabel `KERJA_ME`; sumber + tata letak; `desk_of` tanpa gerbang nama (tata letak bertanda); router;
+- [x] Implementasi: tabel `KERJA_ME`; sumber + tata letak; `desk_of` tanpa gerbang nama (tata letak bertanda); router;
   `apply_traits`; `HOME_CHOICES`; teks kategori "Tidak ada".
-- [ ] Hijau + `test_PRT4_*`, `test_KFIN01_*`, `test_G1C_T5/T6`, `test_MEJA*`, `test_G2C2_*`, `test_PRT5_katalog` hijau. Commit.
+- [x] Hijau + `test_PRT4_*`, `test_KFIN01_*`, `test_G1C_T5/T6`, `test_MEJA*`, `test_G2C2_*`, `test_PRT5_katalog` hijau. Commit.
 
 ### Task 2: Antrean kasir di Meja Saya (M43 a)
 
@@ -139,43 +139,43 @@ memang butir N10-04 (G3-C), `deploy/`, `middleware/`, gate RFID.
 (tujuan baris Meja Saya), `backend/tests_mem/test_G3A_T2_kasir_meja_saya.py`, `test_G2C2_T1` (daftar pembangun),
 jest `mejaG3ARakit`.
 
-- [ ] Uji merah: Tanpa Acuan {cash.create, cash.view} (Kasir) → Meja Saya memuat `opname_kas_jatuh_tempo` (fixture
+- [x] Uji merah: Tanpa Acuan {cash.create, cash.view} (Kasir) → Meja Saya memuat `opname_kas_jatuh_tempo` (fixture
   `jatuh_tempo` satu rekening) dengan baris sama dengan Meja Keuangan; {cash.view} saja → 404; peran bawaan berkategori tidak
   berubah; `rowLink(…, "opname_kas_jatuh_tempo", "me")` → Opname Kas tersaring rekening.
-- [ ] Implementasi (pembangun dipindah utuh; Meja Keuangan memanggil fungsi yang sama). Hijau + `test_KB3_3_opname` U15. Commit.
+- [x] Implementasi (pembangun dipindah utuh; Meja Keuangan memanggil fungsi yang sama). Hijau + `test_KB3_3_opname` U15. Commit.
 
 ### Task 3: Meja MD & Meja Gudang disaring per antrean di server
 
 **Files:** `desk_queue_access.py` (`MD`, `WAREHOUSE_ADMIN`), `work_desk_service.py` (`md_desk`, `warehouse_admin_desk`
 terima `perms`), `routers/work_desks.py`, `backend/tests_mem/test_G3A_T3_saring_md_gudang.py`.
 
-- [ ] Uji merah: setiap `_queue` pembangun ada di tabel & sebaliknya; Desainer bawaan → `/md/desk` hanya `desain` & `sample`;
+- [x] Uji merah: setiap `_queue` pembangun ada di tabel & sebaliknya; Desainer bawaan → `/md/desk` hanya `desain` & `sample`;
   MD bawaan & Admin/Manajer → semua antrean sama dengan sebelum; Admin Sales → tanpa `po_bahan`; Tanpa Acuan {wms.view} →
   Meja Gudang hanya antrean tanpa izin tambahan; Petugas gudang bawaan → tanpa `persetujuan_gudang`; tiap antrean `izin`.
-- [ ] Implementasi. Hijau + uji meja lama (`test_MEJA_G3_*`, `test_G1fix_Z_sj_meja`, `test_masukan16Nov_fungsi`). Commit.
+- [x] Implementasi. Hijau + uji meja lama (`test_MEJA_G3_*`, `test_G1fix_Z_sj_meja`, `test_masukan16Nov_fungsi`). Commit.
 
 ### Task 4: Antrean makloon Meja MD — umur, nilai, kartu tenggat (N10-04)
 
 **Files:** `work_desk_service.py` (`makloon_queues`), `role_desk_service.py` (sumber `makloon`), `desk_queue_access.py`,
 `frontend/src/features/sales_admin/workDeskApi.js` (ikon & lencana), `backend/tests_mem/test_G3A_T4_makloon_meja.py`.
 
-- [ ] Uji merah (fixture sisip; hitungan tangan di docstring): SPK dibuat 30 hari lalu, langkah 1 dikirim 5 hari lalu,
+- [x] Uji merah (fixture sisip; hitungan tangan di docstring): SPK dibuat 30 hari lalu, langkah 1 dikirim 5 hari lalu,
   tenggat 2 hari lalu, satu roll 100 kg @ 40.000 di mitra → `makloon_jalan` umur 5 (bukan 30), nilai Rp 4.000.000 bagi
   pemegang `costing.view`, `None` bagi MD bawaan; kalimat posisi server; `makloon_tenggat` memuat langkah itu "lewat
   tenggat" (umur telat 2) dan SPK lain bertenggat besok "mendekati tenggat" (H-2 bawaan), tenggat 10 hari lagi tidak; PT
   dengan H-n = 0 → yang besok tidak masuk; Tanpa Acuan {design_request.view} → tanpa antrean makloon; Tanpa Acuan
   {makloon_order.view, .update} → Meja Saya memuat kedua kartu.
-- [ ] Implementasi. Hijau + `test_G2F_*`, `test_masukan16Nov_fungsi`. Commit.
+- [x] Implementasi. Hijau + `test_G2F_*`, `test_masukan16Nov_fungsi`. Commit.
 
 ### Task 5: Tab Posisi mengikuti izin layarnya sendiri
 
 **Files:** `frontend/src/config/{hubTabs,navigationConfig}.js`, `backend/access_modules.py`, `scripts/sapuan_peran_lib.py`,
 `backend/tests_mem/test_G2C2_T10_sapuan_sintetis.py`, jest `mejaG3APosisi.test.js`.
 
-- [ ] Uji merah: peran kustom Pajak (modul Piutang lewat `tax_invoice.create`) → menu dari server TIDAK memuat
+- [x] Uji merah: peran kustom Pajak (modul Piutang lewat `tax_invoice.create`) → menu dari server TIDAK memuat
   `finance-tower` (tab Posisi), sapuan tanpa layar mati; Akuntan (`accounting.view`) → tetap; jest `hubTabsForRole` dengan
   konteks akses tanpa `accounting.view` → tanpa Posisi, dengan → ada; admin & finance bawaan tetap.
-- [ ] Implementasi (`accessId: "finance-posisi"`; `VIEW_ACTION_REQUIREMENTS["finance-posisi"] = accounting.view`). Hijau.
+- [x] Implementasi (`accessId: "finance-posisi"`; `VIEW_ACTION_REQUIREMENTS["finance-posisi"] = accounting.view`). Hijau.
   Commit.
 
 ### Task 6: Panel yang 403 di meja/rincian
@@ -185,10 +185,10 @@ RndSamplesView.jsx}`, `features/logistics/ManifestPanel.jsx`, `backend/routers/p
 `scripts/sapuan_peran_pagar.py`, `frontend/src/features/__tests__/{mejaG2C2SapuanSifat.test.js,data/petaEndpointIzin.json}`,
 `backend/tests_mem/test_G3A_T6_panel_403.py`, jest `mejaG3APanel.test.js`.
 
-- [ ] Uji merah: penutupan impor `SampleDetailPanel` tidak memuat `/rnd/revalidation/*`; `ManifestPanel` tanpa
+- [x] Uji merah: penutupan impor `SampleDetailPanel` tidak memuat `/rnd/revalidation/*`; `ManifestPanel` tanpa
   `document.view` tidak memanggil `/pdf/doc-types`; Tanpa Acuan {ar_receipt.create, .view} → `GET /payment-variances/meta`
   200 (alasan), `POST /payment-variances/assess` 200; tanpa keduanya → 403; peta endpoint → izin segar; tabel pagar 0 basi.
-- [ ] Implementasi. Hijau + `mejaG2C2SapuanSifat` tanpa `TEMUAN_DIKETAHUI` meta. Commit.
+- [x] Implementasi. Hijau + `mejaG2C2SapuanSifat` tanpa `TEMUAN_DIKETAHUI` meta. Commit.
 
 ### Task 7: Pemanggil bar dokumen lama meneruskan `currentUser`
 
@@ -196,10 +196,10 @@ RndSamplesView.jsx}`, `features/logistics/ManifestPanel.jsx`, `backend/routers/p
 `features/mobile/{MobileTaskActions,MobileWarehouseApp}.jsx`, `features/purchasing/{ReturnDetailPanel,PurchaseReturns}.jsx`,
 jest `mejaG3ADokumen.test.js`.
 
-- [ ] Uji merah: ketiga panel dengan `currentUser` tanpa `document.print` → tidak ada tombol Pratinjau/Unduh/WA; dengan
+- [x] Uji merah: ketiga panel dengan `currentUser` tanpa `document.print` → tidak ada tombol Pratinjau/Unduh/WA; dengan
   izin → ada. Implementasi. Hijau. Commit.
 
 ### Task 8: Dokumen
 
-- [ ] `CODEBASE_MAP.md` (tabel antrean, sumber/tata letak), `docs/KN_32_GLOSARIUM_BAHASA_ANTARMUKA.md` (kategori kerja),
+- [x] `CODEBASE_MAP.md` (tabel antrean, sumber/tata letak), `docs/KN_32_GLOSARIUM_BAHASA_ANTARMUKA.md` (kategori kerja),
   centang rencana, laporan jalur di scratchpad. Commit.
