@@ -304,3 +304,28 @@ async def test_G6D_T7_U10_titipan_belum_per_PT_terjelaskan(db):
     ta = _buku(await slc.periksa(a, simpan=False), "titipan")
     assert (ta["saldo_akun"], ta["saldo_pembantu"], ta["tak_terjelaskan"]) == (0, 100_000, 0), ta
     assert ta["terjelaskan"] == [{"sebab": "titipan belum per PT", "nilai": -100_000}] and ta["status"] == "kuning"
+
+
+async def test_G6D_T7_U11_hanya_per_hari_ini_butir_tutup_buku_konsisten(db):
+    """Probe P4 — pilihan putaran 1: buku pembantu (denda, titipan, saldo kredit, hutang, uang muka) hanya tersedia per
+    SEKARANG, jadi cek hanya per hari ini: `periksa(PT, tanggal lampau)` ditolak (bukan buku besar per tanggal vs buku
+    pembantu per sekarang = merah palsu); `butir_tutup_buku(PT, akhir periode)` memakai cek hari ini (dua sisi sumber
+    yang sama) dan menyebutnya."""
+    import datetime
+    from services import gl_service as gl
+    from services import subledger_check_service as slc
+    eid = await pt_uji("G6D7D")
+    hari = datetime.date.fromisoformat(HARI_INI)
+    lalu = (hari - datetime.timedelta(days=30)).isoformat()
+    terbit = (hari - datetime.timedelta(days=45)).isoformat()
+    cus, pen = _id("cus"), _id("pen")
+    await db.customers.insert_one({"id": cus, "name": "Toko Denda", "entity_id": eid, "status": "active"})   # FIXTURE
+    await db.penalties.insert_one({"id": pen, "number": "DND-G6D7-L", "customer_id": cus, "entity_id": eid,
+                                   "status": "paid", "amount": 20_000.0, "paid_amount": 20_000.0})
+    await gl.post_penalty_issue(penalty_id=pen, entity_id=eid, amount=20_000, date=f"{terbit}T10:00:00")
+    await gl.post_penalty_payment(penalty_id=pen, entity_id=eid, amount=20_000, date=now_iso())
+    with pytest.raises(ValueError, match="hari ini"):
+        await slc.periksa(eid, lalu, simpan=False)
+    assert (await slc.periksa(eid, HARI_INI, simpan=False))["status"] == "hijau"
+    butir = await slc.butir_tutup_buku(eid, lalu)
+    assert butir["status"] == "ok" and "per hari ini" in butir["detail"], butir

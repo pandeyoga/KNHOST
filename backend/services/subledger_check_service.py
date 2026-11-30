@@ -240,14 +240,25 @@ async def _nama_pihak(ids: List[str]) -> Dict[str, str]:
 
 
 # ─── Satu PT ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+PESAN_HANYA_HARI_INI = ("Cek buku pembantu hanya per hari ini: rincian per pihak (denda, titipan, saldo kredit, hutang, "
+                       "uang muka) hanya tersedia per keadaan sekarang.")
+
+
 async def periksa(entity_id: str, tanggal: str = "", *, simpan: bool = True) -> Dict[str, Any]:
-    """Cek semua buku pembantu satu PT per `tanggal` (bawaan hari ini WIB). → dokumen hasil (lihat kepala modul); disimpan
-    (upsert satu per PT per hari) bila `simpan`."""
+    """Cek semua buku pembantu satu PT per HARI INI (WIB). → dokumen hasil (lihat kepala modul); disimpan (upsert satu per
+    PT per hari) bila `simpan`.
+
+    Putaran 1 (tinjauan T7 I2, pilihan dicatat): pembaca buku pembantu denda, titipan, saldo kredit, hutang, dan uang
+    muka pemasok hanya membaca keadaan SEKARANG (hanya piutang yang punya pembaca per tanggal), jadi menilai tanggal
+    lampau akan membandingkan buku besar per tanggal itu dengan buku pembantu per sekarang (merah palsu). `tanggal` selain
+    hari ini → `ValueError` (`PESAN_HANYA_HARI_INI`); butir tutup buku memakai cek hari ini (`butir_tutup_buku`)."""
     from services import report_basis as rb
     from services import supplier_advance_mode as mode
     from services.book_date import tanggal_buku
     from services.gl_mapping_service import known_codes
-    tgl = tanggal_buku(tanggal) if tanggal else tanggal_buku()
+    tgl = tanggal_buku()
+    if tanggal and tanggal_buku(tanggal) != tgl:
+        raise ValueError(PESAN_HANYA_HARI_INI)
     tol = await toleransi_sen(entity_id)
     kode = {b: [c for c in await known_codes(BUKU[b][1], entity_id) if c] for b in BUKU}
     um = set(kode["uang_muka_pemasok"])
@@ -364,12 +375,17 @@ async def job_cek_buku_pembantu() -> Dict[str, Any]:
                        else "semua buku pembantu cocok dengan buku besar")}
 
 
-async def butir_tutup_buku(entity_id: str, tanggal: str) -> Dict[str, Any]:
+async def butir_tutup_buku(entity_id: str, tanggal: str = "") -> Dict[str, Any]:
     """Titik sambung butir tutup buku `buku_pembantu_cocok` (rancangan §6; wilayah G6-A): peringatan, tidak menahan.
-    → `{"status": "ok" | "warn", "value": status PT, "detail": kalimat}`."""
-    hasil = await periksa(entity_id, tanggal, simpan=False)
+    → `{"status": "ok" | "warn", "value": status PT, "detail": kalimat}`.
+
+    Putaran 1 — `tanggal` (akhir periode yang ditutup) TIDAK dipakai menilai: buku besar dan buku pembantu sama-sama
+    dibaca per HARI INI (sumber yang konsisten; lihat `periksa`), dan kalimatnya menyebut itu."""
+    hasil = await periksa(entity_id, simpan=False)
     buruk = [b for b in hasil["buku"] if b["status"] in ("kuning", "merah")]
+    per = f"per hari ini ({hasil['tanggal']})"
     if not buruk:
-        return {"status": "ok", "value": hasil["status"], "detail": "Semua buku pembantu cocok dengan buku besar."}
+        return {"status": "ok", "value": hasil["status"],
+                "detail": f"Semua buku pembantu cocok dengan buku besar {per}."}
     return {"status": "warn", "value": hasil["status"],
-            "detail": "Belum cocok: " + ", ".join(f"{b['label']} ({b['status']})" for b in buruk) + "."}
+            "detail": f"Belum cocok {per}: " + ", ".join(f"{b['label']} ({b['status']})" for b in buruk) + "."}
