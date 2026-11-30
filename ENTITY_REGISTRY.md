@@ -5197,6 +5197,15 @@ ada = `null` tanpa izin `payment_plan.view`/`credit_profile.view`, K-18); `GET /
 `landed_costs`, `sections_allowed` — `null` bila izin sumbernya tidak dipegang. Saringan baru: `vendor_bills.supplier_id`
 (`GET /vendor-bills?supplier_id`), `finance_cases.customer_id` (`GET /finance-cases?customer_id`).
 
+**G5-A (Kartu Bagian 2)** — tanpa koleksi baru. Bidang tersimpan baru: `customers.titipan_per_pt` / `titipan_rev` /
+`titipan_pemetaan[]` (buku titipan per PT, lihat baris "Buku Titipan Pelanggan per PT"), `ar_receipts.jadikan_titipan`,
+`payment_reports.jenis`. Dibaca (tidak disimpan): `suppliers.vendor_kind` (bawaan `produk`; isiannya lahir di VB-1) →
+`/suppliers/{id}/360` `vendor_kind` + `sections_allowed` tanpa bagian barang untuk `non_produk`, bagian `rekening_koran`.
+Jawaban baca baru: `GET /customers/{id}/net-position` & `GET /suppliers/{id}/net-position` (posisi bersih per PT dari buku
+pembantu, `services/party_statement_service.py`), `GET /customers/{id}/statement/combined[.pdf]` & `GET
+/suppliers/{id}/statement[.pdf]` (buku besar per pihak per PT; pemeta jurnal → pihak satu modul
+`services/party_resolver.py`).
+
 ## PY-T3 — aturan hitung gaji dari pengaturan per PT: prorata, potongan, lembur, kalender libur, saldo awal pajak
 
 | Collection | Prefix/ID | Penulis (SSOT) | Pembaca | Catatan |
