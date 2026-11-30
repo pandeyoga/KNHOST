@@ -20,7 +20,7 @@ E("tugas.tenggat_bawaan_hari", group="persetujuan", section="meja-kerja", type="
   example="3 → tugas dibuat 1 Desember tanpa tenggat otomatis bertenggat 4 Desember",
   consumers=("services/todo_service.py:tenggat_bawaan",), risk="low")
 E("tugas.lewat_tenggat_beri_tahu", group="persetujuan", section="meja-kerja", type="bool", default=True, scopes=_GE, **_P,
-  label="Tugas lewat tenggat diberitahukan ke pemberi tugas",
+  label="Tugas lewat tenggat: beri tahu pemberinya",
   help="Tugas yang sudah lewat tenggat dan belum selesai diberitahukan satu kali ke orang yang memberi tugas itu.",
   impact="Pemberi tugas menerima notifikasi untuk tiap tugas bertenggat lewat; mati = tidak ada pemberitahuan.",
   example="Menyala · tugas Rina lewat tenggat 1 Desember → pemberi tugas diberi tahu sekali",

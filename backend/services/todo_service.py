@@ -40,11 +40,12 @@ def _gagal(kode: int, pesan: str) -> HTTPException:
 
 
 async def tenggat_bawaan(entity_id: str) -> int:
+    from config_registry import default_of
     from services.nilai_pengaturan import nilai
     try:
-        return int(await nilai("tugas.tenggat_bawaan_hari", entity_id) or 0)
+        return int(await nilai("tugas.tenggat_bawaan_hari", entity_id))
     except (TypeError, ValueError):
-        return 0
+        return int(default_of("tugas.tenggat_bawaan_hari"))
 
 
 def hari_ini() -> str:
