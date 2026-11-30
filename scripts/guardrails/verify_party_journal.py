@@ -28,7 +28,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Dict, Iterable, List, Set, Tuple
+from typing import Dict, Iterable, List, Set
 
 sys.path.insert(0, os.path.dirname(__file__))
 from _common import BACKEND, Guard, G, R, X  # noqa: E402

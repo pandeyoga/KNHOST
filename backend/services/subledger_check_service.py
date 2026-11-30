@@ -51,6 +51,7 @@ SEBAB_MANUAL = "jurnal manual"
 SEBAB_TAK_TERDAFTAR = "biaya masuk tanpa pemasok terdaftar"
 PER_PIHAK_MAKS = 20
 CONTOH_MAKS = 5
+KELOMPOK_JURNAL = 2000   # jurnal per kelompok baca (batas memori teknis, bukan aturan bisnis)
 CATATAN_BELUM_PINDAH = ("PT ini belum memindah saldo uang muka pemasok: akun 1-1400 juga memuat uang muka karyawan dan "
                         "biaya dibayar dimuka, jadi hanya dibandingkan per pemasok.")
 
@@ -74,8 +75,6 @@ async def _buku_besar(entity_id: str, tanggal: str, kode: Dict[str, List[str]],
                       kode_1400: List[str]) -> Dict[str, Dict[str, Any]]:
     """Satu lintasan jurnal PT (tidak-void, tanggal ≤ `tanggal`) di semua akun buku → per buku: `per_pihak` {id: sen},
     `terjelaskan` {sebab: sen}, `tanpa` (baris akun pihak tanpa ID pihak), `rekon` (Σ yang dihitung per pihak/sebab)."""
-    from services import gl_service as gl
-    from services import party_resolver as pr
     per_kode: Dict[str, List[str]] = {}
     for buku, codes in kode.items():
         for c in codes:
@@ -86,7 +85,22 @@ async def _buku_besar(entity_id: str, tanggal: str, kode: Dict[str, List[str]],
         return out
     q = {"entity_id": entity_id, "status": {"$ne": "void"}, "lines.account_code": {"$in": semua},
          "date": {"$lte": f"{tanggal}T23:59:59.999999"}}
-    jurnal = [je async for je in db.journal_entries.find(q, {"_id": 0})]
+    # Per kelompok (`KELOMPOK_JURNAL`) supaya PT berjurnal banyak tidak dimuat sekaligus; dokumen sumber dimuat per kelompok.
+    batch: List[Dict[str, Any]] = []
+    async for je in db.journal_entries.find(q, {"_id": 0}).sort("id", 1):
+        batch.append(je)
+        if len(batch) >= KELOMPOK_JURNAL:
+            await _proses(batch, out, per_kode, kode_1400)
+            batch = []
+    if batch:
+        await _proses(batch, out, per_kode, kode_1400)
+    return out
+
+
+async def _proses(jurnal: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]], per_kode: Dict[str, List[str]],
+                  kode_1400: List[str]) -> None:
+    from services import gl_service as gl
+    from services import party_resolver as pr
     cache: Dict[Tuple[str, str], Any] = {}
     await pr.siapkan_pelanggan(jurnal, cache)
     await pr.siapkan_pemasok(jurnal, cache)
@@ -135,7 +149,6 @@ async def _buku_besar(entity_id: str, tanggal: str, kode: Dict[str, List[str]],
                     nomor = je.get("number") or je.get("id") or ""
                     if nomor and nomor not in t["contoh"] and len(t["contoh"]) < CONTOH_MAKS:
                         t["contoh"].append(nomor)
-    return out
 
 
 # ─── Buku pembantu per pihak (pembaca pemilik angka) ──────────────────────────────────────────────────────────────────
