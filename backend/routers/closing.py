@@ -88,6 +88,19 @@ async def closing_checklist(
     return await ceklis.build(period_type, period_key, eid)
 
 
+@router.get("/finance/closing/wip-makloon")
+async def closing_wip_makloon(request: Request, entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
+    """G6-A T6 (MK-1) — rekonsiliasi WIP makloon (1-1350) dan GR/IR (2-1150) satu PT, keadaan hari ini
+    (`services/makloon_rekon_service.py`). Hanya membaca; seksi "WIP makloon & GR/IR" layar Tutup Buku dan butir
+    `wip_makloon_cocok` daftar periksa."""
+    await require_permission(request, "accounting", "view")
+    ctx = await entity_ctx(request)
+    if (entity_id or "").strip() == "all" or (not entity_id and ctx.view_all):
+        raise HTTPException(status_code=400, detail="Pilih satu PT untuk melihat rekonsiliasi WIP makloon.")
+    from services import makloon_rekon_service as mrs
+    return await mrs.rekonsiliasi(resolve_requested_entity(ctx, entity_id))
+
+
 @router.get("/finance/closing/status")
 async def closing_status(
     request: Request,

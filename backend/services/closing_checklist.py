@@ -154,6 +154,24 @@ async def _stok_cocok(k: Konteks) -> Dict[str, Any]:
     return _hasil("ok" if row.get("reconciled") else "warning", row.get("difference"), teks)
 
 
+# G6-A T6 (MK-1; laporan 15 N9-03) — WIP makloon 1-1350 dan GR/IR 2-1150 (akun kontrol sejak G6-A T5) dibanding buku
+# pembantunya (`makloon_rekon_service`, keadaan hari ini seperti `stok_cocok`). `value` = jumlah akun berselisih.
+@butir("wip_makloon_cocok", "Saldo WIP makloon & GR/IR sama dengan buku pembantunya",
+       {"view": "closing", "preset": {"seksi": "wip-makloon"}})
+async def _wip_makloon_cocok(k: Konteks) -> Dict[str, Any]:
+    from services import makloon_rekon_service as mrs
+    r = await mrs.rekonsiliasi(k.entity_id)
+    w, g = r["wip"], r["gr_ir"]
+    teks_w = (f"WIP makloon {w['akun']}: buku {rupiah(w['saldo_akun'])} · barang di mitra + jasa tertunda "
+              f"{rupiah(w['buku_pembantu'])} · selisih {rupiah(w['selisih'])}")
+    teks_g = (f"GR/IR {g['akun']}: tak terhubung ke PO/SPK {rupiah(g['tak_terhubung'])} · jasa makloon diterima vs "
+              f"tagihan menunggu faktur selisih {rupiah(g['selisih_makloon'])}")
+    masalah = int(not w["cocok"]) + int(not g["cocok"])
+    rincian = {"wip": w, "gr_ir": g}
+    return {**_hasil("ok" if not masalah else "warning", masalah, f"{teks_w} — {teks_g} (keadaan hari ini)."),
+            "rincian": rincian}
+
+
 @butir("bank_cocok", "Mutasi bank sampai akhir periode sudah dicocokkan", {"view": "bank-reconciliation", "preset": None})
 async def _bank_cocok(k: Konteks) -> Dict[str, Any]:
     n = await db.bank_statement_lines.count_documents({"entity_id": k.entity_id, "status": "unmatched",
