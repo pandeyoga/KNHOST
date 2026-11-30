@@ -53,15 +53,18 @@ async def _tolak_non_produk_tanpa_izin(actor: Dict[str, Any], sup: Optional[Dict
 
 
 @router.get("/suppliers")
-async def list_suppliers(request: Request, entity_id: str = None, status: str = None, jenis: str = "semua") -> Any:
+async def list_suppliers(request: Request, entity_id: str = None, status: str = None, jenis: str = "produk") -> Any:
     """List supplier (optional filter entitas & status). Opt-in paginasi (?page/?page_size).
 
-    G4-C (VB-1) — `jenis` = `produk` · `non_produk` · `semua` (bawaan). Baris non-produk hanya dikirim ke pemegang
-    `vendor_biaya.view`; layar pembelian meminta `jenis=produk`."""
+    G4-C (VB-1) — `jenis` = `produk` (bawaan, R1 T2d: semua pemilih pembelian — PO, RFQ, PR, blanket, kontrak, retur,
+    makloon, katalog — memanggil tanpa `jenis`) · `non_produk` · `semua` (layar Keuangan, mis. kontrabon). Baris
+    non-produk hanya dikirim ke pemegang `vendor_biaya.view`."""
     actor = await require_permission(request, "supplier", "view")
     ctx = await entity_ctx(request)
     from services import vendor_kind as _vk
     query: Dict[str, Any] = {}
+    if jenis not in ("produk", "non_produk", "semua"):
+        raise HTTPException(status_code=400, detail="Jenis pemasok harus produk, non_produk, atau semua.")
     if status:
         query["status"] = status
     if jenis == "non_produk":

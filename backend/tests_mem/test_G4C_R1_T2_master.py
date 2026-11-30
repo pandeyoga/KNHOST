@@ -71,3 +71,12 @@ async def test_G4C_R1_T2c_po_closed_short_tidak_menahan_ubah_jenis(klien, kepala
     r = await klien.post("/api/suppliers/sup_r1_t2c/vendor-kind", headers=kepala_admin,
                          json={"vendor_kind": "non_produk", "reason": "ekspedisi = pemasok biaya"})
     assert r.status_code == 200, r.text
+
+
+async def test_G4C_R1_T2d_bawaan_daftar_pemasok_hanya_produk(klien, kepala_admin, db, vendor):
+    await db.suppliers.insert_one({"id": "sup_r1_t2d", "name": "Pabrik Benang R1", "entity_id": KSC, "status": "active"})
+    ids = {s["id"] for s in (await klien.get("/api/suppliers", headers=kepala_admin)).json()}
+    assert "sup_r1_t2d" in ids and vendor["id"] not in ids                 # pemilih pembelian: produk saja
+    ids = {s["id"] for s in (await klien.get("/api/suppliers", headers=kepala_admin, params={"jenis": "semua"})).json()}
+    assert {"sup_r1_t2d", vendor["id"]} <= ids                              # layar Keuangan (kontrabon) meminta semua
+    assert (await klien.get("/api/suppliers", headers=kepala_admin, params={"jenis": "lain"})).status_code == 400

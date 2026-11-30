@@ -70,7 +70,8 @@ async def test_G4C_T2_U3_saringan_baca(klien, kepala_admin, akun, sesi, peran_ta
     h_fin = await _h(akun, sesi, peran_tanpa_acuan, {"supplier": ["view"], "vendor_biaya": ["view"]}, "Keuangan T2")
     ids = {s["id"] for s in (await klien.get("/api/suppliers", headers=h_beli)).json()}
     assert "sup_t2_kain" in ids and vid not in ids
-    ids = {s["id"] for s in (await klien.get("/api/suppliers", headers=h_fin)).json()}
+    # R1 (T2d) — bawaan = pemasok produk (pemilih pembelian); layar Keuangan meminta `jenis=semua`
+    ids = {s["id"] for s in (await klien.get("/api/suppliers?jenis=semua", headers=h_fin)).json()}
     assert {"sup_t2_kain", vid} <= ids
     ids = {s["id"] for s in (await klien.get("/api/suppliers?jenis=produk", headers=h_fin)).json()}
     assert vid not in ids and "sup_t2_kain" in ids
