@@ -382,6 +382,35 @@ async def _hutang_cocok(k: Konteks) -> Dict[str, Any]:
     return {**_hasil("warning" if beda else "ok", len(beda), f"{teks} (keadaan hari ini)."), "rincian": rincian}
 
 
+# G6-A T9 (VB-3, M23; 09-DP-06) — draf tagihan/jurnal berulang untuk periode ini yang belum diajukan/diputus, termasuk
+# draf periode tertutup yang dipindah ke periode ini (`dipindah_dari`). `value` = jumlah draf.
+@butir("draf_berulang", "Draf tagihan & jurnal berulang periode ini sudah diproses",
+       {"view": "recurring-bills", "preset": None})
+async def _draf_berulang(k: Konteks) -> Dict[str, Any]:
+    bulan = {"$gte": k.start[:7], "$lte": k.end[:7]}
+    tgl = {"$gte": k.start, "$lte": gl._gl_day_end(k.end)}
+    per: Dict[str, List[str]] = {}
+    dipindah = 0
+    for coll, status, nomor, tanggal, label in (
+            ("vendor_bills", ["draft", "pending_approval"], "bill_number", "bill_date", "tagihan biaya"),
+            ("journal_proposals", ["draft", "pending"], "id", "payload.date", "usulan jurnal")):
+        async for d in db[coll].find({"entity_id": k.entity_id, "recurring_template_id": {"$exists": True, "$ne": ""},
+                                      "status": {"$in": status},
+                                      "$or": [{"period": bulan}, {tanggal: tgl}]},
+                                     {"_id": 0, nomor: 1, "id": 1, "recurring_name": 1, "dipindah_dari": 1}):
+            per.setdefault(label, []).append(f"{d.get('recurring_name') or ''} ({d.get(nomor) or d.get('id')})".strip())
+            dipindah += 1 if d.get("dipindah_dari") else 0
+    total = sum(len(v) for v in per.values())
+    rincian = {label: {"jumlah": len(v), "nomor": v} for label, v in per.items()}
+    rincian["dipindah_dari_periode_tertutup"] = dipindah
+    if not total:
+        return {**_hasil("ok", 0, "Tidak ada draf tagihan atau jurnal berulang periode ini yang tertunda."),
+                "rincian": rincian}
+    teks = "; ".join(f"{len(v)} {label}: {_sebut(v)}" for label, v in per.items())
+    tambah = (f" {dipindah} di antaranya dipindah dari periode yang sudah ditutup." if dipindah else "")
+    return {**_hasil("warning", total, f"Draf berulang belum diajukan/diputus — {teks}.{tambah}"), "rincian": rincian}
+
+
 async def _sisa_dokumen_antar_pt(entity_id: str) -> Dict[str, int]:
     """Σ sisa dokumen antar-PT TERBUKA (keadaan hari ini, sen) — rumus `interco_service`: dagang (sisa − refund yang
     belum dibayar), pinjaman (`outstanding`), pindah aset belum dibayar (`transfer.price`). Sisi piutang = PT ini

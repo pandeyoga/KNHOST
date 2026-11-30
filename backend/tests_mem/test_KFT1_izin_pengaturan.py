@@ -253,6 +253,8 @@ G5C_KUNCI = 8
 # `.batas_nominal` (T2), dan `finance.potong_uang_muka_pemasok` (T5); semua berizin `settings.manage`.
 G5B_KUNCI_KONTROL = 2
 G5B_KUNCI = 1
+# G6-A (VB-3, 09-NL-07) — pengingat akhir templat berulang `tagihan_biaya.pengingat_akhir_templat_hari` (settings.manage).
+G6A_KUNCI = 1
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -296,7 +298,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + KA1_KUNCI + BTP_KUNCI + LBT1_KUNCI + LB_R18_KUNCI + F1_KUNCI + KB13_KUNCI_KONTROL + KB14_KUNCI_KONTROL \
         + KB22_KUNCI_KONTROL + KB31_KUNCI + KB33_KUNCI_KONTROL + KB43_KUNCI_KONTROL + G2C1_KUNCI_KONTROL + G2A_KUNCI \
         + G2D_KUNCI_SETTINGS + G3E1_KUNCI_KONTROL + G4E_KUNCI + G4B_KUNCI_KONTROL + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
-        + G5B_KUNCI_KONTROL + G5B_KUNCI
+        + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -339,7 +341,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + KB33_KUNCI_KONTROL + KB41_KUNCI_BELUM + KB43_KUNCI_KONTROL + G1B_KUNCI + G1A_KUNCI + G2E_KUNCI + G2F_KUNCI \
         + G2C1_KUNCI_KONTROL + G2A_KUNCI + G2B_KUNCI + G2D_KUNCI_SETTINGS + G2D_KUNCI_LAIN \
         + G3E2_KUNCI + G3E1_KUNCI + G4E_KUNCI + G4B_KUNCI_KONTROL + G5D_KUNCI + G4C_KUNCI + G4C_KUNCI_KONTROL + G5C_KUNCI \
-        + G5B_KUNCI_KONTROL + G5B_KUNCI
+        + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

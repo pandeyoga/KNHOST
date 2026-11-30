@@ -102,3 +102,48 @@ async def resume_recurring_bill(tid: str, request: Request) -> Dict[str, Any]:
 async def end_recurring_bill(tid: str, payload: AlasanIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "expense_bill", "update")
     return await rts.akhiri(await _templat(request, rts.TAGIHAN, tid), actor, payload.reason)
+
+
+# ─── Jurnal berulang (Akuntansi › Buku Besar › Jurnal Berulang) — izin jurnal manual `accounting.view|create` ──────
+@router.get("/recurring-journals")
+async def list_recurring_journals(request: Request, status: Optional[str] = Query(None),
+                                  entity_id: Optional[str] = Query(None), page: int = Query(1),
+                                  page_size: int = Query(20)) -> Dict[str, Any]:
+    await require_permission(request, "accounting", "view")
+    return await _daftar(request, rts.JURNAL, status, entity_id, page, page_size)
+
+
+@router.post("/recurring-journals")
+async def create_recurring_journal(payload: TemplatIn, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "accounting", "create")
+    return await rts.buat(rts.JURNAL, payload.model_dump(), actor, _tulis_pt(await entity_ctx(request), rts.JURNAL))
+
+
+@router.get("/recurring-journals/{tid}")
+async def get_recurring_journal(tid: str, request: Request) -> Dict[str, Any]:
+    await require_permission(request, "accounting", "view")
+    return await _rincian(request, rts.JURNAL, tid)
+
+
+@router.patch("/recurring-journals/{tid}")
+async def update_recurring_journal(tid: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "accounting", "create")
+    return await rts.ubah(await _templat(request, rts.JURNAL, tid), payload, actor)
+
+
+@router.post("/recurring-journals/{tid}/pause")
+async def pause_recurring_journal(tid: str, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "accounting", "create")
+    return await rts.jeda(await _templat(request, rts.JURNAL, tid), actor)
+
+
+@router.post("/recurring-journals/{tid}/resume")
+async def resume_recurring_journal(tid: str, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "accounting", "create")
+    return await rts.lanjut(await _templat(request, rts.JURNAL, tid), actor)
+
+
+@router.post("/recurring-journals/{tid}/end")
+async def end_recurring_journal(tid: str, payload: AlasanIn, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "accounting", "create")
+    return await rts.akhiri(await _templat(request, rts.JURNAL, tid), actor, payload.reason)

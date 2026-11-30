@@ -237,7 +237,10 @@ async def ubah(t: Dict[str, Any], body: Dict[str, Any], actor: Dict[str, Any]) -
     sebelum = {k: t.get(k) for k in sesudah}
     baru = await db[COLL].find_one_and_update(
         {"id": t["id"], "versi": t.get("versi", 1), "status": {"$ne": SELESAI}},
-        {"$set": {**sesudah, "updated_at": now_iso()}, "$inc": {"versi": 1},
+        {"$set": {**sesudah, "updated_at": now_iso(),
+                  # tanggal berakhir berubah (kontrak diperpanjang) → pengingat akhir bisa terkirim lagi
+                  **({"pengingat_akhir_at": ""} if sesudah["berakhir"] != t.get("berakhir") else {})},
+         "$inc": {"versi": 1},
          "$addToSet": {"editors": actor.get("id", "")},
          "$push": {"riwayat": _jejak("ubah", actor, versi=int(t.get("versi", 1)) + 1,
                                      sebelum={k: sebelum[k] for k in ("total", "name", "hari_terbit") if k in sebelum},
@@ -425,14 +428,39 @@ async def _selesaikan(t: Dict[str, Any], period: str) -> bool:
     return bool(res.modified_count)
 
 
+K_PENGINGAT = "tagihan_biaya.pengingat_akhir_templat_hari"
+
+
+async def ingatkan_akhir(t: Dict[str, Any], hari: date) -> bool:
+    """09-NL-07 — pengingat SATU kali ke pembuat templat bila `berakhir` ≤ n hari lagi (n = `K_PENGINGAT` PT templat;
+    0 = tanpa pengingat). Klaim `pengingat_akhir_at` bersyarat kosong → tidak ganda walau job jalan berkali-kali."""
+    from services.nilai_pengaturan import nilai
+    if not t.get("berakhir") or t.get("pengingat_akhir_at"):
+        return False
+    n = int(await nilai(K_PENGINGAT, t.get("entity_id") or ""))
+    sisa = (date.fromisoformat(t["berakhir"]) - hari).days
+    if n <= 0 or sisa > n or sisa < 0:
+        return False
+    res = await db[COLL].update_one({"id": t["id"], "pengingat_akhir_at": {"$in": [None, ""]}},   # None = belum ada
+                                    {"$set": {"pengingat_akhir_at": now_iso()}})
+    if not res.modified_count:
+        return False
+    await _beri_tahu(t, "Templat berulang segera berakhir",
+                     f"{t.get('name')}: berakhir {t['berakhir']} ({sisa} hari lagi). Perpanjang tanggal berakhirnya "
+                     "atau buat templat baru bila kontraknya diperpanjang.", jenis="recurring_end_soon",
+                     ref=f"recurring_end_soon:{t['id']}", severity="warning")
+    return True
+
+
 async def lahirkan(tanggal: Optional[date] = None) -> Dict[str, Any]:
     """Job `recurring_drafts`: lahirkan draf semua templat aktif sampai `tanggal` (bawaan hari ini WIB). Idempoten."""
     hari = tanggal or _hari_ini()
     bulan = bulan_dari(hari)
-    hasil: Dict[str, int] = {"lahir": 0, "dipegang": 0, "dilewati": 0, "gagal": 0, "selesai": 0}
+    hasil: Dict[str, int] = {"lahir": 0, "dipegang": 0, "dilewati": 0, "gagal": 0, "selesai": 0, "diingatkan": 0}
     dipindai = 0
     async for t in db[COLL].find({"status": AKTIF}, {"_id": 0}):
         dipindai += 1
+        hasil["diingatkan"] += int(await ingatkan_akhir(t, hari))
         for _ in range(BATAS_PERIODE_PER_JALAN):
             p = t.get("next_period") or t.get("mulai")
             if not p or p > bulan or tanggal_lahir(t, p) > hari:

@@ -31,3 +31,14 @@ E("tagihan_biaya.wajib_lampiran", group="pembelian", section="tagihan-biaya", ty
   impact="Bila tidak, tagihan biaya boleh diajukan tanpa lampiran.",
   example="Ya · tagihan sewa tanpa lampiran → ditolak saat diajukan",
   consumers=("services/expense_bill_service.py:periksa_lampiran",), risk="low")
+
+# G6-A (VB-3; 09-NL-07 — "H-30 sebelum berakhir" dari rancangan §5.7 dijadikan pengaturan) — pengingat akhir templat
+# berulang (tagihan & jurnal) ke pembuatnya, sekali per templat. Bawaan 30 = angka rancangan yang disetujui (F: ya semua).
+E("tagihan_biaya.pengingat_akhir_templat_hari", group="pembelian", section="tagihan-biaya", type="int", default=30,
+  min=0, max=365, unit="hari", scopes=_GE, permission=("settings", "manage"), bertanggal=False,
+  label="Ingatkan templat berulang berakhir (hari)",
+  help=("Berapa hari sebelum tanggal berakhir templat tagihan atau jurnal berulang pembuatnya diberi tahu, satu kali. "
+        "Isi 0 bila tidak perlu diingatkan (templat tetap berhenti sendiri pada tanggal berakhirnya)."),
+  impact="Angka lebih besar = pengingat lebih awal untuk memperpanjang atau mengganti kontrak sewa, listrik, dan jasa.",
+  example="30 · kontrak sewa berakhir 31 Desember → pembuat templat diingatkan 1 Desember",
+  consumers=("services/recurring_template_service.py:ingatkan_akhir",), risk="low")
