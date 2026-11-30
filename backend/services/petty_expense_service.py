@@ -246,6 +246,16 @@ async def _lepas_rekening(account_id: str, token: str) -> None:
         await pfs._lepas(account_id, token)
 
 
+async def _lepas_semua(doc_id: str, token: str, rek_id: str, kunci_rek: str) -> None:
+    """G5-C R3 (R2-n4) — urutan `finally` Catat/Setujui: klaim dokumen DULU, lalu kunci rekening, masing-masing tetap
+    dicoba walau yang lain melempar (galat basis data saat melepas kunci rekening tidak meninggalkan `saga_lock`)."""
+    from services import atomic_claim as _saga
+    try:
+        await _saga.release(COLL, doc_id, token)
+    finally:
+        await _lepas_rekening(rek_id, kunci_rek)
+
+
 async def _periksa_periode(entity_id: str, tanggal: str) -> None:
     from services import gl_service as gl
     try:
@@ -598,8 +608,7 @@ async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         upd["$push"] = {"jejak": _jejak("catat", actor, f"kas {kas.get('number') or ''}".strip())}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
-        await _lepas_rekening(rek_id, kunci_rek)
-        await _saga.release(COLL, doc_id, token)
+        await _lepas_semua(doc_id, token, rek_id, kunci_rek)
     return await rincian(doc_id)
 
 
@@ -735,8 +744,7 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         upd["$push"] = {"jejak": _jejak("setujui", actor, f"kas {kas.get('number') or ''}".strip())}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
-        await _lepas_rekening(rek_id, kunci_rek)
-        await _saga.release(COLL, doc_id, token)
+        await _lepas_semua(doc_id, token, rek_id, kunci_rek)
     return await rincian(doc_id)
 
 

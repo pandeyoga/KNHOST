@@ -618,3 +618,31 @@ async def test_R3_n3_setujui_ulang_mengisi_field_dan_penyetuju_kas(klien, db, pt
     assert (j["disetujui_oleh"], j["disetujui_oleh_id"]) == (penyetuju["u"]["name"], penyetuju["u"]["id"]) == \
         (kas["disetujui_oleh"], kas["disetujui_oleh_id"])
     assert j.get("account_code_name") and (j.get("budget_check_setuju") or {}).get("checks")
+
+
+# ── R2-n4 — pelepasan kunci rekening yang galat tidak meninggalkan klaim dokumen ─────────────────────────────────────
+async def test_R3_n4_lepas_kunci_rekening_galat_klaim_dokumen_tetap_dilepas(klien, db, pt, kasir, penyetuju, monkeypatch):
+    """Jalur gagal (409 saldo sesudah kunci rekening diambil) + pelepasan kunci rekening yang melempar: klaim dokumen
+    tetap dilepas, jadi dokumen bisa diproses lagi tanpa admin membuka Kunci Saga."""
+    from services import petty_expense_service as pes
+
+    async def galat(*a, **kw):
+        raise RuntimeError("basis data putus saat melepas kunci rekening")
+    kk = await _rekening(db, pt, "ba_g5cr3_kk_n4", 5_000)
+    d = await _draf(klien, kasir["h"], kk, 10_000)   # di atas saldo → 409 sesudah kunci rekening diambil
+    monkeypatch.setattr(pes, "_lepas_rekening", galat)
+    with pytest.raises(RuntimeError):
+        await pes.catat(d["id"], kasir["aktor"])
+    monkeypatch.undo()
+    doc = await db.petty_expenses.find_one({"id": d["id"]}, {"_id": 0})
+    assert doc["status"] == "draf" and not doc.get("saga_lock"), doc.get("saga_lock")
+    kk2 = await _rekening(db, pt, "ba_g5cr3_kk_n4b", 5_000_000)
+    d2 = await _draf(klien, kasir["h"], kk2, 1_300_000)
+    assert (await klien.post(f"{PE}/{d2['id']}/catat", headers=kasir["h"])).json()["status"] == "menunggu_persetujuan"
+    await db.bank_accounts.update_one({"id": kk2}, {"$set": {"opening_balance": 1_000}})   # saldo habis sebelum disetujui
+    monkeypatch.setattr(pes, "_lepas_rekening", galat)
+    with pytest.raises(RuntimeError):
+        await pes.setujui(d2["id"], penyetuju["aktor"])
+    monkeypatch.undo()
+    doc = await db.petty_expenses.find_one({"id": d2["id"]}, {"_id": 0})
+    assert doc["status"] == "menunggu_persetujuan" and not doc.get("saga_lock"), doc.get("saga_lock")
