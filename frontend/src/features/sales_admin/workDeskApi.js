@@ -313,6 +313,11 @@ export const FINANCE_QUEUE_TARGET = {
   opname_kas_jatuh_tempo: { view: "cash-counts", nav_id: "cash-bank", focus_type: "bank_account", focus_key: "account_id" },
 };
 
+/** G3-A — antrean Meja Saya yang dibangun pembangun Meja Keuangan (dirakit dari izin): tujuan per antrean. */
+const ME_QUEUE_TARGET = {
+  opname_kas_jatuh_tempo: FINANCE_QUEUE_TARGET.opname_kas_jatuh_tempo,
+};
+
 /** Sesi #087 — tujuan baris Meja MD & Meja Admin Gudang (per ref_type). */
 export const ROLE_DESK_TARGET = {
   design_request:     { view: "design-requests",       nav_id: "designer-hub",   focus_type: "design_request" },
@@ -367,6 +372,12 @@ export function rowLink(row, queueId = "", desk = "sales_admin") {
   // Cek UI UAT v3 (S6) — "Pesanan minta QC — SPK belum dibuat": buka QC & Inspeksi (tempat [Buat SPK Inspeksi]).
   if (row?.link_view === "inspections") return { view: "inspections", nav_id: "wms-operations", focus_type: "", focus_id: "", number: "", tab: undefined };
   if (desk === "md" || desk === "warehouse_admin" || desk === "me") {
+    // G3-A (M43 a) — antrean kasir di Meja Saya: tujuan sama dengan baris Meja Keuangan (Opname Kas tersaring rekening).
+    const q = desk === "me" && ME_QUEUE_TARGET[queueId];
+    if (q) {
+      return { view: q.view, nav_id: q.nav_id, focus_type: q.focus_type, focus_id: (q.focus_key ? row?.[q.focus_key] : row?.ref_id) || "",
+        number: row?.number || "", tab: q.tab };
+    }
     if (row?.ref_type === "wms_task" && row?.flow_type === "inbound") {   // LN-102-T02 — tugas terima → Barang Masuk
       const w = WH_DESK_TARGET.purchase_order;
       return { view: w.view, nav_id: w.nav_id, focus_type: row.po_id ? w.focus_type : "wms_task", focus_id: row.po_id || row.ref_id, number: row?.number, tab: w.tab };

@@ -120,6 +120,8 @@ ME: Dict[str, List[Alternatif]] = {
     "kiriman": salah_satu(("logistics", "view")),
     # M30 — tugas gudang yang dieskalasi = kartu "Perlu keputusan" bagi pemegang izin putus gudang.
     "eskalasi_keputusan": salah_satu(("wms", "approve")),
+    # G3-A (M43 a) — antrean kasir: syarat sama dengan baris Meja Keuangan (penghitung + daftar rekening).
+    "opname_kas_jatuh_tempo": semua(("cash", "create"), ("cash", "view")),
 }
 
 #: G3-A (06-D1) — izin KERJA tiap antrean Meja Saya = dasar meja yang DIRAKIT untuk peran tanpa tata letak bawaan (tanpa
@@ -153,6 +155,8 @@ KERJA_ME: Dict[str, List[Alternatif]] = {
     "desain_bebas": semua(("design_request", "deliver"), ("design_request", "view")),
     # tandai terkirim — POST /logistics/deliveries/{id}/transition (`logistics.update`)
     "kiriman": semua(("logistics", "update"), ("logistics", "view")),
+    # G3-A (M43 a) — hitung fisik kas — POST /cash-counts (`cash.create`); form memuat GET /bank-accounts (`cash.view`)
+    "opname_kas_jatuh_tempo": semua(("cash", "create"), ("cash", "view")),
 }
 
 QUEUE_PERMISSIONS: Dict[str, Dict[str, List[Alternatif]]] = {"finance": FINANCE, "sales_admin": SALES_ADMIN, "me": ME}

@@ -3,6 +3,7 @@
 // alternatif izin kerja `requires_alt` (semua pasangannya wajib). Dulu `needs_category` saja: peran tanpa kategori yang
 // memegang izin menyetujui PO tidak bisa memilih Meja Saya, dan servernya menjawab 404.
 import { CATEGORY_EFFECT, homeAllowed } from "../settings/entities/RoleTraitsPanel";
+import { rowLink } from "../sales_admin/workDeskApi";
 
 const MEJA_SAYA = {
   view: "my-desk", label: "Meja Saya", requires: null, needs_category: false, or_category: true,
@@ -29,4 +30,13 @@ test("pilihan lama ber-needs_category tetap dihormati", () => {
 test("kalimat akibat kategori 'Tidak ada' tidak lagi berkata 'tidak punya Meja Saya'", () => {
   expect(CATEGORY_EFFECT[""]).not.toMatch(/tidak punya Meja Saya/);
   expect(CATEGORY_EFFECT[""]).toMatch(/Meja Saya berisi antrean yang izin kerjanya dipegang/);
+});
+
+// G3-A T2 (M43 a) — antrean kasir di Meja Saya membuka layar yang sama dengan baris Meja Keuangan (Opname Kas tersaring
+// rekening baris), bukan jatuh ke daftar pesanan (cadangan `ROW_TARGET.sales_order` untuk `ref_type` tak dikenal).
+test("baris opname kas di Meja Saya → Opname Kas tersaring rekening", () => {
+  const row = { ref_type: "bank_account", ref_id: "acc1", account_id: "acc1", number: "Kas Kasir" };
+  expect(rowLink(row, "opname_kas_jatuh_tempo", "me")).toEqual({
+    view: "cash-counts", nav_id: "cash-bank", focus_type: "bank_account", focus_id: "acc1", number: "Kas Kasir", tab: undefined });
+  expect(rowLink(row, "opname_kas_jatuh_tempo", "finance").view).toBe("cash-counts");
 });

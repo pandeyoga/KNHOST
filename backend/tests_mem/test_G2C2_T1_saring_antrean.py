@@ -45,11 +45,12 @@ async def test_setiap_antrean_pembangun_punya_baris_tabel():
     from services import desk_queue_access as dqa
     from services import role_desk_service as rds
     from services import work_desk_service as wds
-    fin = _queue_ids_in(wds.finance_desk)
+    # G3-A — antrean opname kas dibangun SATU fungsi bersama Meja Keuangan & Meja Saya (`opname_kas_queue`).
+    fin = _queue_ids_in(wds.finance_desk) | _queue_ids_in(wds.opname_kas_queue)
     sa = _queue_ids_in(wds.sales_admin_desk)
     me = set()
     for fn in (rds._turn_queue, rds.manager_queues, rds.sales_queues, rds.warehouse_queues, rds.return_receipt_qc_queue,
-               rds.designer_queues, rds.driver_queues, rds.escalation_queue):
+               rds.designer_queues, rds.driver_queues, rds.escalation_queue, wds.opname_kas_queue):
         me |= _queue_ids_in(fn)
     assert len(fin) >= 15 and len(sa) >= 14 and len(me) >= 17
     assert fin - set(dqa.FINANCE) == set(), "antrean Meja Keuangan tanpa baris tabel"

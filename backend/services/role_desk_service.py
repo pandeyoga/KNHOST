@@ -31,6 +31,8 @@ SUMBER_ANTREAN: Dict[str, tuple] = {
     "gudang": ("tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"),
     "desain": ("desain_saya", "desain_bebas"),
     "kiriman": ("kiriman",),
+    # G3-A (keputusan pemilik M43 a) — antrean kasir di Meja Saya pemegang izin kas (tidak ada di tata letak bawaan).
+    "kas": ("opname_kas_jatuh_tempo",),
 }
 #: Urutan sumber pada tata letak `rakit` (sama dengan urutan tata letak bawaan yang memuatnya).
 URUTAN_SUMBER = tuple(SUMBER_ANTREAN)
@@ -448,6 +450,9 @@ async def _bangun_sumber(sumber: str, actor: Dict[str, Any], scope: Dict[str, An
         return await designer_queues(actor, scope, ids)
     if sumber == "kiriman":
         return await driver_queues(actor, scope, ids)
+    if sumber == "kas":
+        from services.work_desk_service import opname_kas_queue
+        return [await opname_kas_queue(ids)]
     return []
 
 
