@@ -396,6 +396,19 @@ async def _hutang_cocok(k: Konteks) -> Dict[str, Any]:
     return {**_hasil("warning" if beda else "ok", len(beda), f"{teks} (keadaan hari ini)."), "rincian": rincian}
 
 
+# Tinjauan akhir G6 (kursi pihak I-3; rancangan kartu pihak §6, E8) — cek harian buku pembantu G6-D: saldo akun pihak
+# (piutang, denda, titipan, saldo kredit, hutang usaha/biaya, uang muka) vs Σ buku pembantu per pihak, keadaan HARI INI
+# (`subledger_check_service.butir_tutup_buku`, satu rumus dengan job harian & panel Posting Gagal). Peringatan, tidak
+# menahan. `value` = status PT (hijau/kuning/merah); angka per buku di `rincian.buku` (registri nominal: jenis
+# `tutup_buku` → butir ini → `cek_buku_pembantu`).
+@butir("buku_pembantu_cocok", "Buku pembantu per pihak sama dengan buku besar",
+       {"view": "posting-failures", "preset": None})
+async def _buku_pembantu_cocok(k: Konteks) -> Dict[str, Any]:
+    from services import subledger_check_service as slc
+    b = await slc.butir_tutup_buku(k.entity_id, k.end)
+    return {**_hasil("ok" if b["status"] == "ok" else "warning", b["value"], b["detail"]), "rincian": b["rincian"]}
+
+
 # G6-A T9 (VB-3, M23; 09-DP-06) — draf tagihan/jurnal berulang untuk periode ini yang belum diajukan/diputus, termasuk
 # draf periode tertutup yang dipindah ke periode ini (`dipindah_dari`). `value` = jumlah draf.
 @butir("draf_berulang", "Draf tagihan & jurnal berulang periode ini sudah diproses",

@@ -457,15 +457,20 @@ async def job_cek_buku_pembantu() -> Dict[str, Any]:
 
 async def butir_tutup_buku(entity_id: str, tanggal: str = "") -> Dict[str, Any]:
     """Titik sambung butir tutup buku `buku_pembantu_cocok` (rancangan §6; wilayah G6-A): peringatan, tidak menahan.
-    → `{"status": "ok" | "warn", "value": status PT, "detail": kalimat}`.
+    → `{"status": "ok" | "warn", "value": status PT, "detail": kalimat, "rincian": {dinilai_per, buku[]}}`.
 
     Putaran 1 — `tanggal` (akhir periode yang ditutup) TIDAK dipakai menilai: buku besar dan buku pembantu sama-sama
     dibaca per HARI INI (sumber yang konsisten; lihat `periksa`), dan kalimatnya menyebut itu."""
     hasil = await periksa(entity_id, simpan=False)
     buruk = [b for b in hasil["buku"] if b["status"] in ("kuning", "merah")]
     per = f"per hari ini ({hasil['tanggal']})"
+    # Tinjauan akhir G6 (kursi pihak I-3) — angka per buku untuk butir daftar periksa (`closing_checklist`
+    # `buku_pembantu_cocok`); disamarkan registri nominal (jenis `tutup_buku` → butir → `cek_buku_pembantu`).
+    rincian = {"dinilai_per": hasil["tanggal"],
+               "buku": [{k: b[k] for k in ("buku", "label", "status", "saldo_akun", "saldo_pembantu", "selisih",
+                                           "tak_terjelaskan")} for b in buruk]}
     if not buruk:
-        return {"status": "ok", "value": hasil["status"],
+        return {"status": "ok", "value": hasil["status"], "rincian": rincian,
                 "detail": f"Semua buku pembantu cocok dengan buku besar {per}."}
-    return {"status": "warn", "value": hasil["status"],
+    return {"status": "warn", "value": hasil["status"], "rincian": rincian,
             "detail": f"Belum cocok {per}: " + ", ".join(f"{b['label']} ({b['status']})" for b in buruk) + "."}
