@@ -106,6 +106,25 @@ def _normalize_axes(axes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return normalize_axes(axes)
 
 
+async def _teruskan_kain_dasar(template_id: str, tpl: Dict[str, Any], upd: Dict[str, Any]) -> int:
+    """G2-fix (tinjauan akhir makloon I1) — kain dasar induk berubah → varian yang MEWARISI-nya ikut (salinan = kain dasar
+    induk lama, atau kosong). Varian yang sengaja memakai kain dasar lain (O11-1, `product_variant_service`) tetap.
+    Tanpa ini salinan basi di varian dibaca `article_chain_service.leluhur` sebagai "varian menimpa": rute dari induk
+    lolos, SPK dari rencana rute itu ditolak `bukan_keluarga`, dan kain dasar lama yang salah lolos. Dipanggil di dalam
+    `family_lock` induk. → jumlah varian yang diubah."""
+    if "base_fabric_template_id" not in upd:
+        return 0
+    lama = str(tpl.get("base_fabric_template_id") or "")
+    if str(upd.get("base_fabric_template_id") or "") == lama:
+        return 0
+    pewaris = {"template_id": template_id, "$or": [{"base_fabric_template_id": {"$in": sorted({lama, ""})}},
+                                                   {"base_fabric_template_id": None},
+                                                   {"base_fabric_template_id": {"$exists": False}}]}
+    res = await db.products.update_many(pewaris, {"$set": {**{k: upd.get(k, "") for k in base_fabric.FIELDS},
+                                                           "updated_at": now_iso()}})
+    return int(res.modified_count or 0)
+
+
 async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0})
     if not tpl:
@@ -158,6 +177,7 @@ async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[D
                     for opt in axis.get('options', []):
                         if not any(all(n.get(k, '') == opt.get(k, '') for k in ('code', 'label', 'value')) for n in new[key]['options']):
                             raise ValueError("Pilihan yang sudah dipakai tidak boleh dihapus atau diganti. Tambah pilihan baru.")
+            await _teruskan_kain_dasar(template_id, tpl, upd)
         await db.product_templates.update_one({"id": template_id}, {"$set": upd})
     return safe_doc(await db.product_templates.find_one({"id": template_id}, {"_id": 0}))
 
