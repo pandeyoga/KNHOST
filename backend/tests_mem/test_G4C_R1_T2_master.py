@@ -59,3 +59,15 @@ async def test_G4C_R1_T2b_pintu_pemasok_produk_tidak_mengubah_vendor_biaya(klien
     assert r.status_code == 409 and "semua PT" in r.text, r.text
     r = await klien.patch(f"/api/suppliers/{vendor['id']}", headers=kepala_admin, json={"data": {"notes": "ok"}})
     assert r.status_code == 200 and r.json()["entity_id"] == "all", r.text
+
+
+async def test_G4C_R1_T2c_po_closed_short_tidak_menahan_ubah_jenis(klien, kepala_admin, db):
+    await db.suppliers.insert_one({"id": "sup_r1_t2c", "name": "Ekspedisi R1 T2c", "entity_id": KSC, "status": "active"})
+    for i, st in enumerate(("closed_short", "completed", "cancelled", "rejected")):
+        await db.purchase_orders.insert_one({"id": f"po_r1_t2c_{i}", "supplier_id": "sup_r1_t2c", "status": st,
+                                             "entity_id": KSC, "created_at": now_iso()})
+    p = (await klien.get("/api/suppliers/sup_r1_t2c/vendor-kind/preview", headers=kepala_admin)).json()
+    assert not [x for x in p["penahan"] if x["jenis"] == "po"], p
+    r = await klien.post("/api/suppliers/sup_r1_t2c/vendor-kind", headers=kepala_admin,
+                         json={"vendor_kind": "non_produk", "reason": "ekspedisi = pemasok biaya"})
+    assert r.status_code == 200, r.text

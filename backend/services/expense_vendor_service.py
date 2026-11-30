@@ -23,8 +23,11 @@ from services import vendor_kind as vk
 #: Field yang boleh diisi/diubah lewat layar Pemasok Non-produk.
 FIELD_UBAH = ("name", "npwp", "pic_name", "phone", "email", "address", "city", "goods_type", "payment_term_code",
               "default_expense_account_code", "bank", "notes", "status")
-#: Status PO yang masih berjalan (dokumen pembelian aktif) — penahan ubah jenis.
-_PO_SELESAI = ("cancelled", "closed", "completed", "rejected")
+#: Status PO SELESAI (bukan dokumen pembelian aktif) — penahan ubah jenis. G4-C R1 (T2c) — satu sumber dengan layar PO
+#: (`routers/purchase_orders.TERMINAL_PO_STATUSES`, termasuk `closed_short`), dibaca saat dipakai.
+def _po_selesai() -> List[str]:
+    from routers.purchase_orders import TERMINAL_PO_STATUSES
+    return sorted(TERMINAL_PO_STATUSES)
 _CB_SELESAI = ("paid", "cancelled")
 
 
@@ -159,7 +162,7 @@ async def penahan_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> List[Dict[str,
     await tambah("kontrabon", "contra_bons", {"supplier_id": sid, "status": {"$nin": list(_CB_SELESAI)}},
                  "{n} kontrabon belum selesai (bayar atau batalkan dulu)")
     if tujuan == vk.NON_PRODUK:
-        await tambah("po", "purchase_orders", {"supplier_id": sid, "status": {"$nin": list(_PO_SELESAI)}},
+        await tambah("po", "purchase_orders", {"supplier_id": sid, "status": {"$nin": _po_selesai()}},
                      "{n} PO masih berjalan (selesaikan atau tutup dulu)")
         await tambah("kontrak", "supplier_contracts", {"partner_id": sid, "status": "active"},
                      "{n} kontrak pemasok aktif (akhiri dulu)")
