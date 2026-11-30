@@ -306,9 +306,12 @@ async def _cek_alokasi_uang_muka(case, p):
     total = _amt(sum(a["amount"] for a in allocs))
     if total <= EPS:
         raise CaseActionError("Pilih pesanan yang dilunasi beserta nominalnya")
-    dep = await ar.get_deposit_balance(cust, case.get("entity_id") or "")   # G5-A T1 (M1) — titipan PT kasus
+    from services import customer_deposit_service as _cds
+    rinci = await _cds.rincian(cust, case.get("entity_id") or "")   # G5-A T1 (M1) — PT kasus; R1 (T2 I-1) — siap pakai
+    dep = rinci["siap"]
     if total > dep + EPS:
-        raise CaseActionError(f"Alokasi {_rp(total)} melebihi saldo uang muka pelanggan {_rp(dep)}")
+        raise CaseActionError(f"Alokasi {_rp(total)} melebihi saldo uang muka pelanggan {_rp(dep)}."
+                              + _cds.kalimat_menunggu(rinci))
     ent = case.get("entity_id") or ""
     await _targets("kasus", allocs, customer_id=cust, entity_id=ent)
     plan = _rencana([ent])
@@ -321,9 +324,12 @@ async def _cek_refund_pelanggan(case, p):
     from services import ar_receipt_service as ar
     cust = p.get("customer_id") or case.get("customer_id") or ""
     amount = _nominal(p)
-    dep = await ar.get_deposit_balance(cust, case.get("entity_id") or "")   # G5-A T1 (M1) — titipan PT kasus
+    from services import customer_deposit_service as _cds
+    rinci = await _cds.rincian(cust, case.get("entity_id") or "")   # G5-A T1 (M1) — PT kasus; R1 (T2 I-1) — siap pakai
+    dep = rinci["siap"]
     if amount > dep + EPS:
-        raise CaseActionError(f"Pengembalian {_rp(amount)} melebihi saldo uang muka pelanggan {_rp(dep)}")
+        raise CaseActionError(f"Pengembalian {_rp(amount)} melebihi saldo uang muka pelanggan {_rp(dep)}."
+                              + _cds.kalimat_menunggu(rinci))
     ent = case.get("entity_id") or ""
     rek = await _rekening(ent, p.get("account_id", ""), p.get("cash_type") or "kas_besar")
     plan = _rencana([ent])

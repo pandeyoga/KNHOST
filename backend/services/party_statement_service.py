@@ -180,7 +180,8 @@ async def rekening_pemasok(supplier_id: str, entity_id: str, date_from: Optional
 # ─── Posisi bersih kepala kartu (buku pembantu) ─────────────────────────────────────────────────────────────────────
 #: Komponen kepala pelanggan yang bersumber kwitansi/titipan/saldo kredit — tanpa `ar_receipt.view` disamarkan (K-18 per
 #: komponen; audit 08-DP-K1). Posisi bersih ikut (dihitung dari komponen itu).
-KOMPONEN_TITIPAN = ("uang_muka_pesanan", "titipan", "saldo_kredit", "titipan_total", "bersih")
+KOMPONEN_TITIPAN = ("uang_muka_pesanan", "titipan", "titipan_siap", "titipan_menunggu", "saldo_kredit",
+                    "titipan_total", "bersih")
 KALIMAT_TERSAMAR = "Titipan & saldo kredit hanya untuk pemegang akses kwitansi."
 
 
@@ -207,7 +208,7 @@ async def _uang_muka_pesanan_sen(customer_id: str, entity_id: str) -> int:
 
 async def posisi_pelanggan(customer_id: str, entity_ids: List[str], *, boleh_titipan: bool) -> Dict[str, Any]:
     """Posisi bersih pelanggan per PT: `{single_entity, entity_id, by_entity: [{entity_id, label, piutang,
-    uang_muka_pesanan, titipan, saldo_kredit, titipan_total, bersih, overdue, kalimat}]}`. Tanpa `boleh_titipan`
+    uang_muka_pesanan, titipan, titipan_siap, titipan_menunggu, saldo_kredit, titipan_total, bersih, overdue, kalimat}]}`. Tanpa `boleh_titipan`
     (`ar_receipt.view`) komponen `KOMPONEN_TITIPAN` = penanda redaktor (kolom tetap ada)."""
     import nominal_registry as nreg
     from services import customer_balance_service as cbs
@@ -222,11 +223,15 @@ async def posisi_pelanggan(customer_id: str, entity_ids: List[str], *, boleh_tit
         piutang = to_cents(float(bal.get("ar_delivered") or 0))
         um = await _uang_muka_pesanan_sen(customer_id, eid)
         tt = to_cents(cds.saldo_dari(c, eid))
+        # G5-A R1 (T2 I-1) — titipan menunggu kepastian tetap milik pelanggan (posisi bersih memuatnya), dipisah tampil
+        tunggu = to_cents((await cds.rincian(customer_id, eid))["menunggu"]) if tt > 0 else 0
         sk = to_cents(float(await store_credit_service.balance(customer_id, eid) or 0))
         total = um + tt + sk
         bersih = piutang - total
         row = {"entity_id": eid, "label": names.get(eid, eid), "piutang": from_cents(piutang),
-               "uang_muka_pesanan": from_cents(um), "titipan": from_cents(tt), "saldo_kredit": from_cents(sk),
+               "uang_muka_pesanan": from_cents(um), "titipan": from_cents(tt),
+               "titipan_siap": from_cents(tt - tunggu), "titipan_menunggu": from_cents(tunggu),
+               "saldo_kredit": from_cents(sk),
                "titipan_total": from_cents(total), "bersih": from_cents(bersih),
                "overdue": round(float(bal.get("overdue_amount") or 0), 2),
                "kalimat": _kalimat(bersih, "Pelanggan masih harus membayar {rp}.", "Titipan pelanggan lebih besar {rp}.")}

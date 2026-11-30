@@ -339,8 +339,8 @@ KUNCI_KARTU_PELANGGAN = ("credit_limit", "deposit_balance", "ar_outstanding", "o
 #: PELANGGAN → `piutang`), rekening koran & posisi bersih pemasok (`hutang`).
 KUNCI_RK_GABUNGAN = frozenset({"piutang", "titipan", "bersih", "saldo_piutang", "saldo_titipan", "debit", "credit",
                                "balance", "opening_balance", "closing_balance"})
-KUNCI_POSISI_PELANGGAN = frozenset({"piutang", "uang_muka_pesanan", "titipan", "saldo_kredit", "titipan_total", "bersih",
-                                    "overdue"})
+KUNCI_POSISI_PELANGGAN = frozenset({"piutang", "uang_muka_pesanan", "titipan", "titipan_siap", "titipan_menunggu",
+                                    "saldo_kredit", "titipan_total", "bersih", "overdue"})
 KUNCI_PEMASOK_BERSIH = frozenset({"hutang", "uang_muka", "saldo_hutang", "saldo_uang_muka", "bersih", "nota_debit",
                                   "potongan", "overdue", "due_soon"})
 

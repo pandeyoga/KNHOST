@@ -67,7 +67,8 @@ async def open_orders(request: Request, customer_id: str = Query(...)) -> List[D
 async def deposit_balance(request: Request, customer_id: str = Query(...),
                           entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     """Titipan pelanggan (P2-5) — G5-A T1 (keputusan pemilik M1): PER PT. `entity_id` (bawaan PT aktif; di luar
-    penugasan → 403) → `deposit_balance` titipan PT itu = yang boleh dipakai kwitansi PT itu. Mode "Semua PT" →
+    penugasan → 403) → `deposit_balance` titipan PT itu; G5-A R1 (T2 I-1) `deposit_ready` = yang boleh dipakai kwitansi PT
+    itu, `deposit_pending` + `pending[]` = titipan dari uang yang belum pasti (per kwitansi + sebab). Mode "Semua PT" →
     `entity_id: "all"`, `deposit_balance: null` (tidak dijumlah lintas PT, N3) dan `by_entity` per PT cakupan."""
     await require_permission(request, "ar_receipt", "view")
     from entity_scope import resolve_scope_ids
@@ -78,8 +79,10 @@ async def deposit_balance(request: Request, customer_id: str = Query(...),
     if req == "all" or (not req and ctx.view_all):
         return {"customer_id": customer_id, "entity_id": "all", "deposit_balance": None, "by_entity": rows}
     eid = resolve_requested_entity(ctx, req or None)
+    r = await cds.rincian(customer_id, eid)   # G5-A R1 (T2 I-1) — siap pakai vs menunggu kepastian
     return {"customer_id": customer_id, "entity_id": eid,
-            "deposit_balance": await ar_receipt_service.get_deposit_balance(customer_id, eid), "by_entity": rows}
+            "deposit_balance": await ar_receipt_service.get_deposit_balance(customer_id, eid),
+            "deposit_ready": r["siap"], "deposit_pending": r["menunggu"], "pending": r["pending"], "by_entity": rows}
 
 
 @router.get("/ar-receipts")

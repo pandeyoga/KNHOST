@@ -24,6 +24,7 @@ import { MetricRow } from "../../components/ListPageParts";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { DocPill, SectionState } from "../finance/cards/partyCards";
 import { CardListBar, CardListBody, CardListFoot, useCardList } from "../finance/cards/cardListParts";   // G4-A
+import { teksTitipanMenunggu, titipanSiap } from "../finance/payments/ReceivePaymentModal";   // G5-A R1 (T2 I-1)
 
 const PAGE = 10;
 
@@ -77,6 +78,11 @@ export function CustomerCardHead({ customer, selectedEntity, entityLabel, onOpen
           <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="customer-card-net-parts">
             Piutang {formatCurrency(satu.piutang)} − uang muka pesanan {formatCurrency(satu.uang_muka_pesanan)} − titipan{" "}
             {formatCurrency(satu.titipan)} − saldo kredit {formatCurrency(satu.saldo_kredit)}
+            {Number(satu.titipan_menunggu) > 0 && (
+              <span className="block" data-testid="customer-card-net-pending">
+                Titipan siap pakai {formatCurrency(satu.titipan_siap)} · menunggu kepastian {formatCurrency(satu.titipan_menunggu)}
+              </span>
+            )}
           </p>
         )}
         {perPt.length > 0 && (
@@ -172,14 +178,22 @@ export function CustomerPaymentsSection({ customerId, selectedEntity }) {
               <ul className="divide-y divide-kn-divider text-fs-12" data-testid="customer-card-deposit-per-pt">
                 {(dep.data?.by_entity || []).filter((x) => Number(x.deposit_balance) !== 0).map((x) => (
                   <li key={x.entity_id} className="flex justify-between gap-2 py-1">
-                    <span className="min-w-0 truncate">{x.label}</span>
+                    <span className="min-w-0 truncate">{x.label}{Number(x.deposit_pending) > 0
+                      ? ` · menunggu kepastian ${formatCurrency(x.deposit_pending)}` : ""}</span>
                     <span className="whitespace-nowrap tabular-nums">{formatCurrency(x.deposit_balance)}</span>
                   </li>
                 ))}
                 {!(dep.data?.by_entity || []).some((x) => Number(x.deposit_balance) !== 0) && <li className="py-1 text-kn-text-2">Tidak ada titipan.</li>}
               </ul>
             ) : (
-              <p className="whitespace-nowrap text-fs-16 font-bold tabular-nums" data-testid="customer-card-deposit-amount">{formatCurrency(dep.data?.deposit_balance || 0)}</p>
+              <>
+                <p className="whitespace-nowrap text-fs-16 font-bold tabular-nums" data-testid="customer-card-deposit-amount">{formatCurrency(dep.data?.deposit_balance || 0)}</p>
+                {titipanSiap(dep.data).menunggu > 0 && (
+                  <p className="text-fs-12 text-kn-text-2" data-testid="customer-card-deposit-pending">
+                    Siap pakai {formatCurrency(titipanSiap(dep.data).siap)}. {teksTitipanMenunggu(titipanSiap(dep.data))}
+                  </p>
+                )}
+              </>
             )}
             <p className="text-fs-12 text-kn-text-2">Titipan hanya bisa dipakai di PT tempat uangnya diterima.</p>
           </SectionState>

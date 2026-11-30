@@ -542,6 +542,13 @@ async def exposure(customer: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     belum = to_cents(bal.get("open_orders_amount") or 0) - to_cents(bal.get("cash_term_open_amount") or 0)
     giro = to_cents(bal.get("giro_outstanding") or 0)
     titipan = to_cents(bal.get("deposit_balance") or 0)
+    # G5-A R1 (T2 I-1) — titipan menunggu kepastian tidak mengurangi eksposur (angka gerbang bila ada)
+    if hasil is not None:
+        tunggu = to_cents((hasil.get("exposure") or {}).get("deposit_pending") or 0)
+    else:
+        from services import customer_deposit_service as _cds
+        tunggu = min(titipan, to_cents(await _cds.menunggu_eksposur(cid, entity_id, giro_dihitung=counted["giro"])))
+    titipan -= tunggu
     toko = to_cents(bal.get("store_credit_balance") or 0)
     eks = terkirim + (belum if counted["belum_kirim"] else 0) + (giro if counted["giro"] else 0) \
         - (titipan if counted["titipan"] else 0)
@@ -565,6 +572,9 @@ async def exposure(customer: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
               note="" if plafon > 0 else "tanpa batas"),
     ]
     catatan = [] if tunai_ikut else ["Pesanan bertermin tunai tidak dihitung dalam eksposur."]
+    if tunggu > 0:
+        catatan.append(f"Titipan {rupiah(from_cents(tunggu))} menunggu kepastian (tunai belum disetor, giro belum cair, "
+                       "atau transfer belum cocok mutasi bank) belum mengurangi eksposur.")
     if toko > 0:
         catatan.append(f"Saldo kredit toko {rupiah(from_cents(toko))} tidak mengurangi eksposur.")
     pt = (await cps.ringkas_pt([entity_id]) or [{"id": entity_id}])[0]

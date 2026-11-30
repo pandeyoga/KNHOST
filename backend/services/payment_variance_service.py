@@ -961,21 +961,26 @@ async def decide_receipt(receipt_id: str, payload: Dict[str, Any],
             await _ars_b3.pagar_lapor_bayar(actor, [r["order_id"] for r in plan])
             if total > gap + EPS:
                 raise VarianceError(f"Total alokasi {_rp(total)} melebihi kelebihan bayar {_rp(gap)}.")
-            from services import ar_receipt_service as ars
-            avail = await ars.get_deposit_balance(receipt.get("customer_id", ""), entity_id)   # G5-A — PT kwitansi
+            from services import customer_deposit_service as _cds
+            # G5-A — PT kwitansi; R1 (T2 I-1) — hanya titipan siap pakai
+            rinci = await _cds.rincian(receipt.get("customer_id", ""), entity_id)
+            avail = rinci["siap"]
             if total > avail + EPS:
-                raise VarianceError(f"Deposit pelanggan tidak cukup (tersedia {_rp(avail)}).")
+                raise VarianceError(f"Deposit pelanggan tidak cukup (tersedia {_rp(avail)})."
+                                    + _cds.kalimat_menunggu(rinci))
             await aas.validate_targets("deposit", plan, customer_id=receipt.get("customer_id", ""),
                                        entity_id=entity_id)
             amount = total
         elif kind == "refund":
-            from services import ar_receipt_service as ars
-            avail = await ars.get_deposit_balance(receipt.get("customer_id", ""), entity_id)   # G5-A — PT kwitansi
+            from services import customer_deposit_service as _cds
+            # G5-A — PT kwitansi; R1 (T2 I-1) — hanya titipan siap pakai
+            rinci = await _cds.rincian(receipt.get("customer_id", ""), entity_id)
+            avail = rinci["siap"]
             if amount <= EPS:
                 raise VarianceError("Nominal pengembalian harus lebih dari nol.")
             if amount > avail + EPS:
                 raise VarianceError(f"Saldo kelebihan bayar pelanggan tidak cukup untuk dikembalikan "
-                                    f"(tersedia {_rp(avail)}).")
+                                    f"(tersedia {_rp(avail)})." + _cds.kalimat_menunggu(rinci))
             effect = {"refund": refund}
     except HTTPException as exc:
         raise await _kalah_balapan_atau(receipt_id, _dari_http(exc)) from exc

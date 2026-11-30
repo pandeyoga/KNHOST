@@ -87,6 +87,24 @@ export function receiptBody({ customerId, amount, method, date, notes = "", depo
   return body;
 }
 
+/** G5-A R1 (tinjauan T2 I-1, keputusan lead) — titipan dari uang yang belum pasti (tunai belum disetor, giro belum cair,
+ *  transfer belum cocok mutasi bank di PT berdasar terverifikasi) belum bisa dipakai. `GET /ar-receipts/deposit` →
+ *  `{siap, menunggu, sebab[]}`; respons lama tanpa `deposit_ready` = seluruh titipan siap. */
+export function titipanSiap(data) {
+  const saldo = Number(data?.deposit_balance || 0);
+  const siap = data?.deposit_ready == null ? saldo : Number(data.deposit_ready || 0);
+  const menunggu = Number(data?.deposit_pending || 0);
+  const sebab = [...new Set((data?.pending || []).map((p) => p.sebab).filter(Boolean))];
+  return { siap: Math.max(siap, 0), menunggu: Math.max(menunggu, 0), sebab };
+}
+
+/** Kalimat titipan yang belum bisa dipakai ("" bila tidak ada). */
+export function teksTitipanMenunggu({ menunggu = 0, sebab = [] } = {}) {
+  if (!(menunggu > 0)) return "";
+  return `${formatCurrency(menunggu)} titipan menunggu kepastian${sebab.length ? ` (${sebab.join(", ")})` : ""} — `
+    + "belum bisa dipakai sampai uangnya pasti diterima.";
+}
+
 /** G5-A T7 — alasan tombol mati "Terima titipan" non-tunai oleh bukan pemutus (server 409 `lapor_titipan`). */
 export const TEKS_LAPOR_TITIPAN = "Transfer titipan dicek Finance dulu — pakai “Lapor titipan” dengan bukti transfernya.";
 
@@ -166,7 +184,8 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const intent = useIntentKey("arrc");
-  const [deposit, setDeposit] = useState(0);
+  const [deposit, setDeposit] = useState(0);   // G5-A R1 (T2 I-1) — titipan SIAP PAKAI di PT kwitansi
+  const [depositWait, setDepositWait] = useState({ menunggu: 0, sebab: [] });
   const [useDeposit, setUseDeposit] = useState(false);
   const [depositAmt, setDepositAmt] = useState("");
   const [assessment, setAssessment] = useState(null);
@@ -188,7 +207,9 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
       const list = Array.isArray(ro.data) ? ro.data : [];
       const pre = preselectOrderId && list.find((o) => o.order_id === preselectOrderId);
       setOpenOrders(pre ? [pre, ...list.filter((o) => o !== pre)] : list);
-      setDeposit(Number(rd.data?.deposit_balance || 0));
+      const tt = titipanSiap(rd.data);
+      setDeposit(tt.siap);
+      setDepositWait({ menunggu: tt.menunggu, sebab: tt.sebab });
       const diketik = amountTouched.current ? heldMoney(amountNow.current) : NaN;
       if (amountTouched.current) {
         // Nominal sudah diketik: tidak ditimpa. Pesanan yang dibuka & nominal ≤ sisanya → "Atur sendiri" ke pesanan itu
@@ -461,14 +482,19 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                   Seluruh uang menjadi titipan pelanggan di {ptName} (tanpa pesanan). Titipan hanya bisa dipakai di PT ini.
                 </p>
               )}
-              {deposit > 0 && !cashOnly && !titipanMode && (   // LB-T8 R16: pesanan tertahan bayar + non-pemutus = HANYA tunai baru tanpa titipan (server 409 bila titipan dipakai)
+              {(deposit > 0 || depositWait.menunggu > 0) && !cashOnly && !titipanMode && (   // LB-T8 R16: pesanan tertahan bayar + non-pemutus = HANYA tunai baru tanpa titipan (server 409 bila titipan dipakai)
                 <div className="rounded-md border border-kn-divider bg-kn-success-soft px-3 py-2" data-testid="ar-receipt-deposit-box">
-                  <label className="flex cursor-pointer items-center gap-2 text-fs-12 font-semibold text-kn-success-text">
-                    <input type="checkbox" data-testid="ar-receipt-use-deposit" checked={useDeposit}
-                      onChange={(e) => { setUseDeposit(e.target.checked); if (e.target.checked && !depositAmt) setDepositAmt(String(deposit)); }} />
-                    Pakai titipan (tersedia {formatCurrency(deposit)})
-                  </label>
-                  {useDeposit && (
+                  {deposit > 0 && (
+                    <label className="flex cursor-pointer items-center gap-2 text-fs-12 font-semibold text-kn-success-text">
+                      <input type="checkbox" data-testid="ar-receipt-use-deposit" checked={useDeposit}
+                        onChange={(e) => { setUseDeposit(e.target.checked); if (e.target.checked && !depositAmt) setDepositAmt(String(deposit)); }} />
+                      Pakai titipan (siap pakai {formatCurrency(deposit)})
+                    </label>
+                  )}
+                  {depositWait.menunggu > 0 && (
+                    <p className="text-fs-12 text-kn-text-2" data-testid="ar-receipt-deposit-pending">{teksTitipanMenunggu(depositWait)}</p>
+                  )}
+                  {useDeposit && deposit > 0 && (
                     <MoneyInput testId="ar-receipt-deposit-amount" className="field mt-2" value={depositAmt} placeholder="0"
                       onChange={(v) => setDepositAmt(String(Math.min(Math.max(heldMoney(v) || 0, 0), deposit)))} />
                   )}

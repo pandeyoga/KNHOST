@@ -46,7 +46,7 @@ jest.mock("../finance/payments/PaySupplierModal", () => () => null);
 jest.mock("../desks/DeskDocPanel", () => () => <div data-testid="stub-desk-doc" />);
 
 /* eslint-disable import/first */
-import ReceivePaymentModal, { TEKS_LAPOR_TITIPAN, receiptBody } from "../finance/payments/ReceivePaymentModal";
+import ReceivePaymentModal, { TEKS_LAPOR_TITIPAN, receiptBody, teksTitipanMenunggu, titipanSiap } from "../finance/payments/ReceivePaymentModal";
 import CustomerStatementTab from "../crm/CustomerStatementTab";
 import { CustomerCardHead, CustomerPaymentsSection } from "../crm/CustomerCardSections";
 import Supplier360Panel from "../purchasing/Supplier360Panel";
@@ -227,6 +227,53 @@ test("bagian Pembayaran: titipan dibaca per PT; kwitansi titipan berlabel + Belu
   expect(norm(q("customer-card-deposit-amount").textContent)).toMatch(/Rp\s?100\.000/);
   expect(q("customer-card-receipt-titipan-r1").textContent).toBe("Titipan (tanpa pesanan)");
   expect(norm(q("customer-card-receipt-setor-r1").textContent)).toBe("Belum disetor");
+});
+
+// ── G5-A R1 (T2 I-1): titipan siap pakai vs menunggu kepastian ────────────────────────────────────────────────────
+test("titipanSiap: respons baru dipecah; respons lama tanpa deposit_ready = seluruh titipan siap", () => {
+  expect(titipanSiap({ deposit_balance: 150000, deposit_ready: 50000, deposit_pending: 100000,
+    pending: [{ sebab: "tunai belum disetor" }, { sebab: "giro belum cair" }, { sebab: "tunai belum disetor" }] }))
+    .toEqual({ siap: 50000, menunggu: 100000, sebab: ["tunai belum disetor", "giro belum cair"] });
+  expect(titipanSiap({ deposit_balance: 80000 })).toEqual({ siap: 80000, menunggu: 0, sebab: [] });
+  expect(teksTitipanMenunggu({ menunggu: 0 })).toBe("");
+  expect(norm(teksTitipanMenunggu({ menunggu: 100000, sebab: ["tunai belum disetor"] })))
+    .toMatch(/^Rp\s?100\.000 titipan menunggu kepastian \(tunai belum disetor\) — belum bisa dipakai/);
+});
+
+test("bagian Pembayaran: titipan menunggu kepastian ditulis terpisah dari yang siap pakai", async () => {
+  routeGet({ "/ar-receipts/deposit": { entity_id: "ent_ksc", deposit_balance: 150000, deposit_ready: 50000,
+    deposit_pending: 100000, pending: [{ sebab: "tunai belum disetor", amount: 100000 }], by_entity: [] },
+    "/store-credit/ledger": [], "/ar-receipts": { items: [], total: 0 } });
+  await mount(<CustomerPaymentsSection customerId="c1" selectedEntity="ent_ksc" />);
+  expect(norm(q("customer-card-deposit-amount").textContent)).toMatch(/Rp\s?150\.000/);
+  const t = norm(q("customer-card-deposit-pending").textContent);
+  expect(t).toMatch(/^Siap pakai Rp\s?50\.000\./);
+  expect(t).toMatch(/Rp\s?100\.000 titipan menunggu kepastian \(tunai belum disetor\)/);
+});
+
+test("form kwitansi: hanya titipan siap pakai yang bisa dipakai; yang menunggu kepastian ditulis tanpa centang", async () => {
+  routeGet({ ...formDasar(), "/ar-receipts/deposit": { entity_id: "ent_ksc", deposit_balance: 100000, deposit_ready: 0,
+    deposit_pending: 100000, pending: [{ sebab: "giro belum cair", amount: 100000 }] } });
+  await mount(<ReceivePaymentModal customerId="c1" customerName="Toko C" onClose={() => {}} onDone={() => {}} />);
+  expect(q("ar-receipt-use-deposit")).toBeNull();
+  expect(norm(q("ar-receipt-deposit-pending").textContent)).toMatch(/Rp\s?100\.000 titipan menunggu kepastian \(giro belum cair\)/);
+});
+
+test("form kwitansi: centang titipan menyebut yang siap pakai saja", async () => {
+  routeGet({ ...formDasar(), "/ar-receipts/deposit": { entity_id: "ent_ksc", deposit_balance: 100000, deposit_ready: 30000,
+    deposit_pending: 70000, pending: [{ sebab: "tunai belum disetor", amount: 70000 }] } });
+  await mount(<ReceivePaymentModal customerId="c1" customerName="Toko C" onClose={() => {}} onDone={() => {}} />);
+  expect(norm(q("ar-receipt-deposit-box").textContent)).toMatch(/Pakai titipan \(siap pakai Rp\s?30\.000\)/);
+  await click(q("ar-receipt-use-deposit"));
+  expect(q("ar-receipt-deposit-amount").value.replace(/\D/g, "")).toBe("30000");
+});
+
+test("kepala kartu: posisi bersih menyebut titipan siap pakai vs menunggu kepastian", async () => {
+  const net = { ...NET1, by_entity: [{ ...NET1.by_entity[0], titipan_siap: 40000, titipan_menunggu: 60000 }] };
+  routeGet({ "/exposure": { rows: [] }, "/balance": { overdue_amount: 0 }, "/net-position": net });
+  await mount(<CustomerCardHead customer={{ id: "c1", entity_id: "ent_ksc" }} selectedEntity="ent_ksc" />);
+  expect(norm(q("customer-card-net-pending").textContent))
+    .toMatch(/Titipan siap pakai Rp\s?40\.000 · menunggu kepastian Rp\s?60\.000/);
 });
 
 // ── Meja: laporan titipan ─────────────────────────────────────────────────────────────────────────────────────────
