@@ -338,3 +338,28 @@ async def test_R2_N4_kiriman_awal_gagal_masih_bisa_dibayar_finance(klien, db, sl
     monkeypatch.undo()
     r = await klien.post(f"{RMB}/{cid}/bayar", headers=slip["hf"], json={"account_id": "ba_g5cr2s_bank", "tanggal": HARI})
     assert r.status_code == 200 and r.json()["hutang"]["dialihkan_finance"] is True, r.text
+
+
+# ── N6 — Setujui lagi → repost: klaim yang berubah di antara dua baca → 409 berkalimat (bukan 500) ───────────────────
+async def test_R2_N6_setujui_lagi_klaim_berubah_di_antara_baca_409(klien, db, slip, monkeypatch):
+    from services import reimbursement_service as rms
+    r = await klien.post(RMB, headers={**slip["hk"], "Idempotency-Key": f"g5cr2-n6-{next(_n)}"},
+                         json={"lines": [{"tanggal": HARI, "category": "atk", "uraian": "Materai", "amount": 15_000}],
+                               "cara_bayar": "finance"})
+    cid = r.json()["id"]
+    assert (await klien.post(f"{RMB}/{cid}/ajukan", headers=slip["hk"])).status_code == 200
+    await db.reimbursement_claims.update_one({"id": cid}, {"$set": {"status": "disetujui", "gl_status": "failed",
+                                                                     "tanggal_jurnal": HARI}})
+    asli = rms._ambil
+    sekali: dict = {}
+
+    async def baca_lalu_dianulir(doc_id):
+        doc = await asli(doc_id)
+        if not sekali:   # Anulir orang lain selesai tepat sesudah Setujui membaca dokumen
+            sekali["ya"] = True
+            await db.reimbursement_claims.update_one({"id": doc_id}, {"$set": {"status": "dianulir"}})
+        return doc
+    monkeypatch.setattr(rms, "_ambil", baca_lalu_dianulir)
+    r = await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])
+    monkeypatch.undo()
+    assert r.status_code == 409 and "sudah berubah" in r.json()["detail"] and "dianulir" in r.json()["detail"], r.text

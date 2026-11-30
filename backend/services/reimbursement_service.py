@@ -761,6 +761,10 @@ async def status_gaji(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "run_status": run.get("status", "")}
 
 
+PESAN_BERUBAH_SETUJUI = ("Klaim {nomor} sudah berubah ({keadaan}) saat disetujui lagi, jadi tidak ada yang diproses. Muat "
+                         "ulang untuk melihat keadaannya.")
+
+
 async def repost(doc_id: str, actor: Dict[str, Any], *, http: bool = False) -> Dict[str, Any]:
     """Jalur ulang Posting Gagal (dan Setujui lagi): klaim `disetujui` yang jurnalnya gagal/tertinggal diteruskan dari
     langkah JURNAL — di bawah klaim dokumen (G5-C R1, T3 C1), sehingga tidak bersilang dengan Anulir/Bayar. `http` =
@@ -768,6 +772,11 @@ async def repost(doc_id: str, actor: Dict[str, Any], *, http: bool = False) -> D
     from services import atomic_claim as _saga
     doc = await db[COLL].find_one({"id": doc_id}, {"_id": 0})
     if not doc or doc.get("status") != DISETUJUI or doc.get("gl_status") == "posted":
+        if http:   # G5-C R2 (N6) — berubah di antara baca Setujui dan baca ini (mis. Anulir selesai) → 409, bukan 500
+            raise _galat(409, PESAN_BERUBAH_SETUJUI.format(
+                nomor=_nomor(doc or {"id": doc_id}),
+                keadaan=(STATUS_LABEL.get((doc or {}).get("status"), "") or "tidak ditemukan").lower()
+                + (", jurnalnya sudah terbit" if (doc or {}).get("gl_status") == "posted" else "")))
         raise RuntimeError("Klaim reimbursement ini tidak menunggu jurnal.")
     lk = await _saga.claim(COLL, doc_id, "reimbursement_jurnal",
                            precondition={"status": DISETUJUI, "gl_status": {"$ne": "posted"}},
