@@ -2887,6 +2887,10 @@
    "pembelian",
    "tagihan-biaya"
   ],
+  "tagihan_biaya.pengingat_akhir_templat_hari": [
+   "pembelian",
+   "tagihan-biaya"
+  ],
   "finance.potong_uang_muka_pemasok": [
    "pembelian",
    "uang-muka-pemasok"
