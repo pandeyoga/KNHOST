@@ -267,6 +267,46 @@ async def test_G6B_T5_U12_cocokkan_faktur_tagihan_kiriman(klien, kepala_admin, d
     assert jumlah(await jurnal(db, "subcon_service_invoice", k["bill_id"]), "2-1150") == 2_000_000.0
 
 
+async def kiriman_roll(db, d, mko, panjang, *, seq=1, grn_id=""):
+    """Kiriman sebagian lewat pintu GRN dengan beberapa roll (`panjang` = panjang tiap roll)."""
+    from services.goods_receipt_close_service import _post_mko
+    gid = grn_id or f"grn_g6bt5r_{uuid.uuid4().hex[:8]}"
+    grn = {"id": gid, "number": f"GRN-{gid[-6:]}", "mko_partial": True, "warehouse_id": d["wh"],
+           "dn": {"number": f"SJ-{gid[-4:]}"}}
+    lines = [{"role": "output", "counted": {"qty": sum(panjang), "makloon_rolls": [
+        {"lot": f"LOT-{gid[-6:]}-{i}", "length": p, "grade": "A"} for i, p in enumerate(panjang)]}}]
+    with _filter_larik():
+        await _post_mko(grn, mko, seq, lines, AKTOR)
+    return gid
+
+
+async def test_G6B_T5_U14_tarif_per_roll_kumulatif(klien, kepala_admin, db, rantai):
+    """Tinjauan G6-B T5 (probe P1): kontrak Rp 50.000/roll. Kiriman 4 roll → jasa 4 × 50.000 = 200.000; kiriman 2 roll →
+    tarif kumulatif 6 roll 300.000 − 200.000 = 100.000; akhir 2 roll → 8 roll 400.000 − 300.000 = 100.000. Total
+    Rp 400.000 (dulu 200.000: jumlah roll tidak kumulatif)."""
+    from services.makloon_order_service import receive_step
+    d = rantai
+    k = f"kroll_g6bt5_{uuid.uuid4().hex[:6]}"
+    await db.supplier_contracts.insert_one({
+        "id": k, "contract_number": f"KSC/SCT-ROLL-{k[-4:]}", "contract_type": "makloon", "partner_kind": "makloon",
+        "partner_id": d["mA"], "process_type": "tenun", "tariff_basis": "roll", "tariff_rate": 50_000,
+        "shrinkage_pct": 3, "status": "active", "entity_id": KSC, "tariff_qty_source": "output"})
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d, kontrak=k)
+        await kiriman_roll(db, d, mko, [500, 500, 500, 500])
+        await kiriman_roll(db, d, mko, [500, 500])
+    s = await langkah(db, mko)
+    assert [x["service_value"] for x in s["partial_receipts"]] == [200_000.0, 100_000.0]
+    order = await db.makloon_orders.find_one({"id": mko}, {"_id": 0, "target_warehouse_id": 1})
+    with _filter_larik():
+        await receive_step(mko, 1, {"actual_output_qty": 1000, "output_warehouse_id": order["target_warehouse_id"],
+                                    "rolls": [{"lot": "LA1", "length": 500, "grade": "A"},
+                                              {"lot": "LA2", "length": 500, "grade": "A"}]}, actor_name="uji")
+    s = await langkah(db, mko)
+    assert (s["tariff"], s["service_value"]) == (100_000.0, 400_000.0)
+    assert await wip_spk(db, mko) == 0.0
+
+
 def test_G6B_T5_U13_cetak_spk_menyebut_kiriman_jadi_stok():
     """Cetakan SPK (riwayat kiriman bertahap): kiriman per kiriman bukan "Digabung ke penerimaan akhir"."""
     from services.pdf_resolvers import _mko_partial_tables

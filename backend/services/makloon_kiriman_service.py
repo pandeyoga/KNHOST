@@ -48,6 +48,11 @@ def kiriman_per_kiriman(step: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [k for k in step.get("partial_receipts") or [] if k.get("mode") == PER_KIRIMAN and k.get("posted")]
 
 
+def jumlah_roll(kir: Dict[str, Any]) -> int:
+    """Jumlah roll hasil satu kiriman (dasar tarif basis per roll kumulatif)."""
+    return len(kir.get("lots") or kir.get("rolls") or [])
+
+
 def _rencana_konsumsi(rolls: List[Dict[str, Any]], f: float) -> List[Dict[str, Any]]:
     """Pemakaian bahan per roll di mitra untuk bagian f (tanpa tulisan): `{roll, pakai, baru, nilai_sen}`."""
     out = []
@@ -178,7 +183,8 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
     pakai = round(sum(p["pakai"] for p in rencana), 4)
     jasa, jejak_tarif = await _jasa_kiriman(
         order, step, out_prod=out_prod, q_kum=round(q + sum(float(k.get("out_qty") or 0) for k in lalu), 2),
-        pakai_kum=round(pakai + sum(float(k.get("consumed_qty") or 0) for k in lalu), 4), roll_count=len(rolls_in),
+        pakai_kum=round(pakai + sum(float(k.get("consumed_qty") or 0) for k in lalu), 4),
+        roll_count=len(rolls_in) + sum(jumlah_roll(k) for k in lalu),   # R1 — basis per roll juga kumulatif
         sudah=round(sum(float(k.get("service_value") or 0) for k in lalu), 2))
     mode_hutang = await _ap.ap_mode(eid)
     # ── KLAIM saga (satu kiriman per SPK pada satu saat) ──

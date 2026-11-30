@@ -1756,9 +1756,11 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         else:
             t_prod, t_qty = out_prod, round(actual_out + kir_q, 2)
         try:
+            # G6-B R1 — dengan kiriman per kiriman, tarif basis per roll memakai jumlah roll KUMULATIF langkah.
+            from services.makloon_kiriman_service import jumlah_roll as _jml_roll
             tariff_trace = await cs.compute_tariff(
                 product=t_prod, qty_base=t_qty, contract=contract, override=override,
-                roll_count=len(rolls_in), colors=int(data.get("colors") or 0),
+                roll_count=len(rolls_in) + sum(_jml_roll(x) for x in kir), colors=int(data.get("colors") or 0),
                 repeats=int(data.get("repeats") or 0), label=f"step{seq}-aktual")
         except (cs.ContractError, uomr.UomRuleError) as exc:
             # roll input SUDAH dikonsumsi (tercatat di receive_progress) → kunci dibiarkan + alasan tercatat
