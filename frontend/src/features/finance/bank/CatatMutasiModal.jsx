@@ -21,6 +21,7 @@ import { KNSelect } from "../../../components/KNSelect";
 import { apiErrorText } from "../../../utils/apiError";
 import { moneyDelete, moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
+import { askReason } from "../../../services/confirmService";
 
 /** Masa bawaan = bulan sebelum tanggal mutasi (setoran pajak/gaji biasanya untuk masa lalu). */
 export function masaSebelum(tanggal) {
@@ -44,6 +45,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
   const [isi, setIsi] = useState({ account_code: "", rekening_lawan_id: "", pajak_jenis: "", gaji_jenis: "",
     masa: masaSebelum(line?.stmt_date), note: "", referensi: "" });
   const intent = useIntentKey("brcatat");
+  const batalIntent = useIntentKey("brcatatbatal");
   const set = (p) => setIsi((cur) => ({ ...cur, ...p }));
 
   const load = useCallback(async () => {
@@ -83,6 +85,23 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
     catch (e) { setErr(apiErrorText(e)); }
   }
 
+  /** Perbaikan putaran 1 (I-1) — kas catat-langsung yang tertinggal (jurnal gagal) dibatalkan dulu sebelum jenis lain. */
+  async function batalTertinggal() {
+    const kt = data?.kas_tertinggal || {};
+    const reason = await askReason({ title: `Batalkan kas ${kt.number || ""}?`, danger: true, reasonLabel: "Alasan membatalkan",
+      message: "Kas yang sudah tercatat dari mutasi ini dibatalkan (jurnalnya dibalik); sesudah itu mutasi bisa dicatat dengan "
+        + "jenis lain.", reasonRequired: true, reasonMinLength: 5, confirmLabel: "Batalkan kas",
+      testId: "recon-catat-tertinggal-reason" });
+    if (reason === null || reason === undefined) return;
+    setErr("");
+    try {
+      await batalIntent.send({ id: line.id, reason },
+        (k) => moneyPost(`${API}/bank-reconciliation/lines/${line.id}/catat/batal`, { reason }, k));
+      setJenis("");
+      await load();
+    } catch (e) { setErr(apiErrorText(e)); }
+  }
+
   async function kirim() {
     if (kurang) return;
     const body = { jenis: pilih.id, note: isi.note };
@@ -113,6 +132,13 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
         <p className="text-fs-12 text-kn-text-2" data-testid="recon-catat-loading">Memuat jenis pencatatan…</p>
       ) : (
         <>
+          {data.kas_tertinggal && (
+            <div className="mb-2 rounded-md border border-kn-divider p-2" data-testid="recon-catat-tertinggal">
+              <p className="text-fs-12 text-kn-warning-text">{data.kas_tertinggal.pesan}</p>
+              <button type="button" className="secondary-button btn-sm mt-1" data-testid="recon-catat-tertinggal-batal"
+                onClick={batalTertinggal}>Batalkan pencatatan sebelumnya</button>
+            </div>
+          )}
           {data.alasan_baris && (
             <p className="text-fs-12 text-kn-warning-text" data-testid="recon-catat-alasan-baris">{data.alasan_baris}</p>
           )}

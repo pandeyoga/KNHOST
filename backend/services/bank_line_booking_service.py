@@ -1370,7 +1370,9 @@ async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_i
             raise ValueError(f"Alasan pembatalan wajib diisi (minimal {n} huruf).")
         return await _batal_kas_tertinggal(ln, tertinggal, teks, actor, ent)
     dm = ln.get("dari_mutasi") or {}
-    if not dm.get("doc_id") or dm.get("jenis") not in IZIN_BATAL:
+    if not dm.get("doc_id") or dm.get("jenis") not in IZIN_BATAL or (
+            ln.get("status") == "matched" and ln.get("match_type") != "dokumen"):
+        # Perbaikan putaran 1 (I-2) — baris yang dicocokkan ke kas lain tidak pernah dilepas dari sini.
         raise ValueError("Mutasi ini tidak dicatat dari mutasi, jadi tidak ada pencatatan yang bisa dibatalkan. Pakai "
                          "Lepas untuk tautan biasa.")
     jenis = dm["jenis"]
@@ -1386,7 +1388,9 @@ async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_i
         {"dari_mutasi.doc_type": dm.get("doc_type"), "dari_mutasi.doc_id": dm["doc_id"]}, {"_id": 0}).to_list(10)
     dilepas = []
     for row in terkait:
-        if row.get("status") == "matched":
+        rd = row.get("dari_mutasi") or {}
+        if row.get("status") == "matched" and row.get("match_type") == "dokumen" and \
+                any(a.get("txn_id") == rd.get("cash_txn_id") for a in row.get("allocations") or []):
             await brs._unlink(row, new_id("bunmatch"), nama)
             dilepas.append(row)
     try:
@@ -1404,7 +1408,10 @@ async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_i
                     logger.warning("[G3-E1] tautan %s gagal dipulihkan: %s", row.get("id"), e2)
         raise CatatConflict(f"{dm.get('label')} {dm.get('doc_number')} belum bisa dibatalkan: {_pesan_http(exc)}") \
             from exc
+    dilepas_ids = {r["id"] for r in dilepas}
     for row in terkait:
+        if row["id"] not in dilepas_ids and row.get("status") == "matched":
+            continue   # perbaikan putaran 1 (I-2) — cocokan baris ke kas lain tidak disentuh
         # `$max` (bukan `$inc`): kait batal dokumen (`lepas_tanda_dokumen`) mungkin sudah menaikkan generasi baris ini.
         await db.bank_statement_lines.update_one({"id": row["id"]}, {
             "$set": {"dari_mutasi": {}, "updated_at": now_iso()}, "$max": {"catat_generasi": _generasi(row) + 1},

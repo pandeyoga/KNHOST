@@ -259,11 +259,15 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
               const sugs = l.suggestions || [];
               const f1 = l.f1 || {};
               const dariMutasi = kwitansiDariMutasi(l);
+              // G3-E1 perbaikan putaran 1 (I-2) — baris yang sedang dicatat dari mutasi (pengajuan menunggu, dokumen
+              // menunggu persetujuan / sedang diposting) terkunci dari cocok, titipan, abaikan (server menolak 409).
+              const tertahan = l.status === "unmatched" && (l.ajuan_catat?.status === "menunggu"
+                || ["proses", "menunggu_persetujuan"].includes(l.dari_mutasi?.status));
               return (
                 <tr key={l.id} data-testid={`recon-line-${l.id}`}
                   className="border-b border-[#F5F5F7] last:border-0 align-top">
                   <td className="px-2 py-2">
-                    {canEdit && l.status === "unmatched" && (
+                    {canEdit && l.status === "unmatched" && !tertahan && (
                       <input type="checkbox" data-testid={`recon-pick-${l.id}`}
                         checked={picked.includes(l.id)} onChange={() => toggle(l.id)} />
                     )}
@@ -304,7 +308,7 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                     {/* MN-T3 — tiap mutasi MASUK belum cocok: "Catat sebagai kwitansi" (form Terima pembayaran; pelanggan &
                         pesanan terisi dari kode bayar bila ada, selain itu langkah Pilih pelanggan). PM-T3 tetap: bila
                         semua pesanan berkode bayar di mutasi ini sudah punya kwitansi menunggu → cocokkan saja (tanpa tombol). */}
-                    {l.status === "unmatched" && l.direction === "in" && onRecordReceipt
+                    {l.status === "unmatched" && l.direction === "in" && onRecordReceipt && !tertahan
                       && !((l.pay_code_hits || []).length && (l.pay_code_hits || []).every((h) => h.has_open_receipt)) && (
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <button type="button" className="secondary-button btn-sm whitespace-nowrap"
@@ -348,7 +352,7 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                         {l.dari_mutasi.label} {l.dari_mutasi.doc_number} menunggu persetujuan; mutasi tertaut otomatis sesudah disetujui.
                       </p>
                     )}
-                    {canEdit && sugs.length > 0 && (
+                    {canEdit && !tertahan && sugs.length > 0 && (
                       <div className="mt-1 flex flex-wrap gap-1" data-testid={`recon-suggestions-${l.id}`}>
                         {sugs.map((s) => (
                           <button key={s.id} data-testid={`recon-accept-${l.id}-${s.id}`}
@@ -461,6 +465,7 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                             <FilePlus2 size={12} aria-hidden="true" /> Catat dari mutasi
                           </button>
                         )}
+                        {!tertahan && (<>
                         {canEdit && (
                           <button data-testid={`recon-matchbtn-${l.id}`} className="link-button"
                             onClick={() => onOpenMatch(l)}>
@@ -510,6 +515,7 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                             <EyeOff size={12} /> Abaikan
                           </button>
                         )}
+                        </>)}
                         {/* AG-T3 — tanya asisten soal mutasi ini (Asisten Keuangan; tampil menurut izin). */}
                         <AskKnButton type="bank_line" id={l.id} label={`${formatDate(l.stmt_date)} · ${l.description || ""}`}
                           buttonLabel="Tanya asisten" className="link-button" />

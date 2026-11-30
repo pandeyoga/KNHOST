@@ -967,6 +967,9 @@ def _periksa_baris_masuk(line: Dict[str, Any]) -> None:
     st = line.get("status")
     if st != "unmatched":
         raise _galat_409(PESAN_STATUS_BARIS.get(st, f"Mutasi berstatus {st or '-'} — tidak bisa dicatat."))
+    tertahan = brs.alasan_tertahan(line)   # G3-E1 (I-2) — sedang dicatat dari mutasi (pengajuan/dokumen menunggu)
+    if tertahan:
+        raise _galat_409(tertahan)
     ent = line.get("entity_id") or ""
     if not ent or ent == brs.GROUP_ENTITY:
         raise _galat_409(PESAN_PT_GRUP)

@@ -176,6 +176,36 @@ def _scope_q(entity_ids: Optional[List[str]], field: str = "entity_id") -> Dict[
     return {field: {"$in": ids}}
 
 
+#: G3-E1 perbaikan putaran 1 (I-2) — baris yang sedang dicatat dari mutasi (pengajuan orang kedua menunggu, atau
+#: dokumen Pindah Dana / Setor pajak / setoran gaji yang menunggu persetujuan atau sedang diposting) TERKUNCI dari
+#: pencocokan lain, titipan, dan abaikan — dulu bisa dicocokkan ke kas lain lalu dokumennya tetap disetujui (dua gerak
+#: kas untuk satu mutasi). Penyaring yang sama dipakai klaim `_link`, `auto_match`, `ignore_line`, `to_holding`.
+TERTAHAN_Q: Dict[str, Any] = {"ajuan_catat.status": {"$ne": "menunggu"},
+                              "dari_mutasi.status": {"$nin": ["proses", "menunggu_persetujuan"]}}
+#: `match_type` tautan milik "Catat dari mutasi" sendiri — boleh menautkan baris yang tertahan untuk dirinya.
+MATCH_CATAT = ("charge", "dokumen")
+
+
+def alasan_tertahan(ln: Dict[str, Any]) -> str:
+    """Kalimat penahan bila baris sedang dicatat dari mutasi; "" bila tidak."""
+    aj = (ln or {}).get("ajuan_catat") or {}
+    if aj.get("status") == "menunggu":
+        return (f"Mutasi ini punya pengajuan pencatatan {aj.get('label') or ''} yang menunggu persetujuan. Setujui, "
+                "tolak, atau batalkan pengajuannya dulu.")
+    dm = (ln or {}).get("dari_mutasi") or {}
+    if dm.get("status") in ("proses", "menunggu_persetujuan"):
+        ket = "menunggu persetujuan" if dm["status"] == "menunggu_persetujuan" else "sedang diproses"
+        return (f"Mutasi ini sedang dicatat sebagai {dm.get('label') or 'dokumen'} {dm.get('doc_number') or ''} "
+                f"({ket}). Selesaikan atau batalkan dokumen itu dulu.")
+    return ""
+
+
+def tolak_bila_tertahan(ln: Dict[str, Any]) -> None:
+    alasan = alasan_tertahan(ln)
+    if alasan:
+        raise HoldingConflict(alasan)
+
+
 async def _account(bank_account_id: str, entity_ids: Optional[List[str]]) -> Dict[str, Any]:
     acc = await db.bank_accounts.find_one({"id": bank_account_id}, {"_id": 0})
     if not acc:
@@ -928,11 +958,17 @@ async def _link(line: Dict[str, Any], allocations: List[Dict[str, Any]], actor: 
     # dua pencocokan paralel atas satu baris → satu menang, yang lain konflik tanpa efek.
     kunci: Dict[str, Any] = ({"match_lock": op} if op else
                              {"$or": [{"match_lock": {"$exists": False}}, {"match_lock_at": {"$lt": _stale_before()}}]})
+    pagar: Dict[str, Any] = {}
+    if match_type not in MATCH_CATAT:   # G3-E1 (I-2) — baris yang sedang dicatat dari mutasi terkunci
+        tolak_bila_tertahan(line)
+        pagar = dict(TERTAHAN_Q)
     op = op or new_id("bmatch")
     got = await db.bank_statement_lines.update_one(
-        {"id": line["id"], "status": {"$nin": ["matched", "ignored"]}, **kunci},
+        {"id": line["id"], "status": {"$nin": ["matched", "ignored"]}, **kunci, **pagar},
         {"$set": {"match_lock": op, "match_lock_at": now}})
     if got.modified_count != 1:
+        if pagar:
+            tolak_bila_tertahan(await db.bank_statement_lines.find_one({"id": line["id"]}, {"_id": 0}) or {})
         raise ValueError("Mutasi bank ini baru saja dicocokkan proses lain — muat ulang.")
     claimed: List[Dict[str, Any]] = []
     for a in allocations:
@@ -1126,8 +1162,7 @@ async def auto_match(bank_account_id: str, entity_ids: Optional[List[str]] = Non
         cfg["amount_tol"] = float(amount_tol)
     # G3-E1 — baris yang punya pengajuan "catat dari mutasi" menunggu orang kedua tidak dicocokkan otomatis.
     lines = await db.bank_statement_lines.find(
-        {"bank_account_id": bank_account_id, "status": "unmatched", "ajuan_catat.status": {"$ne": "menunggu"},
-         **_scope_q(entity_ids)},
+        {"bank_account_id": bank_account_id, "status": "unmatched", **TERTAHAN_Q, **_scope_q(entity_ids)},
         {"_id": 0}).to_list(20000)
     await _isi_hits(lines)   # PM-T3 — mutasi lama tanpa `pay_code_hits` dihitung di memori
     txns = await _candidate_txns(bank_account_id, entity_ids)
@@ -1196,6 +1231,7 @@ async def manual_match(line_id: str, txn_id: str, actor: str,
         raise ValueError("Baris sudah tertaut. Lepaskan (unmatch) dulu.")
     if ln.get("status") == "holding":
         raise ValueError("Baris berstatus titipan. Batalkan titipan dulu.")
+    tolak_bila_tertahan(ln)   # G3-E1 (I-2)
     t = await db.cash_transactions.find_one({"id": txn_id}, {"_id": 0})
     if not t:
         raise ValueError("Transaksi kas tidak ditemukan")
@@ -1229,6 +1265,7 @@ async def match_split(line_id: str, allocations: List[Dict[str, Any]], actor: st
     ln = await _line(line_id, entity_ids)
     if ln.get("status") in ("matched", "holding"):
         raise ValueError("Baris sudah tertaut/dititipkan. Lepaskan dulu.")
+    tolak_bila_tertahan(ln)   # G3-E1 (I-2)
     if len(allocations or []) < 2:
         raise ValueError("Split butuh minimal 2 transaksi buku")
     total = _round(sum(_round(a.get("amount")) for a in allocations))
@@ -1290,6 +1327,7 @@ async def match_group(line_ids: List[str], txn_id: str, actor: str,
         ln = await _line(lid, entity_ids)
         if ln.get("status") in ("matched", "holding"):
             raise ValueError(f"Baris {ln.get('stmt_date')} sudah tertaut/dititipkan")
+        tolak_bila_tertahan(ln)   # G3-E1 (I-2) — sebelum satu baris pun ditautkan
         await _assert_target(ln, t, entity_ids)  # CX-06
         lines.append(ln)
     total = _round(sum(_round(l.get("amount")) for l in lines))
@@ -1328,9 +1366,12 @@ async def ignore_line(line_id: str, actor: str, entity_ids: Optional[List[str]] 
         raise ValueError("Baris sudah tertaut. Lepaskan (unmatch) dulu.")
     if ln.get("status") == "holding":
         raise ValueError("Baris berstatus titipan. Batalkan titipan dulu.")
-    await db.bank_statement_lines.update_one({"id": line_id}, {"$set": {
+    tolak_bila_tertahan(ln)   # G3-E1 (I-2)
+    res = await db.bank_statement_lines.update_one({"id": line_id, **TERTAHAN_Q}, {"$set": {
         "status": "ignored", "ignore_note": note, "ignored_by": actor,
         "suggestions": [], "updated_at": now_iso()}})
+    if not res.matched_count:
+        tolak_bila_tertahan(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}) or {})
     return safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
 
 
@@ -1527,8 +1568,9 @@ async def to_holding(line_id: str, note: str, actor: str,
     await gl.seed_default_coa()
     # Sesi 15 — klaim saga baris koran (belum matched/holding) sesudah validasi, sebelum kas/jurnal titipan.
     from services import atomic_claim as _saga
+    tolak_bila_tertahan(ln)   # G3-E1 (I-2)
     lk = await _saga.claim("bank_statement_lines", line_id, "to_holding", actor=actor,
-                           precondition={"status": {"$nin": ["matched", "holding"]}})
+                           precondition={"status": {"$nin": ["matched", "holding"]}, **TERTAHAN_Q})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     # PK-20 — kas titipan lewat pembuat kas satu pintu: rujukan (baris mutasi, masuk, `seq="holding"`) memberi id tetap,
     # rekening = rekening mutasi. Jurnal gagal → baris TIDAK ditautkan, kunci dilepas; ulang memakai kas yang sama.

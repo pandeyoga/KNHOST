@@ -233,3 +233,69 @@ async def test_G3E1_T4_U8_invarian_bank(db, capsys):
     await vdi.layer_bank_invariants(db)
     keluar = capsys.readouterr().out
     assert re.search(r"PASS.*INV-BNK-01", keluar), keluar[-1500:]
+
+
+# ── Perbaikan putaran 1 (I-2) — baris yang dokumennya menunggu/diproses terkunci dari pencocokan lain ─────────────────
+async def _kas_buku(db, ent, ba, arah, nominal, nomor):
+    cid = f"cash_g3e1t4_{nomor}"
+    await db.cash_transactions.insert_one({
+        "id": cid, "number": nomor, "entity_id": ent, "account_id": ba, "cash_type": "kas_besar", "direction": arah,
+        "amount": float(nominal), "status": "posted", "gl_status": "posted", "txn_date": "2026-11-14",
+        "reconciled_amount": 0.0, "category": "uji", "ref_type": "manual", "ref_id": cid,
+        "created_at": "2026-11-14T03:00:00+00:00"})
+    return cid
+
+
+async def test_G3E1_T4_U11_pdn_menunggu_baris_terkunci(klien, db, pt, akun, sesi):
+    await resolver.set_value("kontrol.pindah_dana.min_orang", "2", scope_type="entity", scope_id=pt["id"],
+                             actor="uji", reason="uji G3-E1 T4")
+    try:
+        h_fin = await sesi(await akun("finance", entitas=(pt["id"],)), entitas=pt["id"])
+        lid = await _baris(db, pt["id"], A, "out", 61_000)
+        assert (await _catat(klien, h_fin, lid, rekening_lawan_id=C)).json()["hasil"] == "menunggu_persetujuan"
+        d = await db.fund_transfers.find_one({"dari_mutasi.line_id": lid}, {"_id": 0})
+        kas = await _kas_buku(db, pt["id"], A, "out", 61_000, "KAS-LAIN-1")
+        r = await klien.post(f"{BASE}/{lid}/match", headers=pt["h"], json={"txn_id": kas})
+        assert r.status_code == 409 and d["number"] in r.json()["detail"], r.text
+        r = await klien.post(f"{BASE}/{lid}/ignore", headers=pt["h"], json={"note": ""})
+        assert r.status_code == 409 and d["number"] in r.json()["detail"], r.text
+        from services import bank_recon_service as brs
+        await brs.auto_match(A, None, actor="uji")
+        ln = await _line(db, lid)
+        assert ln["status"] == "unmatched" and ln["dari_mutasi"]["status"] == "menunggu_persetujuan"
+        assert (await db.cash_transactions.find_one({"id": kas}))["reconciled_amount"] == 0
+        # disetujui → tertaut ke kas Pindah Dana (bukan kas lain)
+        assert (await klien.post(f"/api/fund-transfers/{d['id']}/approve", headers=pt["h"])).status_code == 200
+        ln = await _line(db, lid)
+        d = await db.fund_transfers.find_one({"id": d["id"]}, {"_id": 0})
+        assert ln["status"] == "matched" and ln["allocations"][0]["txn_id"] == d["kas_ids"]["kirim"]
+    finally:
+        await resolver.clear_layer("kontrol.pindah_dana.min_orang", scope_type="entity", scope_id=pt["id"],
+                                   actor="uji", reason="pulihkan")
+
+
+async def test_G3E1_T4_U12_setujui_pdn_yang_barisnya_sudah_cocok_lain_ditolak(klien, db, pt, akun, sesi):
+    """Baris yang (sebelum pagar ini) sempat dicocokkan ke kas lain: menyetujui Pindah Danannya ditolak 409 — tidak ada
+    kas Pindah Dana tanpa mutasi; Batalkan pencatatan tidak melepas cocokan yang bukan dokumennya."""
+    await resolver.set_value("kontrol.pindah_dana.min_orang", "2", scope_type="entity", scope_id=pt["id"],
+                             actor="uji", reason="uji G3-E1 T4")
+    try:
+        h_fin = await sesi(await akun("finance", entitas=(pt["id"],)), entitas=pt["id"])
+        lid = await _baris(db, pt["id"], A, "out", 62_000)
+        assert (await _catat(klien, h_fin, lid, rekening_lawan_id=C)).json()["hasil"] == "menunggu_persetujuan"
+        d = await db.fund_transfers.find_one({"dari_mutasi.line_id": lid}, {"_id": 0})
+        kas = await _kas_buku(db, pt["id"], A, "out", 62_000, "KAS-LAIN-2")
+        await db.bank_statement_lines.update_one({"id": lid}, {"$set": {
+            "status": "matched", "match_type": "manual", "match_kind": "1:1", "matched_txn_ids": [kas],
+            "allocations": [{"txn_id": kas, "amount": 62_000.0}]}})
+        await db.cash_transactions.update_one({"id": kas}, {"$set": {"reconciled_amount": 62_000.0}})
+        r = await klien.post(f"/api/fund-transfers/{d['id']}/approve", headers=pt["h"])
+        assert r.status_code == 409 and "sudah dicocokkan" in r.json()["detail"], r.text
+        assert (await db.fund_transfers.find_one({"id": d["id"]}))["status"] == "menunggu_persetujuan"
+        assert await db.cash_transactions.count_documents({"ref_type": "fund_transfer", "ref_id": d["id"]}) == 0
+        r = await klien.post(f"{BASE}/{lid}/catat/batal", headers=pt["h"], json={"reason": "uji batal salah"})
+        assert r.status_code == 400, r.text
+        assert (await _line(db, lid))["allocations"] == [{"txn_id": kas, "amount": 62_000.0}]
+    finally:
+        await resolver.clear_layer("kontrol.pindah_dana.min_orang", scope_type="entity", scope_id=pt["id"],
+                                   actor="uji", reason="pulihkan")

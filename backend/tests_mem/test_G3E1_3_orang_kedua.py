@@ -250,3 +250,36 @@ async def test_G3E1_T3_U10_tanpa_izin_setujui_403(klien, db, pt, akun, sesi, per
     h = await sesi(await akun(rid, entitas=(pt["a"],)), entitas=pt["a"])
     assert (await klien.post(f"{BASE}/{lid}/catat/setujui", headers=h)).status_code == 403
     assert (await klien.post(f"{BASE}/{lid}/catat/tolak", headers=h, json={"reason": "tidak boleh"})).status_code == 403
+
+
+# ── Perbaikan putaran 1 (I-2 / Minor 9) — pengajuan menunggu mengunci baris dari pencocokan lain ─────────────────────
+async def test_G3E1_T3_U11_pengajuan_menunggu_baris_terkunci(klien, db, pt, dua_orang):
+    lid = await _baris(db, pt["a"], 1_700_000)
+    await _lampir(klien, dua_orang["h1"], lid)
+    assert (await _catat(klien, dua_orang["h1"], lid, jenis="biaya", account_code="6-2000")).json()["hasil"] == "diajukan"
+    cid = "cash_g3e1t3_lain"
+    await db.cash_transactions.insert_one({
+        "id": cid, "number": "KAS-T3-LAIN", "entity_id": pt["a"], "account_id": BA, "cash_type": "kas_besar",
+        "direction": "out", "amount": 1_700_000.0, "status": "posted", "gl_status": "posted", "txn_date": "2026-11-12",
+        "reconciled_amount": 0.0, "category": "uji", "ref_type": "manual", "ref_id": cid,
+        "created_at": "2026-11-12T03:00:00+00:00"})
+    for url, body in ((f"{BASE}/{lid}/match", {"txn_id": cid}), (f"{BASE}/{lid}/ignore", {"note": ""})):
+        r = await klien.post(url, headers=pt["h"], json=body)
+        assert r.status_code == 409 and "menunggu persetujuan" in r.json()["detail"], r.text
+    assert (await _line(db, lid))["status"] == "unmatched"
+    # butir tutup buku `bank_cocok` tetap menghitung baris berpengajuan sebagai belum dicocokkan
+    from services import closing_checklist as cc
+    n = await db.bank_statement_lines.count_documents({"entity_id": pt["a"], "status": "unmatched"})
+    hasil = await cc._bank_cocok(cc.Konteks(entity_id=pt["a"], period_type="month", period_key="2026-11",
+                                            start="2026-11-01", end="2026-11-30", today="2026-11-30"))
+    assert hasil["value"] == n and n >= 1 and hasil["status"] == "warning", hasil
+
+
+async def test_G3E1_T3_U12_setujui_baris_yang_sudah_cocok_409(klien, db, pt, dua_orang):
+    lid = await _baris(db, pt["a"], 1_650_000)
+    await _lampir(klien, dua_orang["h1"], lid)
+    await _catat(klien, dua_orang["h1"], lid, jenis="biaya", account_code="6-2000")
+    await db.bank_statement_lines.update_one({"id": lid}, {"$set": {"status": "matched", "match_type": "manual"}})
+    r = await klien.post(f"{BASE}/{lid}/catat/setujui", headers=dua_orang["h2"])
+    assert r.status_code == 409 and "tertaut" in r.json()["detail"], r.text
+    assert not await _kas(db, lid)

@@ -413,9 +413,24 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     doc = await _ambil(doc_id)
     if doc.get("status") != MENUNGGU:
         raise _galat(409, _pesan_status(doc, "setujui"))
+    await _periksa_baris_asal(doc)
     await dual_control.tolak_bila_pelaku_sama("pindah_dana", doc, actor, doc.get("entity_id") or "",
                                               nominal=_f(doc.get("nominal")), pengaju=_pengaju(doc))
     return await _terbit(doc_id, actor, disetujui=True)
+
+
+async def _periksa_baris_asal(doc: Dict[str, Any]) -> None:
+    """G3-E1 perbaikan putaran 1 (I-2) — Pindah Dana dari mutasi: baris asalnya masih belum cocok dan masih menandai
+    dokumen ini. Baris sudah dicocokkan ke kas lain / diabaikan → menyetujui = dua gerak kas untuk satu mutasi → 409."""
+    dm = doc.get("dari_mutasi") or {}
+    if not dm.get("line_id"):
+        return
+    ln = await db.bank_statement_lines.find_one({"id": dm["line_id"]}, {"_id": 0}) or {}
+    if ln.get("status") == "unmatched" and (ln.get("dari_mutasi") or {}).get("doc_id") == doc["id"]:
+        return
+    raise _galat(409, f"Mutasi bank asal Pindah Dana {doc.get('number') or doc['id']} sudah dicocokkan ke transaksi "
+                      "lain atau tidak lagi menunggu dokumen ini. Batalkan Pindah Dana ini supaya tidak ada dua gerak "
+                      "kas untuk satu mutasi.")
 
 
 async def _terbit(doc_id: str, actor: Dict[str, Any], *, disetujui: bool) -> Dict[str, Any]:

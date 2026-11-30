@@ -157,3 +157,61 @@ test("ReconLinesTable: tanpa izin setuju tidak ada Setujui/Tolak; pintasan biaya
   expect(q(host, "recon-charge-B2")).toBeNull();
   expect(q(host, "recon-catat-B2")).not.toBeNull();
 });
+
+
+// ── Perbaikan putaran 1 — kas tertinggal, unggah bukti, Tolak pengajuan, baris terkunci ───────────────────────────────
+test("kas tertinggal (jurnal gagal): pesan + Batalkan pencatatan sebelumnya mengirim catat/batal beralasan", async () => {
+  mockGet.mockImplementation(() => Promise.resolve({ data: pilihan({ kas_tertinggal: { id: "cash_1", number: "KSC/CASH-9",
+    jenis: "biaya", account_code: "6-3000", gl_status: "failed", pesan: "Kas KSC/CASH-9 dari mutasi ini sudah tercatat …" } }) }));
+  mockReason.mockResolvedValue("salah jenis biaya");
+  mockPost.mockResolvedValue({ data: {} });
+  const host = await mount(<CatatMutasiModal line={LINE} onClose={() => {}} onDone={() => {}} />);
+  expect(q(host, "recon-catat-tertinggal").textContent).toContain("KSC/CASH-9");
+  await klik(q(host, "recon-catat-tertinggal-batal"));
+  expect(mockReason.mock.calls[0][0]).toMatchObject({ testId: "recon-catat-tertinggal-reason" });
+  const [url, body, cfg] = mockPost.mock.calls[0];
+  expect(url).toBe("/api/bank-reconciliation/lines/L1/catat/batal");
+  expect(body).toEqual({ reason: "salah jenis biaya" });
+  expect(cfg.headers["Idempotency-Key"]).toMatch(/^brcatatbatal-/);
+  expect(mockGet).toHaveBeenCalledTimes(2);   // pilihan dimuat ulang
+});
+
+test("unggah bukti: berkas dikirim ke …/lampiran lalu pilihan dimuat ulang", async () => {
+  mockGet.mockImplementation(() => Promise.resolve({ data: pilihan({ jenis: [
+    { id: "biaya_bank", label: "Biaya bank", tersedia: true, alasan: "", akun: [{ code: "6-8000", name: "" }],
+      dua_orang: true, lampiran_wajib: true }] }) }));
+  mockPost.mockResolvedValue({ data: { id: "att_1" } });
+  const host = await mount(<CatatMutasiModal line={LINE} onClose={() => {}} onDone={() => {}} />);
+  const input = q(host, "recon-catat-unggah");
+  const berkas = new File(["%PDF-1.4"], "nota.pdf", { type: "application/pdf" });
+  Object.defineProperty(input, "files", { value: [berkas] });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  await flush();
+  const [url, body] = mockPost.mock.calls[0];
+  expect(url).toBe("/api/bank-reconciliation/lines/L1/lampiran");
+  expect(body.get("file").name).toBe("nota.pdf");
+  expect(mockGet).toHaveBeenCalledTimes(2);
+});
+
+test("ReconLinesTable: Tolak pengajuan beralasan; baris terkunci tanpa Cocokkan/Abaikan/pilih", async () => {
+  const lines = [
+    { ...LINE, id: "C1", ajuan_catat: { status: "menunggu", label: "Biaya", account_code: "6-2000", nominal: 3000000,
+      diajukan_oleh: "Rina", diajukan_oleh_id: "u_rina" } },
+    { ...LINE, id: "C2", dari_mutasi: { status: "menunggu_persetujuan", label: "Pindah Dana", doc_number: "KSC/PDN-0002" } },
+    { ...LINE, id: "C3" },
+  ];
+  const onAction = jest.fn(async () => true);
+  mockReason.mockResolvedValue("akun salah, sewa");
+  const host = await mount(<ReconLinesTable lines={lines} busy="" onAction={onAction} onOpenMatch={() => {}}
+    onReload={() => {}} onError={() => {}} onNotify={() => {}} perms={{}} onCatat={() => {}} canApprove userId="u_lain" />);
+  await klik(q(host, "recon-ajuan-tolak-C1"));
+  expect(mockReason.mock.calls[0][0]).toMatchObject({ testId: "recon-ajuan-tolak-reason" });
+  expect(onAction).toHaveBeenCalledWith("C1", "catat/tolak", { reason: "akun salah, sewa" }, "Pengajuan ditolak.");
+  for (const id of ["C1", "C2"]) {
+    for (const tid of ["recon-matchbtn", "recon-ignore", "recon-pick", "recon-charge", "recon-catat"]) {
+      expect(q(host, `${tid}-${id}`)).toBeNull();
+    }
+  }
+  expect(q(host, "recon-dok-menunggu-C2").textContent).toContain("KSC/PDN-0002");
+  for (const tid of ["recon-matchbtn", "recon-ignore", "recon-pick", "recon-catat"]) expect(q(host, `${tid}-C3`)).not.toBeNull();
+});
