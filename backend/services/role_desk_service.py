@@ -10,6 +10,7 @@ Kategori kerja peran (Peran & Hak Akses › Sifat peran) dan peran Admin terkunc
 peran kustom tanpa acuan nama — memakai tata letak `rakit`: setiap sumber yang memuat antrean ber-izin KERJA dipegang
 (`desk_queue_access.KERJA_ME`), antrean disaring izin kerja itu. Tidak satu pun izin kerja = 404 (kalimat lama).
 """
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 from db import db
@@ -25,6 +26,9 @@ DESK_BY_CATEGORY = {"pengawas": "manager", "sales": "sales", "gudang": "warehous
                     "sopir": "driver"}
 #: G3-A — antrean tiap sumber (urut gambar). Semua id ada di `desk_queue_access.ME` (izin lihat) dan `KERJA_ME` (izin kerja).
 SUMBER_ANTREAN: Dict[str, tuple] = {
+    # G4-E (N5-1) — lajur Tugas di atas antrean: ada di setiap tata letak & meja rakitan (disaring `task.view`), tetapi bukan
+    # izin KERJA (`KERJA_ME` tidak memuatnya) sehingga tidak membuat Meja Saya sendiri.
+    "tugas": ("tugas_saya",),
     "eskalasi": ("eskalasi_keputusan",),
     "persetujuan": ("so_acc", "po_acc", "retur_acc", "harga_khusus"),
     "pesanan_saya": ("so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya"),
@@ -37,16 +41,16 @@ SUMBER_ANTREAN: Dict[str, tuple] = {
     "makloon": ("makloon_jalan", "makloon_tenggat"),
 }
 #: Urutan sumber pada tata letak `rakit` (sama dengan urutan tata letak bawaan yang memuatnya).
-URUTAN_SUMBER = tuple(SUMBER_ANTREAN)
+URUTAN_SUMBER = tuple(s for s in SUMBER_ANTREAN if s != "tugas")   # sumber berizin KERJA saja (rakit)
 #: G3-A — tata letak bawaan (urutan sumber sesudah "Giliran saya") = meja sebelum G3-A, per jenis meja.
 TATA_LETAK: Dict[str, tuple] = {
-    "manager": ("eskalasi", "persetujuan"),
-    "sales": ("pesanan_saya",),
-    "warehouse": ("eskalasi", "gudang"),
-    "designer": ("desain",),
-    "driver": ("kiriman",),
+    "manager": ("tugas", "eskalasi", "persetujuan"),
+    "sales": ("tugas", "pesanan_saya"),
+    "warehouse": ("tugas", "eskalasi", "gudang"),
+    "designer": ("tugas", "desain"),
+    "driver": ("tugas", "kiriman"),
     # Peran Admin terkunci (jangkar X2): meja manajer + antrean gudang (perilaku sebelum PR-T4).
-    "admin": ("eskalasi", "persetujuan", "gudang"),
+    "admin": ("tugas", "eskalasi", "persetujuan", "gudang"),
 }
 #: PR-T4 — izin lihat dokumen yang ditampilkan tiap antrean (salah satu cukup) = `QUEUE_PERMISSIONS` (diimpor di atas).
 #: G2-C2 — tabelnya kini SATU untuk tiga meja (`services/desk_queue_access.py`); nama lama menunjuk ke baris Meja Saya.
@@ -466,7 +470,7 @@ def rencana_meja(actor: Dict[str, Any], perms: Optional[Dict[str, Any]]) -> tupl
     if jenis:
         return jenis, TATA_LETAK[jenis]
     sumber = tuple(s for s in URUTAN_SUMBER if any(dqa.pegang_kerja(q, perms) for q in SUMBER_ANTREAN[s]))
-    return (RAKIT, sumber) if sumber else ("", ())
+    return (RAKIT, ("tugas", *sumber)) if sumber else ("", ())
 
 
 def _queue_allowed(q: Dict[str, Any], perms: Dict[str, List[str]]) -> bool:
@@ -496,9 +500,41 @@ async def escalation_queue(scope, ids) -> Dict[str, Any]:
         action_label="Putuskan", owner="warehouse", value_kind="count", value_label="Tugas")
 
 
+async def tugas_queue(actor: Dict[str, Any], scope: Dict[str, Any]) -> Dict[str, Any]:
+    """G4-E (N5-1) — antrean "Tugas saya": tugas TERBUKA yang ditugaskan kepada pelaku (tenggat terdekat dulu; tanpa tenggat di
+    akhir) + tugas yang menunggu pelaku PERIKSA sebagai pemberi tugas. Hanya milik pelaku sendiri (tugas orang lain ada di
+    halaman Tugas Saya, `task.view_team`). Tanpa nominal."""
+    from services import todo_service as td
+    from services.work_desk_service import _ent_q
+    uid = str(actor.get("id") or "")
+    q = {**_ent_q(scope or {}), "$or": [{"assignee_id": uid, "status": td.STATUS_TERBUKA},
+                                        {"created_by_id": uid, "assignee_id": {"$ne": uid}, "status": td.STATUS_PERIKSA}]}
+    docs = await db.todo_tasks.find(q, {"_id": 0}).sort([("due_sort", 1), ("priority_rank", 1), ("created_at", 1)]).to_list(200)
+    hari = td.hari_ini()
+    rows = []
+    for t in docs:
+        periksa = t.get("status") == td.STATUS_PERIKSA
+        lewat = bool(t.get("due_date") and not periksa and t["due_date"] < hari)
+        telat = (date.fromisoformat(hari) - date.fromisoformat(t["due_date"])).days if lewat else 0
+        dari = f"dari {t.get('created_by_name') or '—'}" if t.get("created_by_id") != uid else "tugas saya sendiri"
+        sub = " · ".join(x for x in (f"Tenggat {t['due_date']}" if t.get("due_date") else "Tanpa tenggat",
+                                     f"dikerjakan {t.get('assignee_name')}" if periksa else dari) if x)
+        rows.append(_row(ref_type="todo_task", ref_id=t["id"], number="", title=t.get("title", ""), subtitle=sub, value=0.0,
+                         age_days=telat if lewat else _age_days(t.get("created_at")),
+                         at=t["due_date"] if lewat else t.get("created_at"),
+                         badge="Perlu diperiksa" if periksa else ("Lewat tenggat" if lewat else (t.get("priority") or "normal").capitalize()),
+                         action="Periksa" if periksa else "Kerjakan", action_kind="open",
+                         extra={"priority": t.get("priority", "normal")}, entity_id=t.get("entity_id", ""),
+                         age_kind="overdue" if lewat else "wait"))
+    return _queue("tugas_saya", "Tugas saya", "Tugas manual dan berulang yang menunggu Anda — lewat tenggat tampil paling atas.",
+                  rows, action_label="Kerjakan", owner="me", value_kind="count", value_label="Tugas")
+
+
 async def _bangun_sumber(sumber: str, actor: Dict[str, Any], scope: Dict[str, Any], ids: List[str],
                         perms: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Antrean satu sumber (pembangun lama, tidak diubah)."""
+    if sumber == "tugas":
+        return [await tugas_queue(actor, scope)]
     if sumber == "eskalasi":
         return [await escalation_queue(scope, ids)]
     if sumber == "persetujuan":
@@ -534,7 +570,10 @@ async def role_desk(role: str, actor: Dict[str, Any], scope: Dict[str, Any], ids
     for s in sumber:
         queues += await _bangun_sumber(s, actor, scope, ids, perms)
     if role == RAKIT:
-        queues = [q for q in queues if q.get("id") == "giliran_saya" or dqa.pegang_kerja(str(q.get("id") or ""), perms)]
+        # `tugas_saya` bukan izin KERJA (tidak membuat meja) — hanya disaring izin lihatnya (`task.view`), gagal-tertutup.
+        queues = [q for q in queues if q.get("id") == "giliran_saya"
+                  or (q.get("id") == "tugas_saya" and _queue_allowed(q, perms or {}))
+                  or dqa.pegang_kerja(str(q.get("id") or ""), perms)]
     elif perms is not None:
         queues = [q for q in queues if _queue_allowed(q, perms)]
     from services.work_desk_service import tandai_pratinjau

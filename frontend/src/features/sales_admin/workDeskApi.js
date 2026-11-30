@@ -319,6 +319,8 @@ export const FINANCE_QUEUE_TARGET = {
 
 /** G3-A — antrean Meja Saya yang dibangun pembangun Meja Keuangan (dirakit dari izin): tujuan per antrean. */
 const ME_QUEUE_TARGET = {
+  // G4-E (N5-1) — baris "Tugas saya" membuka rincian tugas di layar Tugas Saya.
+  tugas_saya: { view: "todo-tasks", nav_id: "todo-tasks", focus_type: "todo_task" },
   opname_kas_jatuh_tempo: FINANCE_QUEUE_TARGET.opname_kas_jatuh_tempo,
 };
 

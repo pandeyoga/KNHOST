@@ -113,6 +113,7 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("finance", "uang_muka_belum_kirim"): ("harga_jual", "piutang"),
     # Meja Saya
     ("me", "giliran_saya"): None,
+    ("me", "tugas_saya"): None,                                    # G4-E (N5-1) — tugas: jumlah, tanpa nominal
     ("me", "so_acc"): ("harga_jual",), ("me", "po_acc"): ("harga_beli",),
     ("me", "retur_acc"): ("harga_jual", "harga_beli"),           # campuran — per baris lewat ANTREAN_PER_REF
     ("me", "harga_khusus"): ("harga_jual",),
@@ -296,6 +297,9 @@ KUNCI_PIUTANG_PESANAN = frozenset({"debit", "credit", "balance", "opening_balanc
 PIUTANG_PESANAN = ("harga_jual", "piutang")
 #: Meja Kredit (`/credit-desk`): baris jenis ini bernilai PER PESANAN (nilai pesanan ditahan/ditolak, izin kredit pesanan).
 MEJA_KREDIT_BARIS_PESANAN = frozenset({"pesanan_ditahan", "pesanan_ditolak", "izin_kredit"})
+#: Penjualan Saya (G4-E, N2-b) — kunci uang layar "Penjualan Saya": total pesanan (harga jual) + outstanding/eksposur/total tagihan
+#: (piutang; M36 d: sisa tagihan satu rantai dengan harga jual). `jumlah` bukan uang (jumlah SO/pelanggan).
+KUNCI_PENJUALAN_SAYA = KUNCI_PENJUALAN | frozenset({"exposure", "total"})
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
                        "nilai_total", "harga_bahan", "unit_cost"})
@@ -341,6 +345,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
                         "di": ("order_history", "document_history", "special_price_history", "sample_history",
                                "stats", "orders", "recent_orders")},
     "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
+    "penjualan_saya": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN_SAYA, "pola": True, "teks": True},
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "setor_pajak": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_SETOR_PAJAK, "pola": True, "teks": True},
     "catat_mutasi": {"kelompok": ("kas_bank",), "kunci": KUNCI_CATAT_MUTASI, "pola": True, "teks": True},
@@ -392,6 +397,7 @@ JALUR: List[Tuple[str, str]] = [
     # M-5 (sapuan semua GET) — riwayat komisi per periode memuat omzet pesanan sales (komisi = % × omzet, rantai M36 d).
     (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard|commission-history)$", "kpi_penjualan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
+    (r"^/api/penjualan-saya(/|$)", "penjualan_saya"),   # G4-E (N2-b)
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
     (r"^/api/tax/remittances(/|$)", "setor_pajak"),
     # M-3 — G3-E1 catat dari mutasi (pilihan jenis + pencatatan/persetujuan) dan G3-E2 aset tetap (daftar, ringkasan,

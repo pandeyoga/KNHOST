@@ -1244,6 +1244,28 @@ for _role, _mods in G3E1_DEFAULT_PAIRS.items():
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
+# G4-E (N5-1, permintaan pemilik 29 Nov; keputusan O4-2 "pemegang izin beri tugas, dengan cakupan") — TUGAS manual &
+# berulang (modul akses "Tugas Saya", menu `todo-tasks`, antrean `tugas_saya` Meja Saya). Sumber daya baru `task`:
+#   * `view`            — melihat & menyelesaikan tugas yang DITUGASKAN KEPADA saya atau yang saya buat, memberi komentar;
+#   * `create`          — membuat tugas untuk DIRI SENDIRI;
+#   * `assign`          — menugaskan ke ORANG LAIN di PT yang sama (tugas baru atau menugaskan ulang);
+#   * `view_team`       — melihat tugas orang lain dalam cakupan data peran (milik sendiri / tim / semua);
+#   * `template_manage` — mengelola templat tugas berulang (jadwal, penerima akun atau pemegang izin).
+# Bawaan: SEMUA peran bawaan memegang `view` + `create` (daftar tugas pribadi tiap staf); Admin dan Manajer memegang semua
+# aksi (Finance setara Manajer lewat K-FIN-01 di bawah). Peran lain tidak menugaskan orang lain sampai Admin
+# mengaturnya di Peran & Hak Akses. Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules`
+# (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+G4E_TASK_ACTIONS = ("view", "create", "assign", "view_team", "template_manage")
+G4E_DEFAULT_PAIRS = {r: {"task": ("view", "create")} for r in DEFAULT_PERMISSIONS}
+for _r in ("admin", "manager"):
+    G4E_DEFAULT_PAIRS[_r] = {"task": G4E_TASK_ACTIONS}
+for _role, _mods in G4E_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
 # K-FIN-01 (keputusan pemilik 17 Nov 2026 malam, kata-kata asli: "untuk sekarang finance juga memiliki akses yang sama
 # dengan manager dan jangan dipisah") — izin bawaan peran Finance = izin bawaan peran Manajer (SEMUA sumber daya & aksi),
 # ditambah izin bawaan Finance sendiri yang tidak dimiliki Manajer (keputusan pemilik sebelumnya: `gl_mapping.update`

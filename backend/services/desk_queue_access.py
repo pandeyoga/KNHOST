@@ -112,6 +112,9 @@ SALES_ADMIN: Dict[str, List[Alternatif]] = {
 #: Meja Saya (`GET /api/desks/me`, `role_desk_service`) — PR-T4: izin LIHAT dokumen antrean (salah satu cukup).
 ME: Dict[str, List[Alternatif]] = {
     "giliran_saya": SELALU,
+    # G4-E (N5-1) — tugas manual & berulang yang ditugaskan kepada saya (atau menunggu saya periksa). Tidak ada baris di
+    # `KERJA_ME`: tugas tidak membuat Meja Saya bagi peran yang tidak punya meja (halaman Tugas Saya yang melayaninya).
+    "tugas_saya": salah_satu(("task", "view")),
     "so_acc": salah_satu(("order", "view")), "po_acc": salah_satu(("purchase_order", "view")),
     "retur_acc": salah_satu(("sales_return", "view"), ("purchase_return", "view")),
     "harga_khusus": salah_satu(("price_approval", "view")),

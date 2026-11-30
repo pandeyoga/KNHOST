@@ -361,7 +361,7 @@ export const ROLE_NAV = {
       "gudang", "wms-operations", "logistics",
       "document-center", "doc-trace",
     ],
-    remove: ["orders", "amendments", "returns", "return-policies", "special-orders", "internal-requests", "keep-pending"],
+    remove: ["orders", "amendments", "returns", "return-policies", "special-orders", "internal-requests", "keep-pending", "my-sales"],
   },
   // P05 IMP-16 — MD Quality & QC: layar SPK Inspeksi (QC juga antrean karantina kedatangan).
   // 23 Okt — keduanya bekerja di menu Kualitas (dulu lewat Gudang › Operasi Gudang).

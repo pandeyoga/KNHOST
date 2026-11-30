@@ -407,6 +407,10 @@ from routers import petty_float as _petty_float  # noqa: E402 — Kas & Bank 3 d
 app.include_router(_petty_float.router)
 from routers import tax_remittances as _tax_remittances  # noqa: E402 — G1-B Setor pajak (PPN, PPh 23, PPh 4(2))
 app.include_router(_tax_remittances.router)
+from routers import penjualan_saya as _penjualan_saya  # noqa: E402 — G4-E (N2-b) layar Penjualan Saya
+app.include_router(_penjualan_saya.router)
+from routers import todo as _todo  # noqa: E402 — G4-E (N5-1) Tugas Saya (manual & berulang)
+app.include_router(_todo.router)
 
 
 @app.get("/api/")

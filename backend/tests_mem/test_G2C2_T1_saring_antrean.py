@@ -51,7 +51,7 @@ async def test_setiap_antrean_pembangun_punya_baris_tabel():
     sa = _queue_ids_in(wds.sales_admin_desk)
     me = set()
     for fn in (rds._turn_queue, rds.manager_queues, rds.sales_queues, rds.warehouse_queues, rds.return_receipt_qc_queue,
-               rds.designer_queues, rds.driver_queues, rds.escalation_queue, wds.opname_kas_queue, wds.makloon_queues):
+               rds.designer_queues, rds.driver_queues, rds.escalation_queue, rds.tugas_queue, wds.opname_kas_queue, wds.makloon_queues):   # G4-E: + tugas_queue
         me |= _queue_ids_in(fn)
     assert len(fin) >= 15 and len(sa) >= 14 and len(me) >= 17
     assert fin - set(dqa.FINANCE) == set(), "antrean Meja Keuangan tanpa baris tabel"

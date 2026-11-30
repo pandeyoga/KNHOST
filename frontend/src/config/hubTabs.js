@@ -21,6 +21,8 @@ export const HUB_TABS = {
   "sales-orders": [
     { view: "orders",            label: "Pesanan (SO)",          roles: ["admin", "sales", "manager"] },
     // UAT 24 Okt (P13.3) — Keep & Pending dulu hanya kartu di Beranda; sales melihat SO MILIKNYA saja (server).
+    // G4-E (N2-b) — pesanan, retur, dan outstanding milik sendiri dalam satu layar (server: order.view; retur: + sales_return.view).
+    { view: "my-sales",         label: "Penjualan Saya",        roles: ["admin", "sales", "manager"] },
     { view: "keep-pending",      label: "Keep & Pending",        roles: ["admin", "sales", "manager"] },
     { view: "amendments",        label: "Koreksi & Amandemen",   roles: ["admin", "sales", "manager"] },
     // L08 — "Retur & Barang Sisa" PINDAH ke menu tunggal "Retur" (hub returns-hub).

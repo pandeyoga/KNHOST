@@ -697,6 +697,8 @@
 "GET /tax/pph-records": {"salah_satu": [], "semua": [["accounting", "view"]]},
 "GET /tax/summary": {"salah_satu": [], "semua": [["accounting", "view"]]},
 "GET /tax/vat-summary": {"salah_satu": [], "semua": [["input_tax", "view"]]},
+"GET /todo/tasks": {"salah_satu": [], "semua": [["task", "view"], ["task", "view"]]},
+"GET /todo/templates": {"salah_satu": [], "semua": [["task", "template_manage"]]},
 "GET /transfers": {"salah_satu": [], "semua": [["transfer", "view"]]},
 "GET /transfers/*": {"salah_satu": [], "semua": [["transfer", "view"]]},
 "GET /transfers/*/receipt": {"salah_satu": [], "semua": [["transfer", "view"]]},

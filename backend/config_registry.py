@@ -1048,3 +1048,4 @@ import config_catalog_insentif  # noqa: E402,F401  (KM-T1 — definisi angka ins
 import config_catalog_kredit  # noqa: E402,F401  (CR-T3 — gerbang kredit: titik periksa, eksposur, izin kredit)
 import config_catalog_tax  # noqa: E402,F401  (G1-B TAX-S — jenis setor pajak & pagar kas manual)
 import config_catalog_aset  # noqa: E402,F401  (G3-E2 AT-1 — kategori aset, bulan pertama, penyusutan otomatis)
+import config_catalog_tugas  # noqa: E402,F401  (G4-E N5-1 — tugas manual & berulang)
