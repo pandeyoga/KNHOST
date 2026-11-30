@@ -152,3 +152,81 @@ async def test_R1_T2M1_lokasi_dibaca_dari_rekening_saat_catat(klien, db, pt, kas
     assert r.status_code == 200 and j["status"] == "menunggu_persetujuan", r.text
     assert j["kontrol_potret"]["location_id"] == "loc_r1_b" and j["kontrol_potret"]["batas_nominal"] == 300_000
     assert j["location_id"] == "loc_r1_b"
+
+
+# ── T3 M1 — Ajukan klaim: klaim dulu, potret & periksa dokumen yang diklaim; ubah/lampiran menolak klaim ──────────────
+@pytest.fixture(scope="module")
+async def karyawan(pt, akun, sesi, peran_tanpa_acuan):
+    rid = await peran_tanpa_acuan({"reimbursement": ["view", "create"]}, label="Karyawan Klaim R1 G5C")
+    u = await akun(rid, entitas=(pt["id"],))
+    return {"u": u, "aktor": {"id": u["id"], "name": u["name"]}, "h": await sesi(u, entitas=pt["id"])}
+
+
+async def _klaim(klien, h, amount=200_000, **kw):
+    r = await klien.post(RMB, headers={**h, "Idempotency-Key": f"g5cr1-rmb-{next(_n)}"},
+                         json={"lines": [{"tanggal": HARI, "category": "atk", "uraian": "Materai R1",
+                                          "amount": amount}], "cara_bayar": "finance", **kw})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _baris(amount):
+    return {"lines": [{"tanggal": HARI, "category": "atk", "uraian": "Materai R1", "amount": amount}]}
+
+
+async def test_R1_T3M1_ubah_di_jendela_ajukan_ditolak_potret_dari_dokumen_diklaim(klien, db, pt, karyawan,
+                                                                                 monkeypatch):
+    from services import atomic_claim
+    from services import dual_control
+    from services import reimbursement_service as rms
+    await resolver.set_value("kontrol.reimbursement.batas_nominal", 300_000, scope_type="entity", scope_id=pt["id"],
+                             actor="uji", reason="uji G5-C R1")
+    try:
+        c = await _klaim(klien, karyawan["h"])
+        asli = dual_control.potret_keputusan
+        ubah: dict = {}
+
+        async def potret_lalu_ubah(aksi, eid, nominal, **kw):
+            if aksi == "reimbursement":
+                try:
+                    await rms.ubah(c["id"], _baris(900_000), karyawan["aktor"])
+                    ubah["status"] = 200
+                except HTTPException as exc:
+                    ubah["status"], ubah["detail"] = exc.status_code, exc.detail
+            return await asli(aksi, eid, nominal, **kw)
+        monkeypatch.setattr(dual_control, "potret_keputusan", potret_lalu_ubah)
+        r = await klien.post(f"{RMB}/{c['id']}/ajukan", headers=karyawan["h"])
+        monkeypatch.setattr(dual_control, "potret_keputusan", asli)
+        assert r.status_code == 200, r.text
+        j = r.json()
+        assert ubah["status"] == 409 and "sedang diproses" in ubah["detail"], ubah
+        assert j["status"] == "diajukan" and j["total"] == 200_000 and j["kontrol_potret"]["nominal"] == 200_000
+
+        # ubah yang mendarat SEBELUM klaim → potret dinilai atas total baru
+        c2 = await _klaim(klien, karyawan["h"])
+        asli_klaim = atomic_claim.claim
+
+        async def ubah_lalu_klaim(coll, doc_id, action, **kw):
+            if action == "reimbursement_ajukan":
+                await rms.ubah(doc_id, _baris(900_000), karyawan["aktor"])
+            return await asli_klaim(coll, doc_id, action, **kw)
+        monkeypatch.setattr(atomic_claim, "claim", ubah_lalu_klaim)
+        r = await klien.post(f"{RMB}/{c2['id']}/ajukan", headers=karyawan["h"])
+        monkeypatch.setattr(atomic_claim, "claim", asli_klaim)
+        j = r.json()
+        assert r.status_code == 200 and j["total"] == 900_000, r.text
+        assert j["kontrol_potret"]["nominal"] == 900_000 and j["kontrol_potret"]["dua_orang"] is True
+    finally:
+        await resolver.clear_layer("kontrol.reimbursement.batas_nominal", scope_type="entity", scope_id=pt["id"],
+                                   actor="uji", reason="uji G5-C R1 selesai")
+
+
+async def test_R1_T3M1_lampiran_dan_ubah_klaim_ditolak_selama_klaim(klien, db, pt, karyawan):
+    c = await _klaim(klien, karyawan["h"])
+    await db.reimbursement_claims.update_one({"id": c["id"]}, {"$set": {"saga_lock": {"action": "x", "token": "lk"}}})
+    r = await klien.post(f"{RMB}/{c['id']}/lampiran", headers=karyawan["h"],
+                         files={"file": ("nota.png", b"\x89PNG\r\n\x1a\n" + b"0" * 64, "image/png")})
+    assert r.status_code == 409 and "sedang diproses" in r.json()["detail"], r.text
+    r = await klien.patch(f"{RMB}/{c['id']}", headers=karyawan["h"], json={"catatan": "ubah saat diklaim"})
+    assert r.status_code == 409 and "sedang diproses" in r.json()["detail"], r.text
+    await db.reimbursement_claims.update_one({"id": c["id"]}, {"$unset": {"saga_lock": ""}})

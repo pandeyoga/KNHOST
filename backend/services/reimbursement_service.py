@@ -342,12 +342,24 @@ async def buat(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, i
     return _bentuk(await _ambil(doc_id))
 
 
+PESAN_DIKLAIM = ("Klaim {nomor} sedang diproses (diajukan atau disetujui), jadi isi dan buktinya tidak bisa diubah "
+                 "sekarang. Muat ulang sebentar lagi.")
+
+
+def _tolak_bila_diklaim(doc: Dict[str, Any]) -> None:
+    """G5-C R1 (T3 M1) — klaim berklaim (`saga_lock`: Ajukan/Setujui/Bayar/Anulir sedang berjalan) tidak boleh diubah
+    isi/buktinya."""
+    if doc.get("saga_lock"):
+        raise _galat(409, PESAN_DIKLAIM.format(nomor=_nomor(doc)))
+
+
 async def ubah(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     doc = await _ambil(doc_id)
     if doc.get("status") != DRAF:
         raise _galat(409, f"Klaim {_nomor(doc)} sudah diajukan, jadi isinya tidak bisa diubah.")
     if not pengaju_sendiri(doc, actor):
         raise _galat(403, "Hanya pembuat klaim ini yang bisa mengubah drafnya.")
+    _tolak_bila_diklaim(doc)
     eid = doc["entity_id"]
     upd: Dict[str, Any] = {}
     if payload.get("karyawan") is not None:
@@ -361,9 +373,11 @@ async def ubah(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> D
     if payload.get("catatan") is not None:
         upd["catatan"] = str(payload["catatan"]).strip()[:500]
     res = await db[COLL].find_one_and_update(
-        {"id": doc_id, "status": DRAF}, {"$set": {**upd, "updated_at": now_iso()}, "$push": {"jejak": _jejak("ubah", actor)}},
+        {"id": doc_id, "status": DRAF, "saga_lock": {"$exists": False}},
+        {"$set": {**upd, "updated_at": now_iso()}, "$push": {"jejak": _jejak("ubah", actor)}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not res:
+        _tolak_bila_diklaim(await _ambil(doc_id))
         raise _galat(409, f"Klaim {_nomor(doc)} berubah saat disimpan. Muat ulang.")
     return _bentuk(res)
 
@@ -375,6 +389,7 @@ async def tambah_lampiran(doc_id: str, filename: str, content_type: str, data: b
     doc = await _ambil(doc_id)
     if doc.get("status") != DRAF:
         raise _galat(409, f"Klaim {_nomor(doc)} sudah diajukan, jadi lampirannya tidak bisa diubah.")
+    _tolak_bila_diklaim(doc)
     try:
         ct = storage.validate_upload(filename, content_type, len(data), data[:16])
     except ValueError as exc:
@@ -385,13 +400,14 @@ async def tambah_lampiran(doc_id: str, filename: str, content_type: str, data: b
     att = {"id": att_id, "filename": filename or "lampiran", "content_type": ct, "size": len(data), "path": path,
            "uploaded_by": (actor or {}).get("name") or "", "uploaded_by_id": (actor or {}).get("id") or "",
            "uploaded_at": now_iso()}
-    res = await db[COLL].update_one({"id": doc_id, "status": DRAF},
+    res = await db[COLL].update_one({"id": doc_id, "status": DRAF, "saga_lock": {"$exists": False}},
                                     {"$push": {"lampiran": att}, "$set": {"updated_at": now_iso()}})
     if not res.modified_count:
         try:
             await storage.delete_object(path)
         except Exception:  # noqa: BLE001
             pass
+        _tolak_bila_diklaim(await _ambil(doc_id))
         raise _galat(409, f"Klaim {_nomor(doc)} sudah diajukan, jadi lampirannya tidak bisa diubah.")
     return {k: v for k, v in att.items() if k != "path"}
 
@@ -414,9 +430,11 @@ async def hapus_lampiran(doc_id: str, att_id: str, actor: Dict[str, Any]) -> Dic
     att = next((a for a in (doc.get("lampiran") or []) if a.get("id") == att_id), None)
     if not att:
         raise _galat(404, "Lampiran tidak ditemukan")
-    res = await db[COLL].update_one({"id": doc_id, "status": DRAF},
+    _tolak_bila_diklaim(doc)
+    res = await db[COLL].update_one({"id": doc_id, "status": DRAF, "saga_lock": {"$exists": False}},
                                     {"$pull": {"lampiran": {"id": att_id}}, "$set": {"updated_at": now_iso()}})
     if not res.modified_count:
+        _tolak_bila_diklaim(await _ambil(doc_id))
         raise _galat(409, f"Klaim {_nomor(doc)} sudah diajukan, jadi lampirannya tidak bisa diubah.")
     try:
         await storage.delete_object(att.get("path", ""))
@@ -427,6 +445,10 @@ async def hapus_lampiran(doc_id: str, att_id: str, actor: Dict[str, Any]) -> Dic
 
 # ── Ajukan ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def ajukan(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """`POST …/{id}/ajukan` — G5-C R1 (T3 M1): KLAIM DULU, lalu bukti wajib, cara bayar, jalur gaji, dan potret dua
+    orang dinilai atas dokumen YANG DIKLAIM (`ubah`/lampiran menolak klaim berklaim) → `diajukan`. Gagal → klaim
+    dilepas tanpa tulisan."""
+    from services import atomic_claim as _saga
     from services import dual_control
     doc = await _ambil(doc_id)
     if doc.get("status") == DIAJUKAN:
@@ -435,21 +457,25 @@ async def ajukan(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         raise _galat(409, f"Klaim {_nomor(doc)} sudah {STATUS_LABEL.get(doc.get('status'), '').lower()}.")
     if not pengaju_sendiri(doc, actor):
         raise _galat(403, "Hanya pembuat klaim ini yang bisa mengajukannya.")
-    eid = doc["entity_id"]
-    if await aturan_lampiran(eid) == "selalu" and not (doc.get("lampiran") or []):
-        raise _galat(400, PESAN_LAMPIRAN)
-    if doc.get("cara_bayar") not in await cara_bayar_boleh(eid):
-        raise _galat(409, PESAN_CARA_TUTUP.format(cara=CARA_LABEL.get(doc.get("cara_bayar"), "").lower(),
-                                                  pt=await _nama_pt(eid)))
-    await _periksa_jalur_gaji(doc)
-    potret = await dual_control.potret_keputusan(AKSI, eid, _f(doc.get("total")))
-    res = await db[COLL].find_one_and_update(
-        {"id": doc_id, "status": DRAF, "saga_lock": {"$exists": False}},
-        {"$set": {"status": DIAJUKAN, "kontrol_potret": potret, "diajukan_pada": now_iso(), "updated_at": now_iso()},
-         "$push": {"jejak": _jejak("ajukan", actor)}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if not res:
-        raise _galat(409, f"Klaim {_nomor(doc)} berubah saat diajukan. Muat ulang.")
+    lk = await _saga.claim(COLL, doc_id, "reimbursement_ajukan", precondition={"status": DRAF},
+                           actor=(actor or {}).get("name") or "",
+                           detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
+    token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    try:
+        eid = lk["entity_id"]
+        if await aturan_lampiran(eid) == "selalu" and not (lk.get("lampiran") or []):
+            raise _galat(400, PESAN_LAMPIRAN)
+        if lk.get("cara_bayar") not in await cara_bayar_boleh(eid):
+            raise _galat(409, PESAN_CARA_TUTUP.format(cara=CARA_LABEL.get(lk.get("cara_bayar"), "").lower(),
+                                                      pt=await _nama_pt(eid)))
+        await _periksa_jalur_gaji(lk)
+        potret = await dual_control.potret_keputusan(AKSI, eid, _f(lk.get("total")))
+        upd = _saga.finish_set({"status": DIAJUKAN, "kontrol_potret": potret, "diajukan_pada": now_iso(),
+                                "updated_at": now_iso()})
+        upd["$push"] = {"jejak": _jejak("ajukan", actor)}
+        await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
+    finally:
+        await _saga.release(COLL, doc_id, token)
     return await rincian(doc_id)
 
 
