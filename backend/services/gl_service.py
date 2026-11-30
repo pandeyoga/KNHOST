@@ -4112,6 +4112,14 @@ async def post_amendment_debit_note(note: Dict[str, Any]) -> Optional[Dict[str, 
         ref={"order_id": note.get("order_id"), "order_number": note.get("order_number")})
 
 
+def _baris_pelanggan(lines: List[Dict[str, Any]], customer_id: str) -> List[Dict[str, Any]]:
+    """G6-D — pelanggan pemanggil di SETIAP baris (`_cap_pihak` hanya mempertahankannya di baris akun pihak berjenis
+    pelanggan; akun lain dibuang). Tanpa `customer_id` → baris apa adanya (pemeta dokumen)."""
+    if not customer_id:
+        return lines
+    return [{**ln, "party_type": "pelanggan", "party_id": customer_id} for ln in lines]
+
+
 async def post_store_credit_redemption(*, redemption_id: str, entity_id: str, amount: float,
                                         customer_label: str = "", date: str = "",
                                         advance: float = 0.0, customer_id: str = "") -> Optional[Dict[str, Any]]:
@@ -4135,7 +4143,9 @@ async def post_store_credit_redemption(*, redemption_id: str, entity_id: str, am
     if advance > 0:
         lines.append({"account_code": ACC_UANG_MUKA_PELANGGAN, "debit": 0.0, "credit": advance,
                       "description": f"Uang muka pesanan belum dikirim via store credit {lbl}"})
-    # G6-D T3 — jurnal ini terbit SEBELUM dokumen penebusannya disimpan: pelanggan dari pemanggil (`ref.customer_id`).
+    # G6-D T3 — jurnal ini terbit SEBELUM dokumen penebusannya disimpan: pelanggan dari pemanggil. Putaran 1 (tinjauan
+    # T3 U3) — di BARIS (`party_src="pemanggil"`), bukan hanya `ref.customer_id` (yang dibaca pemeta dokumen).
+    lines = _baris_pelanggan(lines, customer_id)
     return await _insert_entry(
         lines=lines, description=f"Redeem store credit {lbl}",
         date=date or now_iso(), source_type="store_credit_redeem",
@@ -4169,7 +4179,8 @@ async def post_store_credit_adjust(*, adjust_id: str, entity_id: str, amount_sig
              "description": f"Pendapatan store credit hangus {lbl}"},
         ]
     # G6-D T3 — penyesuaian tidak punya dokumen selain baris buku saldo kredit (ditulis sesudah jurnal): pelanggan dari
-    # pemanggil (`ref.customer_id`).
+    # pemanggil, di baris (putaran 1) + `ref.customer_id`.
+    lines = _baris_pelanggan(lines, customer_id)
     return await _insert_entry(
         lines=lines, description=f"Penyesuaian store credit {lbl}",
         date=date or now_iso(), source_type="store_credit_adjust",

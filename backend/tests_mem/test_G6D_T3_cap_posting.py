@@ -5,7 +5,7 @@
 Pemeta yang gagal tidak menggagalkan posting. Pengaturan `gl.pihak_wajib_akun_kontrol` (`laporkan` bawaan | `tolak`):
 `tolak` → baris akun WAJIB tanpa pihak = jurnal gagal (dokumen masuk Posting Gagal); reklas pindah saldo (`campuran`)
 tidak ditolak. Pembalik (P7) menyalin pihak baris asal. Saldo kredit: jurnal terbit sebelum dokumennya → pelanggan dari
-pemanggil (`ref.customer_id`).
+pemanggil di baris (`party_src="pemanggil"`) + `ref.customer_id`.
 
 Persiapan: PT `ent_ksc`/`ent_kanda`; rekening transfer = ALUR `POST /api/bank-accounts`; pelanggan, pemasok, tagihan =
 FIXTURE (+ `gl_service.post_vendor_bill`); kwitansi titipan & bayar tagihan = ALUR API.
@@ -99,12 +99,72 @@ async def test_G6D_T3_U2_tagihan_dan_bayar_lebih_berpihak(klien, db, kepala_admi
 
 
 async def test_G6D_T3_U3_saldo_kredit_pelanggan_dari_pemanggil(db, dunia):
+    """Sesuaikan & tebus saldo kredit: jurnal terbit SEBELUM baris buku/dokumennya → pihak dari pemanggil
+    (`party_src="pemanggil"`) pada baris 2-1450 dan lawannya yang berakun pihak (piutang / uang muka pelanggan)."""
     from services import store_credit_service as scs
     e = await scs.adjust(customer_id=CUS, entity_id=KSC, amount_signed=75_000, note="uji G6-D T3", actor={"name": "uji"})
     je = await db.journal_entries.find_one({"id": e["journal_entry_id"]}, {"_id": 0})
     ln = next(x for x in je["lines"] if x["account_code"] == "2-1450")
-    assert (ln["party_type"], ln["party_id"], ln["party_status"]) == ("pelanggan", CUS, "ada"), ln
+    assert _pihak(ln) == ("pelanggan", CUS, "pemanggil", "ada"), ln
     assert je["ref"]["customer_id"] == CUS
+    # tebus untuk pesanan belum terkirim (Dr 2-1450 / Cr 2-1400 uang muka pesanan)
+    so = {"id": _id("so"), "number": "SO-G6D3-TEBUS", "entity_id": KSC, "customer_id": CUS, "customer_name": "Toko",
+          "status": "confirmed", "grand_total": 50_000.0, "total_amount": 50_000.0, "ppn_amount": 0.0, "payments": [],
+          "paid_total": 0.0, "payment_status": "unpaid", "payment_term_code": "NET30", "payment_term_days": 30,
+          "items": [], "created_at": now_iso(), "confirmed_at": now_iso()}
+    await db.sales_orders.insert_one(dict(so))   # FIXTURE
+    red = await scs.redeem(customer_id=CUS, entity_id=KSC, amount=50_000,
+                           allocations=[{"order_id": so["id"], "amount": 50_000}], actor={"name": "uji"})
+    je = await db.journal_entries.find_one({"source_type": "store_credit_redeem", "source_id": red["id"]}, {"_id": 0})
+    berpihak = {ln["account_code"]: _pihak(ln) for ln in je["lines"]}
+    assert berpihak == {"2-1450": ("pelanggan", CUS, "pemanggil", "ada"),
+                        "2-1400": ("pelanggan", CUS, "pemanggil", "ada")}, je["lines"]
+
+
+async def test_G6D_T3_U2b_ump_dibayar_berpihak(klien, db, kepala_admin, dunia):
+    """Brief U2: bayar Uang Muka Pemasok (UMP) → kas Dr akun uang muka (1-1400 sampai PT pindah saldo) berpihak P."""
+    r = await klien.post("/api/supplier-prepayments", headers=kepala_admin, json={
+        "pihak_jenis": "pemasok", "pihak_id": SUP, "amount": 120_000, "alasan": "DP pesanan benang G6-D T3"})
+    assert r.status_code == 200, r.text
+    uid = r.json()["id"]
+    assert (await klien.post(f"/api/supplier-prepayments/{uid}/submit", headers=kepala_admin)).status_code == 200
+    r = await klien.post(f"/api/supplier-prepayments/{uid}/approve", headers=kepala_admin)
+    assert r.status_code == 200, r.text
+    r = await klien.post(f"/api/supplier-prepayments/{uid}/pay", headers=kepala_admin, json={
+        "account_id": dunia["rek"], "txn_date": HARI_INI, "method": "transfer"})
+    assert r.status_code == 200 and r.json()["gl_status"] == "posted", r.text
+    kas = await db.cash_transactions.find_one({"ref_type": "supplier_prepayment", "ref_id": uid}, {"_id": 0})
+    je = await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": kas["id"]}, {"_id": 0})
+    ln = next(x for x in je["lines"] if x["account_code"] == r.json()["akun_kode"])
+    assert r.json()["akun_kode"] in ("1-1400", "1-1410") and _pihak(ln) == ("pemasok", SUP, "dokumen", "ada"), ln
+
+
+async def test_G6D_T3_U4b_pembalik_dialihkan_ke_1410_membawa_pemasok(db, dunia, monkeypatch):
+    """Brief U4 (probe P4): batal kas uang muka pemasok LAMA (1-1400, tanpa bidang pihak) sesudah PT memindah saldo uang
+    muka pemasok → baris pembalik dialihkan ke 1-1410 dan membawa pemasok P dari dokumen."""
+    from services import gl_service as gl
+    from services import supplier_advance_mode as mode
+    vb, txn = _id("vb"), _id("cash")
+    await db.vendor_bills.insert_one(_tagihan(vb, 1_000))   # FIXTURE
+    await db.cash_transactions.insert_one({"id": txn, "entity_id": KSC, "ref_type": "ap_advance", "ref_id": vb,
+                                           "direction": "out", "amount": 500.0})
+    je = await gl._insert_entry(lines=[{"account_code": "1-1400", "debit": 500, "credit": 0},   # noqa: SLF001
+                                       {"account_code": "1-1100", "debit": 0, "credit": 500}],
+                                description="kas uang muka", date=now_iso(), source_type="cash_transaction",
+                                source_id=txn, entity_id=KSC, created_by="uji")
+    await db.journal_entries.update_one({"id": je["id"]}, {"$unset": {   # jurnal LAMA (pra-G6-D)
+        "lines.0.party_type": "", "lines.0.party_id": "", "lines.0.party_src": "", "lines.0.party_status": ""}})
+
+    async def _sejak(eid):
+        return "9999-12-31T00:00:00"
+
+    async def _aktif(eid):
+        return True
+    monkeypatch.setattr(mode, "aktif_sejak", _sejak)
+    monkeypatch.setattr(mode, "aktif", _aktif)
+    rev = (await gl.reverse_document("cash_transaction", txn, reason="uji batal", rev_suffix="_void"))[0]
+    assert [(ln["account_code"], ln["credit"]) + _pihak(ln) for ln in rev["lines"]][0] == (
+        "1-1410", 500.0, "pemasok", SUP, "dokumen", "ada"), rev["lines"]
 
 
 async def test_G6D_T3_U4_pembalik_menyalin_pihak_baris_asal(db, dunia):
