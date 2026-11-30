@@ -243,7 +243,7 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
     `price` hanya `order.view`, `billed_amount` hanya `payment_plan.view`, selain itu `null`.
 - **`penalties` / `cases`** — baris sumber (`safe_doc` / `finance_case_service._enrich`), urut `created_at −1`.
 
-- [ ] **Step 1: Tulis uji gagal** `test_KP1_kartu_pelanggan.py` (fixture `klien`, `kepala_admin`, `akun`, `sesi`,
+- [x] **Step 1: Tulis uji gagal** `test_KP1_kartu_pelanggan.py` (fixture `klien`, `kepala_admin`, `akun`, `sesi`,
   `peran_tanpa_acuan`, `peran_manajer_kosong`; nama `test_KP1_…`):
   - `U1_semua_vs_terbuka` (lunas+terkirim, bersisa, lunas `partially_shipped`, batal, draf, sample → Semua 5, Terbuka 2);
     `U2_halaman_dan_barang` (12 SO → halaman 2 berisi 2, `total` 12; 25 barang → 20 + 5; `shipped_qty` = Σ dua SJ).
@@ -256,10 +256,10 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   - `U11_denda_kasus_terbuka` (`issued`/`adjusted` vs `paid`/`waived`/`draft`; kasus terbuka vs selesai);
     `U9_harga_ganda_tidak_ditebak` (RF1); `U10_kunci_kelompok_sj` (RF2); `U12_halaman_di_luar_jangkauan` (RF4);
     `U13_indeks_shipments_order_id`.
-- [ ] **Step 2:** `cd backend && python -m pytest tests_mem/test_KP1_kartu_pelanggan.py -n 0 -q` → FAIL.
-- [ ] **Step 3:** implementasi `terbuka_pesanan|denda|kasus`, pembangun, router tipis, indeks, bagian, harapan U8b.
-- [ ] **Step 4:** uji tugas + `test_MNT3_kartu_pintu.py`, `test_CRT2_jadwal_saldo.py`, `test_CRT5_meja_kredit.py` → PASS.
-- [ ] **Step 5: Commit** `feat(kartu): daftar kartu pelanggan berhalaman — pesanan & surat jalan berbarang, denda, kasus`.
+- [x] **Step 2:** `cd backend && python -m pytest tests_mem/test_KP1_kartu_pelanggan.py -n 0 -q` → FAIL.
+- [x] **Step 3:** implementasi `terbuka_pesanan|denda|kasus`, pembangun, router tipis, indeks, bagian, harapan U8b.
+- [x] **Step 4:** uji tugas + `test_MNT3_kartu_pintu.py`, `test_CRT2_jadwal_saldo.py`, `test_CRT5_meja_kredit.py` → PASS.
+- [x] **Step 5: Commit** `feat(kartu): daftar kartu pelanggan berhalaman — pesanan & surat jalan berbarang, denda, kasus`.
 
 ### Task 2: Server — daftar kartu pemasok berhalaman + Penerimaan (GRN) + `/360` tanpa larik penuh
 
@@ -296,7 +296,7 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 - **`supplier_card`** — buang `bills`, `payments`, `contra_bons`, `landed_costs`; tambah `counts: {tagihan, kontrabon,
   pembayaran, retur}` (`None` tanpa izin); `payables` tetap.
 
-- [ ] **Step 1: Tulis uji gagal** `test_KP1_kartu_pemasok.py` (nama `test_KP1_…`):
+- [x] **Step 1: Tulis uji gagal** `test_KP1_kartu_pemasok.py` (nama `test_KP1_…`):
   - `U20_tagihan`: posted bersisa / paid / cancelled / draft → 4 vs 1; `outstanding` benar; 25 barang → 20 + 5.
   - `U21_kontrabon_po_retur_terbuka` (tabel putusan); `U22_pembayaran` (12 pembayaran, 1 `voided` → `total` 11, terbaru dulu).
   - `U23_penerimaan_pagar_lokasi` (`wms.location_scope_enforced` nyala; akun kategori `gudang` berpagar tak melihat GRN
@@ -304,13 +304,13 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   - `U25_izin` (Tanpa Acuan `{supplier:[view], goods_receipt:[view]}` → `penerimaan` 200, `tagihan` 403; Manajer Kosong
     403; `xyz` 404); `U26_360` (tanpa empat larik; `counts.tagihan==2`; `payables.outstanding` = Σ sisa tagihan fixture;
     admin memuat `penerimaan`); `U27_pt_sesi`.
-- [ ] **Step 2:** `cd backend && python -m pytest tests_mem/test_KP1_kartu_pemasok.py -n 0 -q` → FAIL.
-- [ ] **Step 3:** implementasi `terbuka_tagihan|kontrabon|po|retur|grn`, pembangun, router, `supplier_card`, indeks; U12/U13
+- [x] **Step 2:** `cd backend && python -m pytest tests_mem/test_KP1_kartu_pemasok.py -n 0 -q` → FAIL.
+- [x] **Step 3:** implementasi `terbuka_tagihan|kontrabon|po|retur|grn`, pembangun, router, `supplier_card`, indeks; U12/U13
   membaca `card/tagihan|pembayaran`. Catat di laporan (gap 08 IZ-12): pagar lokasi hanya berlaku untuk kategori
   `location_scope.SCOPED_CATEGORY` (`gudang`), jadi peran keuangan tidak dipagari; perilaku kartu ikut berubah saat W1.
-- [ ] **Step 4:** uji tugas + `test_MNT3_kartu_pintu.py`, `test_A3_nota_debit_kontrabon.py`,
+- [x] **Step 4:** uji tugas + `test_MNT3_kartu_pintu.py`, `test_A3_nota_debit_kontrabon.py`,
   `test_review_s5_izin_kontrabon.py` → PASS.
-- [ ] **Step 5: Commit** `feat(kartu): daftar kartu pemasok berhalaman + Penerimaan (GRN); /360 hanya kepala & hitungan`.
+- [x] **Step 5: Commit** `feat(kartu): daftar kartu pemasok berhalaman + Penerimaan (GRN); /360 hanya kepala & hitungan`.
 
 ### Task 3: Layar dasar — wadah penuh, saringan Tampilkan, daftar berhalaman, baris barang sebaris
 
@@ -337,15 +337,15 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 - `CardItemLines({ columns, rows, more=0, onMore, testId })` = `PreviewLines dense` + `link-button` "+{more} barang lagi";
   `ItemRow({ colSpan, testId, children })` = `<tr><td colSpan className="pl-6 …">`.
 
-- [ ] **Step 1: Tulis uji gagal:** `PartyCardDrawer: DetailModal size full (max-w-[1400px])`; `useTampilKartu: bawaan
+- [x] **Step 1: Tulis uji gagal:** `PartyCardDrawer: DetailModal size full (max-w-[1400px])`; `useTampilKartu: bawaan
   Semua, tersimpan per kunci`; `sessionStorage melempar → bawaan Semua` (RF5); `useCardList mengirim state, page,
   page_size=10, q`; `ganti Tampilkan/cari di halaman 3 → halaman 1` (RF4); `CardItemLines: more 5 → "+5 barang lagi"
   memanggil onMore`; `PreviewLines tanpa dense tetap text-fs-13`.
-- [ ] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1Dasar.test.js` → FAIL.
-- [ ] **Step 3:** implementasi sesuai Interfaces.
-- [ ] **Step 4:** uji tugas + `mejaG2DocPreview*.test.js`, `mnt3SatuForm.test.js` → PASS. `verify_ui_standard.py`: berkas
+- [x] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1Dasar.test.js` → FAIL.
+- [x] **Step 3:** implementasi sesuai Interfaces.
+- [x] **Step 4:** uji tugas + `mejaG2DocPreview*.test.js`, `mnt3SatuForm.test.js` → PASS. `verify_ui_standard.py`: berkas
   baru nol, lama tidak naik. `verify_detail_modal.py` hijau.
-- [ ] **Step 5: Commit** `feat(kartu): wadah kartu lebar penuh + bagian daftar bersama (Tampilkan, halaman, baris barang)`.
+- [x] **Step 5: Commit** `feat(kartu): wadah kartu lebar penuh + bagian daftar bersama (Tampilkan, halaman, baris barang)`.
 
 ### Task 4: Kartu pelanggan — bagian "Pesanan & Surat Jalan"
 
@@ -372,16 +372,16 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   `raw.amount_visible`, Harga pesanan hanya bila `raw.price_visible`.
 - **Kosong:** "Belum ada pesanan." / "Belum ada surat jalan."; Terbuka: "Tidak ada … terbuka.".
 
-- [ ] **Step 1: Tulis uji gagal:** `Pesanan & Surat Jalan pertama dan aktif saat kartu dibuka`; `barang tampil tanpa klik;
+- [x] **Step 1: Tulis uji gagal:** `Pesanan & Surat Jalan pertama dan aktif saat kartu dibuka`; `barang tampil tanpa klik;
   "+5 barang lagi" membuka pratinjau`; `Terbuka → state=open; halaman berikutnya → page=2`; `hanya wms.view: tanpa GET
   /card/orders; SJ tanpa Harga pesanan & Nilai tagihan`; `order.view tanpa payment_plan.view: tanpa Sisa & Nilai tagihan`;
   `Riwayat Lain tanpa chip Pesanan`; `tabel dokumen ≤ 7 kolom, barang di td[colspan]` (halaman 686 px tanpa gulir
   mendatar); `galat satu blok tidak mengosongkan blok lain`.
-- [ ] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1PesananSj.test.js` → FAIL.
-- [ ] **Step 3:** implementasi sesuai Interfaces.
-- [ ] **Step 4:** uji tugas + `mnt3SatuForm`, `crt5MejaKredit`, `mejaG2PerbaikanAkhir`, `detailBackSatuBaris` → PASS. Ratchet
+- [x] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1PesananSj.test.js` → FAIL.
+- [x] **Step 3:** implementasi sesuai Interfaces.
+- [x] **Step 4:** uji tugas + `mnt3SatuForm`, `crt5MejaKredit`, `mejaG2PerbaikanAkhir`, `detailBackSatuBaris` → PASS. Ratchet
   `Customer360Panel.jsx` tidak naik.
-- [ ] **Step 5: Commit** `feat(kartu): kartu pelanggan — Pesanan & Surat Jalan berbarang langsung tampil, riwayat berhalaman`.
+- [x] **Step 5: Commit** `feat(kartu): kartu pelanggan — Pesanan & Surat Jalan berbarang langsung tampil, riwayat berhalaman`.
 
 ### Task 5: Kartu pelanggan — riwayat Tagihan & Jadwal, Denda, Kasus + Rekening koran 12 bulan
 
@@ -407,16 +407,16 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 - **`CustomerStatementTab`** — `KNSelect` "Rentang" (`customer-statement-range`) bawaan `12_bulan`, pilih → muat; tanggal
   diubah manual → `custom` "Tanggal pilihan" + "Tampilkan"; PDF memakai `from`/`to` yang sama.
 
-- [ ] **Step 1: Tulis uji gagal:** `rentangRekening 2026-11-29 → 2026-11-01 · 2026-09-01 · 2025-12-01 · 2026-01-01 ·
+- [x] **Step 1: Tulis uji gagal:** `rentangRekening 2026-11-29 → 2026-11-01 · 2026-09-01 · 2025-12-01 · 2026-01-01 ·
   2000-01-01; 3 bulan dari 2026-03-31 → 2026-01-01`; `rekening koran memuat bawaan from=2025-12-01` (`todayWib` ditiru);
   `pilih rentang memuat ulang; ubah tanggal → Tanggal pilihan`; `jadwal tagihan bawaan status=all page_size=10; Terbuka →
   status=open; halaman berikutnya`; `denda & kasus lewat /card/penalties|cases dengan state + halaman`; `penalty.view tanpa
   finance_case.view → tanpa GET /card/cases`.
-- [ ] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1Riwayat.test.js` → FAIL.
-- [ ] **Step 3:** implementasi sesuai Interfaces.
-- [ ] **Step 4:** uji tugas + `mejaG2KeuanganPiutang`, `latihS5PerPihak`, `crt5MejaKredit`, `mnt3SatuForm` → PASS. Ratchet
+- [x] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1Riwayat.test.js` → FAIL.
+- [x] **Step 3:** implementasi sesuai Interfaces.
+- [x] **Step 4:** uji tugas + `mejaG2KeuanganPiutang`, `latihS5PerPihak`, `crt5MejaKredit`, `mnt3SatuForm` → PASS. Ratchet
   ketiga berkas lama tidak naik.
-- [ ] **Step 5: Commit** `feat(kartu): riwayat tagihan, denda, kasus (Semua | Terbuka, berhalaman); rekening koran bawaan 12 bulan`.
+- [x] **Step 5: Commit** `feat(kartu): riwayat tagihan, denda, kasus (Semua | Terbuka, berhalaman); rekening koran bawaan 12 bulan`.
 
 ### Task 6: Kartu pemasok — barang di baris, faktur kontrabon, Penerimaan, daftar berhalaman
 
@@ -442,15 +442,15 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
   can(purchase_order,view)`; `openPO/openBill/openReturn` dihapus (`RecordDetailModal` hanya untuk Dokumen); bayar sukses →
   `refresh` daftar + `load()`.
 
-- [ ] **Step 1: Tulis uji gagal:** `tagihan: barang di bawah baris tanpa klik (5 kolom); nomor membuka pratinjau`;
+- [x] **Step 1: Tulis uji gagal:** `tagihan: barang di bawah baris tanpa klik (5 kolom); nomor membuka pratinjau`;
   `kontrabon: faktur yang dipegang tampil`; `PO & retur berbarang; biaya masuk berhalaman tanpa Tampilkan`; `Penerimaan:
   enam kolom + barang`; `Terbuka → state=open; halaman 2 → page=2`; `chip memakai counts`; `Bayar dari baris → daftar
   dimuat ulang`; `tanpa goods_receipt.view & purchase_order.view → Penerimaan tak tampil, tanpa GET /card/penerimaan`.
-- [ ] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1Pemasok.test.js` → FAIL.
-- [ ] **Step 3:** implementasi. Tiga uji lama disunting; yang tetap diuji: lima kolom barang dan tombol Bayar kontrabon
+- [x] **Step 2:** `cd frontend && CI=true npx craco test --watchAll=false --maxWorkers=1 src/features/__tests__/kartuPihak1Pemasok.test.js` → FAIL.
+- [x] **Step 3:** implementasi. Tiga uji lama disunting; yang tetap diuji: lima kolom barang dan tombol Bayar kontrabon
   berstatus dijadwalkan.
-- [ ] **Step 4:** uji tugas + tiga uji lama + `detailBackSatuBaris` → PASS. Ratchet `Supplier360Panel.jsx` tidak naik.
-- [ ] **Step 5: Commit** `feat(kartu): kartu pemasok — barang di baris PO/tagihan/retur, faktur kontrabon, Penerimaan, daftar berhalaman`.
+- [x] **Step 4:** uji tugas + tiga uji lama + `detailBackSatuBaris` → PASS. Ratchet `Supplier360Panel.jsx` tidak naik.
+- [x] **Step 5: Commit** `feat(kartu): kartu pemasok — barang di baris PO/tagihan/retur, faktur kontrabon, Penerimaan, daftar berhalaman`.
 
 ### Task 7: Uji penuh, gate, sapuan peran, tangkapan, laporan
 
@@ -459,6 +459,11 @@ ya semua" (29 Nov). Fakta: `docs/audit/permintaan-pemilik-2026-11-29/01_kartu_pi
 > `test_G3C_T6_penjaga.py`. Step 1–5 (uji penuh, gate, sapuan peran, tangkapan) dijalankan lead sekali di akhir
 > gelombang; laporan pelaksana di `scratchpad/g4/a-report.md`; laporan hasil gelombang ditulis lead. Tidak ada baris
 > `TERGATED_DI_KODE` baru (R7).
+>
+> **Catatan pelaksanaan (30 Nov):** Tugas 1–6 selesai (TDD, uji merah dulu). Menyimpang: rute dinamis `card/{daftar}`
+> dipecah menjadi satu rute per daftar (izin literal di handler) supaya peta endpoint → izin SW-06 membaca izin daftar,
+> bukan `customer.view`/`supplier.view`; peta dibangkitkan ulang (11 endpoint). Cermin U15 diperbarui (Step 4 bagian
+> cermin). Step 1–3, 4 (sapuan), 5 dijalankan lead. Laporan pelaksana: `scratchpad/g4/a-report.md`.
 
 **Files:**
 - Modify: `scripts/audit_sales_roles_ux.py` (`TERGATED_DI_KODE`, hanya pasangan yang dilaporkan sapuan);
