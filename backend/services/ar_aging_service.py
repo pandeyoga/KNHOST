@@ -43,7 +43,8 @@ BUCKET_KEYS = ["current", "b1_30", "b31_60", "b61_90", "b90_plus"]
 async def get_ar_config(entity_id: Optional[str] = None,
                         customer_id: Optional[str] = None,
                         plan: Optional[Dict[str, Any]] = None,
-                        pt_cache: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                        pt_cache: Optional[Dict[str, Any]] = None,
+                        today: Optional[str] = None) -> Dict[str, Any]:
     """Kebijakan denda & kelompok umur piutang yang BERLAKU.
 
     CR-T4 — denda dari `penalty_service.penalty_policy` (aturan grup → PT → profil kredit pelanggan di PT itu), satu
@@ -51,10 +52,14 @@ async def get_ar_config(entity_id: Optional[str] = None,
     tidak lagi dibaca per pelanggan dari Pusat Pengaturan (lapisan `customer` dicabut; satu pemilik = profil kredit).
     `aging_buckets` (`ar.aging_buckets`) tetap global → PT. `source` = asal tiap angka untuk layar (L6). `plan` =
     rencana cicilan pesanan yang punya aturan denda sendiri (`plan.penalty`, paling khusus — sama dengan nota).
+
+    G3-B (perbaikan putaran 1, I1) — `today` = tanggal posisi laporan (`as_of`, TTTT-BB-HH; kosong = hari ini): aturan
+    denda bertanggal dibaca pada tanggal itu, jadi posisi 31 Des yang dibuka Februari tetap menaksir dengan aturan
+    Desember.
     """
     from services import penalty_service as _pen
     from services.config_resolver import resolve
-    pol = await _pen.penalty_policy(entity_id or "", customer_id or "", plan, pt_cache=pt_cache)
+    pol = await _pen.penalty_policy(entity_id or "", customer_id or "", plan, today=today, pt_cache=pt_cache)
     buckets = await resolve("ar.aging_buckets", {"entity_id": pol.get("entity_id") or entity_id or ""})
     try:
         edges = sorted(int(float(x)) for x in (buckets["value"] or [30, 60, 90]))
@@ -321,7 +326,7 @@ async def aging_report(entity_id: Optional[str] = None, sales_id: Optional[str] 
     if isinstance(entity_id, dict):
         _one = (entity_id.get("$in") or [])
         _cfg_entity = _one[0] if len(_one) == 1 else None
-    cfg = await get_ar_config(_cfg_entity)
+    cfg = await get_ar_config(_cfg_entity, today=per)   # G3-B — aturan denda pada tanggal posisi
     cust_cfg: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
     pt_cache: Dict[str, Any] = {}   # CR-T4 — aturan denda grup → PT sekali per PT
     customers, smap = await _load_scope(entity_id, sales_id)
@@ -356,7 +361,7 @@ async def aging_report(entity_id: Optional[str] = None, sales_id: Optional[str] 
             kunci_cfg = (o.get("entity_id") or _cfg_entity or "", cid, (rencana or {}).get("id", ""))
             ccfg = cust_cfg.get(kunci_cfg)
             if ccfg is None:
-                ccfg = await get_ar_config(kunci_cfg[0], cid, rencana, pt_cache)
+                ccfg = await get_ar_config(kunci_cfg[0], cid, rencana, pt_cache, today=per)
                 cust_cfg[kunci_cfg] = ccfg
             pen = penalties.summarize(pen_by_doc.get(o.get("id")) or [])
 
@@ -522,7 +527,7 @@ async def customer_aging_detail(customer_id: str, as_of: Optional[str] = None,
     per = _per(as_of)
     # CR-T4 — aturan PT pemilik data pelanggan untuk ringkasan; tiap pesanan memakai aturan (PT pesanan, pelanggan,
     # rencana berdenda) yang sama dengan notanya.
-    cfg = await get_ar_config(customer.get("entity_id") or "", customer_id)
+    cfg = await get_ar_config(customer.get("entity_id") or "", customer_id, today=per)
     edges = cfg.get("aging_buckets")
     orders = await _open_orders([customer_id], include_paid=bool(as_of), projection={"_id": 0})
     lines_by_order = await rb.baris_tagihan(orders, {customer_id: customer}, per=per)
@@ -549,7 +554,8 @@ async def customer_aging_detail(customer_id: str, as_of: Optional[str] = None,
         kunci_cfg = (o.get("entity_id") or customer.get("entity_id") or "", (rencana or {}).get("id", ""))
         ocfg = cfg_cache.get(kunci_cfg)
         if ocfg is None:
-            ocfg = cfg_cache[kunci_cfg] = await get_ar_config(kunci_cfg[0], customer_id, rencana, pt_cache)
+            ocfg = cfg_cache[kunci_cfg] = await get_ar_config(kunci_cfg[0], customer_id, rencana, pt_cache,
+                                                              today=per)
         denda = _sum_lines(totals, lines, edges, ocfg)
         days_late = sm["max_days"] if sm["due_date"] else 0   # belum dikirim → belum jatuh tempo
         pen_rows = pen_by_doc.get(o.get("id")) or []

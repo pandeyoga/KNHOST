@@ -177,9 +177,12 @@ async def test_CRT4_U2_tarif_khusus_pelanggan(db, klien, adm, monkeypatch):
 async def test_CRT4_U3_tarif_per_pt(db, klien, adm, monkeypatch):
     _beku(monkeypatch, TGL)
     h = await adm(KSC)
+    # G3-B (4d) — aturan denda bertanggal: nota dihitung dengan aturan yang berlaku pada tanggal hitungnya (hari ini
+    # yang dibekukan = TGL), jadi nilai PT disimpan berlaku sejak TGL. Dulu nilai yang disimpan sesudah "hari ini"
+    # beku ikut terbaca — perilaku yang justru ditutup tanggal berlaku. Angka harapan tidak berubah.
     r = await klien.put("/api/config/values", headers=h, json={"items": [{
         "key": "ar.denda_rate_pct_per_month", "value": 3, "scope_type": "entity", "scope_id": KSC,
-        "reason": "uji CR-T4"}]})
+        "reason": "uji CR-T4", "effective_from": TGL}]})
     assert r.status_code == 200, r.text
     try:
         p = await _d1(db, await _pelanggan(db, KANDA))
@@ -195,6 +198,10 @@ async def test_CRT4_U3_tarif_per_pt(db, klien, adm, monkeypatch):
         r = await klien.post("/api/config/values/clear", headers=h, json={
             "key": "ar.denda_rate_pct_per_month", "scope_type": "entity", "scope_id": KSC, "reason": "pulihkan"})
         assert r.status_code == 200, r.text
+        # G3-B — pencabutan berlaku sejak hari ini (jam nyata); riwayat sejak TGL dibuang supaya uji lain yang
+        # membekukan TGL tidak membaca tarif PT uji ini.
+        await db.config_values.delete_many({"key": "ar.denda_rate_pct_per_month", "scope_type": "entity",
+                                            "scope_id": KSC})
 
 
 # ═══ U4 / U5 — bebas denda beralasan dan bertanggal ═════════════════════════════════════════════════════════════════

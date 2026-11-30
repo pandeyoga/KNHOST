@@ -216,11 +216,19 @@ async def get_effective_settings(entity_id: Optional[str] = None) -> Dict[str, A
     default_sections = {k: v for k, v in bawaan_global().items() if isinstance(v, dict)}
     stored_sections = {k: v for k, v in stored.items() if isinstance(v, dict)}
     sections = _deep_merge(default_sections, stored_sections)
+    override = None
     if entity_id and entity_id != "all":
         override = await db.system_settings.find_one({"scope": entity_id}, {"_id": 0})
         if override:
             ov_sections = {k: v for k, v in override.items() if isinstance(v, dict)}
             sections = _deep_merge(sections, ov_sections)
+    # G3-B (4d) — kunci bertanggal (PPN, denda, …) tidak diproyeksikan ke dokumen ini; jalurnya diisi nilai yang
+    # berlaku SEKARANG menurut resolver (nilai lama tetap terbaca sebagai nilai awal), supaya pembaca lama tidak basi.
+    from services.config_resolver import timpa_bertanggal
+    ent = entity_id if entity_id and entity_id != "all" else ""
+    await timpa_bertanggal(sections, GLOBAL_SCOPE, {"entity_id": ent},
+                           legacy={GLOBAL_SCOPE: stored, **({ent: override or {}} if ent else {})})
+    if entity_id and entity_id != "all":
         # entitas PKP/non-PKP mempengaruhi pajak efektif
         entity = await db.business_entities.find_one({"id": entity_id}, {"_id": 0})
         if entity:

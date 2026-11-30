@@ -501,11 +501,12 @@ KUNCI_OPNAME_HARI = {"kas_kasir": "kas.opname_kasir_hari", "kas_kecil": "kas.opn
                      "kas_besar": "kas.opname_kas_besar_hari"}
 
 
-async def hari_opname(entity_id: str, cash_type: str) -> int:
+async def hari_opname(entity_id: str, cash_type: str, location_id: str = "") -> int:
     """Kas & Bank 3 — jarak opname (hari) rekening berjenis kas `cash_type` di PT `entity_id`: rekening tunai yang
-    opname terakhirnya lebih lama dari ini = jatuh tempo (pengingat Meja Keuangan). Jenis tak dikenal → `KeyError`."""
+    opname terakhirnya lebih lama dari ini = jatuh tempo (pengingat Meja Keuangan). Jenis tak dikenal → `KeyError`.
+    G3-B (4e) — `location_id` = lokasi rekening (kas kasir/kecil): nilai lokasi menimpa nilai PT menimpa grup."""
     from services.config_resolver import value_of
-    return int(await value_of(KUNCI_OPNAME_HARI[cash_type], {"entity_id": entity_id}))
+    return int(await value_of(KUNCI_OPNAME_HARI[cash_type], {"entity_id": entity_id, "location_id": location_id}))
 
 
 async def _akun_buku_besar(accounts: List[Dict[str, Any]]):

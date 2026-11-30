@@ -33,6 +33,10 @@ import DataHygienePanel from "./DataHygienePanel";
 import LocationBacklogPanel from "./LocationBacklogPanel";
 import { ChangeHistoryDrawer, ChangeHistoryInline } from "./ConfigDrawers";
 import { cleanCfgText, configApi, errMsg, formatValue } from "./configApi";
+import { formatDate } from "../../../utils/formatters";
+
+/** G3-B (P1-I3) — kalimat dialog kembalikan/cabut untuk kunci bertanggal (berlaku mulai hari ini). */
+const BERLAKU_HARI_INI = "Berlaku mulai hari ini; dokumen bertanggal sebelum hari ini tetap memakai nilai lama.";
 import { groupForKey, resolveGroupId, sectionForKey } from "./configDeepLink";
 import { COMMISSION_PREFIX } from "./configGroupViews";
 import { entityShortById } from "../../../utils/entityLabel";
@@ -247,12 +251,16 @@ export function useSettingsBrowser({
     }
   }, [pendingScroll, loading, items]);
 
-  const onSave = async (payload) => {
+  const onSave = async (payload, opsi = {}) => {
     try {
       await configApi.save([payload]);
-      flash(payload.effective_from
-        ? `Tersimpan. Perubahan akan berlaku mulai ${String(payload.effective_from).slice(0, 10)}.`
-        : "Tersimpan dan langsung berlaku di mesin.");
+      // G3-B (P1-I3) — kunci bertanggal: sebut tanggal berlaku dan bahwa dokumen bertanggal sebelumnya tetap nilai lama.
+      flash(opsi.bertanggal && payload.effective_from
+        ? `Tersimpan. Berlaku untuk dokumen bertanggal mulai ${formatDate(payload.effective_from)}; dokumen sebelum `
+          + "tanggal itu tetap memakai nilai lama."
+        : payload.effective_from
+          ? `Tersimpan. Perubahan akan berlaku mulai ${String(payload.effective_from).slice(0, 10)}.`
+          : "Tersimpan dan langsung berlaku di mesin.");
       await load();
       return true;
     } catch (e) {
@@ -269,11 +277,11 @@ export function useSettingsBrowser({
     const forPt = level === "entity" && scopeId;
     const reason = await askReason({
       title: forPt ? "Pakai nilai bawaan sistem untuk PT ini" : "Pakai nilai bawaan sistem",
-      message: forPt
+      message: (forPt
         ? `Nilai bawaan sistem (${bawaan}) disimpan sebagai nilai khusus ${ptName(scopeId)}. Sesudah itu `
           + `${ptName(scopeId)} tidak lagi mengikuti perubahan nilai grup.`
         : `Nilai grup '${label}' kembali ke bawaan sistem (${bawaan}). Berlaku untuk semua PT yang tidak punya nilai `
-          + "sendiri.",
+          + "sendiri.") + (item.bertanggal ? ` ${BERLAKU_HARI_INI}` : ""),
       reasonLabel: "Alasan", reasonRequired: !!item.requires_reason,
       confirmLabel: "Pakai nilai bawaan", cancelLabel: "Batal", testId: "cfg-reset-confirm",
     });
@@ -299,7 +307,8 @@ export function useSettingsBrowser({
     const reason = await askReason({
       title: "Ikuti nilai grup",
       message: `'${label}' untuk ${pt} kembali mengikuti nilai grup${grup ? ` (${grup})` : ""}. Nilai khusus ${pt} `
-        + `(${formatValue(item, item.overridden_by ? item.stored_value : item.value)}) dicabut.`,
+        + `(${formatValue(item, item.overridden_by ? item.stored_value : item.value)}) dicabut.`
+        + (item.bertanggal ? ` ${BERLAKU_HARI_INI}` : ""),
       reasonLabel: "Alasan", reasonRequired: !!item.requires_reason,
       confirmLabel: "Ikuti nilai grup", cancelLabel: "Batal", testId: "cfg-clear-confirm",
     });

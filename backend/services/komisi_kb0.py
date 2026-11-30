@@ -93,14 +93,14 @@ async def jenis_uang_dibayar(entity_id: Optional[str], bulan: str = "") -> Froze
     tidak mengubah bulan itu); kosong = nilai sekarang."""
     import logging
     from config_registry import require
-    from services.config_resolver import resolve
+    from services.config_resolver import nilai_pada
     eid = entity_id if entity_id and entity_id != "all" else ""
     try:
         at = None
         if bulan:
             from services.commission_rules import akhir_bulan_wib
             at = akhir_bulan_wib(bulan)
-        v = (await resolve(KUNCI_JENIS_UANG, {"entity_id": eid}, at=at))["value"]
+        v = await nilai_pada(KUNCI_JENIS_UANG, {"entity_id": eid}, at)   # G3-B — pembaca umum kunci bertanggal
     except Exception as exc:  # noqa: BLE001 — cadangan = bawaan registri (02 §2.2), bukan konstanta lain; dicatat
         logging.getLogger("komisi").warning("[komisi] %s PT %s bulan %s tidak terbaca (%s) — memakai bawaan registri",
                                             KUNCI_JENIS_UANG, eid or "-", bulan or "-", exc)

@@ -32,6 +32,8 @@ import {
 } from "lucide-react";
 import SettingEditor from "./SettingEditor";
 import { ScopedRulesSummary } from "./ScopedRulesSection";   // KF-T5
+import LocationRulesPanel from "./LocationRulesPanel";   // G3-B (4e) — nilai per lokasi di dalam PT
+import BerlakuSejakModal from "./BerlakuSejakModal";   // G3-B (P1-I3) — simpan kunci bertanggal: pilih Berlaku sejak
 import SettingKeyExtra from "./SettingKeyExtra";   // PY-T3 — keterangan/tautan khusus kunci (L6)
 import KNDateTimePicker from "@/components/KNDateTimePicker";
 import { formatDateTime } from "../../../utils/formatters";
@@ -41,11 +43,13 @@ import { askConfirm } from "../../../services/confirmService";
 import { openConfig } from "./configDeepLink";
 import { HelpTip } from "../../../components/ListPageParts";
 import {
-  cleanCfgText, formatValue, isDeprecatedSetting, LAYER_TONE, RISK_LABEL, SCOPE_CAN, WIRING_LABEL, WIRING_TONE,
+  cleanCfgText, formatValue, isDeprecatedSetting, KETERANGAN_BERTANGGAL, LAYER_TONE, RISK_LABEL, SCOPE_CAN,
+  WIRING_LABEL, WIRING_TONE,
 } from "./configApi";
 
 /** KF-T3 — cakupan satu baris jadwal untuk manusia: "Semua PT" atau nama PT (bukan id). */
 const SCHED_SCOPE = { customer: "Pelanggan tertentu", supplier: "Pemasok tertentu", product: "Produk tertentu",
+  location: "Lokasi tertentu",   // G3-B (4e)
   document: "Dokumen tertentu" };
 function scheduleScopeLabel(s, entities = []) {
   if (!s?.scope_type || s.scope_type === "global") return "Semua PT";
@@ -61,6 +65,7 @@ export function originLabel(item, scopeLabel = "") {
   if (l === "code_default") return "Bawaan sistem";
   if (l === "global" || l === "legacy_global") return "Aturan grup";
   if (l === "entity" || l === "legacy_entity") return scopeLabel ? `Khusus ${scopeLabel}` : "Khusus PT";
+  if (l === "location") return "Khusus lokasi";   // G3-B (4e)
   return item.source_label || "";
 }
 
@@ -76,6 +81,7 @@ export default function SettingCard({
   const [showSched, setShowSched] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [tanyaTanggal, setTanyaTanggal] = useState(false);   // G3-B (P1-I3) — dialog Berlaku sejak kunci bertanggal
 
   // G5-61 — setting usang berlabel "(Lama) … TIDAK DIPAKAI LAGI" dulu tetap berlencana hijau "Aktif & tersambung".
   const notUsed = isDeprecatedSetting(item);
@@ -120,7 +126,18 @@ export default function SettingCard({
   }, [dirty, item.key]);
 
   const scopeName = forPt ? (scopeLabel || "PT ini") : "Semua PT";
+  const simpan = async (effectiveFrom) => {
+    setBusy(true);
+    const ok = await onSave({
+      key: item.key, value: draft, ...saveScope, reason, effective_from: effectiveFrom,
+    }, { bertanggal: !!item.bertanggal });
+    setBusy(false);
+    if (ok) { setDraft(undefined); setReason(""); setEffFrom(""); setShowSched(false); setTanyaTanggal(false); }
+  };
   const submit = async () => {
+    // G3-B (P1-I3, keputusan lead) — kunci BERTANGGAL (berisiko apa pun): selalu lewat dialog "Berlaku sejak" (bawaan hari
+    // ini) yang menulis bahwa dokumen bertanggal sebelum tanggal itu tetap memakai nilai lama.
+    if (item.bertanggal) { setTanyaTanggal(true); return; }
     if (item.risk === "high") {
       const ok = await askConfirm({
         title: "Ubah pengaturan berisiko tinggi?",
@@ -130,12 +147,7 @@ export default function SettingCard({
       });
       if (!ok) return;
     }
-    setBusy(true);
-    const ok = await onSave({
-      key: item.key, value: draft, ...saveScope, reason, effective_from: effFrom,
-    });
-    setBusy(false);
-    if (ok) { setDraft(undefined); setReason(""); setEffFrom(""); setShowSched(false); }
+    await simpan(effFrom);
   };
   const goEditAt = () => { if (editAt?.view) nav.go(editAt.view, { preset: editAt.preset || undefined }); };
 
@@ -174,6 +186,12 @@ export default function SettingCard({
         {item.risk !== "low" ? (
           <span className={`badge-${item.risk === "high" ? "red" : "orange"}`}>
             <ShieldAlert size={11} /> {RISK_LABEL[item.risk]}
+          </span>
+        ) : null}
+        {/* G3-B (4d) — kunci bertanggal dibaca menurut tanggal dokumennya. */}
+        {expanded && item.bertanggal ? (
+          <span className="badge-blue" title={KETERANGAN_BERTANGGAL} data-testid={`cfg-bertanggal-badge-${item.key}`}>
+            <CalendarClock size={11} /> Ikut tanggal dokumen
           </span>
         ) : null}
       </div>
@@ -241,6 +259,10 @@ export default function SettingCard({
 
       {/* KF-T5 — kunci berlapis pelanggan/barang menyebut jumlah yang diatur khusus. */}
       <ScopedRulesSummary item={item} />
+      {/* G3-B (4e) — kunci berlapis lokasi: nilai per lokasi di dalam PT yang dipilih di bilah "Berlaku untuk". */}
+      {(item.scopes || []).includes("location") && !notUsed ? (
+        <LocationRulesPanel item={item} entityId={scopeType === "entity" ? scopeId : ""} entityLabel={scopeLabel} />
+      ) : null}
       {/* PY-T3 — catatan pengali tunggal saat mode bertingkat; "Lihat dampaknya" di bawah sumber lembur. */}
       <SettingKeyExtra item={item} peers={peers} scopeType={scopeType} scopeId={scopeId} />
 
@@ -341,23 +363,25 @@ export default function SettingCard({
                 onChange={(e) => setReason(e.target.value)}
                 data-testid={`cfg-reason-${item.key}`}
               />
-              <button className="cfg-link-btn" onClick={() => setShowSched((v) => !v)}
-                data-testid={`cfg-sched-toggle-${item.key}`}>
-                <CalendarClock size={12} /> {showSched ? "Berlaku sekarang" : "Jadwalkan berlaku sejak…"}
-              </button>
-              {showSched ? (
+              {/* G3-B (P1-I3) — kunci bertanggal: tanggal berlaku dipilih di dialog simpan (bawaan hari ini). */}
+              {item.bertanggal ? (
+                <p className="cfg-hint-sm" data-testid={`cfg-efffrom-bertanggal-${item.key}`}>
+                  <CalendarClock size={12} className="mr-1 inline align-[-2px]" aria-hidden="true" />
+                  {KETERANGAN_BERTANGGAL} Tanggal berlaku dipilih saat menyimpan.
+                </p>
+              ) : (
+                <button className="cfg-link-btn" onClick={() => setShowSched((v) => !v)}
+                  data-testid={`cfg-sched-toggle-${item.key}`}>
+                  <CalendarClock size={12} /> {showSched ? "Berlaku sekarang" : "Jadwalkan berlaku sejak…"}
+                </button>
+              )}
+              {showSched && !item.bertanggal ? (
                 <label className="cfg-sched-field">
                   <span>Berlaku sejak</span>
                   <KNDateTimePicker
                     value={effFrom} onChange={setEffFrom} placeholder="Sekarang (langsung berlaku)"
                     data-testid={`cfg-efffrom-${item.key}`} />
                   <em>Sebelum tanggal ini, nilai lama tetap dipakai mesin.</em>
-                  {/* PK-46 — kunci bertanggal (tabel PPh 21): dibaca menurut tanggal periode, bukan tanggal hitung. */}
-                  {item.bertanggal ? (
-                    <em data-testid={`cfg-efffrom-bertanggal-${item.key}`}>
-                      Slip dengan periode sebelum tanggal ini tetap memakai tabel lama.
-                    </em>
-                  ) : null}
                 </label>
               ) : null}
             </div>
@@ -390,6 +414,12 @@ export default function SettingCard({
           <History size={13} /> Riwayat
         </button>
       </footer>
+      {item.bertanggal ? (
+        <BerlakuSejakModal open={tanyaTanggal} label={cleanCfgText(item.label)} dari={formatValue(item, baseValue)}
+          ke={formatValue(item, draft)} untuk={scopeName} dampak={item.risk === "high" ? cleanCfgText(item.impact) : ""}
+          awal={String(effFrom || "").slice(0, 10)} busy={busy} onCancel={() => setTanyaTanggal(false)}
+          onConfirm={(tgl) => simpan(tgl)} testId={`cfg-berlaku-${item.key}`} />
+      ) : null}
       {showMore ? (
         <div className="cfg-more" data-testid={`cfg-explain-${item.key}`}>
           <p className="cfg-help"><Info size={13} /> <span><b>Artinya:</b> {cleanCfgText(item.help)}</span></p>

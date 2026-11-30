@@ -12,6 +12,10 @@
  *
  * `ScopedRulesSummary` — baris di kartu Pusat Pengaturan (`SettingCard.jsx`): "Bisa dibedakan per pelanggan — n
  * pelanggan diatur khusus" dari `configApi.layers`; klik membuka daftar nama dan nilainya.
+ *
+ * G3-B (4e) — lapisan `location` (lokasi kerja di dalam PT; `scope_id` = "PT|lokasi"): kartunya (`ScopedRuleCard`)
+ * dipakai panel "Atur per lokasi" (`LocationRulesPanel.jsx`) di kartu Pusat Pengaturan; ringkasannya "Bisa dibedakan
+ * per lokasi — n lokasi diatur khusus".
  */
 import { useCallback, useEffect, useState } from "react";
 import { RotateCcw, Save, SlidersHorizontal, Users } from "lucide-react";
@@ -20,18 +24,21 @@ import LoadingLine from "../../../components/LoadingLine";
 import OkNotice from "../../../components/OkNotice";
 import { askConfirm } from "../../../services/confirmService";
 import SettingEditor from "./SettingEditor";
+import BerlakuSejakModal from "./BerlakuSejakModal";   // G3-B (P1-I3) — kunci bertanggal: pilih Berlaku sejak
 import { cleanCfgText, configApi, formatValue } from "./configApi";
 
 export const KATA = {
   customer: { nama: "pelanggan", judul: "Aturan khusus pelanggan ini", param: "customer_id" },
   product: { nama: "barang", judul: "Aturan khusus barang ini", param: "product_id" },
+  location: { nama: "lokasi", judul: "Aturan khusus lokasi ini", param: "location_id" },   // G3-B (4e)
 };
 
-/** Lapisan aturan khusus yang didukung kunci ini (`customer` / `product`), atau "" bila tidak ada. */
+/** Lapisan aturan khusus yang didukung kunci ini (`customer` / `product` / `location`), atau "" bila tidak ada. */
 export function lapisanKhusus(item) {
   const s = item?.scopes || [];
   if (s.includes("customer")) return "customer";
   if (s.includes("product")) return "product";
+  if (s.includes("location")) return "location";
   return "";
 }
 
@@ -46,12 +53,13 @@ export function kalimatStatus(item, scopeType, induk = "aturan PT") {
   return `Mengikuti ${induk}: ${fv(item.inherited_value)}`;
 }
 
-function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, onDone }) {
+export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, onDone }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(undefined);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [tanyaTanggal, setTanyaTanggal] = useState(false);
   const own = punyaNilai(item.layer_value);
   const canEdit = item.can_edit === true;
   const nilaiAwal = own ? item.layer_value : item.inherited_value;
@@ -62,11 +70,15 @@ function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, onDone })
   const buka = () => { setDraft(undefined); setReason(""); setError(null); setEditing(true); };
   const tutup = () => { setEditing(false); setDraft(undefined); setReason(""); setError(null); };
 
-  const simpan = async () => {
+  const simpan = async (berlakuSejak = "") => {
+    // G3-B (P1-I3) — kunci bertanggal: dialog "Berlaku sejak" dulu (bawaan hari ini).
+    if (item.bertanggal && !berlakuSejak) { setTanyaTanggal(true); return; }
     setBusy(true);
     setError(null);
     try {
-      await configApi.save([{ key: item.key, value: nilai, scope_type: scopeType, scope_id: scopeId, reason: reason.trim() }]);
+      await configApi.save([{ key: item.key, value: nilai, scope_type: scopeType, scope_id: scopeId, reason: reason.trim(),
+        ...(berlakuSejak ? { effective_from: berlakuSejak } : {}) }]);
+      setTanyaTanggal(false);
       tutup();
       await onDone("Aturan khusus tersimpan.");
     } catch (e) {
@@ -116,7 +128,7 @@ function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, onDone })
             placeholder={item.requires_reason ? "Alasan perubahan (wajib untuk aturan berisiko tinggi)" : "Alasan perubahan (opsional)"}
             data-testid={`${tid}-reason`} />
           <div className="cfg-edit-actions">
-            <button type="button" className="btn-primary btn-sm" onClick={simpan} disabled={busy || kurangAlasan}
+            <button type="button" className="btn-primary btn-sm" onClick={() => simpan()} disabled={busy || kurangAlasan}
               data-testid={`${tid}-save`}>
               <Save size={13} /> {busy ? "Menyimpan…" : "Simpan"}
             </button>
@@ -137,6 +149,12 @@ function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, onDone })
             </button>
           ) : null}
         </div>
+      ) : null}
+      {item.bertanggal ? (
+        <BerlakuSejakModal open={tanyaTanggal} label={cleanCfgText(item.label)}
+          dari={formatValue(item, own ? item.layer_value : item.inherited_value)} ke={formatValue(item, nilai)}
+          untuk={scopeLabel} busy={busy} onCancel={() => setTanyaTanggal(false)} onConfirm={(tgl) => simpan(tgl)}
+          testId={`${tid}-berlaku`} />
       ) : null}
     </article>
   );

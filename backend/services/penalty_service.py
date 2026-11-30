@@ -118,6 +118,9 @@ async def penalty_policy(entity_id: str = "", customer_id: str = "",
     3. `plan.penalty` (rencana bayar) menimpa unsur yang terisi — tetap paling khusus.
     Jawaban membawa `sources` (asal tiap unsur: `global` · `pt` · `pelanggan` · `rencana`).
 
+    G3-B (4d) — aturan HITUNG (`POLICY_KEYS`) bertanggal: dibaca pada akhir hari `today` (tanggal hitung nota, WIB)
+    lewat pembaca umum `nilai_pada_banyak`; persetujuan bebas denda dibaca sekarang.
+
     Kunci yang dibaca (`POLICY_KEYS`): `payment.penalty_mode`, `payment.penalty_base`, `payment.penalty_cap_pct`,
     `ar.denda_rate_pct_per_month`, `ar.grace_days`, `payment.penalty_min_amount`, ditambah
     `payment.penalty_waive_requires_approval` dan `payment.penalty_waive_approver_role`.
@@ -132,20 +135,23 @@ async def penalty_policy(entity_id: str = "", customer_id: str = "",
     if not eid and customer_id:
         cust = await db.customers.find_one({"id": customer_id}, {"_id": 0, "entity_id": 1}) or {}
         eid = cust.get("entity_id") or ""
-    if pt_cache is not None and eid in pt_cache:
-        pol, sources = dict(pt_cache[eid][0]), dict(pt_cache[eid][1])
+    cache_key = (eid, day)   # G3-B — aturan bertanggal: satu isi cache per PT per tanggal hitung
+    if pt_cache is not None and cache_key in pt_cache:
+        pol, sources = dict(pt_cache[cache_key][0]), dict(pt_cache[cache_key][1])
     else:
+        from services.config_resolver import nilai_pada_banyak
         ctx = {"entity_id": eid}
         pol, sources = {}, {}
+        hasil = await nilai_pada_banyak(list(POLICY_KEYS.values()), ctx, day)
         for unsur, key in POLICY_KEYS.items():
-            res = await resolve(key, ctx)
+            res = hasil[key]
             pol[unsur] = _cast(unsur, res["value"])
             sources[unsur] = SRC_PT if res.get("source_layer") in _LAPISAN_PT else SRC_GLOBAL
         pol["waive_requires_approval"] = bool((await resolve("payment.penalty_waive_requires_approval", ctx))["value"])
         pol["approver_role"] = _cast("mode", (await resolve("payment.penalty_waive_approver_role", ctx))["value"],
                                      "payment.penalty_waive_approver_role")
         if pt_cache is not None:
-            pt_cache[eid] = (dict(pol), dict(sources))
+            pt_cache[cache_key] = (dict(pol), dict(sources))
     # 2. Profil kredit pelanggan di PT ini (satu pemilik lapisan pelanggan, D1).
     rule = await _customer_rule(customer_id or "", eid, day)
     waiver = None

@@ -69,12 +69,12 @@ export const isDeprecatedSetting = (item) => item?.status === "not_used"
 export const scopeText = (type, id, label = "") => {
   const t = SCOPE_LABEL_SHORT[type] || type || "";
   if (!id) return t;
-  if (type === "customer" || type === "product") return label ? `${t}: ${label}` : t;
+  if (type === "customer" || type === "product" || type === "location") return label ? `${t}: ${label}` : t;
   return `${t}: ${type === "entity" ? entityShortFromCtx(id, id) : id}`;
 };
 // KF-T4 — "Berlaku untuk": Semua PT (aturan grup) · PT · pelanggan · produk (glosarium KN_32; tanpa "Global"/"entitas").
 const SCOPE_LABEL_SHORT = { global: "Semua PT", entity: "PT", customer: "Pelanggan", supplier: "Pemasok",
-  product: "Barang", document: "Dokumen" };   // KF-T5 — lapisan produk ditulis "barang" (kartu barang)
+  product: "Barang", document: "Dokumen", location: "Lokasi" };   // G3-B (4e) — lokasi di dalam PT   // KF-T5 — lapisan produk ditulis "barang" (kartu barang)
 
 /** Angka gaya Indonesia (titik ribuan, koma desimal). */
 export function idNum(v, maxDec = 2) {
@@ -171,7 +171,7 @@ export function shortVal(v, max = 60) {
 
 export const LAYER_TONE = {
   code_default: "muted", legacy_global: "blue", global: "blue",
-  legacy_entity: "purple", entity: "purple", supplier: "teal",
+  legacy_entity: "purple", entity: "purple", location: "teal", supplier: "teal",
   customer: "teal", product: "orange", document: "orange", hypothetical: "orange",
   override: "red",   // KF-T3 — ditimpa aturan lain (penimpaan terdaftar)
 };
@@ -193,7 +193,12 @@ export function cardFilterOk(item, filter) {
 }
 /** KF-T4 — "Bisa dibedakan untuk: …" dari `scopes`. */
 export const SCOPE_CAN = { global: "Semua PT", entity: "Satu PT", customer: "Satu pelanggan", product: "Satu barang",
-  supplier: "Satu pemasok", document: "Satu dokumen" };
+  supplier: "Satu pemasok", document: "Satu dokumen", location: "Satu lokasi di PT" };   // G3-B (4e)
+
+/** G3-B (4d) — keterangan kunci bertanggal: dibaca menurut tanggal dokumennya (faktur, slip, nota denda). */
+export const KETERANGAN_BERTANGGAL = "Ikut tanggal dokumen: faktur, slip gaji, atau nota denda bertanggal sebelum tanggal "
+  + "berlaku tetap memakai nilai lama, juga bila dihitung ulang. Untuk periode yang sudah lewat, isi tanggal berlaku "
+  + "mundur.";
 
 export const WIRING_TONE = { OK: "green", STALE: "orange", MISSING: "red", NOT_USED: "muted" };
 export const WIRING_LABEL = {
@@ -206,4 +211,5 @@ export const SCOPE_LABEL = {
   global: "Semua PT (aturan grup)", entity: "Satu PT",
   customer: "Pelanggan ini", supplier: "Pemasok tertentu",   // KF-T5
   product: "Barang ini", document: "Dokumen tertentu",
+  location: "Lokasi ini",   // G3-B (4e)
 };

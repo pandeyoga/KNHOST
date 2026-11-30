@@ -306,9 +306,13 @@ async def test_KFT8_U2_proyeksi_mati_merah_P1_pembaca_lama(klien, kepala_admin, 
     async def _tanpa_proyeksi(*_a, **_kw):
         return None
     monkeypatch.setattr(resolver, "_project", _tanpa_proyeksi)
-    gagal = await putaran(klien, kepala_admin, "tax.ppn_mode")
+    # G3-B (4d) — `tax.ppn_mode` kini bertanggal (tidak pernah diproyeksikan; pembaca lama dilewati putaran), jadi
+    # kunci contoh pembaca lama diganti kunci grup tidak bertanggal yang dibaca `get_effective_settings`.
+    key = "sales.allow_partial_shipment"
+    assert not registry.require(key)["bertanggal"] and registry.require(key)["legacy_scope"] == "global"
+    gagal = await putaran(klien, kepala_admin, key)
     monkeypatch.undo()
-    await Putaran(klien, kepala_admin, "tax.ppn_mode").pulihkan()      # dokumen lama kembali sejalan
+    await Putaran(klien, kepala_admin, key).pulihkan()      # dokumen lama kembali sejalan
     p1 = _kode(gagal, "P1")
     assert p1 and all("pembaca lama" in g for g in p1), "\n".join(gagal)
 

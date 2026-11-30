@@ -99,13 +99,18 @@ def normalize(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-async def rules(entity_id: str) -> Dict[str, Any]:
-    """Semua aturan hitung gaji yang berlaku untuk PT itu (global → PT), sekali baca (`resolve_keys` = `value_of`
-    untuk beberapa kunci dengan satu kali muat). Galat baca → bawaan registry (02 §2.2)."""
-    from services.config_resolver import resolve_keys
+async def rules(entity_id: str, tanggal: Any = None) -> Dict[str, Any]:
+    """Semua aturan hitung gaji yang berlaku untuk PT itu (global → PT), sekali baca. Galat baca → bawaan registry
+    (02 §2.2).
+
+    G3-B (4d) — `tanggal` = tanggal dokumen (akhir periode gaji `TTTT-BB-HH`, tanggal absensi; kosong = sekarang):
+    kunci LEMBUR bertanggal (`hr.overtime.*`) dibaca pada tanggal itu lewat pembaca umum `nilai_pada_banyak`; aturan
+    lain (prorata, potongan, pembulatan) tidak bertanggal → nilai sekarang, seperti sebelumnya."""
+    from services.config_resolver import nilai_pada_banyak, saat_tanggal
     ctx = {"entity_id": entity_id} if entity_id and entity_id != "all" else {}
+    pada = saat_tanggal(tanggal)   # tanggal tidak sah = galat pemanggil (ValueError), bukan diam-diam bawaan registry
     try:
-        res = await resolve_keys(list(KUNCI.values()), ctx)
+        res = await nilai_pada_banyak(list(KUNCI.values()), ctx, pada)
         raw = {nama: res[kunci]["value"] for nama, kunci in KUNCI.items()}
     except Exception:   # noqa: BLE001 — cadangan = bawaan registry, bukan nilai lain
         raw = {nama: _bawaan(nama) for nama in KUNCI}

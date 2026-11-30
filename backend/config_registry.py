@@ -43,7 +43,9 @@ TYPES = {
 }
 
 # Lapisan scope, dari paling umum ke paling spesifik (yang kanan menang).
-SCOPE_LEVELS: List[str] = ["global", "entity", "customer", "supplier", "product", "document"]
+# G3-B (4e, M13 c) — `location` = lokasi kerja (`warehouse_sites`) DI DALAM satu PT: global → PT → lokasi. Kunci berlapis
+# lokasi wajib berlapis PT (nilainya milik pasangan PT|lokasi, karena satu lokasi bisa dipakai beberapa PT).
+SCOPE_LEVELS: List[str] = ["global", "entity", "location", "customer", "supplier", "product", "document"]
 RISKS = {"low", "medium", "high"}
 STATUSES = {"active", "not_used"}
 
@@ -247,6 +249,10 @@ REFS = ("payment_term", "uom", "department")
 _REGISTRY: Dict[str, Dict[str, Any]] = {}
 _ORDER: List[str] = []
 
+#: G3-B (perbaikan putaran 1, I3) — kalimat baku dampak kunci LAMA yang dijadikan bertanggal (`awal_dari_lama`): nilai
+#: yang disimpan berlaku untuk dokumen bertanggal sejak tanggal berlakunya saja. Kalimat yang sama tampil di dialog simpan.
+KALIMAT_BERTANGGAL = "Dokumen bertanggal sebelum tanggal berlaku tetap memakai nilai lama."
+
 #: G2-D (4c) — bidang yang WAJIB ditulis setiap kunci baru: izin pengubah · lingkup · bertanggal atau tidak.
 KONVENSI: Tuple[str, ...] = ("permission", "scopes", "bertanggal")
 #: kunci → bidang `KONVENSI` yang ditulis pemanggil `E()` (bukan bawaan diam-diam).
@@ -301,6 +307,7 @@ def E(
     ordered: bool = False,
     ref: str = "",
     edit_at: Optional[Dict[str, Any]] = None,
+    awal_dari_lama: bool = False,
 ) -> Dict[str, Any]:
     """Daftarkan satu setting. Validasi ketat supaya registry tidak pernah setengah jadi.
 
@@ -310,11 +317,17 @@ def E(
 
     G2-D (4c, 08-IZ-08) — `permission`, `scopes`, `bertanggal` yang DITULIS pemanggil dicatat (`eksplisit(key)`); tanpa
     itu tetap berbawaan `settings.manage` · `(global, entity)` · tidak bertanggal. Kunci baru wajib menulis ketiganya
-    (penjaga `scripts/guardrails/verify_config_convention.py`, INV-CFG-KONV)."""
+    (penjaga `scripts/guardrails/verify_config_convention.py`, INV-CFG-KONV).
+
+    G3-B (4d) — `awal_dari_lama=True` untuk kunci LAMA yang dijadikan `bertanggal`: nilai yang sudah tersimpan di
+    penyimpanan lama (`system_settings`) dibaca sebagai nilai awal lapisannya (berlaku sejak awal sampai baris
+    bertanggal berikutnya), bukan dibuang. Hanya bermakna untuk kunci bertanggal."""
     ditulis = frozenset(n for n, v in (("permission", permission), ("scopes", scopes), ("bertanggal", bertanggal))
                         if v is not None)
     scopes = ("global", "entity") if scopes is None else scopes
     bertanggal = bool(bertanggal)
+    if awal_dari_lama and not bertanggal:
+        raise ValueError(f"config_registry[{key}]: awal_dari_lama hanya untuk kunci bertanggal")
     if key in _REGISTRY:
         raise ValueError(f"config_registry: kunci ganda '{key}'")
     if type not in TYPES:
@@ -342,6 +355,8 @@ def E(
     bad_scopes = [s for s in scopes if s not in SCOPE_LEVELS]
     if bad_scopes:
         raise ValueError(f"config_registry[{key}]: scope tak dikenal {bad_scopes}")
+    if "location" in scopes and "entity" not in scopes:
+        raise ValueError(f"config_registry[{key}]: lapisan lokasi wajib bersama lapisan PT (nilai lokasi milik PT)")
     if type == "enum" and not options:
         raise ValueError(f"config_registry[{key}]: type enum wajib punya options")
     if row_shape and row_shape not in ROW_SHAPES:
@@ -406,6 +421,8 @@ def E(
         # `effective_from`, dibaca dengan tanggal (`resolve(key, ctx, at=…)`). Resolver tidak memproyeksikannya ke
         # `system_settings` dan tidak membaca lapisan lama, supaya pembacaan untuk tanggal lampau tidak jatuh ke nilai baru.
         "bertanggal": bool(bertanggal),
+        # G3-B (4d) — kunci lama yang dijadikan bertanggal: nilai penyimpanan lama = nilai awal lapisannya.
+        "awal_dari_lama": bool(awal_dari_lama),
         # KF-T4 — isi daftar, rujukan master, dan layar pengubah lain (kartu tanpa editor).
         "items": items,
         "ordered": bool(ordered),

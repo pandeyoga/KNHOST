@@ -230,7 +230,8 @@ async def read_registry(request: Request, group: str = "", q: str = "") -> Dict[
 @router.get("/effective")
 async def read_effective(request: Request, group: str = "", q: str = "",
                          entity_id: str = "", customer_id: str = "", supplier_id: str = "",
-                         product_id: str = "", document_id: str = "", scope: str = "") -> Dict[str, Any]:
+                         product_id: str = "", document_id: str = "", scope: str = "",
+                         location_id: str = "") -> Dict[str, Any]:
     """Nilai efektif + lapisan asal untuk satu grup (atau hasil pencarian).
 
     KF-T5 — `scope` (`customer` · `product`): hanya kunci yang bisa dibedakan per pelanggan/barang, tiap butir ditambah
@@ -260,13 +261,17 @@ async def read_effective(request: Request, group: str = "", q: str = "",
         from entity_scope import entity_ctx
         aturan_khusus.periksa_lapisan(scope)
         sid = customer_id if scope == "customer" else product_id
+        if scope == "location":   # G3-B (4e) — pasangan PT|lokasi: PT wajib dipilih, dalam cakupan pembaca
+            sid = resolver.lokasi_scope_id(entity_id, location_id)
+            if location_id and not sid:
+                raise HTTPException(status_code=400, detail="Pilih PT dan lokasi dulu.")
         if sid:
             doc = await aturan_khusus.pastikan_sasaran(await entity_ctx(request), scope, sid)
             if scope == "customer" and not entity_id:
                 entity_id = doc.get("entity_id") or ""
     await resolver.apply_due_values()      # aktifkan perubahan berjadwal yang jatuh tempo
     ctx = {"entity_id": entity_id, "customer_id": customer_id, "supplier_id": supplier_id,
-           "product_id": product_id, "document_id": document_id}
+           "product_id": product_id, "document_id": document_id, "location_id": location_id}
     items = await resolver.resolve_group(group or None, ctx, term=q)
     items = [it for it in items if _may_read(registry.get(it["key"]), user, perms)]
     for it in items:
@@ -282,7 +287,7 @@ async def read_effective(request: Request, group: str = "", q: str = "",
 @router.get("/explain")
 async def explain(request: Request, key: str, entity_id: str = "", customer_id: str = "",
                   supplier_id: str = "", product_id: str = "",
-                  document_id: str = "") -> Dict[str, Any]:
+                  document_id: str = "", location_id: str = "") -> Dict[str, Any]:
     """Jejak lapisan: default kode → global → entitas → pelanggan → … dan mana yang menang."""
     user = await current_user(request)
     entry = registry.get(key)
@@ -291,7 +296,7 @@ async def explain(request: Request, key: str, entity_id: str = "", customer_id: 
     if not _may_read(entry, user, await _allowed(user)):
         raise _deny_entry(entry)
     ctx = {"entity_id": entity_id, "customer_id": customer_id, "supplier_id": supplier_id,
-           "product_id": product_id, "document_id": document_id}
+           "product_id": product_id, "document_id": document_id, "location_id": location_id}
     res = await resolver.resolve(key, ctx)
     return {"entry": entry, "context": ctx, **res,
             "layer_order": resolver.LAYER_ORDER,

@@ -16,6 +16,13 @@ Desain:
   seluruh mesin lama (yang membaca `system_settings`) langsung ikut berubah tanpa migrasi.
 - PK-46 — kecuali kunci registry `bertanggal`: tidak diproyeksikan dan tidak membaca lapisan lama; nilainya untuk
   tanggal tertentu dibaca dengan `resolve(key, ctx, at=<waktu>)`.
+- G3-B (4d) — SATU pembaca "nilai pada tanggal X": `nilai_pada(key, ctx, tanggal)` / `nilai_pada_banyak(keys, ctx,
+  tanggal)`; `saat_tanggal(tanggal)` mengubah tanggal dokumen (TTTT-BB-HH = akhir hari WIB, TTTT-BB = detik terakhir
+  bulan WIB) menjadi titik baca. Kunci bertanggal dibaca pada tanggal itu; kunci tidak bertanggal dibaca SEKARANG
+  (riwayatnya tidak dijamin, jadi tidak dipura-purakan). Kunci LAMA yang dijadikan bertanggal (`awal_dari_lama`): nilai
+  penyimpanan lama dibaca sebagai BARIS AWAL lapisannya (Aturan grup / Khusus PT) — berlaku sejak awal sampai baris
+  bertanggal berikutnya; bila lapisan itu sudah punya baris, nilai awalnya = nilai sebelum perubahan tercatat pertama
+  (`prev_value`). Tanpa migrasi; nilai lama tidak ditulis ulang maupun dihapus.
 
 INV-CFG-03: baris `config_values` tidak pernah di-update pada field nilai. Penanda yang boleh diisi SEKALI:
 `applied_at` (penanda bookkeeping proyeksi) dan — KF-T3 — `cancelled_at` (+ `cancelled_by`, `cancelled_by_id`,
@@ -28,8 +35,10 @@ pemenang, `overridden_by` = siapa yang menimpa, dan `explain` mendapat lapisan t
 Perubahan berjadwal diterapkan begitu jatuh tempo oleh `ensure_due_applied()` (dipanggil pembaca lama) dan job
 penjadwal `config_apply_due`, bukan hanya saat layar Pengaturan dibuka.
 """
+import calendar
 import logging
-from datetime import datetime, timedelta, timezone
+import re
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import config_registry as registry
@@ -47,6 +56,7 @@ LAYER_ORDER: List[str] = [
     "global",
     "legacy_entity",
     "entity",
+    "location",   # G3-B (4e) — lokasi kerja di dalam PT (pasangan PT|lokasi)
     "supplier",
     "customer",
     "product",
@@ -61,6 +71,7 @@ LAYER_LABEL = {
     "global": "Aturan grup",
     "legacy_entity": "Khusus PT",
     "entity": "Khusus PT",
+    "location": "Khusus lokasi",
     "supplier": "Khusus pemasok",
     "customer": "Khusus pelanggan",
     "product": "Khusus produk",
@@ -69,18 +80,46 @@ LAYER_LABEL = {
     "override": "Ditimpa aturan lain",   # KF-T3
 }
 # Lapisan yang berasal dari `config_values` (bisa ditulis lewat API baru).
-WRITABLE_LAYERS = ("global", "entity", "supplier", "customer", "product", "document")
+WRITABLE_LAYERS = ("global", "entity", "location", "supplier", "customer", "product", "document")
 CTX_FIELD = {
     "entity": "entity_id",
+    "location": "location_id",   # G3-B (4e) — dibaca bersama `entity_id` (lihat `_scope_id_ctx`)
     "supplier": "supplier_id",
     "customer": "customer_id",
     "product": "product_id",
     "document": "document_id",
 }
 # KF-T5 — kata untuk pesan "tidak bisa dibedakan …" (tanpa id lapisan; L1).
-PER_LAPISAN = {"global": "untuk semua PT", "entity": "per PT", "supplier": "per pemasok", "customer": "per pelanggan",
+PER_LAPISAN = {"global": "untuk semua PT", "entity": "per PT", "location": "per lokasi", "supplier": "per pemasok",
+               "customer": "per pelanggan",
                "product": "per barang", "document": "per dokumen"}
 _MISSING = object()
+
+#: G3-B (4e) — pemisah `scope_id` lapisan lokasi: "<entity_id>|<site_id>".
+PEMISAH_LOKASI = "|"
+
+
+def lokasi_scope_id(entity_id: str, location_id: str) -> str:
+    """`scope_id` lapisan lokasi untuk pasangan (PT, lokasi kerja); "" bila salah satunya kosong / "Semua PT"."""
+    ent, loc = str(entity_id or "").strip(), str(location_id or "").strip()
+    if not ent or ent == "all" or not loc:
+        return ""
+    return f"{ent}{PEMISAH_LOKASI}{loc}"
+
+
+def urai_lokasi(scope_id: str) -> Tuple[str, str]:
+    """Kebalikan `lokasi_scope_id`: (entity_id, location_id); ("", "") bila bentuknya tidak sah."""
+    ent, sep, loc = str(scope_id or "").partition(PEMISAH_LOKASI)
+    if not sep or not ent.strip() or not loc.strip() or PEMISAH_LOKASI in loc:
+        return "", ""
+    return ent.strip(), loc.strip()
+
+
+def _scope_id_ctx(layer: str, ctx: Dict[str, Any]) -> str:
+    """`scope_id` lapisan `layer` untuk konteks baca. Lokasi hanya terbaca bila PT dokumen juga diketahui."""
+    if layer == "location":
+        return lokasi_scope_id((ctx or {}).get("entity_id") or "", (ctx or {}).get("location_id") or "")
+    return str((ctx or {}).get(CTX_FIELD[layer]) or "")
 
 
 # ── util ──────────────────────────────────────────────────────────────────
@@ -129,6 +168,37 @@ def urutan_baris(row: Dict[str, Any]) -> Tuple[datetime, str]:
             str(row.get("created_at") or ""))
 
 
+_BULAN = re.compile(r"^\d{4}-\d{2}$")
+_HARI = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def saat_tanggal(tanggal: Any = None) -> datetime:
+    """G3-B (4d) — tanggal dokumen → titik baca pengaturan bertanggal (datetime ber-zona).
+
+    `TTTT-BB-HH` / `date` = akhir hari itu jam WIB (sama dengan PK-46 `aturan_pph21`); `TTTT-BB` = detik terakhir bulan
+    itu jam WIB (sama dengan komisi `akhir_bulan_wib`); `datetime` / teks ISO ber-jam = apa adanya (`_as_dt`: tanpa zona
+    = WIB untuk teks, UTC untuk objek); kosong = sekarang. Teks lain → `ValueError`."""
+    if tanggal is None or tanggal == "":
+        return datetime.now(timezone.utc)
+    if isinstance(tanggal, datetime):
+        return tanggal if tanggal.tzinfo else tanggal.replace(tzinfo=timezone.utc)
+    if isinstance(tanggal, date):
+        return datetime.combine(tanggal, time.max, tzinfo=_WIB)
+    teks = str(tanggal).strip()
+    if _BULAN.match(teks):
+        y, m = int(teks[:4]), int(teks[5:7])
+        return datetime(y, m, calendar.monthrange(y, m)[1], 23, 59, 59, tzinfo=_WIB)
+    if _HARI.match(teks):
+        try:
+            return datetime.combine(date.fromisoformat(teks), time.max, tzinfo=_WIB)
+        except ValueError as exc:
+            raise ValueError(f"Tanggal tidak dikenali: {tanggal!r}") from exc
+    dt = _as_dt(teks)
+    if dt is None:
+        raise ValueError(f"Tanggal tidak dikenali: {tanggal!r}")
+    return dt
+
+
 # ── baca lapisan ───────────────────────────────────────────────────────────
 async def _legacy_doc(scope: str) -> Dict[str, Any]:
     return await db.system_settings.find_one({"scope": scope}, {"_id": 0}) or {}
@@ -138,8 +208,8 @@ async def _stored_rows(keys: List[str], ctx: Dict[str, Any]) -> Dict[Tuple[str, 
     """Semua baris `config_values` relevan untuk kumpulan kunci + konteks, dikelompokkan
     per (key, scope_type). Diurutkan effective_from lalu created_at (terbaru terakhir)."""
     ors: List[Dict[str, Any]] = [{"scope_type": "global"}]
-    for layer, field in CTX_FIELD.items():
-        val = (ctx or {}).get(field)
+    for layer in CTX_FIELD:
+        val = _scope_id_ctx(layer, ctx or {})
         if val:
             ors.append({"scope_type": layer, "scope_id": val})
     cur = db[COLL].find({"key": {"$in": keys}, "$or": ors}, {"_id": 0})
@@ -171,6 +241,33 @@ def _pick_effective(rows: List[Dict[str, Any]], at: datetime) -> Tuple[Any, Opti
     return winner.get("value"), winner, scheduled
 
 
+#: G3-B — lapisan yang LEBIH UMUM dari lapisan yang ditanya (asal `prev_value` yang berarti "lapisan ini belum punya
+#: nilai sendiri sebelum baris pertamanya").
+_LEBIH_UMUM = {"global": ("code_default",), "entity": ("code_default", "legacy_global", "global")}
+
+
+def _nilai_awal(rows: List[Dict[str, Any]], lama: Any, layer: str) -> Any:
+    """G3-B (4d) — nilai AWAL satu lapisan (grup/PT) kunci lama yang dijadikan bertanggal (`awal_dari_lama`).
+
+    * Lapisan tanpa baris `config_values` → nilai penyimpanan lama `lama` (apa adanya; `_MISSING` bila tidak ada).
+    * Ada baris → nilai SEBELUM perubahan pertama yang DICATAT: baris dengan `created_at` paling awal (perbaikan putaran
+      1, C1 — bukan baris yang BERLAKU paling awal: `prev_value` dicatat saat menulis, jadi baris bertanggal mundur yang
+      ditulis belakangan membawa nilai tulisan sebelumnya, bukan nilai awal). `prev_value`-nya dipakai bila asalnya
+      lapisan ini sendiri (`legacy_<layer>` sebelum kunci bertanggal, atau baris awal sesudahnya); bila asalnya lapisan
+      yang lebih umum / bawaan sistem, lapisan ini belum punya nilai sendiri → `_MISSING`. Asal lain (lapisan lebih
+      khusus, mis. baris grup yang ditulis dengan konteks PT) atau asal KOSONG (baris ditulis sebelum field itu ada)
+      tidak membuktikan nilai sebelumnya → nilai lama sekarang (= perilaku sebelum kunci bertanggal; tidak ditebak)."""
+    if not rows:
+        return lama
+    pertama = min(rows, key=lambda r: (str(r.get("created_at") or r.get("changed_at") or ""), urutan_baris(r)))
+    asal = str(pertama.get("prev_source_layer") or "")
+    if asal in (f"legacy_{layer}", layer):
+        return pertama.get("prev_value")
+    if asal in _LEBIH_UMUM.get(layer, ()):
+        return _MISSING
+    return lama
+
+
 async def build_layers(key: str, ctx: Optional[Dict[str, Any]] = None,
                        at: Optional[datetime] = None,
                        preloaded: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
@@ -182,12 +279,14 @@ async def build_layers(key: str, ctx: Optional[Dict[str, Any]] = None,
 
     legacy_scope, legacy_path = entry["legacy_scope"], entry["legacy_path"]
     # PK-46 — kunci `bertanggal` tidak membaca lapisan lama (`system_settings` tidak bertanggal): nilainya hanya bawaan
-    # registry + baris `config_values` yang sudah berlaku pada `at`.
+    # registry + baris `config_values` yang sudah berlaku pada `at`. G3-B (4d) — kecuali kunci lama yang dijadikan
+    # bertanggal (`awal_dari_lama`): nilai lama dibaca sebagai BARIS AWAL lapisan grup/PT (`_nilai_awal`).
     bertanggal = bool(entry.get("bertanggal"))
+    awal_lama = bertanggal and bool(entry.get("awal_dari_lama"))
     ent_id = ctx.get("entity_id") or ""
     legacy_global: Dict[str, Any] = {}
     legacy_entity: Dict[str, Any] = {}
-    if not bertanggal:
+    if not bertanggal or awal_lama:
         legacy_global = pre.get(f"legacy:{legacy_scope}")
         if legacy_global is None:
             legacy_global = await _legacy_doc(legacy_scope)
@@ -197,6 +296,8 @@ async def build_layers(key: str, ctx: Optional[Dict[str, Any]] = None,
                 legacy_entity = await _legacy_doc(ent_id)
     catatan_bertanggal = ("Tidak dibaca: pengaturan bertanggal hanya memakai nilai Pusat Pengaturan menurut "
                           "tanggal berlakunya.")
+    catatan_awal = ("Dibaca sebagai nilai awal: berlaku sejak awal sampai perubahan bertanggal pertama "
+                    "(lihat lapisan di bawahnya).")
 
     rows_map: Dict[Tuple[str, str], List[Dict[str, Any]]] = pre.get("rows") or {}
     if not pre:
@@ -212,17 +313,23 @@ async def build_layers(key: str, ctx: Optional[Dict[str, Any]] = None,
     lg = _dig(legacy_global, legacy_path)
     layers.append({
         "layer": "legacy_global", "label": LAYER_LABEL["legacy_global"], "scope_id": legacy_scope,
-        "present": lg is not _MISSING, "value": None if lg is _MISSING else lg,
-        "note": catatan_bertanggal if bertanggal else "Aturan grup yang tersimpan sebelum Pengaturan ini ada.",
+        "present": lg is not _MISSING and not bertanggal, "value": None if lg is _MISSING else lg,
+        "note": (catatan_awal if awal_lama else catatan_bertanggal if bertanggal
+                 else "Aturan grup yang tersimpan sebelum Pengaturan ini ada."),
         "changed_by": (legacy_global or {}).get("updated_by", ""),
         "changed_at": (legacy_global or {}).get("updated_at", ""),
         "reason": "", "effective_from": "",
     })
 
-    def _cfgv_layer(layer: str, scope_id: str) -> Dict[str, Any]:
+    def _cfgv_layer(layer: str, scope_id: str, lama: Any = _MISSING) -> Dict[str, Any]:
         rows = rows_map.get((key, layer), [])
         if scope_id:
             rows = [r for r in rows if r.get("scope_id") == scope_id]
+        if awal_lama:   # G3-B — nilai penyimpanan lama = baris awal lapisan ini (berlaku sejak awal)
+            awal = _nilai_awal(rows, lama, layer)
+            if awal is not _MISSING:
+                rows = [{"id": "", "value": awal, "effective_from": "", "awal": True, "changed_by": "",
+                         "changed_at": "", "reason": ""}, *rows]
         val, win, sched = _pick_effective(rows, at)
         cleared = bool(win and win.get("cleared"))
         return {
@@ -230,8 +337,11 @@ async def build_layers(key: str, ctx: Optional[Dict[str, Any]] = None,
             "present": val is not _MISSING,
             "value": None if val is _MISSING else val,
             "cleared": cleared,
+            "awal": bool(win and win.get("awal")),
             "note": ("Dicabut — kembali mengikuti nilai di atasnya."
                      if cleared else
+                     "Nilai awal (tersimpan sebelum pengaturan ini bertanggal) — berlaku sampai perubahan berikutnya."
+                     if win and win.get("awal") else
                      ("Diatur lewat Pengaturan." if win else "Belum diatur di sini.")),
             "changed_by": (win or {}).get("changed_by", ""),
             "changed_at": (win or {}).get("changed_at", ""),
@@ -244,13 +354,13 @@ async def build_layers(key: str, ctx: Optional[Dict[str, Any]] = None,
                           for s in sched],
         }
 
-    layers.append(_cfgv_layer("global", ""))
+    layers.append(_cfgv_layer("global", "", lg))
 
     le = _dig(legacy_entity, legacy_path) if legacy_entity else _MISSING
     layers.append({
         "layer": "legacy_entity", "label": LAYER_LABEL["legacy_entity"], "scope_id": ent_id,
-        "present": le is not _MISSING, "value": None if le is _MISSING else le,
-        "note": (catatan_bertanggal if bertanggal else
+        "present": le is not _MISSING and not bertanggal, "value": None if le is _MISSING else le,
+        "note": (catatan_awal if awal_lama else catatan_bertanggal if bertanggal else
                  "Nilai khusus PT yang tersimpan sebelum Pengaturan ini ada." if ent_id
                  else "Tidak ada PT yang dipilih."),
         "changed_by": (legacy_entity or {}).get("updated_by", ""),
@@ -258,11 +368,11 @@ async def build_layers(key: str, ctx: Optional[Dict[str, Any]] = None,
         "reason": "", "effective_from": "",
     })
 
-    for layer in ("entity", "supplier", "customer", "product", "document"):
-        scope_id = ctx.get(CTX_FIELD[layer]) or ""
+    for layer in ("entity", "location", "supplier", "customer", "product", "document"):
+        scope_id = _scope_id_ctx(layer, ctx)
         if not scope_id:
             continue
-        layers.append(_cfgv_layer(layer, scope_id))
+        layers.append(_cfgv_layer(layer, scope_id, le if layer == "entity" else _MISSING))
 
     allowed = set(entry["scopes"])
     for lay in layers:
@@ -344,15 +454,65 @@ async def resolve_keys(keys: List[str], ctx: Optional[Dict[str, Any]] = None,
     """TX-T1 — `resolve()` untuk beberapa kunci sekaligus pada waktu `at` (bawaan: sekarang), hemat kueri (pola
     `resolve_group`: baris `config_values` + dokumen lama dimuat sekali). Hasil per kunci identik dengan `resolve()`."""
     ctx = ctx or {}
-    entries = [registry.require(k) for k in keys]
-    pre: Dict[str, Any] = {"rows": await _stored_rows(list(keys), ctx)}
-    for sc in {e["legacy_scope"] for e in entries}:
-        pre[f"legacy:{sc}"] = await _legacy_doc(sc)
-    ent_id = ctx.get("entity_id") or ""
-    if ent_id and ent_id != "all":
-        pre[f"legacy:{ent_id}"] = await _legacy_doc(ent_id)
+    pre = await _muat_sekali(keys, ctx)
     when = _as_dt(at) or datetime.now(timezone.utc)   # teks tanpa zona = jam WIB (sama dengan `effective_from`)
     return {k: await resolve(k, ctx, at=when, preloaded=pre) for k in keys}
+
+
+async def _muat_sekali(keys: List[str], ctx: Dict[str, Any],
+                       legacy: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Baris `config_values` + dokumen lama untuk sekumpulan kunci, dimuat sekali (`preloaded` untuk `resolve`).
+    `legacy` = dokumen lama yang sudah dipegang pemanggil (`{scope: dokumen}`), tidak dibaca ulang."""
+    entries = [registry.require(k) for k in keys]
+    pre: Dict[str, Any] = {"rows": await _stored_rows(list(keys), ctx)}
+    sudah = legacy or {}
+    lingkup = {e["legacy_scope"] for e in entries}
+    ent_id = ctx.get("entity_id") or ""
+    if ent_id and ent_id != "all":
+        lingkup.add(ent_id)
+    for sc in lingkup:
+        pre[f"legacy:{sc}"] = sudah[sc] if sc in sudah else await _legacy_doc(sc)
+    return pre
+
+
+# ── G3-B (4d) — SATU pembaca "nilai pada tanggal X" ─────────────────────────────────────────────────────────────────
+async def nilai_pada_banyak(keys: List[str], ctx: Optional[Dict[str, Any]] = None, tanggal: Any = None, *,
+                            legacy: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Dict[str, Any]]:
+    """Hasil `resolve` beberapa kunci untuk dokumen bertanggal `tanggal` (`saat_tanggal`: TTTT-BB-HH = akhir hari WIB,
+    TTTT-BB = akhir bulan WIB, datetime apa adanya, kosong = sekarang), sekali muat.
+
+    Kunci `bertanggal` dibaca PADA tanggal itu (perubahan sesudahnya tidak mengubah dokumen lebih lama, juga bila
+    dihitung ulang); kunci tidak bertanggal dibaca SEKARANG — riwayatnya tidak dijamin (lapisan lama tidak bertanggal),
+    jadi angkanya sama dengan pembaca tanpa tanggal."""
+    ctx = ctx or {}
+    keys = list(dict.fromkeys(keys))
+    at = saat_tanggal(tanggal)
+    sekarang = datetime.now(timezone.utc)
+    pre = await _muat_sekali(keys, ctx, legacy)
+    return {k: await resolve(k, ctx, at=at if registry.require(k).get("bertanggal") else sekarang, preloaded=pre)
+            for k in keys}
+
+
+async def nilai_pada(key: str, ctx: Optional[Dict[str, Any]] = None, tanggal: Any = None) -> Any:
+    """Nilai satu kunci untuk dokumen bertanggal `tanggal` (lihat `nilai_pada_banyak`)."""
+    return (await nilai_pada_banyak([key], ctx, tanggal))[key]["value"]
+
+
+async def timpa_bertanggal(doc: Dict[str, Any], legacy_scope: str, ctx: Optional[Dict[str, Any]] = None,
+                           tanggal: Any = None, *, legacy: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """G3-B (4d) — pembaca dokumen lama (`get_effective_settings`, `get_hr_settings`): jalur kunci BERTANGGAL yang ada
+    di `doc` ditimpa nilai resolver pada `tanggal` (kunci bertanggal tidak diproyeksikan ke `system_settings`, jadi
+    tanpa ini dokumen lama memuat nilai awal yang basi). Jalur yang tidak ada di `doc` tidak ditambahkan. Mengubah
+    `doc` di tempat dan mengembalikannya."""
+    entries = [e for e in registry.all_entries()
+               if e.get("bertanggal") and e.get("status") == "active" and e["legacy_scope"] == legacy_scope
+               and _dig(doc, e["legacy_path"]) is not _MISSING]
+    if not entries:
+        return doc
+    hasil = await nilai_pada_banyak([e["key"] for e in entries], ctx, tanggal, legacy=legacy)
+    for e in entries:
+        _put(doc, e["legacy_path"], hasil[e["key"]]["value"])
+    return doc
 
 
 async def resolve_group(group_id: Optional[str] = None, ctx: Optional[Dict[str, Any]] = None,
@@ -514,7 +674,8 @@ class ConfigWriteError(ValueError):
 
 
 #: KF-T4 — sasaran lapisan untuk pesan "Pilih … dulu." (tanpa id lapisan).
-SASARAN = {"entity": "PT", "customer": "pelanggan", "supplier": "pemasok", "product": "produk",
+SASARAN = {"entity": "PT", "location": "PT dan lokasi", "customer": "pelanggan", "supplier": "pemasok",
+           "product": "produk",
            "document": "dokumen"}
 #: KF-T4 (KF-12) — alasan bawaan "kembalikan"/"cabut" untuk kunci yang tidak wajib beralasan.
 ALASAN_BAWAAN_RESET = "Dikembalikan ke nilai bawaan sistem"
@@ -539,6 +700,8 @@ async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_i
         raise ConfigWriteError(f"“{entry['label']}” tidak bisa dibedakan {PER_LAPISAN.get(scope_type, scope_type)}.")
     if scope_type != "global" and not scope_id:
         raise ConfigWriteError(f"Pilih {SASARAN.get(scope_type, 'sasarannya')} dulu.")
+    if scope_type == "location" and urai_lokasi(scope_id) == ("", ""):   # G3-B (4e) — pasangan PT|lokasi
+        raise ConfigWriteError("Pilih PT dan lokasi dulu.")
     if entry["requires_reason"] and not (reason or "").strip():
         raise ConfigWriteError(alasan_wajib(entry))
     try:
@@ -595,6 +758,9 @@ async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_i
 
 
 def _ctx_for(scope_type: str, scope_id: str) -> Dict[str, Any]:
+    if scope_type == "location":   # G3-B (4e) — "<PT>|<lokasi>" → konteks PT + lokasi
+        ent, loc = urai_lokasi(scope_id)
+        return {"entity_id": ent, "location_id": loc} if ent else {}
     field = CTX_FIELD.get(scope_type)
     return {field: scope_id} if field and scope_id else {}
 
@@ -655,7 +821,7 @@ async def clear_layer(key: str, *, scope_type: str, scope_id: str = "",
         raise ConfigWriteError(
             "Aturan grup tidak punya nilai di atasnya untuk diikuti. "
             "Pakai 'Pakai nilai bawaan sistem' bila ingin kembali ke nilai awal sistem.")
-    if not scope_id:
+    if not scope_id or (scope_type == "location" and urai_lokasi(scope_id) == ("", "")):
         raise ConfigWriteError(f"Pilih {SASARAN.get(scope_type, 'sasarannya')} dulu.")
     # KF-T4 (KF-12) — kunci berisiko tinggi: mencabut nilai khusus juga perubahan, alasannya wajib (tanpa alasan otomatis).
     if entry["requires_reason"] and not (reason or "").strip():
@@ -676,7 +842,9 @@ async def clear_layer(key: str, *, scope_type: str, scope_id: str = "",
     await db[COLL].insert_one(dict(row))
     # Bersihkan juga proyeksi di penyimpanan lama, kalau ada — kalau tidak, mesin
     # lama akan tetap membaca angka yang sudah dicabut (bug senyap).
-    if scope_type == "entity" and entry["legacy_scope"] == "global":
+    # G3-B (4d) — kecuali kunci bertanggal: nilai lama = nilai awal (riwayat sebelum dicabut), tidak dihapus; nisan di
+    # atas yang mencabutnya mulai hari ini.
+    if scope_type == "entity" and entry["legacy_scope"] == "global" and not entry.get("bertanggal"):
         await db.system_settings.update_one(
             {"scope": scope_id}, {"$unset": {entry["legacy_path"]: ""}})
         # Jangan tinggalkan CANGKANG KOSONG. `$unset` membuang nilainya tetapi baris

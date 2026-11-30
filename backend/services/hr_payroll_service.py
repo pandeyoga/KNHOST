@@ -66,14 +66,6 @@ PPH21_KUNCI: Dict[str, str] = {
 }
 
 
-def _akhir_hari_wib(tanggal: str):
-    """Akhir hari `tanggal` (TTTT-BB-HH) waktu WIB, sebagai datetime UTC — titik baca pengaturan bertanggal."""
-    from datetime import date, datetime, time, timezone
-    from services.analytics_time import WIB
-    d = date.fromisoformat(str(tanggal)[:10])
-    return datetime.combine(d, time.max, tzinfo=WIB).astimezone(timezone.utc)
-
-
 def akhir_periode_gaji(period: str) -> str:
     """'2026-12' → '2026-12-31' (tanggal akhir periode gaji; K-13)."""
     import calendar
@@ -95,9 +87,10 @@ async def aturan_pph21(tanggal: str) -> Dict[str, Any]:
     Bentuk: {"ter": {"A": [{batas_atas, tarif_pct}, …], "B": …, "C": …}, "ptkp_ke_ter": {status: kategori},
     "ptkp": {status: rupiah setahun}, "pasal17": [{batas_atas, tarif_pct}, …], "biaya_jabatan_pct": persen,
     "biaya_jabatan_maks": rupiah sebulan}. `batas_atas` None = baris terakhir (tanpa batas)."""
-    from services.config_resolver import resolve
-    at = _akhir_hari_wib(tanggal)
-    v = {nama: (await resolve(kunci, {}, at=at))["value"] for nama, kunci in PPH21_KUNCI.items()}
+    # G3-B (4d) — satu pembaca kunci bertanggal; tanggal TTTT-BB-HH = akhir hari WIB (`saat_tanggal`).
+    from services.config_resolver import nilai_pada_banyak
+    res = await nilai_pada_banyak(list(PPH21_KUNCI.values()), {}, str(tanggal)[:10])
+    v = {nama: res[kunci]["value"] for nama, kunci in PPH21_KUNCI.items()}
     ter: Dict[str, List[Dict[str, Any]]] = {}
     for r in v["ter"] or []:
         if isinstance(r, dict):
@@ -146,6 +139,38 @@ def ter_rate(category: str, gross: float, aturan: Dict[str, Any]) -> float:
 # ── akhir blok PK-46 ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 
+# ── G3-B (4d) — tarif & plafon BPJS dari pengaturan BERTANGGAL ──────────────────────────────────────────────────────
+#: jalur dokumen HR (`cfg`) → kunci registry. Dibaca SEKALI per proses gaji pada akhir periode gaji (WIB).
+BPJS_KUNCI: Dict[str, str] = {
+    "bpjs.kes_rate_employee": "hr.bpjs.kes_rate_employee", "bpjs.kes_rate_employer": "hr.bpjs.kes_rate_employer",
+    "bpjs.kes_ceiling": "hr.bpjs.kes_ceiling",
+    "bpjs.jht_rate_employee": "hr.bpjs.jht_rate_employee", "bpjs.jht_rate_employer": "hr.bpjs.jht_rate_employer",
+    "bpjs.jp_rate_employee": "hr.bpjs.jp_rate_employee", "bpjs.jp_rate_employer": "hr.bpjs.jp_rate_employer",
+    "bpjs.jp_ceiling": "hr.bpjs.jp_ceiling", "bpjs.jkm_rate_employer": "hr.bpjs.jkm_rate_employer",
+    "jkk_classes": "hr.jkk_classes",
+}
+
+
+async def aturan_bpjs(entity_id: str, tanggal: str) -> Dict[str, Any]:
+    """Tarif & plafon BPJS + kelas JKK yang BERLAKU untuk PT itu pada akhir hari `tanggal` (WIB) — bentuk dokumen HR
+    (`{"bpjs": {kes_rate_employee, …, jp_ceiling}, "jkk_classes": [...]}`) untuk ditimpakan ke `cfg` proses gaji."""
+    from services.config_resolver import nilai_pada_banyak
+    ent = entity_id if entity_id and entity_id != "all" else ""
+    res = await nilai_pada_banyak(list(BPJS_KUNCI.values()), {"entity_id": ent}, str(tanggal)[:10])
+    out: Dict[str, Any] = {"bpjs": {}, "jkk_classes": res["hr.jkk_classes"]["value"]}
+    for jalur, kunci in BPJS_KUNCI.items():
+        if jalur.startswith("bpjs."):
+            out["bpjs"][jalur.split(".", 1)[1]] = res[kunci]["value"]
+    return out
+
+
+def _kelas_jkk(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Kelas risiko JKK dokumen HR proses gaji; tanpa isian → bawaan registry `hr.jkk_classes` (02 §2.2, KF-06)."""
+    from config_registry import default_of
+    v = cfg.get("jkk_classes")
+    return v if v is not None else default_of("hr.jkk_classes")
+
+
 def _pct(v: Any) -> float:
     """Config menyimpan rate sebagai persen (1.0 = 1%)."""
     return float(v or 0) / 100.0
@@ -167,7 +192,7 @@ def bpjs_breakdown(base: float, emp: Dict[str, Any], cfg: Dict[str, Any]) -> Tup
     # JKK kelas risiko per karyawan (default kelas II) → rate dari jkk_classes.
     jkk_class = emp.get("jkk_risk_class") or "II"
     jkk_rate = 0.0
-    for c in cfg.get("jkk_classes", []):
+    for c in _kelas_jkk(cfg):
         if str(c.get("class")) == str(jkk_class):
             jkk_rate = _pct(c.get("rate"))
             break
@@ -194,7 +219,7 @@ def bpjs_info(emp: Dict[str, Any], cfg: Dict[str, Any]) -> Tuple[Dict[str, float
     on = {"kes": bool(toggles.get("bpjs_kesehatan", True)) and emp.get("bpjs_kes_enabled", True) is not False,
           "tk": bool(toggles.get("bpjs_ketenagakerjaan", True)) and emp.get("bpjs_tk_enabled", True) is not False}
     jkk = 0.0
-    for c in cfg.get("jkk_classes", []) or []:
+    for c in _kelas_jkk(cfg):
         if str(c.get("class")) == str(emp.get("jkk_risk_class") or "II"):
             jkk = float(c.get("rate") or 0)
             break
@@ -248,7 +273,7 @@ async def overtime_events(emp_id: str, period: str, entity_id: str, cfg: Optiona
     from services import hr_pay_rules as _pr
     from services import hr_work_calendar as _wc
     if rl is None:
-        rl = await _pr.rules(entity_id)
+        rl = await _pr.rules(entity_id, akhir_periode_gaji(period))   # G3-B — aturan lembur periode itu
     if cal is None:
         p0, p1 = _bulan(period)
         cal = await _wc.calendar_for(entity_id, p0, p1, rl)
@@ -485,7 +510,7 @@ async def compute_payslip(emp: Dict[str, Any], period: str, entity_id: str,
     if comps is None:
         comps = await _components_map(entity_id)
     if rl is None:
-        rl = await _pr.rules(entity_id)
+        rl = await _pr.rules(entity_id, akhir_periode_gaji(period))   # G3-B — aturan lembur bertanggal periode itu
 
     def bul(x: Any) -> float:
         return _pr.bulatkan(x, rl)
@@ -697,10 +722,13 @@ async def _build_slips(entity_id: str, period: str, run_type: str, *, run: Optio
     # FASE E-4 (E4.5) — BPJS/PPh21/lembur mengikuti badan usaha yang digaji.
     from services import hr_pay_rules as _pr
     from services import hr_work_calendar as _wc
-    cfg = await hr_service.get_hr_settings(entity_id)
-    aturan = await aturan_pph21(akhir_periode_gaji(period))   # PK-46 — sekali per proses gaji
+    akhir = akhir_periode_gaji(period)
+    # G3-B (4d) — kunci bertanggal dokumen HR (BPJS, JKK, lembur) pada akhir periode gaji; BPJS dibaca eksplisit.
+    cfg = await hr_service.get_hr_settings(entity_id, at=akhir)
+    cfg.update(await aturan_bpjs(entity_id, akhir))
+    aturan = await aturan_pph21(akhir)                        # PK-46 — sekali per proses gaji
     comps = await _components_map(entity_id)                  # PY-T1 — komponen PT, sekali per proses gaji
-    rl = await _pr.rules(entity_id)                           # PY-T3 — aturan hitung PT, sekali per proses gaji
+    rl = await _pr.rules(entity_id, akhir)                    # PY-T3 — sekali per proses gaji; G3-B: lembur bertanggal
     p0, p1 = _bulan(period)
     cal = await _wc.calendar_for(entity_id, p0, p1, rl)       # PY-T3 — hari libur PT + pola hari kerja
     openings = await _pr.tax_openings(entity_id, period[:4])  # PY-T3 — saldo awal pajak PT itu tahun itu
@@ -1249,7 +1277,7 @@ async def overtime_impact(entity_id: str, period: str) -> Dict[str, Any]:
     from services import hr_pay_rules as _pr
     from services import hr_work_calendar as _wc
     period = _pi.check_period(period)
-    rl = await _pr.rules(entity_id)
+    rl = await _pr.rules(entity_id, akhir_periode_gaji(period))   # G3-B — aturan lembur bertanggal periode itu
     p0, p1 = _bulan(period)
     cal = await _wc.calendar_for(entity_id, p0, p1, rl)
     comps = await _components_map(entity_id)

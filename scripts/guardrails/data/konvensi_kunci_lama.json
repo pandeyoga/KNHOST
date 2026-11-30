@@ -245,10 +245,6 @@
   "ar.default_credit_limit": [
    "bertanggal"
   ],
-  "ar.denda_rate_pct_per_month": [
-   "permission",
-   "bertanggal"
-  ],
   "ar.eksposur_giro_belum_cair": [
    "bertanggal"
   ],
@@ -256,10 +252,6 @@
    "bertanggal"
   ],
   "ar.eksposur_titipan_mengurangi": [
-   "bertanggal"
-  ],
-  "ar.grace_days": [
-   "permission",
    "bertanggal"
   ],
   "ar.izin_kredit_masa_berlaku_hari": [
@@ -575,33 +567,6 @@
   "gl.tanggal_jurnal_periodik": [
    "bertanggal"
   ],
-  "hr.bpjs.jht_rate_employee": [
-   "bertanggal"
-  ],
-  "hr.bpjs.jht_rate_employer": [
-   "bertanggal"
-  ],
-  "hr.bpjs.jkm_rate_employer": [
-   "bertanggal"
-  ],
-  "hr.bpjs.jp_ceiling": [
-   "bertanggal"
-  ],
-  "hr.bpjs.jp_rate_employee": [
-   "bertanggal"
-  ],
-  "hr.bpjs.jp_rate_employer": [
-   "bertanggal"
-  ],
-  "hr.bpjs.kes_ceiling": [
-   "bertanggal"
-  ],
-  "hr.bpjs.kes_rate_employee": [
-   "bertanggal"
-  ],
-  "hr.bpjs.kes_rate_employer": [
-   "bertanggal"
-  ],
   "hr.employment_types": [
    "permission",
    "bertanggal"
@@ -616,30 +581,6 @@
    "bertanggal"
   ],
   "hr.feature_toggles.pph21": [
-   "bertanggal"
-  ],
-  "hr.jkk_classes": [
-   "bertanggal"
-  ],
-  "hr.overtime.ambang_menit": [
-   "bertanggal"
-  ],
-  "hr.overtime.hitung_absensi": [
-   "bertanggal"
-  ],
-  "hr.overtime.hours_divisor": [
-   "bertanggal"
-  ],
-  "hr.overtime.mode": [
-   "bertanggal"
-  ],
-  "hr.overtime.multiplier": [
-   "bertanggal"
-  ],
-  "hr.overtime.sumber": [
-   "bertanggal"
-  ],
-  "hr.overtime.work_days_per_week": [
    "bertanggal"
   ],
   "hr.payroll_commission_mode": [
@@ -776,18 +717,6 @@
    "bertanggal"
   ],
   "kas.lpj_tenggat_hari": [
-   "bertanggal"
-  ],
-  "kas.opname_kas_besar_hari": [
-   "permission",
-   "bertanggal"
-  ],
-  "kas.opname_kas_kecil_hari": [
-   "permission",
-   "bertanggal"
-  ],
-  "kas.opname_kasir_hari": [
-   "permission",
    "bertanggal"
   ],
   "kas.pd_terbuka_maks": [
@@ -1189,22 +1118,6 @@
    "bertanggal"
   ],
   "payment.kode_bayar_awalan": [
-   "bertanggal"
-  ],
-  "payment.penalty_base": [
-   "permission",
-   "bertanggal"
-  ],
-  "payment.penalty_cap_pct": [
-   "permission",
-   "bertanggal"
-  ],
-  "payment.penalty_min_amount": [
-   "permission",
-   "bertanggal"
-  ],
-  "payment.penalty_mode": [
-   "permission",
    "bertanggal"
   ],
   "payment.penalty_waive_approver_role": [
@@ -1761,16 +1674,6 @@
    "permission",
    "bertanggal"
   ],
-  "tax.dpp_nilai_lain": [
-   "permission",
-   "bertanggal"
-  ],
-  "tax.dpp_nilai_lain_pembilang": [
-   "bertanggal"
-  ],
-  "tax.dpp_nilai_lain_penyebut": [
-   "bertanggal"
-  ],
   "tax.efaktur_enabled": [
    "permission",
    "bertanggal"
@@ -1794,14 +1697,6 @@
    "bertanggal"
   ],
   "tax.pph_items": [
-   "permission",
-   "bertanggal"
-  ],
-  "tax.ppn_mode": [
-   "permission",
-   "bertanggal"
-  ],
-  "tax.ppn_rate": [
    "permission",
    "bertanggal"
   ],

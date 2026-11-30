@@ -75,14 +75,15 @@ async def _pt_pkp(entity_id: str) -> bool:
 
 
 async def tax_settings(entity_id: str, at: Optional[datetime] = None) -> Dict[str, Any]:
-    """Aturan pajak PT pada waktu `at` (bawaan: sekarang). Sepuluh kunci `KUNCI_PAJAK` dibaca lewat
-    `config_resolver.resolve(key, {"entity_id"}, at=at)` — nilai berjadwal "berlaku sejak" ikut dihormati.
-    PT bukan PKP → `ppn_rate` 0 dan `is_pkp` False (penimpa terdaftar `pt_bukan_pkp`).
+    """Aturan pajak PT pada waktu `at` (bawaan: sekarang). Sepuluh kunci `KUNCI_PAJAK` dibaca lewat pembaca umum
+    `config_resolver.nilai_pada_banyak(keys, {"entity_id"}, at)` — G3-B (4d): kunci bertanggal (tarif PPN, DPP nilai
+    lain & faktornya, cara hitung PPN) dibaca PADA `at` (tanggal dokumen), kunci lain (pembulatan, kode transaksi)
+    dibaca sekarang. PT bukan PKP → `ppn_rate` 0 dan `is_pkp` False (penimpa terdaftar `pt_bukan_pkp`).
 
     Hasil: field `tax_snapshot` (`FIELD_POTRET`) + tiga kunci kode transaksi + `sources` ({field: lapisan asal})."""
-    from services.config_resolver import resolve_keys
+    from services.config_resolver import nilai_pada_banyak
     ent = entity_id if entity_id and entity_id != "all" else ""
-    hasil = await resolve_keys(list(KUNCI_PAJAK), {"entity_id": ent}, at=at)
+    hasil = await nilai_pada_banyak(list(KUNCI_PAJAK), {"entity_id": ent}, at)
     out: Dict[str, Any] = {}
     sources: Dict[str, str] = {}
     for key in KUNCI_PAJAK:

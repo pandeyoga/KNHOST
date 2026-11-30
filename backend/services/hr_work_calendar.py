@@ -111,7 +111,7 @@ async def calendar_for(entity_id: str, date_from: str, date_to: str,
     """Kalender PT itu untuk rentang tanggal; pola hari kerja dari `hr_pay_rules.rules` (sekali dibaca)."""
     if rl is None:
         from services import hr_pay_rules
-        rl = await hr_pay_rules.rules(entity_id)
+        rl = await hr_pay_rules.rules(entity_id, str(date_to)[:10])   # G3-B — hari kerja seminggu bertanggal
     return Kalender(entity_id, await holidays_between(entity_id, date_from, date_to), bool(rl.get("six_day")))
 
 

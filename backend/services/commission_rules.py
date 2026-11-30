@@ -176,9 +176,9 @@ async def aturan_pt(entity_id: Optional[str], hipotetis: Optional[Dict[str, Any]
 
 
 async def aturan_capaian(entity_id: str, at: Optional[datetime] = None) -> Dict[str, Any]:
-    """Aturan pengali capaian target PT pada waktu `at` (bawaan: sekarang)."""
+    """Aturan pengali capaian target PT pada waktu `at` (bawaan: sekarang). G3-B — lewat pembaca umum bertanggal."""
     from services import config_resolver
-    res = await config_resolver.resolve_keys(list(ACH_KEYS), {"entity_id": entity_id}, at=at)
+    res = await config_resolver.nilai_pada_banyak(list(ACH_KEYS), {"entity_id": entity_id}, at)
     return {"aktif": bool(res["commission.achievement_multiplier"]["value"]),
             "basis": res["commission.achievement_basis"]["value"],
             "jenjang": res["commission.achievement_tiers"]["value"]}

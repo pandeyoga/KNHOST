@@ -16,7 +16,7 @@ Keputusan pemilik #6 yang mendasarinya: "semua master/konfigurasi yang masih ber
 harus jadi per entitas". Contoh nyata yang memaksanya: PT Kain Suka Cita PKP dengan
 karyawan tetap (BPJS penuh) vs CV Kanda Suka non-PKP dengan tenaga borongan.
 """
-from config_registry import E
+from config_registry import E, KALIMAT_BERTANGGAL
 from core_utils import rupiah
 
 # Global + override per badan usaha (mesin pembacanya sudah menghormati keduanya).
@@ -551,41 +551,45 @@ _BPJS = (
     ("jkm_rate_employer", 0.3, "JKM — beban perusahaan",
      "Persen gaji yang dibayar perusahaan untuk Jaminan Kematian."),
 )
+# G3-B (4d) — tarif & plafon BPJS bertanggal: slip dibaca pada AKHIR PERIODE GAJI (`aturan_bpjs`), jadi tarif baru
+# yang dijadwalkan tidak mengubah slip periode sebelumnya, juga bila dihitung ulang. Nilai dokumen HR lama = nilai awal.
+_BPJS_BERTANGGAL = dict(scopes=G, bertanggal=True, awal_dari_lama=True)
+_BPJS_PEMAKAI = ("services/hr_payroll_service.py:aturan_bpjs", "services/hr_payroll_service.py:bpjs_breakdown",
+                 "services/hr_service.py")
 for _f, _d, _lab, _help in _BPJS:
     E(f"hr.bpjs.{_f}", group="sdm", section="bpjs", type="pct", default=_d, min=0, max=100, step=0.1,
-      unit="%", scopes=G, simulate="payroll_bpjs",
+      unit="%", simulate="payroll_bpjs",
       # KF-T4 — arti 0 (tarif × upah = 0) dan istilah glosarium ("penggajian", tanpa "diposting").
       label=_lab, help=_help + (" Isi 0 = tidak ada potongan ini." if _f.endswith("_employee")
                                 else " Isi 0 = tidak ada iuran ini."),
-      impact="Mengubah potongan/iuran pada slip gaji periode berikutnya. "
-             "Slip gaji yang sudah disahkan tidak berubah.",
+      impact="Mengubah potongan/iuran slip gaji periode yang berakhir sejak tanggal berlaku. "
+             "Slip gaji yang sudah disahkan tidak berubah. " + KALIMAT_BERTANGGAL,
       example=f"Gaji Rp 5.000.000 · tarif {_d}% → {rupiah(int(5_000_000 * _d / 100))}",
-      consumers=("services/hr_payroll_service.py", "services/hr_service.py"), risk="high",
-      permission=_HR_PAYROLL)
+      consumers=_BPJS_PEMAKAI, risk="high", permission=_HR_PAYROLL, **_BPJS_BERTANGGAL)
 
 E("hr.bpjs.kes_ceiling", group="sdm", section="bpjs", type="money", default=12000000, min=0,
-  max=1000000000, step=100000, unit="Rp", scopes=G, simulate="payroll_bpjs",
+  max=1000000000, step=100000, unit="Rp", simulate="payroll_bpjs", **_BPJS_BERTANGGAL,
   label="Batas atas upah BPJS Kesehatan",
   help="Upah di atas angka ini tidak menambah iuran BPJS Kesehatan. Isi 0 = tanpa batas atas.",
-  impact="Membatasi iuran BPJS Kesehatan untuk karyawan bergaji tinggi.",
+  impact="Membatasi iuran BPJS Kesehatan untuk karyawan bergaji tinggi. " + KALIMAT_BERTANGGAL,
   example="Batas Rp 12.000.000 · gaji Rp 20.000.000 → iuran dihitung dari Rp 12.000.000",
-  consumers=("services/hr_payroll_service.py", "services/hr_service.py"), risk="high",
+  consumers=_BPJS_PEMAKAI, risk="high",
   permission=_HR_PAYROLL)
 
 E("hr.bpjs.jp_ceiling", group="sdm", section="bpjs", type="money", default=10042300, min=0,
-  max=1000000000, step=100000, unit="Rp", scopes=G, simulate="payroll_bpjs",
+  max=1000000000, step=100000, unit="Rp", simulate="payroll_bpjs", **_BPJS_BERTANGGAL,
   label="Batas atas upah Jaminan Pensiun",
   help="Upah di atas angka ini tidak menambah iuran Jaminan Pensiun (batas resmi BPJS). Isi 0 = tanpa batas atas.",
-  impact="Membatasi iuran Jaminan Pensiun untuk karyawan bergaji tinggi.",
+  impact="Membatasi iuran Jaminan Pensiun untuk karyawan bergaji tinggi. " + KALIMAT_BERTANGGAL,
   example="Batas Rp 10.042.300 · gaji Rp 15.000.000 → iuran dari Rp 10.042.300",
-  consumers=("services/hr_payroll_service.py", "services/hr_service.py"), risk="high",
+  consumers=_BPJS_PEMAKAI, risk="high",
   permission=_HR_PAYROLL)
 
 E("hr.jkk_classes", group="sdm", section="bpjs", type="table",
   default=[{"class": "I", "rate": 0.24}, {"class": "II", "rate": 0.54},
            {"class": "III", "rate": 0.89}, {"class": "IV", "rate": 1.27},
            {"class": "V", "rate": 1.74}],
-  scopes=G,
+  **_BPJS_BERTANGGAL,
   row_shape="list",
   columns=({"name": "class", "label": "Kelas risiko", "type": "text", "default": "VI",
             "width": "140px"},
@@ -594,9 +598,10 @@ E("hr.jkk_classes", group="sdm", section="bpjs", type="table",
   label="Kelas risiko JKK & tarifnya",
   help="Tarif Jaminan Kecelakaan Kerja per kelas risiko pekerjaan. Setiap karyawan "
        "dipetakan ke salah satu kelas.",
-  impact="Mengubah beban JKK perusahaan pada slip gaji periode berikutnya.",
+  impact="Mengubah beban JKK perusahaan pada slip gaji periode yang berakhir sejak tanggal berlaku. "
+         + KALIMAT_BERTANGGAL,
   example="Kelas III 0,89% · gaji Rp 5.000.000 → JKK Rp 44.500",
-  consumers=("routers/hr.py", "routers/hr_payroll.py"), risk="high",
+  consumers=("services/hr_payroll_service.py:aturan_bpjs", "routers/hr.py", "routers/hr_payroll.py"), risk="high",
   permission=_HR_PAYROLL)
 
 E("hr.ter_enabled", group="sdm", section="pph21", type="bool", default=True, scopes=G,
@@ -691,20 +696,23 @@ E("hr.pph21.biaya_jabatan_maks_bulanan", type="money", **_PPH21,
 # ── akhir blok PK-46 ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 # PY-T3 — dua kunci lama ini kini dibaca lewat `hr_pay_rules.rules` (satu pembaca aturan hitung gaji).
+# G3-B (4d) — semua kunci LEMBUR bertanggal: dibaca pada akhir periode gaji (slip) / tanggal absensi (menit lembur),
+# jadi perubahan aturan lembur tidak mengubah periode sebelumnya. Nilai dokumen HR lama = nilai awal.
+_LEMBUR_BERTANGGAL = dict(bertanggal=True, awal_dari_lama=True)
 E("hr.overtime.multiplier", group="sdm", section="lembur", type="decimal", default=1.5, min=1, max=5,
-  step=0.1, unit="× upah/jam", scopes=G, simulate="payroll_overtime",
+  step=0.1, unit="× upah/jam", scopes=G, simulate="payroll_overtime", **_LEMBUR_BERTANGGAL,
   label="Pengali upah lembur",
   help="Kelipatan upah per jam untuk jam lembur. Dipakai hanya bila cara hitung pengali = flat.",
-  impact="Langsung mengubah nominal lembur pada slip gaji periode berikutnya.",
+  impact="Mengubah nominal lembur pada slip gaji periode yang berakhir sejak tanggal berlaku. " + KALIMAT_BERTANGGAL,
   example="Upah/jam Rp 28.900 · pengali 1,5 · 4 jam → lembur Rp 173.400",
   consumers=("services/hr_pay_rules.py:rules",),
   related=("hr.overtime.hours_divisor", "hr.overtime.mode"), risk="medium", permission=_HR_PAYROLL)
 
 E("hr.overtime.hours_divisor", group="sdm", section="lembur", type="int", default=173, min=1, max=400,
-  step=1, unit="jam/bulan", scopes=G, simulate="payroll_overtime",
+  step=1, unit="jam/bulan", scopes=G, simulate="payroll_overtime", **_LEMBUR_BERTANGGAL,
   label="Pembagi jam untuk upah per jam",
   help="Angka pembagi gaji bulanan menjadi upah per jam. Standar Kemnaker = 173.",
-  impact="Mengubah dasar upah per jam sehingga seluruh nominal lembur berubah.",
+  impact="Mengubah dasar upah per jam sehingga seluruh nominal lembur berubah. " + KALIMAT_BERTANGGAL,
   example="Gaji Rp 5.000.000 ÷ 173 → upah/jam Rp 28.902",
   consumers=("services/hr_pay_rules.py:rules",), risk="medium", permission=_HR_PAYROLL)
 
@@ -718,15 +726,15 @@ E("hr.overtime.sumber", section="lembur", type="enum", default="pengajuan",   # 
            {"value": "absensi", "label": "Pengajuan, lalu menit lebih di absensi"}),
   label="Lembur dibayar berdasarkan",
   help="Pengajuan lembur yang disetujui saja, atau juga menit lebih di absensi pada tanggal tanpa pengajuan.",
-  impact="Pada pilihan pengajuan, lembur tanpa pengajuan tidak dibayar.",
-  example="Pulang 2 jam lebih lama tanpa pengajuan → tidak dibayar", **_PYT3)
+  impact="Pada pilihan pengajuan, lembur tanpa pengajuan tidak dibayar. " + KALIMAT_BERTANGGAL,
+  example="Pulang 2 jam lebih lama tanpa pengajuan → tidak dibayar", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.ambang_menit", section="lembur", type="int", default=0, min=0, max=240, step=5, unit="menit",
   label="Lembur absensi minimal (menit)",
   help="Menit lebih di absensi di bawah angka ini tidak dihitung. 0 = semua dihitung. Hanya untuk lembur yang dibayar "
        "dari absensi.",
-  impact="Menit lebih yang lebih pendek dari angka ini tidak dibayar.",
-  example="Minimal 30 → lebih 20 menit diabaikan", **_PYT3)
+  impact="Menit lebih yang lebih pendek dari angka ini tidak dibayar. " + KALIMAT_BERTANGGAL,
+  example="Minimal 30 → lebih 20 menit diabaikan", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.mode", section="lembur", type="enum", default="bertingkat",
   options=({"value": "bertingkat", "label": "Bertingkat menurut aturan lembur"},
@@ -734,15 +742,16 @@ E("hr.overtime.mode", section="lembur", type="enum", default="bertingkat",
   simulate="payroll_overtime",
   label="Cara menghitung pengali lembur",
   help="Bertingkat: 1,5× jam pertama lalu 2× (hari libur 2×/3×/4×). Flat: satu pengali dari \"Pengali upah lembur\".",
-  impact="Mengubah nominal lembur.",
-  example="2 jam, upah sejam Rp 30.000 → Rp 105.000 atau Rp 90.000", **_PYT3)
+  impact="Mengubah nominal lembur. " + KALIMAT_BERTANGGAL,
+  example="2 jam, upah sejam Rp 30.000 → Rp 105.000 atau Rp 90.000", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.work_days_per_week", section="lembur", type="enum", default="5",
   options=({"value": "5", "label": "5 hari (Senin–Jumat)"}, {"value": "6", "label": "6 hari (Senin–Sabtu)"}),
   label="Hari kerja seminggu",
   help="Menentukan Sabtu hari kerja atau hari istirahat, untuk lembur dan hitungan hari kerja.",
-  impact="Mengubah jenis hari lembur Sabtu dan banyaknya hari kerja untuk prorata dan potongan.",
-  example="6 → Sabtu dihitung hari kerja", **_PYT3)
+  impact="Mengubah jenis hari lembur Sabtu dan banyaknya hari kerja untuk prorata dan potongan. "
+         + KALIMAT_BERTANGGAL,
+  example="6 → Sabtu dihitung hari kerja", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.hitung_absensi", section="lembur", type="enum", default="jam_kerja_lebih",
   options=({"value": "jam_kerja_lebih", "label": "Jam kerja melebihi durasi shift"},
@@ -750,7 +759,8 @@ E("hr.overtime.hitung_absensi", section="lembur", type="enum", default="jam_kerj
   label="Menit lembur di absensi dihitung dari",
   help="Jam kerja melebihi durasi shift, atau hanya waktu setelah jam pulang.",
   impact="Datang lebih awal tidak lagi terhitung pada pilihan kedua. Berlaku untuk absensi yang dicatat sesudahnya.",
-  example="Masuk 07.00, pulang 17.30, shift 08–17 → 90 atau 30 menit", **_PYT3)
+  # G3-B — TIDAK bertanggal: menit lembur dihitung saat absensi DICATAT (PY-T3), bukan pada tanggal absensinya.
+  example="Masuk 07.00, pulang 17.30, shift 08–17 → 90 atau 30 menit", **_PYT3, bertanggal=False)
 
 E("hr.prorata_masuk_keluar", section="prorata-potongan", type="enum", default="mati",
   options=({"value": "mati", "label": "Tidak diprorata: gaji sebulan penuh"},

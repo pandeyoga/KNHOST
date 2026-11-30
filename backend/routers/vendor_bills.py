@@ -376,9 +376,15 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
     if not raw_items:
         raise HTTPException(status_code=400, detail="Tidak ada qty tagihan yang valid (> 0).")
 
+    # G3-B (4d, 08-NL-06) — PPN menurut aturan yang berlaku pada TANGGAL TAGIHAN (tagihan lintas rezim tarif).
+    from services.config_resolver import saat_tanggal
+    try:
+        pada = saat_tanggal(payload.bill_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Tanggal tagihan tidak valid (pakai tahun-bulan-tanggal).")
     pricing = await compute_order_pricing(
         raw_items, entity_id, payload.order_discount_percent,
-        cfg_section="purchasing", tax_override=payload.tax_mode or po.get("tax_mode", ""))
+        cfg_section="purchasing", tax_override=payload.tax_mode or po.get("tax_mode", ""), at=pada)
 
     tol = await _tolerances(entity_id)
     # FN-02 — klaim PO selama hitung-sisa → insert: dua tagihan bersamaan tidak bisa sama-sama
