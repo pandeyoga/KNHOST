@@ -56,6 +56,7 @@ LAYER_ORDER: List[str] = [
     "global",
     "legacy_entity",
     "entity",
+    "location",   # G3-B (4e) — lokasi kerja di dalam PT (pasangan PT|lokasi)
     "supplier",
     "customer",
     "product",
@@ -70,6 +71,7 @@ LAYER_LABEL = {
     "global": "Aturan grup",
     "legacy_entity": "Khusus PT",
     "entity": "Khusus PT",
+    "location": "Khusus lokasi",
     "supplier": "Khusus pemasok",
     "customer": "Khusus pelanggan",
     "product": "Khusus produk",
@@ -78,18 +80,46 @@ LAYER_LABEL = {
     "override": "Ditimpa aturan lain",   # KF-T3
 }
 # Lapisan yang berasal dari `config_values` (bisa ditulis lewat API baru).
-WRITABLE_LAYERS = ("global", "entity", "supplier", "customer", "product", "document")
+WRITABLE_LAYERS = ("global", "entity", "location", "supplier", "customer", "product", "document")
 CTX_FIELD = {
     "entity": "entity_id",
+    "location": "location_id",   # G3-B (4e) — dibaca bersama `entity_id` (lihat `_scope_id_ctx`)
     "supplier": "supplier_id",
     "customer": "customer_id",
     "product": "product_id",
     "document": "document_id",
 }
 # KF-T5 — kata untuk pesan "tidak bisa dibedakan …" (tanpa id lapisan; L1).
-PER_LAPISAN = {"global": "untuk semua PT", "entity": "per PT", "supplier": "per pemasok", "customer": "per pelanggan",
+PER_LAPISAN = {"global": "untuk semua PT", "entity": "per PT", "location": "per lokasi", "supplier": "per pemasok",
+               "customer": "per pelanggan",
                "product": "per barang", "document": "per dokumen"}
 _MISSING = object()
+
+#: G3-B (4e) — pemisah `scope_id` lapisan lokasi: "<entity_id>|<site_id>".
+PEMISAH_LOKASI = "|"
+
+
+def lokasi_scope_id(entity_id: str, location_id: str) -> str:
+    """`scope_id` lapisan lokasi untuk pasangan (PT, lokasi kerja); "" bila salah satunya kosong / "Semua PT"."""
+    ent, loc = str(entity_id or "").strip(), str(location_id or "").strip()
+    if not ent or ent == "all" or not loc:
+        return ""
+    return f"{ent}{PEMISAH_LOKASI}{loc}"
+
+
+def urai_lokasi(scope_id: str) -> Tuple[str, str]:
+    """Kebalikan `lokasi_scope_id`: (entity_id, location_id); ("", "") bila bentuknya tidak sah."""
+    ent, sep, loc = str(scope_id or "").partition(PEMISAH_LOKASI)
+    if not sep or not ent.strip() or not loc.strip() or PEMISAH_LOKASI in loc:
+        return "", ""
+    return ent.strip(), loc.strip()
+
+
+def _scope_id_ctx(layer: str, ctx: Dict[str, Any]) -> str:
+    """`scope_id` lapisan `layer` untuk konteks baca. Lokasi hanya terbaca bila PT dokumen juga diketahui."""
+    if layer == "location":
+        return lokasi_scope_id((ctx or {}).get("entity_id") or "", (ctx or {}).get("location_id") or "")
+    return str((ctx or {}).get(CTX_FIELD[layer]) or "")
 
 
 # ── util ──────────────────────────────────────────────────────────────────
@@ -178,8 +208,8 @@ async def _stored_rows(keys: List[str], ctx: Dict[str, Any]) -> Dict[Tuple[str, 
     """Semua baris `config_values` relevan untuk kumpulan kunci + konteks, dikelompokkan
     per (key, scope_type). Diurutkan effective_from lalu created_at (terbaru terakhir)."""
     ors: List[Dict[str, Any]] = [{"scope_type": "global"}]
-    for layer, field in CTX_FIELD.items():
-        val = (ctx or {}).get(field)
+    for layer in CTX_FIELD:
+        val = _scope_id_ctx(layer, ctx or {})
         if val:
             ors.append({"scope_type": layer, "scope_id": val})
     cur = db[COLL].find({"key": {"$in": keys}, "$or": ors}, {"_id": 0})
@@ -334,8 +364,8 @@ async def build_layers(key: str, ctx: Optional[Dict[str, Any]] = None,
         "reason": "", "effective_from": "",
     })
 
-    for layer in ("entity", "supplier", "customer", "product", "document"):
-        scope_id = ctx.get(CTX_FIELD[layer]) or ""
+    for layer in ("entity", "location", "supplier", "customer", "product", "document"):
+        scope_id = _scope_id_ctx(layer, ctx)
         if not scope_id:
             continue
         layers.append(_cfgv_layer(layer, scope_id, le if layer == "entity" else _MISSING))
@@ -640,7 +670,8 @@ class ConfigWriteError(ValueError):
 
 
 #: KF-T4 — sasaran lapisan untuk pesan "Pilih … dulu." (tanpa id lapisan).
-SASARAN = {"entity": "PT", "customer": "pelanggan", "supplier": "pemasok", "product": "produk",
+SASARAN = {"entity": "PT", "location": "PT dan lokasi", "customer": "pelanggan", "supplier": "pemasok",
+           "product": "produk",
            "document": "dokumen"}
 #: KF-T4 (KF-12) — alasan bawaan "kembalikan"/"cabut" untuk kunci yang tidak wajib beralasan.
 ALASAN_BAWAAN_RESET = "Dikembalikan ke nilai bawaan sistem"
@@ -665,6 +696,8 @@ async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_i
         raise ConfigWriteError(f"“{entry['label']}” tidak bisa dibedakan {PER_LAPISAN.get(scope_type, scope_type)}.")
     if scope_type != "global" and not scope_id:
         raise ConfigWriteError(f"Pilih {SASARAN.get(scope_type, 'sasarannya')} dulu.")
+    if scope_type == "location" and urai_lokasi(scope_id) == ("", ""):   # G3-B (4e) — pasangan PT|lokasi
+        raise ConfigWriteError("Pilih PT dan lokasi dulu.")
     if entry["requires_reason"] and not (reason or "").strip():
         raise ConfigWriteError(alasan_wajib(entry))
     try:
@@ -721,6 +754,9 @@ async def set_value(key: str, value: Any, *, scope_type: str = "global", scope_i
 
 
 def _ctx_for(scope_type: str, scope_id: str) -> Dict[str, Any]:
+    if scope_type == "location":   # G3-B (4e) — "<PT>|<lokasi>" → konteks PT + lokasi
+        ent, loc = urai_lokasi(scope_id)
+        return {"entity_id": ent, "location_id": loc} if ent else {}
     field = CTX_FIELD.get(scope_type)
     return {field: scope_id} if field and scope_id else {}
 
@@ -781,7 +817,7 @@ async def clear_layer(key: str, *, scope_type: str, scope_id: str = "",
         raise ConfigWriteError(
             "Aturan grup tidak punya nilai di atasnya untuk diikuti. "
             "Pakai 'Pakai nilai bawaan sistem' bila ingin kembali ke nilai awal sistem.")
-    if not scope_id:
+    if not scope_id or (scope_type == "location" and urai_lokasi(scope_id) == ("", "")):
         raise ConfigWriteError(f"Pilih {SASARAN.get(scope_type, 'sasarannya')} dulu.")
     # KF-T4 (KF-12) — kunci berisiko tinggi: mencabut nilai khusus juga perubahan, alasannya wajib (tanpa alasan otomatis).
     if entry["requires_reason"] and not (reason or "").strip():

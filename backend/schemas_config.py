@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 class ConfigContext(BaseModel):
     """Konteks penilaian nilai efektif (lapisan mana yang ikut dihitung)."""
     entity_id: str = ""
+    location_id: str = ""   # G3-B (4e) — lokasi kerja di dalam PT (`warehouse_sites`)
     customer_id: str = ""
     supplier_id: str = ""
     product_id: str = ""

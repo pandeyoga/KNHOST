@@ -43,7 +43,9 @@ TYPES = {
 }
 
 # Lapisan scope, dari paling umum ke paling spesifik (yang kanan menang).
-SCOPE_LEVELS: List[str] = ["global", "entity", "customer", "supplier", "product", "document"]
+# G3-B (4e, M13 c) — `location` = lokasi kerja (`warehouse_sites`) DI DALAM satu PT: global → PT → lokasi. Kunci berlapis
+# lokasi wajib berlapis PT (nilainya milik pasangan PT|lokasi, karena satu lokasi bisa dipakai beberapa PT).
+SCOPE_LEVELS: List[str] = ["global", "entity", "location", "customer", "supplier", "product", "document"]
 RISKS = {"low", "medium", "high"}
 STATUSES = {"active", "not_used"}
 
@@ -347,6 +349,8 @@ def E(
     bad_scopes = [s for s in scopes if s not in SCOPE_LEVELS]
     if bad_scopes:
         raise ValueError(f"config_registry[{key}]: scope tak dikenal {bad_scopes}")
+    if "location" in scopes and "entity" not in scopes:
+        raise ValueError(f"config_registry[{key}]: lapisan lokasi wajib bersama lapisan PT (nilai lokasi milik PT)")
     if type == "enum" and not options:
         raise ValueError(f"config_registry[{key}]: type enum wajib punya options")
     if row_shape and row_shape not in ROW_SHAPES:
