@@ -383,9 +383,12 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 > filename, path, content_type, size, uploaded_by, uploaded_by_id, uploaded_at, is_deleted}` — lampiran opsional (JPG/PNG/
 > WEBP/GIF/PDF ≤ 10 MB, paling banyak 3 per catatan) ditulis `POST /api/makloon-wip/{id}/steps/{seq}/progress/{note}/lampiran`
 > (izin `makloon_order.update`), dibaca `GET .../progress` (riwayat) dan `GET .../progress/{note}/lampiran/{att}`; tiap
-> lampiran satu baris `timeline` (`event: progress_attachment`). Tanpa jurnal. Posisi per artikel: baris `GET /api/makloon-wip`
+> lampiran satu baris `timeline` (`event: progress_attachment`). Tanpa jurnal. Tinjauan akhir G4 (MT I-1): unggahan ditolak 409
+> selama `saga_lock`; tulisan akhir saga makloon (`makloon_order_service._tulisan_akhir_saga`) tidak menyentuh
+> `progress_attachments`/`refs` dan hanya MENAMBAH baris `timeline`. Posisi per artikel: baris `GET /api/makloon-wip`
 > + `artikel_id/artikel_nama/output_product_id` dan `per_artikel[]` (satu fungsi pengelompok `makloon_wip_service.agregat_posisi`
-> — dipakai MK-1/MK-5). Rantai artikel dengan posisi tiap mata rantai `GET /api/makloon-wip/rantai-artikel/{product_id}`
+> — dipakai MK-1/MK-5; kunci `pt|mitra|artikel|tahap|spk|semua`, keluaran + `umur_tertua`; Σ agregat = roll `subcon` yang
+> terikat langkah berjalan, BUKAN saldo akun — rekonsiliasi akun = `buku_besar_wip`, tinjauan akhir G4 M-2). Rantai artikel dengan posisi tiap mata rantai `GET /api/makloon-wip/rantai-artikel/{product_id}`
 > (keluarga dari kain dasar master; gudang = roll `available`, di mitra = roll `subcon`, menuju = estimasi hasil langkah di mitra).
 
 > G5-D (MK-5, 29 Nov 2026; tambahan pemilik 3, O12-1…O12-4): `steps[].hasil_sumber {susut|yield|sisa: {tingkat
@@ -4724,10 +4727,14 @@ Key Fields:  todo_tasks — id, entity_id, title, note, due_date, due_sort, prio
              perlu_periksa, status (terbuka|menunggu_periksa|selesai|batal), doc_ref{type,id,number}, comments[], source
              (manual|berulang), template_id, period_key, overdue_notified_at, done_at, done_by, created_at, updated_at.
              todo_templates — id, entity_id, title, note, priority, jadwal{jenis harian|mingguan|bulanan, hari_minggu, tanggal},
-             target{jenis akun|izin, user_ids | resource+action}, tenggat_hari, perlu_periksa, active, created_by_id/_name.
+             target{jenis akun|izin, user_ids | resource+action}, tenggat_hari, perlu_periksa, active, created_by_id/_name,
+             penerima_dilewati[]{user_id, name, alasan} + penerima_dilewati_at (tinjauan akhir G4 Tugas I-3: penerima yang
+             dilewati saat tugas terakhir dilahirkan; tampil di tab Berulang).
 Indeks:      todo_tasks (entity_id, assignee_id, status, due_sort) · (entity_id, created_by_id, status) · (template_id, period_key); uq_id
 Aturan:      pelaksana dicentang sendiri (perlu_periksa → pemberi menyetujui/mengembalikan); lewat tenggat diberitahukan ke pemberi
-             sekali (`tugas.lewat_tenggat_beri_tahu`); tugas berulang idempoten per templat × periode × penerima.
+             sekali (`tugas.lewat_tenggat_beri_tahu`); tugas berulang idempoten per templat × periode × penerima. Penerima =
+             satu aturan `todo_service.alasan_bukan_penerima` (aktif, ditugaskan di PT tugas, memegang `task.view`) untuk
+             pemilih orang, buat/tugaskan, dan templat. Rincian & aksi satu tugas = cakupan PT sesi seketat daftar (404).
 ⚠️ entity_id = SCOPED (per-PT). Tanpa angka uang.
 ```
 

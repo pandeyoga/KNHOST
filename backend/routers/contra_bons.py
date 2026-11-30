@@ -40,53 +40,12 @@ def _fail(exc: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
 
 
-# ── PK-17 (IA-09) — nominal kontrabon hanya untuk pemegang `vendor_bill.view` ────────────────────────────
-# Kontrabon adalah kumpulan tagihan pemasok; `contra_bon.view` (dipegang gudang untuk "GR belum ditagih") tidak
-# membuka nilai uangnya. Nomor, status, pemasok, tanggal, dan hitungan tetap tampil.
-#: Kolom bernilai uang di baris tagihan, potongan, keputusan, pembayaran, pengecualian 3-way, dan GR belum ditagih.
-KOLOM_NILAI = frozenset({"amount", "applied_amount", "grand_total", "outstanding_at_pick", "settled_amount",
-                         "claim_deduction_info", "bill_price", "po_price", "price", "unbilled_value"})
-#: Teks bebas yang ditulis mesin dengan nominal di dalamnya (catatan linimasa, rincian pengecualian).
-TEKS_BERNILAI = ("detail", "note", "notes")
-NILAI_DISEMBUNYIKAN = "Nilai disembunyikan"
-
-
-def _kosongkan_nilai(obj: Any) -> Any:
-    if isinstance(obj, list):
-        return [_kosongkan_nilai(x) for x in obj]
-    if not isinstance(obj, dict):
-        return obj
-    out: Dict[str, Any] = {}
-    for k, v in obj.items():
-        if k in KOLOM_NILAI and isinstance(v, (int, float)) and not isinstance(v, bool):
-            out[k] = None
-        elif k in TEKS_BERNILAI and isinstance(v, str) and "Rp" in v:
-            out[k] = NILAI_DISEMBUNYIKAN
-        else:
-            out[k] = _kosongkan_nilai(v)
-    return out
-
-
-def redact_contra_bon(cb: Dict[str, Any]) -> Dict[str, Any]:
-    """Kontrabon tanpa nominal: seluruh isi `totals`, nilai di baris tagihan/potongan/keputusan/pembayaran, dan
-    `match_summary.exceptions_value` menjadi `null`; `amount_hidden: true`."""
-    out = dict(cb)
-    out["totals"] = {k: None for k in (cb.get("totals") or {})}
-    for key in ("bills", "deductions", "decisions", "payments", "timeline"):
-        if key in out:
-            out[key] = _kosongkan_nilai(out[key])
-    if isinstance(out.get("match_summary"), dict):
-        out["match_summary"] = {**out["match_summary"], "exceptions_value": None}
-    out["amount_hidden"] = True
-    return out
-
-
-async def _boleh_nominal(actor: Dict[str, Any], cb: Optional[Dict[str, Any]] = None, ledger: str = "") -> bool:
-    """Nominal kontrabon = izin lihat JENIS hutangnya (`vendor_kind.jenis_terlihat`): kontrabon berjenis Hutang Biaya →
-    `expense_bill.view`, lainnya `vendor_bill.view` (G4-C R1/R2, I8-2). `ledger` = jenis data tanpa dokumen kontrabon
-    (mis. GR belum ditagih = Hutang Usaha)."""
-    jenis = ledger or (vk.BIAYA if (cb or {}).get("ap_ledger") == vk.BIAYA else vk.USAHA)
-    return jenis in await vk.jenis_terlihat(actor)
+# ── PK-17 (IA-09) + G4-C R1/R2 — nominal kontrabon per JENIS hutang ──────────────────────────────────────────
+# Aturan & penyamar tinggal di `contra_bon_service` (satu fungsi, dipakai juga kartu pemasok › Kontrabon; tinjauan akhir
+# G4 Kartu I-1). Nama lama tetap tersedia untuk pemanggil router ini.
+_kosongkan_nilai = cbs._kosongkan_nilai
+redact_contra_bon = cbs.redact_contra_bon
+_boleh_nominal = cbs.boleh_nominal
 
 
 def _tanpa_nilai(row: Dict[str, Any]) -> Dict[str, Any]:

@@ -233,14 +233,18 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         from services import makloon_wip_service as _wip
         from services.book_date import tanggal_buku
         hari = tanggal_buku()
-        async for m in db.makloon_orders.find({"entity_id": ents, "status": {"$nin": ["completed", "cancelled"]}}, {"_id": 0, "timeline": 0}).limit(limit):
+        # Tinjauan akhir G4 M-3 — SPK BATAL yang bahannya masih di mitra (langkah `issued`) ikut, sama dengan layar Stok di
+        # Mitra (`STATUS_SPK_DI_MITRA`); dulu `$nin: [completed, cancelled]` melewatkan stok itu.
+        mq = {"entity_id": ents, "$or": [{"status": {"$nin": ["completed", "cancelled"]}},
+                                         {"status": "cancelled", "steps.status": "issued"}]}
+        async for m in db.makloon_orders.find(mq, {"_id": 0, "timeline": 0}).limit(limit):
             # G4-D — posisi (kalimat yang sama dengan layar Stok di Mitra) + tenggat/janji terdekat; tanpa angka uang.
             rows.append({"number": m.get("mko_number"), "material": m.get("material_name"), "status": m.get("status"),
                          "qty": m.get("material_qty"), "unit": m.get("material_unit"),
                          "posisi": _wip.posisi_label(m, hari), "due": _wip.tenggat_terdekat(m)})
         cols = [_txt("number", "Nomor MKO"), _txt("material", "Bahan"), _txt("status", "Status"), _col("qty", "Qty bahan", "qty"), _txt("unit", "Satuan"),
                 _txt("posisi", "Posisi"), _txt("due", "Tenggat")]
-        title = "Order makloon berjalan"
+        title = "Order makloon berjalan & bahan di mitra"
     elif rt == "makloon_perkiraan":
         # G5-D (MK-5, N12 §5.4-4) — "berapa jadi A dari benang/greige A yang ada": fungsi yang SAMA dengan layar Perkiraan
         # Hasil Jadi (`makloon_perkiraan_service.perkiraan_jadi`), tanpa rumus kedua. Qty saja (tanpa Rupiah).

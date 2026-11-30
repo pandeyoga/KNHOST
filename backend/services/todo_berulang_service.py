@@ -5,6 +5,8 @@ Templat: judul, catatan, prioritas, jadwal sederhana (`harian` | `mingguan` hari
 `resource.action` di PT templat (bukan nama peran). Job melahirkan tugas per penerima dengan id turunan
 `templat + periode + penerima` — dijalankan ganda di periode yang sama = satu tugas. Mingguan/bulanan menyusul bila job
 terlewat di hari jadwalnya (selama masih dalam periodenya). Wewenang kelola templat = `task.template_manage`.
+Penerima = aturan yang sama dengan tugas manual (`todo_service.alasan_bukan_penerima`); target akun yang tidak lolos ditolak
+saat templat disimpan, penerima yang tidak lolos saat tugas dilahirkan dilewati dan dicatat di templat (`penerima_dilewati`).
 """
 from __future__ import annotations
 
@@ -163,17 +165,36 @@ def jatuh_tempo_jadwal(jadwal: Dict[str, Any], tgl: date) -> Optional[date]:
 
 
 async def _target_penerima(t: Dict[str, Any]) -> List[Dict[str, Any]]:
-    from entity_scope import allowed_entities_for
+    """Penerima tugas templat periode ini: akun target / pemegang izin target yang lolos aturan penerima yang sama
+    dengan buat/tugaskan (`todo_service.alasan_bukan_penerima`). Yang tidak lolos DILEWATI dan dicatat di templat
+    (`penerima_dilewati`: nama + alasan singkat, tampil di layar Berulang) — tinjauan akhir G4 Tugas I-3: dulu tugas lahir
+    untuk akun tanpa izin Lihat tugas (tak pernah bisa dibuka/diselesaikan) atau satu penerima bermasalah menghentikan
+    penerima lain di templat yang sama."""
     tg = t["target"]
     if tg["jenis"] == "akun":
-        out = []
+        calon = []
         for uid in tg.get("user_ids") or []:
             u = await db.users.find_one({"id": uid}, {"_id": 0})
-            if u and u.get("status") == "active" and t["entity_id"] in (await allowed_entities_for(u) or []):
-                out.append(u)
-        return out
-    from services import notification_audience as aud
-    return await aud.resolve_recipients(permission=(tg["resource"], tg["action"]), entity_id=t["entity_id"])
+            calon.append(u or {"id": uid, "name": ""})
+    else:
+        from services import notification_audience as aud
+        calon = await aud.resolve_recipients(permission=(tg["resource"], tg["action"]), entity_id=t["entity_id"])
+    out: List[Dict[str, Any]] = []
+    lewati: List[Dict[str, str]] = []
+    for u in calon:
+        kode = await td.alasan_bukan_penerima(u, t["entity_id"])
+        if kode:
+            lewati.append({"user_id": str(u.get("id") or ""), "name": u.get("name") or "Akun tidak dikenal",
+                           "alasan": td.BUKAN_PENERIMA[kode][1]})
+        else:
+            out.append(u)
+    if lewati or t.get("penerima_dilewati"):
+        await db.todo_templates.update_one({"id": t["id"]}, {"$set": {"penerima_dilewati": lewati,
+                                                                     "penerima_dilewati_at": now_iso()}})
+        if lewati:
+            logger.info("[todo] templat %s melewati %d penerima: %s", t.get("id"), len(lewati),
+                        ", ".join(f"{x['name']} ({x['alasan']})" for x in lewati))
+    return out
 
 
 async def lahirkan_berulang(tanggal: Optional[date] = None) -> Dict[str, Any]:

@@ -4,6 +4,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import MakloonWipView from "../MakloonWipView";
+import { ViewPresetProvider } from "../../../../context/ViewPresetContext";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -130,4 +131,15 @@ test("Catat progres (izin update) mengirim POST progres; Rantai membuka pop-up",
   expect(q("mko-chain-popup")).not.toBeNull();
   expect(q("mko-chain-pos-mko_1").textContent).toContain("Di Pencelup Jaya");
   expect(q("mko-chain-node-mko_0")).not.toBeNull();
+});
+
+test("dibuka dari kartu mitra (preset mitra, tinjauan akhir G4 R-1) → muatan pertama sudah tersaring mitra itu", async () => {
+  await mount(
+    <ViewPresetProvider preset={{ view: "makloon-wip", nonce: 1, mitra: "mk_c", mitraNama: "Pencelup Jaya" }}>
+      <MakloonWipView currentUser={pengguna({ makloon_order: ["view"] })} selectedEntity="ent_ksc" />
+    </ViewPresetProvider>);
+  const panggil = mockGet.mock.calls.filter(([u]) => u === "/api/makloon-wip");
+  expect(panggil.length).toBeGreaterThan(0);
+  expect(panggil.every(([, cfg]) => cfg.params.makloon_id === "mk_c")).toBe(true);
+  expect(q("wip-row-mko_1-2")).not.toBeNull();
 });

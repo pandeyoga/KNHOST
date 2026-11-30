@@ -1,7 +1,8 @@
 """G4-E (N5-1) — Tugas Saya: `/api/todo/tasks*` (manual) dan `/api/todo/templates*` (berulang, Tugas 6).
 
 Pintu = izin `task.*` (bukan nama peran): lihat/selesaikan/komentar `task.view`; buat untuk diri sendiri `task.create`;
-menugaskan orang lain `task.assign`; tugas orang lain `task.view_team` (dalam cakupan data peran).
+menugaskan orang lain `task.assign`; tugas orang lain `task.view_team` (dalam cakupan data peran). Rincian & semua aksi atas
+satu tugas memeriksa cakupan PT sesi seketat daftarnya (`todo_service.ambil`, 404 di luar cakupan).
 """
 from typing import Any, Dict, Optional
 
@@ -44,17 +45,20 @@ class AlasanIn(BaseModel):
 
 @router.get("/people")
 async def orang_penugasan(request: Request, q: str = "") -> Dict[str, Any]:
-    """Pilihan penerima tugas untuk pemegang `task.assign`: akun aktif yang ditugaskan di PT aktif — hanya id & nama."""
+    """Pilihan penerima tugas untuk pemegang `task.assign`: akun yang lolos aturan penerima yang SAMA dengan buat/tugaskan
+    (`todo_service.alasan_bukan_penerima`: aktif, ditugaskan di PT aktif, memegang `task.view` — tinjauan akhir G4 Tugas
+    I-3/M-10) — hanya id & nama."""
     actor = await require_permission(request, "task", "assign")
     ctx = await entity_ctx(request)
     ent = ctx.active_entity_id
     cari = q.strip().lower()
     out = []
     async for u in db.users.find({"status": "active", "id": {"$ne": actor["id"]}},
-                                 {"_id": 0, "id": 1, "name": 1, "allowed_entity_ids": 1, "home_entity_id": 1}):
-        if ent not in (u.get("allowed_entity_ids") or [u.get("home_entity_id")]):
-            continue
+                                 {"_id": 0, "id": 1, "name": 1, "role": 1, "status": 1, "allowed_entity_ids": 1,
+                                  "home_entity_id": 1}):
         if cari and cari not in str(u.get("name") or "").lower():
+            continue
+        if await svc.alasan_bukan_penerima(u, ent):
             continue
         out.append({"id": u["id"], "name": u.get("name") or ""})
     out.sort(key=lambda x: x["name"].lower())
@@ -108,7 +112,7 @@ async def daftar_tugas(request: Request, tampil: str = "saya", status: str = "",
 async def _muat(request: Request, tugas_id: str):
     actor = await require_permission(request, "task", "view")
     view_team = await has_permission(actor, "task", "view_team")
-    return actor, await svc.ambil(actor, tugas_id, view_team=view_team)
+    return actor, await svc.ambil(actor, tugas_id, view_team=view_team, ctx=await entity_ctx(request))
 
 
 @router.get("/tasks/{tugas_id}")
@@ -224,7 +228,8 @@ async def ubah_templat(templat_id: str, payload: TemplatUbah, request: Request) 
 @router.post("/tasks/{tugas_id}/tugaskan")
 async def tugaskan_tugas(tugas_id: str, payload: TugaskanIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "task", "assign")
-    t = await svc.ambil(actor, tugas_id, view_team=await has_permission(actor, "task", "view_team"))
+    t = await svc.ambil(actor, tugas_id, view_team=await has_permission(actor, "task", "view_team"),
+                        ctx=await entity_ctx(request))   # tinjauan akhir G4 Tugas I-2 — cakupan PT sesi
     t2 = await svc.tugaskan_ulang(actor, t, payload.assignee_id)
     await audit(actor.get("name", ""), "assign", "todo_task", tugas_id,
                 {"assignee_id": t2["assignee_id"], "sebelumnya": t["assignee_id"]}, scope_entity_id=t["entity_id"])

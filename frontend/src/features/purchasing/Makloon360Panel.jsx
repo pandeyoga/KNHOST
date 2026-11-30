@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { Edit3, Factory, MapPin, PhoneCall, Gauge, Wallet, FileText,
-  ClipboardList, Receipt, BookOpen, BarChart3 } from "lucide-react";
+  ClipboardList, Receipt, BookOpen, BarChart3, Truck } from "lucide-react";
 import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
 import { formatCurrency, formatPct, formatQty } from "../../utils/formatters";
 import useProcessTypes from "../../hooks/useProcessTypes";
 import RecordDetailModal from "../documents/RecordDetailModal";
 import LinkCard from "../../components/LinkCard";
+import { can } from "../../config/roles";
+import { fetchWip } from "./makloon/makloonApi";
 
 const TABS = [
   { key: "recipes", label: "Resep", icon: BookOpen },
@@ -125,6 +127,7 @@ export default function Makloon360Panel({ makloonId, reloadKey = 0, currentUser,
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[320px_1fr]">
         <div className="space-y-3">
+          <MitraWip makloonId={makloonId} makloonName={data.name} perms={currentUser?.permissions} />
           {/* Keuangan Jasa (AP) */}
           <div className="section-card">
             <div className="section-head"><h3 className="text-[12.5px] font-bold flex items-center gap-2"><Wallet size={14} className="text-[#0058CC]" /> Keuangan Jasa (AP)</h3></div>
@@ -198,6 +201,53 @@ export default function Makloon360Panel({ makloonId, reloadKey = 0, currentUser,
 
       <RecordDetailModal open={!!record} onClose={() => setRecord(null)} currentUser={currentUser}
         onChanged={load} {...(record || {})} />
+    </div>
+  );
+}
+
+/**
+ * Tinjauan akhir G4 R-1 (permintaan pemilik 29 Nov: barang di mitra/pemasok bisa dilacak & dipantau) — "Barang kita di
+ * mitra ini": ringkas agregat `mitra` server (`agregat_posisi`: sisa qty per satuan, roll, SPK, umur tertua, lewat tenggat)
+ * dari pintu yang SAMA dengan layar Stok di Mitra (`GET /makloon-wip?makloon_id=…`, izin `makloon_order.view`, cakupan
+ * PT & lini sesi). Nilai hanya bila server mengirimnya (izin lihat HPP; registri nominal jalur `/makloon-wip`). Tanpa
+ * izin → bagian tidak tampil dan server tidak dipanggil. Tautan membuka Stok di Mitra tersaring mitra ini.
+ */
+function MitraWip({ makloonId, makloonName, perms }) {
+  const boleh = can(perms, "makloon_order", "view");
+  const [data, setData] = useState(null);
+  const [gagal, setGagal] = useState("");
+  useEffect(() => {
+    if (!boleh) return undefined;
+    let hidup = true;
+    setData(null);
+    setGagal("");
+    fetchWip({ makloon_id: makloonId })
+      .then((j) => { if (hidup) setData(j); })
+      .catch((e) => { if (hidup) setGagal(e.response?.data?.detail || "Posisi barang di mitra gagal dimuat."); });
+    return () => { hidup = false; };
+  }, [boleh, makloonId]);
+  if (!boleh) return null;
+  const m = (data?.per_mitra || []).find((x) => x.makloon_id === makloonId);
+  const sisa = (m?.sisa || []).map((x) => `${formatQty(x.qty)} ${x.unit || ""}`.trim()).join(" · ");
+  return (
+    <div className="section-card" data-testid="makloon-360-wip">
+      <div className="section-head"><h3 className="text-fs-13 font-bold flex items-center gap-2"><Truck size={14} className="text-kn-action" aria-hidden="true" /> Barang kita di mitra ini</h3></div>
+      <div className="section-body space-y-2">
+        {gagal ? <p className="text-fs-12 text-kn-danger-text" role="alert" data-testid="makloon-360-wip-error">{gagal}</p>
+          : !data ? <p className="text-fs-12 text-kn-text-2" role="status">Memuat posisi barang…</p>
+          : !m ? <p className="text-fs-12 text-kn-text-2" data-testid="makloon-360-wip-empty">Tidak ada barang kita di mitra ini.</p>
+          : (
+            <div className="grid grid-cols-2 gap-2">
+              <Kpi label="Sisa di mitra" value={sisa || "0"} sub={`${m.sisa_roll || 0} roll · ${m.spk} SPK`} testId="makloon-360-wip-sisa" />
+              <Kpi label="Umur tertua" value={m.umur_tertua == null ? "—" : `${m.umur_tertua} hari`} sub="sejak bahan dikirim" testId="makloon-360-wip-umur" />
+              <Kpi label="Lewat tenggat" value={`${m.lewat || 0} langkah`} tone={m.lewat > 0 ? "var(--kn-danger-text)" : "var(--kn-text)"} testId="makloon-360-wip-lewat" />
+              {data.nilai_terlihat && m.nilai_di_mitra != null && (
+                <Kpi label="Nilai di mitra" value={formatCurrency(m.nilai_di_mitra)} sub="bahan + jasa diterima" testId="makloon-360-wip-nilai" />)}
+            </div>)}
+        <LinkCard testId="makloon-360-wip-link" icon={Truck} what="Rincian per SPK, tenggat & progres"
+          where="Gudang › Stok & ATP › Stok di Mitra" view="makloon-wip" preset={{ mitra: makloonId, mitraNama: makloonName }}
+          label="Lihat di Stok di Mitra" />
+      </div>
     </div>
   );
 }
