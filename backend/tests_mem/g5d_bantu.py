@@ -66,3 +66,57 @@ async def aturan(klien, h, **isi):
     return r.json()
 
 
+async def roll(db, d, product_id, qty, *, unit="kg", unit_cost=40_000.0):
+    """Fixture: satu roll tersedia milik KSC di gudang uji + saldo dibangun ulang."""
+    from services.roll_service import rebuild_balance
+    rid = uid("roll")
+    await db.inventory_rolls.insert_one({
+        "id": rid, "roll_no": f"R-{rid[-8:]}", "product_id": product_id, "warehouse_id": d["wh"],
+        "owner_entity_id": KSC, "entity_id": KSC, "unit": unit, "status": "available", "length_initial": float(qty),
+        "length_remaining": float(qty), "unit_cost": unit_cost, "base_unit_cost": unit_cost, "grade": "A",
+        "lot": f"LOT-{rid[-6:]}", "created_at": now_iso()})
+    await rebuild_balance(product_id, d["wh"], KSC)
+    return rid
+
+
+async def buat_spk(klien, h, d, *, material, qty, steps, unit="kg", **lain):
+    """SPK lewat API (alur). Bahan = satu roll utuh sepanjang qty, disisipkan sebelumnya (fixture): cadangan bahan SPK
+    mengunci roll utuh (FIX-9), jadi tiap SPK uji butuh rollnya sendiri."""
+    from db import db
+    await roll(db, d, material, qty, unit=unit)
+    r = await klien.post("/api/makloon-orders", headers=h, json={
+        "mode": "process_only", "material_product_id": material, "material_qty": qty, "material_unit": unit,
+        "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"], "manual_material_reason": "uji G5-D",
+        "purpose": {"kind": "stok"}, "steps": steps, **lain})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def langkah_tenun(d, mitra="mA"):
+    return {"stage_code": "tenun", "process_type": "tenun", "makloon_id": d[mitra], "output_product_id": d["g"]}
+
+
+async def kontrak(db, d, kunci, *, mitra, proses, susut, produk="", **lain):
+    d[kunci] = uid("sct")
+    await db.supplier_contracts.insert_one({
+        "id": d[kunci], "contract_number": f"KSC/SCT-{kunci}-{d['t']}", "contract_type": "makloon",
+        "partner_kind": "makloon", "partner_id": d[mitra], "process_type": proses, "product_id": produk,
+        "tariff_basis": "yard", "tariff_rate": 1_000, "shrinkage_pct": susut, "status": "active", "entity_id": KSC,
+        "tariff_qty_source": "output", **lain})
+    return d[kunci]
+
+
+async def rute_jadi(klien, h, d):
+    """Rute utama artikel jadi: tenun (benang → greige, mA) → PFD (greige → PFD, mB, kontrak kB) → celup (PFD → jadi,
+    mC, kontrak kC)."""
+    r = await klien.post(f"/api/product-templates/{d['tplV']}/routes", headers=h, json={
+        "name": "Benang sampai jadi G5D", "steps": [
+            {"kind": "makloon", "stage_code": "tenun", "input_product_id": d["y"], "output_product_id": d["g"],
+             "partner_id": d["mA"]},
+            {"kind": "makloon", "stage_code": "pfd", "input_product_id": d["g"], "output_product_id": d["p"],
+             "partner_id": d["mB"], "contract_id": d["kB"]},
+            {"kind": "makloon", "stage_code": "celup", "input_product_id": d["p"], "partner_id": d["mC"],
+             "contract_id": d["kC"]}]})
+    assert r.status_code == 200, r.text
+    return r.json()
+

@@ -238,6 +238,8 @@ G4E_KUNCI = 3
 # G4-B T2 (keputusan pemilik D3) — kontrol dua orang `kontrol.lapor_bayar.{min_orang,batas_nominal}` (izin
 # `settings.manage`): U02 dan U04.
 G4B_KUNCI_KONTROL = 2
+# G5-D (MK-5) — kunci rumus hasil makloon berizin `makloon.configure` (U04 saja): `makloon.urutan_sumber_hasil` (T2).
+G5D_KUNCI = 1
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -322,7 +324,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + LB_R18_KUNCI + F1_KUNCI + KB13_KUNCI_KONTROL + KB14_KUNCI_KONTROL + KB22_KUNCI_KONTROL + KB31_KUNCI \
         + KB33_KUNCI_KONTROL + KB41_KUNCI_BELUM + KB43_KUNCI_KONTROL + G1B_KUNCI + G1A_KUNCI + G2E_KUNCI + G2F_KUNCI \
         + G2C1_KUNCI_KONTROL + G2A_KUNCI + G2B_KUNCI + G2D_KUNCI_SETTINGS + G2D_KUNCI_LAIN \
-        + G3E2_KUNCI + G3E1_KUNCI + G4E_KUNCI + G4B_KUNCI_KONTROL
+        + G3E2_KUNCI + G3E1_KUNCI + G4E_KUNCI + G4B_KUNCI_KONTROL + G5D_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):
