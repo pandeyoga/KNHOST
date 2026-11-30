@@ -31,7 +31,7 @@ import { SalesPortal, PriceApprovals, OrdersView, CrmView, OperationsView, QcHub
   InterCompanyTransfers, EscalationManagement, TaxInvoices, SalesReturns, ReturnPoliciesView, SpecialOrders,
   SamplePriceMaster, PricelistView, CustomerPricelistView, CatalogWorkspace, ColorLibraryView,
   DomainRegistryView, UomConversionView, ApprovalInbox, MyApprovalsView, SalesAdminDesk, FinanceDesk,
-  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, PenjualanSayaView, TodoView, ClientDatasetImportView,
+  AmendmentCenterView, ApprovalRulesSettings, EntityMastersView, MakloonClaimRecapView, MakloonWipView, MakloonYieldRulesView, MakloonEstimateView, PenjualanSayaView, TodoView, ClientDatasetImportView,
   GradeMasterView, EntitiesAccessView, WarehouseMasterView, SettingsHub, SuppliersView, MakloonsView,
   ProcessRecipesView, MakloonOrdersView, MakloonClaimsView, ContractsView, InternalPricesView,
   AmendmentReasonsPanel, IncentiveSetupView, IncentiveSchemeView, CapaianView, IncentiveSheetsView, BankRulesSettingsView, SupplierItemsView, PurchaseApprovalView,
@@ -269,6 +269,7 @@ export default function AppViewRouter(props) {
       {activeView === "inventory-board" && <InventoryStatusBoard currentUser={user} selectedEntity={selectedEntity} entities={entities} />}
       {activeView === "stock-buckets" && <StockBucketsView entities={entities} currentUser={user} />}
       {activeView === "makloon-wip" && <MakloonWipView currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "makloon-estimate" && <MakloonEstimateView currentUser={user} selectedEntity={selectedEntity} />}
       {/* Fase C (D-10/D-26/D-27) — Lot kelas satu: silsilah, recall, label */}
       {activeView === "inventory-lots" && (
         <LotsView user={user} products={data.products || []}
@@ -358,6 +359,7 @@ export default function AppViewRouter(props) {
       {activeView === "suppliers" && <SuppliersView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "makloons" && <MakloonsView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "process-recipes" && <ProcessRecipesView currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "makloon-yield-rules" && <MakloonYieldRulesView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "makloon-orders" && <MakloonOrdersView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "makloon-claim-recap" && <MakloonClaimRecapView selectedEntity={selectedEntity} />}
       {activeView === "makloon-claims" && <MakloonClaimsView currentUser={user} selectedEntity={selectedEntity} />}

@@ -61,6 +61,8 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
              "makloon-claims",
              # G2-F — tab Gudang › Stok & ATP › Stok di Mitra (sumber izin `makloon_order`, lihat VIEW_RESOURCE_OVERRIDES).
              "gudang", "stock-atp", "makloon-wip",
+             # G5-D — Master Pembelian › Aturan Hasil Makloon; Stok & ATP › Perkiraan Hasil Jadi.
+             "makloon-yield-rules", "makloon-estimate",
              # Fase 3 · P8 (D-23) — Harga Internal dari Kontrak (tab tersembunyi Master Pembelian; tulis = interco_price).
              "supplier-internal-prices",
              "settings-hub", "settings-purchasing", "settings-cfg-purchasing"]},
@@ -957,6 +959,10 @@ VIEW_RESOURCE_OVERRIDES["gr-ir"] = ["vendor_bill"]
 # G2-F — tab Stok & ATP › Stok di Mitra dibuka izin `makloon_order` (GET /api/makloon-wip = `makloon_order.view`), bukan
 # seluruh modul Pemasok & Makloon (pemegang izin pemasok/kontrak saja tidak mendapat tab yang langsung menolak).
 VIEW_RESOURCE_OVERRIDES["makloon-wip"] = ["makloon_order"]
+# G5-D — tab Stok & ATP › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
+# Pembelian › Aturan Hasil Makloon dibuka izin lihat aturan (`makloon.view` ATAU `makloon_order.view`).
+VIEW_RESOURCE_OVERRIDES["makloon-estimate"] = ["makloon_estimate"]
+VIEW_RESOURCE_OVERRIDES["makloon-yield-rules"] = ["makloon", "makloon_order"]
 # S5 (pelatihan 18 Nov) — tab Hutang › Hutang per Pemasok dibuka izin `vendor_bill` (GET /api/vendor-bills/payables/
 # by-supplier = `vendor_bill.view`), alasan sama dengan GR/IR.
 VIEW_RESOURCE_OVERRIDES["ap-by-supplier"] = ["vendor_bill"]

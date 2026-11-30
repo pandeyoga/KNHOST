@@ -67,6 +67,29 @@ export const fetchIssueRolls = (mkoId, seq, warehouseId) =>
 export const recordService = (mkoId, body) =>
   axios.post(`${API}/makloon-orders/${mkoId}/record-service`, body).then((r) => r.data);
 
+// ── G5-D (MK-5) — Aturan Hasil (susut/sisa/hasil per tahap × artikel × mitra, bertanggal) + Perkiraan Hasil Jadi ───
+export const fetchYieldRules = (params) => axios.get(`${API}/makloon-hasil/aturan`, { params }).then((r) => r.data);
+export const fetchYieldRuleHistory = (params) =>
+  axios.get(`${API}/makloon-hasil/aturan/riwayat`, { params }).then((r) => r.data);
+export const saveYieldRule = (body) => axios.post(`${API}/makloon-hasil/aturan`, body).then((r) => r.data);
+export const cancelYieldRule = (id, alasan) =>
+  axios.post(`${API}/makloon-hasil/aturan/${id}/batal`, { alasan }).then((r) => r.data);
+export const fetchEstimate = (productId) =>
+  axios.get(`${API}/makloon-perkiraan`, { params: { product_id: productId } }).then((r) => r.data);
+export const fetchEstimateFromMaterial = (productId, qty) =>
+  axios.get(`${API}/makloon-perkiraan/dari-bahan`, { params: { product_id: productId, ...(qty != null ? { qty } : {}) } })
+    .then((r) => r.data);
+/** Label tingkat aturan (sama dengan `makloon_hasil_service.LABEL_TINGKAT`). */
+export const TINGKAT_LABEL = {
+  mitra_artikel: "Mitra × artikel", mitra_tahap: "Mitra (semua artikel)", artikel_tahap: "Artikel (semua mitra)",
+  tahap: "Tahap (semua artikel & mitra)",
+};
+export const STATUS_BERLAKU = {
+  berlaku: { label: "Berlaku", tone: "success" }, mendatang: { label: "Mendatang", tone: "info" },
+  digantikan: { label: "Digantikan", tone: "neutral" }, dibatalkan: { label: "Dibatalkan", tone: "neutral" },
+  diakhiri: { label: "Diakhiri", tone: "warning" },
+};
+
 // ── G2-F — stok WIP di mitra (posisi, rantai lintas SPK, catatan progres) ─────────────────────────────────────────
 export const fetchWip = (params) => axios.get(`${API}/makloon-wip`, { params }).then((r) => r.data);
 export const fetchChain = (mkoId) => axios.get(`${API}/makloon-wip/rantai/${mkoId}`).then((r) => r.data);
