@@ -42,7 +42,7 @@ export function OverrideLinesEditor({ items, lines, setLines, adds, setAdds }) {
             )}
             {roll && !removed && <p className="mt-1 text-[10px] text-[#8E8E93]">Baris per-roll — qty mengikuti roll; ubah lewat tombol "Ganti Roll".</p>}
             {masked && !removed && (
-              <p className="mt-1 text-[10px] text-[#8E8E93]" data-testid={`override-price-locked-${it.product_id}`}>
+              <p className="mt-1 text-fs-12 text-kn-text-2" data-testid={`override-price-locked-${it.product_id}`}>
                 {PETUNJUK_HARGA_TERSAMAR}
               </p>
             )}
@@ -69,8 +69,8 @@ function Field({ label, value, onChange, testId, disabled = false, title }) {
 function MaskedField({ label, value, testId }) {
   return (
     <div className="block" title={PETUNJUK_HARGA_TERSAMAR}>
-      <span className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</span>
-      <p data-testid={testId} className="field tabular-nums text-[#8E8E93]">{value}</p>
+      <span className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">{label}</span>
+      <p data-testid={testId} className="field tabular-nums text-kn-text-2">{value}</p>
     </div>
   );
 }
