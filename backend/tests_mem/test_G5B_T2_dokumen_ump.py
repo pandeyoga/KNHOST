@@ -87,17 +87,40 @@ async def test_G5B_T2_U3_ajukan_setujui_dua_orang(klien, kepala_admin, akun, ses
     await klien.post(f"/api/supplier-prepayments/{d2['id']}/submit", headers=kepala_admin)
     r = await klien.post(f"/api/supplier-prepayments/{d2['id']}/approve", headers=kepala_admin)
     assert r.status_code == 200 and r.json()["status"] == "approved", r.text
-    # jumlah orang 1 → pengaju langsung menyetujui saat mengajukan
+    # G5-B putaran 1 (butir 3; ruling pemimpin) — jumlah orang 1: Ajukan TETAP menunggu; pemegang izin `approve`
+    # boleh menyetujui ajuannya sendiri lewat pintu Setujui (Aturan Persetujuan tetap berlaku).
     await resolver.set_value("kontrol.uang_muka_pemasok_langsung.min_orang", "1", scope_type="entity", scope_id=KSC,
                              reason="uji G5-B T2")
     try:
         d3 = (await klien.post("/api/supplier-prepayments", headers=h1, json=_isi("sup_g5b2"))).json()
         r = await klien.post(f"/api/supplier-prepayments/{d3['id']}/submit", headers=h1)
+        assert r.status_code == 200 and r.json()["status"] == "submitted", r.text
+        assert r.json()["kontrol_potret"]["dua_orang"] is False and not r.json().get("approved_by_id")
+        r = await klien.post(f"/api/supplier-prepayments/{d3['id']}/approve", headers=h1)
         assert r.status_code == 200 and r.json()["status"] == "approved", r.text
         assert r.json()["approved_by_id"] == r.json()["submitted_by_id"]
     finally:
         await resolver.clear_layer("kontrol.uang_muka_pemasok_langsung.min_orang", scope_type="entity", scope_id=KSC,
                                    reason="uji G5-B T2 selesai")
+
+
+async def test_G5B_T2_U3b_satu_orang_tanpa_izin_setujui_tetap_menunggu(klien, kepala_admin, akun, sesi,
+                                                                       peran_tanpa_acuan, db, siap):
+    """G5-B putaran 1 (butir 3; probe P5 tinjauan) — jumlah orang 1 dan pengaju hanya memegang `create`: Ajukan tidak
+    pernah menyetujui (dulu Rp 500 jt langsung `approved`); Setujui oleh dirinya → 403 (tanpa izin approve)."""
+    h = await _peran(peran_tanpa_acuan, akun, sesi, {"supplier_prepayment": ["view", "create"]}, "UMP Buat Saja G5B2")
+    await resolver.set_value("kontrol.uang_muka_pemasok_langsung.min_orang", "1", scope_type="entity", scope_id=KSC,
+                             reason="uji G5-B putaran 1")
+    try:
+        d = (await klien.post("/api/supplier-prepayments", headers=h, json=_isi("sup_g5b2", amount=500 * JT))).json()
+        r = await klien.post(f"/api/supplier-prepayments/{d['id']}/submit", headers=h)
+        assert r.status_code == 200 and r.json()["status"] == "submitted", r.text
+        r = await klien.post(f"/api/supplier-prepayments/{d['id']}/approve", headers=h)
+        assert r.status_code == 403, r.text
+        assert (await db.supplier_prepayments.find_one({"id": d["id"]}))["status"] == "submitted"
+    finally:
+        await resolver.clear_layer("kontrol.uang_muka_pemasok_langsung.min_orang", scope_type="entity", scope_id=KSC,
+                                   reason="uji G5-B putaran 1 selesai")
 
 
 async def test_G5B_T2_U4_tolak_ubah_ajukan_batal(klien, kepala_admin, akun, sesi, peran_tanpa_acuan, db, siap):

@@ -113,6 +113,9 @@ test("pembantu — jenis hutang pihak, izin per jenis hutang, cek form, isi kiri
     .toEqual({ pihak_jenis: "pemasok", pihak_id: "sup_a", jenis: "uang_muka", amount: 2500000, alasan: "DP benang",
       rencana_tanggal: "2026-12-01", notes: "" });
   expect(catatanKontrolUmp({ min_orang: "2", batas_nominal: 0 })).toBe("Setiap uang muka disetujui orang lain sebelum dibayar.");
+  // G5-B putaran 1 (butir 3) — Ajukan tidak pernah menyetujui; jumlah orang 1 = pemegang izin setuju boleh sendiri
+  expect(catatanKontrolUmp({ min_orang: "1", batas_nominal: 0 })).toMatch(/boleh pengajunya sendiri/);
+  expect(catatanKontrolUmp({ min_orang: "1", batas_nominal: 5000000 })).not.toMatch(/langsung disetujui/);
   expect(aksiBaris({ aksi: ["batal", "ajukan", "ubah"] }).map((a) => a.key)).toEqual(["ajukan", "ubah", "batal"]);
 });
 
@@ -198,7 +201,7 @@ test("aksi baris mengikuti `aksi` server; ajukan/setujui/bayar berkonfirmasi nom
   const ajukan = mockPost.mock.calls.filter(([u]) => u === "/api/supplier-prepayments/ump_1/submit");
   expect(ajukan).toHaveLength(1);
   expect(ajukan[0][2].headers["Idempotency-Key"]).toBeTruthy();
-  expect(q("ump-panel-notice").textContent).toMatch(/diajukan; menunggu persetujuan orang lain/);
+  expect(q("ump-panel-notice").textContent).toMatch(/diajukan; menunggu persetujuan\./);
 
   // Batal di dialog → tidak ada kiriman
   await click(q("ump-act-setujui-ump_2"));

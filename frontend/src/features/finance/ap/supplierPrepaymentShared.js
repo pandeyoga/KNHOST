@@ -52,14 +52,16 @@ export function umpBody({ pihakJenis = "pemasok", pihakId, jenis = "uang_muka", 
     alasan: String(alasan || "").trim(), rencana_tanggal: rencanaTanggal || "", notes: String(notes || "").trim() };
 }
 
-/** Kalimat batas kontrol dua orang dari `meta.kontrol` (`{min_orang, batas_nominal}`). */
+/** Kalimat batas kontrol dua orang dari `meta.kontrol` (`{min_orang, batas_nominal}`). G5-B putaran 1 (butir 3) —
+ *  Ajukan selalu menunggu Setujui; jumlah orang 1 = pemegang izin setuju boleh menyetujui ajuannya sendiri. */
 export function catatanKontrolUmp(kontrol) {
   if (!kontrol) return "";
   if (String(kontrol.min_orang) === "2") return "Setiap uang muka disetujui orang lain sebelum dibayar.";
   if (kontrol.batas_nominal != null && Number(kontrol.batas_nominal) > 0) {
-    return `Sampai ${rupiahText(kontrol.batas_nominal)} langsung disetujui saat diajukan; di atasnya disetujui orang lain.`;
+    return `Sampai ${rupiahText(kontrol.batas_nominal)} pemegang izin setuju boleh menyetujui ajuannya sendiri; di atasnya `
+      + "disetujui orang lain.";
   }
-  return "Uang muka langsung disetujui saat diajukan.";
+  return "Uang muka disetujui pemegang izin setuju sebelum dibayar (boleh pengajunya sendiri).";
 }
 
 /** Urutan & label tombol aksi baris (kunci = isi `aksi` dari server). */

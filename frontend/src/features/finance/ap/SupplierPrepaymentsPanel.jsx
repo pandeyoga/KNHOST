@@ -273,7 +273,7 @@ export default function SupplierPrepaymentsPanel({ pihakJenis = "pemasok", pihak
     }
     if (!(await confirmMoney(k))) return;
     await kirim(row, aksi, aksi === "ajukan" ? "submit" : "approve", {}, (d) => (d.status === "approved"
-      ? `${row.number} disetujui — siap dibayar.` : `${row.number} diajukan; menunggu persetujuan orang lain.`));
+      ? `${row.number} disetujui — siap dibayar.` : `${row.number} diajukan; menunggu persetujuan.`));
   }
 
   return (

@@ -319,9 +319,13 @@ def pengaju(doc: Dict[str, Any]) -> List[str]:
 
 
 async def ajukan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Draf/ditolak → diajukan dengan POTRET keputusan dua orang (G2-D). Bila potret tidak butuh orang kedua (jumlah
-    orang 1 dan nominal ≤ batas), pengaju langsung menyetujuinya (pola tagihan biaya) — pembayaran tetap langkah sendiri.
-    Satu tulisan bersyarat status + versi bacaan + tanpa klaim."""
+    """Draf/ditolak → DIAJUKAN (menunggu Setujui) dengan POTRET keputusan dua orang (G2-D). Satu tulisan bersyarat status
+    + versi bacaan + tanpa klaim.
+
+    G5-B putaran 1 (butir 3; ruling pemimpin) — Ajukan TIDAK PERNAH menyetujui (fitur "langsung disetujui saat diajukan"
+    dibuang: tidak diminta rencana, dan melangkahi izin `approve` + Aturan Persetujuan). Potret yang tidak butuh orang
+    kedua (jumlah orang 1, nominal ≤ batas) berarti pemegang izin `approve` jenis hutang ini BOLEH menyetujui ajuannya
+    sendiri lewat pintu Setujui (Aturan Persetujuan tetap dinilai); tanpa izin approve → 403."""
     from dependencies import audit
     from pymongo import ReturnDocument
     from services import dual_control as dc
@@ -333,20 +337,13 @@ async def ajukan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     await pihak(doc.get("pihak_jenis") or "pemasok", doc.get("pihak_id") or "")   # pihak masih aktif
     nominal = _r(doc.get("amount"))
     potret = await dc.potret_keputusan(AKSI_KONTROL, ent, nominal)
-    langsung = not potret["dua_orang"]
     now = now_iso()
     sets: Dict[str, Any] = {"kontrol_potret": potret, "submitted_by": actor.get("name", ""),
                             "submitted_by_id": actor.get("id", ""), "submitted_at": now, "rejection_reason": "",
-                            "updated_at": now}
-    if langsung:
-        sets.update({"status": "approved", "approved_by": actor.get("name", ""), "approved_by_id": actor.get("id", ""),
-                     "approved_at": now})
-        tl = timeline_entry("approved", "Diajukan & disetujui pengaju", actor.get("name", ""),
-                            "di bawah batas dua orang — langsung disetujui pengajunya")
-    else:
-        sets["status"] = "submitted"
-        tl = timeline_entry("submitted_for_approval", "Menunggu persetujuan", actor.get("name", ""),
-                            "disetujui orang selain pembuat, pengubah, dan pengajunya")
+                            "status": "submitted", "updated_at": now}
+    tl = timeline_entry("submitted_for_approval", "Menunggu persetujuan", actor.get("name", ""),
+                        "disetujui orang selain pembuat, pengubah, dan pengajunya" if potret["dua_orang"]
+                        else "disetujui pemegang izin setuju (boleh pengajunya sendiri)")
     baru = await db[COLL].find_one_and_update(_syarat_ubah(doc), {"$set": sets, "$inc": {"version": 1},
                                                                   "$push": {"timeline": tl}},
                                               projection={"_id": 0}, return_document=ReturnDocument.AFTER)
