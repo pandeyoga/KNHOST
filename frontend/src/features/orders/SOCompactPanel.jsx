@@ -8,7 +8,7 @@ import { toast } from "@/hooks/use-toast";
 import { copyDocLink, waShareLink } from "../../utils/docLink";
 import { useState } from "react";
 import { Link2, Maximize2, Share2, Wand2, XCircle } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
+import { NOMINAL_MASK, formatCurrency, isMasked } from "../../utils/formatters";
 import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import PaymentBadge from "../../components/PaymentBadge";
 import EntityBadge from "../../components/EntityBadge";
@@ -23,7 +23,8 @@ export default function SOCompactPanel({ order, onClose, onOpenFull }) {
   const its = order.items || [];
   const units = [...new Set(its.map((it) => it.unit).filter(Boolean))];
   const advanceHeld = ["shipped", "partially_shipped", "done"].includes(order.status) ? 0
-    : (order.payments || []).filter((p) => p.gl_bucket === "advance").reduce((s, p) => s + Number(p.amount || 0), 0);
+    : (order.payments || []).filter((p) => p.gl_bucket === "advance")
+      .reduce((s, p) => (isMasked(s) || isMasked(p.amount) ? NOMINAL_MASK : s + Number(p.amount || 0)), 0);   // G3-C
 
   return (
     <div className="section-card self-start" data-testid="so-compact-panel">

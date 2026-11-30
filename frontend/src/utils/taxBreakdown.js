@@ -17,9 +17,14 @@ const num = (v) => {
 };
 const round2 = (n) => Math.round(n * 100) / 100;
 
+// G3-C — nominal tersamar server ("••••") dikembalikan apa adanya (tidak menjadi 0); `formatCurrency` menulis "Rp ••••".
+const MASK = "••••";
+const masked = (v) => v === MASK || v === "Rp ••••";
+
 /** Total dokumen (termasuk PPN bila ada). */
 export function docGrandTotal(doc) {
-  return num(doc?.grand_total ?? doc?.total_amount);
+  const v = doc?.grand_total ?? doc?.total_amount;
+  return masked(v) ? MASK : num(v);
 }
 
 /** Nominal PPN dokumen (0 bila tidak ber-PPN). */
@@ -29,6 +34,7 @@ export function docPpn(doc) {
 
 /** DPP = harga sebelum PPN (benar untuk harga belum/sudah termasuk PPN). */
 export function docDpp(doc) {
+  if (masked(doc?.grand_total) || masked(doc?.ppn_amount) || masked(doc?.net_subtotal)) return MASK;
   const ppn = docPpn(doc);
   if (ppn > 0) return round2(docGrandTotal(doc) - ppn);
   if (doc?.net_subtotal !== undefined && doc?.net_subtotal !== null) return num(doc.net_subtotal);

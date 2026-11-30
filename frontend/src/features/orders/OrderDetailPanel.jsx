@@ -2,7 +2,7 @@ import { AskKnButton } from "../../components/AskKnButton";
 import { useEffect, useState } from "react";
 import { XCircle, Clock3, PackageX, ShieldAlert, Send, FileText, AlertTriangle, PackageCheck, ClipboardCheck, PackageSearch, Repeat, Unlock, PencilLine } from "lucide-react";
 import { can, roleLabel } from "../../config/roles";
-import { formatCurrency, formatDateTime, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 import { taxBreakdownRows, taxRuleRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
 import { hasPartialBackorder, isBackorderSo, isClosedSo, lotModeLabel, lotSelectionLabel, allocationExplain } from "./soStatusView";
 import { StagePill, StageTimeline } from "../../components/SoStatusBadges";
@@ -492,7 +492,9 @@ export function OrderDetailPanel({
               {Number(sel.discount_total) > 0 && (
                 <BreakRow label="Subtotal netto (DPP)" value={formatCurrency(sel.net_subtotal != null ? sel.net_subtotal : sel.total_amount)} />
               )}
-              <BreakRow label="PPN" value={sel.is_pkp === false ? "Non-PKP (0)" : formatCurrency(0)} muted />
+              {/* G3-C — PPN tersamar server: "Rp ••••" (bukan "Rp 0"); tarif PPN tetap di "Aturan pajak" (M36 c). */}
+              <BreakRow label="PPN" value={sel.is_pkp === false ? "Non-PKP (0)"
+                : formatCurrency(isMasked(sel.ppn_amount) ? sel.ppn_amount : 0)} muted />
             </>
           )}
           {/* TX-T1 — "Aturan pajak" dari potret pesanan (tidak dihitung ulang walau pengaturan berubah). */}

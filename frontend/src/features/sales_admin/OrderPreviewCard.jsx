@@ -6,7 +6,7 @@
  * TEPAT di samping daftar periksa — sumber datanya `order_preview` dari server.
  */
 import { CalendarDays, MapPin, Package, StickyNote, UserRound, Wallet } from "lucide-react";
-import { formatCurrency, formatQty, wibDate } from "../../utils/formatters";
+import { NOMINAL_MASK, formatCurrency, formatQty, isMasked, wibDate } from "../../utils/formatters";
 import { taxBreakdownRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
 
 export default function OrderPreviewCard({ preview, testPrefix = "order-preview" }) {
@@ -17,10 +17,13 @@ export default function OrderPreviewCard({ preview, testPrefix = "order-preview"
   // Keputusan pemilik K-03 (26 Okt) — Subtotal (bruto) · Diskon · DPP (harga sebelum PPN) · DPP nilai lain (11/12) ·
   // PPN · Total (termasuk PPN), sama dengan detail pesanan & PDF SO. Dulu "Subtotal" = net_subtotal (sudah dipotong
   // diskon) lalu baris "Diskon" lagi → pembaca menghitung diskon dua kali (Subtotal − Diskon + PPN ≠ Total).
-  const disc = Number(t.discount_total) || 0;
-  const ppn = Number(t.ppn_amount) || 0;
-  const net = Number(t.net_subtotal) || 0;
-  const gross = t.gross_subtotal != null ? Number(t.gross_subtotal) || 0 : net + disc;   // server lama tanpa bruto
+  // G3-C (M36) — total tersamar server ("••••") tidak dihitung ulang dan tidak jatuh ke "Rp 0": barisnya tetap,
+  // nilainya "Rp ••••". Diskon % dan tarif PPN tetap terlihat.
+  const samar = [t.discount_total, t.ppn_amount, t.net_subtotal, t.gross_subtotal, t.grand_total].some(isMasked);
+  const disc = samar ? (items.some((it) => Number(it.discount_percent) > 0) ? 1 : 0) : Number(t.discount_total) || 0;
+  const ppn = samar ? 0 : Number(t.ppn_amount) || 0;
+  const net = samar ? NOMINAL_MASK : Number(t.net_subtotal) || 0;
+  const gross = samar ? NOMINAL_MASK : t.gross_subtotal != null ? Number(t.gross_subtotal) || 0 : net + disc;   // server lama tanpa bruto
   const taxRows = ppn > 0 ? taxBreakdownRows(t) : [];
   const addr = preview.shipping_address || {};
   const isPickup = (preview.fulfillment_method || "kirim") === "ambil";
@@ -125,7 +128,7 @@ export default function OrderPreviewCard({ preview, testPrefix = "order-preview"
       <div className="border-t border-kn-divider px-3 py-2" data-testid={`${testPrefix}-totals`}>
         <TotalRow label="Subtotal (bruto)" value={formatCurrency(gross)} testId={`${testPrefix}-gross`} />
         {disc > 0 && (
-          <TotalRow label="Diskon" value={`− ${formatCurrency(disc)}`} testId={`${testPrefix}-discount`} />
+          <TotalRow label="Diskon" value={`− ${formatCurrency(samar ? NOMINAL_MASK : disc)}`} testId={`${testPrefix}-discount`} />
         )}
         {ppn > 0 ? (
           taxRows.filter((r) => !r.strong).map((r) => (

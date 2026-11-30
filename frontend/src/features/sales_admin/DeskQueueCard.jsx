@@ -16,7 +16,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Inbox } from "lucide-react";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty, isMasked } from "../../utils/formatters";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
 import { HelpTip } from "../../components/ListPageParts";
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -57,6 +57,9 @@ const SORT_NEWEST = { label: "Terbaru dulu", cmp: (a, b) => Number(a.age_days ||
 const SORT_VALUE = { label: "Nilai terbesar", cmp: (a, b) => Number(b.value || 0) - Number(a.value || 0) };
 const SORTS_MONEY = { server: SORT_SERVER, newest: SORT_NEWEST, value: SORT_VALUE };
 const SORTS_COUNT = { server: SORT_SERVER, newest: SORT_NEWEST };   // jumlah dokumen: "nilai" tidak bermakna
+// G3-C (07 §3.2-4) — antrean bernilai tersamar (`value_masked` dari server): urut "Nilai terbesar" tidak ditawarkan,
+// karena urutannya sendiri membuka peringkat nilai yang disembunyikan.
+const SORTS_MASKED = SORTS_COUNT;
 
 // Pager baku (`KNPager` → `PaginationBar`) diringkas di kaki kartu: tanpa bingkai/padding, tanpa teks rentang
 // ("Menampilkan 1–5 dari 12" — halaman sudah terbaca di "Hal x / y"), tidak membungkus.
@@ -71,7 +74,7 @@ const kosong = (v) => v === null || v === undefined || v === "";
 function rowValueText(row, kind) {
   if (kind === "count" || kosong(row.value)) return "";
   if (kind === "qty") return `${formatQty(row.value)} ${row.unit || ""}`.trim();
-  return formatCurrency(Number(row.value) || 0);
+  return formatCurrency(isMasked(row.value) ? row.value : Number(row.value) || 0);   // G3-C — "Rp ••••", bukan "Rp 0"
 }
 
 /** Warna teks umur: lewat jatuh tempo / ≥ 7 hari merah, ≥ 3 hari jingga, selain itu abu. */
@@ -136,7 +139,8 @@ export default function DeskQueueCard({
   const [saved] = useState(() => (key ? readDeskState(key) : {}));
   const f = useTableFilter(rows, {
     text: (r) => `${r.number || ""} ${r.title || ""} ${r.subtitle || ""} ${badgeLabel(r.badge || "")}`,
-    status: (r) => r.badge || "", statusLabel: badgeLabel, sorts: isCount ? SORTS_COUNT : SORTS_MONEY, initial: saved,
+    status: (r) => r.badge || "", statusLabel: badgeLabel,
+    sorts: isCount ? SORTS_COUNT : queue?.value_masked ? SORTS_MASKED : SORTS_MONEY, initial: saved,
   });
   const shownRows = f.shown;
   const pg = usePagedRows(shownRows, { pageSize: PAGE_ROWS, testId: `${p}-pager-${id}` });
@@ -194,7 +198,7 @@ export default function DeskQueueCard({
   const noTotal = !isCount && kosong(queue?.total_value);
   const totalText = kind === "qty"
     ? (rows.length ? formatUnitTotals(unitTotals, queue?.total_value) : `${formatQty(queue?.total_value)}`)
-    : formatCurrency(Number(queue?.total_value) || 0);
+    : formatCurrency(isMasked(queue?.total_value) ? queue.total_value : Number(queue?.total_value) || 0);
   const oldest = ageTone(queue?.oldest_age_days);
   const truncated = count > rows.length;
 

@@ -2,19 +2,23 @@
 import { useEntityScope } from "../../../../context/EntityScopeContext";
 import { entityShortById } from "../../../../utils/entityLabel";
 import { docStatusLabel } from "../../../../utils/docStatus";
-import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../../../utils/formatters";
+import { NOMINAL_MASK, formatCurrency, formatDate, formatDateTime, formatQty, isMasked } from "../../../../utils/formatters";
 import { CustomerCardLink, DocPill } from "../../../finance/cards/partyCards";
 import { PreviewFacts, PreviewLines, PreviewTotals } from "../previewParts";
 
 const num = (v) => Number(v) || 0;
+// G3-C — nominal tersamar server ("••••") tidak dihitung ulang (harga × qty, total − dibayar membuka harga, M36).
+const uang = (v) => (isMasked(v) ? NOMINAL_MASK : num(v));
+const ada = (v) => isMasked(v) || num(v) > 0;
 
 export default function SalesOrderPreview({ doc, currentUser }) {
   const { entities } = useEntityScope();
   const perms = currentUser?.permissions;
   const items = Array.isArray(doc.items) ? doc.items : [];
-  const adaDiskon = items.some((it) => num(it.discount_percent) > 0 || num(it.discount_amount) > 0);
-  const total = doc.grand_total != null ? num(doc.grand_total) : num(doc.total_amount);
-  const dibayar = num(doc.paid_total);
+  const adaDiskon = items.some((it) => num(it.discount_percent) > 0 || ada(it.discount_amount));
+  const total = doc.grand_total != null ? uang(doc.grand_total) : uang(doc.total_amount);
+  const dibayar = uang(doc.paid_total);
+  const sisa = isMasked(total) || isMasked(dibayar) ? NOMINAL_MASK : Math.max(total - dibayar, 0);
 
   const kolom = [
     { key: "product", label: "Barang", render: (it) => (
@@ -26,9 +30,9 @@ export default function SalesOrderPreview({ doc, currentUser }) {
     { key: "price", label: "Harga", align: "right", render: (it) => formatCurrency(it.price) },
   ];
   if (adaDiskon) {
-    kolom.push({ key: "discount", label: "Diskon", align: "right", render: (it) => (num(it.discount_percent) > 0 ? `${formatQty(it.discount_percent)}%` : num(it.discount_amount) > 0 ? formatCurrency(it.discount_amount) : "") });
+    kolom.push({ key: "discount", label: "Diskon", align: "right", render: (it) => (num(it.discount_percent) > 0 ? `${formatQty(it.discount_percent)}%` : ada(it.discount_amount) ? formatCurrency(it.discount_amount) : "") });
   }
-  kolom.push({ key: "subtotal", label: "Subtotal", align: "right", render: (it) => <span className="font-semibold">{formatCurrency(it.subtotal != null ? it.subtotal : num(it.price) * num(it.quantity))}</span> });
+  kolom.push({ key: "subtotal", label: "Subtotal", align: "right", render: (it) => <span className="font-semibold">{formatCurrency(it.subtotal != null ? it.subtotal : isMasked(it.price) ? NOMINAL_MASK : num(it.price) * num(it.quantity))}</span> });
 
   return (
     <div className="grid gap-3" data-testid="doc-preview-sales-order">
@@ -45,11 +49,11 @@ export default function SalesOrderPreview({ doc, currentUser }) {
       <PreviewLines columns={kolom} rows={items} />
       <PreviewTotals rows={[
         { label: "Subtotal", value: doc.total_amount != null ? formatCurrency(doc.total_amount) : "" },
-        { label: "Diskon", value: num(doc.discount_total) > 0 ? `− ${formatCurrency(doc.discount_total)}` : "" },
-        { label: "PPN", value: num(doc.ppn_amount) > 0 ? formatCurrency(doc.ppn_amount) : "" },
+        { label: "Diskon", value: ada(doc.discount_total) ? `− ${formatCurrency(doc.discount_total)}` : "" },
+        { label: "PPN", value: ada(doc.ppn_amount) ? formatCurrency(doc.ppn_amount) : "" },
         { label: "Total", value: formatCurrency(total), strong: true },
         { label: "Sudah dibayar", value: formatCurrency(dibayar) },
-        { label: "Sisa", value: formatCurrency(Math.max(total - dibayar, 0)), strong: true },
+        { label: "Sisa", value: formatCurrency(sisa), strong: true },
       ]} />
     </div>
   );

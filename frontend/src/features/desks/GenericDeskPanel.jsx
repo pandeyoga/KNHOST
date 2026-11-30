@@ -3,7 +3,7 @@
  * `DeskDocPanel` memakai pembangun bidang yang sama (tanpa siklus impor `DeskRowDetail` ↔ `deskPanels`).
  */
 import DeskBadge from "./DeskBadge";
-import { formatCurrency, formatQty, formatDate, formatDateTime } from "../../utils/formatters";
+import { formatCurrency, formatQty, formatDate, formatDateTime, isMasked } from "../../utils/formatters";
 import { ageText, fmtWhen } from "../sales_admin/workDeskApi";
 
 const CARA_TERIMA = { kirim: "Dikirim", ambil: "Diambil" };
@@ -14,7 +14,7 @@ function valueText(row, queue) {
   const kind = queue.value_kind;
   if (kind === "count") return "";
   if (kind === "qty") return `${formatQty(row.value)} ${row.unit || ""}`.trim();
-  return formatCurrency(Number(row.value) || 0);
+  return formatCurrency(isMasked(row.value) ? row.value : Number(row.value) || 0);   // G3-C — "Rp ••••", bukan "Rp 0"
 }
 
 export function buildFields(row, queue, pt) {

@@ -1,4 +1,22 @@
-export const formatCurrency = (value) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value || 0);
+// G3-C (permintaan pemilik 29 Nov; M36) — nominal yang disembunyikan server untuk peran pembaca dikirim sebagai penanda
+// "••••" (bukan null: `formatCurrency(null)` menulis "Rp 0", angka palsu). Semua formatter uang menulis "Rp ••••";
+// kolom & baris tetap ada. Aritmetika (`Number(x)`) pada penanda = NaN → pakai `isMasked`/`sumMoney` di layar.
+export const NOMINAL_MASK = "••••";
+export const NOMINAL_MASK_RP = "Rp ••••";
+/** Nilai ini penanda nominal tersamar dari server? */
+export const isMasked = (v) => v === NOMINAL_MASK || v === NOMINAL_MASK_RP;
+/** Jumlah uang aman-penanda: ada satu saja yang tersamar → hasilnya penanda (total membuka harga, M36 b). */
+export const sumMoney = (values) => {
+  let total = 0;
+  for (const v of values || []) {
+    if (isMasked(v)) return NOMINAL_MASK;
+    total += Number(v) || 0;
+  }
+  return total;
+};
+
+const _IDR = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
+export const formatCurrency = (value) => (isMasked(value) ? NOMINAL_MASK_RP : _IDR.format(value || 0));
 
 export const formatQty = (value) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(value || 0);
 // Stempel waktu server (ISO UTC) → "YYYY-MM-DD HH:mm" waktu lokal peramban (WIB). Dulu riwayat memotong string UTC
@@ -83,6 +101,7 @@ export const formatPeriod = (v, { short = false } = {}) => {
 /** Rupiah ringkas id-ID tanpa ".0": 150000000 → "150 jt"; 1400000000 → "1,4 M"; 12500 → "12,5 rb"; 950 → "950".
  *  Satuan: rb (ribu) · jt (juta) · M (miliar) · T (triliun). `{ rp: true }` → awalan "Rp ". Kosong/tak sah → "—". */
 export const formatCompactIDR = (v, { rp = false, digits = 1 } = {}) => {
+  if (isMasked(v)) return rp ? NOMINAL_MASK_RP : NOMINAL_MASK;   // G3-C — nominal tersamar
   const n = _num(v);
   if (n === null) return "—";
   const units = [[1e12, "T"], [1e9, "M"], [1e6, "jt"], [1e3, "rb"]];

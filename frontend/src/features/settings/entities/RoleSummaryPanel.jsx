@@ -90,6 +90,19 @@ export default function RoleSummaryPanel({ summary, loading, error, onRetry, hea
               <span className="cfg-role-line-clamp">Perhatian — peran ini bisa: {risky.join("; ")}.</span>
             </p>
           )}
+          {/* G3-C (M39 b; 12-SW-07) — kelompok nominal yang tampil "Rp ••••" bagi peran ini + izin yang tidak berlaku. */}
+          {(summary.nominal?.tersamar || []).length > 0 && (
+            <p className="cfg-role-line" data-testid="role-summary-nominal">
+              <span className="cfg-role-line-clamp">Angka tampil “Rp ••••”: {summary.nominal.tersamar.join("; ")}.</span>
+            </p>
+          )}
+          {(summary.nominal?.tidak_berlaku || []).length > 0 && (
+            <p className="cfg-role-line warn" data-testid="role-summary-nominal-warn"
+               title={summary.nominal.tidak_berlaku.join(" ")}>
+              <AlertTriangle size={12} aria-hidden="true" />
+              <span className="cfg-role-line-clamp">Perhatian — {summary.nominal.tidak_berlaku.join(" ")}</span>
+            </p>
+          )}
           <details className="cfg-role-more" data-testid="role-summary-details">
             <summary>Rincian per modul &amp; batas persetujuan</summary>
             <div className="space-y-1 text-fs-12 text-kn-text">
