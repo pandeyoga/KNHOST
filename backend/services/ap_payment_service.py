@@ -663,10 +663,15 @@ async def _catatan_bayar(intent: Dict[str, Any], amt: float) -> str:
 
 async def _apply_allocations(intent: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from pymongo import ReturnDocument
+    from services import uang_muka_pemakaian_service as _ump
     statuses = ["posted"] if intent["kind"] == "vendor_bill" else ["posted", "paid"]
     applied_any = any(a.get("applied_at") for a in intent["allocations"])
     for idx, al in enumerate(intent["allocations"]):
         if al.get("applied_at"):
+            if al["source"] == "uang_muka":
+                # G5 perbaikan akhir (T5 M1) — niat lama yang `applied_at`-nya tertulis sebelum pemakaian diterapkan (proses
+                # mati di antaranya): lanjutkan menerapkan (idempoten, bersyarat `dipesan`) supaya jurnalnya terbit.
+                await _ump.terapkan(al.get("pemakaian_id", ""))
             continue
         pid, amt = al["payment_entry_id"], _r(al["amount"])
         via_cb = intent["kind"] == "contra_bon"
@@ -710,13 +715,12 @@ async def _apply_allocations(intent: Dict[str, Any], actor: Dict[str, Any]) -> N
                                      "Lanjutkan pembayaran ini sesudah memeriksa tagihannya.", 409)
         elif _r(res.get("amount_paid")) + EPS >= _r(res.get("grand_total")) and res.get("status") != "paid":
             await db.vendor_bills.update_one({"id": al["bill_id"]}, {"$set": {"status": "paid"}})
+        if um:   # G5-B — efek tagihan tertulis → pemakaian diterapkan. G5 perbaikan akhir (T5 M1): SEBELUM `applied_at`
+            await _ump.terapkan(al.get("pemakaian_id", ""))   # (mati di antaranya → lanjutan menerapkan ulang)
         al["applied_at"] = now_iso()
         applied_any = True
         await db[COLL].update_one({"id": intent["id"]}, {"$set": {f"allocations.{idx}.applied_at": al["applied_at"],
                                                                   "updated_at": now_iso()}})
-        if um:   # G5-B — efek tagihan tertulis → pemakaian diterapkan
-            from services import uang_muka_pemakaian_service as _ump
-            await _ump.terapkan(al.get("pemakaian_id", ""))
 
 
 async def _insert_cash(intent: Dict[str, Any]) -> None:
