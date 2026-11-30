@@ -21,6 +21,11 @@ export const configApi = {
   /** Jejak "kenapa nilainya begini?" untuk satu setting. */
   explain: (params = {}) => axios.get(`${BASE}/explain`, { params }).then((r) => r.data),
 
+  /** Tinjauan akhir G3 (B-I1) — sebelum menyimpan kunci bertanggal "berlaku sejak `at`" di lapisan
+   *  `scope_type`/`scope_id`: `{ dari (nilai pada tanggal itu), tertutup_sesudah: [{ effective_from, value, cleared,
+   *  terjadwal }] }`. */
+  pratinjauBerlaku: (params = {}) => axios.get(`${BASE}/explain`, { params }).then((r) => r.data?.pratinjau_tulisan || null),
+
   /** "Coba dulu" — jalankan aturan tanpa menyimpan. */
   simulate: (body) => axios.post(`${BASE}/simulate`, body).then((r) => r.data),
 

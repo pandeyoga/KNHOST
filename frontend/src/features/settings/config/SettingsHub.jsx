@@ -33,7 +33,7 @@ import DataHygienePanel from "./DataHygienePanel";
 import LocationBacklogPanel from "./LocationBacklogPanel";
 import { ChangeHistoryDrawer, ChangeHistoryInline } from "./ConfigDrawers";
 import { cleanCfgText, configApi, errMsg, formatValue } from "./configApi";
-import { formatDate } from "../../../utils/formatters";
+import { pesanTersimpanBertanggal } from "./BerlakuSejakModal";
 
 /** G3-B (P1-I3) — kalimat dialog kembalikan/cabut untuk kunci bertanggal (berlaku mulai hari ini). */
 const BERLAKU_HARI_INI = "Berlaku mulai hari ini; dokumen bertanggal sebelum hari ini tetap memakai nilai lama.";
@@ -253,11 +253,14 @@ export function useSettingsBrowser({
 
   const onSave = async (payload, opsi = {}) => {
     try {
-      await configApi.save([payload]);
-      // G3-B (P1-I3) — kunci bertanggal: sebut tanggal berlaku dan bahwa dokumen bertanggal sebelumnya tetap nilai lama.
+      // Tinjauan akhir G3 (B-I1) — "Berlakukan juga sejak …": satu baris lagi bernilai sama per titik ubah, satu PUT.
+      const juga = (opsi.juga_sejak || []).map((t) => ({ ...payload, effective_from: t }));
+      const res = await configApi.save([payload, ...juga]);
+      const item = items.find((it) => it.key === payload.key);
+      // G3-B (P1-I3) — kunci bertanggal: sebut tanggal berlaku dan bahwa dokumen bertanggal sebelumnya tetap nilai lama;
+      // B-I1 — rentang sebenarnya dari server (`berlaku_sampai`) bila nilai lain sudah berlaku sesudah tanggal itu.
       flash(opsi.bertanggal && payload.effective_from
-        ? `Tersimpan. Berlaku untuk dokumen bertanggal mulai ${formatDate(payload.effective_from)}; dokumen sebelum `
-          + "tanggal itu tetap memakai nilai lama."
+        ? pesanTersimpanBertanggal(payload.effective_from, res?.saved?.[0], (v) => (item ? formatValue(item, v) : String(v)))
         : payload.effective_from
           ? `Tersimpan. Perubahan akan berlaku mulai ${String(payload.effective_from).slice(0, 10)}.`
           : "Tersimpan dan langsung berlaku di mesin.");

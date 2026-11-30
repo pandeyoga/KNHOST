@@ -33,10 +33,9 @@ import {
 import SettingEditor from "./SettingEditor";
 import { ScopedRulesSummary } from "./ScopedRulesSection";   // KF-T5
 import LocationRulesPanel from "./LocationRulesPanel";   // G3-B (4e) — nilai per lokasi di dalam PT
-import BerlakuSejakModal from "./BerlakuSejakModal";   // G3-B (P1-I3) — simpan kunci bertanggal: pilih Berlaku sejak
+import BerlakuSejakModal, { waktuBerlaku } from "./BerlakuSejakModal";   // G3-B (P1-I3) — simpan kunci bertanggal
 import SettingKeyExtra from "./SettingKeyExtra";   // PY-T3 — keterangan/tautan khusus kunci (L6)
 import KNDateTimePicker from "@/components/KNDateTimePicker";
-import { formatDateTime } from "../../../utils/formatters";
 import { entityShortById } from "../../../utils/entityLabel";
 import { useAppNav } from "../../../context/AppNavContext";
 import { askConfirm } from "../../../services/confirmService";
@@ -126,11 +125,13 @@ export default function SettingCard({
   }, [dirty, item.key]);
 
   const scopeName = forPt ? (scopeLabel || "PT ini") : "Semua PT";
-  const simpan = async (effectiveFrom) => {
+  const simpan = async (effectiveFrom, opsi = {}) => {
     setBusy(true);
+    // Tinjauan akhir G3 (B-I1) — "Berlakukan juga sejak …" dari dialog: tanggal titik ubah yang ikut ditimpa.
+    const juga = (opsi.juga_sejak || []).length ? { juga_sejak: opsi.juga_sejak } : {};
     const ok = await onSave({
       key: item.key, value: draft, ...saveScope, reason, effective_from: effectiveFrom,
-    }, { bertanggal: !!item.bertanggal });
+    }, { bertanggal: !!item.bertanggal, ...juga });
     setBusy(false);
     if (ok) { setDraft(undefined); setReason(""); setEffFrom(""); setShowSched(false); setTanyaTanggal(false); }
   };
@@ -214,6 +215,12 @@ export default function SettingCard({
       <div className="cfg-value-row">
         <span className="cfg-value-label">Nilai berlaku sekarang</span>
         <span className="cfg-value" data-testid={`cfg-value-${item.key}`}>{valueText}</span>
+        {/* Tinjauan akhir G3 (B-I1) — kunci bertanggal: sejak kapan nilai yang menang berlaku. */}
+        {item.bertanggal && item.effective_from ? (
+          <span className="cfg-hint-sm" data-testid={`cfg-value-sejak-${item.key}`}>
+            sejak {waktuBerlaku(item.effective_from)}
+          </span>
+        ) : null}
         {over ? (
           <span className="badge-red" data-testid={`cfg-overridden-${item.key}`}
             title="Nilai ini ditentukan aturan lain, bukan nilai yang tersimpan">Ditimpa</span>
@@ -285,7 +292,7 @@ export default function SettingCard({
             <div key={s.id || i} className="cfg-sched-box" data-testid={`cfg-sched-row-${item.key}-${i}`}>
               <CalendarClock size={13} />
               <span className="cfg-sched-text">
-                Terjadwal: <b>{formatValue(item, s.value)}</b> mulai {formatDateTime(s.effective_from)}
+                Terjadwal: <b>{formatValue(item, s.value)}</b> mulai {waktuBerlaku(s.effective_from)}
                 {" · "}{scheduleScopeLabel(s, entities)}
               </span>
               {canEdit && s.id && onCancelScheduled ? (
@@ -418,7 +425,10 @@ export default function SettingCard({
         <BerlakuSejakModal open={tanyaTanggal} label={cleanCfgText(item.label)} dari={formatValue(item, baseValue)}
           ke={formatValue(item, draft)} untuk={scopeName} dampak={item.risk === "high" ? cleanCfgText(item.impact) : ""}
           awal={String(effFrom || "").slice(0, 10)} busy={busy} onCancel={() => setTanyaTanggal(false)}
-          onConfirm={(tgl) => simpan(tgl)} testId={`cfg-berlaku-${item.key}`} />
+          onConfirm={(tgl, opsi) => simpan(tgl, opsi)} testId={`cfg-berlaku-${item.key}`}
+          format={(v) => formatValue(item, v)}
+          pratinjau={tanyaTanggal ? { key: item.key, scope_type: saveScope.scope_type, scope_id: saveScope.scope_id,
+            ctx: saveScope.scope_type === "entity" ? { entity_id: saveScope.scope_id } : {}, value: draft } : null} />
       ) : null}
       {showMore ? (
         <div className="cfg-more" data-testid={`cfg-explain-${item.key}`}>

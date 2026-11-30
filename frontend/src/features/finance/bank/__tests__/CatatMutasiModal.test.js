@@ -249,3 +249,32 @@ test("ReconLinesTable (putaran 2): baris dengan kas catat-langsung tertinggal te
   for (const tid of ["recon-matchbtn", "recon-ignore", "recon-pick", "recon-charge"]) expect(q(host, `${tid}-E1`)).toBeNull();
   expect(q(host, "recon-catat-E1")).not.toBeNull();
 });
+
+// Tinjauan akhir G3 (U-I3) — Setujui yang jurnalnya gagal: pengajuan tidak ditawarkan Tolak/Batalkan pengajuan selama
+// kasnya hidup; kalimat mengarahkan ke Setujui lagi / Posting Gagal, Batalkan pencatatan mengirim catat/batal beralasan.
+test("ReconLinesTable: pengajuan berkas tertinggal — tanpa Tolak/Batalkan pengajuan, Batalkan pencatatan beralasan", async () => {
+  const aj = { status: "menunggu", label: "Biaya", account_code: "6-3000", nominal: 3000000, diajukan_oleh: "Rina",
+    diajukan_oleh_id: "u_rina" };
+  const lines = [
+    { ...LINE, id: "F1", amount: 3000000, ajuan_catat: aj, kas_tertinggal: { number: "KSC/CASH-88", gl_status: "failed" } },
+    { ...LINE, id: "F2", amount: 3000000, ajuan_catat: aj },
+  ];
+  const onAction = jest.fn(async () => true);
+  mockReason.mockResolvedValue("salah pilih akun beban");
+  const host = await mount(<ReconLinesTable lines={lines} busy="" onAction={onAction} onOpenMatch={() => {}}
+    onReload={() => {}} onError={() => {}} onNotify={() => {}} perms={{}} onCatat={() => {}} canApprove userId="u_rina" />);
+  expect(q(host, "recon-ajuan-kas-F1").textContent).toMatch(/KSC\/CASH-88 dari persetujuan sudah tercatat \(jurnalnya gagal\)/);
+  expect(q(host, "recon-ajuan-kas-F1").textContent).toContain("Setujui lagi");
+  expect(q(host, "recon-ajuan-setujui-F1")).not.toBeNull();
+  expect(q(host, "recon-ajuan-tolak-F1")).toBeNull();
+  expect(q(host, "recon-ajuan-batal-F1")).toBeNull();
+  expect(q(host, "recon-kas-tertinggal-F1")).toBeNull();   // satu kalimat saja, di kotak pengajuan
+  // pengajuan biasa tetap punya Tolak & Batalkan pengajuan, tanpa Batalkan pencatatan
+  expect(q(host, "recon-ajuan-tolak-F2")).not.toBeNull();
+  expect(q(host, "recon-ajuan-batal-F2")).not.toBeNull();
+  expect(q(host, "recon-ajuan-kas-batal-F2")).toBeNull();
+  await klik(q(host, "recon-ajuan-kas-batal-F1"));
+  expect(mockReason.mock.calls[0][0]).toMatchObject({ testId: "recon-ajuan-kas-batal-reason" });
+  expect(onAction).toHaveBeenCalledWith("F1", "catat/batal", { reason: "salah pilih akun beban" },
+    expect.stringContaining("KSC/CASH-88"));
+});

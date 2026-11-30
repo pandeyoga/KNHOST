@@ -1181,6 +1181,12 @@ async def pay_from_bank_line(cb_id: str, line_id: str, actor: Dict[str, Any],
     Alurnya sengaja dibalik dari kebiasaan: petugas melihat uang keluar di rekening,
     lalu menunjuk kontrabon mana yang dilunasinya. Sistem membuat transaksi kasnya,
     membayar kontrabon, lalu **menautkan** barisnya (rekonsiliasi langsung beres).
+
+    Tinjauan akhir G3 (U-I2) — kunci baris diperiksa dan DIKLAIM sebelum uang bergerak
+    (`bank_recon_service.klaim_bayar_dari_mutasi`: baris diabaikan / tertahan "catat dari mutasi" / sedang dipegang
+    proses lain → ditolak tanpa tulisan). Dulu kontrabon dibayar dulu, baru tautannya ditolak → dua kas untuk satu
+    mutasi dan pembayar menerima galat. Tautan yang gagal SESUDAH bayar tidak dilempar: jawaban membawa
+    `bank_line_error` + `warning` yang menyebut pembayaran sudah tercatat (router tetap mencatat audit).
     """
     from services import bank_recon_service as bank
     payload = dict(payload or {})
@@ -1192,26 +1198,37 @@ async def pay_from_bank_line(cb_id: str, line_id: str, actor: Dict[str, Any],
         if ent and ent != "all" and ent not in entity_ids:
             from fastapi import HTTPException
             raise HTTPException(status_code=403, detail="Mutasi bank milik entitas (PT) lain.")
-    if ln.get("status") == "matched":
-        raise ContraBonError("Baris mutasi itu sudah tertaut ke transaksi lain. Lepaskan dulu.")
-    if ln.get("status") == "holding":
-        raise ContraBonError("Baris mutasi berstatus titipan dana — batalkan titipannya dulu.")
-    if str(ln.get("direction") or "").lower() not in ("out", "debit", "dr"):
-        raise ContraBonError("Hanya mutasi dana KELUAR yang bisa dipakai membayar kontrabon.")
+    await _get(cb_id, entity_ids)   # kontrabon ada & dalam cakupan sebelum baris diklaim
+    try:
+        ln, op = await bank.klaim_bayar_dari_mutasi(line_id, entity_ids, untuk="kontrabon")
+    except bank.HoldingConflict as exc:
+        raise ContraBonConflict(str(exc)) from exc
+    except ValueError as exc:
+        raise ContraBonError(str(exc)) from exc
     acc = await db.bank_accounts.find_one({"id": ln.get("bank_account_id")}, {"_id": 0}) or {}
-    res = await pay(cb_id, {
-        "amount": _round(ln.get("amount")),
-        "method": payload.get("method") or "transfer",
-        "cash_type": acc.get("cash_type") or "kas_besar",
-        "bank_account_id": ln.get("bank_account_id", ""),
-        "paid_at": ln.get("stmt_date") or now_iso(),
-        "bank_line_id": line_id,
-        "notes": payload.get("notes") or f"Dari mutasi bank {ln.get('description', '')[:60]}",
-    }, actor, entity_ids)
+    try:
+        res = await pay(cb_id, {
+            "amount": _round(ln.get("amount")),
+            "method": payload.get("method") or "transfer",
+            "cash_type": acc.get("cash_type") or "kas_besar",
+            "bank_account_id": ln.get("bank_account_id", ""),
+            "paid_at": ln.get("stmt_date") or now_iso(),
+            "bank_line_id": line_id,
+            "notes": payload.get("notes") or f"Dari mutasi bank {ln.get('description', '')[:60]}",
+        }, actor, entity_ids)
+    except BaseException:
+        await bank.lepas_klaim_bayar(line_id, op)
+        raise
     txn = (res.get("payment_result") or {}).get("cash_transaction") or {}
-    if txn.get("id"):
-        matched = await bank.manual_match(line_id, txn["id"], actor.get("name", ""), entity_ids)
-        res["bank_line"] = matched
+    if not txn.get("id"):
+        await bank.lepas_klaim_bayar(line_id, op)
+        res.update({"bank_line": None, "bank_line_error": "Pembayaran sudah tercatat tanpa kas (seluruhnya potongan), "
+                                                          "jadi mutasi bank tidak ditautkan."})
+        return res
+    res.update(await bank.tautkan_bayar_dari_mutasi(line_id, txn["id"], actor.get("name", ""), op, entity_ids,
+                                                    dokumen=f"kontrabon {res.get('number') or ''}".strip()))
+    if res["bank_line_error"]:
+        res["warning"] = " ".join(x for x in (res.get("warning") or "", res["bank_line_error"]) if x)
     return res
 
 

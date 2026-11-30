@@ -228,8 +228,8 @@ G2D_KUNCI_LAIN = 6
 # G3-E2 (AT-1) — lima kunci `aset.*` (kategori, bulan pertama, batas tanggal, penyusutan otomatis, tanggal), izin
 # `accounting.manage`: U04 saja.
 G3E2_KUNCI = 5
-# G3-E1 (RB-1) — enam kunci baru: dua `kontrol.catat_mutasi.*` berizin settings.manage (U02 + U04) dan empat
-# `bank.catat_mutasi_*` (U04 saja).
+# G3-E1 (RB-1) — enam kunci baru: dua `kontrol.catat_mutasi.*` berizin settings.manage (U02 + U04), lalu tiga
+# `bank.catat_mutasi_*` (akun keluar, akun masuk, lampiran) dan `kas.batas_biaya_tanpa_tagihan` (U04 saja).
 G3E1_KUNCI_KONTROL = 2
 G3E1_KUNCI = 6
 

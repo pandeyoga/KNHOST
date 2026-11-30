@@ -287,6 +287,9 @@ class VendorBillPaymentCreate(BaseModel):
     # FASE G-3 — keputusan selisih pembayaran supplier:
     #   {"kind": "ap_writeoff"|"ap_advance"|"ap_outstanding", "reason_code": "...", "note": "..."}
     variance: Optional[Dict[str, Any]] = None
+    # Tinjauan akhir G3 (U-I2) — bayar dari baris mutasi bank keluar (Rekonsiliasi › Bayar pemasok): server memeriksa &
+    # mengklaim kunci baris SEBELUM uang bergerak, lalu menautkan baris ke kas pembayarannya.
+    bank_line_id: str = ""
 
 
 class VendorBillDecision(BaseModel):

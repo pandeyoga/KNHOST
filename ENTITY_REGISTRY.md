@@ -2226,9 +2226,16 @@ Berkas data pajak:
 
 ### config_values — pembaca umum bertanggal + lapisan lokasi  [G3-B, 4d–4e]
 ```
-Collection:  config_values            Prefix: cfgv_   (append-only; FASE G-0) — tanpa field baru, tanpa migrasi
+Collection:  config_values            Prefix: cfgv_   (append-only; FASE G-0) — tanpa migrasi
 Service:     services/config_resolver.py — saat_tanggal · nilai_pada · nilai_pada_banyak · timpa_bertanggal ·
-             lokasi_scope_id · urai_lokasi
+             lokasi_scope_id · urai_lokasi · titik_ubah_lapisan · pratinjau_tulisan · rentang_tulisan
+Field baru (tinjauan akhir G3, B-I1; hanya baris kunci bertanggal yang ditulis sesudahnya — isian TAMPILAN):
+  nilai_pada_tanggal  any   nilai tersimpan yang berlaku PADA effective_from baris ini sebelum ditulis ("dari" di
+                            riwayat). `prev_value` tetap = nilai tersimpan sekarang saat menulis (dipakai _nilai_awal).
+⚠️ Baris bertanggal berlaku sejak effective_from SAMPAI titik ubah berikutnya di lapisan yang sama. Tulisan mundur ke X
+   sebelum baris T yang sudah ada hanya mengisi X … sebelum T: `GET /api/config/explain?at=&scope_type=&scope_id=` →
+   `pratinjau_tulisan`; `PUT /api/config/values` → `berlaku_sampai` + `tertutup_sesudah` per baris; riwayat →
+   `berlaku_sampai`, `tertimpa`.
 Registry:    config_registry.E(..., bertanggal=True, awal_dari_lama=True) · SCOPE_LEVELS memuat "location"
 
 ⚠️ SATU pembaca kunci bertanggal: nilai_pada(_banyak)(keys, ctx, tanggal_dokumen) — TTTT-BB-HH = akhir hari WIB,
@@ -3644,6 +3651,9 @@ INV-CASH-01 `scripts/guardrails/verify_cash_single_door.py`); nomor hanya dari `
                              → 409, berisi sama → kas yang sama (bukan pengajuan di sampingnya).
   ai_card_id         string  AG-T5 — id kartu tindakan asisten (kas manual, bayar tagihan pemasok / kontrabon) yang
                              mencatat kas ini; tidak ada = dicatat di layar.
+  catat_ajuan_id     string  G3-E1 tinjauan akhir (U-I3) — kas "catat dari mutasi" yang lahir dari Setujui pengajuan:
+                             id `ajuan_catat` + `disetujui_oleh(_id)`, `disetujui_pada`. Ulang dari Posting Gagal
+                             (`lanjut_dari_kas`) menyelesaikan pengajuan itu sebagai "disetujui" atas nama penyetuju.
   seq                string  pembeda kas searah satu dokumen (id pembayaran landed cost, `out`/`in` antar-PT, langkah
                              kasus, `charge`/`holding` baris mutasi bank); kosong untuk satu kas per dokumen.
   account_id         string  WAJIB — id `bank_accounts` AKTIF milik `entity_id` (dikirim, atau rekening tunggal PT

@@ -70,14 +70,16 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
   const buka = () => { setDraft(undefined); setReason(""); setError(null); setEditing(true); };
   const tutup = () => { setEditing(false); setDraft(undefined); setReason(""); setError(null); };
 
-  const simpan = async (berlakuSejak = "") => {
+  const simpan = async (berlakuSejak = "", opsi = {}) => {
     // G3-B (P1-I3) — kunci bertanggal: dialog "Berlaku sejak" dulu (bawaan hari ini).
     if (item.bertanggal && !berlakuSejak) { setTanyaTanggal(true); return; }
     setBusy(true);
     setError(null);
     try {
-      await configApi.save([{ key: item.key, value: nilai, scope_type: scopeType, scope_id: scopeId, reason: reason.trim(),
-        ...(berlakuSejak ? { effective_from: berlakuSejak } : {}) }]);
+      const isi = { key: item.key, value: nilai, scope_type: scopeType, scope_id: scopeId, reason: reason.trim(),
+        ...(berlakuSejak ? { effective_from: berlakuSejak } : {}) };
+      // Tinjauan akhir G3 (B-I1) — "Berlakukan juga sejak …" dari dialog: satu baris lagi bernilai sama per titik ubah.
+      await configApi.save([isi, ...(opsi.juga_sejak || []).map((t) => ({ ...isi, effective_from: t }))]);
       setTanyaTanggal(false);
       tutup();
       await onDone("Aturan khusus tersimpan.");
@@ -153,8 +155,10 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
       {item.bertanggal ? (
         <BerlakuSejakModal open={tanyaTanggal} label={cleanCfgText(item.label)}
           dari={formatValue(item, own ? item.layer_value : item.inherited_value)} ke={formatValue(item, nilai)}
-          untuk={scopeLabel} busy={busy} onCancel={() => setTanyaTanggal(false)} onConfirm={(tgl) => simpan(tgl)}
-          testId={`${tid}-berlaku`} />
+          untuk={scopeLabel} busy={busy} onCancel={() => setTanyaTanggal(false)} onConfirm={(tgl, opsi) => simpan(tgl, opsi)}
+          testId={`${tid}-berlaku`} format={(v) => formatValue(item, v)}
+          pratinjau={tanyaTanggal ? { key: item.key, scope_type: scopeType, scope_id: scopeId,
+            value: nilai } : null} />
       ) : null}
     </article>
   );
