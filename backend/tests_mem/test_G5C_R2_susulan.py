@@ -1,0 +1,116 @@
+"""G5-C putaran susulan 2 — temuan baru tinjauan ulang putaran 1 (`c-rereview1-report.md` N1–N7). Probe peninjau c3
+P1–P3 diangkat menjadi uji resmi; permintaan kedua disisipkan TEPAT di jendela lewat `monkeypatch` (balapan dua tab / dua
+orang yang bisa diulang di database tiruan). PT uji sendiri `ent_uji_g5cr2` (+ `ent_uji_g5cr2s` untuk slip gaji).
+"""
+import itertools
+
+import pytest
+from fastapi import HTTPException
+
+from services.book_date import tanggal_buku
+
+pytestmark = pytest.mark.anyio
+PE = "/api/kas-kecil/pengeluaran"
+RMB = "/api/kas-kecil/reimbursement"
+BK = "/api/bukti-kas"
+HARI = tanggal_buku()
+PERIODE = "2026-12"
+_n = itertools.count(1)
+
+
+@pytest.fixture(scope="module")
+async def pt(aplikasi, db, kepala_admin):
+    from pembantu import pt_uji
+    eid = await pt_uji("G5CR2")
+    return {"id": eid, "h": {**kepala_admin, "X-Entity-Id": eid}}
+
+
+async def _rekening(db, pt, rid, saldo, **kw):
+    await db.bank_accounts.insert_one({"id": rid, "name": f"Kas Kecil {rid[-6:]}", "account_type": "cash",
+                                       "cash_type": "kas_kecil", "entity_id": pt["id"], "location_id": "loc_r2",
+                                       "is_active": True, "status": "active", "opening_balance": saldo, **kw})
+    return rid
+
+
+@pytest.fixture(scope="module")
+async def kasir(pt, akun, sesi, peran_tanpa_acuan):
+    rid = await peran_tanpa_acuan({"petty_expense": ["view", "create"]}, label="Kasir R2 G5C")
+    u = await akun(rid, entitas=(pt["id"],))
+    return {"u": u, "aktor": {"id": u["id"], "name": u["name"]}, "h": await sesi(u, entitas=pt["id"])}
+
+
+@pytest.fixture(scope="module")
+async def penyetuju(pt, akun, sesi, peran_tanpa_acuan):
+    rid = await peran_tanpa_acuan({"petty_expense": ["view", "approve", "void"]}, label="Penyetuju R2 G5C")
+    u = await akun(rid, entitas=(pt["id"],))
+    return {"u": u, "aktor": {"id": u["id"], "name": u["name"]}, "h": await sesi(u, entitas=pt["id"])}
+
+
+async def _draf(klien, h, rek, amount, **kw):
+    r = await klien.post(PE, headers={**h, "Idempotency-Key": f"g5cr2-{next(_n)}"},
+                         json={"tanggal": HARI, "account_id": rek, "category": "atk", "uraian": "uji R2",
+                               "amount": amount, **kw})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _kas(db, doc_id):
+    return await db.cash_transactions.find({"ref_type": "petty_expense", "ref_id": doc_id,
+                                            "status": {"$ne": "void"}}, {"_id": 0}).to_list(10)
+
+
+def _gagal_sesudah_kas(pes):
+    asli = pes._terbitkan_kas
+
+    async def terbit_lalu_gagal(doc, periksa, **kw):
+        await asli(doc, periksa, **kw)
+        raise RuntimeError("galat basis data sesudah kas terbit")
+    return terbit_lalu_gagal
+
+
+# ── N1 — Catat/Setujui ulang sesudah kas terbit: dituntaskan dari kas itu, tanpa cek saldo atas kas sendiri ──────────
+async def test_R2_N1_catat_ulang_sesudah_kas_terbit(klien, db, pt, kasir, penyetuju, monkeypatch):
+    """Probe c3 P1: proses mati sesudah kas terbit (sebelum SELESAI) → dulu Catat ulang ditolak "Saldo buku … tinggal
+    Rp 0" (kas sendiri ikut dihitung), Batal 409, Anulir 409 → macet. Kini Catat ulang menuntaskan dari kas yang sama."""
+    from services import petty_expense_service as pes
+    kk = await _rekening(db, pt, "ba_g5cr2_kk_pas", 100_000)
+    d = await _draf(klien, kasir["h"], kk, 100_000)
+    monkeypatch.setattr(pes, "_terbitkan_kas", _gagal_sesudah_kas(pes))
+    with pytest.raises(RuntimeError):
+        await pes.catat(d["id"], kasir["aktor"])
+    monkeypatch.undo()
+    doc = await db.petty_expenses.find_one({"id": d["id"]}, {"_id": 0})
+    assert doc["status"] == "draf" and not doc.get("saga_lock") and len(await _kas(db, d["id"])) == 1
+    # T1-I1(c) — draf yang kasnya sudah terbit tidak bisa diubah lagi
+    r = await klien.patch(f"{PE}/{d['id']}", headers=kasir["h"], json={"amount": 5_000})
+    assert r.status_code == 409 and "Catat lagi" in r.json()["detail"], r.text
+    # Batal & Anulir menunjuk jalan keluarnya
+    r = await klien.post(f"{PE}/{d['id']}/batal", headers=kasir["h"], json={"alasan": "tidak jadi R2"})
+    assert r.status_code == 409 and "Catat lagi" in r.json()["detail"], r.text
+    r = await klien.post(f"{PE}/{d['id']}/anulir", headers=penyetuju["h"], json={"alasan": "tidak jadi R2"})
+    assert r.status_code == 409 and "Catat lagi" in r.json()["detail"], r.text
+    r = await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])
+    j = r.json()
+    assert r.status_code == 200 and j["status"] == "dicatat", r.text
+    kas = await _kas(db, d["id"])
+    assert len(kas) == 1 and j["cash_id"] == kas[0]["id"] and j["account_code"] == "6-4100"
+    r = await klien.post(f"{PE}/{d['id']}/anulir", headers=penyetuju["h"], json={"alasan": "tidak jadi R2"})
+    assert r.status_code == 200 and r.json()["status"] == "dianulir", r.text
+
+
+async def test_R2_N1_setujui_ulang_sesudah_kas_terbit(klien, db, pt, kasir, penyetuju, monkeypatch):
+    from services import petty_expense_service as pes
+    kk = await _rekening(db, pt, "ba_g5cr2_kk_besar", 5_000_000)
+    d = await _draf(klien, kasir["h"], kk, 1_500_000)
+    r = await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])
+    assert r.json()["status"] == "menunggu_persetujuan", r.text
+    monkeypatch.setattr(pes, "_terbitkan_kas", _gagal_sesudah_kas(pes))
+    with pytest.raises(RuntimeError):
+        await pes.setujui(d["id"], penyetuju["aktor"])
+    monkeypatch.undo()
+    r = await klien.post(f"{PE}/{d['id']}/batal", headers=kasir["h"], json={"alasan": "tidak jadi R2"})
+    assert r.status_code == 409 and "Setujui lagi" in r.json()["detail"], r.text
+    r = await klien.post(f"{PE}/{d['id']}/approve", headers=penyetuju["h"])
+    j = r.json()
+    assert r.status_code == 200 and j["status"] == "dicatat" and j["disetujui_oleh"] == penyetuju["u"]["name"], r.text
+    assert len(await _kas(db, d["id"])) == 1

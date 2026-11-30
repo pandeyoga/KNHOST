@@ -366,6 +366,7 @@ async def ubah(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> D
     if not pengaju_sendiri(doc, actor):
         raise _galat(403, "Hanya pembuat pengeluaran ini yang bisa mengubah drafnya.")
     _tolak_bila_diklaim(doc)
+    await _tolak_bila_kas_terbit(doc)
     isi = await _lengkapi(doc["entity_id"], _isian({**doc, **{k: v for k, v in payload.items() if v is not None}}))
     # G5-C R1 (T1 I1) — draf yang sedang dicatat/diajukan (berklaim) tidak boleh berubah: nominal yang diperiksa = nominal
     # yang menjadi kas.
@@ -404,6 +405,7 @@ async def tambah_lampiran(doc_id: str, filename: str, content_type: str, data: b
     if doc.get("status") != DRAF:
         raise _galat(409, f"Pengeluaran {_nomor(doc)} sudah dikirim, jadi lampirannya tidak bisa diubah.")
     _tolak_bila_diklaim(doc)
+    await _tolak_bila_kas_terbit(doc)
     try:
         ct = storage.validate_upload(filename, content_type, len(data), data[:16])
     except ValueError as exc:
@@ -441,6 +443,7 @@ async def hapus_lampiran(doc_id: str, att_id: str, actor: Dict[str, Any]) -> Dic
     doc = await _ambil(doc_id)
     att = _lampiran_aktif(doc, att_id)
     _tolak_bila_diklaim(doc)
+    await _tolak_bila_kas_terbit(doc)
     res = await db[COLL].update_one({"id": doc_id, "status": DRAF, "saga_lock": {"$exists": False}},
                                     {"$pull": {"lampiran": {"id": att_id}}, "$set": {"updated_at": now_iso()}})
     if not res.modified_count:
@@ -527,6 +530,10 @@ async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                            detail=f"Pengeluaran {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
+        kas_ada = await _kas(lk)
+        if kas_ada:   # G5-C R2 (N1) — kas sudah terbit oleh Catat sebelumnya yang mati sebelum SELESAI
+            await _tuntaskan_dari_kas(lk, kas_ada, token, actor, "catat")
+            return await rincian(doc_id)
         eid = lk["entity_id"]
         lampiran = await aturan_lampiran(eid)
         rek = await periksa_rekening(eid, lk.get("account_id") or "")
@@ -570,11 +577,35 @@ def _pengaju(doc: Dict[str, Any]) -> List[str]:
     return [x for x in (p.get("id"), p.get("name")) if x]
 
 
+PESAN_KAS_TERBIT = ("Kas {kas} pengeluaran {nomor} sudah terbit, jadi pengeluaran ini tidak bisa diubah atau dibatalkan "
+                    "lagi. Tekan {tombol} lagi untuk menuntaskannya tanpa kas baru, lalu Anulir bila tidak jadi.")
+
+
 async def _tolak_bila_kas_terbit(doc: Dict[str, Any]) -> None:
+    """G5-C R2 (N1) — draf/pengajuan yang kasnya sudah terbit (proses Catat/Setujui mati sebelum SELESAI): isi, bukti,
+    Batal, Tolak, dan Anulir ditolak dengan jalan keluarnya — Catat lagi (draf) / Setujui lagi (pengajuan)."""
     kas = await _kas(doc)
     if kas:
-        raise _galat(409, f"Kas {kas.get('number', '')} pengeluaran {_nomor(doc)} sudah tercatat. Setujui ulang untuk "
-                          "menuntaskannya, lalu anulir bila perlu.")
+        raise _galat(409, PESAN_KAS_TERBIT.format(kas=kas.get("number", ""), nomor=_nomor(doc),
+                                                  tombol="Setujui" if doc.get("status") == MENUNGGU else "Catat"))
+
+
+async def _tuntaskan_dari_kas(lk: Dict[str, Any], kas: Dict[str, Any], token: str, actor: Dict[str, Any],
+                              aksi: str) -> None:
+    """G5-C R2 (N1) — kas dokumen ini sudah terbit (Catat/Setujui sebelumnya mati sesudah kas, sebelum SELESAI): dokumen
+    dituntaskan dari kas itu, tanpa kas baru dan tanpa PERIKSA ulang (saldo, F8, anggaran sudah dinilai saat kas terbit;
+    menilai lagi akan ikut menghitung kas ini sendiri). Pemanggil memegang klaim (`token`)."""
+    from services import atomic_claim as _saga
+    now = now_iso()
+    nama, nama_id = (actor or {}).get("name") or "", (actor or {}).get("id") or ""
+    fields: Dict[str, Any] = {"status": DICATAT, "cash_id": kas["id"], "cash_number": kas.get("number") or "",
+                              "account_code": kas.get("contra_account_code") or lk.get("account_code") or "",
+                              "dicatat_pada": now, "updated_at": now}
+    if aksi == "setujui":
+        fields.update({"disetujui_oleh": nama, "disetujui_oleh_id": nama_id, "disetujui_pada": now, "terbit_error": ""})
+    upd = _saga.finish_set(fields)
+    upd["$push"] = {"jejak": _jejak(aksi, actor, f"dituntaskan dari kas {kas.get('number') or ''} yang sudah terbit")}
+    await db[COLL].update_one({"id": lk["id"], f"{_saga.LOCK}.token": token}, upd)
 
 
 async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -608,6 +639,10 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     nama, nama_id = (actor or {}).get("name") or "", (actor or {}).get("id") or ""
     try:
+        kas_ada = await _kas(lk)
+        if kas_ada:   # G5-C R2 (N1) — kas sudah terbit oleh Setujui sebelumnya yang mati sebelum SELESAI
+            await _tuntaskan_dari_kas(lk, kas_ada, token, actor, "setujui")
+            return await rincian(doc_id)
         try:
             periksa = await _periksa_catat(lk, actor)
         except HTTPException as exc:
@@ -692,6 +727,8 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
     if doc.get("status") == DIANULIR:
         return await rincian(doc_id)
     if doc.get("status") != DICATAT:
+        if doc.get("status") in (DRAF, MENUNGGU):
+            await _tolak_bila_kas_terbit(doc)   # G5-C R2 (N1) — kas terbit tanpa SELESAI: tuntaskan dulu
         raise _galat(409, f"Pengeluaran {_nomor(doc)} belum dicatat, jadi tidak ada kas yang dianulir.")
     kas = await db.cash_transactions.find_one({"id": doc.get("cash_id") or "__none__"}, {"_id": 0}) or await _kas(doc)
     nama = (actor or {}).get("name") or ""
