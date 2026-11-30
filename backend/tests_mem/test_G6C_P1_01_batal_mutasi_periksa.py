@@ -106,9 +106,43 @@ async def test_G6C_P1_01_U3_pagar_uang_muka_409_tanpa_perubahan(klien, db, pt):
 
 
 def test_G6C_P1_01_U4_inti_batal_bayar_satu_tempat():
-    """Pembalik kas pembayaran tagihan hanya di modul bersama: router & layanan tagihan biaya tidak menyalinnya."""
-    for rel in ("backend/routers/vendor_bills.py", "backend/services/expense_bill_service.py"):
+    """SATU layanan batal bayar tagihan (`bill_payment_void_service`): router & layanan tagihan biaya tidak menyalinnya,
+    dan efek kasnya lewat klaim kas bersyarat G6-A (`kas_void_klaim`) — pembalik kas tidak ditulis ulang di layanan."""
+    for rel in ("backend/routers/vendor_bills.py", "backend/services/expense_bill_service.py",
+                "backend/services/bill_payment_void_service.py"):
         teks = (ROOT / rel).read_text()
-        assert "post_cash_void" not in teks, rel
+        assert "post_cash_void(" not in teks and "kvk.klaim(" not in teks, rel
     inti = (ROOT / "backend/services/bill_payment_void_service.py").read_text()
-    assert "post_cash_void" in inti and "post_durable" in inti and "ap_advance" in inti
+    for kata in ("kvk.batalkan(", "kvk.periksa_pembalik(", "kvk.terputus(", "tanggal_pembalik(", "ap_advance",
+                 "batalkan_potongan(", "dari_kontrabon(pay)"):
+        assert kata in inti, kata
+    router = (ROOT / "backend/routers/vendor_bills.py").read_text()
+    assert "bpv.batalkan_pembayaran(" in router and "kvk." not in router and "import kas_void_klaim" not in router
+    ebs = (ROOT / "backend/services/expense_bill_service.py").read_text()
+    assert "bpv.jalankan(" in ebs and "bpv.periksa(" in ebs
+
+
+async def test_G6C_P1_01_U5_pembalik_kas_gagal_dari_mutasi_kas_dipulihkan(klien, db, pt, monkeypatch):
+    """Penyatuan dengan G6-A (`kas_void_klaim`) — batal pencatatan dari mutasi yang pembalik kasnya GAGAL: 409, kas
+    dipulihkan ke status sebelum klaim (tanpa `void_klaim`), tagihan tetap lunas & tidak batal, tautan baris dipulihkan.
+    Sesudah penyebabnya diperbaiki, batal yang sama berhasil dengan SATU pembalik kas."""
+    from services import gl_service as gl
+    lid, bid, kas_id = await _catat(klien, db, pt, 2_500_000, {
+        "description": "Sewa gudang", "expense_account_code": "6-4100", "amount": 2_500_000})
+
+    async def _gagal(txn_id, **kw):
+        raise RuntimeError("akun pembalik nonaktif (tiruan)")
+    monkeypatch.setattr(gl, "post_cash_void", _gagal)
+    r = await klien.post(f"{BASE}/{lid}/catat/batal", headers=pt["h"], json={"reason": "salah pemasok gudang"})
+    assert r.status_code == 409 and "Tidak ada yang dibatalkan" in r.json()["detail"], r.text
+    await _tidak_berubah(db, lid, bid, kas_id)
+    kas = await db.cash_transactions.find_one({"id": kas_id}, {"_id": 0})
+    assert "void_klaim" not in kas and "status_sebelum_void" not in kas
+    monkeypatch.undo()
+    r = await klien.post(f"{BASE}/{lid}/catat/batal", headers=pt["h"], json={"reason": "salah pemasok gudang"})
+    assert r.status_code == 200, r.text
+    kas = await db.cash_transactions.find_one({"id": kas_id}, {"_id": 0})
+    assert kas["status"] == "void" and "void_klaim" not in kas and kas.get("void_journal_entry_id")
+    assert await db.journal_entries.count_documents({"source_type": "cash_transaction_void", "source_id": kas_id,
+                                                     "status": {"$ne": "void"}}) == 1
+    assert (await db.vendor_bills.find_one({"id": bid}, {"_id": 0}))["status"] == "cancelled"
