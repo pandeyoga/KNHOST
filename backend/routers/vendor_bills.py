@@ -966,9 +966,13 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     from services.makloon_ap_service import alasan_tolak_batal
     if tolak := await alasan_tolak_batal(bill):
         raise HTTPException(status_code=409, detail=tolak)
-    if bill.get("status") == "posted":   # PK-37 (K-03) — pembatalan berjurnal pembalik: PERIKSA periode hari ini
+    if bill.get("status") == "posted":   # PK-37 (K-03) — pembatalan berjurnal pembalik: PERIKSA periode tanggal pembalik
+        # Perbaikan G4 (I-2) — tanggal pembalik = `gl_service.tanggal_pembalik_tagihan` (jurnal asal maju → tanggalnya).
+        from services import gl_service as _gl   # nama lokal: fungsi ini mengimpor `gl_service` lagi di bawah
         from services.book_date import periksa_periode_dokumen_409
-        await periksa_periode_dokumen_409(bill.get("entity_id") or DEFAULT_ENTITY_ID, None, jenis="pembatalan tagihan")
+        await periksa_periode_dokumen_409(bill.get("entity_id") or DEFAULT_ENTITY_ID,
+                                          _gl.tanggal_pembalik_tagihan(await _gl.jurnal_tagihan_aktif(bill_id)),
+                                          jenis="pembatalan tagihan")
     # T-01 Opsi B (INV-ATOMIC-01) — klaim bill sebelum jurnal dibalik + PO disinkronkan;
     # dua "Batalkan" bersamaan tidak membalik jurnal dua kali. Status akhir ditulis finish_set.
     from services import atomic_claim as _saga

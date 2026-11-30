@@ -434,19 +434,25 @@ async def tolak(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dic
 
 
 async def _periksa_pembalik(bill: Dict[str, Any]) -> None:
-    """G4-C R1 (I6-1) — PERIKSA (P2) baris jurnal pembalik SEBELUM klaim saga: Dr↔Cr jurnal asal tagihan, tanggal hari ini
-    (`reverse_vendor_bill`), lewat `preflight_entry` (pemetaan, akun aktif, periode). Gagal → 409 berkalimat, tanpa
-    tulisan. Tagihan tanpa jurnal asal (Posting Gagal) tidak punya pembalik."""
+    """G4-C R1 (I6-1) — PERIKSA (P2) baris jurnal pembalik SEBELUM klaim saga: Dr↔Cr jurnal asal tagihan, tanggal pembalik
+    (`gl_service.tanggal_pembalik_tagihan`, sama dengan `reverse_vendor_bill`), lewat periode dokumen + `preflight_entry`
+    (pemetaan, akun aktif, periode). Gagal → 409 berkalimat, tanpa tulisan. Tagihan tanpa jurnal asal (Posting Gagal)
+    tidak punya pembalik: hanya periode hari ini yang diperiksa.
+
+    Perbaikan G4 (I-2) — tanggal tagihan biaya boleh maju (jurnal asal bertanggal tagihan); pembalik tidak boleh
+    mendahului jurnal asalnya, jadi periode yang diperiksa = periode tanggal pembalik itu, bukan selalu hari ini."""
     from services import gl_service as gl
-    je = await db.journal_entries.find_one({"source_type": "vendor_bill", "source_id": bill["id"],
-                                            "status": {"$ne": "void"}}, {"_id": 0, "lines": 1, "number": 1})
+    from services.book_date import periksa_periode_dokumen_409
+    je = await gl.jurnal_tagihan_aktif(bill["id"])
+    tgl = gl.tanggal_pembalik_tagihan(je)
+    await periksa_periode_dokumen_409(bill.get("entity_id") or "", tgl, jenis="pembatalan tagihan")
     if not je:
         return
     lines = [{"account_code": ln.get("account_code"), "debit": float(ln.get("credit") or 0),
               "credit": float(ln.get("debit") or 0), "description": ln.get("description", "")}
              for ln in je.get("lines") or []]
     try:
-        await gl.preflight_entry(lines=lines, entity_id=bill.get("entity_id") or "", date=now_iso(),
+        await gl.preflight_entry(lines=lines, entity_id=bill.get("entity_id") or "", date=tgl,
                                  source_type="vendor_bill_reversal")
     except gl.ClosedPeriodError as exc:
         raise HTTPException(status_code=409, detail=f"{exc} Tidak ada yang berubah.") from exc
@@ -457,7 +463,7 @@ async def _periksa_pembalik(bill: Dict[str, Any]) -> None:
 
 async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Batal: draf / menunggu (tanpa jurnal) atau terposting yang BELUM dibayar dan tidak dipegang kontrabon (jurnal
-    pembalik `reverse_vendor_bill`, P7; periode hari ini diperiksa dulu). Alasan wajib.
+    pembalik `reverse_vendor_bill`, P7; periode tanggal pembalik diperiksa dulu). Alasan wajib.
 
     G4-C R1 (I6-1) — terposting: PERIKSA baris pembalik dulu (`_periksa_pembalik`), lalu klaim saga, lalu pembalik lewat
     pintu tahan-gagal `post_durable(field="void_gl_status", raise_on_fail=True)`. Pembalik gagal → `void_gl_status=failed`,
@@ -490,9 +496,7 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
             raise HTTPException(status_code=409, detail="Tagihan baru saja berubah. Muat ulang.")
     else:
         from services import gl_service as gl
-        from services.book_date import periksa_periode_dokumen_409
-        await periksa_periode_dokumen_409(bill.get("entity_id") or "", None, jenis="pembatalan tagihan")
-        await _periksa_pembalik(bill)
+        await _periksa_pembalik(bill)   # periode tanggal pembalik + baris jurnal pembalik (I-2)
         klaim = await _saga.claim("vendor_bills", bill["id"], "vendor_bill_cancel",
                                   precondition={"status": "posted", "amount_paid": {"$not": {"$gt": 0.01}}},
                                   actor=actor.get("name", ""))
