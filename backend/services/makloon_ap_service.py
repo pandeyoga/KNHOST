@@ -183,6 +183,20 @@ def nilai_susut_abnormal(step: Dict[str, Any], claim: Dict[str, Any]) -> Dict[st
             "abnormal_qty": round(abnormal, 3), "value": nilai}
 
 
+async def _preflight_409(lines: List[Dict[str, Any]], *, entity_id: str, tanggal: str, source_type: str,
+                         apa: str) -> None:
+    """Tinjauan akhir G6 M-6 (G6-B T2-M1) — PERIKSA baris jurnal (`preflight_entry`) dengan galat yang bisa dibaca:
+    akun nonaktif / tidak ada / jurnal tak sah dan periode tertutup → 409 tanpa tulisan (dulu lolos sebagai 500)."""
+    from fastapi import HTTPException
+
+    from services import gl_service as gl
+    try:
+        await gl.preflight_entry(lines=lines, entity_id=entity_id, date=tanggal or now_iso(), source_type=source_type)
+    except ValueError as exc:   # JournalValidationError, ClosedPeriodError
+        raise HTTPException(status_code=409, detail=f"Jurnal {apa} belum bisa diterbitkan: {exc}. Periksa pemetaan dan "
+                                                    "status akunnya di Akuntansi. Tidak ada yang berubah.") from exc
+
+
 async def siapkan_susut_abnormal(order: Dict[str, Any], step: Dict[str, Any], claim: Dict[str, Any]) -> Dict[str, Any]:
     """PERIKSA + potret perlakuan susut di atas toleransi untuk keputusan "terima dengan catatan" (tanpa tulisan).
     Pengaturan `makloon.susut_di_atas_toleransi` PT dibaca pada tanggal hasil langkah diterima. `ke_beban` dengan nilai
@@ -202,8 +216,8 @@ async def siapkan_susut_abnormal(order: Dict[str, Any], step: Dict[str, Any], cl
     split = await bagi_nilai(step.get("lots") or [], n["value"], naik=False)
     out.update({k: split[k] for k in ("rate", "inventory_amount", "wip_amount", "out_amount", "per_roll")})
     if float(split["inventory_amount"]) + float(split["wip_amount"]) > 0.005:
-        await gl.preflight_entry(lines=gl.baris_susut_abnormal_makloon(out, "Susut makloon di atas toleransi"),
-                                 entity_id=eid, date=now_iso(), source_type="makloon_susut_abnormal")
+        await _preflight_409(gl.baris_susut_abnormal_makloon(out, "Susut makloon di atas toleransi"), entity_id=eid,
+                             tanggal=now_iso(), source_type="makloon_susut_abnormal", apa="susut makloon di atas toleransi")
     return out
 
 
@@ -274,8 +288,8 @@ async def _siapkan_selisih(order: Dict[str, Any], step: Dict[str, Any], bill: Di
     if float(split.get("out_amount") or 0) > 0.005:
         await akun_wajib(AKUN_SELISIH_JASA, eid)
     desc = f"Selisih faktur jasa makloon {bill.get('bill_number') or ''}".strip()
-    await gl.preflight_entry(lines=gl.baris_selisih_faktur_makloon(split, selisih, desc), entity_id=eid,
-                             date=tanggal or now_iso(), source_type="subcon_invoice_variance")
+    await _preflight_409(gl.baris_selisih_faktur_makloon(split, selisih, desc), entity_id=eid, tanggal=tanggal,
+                         source_type="subcon_invoice_variance", apa="selisih faktur jasa makloon")
     expected = round(float(bill.get("net_amount") or 0), 2)
     return {"amount": round(selisih, 2), "pct": round(selisih / expected * 100, 4) if expected else None,
             "tolerance_pct": tol, "path": jalur, "invoice_net_amount": round(net, 2),
