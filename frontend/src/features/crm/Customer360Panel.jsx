@@ -8,7 +8,7 @@ import { formatCurrency } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import FilterChips from "../../components/FilterChips";
 import PagedRows from "../../components/PagedRows";
-import { CreditStatusPill, SegmentBadge, OutcomePill, fmtDate, money, paymentMethodLabel, payStatusLabel, lotPolicyLabel } from "./crmUtils";
+import { CreditStatusPill, SegmentBadge, OutcomePill, fmtDate, money, paymentMethodLabel, lotPolicyLabel } from "./crmUtils";
 import { docStatusLabel } from "../../utils/docStatus";
 import { apiErrorText } from "../../utils/apiError";
 import { CONTOH_ALASAN, TEKS_BERHASIL_PINDAH, TEKS_GAGAL_PINDAH, TEKS_PILIH_SALES, reassignCustomer, salesTujuanOptions } from "./customerReassign";
@@ -27,12 +27,15 @@ import CustomerBillingTab, { CustomerOverrideSection } from "./CustomerBillingTa
 import { PromiseFields, PromiseStatusPill, promiseError, promiseText } from "./promiseUi";
 // MN-T3 — kartu pelanggan: kepala empat angka, enam bagian per `sections_allowed`, satu form terima pembayaran.
 import { CustomerCardHead, CustomerCasesSection, CustomerPaymentsSection } from "./CustomerCardSections";
+import CustomerOrdersShipments from "./CustomerOrdersShipments";   // G4-A — Pesanan & Surat Jalan berbarang
 import ReceivePaymentModal, { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { entityShortById } from "../../utils/entityLabel";
 
-/** MN-T3 — bagian kartu (urutan tampil). `sec` = kunci `sections_allowed` server (izin sumber, K-18). */
+/** MN-T3 — bagian kartu (urutan tampil). `sec` = kunci `sections_allowed` server (izin sumber, K-18).
+ *  G4-A (E2) — "Pesanan & Surat Jalan" pertama dan bawaan saat kartu dibuka. */
 export const CARD_SECTIONS = [
+  { key: "pesanan_sj", label: "Pesanan & Surat Jalan" },
   { key: "tagihan", label: "Tagihan & Jadwal" },
   { key: "pembayaran", label: "Pembayaran" },
   { key: "denda_kasus", label: "Denda & Kasus" },
@@ -41,8 +44,8 @@ export const CARD_SECTIONS = [
   { key: "riwayat", label: "Riwayat Lain" },
 ];
 
+// G4-A (`02` D8) — chip "Pesanan" dicabut: pesanan kini bagian "Pesanan & Surat Jalan" (berbarang, berhalaman).
 const HIST_TABS = [
-  { key: "orders", label: "Pesanan" },
   { key: "documents", label: "Dokumen" },
   { key: "prices", label: "Harga Khusus" },
   { key: "samples", label: "Sample" },
@@ -64,7 +67,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
   const [section, setSection] = useState("");
-  const [hist, setHist] = useState("orders");
+  const [hist, setHist] = useState("documents");
   const [showEdit, setShowEdit] = useState(false);
   const [modal, setModal] = useState(null); // 'reassign' | 'override' | 'followup' | 'receive'
   const [notice, setNotice] = useState("");
@@ -128,6 +131,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
       </div>
       <div className="section-body">
         {!sections.length && <p className="py-4 text-center text-fs-12 text-kn-text-2" data-testid="customer-360-no-sections">Anda belum punya akses ke bagian keuangan pelanggan ini.</p>}
+        {active === "pesanan_sj" && <CustomerOrdersShipments customer={data} currentUser={currentUser} selectedEntity={selectedEntity} />}
         {active === "tagihan" && <CustomerBillingTab customer={data} currentUser={currentUser} selectedEntity={selectedEntity} show="schedule" />}
         {active === "pembayaran" && <CustomerPaymentsSection customerId={data.id} selectedEntity={selectedEntity} />}
         {active === "denda_kasus" && (
@@ -303,7 +307,7 @@ function ProfileCard({ data }) {
 }
 
 function listFor(data, tab) {
-  return ({ orders: data.order_history, documents: data.document_history, prices: data.special_price_history,
+  return ({ documents: data.document_history, prices: data.special_price_history,
     samples: data.sample_history, followups: data.collection_followups }[tab]) || [];
 }
 
@@ -312,12 +316,6 @@ function HistoryTable({ data, tab }) {
   if (rows.length === 0) return <div className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="customer-360-history-empty">Belum ada data.</div>;
   const Row = ({ r }) => (
     <>
-      {tab === "orders" && (
-        <div className="flex items-center justify-between gap-2 py-2 text-fs-12">
-          <div className="min-w-0"><p className="font-semibold text-kn-action">{r.number}</p><p className="text-kn-text-2">{fmtDate(r.created_at)} · {docStatusLabel(r.status)}{["cancelled", "expired"].includes(r.status) ? "" : ` · ${payStatusLabel(r.payment_status)}`}</p></div>
-          <div className="text-right"><p className="whitespace-nowrap font-semibold tabular-nums">{formatCurrency(r.grand_total)}</p><p className="whitespace-nowrap tabular-nums text-kn-text-2">bayar {formatCurrency(r.paid)}</p></div>
-        </div>
-      )}
       {tab === "documents" && (
         <div className="flex items-center justify-between gap-2 py-2 text-fs-12">
           <span className="font-semibold">{r.document_type || r.type || r.number || "Dokumen"}</span>
