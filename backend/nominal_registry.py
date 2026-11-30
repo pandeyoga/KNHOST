@@ -258,6 +258,9 @@ KUNCI_PENJUALAN = frozenset({
     "margin_pct", "margin_actual_pct", "harga_pokok", "hpp", "total_sales", "net_sales", "gross_sales", "revenue",
     "avg_order_value", "value", "total_value", "omzet", "komisi", "commission",
 })
+#: Penjualan Saya (G4-E, N2-b) — kunci uang layar "Penjualan Saya": total pesanan (harga jual) + outstanding/eksposur/total tagihan
+#: (piutang; M36 d: sisa tagihan satu rantai dengan harga jual). `jumlah` bukan uang (jumlah SO/pelanggan).
+KUNCI_PENJUALAN_SAYA = KUNCI_PENJUALAN | frozenset({"exposure", "total"})
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
                        "nilai_total", "harga_bahan", "unit_cost"})
@@ -295,6 +298,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
                         "di": ("order_history", "document_history", "special_price_history", "sample_history",
                                "stats", "orders", "recent_orders")},
     "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
+    "penjualan_saya": {"kelompok": ("harga_jual", "piutang"), "kunci": KUNCI_PENJUALAN_SAYA, "pola": True, "teks": True},
     "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
     "setor_pajak": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_SETOR_PAJAK, "pola": True, "teks": True},
 }
@@ -316,6 +320,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
     (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard)$", "kpi_penjualan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
+    (r"^/api/penjualan-saya(/|$)", "penjualan_saya"),   # G4-E (N2-b)
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
     (r"^/api/tax/remittances(/|$)", "setor_pajak"),
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
