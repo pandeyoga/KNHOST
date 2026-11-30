@@ -11,11 +11,12 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import now_iso, next_doc_number, safe_doc, DEFAULT_ENTITY_ID
+from services import depreciation_methods as dm
 from services import gl_service
 from services.book_date import tanggal_buku
 from services.fixed_asset_service import (
-    EPS, DEFAULT_ASSET_ACC, AssetError, _assert_no_open_depreciation, _assert_usable, _entity_name, _label,
-    _monthly_amount, _preflight_period,
+    EPS, DEFAULT_ASSET_ACC, AssetError, _assert_no_open_depreciation, _assert_usable, _entity_name, _first_amount,
+    _label, _preflight_period, group_accounts,
 )
 
 
@@ -46,8 +47,11 @@ def _transfer_sides(a: Dict[str, Any], plan: Dict[str, Any], target: Optional[Di
     price, gain = plan["price"], plan["gain"]
     lines_from: List[Dict[str, Any]] = []
     if accum > EPS:
-        lines_from.append({"account_code": a.get("gl_account_acc_dep", gl_service.ACC_FA_ACCUM_DEP),
-                           "debit": accum, "credit": 0.0, "description": f"Hapus akumulasi penyusutan {nomor}"})
+        akum = a.get("gl_account_acc_dep", gl_service.ACC_FA_ACCUM_DEP)
+        lines_from.append({"account_code": akum, "debit": accum, "credit": 0.0,
+                           "description": f"Hapus akumulasi penyusutan {nomor}",
+                           # G3-E2 — akun kelompok yang dipetakan sendiri tidak dialihkan pemetaan umum
+                           **({"fixed_account": True} if akum in (a.get("gl_accounts_fixed") or ()) else {})})
     lines_from.append({"account_code": gl_service.ACC_IC_AR, "debit": price, "credit": 0.0,
                        "description": f"Piutang antar-PT pindah aset ke {plan['to_entity_name']}"})
     if gain < -EPS:
@@ -84,16 +88,34 @@ async def _create_transfer_target(a: Dict[str, Any], plan: Dict[str, Any], actor
         return ada
     to_ent, price, life_left = plan["to_entity_id"], plan["price"], plan["life_left"]
     salvage = plan["salvage_new"]
+    # G3-E2 (peta dampak 2.3) — pengganti meneruskan metode ruas yang berlaku (prospektif: basis = harga pindah, umur =
+    # sisa umur; saldo menurun ganda menghitung tarifnya dari sisa umur), sisa kapasitas unit produksi, dan kategori.
+    # Akun akumulasi/beban = kelompok akun yang sama di PT PENERIMA; aset lama tanpa kelompok tetap akun umum lama.
+    seg = dm.segment_at(a, int(a.get("depreciated_months") or 0))
+    used = dm.used_in_segment(a, {"offset": 0}, "9999-12") if seg["method"] == "units_of_production" else 0.0
+    grp = a.get("account_group") or ""
+    akun = (await group_accounts(to_ent, grp)) if grp else {
+        "dep_exp": gl_service.ACC_DEP_EXPENSE, "acc_dep": gl_service.ACC_FA_ACCUM_DEP, "fixed": []}
     doc = {
         "id": tid, "number": await next_doc_number("fin_fixed_assets", "number", "FA-", entity_id=to_ent),
         "name": a.get("name", ""), "category": a.get("category", ""),
         "acquisition_cost": price, "acquisition_date": plan["transfer_date"], "useful_life_months": life_left,
-        "salvage_value": salvage, "method": "straight_line", "entity_id": to_ent,
+        "salvage_value": salvage, "entity_id": to_ent,
+        "method": seg["method"],
+        "declining_rate_pct": seg["rate_pct"] if seg["method"] == "declining_balance" else 0.0,
+        "units_total": round(max(float(a.get("units_total") or 0) - used, 0.0), 4)
+        if seg["method"] == "units_of_production" else 0.0,
+        "unit_label": a.get("unit_label") or "", "method_source": a.get("method_source") or "aset",
+        "depreciation_start_period": dm.start_period(plan["transfer_date"], "bulan_perolehan"),   # perilaku lama
+        "first_month_rule": {"rule": "bulan_perolehan", "cutoff_day": 15},
+        "usage": {}, "estimate_changes": [], "estimate_rev": 0,
+        "account_group": grp, "category_policy": a.get("category_policy") or {},
         "gl_account_asset": a.get("gl_account_asset") or DEFAULT_ASSET_ACC,
-        "gl_account_dep_exp": gl_service.ACC_DEP_EXPENSE, "gl_account_acc_dep": gl_service.ACC_FA_ACCUM_DEP,
+        "gl_account_dep_exp": akun["dep_exp"], "gl_account_acc_dep": akun["acc_dep"],
+        "gl_accounts_fixed": akun["fixed"],
         "funding_source": "antar_pt", "funding_account": gl_service.ACC_IC_AP, "account_id": "",
         "funding_cash_type": "", "acquisition_cash_txn_id": "",
-        "monthly_depreciation": _monthly_amount(price, salvage, life_left), "accumulated_depreciation": 0.0,
+        "monthly_depreciation": 0.0, "accumulated_depreciation": 0.0,
         "book_value": price, "depreciated_months": 0, "last_depreciation_period": "", "status": "active",
         "acquisition_je": "", "gl_status": "pending", "gl_error": "", "disposal": None,
         "transfer_from": {"asset_id": a["id"], "number": a.get("number", ""), "entity_id": plan["from_entity_id"],
@@ -103,6 +125,7 @@ async def _create_transfer_target(a: Dict[str, Any], plan: Dict[str, Any], actor
                   f"masa manfaat sisa {life_left} bulan. Alasan: {plan['reason']}"),
         "created_by": actor.get("name", "system"), "created_at": now_iso(), "updated_at": now_iso(),
     }
+    doc["monthly_depreciation"] = _first_amount(doc)
     try:
         await db.fin_fixed_assets.update_one({"id": tid}, {"$setOnInsert": doc}, upsert=True)
     except Exception as exc:  # noqa: BLE001 — balapan sisip id turunan: yang kalah memakai dokumen pemenang
