@@ -34,14 +34,14 @@ PESAN_404 = "Peran Anda belum punya meja kerja. Buka menu yang tersedia di sampi
 #: [0] Giliran saya; eskalasi tepat sesudahnya untuk meja manajer/gudang/admin bila `wms.approve` dipegang; lalu antrean
 #: khas meja menurut urutan pembangun.
 HARAPAN_BAWAAN = {
-    "admin": ["giliran_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus",
+    "admin": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus",
               "tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"],
-    "manager": ["giliran_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus"],
-    "finance": ["giliran_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus"],
-    "sales": ["giliran_saya", "so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya"],
-    "warehouse": ["giliran_saya", "tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"],
-    "designer": ["giliran_saya", "desain_saya", "desain_bebas"],
-    "driver": ["giliran_saya", "kiriman"],
+    "manager": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus"],
+    "finance": ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "so_acc", "po_acc", "retur_acc", "harga_khusus"],
+    "sales": ["giliran_saya", "tugas_saya", "so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya"],
+    "warehouse": ["giliran_saya", "tugas_saya", "tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"],
+    "designer": ["giliran_saya", "tugas_saya", "desain_saya", "desain_bebas"],
+    "driver": ["giliran_saya", "tugas_saya", "kiriman"],
 }
 
 
@@ -98,11 +98,11 @@ async def test_U5_peran_tanpa_kategori_dirakit_atau_404(klien, sesi, akun, peran
     # Admin Sales bawaan (tanpa kategori): `order.create` (pesanan saya) + `logistics.update` (kiriman).
     r = await _meja(klien, sesi, await akun("sales_admin"))
     assert r.status_code == 200, r.text
-    assert _ids(r.json()) == ["giliran_saya", "so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya", "kiriman"]
+    assert _ids(r.json()) == ["giliran_saya", "tugas_saya", "so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya", "kiriman"]
     # Admin Gudang bawaan (tanpa kategori): eskalasi (`wms.approve`), antrean gudang, kiriman.
     r = await _meja(klien, sesi, await akun("warehouse_admin"))
     assert r.status_code == 200, r.text
-    assert _ids(r.json())[:7] == ["giliran_saya", "eskalasi_keputusan", "tugas_wms", "po_terima", "sampel_potong",
+    assert _ids(r.json())[:8] == ["giliran_saya", "tugas_saya", "eskalasi_keputusan", "tugas_wms", "po_terima", "sampel_potong",
                                   "retur_terima_qc", "kiriman"]
     rid = await peran_tanpa_acuan({"customer": ["view"]}, label="G3A Tanpa Izin Kerja")
     r = await _meja(klien, sesi, await akun(rid))
@@ -134,7 +134,7 @@ async def test_U6_menu_dan_halaman_awal_dari_predikat_yang_sama(klien, kepala_ad
 
 async def test_U7_tabel_izin_kerja_memuat_izin_lihat():
     from services import desk_queue_access as dqa
-    assert set(dqa.KERJA_ME) == set(dqa.ME) - {"giliran_saya"}
+    assert set(dqa.KERJA_ME) == set(dqa.ME) - {"giliran_saya", "tugas_saya"}   # G4-E: tugas_saya bukan izin KERJA
     for qid, alternatif in dqa.KERJA_ME.items():
         assert alternatif, qid
         for alt in alternatif:
