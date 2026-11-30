@@ -282,6 +282,17 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("masa", A), ("jenis", A), ("status", A)],
         [("entity_id", A), ("tanggal_setor", D), ("created_at", D)],
     ],
+    # G5-B (E7 + VB-4) — uang muka pemasok: daftar per PT/pihak & antrean (status, terbaru dulu); pembaca kolam uang muka
+    # per (PT, pihak, jenis hutang). Unik `number`: UNIQUE_DOC_NUMBER_FIELDS; `id`: uq_id.
+    "supplier_prepayments": [
+        [("entity_id", A), ("status", A), ("created_at", D)],
+        [("entity_id", A), ("pihak_id", A), ("ledger", A), ("status", A)],
+    ],
+    # G5-B — pemakaian uang muka (potong tagihan / faktur makloon, kembali, hangus) per kolam; id turunan niat (uq_id).
+    "uang_muka_pemakaian": [
+        [("entity_id", A), ("pihak_id", A), ("ledger", A), ("status", A)],
+        [("dokumen_id", A)],
+    ],
     # G4-E (N5-1) — tugas per PT: daftar "tugas saya" (pelaksana, status, tenggat) & "dibuat saya"; tugas berulang lahir idempoten
     # (`id` turunan templat+periode+penerima: uq_id).
     "todo_tasks": [
@@ -578,6 +589,7 @@ UNIQUE_DOC_NUMBER_FIELDS = [
     ("cash_out_requests", "number"),  # Kas & Bank 2 (C6) — pengajuan kas keluar manual (`PKK-` per PT)
     ("cash_counts", "number"),        # Kas & Bank 3 (C3) — opname kas (`OPK-` per PT)
     ("tax_remittances", "number"),    # G1-B (TAX-S) — setor pajak (`STP-` per PT)
+    ("supplier_prepayments", "number"),   # G5-B — uang muka pemasok (`UMP-` per PT)
 ]
 
 
@@ -660,6 +672,9 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "tax_remittances",
     # G4-E (N5-1) — tugas: id turunan templat+periode+penerima (upsert bersamaan = satu tugas) atau kunci klien.
     "todo_tasks", "todo_templates",
+    # G5-B — uang muka pemasok (dicari per `id` di setiap aksi; kas menunjuknya lewat `ref_id`), pemakaiannya (id turunan
+    # niat bayar / dokumen: sisip bersamaan = satu pemakaian), dan kunci kolam uang muka (id = PT|pihak|jenis hutang).
+    "supplier_prepayments", "uang_muka_pemakaian", "uang_muka_kunci",
 ]
 # FIX-7 (butir 7, FIX-5 §8.7) — koleksi bisnis/master lain yang dicari per `id` di jalur permintaan (sensus kode: ≥ 3
 # pemakaian `find_one/update_one({"id": …})`; sensus data acuan 10 Nov 2026: 0 `id` kembar di semua kandidat).

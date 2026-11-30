@@ -4,7 +4,7 @@
 
 Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu edit dokumen?": **semua jenis yang terdaftar di registri cetak** bisa diatur naskah, kop, tanda tangan, dan bagian tampil/sembunyi-nya di Desainer PDF (keputusan O2-1, tahap 1; kolom tabel tahap berikut). Jenis lain tercantum di bawah dengan alasannya.
 
-* Jenis nomor di katalog: **78** · dicetak lewat registri: **33** · tidak dicetak: **27** · ditunda: **18**.
+* Jenis nomor di katalog: **79** · dicetak lewat registri: **33** · tidak dicetak: **27** · ditunda: **19**.
 * Jenis cetak di registri (`DOC_REGISTRY`): **33**.
 
 ## 1. Jenis nomor × cetakan
@@ -58,6 +58,7 @@ Jawaban atas pertanyaan pemilik (N3) "apakah semua dokumen bisa diedit di menu e
 | `pkk` | Pengajuan kas keluar manual | Keuangan | `cash_out_requests` | — | Ditunda (akan dicetak): Pengajuan kas keluar manual: dicetak bersama BKK. (BK-1 (G5-C)) |
 | `opk` | Opname kas | Keuangan | `cash_counts` | — | Ditunda (akan dicetak): Opname kas: berita acara hitung kas belum dirancang. (BK-1 (G5-C)) |
 | `stp` | Setor pajak | Keuangan | `tax_remittances` | — | Ditunda (akan dicetak): Setor pajak: bukti setor (NTPN) dicetak di paket pajak. (belum dijadwalkan) |
+| `ump` | Uang muka pemasok | Keuangan | `supplier_prepayments` | — | Ditunda (akan dicetak): Uang muka pemasok: bukti pembayarannya dicetak sebagai bukti kas keluar (BKK). (BK-1 (G5-C)) |
 | `trf` | Mutasi gudang | Gudang | `warehouse_transfers` | `transfer` — Surat Jalan Transfer | Dapat diedit |
 | `grn` | Penerimaan barang | Gudang | `goods_receipts` | `goods_receipt` — Bukti Kedatangan Barang (GRN) | Dapat diedit |
 | `ins` | Inspeksi mutu | Gudang | `inspections` | `inspection_spk` — SPK Inspeksi & QC | Dapat diedit |

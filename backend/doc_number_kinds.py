@@ -106,6 +106,8 @@ KINDS_LIST: List[Dict[str, Any]] = [
     # G1-B (TAX-S) — setor pajak (PPN, PPh 23, PPh 4(2)), deret per PT. `STP-`, bukan `STR-` (setoran gaji PK-22) /
     # `STT-` (setoran titipan PM-T4).
     _k("stp", "Setor pajak", "Keuangan", "tax_remittances", "number", "STP-"),
+    # G5-B (E7 + VB-4) — uang muka pemasok tanpa PO/tagihan (juga jaminan vendor biaya & uang muka mitra makloon), per PT.
+    _k("ump", "Uang muka pemasok", "Keuangan", "supplier_prepayments", "number", "UMP-"),
     # ── Gudang ─────────────────────────────────────────────────────────────────────────────────────────────────────
     _k("trf", "Mutasi gudang", "Gudang", "warehouse_transfers", "code", "TRF-"),
     _k("grn", "Penerimaan barang", "Gudang", "goods_receipts", "number", "GRN-"),

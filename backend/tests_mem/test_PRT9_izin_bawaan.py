@@ -240,6 +240,11 @@ for _r, _tambah in _pc.G4C_VB2_DEFAULT_PAIRS.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("expense_bill", set()).update(
     _pc.G4C_VB2_DEFAULT_PAIRS["manager"]["expense_bill"])
+# G5-B (E7) — uang muka pemasok `supplier_prepayment.*`: Admin, Manajer (`G5B_UMP_DEFAULT_PAIRS`); Finance lewat K-FIN-01.
+for _r, _tambah in _pc.G5B_UMP_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("supplier_prepayment", set()).update(_pc.G5B_UMP_ACTIONS)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

@@ -121,4 +121,10 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # dengan batas Rp 1.000.000 (`_BATAS_KHUSUS`, "di atas" = lebih dari). TIDAK masuk "Aksi yang selalu dua orang"
     # (M7 a): pemegang izin putus sendiri / satu-satunya pemegang izin memutus di PT (O0-1) boleh memutus sendiri.
     _a("tagihan_biaya", "Tagihan biaya", "C", "1", True, _PB),
+    # G5-B (E7 "dengan persetujuan" + M7 a "longgar … E7" + O0-1) — menyetujui Uang Muka Pemasok tanpa PO/tagihan (juga
+    # jaminan vendor biaya & uang muka mitra makloon); pembanding = pembuat, setiap pengubah draf, dan pengaju; bernominal
+    # = nominal uang muka. Kelompok B, bawaan DUA orang (rancangan E7: pengaju ≠ penyetuju; pola `lapor_bayar`). TIDAK
+    # di daftar selalu-dua-orang (M7 a): pemegang izin putus sendiri / satu-satunya pemegang izin memutus di PT boleh
+    # memutus sendiri, tercatat.
+    _a("uang_muka_pemasok_langsung", "Uang muka pemasok tanpa PO", "B", "2", True, _PB),
 ]

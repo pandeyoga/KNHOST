@@ -68,7 +68,8 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
              "settings-hub", "settings-purchasing", "settings-cfg-purchasing"]},
     {"id": "payable", "group": "Pembelian", "label": "Hutang Supplier & Kontrabon",
      "description": "Tagihan supplier, kontrabon (tukar faktur), landed cost, dan faktur pajak masukan.",
-     "resources": ["vendor_bill", "contra_bon", "landed_cost", "input_tax"],
+     # G5-B (E7) — `supplier_prepayment`: Uang Muka Pemasok tanpa PO/tagihan (pemasok produk & mitra makloon).
+     "resources": ["vendor_bill", "contra_bon", "landed_cost", "input_tax", "supplier_prepayment"],
      "nav": ["pembelian", "accounts-payable", "vendor-bills", "contra-bons", "landed-cost",
              "gr-ir",   # PK-28 — tab Hutang › GR/IR (Diterima Belum Ditagih)
              "ap-by-supplier",   # S5 (pelatihan 18 Nov) — tab Hutang › Hutang per Pemasok (`vendor_bill.view`)
@@ -794,6 +795,13 @@ ACTION_LABEL.update({"expense_bill.view": "Lihat tagihan biaya dan lampirannya",
                      "expense_bill.reject": "Tolak tagihan biaya (kembali ke draf beralasan)",
                      "expense_bill.pay": "Bayar tagihan biaya dan kontrabon Hutang Biaya"})
 SENSITIVE_ACTIONS[("expense_bill", "pay")] = SENSITIVE_ACTIONS[("vendor_bill", "pay")]   # "membayar pemasok …"
+# G5-B (E7 + VB-4) — Uang Muka Pemasok (UMP-) jenis hutang usaha: pemasok produk & mitra makloon. UMP ke pemasok
+# non-produk memakai izin `expense_bill.*` (M25 a: izin per jenis hutang).
+RESOURCE_LABEL["supplier_prepayment"] = "Uang Muka Pemasok"
+ACTION_LABEL.update({"supplier_prepayment.view": "Lihat uang muka pemasok dan lampirannya",
+                     "supplier_prepayment.create": "Buat, ubah, ajukan, dan batalkan uang muka pemasok",
+                     "supplier_prepayment.approve": "Setujui uang muka pemasok",
+                     "supplier_prepayment.reject": "Tolak uang muka pemasok"})
 ACTION_LABEL.update({"vendor_biaya.view": "Lihat pemasok non-produk (pemasok biaya)",
                      "vendor_biaya.create": "Tambah pemasok non-produk",
                      "vendor_biaya.update": "Ubah pemasok non-produk dan jenis pemasok",

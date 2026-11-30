@@ -304,6 +304,8 @@ SCOPED_COLLECTIONS = {
     "cash_out_requests",
     # Kas & Bank 3 (C3) — opname kas rekening tunai satu PT (saldo buku, selisih, piutang karyawan).
     "cash_counts",
+    # G5-B (E7 + VB-4) — uang muka pemasok (UMP) dan pemakaiannya (potongan tagihan, kembali, hangus): uang satu PT.
+    "supplier_prepayments", "uang_muka_pemakaian",
 }
 
 # Temuan lama #19 — koleksi Tanya KN (ai_*) TIDAK disaring per entitas melainkan per PENGGUNA

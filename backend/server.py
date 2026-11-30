@@ -421,6 +421,8 @@ from routers import expense_vendors as _expense_vendors  # noqa: E402 — G4-C (
 app.include_router(_expense_vendors.router)
 from routers import expense_bills as _expense_bills  # noqa: E402 — G4-C (VB-2) tagihan biaya tanpa PO
 app.include_router(_expense_bills.router)
+from routers import supplier_prepayments as _supplier_prepayments  # noqa: E402 — G5-B uang muka pemasok (E7+VB-4)
+app.include_router(_supplier_prepayments.router)
 
 
 @app.get("/api/")

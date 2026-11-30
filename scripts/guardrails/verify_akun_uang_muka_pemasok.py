@@ -54,6 +54,7 @@ CAKUPAN: Tuple[Tuple[str, str, str], ...] = (
     ("services/finance_case_actions.py", "", ""),      # kasus "lebih bayar pemasok": uang muka & pengembalian dana
     ("services/contra_bon_service.py", "", ""),        # potongan uang muka di kontrabon
     ("services/ap_party_service.py", "", ""),          # hutang per pemasok: potongan belum dipakai
+    ("services/supplier_prepayment_service.py", "", ""),   # G5-B — Uang Muka Pemasok (bayar, kembali, hangus)
     ("services/gl_service.py", "post_contra_bon_deduction", ""),
     ("services/gl_service.py", "_lawan_kas_keluar", ""),
     ("services/gl_service.py", "_cash_out_contra", "ap_advance"),

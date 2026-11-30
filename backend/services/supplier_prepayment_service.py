@@ -1,0 +1,503 @@
+"""G5-B (E7 + VB-4 + O9-3) — UANG MUKA PEMASOK (UMP-): satu dokumen uang muka ke pihak pemasok tanpa PO/tagihan.
+
+Rancangan: `docs/superpowers/specs/2026-11-29-kartu-pihak-design.md` Bagian 3 (E7), `docs/superpowers/specs/
+2026-11-29-vendor-biaya-design.md` §5.6 (VB-4), telusur `15_wip_makloon_rantai.md` N9-07 (mitra makloon). Rencana:
+`docs/superpowers/plans/2026-11-29-g5-b-uang-muka.md`.
+
+* **Pihak** `pemasok` (`suppliers`) atau `makloon` (`makloons`). **Jenis hutang** (`ledger`, = potret `ap_ledger` tagihan)
+  dipotret saat dibuat: pemasok non-produk → `biaya` (akun `hutang.uang_muka_vendor_biaya`, bawaan 1-1420), pemasok
+  produk & mitra makloon → `usaha` (`akun_uang_muka_pemasok`: 1-1400 sampai PT pindah saldo, sesudahnya 1-1410). Akun
+  jurnal selalu dari `gl_service.akun_uang_muka_vendor(PT, ledger)` saat jurnal terbit; kode akun yang dipakai dipotret
+  di dokumen sesudah dibayar (`akun_kode`). Ubah jenis vendor tidak memindah UMP lama.
+* **Jenis** `uang_muka` (dipotong otomatis saat bayar tagihan berikutnya pihak itu di PT yang sama) | `jaminan` (hanya
+  pemasok non-produk; tidak pernah dipotong otomatis; selesai dengan kembali atau hangus).
+* **Alur**: draf → **Ajukan** (potret kontrol dua orang) → **Setujui** / **Tolak** (bisa diubah & diajukan lagi) →
+  **Bayar** (kas keluar + jurnal Dr uang muka / Cr kas) → terbuka sampai sisa 0 ("habis"). **Batalkan** sebelum dibayar.
+  Kontrol `kontrol.uang_muka_pemasok_langsung` (kelompok B, bawaan dua orang; M7 a: TIDAK di daftar selalu-dua-orang,
+  jadi izin putus sendiri dan satu-satunya pemegang izin O0-1 berlaku). Aturan Persetujuan `supplier_prepayment` (jenis
+  hutang usaha) / `supplier_prepayment.biaya` (biaya).
+* **Izin per jenis hutang** (M25 a): usaha → `supplier_prepayment.<aksi>`; biaya → `expense_bill.<aksi>`.
+* **PT** = PT aktif sesi (N1); pemasok non-produk hanya di PT yang menyalakan `tagihan_biaya.aktif` (akun 1-1420 hidup
+  bersama Hutang Biaya).
+* **Versi** (`version`): setiap tulisan isi/status menaikkan versi; tulisan perpindahan status bersyarat versi bacaan.
+  Dokumen yang sedang diklaim (`saga_lock`, mis. sedang dibayar) menolak ubah, lampiran, dan batal.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import HTTPException
+
+from core_utils import new_id, now_iso, rupiah, safe_doc, timeline_entry
+from db import db
+
+COLL = "supplier_prepayments"
+PREFIX = "UMP-"
+AKSI_KONTROL = "uang_muka_pemasok_langsung"
+USAHA, BIAYA = "usaha", "biaya"
+JENIS_SETUJU = {USAHA: "supplier_prepayment", BIAYA: "supplier_prepayment.biaya"}
+JENIS_DOK = ("uang_muka", "jaminan")
+LABEL_JENIS = {"uang_muka": "Uang muka", "jaminan": "Jaminan"}
+PIHAK = ("pemasok", "makloon")
+UBAH_DIBOLEHKAN = ("draft", "rejected")
+STATUS_LABEL = {"draft": "Draf", "submitted": "Diajukan", "approved": "Disetujui", "paid": "Dibayar",
+                "rejected": "Ditolak", "cancelled": "Dibatalkan"}
+#: Izin per jenis hutang (M25 a): sumber daya pemegang aksi UMP jenis hutang itu.
+MODUL = {USAHA: "supplier_prepayment", BIAYA: "expense_bill"}
+NAMA_MODUL = {USAHA: "Hutang Supplier & Kontrabon", BIAYA: "Pemasok Non-produk & Tagihan Biaya"}
+_KATA = {"view": "melihat", "create": "membuat atau mengubah", "approve": "menyetujui", "reject": "menolak",
+         "pay": "membayar atau menerima pengembalian"}
+LOCK = "saga_lock"
+EPS = 0.005
+
+
+def _r(v: Any) -> float:
+    return round(float(v or 0), 2)
+
+
+def _sen(v: Any) -> int:
+    return int(round(float(v or 0) * 100))
+
+
+def ledger(doc: Optional[Dict[str, Any]]) -> str:
+    return BIAYA if (doc or {}).get("ledger") == BIAYA else USAHA
+
+
+def izin(ledger_: str, aksi: str) -> Tuple[str, str]:
+    """Pasangan izin aksi UMP untuk jenis hutang `ledger_`."""
+    return (MODUL[BIAYA if ledger_ == BIAYA else USAHA], aksi)
+
+
+def izin_semua(aksi: str) -> List[Tuple[str, str]]:
+    """Pasangan izin aksi untuk KEDUA jenis hutang (pintu router: salah satu cukup, Z1)."""
+    return [(MODUL[USAHA], aksi), (MODUL[BIAYA], aksi)]
+
+
+async def periksa_izin(actor: Optional[Dict[str, Any]], doc: Dict[str, Any], aksi: str) -> None:
+    """Izin aksi untuk jenis hutang dokumen; tidak dipegang → 403 berkalimat (Z6), tanpa kode izin."""
+    from dependencies import denied, has_permission
+    lg = ledger(doc)
+    if not await has_permission(actor or {}, *izin(lg, aksi)):
+        jenis = "pemasok non-produk" if lg == BIAYA else "pemasok produk atau mitra makloon"
+        raise denied([izin(lg, aksi)], detail=(
+            f"Anda belum punya akses untuk {_KATA.get(aksi, aksi)} uang muka ke {jenis}. Minta Admin menambahkan "
+            f"akses '{NAMA_MODUL[lg]}'."))
+
+
+async def ledger_terlihat(actor: Optional[Dict[str, Any]]) -> Tuple[str, ...]:
+    """Jenis hutang yang UMP-nya boleh dilihat pelaku (`<modul jenis>.view`)."""
+    from dependencies import has_permission
+    out = []
+    for lg in (USAHA, BIAYA):
+        if await has_permission(actor or {}, *izin(lg, "view")):
+            out.append(lg)
+    return tuple(out)
+
+
+def entitas_tulis(ctx) -> str:
+    """PT dokumen = PT aktif sesi; mode "Semua PT" ditolak (N1; uang wajib satu pemilik)."""
+    from services.cash_entity_service import assert_owned
+    return assert_owned(getattr(ctx, "active_entity_id", "") or "", what="Uang muka pemasok")
+
+
+async def pihak(jenis_pihak: str, pihak_id: str) -> Dict[str, Any]:
+    """PERIKSA pihak → `{jenis, id, nama, vendor_kind, ledger}`. Pemasok entitas grup, nonaktif, atau tak ada ditolak."""
+    from services import vendor_kind as vk
+    jenis_pihak = jenis_pihak if jenis_pihak in PIHAK else "pemasok"
+    if jenis_pihak == "makloon":
+        mk = await db.makloons.find_one({"id": pihak_id or "__none__"}, {"_id": 0})
+        if not mk:
+            raise HTTPException(status_code=400, detail="Pilih mitra makloon yang terdaftar.")
+        if str(mk.get("status") or "active") in ("inactive", "nonaktif"):
+            raise HTTPException(status_code=400, detail=f"Mitra makloon “{mk.get('name', '')}” sudah dinonaktifkan.")
+        return {"jenis": "makloon", "id": mk["id"], "nama": mk.get("name", ""), "vendor_kind": "makloon",
+                "ledger": USAHA}
+    sup = await db.suppliers.find_one({"id": pihak_id or "__none__"}, {"_id": 0})
+    if not sup:
+        raise HTTPException(status_code=400, detail="Pilih pemasok yang terdaftar.")
+    if sup.get("status") == "inactive":
+        raise HTTPException(status_code=400, detail=f"Pemasok “{sup.get('name', '')}” sudah dinonaktifkan.")
+    if sup.get("partner_kind") == "entity" or sup.get("group_entity_id"):
+        raise HTTPException(status_code=409, detail=(f"“{sup.get('name', '')}” adalah PT dalam grup — uang muka antar-PT "
+                                                     "dicatat lewat dokumen antar-PT, bukan uang muka pemasok."))
+    kind = vk.jenis(sup)
+    return {"jenis": "pemasok", "id": sup["id"], "nama": sup.get("name", ""), "vendor_kind": kind,
+            "ledger": BIAYA if kind == vk.NON_PRODUK else USAHA}
+
+
+async def _periksa_pt_biaya(entity_id: str) -> None:
+    from services import expense_bill_service as ebs
+    if not await ebs.aktif(entity_id):
+        raise HTTPException(status_code=409, detail=(
+            "Uang muka ke pemasok non-produk dibukukan bersama tagihan biaya (akun Uang Muka & Jaminan Vendor Biaya), "
+            "yang belum dipakai di PT ini. " + ebs.PESAN_MATI.split(". ", 1)[-1]))
+
+
+async def _rekening(entity_id: str, account_id: str) -> str:
+    if not account_id:
+        return ""
+    acc = await db.bank_accounts.find_one({"id": account_id}, {"_id": 0, "entity_id": 1, "is_active": 1, "name": 1})
+    if not acc or (acc.get("entity_id") or "") != entity_id or acc.get("is_active") is False:
+        raise HTTPException(status_code=400, detail="Rencana rekening harus rekening aktif PT ini.")
+    return account_id
+
+
+def _tanggal(nilai: str, label: str) -> str:
+    from services.book_date import tanggal_buku
+    if not (nilai or "").strip():
+        return ""
+    try:
+        return tanggal_buku(nilai)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"{label} tidak dikenali (YYYY-MM-DD).") from exc
+
+
+async def _isi(data: Dict[str, Any], entity_id: str, p: Dict[str, Any]) -> Dict[str, Any]:
+    """PERIKSA + isi dokumen dari permintaan (tanpa tulisan)."""
+    jenis = str(data.get("jenis") or "uang_muka")
+    if jenis not in JENIS_DOK:
+        raise HTTPException(status_code=400, detail="Jenis uang muka harus Uang muka atau Jaminan.")
+    if jenis == "jaminan" and p["ledger"] != BIAYA:
+        raise HTTPException(status_code=400, detail=("Jaminan hanya untuk pemasok non-produk (sewa, jasa). Ke pemasok "
+                                                     "produk atau mitra makloon, catat sebagai uang muka."))
+    nominal = _r(data.get("amount"))
+    if _sen(nominal) <= 0:
+        raise HTTPException(status_code=400, detail="Nominal uang muka harus lebih dari 0.")
+    alasan = str(data.get("alasan") or "").strip()
+    if len(alasan) < 5:
+        raise HTTPException(status_code=400, detail="Alasan uang muka wajib diisi (min. 5 karakter).")
+    return {"jenis": jenis, "amount": nominal, "alasan": alasan,
+            "rencana_tanggal": _tanggal(str(data.get("rencana_tanggal") or ""), "Rencana tanggal bayar"),
+            "rencana_rekening_id": await _rekening(entity_id, str(data.get("rencana_rekening_id") or "").strip()),
+            "notes": str(data.get("notes") or "").strip()}
+
+
+async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
+    """Draf UMP di PT `entity_id`. Izin per jenis hutang pihak (`create`)."""
+    from core_utils import next_doc_number
+    from dependencies import audit
+    p = await pihak(str(data.get("pihak_jenis") or "pemasok"), str(data.get("pihak_id") or ""))
+    await periksa_izin(actor, {"ledger": p["ledger"]}, "create")
+    if p["ledger"] == BIAYA:
+        await _periksa_pt_biaya(entity_id)
+    isi = await _isi(data, entity_id, p)
+    now = now_iso()
+    doc = {"id": new_id("ump"), "number": await next_doc_number(COLL, "number", PREFIX, entity_id=entity_id),
+           "entity_id": entity_id, "pihak_jenis": p["jenis"], "pihak_id": p["id"], "pihak_nama": p["nama"],
+           "vendor_kind": p["vendor_kind"], "ledger": p["ledger"],
+           **isi, "status": "draft", "attachments": [], "version": 1,
+           "created_by": actor.get("name", ""), "created_by_id": actor.get("id", ""), "editors": [actor.get("id", "")],
+           "timeline": [timeline_entry("created", "Uang muka pemasok dibuat (draf)", actor.get("name", ""),
+                                       f"{p['nama']} · {rupiah(isi['amount'])} · {LABEL_JENIS[isi['jenis']]}")],
+           "created_at": now, "updated_at": now}
+    await db[COLL].insert_one(dict(doc))
+    await audit(actor.get("name", ""), "supplier_prepayment_created", "supplier_prepayment", doc["id"],
+                {"number": doc["number"], "amount": doc["amount"], "pihak_id": doc["pihak_id"], "jenis": doc["jenis"]})
+    return safe_doc(doc)
+
+
+async def ambil(ump_id: str) -> Dict[str, Any]:
+    doc = await db[COLL].find_one({"id": ump_id or "__none__"}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Uang muka pemasok tidak ditemukan.")
+    return safe_doc(doc)
+
+
+def _harus_draf(doc: Dict[str, Any]) -> None:
+    if doc.get("status") not in UBAH_DIBOLEHKAN:
+        raise HTTPException(status_code=409, detail=(f"Uang muka {doc.get('number', '')} berstatus "
+                                                     f"{STATUS_LABEL.get(doc.get('status'), doc.get('status'))} — hanya "
+                                                     "draf atau yang ditolak yang bisa diubah."))
+
+
+def _syarat_ubah(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Tulisan bersyarat: status masih bisa diubah, versi sama dengan yang dibaca, tidak sedang diklaim."""
+    return {"id": doc["id"], "status": {"$in": list(UBAH_DIBOLEHKAN)}, "version": doc.get("version", 1),
+            LOCK: {"$exists": False}}
+
+
+async def ubah(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Ubah draf/ditolak (nominal, jenis, alasan, rencana, catatan). Pihak & jenis hutang tetap (buat dokumen baru bila
+    pihaknya salah). Pengubah dicatat (`editors`) — pembanding orang kedua."""
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    await periksa_izin(actor, doc, "create")
+    _harus_draf(doc)
+    p = {"ledger": ledger(doc)}
+    isi = await _isi({**data, "jenis": data.get("jenis") or doc.get("jenis")}, doc["entity_id"], p)
+    baru = await db[COLL].find_one_and_update(
+        _syarat_ubah(doc),
+        {"$set": {**isi, "updated_at": now_iso()}, "$inc": {"version": 1},
+         "$addToSet": {"editors": actor.get("id", "")},
+         "$push": {"timeline": timeline_entry("edited", "Draf uang muka diubah", actor.get("name", ""),
+                                              f"{rupiah(doc.get('amount'))} → {rupiah(isi['amount'])}")}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not baru:
+        raise HTTPException(status_code=409, detail=("Uang muka ini baru saja berubah (diajukan, diubah, atau sedang "
+                                                     "diproses orang lain). Muat ulang lalu ulangi."))
+    await audit(actor.get("name", ""), "supplier_prepayment_updated", "supplier_prepayment", doc["id"],
+                {k: isi[k] for k in ("amount", "jenis")}, before={k: doc.get(k) for k in ("amount", "jenis")})
+    return safe_doc(baru)
+
+
+# ─── Lampiran (penawaran / pro-forma; unggah & hapus hanya saat draf/ditolak dan tidak sedang diklaim) ─────────────────
+def lampiran_aktif(doc: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [a for a in doc.get("attachments") or [] if not a.get("is_deleted")]
+
+
+async def tambah_lampiran(doc: Dict[str, Any], filename: str, content_type: str, data: bytes,
+                          actor: Dict[str, Any]) -> Dict[str, Any]:
+    from dependencies import audit
+    from services import storage_service as storage
+    await periksa_izin(actor, doc, "create")
+    _harus_draf(doc)
+    try:
+        ct = storage.validate_upload(filename, content_type, len(data), data[:16])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    att_id = new_id("att")
+    path = f"supplier_prepayments/{doc['id']}/{att_id}.{storage.ext_of(filename)}"
+    await storage.put_object(path, data, ct)
+    att = {"id": att_id, "filename": filename or "lampiran", "content_type": ct, "size": len(data), "path": path,
+           "uploaded_by": actor.get("name", ""), "uploaded_by_id": actor.get("id", ""), "uploaded_at": now_iso()}
+    res = await db[COLL].update_one(_syarat_ubah(doc), {"$push": {"attachments": att}, "$inc": {"version": 1},
+                                                        "$set": {"updated_at": now_iso()},
+                                                        "$addToSet": {"editors": actor.get("id", "")}})
+    if not res.modified_count:
+        try:
+            await storage.delete_object(path)
+        except Exception:  # noqa: BLE001
+            pass
+        raise HTTPException(status_code=409, detail="Uang muka baru saja berubah — lampiran tidak disimpan. Muat ulang.")
+    await audit(actor.get("name", ""), "supplier_prepayment_attachment_added", "supplier_prepayment", doc["id"],
+                {"attachment_id": att_id, "filename": att["filename"]})
+    return att
+
+
+async def ambil_lampiran(doc: Dict[str, Any], att_id: str):
+    from services import storage_service as storage
+    att = next((a for a in lampiran_aktif(doc) if a.get("id") == att_id), None)
+    if not att:
+        raise HTTPException(status_code=404, detail="Lampiran tidak ditemukan.")
+    try:
+        data, _ = await storage.get_object(att["path"])
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="Berkas lampiran tidak ditemukan di penyimpanan.") from exc
+    return att, data
+
+
+async def hapus_lampiran(doc: Dict[str, Any], att_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    from dependencies import audit
+    from services import storage_service as storage
+    await periksa_izin(actor, doc, "create")
+    _harus_draf(doc)
+    att = next((a for a in lampiran_aktif(doc) if a.get("id") == att_id), None)
+    if not att:
+        raise HTTPException(status_code=404, detail="Lampiran tidak ditemukan.")
+    res = await db[COLL].update_one(_syarat_ubah(doc), {"$pull": {"attachments": {"id": att_id}},
+                                                        "$inc": {"version": 1}, "$set": {"updated_at": now_iso()},
+                                                        "$addToSet": {"editors": actor.get("id", "")}})
+    if not res.modified_count:
+        raise HTTPException(status_code=409, detail="Uang muka baru saja berubah — lampiran tidak dihapus. Muat ulang.")
+    try:
+        await storage.delete_object(att["path"])
+    except Exception:  # noqa: BLE001 — berkas yatim tidak menggagalkan penghapusan dari dokumen
+        pass
+    await audit(actor.get("name", ""), "supplier_prepayment_attachment_deleted", "supplier_prepayment", doc["id"],
+                {"attachment_id": att_id})
+    return {"deleted": att_id}
+
+
+# ─── Ajukan · Setujui · Tolak · Batalkan ──────────────────────────────────────────────────────────────────────────────
+def pengaju(doc: Dict[str, Any]) -> List[str]:
+    """Pembanding orang kedua: pembuat, setiap pengubah draf (termasuk lampiran), dan pengaju (id akun)."""
+    out: List[str] = []
+    for x in [doc.get("created_by_id"), *(doc.get("editors") or []), doc.get("submitted_by_id")]:
+        if x and x not in out:
+            out.append(str(x))
+    return out
+
+
+async def ajukan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Draf/ditolak → diajukan dengan POTRET keputusan dua orang (G2-D). Bila potret tidak butuh orang kedua (jumlah
+    orang 1 dan nominal ≤ batas), pengaju langsung menyetujuinya (pola tagihan biaya) — pembayaran tetap langkah sendiri.
+    Satu tulisan bersyarat status + versi bacaan + tanpa klaim."""
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    from services import dual_control as dc
+    await periksa_izin(actor, doc, "create")
+    _harus_draf(doc)
+    ent = doc.get("entity_id") or ""
+    if ledger(doc) == BIAYA:
+        await _periksa_pt_biaya(ent)
+    await pihak(doc.get("pihak_jenis") or "pemasok", doc.get("pihak_id") or "")   # pihak masih aktif
+    nominal = _r(doc.get("amount"))
+    potret = await dc.potret_keputusan(AKSI_KONTROL, ent, nominal)
+    langsung = not potret["dua_orang"]
+    now = now_iso()
+    sets: Dict[str, Any] = {"kontrol_potret": potret, "submitted_by": actor.get("name", ""),
+                            "submitted_by_id": actor.get("id", ""), "submitted_at": now, "rejection_reason": "",
+                            "updated_at": now}
+    if langsung:
+        sets.update({"status": "approved", "approved_by": actor.get("name", ""), "approved_by_id": actor.get("id", ""),
+                     "approved_at": now})
+        tl = timeline_entry("approved", "Diajukan & disetujui pengaju", actor.get("name", ""),
+                            "di bawah batas dua orang — langsung disetujui pengajunya")
+    else:
+        sets["status"] = "submitted"
+        tl = timeline_entry("submitted_for_approval", "Menunggu persetujuan", actor.get("name", ""),
+                            "disetujui orang selain pembuat, pengubah, dan pengajunya")
+    baru = await db[COLL].find_one_and_update(_syarat_ubah(doc), {"$set": sets, "$inc": {"version": 1},
+                                                                  "$push": {"timeline": tl}},
+                                              projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not baru:
+        raise HTTPException(status_code=409, detail=("Uang muka berubah sejak diperiksa (diubah atau diajukan orang lain) — "
+                                                     "tidak ada yang diajukan. Muat ulang lalu ajukan lagi."))
+    await audit(actor.get("name", ""), "supplier_prepayment_submitted", "supplier_prepayment", doc["id"],
+                {"number": doc.get("number"), "to": sets["status"], "amount": nominal})
+    return safe_doc(baru)
+
+
+async def setujui(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Diajukan → disetujui. Izin `<modul jenis>.approve` + Aturan Persetujuan jenis hutang; pembuat, pengubah, dan
+    pengaju ditolak bila potret butuh orang kedua (kecuali izin putus sendiri / satu-satunya pemegang izin, tercatat)."""
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    from services import approval_policy_service as aps
+    from services import dual_control as dc
+    await periksa_izin(actor, doc, "approve")
+    ent = doc.get("entity_id") or ""
+    nominal = _r(doc.get("amount"))
+    await aps.assert_can_decide(JENIS_SETUJU[ledger(doc)], ent, nominal, actor)
+    if doc.get("status") != "submitted":
+        raise HTTPException(status_code=409, detail=(f"Uang muka {doc.get('number', '')} tidak menunggu persetujuan "
+                                                     f"({STATUS_LABEL.get(doc.get('status'), doc.get('status'))})."))
+    await dc.tolak_bila_pelaku_sama("uang_muka_pemasok_langsung", doc, actor, ent, nominal=nominal, pengaju=pengaju(doc),
+                                    dua_orang=dc.dua_orang_dari(doc.get("kontrol_potret")))
+    baru = await db[COLL].find_one_and_update(
+        {"id": doc["id"], "status": "submitted", "version": doc.get("version", 1), LOCK: {"$exists": False}},
+        {"$set": {"status": "approved", "approved_by": actor.get("name", ""), "approved_by_id": actor.get("id", ""),
+                  "approved_at": now_iso(), "updated_at": now_iso()}, "$inc": {"version": 1},
+         "$push": {"timeline": timeline_entry("approved", "Disetujui", actor.get("name", ""), rupiah(nominal))}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not baru:
+        raise HTTPException(status_code=409, detail="Uang muka baru saja berubah (diputus orang lain). Muat ulang.")
+    await audit(actor.get("name", ""), "supplier_prepayment_approved", "supplier_prepayment", doc["id"],
+                {"number": doc.get("number"), "amount": nominal})
+    return safe_doc(baru)
+
+
+async def tolak(doc: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Diajukan → ditolak beralasan (bisa diubah lalu diajukan lagi)."""
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    from services import approval_policy_service as aps
+    await periksa_izin(actor, doc, "reject")
+    await aps.assert_can_decide(JENIS_SETUJU[ledger(doc)], doc.get("entity_id"), _r(doc.get("amount")), actor,
+                                action="reject")
+    alasan = (alasan or "").strip()
+    if len(alasan) < 5:
+        raise HTTPException(status_code=400, detail="Alasan penolakan wajib diisi (min. 5 karakter).")
+    baru = await db[COLL].find_one_and_update(
+        {"id": doc["id"], "status": "submitted", LOCK: {"$exists": False}},
+        {"$set": {"status": "rejected", "rejection_reason": alasan, "rejected_by": actor.get("name", ""),
+                  "rejected_by_id": actor.get("id", ""), "rejected_at": now_iso(), "updated_at": now_iso()},
+         "$unset": {"kontrol_potret": ""}, "$inc": {"version": 1},
+         "$push": {"timeline": timeline_entry("rejected", "Ditolak", actor.get("name", ""), alasan)}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not baru:
+        raise HTTPException(status_code=409, detail="Uang muka tidak menunggu persetujuan (sudah diproses). Muat ulang.")
+    await audit(actor.get("name", ""), "supplier_prepayment_rejected", "supplier_prepayment", doc["id"],
+                {"number": doc.get("number")}, reason=alasan)
+    return safe_doc(baru)
+
+
+async def batalkan(doc: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Batal SEBELUM dibayar (draf, diajukan, disetujui, ditolak); alasan wajib. Sesudah dibayar tidak ada pembatalan:
+    uang dikembalikan pemasok lewat "Kembalikan". Dokumen yang sedang diklaim (dibayar) → 409."""
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    await periksa_izin(actor, doc, "create")
+    alasan = (alasan or "").strip()
+    if len(alasan) < 5:
+        raise HTTPException(status_code=400, detail="Alasan pembatalan wajib diisi (min. 5 karakter).")
+    st = doc.get("status")
+    if st == "paid":
+        raise HTTPException(status_code=409, detail=("Uang muka yang sudah dibayar tidak bisa dibatalkan. Bila pemasok "
+                                                     "mengembalikan uangnya, catat lewat “Kembalikan”."))
+    if st not in ("draft", "submitted", "approved", "rejected"):
+        raise HTTPException(status_code=409, detail=f"Uang muka berstatus {STATUS_LABEL.get(st, st)} tidak bisa dibatalkan.")
+    baru = await db[COLL].find_one_and_update(
+        {"id": doc["id"], "status": st, "version": doc.get("version", 1), LOCK: {"$exists": False}},
+        {"$set": {"status": "cancelled", "cancel_reason": alasan, "cancelled_by": actor.get("name", ""),
+                  "cancelled_at": now_iso(), "updated_at": now_iso()}, "$inc": {"version": 1},
+         "$push": {"timeline": timeline_entry("cancelled", "Dibatalkan", actor.get("name", ""), alasan)}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not baru:
+        raise HTTPException(status_code=409, detail=("Uang muka baru saja berubah (sedang dibayar atau diputus orang "
+                                                     "lain). Muat ulang."))
+    await audit(actor.get("name", ""), "supplier_prepayment_cancelled", "supplier_prepayment", doc["id"],
+                {"number": doc.get("number"), "from": st}, reason=alasan)
+    return safe_doc(baru)
+
+
+# ─── Bacaan ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def hiasi(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Dokumen + label + aksi yang boleh dipakai pelaku (izin & status; kontrol dua orang dinilai pintunya)."""
+    from dependencies import has_permission
+    d = dict(doc)
+    d["status_label"] = STATUS_LABEL.get(d.get("status"), d.get("status"))
+    d["jenis_label"] = LABEL_JENIS.get(d.get("jenis"), d.get("jenis"))
+    d["ledger_label"] = "Hutang Biaya" if ledger(d) == BIAYA else "Hutang Usaha"
+    st = d.get("status")
+    aksi = []
+    if actor is not None:
+        async def boleh(a: str) -> bool:
+            return await has_permission(actor, *izin(ledger(d), a))
+        if st in UBAH_DIBOLEHKAN and await boleh("create"):
+            aksi += ["ubah", "ajukan", "batal"]
+        if st == "submitted":
+            if await boleh("approve"):
+                aksi.append("setujui")
+            if await boleh("reject"):
+                aksi.append("tolak")
+            if await boleh("create"):
+                aksi.append("batal")
+        if st == "approved":
+            if await boleh("pay"):
+                aksi.append("bayar")
+            if await boleh("create"):
+                aksi.append("batal")
+    d["aksi"] = aksi
+    return d
+
+
+async def daftar(entity_ids: List[str], actor: Dict[str, Any], *, pihak_id: str = "", status: str = "",
+                 page: int = 1, page_size: int = 50) -> Dict[str, Any]:
+    """Daftar UMP berhalaman (PT dalam cakupan, jenis hutang yang boleh dilihat pelaku)."""
+    lgs = await ledger_terlihat(actor)
+    q: Dict[str, Any] = {"entity_id": {"$in": list(entity_ids)}}
+    if lgs != (USAHA, BIAYA):
+        q["ledger"] = BIAYA if lgs == (BIAYA,) else {"$ne": BIAYA}
+    if pihak_id:
+        q["pihak_id"] = pihak_id
+    if status:
+        q["status"] = status
+    page = max(1, int(page or 1))
+    page_size = min(200, max(1, int(page_size or 50)))
+    total = await db[COLL].count_documents(q)
+    rows = await db[COLL].find(q, {"_id": 0, "timeline": 0}).sort([("created_at", -1), ("id", -1)]).skip(
+        (page - 1) * page_size).limit(page_size).to_list(page_size)
+    return {"items": [await hiasi(r, actor) for r in rows], "total": total, "page": page, "page_size": page_size}
+
+
+async def meta(entity_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Isian form: kontrol dua orang PT ("Di atas Rp … perlu disetujui orang lain"), sakelar tagihan biaya PT, jenis hutang
+    yang boleh dibuat pelaku."""
+    from dependencies import has_permission
+    from services import dual_control as dc
+    from services import expense_bill_service as ebs
+    pt = entity_id if entity_id and entity_id != "all" else ""
+    return {"entity_id": pt, "kontrol": await dc.nilai_aksi(AKSI_KONTROL, pt),
+            "tagihan_biaya_aktif": await ebs.aktif(pt) if pt else False,
+            "boleh_buat": [lg for lg in (USAHA, BIAYA) if await has_permission(actor, *izin(lg, "create"))]}

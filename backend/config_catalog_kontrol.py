@@ -85,6 +85,9 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "lapor_bayar": ("services/payment_report_service.py:terima", "services/payment_report_service.py:create_report"),
     # G4-C (VB-2) — Ajukan menilai & memotret "butuh orang kedua"; Setujui menolak pembuat/pengubah/pengaju.
     "tagihan_biaya": ("services/expense_bill_service.py:ajukan", "services/expense_bill_service.py:setujui"),
+    # G5-B (E7) — Ajukan menilai & memotret "butuh orang kedua"; Setujui menolak pembuat/pengubah/pengaju.
+    "uang_muka_pemasok_langsung": ("services/supplier_prepayment_service.py:ajukan",
+                                   "services/supplier_prepayment_service.py:setujui"),
 }
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
@@ -142,6 +145,8 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "catat_mutasi": ("bank_line.approve",),              # G3-E1
     "lapor_bayar": ("payment_report.decide",),           # G4-B T2 (D3) — pintu `POST /payment-reports/{id}/terima`
     "tagihan_biaya": ("expense_bill.approve",),        # G4-C — `vendor_bill.biaya`
+    # G5-B — Aturan `supplier_prepayment` (pemasok produk & mitra makloon) / `supplier_prepayment.biaya` (non-produk)
+    "uang_muka_pemasok_langsung": ("supplier_prepayment.approve", "expense_bill.approve"),
 }
 for _x in KONTROL_AKSI:
     # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
@@ -166,6 +171,8 @@ _SUB_JUDUL: Dict[str, Tuple[str, ...]] = {
     # Kas & Bank 3 — sub-judul "Dua orang: pembukuan" sudah 14 kunci (batas sub-judul biasa, KF-T4).
     "dua-orang-kas": ("selisih_kas",),
     "dua-orang-mutasi": ("catat_mutasi",),   # G3-E1 — sub-judul sendiri ("Dua orang: opname kas" khusus opname)
+    # G5-B — "Dua orang: tagihan pemasok" sudah 14 kunci (batas sub-judul biasa, KF-T4).
+    "dua-orang-uang-muka": ("uang_muka_pemasok_langsung",),
 }
 _SUB_BAGIAN = {_PJ: "dua-orang-penjualan", _GD: "dua-orang-gudang", _SDM: "dua-orang-sdm", _BB: "dua-orang-buku"}
 #: KF-T4 (T1) — nama pendek untuk label Pengaturan (≤ 45 huruf); nama panjang tetap dipakai tab Kontrol dua orang.
@@ -181,6 +188,7 @@ _PENDEK: Dict[str, str] = {
     "pindah_saldo_kas": "Pindah saldo kas per rekening",   # Kas & Bank 1
     "pindah_uang_muka_pemasok": "Pindah saldo uang muka pemasok",   # Kas & Bank 4
     "catat_mutasi": "Catat beban dari mutasi",   # G3-E1
+    "uang_muka_pemasok_langsung": "Uang muka pemasok",   # G5-B
 }
 #: AG-T5 — contoh khusus (`example`) untuk kunci min_orang / batas_nominal satu aksi (spesifikasi unit).
 _CONTOH: Dict[str, Tuple[str, str]] = {
@@ -310,6 +318,7 @@ _KONV_EKSPLISIT = ("catat_mutasi",)
 #: putaran di bawah). Kunci aksi lama tidak disentuh (tetap di garis dasar).
 _BERTANGGAL: Dict[str, bool] = {
     "lapor_bayar": False,   # dibaca saat laporan dibuat (potret keputusan) dan saat Terima, bukan pada tanggal dokumen
+    "uang_muka_pemasok_langsung": False,   # G5-B — dinilai saat diajukan (potret), bukan pada tanggal dokumen
 }
 
 

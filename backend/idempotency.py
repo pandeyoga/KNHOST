@@ -34,6 +34,8 @@ IDEMPOTENT_PREFIXES = ("/api/inbound/", "/api/outbound/", "/api/wms/tasks/",
                        # PK-12 (UX-01, UX-02, GL-08, FY-18) — semua form uang: klik ganda / kirim ulang = satu dokumen.
                        "/api/gl/", "/api/cash-transactions", "/api/vendor-bills", "/api/contra-bons",
                        "/api/expense-bills",   # G4-C (VB-2) — tagihan biaya: kirim ulang = satu draf / satu jurnal
+                       # G5-B — uang muka pemasok: buat/ajukan/putus/bayar/kembali/hangus dikirim ulang = satu tulisan.
+                       "/api/supplier-prepayments",
                        "/api/fixed-assets", "/api/cash-advances", "/api/cash-advance-settlements",
                        "/api/payment-plans", "/api/penalties", "/api/payment-variances", "/api/finance-cases",
                        "/api/tax/pph-records", "/api/input-tax-invoices", "/api/tax-invoices",

@@ -143,6 +143,10 @@ QUEUES: List[tuple] = [
      {"status": "pending_approval", "bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"}}),
     ("expense_bill", "Tagihan biaya menunggu ACC", "vendor-bills", "vendor_bills",
      {"status": "pending_approval", "$or": [{"bill_type": "expense"}, {"ap_ledger": "biaya"}]}),
+    # G5-B (E7 + VB-4) — Uang Muka Pemasok tanpa PO yang diajukan (pemasok produk, mitra makloon, pemasok non-produk);
+    # pintu `/supplier-prepayments/{id}/approve` dengan izin per jenis hutang dokumen.
+    ("supplier_prepayment", "Uang muka pemasok menunggu ACC", "ap-by-supplier", "supplier_prepayments",
+     {"status": "submitted"}),
     ("landed_cost", "Voucher biaya masuk menunggu ACC", "landed-cost",
      "landed_cost_vouchers", {"status": "pending_approval"}),
     ("cash_advance", "Uang muka (panjar) menunggu ACC", "cash-advances", "cash_advances",
@@ -360,6 +364,8 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
     "expense_bill": {"since": ["submitted_at", "bill_date", "created_at"],   # G4-C T9 — menunggu sejak diajukan
                      "number": ["bill_number"],
                      "title": ["supplier_name", "supplier_invoice_no"]},
+    "supplier_prepayment": {"since": ["submitted_at", "created_at"], "number": ["number"],   # G5-B
+                            "title": ["pihak_nama", "alasan"]},
     "landed_cost": {"since": ["submitted_at", "created_at"],
                     "number": ["voucher_number", "number"],
                     "title": ["supplier_name", "po_number"]},
@@ -582,6 +588,11 @@ DETAIL_META: Dict[str, Dict[str, List[str]]] = {
         "amount": ["grand_total"],
         "note": ["supplier_invoice_no", "notes"],
     },
+    # G5-B — uang muka pemasok: nominal, alasan.
+    "supplier_prepayment": {
+        "amount": ["amount"],
+        "note": ["alasan", "notes"],
+    },
     # Kontrabon: nominal yang benar-benar akan dibayar (net setelah retur/potongan).
     "contra_bon_approve": {
         "amount": ["totals.net_payable", "totals.bills_total"],
@@ -660,6 +671,10 @@ ACTION_META: Dict[str, Dict[str, Any]] = {
     "interco_return": {
         "label": "Setujui", "method": "POST", "permission": ("interco", "approve"),
         "path": lambda d: f"/interco/returns/{d['id']}/approve", "note_field": "note"},
+    # G5-B — Uang Muka Pemasok; izin per jenis hutang dokumen diperiksa `_action_block_reason` (pintu menegakkannya).
+    "supplier_prepayment": {
+        "label": "Setujui", "method": "POST", "permission": ("supplier_prepayment", "approve"),
+        "path": lambda d: f"/supplier-prepayments/{d['id']}/approve", "note_field": ""},
 }
 
 
@@ -701,6 +716,13 @@ async def _action_block_reason(key: str, doc: Dict[str, Any],
         res = await dc.periksa(ebs.AKSI_KONTROL, doc, actor, entity_id, nominal=_as_float(doc.get("grand_total")),
                                pengaju=ebs.pengaju(doc), dua_orang=dc.dua_orang_dari(doc.get("kontrol_potret")))
         return res["pesan"] if res.get("ditolak") else ""
+    # G5-B — Uang Muka Pemasok: izin per jenis hutang + kontrol dua orang dari POTRET saat diajukan (tanpa efek samping).
+    if key == "supplier_prepayment":
+        from services import dual_control as dc
+        from services import supplier_prepayment_service as sps
+        res = await dc.periksa(sps.AKSI_KONTROL, doc, actor, entity_id, nominal=_as_float(doc.get("amount")),
+                               pengaju=sps.pengaju(doc), dua_orang=dc.dua_orang_dari(doc.get("kontrol_potret")))
+        return res["pesan"] if res.get("ditolak") else ""
     # Papan tanpa tahap matriks: pemisahan tugas tetap berlaku sebagai kebijakan umum
     # HANYA bila endpointnya memang menegakkannya (dipakai `sod_blocked`).
     return ""
@@ -718,6 +740,9 @@ async def _row_action(key: str, doc: Dict[str, Any],
     if not meta or allowed is None:
         return None
     module, action = meta["permission"]
+    if key == "supplier_prepayment":   # G5-B — izin per jenis hutang dokumen (non-produk: `expense_bill.approve`)
+        from services import supplier_prepayment_service as _sps
+        module, action = _sps.izin(_sps.ledger(doc), "approve")
     perms = allowed.get(module) or []
     if action not in perms and "*" not in perms:
         return None
