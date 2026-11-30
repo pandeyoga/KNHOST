@@ -113,3 +113,27 @@ async def test_G3B_T5_U2_slip_memakai_pengali_periodenya(klien, kepala_admin, ka
         assert (des["pay_rules"]["lembur_pengali"], jan["pay_rules"]["lembur_pengali"]) == (1.5, 2.0)
     finally:
         await _bersihkan(db)
+
+
+# ── U3 (perbaikan putaran 1, catatan peninjau) — nilai lembur lama di dokumen HR tetap terbaca ──────────────────────
+# Fixture: dokumen HR lama (sebelum kunci bertanggal, tanpa layar) `overtime.mode = "flat"`, `overtime.multiplier = 2.5`,
+# `overtime.work_days_per_week = 6`. Hari ini dan periode lampau membaca nilai itu (nilai awal); jadwal pengali 3,0 mulai
+# 1 Jan 2027 hanya mengubah periode sejak tanggal itu.
+async def test_G3B_T5_U3_nilai_lama_dokumen_hr_terbaca(aplikasi, db):
+    await _bersihkan(db)
+    lama = {"overtime.mode": "flat", "overtime.multiplier": 2.5, "overtime.work_days_per_week": 6}
+    await db.system_settings.update_one({"scope": "hr"}, {"$set": lama})
+    try:
+        for tanggal in (None, "2026-06-30"):
+            rl = await hr_pay_rules.rules(KSC, tanggal)
+            assert (rl["lembur_mode"], rl["lembur_pengali"], rl["six_day"]) == ("flat", 2.5, True), tanggal
+        await resolver.set_value("hr.overtime.multiplier", 3.0, reason="uji G3-B", effective_from="2027-01-01")
+        assert (await hr_pay_rules.rules(KSC, "2026-12-31"))["lembur_pengali"] == 2.5
+        assert (await hr_pay_rules.rules(KSC, "2027-01-31"))["lembur_pengali"] == 3.0
+        with pytest.raises(ValueError):   # tanggal salah tidak ditelan menjadi bawaan registry
+            await hr_pay_rules.rules(KSC, "bukan tanggal")
+    finally:
+        await _bersihkan(db)
+        await db.system_settings.update_one({"scope": "hr"}, {"$unset": {"overtime.mode": "",
+                                                                       "overtime.work_days_per_week": ""},
+                                                            "$set": {"overtime.multiplier": 1.5}})
