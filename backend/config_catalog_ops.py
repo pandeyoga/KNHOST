@@ -16,7 +16,7 @@ Keputusan pemilik #6 yang mendasarinya: "semua master/konfigurasi yang masih ber
 harus jadi per entitas". Contoh nyata yang memaksanya: PT Kain Suka Cita PKP dengan
 karyawan tetap (BPJS penuh) vs CV Kanda Suka non-PKP dengan tenaga borongan.
 """
-from config_registry import E
+from config_registry import E, KALIMAT_BERTANGGAL
 from core_utils import rupiah
 
 # Global + override per badan usaha (mesin pembacanya sudah menghormati keduanya).
@@ -562,8 +562,8 @@ for _f, _d, _lab, _help in _BPJS:
       # KF-T4 — arti 0 (tarif × upah = 0) dan istilah glosarium ("penggajian", tanpa "diposting").
       label=_lab, help=_help + (" Isi 0 = tidak ada potongan ini." if _f.endswith("_employee")
                                 else " Isi 0 = tidak ada iuran ini."),
-      impact="Mengubah potongan/iuran pada slip gaji periode berikutnya. "
-             "Slip gaji yang sudah disahkan tidak berubah.",
+      impact="Mengubah potongan/iuran slip gaji periode yang berakhir sejak tanggal berlaku. "
+             "Slip gaji yang sudah disahkan tidak berubah. " + KALIMAT_BERTANGGAL,
       example=f"Gaji Rp 5.000.000 · tarif {_d}% → {rupiah(int(5_000_000 * _d / 100))}",
       consumers=_BPJS_PEMAKAI, risk="high", permission=_HR_PAYROLL, **_BPJS_BERTANGGAL)
 
@@ -571,7 +571,7 @@ E("hr.bpjs.kes_ceiling", group="sdm", section="bpjs", type="money", default=1200
   max=1000000000, step=100000, unit="Rp", simulate="payroll_bpjs", **_BPJS_BERTANGGAL,
   label="Batas atas upah BPJS Kesehatan",
   help="Upah di atas angka ini tidak menambah iuran BPJS Kesehatan. Isi 0 = tanpa batas atas.",
-  impact="Membatasi iuran BPJS Kesehatan untuk karyawan bergaji tinggi.",
+  impact="Membatasi iuran BPJS Kesehatan untuk karyawan bergaji tinggi. " + KALIMAT_BERTANGGAL,
   example="Batas Rp 12.000.000 · gaji Rp 20.000.000 → iuran dihitung dari Rp 12.000.000",
   consumers=_BPJS_PEMAKAI, risk="high",
   permission=_HR_PAYROLL)
@@ -580,7 +580,7 @@ E("hr.bpjs.jp_ceiling", group="sdm", section="bpjs", type="money", default=10042
   max=1000000000, step=100000, unit="Rp", simulate="payroll_bpjs", **_BPJS_BERTANGGAL,
   label="Batas atas upah Jaminan Pensiun",
   help="Upah di atas angka ini tidak menambah iuran Jaminan Pensiun (batas resmi BPJS). Isi 0 = tanpa batas atas.",
-  impact="Membatasi iuran Jaminan Pensiun untuk karyawan bergaji tinggi.",
+  impact="Membatasi iuran Jaminan Pensiun untuk karyawan bergaji tinggi. " + KALIMAT_BERTANGGAL,
   example="Batas Rp 10.042.300 · gaji Rp 15.000.000 → iuran dari Rp 10.042.300",
   consumers=_BPJS_PEMAKAI, risk="high",
   permission=_HR_PAYROLL)
@@ -598,7 +598,8 @@ E("hr.jkk_classes", group="sdm", section="bpjs", type="table",
   label="Kelas risiko JKK & tarifnya",
   help="Tarif Jaminan Kecelakaan Kerja per kelas risiko pekerjaan. Setiap karyawan "
        "dipetakan ke salah satu kelas.",
-  impact="Mengubah beban JKK perusahaan pada slip gaji periode berikutnya.",
+  impact="Mengubah beban JKK perusahaan pada slip gaji periode yang berakhir sejak tanggal berlaku. "
+         + KALIMAT_BERTANGGAL,
   example="Kelas III 0,89% · gaji Rp 5.000.000 → JKK Rp 44.500",
   consumers=("services/hr_payroll_service.py:aturan_bpjs", "routers/hr.py", "routers/hr_payroll.py"), risk="high",
   permission=_HR_PAYROLL)
@@ -702,7 +703,7 @@ E("hr.overtime.multiplier", group="sdm", section="lembur", type="decimal", defau
   step=0.1, unit="× upah/jam", scopes=G, simulate="payroll_overtime", **_LEMBUR_BERTANGGAL,
   label="Pengali upah lembur",
   help="Kelipatan upah per jam untuk jam lembur. Dipakai hanya bila cara hitung pengali = flat.",
-  impact="Langsung mengubah nominal lembur pada slip gaji periode berikutnya.",
+  impact="Mengubah nominal lembur pada slip gaji periode yang berakhir sejak tanggal berlaku. " + KALIMAT_BERTANGGAL,
   example="Upah/jam Rp 28.900 · pengali 1,5 · 4 jam → lembur Rp 173.400",
   consumers=("services/hr_pay_rules.py:rules",),
   related=("hr.overtime.hours_divisor", "hr.overtime.mode"), risk="medium", permission=_HR_PAYROLL)
@@ -711,7 +712,7 @@ E("hr.overtime.hours_divisor", group="sdm", section="lembur", type="int", defaul
   step=1, unit="jam/bulan", scopes=G, simulate="payroll_overtime", **_LEMBUR_BERTANGGAL,
   label="Pembagi jam untuk upah per jam",
   help="Angka pembagi gaji bulanan menjadi upah per jam. Standar Kemnaker = 173.",
-  impact="Mengubah dasar upah per jam sehingga seluruh nominal lembur berubah.",
+  impact="Mengubah dasar upah per jam sehingga seluruh nominal lembur berubah. " + KALIMAT_BERTANGGAL,
   example="Gaji Rp 5.000.000 ÷ 173 → upah/jam Rp 28.902",
   consumers=("services/hr_pay_rules.py:rules",), risk="medium", permission=_HR_PAYROLL)
 
@@ -725,14 +726,14 @@ E("hr.overtime.sumber", section="lembur", type="enum", default="pengajuan",   # 
            {"value": "absensi", "label": "Pengajuan, lalu menit lebih di absensi"}),
   label="Lembur dibayar berdasarkan",
   help="Pengajuan lembur yang disetujui saja, atau juga menit lebih di absensi pada tanggal tanpa pengajuan.",
-  impact="Pada pilihan pengajuan, lembur tanpa pengajuan tidak dibayar.",
+  impact="Pada pilihan pengajuan, lembur tanpa pengajuan tidak dibayar. " + KALIMAT_BERTANGGAL,
   example="Pulang 2 jam lebih lama tanpa pengajuan → tidak dibayar", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.ambang_menit", section="lembur", type="int", default=0, min=0, max=240, step=5, unit="menit",
   label="Lembur absensi minimal (menit)",
   help="Menit lebih di absensi di bawah angka ini tidak dihitung. 0 = semua dihitung. Hanya untuk lembur yang dibayar "
        "dari absensi.",
-  impact="Menit lebih yang lebih pendek dari angka ini tidak dibayar.",
+  impact="Menit lebih yang lebih pendek dari angka ini tidak dibayar. " + KALIMAT_BERTANGGAL,
   example="Minimal 30 → lebih 20 menit diabaikan", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.mode", section="lembur", type="enum", default="bertingkat",
@@ -741,14 +742,15 @@ E("hr.overtime.mode", section="lembur", type="enum", default="bertingkat",
   simulate="payroll_overtime",
   label="Cara menghitung pengali lembur",
   help="Bertingkat: 1,5× jam pertama lalu 2× (hari libur 2×/3×/4×). Flat: satu pengali dari \"Pengali upah lembur\".",
-  impact="Mengubah nominal lembur.",
+  impact="Mengubah nominal lembur. " + KALIMAT_BERTANGGAL,
   example="2 jam, upah sejam Rp 30.000 → Rp 105.000 atau Rp 90.000", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.work_days_per_week", section="lembur", type="enum", default="5",
   options=({"value": "5", "label": "5 hari (Senin–Jumat)"}, {"value": "6", "label": "6 hari (Senin–Sabtu)"}),
   label="Hari kerja seminggu",
   help="Menentukan Sabtu hari kerja atau hari istirahat, untuk lembur dan hitungan hari kerja.",
-  impact="Mengubah jenis hari lembur Sabtu dan banyaknya hari kerja untuk prorata dan potongan.",
+  impact="Mengubah jenis hari lembur Sabtu dan banyaknya hari kerja untuk prorata dan potongan. "
+         + KALIMAT_BERTANGGAL,
   example="6 → Sabtu dihitung hari kerja", **_PYT3, **_LEMBUR_BERTANGGAL)
 
 E("hr.overtime.hitung_absensi", section="lembur", type="enum", default="jam_kerja_lebih",

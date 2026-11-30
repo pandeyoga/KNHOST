@@ -247,6 +247,10 @@ REFS = ("payment_term", "uom", "department")
 _REGISTRY: Dict[str, Dict[str, Any]] = {}
 _ORDER: List[str] = []
 
+#: G3-B (perbaikan putaran 1, I3) — kalimat baku dampak kunci LAMA yang dijadikan bertanggal (`awal_dari_lama`): nilai
+#: yang disimpan berlaku untuk dokumen bertanggal sejak tanggal berlakunya saja. Kalimat yang sama tampil di dialog simpan.
+KALIMAT_BERTANGGAL = "Dokumen bertanggal sebelum tanggal berlaku tetap memakai nilai lama."
+
 #: G2-D (4c) — bidang yang WAJIB ditulis setiap kunci baru: izin pengubah · lingkup · bertanggal atau tidak.
 KONVENSI: Tuple[str, ...] = ("permission", "scopes", "bertanggal")
 #: kunci → bidang `KONVENSI` yang ditulis pemanggil `E()` (bukan bawaan diam-diam).

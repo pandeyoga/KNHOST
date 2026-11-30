@@ -84,3 +84,14 @@ async def test_G3B_T2_U2_pemakai_lama_tetap_sama(aplikasi, db):
         assert await komisi_kb0.jenis_uang_dibayar("ent_ksc", "2027-01") == frozenset({"kas"})
     finally:
         await db.config_values.delete_many({"key": {"$in": list(keys)}})
+
+
+def test_G3B_T2_U3_dampak_kunci_lama_bertanggal_menyebut_nilai_lama():
+    """Perbaikan putaran 1 (I3, keputusan lead) — teks "Kalau diubah" setiap kunci lama yang dijadikan bertanggal (PPN,
+    BPJS, lembur, denda) menulis kalimat baku: nilai baru tidak berlaku untuk dokumen bertanggal sebelumnya."""
+    kalimat = getattr(registry, "KALIMAT_BERTANGGAL", "")
+    assert kalimat == "Dokumen bertanggal sebelum tanggal berlaku tetap memakai nilai lama."
+    kunci = [e for e in registry.all_entries() if e.get("awal_dari_lama")]
+    assert len(kunci) == 27
+    assert [e["key"] for e in kunci if kalimat not in e["impact"]] == []
+    assert "SEMUA tagihan baru" not in registry.require("tax.ppn_rate")["impact"]

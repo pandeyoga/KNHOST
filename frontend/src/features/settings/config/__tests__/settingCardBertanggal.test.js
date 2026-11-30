@@ -1,6 +1,7 @@
 // PK-46 — kartu pengaturan BERTANGGAL (tabel PPh 21): di bawah kotak "Berlaku sejak" ada teks bantu bahwa dokumen
 // sebelum tanggal itu tetap memakai nilai lama. Kunci biasa tidak menampilkannya. G3-B (4d) — kunci bertanggal kini juga
 // PPN, BPJS, lembur, dan denda: teksnya umum (`KETERANGAN_BERTANGGAL`: faktur, slip gaji, nota denda), bukan "tabel".
+// Perbaikan putaran 1 (I3): kunci bertanggal memilih tanggal berlaku di dialog simpan (uji `g3bSimpanBertanggal`).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import SettingCard from "../SettingCard";
@@ -26,7 +27,9 @@ async function bukaJadwal(item) {
     );
   });
   await act(async () => { q(host, `cfg-input-${item.key}`).click(); });            // nilai berubah → kotak simpan
-  await act(async () => { q(host, `cfg-sched-toggle-${item.key}`).click(); });    // "Jadwalkan berlaku sejak…"
+  // G3-B (P1-I3) — kunci bertanggal tidak punya kotak "Jadwalkan…": tanggal berlaku dipilih di dialog simpan.
+  const toggle = q(host, `cfg-sched-toggle-${item.key}`);
+  if (toggle) await act(async () => { toggle.click(); });                         // "Jadwalkan berlaku sejak…"
   return host;
 }
 
@@ -38,13 +41,14 @@ const kartu = (over) => ({
 
 afterEach(() => { document.body.innerHTML = ""; });
 
-test("kunci bertanggal: teks bantu dokumen lama di bawah 'Berlaku sejak'", async () => {
+test("kunci bertanggal: teks bantu dokumen lama di kotak perubahan; tanggal dipilih saat menyimpan", async () => {
   const host = await bukaJadwal(kartu({ key: "hr.pph21.uji", bertanggal: true }));
-  expect(host.textContent).toContain("Berlaku sejak");
+  expect(q(host, "cfg-sched-toggle-hr.pph21.uji")).toBeNull();
   const em = q(host, "cfg-efffrom-bertanggal-hr.pph21.uji");
   expect(em).not.toBeNull();
-  expect(em.textContent).toBe(KETERANGAN_BERTANGGAL);
+  expect(em.textContent).toContain(KETERANGAN_BERTANGGAL);
   expect(em.textContent).toContain("slip gaji");
+  expect(em.textContent).toContain("Tanggal berlaku dipilih saat menyimpan.");
 });
 
 test("kunci biasa: teks bantu itu tidak tampil", async () => {

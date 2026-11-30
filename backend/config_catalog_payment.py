@@ -14,7 +14,7 @@ Catatan penting (satu sumber kebenaran):
 Setiap kunci WAJIB punya pembaca nyata di `services/` (gate `audit_config_wiring.py` +
 INV-CFG-01 akan memerah bila tidak).
 """
-from config_registry import E
+from config_registry import E, KALIMAT_BERTANGGAL
 
 G = ("global", "entity")
 GC = ("global", "entity", "customer")
@@ -221,7 +221,7 @@ E("payment.penalty_mode", group="pembayaran-pelanggan", section="denda", type="e
   label="Denda telat: usulan atau langsung terbit",
   help="Usulan: denda dibuat sebagai konsep yang masih bisa dinegosiasikan atau dibatalkan dan belum masuk "
        "pembukuan. Otomatis terbit: denda langsung dicatat sebagai piutang dan pendapatan denda." + _DENDA_PELANGGAN,
-  impact="Menentukan apakah denda hasil pemindaian harian berjurnal atau tidak.",
+  impact="Menentukan apakah denda hasil pemindaian harian berjurnal atau tidak. " + KALIMAT_BERTANGGAL,
   example="Usulan · cicilan telat 12 hari → nota denda DRAFT Rp 80.000 menunggu keputusan",
   consumers=("services/penalty_service.py:penalty_policy",), risk="high",
   related=("ar.denda_rate_pct_per_month", "ar.grace_days", "payment.penalty_base"), **_DENDA_BERTANGGAL)
@@ -233,7 +233,7 @@ E("payment.penalty_base", group="pembayaran-pelanggan", section="denda", type="e
   label="Dasar perhitungan denda",
   help="Denda dihitung dari nominal baris cicilan yang telat, atau dari seluruh sisa piutang "
        "pesanan itu. Basis cicilan lebih adil bagi pelanggan yang sudah bayar sebagian." + _DENDA_PELANGGAN,
-  impact="Mengubah besar denda pada nota yang terbentuk.",
+  impact="Mengubah besar denda pada nota yang terbentuk. " + KALIMAT_BERTANGGAL,
   example="Basis cicilan · cicilan Rp 5.000.000 telat 30 hari · 2%/bulan → denda Rp 100.000",
   consumers=("services/penalty_service.py:penalty_policy",), risk="high",
   related=("payment.penalty_mode", "payment.penalty_cap_pct"), **_DENDA_BERTANGGAL)
@@ -242,7 +242,7 @@ E("payment.penalty_cap_pct", group="pembayaran-pelanggan", section="denda", type
   min=0, max=100, step=1, unit="% dari dasar", scopes=G,
   label="Batas maksimum denda",
   help="Batas atas denda sebagai persen dari dasar perhitungan. Isi 0 untuk tanpa batas." + _DENDA_PELANGGAN,
-  impact="Melindungi hubungan dagang: denda tidak membengkak tanpa batas pada tunggakan lama.",
+  impact="Melindungi hubungan dagang: denda tidak membengkak tanpa batas pada tunggakan lama. " + KALIMAT_BERTANGGAL,
   example="Batas 10% · dasar Rp 5.000.000 → denda tidak akan melebihi Rp 500.000",
   consumers=("services/penalty_service.py:penalty_policy",), risk="medium",
   related=("payment.penalty_base",), **_DENDA_BERTANGGAL)
@@ -252,7 +252,7 @@ E("payment.penalty_min_amount", group="pembayaran-pelanggan", section="denda", t
   label="Denda minimum yang layak diterbitkan",
   help="Denda di bawah nilai ini tidak dibuatkan nota — biaya administrasinya lebih besar daripada nilainya. Isi 0 "
        "= semua denda dibuatkan nota.",
-  impact="Mencegah antrean penuh nota denda receh.",
+  impact="Mencegah antrean penuh nota denda receh. " + KALIMAT_BERTANGGAL,
   example="Rp 10.000 · hasil hitung Rp 4.500 → tidak dibuatkan nota",
   consumers=("services/penalty_service.py:penalty_policy",), risk="low", **_DENDA_BERTANGGAL)
 

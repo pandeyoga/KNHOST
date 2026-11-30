@@ -7,7 +7,7 @@ di-override per entitas (`system_settings{scope:"<entity_id>"}`) — sesuai kema
 Gaya penulisan label/help/impact SENGAJA memakai bahasa awam (bukan istilah teknis)
 karena inilah teks yang dibaca pemilik usaha di Pusat Pengaturan.
 """
-from config_registry import E
+from config_registry import E, KALIMAT_BERTANGGAL
 
 RP = "Rp"
 
@@ -22,7 +22,8 @@ E("tax.ppn_rate", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
   unit="%", scopes=("global", "entity"), simulate="tax",
   label="Tarif PPN",
   help="Tarif Pajak Pertambahan Nilai yang dipakai saat membuat tagihan penjualan. Isi 0 = tagihan tanpa PPN.",
-  impact="Mengubah nilai PPN pada SEMUA tagihan baru. Tagihan yang sudah terbit tidak berubah.",
+  impact="Mengubah PPN dokumen yang bertanggal sejak tanggal berlaku. Tagihan yang sudah terbit tidak berubah. "
+         + KALIMAT_BERTANGGAL,
   example="Subtotal Rp 10.000.000 · tarif 12% + DPP Nilai Lain → PPN Rp 1.100.000",
   # TX-T1 — mesin membaca lewat `tax_settings` (tanggal dokumen, lapisan PT); `compute_tax` memakai hasilnya.
   consumers=("services/tax_config_service.py:tax_settings", "services/config_service.py:compute_tax",
@@ -38,7 +39,7 @@ E("tax.dpp_nilai_lain", sensitif_baca=False,  # KF-T1 — dibaca layar semua pen
   label="Pakai DPP nilai lain",
   help="Aturan PMK 131/2024: dasar pengenaan pajak = pecahan × harga jual untuk barang non-mewah, sehingga PPN "
        "efektif tetap 11% walau tarif tertulis 12%. Pecahannya diatur di Faktor DPP nilai lain (bawaan 11/12).",
-  impact="Nominal rupiah PPN turun ke setara 11%. Kolom DPP pada Faktur Pajak berubah.",
+  impact="Nominal rupiah PPN turun ke setara 11%. Kolom DPP pada Faktur Pajak berubah. " + KALIMAT_BERTANGGAL,
   example="Harga jual Rp 12.000.000 → DPP Rp 11.000.000 → PPN 12% × DPP = Rp 1.320.000",
   related=("tax.dpp_nilai_lain_pembilang", "tax.dpp_nilai_lain_penyebut"),
   consumers=("services/tax_config_service.py:tax_settings",), risk="high",
@@ -52,7 +53,8 @@ E("tax.ppn_mode", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
   label="Cara menghitung PPN dari harga",
   help="Menentukan apakah harga yang diketik sales sudah termasuk PPN. Bila sudah termasuk, sistem memisahkannya "
        "menjadi DPP + PPN; bila belum, PPN ditambahkan di atas harga.",
-  impact="Mengubah total tagihan. 'Harga SUDAH termasuk PPN' membuat harga jual dipecah menjadi DPP + PPN.",
+  impact="Mengubah total tagihan. 'Harga SUDAH termasuk PPN' membuat harga jual dipecah menjadi DPP + PPN. "
+         + KALIMAT_BERTANGGAL,
   example="Rp 11.100.000 · Harga SUDAH termasuk PPN → DPP Rp 10.000.000 + PPN Rp 1.100.000",
   consumers=("services/tax_config_service.py:tax_settings",), risk="high",
   permission=("settings", "manage"), bertanggal=True, awal_dari_lama=True)   # G3-B (4d)
@@ -116,7 +118,8 @@ E("tax.dpp_nilai_lain_pembilang", sensitif_baca=False, **{**_TXT1, "consumers": 
   bertanggal=True, awal_dari_lama=True,   # G3-B (4d) — faktor ikut rezim tarif PPN
   label="Faktor DPP nilai lain — pembilang",
   help="Bagian atas pecahan DPP nilai lain. Dipakai bila 'Pakai DPP nilai lain' menyala.",
-  impact="Mengubah DPP dan PPN semua dokumen baru PT ini. Dokumen yang sudah dibuat tetap memakai aturan saat dibuat.",
+  impact="Mengubah DPP dan PPN dokumen PT ini yang bertanggal sejak tanggal berlaku. Dokumen yang sudah dibuat tetap "
+         "memakai aturan saat dibuat. " + KALIMAT_BERTANGGAL,
   example="11 dari 11/12")
 
 E("tax.dpp_nilai_lain_penyebut", sensitif_baca=False, **{**_TXT1, "consumers": (
@@ -125,7 +128,8 @@ E("tax.dpp_nilai_lain_penyebut", sensitif_baca=False, **{**_TXT1, "consumers": (
   bertanggal=True, awal_dari_lama=True,   # G3-B (4d)
   label="Faktor DPP nilai lain — penyebut",
   help="Bagian bawah pecahan DPP nilai lain. Dipakai bila 'Pakai DPP nilai lain' menyala.",
-  impact="Mengubah DPP dan PPN semua dokumen baru PT ini. Dokumen yang sudah dibuat tetap memakai aturan saat dibuat.",
+  impact="Mengubah DPP dan PPN dokumen PT ini yang bertanggal sejak tanggal berlaku. Dokumen yang sudah dibuat tetap "
+         "memakai aturan saat dibuat. " + KALIMAT_BERTANGGAL,
   example="Harga Rp 12.000.000 × 11/12 = DPP Rp 11.000.000")
 
 E("tax.pembulatan_tingkat", sensitif_baca=False, **{**_TXT1, "consumers": (
@@ -259,7 +263,7 @@ E("ar.denda_rate_pct_per_month", group="pembayaran-pelanggan", section="denda", 
   # CR-T4 — lapisan pelanggan dicabut: tarif khusus satu pelanggan diatur di profil kreditnya (kartu pelanggan › Kredit).
   help="Persen denda per bulan atas tagihan yang lewat jatuh tempo, dihitung harian (30 hari = 1 bulan). Isi 0 = "
        "tidak ada denda. Untuk pelanggan tertentu, atur di kartu pelanggan (Aturan denda).",
-  impact="Mengubah nota denda dan kolom 'Denda' pada laporan Umur Piutang.",
+  impact="Mengubah nota denda dan kolom 'Denda' pada laporan Umur Piutang. " + KALIMAT_BERTANGGAL,
   example="Outstanding Rp 10.000.000 · telat 45 hari · 2%/bulan → denda Rp 300.000",
   consumers=("services/penalty_service.py:penalty_policy", "services/ar_aging_service.py:get_ar_config"),
   related=("ar.grace_days",), risk="medium",
@@ -272,7 +276,7 @@ E("ar.grace_days", group="pembayaran-pelanggan", section="denda", type="duration
   label="Masa tenggang sebelum denda",
   help="Jumlah hari setelah jatuh tempo yang masih bebas denda. Untuk pelanggan tertentu, atur di kartu pelanggan "
        "(Aturan denda). Isi 0 = denda dihitung sejak hari pertama lewat jatuh tempo.",  # KF-T5, CR-T4
-  impact="Hari keterlambatan dikurangi masa tenggang sebelum denda dihitung.",
+  impact="Hari keterlambatan dikurangi masa tenggang sebelum denda dihitung. " + KALIMAT_BERTANGGAL,
   example="Tenggang 7 hari · telat 10 hari → denda hanya dihitung 3 hari",
   consumers=("services/penalty_service.py:penalty_policy", "services/ar_aging_service.py:get_ar_config"),
   related=("ar.denda_rate_pct_per_month",), risk="low",

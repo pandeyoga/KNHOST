@@ -24,6 +24,7 @@ import LoadingLine from "../../../components/LoadingLine";
 import OkNotice from "../../../components/OkNotice";
 import { askConfirm } from "../../../services/confirmService";
 import SettingEditor from "./SettingEditor";
+import BerlakuSejakModal from "./BerlakuSejakModal";   // G3-B (P1-I3) — kunci bertanggal: pilih Berlaku sejak
 import { cleanCfgText, configApi, formatValue } from "./configApi";
 
 export const KATA = {
@@ -58,6 +59,7 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [tanyaTanggal, setTanyaTanggal] = useState(false);
   const own = punyaNilai(item.layer_value);
   const canEdit = item.can_edit === true;
   const nilaiAwal = own ? item.layer_value : item.inherited_value;
@@ -68,11 +70,15 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
   const buka = () => { setDraft(undefined); setReason(""); setError(null); setEditing(true); };
   const tutup = () => { setEditing(false); setDraft(undefined); setReason(""); setError(null); };
 
-  const simpan = async () => {
+  const simpan = async (berlakuSejak = "") => {
+    // G3-B (P1-I3) — kunci bertanggal: dialog "Berlaku sejak" dulu (bawaan hari ini).
+    if (item.bertanggal && !berlakuSejak) { setTanyaTanggal(true); return; }
     setBusy(true);
     setError(null);
     try {
-      await configApi.save([{ key: item.key, value: nilai, scope_type: scopeType, scope_id: scopeId, reason: reason.trim() }]);
+      await configApi.save([{ key: item.key, value: nilai, scope_type: scopeType, scope_id: scopeId, reason: reason.trim(),
+        ...(berlakuSejak ? { effective_from: berlakuSejak } : {}) }]);
+      setTanyaTanggal(false);
       tutup();
       await onDone("Aturan khusus tersimpan.");
     } catch (e) {
@@ -122,7 +128,7 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
             placeholder={item.requires_reason ? "Alasan perubahan (wajib untuk aturan berisiko tinggi)" : "Alasan perubahan (opsional)"}
             data-testid={`${tid}-reason`} />
           <div className="cfg-edit-actions">
-            <button type="button" className="btn-primary btn-sm" onClick={simpan} disabled={busy || kurangAlasan}
+            <button type="button" className="btn-primary btn-sm" onClick={() => simpan()} disabled={busy || kurangAlasan}
               data-testid={`${tid}-save`}>
               <Save size={13} /> {busy ? "Menyimpan…" : "Simpan"}
             </button>
@@ -143,6 +149,12 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
             </button>
           ) : null}
         </div>
+      ) : null}
+      {item.bertanggal ? (
+        <BerlakuSejakModal open={tanyaTanggal} label={cleanCfgText(item.label)}
+          dari={formatValue(item, own ? item.layer_value : item.inherited_value)} ke={formatValue(item, nilai)}
+          untuk={scopeLabel} busy={busy} onCancel={() => setTanyaTanggal(false)} onConfirm={(tgl) => simpan(tgl)}
+          testId={`${tid}-berlaku`} />
       ) : null}
     </article>
   );
