@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 9facc68 pada 2026-11-30 -->
+<!-- Dihasilkan dari commit: 6c717da pada 2026-11-30 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -393,7 +393,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `cash_holding_service.py` | 735 | PM-T4 (PM-06, K-36) — tunai yang diterima sales dicatat sebagai TITIPAN di tangan pencatatnya sampai disetor. |
 | `cash_ledger.py` | 443 | PK-20 (SL-11, `02_STANDAR.md` §1 P5) — SATU pembuat transaksi kas (`cash_transactions`). |
 | `cash_out_request_service.py` | 572 | Kas & Bank bagian 2 (C6) — **pengajuan kas keluar manual** (`cash_out_requests`, nomor `PKK-`). |
-| `cash_voucher_service.py` | 442 | G5-C (BK-1, permintaan pemilik N13 + tambahan pemilik 1; keputusan O7-3, O7-4) — **Bukti Kas Keluar / Masuk |
+| `cash_voucher_service.py` | 454 | G5-C (BK-1, permintaan pemilik N13 + tambahan pemilik 1; keputusan O7-3, O7-4) — **Bukti Kas Keluar / Masuk |
 | `cashflow_forecast_service.py` | 133 | FINANCE — Proyeksi Arus Kas (Cash Flow Forecast) (EPIC P1-3). |
 | `catalog_access.py` | 53 | Pagar bersama template, SKU, media dan relasi R&D. Produk tetap SHARED. |
 | `catalog_rules.py` | 102 | Kontrak murni induk/axis/SKU; digunakan R&D, generator, editor dan impor. |
@@ -587,7 +587,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `makloon_issue_rolls.py` | 223 | Issue bahan makloon PER ROLL — kasus klien "20 roll Esmica Blue dikirim untuk dicelup hitam". |
 | `makloon_loss_service.py` | 278 | L01 (keputusan owner 2026-10-16) — SUSUT / HILANG BAHAN DI MITRA untuk MKO batal. |
 | `makloon_material_ledger.py` | 114 | L04 LN-043 — buku bahan makloon per MKO: forecast · dicadangkan · dikirim/di mitra · terpakai · kembali · susu |
-| `makloon_order_service.py` | 2762 | M3 + FASE D — Makloon Order service: orkestrasi transaksi subkontrak (Procure→Process→Pay). |
+| `makloon_order_service.py` | 2776 | M3 + FASE D — Makloon Order service: orkestrasi transaksi subkontrak (Procure→Process→Pay). |
 | `makloon_perkiraan_service.py` | 259 | G5-D (MK-5, N12-01 / N12-04; keputusan O12-2, O12-4) — Perkiraan Hasil Jadi: "saya punya benang A / greige A,  |
 | `makloon_recap_service.py` | 106 | L01 — REKAP SUSUT & KLAIM PER MITRA MAKLOON (baca saja). |
 | `makloon_receipt_qc.py` | 199 | Hasil langkah TERAKHIR Order Makloon = barang masuk gudang, diperlakukan seperti barang PO. |
@@ -640,8 +640,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `penjualan_saya_service.py` | 140 | G4-E (N2-b; keputusan pemilik O1-1, O1-6, O1-7) — layar "Penjualan Saya": pesanan, retur, dan outstanding mili |
 | `period_unlock_service.py` | 295 | FASE G-5 — UNLOCK PERIODE BEROTORITAS ("wajib dua orang & menutup sendiri"). |
 | `periodic_posting.py` | 64 | PK-22 (FY-02, keputusan K-13) — tanggal buku jurnal PERIODIK: gaji, penyusutan aset, dan akrual insentif. |
-| `petty_expense_service.py` | 852 | G5-C (KK-1, permintaan pemilik N8 + N14; keputusan O7-1, O7-2, O7-6) — **pengeluaran kas kecil** (`petty_expen |
-| `petty_float_service.py` | 482 | Kas & Bank bagian 3 (C2) — **dana tetap kas kecil**: posisi per rekening dan **isi ulang** terkunci. |
+| `petty_expense_service.py` | 892 | G5-C (KK-1, permintaan pemilik N8 + N14; keputusan O7-1, O7-2, O7-6) — **pengeluaran kas kecil** (`petty_expen |
+| `petty_float_service.py` | 486 | Kas & Bank bagian 3 (C2) — **dana tetap kas kecil**: posisi per rekening dan **isi ulang** terkunci. |
 | `placement_rules.py` | 304 | P02 (IMP-22/24/25) — evaluator penempatan BERSAMA untuk semua jalur (putaway manual, scan |
 | `po_amendment_service.py` | 386 | Phase 7.2 — PO Amendment / Version History (logic extracted from router). |
 | `po_board_service.py` | 640 | FASE P — **PAPAN PO PER LINI** (progres tahap seperti kertas kerja MD). |
@@ -681,7 +681,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `receiving_uom_service.py` | 525 | FASE F-1 — PENERIMAAN BERBASIS **SATUAN SUPPLIER** (lanjutan Fase B & Fase E). |
 | `redaksi_respons.py` | 113 | G3-C — SATU middleware redaksi respons JSON (12-NM-07; audit 07 §5.2): atribut stok (L01 `field_visibility`),  |
 | `registration_freeze.py` | 156 | PREP-B (K-OPN-03) — pembekuan gerakan roll selama pendaftaran awal gedung. |
-| `reimbursement_service.py` | 1133 | G5-C (KK-1, permintaan pemilik N14; keputusan O7-1, O7-5) — **klaim reimbursement karyawan tanpa uang muka** |
+| `reimbursement_service.py` | 1157 | G5-C (KK-1, permintaan pemilik N14; keputusan O7-1, O7-5) — **klaim reimbursement karyawan tanpa uang muka** |
 | `reminder_policy.py` | 337 | KP-T7 — pengingat terjadwal yang bisa diatur: PENERIMA dan AMBANG per PT. |
 | `repair_order_service.py` | 427 | UAT 24 Okt (P7) — dokumen Perbaikan (`repair_orders`, nomor RPR-…): roll jadi yang cacat / warnanya meleset |
 | `report_basis.py` | 483 | PK-41 (RP-01, RP-03, RP-05, RP-06, RP-11, RP-12; keputusan K-16) — dasar hitung laporan pendukung. |
@@ -851,7 +851,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `desks` | 15 | 1504 |
 | `documents` | 48 | 4619 |
 | `export` | 9 | 700 |
-| `finance` | 167 | 37499 |
+| `finance` | 167 | 37514 |
 | `home` | 6 | 1234 |
 | `hr` | 39 | 7625 |
 | `incentive` | 17 | 4411 |
@@ -866,7 +866,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `notifications` | 1 | 55 |
 | `orders` | 33 | 5180 |
 | `pdf` | 5 | 1080 |
-| `pettycash` | 17 | 4579 |
+| `pettycash` | 17 | 4603 |
 | `pos` | 26 | 2977 |
 | `pricing` | 1 | 151 |
 | `production` | 3 | 779 |
@@ -876,7 +876,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `sales` | 100 | 16650 |
 | `sales_admin` | 15 | 2512 |
 | `samples` | 12 | 1125 |
-| `settings` | 73 | 13958 |
+| `settings` | 73 | 13979 |
 | `tanya` | 27 | 2500 |
 | `todo` | 6 | 686 |
 | `transfers` | 1 | 20 |
@@ -909,9 +909,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `frontend/src/features/purchasing/makloon/MakloonWizard.jsx` | 671 | 500 |
 | `frontend/src/features/wms/OutboundScanInterface.jsx` | 658 | 500 |
 | `frontend/src/features/purchasing/PurchaseReturns.jsx` | 652 | 500 |
-| `frontend/src/features/finance/bank/ReconLinesTable.jsx` | 640 | 500 |
+| `frontend/src/features/finance/bank/ReconLinesTable.jsx` | 641 | 500 |
 | `frontend/src/features/wms/InventoryStockView.jsx` | 618 | 500 |
-| `frontend/src/features/pettycash/ReimbursementView.jsx` | 611 | 500 |
+| `frontend/src/features/pettycash/ReimbursementView.jsx` | 616 | 500 |
 | `frontend/src/features/incentive/IncentiveSheetDetail.jsx` | 596 | 500 |
 | `frontend/src/features/finance/TaxCenterView.jsx` | 595 | 500 |
 | `frontend/src/features/finance/TaxInvoices.jsx` | 594 | 500 |
