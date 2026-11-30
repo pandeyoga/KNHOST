@@ -20,6 +20,8 @@ import { usePagedList } from "../../../hooks/usePagedList";
 import apiErrorText from "../../../utils/apiError";
 import ExpenseVendorDetail from "./ExpenseVendorDetail";
 import ExpenseVendorModal from "./ExpenseVendorModal";
+import ExpenseBillModal from "../../purchasing/ExpenseBillModal";   // G4-C T10 — Buat tagihan biaya dari rincian
+import EntityGatedButton from "../../../components/EntityGatedButton";
 
 const STATUS = [{ key: "active", label: "Aktif" }, { key: "inactive", label: "Nonaktif" }, { key: "", label: "Semua" }];
 const CSV = [
@@ -29,7 +31,7 @@ const CSV = [
   { header: "Termin", get: (v) => v.payment_term_code }, { header: "Status", get: (v) => (v.status === "inactive" ? "Nonaktif" : "Aktif") },
 ];
 
-export default function ExpenseVendorsView({ currentUser }) {
+export default function ExpenseVendorsView({ currentUser, selectedEntity = "all" }) {
   const perms = currentUser?.permissions;
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("active");
@@ -37,6 +39,7 @@ export default function ExpenseVendorsView({ currentUser }) {
   const [open, setOpen] = useState(null);
   const [detailErr, setDetailErr] = useState("");
   const [notice, setNotice] = useState("");
+  const [tagihanUntuk, setTagihanUntuk] = useState("");   // G4-C T10 — id pemasok untuk pop-up Buat tagihan biaya
   const [err, setErr] = useState("");
   const params = useMemo(() => (status ? { status } : {}), [status]);
   const paged = usePagedList("/expense-vendors", { pageSize: 20, params, search: q });
@@ -121,9 +124,16 @@ export default function ExpenseVendorsView({ currentUser }) {
         <DetailModal onClose={() => { setOpen(null); setDetailErr(""); }} label="Rincian pemasok non-produk"
           testId="expense-vendor-detail-modal" framed>
           <ExpenseVendorDetail vendor={open} error={detailErr} currentUser={currentUser}
-            onRetry={() => open && muatRincian(open)} onEdit={() => setForm(open)} onToggle={() => ubahStatus(open)} />
+            onRetry={() => open && muatRincian(open)} onEdit={() => setForm(open)} onToggle={() => ubahStatus(open)}
+            extra={open && open.status !== "inactive" && can(currentUser?.permissions, "expense_bill", "create") ? (
+              <EntityGatedButton selectedEntity={selectedEntity} what="membuat tagihan biaya" className="primary-button btn-sm"
+                data-testid="expense-vendor-create-bill" onClick={() => setTagihanUntuk(open.id)}>
+                <Plus size={13} aria-hidden="true" /> Buat tagihan</EntityGatedButton>) : null} />
         </DetailModal>
       )}
+      <ExpenseBillModal open={!!tagihanUntuk} vendorId={tagihanUntuk} selectedEntity={selectedEntity}
+        onClose={() => setTagihanUntuk("")}
+        onCreated={(_b, msg) => { setTagihanUntuk(""); setNotice(`${msg} Ajukan dari Hutang › Tagihan.`); if (open) muatRincian(open); }} />
       <ExpenseVendorModal open={form !== null} vendor={form && form.id ? form : null} onClose={() => setForm(null)}
         onSaved={(v, msg) => { setForm(null); setNotice(msg); paged.refresh(); if (open) setOpen(v); }} />
     </div>

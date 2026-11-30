@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
-from core_utils import new_id, now_iso, safe_doc, timeline_entry
+from core_utils import new_id, now_iso, rupiah, safe_doc, timeline_entry
 from db import db
 
 BILL_TYPE = "expense"
@@ -123,9 +123,8 @@ async def _ppn(entity_id: str, bill_date: str, tax_mode: str, ppn_amount: Any, d
         raise HTTPException(status_code=400, detail="Isi nominal PPN sesuai faktur, atau pilih tanpa PPN.")
     batas = math.ceil(dpp_sen * tarif / 100)
     if ppn_sen > batas:
-        raise HTTPException(status_code=400, detail=(f"PPN Rp {ppn_sen / 100:,.0f} melebihi {tarif:g}% dari DPP "
-                                                     f"(paling banyak Rp {batas / 100:,.0f}, tarif PPN pada {bill_date})."
-                                                     .replace(",", ".")))
+        raise HTTPException(status_code=400, detail=(f"PPN {rupiah(ppn_sen / 100)} melebihi {tarif:g}% dari DPP "
+                                                     f"(paling banyak {rupiah(batas / 100)}, tarif PPN pada {bill_date})."))
     return round(ppn_sen / 100, 2)
 
 
@@ -185,7 +184,7 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> D
             "payments": [], "attachments": [], "created_by": actor.get("name", ""), "created_by_id": actor.get("id", ""),
             "editors": [actor.get("id", "")], "timeline": [timeline_entry(
                 "created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),
-                f"{isi['supplier_name']} · Rp {isi['grand_total']:,.0f}".replace(",", "."))],
+                f"{isi['supplier_name']} · {rupiah(isi['grand_total'])}")],
             "created_at": now, "updated_at": now}
     await db.vendor_bills.insert_one(dict(bill))
     await audit(actor.get("name", ""), "expense_bill_created", "vendor_bill", bill["id"],
@@ -217,8 +216,7 @@ async def ubah(bill: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
         {"id": bill["id"], "status": {"$in": list(UBAH_DIBOLEHKAN)}},
         {"$set": {**isi, "updated_at": now_iso()}, "$addToSet": {"editors": actor.get("id", "")},
          "$push": {"timeline": timeline_entry("edited", "Draf tagihan biaya diubah", actor.get("name", ""),
-                                              f"Rp {sebelum['grand_total'] or 0:,.0f} → Rp {isi['grand_total']:,.0f}"
-                                              .replace(",", "."))}},
+                                              f"{rupiah(sebelum['grand_total'] or 0)} → {rupiah(isi['grand_total'])}")}},
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not baru:
         raise HTTPException(status_code=409, detail="Tagihan baru saja diajukan orang lain. Muat ulang.")
@@ -456,8 +454,14 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
     return safe_doc(baru)
 
 
+_KOLOM_PEMASOK = ("id", "code", "name", "default_expense_account_code", "payment_term_code")
+
+
 async def meta(entity_id: str) -> Dict[str, Any]:
-    """Isian form: sakelar & lampiran PT, akun beban PT (kode & nama), tarif PPN hari ini (layar menghitung saran)."""
+    """Isian form: sakelar & lampiran PT, akun beban PT (kode & nama), tarif PPN hari ini (layar menghitung saran).
+    G4-C T10 — `pemasok`: pilihan pemasok non-produk AKTIF (id, kode, nama, akun beban bawaan, termin) supaya pembuat
+    tagihan biaya tidak butuh izin master `vendor_biaya.view`."""
+    from services import vendor_kind as vk
     from services.config_resolver import value_of
     from services.expense_vendor_service import pilihan_akun_beban
     from services.tax_config_service import tax_settings
@@ -467,4 +471,7 @@ async def meta(entity_id: str) -> Dict[str, Any]:
             "wajib_lampiran": bool(await value_of(K_LAMPIRAN, {"entity_id": pt})),
             "kontrol": await dc.nilai_aksi(AKSI_KONTROL, pt),   # "Di atas Rp … perlu disetujui orang lain"
             "akun_beban": await pilihan_akun_beban(pt or None),
+            "pemasok": [{k: v.get(k) or "" for k in _KOLOM_PEMASOK} async for v in db.suppliers.find(
+                {**vk.Q_NON_PRODUK, "status": {"$ne": "inactive"}}, {"_id": 0, **{k: 1 for k in _KOLOM_PEMASOK}}
+            ).sort("name", 1)],
             "ppn_rate": float((await tax_settings(pt))["ppn_rate"] or 0) if pt else 0.0}

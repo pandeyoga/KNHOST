@@ -72,8 +72,15 @@ async def create_expense_vendor(payload: ExpenseVendorIn, request: Request) -> D
 
 @router.get("/expense-vendors/{vendor_id}")
 async def get_expense_vendor(vendor_id: str, request: Request) -> Dict[str, Any]:
-    await require_permission(request, "vendor_biaya", "view")
-    return await evs.ambil(vendor_id)
+    """Rincian pemasok non-produk. G4-C T10 — `per_pt`: sisa tagihan biaya per PT dalam cakupan sesi, hanya bagi
+    pemegang `expense_bill.view` (nominal hutang biaya; tanpa izin itu kuncinya tidak dikirim)."""
+    actor = await require_permission(request, "vendor_biaya", "view")
+    out = await evs.ambil(vendor_id)
+    if await has_permission(actor, "expense_bill", "view"):
+        from entity_scope import entity_ctx, resolve_list_scope
+        q = resolve_list_scope("vendor_bills", {"supplier_id": vendor_id}, await entity_ctx(request), None)
+        out["per_pt"] = await evs.hutang_biaya_per_pt(vk.saring_tagihan(q, (vk.BIAYA,)))
+    return out
 
 
 @router.patch("/expense-vendors/{vendor_id}")

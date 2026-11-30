@@ -104,6 +104,20 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     return safe_doc(doc)
 
 
+async def hutang_biaya_per_pt(scope_q: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """G4-C T10 — sisa tagihan biaya terbuka per PT (`vendor_bill_service.open_payables`, saringan pemanggil sudah
+    memuat pemasok, cakupan PT, dan jenis Hutang Biaya). → `[{entity_id, bill_count, outstanding}]` urut PT."""
+    from core_utils import from_cents, to_cents
+    from services.vendor_bill_service import open_payables
+    per: Dict[str, Dict[str, int]] = {}
+    for it in await open_payables(scope_q):
+        e = it["bill"].get("entity_id") or ""
+        row = per.setdefault(e, {"n": 0, "sen": 0})
+        row["n"] += 1
+        row["sen"] += to_cents(it["fin"]["outstanding"])
+    return [{"entity_id": e, "bill_count": v["n"], "outstanding": from_cents(v["sen"])} for e, v in sorted(per.items())]
+
+
 async def ambil(vendor_id: str) -> Dict[str, Any]:
     doc = await db.suppliers.find_one({"id": vendor_id, **vk.Q_NON_PRODUK}, {"_id": 0})
     if not doc:

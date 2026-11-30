@@ -18,11 +18,14 @@ import PaySupplierModal from "../finance/payments/PaySupplierModal";
 import { isZeroMetric } from "../../components/ListPageParts";
 import { JournalStatusBar } from "../../components/JournalStatusBadge";   // PK-18 — status jurnal tagihan
 import { BudgetCheckNotice } from "../../components/BudgetCheckNotice";   // PK-39 — tagihan tanpa PO
+import { ExpenseBillAttachments, ExpenseBillLines, tagihanBiaya } from "./ExpenseBillParts";   // G4-C T10
 
 /**
  * VendorBillDetailPanel (Fase 5.2) — detail bill: 3-way match, keuangan, aksi.
  * MN-T3 (b) — tombol "Bayar" (pemegang `vendor_bill.pay`) membuka satu form `PaySupplierModal`; panel isian bayar
  * yang dulu diselipkan di sini (PK-05) dihapus — pintu server tetap sama.
+ * G4-C T10 — tagihan BIAYA (`bill_type="expense"`, pemasok non-produk): izin per jenis `expense_bill.*` (server
+ * `_izin_jenis`), baris uraian + akun beban, lampiran faktur, tanpa 3-way match/PO; "Ajukan" = POST …/submit.
  */
 function StatusPill({ status }) {
   const map = {
@@ -49,10 +52,13 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
     submit: useIntentKey("vbsub"), approve: useIntentKey("vbapv"),
     reject: useIntentKey("vbrej"), cancel: useIntentKey("vbcan"),
   };
-  const canPay = can(currentUser?.permissions, "vendor_bill", "pay");   // = POST /vendor-bills/{id}/pay
+  // G4-C T10 — izin per jenis hutang: tagihan biaya = `expense_bill.*`, tagihan pemasok = `vendor_bill.*` (sama dengan server).
+  const biaya = tagihanBiaya(bill);
+  const modul = biaya ? "expense_bill" : "vendor_bill";
+  const canPay = can(currentUser?.permissions, modul, "pay");   // = POST /vendor-bills/{id}/pay
   // Pelatihan keuangan 18 Nov (temuan F11) — Kirim & Batalkan = `vendor_bill.update` (POST …/submit, …/cancel). Dulu tampil
   // untuk semua peran: Finance (izin lihat & bayar, K-17) menekan Batalkan lalu ditolak 403 di server.
-  const canUpdate = can(currentUser?.permissions, "vendor_bill", "update");
+  const canUpdate = can(currentUser?.permissions, modul, "update");
   const { entities } = useEntityScope();
   // Fase 4 · R3 — galat aksi juga tampil DI DALAM pop-up (bilah halaman `onError` tertutup lapisan DetailModal).
   const [err, setErr] = useState("");
@@ -107,11 +113,12 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-[15px] font-bold" data-testid="vb-detail-number">{bill.bill_number}</h2>
               <StatusPill status={bill.status} />
-              <MatchPill status={bill.match_status} />
+              {!biaya && <MatchPill status={bill.match_status} />}
               <AskKnButton type="vendor_bill" id={bill.id} label={bill.bill_number} />
             </div>
-            <p className="text-[11.5px] text-[#6B6B73] mt-0.5">
-              {bill.supplier_name} · PO {bill.po_number} · {bill.match_mode === "received" ? "basis diterima" : "basis dipesan"}
+            <p className="text-[11.5px] text-[#6B6B73] mt-0.5" data-testid="vb-detail-subtitle">
+              {biaya ? `${bill.supplier_name} · Tagihan biaya (pemasok non-produk)`
+                : `${bill.supplier_name} · PO ${bill.po_number} · ${bill.match_mode === "received" ? "basis diterima" : "basis dipesan"}`}
               {bill.supplier_invoice_no ? ` · Inv: ${bill.supplier_invoice_no}` : ""}
             </p>
           </div>
@@ -153,16 +160,18 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
               </ul>
             </div>
           )}
+          {biaya && <ExpenseBillAttachments bill={bill} canUpload={canUpdate} onUploaded={() => onAction?.("attachment", bill)} />}
           {exceptions.length === 0 && bill.match_status === "matched" && (
             <div className="flex items-center gap-1.5 text-[11.5px] text-green-700" data-testid="vb-match-clean">
               <CheckCircle2 size={14} /> 3-way match bersih: qty & harga sesuai PO/penerimaan.
             </div>
           )}
 
-          <GrnDocVariance poId={bill.po_id || ""} mkoId={bill.po_id ? "" : bill.makloon_order_id || ""} stepSeq={bill.step_seq ?? null} testId="vb-grn-variance" />
+          {!biaya && <GrnDocVariance poId={bill.po_id || ""} mkoId={bill.po_id ? "" : bill.makloon_order_id || ""} stepSeq={bill.step_seq ?? null} testId="vb-grn-variance" />}
+          {biaya && <ExpenseBillLines bill={bill} />}
           {/* Items table */}
           {/* Fase 4 · R3 — tabel baris bergulir di dalam kotaknya sendiri di HP (tidak melebarkan pop-up). */}
-          <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
+          {!biaya && <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
             <div className="min-w-[640px]">
               <div className="grid grid-cols-[1.6fr_78px_78px_82px_84px_110px_110px] px-2.5 py-1.5 bg-[#FAFBFC] text-[10px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
                 <span>Produk</span><span className="text-right">Pesan</span><span className="text-right">Terima</span>
@@ -184,9 +193,9 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
                 <span className="text-[11.5px] font-bold tabular-nums text-right">{formatCurrency(bill.grand_total)}</span>
               </div>
             </div>
-          </div>
+          </div>}
 
-          <VendorBillPayments bill={bill} canVoid={can(currentUser?.permissions, "vendor_bill", "pay")} onAction={onAction} onError={onError} />
+          <VendorBillPayments bill={bill} canVoid={canPay} onAction={onAction} onError={onError} />
 
           {/* Timeline */}
           {(bill.timeline || []).length > 0 && (
@@ -210,7 +219,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
           {bill.status === "draft" && canUpdate && (
             <>
               <button data-testid="vb-action-cancel" onClick={() => cancelBill()} disabled={busy} className="secondary-button"><Ban size={13} /> Batalkan</button>
-              <button data-testid="vb-action-submit" onClick={() => act("submit")} disabled={busy} className="primary-button"><Send size={13} /> Kirim</button>
+              <button data-testid="vb-action-submit" onClick={() => act("submit")} disabled={busy} className="primary-button"><Send size={13} /> {biaya ? "Ajukan" : "Kirim"}</button>
             </>
           )}
           {bill.status === "pending_approval" && canApprove && (
