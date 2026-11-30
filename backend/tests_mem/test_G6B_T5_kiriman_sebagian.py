@@ -637,3 +637,39 @@ async def test_G6B_T5_U26_tutup_tanpa_roll_tambahan_tidak_membuka_qc_kosong(klie
     assert s["status"] == "received" and not s.get("receipt_qc")
     assert (s["partial_receipts"][0].get("receipt_qc") or {}).get("task_ids")
     assert await db.wms_tasks.count_documents({"mko_id": mko}) == tugas
+
+
+async def test_G6B_T5_U27_f1_lanjut_sesudah_gagal_tidak_kehilangan_bahan(klien, kepala_admin, db, rantai, monkeypatch):
+    """Tinjauan ulang G6-B R2 (M4): kiriman f = 1 gagal SESUDAH bahan di mitra habis dikonsumsi tetapi sebelum kemajuan
+    saga tersimpan; admin melepas kunci lalu GRN yang sama ditutup ulang → bahan TIDAK terbaca 0 (nilai kiriman tetap
+    bahan 40.000.000 + jasa 5.000.000), mutasi pemakaian tidak kembar, WIP SPK 0, rekon MK-1 tidak bergeser."""
+    from fastapi import HTTPException
+
+    from services import atomic_claim as saga
+    from services import makloon_kiriman_service as mks
+    d = rantai
+    awal = await rekon_wip()
+    asli = mks._konsumsi
+
+    async def mati_sesudah_konsumsi(*a, **k):
+        await asli(*a, **k)
+        raise HTTPException(status_code=500, detail="proses mati sesudah bahan dikonsumsi (uji)")
+
+    gid = f"grn_g6bt5m4_{uuid.uuid4().hex[:8]}"
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        monkeypatch.setattr(mks, "_konsumsi", mati_sesudah_konsumsi)
+        with pytest.raises(HTTPException):
+            await kiriman(db, d, mko, 5_000, grn_id=gid)
+        monkeypatch.setattr(mks, "_konsumsi", asli)
+        assert await sisa_mitra(db, mko) == (0.0, 0.0)          # bahan sudah habis sebelum gagal
+        await saga.release("makloon_orders", mko)               # admin melepas kunci (Pengaturan › Kunci Saga)
+        await kiriman(db, d, mko, 5_000, grn_id=gid)
+    s = await langkah(db, mko)
+    k = s["partial_receipts"][0]
+    assert (k["fraction"], k["consumed_qty"], k["material_value"], k["value"]) == \
+        (1.0, 1_000.0, 40_000_000.0, 45_000_000.0)
+    pakai = await db.inventory_movements.find({"source_document": s["issue_ref"], "movement_type": "subcon_consume"},
+                                              {"_id": 0, "roll_id": 1}).to_list(50)
+    assert pakai and len(pakai) == len({m["roll_id"] for m in pakai})
+    assert await wip_spk(db, mko) == 0.0 and await rekon_wip() == awal

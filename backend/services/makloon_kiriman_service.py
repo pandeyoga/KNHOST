@@ -69,27 +69,38 @@ def _rencana_konsumsi(rolls: List[Dict[str, Any]], f: float) -> List[Dict[str, A
 
 
 async def _konsumsi(ref: str, rencana: List[Dict[str, Any]], f: float, op_id: str, gl_ref: str) -> Dict[str, Any]:
-    """Kurangi bahan di mitra sesuai RENCANA yang sudah dipotret di kemajuan saga. f = 1 → retire semua
-    (`consume_subcon_by_ref`). Selain itu panjang tiap roll `subcon` diturunkan bersyarat panjang lama (CAS) + satu
-    mutasi `subcon_consume` ber-id tetap per (operasi, roll); saldo segmen dibangun ulang. Lanjutan sesudah proses mati
-    di tengah: roll yang SUDAH bernilai `baru` dihitung selesai (tanpa dipotong dua kali), mutasinya tidak kembar.
+    """Kurangi bahan di mitra sesuai RENCANA yang sudah dipotret di kemajuan saga. f = 1 → tiap roll rencana di-retire
+    (status `consumed`, panjang 0, `consumed_ref`) lewat penulis status roll bersyarat status + panjang lama. Selain itu
+    panjang tiap roll `subcon` diturunkan bersyarat panjang lama (CAS). Keduanya: satu mutasi `subcon_consume` ber-id
+    tetap per (operasi, roll); saldo segmen dibangun ulang. Lanjutan sesudah proses mati di tengah: roll yang SUDAH
+    dalam keadaan akhir rencana (f < 1: panjang `baru`; f = 1: `consumed` oleh ref ini) dihitung selesai — tanpa dipotong
+    dua kali dan TANPA terbaca 0 (R2 M4: dulu f = 1 memakai `consume_subcon_by_ref` yang pada lanjutan tidak menemukan
+    roll lagi), mutasinya tidak kembar.
     → `{consumed_qty, consumed_value, lot_ids, roll_ids}`."""
-    from services import stock_bucket_service as sb
+    from services import roll_state as _rs
     from services.roll_service import rebuild_balance
-    if f >= 1:
-        return await sb.consume_subcon_by_ref(ref)
+    habis = f >= 1
     qty = 0.0
     sen = 0
     segmen = set()
     lots, ids = set(), []
     for p in rencana:
-        res = await db.inventory_rolls.update_one(
-            {"id": p["roll_id"], "status": "subcon", "bucket_ref.id": ref, "length_remaining": p["lama"]},
-            {"$set": {"length_remaining": p["baru"], "updated_at": now_iso()}})
-        if not res.modified_count:
-            kini = await db.inventory_rolls.find_one({"id": p["roll_id"]}, {"_id": 0, "status": 1,
+        if habis:
+            ok = await _rs.transition(p["roll_id"], "consumed", from_="subcon",
+                                      reason="bahan makloon terpakai (subcon_consume)", action="subcon_consume",
+                                      ref={"type": "makloon", "id": ref},
+                                      extra_filter={"bucket_ref.id": ref, "length_remaining": p["lama"]},
+                                      extra_set={"length_remaining": 0.0, "consumed_ref": ref}, rebuild=False)
+        else:
+            ok = (await db.inventory_rolls.update_one(
+                {"id": p["roll_id"], "status": "subcon", "bucket_ref.id": ref, "length_remaining": p["lama"]},
+                {"$set": {"length_remaining": p["baru"], "updated_at": now_iso()}})).modified_count
+        if not ok:
+            kini = await db.inventory_rolls.find_one({"id": p["roll_id"]}, {"_id": 0, "status": 1, "consumed_ref": 1,
                                                                             "length_remaining": 1}) or {}
-            if not (kini.get("status") == "subcon" and abs(float(kini.get("length_remaining") or 0) - p["baru"]) < 1e-6):
+            sudah = (kini.get("status") == "consumed" and kini.get("consumed_ref") == ref) if habis else \
+                (kini.get("status") == "subcon" and abs(float(kini.get("length_remaining") or 0) - p["baru"]) < 1e-6)
+            if not sudah:
                 raise HTTPException(status_code=409, detail="Bahan di mitra berubah bersamaan — tutup ulang penerimaan ini.")
         qty += p["pakai"]
         sen += p["nilai_sen"]
