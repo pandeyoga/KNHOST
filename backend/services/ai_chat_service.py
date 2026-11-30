@@ -138,7 +138,21 @@ async def _session_context(user, ctx, *, masked: bool = False) -> str:
             f"Entitas aktif: {name.get(ctx.active_entity_id, ctx.active_entity_id)} · boleh melihat: {', '.join(name.values())} · "
             f"mode: {'semua entitas' if getattr(ctx, 'view_all', False) else 'satu entitas'}\n"
             f"Hak data: margin={'ya' if margin else 'tidak'} · nilai stok={'ya' if stock else 'tidak'} · "
-            f"hanya pelanggan sendiri={'ya' if own else 'tidak'}\nVersi: {VERSIONS}" + await _glossary())
+            f"hanya pelanggan sendiri={'ya' if own else 'tidak'}\n" + await _nominal_context(user)
+            + f"Versi: {VERSIONS}" + await _glossary())
+
+
+async def _nominal_context(user) -> str:
+    """G3-C (M42 a) — kelompok nominal yang disembunyikan untuk pengguna: model diberi tahu supaya menjawab "nominal
+    disembunyikan" (angkanya sendiri sudah disamarkan sebelum hasil alat masuk ke model)."""
+    from nominal_registry import KELOMPOK
+    from services.nominal import tersembunyi_untuk
+    hidden = await tersembunyi_untuk(user)
+    if not hidden:
+        return ""
+    lbl = ", ".join(KELOMPOK[k]["label"].replace("Lihat ", "") for k in sorted(hidden))
+    return (f"Nominal disembunyikan untuk pengguna ini: {lbl}. Angka kelompok itu tampil \u201c••••\u201d; jangan "
+            "menebak, menghitung, atau menyebutkannya — jawab bahwa nominalnya disembunyikan.\n")
 
 
 async def _glossary() -> str:

@@ -261,6 +261,8 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
     if sort.get("by") and rows and sort["by"] in rows[0]:
         rows.sort(key=lambda r: (r.get(sort["by"]) is None, r.get(sort["by"]) or 0), reverse=sort.get("direction") != "asc")
     rows = strip_cost_fields(rows[:limit], sc.role)   # KN-E37 — limit berlaku untuk semua jenis
+    from services.nominal import samarkan_daftar_ai   # G3-C (M42 a) — sebelum hasil alat masuk ke model
+    rows = await samarkan_daftar_ai(rt, rows, cols, user)
     return await _save(title, cols, rows, user, session_id, "list_records", args, period=p.to_dict() if p else None)
 
 
@@ -465,7 +467,8 @@ async def get_document(args, user, ctx, session_id=None) -> Dict[str, Any]:
             slim["billing_total"] = round(total, 2)
         slim["outstanding"] = round(max(0.0, total - float(paid)), 2)   # sisa tagihan/hutang
     # Dibungkus `document` agar angka dokumen ikut menjadi sumber sah pemeriksa angka.
-    return {"document": strip_cost_fields(slim, sc.role)}
+    from services.nominal import samarkan_dokumen_ai   # G3-C (M42 a) — nominal tersembunyi tidak sampai ke model
+    return {"document": await samarkan_dokumen_ai(dt, strip_cost_fields(slim, sc.role), user)}
 
 
 # ── ops_metrics · forecast · propose_action (2026-09-28) ─────────────────────
