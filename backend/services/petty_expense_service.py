@@ -326,14 +326,16 @@ async def aturan(entity_id: str, account_id: str = "") -> Dict[str, Any]:
 
 # ── Draf ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def buat(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, idem_key: str = "") -> Dict[str, Any]:
-    """Draf pengeluaran (belum ada kas). Kunci idempotensi sama → draf yang sama (id turunan PT + kunci)."""
-    isi = await _lengkapi(entity_id, _isian(payload))
+    """Draf pengeluaran (belum ada kas). Kunci idempotensi sama → draf yang sama (id turunan PT + kunci). G5-C R1 (T1 M1)
+    — kunci dicari SEBELUM isian divalidasi ulang: kirim ulang sesudah rekening/kategori dimatikan tetap mendapat draf
+    yang sudah ada (pola `reimbursement_service.buat`)."""
     kunci = (idem_key or "").strip()[:120]
     doc_id = _id_dari_kunci(entity_id, kunci) if kunci else new_id("exp")
     if kunci:
         ada = await db[COLL].find_one({"id": doc_id}, {"_id": 0})
         if ada:
             return _bentuk(ada)
+    isi = await _lengkapi(entity_id, _isian(payload))
     now = now_iso()
     nomor = await next_doc_number(COLL, "number", "EXP-", entity_id=entity_id)
     doc = {"id": doc_id, "number": nomor, "entity_id": entity_id, **isi, "status": DRAF, "lampiran": [],

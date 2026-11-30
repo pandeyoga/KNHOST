@@ -439,3 +439,16 @@ async def test_R1_T5I2_lintas_pt_lewat_bukti_yang_sudah_ada_404(klien, db, pt, a
     with pytest.raises(HTTPException) as exc:
         await cvs.buat([ka["id"], kb["id"]], {"id": "uji", "name": "Uji"}, [pt["b"]], idem_key="g5cr1-x3")
     assert exc.value.status_code == 404 and g["number"] not in str(exc.value.detail)
+
+
+# ── T1 M1 — kirim ulang draf berkunci sama dikenali SEBELUM isian divalidasi ulang ────────────────────────────────────
+async def test_R1_T1M1_kirim_ulang_draf_sesudah_rekening_dinonaktifkan(klien, db, pt, kasir):
+    from services import petty_expense_service as pes
+    isi = {"tanggal": HARI, "account_id": KK2, "category": "atk", "uraian": "Kertas ulang R1", "amount": 10_000}
+    d = await pes.buat(isi, kasir["aktor"], pt["id"], idem_key="g5cr1-ulang")
+    await db.bank_accounts.update_one({"id": KK2}, {"$set": {"is_active": False}})
+    try:
+        d2 = await pes.buat(isi, kasir["aktor"], pt["id"], idem_key="g5cr1-ulang")
+    finally:
+        await db.bank_accounts.update_one({"id": KK2}, {"$set": {"is_active": True}})
+    assert d2["id"] == d["id"] and d2["number"] == d["number"]
