@@ -188,17 +188,33 @@ async def penahan_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> List[Dict[str,
     await tambah("uang_muka_pemasok", "supplier_prepayments",
                  {"pihak_id": sid, "status": {"$in": ["draft", "submitted", "approved", "rejected"]}},
                  "{n} uang muka pemasok belum dibayar (bayar atau batalkan dulu)")
+    # G5-B putaran 2 (NB-R7; ruling pemimpin, brief T10 "sisa uang muka/UMP/jaminan") — jaminan yang masih terbuka
+    # menahan: tercatat di kolam akun per jenis hutang (1-1420), ubah jenis menaruh dokumen berikutnya di kolam lain.
+    jaminan = await _jaminan_terbuka(sid)
+    if jaminan:
+        out.append({"jenis": "jaminan", "jumlah": jaminan,
+                    "kalimat": f"{jaminan} jaminan ke pemasok ini masih terbuka (kembalikan atau hanguskan dulu)"})
     return out
+
+
+async def _jaminan_terbuka(supplier_id: str) -> int:
+    """G5-B putaran 2 (NB-R7) — jumlah jaminan (UMP jenis `jaminan` yang sudah dibayar, PT mana pun) yang sisanya > 0."""
+    from services import supplier_advance_service as sas
+    n = 0
+    async for u in db.supplier_prepayments.find({"pihak_id": supplier_id, "jenis": "jaminan", "status": "paid"},
+                                                {"_id": 0, "id": 1, "amount": 1}):
+        if await sas.sisa_jaminan(u) > 0.005:
+            n += 1
+    return n
 
 
 async def _sisa_uang_muka(supplier_id: str) -> int:
     """G5-B — jumlah (PT, jenis hutang) yang uang muka TERSEDIA-nya untuk pemasok ini tidak nol (satu pembaca
     `supplier_advance_service.uang_muka_tersedia`, sama dengan potong bayar tagihan & kontrabon: lebih bayar, kasus, UMP
-    terjurnal, dikurangi pemakaian/potongan/pengembalian). Jaminan tidak ikut: tidak pernah dipotong otomatis, dan
-    kembali/hangusnya memakai jenis hutang dokumen UMP itu sendiri, jadi tidak tertinggal saat jenis vendor berubah."""
+    terjurnal, dikurangi pemakaian/potongan/pengembalian). Jaminan terbuka menahan lewat `_jaminan_terbuka` (NB-R7)."""
     from services import contra_bon_service as cbs
     from services import supplier_advance_service as sas
-    n = 0
+    n = 0   # jaminan terbuka dihitung terpisah (`_jaminan_terbuka`, NB-R7)
     for ent in await cbs._pt_uang_muka(supplier_id):
         for lg in (sas.USAHA, sas.BIAYA):
             if (await sas.uang_muka_tersedia(ent, supplier_id, lg))["tersedia"] > 0.005:

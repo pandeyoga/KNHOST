@@ -8,8 +8,9 @@ jalankan uji-kering, periksa keluarannya, baru `--apply`.
 Masukan: CSV dari `usulan_jenis_vendor.py --csv` dengan kolom `supplier_id` dan `jenis_baru` (hanya baris ber-`jenis_baru`
 = `non_produk` yang diproses; kolom lain diabaikan). Per baris:
 * ditolak bila pemasok tidak ada, entitas grup, sudah non-produk, atau masih punya PENAHAN ubah jenis (PO berjalan,
-  kontrabon belum selesai, kontrak aktif, nota debit belum dipotong, sisa uang muka TERSEDIA di PT mana pun, Uang Muka
-  Pemasok yang belum dibayar, voucher biaya masuk terbuka) — penahan yang SAMA dengan layar ubah jenis;
+  kontrabon belum selesai, kontrak aktif, nota debit belum dipotong, sisa uang muka TERSEDIA di PT mana pun,
+  jaminan terbuka, Uang Muka Pemasok yang belum dibayar, voucher biaya masuk terbuka) — penahan yang SAMA dengan layar
+  ubah jenis;
 * `--apply`: tulis `vendor_kind="non_produk"`, `entity_id="all"` (F4), `kind_changed_at/by`, jejak `audit_logs`
   (`supplier_kind_changed`, alasan dari `--alasan`). Tagihan, kas, dan jurnal TIDAK disentuh: tagihan lama tetap di
   Hutang Usaha sampai lunas (M21); jenis hutang tagihan dipotret saat dibuat.
