@@ -71,6 +71,8 @@ F11_INDEKS = 1   # F1-T1 — satu kwitansi per mutasi bank (`uq_bank_line_receip
 KB22_INDEKS = 1   # Kas & Bank 2 (C6) — satu pengajuan kas keluar manual per PT dan kunci kiriman (`uq_cor_idem_key`)
 #: G5-B (putaran 1, butir 1) — `uang_muka_kunci.uq_id` (kunci kolam uang muka) + `uang_muka_pemakaian.uq_id`.
 G5B_INDEKS = 2
+# G6-A (VB-3) — satu draf berulang per templat per bulan: `vendor_bills.uq_recurring_key`, `journal_proposals.uq_recurring_key`.
+G6A_INDEKS = 2
 
 
 def _info_lengkap() -> dict:
@@ -129,7 +131,8 @@ def test_U12_pembanding_indeks():
                                                     + PMT2_INDEKS + PK39_INDEKS + AGT3_INDEKS + KMT1_INDEKS
                                                     + PYT1_INDEKS + PYT2_INDEKS + CRT2_INDEKS + PMT4_INDEKS + PYT3_INDEKS
                                                     + KMT3_INDEKS + KMT4_INDEKS + KA2_INDEKS + KA6_INDEKS + BTP5_INDEKS
-                                                    + LB4_INDEKS + F11_INDEKS + KB22_INDEKS + G5B_INDEKS)
+                                                    + LB4_INDEKS + F11_INDEKS + KB22_INDEKS + G5B_INDEKS
+                                                    + G6A_INDEKS)
 
 
 async def test_U13_mode_enforce_dan_warn(aplikasi, monkeypatch):
