@@ -104,7 +104,8 @@ def jenis_terlihat_dari_izin(perms: Optional[Dict[str, Any]]) -> Tuple[str, ...]
 MODUL_LEDGER = {USAHA: "vendor_bill", BIAYA: "expense_bill"}
 NAMA_MODUL = {"vendor_bill": "Hutang Supplier & Kontrabon", "expense_bill": "Pemasok Non-produk & Tagihan Biaya",
               "contra_bon": "Hutang Supplier & Kontrabon"}
-_KATA_AKSI = {"update": "mengubah atau mengajukan", "pay": "membayar", "view": "melihat"}
+_KATA_AKSI = {"update": "mengubah atau mengajukan", "pay": "membayar", "view": "melihat", "approve": "menyetujui",
+              "reject": "menolak"}   # R2 — semua aksi pintu tagihan berkata Indonesia
 
 
 def modul_tagihan(bill: Optional[Dict[str, Any]]) -> str:
