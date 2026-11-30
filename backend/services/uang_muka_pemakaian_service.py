@@ -132,8 +132,36 @@ async def balik_bila_terbit(pid: str, alasan: str, nama: str) -> Dict[str, Any]:
     je = await _jurnal_asal(pid)
     if not je or await gl.reversal_of(je):
         return {}
-    return await gl.post_durable(COLL, pid, lambda: gl.reverse_uang_muka_pemakaian(p, reason=alasan, actor_name=nama),
-                                 source_type="uang_muka_pemakaian_reversal", source_id=pid, field="balik_gl_status")
+    hasil = await gl.post_durable(COLL, pid, lambda: gl.reverse_uang_muka_pemakaian(p, reason=alasan, actor_name=nama),
+                                  source_type="uang_muka_pemakaian_reversal", source_id=pid, field="balik_gl_status")
+    return await _pastikan_terbalik(pid, hasil)
+
+
+PESAN_BELUM_TERBALIK = ("jurnal potongan sedang dibalik proses lain atau prosesnya terhenti (penanda pembalik tertinggal) — "
+                        "pembaliknya belum terbit")
+
+
+async def _pastikan_terbalik(pid: str, hasil: Dict[str, Any]) -> Dict[str, Any]:
+    """G5-B putaran 2 (NB-R2b) — hasil pintu tahan-gagal pembalik DIPERIKSA: jurnal potongan masih hidup tanpa pembalik
+    (mis. `_reverse_once_ex` tidak membalik karena penanda `reversed_by_entry_id: "pending"` tertinggal → `post_durable`
+    menulis `not_required`) = BELUM terbalik → `balik_gl_status=failed` berkalimat (Posting Gagal jenis
+    `uang_muka_pemakaian_balik` bila pemakaiannya sudah batal). → hasil (status terkini)."""
+    from services import gl_service as gl
+    je = await _jurnal_asal(pid)
+    if not je or await gl.reversal_of(je):
+        return hasil
+    await db[COLL].update_one({"id": pid}, {"$set": {"balik_gl_status": "failed", "balik_gl_error": PESAN_BELUM_TERBALIK,
+                                                     "balik_gl_failed_at": now_iso(), "updated_at": now_iso()}})
+    return {**(hasil or {}), "gl_status": "failed", "gl_error": PESAN_BELUM_TERBALIK}
+
+
+async def retry_balik(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> None:
+    """Panel Posting Gagal (`posting_registry` jenis `uang_muka_pemakaian_balik`): ulang pembalik jurnal potongan yang
+    dibatalkan — satu pembalik."""
+    nama = (actor or {}).get("name", "") or "sistem"
+    res = await balik_bila_terbit(doc["id"], doc.get("batal_alasan") or "potongan uang muka dibatalkan", nama)
+    if (res or {}).get("gl_status") == "failed":
+        raise RuntimeError(res.get("gl_error") or "pembalik potongan uang muka masih gagal")
 
 
 METODE_POTONGAN = "uang_muka:deduction"
@@ -197,14 +225,22 @@ async def batalkan_potongan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: s
             raise
     if je:
         try:
-            await gl.post_durable(COLL, p["id"], lambda: gl.reverse_uang_muka_pemakaian(p, reason=alasan, actor_name=nama),
-                                  source_type="uang_muka_pemakaian_reversal", source_id=p["id"],
-                                  field="balik_gl_status", raise_on_fail=True)
+            hasil = await gl.post_durable(
+                COLL, p["id"], lambda: gl.reverse_uang_muka_pemakaian(p, reason=alasan, actor_name=nama),
+                source_type="uang_muka_pemakaian_reversal", source_id=p["id"], field="balik_gl_status",
+                raise_on_fail=True)
         except Exception as exc:  # noqa: BLE001 — `balik_gl_status=failed` tercatat; kunci dilepas, batal bisa diulang
             await saga.release("vendor_bills", bill["id"], token)
             raise HTTPException(status_code=409, detail=(
                 f"Jurnal pembalik potongan uang muka {bill.get('bill_number') or ''} gagal diterbitkan: {str(exc)[:200]}. "
                 "Tidak ada yang berubah; perbaiki penyebabnya lalu batalkan lagi.")) from exc
+        # G5-B putaran 2 (NB-R2b) — hasil pembalik diperiksa: belum terbalik → batal tidak selesai diam-diam.
+        if (await _pastikan_terbalik(p["id"], hasil)).get("gl_status") == "failed":
+            await saga.release("vendor_bills", bill["id"], token)
+            raise HTTPException(status_code=409, detail=(
+                f"Pembatalan potongan uang muka {bill.get('bill_number') or ''} belum bisa: {PESAN_BELUM_TERBALIK}. "
+                f"Tidak ada yang berubah. Coba lagi sebentar lagi; bila tetap, laporkan jurnal {je.get('number', '')} ke "
+                "Admin."))
     now = now_iso()
     versi = await sas.versi_kolam(p["entity_id"], p["pihak_id"], p["ledger"])
     # Tanpa jurnal: `gl_status` tidak boleh sudah `posted` (jurnal terbit sesudah pemeriksaan di atas) — 409, muat ulang.

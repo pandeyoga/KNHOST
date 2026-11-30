@@ -45,6 +45,8 @@ export const SOURCE_LABELS = {
   pindah_uang_muka_pemasok: "Pindah Saldo Uang Muka Pemasok",
   // G5-B — sama dengan backend `gl_service.JOURNAL_SOURCE_LABEL["uang_muka_pemakaian"]`.
   uang_muka_pemakaian: "Pemakaian Uang Muka Pemasok",
+  // G5-B putaran 1–2 — pembalik potongan uang muka yang dibatalkan (`JOURNAL_SOURCE_LABEL["uang_muka_pemakaian_reversal"]`).
+  uang_muka_pemakaian_reversal: "Pembalik Pemakaian Uang Muka Pemasok",
 };
 
 /** Asal roll (`acquired.via` / `origin_type`) → kalimat Indonesia. */
