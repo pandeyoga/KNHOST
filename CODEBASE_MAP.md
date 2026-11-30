@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: f29e64d pada 2026-11-30 -->
+<!-- Dihasilkan dari commit: 45ea289 pada 2026-11-30 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -283,7 +283,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `rfq.py` | 8 | 222 | `/rfqs`, `/rfqs/{rfq_id}`, `/rfqs/{rfq_id}/award`, `/rfqs/{rfq_id}/cancel`, `/rfqs/{rfq_id}/compare`, `/rfqs/{rfq_id}/quote` … |
 | `rnd.py` ⚠️>800 | 47 | 1070 | `/rnd/base-fabrics`, `/rnd/labdip-history`, `/rnd/lifecycle-board`, `/rnd/meta`, `/rnd/products/{product_id}/supplier-eligibility`, `/rnd/reports/designer-kpi` … |
 | `rnd_org.py` | 3 | 70 | `/rnd/divisions`, `/rnd/divisions/members` |
-| `saga_locks.py` | 3 | 146 | `/saga-locks`, `/saga-locks/{collection}/{doc_id}/inspect`, `/saga-locks/{collection}/{doc_id}/release` |
+| `saga_locks.py` | 3 | 181 | `/saga-locks`, `/saga-locks/{collection}/{doc_id}/inspect`, `/saga-locks/{collection}/{doc_id}/release` |
 | `sales_orders.py` ⚠️>800 | 4 | 930 | `/sales-orders`, `/sales-orders/{order_id}`, `/sales-orders/{order_id}/credit-recheck` |
 | `sales_orders_extra.py` ⚠️>800 | 26 | 1047 | `/sales-orders`, `/sales-orders/cancel-requests`, `/sales-orders/frequent-products`, `/sales-orders/preview-allocation`, `/sales-orders/preview-lots`, `/sales-orders/preview-roll-reconcile` … |
 | `sales_p04.py` | 5 | 75 | `/customers/{customer_id}/grade-rules`, `/sales-orders/{order_id}/items/{product_id}/roll-candidates`, `/sales/keep-pending`, `/sales/stock-summary` |
@@ -317,7 +317,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `uoms.py` | 5 | 186 | `/uoms`, `/uoms/vocab`, `/uoms/{uom_id}` |
 | `users.py` | 11 | 276 | `/hr-employees-available`, `/users`, `/users/count`, `/users/manageable-roles`, `/users/{user_id}`, `/users/{user_id}/reactivate` … |
 | `vehicle_logs.py` | 9 | 214 | `/vehicle-usage-logs`, `/vehicle-usage-logs/summary`, `/vehicle-usage-logs/{log_id}`, `/vehicles`, `/vehicles/{veh_id}` |
-| `vendor_bills.py` ⚠️>800 | 14 | 989 | `/purchase-orders/{po_id}/billing-context`, `/vendor-bills`, `/vendor-bills/payables/by-supplier`, `/vendor-bills/payables/by-supplier/{supplier_id}`, `/vendor-bills/payables/summary`, `/vendor-bills/status-counts` … |
+| `vendor_bills.py` ⚠️>800 | 14 | 1002 | `/purchase-orders/{po_id}/billing-context`, `/vendor-bills`, `/vendor-bills/payables/by-supplier`, `/vendor-bills/payables/by-supplier/{supplier_id}`, `/vendor-bills/payables/summary`, `/vendor-bills/status-counts` … |
 | `warehouse_sites.py` | 6 | 91 | `/warehouse-sites`, `/warehouse-sites/seed-blueprint`, `/warehouse-sites/{site_id}`, `/warehouse-sites/{site_id}/receiving` |
 | `warehouses.py` | 11 | 382 | `/warehouse-sites/{site_id}/stock-tree`, `/warehouses`, `/warehouses/{warehouse_id}`, `/warehouses/{warehouse_id}/gate-policy`, `/warehouses/{warehouse_id}/locations`, `/warehouses/{warehouse_id}/occupancy` … |
 | `wilayah.py` | 8 | 55 | `/wilayah/countries`, `/wilayah/districts`, `/wilayah/postal-code/{code}`, `/wilayah/provinces`, `/wilayah/regencies`, `/wilayah/search` … |
@@ -362,7 +362,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `ap_party_service.py` | 313 | S5 (pelatihan keuangan 18 Nov, permintaan pemilik: hutang & piutang per pihak) — **Hutang per Pemasok**. |
 | `ap_payment_service.py` | 1005 | PK-05 — Bayar hutang pemasok (faktur langsung atau kontrabon) lewat SATU pintu: niat bayar (`ap_payment_intent |
 | `app_url.py` | 90 | app_url — SATU sumber kebenaran **URL publik aplikasi** (untuk QR & tautan cetak). |
-| `approval_backlog_service.py` | 1067 | services/approval_backlog_service.py — SATU sumber "apa yang menunggu keputusan". |
+| `approval_backlog_service.py` | 1080 | services/approval_backlog_service.py — SATU sumber "apa yang menunggu keputusan". |
 | `approval_matrix_service.py` | 521 | PS-20 (D-14) — **Penegakan matriks persetujuan divisi** + antrean "Persetujuan Saya". |
 | `approval_policy_service.py` | 810 | services/approval_policy_service.py — SATU tabel kebijakan persetujuan untuk semua antrean (unit KP-T4). |
 | `approval_reminder.py` | 135 | services/approval_reminder.py — PENGINGAT HARIAN "keputusan yang menunggu Anda". |
@@ -382,7 +382,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `bank_service.py` | 908 | Bank/Cash Accounts service (EPIC7-B) — multi-akun kas & bank + rekonsiliasi. |
 | `bank_statement_parser.py` | 691 | FASE G-8 — PARSER MUTASI BANK MULTI-FORMAT. |
 | `base_fabric.py` | 58 | Kain dasar — rujukan induk master data (mis. kain polos woven yang menjadi bahan printing). |
-| `bill_payment_void_service.py` | 171 | SATU layanan "Batalkan pembayaran" tagihan pemasok / tagihan biaya (putusan pemimpin, G6-C putaran perbaikan 1 |
+| `bill_payment_void_service.py` | 176 | SATU layanan "Batalkan pembayaran" tagihan pemasok / tagihan biaya (putusan pemimpin, G6-C putaran perbaikan 1 |
 | `billing_schedule_service.py` | 589 | CR-T2 (CR-06, CR-09; keputusan K-16) — JADWAL TAGIHAN: satu tempat jatuh tempo piutang. |
 | `blanket_po_service.py` | 349 | Blanket / Contract PO service (P2 — call-off). |
 | `book_date.py` | 123 | PK-37 (GL-05, keputusan K-03) — SATU tanggal buku WIB dan kunci periode untuk dokumen, pembayaran, dan mutasi  |
@@ -401,7 +401,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `catalog_access.py` | 53 | Pagar bersama template, SKU, media dan relasi R&D. Produk tetap SHARED. |
 | `catalog_rules.py` | 102 | Kontrak murni induk/axis/SKU; digunakan R&D, generator, editor dan impor. |
 | `client_dataset_service.py` | 291 | L01 LN-011 — IMPOR DATASET CLIENT (DATA-01): artikel · tahap · jenis kain · supplier/warna. |
-| `closing_checklist.py` | 543 | PK-43 (UX-16) — DAFTAR PERIKSA SEBELUM TUTUP BUKU: angka diambil dari sistem, satu PT, satu periode. |
+| `closing_checklist.py` | 571 | PK-43 (UX-16) — DAFTAR PERIKSA SEBELUM TUTUP BUKU: angka diambil dari sistem, satu PT, satu periode. |
 | `closing_service.py` | 618 | FINANCE — Tutup Buku (Period Closing) bulanan & tahunan. |
 | `color_card_pdf.py` | 76 | Kartu Warna Pelanggan (PDF) — swatch, kode, versi supplier per warna + kop badan usaha aktif. |
 | `color_lock_service.py` | 165 | Kunci Warna Eksklusif + Penanda Warna Otomatis. |
@@ -488,7 +488,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `finance_case_service.py` | 827 | FASE G-9 — PUSAT KASUS KEUANGAN (Finance Exception Desk). |
 | `finance_tower_service.py` | 150 | FINANCE — Control Tower (Dashboard Keuangan terpadu) (EPIC P1-5). |
 | `financial_statement_service.py` | 316 | FINANCE — Laporan Keuangan (Laba-Rugi & Neraca) diturunkan dari GL. |
-| `fixed_asset_service.py` | 1982 | R6.2 — Fixed Assets & Depresiasi (straight-line) + disposal gain/loss. |
+| `fixed_asset_service.py` | 2043 | R6.2 — Fixed Assets & Depresiasi (straight-line) + disposal gain/loss. |
 | `fixed_asset_transfer_service.py` | 436 | PK-23 (FY-04) — pindah aset tetap antar-PT dan pembayarannya: dua PT atau tidak sama sekali, tidak dua kali. |
 | `fleet_service.py` | 138 | Armada internal — master kendaraan (`fleet_vehicles`, SCOPED) + ketersediaan sopir. |
 | `fulfillment_decision_service.py` | 369 | FASE E-8 (E8.10b#4 · US16) — **KEPUTUSAN PEMENUHAN** milik Admin Sales. |
@@ -584,21 +584,21 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `lot_migration.py` | 132 | FASE C — Migrasi & backfill lot (IDEMPOTEN). |
 | `lot_service.py` | 643 | FASE C — LOT KELAS SATU (`inventory_lots`) · SSOT identitas batch & genealogi. |
 | `lot_trace_service.py` | 318 | FASE C — Silsilah (genealogi), Recall, dan Label lot. |
-| `makloon_ap_service.py` | 545 | MP-T4b — hutang jasa makloon & hasil klaim (keputusan pemilik K-63, K-64, K-78…K-81, 16 Nov 2026). |
+| `makloon_ap_service.py` | 559 | MP-T4b — hutang jasa makloon & hasil klaim (keputusan pemilik K-63, K-64, K-78…K-81, 16 Nov 2026). |
 | `makloon_calc_service.py` | 269 | FASE D — ESTIMASI OUTPUT MAKLOON BERBASIS GSM (PS-03) + EVALUASI SELISIH (PS-11). |
 | `makloon_claim_service.py` | 460 | FASE D — SELISIH & KLAIM MAKLOON (PS-11 · keputusan **D-09**). |
 | `makloon_hasil_service.py` | 411 | G5-D (MK-5) — Aturan Hasil makloon: susut, sisa, dan yield per tahap, per artikel, per mitra, bertanggal. |
 | `makloon_issue_rolls.py` | 223 | Issue bahan makloon PER ROLL — kasus klien "20 roll Esmica Blue dikirim untuk dicelup hitam". |
-| `makloon_kiriman_service.py` | 383 | G6-B (MK-2; laporan 15 N9-06, usulan §2.5-6; keputusan pemilik O9-4) — kiriman hasil makloon SEBAGIAN. |
-| `makloon_loss_service.py` | 278 | L01 (keputusan owner 2026-10-16) — SUSUT / HILANG BAHAN DI MITRA untuk MKO batal. |
+| `makloon_kiriman_service.py` | 439 | G6-B (MK-2; laporan 15 N9-06, usulan §2.5-6; keputusan pemilik O9-4) — kiriman hasil makloon SEBAGIAN. |
+| `makloon_loss_service.py` | 290 | L01 (keputusan owner 2026-10-16) — SUSUT / HILANG BAHAN DI MITRA untuk MKO batal. |
 | `makloon_material_ledger.py` | 114 | L04 LN-043 — buku bahan makloon per MKO: forecast · dicadangkan · dikirim/di mitra · terpakai · kembali · susu |
-| `makloon_order_service.py` | 2858 | M3 + FASE D — Makloon Order service: orkestrasi transaksi subkontrak (Procure→Process→Pay). |
+| `makloon_order_service.py` | 2885 | M3 + FASE D — Makloon Order service: orkestrasi transaksi subkontrak (Procure→Process→Pay). |
 | `makloon_perkiraan_service.py` | 259 | G5-D (MK-5, N12-01 / N12-04; keputusan O12-2, O12-4) — Perkiraan Hasil Jadi: "saya punya benang A / greige A,  |
 | `makloon_recap_service.py` | 106 | L01 — REKAP SUSUT & KLAIM PER MITRA MAKLOON (baca saja). |
 | `makloon_receipt_qc.py` | 204 | Hasil langkah TERAKHIR Order Makloon = barang masuk gudang, diperlakukan seperti barang PO. |
 | `makloon_rekon_service.py` | 122 | G6-A T6 (MK-1; laporan `docs/audit/permintaan-pemilik-2026-11-29/15_wip_makloon_rantai.md` N9-03, N9-09, §2.6) |
 | `makloon_roll_lock.py` | 539 | FIX-9 (audit 9 Nov 2026 — B3a SSOT-4, FIX-2 §5 butir 1 & 5) — cadangan bahan makloon DIKUNCI PER ROLL. |
-| `makloon_service.py` | 185 | M1 — Makloon service: Makloon 360 + scorecard proses (dari data nyata). |
+| `makloon_service.py` | 186 | M1 — Makloon service: Makloon 360 + scorecard proses (dari data nyata). |
 | `makloon_wip_service.py` | 1042 | G2-F (MK-4 dimajukan) — stok WIP di mitra makloon: tenggat langkah, catatan progres, posisi di mitra, rantai l |
 | `marketing_cost_service.py` | 345 | COMM-04 (keputusan PG04) — realisasi biaya kampanye marketing → jurnal Beban Pemasaran. |
 | `marketing_ext.py` | 314 | marketing_ext.py — Marketing lanjutan: master Akun Sosmed per badan usaha, dashboard analitik |
@@ -656,7 +656,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `po_pricing.py` | 39 | PK-28 (IV-03) — harga neto satu baris PO: SATU hitungan untuk nilai penerimaan barang (Dr Persediaan / Cr GR/I |
 | `po_variance_task_service.py` | 194 | W2-REQ-06 — tugas keputusan MD atas selisih penerimaan PO (tunggu / amendment / short-close). |
 | `pos_recommendation_service.py` | 213 | F-4b — POS advanced recommendations, dihitung dari histori `sales_orders` (TANPA AI, TANPA koleksi baru). |
-| `posting_registry.py` | 1203 | PK-18 (GL-02, GL-12, IV-04) — registri jenis dokumen yang menjurnal: SATU tempat panel Posting Gagal membaca |
+| `posting_registry.py` | 1220 | PK-18 (GL-02, GL-12, IV-04) — registri jenis dokumen yang menjurnal: SATU tempat panel Posting Gagal membaca |
 | `pr_sourcing_service.py` | 1055 | FASE E — SOURCING PR: routing `purchase|makloon` + realisasi PR → PO / Order Makloon. |
 | `price_approval_service.py` | 270 | Sub-fase 1.7 + F1b — bagian **BERSAMA** alur Harga Khusus (`price_approvals`). |
 | `price_guard_service.py` | 172 | F1b — SATU definisi **batas bawah harga jual** (price floor) untuk seluruh sistem. |
@@ -798,7 +798,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `stock_figures.py` | 672 | FIX-2 (audit 9 Nov 2026 — B3a STK-1…14/SSOT-4/DUP-1…4, B1 UI-06/07/40) — SATU layanan angka stok. |
 | `storage_service.py` | 146 | Local filesystem storage wrapper (FASE 5 — keputusan owner: storage LOKAL). |
 | `store_credit_service.py` | 590 | R5.2 — Store Credit (Saldo Kredit Pelanggan) ledger service. |
-| `subledger_check_service.py` | 419 | G6-D T7 (kartu pihak Bagian 4, E8; rancangan §6 "Cek harian", 08-DP-K10, 08-NL-11) — CEK HARIAN BUKU PEMBANTU. |
+| `subledger_check_service.py` | 476 | G6-D T7 (kartu pihak Bagian 4, E8; rancangan §6 "Cek harian", 08-DP-K10, 08-NL-11) — CEK HARIAN BUKU PEMBANTU. |
 | `supplier_advance_cutover_service.py` | 453 | Kas & Bank bagian 4 (C8) — pindah saldo uang muka pemasok per PT: pratinjau, siapkan, setujui orang kedua, tol |
 | `supplier_advance_mode.py` | 36 | Kas & Bank bagian 4 (C8) — penanda per PT: uang muka pemasok memakai akunnya sendiri. |
 | `supplier_advance_service.py` | 805 | Kas & Bank bagian 4 (C8) — buku pembantu uang muka pemasok per PT, penahan pindah saldonya, dan daftar uang mu |
@@ -848,7 +848,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 306 | 52247 |
+| `__tests__` | 307 | 52320 |
 | `admin` | 37 | 7127 |
 | `approvals` | 9 | 1804 |
 | `catalog` | 30 | 2169 |
@@ -878,13 +878,13 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `pos` | 26 | 2977 |
 | `pricing` | 1 | 151 |
 | `production` | 3 | 779 |
-| `purchasing` | 115 | 23098 |
+| `purchasing` | 115 | 23109 |
 | `rfid` | 21 | 3697 |
 | `rnd` | 67 | 7947 |
 | `sales` | 100 | 16653 |
 | `sales_admin` | 15 | 2512 |
 | `samples` | 12 | 1125 |
-| `settings` | 73 | 13979 |
+| `settings` | 74 | 14038 |
 | `tanya` | 27 | 2500 |
 | `todo` | 6 | 686 |
 | `transfers` | 1 | 20 |
@@ -907,7 +907,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `backend/routers/purchase_orders.py` | 1098 | 800 |
 | `backend/routers/rnd.py` | 1070 | 800 |
 | `backend/routers/sales_orders_extra.py` | 1047 | 800 |
-| `backend/routers/vendor_bills.py` | 989 | 800 |
+| `backend/routers/vendor_bills.py` | 1002 | 800 |
 | `backend/routers/sales_orders.py` | 930 | 800 |
 | `backend/routers/inventory.py` | 896 | 800 |
 | `backend/routers/rfid.py` | 846 | 800 |
