@@ -23,140 +23,66 @@ def _reg_default(key: str) -> Any:
     return default_of(key)
 
 
-# Default global settings (seed sekali, lalu editable dari Admin → Pengaturan)
-DEFAULT_GLOBAL_SETTINGS: Dict[str, Any] = {
-    # LN-083 — ASUMSI sementara (menunggu owner KLR-08/KLR-09); nilai dapat diubah di Pengaturan.
-    # KF-T2 — kunci `returns.*` kini di registry (`config_catalog_ops.py`). Tabel harga per grade TIDAK ditulis di sini:
-    # bawaannya hanya di registry (`returns.grade_price_factors`), supaya tidak ada salinan kedua yang daun-daunnya
-    # (`A`, `B1`, …) tidak bisa dicocokkan gate wiring dengan pembacanya.
-    "returns": {"customer_window_days": 21, "supplier_window_days": 21,
-                "bill_first": True,
-                "supplier_reminder_days": 3},
-    # LN-024 — pembayaran antar-PT: penuh per transaksi, tanpa netting; KLX-03: cutoff/tanggal bayar/acuan configurable.
-    # KF-T2 — "belum diatur" ditulis sama dengan bawaan registry (0 / ""), bukan None; artinya tidak berubah.
-    "interco_payment": {"allow_netting": False, "require_full_payment": True,
-                        "cutoff_day": 0, "payment_day": 0, "basis": "", "reminder_days": 3},
-    "tax": {
-        "ppn_rate": 12.0,            # % — tarif resmi UU HPP (sejak 2025)
-        # F-10 Coretax — DPP Nilai Lain = 11/12 × harga jual (PMK 131/2024) untuk barang
-        # non-mewah → PPN efektif 11%. Configurable per entitas via override scope.
-        "dpp_nilai_lain": True,
-        "ppn_mode": "excluded",     # excluded = ditambah saat invoice | included
-        "efaktur_enabled": True,    # PKP terbit Faktur Pajak
-        # EPIC 7 — Pajak: butir PPh/withholding CONFIGURABLE per tax-plan perusahaan.
-        # basis: "payroll" (otomatis dari payroll pph21) | "omzet" (rate% × peredaran)
-        #        | "manual" (rekam DPP → rate% × DPP). enabled → tampil di rekap.
-        "pph_items": [
-            {"code": "pph21", "name": "PPh 21 — Karyawan", "rate": 0.0, "basis": "payroll", "enabled": True},
-            {"code": "pph23", "name": "PPh 23 — Jasa/Sewa", "rate": 2.0, "basis": "manual", "enabled": True},
-            {"code": "pph_final_pp23", "name": "PPh Final UMKM (PP23)", "rate": 0.5, "basis": "omzet", "enabled": False},
-        ],
-    },
-    "finance": {
-        "base_currency": "IDR",
-        "fiscal_year_end_month": 12,
-        "default_payment_term_code": "NET30",
-    },
-    "sales": {
-        "quotation_enabled": False,
-        "allow_partial_shipment": True,
-        # Diskon manual DIHAPUS — potongan harga hanya via Harga Khusus (special-price).
-        "allow_order_discount": False,
-        "allow_item_discount": False,
-        # AS-01 (catatan demo 2026-09) — persetujuan NILAI manajer setelah Admin Sales
-        # DITIADAKAN: alur = Sales membuat → Admin Sales verifikasi → Admin Sales
-        # konfirmasi. Persetujuan KREDIT & HARGA KHUSUS jalurnya terpisah dan TETAP.
-        "require_so_validation": False,
-    },
-    "inventory": {
-        "default_uom": "meter",
-        "min_cut_qty": 0.5,
-        # Stock Analytics — K-05 (keputusan pemilik 26 Okt 2026): kelas laju jual HANYA dari moving average
-        # penjualan (SO hidup) dengan peringkat persentil per satuan. Ambang lama fast/slow_max_days (hari sejak
-        # jual terakhir) tidak dipakai lagi.
-        "stock_analytics": {
-            "velocity_window_days": 90,  # jendela moving average qty terjual per hari
-            "best_seller_pct": 20,       # persen teratas (per satuan) = Best seller
-            "slow_moving_pct": 20,       # persen terbawah di antara SKU terjual = Slow moving
-            "new_sku_age_days": 90,      # SKU berumur < N hari = Baru (tidak diperingkat)
-        },
-        # Reorder/ROP (Fase 5) — usulan ROP dinamis berbasis kecepatan jual.
-        # ROP disarankan = rata2 jual harian × (lead_time + safety_days).
-        "reorder": {
-            "velocity_window_days": 90,
-            "safety_days": 7,
-        },
-        "intercompany_transfer_required": True,  # KN_15 D-? — jual stok entitas lain wajib transfer
-    },
-    # Fase 3 — Purchasing (Procurement)
-    "purchasing": {
-        "receive_tolerance_percent": 2.0,   # toleransi qty terima vs PO (benang ±2%)
-        "require_supplier_master": False,    # True = PO wajib pilih supplier master
-        "qc_on_receipt": True,               # Depth #3a — barang masuk → karantina dulu (inspeksi QC)
-        "price_deviation_approval_percent": 10.0,  # Depth #3 — harga PO > price-list +X% → wajib approval
-        "allow_item_discount": True,         # P0-1 — izinkan diskon per item pada PO
-        "allow_order_discount": True,        # P0-1 — izinkan diskon level order pada PO
-        "bill_qty_tolerance_percent": 0.0,   # P0-2 — toleransi qty tagih vs diterima/dipesan (3-way)
-        "bill_price_tolerance_percent": 5.0, # P0-2 — toleransi harga bill vs harga PO
-    },
-    # Fase 6.2 (P1) — QC 4-Point Inspection (grade dari poin defect; configurable)
-    "qc": {
-        "grade_thresholds": {"a_max": 20.0, "b_max": 40.0},  # poin ≤a_max=A, ≤b_max=B, >b_max=C
-        "four_point_enabled": True,          # aktifkan inspeksi 4-point per roll saat QC
-    },
-    # Fase 7.1 (P2) — Multi-Level Sequential Approval (tingkat tambahan di atas L1 dari approval_rules)
-    "approval": {
-        # extra_levels[doc_type] = level tambahan (L2, L3, …) yang aktif bila amount ≥ min_amount.
-        # Default PO: ≥500jt butuh persetujuan Direksi (role admin) SETELAH Manager (L1).
-        "extra_levels": {
-            "purchase_order": [
-                {"min_amount": 500000000, "role": "admin", "label": "Direksi"},
-            ],
-        },
-    },
-    # Sub-fase 1.7 — Allocation Policy (KN_15 §6.0) — CONFIGURABLE + CLARITY
-    "allocation": {
-        "mode": "auto",                                            # auto | assisted | manual
-        "roll_pick_sales": True,   # bila False: role SALES tidak boleh pilih roll saat checkout
-        "makloon_reserve_mode": "block",   # W2-REQ-07 — block | approve (stok cadangan makloon)
-        "priority_order": ["owner", "lot", "location", "roll_efficiency"],  # owner selalu HARD #1
-        "lot_mode": "prefer_single",                               # prefer_single | strict_single | allow_mixed
-        "lot_selection": "fifo",                                   # fifo (fefo = alias lama) | smallest_fit | largest_fit
-        "location_pref": "single_warehouse",                       # single_warehouse | nearest_customer | fewest_splits
-        "allow_intercompany": True,
-        "allow_partial": True,
-        "dye_lot_strict": False,                                   # P0-4 — paksa 1 dye lot (tekstil)
-    },
-    # EPIC 0 (F4) — UI feature flags (config-driven; dipakai sidebar "Segera Hadir")
-    "ui": {
-        "show_coming_soon": True,        # tampilkan grup "Segera Hadir" di sidebar
-        "coming_soon_collapsed": True,   # grup "Segera Hadir" default ter-collapse
-    },
-    # EPIC 0 (F5) — Role-home registry (landing view per role; configurable)
-    "role_home": {
-        "admin": "admin",
-        "manager": "reports",
-        "sales": "sales",
-        "warehouse": "operations",
-    },
-    # EPIC 7A — AR / Piutang aging + denda (late fee) — ESTIMASI informasional (tidak posting)
-    "ar": {
-        "denda_rate_pct_per_month": 2.0,   # % per bulan (prorata per 30 hari) atas saldo overdue
-        "grace_days": 0,                   # masa tenggang sebelum denda dihitung
-        "aging_buckets": [30, 60, 90],     # ambang hari aging (1-30 / 31-60 / 61-90 / 90+)
-    },
-    # EPIC 4 — Incentive Engine v2 (strategy + mekanik diskon default + margin cap)
-    "commission": {
-        "strategy": "per_sku",            # per_sku (v2, default) | achievement_tiered (arsip)
-        "incentive_unit": "meter",        # UOM dasar per_unit_amount
-        "default_margin_cap_pct": 50.0,   # komisi per-line ≤ X% margin line (margin-aware, EPIC3 WAC)
-        "discount_threshold_type": "pct", # pct | rp_per_unit — basis ambang diskon
-        "discount_threshold": 10.0,       # ambang diskon line (>= → mekanik aktif)
-        "discount_mechanic": "tier_factor",  # tier_factor | potong_rp | cutoff
-        "discount_factor": 0.5,           # tier_factor: komisi × faktor bila diskon > ambang
-        "discount_potong_rp": 0.0,        # potong_rp: kurangi per_unit_amount (Rp/unit) bila > ambang
-    },
-}
+#: G2-D (4b, audit 05-A5-1) — jalur kunci registry yang disemai ke dokumen grup `system_settings{scope:"global"}` dan
+#: menjadi lapisan dasar `get_effective_settings` (dokumen lama yang belum memuat suatu jalur tetap terbaca). NILAINYA
+#: hanya di registry (`config_registry.default_of`); dulu literal `DEFAULT_GLOBAL_SETTINGS` di berkas ini menulis ulang
+#: 70 nilai yang sama (potret uji `tests_mem/data/potret_bawaan_sebelum_G2D.json`). Kunci tabel ditulis di tingkat
+#: kuncinya (`approval.extra_levels`), bukan daunnya.
+JALUR_BAWAAN_GLOBAL = (
+    # LN-083 / KF-T2 — retur (tabel harga per grade hanya di registry `returns.grade_price_factors`, tidak disemai).
+    "returns.customer_window_days", "returns.supplier_window_days", "returns.bill_first",
+    "returns.supplier_reminder_days",
+    # LN-024 / KLX-03 — pembayaran antar-PT.
+    "interco_payment.allow_netting", "interco_payment.require_full_payment", "interco_payment.cutoff_day",
+    "interco_payment.payment_day", "interco_payment.basis", "interco_payment.reminder_days",
+    # Pajak (F-10 Coretax; EPIC 7 butir PPh).
+    "tax.ppn_rate", "tax.dpp_nilai_lain", "tax.ppn_mode", "tax.efaktur_enabled", "tax.pph_items",
+    "finance.base_currency", "finance.fiscal_year_end_month", "finance.default_payment_term_code",
+    # Penjualan (AS-01: persetujuan nilai manajer ditiadakan; diskon manual lewat Harga Khusus).
+    "sales.quotation_enabled", "sales.allow_partial_shipment", "sales.allow_order_discount",
+    "sales.allow_item_discount", "sales.require_so_validation",
+    # Stok, analitik stok (K-05), pesan ulang (Fase 5).
+    "inventory.default_uom", "inventory.min_cut_qty",
+    "inventory.stock_analytics.velocity_window_days", "inventory.stock_analytics.best_seller_pct",
+    "inventory.stock_analytics.slow_moving_pct", "inventory.stock_analytics.new_sku_age_days",
+    "inventory.reorder.velocity_window_days", "inventory.reorder.safety_days",
+    "inventory.intercompany_transfer_required",
+    # Pembelian (Fase 3, P0-1, P0-2).
+    "purchasing.receive_tolerance_percent", "purchasing.require_supplier_master", "purchasing.qc_on_receipt",
+    "purchasing.price_deviation_approval_percent", "purchasing.allow_item_discount",
+    "purchasing.allow_order_discount", "purchasing.bill_qty_tolerance_percent",
+    "purchasing.bill_price_tolerance_percent",
+    # QC 4-point (Fase 6.2).
+    "qc.grade_thresholds.a_max", "qc.grade_thresholds.b_max", "qc.four_point_enabled",
+    # Persetujuan berjenjang (Fase 7.1; isinya pindah ke `approval_policies` di KP-T4, kunci ini sumber migrasinya).
+    "approval.extra_levels",
+    # Alokasi stok (Sub-fase 1.7).
+    "allocation.mode", "allocation.roll_pick_sales", "allocation.makloon_reserve_mode", "allocation.priority_order",
+    "allocation.lot_mode", "allocation.lot_selection", "allocation.location_pref", "allocation.allow_intercompany",
+    "allocation.allow_partial", "allocation.dye_lot_strict",
+    # Tampilan (EPIC 0 F4/F5).
+    "ui.show_coming_soon", "ui.coming_soon_collapsed",
+    "role_home.admin", "role_home.manager", "role_home.sales", "role_home.warehouse",
+    # Piutang & denda (EPIC 7A).
+    "ar.denda_rate_pct_per_month", "ar.grace_days", "ar.aging_buckets",
+    # Komisi (EPIC 4).
+    "commission.strategy", "commission.incentive_unit", "commission.default_margin_cap_pct",
+    "commission.discount_threshold_type", "commission.discount_threshold", "commission.discount_mechanic",
+    "commission.discount_factor", "commission.discount_potong_rp",
+)
+
+
+def bawaan_global() -> Dict[str, Any]:
+    """Dokumen bawaan grup (salinan baru tiap panggilan) — `JALUR_BAWAAN_GLOBAL` + bawaan registry."""
+    from config_registry import bawaan_bersarang
+    return bawaan_bersarang(JALUR_BAWAAN_GLOBAL)
+
+
+def __getattr__(name: str) -> Any:
+    """Nama lama `DEFAULT_GLOBAL_SETTINGS` (dipakai skrip audit & uji) = `bawaan_global()`; tidak ada salinan literal."""
+    if name == "DEFAULT_GLOBAL_SETTINGS":
+        return bawaan_global()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 DEFAULT_PAYMENT_TERMS: List[Dict[str, Any]] = [
     {"code": "CASH",  "name": "Tunai / POS",          "type": "cash",        "net_days": 0,  "dp_percent": 0,  "installment_count": 0, "sort": 1},
@@ -192,7 +118,7 @@ async def seed_config_defaults() -> Dict[str, int]:
     if await db.system_settings.count_documents({"scope": GLOBAL_SCOPE}) == 0:
         await db.system_settings.insert_one({
             "id": new_id("set"), "scope": GLOBAL_SCOPE,
-            **DEFAULT_GLOBAL_SETTINGS,
+            **bawaan_global(),
             "created_at": now_iso(), "updated_at": now_iso(),
         })
         created["settings"] = 1
@@ -279,7 +205,7 @@ async def get_global_settings() -> Dict[str, Any]:
     if not doc:
         await seed_config_defaults()
         doc = await db.system_settings.find_one({"scope": GLOBAL_SCOPE}, {"_id": 0})
-    return doc or {"scope": GLOBAL_SCOPE, **DEFAULT_GLOBAL_SETTINGS}
+    return doc or {"scope": GLOBAL_SCOPE, **bawaan_global()}
 
 
 async def get_effective_settings(entity_id: Optional[str] = None) -> Dict[str, Any]:
@@ -287,7 +213,7 @@ async def get_effective_settings(entity_id: Optional[str] = None) -> Dict[str, A
     # Deep-merge default kode (sumber kebenaran key terbaru) ← stored global (nilai user menang).
     # Ini memastikan key default baru (mis. purchasing.price_deviation_approval_percent)
     # otomatis tersedia & configurable walau doc lama belum memuatnya.
-    default_sections = {k: v for k, v in DEFAULT_GLOBAL_SETTINGS.items() if isinstance(v, dict)}
+    default_sections = {k: v for k, v in bawaan_global().items() if isinstance(v, dict)}
     stored_sections = {k: v for k, v in stored.items() if isinstance(v, dict)}
     sections = _deep_merge(default_sections, stored_sections)
     if entity_id and entity_id != "all":
@@ -851,7 +777,7 @@ async def get_allocation_policy(
 ) -> Dict[str, Any]:
     """Effective allocation policy: system(global+entity) → customer.allocation_policy → order_overrides."""
     s = await get_effective_settings(entity_id)
-    base = dict(DEFAULT_GLOBAL_SETTINGS["allocation"])
+    base = dict(bawaan_global()["allocation"])
     base = _sanitize_alloc(s.get("allocation", {}) or {}, base)
     # FASE G-0 — `inventory.intercompany_transfer_required` DULU tombol palsu (0 consumer).
     # Sekarang benar-benar mengikat: bila wajib transfer, alokasi TIDAK BOLEH memakai stok

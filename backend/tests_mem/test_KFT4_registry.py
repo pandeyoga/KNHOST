@@ -58,7 +58,10 @@ BERUBAH_SESUDAH = {"kontrol.pengurang_piutang.batas_nominal": {"default", "max"}
                    # KM-T4 — tarif komisi dihitung dari satuan dasar barang: kunci satuan insentif ditandai tidak dipakai.
                    "commission.incentive_unit": {"status"},
                    # Kas & Bank 1 (ketetapan R9) — bawaan daftar "tetap dua orang walau Admin" + `pindah_saldo_kas`.
-                   "kontrol.admin_tetap_dua_orang": {"default"}}
+                   "kontrol.admin_tetap_dua_orang": {"default"},
+                   # G2-D (4b) — bawaan registry diselaraskan dengan isi yang dulu ditulis ulang di
+                   # `config_service.DEFAULT_GLOBAL_SETTINGS` (yang itu yang disemai & digabung mesin; tarif sama).
+                   "tax.pph_items": {"default"}, "approval.extra_levels": {"default"}}
 #: Pilihan yang SENGAJA ditambahkan unit sesudah KF-T4 (pilihan lama tetap ada, urutannya tetap).
 #: KM-T4 (K-22) — sakelar per PT `sheet` "Dari Lembar Insentif yang disahkan".
 PILIHAN_TAMBAH_SESUDAH = {"hr.payroll_commission_mode": ["sheet", "auto_and_sheet"]}

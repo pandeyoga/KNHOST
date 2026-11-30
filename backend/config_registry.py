@@ -442,6 +442,20 @@ def default_of(key: str) -> Any:
     return copy.deepcopy(require(key)["default"])
 
 
+def bawaan_bersarang(jalur: Sequence[str], awalan: str = "") -> Dict[str, Any]:
+    """G2-D (4b, 05-A5-1/A5-2) — dokumen bawaan bersarang dari daftar JALUR kunci registry (tanpa nilai): tiap
+    `awalan + jalur` dibaca `default_of` lalu ditaruh di `jalur` bertitik. Dipakai `config_service.bawaan_global` dan
+    `hr_service.bawaan_hr` supaya bawaan grup & HR hanya ditulis di registry. Kunci tak dikenal → `KeyError`."""
+    out: Dict[str, Any] = {}
+    for j in jalur:
+        node = out
+        parts = j.split(".")
+        for p in parts[:-1]:
+            node = node.setdefault(p, {})
+        node[parts[-1]] = default_of(awalan + j)
+    return out
+
+
 def keys() -> List[str]:
     return list(_ORDER)
 
