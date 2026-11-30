@@ -506,6 +506,22 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   PIC kampanye, pencari sales asisten, pratinjau ringkasan, WebSocket pelacakan dari izin; layar (lonceng, PO, amandemen,
   kampanye, kunjungan, pelanggan, HP sales) dari izin / jawaban server / sifat peran (gerbang layar 18 → 4, sisa RFID H7);
   ratchet backend baru `scripts/guardrails/verify_role_gate_api.py` (INV-ROLE-03).
+- 2026-11-29 G3-E2 penyusutan aset lengkap (AT-1, N7; keputusan pemilik §O6; rencana
+  `docs/superpowers/plans/2026-11-29-g3-e2-penyusutan.md`): satu mesin hitung murni `services/depreciation_methods.py`
+  — **garis lurus** (identik per sen dengan rumus lama), **saldo menurun** (tarif %/tahun) & **saldo menurun ganda**
+  (24/umur) dengan pindah ke garis lurus bila lebih besar, **jumlah angka tahun**, **unit produksi** (kapasitas total +
+  pemakaian per periode `POST /fixed-assets/{id}/usage`; tanpa pemakaian = dilewati beralasan, 0 = entri tanpa jurnal).
+  **Kategori aset** = pengaturan tabel per PT `aset.kategori` (bawaan = 4 kategori lama, garis lurus 60 bln) yang mengisi
+  metode/umur/nilai sisa %/tarif di form (bisa ditimpa per aset; potret `category_policy`); akun aset/akumulasi/beban per
+  **kelompok akun** dari Pemetaan Akun (`aset.akun.<k>`, `aset.akumulasi.<k>`, `aset.beban.<k>`; tanpa pemetaan = ikut akun
+  umum, perilaku lama). **Bulan pertama** per PT `aset.bulan_pertama` (+ batas tanggal; bawaan bulan perolehan), dipotret
+  ke aset. **Ubah estimasi** prospektif `POST /fixed-assets/{id}/estimate` (umur/nilai sisa/metode mulai periode
+  berikutnya, ruas baru berbasis nilai buku, riwayat; klaim penyusutan bersyarat revisi estimasi). **Penyusutan otomatis**
+  job `depreciation_auto` per PT (`aset.penyusutan_otomatis` bawaan mati, `aset.tanggal_penyusutan_otomatis` bawaan 1):
+  bulan lalu lewat `run_depreciation` yang sama (idempoten, bertanggal akhir periode, periode tertutup ditolak, Posting
+  Gagal). Pindah antar-PT meneruskan metode & sisa kapasitas. Layar Aset Tetap: isian metode + pratinjau server, pop-up
+  Jadwal (metode, riwayat estimasi, perkiraan, Ubah Estimasi/Catat Pemakaian), status otomatis di kartu Jalankan
+  Penyusutan. Uji `backend/tests_mem/test_G3E2_T1…T8_*.py`, jest `g3e2Penyusutan`.
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).

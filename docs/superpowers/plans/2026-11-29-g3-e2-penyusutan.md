@@ -121,10 +121,10 @@ Notasi satu ruas: basis `B` (perolehan, atau nilai buku saat estimasi diubah), r
 `segment_plan(seg) -> List[float]` (metode tanpa pemakaian), `period_amount(seg, j, remaining, *, last, usage, used)`,
 `segments(asset) -> List[seg]`, `next_amount(asset) -> {period, amount, needs_usage}`, `project(asset, entries)`.
 
-- [ ] Uji merah (impor modul gagal): garis lurus 1.000.000/48 = 20.833,33 ×47 + 20.833,49 identik dengan
+- [x] Uji merah (impor modul gagal): garis lurus 1.000.000/48 = 20.833,33 ×47 + 20.833,49 identik dengan
   `_period_amount` lama untuk sampel umur/residu; SMG 12 jt/48; SM 25 % 10 jt/96; SMG residu 10 jt/1 jt/60 berhenti di
   bulan 55; JAT 10 jt/1 jt/48; unit produksi; tiga aturan bulan pertama.
-- [ ] Implementasi; uji hijau; commit `[G3-e2-penyusutan] T1 mesin hitung lima metode penyusutan`.
+- [x] Implementasi; uji hijau; commit `[G3-e2-penyusutan] T1 mesin hitung lima metode penyusutan`.
 
 ### Task 2: Kategori & akun per PT dari pengaturan + Pemetaan Akun
 
@@ -135,12 +135,12 @@ Notasi satu ruas: basis `B` (perolehan, atau nilai buku saat estimasi diubah), r
 `post_asset_disposal` menerima akun tetap), `backend/routers/fixed_assets.py` (meta); Test
 `backend/tests_mem/test_G3E2_T2_kategori_akun.py`.
 
-- [ ] Uji merah: putaran t1_config `aset.kategori`; kategori tak dikenal / nonaktif → 400 tanpa tulisan; PT KSC menambah
+- [x] Uji merah: putaran t1_config `aset.kategori`; kategori tak dikenal / nonaktif → 400 tanpa tulisan; PT KSC menambah
   kategori "Komputer" (kelompok inventaris, 36 bln) → hanya KSC yang melihatnya; tanpa pemetaan jurnal perolehan
   Dr 1-2100 dan penyusutan Dr 6-6000/Cr 1-2900 (sama dengan hari ini); `aset.akumulasi.kendaraan` → 1-2910 untuk KSC
   → penyusutan Cr 1-2910 walau pemetaan umum 1-2900 dialihkan; PT lain tetap 1-2900; layar Pemetaan menampilkan akun
   yang dipakai.
-- [ ] Implementasi; hijau + `test_PK23_aset_tetap.py`, `test_G1A_T3_akun_kontrol_pilihan.py`; commit `T2`.
+- [x] Implementasi; hijau + `test_PK23_aset_tetap.py`, `test_G1A_T3_akun_kontrol_pilihan.py`; commit `T2`.
 
 ### Task 3: Metode per aset di perolehan, jadwal, dan penyusutan + bulan pertama
 
@@ -149,41 +149,41 @@ Notasi satu ruas: basis `B` (perolehan, atau nilai buku saat estimasi diubah), r
 (`aset.bulan_pertama`, `aset.batas_tanggal_bulan_pertama`), router (isian metode + pratinjau
 `GET /fixed-assets/schedule-preview`); Test `backend/tests_mem/test_G3E2_T3_metode_aset.py`.
 
-- [ ] Uji merah: aset SMG lewat API → jurnal bulan 1 = 500.000, bulan 13 = 250.000; aset JAT → 300.000; timpa metode
+- [x] Uji merah: aset SMG lewat API → jurnal bulan 1 = 500.000, bulan 13 = 250.000; aset JAT → 300.000; timpa metode
   per aset dari bawaan kategori (potret `category_policy`); SM tanpa tarif → 400; bulan pertama `bulan_berikutnya`
   untuk KSC → perolehan 20 Sep mulai Okt, KANDA tetap Sep; `batas_tanggal` 15 → 15 Sep = Sep, 16 Sep = Okt; aset lama
   tanpa field baru = garis lurus dari bulan perolehan; pratinjau = jadwal aset yang dibuat.
-- [ ] Implementasi; hijau + tetangga; commit `T3`.
+- [x] Implementasi; hijau + tetangga; commit `T3`.
 
 ### Task 4: Unit produksi — catat pemakaian per periode
 
 **Files:** Modify `fixed_asset_service.py` (`record_usage`, `_post_dep_entry` entri nol), router
 `POST /fixed-assets/{id}/usage`; Test `backend/tests_mem/test_G3E2_T4_unit_produksi.py`.
 
-- [ ] Uji merah: tanpa pemakaian → dilewati beralasan, tanpa entri/klaim; 1.500 jam × 100 = 150.000; 0 jam → entri 0
+- [x] Uji merah: tanpa pemakaian → dilewati beralasan, tanpa entri/klaim; 1.500 jam × 100 = 150.000; 0 jam → entri 0
   `not_required` tanpa jurnal, periode maju; ubah pemakaian periode yang sudah disusutkan → 409; kapasitas habis →
   sisa; jurnal gagal → Posting Gagal → ulang → satu jurnal.
-- [ ] Implementasi; hijau; commit `T4`.
+- [x] Implementasi; hijau; commit `T4`.
 
 ### Task 5: Ubah estimasi prospektif
 
 **Files:** Modify `fixed_asset_service.py` (`change_estimate`, klaim penyusutan bersyarat `estimate_rev`,
 `update_asset`), router `POST /fixed-assets/{id}/estimate`; Test `backend/tests_mem/test_G3E2_T5_ubah_estimasi.py`.
 
-- [ ] Uji merah: garis lurus 12 jt/48 sesudah 12 bulan → umur 60, residu 600.000 → 175.000/bulan, 12 entri lama tetap
+- [x] Uji merah: garis lurus 12 jt/48 sesudah 12 bulan → umur 60, residu 600.000 → 175.000/bulan, 12 entri lama tetap
   250.000, jurnal lama tidak berubah, Σ akhir = 11.400.000; SMG ruas baru; belum pernah disusutkan → 409 (ubah data
   aset); penyusutan belum berjurnal → 409; residu ≥ nilai buku → 400; alasan wajib; kirim ulang isi sama = tidak ada
   ruas kedua; klaim periode berikutnya sedang berjalan → 409.
-- [ ] Implementasi; hijau + PK23; commit `T5`.
+- [x] Implementasi; hijau + PK23; commit `T5`.
 
 ### Task 6: Pindah antar-PT, pengingat, dan tutup buku membaca mesin
 
 **Files:** Modify `fixed_asset_transfer_service.py`, `alert_service.py`; Test
 `backend/tests_mem/test_G3E2_T6_pindah_pengingat.py`.
 
-- [ ] Uji merah: aset SMG dipindah sesudah 12 bulan → pengganti SMG umur sisa 36, Σ penyusutan dua PT = perolehan −
+- [x] Uji merah: aset SMG dipindah sesudah 12 bulan → pengganti SMG umur sisa 36, Σ penyusutan dua PT = perolehan −
   residu; unit produksi membawa sisa kapasitas; pengingat menyebut perkiraan dari mesin.
-- [ ] Implementasi; hijau + PK23, KPT7; commit `T6`.
+- [x] Implementasi; hijau + PK23, KPT7; commit `T6`.
 
 ### Task 7: Penyusutan otomatis per PT
 
@@ -191,10 +191,10 @@ Notasi satu ruas: basis `B` (perolehan, atau nilai buku saat estimasi diubah), r
 (`job_depreciation_auto`), `config_catalog_aset.py` (`aset.penyusutan_otomatis`, `aset.tanggal_penyusutan_otomatis`);
 Test `backend/tests_mem/test_G3E2_T7_penyusutan_otomatis.py`.
 
-- [ ] Uji merah: bawaan mati → tidak ada entri; KSC menyala, hari ini 1 Nov → entri Okt bertanggal 31 Okt, KANDA tidak;
+- [x] Uji merah: bawaan mati → tidak ada entri; KSC menyala, hari ini 1 Nov → entri Okt bertanggal 31 Okt, KANDA tidak;
   dijalankan lagi → tidak ada jurnal kedua; tanggal jalan 5 dan hari ini 3 → tidak jalan; periode KSC tertutup →
   dilaporkan, PT lain tetap jalan, tidak ada klaim; jurnal dipaksa gagal → Posting Gagal → ulang → satu jurnal.
-- [ ] Implementasi; hijau; commit `T7`.
+- [x] Implementasi; hijau; commit `T7`.
 
 ### Task 8: Layar Aset Tetap
 
@@ -203,15 +203,15 @@ Catat pemakaian), Modify `FixedAssetsParts.jsx` (form & jadwal; dipecah supaya <
 (kartu jalankan: perkiraan dari server, status otomatis); Test
 `frontend/src/features/__tests__/g3e2Penyusutan.test.js`.
 
-- [ ] Uji merah: pilih kategori mengisi metode/umur/residu bawaan dan label "bawaan kategori"; ganti metode → "khusus
+- [x] Uji merah: pilih kategori mengisi metode/umur/residu bawaan dan label "bawaan kategori"; ganti metode → "khusus
   aset ini" dan isian tarif/kapasitas muncul; simpan mengirim metode; jadwal menampilkan metode, ruas estimasi, baris
   perkiraan; tombol Ubah estimasi/Catat pemakaian hanya dengan izin `fixed_asset.update`.
-- [ ] Implementasi; jest hijau (+ `pk23AsetTetap`, `phase3P4Popups`, `pk13MoneyConfirm`); penjaga UI tanpa baris baru;
+- [x] Implementasi; jest hijau (+ `pk23AsetTetap`, `phase3P4Popups`, `pk13MoneyConfirm`); penjaga UI tanpa baris baru;
   commit `T8`.
 
 ### Task 9: Dokumen
 
-- [ ] `ENTITY_REGISTRY.md` (field aset & entri baru), `CODEBASE_MAP.md` (modul baru), `memory/PRD.md` (fitur);
+- [x] `ENTITY_REGISTRY.md` (field aset & entri baru), `CODEBASE_MAP.md` (modul baru), `memory/PRD.md` (fitur);
   commit `T9`.
 
 ## Berikutnya (bukan lingkup, dicatat)
