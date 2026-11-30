@@ -18,14 +18,16 @@ beforeAll(() => { registerDynamicRoles(navFixture); });
 afterEach(() => setAccessContext(null));
 
 test("tab Akun per Rekening ada di Buku Besar dan tetap tab tersembunyi di Kas & Bank", () => {
-  expect(HUB_TABS.ledger.map((t) => t.view)).toEqual(["general-ledger", "chart-of-accounts", "kas-per-rekening"]);
+  expect(HUB_TABS.ledger.map((t) => t.view)).toEqual(["general-ledger", "chart-of-accounts", "kas-per-rekening",
+    "recurring-journals"]);   // G6-A (VB-3) — + Jurnal Berulang
   expect(HUB_TABS.ledger.find((t) => t.view === "kas-per-rekening")).toMatchObject({ label: "Akun per Rekening" });
   expect(HUB_TABS["cash-bank"].find((t) => t.view === "kas-per-rekening")).toMatchObject({ hidden: true, aliasOf: "bank-accounts" });
 });
 
 test("peran Akuntansi (kelola) tanpa Kas & Bank: jalan dari menu Akuntansi › Buku Besar", () => {
   login(ROLE, AKUNTANSI_KELOLA);
-  expect(hubTabsForRole("ledger", ROLE).map((t) => t.view)).toEqual(["general-ledger", "chart-of-accounts", "kas-per-rekening"]);
+  expect(hubTabsForRole("ledger", ROLE).map((t) => t.view)).toEqual(["general-ledger", "chart-of-accounts", "kas-per-rekening",
+    "recurring-journals"]);   // G6-A — Jurnal Berulang (`accounting.view`)
   expect(hubTabsForRole("cash-bank", ROLE).map((t) => t.view)).not.toContain("bank-accounts");   // tanpa Rekening & Saldo
   expect(resolveDeepLinkTarget("kas-per-rekening", ROLE)).toMatchObject({ navId: "ledger", view: "kas-per-rekening" });
   const hub = hubForView("kas-per-rekening", ROLE, "ledger");
@@ -35,7 +37,8 @@ test("peran Akuntansi (kelola) tanpa Kas & Bank: jalan dari menu Akuntansi › B
 
 test("tanpa izin kelola akuntansi: tab tidak tampil dan layar tidak bisa dituju", () => {
   login(ROLE, { accounting: ["view"], period: ["view"] });
-  expect(hubTabsForRole("ledger", ROLE).map((t) => t.view)).toEqual(["general-ledger", "chart-of-accounts"]);
+  expect(hubTabsForRole("ledger", ROLE).map((t) => t.view)).toEqual(["general-ledger", "chart-of-accounts",
+    "recurring-journals"]);   // G6-A — Jurnal Berulang butuh `accounting.view` saja
   expect(resolveDeepLinkTarget("kas-per-rekening", ROLE)).toBeNull();
 });
 

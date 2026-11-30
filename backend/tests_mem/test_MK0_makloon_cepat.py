@@ -173,7 +173,16 @@ async def test_MK0_T1_U3_skrip_lapor_tagihan_batal_menggantung(klien, kepala_adm
                                      ap_mode="saat_faktur", label="uji lapor")
     from services.book_date import tanggal_buku
     je = (await jurnal_aktif(db, "subcon_service", ids["dibalik"]))[0]
-    assert await gl.reverse_entry(je["id"], tanggal_buku(), "uji pembalik", {"name": "Uji", "id": "usr_uji"})
+    # G6-A T5 — sejak 1-1350/2-1150 akun kontrol, pembalikan manual jurnal ini ditolak; "data lama dibalik" dibuat saat
+    # pengaturan masih mengizinkan (keadaan sebelum MK-1a), lalu dipulihkan.
+    from services import config_resolver as _res
+    await _res.set_value("gl.jurnal_manual_akun_kontrol", "izinkan", scope_type="entity", scope_id=KSC,
+                         reason="uji MK0 data lama")
+    try:
+        assert await gl.reverse_entry(je["id"], tanggal_buku(), "uji pembalik", {"name": "Uji", "id": "usr_uji"})
+    finally:
+        await _res.clear_layer("gl.jurnal_manual_akun_kontrol", scope_type="entity", scope_id=KSC,
+                               reason="pulihkan uji MK0")
     sebelum = {k: await db[k].count_documents({}) for k in ("vendor_bills", "journal_entries", "makloon_orders")}
     hasil = await _muat_skrip().cari(db)
     mine = [h for h in hasil if h["makloon_order_id"] == mko]

@@ -44,6 +44,14 @@ CONTROL_LEDGERS: Dict[str, Dict[str, str]] = {
     # (UMP) dan lebih bayar tagihan biaya, turun lewat potongan tagihan/kontrabon, pengembalian, dan jaminan hangus.
     "uang_muka_vendor_biaya": {"label": "uang muka & jaminan vendor biaya",
                                "dokumen": "Uang Muka Pemasok (UMP) atau Tagihan Biaya"},
+    # G6-A (MK-1; laporan 15 N9-03) — nilai barang di mitra makloon (roll `subcon` + jasa murni tertunda) hanya berubah
+    # lewat Order Makloon; direkonsiliasi `makloon_rekon_service` + butir tutup buku `wip_makloon_cocok`.
+    "wip_makloon": {"label": "WIP makloon (barang di mitra)",
+                    "dokumen": "Order Makloon (kirim bahan, terima hasil, klaim, susut)"},
+    # G6-A (MK-1) — barang/jasa diterima belum ditagih: lahir dari penerimaan PO / hasil jasa makloon, turun lewat
+    # tagihan pemasok, cocokkan faktur makloon, retur, atau kliring GR/IR.
+    "gr_ir": {"label": "barang/jasa diterima belum ditagih (GR/IR)",
+              "dokumen": "Penerimaan Barang, Tagihan Pemasok, Cocokkan Faktur Makloon, atau Kliring GR/IR"},
 }
 
 
@@ -153,7 +161,9 @@ ENTRIES: List[Dict[str, Any]] = [
        ("Uang muka & jaminan vendor biaya", "Kas"), ["Uang muka pemasok", "Tagihan biaya", "Kontrabon"],
        control="uang_muka_vendor_biaya"),
     _e("pembelian.gr_ir", "2-1150", "Barang diterima belum ditagih (GR/IR)", "barang PO diterima gudang",
-       ("Persediaan", "Barang diterima belum ditagih"), ["Penerimaan PO", "Tagihan supplier"]),
+       ("Persediaan", "Barang diterima belum ditagih"), ["Penerimaan PO", "Tagihan supplier"],
+       control="gr_ir"),   # G6-A (MK-1) — akun kontrol
+
     _e("pembelian.ppn_masukan", "1-1500", "PPN masukan", "tagihan supplier ber-PPN",
        ("PPN masukan", "Hutang"), ["Tagihan supplier", "Pajak masukan"]),
     # PK-28 (IV-03) — bawaan KOSONG: akunnya keputusan pemilik (titik henti H4). Selama kosong, selisih harga faktur
@@ -197,7 +207,7 @@ ENTRIES: List[Dict[str, Any]] = [
        ("Selisih nilai retur beli", "Persediaan"),
        ["Retur beli"], remap=False, types=["expense", "income"], required=True),
     _e("makloon.wip_subcon", "1-1350", "Persediaan dalam proses makloon", "bahan dikirim ke mitra makloon",
-       ("WIP makloon", "Persediaan"), ["Makloon"]),
+       ("WIP makloon", "Persediaan"), ["Makloon"], control="wip_makloon"),   # G6-A (MK-1) — akun kontrol
     _e("makloon.piutang_klaim", "1-1260", "Piutang klaim mitra makloon", "klaim susut/ganti rugi mitra",
        ("Piutang klaim", "Pendapatan klaim"), ["Makloon"]),
     _e("makloon.pendapatan_klaim", "4-9200", "Pendapatan klaim makloon", "klaim susut/ganti rugi mitra",

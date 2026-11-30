@@ -255,6 +255,20 @@ async def list_journal_proposals(request: Request, status: Optional[str] = Query
     return await jps.daftar(scope, (status or "").strip(), page, page_size)
 
 
+@router.patch("/gl/journal-proposals/{proposal_id}")
+async def update_journal_proposal_draft(proposal_id: str, payload: JournalEntryCreate,
+                                        request: Request) -> Dict[str, Any]:
+    """G6-A (VB-3) — ubah DRAF usulan jurnal yang lahir dari templat jurnal berulang (tanggal, uraian, baris). Isi
+    diperiksa dengan aturan jurnal manual; pengubah menjadi pembanding orang kedua saat disetujui."""
+    actor = await require_permission(request, "accounting", "create")
+    await _proposal_guarded(request, proposal_id)
+    from services import journal_proposal_service as jps
+    res = await jps.ubah_draf(proposal_id, payload, actor)
+    await audit(actor["name"], "journal_proposal_draft_updated", "journal_proposal", proposal_id,
+                {"total": res.get("total_debit")})
+    return res
+
+
 @router.post("/gl/journal-proposals/{proposal_id}/approve")
 async def approve_journal_proposal(proposal_id: str, request: Request) -> Dict[str, Any]:
     """Setujui usulan → jurnal diposting (pengusul = `created_by`, penyetuju = `approved_by`)."""

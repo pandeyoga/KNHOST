@@ -123,7 +123,7 @@ async def _check_account(bank_account_id: str, entity_id: str) -> Dict[str, Any]
 
 
 async def _preflight(cash_docs: List[Dict[str, Any]], deductions: List[Dict[str, Any]], cb: Optional[Dict[str, Any]],
-                     pemakaian: Optional[Dict[str, Any]] = None):
+                     pemakaian: Optional[Dict[str, Any]] = None, paid_at: str = ""):
     from services import gl_service as gl
     try:
         if pemakaian:   # G5-B — jurnal potongan uang muka (Dr hutang / Cr uang muka) diperiksa sebelum tulisan apa pun
@@ -134,7 +134,7 @@ async def _preflight(cash_docs: List[Dict[str, Any]], deductions: List[Dict[str,
             if d.get("posts_gl"):
                 await gl.post_contra_bon_deduction(
                     cb_id=cb["id"], deduction_id=d["deduction_id"], entity_id=cb.get("entity_id", ""),
-                    kind=d["kind"], amount=d["amount"], dry_run=True)
+                    kind=d["kind"], amount=d["amount"], date=paid_at, dry_run=True)
     except gl.ClosedPeriodError as exc:
         raise ApPaymentError(str(exc), 409) from exc
     except gl.JournalValidationError as exc:
@@ -471,7 +471,7 @@ async def _plan_contra_bon(cb: Dict[str, Any], amount: Optional[float], paid_at:
                          description=(f"Pembayaran kontrabon {cb.get('number')} — {cb.get('supplier_name', '')} "
                                       f"({len(cb.get('bills') or [])} faktur, {method or 'transfer'})"),
                          counterparty=cb.get("supplier_name", ""), intent_id=iid, actor=actor)
-    await _preflight([cash] if cash else [], deductions, cb)
+    await _preflight([cash] if cash else [], deductions, cb, paid_at=paid_at)
     pre = {"status": cb["status"]}
     if stored_outstanding is not None:
         pre["totals.outstanding"] = stored_outstanding
@@ -511,6 +511,13 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
             "Lanjutkan pembayaran itu dulu.", 409, code="AP_PAYMENT_PENDING", intent_id=other["id"])
 
     doc = await _target(kind, target_id)
+    # G6-A T2 — tagihan biaya tidak dibayar sebelum tanggal tagihannya (jurnalnya bertanggal tagihan).
+    from services.expense_bill_service import alasan_tolak_tanggal_bayar
+    tagihan = [doc] if kind == "vendor_bill" else [b async for b in db.vendor_bills.find(
+        {"id": {"$in": [x.get("bill_id") for x in doc.get("bills") or []]}},
+        {"_id": 0, "bill_type": 1, "bill_date": 1, "bill_number": 1})]
+    if tolak := await alasan_tolak_tanggal_bayar(tagihan, paid_at):
+        raise ApPaymentError(tolak, 409)
     # PM-T1 — cara bayar dari daftar induk (kata lama → kode kanonik; tak dikenal / nonaktif → 400) sebelum niat lahir.
     from services import payment_method_service as _pms
     try:
@@ -818,7 +825,8 @@ async def _post_journals(intent: Dict[str, Any]) -> None:
             try:
                 je = await gl.post_contra_bon_deduction(
                     cb_id=intent["target_id"], deduction_id=d["deduction_id"], entity_id=intent["entity_id"],
-                    kind=d["kind"], amount=d["amount"], label=d.get("label", ""))
+                    kind=d["kind"], amount=d["amount"], label=d.get("label", ""),
+                    date=intent.get("paid_at") or "")   # G6-A R1 — tanggal bayar, bukan hari ini (sama dengan kas)
                 if je:
                     await db[COLL].update_one({"id": intent["id"]},
                                               {"$set": {f"deductions.{i}.journal_id": je.get("id", "")}})

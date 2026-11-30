@@ -39,10 +39,12 @@ E("gl.jurnal_manual_akun_kontrol", group="pajak-pembukuan", section="tutup-buku"
   options=({"value": "tolak", "label": "Tolak"}, {"value": "izinkan", "label": "Izinkan"}),
   scopes=G,
   label="Jurnal manual ke akun kontrol",
-  help="Akun piutang, hutang, persediaan, dan antar-PT dijaga dokumennya. Pilih Tolak supaya akun itu tidak bisa "
-       "diisi lewat jurnal manual, reklasifikasi suspense, atau pembalikan manual.",
-  impact="Bila diizinkan, saldo buku besar bisa berbeda dari daftar piutang, hutang, stok, atau saldo antar-PT tanpa "
-         "ada dokumen yang menjelaskannya.",
+  # G6-A (MK-1) — + WIP makloon (barang di mitra) dan barang/jasa diterima belum ditagih (GR/IR).
+  help="Akun piutang, hutang, uang muka, persediaan, barang di mitra makloon, barang diterima belum ditagih, dan "
+       "antar-PT dijaga dokumennya. Pilih Tolak supaya akun itu tidak bisa diisi lewat jurnal manual, "
+       "reklasifikasi suspense, atau pembalikan manual.",
+  impact="Bila diizinkan, saldo buku besar bisa berbeda dari daftar piutang, hutang, stok, barang di mitra, atau "
+         "saldo antar-PT tanpa ada dokumen yang menjelaskannya.",
   example="Tolak · jurnal manual Dr 1-1200 Piutang Rp 500.000 → ditolak, diarahkan ke Nota Kredit",
   consumers=("services/gl_service.py:assert_no_control_accounts",
              "services/gl_service.py:list_accounts"),

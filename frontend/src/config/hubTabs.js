@@ -105,6 +105,9 @@ export const HUB_TABS = {
     // peran bawaan, mis. Gudang); peran kustom lewat modul "Pemasok Non-produk & Tagihan Biaya", dan sumber izin layar tetap
     // menyembunyikannya bila izin dicabut.
     { view: "expense-vendors",   label: "Pemasok Non-produk",     roles: ["admin", "manager", "finance"] },
+    // G6-A (VB-3) — templat tagihan biaya berulang (sewa, listrik, jasa rutin): draf lahir tiap bulan. Server:
+    // `expense_bill.view`. Tab ke-6 hub ini (batas L3 — fitur berikutnya di hub Hutang berupa chip).
+    { view: "recurring-bills",   label: "Tagihan Berulang",       roles: ["admin", "manager", "finance"] },
     // MN-T1 — Landed Cost PINDAH ke Pembelian › Pesanan Pembelian (view sama).
   ],
   // L08 LN-080 — menu Retur terpadu: semua arah retur di satu tempat (tiap tab = layar aslinya).
@@ -221,6 +224,9 @@ export const HUB_TABS = {
     // tanpa Kas & Bank). View yang SAMA dengan tab tersembunyi Kas & Bank › Akun per rekening (hub utamanya; dibuka dari
     // Rekening & Saldo); syarat server tetap `accounting.manage`. Bilah tab mengikuti menu yang sedang dibuka (`hubForView`).
     { view: "kas-per-rekening",  label: "Akun per Rekening",     roles: ["admin", "manager", "finance"] },
+    // G6-A (VB-3) — templat jurnal berulang (akrual, beban dibayar di muka — M19): draf usulan jurnal tiap bulan.
+    // Server: `accounting.view` (buat/ubah `accounting.create`).
+    { view: "recurring-journals", label: "Jurnal Berulang",      roles: ["admin", "manager", "finance"] },
   ],
   "fin-reports": [
     { view: "financial-statements", label: "Laba-Rugi, Neraca & Arus Kas", roles: ["admin", "manager"] },

@@ -105,6 +105,12 @@ async def _todo_recurring_job():
     return await job_todo_recurring()
 
 
+async def _recurring_drafts_job():
+    """G6-A (VB-3) — draf tagihan & jurnal berulang (impor tunda: layanan memuat tagihan biaya & usulan jurnal)."""
+    from services.recurring_template_service import job_recurring_drafts
+    return await job_recurring_drafts()
+
+
 async def _depreciation_auto_job():
     """G3-E2 (O6-4) — penyusutan otomatis bulan lalu per PT (impor tunda: layanan aset memuat buku besar)."""
     from services.fixed_asset_service import job_depreciation_auto
@@ -234,6 +240,16 @@ JOBS: List[Dict[str, Any]] = [
                     "tenggat bawaan, pemberitahuan lewat tenggat, harian hanya hari kerja). Idempotent: satu tugas per templat "
                     "per periode per penerima dan satu pemberitahuan per tugas, jadi boleh dijalankan berkali-kali.",
      "kind": "daily", "hour": 5, "minute": 35, "fn": _todo_recurring_job, "link": "todo-tasks"},
+    # ── G6-A (VB-3; keputusan F7, M23) ───────────────────────────────────────────────────────────────────────────
+    {"id": "recurring_drafts", "label": "Draf Tagihan & Jurnal Berulang",
+     "description": "Melahirkan DRAF tagihan biaya dan usulan jurnal dari templat berulang yang tanggal terbitnya sudah "
+                    "tiba (Keuangan › Hutang › Tagihan Berulang; Akuntansi › Buku Besar › Jurnal Berulang). Draf tidak "
+                    "pernah terposting sendiri — diperiksa, diubah bila perlu, lalu diajukan dan disetujui seperti "
+                    "dokumen biasa. Periode yang terlewat (server mati) dilahirkan satu per bulan; tanggal di periode "
+                    "yang sudah ditutup dipindah ke tanggal terbuka pertama dengan jejak. Mengingatkan pembuat templat "
+                    "sebelum templat berakhir. Idempotent: satu draf per templat per bulan, jadi boleh dijalankan "
+                    "berkali-kali.",
+     "kind": "daily", "hour": 6, "minute": 40, "fn": _recurring_drafts_job, "link": "recurring-bills"},
     # ── FASE G-6b ─────────────────────────────────────────────────────────
     {"id": "interco_settlement_reminder", "label": "Pengingat Settlement Antar-PT",
      "description": "Ingatkan Keuangan bila saldo satu pasangan PT tidak bergerak lebih lama dari batas di Pusat Pengaturan (antar_entitas.settlement_reminder_days). MENGINGATKAN, bukan memaksa — netting tetap dijalankan manual lewat tombol 'Buat Pelunasan' (keputusan pemilik). Umur saldo dihitung dari aktivitas NYATA (dokumen & settlement terakhir), bukan dari kapan barisnya terakhir dihitung ulang. Idempotent: satu notifikasi per hari per pasangan PT.",
