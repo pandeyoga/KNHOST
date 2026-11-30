@@ -12,14 +12,17 @@
  * (pilihan saringan rekening = rekening tunai). Aksi (izin, bukan peran — `cashCountShared.aksiOpname`): Hitung
  * `cash.create` (pop-up `CashCountForm`), Setujui `cash.approve` (pop-up `CashCountApproveModal`: perlakuan + karyawan),
  * Tolak `cash.approve` (`askReason` ≥ 5 huruf) — keduanya nonaktif bagi penghitung dengan kalimat server; Batal opname
- * disetujui `cash.approve` (`askReason` ≥ 5 huruf → `POST …/batal`; kas penyesuaian dibalik; bukan penghitungnya).
+ * disetujui `cash.approve` (`askReason` ≥ 5 huruf → `POST …/batal`; kas penyesuaian dibalik; bukan penghitungnya;
+ * kalimat hasil memakai `hitung_ulang` server — rekening perlu dihitung ulang). G2-fix putaran 5 (N3): opname batal yang
+ * pembaliknya belum tuntas (`batal_tertunda`) → "Teruskan pembatalan" (`askConfirm` → `POST …/batal` dengan alasan
+ * batal yang tercatat), keterangan baris menyebut Posting Gagal bila jurnal pembaliknya gagal.
  * Semua kirim lewat `moneyPost` + `useIntentKey`.
  * Tautan masuk: Pusat Persetujuan (preset `{status}`), kartu rekening Rekening & Saldo (preset `{hitung, account_id}` →
  * pop-up Hitung terisi), pratinjau "Buka layar penuh" (preset `{status, account_id, sorot}`), notifikasi & Jejak
  * (`focusDoc` `cash_count` → pratinjau), Meja Keuangan "Buka layar penuh" (`focusDoc` `bank_account` → saringan rekening).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Ban, Calculator, Check, Plus, XCircle } from "lucide-react";
+import { Ban, Calculator, Check, Plus, RotateCw, XCircle } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
 import EntityScopeBanner from "../../../components/EntityScopeBanner";
@@ -35,7 +38,7 @@ import useFocusDoc, { gulirKe } from "../../../hooks/useFocusDoc";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { usePagedList } from "../../../hooks/usePagedList";
 import useViewPreset from "../../../hooks/useViewPreset";
-import { askReason } from "../../../services/confirmService";
+import { askConfirm, askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { entityShortById } from "../../../utils/entityLabel";
 import { notifySuccess } from "../../../utils/feedback";
@@ -45,8 +48,8 @@ import DocLink from "../../documents/preview/DocLink";
 import CashCountApproveModal from "./CashCountApproveModal";
 import CashCountForm from "./CashCountForm";
 import {
-  ALASAN_MIN, PILIHAN_PERLAKUAN, PILIHAN_STATUS, TEKS_BANTU, aksiOpname, jenisKas, labelRekeningTunai, pesanBatal,
-  rekeningTunai, selisihNada, selisihTeks, statusOpname,
+  ALASAN_MIN, PILIHAN_PERLAKUAN, PILIHAN_STATUS, TEKS_BANTU, aksiOpname, jenisKas, ketBatalTertunda, labelRekeningTunai,
+  pesanBatal, pesanBatalTuntas, pesanTeruskanBatal, rekeningTunai, selisihNada, selisihTeks, statusOpname,
 } from "./cashCountShared";
 
 const CSV = [
@@ -155,8 +158,18 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
       testId: "opk-cancel-reason",
     });
     if (alasan === null || alasan === undefined) return;
-    await kirim(d, "batal", { alasan }, (x) => `Opname ${x.number || d.number} dibatalkan — kas penyesuaiannya dibalik; `
-      + `hitung ulang rekening ${x.account_name || d.account_name}.`);
+    await kirim(d, "batal", { alasan }, pesanBatalTuntas(d));
+  }
+
+  /** G2-fix putaran 5 (N3) — teruskan pembatalan yang pembaliknya belum tuntas: `POST …/batal` yang sama (server
+   *  meneruskan tanpa menulis ulang putusan), alasan = alasan batal yang tercatat. */
+  async function teruskan(d) {
+    const ya = await askConfirm({
+      title: `Teruskan pembatalan opname ${d.number}?`, danger: true, message: pesanTeruskanBatal(d),
+      confirmLabel: "Teruskan pembatalan", testId: "opk-continue-cancel-confirm",
+    });
+    if (!ya) return;
+    await kirim(d, "batal", { alasan: d.alasan_batal || "teruskan pembatalan opname" }, pesanBatalTuntas(d));
   }
 
   return (
@@ -238,6 +251,12 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
                             {d.alasan_batal}
                           </span>
                         )}
+                        {/* G2-fix putaran 5 (N3) — pembalik belum tuntas: menahan opname lain di rekening ini. */}
+                        {ketBatalTertunda(d) && (
+                          <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-warning-text" data-testid={`opk-cancel-pending-${d.id}`}>
+                            {ketBatalTertunda(d)}
+                          </span>
+                        )}
                         {d.terbit_error && d.status === "menunggu_persetujuan" && (
                           <span className="mt-0.5 block max-w-[220px] text-fs-12 text-kn-danger-text" data-testid={`opk-publish-error-${d.id}`}>
                             Kas belum terbit: {d.terbit_error}
@@ -257,7 +276,8 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
                       </td>
                       <td className="col-sticky-end text-right">
                         <BarisAksi d={d} aksi={aksiOpname(d, perms, currentUser)} mati={sibukId === d.id}
-                          onSetujui={() => setSetujui(d)} onTolak={() => tolak(d)} onBatal={() => batal(d)} />
+                          onSetujui={() => setSetujui(d)} onTolak={() => tolak(d)} onBatal={() => batal(d)}
+                          onTeruskan={() => teruskan(d)} />
                       </td>
                     </tr>
                   );
@@ -295,10 +315,10 @@ export default function CashCountsView({ currentUser, selectedEntity, focusDoc, 
   );
 }
 
-function BarisAksi({ d, aksi, mati, onSetujui, onTolak, onBatal }) {
+function BarisAksi({ d, aksi, mati, onSetujui, onTolak, onBatal, onTeruskan }) {
   // Kalimat alasan tiap tombol nonaktif, tanpa kembar (sedang diproses = satu kalimat untuk semua tombol).
-  const alasan = [...new Set([aksi.setujui, aksi.tolak, aksi.batal].map((a) => a?.alasan).filter(Boolean))];
-  if (!aksi.setujui && !aksi.tolak && !aksi.batal) return null;
+  const alasan = [...new Set([aksi.setujui, aksi.tolak, aksi.batal, aksi.teruskan].map((a) => a?.alasan).filter(Boolean))];
+  if (!aksi.setujui && !aksi.tolak && !aksi.batal && !aksi.teruskan) return null;
   return (
     <div className="flex flex-col items-end gap-1" data-testid={`opk-actions-${d.id}`}>
       <div className="flex flex-wrap justify-end gap-1.5">
@@ -318,6 +338,12 @@ function BarisAksi({ d, aksi, mati, onSetujui, onTolak, onBatal }) {
           <button type="button" className="secondary-button btn-sm text-kn-danger-text" data-testid={`opk-cancel-${d.id}`}
             disabled={mati || Boolean(aksi.batal.alasan)} title={aksi.batal.alasan || undefined} onClick={onBatal}>
             <Ban size={13} aria-hidden="true" />{aksi.batal.label}
+          </button>
+        )}
+        {aksi.teruskan && (
+          <button type="button" className="secondary-button btn-sm" data-testid={`opk-continue-cancel-${d.id}`}
+            disabled={mati || Boolean(aksi.teruskan.alasan)} title={aksi.teruskan.alasan || undefined} onClick={onTeruskan}>
+            <RotateCw size={13} aria-hidden="true" />{aksi.teruskan.label}
           </button>
         )}
       </div>

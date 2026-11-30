@@ -2365,7 +2365,9 @@ Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, dihitung_pa
   status            selesai (selisih 0, tanpa kas) | menunggu_persetujuan | disetujui (kas terbit) | ditolak | batal
   tanggal (tanggal buku saat dihitung = tanggal kas penyesuaian) · dihitung_pada · potret_pada (G2-fix: waktu saldo buku
   dipotret, sebelum dibaca) · urutan_potret (G2-fix putaran 4: urutan keputusan rekening `cash_count_urutan` yang dibaca
-  SEBELUM saldo; ≠ urutan sekarang → potret basi)
+  SEBELUM saldo; ≠ urutan sekarang → potret basi) · urutan_putus (G2-fix putaran 5: urutan rekening yang sama dengan
+  uang fisik opname ini sesudah diputus — selesai = urutan_potret, disetujui = urutan sesudah kasnya tersimpan; urutan
+  sekarang lebih besar → rekening langsung jatuh tempo hitung ulang)
   saldo_buku (DIPOTRET saat dihitung) · jumlah_fisik · pecahan[] (opsional) · selisih (= fisik − buku) ·
   selisih_nominal (|selisih|, `amount_field` Aturan Persetujuan) · arah_selisih (lebih | kurang | "") · catatan
   penghitung {id, name} · created_by(_id) (= penghitung)
@@ -2379,9 +2381,10 @@ Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, dihitung_pa
   kegagalan seperti `terbit_error`); jawaban API menambah potret_basi (kalimat bila opname lain diputus/dibatalkan/kasnya
   terbit sesudah potret — Setujui ditolak 409, tolak lalu hitung ulang)
   jejak[{aksi (hitung | setujui | bukukan_sendiri | tolak | batal), oleh, oleh_id, pada, catatan}] · saga_lock (selama
-  aksi berjalan)
+  aksi berjalan; G2-fix putaran 5: klaim Setujui/Batal yang masih terpasang menahan keputusan opname lain di rekening itu)
   created_at · updated_at
-  (jawaban API menambah status_label, perlakuan_label, boleh_piutang, batal_tertunda, kontrol penghitung ≠ penyetuju)
+  (jawaban API menambah status_label, perlakuan_label, boleh_piutang, batal_tertunda — layar: "Teruskan pembatalan" —,
+  kontrol penghitung ≠ penyetuju; jawaban Batal menambah hitung_ulang)
 Kontrol: `kontrol.selisih_kas.min_orang` (bawaan "2"; masuk bawaan `kontrol.admin_tetap_dua_orang`) di Setujui, Tolak,
 Batal — penghitung (Admin juga) tidak memutus hitungannya sendiri. Satu opname menunggu per rekening; opname yang sudah
 digantikan opname lebih baru tidak bisa disetujui.
@@ -2410,9 +2413,11 @@ Bukan dokumen bisnis.
 ### cash_count_urutan  [G2-fix putaran 4 — urutan keputusan opname per rekening tunai]
 ```
 Collection:  cash_count_urutan  `_id` = id rekening tunai
-Service:     services/cash_count_service.py (`_urutan`, `_naikkan_urutan`)
-  _id · urutan (int, naik `$inc` di bawah kunci rekening SESUDAH kas penyesuaian opname tersimpan / SESUDAH dibalik) ·
-  sebab ("opname X disetujui" / "… dibatalkan") · diubah_pada. Hitung mencatat `urutan_potret` sebelum membaca saldo.
+Service:     services/cash_count_service.py (`_urutan`, `_majukan_urutan`, `_naikkan_urutan`)
+  _id · urutan (int, di bawah kunci rekening: putaran 5 — PAGAR compare-and-set pada nilai yang diperiksa SEBELUM kas
+  penyesuaian ditulis / dibalik, gagal → 409 tanpa tulisan; lalu naik `$inc` SESUDAH kas tersimpan / dibalik, juga saat
+  Batal diteruskan) · sebab ("opname X disetujui" / "… dibatalkan") · diubah_pada. Hitung mencatat `urutan_potret`
+  sebelum membaca saldo; urutan > `urutan_putus` opname terakhir yang diputus → pengingat opname jatuh tempo.
 Bukan dokumen bisnis; tidak ada pembangun ulang (hilang = semua opname menunggu dinilai basi → tolak lalu hitung ulang).
 ```
 

@@ -1004,8 +1004,10 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         jenis = {"kas_besar": "Kas besar"}.get(j["cash_type"]) or _LABEL_KAS.get(j["cash_type"], j["cash_type"])
         opk_rows.append(_row(
             ref_type="bank_account", ref_id=acc["id"], number=acc.get("name") or acc["id"], title=jenis,
-            subtitle=(f"opname terakhir {akhir.get('number') or ''} · tiap {j['jarak_hari']} hari" if akhir
-                      else f"belum pernah diopname · tiap {j['jarak_hari']} hari"),
+            # G2-fix putaran 5 — saldo buku berubah sesudah opname terakhir yang diputus → kalimat hitung ulang.
+            subtitle=j.get("hitung_ulang") or (
+                f"opname terakhir {akhir.get('number') or ''} · tiap {j['jarak_hari']} hari" if akhir
+                else f"belum pernah diopname · tiap {j['jarak_hari']} hari"),
             value=j["saldo_buku"], age_days=j["hari_lewat"], at=j["jatuh_tempo"], age_kind="overdue",
             badge="lewat", action="Opname", action_kind="open", entity_id=acc.get("entity_id", ""),
             extra={"account_id": acc["id"], "cash_type": j["cash_type"], "jarak_hari": j["jarak_hari"],
