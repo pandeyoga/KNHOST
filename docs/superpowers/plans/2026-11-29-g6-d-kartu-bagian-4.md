@@ -137,8 +137,10 @@ Status: **Ikut** = diubah & diuji di paket ini · **Verif** = cukup diuji/diperi
    baru butuh pasangan `verify_home_kpi.py` (wilayah tinjauan G5 yang sedang diperbaiki) dan brief jalur menyebut "baris
    Posting Gagal/alert".
 3. **Butir tutup buku `buku_pembantu_cocok`** tidak dipasang di `closing_checklist.py` (wilayah G6-A); fungsinya disediakan.
-4. **`journal_party_backfills`** diganti jejak baku skrip perbaikan data (`data_fix_guard`: `audit_logs` per jurnal +
-   `migrations.isi_pihak_jurnal` sumber `--batalkan`), supaya pagar produksi + bukti cadangan sama dengan skrip lain.
+4. ~~`journal_party_backfills` diganti jejak baku `data_fix_guard`~~ — saat dikerjakan: `journal_party_backfills` DIPAKAI
+   sesuai rancangan (catatan per jurnal = sumber `--batalkan` yang memulihkan baris persis); dari `data_fix_guard` hanya
+   pagar DB uji/produksi + bukti cadangan; jejak audit satu baris per putaran (bukan per jurnal). Kueri mongosh di
+   `scripts/kartu_pihak/` (pola `scripts/vendor_biaya/`), bukan `scripts/vps/`.
 
 ---
 
