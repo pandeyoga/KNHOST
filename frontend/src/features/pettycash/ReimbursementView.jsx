@@ -525,6 +525,8 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
               Slip gaji {formatPeriodId(doc.gaji.periode || doc.periode_gaji)}: {doc.gaji.status_label || "—"}
               {doc.gaji.run_number ? ` · ${doc.gaji.run_number}` : ""}</p>)}
           {h.gaji_error && <p className="text-fs-12 text-kn-danger-text" data-testid="rmb-gaji-error">{h.gaji_error}</p>}
+          {doc.anulir_gaji_peringatan && (
+            <p className="text-fs-12 text-kn-danger-text" data-testid="rmb-anulir-gaji">{doc.anulir_gaji_peringatan}</p>)}
           {gajiDibatalkan(doc) && (
             <p className="text-fs-12 text-kn-warning-text" data-testid="rmb-gaji-batal">
               Masukan gaji klaim ini dibatalkan, jadi hutangnya belum dilunasi gaji. Kirim ulang ke slip gaji, atau bayar lewat

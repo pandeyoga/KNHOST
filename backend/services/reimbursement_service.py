@@ -930,20 +930,29 @@ async def anulir(doc_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, A
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
         await _boleh_anulir_gaji(lk)
-        # Tugas 4 — masukan gaji dibatalkan LEBIH DULU (gagal → tidak ada yang berubah); jurnal pembalik gagal
-        # sesudahnya → Anulir diulang (masukan yang sudah batal dilewati).
-        await _batalkan_masukan_gaji(lk, actor, teks)
+        # G5-C R1 (T4 M2) — jurnal pembalik DULU; masukan gaji baru dibatalkan sesudah pembaliknya pasti terbit.
+        # Pembalik gagal → masukan tidak disentuh, klaim utuh (Anulir bisa diulang).
         res = await gl.post_durable(
             COLL, doc_id, lambda: gl.reverse_document(SOURCE_TYPE, doc_id, reason=teks[:200],
                                                       actor_name=(actor or {}).get("name") or "system", date=tgl),
             source_type=f"{SOURCE_TYPE}_reversal", source_id=doc_id, field="anulir_gl_status", raise_on_fail=False)
         if res["gl_status"] == "failed":
-            raise _galat(409, f"Jurnal pembalik klaim {_nomor(lk)} gagal: {res['gl_error']}. Klaim tidak dianulir.")
+            raise _galat(409, f"Jurnal pembalik klaim {_nomor(lk)} gagal: {res['gl_error']}. Klaim tidak dianulir; "
+                              "masukan gajinya tidak diubah.")
+        # Masukan terambil penggajian yang sudah diajukan di jendela sempit sesudah pembalik → klaim tetap dianulir
+        # (jurnalnya sudah dibalik) dengan peringatan terlihat: HR mengeluarkan masukan itu dari penggajian.
+        peringatan = ""
+        try:
+            await _batalkan_masukan_gaji(lk, actor, teks)
+        except HTTPException as exc:
+            peringatan = (f"Masukan gaji klaim ini tidak bisa dibatalkan: {exc.detail} Keluarkan masukan itu dari "
+                          "penggajian (batalkan atau hitung ulang prosesnya) supaya reimbursement yang dianulir tidak "
+                          "ikut dibayar.")[:500]
         upd = _saga.finish_set({"status": DIANULIR, "hutang.status": "batal", "alasan_anulir": teks[:500],
                                 "dianulir_oleh": (actor or {}).get("name") or "",
                                 "dianulir_oleh_id": (actor or {}).get("id") or "", "dianulir_pada": now_iso(),
-                                "updated_at": now_iso()})
-        upd["$push"] = {"jejak": _jejak("anulir", actor, teks[:500])}
+                                "anulir_gaji_peringatan": peringatan, "updated_at": now_iso()})
+        upd["$push"] = {"jejak": _jejak("anulir", actor, (teks[:500] + (f" — {peringatan}" if peringatan else ""))[:900])}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
         await _saga.release(COLL, doc_id, token)

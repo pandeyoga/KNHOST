@@ -609,3 +609,48 @@ async def test_R1_T4M1_masukan_dibatalkan_hr_dibayar_finance(klien, db, slip):
     r = await klien.post(f"{RMB}/{cid2}/bayar", headers=slip["hf"],
                          json={"account_id": "ba_g5cr1s_bank", "tanggal": HARI})
     assert r.status_code == 409 and "slip gaji" in r.json()["detail"], r.text
+
+
+async def test_R1_T4M2_anulir_pembalik_dulu_masukan_sesudahnya(klien, db, slip, monkeypatch):
+    """Pembalik gagal → masukan gaji TIDAK dibatalkan (klaim utuh, bisa diulang). Pembalik berhasil → masukan dibatalkan."""
+    from services import gl_service as gl
+    cid = await _klaim_slip(klien, slip, amount=40_000)
+    c = (await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])).json()
+    pid = c["hutang"]["pay_input_id"]
+
+    async def pembalik_gagal(*a, **kw):
+        raise RuntimeError("akun beban dinonaktifkan")
+    monkeypatch.setattr(gl, "reverse_document", pembalik_gagal)
+    r = await klien.post(f"{RMB}/{cid}/anulir", headers=slip["hf"], json={"alasan": "klaim ganda slip"})
+    monkeypatch.undo()
+    assert r.status_code == 409 and "Klaim tidak dianulir" in r.json()["detail"], r.text
+    assert (await db.hr_pay_inputs.find_one({"id": pid}))["status"] == "approved"
+    d = await db.reimbursement_claims.find_one({"id": cid})
+    assert (d["status"], d["hutang"]["status"]) == ("disetujui", "lewat_gaji") and not d.get("saga_lock")
+    r = await klien.post(f"{RMB}/{cid}/anulir", headers=slip["hf"], json={"alasan": "klaim ganda slip"})
+    assert r.status_code == 200 and r.json()["status"] == "dianulir", r.text
+    assert (await db.hr_pay_inputs.find_one({"id": pid}))["status"] == "cancelled"
+
+
+async def test_R1_T4M2_masukan_terpakai_di_jendela_ditandai(klien, db, slip, monkeypatch):
+    """Masukan terambil penggajian yang sudah diajukan TEPAT sesudah pembalik terbit → klaim tetap dianulir (jurnalnya
+    sudah dibalik) dengan peringatan yang terlihat di rincian & jejak (HR mengeluarkan masukan itu dari penggajian)."""
+    from services import gl_service as gl
+    cid = await _klaim_slip(klien, slip, amount=45_000)
+    c = (await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])).json()
+    pid = c["hutang"]["pay_input_id"]
+    await db.hr_payroll_runs.insert_one({"id": "run_g5cr1", "number": "UJI/PAY-R1", "entity_id": slip["id"],
+                                         "period": PERIODE, "run_type": "regular", "status": "submitted"})
+    asli = gl.reverse_document
+
+    async def balik_lalu_terpakai(*a, **kw):
+        hasil = await asli(*a, **kw)
+        await db.hr_pay_inputs.update_one({"id": pid}, {"$set": {"status": "used", "used_run_id": "run_g5cr1",
+                                                                 "used_run_number": "UJI/PAY-R1"}})
+        return hasil
+    monkeypatch.setattr(gl, "reverse_document", balik_lalu_terpakai)
+    r = await klien.post(f"{RMB}/{cid}/anulir", headers=slip["hf"], json={"alasan": "klaim ganda slip"})
+    monkeypatch.undo()
+    j = r.json()
+    assert r.status_code == 200 and j["status"] == "dianulir", r.text
+    assert "UJI/PAY-R1" in j["anulir_gaji_peringatan"] and j["jejak"][-1]["aksi"] == "anulir"

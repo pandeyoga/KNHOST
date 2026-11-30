@@ -418,4 +418,13 @@ describe("Kas Kecil › Reimbursement", () => {
     await click(q(host, "rmb-bayar-btn"));
     expect(q(host, "rmb-pay-modal")).not.toBeNull();
   });
+
+  test("G5-C R1 (T4 M2): peringatan masukan gaji yang tidak bisa dibatalkan saat Anulir tampil di rincian", async () => {
+    const doc = RMB("rmb_5", { status: "dianulir", cara_bayar: "slip_gaji", hutang: { amount: 200000, status: "batal" },
+      anulir_gaji_peringatan: "Masukan gaji klaim ini tidak bisa dibatalkan: sudah dipakai di penggajian UJI/PAY-1." });
+    routeGet({ "/expense-categories": KAT, "/kas-kecil/reimbursement": RMB_LIST([doc]), "/kas-kecil/reimbursement/rmb_5": doc });
+    const host = await kasKecil(user({ reimbursement: ["view"] }));
+    await click(q(host, "rmb-open-rmb_5"));
+    expect(teks(q(host, "rmb-anulir-gaji"))).toContain("UJI/PAY-1");
+  });
 });
