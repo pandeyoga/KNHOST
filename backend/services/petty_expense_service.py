@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 from pymongo import ReturnDocument
@@ -214,6 +214,14 @@ PESAN_SALDO = ("Saldo buku {nama} tinggal {saldo}, kurang dari pengeluaran {nomi
                "› Dana tetap) atau catat sebesar uang yang ada.")
 PESAN_SALDO_PERINGATAN = ("Saldo buku {nama} hanya {saldo}, kurang dari pengeluaran {nominal}: saldo buku kas kecil jadi "
                           "minus. Periksa saldo di Rekening & Saldo atau isi ulang kas kecil.")
+# G5-fix I-2 — kalimat yang sama untuk Bayar reimbursement dari rekening kas kecil (tidak bisa dibayar sebagian).
+PESAN_SALDO_REIMBURSEMENT = ("Saldo buku {nama} tinggal {saldo}, kurang dari pembayaran reimbursement {nominal}. Isi ulang "
+                             "kas kecil dulu (Kas Kecil › Dana tetap) atau bayar dari rekening kas/bank lain.")
+PESAN_SALDO_PERINGATAN_REIMBURSEMENT = ("Saldo buku {nama} hanya {saldo}, kurang dari pembayaran reimbursement {nominal}: "
+                                        "saldo buku kas kecil jadi minus. Periksa saldo di Rekening & Saldo atau isi ulang "
+                                        "kas kecil.")
+_PESAN_SALDO_JENIS = {"pengeluaran": (PESAN_SALDO, PESAN_SALDO_PERINGATAN),
+                      "reimbursement": (PESAN_SALDO_REIMBURSEMENT, PESAN_SALDO_PERINGATAN_REIMBURSEMENT)}
 K_SALDO_MINUS = "kas.kas_kecil_saldo_minus"
 
 
@@ -231,20 +239,58 @@ async def saldo_rekening(account_id: str) -> float:
     return bs._balance(float(acc.get("opening_balance") or 0), await bs._txns_for(account_id))   # noqa: SLF001
 
 
-async def _kunci_rekening(rek: Dict[str, Any], actor: Dict[str, Any], nomor: str = "") -> str:
+async def _kunci_rekening(rek: Dict[str, Any], actor: Dict[str, Any], nomor: str = "", *,
+                          jenis: str = "pengeluaran") -> str:
     """G5-C R2 (N2) — kunci per rekening kas kecil selama cek saldo + kas terbit: kunci dana tetap yang sudah ada
     (`petty_float_service._kunci`, `petty_float_locks`, ambil-alih kunci basi). Dua Catat/Setujui bersamaan dari satu
     rekening → yang kedua 409, sehingga saldo yang diperiksa = saldo saat kas terbit. → token. R3 (R2-n2) — kunci
-    mencatat nomor pengeluaran pemegangnya; yang kalah diberi tahu pemegang sebenarnya (`pfs.pesan_pemegang`)."""
+    mencatat nomor pengeluaran pemegangnya; yang kalah diberi tahu pemegang sebenarnya (`pfs.pesan_pemegang`).
+    G5-fix I-2 — `jenis="reimbursement"`: Bayar reimbursement dari rekening kas kecil memegang kunci yang sama."""
     from services import petty_float_service as pfs
     nama = (rek.get("account") or {}).get("name") or rek["account_id"]
-    return await pfs._kunci(rek["account_id"], nama, actor, jenis="pengeluaran", nomor=nomor)
+    return await pfs._kunci(rek["account_id"], nama, actor, jenis=jenis, nomor=nomor)
 
 
 async def _lepas_rekening(account_id: str, token: str) -> None:
     from services import petty_float_service as pfs
     if token:
         await pfs._lepas(account_id, token)
+
+
+async def periksa_saldo_kas_kecil(rek: Dict[str, Any], nominal: float, entity_id: str, *,
+                                  jenis: str = "pengeluaran") -> str:
+    """SATU aturan "saldo kas kecil tidak boleh minus" (G5-C R1 T1 M2 + R2 N5; G5-fix I-2): uang keluar `nominal` di atas
+    saldo buku rekening kas kecil → 409 berkalimat bila `kas.kas_kecil_saldo_minus` PT = `tolak` (bawaan), selain itu
+    kalimat peringatan. → peringatan ("" bila saldo cukup). Pemanggil memegang kunci rekening (`_kunci_rekening`) supaya
+    saldo yang diperiksa = saldo saat kas terbit. `jenis`: `pengeluaran` · `reimbursement` (kalimatnya)."""
+    saldo = await saldo_rekening(rek["account_id"])
+    if _f(nominal) <= saldo + EPS:
+        return ""
+    tolak_t, ingat_t = _PESAN_SALDO_JENIS.get(jenis, _PESAN_SALDO_JENIS["pengeluaran"])
+    isi = {"nama": (rek.get("account") or {}).get("name") or "rekening ini", "saldo": rupiah(saldo),
+           "nominal": rupiah(_f(nominal))}
+    if await aturan_saldo_minus(entity_id) == "tolak":   # G5-C R2 (N5) — aturannya pengaturan per PT
+        raise _galat(409, tolak_t.format(**isi))
+    return ingat_t.format(**isi)
+
+
+async def jaga_saldo_kas_kecil(rek: Dict[str, Any], nominal: float, entity_id: str, actor: Dict[str, Any], *,
+                               jenis: str, nomor: str = "") -> Tuple[str, str]:
+    """G5-fix I-2 — pintu uang keluar dari rekening kas kecil di luar Catat/Setujui pengeluaran (Bayar reimbursement):
+    kunci rekening (sama dengan pengeluaran & isi ulang) + `periksa_saldo_kas_kecil`. → `(token kunci, peringatan)`;
+    pemanggil melepas kunci dengan `lepas_kunci_rekening` sesudah kas terbit (sesudah klaim dokumennya dilepas — urutan
+    sama dengan Catat). Saldo ditolak / galat → kunci dilepas di sini lalu galatnya diteruskan."""
+    token = await _kunci_rekening(rek, actor, nomor, jenis=jenis)
+    try:
+        return token, await periksa_saldo_kas_kecil(rek, nominal, entity_id, jenis=jenis)
+    except BaseException:
+        await _lepas_rekening(rek["account_id"], token)
+        raise
+
+
+async def lepas_kunci_rekening(account_id: str, token: str) -> None:
+    """Lepas kunci rekening kas kecil yang diambil `jaga_saldo_kas_kecil` (token kosong = tidak ada kunci)."""
+    await _lepas_rekening(account_id, token)
 
 
 async def _lepas_semua(doc_id: str, token: str, rek_id: str, kunci_rek: str) -> None:
@@ -506,15 +552,9 @@ async def _periksa_catat(doc: Dict[str, Any], actor: Dict[str, Any], *, aksi: st
     if wajib_lampiran and not (doc.get("lampiran") or []):
         raise _galat(400, PESAN_LAMPIRAN.format(aksi=aksi))
     # G5-C R1 (T1 M2) — uang fisik kas kecil tidak bisa minus: pengeluaran di atas saldo buku rekening ditolak berkalimat
-    # (dinilai saat Catat dan lagi saat Setujui). Pintu kas lain belum memeriksa saldo — lihat laporan G5-C R1.
-    saldo = await saldo_rekening(rek["account_id"])
-    saldo_peringatan = ""
-    if amount > saldo + EPS:
-        isi = {"nama": (rek.get("account") or {}).get("name") or "rekening ini", "saldo": rupiah(saldo),
-               "nominal": rupiah(amount)}
-        if await aturan_saldo_minus(eid) == "tolak":   # G5-C R2 (N5) — aturannya pengaturan per PT
-            raise _galat(409, PESAN_SALDO.format(**isi))
-        saldo_peringatan = PESAN_SALDO_PERINGATAN.format(**isi)
+    # (dinilai saat Catat dan lagi saat Setujui). Satu aturan dengan Bayar reimbursement dari kas kecil (G5-fix I-2);
+    # pintu kas lain (kas manual, PD/LPJ, opname) belum memeriksa saldo — pertanyaan pemilik.
+    saldo_peringatan = await periksa_saldo_kas_kecil(rek, amount, eid)
     batas = await batas_tanpa_tagihan(eid)
     if batas > EPS and amount > batas + EPS:
         raise _galat(409, PESAN_F8.format(nominal=rupiah(amount), batas=rupiah(batas)))

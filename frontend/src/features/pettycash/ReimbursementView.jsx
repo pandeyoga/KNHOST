@@ -217,8 +217,10 @@ export default function ReimbursementView({ currentUser, selectedEntity = "all",
       )}
       {bayar && (
         <BayarKlaimModal klaim={bayar} entities={entities} onClose={() => setBayar(null)}
-          onDone={() => {
-            flash(`Klaim ${bayar.number} dibayar ke ${bayar.karyawan?.nama || "karyawan"}.`);
+          onDone={(hasil) => {
+            // G5-fix I-2 — dibayar dari kas kecil melebihi saldo (pengaturan "Boleh, dengan peringatan"): kalimatnya ikut.
+            const ingat = hasil?.hutang?.saldo_peringatan;
+            flash(`Klaim ${bayar.number} dibayar ke ${bayar.karyawan?.nama || "karyawan"}.${ingat ? ` ${ingat}` : ""}`);
             const id = bayar.id;
             setBayar(null); load();
             if (rincian?.id === id) buka(id);
@@ -537,6 +539,9 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
           <BudgetCheckNotice check={doc.budget_check} testId="rmb-budget-check" />
           {disetujui && h.status === "open" && doc.cara_bayar === "finance" && !canPay && (
             <p className="text-fs-12 text-kn-text-2" data-testid="rmb-tunggu-bayar">Menunggu dibayar pemegang izin bayar reimbursement.</p>)}
+          {/* G5-fix I-2 — dibayar dari rekening kas kecil melebihi saldo buku (pengaturan "Boleh, dengan peringatan") */}
+          {h.saldo_peringatan && (
+            <p className="text-fs-12 text-kn-warning-text" data-testid="rmb-saldo-peringatan">{h.saldo_peringatan}</p>)}
           {doc.gaji && (
             <p className="text-fs-12 text-kn-text" data-testid="rmb-gaji">
               Slip gaji {formatPeriodId(doc.gaji.periode || doc.periode_gaji)}: {doc.gaji.status_label || "—"}
