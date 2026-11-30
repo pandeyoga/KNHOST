@@ -32,8 +32,30 @@ async def putus(klien, h, db, mko, bill, aksi="approve", *, dilihat=None, **lain
     return await klien.post(url(mko, f"/{aksi}"), headers=h, json=body)
 
 
+POLIS = {"entity_id": KSC, "reason": "uji G6-B T3 — semua pemegang izin menyetujui tagihan pemasok",
+         "levels": [{"level": 1, "tiers": [{"min_amount": 0, "any_holder": True}]}]}
+
+
+async def pasang_polis(klien, h):
+    r = await klien.put("/api/approval-policies/vendor_bill", headers=h, json={**POLIS, "expected_version": 0})
+    assert r.status_code == 200, r.text
+
+
+async def cabut_polis(klien, h):
+    await klien.delete("/api/approval-policies/vendor_bill", headers=h,
+                       params={"entity_id": KSC, "reason": "uji G6-B T3 selesai"})
+
+
 @pytest.fixture(scope="module")
-async def orang(akun, sesi, peran_tanpa_acuan):
+async def polis(klien, kepala_admin):
+    """Aturan Persetujuan `vendor_bill` PT uji: semua pemegang izin (pola G2-C1) — peran uji tanpa acuan boleh memutus."""
+    await pasang_polis(klien, kepala_admin)
+    yield
+    await cabut_polis(klien, kepala_admin)
+
+
+@pytest.fixture(scope="module")
+async def orang(akun, sesi, peran_tanpa_acuan, polis):
     rid_a = await peran_tanpa_acuan({"vendor_bill": ["view", "create"], "makloon_order": ["view"]},
                                     label="Pencocok Faktur G6B")
     rid_b = await peran_tanpa_acuan({"vendor_bill": ["view", "approve"], "makloon_order": ["view"]},
@@ -197,3 +219,26 @@ async def test_G6B_T3_U12_dasar_bergeser_karena_potong_bon_409(klien, orang, db)
     assert r.status_code == 409 and "nilai jasa yang diterima" in r.json()["detail"].lower(), r.text
     vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
     assert vb["status"] == "awaiting_invoice" and vb["invoice_variance_request"]["status"] == "menunggu"
+
+
+
+async def test_G6B_T3_U13_aturan_persetujuan_tagihan_pemasok_berlaku(klien, kepala_admin, orang, db):
+    """Tinjauan G6-B T3-I2 (probe P2, `02` §3.1 Z4): memutus selisih = izin `vendor_bill.approve` + Aturan Persetujuan
+    `vendor_bill` dengan nominal selisih, sama dengan persetujuan tagihan pemasok biasa. Tanpa baris aturan PT (bawaan:
+    peran tertentu) peran uji tanpa acuan → 403 berkalimat Aturan Persetujuan, pengajuan tetap menunggu; aturan "semua
+    pemegang izin" → boleh."""
+    mko, bill, *_ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    await cabut_polis(klien, kepala_admin)
+    try:
+        async with terpetakan():
+            r = await putus(klien, orang["penyetuju"], db, mko, bill)
+            assert r.status_code == 403 and "Aturan Persetujuan" in r.json()["detail"], r.text
+            r = await putus(klien, orang["penyetuju"], db, mko, bill, "reject", catatan="bukan wewenang saya")
+            assert r.status_code == 403, r.text
+            vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
+            assert vb["status"] == "awaiting_invoice" and vb["invoice_variance_request"]["status"] == "menunggu"
+    finally:
+        await pasang_polis(klien, kepala_admin)
+    async with terpetakan():
+        assert (await putus(klien, orang["penyetuju"], db, mko, bill)).status_code == 200

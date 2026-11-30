@@ -432,6 +432,12 @@ async def putus_selisih(mko_id: str, seq: int, bill_id: str, *, setuju: bool, ac
             f"{_rp(abs(jumlah))}. Tolak pengajuan ini, lalu cocokkan faktur lagi dengan nilai yang baru."))
     catatan = (catatan or "").strip()
     eid = bill.get("entity_id") or order.get("entity_id") or ""
+    # Putaran perbaikan 1 (T3-I2; `02` §3.1 Z4) — wewenang memutus = izin + Aturan Persetujuan `vendor_bill` dengan
+    # nominal SELISIH, sama dengan persetujuan tagihan pemasok biasa (`routers/vendor_bills.approve_vendor_bill`).
+    # Tolak: izin sudah diperiksa router (`vendor_bill.approve`), jadi hanya batas peran aturannya yang dinilai.
+    from services import approval_policy_service as _aps
+    await _aps.assert_can_decide("vendor_bill", eid, abs(jumlah), actor, action="approve" if setuju else "reject",
+                                 check_permission=setuju)
     now = now_iso()
     jejak = {**{k: v for k, v in rq.items() if k != "status"}, "status": "disetujui" if setuju else "ditolak",
              "diputus_oleh": actor.get("name", ""), "diputus_oleh_id": actor.get("id", ""), "diputus_pada": now,
