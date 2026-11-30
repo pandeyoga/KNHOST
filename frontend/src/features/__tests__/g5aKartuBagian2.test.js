@@ -46,7 +46,8 @@ jest.mock("../finance/payments/PaySupplierModal", () => () => null);
 jest.mock("../desks/DeskDocPanel", () => () => <div data-testid="stub-desk-doc" />);
 
 /* eslint-disable import/first */
-import ReceivePaymentModal, { TEKS_LAPOR_TITIPAN, receiptBody, teksTitipanMenunggu, titipanSiap } from "../finance/payments/ReceivePaymentModal";
+import ReceivePaymentModal, { TEKS_LAPOR_TITIPAN, laporanTitipanCocok, receiptBody, teksTitipanMenunggu, titipanSiap }
+  from "../finance/payments/ReceivePaymentModal";
 import CustomerStatementTab from "../crm/CustomerStatementTab";
 import { CustomerCardHead, CustomerPaymentsSection } from "../crm/CustomerCardSections";
 import Supplier360Panel from "../purchasing/Supplier360Panel";
@@ -266,6 +267,26 @@ test("form kwitansi: centang titipan menyebut yang siap pakai saja", async () =>
   expect(norm(q("ar-receipt-deposit-box").textContent)).toMatch(/Pakai titipan \(siap pakai Rp\s?30\.000\)/);
   await click(q("ar-receipt-use-deposit"));
   expect(q("ar-receipt-deposit-amount").value.replace(/\D/g, "")).toBe("30000");
+});
+
+test("kwitansi dari mutasi: Lapor titipan menunggu bernominal sama → Terima bersama mutasi, tanpa alokasi", async () => {
+  const LT = [{ id: "lb1", number: "LB-1", jenis: "titipan", status: "menunggu", amount: 200000, method: "transfer",
+    transfer_date: "2026-11-29" }, { id: "lb2", number: "LB-2", jenis: "titipan", status: "menunggu", amount: 50000 },
+  { id: "lb3", number: "LB-3", jenis: "", status: "menunggu", amount: 200000 }];
+  expect(laporanTitipanCocok(LT, 200000).map((r) => r.id)).toEqual(["lb1"]);
+  routeGet({ ...formDasar(), "/customers/c1/payment-reports": { items: LT, bisa_putuskan: true } });
+  mockPost.mockResolvedValue({ data: { receipt: { id: "arc_7", number: "AR-7", amount: 200000 }, released_order_ids: [] } });
+  const done = jest.fn();
+  await mount(<ReceivePaymentModal customerId="c1" customerName="Toko C" bankLineId="ln1" amountHint={200000}
+    onClose={() => {}} onDone={done} />);
+  expect(norm(q("ar-receipt-line-titipan").textContent)).toContain("LB-1");
+  expect(q("ar-receipt-line-titipan-terima-lb2")).toBeNull();
+  await click(q("ar-receipt-line-titipan-terima-lb1"));
+  await click(q("ar-receipt-line-titipan-confirm-confirm"));
+  const [url, body] = mockPost.mock.calls[0];
+  expect(url).toBe("/api/bank-reconciliation/lines/ln1/receipt");
+  expect(body).toEqual({ customer_id: "c1", amount: 200000, method: "transfer", payment_report_id: "lb1" });
+  expect(done.mock.calls[0][0]).toContain("Laporan titipan LB-1 diterima dengan mutasi bank — kwitansi AR-7");
 });
 
 test("kepala kartu: posisi bersih menyebut titipan siap pakai vs menunggu kepastian", async () => {

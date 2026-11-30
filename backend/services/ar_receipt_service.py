@@ -753,6 +753,14 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     except _pms.CaraBayarError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     method = cara["code"]
+    # G5-A R1 (tinjauan T2 I-2) — "Terima titipan" non-tunai manual saat Lapor titipan pelanggan ini yang mungkin
+    # uang yang sama masih menunggu → 409 berarah (kwitansi laporan itu sendiri membawa `payment_report_id`).
+    if payload.get("jadikan_titipan") and not payload.get("payment_report_id") \
+            and not await _pms.is_cash(entity_id, method):
+        from services import payment_report_service as _prs_g
+        titip = await _prs_g.laporan_titipan_tertunda(customer["id"], entity_id, amount, receipt_date)
+        if titip:
+            raise HTTPException(status_code=409, detail=_prs_g.PESAN_TITIPAN_TERTUNDA.format(nomor=", ".join(titip)))
     # LB-T4 (B3, R11) — pencatat tanpa `payment_report.decide` tidak boleh mengalokasikan apa pun (kecuali uang tunai baru)
     # ke pesanan yang tertahan bayar; ditolak SEBELUM apa pun ditulis — uangnya dilaporkan lewat Lapor bayar.
     await _pagar_lapor_bayar(payload, actor, entity_id=entity_id, method=method, amount=amount,

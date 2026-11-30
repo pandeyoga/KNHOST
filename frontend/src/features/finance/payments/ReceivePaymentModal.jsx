@@ -21,6 +21,9 @@
  * Kunci idempotensi dari `useIntentKey` (N4); klik ganda ditahan; galat server tampil di dalam pop-up.
  * Selisih bayar: dialog selisih yang ada (`PaymentVarianceDialog`, FASE G-3). Isi permintaan = `receiptBody` (dibagi
  * dengan uji lapis B lewat `__tests__/fixtures/mnt3_isi_form.json`).
+ * G5-A R1 (tinjauan T2 I-2) — kwitansi dari mutasi (`bankLineId`): Lapor titipan pelanggan itu yang menunggu dan bernominal
+ * sama dengan mutasi (selisih < Rp 1) ditampilkan dengan tombol "Terima laporan ini dengan mutasi ini" (`payment_report_id`,
+ * tanpa alokasi — seluruhnya titipan pelanggan; server menolak kwitansi lain selama laporan itu menunggu, 409 berarah).
  * G5-A T7 (keputusan pemilik E6) — `titipanMode` = "Terima titipan" dari kartu pelanggan: tanpa daftar tagihan, tanpa
  * "Pakai titipan", tanpa alokasi & selisih; isi permintaan `jadikan_titipan: true` (seluruh uang menjadi titipan
  * pelanggan di PT aktif). Tunai mengikuti D1 (titipan di tangan pencatat sampai disetor). Non-tunai oleh pelaku tanpa
@@ -51,6 +54,7 @@ import { useEntityScope } from "../../../context/EntityScopeContext";
 import { askConfirm } from "../../../services/confirmService";
 import { entityShortById } from "../../../utils/entityLabel";
 import { TEKS_TITIPAN } from "../cashholding/cashHoldingShared";
+import { listCustomerReports } from "../../orders/payReport/payReportApi";
 import { judulJenisKas } from "../jenisKas";
 
 export const TEKS_PILIH_PT = "Pilih satu PT untuk mencatat pembayaran.";
@@ -96,6 +100,12 @@ export function titipanSiap(data) {
   const menunggu = Number(data?.deposit_pending || 0);
   const sebab = [...new Set((data?.pending || []).map((p) => p.sebab).filter(Boolean))];
   return { siap: Math.max(siap, 0), menunggu: Math.max(menunggu, 0), sebab };
+}
+
+/** G5-A R1 (T2 I-2) — Lapor titipan menunggu yang mungkin uang mutasi ini (nominal selisih < Rp 1). */
+export function laporanTitipanCocok(items, amount) {
+  return (items || []).filter((r) => r?.jenis === "titipan" && r.status === "menunggu"
+    && Math.abs((Number(r.amount) || 0) - (Number(amount) || 0)) < 1);
 }
 
 /** Kalimat titipan yang belum bisa dipakai ("" bila tidak ada). */
@@ -186,6 +196,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   const intent = useIntentKey("arrc");
   const [deposit, setDeposit] = useState(0);   // G5-A R1 (T2 I-1) — titipan SIAP PAKAI di PT kwitansi
   const [depositWait, setDepositWait] = useState({ menunggu: 0, sebab: [] });
+  const [lapTitipan, setLapTitipan] = useState({ items: [], bisa: false });   // G5-A R1 (T2 I-2)
   const [useDeposit, setUseDeposit] = useState(false);
   const [depositAmt, setDepositAmt] = useState("");
   const [assessment, setAssessment] = useState(null);
@@ -304,6 +315,40 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerId, effectiveAmount, depositUse, mode, JSON.stringify(alloc)]);
   useEffect(() => { setVariance(null); }, [effectiveAmount, depositUse, mode]);
+
+  useEffect(() => {   // G5-A R1 (T2 I-2) — Lapor titipan yang mungkin uang mutasi ini
+    if (!fromLine || !customerId) { setLapTitipan({ items: [], bisa: false }); return undefined; }
+    let hidup = true;
+    listCustomerReports(customerId)
+      .then((d) => { if (hidup) setLapTitipan({ items: laporanTitipanCocok(d?.items, lineAmount), bisa: Boolean(d?.bisa_putuskan) }); })
+      .catch(() => { if (hidup) setLapTitipan({ items: [], bisa: false }); });
+    return () => { hidup = false; };
+  }, [fromLine, customerId, lineAmount]);
+
+  async function terimaLaporanTitipan(rep) {
+    if (inFlight.current || busy || !rep) return;
+    inFlight.current = true;
+    try {
+      const ok = await askConfirm({
+        title: "Terima laporan titipan dengan mutasi ini",
+        message: `Laporan ${rep.number} (${formatCurrency(rep.amount)}) diterima dengan mutasi bank ini sebagai buktinya: `
+          + `${formatCurrency(lineAmount)} seluruhnya menjadi titipan ${customerName || "pelanggan"} di ${ptName}, `
+          + "kwitansi langsung terverifikasi bank.",
+        confirmLabel: "Ya, terima", cancelLabel: "Batal", testId: "ar-receipt-line-titipan-confirm",
+      });
+      if (!ok) return;
+      setBusy(true); setError("");
+      const body = { customer_id: customerId, amount: lineAmount, method: rep.method || "transfer", payment_report_id: rep.id };
+      const out = await intent.send({ line: bankLineId, ...body }, (k) => receiptFromLine(bankLineId, body, k));
+      const data = out?.receipt || {};
+      onDone?.(`Laporan titipan ${rep.number} diterima dengan mutasi bank — kwitansi ${data.number || ""} `
+        + `(${formatCurrency(data.amount ?? lineAmount)}) menjadi titipan ${customerName || "pelanggan"} di ${ptName}, `
+        + "terverifikasi bank.", data);
+    } catch (e) {
+      const msg = apiErrorText(e, "Laporan titipan belum bisa diterima dengan mutasi ini.");
+      setError(msg); onError?.(msg);
+    } finally { setBusy(false); inFlight.current = false; }
+  }
 
   function setAllocFor(orderId, value, max) {
     setAlloc((p) => ({ ...p, [orderId]: Math.min(Math.max(heldMoney(value) || 0, 0), max) }));
@@ -440,6 +485,26 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                     Dari mutasi bank: nominal, tanggal, dan rekening mengikuti mutasi; kwitansi langsung terverifikasi bank.
                     {preset?.reason ? <span className="block font-semibold">Perlu dicek: {preset.reason}</span> : null}
                   </span>
+                </div>
+              )}
+              {fromLine && lapTitipan.items.length > 0 && (
+                <div className="rounded-md border border-kn-divider p-2.5 text-fs-12" data-testid="ar-receipt-line-titipan">
+                  <p className="font-semibold">Lapor titipan menunggu — mungkin uang mutasi ini</p>
+                  {lapTitipan.items.map((rep) => (
+                    <div key={rep.id} className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0 break-words">
+                        {rep.number} · {formatCurrency(rep.amount)} · transfer {formatDate(rep.transfer_date)}
+                        {rep.created_by_name ? ` · dilapor ${rep.created_by_name}` : ""}
+                      </span>
+                      {lapTitipan.bisa ? (
+                        <button type="button" className="secondary-button btn-sm whitespace-nowrap" disabled={busy}
+                          data-testid={`ar-receipt-line-titipan-terima-${rep.id}`} onClick={() => terimaLaporanTitipan(rep)}>
+                          Terima laporan ini dengan mutasi ini
+                        </button>
+                      ) : <span className="text-kn-text-2">Finance memutus laporan ini dulu.</span>}
+                    </div>
+                  ))}
+                  <p className="mt-1 text-kn-text-2">Kwitansi lain dari mutasi ini ditolak selama laporan itu menunggu — terima, atau tolak bila bukan uangnya.</p>
                 </div>
               )}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
