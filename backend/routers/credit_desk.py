@@ -7,6 +7,8 @@
                                                            + can_access_customer
   GET /api/customers/{id}/statement.pdf?…                  sama + document.print (`format=html` untuk uji)
   GET /api/customers/{id}/statement/combined[.pdf]?…       G5-A T4 — rekening koran gabungan (piutang + titipan), izin sama
+  GET /api/customers/{id}/net-position?entity_id=          G5-A T6 — posisi bersih kepala kartu (payment_plan.view ∨
+                                                           credit_profile.view; komponen titipan: ar_receipt.view)
   GET /api/customers/{id}/reminder-text?entity_id=         order.view + can_collect_customer
   GET /api/customers/{id}/exposure?entity_id=              salah satu: customer.view, credit_profile.view
                                                            + can_view_credit (kotak Eksposur kartu pelanggan)
@@ -171,6 +173,31 @@ async def customer_statement_combined_pdf(customer_id: str, request: Request, en
             .replace("/", "-"))
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{nama}"'})
+
+
+@router.get("/customers/{customer_id}/net-position")
+async def customer_net_position(customer_id: str, request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
+    """G5-A T6 (E5) — posisi bersih kepala kartu pelanggan per PT (buku pembantu): piutang − (uang muka pesanan + titipan
+    + saldo kredit). Izin kepala kartu (`payment_plan.view` ∨ `credit_profile.view`) + cakupan pelanggan; komponen titipan
+    & saldo kredit hanya dengan `ar_receipt.view` (K-18). PT: `entity_id` (∈ penugasan) / PT aktif; Semua PT = baris per
+    PT tempat pelanggan punya data (tanpa dijumlah, N3)."""
+    from dependencies import has_permission
+    from entity_scope import resolve_scope_ids
+    from services import customer_balance_service as cbs
+    from services import party_statement_service as pss
+    actor = await require_any_permission(request, [("payment_plan", "view"), ("credit_profile", "view")],
+                                         detail=PESAN_EKSPOSUR)
+    customer = await _pelanggan(customer_id)
+    if not await can_access_customer(actor, customer):
+        raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
+    ctx = await entity_ctx(request)
+    req = (entity_id or "").strip()
+    if req == "all" or (not req and ctx.view_all):
+        cakupan = resolve_scope_ids(ctx, None)
+        ents = [e for e in await cbs._pasangan_pelanggan(customer_id) if e in cakupan] or cakupan[:1]   # noqa: SLF001
+    else:
+        ents = [resolve_requested_entity(ctx, req or None)]
+    return await pss.posisi_pelanggan(customer_id, ents, boleh_titipan=await has_permission(actor, "ar_receipt", "view"))
 
 
 @router.get("/customers/{customer_id}/reminder-text")

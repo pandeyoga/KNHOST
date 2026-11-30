@@ -149,3 +149,13 @@ async def supplier_statement_pdf(supplier_id: str, request: Request, entity_id: 
     nama = f"rekening-koran-pemasok-{(st['supplier'].get('code') or supplier_id)}-{st['from']}-{st['to']}.pdf"
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{nama.replace("/", "-")}"'})
+
+
+@router.get("/suppliers/{supplier_id}/net-position")
+async def supplier_net_position(supplier_id: str, request: Request) -> Dict[str, Any]:
+    """G5-A T6 (E5) — posisi bersih kepala kartu pemasok per PT sesi (Semua PT = baris per PT, tanpa dijumlah):
+    hutang − (nota debit belum dipotong + uang muka pemasok). `vendor_bill.view`."""
+    from services import party_statement_service as pss
+    await require_permission(request, "vendor_bill", "view", detail=PESAN_RK_PEMASOK)
+    await _pemasok_berpagar(request, supplier_id)
+    return await pss.posisi_pemasok(supplier_id, resolve_scope_ids(await entity_ctx(request), None))

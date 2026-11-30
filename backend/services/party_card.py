@@ -41,8 +41,14 @@ SUPPLIER_SECTIONS: Sequence[Tuple[str, Sequence[Izin]]] = (
     ("retur", (("purchase_return", "view"),)),
     ("po_biaya", (("purchase_order", "view"), ("landed_cost", "view"))),   # PO & Biaya Masuk
     ("penerimaan", (("goods_receipt", "view"), ("purchase_order", "view"))),   # G4-A — Penerimaan barang (GRN)
+    ("rekening_koran", (("vendor_bill", "view"),)),                         # G5-A T5/T6 — hutang + uang muka
     ("lainnya", (("supplier", "view"),)),                                   # harga, dokumen, skor
 )
+
+#: G5-A T6 (konflik 1 "satu kartu pemasok", keputusan F2) — jenis vendor (`suppliers.vendor_kind`, bawaan `produk`;
+#: isiannya lahir di paket vendor biaya VB-1). Vendor non-produk tidak punya barang: bagian khusus barang tidak tampil.
+JENIS_VENDOR_BAWAAN = "produk"
+BAGIAN_KHUSUS_PRODUK = ("retur", "po_biaya", "penerimaan")
 
 #: Field nominal kredit/piutang di dokumen pelanggan yang ikut tampil di `…/360` (dikosongkan tanpa izin kepala).
 #: G3-C — dari registri nominal satu sumber (kelompok piutang; 12-NM-07), isinya tidak berubah.
@@ -132,6 +138,9 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
     out = dict(data)
     sid = out.get("id") or ""
     sec = await allowed(actor, SUPPLIER_SECTIONS)
+    out["vendor_kind"] = out.get("vendor_kind") or JENIS_VENDOR_BAWAAN
+    if out["vendor_kind"] != JENIS_VENDOR_BAWAAN:
+        sec = [k for k in sec if k not in BAGIAN_KHUSUS_PRODUK]
     out["sections_allowed"] = sec
     ent_q: Dict[str, Any] = {"entity_id": scope_ids[0]} if len(scope_ids) == 1 else {"entity_id": {"$in": scope_ids}}
     names = await _nama_pt(scope_ids)

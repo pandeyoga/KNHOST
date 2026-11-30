@@ -177,6 +177,101 @@ async def rekening_pemasok(supplier_id: str, entity_id: str, date_from: Optional
             "note": CATATAN_PEMASOK}
 
 
+# ─── Posisi bersih kepala kartu (buku pembantu) ─────────────────────────────────────────────────────────────────────
+#: Komponen kepala pelanggan yang bersumber kwitansi/titipan/saldo kredit — tanpa `ar_receipt.view` disamarkan (K-18 per
+#: komponen; audit 08-DP-K1). Posisi bersih ikut (dihitung dari komponen itu).
+KOMPONEN_TITIPAN = ("uang_muka_pesanan", "titipan", "saldo_kredit", "titipan_total", "bersih")
+KALIMAT_TERSAMAR = "Titipan & saldo kredit hanya untuk pemegang akses kwitansi."
+
+
+def _kalimat(bersih_sen: int, positif: str, negatif: str) -> str:
+    from core_utils import rupiah
+    if bersih_sen > 0:
+        return positif.format(rp=rupiah(from_cents(bersih_sen)))
+    if bersih_sen < 0:
+        return negatif.format(rp=rupiah(from_cents(-bersih_sen)))
+    return "Tidak ada sisa di PT ini."
+
+
+async def _uang_muka_pesanan_sen(customer_id: str, entity_id: str) -> int:
+    """Uang muka pesanan pelanggan di PT itu yang belum menjadi pengurang piutang (pesanan hidup; aturan yang sama dengan
+    Laporan Uang Muka Pelanggan, `advance_report_service`)."""
+    from services import gl_service as gl
+    sen = 0
+    async for o in db.sales_orders.find({"customer_id": customer_id, "entity_id": entity_id,
+                                         "payments.gl_bucket": gl.ADVANCE_BUCKET,
+                                         "status": {"$nin": list(gl.DEAD_STATUSES)}}, {"_id": 0, "items": 0}):
+        sen += to_cents(await gl.order_advance_unrecognized(o))
+    return sen
+
+
+async def posisi_pelanggan(customer_id: str, entity_ids: List[str], *, boleh_titipan: bool) -> Dict[str, Any]:
+    """Posisi bersih pelanggan per PT: `{single_entity, entity_id, by_entity: [{entity_id, label, piutang,
+    uang_muka_pesanan, titipan, saldo_kredit, titipan_total, bersih, overdue, kalimat}]}`. Tanpa `boleh_titipan`
+    (`ar_receipt.view`) komponen `KOMPONEN_TITIPAN` = penanda redaktor (kolom tetap ada)."""
+    import nominal_registry as nreg
+    from services import customer_balance_service as cbs
+    from services import customer_deposit_service as cds
+    from services import store_credit_service
+    from services.party_card import _nama_pt
+    c = await cds.baca(customer_id) or {}
+    names = await _nama_pt(entity_ids)
+    rows = []
+    for eid in entity_ids:
+        bal = await cbs.get(customer_id, eid)
+        piutang = to_cents(float(bal.get("ar_delivered") or 0))
+        um = await _uang_muka_pesanan_sen(customer_id, eid)
+        tt = to_cents(cds.saldo_dari(c, eid))
+        sk = to_cents(float(await store_credit_service.balance(customer_id, eid) or 0))
+        total = um + tt + sk
+        bersih = piutang - total
+        row = {"entity_id": eid, "label": names.get(eid, eid), "piutang": from_cents(piutang),
+               "uang_muka_pesanan": from_cents(um), "titipan": from_cents(tt), "saldo_kredit": from_cents(sk),
+               "titipan_total": from_cents(total), "bersih": from_cents(bersih),
+               "overdue": round(float(bal.get("overdue_amount") or 0), 2),
+               "kalimat": _kalimat(bersih, "Pelanggan masih harus membayar {rp}.", "Titipan pelanggan lebih besar {rp}.")}
+        if not boleh_titipan:
+            row.update({k: nreg.MASK for k in KOMPONEN_TITIPAN})
+            row["kalimat"] = KALIMAT_TERSAMAR
+        rows.append(row)
+    single = len(entity_ids) == 1
+    return {"single_entity": single, "entity_id": entity_ids[0] if single else "all", "by_entity": rows}
+
+
+async def posisi_pemasok(supplier_id: str, entity_ids: List[str]) -> Dict[str, Any]:
+    """Posisi bersih pemasok per PT: `{single_entity, entity_id, by_entity: [{entity_id, label, hutang, nota_debit,
+    uang_muka, potongan, bersih, overdue, bill_count, kalimat}]}` — pembaca yang sama dengan Hutang per Pemasok
+    (`vendor_bill_service.open_payables`, `ap_party_service._credits`)."""
+    from services import ap_party_service as aps
+    from services.party_card import _nama_pt
+    from services.vendor_bill_service import open_payables
+    names = await _nama_pt(entity_ids)
+    per = {e: {"hutang": 0, "overdue": 0, "bill_count": 0} for e in entity_ids}
+    ent_q = {"entity_id": entity_ids[0]} if len(entity_ids) == 1 else {"entity_id": {"$in": entity_ids}}
+    for item in await open_payables({"supplier_id": supplier_id, **ent_q}):
+        e = item["bill"].get("entity_id") or ""
+        if e not in per:
+            continue
+        sisa = to_cents(item["fin"]["outstanding"])
+        per[e]["hutang"] += sisa
+        per[e]["bill_count"] += 1
+        if item["days"] > 0:
+            per[e]["overdue"] += sisa
+    rows = []
+    for e in entity_ids:
+        cr = await aps._credits(supplier_id, e)   # noqa: SLF001 — satu pembaca potongan belum dipakai
+        nd, um = to_cents(cr["debit_notes"]), to_cents(cr["advance"])
+        bersih = per[e]["hutang"] - nd - um
+        rows.append({"entity_id": e, "label": names.get(e, e), "hutang": from_cents(per[e]["hutang"]),
+                     "nota_debit": from_cents(nd), "uang_muka": from_cents(um), "potongan": from_cents(nd + um),
+                     "bersih": from_cents(bersih), "overdue": from_cents(per[e]["overdue"]),
+                     "bill_count": per[e]["bill_count"],
+                     "kalimat": _kalimat(bersih, "Kita masih harus membayar {rp}.",
+                                         "Uang muka & potongan lebih besar {rp} — siap dipotong.")})
+    single = len(entity_ids) == 1
+    return {"single_entity": single, "entity_id": entity_ids[0] if single else "all", "by_entity": rows}
+
+
 # ─── Cetak ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def _rp(v: Any) -> str:
     from services.pdf_engine import fmt_rp
