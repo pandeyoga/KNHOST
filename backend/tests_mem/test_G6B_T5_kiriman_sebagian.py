@@ -468,6 +468,32 @@ async def test_G6B_T5_U23_tutup_langkah_di_pt_mode_grn(klien, kepala_admin, db, 
     assert await wip_spk(db, mko) == 0.0
 
 
+async def test_G6B_T5_U25_faktur_akhir_berselisih_sesudah_tutup_menaikkan_roll_kiriman(klien, kepala_admin, db,
+                                                                                       rantai):
+    """Tinjauan ulang G6-B I-1 (probe RR1): langkah ditutup → nilai tagihan akhir (jasa lot) ditanggung roll kiriman.
+    Faktur tagihan akhir 3.100.000 (+100.000, toleransi 5 %) → bagian roll yang masih ada menaikkan nilai kain
+    (O9-2 b): Dr 1-1300 100.000 / Cr 2-1100; biaya roll kiriman 10.750 → 10.775 (100.000 ÷ 4.000); tanpa akun selisih
+    (tidak ada yang terjual); rekon MK-1 tidak bergeser."""
+    from test_G6B_T2_selisih_otomatis import toleransi
+    d = rantai
+    awal = await rekon_wip()
+    k = await kontrak_lot(db, d)
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d, kontrak=k)
+        await kiriman(db, d, mko, 4_000)
+        kroll = (await langkah(db, mko))["partial_receipts"][0]["lots"][0]["roll_id"]
+        s = await tutup(db, mko)
+    assert round((await db.inventory_rolls.find_one({"id": kroll}, {"_id": 0}))["unit_cost"], 2) == 10_750.0
+    async with toleransi(5.0):
+        r = await klien.post(f"/api/makloon-orders/{mko}/steps/1/service-invoice", headers=kepala_admin,
+                             json={"supplier_invoice_no": "INV-U25", "net_amount": 3_100_000, "ppn_amount": 0})
+    assert r.status_code == 200, r.text
+    je = await jurnal(db, "subcon_invoice_variance", s["service_bill_id"])
+    assert jumlah(je, "1-1300") == 100_000.0 and jumlah(je, "2-1100") == -100_000.0 and len(je["lines"]) == 2
+    assert round((await db.inventory_rolls.find_one({"id": kroll}, {"_id": 0}))["unit_cost"], 2) == 10_775.0
+    assert await rekon_wip() == awal
+
+
 async def test_G6B_T5_U24_tutup_langkah_mode_legacy_lewat_pintu_sendiri(klien, kepala_admin, db, rantai,
                                                                        peran_tanpa_acuan, akun, sesi):
     """Mode penerimaan bawaan (layar lama): pintu yang sama menutup langkah; izin = `makloon_order.receive` (bukan nama

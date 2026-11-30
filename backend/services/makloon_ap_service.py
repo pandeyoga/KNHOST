@@ -240,12 +240,18 @@ async def tarif_di_akhir(step: Dict[str, Any]) -> bool:
 
 def _lots_tagihan(step: Dict[str, Any], bill: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Roll hasil yang dinilai tagihan jasa ini: kiriman per kiriman (G6-B T5) → roll kiriman itu; selain itu roll
-    hasil penerimaan akhir langkah (tanpa roll kiriman per kiriman)."""
+    hasil penerimaan akhir langkah (tanpa roll kiriman per kiriman) — atau, bila langkah ditutup tanpa hasil tambahan,
+    roll kiriman yang menanggung nilai tagihan akhir."""
     for k in step.get("partial_receipts") or []:
         if k.get("bill_id") and k.get("bill_id") == bill.get("id"):
             return list(k.get("lots") or [])
     # R1 — tagihan langkah (akhir) hanya menilai roll penerimaan akhir; roll kiriman per kiriman punya tagihannya sendiri.
-    return [x for x in step.get("lots") or [] if not x.get("kiriman_ke")]
+    akhir = [x for x in step.get("lots") or [] if not x.get("kiriman_ke")]
+    # R2 (I-1) — langkah DITUTUP tanpa hasil tambahan: nilai tagihan akhir (jasa lot/borongan) sudah dibagi ke roll
+    # kiriman lewat nilai penutup, jadi roll kiriman itulah yang menanggung selisih fakturnya.
+    if not akhir and step.get("tutup_kiriman"):
+        return list(step.get("lots") or [])
+    return akhir
 
 
 async def _tagihan_langkah(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill_id: str = "") -> Dict[str, Any]:
