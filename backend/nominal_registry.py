@@ -355,7 +355,8 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/reports/(summary|top-customers|order-velocity|reservation-funnel)$", "kpi_penjualan"),   # M36 b
     (r"^/api/sales-admin/orders/[^/]+/fulfillment$", "dokumen_penjualan"),          # `order_preview` (US16)
     (r"^/api/documents/relations/sales_order/", "dokumen_penjualan"),               # linimasa proses SO (EPIC6)
-    (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard)$", "kpi_penjualan"),
+    # M-5 (sapuan semua GET) — riwayat komisi per periode memuat omzet pesanan sales (komisi = % × omzet, rantai M36 d).
+    (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard|commission-history)$", "kpi_penjualan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
     (r"^/api/tax/remittances(/|$)", "setor_pajak"),
