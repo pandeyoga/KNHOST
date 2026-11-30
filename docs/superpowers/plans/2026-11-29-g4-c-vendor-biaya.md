@@ -140,10 +140,10 @@ M25 izin bayar per jenis hutang, M45), M7(a) "longgar" mencakup tagihan biaya, O
 `Q_PRODUK` (saringan Mongo), `assert_pemasok_produk(sup, *, doc_label)` (memanggil penjaga entitas grup lalu menolak
 non-produk 409 berkalimat).
 
-- [ ] Uji merah: pemasok `vendor_kind=non_produk` → PO, RFQ, PR, blanket PO, kontrak, barang pemasok, daftar harga,
+- [x] Uji merah: pemasok `vendor_kind=non_produk` → PO, RFQ, PR, blanket PO, kontrak, barang pemasok, daftar harga,
   retur beli, sampel R&D masing-masing 409 dengan kalimat "vendor non-produk … tidak dipakai di <dokumen>"; pemasok tanpa
   field tetap lolos (uji PO tetangga hijau).
-- [ ] Implementasi; hijau + tetangga PO/RFQ; commit `[G4-C] T1 jenis vendor + penjaga tulis pemasok produk`.
+- [x] Implementasi; hijau + tetangga PO/RFQ; commit `[G4-C] T1 jenis vendor + penjaga tulis pemasok produk`.
 
 ### Task 2: Master vendor non-produk + izin `vendor_biaya` + saringan baca
 
@@ -157,14 +157,14 @@ ubah jenis), `services/supplier_service.py`, `services/alert_service.py`, `servi
 **Interfaces:** `GET/POST /api/expense-vendors`, `GET/PATCH/DELETE /api/expense-vendors/{id}`,
 `GET /api/suppliers/{id}/vendor-kind/preview`, `POST /api/suppliers/{id}/vendor-kind` `{vendor_kind, reason}`.
 
-- [ ] Uji merah: U1 vendor tersimpan `entity_id="all"`, `vendor_kind=non_produk` walau isi permintaan menyebut PT lain;
+- [x] Uji merah: U1 vendor tersimpan `entity_id="all"`, `vendor_kind=non_produk` walau isi permintaan menyebut PT lain;
   akun beban bawaan bukan beban → 400. U3 `/suppliers` untuk peran Tanpa Acuan `supplier.view` saja tanpa baris
   non-produk; + `vendor_biaya.view` → ada; `?jenis=produk` tanpa non-produk; rincian non-produk tanpa izin → 404. U4
   tiga peran baku × rute tulis (`Tanpa Acuan` + izin → 200; `Manajer Kosong` → 403; uji preset MD → 403). U5 ubah jenis
   ditolak bila PO terbuka / kontrabon terbuka / nota debit terbuka / sisa uang muka; tagihan lama tetap tanpa
   `ap_ledger`; ubah jenis butuh `supplier.update` DAN `vendor_biaya.update`. U6 `vendor-options` kampanye = non-produk +
   produk yang pernah ditagih kampanye. U7 scorecard/kandidat PR melewati non-produk. PRT9: blok `TAMBAHAN_SESUDAH`.
-- [ ] Implementasi; hijau + PRT9, KFIN01, MNT3; commit `[G4-C] T2 master vendor non-produk + izin vendor_biaya`.
+- [x] Implementasi; hijau + PRT9, KFIN01, MNT3; commit `[G4-C] T2 master vendor non-produk + izin vendor_biaya`.
 
 ### Task 3: Layar Keuangan › Hutang › Vendor Non-produk
 
@@ -172,9 +172,9 @@ ubah jenis), `services/supplier_service.py`, `services/alert_service.py`, `servi
 `ExpenseVendorDetail.jsx`, `__tests__/ExpenseVendorsView.test.jsx`; Modify `config/hubTabs.js` (tab tanpa `roles`),
 `AppViewRouter.jsx`, `config/navMeta.js` (judul), `features/purchasing/SuppliersView.jsx` (`jenis=produk`).
 
-- [ ] Uji merah (jest): daftar berhalaman memanggil `/expense-vendors`; tombol "Tambah vendor" hanya dengan
+- [x] Uji merah (jest): daftar berhalaman memanggil `/expense-vendors`; tombol "Tambah vendor" hanya dengan
   `vendor_biaya.create`; banner "Dipakai semua PT; tagihannya per PT"; SuppliersView meminta `jenis=produk`.
-- [ ] Implementasi (pop-up baku, `PageTabs`, status memuat/galat/kosong, rupiah berpemisah); hijau; penjaga
+- [x] Implementasi (pop-up baku, `PageTabs`, status memuat/galat/kosong, rupiah berpemisah); hijau; penjaga
   `verify_ui_standard` tanpa baris baru; commit `[G4-C] T3 layar vendor non-produk`.
 
 ### Task 4: Akun Hutang Biaya + satu pembantu akun hutang + penjaga INV-HB-01
@@ -185,14 +185,14 @@ ubah jenis), `services/supplier_service.py`, `services/alert_service.py`, `servi
 `AKUN_TERPISAH`), `services/posting_registry.py`, `services/payment_variance_service.py`; Create
 `scripts/guardrails/verify_akun_hutang_satu_pintu.py`; Test `backend/tests_mem/test_G4C_T4_hutang_biaya.py`.
 
-- [ ] Uji merah: U1 tagihan biaya fixture 2 baris (6-4100 400.000; 6-4500 300.000) + PPN 77.000 → Dr 6-4100 400.000,
+- [x] Uji merah: U1 tagihan biaya fixture 2 baris (6-4100 400.000; 6-4500 300.000) + PPN 77.000 → Dr 6-4100 400.000,
   Dr 6-4500 300.000, Dr 1-1500 77.000 / Cr 2-1120 777.000 bertanggal `bill_date`. U2 tagihan tanpa `ap_ledger` tetap
   Cr 2-1100. U3 pemetaan `hutang.biaya` KSC = 2-1125 → Cr 2-1125; KANDA tetap 2-1120. U4 kas bayar `vendor_bill` /
   `contra_bon` biaya → Dr 2-1120. U5 `_entity_financials` memuat `ap_biaya`. U6 jurnal manual ke 2-1120 ditolak (akun
   kontrol); pemetaan `pembelian.hutang` = kode `hutang.biaya` ditolak (`AKUN_TERPISAH`). U7 potongan kontrabon & hapus
   sisa biaya → Dr 2-1120; pembalik hapus sisa → Cr 2-1120. U12 penjaga INV-HB-01 `--self-test` merah atas literal
   sisipan, hijau di pohon.
-- [ ] Implementasi; hijau + PK05, KB4_1, G2D_T4; commit `[G4-C] T4 akun Hutang Biaya + satu pembantu akun hutang`.
+- [x] Implementasi; hijau + PK05, KB4_1, G2D_T4; commit `[G4-C] T4 akun Hutang Biaya + satu pembantu akun hutang`.
 
 ### Task 5: Tagihan biaya — izin `expense_bill`, pengaturan, buat/ubah/lampiran
 
@@ -203,13 +203,13 @@ ubah jenis), `services/supplier_service.py`, `services/alert_service.py`, `servi
 `tests_mem/test_KFT1_izin_pengaturan.py`, `tests_mem/test_PRT9_izin_bawaan.py`; Test
 `backend/tests_mem/test_G4C_T5_tagihan_biaya_buat.py`.
 
-- [ ] Uji merah: PT mati → `POST /expense-bills` 409 berkalimat (U11), tanpa tulisan; PT menyala → draf dua baris,
+- [x] Uji merah: PT mati → `POST /expense-bills` 409 berkalimat (U11), tanpa tulisan; PT menyala → draf dua baris,
   `items`/`total`/`dpp`/`grand_total` dari server, `ap_ledger=biaya`, `po_id=""`; akun bukan beban / nonaktif → 400;
   vendor produk → 400; invoice ganda per vendor → 409; PPN > ⌈DPP × tarif PT pada tanggal tagihan⌉ → 400 (tarif 11 %
   sebelum dan 12 % sesudah tanggal berlaku); PT non-PKP + PPN → 400; ubah draf → `editors` bertambah; lampiran unggah /
   unduh / hapus hanya saat draf; t1_config untuk `tagihan_biaya.aktif` (PT lain tidak ikut). Tiga peran baku. U9
   kampanye vendor non-produk di PT menyala → `ap_ledger=biaya`, PT mati → usaha.
-- [ ] Implementasi; hijau + KFT1, PRT9, uji kampanye; commit `[G4-C] T5 tagihan biaya: buat, ubah, lampiran`.
+- [x] Implementasi; hijau + KFT1, PRT9, uji kampanye; commit `[G4-C] T5 tagihan biaya: buat, ubah, lampiran`.
 
 ### Task 6: Tagihan biaya — ajukan, setujui, tolak, batal (kontrol dua orang)
 
@@ -218,7 +218,7 @@ ubah jenis), `services/supplier_service.py`, `services/alert_service.py`, `servi
 `config_catalog_kontrol.py` (`tagihan_biaya`: titik, izin, batas khusus, sub-judul), `approval_kinds.py`
 (`vendor_bill.biaya`), `services/budget_service.py` (multi-baris); Test `backend/tests_mem/test_G4C_T6_tagihan_biaya_putus.py`.
 
-- [ ] Uji merah: U1 Rp777.000 → diposting pengaju, Cr 2-1120. U2 Rp1.000.001 → `pending_approval` + `kontrol_potret`;
+- [x] Uji merah: U1 Rp777.000 → diposting pengaju, Cr 2-1120. U2 Rp1.000.001 → `pending_approval` + `kontrol_potret`;
   pembuat / pengubah draf menyetujui → 403; orang lain → terposting; pemegang `putus_sendiri.tagihan_biaya` (Admin)
   pembuat → lolos tercatat (M7 a); satu-satunya pemegang `expense_bill.approve` di PT → lolos (O0-1). Batas dinaikkan
   sesudah diajukan → potret tetap. U6 batal terposting belum dibayar → jurnal pembalik; sesudah dibayar → 400; tolak →
@@ -226,7 +226,7 @@ ubah jenis), `services/supplier_service.py`, `services/alert_service.py`, `servi
   dipaksa gagal → `gl_status=failed` → ulang dari Posting Gagal → satu jurnal. U8 lampiran wajib (PT itu) → ajukan
   tanpa lampiran 409. U10 anggaran per akun baris (mode blok → 400 menyebut akun). Rute umum `/vendor-bills/{id}/approve`
   untuk tagihan biaya memakai aturan yang sama.
-- [ ] Implementasi; hijau + KFT6, kontrol G2-C1, PK05; commit `[G4-C] T6 tagihan biaya: ajukan, setujui, tolak, batal`.
+- [x] Implementasi; hijau + KFT6, kontrol G2-C1, PK05; commit `[G4-C] T6 tagihan biaya: ajukan, setujui, tolak, batal`.
 
 ### Task 7: Bayar, kontrabon, selisih untuk jenis hutang biaya (M25)
 
@@ -236,13 +236,13 @@ ubah jenis), `services/supplier_service.py`, `services/alert_service.py`, `servi
 (`JUMLAH_MIGRASI` +1); Create `scripts/blueprint/lapor_izin_bayar_tagihan_biaya.py` (mode lapor); Test
 `backend/tests_mem/test_G4C_T7_bayar_kontrabon.py`.
 
-- [ ] Uji merah: U4 bayar tagihan biaya dengan `vendor_bill.pay` saja → 403; dengan `expense_bill.pay` → Dr 2-1120 /
+- [x] Uji merah: U4 bayar tagihan biaya dengan `vendor_bill.pay` saja → 403; dengan `expense_bill.pay` → Dr 2-1120 /
   Cr kas; kunci sama dua kali → satu kas; lebih bayar → 400 (tanpa kas). U5 kontrabon campur tagihan usaha & biaya →
   400; kontrabon biaya: potongan retur beli / uang muka / selisih 3-way → 400, denda & potongan lain → Dr 2-1120;
   bayar kontrabon biaya tanpa `expense_bill.pay` → 403. Selisih bayar: hapus sisa biaya → Dr 2-1120 / Cr pendapatan
   lain; jadi uang muka → ditolak. Kasus keuangan uang muka/refund untuk vendor non-produk → ditolak berkalimat. Migrasi:
   peran kustom berizin `vendor_bill.pay` mendapat `expense_bill.pay` sekali; pencabutan sesudahnya bertahan.
-- [ ] Implementasi; hijau + PK05, uji kontrabon, PRT9; commit `[G4-C] T7 bayar & kontrabon tagihan biaya`.
+- [x] Implementasi; hijau + PK05, uji kontrabon, PRT9; commit `[G4-C] T7 bayar & kontrabon tagihan biaya`.
 
 ### Task 8: Pembaca hutang per jenis + saringan izin tagihan biaya
 
@@ -251,11 +251,11 @@ per jenis, by-supplier), `services/vendor_kind.py` (`saring_tagihan`), `services
 `services/party_card.py` (bagian tagihan), `services/work_desk_service.py` (hutang jatuh tempo), `services/home_service.py`
 (papan), `scripts/verify_data_integrity.py` (invarian biaya); Test `backend/tests_mem/test_G4C_T8_pembaca_hutang.py`.
 
-- [ ] Uji merah: U8 rekonsiliasi usaha tidak berubah oleh tagihan biaya (angka sama sebelum/sesudah satu tagihan biaya
+- [x] Uji merah: U8 rekonsiliasi usaha tidak berubah oleh tagihan biaya (angka sama sebelum/sesudah satu tagihan biaya
   terposting); rekonsiliasi biaya selisih 0; `by_ledger` usaha/biaya dengan kolom umur `ap.aging_buckets`; `?ledger=biaya`
   hanya tagihan biaya. Peran Tanpa Acuan `vendor_bill.view` saja: daftar, rincian (404), ringkasan, by-supplier, meja
   jatuh tempo tanpa tagihan biaya; `expense_bill.view` saja: hanya tagihan biaya. Invarian integritas biaya hijau.
-- [ ] Implementasi; hijau + G2D_T4, MNT3, uji meja; commit `[G4-C] T8 pembaca hutang per jenis + saringan izin`.
+- [x] Implementasi; hijau + G2D_T4, MNT3, uji meja; commit `[G4-C] T8 pembaca hutang per jenis + saringan izin`.
 
 ### Task 9: Antrean tagihan biaya (Pusat Persetujuan + Meja Keuangan + pratinjau)
 
@@ -265,11 +265,11 @@ per jenis, by-supplier), `services/vendor_kind.py` (`saring_tagihan`), `services
 `features/documents/preview/docPreviewRegistry.js` + `bodies/VendorBillPreview.jsx`; Test
 `backend/tests_mem/test_G4C_T9_antrean.py`, jest `VendorBillPreview` cabang biaya.
 
-- [ ] Uji merah: U1 antrean `vendor_bill` tidak menghitung tagihan biaya; `expense_bill` menghitungnya; tombol baris
+- [x] Uji merah: U1 antrean `vendor_bill` tidak menghitung tagihan biaya; `expense_bill` menghitungnya; tombol baris
   `expense_bill.approve` → `/expense-bills/{id}/approve`. U2 jenis `vendor_bill.biaya` ber-`queue_key` `expense_bill`.
   U3 Meja Keuangan: Tanpa Acuan `expense_bill.approve`+`view` → meja terbuka berisi `tagihan_biaya`; `vendor_bill.view`
   saja → tanpa antrean itu. U4 penjaga nominal G3-C (T4 U4, T6 U4b) hijau. Penjaga `verify_approval_queues` (statik) hijau.
-- [ ] Implementasi; hijau + G3C_T4/T6, G2C2/G3A meja; commit `[G4-C] T9 antrean tagihan biaya`.
+- [x] Implementasi; hijau + G3C_T4/T6, G2C2/G3A meja; commit `[G4-C] T9 antrean tagihan biaya`.
 
 ### Task 10: Layar tagihan biaya
 
@@ -278,14 +278,39 @@ per jenis, by-supplier), `services/vendor_kind.py` (`saring_tagihan`), `services
 (cabang biaya: baris akun, lampiran, Ajukan/Setujui/Tolak/Batalkan), `features/finance/ap/ExpenseVendorDetail.jsx`
 (tombol Buat tagihan).
 
-- [ ] Uji merah (jest): modal menjumlah baris, PPN, mengirim `Idempotency-Key`, konfirmasi menyebut nominal dan PT
+- [x] Uji merah (jest): modal menjumlah baris, PPN, mengirim `Idempotency-Key`, konfirmasi menyebut nominal dan PT
   (N5), tombol mati saat "Semua PT", catatan batas dari `/expense-bills/meta`; detail tagihan biaya menampilkan uraian &
   akun tanpa kolom PO.
-- [ ] Implementasi; hijau; penjaga UI tanpa baris baru; commit `[G4-C] T10 layar tagihan biaya`.
+- [x] Implementasi; hijau; penjaga UI tanpa baris baru; commit `[G4-C] T10 layar tagihan biaya`.
 
 ### Task 11: Dokumen + catatan rencana
 
 **Files:** `ENTITY_REGISTRY.md`, `memory/PRD.md`, `docs/KN_32_GLOSARIUM_BAHASA_ANTARMUKA.md`, rencana ini (centang +
 catatan pelaksanaan). `CODEBASE_MAP.md`, `configKeyIndex.json`, `petaEndpointIzin.json` dibangkitkan lead saat gabung.
 
-- [ ] Perbarui dokumen; commit `[G4-C] T11 dokumen vendor biaya`.
+- [x] Perbarui dokumen; commit `[G4-C] T11 dokumen vendor biaya`.
+
+## Catatan pelaksanaan (29–30 Nov)
+
+Commit per tugas (basis `c5c7411`, rencana `fc39d99`): T1 `514831d` · T2 `557a28d` · T3 `5b8b960` · T4 `93ac824` ·
+T5 `fcba6ea` · T6 `9819bd0` · T7 `4121629` · T8 `4da0acf` · T9 `caeaf24` · T10 `ab838e8` · T11 (commit dokumen ini).
+Laporan lengkap pelaksana (tabel butir, peta dampak, pengaturan & izin baru, penyimpangan, titik henti, uji) diserahkan ke
+lead; ringkasan keputusan pelaksana yang menyimpang dari teks rencana:
+
+* **Pilihan pemasok kampanye** (`/marketing/vendor-options`) tetap memuat semua pemasok (non-produk di atas) sampai F10;
+  menyempitkannya sekarang memutus kampanye berjalan (anti-tujuan §2).
+* **Tab menu** "Pemasok Non-produk" memakai daftar peran (`admin`, `manager`, `finance`) — tab tanpa peran tampil di semua
+  peran bawaan pada model statik menu; jangkauan dicatat di `roleReach`.
+* **Dokumen kas** tidak menyimpan `ap_ledger`; akun hutang kas keluar dibaca dari dokumen rujukannya
+  (`gl_service.akun_hutang_rujukan`) — satu sumber, dijaga INV-HB-01.
+* **Glosarium**: teks pengguna memakai "pemasok" (INV-CFG-TXT melarang "vendor"); nama teknis (`vendor_kind`,
+  `/expense-vendors`) tetap.
+* **Visibilitas tagihan biaya** (T8) juga di kartu pemasok bagian Tagihan (`services/party_card.py`, wilayah G4-A —
+  dua baris saringan, sebutkan saat gabung) dan unduhan (`vendor_bills` = Hutang Usaha, dataset baru `expense_bills`).
+* **`/expense-bills/meta`** membawa pilihan pemasok aktif supaya pembuat tagihan biaya tidak butuh `vendor_biaya.view`.
+* **Belum dikerjakan** (di luar VB-1/VB-2 atau menunggu): voucher biaya masuk/forwarder ke pemasok non-produk (M22),
+  pembaca hutang Tanya KN/analitik (`ai_tools.vendor_bills_due`, `analytics_catalog.AP_PERMS`, `doc_refs`) yang masih
+  memakai `vendor_bill.view` tanpa saringan jenis, jenis cetak khusus tagihan biaya (memakai cetak `vendor_bill`).
+* **Berkas bangkitan** `frontend/src/features/__tests__/data/petaEndpointIzin.json` basi untuk rute G4-C (uji SW06 dan
+  G3A_T6 `test_peta_endpoint_izin_tidak_basi` merah sejak T2) — dibangkitkan lead saat gabung bersama `CODEBASE_MAP.md`
+  dan `configKeyIndex.json`.
