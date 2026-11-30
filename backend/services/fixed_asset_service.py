@@ -1335,9 +1335,67 @@ PESAN_LEPAS_TERTAHAN = ("Pelepasan aset {nomor} sudah berjalan sebagian (kas has
                         "Lepas baru tidak mengambil alih pelepasan ini.")
 
 
-def _lepas_berefek(a: Dict[str, Any]) -> bool:
-    """Aset `disposing` yang niatnya sudah punya efek (kas hasil lahir) atau jurnalnya gagal."""
-    return bool((a.get("disposal_intent") or {}).get("cash_txn_id")) or a.get("disposal_gl_status") == "failed"
+REF_KAS_LEPAS = "fixed_asset_disposal"
+
+
+def _id_kas_lepas(asset_id: str, seq: str = "") -> str:
+    """Id TETAP kas hasil pelepasan (`cash_ledger.cash_id`). Tinjauan akhir G6 (kursi tutup M-1) — ditulis ke niat dalam
+    tulisan klaim `disposing`, SEBELUM kas dibuat (niat sebelum efek), sehingga proses yang mati di antara kas tersimpan
+    dan penanda tidak lagi meninggalkan kas yatim."""
+    from services import cash_ledger
+    return cash_ledger.cash_id(REF_KAS_LEPAS, asset_id, "in", seq or "")
+
+
+def _id_kas_niat(a: Dict[str, Any]) -> str:
+    """Id kas hasil menurut niat: penandanya, atau — niat lama yang penandanya ditulis SESUDAH kas — id tetap bila cara
+    terimanya kas. Kosong = pelepasan tanpa kas masuk."""
+    n = a.get("disposal_intent") or {}
+    if n.get("cash_txn_id"):
+        return str(n["cash_txn_id"])
+    return _id_kas_lepas(a["id"], n.get("seq") or "") if n.get("payment") == "kas" else ""
+
+
+async def _kas_tersimpan(kas_id: str) -> bool:
+    return bool(kas_id) and bool(await db.cash_transactions.find_one({"id": kas_id, "status": {"$ne": "void"}},
+                                                                     {"_id": 0, "id": 1}))
+
+
+async def _lepas_berefek(a: Dict[str, Any]) -> bool:
+    """Aset `disposing` yang niatnya sudah punya efek — kas hasil TERSIMPAN (tidak batal) di id kas niat — atau jurnalnya
+    gagal. Tinjauan akhir G6 M-1 — id kas ditulis ke niat sebelum kas dibuat, jadi penanda saja belum berarti kas ada
+    (klaim basi tanpa kas tersimpan tetap boleh diambil alih). Niat lama tanpa penanda yang kasnya tersimpan di id tetap
+    ditandai di sini supaya tampil di Posting Gagal (`posting_registry` `fixed_asset_disposal`)."""
+    if a.get("disposal_gl_status") == "failed":
+        return True
+    kid = _id_kas_niat(a)
+    if not await _kas_tersimpan(kid):
+        return False
+    niat = a.get("disposal_intent") or {}
+    if not niat.get("cash_txn_id"):
+        await db.fin_fixed_assets.update_one({"id": a["id"], "status": "disposing", "disposal_intent.at": niat.get("at")},
+                                             {"$set": {"disposal_intent.cash_txn_id": kid}})
+    return True
+
+
+async def _kas_pelepasan(a: Dict[str, Any], intent: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """EFEK kas masuk berekening hasil pelepasan DI id kas niat (satu kas per pelepasan; jurnalnya = jurnal pelepasan,
+    `journal_by_parent`). Idempoten per id: Lepas dan Ulang dari Posting Gagal memakai kas yang SAMA. → dokumen kas;
+    kas tersimpan tetapi jurnal kasnya gagal (`CashPostingError`) → dokumen kas itu (efek sudah ada)."""
+    from services import cash_ledger
+    try:
+        return await cash_ledger.create_cash(
+            entity_id=a.get("entity_id") or DEFAULT_ENTITY_ID, direction="in",
+            amount=round(float(intent.get("proceeds") or 0) + float(intent.get("ppn_amount") or 0), 2),
+            ref_type=REF_KAS_LEPAS, ref_id=a["id"], seq=intent.get("seq") or "", txn_id=intent["cash_txn_id"],
+            account_id=intent["account_id"], cash_type=intent["cash_type"], txn_date=intent["date"],
+            category="pelepasan aset tetap",
+            description=f"Hasil pelepasan aset {_label(a)} — {intent.get('buyer_name') or ''}".strip(),
+            actor=(actor or {}).get("name") or intent.get("by") or "system",
+            journal_by_parent=f"fixed_asset_disposal:{intent['source_id']}")
+    except cash_ledger.CashPostingError as exc:
+        if not (exc.txn or {}).get("id"):
+            raise
+        return exc.txn
 
 
 async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
@@ -1359,7 +1417,7 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
     status_lama = a.get("status")
     syarat: Dict[str, Any] = {"id": asset_id, "status": status_lama}
     lama = a.get("disposal_intent") or {}
-    if status_lama == "disposing" and _lepas_berefek(a):
+    if status_lama == "disposing" and await _lepas_berefek(a):
         # G6-C putaran perbaikan 1 (T9) — niat yang sudah punya efek (kas hasil lahir) atau jurnalnya gagal TIDAK
         # diambil alih (dulu: niat ditimpa → kas yatim / jurnal tanpa kas); diselesaikan dengan niat yang sama.
         raise AssetError(PESAN_LEPAS_TERTAHAN.format(nomor=a.get("number") or asset_id), 409)
@@ -1382,6 +1440,8 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
         return {"prev_status": status_lama, "proceeds": proceeds, "date": ddate, "note": (note or "").strip(),
                 "by": actor.get("name", "system"), "at": now_iso(), **rencana,
                 "source_id": porsi.get("source_id") or asset_id, "seq": porsi.get("seq") or "",
+                # tinjauan akhir G6 M-1 — id kas hasil ditetapkan di niat (klaim) SEBELUM kas dibuat
+                "cash_txn_id": _id_kas_lepas(asset_id, porsi.get("seq") or "") if rencana["payment"] == "kas" else "",
                 **({"porsi": porsi} if porsi else {}), **({"susut_otomatis": susut} if susut else {})}
     intent = _niat()
     try:   # G6-C — baris jurnal yang akan terbit diperiksa sebelum klaim (akun aktif, pemetaan, periode)
@@ -1411,29 +1471,17 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
                           "updated_at": now_iso()}}, projection={"_id": 0, "id": 1})
     if not won:
         raise AssetError(f"Aset {a.get('number') or asset_id} sedang diproses. Muat ulang.")
-    if intent["payment"] == "kas":   # G6-C — EFEK: kas masuk berekening (satu kas per pelepasan; jurnal milik induk)
-        from services import cash_ledger
+    if intent["payment"] == "kas":   # G6-C — EFEK: kas masuk berekening di id kas niat (tinjauan akhir G6 M-1)
         try:
-            kas = await cash_ledger.create_cash(
-                entity_id=a.get("entity_id") or DEFAULT_ENTITY_ID, direction="in",
-                amount=round(proceeds + intent["ppn_amount"], 2), ref_type="fixed_asset_disposal", ref_id=asset_id,
-                seq=intent.get("seq") or "", account_id=intent["account_id"], cash_type=intent["cash_type"],
-                txn_date=ddate, category="pelepasan aset tetap",
-                description=f"Hasil pelepasan aset {_label(a)} — {intent['buyer_name']}".strip(),
-                actor=actor.get("name", "system"), journal_by_parent=f"fixed_asset_disposal:{intent['source_id']}")
-        except cash_ledger.CashPostingError as exc:   # kas TERSIMPAN (jurnalnya sendiri gagal): efek sudah ada
-            kas = exc.txn or {}
-            if not kas.get("id"):
-                raise
-        except Exception as exc:  # noqa: BLE001 — kas ditolak/gagal sebelum jurnal: pelepasan batal utuh
+            await _kas_pelepasan(a, intent, actor)
+        except Exception as exc:  # noqa: BLE001 — kas ditolak/gagal sebelum tersimpan: pelepasan batal utuh
+            if await _kas_tersimpan(intent["cash_txn_id"]):   # kas sempat tersimpan: efek ada, selesaikan dari Posting Gagal
+                raise AssetError(PESAN_LEPAS_TERTAHAN.format(nomor=a.get("number") or asset_id), 409) from exc
             await db.fin_fixed_assets.update_one({"id": asset_id, "status": "disposing"}, {
                 "$set": {"status": status_lama, "updated_at": now_iso()},
                 "$unset": {"disposal_intent": "", "disposal_gl_status": ""}})
             raise AssetError(f"Kas hasil pelepasan belum bisa dicatat: {getattr(exc, 'detail', None) or exc}. Aset "
                              "tidak dilepas.", 409) from exc
-        intent["cash_txn_id"] = kas.get("id", "")
-        await db.fin_fixed_assets.update_one({"id": asset_id, "status": "disposing"},
-                                             {"$set": {"disposal_intent.cash_txn_id": intent["cash_txn_id"]}})
     try:
         jr = await _durable_disposal(a, intent)
     except Exception as exc:  # noqa: BLE001 — jurnal gagal: pelepasan dibatalkan utuh (status lama kembali)
@@ -1458,6 +1506,19 @@ async def resume_disposal(a: Dict[str, Any], actor: Optional[Dict[str, Any]] = N
     if a.get("disposal_gl_status") != "failed" and (intent.get("at") or "") >= _stale_iso():
         # G6-C putaran perbaikan 1 — kas sudah lahir tetapi jurnal belum dicoba: proses Lepas mungkin masih menjurnal
         raise RuntimeError("Pelepasan ini sedang diproses (kas hasilnya baru tercatat). Coba lagi beberapa menit lagi.")
+    if intent.get("payment") == "kas":
+        # Tinjauan akhir G6 M-1 — kas yang SAMA (id kas niat) dipastikan ada sebelum jurnal: proses yang mati sebelum kas
+        # tersimpan dilanjutkan dengan membuatnya; yang sudah tersimpan dipakai apa adanya (idempoten per id).
+        from services import cash_ledger
+        kid = _id_kas_niat(a)
+        if kid != intent.get("cash_txn_id"):   # niat lama tanpa penanda
+            intent = {**intent, "cash_txn_id": kid}
+            await db.fin_fixed_assets.update_one({"id": a["id"], "status": "disposing"},
+                                                 {"$set": {"disposal_intent.cash_txn_id": kid}})
+        try:
+            await _kas_pelepasan(a, intent, actor)
+        except cash_ledger.CashRejected as exc:
+            raise RuntimeError(f"Kas hasil pelepasan belum bisa dicatat: {exc.detail}") from exc
     await _finish_disposal(a, intent, await _durable_disposal(a, intent))
 
 
