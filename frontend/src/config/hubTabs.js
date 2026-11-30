@@ -95,11 +95,11 @@ export const HUB_TABS = {
     // S5 (pelatihan 18 Nov, permintaan pemilik "hutang piutang per pihak") — hutang dikelompokkan per pemasok + bayar
     // satu/beberapa tagihan (pasangan Piutang › Saldo & Umur). Finance di `roles` langsung (lihat & bayar, K-17).
     { view: "ap-by-supplier",    label: "Hutang per Pemasok",    roles: ["admin", "manager", "finance"] },
-    // G4-C (VB-1, F2/F3) — vendor non-produk (vendor biaya) dikelola Keuangan (`vendor_biaya.view`). `roles` = peran
+    // G4-C (VB-1, F2/F3) — pemasok non-produk (pemasok biaya) dikelola Keuangan (`vendor_biaya.view`). `roles` = peran
     // bawaan pemegang izin bawaannya (pola tab lain di hub ini; tanpa `roles` model menu statik menampilkannya ke SEMUA
-    // peran bawaan, mis. Gudang); peran kustom lewat modul "Vendor & Tagihan Biaya", dan sumber izin layar tetap
+    // peran bawaan, mis. Gudang); peran kustom lewat modul "Pemasok Non-produk & Tagihan Biaya", dan sumber izin layar tetap
     // menyembunyikannya bila izin dicabut.
-    { view: "expense-vendors",   label: "Vendor Non-produk",     roles: ["admin", "manager", "finance"] },
+    { view: "expense-vendors",   label: "Pemasok Non-produk",     roles: ["admin", "manager", "finance"] },
     // MN-T1 — Landed Cost PINDAH ke Pembelian › Pesanan Pembelian (view sama).
   ],
   // L08 LN-080 — menu Retur terpadu: semua arah retur di satu tempat (tiap tab = layar aslinya).

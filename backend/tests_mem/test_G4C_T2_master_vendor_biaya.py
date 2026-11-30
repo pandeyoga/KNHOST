@@ -1,13 +1,13 @@
-"""G4-C T2 (VB-1, rancangan vendor biaya §5.1, §5.9, §5.13; keputusan F2–F4, F9, M17, M45) — master vendor non-produk.
+"""G4-C T2 (VB-1, rancangan vendor biaya §5.1, §5.9, §5.13; keputusan F2–F4, F9, M17, M45) — master pemasok non-produk.
 
 U1  vendor tersimpan `entity_id="all"` + `vendor_kind=non_produk` walau isi permintaan menyebut PT lain; akun beban
     bawaan yang bukan beban → 400.
-U3  `/suppliers` tanpa `vendor_biaya.view` tidak memuat vendor non-produk; dengan izin → ada; `?jenis=produk` tanpa
-    non-produk; rincian / 360 / scorecard vendor non-produk tanpa izin → 404.
+U3  `/suppliers` tanpa `vendor_biaya.view` tidak memuat pemasok non-produk; dengan izin → ada; `?jenis=produk` tanpa
+    non-produk; rincian / 360 / scorecard pemasok non-produk tanpa izin → 404.
 U4  peran Tanpa Acuan ber-`vendor_biaya.*` → semua rute 200; Manajer Kosong → 403; uji preset MD → 403.
 U5  ubah jenis: PO terbuka / kontrabon terbuka menahan (409); bersih → 200 dan `entity_id="all"`; butuh
     `supplier.update` DAN `vendor_biaya.update`; tagihan lama tidak disentuh.
-U6  opsi vendor kampanye memuat jenis vendor (non-produk didahulukan; produk tetap ada).
+U6  opsi vendor kampanye memuat jenis pemasok (non-produk didahulukan; produk tetap ada).
 U7  izin bawaan: Admin, Manajer, Finance (K-FIN-01) memegang `vendor_biaya.*`; MD, gudang, sales tidak.
 """
 import pytest
@@ -114,7 +114,7 @@ async def test_G4C_T2_U5_ubah_jenis(klien, kepala_admin, akun, sesi, peran_tanpa
                              json={"vendor_kind": "non_produk", "reason": "vendor jasa"})
         assert r.status_code == 403, r.text
     r = await klien.post("/api/suppliers/sup_t2_pindah/vendor-kind", headers=kepala_admin,
-                         json={"vendor_kind": "non_produk", "reason": "ekspedisi = vendor biaya"})
+                         json={"vendor_kind": "non_produk", "reason": "ekspedisi = pemasok biaya"})
     assert r.status_code == 200, r.text
     v = await db.suppliers.find_one({"id": "sup_t2_pindah"}, {"_id": 0})
     assert v["vendor_kind"] == "non_produk" and v["entity_id"] == "all" and v["kind_changed_by"]

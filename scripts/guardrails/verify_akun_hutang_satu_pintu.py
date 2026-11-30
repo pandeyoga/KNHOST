@@ -45,6 +45,7 @@ CAKUPAN: Tuple[Tuple[str, str, str], ...] = (
     ("services/ap_payment_service.py", "", ""),
     ("services/contra_bon_service.py", "", ""),
     ("services/payment_variance_service.py", "", ""),
+    ("services/expense_bill_service.py", "", ""),
     ("services/gl_service.py", "post_vendor_bill", ""),
     ("services/gl_service.py", "post_contra_bon_deduction", ""),
     ("services/gl_service.py", "post_ap_variance_writeoff", ""),

@@ -184,6 +184,11 @@
     "view",
     "sign"
    ],
+   "expense_bill": [
+    "view",
+    "create",
+    "update"
+   ],
    "field_visibility": [
     "grade",
     "lot",
@@ -944,6 +949,11 @@
     "view",
     "sign"
    ],
+   "expense_bill": [
+    "view",
+    "create",
+    "update"
+   ],
    "field_visibility": [
     "grade",
     "lot",
@@ -1555,6 +1565,11 @@
    "esign": [
     "view",
     "sign"
+   ],
+   "expense_bill": [
+    "view",
+    "create",
+    "update"
    ],
    "field_visibility": [
     "grade",
@@ -4131,6 +4146,7 @@
  "view_resources": {
   "accounts-payable": [
    "contra_bon",
+   "expense_bill",
    "input_tax",
    "landed_cost",
    "vendor_biaya",
@@ -4485,6 +4501,7 @@
    "cash_settlement"
   ],
   "expense-vendors": [
+   "expense_bill",
    "vendor_biaya"
   ],
   "export-center": [
@@ -4769,6 +4786,7 @@
    "credit_override",
    "credit_profile",
    "customer",
+   "expense_bill",
    "finance_amendment",
    "finance_case",
    "fixed_asset",
@@ -5668,8 +5686,10 @@
   ],
   "vendor-bills": [
    "contra_bon",
+   "expense_bill",
    "input_tax",
    "landed_cost",
+   "vendor_biaya",
    "vendor_bill"
   ],
   "warehouse-admin-desk": [

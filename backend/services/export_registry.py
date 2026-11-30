@@ -194,17 +194,17 @@ DATASETS: List[Dict[str, Any]] = [
      "columns": [C("code", "Kode"), C("name", "Nama"), C("partner_kind", "Jenis mitra"), C("city", "Kota"),
                  C("origin_type", "Asal", vis="origin"), C("npwp", "NPWP"), C("status", "Status"),
                  C("lead_time_days", "Lead time (hari)", "number"), C("entity_id", "ID badan usaha")],
-     # G4-C (VB-1) — dataset Pembelian = pemasok PRODUK saja; vendor non-produk lewat `expense_vendors` (izin
-     # `vendor_biaya.view`), supaya pemegang `supplier.view` tidak mengunduh vendor biaya.
+     # G4-C (VB-1) — dataset Pembelian = pemasok PRODUK saja; pemasok non-produk lewat `expense_vendors` (izin
+     # `vendor_biaya.view`), supaya pemegang `supplier.view` tidak mengunduh pemasok biaya.
      "stages": [{"$match": {"vendor_kind": {"$ne": "non_produk"}}}],
      "joins": [ENTITY_JOIN()]},
-    {"id": "expense_vendors", "label": "Vendor non-produk", "group": "Keuangan", "collection": "suppliers",
-     "grain": "1 baris = 1 vendor non-produk (dipakai semua PT)", "key": "id", "perm": ("vendor_biaya", "view"),
+    {"id": "expense_vendors", "label": "Pemasok non-produk", "group": "Keuangan", "collection": "suppliers",
+     "grain": "1 baris = 1 pemasok non-produk (dipakai semua PT)", "key": "id", "perm": ("vendor_biaya", "view"),
      "date_fields": [C("created_at", "Tanggal dibuat", "datetime")],
      "columns": [C("code", "Kode"), C("name", "Nama"), C("goods_type", "Jenis jasa"), C("npwp", "NPWP"),
                  C("default_expense_account_code", "Akun beban bawaan"), C("payment_term_code", "Termin"),
                  C("pic_name", "Kontak"), C("phone", "Telepon"), C("city", "Kota"), C("status", "Status")],
-     # Vendor non-produk selalu `entity_id="all"` (dipakai semua PT, F4) → tanpa saringan PT (`shared`).
+     # Pemasok non-produk selalu `entity_id="all"` (dipakai semua PT, F4) → tanpa saringan PT (`shared`).
      "shared": True, "stages": [{"$match": {"vendor_kind": "non_produk"}}], "joins": [],
      "search_fields": ["name", "code", "npwp", "goods_type", "pic_name", "city"]},   # = cari `GET /expense-vendors`
     {"id": "purchase_orders", "label": "Pesanan Pembelian (PO)", "group": "Pembelian", "collection": "purchase_orders",

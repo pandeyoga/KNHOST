@@ -1,5 +1,5 @@
 /**
- * ExpenseVendorDetail (G4-C VB-1) — rincian satu vendor non-produk: profil, rekening, dan ringkasan hutang biaya per PT
+ * ExpenseVendorDetail (G4-C VB-1) — rincian satu pemasok non-produk: profil, rekening, dan ringkasan hutang biaya per PT
  * (bila server mengirimnya — izin lihat tagihan biaya). Tanpa PO, GRN, retur, scorecard, dan tanpa rekening koran
  * sendiri: kartu pemasok gabungan menyusul (konflik 1, paket kartu bagian 2).
  * Aksi: Ubah (`vendor_biaya.update`), Nonaktifkan (`vendor_biaya.delete`) / Aktifkan kembali (`vendor_biaya.update`).
@@ -25,7 +25,7 @@ export default function ExpenseVendorDetail({ vendor, loading, error, onRetry, c
   const perms = currentUser?.permissions;
   const { entities } = useEntityScope();
   if (!vendor) {
-    return <EmptyState kind={error ? "error" : "loading"} what="vendor" error={error || null} onRetry={onRetry}
+    return <EmptyState kind={error ? "error" : "loading"} what="pemasok" error={error || null} onRetry={onRetry}
       testId="expense-vendor-detail-state" />;
   }
   const aktif = vendor.status !== "inactive";
@@ -34,7 +34,7 @@ export default function ExpenseVendorDetail({ vendor, loading, error, onRetry, c
     <div className="grid gap-3 p-4" data-testid="expense-vendor-detail">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-fs-12 text-kn-text-2">{vendor.code} · vendor non-produk</p>
+          <p className="text-fs-12 text-kn-text-2">{vendor.code} · pemasok non-produk</p>
           <h3 className="text-fs-16 font-bold" data-testid="expense-vendor-detail-name">{vendor.name}</h3>
           <p className="mt-0.5 flex items-center gap-1 text-fs-12 text-kn-text-2"><Building2 size={12} aria-hidden="true" />
             Dipakai semua PT; tagihannya per PT.</p>

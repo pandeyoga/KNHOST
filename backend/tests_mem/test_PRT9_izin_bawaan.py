@@ -217,6 +217,12 @@ for _r, _tambah in _pc.G4C_VB1_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("vendor_biaya", set()).update(_pc.G4C_VENDOR_BIAYA_ACTIONS)
+# G4-C (VB-2) — tagihan biaya `expense_bill.*`: Admin, Manajer (`G4C_VB2_DEFAULT_PAIRS`); Finance lewat K-FIN-01.
+for _r, _tambah in _pc.G4C_VB2_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("expense_bill", set()).update(
+    _pc.G4C_VB2_DEFAULT_PAIRS["manager"]["expense_bill"])
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

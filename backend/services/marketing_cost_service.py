@@ -198,9 +198,15 @@ async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any]
                                                   "status": {"$in": list(ACTIVE_BILL_STATUSES)}}, {"_id": 1}):
         raise HTTPException(status_code=409, detail=f"No. invoice vendor '{inv_no}' sudah pernah ditagihkan.")
     expense_acc = await _expense_account(payload.get("expense_account_code", ""), entity_id)
+    # G4-C (VB-2, F9) — potret jenis hutang saat dibuat: vendor non-produk di PT yang menyalakan tagihan biaya → Hutang
+    # Biaya; selain itu Hutang Usaha (perilaku sebelum G4-C). Bayar & batal mengikuti potret ini (M21).
+    from services import expense_bill_service as _ebs
+    from services import vendor_kind as _vk
+    ap_ledger = "biaya" if _vk.non_produk(sup) and await _ebs.aktif(entity_id) else "usaha"
     num, now, grand = await next_bill_number(entity_id), now_iso(), _r(amount + ppn)   # KP-T5 — PT dokumen (N1)
     bill = {
-        "id": new_id("vbill"), "bill_number": num, "bill_type": BILL_TYPE, "supplier_invoice_no": inv_no,
+        "id": new_id("vbill"), "bill_number": num, "bill_type": BILL_TYPE, "ap_ledger": ap_ledger,
+        "supplier_invoice_no": inv_no,
         "po_id": "", "po_number": "", "supplier_id": sup["id"], "supplier_name": sup.get("name", ""),
         "supplier_npwp": sup.get("npwp", ""), "entity_id": entity_id,
         "campaign_id": campaign["id"], "campaign_name": campaign.get("name", ""), "expense_account_code": expense_acc,

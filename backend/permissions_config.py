@@ -1244,6 +1244,17 @@ for _role, _mods in G4C_VB1_DEFAULT_PAIRS.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
+# G4-C (VB-2; keputusan pemilik F3, M25 a) — TAGIHAN BIAYA (vendor non-produk, tanpa PO, Hutang Biaya). Sumber daya baru
+# `expense_bill` (modul "Vendor & Tagihan Biaya"): `view` tagihan biaya (daftar, rincian, lampiran), `create` membuat
+# draf, `update` mengubah draf / lampiran / mengajukan / membatalkan. Aksi memutus dan membayar lahir bersama pintunya.
+# Penerima bawaan = Admin, Manajer (Finance lewat K-FIN-01); MD, gudang, sales tidak.
+G4C_EXPENSE_BILL_ACTIONS = ("view", "create", "update")
+G4C_VB2_DEFAULT_PAIRS = {r: {"expense_bill": G4C_EXPENSE_BILL_ACTIONS} for r in ("admin", "manager")}
+for _role, _mods in G4C_VB2_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
 # ═══════════════════════════════════════════════════════════════════════════
 # K-FIN-01 (keputusan pemilik 17 Nov 2026 malam, kata-kata asli: "untuk sekarang finance juga memiliki akses yang sama
 # dengan manager dan jangan dipisah") — izin bawaan peran Finance = izin bawaan peran Manajer (SEMUA sumber daya & aksi),

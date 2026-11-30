@@ -1,4 +1,4 @@
-"""G4-C (VB-1) — Keuangan › Hutang › Vendor Non-produk (`/api/expense-vendors`) + ubah jenis satu pemasok.
+"""G4-C (VB-1) — Keuangan › Hutang › Pemasok Non-produk (`/api/expense-vendors`) + ubah jenis satu pemasok.
 
 Izin `vendor_biaya.view|create|update|delete` (bawaan Admin, Manajer; Finance lewat K-FIN-01). Ubah jenis butuh
 `supplier.update` DAN `vendor_biaya.update` (rancangan §5.1). Logika: `services/expense_vendor_service.py`.
@@ -16,8 +16,8 @@ from services import vendor_kind as vk
 
 router = APIRouter(prefix="/api")
 
-_TOLAK_UBAH_JENIS = ("Anda belum punya akses untuk mengubah jenis vendor. Minta Admin menambahkan akses "
-                     "'Vendor & Tagihan Biaya' (ubah) di samping akses 'Pemasok & Makloon'.")
+_TOLAK_UBAH_JENIS = ("Anda belum punya akses untuk mengubah jenis pemasok. Minta Admin menambahkan akses "
+                     "'Pemasok Non-produk & Tagihan Biaya' (ubah) di samping akses 'Pemasok & Makloon'.")
 
 
 class ExpenseVendorIn(BaseModel):
@@ -42,7 +42,7 @@ class VendorKindIn(BaseModel):
 
 @router.get("/expense-vendors")
 async def list_expense_vendors(request: Request, status: str = None) -> Any:
-    """Daftar vendor non-produk (dipakai semua PT). Opt-in paginasi (?page/?page_size/?q)."""
+    """Daftar pemasok non-produk (dipakai semua PT). Opt-in paginasi (?page/?page_size/?q)."""
     await require_permission(request, "vendor_biaya", "view")
     query: Dict[str, Any] = dict(vk.Q_NON_PRODUK)
     if status:
@@ -58,14 +58,14 @@ async def list_expense_vendors(request: Request, status: str = None) -> Any:
 
 @router.get("/expense-vendors/meta")
 async def expense_vendor_meta(request: Request) -> Dict[str, Any]:
-    """Pilihan form vendor non-produk: akun beban (templat grup) untuk "akun beban bawaan"."""
+    """Pilihan form pemasok non-produk: akun beban (templat grup) untuk "akun beban bawaan"."""
     await require_permission(request, "vendor_biaya", "view")
     return {"akun_beban": await evs.pilihan_akun_beban()}
 
 
 @router.post("/expense-vendors")
 async def create_expense_vendor(payload: ExpenseVendorIn, request: Request) -> Dict[str, Any]:
-    """Tambah vendor non-produk. PT selalu "semua PT" (`entity_id="all"`), tidak dari isi permintaan."""
+    """Tambah pemasok non-produk. PT selalu "semua PT" (`entity_id="all"`), tidak dari isi permintaan."""
     actor = await require_permission(request, "vendor_biaya", "create")
     return await evs.buat(payload.model_dump(exclude_none=True), actor)
 
@@ -85,7 +85,7 @@ async def update_expense_vendor(vendor_id: str, payload: Dict[str, Any], request
 
 @router.delete("/expense-vendors/{vendor_id}")
 async def deactivate_expense_vendor(vendor_id: str, request: Request) -> Dict[str, Any]:
-    """Nonaktifkan vendor non-produk (tagihan baru ke vendor ini ditolak; tagihan yang ada tetap bisa dibayar)."""
+    """Nonaktifkan pemasok non-produk (tagihan baru ke pemasok ini ditolak; tagihan yang ada tetap bisa dibayar)."""
     actor = await require_permission(request, "vendor_biaya", "delete")
     return await evs.ubah(vendor_id, {"status": "inactive"}, actor)
 
@@ -114,5 +114,5 @@ async def change_vendor_kind(supplier_id: str, payload: VendorKindIn, request: R
         raise HTTPException(status_code=403, detail=_TOLAK_UBAH_JENIS)
     sup = await _pemasok(supplier_id)
     if payload.vendor_kind not in vk.JENIS:
-        raise HTTPException(status_code=400, detail="Jenis vendor harus Produk atau Non-produk.")
+        raise HTTPException(status_code=400, detail="Jenis pemasok harus Produk atau Non-produk.")
     return await evs.ubah_jenis(sup, payload.vendor_kind, payload.reason, actor)

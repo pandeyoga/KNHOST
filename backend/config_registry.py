@@ -179,6 +179,8 @@ _sisip_sub_kft7("pajak-pembukuan", _S("setor-pajak", "Setor pajak"), sesudah="pa
 # G2-D (4a) — nilai yang dulu ditulis mati (`config_catalog_nilai.py` blok G2-D): umur hutang & jatuh tempo pemasok
 # ("Tagihan pemasok & kontrabon" sudah 14 kunci), penagihan & Meja Kredit, dan jendela/warna umur meja kerja.
 _sisip_sub_kft7("pembelian", _S("umur-hutang", "Umur hutang & jatuh tempo"), sesudah="tagihan")
+# G4-C (VB-2) — tagihan biaya vendor non-produk (`config_catalog_vendor_biaya.py`): sakelar per PT & lampiran wajib.
+_sisip_sub_kft7("pembelian", _S("tagihan-biaya", "Tagihan biaya (pemasok non-produk)"), sesudah="umur-hutang")
 _sisip_sub_kft7("pembayaran-pelanggan", _S("penagihan", "Penagihan & Meja Kredit"), sesudah="kredit")
 _sisip_sub_kft7("persetujuan", _S("meja-kerja", "Meja kerja: jendela & warna umur"), sesudah="tenggat-pengingat")
 # G3-E2 (AT-1) — kategori aset tetap, bulan pertama penyusutan, dan penyusutan otomatis per PT (`config_catalog_aset.py`).
@@ -1044,3 +1046,4 @@ import config_catalog_insentif  # noqa: E402,F401  (KM-T1 — definisi angka ins
 import config_catalog_kredit  # noqa: E402,F401  (CR-T3 — gerbang kredit: titik periksa, eksposur, izin kredit)
 import config_catalog_tax  # noqa: E402,F401  (G1-B TAX-S — jenis setor pajak & pagar kas manual)
 import config_catalog_aset  # noqa: E402,F401  (G3-E2 AT-1 — kategori aset, bulan pertama, penyusutan otomatis)
+import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan biaya vendor non-produk)

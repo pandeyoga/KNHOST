@@ -213,9 +213,9 @@ async def campaign_budget_summary(request: Request, entity_id: Optional[str] = N
 
 @router.get("/marketing/vendor-options")
 async def campaign_vendor_options(request: Request) -> List[Dict[str, Any]]:
-    """Daftar vendor (supplier) ringkas untuk form tagihan kampanye — id, nama, jenis.
+    """Daftar pemasok (supplier) ringkas untuk form tagihan kampanye — id, nama, jenis.
 
-    G4-C (VB-1, F9) — vendor non-produk (vendor biaya) didahulukan; vendor produk TETAP ditawarkan seperti sebelumnya
+    G4-C (VB-1, F9) — pemasok non-produk (pemasok biaya) didahulukan; vendor produk TETAP ditawarkan seperti sebelumnya
     (menyimpang dari rancangan §5.13: penyempitan ke "non-produk + produk yang pernah ditagih kampanye" menunggu daftar
     reklasifikasi F10, supaya PT yang belum menyalakan tagihan biaya tidak berubah — anti-tujuan §2)."""
     await require_permission(request, "marketing", "update")

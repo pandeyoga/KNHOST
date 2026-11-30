@@ -409,6 +409,8 @@ from routers import tax_remittances as _tax_remittances  # noqa: E402 — G1-B S
 app.include_router(_tax_remittances.router)
 from routers import expense_vendors as _expense_vendors  # noqa: E402 — G4-C (VB-1) vendor non-produk + ubah jenis
 app.include_router(_expense_vendors.router)
+from routers import expense_bills as _expense_bills  # noqa: E402 — G4-C (VB-2) tagihan biaya tanpa PO
+app.include_router(_expense_bills.router)
 
 
 @app.get("/api/")

@@ -1,10 +1,10 @@
 /**
- * ExpenseVendorsView (G4-C VB-1) — Keuangan › Hutang › **Vendor Non-produk** (view `expense-vendors`).
+ * ExpenseVendorsView (G4-C VB-1) — Keuangan › Hutang › **Pemasok Non-produk** (view `expense-vendors`).
  *
- * Permintaan pemilik 29 Nov: vendor lain selain pemasok produk (ATK, sewa, listrik, jasa) dikelola Keuangan, tanpa stok,
- * hutangnya jelas dan tidak disatukan dengan pabrik. Satu master pemasok berjenis (F2); vendor non-produk dipakai semua
+ * Permintaan pemilik 29 Nov: pemasok lain selain pemasok produk (ATK, sewa, listrik, jasa) dikelola Keuangan, tanpa stok,
+ * hutangnya jelas dan tidak disatukan dengan pabrik. Satu master pemasok berjenis (F2); pemasok non-produk dipakai semua
  * PT (F4) — tagihannya per PT. Daftar berhalaman (`GET /expense-vendors?page=`, izin `vendor_biaya.view`), cari & saring
- * status, "Tambah vendor" (`vendor_biaya.create`, pop-up baku), klik baris → rincian (ubah / nonaktifkan).
+ * status, "Tambah pemasok" (`vendor_biaya.create`, pop-up baku), klik baris → rincian (ubah / nonaktifkan).
  */
 import { useCallback, useMemo, useState } from "react";
 import { Building2, Plus, Receipt } from "lucide-react";
@@ -48,7 +48,7 @@ export default function ExpenseVendorsView({ currentUser }) {
     try {
       const r = await axios.get(`${API}/expense-vendors/${v.id}`);
       setOpen(r.data);
-    } catch (e) { setDetailErr(apiErrorText(e, "Rincian vendor belum bisa dimuat.")); }
+    } catch (e) { setDetailErr(apiErrorText(e, "Rincian pemasok belum bisa dimuat.")); }
   }, []);
 
   async function ubahStatus(v) {
@@ -56,39 +56,39 @@ export default function ExpenseVendorsView({ currentUser }) {
     try {
       if (v.status === "inactive") await axios.patch(`${API}/expense-vendors/${v.id}`, { status: "active" });
       else await axios.delete(`${API}/expense-vendors/${v.id}`);
-      setNotice(v.status === "inactive" ? "Vendor diaktifkan kembali." : "Vendor dinonaktifkan.");
+      setNotice(v.status === "inactive" ? "Pemasok diaktifkan kembali." : "Pemasok dinonaktifkan.");
       paged.refresh();
       muatRincian(v);
-    } catch (e) { setErr(apiErrorText(e, "Status vendor belum bisa diubah.")); }
+    } catch (e) { setErr(apiErrorText(e, "Status pemasok belum bisa diubah.")); }
   }
 
   return (
     <div className="view-container" data-testid="expense-vendors-view">
-      <PageHeader icon={Receipt} title="Vendor Non-produk" testId="expense-vendors-header"
+      <PageHeader icon={Receipt} title="Pemasok Non-produk" testId="expense-vendors-header"
         subtitle="Dipakai semua PT; tagihannya per PT."
-        help="Vendor biaya (ATK, sewa, listrik, jasa, kurir) yang dikelola Keuangan — tanpa PO dan tanpa stok. Hutangnya dicatat sebagai tagihan biaya di Hutang Biaya, terpisah dari hutang pemasok produk."
+        help="Pemasok biaya (ATK, sewa, listrik, jasa, kurir) yang dikelola Keuangan — tanpa PO dan tanpa stok. Hutangnya dicatat sebagai tagihan biaya di Hutang Biaya, terpisah dari hutang pemasok produk."
         actions={can(perms, "vendor_biaya", "create") ? (
           <button type="button" className="primary-button btn-sm" data-testid="expense-vendor-add" onClick={() => setForm({})}>
-            <Plus size={14} aria-hidden="true" /> Tambah vendor</button>) : null} />
+            <Plus size={14} aria-hidden="true" /> Tambah pemasok</button>) : null} />
       <p className="mb-2 flex items-center gap-1.5 text-fs-12 text-kn-text-2" data-testid="expense-vendors-scope">
         <Building2 size={13} aria-hidden="true" /> Dipakai semua PT; tagihannya per PT.
       </p>
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="expense-vendors-ok" />
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="expense-vendors-error" />
-      <ListToolbar testId="expense-vendors-toolbar" count={`${paged.total} vendor`}>
+      <ListToolbar testId="expense-vendors-toolbar" count={`${paged.total} pemasok`}>
         <SearchInput testId="expense-vendors-search" placeholder="Cari nama, kode, NPWP, jenis jasa…" value={q} onChange={setQ}
           className="min-w-[220px] flex-1 sm:max-w-[320px]" />
         <StatusTabs tabs={STATUS} value={status} onChange={setStatus} testIdPrefix="expense-vendors-status" />
       </ListToolbar>
       {keadaan ? (
-        <EmptyState kind={keadaan} what="vendor non-produk" error={paged.error || null} onRetry={paged.refresh}
+        <EmptyState kind={keadaan} what="pemasok non-produk" error={paged.error || null} onRetry={paged.refresh}
           onReset={() => { setQ(""); setStatus("active"); }} icon={Receipt}
-          title={keadaan === "empty" ? "Belum ada vendor non-produk." : undefined}
+          title={keadaan === "empty" ? "Belum ada pemasok non-produk." : undefined}
           testId={keadaan === "loading" ? "expense-vendors-loading" : "expense-vendors-empty"} />
       ) : (
         <div className="table-wrap">
           <table className="data-table min-w-[820px]" data-testid="expense-vendors-table">
-            <thead><tr><th>Vendor</th><th>Jenis jasa</th><th>NPWP</th><th>Akun beban bawaan</th><th>Termin</th>
+            <thead><tr><th>Pemasok</th><th>Jenis jasa</th><th>NPWP</th><th>Akun beban bawaan</th><th>Termin</th>
               <th>Status</th><th className="col-sticky-end text-right">Aksi</th></tr></thead>
             <tbody>
               {paged.items.map((v) => (
@@ -110,7 +110,7 @@ export default function ExpenseVendorsView({ currentUser }) {
         </div>
       )}
       <div className="mt-2">
-        <PaginationBar testId="expense-vendors-pager" label="vendor" page={paged.page} pageSize={paged.pageSize}
+        <PaginationBar testId="expense-vendors-pager" label="pemasok" page={paged.page} pageSize={paged.pageSize}
           total={paged.total} hasMore={paged.hasMore} loading={paged.loading} onPrev={paged.prev} onNext={paged.next}
           onPageSize={paged.setPageSize}
           exportConfig={{ columns: CSV, rows: paged.items, fetchAll: paged.fetchAll, filename: "vendor-non-produk" }}
@@ -118,7 +118,7 @@ export default function ExpenseVendorsView({ currentUser }) {
             filters: status ? [["status", "eq", status]] : [], sort: [{ key: "name", dir: "asc" }] }} />
       </div>
       {(open || detailErr) && (
-        <DetailModal onClose={() => { setOpen(null); setDetailErr(""); }} label="Rincian vendor non-produk"
+        <DetailModal onClose={() => { setOpen(null); setDetailErr(""); }} label="Rincian pemasok non-produk"
           testId="expense-vendor-detail-modal" framed>
           <ExpenseVendorDetail vendor={open} error={detailErr} currentUser={currentUser}
             onRetry={() => open && muatRincian(open)} onEdit={() => setForm(open)} onToggle={() => ubahStatus(open)} />

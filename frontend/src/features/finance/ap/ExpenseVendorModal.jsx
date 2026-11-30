@@ -1,5 +1,5 @@
 /**
- * ExpenseVendorModal (G4-C VB-1) — pop-up baku tambah/ubah VENDOR NON-PRODUK (vendor biaya: ATK, sewa, listrik, jasa).
+ * ExpenseVendorModal (G4-C VB-1) — pop-up baku tambah/ubah VENDOR NON-PRODUK (pemasok biaya: ATK, sewa, listrik, jasa).
  * Vendor selalu dipakai semua PT (server memaksa `entity_id="all"`); tagihannya per PT. Isian: identitas, jenis jasa,
  * akun beban bawaan baris tagihan (`GET /expense-vendors/meta`), termin, rekening, catatan.
  * Simpan: `POST /expense-vendors` atau `PATCH /expense-vendors/{id}` (izin `vendor_biaya.create|update`).
@@ -49,26 +49,26 @@ export default function ExpenseVendorModal({ open, vendor = null, onClose, onSav
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? e.target.value : e }));
 
   async function simpan() {
-    if (!form.name.trim()) { setErr("Nama vendor wajib diisi."); return; }
+    if (!form.name.trim()) { setErr("Nama pemasok wajib diisi."); return; }
     setBusy(true); setErr("");
     try {
       const r = vendor
         ? await axios.patch(`${API}/expense-vendors/${vendor.id}`, form)
         : await axios.post(`${API}/expense-vendors`, form);
-      onSaved?.(r.data, vendor ? "Vendor diperbarui." : `Vendor ${r.data?.code || ""} ditambahkan.`);
+      onSaved?.(r.data, vendor ? "Pemasok diperbarui." : `Pemasok ${r.data?.code || ""} ditambahkan.`);
     } catch (e) {
-      setErr(apiErrorText(e, "Vendor belum bisa disimpan."));
+      setErr(apiErrorText(e, "Pemasok belum bisa disimpan."));
     } finally { setBusy(false); }
   }
 
   return (
-    <FormModal open={open} onClose={onClose} title={vendor ? `Ubah vendor ${vendor.code || ""}` : "Tambah vendor non-produk"}
+    <FormModal open={open} onClose={onClose} title={vendor ? `Ubah pemasok ${vendor.code || ""}` : "Tambah pemasok non-produk"}
       subtitle="Dipakai semua PT; tagihannya per PT." icon={Receipt} testId="expense-vendor-form"
-      onSubmit={simpan} submitLabel={vendor ? "Simpan perubahan" : "Simpan vendor"} busy={busy} error={err}
+      onSubmit={simpan} submitLabel={vendor ? "Simpan perubahan" : "Simpan pemasok"} busy={busy} error={err}
       submitTestId="expense-vendor-save">
       {pilihanErr && <p className="mb-2 text-fs-12 text-kn-warning-text" data-testid="expense-vendor-pilihan-error">{pilihanErr}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Nama vendor *">
+        <Field label="Nama pemasok *">
           <input className="field" data-testid="expense-vendor-name" value={form.name} onChange={set("name")}
             placeholder="mis. Toko ATK Sentosa" />
         </Field>

@@ -65,7 +65,7 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     expect(labels("ar-aging")).toEqual(["Saldo & Umur", "Penagihan & Penerimaan", "Rencana & Denda",
       "Titipan & Saldo Kredit", "Kredit & Plafon", "Kasus"]);
     expect(labels("accounts-payable")).toEqual(["Tagihan", "Kontrabon", "GR/IR (Diterima Belum Ditagih)",   // PK-28
-      "Hutang per Pemasok", "Vendor Non-produk"]);   // S5 (pelatihan 18 Nov) · G4-C (VB-1)
+      "Hutang per Pemasok", "Pemasok Non-produk"]);   // S5 (pelatihan 18 Nov) · G4-C (VB-1)
     // PM-T4 — + Titipan Sales (setoran titipan tunai sales).
     expect(labels("cash-bank")).toEqual(["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales",
       "Pindah Dana"]);   // Kas & Bank 1 (Tugas 6)

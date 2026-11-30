@@ -1,4 +1,4 @@
-// G4-C T3 (VB-1) — Keuangan › Hutang › Vendor Non-produk: daftar berhalaman dari `/expense-vendors`, tombol "Tambah
+// G4-C T3 (VB-1) — Keuangan › Hutang › Pemasok Non-produk: daftar berhalaman dari `/expense-vendors`, tombol "Tambah
 // vendor" hanya untuk izin `vendor_biaya.create`, keterangan "Dipakai semua PT; tagihannya per PT", pop-up tambah
 // mengirim POST; Pembelian › Supplier meminta `jenis=produk`.
 import React, { act } from "react";
@@ -61,7 +61,7 @@ test("daftar memuat /expense-vendors berhalaman dan menampilkan vendor", async (
   expect(document.body.textContent).toContain("Dipakai semua PT; tagihannya per PT");
 });
 
-test("tombol Tambah vendor hanya dengan izin vendor_biaya.create", async () => {
+test("tombol Tambah pemasok hanya dengan izin vendor_biaya.create", async () => {
   await mount(<ExpenseVendorsView currentUser={pengguna({ vendor_biaya: ["view"] })} />);
   await tunggu();
   expect(q("expense-vendor-add")).toBeNull();

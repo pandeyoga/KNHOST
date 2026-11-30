@@ -1,4 +1,4 @@
-"""G4-C (VB-1, rancangan vendor biaya §5.1, keputusan F2–F4, M17) — master VENDOR NON-PRODUK (vendor biaya).
+"""G4-C (VB-1, rancangan vendor biaya §5.1, keputusan F2–F4, M17) — master VENDOR NON-PRODUK (pemasok biaya).
 
 Satu koleksi `suppliers` (bukan koleksi baru): baris `vendor_kind="non_produk"`, selalu `entity_id="all"` (F4: dipakai
 bersama semua PT; tagihannya per PT) — PT tidak pernah diambil dari isi permintaan (N1). Kode dari urutan `SUP-`
@@ -20,7 +20,7 @@ from core_utils import new_id, now_iso, safe_doc
 from db import db
 from services import vendor_kind as vk
 
-#: Field yang boleh diisi/diubah lewat layar Vendor Non-produk.
+#: Field yang boleh diisi/diubah lewat layar Pemasok Non-produk.
 FIELD_UBAH = ("name", "npwp", "pic_name", "phone", "email", "address", "city", "goods_type", "payment_term_code",
               "default_expense_account_code", "bank", "notes", "status")
 #: Status PO yang masih berjalan (dokumen pembelian aktif) — penahan ubah jenis.
@@ -89,7 +89,7 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import group_partner_service as _grp
     isi = _rapikan(data)
     if not str(isi.get("name") or "").strip():
-        raise HTTPException(status_code=400, detail="Nama vendor wajib diisi.")
+        raise HTTPException(status_code=400, detail="Nama pemasok wajib diisi.")
     await _grp.assert_new_supplier_allowed(isi["name"], isi.get("npwp", ""))
     isi["default_expense_account_code"] = await akun_beban(isi.get("default_expense_account_code", ""))
     now = now_iso()
@@ -107,7 +107,7 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
 async def ambil(vendor_id: str) -> Dict[str, Any]:
     doc = await db.suppliers.find_one({"id": vendor_id, **vk.Q_NON_PRODUK}, {"_id": 0})
     if not doc:
-        raise HTTPException(status_code=404, detail="Vendor non-produk tidak ditemukan.")
+        raise HTTPException(status_code=404, detail="Pemasok non-produk tidak ditemukan.")
     return safe_doc(doc)
 
 
@@ -119,7 +119,7 @@ async def ubah(vendor_id: str, data: Dict[str, Any], actor: Dict[str, Any]) -> D
     if not isi:
         raise HTTPException(status_code=400, detail="Tidak ada isian yang bisa diubah.")
     if "name" in isi and not isi["name"]:
-        raise HTTPException(status_code=400, detail="Nama vendor wajib diisi.")
+        raise HTTPException(status_code=400, detail="Nama pemasok wajib diisi.")
     if "name" in isi or "npwp" in isi:
         from services import group_partner_service as _grp
         await _grp.assert_new_supplier_allowed(isi.get("name", lama.get("name", "")), isi.get("npwp", lama.get("npwp", "")))
@@ -163,7 +163,7 @@ async def penahan_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> List[Dict[str,
 
 async def pratinjau_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> Dict[str, Any]:
     if tujuan not in vk.JENIS:
-        raise HTTPException(status_code=400, detail="Jenis vendor harus Produk atau Non-produk.")
+        raise HTTPException(status_code=400, detail="Jenis pemasok harus Produk atau Non-produk.")
     tagihan_terbuka = await db.vendor_bills.count_documents(
         {"supplier_id": sup["id"], "status": {"$in": ["draft", "pending_approval", "posted"]}})
     return {"supplier_id": sup["id"], "dari": vk.jenis(sup), "ke": tujuan, "penahan": await penahan_ubah_jenis(sup, tujuan),
@@ -180,14 +180,14 @@ async def ubah_jenis(sup: Dict[str, Any], tujuan: str, alasan: str, actor: Dict[
         raise HTTPException(status_code=409, detail="Pemasok “Entitas grup” tidak bisa diubah jenisnya.")
     p = await pratinjau_ubah_jenis(sup, tujuan)
     if p["dari"] == tujuan:
-        raise HTTPException(status_code=409, detail=f"Vendor ini sudah berjenis {vk.LABEL[tujuan]}.")
+        raise HTTPException(status_code=409, detail=f"Pemasok ini sudah berjenis {vk.LABEL[tujuan]}.")
     if p["penahan"]:
-        raise HTTPException(status_code=409, detail="Jenis vendor belum bisa diubah: "
+        raise HTTPException(status_code=409, detail="Jenis pemasok belum bisa diubah: "
                             + "; ".join(x["kalimat"] for x in p["penahan"]) + ".")
     sets: Dict[str, Any] = {"vendor_kind": tujuan, "kind_changed_at": now_iso(), "kind_changed_by": actor.get("name", ""),
                             "updated_at": now_iso()}
     if tujuan == vk.NON_PRODUK:
-        sets["entity_id"] = "all"   # F4 — vendor non-produk dipakai bersama semua PT
+        sets["entity_id"] = "all"   # F4 — pemasok non-produk dipakai bersama semua PT
     baru = await db.suppliers.find_one_and_update({"id": sup["id"], "vendor_kind": sup.get("vendor_kind")},
                                                   {"$set": sets}, projection={"_id": 0},
                                                   return_document=ReturnDocument.AFTER)

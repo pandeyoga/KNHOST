@@ -1,9 +1,9 @@
-"""G4-C T1 (VB-1, rancangan vendor biaya §5.13; keputusan F2, M17) — vendor non-produk tidak dipakai dokumen pembelian.
+"""G4-C T1 (VB-1, rancangan vendor biaya §5.13; keputusan F2, M17) — pemasok non-produk tidak dipakai dokumen pembelian.
 
 Fixture: pemasok `sup_atk` (`vendor_kind=non_produk`) dan `sup_kain` (tanpa field = produk) disisipkan langsung.
 Pintu tulis yang diuji (alur API atau fungsi layanan pintunya): PO, amandemen PO, PR (pemasok preferensi), realisasi PR,
 blanket PO, RFQ (undangan & award), kontrak pemasok, barang pemasok, daftar harga pemasok, retur beli, sampel R&D,
-mitra rute produk. Semua menolak `sup_atk` dengan kalimat yang menyebut vendor non-produk; `sup_kain` tetap lolos.
+mitra rute produk. Semua menolak `sup_atk` dengan kalimat yang menyebut pemasok non-produk; `sup_kain` tetap lolos.
 """
 import pytest
 from fastapi import HTTPException
@@ -27,7 +27,7 @@ async def pemasok(db):
 
 
 def _non_produk(detail) -> bool:
-    return "vendor non-produk" in str(detail)
+    return "pemasok non-produk" in str(detail)
 
 
 async def test_G4C_T1_U1_po_lewat_api_ditolak(klien, kepala_admin, pemasok):
