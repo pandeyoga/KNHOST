@@ -276,6 +276,10 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
              # tidak lagi diberikan modul ini: grup itu milik modul Dokumen dan Penjadwal (PR-T5 tetap).
              "settings-cfg-documents", "settings-cfg-notify"],
      "sensitive": True},
+    # G4-E (N5-1) — Tugas Saya: tugas manual & berulang per staf (menu `todo-tasks`; antrean `tugas_saya` di Meja Saya).
+    {"id": "tasks", "group": "Alat", "label": "Tugas Saya",
+     "description": "Daftar tugas pribadi: tugas manual (buat, tugaskan, tenggat, selesai, komentar) dan tugas berulang.",
+     "resources": ["task"], "nav": ["todo-tasks"]},
     {"id": "scheduler", "group": "Organisasi", "label": "Penjadwal & Notifikasi Otomatis",
      "description": "Jadwal tugas otomatis (pengingat, ringkasan, sinkronisasi) dan saluran notifikasi otomatisnya.",
      "resources": ["scheduler"], "nav": ["settings-hub", "settings-notify", "scheduler"]},
@@ -755,6 +759,13 @@ ACTION_LABEL.update({"cash_holding.view": "Lihat titipan tunai (milik sendiri; s
                      "cash_holding.create": "Ajukan setoran titipan sendiri",
                      "cash_holding.approve": "Terima atau tolak setoran titipan"})
 # LB-T1 — Lapor Bayar CBD & DP (modul Uang Masuk, Piutang & Faktur Pajak): melapor, memutus.
+# G4-E (N5-1) — Tugas Saya: tugas manual & berulang.
+RESOURCE_LABEL["task"] = "Tugas Saya"
+ACTION_LABEL.update({"task.view": "Lihat dan selesaikan tugas yang ditugaskan kepada saya atau saya buat; beri komentar",
+                     "task.create": "Buat tugas untuk diri sendiri",
+                     "task.assign": "Tugaskan pekerjaan kepada orang lain di PT yang sama",
+                     "task.view_team": "Lihat tugas orang lain dalam cakupan data peran (tim / semua)",
+                     "task.template_manage": "Kelola templat tugas berulang (jadwal dan penerima)"})
 RESOURCE_LABEL["payment_report"] = "Lapor Bayar Pelanggan"
 ACTION_LABEL.update({"payment_report.create": "Laporkan pelanggan sudah bayar (CBD & DP) dan unggah bukti",
                      "payment_report.decide": "Terima atau tolak laporan bayar lalu catat uang masuk"})

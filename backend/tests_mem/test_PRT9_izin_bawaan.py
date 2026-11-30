@@ -211,6 +211,12 @@ for _r, _tambah in _pc.G3C_NOMINAL_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("nominal", set()).update(DEFAULT_PERMISSIONS["finance"]["nominal"])
+# G4-E (N5-1) — tugas `task.view/create` untuk semua peran bawaan; Admin & Manajer semua aksi (`G4E_DEFAULT_PAIRS`); Finance
+# setara Manajer (K-FIN-01).
+for _r, _tambah in _pc.G4E_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("task", set()).update(DEFAULT_PERMISSIONS["finance"]["task"])
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)
