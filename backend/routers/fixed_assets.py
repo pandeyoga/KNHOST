@@ -58,6 +58,16 @@ class RunDepreciationIn(BaseModel):
     entity_id: Optional[str] = ""
 
 
+class EstimateIn(BaseModel):
+    """G3-E2 — ubah estimasi prospektif. Kosong = tetap seperti sekarang."""
+    useful_life_months: Optional[int] = None   # masa manfaat TOTAL sejak bulan mulai
+    salvage_value: Optional[float] = None
+    method: Optional[str] = ""
+    declining_rate_pct: Optional[float] = None
+    units_total: Optional[float] = None
+    reason: Optional[str] = ""
+
+
 class UsageIn(BaseModel):
     """G3-E2 — pemakaian satu periode untuk aset bermetode unit produksi."""
     period: str
@@ -183,6 +193,22 @@ async def patch_fixed_asset(asset_id: str, payload: FixedAssetPatch, request: Re
     if a is None:
         raise HTTPException(status_code=404, detail="Aset tidak ditemukan")
     await audit(actor.get("name", ""), "fixed_asset_updated", "fixed_asset", asset_id, {})
+    return a
+
+
+@router.post("/fixed-assets/{asset_id}/estimate")
+async def change_fixed_asset_estimate(asset_id: str, payload: EstimateIn, request: Request) -> Dict[str, Any]:
+    """G3-E2 (14-AT-08) — ubah masa manfaat / nilai sisa / metode mulai periode berikutnya (periode lalu tetap)."""
+    actor = await require_permission(request, "fixed_asset", "update")
+    await guard_doc(request, "fin_fixed_assets", await svc.get_asset(asset_id), not_found="Aset tidak ditemukan")
+    try:
+        a = await svc.change_estimate(asset_id, payload.model_dump(), actor)
+    except ValueError as e:
+        raise _galat(e)
+    ch = (a.get("estimate_changes") or [{}])[-1]
+    await audit(actor.get("name", ""), "fixed_asset_estimate_changed", "fixed_asset", asset_id,
+                {"rev": ch.get("rev"), "effective_period": ch.get("effective_period"), "before": ch.get("before"),
+                 "after": ch.get("after"), "reason": ch.get("reason")})
     return a
 
 

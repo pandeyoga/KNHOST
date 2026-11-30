@@ -734,6 +734,89 @@ async def repost_depreciation_entry(entry: Dict[str, Any], actor: Optional[Dict[
     await _post_dep_entry(a, entry, raise_on_fail=True)
 
 
+def _estimate_of(a: Dict[str, Any]) -> Dict[str, Any]:
+    """Isian estimasi aset saat ini (dipotret di riwayat ubah estimasi)."""
+    return {"method": dm.method_of(a), "useful_life_months": int(a.get("useful_life_months") or 0),
+            "salvage_value": round(float(a.get("salvage_value") or 0), 2),
+            "declining_rate_pct": round(float(a.get("declining_rate_pct") or 0), 4),
+            "units_total": round(float(a.get("units_total") or 0), 4)}
+
+
+async def change_estimate(asset_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G3-E2 (14-AT-08) — ubah estimasi PROSPEKTIF: masa manfaat (total sejak mulai), nilai sisa, metode (+ tarif /
+    kapasitas) baru berlaku mulai periode berikutnya. Ruas baru: basis = nilai buku sekarang, umur = umur baru − bulan
+    yang sudah disusutkan; entri, jurnal, dan register periode lalu tidak disentuh.
+
+    PERIKSA tanpa tulisan (aset bisa dipakai, sudah pernah disusutkan, tidak ada penyusutan belum berjurnal, alasan,
+    isian sah) → tulisan bersyarat (status, jumlah bulan tersusut, revisi estimasi sama, periode berikutnya tidak sedang
+    diklaim) supaya tidak bertabrakan dengan Jalankan Penyusutan. Isi sama dengan estimasi sekarang = tanpa ruas baru."""
+    a = await db.fin_fixed_assets.find_one({"id": asset_id}, {"_id": 0})
+    if not a:
+        raise AssetError("Aset tidak ditemukan.", 404)
+    await _assert_usable(a)
+    if a.get("status") not in ("active", "fully_depreciated"):
+        raise AssetError(f"Aset {a.get('number') or asset_id} {_skip_reason(a) or 'tidak aktif'}.")
+    n = int(a.get("depreciated_months") or 0)
+    if n == 0:
+        raise AssetError("Aset ini belum pernah disusutkan — ubah masa manfaat, nilai sisa, atau metode langsung di "
+                         "data aset.")
+    await _assert_no_open_depreciation(a)
+    reason = (payload.get("reason") or "").strip()
+    if len(reason) < 5:
+        raise AssetError("Alasan ubah estimasi wajib diisi (minimal 5 huruf).", 400)
+    from core_utils import rupiah
+    before = _estimate_of(a)
+    cost = round(float(a.get("acquisition_cost") or 0), 2)
+    acc = round(float(a.get("accumulated_depreciation") or 0), 2)
+    bv = round(cost - acc, 2)
+    life = int(payload.get("useful_life_months") or 0) or before["useful_life_months"]
+    if life <= n:
+        raise AssetError(f"Masa manfaat baru harus lebih dari {n} bulan yang sudah disusutkan.", 400)
+    sv = payload.get("salvage_value")
+    salvage = round(float(sv), 2) if sv not in (None, "") else before["salvage_value"]
+    if salvage < 0 or salvage >= bv:
+        raise AssetError(f"Nilai sisa harus ≥ 0 dan lebih kecil dari nilai buku sekarang ({rupiah(bv)}).", 400)
+    method = (payload.get("method") or "").strip() or before["method"]
+    rate = payload.get("declining_rate_pct")
+    rate = (before["declining_rate_pct"] if method == before["method"] else 0) if rate in (None, "") else rate
+    units = payload.get("units_total")
+    units = (before["units_total"] if method == before["method"] else 0) if units in (None, "") else units
+    expected = _expected_period(a, dm.asset_start(a))
+    used = dm.used_in_segment(a, {"offset": 0}, expected) if method == "units_of_production" else 0.0
+    err = dm.policy_error(method, rate, max(float(units or 0) - used, 0.0), life - n)
+    if err:
+        raise AssetError(err if method != "units_of_production" or float(units or 0) <= 0 else
+                         f"Kapasitas total harus lebih dari pemakaian yang sudah disusutkan ({used:g}).", 400)
+    after = {"method": method, "useful_life_months": life, "salvage_value": salvage,
+             "declining_rate_pct": round(float(rate or 0), 4) if method == "declining_balance" else 0.0,
+             "units_total": round(float(units or 0), 4) if method == "units_of_production" else 0.0}
+    if after == before:   # kirim ulang isi yang sama: tidak ada ruas baru
+        return await get_asset(asset_id) or {}
+    rev = int(a.get("estimate_rev") or 0) + 1
+    change = {"rev": rev, "effective_period": expected, "months_done": n, "book_value": bv, "accumulated": acc,
+              "units_used": used, "before": before, "after": after, "reason": reason,
+              "by": actor.get("name", ""), "at": now_iso()}
+    merged = {**a, **after, "estimate_changes": [*(a.get("estimate_changes") or []), change], "estimate_rev": rev}
+    if merged.get("status") == "fully_depreciated":
+        merged["status"] = "active"   # nilai sisa diturunkan / umur diperpanjang: ada lagi yang disusutkan
+    _recompute(merged)
+    try:
+        nominal = dm.amount_for(merged, expected)
+    except dm.NeedsUsage:
+        nominal = 0.0
+    res = await db.fin_fixed_assets.update_one(
+        {"id": asset_id, "status": a.get("status"), "depreciated_months": a.get("depreciated_months"),
+         "estimate_rev": a.get("estimate_rev"),
+         "$or": [{"depreciation_periods": {"$ne": expected}}, {f"depreciation_claims.{expected}": {"$lt": _stale_iso()}}]},
+        {"$push": {"estimate_changes": change},
+         "$set": {**after, "estimate_rev": rev, "status": merged["status"], "book_value": merged["book_value"],
+                  "monthly_depreciation": nominal, "updated_at": now_iso()}})
+    if not res.matched_count:
+        raise AssetError(f"Aset {a.get('number') or asset_id} sedang disusutkan untuk {expected}. Muat ulang lalu "
+                         "ulangi.")
+    return await get_asset(asset_id) or {}
+
+
 async def record_usage(asset_id: str, period: str, quantity: Any, actor: Dict[str, Any],
                        note: str = "") -> Dict[str, Any]:
     """G3-E2 (O6-1) — unit produksi: catat pemakaian satu periode (jam mesin, meter kain, …). Periode yang sudah
@@ -866,8 +949,11 @@ async def run_depreciation(period: str, actor: Dict[str, Any],
             lewati(a, f"pemakaian {a.get('unit_label') or 'unit'} periode {period} belum dicatat — catat pemakaian dulu")
             continue
         # INV-ATOMIC-01 — CAS per aset; G3 D4-ASSET-01 — klaim macet (>10 menit tanpa entri) boleh diambil alih.
+        # G3-E2 — klaim juga bersyarat jumlah bulan tersusut & revisi estimasi yang dibaca: nominal di atas dihitung dari
+        # keadaan itu, jadi ubah estimasi / penyusutan lain di antaranya membuat klaim ini kalah (dilewati).
         won = await db.fin_fixed_assets.find_one_and_update(
             {"id": a["id"], "status": a.get("status", "active"),
+             "depreciated_months": a.get("depreciated_months"), "estimate_rev": a.get("estimate_rev"),
              "$or": [{"depreciation_periods": {"$ne": period}},
                      {f"depreciation_claims.{period}": {"$lt": _stale_iso()}}]},
             {"$addToSet": {"depreciation_periods": period},
