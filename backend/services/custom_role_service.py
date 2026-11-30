@@ -402,7 +402,10 @@ async def migrate_commission_earner_permission() -> Dict[str, Any]:
     granted: List[str] = []
     for rid in [*[r for r in matrix if r not in customs], *customs]:
         perms = matrix.get(rid)
-        if perms is None or reg.category_of(rid) != "sales":
+        # G2-fix (tinjauan akhir izin Important 1, INV-ROLE-03) — sasaran migrasi dibaca dari SIFAT peran
+        # `kategori_kerja` (`role_registry.traits_of`, data peran tersimpan: dasar maupun sifat sendiri; nilainya sama
+        # dengan kategori kerja), bukan gerbang kategori. Sekali jalan: sesudahnya penerima komisi = izin.
+        if perms is None or reg.traits_of(rid).get("kategori_kerja") != "sales":
             continue
         acts = list(perms.get(res) or [])
         if act not in acts:
