@@ -12,6 +12,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import CreditDeskView from "../finance/CreditDeskView";
+import { judulPenolakan } from "../finance/creditDeskParts";
 import Customer360Panel from "../crm/Customer360Panel";
 import CustomerExposureBox from "../crm/CustomerExposureBox";
 import CustomerStatementTab from "../crm/CustomerStatementTab";
@@ -281,4 +282,11 @@ describe("Kartu pelanggan", () => {
     expect(mockTrace).toHaveBeenLastCalledWith({ docType: "journal_entry", docId: "je_1", number: "JE-1" });
     expect(q("customer-statement-penalty-empty").textContent).toBe("Tidak ada denda pada periode ini.");
   });
+});
+
+// G2-fix (tinjauan akhir izin Minor 4) — judul kolom penolakan mengikuti jendela riwayat PT (bukan "90 hari" mati).
+test("judul kolom penolakan dari ar.meja_kredit_riwayat_hari per PT", () => {
+  expect(judulPenolakan([{ riwayat_hari: 60 }, { riwayat_hari: 60 }])).toBe("Penolakan 60 hari");
+  expect(judulPenolakan([{ riwayat_hari: 60 }, { riwayat_hari: 90 }])).toBe("Penolakan (jendela riwayat PT)");
+  expect(judulPenolakan([])).toBe("Penolakan (jendela riwayat PT)");
 });
