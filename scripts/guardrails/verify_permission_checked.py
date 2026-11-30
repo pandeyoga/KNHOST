@@ -47,7 +47,9 @@ Pair = Tuple[str, str]
 #: Golongan 3 — diperiksa dinamis: pasangan → (berkas pemeriksa relatif `backend/`, penanda teks di berkas itu).
 DINAMIS: Dict[Pair, Tuple[str, str]] = {
     **{("field_visibility", a): ("services/field_visibility.py", "def hidden_for") for a in ("grade", "lot", "origin")},
-    **{("goods_receipt", a): ("routers/goods_receipts.py", "async def _act(") for a in ("create", "count", "close")},
+    # G3-A — `create` kini juga tertulis literal di tabel antrean Meja Saya (`services/desk_queue_access.py`, izin kerja
+    # "PO menunggu penerimaan"); endpoint tetap memeriksanya lewat `_act`.
+    **{("goods_receipt", a): ("routers/goods_receipts.py", "async def _act(") for a in ("count", "close")},
     # PR-T8b — `cancel` kini diperiksa literal di baris pertama `fulfillment_cancel` (routers/special_orders.py)
     **{("od_fulfillment", a): ("services/special_order_fulfillment.py", '"od_fulfillment", action')
        for a in ("view", "override_default")},

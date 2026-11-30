@@ -1,8 +1,14 @@
-"""U-2 (2026-09) — Meja kerja untuk 6 peran tersisa: admin, manager, sales, warehouse, designer, driver.
+"""U-2 (2026-09) — Meja Saya: satu layar tiap pagi berisi apa yang menunggu tindakan pemegangnya.
 
 Pola sama dengan Meja Admin Sales/Finance/MD/Gudang (`_queue`/`_row`), ditambah antrean
-"Giliran saya" dari notifikasi giliran (turn) yang belum dibaca — sehingga setiap peran
-membuka satu layar tiap pagi dan melihat apa yang menunggu keputusannya.
+"Giliran saya" dari notifikasi giliran (turn) yang belum dibaca.
+
+G3-A (06-D1, langkah 3e) — meja DIRAKIT dari antrean berizin. Antrean dikelompokkan per **sumber** (`SUMBER_ANTREAN`:
+eskalasi, persetujuan, pesanan saya, gudang, desain, kiriman, kas, makloon); **tata letak** = urutan sumber yang digambar.
+Kategori kerja peran (Peran & Hak Akses › Sifat peran) dan peran Admin terkunci hanya memilih TATA LETAK BAWAAN
+(`TATA_LETAK`, = meja sebelum G3-A; isinya tetap disaring izin lihat `desk_queue_access.ME`). Peran tanpa kategori — mis.
+peran kustom tanpa acuan nama — memakai tata letak `rakit`: setiap sumber yang memuat antrean ber-izin KERJA dipegang
+(`desk_queue_access.KERJA_ME`), antrean disaring izin kerja itu. Tidak satu pun izin kerja = 404 (kalimat lama).
 """
 from typing import Any, Dict, List, Optional
 
@@ -10,10 +16,34 @@ from db import db
 from services.desk_queue_access import ME as QUEUE_PERMISSIONS  # noqa: F401 — G2-C2: tabel bersama (kunci "me")
 from services.work_desk_service import _queue, _row, _age_days, _so_extra
 
-ROLES = ("admin", "manager", "sales", "warehouse", "designer", "driver")
-#: PR-T4 — jenis meja dari KATEGORI KERJA peran (`role_registry.category_of`), bukan peran dasarnya.
+#: G3-A — jenis meja: enam tata letak bawaan + `rakit` (dirakit dari izin kerja, peran tanpa kategori).
+RAKIT = "rakit"
+ROLES = ("admin", "manager", "sales", "warehouse", "designer", "driver", RAKIT)
+#: PR-T4 — jenis meja dari KATEGORI KERJA peran (`role_registry.category_of`), bukan peran dasarnya. G3-A: kategori hanya
+#: memilih TATA LETAK bawaan (`TATA_LETAK`), bukan wewenang.
 DESK_BY_CATEGORY = {"pengawas": "manager", "sales": "sales", "gudang": "warehouse", "desainer": "designer",
                     "sopir": "driver"}
+#: G3-A — antrean tiap sumber (urut gambar). Semua id ada di `desk_queue_access.ME` (izin lihat) dan `KERJA_ME` (izin kerja).
+SUMBER_ANTREAN: Dict[str, tuple] = {
+    "eskalasi": ("eskalasi_keputusan",),
+    "persetujuan": ("so_acc", "po_acc", "retur_acc", "harga_khusus"),
+    "pesanan_saya": ("so_menunggu", "so_konfirmasi", "so_ditolak", "sampel_saya"),
+    "gudang": ("tugas_wms", "po_terima", "sampel_potong", "retur_terima_qc"),
+    "desain": ("desain_saya", "desain_bebas"),
+    "kiriman": ("kiriman",),
+}
+#: Urutan sumber pada tata letak `rakit` (sama dengan urutan tata letak bawaan yang memuatnya).
+URUTAN_SUMBER = tuple(SUMBER_ANTREAN)
+#: G3-A — tata letak bawaan (urutan sumber sesudah "Giliran saya") = meja sebelum G3-A, per jenis meja.
+TATA_LETAK: Dict[str, tuple] = {
+    "manager": ("eskalasi", "persetujuan"),
+    "sales": ("pesanan_saya",),
+    "warehouse": ("eskalasi", "gudang"),
+    "designer": ("desain",),
+    "driver": ("kiriman",),
+    # Peran Admin terkunci (jangkar X2): meja manajer + antrean gudang (perilaku sebelum PR-T4).
+    "admin": ("eskalasi", "persetujuan", "gudang"),
+}
 #: PR-T4 — izin lihat dokumen yang ditampilkan tiap antrean (salah satu cukup) = `QUEUE_PERMISSIONS` (diimpor di atas).
 #: G2-C2 — tabelnya kini SATU untuk tiga meja (`services/desk_queue_access.py`); nama lama menunjuk ke baris Meja Saya.
 # Keputusan pemilik K-03 (26 Okt) — kolom nilai SO/PO di Meja Saya = grand total → diberi label tegas (sama dengan
@@ -21,7 +51,7 @@ DESK_BY_CATEGORY = {"pengawas": "manager", "sales": "sales", "gudang": "warehous
 TOTAL_LABEL = "Total (termasuk PPN)"
 # R9 (MEJA-8) — satu nama di layar: "Meja Saya" untuk semua jenis meja. Jenis meja disebut di pengaturan peran
 # ("Meja Saya · Manajer"), bukan di judul layar.
-LABEL = {k: "Meja Saya" for k in ("admin", "manager", "sales", "warehouse", "designer", "driver")}
+LABEL = {k: "Meja Saya" for k in ROLES}
 
 
 def _scope_q(scope: Dict[str, Any], ids: List[str]) -> Dict[str, Any]:
@@ -355,12 +385,25 @@ def _days_ago(n: int) -> str:
 
 
 def desk_of(actor: Dict[str, Any]) -> str:
-    """PR-T4 — jenis meja pelaku: Admin (peran terkunci) = meja Admin; selain itu dari kategori kerja ("" = tidak ada)."""
+    """PR-T4 — tata letak bawaan pelaku: Admin (peran terkunci) = tata letak Admin; selain itu dari kategori kerja
+    ("" = tanpa tata letak bawaan → meja dirakit dari izin kerja, `rencana_meja`). G3-A: hanya TATA LETAK — isi antrean
+    selalu disaring izin (`desk_queue_access`), jadi nama/kategori peran di sini tidak membuka apa pun."""
     import role_registry as reg
     role = str((actor or {}).get("role") or "")
-    if role == "admin":   # peran Admin terkunci: meja manajer + antrean gudang (perilaku sebelum PR-T4)
+    if role == "admin":   # tata-letak: peran Admin terkunci memakai tata letak pengawas + gudang (isi tetap disaring izin)
         return "admin"
-    return DESK_BY_CATEGORY.get(reg.category_of(role), "")
+    return DESK_BY_CATEGORY.get(reg.category_of(role), "")   # tata-letak: kategori hanya memilih tata letak bawaan
+
+
+def rencana_meja(actor: Dict[str, Any], perms: Optional[Dict[str, Any]]) -> tuple:
+    """G3-A — `(jenis meja, sumber antrean)` pelaku. Tata letak bawaan bila ada (`desk_of`); selain itu `rakit` = sumber
+    yang memuat antrean ber-izin KERJA dipegang (`desk_queue_access.pegang_kerja`). `("", ())` = tidak punya Meja Saya."""
+    from services import desk_queue_access as dqa
+    jenis = desk_of(actor)
+    if jenis:
+        return jenis, TATA_LETAK[jenis]
+    sumber = tuple(s for s in URUTAN_SUMBER if any(dqa.pegang_kerja(q, perms) for q in SUMBER_ANTREAN[s]))
+    return (RAKIT, sumber) if sumber else ("", ())
 
 
 def _queue_allowed(q: Dict[str, Any], perms: Dict[str, List[str]]) -> bool:
@@ -390,30 +433,39 @@ async def escalation_queue(scope, ids) -> Dict[str, Any]:
         action_label="Putuskan", owner="warehouse", value_kind="count", value_label="Tugas")
 
 
+async def _bangun_sumber(sumber: str, actor: Dict[str, Any], scope: Dict[str, Any], ids: List[str],
+                        perms: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Antrean satu sumber (pembangun lama, tidak diubah)."""
+    if sumber == "eskalasi":
+        return [await escalation_queue(scope, ids)]
+    if sumber == "persetujuan":
+        return await manager_queues(scope, ids, actor)
+    if sumber == "pesanan_saya":
+        return await sales_queues(actor, scope, ids)
+    if sumber == "gudang":
+        return await warehouse_queues(scope, ids)
+    if sumber == "desain":
+        return await designer_queues(actor, scope, ids)
+    if sumber == "kiriman":
+        return await driver_queues(actor, scope, ids)
+    return []
+
+
 async def role_desk(role: str, actor: Dict[str, Any], scope: Dict[str, Any], ids: List[str],
-                    perms: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
-    """`role` = jenis meja (`desk_of`). `perms` (izin pelaku) — PR-T4: antrean yang izinnya tidak dipegang dilewati."""
-    queues: List[Dict[str, Any]] = [{}]   # [0] = "Giliran saya", diisi sesudah jenis meja diketahui
-    skip_sample = False   # pesanan sample (SOS) bukan giliran meja manajer/admin (§5.6)
-    if role == "manager":
-        skip_sample = True
-        queues += await manager_queues(scope, ids, actor)
-    elif role == "sales":
-        queues += await sales_queues(actor, scope, ids)
-    elif role == "warehouse":
-        queues += await warehouse_queues(scope, ids)
-    elif role == "designer":
-        queues += await designer_queues(actor, scope, ids)
-    elif role == "driver":
-        queues += await driver_queues(actor, scope, ids)
-    elif role == "admin":
-        skip_sample = True
-        queues += await manager_queues(scope, ids, actor)
-        queues += await warehouse_queues(scope, ids)
-    queues[0] = await _turn_queue(actor, skip_sample_orders=skip_sample)
-    if role in ("manager", "warehouse", "admin"):
-        queues.insert(1, await escalation_queue(scope, ids))   # M30 — tepat sesudah "Giliran saya"
-    if perms is not None:
+                    perms: Optional[Dict[str, List[str]]] = None, sumber: Optional[tuple] = None) -> Dict[str, Any]:
+    """`role` = jenis meja (`rencana_meja`/`desk_of`), `sumber` = sumber antrean (bawaan: tata letak jenis itu). `perms`
+    (izin pelaku) — PR-T4: tata letak bawaan menyaring izin LIHAT (`ME`); G3-A: tata letak `rakit` menyaring izin KERJA
+    (`KERJA_ME`, yang memuat izin lihatnya). "Giliran saya" selalu di depan."""
+    from services import desk_queue_access as dqa
+    if sumber is None:
+        sumber = TATA_LETAK.get(role, ())
+    # pesanan sample (SOS) bukan giliran meja persetujuan (§5.6): giliran sample disaring bila sumber persetujuan dirakit
+    queues: List[Dict[str, Any]] = [await _turn_queue(actor, skip_sample_orders="persetujuan" in sumber)]
+    for s in sumber:
+        queues += await _bangun_sumber(s, actor, scope, ids, perms)
+    if role == RAKIT:
+        queues = [q for q in queues if q.get("id") == "giliran_saya" or dqa.pegang_kerja(str(q.get("id") or ""), perms)]
+    elif perms is not None:
         queues = [q for q in queues if _queue_allowed(q, perms)]
     from services.work_desk_service import tandai_pratinjau
     queues = await tandai_pratinjau(queues, actor)   # G2-C2 (12-IZ-06) — "boleh pratinjau" per baris

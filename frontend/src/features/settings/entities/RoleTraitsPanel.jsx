@@ -22,7 +22,8 @@ export const CATEGORY_OPTIONS = [
   { value: "pengawas", label: "Pengawas" },
 ];
 export const CATEGORY_EFFECT = {
-  "": "Tidak ikut daftar pilih sales, sopir, maupun desainer, dan tidak punya Meja Saya.",
+  // G3-A (06-D1) — tanpa kategori, Meja Saya dirakit dari antrean yang izin kerjanya dipegang peran ini.
+  "": "Tidak ikut daftar pilih sales, sopir, maupun desainer; Meja Saya berisi antrean yang izin kerjanya dipegang peran ini.",
   sales: "Akun muncul di daftar pilih sales dan boleh menjadi penanggung jawab pelanggan; pesanan buatannya tercatat "
     + "atas namanya; ikut papan peringkat, komisi, dan akrual insentif; dibatasi produk eksklusif dan tahap "
     + "tersembunyi; Meja Saya · Sales.",
@@ -48,10 +49,18 @@ export function homeChoicesOf(role, roles) {
   return role?.home_choices || (roles || []).find((r) => r.home_choices)?.home_choices || [];
 }
 
+const holds = (perms, r, a) => ((perms || {})[r] || []).includes(a) || ((perms || {})[r] || []).includes("*");
+
 /** Bolehkah halaman awal `view` dipilih dengan izin `perms` dan kategori `category` (sama dengan server). */
 export function homeAllowed(choice, perms, category) {
   if (!choice) return false;
   if (choice.needs_category && !category) return false;
+  // G3-A (06-D1) — Meja Saya: kategori kerja (tata letak bawaan) ATAU salah satu alternatif izin kerja (`requires_alt`:
+  // semua pasangannya wajib) — predikat yang sama dengan server (`role_registry.home_allowed`, `/desks/me`).
+  if (choice.or_category && category) return true;
+  if (Array.isArray(choice.requires_alt) && choice.requires_alt.length) {
+    return choice.requires_alt.some((alt) => alt.every(([r, a]) => holds(perms, r, a)));
+  }
   // G2-C2 — `requires_any` (server `role_registry.HOME_CHOICES`): salah satu pasangan cukup (pintu meja).
   if (Array.isArray(choice.requires_any) && choice.requires_any.length) {
     return choice.requires_any.some(([r, a]) => ((perms || {})[r] || []).includes(a) || ((perms || {})[r] || []).includes("*"));

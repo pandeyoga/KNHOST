@@ -350,10 +350,14 @@ PRT4_BUILTIN_TRAITS: Dict[str, Dict[str, str]] = {
 BUILTIN_HOME: Dict[str, tuple] = {rid: (r["home_view"], r["home_nav_id"]) for rid, r in ROLES.items()}
 PROFILE_HOME = ("hr-my-profile", "hr-my-profile")
 #: Pilihan halaman awal: `requires` = izin (sumber daya, aksi) yang dibutuhkan layarnya; `requires_any` = salah satu dari
-#: beberapa pasangan (G2-C2: pintu meja); `needs_category` = meja kerja.
+#: beberapa pasangan (G2-C2: pintu meja); `requires_alt` = salah satu alternatif, tiap alternatif = pasangan yang SEMUANYA
+#: wajib (G3-A); `or_category` = kategori kerja terisi juga cukup (tata letak bawaan); `needs_category` = wajib kategori.
 HOME_CHOICES: List[Dict[str, Any]] = [
     {"view": "hr-my-profile", "nav_id": "hr-my-profile", "label": "Profil Saya", "requires": None},
-    {"view": "my-desk", "nav_id": "my-desk", "label": "Meja Saya", "requires": None, "needs_category": True},
+    # G3-A (06-D1) — Meja Saya: kategori kerja (tata letak bawaan) ATAU izin kerja satu antrean Meja Saya (meja dirakit),
+    # predikat yang sama dengan router `/desks/me` dan menu `my-desk` (`desk_queue_access.boleh_rakit`).
+    {"view": "my-desk", "nav_id": "my-desk", "label": "Meja Saya", "requires": None, "or_category": True,
+     "requires_alt": tuple(tuple(tuple(p) for p in alt) for alt in _dqa.syarat_rakit_json())},
     {"view": "sales-home", "nav_id": "home", "label": "Performa Saya", "requires": ("order", "view")},
     {"view": "manager-home", "nav_id": "home", "label": "Beranda Manajer", "requires": ("manager_home", "view")},
     {"view": "admin-home", "nav_id": "home", "label": "Beranda Admin", "requires": ("manager_home", "view")},
@@ -386,6 +390,12 @@ def home_allowed(view: str, perms: Optional[Dict[str, Any]], category: str) -> b
         return False
     if choice.get("needs_category") and not category:
         return False
+    if choice.get("or_category") and category:   # G3-A — kategori kerja = tata letak bawaan Meja Saya
+        return True
+    alt = choice.get("requires_alt")
+    if alt:   # G3-A — salah satu alternatif, semua pasangannya wajib
+        return any(all(a in ((perms or {}).get(r) or []) or "*" in ((perms or {}).get(r) or []) for r, a in pas)
+                   for pas in alt)
     any_of = choice.get("requires_any")
     if any_of:   # G2-C2 — salah satu pasangan cukup (pintu meja)
         return any(a in ((perms or {}).get(r) or []) or "*" in ((perms or {}).get(r) or []) for r, a in any_of)
@@ -461,10 +471,13 @@ def apply_traits(overrides: Optional[Dict[str, Dict[str, Any]]],
         entry["home_view_fallback"] = fallback
         # PR-T5 — menu `home` & `my-desk` peran kustom tidak dimiliki modul: mengikuti sifat peran (halaman awal
         # ber-menu `home`; kategori kerja terisi). Ditulis ke overlay menu `nav` supaya tidak sekadar ikut peran dasar.
+        # G3-A (06-D1) — `my-desk` juga bila peran memegang izin kerja satu antrean Meja Saya (meja dirakit dari izin;
+        # predikat yang sama dengan router `/desks/me`).
         nav = entry.get("nav") if entry.get("custom") else None
         if isinstance(nav, dict):
             add, rem = set(nav.get("add") or []), set(nav.get("remove") or [])
-            for nid, on in (("home", entry["home_nav_id"] == "home"), ("my-desk", bool(entry["kategori_kerja"]))):
+            meja = bool(entry["kategori_kerja"]) or _dqa.boleh_rakit((matrix or {}).get(rid) or {})
+            for nid, on in (("home", entry["home_nav_id"] == "home"), ("my-desk", meja)):
                 (add if on else rem).add(nid)
                 (rem if on else add).discard(nid)
             entry["nav"] = {"add": sorted(add), "remove": sorted(rem)}
@@ -515,6 +528,8 @@ def home_choices_for(perms: Optional[Dict[str, Any]], category: str) -> List[Dic
     return [{"view": c["view"], "label": c["label"], "allowed": home_allowed(c["view"], perms, category),
              "requires": list(c["requires"]) if c.get("requires") else None,
              "requires_any": [list(p) for p in c["requires_any"]] if c.get("requires_any") else None,
+             "requires_alt": [[list(p) for p in pas] for pas in c["requires_alt"]] if c.get("requires_alt") else None,
+             "or_category": bool(c.get("or_category")),
              "needs_category": bool(c.get("needs_category"))} for c in HOME_CHOICES]
 
 

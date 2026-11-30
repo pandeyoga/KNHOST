@@ -265,17 +265,19 @@ async def finance_desk(request: Request, entity_id: str = Query("")) -> Dict[str
 # ═══════════════════════════════════════════════════════════════════════════
 @router.get("/desks/me")
 async def my_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
-    """Meja kerja sesuai peran pengguna yang login: antrean 'Giliran saya' + antrean khas peran.
+    """Meja kerja pengguna yang login: antrean 'Giliran saya' + antrean berizin.
 
-    PR-T4 — jenis meja dari KATEGORI KERJA peran (Peran & Hak Akses › Sifat peran; dulu peran dasarnya), dan tiap
-    antrean hanya tampil bila pelaku memegang izin lihat dokumennya. Tanpa kategori → 404 berkalimat manusia."""
+    PR-T4 — tiap antrean hanya tampil bila pelaku memegang izin lihat dokumennya. G3-A (06-D1) — kategori kerja (Peran &
+    Hak Akses › Sifat peran) hanya memilih TATA LETAK bawaan; tanpa kategori, meja DIRAKIT dari antrean yang izin kerjanya
+    dipegang (`role_desk_service.rencana_meja`; predikat yang sama dengan menu & halaman awal). Tidak satu pun izin kerja
+    antrean → 404 berkalimat manusia (login saja: meja milik sendiri, isi disaring izin)."""
     from dependencies import current_user, permission_matrix
     from services import role_desk_service as rdesk
     actor = await current_user(request)
-    desk = rdesk.desk_of(actor)
+    perms = (await permission_matrix()).get(actor.get("role", ""), {}) or {}
+    desk, sumber = rdesk.rencana_meja(actor, perms)
     if desk not in rdesk.ROLES:
         raise HTTPException(status_code=404,
                             detail="Peran Anda belum punya meja kerja. Buka menu yang tersedia di samping.")
     _, scope, ids = await _scope(request, entity_id or None)
-    perms = (await permission_matrix()).get(actor.get("role", ""), {}) or {}
-    return await rdesk.role_desk(desk, actor, scope, ids, perms)
+    return await rdesk.role_desk(desk, actor, scope, ids, perms, sumber)
