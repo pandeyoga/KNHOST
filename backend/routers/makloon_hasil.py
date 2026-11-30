@@ -16,7 +16,8 @@ from services import makloon_hasil_service as mh
 
 router = APIRouter(prefix="/api")
 
-LIHAT_ATURAN = [("makloon", "view"), ("makloon_order", "view")]
+#: Lihat aturan = `makloon.view` ATAU `makloon_order.view` (ditulis literal di tiap endpoint supaya peta endpoint → izin
+#: statis `sapuan_peran_lib.peta_endpoint_izin` membacanya).
 
 
 class AturanIn(BaseModel):
@@ -40,7 +41,7 @@ async def daftar_aturan(request: Request, entity_id: Optional[str] = None, stage
                         makloon_id: str = "", q: str = "", semua_versi: bool = False, tanggal: str = "",
                         page: int = 1, page_size: int = 50) -> Dict[str, Any]:
     """Aturan hasil yang berlaku (+ versi mendatang; `semua_versi` = juga yang digantikan/dibatalkan)."""
-    await require_any_permission(request, LIHAT_ATURAN)
+    await require_any_permission(request, [("makloon", "view"), ("makloon_order", "view")])
     ctx = await entity_ctx(request)
     query = resolve_list_scope(mh.COLL, {}, ctx, entity_id)
     try:
@@ -53,7 +54,7 @@ async def daftar_aturan(request: Request, entity_id: Optional[str] = None, stage
 @router.get("/makloon-hasil/aturan/riwayat")
 async def riwayat_aturan(request: Request, stage_code: str, artikel_id: str = "", makloon_id: str = "") -> Dict[str, Any]:
     """Semua versi satu aturan (tahap × artikel × mitra) di PT aktif."""
-    await require_any_permission(request, LIHAT_ATURAN)
+    await require_any_permission(request, [("makloon", "view"), ("makloon_order", "view")])
     ctx = await entity_ctx(request)
     ent = getattr(ctx, "active_entity_id", "") or ""
     if not ent or ent == "all":
@@ -66,7 +67,7 @@ async def hasil_nyata(request: Request, entity_id: Optional[str] = None, stage_c
                       makloon_id: str = "", bulan: int = 0) -> Dict[str, Any]:
     """O12-1 — hasil nyata langkah makloon yang diterima dalam N bulan terakhir (bawaan `makloon.realisasi_jendela_bulan`)
     per tahap × artikel × mitra × satuan: susut rencana vs susut nyata (pembanding aturan)."""
-    await require_any_permission(request, LIHAT_ATURAN)
+    await require_any_permission(request, [("makloon", "view"), ("makloon_order", "view")])
     ctx = await entity_ctx(request)
     from entity_scope import resolve_scope_ids
     ids = resolve_scope_ids(ctx, entity_id)
