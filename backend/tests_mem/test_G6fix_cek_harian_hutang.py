@@ -115,3 +115,53 @@ async def test_G6fix_I1_U2_alur_api_kontrabon_draf_lalu_lunas(db, klien, kepala_
                                "method": "transfer"})
     assert r.status_code == 200 and r.json()["status"] == "paid", r.text
     await _sama_dengan_g6a(eid, akun=0, pembantu=0)
+
+
+# ─── I-2: buku selain piutang dibaca tanpa batas tanggal (dua sisi sama) ─────────────────────────────────────────────
+async def test_G6fix_I2_U3_tagihan_biaya_bertanggal_maju_hijau(db, aplikasi):
+    """Probe P3 — tagihan biaya bertanggal hari ini + 7 (sah: G4 I-2, G6-A T2) dijurnal pada tanggal tagihan. Dulu buku
+    besar dibaca ≤ hari ini (0) sedangkan buku pembantu (`open_payables`) memuatnya sekarang (300.000) → MERAH palsu
+    tiap malam sampai tanggal tagihan tiba; G6-A (`_ap_reconciliation_biaya`) membaca saldo tanpa batas tanggal → cocok.
+    Sekarang buku selain piutang membaca buku besar tanpa batas tanggal: akun 300.000 = pembantu 300.000 → hijau."""
+    from datetime import date, timedelta
+    from routers.vendor_bills import _ap_reconciliation_biaya
+    from services import gl_service as gl
+    from services import subledger_check_service as slc
+    from services.book_date import tanggal_buku
+    eid = await pt_uji("G6FXH3")
+    sup = "sup_g6fxh3"
+    await db.suppliers.insert_one({"id": sup, "name": "Vendor Sewa", "code": "VS3", "entity_id": "all",
+                                   "status": "active"})                                         # FIXTURE
+    maju = (date.fromisoformat(tanggal_buku()) + timedelta(days=7)).isoformat()
+    tb = {"id": _id("vb"), "bill_number": "VB-G6FXH-3", "entity_id": eid, "supplier_id": sup,
+          "supplier_name": "Vendor Sewa", "status": "posted", "bill_type": "expense", "ap_ledger": "biaya",
+          "grand_total": 300_000.0, "amount_paid": 0.0, "payments": [], "bill_date": maju, "posted_at": now_iso(),
+          "items": [{"description": "Sewa gudang bulan depan", "expense_account_code": "6-4000",
+                     "line_total": 300_000.0}], "created_at": now_iso()}
+    await db.vendor_bills.insert_one(dict(tb))                                                    # FIXTURE terposting
+    je = await gl.post_vendor_bill(tb)
+    assert str(je["date"])[:10] == maju
+    hb = _buku(await slc.periksa(eid, simpan=False), "hutang_biaya")
+    rek = await _ap_reconciliation_biaya([eid], 30_000_000)
+    assert abs(rek["unexplained"]) < 0.01, rek
+    assert (hb["status"], hb["saldo_akun"], hb["saldo_pembantu"], hb["tak_terjelaskan"]) == \
+        ("hijau", 300_000, 300_000, 0), hb
+    assert hb["saldo_akun"] == rek["gl_balance"]   # buku besar dibaca sama dengan rekonsiliasi G6-A
+
+
+async def test_G6fix_I2_U4_piutang_tetap_per_tanggal(db, aplikasi):
+    """Piutang tetap per tanggal (buku pembantunya, `customer_balance_service.compute`, punya potret per tanggal):
+    sisipan piutang tanpa sumber bertanggal MAJU belum dihitung buku besar hari ini (tetap hijau); yang bertanggal hari
+    ini dihitung (kuning — jurnal tanpa pesanan, daftar INV-BAL-02)."""
+    from datetime import date, timedelta
+    from services import gl_service as gl
+    from services import subledger_check_service as slc
+    from services.book_date import tanggal_buku
+    eid = await pt_uji("G6FXH4")
+    maju = (date.fromisoformat(tanggal_buku()) + timedelta(days=7)).isoformat()
+    await gl._insert_entry(lines=[{"account_code": "1-1200", "debit": 70_000, "credit": 0},   # noqa: SLF001 FIXTURE
+                                  {"account_code": "4-9000", "debit": 0, "credit": 70_000}],
+                           description="sisipan piutang maju", date=f"{maju}T10:00:00", source_type="manual",
+                           source_id="", entity_id=eid, created_by="uji")
+    p = _buku(await slc.periksa(eid, simpan=False), "piutang")
+    assert (p["status"], p["saldo_akun"], p["saldo_pembantu"], p["tanpa_pihak"]["jumlah"]) == ("hijau", 0, 0, 0), p
