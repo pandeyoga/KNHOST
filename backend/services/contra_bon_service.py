@@ -1488,39 +1488,51 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
         raise ContraBonConflict("Kas pembayaran ini tidak ditemukan, jadi pembayarannya tidak bisa dibatalkan di sini.")
     if float(txn.get("reconciled_amount") or 0) > 0:
         raise ContraBonConflict("Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
+    from services import kas_void_klaim as kvk
     tgl = tanggal_pembalik(txn.get("txn_date"))
-    kas_void = txn.get("status") == "void"
+    # G6-A T3 — kas `void` + `void_klaim` = pembatalan yang terputus sesudah klaim kas: diteruskan (pembalik idempoten),
+    # bukan dianggap kas void lama (data X-1) yang tidak dibalik lagi.
+    kas_void = txn.get("status") == "void" and not kvk.terputus(txn)
     if not kas_void:
         await _periksa_pembalik_kas(txn, cb.get("entity_id") or "", tgl)
     name = actor.get("name", "")
     klaim = await _saga.claim(COLL, cb_id, "contra_bon_payment_void", actor=name,
                               precondition={"payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}})
     token = klaim[_saga.LOCK]["token"]
-    # Perbaikan G4 putaran susulan (NB-3) — kas dibaca ULANG di bawah klaim: pencocokan mutasi bank tidak memakai kunci
-    # saga kontrabon, jadi kas yang tercocok di sela pemeriksaan dan klaim ditolak di sini (kunci dilepas, 409).
-    kini = await db.cash_transactions.find_one({"id": txn["id"]}, {"_id": 0, "reconciled_amount": 1, "status": 1}) or {}
-    if float(kini.get("reconciled_amount") or 0) > 0:
-        await _saga.release(COLL, cb_id, token)
-        raise ContraBonConflict("Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
-    kas_void = kas_void or kini.get("status") == "void"
     rev: Dict[str, Any] = {}
     if not kas_void:
         try:
             from services import cash_ledger
             await cash_ledger.ensure_posted(txn["id"])
+        except Exception as exc:  # noqa: BLE001 — jurnal kas asal belum bisa dipastikan: tidak ada yang berubah
+            await _saga.release(COLL, cb_id, token)
+            raise ContraBonConflict(f"Jurnal kas {txn.get('number') or ''} belum bisa dipastikan: {str(exc)[:200]}. "
+                                    "Tidak ada yang dibatalkan; perbaiki penyebabnya lalu ulangi.") from exc
+        # Perbaikan G4 NB-3 + G6-A T3 — kas DIKLAIM bersyarat (belum tercocok, belum void) SEBELUM pembalik: pencocok
+        # mutasi bank (CAS `status != void`, tanpa kunci saga kontrabon) yang datang sesudahnya gagal; yang tercocok di
+        # sela pemeriksaan dan klaim → kunci dilepas, 409, tidak ada yang berubah.
+        hasil = await kvk.klaim(txn["id"], token, alasan=alasan, oleh=name)
+        if hasil in (kvk.TERCOCOK, kvk.BERUBAH):
+            await _saga.release(COLL, cb_id, token)
+            raise ContraBonConflict("Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu."
+                                    if hasil == kvk.TERCOCOK else
+                                    "Kas pembayaran ini baru saja berubah. Muat ulang lalu ulangi.")
+        kas_void = hasil == kvk.SUDAH_VOID
+    if not kas_void:
+        try:
             res = await gl.post_durable(
                 "cash_transactions", txn["id"],
                 lambda: gl.post_cash_void(txn["id"], label=txn.get("number", ""), created_by=name, date=tgl),
                 source_type="cash_transaction_void", source_id=txn["id"], field="void_gl_status", raise_on_fail=True)
             rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else {})
-        except Exception as exc:  # noqa: BLE001 — `void_gl_status=failed` tercatat; kunci dilepas, batal bisa diulang
+        except Exception as exc:  # noqa: BLE001 — `void_gl_status=failed` tercatat; kas dipulihkan, kunci dilepas
+            if hasil == kvk.DIKLAIM:   # pembalik belum pernah terbit dari klaim ini → kas kembali seperti semula
+                await kvk.pulihkan(txn["id"], token)
             await _saga.release(COLL, cb_id, token)
             raise ContraBonConflict(f"Jurnal pembalik kas {txn.get('number') or ''} gagal diterbitkan: "
                                     f"{str(exc)[:200]}. Tidak ada yang dibatalkan; perbaiki penyebabnya lalu ulangi."
                                     ) from exc
-        await db.cash_transactions.update_one({"id": txn["id"]}, {"$set": {
-            "status": "void", "updated_at": now_iso(), "void_journal_entry_id": rev.get("id", ""),
-            "void_reason": alasan, "voided_by": name, "voided_at": now_iso()}})
+        await kvk.selesai(txn["id"], token, rev.get("id", ""))
     # Pelunasan KAS tiap tagihan dari kas ini (entri potongan non-kas tidak tersentuh).
     nomor = cb.get("number") or ""
     po_ids = set()
