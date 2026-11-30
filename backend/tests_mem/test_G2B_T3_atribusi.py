@@ -179,8 +179,8 @@ async def test_G2B_T3_U5_roster_dari_izin_dan_migrasi(klien, db, akun, kepala_ad
     assert r.status_code == 200, r.text
     rid = (r.json().get("role") or r.json())["id"]
     import role_registry as reg
-    if reg.category_of(rid) != "sales":
-        pytest.skip("sifat kategori peran kustom tidak tersedia lewat API ini")
+    # putaran 1 (M9) — dulu `pytest.skip` diam-diam; kini migrasi memuat registri dulu (b1-C2), jadi wajib terklasifikasi
+    assert reg.category_of(rid) == "sales", reg.category_of(rid)
     await db.permission_settings.update_one({"id": "default"},
                                             {"$pull": {"migrations_applied": crs.KB0_EARNER_MIGRATION_ID}})
     hasil = await crs.migrate_commission_earner_permission()

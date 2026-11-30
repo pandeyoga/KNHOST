@@ -115,7 +115,7 @@ async def test_G2B_T2_U3_pengaturan_per_pt(f):
 
 async def test_G2B_T2_U3b_nilai_tak_sah_ditolak():
     from services import config_resolver as resolver
-    with pytest.raises(Exception):
+    with pytest.raises(resolver.ConfigWriteError, match="bukan_jenis"):   # putaran 1 (M9) — bukan Exception umum
         await resolver.set_value("insentif.jenis_uang_dibayar", ["kas", "bukan_jenis"], scope_type="entity",
                                  scope_id=KSC, actor="uji", reason="uji G2-B T2 tak sah")
 

@@ -276,7 +276,8 @@ export default function CheckoutDrawer({
   const canNext2 = cart.length > 0 && !mixedCart && !lotPlan.loading && (!sampleMode || !!sampleBilling);
   const billingInvalid = sampleMode && !sampleBilling;
   const pickupInvalid = fulfillmentMethod === "ambil" && !pickupDate;
-  const teamInvalid = !!salesTeamError(salesTeam, teamRules.max_members);
+  // G2-B putaran 1 (M7) — tanpa izin atur tim, tim terkunci (server memakai tim pelanggan): tidak memblokir checkout
+  const teamInvalid = teamRules.can_set_team && !!salesTeamError(salesTeam, teamRules.max_members);
   const payMethodMissing = payMethodRequired && !payDest.method;   // PM-T2 — pengaturan PT mewajibkan cara bayar
   // Trial 22 Okt (E1) — banding dengan "hari ini" WIB; toISOString() = UTC → pagi hari "hari ini" dianggap lampau/kemarin.
   // 15 Nov: dulu memakai zona PERANGKAT (sama salahnya di perangkat berzona UTC) → kini todayWib().

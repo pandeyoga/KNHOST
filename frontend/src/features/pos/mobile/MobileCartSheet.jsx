@@ -38,7 +38,7 @@ export function MobileCartSheet({
 
   async function placeOrder() {
     if (!selectedCustomer?.id) { setStep("checkout"); return; }
-    if (salesTeamError(salesTeam, teamRules.max_members)) { setStep("checkout"); return; }
+    if (teamRules.can_set_team && salesTeamError(salesTeam, teamRules.max_members)) { setStep("checkout"); return; }
     setSubmitting(true);
     try {
       const ok = await onSubmitOrder({ payment_term_code: termCode, allow_backorder: allowBackorder, sales_team: salesTeam, delivery_date: deliveryDate });

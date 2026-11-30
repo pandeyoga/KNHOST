@@ -116,11 +116,16 @@ async def test_G2B_R1_b2I2_antrean_cosales_nonaktif(db, akun):
                                    "sales_team": [{"sales_id": pic["id"], "role": "pic", "split_pct": 50.0},
                                                   {"sales_id": co["id"], "role": "co", "split_pct": 50.0}],
                                    "created_at": "2026-11-01T00:00:00+00:00"})
+    # syarat asal antrean (tanpa pemilik & tanpa tim) tetap terdaftar — minor tinjauan b2 T6
+    await db.customers.insert_one({"id": "cus_r1b2i2_kosong", "code": "R1B2I2K", "name": "Toko Tanpa Sales",
+                                   "entity_id": KSC, "status": "active", "assigned_sales_id": None, "sales_team": [],
+                                   "created_at": "2026-11-01T00:00:00+00:00"})
     adm = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
     antre = next(q for q in (await wds.sales_admin_desk(adm, {"entity_id": KSC}, [KSC]))["queues"]
                  if q["id"] == "pelanggan_tanpa_sales")
     baris = next(r for r in antre["rows"] if r["ref_id"] == "cus_r1b2i2")
     assert baris["badge"] == "sales nonaktif" and co["name"] in baris["subtitle"]
+    assert "cus_r1b2i2_kosong" in {r["ref_id"] for r in antre["rows"]}
 
 
 # ── b2-I3/I4 — co-sales melihat tanpa tindak lanjut; penanggung jawab menindaklanjuti & membuka kartu bayar ─────────
