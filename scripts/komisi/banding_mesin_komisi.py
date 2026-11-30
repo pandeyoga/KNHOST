@@ -24,6 +24,22 @@ Pemakaian (dari akar repo, lingkungan Python backend; `MONGO_URL`/`DB_NAME` teri
 Pilihan `hitung`: `--bulan N` (bawaan 12) · `--akhir YYYY-MM` (bawaan bulan ini, WIB) · `--pt ent_a,ent_b` (bawaan semua
 PT) · `--tanpa-triwulan` · `--daftar berkas.jsonl` (pakai pasangan PT·sales·periode dari keluaran sebelumnya — daftar
 sales tidak dihitung ulang, jadi fakta yang berubah di antara dua jalan tidak mengubah apa yang dibandingkan).
+
+G2-B (paket komisi KB-0) — dua tambahan:
+
+* `hitung` menulis `beku` = total yang DIFINALKAN untuk (PT, sales, bulan) bila bulan itu punya catatan finalisasi
+  (`commission_carry_balances`, hanya dibaca); `banding` mencetak "BULAN BEKU BERUBAH" bila hasil baru ≠ angka beku dan
+  keluar 1. Untuk data nyata (H3, MODE LAPOR — hanya membaca, tidak dijalankan agen):
+
+    python scripts/komisi/banding_mesin_komisi.py hitung --backend /tmp/wt_lama/backend --keluaran lama.jsonl --akhir 2026-11
+    python scripts/komisi/banding_mesin_komisi.py hitung --backend backend --keluaran baru.jsonl --daftar lama.jsonl
+    python scripts/komisi/banding_mesin_komisi.py banding lama.jsonl baru.jsonl     # beda = perubahan KB-0, dilaporkan
+
+* `skenario` — DATA UJI: menyalakan aplikasi pohon `--backend` di basis data TIRUAN (`backend/tests_mem/boot_app.py`
+  pohon itu), mengisi `skenario_kb0.py` (satu skenario per butir peta dampak), menghitung komisi & akrual, dan menulis
+  JSONL per (butir, sales, periode). `banding-skenario lama.jsonl baru.jsonl` mencetak tabel per butir dan memeriksa bulan
+  beku (hasil baru = angka beku). Contoh: `git archive a75ae29 backend | tar -x -C /tmp/lama` lalu
+  `python scripts/komisi/banding_mesin_komisi.py skenario --backend /tmp/lama/backend --keluaran lama.jsonl`.
 """
 from __future__ import annotations
 
@@ -81,9 +97,12 @@ async def _hitung(args: argparse.Namespace) -> int:
                 pasangan += [(ent, sid, f"{b[:4]}-Q{(int(b[5:7]) - 1) // 3 + 1}"), (ent, sid, b[:4])]
     mulai = time.time()
     n_galat = 0
+    beku = await _angka_beku(db)
     with open(keluaran, "w", encoding="utf-8") as out:
         for ent, sid, per in sorted(set(pasangan)):
             r: Dict[str, Any] = {"entity_id": ent, "sales_id": sid, "period": per}
+            if (ent, sid, per) in beku:
+                r["beku"] = beku[(ent, sid, per)]
             try:
                 c = await sf.compute_commission(sid, per, entity_id=ent)
                 r.update(total_incentive=c.get("total_incentive"), projection_full=c.get("projection_full"),
@@ -96,6 +115,115 @@ async def _hitung(args: argparse.Namespace) -> int:
     print(f"{len(set(pasangan))} hitungan ({n_galat} galat) dari {backend} → {keluaran} "
           f"dalam {time.time() - mulai:.1f} dtk")
     return 0
+
+
+async def _angka_beku(db) -> Dict[Tuple[str, str, str], float]:
+    """G2-B — `{(PT, sales, bulan): total difinalkan}` dari `commission_carry_balances` (hanya membaca). Putaran 1 —
+    hanya catatan yang finalisasinya MASIH berlaku (`commission_rules.catatan_berlaku`: jurnalnya tidak dianulir/dibalik);
+    bulan yang finalisasinya batal dihitung ulang aturan kini dan bukan "bulan beku". Bulan yang final hanya lewat
+    cadangan R25 (jurnal tanpa catatan) tidak punya angka beku di sini — dibandingkan dengan kolom lama saja."""
+    from services.commission_rules import catatan_berlaku
+    out: Dict[Tuple[str, str, str], float] = {}
+    async for d in db.commission_carry_balances.find({}, {"_id": 0, "entity_id": 1, "sales_id": 1, "period": 1,
+                                                          "total": 1, "journal_id": 1}):
+        if not await catatan_berlaku(d):
+            continue
+        out[(d.get("entity_id") or "", d.get("sales_id") or "", d.get("period") or "")] = float(d.get("total") or 0)
+    return out
+
+
+async def _skenario(args: argparse.Namespace) -> int:
+    """G2-B — hitung skenario data uji KB-0 dengan satu pohon kode di basis data tiruan."""
+    import contextlib
+    import io
+    backend = os.path.abspath(args.backend)
+    keluaran = os.path.abspath(args.keluaran)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # skenario_kb0 (data uji, tidak bergantung pohon)
+    sys.path.insert(0, os.path.join(backend, "tests_mem"))
+    sys.path.insert(0, backend)
+    os.environ["KN_REQUIRED_INDEX_MODE"] = "warn"
+    import boot_app  # noqa: F401,E402 — HARUS sebelum modul aplikasi: klien MongoDB diganti tiruan
+    import logging
+    import server  # noqa: E402
+    import db as _dbmod  # noqa: E402
+    from mongomock_motor import AsyncMongoMockClient  # noqa: E402
+    if not isinstance(_dbmod.client, AsyncMongoMockClient):
+        raise SystemExit("skenario hanya boleh berjalan di database tiruan")
+    logging.disable(logging.CRITICAL)
+    awal = server.lifespan(server.app)
+    with contextlib.redirect_stdout(io.StringIO()):
+        await awal.__aenter__()
+    try:
+        import skenario_kb0
+        from services import sales_force_service as sf
+        from services.gl_service import incentive_accrual_rincian
+        daftar = await skenario_kb0.isi(_dbmod.db)
+        with open(keluaran, "w", encoding="utf-8") as out:
+            for h in daftar["hitung"]:
+                r: Dict[str, Any] = dict(h)
+                try:
+                    c = await sf.compute_commission(h["sales_id"], h["period"], entity_id=h["entity_id"])
+                    r.update(total_incentive=c.get("total_incentive"), projection_full=c.get("projection_full"),
+                             commission_raw=c.get("commission_raw"), carry_out=c.get("carry_out"))
+                except Exception as exc:  # noqa: BLE001
+                    r["galat"] = f"{type(exc).__name__}: {exc}"
+                out.write(json.dumps(r, sort_keys=True) + "\n")
+            from services.gl_service import post_incentive_accrual
+            for a in daftar["akrual"]:
+                # putaran 1 (b2-C1) — rincian akrual pertama, lalu akrual DIBUKUKAN dan rincian dihitung ULANG
+                for jenis in ("akrual", "akrual_ulang"):
+                    if jenis == "akrual_ulang":
+                        await post_incentive_accrual(a["entity_id"], a["period"], "skenario banding")
+                    _t, rincian = await incentive_accrual_rincian(a["entity_id"], a["period"])
+                    per = {x["sales_id"]: x.get("total") for x in rincian}
+                    for sid in a["sales_ids"]:
+                        out.write(json.dumps({"butir": a["butir"], "entity_id": a["entity_id"], "sales_id": sid,
+                                              "period": a["period"], "jenis": jenis,
+                                              "total_incentive": per.get(sid), "diakru": sid in per},
+                                             sort_keys=True) + "\n")
+    finally:
+        await awal.__aexit__(None, None, None)
+    print(f"mesin: {os.path.join(backend, 'services', 'sales_force_service.py')} → {keluaran}")
+    return 0
+
+
+def _banding_skenario(args: argparse.Namespace) -> int:
+    """G2-B — tabel per butir (lama vs baru) + periksa bulan beku: hasil BARU wajib = angka beku."""
+    def _kunci(r: Dict[str, Any]) -> Tuple[str, str, str, str]:
+        return (r["butir"], r["sales_id"], r["period"], r.get("jenis", "komisi"))
+
+    def _baca(path: str) -> Dict[Tuple[str, str, str, str], Dict[str, Any]]:
+        with open(path, encoding="utf-8") as f:
+            return {_kunci(r): r for r in (json.loads(b) for b in f if b.strip())}
+
+    lama, baru = _baca(args.lama), _baca(args.baru)
+    salah = 0
+    print("butir | sales | periode | jenis | lama | baru | beku | catatan")
+    for k in sorted(set(lama) | set(baru)):
+        a, b = lama.get(k, {}), baru.get(k, {})
+        catatan = []
+        if "galat" in a or "galat" in b:
+            catatan.append(f"galat lama={a.get('galat', '')} baru={b.get('galat', '')}")
+            salah += 1
+        beku = b.get("beku", a.get("beku"))
+        if beku is not None:
+            if float(b.get("total_incentive") or 0) != float(beku):
+                catatan.append("BULAN BEKU BERUBAH (baru ≠ beku)")
+                salah += 1
+            else:
+                catatan.append("beku tetap")
+            if a and float(a.get("total_incentive") or 0) != float(beku):
+                catatan.append("mesin LAMA mengubah bulan beku (lama ≠ beku)")
+        if k[3].startswith("akrual"):
+            catatan.append(f"diakru lama={a.get('diakru')} baru={b.get('diakru')}")
+        beda = a.get("total_incentive") != b.get("total_incentive")
+        if k[3] == "komisi" and a.get("commission_raw") != b.get("commission_raw"):
+            catatan.append(f"mentah {a.get('commission_raw')} → {b.get('commission_raw')}")
+            beda = True
+        print(f"{k[0]} | {k[1]} | {k[2]} | {k[3]} | {a.get('total_incentive')} | {b.get('total_incentive')} | "
+              f"{'' if beku is None else beku} | {'BEDA; ' if beda else 'sama; '}{'; '.join(catatan)}")
+    print(f"{len(set(lama) | set(baru))} baris · pelanggaran bulan beku/galat: {salah}")
+    return 1 if salah else 0
 
 
 def _muat(path: str) -> Dict[Tuple[str, str, str], Dict[str, Any]]:
@@ -134,7 +262,14 @@ def _banding(args: argparse.Namespace) -> int:
               f" · baru total={b.get('total_incentive')} proyeksi={b.get('projection_full')} {b.get('galat', '')}")
     for k in hilang[:50]:
         print(f"HANYA {'LAMA' if k in lama else 'BARU'} {k}")
-    return 0 if not beda and not hilang else 1
+    # G2-B — bulan yang sudah difinalkan: hasil baru wajib sama dengan angka yang difinalkan
+    beku_berubah = [k for k in sorted(set(baru)) if "beku" in baru[k] and "galat" not in baru[k]
+                    and float(baru[k].get("total_incentive") or 0) != float(baru[k]["beku"])]
+    for k in beku_berubah[:50]:
+        print(f"BULAN BEKU BERUBAH {k}: beku={baru[k]['beku']} baru={baru[k].get('total_incentive')} "
+              f"lama={lama.get(k, {}).get('total_incentive')}")
+    print(f"Bulan beku yang berubah (baru ≠ angka difinalkan): {len(beku_berubah)}")
+    return 0 if not beda and not hilang and not beku_berubah else 1
 
 
 def main() -> int:
@@ -151,9 +286,19 @@ def main() -> int:
     b = sub.add_parser("banding", help="bandingkan dua keluaran `hitung`")
     b.add_argument("lama")
     b.add_argument("baru")
+    sk = sub.add_parser("skenario", help="G2-B — hitung skenario data uji KB-0 di basis data tiruan (satu pohon kode)")
+    sk.add_argument("--backend", required=True, help="folder backend pohon kode (lama/baru)")
+    sk.add_argument("--keluaran", required=True, help="berkas JSON lines hasil")
+    bs = sub.add_parser("banding-skenario", help="G2-B — tabel per butir + periksa bulan beku")
+    bs.add_argument("lama")
+    bs.add_argument("baru")
     args = ap.parse_args()
     if args.perintah == "hitung":
         return asyncio.run(_hitung(args))
+    if args.perintah == "skenario":
+        return asyncio.run(_skenario(args))
+    if args.perintah == "banding-skenario":
+        return _banding_skenario(args)
     return _banding(args)
 
 

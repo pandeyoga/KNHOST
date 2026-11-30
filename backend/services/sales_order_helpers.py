@@ -56,6 +56,54 @@ def normalize_sales_team(raw: List[Any], *, max_members: int) -> List[Dict[str, 
     return members
 
 
+PESAN_TIM_NONAKTIF = ("Sales {nama} pada tim pelanggan ini sudah nonaktif. Tetapkan sales aktif untuk pelanggan ini "
+                      "dulu (Meja Admin Sales › Pelanggan tanpa sales aktif), lalu buat pesanan.")
+PESAN_ANGGOTA_NONAKTIF = "Anggota tim sales {nama} sudah nonaktif. Pilih sales yang masih aktif."
+PESAN_BUKAN_PENERIMA = "{nama} bukan penerima komisi penjualan, jadi tidak bisa menjadi anggota tim sales pesanan."
+PESAN_BUKAN_PT = "{nama} tidak ditugaskan di PT pesanan ini, jadi tidak bisa menjadi anggota tim sales pesanan."
+
+
+async def tim_pesanan(raw: List[Any], customer: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *,
+                      dari_checkout: bool = True) -> List[Dict[str, Any]]:
+    """G2-B (KB-0, 11-D-01/D-08; keputusan pemilik M31) — tim sales pesanan baru.
+
+    * Isian tim checkout dipakai HANYA bila pelaku memegang izin `order.set_sales_team` ("Atur tim sales pesanan");
+      tanpa izin itu tim = tim pelanggan (`resolve_customer_sales_team`), isian diabaikan.
+    * Anggota isian wajib akun aktif, penerima komisi (`commission_earner.receive`), dan ditugaskan di PT pesanan → 400
+      berkalimat.
+    * Checkout (`dari_checkout`) menolak anggota NONAKTIF, juga pada tim warisan pelanggan (pesanan baru tidak lagi
+      mewarisi PIC yang sudah keluar). Pesanan buatan sistem (pengganti retur, konversi pesanan khusus) tidak ditolak.
+    Batas anggota = pengaturan PT (`sales.group_sales_max_members`)."""
+    from dependencies import has_permission, permission_matrix
+    from services.customer_service import group_sales_max, resolve_customer_sales_team
+    from services.incentive_targets import _assigned
+    from services.komisi_kb0 import penerima_dari_matriks
+    isian: List[Dict[str, Any]] = []
+    # putaran 1 (M6) — izin diperiksa dulu: isian pelaku tanpa izin diabaikan tanpa divalidasi (tidak ada 400 untuk isian
+    # yang toh dibuang)
+    if raw and await has_permission(actor, "order", "set_sales_team"):
+        isian = normalize_sales_team(raw, max_members=await group_sales_max(entity_id))
+    team = isian or resolve_customer_sales_team(customer)
+    if not team or not (isian or dari_checkout):
+        return team
+    users = {u["id"]: u async for u in db.users.find(
+        {"id": {"$in": [m["sales_id"] for m in team]}},
+        {"_id": 0, "id": 1, "name": 1, "role": 1, "status": 1, "allowed_entity_ids": 1, "home_entity_id": 1,
+         "entity_id": 1})}
+    matrix = await permission_matrix() if isian else {}
+    for m in team:
+        u = users.get(m["sales_id"]) or {}
+        nama = u.get("name") or m.get("name") or m["sales_id"]
+        if u.get("status") != "active":
+            raise HTTPException(status_code=400, detail=(PESAN_ANGGOTA_NONAKTIF if isian else PESAN_TIM_NONAKTIF)
+                                .format(nama=nama))
+        if isian and not penerima_dari_matriks(matrix, u.get("role")):
+            raise HTTPException(status_code=400, detail=PESAN_BUKAN_PENERIMA.format(nama=nama))
+        if isian and not _assigned(u, entity_id):
+            raise HTTPException(status_code=400, detail=PESAN_BUKAN_PT.format(nama=nama))
+    return team
+
+
 def norm_backorder(o: Dict[str, Any]) -> Dict[str, Any]:
     """Pastikan field backorder (Sub-fase 1.6) selalu ada di respons SO — jaga
     kontrak FE↔BE konsisten untuk order lama yang dibuat sebelum fitur backorder.

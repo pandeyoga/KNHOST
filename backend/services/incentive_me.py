@@ -24,7 +24,7 @@ from services import incentive_achievement as iach
 from services import incentive_periods as ip
 from services import incentive_sheet_service as iss
 
-PESAN_PERIODE = "Periode harus satu bulan, contoh: 2026-10."
+PESAN_PERIODE = "Periode harus satu bulan (contoh: 2026-10) atau satu tahun (contoh: 2026)."
 #: Angka capaian yang dikirim ke kartu (uang = rupiah bulat; persen satu desimal atau `None`).
 ACH_UANG = ("target_sales", "omzet_bersih", "target_collection", "uang_masuk")
 ACH_PERSEN = ("pct_omzet", "pct_pencairan", "realisasi_harga_pct")
@@ -36,17 +36,24 @@ class KartuError(ValueError):
     """Isian kartu tidak sah (→ 400, kalimat siap tampil)."""
 
 
+def jenis_periode(period: str) -> str:
+    """G2-B (N1-a) — `year` untuk `YYYY` (kartu tahunan), selain itu `month`."""
+    return "year" if len(str(period or "").strip()) == 4 else "month"
+
+
 async def periode(entity_id: str, period: str = "") -> str:
-    """`YYYY-MM`; kosong = bulan berjalan WIB (tanggal buku)."""
+    """`YYYY-MM`; kosong = bulan berjalan WIB (tanggal buku). G2-B (N1-a) — `YYYY` = tahun (kartu tahunan)."""
     p = str(period or "").strip() or await ip.current_period("month", entity_id)
     try:
-        return ip.normalize("month", p)[1]
+        return ip.normalize(jenis_periode(p), p)[1]
     except ip.PeriodeError:
         raise KartuError(PESAN_PERIODE)
 
 
-async def capaian_saya(entity_id: str, user_id: str, period: str) -> Dict[str, Any]:
-    """Satu baris Capaian milik pelaku (angka sama dengan sel tabel Capaian KM-T2 untuk sales itu)."""
+async def capaian_saya(entity_id: str, user_id: str, period: str, period_type: str = "month") -> Dict[str, Any]:
+    """Satu baris Capaian milik pelaku (angka sama dengan sel tabel Capaian KM-T2 untuk sales itu). G2-B (N1-a) — SATU
+    angka capaian untuk kartu, Beranda Sales, dan HP; `period_type="year"` = kartu tahunan (target tahunan tersendiri,
+    KM-T1)."""
     from services import incentive_definitions as idef
     from services import incentive_facts as ifacts
     synced = await ifacts.ensure_fresh(60)
@@ -54,7 +61,7 @@ async def capaian_saya(entity_id: str, user_id: str, period: str) -> Dict[str, A
     if defn.get("dasar_omzet") in ("pesanan", "lunas"):
         from services import analytics_facts
         await analytics_facts.ensure_fresh(60)
-    per = await iach.resolve_period(entity_id, "month", period)
+    per = await iach.resolve_period(entity_id, period_type, period)
     res = await iach.achievement(entity_id, per, defn, iach.saringan([user_id]), "sales", False)
     row = next((r for r in res["rows"] if r.get("sales_id") == user_id), None) or {}
     out: Dict[str, Any] = {k: int(row.get(k) or 0) for k in ACH_UANG}
@@ -90,7 +97,7 @@ KUNCI_RINCIAN = ("name", "sku", "qty_base", "unit", "rate", "rate_origin", "pric
                  "achievement_factor", "capped", "commission")
 #: BTP-5 (A1-6) — kode baris koreksi (pesanan batal / sisa ditutup) & saldo potongan: ikut dikirim HANYA untuk baris
 #: itu (kode, bukan angka) supaya layar menuliskannya sebagai koreksi/potongan, bukan baris artikel biasa.
-KODE_BARIS_KHUSUS = ("koreksi_batal", "koreksi_tutup_sisa", "potongan_terbawa", "potongan_dibawa")
+KODE_BARIS_KHUSUS = ("koreksi_batal", "koreksi_tutup_sisa", "koreksi_retur", "potongan_terbawa", "potongan_dibawa")
 
 
 def _baris_rincian(r: Dict[str, Any]) -> Dict[str, Any]:
@@ -115,15 +122,23 @@ async def komisi_otomatis(entity_id: str, user_id: str, period: str, mode: str) 
         proyeksi = round(total / day * dim, 2) if day else total
     else:
         proyeksi = total
+    from services.komisi_kb0 import status_penerima
     return {"mtd": total, "projection_month_end": proyeksi,
-            "breakdown": [_baris_rincian(r) for r in hasil.get("breakdown") or []]}
+            "breakdown": [_baris_rincian(r) for r in hasil.get("breakdown") or []],
+            # G2-B putaran 1 (b2-I1) — `{dibayar, alasan, pesan}`; dibayar False = komisi ini tidak dibayar lewat gaji
+            "penerima": await status_penerima(user_id, entity_id, period)}
 
 
 async def kartu(entity_id: str, user_id: str, period: str = "") -> Dict[str, Any]:
     from services import incentive_payroll as ipay
     p = await periode(entity_id, period)
     mode = await ipay.mode_pt(entity_id)
-    return {"period": p, "entity_id": entity_id, "mode": mode,
+    jenis = jenis_periode(p)
+    if jenis == "year":   # G2-B (N1-a) — kartu tahunan dari Capaian yang ada; lembar & komisi otomatis per bulan
+        return {"period": p, "period_type": jenis, "entity_id": entity_id, "mode": mode,
+                "achievement": await capaian_saya(entity_id, user_id, p, "year"), "sheets": [],
+                "auto_commission": None}
+    return {"period": p, "period_type": jenis, "entity_id": entity_id, "mode": mode,
             "achievement": await capaian_saya(entity_id, user_id, p),
             "sheets": await lembar_saya(entity_id, user_id, p),
             "auto_commission": await komisi_otomatis(entity_id, user_id, p, mode)}

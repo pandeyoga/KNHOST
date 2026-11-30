@@ -9,8 +9,8 @@ Komponen (`incentive_components`): daftar per PT — kode huruf besar unik per P
 ditampilkan, kena pajak, aktif. Tanpa isi bawaan.
 
 `sales_roster(entity_id, period_type, period)` adalah SATU tempat penentu "daftar sales" untuk layar dan hitungan insentif
-(bukan gerbang wewenang): akun yang punya fakta atau target pada periode itu ∪ akun aktif yang perannya — atau peran
-acuannya (peran kustom) — `sales`.
+(bukan gerbang wewenang): akun yang punya fakta atau target pada periode itu ∪ akun aktif penerima komisi (izin penanda
+`commission_earner.receive`, G2-B KB-0 — dulu peran / peran acuan / kategori kerja `sales`) yang ditugaskan di PT itu.
 """
 from __future__ import annotations
 
@@ -63,21 +63,19 @@ async def assigned_user(user_id: str, entity_id: str) -> Dict[str, Any]:
     return u
 
 
-def _is_sales_role(role: str) -> bool:
-    """Peran `sales`, peran kustom beracuan `sales`, atau peran berkategori kerja sales (PR-T4) — penentu daftar, bukan
-    wewenang."""
-    from role_registry import base_or_self, category_of
-    return base_or_self(role) == "sales" or category_of(role) == "sales"
-
-
 async def is_sales_account(user_id: str) -> bool:
-    """Akun aktif berperan sales (lihat `_is_sales_role`), tanpa melihat PT."""
-    u = await db.users.find_one({"id": user_id or "__none__", "status": "active"}, {"_id": 0, "role": 1})
-    return bool(u) and _is_sales_role(u.get("role") or "")
+    """Akun aktif penerima komisi (`komisi_kb0.penerima_komisi`; G2-B — dulu peran/acuan/kategori `sales`), tanpa melihat PT."""
+    from services.komisi_kb0 import penerima_komisi
+    u = await db.users.find_one({"id": user_id or "__none__", "status": "active"}, {"_id": 0, "id": 1, "role": 1})
+    return bool(u) and await penerima_komisi(u)
 
 
 async def sales_roster(entity_id: str, period_type: str = "", period: str = "") -> List[Dict[str, Any]]:
-    """Daftar sales PT untuk periode itu: punya fakta/target pada periode ∪ akun aktif berperan (acuan) `sales`."""
+    """Daftar sales PT untuk periode itu: punya fakta/target pada periode ∪ akun aktif penerima komisi (G2-B — izin
+    `commission_earner.receive`, matriks dimuat sekali) yang ditugaskan di PT itu."""
+    from dependencies import permission_matrix
+    from services.komisi_kb0 import penerima_dari_matriks
+    matrix = await permission_matrix()
     ids: set = set()
     if period_type and period:
         pt, p = ip.normalize(period_type, period)
@@ -90,7 +88,7 @@ async def sales_roster(entity_id: str, period_type: str = "", period: str = "") 
     async for u in db.users.find({"$or": [{"status": "active"}, {"id": {"$in": sorted(ids)}}]},
                                  {"_id": 0, "id": 1, "name": 1, "role": 1, "status": 1, "allowed_entity_ids": 1,
                                   "home_entity_id": 1, "entity_id": 1}):
-        if u["id"] in ids or (u.get("status") == "active" and _is_sales_role(u.get("role") or "")
+        if u["id"] in ids or (u.get("status") == "active" and penerima_dari_matriks(matrix, u.get("role"))
                               and _assigned(u, entity_id)):
             out[u["id"]] = {"id": u["id"], "name": u.get("name") or "", "active": u.get("status") == "active"}
     return sorted(out.values(), key=lambda r: (r["name"].lower(), r["id"]))

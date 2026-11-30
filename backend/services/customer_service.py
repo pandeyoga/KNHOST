@@ -375,14 +375,23 @@ def _entity_allowed(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
 
 
 async def can_collect_customer(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
-    """Penagihan: pelanggan milik sales ATAU pelanggan yang pernah ia pesankan (pesanan buatannya)."""
+    """Penagihan: pelanggan milik sales ATAU pelanggan yang pernah ia pesankan (pesanan buatannya) ATAU — G2-B putaran 1
+    (b2-I3, O1-6) — pelanggan yang salah satu pesanan terbukanya ia tagih (`penanggung_tagih`: pemilik pesanan nonaktif →
+    sales pelanggan sekarang). Co-sales tidak menagih (hanya melihat)."""
     if await can_access_customer(user, customer):
         return True
     if not own_scoped(user) or not _entity_allowed(user, customer):
         return False
     ids = await owner_ids(user) or [user.get("id")]
-    return bool(await db.sales_orders.find_one({"customer_id": customer.get("id"), "sales_id": in_clause(ids)},
-                                               {"_id": 1}))
+    if await db.sales_orders.find_one({"customer_id": customer.get("id"), "sales_id": in_clause(ids)}, {"_id": 1}):
+        return True
+    from services import penanggung_tagih as ptg
+    terbuka = [o async for o in db.sales_orders.find(
+        {"customer_id": customer.get("id"), "status": {"$nin": sorted(DEAD_STATUSES)}, "payment_status": {"$ne": "paid"}},
+        {"_id": 0, "id": 1, "customer_id": 1, "sales_team": 1, "sales_id": 1})]
+    penilai = ptg.Penilai({customer.get("id"): customer})
+    await penilai.muat(terbuka)
+    return any(penilai.peran(o, ids) == ptg.PERAN_PJ for o in terbuka)
 
 
 def can_view_credit(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
@@ -399,17 +408,19 @@ async def collection_worklist(
     """Daftar tagihan (order outstanding) untuk follow-up penagihan (KN_17 paragraf 7).
 
     `entity_ids` (bukan `None`) = cakupan PT yang boleh dibaca pengguna: PESANAN dibatasi ke PT itu (gate Meja
-    gelombang 1 — sales PT-A tak boleh melihat baris PT lain). `entity_id` tetap menyaring PELANGGAN."""
+    gelombang 1 — sales PT-A tak boleh melihat baris PT lain). `entity_id` tetap menyaring PELANGGAN.
+
+    G2-B (10-DP-02/03; keputusan pemilik M2, O1-6) — daftar milik sales (cakupan data terbatas, atau `sales_id`) =
+    pesanan yang PENANGGUNG JAWAB TAGIH-nya sales itu (`penanggung_tagih`: pemilik pesanan; bila pemilik nonaktif →
+    sales pelanggan sekarang) DITAMBAH pesanan bersama tempat ia co-sales (baris `peran_tagih = "co_sales"`: melihat,
+    tidak menagih). Dulu: semua pesanan pelanggan yang kini dipegangnya + pesanan buatannya."""
+    from services import penanggung_tagih as ptg
     cust_filter: Dict[str, Any] = {}
     # PR-T4 — cakupan data peran: pemilik = `owner_ids` (bawaan Sales: dirinya; "tim": + anggota timnya).
     own = (await owner_ids(user) or None) if own_scoped(user) else None
-    own_sales = in_clause(own) if own else None
-    if own_sales:
-        # Pelanggan miliknya DITAMBAH pelanggan dari pesanan yang ia buat sendiri.
-        own_cids = await db.sales_orders.distinct("customer_id", {"sales_id": own_sales})
-        cust_filter["$or"] = [{"assigned_sales_id": own_sales}, {"id": {"$in": own_cids}}]
-    elif sales_id:
-        cust_filter["assigned_sales_id"] = sales_id
+    ids = list(own) if own else ([sales_id] if sales_id else None)
+    if ids:
+        cust_filter["assigned_sales_id"] = in_clause(ids)
     if entity_id and entity_id != "all":
         cust_filter["entity_id"] = entity_id
     # PK-41 (RP-01) — pelanggan & pesanan dibaca dengan kursor tanpa batas (dulu 3.000 / 8.000).
@@ -418,12 +429,12 @@ async def collection_worklist(
     cmap = {c["id"]: c for c in customers}
     cust_ids = list(cmap.keys())
     rows: List[Dict[str, Any]] = []
-    if not cust_ids:
+    if not cust_ids and not ids:
         return rows
-    assigned_ids = [c["id"] for c in customers if not own or c.get("assigned_sales_id") in own]
     oq: Dict[str, Any] = {"customer_id": {"$in": cust_ids}}
-    if own_sales:
-        oq = {"$or": [{"customer_id": {"$in": assigned_ids}}, {"customer_id": {"$in": cust_ids}, "sales_id": own_sales}]}
+    if ids:
+        v = in_clause(ids)
+        oq = {"$or": [{"customer_id": {"$in": cust_ids}}, {"sales_team.sales_id": v}, {"sales_id": v}]}
     oq = {"$and": [oq, {"status": {"$nin": sorted(DEAD_STATUSES)}, "payment_status": {"$ne": "paid"}}]}
     if entity_ids is not None:
         oq["$and"].append({"entity_id": {"$in": list(entity_ids)}})
@@ -432,7 +443,20 @@ async def collection_worklist(
         {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1,
          "status": 1, "payment_status": 1, "grand_total": 1, "total_amount": 1, "extra_billing_lines": 1,
          "payments": 1, "created_at": 1, "sales_name": 1, "payment_term_code": 1,
-         "payment_term_days": 1, "payment_profile_method": 1, "entity_id": 1})]
+         "payment_term_days": 1, "payment_profile_method": 1, "entity_id": 1, "sales_team": 1, "sales_id": 1})]
+    # G2-B — pelanggan pesanan di luar daftar pelanggan sales itu (pesanan miliknya / co-sales) ikut dimuat
+    lain = sorted({o.get("customer_id") or "" for o in orders} - set(cmap) - {""})
+    if lain:
+        async for c in db.customers.find({"id": {"$in": lain}}, {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1,
+                                                                 "payment_profile": 1}):
+            cmap[c["id"]] = c
+    penilai = ptg.Penilai(cmap)
+    await penilai.muat(orders)
+    peran: Dict[str, str] = {}
+    if ids:
+        for o in orders:
+            peran[o["id"]] = penilai.peran(o, ids)
+        orders = [o for o in orders if peran.get(o["id"])]
     # PK-41 (RP-03) — yang ditagih = BARIS TERKIRIM (per surat jalan) yang masih bersisa: jatuh tempo = jatuh tempo
     # tertua, `days_late` = telat terlama, `outstanding` = sisa bagian terkirim; bagian belum dikirim (`exposure`) belum
     # punya jatuh tempo (F-16) dan tidak ditagih.
@@ -455,7 +479,12 @@ async def collection_worklist(
             "overdue": sm["max_days"] > 0,
             "sales_name": o.get("sales_name", ""),
             "entity_id": o.get("entity_id", ""),
-            "via_own_order": bool(own_sales and c.get("assigned_sales_id") != own_sales),
+            # putaran 1 (b2-I3) — "pesanan Anda · pelanggan sales lain" hanya untuk baris yang ia tagih (bukan co-sales)
+            "via_own_order": bool(ids and c.get("assigned_sales_id") not in ids
+                                  and (peran.get(o["id"]) or ptg.PERAN_PJ) == ptg.PERAN_PJ),
+            # G2-B (O1-6) — penanggung jawab tagih pesanan & peran pelaku (penagih / co-sales yang melihat)
+            "penanggung_jawab_id": penilai.penanggung_jawab(o),
+            "peran_tagih": peran.get(o["id"]) or ptg.PERAN_PJ,
         })
     rows.sort(key=lambda r: r["days_late"], reverse=True)
     return rows

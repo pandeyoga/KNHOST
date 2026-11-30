@@ -2,9 +2,30 @@ import { useEffect, useState } from "react";
 import { Users, Plus, Trash2, Crown } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
+import { can } from "../../config/roles";
+import { permsOf } from "../desks/deskPerms";
 
-/** K-5 — group sales maksimal 2 orang; split dibagi rata otomatis (50-50). */
+/** K-5 — group sales bawaan 2 orang; split dibagi rata otomatis (50-50). G2-B (M31) — batas sebenarnya = pengaturan PT
+ *  `sales.group_sales_max_members` dari `GET /api/sales-team/rules`; angka ini hanya cadangan sebelum aturan termuat. */
 export const MAX_GROUP_SALES = 2;
+export const TEKS_TANPA_IZIN_TIM = "Tim mengikuti pelanggan. Mengubah tim butuh akses 'Atur tim sales pesanan'.";
+
+/** G2-B (KB-0, 11-D-01, M31) — aturan editor tim PT aktif: `{max_members, can_set_team}`. Sebelum termuat: batas cadangan
+ *  dan izin dari sesi (`order.set_sales_team`); server tetap memakai tim pelanggan bila izin tidak dipegang. */
+export function useSalesTeamRules(user, { aktif = true } = {}) {
+  const [rules, setRules] = useState(() => ({
+    max_members: MAX_GROUP_SALES, can_set_team: can(permsOf(user), "order", "set_sales_team"),
+  }));
+  useEffect(() => {
+    if (!aktif) return undefined;
+    let on = true;
+    axios.get(`${API}/sales-team/rules`).then(({ data }) => {
+      if (on && data) setRules((r) => ({ ...r, ...data }));
+    }).catch(() => {});
+    return () => { on = false; };
+  }, [aktif]);
+  return rules;
+}
 export const equalSplit = (team) => {
   const n = team.length; if (!n) return team;
   const share = Math.round((100 / n) * 100) / 100;
@@ -12,10 +33,10 @@ export const equalSplit = (team) => {
 };
 
 /** F-4c — Validasi sales_team di FE (mirror aturan backend). "" = valid (tidak dipakai). */
-export function salesTeamError(team) {
+export function salesTeamError(team, max = MAX_GROUP_SALES) {
   const t = team || [];
   if (t.length === 0) return "";
-  if (t.length > MAX_GROUP_SALES) return `Group sales maksimal ${MAX_GROUP_SALES} orang (1 PIC + 1 co-sales).`;
+  if (t.length > max) return `Group sales maksimal ${max} orang (1 PIC + ${Math.max(max - 1, 0)} co-sales).`;
   if (t.some((m) => !m.sales_id)) return "Pilih sales untuk setiap baris tim.";
   if (new Set(t.map((m) => m.sales_id)).size !== t.length) return "Sales tim tidak boleh duplikat.";
   if (t.some((m) => Number(m.split_pct) <= 0)) return "Setiap anggota harus punya split > 0%.";
@@ -42,8 +63,31 @@ export function customerDefaultTeam(customer) {
   return [];
 }
 
-/** F-4c — Editor join/group sales: PIC + co-sales dengan split insentif custom. */
-export function SalesTeamEditor({ value = [], onChange }) {
+/** Tampilan hanya-baca tim pelanggan untuk pelaku tanpa izin "Atur tim sales pesanan" (G2-B, M31). */
+function TimTerkunci({ members }) {
+  return (
+    <div data-testid="sales-team-locked" className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2.5 text-fs-12">
+      {members.length ? (
+        <ul className="space-y-0.5">
+          {members.map((m, i) => (
+            <li key={m.sales_id || i} data-testid={`sales-team-locked-${i}`} className="flex justify-between text-kn-text">
+              <span>{m.name || "Sales"}{m.role === "pic" ? " (PIC)" : ""}</span>
+              <span className="tabular-nums text-kn-text-2">{Number(m.split_pct || 0)}%</span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-kn-text-2">Pelanggan ini belum punya sales.</p>}
+      <p className="mt-1.5 text-fs-12 text-kn-text-2">{TEKS_TANPA_IZIN_TIM}</p>
+    </div>
+  );
+}
+
+/** F-4c — Editor join/group sales: PIC + co-sales dengan split insentif custom. G2-B — `rules` (opsional, dari
+ *  `useSalesTeamRules`): batas anggota PT dan izin mengatur tim; tanpa izin → tim pelanggan hanya-baca. */
+export function SalesTeamEditor({ value = [], onChange, rules: rulesProp }) {
+  const ownRules = useSalesTeamRules(null, { aktif: !rulesProp });
+  const rules = rulesProp || ownRules;
+  const maxMembers = Number(rules.max_members) || MAX_GROUP_SALES;
   const [enabled, setEnabled] = useState((value?.length || 0) > 0);
   const [reps, setReps] = useState([]);
 
@@ -54,7 +98,7 @@ export function SalesTeamEditor({ value = [], onChange }) {
   }, []);
 
   const members = value || [];
-  const err = salesTeamError(members);
+  const err = salesTeamError(members, maxMembers);
 
   const emit = (next) => {
     if (next.length && !next.some((m) => m.role === "pic")) next[0].role = "pic";
@@ -71,10 +115,12 @@ export function SalesTeamEditor({ value = [], onChange }) {
     emit(next);
   };
   const setRep = (i, sid) => { const r = reps.find((x) => x.id === sid); update(i, { sales_id: sid, name: r?.name || "" }); };
-  const addMember = () => { if (members.length >= MAX_GROUP_SALES) return; emit(equalSplit([...members, { sales_id: "", name: "", role: "co", split_pct: 0 }])); };
+  const addMember = () => { if (members.length >= maxMembers) return; emit(equalSplit([...members, { sales_id: "", name: "", role: "co", split_pct: 0 }])); };
   const removeMember = (i) => emit(equalSplit(members.filter((_, idx) => idx !== i)));
 
   const repOptions = reps.map((r) => ({ value: r.id, label: r.name }));
+
+  if (!rules.can_set_team) return <TimTerkunci members={members} />;
 
   return (
     <div data-testid="sales-team-editor" className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
@@ -119,12 +165,12 @@ export function SalesTeamEditor({ value = [], onChange }) {
               <button type="button" data-testid={`sales-team-remove-${i}`} onClick={() => removeMember(i)} className="icon-button px-1.5 text-[#C0392B]" aria-label="Hapus anggota"><Trash2 size={13} /></button>
             </div>
           ))}
-          {members.length < MAX_GROUP_SALES ? (
+          {members.length < maxMembers ? (
             <button type="button" data-testid="sales-team-add" onClick={addMember} className="secondary-button w-full justify-center py-1.5 text-[11.5px]">
               <Plus size={12} /> Tambah Co-Sales (split otomatis 50-50)
             </button>
           ) : (
-            <p data-testid="sales-team-max-note" className="text-[10.5px] text-[#8E8E93]">Maksimal {MAX_GROUP_SALES} orang per group sales. Split dibagi rata 50-50; ubah angka bila perlu.</p>
+            <p data-testid="sales-team-max-note" className="text-[10.5px] text-[#8E8E93]">Maksimal {maxMembers} orang per group sales. Split dibagi rata 50-50; ubah angka bila perlu.</p>
           )}
           <div className="flex items-center justify-between text-[11.5px]">
             <span className="text-[#6B6B73]">Total split</span>

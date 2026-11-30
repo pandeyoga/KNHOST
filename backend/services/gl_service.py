@@ -4129,9 +4129,13 @@ async def post_incentive_accrual(entity_id: str, period: str,
     src_id = f"{entity_id}:{period}"
     await seed_default_coa()
     sumber_rincian = "slip_gaji" if rincian_sales is not None else ""
+    dikeluarkan: Optional[List[Dict[str, Any]]] = None
     if total is None:
-        total, rincian_sales = await incentive_accrual_rincian(entity_id, period)
+        total, rincian_sales, dikeluarkan = await incentive_accrual_rincian_lengkap(entity_id, period)
         sumber_rincian = "akrual"
+        # G2-B putaran 1 (b2-I1) — sales yang komisinya tidak diakru (tidak bisa dibayar) diberi tahu ke pemegang izin
+        # akrual dan disimpan di potret bulan itu (`commission_period_rules.dikeluarkan`, sesudah pembekuan)
+        await _beritahu_dikeluarkan(entity_id, period, dikeluarkan)
     total = round(float(total or 0), 2)
     tgl = date or now_iso()
     # lokal: modul aturan memanggil mesin komisi
@@ -4153,6 +4157,7 @@ async def post_incentive_accrual(entity_id: str, period: str,
             entity_id=entity_id, created_by=created_by, source_label=f"INS-{period}")
         await bekukan_periode(entity_id, period, oleh=created_by, journal_id=entry["id"], rincian_sales=rincian_sales,
                               sumber_rincian=sumber_rincian)
+        await _simpan_dikeluarkan(entity_id, period, dikeluarkan)
         await catat_saldo_potongan(entity_id, period, rincian_sales, oleh=created_by, sumber=sumber_saldo,
                                    journal_id=entry["id"])
         return entry
@@ -4160,6 +4165,7 @@ async def post_incentive_accrual(entity_id: str, period: str,
     # gagal sesudah jurnal akrual pertama dibuat di panggilan berikutnya.
     await bekukan_periode(entity_id, period, oleh=created_by, journal_id=akrual["id"], rincian_sales=rincian_sales,
                           sumber_rincian=sumber_rincian)
+    await _simpan_dikeluarkan(entity_id, period, dikeluarkan)
     # P17 COMM-04 — komisi on-collection berubah (pembayaran batal/susulan) → jurnal koreksi selisih.
     accrued = await _incentive_accrued(src_id)
     delta = round(total - accrued, 2)
@@ -4181,6 +4187,33 @@ async def post_incentive_accrual(entity_id: str, period: str,
     return koreksi
 
 
+async def _simpan_dikeluarkan(entity_id: str, period: str, dikeluarkan: Optional[List[Dict[str, Any]]]) -> None:
+    """G2-B putaran 1 (b2-I1) — daftar "dikeluarkan dari akrual" disimpan di potret bulan itu (catatan, bukan angka)."""
+    if dikeluarkan is None:
+        return
+    await db.commission_period_rules.update_one({"entity_id": entity_id, "period": period},
+                                                {"$set": {"dikeluarkan": dikeluarkan}})
+
+
+async def _beritahu_dikeluarkan(entity_id: str, period: str, dikeluarkan: List[Dict[str, Any]]) -> None:
+    """G2-B putaran 1 (b2-I1) — peringatan Finance: komisi mesin yang tidak ikut diakru karena tidak bisa dibayar."""
+    if not dikeluarkan:
+        return
+    try:
+        from services.notification_service import create_addressed
+        nama = ", ".join(f"{d['nama'] or d['sales_id']} ({d['pesan']})" for d in dikeluarkan[:5])
+        await create_addressed(
+            permission=("sales_force", "post"), entity_id=entity_id, notif_type="komisi_tidak_diakru",
+            ref=f"komisi_tidak_diakru:{entity_id}:{period}", dedupe_scope="day", severity="warning",
+            link="incentive-scheme",
+            title=f"Komisi {len(dikeluarkan)} sales tidak ikut diakru — {period}",
+            body=(f"Komisi otomatis berikut tidak diakru karena tidak bisa dibayar lewat gaji PT ini: {nama}. "
+                  "Tautkan akun ke data karyawan atau periksa penugasannya, lalu bukukan ulang akrual.")[:400])
+    except Exception as exc:  # noqa: BLE001 — peringatan tidak boleh menggagalkan akrual
+        import logging
+        logging.getLogger("gl.akrual").warning("[akrual] peringatan komisi tidak diakru gagal: %s", exc)
+
+
 async def _incentive_accrued(src_id: str) -> float:
     """Saldo akrual insentif bersih (akrual + koreksi, non-void) untuk (entitas, periode)."""
     total = 0.0
@@ -4196,22 +4229,78 @@ async def _incentive_accrued(src_id: str) -> float:
 
 
 async def incentive_accrual_rincian(entity_id: str, period: str) -> Tuple[float, List[Dict[str, Any]]]:
+    """`(Σ komisi, rincian)` — lihat `incentive_accrual_rincian_lengkap` (tanpa daftar yang dikeluarkan)."""
+    total, rincian, _keluar = await incentive_accrual_rincian_lengkap(entity_id, period)
+    return total, rincian
+
+
+async def incentive_accrual_rincian_lengkap(entity_id: str, period: str
+                                            ) -> Tuple[float, List[Dict[str, Any]], List[Dict[str, Any]]]:
     """`(Σ komisi, [{sales_id, total, breakdown, commission_raw, carry_in, carry_out}])` — mesin komisi SEKALI per sales
     daftar PT (`sales_roster`). Galat mesin merambat: akrual manual tidak boleh membukukan total yang kurang satu sales.
     BTP-5 — `carry_out` (saldo potongan komisi yang dibawa ke bulan berikutnya, ≤ 0) dicatat `post_incentive_accrual`
     di `commission_carry_balances` (`commission_rules.catat_saldo_potongan`), dibaca mesin bulan berikutnya."""
     from services import sales_force_service as sf
+    from services.commission_rules import penilai_versi
     from services.incentive_targets import sales_roster
+    from services.komisi_kb0 import ALASAN_TIDAK_DIBAYAR, VERSI_LAMA, alasan_tidak_dibayar
     rincian: List[Dict[str, Any]] = []
-    for u in await sales_roster(entity_id, "month", period):
+    keluar: List[Dict[str, Any]] = []
+    daftar = await sales_roster(entity_id, "month", period)
+    alasan = await alasan_tidak_dibayar(entity_id, period, [u["id"] for u in daftar])
+    for u in daftar:
+        # G2-B (KB-0, 11-D-08/D-31) — akrual hanya untuk penerima yang BISA dibayar (karyawan digaji PT·bulan itu dan
+        # berizin penerima komisi), sama dengan slip; bulan beraturan lama (final sebelum KB-0) tetap daftar lama.
+        # Putaran 1 (b2-I1) — yang dikeluarkan dicatat beserta komisi mesin & alasannya (tidak hilang diam-diam).
+        if u["id"] in alasan and await penilai_versi(u["id"], entity_id)(entity_id, period) != VERSI_LAMA:
+            c = await sf.compute_commission(u["id"], period, entity_id=entity_id)
+            keluar.extend(_baris_dikeluarkan(u, alasan[u["id"]], c, ALASAN_TIDAK_DIBAYAR))
+            continue
         dihitung = now_iso()   # BTP-5 R19 — waktu final = saat angka yang diakru dihitung
         c = await sf.compute_commission(u["id"], period, entity_id=entity_id)
         rincian.append({"sales_id": u["id"], "total": round(float(c.get("total_incentive", 0) or 0), 2),
                         "breakdown": c.get("breakdown") or [],
                         # BTP-5 — hasil mesin untuk catatan saldo potongan (`commission_rules.catat_saldo_potongan`)
                         **{k: round(float(c.get(k, 0) or 0), 2) for k in ("commission_raw", "carry_in", "carry_out")},
-                        "computed_at": dihitung})
-    return round(sum(float(r["total"]) for r in rincian), 2), rincian
+                        "computed_at": dihitung,
+                        "versi_aturan": int(c.get("versi_aturan") or 0),   # G2-B — versi aturan angka yang diakru
+                        "jenis_uang_dibayar": c.get("jenis_uang_dibayar")})
+    return round(sum(float(r["total"]) for r in rincian), 2), rincian, keluar
+
+
+def _baris_dikeluarkan(u: Dict[str, Any], alasan: str, c: Dict[str, Any], pesan: Dict[str, str]
+                       ) -> List[Dict[str, Any]]:
+    komisi = round(float(c.get("total_incentive", 0) or 0), 2)
+    if not komisi:
+        return []
+    return [{"sales_id": u["id"], "nama": u.get("name") or "", "komisi": komisi, "alasan": alasan,
+             "pesan": pesan[alasan]}]
+
+
+async def incentive_accrual_dikeluarkan(entity_id: str, period: str, *, sudah_akru: bool = False
+                                       ) -> List[Dict[str, Any]]:
+    """G2-B putaran 1 (b2-I1) — komisi mesin yang TIDAK ikut diakru (penerima tidak bisa dibayar) + alasannya. Akrual
+    berlaku sudah dibukukan (`sudah_akru`) → dibaca dari potret bulan itu (`commission_period_rules.dikeluarkan`,
+    ditulis saat akrual); belum (atau potret tanpa daftar, mis. akrual dari gaji) → mesin dijalankan HANYA untuk sales
+    yang tidak bisa dibayar (bukan seluruh daftar PT)."""
+    if sudah_akru:
+        potret = await db.commission_period_rules.find_one({"entity_id": entity_id, "period": period},
+                                                            {"_id": 0, "dikeluarkan": 1})
+        if potret and isinstance(potret.get("dikeluarkan"), list):
+            return potret["dikeluarkan"]
+    from services import sales_force_service as sf
+    from services.commission_rules import penilai_versi
+    from services.incentive_targets import sales_roster
+    from services.komisi_kb0 import ALASAN_TIDAK_DIBAYAR, VERSI_LAMA, alasan_tidak_dibayar
+    daftar = await sales_roster(entity_id, "month", period)
+    alasan = await alasan_tidak_dibayar(entity_id, period, [u["id"] for u in daftar])
+    keluar: List[Dict[str, Any]] = []
+    for u in daftar:
+        if u["id"] in alasan and await penilai_versi(u["id"], entity_id)(entity_id, period) != VERSI_LAMA:
+            keluar.extend(_baris_dikeluarkan(u, alasan[u["id"]],
+                                             await sf.compute_commission(u["id"], period, entity_id=entity_id),
+                                             ALASAN_TIDAK_DIBAYAR))
+    return keluar
 
 
 async def incentive_accrual_estimate(entity_id: str, period: str) -> float:
@@ -4236,6 +4325,8 @@ async def incentive_accrual_status(entity_id: str, period: str) -> Dict[str, Any
         "journal_number": je.get("number") if je else None,
         "journal_id": je.get("id") if je else None,
         "posted_at": je.get("created_at") if je else None,
+        # G2-B putaran 1 (b2-I1) — komisi mesin yang tidak ikut diakru (tidak bisa dibayar) + alasannya
+        "dikeluarkan": await incentive_accrual_dikeluarkan(entity_id, period, sudah_akru=bool(je)),
     }
 
 

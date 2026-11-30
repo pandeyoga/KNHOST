@@ -14,7 +14,7 @@ import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — no
 import ARReceiptsHistory from "./ARReceiptsHistory";
 import FocusNotice from "../../components/FocusNotice";
 import useFocusDoc from "../../hooks/useFocusDoc";
-import { markReminded } from "./collectionMark";   // satu jalur tandai-diingatkan (juga Meja Keuangan & HP)
+import { markReminded, TEKS_CO_SALES } from "./collectionMark";   // satu jalur tandai-diingatkan (juga Meja Keuangan & HP)
 import { PromiseFields, promiseError } from "./promiseUi";   // CR-T5 — janji bayar wajib bertanggal & bernominal
 
 /** Collection worklist + reminder (KN_17 §7 / owner 4b). */
@@ -113,6 +113,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
                       <p className="font-semibold truncate"><CustomerCardLink id={r.customer_id} name={r.customer_name}
                         perms={currentUser?.permissions} testId={`collection-card-${r.order_id}`} /></p>
                       <p className="text-[10px] text-[#6B6B73]">{r.sales_name}{r.reminded && <span className="ml-1 text-[#1E8E5A]">· diingatkan</span>}</p>
+                      {r.peran_tagih === "co_sales" && <p className="text-fs-12 text-kn-text-2" data-testid={`collection-cosales-${r.order_id}`}>{TEKS_CO_SALES}</p>}
                     </div>
                     <span className="min-w-0 break-words font-semibold">
                       <DocLink docType="sales_order" docId={r.order_id} number={r.order_number} entityId={r.entity_id}
@@ -126,7 +127,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
                     <div className="flex gap-1">
                       {r.reminded ? (
                         <span className="icon-button text-[#1E8E5A]" title="Sudah diingatkan" data-testid={`collection-reminded-${r.order_id}`}><CheckCircle2 size={15} /></span>
-                      ) : canFollowUp && (
+                      ) : canFollowUp && r.peran_tagih !== "co_sales" && (
                         <button data-testid={`collection-mark-${r.order_id}`} disabled={marking === r.order_id}
                           onClick={() => mark(r)} className="icon-button text-[#B45309]" title="Tandai sudah diingatkan">
                           {marking === r.order_id ? <BellOff size={15} /> : <BellRing size={15} />}
@@ -135,7 +136,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
                       {canTakeMoney && (
                         <button data-testid={`collection-pay-${r.order_id}`} onClick={() => setPayRow(r)} className="icon-button text-[#1B7F4B]" title="Terima pembayaran" aria-label="Terima pembayaran"><Wallet size={14} /></button>
                       )}
-                      {canFollowUp && (
+                      {canFollowUp && r.peran_tagih !== "co_sales" && (
                         <button data-testid={`collection-followup-${r.order_id}`} onClick={() => setFu(r)} className="icon-button text-[#0058CC]" title="Catat tindak lanjut" aria-label="Catat tindak lanjut"><PhoneCall size={14} /></button>
                       )}
                     </div>

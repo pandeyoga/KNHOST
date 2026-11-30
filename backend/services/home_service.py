@@ -76,7 +76,7 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
     cust_filter: Dict[str, Any] = {"assigned_sales_id": sales_id}
     if entity_id and entity_id != "all":
         cust_filter["entity_id"] = entity_id
-    customers = await db.customers.find(cust_filter, {"_id": 0}).to_list(2000)
+    customers = [c async for c in db.customers.find(cust_filter, {"_id": 0})]   # 08-DP-C5 (G2-B T1) — tanpa potong
     cust_rows: List[Dict[str, Any]] = []
     ent_scope = entity_id if entity_id and entity_id != "all" else None
     from services import credit_profile_service as _cps
@@ -113,6 +113,13 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
     target = await _sales_target(sales_id, period, kpi["total_sales"], entity_id)
     if comm is not None:   # target PENAGIHAN & capaiannya = basis komisi mesin (hanya PT bermode komisi otomatis)
         target = {"amount": comm["target_amount"], "achievement_pct": comm["achievement_pct"], **target}
+    if entity_id and entity_id != "all":
+        # G2-B (N1-a, D-05) — SATU angka capaian penagihan = Capaian KM-T2 (uang masuk ÷ target pencairan), sama dengan
+        # kartu "Capaian & Insentif Saya" dan HP; dulu dari KPI mesin (`achievement_pct`, definisi lain).
+        from services.incentive_me import capaian_saya
+        cap = await capaian_saya(entity_id, sales_id, period)
+        target = {**target, "amount": cap.get("target_collection") or 0,
+                  "achievement_pct": round(float(cap.get("pct_pencairan") or 0), 1), "achievement_source": "capaian"}
     return {
         "period": period,
         "incentive_mode": mode,

@@ -112,6 +112,27 @@ def owns(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> bool:
             or any(str(m.get("sales_id") or "") in ids for m in (o.get("sales_team") or [])))
 
 
+async def boleh_tagih(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> bool:
+    """G2-B (10-DP-02; O1-6) — milik aktor (`owns`) ATAU aktor penanggung jawab tagih pesanan itu
+    (`penanggung_tagih`: pemilik pesanan nonaktif → sales pelanggan sekarang)."""
+    if owns(order, actor):
+        return True
+    ids = set(_owner_ids(actor))
+    if not ids:
+        return False
+    from services.penanggung_tagih import penanggung_jawab
+    return await penanggung_jawab(order) in ids
+
+
+async def assert_may_open_tagih(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> None:
+    """Pagar buka pesanan & Lapor Bayar: seperti `assert_may_open`, ditambah penanggung jawab tagih (G2-B, O1-6) —
+    sales pelanggan sekarang boleh membuka dan melapor bayar pesanan lama yang pemiliknya sudah nonaktif. Mengubah
+    pesanan tetap `assert_may_open`."""
+    if not is_owner_locked(actor) or await boleh_tagih(order, actor):
+        return
+    assert_may_open(order, actor)
+
+
 def assert_may_open(order: Dict[str, Any], actor: Optional[Dict[str, Any]]) -> None:
     """Pagar IDOR untuk detail satu pesanan.
 

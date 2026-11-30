@@ -24,7 +24,6 @@ from services.config_service import (
 from services import so_approvals
 from routers.price_approvals import get_effective_special_price
 from services.uom_service import to_base, load_fixed_factors
-from services.customer_service import group_sales_max, resolve_customer_sales_team
 from services import credit_gate as _cg   # CR-T3 — satu mesin gerbang kredit
 from entity_scope import entity_ctx, assert_entity_access
 from services import costing_service
@@ -38,7 +37,6 @@ from services.sales_order_helpers import (
     reserve_roll_mode_item as _reserve_roll_mode_item,
     assert_roll_rounding as _assert_roll_rounding,
     norm_backorder as _norm_backorder,
-    normalize_sales_team,
 )
 from services.so_status import stage_fields
 from request_context import active_entity_or
@@ -147,6 +145,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     is_sample_order = (payload.order_type or "").strip().lower() == "sample"
     actor = await require_permission(request, *(("sample_order", "create") if is_sample_order else ("order", "create")))
     tax_mode, tax_reason = await _periksa_tax_override(actor, payload)   # PK-45 — sebelum apa pun dihitung/dinomori
+    from services.komisi_kb0 import penerima_komisi as _cek_penerima
+    _penerima_komisi = await _cek_penerima(actor)   # G2-B (KB-0) — satu penentu "berkomisi" (izin penanda)
     # Diskon manual DIHAPUS untuk SEMUA role — potongan harga HANYA via "Ajukan Harga
     # Khusus" (special-price) yang disetujui manager/admin. Payload discount diabaikan.
     customer = safe_doc(await db.customers.find_one({"id": payload.customer_id}, {"_id": 0}))
@@ -253,6 +253,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     from services import payment_code_service as _pcs
     from services.config_resolver import value_of as _nilai_pengaturan
     dari_checkout = request.url.path.rstrip("/").endswith("/api/sales-orders")
+    # G2-B (KB-0, 11-D-01/D-08, M31) — tim sales pesanan diperiksa SEBELUM harga, nomor, dan reservasi: tanpa izin
+    # `order.set_sales_team` = tim pelanggan; anggota pilihan wajib penerima komisi aktif di PT ini; checkout menolak
+    # anggota nonaktif (juga tim warisan pelanggan).
+    from services.sales_order_helpers import tim_pesanan as _tim_pesanan
+    _tim_sales = await _tim_pesanan(payload.sales_team, customer, actor, entity_id, dari_checkout=dari_checkout)
     tujuan_bayar = await _pcs.resolve_destination(
         entity_id, payload.payment_method_code, payload.receiving_account_id,
         wajib=dari_checkout and bool(await _nilai_pengaturan("payment.wajib_cara_bayar_di_pesanan",
@@ -747,8 +752,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "is_split_warehouse": is_split, "sales_name": payload.sales_name,
         # SALES REVAMP V2 → REVISI: tim sales (PIC + co-sales + split) di-set PER ORDER dari
         # checkout (payload.sales_team, tervalidasi). Bila kosong → fallback WARISAN customer.
-        "sales_team": normalize_sales_team(payload.sales_team, max_members=await group_sales_max(entity_id))
-        or resolve_customer_sales_team(customer),   # KF-T7 — batas anggota tim per PT pesanan
+        "sales_team": _tim_sales,   # KF-T7 — batas anggota tim per PT pesanan; G2-B — berizin & anggota diperiksa
         # EPIC6 — link eksplisit asal Special Order (bila order dikonversi dari OD).
         "source_special_order_id": (getattr(payload, "source_special_order_id", "") or "").strip() or None,
         "shipment_policy": _shipment_policy,
@@ -783,8 +787,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "order_type": order_type,
         "sample_billing": sample_billing if is_sample_order else "",
         "sample_payment_status": ("awaiting_approval" if sample_billing == "paid" else "not_required") if is_sample_order else "",
-        # PR-T4 — kategori kerja "sales": pesanan buatannya memakai dirinya sebagai sales.
-        "created_by": actor.get("id"), "sales_id": actor.get("id") if category_of(actor.get("role")) == "sales" else None,
+        # PR-T4 — kategori kerja "sales": pesanan buatannya memakai dirinya sebagai sales. G2-B (KB-0, D-09/M33) — kini
+        # penerima komisi (izin `commission_earner.receive`), bukan kategori peran: walk-in oleh penerima komisi = miliknya.
+        "created_by": actor.get("id"), "sales_id": actor.get("id") if _penerima_komisi else None,
         # SALES REVAMP V2 — transfer antar-entitas auto (Beli per Roll lintas-entitas, 1.b)
         "linked_transfer_ids": created_transfer_ids,
         "intercompany_pending_qty": round(total_pending_ic, 2),
@@ -799,8 +804,10 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # pesanan → pembuat ber-kategori sales → penanggung jawab pelanggan). Fakta insentif & analitik membaca potret ini,
     # jadi serah-terima pelanggan sesudahnya tidak memindahkan pesanan lama.
     from services.analytics_facts import attribute_sales as _attribute_sales
+    # G2-B (KB-0, D-09/M33) — pembuat hanya ikut atribusi bila penerima komisi; selain itu pesanan tanpa tim dan tanpa
+    # sales pelanggan = "Tanpa sales" (house account: tidak berkomisi, tidak masuk omzet siapa pun).
     order["sales_attribution"] = [{"sales_id": sid, "split": round(sp, 6)} for sid, sp in _attribute_sales(
-        order, customer, {actor.get("id") or "": actor}, "team_split")]
+        order, customer, {actor.get("id") or "": actor} if _penerima_komisi else {}, "team_split")]
     await db.sales_orders.insert_one(order)
     if any(it.get("sample_cut_status") == "awaiting_internal" for it in order["items"]):
         from services import sample_sale_service as _smpi   # L06 LN-061-T01 — ownership dulu
@@ -853,8 +860,8 @@ async def get_order(order_id: str, request: Request) -> Dict[str, Any]:
     assert_entity_access(order, "sales_orders", await entity_ctx(request))  # S#074 IDOR
     # FASE E-8 (E8.4 · US11) — pagar PEMILIK. Tanpa ini pembatasan daftar hanya kosmetik:
     # nomor pesanan mudah diterka (`SO-0009`) dan detail pesanan rekan (termasuk harga
-    # negosiasinya) tetap bisa dibuka langsung lewat URL/API.
-    sales_ownership.assert_may_open(order, actor)
+    # negosiasinya) tetap bisa dibuka langsung lewat URL/API. G2-B (O1-6) — + penanggung jawab tagih.
+    await sales_ownership.assert_may_open_tagih(order, actor)
     doc = strip_cost_fields(_norm_backorder(order), actor.get("role"))
     # FASE E-9 (E9.2 · US24) — kalau kekurangannya diurus lewat pembelian internal,
     # layar pesanan HARUS menyebut dari PT mana & lewat dokumen apa. Sebelum ini

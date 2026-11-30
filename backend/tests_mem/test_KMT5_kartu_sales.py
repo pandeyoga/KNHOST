@@ -305,7 +305,8 @@ async def test_KMT5_U5_komisi_otomatis_pt_bawaan(klien, f5):
     j = await _me(klien, f5["h"]["citra"])   # periode bawaan = bulan berjalan WIB (beku: November 2026)
     assert (j["period"], j["entity_id"], j["mode"]) == ("2026-11", KSC, "accrue_then_settle"), j
     assert j["auto_commission"]["mtd"] == 500_000, j["auto_commission"]   # 1.000 m × Rp 500
-    assert set(j["auto_commission"]) == {"mtd", "projection_month_end", "breakdown"}
+    # G2-B putaran 1 (b2-I1) — + `penerima` {dibayar, alasan, pesan}: komisi yang tidak bisa dibayar lewat gaji ditandai
+    assert set(j["auto_commission"]) == {"mtd", "projection_month_end", "breakdown", "penerima"}
     assert j["sheets"] == []
 
 
@@ -431,7 +432,9 @@ async def test_KMT5_U12_hanya_lembar_pt_aktif(klien, f5):
 # ═══ Tambahan — periode salah ditolak dengan kalimat; endpoint hanya butuh login (Z3) ══════════════════════════════
 async def test_KMT5_periode_salah_dan_login(klien, f5):
     r = await klien.get(URL_ME, headers=f5["h"]["andi"], params={"period": "2026-Q4"})
-    assert r.status_code == 400 and r.json()["detail"] == "Periode harus satu bulan, contoh: 2026-10.", r.text
+    # G2-B (N1-a) — kartu tahunan: pesan menyebut bulan atau tahun; triwulan tetap ditolak
+    assert r.status_code == 400 and r.json()["detail"] == (
+        "Periode harus satu bulan (contoh: 2026-10) atau satu tahun (contoh: 2026)."), r.text
     r = await klien.get(URL_ME)
     assert r.status_code == 401, r.text
     import login_only_endpoints as lo

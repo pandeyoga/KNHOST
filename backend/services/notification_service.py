@@ -259,7 +259,8 @@ async def generate_system_notifications() -> int:
         created += len(notes)
 
     # 2b) LB-T5 — batas BAYAR segera habis (pesanan wajib bayar dulu yang tertahan, `pay_hold.due_at` dalam jendela yang
-    #     sama, belum lewat). ALAMAT sama dengan (2): sales pemilik + pemegang `order.confirm`. Pesanan yang laporan
+    #     sama, belum lewat). ALAMAT: penanggung jawab tagih + co-sales (G2-B, `penanggung_tagih`) + pemegang
+    #     `order.confirm`. Pesanan yang laporan
     #     bayarnya masih menunggu Finance dilewati — ia tidak gugur (§7-2). Satu pengingat per pesanan per orang
     #     (`ever`): job pindai berjalan tiap beberapa jam, dan batas bayar satu tahan tidak pernah berubah.
     created += await _notify_pay_due_soon(sekarang.isoformat(), soon)
@@ -354,9 +355,10 @@ async def _notify_pay_due_soon(now_iso_: str, soon_iso: str) -> int:
         st = await gate.evaluate(order)
         nomor = order.get("number", "")
         batas = _jam_wib((order.get("pay_hold") or {}).get("due_at"))
+        from services.penanggung_tagih import penerima_kabar   # G2-B (DP-02/03) — penanggung jawab tagih + co-sales
         notes = await create_addressed(
             permission=("order", "confirm"),
-            also_users=(order.get("sales_id") or order.get("assigned_sales_id") or "",),
+            also_users=tuple(await penerima_kabar(order)) or (order.get("sales_id") or order.get("assigned_sales_id") or "",),
             notif_type=PAY_DUE_SOON_TYPE, ref=f"paydue:{order['id']}", dedupe_scope="ever",
             title=f"Batas bayar segera habis: {nomor}",
             body=(f"{nomor} ({order.get('customer_name', '')}) belum dibayar {_rupiah_aman(st.get('shortfall'))}. "
@@ -421,7 +423,10 @@ async def notify_bayar_masuk_mutasi(order: Dict[str, Any], *, amount: float, rec
     bank dan menjadi kwitansi otomatis. Ke sales pemilik pesanan (per orang), sekali per baris mutasi
     (`dedupe_scope="ever"`). `keadaan` ∈ `KEADAAN_SESUDAH_MUTASI` (dilepas ke gudang / menunggu Admin Sales / masih
     tertahan). Pesanan yang tidak tertahan tidak diberi tahu (pemanggil yang memutuskan)."""
-    sales = tuple(dict.fromkeys(x for x in (order.get("sales_id"), order.get("assigned_sales_id")) if x))
+    # G2-B (10-DP-02/03; M2, O1-6) — penanggung jawab tagih + co-sales (dulu `sales_id` pesanan saja)
+    from services.penanggung_tagih import penerima_kabar
+    sales = tuple(await penerima_kabar(order)) or tuple(
+        dict.fromkeys(x for x in (order.get("sales_id"), order.get("assigned_sales_id")) if x))
     if not sales:
         return []
     nomor = order.get("number") or order.get("id") or ""

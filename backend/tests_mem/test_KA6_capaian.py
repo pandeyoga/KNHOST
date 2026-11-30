@@ -106,6 +106,12 @@ async def f6(db, akun, kepala_admin):
     for kode, nama in (("andi", "Andi KA6"), ("budi", "Budi KA6"), ("citra", "Citra KA6")):
         u[kode] = await akun("sales", entitas=(KSC,))
         await db.users.update_one({"id": u[kode]["id"]}, {"$set": {"name": nama}})
+        # G2-B (KB-0, 11-D-31) — akrual hanya untuk penerima yang bisa digaji: sales uji = karyawan KSC
+        await db.hr_employees.insert_one({
+            "id": f"emp_ka6_{kode}", "code": f"EMP-KA6-{kode.upper()}", "name": nama, "entity_id": KSC,
+            "user_id": u[kode]["id"], "status": "active", "base_salary": 5_000_000, "allowances": [],
+            "ptkp_status": "TK0", "bpjs_kes_enabled": False, "bpjs_tk_enabled": False, "join_date": "2025-01-01",
+            "created_at": "2025-01-01T00:00:00+00:00"})
     await db.product_templates.insert_one({"id": TPL["id"], "name": TPL["nama"], "sku_prefix": TPL["kode"],
                                            "category": "KA6Batik", "status": "active"})
     await db.products.insert_one({"id": PRD, "name": "Batik KA6 Merah", "sku": "KA6-01", "template_id": TPL["id"],

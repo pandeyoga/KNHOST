@@ -17,7 +17,6 @@ from db import db
 from core_utils import new_id, now_iso, next_doc_number, safe_doc
 from services import doc_refs_service as _refs   # PK-44 — INV-REF-04 sapu tautan sebelum hapus
 from services import hr_service
-from role_registry import category_of   # PR-T4 — kategori kerja dari sifat peran
 
 logger = logging.getLogger(__name__)
 
@@ -376,8 +375,11 @@ async def _commission_for(emp: Dict[str, Any], period: str, entity_id: str) -> D
     uid = emp.get("user_id")
     if not uid:
         return {}
-    u = await db.users.find_one({"id": uid}, {"_id": 0, "role": 1})
-    if not u or category_of(u.get("role")) != "sales":
+    u = await db.users.find_one({"id": uid}, {"_id": 0, "id": 1, "role": 1})
+    # G2-B (KB-0, 11-D-31/D-08) — penerima komisi = izin penanda `commission_earner.receive` (dulu kategori peran
+    # `sales`): peran kustom berizin ikut dibayar; berkategori sales tanpa izin tidak.
+    from services.komisi_kb0 import penerima_komisi
+    if not u or not await penerima_komisi(u):
         return {}
     try:
         from services import sales_force_service as sf
@@ -385,7 +387,9 @@ async def _commission_for(emp: Dict[str, Any], period: str, entity_id: str) -> D
         res = await sf.compute_commission(uid, period, entity_id=entity_id)
         return {"total": round(float(res.get("total_incentive", 0) or 0), 2),
                 **{k: round(float(res.get(k, 0) or 0), 2) for k in ("commission_raw", "carry_in", "carry_out")},
-                "computed_at": dihitung}
+                "computed_at": dihitung,
+                "versi_aturan": int(res.get("versi_aturan") or 0),   # G2-B — versi aturan angka ini (catatan final)
+                "jenis_uang_dibayar": res.get("jenis_uang_dibayar")}   # G2-B putaran 1 (b1-I3) — potret per bulan
     except Exception as exc:  # noqa: BLE001
         # G1-A (PY-07a / 11-D-31) — galat mesin komisi TIDAK lagi ditelan menjadi komisi 0 tanpa tanda: slip & proses
         # membawa pesannya (`commission_error` / `commission_errors`) dan proses tertahan sampai dihitung ulang tanpa galat.
@@ -636,6 +640,8 @@ async def compute_payslip(emp: Dict[str, Any], period: str, entity_id: str,
     elif komisi_mesin:   # BTP-5 (R13) — dibaca posting gaji untuk catatan saldo potongan komisi PT·bulan
         slip["commission_engine"] = {k: komisi_mesin.get(k, 0.0) for k in ("commission_raw", "carry_in", "carry_out")}
         slip["commission_engine"]["computed_at"] = komisi_mesin.get("computed_at") or ""
+        slip["commission_engine"]["versi_aturan"] = int(komisi_mesin.get("versi_aturan") or 0)   # G2-B (KB-0)
+        slip["commission_engine"]["jenis_uang_dibayar"] = komisi_mesin.get("jenis_uang_dibayar")
     return slip
 
 

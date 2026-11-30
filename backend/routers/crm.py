@@ -67,6 +67,21 @@ async def list_sales_users(request: Request, entity_id: str = None) -> List[Dict
     return [safe_doc(r) for r in rows]
 
 
+@router.get("/sales-team/rules")
+async def sales_team_rules(request: Request) -> Dict[str, Any]:
+    """G2-B (KB-0, 11-D-01; M31) — aturan editor tim sales checkout untuk PT aktif: batas anggota (pengaturan
+    `sales.group_sales_max_members`, dulu konstanta 2 di layar) dan apakah pelaku boleh mengatur tim
+    (`order.set_sales_team`; tanpa izin tim = tim pelanggan)."""
+    actor = await require_any_permission(request, [("order", "create"), ("sample_order", "create")],
+                                         detail="Anda belum punya akses untuk membuat pesanan. Minta Admin menambahkan "
+                                                "akses 'Pesanan Penjualan'.")
+    from services.customer_service import group_sales_max
+    ctx = await entity_ctx(request)
+    ent = ctx.active_entity_id if ctx.active_entity_id and ctx.active_entity_id != "all" else None
+    return {"max_members": int(await group_sales_max(ent)),
+            "can_set_team": await has_permission(actor, "order", "set_sales_team")}
+
+
 # ── Customer 360 ─────────────────────────────────────────────────────────────
 @router.get("/customers/{customer_id}/360")
 async def get_customer_360(customer_id: str, request: Request) -> Dict[str, Any]:
@@ -463,7 +478,11 @@ async def _tolak_tanpa_komisi(entity_id: str) -> None:
 async def get_commission(request: Request, sales_id: str = None, period: str = Query(...), entity_id: str = None) -> Dict[str, Any]:
     sales_id, entity_id = await _kpi_scope(request, sales_id, entity_id)
     await _tolak_tanpa_komisi(entity_id)
-    return await compute_commission(sales_id, period, entity_id=entity_id)
+    hasil = await compute_commission(sales_id, period, entity_id=entity_id)
+    # G2-B putaran 1 (b2-I1) — komisi yang tidak bisa dibayar lewat gaji PT·bulan itu ditandai beserta alasannya
+    from services.komisi_kb0 import status_penerima
+    hasil["penerima"] = await status_penerima(sales_id, entity_id, period)
+    return hasil
 
 
 @router.get("/sales/commission-history")

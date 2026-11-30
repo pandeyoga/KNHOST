@@ -89,6 +89,20 @@ export default function KartuAkrual({ canWrite, mode, pt }) {
             {rencana.alasan && <span className="text-fs-12 text-kn-text-2" data-testid="ins-accrual-why">{rencana.alasan}</span>}
           </div>
           {msg && <div className="notice-bar success" data-testid="ins-accrual-msg"><span className="text-fs-12">{msg}</span></div>}
+          {(st?.dikeluarkan || []).length > 0 && (
+            <div className="notice-bar warning" data-testid="ins-accrual-excluded">
+              <div className="text-fs-12">
+                <p className="font-semibold">Komisi berikut tidak ikut diakru karena tidak bisa dibayar lewat gaji {pt}:</p>
+                <ul className="mt-1 space-y-0.5">
+                  {st.dikeluarkan.map((d) => (
+                    <li key={d.sales_id} data-testid={`ins-accrual-excluded-${d.sales_id}`}>
+                      {d.nama || "Sales"} · <span className="whitespace-nowrap">{formatCurrency(d.komisi)}</span> — {d.pesan}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

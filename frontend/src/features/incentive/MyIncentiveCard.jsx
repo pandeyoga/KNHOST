@@ -53,6 +53,18 @@ export function pilihanBulan(cur, n = 12) {
   return out;
 }
 
+/** G2-B (N1-a) — label periode kartu: `YYYY` → "Tahun 2026" (kartu tahunan dari Capaian), selain itu nama bulan. */
+export const labelPeriode = (p) => (/^\d{4}$/.test(String(p || "")) ? `Tahun ${p}` : formatPeriod(p));
+
+/** Pilihan periode kartu: tahun berjalan (Capaian tahunan) lalu 12 bulan terakhir. */
+export function pilihanPeriode(cur) {
+  const bulan = pilihanBulan(bulanIni());
+  const tahun = bulanIni().slice(0, 4);
+  const out = [{ value: tahun, label: labelPeriode(tahun) }, ...bulan];
+  if (cur && !out.some((o) => o.value === cur)) out.push({ value: cur, label: labelPeriode(cur) });
+  return out;
+}
+
 /** Persen satu desimal berkoma: 86.2 → "86,2 %"; kosong → "—". */
 export const persen = (v) => (v === null || v === undefined || v === "" ? "—" : `${formatDecimal(v, 1, 1)} %`);
 
@@ -186,20 +198,19 @@ export default function MyIncentiveCard({ variant = "page", hideWhenEmpty = fals
   const otomatis = data && !MODE_TANPA_MESIN.includes(data.mode) && data.auto_commission;
   const jam = jamWib(a.facts_as_of);
   const wadah = mobile ? "m-card p-3" : "section-card";
-  const bulan = pilihanBulan(bulanIni());
-  if (!bulan.some((o) => o.value === period)) bulan.push({ value: period, label: formatPeriod(period) });
+  const bulan = pilihanPeriode(period);
   return (
     <section className={wadah} data-testid={testId}>
       <div className={mobile ? "mb-2 flex items-center gap-2" : "section-head"}>
         <h2 className={`flex items-center gap-2 ${mobile ? "text-fs-16" : ""} font-bold text-kn-text`} data-testid={`${testId}-title`}>
           <Target size={16} className="shrink-0 text-kn-action" aria-hidden="true" />
-          Capaian &amp; Insentif Saya — {formatPeriod(period)}
+          Capaian &amp; Insentif Saya — {labelPeriode(period)}
         </h2>
       </div>
       <div className={mobile ? "space-y-2" : "section-body space-y-3"}>
         <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
           <div className={mobile ? "w-full" : "w-[220px]"}>
-            <label className="field-label" htmlFor={`${testId}-month`}>Bulan</label>
+            <label className="field-label" htmlFor={`${testId}-month`}>Periode</label>
             <KNSelect id={`${testId}-month`} data-testid={`${testId}-month`} value={period} onValueChange={gantiBulan}
               className={mobile ? "field kn-input-touch" : "field"} options={bulan} />
           </div>
@@ -227,6 +238,13 @@ export default function MyIncentiveCard({ variant = "page", hideWhenEmpty = fals
                 <div className="flex items-baseline justify-between gap-3 py-1.5" data-testid={`${testId}-auto`}>
                   <dt className="text-fs-13 font-semibold text-kn-text-2">Komisi berjalan (hitungan otomatis)</dt>
                   <dd className="text-fs-14 font-bold text-kn-text"><Rupiah v={data.auto_commission.mtd} /></dd>
+                </div>
+              )}
+              {otomatis && data.auto_commission.penerima && data.auto_commission.penerima.dibayar === false && (
+                <div className="pb-1.5" data-testid={`${testId}-not-paid`}>
+                  <dd className="text-fs-12 text-kn-warning-text">
+                    Tidak dibayar lewat gaji PT ini: {data.auto_commission.penerima.pesan}
+                  </dd>
                 </div>
               )}
             </dl>
