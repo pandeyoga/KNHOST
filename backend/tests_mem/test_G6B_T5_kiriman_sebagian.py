@@ -499,6 +499,25 @@ async def test_G6B_T5_U21_tutup_dengan_roll_kiriman_terjual_butuh_akun_selisih(k
     assert await wip_spk(db, mko) == 0.0
 
 
+async def test_G6B_T5_U22_kiriman_qc_mendapat_spk_inspeksi(klien, kepala_admin, db, rantai):
+    """Tinjauan G6-B T5 (probe P8; INV-QC-02): kiriman per kiriman pada langkah kain terakhir ber-QC membuka tugas QC
+    sendiri DAN SPK inspeksinya (jalur `makloon_receipt_qc.after_receipt` yang sama dengan penerimaan biasa); tag RFID
+    otomatis ikut pengaturan penerimaan yang ada."""
+    from services import inbound_qc_common as iqc
+    from services import inspection_service as ins
+    d = rantai
+    async with mode("per_kiriman"):
+        mko = await spk(klien, kepala_admin, db, d)
+        assert await iqc.qc_on_receipt_enabled(KSC), "prasyarat fixture: QC penerimaan aktif"
+        await kiriman(db, d, mko, 2_000)
+    k = (await langkah(db, mko))["partial_receipts"][0]
+    rq = k.get("receipt_qc") or {}
+    assert rq.get("required") and rq.get("task_ids")
+    assert rq.get("inspections") and all(x.get("task_id") in rq["task_ids"] for x in rq["inspections"])
+    for t in rq["task_ids"]:
+        assert await db[ins.COLL].find_one({"task_id": t}, {"_id": 0, "id": 1}) is not None, t
+
+
 def test_G6B_T5_U13_cetak_spk_menyebut_kiriman_jadi_stok():
     """Cetakan SPK (riwayat kiriman bertahap): kiriman per kiriman bukan "Digabung ke penerimaan akhir"."""
     from services.pdf_resolvers import _mko_partial_tables

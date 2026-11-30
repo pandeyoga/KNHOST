@@ -150,11 +150,15 @@ async def open_receipt_tasks(order: Dict[str, Any], step: Dict[str, Any], policy
     return state
 
 
-async def after_receipt(order: Dict[str, Any], seq: int, roll_ids: List[str], actor_name: str) -> Dict[str, Any]:
+async def after_receipt(order: Dict[str, Any], seq: int, roll_ids: List[str], actor_name: str, *,
+                        state: Optional[Dict[str, Any]] = None, simpan: bool = True) -> Dict[str, Any]:
     """SESUDAH penerimaan tersimpan (best-effort, tidak membatalkan penerimaan): SPK inspeksi per tugas QC +
-    tag RFID otomatis. Hasilnya ditulis ke `steps[].receipt_qc` supaya layar MKO menyebut nomor SPK-nya."""
+    tag RFID otomatis. Hasilnya ditulis ke `steps[].receipt_qc` supaya layar MKO menyebut nomor SPK-nya.
+
+    G6-B R1 (T5) — kiriman per kiriman memakai jalur yang SAMA: `state` = keadaan QC kiriman itu (tugas QC kiriman),
+    `simpan=False` = tidak menulis `steps[].receipt_qc` langkah (pemanggil menyimpannya di entri kiriman)."""
     step = next((s for s in order.get("steps") or [] if int(s.get("seq") or 0) == int(seq)), {})
-    state = dict(step.get("receipt_qc") or {})
+    state = dict(state if state is not None else (step.get("receipt_qc") or {}))
     actor = {"name": actor_name, "id": ""}
     if state.get("required"):
         found = []
@@ -177,8 +181,9 @@ async def after_receipt(order: Dict[str, Any], seq: int, roll_ids: List[str], ac
             state["rfid_tagged"] = tagged
     except Exception as exc:  # noqa: BLE001 — tag otomatis pelengkap; gagal → antrean tag manual
         logger.warning("Auto-RFID hasil makloon %s gagal: %s", order.get("id"), exc)
-    await db.makloon_orders.update_one({"id": order["id"]}, {"$set": {"steps.$[s].receipt_qc": state}},
-                                       array_filters=[{"s.seq": step.get("seq", seq)}])
+    if simpan:
+        await db.makloon_orders.update_one({"id": order["id"]}, {"$set": {"steps.$[s].receipt_qc": state}},
+                                           array_filters=[{"s.seq": step.get("seq", seq)}])
     return state
 
 

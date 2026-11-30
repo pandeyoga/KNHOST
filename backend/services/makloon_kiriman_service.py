@@ -311,6 +311,16 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
                                "number": order.get("mko_number", "")}, actor.get("name", ""))}
             prog["qc_done"] = True
             await simpan()
+        if rq.get("final") and not prog.get("after_done"):
+            # R1 (T5; INV-QC-02) — SPK inspeksi per tugas QC kiriman + tag RFID otomatis, jalur yang sama dengan
+            # penerimaan biasa (best-effort: gagal tidak membatalkan kiriman; tugas tetap terlihat di antrean QC).
+            try:
+                prog["receipt_qc"] = await mqc.after_receipt(order, int(seq), roll_ids, actor.get("name", ""),
+                                                             state=prog.get("receipt_qc") or {}, simpan=False)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("SPK inspeksi/RFID kiriman makloon %s gagal: %s", mko_id, exc)
+            prog["after_done"] = True
+            await simpan()
         now = now_iso()
         kir = {**{k: v for k, v in entry.items() if k != "posted"}, "mode": PER_KIRIMAN, "posted": True,
                "posted_at": now, "n": n, "fraction": round(f, 6), "consumed_qty": round(float(consumed.get(
