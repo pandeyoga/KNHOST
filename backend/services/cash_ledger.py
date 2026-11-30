@@ -43,6 +43,8 @@ REF_LABEL = {
     "fund_transfer": "Pindah Dana",                      # Kas & Bank 1 (Tugas 4) — pindah dana antar rekening satu PT
     "cash_count": "opname kas",                          # Kas & Bank 3 (C3) — kas penyesuaian selisih opname
     "tax_remittance": "setor pajak",                     # G1-B (TAX-S) — setor PPN / PPh 23 / PPh 4(2)
+    "supplier_prepayment": "uang muka pemasok",          # G5-B (E7 + VB-4) — bayar Uang Muka Pemasok (UMP)
+    "supplier_prepayment_return": "pengembalian uang muka pemasok",   # G5-B — kembali / jaminan kembali
 }
 
 #: Kas & Bank 1 (Tugas 5) — kategori kas manual "Transfer / Top-up" ditutup untuk kas manual BARU: setor tunai, isi kas

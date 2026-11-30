@@ -801,7 +801,9 @@ RESOURCE_LABEL["supplier_prepayment"] = "Uang Muka Pemasok"
 ACTION_LABEL.update({"supplier_prepayment.view": "Lihat uang muka pemasok dan lampirannya",
                      "supplier_prepayment.create": "Buat, ubah, ajukan, dan batalkan uang muka pemasok",
                      "supplier_prepayment.approve": "Setujui uang muka pemasok",
-                     "supplier_prepayment.reject": "Tolak uang muka pemasok"})
+                     "supplier_prepayment.reject": "Tolak uang muka pemasok",
+                     "supplier_prepayment.pay": "Bayar uang muka pemasok dan catat pengembaliannya"})
+SENSITIVE_ACTIONS[("supplier_prepayment", "pay")] = SENSITIVE_ACTIONS[("vendor_bill", "pay")]
 ACTION_LABEL.update({"vendor_biaya.view": "Lihat pemasok non-produk (pemasok biaya)",
                      "vendor_biaya.create": "Tambah pemasok non-produk",
                      "vendor_biaya.update": "Ubah pemasok non-produk dan jenis pemasok",

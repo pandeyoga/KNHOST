@@ -6,7 +6,7 @@ jenis hutang dokumen (403 berkalimat). PT dokumen baru = PT aktif sesi (N1); dok
 """
 from typing import Any, Dict
 
-from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -30,6 +30,14 @@ class UangMukaIsi(BaseModel):
 
 class _Alasan(BaseModel):
     notes: str = ""
+
+
+class _Bayar(BaseModel):
+    account_id: str = ""
+    txn_date: str = ""
+    method: str = "transfer"
+    notes: str = ""
+    bank_line_id: str = ""
 
 
 async def _dok(request: Request, ump_id: str) -> Dict[str, Any]:
@@ -102,6 +110,40 @@ async def reject_supplier_prepayment(ump_id: str, payload: _Alasan, request: Req
 async def cancel_supplier_prepayment(ump_id: str, payload: _Alasan, request: Request) -> Dict[str, Any]:
     actor = await require_any_permission(request, [("supplier_prepayment", "create"), ("expense_bill", "create")])
     return await sps.hiasi(await sps.batalkan(await _dok(request, ump_id), payload.notes, actor), actor)
+
+
+@router.post("/supplier-prepayments/{ump_id}/pay")
+async def pay_supplier_prepayment(ump_id: str, payload: _Bayar, request: Request) -> Dict[str, Any]:
+    """Bayar UMP yang disetujui (kas keluar + jurnal Dr uang muka / Cr kas). Dari mutasi bank (`bank_line_id`): baris
+    diperiksa & diklaim SEBELUM uang bergerak (rekening & nominal = mutasi), lalu ditautkan ke kasnya."""
+    actor = await require_any_permission(request, [("supplier_prepayment", "pay"), ("expense_bill", "pay")])
+    doc = await _dok(request, ump_id)
+    line_id = (payload.bank_line_id or "").strip()
+    klaim = ""
+    from services import bank_recon_service as brs
+    if line_id and doc.get("status") == "approved":
+        await sps.periksa_bayar(doc, payload.model_dump(), actor)   # PERIKSA dulu: klaim baris hanya bila bisa dibayar
+        try:
+            _ln, klaim = await brs.klaim_bayar_dari_mutasi(line_id, resolve_scope_ids(await entity_ctx(request)),
+                                                          untuk="uang muka pemasok", rekening=payload.account_id,
+                                                          nominal=doc.get("amount"))
+        except brs.HoldingConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        out = await sps.bayar(doc, payload.model_dump(), actor)
+    except BaseException:
+        if klaim:
+            await brs.lepas_klaim_bayar(line_id, klaim)
+        raise
+    if klaim:
+        kas_id = (out.get("pembayaran") or {}).get("cash_txn_id") or ""
+        out.update(await brs.tautkan_bayar_dari_mutasi(line_id, kas_id, actor.get("name", ""), klaim,
+                                                       resolve_scope_ids(await entity_ctx(request)),
+                                                       dokumen=f"uang muka {doc.get('number', '')}".strip()))
+    tambahan = {k: out[k] for k in ("warning", "replayed", "bank_line", "bank_line_error") if k in out}
+    return {**await sps.hiasi(out, actor), **tambahan}
 
 
 @router.post("/supplier-prepayments/{ump_id}/attachments")

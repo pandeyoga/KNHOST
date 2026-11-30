@@ -441,6 +441,114 @@ async def batalkan(doc: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> D
     return safe_doc(baru)
 
 
+# ─── Bayar (kontrak posting `02` §1) ──────────────────────────────────────────────────────────────────────────────────
+def _kas_niat(doc: Dict[str, Any], rek: Dict[str, Any], txn_date: str) -> Dict[str, Any]:
+    """Bentuk kas keluar pembayaran UMP untuk PERIKSA jurnal (`gl_service.preflight_cash`) — sama dengan yang dibuat
+    `cash_ledger.create_cash` (rujukan `supplier_prepayment`, id dokumen)."""
+    return {"direction": "out", "amount": _r(doc.get("amount")), "ref_type": "supplier_prepayment",
+            "ref_id": doc["id"], "entity_id": doc["entity_id"], "account_id": rek["account_id"],
+            "cash_type": rek["cash_type"], "txn_date": txn_date or now_iso(), "category": "uang muka pemasok"}
+
+
+async def periksa_bayar(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """PERIKSA tanpa tulisan apa pun: izin bayar jenis hutang, status disetujui, rekening aktif milik PT dokumen, cara
+    bayar, periode TANGGAL BAYAR, dan baris jurnal Dr akun uang muka (pembantu per jenis hutang) / Cr kas lolos
+    `preflight_cash` (akun aktif, pemetaan). → `{rek, txn_date, method}`."""
+    from services import cash_ledger
+    from services import gl_service as gl
+    from services import payment_method_service as pms
+    await periksa_izin(actor, doc, "pay")
+    if doc.get("status") != "approved":
+        raise HTTPException(status_code=409, detail=(f"Uang muka {doc.get('number', '')} berstatus "
+                                                     f"{STATUS_LABEL.get(doc.get('status'), doc.get('status'))} — hanya "
+                                                     "yang sudah disetujui yang bisa dibayar."))
+    ent = doc.get("entity_id") or ""
+    rek = await cash_ledger.periksa_rekening(ent, str(data.get("account_id") or "").strip(), "")
+    txn_date = _tanggal(str(data.get("txn_date") or ""), "Tanggal bayar")
+    try:
+        method = (await pms.wajib(ent, str(data.get("method") or "transfer"), arah="keluar"))["code"]
+    except pms.CaraBayarError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        await gl.preflight_cash(_kas_niat(doc, rek, txn_date))
+    except gl.ClosedPeriodError as exc:
+        raise HTTPException(status_code=409, detail=f"{exc} Tidak ada yang berubah.") from exc
+    except gl.JournalValidationError as exc:
+        raise HTTPException(status_code=409, detail=(f"Uang muka belum bisa dibayar: {exc}. Tidak ada yang "
+                                                     "berubah.")) from exc
+    return {"rek": rek, "txn_date": txn_date, "method": method}
+
+
+async def bayar(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Bayar UMP yang disetujui: PERIKSA → KLAIM dokumen (saga, syarat status + versi bacaan) → EFEK kas keluar lewat
+    pembuat kas satu pintu (id tetap dari rujukan `supplier_prepayment`/id UMP; jurnal Dr akun uang muka / Cr kas lewat
+    pintu tahan-gagal `post_cash_durable`) → SELESAI status dibayar + potret akun & kas, kunci dilepas.
+
+    Kirim ulang sesudah dibayar → dokumen yang sama (`replayed`). Jurnal kas gagal → kas tetap tercatat (uang sudah
+    keluar) bertanda gagal di Posting Gagal; UMP dibayar ber-`gl_status: failed` dan TIDAK dihitung buku pembantu sampai
+    jurnalnya terbit (penahan pindah saldo). Kas ditolak (`CashRejected`) → kunci dilepas, tidak ada tulisan."""
+    from dependencies import audit
+    from pymongo import ReturnDocument
+    from services import atomic_claim as saga
+    from services import cash_ledger
+    from services import gl_service as gl
+    if doc.get("status") == "paid" and (doc.get("pembayaran") or {}).get("cash_txn_id"):
+        await periksa_izin(actor, doc, "pay")
+        return {**safe_doc(doc), "replayed": True}
+    cek = await periksa_bayar(doc, data, actor)
+    rek, txn_date = cek["rek"], cek["txn_date"]
+    klaim = await saga.claim(COLL, doc["id"], "supplier_prepayment_pay",
+                             precondition={"status": "approved", "version": doc.get("version", 1)},
+                             actor=actor.get("name", ""))
+    token = klaim[saga.LOCK]["token"]
+    gagal_jurnal = ""
+    try:
+        txn = await cash_ledger.create_cash(
+            entity_id=doc["entity_id"], direction="out", amount=_r(doc.get("amount")), ref_type="supplier_prepayment",
+            ref_id=doc["id"], account_id=rek["account_id"], cash_type=rek["cash_type"], txn_date=txn_date,
+            category="uang muka pemasok",
+            description=(f"{LABEL_JENIS.get(doc.get('jenis'), 'Uang muka')} {doc.get('number', '')} — "
+                         f"{doc.get('pihak_nama', '')}").strip(),
+            actor=actor.get("name", ""),
+            extra={"counterparty_name": doc.get("pihak_nama", ""), "ref_number": doc.get("number", "")})
+    except cash_ledger.CashPostingError as exc:   # kas tersimpan, jurnal gagal (Posting Gagal) — uang sudah keluar
+        txn, gagal_jurnal = exc.txn, exc.error
+    except BaseException:
+        await saga.release(COLL, doc["id"], token)
+        raise
+    akun = await gl.akun_uang_muka_vendor(doc["entity_id"], ledger(doc))
+    bayar_isi = {"cash_txn_id": txn.get("id", ""), "cash_txn_number": txn.get("number", ""),
+                 "account_id": rek["account_id"], "cash_type": rek["cash_type"], "method": cek["method"],
+                 "txn_date": txn.get("txn_date") or txn_date, "notes": str(data.get("notes") or "").strip(),
+                 "paid_at": now_iso(), "paid_by": actor.get("name", ""), "paid_by_id": actor.get("id", "")}
+    baru = await db[COLL].find_one_and_update(
+        {"id": doc["id"], f"{saga.LOCK}.token": token},
+        {**saga.finish_set({"status": "paid", "pembayaran": bayar_isi, "akun_kode": akun,
+                            "gl_status": "failed" if gagal_jurnal else (txn.get("gl_status") or "posted"),
+                            "gl_error": gagal_jurnal, "updated_at": now_iso()}),
+         "$inc": {"version": 1},
+         "$push": {"timeline": timeline_entry("paid", "Dibayar", actor.get("name", ""),
+                                              f"{rupiah(doc.get('amount'))} · kas {txn.get('number', '')}"
+                                              + (" · jurnal gagal (Posting Gagal)" if gagal_jurnal else ""))}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not baru:   # kunci diambil alih (dilepas admin di sela) — kas sudah ada; bayar ulang menuntaskan pencatatannya
+        raise HTTPException(status_code=409, detail=("Kas uang muka sudah tercatat, tetapi dokumennya baru saja diproses "
+                                                     "pintu lain. Muat ulang lalu ulangi bayar untuk menuntaskannya."))
+    if doc.get("pihak_jenis") == "pemasok" and ledger(doc) == USAHA:
+        # `advance_balance` (keterangan lama, semua PT) ikut naik seperti kelebihan bayar `ap_advance` — dibaca penjaga
+        # lama pengembalian dana lewat kasus; buku pembantu per PT tetap sumber angka.
+        await db.suppliers.update_one({"id": doc["pihak_id"]}, {"$inc": {"advance_balance": _r(doc.get("amount"))},
+                                                                 "$set": {"updated_at": now_iso()}})
+    await audit(actor.get("name", ""), "supplier_prepayment_paid", "supplier_prepayment", doc["id"],
+                {"number": doc.get("number"), "amount": doc.get("amount"), "cash": txn.get("number", ""),
+                 "akun": akun, "gl_status": baru.get("gl_status")})
+    out = safe_doc(baru)
+    if gagal_jurnal:
+        out["warning"] = (f"Uang muka tercatat dibayar (kas {txn.get('number', '')}), tetapi jurnalnya belum terbit: "
+                          f"{gagal_jurnal}. Buka Keuangan › Posting Gagal untuk mengulang.")
+    return out
+
+
 # ─── Bacaan ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def hiasi(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Dokumen + label + aksi yang boleh dipakai pelaku (izin & status; kontrol dua orang dinilai pintunya)."""
@@ -469,6 +577,10 @@ async def hiasi(doc: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> 
             if await boleh("create"):
                 aksi.append("batal")
     d["aksi"] = aksi
+    kas_id = (d.get("pembayaran") or {}).get("cash_txn_id")
+    if kas_id:   # status jurnal terkini dari kasnya (ulang di Posting Gagal memperbarui kas, bukan dokumen ini)
+        kas = await db.cash_transactions.find_one({"id": kas_id}, {"_id": 0, "gl_status": 1, "gl_error": 1}) or {}
+        d["gl_status"], d["gl_error"] = kas.get("gl_status") or d.get("gl_status"), kas.get("gl_error") or ""
     return d
 
 

@@ -254,6 +254,8 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     # LB-T4 — Lapor Bayar: keputusan Finance atas laporan (uji: tests_mem/test_LB4_putus.py, terima ganda/bersamaan).
     ("payment_reports.py", "POST /payment-reports/{report_id}/terima"): ("service_cas", "LB-T4: find_one_and_update payment_reports berprasyarat status menunggu (atau memproses dengan klaim basi) → memproses ber-token (kalah → 409) SEBELUM create_receipt; kwitansi dicari dulu lewat rujukan balik payment_report_id (ada → dipakai, tidak menerbitkan kedua); gagal → kembali menunggu bersyarat token; selesai → diterima bersyarat token", "payment_report_service._klaim"),
     ("payment_reports.py", "POST /payment-reports/{report_id}/tolak"): ("service_cas", "LB-T4: find_one_and_update payment_reports berprasyarat status menunggu → ditolak (kalah → 409); tanpa uang, hanya notifikasi + audit sesudahnya", "payment_report_service.tolak"),
+    # G5-B (E7 + VB-4) — bayar Uang Muka Pemasok (uji: tests_mem/test_G5B_T3_bayar_ump.py U1/U3/U4/U6).
+    ("supplier_prepayments.py", "POST /supplier-prepayments/{ump_id}/pay"): ("service", "G5-B T3: PERIKSA tanpa tulisan (izin per jenis hutang, status, rekening, periode, akun) lalu klaim supplier_prepayments berprasyarat status approved + versi bacaan SEBELUM kas lahir; kas id tetap dari rujukan (create_cash); finish_set status paid bersyarat token; baris mutasi diklaim sebelum uang bergerak", "supplier_prepayment_service.bayar"),
 }
 
 MECHS = {"claim", "cas", "service", "service_cas", "compensate", "none", "unit"}

@@ -1320,7 +1320,7 @@ for _role, _mods in G4C_VB2_DEFAULT_PAIRS.items():
 # mencatat pengembalian. UMP ke pemasok non-produk memakai `expense_bill.*` yang sudah ada (izin per jenis hutang).
 # Penerima bawaan = Admin, Manajer (Finance lewat K-FIN-01); MD, gudang, sales tidak. Peran kustom ber-dasar
 # Finance/Manajer mengikuti bila modulnya belum diubah (M45, `bootstrap.sync_permission_modules`).
-G5B_UMP_ACTIONS = ("view", "create", "approve", "reject")
+G5B_UMP_ACTIONS = ("view", "create", "approve", "reject", "pay")
 G5B_UMP_DEFAULT_PAIRS = {r: {"supplier_prepayment": G5B_UMP_ACTIONS} for r in ("admin", "manager")}
 for _role, _mods in G5B_UMP_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
