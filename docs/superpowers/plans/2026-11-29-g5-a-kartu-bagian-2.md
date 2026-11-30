@@ -323,8 +323,10 @@ kwitansi belum pasti lain pesanan yang sama sebatas kas kwitansi itu di pesanan 
 kepadanya; sisa yang tidak bersandar kwitansi belum pasti mana pun dilepas (sandarannya uang pasti). Jadi membatalkan
 satu kwitansi tidak membuat bagian kwitansi belum pasti lain menjadi siap.
 
-**Nilai efektif entri (dibaca saat menghitung, idempoten):** kwitansi batal / tidak ada → 0; titipan tunai `disetor`/`batal`
-→ 0, `dipegang`/`sebagian` → min(nominal, sisa belum disetor), dokumen titipan hilang → nominal; non-tunai
+**Nilai efektif entri (dibaca saat menghitung, idempoten):** kwitansi batal / tidak ada → 0; titipan tunai `disetor` → 0,
+`dipegang`/`sebagian` → min(nominal, sisa belum disetor), titipan `batal` atau dokumen titipan hilang → NOMINAL
+(gagal-tertutup — R3 M4: titipan menjadi `batal` di langkah pertama pembatalan kwitansi, sebelum entrinya dicabut di
+tulisan penarikan titipan, jadi tidak ada jendela siap palsu; sesudah kwitansi berstatus batal nilainya 0); non-tunai
 `bank_verified` → 0, selain itu nominal. Pengaturan dasar bayar TIDAK dibaca ulang (kepastian dinilai saat uang masuk).
 
 **Peristiwa kepastian (idempoten, `customer_deposit_service.rapikan`):** setoran tunai diterima (`terima_setoran`) dan
