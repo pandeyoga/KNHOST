@@ -245,10 +245,6 @@
   "ar.default_credit_limit": [
    "bertanggal"
   ],
-  "ar.denda_rate_pct_per_month": [
-   "permission",
-   "bertanggal"
-  ],
   "ar.eksposur_giro_belum_cair": [
    "bertanggal"
   ],
@@ -256,10 +252,6 @@
    "bertanggal"
   ],
   "ar.eksposur_titipan_mengurangi": [
-   "bertanggal"
-  ],
-  "ar.grace_days": [
-   "permission",
    "bertanggal"
   ],
   "ar.izin_kredit_masa_berlaku_hari": [
@@ -1153,22 +1145,6 @@
    "bertanggal"
   ],
   "payment.kode_bayar_awalan": [
-   "bertanggal"
-  ],
-  "payment.penalty_base": [
-   "permission",
-   "bertanggal"
-  ],
-  "payment.penalty_cap_pct": [
-   "permission",
-   "bertanggal"
-  ],
-  "payment.penalty_min_amount": [
-   "permission",
-   "bertanggal"
-  ],
-  "payment.penalty_mode": [
-   "permission",
    "bertanggal"
   ],
   "payment.penalty_waive_approver_role": [

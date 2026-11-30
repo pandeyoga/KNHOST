@@ -262,7 +262,10 @@ E("ar.denda_rate_pct_per_month", group="pembayaran-pelanggan", section="denda", 
   impact="Mengubah nota denda dan kolom 'Denda' pada laporan Umur Piutang.",
   example="Outstanding Rp 10.000.000 · telat 45 hari · 2%/bulan → denda Rp 300.000",
   consumers=("services/penalty_service.py:penalty_policy", "services/ar_aging_service.py:get_ar_config"),
-  related=("ar.grace_days",), risk="medium")
+  related=("ar.grace_days",), risk="medium",
+  # G3-B (4d) — aturan denda bertanggal: nota dihitung dengan aturan yang berlaku pada TANGGAL HITUNGNYA, jadi bunga
+  # baru yang dijadwalkan tidak mengubah nota periode sebelumnya. Nilai lama tersimpan = nilai awal.
+  permission=("settings", "manage"), bertanggal=True, awal_dari_lama=True)
 
 E("ar.grace_days", group="pembayaran-pelanggan", section="denda", type="duration", default=0, min=0, max=180, step=1,
   unit="hari", scopes=("global", "entity"), simulate="ar_penalty",
@@ -272,7 +275,8 @@ E("ar.grace_days", group="pembayaran-pelanggan", section="denda", type="duration
   impact="Hari keterlambatan dikurangi masa tenggang sebelum denda dihitung.",
   example="Tenggang 7 hari · telat 10 hari → denda hanya dihitung 3 hari",
   consumers=("services/penalty_service.py:penalty_policy", "services/ar_aging_service.py:get_ar_config"),
-  related=("ar.denda_rate_pct_per_month",), risk="low")
+  related=("ar.denda_rate_pct_per_month",), risk="low",
+  permission=("settings", "manage"), bertanggal=True, awal_dari_lama=True)   # G3-B (4d) — aturan denda
 
 E("ar.aging_buckets", group="pembayaran-pelanggan", section="syarat-bayar", type="list", default=[30, 60, 90],
   scopes=("global", "entity"), simulate="ar_bucket",

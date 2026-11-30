@@ -25,6 +25,9 @@ GC = ("global", "entity", "customer")
 # lewat pengajuan perubahan kredit) — satu pemilik (`02` D1). Nilai lapisan pelanggan lama dipindah
 # `scripts/migrate_penalty_customer_layer.py`.
 _DENDA_PELANGGAN = " Untuk pelanggan tertentu, atur di kartu pelanggan (Aturan denda)."
+# G3-B (4d) — aturan HITUNG denda bertanggal (dibaca pada tanggal hitung nota, `penalty_service.penalty_policy`); nilai
+# lama tersimpan = nilai awal. Persetujuan bebas denda tidak bertanggal (wewenang saat diputus).
+_DENDA_BERTANGGAL = dict(permission=("settings", "manage"), bertanggal=True, awal_dari_lama=True)
 
 # ── Rencana pembayaran ──────────────────────────────────────────────────────
 # KP-T4 — alasan baku kunci persetujuan yang pindah ke Aturan Persetujuan.
@@ -221,7 +224,7 @@ E("payment.penalty_mode", group="pembayaran-pelanggan", section="denda", type="e
   impact="Menentukan apakah denda hasil pemindaian harian berjurnal atau tidak.",
   example="Usulan · cicilan telat 12 hari → nota denda DRAFT Rp 80.000 menunggu keputusan",
   consumers=("services/penalty_service.py:penalty_policy",), risk="high",
-  related=("ar.denda_rate_pct_per_month", "ar.grace_days", "payment.penalty_base"))
+  related=("ar.denda_rate_pct_per_month", "ar.grace_days", "payment.penalty_base"), **_DENDA_BERTANGGAL)
 
 E("payment.penalty_base", group="pembayaran-pelanggan", section="denda", type="enum", default="installment",
   options=({"value": "installment", "label": "Nilai cicilan yang telat"},
@@ -233,7 +236,7 @@ E("payment.penalty_base", group="pembayaran-pelanggan", section="denda", type="e
   impact="Mengubah besar denda pada nota yang terbentuk.",
   example="Basis cicilan · cicilan Rp 5.000.000 telat 30 hari · 2%/bulan → denda Rp 100.000",
   consumers=("services/penalty_service.py:penalty_policy",), risk="high",
-  related=("payment.penalty_mode", "payment.penalty_cap_pct"))
+  related=("payment.penalty_mode", "payment.penalty_cap_pct"), **_DENDA_BERTANGGAL)
 
 E("payment.penalty_cap_pct", group="pembayaran-pelanggan", section="denda", type="pct", default=0.0,
   min=0, max=100, step=1, unit="% dari dasar", scopes=G,
@@ -242,7 +245,7 @@ E("payment.penalty_cap_pct", group="pembayaran-pelanggan", section="denda", type
   impact="Melindungi hubungan dagang: denda tidak membengkak tanpa batas pada tunggakan lama.",
   example="Batas 10% · dasar Rp 5.000.000 → denda tidak akan melebihi Rp 500.000",
   consumers=("services/penalty_service.py:penalty_policy",), risk="medium",
-  related=("payment.penalty_base",))
+  related=("payment.penalty_base",), **_DENDA_BERTANGGAL)
 
 E("payment.penalty_min_amount", group="pembayaran-pelanggan", section="denda", type="money", default=10000,
   min=0, max=100000000, step=1000, unit="Rp", scopes=G,
@@ -251,7 +254,7 @@ E("payment.penalty_min_amount", group="pembayaran-pelanggan", section="denda", t
        "= semua denda dibuatkan nota.",
   impact="Mencegah antrean penuh nota denda receh.",
   example="Rp 10.000 · hasil hitung Rp 4.500 → tidak dibuatkan nota",
-  consumers=("services/penalty_service.py:penalty_policy",), risk="low")
+  consumers=("services/penalty_service.py:penalty_policy",), risk="low", **_DENDA_BERTANGGAL)
 
 E("payment.penalty_waive_requires_approval", group="pembayaran-pelanggan", section="denda", type="bool", default=True,
   scopes=G,
