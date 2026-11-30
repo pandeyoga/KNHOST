@@ -370,6 +370,10 @@ async def _reprice_order_line(order: Dict[str, Any], product_id: str, take: floa
         "grand_total": pricing["grand_total"], "approval_amount": pricing["grand_total"], "updated_at": now_iso()},
         "$push": {"timeline": {"event": "qty_adjusted", "label": "Panjang sample disesuaikan saat potong",
                                "actor": actor_name, "at": now_iso(), "note": note}}})
+    # G2-fix (tinjauan akhir uang M-2) — nilai pesanan berubah → jadwal tagihan & kode bayar disegarkan.
+    from services import billing_schedule_service as _bss
+    await _bss.kait_aman("panjang sample disesuaikan", _bss.on_order_changed, order["id"],
+                         {"id": "", "name": actor_name})
 
 
 async def payment_after_reprice(order_id: str, actor_name: str) -> Optional[Dict[str, Any]]:

@@ -67,8 +67,11 @@ async def _persist_pending(order_id: str, pa: List[Dict[str, Any]]) -> Dict[str,
     return safe_doc(updated)
 
 
-async def _recompute_so_totals(order: Dict[str, Any]) -> None:
-    """F5 — recompute pricing SO setelah harga item berubah (INVARIAN-SAFE)."""
+async def _recompute_so_totals(order: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> None:
+    """F5 — recompute pricing SO setelah harga item berubah (INVARIAN-SAFE).
+
+    G2-fix (tinjauan akhir uang M-2) — nilai pesanan berubah → jadwal tagihan & kode bayar disegarkan (`on_order_changed`,
+    kait aman), seperti amandemen/override: nominal kode tersimpan dan pemberitahuan "kirim ulang instruksi" ikut."""
     pricing = await compute_order_pricing(
         order.get("items", []), order.get("entity_id"),
         order.get("order_discount_percent", 0) or 0,
@@ -84,6 +87,8 @@ async def _recompute_so_totals(order: Dict[str, Any]) -> None:
         "grand_total": pricing["grand_total"], "approval_amount": pricing["grand_total"],
         "updated_at": now_iso(),
     }})
+    from services import billing_schedule_service as _bss
+    await _bss.kait_aman("harga khusus disetujui", _bss.on_order_changed, order["id"], actor)
 
 
 # ─── Sales: ajukan harga khusus (aksi di DETAIL SO) ──────────────────────────
@@ -368,7 +373,7 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
             items[idx]["price_source"] = "special_approval"
             await db.sales_orders.update_one({"id": order_id}, {"$set": {"items": items}})
             order["items"] = items
-            await _recompute_so_totals(order)
+            await _recompute_so_totals(order, actor)
             # UAT 24 Okt (P2.3) — baris pesanan khusus: harga nego ACC turun ke rincian harga OD & SKU eksklusif.
             from services import od_pricing_service as odp
             await odp.apply_nego(order, idx, entry, actor, old_price)
