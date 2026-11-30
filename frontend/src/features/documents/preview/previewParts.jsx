@@ -21,12 +21,14 @@ export function PreviewFacts({ items = [], testId = "doc-preview-facts" }) {
 
 const ALIGN = { right: "text-right", center: "text-center" };
 
-/** Tabel baris. `columns` = [{ key, label, align?, render?(row) }]; sel tanpa `render` menampilkan `row[key]`. */
-export function PreviewLines({ columns = [], rows = [], testId = "doc-preview-lines", empty = "Belum ada baris." }) {
+/** Tabel baris. `columns` = [{ key, label, align?, render?(row) }]; sel tanpa `render` menampilkan `row[key]`.
+ *  `dense` (G4-A, kartu pihak) — huruf 12 dan sel rapat untuk baris barang sebaris di bawah baris dokumen. */
+export function PreviewLines({ columns = [], rows = [], testId = "doc-preview-lines", empty = "Belum ada baris.", dense = false }) {
   if (!rows.length) return <p className="text-fs-12 text-kn-text-2" data-testid={`${testId}-empty`}>{empty}</p>;
+  const pad = dense ? "py-0.5" : "py-1.5";
   return (
     <div className="overflow-x-auto" data-testid={testId}>
-      <table className="w-full text-fs-13">
+      <table className={`w-full ${dense ? "text-fs-12" : "text-fs-13"}`}>
         <thead>
           <tr className="border-b border-kn-divider">
             {columns.map((c) => (
@@ -38,7 +40,7 @@ export function PreviewLines({ columns = [], rows = [], testId = "doc-preview-li
           {rows.map((r, idx) => (
             <tr key={r.id || r.line_id || r.product_id || idx} className="border-b border-kn-divider align-top last:border-0" data-testid={`${testId}-row-${idx}`}>
               {columns.map((c) => (
-                <td key={c.key} className={`py-1.5 pr-2 font-normal text-kn-text ${ALIGN[c.align] || "text-left"}`}>
+                <td key={c.key} className={`${pad} pr-2 font-normal text-kn-text ${ALIGN[c.align] || "text-left"}`}>
                   {c.render ? c.render(r) : r[c.key]}
                 </td>
               ))}
