@@ -294,8 +294,12 @@ async def add_attachment(report: Dict[str, Any], att: Dict[str, Any]) -> Dict[st
 
 async def penilaian_terima(report: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """G4-B T2 (D3) — penilaian empat mata Terima untuk layar, tanpa efek (`dual_control.periksa`, aturan & potret yang
-    SAMA dengan `terima`). → `{ditolak, pesan}`."""
+    SAMA dengan `terima`). → `{ditolak, pesan}`. Perbaikan G4 (M-7) — kwitansi laporan sudah tuntas = penuntasan, bukan
+    keputusan baru: tidak ditolak (sama dengan `terima`)."""
     from services import dual_control
+    kw = await _kwitansi_laporan(report.get("id") or "")
+    if kw and kw.get("effects_done") is not False:
+        return {"ditolak": False, "pesan": ""}
     res = await dual_control.periksa(AKSI_KONTROL, report, actor, report.get("entity_id") or "",
                                      nominal=float(report.get("amount") or 0), pengaju=[report.get("created_by")],
                                      dua_orang=dual_control.dua_orang_dari(report.get("kontrol_potret")))
@@ -572,7 +576,8 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
         raise HTTPException(status_code=409, detail=PESAN_DIAJUKAN_BATAL.format(nomor=order.get("number") or ""),
                             headers=dict(HEADER_ULANG))
     kelebihan = 0.0
-    if not await _kwitansi_laporan(report["id"]):   # pemulihan (kwitansi sudah ada) sudah tercatat di sisa tagihan
+    kw_awal = await _kwitansi_laporan(report["id"])
+    if not kw_awal:   # pemulihan (kwitansi sudah ada) sudah tercatat di sisa tagihan
         nominal = float(report.get("amount") or 0)
         if kelebihan_titipan and not bank_line:
             # G4-B T1 (D2) — sebelum klaim, tanpa tulisan: sisa 0 → 409 (tidak pernah alokasi FIFO ke pesanan lain)
@@ -584,11 +589,16 @@ async def terima(report: Dict[str, Any], order: Dict[str, Any], actor: Dict[str,
     # G4-B T2 (D3) — empat mata SESUDAH pemeriksaan tanpa tulisan lain dan SEBELUM klaim: pelapor tidak menerima laporannya
     # sendiri (403), kecuali izin putus sendiri / satu-satunya pemegang izin terima di PT (tercatat di jejak persetujuan).
     # Pelaku sistem mutasi bank (F1) bukan pelapor. Keputusan dua orang = potret saat laporan dibuat.
+    # Perbaikan G4 (M-7) — kwitansi laporan ini SUDAH tuntas (Terima sebelumnya oleh pemutus yang lolos D3 mati sebelum
+    # laporan ditandai diterima): mengulang Terima hanya menuntaskan keputusan itu memakai kwitansi yang ada (cabang
+    # pemulihan `lama` di bawah), bukan keputusan uang baru — D3 tidak diperiksa. Kwitansi setengah jadi / tidak ada →
+    # D3 tetap berlaku.
     from services import dual_control
-    await dual_control.tolak_bila_pelaku_sama("lapor_bayar", report, actor, report.get("entity_id") or "",
-                                              nominal=float(report.get("amount") or 0),
-                                              pengaju=[report.get("created_by")],
-                                              dua_orang=dual_control.dua_orang_dari(report.get("kontrol_potret")))
+    if not (kw_awal and kw_awal.get("effects_done") is not False):
+        await dual_control.tolak_bila_pelaku_sama("lapor_bayar", report, actor, report.get("entity_id") or "",
+                                                  nominal=float(report.get("amount") or 0),
+                                                  pengaju=[report.get("created_by")],
+                                                  dua_orang=dual_control.dua_orang_dari(report.get("kontrol_potret")))
     rep, token = await _klaim(report["id"], actor)
     lama = await _kwitansi_laporan(rep["id"])
     if lama and lama.get("effects_done") is False:
