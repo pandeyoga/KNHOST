@@ -989,6 +989,16 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     from services.makloon_ap_service import alasan_tolak_batal
     if tolak := await alasan_tolak_batal(bill):
         raise HTTPException(status_code=409, detail=tolak)
+    # G6-A T1 (butir parkir tinjauan akhir G4) — tagihan yang dipegang kontrabon aktif tidak dibatalkan dari sini
+    # (kontrabon buntu: bayarnya menolak tagihan batal). Diperiksa dini di sini dan diperiksa ULANG sesudah klaim di bawah
+    # (kontrabon yang lahir di sela; pola perbaikan G4 M-5 di `expense_bill_service.batalkan`).
+    from services import contra_bon_service as _cbs
+
+    def _dipegang(holder: Dict[str, Any]) -> HTTPException:
+        return HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
+                                                      "dulu dari kontrabon.")
+    if holder := await _cbs.active_holder_of(bill_id):
+        raise _dipegang(holder)
     if bill.get("status") == "posted":   # PK-37 (K-03) — pembatalan berjurnal pembalik: PERIKSA periode tanggal pembalik
         # Perbaikan G4 (I-2) — tanggal pembalik = `gl_service.tanggal_pembalik_tagihan` (jurnal asal maju → tanggalnya).
         from services import gl_service as _gl   # nama lokal: fungsi ini mengimpor `gl_service` lagi di bawah
@@ -999,9 +1009,14 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     # T-01 Opsi B (INV-ATOMIC-01) — klaim bill sebelum jurnal dibalik + PO disinkronkan;
     # dua "Batalkan" bersamaan tidak membalik jurnal dua kali. Status akhir ditulis finish_set.
     from services import atomic_claim as _saga
-    await _saga.claim("vendor_bills", bill_id, "vendor_bill_cancel",
-                      precondition={"status": bill.get("status"), "amount_paid": {"$not": {"$gt": 0.01}}},
-                      actor=actor["name"])
+    klaim = await _saga.claim("vendor_bills", bill_id, "vendor_bill_cancel",
+                              precondition={"status": bill.get("status"), "amount_paid": {"$not": {"$gt": 0.01}}},
+                              actor=actor["name"])
+    # G6-A T1 — pemegang diperiksa SESUDAH klaim: kontrabon yang lahir sesudah klaim melihat kunci `vendor_bill_cancel`
+    # dan mundur (`contra_bon_service.create`/`_mundur_bila_bentrok`), yang lahir di sela terlihat di sini.
+    if holder := await _cbs.active_holder_of(bill_id):
+        await _saga.release("vendor_bills", bill_id, ((klaim or {}).get(_saga.LOCK) or {}).get("token", ""))
+        raise _dipegang(holder)
     # S#074 (VB-CANCEL-GL): balik jurnal bila bill sudah posted (kembalikan saldo Hutang/GR-IR/PPN)
     if bill.get("status") == "posted":
         from services import gl_service
