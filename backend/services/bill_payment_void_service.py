@@ -140,9 +140,14 @@ async def jalankan(bill: Dict[str, Any], rencana: Dict[str, Any], alasan: str, a
             await _lepas()
             raise HTTPException(status_code=409, detail=str(exc)) from exc
     amount = round(float(pay.get("amount") or 0), 2)
+    # Tinjauan akhir G6 (kursi tutup M-4) — status bayar sesudah batal dihitung `bill_financials` (sisa pembayaran lain
+    # tetap dihitung: "partial"), bukan selalu "unpaid". Dibaca di bawah kunci tagihan (pembayar lain mengklaim kunci sama).
+    from services.vendor_bill_service import bill_financials
+    kini_bill = await db[COLL].find_one({"id": bill["id"]}, {"_id": 0}) or bill
+    sesudah = {**kini_bill, "amount_paid": round(float(kini_bill.get("amount_paid") or 0) - amount, 2)}
     ubah = {"payments.$.voided": True, "payments.$.voided_at": now_iso(), "payments.$.voided_by": nama,
             "payments.$.void_reason": alasan, "payments.$.void_journal_entry_id": rev.get("id", ""),
-            "status": "posted", "payment_status": "unpaid", "updated_at": now_iso()}
+            "status": "posted", "payment_status": bill_financials(sesudah)["payment_status"], "updated_at": now_iso()}
     perubahan: Dict[str, Any] = _saga.finish_set(ubah) if sendiri else {"$set": ubah}
     perubahan["$inc"] = {"amount_paid": -amount}
     perubahan["$push"] = {"timeline": timeline_entry("payment_voided", label, nama, f"{rupiah(amount)} · {alasan}")}

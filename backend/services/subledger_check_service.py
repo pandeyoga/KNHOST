@@ -9,7 +9,7 @@ per buku pembantu, saldo akun buku besar vs Σ buku pembantu per pihak.
 | piutang_denda | `penjualan.piutang_denda` | nota denda terbit/disesuaikan − terbayar (INV-PEN-03) |
 | titipan | `penjualan.uang_muka_pelanggan` | Laporan Uang Muka Pelanggan per PT: uang muka pesanan + titipan per PT (G5-A) |
 | saldo_kredit | `retur.store_credit` | Σ buku saldo kredit per pelanggan per PT |
-| hutang_usaha | `pembelian.hutang` | sisa tagihan berhutang usaha − nota debit retur beli belum dipotong |
+| hutang_usaha | `pembelian.hutang` | sisa tagihan berhutang usaha − nota debit terbuka (`nota_debit_terbuka`, rumus G6-A) |
 | hutang_biaya | `hutang.biaya` | sisa tagihan biaya (G4-C; dipisah per jenis hutang — DP-K10) |
 | uang_muka_pemasok | `hutang.uang_muka_pemasok` | buku pembantu uang muka pemasok kolam usaha (`supplier_advance_service`) |
 | uang_muka_vendor_biaya | `hutang.uang_muka_vendor_biaya` | kolam biaya (uang muka & jaminan vendor non-produk) |
@@ -75,10 +75,22 @@ def _baru() -> Dict[str, Any]:
             "tanpa_je": {}, "rekon": 0}
 
 
+#: Buku yang buku pembantunya punya potret per tanggal (buku besar dibaca ≤ tanggal cek). Buku lain dibaca TANPA batas
+#: tanggal, sama dengan buku pembantunya (keadaan sekarang, termasuk dokumen bertanggal maju) dan dengan rekonsiliasi
+#: hutang G6-A (tinjauan akhir G6, kursi pihak I-2).
+BUKU_PER_TANGGAL = frozenset({"piutang"})
+
+
+def _batas_tanggal(buku: str, tanggal: str) -> Optional[str]:
+    """Batas tanggal buku besar untuk `buku`: `tanggal` bagi buku berpotret per tanggal, selain itu None (tanpa batas)."""
+    return tanggal if buku in BUKU_PER_TANGGAL else None
+
+
 async def _buku_besar(entity_id: str, tanggal: str, kode: Dict[str, List[str]],
                       kode_1400: List[str]) -> Dict[str, Dict[str, Any]]:
-    """Satu lintasan jurnal PT (tidak-void, tanggal ≤ `tanggal`) di semua akun buku → per buku: `per_pihak` {id: sen},
-    `terjelaskan` {sebab: sen}, `tanpa` (baris akun pihak tanpa ID pihak), `rekon` (Σ yang dihitung per pihak/sebab)."""
+    """Satu lintasan jurnal PT (tidak-void) di semua akun buku → per buku: `per_pihak` {id: sen}, `terjelaskan`
+    {sebab: sen}, `tanpa` (baris akun pihak tanpa ID pihak), `rekon` (Σ yang dihitung per pihak/sebab). Batas tanggal per
+    buku (`_batas_tanggal`): piutang ≤ `tanggal`, buku lain tanpa batas."""
     per_kode: Dict[str, List[str]] = {}
     for buku, codes in kode.items():
         for c in codes:
@@ -87,8 +99,8 @@ async def _buku_besar(entity_id: str, tanggal: str, kode: Dict[str, List[str]],
     out = {b: _baru() for b in BUKU}
     if not semua:
         return out
-    q = {"entity_id": entity_id, "status": {"$ne": "void"}, "lines.account_code": {"$in": semua},
-         "date": {"$lte": f"{tanggal}T23:59:59.999999"}}
+    q = {"entity_id": entity_id, "status": {"$ne": "void"}, "lines.account_code": {"$in": semua}}
+    akhir = f"{tanggal}T23:59:59.999999"
     # Per kelompok (`KELOMPOK_JURNAL`) supaya PT berjurnal banyak tidak dimuat sekaligus; dokumen sumber dimuat per kelompok.
     # Tanpa urutan (penjumlahan; `sort` tanpa indeks = urut blok seluruh jurnal PT di server — tinjauan T7 minor).
     batch: List[Dict[str, Any]] = []
@@ -96,10 +108,10 @@ async def _buku_besar(entity_id: str, tanggal: str, kode: Dict[str, List[str]],
     async for je in db.journal_entries.find(q, {"_id": 0}):
         batch.append(je)
         if len(batch) >= KELOMPOK_JURNAL:
-            await _proses(batch, out, per_kode, kode_1400, pasangan)
+            await _proses(batch, out, per_kode, kode_1400, pasangan, akhir)
             batch = []
     if batch:
-        await _proses(batch, out, per_kode, kode_1400, pasangan)
+        await _proses(batch, out, per_kode, kode_1400, pasangan, akhir)
     for o in out.values():
         # Putaran 1 (tinjauan T7 I3) — jurnal tanpa pihak dan pembaliknya (keduanya ≤ tanggal) saling meniadakan.
         for rev, asal in pasangan:
@@ -116,7 +128,7 @@ async def _buku_besar(entity_id: str, tanggal: str, kode: Dict[str, List[str]],
 
 
 async def _proses(jurnal: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]], per_kode: Dict[str, List[str]],
-                  kode_1400: List[str], pasangan: List[Tuple[str, str]]) -> None:
+                  kode_1400: List[str], pasangan: List[Tuple[str, str]], akhir: str) -> None:
     from services import gl_service as gl
     from services import party_resolver as pr
     cache: Dict[Tuple[str, str], Any] = {}
@@ -130,6 +142,7 @@ async def _proses(jurnal: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]], 
         if (je.get("ref") or {}).get("reverses_entry_id") and je.get("id"):
             pasangan.append((je["id"], je["ref"]["reverses_entry_id"]))
         campuran = st in pr.CAMPURAN_PEMASOK
+        sesudah = str(je.get("date") or "") > akhir   # bertanggal sesudah tanggal cek: hanya buku tanpa batas tanggal
         dok: Optional[Dict[str, str]] = None
         um_1400: Optional[bool] = None
         for ln in je.get("lines") or []:
@@ -145,6 +158,8 @@ async def _proses(jurnal: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]], 
                     bukus.append("uang_muka_pemasok")
             for buku in bukus:
                 _label, _key, jenis, tanda = BUKU[buku]
+                if sesudah and buku in BUKU_PER_TANGGAL:
+                    continue
                 if campuran and buku == "uang_muka_pemasok":
                     continue   # reklas pindah saldo: per pemasok bersih nol (rekening koran pemasok G5-A)
                 sen = (to_cents(float(ln.get("debit") or 0)) - to_cents(float(ln.get("credit") or 0))) * tanda
@@ -178,9 +193,48 @@ def _tambah(d: Dict[str, int], pid: str, sen: int) -> None:
         d[pid] = d.get(pid, 0) + sen
 
 
+async def nota_debit_terbuka(entity_id: str) -> Dict[str, Dict[str, Any]]:
+    """Nota debit (retur beli) yang sudah menurunkan akun hutang tetapi belum menurunkan sisa tagihan mana pun — rumus
+    SAMA dengan rekonsiliasi hutang G6-A / PK-41 (`routers.vendor_bills._ap_reconciliation` `debit_notes_open`, butir
+    tutup buku `hutang_cocok`): per retur = Σ (debit − kredit) akun hutang usaha (`pembelian.hutang`, semua kode yang pernah
+    dipakai PT) jurnal `purchase_return` / `purchase_return_reversal` retur itu − Σ potongan retur itu di kontrabon
+    berstatus `paid` (potongan baru memotong tagihan saat kontrabonnya LUNAS), paling kecil 0. Semua tanggal (sama dengan
+    rekonsiliasi G6-A). → {id retur: {"sen", "supplier_id"}} (hanya yang > 0).
+
+    Tinjauan akhir G6 (kursi pihak I-1) — dulu cek harian memakai `contra_bon_service.used_deduction_refs` (kontrabon
+    draf/diajukan/disetujui/dijadwalkan/lunas) sehingga retur di kontrabon yang belum lunas membuat MERAH palsu."""
+    from services.gl_mapping_service import known_codes
+    kode = set(await known_codes("pembelian.hutang", entity_id or None))
+    per: Dict[str, int] = {}
+    async for je in db.journal_entries.find(
+            {"entity_id": entity_id, "status": {"$ne": "void"},
+             "source_type": {"$in": ["purchase_return", "purchase_return_reversal"]}},
+            {"_id": 0, "source_id": 1, "lines": 1}):
+        sen = sum(to_cents(float(ln.get("debit") or 0)) - to_cents(float(ln.get("credit") or 0))
+                  for ln in je.get("lines") or [] if ln.get("account_code") in kode)
+        if sen:
+            rid = je.get("source_id") or ""
+            per[rid] = per.get(rid, 0) + sen
+    if not per:
+        return {}
+    dipotong: Dict[str, int] = {}
+    async for cb in db.contra_bons.find({"status": "paid", "deductions.ref_id": {"$in": list(per)}},
+                                        {"_id": 0, "deductions": 1}):
+        for d in cb.get("deductions") or []:
+            if d.get("kind") == "purchase_return" and d.get("ref_id") in per:
+                dipotong[d["ref_id"]] = dipotong.get(d["ref_id"], 0) + to_cents(float(d.get("amount") or 0))
+    pemasok = {r["id"]: r.get("supplier_id") or "" async for r in db.purchase_returns.find(
+        {"id": {"$in": list(per)}}, {"_id": 0, "id": 1, "supplier_id": 1})}
+    out: Dict[str, Dict[str, Any]] = {}
+    for rid, sen in per.items():
+        sisa = max(0, sen - dipotong.get(rid, 0))
+        if sisa:
+            out[rid] = {"sen": sisa, "supplier_id": pemasok.get(rid, "")}
+    return out
+
+
 async def _pembantu(entity_id: str, tanggal: str) -> Dict[str, Dict[str, int]]:
     from services import advance_report_service as ars
-    from services import contra_bon_service as cbsvc
     from services import customer_balance_service as cbs
     from services import penalty_service as pen
     from services import supplier_advance_service as sas
@@ -202,15 +256,8 @@ async def _pembantu(entity_id: str, tanggal: str) -> Dict[str, Dict[str, int]]:
         b = item["bill"]
         buku = "hutang_biaya" if str(b.get("ap_ledger") or "") == "biaya" else "hutang_usaha"
         _tambah(out[buku], b.get("supplier_id") or "", to_cents(item["fin"]["outstanding"]))
-    dipakai = await cbsvc.used_deduction_refs()
-    async for r in db.purchase_returns.find({"entity_id": entity_id, "status": "approved",
-                                             "supplier_outcome": "ap_credit"}, {"_id": 0}):
-        if r.get("ap_basis") in ("gr_ir", "kas"):
-            continue   # jurnal retur tidak mendebit hutang (PK-28)
-        total = r.get("grand_total") if r.get("grand_total") not in (None, "") else r.get("total_amount")
-        sisa = to_cents(float(total or 0)) - to_cents(float((dipakai.get(r["id"]) or {}).get("amount") or 0))
-        if sisa > 0:
-            _tambah(out["hutang_usaha"], r.get("supplier_id") or "", -sisa)
+    for nota in (await nota_debit_terbuka(entity_id)).values():   # satu rumus dengan rekonsiliasi hutang G6-A
+        _tambah(out["hutang_usaha"], nota["supplier_id"], -nota["sen"])
     for buku, kolam in (("uang_muka_pemasok", sas.USAHA), ("uang_muka_vendor_biaya", sas.BIAYA)):
         for row in (await sas.subledger(entity_id, kolam)).get("baris") or []:
             _tambah(out[buku], row.get("supplier_id") or "", to_cents(row.get("sisa")))
@@ -266,7 +313,11 @@ async def periksa(entity_id: str, tanggal: str = "", *, simpan: bool = True) -> 
     Putaran 1 (tinjauan T7 I2, pilihan dicatat): pembaca buku pembantu denda, titipan, saldo kredit, hutang, dan uang
     muka pemasok hanya membaca keadaan SEKARANG (hanya piutang yang punya pembaca per tanggal), jadi menilai tanggal
     lampau akan membandingkan buku besar per tanggal itu dengan buku pembantu per sekarang (merah palsu). `tanggal` selain
-    hari ini → `ValueError` (`PESAN_HANYA_HARI_INI`); butir tutup buku memakai cek hari ini (`butir_tutup_buku`)."""
+    hari ini → `ValueError` (`PESAN_HANYA_HARI_INI`); butir tutup buku memakai cek hari ini (`butir_tutup_buku`).
+
+    Tinjauan akhir G6 (kursi pihak I-2) — buku selain piutang membaca buku besar TANPA batas tanggal (`_batas_tanggal`),
+    sama dengan buku pembantunya yang memuat dokumen bertanggal maju (tagihan biaya, kas, potongan kontrabon) dan dengan
+    rekonsiliasi hutang G6-A; piutang tetap ≤ hari ini (pembantunya per tanggal)."""
     from services import report_basis as rb
     from services import supplier_advance_mode as mode
     from services.book_date import tanggal_buku
@@ -286,7 +337,8 @@ async def periksa(entity_id: str, tanggal: str = "", *, simpan: bool = True) -> 
     for buku, (label, key, _jenis, tanda) in BUKU.items():
         g, s = gl_buku[buku], pembantu[buku]
         lewat = buku == "uang_muka_pemasok" and not pindah
-        akun_sen = g["rekon"] if lewat else await rb.saldo_akun_sen(key, [entity_id], tgl, kredit=tanda < 0)
+        akun_sen = g["rekon"] if lewat else await rb.saldo_akun_sen(key, [entity_id], _batas_tanggal(buku, tgl),
+                                                                   kredit=tanda < 0)
         pembantu_sen = sum(s.values())
         selisih = akun_sen - pembantu_sen
         terjelaskan = {k: v for k, v in g["terjelaskan"].items() if v}
@@ -405,15 +457,20 @@ async def job_cek_buku_pembantu() -> Dict[str, Any]:
 
 async def butir_tutup_buku(entity_id: str, tanggal: str = "") -> Dict[str, Any]:
     """Titik sambung butir tutup buku `buku_pembantu_cocok` (rancangan §6; wilayah G6-A): peringatan, tidak menahan.
-    → `{"status": "ok" | "warn", "value": status PT, "detail": kalimat}`.
+    → `{"status": "ok" | "warn", "value": status PT, "detail": kalimat, "rincian": {dinilai_per, buku[]}}`.
 
     Putaran 1 — `tanggal` (akhir periode yang ditutup) TIDAK dipakai menilai: buku besar dan buku pembantu sama-sama
     dibaca per HARI INI (sumber yang konsisten; lihat `periksa`), dan kalimatnya menyebut itu."""
     hasil = await periksa(entity_id, simpan=False)
     buruk = [b for b in hasil["buku"] if b["status"] in ("kuning", "merah")]
     per = f"per hari ini ({hasil['tanggal']})"
+    # Tinjauan akhir G6 (kursi pihak I-3) — angka per buku untuk butir daftar periksa (`closing_checklist`
+    # `buku_pembantu_cocok`); disamarkan registri nominal (jenis `tutup_buku` → butir → `cek_buku_pembantu`).
+    rincian = {"dinilai_per": hasil["tanggal"],
+               "buku": [{k: b[k] for k in ("buku", "label", "status", "saldo_akun", "saldo_pembantu", "selisih",
+                                           "tak_terjelaskan")} for b in buruk]}
     if not buruk:
-        return {"status": "ok", "value": hasil["status"],
+        return {"status": "ok", "value": hasil["status"], "rincian": rincian,
                 "detail": f"Semua buku pembantu cocok dengan buku besar {per}."}
-    return {"status": "warn", "value": hasil["status"],
+    return {"status": "warn", "value": hasil["status"], "rincian": rincian,
             "detail": f"Belum cocok {per}: " + ", ".join(f"{b['label']} ({b['status']})" for b in buruk) + "."}

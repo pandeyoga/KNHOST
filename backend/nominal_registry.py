@@ -478,7 +478,9 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "rekon_wip": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": KUNCI_REKON_WIP, "pola": False,
                   "teks": True},
     "tutup_buku": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_TUTUP_BUKU, "pola": False, "teks": True,
-                   "butir": {"wip_makloon_cocok": "butir_rekon_wip", "stok_cocok": "butir_nilai_stok"}},
+                   "butir": {"wip_makloon_cocok": "butir_rekon_wip", "stok_cocok": "butir_nilai_stok",
+                             # tinjauan akhir G6 (pihak I-3) — angka cek harian buku pembantu per buku
+                             "buku_pembantu_cocok": "cek_buku_pembantu"}},
     "butir_rekon_wip": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": KUNCI_BUTIR_REKON_WIP, "pola": False,
                         "teks": True},
     # Putaran perbaikan 1 R1.8 (putusan lead) — butir `stok_cocok`: nilai stok vs akun persediaan = harga pokok.

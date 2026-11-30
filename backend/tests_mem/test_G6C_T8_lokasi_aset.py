@@ -6,6 +6,8 @@ mencatat riwayat {dari, ke, pemegang lama/baru, tanggal, catatan}; lokasi diubah
 Fixture: dua lokasi uji disisipkan langsung; aset dibuat lewat API dengan sumber "Dibeli secara hutang" (PT uji
 menyalakan jalur lama + pemetaan 2-1900) supaya tanpa kas.
 """
+import datetime as dt
+
 import pytest
 
 from pembantu import AKTOR_UJI, buka_sumber_hutang, pt_uji
@@ -13,6 +15,18 @@ from pembantu import AKTOR_UJI, buka_sumber_hutang, pt_uji
 pytestmark = pytest.mark.anyio
 SOR, BJR = "site_g6ct8_sor", "site_g6ct8_bjr"
 URL = "/api/fixed-assets"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _hari_ini_tetap():
+    """Tinjauan akhir G6 I-1 — "hari ini" tanggal buku (WIB) dibekukan 20 Nov 2026 untuk seluruh modul: aset diperoleh
+    2026-11-02 lalu dilepas TANPA tanggal (= hari ini). Mulai Desember November belum disusutkan, sehingga Lepas 409
+    "penyusutan tertinggal" (R1.9, ruling T11 — perilaku benar). Satu sumber "hari ini" = `book_date._sekarang`."""
+    from services import book_date
+    beku = dt.datetime(2026, 11, 20, 10, 0, tzinfo=book_date.WIB).astimezone(dt.timezone.utc)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(book_date, "_sekarang", lambda: beku)
+        yield
 
 
 @pytest.fixture(scope="module")

@@ -1005,8 +1005,16 @@ async def test_KB4_3_A10_buku_pembantu_tanpa_pemeriksaan_pt_luas(db, dunia, monk
     monkeypatch.setattr(gl, "jurnal_uang_muka_pemasok", _hitung)
     await sas.subledger(p)
     await sas.uang_muka_terbuka(p)
-    await ceklis.build("month", HARI_INI[:7], p)
     assert n["n"] == 0
+    # Tinjauan akhir G6 (pihak I-3) — daftar periksa kini memuat butir `buku_pembantu_cocok` = cek harian G6-D, pemindai
+    # jurnal PT-luas menurut rancangan (§6) yang menggolongkan baris 1-1400. Pembenar: panggilan selama `build` = panggilan
+    # cek harian itu sendiri; butir lain (uang muka, hutang, dst.) tetap 0.
+    from services import subledger_check_service as slc
+    await slc.periksa(p, simpan=False)
+    n_cek, n["n"] = n["n"], 0
+    await ceklis.build("month", HARI_INI[:7], p)
+    assert n["n"] == n_cek
+    n["n"] = 0
     assert [x["jenis"] for x in await sas.penahan(p)] == ["pembalik_tertunda"] and n["n"] == 1
 
 

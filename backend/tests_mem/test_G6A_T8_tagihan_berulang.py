@@ -36,6 +36,18 @@ def _bulan_ini() -> str:
     return tanggal_buku()[:7]
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _hari_ini_tetap():
+    """Tinjauan akhir G6 I-1 — "hari ini" tanggal buku (WIB) dibekukan 20 Nov 2026 untuk seluruh modul: tanggal lahir
+    di uji ini tertulis mati (Nov 2026–Feb 2027), dan templat bermula `_bulan_ini()`. Tanpa ini modul merah permanen
+    sejak 1 Des 2026 WIB. Satu sumber "hari ini" produk = `services.book_date._sekarang` (`periodic_posting`)."""
+    from services import book_date
+    beku = dt.datetime(2026, 11, 20, 10, 0, tzinfo=book_date.WIB).astimezone(dt.timezone.utc)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(book_date, "_sekarang", lambda: beku)
+        yield
+
+
 @pytest.fixture(scope="module")
 async def siap(klien, kepala_admin):
     if S:
