@@ -50,21 +50,28 @@ export const isComingSoonView = (view) =>
   typeof view === "string" && view.startsWith("cs-") && !LIVE_CS_VIEWS.includes(view);
 export const isHomeView = (view) => HOME_VIEWS.includes(view);
 
-// view → hubId (untuk render tab bar & highlight sidebar)
-const HUB_VIEW_INDEX = (() => {
+// view → hubId (untuk render tab bar & highlight sidebar). G4-B T5 (B12) — view yang ada di LEBIH dari satu hub (mis.
+// `kas-per-rekening`: tab tersembunyi Kas & Bank + tab Akuntansi › Buku Besar): hub UTAMA = hub pertama di HUB_TABS;
+// `HUB_VIEW_ALL` memuat semuanya (urut HUB_TABS).
+const HUB_VIEW_ALL = (() => {
   const idx = {};
   for (const [hubId, tabs] of Object.entries(HUB_TABS)) {
-    tabs.forEach((t) => { idx[t.view] = hubId; });
+    tabs.forEach((t) => { (idx[t.view] = idx[t.view] || []).includes(hubId) || idx[t.view].push(hubId); });
+  }
+  return idx;
+})();
+const HUB_VIEW_INDEX = Object.fromEntries(Object.entries(HUB_VIEW_ALL).map(([v, hubs]) => [v, hubs[0]]));
+// id menu → hub yang dibukanya (bilah tab mengikuti menu aktif bila view ada di hub menu itu).
+const NAV_HUB = (() => {
+  const idx = {};
+  for (const entry of NAV_STRUCTURE) {
+    const items = entry.type === "standalone" ? [entry] : (entry.items || []).filter((i) => !isNavHeading(i));
+    items.forEach((i) => { if (i.hub) idx[i.id] = i.hub; });
   }
   return idx;
 })();
 
-export function hubForView(view, role) {
-  if (view === 'product-templates') view = 'md-products';
-  // Fase 3 · P1 — id lama yang kini alias (tanpa tab sendiri) memakai bilah tab hub layar utamanya.
-  if (!HUB_VIEW_INDEX[view] && resolveAlias(view)) view = resolveAlias(view).to;
-  const hubId = HUB_VIEW_INDEX[view];
-  if (!hubId) return null;
+function hubInfo(hubId, view, role) {
   const tabs = hubTabsForRole(hubId, role);
   // Tab `hidden` (alias deep-link) tetap sah bila perannya boleh — tab bar memakai tab yang tampil.
   const own = (HUB_TABS[hubId] || []).find((t) => t.view === view);
@@ -72,6 +79,23 @@ export function hubForView(view, role) {
   if (!tabs.length || !allowed) return null;
   // Alias hidden menyorot tab induknya (`aliasOf`) agar posisi pengguna tetap terlihat.
   return { hubId, tabs, activeTab: own?.hidden ? own.aliasOf || view : view };
+}
+
+/** Bilah tab untuk view aktif. `navId` (opsional, G4-B T5) = menu yang sedang dibuka: bila view juga tab di hub menu itu,
+ *  hub itu yang dipakai; selain itu hub utama, lalu hub lain yang memuat view itu dan boleh bagi peran ini. */
+export function hubForView(view, role, navId) {
+  if (view === 'product-templates') view = 'md-products';
+  // Fase 3 · P1 — id lama yang kini alias (tanpa tab sendiri) memakai bilah tab hub layar utamanya.
+  if (!HUB_VIEW_INDEX[view] && resolveAlias(view)) view = resolveAlias(view).to;
+  const hubs = HUB_VIEW_ALL[view] || [];
+  if (!hubs.length) return null;
+  const navHub = navId ? NAV_HUB[navId] : "";
+  const order = navHub && hubs.includes(navHub) ? [navHub, ...hubs.filter((h) => h !== navHub)] : hubs;
+  for (const hubId of order) {
+    const info = hubInfo(hubId, view, role);
+    if (info) return info;
+  }
+  return null;
 }
 
 // Untuk item hub: view default = tab pertama yang boleh diakses role tsb.

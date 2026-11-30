@@ -35,7 +35,8 @@ test("Akuntansi penuh: Buku Besar, Tutup Buku (Buka Periode, Posting Gagal), Lap
   const m = menu("cr_accounting");
   expect(Object.keys(m.akuntansi)).toEqual(["ledger", "closing", "fin-reports", "fixed-assets"]);
   expect(m.akuntansi.closing).toEqual(["closing", "period-unlock", "posting-failures"]);
-  expect(m.akuntansi.ledger).toEqual(["general-ledger", "chart-of-accounts"]);
+  // G4-B T5 (keputusan pemilik B12) — modul Akuntansi membuka alat Akun per Rekening dari Buku Besar (tanpa Kas & Bank).
+  expect(m.akuntansi.ledger).toEqual(["general-ledger", "chart-of-accounts", "kas-per-rekening"]);
   expect(m.akuntansi["tax-hub"]).toBeUndefined();
   // G2-C2 (12-IZ-01, M43 b) — pintu Meja Keuangan = memegang salah satu izin antreannya; modul Akuntansi memegang izin
   // antrean Meja Keuangan, jadi Meja Keuangan (antrean + Pantau) ikut terbuka di hub Beranda Keuangan.

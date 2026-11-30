@@ -53,7 +53,8 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     // PK-28 — Hutang mendapat tab ketiga GR/IR (Diterima Belum Ditagih). S5 (pelatihan 18 Nov) — + Hutang per Pemasok.
     // Meja gelombang 1 (R4) — + Pantau (tab hub saudara Meja Keuangan, bukan tab tingkat ketiga).
     // Kas & Bank 1 (Tugas 6) — + Pindah Dana (tab keenam; Akun per rekening = tab tersembunyi).
-    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 4], ["cash-bank", 6], ["closing", 3], ["ledger", 2],
+    // G4-B T5 (keputusan pemilik B12) — Buku Besar + tab "Akun per Rekening" (jalan dari menu Akuntansi).
+    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 4], ["cash-bank", 6], ["closing", 3], ["ledger", 3],
     // KM-T1 — + Target & Aturan (Meja Insentif); KM-T2 — + Capaian; KM-T5 — − Kinerja Sales, − Komisi Otomatis.
     // KA-9 — + Skema & Tarif.
     ["hr-kpi-hub", 5], ["purchase-orders", 7],
@@ -70,7 +71,7 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     expect(labels("cash-bank")).toEqual(["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales",
       "Pindah Dana"]);   // Kas & Bank 1 (Tugas 6)
     expect(labels("closing")).toEqual(["Daftar Periksa & Tutup", "Buka Periode", "Posting Gagal"]);
-    expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun"]);
+    expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun", "Akun per Rekening"]);   // G4-B T5 (B12)
     expect(labels("fin-reports")).toEqual(["Laba-Rugi, Neraca & Arus Kas", "Profitabilitas", "Proyeksi Kas", "Anggaran", "Konsolidasi"]);
     expect(labels("tax-hub")).toEqual(["Faktur Keluaran", "Faktur Masukan", "PPN & PPh"]);
     // PK-22 (Setoran Kewajiban) · PY-T1 (Komponen & Masukan; tab Slip Gaji dihapus — panel "Cari slip" di Proses Gaji).
