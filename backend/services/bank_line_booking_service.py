@@ -1659,6 +1659,63 @@ async def _bayar_tagihan(ln: Dict[str, Any], bill: Dict[str, Any], pembayar: Dic
     """Tagihan terposting → dibayar dari baris (`ap_payment_service.pay_payable`, kunci niat tetap dari baris: satu
     mutasi = satu gerak kas, kirim ulang = niat yang sama) → kas jurnalnya dipastikan → baris tertaut 1:1. Pembayaran
     yang sudah ada (ber-`bank_line_id` baris ini) dipakai ulang."""
+    try:
+        hasil = await _bayar_tagihan_inti(ln, bill, pembayar, info, actor_name, catatan)
+    except Exception as exc:
+        await _catat_bayar_gagal(bill["id"], _pesan_http(exc), actor_name)
+        raise
+    await _catat_bayar_selesai(bill["id"])
+    return hasil
+
+
+async def _catat_bayar_gagal(bill_id: str, pesan: str, actor_name: str) -> None:
+    """G6-C putaran perbaikan 1 (T2) — kait bayar dari mutasi gagal SESUDAH tagihan terposting: dicatat di tagihannya
+    (linimasa + `dari_mutasi.bayar_status: failed`) → tampil di Posting Gagal (`vendor_bill_bayar_mutasi`), diulang dari
+    sana atau dengan Catat dari mutasi di barisnya. Tagihan yang tidak lagi terbuka (lunas/batal) tidak ditandai."""
+    from core_utils import now_iso, timeline_entry
+    pesan = (pesan or "galat tidak dikenal")[:300]
+    await db.vendor_bills.update_one({"id": bill_id, "status": {"$in": ["posted", "partial"]}}, {
+        "$set": {"dari_mutasi.bayar_status": "failed", "dari_mutasi.bayar_error": pesan,
+                 "dari_mutasi.bayar_failed_at": now_iso()},
+        "$push": {"timeline": timeline_entry(
+            "payment_from_line_failed", "Bayar dari mutasi gagal", actor_name,
+            f"{pesan[:200]} — ulangi dari Keuangan › Posting Gagal, atau Catat dari mutasi di baris mutasinya.")}})
+
+
+async def _catat_bayar_selesai(bill_id: str) -> None:
+    await db.vendor_bills.update_one({"id": bill_id, "dari_mutasi": {"$exists": True}}, {
+        "$set": {"dari_mutasi.bayar_status": "done"},
+        "$unset": {"dari_mutasi.bayar_error": "", "dari_mutasi.bayar_failed_at": ""}})
+
+
+async def ulang_bayar_dari_mutasi(bill_id: str, actor: Dict[str, Any]) -> None:
+    """Jalur ulang Posting Gagal `vendor_bill_bayar_mutasi`: baris asal diklaim lagi lalu kait bayar yang sama
+    dijalankan (kunci niat tetap dari baris → kas tidak berganda). Masih gagal → melempar (panel: 409)."""
+    from services import atomic_claim as _saga
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}) or {}
+    line_id = (bill.get("dari_mutasi") or {}).get("line_id") or ""
+    ln = await db.bank_statement_lines.find_one({"id": line_id or "__none__", "dari_mutasi.doc_id": bill_id},
+                                                {"_id": 0})
+    if not ln:
+        raise ValueError("Baris mutasi asal tagihan ini tidak ditemukan atau tidak lagi menunjuk tagihan ini — "
+                         "selesaikan dari Keuangan › Rekonsiliasi Bank.")
+    if ln.get("status") != "unmatched":
+        if pembayaran_dari_baris(bill, ln):
+            await _catat_bayar_selesai(bill_id)
+            return
+        raise ValueError("Baris mutasi asal sudah dicocokkan dengan transaksi lain — batalkan pencocokan itu di "
+                         "Rekonsiliasi Bank dulu.")
+    nama = f"{_nama(actor)} (ulang Posting Gagal)"
+    token = await _klaim(ln, nama, {"dari_mutasi.doc_id": bill_id})
+    try:
+        await _selesaikan_dokumen(ln, "vendor_bill", bill_id, nama)
+    finally:
+        if token:
+            await _saga.release("bank_statement_lines", ln["id"], token)
+
+
+async def _bayar_tagihan_inti(ln: Dict[str, Any], bill: Dict[str, Any], pembayar: Dict[str, Any],
+                              info: Dict[str, Any], actor_name: str, catatan: str = "") -> Dict[str, Any]:
     from services import ap_payment_service as aps
     from services import cash_ledger
     bill = await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0}) or bill

@@ -106,6 +106,13 @@ async def _retry_shipment_billing(doc: Dict[str, Any], actor: Dict[str, Any]) ->
     await bss.retry_shipment_billing(doc, actor)
 
 
+async def _retry_bayar_dari_mutasi(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G6-C putaran perbaikan 1 (T2) — tagihan biaya dari mutasi sudah terposting tetapi kait "bayar dari mutasi ini"
+    gagal: kait diulang dari baris asalnya (`bank_line_booking_service.ulang_bayar_dari_mutasi`)."""
+    from services.bank_line_booking_service import ulang_bayar_dari_mutasi
+    await ulang_bayar_dari_mutasi(doc["id"], actor)
+
+
 async def _retry_contra_bon(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services.ap_payment_service import repost_contra_bon
     await repost_contra_bon(doc["id"])
@@ -804,6 +811,15 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "entity_field": "entity_id", "number_field": "bill_number", "amount_field": "grand_total",
         "status_field": "gl_status", "error_field": "gl_error", "failed_at_field": "gl_failed_at",
         "doc_type": "vendor_bill", "posters": ("post_vendor_bill",), "retry": _retry_vendor_bill},
+    # G6-C putaran perbaikan 1 (T2) — kait "bayar dari mutasi ini" (bukan jurnal) gagal sesudah tagihan biaya dari
+    # baris mutasi terposting: tagihan `posted` belum dibayar, baris mutasinya belum tertaut.
+    "vendor_bill_bayar_mutasi": {
+        "label": "Bayar Tagihan dari Mutasi", "collection": "vendor_bills",
+        "failed_query": {"dari_mutasi.bayar_status": "failed", "status": {"$in": ["posted", "partial"]}},
+        "entity_field": "entity_id", "number_field": "bill_number", "amount_field": "grand_total",
+        "status_field": "dari_mutasi.bayar_status", "error_field": "dari_mutasi.bayar_error",
+        "failed_at_field": "dari_mutasi.bayar_failed_at", "doc_type": "vendor_bill", "posters": (),
+        "retry": _retry_bayar_dari_mutasi},
     "landed_cost": {
         "label": "Landed Cost", "collection": "landed_cost_vouchers", "failed_query": {"gl_status": "failed"},
         "entity_field": "entity_id", "number_field": "voucher_number", "amount_field": "allocated_total",
