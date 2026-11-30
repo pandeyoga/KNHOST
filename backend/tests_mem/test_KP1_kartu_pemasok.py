@@ -242,3 +242,22 @@ def test_KP1_U28_jalur_terdaftar():
 async def test_KP1_U29_indeks_grn_partner():
     from indexes import INDEX_SPECS
     assert any([f for f, _ in spec] == ["partner_id", "created_at"] for spec in INDEX_SPECS["goods_receipts"])
+
+
+def test_KP1_U30_izin_rute_sama_dengan_tabel_daftar():
+    """Satu rute per daftar: izin yang terbaca dari router (peta endpoint → izin, SW-06) = tabel daftar layanan
+    (`party_card_lists.CUSTOMER_LISTS`, `supplier_card_lists.SUPPLIER_LISTS`) = cermin U15 jest."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    import sapuan_peran_lib as lib
+    from services.party_card_lists import CUSTOMER_LISTS
+    from services.supplier_card_lists import SUPPLIER_LISTS
+    peta = lib.peta_endpoint_izin()
+
+    def izin(e):
+        return sorted(map(tuple, e["semua"] or e["salah_satu"]))
+    for daftar, pasangan in CUSTOMER_LISTS.items():
+        assert izin(peta[f"GET /customers/*/card/{daftar}"]) == sorted(pasangan), daftar
+    for daftar, pasangan in SUPPLIER_LISTS.items():
+        assert izin(peta[f"GET /suppliers/*/card/{daftar}"]) == sorted(pasangan), daftar
