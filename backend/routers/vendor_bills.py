@@ -810,7 +810,8 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
             kind="vendor_bill", target_id=bill_id, actor=actor, amount=payload.amount, paid_at=payload.paid_at,
             bank_account_id=payload.bank_account_id, method=payload.method, notes=payload.notes,
             idempotency_key=(request.headers.get("Idempotency-Key") or "").strip(), variance=vdecision,
-            bank_line_id=line_id)
+            bank_line_id=line_id, potongan_uang_muka=payload.potongan_uang_muka,
+            alasan_potongan=payload.alasan_potongan)   # G5-B — potongan uang muka pemasok
     except BaseException as exc:
         if klaim:
             from services import bank_recon_service as _brs
@@ -857,6 +858,7 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
     if line_id:
         out.update(tautan)
     out["variance_assessment"] = assessment
+    out["potongan_uang_muka"] = res.get("potongan_uang_muka")   # G5-B
     if decision:
         out["variance_decision"] = decision
     out["payment_intent"] = aps.intent_summary(intent)

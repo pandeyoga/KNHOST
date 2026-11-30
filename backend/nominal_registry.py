@@ -339,7 +339,7 @@ KUNCI_SETOR_PAJAK = frozenset({"nominal", "kewajiban", "disetor", "disetor_akun"
 KUNCI_KAS_LAMA = frozenset({"bersih"})
 #: G5-B — isian uang dokumen uang muka pemasok & pemakaiannya (selain pola umum `amount`/`sisa`/`nilai`).
 KUNCI_UANG_MUKA = frozenset({"amount", "sisa", "dipakai", "dipotong", "dikembalikan", "hangus", "tersedia", "usulan",
-                             "nominal", "total"})
+                             "nominal", "total", "ruang"})
 #: S-10/PR-T2 — kunci biaya/HPP global yang DIBUANG `core_utils.strip_cost_fields` tanpa izin lihat HPP (kelompok harga
 #: pokok; perilaku lama dipertahankan, dibaca dari sini).
 KUNCI_HPP_GLOBAL = frozenset({

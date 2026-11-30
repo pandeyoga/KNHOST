@@ -55,6 +55,22 @@ async def supplier_prepayment_meta(request: Request) -> Dict[str, Any]:
     return await sps.meta(ctx.active_entity_id or "", actor)
 
 
+@router.get("/supplier-prepayments/tersedia")
+async def supplier_prepayment_available(request: Request, bill_id: str = Query(..., max_length=80),
+                                        amount: float = Query(0, ge=0)) -> Dict[str, Any]:
+    """Pratinjau form bayar tagihan: uang muka pemasok tagihan itu di PT tagihan (kolam jenis hutang, tanpa jaminan) dan
+    usulan potongan untuk kas `amount` (izin bayar per jenis tagihan, seperti pintu bayarnya)."""
+    actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
+    from db import db
+    from services import ap_payment_service as aps
+    from services import vendor_kind as vk
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
+    await guard_doc(request, "vendor_bills", bill, not_found="Tagihan tidak ditemukan")
+    await vk.periksa_izin_tagihan(actor, bill, "pay")
+    u = await aps.usulan_potongan(bill, amount)
+    return {k: v for k, v in u.items() if k != "versi"}
+
+
 @router.get("/supplier-prepayments")
 async def list_supplier_prepayments(request: Request, pihak_id: str = Query("", max_length=80),
                                     status: str = Query("", max_length=20), page: int = Query(1, ge=1),

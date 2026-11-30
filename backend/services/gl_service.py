@@ -2673,6 +2673,44 @@ async def post_contra_bon_deduction(*, cb_id: str, deduction_id: str, entity_id:
         created_by="system", source_label=label)
 
 
+async def post_uang_muka_pemakaian(p: Dict[str, Any], *, dry_run: bool = False) -> Optional[Dict[str, Any]]:
+    """G5-B (E7 + VB-4 + O9-3) — jurnal PEMAKAIAN uang muka pemasok (bukan kas; `uang_muka_pemakaian_service`).
+    Idempotent per pemakaian (`source_id` = id pemakaian, unik per kejadian — P4). Kredit selalu akun uang muka kolam
+    dari pembantu `akun_uang_muka_vendor(PT, jenis hutang)` (usaha → uang muka pemasok 1-1400/1-1410, biaya → 1-1420):
+      * potongan (`bayar_tagihan`, `faktur_makloon`) → Dr akun hutang tagihan (potret `ap_ledger`,
+        `akun_hutang_rujukan`: usaha 2-1100 / biaya 2-1120) / Cr uang muka;
+      * jaminan hangus (`hangus`) → Dr akun beban PILIHAN pengguna (`akun_beban`, diperiksa saat diputus) / Cr uang muka.
+    `dry_run` = langkah PERIKSA: baris diperiksa `preflight_entry` (pemetaan, akun aktif, periode) tanpa tulisan."""
+    pid = p.get("id") or ""
+    amount = round(float(p.get("nominal") or 0), 2)
+    ent = p.get("entity_id") or ""
+    if amount <= EPS or not pid:
+        return None
+    if not dry_run and await _already_posted("uang_muka_pemakaian", pid):
+        return None
+    pintu = p.get("pintu") or ""
+    kredit = await akun_uang_muka_vendor(ent, p.get("ledger"))
+    if pintu in ("bayar_tagihan", "faktur_makloon"):
+        debit = await akun_hutang_rujukan("vendor_bill", p.get("dokumen_id") or "")
+        desc = f"Potongan uang muka pemasok · {p.get('dokumen_nomor') or ''} · {p.get('pihak_nama') or ''}".strip(" ·")
+    elif pintu == "hangus":
+        debit = str(p.get("akun_beban") or "").strip()
+        if not debit:
+            raise JournalValidationError("Akun beban jaminan hangus belum dipilih.")
+        desc = f"Jaminan hangus · {p.get('dokumen_nomor') or ''} · {p.get('pihak_nama') or ''}".strip(" ·")
+    else:
+        return None
+    lines = _balanced_pair(debit, kredit, amount, desc)
+    date = p.get("tanggal") or now_iso()
+    if dry_run:
+        await preflight_entry(lines=lines, entity_id=ent, date=date, source_type="uang_muka_pemakaian")
+        return None
+    await seed_default_coa()
+    return await _insert_entry(lines=lines, description=desc, date=date, source_type="uang_muka_pemakaian",
+                               source_id=pid, entity_id=ent, created_by=p.get("created_by") or "system",
+                               source_label=p.get("dokumen_nomor") or "")
+
+
 async def post_production_output(*, wo_id: str, entity_id: str, overhead: float,
                                  label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
     """R6.4 — Produksi in-house: kapitalisasi OVERHEAD ke Persediaan Barang Jadi.
@@ -5145,6 +5183,7 @@ JOURNAL_SOURCE_LABEL: Dict[str, str] = {
     "cash_holding": "Titipan Tunai Sales", "cash_holding_reversal": "Pembalik Titipan Tunai",   # PM-T4
     "pindah_saldo_kas": "Pindah Saldo Kas per Rekening",   # Kas & Bank 1 (Tugas 3)
     "pindah_uang_muka_pemasok": "Pindah Saldo Uang Muka Pemasok",   # Kas & Bank 4 (Tugas 3/4b)
+    "uang_muka_pemakaian": "Pemakaian Uang Muka Pemasok",   # G5-B — potongan tagihan/faktur jasa, jaminan hangus
 }
 
 

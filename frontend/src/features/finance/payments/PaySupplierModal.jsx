@@ -17,6 +17,10 @@
  *    server lewat `bank_line_error` (pembayaran tetap tercatat).
  *  · Selisih bayar: bayar sebagian = sisa tetap hutang (perilaku pintu PK-05); keputusan selisih pemasok lain
  *    belum ditawarkan (tidak ada endpoint takar selisih pemasok — dicatat di laporan MN-T3).
+ *  · G5-B (E7) — tagihan: uang muka pemasok tersedia di PT tagihan (`GET /supplier-prepayments/tersedia`) diusulkan
+ *    sebagai potongan (tertua dulu, tanpa jaminan); kas = sisa − potongan. Potongan diturunkan di bawah usulan → alasan
+ *    wajib (server menolak tanpa alasan). Bayar dengan potongan saja (kas 0) tidak butuh rekening. Konfirmasi menyebut
+ *    nominal potongan, nomor uang mukanya, kas keluar, dan PT.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Banknote, Building2, Info } from "lucide-react";
@@ -81,6 +85,26 @@ export function cekNominalBayar({ amount, outstanding, tolerance, type }) {
   return { blok: "", info: "" };
 }
 
+/**
+ * G5-B — aturan potongan uang muka di form (cermin server `ap_payment_service._rencana_potongan`):
+ *  usulan(kas) = aktif ? min(tersedia, sisa − kas) : 0; batas = min(tersedia, sisa − kas); potongan < usulan → alasan wajib.
+ */
+export function cekPotongan({ um, outstanding, amount, potongan, alasan }) {
+  if (!um) return { usulan: 0, batas: 0, blok: "", perluAlasan: false };
+  const sisa = Math.max(0, (Number(outstanding) || 0) - (Number(amount) || 0));
+  const tersedia = Number(um.tersedia) || 0;
+  const batas = Math.round(Math.min(tersedia, sisa) * 100) / 100;
+  const usulan = um.aktif ? batas : 0;
+  const p = Number(potongan) || 0;
+  if (p > batas + 0.005) {
+    return { usulan, batas, perluAlasan: false,
+      blok: `Potongan uang muka ${rpSen(p)} melebihi yang bisa dipakai (${rpSen(batas)}).` };
+  }
+  const perluAlasan = p < usulan - 0.005;
+  return { usulan, batas, perluAlasan,
+    blok: perluAlasan && String(alasan || "").trim().length < 5 ? "Tulis alasan potongan uang muka diturunkan." : "" };
+}
+
 /** Ringkasan dokumen untuk kepala form: pemasok, nomor, sisa, PT. */
 export function docSummary(type, doc) {
   if (!doc) return null;
@@ -112,6 +136,10 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
   const [accountId, setAccountId] = useState(preset?.accountId || "");
   const [method, setMethod] = useState("transfer");
   const [notes, setNotes] = useState("");
+  // G5-B — uang muka pemasok tersedia (hanya tagihan); null = tidak dimuat (server memakai usulannya sendiri).
+  const [um, setUm] = useState(null);
+  const [potongan, setPotongan] = useState("");
+  const [alasanPotongan, setAlasanPotongan] = useState("");
   const intent = useIntentKey(type === "contra_bon" ? "cbpay" : "vbpay");
 
   const load = useCallback(async () => {
@@ -123,6 +151,14 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
     } catch (e) { setLoadErr(apiErrorText(e, "Dokumen yang akan dibayar belum bisa dimuat.")); }
   }, [type, id]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (type !== "vendor_bill" || !id) return undefined;
+    let aktif = true;
+    axios.get(`${API}/supplier-prepayments/tersedia`, { params: { bill_id: id, amount: 0 } })
+      .then((r) => { if (aktif && r?.data && typeof r.data.tersedia === "number") setUm(r.data); })
+      .catch(() => {});   // tanpa izin / gagal: bagian potongan tidak tampil, server tetap memutus usulannya
+    return () => { aktif = false; };
+  }, [type, id]);
 
   const sum = useMemo(() => docSummary(type, doc), [type, doc]);
   useEffect(() => {
@@ -132,6 +168,15 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
     if (!accountId && sum.defaultAccount) setAccountId(sum.defaultAccount);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sum]);
+  // G5-B — sesudah nominal bawaan: potongan uang muka diusulkan, kas bawaan = sisa − potongan.
+  useEffect(() => {
+    if (!sum || !um || potongan !== "") return;
+    const kas = fromLine ? Number(preset?.amount) || 0 : 0;
+    const awal = um.aktif ? Math.round(Math.min(um.tersedia, Math.max(0, sum.outstanding - kas)) * 100) / 100 : 0;
+    setPotongan(String(awal));
+    if (!fromLine && awal > 0) setAmount(String(Math.round((sum.outstanding - awal) * 100) / 100));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sum, um]);
   const payMethods = usePaymentMethods("keluar", sum?.entityId);
   const ap = useApPayment(type, id, Boolean(id));
   const accounts = useMemo(() => ap.accounts || [], [ap.accounts]);
@@ -143,9 +188,15 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
   // → tombol mati "Isi nominal dibayar.").
   const parsed = parseDecimal(amount);
   const amt = Number.isFinite(parsed) ? parsed : 0;
+  const parsedPot = parseDecimal(potongan);
+  const pot = um && Number.isFinite(parsedPot) ? parsedPot : 0;
+  const cekPot = cekPotongan({ um, outstanding: sum?.outstanding, amount: amt, potongan: pot, alasan: alasanPotongan });
+  // G5-B — nominal diperiksa terhadap sisa SESUDAH potongan uang muka.
   const cek = fromLine ? { blok: "", info: "" }
-    : cekNominalBayar({ amount: amt, outstanding: sum?.outstanding, tolerance: sum?.tolerance, type });
-  const reason = allPt ? TEKS_PILIH_PT : (!doc ? "" : amt <= 0 ? "Isi nominal dibayar." : cek.blok || (!accountId ? NEED_ACCOUNT_TEXT : ""));
+    : cekNominalBayar({ amount: amt + pot, outstanding: sum?.outstanding, tolerance: sum?.tolerance, type });
+  const reason = allPt ? TEKS_PILIH_PT : (!doc ? "" : amt <= 0 && pot <= 0 ? "Isi nominal dibayar." : cekPot.blok || cek.blok
+    || (amt > 0 && !accountId ? NEED_ACCOUNT_TEXT : ""));
+  const nomorUm = (um?.sumber || []).map((x) => x.nomor).filter(Boolean).join(", ");
 
   // Tinjauan akhir G3 (U-I2) — tautan baris dikerjakan server dalam permintaan bayar yang sama; layar hanya membaca hasilnya.
   const lineText = (data) => (!fromLine ? "" : data?.bank_line ? " Baris mutasi ditautkan ke kas pembayarannya." : "");
@@ -154,12 +205,16 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
     if (inFlight.current || saving) return;
     if (reason) { setErr(reason); return; }
     const body = { ...payBody({ amount: amt, method, paidAt, accountId, notes }),
-      ...(fromLine && type === "vendor_bill" ? { bank_line_id: bankLineId } : {}) };
+      ...(fromLine && type === "vendor_bill" ? { bank_line_id: bankLineId } : {}),
+      ...(um ? { potongan_uang_muka: pot, alasan_potongan: cekPot.perluAlasan ? alasanPotongan.trim() : "" } : {}) };
+    const teksPot = pot > 0 ? ` Dipotong uang muka ${rpSen(pot)}${nomorUm ? ` (${nomorUm})` : ""}.` : "";
     inFlight.current = true;
     try {
       const ok = await askConfirm({
         title: "Bayar pemasok",
-        message: payConfirmText({ amount: amt, supplier: sum?.supplier, account: accLabel, pt: ptName }) + (cek.info ? ` ${cek.info}` : ""),
+        message: (amt > 0 ? payConfirmText({ amount: amt, supplier: sum?.supplier, account: accLabel, pt: ptName })
+          : `Lunasi ${rpSen(pot)} tagihan ${sum?.number || ""} dari uang muka ${sum?.supplier || "pemasok"} di ${ptName} (tanpa kas keluar)?`)
+          + teksPot + (cek.info ? ` ${cek.info}` : ""),
         confirmLabel: "Ya, bayar", cancelLabel: "Batal", testId: "pay-supplier-confirm",
       });
       if (!ok) return;
@@ -177,7 +232,9 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
       const bank = lineText(data);
       const lunas = data.status === "paid" ? " — LUNAS." : ".";
       const warn = data.warning ? ` ${data.warning}` : "";   // memuat `bank_line_error` bila tautan gagal
-      onPaid?.(data, `${JENIS_DOKUMEN[type]} ${sum?.number || ""} dibayar ${rpSen(fromLine ? preset?.amount || amt : amt)}${lunas}${warn}${bank}`);
+      const dipotong = Number(data.potongan_uang_muka?.nominal) || 0;   // G5-B — potongan yang benar-benar dicatat server
+      const teksDipotong = dipotong > 0 ? ` + dipotong uang muka ${rpSen(dipotong)}` : "";
+      onPaid?.(data, `${JENIS_DOKUMEN[type]} ${sum?.number || ""} dibayar ${rpSen(fromLine ? preset?.amount || amt : amt)}${teksDipotong}${lunas}${warn}${bank}`);
     } catch (e) {
       const msg = apiErrorText(e, "Pembayaran belum bisa dicatat.");
       setErr(msg); onError?.(e);
@@ -226,6 +283,29 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
                 Pada pembayaran pertama, potongan {formatCurrency(sum.deductions)} ikut diterapkan sebagai pelunasan non-kas;
                 uang yang keluar hanya nilai bersihnya.
               </p>
+            )}
+            {um && (um.tersedia > 0 || pot > 0) && (
+              <div className="rounded-md bg-kn-action-soft px-2 py-1.5 text-fs-12" data-testid="pay-supplier-advance">
+                <p className="flex items-start gap-1">
+                  <Info size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  Uang muka pemasok ini di {ptName}: {rpSen(um.tersedia)}{nomorUm ? ` (${nomorUm})` : ""}.
+                  {um.aktif ? " Dipotong otomatis, tertua dulu; jaminan tidak ikut." : " Potong otomatis dimatikan di PT ini."}
+                </p>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="field-label">Dipotong uang muka</label>
+                    <MoneyInput testId="pay-supplier-advance-amount" className="field" value={potongan}
+                      onChange={(v) => setPotongan(v)} />
+                  </div>
+                  {cekPot.perluAlasan && (
+                    <div>
+                      <label className="field-label">Alasan potongan diturunkan</label>
+                      <input data-testid="pay-supplier-advance-reason" className="field" value={alasanPotongan}
+                        onChange={(e) => setAlasanPotongan(e.target.value)} placeholder={`Usulan ${rpSen(cekPot.usulan)}`} />
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
             {fromLine && (
               <p className="notice-bar info text-fs-12" data-testid="pay-supplier-bank-line">

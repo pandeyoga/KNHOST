@@ -98,6 +98,8 @@ CANONICAL_COLLECTIONS = {
     "tax_remittances",
     # ── G4-E (N5-1) — tugas manual & templat berulang per PT ──
     "todo_tasks", "todo_templates",
+    # ── G5-B (E7 + VB-4) — uang muka pemasok (UMP-), pemakaiannya (potong tagihan, kembali, hangus), kunci kolam ──
+    "supplier_prepayments", "uang_muka_pemakaian", "uang_muka_kunci",
     # ── KM-T1 (blueprint) — Meja Insentif: target per PT (kunci baru), komponen, versi definisi, dua fakta turunan ──
     "sales_targets", "incentive_components", "incentive_definitions", "fact_shipment_sales", "fact_collections",
     # ── KM-T3 (blueprint) — lembar insentif (dokumen keputusan, potret angka dasar per baris) ──

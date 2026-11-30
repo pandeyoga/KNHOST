@@ -310,6 +310,10 @@ class VendorBillPaymentCreate(BaseModel):
     # Tinjauan akhir G3 (U-I2) — bayar dari baris mutasi bank keluar (Rekonsiliasi › Bayar pemasok): server memeriksa &
     # mengklaim kunci baris SEBELUM uang bergerak, lalu menautkan baris ke kas pembayarannya.
     bank_line_id: str = ""
+    # G5-B (E7) — potongan uang muka pemasok (rupiah). Kosong = usulan otomatis server (min(uang muka tersedia, sisa −
+    # kas) bila pengaturan potong otomatis PT ya); lebih kecil dari usulan → `alasan_potongan` wajib.
+    potongan_uang_muka: Optional[float] = Field(None, ge=0)
+    alasan_potongan: str = ""
 
 
 class VendorBillDecision(BaseModel):

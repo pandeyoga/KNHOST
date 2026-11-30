@@ -43,6 +43,8 @@ export const SOURCE_LABELS = {
   pindah_saldo_kas: "Pindah Saldo Kas per Rekening",
   // Kas & Bank 4 (Tugas 4b) — sama dengan backend `gl_service.SOURCE_PINDAH_UANG_MUKA_PEMASOK`.
   pindah_uang_muka_pemasok: "Pindah Saldo Uang Muka Pemasok",
+  // G5-B — sama dengan backend `gl_service.JOURNAL_SOURCE_LABEL["uang_muka_pemakaian"]`.
+  uang_muka_pemakaian: "Pemakaian Uang Muka Pemasok",
 };
 
 /** Asal roll (`acquired.via` / `origin_type`) → kalimat Indonesia. */

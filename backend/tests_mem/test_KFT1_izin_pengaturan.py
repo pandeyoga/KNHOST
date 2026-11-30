@@ -248,7 +248,7 @@ G4C_KUNCI_KONTROL = 2
 # G5-B (E7) — aksi kontrol `uang_muka_pemasok_langsung`: `kontrol.uang_muka_pemasok_langsung.min_orang` +
 # `.batas_nominal` (T2), dan `finance.potong_uang_muka_pemasok` (T5); semua berizin `settings.manage`.
 G5B_KUNCI_KONTROL = 2
-G5B_KUNCI = 0
+G5B_KUNCI = 1
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):

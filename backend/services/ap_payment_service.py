@@ -8,6 +8,15 @@ Kontrak posting (docs/blueprint/02_STANDAR.md §1):
   4. JURNAL sesudah semua buku pembantu; galat DITANGKAP → `gl_status: failed` (panel Posting Gagal).
   5. SELESAI: niat `done`, klaim dilepas, ringkasan PO disegarkan.
 Pemeriksaan hak atas PT dilakukan pemanggil (router) sebelum memanggil layanan ini.
+
+G5-B (E7; keputusan pemilik E7 "dipotong otomatis saat bayar tagihan berikutnya", M10 "pemasok menagih penuh, dipotong
+saat bayar") — POTONG UANG MUKA saat membayar tagihan langsung: `amount` tetap NOMINAL KAS (pemanggil lama — mutasi bank,
+kartu asisten, bayar banyak — tidak berubah kasnya); potongan bawaan = min(uang muka tersedia pihak itu di PT itu
+[kolam jenis hutang tagihan], sisa tagihan − kas) bila `finance.potong_uang_muka_pemasok` ya (`usulan_potongan`). Pembayar
+boleh mengirim potongan lebih kecil (sampai 0) dengan alasan wajib; potongan + kas tidak boleh melebihi sisa tagihan.
+NIAT memesan pemakaian (`uang_muka_pemakaian_service.pesan`, tulisan bersyarat versi kunci kolam) sesudah tagihan
+diklaim; EFEK menulis pelunasan non-kas `uang_muka:deduction` ke tagihan; JURNAL `post_uang_muka_pemakaian` (Dr hutang /
+Cr uang muka) lewat pintu tahan-gagal.
 """
 from __future__ import annotations
 
@@ -60,9 +69,12 @@ def _h(intent_id: str) -> str:
     return intent_id.split("_", 1)[1]
 
 
-def _request_hash(amount: Optional[float], paid_at: str, bank_account_id: str, method: str) -> str:
-    return _sha(json.dumps([None if amount is None else _r(amount), paid_at or "", bank_account_id or "",
-                            method or ""]))
+def _request_hash(amount: Optional[float], paid_at: str, bank_account_id: str, method: str,
+                  potongan: Optional[float] = None, alasan: str = "") -> str:
+    isi = [None if amount is None else _r(amount), paid_at or "", bank_account_id or "", method or ""]
+    if potongan is not None or (alasan or "").strip():   # G5-B — hanya bila dikirim: niat lama tetap bersidik sama
+        isi += [None if potongan is None else _r(potongan), (alasan or "").strip()]
+    return _sha(json.dumps(isi))
 
 
 async def _entity_name(entity_id: str) -> str:
@@ -110,9 +122,12 @@ async def _check_account(bank_account_id: str, entity_id: str) -> Dict[str, Any]
     return acc
 
 
-async def _preflight(cash_docs: List[Dict[str, Any]], deductions: List[Dict[str, Any]], cb: Optional[Dict[str, Any]]):
+async def _preflight(cash_docs: List[Dict[str, Any]], deductions: List[Dict[str, Any]], cb: Optional[Dict[str, Any]],
+                     pemakaian: Optional[Dict[str, Any]] = None):
     from services import gl_service as gl
     try:
+        if pemakaian:   # G5-B — jurnal potongan uang muka (Dr hutang / Cr uang muka) diperiksa sebelum tulisan apa pun
+            await gl.post_uang_muka_pemakaian(pemakaian, dry_run=True)
         for c in cash_docs:
             await gl.preflight_cash(c)
         for d in deductions:
@@ -137,9 +152,70 @@ def _cash_doc(*, cid: str, number: str, ref_type: str, ref_id: str, ref_number: 
             "created_at": now_iso(), "updated_at": now_iso()}
 
 
+# ─── G5-B — potongan uang muka saat bayar tagihan ─────────────────────────────────────────────────────────────────────
+K_POTONG = "finance.potong_uang_muka_pemasok"
+
+
+async def usulan_potongan(bill: Dict[str, Any], amount: float = 0.0) -> Dict[str, Any]:
+    """Usulan potongan uang muka untuk membayar `bill` dengan kas `amount` (tanpa tulisan). → `{aktif, ledger, pihak_id,
+    tersedia, ruang, usulan, versi, sumber}`. Kolam = (PT tagihan, pemasok tagihan, jenis hutang tagihan); jaminan tidak
+    pernah ikut. `usulan` = min(tersedia, sisa tagihan − kas) bila pengaturan `finance.potong_uang_muka_pemasok` PT ya,
+    selain itu 0 (pembayar tetap boleh memilih potongan sendiri)."""
+    from services import supplier_advance_service as sas
+    from services import vendor_kind as vk
+    from services.config_resolver import value_of
+    from services.vendor_bill_service import bill_financials
+    ent = bill.get("entity_id") or DEFAULT_ENTITY_ID
+    lg = vk.ledger_tagihan(bill)
+    aktif = bool(await value_of(K_POTONG, {"entity_id": ent}))
+    t = await sas.uang_muka_tersedia(ent, bill.get("supplier_id") or "", lg)
+    ruang = _r(max(0.0, bill_financials(bill)["outstanding"] - _r(amount)))
+    return {"aktif": aktif, "ledger": lg, "pihak_id": bill.get("supplier_id") or "", "tersedia": _r(t["tersedia"]),
+            "ruang": ruang, "usulan": _r(min(t["tersedia"], ruang)) if aktif else 0.0, "versi": t["versi"],
+            "sumber": t["sumber"]}
+
+
+async def _rencana_potongan(bill: Dict[str, Any], amount: float, potongan: Optional[float],
+                            alasan: str) -> Dict[str, Any]:
+    """PERIKSA potongan (tanpa tulisan). Tanpa isian → usulan otomatis. Dengan isian: 0 ≤ potongan ≤ min(tersedia, sisa −
+    kas); lebih kecil dari usulan → alasan wajib (≥ 5 huruf)."""
+    from services import supplier_advance_service as sas
+    u = await usulan_potongan(bill, amount)
+    alasan = (alasan or "").strip()
+    if potongan is None:
+        nominal = u["usulan"]
+    else:
+        nominal = _r(potongan)
+        batas = _r(min(u["tersedia"], u["ruang"]))
+        if nominal < 0:
+            raise ApPaymentError("Potongan uang muka tidak boleh negatif.", 400)
+        if nominal > batas + EPS:
+            raise ApPaymentError(
+                f"Potongan uang muka {rupiah(nominal)} melebihi yang bisa dipakai ({rupiah(batas)}: uang muka tersedia "
+                f"{rupiah(u['tersedia'])}, sisa tagihan sesudah kas {rupiah(u['ruang'])}).", 400)
+        if nominal < u["usulan"] - EPS and len(alasan) < 5:
+            raise ApPaymentError(
+                f"Potongan uang muka diturunkan dari {rupiah(u['usulan'])} menjadi {rupiah(nominal)} — tulis alasannya "
+                "(min. 5 karakter).", 400)
+    sumber = sas.bagi_fifo(u["sumber"], nominal) if nominal > EPS else []
+    return {"nominal": nominal, "usulan": u["usulan"], "tersedia": u["tersedia"], "ledger": u["ledger"],
+            "pihak_id": u["pihak_id"], "versi": u["versi"], "sumber": sumber,
+            "alasan": alasan if nominal < u["usulan"] - EPS else ""}
+
+
+def _pemakaian_niat(bill: Dict[str, Any], pot: Dict[str, Any], iid: str, paid_at: str) -> Dict[str, Any]:
+    """Bentuk pemakaian (untuk PERIKSA jurnal dan sisip NIAT) — id tetap dari niat bayar."""
+    return {"id": f"ump_{_h(iid)}", "entity_id": bill.get("entity_id") or DEFAULT_ENTITY_ID,
+            "pihak_id": pot["pihak_id"], "pihak_nama": bill.get("supplier_name", ""), "ledger": pot["ledger"],
+            "pintu": "bayar_tagihan", "dokumen_jenis": "vendor_bill", "dokumen_id": bill["id"],
+            "dokumen_nomor": bill.get("bill_number", ""), "nominal": pot["nominal"], "sumber": pot["sumber"],
+            "tanggal": paid_at or now_iso()}
+
+
 async def _plan_vendor_bill(bill: Dict[str, Any], amount: Optional[float], paid_at: str, bank_account_id: str,
                             method: str, variance: Optional[Dict[str, Any]], iid: str,
-                            actor: Dict[str, Any]) -> Dict[str, Any]:
+                            actor: Dict[str, Any], potongan: Optional[float] = None,
+                            alasan_potongan: str = "") -> Dict[str, Any]:
     from services import contra_bon_service as cbs
     from services import payment_variance_service as pvs
     from services.bank_service import account_cash_type
@@ -147,8 +223,8 @@ async def _plan_vendor_bill(bill: Dict[str, Any], amount: Optional[float], paid_
     if bill.get("status") != "posted":
         raise ApPaymentError(f"Bill status '{bill.get('status')}' belum bisa dibayar (harus posted).", 400)
     amount = _r(amount)
-    if amount <= 0:
-        raise ApPaymentError("Nominal pembayaran harus > 0", 400)
+    if amount < 0:
+        raise ApPaymentError("Nominal pembayaran tidak boleh negatif.", 400)
     holder = await cbs.active_holder_of(bill["id"])
     if holder:
         raise ApPaymentError(
@@ -156,8 +232,13 @@ async def _plan_vendor_bill(bill: Dict[str, Any], amount: Optional[float], paid_
             f"({cbs.STATUS_LABEL.get(holder.get('status'), holder.get('status'))}). Bayar lewat kontrabon itu, "
             "atau batalkan kontrabonnya dulu.", 409)
     fin = bill_financials(bill)
-    assessment = await pvs.assess_bill(bill, amount)
-    over = _r(max(0.0, amount - fin["outstanding"]))
+    # G5-B — potongan uang muka (kas tetap `amount`; potongan mengisi sisa tagihan sesudah kas).
+    pot = await _rencana_potongan(bill, amount, potongan, alasan_potongan)
+    nom_pot = pot["nominal"]
+    if amount <= EPS and nom_pot <= EPS:
+        raise ApPaymentError("Nominal pembayaran harus > 0", 400)
+    assessment = await pvs.assess_bill(bill, _r(amount + nom_pot))
+    over = _r(max(0.0, amount + nom_pot - fin["outstanding"]))
     # G5-B (VB-4, rancangan vendor biaya §5.3) — lebih bayar tagihan biaya kini menjadi uang muka vendor biaya (1-1420)
     # lewat keputusan selisih bayar yang sama; akunnya dari potret `ap_ledger` tagihan (`akun_uang_muka_vendor`), tidak
     # pernah ke uang muka pemasok produk (dulu ditolak 400 sampai VB-4, G4-C §11.9).
@@ -169,11 +250,21 @@ async def _plan_vendor_bill(bill: Dict[str, Any], amount: Optional[float], paid_
             raise ApPaymentError(
                 f"Pembayaran {rupiah(amount)} melebihi sisa hutang {rupiah(fin['outstanding'])}. Bila memang ingin "
                 "membayar lebih, pilih keputusan 'Kelebihan jadi uang muka supplier' (selisih pembayaran).", 400)
-    applied = _r(min(amount, fin["outstanding"]))
+    applied = _r(min(amount, fin["outstanding"] - nom_pot))
     ent = bill.get("entity_id") or DEFAULT_ENTITY_ID
+    h = _h(iid)
+    pemakaian = _pemakaian_niat(bill, pot, iid, paid_at) if nom_pot > EPS else None
+    if amount <= EPS:   # G5-B — bayar dengan potongan uang muka saja: tanpa kas, tanpa rekening
+        await _preflight([], [], None, pemakaian)
+        return {"entity_id": ent, "amount": 0.0, "advance_amount": 0.0, "deduction_total": nom_pot,
+                "cash_type": "", "acc": {}, "cash": None, "advance": None,
+                "allocations": [{"bill_id": bill["id"], "bill_number": bill.get("bill_number", ""), "amount": nom_pot,
+                                 "source": "uang_muka", "payment_entry_id": f"pay_{h}_um", "applied_at": None,
+                                 "pemakaian_id": pemakaian["id"]}],
+                "deductions": [], "assessment": assessment, "target_number": bill.get("bill_number", ""),
+                "precondition": {"status": "posted"}, "potongan": pot, "pemakaian": pemakaian}
     acc = await _check_account(bank_account_id, ent)
     cash_type = account_cash_type(acc)
-    h = _h(iid)
     cash = _cash_doc(cid=f"cash_{h}", number="", ref_type="vendor_bill", ref_id=bill["id"],
                      ref_number=bill.get("bill_number", ""), amount=applied, entity_id=ent, acc=acc,
                      cash_type=cash_type, paid_at=paid_at, category="pembelian",
@@ -187,14 +278,20 @@ async def _plan_vendor_bill(bill: Dict[str, Any], amount: Optional[float], paid_
                         description=(f"Kelebihan bayar {bill.get('bill_number')} — {bill.get('supplier_name', '')} "
                                      "menjadi uang muka"),
                         counterparty=bill.get("supplier_name", ""), intent_id=iid, actor=actor)
-    await _preflight([c for c in (cash, adv) if c and c["amount"] > EPS], [], None)
-    return {"entity_id": ent, "amount": applied, "advance_amount": over if adv else 0.0, "deduction_total": 0.0,
+    await _preflight([c for c in (cash, adv) if c and c["amount"] > EPS], [], None, pemakaian)
+    alok = []
+    if pemakaian:   # G5-B — potongan uang muka dulu (non-kas), lalu kas (pola kontrabon: potongan dulu)
+        alok.append({"bill_id": bill["id"], "bill_number": bill.get("bill_number", ""), "amount": nom_pot,
+                     "source": "uang_muka", "payment_entry_id": f"pay_{h}_um", "applied_at": None,
+                     "pemakaian_id": pemakaian["id"]})
+    if applied > EPS:
+        alok.append({"bill_id": bill["id"], "bill_number": bill.get("bill_number", ""), "amount": applied,
+                     "source": "cash", "payment_entry_id": f"pay_{h}_1", "applied_at": None})
+    return {"entity_id": ent, "amount": applied, "advance_amount": over if adv else 0.0, "deduction_total": nom_pot,
             "cash_type": cash_type, "acc": acc, "cash": cash if applied > EPS else None, "advance": adv,
-            "allocations": [{"bill_id": bill["id"], "bill_number": bill.get("bill_number", ""), "amount": applied,
-                             "source": "cash", "payment_entry_id": f"pay_{h}_1", "applied_at": None}]
-            if applied > EPS else [],
-            "deductions": [], "assessment": assessment, "target_number": bill.get("bill_number", ""),
-            "precondition": {"status": "posted"}}
+            "allocations": alok, "deductions": [], "assessment": assessment,
+            "target_number": bill.get("bill_number", ""), "precondition": {"status": "posted"}, "potongan": pot,
+            "pemakaian": pemakaian}
 
 
 def cb_payable_statuses(pol: Dict[str, Any]) -> Tuple[str, ...]:
@@ -299,12 +396,13 @@ async def _plan_contra_bon(cb: Dict[str, Any], amount: Optional[float], paid_at:
 async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amount: Optional[float],
                       paid_at: str = "", bank_account_id: str = "", method: str = "transfer", notes: str = "",
                       idempotency_key: str = "", bank_line_id: str = "",
-                      variance: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                      variance: Optional[Dict[str, Any]] = None, potongan_uang_muka: Optional[float] = None,
+                      alasan_potongan: str = "") -> Dict[str, Any]:
     if kind not in KINDS:
         raise ApPaymentError(f"Jenis dokumen tidak dikenal: {kind}", 400)
     key = idempotency_key or (f"bank_line:{bank_line_id}" if bank_line_id else "") or new_id("acak")
     iid = intent_id_for(kind, target_id, key)
-    req_hash = _request_hash(amount, paid_at, bank_account_id, method)
+    req_hash = _request_hash(amount, paid_at, bank_account_id, method, potongan_uang_muka, alasan_potongan)
     existing = await db[COLL].find_one({"id": iid}, {"_id": 0})
     if existing:
         if existing.get("request_hash") != req_hash:
@@ -329,7 +427,8 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
     except _pms.CaraBayarError as exc:
         raise ApPaymentError(str(exc), 400) from exc
     if kind == "vendor_bill":
-        plan = await _plan_vendor_bill(doc, amount, paid_at, bank_account_id, method, variance, iid, actor)
+        plan = await _plan_vendor_bill(doc, amount, paid_at, bank_account_id, method, variance, iid, actor,
+                                       potongan_uang_muka, alasan_potongan)
     else:
         plan = await _plan_contra_bon(doc, amount, paid_at, bank_account_id, method, iid, actor)
 
@@ -345,6 +444,21 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
     token = claimed[_saga.LOCK]["token"]
     ent = plan["entity_id"]
     cash, adv = plan["cash"], plan["advance"]
+    # G5-B — NIAT pemakaian uang muka SESUDAH tagihan diklaim: tulisan bersyarat versi kunci kolam yang dibaca saat
+    # menilai (kalah balapan → 409, tidak ada uang yang bergerak).
+    pemakaian = plan.get("pemakaian")
+    if pemakaian:
+        from services import uang_muka_pemakaian_service as _ump
+        pot = plan["potongan"]
+        try:
+            await _ump.pesan(pid=pemakaian["id"], entity_id=ent, pihak_id=pemakaian["pihak_id"],
+                             pihak_nama=pemakaian["pihak_nama"], ledger=pemakaian["ledger"], pintu="bayar_tagihan",
+                             dokumen_jenis="vendor_bill", dokumen_id=target_id, dokumen_nomor=plan["target_number"],
+                             nominal=pemakaian["nominal"], sumber=pemakaian["sumber"], versi=pot["versi"], actor=actor,
+                             tanggal=pemakaian["tanggal"], extra={"payment_intent_id": iid, "alasan": pot["alasan"]})
+        except HTTPException as exc:
+            await _saga.release(coll, target_id, token)
+            raise ApPaymentError(str(exc.detail), exc.status_code) from exc
     # AG-T5 — pembayaran dari kartu tindakan asisten: id kartu menempel di niat, kas, dan catatan bayar dokumen.
     from ai_card_context import card_field
     kartu = card_field()
@@ -367,6 +481,8 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
             "cash_txn_id": cash["id"] if cash else "", "cash_txn_number": cash["number"] if cash else "",
             "advance_cash_txn_id": adv["id"] if adv else "", "advance_cash_txn_number": adv["number"] if adv else "",
             "cash_doc": cash, "advance_cash_doc": adv, "assessment": plan["assessment"], "variance": variance or {},
+            # G5-B — potongan uang muka (usulan, nominal, alasan, sumber) + id pemakaiannya
+            "potongan_uang_muka": plan.get("potongan") or {}, "pemakaian_id": (pemakaian or {}).get("id", ""),
             "status": "pending", "step": "intent", "gl_status": "pending", "gl_error": "", "lock_token": token,
             "error": "", "attempts": 0, "variance_decision_id": "", "created_by": actor.get("name", ""),
             "created_by_id": actor.get("id", ""), "created_at": now_iso(), "updated_at": now_iso(), "done_at": "",
@@ -374,6 +490,9 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
         }
         await db[COLL].insert_one(dict(intent))
     except Exception:
+        if pemakaian:
+            from services import uang_muka_pemakaian_service as _ump
+            await _ump.batal(pemakaian["id"], "niat bayar gagal disimpan")
         await _saga.release(coll, target_id, token)
         raise
     return await _run(intent, actor)
@@ -421,6 +540,9 @@ async def _cancel_intent(intent: Dict[str, Any], why: str) -> None:
     coll = KINDS[intent["kind"]][0]
     await db[COLL].update_one({"id": intent["id"], "status": "pending"}, {"$set": {
         "status": "cancelled", "error": why, "updated_at": now_iso(), "cancelled_at": now_iso()}})
+    if intent.get("pemakaian_id"):   # G5-B — potongan uang muka yang belum diterapkan dilepas
+        from services import uang_muka_pemakaian_service as _ump
+        await _ump.batal(intent["pemakaian_id"], f"niat bayar dibatalkan: {why}")
     await _saga.release(coll, intent["target_id"], intent.get("lock_token", ""))
 
 
@@ -460,21 +582,28 @@ async def _apply_allocations(intent: Dict[str, Any], actor: Dict[str, Any]) -> N
             continue
         pid, amt = al["payment_entry_id"], _r(al["amount"])
         via_cb = intent["kind"] == "contra_bon"
+        um = al["source"] == "uang_muka"   # G5-B — pelunasan non-kas dari uang muka pemasok
         entry = {"id": pid, "amount": amt,
                  "method": ("kontrabon" if al["source"] == "cash" else "kontrabon:deduction") if via_cb
-                 else intent.get("method", "transfer"),
+                 else ("uang_muka:deduction" if um else intent.get("method", "transfer")),
                  "cash_txn_id": intent.get("cash_txn_id", "") if al["source"] == "cash" else "",
                  "cash_txn_number": intent.get("cash_txn_number", "") if al["source"] == "cash" else "",
                  "cash_type": intent.get("cash_type", ""), "notes": intent.get("notes", ""),
                  "payment_intent_id": intent["id"], "paid_by": actor.get("name", ""), "paid_at": intent["paid_at"]}
         if intent.get("ai_card_id"):   # AG-T5
             entry["ai_card_id"] = intent["ai_card_id"]
+        if um:
+            pot = intent.get("potongan_uang_muka") or {}
+            entry.update({"cash_type": "", "pemakaian_id": al.get("pemakaian_id", ""),
+                          "notes": ("Dipotong uang muka " + ", ".join(x.get("nomor") or x.get("id", "")
+                                                                      for x in pot.get("sumber") or [])
+                                    + (f" · potongan diturunkan: {pot['alasan']}" if pot.get("alasan") else ""))})
         if via_cb:
             entry.update({"contra_bon_id": intent["target_id"], "contra_bon_number": intent["target_number"],
                           "notes": f"Pelunasan lewat kontrabon {intent['target_number']}"
                                    + ("" if al["source"] == "cash" else " (potongan non-kas)")})
         note = (f"{rupiah(amt)} · {intent['target_number']}" + ("" if al["source"] == "cash" else " (potongan)")) \
-            if via_cb else await _catatan_bayar(intent, amt)
+            if via_cb else (f"{rupiah(amt)} · dipotong uang muka pemasok" if um else await _catatan_bayar(intent, amt))
         res = await db.vendor_bills.find_one_and_update(
             {"id": al["bill_id"], "status": {"$in": statuses}, "payments.id": {"$ne": pid},
              "$expr": {"$lte": [{"$add": [{"$ifNull": ["$amount_paid", 0]}, amt]},
@@ -497,6 +626,9 @@ async def _apply_allocations(intent: Dict[str, Any], actor: Dict[str, Any]) -> N
         applied_any = True
         await db[COLL].update_one({"id": intent["id"]}, {"$set": {f"allocations.{idx}.applied_at": al["applied_at"],
                                                                   "updated_at": now_iso()}})
+        if um:   # G5-B — efek tagihan tertulis → pemakaian diterapkan
+            from services import uang_muka_pemakaian_service as _ump
+            await _ump.terapkan(al.get("pemakaian_id", ""))
 
 
 async def _insert_cash(intent: Dict[str, Any]) -> None:
@@ -595,6 +727,11 @@ async def _post_journals(intent: Dict[str, Any]) -> None:
             "gl_status": "failed" if ded_err else "posted", "gl_error": ded_err, "updated_at": now_iso()}})
         if ded_err:
             errors.append(ded_err)
+    if intent.get("pemakaian_id"):   # G5-B — jurnal potongan uang muka (Dr hutang / Cr uang muka), tahan-gagal
+        from services import uang_muka_pemakaian_service as _ump
+        res = await _ump.jurnal(intent["pemakaian_id"])
+        if res.get("gl_status") == "failed":
+            errors.append((res.get("gl_error") or "jurnal potongan uang muka gagal")[:300])
     from services import cash_ledger
     for cid in (intent.get("cash_txn_id"), intent.get("advance_cash_txn_id")):
         if not cid:
@@ -674,8 +811,12 @@ async def _result(intent: Dict[str, Any], *, replayed: bool) -> Dict[str, Any]:
     if intent.get("gl_status") == "failed":
         warning = (f"Pembayaran tercatat, tetapi jurnalnya belum terbit: {intent.get('gl_error') or 'galat'}. "
                    "Buka Keuangan › Posting Gagal untuk mengulang.")
+    pemakaian = None
+    if intent.get("pemakaian_id"):   # G5-B
+        pemakaian = await db.uang_muka_pemakaian.find_one({"id": intent["pemakaian_id"]}, {"_id": 0})
     return {"intent": safe_doc(intent), "cash_transaction": safe_doc(cash) if cash else None,
-            "advance_cash": safe_doc(adv) if adv else None, "replayed": replayed, "warning": warning}
+            "advance_cash": safe_doc(adv) if adv else None, "replayed": replayed, "warning": warning,
+            "potongan_uang_muka": safe_doc(pemakaian) if pemakaian else None}
 
 
 def intent_summary(intent: Dict[str, Any]) -> Dict[str, Any]:
@@ -696,6 +837,9 @@ async def refresh_gl_status(intent_id: str) -> str:
     if intent["kind"] == "contra_bon" and any(d.get("posts_gl") for d in intent.get("deductions", [])):
         cb = await db.contra_bons.find_one({"id": intent["target_id"]}, {"_id": 0, "gl_status": 1}) or {}
         ok = ok and cb.get("gl_status") == "posted"
+    if intent.get("pemakaian_id"):   # G5-B
+        p = await db.uang_muka_pemakaian.find_one({"id": intent["pemakaian_id"]}, {"_id": 0, "gl_status": 1}) or {}
+        ok = ok and p.get("gl_status") in ("posted", "not_required")
     st = "posted" if ok else "failed"
     await db[COLL].update_one({"id": intent_id}, {"$set": {"gl_status": st, **({"gl_error": ""} if ok else {}),
                                                            "updated_at": now_iso()}})

@@ -693,6 +693,12 @@ async def _retry_cash_count_cancel(doc: Dict[str, Any], actor: Dict[str, Any]) -
 
 
 # ── Registri ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def _retry_uang_muka_pemakaian(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G5-B — ulang jurnal pemakaian uang muka (potongan / hangus); idempoten per pemakaian."""
+    from services import uang_muka_pemakaian_service as ump
+    await ump.retry(doc, actor)
+
+
 KINDS: Dict[str, Dict[str, Any]] = {
     # PK-20 — jurnal kas lewat pintu `post_cash_durable` (fungsi pribadi `_post_cash_transaction`, bukan `post_*`).
     "cash_transaction": {
@@ -961,6 +967,15 @@ KINDS: Dict[str, Dict[str, Any]] = {
     #    (opname `batal`, `batal_gl_status: failed`); ulang = teruskan pembalik kas yang tersisa. Jurnal kas penyesuaian
     #    yang gagal saat Setujui tampil sebagai Transaksi Kas biasa (`cash_transaction`). Tautan = Jejak Dokumen
     #    `cash_count` (layar Kas & Bank › Opname Kas). ──
+    # ── G5-B (E7 + VB-4) — pemakaian uang muka pemasok (potongan saat bayar tagihan / faktur jasa makloon, jaminan
+    #    hangus); ulang = `uang_muka_pemakaian_service.retry` (satu jurnal per pemakaian). Kas kembali = Transaksi Kas. ──
+    "uang_muka_pemakaian": {
+        "label": "Pemakaian Uang Muka Pemasok", "collection": "uang_muka_pemakaian",
+        "failed_query": {"gl_status": "failed", "status": "diterapkan"}, "entity_field": "entity_id",
+        "number_field": "dokumen_nomor", "amount_field": "nominal", "status_field": "gl_status",
+        "error_field": "gl_error", "failed_at_field": "gl_failed_at", "doc_type": "",
+        "link": {"view": "ap-by-supplier", "tab": "", "focus_type": "uang_muka_pemakaian"},
+        "posters": ("post_uang_muka_pemakaian",), "retry": _retry_uang_muka_pemakaian},
     "cash_count_cancel": {
         "label": "Pembatalan Opname Kas", "collection": "cash_counts",
         "failed_query": {"status": "batal", "batal_gl_status": "failed"}, "entity_field": "entity_id",
