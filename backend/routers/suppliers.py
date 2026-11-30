@@ -35,11 +35,21 @@ async def _boleh_non_produk(actor: Dict[str, Any]) -> bool:
     return await has_permission(actor, "vendor_biaya", "view")
 
 
-async def _tolak_non_produk_tanpa_izin(actor: Dict[str, Any], sup: Optional[Dict[str, Any]]) -> None:
-    """Rincian pemasok non-produk tanpa `vendor_biaya.view` → 404 (sama dengan pemasok yang tidak ada)."""
+async def _tolak_non_produk_tanpa_izin(actor: Dict[str, Any], sup: Optional[Dict[str, Any]], aksi: str = "view") -> None:
+    """Rincian pemasok non-produk tanpa `vendor_biaya.view` → 404 (sama dengan pemasok yang tidak ada).
+    G4-C R1 (T2b) — `aksi` tulis (`update` / `delete`) lewat pintu pemasok produk juga butuh `vendor_biaya.<aksi>`
+    (403): pemegang `supplier.*` tidak otomatis mengelola pemasok non-produk (rekening, PT, status)."""
     from services import vendor_kind as _vk
-    if sup and _vk.non_produk(sup) and not await _boleh_non_produk(actor):
+    if not (sup and _vk.non_produk(sup)):
+        return
+    if not await _boleh_non_produk(actor):
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    if aksi != "view":
+        from dependencies import has_permission
+        if not await has_permission(actor, "vendor_biaya", aksi):
+            kata = "menonaktifkan" if aksi == "delete" else "mengubah"
+            raise HTTPException(status_code=403, detail=(f"Anda belum punya akses untuk {kata} pemasok non-produk. Minta "
+                                                         "Admin menambahkan akses 'Pemasok Non-produk & Tagihan Biaya'."))
 
 
 @router.get("/suppliers")
@@ -165,6 +175,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
     sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})
     if not sup:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    await _tolak_non_produk_tanpa_izin(actor, sup, "update")   # G4-C R1 (T2b)
     allowed = {"name", "npwp", "pic_name", "phone", "email", "address", "city",
                "goods_type", "payment_term_code", "lead_time_days", "entity_id", "notes", "status",
                "origin_type", "country", "return_policy", "bank", "label_pattern", *LOCATION_KEYS}
@@ -188,6 +199,13 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
         updates.update(normalize_location({**{k: _ex.get(k, "") for k in LOCATION_KEYS}, **{k: v for k, v in updates.items() if k in LOCATION_KEYS}}))
     if not updates:
         raise HTTPException(status_code=400, detail="Tidak ada field valid untuk diupdate")
+    from services import vendor_kind as _vk
+    if _vk.non_produk(sup) and "entity_id" in updates and updates["entity_id"] != "all":   # G4-C R1 (T2b), F4
+        raise HTTPException(status_code=409, detail=("Pemasok non-produk dipakai semua PT (tagihannya per PT), jadi PT-nya "
+                                                     "tidak diubah. Ubah jenisnya dulu bila pemasok ini memang khusus satu "
+                                                     "PT."))
+    if _vk.non_produk(sup) and updates.get("status") == "inactive":
+        await _tolak_non_produk_tanpa_izin(actor, sup, "delete")
     if "lead_time_days" in updates:
         try:
             updates["lead_time_days"] = int(updates["lead_time_days"] or 0)
@@ -235,6 +253,7 @@ async def deactivate_supplier(supplier_id: str, request: Request) -> Dict[str, A
     sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})
     if not sup:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    await _tolak_non_produk_tanpa_izin(actor, sup, "delete")   # G4-C R1 (T2b)
     # FASE E-7 (E7.7) — baris pemasok bertipe "Entitas grup" adalah CERMIN
     # `business_entities`. Menonaktifkannya dari layar Pemasok akan membuat cermin
     # berbeda dengan aslinya: badan usahanya masih hidup, tetapi hutang-piutang

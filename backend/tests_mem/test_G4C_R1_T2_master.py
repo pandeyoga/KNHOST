@@ -36,3 +36,26 @@ async def test_G4C_R1_T2a_nonaktif_lewat_patch_butuh_izin_hapus(klien, akun, ses
     assert r.status_code == 200, r.text                                     # ubah biasa tetap `update`
     r = await klien.patch(f"/api/expense-vendors/{vendor['id']}", headers=h, json={"status": "dihapus"})
     assert r.status_code == 400, r.text
+
+
+async def test_G4C_R1_T2b_pintu_pemasok_produk_tidak_mengubah_vendor_biaya(klien, kepala_admin, akun, sesi,
+                                                                         peran_tanpa_acuan, db, vendor):
+    h = await _h(akun, sesi, peran_tanpa_acuan, {"supplier": ["view", "update", "delete"]}, "Pembelian R1 T2b")
+    r = await klien.patch(f"/api/suppliers/{vendor['id']}", headers=h,
+                          json={"data": {"entity_id": KSC, "notes": "diubah pembelian",
+                                         "bank": {"bank_name": "BCA", "account_no": "999"}}})
+    assert r.status_code == 404, r.text                                    # sama dengan GET: tidak dikenal pintu ini
+    assert (await klien.delete(f"/api/suppliers/{vendor['id']}", headers=h)).status_code == 404
+    sup = await db.suppliers.find_one({"id": vendor["id"]}, {"_id": 0})
+    assert (sup["entity_id"], sup.get("status")) == ("all", "active") and sup.get("notes") != "diubah pembelian"
+    # pemegang `vendor_biaya.view` saja: terlihat, tetapi ubah/nonaktifkan butuh izin vendor_biaya yang setara
+    h2 = await _h(akun, sesi, peran_tanpa_acuan, {"supplier": ["view", "update", "delete"], "vendor_biaya": ["view"]},
+                  "Pembelian Lihat Biaya R1")
+    r = await klien.patch(f"/api/suppliers/{vendor['id']}", headers=h2, json={"data": {"notes": "x"}})
+    assert r.status_code == 403, r.text
+    assert (await klien.delete(f"/api/suppliers/{vendor['id']}", headers=h2)).status_code == 403
+    # Admin (memegang vendor_biaya.*) boleh mengubah, tetapi tidak memindah pemasok non-produk dari "semua PT"
+    r = await klien.patch(f"/api/suppliers/{vendor['id']}", headers=kepala_admin, json={"data": {"entity_id": KSC}})
+    assert r.status_code == 409 and "semua PT" in r.text, r.text
+    r = await klien.patch(f"/api/suppliers/{vendor['id']}", headers=kepala_admin, json={"data": {"notes": "ok"}})
+    assert r.status_code == 200 and r.json()["entity_id"] == "all", r.text
