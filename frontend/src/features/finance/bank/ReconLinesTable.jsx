@@ -18,6 +18,13 @@
  * otomatis jalur B/C (`match_type` `auto_receipt`) → lencana "Kwitansi otomatis" (`recon-f1-auto-{id}`), kwitansi dicatat
  * dari mutasi → "Kwitansi dari mutasi". "Batalkan kwitansi" (`recon-f1-void-{id}`, `onVoidReceipt` — pemanggil hanya
  * memberikannya kepada pemegang `ar_receipt.void` + `cash.create`) untuk kwitansi yang LAHIR dari mutasi (R8).
+ *
+ * G3-E1 (RB-1) — tombol **Catat dari mutasi** (`recon-catat-{id}`, `onCatat` — pemanggil hanya memberikannya kepada
+ * pemegang izin pencatat) membuka pop-up jenis (`CatatMutasiModal`). Baris berpengajuan di atas batas orang kedua
+ * (`ajuan_catat`) menampilkan pengajuannya + Setujui/Tolak (`canApprove` = `bank_line.approve`) dan Batalkan pengajuan
+ * (pengaju, `userId`). Baris yang dicatat sebagai dokumen (`match_type` `dokumen`: Pindah Dana, Setor pajak, setoran gaji)
+ * menampilkan dokumennya + **Batalkan pencatatan** (alasan wajib; jurnal balik, baris kembali belum cocok). Pintasan
+ * Catat biaya/bunga bank hanya bagi `canBook` (`bank_line.post`; bawaan = `canEdit` untuk pemanggil lama).
  */
 import { useMemo, useState } from "react";
 import {
@@ -39,6 +46,8 @@ import { confirmMoney } from "../../../utils/moneyConfirm";   // pelatihan 18 No
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import { badgeLabel } from "../../sales_admin/workDeskApi";
 import { kwitansiDariMutasi } from "./bankLineReceiptApi";
+import { reasonMoney } from "../../../utils/moneyConfirm";
+import { askReason } from "../../../services/confirmService";
 
 // PK-42 (UX-18) — satu pemformat tanggal WIB bersama (`utils/formatters`); dulu zona perangkat / bentuk sendiri.
 const fmtDate = (s) => formatDate(s);
@@ -83,7 +92,9 @@ function ScoreBadge({ score, explain, testId }) {
 }
 
 export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, onReload,
-  onError, onNotify, onRecordReceipt = null, recordBlockReason = "", perms = {}, canEdit = true, onVoidReceipt = null }) {
+  onError, onNotify, onRecordReceipt = null, recordBlockReason = "", perms = {}, canEdit = true, onVoidReceipt = null,
+  onCatat = null, canBook = null, canApprove = false, userId = "" }) {
+  const bolehCatatLangsung = canBook === null ? canEdit : canBook;   // G3-E1 — pintasan biaya/bunga = `bank_line.post`
   // Uji peran kustom 18 Nov (agen A) — cocokkan/lepas/abaikan/titipkan/biaya & bunga bank = `cash.create` di server
   // (routers/bank_reconciliation.py). Pemegang lihat saja (`canEdit=false`) tidak lagi melihat tombol yang pasti 403.
   // MN-T3 — "Bayar pemasok" dari mutasi keluar hanya bagi pemegang izin bayar dokumennya.
@@ -161,6 +172,39 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
       entities, confirmLabel: j.confirmLabel, testId: `recon-${jenis}-confirm` });
     if (!ok) return;
     await onAction(l.id, j.action, j.body, j.done);
+  }
+
+  // G3-E1 — pengajuan "catat dari mutasi" di atas batas orang kedua, dan batal pencatatan jenis dokumen.
+  async function setujuiAjuan(l) {
+    const aj = l.ajuan_catat || {};
+    const ok = await confirmMoney({ title: "Setujui pencatatan dari mutasi?", amount: aj.nominal, entityId: l.entity_id,
+      entities, confirmLabel: "Setujui & catat", testId: "recon-ajuan-setujui-confirm",
+      effect: `${aj.label || "Pencatatan"} ${aj.account_code || ""} yang diajukan ${aj.diajukan_oleh || ""} dicatat: kas `
+        + "keluar dari rekening ini, jurnalnya terbit, dan mutasi tertaut." });
+    if (ok) await onAction(l.id, "catat/setujui", {}, `${aj.label || "Pencatatan"} disetujui dan dicatat.`);
+  }
+  async function tolakAjuan(l) {
+    const reason = await askReason({ title: "Tolak pengajuan pencatatan?", reasonLabel: "Alasan menolak",
+      message: `${l.ajuan_catat?.label || "Pengajuan"} ${formatCurrency(l.ajuan_catat?.nominal)} ditolak; mutasi kembali `
+        + "perlu keputusan.", reasonRequired: true, reasonMinLength: 5, confirmLabel: "Tolak", danger: true,
+      testId: "recon-ajuan-tolak-reason" });
+    if (reason !== null && reason !== undefined) await onAction(l.id, "catat/tolak", { reason }, "Pengajuan ditolak.");
+  }
+  async function batalAjuan(l) {
+    const ok = await askConfirm({ title: "Batalkan pengajuan ini?", confirmLabel: "Batalkan pengajuan",
+      message: "Pengajuan dicabut tanpa kas dan jurnal; mutasi kembali perlu keputusan.", testId: "recon-ajuan-batal-confirm" });
+    if (ok) await onAction(l.id, "catat/batal-ajuan", {}, "Pengajuan dibatalkan.");
+  }
+  async function batalCatat(l) {
+    const dm = l.dari_mutasi || {};
+    const reason = await reasonMoney({ title: `Batalkan ${dm.label || "pencatatan"} ${dm.doc_number || ""}?`,
+      amount: l.amount, entityId: l.entity_id, entities, confirmLabel: "Batalkan pencatatan", danger: true,
+      reasonLabel: "Alasan membatalkan", testId: "recon-catat-batal-reason",
+      effect: `Tautan mutasi dilepas dan ${dm.label || "dokumennya"} ${dm.doc_number || ""} dibatalkan (jurnal pembalik `
+        + "terbit). Mutasi kembali perlu keputusan." });
+    if (reason !== null && reason !== undefined) {
+      await onAction(l.id, "catat/batal", { reason }, `${dm.label || "Pencatatan"} ${dm.doc_number || ""} dibatalkan.`);
+    }
   }
 
   async function acceptSuggestion(line, sug) {
@@ -275,6 +319,35 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                         )}
                       </div>
                     )}
+                    {/* G3-E1 — pengajuan catat dari mutasi yang menunggu orang kedua */}
+                    {l.status === "unmatched" && l.ajuan_catat?.status === "menunggu" && (
+                      <div className="mt-1 rounded-md border border-kn-divider p-2 whitespace-normal" data-testid={`recon-ajuan-${l.id}`}>
+                        <StatusBadge tone="warning" icon="clock" label="Menunggu persetujuan" />
+                        <p className="mt-1 text-fs-12 text-kn-text">
+                          {l.ajuan_catat.label} {l.ajuan_catat.account_code} · {formatCurrency(l.ajuan_catat.nominal)} ·
+                          diajukan {l.ajuan_catat.diajukan_oleh}
+                        </p>
+                        <div className="mt-1 flex flex-wrap gap-2">
+                          {canApprove && (
+                            <>
+                              <button type="button" className="primary-button btn-sm" data-testid={`recon-ajuan-setujui-${l.id}`}
+                                disabled={busy === l.id + "catat/setujui"} onClick={() => setujuiAjuan(l)}>Setujui</button>
+                              <button type="button" className="secondary-button btn-sm" data-testid={`recon-ajuan-tolak-${l.id}`}
+                                disabled={busy === l.id + "catat/tolak"} onClick={() => tolakAjuan(l)}>Tolak</button>
+                            </>
+                          )}
+                          {userId && userId === l.ajuan_catat.diajukan_oleh_id && (
+                            <button type="button" className="ghost-button btn-sm" data-testid={`recon-ajuan-batal-${l.id}`}
+                              onClick={() => batalAjuan(l)}>Batalkan pengajuan</button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {l.status === "unmatched" && l.dari_mutasi?.status === "menunggu_persetujuan" && (
+                      <p className="mt-1 text-fs-12 text-kn-warning-text whitespace-normal" data-testid={`recon-dok-menunggu-${l.id}`}>
+                        {l.dari_mutasi.label} {l.dari_mutasi.doc_number} menunggu persetujuan; mutasi tertaut otomatis sesudah disetujui.
+                      </p>
+                    )}
                     {canEdit && sugs.length > 0 && (
                       <div className="mt-1 flex flex-wrap gap-1" data-testid={`recon-suggestions-${l.id}`}>
                         {sugs.map((s) => (
@@ -311,6 +384,12 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                             l.match_type === "auto" ? " · otomatis" : ""}`}
                       </p>
                     )}
+                    {l.status === "matched" && l.match_type === "dokumen" && l.dari_mutasi?.doc_number && (
+                      <div className="mt-0.5">
+                        <StatusBadge tone="info" icon="check" testId={`recon-dok-${l.id}`}
+                          label={`${l.dari_mutasi.label} ${l.dari_mutasi.doc_number}`} />
+                      </div>
+                    )}
                     {l.status === "matched" && dariMutasi && (
                       <div className="mt-0.5">
                         {l.match_type === "auto_receipt"
@@ -342,15 +421,22 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                           // (pembalik terbit) — dulu tanpa konfirmasi, padahal mencatatnya bertanya dulu.
                           const kasBank = ["charge", "interest"].includes(l.match_type) || !!l.charge?.cash_txn_id;
                           if (kasBank && !(await askConfirm({
-                            title: "Lepas dan batalkan pembukuan biaya/bunga bank?",
+                            title: `Lepas dan batalkan pencatatan ${(l.charge?.label || "biaya/bunga bank").toLowerCase()}?`,
                             message: `Baris ${formatCurrency(l.amount)} kembali ke antrean; transaksi kas `
                               + `${l.charge?.cash_number || ""} dan jurnalnya dibatalkan (jurnal pembalik terbit).`,
                             confirmLabel: "Lepas & batalkan", danger: true,
                           }))) return;
-                          onAction(l.id, "unmatch", {}, kasBank ? "Tautan dilepas; kas & jurnal biaya/bunga bank dibatalkan."
+                          onAction(l.id, "unmatch", {}, kasBank ? `Tautan dilepas; kas & jurnal ${(l.charge?.label || "biaya/bunga bank").toLowerCase()} dibatalkan.`
                             : "Tautan dilepas.");
                         }}>
                         <Unlink size={12} /> Lepas
+                      </button>
+                    )}
+                    {/* G3-E1 — dokumen yang dicatat dari mutasi ini: lepas + batalkan dokumennya (alasan wajib). */}
+                    {onCatat && l.status === "matched" && l.match_type === "dokumen" && l.dari_mutasi?.doc_id && (
+                      <button type="button" data-testid={`recon-catat-batal-${l.id}`} className="link-button ml-2 text-kn-danger-text"
+                        disabled={busy === l.id + "catat/batal"} onClick={() => batalCatat(l)}>
+                        <XCircle size={12} aria-hidden="true" /> Batalkan pencatatan
                       </button>
                     )}
                     {/* F1 §5.6 — kwitansi yang lahir dari mutasi ini: lepas + batal dalam satu permintaan (alasan wajib). */}
@@ -369,6 +455,12 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                     )}
                     {l.status === "unmatched" && (
                       <div className="flex items-center gap-2 justify-end flex-wrap">
+                        {onCatat && l.ajuan_catat?.status !== "menunggu" && l.dari_mutasi?.status !== "menunggu_persetujuan" && (
+                          <button type="button" data-testid={`recon-catat-${l.id}`} className="link-button"
+                            onClick={() => onCatat(l)}>
+                            <FilePlus2 size={12} aria-hidden="true" /> Catat dari mutasi
+                          </button>
+                        )}
                         {canEdit && (
                           <button data-testid={`recon-matchbtn-${l.id}`} className="link-button"
                             onClick={() => onOpenMatch(l)}>
@@ -388,7 +480,7 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                             buku tidak pernah bisa nol. */}
                         {l.direction === "out" ? (
                           <>
-                            {canEdit && (
+                            {canEdit && bolehCatatLangsung && (
                               <button data-testid={`recon-charge-${l.id}`} className="link-button"
                                 style={{ color: "#B26A00" }} disabled={busy === l.id + "book-charge"}
                                 onClick={() => jurnalBaris(l, "charge")}>
@@ -404,7 +496,7 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                               </button>
                             )}
                           </>
-                        ) : canEdit && (
+                        ) : canEdit && bolehCatatLangsung && (
                           <button data-testid={`recon-interest-${l.id}`} className="link-button"
                             style={{ color: "#1B7F4B" }} disabled={busy === l.id + "book-charge"}
                             onClick={() => jurnalBaris(l, "interest")}>
