@@ -2363,7 +2363,8 @@ Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, dihitung_pa
 
   id · number · entity_id · account_id · account_name · cash_type
   status            selesai (selisih 0, tanpa kas) | menunggu_persetujuan | disetujui (kas terbit) | ditolak | batal
-  tanggal (tanggal buku saat dihitung = tanggal kas penyesuaian) · dihitung_pada
+  tanggal (tanggal buku saat dihitung = tanggal kas penyesuaian) · dihitung_pada · potret_pada (G2-fix: waktu saldo buku
+  dipotret, sebelum dibaca)
   saldo_buku (DIPOTRET saat dihitung) · jumlah_fisik · pecahan[] (opsional) · selisih (= fisik − buku) ·
   selisih_nominal (|selisih|, `amount_field` Aturan Persetujuan) · arah_selisih (lebih | kurang | "") · catatan
   penghitung {id, name} · created_by(_id) (= penghitung)
@@ -2372,7 +2373,9 @@ Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, dihitung_pa
   disetujui_oleh(_id) · disetujui_pada · alasan_tolak · ditolak_oleh(_id) · ditolak_pada
   alasan_batal · dibatalkan_oleh(_id) · dibatalkan_pada · batal_gl_status (pending | posted | failed — Posting Gagal
   jenis `cash_count_cancel`) · batal_gl_error · batal_gl_failed_at · batal_selesai_pada
-  jejak[{aksi (hitung | setujui | tolak | batal), oleh, oleh_id, pada, catatan}] · saga_lock (selama aksi berjalan)
+  dibukukan_sendiri · toleransi_sendiri (G2-fix M7 c: selisih dalam toleransi PT dibukukan penghitung saat disimpan)
+  jejak[{aksi (hitung | setujui | bukukan_sendiri | tolak | batal), oleh, oleh_id, pada, catatan}] · saga_lock (selama
+  aksi berjalan)
   created_at · updated_at
   (jawaban API menambah status_label, perlakuan_label, boleh_piutang, batal_tertunda, kontrol penghitung ≠ penyetuju)
 Kontrol: `kontrol.selisih_kas.min_orang` (bawaan "2"; masuk bawaan `kontrol.admin_tetap_dua_orang`) di Setujui, Tolak,
@@ -2387,6 +2390,16 @@ Pengingat: antrean Meja Keuangan `opname_kas_jatuh_tempo` (`kas.opname_kasir_har
 `kb3_opname_kas_aktif_sejak`, hanya rekening yang punya kas sesudahnya). Antrean persetujuan `approval_backlog_service.QUEUES`
 `cash_count` (layar `cash-counts` + preset) · Jejak Dokumen & pemberitahuan `opname_kas_menunggu|diputus` · dataset
 Pusat Export · `saga_locks.LOCKED_COLLECTIONS`.
+```
+
+### cash_count_locks  [G2-fix (M7 c) — kunci pembukuan sendiri selisih opname per rekening tunai]
+```
+Collection:  cash_count_locks   `_id` = id rekening tunai (satu kunci per rekening)
+Service:     services/cash_count_service.py (`_kunci_rekening`, `_lepas_rekening`, dipakai `_bukukan_sendiri`)
+  _id · token · oleh · mulai — kunci basi > 300 dtk (`KUNCI_BASI_DETIK`) diambil alih; kunci hidup → opname menunggu
+  orang kedua (tanpa kas); dilepas dengan token. Bukan `saga_lock` (tidak tampil di Kunci Saga; lepas sendiri sesudah
+  300 dtk). Pola `petty_float_locks`.
+Bukan dokumen bisnis.
 ```
 
 ### petty_float_locks  [Kas & Bank 3, C2 — kunci isi ulang dana tetap per rekening kas kecil]

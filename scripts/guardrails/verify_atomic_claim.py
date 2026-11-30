@@ -123,7 +123,13 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("cash_out_requests.py", "POST /{pengajuan_id}/approve"): ("service", "klaim cash_out_requests berprasyarat status menunggu_persetujuan sesudah periksa ulang (rekening, kategori, periode, anggaran) sebelum kas manual terbit lewat create_cash (ref_id = id pengajuan, id kas tetap); kas ditolak → terbit_error, kunci dilepas; finish_set status disetujui", "cash_out_request_service.setujui"),
     ("cash_out_requests.py", "POST /{pengajuan_id}/reject"): ("service", "klaim cash_out_requests berprasyarat status menunggu_persetujuan; kas pengajuan dibaca ulang sesudah klaim (ada → 409, kunci dilepas); finish_set status ditolak", "cash_out_request_service._tutup"),
     # Kas & Bank 3 (C3) — opname kas: setujui/tolak = periksa tanpa tulis → klaim berprasyarat status → kas penyesuaian
-    # ber-id tetap (ref_id = id opname) → finish_set. Hitung (`POST /api/cash-counts`) = satu dokumen, tanpa kas.
+    # ber-id tetap (ref_id = id opname) → finish_set. G2-fix (M7 c; tinjauan ulang Z-I3) — Hitung (`POST /api/cash-counts`,
+    # jalur kosong — tidak bisa ditulis sebagai kunci 'METODE /path' PK-33 di bawah) kini menulis opname DAN, bila selisih
+    # dalam toleransi PT, kas + jurnal: `cash_count_service._bukukan_sendiri` = Aturan Persetujuan dihormati → kunci per
+    # rekening `cash_count_locks` (pola petty_float_locks; kalah → opname menunggu orang kedua) → di bawah kunci, opname
+    # lain di rekening itu yang disimpan/berubah sesudah potret saldo → menunggu → `_bukukan` (klaim cash_counts
+    # berprasyarat menunggu_persetujuan, kas ber-id tetap dari rujukan, finish_set); kunci rekening selalu dilepas.
+    # Bukti: `backend/tests_mem/test_G2fix_izin_opname_balapan.py`.
     ("cash_counts.py", "POST /{count_id}/approve"): ("service", "klaim cash_counts berprasyarat status menunggu_persetujuan sesudah periksa ulang (penghitung ≠ penyetuju, perlakuan, karyawan, opname pengganti, rekening, jurnal & periode tanggal hitung) sebelum kas penyesuaian terbit lewat create_cash (ref_id = id opname, id kas tetap); kas ditolak → terbit_error, kunci dilepas; finish_set status disetujui (G2-fix M7 c: jalur bersama Setujui & dibukukan sendiri dalam toleransi)", "cash_count_service._bukukan"),
     ("cash_counts.py", "POST /{count_id}/reject"): ("service", "penghitung ≠ penolak (kontrol selisih_kas) lalu klaim cash_counts berprasyarat status menunggu_persetujuan; kas opname dibaca ulang sesudah klaim (ada → 409, kunci dilepas); finish_set status ditolak", "cash_count_service.tolak"),
     # Tinjauan akhir KB3 Important 2 — Batal opname (pola fund_transfer_service.batal).

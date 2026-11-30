@@ -342,6 +342,7 @@ async def buat(payload: Any, actor: Dict[str, Any]) -> Dict[str, Any]:
     belum_pasti = await bs.pesan_saldo_belum_pasti(eid, bs.account_cash_type(acc))
     if belum_pasti:
         raise _galat(409, belum_pasti)
+    potret_pada = now_iso()                 # G2-fix (tinjauan ulang Z-I3) — waktu potret, SEBELUM saldo dibaca
     buku = await saldo_buku(acc)            # POTRET saldo buku saat dihitung (§7.8.3)
     selisih = _f(fisik - buku)
     if abs(selisih) <= EPS:
@@ -353,13 +354,14 @@ async def buat(payload: Any, actor: Dict[str, Any]) -> Dict[str, Any]:
     if selisih == 0:
         catat = "tanpa selisih"
     elif toleransi:
-        catat = f"selisih {rupiah(selisih)} dalam toleransi {rupiah(toleransi)} — dibukukan penghitung"
+        catat = f"selisih {rupiah(selisih)} dalam toleransi {rupiah(toleransi)}"
     else:
         catat = f"selisih {rupiah(selisih)} menunggu persetujuan orang kedua"
     doc: Dict[str, Any] = {
         "id": new_id("opk"), "number": "", "entity_id": eid, "status": status,
         "account_id": acc["id"], "account_name": acc.get("name") or "", "cash_type": bs.account_cash_type(acc),
-        "tanggal": tanggal_buku(), "dihitung_pada": now, "saldo_buku": _f(buku), "jumlah_fisik": fisik,
+        "tanggal": tanggal_buku(), "dihitung_pada": now, "potret_pada": potret_pada, "saldo_buku": _f(buku),
+        "jumlah_fisik": fisik,
         "pecahan": pecahan, "selisih": selisih, "selisih_nominal": _f(abs(selisih)),
         "arah_selisih": "" if selisih == 0 else ("lebih" if selisih > 0 else "kurang"),
         "catatan": str(p.get("catatan") or "").strip()[:500], "penghitung": penghitung,
@@ -372,19 +374,17 @@ async def buat(payload: Any, actor: Dict[str, Any]) -> Dict[str, Any]:
     doc["number"] = await next_doc_number(COLL, "number", "OPK-", entity_id=eid)
     await db[COLL].insert_one(dict(doc))
     if status == MENUNGGU and toleransi:
-        # G2-fix (M7 c) — dibukukan penghitung sendiri: jalur Setujui yang sama (PERIKSA → KLAIM → kas → SELESAI),
-        # perlakuan selisih kas. Gagal (periode tertutup, akun/rekening nonaktif, …) → tanpa kas, opname tetap menunggu
-        # orang kedua seperti sebelum paket ini; alasannya di `terbit_error`.
-        try:
-            await _bukukan(doc, P_SELISIH, None, actor, sendiri=True, toleransi=toleransi)
+        # G2-fix (M7 c) — dibukukan penghitung sendiri (`_bukukan_sendiri`: Aturan Persetujuan, klaim per rekening,
+        # opname lain sesudah potret, lalu jalur Setujui yang sama), perlakuan selisih kas. Tidak terjadi (alasan di
+        # `terbit_error`) → tanpa kas, opname menunggu orang kedua seperti sebelum paket ini.
+        alasan = await _bukukan_sendiri(doc, actor, toleransi)
+        if not alasan:
             return await rincian(doc["id"])
-        except Exception as exc:  # noqa: BLE001 — hitungan tetap tercatat; putusan jatuh ke orang kedua
-            alasan = (exc.detail if isinstance(exc, HTTPException) and isinstance(exc.detail, str) else str(exc))
-            logger.warning("[cash_count] %s tidak bisa dibukukan sendiri: %s", doc["number"], alasan)
-            await db[COLL].update_one({"id": doc["id"], "status": MENUNGGU}, {
-                "$set": {"terbit_error": str(alasan)[:300], "updated_at": now_iso()},
-                "$push": {"jejak": _jejak("hitung", actor, f"tidak bisa dibukukan sendiri — {str(alasan)[:200]} "
-                                                           "Menunggu persetujuan orang kedua.")}})
+        logger.warning("[cash_count] %s tidak dibukukan sendiri: %s", doc["number"], alasan)
+        await db[COLL].update_one({"id": doc["id"], "status": MENUNGGU}, {
+            "$set": {"terbit_error": str(alasan)[:300], "updated_at": now_iso()},
+            "$push": {"jejak": _jejak("hitung", actor, f"tidak dibukukan sendiri — {str(alasan)[:200]} "
+                                                       "Menunggu persetujuan orang kedua.")}})
     if status == MENUNGGU:
         from services import notification_service as ns
         await _beritahu(ns.notify_opname_selisih_menunggu, doc)
@@ -540,6 +540,77 @@ async def _toleransi_sendiri(entity_id: str, nominal: float) -> Optional[float]:
     except Exception as exc:  # noqa: BLE001 — ragu → jalur dua orang (yang paling aman)
         logger.warning("[cash_count] toleransi selisih %s gagal dibaca: %s", entity_id, exc)
         return None
+
+
+#: G2-fix (tinjauan ulang Z-I3) — kunci per REKENING selama selisih opname dibukukan penghitungnya sendiri: dua Hitung
+#: bersamaan untuk satu rekening tidak boleh sama-sama membukukan (cek "satu opname menunggu per rekening" dan sisip
+#: opname tidak atomik). Pola `petty_float_locks` (PK-11): satu dokumen ber-`_id` = id rekening, kunci basi (proses mati)
+#: diambil alih sesudah `KUNCI_BASI_DETIK`, dilepas dengan token — bukan `saga_lock` di dokumen rekening.
+COLL_KUNCI = "cash_count_locks"
+KUNCI_BASI_DETIK = 300
+PESAN_ATURAN = ("Aturan Persetujuan selisih opname kas di PT ini menyebut pemutus tertentu untuk nilai selisih ini — "
+                "selisih diputus pemutus itu, tidak dibukukan sendiri.")
+PESAN_REKENING_SIBUK = "Opname lain pada rekening ini sedang dibukukan bersamaan — selisih ini diputus orang kedua."
+
+
+async def _berubah_sesudah_potret(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Opname LAIN pada rekening yang sama (kecuali yang ditolak) yang disimpan atau berubah (dibukukan, dibatalkan)
+    SESUDAH saldo buku opname `doc` dipotret — bila ada, potret `doc` mungkin tidak memuat kas penyesuaiannya (atau
+    `doc` sudah bukan hitungan terbaru), jadi selisih `doc` tidak boleh dibukukan otomatis. Terbaru dulu."""
+    batas = doc.get("potret_pada") or doc.get("dihitung_pada") or ""
+    return await db[COLL].find_one(
+        {"account_id": doc.get("account_id") or "__none__", "id": {"$ne": doc["id"]}, "status": {"$ne": DITOLAK},
+         "$or": [{"updated_at": {"$gte": batas}}, {"dihitung_pada": {"$gte": batas}}]},
+        {"_id": 0, "id": 1, "number": 1, "status": 1}, sort=[("updated_at", -1)])
+
+
+async def _kunci_rekening(account_id: str, actor: Dict[str, Any]) -> str:
+    """Kunci pembukuan sendiri satu rekening. Kunci basi diambil alih; kunci hidup → "" (kalah). → token pemilik."""
+    from pymongo.errors import DuplicateKeyError
+    sekarang = datetime.now(timezone.utc)
+    await db[COLL_KUNCI].delete_one({"_id": account_id,
+                                     "mulai": {"$lt": (sekarang - timedelta(seconds=KUNCI_BASI_DETIK)).isoformat()}})
+    token = new_id("lk")
+    try:
+        await db[COLL_KUNCI].insert_one({"_id": account_id, "token": token, "oleh": (actor or {}).get("name") or "",
+                                         "mulai": sekarang.isoformat()})
+    except DuplicateKeyError:
+        return ""
+    return token
+
+
+async def _lepas_rekening(account_id: str, token: str) -> None:
+    await db[COLL_KUNCI].delete_one({"_id": account_id, "token": token})
+
+
+async def _bukukan_sendiri(doc: Dict[str, Any], actor: Dict[str, Any], toleransi: float) -> str:
+    """G2-fix (M7 c; tinjauan ulang Z-I3) — bukukan selisih opname `doc` (baru disimpan, menunggu, dalam toleransi) oleh
+    penghitungnya sendiri sebagai selisih kas. → "" bila dibukukan; selain itu alasan (opname tetap menunggu orang kedua):
+      1. Aturan Persetujuan `cash_count` PT yang menyebut pemutus tertentu untuk nilai itu tetap dihormati;
+      2. KUNCI per rekening (`COLL_KUNCI`) — kalah = opname lain sedang dibukukan;
+      3. di bawah kunci: opname lain di rekening itu disimpan/berubah sesudah potret `doc` → tidak dibukukan;
+      4. jalur Setujui yang sama (`_bukukan`: PERIKSA → KLAIM opname → kas → SELESAI). Kunci rekening selalu dilepas."""
+    from services import approval_policy_service as aps
+    eid, acc_id = doc.get("entity_id") or "", doc.get("account_id") or ""
+    try:
+        if await aps.pemutus_tertentu("cash_count", eid, _nominal(doc)):
+            return PESAN_ATURAN
+    except Exception as exc:  # noqa: BLE001 — ragu → jalur orang kedua
+        return f"Aturan Persetujuan selisih opname belum terbaca ({exc})."
+    token = await _kunci_rekening(acc_id, actor)
+    if not token:
+        return PESAN_REKENING_SIBUK
+    try:
+        lain = await _berubah_sesudah_potret(doc)
+        if lain:
+            return (f"Opname {_nomor(lain)} pada rekening ini disimpan atau berubah sesudah saldo buku opname "
+                    f"{_nomor(doc)} dipotret — selisihnya diputus orang kedua.")
+        await _bukukan(doc, P_SELISIH, None, actor, sendiri=True, toleransi=toleransi)
+        return ""
+    except Exception as exc:  # noqa: BLE001 — hitungan tetap tercatat; putusan jatuh ke orang kedua
+        return exc.detail if isinstance(exc, HTTPException) and isinstance(exc.detail, str) else str(exc)
+    finally:
+        await _lepas_rekening(acc_id, token)
 
 
 async def _bukukan(doc: Dict[str, Any], perlakuan: str, emp: Optional[Dict[str, Any]], actor: Dict[str, Any], *,
