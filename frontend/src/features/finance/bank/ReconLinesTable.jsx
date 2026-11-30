@@ -263,8 +263,9 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
               const dariMutasi = kwitansiDariMutasi(l);
               // G3-E1 perbaikan putaran 1 (I-2) — baris yang sedang dicatat dari mutasi (pengajuan menunggu, dokumen
               // menunggu persetujuan / sedang diposting) terkunci dari cocok, titipan, abaikan (server menolak 409).
+              // Putaran 2 (R-2) — juga baris yang menyimpan kas catat-langsung yang belum selesai (`kas_tertinggal`).
               const tertahan = l.status === "unmatched" && (l.ajuan_catat?.status === "menunggu"
-                || ["proses", "menunggu_persetujuan"].includes(l.dari_mutasi?.status));
+                || ["proses", "menunggu_persetujuan"].includes(l.dari_mutasi?.status) || Boolean(l.kas_tertinggal));
               return (
                 <tr key={l.id} data-testid={`recon-line-${l.id}`}
                   className="border-b border-[#F5F5F7] last:border-0 align-top">
@@ -348,6 +349,13 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                           )}
                         </div>
                       </div>
+                    )}
+                    {l.status === "unmatched" && l.kas_tertinggal && (
+                      <p className="mt-1 text-fs-12 text-kn-warning-text whitespace-normal" data-testid={`recon-kas-tertinggal-${l.id}`}>
+                        Kas {l.kas_tertinggal.number} dari Catat dari mutasi belum selesai
+                        {l.kas_tertinggal.gl_status === "failed" ? " (jurnalnya gagal)" : ""}. Buka Catat dari mutasi untuk
+                        mengulang atau membatalkannya.
+                      </p>
                     )}
                     {l.status === "unmatched" && l.dari_mutasi?.status === "menunggu_persetujuan" && (
                       <p className="mt-1 text-fs-12 text-kn-warning-text whitespace-normal" data-testid={`recon-dok-menunggu-${l.id}`}>

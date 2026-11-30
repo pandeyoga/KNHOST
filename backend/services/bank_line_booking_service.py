@@ -490,6 +490,11 @@ async def bukukan_langsung(ln: Dict[str, Any], niat: Dict[str, Any], actor_name:
                                          **(syarat or {})})
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
+        # Perbaikan putaran 2 — diperiksa ULANG di bawah klaim: kas hidup baris ini harus jenis & akun yang sama.
+        kt = await kas_tertinggal(lid)
+        if kt and (_jenis_dari_kas(kt) != niat["jenis"]
+                   or (kt.get("contra_account_code") or "") != niat["account_code"]):
+            raise CatatConflict(_pesan_kas_tertinggal(kt))
         cdoc = await _kas_langsung(lk, niat, pembuat or actor_name)
         charge = await _tautkan_langsung(lid, cdoc, niat, actor_name, ekstra)
     except Exception:
@@ -523,7 +528,7 @@ async def catat(line_id: str, isi: Dict[str, Any], actor: Dict[str, Any], entity
     _periksa_status(ln)
     ln = await _tolak_bila_dokumen_lain(ln, jenis)
     _tolak_bila_ada_ajuan(ln)
-    await tolak_bila_kas_tertinggal(ln, jenis, isi or {})
+    await tolak_bila_kas_tertinggal(ln, jenis, isi or {}, ent)
     if not _arah_cocok(jenis, brs._norm_dir(ln.get("direction"))):
         raise ValueError(f"{JENIS[jenis]['label']} hanya untuk dana KELUAR — baris ini dana masuk.")
     if jenis == "pindah_dana":
@@ -563,7 +568,7 @@ async def catat_langsung(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], ac
     sama = _tolak_bila_ada_ajuan(ln, jenis, isi)
     if sama is not None:
         return {**safe_doc(ln), "hasil": "diajukan", "jenis": jenis, "pesan": _pesan_diajukan(sama)}
-    await tolak_bila_kas_tertinggal(ln, jenis, isi)   # perbaikan putaran 1 (I-1)
+    await tolak_bila_kas_tertinggal(ln, jenis, isi, ent)   # perbaikan putaran 1 (I-1)
     niat = await periksa_langsung(ln, jenis, isi, ent)
     kena = bool(JENIS[jenis].get("dua_orang"))
     dua = kena and await dual_control.butuh_orang_kedua(AKSI, ent, niat["amount"])
@@ -640,7 +645,7 @@ async def setujui(line_id: str, actor: Dict[str, Any], entity_ids: Optional[List
     if (ln.get("status") or "unmatched") != "unmatched":   # mis. dicocokkan sebelum pagar putaran 1 ada
         raise CatatConflict(f"{PESAN_STATUS.get(ln.get('status'), 'Baris sudah berubah.')} Tolak atau batalkan "
                             "pengajuan ini.")
-    await tolak_bila_kas_tertinggal(ln, aj["jenis"], {"account_code": aj.get("akun_dipilih") or ""})
+    await tolak_bila_kas_tertinggal(ln, aj["jenis"], {"account_code": aj.get("akun_dipilih") or ""}, ent)
     await dual_control.tolak_bila_pelaku_sama("catat_mutasi", _dok_kontrol(ln, aj, ent), actor, ent,
                                               nominal=_r(aj.get("nominal")),
                                               pengaju=[aj.get("diajukan_oleh_id"), aj.get("diajukan_oleh")],
@@ -798,16 +803,21 @@ def _pesan_kas_tertinggal(kas: Dict[str, Any]) -> str:
             "Posting Gagal, atau Batalkan pencatatan sebelumnya dulu.")
 
 
-async def tolak_bila_kas_tertinggal(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any]) -> None:
-    """Kas hidup untuk baris ini mengikat jenis & akunnya: jenis lain, atau akun pilihan lain, → 409 (satu mutasi,
-    satu gerak kas). Jenis & akun yang sama → diteruskan (`create_cash` memakai kas yang sama)."""
+async def tolak_bila_kas_tertinggal(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], ent: str = "") -> None:
+    """Kas hidup untuk baris ini mengikat jenis & akunnya: jenis lain, akun pilihan lain, atau (jenis "peta") akun
+    pemetaan PT yang sudah berubah sejak kas dicatat → 409 (satu mutasi, satu gerak kas). Jenis & akun yang sama →
+    diteruskan (`create_cash` memakai kas yang sama)."""
     kas = await kas_tertinggal(ln["id"])
     if not kas:
         return
     jt = _jenis_dari_kas(kas)
     sama = bool(jt) and jt == jenis
-    if sama and (JENIS[jenis].get("akun") or ("",))[0] == "daftar":
+    sumber = JENIS[jenis].get("akun") or ("",)
+    if sama and sumber[0] == "daftar":
         sama = str(isi.get("account_code") or "").strip() == (kas.get("contra_account_code") or "")
+    elif sama and sumber[0] == "peta":   # perbaikan putaran 2 — pemetaan berubah di antara jurnal gagal dan ulang
+        sama = (await _akun_peta(sumber[1], ent or kas.get("entity_id") or ""))["code"] == \
+            (kas.get("contra_account_code") or "")
     if not sama:
         raise CatatConflict(_pesan_kas_tertinggal(kas))
 
@@ -1119,9 +1129,12 @@ async def pdn_terbuka(ln: Dict[str, Any], ent: str, lawan: str = "") -> List[Dic
                 continue
         except ValueError:
             continue
-        if d.get("status") != fts.MENUNGGU:
-            kas = await db.cash_transactions.find_one({"id": (d.get("kas_ids") or {}).get(seq) or "__none__"},
-                                                      {"_id": 0})
+        kid = (d.get("kas_ids") or {}).get(seq) or ""
+        if d.get("status") == fts.PERJALANAN and not keluar and not kid:
+            # Perbaikan putaran 2 (R-1) — dua langkah, belum diterima: mutasi masuk ini = penerimaannya (Terima).
+            d = {**d, "_terima": True}
+        elif d.get("status") != fts.MENUNGGU:
+            kas = await db.cash_transactions.find_one({"id": kid or "__none__"}, {"_id": 0})
             if not kas or kas.get("status") == "void" or float(kas.get("reconciled_amount") or 0) > EPS:
                 continue
             d = {**d, "_kas": kas}
@@ -1154,17 +1167,26 @@ async def _tautkan_pdn_terbuka(ln: Dict[str, Any], doc: Dict[str, Any], actor: D
     """Baris → kas sisi rekening ini pada Pindah Dana yang sudah ada (pasangan), di bawah klaim baris."""
     from core_utils import now_iso
     from services import atomic_claim as _saga
+    from services import fund_transfer_service as fts
     nama = _nama(actor)
     token = await _klaim(ln, nama)
     try:
+        if doc.get("_terima"):   # putaran 2 (R-1) — penerimaan Pindah Dana dua langkah bertanggal mutasi ini
+            await fts.terima(doc["id"], ln.get("stmt_date") or "", actor)
+            segar = await fts._ambil(doc["id"])
+            kas = await db.cash_transactions.find_one({"id": (segar.get("kas_ids") or {}).get("terima") or "__none__"},
+                                                      {"_id": 0})
+            doc = {**segar, "_kas": kas or {}}
         info = {**_info_pdn(ln, doc), "pasangan_dari": (doc.get("dari_mutasi") or {}).get("line_id") or "-"}
         await _tautkan_dokumen(ln["id"], doc["_kas"], info, nama)
     except Exception:
         await _saga.release("bank_statement_lines", ln["id"], token)
         raise
     await db.bank_statement_lines.update_one({"id": ln["id"]}, _saga.finish_set({"updated_at": now_iso()}))
+    terima = " (penerimaannya dicatat bertanggal mutasi ini)" if doc.get("status") == "selesai" and \
+        doc.get("tanggal_diterima") == ln.get("stmt_date") and not (doc.get("dari_mutasi") or {}).get("line_id") else ""
     return await _hasil_dokumen(ln["id"], info, "dicatat",
-                                f"Mutasi ini ditautkan ke Pindah Dana {doc.get('number')} yang sudah ada (kas "
+                                f"Mutasi ini ditautkan ke Pindah Dana {doc.get('number')} yang sudah ada{terima} (kas "
                                 f"{doc['_kas'].get('number', '')}); tidak ada Pindah Dana kedua.")
 
 
@@ -1490,6 +1512,10 @@ async def batal_catat(line_id: str, alasan: str, actor: Dict[str, Any], entity_i
     n = int(await nilai("payment.alasan_min_huruf", ent))
     if count_letters(teks) < n:
         raise ValueError(f"Alasan pembatalan wajib diisi (minimal {n} huruf).")
+    if ln.get("status") != "matched" and not await _dokumen_hidup(jenis, dm["doc_id"]):
+        # Perbaikan putaran 2 (N-1) — dokumennya sudah dibatalkan di menunya sendiri: penanda baris dibersihkan saja.
+        await lepas_tanda_dokumen(dm.get("doc_type") or "", dm["doc_id"])
+        return safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
     await gl.preflight_posting(ent, ln.get("stmt_date") or "")
     terkait = await db.bank_statement_lines.find(
         {"dari_mutasi.doc_type": dm.get("doc_type"), "dari_mutasi.doc_id": dm["doc_id"]}, {"_id": 0}).to_list(10)

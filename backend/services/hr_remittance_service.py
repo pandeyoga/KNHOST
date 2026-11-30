@@ -274,4 +274,7 @@ async def void_remittance(rid: str, actor: Dict[str, Any], reason: str) -> Dict[
     await db[COLL].update_one({"id": rid, "status": "voiding"}, {"$set": {
         "status": "void", "voided_by": nama, "voided_by_id": actor.get("id", ""), "voided_at": now_iso(),
         "void_journal_id": rev.get("id", ""), "void_journal_number": rev.get("number", ""), "updated_at": now_iso()}})
+    # G3-E1 putaran 2 (N-1) — setoran dari "Catat dari mutasi": penanda baris mutasi asal (belum cocok) dilepas.
+    from services import bank_line_booking_service as cdm
+    await cdm.lepas_tanda_dokumen(REF_TYPE, rid)
     return safe_doc(await db[COLL].find_one({"id": rid}, {"_id": 0}))

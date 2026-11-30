@@ -385,3 +385,29 @@ async def test_G3E1_T4_U17_akun_transit_nonaktif_tanpa_dokumen(klien, db, pt):
     assert await db.fund_transfers.count_documents({}) == n
     ln = await _line(db, lid)
     assert ln["status"] == "unmatched" and "saga_lock" not in ln and not ln.get("dari_mutasi")
+
+
+# ── Perbaikan putaran 2 (R-1) — Pindah Dana dua langkah dalam perjalanan: sisi masuk mencatat penerimaannya ──────────
+async def test_G3E1_T4_U18_pdn_dalam_perjalanan_sisi_masuk_menerima_bukan_pdn_kedua(klien, db, pt):
+    r = await klien.post("/api/fund-transfers", headers=pt["h"], json={
+        "entity_id": pt["id"], "rekening_asal_id": A, "rekening_tujuan_id": B, "nominal": 999_000, "biaya": 0,
+        "tanggal_kirim": "2026-11-24", "tanggal_terima": "2026-11-25", "catatan": "pindah dua tahap"})
+    assert r.status_code == 200, r.text
+    d = await db.fund_transfers.find_one({"id": r.json()["id"]}, {"_id": 0})
+    assert d["status"] == "dalam_perjalanan" and not (d.get("kas_ids") or {}).get("terima")
+    masuk = await _baris(db, pt["id"], B, "in", 999_000, "2026-11-26")
+    j = (await klien.get(f"{BASE}/{masuk}/catat-pilihan", headers=pt["h"])).json()
+    pd = {x["id"]: x for x in j["jenis"]}["pindah_dana"]
+    assert pd["tersedia"] is True and [x["number"] for x in pd["pdn_terbuka"]] == [d["number"]], pd
+    n = await db.fund_transfers.count_documents({})
+    r = await _catat(klien, pt["h"], masuk, rekening_lawan_id=A)
+    assert r.status_code == 200 and d["number"] in r.json()["pesan"], r.text
+    assert await db.fund_transfers.count_documents({}) == n   # tidak ada Pindah Dana kedua
+    d = await db.fund_transfers.find_one({"id": d["id"]}, {"_id": 0})
+    assert d["status"] == "selesai" and d["tanggal_diterima"] == "2026-11-26"
+    terima = await db.cash_transactions.find_one({"id": d["kas_ids"]["terima"]}, {"_id": 0})
+    assert terima["direction"] == "in" and terima["account_id"] == B
+    lm = await _line(db, masuk)
+    assert lm["status"] == "matched" and lm["allocations"] == [{"txn_id": terima["id"], "amount": 999_000.0}]
+    assert await db.cash_transactions.count_documents({"ref_type": "fund_transfer", "account_id": A, "direction": "out",
+                                                       "amount": 999_000.0, "status": {"$ne": "void"}}) == 1

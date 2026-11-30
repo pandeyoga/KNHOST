@@ -149,3 +149,20 @@ async def test_G3E1_T6_U8_manajer_kosong_403(klien, db, pt, akun, sesi, peran_ma
     h = await sesi(await akun(await peran_manajer_kosong(), entitas=(pt["id"],)), entitas=pt["id"])
     lid = await _baris(db, pt["id"], 8_000)
     assert (await _catat(klien, h, lid, gaji_jenis="bpjs")).status_code == 403
+
+
+
+# ── Perbaikan putaran 2 (N-1) — setoran gaji yang di-void di menunya melepas penanda baris ────────────────────────────
+async def test_G3E1_T6_U9_void_di_menu_melepas_penanda(klien, db, pt):
+    from services import hr_remittance_service as hrr
+    doc = await hrr.create_remittance(pt["id"], {"kind": "bpjs", "period": "2026-10", "amount": 1_000,
+                                                 "paid_date": "2026-11-10", "account_id": BA, "cash_type": "kas_besar"},
+                                      {"id": "uji", "name": "uji"}, idem_key="uji-g3e1-t6-u9")
+    lid = await _baris(db, pt["id"], 1_000)
+    await db.bank_statement_lines.update_one({"id": lid}, {"$set": {"dari_mutasi": {
+        "jenis": "setor_gaji", "label": "Setoran gaji", "doc_type": "statutory_remittance", "doc_id": doc["id"],
+        "doc_number": doc["number"], "status": "proses"}}})
+    assert (await klien.post(f"{BASE}/{lid}/ignore", headers=pt["h"], json={"note": ""})).status_code == 409
+    await hrr.void_remittance(doc["id"], {"id": "uji", "name": "uji"}, "salah catat setoran")
+    assert not (await _line(db, lid)).get("dari_mutasi")
+    assert (await klien.post(f"{BASE}/{lid}/ignore", headers=pt["h"], json={"note": ""})).status_code == 200

@@ -794,6 +794,9 @@ async def _proses(line_id: str, pemicu: str) -> Dict[str, Any]:
     line = await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0})
     if not line:
         return _keluaran(line_id, "lewati", kode="tidak_ada", alasan="Mutasi tidak ditemukan")
+    tertahan = await brs.alasan_tertahan(line)   # G3-E1 putaran 2 — baris yang sedang dicatat dari mutasi tidak disentuh
+    if tertahan:
+        return _keluaran(line_id, "lewati", kode="tertahan_catat", alasan=tertahan)
     awal = await nilai_baris(line)
     if awal["keputusan"] == "lewati":
         return _keluaran(line_id, "lewati", kode=awal["alasan_kode"], alasan=awal["alasan"])
@@ -967,9 +970,6 @@ def _periksa_baris_masuk(line: Dict[str, Any]) -> None:
     st = line.get("status")
     if st != "unmatched":
         raise _galat_409(PESAN_STATUS_BARIS.get(st, f"Mutasi berstatus {st or '-'} — tidak bisa dicatat."))
-    tertahan = brs.alasan_tertahan(line)   # G3-E1 (I-2) — sedang dicatat dari mutasi (pengajuan/dokumen menunggu)
-    if tertahan:
-        raise _galat_409(tertahan)
     ent = line.get("entity_id") or ""
     if not ent or ent == brs.GROUP_ENTITY:
         raise _galat_409(PESAN_PT_GRUP)
@@ -1114,6 +1114,7 @@ async def kwitansi_dari_mutasi(line_id: str, payload: Dict[str, Any], actor: Dic
     from services import payment_report_service as prs
     line = await _baris_berpagar(line_id, entity_ids)
     _periksa_baris_masuk(line)
+    await brs.tolak_bila_tertahan(line)   # G3-E1 — sedang dicatat dari mutasi (pengajuan/dokumen/kas tertinggal)
     uang = brs._round(line.get("amount"))
     badan = round(float(payload.get("amount") or 0), 2)
     if abs(badan - uang) >= SELISIH_COCOK:   # R9 — juga bila membawa keputusan selisih

@@ -382,3 +382,57 @@ async def test_G3E1_T2_U18_migrasi_pemegang_cash_approve(klien, db, kepala_admin
     assert rid in hasil["diberi"]
     rec = await db.permission_settings.find_one({"id": "default"})
     assert rec["matrix"][rid]["bank_line"] == ["approve"]   # tanpa cash.create → tanpa bank_line.post
+
+
+# ── Perbaikan putaran 2 (R-2) — kas catat-langsung yang tertinggal mengunci baris dari pencocokan lain ───────────────
+async def test_G3E1_T2_U19_kas_tertinggal_mengunci_titipkan_cocok_otomatis(klien, db, pt, paksa_jurnal_gagal):
+    from services import bank_recon_service as brs
+    a = await _baris(db, pt["id"], "in", 25_001, "2026-11-14")
+    b = await _baris(db, pt["id"], "in", 25_002, "2026-11-14")
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=1):
+        assert (await _catat(klien, pt["h"], a, jenis="bunga")).status_code == 409
+    kas_t = (await _kas_semua(db, a))[0]
+    for lid_kas, nominal in (("cash_g3e1t2_lain_a", 25_001.0), ("cash_g3e1t2_lain_b", 25_002.0)):
+        await db.cash_transactions.insert_one({
+            "id": lid_kas, "number": lid_kas.upper(), "entity_id": pt["id"], "account_id": BA, "cash_type": "kas_besar",
+            "direction": "in", "amount": nominal, "status": "posted", "gl_status": "posted", "txn_date": "2026-11-14",
+            "reconciled_amount": 0.0, "category": "uji", "ref_type": "manual", "ref_id": lid_kas,
+            "created_at": "2026-11-14T03:00:00+00:00"})
+    for url, body in ((f"{BASE}/{a}/holding", {"note": "belum jelas"}),
+                      (f"{BASE}/{a}/match", {"txn_id": "cash_g3e1t2_lain_a"}), (f"{BASE}/{a}/ignore", {"note": ""})):
+        r = await klien.post(url, headers=pt["h"], json=body)
+        assert r.status_code == 409 and kas_t["number"] in r.json()["detail"], (url, r.text)
+        assert "batalkan pencatatan sebelumnya" in r.json()["detail"].lower(), r.text
+    # cocok otomatis: baris terkunci dilewati, batch tetap jalan untuk baris lain
+    await resolver.set_value("bank.auto_match_min_score", 50, scope_type="entity", scope_id=pt["id"], actor="uji",
+                             reason="uji G3-E1 putaran 2")
+    try:
+        await brs.auto_match(BA, None, actor="uji")
+    finally:
+        await resolver.clear_layer("bank.auto_match_min_score", scope_type="entity", scope_id=pt["id"], actor="uji",
+                                   reason="pulihkan")
+    assert (await _line(db, a))["status"] == "unmatched"
+    assert (await _line(db, b))["status"] == "matched"
+    hidup = await db.cash_transactions.count_documents({"status": {"$ne": "void"}, "$or": [
+        {"ref_type": "bank_statement_line", "ref_id": a}, {"id": "cash_g3e1t2_lain_a", "reconciled_amount": {"$gt": 0}}]})
+    assert hidup == 1   # satu mutasi = satu gerak kas
+    # daftar mutasi menandai baris itu untuk layar (tombol cocok/titip/abaikan disembunyikan)
+    r = await klien.get(f"{BASE}", headers=pt["h"], params={"bank_account_id": BA})
+    tanda = {x["id"]: x.get("kas_tertinggal") for x in r.json()}
+    assert tanda[a]["number"] == kas_t["number"] and tanda[b] is None
+
+
+async def test_G3E1_T2_U20_akun_pemetaan_berubah_sesudah_kas_tertinggal_409(klien, db, pt, paksa_jurnal_gagal):
+    """Jenis "peta": pemetaan akun berubah antara jurnal gagal dan ulang → kas lama (akun lama) tidak dipakai diam-diam
+    sementara baris mencatat akun baru."""
+    from services import gl_mapping_service as glm
+    a = await _baris(db, pt["id"], nominal=4_400)
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=1):
+        assert (await _catat(klien, pt["h"], a, jenis="biaya_bank")).status_code == 409
+    await glm.set_mapping("kas_bank.beban_bank", pt["id"], "6-4000", "uji G3-E1 putaran 2", AKTOR)
+    try:
+        r = await _catat(klien, pt["h"], a, jenis="biaya_bank")
+        assert r.status_code == 409 and "6-8000" in r.json()["detail"], r.text
+    finally:
+        await glm.set_mapping("kas_bank.beban_bank", pt["id"], "6-8000", "pulihkan", AKTOR)
+    assert (await _catat(klien, pt["h"], a, jenis="biaya_bank")).status_code == 200

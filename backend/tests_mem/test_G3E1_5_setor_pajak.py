@@ -199,3 +199,54 @@ async def test_G3E1_T5_U9_manajer_kosong_403(klien, db, pt, akun, sesi, peran_ma
     h = await sesi(await akun(await peran_manajer_kosong(), entitas=(pt["id"],)), entitas=pt["id"])
     lid = await _baris(db, pt["id"], 23_000)
     assert (await _catat(klien, h, lid, masa="2026-11")).status_code == 403
+
+
+
+# ── Perbaikan putaran 2 (N-1) — dokumen mati di menunya tidak mengunci baris selamanya ───────────────────────────────
+async def test_G3E1_T5_U10_draf_dibatalkan_di_menu_baris_tidak_terkunci(klien, db, pt, monkeypatch):
+    from services import cash_ledger
+    from services import tax_remittance_service as trm
+    lid = await _baris(db, pt["id"], 123_000)
+    asli = cash_ledger.create_cash
+    sekali = {"n": 0}
+
+    async def tolak_sekali(*a, **k):
+        if sekali["n"] == 0:
+            sekali["n"] += 1
+            raise cash_ledger.CashRejected("rekening baru saja dinonaktifkan (simulasi)")
+        return await asli(*a, **k)
+    monkeypatch.setattr(cash_ledger, "create_cash", tolak_sekali)
+    r = await _catat(klien, pt["h"], lid, masa="2026-10")
+    monkeypatch.setattr(cash_ledger, "create_cash", asli)
+    assert r.status_code == 409, r.text
+    ln = await _line(db, lid)
+    dm = ln["dari_mutasi"]
+    assert dm["status"] == "proses" and (await db.tax_remittances.find_one({"id": dm["doc_id"]}))["status"] == "draf"
+    # selama draf hidup baris terkunci
+    r = await klien.post(f"{BASE}/{lid}/ignore", headers=pt["h"], json={"note": ""})
+    assert r.status_code == 409, r.text
+    # draf dibatalkan di menu Pajak → penanda baris dilepas (kait batal) → baris bebas
+    await trm.batal(dm["doc_id"], {"id": "uji", "name": "uji"}, "draf keliru dibatalkan")
+    ln = await _line(db, lid)
+    assert not ln.get("dari_mutasi"), ln
+    r = await klien.post(f"{BASE}/{lid}/ignore", headers=pt["h"], json={"note": ""})
+    assert r.status_code == 200, r.text
+
+
+async def test_G3E1_T5_U11_penanda_basi_pulih_sendiri(klien, db, pt):
+    """Penanda baris yang menunjuk setoran yang sudah batal (mis. data sebelum kait batal) tidak mengunci: cocok/abaikan
+    memulihkannya, dan Batalkan pencatatan membersihkannya tanpa 409."""
+    a = await _baris(db, pt["id"], 31_000)
+    b = await _baris(db, pt["id"], 32_000)
+    for lid in (a, b):
+        await db.tax_remittances.insert_one({"id": f"trm_basi_{lid}", "number": f"STP-BASI-{lid}", "status": "batal",
+                                             "entity_id": pt["id"], "jenis": "ppn", "masa": "2026-10"})
+        await db.bank_statement_lines.update_one({"id": lid}, {"$set": {"dari_mutasi": {
+            "jenis": "setor_pajak", "label": "Setor pajak", "doc_type": "tax_remittance", "doc_id": f"trm_basi_{lid}",
+            "doc_number": f"STP-BASI-{lid}", "status": "proses"}}})
+    r = await klien.post(f"{BASE}/{a}/ignore", headers=pt["h"], json={"note": ""})
+    assert r.status_code == 200, r.text
+    r = await klien.post(f"{BASE}/{b}/catat/batal", headers=pt["h"], json={"reason": "buka kunci baris ini"})
+    assert r.status_code == 200, r.text
+    ln = await _line(db, b)
+    assert ln["status"] == "unmatched" and not ln.get("dari_mutasi")

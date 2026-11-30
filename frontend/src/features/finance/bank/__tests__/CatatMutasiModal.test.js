@@ -240,3 +240,12 @@ test("ReconLinesTable: Lepas baris catat-langsung hanya bagi pemegang bank_line.
   expect(q(host, "recon-unmatch-D2")).not.toBeNull();
   expect(q(host, "recon-catat-batal-D3")).not.toBeNull();
 });
+
+test("ReconLinesTable (putaran 2): baris dengan kas catat-langsung tertinggal terkunci, Catat dari mutasi tetap", async () => {
+  const lines = [{ ...LINE, id: "E1", kas_tertinggal: { number: "KSC/CASH-77", gl_status: "failed" } }];
+  const host = await mount(<ReconLinesTable lines={lines} busy="" onAction={() => {}} onOpenMatch={() => {}}
+    onReload={() => {}} onError={() => {}} onNotify={() => {}} perms={{}} onCatat={() => {}} />);
+  expect(q(host, "recon-kas-tertinggal-E1").textContent).toContain("KSC/CASH-77");
+  for (const tid of ["recon-matchbtn", "recon-ignore", "recon-pick", "recon-charge"]) expect(q(host, `${tid}-E1`)).toBeNull();
+  expect(q(host, "recon-catat-E1")).not.toBeNull();
+});
