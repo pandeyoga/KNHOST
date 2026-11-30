@@ -8,7 +8,7 @@
  * tenggat · urut · jumlah), tabel berhalaman; nomor SPK = DocLink; Catat progres = FormModal; Rantai = DetailPopup.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlarmClock, CalendarClock, CircleSlash, Factory, GitBranch, Loader2, Truck } from "lucide-react";
+import { AlarmClock, CalendarClock, CircleSlash, Factory, GitBranch, History, Layers, Loader2, Truck } from "lucide-react";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../../components/ListPageParts";
 import KNSelect from "../../../components/KNSelect";
 import LineFilter from "../../../components/LineFilter";
@@ -20,6 +20,8 @@ import StatusBadge from "../../../components/StatusBadge";
 import { can } from "../../../config/roles";
 import { formatCurrency, formatDate, formatQty } from "../../../utils/formatters";
 import { fetchWip, TENGGAT_META } from "./makloonApi";
+import MkoProgressHistory from "./MkoProgressHistory";
+import MkoArticleChainPopup from "./MkoArticleChainPopup";
 import MkoProgressModal from "./MkoProgressModal";
 import MkoChainPopup from "./MkoChainPopup";
 
@@ -50,7 +52,11 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
   const [mitra, setMitra] = useState("");
   const [tenggat, setTenggat] = useState("");
   const [urut, setUrut] = useState("umur");
+  const [artikel, setArtikel] = useState("");
   const [mitraOpsi, setMitraOpsi] = useState([]);
+  const [artikelOpsi, setArtikelOpsi] = useState([]);
+  const [riwayat, setRiwayat] = useState(null);   // {mko_id, mko_number}
+  const [rantaiArtikel, setRantaiArtikel] = useState(null);   // {id, label}
   const [progres, setProgres] = useState(null);   // baris yang dicatat progresnya
   const [rantai, setRantai] = useState(null);     // {mko_id, mko_number}
 
@@ -65,17 +71,22 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
       if (cari) params.q = cari;
       if (mitra) params.makloon_id = mitra;
       if (tenggat) params.tenggat = tenggat;
+      if (artikel) params.artikel = artikel;
       const j = await fetchWip(params);
       setData(j);
       if (!mitra) {
         setMitraOpsi((j.per_mitra || []).filter((m) => m.makloon_id)
           .map((m) => ({ value: m.makloon_id, label: m.makloon_name || "Mitra tanpa nama" })));
       }
+      if (!artikel) {
+        setArtikelOpsi((j.per_artikel || []).filter((a) => a.artikel_id)
+          .map((a) => ({ value: a.artikel_id, label: a.artikel_nama || "Artikel tanpa nama" })));
+      }
       setError("");
     } catch (e) {
       setError(e.response?.data?.detail || "Stok di mitra gagal dimuat.");
     } finally { setLoading(false); }
-  }, [selectedEntity, line, cari, mitra, tenggat, urut]);
+  }, [selectedEntity, line, cari, mitra, tenggat, urut, artikel]);
   useEffect(() => { load(); }, [load]);
 
   const rows = data?.items || [];
@@ -107,6 +118,9 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
           <KNSelect data-testid="wip-mitra-filter" aria-label="Mitra" value={mitra} onValueChange={(v) => setMitra(v || "")}
             className="!h-auto !w-auto min-w-[180px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
             options={[{ value: "", label: "Semua mitra" }, ...mitraOpsi]} />
+          <KNSelect data-testid="wip-artikel-filter" aria-label="Artikel" value={artikel} onValueChange={(v) => setArtikel(v || "")}
+            className="!h-auto !w-auto min-w-[180px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
+            options={[{ value: "", label: "Semua artikel" }, ...artikelOpsi]} />
           <KNSelect data-testid="wip-tenggat-filter" aria-label="Tenggat" value={tenggat}
             onValueChange={(v) => setTenggat(v || "")}
             className="!h-auto !w-auto min-w-[170px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
@@ -123,7 +137,7 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
       ) : rows.length === 0 ? (
         <div className="empty-state" data-testid="wip-empty">
           <Truck size={30} style={{ opacity: 0.3 }} />
-          <p className="font-semibold">{cari || mitra || tenggat || line ? "Tidak ada langkah yang cocok dengan saringan ini."
+          <p className="font-semibold">{cari || mitra || tenggat || line || artikel ? "Tidak ada langkah yang cocok dengan saringan ini."
             : "Tidak ada kain di mitra makloon saat ini."}</p>
         </div>
       ) : (
@@ -150,6 +164,8 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
                           perms={perms} testId={`wip-doc-${key}`} className="font-mono" />
                         <span>· langkah {r.seq}/{r.step_count} · {r.stage_label}</span>
                       </p>
+                      {r.artikel_nama && <p className="text-fs-12 text-kn-text-2" data-testid={`wip-artikel-${key}`}>
+                        Artikel {r.artikel_nama}</p>}
                       {(r.rantai?.induk?.length > 0 || r.rantai?.anak?.length > 0) && (
                         <p className="text-fs-12 text-kn-text-2" data-testid={`wip-chain-${key}`}>
                           {r.rantai.induk.length > 0 && <>bahan dari {r.rantai.induk.map((x) => x.mko_number).join(", ")} </>}
@@ -209,6 +225,14 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
                           <button type="button" className="secondary-button btn-sm" data-testid={`wip-progress-${key}`}
                             onClick={() => setProgres(r)}>Catat progres</button>
                         )}
+                        <button type="button" className="link-button" data-testid={`wip-riwayat-${key}`}
+                          onClick={() => setRiwayat({ mko_id: r.mko_id, mko_number: r.mko_number })}>
+                          <History size={12} /> Riwayat</button>
+                        {(r.artikel_id || r.input_product_id) && (
+                          <button type="button" className="link-button" data-testid={`wip-rantai-artikel-${key}`}
+                            onClick={() => setRantaiArtikel({ id: r.artikel_id || r.input_product_id,
+                              label: r.artikel_nama || r.input_name })}><Layers size={12} /> Rantai artikel</button>
+                        )}
                         <button type="button" className="link-button" data-testid={`wip-rantai-${key}`}
                           onClick={() => setRantai({ mko_id: r.mko_id, mko_number: r.mko_number })}>
                           <GitBranch size={12} /> Rantai</button>
@@ -244,6 +268,28 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
           </table>
         </div>
       )}
+      {rows.length > 0 && (data?.per_artikel || []).length > 0 && (
+        <div className="table-container mt-3">
+          <table className="data-table" data-testid="wip-per-artikel">
+            <thead>
+              <tr><th>Per artikel</th><th className="text-right">SPK</th><th>Di mitra</th><th className="text-right">Roll</th>
+                <th className="text-right">Lewat tenggat</th>{nilai && <th className="text-right">Nilai</th>}</tr>
+            </thead>
+            <tbody>
+              {data.per_artikel.map((a) => (
+                <tr key={a.artikel_id || "tanpa"} data-testid={`wip-artikel-row-${a.artikel_id || "tanpa"}`}>
+                  <td className="font-semibold">{a.artikel_nama || "Tanpa artikel"}</td>
+                  <td className="text-right tabular-nums">{a.spk}</td>
+                  <td className="tabular-nums">{a.sisa.map((s) => `${formatQty(s.qty)} ${s.unit}`).join(" · ")}</td>
+                  <td className="text-right tabular-nums">{a.sisa_roll}</td>
+                  <td className="text-right tabular-nums">{a.lewat}</td>
+                  {nilai && <td className="text-right tabular-nums">{formatCurrency(a.nilai_di_mitra)}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {nilai && (data?.buku_besar || []).length > 0 && (
         <div className="mt-2 grid gap-0.5 text-fs-12 text-kn-text-2" data-testid="wip-buku-besar">
           {data.buku_besar.map((b) => (
@@ -260,6 +306,10 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
 
       {progres && <MkoProgressModal row={progres} onClose={() => setProgres(null)}
         onDone={() => { setProgres(null); load(); }} />}
+      {riwayat && <MkoProgressHistory mkoId={riwayat.mko_id} mkoNumber={riwayat.mko_number} canAttach={bolehCatat}
+        onClose={() => setRiwayat(null)} onChanged={load} />}
+      {rantaiArtikel && <MkoArticleChainPopup productId={rantaiArtikel.id} productLabel={rantaiArtikel.label}
+        entityId={selectedEntity && selectedEntity !== "all" ? selectedEntity : ""} onClose={() => setRantaiArtikel(null)} />}
       {rantai && <MkoChainPopup mkoId={rantai.mko_id} mkoNumber={rantai.mko_number} perms={perms}
         onClose={() => setRantai(null)} />}
     </div>

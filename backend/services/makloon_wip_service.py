@@ -183,6 +183,239 @@ async def ringkasan_progres(mko_id: str) -> Dict[str, Any]:
             "steps": [{k: s.get(k) for k in _BIDANG_LANGKAH_PROGRES if k in s} for s in steps]}
 
 
+# ─── Riwayat catatan progres + lampiran opsional (G4-D, N10-06 / O10-2) ─────────────────────────────────────────────
+
+#: Batas teknis tampilan (bukan aturan bisnis): lampiran per catatan progres. Tipe/ukuran = batas bersama `storage_service`.
+MAKS_LAMPIRAN_CATATAN = 3
+_BIDANG_LAMPIRAN = ("id", "filename", "content_type", "size", "uploaded_by", "uploaded_at")
+
+
+def _lampiran_publik(a: Dict[str, Any]) -> Dict[str, Any]:
+    """Bentuk lampiran yang dikirim ke layar — tanpa `path` penyimpanan server."""
+    return {k: a.get(k) for k in _BIDANG_LAMPIRAN}
+
+
+async def riwayat_progres(mko_id: str) -> Dict[str, Any]:
+    """Semua catatan progres SPK (semua langkah), terbaru dulu: siapa, kapan, isi (persen, jumlah selesai, janji kirim,
+    catatan) + lampiran opsionalnya. Tanpa angka uang. Router memeriksa izin lihat dan cakupan PT."""
+    from fastapi import HTTPException
+    o = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "timeline": 0})
+    if not o:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    lampiran: Dict[str, List[Dict[str, Any]]] = {}
+    for a in o.get("progress_attachments") or []:
+        if not a.get("is_deleted"):
+            lampiran.setdefault(a.get("note_id") or "", []).append(_lampiran_publik(a))
+    catatan: List[Dict[str, Any]] = []
+    for st in sorted(o.get("steps") or [], key=lambda x: int(x.get("seq") or 0)):
+        for c in st.get("progress_notes") or []:
+            catatan.append({"id": c.get("id") or "", "seq": int(st.get("seq") or 0),
+                            "stage_label": st.get("stage_label") or st.get("process_type") or "",
+                            "makloon_name": st.get("makloon_name") or "", "at": c.get("at") or "",
+                            "by": c.get("by") or "", "pct": c.get("pct"), "qty_done": c.get("qty_done"),
+                            "output_unit": st.get("output_unit") or "", "promised_date": c.get("promised_date") or "",
+                            "note": c.get("note") or "", "lampiran": lampiran.get(c.get("id") or "", [])})
+    catatan.sort(key=lambda c: (c["at"], c["id"]), reverse=True)
+    return {"mko_id": o["id"], "mko_number": o.get("mko_number") or "", "catatan": catatan}
+
+
+async def tambah_lampiran(mko_id: str, seq: int, note_id: str, filename: str, content_type: str, data: bytes,
+                          actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Lampirkan satu foto/PDF ke catatan progres milik langkah `seq` (opsional; diunggah sesudah catatan tersimpan).
+    Tipe, ukuran, dan tanda-tangan isi diperiksa `storage_service.validate_upload`; paling banyak
+    `MAKS_LAMPIRAN_CATATAN` per catatan. Tulisan `$push` ke larik tingkat dokumen + baris Riwayat SPK; tanpa jurnal."""
+    from fastapi import HTTPException
+    from core_utils import new_id, now_iso
+    from services import storage_service as storage
+    o = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "timeline": 0})
+    if not o:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    st = next((x for x in o.get("steps") or [] if int(x.get("seq") or 0) == int(seq)), None)
+    if not st or not any(c.get("id") == note_id for c in st.get("progress_notes") or []):
+        raise HTTPException(status_code=404, detail="Catatan progres tidak ditemukan di langkah ini.")
+    ada = [a for a in o.get("progress_attachments") or [] if a.get("note_id") == note_id and not a.get("is_deleted")]
+    if len(ada) >= MAKS_LAMPIRAN_CATATAN:
+        raise HTTPException(status_code=400, detail=(
+            f"Satu catatan progres paling banyak {MAKS_LAMPIRAN_CATATAN} lampiran. Catat progres baru untuk "
+            "lampiran berikutnya."))
+    try:
+        ct = storage.validate_upload(filename, content_type, len(data), data[:16])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    att_id = new_id("att")
+    path = storage.build_path(f"makloon-progres/{mko_id}", storage.ext_of(filename))
+    await storage.put_object(path, data, ct)
+    at = now_iso()
+    att = {"id": att_id, "note_id": note_id, "seq": int(seq), "filename": filename or "lampiran", "path": path,
+           "content_type": ct, "size": len(data), "uploaded_by": actor.get("name") or "", "uploaded_by_id": actor.get("id") or "",
+           "uploaded_at": at, "is_deleted": False}
+    res = await db.makloon_orders.update_one(
+        {"id": mko_id},
+        {"$push": {"progress_attachments": att, "timeline": {
+            "at": at, "event": "progress_attachment",
+            "note": f"Langkah {seq}: lampiran progres \"{att['filename']}\" ditambahkan oleh {att['uploaded_by']}"}},
+         "$set": {"updated_at": at}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    return _lampiran_publik(att)
+
+
+async def ambil_lampiran(mko_id: str, note_id: str, att_id: str) -> tuple:
+    """(lampiran, byte) — lampiran harus milik catatan `note_id` di SPK ini; selain itu 404."""
+    from fastapi import HTTPException
+    from services import storage_service as storage
+    o = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "id": 1, "progress_attachments": 1})
+    a = next((x for x in (o or {}).get("progress_attachments") or []
+              if x.get("id") == att_id and x.get("note_id") == note_id and not x.get("is_deleted")), None)
+    if not a:
+        raise HTTPException(status_code=404, detail="Lampiran tidak ditemukan")
+    try:
+        data, _ = await storage.get_object(a["path"])
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Berkas lampiran tidak ditemukan di penyimpanan.")
+    return a, data
+
+
+# ─── Rantai artikel + posisi tiap mata rantai (G4-D, N10-05 / O10-3 / O11-1) ─────────────────────────────────────────
+
+TAHAP_LABEL = {"yarn": "Benang", "grey": "Greige", "pfd": "PFD", "pfp": "PFP", "finished": "Jadi", "remnant": "Sisa"}
+_TINGKAT_TURUNAN = 6
+
+
+def _tahap(raw: Any) -> str:
+    import domain_registry as dr
+    return dr.normalize_stage(raw) or ""
+
+
+async def _turunan(template_ids: List[str]) -> Dict[str, List[str]]:
+    """{induk: [anak]} — template yang menyebut salah satu `template_ids` sebagai kain dasar utama atau pengganti,
+    ditelusuri turun sampai `_TINGKAT_TURUNAN` tingkat (satu greige boleh jadi beberapa artikel jadi, O11-2)."""
+    anak: Dict[str, List[str]] = {}
+    seen = set(template_ids)
+    frontier = list(template_ids)
+    for _ in range(_TINGKAT_TURUNAN):
+        if not frontier:
+            break
+        baru: List[str] = []
+        async for t in db.product_templates.find(
+                {"$or": [{"base_fabric_template_id": {"$in": frontier}},
+                         {"base_fabric_alt_template_ids": {"$in": frontier}}]},
+                {"_id": 0, "id": 1, "base_fabric_template_id": 1, "base_fabric_alt_template_ids": 1}):
+            ibu = [i for i in ([t.get("base_fabric_template_id")] + list(t.get("base_fabric_alt_template_ids") or []))
+                   if i in frontier]
+            for i in ibu:
+                anak.setdefault(i, [])
+                if t["id"] not in anak[i]:
+                    anak[i].append(t["id"])
+            if t["id"] not in seen:
+                seen.add(t["id"])
+                baru.append(t["id"])
+        frontier = baru
+    return anak
+
+
+async def rantai_artikel(product_id: str, *, query: Dict[str, Any], entity_ids: List[str], nilai_terlihat: bool,
+                         gudang_terlihat: bool) -> Optional[Dict[str, Any]]:
+    """Rantai artikel benang → greige → PFD/PFP → jadi untuk satu produk, dengan POSISI tiap mata rantai:
+    * `gudang` — Σ roll `available` produk mata rantai itu di PT dalam cakupan (hanya `gudang_terlihat`);
+    * `di_mitra` — baris posisi (`langkah_di_mitra`, SAMA dengan layar Stok di Mitra) yang bahannya produk mata rantai;
+    * `menuju` — estimasi hasil langkah di mitra yang keluarannya masuk mata rantai itu dari mata rantai lain.
+    Keluarga = leluhur (kain dasar + pengganti, `article_chain_service.leluhur`) + turunan dari produk itu; bukan tebakan
+    nama. `None` bila produk tidak ada. Nilai hanya bila `nilai_terlihat` (kelompok harga pokok)."""
+    from services import article_chain_service as ac
+    from services.book_date import tanggal_buku
+    prod = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "stage": 1,
+                                                          "template_id": 1, "base_fabric_template_id": 1})
+    if not prod:
+        return None
+    tpl_id = prod.get("template_id") or ""
+    templates: Dict[str, Dict[str, Any]] = {}
+    putus: List[Dict[str, Any]] = []
+    lengkap = False
+    if tpl_id:
+        lel = await ac.leluhur(tpl_id, prod, dengan_putus=True)
+        turun = await _turunan([tpl_id])
+        ids = {tpl_id} | set(lel["ids"]) | {a for v in turun.values() for a in v} | set(turun)
+        templates = await ac._induk(sorted(ids))
+        putus = lel.get("putus") or []
+        tahap_sendiri = ac.stage_of(prod) or _tahap(templates.get(tpl_id, {}).get("stage"))
+        lengkap = (not putus) and (lel["filled"] or tahap_sendiri == "yarn")
+    nodes: List[Dict[str, Any]] = []
+    if templates:
+        produk_per: Dict[str, List[Dict[str, Any]]] = {i: [] for i in templates}
+        async for p in db.products.find({"template_id": {"$in": list(templates)}},
+                                        {"_id": 0, "id": 1, "sku": 1, "name": 1, "template_id": 1}):
+            produk_per[p["template_id"]].append(p)
+        for i, t in templates.items():
+            nodes.append({"template_id": i, "nama": t.get("name") or i, "tahap": _tahap(t.get("stage")),
+                          "produk": produk_per.get(i, []), "titik": i == tpl_id})
+    else:
+        nodes.append({"template_id": "", "nama": prod.get("name") or prod["id"], "tahap": ac.stage_of(prod),
+                      "produk": [{"id": prod["id"], "sku": prod.get("sku") or "", "name": prod.get("name") or "",
+                                  "template_id": ""}], "titik": True})
+    for n in nodes:
+        n["tahap_label"] = TAHAP_LABEL.get(n["tahap"], n["tahap"] or "Tanpa tahap")
+        if n["titik"] and not any(p["id"] == prod["id"] for p in n["produk"]):
+            n["produk"].append({"id": prod["id"], "sku": prod.get("sku") or "", "name": prod.get("name") or "",
+                                "template_id": tpl_id})
+    # hubungan antar mata rantai (kain dasar utama/pengganti) di dalam keluarga ini
+    ada = {n["template_id"] for n in nodes if n["template_id"]}
+    anak_dari: Dict[str, List[str]] = {i: [] for i in ada}
+    induk_dari: Dict[str, List[str]] = {i: [] for i in ada}
+    for i, t in templates.items():
+        for ibu in ([t.get("base_fabric_template_id")] + list(t.get("base_fabric_alt_template_ids") or [])):
+            if ibu in ada and ibu != i:
+                if i not in anak_dari[ibu]:
+                    anak_dari[ibu].append(i)
+                if ibu not in induk_dari[i]:
+                    induk_dari[i].append(ibu)
+    nodes.sort(key=lambda n: (ac._URUT_TAHAP.get(n["tahap"], 9), n["nama"].lower()))
+    pids_all = sorted({p["id"] for n in nodes for p in n["produk"]})
+
+    # posisi di mitra (satu sumber dengan layar Stok di Mitra) — hanya SPK dalam cakupan
+    orders = [o async for o in db.makloon_orders.find(
+        {**query, "status": {"$in": STATUS_SPK_DI_MITRA}, "steps.status": "issued"}, {"_id": 0, "timeline": 0})]
+    rows = await langkah_di_mitra(orders)
+    batal = {o["id"] for o in orders if o.get("status") == "cancelled"}
+    gudang: Dict[str, Dict[str, Any]] = {}
+    if gudang_terlihat and pids_all:
+        async for g in db.inventory_rolls.aggregate([
+                {"$match": {"product_id": {"$in": pids_all}, "status": "available",
+                            "owner_entity_id": {"$in": list(entity_ids)}, "length_remaining": {"$gt": 0}}},
+                {"$group": {"_id": {"p": "$product_id", "u": "$unit"}, "qty": {"$sum": "$length_remaining"},
+                            "roll": {"$sum": 1}}}]):
+            a = gudang.setdefault(g["_id"]["p"], {"qty": {}, "roll": 0})
+            a["qty"][g["_id"]["u"] or ""] = round(float(g["qty"]), 3)
+            a["roll"] += int(g["roll"])
+    for n in nodes:
+        pids = {p["id"] for p in n["produk"]}
+        n["induk"] = sorted(induk_dari.get(n["template_id"], []))
+        n["anak"] = sorted(anak_dari.get(n["template_id"], []))
+        g = (agregat_posisi([r for r in rows if r["input_product_id"] in pids], "semua")
+             or [{"sisa": [], "sisa_roll": 0, "spk": 0, "lewat": 0, "nilai_di_mitra": 0.0}])[0]
+        n["di_mitra"] = {"qty": g["sisa"], "roll": g["sisa_roll"], "spk": g["spk"], "lewat": g["lewat"],
+                         "nilai_di_mitra": g["nilai_di_mitra"] if nilai_terlihat else None}
+        menuju: Dict[str, float] = {}
+        spk_menuju = set()
+        for r in rows:
+            if r["output_product_id"] in pids and r["input_product_id"] not in pids and r["mko_id"] not in batal:
+                menuju[r["output_unit"]] = round(menuju.get(r["output_unit"], 0.0) + r["estimasi_hasil"], 3)
+                spk_menuju.add(r["mko_id"])
+        n["menuju"] = {"qty": [{"unit": u, "qty": v} for u, v in sorted(menuju.items())], "spk": len(spk_menuju)}
+        if gudang_terlihat:
+            gg = [gudang[p] for p in pids if p in gudang]
+            unit: Dict[str, float] = {}
+            for x in gg:
+                for u, q in x["qty"].items():
+                    unit[u] = round(unit.get(u, 0.0) + q, 3)
+            n["gudang"] = {"qty": [{"unit": u, "qty": v} for u, v in sorted(unit.items())],
+                           "roll": sum(x["roll"] for x in gg)}
+        else:
+            n["gudang"] = None
+    return {"product_id": product_id, "nodes": nodes, "lengkap": lengkap, "putus": putus,
+            "nilai_terlihat": nilai_terlihat, "gudang_terlihat": gudang_terlihat, "hari_ini": tanggal_buku()}
+
+
 # ─── Posisi WIP di mitra (tambahan pemilik 4) ───────────────────────────────────────────────────────────────────────
 
 #: SPK yang mungkin punya kain di mitra: berjalan, sebagian diterima, atau batal dengan bahan belum diretur.
@@ -256,6 +489,15 @@ def posisi_label(order: Dict[str, Any], today: str) -> str:
             return f"Menunggu jasa {nxt.get('stage_label') or 'mitra'} dicatat (langkah {nxt.get('seq')}/{n})"
         return f"Di gudang, menunggu dikirim ke {nxt.get('makloon_name') or 'mitra'} (langkah {nxt.get('seq')}/{n})"
     return "Diproses"
+
+
+def tenggat_terdekat(order: Dict[str, Any]) -> str:
+    """Tanggal tenggat (atau janji kirim mitra bila ada) paling awal di antara langkah yang kainnya sedang di mitra; kosong
+    bila tidak ada langkah di mitra atau tidak bertenggat. Dipakai Tanya KN."""
+    tgl = [_tgl(s.get("promised_date") or s.get("due_date")) for s in order.get("steps") or []
+           if s.get("status") == "issued"]
+    tgl = [t for t in tgl if t]
+    return min(tgl) if tgl else ""
 
 
 async def _hari_peringatan(entity_ids: List[str]) -> Dict[str, int]:
@@ -414,6 +656,9 @@ def _baris(order: Dict[str, Any], s: Dict[str, Any], roll: Dict[str, Any], today
         "input_sku": s.get("input_sku") or "", "input_unit": s.get("input_unit") or "",
         "output_name": s.get("output_name") or "", "output_unit": s.get("output_unit") or "",
         "final_output_name": order.get("final_output_name") or "", "final_output_unit": order.get("final_output_unit") or "",
+        # G4-D — artikel = artikel jadi SPK (kelompok "per artikel"); produk keluaran langkah untuk MK-1/MK-5 & rantai artikel.
+        "artikel_id": order.get("final_output_product_id") or "", "artikel_nama": order.get("final_output_name") or "",
+        "output_product_id": s.get("output_product_id") or "",
         "dikirim_qty": round(float(s.get("input_qty") or 0), 3),
         "dikirim_roll": (len(s.get("issued_roll_ids") or []) or None),
         "sisa_qty": round(roll.get("qty", 0.0), 3), "sisa_roll": int(roll.get("roll", 0)),
@@ -566,8 +811,53 @@ async def buku_besar_wip(entity_ids: List[str]) -> List[Dict[str, Any]]:
     return out
 
 
+#: Pengelompok baris posisi — SATU-SATUNYA fungsi pengelompokan (layar Stok di Mitra; nanti MK-1 rekonsiliasi G6-A dan
+#: MK-5 hasil/susut G5-D memakai ini, bukan menghitung ulang dari roll/langkah). kunci → (id, nama) dari satu baris.
+KUNCI_AGREGAT = {
+    "mitra": (lambda r: r.get("makloon_id") or "", lambda r: r.get("makloon_name") or ""),
+    "artikel": (lambda r: r.get("artikel_id") or "", lambda r: r.get("artikel_nama") or "Tanpa artikel"),
+    "tahap": (lambda r: r.get("stage_label") or "", lambda r: r.get("stage_label") or "Tanpa tahap"),
+    "spk": (lambda r: r.get("mko_id") or "", lambda r: r.get("mko_number") or r.get("mko_id") or ""),
+    "semua": (lambda r: "", lambda r: "Semua"),   # satu kelompok (jumlah total, mis. satu mata rantai artikel)
+}
+#: Nama bidang kunci lama yang dipertahankan di keluaran supaya `per_mitra` tidak berubah bentuk.
+_BIDANG_KUNCI_LAMA = {"mitra": ("makloon_id", "makloon_name"), "artikel": ("artikel_id", "artikel_nama")}
+
+
+def agregat_posisi(rows: List[Dict[str, Any]], kunci: str = "mitra") -> List[Dict[str, Any]]:
+    """Kelompokkan baris posisi (`_baris` / `langkah_di_mitra`) per `kunci` ∈ mitra | artikel | tahap | spk. Keluaran per
+    kelompok: `{kunci_id, kunci_nama, baris, spk, sisa: [{unit, qty}], sisa_roll, lewat, nilai_di_mitra}` (+ bidang
+    kunci lama untuk mitra/artikel). `nilai_di_mitra` = Σ nilai roll di mitra (bahan + jasa melekat; sama dengan Σ saldo
+    1-1350 per PT) — nilai selalu dihitung; pemanggil menyamarkannya tanpa `costing.view`. Urut: nilai terbesar, lalu
+    nama. Fungsi murni (tanpa I/O)."""
+    if kunci not in KUNCI_AGREGAT:
+        raise ValueError(f"Kunci pengelompokan tidak dikenal: {kunci}")
+    kid, knama = KUNCI_AGREGAT[kunci]
+    per: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        k = kid(r)
+        m = per.setdefault(k, {"kunci_id": k, "kunci_nama": knama(r), "baris": 0, "spk": set(), "sisa": {},
+                               "sisa_roll": 0, "lewat": 0, "nilai_di_mitra": 0.0})
+        m["baris"] += 1
+        m["spk"].add(r.get("mko_id"))
+        unit = r.get("input_unit") or ""
+        m["sisa"][unit] = round(m["sisa"].get(unit, 0.0) + float(r.get("sisa_qty") or 0), 3)
+        m["sisa_roll"] += int(r.get("sisa_roll") or 0)
+        m["lewat"] += 1 if r.get("status_tenggat") == "lewat" else 0
+        m["nilai_di_mitra"] = round(m["nilai_di_mitra"] + float(r.get("nilai_di_mitra") or 0), 2)
+    keluar: List[Dict[str, Any]] = []
+    for m in per.values():
+        o = {**m, "spk": len(m["spk"]), "sisa": [{"unit": u, "qty": v} for u, v in sorted(m["sisa"].items())]}
+        for lama, baru in zip(_BIDANG_KUNCI_LAMA.get(kunci, ()), ("kunci_id", "kunci_nama")):
+            o[lama] = o[baru]
+        keluar.append(o)
+    keluar.sort(key=lambda m: (-m["nilai_di_mitra"], m["kunci_nama"].lower()))
+    return keluar
+
+
 async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str = "", makloon_id: str = "",
-                          tenggat: str = "", sort: str = "umur", active_entity: str = "") -> Dict[str, Any]:
+                          tenggat: str = "", sort: str = "umur", active_entity: str = "",
+                          artikel: str = "") -> Dict[str, Any]:
     """Daftar kain di mitra: satu baris per (SPK × langkah) yang kainnya sedang di mitra. `query` = saringan PT & lini
     dari router (cakupan pelaku). Nilai hanya dikirim bila `nilai_terlihat` (izin lihat HPP `costing.view`)."""
     from services import makloon_order_service as _mos
@@ -604,6 +894,8 @@ async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str
             "stage_label"))]
     if makloon_id:
         rows = [r for r in rows if r["makloon_id"] == makloon_id]
+    if artikel:
+        rows = [r for r in rows if r["artikel_id"] == artikel]
     ringkasan = {"baris": len(rows), **{k: sum(1 for r in rows if r["status_tenggat"] == k) for k in STATUS_TENGGAT}}
     if tenggat in STATUS_TENGGAT:
         rows = [r for r in rows if r["status_tenggat"] == tenggat]
@@ -618,30 +910,21 @@ async def posisi_di_mitra(query: Dict[str, Any], *, nilai_terlihat: bool, q: str
         "mitra": lambda r: (r["makloon_name"].lower(), -(r["umur_hari"] or 0), r["mko_number"], r["seq"]),
     }[urut]
     rows.sort(key=kunci)
-    per: Dict[str, Dict[str, Any]] = {}
-    for r in rows:
-        m = per.setdefault(r["makloon_id"] or r["makloon_name"], {
-            "makloon_id": r["makloon_id"], "makloon_name": r["makloon_name"], "baris": 0, "spk": set(),
-            "sisa": {}, "sisa_roll": 0, "lewat": 0, "nilai_di_mitra": 0.0})
-        m["baris"] += 1
-        m["spk"].add(r["mko_id"])
-        m["sisa"][r["input_unit"]] = round(m["sisa"].get(r["input_unit"], 0.0) + r["sisa_qty"], 3)
-        m["sisa_roll"] += r["sisa_roll"]
-        m["lewat"] += 1 if r["status_tenggat"] == "lewat" else 0
-        m["nilai_di_mitra"] = round(m["nilai_di_mitra"] + r["nilai_di_mitra"], 2)
-    per_mitra = sorted(({**m, "spk": len(m["spk"]), "sisa": [{"unit": u, "qty": v} for u, v in sorted(m["sisa"].items())]}
-                        for m in per.values()), key=lambda m: (-m["nilai_di_mitra"], m["makloon_name"].lower()))
+    per_mitra = agregat_posisi(rows, "mitra")
+    per_artikel = agregat_posisi(rows, "artikel")
     if not nilai_terlihat:
         for r in rows:
             for k in NILAI_KOLOM:
                 r[k] = None
-        for m in per_mitra:
-            m["nilai_di_mitra"] = None
-        # G3-C — urutan mitra "nilai terbesar" membocorkan peringkat nilai yang disembunyikan: tanpa izin nilai, mitra
+        for kel in (per_mitra, per_artikel):
+            for m in kel:
+                m["nilai_di_mitra"] = None
+        # G3-C — urutan "nilai terbesar" membocorkan peringkat nilai yang disembunyikan: tanpa izin nilai, kelompok
         # diurut nama (sama dengan pemutus seri urutan bawaan).
-        per_mitra.sort(key=lambda m: m["makloon_name"].lower())
+        per_mitra.sort(key=lambda m: m["kunci_nama"].lower())
+        per_artikel.sort(key=lambda m: m["kunci_nama"].lower())
     ents = sorted({o.get("entity_id") or "" for o in orders} | ({active_entity} if active_entity else set()))
-    return {"items": rows, "total": len(rows), "ringkasan": ringkasan, "per_mitra": per_mitra,
+    return {"items": rows, "total": len(rows), "ringkasan": ringkasan, "per_mitra": per_mitra, "per_artikel": per_artikel,
             "nilai_terlihat": nilai_terlihat, "urut": urut,
             "buku_besar": (await buku_besar_wip(ents)) if nilai_terlihat else None,
             "hari_peringatan": peringatan, "hari_ini": today}

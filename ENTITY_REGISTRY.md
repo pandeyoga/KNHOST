@@ -375,6 +375,14 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 > `makloon_order.update`, `routers/makloon_wip.py`); posisi di mitra `GET /api/makloon-wip`, rantai lintas SPK
 > `GET /api/makloon-wip/rantai/{id}` (diturunkan dari `inventory_rolls.acquired.ref_id` × `bucket_ref.mko_id`, tanpa field
 > baru). Pengingat `notifications.type = makloon_tenggat` (ref `mko_tenggat:<mko>:<seq>:<dekat|lewat>:<tenggat>`).
+> G4-D (N10-06, O10-2): larik tingkat dokumen `progress_attachments[] {id att_, note_id (= progress_notes[].id), seq,
+> filename, path, content_type, size, uploaded_by, uploaded_by_id, uploaded_at, is_deleted}` — lampiran opsional (JPG/PNG/
+> WEBP/GIF/PDF ≤ 10 MB, paling banyak 3 per catatan) ditulis `POST /api/makloon-wip/{id}/steps/{seq}/progress/{note}/lampiran`
+> (izin `makloon_order.update`), dibaca `GET .../progress` (riwayat) dan `GET .../progress/{note}/lampiran/{att}`; tiap
+> lampiran satu baris `timeline` (`event: progress_attachment`). Tanpa jurnal. Posisi per artikel: baris `GET /api/makloon-wip`
+> + `artikel_id/artikel_nama/output_product_id` dan `per_artikel[]` (satu fungsi pengelompok `makloon_wip_service.agregat_posisi`
+> — dipakai MK-1/MK-5). Rantai artikel dengan posisi tiap mata rantai `GET /api/makloon-wip/rantai-artikel/{product_id}`
+> (keluarga dari kain dasar master; gudang = roll `available`, di mitra = roll `subcon`, menuju = estimasi hasil langkah di mitra).
 
 ### makloon_orders  [M3 IMPLEMENTED — Transaksi Makloon/Subkontrak (Procure→Process→Pay)]
 ```
