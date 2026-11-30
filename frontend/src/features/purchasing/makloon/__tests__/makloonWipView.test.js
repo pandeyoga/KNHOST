@@ -29,7 +29,7 @@ const BARIS = {
   sisa_hari: -1, status_tenggat: "lewat", promised_date: "2026-12-02", progress_pct: 60, progress_note: "mesin kedua",
   progress_by: "MD Uji", progress_count: 1, eta: "2026-12-09", eta_basis: "janji_mitra", estimasi_hasil: 5184,
   rantai: { induk: [{ mko_id: "mko_0", mko_number: "KSC/MKO-00010" }], anak: [] },
-  nilai_di_mitra: 45421889.98, nilai_bahan_dikirim: 45421889.98, jasa_diterima: 5421890,
+  nilai_di_mitra: 45421889.98, nilai_bahan_dikirim: 39999999.98, jasa_diterima: 5421890,
 };
 const jawab = (nilai) => ({
   items: [nilai ? BARIS : { ...BARIS, nilai_di_mitra: null, nilai_bahan_dikirim: null, jasa_diterima: null }],
@@ -86,6 +86,8 @@ test("baris posisi: mitra, SPK, sisa qty & roll, umur, lencana tenggat, nilai", 
   expect(row.textContent).toContain("Janji kirim");
   expect(q("wip-chain-mko_1-2").textContent).toContain("KSC/MKO-00010");
   expect(q("wip-nilai-mko_1-2")).not.toBeNull();
+  // G2-fix (I3) — rincian porsi di mitra: bahan + jasa yang melekat
+  expect(q("wip-nilai-rinci-mko_1-2").textContent).toMatch(/^bahan Rp\s40\.000\.000 \+ jasa Rp\s5\.421\.890$/);   // rupiah bulat
   expect(q("wip-buku-besar-ent_ksc")).not.toBeNull();
   expect(q("wip-progress-mko_1-2")).toBeNull();   // tanpa izin update
 });

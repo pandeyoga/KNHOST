@@ -408,9 +408,11 @@ async def test_G2F_T3_U1_baris_posisi_kirim_dan_kembali_sebagian(klien, kepala_a
 async def test_G2F_T3_U2_nilai_di_mitra_bahan_plus_jasa_diterima(klien, kepala_admin, db, rantai):
     """Akrual (§2.2 audit, O9-1): langkah 1 diterima 5.421,89 yd, jasa tenun Rp 1.000/yd = Rp 5.421.890 → nilai greige =
     40.000.000 + 5.421.890 = Rp 45.421.890 walau penenun belum dibayar. Roll greige itu dikirim ke langkah 2 → baris
-    langkah 2: nilai di mitra = nilai bahan dikirim = 5.421,89 × 8.377,5012 (biaya per yard roll, disimpan 4 desimal:
-    45.421.890 ÷ 5.421,89) = Rp 45.421.889,98 — angka yang sama dengan jurnal kirim langkah 2 (Dr 1-1350); jasa diterima
-    (sudah di dalamnya) Rp 5.421.890; langkah 1 tidak lagi di daftar (sudah kembali)."""
+    langkah 2: nilai di mitra = 5.421,89 × 8.377,5012 (biaya per yard roll, disimpan 4 desimal: 45.421.890 ÷ 5.421,89)
+    = Rp 45.421.889,98 — angka yang sama dengan jurnal kirim langkah 2 (Dr 1-1350); langkah 1 tidak lagi di daftar.
+    G2-fix (tinjauan akhir makloon I3, rencana T3 "bahan + jasa") — rincian dipisah: jasa = 45.421.889,98 ×
+    5.421.890 ÷ 45.421.890 = Rp 5.421.890,00; bahan = 45.421.889,98 − 5.421.890,00 = Rp 39.999.999,98 (dulu "bahan"
+    = nilai roll yang sudah memuat jasa)."""
     d = rantai
     o = await spk_di_mitra(klien, kepala_admin, d)
     o = await terima(db, o["id"], 1, 5421.89)
@@ -420,7 +422,7 @@ async def test_G2F_T3_U2_nilai_di_mitra_bahan_plus_jasa_diterima(klien, kepala_a
     assert baris_spk(j, o["id"], 1) == []
     (b,) = baris_spk(j, o["id"], 2)
     assert (b["dikirim_qty"], b["sisa_qty"], b["sisa_roll"], b["input_unit"]) == (5421.89, 5421.89, 1, "yard"), b
-    assert (b["nilai_di_mitra"], b["nilai_bahan_dikirim"]) == (45_421_889.98, 45_421_889.98), b
+    assert (b["nilai_di_mitra"], b["nilai_bahan_dikirim"]) == (45_421_889.98, 39_999_999.98), b
     assert b["jasa_diterima"] == 5_421_890.0
     assert (b["due_date"], b["due_basis"]) == (tambah_hari(hari_ini(), 3), "mitra")
 
