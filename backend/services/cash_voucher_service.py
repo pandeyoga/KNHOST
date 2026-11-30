@@ -99,9 +99,18 @@ def _bebas() -> Dict[str, Any]:
 
 
 async def _lepas_klaim_basi(kas: Dict[str, Any]) -> None:
-    """Klaim bukti yang tertinggal (proses mati sebelum dokumen bukti tersimpan) lebih lama dari batas → dilepas."""
+    """Klaim bukti yang tertinggal (proses mati sebelum dokumen bukti tersimpan) lebih lama dari batas → dilepas.
+    G5-C R1 (T5 I-1) — penanda yang menunjuk bukti yang SUDAH BATAL juga dilepas (kas bebas, bukan terkunci permanen)."""
     vid = kas.get("bukti_kas_id") or ""
-    if not vid or await db[COLL].find_one({"id": vid}, {"_id": 1}):
+    if not vid:
+        return
+    ada = await db[COLL].find_one({"id": vid}, {"_id": 0, "status": 1})
+    if ada and ada.get("status") != AKTIF:
+        await db.cash_transactions.update_one({"id": kas["id"], "bukti_kas_id": vid},
+                                              {"$unset": {"bukti_kas_id": "", "bukti_kas_number": "",
+                                                          "bukti_kas_klaim_pada": ""}})
+        return
+    if ada:
         return
     pada = str(kas.get("bukti_kas_klaim_pada") or "")
     try:
@@ -150,6 +159,19 @@ async def _kas_sah(cash_ids: List[str], entity_ids: List[str], vid: str) -> List
     return sorted(out, key=lambda k: (str(k.get("txn_date") or ""), str(k.get("number") or "")))
 
 
+async def _id_gabungan(kunci: str) -> str:
+    """G5-C R1 (T5 I-1) — id bukti gabungan dari kunci idempotensi, BERGENERASI: kunci yang sama sesudah buktinya batal
+    (klik Bukti kas lagi dari mutasi yang sama, atau kunci dipakai ulang lewat TTL) → id baru, bukan menghidupkan id bukti
+    yang batal. Generasi 0 = bentuk lama (bukti yang sudah ada tetap dikenali)."""
+    for gen in range(MAKS_KAS + 1):
+        dasar = f"gabung|{kunci}" if gen == 0 else f"gabung|{kunci}|{gen}"
+        vid = "bkv_" + hashlib.sha1(dasar.encode("utf-8")).hexdigest()[:24]
+        ada = await db[COLL].find_one({"id": vid}, {"_id": 0, "status": 1})
+        if not ada or ada.get("status") == AKTIF:
+            return vid
+    return new_id("bkv")
+
+
 async def _id_per_transaksi(cash_id: str) -> str:
     """Id tetap bukti per transaksi: turunan id kas + generasi (bukti lama kas itu yang sudah batal menaikkan generasi)."""
     gen = await db[COLL].count_documents({"cash_ids": cash_id, "status": BATAL, "mode": "per_transaksi"})
@@ -176,7 +198,7 @@ async def buat(cash_ids: List[str], actor: Dict[str, Any], entity_ids: List[str]
         vid, mode = await _id_per_transaksi(ids[0]), "per_transaksi"
     else:
         kunci = (idem_key or "").strip()[:120]
-        vid = ("bkv_" + hashlib.sha1(f"gabung|{kunci}".encode("utf-8")).hexdigest()[:24]) if kunci else new_id("bkv")
+        vid = await _id_gabungan(kunci) if kunci else new_id("bkv")
         mode = "gabung"
     ada = await db[COLL].find_one({"id": vid}, {"_id": 0})
     if ada and ada.get("status") == AKTIF:
@@ -334,6 +356,14 @@ async def _kas_mutasi(line_id: str, entity_ids: List[str]) -> List[Dict[str, Any
             if k.get("status") != "void"]
 
 
+async def _bukti_aktif(vids: List[Optional[str]]) -> set:
+    ids = sorted({v for v in vids if v})
+    if not ids:
+        return set()
+    return {d["id"] for d in await db[COLL].find({"id": {"$in": ids}, "status": AKTIF}, {"_id": 0, "id": 1})
+            .to_list(None)}
+
+
 async def untuk_mutasi(line_id: str, entity_ids: List[str]) -> Dict[str, Any]:
     """Bukti kas untuk kas yang tertaut satu baris mutasi bank (dibaca): daftar bukti aktif + kas yang belum berbukti."""
     from services import bank_recon_service as brs
@@ -353,7 +383,10 @@ async def buat_dari_mutasi(line_id: str, actor: Dict[str, Any], entity_ids: List
     """Buat bukti untuk kas baris mutasi yang belum berbukti (satu kas = per transaksi; banyak = gabungan berkunci
     baris itu). Semua sudah berbukti → bukti yang ada. → `untuk_mutasi` sesudahnya."""
     kas = await _kas_mutasi(line_id, entity_ids)
-    belum = [k["id"] for k in kas if not k.get("bukti_kas_id")]
+    # G5-C R1 (T5 I-1) — "belum berbukti" satu definisi dengan `untuk_mutasi`: tanpa penanda, atau penanda ke bukti yang
+    # sudah tidak aktif (dilepas `_kas_sah` saat dibuat).
+    aktif = await _bukti_aktif([k.get("bukti_kas_id") for k in kas])
+    belum = [k["id"] for k in kas if k.get("bukti_kas_id") not in aktif]
     if belum:
         await buat(belum, actor, entity_ids, idem_key=f"mutasi|{line_id}|{'|'.join(sorted(belum))}",
                    sumber=f"mutasi:{line_id}")

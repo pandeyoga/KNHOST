@@ -352,3 +352,71 @@ async def test_R1_T3C1_setujui_lagi_menuntaskan_jurnal_tertinggal(klien, db, pt)
     j = r.json()
     assert r.status_code == 200 and (j["gl_status"], j["hutang"]["status"]) == ("posted", "open"), r.text
     assert await _hitung_jurnal(db, cid) == (1, 0, 0)
+
+
+# ── T5 I-1 — bukti gabungan yang dibatalkan tidak hidup lagi; kas tidak terkunci ke bukti batal ──────────────────────
+async def _kas_manual(klien, h, amount, *, arah="in", rek=BANK, ct="kas_besar", kategori="lain"):
+    r = await klien.post("/api/cash-transactions", headers={**h, "Idempotency-Key": f"g5cr1-k-{next(_n)}"},
+                         json={"cash_type": ct, "direction": arah, "amount": amount, "category": kategori,
+                               "description": f"uji R1 {amount}", "account_id": rek, "txn_date": HARI})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_R1_T5I1_mutasi_gabung_batal_lalu_buat_lagi(klien, db, pt):
+    """Probe P1 peninjau: baris mutasi tercocok ke 2 kas → bukti gabungan → batal → Bukti kas lagi. Dulu: kunci tetap
+    menghidupkan id bukti yang batal, kas terkunci ke bukti batal, nomor terbakar, per transaksi 409."""
+    k1 = await _kas_manual(klien, pt["h"], 100_000)
+    k2 = await _kas_manual(klien, pt["h"], 50_000)
+    lid = "stl_g5cr1_gab"
+    await db.bank_statement_lines.insert_one({
+        "id": lid, "bank_account_id": BANK, "entity_id": pt["id"], "stmt_date": HARI, "amount": 150_000.0,
+        "direction": "in", "description": "setoran", "status": "matched", "match_type": "n:1",
+        "allocations": [{"txn_id": k1["id"], "amount": 100_000.0}, {"txn_id": k2["id"], "amount": 50_000.0}],
+        "matched_txn_ids": [k1["id"], k2["id"]], "created_at": "2026-11-10T03:00:00+00:00"})
+    r = await klien.post(f"{BK}/mutasi/{lid}", headers={**pt["h"], "Idempotency-Key": "g5cr1-m1"})
+    assert r.status_code == 200, r.text
+    b1 = r.json()["bukti"][0]
+    r = await klien.post(f"{BK}/{b1['id']}/batal", headers={**pt["h"], "Idempotency-Key": "g5cr1-b1"},
+                         json={"alasan": "salah gabung, ulang"})
+    assert r.status_code == 200, r.text
+    r = await klien.post(f"{BK}/mutasi/{lid}", headers={**pt["h"], "Idempotency-Key": "g5cr1-m2"})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert len(j["bukti"]) == 1 and j["bisa_buat"] is False, j
+    b2 = j["bukti"][0]
+    assert b2["id"] != b1["id"] and b2["status"] == "aktif" and sorted(b2["cash_ids"]) == sorted([k1["id"], k2["id"]])
+    assert int(b2["number"].rsplit("-", 1)[1]) == int(b1["number"].rsplit("-", 1)[1]) + 1   # tanpa nomor terbakar
+    c1 = await db.cash_transactions.find_one({"id": k1["id"]}, {"_id": 0})
+    assert (c1["bukti_kas_id"], c1["bukti_kas_number"]) == (b2["id"], b2["number"])
+    assert (await db.cash_vouchers.find_one({"id": b1["id"]}))["status"] == "batal"
+    # batal bukti kedua → kas bebas: per transaksi boleh
+    r = await klien.post(f"{BK}/{b2['id']}/batal", headers={**pt["h"], "Idempotency-Key": "g5cr1-b2"},
+                         json={"alasan": "dipisah per transaksi"})
+    assert r.status_code == 200, r.text
+    r = await klien.post(BK, headers={**pt["h"], "Idempotency-Key": "g5cr1-p1"}, json={"cash_ids": [k1["id"]]})
+    assert r.status_code == 200 and r.json()["mode"] == "per_transaksi", r.text
+
+
+async def test_R1_T5I1_gabung_berkunci_sama_sesudah_batal_membuat_bukti_baru(klien, db, pt):
+    ka = await _kas_manual(klien, pt["h"], 11_000)
+    kb = await _kas_manual(klien, pt["h"], 12_000)
+    h = {**pt["h"], "Idempotency-Key": "g5cr1-gabung-sama"}
+    b1 = (await klien.post(BK, headers=h, json={"cash_ids": [ka["id"], kb["id"]]})).json()
+    assert (await klien.post(f"{BK}/{b1['id']}/batal", headers=pt["h"], json={"alasan": "ulang gabung"})).status_code \
+        == 200
+    from services import cash_voucher_service as cvs   # kunci yang sama dipakai lagi (mis. sesudah TTL idempotensi)
+    b2 = await cvs.buat([ka["id"], kb["id"]], {"id": "uji", "name": "Uji"}, [pt["id"]], idem_key="g5cr1-gabung-sama")
+    assert b2["id"] != b1["id"] and b2["status"] == "aktif"
+
+
+async def test_R1_T5I1_klaim_kas_ke_bukti_batal_dianggap_bebas(klien, db, pt):
+    """Penanda kas yang menunjuk bukti yang sudah batal (data lama / proses mati) tidak mengunci kas."""
+    k = await _kas_manual(klien, pt["h"], 13_000)
+    await db.cash_vouchers.insert_one({"id": "bkv_r1_batal", "number": "X/BKM-0000", "status": "batal",
+                                       "entity_id": pt["id"], "cash_ids": [k["id"]], "mode": "gabung"})
+    await db.cash_transactions.update_one({"id": k["id"]}, {"$set": {"bukti_kas_id": "bkv_r1_batal",
+                                                                     "bukti_kas_number": "X/BKM-0000"}})
+    r = await klien.post(BK, headers={**pt["h"], "Idempotency-Key": "g5cr1-bebas"}, json={"cash_ids": [k["id"]]})
+    assert r.status_code == 200 and r.json()["status"] == "aktif", r.text
+
