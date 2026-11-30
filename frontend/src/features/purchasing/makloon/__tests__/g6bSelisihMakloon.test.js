@@ -136,3 +136,16 @@ test("tutup langkah: tombol hanya bila semua kiriman per kiriman & boleh menerim
   expect(mockPost.mock.calls[0][1]).toEqual({});
   expect(done).toHaveBeenCalled();
 });
+
+test("tutup langkah ditolak saga: pesan dari detail objek {code, message} tampil, bukan teks cadangan", async () => {
+  mockPost.mockImplementation(() => Promise.reject({ response: { status: 409, data: { detail: {
+    code: "SAGA_IN_PROGRESS", message: "Langkah 1 sedang diproses pengguna lain — muat ulang lalu coba lagi." } } } }));
+  const step = { seq: 1, status: "issued", output_unit: "yard", partial_receipts: [
+    { grn_id: "g1", grn_number: "GRN-1", out_qty: 5000, rolls: [{}], mode: "per_kiriman", posted: true, n: 1, value: 1 }] };
+  await mount(<MakloonPartialReceipts step={step} mkoId="mko_1" canClose />);
+  await act(async () => q("mko-step-tutup-btn-1").click());
+  await act(async () => q("mko-step-tutup-ya-1").click());
+  await flush();
+  expect(norm(q("mko-step-tutup-error-1").textContent)).toBe(
+    "Langkah 1 sedang diproses pengguna lain — muat ulang lalu coba lagi.");
+});

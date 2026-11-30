@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Layers, Undo2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { apiErrorText } from "../../../utils/apiError";
 
 const fmtDT = (v) => (v ? new Date(v).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "—");
 
@@ -20,7 +21,7 @@ function CancelPartial({ mkoId, seq, row, onChanged }) {
       setOpen(false); setReason("");
       onChanged && onChanged();
     } catch (e) {
-      setErr(e?.response?.data?.detail || "Gagal membatalkan.");
+      setErr(apiErrorText(e, "Gagal membatalkan."));
     } finally { setBusy(false); }
   };
   if (!open) {
@@ -59,8 +60,8 @@ function TutupLangkah({ mkoId, step, onChanged }) {
       setOpen(false);
       onChanged && onChanged();
     } catch (e) {
-      const d = e?.response?.data?.detail;
-      setErr(typeof d === "string" ? d : "Langkah gagal ditutup.");
+      // R2 (M2) — penolakan saga (`STATE_CHANGED`/`SAGA_IN_PROGRESS`) datang sebagai objek {code, message}.
+      setErr(apiErrorText(e, "Langkah gagal ditutup."));
     } finally { setBusy(false); }
   };
   if (!open) {
