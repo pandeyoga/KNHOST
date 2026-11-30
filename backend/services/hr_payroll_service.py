@@ -66,14 +66,6 @@ PPH21_KUNCI: Dict[str, str] = {
 }
 
 
-def _akhir_hari_wib(tanggal: str):
-    """Akhir hari `tanggal` (TTTT-BB-HH) waktu WIB, sebagai datetime UTC — titik baca pengaturan bertanggal."""
-    from datetime import date, datetime, time, timezone
-    from services.analytics_time import WIB
-    d = date.fromisoformat(str(tanggal)[:10])
-    return datetime.combine(d, time.max, tzinfo=WIB).astimezone(timezone.utc)
-
-
 def akhir_periode_gaji(period: str) -> str:
     """'2026-12' → '2026-12-31' (tanggal akhir periode gaji; K-13)."""
     import calendar
@@ -95,9 +87,10 @@ async def aturan_pph21(tanggal: str) -> Dict[str, Any]:
     Bentuk: {"ter": {"A": [{batas_atas, tarif_pct}, …], "B": …, "C": …}, "ptkp_ke_ter": {status: kategori},
     "ptkp": {status: rupiah setahun}, "pasal17": [{batas_atas, tarif_pct}, …], "biaya_jabatan_pct": persen,
     "biaya_jabatan_maks": rupiah sebulan}. `batas_atas` None = baris terakhir (tanpa batas)."""
-    from services.config_resolver import resolve
-    at = _akhir_hari_wib(tanggal)
-    v = {nama: (await resolve(kunci, {}, at=at))["value"] for nama, kunci in PPH21_KUNCI.items()}
+    # G3-B (4d) — satu pembaca kunci bertanggal; tanggal TTTT-BB-HH = akhir hari WIB (`saat_tanggal`).
+    from services.config_resolver import nilai_pada_banyak
+    res = await nilai_pada_banyak(list(PPH21_KUNCI.values()), {}, str(tanggal)[:10])
+    v = {nama: res[kunci]["value"] for nama, kunci in PPH21_KUNCI.items()}
     ter: Dict[str, List[Dict[str, Any]]] = {}
     for r in v["ter"] or []:
         if isinstance(r, dict):
