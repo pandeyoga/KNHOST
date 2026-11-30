@@ -268,7 +268,7 @@ async def get_template(doc_type: str, request: Request, entity_id: str = Query(N
     scope = await _layer_scope(request, entity_id)
     return {**await _template_out(doc_type, scope), "defaults": svc.DEFAULT_TEMPLATE_CFG,
             "default_effective": await svc.get_template_cfg(svc.DEFAULT_CODE),
-            "placeholders": svc.placeholder_list(), "key_labels": svc.TEMPLATE_KEY_LABELS}
+            "placeholders": svc.placeholder_list(doc_type), "key_labels": svc.TEMPLATE_KEY_LABELS}
 
 
 @router.put("/templates/{doc_type}")
@@ -307,7 +307,8 @@ async def validate_script(payload: Dict[str, Any], request: Request) -> Dict[str
     """Peringatan token asing HIDUP saat mengetik (tanpa menyimpan)."""
     await require_permission(request, "pdf_template", "view")
     text = str(payload.get("text") or "")
-    return {"unknown": svc.unknown_tokens(text), "ok": not svc.unknown_tokens(text)}
+    bad = svc.unknown_tokens(text, str(payload.get("doc_type") or ""))   # G3-D — token jenis itu ikut sah
+    return {"unknown": bad, "ok": not bad}
 
 
 @router.get("/branding/{entity_id}")

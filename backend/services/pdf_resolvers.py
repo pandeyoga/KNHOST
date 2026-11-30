@@ -1648,6 +1648,11 @@ async def resolve_inspection_spk(doc, db):
 
 
 # ─── SSOT Registry ───────────────────────────────────────────────────────────
+def _tok(label: str, meta: str) -> dict:
+    """Token naskah milik satu jenis (G3-D): nilai = baris info (`meta`) berlabel `meta` pada dokumen yang tercetak. Tanpa uang."""
+    return {"label": label, "meta": meta}
+
+
 DOC_REGISTRY = {
     "sales_order":     {"label": "Pesanan Penjualan",        "collection": "sales_orders",    "module": "order",          "esignable": True,  "resolver": resolve_sales_order},
     "quotation":       {"label": "Penawaran","collection": "sales_orders",    "module": "order",          "esignable": True,  "resolver": resolve_quotation},
@@ -1676,16 +1681,26 @@ DOC_REGISTRY = {
     # G1-fix (Z-M2) — `canonical` = dokumen kepala nomor itu: cetak/tanda tangan lewat id anggota (kartu Jejak Dokumen)
     # memakai tanda tangan & rujukan kepala (`pdf_service.canonical_source`).
     "shipment":        {"label": "Surat Jalan",          "collection": "shipments",       "module": "wms",            "esignable": True,  "resolver": resolve_shipment,
-                        "list_rows": _shipment_list_rows, "canonical": _shipment_head},
+                        "list_rows": _shipment_list_rows, "canonical": _shipment_head,
+                        "tokens": {"no_pesanan": _tok("Nomor pesanan penjualan", "No. Pesanan Penjualan"),
+                                   "pengiriman_ke": _tok("Pengiriman ke-n", "Pengiriman"),
+                                   "gudang_asal": _tok("Gudang asal", "Gudang Asal"),
+                                   "ekspedisi": _tok("Kendaraan / ekspedisi pengangkut", "Kendaraan / Pengangkut")}},
     # G1-E (SJ-2) — manifest satu kendaraan (nomor LG, semua SJ + roll), ditandatangani gudang & sopir.
-    "delivery_manifest": {"label": "Manifest Kendaraan", "collection": "logistics_deliveries", "module": "logistics", "esignable": True, "resolver": resolve_delivery_manifest},
+    "delivery_manifest": {"label": "Manifest Kendaraan", "collection": "logistics_deliveries", "module": "logistics", "esignable": True, "resolver": resolve_delivery_manifest,
+                          "tokens": {"ekspedisi": _tok("Ekspedisi (mode ekspedisi)", "Ekspedisi"),
+                                     "kendaraan": _tok("Plat kendaraan (mode armada sendiri)", "Kendaraan"),
+                                     "sopir": _tok("Sopir (mode armada sendiri)", "Sopir")}},
     "put_away":        {"label": "Daftar Put-Away",     "collection": "purchase_orders", "module": "wms",            "esignable": False, "resolver": resolve_put_away},
     "md_sample_work_order": {"label": "Surat Perintah Kerja Sampel R&D", "collection": "md_samples", "module": "rnd",
                              "esignable": False, "resolver": resolve_md_sample_work_order},   # UAT 24 Okt (P3.1)
     "po_receipt":      {"label": "Bukti Terima per PO","collection": "purchase_orders","module": "wms",              "esignable": True,  "resolver": resolve_goods_receipt},
     "goods_receipt":   {"label": "Bukti Kedatangan Barang (GRN)","collection": "goods_receipts","module": "wms",     "esignable": True,  "resolver": resolve_grn},
     "purchase_requisition": {"label": "Permintaan Pembelian","collection": "purchase_requisitions","module": "purchase_order","esignable": True, "resolver": resolve_purchase_requisition},
-    "invoice":         {"label": "Faktur Komersial",   "collection": "sales_orders",    "module": "order",          "esignable": True,  "resolver": resolve_invoice},
+    "invoice":         {"label": "Faktur Komersial",   "collection": "sales_orders",    "module": "order",          "esignable": True,  "resolver": resolve_invoice,
+                        "tokens": {"jatuh_tempo": _tok("Tanggal jatuh tempo tagihan pertama", "Jatuh Tempo"),
+                                   "no_pesanan": _tok("Nomor pesanan penjualan", "No. Pesanan Penjualan"),
+                                   "termin_bayar": _tok("Termin pembayaran", "Termin Bayar")}},
     "tax_invoice":     {"label": "Faktur Pajak",        "collection": "tax_invoices",    "module": "tax_invoice",    "esignable": True,  "resolver": resolve_tax_invoice},
     "rfq":             {"label": "Permintaan Penawaran (RFQ)","collection": "rfqs",       "module": "purchase_order", "esignable": True,  "resolver": resolve_rfq},
     "landed_cost":     {"label": "Voucher Landed Cost", "collection": "landed_cost_vouchers","module": "purchase_order","esignable": True, "resolver": resolve_landed_cost},

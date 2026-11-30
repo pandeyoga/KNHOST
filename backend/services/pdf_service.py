@@ -101,8 +101,16 @@ def _token_re():
     return _TOKEN_RE
 
 
-def unknown_tokens(text: str) -> list:
-    return sorted({t for t in _token_re().findall(text or "") if t not in PLACEHOLDERS})
+def jenis_tokens(doc_type: str) -> dict:
+    """G3-D (N3 §3.5 butir 3) — token milik SATU jenis dokumen: `{nama: {"label", "meta"}}` dari baris registri. Nilainya diambil dari
+    baris info (`meta`) dokumen yang sama dengan yang tercetak. Jenis tanpa token / `__default__` / kosong → {}."""
+    return dict((DOC_REGISTRY.get(doc_type or "") or {}).get("tokens") or {})
+
+
+def unknown_tokens(text: str, doc_type: str = "") -> list:
+    """Token di `text` yang tidak sah: bukan generik (`PLACEHOLDERS`) dan bukan milik `doc_type` (G3-D)."""
+    sah = set(PLACEHOLDERS) | set(jenis_tokens(doc_type))
+    return sorted({t for t in _token_re().findall(text or "") if t not in sah})
 
 
 def render_text(text: str, doc: dict, branding: dict, extra: dict | None = None) -> str:
@@ -266,12 +274,13 @@ async def template_meta(doc_type: str, entity_id: str | None = None) -> dict:
             "override_keys": sorted((row.get("config") or {}).keys())}
 
 
-def _assert_known_tokens(clean: dict) -> None:
+def _assert_known_tokens(clean: dict, doc_type: str = "") -> None:
     for t in ("intro_text", "closing_note"):
-        bad = unknown_tokens(clean.get(t, ""))
+        bad = unknown_tokens(clean.get(t, ""), doc_type)
         if bad:
+            sah = list(PLACEHOLDERS) + list(jenis_tokens(doc_type))
             raise ValueError(f"Placeholder tidak dikenal di naskah: {', '.join('{{' + b + '}}' for b in bad)}. "
-                             f"Yang sah: {', '.join('{{' + k + '}}' for k in PLACEHOLDERS)}")
+                             f"Yang sah: {', '.join('{{' + k + '}}' for k in sah)}")
 
 
 async def save_template_cfg(doc_type: str, config: dict, actor: str = "", entity_id: str | None = GROUP_SCOPE) -> dict:
@@ -283,7 +292,7 @@ async def save_template_cfg(doc_type: str, config: dict, actor: str = "", entity
     yang nilainya BERBEDA → `ValueError` "Bagian ini hanya bisa diatur untuk semua PT: …"."""
     from core_utils import now_iso
     clean = _clean_cfg(config)
-    _assert_known_tokens(clean)
+    _assert_known_tokens(clean, doc_type)
     group = _is_group(entity_id)
     if group and doc_type == DEFAULT_CODE:
         stored = merge_cfg(DEFAULT_TEMPLATE_CFG, clean)
@@ -330,9 +339,14 @@ async def list_templates() -> list:
     return out
 
 
-def placeholder_list() -> list:
-    return [{"token": k, "label": v, **({"note": PLACEHOLDER_NOTES[k]} if k in PLACEHOLDER_NOTES else {})}
-            for k, v in PLACEHOLDERS.items()]
+def placeholder_list(doc_type: str = "") -> list:
+    """Token yang boleh dipakai naskah. Tanpa `doc_type` (atau `__default__`) = generik saja; dengan jenis = generik + token
+    jenis itu (`scope: "jenis"`, G3-D)."""
+    out = [{"token": k, "label": v, "scope": "umum", **({"note": PLACEHOLDER_NOTES[k]} if k in PLACEHOLDER_NOTES else {})}
+           for k, v in PLACEHOLDERS.items()]
+    out += [{"token": k, "label": v["label"], "scope": "jenis", "note": f"Diambil dari baris info \"{v['meta']}\" dokumen ini."}
+            for k, v in jenis_tokens(doc_type).items()]
+    return out
 
 
 # ─── KP-T6 (KP-34) — penyedia token yang bisa diganti (PM-T2 mengganti `rekening_bank`) ──────────────────────────────
@@ -357,10 +371,16 @@ async def rekening_bank_text(entity_id: str | None, doc: dict) -> str:
 register_token_provider("rekening_bank", rekening_bank_text)
 
 
-async def token_values(cfg: dict, entity_id: str | None, doc: dict) -> dict:
-    """Nilai token dari penyedia — hanya token yang dipakai naskah konfigurasi ini."""
+async def token_values(cfg: dict, entity_id: str | None, doc: dict, doc_type: str = "") -> dict:
+    """Nilai token dari penyedia + token per jenis (G3-D: dari baris info `meta` dokumen; baris tidak ada → kosong) — hanya
+    token yang dipakai naskah konfigurasi ini."""
     used = set(_token_re().findall(f"{cfg.get('intro_text') or ''}\n{cfg.get('closing_note') or ''}"))
-    return {name: str(await fn(entity_id, doc) or "") for name, fn in _TOKEN_PROVIDERS.items() if name in used}
+    out = {name: str(await fn(entity_id, doc) or "") for name, fn in _TOKEN_PROVIDERS.items() if name in used}
+    meta = {m.get("label"): m.get("value") for m in (doc.get("meta") or []) if m.get("label")}
+    for name, spec in jenis_tokens(doc_type).items():
+        if name in used:
+            out[name] = str(meta.get(spec["meta"]) or "")
+    return out
 
 
 # ─── KP-T6 (KP-18) — identitas kop: satu sumber = Profil PT ────────────────────────────────────────────────────────
@@ -711,7 +731,7 @@ async def build_document(doc_type: str, source_id: str, entity_id: str | None,
     doc = await reg["resolver"](source, db)
     chash = content_hash(doc)  # CX-10 — hash isi sebelum template/branding/esign/refs
     snapshot = canonical_content(doc)
-    tokens = await token_values(cfg, eid, doc)   # KP-T6 — sebelum naskah diisi
+    tokens = await token_values(cfg, eid, doc, doc_type)   # KP-T6 — sebelum naskah diisi
     doc = _apply_cfg_to_doc(doc, cfg, branding, tokens)
     doc = await _attach_esign(doc, doc_type, source_id, public_base, chash)
     if not doc.get("_hide_refs"):
