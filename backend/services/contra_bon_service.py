@@ -421,6 +421,31 @@ async def billable_bills(supplier_id: str, entity_id: str,
     return out
 
 
+#: Perbaikan G4 putaran susulan (NB-1) — penanda eksplisit bahwa tahap potongan kontrabon sudah DITUTUP oleh pembayaran
+#: pertama (potongan yang ada saat itu diterapkan ke faktur & jurnal). Ditulis `ap_payment_service._update_document` dan
+#: `void_payment`; tidak pernah dicabut. Batal bayar mengembalikan `paid_total` ke 0, jadi `paid_total` bukan lagi tanda
+#: "belum pernah dibayar".
+K_POTONGAN_DITERAPKAN = "potongan_diterapkan"
+PESAN_POTONGAN_SENGKETA = ("Kontrabon ini sudah pernah dibayar dan potongannya sudah diterapkan — tidak bisa "
+                           "disengketakan. Bayar sisa bersihnya, atau buat kasus keuangan bila nilainya perlu dikoreksi.")
+PESAN_POTONGAN_BATAL = ("Kontrabon ini sudah pernah dibayar dan potongannya sudah diterapkan — tidak bisa dibatalkan. "
+                        "Bayar sisa bersihnya; potongan yang sudah diterapkan tetap berlaku.")
+PESAN_POTONGAN_UBAH = ("Potongan kontrabon ini sudah diterapkan oleh pembayaran sebelumnya — potongan tidak bisa "
+                       "ditambah atau diubah lagi. Bayar sisa bersihnya.")
+
+
+def potongan_sudah_diterapkan(cb: Optional[Dict[str, Any]]) -> bool:
+    """NB-1 — tahap potongan kontrabon sudah ditutup? Penanda `potongan_diterapkan`; kontrabon lama tanpa penanda
+    diturunkan dari jejaknya: potongan ber-`applied_at`, daftar pembayaran yang tidak kosong (TERMASUK pembayaran yang
+    dibatalkan), atau status lunas. Ragu = sudah diterapkan (gagal-tertutup)."""
+    c = cb or {}
+    if c.get(K_POTONGAN_DITERAPKAN):
+        return True
+    if any(d.get("applied_at") for d in c.get("deductions") or []):
+        return True
+    return bool(c.get("payments")) or c.get("status") == "paid"
+
+
 def _ledger(doc: Dict[str, Any]) -> str:
     """G4-C (VB-2) — jenis hutang potret dokumen (`ap_ledger`): "biaya" atau "usaha" (kosong = usaha, dokumen lama)."""
     return "biaya" if (doc or {}).get("ap_ledger") == "biaya" else "usaha"
@@ -844,6 +869,8 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
         raise ContraBonError(
             f"Kontrabon berstatus '{STATUS_LABEL.get(cb['status'], cb['status'])}' tidak bisa "
             "ditambah potongan. Potongan hanya boleh sebelum verifikasi.")
+    if potongan_sudah_diterapkan(cb):   # NB-1 — potongan sesudah pembayaran pertama tidak pernah diterapkan
+        raise ContraBonConflict(PESAN_POTONGAN_UBAH)
     kind = (payload.get("kind") or "").strip()
     # Potongan klaim makloon SUDAH menempel di faktur (Fase D) → tolak, jangan dobel.
     # Diperiksa SEBELUM pencarian jenis supaya pesannya menjelaskan SEBABNYA, bukan
@@ -954,6 +981,8 @@ async def remove_deduction(cb_id: str, ded_id: str, actor: Dict[str, Any],
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("draft", "submitted", "disputed"):
         raise ContraBonError("Potongan hanya bisa dihapus sebelum kontrabon diverifikasi.")
+    if potongan_sudah_diterapkan(cb):   # NB-1
+        raise ContraBonConflict(PESAN_POTONGAN_UBAH)
     keep = [d for d in (cb.get("deductions") or []) if d.get("id") != ded_id]
     if len(keep) == len(cb.get("deductions") or []):
         raise ContraBonError("Potongan tidak ditemukan.")
@@ -1152,6 +1181,8 @@ async def dispute(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     if _round(cb.get("totals", {}).get("paid_total")) > EPS:
         raise ContraBonError("Kontrabon yang sudah ada pembayaran tidak bisa disengketakan — "
                              "buat kasus keuangan bila uangnya perlu dikoreksi.")
+    if potongan_sudah_diterapkan(cb):   # NB-1 — pembayaran dibatalkan: `paid_total` 0, potongan tetap diterapkan
+        raise ContraBonConflict(PESAN_POTONGAN_SENGKETA)
     reason = await _reason_or_fail(payload.get("reason_code", ""), "sengketa")
     cb["status"] = "disputed"
     cb["disputed_at"] = now_iso()
@@ -1169,6 +1200,8 @@ async def cancel(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     cb = await _get(cb_id, entity_ids)
     if _round(cb.get("totals", {}).get("paid_total")) > EPS:
         raise ContraBonError("Kontrabon yang sudah dibayar tidak bisa dibatalkan.")
+    if potongan_sudah_diterapkan(cb):   # NB-1 — batal kontrabon membebaskan nota/uang muka yang SUDAH dipakai
+        raise ContraBonConflict(PESAN_POTONGAN_BATAL)
     if cb["status"] not in ("draft", "submitted", "verified", "disputed"):
         raise ContraBonError(
             f"Kontrabon berstatus '{STATUS_LABEL.get(cb['status'], cb['status'])}' tidak bisa "
@@ -1423,6 +1456,9 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
     cur.setdefault("timeline", []).append(_tl("pembayaran_dibatalkan", "Pembayaran dibatalkan", name,
                                               f"{rupiah(pay.get('amount'))} · kas {txn.get('number') or ''} · {alasan}"))
     fields = {k: cur[k] for k in ("bills", "payments", "totals", "status", "timeline")}
+    # NB-1 — tahap potongan tetap tertutup sesudah batal bayar (eksplisit juga untuk kontrabon lama tanpa penanda).
+    fields.update({K_POTONGAN_DITERAPKAN: True,
+                   "potongan_diterapkan_at": cur.get("potongan_diterapkan_at") or now_iso()})
     fields["updated_at"] = now_iso()
     hasil = await db[COLL].update_one({"id": cb_id, f"{_saga.LOCK}.token": token},
                                       {"$set": fields, "$unset": {_saga.LOCK: "", **({"paid_at": ""} if buka else {})},
