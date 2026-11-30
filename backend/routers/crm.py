@@ -504,10 +504,13 @@ async def get_incentive_gl_status(request: Request, period: str = Query(...),
     eid = entity_id or ctx.active_entity_id
     if eid == "all" or eid not in ctx.allowed_entity_ids:
         raise HTTPException(status_code=400, detail="Pilih entitas spesifik untuk status akrual insentif.")
-    out = await gl_service.incentive_accrual_status(eid, period)
     # KM-T5 — sakelar PT + angka yang akan dibukukan (konfirmasi "Bukukan akrual komisi {bulan}" menyebut nominalnya).
     from services import incentive_payroll as ipay
-    out["mode"] = await ipay.mode_pt(eid)
+    mode = await ipay.mode_pt(eid)
+    # G2-B putaran 2 — daftar "tidak ikut diakru" hanya untuk PT yang memakai akrual terpisah (mesin tidak dijalankan
+    # untuk PT lain)
+    out = await gl_service.incentive_accrual_status(eid, period, dengan_dikeluarkan=ipay.akru(mode))
+    out["mode"] = mode
     out["estimate"] = (await gl_service.incentive_accrual_estimate(eid, period)
                        if ipay.akru(out["mode"]) else 0.0)
     return out

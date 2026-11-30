@@ -27,6 +27,11 @@ pytestmark = pytest.mark.anyio
 
 KSC, KANDA = "ent_ksc", "ent_kanda"
 GT = 200 * 50_000
+#: Putaran 2 — kunci `bertanggal`: nilai dibaca pada AKHIR bulan komisi. Uji menyimpan pengaturan dengan waktu berlaku
+#: TETAP di dalam November (bulan terbuka relatif ke waktu itu), bukan "sekarang" — tidak bergantung jam dinding (dulu
+#: merah mulai 1 Des 2026 WIB). Pemulihan memakai waktu berlaku yang sama (baris terbaru menang) supaya uji lain yang
+#: membaca November mendapat bawaan lagi.
+BERLAKU_NOV = "2026-11-05T00:00:00+07:00"
 
 
 def _items() -> List[Dict[str, Any]]:
@@ -104,13 +109,15 @@ async def test_G2B_T2_U3_pengaturan_per_pt(f):
     from services import config_resolver as resolver
     assert await _komisi(f, "u3k", ent=KANDA) == 90_000
     await resolver.set_value("insentif.jenis_uang_dibayar", ["kas", "deposit", "titipan_bank", "hapus_sisa"],
-                             scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B T2")
+                             scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B T2",
+                             effective_from=BERLAKU_NOV)
     try:
         assert await _komisi(f, "u1") == 100_000 + 85_000
         assert await _komisi(f, "u3k", ent=KANDA) == 90_000   # PT lain tidak ikut
     finally:
         await resolver.set_value("insentif.jenis_uang_dibayar", ["kas", "deposit", "titipan_bank"],
-                                 scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B T2 pulih")
+                                 scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B T2 pulih",
+                                 effective_from=BERLAKU_NOV)
 
 
 async def test_G2B_T2_U3b_nilai_tak_sah_ditolak():
@@ -129,12 +136,14 @@ async def test_G2B_T2_U4_capaian_membaca_pengaturan_yang_sama(f):
     # Capaian: Σ uang masuk pesanan A (kas 9 jt; hapus sisa tidak) + B (kas 8,5 jt) = 17,5 jt
     assert (await capaian_saya(KSC, sid, "2026-11"))["uang_masuk"] == 17_500_000
     await resolver.set_value("insentif.jenis_uang_dibayar", ["kas", "deposit", "titipan_bank", "hapus_sisa"],
-                             scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B T2")
+                             scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B T2",
+                             effective_from=BERLAKU_NOV)
     try:
         assert (await capaian_saya(KSC, sid, "2026-11"))["uang_masuk"] == 18_500_000
     finally:
         await resolver.set_value("insentif.jenis_uang_dibayar", ["kas", "deposit", "titipan_bank"],
-                                 scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B T2 pulih")
+                                 scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2-B T2 pulih",
+                                 effective_from=BERLAKU_NOV)
 
 
 async def test_G2B_T2_U5_bayar_mundur_ke_bulan_final_masuk_bulan_catat(f):
