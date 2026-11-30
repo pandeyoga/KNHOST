@@ -65,11 +65,14 @@ async def test_G6D_T2_U1_sumber_uang_muka_g5b(db, dok):
     from services import party_resolver as pr
     pakai = _je("uang_muka_pemakaian", dok["pakai"])
     await db.journal_entries.insert_one(dict(pakai))
+    # Gabung G6-D × perbaikan akhir G5 (C-1): pihak tetap SUP; jenis dokumen pemakaian ber-pintu `bayar_tagihan` diperhalus
+    # menjadi "potongan_uang_muka" (`_baris_uang_muka`, menunjuk tagihannya di Jejak Dokumen).
     kasus = [
         (_je("cash_transaction", dok["kas_ump"]), "uang_muka"),                  # bayar UMP (Dr uang muka / Cr kas)
-        (_je("cash_transaction", dok["kas_kembali"]), "uang_muka"),              # pemasok mengembalikan uang muka
-        (pakai, "uang_muka"),                                                     # potong tagihan / hangus
-        (_je("uang_muka_pemakaian_reversal", dok["pakai"], ref={"reverses_entry_id": pakai["id"]}), "uang_muka"),
+        (_je("cash_transaction", dok["kas_kembali"]), "potongan_uang_muka"),     # rujukan pemakaian ber-pintu bayar_tagihan
+        (pakai, "potongan_uang_muka"),                                            # potong tagihan
+        (_je("uang_muka_pemakaian_reversal", dok["pakai"], ref={"reverses_entry_id": pakai["id"]}),
+         "potongan_uang_muka"),
     ]
     for je, jenis in kasus:
         src = await pr.sumber_pemasok(je, {})
