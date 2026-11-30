@@ -74,6 +74,7 @@ NOT_PRINTED: Dict[str, Dict[str, str]] = {
     "pkk": _tunda("Pengajuan kas keluar manual: dicetak bersama BKK.", "BK-1 (G5-C)"),
     "opk": _tunda("Opname kas: berita acara hitung kas belum dirancang.", "BK-1 (G5-C)"),
     "stp": _tunda("Setor pajak: bukti setor (NTPN) dicetak di paket pajak.", "belum dijadwalkan"),
+    "exp": _tdc("Pengeluaran kas kecil: catatan pencatatan; kertasnya Bukti Kas Keluar (BKK) dari transaksi kasnya."),
     # Gudang
     "lot": _tdc("Nomor lot: atribut stok; dicetak sebagai label roll, bukan dokumen."),
     "rtn": _tdc("Nomor roll hasil retur: label roll (editor label RFID)."),

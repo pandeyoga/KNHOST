@@ -2138,6 +2138,8 @@ async def run_bootstrap() -> None:
     await _pk22_izin()
     from services.custom_role_service import migrate_g3e1_bank_line_permission as _g3e1_izin   # G3-E1 — bank_line.*
     await _g3e1_izin()
+    from services.custom_role_service import migrate_g5c_kas_kecil_permission as _g5c_izin   # G5-C — kas kecil
+    await _g5c_izin()
     await sync_permission_modules()
     await sync_permission_revocations()
     await ensure_locked_role_defaults()   # M41 — Admin (terkunci) selalu memegang seluruh izin bawaannya

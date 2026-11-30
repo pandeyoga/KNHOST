@@ -338,6 +338,10 @@ KUNCI_KARTU_PELANGGAN = ("credit_limit", "deposit_balance", "ar_outstanding", "o
 #: kelompoknya (`kas_bank` / `laporan_keuangan`, keduanya masih `rencana`: tidak ada yang disamarkan sampai izinnya lahir
 #: di G9-A — paket itu tidak perlu menebak jalurnya).
 KUNCI_CATAT_MUTASI = frozenset({"amount", "nominal", "debit", "credit", "saldo", "balance", "selisih", "sisa"})
+#: G5-C (KK-1/BK-1) — dokumen kas kecil (pengeluaran berkategori, klaim reimbursement) dan bukti kas BKK/BKM: kelompok
+#: `kas_bank` (keputusan M41 a: kas & bank kelompok sendiri; status `rencana`, terdaftar sejak lahir).
+KUNCI_KAS_KECIL = frozenset({"amount", "ppn_termasuk", "total", "total_amount", "nominal", "debit", "credit",
+                             "batas_tanpa_tagihan", "batas_orang_kedua", "batas_nominal", "sisa"})
 KUNCI_ASET_TETAP = frozenset({"acquisition_cost", "salvage_value", "book_value", "net_book_value",
                               "accumulated_depreciation", "monthly_depreciation", "next_depreciation", "first_amount",
                               "transferred_book_value", "gross_cost", "cost", "amount", "total_amount", "value"})
@@ -381,6 +385,7 @@ JENIS: Dict[str, Dict[str, Any]] = {
     # di daftar ini wajib diklasifikasi ulang).
     "kartu_penerimaan": {"kelompok": (), "kunci": frozenset(), "pola": False, "teks": False},
     "kas_lama": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_LAMA, "pola": False, "teks": True},   # G4-B T4 (B5)
+    "kas_kecil_dokumen": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -436,6 +441,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/bank-reconciliation/lines/[^/]+/catat(-pilihan|/[a-z-]+)?$", "catat_mutasi"),
     (r"^/api/fixed-assets(/|$)", "aset_tetap"),
     (r"^/api/bank-accounts/kas-lama(/|$)", "kas_lama"),   # G4-B T4 (B5) — penetapan kas lama tanpa rekening
+    (r"^/api/kas-kecil/(pengeluaran|reimbursement)(/|$)", "kas_kecil_dokumen"),   # G5-C (KK-1) — kas kecil
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.

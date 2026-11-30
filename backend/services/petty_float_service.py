@@ -60,6 +60,8 @@ _JENIS_KAS = {
     ("cash_advance_return", "in"): ("pengembalian_panjar", "Pengembalian sisa panjar"),
     ("fund_transfer", "in"): ("pindah_dana_masuk", "Pindah Dana masuk"),
     ("fund_transfer", "out"): ("pindah_dana_keluar", "Pindah Dana keluar"),
+    # G5-C (KK-1) — belanja langsung dari kas kecil berkategori (pengeluaran kas kecil).
+    ("petty_expense", "out"): ("pengeluaran_kas_kecil", "Pengeluaran kas kecil"),
 }
 
 
@@ -240,7 +242,9 @@ def _baris_kas(t: Dict[str, Any]) -> Dict[str, Any]:
         jenis, label = ("kas_lain", f"{teks[:1].upper()}{teks[1:]} ({'masuk' if arah == 'in' else 'keluar'})")
     nominal = _f(t.get("amount"))
     return {"jenis": jenis, "label": label, "tanggal": _tgl(t.get("txn_date")), "nomor": t.get("number") or "",
-            "dokumen": "", "keterangan": t.get("description") or "", "ref_type": t.get("ref_type") or "",
+            # G5-C — nomor dokumen asal kas kecil (pengeluaran kas kecil / klaim reimbursement) bila dibawa kas.
+            "dokumen": t.get("petty_expense_number") or t.get("reimbursement_number") or "",
+            "keterangan": t.get("description") or "", "ref_type": t.get("ref_type") or "",
             "ref_id": t.get("ref_id") or "", "kas_id": t.get("id") or "", "arah": arah, "nominal": nominal,
             "pengaruh": nominal if arah == "out" else -nominal, "dicatat_pada": t.get("created_at") or ""}
 

@@ -35,7 +35,9 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       # `atomic_claim`.
                       "cash_account_cutovers",
                       # Kas & Bank 4 — pindah saldo uang muka pemasok, pola yang sama (`lease_until`).
-                      "supplier_advance_cutovers"]
+                      "supplier_advance_cutovers",
+                      # G5-C (KK-1) — pengeluaran kas kecil: Catat (dan Setujui) mengklaim dokumennya.
+                      "petty_expenses"]
 
 
 @router.get("/saga-locks")

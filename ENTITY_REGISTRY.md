@@ -2485,6 +2485,34 @@ Pengingat: antrean Meja Keuangan `opname_kas_jatuh_tempo` (`kas.opname_kasir_har
 Pusat Export · `saga_locks.LOCKED_COLLECTIONS`.
 ```
 
+### petty_expenses  [G5-C KK-1 — pengeluaran kas kecil berkategori, langsung terjurnal]
+```
+Collection:  petty_expenses  Prefix: exp_ (turunan PT + Idempotency-Key; tanpa kunci: acak)
+             Nomor: {KODE PT}/EXP-NNNNN (deret per PT, `doc_number_kinds` `exp`)
+Router:      routers/petty_expenses.py (`/api/kas-kecil/pengeluaran`; lihat `petty_expense.view`, draf/bukti/catat
+             `petty_expense.create`, batal draf orang lain & anulir `petty_expense.void`)
+Service:     services/petty_expense_service.py
+Index:       uq_id (unik) · uq_number (unik) · (entity_id, status, tanggal)
+**SCOPED** (`entity_id` = PT aktif saat dibuat = PT rekening kas kecil).
+
+  id · number · entity_id · status  draf | menunggu_persetujuan | dicatat | ditolak | dibatalkan | dianulir
+  tanggal (tanggal buku WIB pengeluaran = tanggal kas) · uraian · pihak (opsional) · amount
+  ppn_termasuk (PPN yang termasuk di nota; ditandai, nominal penuh tetap ke beban — E6)
+  category · category_label (master `expense_categories` efektif PT, sama dengan LPJ — O7-1)
+  account_id · account_name · location_id (rekening Kas Kecil; lokasi dipotret) · cash_type ("kas_kecil")
+  account_code · account_code_name (akun beban kategori saat dicatat) · budget_check
+  lampiran[{id, filename, content_type, size, path (tidak dikirim API), uploaded_by(_id), uploaded_at}]
+  pengaju {id, name} · idempotency_key · cash_id · cash_number · dicatat_pada
+  alasan_batal · dibatalkan_oleh(_id) · dibatalkan_pada · alasan_anulir · dianulir_oleh(_id) · dianulir_pada
+  jejak[{aksi (buat | ubah | catat | batal | anulir), oleh, oleh_id, pada, catatan}] · saga_lock (selama catat)
+  created_at · updated_at
+Kas: `cash_ledger.create_cash(ref_type="petty_expense", ref_id=id, account_id=rekening kas kecil, txn_date=tanggal,
+contra_account_code=akun kategori)` → jurnal kas tahan-gagal Dr beban / Cr kas kecil; `extra` = `petty_expense_number`,
+`budget_check`. Kas turunan: tidak dianulir dari Transaksi Kas; anulir dokumen = `post_cash_void` + kas `void`.
+Pengaturan: `kas.pengeluaran_lampiran` (tidak | di_atas_batas | selalu), `kas.batas_biaya_tanpa_tagihan` (F8).
+Anggaran: akun & kategori (`budget_service.enforce_budget`); realisasi kategori menghitung pengeluaran `dicatat`.
+```
+
 ### cash_count_locks  [G2-fix (M7 c; putaran 4) — kunci keputusan opname per rekening tunai]
 ```
 Collection:  cash_count_locks   `_id` = id rekening tunai (satu kunci per rekening)

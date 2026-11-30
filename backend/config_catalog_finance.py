@@ -119,6 +119,21 @@ E("kas.pd_terbuka_maks", group="bank-kasus", section="uang-muka-karyawan", type=
   consumers=("services/cash_advance_service.py:batas_pd_terbuka",),
   risk="medium", permission=("accounting", "manage"),
   related=("kas.lpj_tenggat_hari", "finance.lpj_wajib_lampiran"))
+# ── G5-C (KK-1, keputusan pemilik O7-1/O7-2) — pengeluaran kas kecil berkategori ────────────────────────────────────
+# Bukti belanja wajib = pengaturan (audit 14 §3.7). Belum ada keputusan pemilik → bawaan paling longgar (`00` §4.1):
+# tidak wajib. "Bila perlu persetujuan" = wajib bila pengeluaran melewati batas orang kedua (pola O5-5 catat mutasi).
+E("kas.pengeluaran_lampiran", group="bank-kasus", section="kas-kecil", type="enum", default="tidak",
+  options=({"value": "tidak", "label": "Tidak wajib"},
+           {"value": "di_atas_batas", "label": "Wajib bila perlu persetujuan"},
+           {"value": "selalu", "label": "Selalu wajib"}),
+  scopes=G, bertanggal=False, permission=("settings", "manage"),
+  label="Bukti wajib untuk pengeluaran kas kecil",
+  help=("Kapan foto nota atau bukti belanja wajib dilampirkan sebelum pengeluaran kas kecil dicatat atau diajukan. "
+        "Wajib bila perlu persetujuan = hanya untuk pengeluaran di atas batas orang kedua."),
+  impact="Pengeluaran tanpa bukti yang diwajibkan ditolak saat dicatat atau diajukan.",
+  example="Selalu wajib · belanja ATK Rp 85.000 tanpa foto nota → tidak bisa dicatat",
+  consumers=("services/petty_expense_service.py:aturan_lampiran",), risk="medium")
+
 E("kas.lpj_tenggat_hari", group="bank-kasus", section="uang-muka-karyawan", type="duration", default=7, min=1,
   max=90, step=1, unit="hari", scopes=G,
   label="Tenggat LPJ uang muka (hari sesudah cair)",

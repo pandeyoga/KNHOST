@@ -330,6 +330,11 @@
      "advanced": false
     },
     {
+     "id": "kas-kecil",
+     "label": "Pengeluaran kas kecil & reimbursement",
+     "advanced": false
+    },
+    {
      "id": "catat-mutasi",
      "label": "Catat dari mutasi bank",
      "advanced": false
@@ -1508,6 +1513,10 @@
   "kas.pd_terbuka_maks": [
    "bank-kasus",
    "uang-muka-karyawan"
+  ],
+  "kas.pengeluaran_lampiran": [
+   "bank-kasus",
+   "kas-kecil"
   ],
   "kas.lpj_tenggat_hari": [
    "bank-kasus",

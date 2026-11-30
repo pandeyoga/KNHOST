@@ -783,6 +783,13 @@ ACTION_LABEL.update({"bank_line.post": "Catat biaya, bunga, pendapatan lain, dan
                      "bank_line.approve": "Setujui atau tolak pengajuan catat dari mutasi di atas batas"})
 SENSITIVE_ACTIONS[("bank_line", "post")] = "membebankan uang yang sudah keluar dari bank ke akun beban atau prive"
 SENSITIVE_ACTIONS[("bank_line", "approve")] = "membebankan uang yang sudah keluar dari bank ke akun beban atau prive"
+# G5-C (KK-1) — pengeluaran kas kecil berkategori (modul Kas Kecil).
+RESOURCE_LABEL["petty_expense"] = "Pengeluaran Kas Kecil"
+ACTION_LABEL.update({"petty_expense.view": "Lihat pengeluaran kas kecil",
+                     "petty_expense.create": "Catat pengeluaran kas kecil (kas keluar dan jurnal beban kategori)",
+                     "petty_expense.void": "Batalkan draf orang lain dan anulir pengeluaran kas kecil (jurnal dibalik)"})
+SENSITIVE_ACTIONS[("petty_expense", "create")] = "mengeluarkan uang kas kecil dan membebankannya ke akun beban"
+SENSITIVE_ACTIONS[("petty_expense", "void")] = "mengeluarkan uang kas kecil dan membebankannya ke akun beban"
 # G2-E (MK-3, O11-3) — SPK makloon menyimpang dari rantai artikel saat `makloon.rantai_artikel` = "block" (modul Pemasok &
 # Makloon, sumber daya `makloon_order`).
 ACTION_LABEL.update({"makloon_order.deviate_route": "Menyimpang dari rute artikel (alasan wajib)"})
@@ -988,6 +995,12 @@ VIEW_RESOURCE_OVERRIDES["cash-counts"] = ["cash"]
 #: `nav` kemudian tetap terhitung).
 RESOURCE_NAV_ONLY: Dict[str, Tuple[str, ...]] = {"tax_remittance": ("keuangan", "akuntansi", "tax-hub", "cs-pajak"),
                                                  "bank_line": ()}   # G3-E1 — tombol di Rekonsiliasi Bank (`cash.view`)
+# G5-C (KK-1) — `petty_expense` masuk modul Kas Kecil dan hanya membuka tab Kas & Bank › Kas Kecil (bagian Pengeluaran)
+# beserta grup & hubnya; menu lama modul itu (Pengajuan Dana, LPJ, Kategori Beban, Hutang Reimburse) tetap dibuka sumber
+# daya PD/LPJ, supaya pemegang izin pengeluaran saja tidak mendapat menu yang langsung menolak.
+MODULE_BY_ID["petty_cash"]["resources"].append("petty_expense")
+MODULE_BY_ID["petty_cash"]["description"] += " Pengeluaran kas kecil berkategori."
+RESOURCE_NAV_ONLY["petty_expense"] = ("keuangan", "cash-bank", "petty-cash")
 
 
 #: PR-T5 — menu yang butuh AKSI tertentu (bukan sekadar "ada aksi apa pun pada sumber daya modulnya"). Dikirim

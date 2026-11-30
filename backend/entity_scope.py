@@ -303,6 +303,8 @@ SCOPED_COLLECTIONS = {
     "cash_out_requests",
     # Kas & Bank 3 (C3) — opname kas rekening tunai satu PT (saldo buku, selisih, piutang karyawan).
     "cash_counts",
+    # G5-C (KK-1) — pengeluaran kas kecil satu PT (rekening kas kecil, kas + jurnal beban kategori).
+    "petty_expenses",
 }
 
 # Temuan lama #19 — koleksi Tanya KN (ai_*) TIDAK disaring per entitas melainkan per PENGGUNA

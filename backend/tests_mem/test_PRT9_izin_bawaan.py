@@ -34,7 +34,8 @@ for _r in DEFAULT_PERMISSIONS:   # PR-T2 — izin pengganti gerbang nama peran (
 # G3-C — + `g3c:izin-nominal` (visibilitas nominal: peran yang hari ini melihat angka kelompok diberi `nominal.*`).
 # G2-fix (Z-I4) — + `g2c1:izin-lihat-kode-ambil` (peran tersimpan yang melihat kode ambil diberi `view_pickup_code`).
 # G3-E1 (RB-1) — + `g3e1:izin-catat-mutasi` (pemegang `cash.create` diberi `bank_line.post`, M44).
-JUMLAH_MIGRASI = 25
+# G5-C (KK-1/BK-1) — + `g5c:izin-kas-kecil` (pemegang izin kas lama diberi `petty_expense.*`, M44).
+JUMLAH_MIGRASI = 26
 # Pencabutan izin bawaan yang SENGAJA dibuat unit sesudah PR-T9.
 DICABUT_SESUDAH = {r: {"vendor_bill": {"view"}, "landed_cost": {"view"}, "input_tax": {"view"}}
                    for r in ("warehouse", "warehouse_admin")}   # PK-17 (IA-02)
@@ -222,6 +223,13 @@ for _r, _tambah in _pc.G4E_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("task", set()).update(DEFAULT_PERMISSIONS["finance"]["task"])
+# G5-C (KK-1/BK-1) — pengeluaran kas kecil `petty_expense.*`: Admin, Manajer (`G5C_DEFAULT_PAIRS`); Finance setara Manajer
+# (K-FIN-01).
+for _r, _tambah in _pc.G5C_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+for _res in ("petty_expense",):
+    TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault(_res, set()).update(DEFAULT_PERMISSIONS["finance"][_res])
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)
