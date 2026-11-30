@@ -113,6 +113,13 @@ async def _retry_bayar_dari_mutasi(doc: Dict[str, Any], actor: Dict[str, Any]) -
     await ulang_bayar_dari_mutasi(doc["id"], actor)
 
 
+async def _retry_aset_tagihan(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G6-C putaran perbaikan 1 (T6) — tagihan biaya berbaris aset terposting tetapi asetnya belum lahir: kait diulang
+    (`expense_bill_service.ulang_aset` → `fixed_asset_service.lahirkan_dari_tagihan`, idempoten)."""
+    from services.expense_bill_service import ulang_aset
+    await ulang_aset(doc["id"], actor)
+
+
 async def _retry_contra_bon(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services.ap_payment_service import repost_contra_bon
     await repost_contra_bon(doc["id"])
@@ -820,6 +827,14 @@ KINDS: Dict[str, Dict[str, Any]] = {
         "status_field": "dari_mutasi.bayar_status", "error_field": "dari_mutasi.bayar_error",
         "failed_at_field": "dari_mutasi.bayar_failed_at", "doc_type": "vendor_bill", "posters": (),
         "retry": _retry_bayar_dari_mutasi},
+    # G6-C putaran perbaikan 1 (T6) — kait melahirkan aset dari tagihan biaya berbaris aset (bukan jurnal: jurnal
+    # perolehannya = jurnal tagihan) gagal, atau proses mati di antara tulisan `posted` dan lahirnya aset (`pending`).
+    "vendor_bill_aset": {
+        "label": "Aset dari Tagihan Biaya", "collection": "vendor_bills",
+        "failed_query": {"aset_status": {"$in": ["failed", "pending"]}, "status": {"$in": ["posted", "partial", "paid"]}},
+        "entity_field": "entity_id", "number_field": "bill_number", "amount_field": "grand_total",
+        "status_field": "aset_status", "error_field": "aset_error", "failed_at_field": "aset_failed_at",
+        "doc_type": "vendor_bill", "posters": (), "retry": _retry_aset_tagihan},
     "landed_cost": {
         "label": "Landed Cost", "collection": "landed_cost_vouchers", "failed_query": {"gl_status": "failed"},
         "entity_field": "entity_id", "number_field": "voucher_number", "amount_field": "allocated_total",

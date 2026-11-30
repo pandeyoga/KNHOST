@@ -291,22 +291,63 @@ async def _periksa_dari_mutasi(bill: Dict[str, Any], isi: Dict[str, Any]) -> Non
                                                      f"mutasi bank {tgl} yang membayarnya."))
 
 
+def punya_baris_aset(bill: Dict[str, Any]) -> bool:
+    return any((it.get("jenis_baris") or "") in ("aset", "aset_dp") for it in bill.get("items") or [])
+
+
+def _tanda_aset(bill: Dict[str, Any]) -> Dict[str, Any]:
+    """Tagihan berbaris aset: `aset_status: pending` ditulis bersama tulisan `posted` — proses yang mati sebelum aset
+    lahir tetap terlihat di Posting Gagal (`vendor_bill_aset`)."""
+    return {"aset_status": "pending"} if punya_baris_aset(bill) else {}
+
+
+async def _lahirkan_aset(bill_id: str, actor: Dict[str, Any], *, ulang: bool = False) -> List[str]:
+    """G6-C (AT-2) — aset/ADP dari baris tagihan terposting (`fixed_asset_service.lahirkan_dari_tagihan`, idempoten).
+    Putaran perbaikan 1 (T6) — gagal → `aset_status: failed` + galat + linimasa (sekali, bukan tiap ulang) lalu
+    melempar; berhasil → `aset_status: done`."""
+    import logging
+    from services import fixed_asset_service as fa
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}) or {}
+    try:
+        ids = await fa.lahirkan_dari_tagihan(bill, actor or {})
+    except Exception as exc:
+        logging.getLogger(__name__).warning("[G6-C] aset dari tagihan %s gagal: %s", bill_id, exc)
+        upd: Dict[str, Any] = {"$set": {"aset_status": "failed", "aset_error": str(exc)[:300],
+                                        "aset_failed_at": now_iso()}}
+        if not ulang:
+            upd["$push"] = {"timeline": timeline_entry(
+                "asset_failed", "Aset dari tagihan belum tercatat", (actor or {}).get("name", ""),
+                f"{str(exc)[:200]} — ulangi dari Keuangan › Posting Gagal (Aset dari Tagihan Biaya).")}
+        await db.vendor_bills.update_one({"id": bill_id}, upd)
+        raise
+    await db.vendor_bills.update_one({"id": bill_id}, {"$set": {"aset_status": "done"},
+                                                       "$unset": {"aset_error": "", "aset_failed_at": ""}})
+    return ids
+
+
+async def ulang_aset(bill_id: str, actor: Dict[str, Any]) -> None:
+    """Jalur ulang Posting Gagal `vendor_bill_aset`: aset dari tagihan terposting dilahirkan lagi (idempoten — aset
+    yang sudah lahir dipakai ulang). Masih gagal → melempar (panel: 409)."""
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0, "status": 1, "bill_number": 1}) or {}
+    if bill.get("status") not in ("posted", "partial", "paid"):
+        raise ValueError(f"Tagihan {bill.get('bill_number') or ''} tidak terposting — aset tidak dilahirkan.")
+    ids = await _lahirkan_aset(bill_id, actor, ulang=True)
+    await db.vendor_bills.update_one({"id": bill_id}, {"$push": {"timeline": timeline_entry(
+        "asset_created", "Aset dari tagihan tercatat (ulang Posting Gagal)", (actor or {}).get("name", ""),
+        f"{len(ids)} aset/ADP")}})
+
+
 async def _sesudah_posting(hasil: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """G6-C — kait SESUDAH tagihan biaya terposting (ajukan jalur langsung, setujui): (RB-2) tagihan dari baris mutasi
     dibayar dari baris itu dan barisnya ditautkan (`bank_line_booking_service.tautkan_dokumen`; baris yang sedang
     dipegang alur "Catat dari mutasi" dilewati — alur itu sendiri yang membayar). Galat kait tidak membatalkan posting:
     penanda baris memuat pesannya dan "Catat dari mutasi" di baris itu meneruskan.
     (AT-2) baris aset / aset dalam penyelesaian → aset lahir (`fixed_asset_service.lahirkan_dari_tagihan`, idempoten)."""
-    if any((it.get("jenis_baris") or "") in ("aset", "aset_dp") for it in hasil.get("items") or []):
-        from services import fixed_asset_service as fa
+    if punya_baris_aset(hasil):
         try:
-            bill = await db.vendor_bills.find_one({"id": hasil["id"]}, {"_id": 0}) or hasil
-            hasil["aset_ids"] = await fa.lahirkan_dari_tagihan(bill, actor or {})
-        except Exception as exc:  # noqa: BLE001 — tagihan sudah sah; aset bisa dilahirkan ulang (idempoten)
-            import logging
-            logging.getLogger(__name__).warning("[G6-C] aset dari tagihan %s gagal: %s", hasil.get("id"), exc)
-            await db.vendor_bills.update_one({"id": hasil["id"]}, {"$push": {"timeline": timeline_entry(
-                "asset_failed", "Aset dari tagihan belum tercatat", (actor or {}).get("name", ""), str(exc)[:200])}})
+            hasil["aset_ids"] = await _lahirkan_aset(hasil["id"], actor or {})
+        except Exception:  # noqa: BLE001 — tagihan sudah sah; tercatat di tagihan + Posting Gagal (diulang dari sana)
+            pass
     if not (hasil.get("dari_mutasi") or {}).get("line_id"):
         return hasil
     from services import bank_line_booking_service as cdm
@@ -477,7 +518,7 @@ async def ajukan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
         from routers.vendor_bills import _post_bill
         return await _sesudah_posting(await _post_bill(
             bill["id"], actor, note="diposting pengaju (di bawah batas dua orang)",
-            match={"status": "draft", **versi(bill)}, tambahan=sets), actor)
+            match={"status": "draft", **versi(bill)}, tambahan={**sets, **_tanda_aset(bill)}), actor)
     baru = await db.vendor_bills.find_one_and_update(
         {"id": bill["id"], "status": "draft", **versi(bill)},
         {"$set": {**sets, "updated_at": now_iso(), "status": "pending_approval", "approval_required": True, "approval_status": "pending",
@@ -514,7 +555,7 @@ async def setujui(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]
         bill["id"], actor, note=f"disetujui oleh {actor.get('name', '')}",
         match={"status": "pending_approval", **versi(bill)},
         tambahan={"approved_by": actor.get("name", ""), "approved_by_id": actor.get("id", ""),
-                  "approved_at": now_iso(), "budget_check": budget}), actor)
+                  "approved_at": now_iso(), "budget_check": budget, **_tanda_aset(bill)}), actor)
 
 
 async def tolak(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:

@@ -688,6 +688,19 @@ async def update_asset(asset_id: str, patch: Dict[str, Any]) -> Optional[Dict[st
         {"_id": 0, "id": 1}))
     locked_fin = ("acquisition_cost", "acquisition_date", "gl_account_asset")
     changed = [k for k in locked_fin if patch.get(k) is not None and patch.get(k) != a.get(k)]
+    if a.get("funding_source") == SUMBER_TAGIHAN and changed:
+        # G6-C putaran perbaikan 1 (T6) — aset dari tagihan biaya: jurnal perolehannya = jurnal tagihan (Dr akun aset
+        # sebesar baris, tanggal tagihan). Kunci membaca jurnal tagihan itu (atau tagihan terposting): biaya, akun, dan
+        # tanggal perolehan hanya berubah lewat pembatalan tagihan asalnya — register ≠ buku besar tidak terjadi.
+        ref = a.get("acquisition_bill") or {}
+        terbit = bool(await db.journal_entries.find_one(
+            {"source_type": "vendor_bill", "source_id": ref.get("bill_id") or "__none__", "status": {"$ne": "void"}},
+            {"_id": 0, "id": 1})) or await acquisition_posted(a)
+        if terbit:
+            raise ValueError(
+                f"Aset ini lahir dari tagihan biaya {ref.get('bill_number') or ''} baris {ref.get('line_no') or ''} — "
+                f"jurnal tagihan itu adalah jurnal perolehannya; {', '.join(changed)} tidak bisa diedit. Koreksi lewat "
+                "pembatalan tagihan asalnya (Keuangan › Hutang › Tagihan), lalu buat tagihan yang benar.")
     if capitalized and changed:
         raise ValueError(f"Aset sudah dikapitalisasi (jurnal perolehan terposting) — {', '.join(changed)} "
                          "tidak bisa diedit. Batalkan/koreksi jurnal perolehan lewat Keuangan.")
