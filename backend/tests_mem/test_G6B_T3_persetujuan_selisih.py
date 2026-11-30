@@ -1,0 +1,147 @@
+"""G6-B T3 (MK-2; keputusan O9-2 "… di atasnya perlu persetujuan") — selisih faktur jasa makloon di ATAS toleransi PT
+diajukan dengan alasan (pemegang `vendor_bill.create`), lalu disetujui/ditolak pemegang `vendor_bill.approve` dengan kontrol
+dua orang aksi `tagihan_pemasok` (bawaan dua orang; potret saat diajukan).
+
+Fixture = T2 (`test_G6B_T2_selisih_otomatis.spk`): tagihan menunggu faktur 2.000.000; roll A 100 yd stok, roll B terjual;
+toleransi bawaan 0 %. Faktur 2.100.000 → selisih +100.000 (5 %) → diajukan. Disetujui → tarif 100.000 ÷ 200 = 500/yd:
+roll A +50.000 (biaya 30.500), 50.000 ke akun selisih; hutang 2.100.000.
+"""
+import pytest
+
+from test_G6B_T2_selisih_otomatis import AKUN, KSC, baris, biaya, jurnal, spk, terpetakan
+
+pytestmark = pytest.mark.anyio
+ALASAN = "obat celup naik sesuai kesepakatan baru"
+
+
+def url(mko, akhir=""):
+    return f"/api/makloon-orders/{mko}/steps/1/service-invoice{akhir}"
+
+
+async def ajukan(klien, h, mko, net=2_100_000, **lain):
+    return await klien.post(url(mko), headers=h, json={"supplier_invoice_no": f"INV-{mko[-5:]}", "net_amount": net,
+                                                       "ppn_amount": 0, **lain})
+
+
+@pytest.fixture(scope="module")
+async def orang(akun, sesi, peran_tanpa_acuan):
+    rid_a = await peran_tanpa_acuan({"vendor_bill": ["view", "create"], "makloon_order": ["view"]},
+                                    label="Pencocok Faktur G6B")
+    rid_b = await peran_tanpa_acuan({"vendor_bill": ["view", "approve"], "makloon_order": ["view"]},
+                                    label="Penyetuju Tagihan G6B")
+    rid_c = await peran_tanpa_acuan({"vendor_bill": ["view", "create", "approve"], "makloon_order": ["view"]},
+                                    label="Pencocok Penyetuju G6B")
+    out = {}
+    for k, rid in (("pengaju", rid_a), ("penyetuju", rid_b), ("keduanya", rid_c)):
+        u = await akun(rid)
+        out[k] = await sesi(u)
+    return out
+
+
+async def test_G6B_T3_U1_di_atas_toleransi_tanpa_alasan_400(klien, orang, db):
+    mko, bill, *_ = await spk(db)
+    r = await ajukan(klien, orang["pengaju"], mko)
+    assert r.status_code == 400 and "tidak sama" in r.json()["detail"] and "alasan" in r.json()["detail"], r.text
+    assert "invoice_variance_request" not in (await db.vendor_bills.find_one({"id": bill}, {"_id": 0}))
+
+
+async def test_G6B_T3_U2_ajukan_tanpa_jurnal(klien, orang, db):
+    mko, bill, ra, _ = await spk(db)
+    r = await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)
+    assert r.status_code == 200 and r.json()["status"] == "menunggu_persetujuan", r.text
+    assert r.json()["selisih"] == 100_000.0
+    vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
+    rq = vb["invoice_variance_request"]
+    assert vb["status"] == "awaiting_invoice"
+    assert (rq["status"], rq["amount"], rq["net_amount"], rq["alasan"], rq["tolerance_pct"]) == \
+        ("menunggu", 100_000.0, 2_100_000.0, ALASAN, 0.0)
+    assert rq["kontrol_potret"]["aksi"] == "tagihan_pemasok" and rq["kontrol_potret"]["dua_orang"] is True
+    assert await jurnal(db, "subcon_service_invoice", bill) is None and await biaya(db, ra) == 30_000.0
+    st = (await db.makloon_orders.find_one({"id": mko}, {"_id": 0}))["steps"][0]
+    assert st["service_invoice_status"] == "menunggu_persetujuan"
+
+
+async def test_G6B_T3_U3_ajukan_lagi_atau_cocokkan_saat_menunggu_409(klien, orang, db):
+    mko, bill, *_ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    r = await ajukan(klien, orang["pengaju"], mko, net=2_150_000, alasan=ALASAN)
+    assert r.status_code == 409 and "menunggu persetujuan" in r.json()["detail"], r.text
+    r = await ajukan(klien, orang["pengaju"], mko, net=2_000_000)
+    assert r.status_code == 409, r.text
+    assert (await db.vendor_bills.find_one({"id": bill}, {"_id": 0}))["invoice_variance_request"]["net_amount"] == \
+        2_100_000.0
+
+
+async def test_G6B_T3_U4_disetujui_orang_lain(klien, orang, db):
+    mko, bill, ra, rb = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    async with terpetakan():
+        r = await klien.post(url(mko, "/approve"), headers=orang["penyetuju"], json={"bill_id": bill,
+                                                                                     "catatan": "sesuai kontrak"})
+    assert r.status_code == 200, r.text
+    vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
+    assert (vb["status"], vb["grand_total"], vb["invoice_variance"]["path"]) == ("posted", 2_100_000.0, "disetujui")
+    assert "invoice_variance_request" not in vb
+    assert vb["invoice_variance_history"][-1]["status"] == "disetujui"
+    assert baris(await jurnal(db, "subcon_invoice_variance", bill)) == {
+        "1-1300": (50_000.0, 0.0), AKUN: (50_000.0, 0.0), "2-1100": (0.0, 100_000.0)}
+    assert (await biaya(db, ra), await biaya(db, rb)) == (30_500.0, 30_000.0)
+    st = (await db.makloon_orders.find_one({"id": mko}, {"_id": 0}))["steps"][0]
+    assert st["service_invoice_status"] == "cocok"
+
+
+async def test_G6B_T3_U5_pengaju_menyetujui_sendiri_403(klien, orang, db):
+    mko, bill, *_ = await spk(db)
+    assert (await ajukan(klien, orang["keduanya"], mko, alasan=ALASAN)).status_code == 200
+    async with terpetakan():
+        r = await klien.post(url(mko, "/approve"), headers=orang["keduanya"], json={"bill_id": bill})
+    assert r.status_code == 403, r.text
+    vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
+    assert vb["status"] == "awaiting_invoice" and vb["invoice_variance_request"]["status"] == "menunggu"
+
+
+async def test_G6B_T3_U6_ditolak_lalu_boleh_ajukan_ulang(klien, orang, db):
+    mko, bill, *_ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    r = await klien.post(url(mko, "/reject"), headers=orang["penyetuju"], json={"bill_id": bill, "catatan": ""})
+    assert r.status_code == 400, r.text
+    r = await klien.post(url(mko, "/reject"), headers=orang["penyetuju"],
+                         json={"bill_id": bill, "catatan": "tarif tidak disepakati"})
+    assert r.status_code == 200, r.text
+    vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
+    assert vb["status"] == "awaiting_invoice" and "invoice_variance_request" not in vb
+    assert vb["invoice_variance_history"][-1]["status"] == "ditolak"
+    assert (await db.makloon_orders.find_one({"id": mko}, {"_id": 0}))["steps"][0]["service_invoice_status"] == \
+        "menunggu_faktur"
+    assert (await ajukan(klien, orang["pengaju"], mko, net=2_050_000, alasan=ALASAN)).status_code == 200
+
+
+async def test_G6B_T3_U7_tanpa_izin_setujui_403(klien, orang, db):
+    mko, bill, *_ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    r = await klien.post(url(mko, "/approve"), headers=orang["pengaju"], json={"bill_id": bill})
+    assert r.status_code == 403, r.text
+
+
+async def test_G6B_T3_U8_periode_tertutup_saat_disetujui_tanpa_tulisan(klien, orang, db, paksa_jurnal_gagal):
+    from services.book_date import tanggal_buku
+    mko, bill, ra, _ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN, invoice_date=tanggal_buku())).status_code == 200
+    async with terpetakan(), paksa_jurnal_gagal("periode", entity_id=KSC, period_key=tanggal_buku()[:7]):
+        r = await klien.post(url(mko, "/approve"), headers=orang["penyetuju"], json={"bill_id": bill})
+    assert r.status_code == 409, r.text
+    vb = await db.vendor_bills.find_one({"id": bill}, {"_id": 0})
+    assert vb["status"] == "awaiting_invoice" and vb["invoice_variance_request"]["status"] == "menunggu"
+    assert await biaya(db, ra) == 30_000.0 and await jurnal(db, "subcon_service_invoice", bill) is None
+
+
+async def test_G6B_T3_U9_jalur_faktur_jasa_terdaftar_nominal_hutang():
+    import re
+
+    import nominal_registry as nr
+    for akhir in ("", "/approve", "/reject"):
+        p = f"/api/makloon-orders/mko_x/steps/1/service-invoice{akhir}"
+        jenis = next((j for rx, j in nr.JALUR if re.match(rx, p)), None)
+        assert jenis and "hutang" in nr.JENIS[jenis]["kelompok"], p
+    from idempotency import is_idempotent_path
+    assert is_idempotent_path("/api/makloon-orders/mko_x/steps/1/service-invoice/approve")

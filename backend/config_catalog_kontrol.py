@@ -33,7 +33,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     "amandemen": ("services/amendment_service.py:decide",),
     "setujui_po": ("routers/purchase_orders.py:approve_purchase_order",),
     "po_tingkat_berikut": ("routers/purchase_orders.py:approve_purchase_order",),
-    "tagihan_pemasok": ("routers/vendor_bills.py:approve_vendor_bill",),
+    "tagihan_pemasok": ("routers/vendor_bills.py:approve_vendor_bill",
+                        "services/makloon_ap_service.py:putus_selisih"),   # G6-B (O9-2) — selisih faktur jasa makloon
     "biaya_masuk": ("routers/landed_cost.py:approve_landed_cost",),
     "kontrabon": ("services/contra_bon_service.py:approve",),
     "tagihan_kampanye": ("services/marketing_cost_service.py:approve_campaign_bill",),

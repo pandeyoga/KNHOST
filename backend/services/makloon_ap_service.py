@@ -244,7 +244,28 @@ def _persen(v: float) -> str:
     return f"{v:.2f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
-async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_name: str = "system") -> Dict[str, Any]:
+#: G6-B (O9-2) — kontrol dua orang yang dipakai memutus selisih faktur di atas toleransi: aksi "Tagihan pemasok" yang
+#: sudah ada (izin `vendor_bill.approve`; bawaan dua orang, kelompok B; pola longgar M7 a & O0-1).
+AKSI_KONTROL = "tagihan_pemasok"
+
+
+async def _order_langkah(mko_id: str, seq: int) -> tuple:
+    from fastapi import HTTPException
+    order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
+    if not order:
+        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+    step = next((s for s in order.get("steps") or [] if int(s.get("seq") or 0) == int(seq)), None)
+    if not step:
+        raise HTTPException(status_code=404, detail=f"Langkah {seq} tidak ditemukan")
+    return order, step
+
+
+def _menunggu(bill: Dict[str, Any]) -> bool:
+    return (bill.get("invoice_variance_request") or {}).get("status") == "menunggu"
+
+
+async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_name: str = "system",
+                        actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """MP-T4b (K-78) — cocokkan faktur mitra ke tagihan jasa langkah yang `awaiting_invoice`; G6-B (O9-2 b) — dengan
     selisih.
 
@@ -253,21 +274,21 @@ async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_na
       * ≤ toleransi PT (`makloon.toleransi_selisih_faktur_pct`, dibaca pada tanggal faktur) × nilai diterima → dicocokkan
         langsung; selisihnya dibagi ke roll hasil (stok → 1-1300, di mitra → 1-1350, sudah keluar → akun
         `makloon.selisih_harga_jasa`) dan menjadi hutang;
-      * di atasnya → ditolak (400).
+      * di atasnya → tanpa alasan ditolak (400); dengan alasan DIAJUKAN (`ajukan_selisih`) dan diputus pemegang
+        `vendor_bill.approve` (`putus_selisih`).
     Tagihan menjadi `posted` (hutang = nilai diterima + selisih + PPN); jurnal Dr GR/IR 2-1150 + Dr PPN Masukan 1-1500 /
     Cr Hutang 2-1100 dan jurnal selisih lewat jalur posting durable langkah."""
     from fastapi import HTTPException
     from services.book_date import periksa_periode_dokumen_409
-    order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
-    if not order:
-        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
-    step = next((s for s in order.get("steps") or [] if int(s.get("seq") or 0) == int(seq)), None)
-    if not step:
-        raise HTTPException(status_code=404, detail=f"Langkah {seq} tidak ditemukan")
+    order, step = await _order_langkah(mko_id, seq)
     bill = await _tagihan_langkah(order, step, seq, str(data.get("bill_id") or ""))
     if bill.get("status") != "awaiting_invoice":
         raise HTTPException(status_code=409, detail=f"Tagihan {bill.get('bill_number')} sudah dicocokkan dengan faktur "
                                                     f"{bill.get('supplier_invoice_no') or ''}.".replace(" .", "."))
+    if _menunggu(bill):
+        raise HTTPException(status_code=409, detail=(
+            f"Faktur untuk tagihan {bill.get('bill_number')} sedang menunggu persetujuan selisih. Putuskan dulu "
+            "(setujui atau tolak) sebelum mencocokkan lagi."))
     inv_no = str(data.get("supplier_invoice_no") or "").strip()
     if not inv_no:
         raise HTTPException(status_code=400, detail="Isi nomor faktur mitra.")
@@ -283,15 +304,110 @@ async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_na
     if abs(selisih) > 1.0:
         tol = await toleransi_selisih(entity_id, tanggal)
         if abs(selisih) > round(expected * tol / 100.0, 2) + 0.005:
-            pct = _persen(abs(selisih) / expected * 100) if expected else "-"
-            raise HTTPException(status_code=400, detail=(
-                f"Nilai jasa di faktur {_rp(net)} tidak sama dengan nilai yang diterima {_rp(expected)} (sesudah "
-                f"potongan klaim): selisih {_rp(abs(selisih))} ({pct} %) di atas toleransi {_persen(tol)} % PT ini. "
-                "Selesaikan selisihnya dulu: ubah tarif atau ajukan klaim."))
+            alasan = str(data.get("alasan") or "").strip()
+            if len(alasan) < 5:
+                pct = _persen(abs(selisih) / expected * 100) if expected else "-"
+                raise HTTPException(status_code=400, detail=(
+                    f"Nilai jasa di faktur {_rp(net)} tidak sama dengan nilai yang diterima {_rp(expected)} (sesudah "
+                    f"potongan klaim): selisih {_rp(abs(selisih))} ({pct} %) di atas toleransi {_persen(tol)} % PT "
+                    "ini. Untuk mengajukannya ke penyetuju tagihan pemasok, isi alasan selisih (minimal 5 huruf); "
+                    "atau selesaikan dulu lewat tarif atau klaim."))
+            return await ajukan_selisih(order, step, seq, bill, inv_no=inv_no, tanggal=tanggal, net=net, ppn=ppn,
+                                        tol=tol, alasan=alasan, actor=actor or {"name": actor_name, "id": ""})
         iv = await _siapkan_selisih(order, step, bill, selisih=selisih, net=net, tol=tol, jalur="otomatis",
                                     tanggal=tanggal)
     return await _jalankan_cocok(order, step, seq, bill, inv_no=inv_no, tanggal=tanggal, ppn=ppn, iv=iv,
                                  actor_name=actor_name)
+
+
+async def ajukan_selisih(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill: Dict[str, Any], *, inv_no: str,
+                         tanggal: str, net: float, ppn: float, tol: float, alasan: str,
+                         actor: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-B (O9-2) — selisih di atas toleransi menjadi PENGAJUAN di tagihan (`invoice_variance_request`), tanpa jurnal
+    dan tanpa mengubah biaya roll (periode tanggal faktur sudah diperiksa `match_invoice`). Pembagian ke roll dan akun
+    selisih (H4) diperiksa saat DIPUTUS, menurut keadaan roll saat itu — penyetuju (Finance) yang bisa memetakan akunnya.
+    Potret kontrol dua orang saat diajukan (`02` §2.3)."""
+    from fastapi import HTTPException
+    from services import dual_control as _dc
+    expected = round(float(bill.get("net_amount") or 0), 2)
+    selisih = round(net - expected, 2)
+    eid = bill.get("entity_id") or order.get("entity_id") or ""
+    now = now_iso()
+    rq = {"status": "menunggu", "supplier_invoice_no": inv_no, "invoice_date": tanggal, "net_amount": net,
+          "ppn_amount": ppn, "amount": selisih, "pct": round(selisih / expected * 100, 4) if expected else None,
+          "tolerance_pct": tol, "alasan": alasan, "requested_by": actor.get("name", ""),
+          "requested_by_id": actor.get("id", ""), "requested_at": now,
+          "kontrol_potret": await _dc.potret_keputusan(AKSI_KONTROL, eid, abs(selisih))}
+    res = await db.vendor_bills.update_one(
+        {"id": bill["id"], "status": "awaiting_invoice", "invoice_variance_request.status": {"$ne": "menunggu"}},
+        {"$set": {"invoice_variance_request": rq, "updated_at": now}})
+    if not res.modified_count:
+        raise HTTPException(status_code=409, detail="Tagihan berubah — muat ulang.")
+    upd: Dict[str, Any] = {"$set": {"updated_at": now}, "$push": {"timeline": {
+        "at": now, "event": "service_invoice_variance_requested",
+        "note": f"Langkah {seq}: faktur {inv_no} untuk {bill.get('bill_number')} berselisih "
+                f"{'+' if selisih > 0 else '−'}{_rp(abs(selisih))} di atas toleransi — diajukan oleh "
+                f"{actor.get('name', '')}: {alasan}"}}}
+    if bill["id"] == step.get("service_bill_id"):
+        upd["$set"]["steps.$.service_invoice_status"] = "menunggu_persetujuan"
+    await db.makloon_orders.update_one({"id": order["id"], "steps.seq": int(seq)}, upd)
+    return {"bill_id": bill["id"], "status": "menunggu_persetujuan", "selisih": selisih,
+            "grand_total": round(net + ppn, 2), "kontrol_dua_orang": rq["kontrol_potret"]["dua_orang"]}
+
+
+async def putus_selisih(mko_id: str, seq: int, bill_id: str, *, setuju: bool, actor: Dict[str, Any],
+                        catatan: str = "") -> Dict[str, Any]:
+    """G6-B (O9-2) — putuskan pengajuan selisih faktur. Setuju: kontrol dua orang aksi `tagihan_pemasok` (pembanding =
+    pengaju, potret saat diajukan), PERIKSA ulang (periode tanggal faktur, pembagian menurut keadaan roll SAAT diputus,
+    akun selisih) lalu pencocokan seperti selisih otomatis (jalur `disetujui`). Tolak: catatan wajib; pengajuan pindah ke
+    riwayat dan tagihan kembali menunggu faktur."""
+    from fastapi import HTTPException
+    from services import dual_control as _dc
+    from services.book_date import periksa_periode_dokumen_409
+    order, step = await _order_langkah(mko_id, seq)
+    bill = await _tagihan_langkah(order, step, seq, bill_id)
+    rq = bill.get("invoice_variance_request") or {}
+    if bill.get("status") != "awaiting_invoice" or rq.get("status") != "menunggu":
+        raise HTTPException(status_code=409, detail="Tidak ada selisih faktur yang menunggu persetujuan pada tagihan ini.")
+    catatan = (catatan or "").strip()
+    eid = bill.get("entity_id") or order.get("entity_id") or ""
+    now = now_iso()
+    jejak = {**{k: v for k, v in rq.items() if k != "status"}, "status": "disetujui" if setuju else "ditolak",
+             "diputus_oleh": actor.get("name", ""), "diputus_oleh_id": actor.get("id", ""), "diputus_pada": now,
+             "catatan": catatan}
+    if not setuju:
+        if len(catatan) < 5:
+            raise HTTPException(status_code=400, detail="Alasan penolakan wajib diisi (minimal 5 huruf).")
+        res = await db.vendor_bills.update_one(
+            {"id": bill["id"], "status": "awaiting_invoice", "invoice_variance_request.status": "menunggu"},
+            {"$unset": {"invoice_variance_request": ""}, "$set": {"updated_at": now},
+             "$push": {"invoice_variance_history": jejak}})
+        if not res.modified_count:
+            raise HTTPException(status_code=409, detail="Tagihan berubah — muat ulang.")
+        upd: Dict[str, Any] = {"$set": {"updated_at": now}, "$push": {"timeline": {
+            "at": now, "event": "service_invoice_variance_rejected",
+            "note": f"Langkah {seq}: selisih faktur {rq.get('supplier_invoice_no')} ({bill.get('bill_number')}) ditolak "
+                    f"oleh {actor.get('name', '')}: {catatan}"}}}
+        if bill["id"] == step.get("service_bill_id"):
+            upd["$set"]["steps.$.service_invoice_status"] = "menunggu_faktur"
+        await db.makloon_orders.update_one({"id": mko_id, "steps.seq": int(seq)}, upd)
+        return {"bill_id": bill["id"], "status": "awaiting_invoice", "keputusan": "ditolak"}
+    await _dc.tolak_bila_pelaku_sama(
+        AKSI_KONTROL, {**rq, "id": bill["id"], "number": bill.get("bill_number") or "", "entity_id": eid}, actor, eid,
+        nominal=abs(float(rq.get("amount") or 0)), pengaju=[rq.get("requested_by_id"), rq.get("requested_by")],
+        dua_orang=_dc.dua_orang_dari(rq.get("kontrol_potret")), tindakan="approve")
+    await periksa_periode_dokumen_409(eid, rq.get("invoice_date") or None, jenis="faktur jasa makloon")
+    iv = await _siapkan_selisih(order, step, bill, selisih=float(rq["amount"]), net=float(rq["net_amount"]),
+                                tol=float(rq.get("tolerance_pct") or 0), jalur="disetujui",
+                                tanggal=rq.get("invoice_date") or "")
+    iv.update({"alasan": rq.get("alasan") or "", "diajukan_oleh": rq.get("requested_by") or "",
+               "disetujui_oleh": actor.get("name", ""), "disetujui_pada": now, "catatan": catatan})
+    out = await _jalankan_cocok(
+        order, step, seq, bill, inv_no=rq.get("supplier_invoice_no") or "", tanggal=rq.get("invoice_date") or "",
+        ppn=float(rq.get("ppn_amount") or 0), iv=iv, actor_name=actor.get("name", ""),
+        syarat={"invoice_variance_request.status": "menunggu"},
+        tambahan={"$unset": {"invoice_variance_request": ""}, "$push": {"invoice_variance_history": jejak}})
+    return {**out, "keputusan": "disetujui"}
 
 
 async def _jalankan_cocok(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill: Dict[str, Any], *, inv_no: str,
