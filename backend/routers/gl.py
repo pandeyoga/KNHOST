@@ -232,6 +232,19 @@ async def create_journal(payload: JournalEntryCreate, request: Request) -> Dict[
     return je
 
 
+@router.get("/gl/party-options")
+async def gl_party_options(request: Request, party_type: str = Query(...),
+                           q: str = Query("", max_length=100)) -> Dict[str, Any]:
+    """G6-D T6 — pilihan pihak (pelanggan / pemasok & mitra makloon / karyawan) untuk baris jurnal manual di akun piutang,
+    hutang, uang muka, atau titipan: hanya pihak milik PT aktif, ≤ 30 hasil."""
+    await require_permission(request, "accounting", "create")
+    eid = resolve_write_entity(await entity_ctx(request), None)
+    try:
+        return {"items": await gl_service.pilihan_pihak(party_type, eid, q)}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 # ─── KF-T6 (GL-06) — usulan jurnal manual yang menunggu orang kedua ─────────────────────────────────────────────────
 class ProposalReject(BaseModel):
     reason: str = ""

@@ -15,6 +15,10 @@
  * (`gl_service.enforce_closed_period_guard`) kecuali ada jendela Buka Periode; dulu "tetap dapat diposting". Pita merah +
  * tautan "Ajukan Buka Periode" (hanya bila layar itu boleh dibuka). (UX-18) Debit/Kredit = `MoneyInput` (pratinjau
  * "Rp 1.250.000"); nilai yang dikirim tetap angka.
+ *
+ * G6-D T6 (kartu pihak Bagian 4, E8) — baris akun piutang/hutang/uang muka/titipan (`party_types` dari bagan akun) memilih
+ * pihaknya (pelanggan / pemasok & mitra makloon / karyawan) dari `GET /gl/party-options` (pihak milik PT aktif, dicari
+ * di server). Akun pihak wajib (`party_required`) tanpa pihak ditahan di layar; server tetap menolak (400).
  */
 import { apiErrorText } from "../../utils/apiError";
 import KNDatePicker from "@/components/KNDatePicker";
@@ -35,7 +39,56 @@ import { useAppNav } from "../../context/AppNavContext";
 // PK-42 — nilai isian rupiah (teks `MoneyInput`, koma desimal boleh) → angka; kosong/tak sah → 0.
 const amt = (v) => { const n = parseDecimal(v); return Number.isFinite(n) ? n : 0; };
 
-const emptyLine = () => ({ account_code: "", debit: "", credit: "", description: "" });
+const emptyLine = () => ({ account_code: "", debit: "", credit: "", description: "", party_type: "", party_id: "" });
+
+// G6-D T6 — nama jenis pihak di layar.
+const JENIS_PIHAK = { pelanggan: "Pelanggan", pemasok: "Pemasok / mitra makloon", karyawan: "Karyawan" };
+
+/** Pilihan pihak satu baris akun pihak: jenis (bila akun menerima lebih dari satu), kotak cari, daftar hasil server. */
+function PartyPicker({ index, types, required, partyType, partyId, onChange }) {
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const jenis = partyType || (types.length === 1 ? types[0] : "");
+  useEffect(() => {
+    if (!jenis) { setItems([]); return undefined; }
+    let aktif = true;
+    const t = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const res = await axios.get(`${API}/gl/party-options`, { params: { party_type: jenis, q } });
+        if (aktif) { setItems(res.data?.items || []); setError(""); }
+      } catch (err) {
+        if (aktif) { setItems([]); setError(apiErrorText(err, "Daftar pihak gagal dimuat.")); }
+      } finally {
+        if (aktif) setLoading(false);
+      }
+    }, 250);
+    return () => { aktif = false; clearTimeout(t); };
+  }, [jenis, q]);
+  const options = items.map((p) => ({ value: p.id, label: p.code ? `${p.name} (${p.code})` : p.name }));
+  return (
+    <div className="mt-1 grid grid-cols-1 gap-1" data-testid={`je-line-party-box-${index}`}>
+      {types.length > 1 && (
+        <KNSelect data-testid={`je-line-party-type-${index}`} className="field py-1 text-[12px]" value={jenis}
+          onValueChange={(v) => onChange({ party_type: v, party_id: "" })}
+          options={types.map((t) => ({ value: t, label: JENIS_PIHAK[t] || t }))} placeholder="Jenis pihak" />
+      )}
+      {jenis && (
+        <>
+          <input data-testid={`je-line-party-q-${index}`} className="field py-1 text-[12px]" value={q}
+            onChange={(e) => setQ(e.target.value)} aria-label={`Cari ${JENIS_PIHAK[jenis] || "pihak"} baris ${index + 1}`}
+            placeholder={`Cari ${(JENIS_PIHAK[jenis] || "pihak").toLowerCase()}…`} />
+          <KNSelect data-testid={`je-line-party-${index}`} className="field py-1 text-[12px]" value={partyId}
+            onValueChange={(v) => onChange({ party_type: jenis, party_id: v })} options={options} searchable
+            placeholder={loading ? "Memuat…" : `${JENIS_PIHAK[jenis] || "Pihak"}${required ? " (wajib)" : " (boleh kosong)"}`} />
+        </>
+      )}
+      {error && <span className="text-fs-12 text-kn-danger-text" data-testid={`je-line-party-error-${index}`}>{error}</span>}
+    </div>
+  );
+}
 
 export default function JournalEntryModal({ accounts, onClose, onSaved }) {
   const today = todayWib();
@@ -72,6 +125,8 @@ export default function JournalEntryModal({ accounts, onClose, onSaved }) {
       .map((a) => ({ value: a.code, label: `${a.code} — ${a.name}` })),
     [usable]);
   const hiddenControl = usable.some((a) => a.manual_allowed === false);
+  const byCode = useMemo(() => Object.fromEntries(usable.map((a) => [a.code, a])), [usable]);
+  const typesOf = (code) => (byCode[code]?.party_types || []);
 
   const totals = useMemo(() => {
     const d = lines.reduce((s, l) => s + amt(l.debit), 0);
@@ -92,9 +147,18 @@ export default function JournalEntryModal({ accounts, onClose, onSaved }) {
     setError("");
     if (twoSidedLines > 0) { setError("Satu baris tidak boleh berisi debit dan kredit sekaligus — pisahkan menjadi dua baris."); return; }
     if (!balanced) { setError("Jurnal belum seimbang (total debit harus sama dengan kredit dan > 0)."); return; }
-    const payloadLines = lines
-      .filter((l) => l.account_code && (amt(l.debit) > 0 || amt(l.credit) > 0))
-      .map((l) => ({ account_code: l.account_code, debit: amt(l.debit), credit: amt(l.credit), description: l.description }));
+    const terisi = lines.filter((l) => l.account_code && (amt(l.debit) > 0 || amt(l.credit) > 0));
+    // G6-D T6 — akun pihak wajib tanpa pihak ditahan di layar (server juga menolak).
+    const tanpaPihak = terisi.find((l) => byCode[l.account_code]?.party_required && !l.party_id);
+    if (tanpaPihak) {
+      const nama = typesOf(tanpaPihak.account_code).map((t) => (JENIS_PIHAK[t] || t).toLowerCase()).join(" atau ");
+      setError(`Baris akun ${tanpaPihak.account_code} wajib memilih ${nama}.`);
+      return;
+    }
+    const payloadLines = terisi.map((l) => ({
+      account_code: l.account_code, debit: amt(l.debit), credit: amt(l.credit), description: l.description,
+      ...(l.party_id && typesOf(l.account_code).length ? { party_type: l.party_type, party_id: l.party_id } : {}),
+    }));
     if (payloadLines.length < 2) { setError("Minimal 2 baris terisi (debit & kredit)."); return; }
     setSaving(true);
     try {
@@ -162,7 +226,15 @@ export default function JournalEntryModal({ accounts, onClose, onSaved }) {
               <tr key={i} data-testid={`je-line-${i}`} className="border-b border-[#F5F5F7] last:border-0">
                 <td className="px-2 py-1.5 align-top">
                   <KNSelect data-testid={`je-line-account-${i}`} className="field py-1 text-[12px]" value={l.account_code}
-                    onValueChange={(v) => setLine(i, { account_code: v })} options={accountOptions} placeholder="Pilih akun" searchable />
+                    onValueChange={(v) => {
+                      const t = typesOf(v);
+                      setLine(i, { account_code: v, party_type: t.length === 1 ? t[0] : "", party_id: "" });
+                    }} options={accountOptions} placeholder="Pilih akun" searchable />
+                  {typesOf(l.account_code).length > 0 && (
+                    <PartyPicker index={i} types={typesOf(l.account_code)}
+                      required={Boolean(byCode[l.account_code]?.party_required)} partyType={l.party_type}
+                      partyId={l.party_id} onChange={(patch) => setLine(i, patch)} />
+                  )}
                 </td>
                 <td className="px-2 py-1.5 align-top">
                   <MoneyInput testId={`je-line-debit-${i}`} className="field py-1 text-fs-13 text-right" value={l.debit}

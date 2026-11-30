@@ -498,7 +498,11 @@ async def list_accounts(active_only: bool = False,
     from services import gl_mapping_registry as _reg, gl_mapping_service as _glm
     kontrol = await _glm.control_accounts(entity_id)
     tolak = await value_of("gl.jurnal_manual_akun_kontrol", {"entity_id": entity_id or ""}) != "izinkan"
+    pihak = await _glm.party_accounts(entity_id)   # G6-D T6 — layar jurnal manual meminta pihak untuk akun ini
     for row in result:
+        info = pihak.get(row.get("code", "")) or {}
+        row["party_types"] = list(info.get("types") or ())
+        row["party_required"] = bool(info.get("wajib"))
         own = entity_id and row.get("entity_id") == entity_id
         row["entity_scope"] = "entity" if own else "global"
         row["source_label"] = "Badan usaha ini" if own else "Global"
@@ -792,6 +796,120 @@ async def _cap_pihak(norm: List[Dict[str, Any]], *, source_type: str, source_id:
                 kode=ln["account_code"], akun=_reg.require(info["key"])["label"].lower(),
                 jenis=info["types"][0] if len(info["types"]) == 1 else "pihak"))
     return lines
+
+
+# ─── G6-D T6 — jurnal manual: baris akun pihak memilih pihak milik PT itu ─────────────────────────────────────────────
+NAMA_JENIS_PIHAK = {"pelanggan": "pelanggan", "pemasok": "pemasok atau mitra makloon", "karyawan": "karyawan"}
+
+
+async def pihak_milik_pt(party_type: str, party_id: str, entity_id: str) -> Optional[Dict[str, Any]]:
+    """`{id, name, code, jenis}` bila pihak terdaftar dan boleh dipakai di buku PT itu, selain itu None.
+
+    Pelanggan: pemilik data PT itu, atau sudah bersaldo piutang tersimpan di PT itu (`customer_balances`). Pemasok:
+    pemasok aktif yang bukan PT grup (antar-PT lewat dokumen antar-PT), atau mitra makloon aktif. Karyawan: karyawan
+    terdaftar (`hr_employees`)."""
+    pid = str(party_id or "").strip()
+    if not pid:
+        return None
+    if party_type == "pelanggan":
+        c = await db.customers.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1})
+        if not c:
+            return None
+        if c.get("entity_id") != entity_id and not await db.customer_balances.find_one(
+                {"customer_id": pid, "entity_id": entity_id}, {"_id": 1}):
+            return None
+        return {"id": pid, "name": c.get("name") or "", "code": c.get("code") or "", "jenis": "pelanggan"}
+    if party_type == "pemasok":
+        s = await db.suppliers.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "code": 1, "status": 1,
+                                                      "partner_kind": 1, "group_entity_id": 1})
+        if s:
+            if s.get("status") == "inactive" or s.get("partner_kind") == "entity" or s.get("group_entity_id"):
+                return None
+            return {"id": pid, "name": s.get("name") or "", "code": s.get("code") or "", "jenis": "pemasok"}
+        m = await db.makloons.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "code": 1, "status": 1})
+        if m and str(m.get("status") or "active") not in ("inactive", "nonaktif"):
+            return {"id": pid, "name": m.get("name") or "", "code": m.get("code") or "", "jenis": "makloon"}
+        return None
+    if party_type == "karyawan":
+        e = await db.hr_employees.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "full_name": 1,
+                                                         "employee_code": 1})
+        if not e:
+            return None
+        return {"id": pid, "name": e.get("name") or e.get("full_name") or "", "code": e.get("employee_code") or "",
+                "jenis": "karyawan"}
+    return None
+
+
+async def _periksa_pihak_manual(lines: List[Dict[str, Any]], entity_id: str) -> List[Dict[str, Any]]:
+    """G6-D T6 — baris akun pihak WAJIB jurnal manual harus memilih pihak berjenis akun itu yang terdaftar di PT itu
+    (`ValueError` → 400); baris akun pihak opsional boleh tanpa pihak (bila diisi tetap diperiksa). Pihak dicap
+    `party_src="pemanggil"`; bidang pihak di akun bukan pihak dibuang."""
+    from services import gl_mapping_registry as _reg, gl_mapping_service as _glm
+    akun = await _glm.party_accounts(entity_id)
+    out: List[Dict[str, Any]] = []
+    for ln in lines:
+        b = _tanpa_bidang_pihak(ln)
+        info = akun.get(ln["account_code"])
+        jenis_baris, pid = str(ln.get("party_type") or ""), str(ln.get("party_id") or "").strip()
+        if not info:
+            out.append(b)
+            continue
+        label = _reg.require(info["key"])["label"].lower()
+        nama = " atau ".join(NAMA_JENIS_PIHAK[t] for t in info["types"])
+        if not pid or jenis_baris not in info["types"]:
+            if info.get("wajib") or pid:
+                raise ValueError(f"Baris akun {ln['account_code']} ({label}) wajib memilih {nama} — piutang, hutang, "
+                                 "uang muka, dan titipan dicatat per pihak.")
+            out.append(b)
+            continue
+        if not await pihak_milik_pt(jenis_baris, pid, entity_id):
+            raise ValueError(f"{NAMA_JENIS_PIHAK[jenis_baris].capitalize()} yang dipilih di baris akun "
+                             f"{ln['account_code']} tidak terdaftar di PT ini. Pilih dari daftar pihak PT ini.")
+        out.append({**b, "party_type": jenis_baris, "party_id": pid, "party_src": "pemanggil", "party_status": "ada"})
+    return out
+
+
+async def pilihan_pihak(party_type: str, entity_id: str, q: str = "", batas: int = 30) -> List[Dict[str, Any]]:
+    """G6-D T6 — pilihan pihak untuk baris jurnal manual (`GET /gl/party-options`): ≤ `batas` pihak berjenis itu yang
+    lolos `pihak_milik_pt` di PT itu, dicari pada nama/kode."""
+    import re as _re
+    cari = _re.escape((q or "").strip())
+    rx = {"$regex": cari, "$options": "i"} if cari else None
+    out: List[Dict[str, Any]] = []
+    if party_type == "pelanggan":
+        ids = {b["customer_id"] async for b in db.customer_balances.find({"entity_id": entity_id},
+                                                                         {"_id": 0, "customer_id": 1})}
+        flt: Dict[str, Any] = {"$or": [{"entity_id": entity_id}, {"id": {"$in": sorted(ids)}}],
+                               "status": {"$ne": "inactive"}}
+        if rx:
+            flt = {"$and": [flt, {"$or": [{"name": rx}, {"code": rx}]}]}
+        async for c in db.customers.find(flt, {"_id": 0, "id": 1, "name": 1, "code": 1}).sort("name", 1).limit(batas):
+            out.append({"id": c["id"], "name": c.get("name") or "", "code": c.get("code") or "", "jenis": "pelanggan"})
+        return out
+    if party_type == "pemasok":
+        flt = {"status": {"$ne": "inactive"}, "partner_kind": {"$ne": "entity"},
+               "group_entity_id": {"$in": [None, ""]}}
+        if rx:
+            flt = {"$and": [flt, {"$or": [{"name": rx}, {"code": rx}]}]}
+        async for s in db.suppliers.find(flt, {"_id": 0, "id": 1, "name": 1, "code": 1}).sort("name", 1).limit(batas):
+            out.append({"id": s["id"], "name": s.get("name") or "", "code": s.get("code") or "", "jenis": "pemasok"})
+        flt_m: Dict[str, Any] = {"status": {"$nin": ["inactive", "nonaktif"]}}
+        if rx:
+            flt_m["name"] = rx
+        async for m in db.makloons.find(flt_m, {"_id": 0, "id": 1, "name": 1, "code": 1}).sort("name", 1) \
+                .limit(max(batas - len(out), 0)):
+            out.append({"id": m["id"], "name": m.get("name") or "", "code": m.get("code") or "", "jenis": "makloon"})
+        return out
+    if party_type == "karyawan":
+        flt = {"status": {"$nin": ["inactive", "resigned", "terminated"]}}
+        if rx:
+            flt = {"$and": [flt, {"$or": [{"name": rx}, {"full_name": rx}, {"employee_code": rx}]}]}
+        async for e in db.hr_employees.find(flt, {"_id": 0, "id": 1, "name": 1, "full_name": 1, "employee_code": 1}) \
+                .sort("name", 1).limit(batas):
+            out.append({"id": e["id"], "name": e.get("name") or e.get("full_name") or "",
+                        "code": e.get("employee_code") or "", "jenis": "karyawan"})
+        return out
+    raise ValueError("Jenis pihak tidak dikenal (pelanggan, pemasok, atau karyawan).")
 
 
 async def _account_names(codes: List[str], entity_id: Optional[str] = None) -> Dict[str, str]:
@@ -1156,7 +1274,8 @@ async def create_manual_entry(payload, actor: Dict[str, Any],
     await assert_bukan_akun_rekening(codes, accounts)
     await assert_no_control_accounts(codes, eid, aksi="jurnal_manual")
     names = {c: accounts[c]["name"] for c in codes}
-    lines = _norm_lines(raw, names)
+    # G6-D T6 — baris akun pihak memilih pihak milik PT ini (juga untuk usulan dua orang & saat disetujui).
+    lines = await _periksa_pihak_manual(_norm_lines(raw, names), eid)
     import math as _math
     for l in lines:
         # G3 D4-GL-02 — NaN/±Infinity lolos semua perbandingan di bawah → tolak lebih dulu.
