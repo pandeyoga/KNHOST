@@ -159,7 +159,40 @@ KERJA_ME: Dict[str, List[Alternatif]] = {
     "opname_kas_jatuh_tempo": semua(("cash", "create"), ("cash", "view")),
 }
 
-QUEUE_PERMISSIONS: Dict[str, Dict[str, List[Alternatif]]] = {"finance": FINANCE, "sales_admin": SALES_ADMIN, "me": ME}
+_PINTU_MD: Pasangan = ("design_request", "view")
+
+#: G3-A (06-D1, pola 12-IZ-02) — Meja MD (`GET /api/md/desk`, `work_desk_service.md_desk`). Pasangan pertama = pintu router
+#: yang sudah ada; pasangan berikut = izin lihat dokumen baris (endpoint pratinjau/rincian barisnya). Dulu semua antrean
+#: terkirim ke setiap pemegang `design_request.view` (Desainer menerima PR, PO bahan, nilai jasa makloon).
+MD: Dict[str, List[Alternatif]] = {
+    "desain": semua(_PINTU_MD),                                           # GET /design-requests/{id}
+    "sample": semua(_PINTU_MD, ("rnd", "view")),                          # GET /rnd/samples/{id}
+    "od_pemenuhan": semua(_PINTU_MD, ("order", "view")),                  # GET /special-orders/{id}
+    "pr": semua(_PINTU_MD, ("purchase_requisition", "view")),             # GET /purchase-requisitions/{id}
+    # N10-04 — antrean makloon (audit 15 §3.4 butir 6): `makloon_order.view` (GET /makloon-orders/{id}).
+    "makloon_jalan": semua(_PINTU_MD, ("makloon_order", "view")),
+    "makloon_faktur": semua(_PINTU_MD, ("makloon_order", "view")),
+    "po_bahan": semua(_PINTU_MD, ("purchase_order", "view")),             # GET /purchase-orders/{id}
+    "acuan": semua(_PINTU_MD, ("inspection", "view")),                    # GET /inspections/{id}
+}
+
+_PINTU_GUDANG: Pasangan = ("wms", "view")
+
+#: G3-A — Meja Gudang (`GET /api/warehouse-admin/desk`, `work_desk_service.warehouse_admin_desk`), pola sama dengan MD.
+WAREHOUSE_ADMIN: Dict[str, List[Alternatif]] = {
+    "sj_belum_diangkut": semua(_PINTU_GUDANG, ("logistics", "view")),     # Surat Jalan → Logistik
+    "outbound": semua(_PINTU_GUDANG),                                     # tugas WMS
+    "retur_terima_qc": [(_PINTU_GUDANG, ("sales_return", "view")), (_PINTU_GUDANG, ("inspection", "view"))],
+    "inbound": [(_PINTU_GUDANG, ("purchase_order", "view")), (_PINTU_GUDANG, ("goods_receipt", "view"))],
+    "qc_pesanan": semua(_PINTU_GUDANG, ("inspection", "view")),           # → QC & Inspeksi (Buat SPK)
+    "spk": semua(_PINTU_GUDANG, ("inspection", "view")),
+    # POST /cycle-count/sessions/{id}/approve (`inventory.approve_count`) · /transfers/{id}/approve (`transfer.approve`)
+    "persetujuan_gudang": [(_PINTU_GUDANG, ("inventory", "approve_count")), (_PINTU_GUDANG, ("transfer", "approve"))],
+    "logistik": semua(_PINTU_GUDANG, ("logistics", "view")),              # GET /logistics/deliveries/{id}
+}
+
+QUEUE_PERMISSIONS: Dict[str, Dict[str, List[Alternatif]]] = {"finance": FINANCE, "sales_admin": SALES_ADMIN, "me": ME,
+                                                             "md": MD, "warehouse_admin": WAREHOUSE_ADMIN}
 
 #: id menu meja → meja di tabel (dipakai `access_modules` dan `role_registry`).
 DESK_VIEWS: Dict[str, str] = {"finance-desk": "finance", "finance-desk-pantau": "finance",

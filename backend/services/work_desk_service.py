@@ -1065,7 +1065,9 @@ def _ent_q(scope: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
-                  entity_ids: List[str]) -> Dict[str, Any]:
+                  entity_ids: List[str], perms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`perms` (izin pelaku) — G3-A: antrean disaring di server menurut `desk_queue_access.MD` (gagal-tertutup).
+    `None` = tanpa saringan (pemanggil dalam)."""
     eq = _ent_q(scope)
     queues: List[Dict[str, Any]] = []
 
@@ -1244,6 +1246,9 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               badge=i.get("status", ""), action="Buka", action_kind="open", entity_id=i.get("entity_id", "")) for i in ins],
         action_label="Buka", owner="md", value_kind="count", value_label="SPK"))
 
+    if perms is not None:
+        from services import desk_queue_access as _dqa
+        queues = _dqa.saring("md", queues, perms)
     return {"desk": "md", "queues": queues,
             "not_my_desk": ["Konfirmasi pesanan & keputusan pemenuhan (Admin Sales)",
                             "Uang masuk, faktur pajak & pembayaran supplier (Finance)",
@@ -1341,7 +1346,8 @@ def _po_receive_subtitle(p: Dict[str, Any]) -> str:
 
 
 async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
-                               entity_ids: List[str]) -> Dict[str, Any]:
+                               entity_ids: List[str], perms: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """`perms` (izin pelaku) — G3-A: antrean disaring di server menurut `desk_queue_access.WAREHOUSE_ADMIN`."""
     eq = _ent_q(scope)
     queues: List[Dict[str, Any]] = []
 
@@ -1480,6 +1486,9 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               action="Buka", action_kind="open", entity_id=d.get("entity_id", "")) for d in lg],
         action_label="Buka", owner="warehouse_admin", value_kind="count", value_label="Pengiriman"))
 
+    if perms is not None:
+        from services import desk_queue_access as _dqa
+        queues = _dqa.saring("warehouse_admin", queues, perms)
     return {"desk": "warehouse_admin", "queues": queues,
             "not_my_desk": ["Konfirmasi pesanan & harga (Admin Sales)",
                             "Pembayaran supplier & uang masuk (Finance)",

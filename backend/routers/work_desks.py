@@ -223,18 +223,22 @@ async def desk_so_tracker(request: Request, desk: str = Query("me"), entity_id: 
 
 @router.get("/md/desk")
 async def md_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
-    """Antrean MD: permintaan desain, sample/labdip, PR bahan, SPK tanpa acuan."""
+    """Antrean MD: permintaan desain, sample/labdip, PR bahan, SPK tanpa acuan.
+
+    G3-A — pintu tetap `design_request.view` (= `desk_queue_access.pintu("md")`); antrean disaring per izin di server."""
     actor = await require_permission(request, "design_request", "view")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.md_desk(actor, scope, ids)
+    return await desks.md_desk(actor, scope, ids, await _perms(actor))
 
 
 @router.get("/warehouse-admin/desk")
 async def warehouse_admin_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
-    """Antrean Admin Gudang: SJ belum diangkut, outbound, inbound PO, SPK, opname/transfer, logistik."""
+    """Antrean Admin Gudang: SJ belum diangkut, outbound, inbound PO, SPK, opname/transfer, logistik.
+
+    G3-A — pintu tetap `wms.view` (= `desk_queue_access.pintu("warehouse_admin")`); antrean disaring per izin di server."""
     actor = await require_permission(request, "wms", "view")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.warehouse_admin_desk(actor, scope, ids)
+    return await desks.warehouse_admin_desk(actor, scope, ids, await _perms(actor))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
