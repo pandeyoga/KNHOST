@@ -129,6 +129,9 @@ class CatatInput(BaseModel):
     gaji_jenis: Optional[str] = Field("", max_length=20)
     masa: Optional[str] = Field("", max_length=7)
     referensi: Optional[str] = Field("", max_length=120)
+    # G6-C (RB-2) — jenis `tagihan_biaya_baru`: isi tagihan biaya (vendor_id, lines, tax_mode, ppn_amount,
+    # supplier_invoice_no, bill_date, notes, lampiran_ids) — diperiksa aturan form Hutang (`expense_bill_service._isi`).
+    tagihan: Optional[Dict[str, Any]] = None
 
 
 class HoldingInput(BaseModel):
@@ -541,8 +544,10 @@ async def catat_pilihan(line_id: str, request: Request, ctx: EntityContext = Dep
 async def catat_dari_mutasi(line_id: str, payload: CatatInput, request: Request,
                             ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     """Satu aksi: dokumen jenis yang dipilih terbuat + terposting, baris mutasi tercocokkan. Izin per jenis diperiksa
-    layanan (`bank_line_booking_service.IZIN`); pintu ini cukup salah satu izin pencatat."""
-    actor = await require_any_permission(request, [("bank_line", "post"), ("cash", "create")])
+    layanan (`bank_line_booking_service.IZIN`); pintu ini cukup salah satu izin pencatat. G6-C (RB-2) — pembuat tagihan
+    biaya (`expense_bill.create`) termasuk pencatat jenis `tagihan_biaya_baru`."""
+    actor = await require_any_permission(request, [("bank_line", "post"), ("cash", "create"),
+                                                   ("expense_bill", "create")])
     try:
         res = await cdm.catat(line_id, payload.model_dump(), actor, _ids(ctx), ctx.active_entity_id)
     except Exception as e:  # noqa: BLE001
@@ -615,8 +620,8 @@ async def batal_catat(line_id: str, payload: CatatAlasanInput, request: Request,
 @router.post("/bank-reconciliation/lines/{line_id}/lampiran")
 async def unggah_lampiran_mutasi(line_id: str, request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
     """Bukti transfer/nota untuk catat dari mutasi (JPG, PNG, WEBP, GIF, PDF ≤ 10 MB). Pola izin dependency F1: cakupan
-    PT dari `entity_ctx(request)` di badan rute."""
-    actor = await require_permission(request, "bank_line", "post")
+    PT dari `entity_ctx(request)` di badan rute. G6-C (RB-2) — juga bukti tagihan biaya dari mutasi (`expense_bill.update`)."""
+    actor = await require_any_permission(request, [("bank_line", "post"), ("expense_bill", "update")])
     ctx = await entity_ctx(request)
     data = await file.read()
     try:

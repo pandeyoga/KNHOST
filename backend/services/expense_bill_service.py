@@ -198,17 +198,34 @@ async def _isi(data: Dict[str, Any], entity_id: str, kecuali: str = "") -> Dict[
             "outstanding": grand, "tax_mode": tax_mode, "notes": str(data.get("notes") or "").strip()}
 
 
-async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
+def bill_id_dari_mutasi(entity_id: str, kunci: str) -> str:
+    """G6-C (RB-2) — id tetap tagihan biaya dari baris mutasi (`02` §1 langkah 2): kunci = `kunci_dokumen` baris
+    (id baris + jenis + generasi), jadi kirim ulang memakai tagihan yang sama."""
+    import hashlib
+    return "vbill_" + hashlib.sha1(f"{entity_id}|{kunci}".encode("utf-8")).hexdigest()[:20]
+
+
+async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *, bill_id: str = "",
+               dari_mutasi: Optional[Dict[str, Any]] = None, isi: Optional[Dict[str, Any]] = None,
+               lampiran: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Draf tagihan biaya. G6-C (RB-2) — `bill_id` tetap + `dari_mutasi` {line_id, bank_account_id, generasi} bila lahir
+    dari baris mutasi (`bank_line_booking_service`); `isi` = hasil `_isi` yang sudah diperiksa pemanggil; `lampiran` =
+    lampiran yang sudah disalin ke penyimpanan tagihan. Id tetap yang sudah ada → dokumen itu dikembalikan (ulang)."""
     from dependencies import audit
     from services.vendor_bill_service import next_bill_number
     await periksa_aktif(entity_id)
-    isi = await _isi(data, entity_id)
+    if bill_id:
+        lama = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
+        if lama:
+            return safe_doc(lama)
+    isi = isi or await _isi(data, entity_id)
     now = now_iso()
-    bill = {"id": new_id("vbill"), "bill_number": await next_bill_number(entity_id), "bill_type": BILL_TYPE,
+    bill = {"id": bill_id or new_id("vbill"), "bill_number": await next_bill_number(entity_id), "bill_type": BILL_TYPE,
             "ap_ledger": "biaya", "po_id": "", "po_number": "", "entity_id": entity_id, **isi,
             "discount_total": 0.0, "match_status": "not_applicable", "match_exceptions": [], "status": "draft",
             "approval_required": False, "approval_status": "", "amount_paid": 0.0, "payment_status": "unpaid",
-            "payments": [], "attachments": [], "created_by": actor.get("name", ""), "created_by_id": actor.get("id", ""),
+            "payments": [], "attachments": list(lampiran or []), "created_by": actor.get("name", ""),
+            "created_by_id": actor.get("id", ""), **({"dari_mutasi": dict(dari_mutasi)} if dari_mutasi else {}),
             "editors": [actor.get("id", "")], "timeline": [timeline_entry(
                 "created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),
                 f"{isi['supplier_name']} · {rupiah(isi['grand_total'])}")],
