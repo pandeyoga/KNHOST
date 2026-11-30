@@ -489,3 +489,20 @@ async def test_R1_T1M2_usulan_isi_ulang_tidak_melebihi_dana_tetap(db, pt):
                                        "dana_tetap": 1_000_000})
     pos = await pfs.posisi(dt)
     assert pos["saldo_buku"] == -200_000 and pos["usulan_isi_ulang"] == 1_000_000, pos
+
+
+# ── T1 M4 — realisasi kategori tidak menghitung pengeluaran yang jurnal kasnya gagal ─────────────────────────────────
+async def test_R1_T1M4_realisasi_kategori_menunggu_jurnal_kas(klien, db, pt, kasir, paksa_jurnal_gagal):
+    from services import budget_service as bs
+    tahun = int(HARI[:4])
+    sc = {"entity_id": pt["id"]}
+    awal = sum((await bs._actual_by_category(sc, tahun)).get("transportasi", {}).values())
+    d = await _draf_pe(klien, kasir["h"], category="transportasi", amount=12_345)
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=1):
+        r = await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])
+    assert r.status_code == 200 and r.json()["kas"]["gl_status"] == "failed", r.text
+    assert sum((await bs._actual_by_category(sc, tahun)).get("transportasi", {}).values()) == awal
+    kas = (await _kas_pe(db, d["id"]))[0]
+    r = await klien.post(f"/api/finance/posting-failures/cash_transaction/{kas['id']}/retry", headers=pt["h"])
+    assert r.status_code == 200, r.text
+    assert sum((await bs._actual_by_category(sc, tahun)).get("transportasi", {}).values()) == awal + 12_345

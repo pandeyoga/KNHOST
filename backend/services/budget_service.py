@@ -466,11 +466,18 @@ PETTY_EXPENSE_SOURCE, REIMBURSEMENT_SOURCE = "petty_expense", "reimbursement_cla
 async def _actual_kas_kecil(out: Dict[str, Dict[int, float]], scope: Optional[Dict[str, Any]], year: int,
                             docs: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> None:
     """G5-C — pengeluaran kas kecil `dicatat` (bulan tanggal pengeluarannya; dianulir tidak dihitung) ditambahkan ke
-    realisasi kategori `out` (diubah di tempat)."""
+    realisasi kategori `out` (diubah di tempat). G5-C R1 (T1 M4) — hanya yang jurnal kasnya sudah terbit (`posted`),
+    sama dengan realisasi akun (jurnal): kas `failed` di Posting Gagal belum dihitung sampai diulang."""
     q: Dict[str, Any] = {"status": "dicatat", "tanggal": {"$gte": f"{year}-01-01", "$lte": f"{year}-12-31"},
                          **(scope or {})}
-    async for d in db.petty_expenses.find(q, {"_id": 0, "number": 1, "category": 1, "amount": 1, "tanggal": 1,
-                                              "cash_number": 1}):
+    rows = await db.petty_expenses.find(q, {"_id": 0, "number": 1, "category": 1, "amount": 1, "tanggal": 1,
+                                            "cash_number": 1, "cash_id": 1}).to_list(None)
+    kas_ids = [d.get("cash_id") for d in rows if d.get("cash_id")]
+    terjurnal = {k["id"] for k in await db.cash_transactions.find(
+        {"id": {"$in": kas_ids}, "gl_status": "posted"}, {"_id": 0, "id": 1}).to_list(None)} if kas_ids else set()
+    for d in rows:
+        if d.get("cash_id") not in terjurnal:
+            continue
         cat, amt = d.get("category") or "", _r(d.get("amount"))
         yy, mm = _periode(d.get("tanggal"))
         if not cat or abs(amt) <= EPS or yy != year:
