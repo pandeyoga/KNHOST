@@ -937,6 +937,32 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "tempo bayar.",
         hutang_rows, action_label="Bayar", owner="finance"))
 
+    # 6b — G4-C T9 (VB-2): tagihan BIAYA pemasok non-produk yang menunggu orang kedua (di atas batas satu orang,
+    # `kontrol.tagihan_biaya.*`). Antrean sendiri (izin `expense_bill.approve` + `.view`, `desk_queue_access`); tagihan
+    # pemasok produk menunggu ACC tetap di papan `/home/finance` (`vendor_bill`).
+    biaya_tunggu = await db.vendor_bills.find(
+        _q(scope, {"status": "pending_approval", "bill_type": "expense"}),
+        {"_id": 0, "id": 1, "bill_number": 1, "supplier_name": 1, "supplier_id": 1, "supplier_invoice_no": 1,
+         "grand_total": 1, "submitted_at": 1, "submitted_by": 1, "created_at": 1, "entity_id": 1}
+    ).sort("created_at", 1).to_list(200)
+
+    def _sub_biaya(b: Dict[str, Any]) -> str:
+        bagian = [f"faktur {b['supplier_invoice_no']}" if b.get("supplier_invoice_no") else "",
+                  f"diajukan {b['submitted_by']}" if b.get("submitted_by") else ""]
+        return " · ".join(x for x in bagian if x) or "tagihan biaya"
+    queues.append(_queue(
+        "tagihan_biaya", "Tagihan biaya menunggu ACC",
+        "Tagihan biaya pemasok non-produk di atas batas satu orang (Pengaturan › Kontrol dua orang): diputus orang "
+        "kedua, bukan pengajunya.",
+        [_row(ref_type="vendor_bill", ref_id=b["id"], number=b.get("bill_number") or "—",
+              title=b.get("supplier_name") or "—", subtitle=_sub_biaya(b),
+              value=float(b.get("grand_total") or 0),
+              age_days=_age_days(b.get("submitted_at") or b.get("created_at")),
+              at=b.get("submitted_at") or b.get("created_at"), badge="menunggu ACC",
+              action="Buka", action_kind="open", entity_id=b.get("entity_id", ""),
+              extra={"supplier_id": b.get("supplier_id", ""), "bill_id": b["id"]}) for b in biaya_tunggu],
+        action_label="Buka", owner="finance"))
+
     # 7 — KEB-PDPT: uang muka pesanan yang BELUM dikirim. Kebijakan: kas ini kewajiban
     # (2-1400) sampai barang keluar. Pesanan historis yang pendapatannya sudah diakui
     # sebelum kebijakan berlaku ditandai "diakui (historis)" — putuskan per kasus.

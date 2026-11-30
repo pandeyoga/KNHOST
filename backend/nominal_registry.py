@@ -104,6 +104,7 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("finance", "siap_faktur_pajak"): ("harga_jual",),
     ("finance", "nota_batal_item"): ("harga_jual",),
     ("finance", "hutang_jatuh_tempo"): ("hutang",),
+    ("finance", "tagihan_biaya"): ("hutang",),                   # G4-C T9 — total tagihan biaya menunggu ACC
     ("finance", "denda_draft"): ("piutang",),
     ("finance", "jatuh_tempo"): ("harga_jual", "piutang"),
     ("finance", "sample_acc_bayar"): ("harga_jual",),
@@ -335,6 +336,7 @@ PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "purchase_order": ("harga_beli",), "purchase_requisition": ("harga_beli",), "purchase_return": ("harga_beli",),
     "landed_cost": ("harga_beli",), "makloon_claim": ("harga_beli",), "makloon_loss": ("harga_pokok",),
     "po_variance": ("harga_beli",), "vendor_bill": ("hutang",), "contra_bon_verify": ("hutang",),
+    "expense_bill": ("hutang",),   # G4-C T9 — tagihan biaya menunggu ACC
     "contra_bon_approve": ("hutang",), "contra_bon_dispute": ("hutang",), "amendment": ("harga_jual", "hutang"),
     "interco": ("harga_pokok",), "interco_return": ("harga_pokok",), "transfer": ("harga_pokok",),
     "cash_advance": ("kas_bank",), "cash_advance_settlement": ("kas_bank",), "fund_transfer": ("kas_bank",),
@@ -394,6 +396,7 @@ EKSPOR: Dict[str, Dict[str, Any]] = {
     "landed_cost_vouchers": _e("harga_beli"), "supplier_contracts": _e("harga_beli"), "supplier_items": _e("harga_beli"),
     "makloons": _e("harga_beli"), "makloon_orders": _e("harga_beli"), "repair_orders": _e("harga_beli"),
     "vendor_bills": _e("hutang"), "contra_bons": _e("hutang"),
+    "expense_bills": _e("hutang"),   # G4-C T8 — dataset Tagihan Biaya (baris `vendor_bills` berjenis Hutang Biaya)
     "ar_receipts": _e("piutang"), "cash_allocations": _e("piutang"), "credit_overrides": _e("piutang"),
     "store_credit_ledger": _e("piutang"),
     "cash_transactions": _e("kas_bank"), "fund_transfers": _e("kas_bank"), "cash_out_requests": _e("kas_bank"),

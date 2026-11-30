@@ -136,8 +136,12 @@ QUEUES: List[tuple] = [
      # Dual control: pembuat ≠ penyetuju, dan dokumen retur langsung menunggu begitu
      # dibuat (`draft` → `approved`), jadi `draft` di SINI benar-benar keadaan menunggu.
      "interco_returns", {"status": "draft"}),
+    # G4-C T9 (VB-2) — tagihan BIAYA (pemasok non-produk, `bill_type="expense"`) punya antreannya sendiri (izin
+    # `expense_bill.approve`, pintu `/expense-bills/{id}/approve`); antrean tagihan pemasok tidak menghitungnya lagi.
     ("vendor_bill", "Tagihan supplier menunggu ACC", "vendor-bills", "vendor_bills",
-     {"status": "pending_approval"}),
+     {"status": "pending_approval", "bill_type": {"$ne": "expense"}}),
+    ("expense_bill", "Tagihan biaya menunggu ACC", "vendor-bills", "vendor_bills",
+     {"status": "pending_approval", "bill_type": "expense"}),
     ("landed_cost", "Voucher biaya masuk menunggu ACC", "landed-cost",
      "landed_cost_vouchers", {"status": "pending_approval"}),
     ("cash_advance", "Uang muka (panjar) menunggu ACC", "cash-advances", "cash_advances",
@@ -352,6 +356,9 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
     "vendor_bill": {"since": ["bill_date", "created_at"],
                     "number": ["bill_number", "number"],
                     "title": ["supplier_name", "supplier_invoice_no"]},
+    "expense_bill": {"since": ["submitted_at", "bill_date", "created_at"],   # G4-C T9 — menunggu sejak diajukan
+                     "number": ["bill_number"],
+                     "title": ["supplier_name", "supplier_invoice_no"]},
     "landed_cost": {"since": ["submitted_at", "created_at"],
                     "number": ["voucher_number", "number"],
                     "title": ["supplier_name", "po_number"]},
@@ -569,6 +576,11 @@ DETAIL_META: Dict[str, Dict[str, List[str]]] = {
         "note": ["supplier_invoice_no", "bill_type"],
         "role": ["required_approval_role"],
     },
+    # G4-C T9 — tagihan biaya: total tagihan (DPP + PPN), no. faktur pemasok.
+    "expense_bill": {
+        "amount": ["grand_total"],
+        "note": ["supplier_invoice_no", "notes"],
+    },
     # Kontrabon: nominal yang benar-benar akan dibayar (net setelah retur/potongan).
     "contra_bon_approve": {
         "amount": ["totals.net_payable", "totals.bills_total"],
@@ -638,6 +650,10 @@ ACTION_META: Dict[str, Dict[str, Any]] = {
     "vendor_bill": {
         "label": "Setujui", "method": "POST", "permission": ("vendor_bill", "approve"),
         "path": lambda d: f"/vendor-bills/{d['id']}/approve", "note_field": ""},
+    # G4-C T9 — pintu tagihan biaya (kontrol dua orang `tagihan_biaya` ditegakkan endpointnya, T6).
+    "expense_bill": {
+        "label": "Setujui", "method": "POST", "permission": ("expense_bill", "approve"),
+        "path": lambda d: f"/expense-bills/{d['id']}/approve", "note_field": ""},
     "interco_return": {
         "label": "Setujui", "method": "POST", "permission": ("interco", "approve"),
         "path": lambda d: f"/interco/returns/{d['id']}/approve", "note_field": "note"},

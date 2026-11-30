@@ -56,9 +56,10 @@ export const DOC_PREVIEWS = {
     full: (doc) => ({ ...ROW_TARGET.sales_order, focus_id: doc.id, number: doc.number }),
   },
   // Tagihan pemasok, kwitansi, kontrabon: belum ada tujuan navigasi baku di `ROW_TARGET`/`waitingBoards` → tanpa "Buka layar penuh".
+  // G4-C T8/T9 — tagihan biaya (pemasok non-produk) dibaca dengan `expense_bill.view`; server menyaring per jenis hutang.
   vendor_bill: {
     label: "Tagihan pemasok",
-    perm: ["vendor_bill", "view"],
+    perm: [["vendor_bill", "view"], ["expense_bill", "view"]],
     load: loadVendorBill,
     Body: VendorBillPreview,
     full: () => null,

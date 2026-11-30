@@ -87,7 +87,7 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
                                reject_permissions=("vendor_bill.reject",)),
     # G4-C (VB-2, 08-IZ-11) — tagihan biaya pemasok non-produk; bawaan satu jenjang = siapa pun pemegang
     # `expense_bill.approve` (mekanisme G), jenjang per nominal bisa diatur di Aturan Persetujuan.
-    "vendor_bill.biaya": _k("Tagihan biaya — pemasok non-produk", "Keuangan", "vendor_bill",
+    "vendor_bill.biaya": _k("Tagihan biaya — pemasok non-produk", "Keuangan", "expense_bill",   # T9 — antrean sendiri
                             ("expense_bill.approve",), amount_field="grand_total",
                             reject_permissions=("expense_bill.reject",)),
     "landed_cost": _k("Voucher biaya masuk", "Keuangan", "landed_cost", ("landed_cost.approve",),

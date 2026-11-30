@@ -41,7 +41,8 @@ const buka = (docType, docId, nav, perms = PERMS) => mount(wrap(
   <DocPreviewModal target={{ docType, docId }} onClose={() => {}} currentUser={{ permissions: perms }} />, nav));
 
 test("registri: empat jenis keuangan terdaftar dengan izin baca", () => {
-  expect(previewFor("vendor_bill").perm).toEqual(["vendor_bill", "view"]);
+  // G4-C T9 — tagihan biaya dibaca dengan `expense_bill.view` (salah satu cukup).
+  expect(previewFor("vendor_bill").perm).toEqual([["vendor_bill", "view"], ["expense_bill", "view"]]);
   expect(previewFor("purchase_order").perm).toEqual(["purchase_order", "view"]);
   expect(previewFor("ar_receipt").perm).toEqual(["ar_receipt", "view"]);
   expect(previewFor("contra_bon").perm).toEqual(["contra_bon", "view"]);

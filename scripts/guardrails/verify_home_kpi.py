@@ -97,7 +97,9 @@ EXPECT = {
     "contra_bon_dispute": ("contra_bons", {"status": "disputed"}),
     "internal_request": ("internal_requests", {"status": "submitted"}),
     "interco_return": ("interco_returns", {"status": "draft"}),
-    "vendor_bill": ("vendor_bills", {"status": "pending_approval"}),
+    # G4-C T9 — tagihan biaya (pemasok non-produk) dihitung antreannya sendiri.
+    "vendor_bill": ("vendor_bills", {"status": "pending_approval", "bill_type": {"$ne": "expense"}}),
+    "expense_bill": ("vendor_bills", {"status": "pending_approval", "bill_type": "expense"}),
     "landed_cost": ("landed_cost_vouchers", {"status": "pending_approval"}),
     "cash_advance": ("cash_advances", {"status": {"$in": ["pending_atasan",
                                                           "pending_pimpinan",
