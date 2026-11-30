@@ -287,6 +287,15 @@ describe("Kas Kecil › Pengeluaran", () => {
     expect(posts("/exp_4/anulir")[0][1]).toEqual({ alasan: "nota tidak terbaca" });
   });
 
+  test("G5-C R2 (N5): pengeluaran yang membuat saldo minus (pengaturan peringatkan) menampilkan peringatannya", async () => {
+    const doc = PE("exp_5", { status: "dicatat",
+      saldo_peringatan: "Saldo buku Kas Kecil KSC hanya Rp 50.000, kurang dari pengeluaran Rp 80.000: saldo buku kas kecil jadi minus." });
+    routeGet({ "/expense-categories": KAT, "/kas-kecil/pengeluaran": PE_LIST([doc]), "/kas-kecil/pengeluaran/exp_5": doc });
+    const host = await kasKecil(user({ petty_expense: ["view"] }));
+    await click(q(host, "pe-open-exp_5"));
+    expect(teks(q(host, "pe-saldo-peringatan"))).toContain("jadi minus");
+  });
+
   test("pembantu: butuh orang kedua & kalimat catatan", () => {
     expect(butuhOrangKedua({ min_orang: "2", batas_orang_kedua: 0 }, 1)).toBe(true);
     expect(butuhOrangKedua({ min_orang: "1", batas_orang_kedua: 0 }, 9e9)).toBe(false);

@@ -147,3 +147,40 @@ async def test_R2_N2_dua_catat_bersamaan_tepat_satu_lolos(klien, db, pt, kasir, 
     assert await db.petty_float_locks.count_documents({"_id": kk}) == 0   # kunci dilepas
     r = await klien.post(f"{PE}/{d2['id']}/catat", headers=kasir["h"])
     assert r.status_code == 409 and "Saldo buku" in r.json()["detail"], r.text
+
+
+# ── N5 — aturan "saldo kas kecil tidak boleh minus" menjadi pengaturan per PT ────────────────────────────────────────
+K_SALDO = "kas.kas_kecil_saldo_minus"
+
+
+def test_R2_N5_kunci_pengaturan_terdaftar_lengkap():
+    import config_registry as registry
+    k = registry.require(K_SALDO)
+    assert k["default"] == "tolak" and [o["value"] for o in k["options"]] == ["tolak", "peringatkan"]
+    assert tuple(k["scopes"]) == ("global", "entity") and k["bertanggal"] is False
+    assert tuple(k["permission"]) == ("settings", "manage")
+    assert {c.split(":")[0] for c in k["consumers"]} == {"services/petty_expense_service.py",
+                                                         "services/petty_float_service.py"}
+
+
+async def test_R2_N5_peringatkan_boleh_minus_dengan_peringatan(klien, db, pt, kasir):
+    from services import config_resolver as resolver
+    from services import petty_float_service as pfs
+    kk = await _rekening(db, pt, "ba_g5cr2_kk_minus", 50_000, dana_tetap=100_000)
+    await resolver.set_value(K_SALDO, "peringatkan", scope_type="entity", scope_id=pt["id"], actor="uji",
+                             reason="uji G5-C R2 saldo minus")
+    try:
+        d = await _draf(klien, kasir["h"], kk, 80_000)
+        r = await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])
+        j = r.json()
+        assert r.status_code == 200 and j["status"] == "dicatat", r.text
+        assert "minus" in j["saldo_peringatan"] and "Rp 50.000" in j["saldo_peringatan"]
+        # usulan isi ulang kembali seperti sebelum putaran 1: dana tetap − saldo (−30.000) = 130.000 (> dana tetap)
+        assert (await pfs.posisi(kk))["usulan_isi_ulang"] == 130_000
+    finally:
+        await resolver.clear_layer(K_SALDO, scope_type="entity", scope_id=pt["id"], actor="uji",
+                                   reason="uji G5-C R2 selesai")
+    assert (await pfs.posisi(kk))["usulan_isi_ulang"] == 100_000   # bawaan `tolak`: dibatasi dana tetap
+    d = await _draf(klien, kasir["h"], kk, 10_000)
+    r = await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])
+    assert r.status_code == 409 and "Saldo buku" in r.json()["detail"], r.text

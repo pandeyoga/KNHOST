@@ -211,6 +211,15 @@ async def akun_kategori(entity_id: str, kategori: Dict[str, Any]) -> Dict[str, A
 
 PESAN_SALDO = ("Saldo buku {nama} tinggal {saldo}, kurang dari pengeluaran {nominal}. Isi ulang kas kecil dulu (Kas Kecil "
                "› Dana tetap) atau catat sebesar uang yang ada.")
+PESAN_SALDO_PERINGATAN = ("Saldo buku {nama} hanya {saldo}, kurang dari pengeluaran {nominal}: saldo buku kas kecil jadi "
+                          "minus. Periksa saldo di Rekening & Saldo atau isi ulang kas kecil.")
+K_SALDO_MINUS = "kas.kas_kecil_saldo_minus"
+
+
+async def aturan_saldo_minus(entity_id: str) -> str:
+    """G5-C R2 (N5) — `kas.kas_kecil_saldo_minus` PT: `tolak` (bawaan) · `peringatkan`."""
+    v = str(await _nilai(K_SALDO_MINUS, {"entity_id": entity_id or ""}) or "tolak").strip()
+    return v if v in ("tolak", "peringatkan") else "tolak"
 
 
 async def saldo_rekening(account_id: str) -> float:
@@ -491,9 +500,13 @@ async def _periksa_catat(doc: Dict[str, Any], actor: Dict[str, Any], *, aksi: st
     # G5-C R1 (T1 M2) — uang fisik kas kecil tidak bisa minus: pengeluaran di atas saldo buku rekening ditolak berkalimat
     # (dinilai saat Catat dan lagi saat Setujui). Pintu kas lain belum memeriksa saldo — lihat laporan G5-C R1.
     saldo = await saldo_rekening(rek["account_id"])
+    saldo_peringatan = ""
     if amount > saldo + EPS:
-        raise _galat(409, PESAN_SALDO.format(nama=(rek.get("account") or {}).get("name") or "rekening ini",
-                                             saldo=rupiah(saldo), nominal=rupiah(amount)))
+        isi = {"nama": (rek.get("account") or {}).get("name") or "rekening ini", "saldo": rupiah(saldo),
+               "nominal": rupiah(amount)}
+        if await aturan_saldo_minus(eid) == "tolak":   # G5-C R2 (N5) — aturannya pengaturan per PT
+            raise _galat(409, PESAN_SALDO.format(**isi))
+        saldo_peringatan = PESAN_SALDO_PERINGATAN.format(**isi)
     batas = await batas_tanpa_tagihan(eid)
     if batas > EPS and amount > batas + EPS:
         raise _galat(409, PESAN_F8.format(nominal=rupiah(amount), batas=rupiah(batas)))
@@ -504,7 +517,8 @@ async def _periksa_catat(doc: Dict[str, Any], actor: Dict[str, Any], *, aksi: st
                                                actor=actor)
     except ValueError as exc:
         raise _galat(400, str(exc)) from exc
-    return {"rek": rek, "akun": akun, "kategori": kat, "budget_check": budget_check}
+    return {"rek": rek, "akun": akun, "kategori": kat, "budget_check": budget_check,
+            "saldo_peringatan": saldo_peringatan}
 
 
 async def _terbitkan_kas(doc: Dict[str, Any], periksa: Dict[str, Any], *, pembuat: str,
@@ -580,6 +594,7 @@ async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         upd = _saga.finish_set({"status": DICATAT, "cash_id": kas.get("id") or "", "cash_number": kas.get("number") or "",
                                 "account_code": periksa["akun"]["code"], "account_code_name": periksa["akun"]["name"],
                                 "budget_check": periksa.get("budget_check"), "kontrol_potret": potret,
+                                "saldo_peringatan": periksa.get("saldo_peringatan") or "",
                                 "location_id": loc, "dicatat_pada": now_iso(), "updated_at": now_iso()})
         upd["$push"] = {"jejak": _jejak("catat", actor, f"kas {kas.get('number') or ''}".strip())}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
@@ -688,6 +703,7 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         upd = _saga.finish_set({"status": DICATAT, "cash_id": kas.get("id") or "", "cash_number": kas.get("number") or "",
                                 "account_code": periksa["akun"]["code"], "account_code_name": periksa["akun"]["name"],
                                 "budget_check_setuju": periksa.get("budget_check"), "terbit_error": "",
+                                "saldo_peringatan": periksa.get("saldo_peringatan") or "",
                                 "disetujui_oleh": nama, "disetujui_oleh_id": nama_id, "disetujui_pada": now,
                                 "dicatat_pada": now, "updated_at": now_iso()})
         upd["$push"] = {"jejak": _jejak("setujui", actor, f"kas {kas.get('number') or ''}".strip())}

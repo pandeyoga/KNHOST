@@ -1523,6 +1523,10 @@
    "bank-kasus",
    "kas-kecil"
   ],
+  "kas.kas_kecil_saldo_minus": [
+   "bank-kasus",
+   "kas-kecil"
+  ],
   "kas.reimbursement_cara_bayar": [
    "bank-kasus",
    "kas-kecil"

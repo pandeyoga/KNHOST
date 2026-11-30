@@ -314,9 +314,13 @@ async def _posisi(acc: Dict[str, Any], belum_pasti: Optional[str] = None) -> Dic
     pencairan = await _pencairan({"account_id": rid})
     terbuka = [b for b in pencairan if _sisa_sen(b) > 0]
     panjar_sen = sum(_sisa_sen(b) for b in terbuka)
-    # G5-C R1 (T1 M2) — usulan isi ulang tidak pernah melebihi dana tetap (saldo buku minus tidak "ditutup" lewat isi
-    # ulang yang lebih besar dari dananya; selisihnya diperiksa di Rekening & Saldo).
-    usulan_sen = min(max(to_cents(dana) - to_cents(saldo) - panjar_sen, 0), to_cents(dana)) if dana > 0 else 0
+    # G5-C R1 (T1 M2) + R2 (N5) — `kas.kas_kecil_saldo_minus` PT = `tolak` (bawaan): usulan isi ulang tidak pernah
+    # melebihi dana tetap (saldo buku minus tidak "ditutup" lewat isi ulang yang lebih besar dari dananya; selisihnya
+    # diperiksa di Rekening & Saldo). `peringatkan`: usulan menutup seluruh kekurangan (perilaku sebelum G5-C R1).
+    from services.petty_expense_service import aturan_saldo_minus
+    usulan_sen = max(to_cents(dana) - to_cents(saldo) - panjar_sen, 0) if dana > 0 else 0
+    if usulan_sen > to_cents(dana) and await aturan_saldo_minus(eid) == "tolak":
+        usulan_sen = to_cents(dana)
     rincian = _rincian(rid, txns, pencairan, (terakhir or {}).get("created_at") or "", {d["id"] for d in isi})
     # Temuan tangkapan A (R7) — kas lama tanpa rekening yang tidak ikut rekening mana pun (≥ 2 rekening kas kecil):
     # saldo buku belum pasti → usulan bisa salah; posisi tetap tampil, isi ulang ditahan (409).
