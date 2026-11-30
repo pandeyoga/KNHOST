@@ -15,6 +15,8 @@
  * Kas & Bank 3 (Tugas 4a) — kartu menulis jenis kas (Kas kasir / Kas kecil / Kas besar), dana tetap, dan lokasi
  * (`RekeningKasParts`); kaki kartu memuat aksi per rekening di LUAR tombol kartu: "Isi ulang" (kas kecil berdana tetap,
  * `cash.create`) membuka pop-up `IsiUlangModal` di tempat — hasilnya pemberitahuan dengan nomor Pindah Dana.
+ * G4-B T4 (keputusan pemilik B5) — `KasLamaPanel` di atas daftar: kas lama tanpa rekening di PT yang punya dua rekening
+ * sejenis (opname & isi ulang jenis itu tertahan) + pop-up "Tetapkan rekening" untuk pemegang `cash.configure`.
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -36,6 +38,7 @@ import { entityShortById } from "../../utils/entityLabel";
 import { usePaymentMethods } from "../../config/paymentMethods";
 import BankAccountForm from "./BankAccountForm";
 import BankAccountChangesPanel from "./BankAccountChangesPanel";
+import KasLamaPanel from "./KasLamaPanel";
 // Kas & Bank 3 — kaki kartu `RekeningKartuAksi` memuat Isi ulang (4a) DAN Opname (4b, `cashcount/OpnameKartuAksi`).
 import { JenisKasPill, RekeningKartuAksi, RekeningKasInfo } from "./RekeningKasParts";
 import IsiUlangModal from "../pettycash/IsiUlangModal";
@@ -184,6 +187,9 @@ export default function BankAccountsView({ selectedEntity, currentUser }) {
       )}
       <BankAccountChangesPanel entityParam={selectedEntity} canApprove={canApprove} reloadKey={changesKey}
         onDecided={async (msg) => { setNotice(msg); await load(); }} />
+      {/* G4-B T4 (B5) — kas lama tanpa rekening di PT yang punya dua rekening sejenis: Finance memilih rekeningnya. */}
+      <KasLamaPanel entityId={scoped ? selectedEntity : ""} canConfigure={canConfigure} reloadKey={changesKey}
+        onDone={async (msg) => { setNotice(msg); setChangesKey((k) => k + 1); await load(); }} />
 
       <div className="section-card">
         <div className="section-head">
