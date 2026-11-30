@@ -31,7 +31,7 @@ import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
 import { askConfirm } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
-import { formatCurrency, formatDate, formatDecimal, todayWib } from "../../utils/formatters";
+import { NOMINAL_MASK_RP, formatCurrency, formatDate, formatDecimal, isMasked, todayWib } from "../../utils/formatters";
 import { pilihanPeriode } from "./IncentiveSetupView";
 import CapaianSourcesPanel from "./CapaianSourcesPanel";
 import { pilihanDasar } from "./IncentiveSheetDetail";
@@ -83,8 +83,10 @@ export function kolomTampil(kolom, { perSales, marginVisible }) {
 
 /** Persen satu desimal dengan koma: 86.2 → "86,2 %"; kosong → "—". */
 export const persen = (v) => (v === null || v === undefined ? "—" : `${formatDecimal(v, 1, 1)} %`);
-/** Angka uang di sel tabel (tanpa "Rp" — keterangan di atas tabel): 1000000000 → "1.000.000.000"; kosong → "—". */
-export const angka = (v) => (v === null || v === undefined ? "—" : Math.round(Number(v)).toLocaleString("id-ID"));
+/** Angka uang di sel tabel (tanpa "Rp" — keterangan di atas tabel): 1000000000 → "1.000.000.000"; kosong → "—".
+ *  Tinjauan G3 (susulan 2) — nominal tersamar untuk peran pembaca ("••••") → "Rp ••••" (dulu "NaN"). */
+export const angka = (v) => (v === null || v === undefined ? "—"
+  : isMasked(v) ? NOMINAL_MASK_RP : Math.round(Number(v)).toLocaleString("id-ID"));
 
 /** "Omzet: … · Pencairan: … · Milik: … · Harga acuan: … — berlaku sejak {tanggal} (versi {n})". */
 export function barisDefinisi(def) {
@@ -104,6 +106,7 @@ export function teksPeringatan(rec) {
 /** Selisih terhadap pembanding: "+Rp 480.000.000 dari Sep 2026" (dua bagian supaya angka tidak terpotong). */
 export function selisihPembanding(cur, prev, label) {
   if (cur === null || cur === undefined || !label) return null;
+  if (isMasked(cur) || isMasked(prev)) return { angka: NOMINAL_MASK_RP, dari: `dari ${label}` };   // bukan "+Rp 0"
   const d = Number(cur || 0) - Number(prev || 0);
   return { angka: `${d < 0 ? "−" : "+"}${formatCurrency(Math.abs(d))}`, dari: `dari ${label}` };
 }
