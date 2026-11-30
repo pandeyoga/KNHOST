@@ -23,11 +23,11 @@ from services import vendor_kind as vk
 #: Field yang boleh diisi/diubah lewat layar Pemasok Non-produk.
 FIELD_UBAH = ("name", "npwp", "pic_name", "phone", "email", "address", "city", "goods_type", "payment_term_code",
               "default_expense_account_code", "bank", "notes", "status")
-#: Status PO SELESAI (bukan dokumen pembelian aktif) — penahan ubah jenis. G4-C R1 (T2c) — satu sumber dengan layar PO
-#: (`routers/purchase_orders.TERMINAL_PO_STATUSES`, termasuk `closed_short`), dibaca saat dipakai.
+#: Status PO SELESAI (bukan dokumen pembelian aktif) — penahan ubah jenis. G4-C R1/R2 (T2c) — satu sumber lapisan layanan
+#: `supplier_service.PO_SELESAI` (`closed_short` PO biasa + `closed` Blanket PO yang ditutup; probe C3-P5).
 def _po_selesai() -> List[str]:
-    from routers.purchase_orders import TERMINAL_PO_STATUSES
-    return sorted(TERMINAL_PO_STATUSES)
+    from services.supplier_service import PO_SELESAI
+    return sorted(PO_SELESAI)
 _CB_SELESAI = ("paid", "cancelled")
 
 

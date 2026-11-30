@@ -300,8 +300,10 @@ async def compute_scorecard(supplier_id: str) -> Optional[Dict[str, Any]]:
 
 # ─── Supplier 360 (profil + PO + Tagihan + Retur + Scorecard) ────────────────
 
-# Status PO yang dianggap "terbuka" (belum tuntas / masih menimbulkan komitmen).
+# Status PO TERTUTUP (tidak lagi terbuka / menimbulkan komitmen) — PO biasa (`TERMINAL_PO_STATUSES` router PO) + Blanket PO
+# yang ditutup (`closed`, `blanket_po_service.close_blanket`). G4-C R2 — `PO_SELESAI` publik: penahan ubah jenis pemasok.
 _PO_CLOSED = {"completed", "closed", "closed_short", "cancelled", "rejected"}
+PO_SELESAI = frozenset(_PO_CLOSED)
 
 
 async def supplier_360(supplier_id: str) -> Optional[Dict[str, Any]]:
