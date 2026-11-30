@@ -749,16 +749,37 @@ def _tl(event: str, label: str, actor: str, note: str = "") -> Dict[str, Any]:
     return {"at": now_iso(), "event": event, "label": label, "actor": actor, "note": note}
 
 
-async def _save(cb: Dict[str, Any]) -> Dict[str, Any]:
-    """Simpan utuh DENGAN syarat versi (PK-05/SL-12): salinan basi tidak boleh menimpa perubahan orang lain."""
+_SAGA_LOCK = "saga_lock"   # = `atomic_claim.LOCK` (tidak diimpor di tingkat modul: hindari siklus impor)
+#: G6-A T4 — sengketa/batal/potongan selama saga pembayaran (atau batal bayar) kontrabon berjalan.
+PESAN_SEDANG_DIBAYAR = "Pembayaran kontrabon ini sedang diproses. Tunggu selesai, lalu ulangi."
+
+
+def _tolak_bila_dibayar(cb: Dict[str, Any]) -> None:
+    """G6-A T4 (butir parkir tinjauan akhir G4) — pemeriksaan dini: kontrabon yang sedang dipegang saga (bayar / batal
+    bayar) tidak boleh disengketakan, dibatalkan, atau diubah potongannya. Penutup jendela baca→tulis: `_save(...,
+    tanpa_saga=True)`."""
+    if cb.get(_SAGA_LOCK):
+        raise ContraBonConflict(PESAN_SEDANG_DIBAYAR)
+
+
+async def _save(cb: Dict[str, Any], *, tanpa_saga: bool = False) -> Dict[str, Any]:
+    """Simpan utuh DENGAN syarat versi (PK-05/SL-12): salinan basi tidak boleh menimpa perubahan orang lain.
+
+    G6-A T4 — `tanpa_saga=True`: tulisan juga bersyarat tidak ada kunci saga (klaim saga bayar tidak menaikkan versi,
+    jadi syarat versi saja tidak menutup jendela antara baca dan tulis)."""
     recompute(cb)
     cb["updated_at"] = now_iso()
     ver = int(cb.get("version") or 0)
     flt: Dict[str, Any] = {"id": cb["id"]}
     flt["$or"] = [{"version": ver}] + ([{"version": {"$exists": False}}] if ver == 0 else [])
-    res = await db[COLL].update_one(flt, {"$set": {k: v for k, v in cb.items() if k not in ("id", "_id", "version")},
+    if tanpa_saga:
+        flt[_SAGA_LOCK] = {"$exists": False}
+    res = await db[COLL].update_one(flt, {"$set": {k: v for k, v in cb.items()
+                                                   if k not in ("id", "_id", "version", _SAGA_LOCK)},
                                           "$inc": {"version": 1}})
     if res.matched_count == 0:
+        if tanpa_saga and (await db[COLL].find_one({"id": cb["id"]}, {"_id": 0, _SAGA_LOCK: 1}) or {}).get(_SAGA_LOCK):
+            raise ContraBonConflict(PESAN_SEDANG_DIBAYAR)
         raise ContraBonConflict("Kontrabon ini baru saja diubah orang lain. Muat ulang lalu ulangi.")
     cb["version"] = ver + 1
     return cb
@@ -951,6 +972,7 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
         raise ContraBonError(
             f"Kontrabon berstatus '{STATUS_LABEL.get(cb['status'], cb['status'])}' tidak bisa "
             "ditambah potongan. Potongan hanya boleh sebelum verifikasi.")
+    _tolak_bila_dibayar(cb)   # G6-A T4
     if potongan_sudah_diterapkan(cb):   # NB-1 — potongan sesudah pembayaran pertama tidak pernah diterapkan
         raise ContraBonConflict(PESAN_POTONGAN_UBAH)
     kind = (payload.get("kind") or "").strip()
@@ -1054,14 +1076,12 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
     cb.setdefault("timeline", []).append(_tl(
         "potongan", f"Potongan ditambah: {spec['label']}", actor.get("name", ""),
         f"{_rp(amount)}" + (f" · {ref_number}" if ref_number else "")))
-    await _save(cb)
+    await _save(cb, tanpa_saga=True)   # G6-A T4
     if kind == "supplier_advance":
         # G5-B — potongan uang muka = pengurang kolam: tulisan bersyarat versi kunci kolam yang dibaca saat menilai. Kalah
         # (pemakaian lain di sela) → potongan dicabut lagi, 409; uang belum bergerak (potongan baru dijurnal saat bayar).
         if not await sas.naikkan_versi(cb["entity_id"], cb["supplier_id"], _ledger(cb), versi_kolam):
-            cb["deductions"] = [d for d in cb.get("deductions") or [] if d.get("id") != ded["id"]]
-            cb["timeline"] = cb.get("timeline", [])[:-1]
-            await _save(cb)
+            await _cabut_potongan_kalah(cb["id"], ded["id"], actor)
             raise ContraBonConflict("Uang muka pemasok ini baru saja dipakai dokumen lain sejak dihitung. Muat ulang "
                                     "lalu pilih lagi.")
     if ref_id and spec["ref_type"] == "purchase_return":
@@ -1071,11 +1091,35 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
     return await decorate(cb)
 
 
+async def _cabut_potongan_kalah(cb_id: str, ded_id: str, actor: Dict[str, Any]) -> None:
+    """G5 perbaikan akhir (M6-2) — potongan uang muka yang KALAH kunci kolam dicabut dengan `$pull` terarah per id
+    potongan + versi naik, TANPA syarat versi dokumen: kontrabon yang disimpan orang lain di sela tidak boleh membuat
+    potongan tertinggal (dulu `_save` utuh bersyarat versi → `ContraBonConflict`, potongan tetap tersimpan, kolam
+    terlampaui). Salinan basi penulis lain gagal di syarat versinya sendiri. Total dihitung ulang sesudahnya (upaya terbaik,
+    bersyarat versi; penyimpanan berikut juga menghitung ulang)."""
+    sesudah = await db[COLL].find_one_and_update(
+        {"id": cb_id}, {"$pull": {"deductions": {"id": ded_id}}, "$inc": {"version": 1},
+                        "$set": {"updated_at": now_iso()},
+                        "$push": {"timeline": _tl("potongan", "Potongan uang muka dicabut", actor.get("name", ""),
+                                                  "uang muka dipakai dokumen lain sejak dihitung")}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    for _ in range(3):
+        if not sesudah:
+            return
+        recompute(sesudah)
+        res = await db[COLL].update_one({"id": cb_id, "version": sesudah.get("version")},
+                                        {"$set": {"totals": sesudah["totals"], "match_summary": sesudah.get("match_summary")}})
+        if res.matched_count:
+            return
+        sesudah = await db[COLL].find_one({"id": cb_id}, {"_id": 0})
+
+
 async def remove_deduction(cb_id: str, ded_id: str, actor: Dict[str, Any],
                            entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("draft", "submitted", "disputed"):
         raise ContraBonError("Potongan hanya bisa dihapus sebelum kontrabon diverifikasi.")
+    _tolak_bila_dibayar(cb)   # G6-A T4
     if potongan_sudah_diterapkan(cb):   # NB-1
         raise ContraBonConflict(PESAN_POTONGAN_UBAH)
     keep = [d for d in (cb.get("deductions") or []) if d.get("id") != ded_id]
@@ -1088,7 +1132,7 @@ async def remove_deduction(cb_id: str, ded_id: str, actor: Dict[str, Any],
     cb.setdefault("timeline", []).append(_tl(
         "potongan_hapus", f"Potongan dihapus: {gone.get('label', '')}", actor.get("name", ""),
         _rp(gone.get("amount"))))
-    await _save(cb)
+    await _save(cb, tanpa_saga=True)   # G6-A T4
     return await decorate(cb)
 
 
@@ -1273,6 +1317,7 @@ async def dispute(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("submitted", "verified", "approved", "scheduled_payment"):
         raise ContraBonError("Hanya kontrabon berjalan yang bisa disengketakan.")
+    _tolak_bila_dibayar(cb)   # G6-A T4
     if _round(cb.get("totals", {}).get("paid_total")) > EPS:
         raise ContraBonError("Kontrabon yang sudah ada pembayaran tidak bisa disengketakan — "
                              "buat kasus keuangan bila uangnya perlu dikoreksi.")
@@ -1286,13 +1331,14 @@ async def dispute(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     cb.setdefault("timeline", []).append(_tl(
         "sengketa", "Kontrabon disengketakan", actor.get("name", ""),
         f"{reason.get('label', '')} · {payload.get('note', '')}"))
-    await _save(cb)
+    await _save(cb, tanpa_saga=True)   # G6-A T4
     return await decorate(cb)
 
 
 async def cancel(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
                  entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     cb = await _get(cb_id, entity_ids)
+    _tolak_bila_dibayar(cb)   # G6-A T4
     if _round(cb.get("totals", {}).get("paid_total")) > EPS:
         raise ContraBonError("Kontrabon yang sudah dibayar tidak bisa dibatalkan.")
     if potongan_sudah_diterapkan(cb):   # NB-1 — batal kontrabon membebaskan nota/uang muka yang SUDAH dipakai
@@ -1306,7 +1352,7 @@ async def cancel(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     cb["cancel_note"] = payload.get("note", "")
     cb.setdefault("timeline", []).append(_tl("dibatalkan", "Kontrabon dibatalkan",
                                              actor.get("name", ""), payload.get("note", "")))
-    await _save(cb)
+    await _save(cb, tanpa_saga=True)   # G6-A T4
     return await decorate(cb)
 
 
@@ -1423,22 +1469,13 @@ def _status_bisa_dibayar(cb: Dict[str, Any]) -> str:
 
 
 async def _periksa_pembalik_kas(txn: Dict[str, Any], entity_id: str, tgl: str) -> None:
-    """PERIKSA tanpa tulisan: periode tanggal pembalik + baris pembalik jurnal kas (Dr↔Cr) lolos `preflight_entry`."""
-    from services import gl_service as gl
+    """PERIKSA tanpa tulisan: periode tanggal pembalik + baris pembalik jurnal kas (Dr↔Cr) lolos `preflight_entry`.
+    G6-A putaran perbaikan 1 — pemeriksaannya dipakai bersama pintu batal bayar per tagihan (`kas_void_klaim`)."""
+    from services import kas_void_klaim as kvk
     try:
-        await gl.preflight_posting(entity_id, tgl or now_iso())
-        je = await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": txn["id"],
-                                                "status": {"$ne": "void"}}, {"_id": 0, "lines": 1})
-        if je:
-            await gl.preflight_entry(lines=[{"account_code": ln.get("account_code"),
-                                             "debit": float(ln.get("credit") or 0),
-                                             "credit": float(ln.get("debit") or 0)} for ln in je.get("lines") or []],
-                                     entity_id=entity_id, date=tgl or now_iso(), source_type="cash_transaction_void")
-    except gl.ClosedPeriodError as exc:
-        raise ContraBonConflict(f"{exc} Tidak ada yang dibatalkan.") from exc
-    except ValueError as exc:
-        raise ContraBonConflict(f"Jurnal pembalik kas {txn.get('number') or ''} belum bisa diterbitkan: {exc}. Tidak "
-                                "ada yang dibatalkan.") from exc
+        await kvk.periksa_pembalik(txn, entity_id, tgl)
+    except kvk.KasTidakDibatalkan as exc:
+        raise ContraBonConflict(str(exc)) from exc
 
 
 async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
@@ -1463,7 +1500,6 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
     from fastapi import HTTPException
     from core_utils import rupiah, timeline_entry
     from services import atomic_claim as _saga
-    from services import gl_service as gl
     from services.posting_registry import tanggal_pembalik
     from services.vendor_bill_service import sync_po_billing
     cb = await _get(cb_id, entity_ids)
@@ -1488,39 +1524,28 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
         raise ContraBonConflict("Kas pembayaran ini tidak ditemukan, jadi pembayarannya tidak bisa dibatalkan di sini.")
     if float(txn.get("reconciled_amount") or 0) > 0:
         raise ContraBonConflict("Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
+    from services import kas_void_klaim as kvk
     tgl = tanggal_pembalik(txn.get("txn_date"))
-    kas_void = txn.get("status") == "void"
+    # G6-A T3 — kas `void` + `void_klaim` = pembatalan yang terputus sesudah klaim kas: diteruskan (pembalik idempoten),
+    # bukan dianggap kas void lama (data X-1) yang tidak dibalik lagi.
+    kas_void = txn.get("status") == "void" and not kvk.terputus(txn)
     if not kas_void:
         await _periksa_pembalik_kas(txn, cb.get("entity_id") or "", tgl)
     name = actor.get("name", "")
     klaim = await _saga.claim(COLL, cb_id, "contra_bon_payment_void", actor=name,
                               precondition={"payments": {"$elemMatch": {"id": payment_id, "voided": {"$ne": True}}}})
     token = klaim[_saga.LOCK]["token"]
-    # Perbaikan G4 putaran susulan (NB-3) — kas dibaca ULANG di bawah klaim: pencocokan mutasi bank tidak memakai kunci
-    # saga kontrabon, jadi kas yang tercocok di sela pemeriksaan dan klaim ditolak di sini (kunci dilepas, 409).
-    kini = await db.cash_transactions.find_one({"id": txn["id"]}, {"_id": 0, "reconciled_amount": 1, "status": 1}) or {}
-    if float(kini.get("reconciled_amount") or 0) > 0:
-        await _saga.release(COLL, cb_id, token)
-        raise ContraBonConflict("Kas pembayaran ini sudah dicocokkan dengan mutasi bank — lepaskan dulu.")
-    kas_void = kas_void or kini.get("status") == "void"
     rev: Dict[str, Any] = {}
     if not kas_void:
+        # Perbaikan G4 NB-3 + G6-A T3 — kas DIKLAIM bersyarat (belum tercocok, belum void) SEBELUM pembalik: pencocok
+        # mutasi bank (CAS `status != void`, tanpa kunci saga kontrabon) yang datang sesudahnya gagal; yang tercocok di
+        # sela pemeriksaan dan klaim, jurnal kas asal yang belum bisa dipastikan, atau pembalik yang gagal → kas tidak
+        # berubah (dipulihkan), kunci dilepas, 409. Urutannya dipakai bersama batal bayar per tagihan (`kas_void_klaim`).
         try:
-            from services import cash_ledger
-            await cash_ledger.ensure_posted(txn["id"])
-            res = await gl.post_durable(
-                "cash_transactions", txn["id"],
-                lambda: gl.post_cash_void(txn["id"], label=txn.get("number", ""), created_by=name, date=tgl),
-                source_type="cash_transaction_void", source_id=txn["id"], field="void_gl_status", raise_on_fail=True)
-            rev = res.get("journal") or ({"id": res["journal_entry_id"]} if res.get("journal_entry_id") else {})
-        except Exception as exc:  # noqa: BLE001 — `void_gl_status=failed` tercatat; kunci dilepas, batal bisa diulang
+            rev = (await kvk.batalkan(txn, token, alasan=alasan, oleh=name, tgl=tgl))["jurnal"]
+        except kvk.KasTidakDibatalkan as exc:
             await _saga.release(COLL, cb_id, token)
-            raise ContraBonConflict(f"Jurnal pembalik kas {txn.get('number') or ''} gagal diterbitkan: "
-                                    f"{str(exc)[:200]}. Tidak ada yang dibatalkan; perbaiki penyebabnya lalu ulangi."
-                                    ) from exc
-        await db.cash_transactions.update_one({"id": txn["id"]}, {"$set": {
-            "status": "void", "updated_at": now_iso(), "void_journal_entry_id": rev.get("id", ""),
-            "void_reason": alasan, "voided_by": name, "voided_at": now_iso()}})
+            raise ContraBonConflict(str(exc)) from exc
     # Pelunasan KAS tiap tagihan dari kas ini (entri potongan non-kas tidak tersentuh).
     nomor = cb.get("number") or ""
     po_ids = set()

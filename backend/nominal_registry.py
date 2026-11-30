@@ -373,7 +373,10 @@ KUNCI_RK_GABUNGAN = frozenset({"piutang", "titipan", "bersih", "saldo_piutang", 
 KUNCI_POSISI_PELANGGAN = frozenset({"piutang", "uang_muka_pesanan", "titipan", "titipan_siap", "titipan_menunggu",
                                     "saldo_kredit", "titipan_total", "bersih", "overdue"})
 KUNCI_PEMASOK_BERSIH = frozenset({"hutang", "uang_muka", "saldo_hutang", "saldo_uang_muka", "bersih", "nota_debit",
-                                  "potongan", "overdue", "due_soon"})
+                                  "potongan", "overdue", "due_soon",
+                                  # G5 perbaikan akhir (C-1) — jaminan vendor biaya: angka kepala & bagian rekening koran
+                                  # (objek `{opening_balance, rows[debit, credit, balance], closing_balance}` ikut tersamar)
+                                  "jaminan", "debit", "credit", "balance", "opening_balance", "closing_balance"})
 
 #: Tinjauan akhir G3 (M-3) — uang baru G3-E (E1 "Catat dari mutasi", E2 aset tetap & penyusutan) terdaftar sejak lahir pada
 #: kelompoknya (`kas_bank` / `laporan_keuangan`, keduanya masih `rencana`: tidak ada yang disamarkan sampai izinnya lahir
@@ -391,10 +394,28 @@ KUNCI_ASET_TETAP = frozenset({"acquisition_cost", "salvage_value", "book_value",
                               # G6-C (AT-2) — pelepasan berdokumen, ADP, kontribusi tagihan
                               "proceeds", "ppn_amount", "gain_loss", "total_received", "receivable", "received",
                               "receivable_outstanding", "in_progress_cost", "disposal_gain_loss", "accumulated"})
+#: G6-A T6 (MK-1) — rekonsiliasi WIP makloon & GR/IR (`makloon_rekon_service`): saldo akun & buku pembantu (laporan
+#: keuangan) dan nilai barang di mitra / nilai WIP per SPK (harga pokok).
+KUNCI_REKON_WIP = frozenset({"saldo_akun", "roll_di_mitra", "terikat_langkah", "roll_yatim", "jasa_murni_tertunda",
+                             "buku_pembantu", "selisih", "nilai_di_mitra", "nilai_wip", "po", "makloon",
+                             "tak_terhubung", "tagihan_jasa_menunggu_faktur", "selisih_makloon",
+                             "potongan_kontrabon"})
+#: G6-A (VB-3) — templat berulang: nominal baris, PPN, total templat, nominal draf terakhir/riwayat draf.
+KUNCI_TEMPLAT = frozenset({"amount", "ppn_amount", "total", "grand_total", "total_debit", "debit", "credit"})
+#: G6-A — daftar periksa tutup buku: angka rupiah di `rincian` butir (rekonsiliasi WIP & GR/IR, hutang per jenis, dana
+#: dalam perjalanan, uang muka, tunai belum disetor) + kalimat "Rp …". `value` butir TIDAK didaftar (kebanyakan hitungan
+#: dokumen; butir rupiah lama — suspense, neraca saldo, stok — dirinci ulang saat kelompok ini aktif, G9-A).
+KUNCI_TUTUP_BUKU = KUNCI_REKON_WIP | frozenset({"total", "saldo", "daftar", "expected_gl", "gl_balance", "unexplained",
+                                               "bills_outstanding", "landed_cost_outstanding", "debit_notes_open"})
+#: G6-A putaran perbaikan 1 (T6 I-1) — butir `wip_makloon_cocok` memuat angka rekonsiliasi yang SAMA dengan
+#: `/finance/closing/wip-makloon` (`rekon_wip`, harga pokok aktif) → disamarkan per butir dengan kelompok yang sama:
+#: rincian, `value`, dan kalimat "Rp …" butir itu (`JENIS[...]["butir"]`).
+KUNCI_BUTIR_REKON_WIP = KUNCI_REKON_WIP | frozenset({"value"})
 
 #: Jenis data → aturan penyamaran. `kelompok` = tuple (disamarkan bila SALAH SATU tersembunyi); `kunci` eksplisit;
 #: `pola` = pakai `POLA_UANG`; `di` = hanya subpohon kunci akar ini (agregator: dasbor, kartu); `teks` = samarkan
-#: "Rp …" di semua teks subpohon itu.
+#: "Rp …" di semua teks subpohon itu; `butir` = {`key` unsur `items` → jenis lain}: unsur itu disamarkan menurut jenis
+#: lain tersebut (kelompoknya sendiri), terlepas dari kelompok jenis induk (daftar periksa tutup buku).
 JENIS: Dict[str, Dict[str, Any]] = {
     "dokumen_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
     "dasbor": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True, "di": ("orders",)},
@@ -447,6 +468,19 @@ JENIS: Dict[str, Dict[str, Any]] = {
     "bukti_kas": {"kelompok": ("kas_bank",), "kunci": KUNCI_KAS_KECIL, "pola": True, "teks": True},   # G5-C (BK-1)
     # G5-B (E7 + VB-4) — uang muka pemasok (dokumen UMP, sisa, pemakaian, uang muka tersedia saat bayar tagihan).
     "uang_muka_pemasok": {"kelompok": ("hutang",), "kunci": KUNCI_UANG_MUKA, "pola": True, "teks": True},
+    # G6-A (MK-1, BR-05) — rekonsiliasi WIP makloon & GR/IR (seksi Tutup Buku) dan daftar periksa tutup buku.
+    "rekon_wip": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": KUNCI_REKON_WIP, "pola": False,
+                  "teks": True},
+    "tutup_buku": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_TUTUP_BUKU, "pola": False, "teks": True,
+                   "butir": {"wip_makloon_cocok": "butir_rekon_wip", "stok_cocok": "butir_nilai_stok"}},
+    "butir_rekon_wip": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": KUNCI_BUTIR_REKON_WIP, "pola": False,
+                        "teks": True},
+    # Putaran perbaikan 1 R1.8 (putusan lead) — butir `stok_cocok`: nilai stok vs akun persediaan = harga pokok.
+    "butir_nilai_stok": {"kelompok": ("laporan_keuangan", "harga_pokok"), "kunci": frozenset({"value"}), "pola": False,
+                         "teks": True},
+    # G6-A (VB-3) — templat berulang: tagihan biaya (hutang) dan jurnal berulang (laporan keuangan).
+    "templat_tagihan": {"kelompok": ("hutang",), "kunci": KUNCI_TEMPLAT, "pola": True, "teks": True},
+    "templat_jurnal": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_TEMPLAT, "pola": True, "teks": True},
 }
 #: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
 #: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
@@ -519,6 +553,10 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/kas-kecil/(pengeluaran|reimbursement)(/|$)", "kas_kecil_dokumen"),   # G5-C (KK-1) — kas kecil
     (r"^/api/bukti-kas(/|$)", "bukti_kas"),   # G5-C (BK-1) — Bukti Kas Keluar/Masuk
     (r"^/api/supplier-prepayments(?!/meta$)(/|$)", "uang_muka_pemasok"),   # G5-B (E7 + VB-4) — uang muka pemasok
+    (r"^/api/finance/closing/wip-makloon$", "rekon_wip"),     # G6-A T6 (MK-1)
+    (r"^/api/finance/closing/checklist$", "tutup_buku"),      # G6-A — butir rupiah daftar periksa
+    (r"^/api/recurring-bills(/|$)", "templat_tagihan"),       # G6-A (VB-3) — templat tagihan berulang
+    (r"^/api/recurring-journals(/|$)", "templat_jurnal"),     # G6-A (VB-3) — templat jurnal berulang
     # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
     (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
     # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.
@@ -627,6 +665,8 @@ EKSPOR: Dict[str, Dict[str, Any]] = {
     "ar_receipts": _e("harga_jual", "piutang"),   # M36 d — nominal kwitansi per pesanan (sama dengan CETAK)
     "cash_allocations": _e("piutang"), "credit_overrides": _e("piutang"),
     "expense_bills": _e("hutang"),   # G4-C T8 — dataset Tagihan Biaya (baris `vendor_bills` berjenis Hutang Biaya)
+    "recurring_bills": _e("hutang"),   # G6-A (VB-3) — templat tagihan berulang (nominal tiap bulan)
+    "recurring_journals": _e("laporan_keuangan"),   # G6-A (VB-3) — templat jurnal berulang
     "store_credit_ledger": _e("piutang"),
     "cash_transactions": _e("kas_bank"), "fund_transfers": _e("kas_bank"), "cash_out_requests": _e("kas_bank"),
     "cash_counts": _e("kas_bank"), "bank_accounts": _e("kas_bank"),

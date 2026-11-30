@@ -116,12 +116,59 @@ export const bayarBanyakConfirmText = ({ count, total, supplier, account, pt }) 
   `Bayar ${count} tagihan senilai ${rpSen(total)} ke ${supplier || "pemasok"} dari ${account} untuk ${pt}? `
   + "Tiap tagihan dicatat sebagai pembayaran sendiri (satu kas keluar dan satu jurnal per tagihan).";
 
-/** Isi `POST /vendor-bills/{id}/pay` satu tagihan (bentuk sama dengan form Bayar pemasok). */
-export function payBodyFor({ amount, method, paidAt, accountId, notes = "", billNumber = "" }) {
+/** Isi `POST /vendor-bills/{id}/pay` satu tagihan (bentuk sama dengan form Bayar pemasok). G5 perbaikan akhir (T5 M2) —
+ * `potongan` (bila ada) = potongan uang muka yang sudah ditampilkan di konfirmasi, dikirim apa adanya. */
+export function payBodyFor({ amount, method, paidAt, accountId, notes = "", billNumber = "", potongan }) {
   const catatan = String(notes || "").trim();
   return { amount: Number(amount), method, paid_at: paidAt, bank_account_id: accountId,
-    notes: catatan || (billNumber ? `Bayar beberapa tagihan sekaligus — ${billNumber}` : "") };
+    notes: catatan || (billNumber ? `Bayar beberapa tagihan sekaligus — ${billNumber}` : ""),
+    ...(potongan === undefined || potongan === null ? {} : { potongan_uang_muka: Number(potongan) }) };
 }
+
+const sen = (v) => Math.round((Number(v) || 0) * 100);
+
+/**
+ * G5 perbaikan akhir (T5 M2, ruling pemimpin) — potongan uang muka yang AKAN diterapkan server per tagihan pada Bayar
+ * banyak (dibayar berurutan; tanpa isian server memakai usulan `ap_payment_service.usulan_potongan`): `pratinjau` = jawaban
+ * `GET /supplier-prepayments/tersedia` per jenis hutang (`{usaha|biaya: {aktif, tersedia, sumber[]}}`). Tiap tagihan memakai
+ * min(sisa kolam, sisa tagihan − kas) bila aktif; nomor sumber dibagi tertua dulu. Jenis tanpa pratinjau dilewati.
+ * → `{ per: {bill_id: {potongan, nomor[]}}, total, nomor[] }`.
+ */
+export function rencanaPotonganBanyak(items, pratinjau) {
+  const kolam = {};
+  for (const [lg, p] of Object.entries(pratinjau || {})) {
+    if (!p) continue;
+    kolam[lg] = { sisa: p.aktif ? sen(p.tersedia) : 0,
+      sumber: (p.sumber || []).map((x) => ({ nomor: x.nomor || "", sisa: sen(x.sisa) })) };
+  }
+  const per = {};
+  let total = 0;
+  const semua = [];
+  for (const it of items || []) {
+    const lg = it.bill?.ap_ledger === "biaya" ? "biaya" : "usaha";
+    const k = kolam[lg];
+    if (!k) continue;
+    const ambil = Math.max(0, Math.min(k.sisa, sen(it.bill?.outstanding) - sen(it.amount)));
+    k.sisa -= ambil;
+    let r = ambil;
+    const nomor = [];
+    for (const s of k.sumber) {
+      if (r <= 0) break;
+      const a = Math.min(s.sisa, r);
+      if (a > 0) { if (s.nomor) nomor.push(s.nomor); s.sisa -= a; r -= a; }
+    }
+    per[it.bill.bill_id] = { potongan: ambil / 100, nomor };
+    total += ambil;
+    nomor.forEach((n) => { if (!semua.includes(n)) semua.push(n); });
+  }
+  return { per, total: total / 100, nomor: semua };
+}
+
+/** Kalimat potongan uang muka untuk konfirmasi Bayar banyak ("" bila tidak ada potongan). */
+export const teksPotonganBanyak = (rencana) => (rencana?.total > 0.005
+  ? ` Dipotong uang muka ${rpSen(rencana.total)}${rencana.nomor?.length ? ` (${rencana.nomor.join(", ")})` : ""} sebagai `
+    + "pelunasan non-kas, di luar kas keluar."
+  : "");
 
 /**
  * Kunci idempoten PER TAGIHAN untuk satu niat "bayar beberapa sekaligus": isi sama (kirim ulang sesudah jaringan putus)
@@ -154,15 +201,17 @@ export function useBatchKeys(prefix = "vbpay") {
 export async function bayarBerurutan({ items, base, keys, post, api, errText = (e) => String(e?.message || e) }) {
   const out = [];
   for (const it of items) {
-    const body = payBodyFor({ ...base, amount: it.amount, billNumber: it.bill.bill_number });
+    const body = payBodyFor({ ...base, amount: it.amount, billNumber: it.bill.bill_number, potongan: it.potongan });
     const key = keys.keyFor(it.bill.bill_id, body);
     try {
       const r = await post(`${api}/vendor-bills/${it.bill.bill_id}/pay`, body, key);
       keys.done(it.bill.bill_id);
       const d = r?.data || {};
+      const dipotong = Number(d.potongan_uang_muka?.nominal) || 0;   // G5 perbaikan akhir (T5 M2)
       out.push({ bill_id: it.bill.bill_id, bill_number: it.bill.bill_number, amount: it.amount, ok: true,
         status: d.status || "", outstanding: Number(d.financials?.outstanding ?? 0),
-        message: `${d.status === "paid" ? "Lunas" : "Dibayar sebagian"}${d.warning ? ` — ${d.warning}` : ""}` });
+        message: `${d.status === "paid" ? "Lunas" : "Dibayar sebagian"}${dipotong > 0 ? ` · dipotong uang muka ${rpSen(dipotong)}` : ""}`
+          + `${d.warning ? ` — ${d.warning}` : ""}` });
     } catch (e) {
       if (e?.response && e.response.status < 500) keys.done(it.bill.bill_id);
       out.push({ bill_id: it.bill.bill_id, bill_number: it.bill.bill_number, amount: it.amount, ok: false,

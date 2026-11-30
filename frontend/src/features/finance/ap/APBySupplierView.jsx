@@ -11,13 +11,19 @@
  * Tagihan), sisa hutang, jatuh tempo terdekat, potongan belum dipakai. Klik baris / [Rincian] → pop-up rincian
  * (`APSupplierDetail`) dengan aksi Bayar per tagihan/kontrabon (`PaySupplierModal`) dan Bayar terpilih
  * (`PayManyBillsModal`). Sumber: `GET /vendor-bills/payables/by-supplier` (izin `vendor_bill.view`).
+ *
+ * G5 perbaikan akhir (I-3, E7 "uang muka tanpa PO/tagihan") — pemasok tanpa tagihan terbuka yang punya Uang Muka Pemasok
+ * dalam proses / bersisa ikut sebagai baris (hutang 0, "n uang muka dalam proses"); tombol bilah **Beri uang muka**
+ * (izin buat UMP jenis hutang mana pun) memilih pemasok mana pun yang boleh dilihat (`GET /suppliers?jenis=semua`) lalu
+ * membuka rinciannya — panel Uang Muka di sana: buat, ajukan, bayar yang disetujui, catat pengembalian.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Building2, Download, Layers, PiggyBank, Truck, Wallet } from "lucide-react";
+import { AlertTriangle, Building2, Download, HandCoins, Layers, PiggyBank, Truck, Wallet } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import ErrorNotice from "../../../components/ErrorNotice";
 import EmptyState, { listStateKind } from "../../../components/EmptyState";
 import DetailModal from "../../../components/DetailModal";
+import FormModal from "../../../components/FormModal";
 import KNSelect from "../../../components/KNSelect";
 import PagedRows from "../../../components/PagedRows";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../../components/ListPageParts";
@@ -29,11 +35,41 @@ import { entityShortById } from "../../../utils/entityLabel";
 import { SupplierCardLink } from "../cards/partyCards";
 import PaySupplierModal from "../payments/PaySupplierModal";
 import APSupplierDetail from "./APSupplierDetail";
+import { BIAYA, USAHA, bolehUmp } from "./supplierPrepaymentShared";
 import PayManyBillsModal from "./PayManyBillsModal";
 import { CSV_PEMASOK, URUTAN, apBucketColumns, filterSupplierRows, lewatLabel, potonganOf, saringanUntuk, sumSupplierRows } from "./apPartyApi";
 
 const sel = "!h-auto !w-auto min-w-[200px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13";
 const TONE = { "1-30": "text-kn-warning-text", "31-60": "text-kn-warning-text", "61-90": "text-kn-danger-text", ">90": "text-kn-danger-text" };
+
+/** G5 perbaikan akhir (I-3) — pilih pemasok (produk atau non-produk yang boleh dilihat) untuk membuka panel Uang Muka. */
+export function PilihPemasokUmp({ onClose, onPilih }) {
+  const [daftar, setDaftar] = useState(null);
+  const [err, setErr] = useState("");
+  const [pilih, setPilih] = useState("");
+  useEffect(() => {
+    let alive = true;
+    axios.get(`${API}/suppliers`, { params: { jenis: "semua" } })
+      .then((r) => { if (alive) setDaftar(Array.isArray(r.data) ? r.data : (r.data?.items || [])); })
+      .catch((e) => { if (alive) { setDaftar([]); setErr(apiErrorText(e, "Daftar pemasok belum bisa dimuat.")); } });
+    return () => { alive = false; };
+  }, []);
+  const aktif = (daftar || []).filter((s) => s.status !== "inactive");
+  const opsi = aktif.map((s) => ({ value: s.id, label: `${s.name}${s.vendor_kind === "non_produk" ? " (non-produk)" : ""}` }));
+  const dipilih = aktif.find((s) => s.id === pilih);
+  return (
+    <FormModal open onClose={onClose} title="Beri uang muka" icon={HandCoins} size="sm" testId="ap-party-ump-pick"
+      subtitle="Uang muka ke pemasok tanpa PO atau tagihan" submitTestId="ap-party-ump-pick-submit" submitLabel="Lanjut"
+      submitDisabled={!dipilih} error={err} onSubmit={() => dipilih && onPilih(dipilih)}>
+      <label className="block text-fs-12">
+        <span className="mb-1 block font-semibold text-kn-text-2">Pemasok</span>
+        <KNSelect data-testid="ap-party-ump-supplier" aria-label="Pemasok" value={pilih} onValueChange={(v) => setPilih(v || "")}
+          options={opsi} searchable className="field" placeholder={daftar ? "Pilih pemasok" : "Memuat pemasok…"} />
+        <span className="mt-1 block text-kn-text-2">Rincian pemasok terbuka; buat uang muka di bagian Uang muka ke pemasok.</span>
+      </label>
+    </FormModal>
+  );
+}
 
 function Cell({ v, k }) {
   const n = Number(v || 0);
@@ -55,6 +91,9 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
   const [notice, setNotice] = useState("");
   const [payOne, setPayOne] = useState(null);      // { type, id }
   const [payMany, setPayMany] = useState(null);    // [bill rows]
+  const [pilihUmp, setPilihUmp] = useState(false);  // G5 perbaikan akhir (I-3)
+  const perms = currentUser?.permissions;
+  const bisaBeriUmp = bolehUmp(perms, USAHA, "create") || bolehUmp(perms, BIAYA, "create");
   const allPt = !selectedEntity || selectedEntity === "all";
   const ptName = entityShortById(entities, selectedEntity, "PT");
 
@@ -122,8 +161,16 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
 
       <div className="mt-3">
         <ListToolbar testId="ap-party-toolbar" count={`${rows.length} pemasok`}
-          actions={<button type="button" className="secondary-button btn-sm whitespace-nowrap" disabled={!rows.length} onClick={unduh}
-            data-testid="ap-party-download"><Download size={13} aria-hidden="true" /> Unduh</button>}>
+          actions={(
+            <>
+              {bisaBeriUmp && (
+                <button type="button" className="secondary-button btn-sm whitespace-nowrap" onClick={() => setPilihUmp(true)}
+                  data-testid="ap-party-ump-new"><HandCoins size={13} aria-hidden="true" /> Beri uang muka</button>
+              )}
+              <button type="button" className="secondary-button btn-sm whitespace-nowrap" disabled={!rows.length} onClick={unduh}
+                data-testid="ap-party-download"><Download size={13} aria-hidden="true" /> Unduh</button>
+            </>
+          )}>
           <SearchInput testId="ap-party-search" placeholder="Cari pemasok / PT…" value={q} onChange={setQ}
             className="min-w-[200px] flex-1 sm:max-w-[300px]" />
           <KNSelect data-testid="ap-party-filter" aria-label="Saringan" value={saring} onValueChange={(v) => setSaring(v || "semua")}
@@ -162,8 +209,10 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
                       <p className="truncate font-semibold"><SupplierCardLink id={r.supplier_id} name={r.supplier_name}
                         perms={currentUser?.permissions} testId={`ap-party-card-${r.supplier_id}`} /></p>
                       <p className="truncate text-fs-12 text-kn-text-2">
-                        PT {r.entity_label} · {r.bill_count} tagihan{r.max_days_past_due > 0 ? ` · telat ${r.max_days_past_due} hari` : ""}
+                        PT {r.entity_label} · {r.bill_count ? `${r.bill_count} tagihan` : "tanpa tagihan terbuka"}
+                        {r.max_days_past_due > 0 ? ` · telat ${r.max_days_past_due} hari` : ""}
                         {r.held_count > 0 ? ` · ${r.held_count} di kontrabon` : ""}
+                        {r.ump_proses > 0 ? ` · ${r.ump_proses} uang muka dalam proses` : ""}
                       </p>
                     </td>
                     {cols.map((b) => <Cell key={b.key} k={b.key} v={r.aging?.[b.key]} />)}
@@ -201,6 +250,14 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
             vendorKind={open?.vendor_kind || ""}
             onPayOne={(t) => setPayOne(t)} onPayMany={(bills) => setPayMany(bills)} />
         </DetailModal>
+      )}
+      {pilihUmp && (
+        <PilihPemasokUmp onClose={() => setPilihUmp(false)}
+          onPilih={(s) => {
+            setPilihUmp(false);
+            buka({ supplier_id: s.id, supplier_name: s.name, vendor_kind: s.vendor_kind || "produk",
+              entity_id: allPt ? "" : selectedEntity });
+          }} />
       )}
       {payOne && (
         <PaySupplierModal target={payOne} onClose={() => setPayOne(null)}

@@ -161,6 +161,11 @@ async def penahan_ubah_jenis(sup: Dict[str, Any], tujuan: str) -> List[Dict[str,
             out.append({"jenis": jenis, "jumlah": n, "kalimat": kalimat.format(n=n)})
     await tambah("kontrabon", "contra_bons", {"supplier_id": sid, "status": {"$nin": list(_CB_SELESAI)}},
                  "{n} kontrabon belum selesai (bayar atau batalkan dulu)")
+    # G6-A (VB-3; rancangan §5.1) — templat tagihan berulang yang masih berjalan akan melahirkan tagihan biaya untuk
+    # pemasok yang jenisnya sudah bukan non-produk.
+    await tambah("templat_berulang", "recurring_templates",
+                 {"vendor_id": sid, "kind": "tagihan", "status": {"$in": ["aktif", "jeda"]}},
+                 "{n} templat tagihan berulang masih berjalan (akhiri dulu)")
     if tujuan == vk.NON_PRODUK:
         await tambah("po", "purchase_orders", {"supplier_id": sid, "status": {"$nin": _po_selesai()}},
                      "{n} PO masih berjalan (selesaikan atau tutup dulu)")

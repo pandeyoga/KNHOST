@@ -52,7 +52,8 @@ PESAN_BEDA = ("Transaksi kas dalam satu bukti harus dari PT, rekening, dan arah 
               "({sebab}).")
 PESAN_SUDAH = "Transaksi kas {nomor} sudah ada di bukti kas {bukti}. Batalkan bukti itu dulu bila mau digabung ulang."
 PESAN_ALASAN = f"Alasan pembatalan wajib diisi (minimal {ALASAN_MIN} huruf)."
-PESAN_MUTASI_BELUM = "Mutasi bank ini belum dicocokkan atau dicatat, jadi belum ada transaksi kas untuk bukti kasnya."
+PESAN_MUTASI_BELUM = ("Mutasi bank ini belum dicocokkan, dicatat, atau dititipkan, jadi belum ada transaksi kas untuk bukti "
+                      "kasnya.")
 
 
 def _galat(status: int, pesan: str) -> HTTPException:
@@ -397,10 +398,20 @@ async def _baris_mutasi(line_id: str, entity_ids: List[str]) -> Dict[str, Any]:
         raise _galat(404, PESAN_MUTASI_TIDAK_ADA) from exc
 
 
+def _id_kas_mutasi(ln: Dict[str, Any]) -> List[str]:
+    """Id kas yang tertaut satu baris mutasi: baris tercocok/dicatat (`matched`) → `allocations[].txn_id`; baris titipan
+    dana (`holding`, G5-fix M-1) → kas masuk titipannya (`holding.cash_txn_id`); selain itu tidak ada kas."""
+    if ln.get("status") == "matched":
+        return [a.get("txn_id") for a in (ln.get("allocations") or []) if a.get("txn_id")]
+    if ln.get("status") == "holding":
+        return [x for x in [(ln.get("holding") or {}).get("cash_txn_id")] if x]
+    return []
+
+
 async def _kas_mutasi(line_id: str, entity_ids: List[str]) -> List[Dict[str, Any]]:
     ln = await _baris_mutasi(line_id, entity_ids)
-    ids = [a.get("txn_id") for a in (ln.get("allocations") or []) if a.get("txn_id")]
-    if ln.get("status") != "matched" or not ids:
+    ids = _id_kas_mutasi(ln)
+    if not ids:
         raise _galat(409, PESAN_MUTASI_BELUM)
     return [k for k in await db.cash_transactions.find({"id": {"$in": ids}}, {"_id": 0}).to_list(None)
             if k.get("status") != "void"]
@@ -415,11 +426,12 @@ async def _bukti_aktif(vids: List[Optional[str]]) -> set:
 
 
 async def untuk_mutasi(line_id: str, entity_ids: List[str]) -> Dict[str, Any]:
-    """Bukti kas untuk kas yang tertaut satu baris mutasi bank (dibaca): daftar bukti aktif + kas yang belum berbukti."""
+    """Bukti kas untuk kas yang tertaut satu baris mutasi bank (dibaca): daftar bukti aktif + kas yang belum berbukti.
+    Baris tercocok/dicatat dan baris titipan dana (`_id_kas_mutasi`)."""
     ln = await _baris_mutasi(line_id, entity_ids)
-    ids = [a.get("txn_id") for a in (ln.get("allocations") or []) if a.get("txn_id")]
+    ids = _id_kas_mutasi(ln)
     kas = [k for k in await db.cash_transactions.find({"id": {"$in": ids}}, {"_id": 0}).to_list(None)
-           if k.get("status") != "void"] if ln.get("status") == "matched" else []
+           if k.get("status") != "void"] if ids else []
     vids = sorted({k.get("bukti_kas_id") for k in kas if k.get("bukti_kas_id")})
     bukti = [_bentuk(d) for d in await db[COLL].find({"id": {"$in": vids}, "status": AKTIF}, {"_id": 0}).to_list(None)]
     aktif = {b["id"] for b in bukti}

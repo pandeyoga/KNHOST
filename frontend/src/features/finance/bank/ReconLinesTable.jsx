@@ -492,7 +492,8 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
                         <Unlink size={12} /> Lepas
                       </button>
                     )}
-                    {lihatBukti && l.status === "matched" && (
+                    {/* G5-fix M-1 — baris titipan dana punya kas masuk sungguhan (BKM) seperti baris tercocok. */}
+                    {lihatBukti && (l.status === "matched" || (l.status === "holding" && !!l.holding?.cash_txn_id)) && (
                       <button type="button" data-testid={`recon-bukti-${l.id}`} className="link-button ml-2"
                         onClick={() => setBuktiLine(l.id)}>Bukti kas</button>
                     )}

@@ -189,14 +189,18 @@ async def vendor_bill_payables_by_supplier(request: Request, entity_id: str = No
     """Keuangan › Hutang › Hutang per Pemasok: satu baris per (pemasok, PT) — jumlah tagihan terbuka, sisa hutang,
     kelompok umur (sama dengan ringkasan Hutang › Tagihan), jatuh tempo terdekat, tagihan yang dipegang kontrabon, dan
     potongan belum dipakai (nota debit + uang muka ke pemasok). Logika: `services/ap_party_service.supplier_rows`.
-    G4-C T8 — tagihan disaring per jenis hutang yang terlihat pelaku + `?ledger=`; baris membawa `vendor_kind`."""
+    G4-C T8 — tagihan disaring per jenis hutang yang terlihat pelaku + `?ledger=`; baris membawa `vendor_kind`.
+    G5 perbaikan akhir (I-3) — pemasok tanpa tagihan terbuka yang punya Uang Muka Pemasok dalam proses / bersisa ikut
+    (jenis hutang UMP yang boleh dilihat pelaku)."""
     _actor = await require_any_permission(request, [("vendor_bill", "view"), ("expense_bill", "view")],
                                           detail=_TOLAK_LIHAT)
     _actor, terlihat, ledger = await _pembaca_tagihan(_actor, ledger)
     from services import ap_party_service as aps
+    from services import supplier_prepayment_service as sps
     ctx = await entity_ctx(request)
     q = resolve_list_scope("vendor_bills", {}, ctx, entity_id)
-    out = await aps.supplier_rows(vk.saring_tagihan(q, terlihat, ledger))
+    ump_lg = tuple(lg for lg in await sps.ledger_terlihat(_actor) if lg in terlihat and (not ledger or lg == ledger))
+    out = await aps.supplier_rows(vk.saring_tagihan(q, terlihat, ledger), ump_ledgers=ump_lg)
     ent_ids = _scope_entity_ids(q)
     out["combined"] = ent_ids is None or len(ent_ids) != 1
     return out
@@ -899,8 +903,14 @@ async def void_vendor_bill_payment(bill_id: str, payment_id: str, payload: Vendo
     tidak dibatalkan per tagihan: dulu kas kontrabon utuh di-void sementara hanya tagihan ini yang terbuka lagi (buku
     besar ≠ buku pembantu). → 409, tanpa tulisan; batalkan di tingkat kontrabon (`contra_bon_service.void_payment`).
 
-    G6-C putaran perbaikan 1 — inti pembatalan (PERIKSA, klaim saga, NB-3, pembalik kas tahan-gagal, pagar selisih/uang
-    muka, G5-B potongan uang muka) pindah ke SATU modul `services/bill_payment_void_service.py`, dipakai juga
+    G6-A putaran perbaikan 1 (putusan pemimpin) — urutan yang sama dengan batal bayar kontrabon: PERIKSA tanpa tulisan
+    (periode & baris pembalik pada `tanggal_pembalik`) → klaim saga TAGIHAN berprasyarat pembayaran ini belum batal →
+    kas diklaim bersyarat (`kas_void_klaim`: pencocok mutasi bank yang datang sesudahnya gagal) → pembalik tahan-gagal →
+    tagihan dibuka bersyarat token kunci + kunci dicabut. Pembalik gagal → kas dipulihkan, tagihan TIDAK dibuka, kunci
+    dilepas, 409 (dulu 500 dengan tagihan sudah terbuka dan kas tanpa pembalik).
+
+    G6-C putaran perbaikan 1 (putusan pemimpin) — SATU layanan batal bayar `services/bill_payment_void_service.py` memuat
+    seluruh urutan di atas (+ pagar selisih/uang muka, G5-B potongan uang muka, veto niat bayar berjalan); dipakai juga
     "Batalkan pencatatan" tagihan biaya dari mutasi."""
     from services import bill_payment_void_service as bpv
     actor = await require_any_permission(request, [("vendor_bill", "pay"), ("expense_bill", "pay")])
@@ -931,6 +941,16 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     from services.makloon_ap_service import alasan_tolak_batal
     if tolak := await alasan_tolak_batal(bill):
         raise HTTPException(status_code=409, detail=tolak)
+    # G6-A T1 (butir parkir tinjauan akhir G4) — tagihan yang dipegang kontrabon aktif tidak dibatalkan dari sini
+    # (kontrabon buntu: bayarnya menolak tagihan batal). Diperiksa dini di sini dan diperiksa ULANG sesudah klaim di bawah
+    # (kontrabon yang lahir di sela; pola perbaikan G4 M-5 di `expense_bill_service.batalkan`).
+    from services import contra_bon_service as _cbs
+
+    def _dipegang(holder: Dict[str, Any]) -> HTTPException:
+        return HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
+                                                      "dulu dari kontrabon.")
+    if holder := await _cbs.active_holder_of(bill_id):
+        raise _dipegang(holder)
     if bill.get("status") == "posted":   # PK-37 (K-03) — pembatalan berjurnal pembalik: PERIKSA periode tanggal pembalik
         # Perbaikan G4 (I-2) — tanggal pembalik = `gl_service.tanggal_pembalik_tagihan` (jurnal asal maju → tanggalnya).
         from services import gl_service as _gl   # nama lokal: fungsi ini mengimpor `gl_service` lagi di bawah
@@ -941,9 +961,14 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     # T-01 Opsi B (INV-ATOMIC-01) — klaim bill sebelum jurnal dibalik + PO disinkronkan;
     # dua "Batalkan" bersamaan tidak membalik jurnal dua kali. Status akhir ditulis finish_set.
     from services import atomic_claim as _saga
-    await _saga.claim("vendor_bills", bill_id, "vendor_bill_cancel",
-                      precondition={"status": bill.get("status"), "amount_paid": {"$not": {"$gt": 0.01}}},
-                      actor=actor["name"])
+    klaim = await _saga.claim("vendor_bills", bill_id, "vendor_bill_cancel",
+                              precondition={"status": bill.get("status"), "amount_paid": {"$not": {"$gt": 0.01}}},
+                              actor=actor["name"])
+    # G6-A T1 — pemegang diperiksa SESUDAH klaim: kontrabon yang lahir sesudah klaim melihat kunci `vendor_bill_cancel`
+    # dan mundur (`contra_bon_service.create`/`_mundur_bila_bentrok`), yang lahir di sela terlihat di sini.
+    if holder := await _cbs.active_holder_of(bill_id):
+        await _saga.release("vendor_bills", bill_id, ((klaim or {}).get(_saga.LOCK) or {}).get("token", ""))
+        raise _dipegang(holder)
     # S#074 (VB-CANCEL-GL): balik jurnal bila bill sudah posted (kembalikan saldo Hutang/GR-IR/PPN)
     if bill.get("status") == "posted":
         from services import gl_service

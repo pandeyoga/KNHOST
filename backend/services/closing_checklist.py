@@ -154,13 +154,39 @@ async def _stok_cocok(k: Konteks) -> Dict[str, Any]:
     return _hasil("ok" if row.get("reconciled") else "warning", row.get("difference"), teks)
 
 
+# G6-A T6 (MK-1; laporan 15 N9-03) — WIP makloon 1-1350 dan GR/IR 2-1150 (akun kontrol sejak G6-A T5) dibanding buku
+# pembantunya (`makloon_rekon_service`, keadaan hari ini seperti `stok_cocok`). `value` = jumlah selisih rupiah.
+@butir("wip_makloon_cocok", "Saldo WIP makloon & GR/IR sama dengan buku pembantunya",
+       {"view": "closing", "preset": {"seksi": "wip-makloon"}})
+async def _wip_makloon_cocok(k: Konteks) -> Dict[str, Any]:
+    from services import makloon_rekon_service as mrs
+    r = await mrs.rekonsiliasi(k.entity_id)
+    w, g = r["wip"], r["gr_ir"]
+    teks_w = (f"WIP makloon {w['akun']}: buku {rupiah(w['saldo_akun'])} · barang di mitra + jasa tertunda "
+              f"{rupiah(w['buku_pembantu'])} · selisih {rupiah(w['selisih'])}")
+    teks_g = (f"GR/IR {g['akun']}: tak terhubung ke PO/SPK {rupiah(g['tak_terhubung'])} · jasa makloon diterima vs "
+              f"tagihan menunggu faktur selisih {rupiah(g['selisih_makloon'])}")
+    # Spesifikasi T6 (putaran perbaikan 1) — nilai = jumlah selisih dalam rupiah (|WIP| + |GR/IR|, akun di luar toleransi
+    # saja); disamarkan bersama rincian & kalimat untuk pelaku tanpa izin harga pokok (`nominal_registry` butir_rekon_wip).
+    nilai_sen = sum(abs(to_cents(b["selisih"])) for b in (w, g) if not b["cocok"])
+    rincian = {"wip": w, "gr_ir": g}
+    return {**_hasil("ok" if not nilai_sen else "warning", from_cents(nilai_sen),
+                     f"{teks_w} — {teks_g} (keadaan hari ini)."), "rincian": rincian}
+
+
 @butir("bank_cocok", "Mutasi bank sampai akhir periode sudah dicocokkan", {"view": "bank-reconciliation", "preset": None})
 async def _bank_cocok(k: Konteks) -> Dict[str, Any]:
-    n = await db.bank_statement_lines.count_documents({"entity_id": k.entity_id, "status": "unmatched",
-                                                       "stmt_date": {"$lte": gl._gl_day_end(k.end)}})
+    q = {"entity_id": k.entity_id, "status": "unmatched", "stmt_date": {"$lte": gl._gl_day_end(k.end)}}
+    n = await db.bank_statement_lines.count_documents(q)
     if not n:
         return _hasil("ok", 0, f"Tidak ada mutasi bank sampai {_tgl(k.end)} yang belum dicocokkan.")
-    return _hasil("warning", n, f"{n} mutasi bank sampai {_tgl(k.end)} belum dicocokkan.")
+    # G6-A T7 (laporan 14 RB-05) — mutasi KELUAR yang belum dicocokkan = pengeluaran yang belum dicatat (kas/jurnalnya
+    # belum ada); disebut terpisah. Hitungan butir tidak berubah.
+    keluar = await db.bank_statement_lines.count_documents({**q, "direction": "out"})
+    teks_keluar = (f" {keluar} mutasi keluar di antaranya belum dicatat (catat dari baris mutasi di Rekonsiliasi Bank)."
+                   if keluar else "")
+    return {**_hasil("warning", n, f"{n} mutasi bank sampai {_tgl(k.end)} belum dicocokkan.{teks_keluar}"),
+            "rincian": {"keluar": keluar, "masuk": n - keluar}}
 
 
 # Kas & Bank 1 (Tugas 4, spesifikasi §5.2) — Pindah Dana dua tahap yang uangnya masih di jalan per akhir periode, dan
@@ -185,6 +211,86 @@ async def _dana_dalam_perjalanan(k: Konteks) -> Dict[str, Any]:
     teks_dok = (f"{dok['jumlah']} Pindah Dana masih dalam perjalanan per {_tgl(k.end)} ({rupiah(dok['total'])}: "
                 f"{rinci}) — catat Terima saat dana masuk rekening tujuan. " if dok["jumlah"] else "")
     return {**_hasil("warning", dok["jumlah"], teks_dok + teks_saldo), "rincian": rincian}
+
+
+# ── G6-A T7 (09-BR-05 / B10, laporan 14 §6) — kas yang masih menunggu keputusan, tunai belum disetor, reimbursement ──
+NOMOR_DISEBUT = 5   # nomor dokumen yang ditulis di kalimat butir (sisanya "…"; lengkapnya di `rincian`)
+
+
+def _sebut(nomor: List[str]) -> str:
+    return ", ".join(nomor[:NOMOR_DISEBUT]) + (" …" if len(nomor) > NOMOR_DISEBUT else "")
+
+
+async def _nomor(coll: str, q: Dict[str, Any]) -> List[str]:
+    return [str(d.get("number") or d.get("id") or "") async for d in db[coll].find(q, {"_id": 0, "number": 1, "id": 1})]
+
+
+#: (koleksi, field tanggal, label) — dokumen kas yang menunggu orang kedua (`approval_backlog_service.QUEUES`).
+KAS_MENUNGGU = (("cash_out_requests", "txn_date", "kas keluar manual (PKK)"),
+                ("cash_counts", "tanggal", "selisih opname kas"),
+                ("petty_expenses", "tanggal", "pengeluaran kas kecil"))
+
+
+@butir("kas_menunggu", "Tidak ada kas yang menunggu persetujuan",
+       {"view": "cash-management", "preset": {"status": "menunggu_persetujuan"}})
+async def _kas_menunggu(k: Konteks) -> Dict[str, Any]:
+    per: Dict[str, List[str]] = {}
+    for coll, fld, label in KAS_MENUNGGU:
+        nomor = await _nomor(coll, {"entity_id": k.entity_id, "status": "menunggu_persetujuan",
+                                    fld: {"$lte": gl._gl_day_end(k.end)}})
+        if nomor:
+            per[label] = nomor
+    total = sum(len(v) for v in per.values())
+    rincian = {label: {"jumlah": len(v), "nomor": v} for label, v in per.items()}
+    if not total:
+        return {**_hasil("ok", 0, f"Tidak ada kas bertanggal sampai {_tgl(k.end)} yang menunggu persetujuan."),
+                "rincian": rincian}
+    teks = "; ".join(f"{len(v)} {label}: {_sebut(v)}" for label, v in per.items())
+    return {**_hasil("warning", total, f"Menunggu persetujuan orang kedua — {teks}. Putuskan di Persetujuan Saya "
+                                       "sebelum menutup buku."), "rincian": rincian}
+
+
+@butir("tunai_belum_disetor", "Tunai yang dipegang pencatat sudah disetor", {"view": "cash-holdings", "preset": None})
+async def _tunai_belum_disetor(k: Konteks) -> Dict[str, Any]:
+    from services import cash_holding_service as chs
+    titipan: List[str] = []
+    sisa_sen = 0
+    async for h in db.cash_holdings.find({"entity_id": k.entity_id, "status": {"$in": list(chs.TERBUKA)},
+                                          "received_at": {"$lte": gl._gl_day_end(k.end)}},
+                                         {"_id": 0, "number": 1, "id": 1, "amount": 1, "deposited_amount": 1}):
+        titipan.append(str(h.get("number") or h.get("id") or ""))
+        sisa_sen += to_cents(float(h.get("amount") or 0)) - to_cents(float(h.get("deposited_amount") or 0))
+    setoran: List[str] = []
+    setoran_sen = 0
+    async for d in db.cash_deposits.find({"entity_id": k.entity_id, "status": chs.DIAJUKAN},
+                                         {"_id": 0, "number": 1, "id": 1, "amount": 1}):
+        setoran.append(str(d.get("number") or d.get("id") or ""))
+        setoran_sen += to_cents(float(d.get("amount") or 0))
+    rincian = {"titipan": {"jumlah": len(titipan), "nomor": titipan, "total": from_cents(sisa_sen)},
+               "setoran": {"jumlah": len(setoran), "nomor": setoran, "total": from_cents(setoran_sen)}}
+    n = len(titipan) + len(setoran)
+    if not n:
+        return {**_hasil("ok", 0, f"Tidak ada tunai titipan sampai {_tgl(k.end)} yang belum disetor."),
+                "rincian": rincian}
+    bagian = []
+    if titipan:
+        bagian.append(f"{len(titipan)} titipan tunai belum disetor ({rupiah(from_cents(sisa_sen))}): {_sebut(titipan)}")
+    if setoran:
+        bagian.append(f"{len(setoran)} setoran belum diterima kasir ({rupiah(from_cents(setoran_sen))}): "
+                      f"{_sebut(setoran)}")
+    return {**_hasil("warning", n, "; ".join(bagian) + " (keadaan hari ini)."), "rincian": rincian}
+
+
+@butir("reimbursement_belum_dibayar", "Reimbursement yang disetujui sudah dibayar",
+       {"view": "petty-cash", "preset": {"bagian": "reimbursement", "status": "belum_dibayar"}})
+async def _reimbursement_belum_dibayar(k: Konteks) -> Dict[str, Any]:
+    from services import reimbursement_service as rs
+    nomor = await _nomor(rs.COLL, {"entity_id": k.entity_id, "status": rs.DISETUJUI, "hutang.status": "open"})
+    if not nomor:
+        return _hasil("ok", 0, "Tidak ada reimbursement disetujui yang belum dibayar.")
+    return {**_hasil("warning", len(nomor), f"{len(nomor)} reimbursement disetujui belum dibayar (hutang reimburse "
+                                            f"karyawan): {_sebut(nomor)} (keadaan hari ini)."),
+            "rincian": {"jumlah": len(nomor), "nomor": nomor}}
 
 
 # Kas & Bank 4 (Tugas 3, spesifikasi §5.5) — saldo akun uang muka (1-1400 uang muka karyawan; akun uang muka pemasok
@@ -253,6 +359,58 @@ async def _uang_muka_cocok(k: Konteks) -> Dict[str, Any]:
                                    teks_lewat, teks_ump, teks_gagal) if x)
     jumlah = len(beda) + len(lewat) + len(pakai_gagal)
     return {**_hasil("warning" if masalah else "ok", jumlah, kalimat), "rincian": rincian}
+
+
+# G6-A T7 (09-DP-05, 09-BR-05) — Hutang Usaha 2-1100 dan Hutang Biaya 2-1120 dicocokkan PER JENIS dengan sisa tagihannya
+# (rumus satu sumber dengan Hutang › Tagihan: `routers.vendor_bills._ap_reconciliation[_biaya]`, pembaca tagihan terbuka
+# `vendor_bill_service.open_payables`). Keadaan hari ini (tagihan tidak punya potret per tanggal). `value` = jenis berselisih.
+@butir("hutang_cocok", "Saldo hutang usaha & hutang biaya sama dengan sisa tagihannya",
+       {"view": "vendor-bills", "preset": None})
+async def _hutang_cocok(k: Konteks) -> Dict[str, Any]:
+    from routers.vendor_bills import _ap_reconciliation, _ap_reconciliation_biaya
+    from services import vendor_kind as vk
+    from services.nilai_pengaturan import nilai
+    from services.vendor_bill_service import open_payables
+    tol = to_cents(float(await nilai("finance.rounding_tolerance_rupiah", k.entity_id)))
+    sen = {vk.USAHA: 0, vk.BIAYA: 0}
+    for item in await open_payables({"entity_id": k.entity_id}):
+        sen[vk.ledger_tagihan(item["bill"])] += to_cents(item["fin"]["outstanding"])
+    rincian = {vk.USAHA: await _ap_reconciliation([k.entity_id], sen[vk.USAHA]),
+               vk.BIAYA: await _ap_reconciliation_biaya([k.entity_id], sen[vk.BIAYA])}
+    beda = [j for j, r in rincian.items() if abs(to_cents(r["unexplained"])) > tol]
+    teks = " — ".join(f"{vk.LABEL_LEDGER[j]}: buku {rupiah(r['gl_balance'])} · seharusnya {rupiah(r['expected_gl'])} "
+                      f"(sisa tagihan {rupiah(r['bills_outstanding'])}) · selisih {rupiah(r['unexplained'])}"
+                      for j, r in rincian.items())
+    return {**_hasil("warning" if beda else "ok", len(beda), f"{teks} (keadaan hari ini)."), "rincian": rincian}
+
+
+# G6-A T9 (VB-3, M23; 09-DP-06) — draf tagihan/jurnal berulang untuk periode ini yang belum diajukan/diputus, termasuk
+# draf periode tertutup yang dipindah ke periode ini (`dipindah_dari`). `value` = jumlah draf.
+@butir("draf_berulang", "Draf tagihan & jurnal berulang periode ini sudah diproses",
+       {"view": "recurring-bills", "preset": None})
+async def _draf_berulang(k: Konteks) -> Dict[str, Any]:
+    bulan = {"$gte": k.start[:7], "$lte": k.end[:7]}
+    tgl = {"$gte": k.start, "$lte": gl._gl_day_end(k.end)}
+    per: Dict[str, List[str]] = {}
+    dipindah = 0
+    for coll, status, nomor, tanggal, label in (
+            ("vendor_bills", ["draft", "pending_approval"], "bill_number", "bill_date", "tagihan biaya"),
+            ("journal_proposals", ["draft", "pending"], "id", "payload.date", "usulan jurnal")):
+        async for d in db[coll].find({"entity_id": k.entity_id, "recurring_template_id": {"$exists": True, "$ne": ""},
+                                      "status": {"$in": status},
+                                      "$or": [{"period": bulan}, {tanggal: tgl}]},
+                                     {"_id": 0, nomor: 1, "id": 1, "recurring_name": 1, "dipindah_dari": 1}):
+            per.setdefault(label, []).append(f"{d.get('recurring_name') or ''} ({d.get(nomor) or d.get('id')})".strip())
+            dipindah += 1 if d.get("dipindah_dari") else 0
+    total = sum(len(v) for v in per.values())
+    rincian = {label: {"jumlah": len(v), "nomor": v} for label, v in per.items()}
+    rincian["dipindah_dari_periode_tertutup"] = dipindah
+    if not total:
+        return {**_hasil("ok", 0, "Tidak ada draf tagihan atau jurnal berulang periode ini yang tertunda."),
+                "rincian": rincian}
+    teks = "; ".join(f"{len(v)} {label}: {_sebut(v)}" for label, v in per.items())
+    tambah = (f" {dipindah} di antaranya dipindah dari periode yang sudah ditutup." if dipindah else "")
+    return {**_hasil("warning", total, f"Draf berulang belum diajukan/diputus — {teks}.{tambah}"), "rincian": rincian}
 
 
 async def _sisa_dokumen_antar_pt(entity_id: str) -> Dict[str, int]:

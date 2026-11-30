@@ -9,10 +9,15 @@
  * jaringan putus tidak menggandakan kas. Hasil per tagihan tampil di form (Lunas · Dibayar sebagian · galat server);
  * yang gagal bisa diulang dengan kunci yang sama. Tidak ada aturan bisnis baru: selisih, toleransi, kontrabon pemegang,
  * periode tertutup — semuanya diputus pintu bayar itu.
+ *
+ * G5 perbaikan akhir (T5 M2, ruling pemimpin) — potongan uang muka pemasok yang akan diterapkan server dihitung dari
+ * pratinjau server yang sama dengan form Bayar (`GET /supplier-prepayments/tersedia`, per jenis hutang), ditulis di form
+ * dan di konfirmasi (nominal + nomor UMP), lalu dikirim apa adanya per tagihan (`potongan_uang_muka`) — tidak ada potongan
+ * diam-diam. Pratinjau gagal dimuat → bayar ditahan (berkalimat).
  */
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Banknote, Building2, AlertTriangle } from "lucide-react";
-import { API } from "../../../services/apiClient";
+import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
 import KNDatePicker from "../../../components/KNDatePicker";
 import KNSelect from "../../../components/KNSelect";
@@ -27,7 +32,10 @@ import { usePaymentMethods } from "../../../config/paymentMethods";
 import { askConfirm } from "../../../services/confirmService";
 import { NO_ACCOUNT_TEXT, accountLabel, useApPayment } from "../../purchasing/apPayment";
 import { rpSen } from "../payments/PaySupplierModal";
-import { bayarBanyakConfirmText, bayarBerurutan, cekBayarBanyak, ringkasHasil, useBatchKeys } from "./apPartyApi";
+import { bayarBanyakConfirmText, bayarBerurutan, cekBayarBanyak, rencanaPotonganBanyak, ringkasHasil, teksPotonganBanyak,
+  useBatchKeys } from "./apPartyApi";
+
+export const TEKS_PRATINJAU_GAGAL = "Pratinjau uang muka pemasok belum termuat — tutup lalu buka lagi sebelum membayar.";
 
 export default function PayManyBillsModal({ supplierName, entityId, ptName, bills, allPt = false, onClose, onDone }) {
   const [amounts, setAmounts] = useState(() => Object.fromEntries((bills || []).map((b) => [b.bill_id,
@@ -58,7 +66,22 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
     const v = parseDecimal(amounts[b.bill_id]);
     return [b.bill_id, Number.isFinite(v) ? v : 0];
   })), [pending, amounts]);
-  const cek = cekBayarBanyak(pending, parsed, { accountId, allPt });
+  // G5 perbaikan akhir (T5 M2) — pratinjau uang muka per jenis hutang (tagihan pertama tiap jenis; satu pemasok, satu PT).
+  const [pratinjau, setPratinjau] = useState({});
+  const [pratinjauGagal, setPratinjauGagal] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const per = {};
+    (bills || []).forEach((b) => { const lg = b.ap_ledger === "biaya" ? "biaya" : "usaha"; if (!per[lg]) per[lg] = b.bill_id; });
+    Promise.all(Object.entries(per).map(([lg, bid]) => axios.get(`${API}/supplier-prepayments/tersedia`,
+      { params: { bill_id: bid, amount: 0 } }).then((r) => [lg, r.data])))
+      .then((pairs) => { if (alive) setPratinjau(Object.fromEntries(pairs)); })
+      .catch(() => { if (alive) setPratinjauGagal(true); });
+    return () => { alive = false; };
+  }, [bills]);
+  const cek0 = cekBayarBanyak(pending, parsed, { accountId, allPt });
+  const rencana = rencanaPotonganBanyak(cek0.items, pratinjau);
+  const cek = { ...cek0, blok: cek0.blok || (pratinjauGagal ? TEKS_PRATINJAU_GAGAL : "") };
   const selesai = results && !pending.length;
 
   async function bayar() {
@@ -70,12 +93,13 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
       const ok = await askConfirm({
         title: "Bayar beberapa tagihan",
         message: bayarBanyakConfirmText({ count: cek.items.length, total: cek.total, supplier: supplierName,
-          account: accLabel, pt: ptName }) + (info ? ` ${info}` : ""),
+          account: accLabel, pt: ptName }) + teksPotonganBanyak(rencana) + (info ? ` ${info}` : ""),
         confirmLabel: "Ya, bayar", cancelLabel: "Batal", testId: "pay-many-confirm",
       });
       if (!ok) return;
       setSaving(true); setErr("");
-      const out = await bayarBerurutan({ items: cek.items, base: { method, paidAt, accountId, notes }, keys,
+      const items = cek.items.map((it) => ({ ...it, potongan: rencana.per[it.bill.bill_id]?.potongan }));
+      const out = await bayarBerurutan({ items, base: { method, paidAt, accountId, notes }, keys,
         post: moneyPost, api: API, errText: (e) => apiErrorText(e, "Pembayaran belum bisa dicatat.") });
       const prev = (results || []).filter((r) => r.ok);
       const all = [...prev, ...out];
@@ -182,6 +206,13 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
                 </tfoot>
               </table>
             </div>
+            {rencana.total > 0.005 && (
+              <p className="text-fs-12 text-kn-text-2" data-testid="pay-many-advance">
+                Uang muka pemasok dipotong otomatis {rpSen(rencana.total)}
+                {rencana.nomor.length ? ` (${rencana.nomor.join(", ")})` : ""}, berurutan per tagihan — pelunasan non-kas di
+                luar total kas di atas.
+              </p>
+            )}
             {cek.items.some((it) => it.info) && (
               <p className="text-fs-12 text-kn-warning-text" data-testid="pay-many-variance-note">
                 {cek.items.map((it) => it.info).filter(Boolean).join(" ")}

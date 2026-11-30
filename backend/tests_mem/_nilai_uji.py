@@ -5,7 +5,8 @@ tidak diubah. Bedanya: kunci daftar dan tabel kini benar-benar diubah (dulu hany
 `calon_lain` memberi calon berurutan — bentuk spesifikasi KF-T8 dulu, lalu bentuk cadangan, terakhir bawaan registry:
 
   `list`                 tambah satu butir sah (pilihan / peran / bulat menaik / teks; `value_format="regex"` → butir
-                         `"uji\\d+"`) · cadangan: buang butir terakhir
+                         `"uji\\d+"`) · cadangan: buang butir terakhir · daftar `lengkap` (G5-fix M-6: hanya urutan) →
+                         tukar dua butir terakhir (membuang butir = nilai tak sah)
   `table` ber-`columns`  tambah satu baris berisi bawaan kolom (kolom pilihan yang bawaannya sudah dipakai baris lain
                          → pilihan pertama yang belum dipakai) · cadangan: buang baris terakhir
   `table` peta           tambah pasangan `"UJI": 1` (nilai mengikuti tipe kolom nilai: pilihan → pilihan pertama) ·
@@ -102,6 +103,8 @@ def _butir_baru(e: Dict[str, Any], base: List[Any]) -> Any:
 
 def _daftar_lain(e: Dict[str, Any], base: Any) -> List[Any]:
     base = list(base if isinstance(base, list) else (e.get("default") or []))
+    if e.get("lengkap"):   # G5-fix M-6 — semua pilihan wajib ada: nilai lain = urutan lain
+        return [base[:-2] + [base[-1], base[-2]]] if len(base) >= 2 else []
     out: List[Any] = []
     baru = _butir_baru(e, base)
     if baru is not TAK_ADA:
@@ -306,6 +309,8 @@ def nilai_tak_sah(e: Dict[str, Any]) -> List[Any]:
             out.append(["("])
         elif items in ("options", "roles"):
             out.append(["__tidak_ada__"])
+            if e.get("lengkap") and e.get("default"):   # G5-fix M-6 — daftar urutan tanpa satu pilihan
+                out.append(list(e["default"])[:-1])
         elif items == "int_asc":
             out.append([0])
         elif items == "text":

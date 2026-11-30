@@ -255,6 +255,20 @@ describe("Rekonsiliasi Bank & rincian jurnal", () => {
     expect(q(host, "bukti-kas-buat")).not.toBeNull();
   });
 
+  test("G5-fix M-1: baris titipan dana (kas masuk titipan) punya tombol Bukti kas; titipan tanpa kas tidak", async () => {
+    routeGet({ "/bukti-kas/mutasi/stl_3": { line_id: "stl_3", status: "holding", bukti: [],
+      kas_belum: [{ ...ITEM("cash_07", 350000), direction: "in" }], bisa_buat: true } });
+    const titip = (id, cash) => LINE(id, "holding", { direction: "in", amount: 350000, holding_remaining: 350000,
+      holding: cash ? { cash_txn_id: cash, cash_number: "KSC/CASH-0007" } : {} });
+    const props = { lines: [titip("stl_3", "cash_07"), titip("stl_4", "")], busy: "", onAction: () => {},
+      onOpenMatch: () => {}, onReload: () => {}, onError: () => {}, onNotify: () => {}, canEdit: false, userId: "usr_fin" };
+    const host = await mount(<ReconLinesTable {...props} perms={{ cash: ["view"], cash_voucher: ["view", "create"] }} />);
+    expect(q(host, "recon-bukti-stl_4")).toBeNull();
+    await click(q(host, "recon-bukti-stl_3"));
+    expect(mockGet).toHaveBeenCalledWith("/api/bukti-kas/mutasi/stl_3");
+    expect(q(host, "bukti-kas-buat")).not.toBeNull();
+  });
+
   test("jurnal kas + currentUser berizin → Bukti Kas Keluar dari registri (cetak cepat disembunyikan); tanpa currentUser = cetak cepat", async () => {
     const JE = { id: "je_1", number: "JE-0042", date: "2026-11-30", description: "Kas keluar", created_by: "Fina",
       source_type: "cash_transaction", source_id: "cash_07", entity_id: "ent_ksc", source_doc: null, total_debit: 41600, total_credit: 41600,

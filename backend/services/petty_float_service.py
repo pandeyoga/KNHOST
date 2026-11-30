@@ -120,6 +120,10 @@ def pesan_pemegang(nama: str, pemegang: Optional[Dict[str, Any]]) -> str:
         nomor = f" {pemegang['nomor']}" if pemegang.get("nomor") else ""
         return (f"Rekening kas kecil {nama} sedang dipakai mencatat pengeluaran{nomor}. Tunggu sebentar lalu "
                 "ulangi.")
+    if pemegang.get("jenis") == "reimbursement":   # G5-fix I-2 — Bayar reimbursement dari rekening kas kecil
+        nomor = f" {pemegang['nomor']}" if pemegang.get("nomor") else ""
+        return (f"Rekening kas kecil {nama} sedang dipakai membayar reimbursement{nomor}. Tunggu sebentar lalu "
+                "ulangi.")
     return pesan_diproses(nama)
 
 

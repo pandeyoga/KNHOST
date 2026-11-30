@@ -393,15 +393,29 @@ K_URUTAN_SUMBER_HASIL = "makloon.urutan_sumber_hasil"
 SUMBER_HASIL = ("kontrak_artikel", "mitra_artikel", "kontrak", "mitra_tahap", "artikel_tahap", "tahap", "resep")
 
 
+def lengkapi_urutan(urutan: Optional[List[str]]) -> List[str]:
+    """G5-fix (M-6) — urutan tingkat yang LENGKAP: butir tak dikenal/kembar dibuang, tingkat yang tidak tercantum
+    ditambahkan di akhir menurut urutan bawaan (`SUMBER_HASIL`). Pengaturan hanya mengatur urutan (`lengkap=True` di
+    registri menolak daftar tak lengkap saat disimpan); ini menjaga nilai lama / pemanggil langsung supaya kontrak mitra
+    (O12-1) tidak pernah hilang diam-diam. None / kosong = urutan bawaan."""
+    ada = [x for x in dict.fromkeys(urutan or []) if x in SUMBER_HASIL]
+    return ada + [x for x in SUMBER_HASIL if x not in ada]
+
+
 async def urutan_sumber_hasil(entity_id: str, tanggal: str = "") -> List[str]:
-    """Urutan tingkat yang berlaku di PT pada `tanggal` (kosong = hari ini). Galat baca → bawaan registri (KF-06)."""
+    """Urutan tingkat yang berlaku di PT pada `tanggal` (kosong = hari ini). Galat baca → bawaan registri (KF-06).
+    Nilai tak lengkap (tersimpan sebelum G5-fix M-6) dilengkapi `lengkapi_urutan` dan dicatat di log."""
     from services import config_resolver
     import config_registry
     try:
         v = await config_resolver.nilai_pada(K_URUTAN_SUMBER_HASIL, {"entity_id": entity_id or ""}, tanggal or None)
     except Exception:  # noqa: BLE001
         v = config_registry.require(K_URUTAN_SUMBER_HASIL)["default"]
-    return [x for x in dict.fromkeys(v or []) if x in SUMBER_HASIL]
+    hasil = lengkapi_urutan(v)
+    if [x for x in dict.fromkeys(v or []) if x in SUMBER_HASIL] != hasil:
+        logger.warning("[makloon] %s PT %s tidak lengkap (%s) — dilengkapi menjadi %s", K_URUTAN_SUMBER_HASIL,
+                       entity_id, v, hasil)
+    return hasil
 
 
 def _label_aturan(row: Dict[str, Any]) -> str:
@@ -429,7 +443,7 @@ def resolve_shrink_yield(s: Dict[str, Any], rcp: Dict[str, Any], contract: Optio
     didahulukan (perilaku lama). `aturan`/`urutan` kosong = persis perilaku sebelum paket ini.
     Mengembalikan `{shrink, shrink_src, yield_factor, yield_reason, byproduct_pct, sumber}`."""
     aturan = aturan or {}
-    urutan = list(SUMBER_HASIL) if urutan is None else list(urutan)
+    urutan = lengkapi_urutan(urutan)   # G5-fix (M-6) — tidak ada tingkat yang terbuang (kontrak tidak hilang diam-diam)
     calon: Dict[str, Dict[str, tuple]] = {}
     if contract:
         t = "kontrak_artikel" if contract.get("product_id") else "kontrak"

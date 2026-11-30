@@ -389,6 +389,25 @@ describe("Kas Kecil › Reimbursement", () => {
     expect(teks(q(host, "rmb-toast"))).toContain("dibayar ke Ani Kasir");
   });
 
+  test("G5-fix I-2: dibayar dari kas kecil melebihi saldo (peringatkan) → peringatan di toast dan rincian", async () => {
+    const ingat = "Saldo buku Kas Kecil KSC hanya Rp 50.000, kurang dari pembayaran reimbursement Rp 200.000: saldo buku kas "
+      + "kecil jadi minus. Periksa saldo di Rekening & Saldo atau isi ulang kas kecil.";
+    const doc = RMB("rmb_6", { status: "disetujui", gl_status: "posted", hutang: { amount: 200000, status: "open" },
+      hutang_label: "Belum dibayar" });
+    const dibayar = { ...doc, hutang: { amount: 200000, status: "paid", saldo_peringatan: ingat }, hutang_label: "Dibayar" };
+    let sudah = false;
+    routeGet({ "/expense-categories": KAT, "/kas-kecil/reimbursement": () => RMB_LIST([sudah ? dibayar : doc]),
+      "/kas-kecil/reimbursement/rmb_6": dibayar, "/bank-accounts": REK });
+    mockPost.mockImplementation(async () => { sudah = true; return { data: dibayar }; });
+    const host = await kasKecil(user({ reimbursement: ["view", "pay"] }, "usr_fin", "Fina"));
+    await click(q(host, "rmb-pay-rmb_6"));
+    await submit(host, "rmb-pay-submit");
+    expect(posts("/rmb_6/bayar")).toHaveLength(1);
+    expect(teks(q(host, "rmb-toast"))).toContain("jadi minus");
+    await click(q(host, "rmb-open-rmb_6"));
+    expect(teks(q(host, "rmb-saldo-peringatan"))).toBe(ingat);
+  });
+
   test("slip gaji: status masukan gaji di rincian; Anulir beralasan untuk reimbursement.void", async () => {
     const doc = RMB("rmb_3", { status: "disetujui", cara_bayar: "slip_gaji", cara_bayar_label: "Lewat slip gaji",
       periode_gaji: "2026-12", gl_status: "posted", journal_entry_number: "JE-0050",

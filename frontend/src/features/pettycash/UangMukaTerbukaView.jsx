@@ -8,6 +8,8 @@
  *    kembali): pemegang, nomor PD, keperluan, dicairkan, sudah di-LPJ, sisa di tangan, tenggat LPJ; jumlah per pemegang.
  *  · **Uang muka pemasok** — buku pembantu per pemasok (`TabelPemasok`, bentuk sama dengan alat pindah saldo) +
  *    keterangan kartu pemasok.
+ *  · G5 perbaikan akhir (T4 M1) — **Uang muka & jaminan vendor biaya** (kolam biaya, akun 1-1420): buku pembantu per
+ *    vendor non-produk, tampil bila server mengirim baris akunnya (PT memakai tagihan biaya atau saldonya tidak nol).
  *  · Tautan **Pindah saldo uang muka pemasok** (tab tersembunyi `uang-muka-pemasok`) untuk pemegang Akuntansi tingkat
  *    kelola — tempat Finance memisah uang muka pemasok PT ini dari 1-1400.
  * Nomor PD = `DocLink` jenis `cash_advance` (pola UI §1 butir 8; jenis itu belum di registri pratinjau → teks biasa).
@@ -28,7 +30,8 @@ import { TenggatBadge, tenggatLencana } from "./pettyCashShared";
 const rp = (v) => formatCurrency(Number(v) || 0);
 const ada = (v) => Math.abs(Number(v) || 0) >= 0.005;
 /** Isi akun (`akun[].isi` server) → kata. */
-const ISI = { karyawan: "uang muka karyawan", pemasok: "uang muka pemasok" };
+const ISI = { karyawan: "uang muka karyawan", pemasok: "uang muka pemasok",
+  vendor_biaya: "uang muka & jaminan vendor biaya" };   // G5 perbaikan akhir (T4 M1) — kolam biaya 1-1420
 export const isiAkun = (isi) => (isi || []).map((x) => ISI[x] || x).join(" + ");
 
 export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
@@ -128,6 +131,16 @@ export default function UangMukaTerbukaView({ currentUser, selectedEntity }) {
               <KeteranganKartu info={data.pemasok.advance_balance_info || []} testId="umt-card-info" />
             </div>
           </section>
+          {(data.akun || []).some((a) => (a.isi || []).includes("vendor_biaya")) && data.vendor_biaya && (
+            <section className="section-card" data-testid="umt-sec-vendor-biaya">
+              <div className="section-head"><h2>Uang muka &amp; jaminan vendor biaya</h2>
+                <span className="text-fs-12 text-kn-text-2">akun {data.vendor_biaya.akun}</span></div>
+              <div className="section-body">
+                <TabelPemasok baris={data.vendor_biaya.baris || []} total={data.vendor_biaya.total} perms={perms}
+                  testId="umt-vendor-biaya" kosong="Tidak ada uang muka atau jaminan vendor biaya yang terbuka di PT ini." />
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>

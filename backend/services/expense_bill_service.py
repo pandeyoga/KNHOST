@@ -226,6 +226,20 @@ def bill_id_dari_mutasi(entity_id: str, kunci: str) -> str:
     return "vbill_" + hashlib.sha1(f"{entity_id}|{kunci}".encode("utf-8")).hexdigest()[:20]
 
 
+async def _draf_baru(isi: Dict[str, Any], entity_id: str, *, bill_id: str, pembuat: Dict[str, Any],
+                     editors: List[str], jejak: Dict[str, Any]) -> Dict[str, Any]:
+    """Dokumen draf tagihan biaya (satu bentuk untuk buat manual, dari mutasi, & terbit dari templat berulang)."""
+    from services.vendor_bill_service import next_bill_number
+    now = now_iso()
+    return {"id": bill_id, "bill_number": await next_bill_number(entity_id), "bill_type": BILL_TYPE,
+            "ap_ledger": "biaya", "po_id": "", "po_number": "", "entity_id": entity_id, **isi,
+            "discount_total": 0.0, "match_status": "not_applicable", "match_exceptions": [], "status": "draft",
+            "approval_required": False, "approval_status": "", "amount_paid": 0.0, "payment_status": "unpaid",
+            "payments": [], "attachments": [], "created_by": pembuat.get("name", ""),
+            "created_by_id": pembuat.get("id", ""), "editors": [e for e in dict.fromkeys(editors) if e],
+            "timeline": [jejak], "created_at": now, "updated_at": now}
+
+
 async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *, bill_id: str = "",
                dari_mutasi: Optional[Dict[str, Any]] = None, isi: Optional[Dict[str, Any]] = None,
                lampiran: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -233,24 +247,19 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *, b
     dari baris mutasi (`bank_line_booking_service`); `isi` = hasil `_isi` yang sudah diperiksa pemanggil; `lampiran` =
     lampiran yang sudah disalin ke penyimpanan tagihan. Id tetap yang sudah ada → dokumen itu dikembalikan (ulang)."""
     from dependencies import audit
-    from services.vendor_bill_service import next_bill_number
     await periksa_aktif(entity_id)
     if bill_id:
         lama = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
         if lama:
             return safe_doc(lama)
     isi = isi or await _isi(data, entity_id)
-    now = now_iso()
-    bill = {"id": bill_id or new_id("vbill"), "bill_number": await next_bill_number(entity_id), "bill_type": BILL_TYPE,
-            "ap_ledger": "biaya", "po_id": "", "po_number": "", "entity_id": entity_id, **isi,
-            "discount_total": 0.0, "match_status": "not_applicable", "match_exceptions": [], "status": "draft",
-            "approval_required": False, "approval_status": "", "amount_paid": 0.0, "payment_status": "unpaid",
-            "payments": [], "attachments": list(lampiran or []), "created_by": actor.get("name", ""),
-            "created_by_id": actor.get("id", ""), **({"dari_mutasi": dict(dari_mutasi)} if dari_mutasi else {}),
-            "editors": [actor.get("id", "")], "timeline": [timeline_entry(
-                "created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),
-                f"{isi['supplier_name']} · {rupiah(isi['grand_total'])}")],
-            "created_at": now, "updated_at": now}
+    bill = await _draf_baru(isi, entity_id, bill_id=bill_id or new_id("vbill"), pembuat=actor,
+                            editors=[actor.get("id", "")],
+                            jejak=timeline_entry("created", "Tagihan biaya dibuat (draf)", actor.get("name", ""),
+                                                 f"{isi['supplier_name']} · {rupiah(isi['grand_total'])}"))
+    bill["attachments"] = list(lampiran or [])
+    if dari_mutasi:
+        bill["dari_mutasi"] = dict(dari_mutasi)
     from pymongo.errors import DuplicateKeyError
     try:
         await db.vendor_bills.insert_one(dict(bill))
@@ -258,6 +267,57 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *, b
         raise _tolak_kembar(isi["supplier_invoice_no"]) from exc
     await audit(actor.get("name", ""), "expense_bill_created", "vendor_bill", bill["id"],
                 {"bill_number": bill["bill_number"], "grand_total": bill["grand_total"], "supplier_id": bill["supplier_id"]})
+    return safe_doc(bill)
+
+
+async def terbit_dari_templat(t: Dict[str, Any], period: str, tanggal: str, *, bill_id: str, recurring_key: str,
+                              dipindah_dari: str = "") -> Dict[str, Any]:
+    """G6-A T8 (VB-3; rancangan vendor biaya §5.7) — titik terbit DRAF tagihan biaya dari templat berulang.
+
+    Isi dihitung `_isi` yang SAMA dengan buat manual (pemasok non-produk aktif, akun beban aktif, PPN pada tanggal
+    tagihan); status `draft` — tidak ada jurnal sampai seseorang mengajukan/menyetujui lewat pintu biasa (F2/F7).
+    Pembuat = pembuat templat; `editors` = pembuat + pengubah templat (pembanding orang kedua, F6). Id tetap dari
+    pemanggil (`recurring_template_service`): sudah ada → dokumen itu dikembalikan (draf yang dibatalkan tidak lahir
+    ulang). Galat isi (pemasok nonaktif, akun nonaktif, PPN di luar tarif) dilempar ke pemanggil (`HTTPException`)."""
+    from dependencies import audit
+    from indexes import is_duplicate_on
+    from pymongo.errors import DuplicateKeyError
+    from services.periodic_posting import label_periode
+    ada = await db.vendor_bills.find_one({"$or": [{"id": bill_id}, {"recurring_key": recurring_key}]}, {"_id": 0})
+    if ada:
+        return safe_doc(ada)
+    hari = int(t.get("jatuh_tempo_hari") or 0)
+    from datetime import date, timedelta
+    jatuh = (date.fromisoformat(tanggal) + timedelta(days=hari)).isoformat() if hari else ""
+    isi = await _isi({"vendor_id": t.get("vendor_id"), "supplier_invoice_no": "", "bill_date": tanggal,
+                      "due_date": jatuh, "lines": t.get("lines") or [], "tax_mode": t.get("tax_mode") or "non_ppn",
+                      "ppn_amount": t.get("ppn_amount") or 0,
+                      "notes": f"Berulang · {label_periode(period)} · {t.get('name') or ''}"}, t["entity_id"])
+    pembuat = {"id": t.get("created_by_id", ""), "name": t.get("created_by_name", "")}
+    catatan = f"{t.get('name') or ''} · {label_periode(period)} · {rupiah(isi['grand_total'])}"
+    if dipindah_dari:
+        catatan += f" · tanggal dipindah dari {dipindah_dari} (periode itu sudah ditutup)"
+    bill = await _draf_baru(isi, t["entity_id"], bill_id=bill_id, pembuat=pembuat,
+                            editors=[t.get("created_by_id", ""), *(t.get("editors") or [])],
+                            jejak=timeline_entry("created", "Draf lahir dari templat berulang", "Sistem", catatan))
+    bill.update({"recurring_template_id": t["id"], "recurring_key": recurring_key, "recurring_name": t.get("name", ""),
+                 "period": period, "nominal_mode": t.get("nominal_mode") or "tetap", "dipindah_dari": dipindah_dari})
+    try:
+        await db.vendor_bills.insert_one(dict(bill))
+    except DuplicateKeyError as exc:
+        # Hanya duplikat kunci draf ini (pemanggil serentak: `uq_recurring_key` / id tetap) = sudah lahir → dokumen
+        # pemenang. Duplikat indeks lain (mis. nomor tagihan kembar) dilempar: templat tidak maju, gagalnya tercatat
+        # (putaran perbaikan 1, T8 I-1). Pemenang tidak ditemukan → galat, bukan dokumen yang tidak pernah tersimpan.
+        if not (is_duplicate_on(exc, "recurring_key") or is_duplicate_on(exc, "id")):
+            raise
+        menang = await db.vendor_bills.find_one({"$or": [{"id": bill_id}, {"recurring_key": recurring_key}]},
+                                                {"_id": 0})
+        if not menang:
+            raise
+        return safe_doc(menang)
+    await audit("Sistem", "expense_bill_recurring_born", "vendor_bill", bill["id"],
+                {"bill_number": bill["bill_number"], "grand_total": bill["grand_total"], "template_id": t["id"],
+                 "period": period, "dipindah_dari": dipindah_dari})
     return safe_doc(bill)
 
 
@@ -779,6 +839,30 @@ async def batal_dari_mutasi(bill: Dict[str, Any], alasan: str, actor: Dict[str, 
     from services import bank_line_booking_service as cdm
     await cdm.lepas_tanda_dokumen("vendor_bill", bill["id"])
     return safe_doc(baru)
+
+
+async def alasan_tolak_tanggal_bayar(bills: List[Dict[str, Any]], tanggal_bayar: str) -> str:
+    """G6-A T2 (butir parkir tinjauan akhir G4) — tagihan biaya dijurnal pada TANGGAL TAGIHAN (boleh maju, perbaikan G4
+    I-2), jadi pembayaran yang bertanggal SEBELUM tanggal itu mendebit Hutang Biaya sebelum kreditnya ada. Aturan yang
+    dipilih: tanggal bayar ≥ tanggal tagihan (bukan "tanggal tagihan ≤ hari ini", supaya tagihan maju tetap bisa dicatat).
+    → kalimat penolakan untuk tagihan biaya pertama yang terlanggar, atau "" bila boleh. Tagihan usaha tidak dinilai
+    (jurnalnya bertanggal saat diposting). `tanggal_bayar` kosong = hari ini (WIB)."""
+    from services.book_date import tanggal_buku, tanggal_panjang
+    try:
+        tgl = tanggal_buku(tanggal_bayar or None)
+    except ValueError:
+        return ""   # tanggal tak dikenal ditolak pintu bayarnya sendiri
+    for b in bills:
+        if b.get("bill_type") != BILL_TYPE or not b.get("bill_date"):
+            continue
+        try:
+            tgl_tagihan = tanggal_buku(b["bill_date"])
+        except ValueError:
+            continue
+        if tgl < tgl_tagihan:
+            return (f"Tagihan {b.get('bill_number') or ''} dibukukan per {tgl_tagihan} ({tanggal_panjang(tgl_tagihan)}); "
+                    f"pembayaran bertanggal {tgl} mendahului hutangnya. Bayar pada atau sesudah {tgl_tagihan}.")
+    return ""
 
 
 _KOLOM_PEMASOK = ("id", "code", "name", "default_expense_account_code", "payment_term_code")

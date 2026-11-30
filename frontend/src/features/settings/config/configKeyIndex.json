@@ -2867,6 +2867,14 @@
    "pajak-pembukuan",
    "aset-tetap"
   ],
+  "aset.sumber_hutang_tanpa_tagihan": [
+   "pajak-pembukuan",
+   "aset-tetap"
+  ],
+  "aset.susutkan_bulan_pelepasan": [
+   "pajak-pembukuan",
+   "aset-tetap"
+  ],
   "tugas.tenggat_bawaan_hari": [
    "persetujuan",
    "meja-kerja"
@@ -2884,6 +2892,10 @@
    "tagihan-biaya"
   ],
   "tagihan_biaya.wajib_lampiran": [
+   "pembelian",
+   "tagihan-biaya"
+  ],
+  "tagihan_biaya.pengingat_akhir_templat_hari": [
    "pembelian",
    "tagihan-biaya"
   ],

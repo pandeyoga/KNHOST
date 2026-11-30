@@ -68,3 +68,8 @@ class CaseResolveInput(BaseModel):
 class CaseRejectInput(BaseModel):
     reason_code: str = ""
     note: str = ""
+
+
+class CaseIntentCancelInput(BaseModel):
+    """G5 perbaikan akhir (NB-R6) — cabut penyelesaian tertunda yang belum berefek (alasan wajib, min. 5 karakter)."""
+    reason: str = ""

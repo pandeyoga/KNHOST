@@ -170,6 +170,8 @@ export const PAGE_META = {
   "gr-ir":                { kicker: "Keuangan",       title: "GR/IR \u00b7 Barang Diterima Belum Ditagih" },   // PK-28
   "ap-by-supplier":       { kicker: "Keuangan",       title: "Hutang per Pemasok" },   // S5 (pelatihan 18 Nov)
   "expense-vendors":      { kicker: "Keuangan",       title: "Pemasok Non-produk" },    // G4-C (VB-1)
+  "recurring-bills":      { kicker: "Keuangan",       title: "Tagihan Berulang" },      // G6-A (VB-3)
+  "recurring-journals":   { kicker: "Akuntansi",      title: "Jurnal Berulang" },       // G6-A (VB-3)
   // FASE G-6 — antar-PT sebagai jual-beli (bukan pindah gudang).
   "interco-transactions": { kicker: "Pembelian", title: "Transaksi Antar-PT \u00b7 Jual-Beli dalam Grup" },
   // KP-T9 — enam layar baru (bagian layar wadah lama yang dinaikkan menjadi tab hub Pengaturan).

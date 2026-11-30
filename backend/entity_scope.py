@@ -173,6 +173,7 @@ SCOPED_COLLECTIONS = {
     "tax_pph_records",
     "tax_period_locks",               # PK-40 — kunci masa pajak per PT (dilaporkan / dibuka lagi)
     "todo_tasks", "todo_templates",   # G4-E (N5-1) — tugas manual & templat berulang milik satu PT
+    "recurring_templates",            # G6-A (VB-3) — templat tagihan & jurnal berulang milik satu PT
     "tax_remittances",                # G1-B (TAX-S) — setor pajak (PPN, PPh 23, PPh 4(2)) milik satu PT
     "mkt_campaign_costs",             # COMM-04 — realisasi biaya kampanye (uang satu PT)
     "makloons", "process_recipes",   # M1 — master mitra makloon + resep proses (SCOPED)

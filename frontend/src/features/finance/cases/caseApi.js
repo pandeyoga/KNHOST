@@ -56,6 +56,7 @@ export const EVENT_LABEL = {
   dibuka_ulang: "Dibuka kembali",
   eskalasi: "Eskalasi",
   jurnal_gagal: "Jurnal penyelesaian gagal",   // PK-25
+  niat_dibatalkan: "Penyelesaian tertunda dibatalkan",   // G5 perbaikan akhir (NB-R6)
 };
 
 export function fmtDateTime(s) {

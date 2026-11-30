@@ -49,11 +49,15 @@ async def _holders(bill_ids: List[str]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-async def _credits(supplier_id: str, entity_id: str) -> Dict[str, Any]:
-    """Potongan belum dipakai pemasok di satu PT: nota debit (retur beli potong hutang) + uang muka ke pemasok."""
+async def _credits(supplier_id: str, entity_id: str, ledgers: Tuple[str, ...] = _vk.LEDGER) -> Dict[str, Any]:
+    """Potongan belum dipakai pemasok di satu PT: nota debit (retur beli potong hutang) + uang muka ke pemasok.
+    G5 perbaikan akhir (I-1) — `ledgers` = jenis hutang yang boleh dilihat pembaca (`vendor_kind.jenis_terlihat`): uang
+    muka per kolam yang terlihat; nota debit retur beli (Hutang Usaha) hanya bila `usaha` terlihat. Bawaan = keduanya."""
     from services.contra_bon_service import available_credits
-    cr = await available_credits(supplier_id, entity_id)
-    notes = cr.get("purchase_returns") or []
+    satu = [lg for lg in _vk.LEDGER if lg in ledgers]
+    cr = await available_credits(supplier_id, entity_id, ledger=satu[0] if len(satu) == 1 else "") if satu \
+        else {"purchase_returns": [], "supplier_advances": []}
+    notes = (cr.get("purchase_returns") or []) if _vk.USAHA in satu else []
     # Review S5 (R-S5-01) — uang muka milik PT-nya: dulu disaring lewat pemilik KAS (`cash_transactions`). G5-B putaran 1
     # (butir 4, tinjauan T6 I6-1) — `available_credits` kini membaca uang muka per PT dari satu pembaca
     # (`supplier_advance_service.uang_muka_tersedia`: lebih bayar, kasus, Uang Muka Pemasok) dan tiap butir membawa
@@ -94,12 +98,57 @@ def _bill_row(item: Dict[str, Any], holder: Optional[Dict[str, Any]],
     }
 
 
-async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
+#: G5 perbaikan akhir (I-3) — status Uang Muka Pemasok yang masih butuh tindakan di layar (buat/ajukan/putus/bayar);
+#: yang dibayar ikut bila sisanya (uang muka tersedia atau sisa jaminan) masih ada (Catat pengembalian / Hanguskan).
+UMP_PROSES = ("draft", "submitted", "approved", "rejected")
+
+
+async def _pasangan_ump(scope_q: Dict[str, Any], ledgers: Tuple[str, ...]) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """{(pemasok, PT): {proses, dibayar: [UMP], nama}} dari Uang Muka Pemasok pihak pemasok di PT dalam cakupan, jenis
+    hutang `ledgers` (izin lihat UMP per jenis, `supplier_prepayment_service.ledger_terlihat`)."""
+    out: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    if not ledgers:
+        return out
+    q: Dict[str, Any] = {"pihak_jenis": "pemasok", "status": {"$in": [*UMP_PROSES, "paid"]}}
+    if "entity_id" in scope_q:
+        q["entity_id"] = scope_q["entity_id"]
+    if tuple(ledgers) != _vk.LEDGER:
+        q["ledger"] = _vk.BIAYA if tuple(ledgers) == (_vk.BIAYA,) else {"$ne": _vk.BIAYA}
+    async for u in db.supplier_prepayments.find(q, {"_id": 0, "id": 1, "pihak_id": 1, "pihak_nama": 1, "entity_id": 1,
+                                                     "status": 1, "jenis": 1, "amount": 1, "ledger": 1}):
+        p = out.setdefault((u.get("pihak_id") or "", u.get("entity_id") or ""),
+                           {"proses": 0, "dibayar": [], "nama": u.get("pihak_nama") or ""})
+        if u.get("status") == "paid":
+            p["dibayar"].append(u)
+        else:
+            p["proses"] += 1
+    return out
+
+
+async def _ump_bersisa(sid: str, eid: str, dibayar: List[Dict[str, Any]]) -> bool:
+    """UMP dibayar pihak itu masih bersisa: uang muka tersedia kolamnya (pembaca satu pintu) atau sisa jaminan."""
+    from services import supplier_advance_service as sas
+    for u in dibayar:
+        if u.get("jenis") == "jaminan":
+            if to_cents(await sas.sisa_jaminan(u)) > 0:
+                return True
+        elif to_cents((await sas.uang_muka_tersedia(eid, sid, _vk.BIAYA if u.get("ledger") == _vk.BIAYA
+                                                     else _vk.USAHA))["tersedia"]) > 0:
+            return True
+    return False
+
+
+async def supplier_rows(scope_q: Dict[str, Any], ump_ledgers: Tuple[str, ...] = ()) -> Dict[str, Any]:
     """Daftar Hutang per Pemasok: satu baris per (pemasok, PT) yang punya tagihan berhutang terbuka.
 
     `scope_q` = saringan PT dari `resolve_list_scope("vendor_bills", …)` (G4-C T8: + saringan jenis hutang
     `vendor_kind.saring_tagihan`). Baris diurut: lewat jatuh tempo terbesar, lalu sisa hutang terbesar. Kelompok umur sama
-    dengan ringkasan Hutang › Tagihan. G4-C T8 — tiap baris membawa `vendor_kind` (jenis pemasok, `produk`/`non_produk`)."""
+    dengan ringkasan Hutang › Tagihan. G4-C T8 — tiap baris membawa `vendor_kind` (jenis pemasok, `produk`/`non_produk`).
+
+    G5 perbaikan akhir (I-3, rancangan kartu pihak Bagian 3 / E7 "uang muka tanpa PO/tagihan") — `ump_ledgers` = jenis
+    hutang yang UMP-nya boleh dilihat pelaku: pasangan (pemasok, PT) TANPA tagihan terbuka ikut tampil (hutang 0) bila
+    punya Uang Muka Pemasok yang masih diproses (draf/diajukan/disetujui/ditolak) atau dibayar dan masih bersisa, supaya
+    panel Uang Muka (Bayar, Catat pengembalian) bisa dibuka. Tiap baris membawa `ump_proses` (jumlah UMP dalam proses)."""
     from services import report_basis as rb
     from services.vendor_bill_service import (AP_AGING_KEYS, ap_aging_bucket, ap_aging_labels, batas_umur_hutang,
                                               open_payables)
@@ -132,8 +181,22 @@ async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
             r["_held"] += sen
         tot_aging[bucket] += sen
         tot_sen += sen
+    ump = await _pasangan_ump(scope_q, tuple(ump_ledgers))
+    tambahan: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for (sid, eid), p in ump.items():
+        if (sid, eid) in rows or not sid:
+            continue
+        if p["proses"] or await _ump_bersisa(sid, eid, p["dibayar"]):
+            tambahan[(sid, eid)] = {
+                "supplier_id": sid, "supplier_name": p["nama"] or "—", "entity_id": eid, "bill_count": 0, "_sen": 0,
+                "_aging": {k: 0 for k in AP_AGING_KEYS}, "_overdue": 0, "nearest_due": "", "max_days_past_due": 0,
+                "held_count": 0, "_held": 0}
+    supplier_count = len({s for s, _ in rows})
+    rows.update(tambahan)
     names = await _pt_names(sorted({e for _, e in rows}))
     sids = sorted({s for s, _ in rows if s})
+    nama_kini = {s["id"]: s.get("name") or "" async for s in db.suppliers.find({"id": {"$in": sorted(
+        {s for s, _ in tambahan})}}, {"_id": 0, "id": 1, "name": 1})} if tambahan else {}
     kind = {s["id"]: _vk.jenis(s) async for s in db.suppliers.find({"id": {"$in": sids}},
                                                                      {"_id": 0, "id": 1, "vendor_kind": 1})}
     out: List[Dict[str, Any]] = []
@@ -144,7 +207,7 @@ async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
         tot_adv += to_cents(cr["advance"])
         tot_dn += to_cents(cr["debit_notes"])
         out.append({
-            "supplier_id": sid, "supplier_name": r["supplier_name"], "entity_id": eid,
+            "supplier_id": sid, "supplier_name": nama_kini.get(sid) or r["supplier_name"], "entity_id": eid,
             "vendor_kind": kind.get(sid, _vk.PRODUK),
             "entity_label": names.get(eid, eid), "bill_count": r["bill_count"],
             "outstanding": from_cents(r["_sen"]), "overdue": from_cents(r["_overdue"]),
@@ -153,6 +216,7 @@ async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
             "held_count": r["held_count"], "held_outstanding": from_cents(r["_held"]),
             "advance": cr["advance"], "advance_count": cr["advance_count"],
             "debit_notes": cr["debit_notes"], "debit_note_count": cr["debit_note_count"],
+            "ump_proses": (ump.get((sid, eid)) or {}).get("proses", 0),   # G5 perbaikan akhir (I-3)
         })
     out.sort(key=lambda x: (-x["overdue"], -x["outstanding"], x["supplier_name"]))
     return {
@@ -160,7 +224,7 @@ async def supplier_rows(scope_q: Dict[str, Any]) -> Dict[str, Any]:
         "aging_labels": ap_aging_labels(batas), "aging_batas": batas,
         "totals": {"outstanding": from_cents(tot_sen), "aging": {k: from_cents(v) for k, v in tot_aging.items()},
                    "overdue": from_cents(sum(v for k, v in tot_aging.items() if k != "not_due")),
-                   "bill_count": len(items), "supplier_count": len({s for s, _ in rows}), "row_count": len(out),
+                   "bill_count": len(items), "supplier_count": supplier_count, "row_count": len(out),
                    "advance": from_cents(tot_adv), "debit_notes": from_cents(tot_dn)},
     }
 

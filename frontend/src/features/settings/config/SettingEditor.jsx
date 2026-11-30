@@ -168,14 +168,18 @@ function OrderedField({ entry, choices, value, onChange, disabled, testId }) {
                 <button type="button" className="icon-button" disabled={disabled || i === cur.length - 1}
                   onClick={() => move(i, 1)} aria-label={`Turunkan ${label(v)}`}
                   data-testid={`${testId}-down-${v}`}><ArrowDown size={13} /></button>
-                <button type="button" className="icon-button" disabled={disabled}
-                  onClick={() => onChange(cur.filter((x) => x !== v))} aria-label={`Hapus ${label(v)}`}
-                  data-testid={`${testId}-del-${v}`}><Trash2 size={13} /></button>
+                {/* G5-fix M-6 — daftar `lengkap` hanya mengatur urutan: tidak ada pilihan yang bisa dibuang. */}
+                {!entry.lengkap && (
+                  <button type="button" className="icon-button" disabled={disabled}
+                    onClick={() => onChange(cur.filter((x) => x !== v))} aria-label={`Hapus ${label(v)}`}
+                    data-testid={`${testId}-del-${v}`}><Trash2 size={13} /></button>)}
               </>
             )}
           </li>
         ))}
       </ol>
+      {entry.lengkap && (
+        <p className="cfg-hint-sm" data-testid={`${testId}-lengkap`}>Semua pilihan dipakai; yang diubah hanya urutannya.</p>)}
       {unused.length ? (
         <div className="cfg-order-add">
           {unused.map((o) => (

@@ -207,6 +207,20 @@ DATASETS: List[Dict[str, Any]] = [
      # Pemasok non-produk selalu `entity_id="all"` (dipakai semua PT, F4) → tanpa saringan PT (`shared`).
      "shared": True, "stages": [{"$match": {"vendor_kind": "non_produk"}}], "joins": [],
      "search_fields": ["name", "code", "npwp", "goods_type", "pic_name", "city"]},   # = cari `GET /expense-vendors`
+    # G6-A (VB-3) — Keuangan › Hutang › Tagihan Berulang dan Akuntansi › Buku Besar › Jurnal Berulang (tombol baku Unduh
+    # Excel/CSV, G-UI-07). Satu koleksi `recurring_templates`, disaring per jenis; izin = izin lihat layarnya.
+    *[{"id": f"recurring_{jenis}", "label": label, "group": "Keuangan", "collection": "recurring_templates",
+       "grain": "1 baris = 1 templat berulang", "key": "id", "perm": perm,
+       "date_fields": [C("created_at", "Tanggal dibuat", "datetime")],
+       "columns": [C("name", "Nama templat"), C(kolom2[0], kolom2[1]), C("total", "Nominal tiap bulan", "money"),
+                   C("nominal_mode", "Jenis nominal"), C("hari_terbit", "Terbit tiap tanggal", "number"),
+                   C("mulai", "Mulai bulan"), C("berakhir", "Berakhir", "date"), C("next_period", "Bulan berikutnya"),
+                   C("status", "Status"), C("created_by_name", "Dibuat oleh"),
+                   C("entity_id", "ID badan usaha", default=False)],
+       "stages": [{"$match": {"kind": kind}}], "search_fields": ["name"], "joins": [ENTITY_JOIN()]}
+      for jenis, kind, label, perm, kolom2 in (
+          ("bills", "tagihan", "Tagihan Berulang (templat)", ("expense_bill", "view"), ("vendor_name", "Pemasok")),
+          ("journals", "jurnal", "Jurnal Berulang (templat)", ("accounting", "view"), ("description", "Uraian jurnal")))],
     {"id": "purchase_orders", "label": "Pesanan Pembelian (PO)", "group": "Pembelian", "collection": "purchase_orders",
      "grain": "1 baris = 1 PO", "key": "id", "perm": ("purchase_order", "view"),
      "date_fields": [C("created_at", "Tanggal PO dibuat", "datetime"),

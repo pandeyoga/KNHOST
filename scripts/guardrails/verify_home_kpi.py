@@ -123,7 +123,15 @@ EXPECT = {
     # penyesuaiannya gagal terbit dan diteruskan lewat Setujui — statusnya tetap menunggu). Selesai/disetujui/ditolak/
     # dibatalkan tidak menunggu siapa pun.
     "cash_count": ("cash_counts", {"status": "menunggu_persetujuan"}),
-    "hr_leave": ("hr_leave_requests", {"status": "pending"}),
+    # ── G5 (tinjauan akhir, perbaikan I-1) — opini kedua untuk 3 antrean baru, ditulis ULANG dari arti status dokumen
+    # (bukan dari QUEUES). G5-C: pengeluaran kas kecil di atas batas lokasi yang menunggu orang kedua (status
+    # `menunggu_persetujuan`; `ditolak`/`dicatat`/`dibatalkan` sudah diputus) dan klaim reimbursement yang diajukan
+    # karyawan (`diajukan`; `disetujui` menunggu BAYAR Finance, bukan keputusan). G5-B: uang muka pemasok tanpa PO yang
+    # diajukan (`submitted`; `approved` menunggu bayar, bukan keputusan).
+    "petty_expense": ("petty_expenses", {"status": "menunggu_persetujuan"}),
+    "reimbursement": ("reimbursement_claims", {"status": "diajukan"}),
+    "supplier_prepayment": ("supplier_prepayments", {"status": "submitted"}),
+    "hr_leave":("hr_leave_requests", {"status": "pending"}),
     "hr_overtime": ("hr_overtime", {"status": "pending"}),
     # ── UTANG ALUR F-6.7 DIBAYAR (2026-08-18) — opini kedua untuk 4 antrean baru.
     # Ditulis ULANG di sini dengan sengaja (bukan mengimpor QUEUES): kalau definisi di

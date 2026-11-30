@@ -39,6 +39,7 @@ import useFocusDoc from "../../hooks/useFocusDoc";
 import FocusNotice from "../../components/FocusNotice";
 import { SupplierCardLink } from "../finance/cards/partyCards";   // MN-T3 — nama pemasok → kartu pemasok
 import PaySupplierModal from "../finance/payments/PaySupplierModal";   // MN-T3 — satu form Bayar pemasok
+import { labelBerulang } from "../finance/recurring/recurringShared";   // G6-A (VB-3) — draf berulang
 
 /**
  * VendorBillsView (Fase 5.2 — P0-2) — Tagihan Supplier (Vendor Bill) + 3-Way Matching.
@@ -289,7 +290,9 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
   // Satu bentuk baris untuk daftar server dan daftar kartu umur hutang.
   const renderRow = (b) => (
     <tr key={b.id} data-testid={`vb-row-${b.id}`} onClick={() => openBill(b)} className="cursor-pointer">
-      <td><span className="font-mono font-semibold">{b.bill_number}</span></td>
+      <td><span className="font-mono font-semibold">{b.bill_number}</span>
+        {labelBerulang(b) && <p className="text-fs-11 text-kn-text-2" data-testid={`vb-berulang-${b.id}`}>{labelBerulang(b)}
+          {b.nominal_mode === "perkiraan" ? " · sesuaikan nominal" : ""}</p>}</td>
       <td className="max-w-[340px]">
         <p className="truncate font-medium"><SupplierCardLink id={b.supplier_id} name={b.supplier_name}
           perms={currentUser?.permissions} testId={`vb-supplier-card-${b.id}`} /></p>
