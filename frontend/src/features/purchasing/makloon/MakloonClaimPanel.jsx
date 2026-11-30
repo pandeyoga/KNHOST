@@ -81,6 +81,10 @@ export default function MakloonClaimPanel({ mkoId, step, currentUser, onDone, on
           {claim.effect?.accounting_effect === "none" && (
             <p className="text-[#6B6B73]">{claim.effect?.note || "Tidak ada jurnal tambahan."}</p>
           )}
+          {/* G6-B (O9-5) — PT ber-pengaturan susut di atas toleransi dibebankan sebagai kerugian. */}
+          {claim.effect?.accounting_effect === "abnormal_loss_expense" && (
+            <p className="text-kn-text-2" data-testid={`claim-susut-beban-${step.seq}`}>{claim.effect?.note}</p>
+          )}
         </div>
       )}
 

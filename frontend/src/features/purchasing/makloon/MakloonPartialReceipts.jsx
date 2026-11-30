@@ -1,8 +1,9 @@
-/** Riwayat kiriman makloon bertahap per langkah: ditahan → digabung / dibatalkan (dengan alasan). */
+/** Riwayat kiriman makloon bertahap per langkah: ditahan → digabung / dibatalkan (dengan alasan).
+ *  G6-B (O9-4) — PT ber-pengaturan "per kiriman": kiriman langsung jadi stok bernilai & tagihan jasa per kiriman. */
 import { useState } from "react";
 import { Layers, Undo2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import { formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty } from "../../../utils/formatters";
 
 const fmtDT = (v) => (v ? new Date(v).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "—");
 
@@ -51,12 +52,15 @@ export default function MakloonPartialReceipts({ step, mkoId, onChanged }) {
   const abs = step.partial_absorption;
   const unit = step.output_unit || "";
   const held = rows.filter((r) => !r.posted);
+  const perKiriman = rows.filter((r) => r.mode === "per_kiriman");
   return (
     <div data-testid={`mko-step-partials-${step.seq}`} className="mt-2 rounded-lg border border-[#DCE7F7] bg-[#F5F9FF] p-2.5 text-[10.5px]">
       <p className="flex items-center gap-1.5 font-semibold text-[#0058CC]">
         <Layers size={12} /> Kiriman bertahap ({rows.length})
         {held.length > 0 && <span className="rounded bg-[#FFF1DB] px-1.5 text-[#B26A00]" data-testid={`mko-step-partials-held-${step.seq}`}>
           {held.length} ditahan · {formatQty(held.reduce((s, r) => s + (r.out_qty || 0), 0))} {unit}</span>}
+        {perKiriman.length > 0 && <span className="rounded bg-kn-success-soft px-1.5 text-kn-success-text" data-testid={`mko-step-partials-stok-${step.seq}`}>
+          {perKiriman.length} sudah jadi stok · {formatQty(perKiriman.reduce((s, r) => s + (r.out_qty || 0), 0))} {unit}</span>}
       </p>
       <ul className="mt-1.5 space-y-1">
         {rows.map((r) => (
@@ -65,7 +69,12 @@ export default function MakloonPartialReceipts({ step, mkoId, onChanged }) {
             {r.dn_number && <span>SJ {r.dn_number}</span>}
             <span className="tabular-nums">{formatQty(r.out_qty)} {unit} · {(r.rolls || []).length} roll</span>
             <span className="text-[#9A9BA3]">{r.by} · {fmtDT(r.at)}</span>
-            {r.posted
+            {r.mode === "per_kiriman"
+              ? <span className="rounded bg-kn-success-soft px-1.5 font-semibold text-kn-success-text" data-testid={`mko-step-partial-stok-${step.seq}-k${r.n}`}>
+                  Sudah jadi stok · kiriman ke-{r.n} · nilai {formatCurrency(r.value || 0)}
+                  {r.service_value ? ` (jasa ${formatCurrency(r.service_value)})` : " (jasa ditagih di kiriman terakhir)"}
+                </span>
+              : r.posted
               ? <span className="rounded bg-[#E6F4EA] px-1.5 font-semibold text-[#1B7F4B]">Digabung ke {r.absorbed_by || "penerimaan akhir"}</span>
               : <>
                   <span className="rounded bg-[#FFF1DB] px-1.5 font-semibold text-[#B26A00]">Ditahan — menunggu kiriman terakhir</span>

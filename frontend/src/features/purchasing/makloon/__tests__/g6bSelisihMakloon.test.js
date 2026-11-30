@@ -1,0 +1,119 @@
+// G6-B (MK-2) — layar: cocokkan faktur jasa makloon berselisih (O9-2 b), putuskan selisih di atas toleransi (izin
+// `vendor_bill.approve`), dan kiriman sebagian per kiriman (O9-4) di riwayat kiriman langkah.
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import MkoInvoiceMatchModal from "../MkoInvoiceMatchModal";
+import MkoSelisihFakturPutus from "../MkoSelisihFakturPutus";
+import MakloonPartialReceipts from "../MakloonPartialReceipts";
+
+const mockPost = jest.fn();
+jest.mock("../../../../services/apiClient", () => ({
+  __esModule: true,
+  default: { get: () => Promise.resolve({ data: {} }), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
+  API: "/api", setAuthToken: () => {}, setActiveEntity: () => {}, setLocationScope: () => {},
+}));
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
+const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+async function flush(n = 6) { for (let i = 0; i < n; i += 1) await act(async () => {}); }
+function ketik(el, nilai) {
+  const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  set.call(el, nilai);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+let roots = [];
+async function mount(el) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  roots.push(root);
+  await act(async () => { root.render(el); });
+  await flush();
+}
+beforeEach(() => {
+  mockPost.mockImplementation(() => Promise.resolve({ data: { status: "posted" } }));
+});
+afterEach(async () => {
+  for (const r of roots) await act(async () => r.unmount());
+  roots = [];
+  document.body.innerHTML = "";
+  mockPost.mockReset();
+});
+
+const BILL = { id: "vb_1", bill_number: "VBM-00001", step_seq: 2, net_amount: 2000000, supplier_name: "Pencelup Jaya" };
+
+test("faktur sama dengan nilai diterima: tanpa isian alasan; kirim memuat bill_id & kunci idempoten", async () => {
+  const done = jest.fn();
+  await mount(<MkoInvoiceMatchModal mkoId="mko_1" bill={BILL} onClose={() => {}} onDone={done} />);
+  expect(q("mko-invoice-selisih")).toBeNull();
+  await act(async () => ketik(q("mko-invoice-no"), "INV-9"));
+  await act(async () => q("mko-invoice-confirm").click());
+  await flush();
+  expect(mockPost).toHaveBeenCalledTimes(1);
+  const [url, body, cfg] = mockPost.mock.calls[0];
+  expect(url).toBe("/api/makloon-orders/mko_1/steps/2/service-invoice");
+  expect(body).toMatchObject({ supplier_invoice_no: "INV-9", net_amount: 2000000, bill_id: "vb_1", alasan: "" });
+  expect(cfg.headers["Idempotency-Key"]).toMatch(/^faktur-makloon-/);
+  expect(done).toHaveBeenCalledWith({ status: "posted" });
+});
+
+test("faktur berselisih: kotak selisih + alasan ikut terkirim; jawaban menunggu persetujuan diteruskan", async () => {
+  mockPost.mockImplementation(() => Promise.resolve({ data: { status: "menunggu_persetujuan", selisih: 100000 } }));
+  const done = jest.fn();
+  await mount(<MkoInvoiceMatchModal mkoId="mko_1" bill={BILL} onClose={() => {}} onDone={done} />);
+  await act(async () => ketik(q("mko-invoice-no"), "INV-10"));
+  await act(async () => ketik(q("mko-invoice-net"), "2100000"));
+  expect(norm(q("mko-invoice-selisih").textContent)).toMatch(/Selisih \+Rp\s?100\.000/);
+  await act(async () => ketik(q("mko-invoice-alasan"), "obat celup naik"));
+  await act(async () => q("mko-invoice-confirm").click());
+  await flush();
+  expect(mockPost.mock.calls[0][1]).toMatchObject({ net_amount: 2100000, alasan: "obat celup naik" });
+  expect(done).toHaveBeenCalledWith({ status: "menunggu_persetujuan", selisih: 100000 });
+});
+
+const MENUNGGU = { ...BILL, status: "awaiting_invoice", invoice_variance_request: {
+  status: "menunggu", supplier_invoice_no: "INV-10", net_amount: 2100000, ppn_amount: 0, amount: 100000, pct: 5,
+  tolerance_pct: 0.5, alasan: "obat celup naik", requested_by: "Rina", requested_at: "2026-11-30T03:00:00Z" } };
+
+test("putus selisih: tanpa izin hanya ringkasan; dengan izin setujui minta konfirmasi bernominal", async () => {
+  await mount(<MkoSelisihFakturPutus mkoId="mko_1" bill={MENUNGGU} entityId="ent_ksc" canDecide={false} />);
+  expect(norm(q("mko-selisih-vb_1").textContent)).toMatch(/Menunggu persetujuan selisih faktur.*\+Rp\s?100\.000/);
+  expect(q("mko-selisih-setujui-vb_1")).toBeNull();
+  for (const r of roots) await act(async () => r.unmount());
+  roots = []; document.body.innerHTML = "";
+  const done = jest.fn();
+  await mount(<MkoSelisihFakturPutus mkoId="mko_1" bill={MENUNGGU} entityId="ent_ksc" canDecide onDone={done} />);
+  await act(async () => q("mko-selisih-setujui-vb_1").click());
+  expect(norm(q("mko-selisih-konfirmasi-vb_1").textContent)).toMatch(/Setujui selisih \+Rp\s?100\.000 untuk tagihan VBM-00001/);
+  expect(mockPost).not.toHaveBeenCalled();
+  await act(async () => q("mko-selisih-ya-vb_1").click());
+  await flush();
+  expect(mockPost.mock.calls[0][0]).toBe("/api/makloon-orders/mko_1/steps/2/service-invoice/approve");
+  expect(mockPost.mock.calls[0][1]).toMatchObject({ bill_id: "vb_1" });
+  expect(done).toHaveBeenCalled();
+});
+
+test("tolak selisih: tombol mati sampai alasan ≥ 5 huruf", async () => {
+  await mount(<MkoSelisihFakturPutus mkoId="mko_1" bill={MENUNGGU} entityId="ent_ksc" canDecide />);
+  await act(async () => q("mko-selisih-tolak-vb_1").click());
+  expect(q("mko-selisih-kirim-tolak-vb_1").disabled).toBe(true);
+  await act(async () => ketik(q("mko-selisih-alasan-tolak-vb_1"), "tarif tidak disepakati"));
+  expect(q("mko-selisih-kirim-tolak-vb_1").disabled).toBe(false);
+  await act(async () => q("mko-selisih-kirim-tolak-vb_1").click());
+  await flush();
+  expect(mockPost.mock.calls[0][0]).toBe("/api/makloon-orders/mko_1/steps/2/service-invoice/reject");
+  expect(mockPost.mock.calls[0][1]).toMatchObject({ catatan: "tarif tidak disepakati" });
+});
+
+test("kiriman per kiriman tampil sudah jadi stok tanpa tombol batal; kiriman ditahan tetap bisa dibatalkan", async () => {
+  const step = { seq: 1, status: "issued", output_unit: "yard", partial_receipts: [
+    { grn_id: "g1", grn_number: "GRN-1", out_qty: 2000, rolls: [{}], mode: "per_kiriman", posted: true, n: 1,
+      value: 18000000, service_value: 2000000, by: "Budi", at: "2026-11-30T03:00:00Z" },
+    { grn_id: "g2", grn_number: "GRN-2", out_qty: 500, rolls: [{}], posted: false, by: "Budi", at: "2026-11-30T04:00:00Z" }] };
+  await mount(<MakloonPartialReceipts step={step} mkoId="mko_1" />);
+  expect(norm(q("mko-step-partial-stok-1-k1").textContent)).toMatch(/Sudah jadi stok · kiriman ke-1 · nilai Rp\s?18\.000\.000/);
+  expect(norm(q("mko-step-partials-stok-1").textContent)).toMatch(/1 sudah jadi stok · 2\.000 yard/);
+  expect(q("mko-partial-cancel-btn-1-GRN-1")).toBeNull();
+  expect(q("mko-partial-cancel-btn-1-GRN-2")).not.toBeNull();
+});
