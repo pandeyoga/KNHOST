@@ -693,7 +693,8 @@ def _baris(order: Dict[str, Any], s: Dict[str, Any], roll: Dict[str, Any], today
         "estimasi_hasil": round(float(s.get("expected_output_qty") or 0), 3),
         "estimasi_akhir": round(float((order.get("forecast") or {}).get("expected_finished_qty") or 0), 3),
         "posisi": posisi_label(order, today),
-        # G2-fix (I3) — nilai di mitra = Σ nilai roll (sejalan 1-1350) = bahan + jasa yang melekat pada porsi itu.
+        # G2-fix (I3) — nilai di mitra = Σ nilai roll langkah ini = bahan + jasa yang melekat pada porsi itu (bagian dari
+        # akun WIP makloon; rekonsiliasi akun = `buku_besar_wip`, lihat `agregat_posisi`).
         "nilai_di_mitra": _rp(roll.get("nilai_sen", 0)),
         "nilai_bahan_dikirim": _rp(roll.get("nilai_sen", 0) - roll.get("jasa_sen", 0)),
         "jasa_diterima": _rp(roll.get("jasa_sen", 0)),
@@ -801,8 +802,9 @@ async def rantai(mko_id: str, allowed_entity_ids: List[str]) -> Dict[str, Any]:
 
 
 async def buku_besar_wip(entity_ids: List[str]) -> List[Dict[str, Any]]:
-    """Per PT: Σ nilai roll di mitra + jasa murni yang belum menempel ke kain vs saldo akun WIP makloon (pemetaan
-    `makloon.wip_subcon`, bawaan 1-1350). INFORMASI saja — rekonsiliasi penuh & butir tutup buku = MK-1 (G6)."""
+    """Per PT: Σ nilai SEMUA roll `subcon` milik PT (termasuk yang tidak terikat langkah berjalan) + jasa murni yang belum
+    menempel ke kain vs saldo akun WIP makloon (pemetaan `makloon.wip_subcon`, bawaan 1-1350). INFORMASI saja —
+    rekonsiliasi penuh & butir tutup buku = MK-1 (G6). Hubungannya dengan agregat posisi per PT: lihat `agregat_posisi`."""
     from services import gl_mapping_service as gms
     from services import gl_service as gl
     from services.roll_service import roll_value_cents
@@ -827,7 +829,10 @@ async def buku_besar_wip(entity_ids: List[str]) -> List[Dict[str, Any]]:
 
 #: Pengelompok baris posisi — SATU-SATUNYA fungsi pengelompokan (layar Stok di Mitra; nanti MK-1 rekonsiliasi G6-A dan
 #: MK-5 hasil/susut G5-D memakai ini, bukan menghitung ulang dari roll/langkah). kunci → (id, nama) dari satu baris.
+#: `pt` (tinjauan akhir G4 M-2) = PT SPK (`entity_id` baris) — kunci rekonsiliasi per PT MK-1; nama = id PT (pemanggil
+#: memetakan ke nama PT).
 KUNCI_AGREGAT = {
+    "pt": (lambda r: r.get("entity_id") or "", lambda r: r.get("entity_id") or ""),
     "mitra": (lambda r: r.get("makloon_id") or "", lambda r: r.get("makloon_name") or ""),
     "artikel": (lambda r: r.get("artikel_id") or "", lambda r: r.get("artikel_nama") or "Tanpa artikel"),
     "tahap": (lambda r: r.get("stage_label") or "", lambda r: r.get("stage_label") or "Tanpa tahap"),
@@ -835,15 +840,21 @@ KUNCI_AGREGAT = {
     "semua": (lambda r: "", lambda r: "Semua"),   # satu kelompok (jumlah total, mis. satu mata rantai artikel)
 }
 #: Nama bidang kunci lama yang dipertahankan di keluaran supaya `per_mitra` tidak berubah bentuk.
-_BIDANG_KUNCI_LAMA = {"mitra": ("makloon_id", "makloon_name"), "artikel": ("artikel_id", "artikel_nama")}
+_BIDANG_KUNCI_LAMA = {"mitra": ("makloon_id", "makloon_name"), "artikel": ("artikel_id", "artikel_nama"),
+                      "pt": ("entity_id",)}
 
 
 def agregat_posisi(rows: List[Dict[str, Any]], kunci: str = "mitra") -> List[Dict[str, Any]]:
-    """Kelompokkan baris posisi (`_baris` / `langkah_di_mitra`) per `kunci` ∈ mitra | artikel | tahap | spk. Keluaran per
-    kelompok: `{kunci_id, kunci_nama, baris, spk, sisa: [{unit, qty}], sisa_roll, lewat, nilai_di_mitra}` (+ bidang
-    kunci lama untuk mitra/artikel). `nilai_di_mitra` = Σ nilai roll di mitra (bahan + jasa melekat; sama dengan Σ saldo
-    1-1350 per PT) — nilai selalu dihitung; pemanggil menyamarkannya tanpa `costing.view`. Urut: nilai terbesar, lalu
-    nama. Fungsi murni (tanpa I/O)."""
+    """Kelompokkan baris posisi (`_baris` / `langkah_di_mitra`) per `kunci` ∈ pt | mitra | artikel | tahap | spk | semua.
+    Keluaran per kelompok: `{kunci_id, kunci_nama, baris, spk, sisa: [{unit, qty}], sisa_roll, lewat, nilai_di_mitra}`
+    (+ bidang kunci lama untuk mitra/artikel/pt). Urut: nilai terbesar, lalu nama. Fungsi murni (tanpa I/O).
+
+    `nilai_di_mitra` = Σ nilai roll `subcon` yang TERIKAT langkah berjalan (`steps.status = issued` pada SPK berstatus
+    `STATUS_SPK_DI_MITRA`; bahan + jasa yang melekat) — nilai selalu dihitung, pemanggil menyamarkannya tanpa
+    `costing.view`. Ini BUKAN saldo akun WIP makloon (tinjauan akhir G4 M-2): rekonsiliasi akun per PT = `buku_besar_wip`
+    (Σ SEMUA roll `subcon` milik PT + jasa murni tertunda vs saldo akun `makloon.wip_subcon`). Untuk satu PT:
+    `buku_besar_wip.nilai_di_mitra + jasa_murni_tertunda − Σ agregat kunci pt` = nilai roll `subcon` yatim (tidak terikat
+    langkah berjalan) + jasa murni tertunda — bahan yang dicari rekonsiliasi MK-1 (G6-A), bukan selisih salah."""
     if kunci not in KUNCI_AGREGAT:
         raise ValueError(f"Kunci pengelompokan tidak dikenal: {kunci}")
     kid, knama = KUNCI_AGREGAT[kunci]
