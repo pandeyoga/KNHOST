@@ -25,11 +25,21 @@ async def _incoming(entity_ids: List[str]) -> Dict[str, float]:
 
 
 async def _first_supplier(product_ids: List[str]) -> Dict[str, Dict[str, str]]:
+    """Pemasok pertama tiap produk untuk saran pesan ulang. G4-C R1 (U7, §5.13) — pemasok non-produk dilewati."""
+    from services import vendor_kind as _vk
+    items = [si async for si in db.supplier_items.find({"product_id": {"$in": product_ids}},
+                                                       {"_id": 0, "product_id": 1, "supplier_id": 1})]
+    sids = sorted({si.get("supplier_id") or "" for si in items} - {""})
+    names: Dict[str, str] = {}
+    lewati = set()
+    async for s in db.suppliers.find({"id": {"$in": sids}}, {"_id": 0, "id": 1, "name": 1, "vendor_kind": 1}):
+        names[s["id"]] = s.get("name", "")
+        if _vk.non_produk(s):
+            lewati.add(s["id"])
     out: Dict[str, Dict[str, str]] = {}
-    async for si in db.supplier_items.find({"product_id": {"$in": product_ids}}, {"_id": 0, "product_id": 1, "supplier_id": 1}):
-        out.setdefault(si["product_id"], {"supplier_id": si.get("supplier_id") or ""})
-    names = {s["id"]: s.get("name", "") async for s in db.suppliers.find(
-        {"id": {"$in": [v["supplier_id"] for v in out.values()]}}, {"_id": 0, "id": 1, "name": 1})}
+    for si in items:
+        if (si.get("supplier_id") or "") not in lewati:
+            out.setdefault(si["product_id"], {"supplier_id": si.get("supplier_id") or ""})
     for v in out.values():
         v["supplier"] = names.get(v["supplier_id"], "")
     return out
