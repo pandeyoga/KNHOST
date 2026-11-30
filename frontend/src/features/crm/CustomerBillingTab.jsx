@@ -10,12 +10,10 @@
  * Juga: `CustomerOverrideSection` — bagian **Izin kredit** di tab Kredit (dulu tab "Override Kredit").
  *
  * MN-T3 — `show`: "schedule" (bagian kartu "Tagihan & Jadwal"), "penalty" (bagian "Denda & Kasus"), bawaan keduanya.
+ * G4-A (E3) — keduanya berhalaman di server dengan "Tampilkan: Semua | Terbuka" (bawaan Semua): jadwal tagihan lewat
+ * `status=all|open&page&page_size=10`; nota denda lewat `GET /api/customers/{id}/card/penalties` (`penalty.view`).
  */
-import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock3, Route, ShieldAlert, XCircle } from "lucide-react";
-import axios, { API } from "../../services/apiClient";
-import ErrorNotice from "../../components/ErrorNotice";
-import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { docStatusLabel } from "../../utils/docStatus";
 import { can } from "../../config/roles";
@@ -23,6 +21,7 @@ import { openTrace } from "../documents/trace/traceDeepLink";
 import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — nomor pesanan membuka rincian barang
 import PenaltyPanel from "../finance/payments/PenaltyPanel";
 import { SCOPE_LABEL } from "./creditOverrideUi";   // CR-T3 — lingkup izin kredit
+import { CardListBar, CardListBody, CardListFoot, useCardList } from "../finance/cards/cardListParts";   // G4-A
 
 const Money = ({ v, strong }) => <span className={`whitespace-nowrap tabular-nums ${strong ? "font-semibold" : ""}`}>{formatCurrency(v)}</span>;
 
@@ -39,100 +38,95 @@ function Late({ days }) {
 
 export default function CustomerBillingTab({ customer, currentUser, selectedEntity, show = "both" }) {
   const perms = currentUser?.permissions;
-  const canPlan = can(perms, "payment_plan", "view") && show !== "penalty";
-  const canPenalty = can(perms, "penalty", "view") && show !== "schedule";
+  const canPlan = can(perms, "payment_plan", "view") && show !== "penalty";   // = GET /customers/{id}/billing-schedule
+  const canPenalty = can(perms, "penalty", "view") && show !== "schedule";    // = GET /customers/{id}/card/penalties
   const entityId = selectedEntity && selectedEntity !== "all" ? selectedEntity : (customer?.entity_id || "");
-  const [sched, setSched] = useState(null);
-  const [pens, setPens] = useState(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [a, b] = await Promise.all([
-        canPlan ? axios.get(`${API}/customers/${customer.id}/billing-schedule`, { params: { entity_id: entityId || undefined } })
-          : Promise.resolve(null),
-        canPenalty ? axios.get(`${API}/penalties`, { params: { customer_id: customer.id, entity_id: entityId || undefined } })
-          : Promise.resolve(null),
-      ]);
-      setSched(a?.data || null);
-      setPens(b?.data?.items || []);
-      setError("");
-    } catch (e) {
-      setError(apiErrorText(e, "Tagihan pelanggan belum bisa dimuat."));
-    } finally { setLoading(false); }
-  }, [customer?.id, entityId, canPlan, canPenalty]);
-  useEffect(() => { load(); }, [load]);
-
-  if (loading && !sched && !pens) {
-    return <p className="py-6 text-center text-fs-13 text-kn-text-2" data-testid="customer-billing-loading">Memuat tagihan…</p>;
-  }
-  if (error) return <ErrorNotice message={error} onRetry={load} testId="customer-billing-error" />;
-  const rows = sched?.items || [];
   return (
     <div data-testid="customer-billing-tab" className="grid gap-3">
-      {canPlan && (
-        <section aria-labelledby="customer-billing-schedule-title">
-          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
-            <h4 id="customer-billing-schedule-title" className="text-fs-13 font-bold text-kn-text">Jadwal tagihan</h4>
-            {rows.length > 0 && (
-              <span className="text-fs-12 text-kn-text-2">{sched.total} tagihan terbuka · sisa <Money v={sched.totals?.outstanding} /></span>
-            )}
-          </div>
-          {rows.length === 0 ? (
-            <p className="py-3 text-fs-12 text-kn-text-2" data-testid="customer-billing-empty">Tidak ada tagihan terbuka.</p>
-          ) : (
-            <div className="table-wrap">
-              <table className="data-table head-wrap" data-testid="customer-billing-table">
-                <thead>
-                  <tr>
-                    <th>Pesanan</th><th>Tagihan</th><th>Jatuh tempo</th><th className="text-right">Nilai</th>
-                    <th className="text-right">Dibayar</th><th className="text-right">Sisa</th>
-                    <th className="text-right col-sticky-end">Telat (hari)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((ln) => (
-                    <tr key={`${ln.order_id}:${ln.line_id || ln.seq}`} data-testid={`customer-billing-row-${ln.order_id}-${ln.seq}`}>
-                      <td className="whitespace-nowrap">
-                        <DocLink docType="sales_order" docId={ln.order_id} number={ln.order_number} entityId={entityId}
-                          perms={perms} className="font-semibold" testId={`customer-billing-doc-${ln.order_id}-${ln.seq}`} />
-                        <button type="button" className="icon-button ml-1 align-middle" title="Jejak Dokumen"
-                          aria-label={`Jejak dokumen ${ln.order_number}`} data-testid={`customer-billing-trace-${ln.order_id}-${ln.seq}`}
-                          onClick={() => openTrace({ docType: "sales_order", docId: ln.order_id, number: ln.order_number })}>
-                          <Route size={13} aria-hidden="true" />
-                        </button>
-                      </td>
-                      <td className="min-w-[110px]">
-                        <span className="font-medium">{ln.kind_label}{ln.label && ln.label !== ln.kind_label ? ` · ${ln.label}` : ""}</span>
-                        {(ln.journal_ids || [])[0] && (
-                          <button type="button" className="link-button block text-fs-12"
-                            onClick={() => openTrace({ docType: "journal_entry", docId: ln.journal_ids[0], number: (ln.journal_numbers || [])[0] })}>
-                            Jurnal {(ln.journal_numbers || [])[0] || ""}
-                          </button>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap">{ln.due_date ? formatDate(ln.due_date) : "—"}</td>
-                      <td className="text-right"><Money v={ln.amount} /></td>
-                      <td className="text-right"><Money v={ln.paid_amount} /></td>
-                      <td className="text-right"><Money v={ln.outstanding} strong /></td>
-                      <td className="text-right col-sticky-end"><Late days={ln.days_late} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      )}
-      {canPenalty && (
-        <section aria-labelledby="customer-billing-penalty-title">
-          <h4 id="customer-billing-penalty-title" className="mb-1 text-fs-13 font-bold text-kn-text">Nota denda</h4>
-          <PenaltyPanel rows={pens || []} currentUser={currentUser} entityId={entityId} onChanged={load} />
-        </section>
-      )}
+      {canPlan && <ScheduleSection customer={customer} perms={perms} entityId={entityId} />}
+      {canPenalty && <PenaltySection customer={customer} currentUser={currentUser} entityId={entityId} />}
     </div>
+  );
+}
+
+/** G4-A (E3) — jadwal tagihan berhalaman di server, "Tampilkan: Semua | Terbuka" (bawaan Semua = lunas ikut);
+ *  endpoint yang ada (`status=all|open`, `page`, `page_size`). Pesanan batal/draf memang tanpa baris tagihan. */
+function ScheduleSection({ customer, perms, entityId }) {
+  const list = useCardList(`/customers/${customer.id}/billing-schedule`, { tampilKey: "tagihan", stateParam: "status",
+    params: entityId ? { entity_id: entityId } : {} });
+  const totals = list.raw?.totals || {};
+  return (
+    <section aria-labelledby="customer-billing-schedule-title">
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+        <h4 id="customer-billing-schedule-title" className="text-fs-13 font-bold text-kn-text">Jadwal tagihan</h4>
+        {list.total > 0 && (
+          <span className="text-fs-12 text-kn-text-2" data-testid="customer-billing-sisa">sisa <Money v={totals.outstanding} /></span>
+        )}
+      </div>
+      {/* Jadwal tagihan tidak punya pencarian di server — bilah hanya saringan Tampilkan + jumlah. */}
+      <CardListBar testId="customer-billing" label="tagihan" total={list.total} tampil={list.tampil} onTampil={list.setTampil} />
+      <CardListBody list={list} testId="customer-billing" empty="Belum ada tagihan." emptyOpen="Tidak ada tagihan terbuka.">
+        <div className="table-wrap">
+          <table className="data-table head-wrap" data-testid="customer-billing-table">
+            <thead>
+              <tr>
+                <th>Pesanan</th><th>Tagihan</th><th>Jatuh tempo</th><th className="text-right">Nilai</th>
+                <th className="text-right">Dibayar</th><th className="text-right">Sisa</th>
+                <th className="text-right col-sticky-end">Telat (hari)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.items.map((ln) => (
+                <tr key={`${ln.order_id}:${ln.line_id || ln.seq}`} data-testid={`customer-billing-row-${ln.order_id}-${ln.seq}`}>
+                  <td className="whitespace-nowrap">
+                    <DocLink docType="sales_order" docId={ln.order_id} number={ln.order_number} entityId={entityId}
+                      perms={perms} className="font-semibold" testId={`customer-billing-doc-${ln.order_id}-${ln.seq}`} />
+                    <button type="button" className="icon-button ml-1 align-middle" title="Jejak Dokumen"
+                      aria-label={`Jejak dokumen ${ln.order_number}`} data-testid={`customer-billing-trace-${ln.order_id}-${ln.seq}`}
+                      onClick={() => openTrace({ docType: "sales_order", docId: ln.order_id, number: ln.order_number })}>
+                      <Route size={13} aria-hidden="true" />
+                    </button>
+                  </td>
+                  <td className="min-w-[110px]">
+                    <span className="font-medium">{ln.kind_label}{ln.label && ln.label !== ln.kind_label ? ` · ${ln.label}` : ""}</span>
+                    {(ln.journal_ids || [])[0] && (
+                      <button type="button" className="link-button block text-fs-12"
+                        onClick={() => openTrace({ docType: "journal_entry", docId: ln.journal_ids[0], number: (ln.journal_numbers || [])[0] })}>
+                        Jurnal {(ln.journal_numbers || [])[0] || ""}
+                      </button>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap">{ln.due_date ? formatDate(ln.due_date) : "—"}</td>
+                  <td className="text-right"><Money v={ln.amount} /></td>
+                  <td className="text-right"><Money v={ln.paid_amount} /></td>
+                  <td className="text-right"><Money v={ln.outstanding} strong /></td>
+                  <td className="text-right col-sticky-end"><Late days={ln.days_late} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </CardListBody>
+      <CardListFoot list={list} testId="customer-billing" label="tagihan" />
+    </section>
+  );
+}
+
+/** G4-A (E3) — nota denda pelanggan lewat pintu kartu berhalaman (`card/penalties`, Semua | Terbuka); keputusan
+ *  (terbitkan · bebaskan · ubah · catat bayar) tetap di `PenaltyPanel`, sesudahnya daftar dimuat ulang. */
+function PenaltySection({ customer, currentUser, entityId }) {
+  const list = useCardList(`/customers/${customer.id}/card/penalties`, { tampilKey: "denda",
+    params: entityId ? { entity_id: entityId } : {} });
+  return (
+    <section aria-labelledby="customer-billing-penalty-title">
+      <h4 id="customer-billing-penalty-title" className="mb-1 text-fs-13 font-bold text-kn-text">Nota denda</h4>
+      <CardListBar testId="customer-card-penalties" label="nota denda" total={list.total} q={list.q} onQ={list.setQ}
+        tampil={list.tampil} onTampil={list.setTampil} placeholder="Cari nomor nota atau pesanan" />
+      <CardListBody list={list} testId="customer-card-penalties" empty="Belum ada nota denda." emptyOpen="Tidak ada nota denda terbuka.">
+        <PenaltyPanel rows={list.items} currentUser={currentUser} entityId={entityId} onChanged={list.refresh} />
+      </CardListBody>
+      <CardListFoot list={list} testId="customer-card-penalties" label="nota denda" />
+    </section>
   );
 }
 

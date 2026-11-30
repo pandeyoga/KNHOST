@@ -98,6 +98,15 @@ export const DOC_STATUS_LABEL = {
   approved_with_exceptions: "Disetujui dengan pengecualian",
   revoked: "Diakhiri",
   superseded: "Digantikan",
+  // G4-A (kartu pihak Bagian 1) — nota denda di kartu pelanggan, penerimaan barang (GRN) di kartu pemasok.
+  issued: "Terbit",
+  adjusted: "Nominal diubah",
+  waived: "Dibebaskan",
+  reading: "Sedang dibaca",
+  review: "Ditinjau",
+  counting: "Sedang dihitung",
+  reconcile: "Rekonsiliasi",
+  closing: "Sedang ditutup",
 };
 
 const _own = (map, k) => (map && Object.prototype.hasOwnProperty.call(map, k) ? map[k] : undefined);

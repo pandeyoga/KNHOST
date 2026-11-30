@@ -137,7 +137,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
         {active === "denda_kasus" && (
           <div className="grid gap-3">
             {can(perms, "penalty", "view") && <CustomerBillingTab customer={data} currentUser={currentUser} selectedEntity={selectedEntity} show="penalty" />}
-            {can(perms, "finance_case", "view") && <CustomerCasesSection customerId={data.id} />}
+            {can(perms, "finance_case", "view") && <CustomerCasesSection customerId={data.id} selectedEntity={selectedEntity} />}
           </div>
         )}
         {active === "tindak_lanjut" && <HistoryTable data={data} tab="followups" />}

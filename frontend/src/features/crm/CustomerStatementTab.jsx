@@ -2,7 +2,9 @@
  * CustomerStatementTab (CR-T5, RP-05) — tab **Rekening Koran** kartu pelanggan: saldo dari baris jurnal akun piutang
  * pelanggan di SATU PT, per tanggal berapa pun sama dengan buku besar (`GET /api/customers/{id}/statement`).
  *
- *  · Isian "Dari" / "Sampai" (`KNDatePicker`; bawaan tanggal 1 bulan ini – hari ini WIB), tombol "Tampilkan",
+ *  · G4-A (E3) — dropdown "Rentang" (Bulan ini · 3 bulan · 12 bulan · Tahun ini · Sejak awal; bawaan **12 bulan**,
+ *    `statementRange.js`): pilih → langsung dimuat. Isian "Dari" / "Sampai" (`KNDatePicker`) diubah manual → rentang
+ *    "Tanggal pilihan" dan dimuat lewat tombol "Tampilkan",
  *    "Cetak PDF" (`document.print`, `statement.pdf`, berkop PT), "Salin pengingat" (`order.view`).
  *  · Kolom: Tanggal · Dokumen · Keterangan · Tagihan · Pembayaran / Kredit · Saldo; baris pertama "Saldo awal", terakhir
  *    "Saldo akhir". Nomor dokumen membuka dokumennya, "Jurnal …" membuka jurnalnya (Jejak Dokumen, L8). Bagian kedua
@@ -16,14 +18,15 @@ import { Copy, FileDown, Route, Search } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNDatePicker from "../../components/KNDatePicker";
+import KNSelect from "../../components/KNSelect";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import { can } from "../../config/roles";
 import { openTrace } from "../documents/trace/traceDeepLink";
 import DocLink from "../documents/preview/DocLink";   // Meja gelombang 2 — nomor pesanan / kwitansi membuka rincian
 import { copyText } from "../finance/creditDeskParts";
+import { OPSI_TANGGAL_PILIHAN, RENTANG_BAWAAN, RENTANG_OPSI, RENTANG_PILIHAN, rentangRekening } from "./statementRange";
 
-const awalBulan = (tgl) => `${tgl.slice(0, 8)}01`;
 /** S5 (pelatihan 18 Nov) — nama berkas PDF hanya huruf/angka/tanda hubung. Dulu nama pelanggan dipakai apa adanya
  *  ("rekening-koran-latihan-91-·-toko-…pdf"): peramban menolak nama ber-"·" dan menyimpan berkas sebagai "download" tanpa
  *  ".pdf" (terjadi saat kartu/rincian piutang tidak membawa kode pelanggan). */
@@ -99,9 +102,10 @@ function StatementTable({ part, from, to, testId, perms, entityId }) {
 export default function CustomerStatementTab({ customer, currentUser, selectedEntity }) {
   const perms = currentUser?.permissions;
   const entityId = selectedEntity && selectedEntity !== "all" ? selectedEntity : (customer?.entity_id || "");
-  const hari = todayWib();
-  const [from, setFrom] = useState(awalBulan(hari));
-  const [to, setTo] = useState(hari);
+  const [awal] = useState(() => rentangRekening(RENTANG_BAWAAN, todayWib()));
+  const [rentang, setRentang] = useState(RENTANG_BAWAAN);
+  const [from, setFrom] = useState(awal.from);
+  const [to, setTo] = useState(awal.to);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -109,10 +113,11 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
   const [busy, setBusy] = useState("");
   const params = { entity_id: entityId || undefined, from, to };
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (rng) => {
     setLoading(true);
     try {
-      const r = await axios.get(`${API}/customers/${customer.id}/statement`, { params });
+      const r = await axios.get(`${API}/customers/${customer.id}/statement`, {
+        params: rng ? { ...params, from: rng.from, to: rng.to } : params });
       setData(r.data); setError("");
     } catch (e) {
       setError(apiErrorText(e, "Rekening koran belum bisa dimuat."));
@@ -120,6 +125,15 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
   }, [customer?.id, entityId, from, to]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Memuat sendiri saat dibuka / pelanggan atau PT berganti; tanggal baru dimuat lewat "Tampilkan".
   useEffect(() => { load(); }, [customer?.id, entityId]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  function pilihRentang(k) {
+    if (!k || k === RENTANG_PILIHAN) return;
+    const rng = rentangRekening(k, todayWib());
+    setRentang(k); setFrom(rng.from); setTo(rng.to);
+    load(rng);
+  }
+  const ubahTanggal = (set) => (v) => { set(v); setRentang(RENTANG_PILIHAN); };
+  const opsiRentang = rentang === RENTANG_PILIHAN ? [...RENTANG_OPSI, OPSI_TANGGAL_PILIHAN] : RENTANG_OPSI;
 
   async function cetak() {
     setBusy("pdf"); setNotice("");
@@ -155,14 +169,19 @@ export default function CustomerStatementTab({ customer, currentUser, selectedEn
     <div data-testid="customer-statement-tab">
       <div className="mb-2 flex flex-wrap items-end gap-2" data-testid="customer-statement-bar">
         <div>
+          <label className="field-label">Rentang</label>
+          <KNSelect value={rentang} onValueChange={pilihRentang} options={opsiRentang} className="field w-36"
+            data-testid="customer-statement-range" />
+        </div>
+        <div>
           <label className="field-label">Dari</label>
-          <KNDatePicker value={from} onChange={setFrom} max={to} clearable={false} data-testid="customer-statement-from" />
+          <KNDatePicker value={from} onChange={ubahTanggal(setFrom)} max={to} clearable={false} data-testid="customer-statement-from" />
         </div>
         <div>
           <label className="field-label">Sampai</label>
-          <KNDatePicker value={to} onChange={setTo} min={from} clearable={false} data-testid="customer-statement-to" />
+          <KNDatePicker value={to} onChange={ubahTanggal(setTo)} min={from} clearable={false} data-testid="customer-statement-to" />
         </div>
-        <button type="button" className="primary-button btn-sm" onClick={load} disabled={loading}
+        <button type="button" className="primary-button btn-sm" onClick={() => load()} disabled={loading}
           data-testid="customer-statement-show"><Search size={13} aria-hidden="true" />Tampilkan</button>
         {can(perms, "document", "print") && (
           <button type="button" className="secondary-button btn-sm" onClick={cetak} disabled={busy === "pdf" || !data}

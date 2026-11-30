@@ -8,16 +8,16 @@
  *    Semua PT = PT pemilik data pelanggan, ditulis labelnya (N3, tanpa menjumlah lintas PT).
  *  · Pembayaran: `GET /ar-receipts?customer_id` (berhalaman, jumlah total), `GET /ar-receipts/deposit`,
  *    `GET /store-credit/ledger?customer_id` (`ar_receipt.view`).
- *  · Kasus: `GET /finance-cases?customer_id` (`finance_case.view`).
+ *  · Kasus: `GET /customers/{id}/card/cases` (`finance_case.view`; G4-A — berhalaman, Semua | Terbuka).
  * Lebar tabel (kartu ±864 px; halaman CRM 1280 px kolom kanan ±686 px): kwitansi 5 kolom ±590 px; kasus 4 kolom ±500 px.
  */
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CalendarClock, Scale, Wallet } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { MetricRow } from "../../components/ListPageParts";
-import PagedRows from "../../components/PagedRows";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { DocPill, SectionState } from "../finance/cards/partyCards";
+import { CardListBar, CardListBody, CardListFoot, useCardList } from "../finance/cards/cardListParts";   // G4-A
 
 const PAGE = 10;
 
@@ -140,33 +140,34 @@ export function CustomerPaymentsSection({ customerId, selectedEntity }) {
   );
 }
 
-export function CustomerCasesSection({ customerId }) {
-  const cs = useLoad(async () => (await axios.get(`${API}/finance-cases`, { params: { customer_id: customerId } })).data || [],
-    [customerId]);
-  const rows = cs.data || [];
+/** G4-A (E3) — kasus keuangan pelanggan lewat pintu kartu berhalaman `GET /customers/{id}/card/cases`
+ *  (`finance_case.view`; "Tampilkan: Semua | Terbuka", bawaan Semua). */
+export function CustomerCasesSection({ customerId, selectedEntity }) {
+  const list = useCardList(`/customers/${customerId}/card/cases`, { tampilKey: "kasus",
+    params: selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {} });
   return (
     <div data-testid="customer-card-cases">
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <h4 className="text-fs-13 font-bold">Kasus keuangan</h4>
-        {!cs.loading && !cs.error && <span className="text-fs-12 text-kn-text-2">{rows.length} kasus</span>}
-      </div>
-      <SectionState loading={cs.loading} error={cs.error} empty={!rows.length} onRetry={cs.reload} testId="customer-card-cases-state">
+      <h4 className="mb-1 text-fs-13 font-bold">Kasus keuangan</h4>
+      <CardListBar testId="customer-card-cases" label="kasus" total={list.total} q={list.q} onQ={list.setQ}
+        tampil={list.tampil} onTampil={list.setTampil} placeholder="Cari nomor kasus" />
+      <CardListBody list={list} testId="customer-card-cases" empty="Belum ada kasus keuangan." emptyOpen="Tidak ada kasus terbuka.">
         <div className="table-wrap">
           <table className="data-table head-wrap" data-testid="customer-card-cases-table">
             <thead><tr><th>Nomor</th><th>Jenis</th><th>Status</th><th className="text-right">Nilai</th></tr></thead>
             <tbody>
-              <PagedRows rows={rows} pageSize={PAGE} testId="customer-card-cases-pager">{(c) => (
+              {list.items.map((c) => (
                 <tr key={c.id} data-testid={`customer-card-case-${c.id}`}>
                   <td className="whitespace-nowrap font-semibold">{c.number}</td>
                   <td>{c.case_type_label || c.case_type}</td>
                   <td><DocPill status={c.status} /></td>
                   <td className="whitespace-nowrap text-right tabular-nums">{formatCurrency(c.amount)}</td>
                 </tr>
-              )}</PagedRows>
+              ))}
             </tbody>
           </table>
         </div>
-      </SectionState>
+      </CardListBody>
+      <CardListFoot list={list} testId="customer-card-cases" label="kasus" />
     </div>
   );
 }

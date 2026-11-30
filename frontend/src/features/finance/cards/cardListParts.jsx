@@ -81,9 +81,13 @@ export function useCardList(endpoint, { tampilKey = null, stateParam = "state", 
 export function CardListBar({ testId, label, total = 0, q = "", onQ, tampil, onTampil, placeholder = "Cari nomor atau barang", children }) {
   return (
     <div className="mb-1 flex flex-wrap items-center gap-2" data-testid={`${testId}-bar`}>
-      <SearchBox value={q} onChange={onQ} placeholder={placeholder} testId={`${testId}-search`}>
-        {onTampil && <TampilSelect value={tampil} onChange={onTampil} testId={`${testId}-tampil`} />}
-      </SearchBox>
+      {onQ ? (
+        <SearchBox value={q} onChange={onQ} placeholder={placeholder} testId={`${testId}-search`}>
+          {onTampil && <TampilSelect value={tampil} onChange={onTampil} testId={`${testId}-tampil`} />}
+        </SearchBox>
+      ) : (
+        onTampil && <div className="filter-bar"><TampilSelect value={tampil} onChange={onTampil} testId={`${testId}-tampil`} /></div>
+      )}
       <span className="whitespace-nowrap text-fs-12 text-kn-text-2" data-testid={`${testId}-count`}>{total} {label}</span>
       {children}
     </div>
