@@ -107,8 +107,33 @@ async def jurnal(pid: str) -> Dict[str, Any]:
     p = await ambil(pid)
     if not p or p.get("status") != "diterapkan" or p.get("pintu") == "kembali":
         return {"gl_status": (p or {}).get("gl_status", ""), "gl_error": "", "journal_entry_id": ""}
-    return await gl.post_durable(COLL, pid, lambda: gl.post_uang_muka_pemakaian(p),
-                                 source_type="uang_muka_pemakaian", source_id=pid)
+    hasil = await gl.post_durable(COLL, pid, lambda: gl.post_uang_muka_pemakaian(p),
+                                  source_type="uang_muka_pemakaian", source_id=pid)
+    # G5-B putaran 2 (NB-R2a) — potongan dibatalkan SELAGI jurnal ini diulang (batal melihat "belum berjurnal"): jurnal
+    # yang baru terbit dibalik di sini. Batal memeriksa ulang SESUDAH menulis `batal`, jurnal ini memeriksa SESUDAH
+    # menyisip — penulis yang belakangan selalu melihat tulisan yang lain.
+    if (await ambil(pid) or {}).get("status") == "batal":
+        await balik_bila_terbit(pid, "potongan dibatalkan saat jurnalnya diulang", "sistem")
+    return hasil
+
+
+async def _jurnal_asal(pid: str) -> Optional[Dict[str, Any]]:
+    return await db.journal_entries.find_one({"source_type": "uang_muka_pemakaian", "source_id": pid or "__none__",
+                                              "status": {"$ne": "void"}}, {"_id": 0})
+
+
+async def balik_bila_terbit(pid: str, alasan: str, nama: str) -> Dict[str, Any]:
+    """Pemakaian `batal` yang jurnal potongannya hidup TANPA pembalik → balik lewat pintu tahan-gagal (`balik_gl_status`,
+    tanpa lempar). Idempoten. → hasil `post_durable` atau {} (tidak ada yang perlu dibalik)."""
+    from services import gl_service as gl
+    p = await ambil(pid)
+    if not p or p.get("status") != "batal":
+        return {}
+    je = await _jurnal_asal(pid)
+    if not je or await gl.reversal_of(je):
+        return {}
+    return await gl.post_durable(COLL, pid, lambda: gl.reverse_uang_muka_pemakaian(p, reason=alasan, actor_name=nama),
+                                 source_type="uang_muka_pemakaian_reversal", source_id=pid, field="balik_gl_status")
 
 
 METODE_POTONGAN = "uang_muka:deduction"
@@ -162,6 +187,14 @@ async def batalkan_potongan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: s
                              precondition={"payments": {"$elemMatch": {"id": pay["id"], "voided": {"$ne": True}}}},
                              actor=nama)
     token = ((klaim or {}).get("saga_lock") or {}).get("token", "")
+    if not je and await _jurnal_asal(p["id"]):
+        # G5-B putaran 2 (NB-R2a) — "tanpa jurnal" diputuskan SESUDAH klaim: jurnal potongan terbit di sela PERIKSA dan
+        # klaim (ulang Posting Gagal) → PERIKSA pembaliknya di bawah klaim, lalu dibalik seperti biasa.
+        try:
+            je = await _periksa_balik(p)
+        except HTTPException:
+            await saga.release("vendor_bills", bill["id"], token)
+            raise
     if je:
         try:
             await gl.post_durable(COLL, p["id"], lambda: gl.reverse_uang_muka_pemakaian(p, reason=alasan, actor_name=nama),
@@ -174,10 +207,19 @@ async def batalkan_potongan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: s
                 "Tidak ada yang berubah; perbaiki penyebabnya lalu batalkan lagi.")) from exc
     now = now_iso()
     versi = await sas.versi_kolam(p["entity_id"], p["pihak_id"], p["ledger"])
-    await db[COLL].update_one({"id": p["id"], "status": "diterapkan"}, {"$set": {
-        "status": "batal", "batal_alasan": alasan[:300], "batal_pembayaran_id": pay["id"], "dibatalkan_oleh": nama,
-        "dibatalkan_at": now, "updated_at": now,
-        **({} if je else {"gl_status": "not_required", "gl_error": ""})}})
+    # Tanpa jurnal: `gl_status` tidak boleh sudah `posted` (jurnal terbit sesudah pemeriksaan di atas) — 409, muat ulang.
+    res = await db[COLL].update_one(
+        {"id": p["id"], "status": "diterapkan", **({} if je else {"gl_status": {"$ne": "posted"}})},
+        {"$set": {"status": "batal", "batal_alasan": alasan[:300], "batal_pembayaran_id": pay["id"],
+                  "dibatalkan_oleh": nama, "dibatalkan_at": now, "updated_at": now,
+                  **({} if je else {"gl_status": "not_required", "gl_error": ""})}})
+    if not res.modified_count and not lanjut:
+        await saga.release("vendor_bills", bill["id"], token)
+        raise HTTPException(status_code=409, detail=(
+            f"Jurnal potongan uang muka {bill.get('bill_number') or ''} baru saja terbit. Tidak ada yang berubah — muat "
+            "ulang lalu batalkan lagi."))
+    if not je:   # jurnal yang terbit SESUDAH pemeriksaan ulang (ulang Posting Gagal sedang menyisip) — dibalik di sini
+        await balik_bila_terbit(p["id"], alasan, nama)
     # Uang muka kembali ke kolam: versi naik supaya penilai yang sedang berjalan membaca ulang (bertambah, tidak pernah
     # melebihi). Kalah balapan versi = penulis lain baru saja menaikkannya → baca ulang lalu coba lagi.
     for _ in range(5):
