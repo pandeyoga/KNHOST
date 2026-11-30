@@ -143,3 +143,40 @@ async def test_G3B_T3_U3_tagihan_pemasok_memakai_tarif_pada_tanggal_tagihan(klie
         assert r.status_code == 400 and "Tanggal tagihan" in r.text
     finally:
         await _bersihkan(db)
+
+
+# ── U4 (rencana T3; perbaikan putaran 1, I2) — pesanan baru = tarif hari ini + potret; hitung ulang = potret ─────────
+# Pembuatan pesanan memakai `compute_order_pricing(items, PT)` (sama dengan `routers/sales_orders.py`); hitung ulang
+# (amandemen, tutup sisa, potong, persetujuan) memakai `snapshot=potret_dokumen(order)` (sama dengan
+# `services/amendment_service.py`). Tarif sintetis 13 % dijadwalkan BESOK.
+# Hitungan (Rp 1.000.000, harga belum termasuk PPN, DPP nilai lain 11/12):
+#   hari ini 12 % × 11/12 = 11 % → PPN 110.000 · potret 12 %
+#   lusa (13 % sudah diterapkan): pesanan BARU 13 % × 11/12 → PPN 119.166,67; pesanan LAMA dihitung ulang → tetap 110.000
+async def test_G3B_T3_U4_pesanan_baru_dan_hitung_ulang_pesanan_lama(aplikasi, db, monkeypatch):
+    from services.config_service import compute_order_pricing
+    await _bersihkan(db)
+    baris = [{"product_id": "prd_g3b_u4", "price": 1_000_000, "quantity": 1}]
+    try:
+        await resolver.set_value("tax.ppn_rate", 13.0, reason="uji G3-B tarif sintetis", effective_from=_hari(1))
+        hari_ini = await compute_order_pricing([dict(b) for b in baris], KSC)
+        assert (hari_ini["ppn_rate"], hari_ini["ppn_amount"], hari_ini["tax_snapshot"]["ppn_rate"]) \
+            == (12.0, 110_000.0, 12.0)
+        pesanan = {"id": "so_g3b_u4", "entity_id": KSC, **hari_ini}
+
+        lusa = _dt.datetime.now(timezone.utc) + timedelta(days=2)
+
+        class _Jam(_dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return lusa
+
+        monkeypatch.setattr(resolver, "datetime", _Jam)
+        await resolver.apply_due_values()
+        baru = await compute_order_pricing([dict(b) for b in baris], KSC)
+        ulang = await compute_order_pricing([dict(b) for b in baris], KSC,
+                                            snapshot=tcs.potret_dokumen(pesanan))
+        monkeypatch.setattr(resolver, "datetime", _dt.datetime)
+        assert (baru["ppn_rate"], baru["ppn_amount"], baru["tax_snapshot"]["ppn_rate"]) == (13.0, 119_166.67, 13.0)
+        assert (ulang["ppn_rate"], ulang["ppn_amount"], ulang["grand_total"]) == (12.0, 110_000.0, 1_110_000.0)
+    finally:
+        await _bersihkan(db)
