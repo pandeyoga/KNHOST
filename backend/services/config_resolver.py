@@ -250,16 +250,20 @@ def _nilai_awal(rows: List[Dict[str, Any]], lama: Any, layer: str) -> Any:
     """G3-B (4d) — nilai AWAL satu lapisan (grup/PT) kunci lama yang dijadikan bertanggal (`awal_dari_lama`).
 
     * Lapisan tanpa baris `config_values` → nilai penyimpanan lama `lama` (apa adanya; `_MISSING` bila tidak ada).
-    * Ada baris → nilai SEBELUM perubahan tercatat pertama: `prev_value` baris pertama (urut berlaku) bila asalnya
+    * Ada baris → nilai SEBELUM perubahan pertama yang DICATAT: baris dengan `created_at` paling awal (perbaikan putaran
+      1, C1 — bukan baris yang BERLAKU paling awal: `prev_value` dicatat saat menulis, jadi baris bertanggal mundur yang
+      ditulis belakangan membawa nilai tulisan sebelumnya, bukan nilai awal). `prev_value`-nya dipakai bila asalnya
       lapisan ini sendiri (`legacy_<layer>` sebelum kunci bertanggal, atau baris awal sesudahnya); bila asalnya lapisan
-      yang lebih umum / bawaan sistem, lapisan ini belum punya nilai sendiri → `_MISSING`; asal lain (lapisan lebih
-      khusus, mis. baris grup yang ditulis dengan konteks PT) tidak bisa dipastikan → nilai lama sekarang."""
+      yang lebih umum / bawaan sistem, lapisan ini belum punya nilai sendiri → `_MISSING`. Asal lain (lapisan lebih
+      khusus, mis. baris grup yang ditulis dengan konteks PT) atau asal KOSONG (baris ditulis sebelum field itu ada)
+      tidak membuktikan nilai sebelumnya → nilai lama sekarang (= perilaku sebelum kunci bertanggal; tidak ditebak)."""
     if not rows:
         return lama
-    asal = str(rows[0].get("prev_source_layer") or "")
+    pertama = min(rows, key=lambda r: (str(r.get("created_at") or r.get("changed_at") or ""), urutan_baris(r)))
+    asal = str(pertama.get("prev_source_layer") or "")
     if asal in (f"legacy_{layer}", layer):
-        return rows[0].get("prev_value")
-    if not asal or asal in _LEBIH_UMUM.get(layer, ()):
+        return pertama.get("prev_value")
+    if asal in _LEBIH_UMUM.get(layer, ()):
         return _MISSING
     return lama
 

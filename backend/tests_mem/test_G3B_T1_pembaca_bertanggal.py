@@ -189,3 +189,59 @@ def test_G3B_T1_U7_awal_dari_lama_wajib_bertanggal():
                    impact="Uji.", type="int", default=0, min=0, max=1, unit="kali", consumers=("x.py:y",),
                    permission=("settings", "manage"), scopes=("global",), bertanggal=False, awal_dari_lama=True)
     assert registry.get("g3b.uji_tidak_sah") is None
+
+
+# ── U8 (perbaikan putaran 1, C1) — tulisan mundur tidak berurutan tidak menulis ulang masa lalu ─────────────────────
+# Nilai awal lapisan = nilai SEBELUM tulisan pertama yang DICATAT (urut `created_at`), bukan baris yang berlaku paling
+# awal: `prev_value` dicatat saat menulis, jadi baris mundur yang ditulis belakangan membawa nilai tulisan sebelumnya.
+# Hitungan: dokumen HR lama Kesehatan karyawan 1,0 %; tulis 2,0 berlaku 1 Nov 2026; lalu 3,0 berlaku 1 Okt 2026 →
+#   Sep 1,0 (dulu menjadi 2,0) · Okt 3,0 · Nov 2,0. Koreksi tanggal (nilai sama 4,5: 1 Nov lalu 1 Okt) → Sep 4,0,
+#   Okt 4,5. Jadwal 2099 lalu tulisan mundur 1 Agt → Jul 4,0 · Agt 5,0 · 2099 6,0.
+async def test_G3B_T1_U8_tulisan_mundur_tidak_berurutan(aplikasi, db):
+    kes, er = "hr.bpjs.kes_rate_employee", "hr.bpjs.kes_rate_employer"
+    assert registry.require(kes)["awal_dari_lama"] and registry.require(er)["awal_dari_lama"]
+    await _bersihkan(db, kes, er)
+    await _set_lama(db, "hr", "bpjs.kes_rate_employee", 1.0)
+    await _set_lama(db, "hr", "bpjs.kes_rate_employer", 4.0)
+    try:
+        await resolver.set_value(kes, 2.0, reason="uji G3-B tulisan 1", effective_from="2026-11-01T00:00:00+07:00")
+        assert await resolver.nilai_pada(kes, {}, "2026-09-30") == 1.0
+        await resolver.set_value(kes, 3.0, reason="uji G3-B tulisan 2 mundur",
+                                 effective_from="2026-10-01T00:00:00+07:00")
+        assert [await resolver.nilai_pada(kes, {}, t) for t in ("2026-09-30", "2026-10-31", "2026-11-30")] \
+            == [1.0, 3.0, 2.0]
+        # koreksi tanggal: tarif 4,5 % "berlaku 1 Nov", lalu dikoreksi "berlaku 1 Okt" (nilai sama)
+        await resolver.set_value(er, 4.5, reason="uji G3-B tanggal salah", effective_from="2026-11-01T00:00:00+07:00")
+        await resolver.set_value(er, 4.5, reason="uji G3-B koreksi tanggal",
+                                 effective_from="2026-10-01T00:00:00+07:00")
+        assert [await resolver.nilai_pada(er, {}, t) for t in ("2026-09-30", "2026-10-31", "2026-11-30")] \
+            == [4.0, 4.5, 4.5]
+        # jadwal masa depan lalu tulisan mundur: masa sebelum keduanya tetap nilai lama
+        await resolver.set_value(er, 6.0, reason="uji G3-B jadwal", effective_from="2099-01-01")
+        await resolver.set_value(er, 5.0, reason="uji G3-B mundur", effective_from="2026-08-01T00:00:00+07:00")
+        assert [await resolver.nilai_pada(er, {}, t) for t in ("2026-07-31", "2026-08-31", "2099-01-31")] \
+            == [4.0, 5.0, 6.0]
+    finally:
+        await _bersihkan(db, kes, er)
+        await _set_lama(db, "hr", "bpjs.kes_rate_employee", 1.0)
+        await _set_lama(db, "hr", "bpjs.kes_rate_employer", 4.0)
+
+
+# ── U9 (perbaikan putaran 1, catatan peninjau) — baris lama tanpa `prev_source_layer` tidak ditebak ─────────────────
+# Baris tanpa asal (ditulis sebelum field itu ada) tidak membuktikan nilai sebelumnya → nilai lama yang tersimpan
+# sekarang dipakai sebagai nilai awal (= perilaku sebelum kunci bertanggal), bukan bawaan sistem.
+async def test_G3B_T1_U9_baris_tanpa_asal_memakai_nilai_lama(aplikasi, db, monkeypatch):
+    _jadikan_bertanggal(monkeypatch, PPN)
+    await _bersihkan(db, PPN)
+    await _set_lama(db, "global", PPN, 11.0)
+    await db.config_values.insert_one({
+        "id": "cfgv_g3b_u9", "key": PPN, "scope_type": "global", "scope_id": "", "value": 13.0,
+        "effective_from": "2025-06-01T00:00:00+07:00", "reason": "fixture tanpa asal", "changed_by": "fixture",
+        "changed_at": "2025-06-01T00:00:00+00:00", "created_at": "2025-06-01T00:00:00+00:00",
+        "applied_at": "2025-06-01T00:00:00+00:00"})
+    try:
+        assert await resolver.nilai_pada(PPN, {}, "2025-01-01") == 11.0
+        assert await resolver.nilai_pada(PPN, {}, "2025-07-01") == 13.0
+    finally:
+        await _bersihkan(db, PPN)
+        await _set_lama(db, "global", PPN, registry.default_of(PPN))
