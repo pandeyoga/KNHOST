@@ -860,12 +860,16 @@ async def list_scope(user: dict, doc_type: str, query: dict, warehouse_ids=None)
 
 async def render_document(doc_type: str, source_id: str, entity_id: str | None,
                           fmt: str = "pdf", cfg_override: dict | None = None, public_base: str = "",
-                          hidden: set | None = None, override_layer: str = ""):
+                          hidden: set | None = None, override_layer: str = "",
+                          nominal_hidden: frozenset | None = None):
     built = await build_document(doc_type, source_id, entity_id, cfg_override, public_base, override_layer)
     if hidden:  # L01 LN-012 — atribut tersembunyi untuk peran pencetak diganti "—"
         from services.field_visibility import ensure_product_grades, redact
         await ensure_product_grades()
         built["doc"] = redact(built["doc"], hidden, placeholder="—")
+    if nominal_hidden:   # G3-C (M37 a) — nominal kelompok tersembunyi → "Rp ••••", terbilang → "—"; kolom tetap ada
+        from services.nominal import samarkan_cetak
+        built["doc"] = samarkan_cetak(built["doc"], doc_type, nominal_hidden)
     html = render_html(built["cfg"], built["branding"], built["doc"])
     if fmt == "html":
         return html, "text/html", built

@@ -51,6 +51,15 @@ router = APIRouter(prefix="/api")
 
 #: N2-a — field yang boleh dipakai `?sort=` pada daftar pesanan (semua kolom daftar; tanpa field sensitif/tak berindeks).
 ORDER_SORT_FIELDS = ("created_at", "updated_at", "number", "customer_name", "status", "grand_total", "sales_name")
+#: G3-C (G1 parkir M3) — kolom urut bernilai uang: diabaikan (urutan bawaan) bila harga jual tersamar untuk pelaku.
+ORDER_SORT_NOMINAL = ("grand_total",)
+
+
+async def _urut_boleh(actor: Dict[str, Any]) -> tuple:
+    from services.nominal import tersembunyi_untuk
+    if "harga_jual" in await tersembunyi_untuk(actor):
+        return tuple(f for f in ORDER_SORT_FIELDS if f not in ORDER_SORT_NOMINAL)
+    return ORDER_SORT_FIELDS
 
 
 @router.post("/sales-orders/preview-allocation")
@@ -182,12 +191,12 @@ async def list_orders(request: Request, status: str = None, customer_id: str = N
             query = merge_query(query, build_search(
                 qs, ["number", "customer_name", "sales_name", "items.sku", "items.product_name"]))
         # N2-a — `sort` dibaca (dulu dibuang): daftar putih field; bawaan tetap terbaru dulu.
-        sort_field, sort_dir = parse_sort(sort_raw, ORDER_SORT_FIELDS)
+        sort_field, sort_dir = parse_sort(sort_raw, await _urut_boleh(actor))
         items, total = await fetch_page(db.sales_orders, query, page, page_size,
                                         sort_field=sort_field, sort_dir=sort_dir)
         rows = strip_cost_fields([_norm_backorder(safe_doc(o)) for o in items], actor.get("role"))
         return envelope(rows, total, page, page_size)
-    sort_field, sort_dir = parse_sort(request.query_params.get("sort") or "", ORDER_SORT_FIELDS)
+    sort_field, sort_dir = parse_sort(request.query_params.get("sort") or "", await _urut_boleh(actor))
     orders = await db.sales_orders.find(query, {"_id": 0}).sort(sort_field, sort_dir).to_list(200)
     # Defensif: bersihkan ObjectId yang mungkin ter-embed di sub-dokumen (mis. payments[])
     return strip_cost_fields([_norm_backorder(safe_doc(o)) for o in orders], actor.get("role"))
@@ -262,6 +271,10 @@ async def get_orders_stats(request: Request, entity_id: str = None,
     revenue: Dict[str, Any] = {}
     periods: Dict[str, Any] = {}
     _gt = {"$ifNull": ["$grand_total", "$total_amount"]}
+    # G3-C — "pelanggan teratas" menurut omzet membocorkan peringkat nilai bila harga jual tersamar: urut jumlah pesanan.
+    from services.nominal import tersembunyi_untuk
+    top_sort = ({"count": -1, "_id": 1} if "harga_jual" in await tersembunyi_untuk(actor)
+                else {"revenue": -1, "_id": 1})
     for key, days in (("7d", 7), ("30d", 30), ("90d", 90)):
         cutoff = (_now - timedelta(days=days)).isoformat()
         pscope = {**scope, "created_at": {"$gte": cutoff}}
@@ -278,7 +291,7 @@ async def get_orders_stats(request: Request, entity_id: str = None,
             {"$match": {**pscope, "status": {"$in": _fulfilled}}},
             {"$group": {"_id": "$customer_id", "name": {"$first": "$customer_name"},
                         "count": {"$sum": 1}, "revenue": {"$sum": _gt}}},
-            {"$sort": {"revenue": -1, "_id": 1}}, {"$limit": 5}]).to_list(5)
+            {"$sort": top_sort}, {"$limit": 5}]).to_list(5)
         by_status = {d["_id"]: d["n"] for d in await db.sales_orders.aggregate([
             {"$match": pscope}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}]).to_list(100)}
         periods[key] = {

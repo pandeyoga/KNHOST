@@ -450,7 +450,9 @@ async def test_G2F_T3_U3_buku_besar_sejalan_dan_nilai_tersembunyi(klien, kepala_
     assert (b["nilai_di_mitra"], b["nilai_bahan_dikirim"], b["jasa_diterima"]) == (None, None, None)
     assert all(m["nilai_di_mitra"] is None for m in j["per_mitra"])
     assert b["sisa_qty"] == 250.0   # qty tetap terlihat
-    hpp = await peran_tanpa_acuan({"makloon_order": ["view"], "costing": ["view"]}, label="Pantau Makloon HPP G2F")
+    # G3-C (M41 b) — izin lihat HPP berlaku bersama kelompok nominal harga pokok (peran kustom baru diberi eksplisit).
+    hpp = await peran_tanpa_acuan({"makloon_order": ["view"], "costing": ["view"], "nominal": ["harga_pokok"]},
+                                  label="Pantau Makloon HPP G2F")
     h2 = await sesi(await akun(hpp))
     (b,) = baris_spk(await posisi(klien, h2, q=o["mko_number"]), o["id"])
     assert b["nilai_di_mitra"] == 10_000_000.0

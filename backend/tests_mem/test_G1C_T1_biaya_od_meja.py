@@ -52,7 +52,10 @@ async def test_pemegang_view_cost_melihat_biaya_kontrak(klien, kepala_admin, od_
 
 
 async def test_peran_kustom_diberi_view_cost_melihat(klien, sesi, akun, peran_tanpa_acuan, od_kunci_harga):
-    peran = await peran_tanpa_acuan({"order": ["view", "confirm"], "od_pricing": ["lock", "view_cost"]})
+    # G3-C — peran kustom BARU melihat angka hanya dengan kelompok nominalnya (subjudul ini memuat biaya kontrak =
+    # harga pokok dan harga final = harga jual; M41 b: biaya OD = `view_cost` + `nominal.harga_pokok`).
+    peran = await peran_tanpa_acuan({"order": ["view", "confirm"], "od_pricing": ["lock", "view_cost"],
+                                     "nominal": ["harga_jual", "harga_pokok"]})
     u = await akun(peran)
     r = await klien.get("/api/sales-admin/desk", headers=await sesi(u))
     assert "kontrak Rp 48,000" in _subjudul(r.json())

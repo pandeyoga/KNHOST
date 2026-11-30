@@ -12,7 +12,7 @@ import { ChevronDown, Inbox, RefreshCw, ShieldAlert, ClipboardCheck } from "luci
 import { toast } from "@/hooks/use-toast";
 import { HelpTip } from "../../../components/ListPageParts";
 import DeskRowDetail from "../../desks/DeskRowDetail";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatQty, isMasked } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatUnitTotals } from "../../../utils/qtyByUnit";
 import VerifyOrderDialog from "../../sales_admin/VerifyOrderDialog";
@@ -37,7 +37,7 @@ function DeskRow({ row, queue, busy, onAction, onOpen }) {
   const isQty = queue.value_kind === "qty";
   // 12-CC-03 — nilai kosong (null) tidak ditulis "Rp 0".
   const kosong = row.value === null || row.value === undefined || row.value === "";
-  const value = kosong ? "" : isQty ? `${formatQty(row.value)} ${row.unit || ""}`.trim() : queue.value_kind === "count" ? "" : formatCurrency(Number(row.value) || 0);
+  const value = kosong ? "" : isQty ? `${formatQty(row.value)} ${row.unit || ""}`.trim() : queue.value_kind === "count" ? "" : formatCurrency(isMasked(row.value) ? row.value : Number(row.value) || 0);
   const rk = row.row_key || row.ref_id;
   // R18: baris BUKAN kontrol (berisi tombol sungguhan) — sentuh di mana saja membuka rincian, tap pada tombol/tautan
   // di dalamnya diabaikan; jalur papan ketik = tombol nomor dokumen.
@@ -85,7 +85,7 @@ function DeskQueue({ queue, busyRef, onAction, onOpen }) {
   const total = queue.value_kind === "count" || (queue.value_kind !== "qty" && (queue.total_value === null || queue.total_value === undefined))
     ? `${rows.length} dok`
     : queue.value_kind === "qty" ? (rows.length ? formatUnitTotals(unitTotals, queue.total_value) : formatQty(queue.total_value))
-      : formatCurrency(Number(queue.total_value) || 0);
+      : formatCurrency(isMasked(queue.total_value) ? queue.total_value : Number(queue.total_value) || 0);   // G3-C
   return (
     <div className="m-card overflow-hidden" data-testid={`m-desk-queue-${queue.id}`}>
       <button type="button" className="m-press flex w-full items-start gap-2.5 p-3 text-left" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid={`m-desk-queue-toggle-${queue.id}`}>

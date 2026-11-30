@@ -120,10 +120,18 @@ async def permission_matrix() -> Dict[str, Dict[str, List[str]]]:
     return record.get("matrix", DEFAULT_PERMISSIONS) if record else DEFAULT_PERMISSIONS
 
 
+def _boleh(role_perms: Dict[str, Any], module: str, action: str) -> bool:
+    """Pasangan dipegang peran + syarat kelompok nominalnya (G3-C, M41 b: izin biaya lama butuh `nominal.harga_pokok`)."""
+    allowed = (role_perms or {}).get(module, []) or []
+    if not (action in allowed or "*" in allowed):
+        return False
+    from nominal_registry import prasyarat_terpenuhi
+    return prasyarat_terpenuhi(role_perms or {}, module, action)
+
+
 async def has_permission(user: Dict[str, Any], module: str, action: str) -> bool:
     """Cek izin tanpa melempar (untuk cabang "boleh override?")."""
-    allowed = (await permission_matrix()).get(user.get("role"), {}).get(module, [])
-    return action in allowed or "*" in allowed
+    return _boleh((await permission_matrix()).get(user.get("role"), {}) or {}, module, action)
 
 
 # ─── PR-T6 (Z6, PR-09) — pesan penolakan untuk manusia ─────────────────────────────────────────────────────────────
@@ -185,10 +193,9 @@ async def require_any_permission(request: Request,
     """
     user = await current_user(request)
     matrix = await permission_matrix()
-    role_perms = matrix.get(user.get("role"), {})
+    role_perms = matrix.get(user.get("role"), {}) or {}
     for module, action in options:
-        allowed = role_perms.get(module, [])
-        if action in allowed or "*" in allowed:
+        if _boleh(role_perms, module, action):
             return user
     raise denied([(m, a) for m, a in options], detail)   # PR-T6 — dulu "Permission ditolak: butuh salah satu dari …"
 

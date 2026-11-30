@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BarChart2, FileText, Route } from "lucide-react";
 import { SearchBox, ListToolbar } from "../../components/ListControls";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency } from "../../utils/formatters";
+import { NOMINAL_MASK, formatCurrency, isMasked } from "../../utils/formatters";
 // Keputusan pemilik K-03 (26 Okt) — "Total" dokumen = termasuk PPN; DPP (harga sebelum PPN) = rincian.
 import { docDpp, docGrandTotal } from "../../utils/taxBreakdown";
 import PaginationBar from "../../components/PaginationBar";
@@ -141,9 +141,13 @@ export default function OrdersView({
   const sCnt = (keys) => keys.reduce((n, k) => n + Number(byStatus[k]?.count || 0), 0);
   // K-03 (26 Okt) — nilai tahap = total termasuk PPN (sama dengan kolom daftar); server lama → `total_amount`.
   const stAmt = (v) => Number(v?.grand_total ?? v?.total_amount ?? 0);
-  const amtOf = (keys) => (keys.length === 0
-    ? Object.values(byStatus).reduce((s, v) => s + stAmt(v), 0)
-    : keys.reduce((s, k) => s + stAmt(byStatus[k]), 0));
+  // G3-C (M36 b) — nilai tahap tersamar server → chip menulis "Rp ••••" (jumlah tahapnya tetap).
+  const stMasked = (v) => isMasked(v?.grand_total ?? v?.total_amount);
+  const amtOf = (keys) => {
+    const vals = keys.length === 0 ? Object.values(byStatus) : keys.map((k) => byStatus[k]);
+    if (vals.some(stMasked)) return NOMINAL_MASK;
+    return vals.reduce((s, v) => s + stAmt(v), 0);
+  };
   const countOf = (st) => (st.key === "all" ? Number(summary?.total_orders ?? paged.total ?? 0) : sCnt(st.statuses));
   // UAT 24 Okt (audit UI tahap 2) — G2-05 · P-04: Backorder = status `waiting_stock` (sama dengan daftar); SO lain
   // yang punya sisa backorder di tahap lain disebut di tooltip.

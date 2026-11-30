@@ -31,7 +31,8 @@ for _r in DEFAULT_PERMISSIONS:   # PR-T2 — izin pengganti gerbang nama peran (
 # `prt4:izin-kpi-sales` (PR-T4) + `prt5:katalog` (PR-T5) + `crt1:izin-kredit` (CR-T1 — `customer.manage_credit` dibuang).
 # PK-22 — + `pk22:izin-penggajian` (pemegang `hr.manage_payroll` diberi `payroll.*`).
 # G2-B (KB-0) — + `kb0:izin-penerima-komisi` (peran berkategori sales diberi `commission_earner.receive`).
-JUMLAH_MIGRASI = 22
+# G3-C — + `g3c:izin-nominal` (visibilitas nominal: peran yang hari ini melihat angka kelompok diberi `nominal.*`).
+JUMLAH_MIGRASI = 23
 # Pencabutan izin bawaan yang SENGAJA dibuat unit sesudah PR-T9.
 DICABUT_SESUDAH = {r: {"vendor_bill": {"view"}, "landed_cost": {"view"}, "input_tax": {"view"}}
                    for r in ("warehouse", "warehouse_admin")}   # PK-17 (IA-02)
@@ -203,6 +204,12 @@ for _res, _aksi in (("inventory", {"override_grade"}), ("logistics", {"view_pick
 for _r, _tambah in _pc.G2C1_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+# G3-C — visibilitas nominal `nominal.harga_jual|harga_pokok`: peran yang hari ini melihat angka kelompok itu
+# (`permissions_config.G3C_NOMINAL_PAIRS`); Finance lewat K-FIN-01 (Manajer memegang keduanya).
+for _r, _tambah in _pc.G3C_NOMINAL_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
+TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("nominal", set()).update(DEFAULT_PERMISSIONS["finance"]["nominal"])
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)

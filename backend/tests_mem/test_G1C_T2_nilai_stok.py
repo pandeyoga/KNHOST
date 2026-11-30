@@ -55,7 +55,9 @@ async def test_sales_tidak_menerima_nilai_persediaan(klien, sesi, akun, stok_ber
     assert not (_kunci(j) & NILAI_KEYS), sorted(_kunci(j) & NILAI_KEYS)
     assert "500000" not in json.dumps(j) and "400000" not in json.dumps(j)
     assert j["summary"]["value_hidden"] is True
-    assert j["rows"][0]["on_hand_qty"] == 100.0
+    # G3-C (G1 parkir M3) — baris dicari per produk: tanpa izin nilai, urutan tidak lagi "nilai terbesar" dulu (urutan itu
+    # sendiri membocorkan peringkat nilai), jadi baris pertama bukan lagi produk bernilai ini.
+    assert next(x for x in j["rows"] if x["product_id"] == stok_bernilai)["on_hand_qty"] == 100.0
 
 
 async def test_admin_menerima_nilai_persediaan(klien, kepala_admin, stok_bernilai):
@@ -69,7 +71,8 @@ async def test_admin_menerima_nilai_persediaan(klien, kepala_admin, stok_bernila
 
 async def test_peran_kustom_menurut_izin_costing_view(klien, sesi, akun, peran_tanpa_acuan, stok_bernilai):
     tanpa = await peran_tanpa_acuan({"product": ["view"]})
-    dengan = await peran_tanpa_acuan({"product": ["view"], "costing": ["view"]})
+    # G3-C (M41 b) — izin lihat HPP berlaku bersama kelompok nominal harga pokok (peran kustom baru diberi eksplisit).
+    dengan = await peran_tanpa_acuan({"product": ["view"], "costing": ["view"], "nominal": ["harga_pokok"]})
     r1 = await klien.get("/api/inventory/stock-analytics", headers=await sesi(await akun(tanpa)))
     r2 = await klien.get("/api/inventory/stock-analytics", headers=await sesi(await akun(dengan)))
     assert r1.status_code == 200 and r2.status_code == 200

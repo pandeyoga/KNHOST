@@ -40,6 +40,7 @@ class Scope:
     policy: Dict[str, Any]
     perms: Dict[Tuple[str, str], bool] = field(default_factory=dict)
     _owned: Optional[List[str]] = None
+    nominal_denied: List[str] = field(default_factory=list)   # G3-C (M42 a) — metrik ditolak karena nominal tersamar
 
     @property
     def role(self) -> str:
@@ -468,14 +469,33 @@ def _validate(args: Dict[str, Any]) -> Tuple[List[str], List[str], Optional[str]
 
 
 async def _gate(metrics: List[str], sc: Scope) -> Tuple[List[str], List[str]]:
+    """G3-C (M42 a) — metrik bersatuan Rupiah yang kelompok nominalnya tersembunyi (`nominal_registry.METRIK`) ditolak
+    seperti metrik tanpa izin, dan dicatat di `sc.nominal_denied` supaya jawabannya "nominal disembunyikan"."""
+    from nominal_registry import METRIK
+    from services.nominal import kena, tersembunyi_untuk
+    hidden = await tersembunyi_untuk(sc.user)
     ok, denied = [], []
     for m in metrics:
         meta = cat.METRICS[m]
         if (meta["requires"] and not await sc.allowed((meta["requires"],))) or not await sc.allowed(meta["perms"]):
             denied.append(m)
+        elif kena(METRIK.get(m), hidden):
+            denied.append(m)
+            sc.nominal_denied.append(m)
         else:
             ok.append(m)
     return ok, denied
+
+
+def _alasan_tolak(sc: Scope, denied: List[str]) -> str:
+    """M42 a — metrik yang ditolak karena nominalnya disembunyikan disebut "nominal disembunyikan"."""
+    nom = [m for m in denied if m in sc.nominal_denied]
+    if nom and len(nom) == len(denied):
+        return "Nominal disembunyikan untuk peran Anda — metrik tidak tersedia: " + ", ".join(nom)
+    if nom:
+        return ("Sebagian metrik disembunyikan karena hak akses: " + ", ".join(m for m in denied if m not in nom)
+                + "; nominal disembunyikan untuk peran Anda: " + ", ".join(nom))
+    return ""
 
 
 def _base_metrics(metrics: List[str]) -> List[str]:
@@ -556,7 +576,8 @@ async def query_metrics(args: Dict[str, Any], user: Dict[str, Any], ctx: Any,
     cp = compare_period(p, cmp_mode)
     shown, denied = await _gate(metrics, sc)
     if not shown:
-        raise AnalyticsError("Semua metrik yang diminta tidak tersedia untuk peran Anda: " + ", ".join(denied))
+        raise AnalyticsError(_alasan_tolak(sc, denied)
+                             or "Semua metrik yang diminta tidak tersedia untuk peran Anda: " + ", ".join(denied))
     if any(m in cat.QTY_METRICS for m in shown) and not ({"product", "unit"} & set(dims)):
         if not all("unit" in cat.supported_dims(m) for m in shown):
             raise AnalyticsError("Qty tidak boleh dijumlah lintas satuan: minta metrik qty terpisah dari metrik lain, "
@@ -652,7 +673,7 @@ async def query_metrics(args: Dict[str, Any], user: Dict[str, Any], ctx: Any,
             dv, dp = _delta(tot.get(m), ptot.get(m))
             compare["delta"][m], compare["delta_pct"][m] = _rnd(m, dv), (round(dp, 2) if dp is not None else None)
     if denied:
-        warnings.append("Sebagian metrik disembunyikan karena hak akses: " + ", ".join(denied))
+        warnings.append(_alasan_tolak(sc, denied) or "Sebagian metrik disembunyikan karena hak akses: " + ", ".join(denied))
     result = {
         "result_id": "r_" + uuid.uuid4().hex[:10],
         "title": ", ".join(cat.METRICS[m]["label"] for m in shown) + (
@@ -681,7 +702,7 @@ async def analyze_change(args: Dict[str, Any], user: Dict[str, Any], ctx: Any,
     sc = await build_scope(user, ctx, "active")
     shown, denied = await _gate([metric], sc)
     if not shown:
-        raise AnalyticsError(f"Metrik {metric} tidak tersedia untuk peran Anda.")
+        raise AnalyticsError(_alasan_tolak(sc, denied) or f"Metrik {metric} tidak tersedia untuk peran Anda.")
     try:
         p = period_from_args(args.get("period"), today=today)
     except ValueError as exc:

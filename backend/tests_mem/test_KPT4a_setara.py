@@ -301,6 +301,9 @@ async def test_KPT4_U2_setara_penilai_lama(klien, kepala_admin, db, peran_tanpa_
             semua_izin.setdefault(res, [])
             if act not in semua_izin[res]:
                 semua_izin[res].append(act)
+    # G3-C (M39 b) — menyetujui dokumen bernilai harga jual (harga khusus, SO) berlaku bersama izin lihat harga jual:
+    # peran kustom baru diberi kelompok nominalnya eksplisit supaya kesetaraan penilai lama ↔ baru tetap diuji.
+    semua_izin["nominal"] = ["harga_jual", "harga_pokok"]
     tanpa = await peran_tanpa_acuan(semua_izin, label="Tanpa Acuan KP-T4")
     kosong = await peran_manajer_kosong()
     KEADAAN.update(tanpa=tanpa, kosong=kosong)

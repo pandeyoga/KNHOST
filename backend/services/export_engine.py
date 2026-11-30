@@ -258,6 +258,18 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
     if not keys:
         raise _err(422, "NO_COLUMNS", "Pilih minimal satu kolom")
     base_cols = {k: c for k, c in by_key.items() if c["source"] == "base"}
+    # G3-C (P8: kolom tetap ada, nominalnya dibintangi) — kolom uang kelompok tersembunyi: isi "••••", dan tidak boleh
+    # dipakai saring/urut/kelompok (urutan & hasil saringan membocorkan peringkat/nilai; 07 §3.2-4).
+    nominal_cols = await _kolom_tersamar(user, ds, list(by_key.values()))
+    if nominal_cols:
+        def _tolak(keys_):
+            bad = [k for k in keys_ if k in nominal_cols]
+            if bad:
+                raise _err(403, "FIELD_NOT_ALLOWED", "Kolom bernilai uang tersamar untuk peran Anda tidak bisa "
+                           "dipakai menyaring, mengurutkan, atau mengelompokkan.", fields=bad)
+        _tolak(_filter_keys(spec.get("filter")))
+        _tolak([s_.get("key") for s_ in spec.get("sort") or []])
+        _tolak(spec.get("group_by") or [])
     post = compile_filter(spec.get("filter"), base_cols)
     pre, location_text = await _scope_clause(ds, spec, ctx)
     ands = [pre] if pre else []
@@ -300,6 +312,7 @@ async def build_plan(spec: Dict[str, Any], user: Dict[str, Any], ctx) -> Dict[st
     if spec.get("group_by"):
         cols, group = _group_plan(ds, spec["group_by"], cols, base_cols)
     return {"ds": ds, "columns": cols, "group": group, "pipeline": pipeline, "sort": sort_doc, "hidden": await hidden_for_user(user),
+            "nominal_cols": sorted(nominal_cols),
             "filter_text": " · ".join(t for t in (
                 describe_filter(spec.get("filter"), labels) if spec.get("filter") or not search_text else "",
                 search_text) if t), "date_text": date_label or "(semua tanggal)",
@@ -433,6 +446,37 @@ async def count(plan: Dict[str, Any]) -> int:
     return res[0]["n"] if res else 0
 
 
+def _filter_keys(node: Any) -> List[str]:
+    """Kunci kolom yang dirujuk pohon saringan (`{field, op, value}` / `{items: […]}`)."""
+    if not isinstance(node, dict):
+        return []
+    out = [node["field"]] if isinstance(node.get("field"), str) else []
+    for i in node.get("items") or []:
+        out += _filter_keys(i)
+    return out
+
+
+async def _kolom_tersamar(user: Dict[str, Any], ds: Dict[str, Any], cols: List[Dict[str, Any]]) -> set:
+    """G3-C — kunci kolom `money` (bukan kolom biaya `cost=True`, yang tetap ditolak `_col_denied`) milik dataset yang
+    kelompok nominalnya (`nominal_registry.EKSPOR`) tersembunyi untuk pengguna; dataset bertanda `tunda` dilewati."""
+    import nominal_registry as nreg
+    from services.nominal import kena, tersembunyi_untuk
+    ent = nreg.EKSPOR.get(ds.get("id") or "")
+    if not ent or ent.get("tunda"):
+        return set()
+    if not kena(ent["kelompok"], await tersembunyi_untuk(user)):
+        return set()
+    return {c["key"] for c in cols if c.get("type") == "money" and not c.get("cost")}
+
+
+def _samar_baris(plan: Dict[str, Any], rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    keys = set(plan.get("nominal_cols") or [])
+    if not keys:
+        return rows
+    from nominal_registry import MASK
+    return [{k: (MASK if k in keys and v is not None else v) for k, v in r.items()} for r in rows]
+
+
 def _get(doc: Any, path: str) -> Any:
     for part in path.split("."):
         if isinstance(doc, dict):
@@ -463,6 +507,7 @@ def _shape_grouped(plan, docs):
     keys = plan["group"]["keys"]
     rows = [{c["key"]: _norm(c, d["_id"].get(c["key"]) if c["key"] in keys else d.get(c["key"])) for c in plan["columns"]}
             for d in docs]
+    rows = _samar_baris(plan, rows)   # G3-C — ringkasan Σ kolom uang tersamar ikut tersamar
     return redact(rows, plan["hidden"]) if plan["hidden"] else rows
 
 
@@ -515,6 +560,7 @@ async def _shape(plan, docs, lookups) -> List[Dict[str, Any]]:
                 ref = lookups[c["source"]].get(str(_get(d, j["local"]) or ""), {})
                 row[c["key"]] = _norm(c, _get(ref, c["path"]))
         rows.append(row)
+    rows = _samar_baris(plan, rows)   # G3-C — kolom tetap ada, nominal "••••"
     if plan["hidden"]:
         await ensure_product_grades()
         rows = redact(rows, plan["hidden"])

@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ClipboardList, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import usePagedRows from "@/hooks/usePagedRows";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, isMasked } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { fmtWhen, ageTone } from "./workDeskApi";
 import TableFilterBar, { useTableFilter } from "../../components/TableFilter";
@@ -25,6 +25,8 @@ const TRACKER_SORTS = {
   newest: { label: "Terbaru dibuat", cmp: (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) },
   value: { label: "Nilai terbesar", cmp: (a, b) => Number(b.grand_total || 0) - Number(a.grand_total || 0) },
 };
+// G3-C (07 §3.2-4) — nilai tersamar server ("••••"): urut "Nilai terbesar" tidak ditawarkan (urutannya membuka peringkat).
+const { value: _urutNilai, ...TRACKER_SORTS_MASKED } = TRACKER_SORTS;
 
 /** Baris pelacak → baris meja umum untuk `DeskRowDetail` (aksi hanya bila meja ini berwenang). */
 export function trackerRowToDeskRow(r) {
@@ -58,10 +60,11 @@ export default function SoTrackerCard({
   // `refreshKey` naik = meja induk baru saja mengubah SO (mis. Periksa & lepas) → muat ulang supaya status tidak basi.
   useEffect(() => { load(); }, [load, refreshKey]);
   const all = data?.rows || [];
+  const masked = all.some((r) => isMasked(r.grand_total));
   const f = useTableFilter(all, {
     text: (r) => `${r.number || ""} ${r.customer_name || ""} ${r.sales_name || ""} ${r.next_step || ""} ${r.status_label || ""}`,
     status: (r) => (r.can_act ? "aksi" : r.status_label || ""),
-    statusLabel: (s) => (s === "aksi" ? "Aksi di meja ini" : s), sorts: TRACKER_SORTS,
+    statusLabel: (s) => (s === "aksi" ? "Aksi di meja ini" : s), sorts: masked ? TRACKER_SORTS_MASKED : TRACKER_SORTS,
   });
   const rows = f.shown;
   const pg = usePagedRows(rows, { pageSize: 5, testId: `${testPrefix}-so-tracker-pager` });

@@ -408,12 +408,9 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 # ── S-10: redaksi field biaya/HPP untuk role non-cost ────────────────────────
-COST_FIELDS = {
-    "unit_cost", "base_unit_cost", "harga_pokok", "hpp", "hpp_source", "landed_cost_total",
-    "landed_cost_refs", "cogs_amount", "cogs", "wac", "margin", "margin_pct",
-    "cogs_base", "cogs_landed",   # Tanya KN F0.4 — pecahan HPP di /finance/profitability
-    "cogs_returned",              # PK-41 — HPP barang retur yang dikurangkan di /finance/profitability
-}
+# G3-C — daftar kunci kini di registri nominal satu sumber (kelompok harga pokok; 12-NM-07), isinya tidak berubah.
+from nominal_registry import KUNCI_HPP_GLOBAL as _KUNCI_HPP_GLOBAL  # noqa: E402
+COST_FIELDS = set(_KUNCI_HPP_GLOBAL)
 #: PR-T2 — peran pemegang izin `costing.view` (HPP & Margin Produk). Himpunan ini DIISI ULANG DI TEMPAT dari matriks
 #: izin oleh `custom_role_service.sync_registry` (pola `role_registry.CROSS_ENTITY_ROLES`) supaya semua modul yang
 #: mengimpornya ikut berubah; nilai awal = bawaan.
@@ -421,9 +418,12 @@ COST_SAFE_ROLES = {r for r, p in DEFAULT_PERMISSIONS.items() if "view" in (p.get
 
 
 def refresh_cost_safe_roles(matrix: Dict[str, Dict[str, Any]]) -> None:
+    """G3-C (M41 b) — + syarat `nominal.harga_pokok` (izin lihat HPP tetap terpisah, ditambah syarat kelompok)."""
+    from nominal_registry import prasyarat_terpenuhi
     COST_SAFE_ROLES.clear()
     COST_SAFE_ROLES.update(r for r, p in (matrix or {}).items()
-                           if {"view", "*"} & set((p or {}).get("costing") or []))
+                           if {"view", "*"} & set((p or {}).get("costing") or [])
+                           and prasyarat_terpenuhi(p or {}, "costing", "view"))
 
 
 def strip_cost_fields(data: Any, role: Optional[str]) -> Any:

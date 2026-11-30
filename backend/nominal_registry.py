@@ -1,0 +1,421 @@
+"""G3-C (permintaan pemilik 29 Nov; keputusan M36–M42) — REGISTRI SATU SUMBER visibilitas nominal (data murni).
+
+KENAPA BERKAS INI ADA
+=====================
+Pemilik: "ada admin sales yang tidak boleh melihat berapa nominal harga dari SO … yang tidak bisa dilihat hanya
+nominalnya saja, list atau kolom di fiturnya tidak perlu dihapus, misal hanya dibintangi … masuk dalam custom hak akses
+dan role". Sebelum berkas ini ada EMPAT mekanisme penyembunyian yang terpisah dan semuanya MEMBUANG angka
+(`core_utils.strip_cost_fields`, middleware `field_visibility`, middleware biaya Pesanan Khusus, kartu pelanggan K-18) —
+tidak satu pun untuk harga jual (audit `docs/audit/permintaan-pemilik-2026-11-29/07_visibilitas_nominal.md` §1).
+
+Di sini SATU tempat yang menjawab "angka mana milik kelompok nominal mana": katalog kelompok, sumber pemberian awal,
+kunci uang per jenis data, jalur API → jenis, antrean meja → kelompok, jenis cetak → kelompok, dataset ekspor →
+kelompok, metrik Tanya KN → kelompok. Pelaksananya `services/nominal.py` (redaktor) dan `services/redaksi_respons.py`
+(satu middleware respons). Mekanisme lama membaca kuncinya dari sini (12-NM-07: disatukan, bukan ditambah keempat).
+
+Aturan kelompok:
+* Satu kelompok = satu izin positif `nominal.<kelompok>` ("boleh melihat"), mengikuti preseden
+  `field_visibility.grade|lot|origin`. Wewenang hanya dari izin, tidak pernah dari nama peran (`02_STANDAR.md` §3).
+* Hanya kelompok berstatus `aktif` yang punya izin — izin yang tidak diperiksa server tidak boleh ada (`02_STANDAR.md`
+  §3.2, §4 L5; penjaga INV-PERM-01). Kelompok `rencana` sudah memetakan isiannya (paket berikut "terdaftar sejak lahir");
+  izinnya lahir bersama penegakannya (program induk G9-A, langkah 16).
+* Pemberian awal = siapa yang HARI INI sudah melihat angka itu (`SUMBER`): hari pertama tidak ada yang berubah (M40).
+* Angka dalam satu rantai disamarkan bersama (M36 d): total ÷ qty membuka harga, jadi total, DPP, PPN, sisa, bayar,
+  nilai persetujuan, dan teks "Rp …" di dokumen penjualan ikut kelompok harga jual.
+
+Berkas ini TIDAK mengimpor `db`, `permissions_config`, atau layanan apa pun selain tabel antrean meja (data murni).
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from services.desk_queue_access import QUEUE_PERMISSIONS as _ANTREAN_IZIN
+
+Pasangan = Tuple[str, str]
+Alternatif = Tuple[Pasangan, ...]
+
+#: Sumber daya izin.
+SUMBER_DAYA = "nominal"
+#: Penanda pengganti angka (bukan `null`: `formatCurrency(null)` di layar menulis "Rp 0", angka palsu — audit 07 §1.6).
+MASK = "••••"
+#: Teks pengganti Rupiah di kalimat (alasan persetujuan, subjudul meja, catatan).
+MASK_RP = "Rp ••••"
+#: Header respons yang menyebut kelompok yang disamarkan (untuk layar dan uji).
+HEADER = "X-KN-Nominal-Hidden"
+#: Kunci penanda di objek akar respons/dokumen yang disamarkan.
+FLAG = "_nominal_hidden"
+
+# ─── Katalog kelompok ──────────────────────────────────────────────────────────────────────────────────────────────
+#: Urutan = urutan tampil di editor peran. `status`: `aktif` (izin ada & ditegakkan) · `rencana` (isian terpetakan,
+#: izin lahir bersama penegakannya). Label ≤ 45 huruf, bahasa sehari-hari.
+KELOMPOK: Dict[str, Dict[str, str]] = {
+    "harga_jual": {"label": "Lihat harga jual & nilai penjualan", "status": "aktif",
+                   "isi": "Pesanan penjualan, sample, harga khusus, meja, pelacak, beranda/KPI penjualan, cetak, WA, "
+                          "ekspor dan Tanya KN; total, DPP, PPN, sisa tagihan, pembayaran dan nilai persetujuan per "
+                          "pesanan ikut (satu rantai). Katalog, daftar harga, harga pelanggan, keranjang dan POS belum "
+                          "(menunggu keputusan pemilik M38)."},
+    "harga_pokok": {"label": "Lihat HPP, biaya, nilai stok & margin", "status": "aktif",
+                    "isi": "Syarat tambahan untuk izin biaya yang sudah ada (HPP & margin produk, biaya Pesanan "
+                           "Khusus, margin & nilai stok di Tanya KN, margin insentif; keputusan M41 b), nilai stok, "
+                           "nilai barang di mitra makloon."},
+    "harga_beli": {"label": "Lihat harga & nilai pembelian", "status": "rencana",
+                   "isi": "PO, harga & kontrak pemasok, GR/IR, biaya masuk."},
+    "piutang": {"label": "Lihat piutang & uang masuk pelanggan", "status": "rencana",
+                "isi": "Kwitansi, umur piutang, rekening koran, plafon, denda."},
+    "hutang": {"label": "Lihat hutang & pembayaran pemasok", "status": "rencana",
+               "isi": "Tagihan pemasok, kontrabon, pembayaran."},
+    "komisi_gaji": {"label": "Lihat komisi, insentif & gaji", "status": "rencana",
+                    "isi": "Insentif, tarif komisi, penggajian."},
+    "laporan_keuangan": {"label": "Lihat angka laporan keuangan & KPI", "status": "rencana",
+                         "isi": "Laporan keuangan, buku besar, setor pajak, KPI keuangan."},
+    "kas_bank": {"label": "Lihat saldo kas & bank", "status": "rencana",
+                 "isi": "Saldo kasir & kas kecil, opname, Pindah Dana, uang muka karyawan (keputusan M41 a)."},
+}
+AKTIF: Tuple[str, ...] = tuple(k for k, v in KELOMPOK.items() if v["status"] == "aktif")
+#: Tanda "menunggu keputusan pemilik": isian terdaftar tetapi TIDAK disamarkan sampai pemilik memutus.
+MENUNGGU_M38 = "menunggu M38 (harga katalog/daftar harga/keranjang/POS belum diputus)"
+
+# ─── Sumber pemberian awal (siapa yang hari ini melihat angka itu) ──────────────────────────────────────────────────
+#: Antrean meja → kelompok nominal nilainya. Kunci = (meja, id antrean); meja = kunci `desk_queue_access.QUEUE_PERMISSIONS`
+#: atau `md` / `warehouse_admin` (meja berpintu tunggal). Nilai = tuple kelompok (disamarkan bila SALAH SATU tersembunyi;
+#: rantai M36 d) · `None` = antrean tanpa nominal (jumlah/qty). Baris campuran memakai `ANTREAN_PER_REF` di bawah.
+ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
+    # Meja Admin Sales — nilai = total pesanan / retur / Pesanan Khusus (harga jual)
+    ("sales_admin", "perlu_verifikasi"): ("harga_jual",),
+    ("sales_admin", "siap_dikonfirmasi"): ("harga_jual",),
+    ("sales_admin", "menunggu_manajer"): ("harga_jual",),
+    ("sales_admin", "harga_ditolak"): ("harga_jual",),
+    ("sales_admin", "perlu_dipenuhi"): None,                     # qty kurang
+    ("sales_admin", "siap_cetak_dokumen"): ("harga_jual",),
+    ("sales_admin", "jatuh_tempo"): ("harga_jual", "piutang"),   # sisa tagihan per pesanan (M36 d)
+    ("sales_admin", "pelanggan_tanpa_sales"): None,              # qty
+    ("sales_admin", "retur"): ("harga_jual",),
+    ("sales_admin", "retur_tukar"): ("harga_jual",),
+    ("sales_admin", "permintaan_internal"): ("harga_jual",),     # nilai pesanan asal permintaan
+    ("sales_admin", "od_acc_pelanggan"): ("harga_jual",),
+    ("sales_admin", "od_kunci_harga"): ("harga_jual",),
+    ("sales_admin", "od_siap_kirim"): ("harga_jual",),
+    # Meja Keuangan — rantai pesanan (sisa, bayar, kode bayar, DP) = harga jual + piutang (M36 d)
+    ("finance", "uang_masuk"): ("harga_jual", "piutang"),
+    ("finance", "bayar_sebelum_kirim"): ("harga_jual", "piutang"),
+    ("finance", "lapor_bayar"): ("harga_jual", "piutang"),
+    ("finance", "mutasi_berkode"): ("harga_jual", "piutang", "kas_bank"),
+    ("finance", "selisih_bayar"): ("harga_jual", "piutang"),
+    ("finance", "siap_faktur_pajak"): ("harga_jual",),
+    ("finance", "nota_batal_item"): ("harga_jual",),
+    ("finance", "hutang_jatuh_tempo"): ("hutang",),
+    ("finance", "denda_draft"): ("piutang",),
+    ("finance", "jatuh_tempo"): ("harga_jual", "piutang"),
+    ("finance", "sample_acc_bayar"): ("harga_jual",),
+    ("finance", "retur_putus_nilai"): ("harga_jual",),
+    ("finance", "opname_kas_jatuh_tempo"): ("kas_bank",),
+    ("finance", "lpj_uang_muka_lewat_tenggat"): ("kas_bank",),
+    ("finance", "uang_muka_belum_kirim"): ("harga_jual", "piutang"),
+    # Meja Saya
+    ("me", "giliran_saya"): None,
+    ("me", "so_acc"): ("harga_jual",), ("me", "po_acc"): ("harga_beli",),
+    ("me", "retur_acc"): ("harga_jual", "harga_beli"),           # campuran — per baris lewat ANTREAN_PER_REF
+    ("me", "harga_khusus"): ("harga_jual",),
+    ("me", "so_menunggu"): ("harga_jual",), ("me", "so_konfirmasi"): ("harga_jual",),
+    ("me", "so_ditolak"): ("harga_jual",), ("me", "sampel_saya"): None,
+    ("me", "tugas_wms"): None, ("me", "po_terima"): ("harga_beli",), ("me", "sampel_potong"): None,
+    ("me", "retur_terima_qc"): None, ("me", "desain_saya"): None, ("me", "desain_bebas"): None,
+    ("me", "kiriman"): None, ("me", "eskalasi_keputusan"): None,
+    # Meja MD (`/api/md/desk`, pintu `design_request.view`)
+    ("md", "desain"): None, ("md", "sample"): None, ("md", "od_pemenuhan"): None, ("md", "acuan"): None,
+    ("md", "pr"): ("harga_beli",), ("md", "po_bahan"): ("harga_beli",),
+    ("md", "makloon_jalan"): ("harga_beli",), ("md", "makloon_faktur"): ("harga_beli", "hutang"),
+    # Meja Admin Gudang (`/api/warehouse-admin/desk`, pintu `wms.view`)
+    ("warehouse_admin", "sj_belum_diangkut"): None, ("warehouse_admin", "outbound"): None,
+    ("warehouse_admin", "inbound"): ("harga_beli",), ("warehouse_admin", "qc_pesanan"): None,
+    ("warehouse_admin", "spk"): None, ("warehouse_admin", "persetujuan_gudang"): None,
+    ("warehouse_admin", "logistik"): None, ("warehouse_admin", "retur_terima_qc"): None,
+    # Meja Sample (`/api/sample-orders/desk`, pintu `sample_order.view`)
+    ("sample", "bayar_sampel"): ("harga_jual",), ("sample", "siap_gudang"): None, ("sample", "di_gudang"): None,
+    ("sample", "kirim_ambil"): None, ("sample", "selesai"): None,
+}
+#: Antrean campuran: kelompok per `ref_type` baris (retur jual = harga jual, retur beli = harga beli; 12-NM-01).
+ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
+    ("me", "retur_acc"): {"sales_return": ("harga_jual",), "purchase_return": ("harga_beli",)},
+}
+#: Ringkasan meja (`totals`) yang berisi uang → kelompok (kunci lain di `totals` = jumlah, tidak disentuh).
+RINGKASAN_MEJA: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "finance": {"advance_liability": ("harga_jual", "piutang")},   # Σ uang muka pesanan belum dikirim (DP)
+}
+#: Pintu meja berpintu tunggal (bukan tabel `desk_queue_access`) — dipakai `SUMBER`.
+PINTU_MEJA: Dict[str, List[Alternatif]] = {
+    "md": [(("design_request", "view"),)], "warehouse_admin": [(("wms", "view"),)],
+    "sample": [(("sample_order", "view"),)],
+}
+
+
+def _alternatif_antrean(meja: str, qid: str) -> List[Alternatif]:
+    return list((_ANTREAN_IZIN.get(meja) or {}).get(qid) or PINTU_MEJA.get(meja) or [])
+
+
+#: Kelompok → alternatif pasangan izin (semua pasangan satu alternatif wajib) yang HARI INI membuka angka kelompok itu.
+#: Dipakai preset bawaan (`permissions_config` blok G3-C) dan migrasi sekali jalan (`custom_role_service.
+#: migrate_nominal_permission`). Uji `test_G3C_T1` memeriksa setiap jalur & antrean terdaftar tercakup di sini.
+SUMBER: Dict[str, List[Alternatif]] = {
+    "harga_jual": [
+        (("order", "view"),),            # /sales-orders*, /dashboard orders[], /desks/so-tracker, /sales/kpi …
+        (("sample_order", "view"),),     # /sample-orders*
+        (("price_approval", "view"),),   # /price-approvals*
+        (("customer", "view"),),         # /customers/{id}/360 riwayat pesanan & harga khusus
+        (("sales_force", "view"),),      # /sales/leaderboard
+        (("manager_home", "view"),),     # /home/manager · /home/admin (KPI penjualan)
+    ],
+    # Izin biaya lama yang mendapat syarat tambahan "harga pokok" (M41 b) + layar yang sudah memakai `costing.view`.
+    "harga_pokok": [(("costing", "view"),), (("od_pricing", "view_cost"),), (("ai", "view_margin"),),
+                    (("ai", "view_stock_value"),), (("incentive", "view_margin"),)],
+}
+for (_meja, _qid), _kel in ANTREAN.items():
+    if _kel and "harga_jual" in _kel:
+        for _alt in _alternatif_antrean(_meja, _qid):
+            if _alt and _alt not in SUMBER["harga_jual"]:
+                SUMBER["harga_jual"].append(_alt)
+del _meja, _qid, _kel
+
+
+def _pegang(perms: Mapping[str, Any], res: str, act: str) -> bool:
+    acts = (perms or {}).get(res) or []
+    return act in acts or "*" in acts
+
+
+#: M41 b — izin biaya lama tetap terpisah, DITAMBAH syarat kelompok nominal: pasangan → kelompok yang wajib dipegang.
+#: Ditegakkan di SATU tempat (`dependencies.has_permission`/`require_any_permission`, `core_utils.COST_SAFE_ROLES`,
+#: izin efektif `/auth/me`). Pemberian awal `harga_pokok` = semua pemegang pasangan ini → tidak ada yang berubah.
+PRASYARAT: Dict[Pasangan, str] = {
+    ("costing", "view"): "harga_pokok", ("od_pricing", "view_cost"): "harga_pokok",
+    ("ai", "view_margin"): "harga_pokok", ("ai", "view_stock_value"): "harga_pokok",
+    ("incentive", "view_margin"): "harga_pokok",
+    # M39 (a) pengguna tersamar tidak mengajukan harga khusus / mengubah harga baris; (b) tidak menyetujui dokumen
+    # bernilai — izin tulis/setujui harga jual berlaku bersama izin lihat harga jual.
+    ("order", "approve"): "harga_jual", ("order", "override"): "harga_jual", ("order", "approve_price_edit"): "harga_jual",
+    ("price_approval", "create"): "harga_jual", ("price_approval", "update"): "harga_jual",
+    ("price_approval", "approve"): "harga_jual", ("price_approval", "reject"): "harga_jual",
+    ("od_pricing", "set_price"): "harga_jual", ("od_pricing", "lock"): "harga_jual",
+    ("sample_order", "approve_payment"): "harga_jual",
+}
+# Pemegang pasangan bersyarat hari ini = penerima awal kelompoknya (tidak ada yang berubah pada hari pertama).
+for (_res, _act), _kel in PRASYARAT.items():
+    if _kel in SUMBER and ((_res, _act),) not in SUMBER[_kel]:
+        SUMBER[_kel].append(((_res, _act),))
+del _res, _act, _kel
+
+
+def prasyarat_terpenuhi(perms: Mapping[str, Any], res: str, act: str) -> bool:
+    """Syarat kelompok nominal pasangan (res, act) dipenuhi `perms`? Pasangan tanpa syarat → selalu ya."""
+    kel = PRASYARAT.get((res, act))
+    return not kel or _pegang(perms, SUMBER_DAYA, kel)
+
+
+def izin_efektif(perms: Mapping[str, Any]) -> Dict[str, Any]:
+    """Matriks peran dikurangi pasangan yang syarat nominalnya tidak dipenuhi (untuk layar: menu & tombol sama dengan
+    jawaban server)."""
+    out = {k: list(v) if isinstance(v, list) else v for k, v in (perms or {}).items()}
+    for (res, act), _kel in PRASYARAT.items():
+        if act in (out.get(res) or []) and not prasyarat_terpenuhi(perms, res, act):
+            out[res] = [a for a in out[res] if a != act]
+    return out
+
+
+def sumber_terpenuhi(perms: Mapping[str, Any], kelompok: str) -> bool:
+    """Peran berizin `perms` HARI INI melihat angka kelompok ini (salah satu alternatif sumber dipenuhi)?"""
+    return any(all(_pegang(perms, r, a) for r, a in alt) for alt in SUMBER.get(kelompok) or [])
+
+
+def kelompok_awal(perms: Mapping[str, Any]) -> Tuple[str, ...]:
+    """Aksi `nominal.*` pemberian awal untuk peran berizin `perms` (= kelompok yang sumbernya dipenuhi)."""
+    return tuple(k for k in AKTIF if sumber_terpenuhi(perms, k))
+
+
+# ─── Kunci uang per jenis data ──────────────────────────────────────────────────────────────────────────────────────
+#: Pola NAMA kunci uang (dipakai jenis ber-`pola`): angka di bawah kunci yang namanya cocok disamarkan, juga angka di
+#: dalam objek/daftar di bawahnya ("konteks uang"), kecuali kuncinya cocok `POLA_BUKAN_UANG`. Gagal-tertutup: isian
+#: uang baru di dokumen penjualan ikut tersamar tanpa didaftarkan satu per satu; kunci bukan uang yang kebetulan cocok
+#: dikecualikan di `POLA_BUKAN_UANG` (uji dinamis T6 menangkap kebocoran, uji T2/T3 menangkap salah samar).
+POLA_UANG = (r"(price|amount|subtotal|dpp|ppn|grand|paid|outstanding|balance|sisa|nilai|value|revenue|omzet|harga|"
+             r"tagihan|refund|deposit|cost|biaya|komisi|commission|plafon|credit|nominal|bayar|piutang|hutang|setor|"
+             r"total|margin|bruto|neto|gross|exposure|overdue|discount_amount|billing)")
+POLA_BUKAN_UANG = (r"(percent|_pct$|^pct|rate$|_rate|factor|_days$|^days|count|qty|quantity|rolls|rank|_id$|_ids$|"
+                   r"_at$|^at$|number|_no$|label|name|status|unit$|^unit|basis|source|mode|kind|type|code|version|"
+                   r"page|limit|index|seq|level|score|orders|items|lines|customers|products|rows|shown|_by$|note|"
+                   r"reason_label|warning|hours|_hold$|flag|^is_|^has_|_ok$|allowed|required|^can_|tenor|term)")
+#: Kunci uang EKSPLISIT dokumen penjualan (SO, sample, harga khusus, Pesanan Khusus) — menang atas `POLA_BUKAN_UANG`.
+#: `margin_pct` + HPP ikut (rantai: HPP ÷ (1 − margin) membuka harga); diskon %, tarif PPN, DP % TIDAK (M36 c).
+KUNCI_PENJUALAN = frozenset({
+    "price", "subtotal", "discount_amount", "line_total", "normal_price", "list_price", "global_price", "floor_price",
+    "requested_price", "target_price", "unit_price", "sample_price_per_unit", "special_price", "final_price",
+    "total_amount", "items_discount_total", "order_discount_amount", "discount_total", "net_subtotal", "dpp",
+    "ppn_amount", "grand_total", "approval_amount", "amount", "paid_total", "paid_amount", "outstanding",
+    "billing_total", "gross", "net", "applied", "remaining", "cost_price", "unit_cost", "base_unit_cost", "margin",
+    "margin_pct", "margin_actual_pct", "harga_pokok", "hpp", "total_sales", "net_sales", "gross_sales", "revenue",
+    "avg_order_value", "value", "total_value", "omzet", "komisi", "commission",
+})
+#: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
+KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
+                       "nilai_total", "harga_bahan", "unit_cost"})
+#: Setor pajak (G1-B, `tax_remittance*`) — kewajiban per masa dari buku besar → laporan keuangan (kelompok `rencana`).
+KUNCI_SETOR_PAJAK = frozenset({"nominal", "kewajiban", "disetor", "disetor_akun", "sisa", "selisih", "amount",
+                               "saldo"})
+#: S-10/PR-T2 — kunci biaya/HPP global yang DIBUANG `core_utils.strip_cost_fields` tanpa izin lihat HPP (kelompok harga
+#: pokok; perilaku lama dipertahankan, dibaca dari sini).
+KUNCI_HPP_GLOBAL = frozenset({
+    "unit_cost", "base_unit_cost", "harga_pokok", "hpp", "hpp_source", "landed_cost_total",
+    "landed_cost_refs", "cogs_amount", "cogs", "wac", "margin", "margin_pct",
+    "cogs_base", "cogs_landed",   # Tanya KN F0.4 — pecahan HPP di /finance/profitability
+    "cogs_returned",              # PK-41 — HPP barang retur yang dikurangkan di /finance/profitability
+})
+#: UAT 24 Okt (P2.5) — biaya kontrak/margin/pemasok Pesanan Khusus yang dibuang tanpa `od_pricing.view_cost` (kelompok
+#: harga pokok; dibaca `od_pricing_service`).
+KUNCI_BIAYA_OD = frozenset({"cost_price", "margin_pct", "default_margin_pct", "supplier_id", "supplier_name",
+                            "contract_number", "contract_id", "harga_pokok", "rnd_supplier", "supplier_colors",
+                            "partner_name", "unit_cost", "comparator_unit_price", "margin_actual_pct", "loss",
+                            "loss_lines", "revalidation_ref", "eta_warning"})
+KUNCI_BIAYA_BARIS_SO_OD = frozenset({"cost_price", "margin_pct", "unit_cost"})
+#: MN-T3 (K-18) — nominal kredit/piutang kartu pelanggan yang DIKOSONGKAN tanpa izin bagian ringkasan (kelompok piutang;
+#: dibaca `party_card`). Bagian kartu yang tertutup sama sekali tetap K-18; angka di bagian terbuka ikut redaktor.
+KUNCI_KARTU_PELANGGAN = ("credit_limit", "deposit_balance", "ar_outstanding", "outstanding", "overdue_amount",
+                         "available_credit", "store_credit_balance", "credit")
+
+#: Jenis data → aturan penyamaran. `kelompok` = tuple (disamarkan bila SALAH SATU tersembunyi); `kunci` eksplisit;
+#: `pola` = pakai `POLA_UANG`; `di` = hanya subpohon kunci akar ini (agregator: dasbor, kartu); `teks` = samarkan
+#: "Rp …" di semua teks subpohon itu.
+JENIS: Dict[str, Dict[str, Any]] = {
+    "dokumen_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
+    "dasbor": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True, "di": ("orders",)},
+    "pelacak": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True, "di": ("rows",)},
+    "kartu_pelanggan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True,
+                        "di": ("order_history", "document_history", "special_price_history", "sample_history",
+                               "stats", "orders", "recent_orders")},
+    "kpi_penjualan": {"kelompok": ("harga_jual",), "kunci": KUNCI_PENJUALAN, "pola": True, "teks": True},
+    "nilai_wip": {"kelompok": ("harga_pokok",), "kunci": KUNCI_WIP, "pola": False, "teks": False},
+    "setor_pajak": {"kelompok": ("laporan_keuangan",), "kunci": KUNCI_SETOR_PAJAK, "pola": True, "teks": True},
+}
+#: Jalur API (regex atas path) → jenis. Urutan = prioritas (pertama cocok). `meja:<meja>` = antrean meja
+#: (`ANTREAN`); jenis lain = `JENIS`. Jalur yang tidak terdaftar tidak disentuh.
+JALUR: List[Tuple[str, str]] = [
+    (r"^/api/sales-orders(/|$)", "dokumen_penjualan"),
+    (r"^/api/sample-orders/desk$", "meja:sample"),
+    (r"^/api/sample-orders(/|$)", "dokumen_penjualan"),
+    (r"^/api/price-approvals(/|$)", "dokumen_penjualan"),
+    (r"^/api/special-orders(/|$)", "dokumen_penjualan"),
+    (r"^/api/dashboard$", "dasbor"),
+    (r"^/api/desks/so-tracker$", "pelacak"),
+    (r"^/api/sales-admin/desk$", "meja:sales_admin"),
+    (r"^/api/finance/desk$", "meja:finance"),
+    (r"^/api/desks/me$", "meja:me"),
+    (r"^/api/md/desk$", "meja:md"),
+    (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
+    (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
+    (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard)$", "kpi_penjualan"),
+    (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
+    (r"^/api/makloon-wip(/|$)", "nilai_wip"),
+    (r"^/api/tax/remittances(/|$)", "setor_pajak"),
+    # Pusat Dokumen: daftar per jenis cetak — kelompok = `CETAK[jenis]` (G1 parkir: total tagihan di daftar).
+    (r"^/api/pdf/documents/(?P<doc>[a-z_]+)$", "cetak_daftar"),
+    # Pusat Persetujuan (agregator 07 §3.2-1): antrean SO menunggu ACC, papan per jenis, ringkasan lintas jenis.
+    (r"^/api/approvals/queue$", "dokumen_penjualan"),
+    (r"^/api/approvals/queue-board/(?P<doc>[a-z_]+)$", "papan_setuju"),
+    (r"^/api/approvals/backlog$", "papan_setuju"),
+]
+#: Antrean Pusat Persetujuan (`approval_backlog_service.QUEUES`, kunci) → kelompok nilai barisnya · `None` = tanpa
+#: nominal. Kunci baru wajib diklasifikasi (uji T6).
+PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
+    "sales_order": ("harga_jual",), "so_cancel": ("harga_jual",), "price": ("harga_jual",),
+    "sales_return": ("harga_jual",), "special_order": ("harga_jual",), "so_verify": ("harga_jual",),
+    "payment_variance": ("harga_jual", "piutang"), "credit_override": ("harga_jual", "piutang"),
+    "od_cancel_credit_note": ("harga_jual",), "sales_return_exception": ("harga_jual",),
+    "purchase_order": ("harga_beli",), "purchase_requisition": ("harga_beli",), "purchase_return": ("harga_beli",),
+    "landed_cost": ("harga_beli",), "makloon_claim": ("harga_beli",), "makloon_loss": ("harga_pokok",),
+    "po_variance": ("harga_beli",), "vendor_bill": ("hutang",), "contra_bon_verify": ("hutang",),
+    "contra_bon_approve": ("hutang",), "contra_bon_dispute": ("hutang",), "amendment": ("harga_jual", "hutang"),
+    "interco": ("harga_pokok",), "interco_return": ("harga_pokok",), "transfer": ("harga_pokok",),
+    "cash_advance": ("kas_bank",), "cash_advance_settlement": ("kas_bank",), "fund_transfer": ("kas_bank",),
+    "pindah_saldo_kas": ("kas_bank",), "pindah_uang_muka_pemasok": ("hutang",), "cash_out_request": ("kas_bank",),
+    "cash_count": ("kas_bank",), "journal_proposal": ("laporan_keuangan",), "period_unlock": None,
+    "hr_payroll": ("komisi_gaji",), "incentive_sheet": ("komisi_gaji",), "hr_leave": None, "hr_overtime": None,
+    "cycle_count": None, "rnd_spec": None, "rnd_sample": None, "internal_request": None, "design_request": None,
+    "inspection_hold": None, "ai_card_second": None, "design_gallery": None, "design_claim": None,
+}
+#: Antrean persetujuan yang ditunda: harga antar-PT (M41 c) dan nilai harga pokok di papan (penegakan harga pokok di
+#: luar syarat izin biaya lama = G9-A langkah 16; hari ini gudang melihat nilai transfer/susut).
+PAPAN_SETUJU_TUNDA = frozenset({"interco", "interco_return", "transfer", "makloon_loss"})
+
+# ─── Cetak, ekspor, Tanya KN ────────────────────────────────────────────────────────────────────────────────────────
+#: Jenis cetak (`pdf_resolvers.DOC_REGISTRY`) → kelompok nominalnya · `None` = dokumen tanpa nominal (disebut supaya
+#: jenis baru wajib diklasifikasi; uji T6). Penyamaran cetak sesudah resolver (angka sudah berupa teks "Rp …").
+CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
+    "sales_order": ("harga_jual",), "quotation": ("harga_jual",), "invoice": ("harga_jual",),
+    "tax_invoice": ("harga_jual",), "special_order": ("harga_jual",), "sales_return": ("harga_jual",),
+    "ar_receipt": ("piutang",), "purchase_order": ("harga_beli",), "vendor_bill": ("hutang",),
+    "contra_bon": ("hutang",), "purchase_return": ("harga_beli",), "interco_return": ("harga_pokok",),
+    "makloon_spk": ("harga_beli",), "makloon_sj": None, "transfer": None, "cycle_count": None,
+    "picking_list": None, "delivery_note": None, "shipment": None, "delivery_manifest": None, "put_away": None,
+    "md_sample_work_order": None, "po_receipt": None, "goods_receipt": None,
+    "purchase_requisition": ("harga_beli",), "rfq": None, "landed_cost": ("harga_beli",), "inspection_spk": None,
+}
+#: Jenis cetak terdaftar yang BELUM disamarkan (keputusan pemilik terbuka).
+CETAK_TUNDA: Dict[str, str] = {"interco_return": "menunggu M41 c (harga antar-PT belum diputus)"}
+#: Dataset Pusat Export (`export_registry*.DATASETS`, kolom bertipe `money`) → kelompok. Kolom `cost=True` tetap dijaga
+#: `COST_SAFE_ROLES` (harga pokok). `{"kelompok": …, "tunda": alasan}` = terdaftar tetapi belum disamarkan.
+MENUNGGU_M41C = "menunggu M41 c (harga antar-PT: harga pokok atau kelompok sendiri belum diputus)"
+
+
+def _e(*kelompok: str, tunda: str = "") -> Dict[str, Any]:
+    return {"kelompok": tuple(kelompok), **({"tunda": tunda} if tunda else {})}
+
+
+EKSPOR: Dict[str, Dict[str, Any]] = {
+    # harga jual (rantai pesanan: retur, nota kredit, faktur pajak, selisih bayar ikut — M36 d)
+    "sales_orders": _e("harga_jual"), "sales_order_items": _e("harga_jual"), "sales_returns": _e("harga_jual"),
+    "special_orders": _e("harga_jual"), "sales_finance": _e("harga_jual", "piutang"), "sales_report": _e("harga_jual"),
+    "tax_invoices": _e("harga_jual"), "credit_notes": _e("harga_jual"), "design_sales": _e("harga_jual"),
+    "payment_variance_decisions": _e("harga_jual", "piutang"),
+    "return_grade_impairments": _e("harga_jual"),   # rugi turun grade dinilai harga daftar (rantai harga jual)
+    "products": _e("harga_jual", tunda=MENUNGGU_M38), "product_templates": _e("harga_jual", tunda=MENUNGGU_M38),
+    "entity_prices": _e("harga_jual", tunda=MENUNGGU_M38),
+    # harga pokok (kolom `cost=True` tetap ditolak tanpa izin HPP)
+    "inventory_rolls": _e("harga_pokok"), "roll_cost_history": _e("harga_pokok"),
+    "interco_transactions": _e("harga_pokok", tunda=MENUNGGU_M41C),
+    "interco_settlements": _e("harga_pokok", tunda=MENUNGGU_M41C),
+    "interco_accounts": _e("harga_pokok", tunda=MENUNGGU_M41C), "interco_returns": _e("harga_pokok", tunda=MENUNGGU_M41C),
+    # kelompok rencana (G9-A)
+    "purchase_orders": _e("harga_beli"), "purchase_requisitions": _e("harga_beli"), "purchase_returns": _e("harga_beli"),
+    "landed_cost_vouchers": _e("harga_beli"), "supplier_contracts": _e("harga_beli"), "supplier_items": _e("harga_beli"),
+    "makloons": _e("harga_beli"), "makloon_orders": _e("harga_beli"), "repair_orders": _e("harga_beli"),
+    "vendor_bills": _e("hutang"), "contra_bons": _e("hutang"),
+    "ar_receipts": _e("piutang"), "cash_allocations": _e("piutang"), "credit_overrides": _e("piutang"),
+    "store_credit_ledger": _e("piutang"),
+    "cash_transactions": _e("kas_bank"), "fund_transfers": _e("kas_bank"), "cash_out_requests": _e("kas_bank"),
+    "cash_counts": _e("kas_bank"), "bank_accounts": _e("kas_bank"),
+    "journal_entries": _e("laporan_keuangan"), "journal_proposals": _e("laporan_keuangan"),
+    "hr_employees": _e("komisi_gaji"), "hr_payslips": _e("komisi_gaji"), "sales_targets": _e("komisi_gaji"),
+}
+#: Daftar Tanya KN (`ai_tools.list_records`, jenis `record_type`) → kelompok kolom bersatuan Rupiah. `pending_approvals`
+#: campuran: baris "Pesanan penjualan" = harga jual, "Purchase order" = harga beli.
+AI_DAFTAR: Dict[str, Tuple[str, ...]] = {
+    "sales_orders": ("harga_jual",), "open_orders": ("harga_jual",),
+    "ar_open_items": ("harga_jual", "piutang"), "overdue_invoices": ("harga_jual", "piutang"),   # sisa per pesanan
+    "customer_payments": ("harga_jual", "piutang"),   # nominal kwitansi per pesanan (M36 d)
+    "returns": ("harga_jual",), "pending_approvals": ("harga_jual", "harga_beli"),
+    "purchase_orders": ("harga_beli",), "overdue_purchase_orders": ("harga_beli",), "incoming_goods": ("harga_beli",),
+    "vendor_bills_due": ("hutang",),
+}
+AI_DAFTAR_PER_BARIS: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "pending_approvals": {"Pesanan penjualan": ("harga_jual",), "Purchase order": ("harga_beli",)},
+}
+#: Dokumen Tanya KN (`ai_tools.get_document`) → jenis penyamaran.
+AI_DOKUMEN: Dict[str, str] = {"sales_order": "dokumen_penjualan", "sales_return": "dokumen_penjualan"}
+#: Metrik Tanya KN bersatuan Rupiah (`analytics_catalog.METRICS`, `unit == "idr"`) → kelompok. Kelompok aktif dipasang
+#: sebagai syarat metrik (`analytics_catalog`, M42 a: dijawab "nominal disembunyikan"); kelompok rencana terdaftar.
+METRIK: Dict[str, Tuple[str, ...]] = {
+    "net_sales": ("harga_jual",), "gross_sales": ("harga_jual",), "discount_total": ("harga_jual",),
+    "ppn_amount": ("harga_jual",), "avg_order_value": ("harga_jual",), "returns_value": ("harga_jual",),
+    "gross_margin": ("harga_jual",),                       # + syarat lama `ai.view_margin` (∧ harga pokok, M41 b)
+    "sales_target": ("komisi_gaji",), "collections_amount": ("piutang",), "ar_outstanding": ("piutang",),
+    "ar_overdue": ("piutang",), "ap_outstanding": ("hutang",), "ap_due": ("hutang",),
+    "purchase_value": ("harga_beli",), "recognized_revenue": ("laporan_keuangan",),
+    "stock_value": ("harga_pokok",),                       # syarat lama `ai.view_stock_value` (∧ harga pokok, M41 b)
+}

@@ -353,6 +353,10 @@
     "decide",
     "inspect"
    ],
+   "nominal": [
+    "harga_jual",
+    "harga_pokok"
+   ],
    "od_fulfillment": [
     "view",
     "choose_route",
@@ -1090,6 +1094,10 @@
     "view",
     "decide"
    ],
+   "nominal": [
+    "harga_jual",
+    "harga_pokok"
+   ],
    "od_fulfillment": [
     "view",
     "choose_route",
@@ -1687,6 +1695,10 @@
     "view",
     "decide"
    ],
+   "nominal": [
+    "harga_jual",
+    "harga_pokok"
+   ],
    "od_fulfillment": [
     "view",
     "choose_route",
@@ -2038,6 +2050,10 @@
     "decide",
     "inspect"
    ],
+   "nominal": [
+    "harga_jual",
+    "harga_pokok"
+   ],
    "od_fulfillment": [
     "view",
     "choose_route",
@@ -2164,6 +2180,9 @@
     "view",
     "inspect",
     "decide"
+   ],
+   "nominal": [
+    "harga_jual"
    ],
    "product": [
     "view"
@@ -2341,6 +2360,9 @@
     "view",
     "create",
     "update"
+   ],
+   "nominal": [
+    "harga_jual"
    ],
    "od_fulfillment": [
     "view"
@@ -2543,6 +2565,10 @@
     "create",
     "update"
    ],
+   "nominal": [
+    "harga_jual",
+    "harga_pokok"
+   ],
    "od_fulfillment": [
     "view"
    ],
@@ -2663,6 +2689,9 @@
     "view",
     "view_pickup_code"
    ],
+   "nominal": [
+    "harga_jual"
+   ],
    "order": [
     "view",
     "update",
@@ -2761,6 +2790,9 @@
     "issue",
     "receive",
     "claim"
+   ],
+   "nominal": [
+    "harga_jual"
    ],
    "order": [
     "view",
@@ -2941,6 +2973,9 @@
    ],
    "md_quality": [
     "view"
+   ],
+   "nominal": [
+    "harga_jual"
    ],
    "order": [
     "view",

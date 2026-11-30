@@ -1,0 +1,423 @@
+"""G3-C — REDAKTOR NOMINAL satu pintu (permintaan pemilik 29 Nov; keputusan M36–M42).
+
+Registri (angka mana milik kelompok mana) ada di `nominal_registry.py`. Berkas ini pelaksananya: kelompok yang
+tersembunyi untuk seorang pengguna (dari IZIN perannya, bukan nama peran), penyamaran objek respons/dokumen, antrean
+meja, konteks cetak, dan pemeriksa penanda yang dikirim balik. Dipakai middleware respons (`services/redaksi_respons.py`)
+dan agregator yang tidak lewat JSON (PDF, WA, ekspor, Tanya KN).
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, Dict, FrozenSet, Mapping, Optional, Tuple
+
+import nominal_registry as reg
+
+_cache: Dict[str, Any] = {}
+_TTL = 15.0
+
+
+def tersembunyi(perms: Optional[Mapping[str, Any]]) -> FrozenSet[str]:
+    """Kelompok AKTIF yang tidak dipegang peran berizin `perms` (aksi `nominal.<kelompok>`; `"*"` = semua).
+    `perms=None` = pemanggil sistem (tanpa pengguna) → tidak ada yang disamarkan."""
+    if perms is None:
+        return frozenset()
+    held = set((perms or {}).get(reg.SUMBER_DAYA) or [])
+    if "*" in held:
+        return frozenset()
+    return frozenset(k for k in reg.AKTIF if k not in held)
+
+
+async def tersembunyi_untuk(user: Optional[Dict[str, Any]]) -> FrozenSet[str]:
+    """Kelompok tersembunyi untuk pengguna (matriks yang sama dengan `has_permission`)."""
+    if not user:
+        return frozenset()
+    from dependencies import permission_matrix
+    return tersembunyi((await permission_matrix()).get(user.get("role") or "") or {})
+
+
+async def tersembunyi_token(token: str) -> FrozenSet[str]:
+    """Seperti `tersembunyi_untuk`, dari token sesi; cache 15 dtk yang ikut dibatalkan `field_visibility.invalidate`
+    (dipanggil setiap matriks izin disimpan)."""
+    if not token:
+        return frozenset()
+    from services import field_visibility as fv
+    hit = _cache.get(token)
+    now = time.time()
+    if hit and hit[0] > now and hit[2] == fv._version["n"]:   # noqa: SLF001 — versi matriks bersama
+        return hit[1]
+    from db import db
+    session = await db.sessions.find_one({"token": token}, {"_id": 0, "user_id": 1})
+    user = await db.users.find_one({"id": (session or {}).get("user_id")}, {"_id": 0, "role": 1}) if session else None
+    hidden = await tersembunyi_untuk(user) if user else frozenset()
+    _cache[token] = (now + _TTL, hidden, fv._version["n"])   # noqa: SLF001
+    return hidden
+
+
+# ─── Penyamaran ────────────────────────────────────────────────────────────────────────────────────────────────────
+import re  # noqa: E402
+
+_UANG = re.compile(reg.POLA_UANG, re.IGNORECASE)
+_BUKAN = re.compile(reg.POLA_BUKAN_UANG, re.IGNORECASE)
+#: "Rp 1.250.000", "Rp1.250.000,50", "IDR 5.000", "Rp 2,5 jt" → "Rp ••••".
+_RP = re.compile(r"(?:Rp|IDR)\.?\s?-?\d[\d.,]*(?:\s?(?:jt|juta|rb|ribu|miliar|M|T)\b)?")
+_ANGKA_TEKS = re.compile(r"^-?\d+(?:[.,]\d+)?$")
+
+
+def samarkan_teks(s: Any) -> Any:
+    """Nominal Rupiah di dalam kalimat → "Rp ••••" (alasan persetujuan, subjudul meja, catatan riwayat)."""
+    return _RP.sub(reg.MASK_RP, s) if isinstance(s, str) and ("Rp" in s or "IDR" in s) else s
+
+
+def _angka(v: Any) -> bool:
+    return (isinstance(v, (int, float)) and not isinstance(v, bool)) or \
+        (isinstance(v, str) and bool(_ANGKA_TEKS.match(v.strip())))
+
+
+def kunci_uang(key: str, kunci: frozenset, pola: bool) -> bool:
+    """Kunci ini kunci uang menurut aturan jenis? Eksplisit menang; pola tunduk pada pengecualian bukan-uang."""
+    if key in kunci:
+        return True
+    return bool(pola and _UANG.search(key) and not _BUKAN.search(key))
+
+
+def _walk(o: Any, aturan: Dict[str, Any], uang: bool) -> Any:
+    kunci, pola, teks = aturan.get("kunci") or frozenset(), bool(aturan.get("pola")), bool(aturan.get("teks"))
+    if isinstance(o, dict):
+        out = {}
+        for k, v in o.items():
+            if not isinstance(k, str):
+                out[k] = v
+                continue
+            eks = k in kunci
+            bukan = (not eks) and bool(_BUKAN.search(k))
+            this = eks or (not bukan and (uang or kunci_uang(k, kunci, pola)))
+            if isinstance(v, (dict, list)):
+                out[k] = _walk(v, aturan, this)
+            elif this and _angka(v):
+                out[k] = reg.MASK
+            elif teks and isinstance(v, str):
+                out[k] = samarkan_teks(v)
+            else:
+                out[k] = v
+        return out
+    if isinstance(o, list):
+        return [reg.MASK if (uang and _angka(v)) else _walk(v, aturan, uang) if isinstance(v, (dict, list))
+                else samarkan_teks(v) if teks else v for v in o]
+    return o
+
+
+def kena(kelompok: Any, hidden: FrozenSet[str]) -> FrozenSet[str]:
+    """Kelompok tersembunyi yang mengenai aturan bertuple `kelompok` (kosong = tidak disamarkan)."""
+    return frozenset(kelompok or ()) & frozenset(hidden or ())
+
+
+def samarkan(obj: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
+    """Samarkan `obj` (respons/dokumen) menurut aturan jenis `jenis` bila salah satu kelompoknya tersembunyi.
+    Tanpa kelompok tersembunyi yang mengenai → `obj` apa adanya (objek yang sama). Objek akar dict diberi `FLAG`."""
+    aturan = reg.JENIS.get(jenis)
+    if not aturan:
+        raise KeyError(f"jenis nominal tidak terdaftar: {jenis}")
+    hit = kena(aturan["kelompok"], hidden)
+    if not hit:
+        return obj
+    di = aturan.get("di")
+    if isinstance(obj, dict) and "items" in obj and ("page" in obj or "page_size" in obj):
+        di = ("items",)   # amplop daftar berhalaman (`pagination.envelope`): `total` = jumlah baris, bukan uang
+    if di and isinstance(obj, dict):
+        out = {k: (_walk(v, aturan, False) if k in di else v) for k, v in obj.items()}
+    else:
+        out = _walk(obj, aturan, False)
+    if isinstance(out, dict):
+        out[reg.FLAG] = sorted(hit)
+    return out
+
+
+# ─── Meja (12-NM-01, NM-04; M36 b) ─────────────────────────────────────────────────────────────────────────────────
+_TIDAK_TERDAFTAR = ("tidak_terdaftar",)
+_ATURAN_BARIS = {"kunci": reg.KUNCI_PENJUALAN, "pola": True, "teks": True}
+#: Kunci baris meja yang bukan nilai (jangan disamarkan walau namanya cocok pola).
+_BARIS_TETAP = frozenset({"ref_type", "ref_id", "number", "title", "badge", "action", "action_kind", "entity_id",
+                          "age_kind", "age_days", "at", "subtitle", "value", "izin", "boleh", "unit", "order_id"})
+
+
+def _kelompok_antrean(meja: str, qid: str) -> Optional[Tuple[str, ...]]:
+    key = (meja, qid)
+    if key not in reg.ANTREAN:
+        return _TIDAK_TERDAFTAR   # gagal-tertutup: antrean bernilai yang belum didaftarkan disamarkan (uji T4 menjaga)
+    return reg.ANTREAN[key]
+
+
+def _kena_baris(kel: Optional[Tuple[str, ...]], hidden: FrozenSet[str]) -> bool:
+    if not kel or not hidden:
+        return False
+    return kel == _TIDAK_TERDAFTAR or bool(kena(kel, hidden))
+
+
+def _samarkan_baris(row: Dict[str, Any]) -> Dict[str, Any]:
+    out = {k: (v if k in _BARIS_TETAP else _walk({k: v}, _ATURAN_BARIS, False)[k]) for k, v in row.items()}
+    if out.get("value") is not None:
+        out["value"] = reg.MASK
+    for k in ("title", "subtitle"):
+        out[k] = samarkan_teks(out.get(k))
+    out[reg.FLAG] = True
+    return out
+
+
+def samarkan_antrean(body: Any, meja: str, hidden: FrozenSet[str]) -> Any:
+    """Antrean meja: baris berkelompok tersembunyi → nilai "••••", subjudul tanpa angka (pencarian layar hanya membaca
+    teks yang terlihat, NM-04); total antrean dikirim hanya bila SEMUA baris terlihat (selain itu "••••") dan antrean
+    diberi `value_masked` supaya layar mematikan urut "Nilai terbesar" (07 §3.2-4). Antrean jumlah/qty tidak disentuh.
+    Ringkasan meja (`totals`) disamarkan per kunci terdaftar (`nominal_registry.RINGKASAN_MEJA`)."""
+    if not hidden or not isinstance(body, dict):
+        return body
+    out = dict(body)
+    hit_all: set = set()
+    queues = []
+    for q in body.get("queues") or []:
+        if not isinstance(q, dict):
+            queues.append(q)
+            continue
+        qid = str(q.get("id") or "")
+        kel = _kelompok_antrean(meja, qid)
+        per_ref = reg.ANTREAN_PER_REF.get((meja, qid))
+        if q.get("value_kind") in ("count", "qty") or kel is None:
+            queues.append(q)
+            continue
+        rows, hit_q = [], set()
+        for r in q.get("rows") or []:
+            rk = per_ref.get(str((r or {}).get("ref_type") or ""), kel) if per_ref else kel
+            if isinstance(r, dict) and _kena_baris(rk, hidden):
+                rows.append(_samarkan_baris(r))
+                hit_q |= set(hidden) if rk == _TIDAK_TERDAFTAR else set(kena(rk, hidden))
+            else:
+                rows.append(r)
+        if not per_ref and _kena_baris(kel, hidden):
+            hit_q |= set(hidden) if kel == _TIDAK_TERDAFTAR else set(kena(kel, hidden))
+        nq = {**q, "rows": rows}
+        if hit_q:
+            if nq.get("total_value") is not None:
+                nq["total_value"] = reg.MASK
+            nq["value_masked"] = True
+            hit_all |= hit_q
+        queues.append(nq)
+    if "queues" in body:
+        out["queues"] = queues
+    ringkas = reg.RINGKASAN_MEJA.get(meja) or {}
+    if ringkas and isinstance(body.get("totals"), dict):
+        tot = dict(body["totals"])
+        for k, kel in ringkas.items():
+            h = kena(kel, hidden)
+            if k in tot and tot[k] is not None and h:
+                tot[k] = reg.MASK
+                hit_all |= set(h)
+        out["totals"] = tot
+    if hit_all:
+        out[reg.FLAG] = sorted(hit_all)
+    return out
+
+
+# ─── Cetak & WA (07 §3.2-6; M37 a) ─────────────────────────────────────────────────────────────────────────────────
+#: Kunci konteks cetak yang berisi nominal (resolver sudah memformatnya menjadi teks "Rp …").
+_CETAK_KUNCI = frozenset({"price", "total", "amount", "subtotal", "nilai", "harga", "jumlah_rp", "value_rp", "dpp",
+                          "ppn", "grand_total", "paid", "outstanding", "sisa"})
+
+
+def kelompok_cetak(doc_type: str) -> Tuple[str, ...]:
+    """Kelompok nominal jenis cetak (kosong = tanpa nominal atau ditunda). Jenis tak terdaftar = gagal-tertutup."""
+    if doc_type in reg.CETAK_TUNDA:
+        return ()
+    if doc_type not in reg.CETAK:
+        return _TIDAK_TERDAFTAR
+    return tuple(reg.CETAK[doc_type] or ())
+
+
+def perlu_samar_cetak(doc_type: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
+    kel = kelompok_cetak(doc_type)
+    if kel == _TIDAK_TERDAFTAR:
+        return frozenset(hidden or ())
+    return kena(kel, hidden)
+
+
+def samarkan_cetak(doc: Dict[str, Any], doc_type: str, hidden: FrozenSet[str]) -> Dict[str, Any]:
+    """Konteks dokumen cetak (sesudah resolver & naskah): kolom nominal baris → "Rp ••••", baris total → "Rp ••••",
+    terbilang → "—", teks "Rp …" di mana pun → "Rp ••••". Kolom & baris tetap ada (permintaan pemilik)."""
+    hit = perlu_samar_cetak(doc_type, hidden)
+    if not hit or not isinstance(doc, dict):
+        return doc
+
+    def walk(o: Any, k: str = "") -> Any:
+        if isinstance(o, dict):
+            res = {}
+            for kk, v in o.items():
+                if kk == "terbilang" and v:
+                    res[kk] = "—"
+                elif kk == "_amount":
+                    res[kk] = reg.MASK
+                elif kk in _CETAK_KUNCI and (isinstance(v, str) or _angka(v)) and v not in ("", None):
+                    res[kk] = reg.MASK_RP
+                else:
+                    res[kk] = walk(v, kk)
+            return res
+        if isinstance(o, list):
+            if k == "totals":
+                return [({**t, "value": reg.MASK_RP} if isinstance(t, dict) and t.get("value") not in (None, "")
+                         else walk(t, k)) for t in o]
+            return [walk(v, k) for v in o]
+        if isinstance(o, str):
+            return samarkan_teks(o)
+        return o
+    out = walk(doc)
+    out[reg.FLAG] = sorted(hit)
+    return out
+
+
+# ─── Tulis-balik (07 §3.2-11) ──────────────────────────────────────────────────────────────────────────────────────
+_MASK_BYTES = (reg.MASK.encode("utf-8"), b"\\u2022\\u2022\\u2022\\u2022")
+
+
+def mungkin_ada_penanda(raw: bytes) -> bool:
+    """Saringan cepat badan permintaan mentah sebelum diurai."""
+    return any(m in (raw or b"") for m in _MASK_BYTES)
+
+
+def ada_penanda(body: Any) -> bool:
+    """Badan permintaan memuat penanda tersamar SEBAGAI NILAI (bukan potongan teks)?"""
+    if isinstance(body, dict):
+        return any(ada_penanda(v) for v in body.values())
+    if isinstance(body, list):
+        return any(ada_penanda(v) for v in body)
+    return isinstance(body, str) and body.strip() in (reg.MASK, reg.MASK_RP)
+
+
+PESAN_PENANDA = ("Nilai yang tampil “Rp ••••” disembunyikan untuk peran Anda dan tidak bisa disimpan kembali. "
+                 "Biarkan isiannya kosong atau minta pemegang izin harga mengisinya.")
+
+
+# ─── Jalur API ─────────────────────────────────────────────────────────────────────────────────────────────────────
+_JALUR = [(re.compile(rx), jenis) for rx, jenis in reg.JALUR]
+
+
+def jalur_untuk(path: str) -> Optional[str]:
+    """Jenis nominal jalur API ini (`meja:<meja>`, `cetak_daftar:<jenis cetak>`, `papan_setuju[:<antrean>]`, atau kunci
+    `JENIS`), None = jalur tidak terdaftar."""
+    for rx, jenis in _JALUR:
+        m = rx.search(path or "")
+        if m:
+            doc = m.groupdict().get("doc")
+            return f"{jenis}:{doc}" if doc else jenis
+    return None
+
+
+def _kelompok_papan(key: str) -> Tuple[str, ...]:
+    if key in reg.PAPAN_SETUJU_TUNDA:
+        return ()
+    if key not in reg.PAPAN_SETUJU:
+        return _TIDAK_TERDAFTAR
+    return tuple(reg.PAPAN_SETUJU[key] or ())
+
+
+def _kena_papan(key: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
+    kel = _kelompok_papan(key)
+    return frozenset(hidden or ()) if kel == _TIDAK_TERDAFTAR else kena(kel, hidden)
+
+
+def _samarkan_papan(body: Any, hidden: FrozenSet[str], hit: set, key: str = "") -> Any:
+    """Ringkasan/papan Pusat Persetujuan: objek ber-`key` antrean yang kelompoknya tersembunyi disamarkan."""
+    if isinstance(body, dict):
+        k = body.get("key") if isinstance(body.get("key"), str) else key
+        h = _kena_papan(k, hidden) if k else frozenset()
+        if h:
+            hit |= set(h)
+            return _walk(body, _ATURAN_DAFTAR, False)
+        return {kk: _samarkan_papan(v, hidden, hit, k) for kk, v in body.items()}
+    if isinstance(body, list):
+        return [_samarkan_papan(v, hidden, hit, key) for v in body]
+    return body
+
+
+_ATURAN_DAFTAR = {"kunci": reg.KUNCI_PENJUALAN, "pola": True, "teks": True}
+
+
+def samarkan_jalur(body: Any, jenis: str, hidden: FrozenSet[str]) -> Any:
+    """Satu pintu untuk middleware: antrean meja, daftar Pusat Dokumen per jenis cetak, atau jenis data biasa."""
+    if jenis.startswith("meja:"):
+        return samarkan_antrean(body, jenis.split(":", 1)[1], hidden)
+    if jenis.startswith("cetak_daftar:"):
+        hit = perlu_samar_cetak(jenis.split(":", 1)[1], hidden)
+        if not hit:
+            return body
+        out = _walk(body, _ATURAN_DAFTAR, False)
+        if isinstance(out, dict):
+            out[reg.FLAG] = sorted(hit)
+        return out
+    if jenis.startswith("papan_setuju"):
+        hit: set = set()
+        out = _samarkan_papan(body, hidden, hit, jenis.split(":", 1)[1] if ":" in jenis else "")
+        if hit and isinstance(out, dict):
+            out[reg.FLAG] = sorted(hit)
+        return out
+    return samarkan(body, jenis, hidden)
+
+
+def kena_jalur(jenis: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
+    """Kelompok tersembunyi yang relevan untuk jenis jalur (meja: semua kelompok tersembunyi — per antrean)."""
+    if jenis.startswith("meja:"):
+        return frozenset(hidden or ())
+    if jenis.startswith("cetak_daftar:"):
+        return perlu_samar_cetak(jenis.split(":", 1)[1], hidden)
+    if jenis.startswith("papan_setuju:"):
+        return _kena_papan(jenis.split(":", 1)[1], hidden)
+    if jenis == "papan_setuju":
+        return frozenset(hidden or ())   # lintas antrean — per baris
+    return kena((reg.JENIS.get(jenis) or {}).get("kelompok"), hidden)
+
+
+# ─── Tanya KN (M42 a) ──────────────────────────────────────────────────────────────────────────────────────────────
+async def samarkan_daftar_ai(record_type: str, rows: Any, cols: Any, user: Optional[Dict[str, Any]]) -> Any:
+    """Hasil alat daftar Tanya KN: kolom bersatuan Rupiah (`unit == "idr"`) disamarkan bila kelompok jenis daftar
+    (`nominal_registry.AI_DAFTAR`, per baris untuk daftar campuran) tersembunyi — SEBELUM hasil masuk ke model."""
+    kel = reg.AI_DAFTAR.get(record_type)
+    hidden = await tersembunyi_untuk(user)
+    if not kel or not kena(kel, hidden) or not isinstance(rows, list):
+        return rows
+    idr = {c.get("key") for c in cols or [] if isinstance(c, dict) and c.get("unit") == "idr"}
+    per = reg.AI_DAFTAR_PER_BARIS.get(record_type)
+    out = []
+    for r in rows:
+        rk = per.get(str((r or {}).get("type") or ""), kel) if per else kel
+        if isinstance(r, dict) and kena(rk, hidden):
+            r = {k: (reg.MASK if k in idr and v is not None else samarkan_teks(v)) for k, v in r.items()}
+        out.append(r)
+    return out
+
+
+async def samarkan_dokumen_ai(doc_type: str, doc: Any, user: Optional[Dict[str, Any]]) -> Any:
+    """Dokumen Tanya KN (`get_document`) — jenis penjualan disamarkan dengan aturan dokumen penjualan."""
+    jenis = reg.AI_DOKUMEN.get(doc_type)
+    return samarkan(doc, jenis, await tersembunyi_untuk(user)) if jenis else doc
+
+
+# ─── Wewenang yang butuh melihat (M39) ─────────────────────────────────────────────────────────────────────────────
+async def wajib_lihat(user: Dict[str, Any], kelompok: str, aksi: str) -> None:
+    """403 berkalimat manusia bila `user` tidak memegang izin lihat kelompok `kelompok` (M39 a/b)."""
+    if kelompok in await tersembunyi_untuk(user):
+        from dependencies import denied
+        lbl = (reg.KELOMPOK.get(kelompok) or {}).get("label", kelompok)
+        raise denied([(reg.SUMBER_DAYA, kelompok)], detail=(
+            f"Anda belum punya akses untuk {aksi}, karena nominalnya disembunyikan untuk peran Anda. Minta Admin "
+            f"menyalakan “{lbl}” di modul 'Visibilitas Nominal'."))
+
+
+def peringatan_peran(perms: Mapping[str, Any]) -> Dict[str, Any]:
+    """Untuk editor & ringkasan peran (M39 b; 12-SW-07/DP-07): kelompok yang tersamar bagi peran ini dan izin yang
+    tidak berlaku karena izin lihat nominal syaratnya tidak dipasang."""
+    from access_modules import ACTION_LABEL, RESOURCE_LABEL
+    hidden = tersembunyi(perms or {})
+    tersamar = [reg.KELOMPOK[k]["label"] for k in reg.AKTIF if k in hidden and reg.sumber_terpenuhi(perms or {}, k)]
+    tidak_berlaku = []
+    for (res, act), kel in reg.PRASYARAT.items():
+        if act in ((perms or {}).get(res) or []) and kel in hidden:
+            izin = ACTION_LABEL.get(f"{res}.{act}") or ACTION_LABEL.get(act) or act
+            tidak_berlaku.append(f"“{izin}” di {RESOURCE_LABEL.get(res, res)} tidak berlaku tanpa "
+                                 f"“{reg.KELOMPOK[kel]['label']}” (Visibilitas Nominal).")
+    return {"tersamar": tersamar, "tidak_berlaku": tidak_berlaku}

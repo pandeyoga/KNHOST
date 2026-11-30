@@ -1206,6 +1206,25 @@ for _role, _mods in G2C1_DEFAULT_PAIRS.items():
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
 
 # ═══════════════════════════════════════════════════════════════════════════
+# G3-C (permintaan pemilik 29 Nov; keputusan M36–M42) — VISIBILITAS NOMINAL. Sumber daya baru `nominal` (modul sakelar
+# "Visibilitas Nominal"), satu aksi positif per kelompok yang DITEGAKKAN (`nominal_registry.AKTIF`: `harga_jual`,
+# `harga_pokok`). Tanpa aksi kelompok, angka kelompok itu tampil "Rp ••••" (kolom tetap ada) di layar, API, cetak, WA,
+# ekspor, dan Tanya KN (`services/nominal.py`). `harga_pokok` juga syarat tambahan izin biaya lama (M41 b,
+# `nominal_registry.PRASYARAT`). Penerima bawaan = siapa yang HARI INI melihat angka itu (`nominal_registry.SUMBER`;
+# M40: hari pertama tidak ada yang berubah); Admin memegang semua sumber → semua kelompok, eksplisit (12-DP-07; uji
+# `test_G3C_T1` U1 memerah bila tidak). Instalasi lama menerima pasangan
+# sekali lewat `custom_role_service.migrate_nominal_permission` (`g3c:izin-nominal`, aturan sumber yang sama atas
+# matriks tersimpan — termasuk peran kustom). Blok di atas K-FIN-01: Finance ikut Manajer.
+# ═══════════════════════════════════════════════════════════════════════════
+from nominal_registry import kelompok_awal as _nominal_awal  # noqa: E402 — data murni
+G3C_NOMINAL_PAIRS = {_role: {"nominal": _acts} for _role, _mods in DEFAULT_PERMISSIONS.items()
+                     if (_acts := _nominal_awal(_mods))}
+for _role, _mods in G3C_NOMINAL_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
 # K-FIN-01 (keputusan pemilik 17 Nov 2026 malam, kata-kata asli: "untuk sekarang finance juga memiliki akses yang sama
 # dengan manager dan jangan dipisah") — izin bawaan peran Finance = izin bawaan peran Manajer (SEMUA sumber daya & aksi),
 # ditambah izin bawaan Finance sendiri yang tidak dimiliki Manajer (keputusan pemilik sebelumnya: `gl_mapping.update`

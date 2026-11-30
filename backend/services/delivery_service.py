@@ -87,6 +87,7 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
     if not reg:
         raise ValueError("Jenis dokumen tidak dikenal")
     hidden = None
+    nominal_hidden = None
     if user:
         await pdfsvc.assert_may_print(user, doc_type)
         # G1-fix (Z-I4/Z-I5) — cakupan per dokumen yang sama dengan cetak (lokasi manifest, "pesanan saya").
@@ -95,7 +96,10 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
             raise LookupError("Dokumen sumber tidak ditemukan")
         await pdfsvc.assert_doc_scope(user, doc_type, source)
         from services.field_visibility import hidden_for_user
+        from services.nominal import perlu_samar_cetak, tersembunyi_untuk
         hidden = await hidden_for_user(user)
+        # G3-C (M37 a) — kirim WA manual = jalur cetak yang sama: nominal kelompok tersembunyi pelaku → "Rp ••••".
+        nominal_hidden = perlu_samar_cetak(doc_type, await tersembunyi_untuk(user))
     if not (to or "").strip():
         raise ValueError("Nomor WhatsApp tujuan wajib diisi")
     settings = await get_settings()
@@ -107,7 +111,8 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
     # Render PDF sebagai lampiran (validasi pipeline; di mode simulasi tak dikirim nyata).
     try:
         pdf, _ctype, built = await pdfsvc.render_document(
-            doc_type, source_id, entity_id, fmt="pdf", public_base=public_base(), hidden=hidden)
+            doc_type, source_id, entity_id, fmt="pdf", public_base=public_base(), hidden=hidden,
+            **({"nominal_hidden": nominal_hidden} if nominal_hidden else {}))
     except LookupError as exc:
         raise LookupError(str(exc))
     number = doc_number(built["source"]) or source_id

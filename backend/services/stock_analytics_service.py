@@ -511,6 +511,11 @@ def redact_values(result: Dict[str, Any]) -> Dict[str, Any]:
     "Rp 0". Hasil baru; masukan tidak diubah."""
     out = dict(result)
     out["rows"] = [{k: v for k, v in r.items() if k not in _VALUE_ROW_KEYS} for r in result.get("rows") or []]
+    # G3-C (G1 parkir M3) — urutan bawaan "nilai terbesar" membocorkan peringkat nilai: tanpa izin nilai, baris diurut
+    # kelas → qty di tangan terbesar → SKU (urutan yang bisa diturunkan dari angka yang memang terlihat).
+    _ord = {"dead": 0, "slow": 1, "new": 2, "normal": 3, "best": 4}
+    out["rows"].sort(key=lambda r: (_ord.get(r.get("classification"), 9), -float(r.get("on_hand_qty") or 0),
+                                    str(r.get("sku") or r.get("product_id") or "")))
     src = result.get("summary") or {}
     s = {k: v for k, v in src.items() if k not in _VALUE_SUMMARY_KEYS}
     s["by_class"] = {c: {k: v for k, v in (b or {}).items() if k != "value"} for c, b in (src.get("by_class") or {}).items()}

@@ -458,6 +458,18 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
                     "Persetujuan › Kontrol dua orang."),
     "resources": ["putus_sendiri"], "nav": [], "sensitive": True})
 
+# ─── G3-C (permintaan pemilik 29 Nov; M36–M42) — visibilitas nominal per kelompok ───────────────────────────────────
+# Sumber daya `nominal` (satu aksi positif per kelompok yang ditegakkan, `nominal_registry.AKTIF`) di modulnya sendiri,
+# sesudah "Memutuskan Dokumen Sendiri": tanpa aksi lihat → sakelar Mati/Nyala + "Atur rinci" per kelompok. Tanpa menu
+# (berlaku di semua layar, API, cetak, WA, ekspor, Tanya KN). Sensitif: kelompok harga pokok membuka HPP & margin.
+MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] == "putus_sendiri") + 1, {
+    "id": "nominal", "group": "Organisasi", "label": "Visibilitas Nominal",
+    "description": ("Boleh melihat angka uang per kelompok (harga jual & nilai penjualan; HPP, biaya, nilai stok & "
+                    "margin). Tanpa izin kelompok, angkanya tampil “Rp ••••” di layar, cetak, WA, ekspor dan Tanya KN; "
+                    "daftar dan kolomnya tetap ada. Angka yang membuka harga ikut disamarkan (total, DPP, PPN, sisa "
+                    "tagihan, pembayaran); jumlah, satuan, diskon %, tarif PPN dan status tetap terlihat."),
+    "resources": ["nominal"], "nav": [], "sensitive": True})
+
 MODULE_BY_ID = {m["id"]: m for m in MODULE_CATALOG}
 #: PR-T5 — id modul lama → id modul penggantinya. `apply_levels`/`nav_for_levels` menerima id lama (permintaan, uji, dan
 #: `custom_roles.levels` lama); jawaban selalu memakai id baru.
@@ -608,7 +620,7 @@ _SENSITIVE_GROUPS: List[Tuple[str, Tuple[Tuple[str, str], ...]]] = [
     ("mengubah pengaturan perusahaan", (("settings", "manage"),)),
     # KM-T2 — `incentive.view_margin`: kolom margin di Capaian (tabel, telusur, ekspor).
     ("melihat HPP dan margin", (("costing", "view"), ("ai", "view_margin"), ("od_pricing", "view_cost"),
-                                ("incentive", "view_margin"))),
+                                ("incentive", "view_margin"), ("nominal", "harga_pokok"))),   # G3-C (M41 b)
     ("menyetujui nilai persediaan, melepas aset, dan mencatat akrual insentif",
      (("inventory", "approve_value"), ("fixed_asset", "dispose"), ("sales_force", "post"))),
     ("mengatur perangkat dan alat sistem", (("rfid_device", "configure"), ("system_tools", "configure"))),
@@ -806,6 +818,10 @@ del _mid, _lbl
 # orang). Dari `kontrol_aksi.py` (data murni), bukan katalog kontrol: katalog itu memuat registry Pusat Pengaturan.
 from kontrol_aksi import KONTROL_AKSI as _KONTROL_AKSI  # noqa: E402
 RESOURCE_LABEL["putus_sendiri"] = "Memutuskan Dokumen Sendiri"
+# G3-C — visibilitas nominal: label aksi = label kelompok (satu kamus dengan `nominal_registry.KELOMPOK`).
+from nominal_registry import AKTIF as _NOMINAL_AKTIF, KELOMPOK as _NOMINAL_KELOMPOK  # noqa: E402 — data murni
+RESOURCE_LABEL["nominal"] = "Visibilitas Nominal"
+ACTION_LABEL.update({f"nominal.{_k}": _NOMINAL_KELOMPOK[_k]["label"] for _k in _NOMINAL_AKTIF})
 # G2-C1 Fase 0 (audit 06 F4, W2) — dua izin pengganti gerbang nama peran.
 ACTION_LABEL.update({"inventory.override_grade": "Koreksi grade roll tanpa inspeksi",
                      "logistics.view_pickup_code": "Lihat kode ambil sendiri"})
