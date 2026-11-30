@@ -171,6 +171,23 @@ test("daftar berurutan: PT pemilik stok terkunci di urutan pertama", async () =>
   expect(ubah).toHaveBeenCalledWith(["owner", "location", "lot"]);
 });
 
+test("G5-fix M-6: daftar berurutan `lengkap` — tanpa tombol hapus, hanya urutan yang diubah", async () => {
+  const opts = [{ value: "kontrak", label: "Kontrak mitra" }, { value: "tahap", label: "Aturan hasil tahap" },
+    { value: "resep", label: "Resep proses" }];
+  const id = "cfg-input-makloon.urutan_sumber_hasil";
+  const { host, ubah } = await editor({ key: "makloon.urutan_sumber_hasil", type: "list", items: "options", ordered: true,
+    lengkap: true, options: opts }, ["kontrak", "tahap", "resep"]);
+  expect(q(host, `${id}-del-kontrak`)).toBeNull();
+  expect(q(host, `${id}-lengkap`).textContent).toContain("hanya urutannya");
+  await act(async () => { q(host, `${id}-up-tahap`).click(); });
+  expect(ubah).toHaveBeenCalledWith(["tahap", "kontrak", "resep"]);
+  // nilai lama tak lengkap: pilihan yang hilang bisa ditambahkan kembali
+  const r = await editor({ key: "makloon.urutan_sumber_hasil", type: "list", items: "options", ordered: true,
+    lengkap: true, options: opts }, ["tahap", "resep"]);
+  await act(async () => { q(r.host, `${id}-add-kontrak`).click(); });
+  expect(r.ubah).toHaveBeenCalledWith(["tahap", "resep", "kontrak"]);
+});
+
 test("deret angka menaik dengan pratinjau kolom; rujukan master = daftar pilih", async () => {
   let r = await editor({ key: "ar.aging_buckets", type: "list", items: "int_asc", unit: "" }, [30, 60, 90]);
   expect(q(r.host, "cfg-input-ar.aging_buckets-preview").textContent).toBe("kolom 1–30, 31–60, 61–90, di atas 90 hari");

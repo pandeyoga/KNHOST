@@ -323,6 +323,7 @@ def E(
     section: str = "",
     items: str = "",
     ordered: bool = False,
+    lengkap: bool = False,
     ref: str = "",
     edit_at: Optional[Dict[str, Any]] = None,
     awal_dari_lama: bool = False,
@@ -339,7 +340,10 @@ def E(
 
     G3-B (4d) — `awal_dari_lama=True` untuk kunci LAMA yang dijadikan `bertanggal`: nilai yang sudah tersimpan di
     penyimpanan lama (`system_settings`) dibaca sebagai nilai awal lapisannya (berlaku sejak awal sampai baris
-    bertanggal berikutnya), bukan dibuang. Hanya bermakna untuk kunci bertanggal."""
+    bertanggal berikutnya), bukan dibuang. Hanya bermakna untuk kunci bertanggal.
+
+    G5-fix (M-6) — `lengkap=True` (hanya `items="options"` + `ordered`): daftar yang HANYA mengatur urutan — setiap pilihan
+    wajib tercantum; daftar tanpa salah satu pilihan (atau kosong) ditolak, bukan diam-diam membuang pilihan itu."""
     ditulis = frozenset(n for n, v in (("permission", permission), ("scopes", scopes), ("bertanggal", bertanggal))
                         if v is not None)
     scopes = ("global", "entity") if scopes is None else scopes
@@ -362,6 +366,8 @@ def E(
         raise ValueError(f"config_registry[{key}]: items '{items}' hanya untuk type list ({', '.join(LIST_ITEMS)})")
     if items == "options" and not options:
         raise ValueError(f"config_registry[{key}]: items 'options' wajib punya options")
+    if lengkap and not (items == "options" and ordered):
+        raise ValueError(f"config_registry[{key}]: lengkap hanya untuk daftar pilihan berurutan (items 'options' + ordered)")
     if ref and (type != "text" or ref not in REFS):
         raise ValueError(f"config_registry[{key}]: ref '{ref}' hanya untuk type text ({', '.join(REFS)})")
     if edit_at is not None and not (isinstance(edit_at, dict) and edit_at.get("view")):
@@ -444,6 +450,8 @@ def E(
         # KF-T4 — isi daftar, rujukan master, dan layar pengubah lain (kartu tanpa editor).
         "items": items,
         "ordered": bool(ordered),
+        # G5-fix (M-6) — daftar berurutan yang wajib memuat SEMUA pilihan (hanya urutannya yang diubah).
+        "lengkap": bool(lengkap),
         "ref": ref,
         "edit_at": dict(edit_at) if edit_at else None,
     }
@@ -908,6 +916,12 @@ def _check_items(entry: Dict[str, Any], value: List[Any]) -> List[Any]:
         if k in seen:
             raise ValueError(f"{nama}: butir '{x}' tertulis dua kali.")
         seen.add(k)
+    if entry.get("lengkap"):   # G5-fix (M-6) — daftar yang hanya mengatur urutan: tidak ada pilihan yang dibuang
+        ada = {str(x) for x in out}
+        hilang = [str(o.get("label") or o["value"]) for o in entry.get("options") or [] if str(o["value"]) not in ada]
+        if hilang:
+            raise ValueError(f"{nama}: daftar ini hanya mengatur urutan, jadi semua pilihan wajib tercantum. Yang belum "
+                             f"ada: {', '.join(hilang)}.")
     if entry["key"] == "allocation.priority_order" and out and out[0] != "owner":
         pemilik = next((o.get("label") for o in entry.get("options") or [] if o.get("value") == "owner"), "owner")
         raise ValueError(f"{nama}: '{pemilik}' harus di urutan pertama.")

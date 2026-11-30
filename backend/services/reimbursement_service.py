@@ -911,10 +911,17 @@ async def batal(doc_id: str, actor: Dict[str, Any], alasan: str = "") -> Dict[st
 # ── Bayar Finance ───────────────────────────────────────────────────────────────────────────────────────────────────
 async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """`POST …/{id}/bayar` (`reimbursement.pay`) — hutang klaim jalur Finance dibayar: kas keluar Dr hutang reimburse /
-    Cr kas-bank lewat pintu kas tunggal (id kas tetap dari rujukan klaim: bayar dua kali = satu kas)."""
+    Cr kas-bank lewat pintu kas tunggal (id kas tetap dari rujukan klaim: bayar dua kali = satu kas).
+
+    G5-fix I-2 — rekening pembayar berjenis Kas Kecil: aturan yang sama dengan pengeluaran kas kecil
+    (`petty_expense_service.jaga_saldo_kas_kecil`): kunci rekening kas kecil selama cek saldo + kas terbit, saldo buku
+    kurang → 409 tanpa kas bila `kas.kas_kecil_saldo_minus` = `tolak`, selain itu kas terbit dan
+    `hutang.saldo_peringatan` diisi. Kas bayar yang sudah terbit (Bayar sebelumnya mati sebelum SELESAI) dituntaskan
+    tanpa menilai saldo atas kas itu sendiri. Rekening bank/kas besar tidak diperiksa saldonya (perilaku lama)."""
     from services import atomic_claim as _saga
     from services import cash_ledger
     from services import gl_service as gl
+    from services import petty_expense_service as pes
     doc = await _ambil(doc_id)
     h = doc.get("hutang") or {}
     if doc.get("status") == DISETUJUI and h.get("status") == "paid":
@@ -951,10 +958,17 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
                            actor=(actor or {}).get("name") or "",
                            detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    kunci_rek, rek_kk, saldo_peringatan = "", "", ""
     try:
         await _tolak_bila_masukan_hidup(lk)   # R2-B1 — diperiksa ulang di bawah klaim (masukan terbit di jendela)
         if alih and not await _boleh_alih_finance(lk):
             raise _galat(409, f"Klaim {_nomor(lk)} dibayar lewat slip gaji, bukan oleh Finance.")
+        if rek["cash_type"] == pes.CASH_TYPE and not await _kas_bayar_terbit(doc_id):
+            # G5-fix I-2 — kunci rekening kas kecil + cek saldo + `kas.kas_kecil_saldo_minus` (satu aturan dengan
+            # pengeluaran kas kecil); gagal → 409, klaim dilepas (finally), tanpa kas.
+            kunci_rek, saldo_peringatan = await pes.jaga_saldo_kas_kecil(
+                rek, _f(h.get("amount")), eid, actor, jenis="reimbursement", nomor=_nomor(lk))
+            rek_kk = rek["account_id"]
         try:
             kas = await cash_ledger.create_cash(
                 entity_id=eid, direction="out", amount=_f(h.get("amount")), ref_type=SOURCE_TYPE, ref_id=doc_id,
@@ -971,13 +985,23 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
                                 "hutang.cash_number": kas.get("number") or "", "hutang.account_id": rek["account_id"],
                                 "hutang.paid_at": now_iso(), "hutang.paid_by": (actor or {}).get("name") or "",
                                 "hutang.paid_by_id": (actor or {}).get("id") or "", "hutang.dialihkan_finance": alih,
-                                "updated_at": now_iso()})
+                                "hutang.saldo_peringatan": saldo_peringatan, "updated_at": now_iso()})
         upd["$push"] = {"jejak": _jejak("bayar", actor, f"kas {kas.get('number') or ''}".strip()
                                         + (" — masukan gaji dibatalkan, dibayar Finance" if alih else ""))}
         await db[COLL].update_one({"id": doc_id, f"{_saga.LOCK}.token": token}, upd)
     finally:
-        await _saga.release(COLL, doc_id, token)
+        try:   # urutan sama dengan Catat pengeluaran: klaim dokumen dulu, lalu kunci rekening kas kecil
+            await _saga.release(COLL, doc_id, token)
+        finally:
+            await pes.lepas_kunci_rekening(rek_kk, kunci_rek)
     return await rincian(doc_id)
+
+
+async def _kas_bayar_terbit(doc_id: str) -> bool:
+    """G5-fix I-2 — kas bayar klaim ini sudah terbit (bukan batal)? Bayar yang mati sesudah kas terbit dituntaskan dari
+    kas itu (id tetap rujukan klaim) tanpa menilai saldo lagi — menilai lagi ikut menghitung kas itu sendiri."""
+    return bool(await db.cash_transactions.find_one(
+        {"ref_type": SOURCE_TYPE, "ref_id": doc_id, "direction": "out", "status": {"$ne": "void"}}, {"_id": 1}))
 
 
 # ── Anulir (disetujui, belum dibayar) ────────────────────────────────────────────────────────────────────────────────

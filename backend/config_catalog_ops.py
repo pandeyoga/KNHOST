@@ -513,8 +513,10 @@ E("makloon.default_shrinkage_pct", group="pembelian", section="makloon", type="p
 # kontrak mitra menimpa) — urutan sumber susut, hasil per satuan bahan, dan barang sisa langkah makloon. Isian di langkah
 # SPK selalu pertama, susut standar PT selalu terakhir. Bawaan = perilaku sebelum paket ini (kontrak > resep), karena
 # tabel Aturan Hasil kosong saat dipasang. Bertanggal: SPK memotret urutan yang berlaku pada tanggal SPK.
+# G5-fix (M-6) — `lengkap=True`: daftar ini hanya mengatur URUTAN ketujuh tingkat; daftar tanpa tingkat kontrak (atau
+# kosong) dulu diterima dan kontrak mitra diabaikan diam-diam (O12-1 "kontrak mitra menimpa" padam tanpa pesan).
 E("makloon.urutan_sumber_hasil", group="pembelian", section="makloon-hasil", type="list", items="options",
-  ordered=True,
+  ordered=True, lengkap=True,
   options=({"value": "kontrak_artikel", "label": "Kontrak mitra yang menyebut barang hasil"},
            {"value": "mitra_artikel", "label": "Aturan hasil mitra dan artikel"},
            {"value": "kontrak", "label": "Kontrak mitra"},
@@ -526,8 +528,9 @@ E("makloon.urutan_sumber_hasil", group="pembelian", section="makloon-hasil", typ
   scopes=G, requires_reason=True,
   label="Urutan sumber susut dan hasil makloon",
   help="Dari mana angka susut, hasil per satuan bahan, dan barang sisa langkah makloon diambil: sumber teratas yang "
-       "mengisi angka itu yang dipakai. Angka yang diketik di langkah SPK selalu menang; bila tidak ada sumber yang "
-       "mengisi susut, dipakai susut standar proses makloon. Barang sisa dari resep proses tetap didahulukan.",
+       "mengisi angka itu yang dipakai. Semua sumber selalu dipakai; yang diatur hanya urutannya. Angka yang diketik "
+       "di langkah SPK selalu menang; bila tidak ada sumber yang mengisi susut, dipakai susut standar proses makloon. "
+       "Barang sisa dari resep proses tetap didahulukan.",
   impact="Mengubah estimasi hasil dan dasar klaim selisih SPK baru, rencana bahan dari rute, dan perkiraan hasil jadi. "
          "SPK yang sudah dibuat tidak berubah. " + KALIMAT_BERTANGGAL,
   example="Aturan hasil artikel di atas kontrak → celup Lurik Merah memakai susut 5 % dari Aturan Hasil walau kontrak "

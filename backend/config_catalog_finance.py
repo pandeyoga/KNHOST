@@ -136,16 +136,18 @@ E("kas.pengeluaran_lampiran", group="bank-kasus", section="kas-kecil", type="enu
 # G5-C R2 (N5) — "kas kecil tidak boleh minus" = nilai aturan bisnis → pengaturan per PT (`02` §3). Ruling lead: bawaan
 # `tolak` (pintu pengeluaran kas kecil baru di G5-C — belum ada perilaku hari ini — dan uang fisik tidak bisa minus);
 # pemilik cukup mengganti satu pengaturan ini. Pembatasan usulan isi ulang dana tetap ikut kunci yang sama.
+# G5-fix I-2 — Bayar reimbursement dari rekening kas kecil (pintu baru G5-C juga) memakai aturan yang sama
+# (`petty_expense_service.jaga_saldo_kas_kecil`); pintu kas lain (kas manual, PD/LPJ, opname) belum — pertanyaan pemilik.
 E("kas.kas_kecil_saldo_minus", group="bank-kasus", section="kas-kecil", type="enum", default="tolak",
   options=({"value": "tolak", "label": "Tolak pengeluaran"},
            {"value": "peringatkan", "label": "Boleh, dengan peringatan"}),
   scopes=G, bertanggal=False, permission=("settings", "manage"),
   label="Pengeluaran melebihi saldo kas kecil",
-  help=("Pengeluaran kas kecil yang lebih besar dari saldo buku rekening kas kecil ditolak, atau tetap dicatat dengan "
-        "peringatan bila saldo buku belum dipelihara. Bila ditolak, usulan isi ulang dana tetap juga tidak melebihi "
-        "dana tetapnya."),
-  impact=("Tolak: saldo buku kas kecil tidak pernah minus lewat pengeluaran kas kecil. Boleh: pengeluaran tetap "
-          "dicatat dan bertanda peringatan; usulan isi ulang menutup seluruh kekurangan."),
+  help=("Pengeluaran kas kecil dan bayar reimbursement dari rekening kas kecil yang lebih besar dari saldo buku "
+        "rekening kas kecil ditolak, atau tetap dicatat dengan peringatan bila saldo buku belum dipelihara. Bila "
+        "ditolak, usulan isi ulang dana tetap juga tidak melebihi dana tetapnya."),
+  impact=("Tolak: saldo buku kas kecil tidak pernah minus lewat pengeluaran kas kecil atau bayar reimbursement dari kas "
+          "kecil. Boleh: keduanya tetap dicatat dan bertanda peringatan; usulan isi ulang menutup seluruh kekurangan."),
   example="Tolak · saldo Kas Kecil Soreang Rp 50.000, belanja Rp 80.000 → ditolak, isi ulang dulu",
   consumers=("services/petty_expense_service.py:aturan_saldo_minus",
              "services/petty_float_service.py:_posisi"), risk="high")
