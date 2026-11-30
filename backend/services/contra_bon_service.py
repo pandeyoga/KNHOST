@@ -749,16 +749,37 @@ def _tl(event: str, label: str, actor: str, note: str = "") -> Dict[str, Any]:
     return {"at": now_iso(), "event": event, "label": label, "actor": actor, "note": note}
 
 
-async def _save(cb: Dict[str, Any]) -> Dict[str, Any]:
-    """Simpan utuh DENGAN syarat versi (PK-05/SL-12): salinan basi tidak boleh menimpa perubahan orang lain."""
+_SAGA_LOCK = "saga_lock"   # = `atomic_claim.LOCK` (tidak diimpor di tingkat modul: hindari siklus impor)
+#: G6-A T4 — sengketa/batal/potongan selama saga pembayaran (atau batal bayar) kontrabon berjalan.
+PESAN_SEDANG_DIBAYAR = "Pembayaran kontrabon ini sedang diproses. Tunggu selesai, lalu ulangi."
+
+
+def _tolak_bila_dibayar(cb: Dict[str, Any]) -> None:
+    """G6-A T4 (butir parkir tinjauan akhir G4) — pemeriksaan dini: kontrabon yang sedang dipegang saga (bayar / batal
+    bayar) tidak boleh disengketakan, dibatalkan, atau diubah potongannya. Penutup jendela baca→tulis: `_save(...,
+    tanpa_saga=True)`."""
+    if cb.get(_SAGA_LOCK):
+        raise ContraBonConflict(PESAN_SEDANG_DIBAYAR)
+
+
+async def _save(cb: Dict[str, Any], *, tanpa_saga: bool = False) -> Dict[str, Any]:
+    """Simpan utuh DENGAN syarat versi (PK-05/SL-12): salinan basi tidak boleh menimpa perubahan orang lain.
+
+    G6-A T4 — `tanpa_saga=True`: tulisan juga bersyarat tidak ada kunci saga (klaim saga bayar tidak menaikkan versi,
+    jadi syarat versi saja tidak menutup jendela antara baca dan tulis)."""
     recompute(cb)
     cb["updated_at"] = now_iso()
     ver = int(cb.get("version") or 0)
     flt: Dict[str, Any] = {"id": cb["id"]}
     flt["$or"] = [{"version": ver}] + ([{"version": {"$exists": False}}] if ver == 0 else [])
-    res = await db[COLL].update_one(flt, {"$set": {k: v for k, v in cb.items() if k not in ("id", "_id", "version")},
+    if tanpa_saga:
+        flt[_SAGA_LOCK] = {"$exists": False}
+    res = await db[COLL].update_one(flt, {"$set": {k: v for k, v in cb.items()
+                                                   if k not in ("id", "_id", "version", _SAGA_LOCK)},
                                           "$inc": {"version": 1}})
     if res.matched_count == 0:
+        if tanpa_saga and (await db[COLL].find_one({"id": cb["id"]}, {"_id": 0, _SAGA_LOCK: 1}) or {}).get(_SAGA_LOCK):
+            raise ContraBonConflict(PESAN_SEDANG_DIBAYAR)
         raise ContraBonConflict("Kontrabon ini baru saja diubah orang lain. Muat ulang lalu ulangi.")
     cb["version"] = ver + 1
     return cb
@@ -951,6 +972,7 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
         raise ContraBonError(
             f"Kontrabon berstatus '{STATUS_LABEL.get(cb['status'], cb['status'])}' tidak bisa "
             "ditambah potongan. Potongan hanya boleh sebelum verifikasi.")
+    _tolak_bila_dibayar(cb)   # G6-A T4
     if potongan_sudah_diterapkan(cb):   # NB-1 — potongan sesudah pembayaran pertama tidak pernah diterapkan
         raise ContraBonConflict(PESAN_POTONGAN_UBAH)
     kind = (payload.get("kind") or "").strip()
@@ -1054,7 +1076,7 @@ async def add_deduction(cb_id: str, payload: Dict[str, Any], actor: Dict[str, An
     cb.setdefault("timeline", []).append(_tl(
         "potongan", f"Potongan ditambah: {spec['label']}", actor.get("name", ""),
         f"{_rp(amount)}" + (f" · {ref_number}" if ref_number else "")))
-    await _save(cb)
+    await _save(cb, tanpa_saga=True)   # G6-A T4
     if kind == "supplier_advance":
         # G5-B — potongan uang muka = pengurang kolam: tulisan bersyarat versi kunci kolam yang dibaca saat menilai. Kalah
         # (pemakaian lain di sela) → potongan dicabut lagi, 409; uang belum bergerak (potongan baru dijurnal saat bayar).
@@ -1076,6 +1098,7 @@ async def remove_deduction(cb_id: str, ded_id: str, actor: Dict[str, Any],
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("draft", "submitted", "disputed"):
         raise ContraBonError("Potongan hanya bisa dihapus sebelum kontrabon diverifikasi.")
+    _tolak_bila_dibayar(cb)   # G6-A T4
     if potongan_sudah_diterapkan(cb):   # NB-1
         raise ContraBonConflict(PESAN_POTONGAN_UBAH)
     keep = [d for d in (cb.get("deductions") or []) if d.get("id") != ded_id]
@@ -1088,7 +1111,7 @@ async def remove_deduction(cb_id: str, ded_id: str, actor: Dict[str, Any],
     cb.setdefault("timeline", []).append(_tl(
         "potongan_hapus", f"Potongan dihapus: {gone.get('label', '')}", actor.get("name", ""),
         _rp(gone.get("amount"))))
-    await _save(cb)
+    await _save(cb, tanpa_saga=True)   # G6-A T4
     return await decorate(cb)
 
 
@@ -1273,6 +1296,7 @@ async def dispute(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     cb = await _get(cb_id, entity_ids)
     if cb["status"] not in ("submitted", "verified", "approved", "scheduled_payment"):
         raise ContraBonError("Hanya kontrabon berjalan yang bisa disengketakan.")
+    _tolak_bila_dibayar(cb)   # G6-A T4
     if _round(cb.get("totals", {}).get("paid_total")) > EPS:
         raise ContraBonError("Kontrabon yang sudah ada pembayaran tidak bisa disengketakan — "
                              "buat kasus keuangan bila uangnya perlu dikoreksi.")
@@ -1286,13 +1310,14 @@ async def dispute(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     cb.setdefault("timeline", []).append(_tl(
         "sengketa", "Kontrabon disengketakan", actor.get("name", ""),
         f"{reason.get('label', '')} · {payload.get('note', '')}"))
-    await _save(cb)
+    await _save(cb, tanpa_saga=True)   # G6-A T4
     return await decorate(cb)
 
 
 async def cancel(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
                  entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     cb = await _get(cb_id, entity_ids)
+    _tolak_bila_dibayar(cb)   # G6-A T4
     if _round(cb.get("totals", {}).get("paid_total")) > EPS:
         raise ContraBonError("Kontrabon yang sudah dibayar tidak bisa dibatalkan.")
     if potongan_sudah_diterapkan(cb):   # NB-1 — batal kontrabon membebaskan nota/uang muka yang SUDAH dipakai
@@ -1306,7 +1331,7 @@ async def cancel(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     cb["cancel_note"] = payload.get("note", "")
     cb.setdefault("timeline", []).append(_tl("dibatalkan", "Kontrabon dibatalkan",
                                              actor.get("name", ""), payload.get("note", "")))
-    await _save(cb)
+    await _save(cb, tanpa_saga=True)   # G6-A T4
     return await decorate(cb)
 
 
