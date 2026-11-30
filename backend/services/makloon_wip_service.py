@@ -15,9 +15,12 @@ Tidak ada koleksi, akun, atau jurnal baru:
   dikirim ke langkah SPK B (`bucket_ref.type = subcon`, `bucket_ref.mko_id = B`). Keduanya ber-indeks (`ROLL_REF_FIELDS`).
 """
 import datetime as _dt
+import logging
 from typing import Any, Dict, List, Optional
 
 from db import db
+
+logger = logging.getLogger(__name__)
 
 #: Dasar tenggat langkah — dari mana lead time-nya diambil (urutan G1-D `_lead_days`).
 DASAR_TENGGAT = {"langkah": "lead time langkah", "kontrak": "lead time kontrak", "mitra": "lead time mitra"}
@@ -51,12 +54,29 @@ def tenggat_untuk(step: Dict[str, Any], contracts: Dict[str, Dict[str, Any]], pa
     return {"due_date": "", "due_lead_days": 0, "due_basis": ""}
 
 
-async def pasang_tenggat(step: Dict[str, Any]) -> None:
-    """Tulis tenggat ke dict langkah yang BARU dikirim (dipanggil `issue_step` sebelum tulisan CAS-nya, jadi tenggat
-    tersimpan dalam tulisan yang sama dengan status `issued`)."""
+async def peta_tenggat(step: Dict[str, Any]) -> Optional[tuple]:
+    """Peta lead time (kontrak, mitra) untuk tenggat langkah yang AKAN dikirim — dibaca `issue_step` SEBELUM klaim saga
+    (G2-fix, tinjauan akhir makloon I2): di antara roll pindah ke mitra dan tulisan CAS SPK tidak boleh ada bacaan
+    database yang bisa gagal. Galat → None (dicatat): tenggat bersifat informasi, tidak boleh menggagalkan pengiriman."""
     from services import makloon_order_service as _mos
-    contracts, partners = await _mos.lead_time_maps([{"steps": [step]}])
+    try:
+        return await _mos.lead_time_maps([{"steps": [step]}])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[makloon_wip] lead time langkah %s gagal dibaca, tenggat dikosongkan: %s",
+                       step.get("issue_ref") or step.get("seq"), exc)
+        return None
+
+
+def pasang_tenggat(step: Dict[str, Any], peta: Optional[tuple]) -> bool:
+    """Tulis tenggat ke dict langkah yang BARU dikirim (murni; dipanggil `issue_step` sesudah `issued_at` diisi dan
+    sebelum tulisan CAS-nya, jadi tenggat tersimpan dalam tulisan yang sama dengan status `issued`). `peta` = hasil
+    `peta_tenggat`; None (bacaan gagal) → tenggat kosong. → False bila tenggat tidak terbaca."""
+    if peta is None:
+        step.update({"due_date": "", "due_lead_days": 0, "due_basis": ""})
+        return False
+    contracts, partners = peta
     step.update(tenggat_untuk(step, contracts, partners, step.get("issued_at") or ""))
+    return True
 
 
 # ─── Catatan progres mitra (N10-06, O10-2) ──────────────────────────────────────────────────────────────────────────
