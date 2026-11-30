@@ -101,7 +101,14 @@ RECOUNT: Dict[str, tuple] = {
     "contra_bon_dispute": ("contra_bons", {"status": "disputed"}),
     "internal_request": ("internal_requests", {"status": "submitted"}),
     "interco_return": ("interco_returns", {"status": "draft"}),
-    "vendor_bill": ("vendor_bills", {"status": "pending_approval"}),
+    # G4-C T9 — tagihan biaya punya antreannya sendiri; G6-B T3-I3 + tinjauan akhir G6 M-1 — + faktur jasa makloon
+    # menunggu faktur yang SELISIHNYA menunggu persetujuan (ditulis ulang, bukan mengimpor `Q_TAGIHAN_MENUNGGU_ACC`).
+    "vendor_bill": ("vendor_bills", {"status": {"$in": ["pending_approval", "awaiting_invoice"]},
+                                     "bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"},
+                                     "$nor": [{"status": "awaiting_invoice",
+                                               "invoice_variance_request.status": {"$ne": "menunggu"}}]}),
+    "expense_bill": ("vendor_bills", {"status": "pending_approval",
+                                      "$or": [{"bill_type": "expense"}, {"ap_ledger": "biaya"}]}),
     "landed_cost": ("landed_cost_vouchers", {"status": "pending_approval"}),
     "cash_advance": ("cash_advances", {"status": {"$in": ["pending_atasan",
                                                           "pending_pimpinan",

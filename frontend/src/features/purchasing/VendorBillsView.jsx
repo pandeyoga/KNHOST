@@ -36,6 +36,7 @@ import DetailModal from "../../components/DetailModal";
 import { can } from "../../config/roles";
 import { useCanDecideMap } from "../../hooks/useCanDecide";   // KP-T4
 import useFocusDoc from "../../hooks/useFocusDoc";
+import useViewPreset from "../../hooks/useViewPreset";   // tinjauan akhir G6 M-1 — tab dari baris papan
 import FocusNotice from "../../components/FocusNotice";
 import { SupplierCardLink } from "../finance/cards/partyCards";   // MN-T3 — nama pemasok → kartu pemasok
 import PaySupplierModal from "../finance/payments/PaySupplierModal";   // MN-T3 — satu form Bayar pemasok
@@ -66,6 +67,7 @@ const TABS = [
 function StatusPill({ status }) {
   const map = {
     draft: ["pill-muted", "Draf"], pending_approval: ["pill-warning", "Menunggu Persetujuan"],
+    awaiting_invoice: ["pill-warning", "Menunggu faktur"],   // tagihan jasa makloon (MP-T4b) — dulu kode mentah
     posted: ["pill-info", "Terposting"], paid: ["pill-success", "Lunas"], cancelled: ["pill-danger", "Dibatalkan"],
   };
   const [cls, label] = map[status] || ["pill-muted", status];
@@ -145,6 +147,9 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState("all");
+  // Tinjauan akhir G6 M-1 (INV-HOME-01) — baris papan "Tagihan supplier menunggu ACC" membawa preset tab
+  // (`QUEUE_PRESETS["vendor_bill"]`); tab "Menunggu Persetujuan" = definisi antrean yang sama di server.
+  useViewPreset("vendor-bills", (p) => { if (p.status !== undefined) { setTab(p.status || "all"); } });
   // Pola UI 16 Nov — kartu umur hutang = saringan cepat ("" = daftar biasa; "open" = semua hutang terbuka; selain itu
   // kunci kelompok umur `not_due`/`1-30`/…). Barisnya = `bills` ringkasan hutang, sumber yang sama dengan angka kartu.
   const [aging, setAging] = useState("");
@@ -313,6 +318,11 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
           )}
           {b.status === "pending_approval" && canApproveDoc(b) && (
             <button data-testid={`vb-quick-approve-${b.id}`} onClick={() => quickAct(b, "approve")} disabled={!!quickBusy} className="primary-button !px-2 !py-1 text-[11px]">Setujui</button>
+          )}
+          {/* M-1 — selisih faktur jasa makloon menunggu putusan: diputus di Order Makloon (tautan dari server) */}
+          {b.makloon_order_link && onOpenDocument && (
+            <button data-testid={`vb-open-mko-${b.id}`} onClick={() => onOpenDocument(b.makloon_order_link)}
+              className="secondary-button !px-2 !py-1 text-[11px] whitespace-nowrap" title="Selisih faktur menunggu keputusan">Putuskan selisih di Order Makloon</button>
           )}
           {b.status === "posted" && canPay(b) && (b.financials?.outstanding ?? b.outstanding) > 0.01 && (
             <button data-testid={`vb-quick-pay-${b.id}`} onClick={() => setPayBill(b)} className="secondary-button btn-sm whitespace-nowrap"><Wallet size={12} /> Bayar</button>

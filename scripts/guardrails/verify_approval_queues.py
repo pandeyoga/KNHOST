@@ -208,6 +208,11 @@ DOOR_QUEUE: Dict[str, str] = {
     # Tolak barang ditahan = keputusan kedua atas tahanan yang SAMA (lepas ATAU tolak, MD Quality/manajer).
     "inspections.py::/api/inspections/{ins_id}/lines/{line_id}/reject-hold": "inspection_hold",
     "makloon_orders.py::/api/makloon-orders/{mko_id}/steps/{seq}/material-loss/{loss_id}/decide": "makloon_loss",
+    # G6-B T3 (O9-2 b) — putusan selisih faktur jasa makloon di atas toleransi. Ruling T3-I3 (L3, tanpa antrean baru):
+    # pengajuan selisih menunggu dihitung baris `vendor_bill` (`Q_TAGIHAN_MENUNGGU_ACC`: tagihan `awaiting_invoice`
+    # ber-`invoice_variance_request` menunggu), keputusannya di Order Makloon (tautan baris papan & daftar).
+    "makloon_orders.py::/api/makloon-orders/{mko_id}/steps/{seq}/service-invoice/approve": "vendor_bill",
+    "makloon_orders.py::/api/makloon-orders/{mko_id}/steps/{seq}/service-invoice/reject": "vendor_bill",
     # Tagihan vendor kampanye = `vendor_bills` (`bill_type=campaign_expense`) berstatus `pending_approval` —
     # sudah dihitung baris `vendor_bill`, dan layar Tagihan Supplier memutusnya lewat aturan yang sama (COMM-04).
     "marketing.py::/api/marketing/campaigns/{cid}/vendor-bills/{bill_id}/approve": "vendor_bill",
