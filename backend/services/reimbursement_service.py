@@ -800,7 +800,12 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
                           + (" (jurnal pengakuannya belum terbit — ulangi dari Posting Gagal)."
                              if doc.get("status") == DISETUJUI and doc.get("gl_status") != "posted" else "."))
     eid = doc["entity_id"]
-    tanggal = str(payload.get("tanggal") or "").strip() or now_iso()
+    # G5-C R1 (T3 M3) — tanggal bayar = tanggal buku WIB (teks klien dinormalisasi; bentuk tak dikenal → 400).
+    from services.book_date import tanggal_buku
+    try:
+        tanggal = tanggal_buku(payload.get("tanggal") or None)
+    except ValueError as exc:
+        raise _galat(400, "Tanggal bayar tidak dikenali. Pilih tanggal dari kalender.") from exc
     try:
         rek = await cash_ledger.periksa_rekening(eid, str(payload.get("account_id") or ""), "")
     except cash_ledger.CashRejected as exc:

@@ -518,3 +518,18 @@ async def test_R1_T2M3_batas_lokasi_menunjuk_panel_per_lokasi(klien, pt):
     baris = {x["aksi"]: x for x in r.json()["rows"]}
     assert baris["pengeluaran_kas_kecil"]["batas_per_lokasi"] is True
     assert baris["kas_keluar_manual"]["batas_per_lokasi"] is False and baris["reimbursement"]["batas_per_lokasi"] is False
+
+
+# ── T3 M3 — tanggal bayar klaim lewat tanggal buku WIB ───────────────────────────────────────────────────────────────
+async def test_R1_T3M3_tanggal_bayar_dinormalisasi(klien, db, pt):
+    cid = await _klaim_diajukan(klien, pt["h"], amount=30_000)
+    assert (await klien.post(f"{RMB}/{cid}/approve", headers=pt["h"])).status_code == 200
+    r = await klien.post(f"{RMB}/{cid}/bayar", headers=pt["h"], json={"account_id": BANK, "tanggal": "30-11-2026"})
+    assert r.status_code == 400 and "Tanggal bayar tidak dikenali" in r.json()["detail"], r.text
+    assert await _hitung_jurnal(db, cid) == (1, 0, 0)
+    # ISO ber-zona UTC 30 Nov 20.00 = 1 Des WIB → tanggal kas 1 Des (tanggal buku WIB, bukan teks klien apa adanya)
+    r = await klien.post(f"{RMB}/{cid}/bayar", headers=pt["h"],
+                         json={"account_id": BANK, "tanggal": f"{HARI}T20:00:00+00:00"})
+    assert r.status_code == 200, r.text
+    kas = await db.cash_transactions.find_one({"ref_type": "reimbursement_claim", "ref_id": cid}, {"_id": 0})
+    assert kas["txn_date"] == tanggal_buku(f"{HARI}T20:00:00+00:00")
