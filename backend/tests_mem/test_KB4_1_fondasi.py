@@ -62,7 +62,9 @@ def _baris(je: dict) -> list:
     """Baris jurnal ternormalisasi: angka di keterangan (nomor dokumen, nominal) diganti `#`."""
     out = []
     for ln in je["lines"]:
-        d = dict(ln)
+        # G6-D T3 — bidang ID pihak (`party_*`) lahir sesudah rekaman ini; yang dibandingkan tetap akun, nama akun, debit,
+        # kredit, keterangan, kunci pemetaan (pihaknya diuji `test_G6D_T3_cap_posting.py`).
+        d = {k: v for k, v in ln.items() if not k.startswith("party_")}
         d["description"] = re.sub(r"\d+", "#", d.get("description") or "")
         out.append(d)
     return out
