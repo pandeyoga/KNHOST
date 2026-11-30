@@ -25,6 +25,48 @@ async def ap_mode(entity_id: str) -> str:
     return v if v in (MODE_LAMA, MODE_FAKTUR) else MODE_FAKTUR   # = bawaan registri (K-82)
 
 
+# ── G6-B (MK-2) — pengaturan & akun selisih/susut ────────────────────────────────────────────────────────────────────
+K_TOL_FAKTUR = "makloon.toleransi_selisih_faktur_pct"
+K_SUSUT = "makloon.susut_di_atas_toleransi"
+AKUN_SELISIH_JASA = "makloon.selisih_harga_jasa"
+AKUN_BEBAN_SUSUT = "makloon.beban_susut_abnormal"
+
+
+async def akun_wajib(key: str, entity_id: str) -> str:
+    """Kode akun pemetaan `key` untuk PT; kosong (H4: akun tidak disebut keputusan, tanpa bawaan) → 409 berkalimat."""
+    from fastapi import HTTPException
+    from services import gl_mapping_registry as reg
+    from services.gl_mapping_service import account_for
+    code = await account_for(key, entity_id or "")
+    if not code:
+        raise HTTPException(status_code=409, detail=(
+            f'Akun "{reg.require(key)["label"]}" belum dipetakan untuk PT ini. Minta Finance memetakannya di '
+            "Pengaturan › Pemetaan Akun."))
+    return code
+
+
+async def toleransi_selisih(entity_id: str, tanggal: str = "") -> float:
+    """O9-2 — toleransi (%) selisih faktur jasa yang dicocokkan otomatis, dibaca PADA tanggal faktur (bertanggal)."""
+    from config_registry import default_of
+    from services.config_resolver import nilai_pada
+    try:
+        v = await nilai_pada(K_TOL_FAKTUR, {"entity_id": entity_id or ""}, tanggal or None)
+    except Exception:  # noqa: BLE001 — pengaturan gagal dibaca → bawaan registri (KF-06)
+        v = None
+    return float(default_of(K_TOL_FAKTUR) if v is None else v)
+
+
+async def susut_ke_beban(entity_id: str, tanggal: str = "") -> bool:
+    """O9-5 — susut di atas toleransi tanpa klaim dibebankan? Dibaca PADA tanggal hasil langkah diterima."""
+    from config_registry import default_of
+    from services.config_resolver import nilai_pada
+    try:
+        v = await nilai_pada(K_SUSUT, {"entity_id": entity_id or ""}, tanggal or None)
+    except Exception:  # noqa: BLE001
+        v = None
+    return (default_of(K_SUSUT) if v is None else v) == "ke_beban"
+
+
 def _treatment(roll: Dict[str, Any]) -> str:
     st = str(roll.get("status") or "")
     if st == "subcon":
