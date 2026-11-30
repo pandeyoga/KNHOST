@@ -9,7 +9,7 @@ Sakelar per PT `makloon.jasa_jadi_hutang` (bawaan `saat_faktur` sejak K-82 — s
     sudah keluar/terjual/susut → Cr 4-9200.
 Mode dipotret di tagihan (`ap_mode`) saat lahir, sehingga jurnal ulang tidak berubah walau sakelar PT diubah kemudian.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from core_utils import from_cents, now_iso, to_cents
 from db import db
@@ -76,63 +76,85 @@ def _treatment(roll: Dict[str, Any]) -> str:
     return "persediaan"
 
 
-async def claim_split(step: Dict[str, Any], amount: float) -> Dict[str, Any]:
-    """Bagi nilai klaim ke roll hasil langkah (asli + potongannya) menurut panjang awal hasil.
+async def bagi_nilai(lots: List[Dict[str, Any]], amount: float, *, naik: bool) -> Dict[str, Any]:
+    """Bagi `amount` (positif) ke roll hasil satu langkah/kiriman (`lots`: roll asli + potongannya) menurut panjang awal.
 
-    tarif = klaim ÷ Σ panjang awal roll hasil. Roll hidup: penurunan = nilai sekarang − sisa × (biaya − tarif), biaya
-    tidak boleh di bawah 0. Sisa klaim (bagian yang sudah keluar, susut, pembulatan) = pendapatan klaim."""
-    ids = [x.get("roll_id") for x in step.get("lots") or [] if x.get("roll_id")]
+    tarif = amount ÷ Σ panjang awal roll asli. Roll hidup (di stok → `persediaan`, dikirim lagi ke mitra → `wip`):
+    `naik` (G6-B selisih faktur lebih mahal) → nilai baru = sisa × (biaya + tarif); turun (klaim, susut, faktur lebih murah)
+    → sisa × (biaya − tarif), biaya tidak di bawah 0. Hitungan per roll dalam sen (nilai lama − nilai baru), jadi buku besar
+    = Σ perubahan nilai roll. Sisa (bagian yang sudah keluar/terjual/susut + pembulatan) = `out_amount` (klaim: pendapatan
+    klaim, nama lama `income_amount`)."""
+    ids = [x.get("roll_id") for x in lots or [] if x.get("roll_id")]
     originals = await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0}).to_list(2000) if ids else []
     total_len = sum(float(r.get("length_initial") or r.get("length") or 0) for r in originals)
-    amount_c = to_cents(amount)
+    amount_c = to_cents(abs(float(amount or 0)))
     if total_len <= 0 or amount_c <= 0:
-        return {"rate": 0.0, "inventory_amount": 0.0, "wip_amount": 0.0, "income_amount": from_cents(amount_c),
-                "per_roll": []}
-    rate = amount / total_len
+        return {"rate": 0.0, "inventory_amount": 0.0, "wip_amount": 0.0, "out_amount": from_cents(amount_c),
+                "income_amount": from_cents(amount_c), "per_roll": []}
+    rate = from_cents(amount_c) / total_len
     family = await db.inventory_rolls.find(
         {"$or": [{"id": {"$in": ids}}, {"root_roll_id": {"$in": ids}}, {"parent_roll_id": {"$in": ids}}]},
         {"_id": 0}).to_list(5000)
     sen = {"persediaan": 0, "wip": 0}
     per_roll: List[Dict[str, Any]] = []
-    for r in family:
+    for r in sorted(family, key=lambda x: x["id"]):
         golongan = _treatment(r)
         if golongan == "keluar":
             continue
         sisa = float(r.get("length_remaining") or 0)
         biaya = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
-        turun_per = min(rate, biaya)
-        turun = to_cents(sisa * biaya) - to_cents(sisa * (biaya - turun_per))
-        if turun <= 0:
+        per = rate if naik else min(rate, biaya)
+        ubah = (to_cents(sisa * (biaya + per)) - to_cents(sisa * biaya)) if naik \
+            else (to_cents(sisa * biaya) - to_cents(sisa * (biaya - per)))
+        if ubah <= 0:
             continue
-        sen[golongan] += turun
-        per_roll.append({"roll_id": r["id"], "treatment": golongan, "per_unit": round(turun_per, 6),
-                         "value": from_cents(turun)})
-    income = amount_c - sen["persediaan"] - sen["wip"]
-    if income < 0:   # pembulatan sen ke atas — kurangi dari porsi persediaan, jangan biarkan pendapatan negatif
-        sen["persediaan"] += income
-        income = 0
+        sen[golongan] += ubah
+        per_roll.append({"roll_id": r["id"], "treatment": golongan, "per_unit": round(per, 6),
+                         "value": from_cents(ubah)})
+    out = amount_c - sen["persediaan"] - sen["wip"]
+    if out < 0:   # pembulatan sen ke atas — kurangi dari porsi persediaan, jangan biarkan sisa negatif
+        sen["persediaan"] += out
+        out = 0
     return {"rate": round(rate, 6), "inventory_amount": from_cents(sen["persediaan"]),
-            "wip_amount": from_cents(sen["wip"]), "income_amount": from_cents(income), "per_roll": per_roll}
+            "wip_amount": from_cents(sen["wip"]), "out_amount": from_cents(out), "income_amount": from_cents(out),
+            "per_roll": per_roll}
+
+
+async def claim_split(step: Dict[str, Any], amount: float) -> Dict[str, Any]:
+    """Bagi nilai klaim ke roll hasil langkah (asli + potongannya) menurut panjang awal hasil — `bagi_nilai` arah turun.
+    Sisa klaim (bagian yang sudah keluar, susut, pembulatan) = pendapatan klaim (`income_amount`)."""
+    return await bagi_nilai(step.get("lots") or [], amount, naik=False)
+
+
+async def terapkan_ke_roll(ref: str, per_roll: List[Dict[str, Any]], *, naik: bool, actor: str, alasan: str,
+                           undo: bool = False, refs_field: str = "biaya_refs", total_field: str = "") -> int:
+    """Naikkan (`naik`) / turunkan biaya roll sebesar porsinya; `undo` membalik. Idempoten per `ref` (larik
+    `refs_field`). `total_field` (opsional) = jumlah nilai yang dicatat di roll (klaim: `claim_value_total`)."""
+    from services import roll_cost_history
+    n = 0
+    arah = 1 if naik else -1
+    for a in per_roll:
+        sign = -arah if undo else arah
+        cond = {"id": a["roll_id"], refs_field: ref} if undo else {"id": a["roll_id"], refs_field: {"$ne": ref}}
+        before = await db.inventory_rolls.find_one({"id": a["roll_id"]}, {"_id": 0})
+        inc: Dict[str, Any] = {"unit_cost": sign * float(a["per_unit"])}
+        if total_field:
+            inc[total_field] = -sign * float(a["value"])
+        upd: Dict[str, Any] = {"$inc": inc, "$set": {"updated_at": now_iso()}}
+        upd["$pull" if undo else "$push"] = {refs_field: ref}
+        res = await db.inventory_rolls.update_one(cond, upd)
+        if before and res.modified_count:
+            await roll_cost_history.record(before, float(before.get("unit_cost") or 0) + sign * float(a["per_unit"]),
+                                           alasan if not undo else f"{alasan}_undo", actor=actor,
+                                           ref_type=alasan, ref_id=ref, ref_number=ref)
+        n += res.modified_count
+    return n
 
 
 async def apply_claim_to_rolls(ref: str, per_roll: List[Dict[str, Any]], *, actor: str, undo: bool = False) -> int:
     """Turunkan (atau, `undo`, kembalikan) biaya roll sebesar porsi klaimnya. Idempoten per `ref` (SPK:langkah)."""
-    from services import roll_cost_history
-    n = 0
-    for a in per_roll:
-        sign = 1 if undo else -1
-        cond = {"id": a["roll_id"], "claim_refs": ref} if undo else {"id": a["roll_id"], "claim_refs": {"$ne": ref}}
-        before = await db.inventory_rolls.find_one({"id": a["roll_id"]}, {"_id": 0})
-        upd = {"$inc": {"unit_cost": sign * float(a["per_unit"]), "claim_value_total": -sign * float(a["value"])},
-               "$set": {"updated_at": now_iso()}}
-        upd["$pull" if undo else "$push"] = {"claim_refs": ref}
-        res = await db.inventory_rolls.update_one(cond, upd)
-        if before and res.modified_count:
-            await roll_cost_history.record(before, float(before.get("unit_cost") or 0) + sign * float(a["per_unit"]),
-                                           "makloon_claim" if not undo else "makloon_claim_undo", actor=actor,
-                                           ref_type="makloon_claim", ref_id=ref, ref_number=ref)
-        n += res.modified_count
-    return n
+    return await terapkan_ke_roll(ref, per_roll, naik=False, actor=actor, alasan="makloon_claim", undo=undo,
+                                  refs_field="claim_refs", total_field="claim_value_total")
 
 
 async def alasan_tolak_batal(bill: Dict[str, Any]) -> str:
@@ -163,12 +185,77 @@ async def alasan_tolak_batal(bill: Dict[str, Any]) -> str:
             "sini. Koreksi lewat Order Makloon (klaim potong bon) agar utang, WIP dan nilai persediaan tetap sejalan.")
 
 
-async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_name: str = "system") -> Dict[str, Any]:
-    """MP-T4b (K-78) — cocokkan faktur mitra ke tagihan jasa langkah yang `awaiting_invoice`.
+def _lots_tagihan(step: Dict[str, Any], bill: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Roll hasil yang dinilai tagihan jasa ini: kiriman per kiriman (G6-B T5) → roll kiriman itu; selain itu roll
+    hasil langkah."""
+    for k in step.get("partial_receipts") or []:
+        if k.get("bill_id") and k.get("bill_id") == bill.get("id"):
+            return list(k.get("lots") or [])
+    return list(step.get("lots") or [])
 
-    Nilai jasa di faktur (tanpa PPN) WAJIB sama dengan nilai tagihan sesudah potongan klaim (toleransi Rp 1) —
-    selisih diselesaikan dulu lewat tarif/klaim, bukan diserap diam-diam. Tagihan menjadi `posted` (masuk hutang,
-    bisa dibayar); jurnal Dr GR/IR 2-1150 + Dr PPN Masukan 1-1500 / Cr Hutang 2-1100 lewat jalur posting durable."""
+
+async def _tagihan_langkah(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill_id: str = "") -> Dict[str, Any]:
+    """Tagihan jasa langkah yang dipilih (`bill_id`, bawaan tagihan langkah); wajib milik SPK & langkah ini (N2)."""
+    from fastapi import HTTPException
+    bid = bill_id or step.get("service_bill_id") or "-"
+    bill = await db.vendor_bills.find_one({"id": bid}, {"_id": 0})
+    if bill and (bill.get("makloon_order_id") != order["id"] or int(bill.get("step_seq") or 0) != int(seq)):
+        bill = None
+    if not bill or bill.get("ap_mode") != MODE_FAKTUR:
+        raise HTTPException(status_code=409, detail=f"Langkah {seq} tidak punya tagihan jasa yang menunggu faktur.")
+    return bill
+
+
+async def _siapkan_selisih(order: Dict[str, Any], step: Dict[str, Any], bill: Dict[str, Any], *, selisih: float,
+                           net: float, tol: float, jalur: str, tanggal: str) -> Dict[str, Any]:
+    """PERIKSA + potret selisih faktur (O9-2 b), TANPA tulisan: bagi ke roll hasil tagihan menurut keadaan roll saat ini,
+    akun selisih wajib terpetakan bila ada bagian yang sudah keluar (H4), dan baris jurnalnya lolos `preflight_entry`
+    (pemetaan, akun aktif, periode). → potret `invoice_variance`."""
+    from services import gl_service as gl
+    eid = bill.get("entity_id") or order.get("entity_id") or ""
+    split = await bagi_nilai(_lots_tagihan(step, bill), abs(selisih), naik=selisih > 0)
+    if float(split.get("out_amount") or 0) > 0.005:
+        await akun_wajib(AKUN_SELISIH_JASA, eid)
+    desc = f"Selisih faktur jasa makloon {bill.get('bill_number') or ''}".strip()
+    await gl.preflight_entry(lines=gl.baris_selisih_faktur_makloon(split, selisih, desc), entity_id=eid,
+                             date=tanggal or now_iso(), source_type="subcon_invoice_variance")
+    expected = round(float(bill.get("net_amount") or 0), 2)
+    return {"amount": round(selisih, 2), "pct": round(selisih / expected * 100, 4) if expected else None,
+            "tolerance_pct": tol, "path": jalur, "invoice_net_amount": round(net, 2),
+            "ref": f"{bill['id']}:selisih_faktur", "at": now_iso(),
+            "split": {k: split[k] for k in ("rate", "inventory_amount", "wip_amount", "out_amount", "per_roll")}}
+
+
+async def terapkan_selisih_faktur(bill: Dict[str, Any], actor: str = "system") -> int:
+    """EFEK selisih faktur: biaya roll naik/turun sebesar potret `invoice_variance.split.per_roll` (idempoten per ref)."""
+    iv = bill.get("invoice_variance") or {}
+    if abs(float(iv.get("amount") or 0)) <= 0.005:
+        return 0
+    return await terapkan_ke_roll(iv.get("ref") or f"{bill['id']}:selisih_faktur", (iv.get("split") or {}).get(
+        "per_roll") or [], naik=float(iv["amount"]) > 0, actor=actor, alasan="makloon_selisih_faktur")
+
+
+def _rp(v: float) -> str:
+    from core_utils import rupiah
+    return rupiah(v)
+
+
+def _persen(v: float) -> str:
+    return f"{v:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_name: str = "system") -> Dict[str, Any]:
+    """MP-T4b (K-78) — cocokkan faktur mitra ke tagihan jasa langkah yang `awaiting_invoice`; G6-B (O9-2 b) — dengan
+    selisih.
+
+    Selisih nilai jasa di faktur (tanpa PPN) terhadap nilai tagihan sesudah potongan klaim:
+      * ≤ Rp 1 → pembulatan, dicocokkan pada nilai diterima (perilaku lama);
+      * ≤ toleransi PT (`makloon.toleransi_selisih_faktur_pct`, dibaca pada tanggal faktur) × nilai diterima → dicocokkan
+        langsung; selisihnya dibagi ke roll hasil (stok → 1-1300, di mitra → 1-1350, sudah keluar → akun
+        `makloon.selisih_harga_jasa`) dan menjadi hutang;
+      * di atasnya → ditolak (400).
+    Tagihan menjadi `posted` (hutang = nilai diterima + selisih + PPN); jurnal Dr GR/IR 2-1150 + Dr PPN Masukan 1-1500 /
+    Cr Hutang 2-1100 dan jurnal selisih lewat jalur posting durable langkah."""
     from fastapi import HTTPException
     from services.book_date import periksa_periode_dokumen_409
     order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
@@ -177,9 +264,7 @@ async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_na
     step = next((s for s in order.get("steps") or [] if int(s.get("seq") or 0) == int(seq)), None)
     if not step:
         raise HTTPException(status_code=404, detail=f"Langkah {seq} tidak ditemukan")
-    bill = await db.vendor_bills.find_one({"id": step.get("service_bill_id") or "-"}, {"_id": 0})
-    if not bill or bill.get("ap_mode") != MODE_FAKTUR:
-        raise HTTPException(status_code=409, detail=f"Langkah {seq} tidak punya tagihan jasa yang menunggu faktur.")
+    bill = await _tagihan_langkah(order, step, seq, str(data.get("bill_id") or ""))
     if bill.get("status") != "awaiting_invoice":
         raise HTTPException(status_code=409, detail=f"Tagihan {bill.get('bill_number')} sudah dicocokkan dengan faktur "
                                                     f"{bill.get('supplier_invoice_no') or ''}.".replace(" .", "."))
@@ -190,27 +275,57 @@ async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_na
     if ppn < 0:
         raise HTTPException(status_code=400, detail="PPN tidak boleh negatif.")
     expected = round(float(bill.get("net_amount") or 0), 2)
-    if abs(net - expected) > 1.0:
-        from core_utils import rupiah
-        raise HTTPException(status_code=400, detail=(
-            f"Nilai jasa di faktur {rupiah(net)} tidak sama dengan nilai yang diterima {rupiah(expected)} "
-            f"(sesudah potongan klaim). Selesaikan selisihnya dulu — ubah tarif atau ajukan klaim."))
     entity_id = bill.get("entity_id") or order.get("entity_id") or ""
-    await periksa_periode_dokumen_409(entity_id, data.get("invoice_date") or None, jenis="faktur jasa makloon")
+    tanggal = str(data.get("invoice_date") or "")
+    await periksa_periode_dokumen_409(entity_id, tanggal or None, jenis="faktur jasa makloon")
+    selisih = round(net - expected, 2)
+    iv: Dict[str, Any] = {}
+    if abs(selisih) > 1.0:
+        tol = await toleransi_selisih(entity_id, tanggal)
+        if abs(selisih) > round(expected * tol / 100.0, 2) + 0.005:
+            pct = _persen(abs(selisih) / expected * 100) if expected else "-"
+            raise HTTPException(status_code=400, detail=(
+                f"Nilai jasa di faktur {_rp(net)} tidak sama dengan nilai yang diterima {_rp(expected)} (sesudah "
+                f"potongan klaim): selisih {_rp(abs(selisih))} ({pct} %) di atas toleransi {_persen(tol)} % PT ini. "
+                "Selesaikan selisihnya dulu: ubah tarif atau ajukan klaim."))
+        iv = await _siapkan_selisih(order, step, bill, selisih=selisih, net=net, tol=tol, jalur="otomatis",
+                                    tanggal=tanggal)
+    return await _jalankan_cocok(order, step, seq, bill, inv_no=inv_no, tanggal=tanggal, ppn=ppn, iv=iv,
+                                 actor_name=actor_name)
+
+
+async def _jalankan_cocok(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill: Dict[str, Any], *, inv_no: str,
+                          tanggal: str, ppn: float, iv: Dict[str, Any], actor_name: str,
+                          syarat: Optional[Dict[str, Any]] = None,
+                          tambahan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """NIAT/EFEK/JURNAL pencocokan (sesudah PERIKSA): CAS tagihan `awaiting_invoice` → `posted` dengan potret selisih
+    (`syarat`/`tambahan` = saringan & tulisan tambahan pemanggil), langkah ditandai cocok, biaya roll disesuaikan, jurnal
+    lewat `durable_makloon_step`, lalu potongan uang muka."""
+    from fastapi import HTTPException
+    mko_id = order["id"]
+    expected = round(float(bill.get("net_amount") or 0), 2)
+    selisih = round(float(iv.get("amount") or 0), 2)
     now = now_iso()
-    patch = {"status": "posted", "supplier_invoice_no": inv_no, "invoice_date": data.get("invoice_date") or "",
-             "ppn_amount": ppn, "grand_total": round(expected + ppn, 2), "invoice_matched_at": now,
+    patch = {"status": "posted", "supplier_invoice_no": inv_no, "invoice_date": tanggal,
+             "ppn_amount": ppn, "grand_total": round(expected + selisih + ppn, 2), "invoice_matched_at": now,
              "invoice_matched_by": actor_name, "updated_at": now}
+    if iv:
+        patch["invoice_variance"] = iv
+    tulis: Dict[str, Any] = {"$set": patch, **(tambahan or {})}
     # CAS: hanya pemenang yang memindah tagihan dari `awaiting_invoice`; SPK & jurnal sesudahnya idempoten.
-    res = await db.vendor_bills.update_one({"id": bill["id"], "status": "awaiting_invoice"}, {"$set": patch})
+    res = await db.vendor_bills.update_one({"id": bill["id"], "status": "awaiting_invoice", **(syarat or {})}, tulis)
     if not res.modified_count:
         raise HTTPException(status_code=409, detail="Tagihan berubah — muat ulang.")
-    await db.makloon_orders.update_one(
-        {"id": mko_id, "steps.seq": int(seq)},
-        {"$set": {"steps.$.service_invoice_status": "cocok", "steps.$.supplier_invoice_no": inv_no, "updated_at": now},
-         "$push": {"timeline": {"at": now, "event": "service_invoice_matched",
-                                "note": f"Langkah {seq}: faktur {inv_no} dicocokkan ke {bill.get('bill_number')} "
-                                        f"oleh {actor_name}"}}})
+    catatan = f"Langkah {seq}: faktur {inv_no} dicocokkan ke {bill.get('bill_number')} oleh {actor_name}"
+    if selisih:
+        catatan += f" — selisih {'+' if selisih > 0 else '−'}{_rp(abs(selisih))} ({iv.get('path')})"
+    # `$set` lebih dulu: database tiruan (mongomock) salah menerapkan operator posisi bila `$push` mendahuluinya.
+    upd: Dict[str, Any] = {"$set": {"updated_at": now},
+                           "$push": {"timeline": {"at": now, "event": "service_invoice_matched", "note": catatan}}}
+    if bill["id"] == step.get("service_bill_id"):
+        upd["$set"].update({"steps.$.service_invoice_status": "cocok", "steps.$.supplier_invoice_no": inv_no})
+    await db.makloon_orders.update_one({"id": mko_id, "steps.seq": int(seq)}, upd)
+    await terapkan_selisih_faktur(await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0}) or {}, actor_name)
     from services import posting_registry as _preg
     order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0})
     jr = await _preg.durable_makloon_step(order, int(seq))
@@ -219,6 +334,7 @@ async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_na
     from services import ap_payment_service as _aps
     potong = await _aps.potong_saat_faktur(bill["id"], {"name": actor_name, "id": ""})
     fresh = await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0, "status": 1}) or {}
-    return {"bill_id": bill["id"], "status": fresh.get("status") or "posted", "grand_total": round(expected + ppn, 2),
-            "gl_status": jr.get("gl_status"), "gl_error": jr.get("gl_error"),
+    return {"bill_id": bill["id"], "status": fresh.get("status") or "posted",
+            "grand_total": round(expected + selisih + ppn, 2), "selisih": selisih,
+            "selisih_jalur": iv.get("path") or "", "gl_status": jr.get("gl_status"), "gl_error": jr.get("gl_error"),
             "potongan_uang_muka": potong}

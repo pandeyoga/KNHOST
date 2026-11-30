@@ -2529,6 +2529,42 @@ async def post_subcon_service_invoice(*, bill_id: str, entity_id: str, net_amoun
         created_by="system", source_label=label, ref={"grir_mko_id": mko_id, "vendor_bill_id": bill_id})
 
 
+def baris_selisih_faktur_makloon(split: Dict[str, Any], amount: float, desc: str) -> List[Dict[str, Any]]:
+    """G6-B (O9-2 b) — baris jurnal selisih faktur jasa makloon dari potret pembagian (`makloon_ap_service.bagi_nilai`).
+    `amount` > 0 (faktur lebih mahal): Dr 1-1300 porsi stok + Dr 1-1350 porsi di mitra + Dr akun `makloon.selisih_harga_jasa`
+    porsi yang sudah keluar / Cr Hutang 2-1100. `amount` < 0: sisi dibalik. Dipakai jurnal dan langkah PERIKSA."""
+    amt = round(abs(float(amount or 0)), 2)
+    naik = float(amount or 0) > 0
+    pos: List[Dict[str, Any]] = []
+    for kunci, akun in (("inventory_amount", {"account_code": ACC_PERSEDIAAN}),
+                        ("wip_amount", {"account_code": ACC_WIP_SUBCON}),
+                        ("out_amount", {"account_key": "makloon.selisih_harga_jasa"})):
+        v = round(float(split.get(kunci) or 0), 2)
+        if v > EPS:
+            pos.append({**akun, "debit": v if naik else 0.0, "credit": 0.0 if naik else v, "description": desc})
+    lawan = {"account_code": ACC_HUTANG, "debit": 0.0 if naik else amt, "credit": amt if naik else 0.0,
+             "description": desc}
+    return pos + [lawan]
+
+
+async def post_subcon_invoice_variance(*, bill_id: str, entity_id: str, split: Dict[str, Any], amount: float,
+                                       label: str = "", invoice_no: str = "", date: str = "",
+                                       mko_id: str = "") -> Optional[Dict[str, Any]]:
+    """G6-B (MK-2; keputusan O9-2 b) — selisih faktur mitra makloon terhadap nilai jasa yang diterima (GR/IR tidak
+    disentuh): baris `baris_selisih_faktur_makloon`. Idempoten per tagihan (`source_id` = id tagihan; satu faktur per
+    tagihan). Tanggal = saat faktur dicocokkan (`invoice_variance.at`), jadi ulang dari Posting Gagal tetap di periode
+    jurnal fakturnya."""
+    amount = round(float(amount or 0), 2)
+    if abs(amount) <= EPS or not bill_id or await _already_posted("subcon_invoice_variance", bill_id):
+        return None
+    await seed_default_coa()
+    desc = f"Selisih faktur jasa makloon {invoice_no} {label}".strip()
+    return await _insert_entry(
+        lines=baris_selisih_faktur_makloon(split, amount, desc), description=desc, date=date or now_iso(),
+        source_type="subcon_invoice_variance", source_id=bill_id, entity_id=entity_id, created_by="system",
+        source_label=label, ref={"mko_id": mko_id, "vendor_bill_id": bill_id} if mko_id else None)
+
+
 async def post_subcon_receipt(*, mko_id: str, step_seq: int, entity_id: str,
                               amount: float, label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
     """M2 — Terima output makloon: Dr Persediaan (1-1300) / Cr WIP (1-1350).
