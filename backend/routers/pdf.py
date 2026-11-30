@@ -6,13 +6,17 @@ from fastapi.responses import Response, HTMLResponse
 from pydantic import BaseModel
 
 from db import db
-from dependencies import require_permission, audit
+from dependencies import require_permission, require_any_permission, audit
 from entity_scope import entity_ctx, assert_entity_access, resolve_list_scope, resolve_requested_entity
 from services import pdf_service as svc
 from services.pdf_resolvers import DOC_REGISTRY
 import json as _json
 
 router = APIRouter(prefix="/api/pdf", tags=["pdf"])
+
+#: Izin aksi dokumen yang membuka `/pdf/doc-types` (G3-D). Predikat per jenis tetap `pdf_service.boleh_cetak` / izin lihat modul.
+AKSI_DOKUMEN = [("document", "view"), ("document", "print"), ("esign", "sign"), ("esign", "view"),
+                ("document_delivery", "send")]
 
 
 def _summarize_doc(r: Dict[str, Any]) -> Dict[str, Any]:
@@ -114,7 +118,9 @@ async def _layer_scope(request: Request, entity_id: str | None) -> str:
 async def list_doc_types(request: Request) -> List[Dict[str, Any]]:
     """Jenis dokumen yang modulnya boleh dilihat pengguna + `can_print` (G1-fix Z-I1/Z-I2): Pusat Dokumen tidak
     menawarkan jenis yang daftarnya 403, dan bilah aksi dokumen menyaring tombol dari predikat cetak yang sama."""
-    user = await require_permission(request, "document", "view")
+    # G3-D (sisa G1) — daftar ini juga bahan tombol cetak/tanda tangan/kirim: cukup memegang SALAH SATU izin aksi dokumen
+    # (dulu hanya `document.view`; pemegang izin cetak/tanda tangan/kirim tanpa izin lihat mendapat 403 berulang dari layar).
+    user = await require_any_permission(request, AKSI_DOKUMEN)
     return await svc.jenis_untuk(user)
 
 

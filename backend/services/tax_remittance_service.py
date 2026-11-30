@@ -458,6 +458,21 @@ async def posting(sid: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     return await selesaikan_posting(sid)
 
 
+async def _jurnal_kas_terposting(doc: Dict[str, Any]) -> bool:
+    """G3-D — kas setoran ada, tidak batal, dan jurnalnya sudah terposting (jurnal aktif ber-sumber kas itu). Pemetaan akun yang
+    berubah sesudahnya tidak mengubah jurnal yang sudah ada, jadi pemeriksaan ulang akun hanya akan menahan penyelesaian
+    (mis. proses terputus antara jurnal dan penandaan `diposting`)."""
+    from db import db
+    cid = doc.get("cash_txn_id") or ""
+    if not cid:
+        return False
+    kas = await db.cash_transactions.find_one({"id": cid}, {"_id": 0, "status": 1})
+    if not kas or kas.get("status") == "void":
+        return False
+    return bool(await db.journal_entries.find_one(
+        {"source_type": "cash_transaction", "source_id": cid, "status": {"$ne": "void"}}, {"_id": 0, "id": 1}))
+
+
 async def periksa_ulang_akun(doc: Dict[str, Any]) -> None:
     """G1-fix U-M5 — ULANG (dari dokumen atau panel Posting Gagal) menjalankan `masalah_akun` lagi atas akun hutang yang
     dipotret di niat (`contra_account_code`): pemetaan bisa berubah di antara jurnal gagal dan ulang, dan pemetaan ulang
@@ -465,6 +480,8 @@ async def periksa_ulang_akun(doc: Dict[str, Any]) -> None:
     `SetorPajakConflict` (409) sebelum jurnal apa pun; setoran tetap `memposting`. Tanpa akun terpotret → lewat."""
     kode = doc.get("contra_account_code") or ""
     if not kode:
+        return
+    if await _jurnal_kas_terposting(doc):   # G3-D — jurnal kas SUDAH terposting: tidak ada yang bisa berubah lagi, jangan menahan
         return
     jenis = {"kode": doc.get("jenis") or "", "nama": doc.get("jenis_nama") or doc.get("jenis") or "",
              "akun_key": doc.get("akun_key") or "", "akun_label": _label_akun(doc.get("akun_key") or "")}

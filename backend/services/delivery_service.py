@@ -215,6 +215,8 @@ _RULE_FIELDS = ("doc_type", "event", "recipient_mode", "fixed_number",
 
 async def list_rules() -> list:
     rows = await db[RULES_COLL].find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    for r in rows:   # G3-D — label jenis dari registri (layar tidak menampilkan kode mentah; jenis tak dikenal → kosong)
+        r["doc_label"] = (DOC_REGISTRY.get(r.get("doc_type")) or {}).get("label", "")
     return safe_doc(rows)
 
 
