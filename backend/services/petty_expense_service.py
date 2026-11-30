@@ -230,17 +230,14 @@ async def saldo_rekening(account_id: str) -> float:
     return bs._balance(float(acc.get("opening_balance") or 0), await bs._txns_for(account_id))   # noqa: SLF001
 
 
-PESAN_REKENING_DIPAKAI = ("Rekening kas kecil {nama} sedang dipakai mencatat pengeluaran atau isi ulang lain. Tunggu "
-                          "sebentar lalu ulangi.")
-
-
-async def _kunci_rekening(rek: Dict[str, Any], actor: Dict[str, Any]) -> str:
+async def _kunci_rekening(rek: Dict[str, Any], actor: Dict[str, Any], nomor: str = "") -> str:
     """G5-C R2 (N2) — kunci per rekening kas kecil selama cek saldo + kas terbit: kunci dana tetap yang sudah ada
     (`petty_float_service._kunci`, `petty_float_locks`, ambil-alih kunci basi). Dua Catat/Setujui bersamaan dari satu
-    rekening → yang kedua 409, sehingga saldo yang diperiksa = saldo saat kas terbit. → token."""
+    rekening → yang kedua 409, sehingga saldo yang diperiksa = saldo saat kas terbit. → token. R3 (R2-n2) — kunci
+    mencatat nomor pengeluaran pemegangnya; yang kalah diberi tahu pemegang sebenarnya (`pfs.pesan_pemegang`)."""
     from services import petty_float_service as pfs
     nama = (rek.get("account") or {}).get("name") or rek["account_id"]
-    return await pfs._kunci(rek["account_id"], nama, actor, pesan=PESAN_REKENING_DIPAKAI.format(nama=nama))
+    return await pfs._kunci(rek["account_id"], nama, actor, jenis="pengeluaran", nomor=nomor)
 
 
 async def _lepas_rekening(account_id: str, token: str) -> None:
@@ -577,7 +574,7 @@ async def catat(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         wajib = lampiran == "selalu" or (lampiran == "di_atas_batas" and dua)
         if not dua:   # G5-C R2 (N2) — cek saldo + kas terbit di bawah kunci rekening
             rek_id = rek["account_id"]
-            kunci_rek = await _kunci_rekening(rek, actor)
+            kunci_rek = await _kunci_rekening(rek, actor, _nomor(lk))
         periksa = await _periksa_catat(lk, actor, aksi="diajukan" if dua else "dicatat", wajib_lampiran=wajib)
         if dua:   # ── pengajuan: tanpa kas, tanpa jurnal ──
             upd = _saga.finish_set({"status": MENUNGGU, "kontrol_potret": potret, "location_id": loc,
@@ -686,7 +683,7 @@ async def setujui(doc_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
         try:
             rek = await periksa_rekening(lk["entity_id"], lk.get("account_id") or "")
             rek_id = rek["account_id"]
-            kunci_rek = await _kunci_rekening(rek, actor)   # G5-C R2 (N2) — cek saldo + kas terbit berkunci
+            kunci_rek = await _kunci_rekening(rek, actor, _nomor(lk))   # G5-C R2 (N2) — cek saldo + kas terbit berkunci
             periksa = await _periksa_catat(lk, actor)
         except HTTPException as exc:
             raise _galat(exc.status_code, f"{exc.detail} Pengajuan {_nomor(doc)} tetap menunggu.") from exc

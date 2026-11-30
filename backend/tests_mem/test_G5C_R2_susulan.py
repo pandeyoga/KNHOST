@@ -547,3 +547,33 @@ async def test_R3_n1_pembalik_pending_tanpa_klaim_tampil_di_posting_gagal(klien,
     r = await klien.post(f"{pf}/reimbursement_claim_anulir/{cid}/retry", headers=slip["hf"])
     assert r.status_code == 200, r.text
     assert await _jurnal_klaim(db, cid) == (1, 1)
+
+
+# ── R2-n2 — yang kalah rebutan kunci rekening diberi tahu pemegang kunci yang sebenarnya (probe c4 P1) ────────────────
+async def test_R3_n2_pesan_kalah_kunci_menyebut_pemegang(klien, db, pt, kasir, monkeypatch):
+    from services import petty_expense_service as pes
+    from services import petty_float_service as pfs
+    rek = await _rekening(db, pt, "ba_g5cr3_kk_n2", 500_000)
+    asli = pes._terbitkan_kas
+    tangkap: dict = {}
+
+    async def isi_ulang_menyelip(doc, periksa, **kw):   # isi ulang datang saat Catat memegang kunci rekening
+        try:
+            await pfs._kunci(rek, "Kas Kecil N2", {"name": "Bendahara"})
+            tangkap["detail"] = "lolos"
+        except HTTPException as exc:
+            tangkap["detail"] = exc.detail
+        return await asli(doc, periksa, **kw)
+    monkeypatch.setattr(pes, "_terbitkan_kas", isi_ulang_menyelip)
+    d = await _draf(klien, kasir["h"], rek, 10_000)
+    r = await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])
+    monkeypatch.undo()
+    assert r.status_code == 200, r.text
+    assert f"pengeluaran {d['number']}" in tangkap["detail"] and "Isi ulang" not in tangkap["detail"], tangkap
+    tok = await pfs._kunci(rek, "Kas Kecil N2", {"name": "Bendahara"})   # pengeluaran yang kalah dari isi ulang
+    try:
+        d = await _draf(klien, kasir["h"], rek, 10_000)
+        r = await klien.post(f"{PE}/{d['id']}/catat", headers=kasir["h"])
+    finally:
+        await pfs._lepas(rek, tok)
+    assert r.status_code == 409 and r.json()["detail"].startswith("Isi ulang rekening"), r.text

@@ -111,6 +111,18 @@ def pesan_diproses(nama: str) -> str:
     return f"Isi ulang rekening {nama} sedang diproses orang lain. Tunggu sebentar lalu muat ulang."
 
 
+def pesan_pemegang(nama: str, pemegang: Optional[Dict[str, Any]]) -> str:
+    """G5-C R3 (R2-n2) — kalimat 409 bagi yang kalah rebutan kunci rekening: menyebut pemegang kunci yang SEBENARNYA
+    (isi ulang, atau pengeluaran kas kecil bernomor), bukan jenis proses si penanya."""
+    if not pemegang:   # kunci baru saja dilepas di antara dua baca
+        return f"Rekening kas kecil {nama} baru saja dipakai proses lain. Tunggu sebentar lalu ulangi."
+    if pemegang.get("jenis") == "pengeluaran":
+        nomor = f" {pemegang['nomor']}" if pemegang.get("nomor") else ""
+        return (f"Rekening kas kecil {nama} sedang dipakai mencatat pengeluaran{nomor}. Tunggu sebentar lalu "
+                "ulangi.")
+    return pesan_diproses(nama)
+
+
 def pesan_nonaktif(nama: str) -> str:
     return f"Rekening {nama} tidak aktif. Aktifkan dulu di Rekening & Saldo."
 
@@ -380,11 +392,12 @@ async def daftar(entity_ids: List[str]) -> Dict[str, Any]:
 
 
 # ── Kunci per rekening ───────────────────────────────────────────────────────────────────────────────────────────────
-async def _kunci(account_id: str, nama: str, actor: Dict[str, Any], pesan: str = "") -> str:
+async def _kunci(account_id: str, nama: str, actor: Dict[str, Any], *, jenis: str = "isi_ulang",
+                 nomor: str = "") -> str:
     """Kunci isi ulang satu rekening (pola PK-11): satu dokumen ber-`_id` = id rekening. Kunci basi (proses mati) diambil
     alih; kunci hidup milik orang lain → 409. → token pemilik. G5-C R2 (N2) — kunci yang sama dipegang pengeluaran kas
-    kecil selama cek saldo + kas terbit (`pesan` = kalimat 409 pemanggil itu), jadi isi ulang dan pengeluaran satu
-    rekening berurutan."""
+    kecil selama cek saldo + kas terbit (`jenis="pengeluaran"`, `nomor` dokumennya), jadi isi ulang dan pengeluaran satu
+    rekening berurutan. R3 (R2-n2) — 409 menyebut pemegang kunci yang sebenarnya (`pesan_pemegang`)."""
     from pymongo.errors import DuplicateKeyError
     sekarang = datetime.now(timezone.utc)
     basi = (sekarang - timedelta(seconds=KUNCI_BASI_DETIK)).isoformat()
@@ -392,9 +405,10 @@ async def _kunci(account_id: str, nama: str, actor: Dict[str, Any], pesan: str =
     token = new_id("lk")
     try:
         await db[COLL_KUNCI].insert_one({"_id": account_id, "token": token, "oleh": (actor or {}).get("name") or "",
-                                         "mulai": sekarang.isoformat()})
+                                         "jenis": jenis, "nomor": nomor, "mulai": sekarang.isoformat()})
     except DuplicateKeyError:
-        raise _galat(409, pesan or pesan_diproses(nama)) from None
+        pemegang = await db[COLL_KUNCI].find_one({"_id": account_id}, {"_id": 0, "jenis": 1, "nomor": 1})
+        raise _galat(409, pesan_pemegang(nama, pemegang)) from None
     return token
 
 
