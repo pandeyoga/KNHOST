@@ -228,6 +228,10 @@ G2D_KUNCI_LAIN = 6
 # G3-E2 (AT-1) — lima kunci `aset.*` (kategori, bulan pertama, batas tanggal, penyusutan otomatis, tanggal), izin
 # `accounting.manage`: U04 saja.
 G3E2_KUNCI = 5
+# G3-E1 (RB-1) — enam kunci baru: dua `kontrol.catat_mutasi.*` berizin settings.manage (U02 + U04) dan empat
+# `bank.catat_mutasi_*` (U04 saja).
+G3E1_KUNCI_KONTROL = 2
+G3E1_KUNCI = 6
 
 
 def _put(key, value, scope_type="entity", scope_id="ent_ksc"):
@@ -270,7 +274,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + PK24_KUNCI_KONTROL + AGT5_KUNCI_KONTROL + KMT3_KUNCI_KONTROL - KMT4_TIDAK_DIPAKAI + R0_FIX7_KUNCI + MPT5_KUNCI \
         + KA1_KUNCI + BTP_KUNCI + LBT1_KUNCI + LB_R18_KUNCI + F1_KUNCI + KB13_KUNCI_KONTROL + KB14_KUNCI_KONTROL \
         + KB22_KUNCI_KONTROL + KB31_KUNCI + KB33_KUNCI_KONTROL + KB43_KUNCI_KONTROL + G2C1_KUNCI_KONTROL + G2A_KUNCI \
-        + G2D_KUNCI_SETTINGS
+        + G2D_KUNCI_SETTINGS + G3E1_KUNCI_KONTROL
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -312,7 +316,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + LB_R18_KUNCI + F1_KUNCI + KB13_KUNCI_KONTROL + KB14_KUNCI_KONTROL + KB22_KUNCI_KONTROL + KB31_KUNCI \
         + KB33_KUNCI_KONTROL + KB41_KUNCI_BELUM + KB43_KUNCI_KONTROL + G1B_KUNCI + G1A_KUNCI + G2E_KUNCI + G2F_KUNCI \
         + G2C1_KUNCI_KONTROL + G2A_KUNCI + G2B_KUNCI + G2D_KUNCI_SETTINGS + G2D_KUNCI_LAIN \
-        + G3E2_KUNCI
+        + G3E2_KUNCI + G3E1_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):
