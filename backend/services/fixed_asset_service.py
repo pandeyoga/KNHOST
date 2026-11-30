@@ -1358,8 +1358,7 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
     intent = _niat()
     try:   # G6-C — baris jurnal yang akan terbit diperiksa sebelum klaim (akun aktif, pemetaan, periode)
         await gl_service.preflight_pelepasan(entity_id=a.get("entity_id") or DEFAULT_ENTITY_ID, date=ddate,
-                                             **{**_dasar_pelepasan(a, intent),
-                                                "cash_acc": intent["cash_account"] or "1-1100"})
+                                             **_dasar_pelepasan(a, intent))   # baris kas hanya bila cara terima kas
     except gl_service.ClosedPeriodError as exc:
         raise AssetError(f"{await _entity_name(a.get('entity_id') or '')}: {exc}", 409) from exc
     except ValueError as exc:
