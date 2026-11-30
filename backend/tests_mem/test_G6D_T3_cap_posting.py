@@ -204,3 +204,71 @@ async def test_G6D_T3_U7_putaran_t1_config(klien, kepala_admin):
         "key": K, "scope_type": "global", "reason": "pulihkan uji G6-D T3"})
     assert r.status_code == 200, r.text
     assert await value_of(K, {"entity_id": KSC}) == "laporkan"
+
+
+# ─── Putaran perbaikan 1 — pembalik tidak ditolak `tolak` dan mewarisi pihak/status baris asal (tinjauan T3 I1) ─────
+async def _tolak(nyala: bool):
+    from services import config_resolver as cfg
+    if nyala:
+        await cfg.set_value(K, "tolak", scope_type="entity", scope_id=KSC, reason="uji G6-D T3 P1")
+    else:
+        await cfg.clear_layer(K, scope_type="entity", scope_id=KSC, actor="uji", reason="pulihkan uji G6-D T3 P1")
+
+
+async def test_G6D_T3_U8_pembalikan_manual_jurnal_manual_lama_saat_tolak(db, dunia):
+    """Probe P1: jurnal `manual` LAMA (pra-G6-D, tanpa bidang pihak) ke 1-1200 boleh dibalik manual (PK-36) — `tolak`
+    tidak menolak pembaliknya; baris 1-1200 pembalik mewarisi status `belum`."""
+    from services import gl_service as gl
+    jid = _id("je")
+    await db.journal_entries.insert_one({   # FIXTURE jurnal lama
+        "id": jid, "number": "JE-G6D3-LAMA", "date": HARI_INI, "description": "manual lama", "source_type": "manual",
+        "source_id": "", "lines": [{"account_code": "1-1200", "debit": 1000.0, "credit": 0.0, "description": "x"},
+                                   {"account_code": "4-9000", "debit": 0.0, "credit": 1000.0, "description": "x"}],
+        "total_debit": 1000.0, "total_credit": 1000.0, "status": "posted", "entity_id": KSC, "created_at": now_iso()})
+    await _tolak(True)
+    try:
+        rev = await gl.reverse_entry(jid, HARI_INI, "uji balik manual lama", {"name": "uji"})
+    finally:
+        await _tolak(False)
+    ln = next(x for x in rev["lines"] if x["account_code"] == "1-1200")
+    assert (ln["credit"], ln["party_status"], ln.get("party_id")) == (1000.0, "belum", None), ln
+
+
+async def test_G6D_T3_U9_batal_dokumen_jurnal_belum_saat_tolak(db, dunia):
+    """Probe P2: jurnal kas ber-baris `belum` (terbit saat `laporkan`), PT lalu `tolak` → batal dokumen
+    (`reverse_document`) tetap terjurnal; pembalik mewarisi `belum`; pihak pemanggil & `campuran` diwarisi apa adanya."""
+    from services import gl_service as gl
+    txn = _id("cash")
+    await db.cash_transactions.insert_one({"id": txn, "entity_id": KSC, "ref_type": "", "amount": 5_000})  # FIXTURE
+    asal = await gl._insert_entry(   # noqa: SLF001
+        lines=[{"account_code": "1-1100", "debit": 5_000, "credit": 0},
+               {"account_code": "1-1200", "debit": 0, "credit": 5_000},
+               {"account_code": "2-1100", "debit": 0, "credit": 0.01, "party_type": "pemasok", "party_id": SUP2},
+               {"account_code": "1-1100", "debit": 0.01, "credit": 0}],
+        description="kas tanpa dokumen", date=now_iso(), source_type="cash_transaction", source_id=txn,
+        entity_id=KSC, created_by="uji")
+    assert [ln.get("party_status") for ln in asal["lines"]] == [None, "belum", "ada", None]
+    usl = _id("usl")
+    reklas = await gl._insert_entry(   # noqa: SLF001
+        lines=[{"account_code": "1-1410", "debit": 7_000, "credit": 0, "fixed_account": True},
+               {"account_code": "1-1400", "debit": 0, "credit": 7_000, "fixed_account": True}],
+        description="uji reklas", date=now_iso(), source_type="pindah_uang_muka_pemasok", source_id=usl,
+        entity_id=KSC, created_by="uji")
+    await _tolak(True)
+    try:
+        rev = (await gl.reverse_document("cash_transaction", txn, reason="uji batal", rev_suffix="_void"))[0]
+        rev_reklas = (await gl.reverse_document("pindah_uang_muka_pemasok", usl, reason="uji batal reklas"))[0]
+        # jurnal BARU (bukan pembalik) yang sama tetap ditolak
+        with pytest.raises(gl.JournalValidationError, match="1-1200"):
+            await gl._insert_entry(   # noqa: SLF001
+                lines=[{"account_code": "1-1100", "debit": 5_000, "credit": 0},
+                       {"account_code": "1-1200", "debit": 0, "credit": 5_000}],
+                description="kas tanpa dokumen", date=now_iso(), source_type="cash_transaction", source_id=_id("cash"),
+                entity_id=KSC, created_by="uji")
+    finally:
+        await _tolak(False)
+    assert [(ln["account_code"], ln.get("party_status"), ln.get("party_id"), ln.get("party_src"))
+            for ln in rev["lines"]] == [("1-1100", None, None, None), ("1-1200", "belum", None, None),
+                                        ("2-1100", "ada", SUP2, "pemanggil"), ("1-1100", None, None, None)]
+    assert (await db.journal_entries.find_one({"id": asal["id"]}, {"_id": 0}))["reversed_by_entry_id"] == rev["id"]
+    assert rev_reklas["lines"][0]["party_status"] == "campuran" and reklas["lines"][0]["party_status"] == "campuran"

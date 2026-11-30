@@ -533,14 +533,15 @@ async def pihak_jurnal(je: Dict[str, Any], cache: Dict[Tuple[str, str], Any],
 
 
 async def cap_baris(je: Dict[str, Any], akun: Dict[str, Dict[str, Any]],
-                    cache: Dict[Tuple[str, str], Any]) -> List[Dict[str, Any]]:
+                    cache: Dict[Tuple[str, str], Any], *, warisan: bool = False) -> List[Dict[str, Any]]:
     """SALINAN baris jurnal `je` dengan bidang pihak pada baris akun pihak (`akun` = `gl_mapping_service.party_accounts`):
 
-    1. baris membawa `party_type` (jenis akun itu) + `party_id` dari pemanggil → `party_src="pemanggil"`;
+    1. baris membawa `party_type` (jenis akun itu) + `party_id` dari pemanggil → `party_src="pemanggil"` (`warisan`:
+       jurnal pembalik yang menyalin baris asal → `party_src` baris asal dipertahankan);
     2. selain itu pihak dokumen sumber (`pihak_jurnal`) → `party_src="dokumen"`;
     3. selain itu satu-satunya pihak pemanggil sejenis di jurnal itu → `pemanggil`;
-    4. tak ada: akun WAJIB → `party_status` `belum` (atau `campuran` / `tak_terdaftar` menurut kelas jenis jurnal);
-       akun opsional → tidak dicap.
+    4. tak ada: akun WAJIB → `party_status` `belum` (atau `campuran` / `tak_terdaftar` menurut kelas jurnal; `warisan`:
+       status baris asal dipertahankan); akun opsional → tidak dicap (kecuali `warisan` membawa status).
     Bidang pihak pada baris akun bukan pihak dibuang. TIDAK PERNAH melempar."""
     lines = [dict(ln) for ln in je.get("lines") or []]
     try:
@@ -557,7 +558,8 @@ async def cap_baris(je: Dict[str, Any], akun: Dict[str, Dict[str, Any]],
             continue
         jenis = info["types"]
         if bawaan.get("party_id") and bawaan.get("party_type") in jenis:
-            ln.update(party_type=bawaan["party_type"], party_id=str(bawaan["party_id"]), party_src="pemanggil",
+            src = str(bawaan.get("party_src") or "pemanggil") if warisan else "pemanggil"
+            ln.update(party_type=bawaan["party_type"], party_id=str(bawaan["party_id"]), party_src=src,
                       party_status="ada")
             continue
         t = next((t for t in jenis if dok.get(t)), "")
@@ -568,7 +570,14 @@ async def cap_baris(je: Dict[str, Any], akun: Dict[str, Dict[str, Any]],
         if t:
             ln.update(party_type=t, party_id=sepakat[t], party_src="pemanggil", party_status="ada")
             continue
-        if info.get("wajib"):
+        diwarisi = str(bawaan.get("party_status") or "") if warisan else ""
+        if diwarisi in ("belum", *STATUS_TANPA.values()):
+            ln["party_status"] = diwarisi
+            if bawaan.get("party_type") in jenis:
+                ln["party_type"] = bawaan["party_type"]
+            elif len(jenis) == 1:
+                ln["party_type"] = jenis[0]
+        elif info.get("wajib"):
             ln["party_status"] = STATUS_TANPA.get(st_kelas, "belum")
             if len(jenis) == 1:
                 ln["party_type"] = jenis[0]

@@ -760,11 +760,17 @@ def _tanpa_bidang_pihak(ln: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _cap_pihak(norm: List[Dict[str, Any]], *, source_type: str, source_id: str,
-                     ref: Optional[Dict[str, Any]], entity_id: str) -> List[Dict[str, Any]]:
+                     ref: Optional[Dict[str, Any]], entity_id: str,
+                     cache: Optional[Dict[Tuple[str, str], Any]] = None) -> List[Dict[str, Any]]:
     """G6-D T3 — baris akun pihak (`gl_mapping_service.party_accounts`) diberi `party_type`/`party_id`/`party_src`/
     `party_status` lewat SATU pemeta (`party_resolver.cap_baris`); bidang pihak di akun lain dibuang. Pemeta yang gagal
     tidak pernah menggagalkan posting (baris wajib → `belum`). Pengaturan `gl.pihak_wajib_akun_kontrol` = `tolak` →
-    baris WAJIB `belum` = `JournalValidationError` (dokumen → Posting Gagal; `campuran`/`tak_terdaftar` tidak ditolak)."""
+    baris WAJIB `belum` = `JournalValidationError` (dokumen → Posting Gagal; `campuran`/`tak_terdaftar` tidak ditolak).
+
+    Putaran 1 (ketetapan pemimpin, tinjauan T3 I1) — jurnal PEMBALIK (`ref.reverses_entry_id`, satu jalur PK-10) TIDAK
+    ditolak `tolak`: barisnya mewarisi pihak & status baris asal (`cap_baris(warisan=True)`); pembalikan yang dibolehkan
+    PK-36 dan batal dokumen atas jurnal ber-baris `belum` tetap terjurnal (`belum` tetap dihitung cek harian). `cache` =
+    dokumen yang sudah dimuat pemanggil (mis. PERIKSA kas sebelum kasnya tersimpan)."""
     if source_type in TANPA_CAP_PIHAK:
         return [_tanpa_bidang_pihak(ln) for ln in norm]
     from services import gl_mapping_registry as _reg, gl_mapping_service as _glm, party_resolver as _pr
@@ -775,8 +781,9 @@ async def _cap_pihak(norm: List[Dict[str, Any]], *, source_type: str, source_id:
     if not any(ln["account_code"] in akun for ln in norm):
         return [_tanpa_bidang_pihak(ln) for ln in norm]
     je = {"source_type": source_type, "source_id": source_id, "ref": ref or {}, "entity_id": entity_id, "lines": norm}
+    pembalik = bool((ref or {}).get("reverses_entry_id"))
     try:
-        lines = await _pr.cap_baris(je, akun, {})
+        lines = await _pr.cap_baris(je, akun, cache if cache is not None else {}, warisan=pembalik)
     except Exception:  # noqa: BLE001 — sabuk pengaman: `cap_baris` sendiri tidak melempar
         lines = []
         for ln in norm:
@@ -784,10 +791,10 @@ async def _cap_pihak(norm: List[Dict[str, Any]], *, source_type: str, source_id:
             b = _tanpa_bidang_pihak(ln)
             if info and info.get("wajib"):
                 b["party_status"] = "belum"
-            lines.append(b if info else _tanpa_bidang_pihak(ln))
+            lines.append(b)
     belum = [ln for ln in lines
              if ln.get("party_status") == "belum" and (akun.get(ln["account_code"]) or {}).get("wajib")]
-    if belum:
+    if belum and not pembalik:
         from services.config_resolver import value_of
         if await value_of(K_PIHAK_WAJIB, {"entity_id": entity_id}) == "tolak":
             ln = belum[0]
@@ -1600,9 +1607,10 @@ async def _reverse_once_ex(je: Dict[str, Any], *, source_type: str, source_id: s
             lines=[{"account_code": alih_um.get(i) or (alih.get(i) or {}).get("akun") or ln["account_code"],
                     "debit": float(ln.get("credit", 0) or 0), "credit": float(ln.get("debit", 0) or 0),
                     "description": line_desc or f"{line_prefix} {ln.get('description', '')}".strip(),
-                    # G6-D T3 (P7) — pembalik menyalin pihak baris asal (juga bila akunnya dialihkan ke akun baru)
-                    **({"party_type": ln["party_type"], "party_id": ln["party_id"]}
-                       if ln.get("party_type") and ln.get("party_id") else {})}
+                    # G6-D T3 (P7) — pembalik menyalin pihak baris asal (juga bila akunnya dialihkan ke akun baru).
+                    # Putaran 1 (tinjauan T3 I1) — juga asal & status (`belum`/`campuran`/`tak_terdaftar`): diwarisi
+                    # `_cap_pihak` (pembalik tidak ditolak `gl.pihak_wajib_akun_kontrol` = tolak).
+                    **{k: ln[k] for k in PIHAK_FIELDS if ln.get(k)}}
                    for i, ln in enumerate(je.get("lines", []))],
             description=description, date=date or now_iso(), source_type=source_type, source_id=source_id,
             entity_id=je.get("entity_id", ""), created_by=created_by, source_label=source_label, ref=ref)
