@@ -105,8 +105,9 @@ async def categories(entity_id: Optional[str], *, include_inactive: bool = False
     """G3-E2 — kategori aset PT (pengaturan `aset.kategori`, global → PT); bawaan registry = empat kategori lama."""
     from services.config_resolver import value_of
     eid = entity_id if entity_id and entity_id != "all" else ""
-    rows = await value_of("aset.kategori", {"entity_id": eid}) or []
-    return [dict(r) for r in rows if isinstance(r, dict) and (include_inactive or r.get("aktif", True))]
+    rows = await value_of("aset.kategori", {"entity_id": eid})   # tanpa nilai tersimpan = bawaan registry
+    return [dict(r) for r in (rows if isinstance(rows, list) else ())
+            if isinstance(r, dict) and (include_inactive or r.get("aktif", True))]
 
 
 async def group_accounts(entity_id: Optional[str], group: str) -> Dict[str, Any]:
@@ -156,9 +157,10 @@ async def first_month_rule(entity_id: Optional[str]) -> Dict[str, Any]:
     """O6-3 — aturan bulan pertama PT (`aset.bulan_pertama` + `aset.batas_tanggal_bulan_pertama`); dipotret ke aset."""
     from services.config_resolver import value_of
     ctx = {"entity_id": entity_id if entity_id and entity_id != "all" else ""}
-    rule = str(await value_of("aset.bulan_pertama", ctx) or "bulan_perolehan")
-    return {"rule": rule if rule in dm.FIRST_MONTH_RULES else "bulan_perolehan",
-            "cutoff_day": int(await value_of("aset.batas_tanggal_bulan_pertama", ctx) or 15)}
+    import config_registry as registry
+    rule = str(await value_of("aset.bulan_pertama", ctx))
+    return {"rule": rule if rule in dm.FIRST_MONTH_RULES else registry.default_of("aset.bulan_pertama"),
+            "cutoff_day": int(await value_of("aset.batas_tanggal_bulan_pertama", ctx))}
 
 
 def _resolve_policy(payload: Dict[str, Any], pol: Dict[str, Any], cost: float) -> Dict[str, Any]:
@@ -1011,7 +1013,7 @@ async def auto_status(entity_id: Optional[str]) -> Dict[str, Any]:
     from services.config_resolver import value_of
     ctx = {"entity_id": entity_id if entity_id and entity_id != "all" else ""}
     return {"enabled": bool(await value_of("aset.penyusutan_otomatis", ctx)),
-            "day": int(await value_of("aset.tanggal_penyusutan_otomatis", ctx) or 1)}
+            "day": int(await value_of("aset.tanggal_penyusutan_otomatis", ctx))}
 
 
 async def job_depreciation_auto() -> Dict[str, Any]:
@@ -1034,7 +1036,7 @@ async def job_depreciation_auto() -> Dict[str, Any]:
         if not await value_of("aset.penyusutan_otomatis", ctx):
             continue
         nama = await _entity_name(eid)
-        tanggal = int(await value_of("aset.tanggal_penyusutan_otomatis", ctx) or 1)
+        tanggal = int(await value_of("aset.tanggal_penyusutan_otomatis", ctx))
         if hari < tanggal:
             bagian.append(f"{nama}: menunggu tanggal {tanggal}")
             continue
