@@ -78,7 +78,9 @@ function buildTimeline(r) {
   return out;
 }
 
+// G3-A — `currentUser` diteruskan ke bar dokumen retur (tombol cetak/WA menurut izin).
 export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete, canDecideRolls, onClose, onChanged,
+  currentUser,
   onSubmit, onApprove, onReject, onDelete,
   onShip, onSupplierAccept, onSupplierReject, onGoodsBack, onPartialGoodsBack, onReverse }) {
   const [outcome, setOutcome] = useState("ap_credit");
@@ -184,7 +186,7 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
       </div>
 
       <DocumentActionsBar docType="purchase_return" sourceId={ret.id} entityId={ret.entity_id}
-        number={ret.number} label="Nota Retur Beli" esignable={false}
+        number={ret.number} label="Nota Retur Beli" esignable={false} currentUser={currentUser}
         className="mb-2.5 rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-2" />
 
       {/* Items — 23 Okt: detail & keputusan PER ROLL (panel yang sama dengan retur pelanggan) */}

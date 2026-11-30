@@ -166,7 +166,7 @@ export function InboundActions({ task, onDone, onCompleted }) {
 const PICKABLE = ["pending", "created", "picking", "in_progress", "released", "partially_shipped"];
 const SHIPPABLE = ["picking", "picked", "packing", "packed", "ready", "staging", "partially_shipped"];
 
-export function OutboundActions({ task, onDone }) {
+export function OutboundActions({ task, onDone, currentUser }) {
   const [code, setCode] = useState("");
   const [emergency, setEmergency] = useState(false);
   const [qty, setQty] = useState("");   // KN-E51 — jalur darurat: jumlah wajib dihitung, tidak terisi otomatis
@@ -191,7 +191,7 @@ export function OutboundActions({ task, onDone }) {
     <div className="mt-2 space-y-2" data-testid={`mw-outbound-actions-${task.id}`}>
       {PICKABLE.includes(task.status) && picked < total - 0.001 && (
         <div className="space-y-2">
-          <PickListPanel task={task} onPick={(no) => { setEmergency(false); setCode(no); }} />
+          <PickListPanel task={task} currentUser={currentUser} onPick={(no) => { setEmergency(false); setCode(no); }} />
           {!emergency ? (
             <div className="flex gap-2">
               <input className="kn-input-touch min-h-touch-primary flex-1" value={code} placeholder="Pindai label/QR/RFID atau ketik no. roll"

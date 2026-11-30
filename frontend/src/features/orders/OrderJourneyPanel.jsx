@@ -31,7 +31,8 @@ const STATE_STYLE = {
   partial: { icon: CircleDashed, color: "#0058CC", line: "#CFE0F7" },
 };
 
-export default function OrderJourneyPanel({ orderId, orderNumber }) {
+// G3-A — `currentUser` diteruskan ke bar dokumen (tombol cetak/WA menurut izin; tanpa itu = mode pemanggil lama).
+export default function OrderJourneyPanel({ orderId, orderNumber, currentUser }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -178,7 +179,7 @@ export default function OrderJourneyPanel({ orderId, orderNumber }) {
             <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Tagihan — Faktur Komersial</p>
             {data.commercial_invoice?.available ? (
               <DocumentActionsBar docType="invoice" sourceId={orderId} number={data.commercial_invoice.number || orderNumber}
-                                  label="Faktur Komersial" compact autoCheckSignature={false} />
+                                  label="Faktur Komersial" currentUser={currentUser} compact autoCheckSignature={false} />
             ) : (
               <p className="text-[11px] text-[#6B6B73]" data-testid="journey-commercial-invoice-pending">
                 Faktur Komersial terbit saat barang dikirim (Surat Jalan pertama).

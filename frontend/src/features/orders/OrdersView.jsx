@@ -245,7 +245,7 @@ export default function OrdersView({
                   ]} />
 
                 {detailPane === "journey" ? (
-                  <OrderJourneyPanel orderId={sel.id} orderNumber={sel.number} />
+                  <OrderJourneyPanel orderId={sel.id} orderNumber={sel.number} currentUser={user} />
                 ) : (
                   /* UI/UX 2026-06 — panel kanan = ringkasan; detail penuh + aksi di pop-up. */
                   <SOCompactPanel order={sel}

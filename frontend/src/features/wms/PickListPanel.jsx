@@ -11,7 +11,8 @@ import { formatQty } from "../../utils/formatters";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import ErrorNotice from "../../components/ErrorNotice";
 
-export default function PickListPanel({ task, onPick }) {
+// G3-A — `currentUser` diteruskan ke bar Surat Pengambilan Barang (tombol menurut izin).
+export default function PickListPanel({ task, onPick, currentUser }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [nonce, setNonce] = useState(0);
@@ -34,7 +35,7 @@ export default function PickListPanel({ task, onPick }) {
         <span className="text-[10.5px] font-bold uppercase tracking-wide text-[#6B6B73]">Roll yang harus diambil</span>
         {task.order_id && (
           <DocumentActionsBar docType="picking_list" sourceId={task.order_id} number={task.order_number}
-                              label="Surat Pengambilan Barang" compact autoCheckSignature={false} />
+                              label="Surat Pengambilan Barang" currentUser={currentUser} compact autoCheckSignature={false} />
         )}
       </div>
       {cuts.length > 0 && (
