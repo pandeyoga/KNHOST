@@ -666,6 +666,21 @@ async def _bill_match(bill: Dict[str, Any], pol: Dict[str, Any]) -> Dict[str, An
             "evaluated_at": now_iso()}
 
 
+#: Perbaikan G4 (M-5) — aksi saga pembatalan tagihan (`expense_bill_service.batalkan`, rute batal tagihan pemasok).
+AKSI_BATAL_TAGIHAN = "vendor_bill_cancel"
+
+
+def _sedang_dibatalkan(bill: Dict[str, Any]) -> bool:
+    return ((bill or {}).get("saga_lock") or {}).get("action") == AKSI_BATAL_TAGIHAN
+
+
+async def _mundurkan(doc: Dict[str, Any], actor: Dict[str, Any], alasan: str) -> None:
+    """Kontrabon yang baru tersimpan dibatalkan otomatis (jejak & nomor tetap) — pola `_mundur_bila_bentrok`."""
+    await db[COLL].update_one({"id": doc["id"], "status": "draft"}, {
+        "$set": {"status": "cancelled", "cancelled_at": now_iso(), "cancel_note": alasan, "updated_at": now_iso()},
+        "$push": {"timeline": _tl("dibatalkan", "Kontrabon dibatalkan otomatis", actor.get("name", ""), alasan)}})
+
+
 async def _mundur_bila_bentrok(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     """Uji adversarial pelatihan 18 Nov (agen D) — dua kontrabon dibuat BERSAMAAN untuk tagihan yang sama (Finance +
     Manajer) sama-sama lolos `occupied_bills()` (baca-lalu-tulis) dan dulu sama-sama terbit. Diperiksa ulang SESUDAH
@@ -673,6 +688,14 @@ async def _mundur_bila_bentrok(doc: Dict[str, Any], actor: Dict[str, Any]) -> No
     (jejak & nomor tetap) lalu `ContraBonError`. Yang menyimpan belakangan selalu melihat yang lebih dulu, jadi paling
     banyak satu yang bertahan (bila keduanya saling melihat, keduanya mundur dan pengguna mengulang)."""
     ids = [b["bill_id"] for b in doc.get("bills") or []]
+    # Perbaikan G4 (M-5) — tagihan yang SESUDAH diperiksa mulai dibatalkan (kunci `vendor_bill_cancel`) atau sudah tidak
+    # terposting: kontrabon ini mundur. `batalkan` memeriksa pemegang SESUDAH klaimnya, jadi paling banyak satu bertahan.
+    async for b in db.vendor_bills.find({"id": {"$in": ids}}, {"_id": 0, "bill_number": 1, "status": 1, "saga_lock": 1}):
+        if _sedang_dibatalkan(b) or b.get("status") not in ("posted", "paid"):
+            await _mundurkan(doc, actor, f"Dibatalkan otomatis: tagihan {b.get('bill_number', '')} sedang dibatalkan "
+                                         "pada saat yang sama.")
+            raise ContraBonError(f"Tagihan {b.get('bill_number', '')} sedang dibatalkan — kontrabon "
+                                 f"{doc.get('number', '')} tidak diterbitkan; muat ulang daftar tagihan.")
     lawan = await db[COLL].find_one(
         {"id": {"$ne": doc["id"]}, "status": {"$in": list(HOLDING_STATUSES)}, "bills.bill_id": {"$in": ids}},
         {"_id": 0, "number": 1, "created_by": 1, "bills": 1})
@@ -682,9 +705,7 @@ async def _mundur_bila_bentrok(doc: Dict[str, Any], actor: Dict[str, Any]) -> No
                  if b["bill_id"] in {x.get("bill_id") for x in lawan.get("bills") or []}), "")
     alasan = (f"Dibatalkan otomatis: tagihan {sama} pada saat yang sama dimasukkan ke kontrabon "
               f"{lawan.get('number', '')}{' oleh ' + lawan['created_by'] if lawan.get('created_by') else ''}.")
-    await db[COLL].update_one({"id": doc["id"], "status": "draft"}, {
-        "$set": {"status": "cancelled", "cancelled_at": now_iso(), "cancel_note": alasan, "updated_at": now_iso()},
-        "$push": {"timeline": _tl("dibatalkan", "Kontrabon dibatalkan otomatis", actor.get("name", ""), alasan)}})
+    await _mundurkan(doc, actor, alasan)
     raise ContraBonError(
         f"Tagihan {sama} baru saja dimasukkan ke kontrabon {lawan.get('number', '')}"
         f"{' oleh ' + lawan['created_by'] if lawan.get('created_by') else ''} — satu faktur tidak boleh masuk dua "
@@ -734,6 +755,8 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
             raise ContraBonError(
                 f"Tagihan {bill.get('bill_number')} sudah ada di kontrabon {taken[bid]} — "
                 "satu faktur tidak boleh masuk dua kontrabon.")
+        if _sedang_dibatalkan(bill):   # perbaikan G4 (M-5) — pembatalan tagihan sedang berjalan
+            raise ContraBonError(f"Tagihan {bill.get('bill_number')} sedang dibatalkan — tidak bisa masuk kontrabon.")
         # G4-C (VB-2) — satu kontrabon satu jenis hutang (potret tagihan pertama): Hutang Biaya dan Hutang Usaha dibayar
         # dari akun berbeda, jadi tidak dicampur dalam satu dokumen bayar.
         ledger = ledger or _ledger(bill)

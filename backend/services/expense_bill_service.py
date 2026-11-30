@@ -501,10 +501,12 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
         raise HTTPException(status_code=409, detail=f"Tagihan berstatus '{status}' tidak bisa dibatalkan.")
     if _r(bill.get("amount_paid")) > 0.01:
         raise HTTPException(status_code=400, detail="Tagihan yang sudah ada pembayaran tidak bisa dibatalkan.")
-    holder = await cbs.active_holder_of(bill["id"])
-    if holder:
-        raise HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
-                                                     "dulu dari kontrabon.")
+
+    def _dipegang(holder: Dict[str, Any]) -> HTTPException:
+        return HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
+                                                      "dulu dari kontrabon.")
+    if status != "posted" and (holder := await cbs.active_holder_of(bill["id"])):
+        raise _dipegang(holder)   # draf/menunggu: kontrabon hanya memuat tagihan terposting (pemeriksaan dini saja)
     akhir = {"status": "cancelled", "cancelled_by": actor.get("name", ""), "cancel_reason": alasan,
              "cancelled_at": now_iso(), "updated_at": now_iso()}
     tl = timeline_entry("cancelled", "Tagihan biaya dibatalkan", actor.get("name", ""), alasan)
@@ -520,6 +522,12 @@ async def batalkan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> 
         klaim = await _saga.claim("vendor_bills", bill["id"], "vendor_bill_cancel",
                                   precondition={"status": "posted", "amount_paid": {"$not": {"$gt": 0.01}}},
                                   actor=actor.get("name", ""))
+        # Perbaikan G4 (M-5) — pemegang kontrabon diperiksa SESUDAH klaim: kontrabon yang lahir di sela pemeriksaan dan
+        # klaim terlihat di sini; kontrabon yang lahir sesudah klaim melihat kunci `vendor_bill_cancel` dan mundur
+        # (`contra_bon_service.create` / `_mundur_bila_bentrok`). Paling banyak satu yang bertahan.
+        if holder := await cbs.active_holder_of(bill["id"]):
+            await _saga.release("vendor_bills", bill["id"], ((klaim or {}).get("saga_lock") or {}).get("token", ""))
+            raise _dipegang(holder)
         try:
             await gl.post_durable(
                 "vendor_bills", bill["id"],
