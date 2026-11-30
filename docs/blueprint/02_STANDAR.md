@@ -112,6 +112,15 @@ Keputusan pemilik 13 Nov 2026: bisa diatur, bawaan **satu orang**.
 - Aksi yang sudah punya sakelar sendiri (`approval.matrix_sod`, `amendment.dual_control`) dipindahkan ke keluarga
   `kontrol.*` dengan nilai yang sedang berlaku; sakelar lama menjadi alias sampai dihapus.
 
+**Potret keputusan (G2-D, 4c; audit 29 Nov 09-NL-04).** Dokumen yang diajukan lalu diputus orang lain menyimpan
+keputusan "butuh orang kedua" **saat diajukan**: `potret = await dual_control.potret_keputusan(aksi, entity_id,
+nominal)` → bidang dokumen `kontrol_potret` `{aksi, dua_orang, min_orang, batas_nominal, nominal, sebab,
+dinilai_pada}`; pemutus memanggil `periksa`/`tolak_bila_pelaku_sama(..., dua_orang=dua_orang_dari(doc.get(
+"kontrol_potret")))`. Mengubah jumlah orang atau batas sesudah diajukan tidak menggeser dokumen yang sudah menunggu;
+dokumen lama tanpa potret dinilai dari pengaturan sekarang. Aturan tambahan yang dinilai pemanggil (mis. batas harian)
+memberi `dua_orang=` dan `sebab=` sendiri. Wajib untuk aksi baru (tagihan biaya, uang muka pemasok tanpa PO, Lapor Bayar
+empat mata); terpasang pertama di pengajuan kas keluar manual (PKK).
+
 ### 2.4 Uji wajib untuk kunci baru
 
 1. Putaran `t1_config.py` untuk kunci itu lulus (tulis global → terbaca; lapisan PT → hanya PT itu; nilai tak sah → 400).

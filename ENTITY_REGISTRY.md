@@ -2322,6 +2322,9 @@ Kas, maupun buku kas rekening sampai disetujui.
   disetujui_oleh(_id) · disetujui_pada · alasan_tolak · ditolak_oleh(_id) · ditolak_pada
   alasan_batal · dibatalkan_oleh(_id) · dibatalkan_pada
   jejak[{aksi (ajukan | setujui | tolak | batal), oleh, oleh_id, pada, catatan}] · saga_lock (selama aksi berjalan)
+  kontrol_potret {aksi, dua_orang, min_orang, batas_nominal, nominal, sebab (jumlah_orang | batas_nominal |
+  batas_harian), dinilai_pada} — G2-D (4c): potret keputusan "butuh orang kedua" saat diajukan
+  (`dual_control.potret_keputusan`; dokumen lama tanpa bidang ini)
   created_at · updated_at
 Kontrol: `kontrol.kas_keluar_manual.{min_orang,batas_nominal}` per PT (bawaan "1" + Rp 1.000.000, "di atas" = lebih
 dari); dinilai saat diajukan dan TIDAK dinilai ulang saat disetujui. Pengaju ≠ penyetuju (`tolak_bila_pelaku_sama`;

@@ -91,6 +91,37 @@ async def nilai_aksi(aksi: str, entity_id: str) -> Dict[str, Any]:
     return {"min_orang": min_orang, "batas_nominal": batas}
 
 
+#: G2-D (4c) — sebab keputusan "butuh orang kedua" di potret: jumlah orang "2" · nominal di atas batas · aturan tambahan
+#: yang dinilai pemanggil (mis. `batas_harian` kas keluar manual). "" = tidak butuh orang kedua.
+SEBAB_JUMLAH, SEBAB_BATAS = "jumlah_orang", "batas_nominal"
+
+
+async def potret_keputusan(aksi: str, entity_id: str, nominal: float = 0.0, *, dua_orang: Optional[bool] = None,
+                           sebab: str = "") -> Dict[str, Any]:
+    """G2-D (4c; audit 09-NL-04) — POTRET keputusan "butuh orang kedua" untuk disimpan dokumen SAAT DIAJUKAN
+    (`02_STANDAR.md` §2.3 "Potret keputusan"). Pemutus memakai `dua_orang_dari(potret)` sebagai `dua_orang=` pada
+    `periksa`/`tolak_bila_pelaku_sama`, jadi mengubah jumlah orang atau batas sesudahnya tidak menggeser dokumen itu.
+
+    `dua_orang` (opsional) = penilaian pemanggil yang memakai aturan tambahan (wajib menyebut `sebab`); tanpa itu dinilai
+    `butuh_orang_kedua` (logika tidak berubah). → `{aksi, dua_orang, min_orang, batas_nominal (None = aksi tanpa
+    nominal), nominal, sebab, dinilai_pada}`."""
+    from core_utils import now_iso
+    n = await nilai_aksi(aksi, entity_id)
+    dua = bool(dua_orang) if dua_orang is not None else await butuh_orang_kedua(aksi, entity_id, nominal)
+    if dua and not sebab:
+        sebab = SEBAB_JUMLAH if n["min_orang"] == "2" else SEBAB_BATAS
+    return {"aksi": aksi, "dua_orang": dua, "min_orang": n["min_orang"], "batas_nominal": n["batas_nominal"],
+            "nominal": round(_angka(nominal), 2), "sebab": sebab if dua else "", "dinilai_pada": now_iso()}
+
+
+def dua_orang_dari(potret: Optional[Dict[str, Any]]) -> Optional[bool]:
+    """Keputusan "butuh orang kedua" dari potret dokumen; None bila dokumen tidak berpotret (dokumen lama → pemutus
+    menilai dari pengaturan sekarang, seperti sebelum G2-D)."""
+    if isinstance(potret, dict) and "dua_orang" in potret:
+        return bool(potret["dua_orang"])
+    return None
+
+
 def _milik(aktor: Dict[str, Any]) -> set:
     return {str((aktor or {}).get(k) or "").strip().lower() for k in ("id", "name", "email")} - {""}
 
