@@ -1,5 +1,12 @@
 # SESSION HANDOFF — Kain Nusantara (KN10)
 
+> **30 Nov 2026 — Program induk G2–G6 tergabung; G6 DIJEDA pemilik di tengah gelombang perbaikan tinjauan akhir.**
+> `main` dimajukan ke `a4061bc` (G2–G6, sudah ditinjau per tugas + tinjauan akhir 0 Critical) untuk deploy. Cabang sesi
+> `claude/nifty-carson-jjx3c8` = `a4061bc` + perbaikan tinjauan akhir G6 sebagian (BELUM ditinjau ulang) + dokumen hasil.
+> Mulai dari `docs/superpowers/plans/2026-11-29-g6-hasil.md` (keadaan, sisa butir, langkah lanjut) dan folder
+> `2026-11-29-g6-hasil/` (laporan tiga kursi tinjauan akhir, brief perbaikan, ledger program induk). G7 diparkir: cabang
+> lokal saja (G7-A `848858a`, G7-B `09c3d15`), catatan di `2026-11-29-g6-hasil/g7-parkir/`.
+
 ## ▶ MULAI DI SINI — 2026-11-28 — Kas & Bank bagian 3 & 4 (F1 + Kas & Bank 1–2 di `main`)
 > **28 Nov 2026 — Meja gelombang 3 selesai** di cabang yang sama (belum digabung; Kas & Bank 3–4 juga belum): baris Meja
 > Saya / Gudang / MD / Sample / Cutting membuka **pratinjau dokumen** (10 jenis baru, registri `documents/preview/`) dan
