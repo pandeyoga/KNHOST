@@ -118,10 +118,11 @@ E("aset.sumber_hutang_tanpa_tagihan", group="pajak-pembukuan", section="aset-tet
 E("aset.susutkan_bulan_pelepasan", group="pajak-pembukuan", section="aset-tetap", type="bool", default=True,
   scopes=("global", "entity"),
   label="Susutkan sampai bulan lepas sebelum dilepas",
-  help="Bila menyala, saat aset dilepas sistem lebih dulu mencatat penyusutan yang belum dijalankan sampai bulan "
-       "pelepasan, lalu menghitung laba/rugi dari nilai buku sesudahnya. Bila mati, bulan pelepasan tidak disusutkan.",
+  help="Bila menyala, saat aset dilepas sistem lebih dulu mencatat penyusutan bulan pelepasan, lalu menghitung "
+       "laba/rugi dari nilai buku sesudahnya. Penyusutan bulan-bulan sebelumnya yang belum dijalankan harus dijalankan "
+       "dulu lewat Jalankan penyusutan. Bila mati, bulan pelepasan tidak disusutkan.",
   impact="Menyala: nilai buku saat lepas sudah dikurangi penyusutan bulan lepas; jurnal penyusutannya bertanggal akhir "
-         "bulan. Periode yang tertutup menahan pelepasan sampai dibuka atau tanggal lepas diganti.",
+         "bulan. Penyusutan tertinggal sebelum bulan lepas atau periode yang tertutup menahan pelepasan.",
   example="Aset tersusut sampai September, dilepas 15 Oktober → penyusutan Oktober dicatat dulu, baru pelepasannya",
   consumers=("services/fixed_asset_service.py:_rencana_susut_lepas",),
   permission=("accounting", "manage"), bertanggal=False, risk="high", requires_reason=True)

@@ -1398,6 +1398,12 @@ async def dispose_asset(asset_id: str, proceeds: float, actor: Dict[str, Any],
         syarat = {"id": asset_id, "status": a.get("status")}
         porsi = _porsi_pelepasan(a, dok, dok)
         intent = _niat()
+        try:   # putaran perbaikan 1 — baris jurnal dari nilai SESUDAH susut (laba ↔ rugi bisa bergeser) diperiksa lagi
+            await gl_service.preflight_pelepasan(entity_id=a.get("entity_id") or DEFAULT_ENTITY_ID, date=ddate,
+                                                 **_dasar_pelepasan(a, intent))
+        except ValueError as exc:
+            raise AssetError(f"Aset {a.get('number') or asset_id} belum bisa dilepas: {exc}. Penyusutan bulan lepas "
+                             "sudah tercatat; pelepasan belum.", 409) from exc
     # G6-C — penyusutan / ubah estimasi di sela baca & klaim → klaim kalah (nilai yang dilepas dihitung dari bacaan ini)
     syarat.update({"depreciated_months": a.get("depreciated_months"), "estimate_rev": a.get("estimate_rev")})
     won = await db.fin_fixed_assets.find_one_and_update(
@@ -1909,9 +1915,12 @@ async def _selesai_sebagian(a: Dict[str, Any], intent: Dict[str, Any], disposal:
 
 # ── G6-C (AT-2, 14-AT-16) — penyusutan s.d. bulan pelepasan dijalankan otomatis sebelum aset dilepas ────────────────────
 async def _rencana_susut_lepas(a: Dict[str, Any], ddate: str) -> List[str]:
-    """PERIKSA tanpa tulisan. Pengaturan PT `aset.susutkan_bulan_pelepasan` menyala → periode harapan aset s.d. periode
-    tanggal lepas (dibatasi umur) yang harus disusutkan dulu. Bulan lepas belum dimulai, periode jurnal penyusutan
-    tertutup, atau unit produksi tanpa pemakaian → AssetError 409. Mati / tidak ada yang tertinggal → []."""
+    """PERIKSA tanpa tulisan. Pengaturan PT `aset.susutkan_bulan_pelepasan` menyala → bulan lepas itu sendiri disusutkan
+    dulu bila periode harapan aset = periode tanggal lepas. G6-C putaran perbaikan 1 (keputusan AT-2 + brief T11) —
+    periode tertinggal SEBELUM bulan lepas TIDAK dikejar: 409 "jalankan penyusutan bulan … dulu" (pintu penyusutan biasa,
+    izin `fixed_asset.run`), jadi Lepas tidak pernah memposting tunggakan atau meninggalkan periode setengah tertulis.
+    Bulan lepas belum dimulai, periode jurnal penyusutan tertutup, atau unit produksi tanpa pemakaian → AssetError 409.
+    Mati / tidak ada yang tertinggal → []."""
     from services import periodic_posting
     from services.config_resolver import value_of
     ent = a.get("entity_id") or DEFAULT_ENTITY_ID
@@ -1930,6 +1939,13 @@ async def _rencana_susut_lepas(a: Dict[str, Any], ddate: str) -> List[str]:
     if not periods:
         return []
     nomor = a.get("number") or a["id"]
+    tertinggal = [p for p in periods if p < akhir]
+    if tertinggal:
+        rentang = tertinggal[0] + (f" s.d. {tertinggal[-1]}" if len(tertinggal) > 1 else "")
+        raise AssetError(
+            f"Aset {nomor} masih punya penyusutan tertinggal sebelum bulan lepas: jalankan penyusutan bulan {rentang} "
+            "dulu (Keuangan › Aset Tetap › Jalankan penyusutan, pemegang izin jalankan penyusutan aset). Penyusutan "
+            f"bulan lepas {akhir} dicatat otomatis saat Lepas. Tidak ada yang berubah.", 409)
     try:
         periodic_posting.assert_period_started(akhir)
     except ValueError as exc:
@@ -1949,9 +1965,9 @@ async def _rencana_susut_lepas(a: Dict[str, Any], ddate: str) -> List[str]:
 
 
 async def _jalankan_susut_lepas(a: Dict[str, Any], periods: List[str], actor: Dict[str, Any]) -> None:
-    """Penyusutan periode yang direncanakan lewat `run_depreciation` yang SAMA (idempoten per aset × periode, bertanggal
-    akhir periode, jurnal gagal → Posting Gagal). Satu periode gagal / dilewati → 409 dan aset belum dilepas (periode
-    sebelumnya yang sudah terjurnal tetap sah)."""
+    """Penyusutan bulan lepas (satu periode — `_rencana_susut_lepas`) lewat `run_depreciation` yang SAMA (idempoten per
+    aset × periode, bertanggal akhir periode, jurnal gagal → Posting Gagal). Gagal / dilewati → 409 dan aset belum
+    dilepas."""
     ent = a.get("entity_id") or DEFAULT_ENTITY_ID
     for per in periods:
         res = await run_depreciation(per, actor, asset_id=a["id"], scope={"entity_id": {"$in": [ent]}})
