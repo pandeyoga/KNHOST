@@ -165,7 +165,7 @@ async def _karyawan_isian(isian: Any, entity_id: str, pembuat: Dict[str, Any]) -
     if not emp:
         raise _galat(400, PESAN_KARYAWAN_TIDAK_ADA)
     nama = emp.get("name") or pid
-    if (emp.get("entity_id") or "") != entity_id:
+    if not await _karyawan_di_pt(emp, entity_id):
         raise _galat(400, f"{nama} bukan karyawan PT ini. Pilih karyawan PT klaim ini.")
     if (emp.get("status") or "") in KARYAWAN_KELUAR:
         raise _galat(400, f"{nama} sudah tidak aktif sebagai karyawan.")
@@ -541,6 +541,8 @@ PESAN_KOMPONEN_PAJAK = ("Komponen gaji {kode_komp} berakun Hutang reimburse teta
                         "itu dulu.")
 PESAN_KARYAWAN_HR = ("{nama} belum tercatat sebagai karyawan HR di {pt}, jadi reimbursement-nya tidak bisa lewat slip "
                      "gaji. Pilih dibayar Finance.")
+PESAN_KARYAWAN_KELUAR = ("{nama} sudah tidak aktif sebagai karyawan, jadi reimbursement-nya tidak bisa lewat slip gaji. "
+                         "Pilih dibayar Finance.")
 PESAN_NOMINAL_BULAT = "Reimbursement lewat slip gaji harus bernominal rupiah bulat (tanpa sen)."
 PESAN_PERIODE = "Pilih periode slip gaji yang memuat reimbursement ini."
 
@@ -567,16 +569,37 @@ async def komponen_gaji(entity_id: str) -> Dict[str, Any]:
     return k
 
 
+async def _karyawan_di_pt(emp: Dict[str, Any], entity_id: str) -> bool:
+    """Karyawan PT itu: master `entity_id` = PT itu, ATAU penugasan sah di PT itu (`hr_employee_assignments` disahkan) —
+    aturan yang sama dengan `hr_pay_inputs._employee` (G5-C R1, T4 M4)."""
+    if (emp.get("entity_id") or "") == entity_id:
+        return True
+    return bool(await db.hr_employee_assignments.find_one(
+        {"employee_id": emp.get("id"), "entity_id": entity_id, "status": "approved"}, {"_id": 1}))
+
+
 async def karyawan_hr(doc: Dict[str, Any]) -> str:
     """Id karyawan HR penerima reimbursement di PT klaim: karyawan yang dipilih, atau karyawan yang bertaut akun login
-    pengguna pembuat klaim. Tidak ada → 400 (jalur slip gaji butuh data karyawan)."""
+    pengguna pembuat klaim. Tidak ada → 400 (jalur slip gaji butuh data karyawan). G5-C R1 (T4 M4) — karyawan PT
+    lewat master ATAU penugasan sah (sama dengan masukan gaji); berstatus keluar → 400."""
+    from services.cash_count_service import KARYAWAN_KELUAR
     eid = doc["entity_id"]
     k = doc.get("karyawan") or {}
+    pt = await _nama_pt(eid)
+    proj = {"_id": 0, "id": 1, "name": 1, "entity_id": 1, "status": 1}
     if k.get("jenis") == "karyawan" and k.get("id"):
-        return k["id"]
-    emp = await db.hr_employees.find_one({"user_id": k.get("id") or "__none__", "entity_id": eid}, {"_id": 0, "id": 1})
+        calon = [e for e in [await db.hr_employees.find_one({"id": k["id"]}, proj)] if e]
+    else:
+        calon = await db.hr_employees.find({"user_id": k.get("id") or "__none__"}, proj).to_list(20)
+    emp = None
+    for e in sorted(calon, key=lambda e: (e.get("entity_id") != eid, e.get("id") or "")):
+        if await _karyawan_di_pt(e, eid):
+            emp = e
+            break
     if not emp:
-        raise _galat(400, PESAN_KARYAWAN_HR.format(nama=k.get("nama") or "Pengguna ini", pt=await _nama_pt(eid)))
+        raise _galat(400, PESAN_KARYAWAN_HR.format(nama=k.get("nama") or "Pengguna ini", pt=pt))
+    if (emp.get("status") or "") in KARYAWAN_KELUAR:
+        raise _galat(400, PESAN_KARYAWAN_KELUAR.format(nama=emp.get("name") or k.get("nama") or "Karyawan ini"))
     return emp["id"]
 
 

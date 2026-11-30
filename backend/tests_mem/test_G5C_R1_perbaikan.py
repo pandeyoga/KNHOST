@@ -669,3 +669,37 @@ async def test_R1_T4M3_komponen_dasar_lembur_atau_prorata_ditolak(db, tanda):
     with pytest.raises(HTTPException) as exc:
         await rms.komponen_gaji(eid)
     assert exc.value.status_code == 409 and "REIMB" in exc.value.detail and "lembur" in exc.value.detail
+
+
+async def test_R1_T4M4_karyawan_lewat_penugasan_pt_dan_status_keluar(klien, db, pt, slip, akun, sesi,
+                                                                      peran_tanpa_acuan):
+    """Karyawan yang tercatat di PT klaim lewat PENUGASAN (master di PT lain) diterima — sama dengan `enqueue_input`;
+    karyawan berstatus keluar ditolak sebelum diajukan."""
+    rid = await peran_tanpa_acuan({"reimbursement": ["view", "create"]}, label="Karyawan Tugas R1 G5C")
+    u1 = await akun(rid, entitas=(slip["id"],))
+    await db.hr_employees.insert_one({"id": "emp_g5cr1_tugas", "code": "EMP-R1T", "name": u1["name"],
+                                      "entity_id": pt["b"], "status": "active", "user_id": u1["id"]})
+    await db.hr_employee_assignments.insert_one({"id": "hasg_g5cr1", "employee_id": "emp_g5cr1_tugas",
+                                                 "entity_id": slip["id"], "status": "approved"})
+    h1 = await sesi(u1, entitas=slip["id"])
+    cid = await _klaim_slip(klien, {**slip, "hk": h1})
+    r = await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])
+    assert r.status_code == 200 and r.json()["hutang"]["status"] == "lewat_gaji", r.text
+    inp = await db.hr_pay_inputs.find_one({"id": r.json()["hutang"]["pay_input_id"]}, {"_id": 0})
+    assert inp["employee_id"] == "emp_g5cr1_tugas"
+    # karyawan dipilih lewat form (jenis karyawan) juga boleh lewat penugasan
+    r = await klien.post(RMB, headers={**slip["hk"], "Idempotency-Key": f"g5cr1-tugas-{next(_n)}"},
+                         json={"lines": [{"tanggal": HARI, "category": "atk", "uraian": "Materai", "amount": 5_000}],
+                               "cara_bayar": "finance", "karyawan": {"jenis": "karyawan", "id": "emp_g5cr1_tugas"}})
+    assert r.status_code == 200 and r.json()["karyawan"]["id"] == "emp_g5cr1_tugas", r.text
+
+    u2 = await akun(rid, entitas=(slip["id"],))
+    await db.hr_employees.insert_one({"id": "emp_g5cr1_keluar", "code": "EMP-R1K", "name": u2["name"],
+                                      "entity_id": slip["id"], "status": "resigned", "user_id": u2["id"]})
+    h2 = await sesi(u2, entitas=slip["id"])
+    r = await klien.post(RMB, headers={**h2, "Idempotency-Key": f"g5cr1-keluar-{next(_n)}"},
+                         json={"lines": [{"tanggal": HARI, "category": "atk", "uraian": "Materai", "amount": 5_000}],
+                               "cara_bayar": "slip_gaji", "periode_gaji": PERIODE})
+    assert r.status_code == 200, r.text
+    r = await klien.post(f"{RMB}/{r.json()['id']}/ajukan", headers=h2)
+    assert r.status_code == 400 and "tidak aktif" in r.json()["detail"], r.text
