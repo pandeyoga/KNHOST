@@ -1361,80 +1361,21 @@ async def book_charge(line_id: str, kind: str, note: str, actor: str,
     (`Dr Beban Adm Bank / Cr Bank` atau `Dr Bank / Cr Pendapatan Bunga`) lalu **tertaut ke
     barisnya sendiri**, jadi Σ alokasi == nominal mutasi (INV-BNK-01 tetap hijau) dan
     saldo buku ikut bergerak sebesar biaya itu.
+
+    G3-E1 (RB-1) — jalur ini kini satu dengan "Catat dari mutasi" (`bank_line_booking_service`, jenis `biaya_bank` /
+    `bunga`): pemeriksaan (periode, akun, baris jurnal) sebelum tulisan, kas ber-id tetap (`seq="charge"`, kategori
+    lama — jurnal identik), dan aturan orang kedua & lampiran yang sama. `actor` = nama pelaku (bentuk lama).
     """
     kind = (kind or "").strip().lower()
     if kind not in CHARGE_KINDS:
         raise ValueError("Jenis pembukuan harus 'charge' (biaya bank) atau "
                          "'interest' (bunga/jasa giro)")
-    want_dir, category, label = CHARGE_KINDS[kind]
+    from services import bank_line_booking_service as cdm
     ln = await _line(line_id, entity_ids)
-    if ln.get("status") == "matched":
-        raise ValueError("Baris sudah tertaut. Lepaskan (unmatch) dulu.")
-    if ln.get("status") == "holding":
-        raise ValueError("Baris berstatus titipan. Batalkan titipan dulu.")
-    cur_dir = _norm_dir(ln.get("direction"))
-    if cur_dir != want_dir:
-        raise ValueError(
-            f"{label} hanya untuk dana {'KELUAR' if want_dir == 'out' else 'MASUK'} — "
-            f"baris ini dana {'masuk' if cur_dir == 'in' else 'keluar'}")
-    acc = await _account(ln["bank_account_id"], entity_ids)
-    ent = ln.get("entity_id") or _stamp_entity(acc, active_entity)
-    cfg = await load_cfg(ent)
-    contra = cfg["charge_acc"] if kind == "charge" else cfg["interest_acc"]
-    amount = _round(ln.get("amount"))
-    if amount <= EPS:
-        raise ValueError("Nominal mutasi nol — tidak ada yang bisa dibukukan")
-
-    from services import gl_service as gl
-    # Akun bisa berasal dari Pusat Pengaturan; pastikan bagan akun baku ada supaya jurnal
-    # tidak jatuh ke Suspense pada database baru.
-    await gl.seed_default_coa()
-    # PK-37 (K-03) — PERIKSA periode tanggal mutasi (sakelar per PT, pesan dokumen); pemeriksa PK-15 di bawah tetap.
-    from services.book_date import periksa_periode_dokumen
-    await periksa_periode_dokumen(ent, ln.get("stmt_date") or None, jenis="transaksi bank")
-    # PK-15 (SL-04) — periode tertutup ditolak SEBELUM kas tercatat (ClosedPeriodError → 409 di router).
-    await gl.preflight_posting(ent, ln.get("stmt_date") or "")
-    from services import atomic_claim as _saga
-    lk = await _saga.claim("bank_statement_lines", line_id, "book_charge", actor=actor,
-                           precondition={"status": {"$nin": ["matched", "holding"]}})
-    token = (lk.get(_saga.LOCK) or {}).get("token", "")
-    # Kas untuk rujukan ini yang sudah ada (jurnal gagal sebelumnya) DIPAKAI ULANG — mengulang tidak melahirkan kas kedua.
-    # PK-20 — lewat pembuat kas satu pintu: rujukan (baris mutasi, arah, `seq="charge"`) memberi id tetap; kas lama
-    # (sebelum PK-20, id acak) untuk rujukan + kategori yang sama dipakai lewat `txn_id`.
-    prior = await db.cash_transactions.find_one(
-        {"ref_type": "bank_statement_line", "ref_id": ln["id"], "category": category, "status": {"$ne": "void"}},
-        {"_id": 0, "id": 1})
-    from services import cash_ledger
-    try:
-        try:
-            cdoc = await cash_ledger.create_cash(
-                entity_id=ent, direction=want_dir, amount=amount, ref_type="bank_statement_line", ref_id=ln["id"],
-                seq="charge", txn_id=(prior or {}).get("id", ""), account_id=ln["bank_account_id"],
-                txn_date=ln.get("stmt_date") or "", category=category, contra_account_code=contra, actor=actor,
-                description=(f"{label} — {(ln.get('description') or '')[:80]}" + (f" · {note}" if note else "")),
-                extra={"reconciled_amount": 0.0})
-        except cash_ledger.CashPostingError as exc:   # gl_status ditulis; panel Posting Gagal "Transaksi Kas"
-            raise HoldingConflict(f"Kas {exc.txn.get('number', '')} sudah tercatat, tetapi jurnalnya gagal: {exc.error}. "
-                                  "Perbaiki sebabnya lalu catat lagi dari baris ini.") from exc
-        number = cdoc.get("number", "")
-        je = await db.journal_entries.find_one(
-            {"source_type": "cash_transaction", "source_id": cdoc["id"], "status": {"$ne": "void"}},
-            {"_id": 0, "id": 1, "number": 1})
-        await db.bank_statement_lines.update_one({"id": line_id}, {"$set": {
-            "charge": {"kind": kind, "label": label, "cash_txn_id": cdoc["id"],
-                       "cash_number": number, "je_id": (je or {}).get("id", ""),
-                       "je_number": (je or {}).get("number", ""), "account_code": contra,
-                       "at": now_iso(), "by": actor, "note": note},
-            "suggestions": [], "updated_at": now_iso()}})
-        ln = await _line(line_id, entity_ids)
-        await _link(ln, [{"txn_id": cdoc["id"], "amount": amount}], actor, "charge", "1:1")
-    except Exception:
-        await _saga.release("bank_statement_lines", line_id, token)   # PK-15 — bisa diulang tanpa admin
-        raise
-    await db.bank_statement_lines.update_one({"id": line_id}, _saga.finish_set({"updated_at": now_iso()}))
-    out = safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
-    return {**out, "kind": kind, "label": label, "cash_number": number,
-            "je_number": (je or {}).get("number", ""), "account_code": contra}
+    ent = await cdm._ent_baris(ln, entity_ids, active_entity)
+    jenis = "biaya_bank" if kind == "charge" else "bunga"
+    niat = await cdm.periksa_langsung(ln, jenis, {"note": note}, ent)
+    return await cdm.bukukan_langsung(ln, niat, actor)
 
 
 async def _reverse_charge(line: Dict[str, Any], actor: str) -> None:

@@ -71,6 +71,9 @@ async def _retry_cash(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     if doc.get("ref_type") == "tax_remittance" and doc.get("ref_id"):   # G1-B — setor pajak menjadi Diposting
         from services.tax_remittance_service import selesaikan_dari_kas
         await selesaikan_dari_kas(doc["ref_id"])
+    # G3-E1 (RB-1) — kas "Catat dari mutasi" (langsung atau dokumen dari mutasi): baris mutasinya ikut tertaut.
+    from services.bank_line_booking_service import lanjut_dari_kas as _cdm_lanjut
+    await _cdm_lanjut(doc)
 
 
 async def _retry_ar_receipt(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:

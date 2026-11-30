@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 
 from db import db
+from services.bank_recon_service import HoldingConflict
 from services.config_resolver import value_of
 
 logger = logging.getLogger(__name__)
@@ -269,3 +270,250 @@ def _pesan_http(exc: Exception) -> str:
         d = exc.detail
         return d.get("message", str(d)) if isinstance(d, dict) else str(d)
     return str(exc)
+
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+#  CATAT (pintu tunggal per jenis)
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+class CatatConflict(HoldingConflict):
+    """Keadaan/pengaturan menahan pencatatan (router → 409, pola `HoldingConflict`). Pesan siap tampil."""
+
+
+EPS = 0.005
+PESAN_JENIS = "Jenis pencatatan tidak dikenal. Pilih salah satu jenis di pop-up Catat dari mutasi."
+PESAN_STATUS = {"matched": "Baris sudah tertaut. Lepaskan dulu.",
+                "holding": "Baris berstatus titipan. Batalkan titipan dulu.",
+                "ignored": "Baris diabaikan. Batalkan abaikan dulu."}
+
+
+def _periksa_status(ln: Dict[str, Any]) -> None:
+    st = ln.get("status") or "unmatched"
+    if st in PESAN_STATUS:
+        raise ValueError(PESAN_STATUS[st])
+
+
+def _label_kas(jenis: str) -> str:
+    return {"biaya": "Biaya", "pendapatan": "Pendapatan lain"}.get(jenis, JENIS[jenis]["label"])
+
+
+async def _preflight_jurnal(ent: str, ln: Dict[str, Any], arah: str, amount: float, kontra: str) -> None:
+    """Baris jurnal kas yang AKAN terbit diperiksa tanpa tulisan (akun aktif & bisa diposting, periode) — sama dengan
+    `gl.preflight_cash` untuk arah keluar; arah masuk memakai pasangan Dr kas / Cr lawan yang sama dengan jurnalnya."""
+    from services import bank_service as bs
+    from services import gl_service as gl
+    acc = await db.bank_accounts.find_one({"id": ln.get("bank_account_id")}, {"_id": 0}) or {}
+    txn = {"direction": arah, "amount": amount, "entity_id": ent, "account_id": ln.get("bank_account_id") or "",
+           "cash_type": bs.account_cash_type(acc) if acc else "kas_besar", "ref_type": "bank_statement_line",
+           "contra_account_code": kontra, "txn_date": ln.get("stmt_date") or ""}
+    try:
+        if arah == "out":
+            await gl.preflight_cash(txn)
+        else:
+            kas = await gl._cash_account(txn, ent)
+            await gl.preflight_entry(lines=gl._balanced_pair(kas, kontra, amount, "preflight"), entity_id=ent,
+                                     date=ln.get("stmt_date") or "", source_type="cash_transaction")
+    except gl.JournalValidationError as exc:
+        raise ValueError(f"Mutasi ini belum bisa dicatat: {exc}") from exc
+
+
+async def periksa_langsung(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], ent: str) -> Dict[str, Any]:
+    """PERIKSA jenis langsung tanpa tulisan: status & arah baris, akun (pemetaan PT / daftar akun PT, bukan akun kontrol),
+    batas F8 (jenis Biaya), periode tanggal mutasi, dan baris jurnal yang akan terbit. → niat pencatatan.
+    Galat: `ValueError` (400), `CatatConflict` (409), `gl.ClosedPeriodError` (409)."""
+    from core_utils import rupiah
+    from services import bank_recon_service as brs
+    from services import gl_mapping_registry as reg
+    from services import gl_mapping_service as glm
+    from services import gl_service as gl
+    from services.book_date import periksa_periode_dokumen
+    info = JENIS[jenis]
+    _periksa_status(ln)
+    arah = brs._norm_dir(ln.get("direction"))
+    if not _arah_cocok(jenis, arah):
+        raise ValueError(f"{_label_kas(jenis)} hanya untuk dana {'KELUAR' if info['arah'] == 'out' else 'MASUK'} — "
+                         f"baris ini dana {'masuk' if arah == 'in' else 'keluar'}.")
+    amount = _r(ln.get("amount"))
+    if amount <= EPS:
+        raise ValueError("Nominal mutasi nol — tidak ada yang bisa dicatat.")
+    pt = await _nama_pt(ent)
+    sumber = info["akun"]
+    if sumber[0] == "peta":
+        akun = await _akun_peta(sumber[1], ent)
+        if not akun["code"]:
+            if jenis == "prive":
+                from services.cash_ledger import PESAN_PRIVE_BELUM_DIPETAKAN
+                raise CatatConflict(PESAN_PRIVE_BELUM_DIPETAKAN.format(pt=pt))
+            raise CatatConflict(f"Akun {info['label'].lower()} belum ditetapkan di Pemetaan Akun {pt}. Minta Finance "
+                                "memetakannya di Pengaturan › Keuangan & Pajak › Pemetaan Akun.")
+        if not akun.get("aktif"):
+            raise CatatConflict(f"Akun {akun['code']} ({info['label'].lower()}) di Pemetaan Akun {pt} tidak aktif atau "
+                                "tidak bisa diposting. Perbaiki pemetaannya dulu.")
+    else:
+        kode = str(isi.get("account_code") or "").strip()
+        apa = "beban" if info["arah"] == "out" else "pendapatan"
+        if not kode:
+            raise ValueError(f"Pilih akun {apa} untuk mencatat {_label_kas(jenis).lower()} dari mutasi ini.")
+        kontrol = await glm.control_accounts(ent or None)
+        if kode in kontrol:
+            led = reg.CONTROL_LEDGERS[kontrol[kode]]
+            raise ValueError(f"Akun {kode} adalah akun kontrol {led['label']} dan tidak menerima pencatatan dari "
+                             f"mutasi. Catat lewat {led['dokumen']}.")
+        pilih = {a["code"]: a for a in await akun_pilihan(ent, info["arah"])}
+        if kode not in pilih:
+            raise ValueError(f"Akun {kode} tidak ada di daftar akun {apa} untuk catat dari mutasi {pt}, atau tidak "
+                             f"aktif. Pilih akun dari daftar, atau minta Finance menambahkannya di {LETAK_PENGATURAN}.")
+        akun = {"code": kode, "name": pilih[kode]["name"]}
+    if jenis == "biaya":   # F8 (O5-2) — biaya besar wajib lewat tagihan biaya (belum ada → ditolak berpesan)
+        batas = await batas_f8(ent)
+        if batas > EPS and amount > batas + EPS:
+            raise CatatConflict(f"Biaya di atas {rupiah(batas)} wajib dicatat sebagai tagihan biaya dengan pemasok "
+                                "tercatat. Tagihan biaya belum tersedia di aplikasi; bila biaya ini memang dicatat "
+                                f"langsung, minta Admin menaikkan batasnya di {LETAK_PENGATURAN}.")
+    await gl.seed_default_coa()   # akun bawaan ada (database baru) — jurnal tidak jatuh ke Suspense
+    await periksa_periode_dokumen(ent, ln.get("stmt_date") or None, jenis="transaksi bank")   # PK-37 (K-03)
+    await gl.preflight_posting(ent, ln.get("stmt_date") or "")                             # P2 (PK-15)
+    await _preflight_jurnal(ent, ln, arah, amount, akun["code"])
+    return {"jenis": jenis, "kind": info.get("kind", jenis), "label": _label_kas(jenis), "arah": arah,
+            "seq": info["seq"], "kategori": info["kategori"], "account_code": akun["code"],
+            "account_name": akun.get("name") or "", "amount": amount, "entity_id": ent,
+            "note": str(isi.get("note") or "").strip()[:500]}
+
+
+async def _kas_langsung(ln: Dict[str, Any], niat: Dict[str, Any], pembuat: str) -> Dict[str, Any]:
+    """EFEK + JURNAL: kas ber-id tetap (`seq` jenis) lewat pintu tunggal; kas yang sudah ada (jurnal gagal tadi)
+    dipakai ulang. Jurnal gagal → `CatatConflict` (kas tersimpan `failed`, tampil di Posting Gagal "Transaksi Kas")."""
+    from services import cash_ledger
+    prior = None
+    if niat["kind"] in ("charge", "interest"):
+        # PK-20 — kas biaya/bunga bank lama ber-id acak untuk rujukan + kategori yang sama dipakai lewat `txn_id`.
+        prior = await db.cash_transactions.find_one(
+            {"ref_type": "bank_statement_line", "ref_id": ln["id"], "category": niat["kategori"],
+             "status": {"$ne": "void"}}, {"_id": 0, "id": 1})
+    desc = (ln.get("description") or "")[:80]
+    if niat["kind"] in ("charge", "interest"):
+        teks = f"{niat['label']} — {desc}"                      # bentuk lama `book_charge` (jurnal identik)
+    else:
+        teks = f"{niat['label']} {niat['account_name'] or niat['account_code']} — {desc}"
+    if niat.get("note"):
+        teks += f" · {niat['note']}"
+    try:
+        return await cash_ledger.create_cash(
+            entity_id=niat["entity_id"], direction=niat["arah"], amount=niat["amount"], ref_type="bank_statement_line",
+            ref_id=ln["id"], seq=niat["seq"], txn_id=(prior or {}).get("id", ""), account_id=ln["bank_account_id"],
+            txn_date=ln.get("stmt_date") or "", category=niat["kategori"], contra_account_code=niat["account_code"],
+            actor=pembuat, description=teks, extra={"reconciled_amount": 0.0, "catat_mutasi_jenis": niat["jenis"]})
+    except cash_ledger.CashPostingError as exc:
+        raise CatatConflict(f"Kas {exc.txn.get('number', '')} sudah tercatat, tetapi jurnalnya gagal: {exc.error}. "
+                            "Perbaiki sebabnya lalu catat lagi dari baris ini.") from exc
+
+
+async def _tautkan_langsung(lid: str, cdoc: Dict[str, Any], niat: Dict[str, Any], actor_name: str,
+                            ekstra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Potret pencatatan di baris (`charge`) lalu tautan 1:1 ke kasnya (`match_type="charge"`, pembaliknya satu:
+    `_unlink → _reverse_charge`). Gagal menaut → potret dicabut lagi (pemanggil melepas klaim)."""
+    from core_utils import now_iso
+    from services import bank_recon_service as brs
+    je = await db.journal_entries.find_one(
+        {"source_type": "cash_transaction", "source_id": cdoc["id"], "status": {"$ne": "void"}},
+        {"_id": 0, "id": 1, "number": 1})
+    charge = {"kind": niat["kind"], "jenis": niat["jenis"], "label": niat["label"], "cash_txn_id": cdoc["id"],
+              "cash_number": cdoc.get("number", ""), "je_id": (je or {}).get("id", ""),
+              "je_number": (je or {}).get("number", ""), "account_code": niat["account_code"],
+              "account_name": niat.get("account_name") or "", "at": now_iso(), "by": actor_name,
+              "note": niat.get("note") or "", **(ekstra or {})}
+    await db.bank_statement_lines.update_one({"id": lid}, {"$set": {"charge": charge, "suggestions": [],
+                                                                     "updated_at": now_iso()}})
+    try:
+        ln = await brs._line(lid, None)
+        await brs._link(ln, [{"txn_id": cdoc["id"], "amount": niat["amount"]}], actor_name, "charge", "1:1")
+    except Exception:
+        await db.bank_statement_lines.update_one({"id": lid, "status": {"$ne": "matched"}},
+                                                 {"$set": {"charge": {}, "updated_at": now_iso()}})
+        raise
+    return charge
+
+
+async def bukukan_langsung(ln: Dict[str, Any], niat: Dict[str, Any], actor_name: str, *, pembuat: str = "",
+                           ekstra: Optional[Dict[str, Any]] = None,
+                           syarat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """KLAIM baris → kas + jurnal → tautan → SELESAI. Gagal di tengah → klaim dicabut (bisa diulang tanpa admin);
+    kas yang sudah tercatat dipakai ulang saat diulang (id tetap)."""
+    from core_utils import now_iso, safe_doc
+    from services import atomic_claim as _saga
+    lid = ln["id"]
+    lk = await _saga.claim("bank_statement_lines", lid, "catat_mutasi", actor=actor_name,
+                           precondition={"status": "unmatched", **(syarat or {})})
+    token = (lk.get(_saga.LOCK) or {}).get("token", "")
+    try:
+        cdoc = await _kas_langsung(lk, niat, pembuat or actor_name)
+        charge = await _tautkan_langsung(lid, cdoc, niat, actor_name, ekstra)
+    except Exception:
+        await _saga.release("bank_statement_lines", lid, token)
+        raise
+    await db.bank_statement_lines.update_one({"id": lid}, _saga.finish_set({"updated_at": now_iso()}))
+    out = safe_doc(await db.bank_statement_lines.find_one({"id": lid}, {"_id": 0}))
+    return {**out, "hasil": "dicatat", "jenis": niat["jenis"], "kind": niat["kind"], "label": niat["label"],
+            "cash_number": charge["cash_number"], "je_number": charge["je_number"],
+            "account_code": niat["account_code"],
+            "pesan": f"{niat['label']} dicatat: kas {charge['cash_number']}, jurnal {charge['je_number'] or '—'}."}
+
+
+async def catat(line_id: str, isi: Dict[str, Any], actor: Dict[str, Any], entity_ids: Optional[List[str]] = None,
+                active_entity: str = "") -> Dict[str, Any]:
+    """Pintu tunggal "Catat dari mutasi": jenis → izin jenis (403) → baris (cakupan PT) → alur jenisnya."""
+    from services import bank_recon_service as brs
+    jenis = str((isi or {}).get("jenis") or "").strip()
+    if jenis not in JENIS:
+        raise ValueError(PESAN_JENIS)
+    if JENIS[jenis]["golongan"] == "nanti":
+        raise ValueError(PESAN_NANTI)
+    await tolak_tanpa_izin(jenis, actor)
+    ln = await brs._line(line_id, entity_ids)
+    ent = await _ent_baris(ln, entity_ids, active_entity)
+    nama = (actor or {}).get("name") or (actor or {}).get("email") or ""
+    if JENIS[jenis]["golongan"] == "langsung":
+        niat = await periksa_langsung(ln, jenis, isi or {}, ent)
+        return await bukukan_langsung(ln, niat, nama)
+    raise ValueError(PESAN_JENIS)
+
+
+# ── Ulang dari Posting Gagal ─────────────────────────────────────────────────────────────────────────────────────────
+def _jenis_dari_kas(kas: Dict[str, Any]) -> str:
+    if kas.get("catat_mutasi_jenis") in JENIS:
+        return kas["catat_mutasi_jenis"]
+    lama = {("out", "biaya administrasi bank"): "biaya_bank", ("in", "pendapatan bunga bank"): "bunga"}
+    return lama.get((kas.get("direction"), kas.get("category")), "")
+
+
+async def lanjut_dari_kas(kas: Dict[str, Any]) -> None:
+    """Kait panel Posting Gagal (`posting_registry._retry_cash`) SESUDAH jurnal kas diulang: kas catat-dari-mutasi
+    (`ref_type="bank_statement_line"`) yang jurnalnya kini terbit menautkan barisnya bila baris masih belum cocok dan
+    tidak sedang diproses. Efek samping: galat dicatat di log, tidak menggagalkan ulang jurnal."""
+    from services import atomic_claim as _saga
+    if (kas or {}).get("ref_type") != "bank_statement_line" or not kas.get("ref_id"):
+        return
+    try:
+        fresh = await db.cash_transactions.find_one({"id": kas.get("id")}, {"_id": 0}) or {}
+        jenis = _jenis_dari_kas(fresh)
+        ln = await db.bank_statement_lines.find_one({"id": kas["ref_id"]}, {"_id": 0})
+        if not jenis or not ln or fresh.get("status") == "void" or fresh.get("gl_status") != "posted":
+            return
+        if ln.get("status") != "unmatched" or ln.get(_saga.LOCK) or abs(_r(ln.get("amount"))
+                                                                         - _r(fresh.get("amount"))) > EPS:
+            return
+        kode = fresh.get("contra_account_code") or ""
+        a = await _akun_nama(kode, fresh.get("entity_id") or "")
+        niat = {"jenis": jenis, "kind": JENIS[jenis].get("kind", jenis), "label": _label_kas(jenis),
+                "arah": fresh.get("direction"), "seq": JENIS[jenis]["seq"], "kategori": fresh.get("category") or "",
+                "account_code": kode, "account_name": a, "amount": _r(fresh.get("amount")),
+                "entity_id": fresh.get("entity_id") or "", "note": ""}
+        await bukukan_langsung(ln, niat, "Sistem (ulang Posting Gagal)", pembuat=fresh.get("created_by") or "")
+    except Exception as exc:  # noqa: BLE001 — jurnal sudah terbit; tautan bisa diulang dari baris
+        logger.warning("[G3-E1] tautan baris mutasi sesudah ulang kas %s gagal: %s", kas.get("id"), exc)
+
+
+async def _akun_nama(kode: str, ent: str) -> str:
+    from services import gl_service as gl
+    if not kode:
+        return ""
+    return ((await gl.effective_accounts([kode], ent or None)).get(kode) or {}).get("name") or ""

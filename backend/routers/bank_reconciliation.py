@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from dependencies import audit, require_permission
+from dependencies import audit, require_any_permission, require_permission
 from entity_scope import EntityContext, entity_ctx, resolve_scope_ids
 from routers.ar_receipts import ReceiptPayload
 from services import bank_auto_receipt_service as f1
@@ -114,6 +114,19 @@ class BookChargeInput(BaseModel):
     """
     kind: str = "charge"
     note: Optional[str] = ""
+
+
+class CatatInput(BaseModel):
+    """G3-E1 — "Catat dari mutasi": `jenis` (lihat `bank_line_booking_service.JENIS`) + isian jenisnya. Nominal, tanggal,
+    rekening, dan PT diambil server dari baris mutasi."""
+    jenis: str = Field("", max_length=40)
+    account_code: Optional[str] = Field("", max_length=40)
+    note: Optional[str] = Field("", max_length=500)
+    rekening_lawan_id: Optional[str] = Field("", max_length=80)
+    pajak_jenis: Optional[str] = Field("", max_length=40)
+    gaji_jenis: Optional[str] = Field("", max_length=20)
+    masa: Optional[str] = Field("", max_length=7)
+    referensi: Optional[str] = Field("", max_length=120)
 
 
 class HoldingInput(BaseModel):
@@ -489,8 +502,10 @@ async def unignore_line(line_id: str, request: Request,
 async def book_charge(line_id: str, payload: BookChargeInput, request: Request,
                       ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     """Baris rekening koran tanpa pasangan di buku (biaya adm bank / bunga · jasa giro)
-    dibukukan langsung: transaksi kas + jurnal terbit, lalu baris tertaut ke kas itu."""
-    actor = await require_permission(request, "cash", "create")
+    dibukukan langsung: transaksi kas + jurnal terbit, lalu baris tertaut ke kas itu.
+    G3-E1 — pintasan jenis `biaya_bank` / `bunga` "Catat dari mutasi": izin `bank_line.post` (dulu `cash.create`;
+    pemegangnya diberi izin baru sekali lewat migrasi `g3e1:izin-catat-mutasi`, M44)."""
+    actor = await require_permission(request, "bank_line", "post")
     try:
         res = await svc.book_charge(line_id, payload.kind, payload.note or "",
                                     _actor_name(actor), _ids(ctx), ctx.active_entity_id)
@@ -512,6 +527,23 @@ async def catat_pilihan(line_id: str, request: Request, ctx: EntityContext = Dep
         return await cdm.pilihan(line_id, actor, _ids(ctx, entity_id), ctx.active_entity_id)
     except Exception as e:  # noqa: BLE001
         _bad(e)
+
+
+@router.post("/bank-reconciliation/lines/{line_id}/catat")
+async def catat_dari_mutasi(line_id: str, payload: CatatInput, request: Request,
+                            ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
+    """Satu aksi: dokumen jenis yang dipilih terbuat + terposting, baris mutasi tercocokkan. Izin per jenis diperiksa
+    layanan (`bank_line_booking_service.IZIN`); pintu ini cukup salah satu izin pencatat."""
+    actor = await require_any_permission(request, [("bank_line", "post"), ("cash", "create")])
+    try:
+        res = await cdm.catat(line_id, payload.model_dump(), actor, _ids(ctx), ctx.active_entity_id)
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+    await audit(_actor_name(actor), "bank_line_catat", "bank_statement_line", line_id, {
+        "jenis": payload.jenis, "hasil": res.get("hasil", ""), "account_code": res.get("account_code", ""),
+        "cash_number": res.get("cash_number", ""), "doc_number": res.get("doc_number", "")},
+        scope_entity_id=res.get("entity_id") or "")
+    return res
 
 
 # ═══════════════════════ ATURAN PEMBELAJARAN ═════════════════════════════════
