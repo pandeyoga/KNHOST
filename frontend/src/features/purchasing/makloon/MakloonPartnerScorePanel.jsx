@@ -74,6 +74,18 @@ function PartnerDetail({ partner, onClose }) {
                 <Kpi label="Total Output" value={formatQty(sc.total_output_qty)} />
                 {/* G2-F — tepat waktu dari tenggat langkah (lead time kontrak/mitra); langkah tanpa tenggat tidak dihitung */}
                 <Kpi label="Tepat waktu" value={sc.due_steps ? `${pct(sc.on_time_rate)} (${sc.on_time_steps}/${sc.due_steps})` : "—"} />
+                {/* G5-D (N10-07) — satuan berbeda tidak dijumlah: hasil per bahan & capaian per pasangan satuan. */}
+                {sc.satuan_campur && (
+                  <div className="col-span-2 sm:col-span-3" data-testid="mkl-partner-score-per-satuan">
+                    <p className="text-fs-12 font-bold text-kn-text-2">Per satuan (yield gabungan tidak dihitung)</p>
+                    {(sc.per_satuan || []).map((x) => (
+                      <p key={`${x.satuan_bahan}-${x.satuan_hasil}`} className="text-fs-12 tabular-nums">
+                        {x.satuan_bahan} → {x.satuan_hasil}: {x.langkah} langkah · bahan {formatQty(x.bahan)} · hasil {formatQty(x.hasil)}
+                        {" "}· hasil per bahan {x.hasil_per_bahan == null ? "—" : formatQty(x.hasil_per_bahan)} · capaian {pct(x.capaian)}
+                      </p>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
         </section>

@@ -509,6 +509,62 @@ E("makloon.default_shrinkage_pct", group="pembelian", section="makloon", type="p
   consumers=("services/makloon_order_service.py", "services/contract_service.py"), risk="medium",
   permission=_MAKLOON_PERM)
 
+# G5-D (MK-5; tambahan pemilik 3 "rumus bisa di set, beda per artikel dan supplier"; O12-1 tabel per tahap sebagai dasar,
+# kontrak mitra menimpa) — urutan sumber susut, hasil per satuan bahan, dan barang sisa langkah makloon. Isian di langkah
+# SPK selalu pertama, susut standar PT selalu terakhir. Bawaan = perilaku sebelum paket ini (kontrak > resep), karena
+# tabel Aturan Hasil kosong saat dipasang. Bertanggal: SPK memotret urutan yang berlaku pada tanggal SPK.
+E("makloon.urutan_sumber_hasil", group="pembelian", section="makloon-hasil", type="list", items="options",
+  ordered=True,
+  options=({"value": "kontrak_artikel", "label": "Kontrak mitra yang menyebut barang hasil"},
+           {"value": "mitra_artikel", "label": "Aturan hasil mitra dan artikel"},
+           {"value": "kontrak", "label": "Kontrak mitra"},
+           {"value": "mitra_tahap", "label": "Aturan hasil mitra (semua artikel)"},
+           {"value": "artikel_tahap", "label": "Aturan hasil artikel (semua mitra)"},
+           {"value": "tahap", "label": "Aturan hasil tahap"},
+           {"value": "resep", "label": "Resep proses"}),
+  default=["kontrak_artikel", "mitra_artikel", "kontrak", "mitra_tahap", "artikel_tahap", "tahap", "resep"],
+  scopes=G, requires_reason=True,
+  label="Urutan sumber susut dan hasil makloon",
+  help="Dari mana angka susut, hasil per satuan bahan, dan barang sisa langkah makloon diambil: sumber teratas yang "
+       "mengisi angka itu yang dipakai. Angka yang diketik di langkah SPK selalu menang; bila tidak ada sumber yang "
+       "mengisi susut, dipakai susut standar proses makloon. Barang sisa dari resep proses tetap didahulukan.",
+  impact="Mengubah estimasi hasil dan dasar klaim selisih SPK baru, rencana bahan dari rute, dan perkiraan hasil jadi. "
+         "SPK yang sudah dibuat tidak berubah. " + KALIMAT_BERTANGGAL,
+  example="Aturan hasil artikel di atas kontrak → celup Lurik Merah memakai susut 5 % dari Aturan Hasil walau kontrak "
+          "pencelup menulis 4 %",
+  consumers=("services/makloon_order_service.py:urutan_sumber_hasil",), risk="medium",
+  permission=_MAKLOON_PERM, bertanggal=True)
+
+# G5-D (O12-3, MENUNGGU MD: "GSM dan lebar greige di master sudah benar? Atau ada angka yard per kg per artikel?") — isian
+# opsional "Yard per kg" di Master Produk › artikel. Bawaan = perilaku sebelum paket ini: gramasi × lebar dulu, yard per
+# kg hanya bila gramasi/lebar kosong. Bila MD memutuskan angka yard per kg yang dipakai, cukup ubah pilihan ini.
+E("makloon.konversi_berat_utama", group="pembelian", section="makloon-hasil", type="enum", default="gsm_lebar",
+  options=({"value": "gsm_lebar", "label": "Gramasi × lebar dulu, yard per kg bila kosong"},
+           {"value": "yard_per_kg", "label": "Yard per kg artikel dulu, gramasi × lebar bila kosong"}),
+  scopes=G, requires_reason=True,
+  label="Hitung kg ke yard makloon memakai",
+  help="Estimasi makloon dari benang (kg) ke kain (yard) dan sebaliknya membutuhkan berat per yard. Pilih apakah "
+       "gramasi × lebar di Master Produk atau angka yard per kg artikel yang didahulukan; yang lain dipakai bila "
+       "isian pertama kosong.",
+  impact="Mengubah estimasi hasil, rencana bahan dari rute, dan perkiraan hasil jadi untuk SPK baru. SPK yang sudah "
+         "dibuat tidak dihitung ulang kecuali langkah berikutnya diperkirakan ulang setelah hasil diterima.",
+  example="Greige Lurik yard per kg 6 → 100 kg benang susut 3 % ≈ 582 yard",
+  consumers=("services/makloon_order_service.py:konversi_berat",), risk="medium",
+  permission=_MAKLOON_PERM, bertanggal=False)
+
+# G5-D (O12-1 "hasil nyata (rata-rata 6 bulan) tampil sebagai pembanding") — jendela hasil nyata di layar Aturan Hasil
+# dan Perkiraan Hasil Jadi. Pembanding saja: tidak mengubah estimasi SPK.
+E("makloon.realisasi_jendela_bulan", group="pembelian", section="makloon-hasil", type="int", default=6, min=1, max=36,
+  step=1, unit="bulan", scopes=G,
+  label="Hasil nyata makloon dihitung dari (bulan)",
+  help="Berapa bulan terakhir penerimaan hasil makloon yang dirata-rata menjadi susut nyata per tahap, artikel, dan "
+       "mitra, sebagai pembanding angka Aturan Hasil. Hanya pembanding: estimasi SPK tidak berubah.",
+  impact="Angka makin besar = rata-rata lebih stabil tetapi lambat mengikuti perubahan mitra; makin kecil = lebih "
+         "cepat berubah.",
+  example="6 → susut nyata celup Lurik Merah di Pencelup A dari penerimaan 6 bulan terakhir",
+  consumers=("services/makloon_hasil_service.py:jendela_bulan",), risk="low",
+  permission=_MAKLOON_PERM, bertanggal=False)
+
 E("makloon.require_output_product", group="pembelian", section="makloon", type="bool", default=True, scopes=G,
   label="Wajib tentukan produk hasil",
   help="Order makloon harus menyebutkan produk hasil, bukan hanya produk bahan.",

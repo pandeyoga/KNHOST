@@ -328,6 +328,9 @@
     "delete",
     "configure"
    ],
+   "makloon_estimate": [
+    "view"
+   ],
    "makloon_order": [
     "view",
     "create",
@@ -1091,6 +1094,9 @@
     "delete",
     "configure"
    ],
+   "makloon_estimate": [
+    "view"
+   ],
    "makloon_order": [
     "view",
     "create",
@@ -1703,6 +1709,9 @@
     "delete",
     "configure"
    ],
+   "makloon_estimate": [
+    "view"
+   ],
    "makloon_order": [
     "view",
     "create",
@@ -2082,6 +2091,9 @@
    "makloon": [
     "view"
    ],
+   "makloon_estimate": [
+    "view"
+   ],
    "makloon_order": [
     "view",
     "forward",
@@ -2408,6 +2420,9 @@
    "makloon": [
     "view"
    ],
+   "makloon_estimate": [
+    "view"
+   ],
    "makloon_order": [
     "view"
    ],
@@ -2615,6 +2630,9 @@
     "manage",
     "update",
     "view_pickup_code"
+   ],
+   "makloon_estimate": [
+    "view"
    ],
    "makloon_order": [
     "view"
@@ -2852,6 +2870,9 @@
    "makloon": [
     "view"
    ],
+   "makloon_estimate": [
+    "view"
+   ],
    "makloon_order": [
     "view",
     "issue",
@@ -3033,6 +3054,9 @@
     "view_pickup_code"
    ],
    "makloon": [
+    "view"
+   ],
+   "makloon_estimate": [
     "view"
    ],
    "makloon_order": [
@@ -4651,6 +4675,7 @@
    "label",
    "logistics",
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "production",
@@ -4864,6 +4889,7 @@
   ],
   "makloon-claim-recap": [
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",
@@ -4872,14 +4898,19 @@
   ],
   "makloon-claims": [
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",
    "supplier_contract",
    "supplier_item"
   ],
+  "makloon-estimate": [
+   "makloon_estimate"
+  ],
   "makloon-orders": [
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",
@@ -4889,8 +4920,13 @@
   "makloon-wip": [
    "makloon_order"
   ],
+  "makloon-yield-rules": [
+   "makloon",
+   "makloon_order"
+  ],
   "makloons": [
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",
@@ -4902,6 +4938,7 @@
   ],
   "master-pembelian": [
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",
@@ -5019,6 +5056,7 @@
    "interco_price",
    "landed_cost",
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "purchase_order",
@@ -5095,6 +5133,7 @@
   ],
   "process-recipes": [
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",
@@ -5146,6 +5185,7 @@
    "input_tax",
    "landed_cost",
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "purchase_order",
@@ -5492,6 +5532,7 @@
    "label",
    "landed_cost",
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "od_fulfillment",
    "od_pricing",
@@ -5591,6 +5632,7 @@
    "label",
    "landed_cost",
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "production",
@@ -5631,6 +5673,7 @@
   "stock-atp": [
    "inventory",
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",
@@ -5653,6 +5696,7 @@
   ],
   "supplier-contracts": [
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",
@@ -5664,6 +5708,7 @@
    "interco_finance",
    "interco_price",
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",
@@ -5672,6 +5717,7 @@
   ],
   "supplier-items": [
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",
@@ -5680,6 +5726,7 @@
   ],
   "suppliers": [
    "makloon",
+   "makloon_estimate",
    "makloon_order",
    "process_recipe",
    "supplier",

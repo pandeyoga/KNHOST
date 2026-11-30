@@ -232,6 +232,7 @@ class MakloonEstimateIn(BaseModel):
     # menampilkan angka yang berbeda dari yang akan tersimpan.
     stage_code: str = ""
     material_flow: str = ""
+    recipe_id: str = ""   # G5-D — resep langkah ikut pratinjau (penyelesai susut/sisa yang sama dengan simpan)
     input_qty: QtyDecimal = Field(0, ge=0)
     input_uom: str = ""
     waste_pct: OptQtyDecimal = Field(None, ge=0, le=100)

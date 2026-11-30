@@ -80,6 +80,9 @@ export const HUB_TABS = {
     { view: "supplier-items",    label: "Barang Supplier",       roles: ["admin", "manager", "warehouse"] },
     // Fase 3 · P8 (D-25) — nama diperjelas (beda dengan BOM Produksi In-House di Gudang).
     { view: "process-recipes",   label: "Resep Proses Makloon",  roles: ["admin", "manager"] },
+    // G5-D (MK-5; tambahan pemilik 3) — susut/sisa/hasil per tahap × artikel × mitra, bertanggal (6 tab tampak).
+    // Server: lihat `makloon.view`/`makloon_order.view`, ubah `makloon.configure`.
+    { view: "makloon-yield-rules", label: "Aturan Hasil Makloon", roles: ["admin", "manager"] },
     // Fase 3 · P8 (D-23) — Harga Internal Antar-PT untuk peran Kontrak yang tak punya tab Produk & Harga › Harga
     // Internal (tautan "Isi massal"/"Harga Internal" di Kontrak). Layar sama (`InternalPricesView`); izin tulis dari
     // server (`interco_price`).
@@ -173,6 +176,9 @@ export const HUB_TABS = {
     // G2-F (tambahan pemilik 4, 29 Nov) — kain/benang yang sedang di mitra makloon: per mitra × SPK × tahap, umur,
     // tenggat, progres, nilai. Server `makloon_order.view` (nilai: `costing.view`); MD ikut (izin bawaan view + update).
     { view: "makloon-wip",       label: "Stok di Mitra",         roles: ["admin", "warehouse", "manager", "md"] },
+    // G5-D (N12, O12-2) — perkiraan jadi A dari stok, kain di mitra, dan PO bahan (terpisah). Server `makloon_estimate.view`;
+    // HPP perkiraan disamarkan tanpa izin nominal harga pokok.
+    { view: "makloon-estimate",  label: "Perkiraan Hasil Jadi",  roles: ["admin", "warehouse", "manager", "sales", "md"] },
   ],
   "cash-bank": [
     { view: "bank-accounts",     label: "Rekening & Saldo",      roles: ["admin", "manager"] },

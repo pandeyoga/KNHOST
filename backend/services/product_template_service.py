@@ -75,6 +75,7 @@ async def create_template(data: Dict[str, Any], actor_name: str) -> Dict[str, An
         "harga_pokok": round(float(data.get("harga_pokok") or 0), 2),
         "gramasi": float(data.get("gramasi") or 0),
         "lebar": float(data.get("lebar") or 0),
+        "yard_per_kg": float(data.get("yard_per_kg") or 0),   # G5-D (O12-3) — opsional, dibaca estimasi makloon
         "supplier": (data.get("supplier") or "Internal").strip(),
         "sku_prefix": (data.get("sku_prefix") or "").strip().upper() or await next_article_code(data.get("line_code")) or _prefix_from_name(name),
         "axes": _normalize_axes(data.get("axes") or []),
@@ -130,7 +131,7 @@ async def update_template(template_id: str, patch: Dict[str, Any]) -> Optional[D
     if not tpl:
         return None
     allowed = ["name", "category", "fabric_type", "motif", "description", "image", "line_code", "exclusivity", "owner_sales_ids",
-               "base_unit", "base_price", "harga_pokok", "gramasi", "lebar",
+               "base_unit", "base_price", "harga_pokok", "gramasi", "lebar", "yard_per_kg",
                "supplier", "sku_prefix", "status", "stage",
                "yarn_count", "yarn_count_system"]   # Fase A · D-22
     upd: Dict[str, Any] = {}

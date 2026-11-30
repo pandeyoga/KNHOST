@@ -183,6 +183,9 @@ _sisip_sub_kft7("pajak-pembukuan", _S("setor-pajak", "Setor pajak"), sesudah="pa
 # G2-D (4a) — nilai yang dulu ditulis mati (`config_catalog_nilai.py` blok G2-D): umur hutang & jatuh tempo pemasok
 # ("Tagihan pemasok & kontrabon" sudah 14 kunci), penagihan & Meja Kredit, dan jendela/warna umur meja kerja.
 _sisip_sub_kft7("pembelian", _S("umur-hutang", "Umur hutang & jatuh tempo"), sesudah="tagihan")
+# G5-D (MK-5) — rumus hasil makloon: urutan sumber susut & hasil, konversi berat ↔ panjang, jendela hasil nyata
+# (sub-judul "Makloon" sudah 13 kunci).
+_sisip_sub_kft7("pembelian", _S("makloon-hasil", "Makloon: susut & hasil"), sesudah="makloon")
 _sisip_sub_kft7("pembayaran-pelanggan", _S("penagihan", "Penagihan & Meja Kredit"), sesudah="kredit")
 _sisip_sub_kft7("persetujuan", _S("meja-kerja", "Meja kerja: jendela & warna umur"), sesudah="tenggat-pengingat")
 # G3-E2 (AT-1) — kategori aset tetap, bulan pertama penyusutan, dan penyusutan otomatis per PT (`config_catalog_aset.py`).

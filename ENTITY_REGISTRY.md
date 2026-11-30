@@ -41,6 +41,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Resep Proses (Konversi) | `process_recipes` | `routers/process_recipes.py` | `ProcessRecipeCreate` | `ProcessRecipesView` (Pembelian → Master Pembelian) |
 | Rute Produk (MP-T1) | `product_routes` | `routers/product_routes.py` | — (dict, divalidasi `product_route_service.validate`) | `FamilyRoutesTab` (Master Produk › induk › Rute) |
 | Order Makloon (Subkontrak) | `makloon_orders` | `routers/makloon_orders.py`, `services/makloon_order_service.py` | — | `MakloonOrdersView`, `MakloonOrderCreateModal` (Pembelian → PO → tab Order Makloon) |
+| Aturan Hasil Makloon (G5-D) | `makloon_yield_rules` | `routers/makloon_hasil.py`, `services/makloon_hasil_service.py` | `AturanIn` (router) | `MakloonYieldRulesView` (Pembelian → Master Pembelian → Aturan Hasil Makloon) |
 | Document Template | `document_templates` | `routers/documents.py` | `TemplatePayload` | `DocumentsView`, `AdminView` (tab Templates) |
 | Generated Document | `generated_documents` | `routers/documents.py` | `DocumentGenerate` | `DocumentsView` |
 | Permission Settings | `permission_settings` | `routers/admin.py` | `PermissionUpdate` | `AdminView` (tab Permissions) |
@@ -385,6 +386,39 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 > + `artikel_id/artikel_nama/output_product_id` dan `per_artikel[]` (satu fungsi pengelompok `makloon_wip_service.agregat_posisi`
 > — dipakai MK-1/MK-5). Rantai artikel dengan posisi tiap mata rantai `GET /api/makloon-wip/rantai-artikel/{product_id}`
 > (keluarga dari kain dasar master; gudang = roll `available`, di mitra = roll `subcon`, menuju = estimasi hasil langkah di mitra).
+
+> G5-D (MK-5, 29 Nov 2026; tambahan pemilik 3, O12-1…O12-4): `steps[].hasil_sumber {susut|yield|sisa: {tingkat
+> (langkah|kontrak_artikel|mitra_artikel|kontrak|mitra_tahap|artikel_tahap|tahap|resep|kebijakan|tanpa_ubah_kain), label,
+> rule_id (makloon_yield_rules.id bila dari tabel), berlaku_dari} | null, tanggal}` — potret asal susut/yield/sisa pada
+> tanggal SPK (satu penyelesai `makloon_order_service.resolve_hasil`, urutan pengaturan `makloon.urutan_sumber_hasil`);
+> estimasi ulang beruntun memakai `shrinkage_pct`/`yield_factor`/`byproduct_pct` tersimpan, tidak membaca tabel lagi.
+> `steps[].estimate.method` bisa `yard_per_kg`; `steps[].estimate.konversi {bahan, hasil, utama}` = asal kg per satuan
+> (`berat|gsm|yard_per_kg`). `product_templates.yard_per_kg` (angka, 0 = tidak dipakai; O12-3) dibaca mesin estimasi lewat
+> `makloon_order_service.produk_estimasi` menurut `makloon.konversi_berat_utama`.
+
+### makloon_yield_rules  [G5-D IMPLEMENTED — Aturan Hasil makloon bertanggal, 29 Nov 2026]
+```
+Collection:  makloon_yield_rules         Prefix: myr_
+Scope:       SCOPED (entity_id) — satu dokumen = SATU VERSI aturan untuk kunci (PT, tahap, artikel atau "", mitra atau "")
+Router:      routers/makloon_hasil.py  (GET/POST /api/makloon-hasil/aturan, POST …/{id}/batal, GET …/aturan/riwayat,
+             GET /api/makloon-hasil/realisasi, GET /api/makloon-perkiraan, GET /api/makloon-perkiraan/dari-bahan)
+Service:     services/makloon_hasil_service.py (simpan_versi, batalkan, aturan_berlaku, daftar, riwayat, realisasi,
+             pembanding) · services/makloon_perkiraan_service.py (perkiraan_jadi, dari_bahan — tanpa koleksi sendiri)
+Component:   frontend/src/features/purchasing/makloon/MakloonYieldRulesView.jsx, MakloonYieldRuleModal.jsx,
+             MakloonEstimateView.jsx (Gudang › Stok & ATP › Perkiraan Hasil Jadi)
+Key Fields:
+  id, entity_id, stage_code, stage_label, process_type, artikel_id (product_templates.id; "" = semua), artikel_nama,
+  makloon_id (makloons.id; "" = semua), makloon_name, susut_pct, sisa_pct|null, yield_factor|null, alasan, aktif
+  (false = aturan diakhiri sejak berlaku_dari), berlaku_dari (YYYY-MM-DD WIB, ≥ hari dibuat), tingkat
+  (mitra_artikel|mitra_tahap|artikel_tahap|tahap), status (active|cancelled), created_by/_id/_at,
+  cancelled_by/_at, cancel_reason
+Aturan:      tidak pernah diubah sesudah dibuat (perubahan = versi baru, tidak berlaku mundur); hanya versi yang belum
+             berlaku boleh dibatalkan (beralasan). Versi berlaku pada tanggal D = versi tak-batal terbaru dengan
+             berlaku_dari ≤ D (versi kemudian pada tanggal sama menang). Izin: lihat makloon.view ATAU makloon_order.view,
+             ubah makloon.configure; perkiraan makloon_estimate.view; HPP perkiraan disamarkan tanpa nominal.harga_pokok.
+Pembaca:     makloon_order_service.resolve_hasil (SPK baru, step_forward_estimate → plan_makloon/prefill PR,
+             estimate_step_preview), makloon_perkiraan_service, Tanya KN list_records `makloon_perkiraan`.
+```
 
 ### makloon_orders  [M3 IMPLEMENTED — Transaksi Makloon/Subkontrak (Procure→Process→Pay)]
 ```

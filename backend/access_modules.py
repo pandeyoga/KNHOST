@@ -55,12 +55,14 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
     {"id": "supplier", "group": "Pembelian", "label": "Pemasok & Makloon",
      "description": "Master pemasok, mitra makloon, kontrak, barang supplier, resep proses & order makloon.",
      "resources": ["supplier", "supplier_contract", "supplier_item", "makloon",
-                   "makloon_order", "process_recipe"],
+                   "makloon_order", "process_recipe", "makloon_estimate"],
      "nav": ["pembelian", "master-pembelian", "suppliers", "makloons", "supplier-contracts",
              "supplier-items", "process-recipes", "purchase-orders", "makloon-orders", "makloon-claim-recap",
              "makloon-claims",
              # G2-F — tab Gudang › Stok & ATP › Stok di Mitra (sumber izin `makloon_order`, lihat VIEW_RESOURCE_OVERRIDES).
              "gudang", "stock-atp", "makloon-wip",
+             # G5-D — Master Pembelian › Aturan Hasil Makloon; Stok & ATP › Perkiraan Hasil Jadi.
+             "makloon-yield-rules", "makloon-estimate",
              # Fase 3 · P8 (D-23) — Harga Internal dari Kontrak (tab tersembunyi Master Pembelian; tulis = interco_price).
              "supplier-internal-prices",
              "settings-hub", "settings-purchasing", "settings-cfg-purchasing"]},
@@ -659,6 +661,7 @@ RESOURCE_LABEL = {
     "interco": "Transaksi Antar PT (barang)", "interco_finance": "Keuangan Antar PT", "interco_price": "Harga Internal Antar PT", "internal_request": "Permintaan Internal (PIN)",
     "inventory": "Stok & Persediaan", "label": "Label & RFID", "landed_cost": "Landed Cost", "logistics": "Pengiriman & Logistik",
     "makloon": "Mitra Makloon", "makloon_order": "Order Makloon", "order": "Pesanan Penjualan (SO)",
+    "makloon_estimate": "Perkiraan Hasil Makloon",   # G5-D — perkiraan hasil jadi dari stok, di mitra, dan PO
     "payment_plan": "Rencana Pembayaran", "payment_variance": "Selisih Pembayaran", "pdf_template": "Template PDF",
     "penalty": "Denda", "period": "Periode & Tutup Buku", "permission": "Peran & Hak Akses", "price_approval": "Persetujuan Harga",
     "pricelist": "Daftar Harga", "process_recipe": "Resep Proses", "product": "Produk & Varian", "product_route": "Rute Produk", "production": "Produksi",
@@ -956,6 +959,10 @@ VIEW_RESOURCE_OVERRIDES["gr-ir"] = ["vendor_bill"]
 # G2-F — tab Stok & ATP › Stok di Mitra dibuka izin `makloon_order` (GET /api/makloon-wip = `makloon_order.view`), bukan
 # seluruh modul Pemasok & Makloon (pemegang izin pemasok/kontrak saja tidak mendapat tab yang langsung menolak).
 VIEW_RESOURCE_OVERRIDES["makloon-wip"] = ["makloon_order"]
+# G5-D — tab Stok & ATP › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
+# Pembelian › Aturan Hasil Makloon dibuka izin lihat aturan (`makloon.view` ATAU `makloon_order.view`).
+VIEW_RESOURCE_OVERRIDES["makloon-estimate"] = ["makloon_estimate"]
+VIEW_RESOURCE_OVERRIDES["makloon-yield-rules"] = ["makloon", "makloon_order"]
 # S5 (pelatihan 18 Nov) — tab Hutang › Hutang per Pemasok dibuka izin `vendor_bill` (GET /api/vendor-bills/payables/
 # by-supplier = `vendor_bill.view`), alasan sama dengan GR/IR.
 VIEW_RESOURCE_OVERRIDES["ap-by-supplier"] = ["vendor_bill"]

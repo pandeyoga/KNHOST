@@ -112,7 +112,8 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
             "vendor_bills_due": ("vendor_bill", "view"), "incoming_goods": ("purchase_order", "view"),
             "goods_receipts": ("goods_receipt", "view"), "shipments": ("order", "view"), "stock_rolls": ("inventory", "view"),
             "low_stock": ("inventory", "view"), "slow_stock": ("inventory", "view"),
-            "makloon_orders": ("makloon_order", "view")}.get(rt, ("order", "view"))
+            "makloon_orders": ("makloon_order", "view"),
+            "makloon_perkiraan": ("makloon_estimate", "view")}.get(rt, ("order", "view"))
     if not await sc.allowed((perm,)):
         raise engine.AnalyticsError("Daftar ini tidak tersedia untuk peran Anda.")
     if rt in ("sales_orders", "open_orders"):
@@ -233,6 +234,36 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         cols = [_txt("number", "Nomor MKO"), _txt("material", "Bahan"), _txt("status", "Status"), _col("qty", "Qty bahan", "qty"), _txt("unit", "Satuan"),
                 _txt("posisi", "Posisi"), _txt("due", "Tenggat")]
         title = "Order makloon berjalan"
+    elif rt == "makloon_perkiraan":
+        # G5-D (MK-5, N12 §5.4-4) — "berapa jadi A dari benang/greige A yang ada": fungsi yang SAMA dengan layar Perkiraan
+        # Hasil Jadi (`makloon_perkiraan_service.perkiraan_jadi`), tanpa rumus kedua. Qty saja (tanpa Rupiah).
+        from services import makloon_perkiraan_service as _mp
+        pids = [v for f in filters if f["dimension"] == "product" for v in f["values"]]
+        used.add("product")
+        if not pids:
+            raise engine.AnalyticsError("Sebutkan artikel jadinya: saring dengan produk (cari dulu lewat find_entities).")
+        aktif = getattr(ctx, "active_entity_id", "") or ""
+        ents = [aktif] if aktif and aktif != "all" else list(sc.entity_ids)
+        for eid in ents[:3]:
+            for pid in pids[:5]:
+                pk = await _mp.perkiraan_jadi(pid, entity_id=eid)
+                nama = pk["produk"].get("name") or pid
+                if not pk["ready"]:
+                    rows.append({"product": nama, "source": "-", "material": "-", "stage": "-", "qty": None, "unit": "",
+                                 "factor": None, "estimate": None, "doc": pk["reason"]})
+                    continue
+                for kunci, label in _mp.SUMBER.items():
+                    for b in pk["sumber"][kunci]:
+                        rows.append({"product": nama, "source": label, "material": b["name"], "stage": b["tahap"],
+                                     "qty": b["qty"], "unit": b["satuan"], "factor": b["faktor"],
+                                     "estimate": b["estimasi_jadi"], "doc": b.get("number") or ""})
+                rows.append({"product": nama, "source": "Jumlah", "material": "", "stage": "", "qty": None,
+                             "unit": pk["produk"].get("satuan") or "", "factor": None,
+                             "estimate": pk["total"]["semua"], "doc": ""})
+        cols = [_txt("product", "Artikel jadi"), _txt("source", "Sumber"), _txt("material", "Bahan"), _txt("stage", "Tahap"),
+                _col("qty", "Qty bahan", "qty"), _txt("unit", "Satuan"), _col("factor", "Faktor ke jadi", "qty"),
+                _col("estimate", "Perkiraan jadi", "qty"), _txt("doc", "Dokumen")]
+        title = "Perkiraan hasil jadi (stok · di mitra · PO bahan)"
     elif rt == "pending_approvals":
         # KN-E31 — SO ikut pagar pemilik sales; PO hanya bila berhak purchase_order.view.
         srcs = [("sales_orders", "number", "Pesanan penjualan",

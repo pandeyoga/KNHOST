@@ -39,8 +39,25 @@ async def compute_makloon_scorecard(makloon_id: str) -> Optional[Dict[str, Any]]
     total_byproduct = sum(float(s.get("actual_byproduct_qty", 0) or 0) for s in received)
     total_service = sum(float(s.get("tariff", 0) or 0) for s in steps)
 
-    realized_yield = round(total_output / total_input, 4) if total_input else None
-    yield_attainment = round(total_output / total_expected, 4) if total_expected else None
+    # G5-D (N10-07, N12-05) — hasil per bahan dan capaian dihitung PER PASANGAN SATUAN (kg → yard, yard → yard, …).
+    # Dulu kg + yard dijumlah dalam satu rasio (benang 1.000 kg → greige 5.900 yd dan PFD 5.000 yd → 4.800 yd menjadi
+    # "yield 1,79"). Angka gabungan hanya bila semua langkah sepasang satuan; selain itu `per_satuan`.
+    per: Dict[tuple, Dict[str, float]] = {}
+    for s in received:
+        k = (s.get("input_unit") or "", s.get("output_unit") or "")
+        a = per.setdefault(k, {"langkah": 0, "bahan": 0.0, "hasil": 0.0, "estimasi": 0.0})
+        a["langkah"] += 1
+        a["bahan"] += float(s.get("input_qty", 0) or 0)
+        a["hasil"] += float(s.get("actual_output_qty", 0) or 0)
+        a["estimasi"] += float(s.get("expected_output_qty", 0) or 0)
+    per_satuan = [{"satuan_bahan": k[0], "satuan_hasil": k[1], "langkah": a["langkah"], "bahan": round(a["bahan"], 3),
+                   "hasil": round(a["hasil"], 3),
+                   "hasil_per_bahan": round(a["hasil"] / a["bahan"], 4) if a["bahan"] else None,
+                   "capaian": round(a["hasil"] / a["estimasi"], 4) if a["estimasi"] else None}
+                  for k, a in sorted(per.items())]
+    satu = per_satuan[0] if len(per_satuan) == 1 else None
+    realized_yield = satu["hasil_per_bahan"] if satu else None
+    yield_attainment = satu["capaian"] if satu else None
     # G2-F (N10-03, peta dampak skor mitra) — tepat waktu = tanggal terima (WIB) ≤ tenggat langkah. Hanya langkah yang
     # punya tenggat (dipasang saat dikirim, dari lead time kontrak/mitra); langkah lama tanpa tenggat tidak dihitung.
     from services.book_date import tanggal_buku
@@ -69,6 +86,8 @@ async def compute_makloon_scorecard(makloon_id: str) -> Optional[Dict[str, Any]]
             "total_byproduct_qty": round(total_byproduct, 3),
             "realized_yield": realized_yield,
             "yield_attainment": yield_attainment,
+            "per_satuan": per_satuan,
+            "satuan_campur": len(per_satuan) > 1,
             "due_steps": due_steps, "on_time_steps": on_time_steps,
             "on_time_rate": round(on_time_steps / due_steps, 4) if due_steps else None,
             "total_service_cost": round(total_service, 2),

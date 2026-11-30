@@ -104,6 +104,11 @@
      "advanced": false
     },
     {
+     "id": "makloon-hasil",
+     "label": "Makloon: susut & hasil",
+     "advanced": false
+    },
+    {
      "id": "tagihan",
      "label": "Tagihan pemasok & kontrabon",
      "advanced": false
@@ -1228,6 +1233,18 @@
   "makloon.default_shrinkage_pct": [
    "pembelian",
    "makloon"
+  ],
+  "makloon.urutan_sumber_hasil": [
+   "pembelian",
+   "makloon-hasil"
+  ],
+  "makloon.konversi_berat_utama": [
+   "pembelian",
+   "makloon-hasil"
+  ],
+  "makloon.realisasi_jendela_bulan": [
+   "pembelian",
+   "makloon-hasil"
   ],
   "makloon.require_output_product": [
    "pembelian",
