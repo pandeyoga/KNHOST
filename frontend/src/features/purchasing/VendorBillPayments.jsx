@@ -71,7 +71,7 @@ export default function VendorBillPayments({ bill, canVoid, onAction, onError })
         {pays.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-fs-13" data-testid={`vb-payment-${p.id}`}>
             <span className={`font-bold tabular-nums ${p.voided ? "line-through text-kn-text-2" : ""}`}>{formatCurrency(p.amount)}</span>
-            <span className="text-kn-text-2">{potonganUangMuka(p) ? `Dipotong uang muka · ${p.notes || ""}` : `${p.method} · ${p.cash_txn_number || ""}`}</span>
+            <span className="text-kn-text-2">{potonganUangMuka(p) ? (p.notes || "Dipotong uang muka") : `${p.method} · ${p.cash_txn_number || ""}`}</span>
             {p.voided && (
               <>
                 <StatusBadge testId={`vb-payment-voided-${p.id}`} tone="danger" icon="ban" label="Dibatalkan" />

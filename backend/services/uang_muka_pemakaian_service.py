@@ -257,7 +257,9 @@ async def batalkan_potongan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: s
     if not je:   # jurnal yang terbit SESUDAH pemeriksaan ulang (ulang Posting Gagal sedang menyisip) — dibalik di sini
         await balik_bila_terbit(p["id"], alasan, nama)
     # Uang muka kembali ke kolam: versi naik supaya penilai yang sedang berjalan membaca ulang (bertambah, tidak pernah
-    # melebihi). Kalah balapan versi = penulis lain baru saja menaikkannya → baca ulang lalu coba lagi.
+    # melebihi). Kalah balapan versi = penulis lain baru saja menaikkannya → baca ulang lalu coba lagi. Sesudah 5 kali
+    # kalah, berhenti tanpa galat: pengembalian hanya MENAMBAH tersedia, dan penulis lain itu sudah menaikkan versi
+    # (penilai yang berjalan tetap membaca ulang) — keselamatan kolam tidak bergantung pada kenaikan ini.
     for _ in range(5):
         if await sas.naikkan_versi(p["entity_id"], p["pihak_id"], p["ledger"], versi):
             break

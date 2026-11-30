@@ -105,7 +105,8 @@ async def update_supplier_prepayment(ump_id: str, payload: UangMukaIsi, request:
 
 @router.post("/supplier-prepayments/{ump_id}/submit")
 async def submit_supplier_prepayment(ump_id: str, request: Request) -> Dict[str, Any]:
-    """Ajukan: potret kontrol dua orang; tidak butuh orang kedua → langsung disetujui pengajunya."""
+    """Ajukan: potret kontrol dua orang; SELALU menunggu Setujui (G5-B putaran 1, R1.3). Tidak butuh orang kedua →
+    pemegang izin setuju boleh menyetujui ajuannya sendiri lewat pintu Setujui."""
     actor = await require_any_permission(request, [("supplier_prepayment", "create"), ("expense_bill", "create")])
     return await sps.hiasi(await sps.ajukan(await _dok(request, ump_id), actor), actor)
 

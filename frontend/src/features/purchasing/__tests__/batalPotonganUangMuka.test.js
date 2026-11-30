@@ -63,7 +63,8 @@ test("rincian tagihan: baris potongan tampil 'Dipotong uang muka', Batalkan meng
   mockPost.mockResolvedValue({ data: { id: "vb1", payments: [{ ...POT, voided: true }] } });
   const onAction = jest.fn();
   await mount(<VendorBillPayments bill={{ id: "vb1", payments: [POT, TF] }} canVoid onAction={onAction} />);
-  expect(q("vb-payment-pay_x_um").textContent).toMatch(/Dipotong uang muka · Dipotong uang muka KSC\/UMP-00001/);
+  expect(q("vb-payment-pay_x_um").textContent).toMatch(/Dipotong uang muka KSC\/UMP-00001/);
+  expect(q("vb-payment-pay_x_um").textContent).not.toMatch(/Dipotong uang muka · Dipotong uang muka/);   // tanpa frasa ganda
   expect(q("vb-payment-pay_x_um").textContent).not.toMatch(/uang_muka:deduction/);
   await act(async () => { q("vb-payment-void-pay_x_um").click(); });
   await flush();
