@@ -1214,7 +1214,9 @@ for _role, _mods in G2C1_DEFAULT_PAIRS.items():
 # diberi pasangan ini sekali lewat migrasi `g3e1:izin-catat-mutasi` (`services/custom_role_service`, keputusan M44:
 # perilaku hari pertama sama). Instalasi lama menerima pasangan bawaan lewat `bootstrap.sync_permission_modules`.
 # ═══════════════════════════════════════════════════════════════════════════
-G3E1_DEFAULT_PAIRS = {r: {"bank_line": ("post",)} for r in ("admin", "manager", "finance")}
+# `approve` (Tugas 3) = menyetujui/menolak pengajuan pencatatan di atas batas orang kedua (`kontrol.catat_mutasi`);
+# penerima bawaan = pemegang `cash.approve` hari ini (Admin, Manajer; Finance lewat K-FIN-01), migrasi yang sama.
+G3E1_DEFAULT_PAIRS = {r: {"bank_line": ("post", "approve")} for r in ("admin", "manager", "finance")}
 for _role, _mods in G3E1_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])

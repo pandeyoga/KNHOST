@@ -23,7 +23,8 @@ Respons OBJEK/ARRAY telanjang (konsisten dgn `bank.py`).
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from dependencies import audit, require_any_permission, require_permission
@@ -192,6 +193,8 @@ async def _f1_impor(import_batch: str, pemicu: str) -> Dict[str, Any]:
 def _bad(e: Exception):
     if isinstance(e, HTTPException):
         raise e
+    if isinstance(e, cdm.CatatNotFound):   # G3-E1 — lampiran tidak ada
+        raise HTTPException(status_code=404, detail=str(e))
     # PK-15 — keadaan berubah / alokasi tertinggal / jurnal gagal / periode tertutup → 409 (bukan 400).
     from services import gl_service as _gl
     from services.bank_recon_service import HoldingConflict
@@ -508,7 +511,7 @@ async def book_charge(line_id: str, payload: BookChargeInput, request: Request,
     actor = await require_permission(request, "bank_line", "post")
     try:
         res = await svc.book_charge(line_id, payload.kind, payload.note or "",
-                                    _actor_name(actor), _ids(ctx), ctx.active_entity_id)
+                                    actor, _ids(ctx), ctx.active_entity_id)
     except Exception as e:  # noqa: BLE001
         _bad(e)
     await audit(_actor_name(actor), "bank_line_booked_charge", "bank_statement_line", line_id,
@@ -543,6 +546,91 @@ async def catat_dari_mutasi(line_id: str, payload: CatatInput, request: Request,
         "jenis": payload.jenis, "hasil": res.get("hasil", ""), "account_code": res.get("account_code", ""),
         "cash_number": res.get("cash_number", ""), "doc_number": res.get("doc_number", "")},
         scope_entity_id=res.get("entity_id") or "")
+    return res
+
+
+class CatatAlasanInput(BaseModel):
+    reason: Optional[str] = Field("", max_length=500)
+
+
+@router.post("/bank-reconciliation/lines/{line_id}/catat/setujui")
+async def setujui_catat(line_id: str, request: Request, ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
+    """Orang kedua menyetujui pengajuan catat dari mutasi (di atas `kontrol.catat_mutasi`): kas + jurnal + tautan."""
+    actor = await require_permission(request, "bank_line", "approve")
+    try:
+        res = await cdm.setujui(line_id, actor, _ids(ctx), ctx.active_entity_id)
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+    await audit(_actor_name(actor), "bank_line_catat_approved", "bank_statement_line", line_id, {
+        "jenis": res.get("jenis", ""), "account_code": res.get("account_code", ""),
+        "cash_number": res.get("cash_number", "")}, scope_entity_id=res.get("entity_id") or "")
+    return res
+
+
+@router.post("/bank-reconciliation/lines/{line_id}/catat/tolak")
+async def tolak_catat(line_id: str, payload: CatatAlasanInput, request: Request,
+                      ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
+    actor = await require_permission(request, "bank_line", "approve")
+    try:
+        res = await cdm.tolak(line_id, payload.reason or "", actor, _ids(ctx))
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+    await audit(_actor_name(actor), "bank_line_catat_rejected", "bank_statement_line", line_id, {},
+                reason=payload.reason or "", scope_entity_id=res.get("entity_id") or "")
+    return res
+
+
+@router.post("/bank-reconciliation/lines/{line_id}/catat/batal-ajuan")
+async def batal_ajuan_catat(line_id: str, request: Request, ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
+    actor = await require_permission(request, "bank_line", "post")
+    try:
+        res = await cdm.batal_ajuan(line_id, actor, _ids(ctx))
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+    await audit(_actor_name(actor), "bank_line_catat_withdrawn", "bank_statement_line", line_id, {},
+                scope_entity_id=res.get("entity_id") or "")
+    return res
+
+
+@router.post("/bank-reconciliation/lines/{line_id}/lampiran")
+async def unggah_lampiran_mutasi(line_id: str, request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
+    """Bukti transfer/nota untuk catat dari mutasi (JPG, PNG, WEBP, GIF, PDF ≤ 10 MB). Pola izin dependency F1: cakupan
+    PT dari `entity_ctx(request)` di badan rute."""
+    actor = await require_permission(request, "bank_line", "post")
+    ctx = await entity_ctx(request)
+    data = await file.read()
+    try:
+        att = await cdm.tambah_lampiran(line_id, file.filename or "", file.content_type or "", data, actor, _ids(ctx))
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+    await audit(_actor_name(actor), "bank_line_attachment_added", "bank_statement_line", line_id,
+                {"attachment_id": att["id"], "filename": att["filename"]})
+    return att
+
+
+@router.get("/bank-reconciliation/lines/{line_id}/lampiran/{att_id}")
+async def lihat_lampiran_mutasi(line_id: str, att_id: str, request: Request, download: bool = False) -> Response:
+    await require_permission(request, "cash", "view")
+    ctx = await entity_ctx(request)
+    try:
+        att, data = await cdm.ambil_lampiran(line_id, att_id, _ids(ctx))
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+    from services.return_attachment_service import disposition
+    return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
+                    headers={"Content-Disposition": disposition(att, download)})
+
+
+@router.delete("/bank-reconciliation/lines/{line_id}/lampiran/{att_id}")
+async def hapus_lampiran_mutasi(line_id: str, att_id: str, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "bank_line", "post")
+    ctx = await entity_ctx(request)
+    try:
+        res = await cdm.hapus_lampiran(line_id, att_id, actor, _ids(ctx))
+    except Exception as e:  # noqa: BLE001
+        _bad(e)
+    await audit(_actor_name(actor), "bank_line_attachment_deleted", "bank_statement_line", line_id,
+                {"attachment_id": att_id})
     return res
 
 

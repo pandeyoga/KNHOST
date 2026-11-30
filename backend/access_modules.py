@@ -756,8 +756,10 @@ SENSITIVE_ACTIONS[("tax_remittance", "post")] = "menyetor pajak dari kas/bank da
 SENSITIVE_ACTIONS[("tax_remittance", "void")] = "menyetor pajak dari kas/bank dan membatalkan setorannya"
 # G3-E1 (RB-1) — catat dari mutasi bank (modul Kas, Bank & Kasus Keuangan).
 RESOURCE_LABEL["bank_line"] = "Catat dari Mutasi Bank"
-ACTION_LABEL.update({"bank_line.post": "Catat biaya, bunga, pendapatan lain, dan prive langsung dari mutasi bank"})
+ACTION_LABEL.update({"bank_line.post": "Catat biaya, bunga, pendapatan lain, dan prive langsung dari mutasi bank",
+                     "bank_line.approve": "Setujui atau tolak pengajuan catat dari mutasi di atas batas"})
 SENSITIVE_ACTIONS[("bank_line", "post")] = "membebankan uang yang sudah keluar dari bank ke akun beban atau prive"
+SENSITIVE_ACTIONS[("bank_line", "approve")] = "membebankan uang yang sudah keluar dari bank ke akun beban atau prive"
 # G2-E (MK-3, O11-3) — SPK makloon menyimpang dari rantai artikel saat `makloon.rantai_artikel` = "block" (modul Pemasok &
 # Makloon, sumber daya `makloon_order`).
 ACTION_LABEL.update({"makloon_order.deviate_route": "Menyimpang dari rute artikel (alasan wajib)"})

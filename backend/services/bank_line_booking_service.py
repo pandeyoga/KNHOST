@@ -40,13 +40,13 @@ LETAK_PENGATURAN = "Pengaturan › Bank & uang yang nyangkut › Catat dari muta
 #: jenis (id kas tetap `cash_ledger.cash_id("bank_statement_line", id baris, arah, seq)`). Biaya bank & bunga memakai
 #: `seq="charge"` dan kategori jalur lama `book_charge` supaya kasnya identik dengan yang sudah tercatat.
 JENIS: Dict[str, Dict[str, Any]] = {
-    "biaya_bank": {"label": "Biaya bank", "arah": "out", "golongan": "langsung", "kind": "charge", "seq": "charge",
+    "biaya_bank": {"label": "Biaya bank", "arah": "out", "golongan": "langsung", "dua_orang": True, "kind": "charge", "seq": "charge",
                    "kategori": "biaya administrasi bank", "akun": ("peta", "kas_bank.beban_bank"),
                    "keterangan": "Biaya administrasi atau transfer yang dipotong bank."},
-    "biaya": {"label": "Biaya (pilih akun)", "arah": "out", "golongan": "langsung", "seq": "biaya",
+    "biaya": {"label": "Biaya (pilih akun)", "arah": "out", "golongan": "langsung", "dua_orang": True, "seq": "biaya",
               "kategori": "biaya dari mutasi", "akun": ("daftar", KUNCI_AKUN_KELUAR), "tipe_akun": "expense",
               "keterangan": "Listrik, sewa, jasa, dan biaya lain yang dibayar dari rekening ini."},
-    "prive": {"label": "Prive (diambil pemilik)", "arah": "out", "golongan": "langsung", "seq": "prive",
+    "prive": {"label": "Prive (diambil pemilik)", "arah": "out", "golongan": "langsung", "dua_orang": True, "seq": "prive",
               "kategori": "prive", "akun": ("peta", "ekuitas.prive"),
               "keterangan": "Uang perusahaan yang diambil pemilik."},
     "bunga": {"label": "Bunga / jasa giro", "arah": "in", "golongan": "langsung", "kind": "interest", "seq": "charge",
@@ -86,6 +86,11 @@ PESAN_NANTI = ("Belum tersedia: tagihan biaya dengan pemasok tercatat menyusul. 
 PESAN_DAFTAR_KOSONG = ("Daftar akun {apa} untuk catat dari mutasi belum diisi untuk {pt}. Minta Finance mengisinya di "
                        f"{LETAK_PENGATURAN}.")
 STATUS_BARIS = {"matched": "sudah dicocokkan", "holding": "sudah dititipkan", "ignored": "diabaikan"}
+#: Aksi kontrol dua orang (`kontrol_aksi.py`, `config_catalog_kontrol.py`) — beban dari mutasi bank keluar.
+AKSI = "catat_mutasi"
+MENUNGGU = "menunggu"
+PESAN_ADA_AJUAN = ("Mutasi ini punya pengajuan pencatatan yang menunggu persetujuan. Setujui, tolak, atau batalkan "
+                   "pengajuannya dulu.")
 SETOR_GAJI = ({"kode": "bpjs", "nama": "BPJS"}, {"kode": "pph21", "nama": "PPh 21"})
 
 
@@ -254,14 +259,26 @@ async def pilihan(line_id: str, actor: Dict[str, Any], entity_ids: Optional[List
     if ln.get("status") in STATUS_BARIS:
         alasan_baris = f"Mutasi ini {STATUS_BARIS[ln['status']]}."
     acc = await db.bank_accounts.find_one({"id": ln.get("bank_account_id")}, {"_id": 0, "name": 1}) or {}
+    aj = ln.get("ajuan_catat") or {}
+    if not alasan_baris and aj.get("status") == MENUNGGU:
+        alasan_baris = PESAN_ADA_AJUAN
     jenis = [await _satu_pilihan(j, ln, ent, actor, alasan_baris) for j in URUTAN if _arah_cocok(j, arah)]
+    from services import dual_control
+    dua = await dual_control.butuh_orang_kedua(AKSI, ent, _r(ln.get("amount")))
+    for row in jenis:
+        kena = bool(JENIS[row["id"]].get("dua_orang"))
+        row["dua_orang"] = kena and dua
+        row["lampiran_wajib"] = kena and await wajib_lampiran(ent, dua)
     return {
         "line": {"id": ln["id"], "amount": _r(ln.get("amount")), "direction": arah, "stmt_date": ln.get("stmt_date"),
                  "description": ln.get("description") or "", "entity_id": ent, "entity_name": await _nama_pt(ent),
                  "bank_account_id": ln.get("bank_account_id"), "bank_account_name": acc.get("name") or "",
                  "status": ln.get("status")},
         "jenis": jenis, "alasan_baris": alasan_baris,
-        "batas": {"f8": await batas_f8(ent)},
+        "batas": {"f8": await batas_f8(ent),
+                  "orang_kedua": (await dual_control.nilai_aksi(AKSI, ent))["batas_nominal"]},
+        "ajuan": aj if aj.get("status") == MENUNGGU else None,
+        "lampiran": [_lampiran_publik(a) for a in ln.get("lampiran_catat") or []],
     }
 
 
@@ -277,6 +294,10 @@ def _pesan_http(exc: Exception) -> str:
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 class CatatConflict(HoldingConflict):
     """Keadaan/pengaturan menahan pencatatan (router → 409, pola `HoldingConflict`). Pesan siap tampil."""
+
+
+class CatatNotFound(ValueError):
+    """Lampiran tidak ada (router → 404)."""
 
 
 EPS = 0.005
@@ -435,7 +456,8 @@ async def _tautkan_langsung(lid: str, cdoc: Dict[str, Any], niat: Dict[str, Any]
 
 async def bukukan_langsung(ln: Dict[str, Any], niat: Dict[str, Any], actor_name: str, *, pembuat: str = "",
                            ekstra: Optional[Dict[str, Any]] = None,
-                           syarat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                           syarat: Optional[Dict[str, Any]] = None,
+                           akhir: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """KLAIM baris → kas + jurnal → tautan → SELESAI. Gagal di tengah → klaim dicabut (bisa diulang tanpa admin);
     kas yang sudah tercatat dipakai ulang saat diulang (id tetap)."""
     from core_utils import now_iso, safe_doc
@@ -450,7 +472,10 @@ async def bukukan_langsung(ln: Dict[str, Any], niat: Dict[str, Any], actor_name:
     except Exception:
         await _saga.release("bank_statement_lines", lid, token)
         raise
-    await db.bank_statement_lines.update_one({"id": lid}, _saga.finish_set({"updated_at": now_iso()}))
+    selesai = _saga.finish_set({"updated_at": now_iso()})
+    for op, isi in (akhir or {}).items():   # mis. pengajuan dicabut + riwayatnya, dalam tulisan akhir yang sama
+        selesai.setdefault(op, {}).update(isi)
+    await db.bank_statement_lines.update_one({"id": lid}, selesai)
     out = safe_doc(await db.bank_statement_lines.find_one({"id": lid}, {"_id": 0}))
     return {**out, "hasil": "dicatat", "jenis": niat["jenis"], "kind": niat["kind"], "label": niat["label"],
             "cash_number": charge["cash_number"], "je_number": charge["je_number"],
@@ -470,11 +495,234 @@ async def catat(line_id: str, isi: Dict[str, Any], actor: Dict[str, Any], entity
     await tolak_tanpa_izin(jenis, actor)
     ln = await brs._line(line_id, entity_ids)
     ent = await _ent_baris(ln, entity_ids, active_entity)
-    nama = (actor or {}).get("name") or (actor or {}).get("email") or ""
     if JENIS[jenis]["golongan"] == "langsung":
-        niat = await periksa_langsung(ln, jenis, isi or {}, ent)
-        return await bukukan_langsung(ln, niat, nama)
+        return await catat_langsung(ln, jenis, isi or {}, actor, ent)
     raise ValueError(PESAN_JENIS)
+
+
+def _nama(actor: Dict[str, Any]) -> str:
+    return (actor or {}).get("name") or (actor or {}).get("email") or ""
+
+
+def _tolak_bila_ada_ajuan(ln: Dict[str, Any], jenis: str = "",
+                          isi: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """Pengajuan yang menunggu menahan pencatatan lain di baris itu (409). Kiriman ulang yang SAMA (jenis, akun) →
+    pengajuan itu dikembalikan (jawaban sama, tanpa pengajuan kedua)."""
+    aj = ln.get("ajuan_catat") or {}
+    if aj.get("status") != MENUNGGU:
+        return None
+    kode = str((isi or {}).get("account_code") or "").strip()
+    if jenis and aj.get("jenis") == jenis and (aj.get("akun_dipilih") or "") == kode:
+        return aj
+    raise CatatConflict(PESAN_ADA_AJUAN)
+
+
+async def catat_langsung(ln: Dict[str, Any], jenis: str, isi: Dict[str, Any], actor: Dict[str, Any],
+                         ent: str) -> Dict[str, Any]:
+    """Jenis langsung: PERIKSA → bukti wajib → di atas batas orang kedua → PENGAJUAN tanpa kas; selain itu catat.
+    Dipakai juga pintasan lama `bank_recon_service.book_charge`."""
+    from core_utils import rupiah, safe_doc
+    from services import dual_control
+    sama = _tolak_bila_ada_ajuan(ln, jenis, isi)
+    if sama is not None:
+        return {**safe_doc(ln), "hasil": "diajukan", "jenis": jenis, "pesan": _pesan_diajukan(sama)}
+    niat = await periksa_langsung(ln, jenis, isi, ent)
+    kena = bool(JENIS[jenis].get("dua_orang"))
+    dua = kena and await dual_control.butuh_orang_kedua(AKSI, ent, niat["amount"])
+    if kena and await wajib_lampiran(ent, dua) and not (ln.get("lampiran_catat") or []):
+        sebab = (f"nominal {rupiah(niat['amount'])} perlu persetujuan orang kedua" if dua
+                 else f"{await _nama_pt(ent)} mewajibkan bukti untuk setiap pencatatan dari mutasi")
+        raise ValueError(f"Lampirkan bukti transfer atau nota dulu: {sebab}. Unggah lewat Lampiran di pop-up Catat "
+                         "dari mutasi.")
+    if dua:
+        return await ajukan(ln, niat, str(isi.get("account_code") or "").strip(), actor)
+    return await bukukan_langsung(ln, niat, _nama(actor),
+                                  ekstra={"lampiran": [a["id"] for a in ln.get("lampiran_catat") or []]})
+
+
+def _pesan_diajukan(aj: Dict[str, Any]) -> str:
+    from core_utils import rupiah
+    return (f"{aj.get('label')} {rupiah(aj.get('nominal'))} diajukan: kas dan jurnalnya tercatat sesudah disetujui "
+            "orang lain yang berizin.")
+
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+#  ORANG KEDUA (keputusan pemilik O5-1, O0-1) — pengajuan di baris mutasi, tanpa kas sampai disetujui
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+async def ajukan(ln: Dict[str, Any], niat: Dict[str, Any], akun_dipilih: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Simpan niat pencatatan sebagai `ajuan_catat` di baris (CAS: baris belum cocok, tanpa pengajuan, tidak sedang
+    diproses). Penilaian "butuh orang kedua" DIBEKUKAN di pengajuan (pola pengajuan kas keluar §7.8.3)."""
+    from core_utils import new_id, now_iso, safe_doc
+    from services import atomic_claim as _saga
+    aj = {"id": new_id("cdma"), "status": MENUNGGU, "jenis": niat["jenis"], "label": niat["label"],
+          "account_code": niat["account_code"], "account_name": niat["account_name"], "akun_dipilih": akun_dipilih,
+          "nominal": niat["amount"], "note": niat["note"], "dua_orang": True,
+          "lampiran": [a["id"] for a in ln.get("lampiran_catat") or []],
+          "diajukan_oleh": _nama(actor), "diajukan_oleh_id": (actor or {}).get("id", ""), "diajukan_pada": now_iso()}
+    res = await db.bank_statement_lines.update_one(
+        {"id": ln["id"], "status": "unmatched", "ajuan_catat.status": {"$ne": MENUNGGU},
+         _saga.LOCK: {"$exists": False}},
+        {"$set": {"ajuan_catat": aj, "updated_at": now_iso()}})
+    if not res.modified_count:
+        raise CatatConflict("Mutasi ini baru saja diubah proses lain. Muat ulang lalu ulangi.")
+    out = safe_doc(await db.bank_statement_lines.find_one({"id": ln["id"]}, {"_id": 0}))
+    return {**out, "hasil": "diajukan", "jenis": niat["jenis"], "label": niat["label"], "pesan": _pesan_diajukan(aj)}
+
+
+async def _ajuan(line_id: str, entity_ids: Optional[List[str]]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    from services import bank_recon_service as brs
+    ln = await brs._line(line_id, entity_ids)
+    aj = ln.get("ajuan_catat") or {}
+    if aj.get("status") != MENUNGGU:
+        raise CatatConflict("Tidak ada pengajuan pencatatan yang menunggu di mutasi ini. Muat ulang.")
+    return ln, aj
+
+
+def _dok_kontrol(ln: Dict[str, Any], aj: Dict[str, Any], ent: str) -> Dict[str, Any]:
+    from core_utils import rupiah
+    return {"id": ln["id"], "number": f"Mutasi {ln.get('stmt_date') or ''} {rupiah(aj.get('nominal'))}",
+            "entity_id": ent, "created_by": aj.get("diajukan_oleh"), "created_by_id": aj.get("diajukan_oleh_id")}
+
+
+def _riwayat(aj: Dict[str, Any], status: str, actor: Dict[str, Any], alasan: str = "") -> Dict[str, Any]:
+    from core_utils import now_iso
+    return {**aj, "status": status, "diputus_oleh": _nama(actor), "diputus_oleh_id": (actor or {}).get("id", ""),
+            "diputus_pada": now_iso(), "alasan": alasan}
+
+
+async def setujui(line_id: str, actor: Dict[str, Any], entity_ids: Optional[List[str]] = None,
+                  active_entity: str = "") -> Dict[str, Any]:
+    """Orang kedua menyetujui: pengaju tidak boleh (`dual_control.tolak_bila_pelaku_sama`, penilaian dibekukan) kecuali
+    lewat izin putus sendiri / satu-satunya pemegang izin (tercatat). PERIKSA ulang (periode, akun, F8) → kas + jurnal
+    atas nama PENGAJU → tautan; pengajuan dicabut dalam tulisan akhir yang sama."""
+    from core_utils import now_iso
+    from services import dual_control
+    ln, aj = await _ajuan(line_id, entity_ids)
+    ent = await _ent_baris(ln, entity_ids, active_entity)
+    await dual_control.tolak_bila_pelaku_sama("catat_mutasi", _dok_kontrol(ln, aj, ent), actor, ent,
+                                              nominal=_r(aj.get("nominal")),
+                                              pengaju=[aj.get("diajukan_oleh_id"), aj.get("diajukan_oleh")],
+                                              dua_orang=True)
+    niat = await periksa_langsung(ln, aj["jenis"], {"account_code": aj.get("akun_dipilih") or "",
+                                                    "note": aj.get("note") or ""}, ent)
+    if abs(niat["amount"] - _r(aj.get("nominal"))) > EPS:
+        raise CatatConflict("Nominal mutasi berbeda dengan pengajuannya. Tolak pengajuan ini lalu ajukan lagi.")
+    ekstra = {"diajukan_oleh": aj.get("diajukan_oleh"), "diajukan_oleh_id": aj.get("diajukan_oleh_id"),
+              "disetujui_oleh": _nama(actor), "disetujui_oleh_id": (actor or {}).get("id", ""),
+              "disetujui_pada": now_iso(), "lampiran": list(aj.get("lampiran") or [])}
+    out = await bukukan_langsung(ln, niat, _nama(actor), pembuat=aj.get("diajukan_oleh") or "", ekstra=ekstra,
+                                 syarat={"ajuan_catat.id": aj["id"], "ajuan_catat.status": MENUNGGU},
+                                 akhir={"$unset": {"ajuan_catat": ""},
+                                        "$push": {"ajuan_catat_riwayat": _riwayat(aj, "disetujui", actor)}})
+    out.pop("ajuan_catat", None)
+    return out
+
+
+async def tolak(line_id: str, alasan: str, actor: Dict[str, Any],
+                entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Tolak pengajuan (alasan ≥ `payment.alasan_min_huruf` huruf PT baris; pengaju memakai Batal). Baris kembali bisa
+    dicatat."""
+    from input_rules import count_letters
+    from services import dual_control
+    from services.nilai_pengaturan import nilai
+    ln, aj = await _ajuan(line_id, entity_ids)
+    ent = await _ent_baris(ln, entity_ids)
+    if dual_control.pelaku_sama({}, actor, [aj.get("diajukan_oleh_id"), aj.get("diajukan_oleh")]):
+        raise HTTPException(status_code=403, detail="Pengajuan ini Anda ajukan sendiri, jadi tidak bisa Anda tolak. "
+                                                    "Pakai Batalkan pengajuan bila tidak jadi.")
+    teks = (alasan or "").strip()
+    n = int(await nilai("payment.alasan_min_huruf", ent))
+    if count_letters(teks) < n:
+        raise ValueError(f"Alasan penolakan wajib diisi (minimal {n} huruf).")
+    return await _cabut_ajuan(ln, aj, _riwayat(aj, "ditolak", actor, teks[:500]))
+
+
+async def batal_ajuan(line_id: str, actor: Dict[str, Any], entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Pengaju membatalkan pengajuannya sendiri (orang lain memakai Tolak)."""
+    from services import dual_control
+    ln, aj = await _ajuan(line_id, entity_ids)
+    if not dual_control.pelaku_sama({}, actor, [aj.get("diajukan_oleh_id"), aj.get("diajukan_oleh")]):
+        raise HTTPException(status_code=403, detail="Hanya pengajunya yang bisa membatalkan pengajuan ini. Orang lain "
+                                                    "yang berizin memakai Tolak.")
+    return await _cabut_ajuan(ln, aj, _riwayat(aj, "dibatalkan", actor))
+
+
+async def _cabut_ajuan(ln: Dict[str, Any], aj: Dict[str, Any], riwayat: Dict[str, Any]) -> Dict[str, Any]:
+    from core_utils import now_iso, safe_doc
+    from services import atomic_claim as _saga
+    res = await db.bank_statement_lines.update_one(
+        {"id": ln["id"], "ajuan_catat.id": aj["id"], "ajuan_catat.status": MENUNGGU, _saga.LOCK: {"$exists": False}},
+        {"$unset": {"ajuan_catat": ""}, "$push": {"ajuan_catat_riwayat": riwayat}, "$set": {"updated_at": now_iso()}})
+    if not res.modified_count:
+        raise CatatConflict("Pengajuan ini baru saja diputus proses lain. Muat ulang.")
+    return safe_doc(await db.bank_statement_lines.find_one({"id": ln["id"]}, {"_id": 0}))
+
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+#  BUKTI (lampiran) di baris mutasi — keputusan pemilik O5-5
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+def _lampiran_publik(a: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: a.get(k) for k in ("id", "filename", "content_type", "size", "uploaded_by", "uploaded_at")}
+
+
+async def tambah_lampiran(line_id: str, filename: str, content_type: str, data: bytes, actor: Dict[str, Any],
+                          entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Unggah bukti transfer/nota ke baris yang belum cocok (JPG, PNG, WEBP, GIF, PDF; batas `storage_service`)."""
+    from core_utils import new_id, now_iso
+    from services import bank_recon_service as brs
+    from services import storage_service as storage
+    ln = await brs._line(line_id, entity_ids)
+    if ln.get("status") != "unmatched":
+        raise ValueError(PESAN_STATUS.get(ln.get("status") or "", "Mutasi ini tidak bisa diberi lampiran."))
+    ct = storage.validate_upload(filename, content_type, len(data), data[:16])   # ValueError berpesan → 400
+    att_id = new_id("att")
+    path = f"bank_statement_lines/{line_id}/{att_id}.{storage.ext_of(filename)}"
+    await storage.put_object(path, data, ct)
+    att = {"id": att_id, "filename": filename or "lampiran", "content_type": ct, "size": len(data), "path": path,
+           "uploaded_by": _nama(actor), "uploaded_by_id": (actor or {}).get("id", ""), "uploaded_at": now_iso()}
+    res = await db.bank_statement_lines.update_one({"id": line_id, "status": "unmatched"},
+                                                   {"$push": {"lampiran_catat": att},
+                                                    "$set": {"updated_at": now_iso()}})
+    if not res.modified_count:
+        try:
+            await storage.delete_object(path)
+        except Exception:  # noqa: BLE001
+            pass
+        raise CatatConflict("Mutasi ini baru saja dicocokkan proses lain. Muat ulang.")
+    return _lampiran_publik(att)
+
+
+async def ambil_lampiran(line_id: str, att_id: str, entity_ids: Optional[List[str]] = None):
+    """→ (lampiran, isi berkas). Tidak ada → `CatatNotFound` (404)."""
+    from services import bank_recon_service as brs
+    from services import storage_service as storage
+    ln = await brs._line(line_id, entity_ids)
+    att = next((a for a in ln.get("lampiran_catat") or [] if a.get("id") == att_id), None)
+    if not att:
+        raise CatatNotFound("Lampiran tidak ditemukan.")
+    try:
+        data, _ = await storage.get_object(att["path"])
+    except (FileNotFoundError, ValueError) as exc:
+        raise CatatNotFound("Berkas lampiran tidak ditemukan di penyimpanan.") from exc
+    return att, data
+
+
+async def hapus_lampiran(line_id: str, att_id: str, actor: Dict[str, Any],
+                         entity_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Hapus bukti selama baris belum dicatat dan tidak ada pengajuan yang menunggu (bukti pengajuan tetap utuh)."""
+    from core_utils import now_iso, safe_doc
+    from services import bank_recon_service as brs
+    ln = await brs._line(line_id, entity_ids)
+    if not any(a.get("id") == att_id for a in ln.get("lampiran_catat") or []):
+        raise CatatNotFound("Lampiran tidak ditemukan.")
+    if ln.get("status") != "unmatched" or (ln.get("ajuan_catat") or {}).get("status") == MENUNGGU:
+        raise CatatConflict("Lampiran hanya bisa dihapus sebelum mutasi dicatat atau diajukan.")
+    res = await db.bank_statement_lines.update_one(
+        {"id": line_id, "status": "unmatched", "ajuan_catat.status": {"$ne": MENUNGGU}},
+        {"$pull": {"lampiran_catat": {"id": att_id}}, "$set": {"updated_at": now_iso()}})
+    if not res.modified_count:
+        raise CatatConflict("Mutasi ini baru saja diubah proses lain. Muat ulang.")
+    return safe_doc(await db.bank_statement_lines.find_one({"id": line_id}, {"_id": 0}))
 
 
 # ── Ulang dari Posting Gagal ─────────────────────────────────────────────────────────────────────────────────────────

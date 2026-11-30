@@ -523,7 +523,7 @@ async def migrate_pk22_payroll_permission() -> Dict[str, Any]:
 
 G3E1_MIGRATION_ID = "g3e1:izin-catat-mutasi"
 #: G3-E1 — izin lama → izin baru "Catat dari mutasi" (keputusan M44: pemegang izin lama otomatis mendapatkannya).
-G3E1_TURUNAN = ((("cash", "create"), ("bank_line", "post")),)
+G3E1_TURUNAN = ((("cash", "create"), ("bank_line", "post")), (("cash", "approve"), ("bank_line", "approve")))
 
 
 async def migrate_g3e1_bank_line_permission() -> Dict[str, Any]:

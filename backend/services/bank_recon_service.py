@@ -1119,8 +1119,10 @@ async def auto_match(bank_account_id: str, entity_ids: Optional[List[str]] = Non
         cfg["window_days"] = int(window_days)
     if amount_tol is not None:
         cfg["amount_tol"] = float(amount_tol)
+    # G3-E1 — baris yang punya pengajuan "catat dari mutasi" menunggu orang kedua tidak dicocokkan otomatis.
     lines = await db.bank_statement_lines.find(
-        {"bank_account_id": bank_account_id, "status": "unmatched", **_scope_q(entity_ids)},
+        {"bank_account_id": bank_account_id, "status": "unmatched", "ajuan_catat.status": {"$ne": "menunggu"},
+         **_scope_q(entity_ids)},
         {"_id": 0}).to_list(20000)
     await _isi_hits(lines)   # PM-T3 — mutasi lama tanpa `pay_code_hits` dihitung di memori
     txns = await _candidate_txns(bank_account_id, entity_ids)
@@ -1347,7 +1349,7 @@ CHARGE_KINDS: Dict[str, Tuple[str, str, str]] = {
 }
 
 
-async def book_charge(line_id: str, kind: str, note: str, actor: str,
+async def book_charge(line_id: str, kind: str, note: str, actor: Any,
                       entity_ids: Optional[List[str]] = None,
                       active_entity: str = "") -> Dict[str, Any]:
     """Bukukan baris rekening koran yang tidak punya pasangan di buku.
@@ -1364,7 +1366,8 @@ async def book_charge(line_id: str, kind: str, note: str, actor: str,
 
     G3-E1 (RB-1) — jalur ini kini satu dengan "Catat dari mutasi" (`bank_line_booking_service`, jenis `biaya_bank` /
     `bunga`): pemeriksaan (periode, akun, baris jurnal) sebelum tulisan, kas ber-id tetap (`seq="charge"`, kategori
-    lama — jurnal identik), dan aturan orang kedua & lampiran yang sama. `actor` = nama pelaku (bentuk lama).
+    lama — jurnal identik), dan aturan orang kedua & lampiran yang sama (di atas batas → pengajuan, `hasil="diajukan"`).
+    `actor` = akun pelaku (dict) atau namanya saja (bentuk lama).
     """
     kind = (kind or "").strip().lower()
     if kind not in CHARGE_KINDS:
@@ -1374,8 +1377,8 @@ async def book_charge(line_id: str, kind: str, note: str, actor: str,
     ln = await _line(line_id, entity_ids)
     ent = await cdm._ent_baris(ln, entity_ids, active_entity)
     jenis = "biaya_bank" if kind == "charge" else "bunga"
-    niat = await cdm.periksa_langsung(ln, jenis, {"note": note}, ent)
-    return await cdm.bukukan_langsung(ln, niat, actor)
+    pelaku = actor if isinstance(actor, dict) else {"id": "", "name": actor or ""}
+    return await cdm.catat_langsung(ln, jenis, {"note": note}, pelaku, ent)
 
 
 async def _reverse_charge(line: Dict[str, Any], actor: str) -> None:
