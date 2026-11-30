@@ -420,3 +420,22 @@ async def test_R1_T5I1_klaim_kas_ke_bukti_batal_dianggap_bebas(klien, db, pt):
     r = await klien.post(BK, headers={**pt["h"], "Idempotency-Key": "g5cr1-bebas"}, json={"cash_ids": [k["id"]]})
     assert r.status_code == 200 and r.json()["status"] == "aktif", r.text
 
+# ── T5 I-2 — bukti yang sudah ada tidak dikembalikan ke pengguna PT lain ──────────────────────────────────────────────
+async def test_R1_T5I2_lintas_pt_lewat_bukti_yang_sudah_ada_404(klien, db, pt, akun, sesi, peran_tanpa_acuan):
+    """Probe P2 peninjau: kas PT A sudah berbukti; pengguna yang hanya ber-PT B mengirim id kas itu → dulu 200 berisi bukti
+    PT A. Kini 404 (sama dengan GET rincian)."""
+    k = await _kas_manual(klien, pt["h"], 77_000)
+    b = (await klien.post(BK, headers={**pt["h"], "Idempotency-Key": "g5cr1-x1"}, json={"cash_ids": [k["id"]]})).json()
+    rid = await peran_tanpa_acuan({"cash_voucher": ["view", "create"], "cash": ["view"]}, label="Kasir PT B R1")
+    u = await akun(rid, entitas=(pt["b"],))
+    h = await sesi(u, entitas=pt["b"])
+    r = await klien.post(BK, headers={**h, "Idempotency-Key": "g5cr1-x2"}, json={"cash_ids": [k["id"]]})
+    assert r.status_code == 404 and b["number"] not in r.text, r.text
+    assert (await klien.get(f"{BK}/{b['id']}", headers=h)).status_code == 404
+    from services import cash_voucher_service as cvs   # cabang gabungan berkunci: bukti PT A tidak bocor ke PT B
+    ka = await _kas_manual(klien, pt["h"], 78_000)
+    kb = await _kas_manual(klien, pt["h"], 79_000)
+    g = await cvs.buat([ka["id"], kb["id"]], {"id": "uji", "name": "Uji"}, [pt["id"]], idem_key="g5cr1-x3")
+    with pytest.raises(HTTPException) as exc:
+        await cvs.buat([ka["id"], kb["id"]], {"id": "uji", "name": "Uji"}, [pt["b"]], idem_key="g5cr1-x3")
+    assert exc.value.status_code == 404 and g["number"] not in str(exc.value.detail)

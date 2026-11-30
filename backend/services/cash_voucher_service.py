@@ -202,6 +202,9 @@ async def buat(cash_ids: List[str], actor: Dict[str, Any], entity_ids: List[str]
         mode = "gabung"
     ada = await db[COLL].find_one({"id": vid}, {"_id": 0})
     if ada and ada.get("status") == AKTIF:
+        # G5-C R1 (T5 I-2) — bukti yang sudah ada hanya dikembalikan dalam cakupan PT pengguna (sama dengan GET rincian).
+        if (ada.get("entity_id") or "") not in (entity_ids or []):
+            raise _galat(404, PESAN_KAS_TIDAK_ADA.format(id=ids[0]))
         return _bentuk(ada)
     kas = await _kas_sah(ids, entity_ids, vid)
     # ── KLAIM tiap kas (bersyarat: belum di bukti lain) ──
