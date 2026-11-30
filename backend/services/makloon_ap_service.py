@@ -434,14 +434,16 @@ async def putus_selisih(mko_id: str, seq: int, bill_id: str, *, setuju: bool, ac
             upd["$set"]["steps.$.service_invoice_status"] = "menunggu_faktur"
         await db.makloon_orders.update_one({"id": mko_id, "steps.seq": int(seq)}, upd)
         return {"bill_id": bill["id"], "status": "awaiting_invoice", "keputusan": "ditolak"}
-    await _dc.tolak_bila_pelaku_sama(
-        AKSI_KONTROL, {**rq, "id": bill["id"], "number": bill.get("bill_number") or "", "entity_id": eid}, actor, eid,
-        nominal=abs(float(rq.get("amount") or 0)), pengaju=[rq.get("requested_by_id"), rq.get("requested_by")],
-        dua_orang=_dc.dua_orang_dari(rq.get("kontrol_potret")), tindakan="approve")
+    # PERIKSA dulu (tanpa tulisan): periode tanggal faktur, pembagian menurut keadaan roll sekarang, akun selisih (H4).
     await periksa_periode_dokumen_409(eid, rq.get("invoice_date") or None, jenis="faktur jasa makloon")
     iv = await _siapkan_selisih(order, step, bill, selisih=float(rq["amount"]), net=float(rq["net_amount"]),
                                 tol=float(rq.get("tolerance_pct") or 0), jalur="disetujui",
                                 tanggal=rq.get("invoice_date") or "")
+    # Kontrol dua orang sesudah PERIKSA: jejak "putus sendiri" hanya tercatat untuk keputusan yang benar-benar dijalankan.
+    await _dc.tolak_bila_pelaku_sama(
+        AKSI_KONTROL, {**rq, "id": bill["id"], "number": bill.get("bill_number") or "", "entity_id": eid}, actor, eid,
+        nominal=abs(float(rq.get("amount") or 0)), pengaju=[rq.get("requested_by_id"), rq.get("requested_by")],
+        dua_orang=_dc.dua_orang_dari(rq.get("kontrol_potret")), tindakan="approve")
     iv.update({"alasan": rq.get("alasan") or "", "diajukan_oleh": rq.get("requested_by") or "",
                "disetujui_oleh": actor.get("name", ""), "disetujui_pada": now, "catatan": catatan})
     out = await _jalankan_cocok(
