@@ -698,13 +698,21 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
     from services import ap_payment_service as aps
     from services import payment_variance_service as pvs
     vdecision = payload.variance or {}
+    line_id = (payload.bank_line_id or "").strip()
+    klaim = await _klaim_mutasi_bayar(request, line_id, payload) if line_id else ""
     try:
         res = await aps.pay_payable(
             kind="vendor_bill", target_id=bill_id, actor=actor, amount=payload.amount, paid_at=payload.paid_at,
             bank_account_id=payload.bank_account_id, method=payload.method, notes=payload.notes,
-            idempotency_key=(request.headers.get("Idempotency-Key") or "").strip(), variance=vdecision)
-    except aps.ApPaymentError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
+            idempotency_key=(request.headers.get("Idempotency-Key") or "").strip(), variance=vdecision,
+            bank_line_id=line_id)
+    except BaseException as exc:
+        if klaim:
+            from services import bank_recon_service as _brs
+            await _brs.lepas_klaim_bayar(line_id, klaim)
+        if isinstance(exc, aps.ApPaymentError):
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail()) from exc
+        raise
     intent = res["intent"]
     assessment = intent.get("assessment") or {}
     decision = None
@@ -721,19 +729,54 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
             # Uang sudah keluar — keputusan yang gagal tidak boleh membatalkannya; catat sebabnya.
             await db.vendor_bills.update_one({"id": bill_id}, {"$push": {"timeline": timeline_entry(
                 "variance_failed", "Keputusan selisih gagal", actor["name"], str(exc))}})
+    tautan: Dict[str, Any] = {}
+    if klaim:   # tinjauan akhir G3 (U-I2) — tautan dengan kunci yang sama; gagal ≠ batal bayar (uang sudah sah)
+        from services import bank_recon_service as _brs
+        kas_id = (res.get("cash_transaction") or {}).get("id") or intent.get("cash_txn_id") or ""
+        if kas_id:
+            tautan = await _brs.tautkan_bayar_dari_mutasi(
+                line_id, kas_id, actor.get("name", ""), klaim, await _cakupan(request),
+                dokumen=f"tagihan {bill.get('bill_number') or ''}".strip())
+        else:
+            await _brs.lepas_klaim_bayar(line_id, klaim)
+            tautan = {"bank_line": None, "bank_line_error": "Pembayaran tercatat tanpa kas, jadi mutasi bank tidak "
+                                                            "ditautkan."}
     updated = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     if not res["replayed"]:
         await audit(actor["name"], "vendor_bill_payment", "vendor_bill", bill_id,
                     {"bill_number": bill.get("bill_number"), "amount": intent.get("amount"),
                      "advance": intent.get("advance_amount"), "cash": intent.get("cash_txn_number"),
-                     "payment_intent": intent["id"], "variance": (decision or {}).get("kind", "")})
+                     "payment_intent": intent["id"], "variance": (decision or {}).get("kind", ""),
+                     **({"line_id": line_id, "linked": bool(tautan.get("bank_line"))} if line_id else {})})
     out = _hydrate(safe_doc(updated))
+    if line_id:
+        out.update(tautan)
     out["variance_assessment"] = assessment
     if decision:
         out["variance_decision"] = decision
     out["payment_intent"] = aps.intent_summary(intent)
-    out["warning"] = res["warning"]
+    out["warning"] = " ".join(x for x in (res["warning"], tautan.get("bank_line_error") or "") if x)
     return out
+
+
+async def _cakupan(request: Request) -> List[str]:
+    from entity_scope import resolve_scope_ids
+    return resolve_scope_ids(await entity_ctx(request))
+
+
+async def _klaim_mutasi_bayar(request: Request, line_id: str, payload: VendorBillPaymentCreate) -> str:
+    """Tinjauan akhir G3 (U-I2) — bayar tagihan dari mutasi: PERIKSA (status, arah keluar, rekening & nominal = mutasi,
+    tidak tertahan "catat dari mutasi") + KLAIM `match_lock` baris sebelum uang bergerak. → kunci. Ditolak tanpa tulisan:
+    tertahan / sedang dipegang proses lain → 409, isian tidak sesuai → 400."""
+    from services import bank_recon_service as _brs
+    try:
+        _ln, op = await _brs.klaim_bayar_dari_mutasi(line_id, await _cakupan(request), untuk="tagihan pemasok",
+                                                     rekening=payload.bank_account_id, nominal=payload.amount)
+    except _brs.HoldingConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return op
 
 
 @router.post("/vendor-bills/{bill_id}/payments/{payment_id}/void")

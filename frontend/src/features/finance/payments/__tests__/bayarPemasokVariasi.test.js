@@ -134,3 +134,35 @@ test("form — koma sen & spasi ribuan terbaca; lebih bayar → tombol mati bera
   expect(posts).toHaveLength(1);
   expect(posts[0][1].amount).toBe(1864000);
 });
+
+// Tinjauan akhir G3 (U-I2) — bayar tagihan dari baris mutasi: server memeriksa & mengklaim kunci baris lalu menautkan
+// dalam SATU permintaan; layar tidak lagi membayar dulu lalu mencocokkan sendiri.
+test("dari mutasi — tagihan: satu POST bayar membawa bank_line_id, tanpa POST cocok dari layar; pesan dari server", async () => {
+  routeBill();
+  const preset = { amount: 1864800, date: "2026-11-10", accountId: "rek_a" };
+  const gagal = "Pembayaran tagihan VB-1 sudah tercatat, tetapi mutasi bank belum tertaut: x. Tautkan di Rekonsiliasi.";
+  for (const [jawab, harap] of [
+    [{ id: "vb1", status: "paid", payments: [], bank_line: { id: "bl1", status: "matched" }, bank_line_error: "", warning: "" },
+      /LUNAS\. Baris mutasi ditautkan ke kas pembayarannya\.$/],
+    [{ id: "vb1", status: "paid", payments: [], bank_line: null, bank_line_error: gagal, warning: gagal },
+      /LUNAS\. Pembayaran tagihan VB-1 sudah tercatat, tetapi mutasi bank belum tertaut: x\. Tautkan di Rekonsiliasi\.$/],
+  ]) {
+    mockPost.mockReset();
+    mockPost.mockResolvedValue({ data: jawab });
+    const onPaid = jest.fn();
+    await mount(<PaySupplierModal target={{ type: "vendor_bill", id: "vb1" }} bankLineId="bl1" preset={preset}
+      onClose={() => {}} onPaid={onPaid} />);
+    await click(q("pay-supplier-submit"));
+    await click(q("pay-supplier-confirm-confirm"));
+    const posts = mockPost.mock.calls.map(([u, b]) => [u, b]);
+    expect(posts.filter(([u]) => u.includes("/bank-reconciliation/"))).toEqual([]);
+    const bayar = posts.filter(([u]) => u === "/api/vendor-bills/vb1/pay");
+    expect(bayar).toHaveLength(1);
+    expect(bayar[0][1]).toEqual(expect.objectContaining({ bank_line_id: "bl1", amount: 1864800, bank_account_id: "rek_a" }));
+    expect(onPaid).toHaveBeenCalledTimes(1);
+    expect(nb(onPaid.mock.calls[0][1])).toMatch(harap);
+    for (const r of roots) await act(async () => { r.unmount(); });
+    roots = [];
+    document.body.innerHTML = "";
+  }
+});

@@ -350,7 +350,8 @@ def bebas_kunci_cocok() -> Dict[str, Any]:
     atau basi, aturan yang sama dengan `bank_recon_service._link`). Dulu klaim "catat" hanya memeriksa `saga_lock`:
     pencocokan yang sudah memasang `match_lock` dan catat yang berjalan bersamaan sama-sama membuat gerak buku (dua kas
     hidup untuk satu mutasi)."""
-    return {"$or": [{"match_lock": {"$exists": False}}, {"match_lock_at": {"$lt": _basi_sebelum()}}]}
+    from services import bank_recon_service as brs
+    return brs.bebas_kunci_cocok()
 
 
 def _label_kas(jenis: str) -> str:

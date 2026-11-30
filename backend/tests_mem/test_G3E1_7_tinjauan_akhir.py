@@ -175,3 +175,149 @@ async def test_G3E1_T7_U4_catat_hormati_match_lock(klien, db, pt, monkeypatch):
     await db.bank_statement_lines.update_one({"id": e}, {"$set": {"match_lock_at": basi}})
     r = await klien.post(f"{BASE}/{e}/catat", headers=pt["h"], json={"jenis": "biaya", "account_code": "6-3000"})
     assert r.status_code == 200 and r.json()["hasil"] == "diajukan", r.text
+
+
+# ── U-I2 (probe P2) — bayar kontrabon / tagihan pemasok dari mutasi: kunci baris SEBELUM uang bergerak ─────────────
+_k = itertools.count(1)
+
+
+async def _kontrabon(db, ent, nominal):
+    """Fixture: tagihan pemasok terposting + kontrabon disetujui tanpa potongan (sisa = `nominal`)."""
+    from core_utils import now_iso
+    from services import contra_bon_service as cbs
+    i = next(_k)
+    bid, cid = f"vb_g3e17_{i}", f"cb_g3e17_{i}"
+    bill = {"id": bid, "bill_number": bid.upper(), "entity_id": ent, "supplier_id": "sup_g3e17",
+            "supplier_name": "Pemasok Uji Akhir", "status": "posted", "grand_total": float(nominal),
+            "subtotal": float(nominal), "amount_paid": 0.0, "payments": [], "timeline": [], "po_id": None,
+            "bill_date": "2026-11-01", "created_at": now_iso()}
+    cb = cbs.recompute({"id": cid, "number": cid.upper(), "entity_id": ent, "supplier_id": "sup_g3e17",
+                        "supplier_name": "Pemasok Uji Akhir", "status": "approved", "created_at": now_iso(),
+                        "timeline": [], "payments": [], "decisions": [], "deductions": [],
+                        "bills": [{"bill_id": bid, "bill_number": bid.upper(), "applied_amount": float(nominal),
+                                   "settled_amount": 0.0, "po_id": None}]})
+    await db.vendor_bills.insert_one(dict(bill))
+    await db.contra_bons.insert_one(dict(cb))
+    return cid
+
+
+async def _tagihan(db, ent, nominal):
+    from core_utils import now_iso
+    bid = f"vb_g3e17_t{next(_k)}"
+    await db.vendor_bills.insert_one({
+        "id": bid, "bill_number": bid.upper(), "entity_id": ent, "supplier_id": "sup_g3e17",
+        "supplier_name": "Pemasok Uji Akhir", "status": "posted", "grand_total": float(nominal),
+        "subtotal": float(nominal), "amount_paid": 0.0, "payments": [], "timeline": [], "po_id": None,
+        "bill_date": "2026-11-01", "created_at": now_iso()})
+    return bid
+
+
+async def _kas_keluar(db, ba, nominal):
+    return await db.cash_transactions.count_documents({"account_id": ba, "direction": "out",
+                                                       "amount": float(nominal), "status": {"$ne": "void"}})
+
+
+async def test_G3E1_T7_U5_kontrabon_dari_baris_tertahan_ditolak_sebelum_bayar(klien, db, pt):
+    # Baris Rp2 jt dengan pengajuan Biaya menunggu (di atas batas orang kedua) → bayar kontrabon dari baris itu ditolak
+    c = await _baris(db, pt["id"], B, "out", 2_000_000)
+    r = await klien.post(f"{BASE}/{c}/catat", headers=pt["h"], json={"jenis": "biaya", "account_code": "6-3000"})
+    assert r.status_code == 200 and r.json()["hasil"] == "diajukan", r.text
+    cid = await _kontrabon(db, pt["id"], 2_000_000)
+    r = await klien.post(f"/api/contra-bons/{cid}/pay-from-bank-line/{c}", headers=pt["h"], json={})
+    assert r.status_code == 409 and "pengajuan pencatatan" in r.json()["detail"], r.text
+    assert not await db.ap_payment_intents.count_documents({"target_id": cid})
+    assert await _kas_keluar(db, B, 2_000_000) == 0
+    cb = await db.contra_bons.find_one({"id": cid}, {"_id": 0})
+    assert cb["payments"] == [] and "saga_lock" not in cb
+    assert "match_lock" not in await _line(db, c)
+    # pengajuan disetujui → SATU kas untuk mutasi ini (dulu: dua)
+    r = await klien.post(f"{BASE}/{c}/catat/setujui", headers=pt["h"])
+    assert r.status_code == 200, r.text
+    assert await _kas_keluar(db, B, 2_000_000) == 1
+    # baris diabaikan juga ditolak (dulu lolos: hanya matched/holding yang diperiksa)
+    d = await _baris(db, pt["id"], B, "out", 1_500)
+    await db.bank_statement_lines.update_one({"id": d}, {"$set": {"status": "ignored"}})
+    cid2 = await _kontrabon(db, pt["id"], 1_500)
+    r = await klien.post(f"/api/contra-bons/{cid2}/pay-from-bank-line/{d}", headers=pt["h"], json={})
+    assert r.status_code == 400 and "diabaikan" in r.json()["detail"], r.text
+    assert not await db.ap_payment_intents.count_documents({"target_id": cid2})
+
+
+async def test_G3E1_T7_U6_kontrabon_dari_baris_klaim_dipegang_selama_bayar(klien, db, pt, monkeypatch):
+    from services import contra_bon_service as cbs
+    c = await _baris(db, pt["id"], B, "out", 750_000)
+    cid = await _kontrabon(db, pt["id"], 750_000)
+    asli, saat_bayar = cbs.pay, {}
+
+    async def _bayar_sambil_dicatat(*a, **kw):   # orang lain menekan "Catat" di baris yang sama selama uang bergerak
+        saat_bayar["catat"] = await klien.post(f"{BASE}/{c}/catat", headers=pt["h"], json={"jenis": "biaya_bank"})
+        saat_bayar["abaikan"] = await klien.post(f"{BASE}/{c}/ignore", headers=pt["h"], json={"note": ""})
+        return await asli(*a, **kw)
+
+    monkeypatch.setattr(cbs, "pay", _bayar_sambil_dicatat)
+    r = await klien.post(f"/api/contra-bons/{cid}/pay-from-bank-line/{c}", headers=pt["h"], json={})
+    assert r.status_code == 200, r.text
+    assert saat_bayar["catat"].status_code == 409, saat_bayar["catat"].text
+    assert saat_bayar["abaikan"].status_code == 409, saat_bayar["abaikan"].text
+    assert not await db.cash_transactions.count_documents({"ref_type": "bank_statement_line", "ref_id": c})
+    kas = r.json()["payment_result"]["cash_transaction"]
+    ln = await _line(db, c)
+    assert ln["status"] == "matched" and ln["matched_txn_ids"] == [kas["id"]] and "match_lock" not in ln
+    assert r.json()["bank_line"]["status"] == "matched" and r.json()["bank_line_error"] == ""
+    assert await _kas_keluar(db, B, 750_000) == 1
+
+
+async def test_G3E1_T7_U7_tautan_gagal_sesudah_bayar_pesan_dan_audit(klien, db, pt, monkeypatch):
+    from services import bank_recon_service as brs
+    c = await _baris(db, pt["id"], B, "out", 640_000)
+    cid = await _kontrabon(db, pt["id"], 640_000)
+
+    async def _gagal(*a, **kw):
+        raise ValueError("uji: tautan dipaksa gagal.")
+
+    monkeypatch.setattr(brs, "manual_match", _gagal)
+    r = await klien.post(f"/api/contra-bons/{cid}/pay-from-bank-line/{c}", headers=pt["h"], json={})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["bank_line"] is None and "sudah tercatat" in body["bank_line_error"], body
+    assert "sudah tercatat" in body["warning"] and "Rekonsiliasi" in body["warning"]
+    jejak = await db.audit_logs.find_one({"action": "contra_bon_paid_from_bank_line", "entity_id": cid}, {"_id": 0})
+    assert jejak and jejak["after"]["linked"] is False
+    ln = await _line(db, c)
+    assert ln["status"] == "unmatched" and "match_lock" not in ln   # bisa ditautkan dari Rekonsiliasi
+    monkeypatch.undo()
+    kas = body["payment_result"]["cash_transaction"]
+    r = await klien.post(f"{BASE}/{c}/match", headers=pt["h"], json={"txn_id": kas["id"]})
+    assert r.status_code == 200, r.text
+
+
+async def test_G3E1_T7_U8_tagihan_pemasok_dari_baris_diklaim_server(klien, db, pt):
+    # tertahan → 409 tanpa kas (dulu layar membayar lalu mencocokkan dari klien; server tidak tahu baris itu)
+    c = await _baris(db, pt["id"], B, "out", 1_800_000)
+    r = await klien.post(f"{BASE}/{c}/catat", headers=pt["h"], json={"jenis": "biaya", "account_code": "6-3000"})
+    assert r.json()["hasil"] == "diajukan", r.text
+    bid = await _tagihan(db, pt["id"], 1_800_000)
+    isi = {"amount": 1_800_000, "paid_at": "2026-11-10", "bank_account_id": B, "method": "transfer",
+           "bank_line_id": c}
+    r = await klien.post(f"/api/vendor-bills/{bid}/pay", headers=pt["h"], json=isi)
+    assert r.status_code == 409 and "pengajuan pencatatan" in r.json()["detail"], r.text
+    assert not await db.ap_payment_intents.count_documents({"target_id": bid})
+    assert (await db.vendor_bills.find_one({"id": bid}))["amount_paid"] == 0
+    # isian yang tidak sesuai mutasi → 400 sebelum uang bergerak
+    d = await _baris(db, pt["id"], B, "out", 900_000)
+    bid2 = await _tagihan(db, pt["id"], 900_000)
+    for salah, kata in (({"amount": 800_000}, "Nominal pembayaran"), ({"bank_account_id": A}, "Rekening pembayaran")):
+        r = await klien.post(f"/api/vendor-bills/{bid2}/pay", headers=pt["h"], json={
+            "amount": 900_000, "paid_at": "2026-11-10", "bank_account_id": B, "bank_line_id": d, **salah})
+        assert r.status_code == 400 and kata in r.json()["detail"], r.text
+    assert not await db.ap_payment_intents.count_documents({"target_id": bid2})
+    # baris bebas → bayar + tautan di server (satu permintaan)
+    r = await klien.post(f"/api/vendor-bills/{bid2}/pay", headers={**pt["h"], "Idempotency-Key": "g3e17-u8"}, json={
+        "amount": 900_000, "paid_at": "2026-11-10", "bank_account_id": B, "bank_line_id": d})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    ln = await _line(db, d)
+    assert ln["status"] == "matched" and "match_lock" not in ln
+    assert body["bank_line"]["status"] == "matched" and body["bank_line_error"] == ""
+    kas = await db.cash_transactions.find_one({"id": ln["matched_txn_ids"][0]}, {"_id": 0})
+    assert kas["amount"] == 900_000 and kas["ref_id"] == bid2

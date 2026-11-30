@@ -10,8 +10,11 @@
  *  · Tombol "Bayar" → konfirmasi "Bayar Rp {nominal} ke {pemasok} dari {rekening} untuk {nama PT}?" ("Ya, bayar" /
  *    "Batal"). Mode Semua PT: tombol mati + "Pilih satu PT untuk mencatat pembayaran.". Kunci `useIntentKey`; galat
  *    server di dalam pop-up; niat bayar menggantung → Lanjutkan / Batalkan (`ApPaymentPending`, PK-05).
- *  · `bankLineId`: nominal, tanggal, dan rekening = baris mutasi (hanya-baca). Kontrabon → `pay-from-bank-line`
- *    (server membuat kas dan menautkan baris); tagihan → `pay` lalu kas pembayarannya ditautkan ke baris itu.
+ *  · `bankLineId`: nominal, tanggal, dan rekening = baris mutasi (hanya-baca). Kontrabon → `pay-from-bank-line`;
+ *    tagihan → `pay` dengan `bank_line_id`. Tinjauan akhir G3 (U-I2): untuk keduanya SERVER memeriksa & mengklaim kunci
+ *    baris sebelum uang bergerak lalu menautkan baris ke kas pembayarannya (dulu tagihan dibayar dulu lalu dicocokkan
+ *    dari layar — baris yang sedang dicatat dari mutasi tetap terbayar). Tautan yang gagal sesudah bayar dilaporkan
+ *    server lewat `bank_line_error` (pembayaran tetap tercatat).
  *  · Selisih bayar: bayar sebagian = sisa tetap hutang (perilaku pintu PK-05); keputusan selisih pemasok lain
  *    belum ditawarkan (tidak ada endpoint takar selisih pemasok — dicatat di laporan MN-T3).
  */
@@ -110,7 +113,6 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
   const [method, setMethod] = useState("transfer");
   const [notes, setNotes] = useState("");
   const intent = useIntentKey(type === "contra_bon" ? "cbpay" : "vbpay");
-  const matchIntent = useIntentKey("vbbank");
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -145,23 +147,14 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
     : cekNominalBayar({ amount: amt, outstanding: sum?.outstanding, tolerance: sum?.tolerance, type });
   const reason = allPt ? TEKS_PILIH_PT : (!doc ? "" : amt <= 0 ? "Isi nominal dibayar." : cek.blok || (!accountId ? NEED_ACCOUNT_TEXT : ""));
 
-  async function linkLine(data) {
-    if (!fromLine || type !== "vendor_bill") return "";
-    const pid = data?.payment_intent?.id;
-    const entry = (data?.payments || []).find((p) => p.payment_intent_id === pid && p.cash_txn_id);
-    if (!entry) return " Mutasi bank belum tertaut: kas pembayaran tidak ditemukan.";
-    try {
-      const b = { txn_id: entry.cash_txn_id };
-      await matchIntent.send({ line: bankLineId, ...b },
-        (k) => moneyPost(`${API}/bank-reconciliation/lines/${bankLineId}/match`, b, k));
-      return " Baris mutasi ditautkan ke kas pembayarannya.";
-    } catch (e) { return ` Mutasi bank belum tertaut: ${apiErrorText(e, "tautkan di Rekonsiliasi.")}`; }
-  }
+  // Tinjauan akhir G3 (U-I2) — tautan baris dikerjakan server dalam permintaan bayar yang sama; layar hanya membaca hasilnya.
+  const lineText = (data) => (!fromLine ? "" : data?.bank_line ? " Baris mutasi ditautkan ke kas pembayarannya." : "");
 
   async function pay() {
     if (inFlight.current || saving) return;
     if (reason) { setErr(reason); return; }
-    const body = payBody({ amount: amt, method, paidAt, accountId, notes });
+    const body = { ...payBody({ amount: amt, method, paidAt, accountId, notes }),
+      ...(fromLine && type === "vendor_bill" ? { bank_line_id: bankLineId } : {}) };
     inFlight.current = true;
     try {
       const ok = await askConfirm({
@@ -181,9 +174,9 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
         r = await intent.send(body, (k) => moneyPost(url, body, k));
       }
       const data = r.data || {};
-      const bank = await linkLine(data);
+      const bank = lineText(data);
       const lunas = data.status === "paid" ? " — LUNAS." : ".";
-      const warn = data.warning ? ` ${data.warning}` : "";
+      const warn = data.warning ? ` ${data.warning}` : "";   // memuat `bank_line_error` bila tautan gagal
       onPaid?.(data, `${JENIS_DOKUMEN[type]} ${sum?.number || ""} dibayar ${rpSen(fromLine ? preset?.amount || amt : amt)}${lunas}${warn}${bank}`);
     } catch (e) {
       const msg = apiErrorText(e, "Pembayaran belum bisa dicatat.");

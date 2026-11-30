@@ -374,8 +374,11 @@ async def pay_from_bank_line(cb_id: str, line_id: str, request: Request,
         raise _fail(exc) from exc
     except ValueError as exc:                     # dari bank_recon_service
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # Tinjauan akhir G3 (U-I2) — tautan yang gagal sesudah bayar tidak lagi melompati audit: layanan mengembalikan
+    # `bank_line_error` (pembayaran tetap sah) dan jejaknya mencatat apakah mutasi tertaut.
     await audit(actor["name"], "contra_bon_paid_from_bank_line", "contra_bon", cb_id,
-                {"line_id": line_id, "number": cb.get("number")})
+                {"line_id": line_id, "number": cb.get("number"), "linked": bool(cb.get("bank_line")),
+                 "link_error": cb.get("bank_line_error") or ""})
     return cb
 
 
