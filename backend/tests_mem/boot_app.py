@@ -18,6 +18,12 @@ os.environ["KN_DISABLE_SCHEDULER"] = "1"
 # seed supaya hasil uji sama di semua mesin: tanpa data demo = 4 akun seed bersandi acak.
 os.environ["KN_DEMO_DATA"] = "false"
 os.environ.pop("KN_INITIAL_PASSWORD", None)
+# Perbaikan G4 (M-3) — berkas unggahan uji (lampiran tagihan, bukti, arsip) ke folder sementara, bukan `backend/uploads`
+# repo (dulu uji tanpa pengalih modul — mis. lampiran tagihan biaya G4-C — meninggalkan berkas yang ikut ter-commit).
+# Modul yang mengalihkan `storage_service.STORAGE_DIR` sendiri (pola PK-24) tetap berlaku.
+import tempfile  # noqa: E402
+
+os.environ["LOCAL_STORAGE_DIR"] = tempfile.mkdtemp(prefix="kn_tests_mem_unggahan_")
 BACKEND = str(Path(__file__).resolve().parents[1])
 sys.path.insert(0, BACKEND)
 os.chdir(BACKEND)
