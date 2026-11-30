@@ -14,12 +14,24 @@ import { apiErrorText } from "../../utils/apiError";
 
 let cache = { key: null, data: null, promise: null };
 
+/** Izin aksi dokumen — memegang SALAH SATU = layar boleh meminta daftar jenis (`/pdf/doc-types`, G3-D; server memakai daftar yang sama). */
+export const AKSI_DOKUMEN = [["document", "view"], ["document", "print"], ["esign", "sign"], ["esign", "view"],
+  ["document_delivery", "send"]];
+
+/** Apakah pengguna memegang izin aksi dokumen apa pun. `perms` kosong (pemanggil lama tanpa `currentUser`) = ya (server menjawab). */
+export function punyaAksiDokumen(perms) {
+  if (!perms) return true;
+  return AKSI_DOKUMEN.some(([m, a]) => can(perms, m, a));
+}
+
 export function userKeyOf(currentUser) {
   return `${currentUser?.id || ""}|${currentUser?.role || ""}`;
 }
 
-/** Jenis dokumen pengguna `key` (janji; satu permintaan per pengguna). */
-export function fetchDocTypes(key = "") {
+/** Jenis dokumen pengguna `key` (janji; satu permintaan per pengguna). `perms` diberikan dan tanpa izin aksi dokumen apa pun →
+ *  daftar kosong tanpa memanggil server (G3-D: dulu 403 berulang dari tiap bilah aksi). */
+export function fetchDocTypes(key = "", perms = undefined) {
+  if (perms && !punyaAksiDokumen(perms)) return Promise.resolve([]);
   if (cache.key === key && cache.data) return Promise.resolve(cache.data);
   if (cache.key !== key || !cache.promise) {
     const mine = { key, data: null, promise: null };
@@ -37,11 +49,12 @@ export function resetDocTypesCache() {
 }
 
 /**
- * Hak tombol satu jenis dokumen. `perms` kosong (pemanggil lama tanpa `currentUser`) = semua boleh (server tetap
- * menegakkan). `types` = daftar dari `fetchDocTypes` (null = belum dimuat → belum ada tombol).
+ * Hak tombol satu jenis dokumen. `perms` kosong (pemanggil lama tanpa `currentUser`) = cetak/kirim boleh (server tetap
+ * menegakkan) tetapi Tanda Tangan TIDAK ditawarkan (G3-D: tanpa pengguna tidak ada dasar izin tanda tangan; dulu `sign: true`).
+ * `types` = daftar dari `fetchDocTypes` (null = belum dimuat → belum ada tombol).
  */
 export function docTypeAccess(perms, types, docType) {
-  if (!perms) return { known: true, print: true, send: true, sign: true, seeSign: true };
+  if (!perms) return { known: true, print: true, send: true, sign: false, seeSign: false };
   const entry = Array.isArray(types) ? types.find((t) => t.doc_type === docType) : null;
   const known = !!entry && (!entry.module || can(perms, entry.module, "view"));
   return {

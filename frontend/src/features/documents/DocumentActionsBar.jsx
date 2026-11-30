@@ -51,14 +51,14 @@ export default function DocumentActionsBar({
     if (metaFixed) setMeta({ label: labelProp, esignable: esignableProp });
     if (metaFixed && !hasPerms) return undefined;   // pemanggil lama: label tetap, tanpa izin = tanpa daftar jenis
     let active = true;
-    fetchDocTypes(userKey).then((dts) => {
+    fetchDocTypes(userKey, perms).then((dts) => {
       if (!active) return;
       setTypes(dts);
       const d = dts.find((x) => x.doc_type === docType);
       if (d && !metaFixed) setMeta({ label: labelProp || d.label, esignable: esignableProp ?? d.esignable });
     });
     return () => { active = false; };
-  }, [docType, labelProp, esignableProp, userKey, hasPerms]);
+  }, [docType, labelProp, esignableProp, userKey, hasPerms, perms]);
 
   // Cek status tanda tangan terkini (untuk badge).
   // `force` melewati gate autoCheckSignature agar badge tetap muncul setelah

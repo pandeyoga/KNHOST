@@ -39,7 +39,11 @@ export default function WhatsAppRules({ docTypes = [] }) {
   const [busy, setBusy] = useState(false);
 
   const docTypeOptions = useMemo(() => docTypes.map((d) => ({ value: d.doc_type, label: d.label })), [docTypes]);
-  const docLabel = useCallback((dt) => docTypes.find((d) => d.doc_type === dt)?.label || dt, [docTypes]);
+  // G3-D — label dari daftar jenis pengguna, lalu dari server (`doc_label` aturan: jenis di luar modul pengguna tetap berlabel);
+  // jenis yang sudah dicabut dari registri tidak menampilkan kode mentah.
+  const docLabel = useCallback((dt, serverLabel = "") => (
+    docTypes.find((d) => d.doc_type === dt)?.label || serverLabel || "Jenis dokumen tidak dikenal"
+  ), [docTypes]);
 
   const load = useCallback(async () => {
     setLoading(true); setErr("");
@@ -80,7 +84,7 @@ export default function WhatsAppRules({ docTypes = [] }) {
   const remove = async (rule) => {
     if (!(await askConfirm({
       title: "Hapus aturan auto-kirim?",
-      message: `${docLabel(rule.doc_type)} · ${eventLabel(rule.event)} tidak lagi dikirim otomatis via WhatsApp.`,
+      message: `${docLabel(rule.doc_type, rule.doc_label)} · ${eventLabel(rule.event)} tidak lagi dikirim otomatis via WhatsApp.`,
       confirmLabel: "Hapus",
       danger: true,
     }))) return;
@@ -121,7 +125,7 @@ export default function WhatsAppRules({ docTypes = [] }) {
             <div key={r.id} className="flex items-center justify-between gap-2 rounded-lg border border-[#EDEEF1] px-3 py-2" data-testid={`wa-rule-${r.id}`}>
               <div className="min-w-0">
                 <p className="text-[12.5px] font-semibold text-[#0B1B3B]">
-                  {docLabel(r.doc_type)} <span className="text-[#9A9BA3]">·</span> {eventLabel(r.event)}
+                  {docLabel(r.doc_type, r.doc_label)} <span className="text-[#9A9BA3]">·</span> {eventLabel(r.event)}
                 </p>
                 <p className="truncate text-[11px] text-[#6B6B73]">
                   Ke: {modeLabel(r.recipient_mode)}{r.recipient_mode === "fixed" && r.fixed_number ? ` (${r.fixed_number})` : ""}

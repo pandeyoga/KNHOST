@@ -26,9 +26,9 @@ export default function RelatedDocsPanel({
   useEffect(() => {
     if (!hasPerms) return undefined;
     let active = true;
-    fetchDocTypes(userKey).then((d) => { if (active) setTypes(d); });
+    fetchDocTypes(userKey, perms).then((d) => { if (active) setTypes(d); });
     return () => { active = false; };
-  }, [userKey, hasPerms]);
+  }, [userKey, hasPerms, perms]);
   const bolehBaris = (d) => {
     const a = docTypeAccess(perms, types, d.docType);
     return a.print || a.send || a.sign;
