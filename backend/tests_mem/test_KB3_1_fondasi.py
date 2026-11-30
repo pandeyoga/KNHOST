@@ -660,11 +660,11 @@ BARIS_LAMA: dict = {'kas_keluar_kecil': [{'account_code': '6-2000',
 #: Perbaikan putaran 1 — `return_logistics_service.pay_accounts` PT uji tanpa kas kasir, direkam dari fa711aa.
 #: G1-A (09-CC-02, keputusan M22) — akun kontrol 2-1100 Hutang Usaha dan 2-1250 Utang Antar-Perusahaan dikeluarkan dari
 #: rekaman: ongkir tidak lagi boleh dibayar lewat akun kontrol tanpa tagihan pemasok.
+#: G6-A T5 (MK-1) — 2-1150 GR/IR kini akun kontrol (buku pembantu `gr_ir`): ikut dikeluarkan dengan aturan yang sama.
 BARIS_LAMA["bayar_ongkir_pt_tanpa_kasir"] = [
     {'code': '1-1100', 'kind': 'kas_bank', 'name': 'Kas Besar / Bank'},
     {'code': '1-1110', 'kind': 'kas_bank', 'name': 'Kas Kecil'},
     {'code': '1-1150', 'kind': 'kas_bank', 'name': 'Kas & Bank Transit (Dana Dalam Perjalanan)'},
-    {'code': '2-1150', 'kind': 'hutang', 'name': 'Hutang Belum Ditagih (GR/IR)'},
     {'code': '2-1200', 'kind': 'hutang', 'name': 'PPN Keluaran'},
     {'code': '2-1300', 'kind': 'hutang', 'name': 'Hutang Pajak Lainnya'},
     {'code': '2-1400', 'kind': 'hutang', 'name': 'Uang Muka Pelanggan'},
