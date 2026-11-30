@@ -703,3 +703,12 @@ async def test_R1_T4M4_karyawan_lewat_penugasan_pt_dan_status_keluar(klien, db, 
     assert r.status_code == 200, r.text
     r = await klien.post(f"{RMB}/{r.json()['id']}/ajukan", headers=h2)
     assert r.status_code == 400 and "tidak aktif" in r.json()["detail"], r.text
+
+
+# ── T5 minor ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def test_R1_T5M3_baris_mutasi_tidak_ada_404(klien, pt):
+    """Probe T5 P3 peninjau: baris mutasi yang tidak ada → dulu 500 (ValueError tak tertangkap)."""
+    r = await klien.get(f"{BK}/mutasi/tidak_ada_r1", headers=pt["h"])
+    assert r.status_code == 404 and "tidak ditemukan" in r.json()["detail"], r.text
+    r = await klien.post(f"{BK}/mutasi/tidak_ada_r1", headers=pt["h"])
+    assert r.status_code == 404, r.text

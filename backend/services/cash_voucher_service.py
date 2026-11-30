@@ -349,9 +349,21 @@ async def calon(entity_id: str, account_id: str, direction: str, *, dari: str = 
 
 
 # ── Rekonsiliasi Bank (O7-4 + tambahan pemilik 1) ────────────────────────────────────────────────────────────────────
-async def _kas_mutasi(line_id: str, entity_ids: List[str]) -> List[Dict[str, Any]]:
+PESAN_MUTASI_TIDAK_ADA = "Baris mutasi bank tidak ditemukan."
+
+
+async def _baris_mutasi(line_id: str, entity_ids: List[str]) -> Dict[str, Any]:
+    """Baris mutasi lewat pagar rekonsiliasi (`bank_recon_service._line`: cakupan PT). G5-C R1 (T5 M3) — tidak ada → 404
+    berkalimat (dulu `ValueError` tak tertangkap = 500)."""
     from services import bank_recon_service as brs
-    ln = await brs._line(line_id, entity_ids)   # noqa: SLF001 — pagar akun & cakupan PT yang sama dengan rekonsiliasi
+    try:
+        return await brs._line(line_id, entity_ids)   # noqa: SLF001 — pagar akun & cakupan PT yang sama
+    except ValueError as exc:
+        raise _galat(404, PESAN_MUTASI_TIDAK_ADA) from exc
+
+
+async def _kas_mutasi(line_id: str, entity_ids: List[str]) -> List[Dict[str, Any]]:
+    ln = await _baris_mutasi(line_id, entity_ids)
     ids = [a.get("txn_id") for a in (ln.get("allocations") or []) if a.get("txn_id")]
     if ln.get("status") != "matched" or not ids:
         raise _galat(409, PESAN_MUTASI_BELUM)
@@ -369,8 +381,7 @@ async def _bukti_aktif(vids: List[Optional[str]]) -> set:
 
 async def untuk_mutasi(line_id: str, entity_ids: List[str]) -> Dict[str, Any]:
     """Bukti kas untuk kas yang tertaut satu baris mutasi bank (dibaca): daftar bukti aktif + kas yang belum berbukti."""
-    from services import bank_recon_service as brs
-    ln = await brs._line(line_id, entity_ids)   # noqa: SLF001
+    ln = await _baris_mutasi(line_id, entity_ids)
     ids = [a.get("txn_id") for a in (ln.get("allocations") or []) if a.get("txn_id")]
     kas = [k for k in await db.cash_transactions.find({"id": {"$in": ids}}, {"_id": 0}).to_list(None)
            if k.get("status") != "void"] if ln.get("status") == "matched" else []
