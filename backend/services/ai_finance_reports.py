@@ -353,12 +353,38 @@ async def _sheet_recon(api: SelfApi, sec: _Section, end: str, today: str, entity
         gl, sub = _num(mine.get("gl_balance")), _num(mine.get("subledger_value"))
         rows.append({"item": "Persediaan", "gl": gl, "sub": sub, "difference": _diff(gl, sub),
                      "note": f"Nilai roll vs saldo buku besar saat paket dibuat ({_day(today)})"})
+    rows += await _rows_wip_makloon(api, entity_id, today)
     sec.rows = rows
     sec.totals = {r["item"]: r["difference"] for r in rows if r["difference"] is not None}
     sec.notes = [f"Buku besar: neraca saldo per {_day(end)}; selisih = buku besar − buku pembantu (dihitung sistem)",
                  "Hutang dan persediaan memakai posisi saat paket dibuat, jadi selisihnya bisa memuat transaksi sesudah "
                  "akhir bulan"]
     sec.link = _link("general-ledger", "ledger")
+
+
+async def _rows_wip_makloon(api: SelfApi, entity_id: str, today: str) -> List[Dict[str, Any]]:
+    """G6-A (MK-1) — baris WIP makloon (1-1350) & GR/IR (2-1150) lembar Pencocokan dari rekonsiliasi yang SAMA dengan
+    Tutup Buku › WIP makloon & GR/IR (`GET /api/finance/closing/wip-makloon`). Tidak tersedia / nominal disamarkan untuk
+    pelaku → baris berketerangan tanpa angka."""
+    try:
+        r = await api.call("GET", "/api/finance/closing/wip-makloon")   # PT = PT sesi paket (bukan isi permintaan)
+    except SelfApiError as exc:
+        return [{"item": "WIP makloon & GR/IR", "gl": None, "sub": None, "difference": None,
+                 "note": f"Rekonsiliasi WIP makloon tidak tersedia: {exc.message}"}]
+    out: List[Dict[str, Any]] = []
+    for key, label, note in (
+            ("wip", "WIP makloon", f"Barang di mitra + jasa murni tertunda saat paket dibuat ({_day(today)})"),
+            ("gr_ir", "GR/IR", f"PO + jasa makloon menunggu faktur; tak terhubung ke PO/SPK dihitung selisih "
+                               f"({_day(today)})")):
+        b = (r or {}).get(key) or {}
+        if any(isinstance(b.get(k), str) for k in ("saldo_akun", "selisih")):   # nominal disamarkan (redaktor)
+            out.append({"item": f"{label} ({b.get('akun') or ''})", "gl": None, "sub": None, "difference": None,
+                        "note": "Nominal disembunyikan untuk Anda"})
+            continue
+        gl, selisih = _num(b.get("saldo_akun")), _num(b.get("selisih"))
+        out.append({"item": f"{label} ({b.get('akun') or ''})", "gl": gl, "sub": _diff(gl, selisih),
+                    "difference": selisih, "note": note})
+    return out
 
 
 async def _sheet_interco(api: SelfApi, sec: _Section, entity_id: str) -> None:
