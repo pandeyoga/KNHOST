@@ -40,6 +40,7 @@ SUPPLIER_SECTIONS: Sequence[Tuple[str, Sequence[Izin]]] = (
     ("pembayaran", (("vendor_bill", "view"),)),
     ("retur", (("purchase_return", "view"),)),
     ("po_biaya", (("purchase_order", "view"), ("landed_cost", "view"))),   # PO & Biaya Masuk
+    ("penerimaan", (("goods_receipt", "view"), ("purchase_order", "view"))),   # G4-A — Penerimaan barang (GRN)
     ("lainnya", (("supplier", "view"),)),                                   # harga, dokumen, skor
 )
 
@@ -115,13 +116,17 @@ def _payment_rows(bills: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return rows
 
 
-async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: List[str]) -> Dict[str, Any]:
-    """Jawaban `GET /suppliers/{id}/360` + bagian keuangan kartu pemasok (MN-T3) + `sections_allowed`.
+async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: List[str],
+                        ctx: Any = None) -> Dict[str, Any]:
+    """Jawaban `GET /suppliers/{id}/360` + kepala keuangan kartu pemasok (MN-T3) + `sections_allowed` + `counts`.
 
-    `scope_ids` = PT dalam cakupan sesi (`resolve_scope_ids`). Bagian yang izinnya tidak dipegang bernilai `None`."""
+    `scope_ids` = PT dalam cakupan sesi (`resolve_scope_ids`). Bagian yang izinnya tidak dipegang bernilai `None`.
+    G4-A (Kartu Bagian 1) — daftar tagihan, pembayaran, kontrabon, biaya masuk TIDAK lagi dimuat di sini (dulu
+    `to_list(None)`): layar membaca `GET /suppliers/{id}/card/{daftar}` berhalaman; `/360` hanya kepala (`payables`),
+    profil, dokumen gabungan, riwayat harga, dan `counts` per daftar (`None` tanpa izin daftar itu)."""
     from services import contra_bon_service as cbs
-    from services.landed_cost_service import voucher_financials
-    from services.vendor_bill_service import bill_financials, open_payables
+    from services import supplier_card_lists as scl
+    from services.vendor_bill_service import open_payables
     from services import report_basis as rb
 
     out = dict(data)
@@ -134,12 +139,6 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
 
     lihat_tagihan = "tagihan" in sec
     if lihat_tagihan:
-        bills = [dict(b) for b in await db.vendor_bills.find({"supplier_id": sid, **ent_q}, {"_id": 0})
-                 .sort("created_at", -1).to_list(None)]
-        for b in bills:
-            b["financials"] = bill_financials(b)
-        out["bills"] = bills
-        out["payments"] = _payment_rows(bills)
         # Kepala kartu: per PT, tanpa dijumlah lintas PT (N3).
         hari_ini = rb.tanggal_buku()
         from services.nilai_pengaturan import nilai
@@ -177,7 +176,7 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
             "by_entity": rows,
         }
     else:
-        out["bills"] = out["payments"] = out["payables"] = None
+        out["payables"] = None
         out["vendor_bills"] = None
         out["bill_count"] = out["bill_total"] = None
         fin = dict(out.get("finance") or {})
@@ -185,18 +184,11 @@ async def supplier_card(data: Dict[str, Any], actor: Dict[str, Any], scope_ids: 
             fin[k] = None
         out["finance"] = fin
 
-    if "kontrabon" in sec:
-        out["contra_bons"] = await cbs.list_contra_bons(scope_ids, "", supplier_id=sid, limit=500)
-    else:
-        out["contra_bons"] = None
-
-    if await _boleh(actor, (("landed_cost", "view"),)):
-        po_ids = [p.get("id") for p in (out.get("purchase_orders") or []) if p.get("id")]
-        vouchers = await db.landed_cost_vouchers.find({"po_ids": {"$in": po_ids}, **ent_q}, {"_id": 0}) \
-            .sort("created_at", -1).to_list(None) if po_ids else []
-        out["landed_costs"] = [{**v, "financials": voucher_financials(v)} for v in vouchers]
-    else:
-        out["landed_costs"] = None
+    # G4-A — hitungan per daftar kartu (chip bagian); daftarnya sendiri berhalaman di `card/{daftar}`.
+    boleh = {k: await _boleh(actor, izin) for k, izin in scl.SUPPLIER_LISTS.items()}
+    if ctx is None:   # pemanggil tanpa konteks sesi: GRN butuh pagar lokasi tampilan → tidak dihitung
+        boleh["penerimaan"] = False
+    out["counts"] = await scl.hitungan(sid, scope_ids, actor, ctx, boleh)
 
     if not await _boleh(actor, (("purchase_order", "view"),)):
         out["purchase_orders"] = None

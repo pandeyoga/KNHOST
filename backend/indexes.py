@@ -195,6 +195,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("status", A), ("created_at", D)],
         [("lines.target.task_id", A)],
         [("source.po_ids", A)],
+        [("partner_id", A), ("created_at", D)],   # G4-A — kartu pemasok › Penerimaan
         [("entity_id", A), ("files.sha256_original", A)],
     ],
     "supplier_dn_profiles": [[("entity_id", A), ("partner_id", A)]],
