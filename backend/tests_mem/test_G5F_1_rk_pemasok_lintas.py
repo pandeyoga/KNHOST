@@ -173,3 +173,18 @@ async def test_G5F_1_U4_saldo_awal_membawa_semua_gerak(siap):
     besok = (dt.date.fromisoformat(HARI_INI) + dt.timedelta(days=1)).isoformat()
     lanjut = await pss.rekening_pemasok("sup_g5f1", KSC, besok, besok)
     assert lanjut["opening"] == penuh["closing"] and lanjut["rows"] == []
+
+
+async def test_G5F_1_U5_jaminan_tersamar_bersama_kelompok_hutang():
+    """Redaktor nominal jalur `pemasok_bersih` (kelompok hutang): bagian jaminan & angka jaminan kepala ikut tersamar."""
+    import nominal_registry as nreg
+    from services import nominal
+    st = {"opening": {"hutang": 1, "uang_muka": 0, "bersih": 1}, "rows": [],
+          "closing": {"hutang": 1, "uang_muka": 0, "bersih": 1},
+          "jaminan": {"opening_balance": 0, "closing_balance": 5,
+                      "rows": [{"date": "2026-11-30", "debit": 5, "credit": 0, "balance": 5, "doc_number": "UMP-1"}]},
+          "by_entity": [{"jaminan": 5, "bersih": 1}]}
+    out = nominal.samarkan(st, "pemasok_bersih", frozenset({"hutang"}))
+    jm = out["jaminan"]
+    assert (jm["closing_balance"], jm["rows"][0]["debit"], jm["rows"][0]["credit"]) == (nreg.MASK,) * 3, jm
+    assert jm["rows"][0]["doc_number"] == "UMP-1" and out["by_entity"][0]["jaminan"] == nreg.MASK

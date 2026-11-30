@@ -373,7 +373,10 @@ KUNCI_RK_GABUNGAN = frozenset({"piutang", "titipan", "bersih", "saldo_piutang", 
 KUNCI_POSISI_PELANGGAN = frozenset({"piutang", "uang_muka_pesanan", "titipan", "titipan_siap", "titipan_menunggu",
                                     "saldo_kredit", "titipan_total", "bersih", "overdue"})
 KUNCI_PEMASOK_BERSIH = frozenset({"hutang", "uang_muka", "saldo_hutang", "saldo_uang_muka", "bersih", "nota_debit",
-                                  "potongan", "overdue", "due_soon"})
+                                  "potongan", "overdue", "due_soon",
+                                  # G5 perbaikan akhir (C-1) — jaminan vendor biaya: angka kepala & bagian rekening koran
+                                  # (objek `{opening_balance, rows[debit, credit, balance], closing_balance}` ikut tersamar)
+                                  "jaminan", "debit", "credit", "balance", "opening_balance", "closing_balance"})
 
 #: Tinjauan akhir G3 (M-3) — uang baru G3-E (E1 "Catat dari mutasi", E2 aset tetap & penyusutan) terdaftar sejak lahir pada
 #: kelompoknya (`kas_bank` / `laporan_keuangan`, keduanya masih `rencana`: tidak ada yang disamarkan sampai izinnya lahir
