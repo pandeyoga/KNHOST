@@ -187,6 +187,8 @@ async def ringkasan_progres(mko_id: str) -> Dict[str, Any]:
 
 #: Batas teknis tampilan (bukan aturan bisnis): lampiran per catatan progres. Tipe/ukuran = batas bersama `storage_service`.
 MAKS_LAMPIRAN_CATATAN = 3
+PESAN_SPK_DIPROSES = ("SPK sedang diproses (bahan dikirim, hasil diterima, atau pembatalan dicatat) — lampiran belum "
+                      "disimpan. Coba unggah lagi sebentar lagi.")
 _BIDANG_LAMPIRAN = ("id", "filename", "content_type", "size", "uploaded_by", "uploaded_at")
 
 
@@ -223,7 +225,11 @@ async def tambah_lampiran(mko_id: str, seq: int, note_id: str, filename: str, co
                           actor: Dict[str, Any]) -> Dict[str, Any]:
     """Lampirkan satu foto/PDF ke catatan progres milik langkah `seq` (opsional; diunggah sesudah catatan tersimpan).
     Tipe, ukuran, dan tanda-tangan isi diperiksa `storage_service.validate_upload`; paling banyak
-    `MAKS_LAMPIRAN_CATATAN` per catatan. Tulisan `$push` ke larik tingkat dokumen + baris Riwayat SPK; tanpa jurnal."""
+    `MAKS_LAMPIRAN_CATATAN` per catatan. Tulisan `$push` ke larik tingkat dokumen + baris Riwayat SPK; tanpa jurnal.
+
+    Tinjauan akhir G4 (MT I-1) — seperti catat progres, unggahan ditolak 409 selama SPK dipegang saga (kirim, terima,
+    batal, catat jasa, retur): diperiksa sebelum berkas ditulis DAN menjadi syarat tulisan; kalah di tulisan → berkas
+    yang baru ditulis dihapus lagi (tanpa berkas yatim)."""
     from fastapi import HTTPException
     from core_utils import new_id, now_iso
     from services import storage_service as storage
@@ -233,6 +239,8 @@ async def tambah_lampiran(mko_id: str, seq: int, note_id: str, filename: str, co
     st = next((x for x in o.get("steps") or [] if int(x.get("seq") or 0) == int(seq)), None)
     if not st or not any(c.get("id") == note_id for c in st.get("progress_notes") or []):
         raise HTTPException(status_code=404, detail="Catatan progres tidak ditemukan di langkah ini.")
+    if o.get("saga_lock"):
+        raise HTTPException(status_code=409, detail=PESAN_SPK_DIPROSES)
     ada = [a for a in o.get("progress_attachments") or [] if a.get("note_id") == note_id and not a.get("is_deleted")]
     if len(ada) >= MAKS_LAMPIRAN_CATATAN:
         raise HTTPException(status_code=400, detail=(
@@ -250,13 +258,19 @@ async def tambah_lampiran(mko_id: str, seq: int, note_id: str, filename: str, co
            "content_type": ct, "size": len(data), "uploaded_by": actor.get("name") or "", "uploaded_by_id": actor.get("id") or "",
            "uploaded_at": at, "is_deleted": False}
     res = await db.makloon_orders.update_one(
-        {"id": mko_id},
+        {"id": mko_id, "saga_lock": {"$exists": False}},
         {"$push": {"progress_attachments": att, "timeline": {
             "at": at, "event": "progress_attachment",
             "note": f"Langkah {seq}: lampiran progres \"{att['filename']}\" ditambahkan oleh {att['uploaded_by']}"}},
          "$set": {"updated_at": at}})
     if not res.matched_count:
-        raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+        try:
+            await storage.delete_object(path)
+        except OSError:   # berkas yatim hanya tercatat di log; jawaban tetap menjelaskan penolakannya
+            logger.warning("[makloon-wip] berkas lampiran %s gagal dihapus sesudah unggahan ditolak", path)
+        if not await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0, "id": 1}):
+            raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
+        raise HTTPException(status_code=409, detail=PESAN_SPK_DIPROSES)
     return _lampiran_publik(att)
 
 

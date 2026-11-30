@@ -1075,6 +1075,7 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
     """Keluarkan bahan langkah `seq` ke mitra. `roll_ids`/`roll_codes` (nomor roll/EPC) diisi → roll TERTENTU yang
     keluar dan qty = Σ panjangnya (`makloon_issue_rolls`); kosong → jalur lama berdasarkan jumlah (FEFO)."""
     order = await _get_order(mko_id)
+    tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — baris Riwayat sesudah potret ini didorong, bukan ditimpa
     if order.get("status") == CANCELLED:
         raise HTTPException(status_code=409, detail="Order sudah dibatalkan")
     step = _find_step(order, seq)
@@ -1202,7 +1203,9 @@ async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",
     order["status"] = IN_PROCESS
     order["updated_at"] = now_iso()
     order.pop(_saga.LOCK, None)
-    await db.makloon_orders.replace_one({"id": mko_id, f"{_saga.LOCK}.token": _tok}, order)   # FIX-3b — CAS token
+    # FIX-3b — CAS token; G4 MT I-1 — tulisan terarah (potret dibaca SEBELUM klaim: `replace_one` dulu menimpa lampiran
+    # progres & baris Riwayat yang masuk sesudahnya).
+    await db.makloon_orders.update_one({"id": mko_id, f"{_saga.LOCK}.token": _tok}, _tulisan_akhir_saga(order, tl_awal))
     if seq == 1:
         await _mres.consume_for_issue(mko_id, input_pid, input_qty, actor_name)   # FIX-9
     await _post_step_gl(order, step)   # PK-18
@@ -1432,6 +1435,7 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     berubah sedikit pun.
     """
     order = await _get_order(mko_id)
+    tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — potret dibaca SEBELUM klaim
     if order.get("status") == CANCELLED:
         raise HTTPException(status_code=409, detail="Order sudah dibatalkan")
     step = _find_step(order, seq)
@@ -1565,8 +1569,8 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     await _flush_unabsorbed_service(order, label)
     order["updated_at"] = now_iso()
     order.pop("saga_lock", None)
-    await db.makloon_orders.replace_one({"id": mko_id}, order)
-    await _saga.release("makloon_orders", mko_id)   # replace_one sudah mencabut kunci; jaga-jaga
+    await db.makloon_orders.update_one({"id": mko_id}, _tulisan_akhir_saga(order, tl_awal))   # G4 MT I-1 — terarah
+    await _saga.release("makloon_orders", mko_id)   # tulisan akhir sudah mencabut kunci; jaga-jaga
     await _release_leftover_reservation(order, actor_name)
     await _post_step_gl(order, step)
     return safe_doc(order)
@@ -1669,6 +1673,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     order = await _saga.claim("makloon_orders", mko_id, "makloon_receive_step", actor=actor_name,
                               precondition={"steps": {"$elemMatch": {"seq": step["seq"], "status": "issued"}}})
     token = order["saga_lock"]["token"]
+    tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — baris Riwayat saga didorong, bukan menimpa larik
     step = _find_step(order, seq)
     if len([x for x in step.get("partial_receipts") or [] if not x.get("posted")]) != n_pend:
         await _saga.release("makloon_orders", mko_id, token)
@@ -1958,9 +1963,8 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     step.pop("receive_progress", None)
     step["receive_op_id"] = prog.get("op_id", "")
     # CX-13 — tulisan terarah milik pemegang token (bukan replace_one seluruh dokumen dari snapshot).
-    upd = _receive_final_set(order)
     res = await db.makloon_orders.update_one({"id": mko_id, "saga_lock.token": token},
-                                             {"$set": upd, "$unset": {"saga_lock": ""}})
+                                             _tulisan_akhir_saga(order, tl_awal))
     if res.matched_count != 1:
         raise HTTPException(status_code=409, detail="Kunci penerimaan sudah dilepas proses lain — muat ulang order.")
     await _post_step_gl(order, step)
@@ -2069,16 +2073,34 @@ async def _release_leftover_reservation(order: Dict[str, Any], actor_name: str) 
                                     "note": f"Sisa cadangan bahan dilepas (MKO selesai) oleh {actor_name}"}}})
 
 
-#: Field SPK makloon yang ditulis pihak LAIN selama klaim penerimaan, jadi tidak ikut `$set` salinan memori di tulisan
-#: akhir `receive_step`: `refs` milik `doc_refs_service` — tugas QC hasil (`makloon_receipt_qc.open_receipt_tasks`)
-#: menautkan dirinya ke SPK DI TENGAH penerimaan; salinan lama menimpa tautan balik itu (gate INV-REF-02 17 Nov:
-#: `grn:wms_mko_…` → `makloon_order` satu arah).
-_BUKAN_MILIK_PENERIMAAN = ("id", "_id", "refs")
+#: Field SPK makloon yang BUKAN milik saga (kirim `issue_step`, terima `receive_step`, batal `cancel_order`, catat jasa
+#: `record_service_step`, retur bahan batal `_return_material_locked`), jadi tidak ikut `$set` salinan memori di tulisan
+#: akhirnya:
+#: * `refs` milik `doc_refs_service` — tugas QC hasil (`makloon_receipt_qc.open_receipt_tasks`) menautkan dirinya ke SPK
+#:   DI TENGAH penerimaan; salinan lama menimpa tautan balik itu (gate INV-REF-02 17 Nov: `grn:wms_mko_…` →
+#:   `makloon_order` satu arah);
+#: * `progress_attachments` milik lampiran progres G4-D (`makloon_wip_service.tambah_lampiran`) — tinjauan akhir G4
+#:   (MT I-1): foto yang masuk sesudah potret saga dibaca hilang diam-diam;
+#: * `timeline` hanya DITAMBAH: baris yang ditulis saga di salinannya (`_tl`) didorong `$push $each`; baris pihak lain
+#:   tetap (dulu tertimpa larik salinan);
+#: * kunci saga — dilepas `$unset` di tulisan yang sama.
+_BUKAN_MILIK_SAGA = ("id", "_id", "refs", "progress_attachments", "timeline", _saga.LOCK)
 
 
 def _receive_final_set(order: Dict[str, Any]) -> Dict[str, Any]:
-    """Isi `$set` tulisan akhir penerimaan: semua field salinan pesanan KECUALI `_BUKAN_MILIK_PENERIMAAN`."""
-    return {k: v for k, v in order.items() if k not in _BUKAN_MILIK_PENERIMAAN}
+    """Isi `$set` tulisan akhir saga: semua field salinan pesanan KECUALI `_BUKAN_MILIK_SAGA`."""
+    return {k: v for k, v in order.items() if k not in _BUKAN_MILIK_SAGA}
+
+
+def _tulisan_akhir_saga(order: Dict[str, Any], tl_awal: int) -> Dict[str, Any]:
+    """Dokumen pembaruan tulisan akhir saga makloon: `$set` field milik saga, `$push` baris Riwayat yang ditambah saga
+    sesudah potretnya dibaca (`tl_awal` = panjang `timeline` potret), `$unset` kunci saga. Larik yang tidak dimiliki
+    saga tidak disentuh (`_BUKAN_MILIK_SAGA`)."""
+    upd: Dict[str, Any] = {"$set": _receive_final_set(order), "$unset": {_saga.LOCK: ""}}
+    baru = list((order.get("timeline") or [])[tl_awal:])
+    if baru:
+        upd["$push"] = {"timeline": {"$each": baru}}
+    return upd
 
 
 def _recompute_status_and_costing(order: Dict[str, Any]) -> None:
@@ -2184,6 +2206,7 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
                             precondition={"status": {"$nin": [COMPLETED, CANCELLED]}, "steps.status": {"$ne": "received"}})
     _tok = (_lk.get(_saga.LOCK) or {}).get("token")
     order = {k: v for k, v in _lk.items() if k != _saga.LOCK}
+    tl_awal = len(order.get("timeline") or [])   # G4 MT I-1
     # P05 DEC-13 — bahan yang sudah di-issue TETAP di mitra (WIP tetap) sampai retur dicatat.
     awaiting = [s for s in order.get("steps", []) if s.get("status") == "issued"]
     for s in order.get("steps", []):
@@ -2196,7 +2219,8 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
     _tl(order, "cancelled", (reason or "Dibatalkan") + (
         " · bahan masih di mitra, menunggu retur dicatat" if awaiting else ""))
     order["updated_at"] = now_iso()
-    await db.makloon_orders.replace_one({"id": mko_id, f"{_saga.LOCK}.token": _tok}, order)   # FIX-3b — CAS token
+    # FIX-3b — CAS token; G4 MT I-1 — tulisan terarah (lampiran progres & baris Riwayat pihak lain tidak ditimpa).
+    await db.makloon_orders.update_one({"id": mko_id, f"{_saga.LOCK}.token": _tok}, _tulisan_akhir_saga(order, tl_awal))
     from services import material_reservation_service as _mres
     await _mres.release(mko_id, reason or "MKO dibatalkan", actor_name)  # W2-REQ-07
     return safe_doc(order)
@@ -2436,6 +2460,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
                                   roll_ids: Optional[List[str]], actor_name: str,
                                   partial: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     import hashlib
+    tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — potret hasil klaim
     step = _find_step(order, seq)
     if step.get("status") != "issued" or not step.get("awaiting_return"):
         raise HTTPException(status_code=409, detail=f"Langkah {seq} tidak punya bahan yang menunggu retur.")
@@ -2510,7 +2535,7 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
         f"({len(moved['roll_ids'])} roll) dari {step.get('makloon_name') or 'mitra'} ke stok"
         + (f" · sisa {round(left, 2)} masih di mitra" if left > 1e-6 else "") + f" — {reason.strip()}")
     order["updated_at"] = now_iso()
-    await db.makloon_orders.replace_one({"id": mko_id}, order)
+    await db.makloon_orders.update_one({"id": mko_id}, _tulisan_akhir_saga(order, tl_awal))   # G4 MT I-1 — terarah
     await _post_step_gl(order, step)
     return safe_doc(order)
 
