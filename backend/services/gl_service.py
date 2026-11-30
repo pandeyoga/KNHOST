@@ -4254,10 +4254,7 @@ async def incentive_accrual_rincian_lengkap(entity_id: str, period: str
         # Putaran 1 (b2-I1) — yang dikeluarkan dicatat beserta komisi mesin & alasannya (tidak hilang diam-diam).
         if u["id"] in alasan and await penilai_versi(u["id"], entity_id)(entity_id, period) != VERSI_LAMA:
             c = await sf.compute_commission(u["id"], period, entity_id=entity_id)
-            komisi = round(float(c.get("total_incentive", 0) or 0), 2)
-            if komisi:
-                keluar.append({"sales_id": u["id"], "nama": u.get("name") or "", "komisi": komisi,
-                               "alasan": alasan[u["id"]], "pesan": ALASAN_TIDAK_DIBAYAR[alasan[u["id"]]]})
+            keluar.extend(_baris_dikeluarkan(u, alasan[u["id"]], c, ALASAN_TIDAK_DIBAYAR))
             continue
         dihitung = now_iso()   # BTP-5 R19 — waktu final = saat angka yang diakru dihitung
         c = await sf.compute_commission(u["id"], period, entity_id=entity_id)
@@ -4269,6 +4266,41 @@ async def incentive_accrual_rincian_lengkap(entity_id: str, period: str
                         "versi_aturan": int(c.get("versi_aturan") or 0),   # G2-B — versi aturan angka yang diakru
                         "jenis_uang_dibayar": c.get("jenis_uang_dibayar")})
     return round(sum(float(r["total"]) for r in rincian), 2), rincian, keluar
+
+
+def _baris_dikeluarkan(u: Dict[str, Any], alasan: str, c: Dict[str, Any], pesan: Dict[str, str]
+                       ) -> List[Dict[str, Any]]:
+    komisi = round(float(c.get("total_incentive", 0) or 0), 2)
+    if not komisi:
+        return []
+    return [{"sales_id": u["id"], "nama": u.get("name") or "", "komisi": komisi, "alasan": alasan,
+             "pesan": pesan[alasan]}]
+
+
+async def incentive_accrual_dikeluarkan(entity_id: str, period: str, *, sudah_akru: bool = False
+                                       ) -> List[Dict[str, Any]]:
+    """G2-B putaran 1 (b2-I1) — komisi mesin yang TIDAK ikut diakru (penerima tidak bisa dibayar) + alasannya. Akrual
+    berlaku sudah dibukukan (`sudah_akru`) → dibaca dari potret bulan itu (`commission_period_rules.dikeluarkan`,
+    ditulis saat akrual); belum (atau potret tanpa daftar, mis. akrual dari gaji) → mesin dijalankan HANYA untuk sales
+    yang tidak bisa dibayar (bukan seluruh daftar PT)."""
+    if sudah_akru:
+        potret = await db.commission_period_rules.find_one({"entity_id": entity_id, "period": period},
+                                                            {"_id": 0, "dikeluarkan": 1})
+        if potret and isinstance(potret.get("dikeluarkan"), list):
+            return potret["dikeluarkan"]
+    from services import sales_force_service as sf
+    from services.commission_rules import penilai_versi
+    from services.incentive_targets import sales_roster
+    from services.komisi_kb0 import ALASAN_TIDAK_DIBAYAR, VERSI_LAMA, alasan_tidak_dibayar
+    daftar = await sales_roster(entity_id, "month", period)
+    alasan = await alasan_tidak_dibayar(entity_id, period, [u["id"] for u in daftar])
+    keluar: List[Dict[str, Any]] = []
+    for u in daftar:
+        if u["id"] in alasan and await penilai_versi(u["id"], entity_id)(entity_id, period) != VERSI_LAMA:
+            keluar.extend(_baris_dikeluarkan(u, alasan[u["id"]],
+                                             await sf.compute_commission(u["id"], period, entity_id=entity_id),
+                                             ALASAN_TIDAK_DIBAYAR))
+    return keluar
 
 
 async def incentive_accrual_estimate(entity_id: str, period: str) -> float:
@@ -4294,7 +4326,7 @@ async def incentive_accrual_status(entity_id: str, period: str) -> Dict[str, Any
         "journal_id": je.get("id") if je else None,
         "posted_at": je.get("created_at") if je else None,
         # G2-B putaran 1 (b2-I1) — komisi mesin yang tidak ikut diakru (tidak bisa dibayar) + alasannya
-        "dikeluarkan": (await incentive_accrual_rincian_lengkap(entity_id, period))[2],
+        "dikeluarkan": await incentive_accrual_dikeluarkan(entity_id, period, sudah_akru=bool(je)),
     }
 
 

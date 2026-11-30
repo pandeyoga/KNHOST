@@ -270,7 +270,8 @@ async def test_KA5_U9_kartu_sales_rincian_tanpa_margin(klien, db, f):
     r = await klien.get("/api/incentive/me", headers=f["h_u9"], params={"period": PERIODE})
     assert r.status_code == 200, r.text
     ac = r.json()["auto_commission"]
-    assert set(ac) == {"mtd", "projection_month_end", "breakdown"}, ac
+    # G2-B putaran 1 (b2-I1) — + `penerima` {dibayar, alasan, pesan}: komisi yang tidak bisa dibayar lewat gaji ditandai
+    assert set(ac) == {"mtd", "projection_month_end", "breakdown", "penerima"}, ac
     assert ac["mtd"] == 50_000
     b = ac["breakdown"][0]
     assert set(b) == {"name", "sku", "qty_base", "unit", "rate", "rate_origin", "price_factor", "price_reason_label",
