@@ -2362,7 +2362,10 @@ async def forward_step(mko_id: str, seq: int, data: Dict[str, Any], *, actor_nam
     rec = {k: v for k, v in data.items() if k not in ("rolls", "output_warehouse_id")}
     rec.update({"rolls": rolls, "output_warehouse_id": wh, "forwarded_to_seq": int(seq) + 1})
     order = await receive_step(mko_id, seq, rec, actor_name=actor_name, can_set_service_value=can_set_service_value)
-    roll_ids = [x["roll_id"] for x in (_find_step(order, seq).get("lots") or []) if x.get("roll_id")]
+    # G6-B R1 (T5) — hanya roll yang lahir di penerimaan terusan ini; roll kiriman per kiriman (`kiriman_ke`) sudah di
+    # gudang kita (stok jual), bukan di mitra — tidak ikut dikirim ke mitra langkah berikutnya.
+    roll_ids = [x["roll_id"] for x in (_find_step(order, seq).get("lots") or [])
+                if x.get("roll_id") and not x.get("kiriman_ke")]
     order = await issue_step(mko_id, seq + 1, from_warehouse_id=wh, roll_ids=roll_ids, actor_name=actor_name,
                              sent_from={"kind": "mitra", "id": step.get("makloon_id") or "",
                                         "name": step.get("makloon_name") or ""})

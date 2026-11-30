@@ -229,11 +229,12 @@ async def alasan_tolak_batal(bill: Dict[str, Any]) -> str:
 
 def _lots_tagihan(step: Dict[str, Any], bill: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Roll hasil yang dinilai tagihan jasa ini: kiriman per kiriman (G6-B T5) → roll kiriman itu; selain itu roll
-    hasil langkah."""
+    hasil penerimaan akhir langkah (tanpa roll kiriman per kiriman)."""
     for k in step.get("partial_receipts") or []:
         if k.get("bill_id") and k.get("bill_id") == bill.get("id"):
             return list(k.get("lots") or [])
-    return list(step.get("lots") or [])
+    # R1 — tagihan langkah (akhir) hanya menilai roll penerimaan akhir; roll kiriman per kiriman punya tagihannya sendiri.
+    return [x for x in step.get("lots") or [] if not x.get("kiriman_ke")]
 
 
 async def _tagihan_langkah(order: Dict[str, Any], step: Dict[str, Any], seq: int, bill_id: str = "") -> Dict[str, Any]:

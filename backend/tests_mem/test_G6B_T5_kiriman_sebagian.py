@@ -387,6 +387,39 @@ async def test_G6B_T5_U17_dua_kiriman_bersamaan_f_kurang_dari_satu(klien, kepala
     assert "saga_lock" not in o and await rekon_wip() == awal
 
 
+async def test_G6B_T5_U18_teruskan_tidak_membawa_roll_kiriman_di_gudang(klien, kepala_admin, db, rantai):
+    """Tinjauan G6-B T5 (probe P5): SPK tiga langkah; kiriman per kiriman 2.000 yd langkah 1 sudah di gudang, lalu
+    2.900 yd diteruskan mitra → mitra langkah 2. Hanya roll yang lahir di penerimaan terusan (2.900 yd) dikirim ke mitra
+    langkah 2; roll kiriman tetap di gudang (bukan `subcon`). Selisih faktur tagihan akhir juga hanya menilai roll akhir.
+    Catatan tiruan: tulisan penanda `forwarded_*` forward_step memakai dua `array_filters` (tidak didukung mongomock) —
+    terima & kirim langkah 2 sudah terjadi sebelum itu."""
+    from services import makloon_ap_service as ap
+    from services.makloon_order_service import forward_step
+    from test_MK0_makloon_cepat import tiga_langkah
+    d = rantai
+    async with mode("per_kiriman"):
+        o = await buat_spk(klien, kepala_admin, d, material=d["y"], qty=1000, steps=tiga_langkah(d))
+        mko = o["id"]
+        await kirim(klien, kepala_admin, d, mko, 1)
+        await db.makloon_orders.update_one({"id": mko, "steps.seq": 1},
+                                           {"$set": {"steps.$.expected_output_qty": 5_000.0}})
+        await kiriman(db, d, mko, 2_000)
+        kroll = (await langkah(db, mko))["partial_receipts"][0]["lots"][0]["roll_id"]
+        with _filter_larik():
+            try:
+                await forward_step(mko, 1, {"actual_output_qty": 2_900, "rolls": [{"lot": "TRS", "length": 2_900}]},
+                                   actor_name="uji", can_set_service_value=True)
+            except NotImplementedError:
+                pass
+    o = await db.makloon_orders.find_one({"id": mko}, {"_id": 0})
+    s1, s2 = o["steps"][0], o["steps"][1]
+    assert (await db.inventory_rolls.find_one({"id": kroll}, {"_id": 0}))["status"] != "subcon"
+    assert s2["status"] == "issued" and round(float(s2["input_qty"]), 2) == 2_900.0
+    akhir_ids = {x["roll_id"] for x in s1["lots"] if not x.get("kiriman_ke")}
+    bill = await db.vendor_bills.find_one({"id": s1["service_bill_id"]}, {"_id": 0})
+    assert {x["roll_id"] for x in ap._lots_tagihan(s1, bill)} == akhir_ids and kroll not in akhir_ids
+
+
 def test_G6B_T5_U13_cetak_spk_menyebut_kiriman_jadi_stok():
     """Cetakan SPK (riwayat kiriman bertahap): kiriman per kiriman bukan "Digabung ke penerimaan akhir"."""
     from services.pdf_resolvers import _mko_partial_tables
