@@ -1173,7 +1173,10 @@ for _role, _mods in G2E_DEFAULT_PAIRS.items():
 #     Peran kustom tanpa izin ini melihat kode tersembunyi (pemverifikasi mencocokkan kode yang DISEBUT pengambil).
 # Instalasi lama menerima pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9);
 # peran kustom ber-dasar peran itu mengikuti bila modulnya belum diubah (selain itu "Ikuti peran dasar").
+# G2-fix (tinjauan akhir izin Important 4) — peran tersimpan lain yang hari ini melihat kode ambil (Tanpa Acuan, modul
+# Logistik diubah) menerimanya sekali lewat `custom_role_service.migrate_pickup_code_permission`.
 # ═══════════════════════════════════════════════════════════════════════════
+G2C1_KODE_AMBIL = ("logistics", "view_pickup_code")
 G2C1_FASE0_PAIRS = {
     "admin": {"inventory": ("override_grade",), "logistics": ("view_pickup_code",)},
     "manager": {"inventory": ("override_grade",), "logistics": ("view_pickup_code",)},

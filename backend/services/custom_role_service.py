@@ -438,6 +438,83 @@ async def migrate_commission_earner_permission() -> Dict[str, Any]:
     return {"diberi": granted}
 
 
+#: G2-fix (tinjauan akhir izin Important 4, ketetapan lead) — izin lihat kode ambil untuk peran tersimpan (sekali jalan).
+KODE_AMBIL_MIGRATION_ID = "g2c1:izin-lihat-kode-ambil"
+#: Aturan sebelum G2-C1 (`logistics_service.PICKUP_CODE_HIDDEN_ROLES` lewat `role_in`): kode ambil disembunyikan dari
+#: peran Gudang & Sopir dan peran kustom beracuan keduanya (pemverifikasi mencocokkan kode yang DISEBUT pengambil).
+#: Hanya dibaca migrasi sekali jalan di bawah untuk memotret perilaku itu menjadi izin.
+KODE_AMBIL_TERSEMBUNYI_DULU = ("warehouse", "driver")
+
+
+def _dulu_melihat_kode_ambil(rid: str, perms: Dict[str, Any]) -> bool:
+    """Peran `rid` (dengan izin tersimpan `perms`) melihat kode ambil SEBELUM G2-C1: memegang `logistics.view` (pintu
+    layar & endpoint logistik) dan bukan peran pemverifikasi (Gudang/Sopir atau beracuan salah satunya)."""
+    acts = list((perms or {}).get("logistics") or [])
+    if "*" in acts or "view" not in acts:
+        return False
+    return reg.base_or_self(rid) not in KODE_AMBIL_TERSEMBUNYI_DULU
+
+
+async def rencana_izin_kode_ambil(record: Optional[Dict[str, Any]] = None) -> List[str]:
+    """Peran tersimpan (bawaan & kustom) yang AKAN diberi `logistics.view_pickup_code` oleh migrasi: dulu melihat kode
+    ambil, belum memegang izinnya. Tanpa tulisan — dipakai migrasi dan skrip lapor (H3)."""
+    from permissions_config import G2C1_KODE_AMBIL
+    res, act = G2C1_KODE_AMBIL
+    record = record or await db.permission_settings.find_one({"id": "default"}, {"_id": 0}) or {}
+    out: List[str] = []
+    for rid, perms in (record.get("matrix") or {}).items():
+        if perms is None or act in ((perms or {}).get(res) or []):
+            continue
+        if _dulu_melihat_kode_ambil(rid, perms):
+            out.append(rid)
+    return out
+
+
+async def migrate_pickup_code_permission() -> Dict[str, Any]:
+    """G2-fix (tinjauan akhir izin Important 4; ketetapan lead) — sekali jalan (`KODE_AMBIL_MIGRATION_ID`, pola KB-0):
+    izin baru G2-C1 `logistics.view_pickup_code` untuk setiap peran tersimpan yang HARI INI melihat kode ambil
+    (`_dulu_melihat_kode_ambil`). Bawaan G2-C1 hanya meneruskan izin ke peran bawaan & peran kustom yang mengikuti modul
+    peran dasarnya; peran kustom Tanpa Acuan atau yang modul Logistiknya diubah akan kehilangan kode ambil diam-diam.
+    Sesudahnya izin yang terlihat dan bisa dicabut. Registri peran kustom dimuat dulu (`sync_registry`, seperti KB-0);
+    gagal → ditunda (tidak ditandai, dicoba lagi saat menyala berikutnya). Data nyata: lihat dulu dengan
+    `scripts/blueprint/lapor_izin_kode_ambil.py` (mode lapor, H3). Dipanggil `bootstrap.run_bootstrap` sesudah migrasi
+    KB-0, sebelum `sync_permission_modules`."""
+    from permissions_config import G2C1_KODE_AMBIL
+    res, act = G2C1_KODE_AMBIL
+    record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0})
+    if not record or record.get("migrations_applied") is None or \
+            KODE_AMBIL_MIGRATION_ID in (record.get("migrations_applied") or []):
+        return {"diberi": []}
+    try:
+        await sync_registry()
+    except Exception as exc:  # noqa: BLE001
+        import logging
+        logging.getLogger("server").warning("[custom-roles] sync gagal, migrasi %s ditunda: %s",
+                                            KODE_AMBIL_MIGRATION_ID, exc)
+        return {"diberi": [], "ditunda": str(exc)}
+    matrix: Dict[str, Any] = record.get("matrix") or {}
+    granted = await rencana_izin_kode_ambil(record)
+    for rid in granted:
+        perms = matrix[rid]
+        perms[res] = list(perms.get(res) or []) + [act]
+    update: Dict[str, Any] = {"$addToSet": {"migrations_applied": KODE_AMBIL_MIGRATION_ID}}
+    if granted:
+        update["$set"] = {"matrix": matrix, "updated_at": now_iso()}
+    await db.permission_settings.update_one({"id": "default"}, update)
+    customs = {c["id"] async for c in db.custom_roles.find({"id": {"$in": granted}}, {"_id": 0, "id": 1})}
+    for cid in granted:
+        if cid in customs:
+            await db.custom_roles.update_one({"id": cid}, {"$set": {
+                "levels": {k: v["level"] for k, v in levels_of(matrix.get(cid) or {}).items()}, "updated_at": now_iso()}})
+    if granted:
+        from dependencies import audit
+        await audit("Sistem (migrasi G2-C1 kode ambil)", "role_pickup_code_migrated", "permission_settings", "default",
+                    {f"{res}.{act}": granted},
+                    reason="G2-C1 — kode ambil dulu disembunyikan lewat nama peran Gudang/Sopir, kini izin yang terlihat "
+                           "dan bisa dicabut")
+    return {"diberi": granted}
+
+
 PRT5_MIGRATION_ID = "prt5:katalog"
 
 
