@@ -135,13 +135,16 @@ async def create_payment_report(order_id: str, body: LaporBayarIn, request: Requ
 
 @router.get("/customers/{customer_id}/payment-reports")
 async def list_customer_payment_reports(customer_id: str, request: Request, cocok_nominal: Optional[float] = None,
-                                        cocok_tanggal: Optional[str] = None) -> Dict[str, Any]:
+                                        cocok_tanggal: Optional[str] = None,
+                                        cocok_line_id: Optional[str] = None) -> Dict[str, Any]:
     """G5-A T2 — laporan titipan (laporan bayar tanpa pesanan) satu pelanggan, PT cakupan sesi. Izin: salah satu
     `payment_report.create`, `payment_report.decide`, `ar_receipt.view`; pelanggan dalam cakupan.
 
     G5-A R2 — `cocok_nominal` + `cocok_tanggal` (form kwitansi dari mutasi): `cocok_ids` = laporan titipan menunggu di PT
     aktif yang mungkin uang itu, menurut aturan pagar catat ganda yang SAMA (`laporan_titipan_cocok`: toleransi
-    `bank.kwitansi_otomatis_selisih_rp`, jendela `bank.date_window_days`). Mode Semua PT → `[]`."""
+    `bank.kwitansi_otomatis_selisih_rp`, jendela `bank.date_window_days`). Mode Semua PT → `[]`.
+    G5-A R3 (M2) — `cocok_line_id` (dipakai layar): PT, nominal, dan tanggal BARIS MUTASI itu (PT yang sama dengan pagar
+    server = PT kwitansi), juga di mode Semua PT / PT sesi ≠ PT rekening; PT baris di luar penugasan → `[]`."""
     from dependencies import require_any_permission
     from entity_scope import resolve_scope_ids
     actor = await require_any_permission(request, [("payment_report", "create"), ("payment_report", "decide"),
@@ -150,7 +153,13 @@ async def list_customer_payment_reports(customer_id: str, request: Request, coco
     putuskan = await has_permission(actor, "payment_report", "decide")
     ctx = await entity_ctx(request)
     cocok: list = []
-    if cocok_nominal is not None and cocok_tanggal and not ctx.view_all and ctx.active_entity_id:
+    if cocok_line_id:
+        ln = await db.bank_statement_lines.find_one({"id": cocok_line_id}, {"_id": 0, "entity_id": 1, "amount": 1,
+                                                                            "stmt_date": 1, "direction": 1})
+        if ln and (ln.get("direction") or "in") == "in" and (ln.get("entity_id") or "") in ctx.allowed_entity_ids:
+            cocok = [r["id"] for r in await prs.laporan_titipan_cocok(customer_id, ln["entity_id"], ln.get("amount"),
+                                                                      ln.get("stmt_date") or "")]
+    elif cocok_nominal is not None and cocok_tanggal and not ctx.view_all and ctx.active_entity_id:
         cocok = [r["id"] for r in await prs.laporan_titipan_cocok(customer_id, ctx.active_entity_id, cocok_nominal,
                                                                   cocok_tanggal)]
     return {

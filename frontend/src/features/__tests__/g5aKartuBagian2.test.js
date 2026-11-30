@@ -281,8 +281,8 @@ test("kwitansi dari mutasi: Lapor titipan menunggu bernominal sama → Terima be
   await mount(<ReceivePaymentModal customerId="c1" customerName="Toko C" bankLineId="ln1" amountHint={200000}
     onClose={() => {}} onDone={done} />);
   expect(norm(q("ar-receipt-line-titipan").textContent)).toContain("LB-1");
-  expect(panggil("/customers/c1/payment-reports")[0][1].params).toMatchObject({ cocok_nominal: 200000 });
-  expect(panggil("/customers/c1/payment-reports")[0][1].params.cocok_tanggal).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  // G5-A R3 (M2) — cocok dihitung server dari BARIS MUTASI (PT, nominal, tanggal), bukan PT sesi
+  expect(panggil("/customers/c1/payment-reports")[0][1].params).toEqual({ cocok_line_id: "ln1" });
   // G5-A R2 (Q5) — menuntun menerima laporan yang sah dulu, bukan "tolak bila bukan"
   expect(q("ar-receipt-line-titipan-help").textContent).toBe(TEKS_LAPORAN_TITIPAN_DULU);
   expect(TEKS_LAPORAN_TITIPAN_DULU).toContain("Terima laporan itu dulu bila uangnya sah");

@@ -326,11 +326,12 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
   useEffect(() => {   // G5-A R1 (T2 I-2) — Lapor titipan yang mungkin uang mutasi ini
     if (!fromLine || !customerId) { setLapTitipan({ items: [], bisa: false }); return undefined; }
     let hidup = true;
-    listCustomerReports(customerId, { cocok_nominal: lineAmount, cocok_tanggal: String(date || "").slice(0, 10) })
+    // G5-A R3 (M2) — server mencocokkan dengan PT, nominal, dan tanggal BARIS MUTASI (juga di mode Semua PT)
+    listCustomerReports(customerId, { cocok_line_id: bankLineId })
       .then((d) => { if (hidup) setLapTitipan({ items: laporanTitipanCocok(d?.items, d?.cocok_ids), bisa: Boolean(d?.bisa_putuskan) }); })
       .catch(() => { if (hidup) setLapTitipan({ items: [], bisa: false }); });
     return () => { hidup = false; };
-  }, [fromLine, customerId, lineAmount, date]);
+  }, [fromLine, customerId, bankLineId]);
 
   async function terimaLaporanTitipan(rep) {
     if (inFlight.current || busy || !rep) return;
