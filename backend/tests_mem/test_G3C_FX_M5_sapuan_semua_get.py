@@ -57,7 +57,7 @@ async def test_G3C_FX_M5_sapuan_semua_get_tanpa_angka_so(klien, db, kepala_admin
     rid_ret = f"sr_fxm5_{uuid.uuid4().hex[:6]}"
     u = await akun(await _peran_tanpa_harga(klien, kepala_admin), entitas=(KSC,))
     so = {"id": sid, "number": f"SO-FXM5-{uuid.uuid4().hex[:4]}", "entity_id": KSC, "customer_id": cid,
-          "customer_name": cust.get("name") or "Toko Sapuan", "customer_city": "Solo", "status": "submitted",
+          "customer_name": cust.get("name") or "Toko Sapuan", "customer_city": "Solo", "status": "approved",
           "order_type": "regular", "payment_status": "partial", "grand_total": 7773119.0, "total_amount": 7002809.0,
           "dpp": 7002809.0, "ppn_rate": 11, "ppn_amount": 770310.0, "paid_total": 3331117.0,
           "created_at": "2026-11-29T05:00:00+00:00", "updated_at": "2026-11-29T05:00:00+00:00",
@@ -78,8 +78,9 @@ async def test_G3C_FX_M5_sapuan_semua_get_tanpa_angka_so(klien, db, kepala_admin
                                        "created_by": "sales@kainnusantara.id",
                                        "items": [{"product_id": "p_fxm5", "quantity_returned": 30, "price": 111043.0}],
                                        "refs": [{"rel": "parent", "doc_type": "sales_order", "doc_id": sid}]})
-    # giliran ASLI (pemilik pesanan = pengguna uji) → baris "Giliran saya" + lonceng
-    assert await tns.notify_turn("sales_orders", {**so, "status": "approved"}) >= 1
+    # giliran ASLI (pemilik pesanan = pengguna uji) → baris "Giliran saya" + lonceng (SO berstatus "approved": baris
+    # giliran hanya tampil selama dokumennya masih di tahap itu)
+    assert await tns.notify_turn("sales_orders", so) >= 1
     h = await sesi(u, entitas=KSC)
 
     bocor, diuji, seen = {}, 0, set()

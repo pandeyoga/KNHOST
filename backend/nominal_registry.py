@@ -354,6 +354,7 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/sales-returns/[^/]+/(compensation|grade-impairments|roll-settlement(/preview)?)$", "dokumen_penjualan"),
     (r"^/api/reports/(summary|top-customers|order-velocity|reservation-funnel)$", "kpi_penjualan"),   # M36 b
     (r"^/api/sales-admin/orders/[^/]+/fulfillment$", "dokumen_penjualan"),          # `order_preview` (US16)
+    (r"^/api/sales/keep-pending$", "dokumen_penjualan"),   # M-5 (sapuan) — antrean Keep & Pending: total per SO
     (r"^/api/documents/relations/sales_order/", "dokumen_penjualan"),               # linimasa proses SO (EPIC6)
     # M-5 (sapuan semua GET) — riwayat komisi per periode memuat omzet pesanan sales (komisi = % × omzet, rantai M36 d).
     (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard|commission-history)$", "kpi_penjualan"),
