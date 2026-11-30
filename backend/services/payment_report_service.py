@@ -419,11 +419,7 @@ async def _beritahu_putusan(report: Dict[str, Any], order: Dict[str, Any], jenis
     `penanggung_tagih.penerima_kabar`; per orang, `create_addressed`). Efek samping: tidak melempar."""
     from services import notification_service as ns
     from services import penanggung_tagih
-    try:
-        tagih = await penanggung_tagih.penerima_kabar(order)
-    except Exception as err:  # noqa: BLE001 — penerima cadangan: pemilik pesanan seperti sebelumnya
-        logger.warning("[payment_report] penerima kabar %s gagal: %s", order.get("id"), err)
-        tagih = [order.get("sales_id"), order.get("assigned_sales_id")]
+    tagih = await penanggung_tagih.penerima_kabar_aman(order)   # G2-fix — satu pintu; galat → penerima lama
     orang = tuple(dict.fromkeys(x for x in (report.get("created_by"), *tagih) if x))
     try:
         await ns.create_addressed(also_users=orang, notif_type=jenis, title=title, body=body, severity="info",
