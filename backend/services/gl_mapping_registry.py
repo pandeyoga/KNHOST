@@ -129,8 +129,9 @@ ENTRIES: List[Dict[str, Any]] = [
        ("Persediaan", "Barang diterima belum ditagih"), ["Penerimaan", "HPP", "Opname"], control="persediaan"),
     _e("persediaan.transit_antar_pt", "1-1310", "Persediaan dalam perjalanan antar-PT", "transfer antar-PT dikirim",
        ("Persediaan transit", "Persediaan"), ["Transfer antar-PT"]),
+    # G6-B R2 (putusan lead (a)(ii)) — juga porsi nilai penutup langkah makloon per kiriman untuk roll yang sudah terjual.
     _e("persediaan.hpp", "5-1000", "Harga pokok penjualan", "barang terjual dikirim",
-       ("HPP", "Persediaan"), ["Surat Jalan"]),
+       ("HPP", "Persediaan"), ["Surat Jalan", "Tutup langkah makloon per kiriman"]),
     _e("persediaan.penghapusan", "5-9500", "Beban penghapusan persediaan", "stok rusak/BS dibuang",
        ("Beban penghapusan", "Persediaan"), ["Disposisi retur", "Opname"]),
     _e("persediaan.saldo_awal", "3-2900", "Ekuitas saldo awal persediaan", "impor stok awal",

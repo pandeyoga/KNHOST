@@ -360,3 +360,14 @@ pemilik §O "semua usul disetujui".
   menerapkan operator posisi `$push` dengan saringan `steps.seq`).
 - Susulan: catatan INV-ATOMIC-01 menunjuk `_jalankan_cocok` (CAS dipindah dari `match_invoice`, T2); cetak SPK (riwayat
   kiriman) menyebut kiriman per kiriman (T5); hitungan tema "toleransi" KF-T4 +2 (T1); `configKeyIndex.json` dibangkitkan.
+
+## Putaran perbaikan 2 — putusan lead dan keputusan sadar
+
+- **Putusan lead (a), pilihan (ii) — nilai penutup langkah per kiriman, bagian roll yang sudah terjual → HPP.** Saat
+  langkah yang seluruh hasilnya datang per kiriman ditutup, nilai penutup (sisa bahan di mitra + jasa lot/borongan yang
+  ditagih di akhir + jasa murni tertunda − barang sisa) dibagi ke roll kiriman: yang masih di gudang → 1-1300, yang di
+  mitra berikut → 1-1350, yang sudah keluar → **HPP lewat pemetaan HPP yang ada** (`persediaan.hpp`, akun yang sama
+  dengan jurnal pengiriman; dihormati per PT). Tidak memakai `makloon.selisih_harga_jasa`, jadi pemeriksaan dini H4
+  saat tutup langkah dihapus (menutup langkah tidak butuh pemetaan tambahan). `makloon.selisih_harga_jasa` tetap HANYA
+  untuk bagian yang sudah keluar dari selisih FAKTUR jasa (T2/T3). Jurnal `subcon_tutup_kiriman`: Dr 1-1300 / Dr 1-1350 /
+  Dr HPP — Cr 1-1350.

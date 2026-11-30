@@ -372,7 +372,11 @@ Skrip data:  backend/scripts/mpt1_rute_awal.py (rute awal dari resep/BOM/sumber 
 > * `inventory_rolls.biaya_refs[]` — rujukan koreksi biaya roll G6-B (selisih faktur `<tagihan>:selisih_faktur`, susut
 >   `<SPK>:<langkah>:susut`), idempoten.
 > * Jurnal baru: `subcon_invoice_variance` (per tagihan), `makloon_susut_abnormal` (`<SPK>:<langkah>`),
->   `subcon_receipt` `<SPK>:<langkah>:k<n>` (kiriman per kiriman) — semuanya resep langkah `makloon_step` (Posting Gagal).
+>   `subcon_receipt` `<SPK>:<langkah>:k<n>` (kiriman per kiriman), `subcon_tutup_kiriman` (`<SPK>:<langkah>`, langkah per
+>   kiriman ditutup tanpa hasil tambahan: Dr 1-1300 porsi roll di gudang / Dr 1-1350 porsi roll di mitra / Dr HPP
+>   `persediaan.hpp` porsi roll yang sudah terjual — Cr 1-1350 nilai penutup; putusan lead R2 (a)(ii): bagian terjual ke
+>   HPP, BUKAN `makloon.selisih_harga_jasa`, yang tetap hanya untuk selisih faktur jasa) — semuanya resep langkah
+>   `makloon_step` (Posting Gagal).
 
 
 > MP-T2 (16 Nov 2026): SPK baru menolak langkah yang bahan masuk/hasilnya tidak bertahap sesuai Master Tahapan Proses

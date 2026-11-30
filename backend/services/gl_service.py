@@ -2569,8 +2569,11 @@ async def post_subcon_tutup_kiriman(*, mko_id: str, step_seq: int, entity_id: st
                                     label: str = "", date: str = "") -> Optional[Dict[str, Any]]:
     """G6-B R1 (T5; O9-4 + O9-2 b) — langkah yang seluruh hasilnya datang per kiriman DITUTUP tanpa hasil tambahan:
     nilai penutup (sisa bahan di mitra + jasa yang ditagih di akhir + jasa murni tertunda − barang sisa) keluar dari WIP
-    ke roll kiriman: Dr 1-1300 porsi roll di gudang + Dr 1-1350 porsi roll di mitra berikut + Dr akun
-    `makloon.selisih_harga_jasa` porsi roll yang sudah keluar / Cr 1-1350 nilai penutup. Idempoten per (SPK, langkah)."""
+    ke roll kiriman: Dr 1-1300 porsi roll di gudang + Dr 1-1350 porsi roll di mitra berikut + Dr HPP porsi roll yang
+    sudah keluar / Cr 1-1350 nilai penutup. Idempoten per (SPK, langkah).
+    Putusan lead R2 (a)(ii): porsi roll yang sudah terjual adalah biaya produksi barang terjual → HPP lewat pemetaan HPP
+    yang ada (`persediaan.hpp`, akun yang sama dengan jurnal pengiriman), BUKAN `makloon.selisih_harga_jasa` (akun itu
+    hanya untuk selisih FAKTUR jasa bagian yang sudah keluar)."""
     nilai = round(float(split.get("nilai") or 0), 2)
     src = f"{mko_id}:{step_seq}"
     if nilai <= EPS or not mko_id or await _already_posted("subcon_tutup_kiriman", src):
@@ -2580,7 +2583,7 @@ async def post_subcon_tutup_kiriman(*, mko_id: str, step_seq: int, entity_id: st
     lines: List[Dict[str, Any]] = []
     for kunci, akun in (("inventory_amount", {"account_code": ACC_PERSEDIAAN}),
                         ("wip_amount", {"account_code": ACC_WIP_SUBCON}),
-                        ("out_amount", {"account_key": "makloon.selisih_harga_jasa"})):
+                        ("out_amount", {"account_key": "persediaan.hpp"})):
         v = round(float(split.get(kunci) or 0), 2)
         if v > EPS:
             lines.append({**akun, "debit": v, "credit": 0.0, "description": desc})

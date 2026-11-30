@@ -561,11 +561,11 @@ async def test_G6B_T5_U20_tutup_menagih_borongan_dan_sisa_bahan_ke_roll_kiriman(
     assert s["output_value"] == 43_000_000.0 and await wip_spk(db, mko) == 0.0 and await rekon_wip() == awal
 
 
-async def test_G6B_T5_U21_tutup_dengan_roll_kiriman_terjual_butuh_akun_selisih(klien, kepala_admin, db, rantai):
-    """Roll kiriman sudah terkirim ke pelanggan saat langkah ditutup dengan nilai penutup > 0: bagiannya ke akun
-    `makloon.selisih_harga_jasa` (O9-2 b) — tanpa pemetaan ditolak 409 SEBELUM tulisan apa pun (langkah tetap issued)."""
-    from fastapi import HTTPException
-
+async def test_G6B_T5_U21_tutup_dengan_roll_kiriman_terjual_ke_hpp(klien, kepala_admin, db, rantai):
+    """Putusan lead R2 (a)(ii): roll kiriman sudah terkirim ke pelanggan saat langkah ditutup dengan nilai penutup > 0 →
+    bagiannya ke HPP lewat pemetaan HPP yang ada (`persediaan.hpp`, sama dengan pengiriman), BUKAN akun
+    `makloon.selisih_harga_jasa` — jadi tutup langkah tidak butuh pemetaan selisih (tidak ada 409 H4) dan pemetaan HPP PT
+    dihormati."""
     from services import gl_mapping_service as glm
     d = rantai
     async with mode("per_kiriman"):
@@ -573,19 +573,26 @@ async def test_G6B_T5_U21_tutup_dengan_roll_kiriman_terjual_butuh_akun_selisih(k
         await kiriman(db, d, mko, 4_000)                     # f = 0,8 → sisa bahan 8.000.000 di mitra
         kroll = (await langkah(db, mko))["partial_receipts"][0]["lots"][0]["roll_id"]
         await db.inventory_rolls.update_one({"id": kroll}, {"$set": {"status": "delivered", "length_remaining": 0.0}})
-        with pytest.raises(HTTPException) as e:
-            await tutup(db, mko)
-        assert e.value.status_code == 409 and "belum dipetakan" in e.value.detail
-        s = await langkah(db, mko)
-        assert s["status"] == "issued" and await sisa_mitra(db, mko) == (200.0, 8_000_000.0)
-        await glm.set_mapping("makloon.selisih_harga_jasa", KSC, "6-4000", "uji G6-B T5 U21", AKTOR)
-        try:
-            s = await tutup(db, mko)
-        finally:
-            await glm.reset_mapping("makloon.selisih_harga_jasa", KSC, "pulihkan uji G6-B T5 U21", AKTOR)
+        s = await tutup(db, mko)                             # tanpa pemetaan selisih jasa → tetap jalan
+    assert s["status"] == "received" and s["tutup_kiriman"]["out_amount"] == 8_000_000.0
     je = await jurnal(db, "subcon_tutup_kiriman", f"{mko}:1")
-    assert jumlah(je, "6-4000") == 8_000_000.0 and jumlah(je, "1-1350") == -8_000_000.0
+    assert jumlah(je, "5-1000") == 8_000_000.0 and jumlah(je, "1-1350") == -8_000_000.0
+    assert {ln.get("mapping_key") for ln in je["lines"] if ln["account_code"] == "5-1000"} == {"persediaan.hpp"}
     assert await wip_spk(db, mko) == 0.0
+    # pemetaan HPP per PT ikut: langkah kedua dengan HPP dipetakan ke akun lain
+    await glm.set_mapping("persediaan.hpp", KSC, "5-1100", "uji G6-B T5 U21", AKTOR)
+    try:
+        async with mode("per_kiriman"):
+            mko2 = await spk(klien, kepala_admin, db, d)
+            await kiriman(db, d, mko2, 4_000)
+            kroll2 = (await langkah(db, mko2))["partial_receipts"][0]["lots"][0]["roll_id"]
+            await db.inventory_rolls.update_one({"id": kroll2},
+                                                {"$set": {"status": "delivered", "length_remaining": 0.0}})
+            await tutup(db, mko2)
+    finally:
+        await glm.reset_mapping("persediaan.hpp", KSC, "pulihkan uji G6-B T5 U21", AKTOR)
+    je2 = await jurnal(db, "subcon_tutup_kiriman", f"{mko2}:1")
+    assert jumlah(je2, "5-1100") == 8_000_000.0 and jumlah(je2, "5-1000") == 0.0
 
 
 async def test_G6B_T5_U22_kiriman_qc_mendapat_spk_inspeksi(klien, kepala_admin, db, rantai):

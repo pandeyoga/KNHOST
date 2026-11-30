@@ -227,17 +227,6 @@ async def alasan_tolak_batal(bill: Dict[str, Any]) -> str:
             "sini. Koreksi lewat Order Makloon (klaim potong bon) agar utang, WIP dan nilai persediaan tetap sejalan.")
 
 
-async def tarif_di_akhir(step: Dict[str, Any]) -> bool:
-    """Jasa langkah ini ditagih di penerimaan akhir (kontrak/basis lot, lumpsum, custom, atau borongan)?"""
-    from services import contract_service as cs
-    from services.makloon_kiriman_service import BASIS_DI_AKHIR
-    if step.get("borongan_billed_at_seq"):
-        return True
-    ct = await cs.get_contract(step.get("contract_id")) if step.get("contract_id") else None
-    basis = str((ct or {}).get("tariff_basis") or step.get("tariff_basis") or "lumpsum").strip().lower()
-    return basis in BASIS_DI_AKHIR
-
-
 def _lots_tagihan(step: Dict[str, Any], bill: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Roll hasil yang dinilai tagihan jasa ini: kiriman per kiriman (G6-B T5) → roll kiriman itu; selain itu roll
     hasil penerimaan akhir langkah (tanpa roll kiriman per kiriman) — atau, bila langkah ditutup tanpa hasil tambahan,

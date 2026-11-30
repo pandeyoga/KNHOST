@@ -1667,8 +1667,9 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             data = {**data, "byproduct_lot": next((x.get("byproduct_lot") for x in kir if x.get("byproduct_lot")), "")}
     # G6-B R1 (T5) — TUTUP LANGKAH: seluruh hasil sudah datang per kiriman → penerimaan akhir tanpa hasil tambahan
     # (qty 0, tanpa roll) menyelesaikan langkah: selisih hasil dinilai, sisa bahan di mitra & jasa yang ditunda (basis
-    # lot/borongan) menjadi NILAI PENUTUP yang dibagi ke roll kiriman (O9-2 b: yang masih ada naik nilainya, bagian yang
-    # sudah keluar ke akun `makloon.selisih_harga_jasa`).
+    # lot/borongan) menjadi NILAI PENUTUP yang dibagi ke roll kiriman (O9-2 b: yang masih ada naik nilainya; bagian yang
+    # sudah keluar ke HPP lewat pemetaan HPP yang ada — putusan lead R2 (a)(ii), bukan akun selisih jasa, jadi tidak ada
+    # pemetaan wajib tambahan untuk menutup langkah).
     # R2 — hanya lewat pintu tersendiri `tutup_langkah_kiriman` (penanda `tutup_kiriman`); penerimaan barang biasa
     # qty 0 tanpa roll tetap ditolak seperti dulu.
     tutup = bool(kir) and actual_out <= 0 and not rolls_in and bool(data.get("tutup_kiriman"))
@@ -1678,13 +1679,6 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     if not rolls_in and not tutup:
         raise HTTPException(status_code=400, detail="Minimal 1 roll output dengan LOT manual wajib diisi")
     kir_lots = [lt for x in kir for lt in x.get("lots") or []]
-    if tutup:   # PERIKSA dini (tanpa tulisan): bagian roll kiriman yang sudah keluar butuh akun selisih (H4)
-        from services import makloon_ap_service as _ap_t
-        if float((await _ap_t.bagi_nilai(kir_lots, 100.0, naik=True)).get("out_amount") or 0) > 0.005:
-            sisa_bahan = await sb.subcon_qty_by_ref(step["issue_ref"])
-            if sisa_bahan > 0 or float(order.get("service_absorption_pending") or 0) > 0 \
-                    or await _ap_t.tarif_di_akhir(step):
-                await _ap_t.akun_wajib(_ap_t.AKUN_SELISIH_JASA, order.get("entity_id") or "")
     sum_rolls = round(sum(float(r.get("length") or 0) for r in rolls_in), 2)
     if abs(sum_rolls - actual_out) > 0.5:
         raise HTTPException(status_code=400,
