@@ -318,3 +318,15 @@ E("ap.aging_buckets", group="pembelian", section="umur-hutang", type="list", def
   example="15, 45, 75 → tagihan lewat 20 hari masuk kolom 16–45 hari",
   consumers=("services/vendor_bill_service.py:batas_umur_hutang", "services/vendor_bill_service.py:ap_aging_bucket"),
   related=("ar.aging_buckets",), risk="low")
+
+# ── Umur stok (T6) — Analitik Stok dan pita "Umur stok" di analitik/Tanya KN ─────────────────────────────────────────
+E("inventory.stock_analytics.age_buckets", group="stok", section="laris-lambat", type="list", default=[30, 60, 90, 180],
+  scopes=_GE, items="int_asc", **_TIDAK_BERTANGGAL, **_P,
+  label="Kelompok umur stok (hari)",
+  help="Batas hari tiap kelompok umur roll di Analitik Stok, dihitung sejak roll masuk. 30, 60, 90, 180 berarti 0–30, "
+       "31–60, 61–90, 91–180, dan di atas 180 hari; paling banyak enam batas yang dipakai.",
+  impact="Grafik dan tabel umur stok di Analitik Stok serta pengelompokan \"Umur stok\" di analitik mengikuti batas ini.",
+  example="60, 120, 365 → roll berumur 100 hari masuk kelompok 61–120",
+  consumers=("services/stock_analytics_service.py:compute_stock_analytics",
+             "services/stock_analytics_service.py:_kelompok_bawaan"),
+  risk="low")

@@ -214,8 +214,8 @@ G2F_KUNCI = 1
 # selisih opname), izin `settings.manage`: U02 dan U04.
 G2C1_KUNCI_KONTROL = 2
 # G2-D (4a, nilai yang dulu ditulis mati) — kunci baru per izin pengubah. `settings.manage` (U02 dan U04):
-# (belum ada). Izin lain (U04 saja): `ap.aging_buckets` (`accounting.manage`, T4).
-G2D_KUNCI_SETTINGS = 0
+# `inventory.stock_analytics.age_buckets` (T6). Izin lain (U04 saja): `ap.aging_buckets` (`accounting.manage`, T4).
+G2D_KUNCI_SETTINGS = 1
 G2D_KUNCI_LAIN = 1
 
 

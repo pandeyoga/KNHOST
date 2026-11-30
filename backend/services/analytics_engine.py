@@ -336,13 +336,15 @@ async def _src_received(metrics, dims, grain, p, filters, sc, w, _s):
     return {k: {"received_qty": r["qty"]} for k, r in res.items()}
 
 
-def _age_bucket_expr() -> Dict[str, Any]:
+def _age_bucket_expr(batas: Optional[List[int]] = None) -> Dict[str, Any]:
+    """Pita umur stok di kueri. G2-D (4a, audit 05-A2-4) — pita = `inventory.stock_analytics.age_buckets` (sama dengan
+    Analitik Stok, `stock_analytics_service.kelompok_umur_stok`; bawaan 0-30 … >180)."""
+    from services.stock_analytics_service import _kelompok_bawaan, kelompok_umur_stok
+    kel = kelompok_umur_stok(batas) if batas else _kelompok_bawaan()
     since = {"$dateFromString": {"dateString": {"$ifNull": ["$acquired.date", "$created_at"]}, "onError": None, "onNull": None}}
     days = {"$dateDiff": {"startDate": since, "endDate": "$$NOW", "unit": "day"}}
-    return {"$switch": {"branches": [{"case": {"$lte": [days, 30]}, "then": "0-30"},
-                                     {"case": {"$lte": [days, 60]}, "then": "31-60"},
-                                     {"case": {"$lte": [days, 90]}, "then": "61-90"},
-                                     {"case": {"$lte": [days, 180]}, "then": "91-180"}], "default": ">180"}}
+    return {"$switch": {"branches": [{"case": {"$lte": [days, hi]}, "then": name} for name, _lo, hi in kel[:-1]],
+                        "default": kel[-1][0]}}
 
 
 async def _src_stock(metrics, dims, grain, p, filters, sc: Scope, w, _s):
@@ -363,7 +365,11 @@ async def _src_stock(metrics, dims, grain, p, filters, sc: Scope, w, _s):
     pre = [{"$match": {"owner_entity_id": {"$in": sc.entity_ids}, "status": {"$in": list(cat.PHYSICAL_ROLL_STATUSES)},
                        **sc.line_q, **fq}}]
     if "stock_age_bucket" in dims or any(f.get("dimension") == "stock_age_bucket" for f in filters or []):
-        pre.insert(0, {"$addFields": {"stock_age_bucket": _age_bucket_expr()}})
+        from services import report_basis as rb
+        from services.stock_analytics_service import K_UMUR_STOK, UMUR_STOK_MAKS_BATAS
+        batas = await rb.batas_pengaturan(K_UMUR_STOK, sc.entity_ids[0] if len(sc.entity_ids) == 1 else "",
+                                          UMUR_STOK_MAKS_BATAS)   # G2-D — satu PT = nilai PT; lebih = grup
+        pre.insert(0, {"$addFields": {"stock_age_bucket": _age_bucket_expr(batas)}})
     if grain:
         w.append("Stok adalah posisi saat ini; tidak dipecah per waktu.")
     rem = {"$ifNull": ["$length_remaining", 0]}

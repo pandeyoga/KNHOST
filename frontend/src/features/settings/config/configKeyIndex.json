@@ -2586,6 +2586,10 @@
    "pembelian",
    "umur-hutang"
   ],
+  "inventory.stock_analytics.age_buckets": [
+   "stok",
+   "laris-lambat"
+  ],
   "budget.mode": [
    "pajak-pembukuan",
    "tutup-buku"
