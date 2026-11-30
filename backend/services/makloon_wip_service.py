@@ -276,6 +276,146 @@ async def ambil_lampiran(mko_id: str, note_id: str, att_id: str) -> tuple:
     return a, data
 
 
+# ─── Rantai artikel + posisi tiap mata rantai (G4-D, N10-05 / O10-3 / O11-1) ─────────────────────────────────────────
+
+TAHAP_LABEL = {"yarn": "Benang", "grey": "Greige", "pfd": "PFD", "pfp": "PFP", "finished": "Jadi", "remnant": "Sisa"}
+_TINGKAT_TURUNAN = 6
+
+
+def _tahap(raw: Any) -> str:
+    import domain_registry as dr
+    return dr.normalize_stage(raw) or ""
+
+
+async def _turunan(template_ids: List[str]) -> Dict[str, List[str]]:
+    """{induk: [anak]} — template yang menyebut salah satu `template_ids` sebagai kain dasar utama atau pengganti,
+    ditelusuri turun sampai `_TINGKAT_TURUNAN` tingkat (satu greige boleh jadi beberapa artikel jadi, O11-2)."""
+    anak: Dict[str, List[str]] = {}
+    seen = set(template_ids)
+    frontier = list(template_ids)
+    for _ in range(_TINGKAT_TURUNAN):
+        if not frontier:
+            break
+        baru: List[str] = []
+        async for t in db.product_templates.find(
+                {"$or": [{"base_fabric_template_id": {"$in": frontier}},
+                         {"base_fabric_alt_template_ids": {"$in": frontier}}]},
+                {"_id": 0, "id": 1, "base_fabric_template_id": 1, "base_fabric_alt_template_ids": 1}):
+            ibu = [i for i in ([t.get("base_fabric_template_id")] + list(t.get("base_fabric_alt_template_ids") or []))
+                   if i in frontier]
+            for i in ibu:
+                anak.setdefault(i, [])
+                if t["id"] not in anak[i]:
+                    anak[i].append(t["id"])
+            if t["id"] not in seen:
+                seen.add(t["id"])
+                baru.append(t["id"])
+        frontier = baru
+    return anak
+
+
+async def rantai_artikel(product_id: str, *, query: Dict[str, Any], entity_ids: List[str], nilai_terlihat: bool,
+                         gudang_terlihat: bool) -> Optional[Dict[str, Any]]:
+    """Rantai artikel benang → greige → PFD/PFP → jadi untuk satu produk, dengan POSISI tiap mata rantai:
+    * `gudang` — Σ roll `available` produk mata rantai itu di PT dalam cakupan (hanya `gudang_terlihat`);
+    * `di_mitra` — baris posisi (`langkah_di_mitra`, SAMA dengan layar Stok di Mitra) yang bahannya produk mata rantai;
+    * `menuju` — estimasi hasil langkah di mitra yang keluarannya masuk mata rantai itu dari mata rantai lain.
+    Keluarga = leluhur (kain dasar + pengganti, `article_chain_service.leluhur`) + turunan dari produk itu; bukan tebakan
+    nama. `None` bila produk tidak ada. Nilai hanya bila `nilai_terlihat` (kelompok harga pokok)."""
+    from services import article_chain_service as ac
+    from services.book_date import tanggal_buku
+    prod = await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "stage": 1,
+                                                          "template_id": 1, "base_fabric_template_id": 1})
+    if not prod:
+        return None
+    tpl_id = prod.get("template_id") or ""
+    templates: Dict[str, Dict[str, Any]] = {}
+    putus: List[Dict[str, Any]] = []
+    lengkap = False
+    if tpl_id:
+        lel = await ac.leluhur(tpl_id, prod, dengan_putus=True)
+        turun = await _turunan([tpl_id])
+        ids = {tpl_id} | set(lel["ids"]) | {a for v in turun.values() for a in v} | set(turun)
+        templates = await ac._induk(sorted(ids))
+        putus = lel.get("putus") or []
+        tahap_sendiri = ac.stage_of(prod) or _tahap(templates.get(tpl_id, {}).get("stage"))
+        lengkap = (not putus) and (lel["filled"] or tahap_sendiri == "yarn")
+    nodes: List[Dict[str, Any]] = []
+    if templates:
+        produk_per: Dict[str, List[Dict[str, Any]]] = {i: [] for i in templates}
+        async for p in db.products.find({"template_id": {"$in": list(templates)}},
+                                        {"_id": 0, "id": 1, "sku": 1, "name": 1, "template_id": 1}):
+            produk_per[p["template_id"]].append(p)
+        for i, t in templates.items():
+            nodes.append({"template_id": i, "nama": t.get("name") or i, "tahap": _tahap(t.get("stage")),
+                          "produk": produk_per.get(i, []), "titik": i == tpl_id})
+    else:
+        nodes.append({"template_id": "", "nama": prod.get("name") or prod["id"], "tahap": ac.stage_of(prod),
+                      "produk": [{"id": prod["id"], "sku": prod.get("sku") or "", "name": prod.get("name") or "",
+                                  "template_id": ""}], "titik": True})
+    for n in nodes:
+        n["tahap_label"] = TAHAP_LABEL.get(n["tahap"], n["tahap"] or "Tanpa tahap")
+        if n["titik"] and not any(p["id"] == prod["id"] for p in n["produk"]):
+            n["produk"].append({"id": prod["id"], "sku": prod.get("sku") or "", "name": prod.get("name") or "",
+                                "template_id": tpl_id})
+    # hubungan antar mata rantai (kain dasar utama/pengganti) di dalam keluarga ini
+    ada = {n["template_id"] for n in nodes if n["template_id"]}
+    anak_dari: Dict[str, List[str]] = {i: [] for i in ada}
+    induk_dari: Dict[str, List[str]] = {i: [] for i in ada}
+    for i, t in templates.items():
+        for ibu in ([t.get("base_fabric_template_id")] + list(t.get("base_fabric_alt_template_ids") or [])):
+            if ibu in ada and ibu != i:
+                if i not in anak_dari[ibu]:
+                    anak_dari[ibu].append(i)
+                if ibu not in induk_dari[i]:
+                    induk_dari[i].append(ibu)
+    nodes.sort(key=lambda n: (ac._URUT_TAHAP.get(n["tahap"], 9), n["nama"].lower()))
+    pids_all = sorted({p["id"] for n in nodes for p in n["produk"]})
+
+    # posisi di mitra (satu sumber dengan layar Stok di Mitra) — hanya SPK dalam cakupan
+    orders = [o async for o in db.makloon_orders.find(
+        {**query, "status": {"$in": STATUS_SPK_DI_MITRA}, "steps.status": "issued"}, {"_id": 0, "timeline": 0})]
+    rows = await langkah_di_mitra(orders)
+    batal = {o["id"] for o in orders if o.get("status") == "cancelled"}
+    gudang: Dict[str, Dict[str, Any]] = {}
+    if gudang_terlihat and pids_all:
+        async for g in db.inventory_rolls.aggregate([
+                {"$match": {"product_id": {"$in": pids_all}, "status": "available",
+                            "owner_entity_id": {"$in": list(entity_ids)}, "length_remaining": {"$gt": 0}}},
+                {"$group": {"_id": {"p": "$product_id", "u": "$unit"}, "qty": {"$sum": "$length_remaining"},
+                            "roll": {"$sum": 1}}}]):
+            a = gudang.setdefault(g["_id"]["p"], {"qty": {}, "roll": 0})
+            a["qty"][g["_id"]["u"] or ""] = round(float(g["qty"]), 3)
+            a["roll"] += int(g["roll"])
+    for n in nodes:
+        pids = {p["id"] for p in n["produk"]}
+        n["induk"] = sorted(induk_dari.get(n["template_id"], []))
+        n["anak"] = sorted(anak_dari.get(n["template_id"], []))
+        g = (agregat_posisi([r for r in rows if r["input_product_id"] in pids], "semua")
+             or [{"sisa": [], "sisa_roll": 0, "spk": 0, "lewat": 0, "nilai_di_mitra": 0.0}])[0]
+        n["di_mitra"] = {"qty": g["sisa"], "roll": g["sisa_roll"], "spk": g["spk"], "lewat": g["lewat"],
+                         "nilai_di_mitra": g["nilai_di_mitra"] if nilai_terlihat else None}
+        menuju: Dict[str, float] = {}
+        spk_menuju = set()
+        for r in rows:
+            if r["output_product_id"] in pids and r["input_product_id"] not in pids and r["mko_id"] not in batal:
+                menuju[r["output_unit"]] = round(menuju.get(r["output_unit"], 0.0) + r["estimasi_hasil"], 3)
+                spk_menuju.add(r["mko_id"])
+        n["menuju"] = {"qty": [{"unit": u, "qty": v} for u, v in sorted(menuju.items())], "spk": len(spk_menuju)}
+        if gudang_terlihat:
+            gg = [gudang[p] for p in pids if p in gudang]
+            unit: Dict[str, float] = {}
+            for x in gg:
+                for u, q in x["qty"].items():
+                    unit[u] = round(unit.get(u, 0.0) + q, 3)
+            n["gudang"] = {"qty": [{"unit": u, "qty": v} for u, v in sorted(unit.items())],
+                           "roll": sum(x["roll"] for x in gg)}
+        else:
+            n["gudang"] = None
+    return {"product_id": product_id, "nodes": nodes, "lengkap": lengkap, "putus": putus,
+            "nilai_terlihat": nilai_terlihat, "gudang_terlihat": gudang_terlihat, "hari_ini": tanggal_buku()}
+
+
 # ─── Posisi WIP di mitra (tambahan pemilik 4) ───────────────────────────────────────────────────────────────────────
 
 #: SPK yang mungkin punya kain di mitra: berjalan, sebagian diterima, atau batal dengan bahan belum diretur.
@@ -669,6 +809,7 @@ KUNCI_AGREGAT = {
     "artikel": (lambda r: r.get("artikel_id") or "", lambda r: r.get("artikel_nama") or "Tanpa artikel"),
     "tahap": (lambda r: r.get("stage_label") or "", lambda r: r.get("stage_label") or "Tanpa tahap"),
     "spk": (lambda r: r.get("mko_id") or "", lambda r: r.get("mko_number") or r.get("mko_id") or ""),
+    "semua": (lambda r: "", lambda r: "Semua"),   # satu kelompok (jumlah total, mis. satu mata rantai artikel)
 }
 #: Nama bidang kunci lama yang dipertahankan di keluaran supaya `per_mitra` tidak berubah bentuk.
 _BIDANG_KUNCI_LAMA = {"mitra": ("makloon_id", "makloon_name"), "artikel": ("artikel_id", "artikel_nama")}

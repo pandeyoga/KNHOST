@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from db import db
 from dependencies import audit, has_permission, require_permission
-from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
+from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope, resolve_scope_ids
 from services import makloon_wip_service as wip
 
 router = APIRouter(prefix="/api")
@@ -80,6 +80,25 @@ async def _dokumen_terbaca(mko_id: str, request: Request) -> None:
     if not doc:
         raise HTTPException(status_code=404, detail="Order makloon tidak ditemukan")
     assert_entity_access(doc, "makloon_orders", ctx)
+
+
+@router.get("/makloon-wip/rantai-artikel/{product_id}")
+async def article_chain(product_id: str, request: Request, entity_id: Optional[str] = None) -> Dict[str, Any]:
+    """MK-4 / O11-1 — rantai artikel benang → greige → PFD/PFP → jadi untuk satu produk dengan posisi tiap mata rantai
+    (stok gudang · di mitra · menuju). Izin `makloon_order.view`; angka stok gudang hanya untuk `inventory.view`; nilai
+    hanya untuk `costing.view`. Cakupan PT = sama dengan daftar posisi."""
+    actor = await require_permission(request, "makloon_order", "view")
+    ctx = await entity_ctx(request)
+    query = resolve_list_scope("makloon_orders", {}, ctx, entity_id)
+    from services import line_scope as _lines
+    query = _lines.narrow(query, actor, None)
+    out = await wip.rantai_artikel(
+        product_id, query=query, entity_ids=resolve_scope_ids(ctx, entity_id),
+        nilai_terlihat=await has_permission(actor, "costing", "view"),
+        gudang_terlihat=await has_permission(actor, "inventory", "view"))
+    if out is None:
+        raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
+    return out
 
 
 @router.get("/makloon-wip/{mko_id}/progress")

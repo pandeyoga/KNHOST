@@ -262,3 +262,128 @@ async def test_G4D_T2_U3_riwayat_terbaru_dulu_lintas_langkah_dan_cakupan_pt(klie
     r = await klien.get(url_riwayat(lain), headers=hk)
     assert r.status_code in (403, 404), r.text
     assert (await klien.get(url_riwayat("tidak-ada"), headers=kepala_admin)).status_code == 404
+
+
+# ═══ Task 3 — rantai artikel dengan posisi tiap mata rantai ═══════════════════════════════════════════════════════════
+
+@pytest.fixture(scope="module")
+async def keluarga(db, rantai):
+    """Keluarga artikel (kain dasar, O11-1/O11-2): benang Y ← greige G ← PFD P ← jadi J1; greige G juga kain dasar jadi J2
+    (satu greige jadi dua artikel). Satu produk per template. Keluarga lain terpisah: greige Z tanpa kain dasar (putus)."""
+    t = uuid.uuid4().hex[:6]
+    k = {x: f"{x}_g4dk_{t}" for x in ("ty", "tg", "tp", "tj1", "tj2", "tz", "y", "g", "p", "j1", "j2", "z", "lepas")}
+    k["t"] = t
+    k["wh"] = rantai["wh"]
+    tpl = [("ty", "Benang Keluarga", "yarn", ""), ("tg", "Greige Keluarga", "grey", "ty"),
+           ("tp", "PFD Keluarga", "pfd", "tg"), ("tj1", "Jadi Merah Keluarga", "finished", "tp"),
+           ("tj2", "Jadi Biru Keluarga", "finished", "tg"), ("tz", "Greige Putus", "grey", "")]
+    for kunci, nama, tahap, induk in tpl:
+        await db.product_templates.insert_one({"id": k[kunci], "name": nama, "stage": tahap, "status": "active",
+                                               "base_fabric_template_id": k[induk] if induk else "",
+                                               "created_at": now_iso()})
+    prod = [("y", "ty", "yarn", "kg"), ("g", "tg", "grey", "yard"), ("p", "tp", "pfd", "yard"),
+            ("j1", "tj1", "finished", "yard"), ("j2", "tj2", "finished", "yard"), ("z", "tz", "grey", "yard"),
+            ("lepas", "", "finished", "yard")]
+    for kunci, tk, tahap, unit in prod:
+        await db.products.insert_one({"id": k[kunci], "sku": f"G4DK-{kunci.upper()}-{t}", "name": f"G4D {kunci} {t}",
+                                      "stage": tahap, "template_id": k[tk] if tk else "", "base_unit": unit,
+                                      "status": "active", "created_at": now_iso()})
+    return k
+
+
+async def rantai_art(klien, h, product_id, **params):
+    r = await klien.get(f"/api/makloon-wip/rantai-artikel/{product_id}", headers=h, params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def node(j, template_id):
+    (n,) = [x for x in j["nodes"] if x["template_id"] == template_id]
+    return n
+
+
+async def roll_gudang(db, k, product, qty, unit="yard", entity=KSC):
+    await db.inventory_rolls.insert_one({
+        "id": uid("roll"), "roll_no": f"RG-{uuid.uuid4().hex[:6]}", "product_id": product, "warehouse_id": k["wh"],
+        "owner_entity_id": entity, "entity_id": entity, "unit": unit, "status": "available",
+        "length_initial": float(qty), "length_remaining": float(qty), "unit_cost": 5000.0, "lot": "LG",
+        "created_at": now_iso()})
+
+
+async def test_G4D_T3_U1_posisi_tiap_mata_rantai_dari_kain_dasar(klien, kepala_admin, db, rantai, keluarga):
+    """Dari produk jadi Merah: node benang → greige → PFD → jadi Merah berurut tahap (O11-1); jadi Biru (anak lain dari
+    greige) tidak ikut karena bukan leluhur/turunan Merah. SPK tenun benang→greige 300 kg di mitra (tenggat kemarin):
+    benang `di_mitra` 300 kg/1 roll/1 SPK/1 lewat/Rp 300.000; greige `menuju` = estimasi 1.500 yd; jadi kosong. Dari produk
+    benang: turunannya Merah DAN Biru tampil (O11-2) dan `titik` hanya pada benang."""
+    d, k = rantai, keluarga
+    t = k["t"]
+    mko = await spk_fix(db, d, nomor=f"G4DT3U1-{t}", mitra=f"mT_{t}", nama_mitra=f"Penenun {t}", artikel=k["g"],
+                        nama_artikel="Greige Keluarga", produk_bahan=k["y"], qty=300.0, output_produk=k["g"],
+                        tenggat=tambah_hari(hari_ini(), -1))
+    j = await rantai_art(klien, kepala_admin, k["j1"])
+    assert [n["template_id"] for n in j["nodes"]] == [k["ty"], k["tg"], k["tp"], k["tj1"]]
+    assert [n["tahap"] for n in j["nodes"]] == ["yarn", "grey", "pfd", "finished"]
+    assert [n["titik"] for n in j["nodes"]] == [False, False, False, True]
+    assert j["lengkap"] is True and j["nilai_terlihat"] is True
+    ny, ng, nj = node(j, k["ty"]), node(j, k["tg"]), node(j, k["tj1"])
+    assert (ny["di_mitra"]["qty"], ny["di_mitra"]["roll"], ny["di_mitra"]["spk"], ny["di_mitra"]["lewat"],
+            ny["di_mitra"]["nilai_di_mitra"]) == ([{"unit": "kg", "qty": 300.0}], 1, 1, 1, 300_000.0)
+    assert ng["menuju"] == {"qty": [{"unit": "yard", "qty": 1500.0}], "spk": 1}
+    assert ng["di_mitra"]["spk"] == 0 and nj["di_mitra"]["spk"] == 0 and nj["menuju"]["spk"] == 0
+    assert ng["induk"] == [k["ty"]] and ny["anak"] == [k["tg"]]
+    assert [p["id"] for p in ny["produk"]] == [k["y"]]
+    # dari benang: turunan Merah + Biru
+    j2 = await rantai_art(klien, kepala_admin, k["y"])
+    assert {n["template_id"] for n in j2["nodes"]} == {k["ty"], k["tg"], k["tp"], k["tj1"], k["tj2"]}
+    assert [n["template_id"] for n in j2["nodes"] if n["titik"]] == [k["ty"]]
+    assert mko   # SPK fixture dipakai
+
+
+async def test_G4D_T3_U2_stok_gudang_per_mata_rantai_dan_izin(klien, kepala_admin, db, rantai, keluarga, akun, sesi,
+                                                              peran_tanpa_acuan):
+    """Greige di gudang (2 roll: 400 + 100 yd; satu roll PT lain tidak ikut) tampil di node greige. Peran `makloon_order.view`
+    saja: `gudang` None (stok = izin `inventory.view`), nilai None, tetapi qty di mitra tetap terlihat. Peran dengan
+    `inventory.view` melihat gudang tetapi tidak nilai."""
+    d, k = rantai, keluarga
+    await roll_gudang(db, k, k["g"], 400)
+    await roll_gudang(db, k, k["g"], 100)
+    await roll_gudang(db, k, k["g"], 9999, entity=KANDA)
+    await spk_fix(db, d, nomor=f"G4DT3U2-{k['t']}", mitra=f"mT2_{k['t']}", nama_mitra="Penenun U2", artikel=k["g"],
+                  nama_artikel="Greige Keluarga", produk_bahan=k["y"], qty=120.0, output_produk=k["g"])
+    j = await rantai_art(klien, kepala_admin, k["j1"])
+    assert node(j, k["tg"])["gudang"] == {"qty": [{"unit": "yard", "qty": 500.0}], "roll": 2}
+    assert j["gudang_terlihat"] is True
+    lihat = await peran_tanpa_acuan({"makloon_order": ["view"]}, label="Pantau Rantai G4D")
+    h = await sesi(await akun(lihat))
+    j = await rantai_art(klien, h, k["j1"])
+    assert j["gudang_terlihat"] is False and j["nilai_terlihat"] is False
+    assert all(n["gudang"] is None for n in j["nodes"])
+    assert all(n["di_mitra"]["nilai_di_mitra"] is None for n in j["nodes"])
+    assert node(j, k["ty"])["di_mitra"]["qty"]   # qty di mitra tetap terlihat (SPK dari U1 masih di mitra)
+    gud = await peran_tanpa_acuan({"makloon_order": ["view"], "inventory": ["view"]}, label="Pantau Rantai Gudang G4D")
+    hg = await sesi(await akun(gud))
+    jg = await rantai_art(klien, hg, k["j1"])
+    assert node(jg, k["tg"])["gudang"]["roll"] == 2 and jg["nilai_terlihat"] is False
+
+
+async def test_G4D_T3_U3_keluarga_putus_tanpa_template_tidak_ada_dan_cakupan_pt(klien, kepala_admin, db, rantai,
+                                                                               keluarga, akun, sesi, peran_tanpa_acuan):
+    """Greige tanpa kain dasar (bukan benang) → `lengkap` false, node tetap tampil; produk tanpa template → satu node
+    sendiri, tidak lengkap; id tak ada → 404; SPK PT lain tidak terhitung untuk pelaku yang hanya berhak di KSC;
+    pelaku tanpa `makloon_order.view` → 403."""
+    d, k = rantai, keluarga
+    j = await rantai_art(klien, kepala_admin, k["z"])
+    assert j["lengkap"] is False and [n["template_id"] for n in j["nodes"]] == [k["tz"]]
+    j = await rantai_art(klien, kepala_admin, k["lepas"])
+    assert j["lengkap"] is False and len(j["nodes"]) == 1 and j["nodes"][0]["produk"][0]["id"] == k["lepas"]
+    assert (await klien.get("/api/makloon-wip/rantai-artikel/tidak-ada", headers=kepala_admin)).status_code == 404
+    await spk_fix(db, d, nomor=f"G4DT3U3KD-{k['t']}", mitra="mK", nama_mitra="Mitra KANDA", artikel=k["z"],
+                  nama_artikel="Greige Putus", produk_bahan=k["z"], qty=77.0, entity=KANDA, unit="yard")
+    rid = await peran_tanpa_acuan({"makloon_order": ["view"]}, label="Pantau KSC Rantai G4D")
+    hk = await sesi(await akun(rid, entitas=("ent_ksc",)))
+    assert node(await rantai_art(klien, hk, k["z"]), k["tz"])["di_mitra"]["spk"] == 0
+    semua = await rantai_art(klien, kepala_admin, k["z"], entity_id="all")
+    assert node(semua, k["tz"])["di_mitra"]["spk"] == 1
+    tanpa = await peran_tanpa_acuan({"inventory": ["view"]}, label="Tanpa Makloon G4D")
+    r = await klien.get(f"/api/makloon-wip/rantai-artikel/{k['z']}", headers=await sesi(await akun(tanpa)))
+    assert r.status_code == 403, r.text
