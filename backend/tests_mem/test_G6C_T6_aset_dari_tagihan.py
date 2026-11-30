@@ -172,3 +172,11 @@ async def test_G6C_T6_U8_baris_adp_terpetakan_menambah_adp(klien, db, pt):
     assert adp["acquisition_cost"] == 50_000_000 and [c["bill_id"] for c in adp["adp_contributions"]] == [bid, bid2]
     s = (await klien.get("/api/fixed-assets/summary", headers=pt["h"])).json()
     assert s["in_progress"] >= 1 and s["in_progress_cost"] >= 50_000_000
+
+
+async def test_G6C_T6_U9_meta_opsi_aset(klien, db, pt):
+    """Isian form tagihan biaya memuat kategori aset PT, ADP yang masih berjalan, dan status pemetaan akun ADP."""
+    m = (await klien.get("/api/expense-bills/meta", headers=pt["h"])).json()
+    assert {"Kendaraan", "Bangunan"} <= {k["name"] for k in m["kategori_aset"]}
+    assert m["adp_siap"] is True   # dipetakan di U8
+    assert all(set(a) == {"id", "number", "name"} for a in m["adp"]) and isinstance(m["lokasi"], list)

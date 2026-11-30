@@ -944,7 +944,8 @@ Key Fields:
   charge            object  FASE G-8 / G3-E1 — {kind, jenis, label, cash_txn_id, cash_number, je_id, je_number,
                      account_code, account_name, note, lampiran[], at, by, diajukan_oleh(_id), disetujui_oleh(_id),
                      disetujui_pada}; kas `ref_type="bank_statement_line"`, `seq` per jenis
-  dari_mutasi       object  G3-E1 — {jenis, label, doc_type fund_transfer|tax_remittance|statutory_remittance, doc_id,
+  dari_mutasi       object  G3-E1 — {jenis, label, doc_type fund_transfer|tax_remittance|statutory_remittance|vendor_bill
+                     (G6-C RB-2: jenis tagihan_biaya_baru — tagihan biaya dibuat & dibayar dari baris), doc_id,
                      doc_number, cash_txn_id, cash_number, status proses|menunggu_persetujuan|tertaut, generasi,
                      pasangan_dari (baris pasangan Pindah Dana), at, by}; `{}` sesudah dilepas/dibatalkan
   catat_generasi    int     G3-E1 — naik tiap pencatatan dokumen dibatalkan (id dokumen tetap dari baris + generasi)
@@ -1413,6 +1414,20 @@ fin_fixed_assets fields:
   gl_status_transfer/_error_transfer/gl_journal_id_transfer (sisi pengirim jurnal kembar pindah),
   gl_status_settle_payer|payee (+_error, gl_journal_id_…) (jurnal kembar pembayaran),
   transfer_from {asset_id, number, entity_id, entity_name} (aset pengganti di PT penerima, id `{id lama}_tr`)
+  G6-C (AT-2): funding_source + `tagihan` (aset dari baris tagihan biaya: acquisition_bill {bill_id, bill_number,
+                  line_no}, gl_status not_required — jurnal perolehan = jurnal tagihan) dan `aset_dalam_penyelesaian`
+                  (ADP: status `in_progress`, adp_contributions [{bill_id, bill_number, line_no, key, amount, date,
+                  description}], funding_account = akun pemetaan `aset.dalam_penyelesaian`; diselesaikan → active +
+                  completed_at/by, jurnal Dr aset / Cr ADP), status + `in_progress|cancelled|cancelling` (aset dari tagihan
+                  yang tagihannya batal: cancelled_at/by, cancel_reason),
+  serial_number, location_id (FK warehouse_sites — lokasi kerja), holder_name, location_history [{from, to,
+                  holder_from, holder_to, date, note, by, at}] (pindah lokasi tanpa jurnal),
+  disposal + {buyer_name, customer_id, payment kas|piutang|tanpa (kas_lama = pelepasan lama), bank_account_id,
+                  cash_txn_id (kas masuk ref_type fixed_asset_disposal), tax_mode, ppn_amount, tax_snapshot,
+                  total_received, receivable_account, receivable, received, receivable_outstanding, receipts [{no,
+                  cash_txn_id, cash_number, amount, date, bank_account_id, by, at}] (kas ref_type
+                  fixed_asset_disposal_receipt), source_id, susut_otomatis [periode]},
+  disposals [{…disposal, portion_pct, no, cost, accumulated}] (pelepasan sebagian; jurnal source_id `<id>:lepas:<n>`)
 fin_depreciation_entries fields:
   id, asset_id, asset_number, entity_id, period (YYYY-MM), amount,
   accumulated_after, book_value_after, je_id, je_number, created_at, created_by ("Penyusutan otomatis" = job),
@@ -2711,6 +2726,11 @@ vendor_bills (tambahan G4-C):
   kontrol_potret (dual_control.potret_keputusan aksi `tagihan_biaya`; ditulis dalam tulisan ajukan/posting bersyarat
   versi `updated_at`, R1 C6-1) · submitted_by(_id) · void_gl_status/void_gl_error/void_journal_entry_id (pembalik batal,
   `post_durable`, R1 I6-1)
+  G6-C: dari_mutasi {line_id, bank_account_id, stmt_date, generasi} (RB-2 — tagihan dibuat dari baris mutasi, id tetap
+  `vbill_<sha1(PT|bank_line:<baris>:tagihan_biaya_baru:<generasi>)>`, total = nominal mutasi, dibayar dari baris itu
+  lewat niat bayar berkunci yang sama) · items[].jenis_baris aset|aset_dp + items[].aset {category, name, serial_number,
+  location_id, holder_name | adp_id} (AT-2 — akun debit = akun aset kelompok / `aset.dalam_penyelesaian`) · aset_ids[]
+  (aset/ADP yang lahir sesudah posting) · attachments[].dari_mutasi (lampiran baris mutasi yang disalin)
   Jurnal (gl_service.post_vendor_bill, tanggal = bill_date): Dr akun beban per baris + Dr PPN masukan / Cr akun hutang
     dari `gl_service.akun_hutang_dokumen` (ap_ledger "biaya" → 2-1120 Hutang Biaya, kebutuhan `hutang.biaya`; lainnya
     `pembelian.hutang`). Bayar/kontrabon/selisih bayar membaca akun yang sama lewat `akun_hutang_rujukan` (INV-HB-01).

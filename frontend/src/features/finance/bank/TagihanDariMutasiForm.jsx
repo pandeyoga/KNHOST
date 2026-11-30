@@ -102,7 +102,7 @@ export default function TagihanDariMutasiForm({ pilih, line, value, onChange }) 
         )}
       </div>
       <ExpenseBillLinesEditor lines={value.lines} onChange={(lines) => set({ lines })} akun={akun}
-        akunBawaan={vendor?.default_expense_account_code || ""} testId="recon-tb" />
+        akunBawaan={vendor?.default_expense_account_code || ""} testId="recon-tb" opsiAset={pilih} />
       <div className="rounded-md bg-kn-neutral-soft px-3 py-2 text-fs-12" data-testid="recon-tb-totals">
         <p className="flex justify-between"><span>Total tagihan</span><b className="tabular-nums" data-testid="recon-tb-total">{formatCurrency(jumlah.total)}</b></p>
         <p className="flex justify-between"><span>Nominal mutasi</span><b className="tabular-nums">{formatCurrency(line?.amount)}</b></p>

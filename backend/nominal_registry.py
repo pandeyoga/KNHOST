@@ -387,7 +387,10 @@ KUNCI_KAS_KECIL = frozenset({"amount", "ppn_termasuk", "total", "total_amount", 
                              "batas_tanpa_tagihan", "batas_orang_kedua", "batas_nominal", "sisa"})
 KUNCI_ASET_TETAP = frozenset({"acquisition_cost", "salvage_value", "book_value", "net_book_value",
                               "accumulated_depreciation", "monthly_depreciation", "next_depreciation", "first_amount",
-                              "transferred_book_value", "gross_cost", "cost", "amount", "total_amount", "value"})
+                              "transferred_book_value", "gross_cost", "cost", "amount", "total_amount", "value",
+                              # G6-C (AT-2) — pelepasan berdokumen, ADP, kontribusi tagihan
+                              "proceeds", "ppn_amount", "gain_loss", "total_received", "receivable", "received",
+                              "receivable_outstanding", "in_progress_cost", "disposal_gain_loss", "accumulated"})
 
 #: Jenis data → aturan penyamaran. `kelompok` = tuple (disamarkan bila SALAH SATU tersembunyi); `kunci` eksplisit;
 #: `pola` = pakai `POLA_UANG`; `di` = hanya subpohon kunci akar ini (agregator: dasbor, kartu); `teks` = samarkan

@@ -38,11 +38,12 @@ import { entityFullById } from "../../utils/entityLabel";
 import { useAppNav } from "../../context/AppNavContext";
 import { canCurrent } from "../../config/roles";
 import { DepreciationRunCard, useAssetMethodActions } from "./FixedAssetMethodParts";   // G3-E2
+import { namaLokasi, useAssetAt2Actions } from "./FixedAssetAt2";   // G6-C (AT-2)
 
 // Periode bawaan = bulan berjalan WIB (dulu potongan ISO UTC: 1 Des pukul 00.00–07.00 WIB masih "November").
 const thisPeriod = () => todayWib().slice(0, 7);
 // Saringan daftar (bukan tab): status kepemilikan aset.
-const OWNED = ["active", "fully_depreciated", "transferring", "disposing"];
+const OWNED = ["active", "fully_depreciated", "transferring", "disposing", "in_progress"];   // G6-C — + ADP
 const FILTERS = [
   { key: "all", label: "Semua", match: () => true },
   { key: "owned", label: "Dimiliki", match: (a) => OWNED.includes(a.status) },
@@ -161,6 +162,8 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
 
   const notify = (m) => { setMsg(m); setTimeout(() => setMsg(""), 6000); };
   const methodActions = useAssetMethodActions({ methods: meta?.methods, reload: load, notify });
+  const at2 = useAssetAt2Actions({ lokasi: meta?.lokasi, reload: load, notify,   // G6-C (AT-2)
+    izin: { ubah: canEditAsset, lepas: canCurrent("fixed_asset", "dispose") } });
 
   async function createAsset(payload) {
     setBusy("create");
@@ -231,10 +234,10 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
     } finally { setScheduleLoading(false); }
   }
 
-  async function submitDispose({ proceeds, date, note }) {
+  async function submitDispose(isi) {
     setBusy("dispose");
     try {
-      const body = { proceeds, date, note };
+      const body = { ...isi };   // G6-C — + pembeli, cara terima, rekening, PPN, porsi
       const res = await disposeIntent.send({ id: disposeFor.id, ...body },
         (k) => moneyPost(`${API}/fixed-assets/${disposeFor.id}/dispose`, body, k));
       const d = res.data?.disposal || {};
@@ -377,6 +380,13 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
                             {fmtDate(a.acquisition_date)} · {a.useful_life_months} bln · {entityName(a.entity_id)}
                             {a.gl_account_asset ? ` · ${a.gl_account_asset}` : ""}
                           </p>
+                          {(a.location_id || a.holder_name || a.serial_number) && (
+                            <p className="text-fs-12 text-kn-text-2" data-testid={`asset-lokasi-${a.id}`}>
+                              {a.location_id ? `Lokasi ${namaLokasi(meta?.lokasi, a.location_id)}` : ""}
+                              {a.holder_name ? ` · Pemegang ${a.holder_name}` : ""}
+                              {a.serial_number ? ` · No. seri ${a.serial_number}` : ""}
+                            </p>
+                          )}
                         </td>
                         <td className="text-kn-neutral">{a.category}</td>
                         <td className="text-right tabular-nums">{formatCurrency(a.acquisition_cost)}</td>
@@ -396,6 +406,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
                               onClick={() => openSchedule(a)}>
                               <CalendarClock size={12} aria-hidden="true" /> Jadwal
                             </button>
+                            {at2.tombol(a)}
                             {a.status !== "disposed" && (
                               <>
                                 <button data-testid={`transfer-btn-${a.id}`} className="secondary-button btn-sm whitespace-nowrap"
@@ -461,6 +472,7 @@ export default function FixedAssetsView({ selectedEntity, entities = [], focusDo
           onCancel={() => setDisposeFor(null)} onSubmit={submitDispose} />
       )}
       {methodActions.dialogs}
+      {at2.dialogs}
       {/* FASE E-7 (E7g) — pindah aset tetap antar badan usaha */}
       {transferFor && (
         <TransferAssetDialog asset={transferFor} entities={entities} busy={busy === "transfer"} error={error}

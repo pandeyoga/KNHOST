@@ -296,7 +296,7 @@ async def _satu_pilihan(jenis: str, ln: Dict[str, Any], ent: str, actor: Dict[st
         if not alasan:
             m = await ebs.meta(ent)
             row.update({k: m[k] for k in ("pemasok", "akun_beban", "wajib_lampiran", "ppn_rate", "ppn_efektif",
-                                          "kontrol")})
+                                          "kontrol", "kategori_aset", "adp", "adp_siap", "lokasi")})
             if not row["pemasok"]:
                 alasan = "Belum ada pemasok non-produk yang aktif. Tambahkan dulu di Keuangan › Vendor biaya."
     if jenis == "biaya":

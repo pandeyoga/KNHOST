@@ -757,4 +757,20 @@ async def meta(entity_id: str) -> Dict[str, Any]:
             ).sort("name", 1)],
             "ppn_rate": float((await tax_settings(pt))["ppn_rate"] or 0) if pt else 0.0,
             # R1 (T5) — tarif EFEKTIF atas harga (tarif × DPP nilai lain bila dipakai PT) = dasar batas PPN server
-            "ppn_efektif": await _tarif_efektif(pt) if pt else 0.0}
+            "ppn_efektif": await _tarif_efektif(pt) if pt else 0.0,
+            **(await _opsi_aset(pt))}
+
+
+async def _opsi_aset(pt: str) -> Dict[str, Any]:
+    """G6-C (AT-2) — isian baris aset form tagihan biaya: kategori aset PT, ADP yang masih dalam penyelesaian, akun ADP
+    sudah dipetakan atau belum (H4), dan lokasi kerja."""
+    from services import fixed_asset_service as fa
+    from services import gl_mapping_service as glm
+    if not pt:
+        return {"kategori_aset": [], "adp": [], "adp_siap": False, "lokasi": []}
+    adp = [{"id": a["id"], "number": a.get("number", ""), "name": a.get("name", "")} async for a in db.fin_fixed_assets.find(
+        {"entity_id": pt, "status": fa.STATUS_ADP}, {"_id": 0, "id": 1, "number": 1, "name": 1}).sort("number", 1)]
+    r = await glm.resolve(fa.KUNCI_ADP, pt)
+    return {"kategori_aset": [{"name": c["nama"]} for c in await fa.categories(pt)], "adp": adp,
+            "adp_siap": r["source"] in ("entity", "global") and bool(r.get("account_code")),
+            "lokasi": await fa.lokasi_options()}

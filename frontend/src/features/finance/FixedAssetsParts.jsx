@@ -25,6 +25,7 @@ import JournalStatusBadge, {
 import { docStatusLabel } from "../../utils/docStatus";
 import { kpiValueParts } from "./financeShared";
 import { EstimateHistory } from "./FixedAssetMethodParts";   // G3-E2
+import CashAccountField, { cashAccountBlocked } from "../../components/CashAccountField";   // G6-C (AT-2)
 
 export { AddAssetDialog } from "./FixedAssetAddDialog";   // G3-E2 — dipindah; impor lama tetap jalan
 
@@ -39,11 +40,14 @@ const ASSET_STATUS_LABEL = {
   // (hijau) sehingga layar penjual mengaku masih memegang aset yang haknya sudah berpindah.
   transferred: "Pindah PT",
   transferring: "Sedang Dipindah", disposing: "Sedang Dilepas",   // PK-23 — klaim yang belum selesai
+  // G6-C (AT-2) — aset dalam penyelesaian; aset yang tagihan asalnya dibatalkan
+  in_progress: "Dalam Penyelesaian", cancelled: "Dibatalkan", cancelling: "Sedang Dibatalkan",
 };
 const STATUS_TONE = {
   active: ["pill-success", CheckCircle2], fully_depreciated: ["pill-warning", Hourglass],
   disposed: ["pill-muted", PackageMinus], transferred: ["pill-info", ArrowRightLeft],
   transferring: ["status-pending", Clock], disposing: ["status-pending", Clock],
+  in_progress: ["status-pending", Hourglass], cancelled: ["pill-muted", X], cancelling: ["status-pending", Clock],
 };
 
 export function AssetStatusPill({ asset }) {
@@ -72,6 +76,9 @@ export function assetActionBlock(a) {
       + "Keuangan › Posting Gagal.";
   }
   if (a?.status === "disposing") return "Pelepasan aset ini sedang diproses.";
+  // G6-C (AT-2) — aset dalam penyelesaian & aset yang tagihan asalnya batal (sama dengan penolakan server)
+  if (a?.status === "in_progress") return "Aset dalam penyelesaian — selesaikan dulu menjadi aset.";
+  if (["cancelled", "cancelling"].includes(a?.status)) return "Aset ini dibatalkan bersama tagihan asalnya.";
   if (["failed", "pending"].includes(a?.gl_status)) {
     return "Jurnal perolehan belum terbit — ulangi di Keuangan › Posting Gagal.";
   }
@@ -217,14 +224,34 @@ export function ScheduleDialog({ asset, loading, onClose, canEdit = false, metho
 }
 
 /* ── Disposal ────────────────────────────────────────────────────────────── */
+/** G6-C (AT-2, 14-AT-11) — kalimat penahan isian dokumen pelepasan ("" = siap dikirim). */
+export function salahPelepasan({ proceeds, payment, buyer, account, accState, porsi }) {
+  if (!(porsi > 0 && porsi <= 100)) return "Porsi dilepas harus lebih dari 0 dan paling banyak 100 %.";
+  if (proceeds <= 0) return "";
+  if (String(buyer || "").trim().length < 3) return "Isi nama pembeli (minimal 3 huruf).";
+  if (payment === "kas" && cashAccountBlocked(accState, account)) return "Pilih rekening penerima hasil pelepasan.";
+  if (payment === "piutang" && porsi < 100) return "Pelepasan sebagian secara piutang belum didukung.";
+  return "";
+}
+
 export function DisposeDialog({ asset, busy, error = "", onCancel, onSubmit }) {
   const [proceeds, setProceeds] = useState("");
   const [date, setDate] = useState(todayWib());
   const [note, setNote] = useState("");
+  // G6-C (AT-2) — dokumen pelepasan: pembeli, cara terima (rekening / piutang), PPN keluaran, porsi
+  const [buyer, setBuyer] = useState("");
+  const [payment, setPayment] = useState("kas");
+  const [account, setAccount] = useState("");
+  const [accState, setAccState] = useState("");
+  const [taxMode, setTaxMode] = useState("non_ppn");
+  const [porsiTeks, setPorsiTeks] = useState("100");
 
-  const bookValue = Math.round((asset?.book_value || 0) * 100) / 100;
+  const porsiV = parseDecimal(porsiTeks);
+  const porsi = Number.isFinite(porsiV) ? porsiV : 0;
+  const bookValue = Math.round((asset?.book_value || 0) * (porsi > 0 && porsi < 100 ? porsi / 100 : 1) * 100) / 100;
   const pv = parseDecimal(proceeds);
   const p = Number.isFinite(pv) ? pv : 0;
+  const salah = salahPelepasan({ proceeds: p, payment, buyer, account, accState, porsi });
   const gainLoss = Math.round((p - bookValue) * 100) / 100;
   const isGain = gainLoss > 0.01;
   const isLoss = gainLoss < -0.01;
@@ -233,8 +260,10 @@ export function DisposeDialog({ asset, busy, error = "", onCancel, onSubmit }) {
   const footer = (
     <div className="flex items-center justify-end gap-2">
       <button type="button" data-testid="dispose-cancel-btn" className="secondary-button" onClick={onCancel} disabled={busy}>Batal</button>
-      <button type="button" data-testid="dispose-submit-btn" className="danger-button" disabled={busy}
-        onClick={() => onSubmit({ proceeds: p, date, note: note.trim() })}>
+      <button type="button" data-testid="dispose-submit-btn" className="danger-button" disabled={busy || !!salah}
+        onClick={() => onSubmit({ proceeds: p, date, note: note.trim(), ...(p > 0 ? {
+          buyer_name: buyer.trim(), payment, bank_account_id: payment === "kas" ? account : "", tax_mode: taxMode } : {}),
+          ...(porsi < 100 ? { portion_pct: porsi } : {}) })}>
         {busy ? <RefreshCw size={14} className="animate-spin" /> : <PackageMinus size={14} />} Konfirmasi Pelepasan
       </button>
     </div>
@@ -249,6 +278,35 @@ export function DisposeDialog({ asset, busy, error = "", onCancel, onSubmit }) {
             <MoneyInput testId="dispose-proceeds-input" className="field tabular-nums" value={proceeds} placeholder="0"
               onChange={setProceeds} />
           </label>
+          {p > 0 && (
+            <div className="grid gap-3" data-testid="dispose-dokumen">
+              <label className="grid gap-1">
+                <span className="field-label">Pembeli *</span>
+                <input data-testid="dispose-buyer-input" className="field" maxLength={120} value={buyer}
+                  onChange={(e) => setBuyer(e.target.value)} />
+              </label>
+              <label className="grid gap-1">
+                <span className="field-label">Hasil diterima</span>
+                <KNSelect data-testid="dispose-payment-select" value={payment} className="field" onValueChange={(v) => setPayment(v || "kas")}
+                  options={[{ value: "kas", label: "Masuk ke rekening kas/bank" }, { value: "piutang", label: "Piutang pembeli (dibayar kemudian)" }]} />
+              </label>
+              {payment === "kas" && (
+                <CashAccountField entityId={asset?.entity_id} value={account} onChange={setAccount} onState={setAccState}
+                  testId="dispose-cash-account" />
+              )}
+              <label className="grid gap-1">
+                <span className="field-label">Pajak</span>
+                <KNSelect data-testid="dispose-tax-select" value={taxMode} className="field" onValueChange={(v) => setTaxMode(v || "non_ppn")}
+                  options={[{ value: "non_ppn", label: "Tanpa PPN" }, { value: "ppn", label: "Dengan PPN keluaran (tarif PT pada tanggal lepas)" }]} />
+              </label>
+            </div>
+          )}
+          <label className="grid gap-1">
+            <span className="field-label">Porsi dilepas (%)</span>
+            <input data-testid="dispose-portion-input" className="field tabular-nums" inputMode="decimal" value={porsiTeks}
+              onChange={(e) => setPorsiTeks(e.target.value)} />
+          </label>
+          {salah && <p className="text-fs-12 text-kn-warning-text" data-testid="dispose-salah">{salah}</p>}
           <label className="grid gap-1">
             <span className="field-label">Tanggal Pelepasan</span>
             <KNDatePicker data-testid="dispose-date-input" value={date} onChange={setDate} clearable={false} />
@@ -271,9 +329,8 @@ export function DisposeDialog({ asset, busy, error = "", onCancel, onSubmit }) {
               {formatCurrency(gainLoss)} · {isGain ? "Laba" : isLoss ? "Rugi" : "Impas"}
             </p>
             <p className="text-fs-12 text-kn-text-2 mt-1">
-              Jurnal: Dr 1-2900 Akumulasi {formatCurrency(asset?.accumulated_depreciation)} + Dr Kas {formatCurrency(p)}
-              {isLoss ? ` + Dr 6-9500 Rugi ${formatCurrency(Math.abs(gainLoss))}` : ""} / Cr {asset?.gl_account_asset} {formatCurrency(asset?.acquisition_cost)}
-              {isGain ? ` + Cr 4-9100 Laba ${formatCurrency(gainLoss)}` : ""}
+              Penyusutan yang belum dijalankan sampai bulan pelepasan dicatat dulu (bila PT menyalakannya), jadi angka
+              akhirnya bisa sedikit berbeda. Akun laba/rugi dan PPN keluaran mengikuti Pemetaan Akun PT.
             </p>
           </div>
         </div>

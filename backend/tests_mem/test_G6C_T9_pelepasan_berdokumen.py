@@ -147,3 +147,11 @@ async def test_G6C_T9_U6_jurnal_gagal_kas_tidak_yatim_ulang_posting_gagal(klien,
     # Dr akumulasi 1.200.000 + Dr kas 5.000.000 / Cr aset 10.000.000 → rugi 3.800.000
     assert await _jurnal(db, aid) == {("1-2900", 1_200_000, 0), ("1-1100", 5 * JT, 0), ("6-9500", 3_800_000, 0),
                                       ("1-2100", 0, 10 * JT)}
+
+
+def test_G6C_T9_U7_nominal_aset_terdaftar():
+    """Isian uang baru pelepasan berdokumen & ADP terdaftar di registri nominal (kelompok aset tetap)."""
+    import nominal_registry as nr
+    for k in ("proceeds", "ppn_amount", "gain_loss", "total_received", "receivable", "received",
+              "receivable_outstanding", "in_progress_cost"):
+        assert k in nr.KUNCI_ASET_TETAP, k

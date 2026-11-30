@@ -19,7 +19,7 @@ import { moneyPost } from "../../utils/moneyRequest";
 import { confirmMoney, rupiahText } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { formatCurrency, todayWib } from "../../utils/formatters";
-import ExpenseBillLinesEditor, { BARIS_KOSONG } from "./ExpenseBillLinesEditor";
+import ExpenseBillLinesEditor, { BARIS_KOSONG, salahBarisAset } from "./ExpenseBillLinesEditor";
 
 const sen = (v) => Math.round((Number(String(v ?? "").replace(",", ".")) || 0) * 100);
 
@@ -38,7 +38,10 @@ export function periksaBaris(lines, taxMode, jumlah) {
   if (!lines || !lines.length) return "Isi minimal satu baris biaya.";
   for (const [i, l] of lines.entries()) {
     if (!String(l.description || "").trim()) return `Baris ${i + 1}: isi uraian biaya.`;
-    if (!l.expense_account_code) return `Baris ${i + 1}: pilih akun beban.`;
+    if ((l.jenis || "biaya") !== "biaya") {   // G6-C (AT-2) — baris aset: akunnya diturunkan server
+      const salahAset = salahBarisAset(l, i);
+      if (salahAset) return salahAset;
+    } else if (!l.expense_account_code) return `Baris ${i + 1}: pilih akun beban.`;
     if (sen(l.amount) <= 0) return `Baris ${i + 1}: nilai harus lebih dari 0.`;
   }
   if (taxMode === "ppn" && (jumlah.ppn <= 0 || jumlah.ppn > jumlah.batasPpn)) {
@@ -47,9 +50,16 @@ export function periksaBaris(lines, taxMode, jumlah) {
   return "";
 }
 
-/** G6-C — isian baris untuk server (nilai dalam rupiah dibulatkan sen). */
-export const barisKirim = (lines) => (lines || []).map((l) => ({ description: String(l.description || "").trim(),
-  expense_account_code: l.expense_account_code, amount: sen(l.amount) / 100 }));
+/** G6-C — isian baris untuk server (nilai dalam rupiah dibulatkan sen); baris aset membawa isian asetnya (AT-2). */
+export const barisKirim = (lines) => (lines || []).map((l) => {
+  const dasar = { description: String(l.description || "").trim(), expense_account_code: l.expense_account_code || "",
+    amount: sen(l.amount) / 100 };
+  const jenis = l.jenis || "biaya";
+  if (jenis === "biaya") return dasar;
+  return { ...dasar, jenis, expense_account_code: "", category: l.category || "", adp_id: l.adp_id || "",
+    asset_name: String(l.asset_name || "").trim(), serial_number: String(l.serial_number || "").trim(),
+    location_id: l.location_id || "" };
+});
 
 export function catatanBatas(kontrol) {
   if (!kontrol) return "";
@@ -177,7 +187,7 @@ export default function ExpenseBillModal({ open, selectedEntity, vendorId = "", 
       </div>
 
       <ExpenseBillLinesEditor lines={lines} onChange={setLines} akun={akun}
-        akunBawaan={vendor?.default_expense_account_code || ""} testId="expense-bill" />
+        akunBawaan={vendor?.default_expense_account_code || ""} testId="expense-bill" opsiAset={meta} />
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Field label="Pajak">
