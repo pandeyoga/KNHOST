@@ -44,6 +44,7 @@ import ReconLinesTable from "./bank/ReconLinesTable";
 import ReconMatchModal from "./bank/ReconMatchModal";
 import ReconHoldingPanel from "./bank/ReconHoldingPanel";
 import CatatMutasiModal from "./bank/CatatMutasiModal";   // G3-E1 — catat dari mutasi (jenis → jurnal → tertaut)
+import ReconPayablePicker from "./bank/ReconPayablePicker";   // G4 (I-3) — Catat dari mutasi › Tagihan biaya → Bayar pemasok
 import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
 import useIntentKey from "../../hooks/useIntentKey";
 import useViewPreset from "../../hooks/useViewPreset";
@@ -112,6 +113,7 @@ export default function BankReconciliationView({ user = null }) {
   const canBookLine = !user?.permissions || can(permsUser, "bank_line", "post");
   const canApproveLine = can(permsUser, "bank_line", "approve");
   const [catatFor, setCatatFor] = useState(null);
+  const [bayarFor, setBayarFor] = useState(null);   // G4 (I-3) — { line, ledger }: pemilih Bayar pemasok dari Catat dari mutasi
   const [warn, setWarn] = useState("");   // peringatan sesudah batal (pesanan sudah dilepas ke gudang) — menempel
   const [acctId, setAcctId] = useState("");
   useViewPreset("bank-reconciliation", (p) => { if (p?.bank_account_id) setAcctId(p.bank_account_id); });   // PK-21
@@ -484,7 +486,16 @@ export default function BankReconciliationView({ user = null }) {
 
       {catatFor && (
         <CatatMutasiModal line={catatFor} onClose={() => setCatatFor(null)} onError={() => {}}
-          onDone={async (m) => { setCatatFor(null); notify(m); await loadData(); }} />
+          onDone={async (m) => { setCatatFor(null); notify(m); await loadData(); }}
+          onBayarPemasok={(l, ledger) => { setCatatFor(null); setBayarFor({ line: { ...catatFor, ...l }, ledger }); }} />
+      )}
+
+      {bayarFor && (
+        /* Perbaikan G4 (I-3) — "Catat dari mutasi › Tagihan biaya": pilih tagihan biaya PT mutasi lalu satu form Bayar
+           pemasok ber-`bankLineId` (kas lahir + baris tertaut). */
+        <ReconPayablePicker line={bayarFor.line} ledger={bayarFor.ledger} perms={permsUser} onError={fail}
+          onClose={() => setBayarFor(null)}
+          onDone={async (m) => { setBayarFor(null); notify(m); await loadData(); }} />
       )}
 
       {matchFor && (

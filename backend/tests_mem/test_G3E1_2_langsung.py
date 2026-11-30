@@ -150,7 +150,7 @@ async def test_G3E1_T2_U6_penolakan_tanpa_tulisan(klien, db, pt):
         (a, {"jenis": "biaya", "account_code": "1-1200"}, 400, "akun kontrol"),
         (masuk, {"jenis": "biaya", "account_code": "6-3000"}, 400, "dana keluar"),
         (a, {"jenis": "bunga"}, 400, "dana masuk"),
-        (a, {"jenis": "tagihan_biaya"}, 400, "Belum tersedia"),
+        (a, {"jenis": "tagihan_biaya"}, 400, "Bayar pemasok"),   # perbaikan G4 (I-3) — arahan, bukan "belum ada"
         (a, {"jenis": "apa_saja"}, 400, "Jenis pencatatan"),
     ]
     for lid, isi, kode, pesan in kasus:

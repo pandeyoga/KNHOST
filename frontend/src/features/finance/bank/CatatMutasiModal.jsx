@@ -7,8 +7,11 @@
  * dalam satu aksi. Nominal, tanggal, rekening, dan PT diambil server dari baris mutasi.
  *
  * Jenis yang tidak tersedia tampil mati dengan alasannya (izin, akun belum dipetakan, daftar akun kosong, tagihan biaya
- * belum ada). Di atas batas orang kedua pencatatan menjadi PENGAJUAN (tombol "Ajukan"); bukti wajib ditandai dan
+ * belum dipakai PT). Di atas batas orang kedua pencatatan menjadi PENGAJUAN (tombol "Ajukan"); bukti wajib ditandai dan
  * diunggah di sini (`POST …/lampiran`).
+ *
+ * Perbaikan tinjauan akhir G4 (I-3) — jenis ber-golongan `arahan` (Tagihan biaya) TIDAK dicatat di sini: tombolnya
+ * membuka pemilih Bayar pemasok berisi tagihan biaya (`onBayarPemasok(line, ledger)`), lalu dibayar dari mutasi ini.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FilePlus2, Paperclip, Trash2 } from "lucide-react";
@@ -38,7 +41,7 @@ const akunLabel = (a) => `${a.code}${a.name ? ` · ${a.name}` : ""}`;
 /** Jenis yang terkena kontrol orang kedua & bukti (`bank_line_booking_service.JENIS[..].dua_orang`). */
 const BERBUKTI = ["biaya_bank", "biaya", "prive"];
 
-export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
+export default function CatatMutasiModal({ line, onClose, onDone, onError, onBayarPemasok = null }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,10 +64,12 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
 
   const pilih = useMemo(() => (data?.jenis || []).find((j) => j.id === jenis) || null, [data, jenis]);
   const berakunPilihan = pilih && ["biaya", "pendapatan"].includes(pilih.id);
+  const arahan = pilih?.golongan === "arahan" ? pilih.arahan || null : null;   // G4 (I-3) — bukan dicatat di sini
   const lampiran = data?.lampiran || [];
   // Perbaikan putaran 1 (I-3) — Pindah Dana yang sudah ada untuk sisi rekening ini: baris menaut ke kasnya.
   const pdnAda = pilih?.id === "pindah_dana" && (pilih.pdn_terbuka || []).length === 1 ? pilih.pdn_terbuka[0] : null;
   const kurang = !pilih || !pilih.tersedia
+    || (arahan && !onBayarPemasok)
     || (berakunPilihan && !isi.account_code)
     || (pilih.id === "pindah_dana" && !pdnAda && !isi.rekening_lawan_id)
     || (pilih.id === "setor_pajak" && (!isi.pajak_jenis || !isi.masa))
@@ -107,6 +112,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
 
   async function kirim() {
     if (kurang) return;
+    if (arahan) { onBayarPemasok(data?.line || line, arahan.ledger || ""); return; }
     const body = { jenis: pilih.id, note: isi.note };
     if (berakunPilihan) body.account_code = isi.account_code;
     if (pilih.id === "pindah_dana" && !pdnAda) body.rekening_lawan_id = isi.rekening_lawan_id;
@@ -129,7 +135,7 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
       subtitle={`${formatDate(ln.stmt_date)} · ${ln.direction === "in" ? "dana masuk" : "dana keluar"} `
         + `${formatCurrency(ln.amount)} · ${ln.entity_name || ""} · ${ln.bank_account_name || ""}`}
       onSubmit={kirim} busy={busy} submitDisabled={kurang} submitTestId="recon-catat-submit"
-      submitLabel={`${ajukan ? "Ajukan" : "Catat"} ${formatCurrency(ln.amount)}`}>
+      submitLabel={arahan ? "Pilih tagihan biaya" : `${ajukan ? "Ajukan" : "Catat"} ${formatCurrency(ln.amount)}`}>
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="recon-catat-error" />
       {data === null ? (
         <p className="text-fs-12 text-kn-text-2" data-testid="recon-catat-loading">Memuat jenis pencatatan…</p>
@@ -163,7 +169,14 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
             ))}
           </fieldset>
 
-          {pilih?.tersedia && (
+          {pilih?.tersedia && arahan && (
+            <p className="mt-3 text-fs-12 text-kn-text" data-testid="recon-catat-arahan">
+              Tagihan biaya tidak dicatat dari sini. Pilih tagihan biayanya (atau buat dulu di Keuangan › Hutang › Tagihan
+              › Buat tagihan biaya), lalu bayar dari mutasi ini — nominal, tanggal, dan rekening mengikuti mutasi, dan kas
+              pembayarannya langsung tertaut.
+            </p>
+          )}
+          {pilih?.tersedia && !arahan && (
             <div className="mt-3 grid grid-cols-1 gap-3" data-testid="recon-catat-isian">
               {berakunPilihan && (
                 <div>
@@ -232,7 +245,8 @@ export default function CatatMutasiModal({ line, onClose, onDone, onError }) {
               </div>
               {pilih.batas_f8 > 0 && (
                 <p className="text-fs-12 text-kn-text-2" data-testid="recon-catat-f8">
-                  Biaya di atas {formatCurrency(pilih.batas_f8)} dicatat sebagai tagihan biaya, bukan dari sini.
+                  Biaya di atas {formatCurrency(pilih.batas_f8)} dicatat sebagai tagihan biaya (pilihan Tagihan biaya di
+                  atas), bukan dari sini.
                 </p>
               )}
               {ajukan && (
