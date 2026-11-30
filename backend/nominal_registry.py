@@ -121,10 +121,15 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("me", "tugas_wms"): None, ("me", "po_terima"): ("harga_beli",), ("me", "sampel_potong"): None,
     ("me", "retur_terima_qc"): None, ("me", "desain_saya"): None, ("me", "desain_bebas"): None,
     ("me", "kiriman"): None, ("me", "eskalasi_keputusan"): None,
+    # G3-A (06-D1) — Meja Saya dirakit dari izin: antrean kasir & makloon ikut masuk lewat sumbernya.
+    ("me", "opname_kas_jatuh_tempo"): ("kas_bank",),
+    ("me", "makloon_jalan"): ("harga_pokok",), ("me", "makloon_tenggat"): ("harga_pokok",),
     # Meja MD (`/api/md/desk`, pintu `design_request.view`)
     ("md", "desain"): None, ("md", "sample"): None, ("md", "od_pemenuhan"): None, ("md", "acuan"): None,
     ("md", "pr"): ("harga_beli",), ("md", "po_bahan"): ("harga_beli",),
-    ("md", "makloon_jalan"): ("harga_beli",), ("md", "makloon_faktur"): ("harga_beli", "hutang"),
+    # G3-A (N10-04) — `makloon_jalan` kini bernilai bahan di mitra (nilai WIP = harga pokok), `makloon_tenggat` baru.
+    ("md", "makloon_jalan"): ("harga_pokok",), ("md", "makloon_tenggat"): ("harga_pokok",),
+    ("md", "makloon_faktur"): ("harga_beli", "hutang"),
     # Meja Admin Gudang (`/api/warehouse-admin/desk`, pintu `wms.view`)
     ("warehouse_admin", "sj_belum_diangkut"): None, ("warehouse_admin", "outbound"): None,
     ("warehouse_admin", "inbound"): ("harga_beli",), ("warehouse_admin", "qc_pesanan"): None,
@@ -355,6 +360,9 @@ CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
     "picking_list": None, "delivery_note": None, "shipment": None, "delivery_manifest": None, "put_away": None,
     "md_sample_work_order": None, "po_receipt": None, "goods_receipt": None,
     "purchase_requisition": ("harga_beli",), "rfq": None, "landed_cost": ("harga_beli",), "inspection_spk": None,
+    # G3-D (N3-a) — jenis cetak baru di registri.
+    "credit_note": ("harga_jual", "piutang"), "penalty": ("piutang",), "journal_entry": ("laporan_keuangan",),
+    "fund_transfer": ("kas_bank",), "payment_plan": ("harga_jual", "piutang"),
 }
 #: Jenis cetak terdaftar yang BELUM disamarkan (keputusan pemilik terbuka).
 CETAK_TUNDA: Dict[str, str] = {"interco_return": "menunggu M41 c (harga antar-PT belum diputus)"}

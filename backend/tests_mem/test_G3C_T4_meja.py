@@ -78,7 +78,9 @@ async def test_G3C_T4_U3_pelacak_so_tersamar(klien, db, peran_tanpa_acuan, akun,
 #: Berkas pembangun meja → fungsi → meja. Fungsi baru pembangun antrean di berkas ini WAJIB ditambahkan di sini.
 PEMBANGUN = {
     "services/work_desk_service.py": {"sales_admin_desk": "sales_admin", "finance_desk": "finance", "md_desk": "md",
-                                      "warehouse_admin_desk": "warehouse_admin"},
+                                      "warehouse_admin_desk": "warehouse_admin",
+                                      # G3-A — pembangun bersama (Meja Keuangan/Meja Saya; Meja MD/Meja Saya)
+                                      "opname_kas_queue": "finance", "makloon_queues": "md"},
     "services/role_desk_service.py": {"*": "me"},
     "routers/sample_orders.py": {"sample_desk": "sample"},
 }
