@@ -339,7 +339,9 @@ def test_KP1_U15_jalur_terdaftar():
     from services import nominal
     assert nominal.jalur_untuk("/api/customers/c1/card/orders") == "kartu_pesanan"
     assert nominal.jalur_untuk("/api/customers/c1/card/shipments") == "kartu_pesanan"
-    assert nominal.jalur_untuk("/api/customers/c1/billing-schedule") == "kartu_pesanan"
+    # Gabung G3 susulan (M36 d) × G4-A — jadwal tagihan memakai entri M36 d `piutang_pesanan` (kelompok sama:
+    # harga jual × piutang; amplop disamarkan seluruh kunci akar uang). Lihat ledger: entri M36 d menang.
+    assert nominal.jalur_untuk("/api/customers/c1/billing-schedule") == "piutang_pesanan"
     assert nominal.jalur_untuk("/api/customers/c1/card/penalties") == "kartu_piutang"
     assert nominal.jalur_untuk("/api/customers/c1/card/cases") == "kartu_piutang"
 
