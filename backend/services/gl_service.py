@@ -357,7 +357,8 @@ _DOKUMEN_HUTANG = {"vendor_bill": "vendor_bills", "contra_bon": "contra_bons"}
 
 async def akun_hutang_rujukan(ref_type: str, ref_id: str) -> str:
     """Akun hutang dokumen `ref_type`/`ref_id` (tagihan atau kontrabon) dari potret `ap_ledger`-nya (`akun_hutang_dokumen`).
-    Dokumen tak dikenal/tak ada → akun hutang usaha (perilaku sebelum G4-C)."""
+    Dokumen tak dikenal/tak ada → akun hutang usaha (perilaku sebelum G4-C). G4-C R1 — menolak rujukan tanpa dokumen
+    MENYUSUL: pemanggil yang ada (mis. uji KB-4 potongan kontrabon) memakai rujukan sintetis; butuh cek data dulu."""
     coll = _DOKUMEN_HUTANG.get(ref_type or "")
     doc = await db[coll].find_one({"id": ref_id}, {"_id": 0, "ap_ledger": 1}) if coll and ref_id else None
     return akun_hutang_dokumen(doc)
@@ -2769,8 +2770,8 @@ def _baris_beban_tagihan(bill: Dict[str, Any], num: str) -> List[Dict[str, Any]]
     per_akun: Dict[str, List[Any]] = {}
     for it in bill.get("items") or []:
         code = str(it.get("expense_account_code") or "").strip()
-        if not code:
-            continue
+        if not code:   # G4-C R1 (Minor T4) — ditolak, bukan diseimbangkan ke suspense
+            raise JournalValidationError(f"Baris tagihan biaya {num} “{it.get('description') or ''}” tanpa akun beban.")
         sen = int(round(float(it.get("line_total", it.get("subtotal", 0)) or 0) * 100))
         cur = per_akun.setdefault(code, [0, []])
         cur[0] += sen
