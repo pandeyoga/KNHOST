@@ -5,6 +5,8 @@
 //   I-2 — Jejak Dokumen: simpul bernominal tersamar ("••••") menulis "Rp ••••" (bukan hilang) dan tetap bisa dibuka.
 //   I-4 — editor override: harga tersamar → isian harga "Rp ••••" (tidak bisa diubah), diskon terkunci, qty tetap bisa
 //         diubah; penanda tidak pernah masuk ke baris yang dikirim.
+//   I-5 — ringkasan "Sebelum masuk gudang" (rincian SO, HP sales, meja): total harga normal & total bila disetujui
+//         menulis "Rp ••••", bukan "Rp 0" palsu dari `formatCurrency(NaN)`.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { OrderDetailPanel } from "../orders/OrderDetailPanel";
@@ -12,6 +14,7 @@ import { useAppActions } from "../../hooks/useAppActions";
 import TraceGraph from "../documents/trace/TraceGraph";
 import { hasAmount } from "../documents/trace/traceApi";
 import { OverrideLinesEditor } from "../orders/OverrideLinesEditor";
+import OrderReleaseSummary from "../orders/OrderReleaseSummary";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -149,4 +152,22 @@ test("I-4 — editor override: harga tersamar terkunci 'Rp ••••', qty te
   const host2 = await mount(<OverrideLinesEditor items={[{ ...items[0], price: 111043 }]} lines={{}} setLines={() => {}}
     adds={[]} setAdds={() => {}} />);
   expect(host2.querySelector('[data-testid="override-price-p1"]').tagName).toBe("INPUT");
+});
+
+const tanpaAngkaPalsu = (txt) => { expect(txt).not.toMatch(/Rp\s?0(?![\d.])/); expect(txt).not.toMatch(/NaN/); };
+
+test("I-5 — ringkasan sebelum gudang: SO tersamar + harga khusus terbuka → dua total 'Rp ••••', bukan 'Rp 0'", async () => {
+  const order = { id: "so_i5", number: "SO-I5", status: "waiting_approval", order_type: "regular", customer_name: "Toko",
+    total_amount: MASK, grand_total: MASK, items: [{ product_id: "p1", product_name: "Batik", quantity: 500, unit: "yard",
+      price: MASK }], release: { requested: true, by: "Rina" },
+    pending_approvals: [{ id: "a1", type: "special_price", status: "pending", product_id: "p1", product_name: "Batik",
+      normal_price: MASK, requested_price: MASK }] };
+  const host = await mount(<OrderReleaseSummary order={order} />);
+  const normal = host.querySelector('[data-testid="order-release-total-normal"]').textContent;
+  const minta = host.querySelector('[data-testid="order-release-total-requested"]').textContent;
+  expect(normal).toBe("Rp ••••");
+  expect(minta).toBe("Rp ••••");
+  const harga = host.querySelector('[data-testid="order-release-prices"]').textContent;
+  expect(harga).toMatch(/Normal Rp ••••.*diminta Rp ••••/);
+  tanpaAngkaPalsu(harga);
 });
