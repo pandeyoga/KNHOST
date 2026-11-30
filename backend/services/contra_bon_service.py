@@ -440,14 +440,19 @@ async def active_holder_of(bill_id: str) -> Optional[Dict[str, Any]]:
 
 
 async def used_deduction_refs(exclude_cb_id: str = "") -> Dict[str, Dict[str, Any]]:
-    """{ref_id: {kontrabon, amount}} untuk dokumen potongan yang sudah dipakai."""
+    """{ref_id: {kontrabon, amount}} untuk dokumen potongan yang sudah dipakai (satu dokumen sekali: nota debit).
+
+    G5-B putaran 1 (butir 5, tinjauan T6 I6-2) — potongan UANG MUKA (`supplier_advance`) tidak ikut: uang muka dijaga
+    per NOMINAL — sisa tiap sumber dari `supplier_advance_service.uang_muka_tersedia` (dikurangi potongan kontrabon lain)
+    + kunci kolam berversi di `add_deduction` — jadi sisa Uang Muka Pemasok sesudah kontrabon pertama bisa dipakai
+    kontrabon berikutnya. Satu sumber dua kali di kontrabon yang SAMA tetap ditolak `add_deduction`."""
     q: Dict[str, Any] = {"status": {"$in": list(HOLDING_STATUSES)}}
     if exclude_cb_id:
         q["id"] = {"$ne": exclude_cb_id}
     out: Dict[str, Dict[str, Any]] = {}
     async for cb in db[COLL].find(q, {"_id": 0, "number": 1, "deductions": 1}):
         for d in (cb.get("deductions") or []):
-            if d.get("ref_id"):
+            if d.get("ref_id") and d.get("kind") != "supplier_advance":
                 row = out.setdefault(d["ref_id"], {"number": cb.get("number", ""), "amount": 0.0})
                 row["amount"] = _round(row["amount"] + _round(d.get("amount")))
     return out
