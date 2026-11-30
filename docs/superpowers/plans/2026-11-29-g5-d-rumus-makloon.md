@@ -152,15 +152,15 @@ menghasilkan angka yang sama persis dengan hari ini (dibuktikan T2-U1 dan uji la
 - API: `GET /api/makloon-hasil/aturan`, `POST /api/makloon-hasil/aturan`, `POST /api/makloon-hasil/aturan/{id}/batal`,
   `GET /api/makloon-hasil/aturan/riwayat` (versi satu kunci).
 
-- [ ] U1 MERAH: dua versi "Celup" (susut 4 % sejak hari ini, 5 % sejak +10 hari) → `aturan_berlaku` hari ini = 4, pada
+- [x] U1 MERAH: dua versi "Celup" (susut 4 % sejak hari ini, 5 % sejak +10 hari) → `aturan_berlaku` hari ini = 4, pada
   +10 = 5; daftar berlaku hari ini menampilkan 4 dan versi mendatang.
-- [ ] U2 MERAH: `berlaku_dari` kemarin → 400 "tidak bisa berlaku mundur".
-- [ ] U3 MERAH: batal versi mendatang → status batal, tidak terbaca; batal versi yang sudah berlaku → 409.
-- [ ] U4 MERAH: izin — peran Tanpa Acuan `makloon.configure` → 200 tulis; `makloon_order.view` saja → baca 200, tulis 403;
+- [x] U2 MERAH: `berlaku_dari` kemarin → 400 "tidak bisa berlaku mundur".
+- [x] U3 MERAH: batal versi mendatang → status batal, tidak terbaca; batal versi yang sudah berlaku → 409.
+- [x] U4 MERAH: izin — peran Tanpa Acuan `makloon.configure` → 200 tulis; `makloon_order.view` saja → baca 200, tulis 403;
   Manajer Kosong → 403 baca & tulis.
-- [ ] U5 MERAH: validasi tahap/artikel/mitra/angka/alasan yield (pesan per kasus); PT dari sesi.
-- [ ] U6 MERAH: versi "akhiri aturan" (`aktif: false`) → tingkat itu tidak terbaca sejak tanggalnya.
-- [ ] Implementasi → HIJAU. Commit `[G5-D] T1 …`.
+- [x] U5 MERAH: validasi tahap/artikel/mitra/angka/alasan yield (pesan per kasus); PT dari sesi.
+- [x] U6 MERAH: versi "akhiri aturan" (`aktif: false`) → tingkat itu tidak terbaca sejak tanggalnya.
+- [x] Implementasi → HIJAU. Commit `[G5-D] T1 …`.
 
 ### Task 2: Satu penyelesai susut/yield/sisa (urutan = pengaturan) dipakai SPK, rencana, pratinjau
 
@@ -178,17 +178,17 @@ menghasilkan angka yang sama persis dengan hari ini (dibuktikan T2-U1 dan uji la
   label, rule_id, berlaku_dari}}` disimpan di langkah sebagai `hasil_sumber`.
 - `resolve_shrink_yield(s, rcp, contract, settings, aturan=None, urutan=None)` — pemilih murni (tanpa I/O).
 
-- [ ] U1 MERAH→HIJAU: tabel kosong → susut/yield/sisa & `shrinkage_source` sama dengan sebelum paket (kontrak > resep >
+- [x] U1 MERAH→HIJAU: tabel kosong → susut/yield/sisa & `shrinkage_source` sama dengan sebelum paket (kontrak > resep >
   kebijakan; yield langkah > kontrak; sisa langkah > resep > kontrak) — dibandingkan dengan pemilih lama sebagai tabel kasus.
-- [ ] U2 MERAH: presedensi bawaan — SPK lewat API (mitra X, artikel greige A): hanya `tahap` 2 % → 2 %; + `artikel_tahap`
+- [x] U2 MERAH: presedensi bawaan — SPK lewat API (mitra X, artikel greige A): hanya `tahap` 2 % → 2 %; + `artikel_tahap`
   3 % → 3 %; + `mitra_tahap` 4 % → 4 %; + kontrak umum 5 % → 5 %; + `mitra_artikel` 6 % → 6 %; + kontrak ber-artikel 7 % →
   7 %. Mitra lain → `artikel_tahap` 3 %. Sumber tertulis di langkah.
-- [ ] U3 MERAH: urutan diubah di PT (tabel di atas kontrak) → SPK baru PT itu memakai tabel; PT lain tetap kontrak.
-- [ ] U4 MERAH: bertanggal — SPK dibuat; versi baru berlaku besok tidak mengubah SPK; estimasi ulang beruntun sesudah
+- [x] U3 MERAH: urutan diubah di PT (tabel di atas kontrak) → SPK baru PT itu memakai tabel; PT lain tetap kontrak.
+- [x] U4 MERAH: bertanggal — SPK dibuat; versi baru berlaku besok tidak mengubah SPK; estimasi ulang beruntun sesudah
   terima langkah 1 tetap memakai potret.
-- [ ] U5 MERAH: rencana mundur rute dan pratinjau Wizard memakai aturan yang sama (estimasi SPK dari rencana ≥ target;
+- [x] U5 MERAH: rencana mundur rute dan pratinjau Wizard memakai aturan yang sama (estimasi SPK dari rencana ≥ target;
   pratinjau susut = tersimpan, juga dengan resep).
-- [ ] Implementasi → HIJAU; tetangga MK0, MPT2, MPT1. Commit `[G5-D] T2 …`.
+- [x] Implementasi → HIJAU; tetangga MK0, MPT2, MPT1. Commit `[G5-D] T2 …`.
 
 ### Task 3: Konversi berat ↔ panjang: "yard per kg" artikel opsional (O12-3)
 
@@ -203,10 +203,10 @@ uji.
   `bertanggal=False`.
 - `estimate_output(..., konversi="gsm_lebar")`; produk boleh membawa `yard_per_kg` (dari artikelnya).
 
-- [ ] U1 MERAH: greige tanpa GSM/lebar, artikel yard per kg 6 → 100 kg benang susut 3 % → 582 yd (metode `yard_per_kg`).
-- [ ] U2 MERAH: GSM ada + yard per kg ada → bawaan GSM; mode `yard_per_kg` → yard per kg; PT lain tetap GSM.
-- [ ] U3: tanpa keduanya → tetap "tidak bisa dihitung" (bukan 1:1); simpan/ubah artikel menyimpan `yard_per_kg`.
-- [ ] Implementasi → HIJAU. Commit `[G5-D] T3 …`.
+- [x] U1 MERAH: greige tanpa GSM/lebar, artikel yard per kg 6 → 100 kg benang susut 3 % → 582 yd (metode `yard_per_kg`).
+- [x] U2 MERAH: GSM ada + yard per kg ada → bawaan GSM; mode `yard_per_kg` → yard per kg; PT lain tetap GSM.
+- [x] U3: tanpa keduanya → tetap "tidak bisa dihitung" (bukan 1:1); simpan/ubah artikel menyimpan `yard_per_kg`.
+- [x] Implementasi → HIJAU. Commit `[G5-D] T3 …`.
 
 ### Task 4: Hasil nyata N bulan (pembanding) + skor mitra per satuan (N10-07, N12-05)
 
@@ -220,11 +220,11 @@ uji.
   hasil, mitra, satuan hasil); gabungan berbobot. Hanya metode `gsm`/`same_unit`/`yield_override`/`yard_per_kg`.
 - `compute_makloon_scorecard`: `per_satuan[]` + `realized_yield` hanya bila satu pasangan satuan.
 
-- [ ] U1 MERAH: dua langkah Celup mitra X diterima (fixture) → susut nyata berbobot; langkah di luar jendela tidak ikut;
+- [x] U1 MERAH: dua langkah Celup mitra X diterima (fixture) → susut nyata berbobot; langkah di luar jendela tidak ikut;
   satuan berbeda terpisah; daftar aturan menampilkan pembanding yang cocok.
-- [ ] U2 MERAH: skor mitra kg + yard → `realized_yield` kosong + dua baris `per_satuan`; satu satuan = angka lama.
-- [ ] U3 MERAH: jendela 1 bulan → langkah 3 bulan lalu tidak ikut.
-- [ ] Implementasi → HIJAU. Commit `[G5-D] T4 …`.
+- [x] U2 MERAH: skor mitra kg + yard → `realized_yield` kosong + dua baris `per_satuan`; satu satuan = angka lama.
+- [x] U3 MERAH: jendela 1 bulan → langkah 3 bulan lalu tidak ikut.
+- [x] Implementasi → HIJAU. Commit `[G5-D] T4 …`.
 
 ### Task 5: Perkiraan Hasil Jadi (stok · di mitra · PO, terpisah) + HPP bagi pemegang harga pokok
 
@@ -243,22 +243,22 @@ jalur), `backend/tests_mem/test_PRT9_izin_bawaan.py` (blok tambahan), uji.
 - Izin `makloon_estimate.view` bawaan = peran yang hari ini memegang `makloon_order.view` (admin, manager, finance,
   sales, sales_admin, warehouse, warehouse_admin, md).
 
-- [ ] U1 MERAH: rute benang → greige → PFD → jadi (GSM 120 × 1,5, susut 3/2/4 %): stok benang 1.000 kg, stok greige
+- [x] U1 MERAH: rute benang → greige → PFD → jadi (GSM 120 × 1,5, susut 3/2/4 %): stok benang 1.000 kg, stok greige
   500 yd, PO greige 300 yd terbuka, SPK berjalan → tiga bagian terpisah dengan faktor dan estimasi jadi (hitungan tangan).
-- [ ] U2 MERAH: HPP per satuan jadi terisi untuk pemegang `nominal.harga_pokok`; peran tanpa → "••••".
-- [ ] U3 MERAH: izin — Tanpa Acuan `makloon_estimate.view` → 200; tanpa → 403; Manajer Kosong → 403.
-- [ ] U4 MERAH: dari bahan greige A → jadi A (rute utamanya memakai greige A) dengan faktor yang sama.
-- [ ] U5: artikel tanpa rute utama → `ready: false` + alasan.
-- [ ] Implementasi → HIJAU; tetangga PRT9, G3C T6, MK0 T4. Commit `[G5-D] T5 …`.
+- [x] U2 MERAH: HPP per satuan jadi terisi untuk pemegang `nominal.harga_pokok`; peran tanpa → "••••".
+- [x] U3 MERAH: izin — Tanpa Acuan `makloon_estimate.view` → 200; tanpa → 403; Manajer Kosong → 403.
+- [x] U4 MERAH: dari bahan greige A → jadi A (rute utamanya memakai greige A) dengan faktor yang sama.
+- [x] U5: artikel tanpa rute utama → `ready: false` + alasan.
+- [x] Implementasi → HIJAU; tetangga PRT9, G3C T6, MK0 T4. Commit `[G5-D] T5 …`.
 
 ### Task 6: Tanya KN memakai fungsi perkiraan yang sama
 
 **Files:** `backend/services/ai_tools.py` (`list_records` `makloon_perkiraan`), `backend/data/ai/tools_kn_analitik_v1.json`
 (enum `record_type`), uji.
 
-- [ ] U1 MERAH: `list_records(record_type="makloon_perkiraan", filters=[product])` = baris layanan perkiraan (qty, tanpa
+- [x] U1 MERAH: `list_records(record_type="makloon_perkiraan", filters=[product])` = baris layanan perkiraan (qty, tanpa
   Rupiah); tanpa saringan produk → pesan jelas; tanpa izin `makloon_estimate.view` → ditolak.
-- [ ] Implementasi → HIJAU; tetangga `test_AGT1_kartu`. Commit `[G5-D] T6 …`.
+- [x] Implementasi → HIJAU; tetangga `test_AGT1_kartu`. Commit `[G5-D] T6 …`.
 
 ### Task 7: Layar
 
@@ -266,16 +266,29 @@ jalur), `backend/tests_mem/test_PRT9_izin_bawaan.py` (blok tambahan), uji.
 `makloonApi.js`, isian "Yard per kg" di form artikel, menu (`hubTabs.js`, `navMeta.js`, `navStructure.js`,
 `AppViewRouter.jsx`, `appViewImports.js`), uji jest.
 
-- [ ] Aturan Hasil: daftar (cari · tahap · mitra · artikel · "tampilkan versi mendatang/riwayat"), kolom tahap · artikel ·
+- [x] Aturan Hasil: daftar (cari · tahap · mitra · artikel · "tampilkan versi mendatang/riwayat"), kolom tahap · artikel ·
   mitra · susut · sisa · yield · berlaku sejak · hasil nyata N bulan; "+ Aturan" = FormModal (izin `makloon.configure`);
   batal versi mendatang (askConfirm + alasan).
-- [ ] Perkiraan: pilih artikel jadi (atau "dari bahan"), tiga bagian terpisah + total; HPP "Rp ••••" bila disamarkan.
-- [ ] Artikel: isian "Yard per kg (opsional)".
-- [ ] Jest + penjaga UI (`verify_ui_standard` tanpa baris baru, `verify_custom_modals`, `verify_page_tabs`,
+- [x] Perkiraan: pilih artikel jadi (atau "dari bahan"), tiga bagian terpisah + total; HPP "Rp ••••" bila disamarkan.
+- [x] Artikel: isian "Yard per kg (opsional)".
+- [x] Jest + penjaga UI (`verify_ui_standard` tanpa baris baru, `verify_custom_modals`, `verify_page_tabs`,
   `verify_access_catalog_nav`). Commit `[G5-D] T7 …`.
 
 ### Task 8: Dokumen & laporan
 
-- [ ] `ENTITY_REGISTRY.md` (koleksi `makloon_yield_rules`, `steps[].hasil_sumber`, `product_templates.yard_per_kg`),
+- [x] `ENTITY_REGISTRY.md` (koleksi `makloon_yield_rules`, `steps[].hasil_sumber`, `product_templates.yard_per_kg`),
   `memory/PRD.md`, glosarium KN_32 (Aturan hasil, Perkiraan hasil jadi, Hasil nyata), `docs/KN_13_NAVIGATION_MAP.md`.
-- [ ] Uji terkait sekali lagi pada pohon akhir; laporan scratchpad `g5/d-report.md`. Commit `docs(G5-D): …`.
+- [x] Uji terkait sekali lagi pada pohon akhir; laporan scratchpad `g5/d-report.md`. Commit `docs(G5-D): …`.
+
+## Catatan pelaksanaan (30 Nov)
+
+- Berkas uji dipecah per tugas (`test_G5D_T1…T5_*.py`) karena tiap modul uji mulai dari database kosong; pembantu bersama
+  di `backend/tests_mem/g5d_bantu.py` (bukan berkas uji). T6 (Tanya KN) ada di berkas T5 karena memakai fixture yang sama.
+- `pytest.mark.parametrize` tidak berjalan bersama penanda anyio di `tests_mem` → kasus validasi T1-U5 diulang dalam satu uji.
+- Master Produk mewajibkan gramasi + lebar untuk greige/PFD/PFP/jadi woven (`domain_registry.validate_product`), jadi
+  "yard per kg bila gramasi kosong" hanya untuk data lama; pemakaian nyata = pengaturan `makloon.konversi_berat_utama =
+  yard_per_kg` bila MD memutuskan (O12-3). Validasi master tidak dilonggarkan (di luar wilayah; perlu keputusan MD).
+- `makloon_estimate.view` bawaan ke tujuh peran pemegang `makloon_order.view` (+ Finance lewat K-FIN-01); tidak ada
+  migrasi peran tersimpan (fitur baru, tidak ada yang hilang) → `JUMLAH_MIGRASI` PRT9 tetap.
+- Penyelesai lama `resolve_shrink_yield` tetap ada sebagai pemilih murni; pratinjau Wizard kini memakai penyelesai yang
+  sama (menutup kekhawatiran laporan G1-D) — termasuk resep bila Wizard mengirim `recipe_id`.

@@ -136,6 +136,7 @@ CANONICAL_COLLECTIONS = {
     "makloon_shipments",   # MP-T5a
     # ── M3 (Transaksi Makloon / Subkontrak — SCOPED) ──
     "makloon_orders",
+    "makloon_yield_rules",   # G5-D — Aturan Hasil makloon bertanggal (susut/sisa/hasil per tahap × artikel × mitra)
     # ── FASE D/E (Kontrak Mitra Makloon & Supplier — SCOPED) ──
     "supplier_contracts",
     # ── FASE E (Barang Supplier / katalog versi supplier — SCOPED) ──

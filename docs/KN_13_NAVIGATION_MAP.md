@@ -599,6 +599,13 @@ Finance mewarisi Manajer): kain di mitra makloon per mitra × SPK × tahap (umur
 berizin lihat HPP). Hub Stok & ATP kini 4 tab; MD hanya melihat tab ini. Modul akses Pemasok & Makloon memuat `gudang` ·
 `stock-atp` · `makloon-wip`; sumber izin tab = `makloon_order` (`VIEW_RESOURCE_OVERRIDES`).
 
+G5-D (29 Nov 2026, tambahan pemilik 3 + O12) — **Gudang & Logistik › Stok & ATP › Perkiraan Hasil Jadi**
+(`makloon-estimate`, A M G GA S AS MD; Finance mewarisi Manajer): dari artikel jadi atau dari bahan, rantai rute utama dan
+tiga sumber terpisah (stok · di mitra/SPK berjalan · PO bahan), HPP perkiraan disamarkan tanpa izin nominal harga pokok;
+sumber izin tab = `makloon_estimate`. **Pembelian › Master Pembelian › Aturan Hasil Makloon** (`makloon-yield-rules`, A M;
+Finance mewarisi): susut/sisa/hasil per tahap × artikel × mitra, bertanggal; sumber izin tab = `makloon` atau
+`makloon_order` (ubah: `makloon.configure`). Hub Stok & ATP kini 5 tab, Master Pembelian 6 tab tampak.
+
 Dipindah ke luar keuangan: **Pembelian › Pesanan Pembelian › Landed Cost** (`landed-cost`, A M; hub kini 7 tab — baseline
 INV-UI-13) dan **Gudang & Logistik › Kendaraan** (`vehicle-logs`, A M G S). CRM & Pelanggan tinggal tiga sub-tab
 (Pelanggan · Prospek · Interaksi). Pengaturan › Penjualan tidak lagi memuat Komisi & Insentif; Finance kini melihat
