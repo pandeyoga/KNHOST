@@ -554,7 +554,7 @@ async def resolve_group(group_id: Optional[str] = None, ctx: Optional[Dict[str, 
             "risk", "requires_reason", "status", "not_used_reason", "simulate", "related",
             "row_shape", "columns", "editable", "bertanggal",
             # KF-T4 — sub-judul, isi daftar, rujukan, layar lain, format nilai, izin pengubah
-            "section", "items", "ordered", "ref", "edit_at", "value_format", "permission")},
+            "section", "items", "ordered", "lengkap", "ref", "edit_at", "value_format", "permission")},
             "themes": registry.themes_for(e["key"]),
             "permission_label": permission_label(e),
             # KF-T4 — pilihan editor: rujukan master (`ref`) atau daftar peran (`items: "roles"`, kolom ber-`ref: "role"`).
