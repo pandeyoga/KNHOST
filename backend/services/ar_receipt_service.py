@@ -761,10 +761,9 @@ async def create_receipt(payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict
     except _pms.CaraBayarError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     method = cara["code"]
-    # G5-A R1 (tinjauan T2 I-2) — "Terima titipan" non-tunai manual saat Lapor titipan pelanggan ini yang mungkin
-    # uang yang sama masih menunggu → 409 berarah (kwitansi laporan itu sendiri membawa `payment_report_id`).
-    if payload.get("jadikan_titipan") and not payload.get("payment_report_id") \
-            and not await _pms.is_cash(entity_id, method):
+    # G5-A R1/R2 (keputusan lead, Q6) — kwitansi NON-TUNAI apa pun yang bukan kwitansi laporan (manual, Terima titipan,
+    # dari mutasi) saat Lapor titipan pelanggan ini yang mungkin uang yang sama masih menunggu → 409 berarah.
+    if not payload.get("payment_report_id") and amount > EPS and not await _pms.is_cash(entity_id, method):
         from services import payment_report_service as _prs_g
         titip = await _prs_g.laporan_titipan_tertunda(customer["id"], entity_id, amount, receipt_date)
         if titip:

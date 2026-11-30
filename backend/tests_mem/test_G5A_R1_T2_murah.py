@@ -99,13 +99,14 @@ async def test_G5A_R1_T2_M2_gagal_periksa_kwitansi_laporan_kembali_menunggu(klie
     rep = await _lapor_berbukti(klien, siap, P)
     report = await db.payment_reports.find_one({"id": rep["id"]}, {"_id": 0})
 
-    async def gagal(*_a, **_k):
-        raise HTTPException(status_code=400, detail="kwitansi gagal (uji)")
-    asli, panggil = prs._kwitansi_laporan, {"n": 0}                                    # noqa: SLF001
+    asli, panggil = prs._kwitansi_laporan, {"gagal": False}                            # noqa: SLF001
 
-    async def periksa(rid):
-        panggil["n"] += 1
-        if panggil["n"] >= 2:
+    async def gagal(*_a, **_k):
+        panggil["gagal"] = True
+        raise HTTPException(status_code=400, detail="kwitansi gagal (uji)")
+
+    async def periksa(rid):   # pemeriksaan kwitansi laporan gagal HANYA di jalur gagal (sesudah create_receipt gagal)
+        if panggil["gagal"]:
             raise RuntimeError("basis data sesaat tidak terjangkau (uji)")
         return await asli(rid)
     monkeypatch.setattr(ars, "create_receipt", gagal)

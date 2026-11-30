@@ -115,6 +115,11 @@ export function teksTitipanMenunggu({ menunggu = 0, sebab = [] } = {}) {
     + "belum bisa dipakai sampai uangnya pasti diterima.";
 }
 
+/** G5-A R2 (keputusan lead, Q5) — kwitansi lain ditolak selama Lapor titipan yang cocok menunggu: terima laporan yang sah
+ *  lebih dulu (bukan "tolak bila bukan" — dua transfer sah bisa bernominal sama). */
+export const TEKS_LAPORAN_TITIPAN_DULU = "Selama laporan itu menunggu, kwitansi lain bernominal & bertanggal sama untuk "
+  + "pelanggan ini ditolak. Terima laporan itu dulu bila uangnya sah, lalu catat kwitansi ini bila uangnya lain.";
+
 /** G5-A T7 — alasan tombol mati "Terima titipan" non-tunai oleh bukan pemutus (server 409 `lapor_titipan`). */
 export const TEKS_LAPOR_TITIPAN = "Transfer titipan dicek Finance dulu — pakai “Lapor titipan” dengan bukti transfernya.";
 
@@ -504,7 +509,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                       ) : <span className="text-kn-text-2">Finance memutus laporan ini dulu.</span>}
                     </div>
                   ))}
-                  <p className="mt-1 text-kn-text-2">Kwitansi lain dari mutasi ini ditolak selama laporan itu menunggu — terima, atau tolak bila bukan uangnya.</p>
+                  <p className="mt-1 text-kn-text-2" data-testid="ar-receipt-line-titipan-help">{TEKS_LAPORAN_TITIPAN_DULU}</p>
                 </div>
               )}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

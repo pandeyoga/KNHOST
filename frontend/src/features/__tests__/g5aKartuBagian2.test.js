@@ -46,8 +46,8 @@ jest.mock("../finance/payments/PaySupplierModal", () => () => null);
 jest.mock("../desks/DeskDocPanel", () => () => <div data-testid="stub-desk-doc" />);
 
 /* eslint-disable import/first */
-import ReceivePaymentModal, { TEKS_LAPOR_TITIPAN, laporanTitipanCocok, receiptBody, teksTitipanMenunggu, titipanSiap }
-  from "../finance/payments/ReceivePaymentModal";
+import ReceivePaymentModal, { TEKS_LAPORAN_TITIPAN_DULU, TEKS_LAPOR_TITIPAN, laporanTitipanCocok, receiptBody,
+  teksTitipanMenunggu, titipanSiap } from "../finance/payments/ReceivePaymentModal";
 import CustomerStatementTab from "../crm/CustomerStatementTab";
 import { CustomerCardHead, CustomerPaymentsSection } from "../crm/CustomerCardSections";
 import Supplier360Panel from "../purchasing/Supplier360Panel";
@@ -280,6 +280,10 @@ test("kwitansi dari mutasi: Lapor titipan menunggu bernominal sama → Terima be
   await mount(<ReceivePaymentModal customerId="c1" customerName="Toko C" bankLineId="ln1" amountHint={200000}
     onClose={() => {}} onDone={done} />);
   expect(norm(q("ar-receipt-line-titipan").textContent)).toContain("LB-1");
+  // G5-A R2 (Q5) — menuntun menerima laporan yang sah dulu, bukan "tolak bila bukan"
+  expect(q("ar-receipt-line-titipan-help").textContent).toBe(TEKS_LAPORAN_TITIPAN_DULU);
+  expect(TEKS_LAPORAN_TITIPAN_DULU).toContain("Terima laporan itu dulu bila uangnya sah");
+  expect(TEKS_LAPORAN_TITIPAN_DULU.toLowerCase()).not.toContain("tolak bila bukan");
   expect(q("ar-receipt-line-titipan-terima-lb2")).toBeNull();
   await click(q("ar-receipt-line-titipan-terima-lb1"));
   await click(q("ar-receipt-line-titipan-confirm-confirm"));

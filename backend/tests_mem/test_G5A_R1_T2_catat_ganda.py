@@ -8,7 +8,8 @@ titipan tidak bisa diterima bersama mutasi (`_laporan_untuk_mutasi` → 404 "Ord
 Kini:
   U1  kwitansi dari mutasi (tanpa laporan) untuk pelanggan yang punya Lapor titipan menunggu ber-nominal sama (selisih
       < `bank.kwitansi_otomatis_selisih_rp`) dan bertanggal transfer di jendela `bank.date_window_days` dari tanggal
-      mutasi → 409 berarah "Putuskan dulu laporan titipan …"; laporan di luar jendela tidak menahan.
+      mutasi → 409 berarah (R2: "Ada Lapor titipan … Terima laporan itu dulu bila uangnya sah …"); laporan di luar
+      jendela tidak menahan.
   U2  "Terima laporan ini dengan mutasi ini" (jalur F1 B) untuk laporan titipan → kwitansi titipan (seluruhnya titipan
       PT laporan) bersumber mutasi, tertaut, terverifikasi bank (titipan langsung SIAP pakai), laporan `diterima`; bukti
       lampiran tidak wajib (mutasi = bukti); alokasi pesanan di isian → 400; laporan PT/rekening lain → 409 seperti
@@ -84,7 +85,7 @@ async def test_G5A_R1_T2_U1_kwitansi_dari_mutasi_ditahan_lapor_titipan_menunggu(
     r = await klien.post(f"/api/bank-reconciliation/lines/{ln['id']}/receipt", headers=siap["h_fin"], json={
         "customer_id": P, "amount": 200_000, "method": "transfer", "reference_no": f"TRF-M-{next(_n)}"})
     assert r.status_code == 409, r.text
-    assert f"Putuskan dulu laporan titipan {rep['number']}" in r.text
+    assert f"Ada Lapor titipan {rep['number']} yang menunggu" in r.text and "Terima laporan itu dulu" in r.text
     assert not await db.ar_receipts.find_one({"customer_id": P}, {"_id": 1})
     # laporan bertanggal di luar jendela `bank.date_window_days` (bawaan 3 hari) tidak menahan
     Q = await _pelanggan(db, siap)
@@ -124,7 +125,7 @@ async def test_G5A_R1_T2_U3_terima_titipan_manual_ditahan_lapor_titipan_menunggu
         "customer_id": P, "amount": 75_000, "method": "transfer", "entity_id": KSC, "jadikan_titipan": True,
         "account_id": siap["T"], "reference_no": f"TRF-G5R1G-{next(_n)}"})
     assert r.status_code == 409, r.text
-    assert f"Putuskan dulu laporan titipan {rep['number']}" in r.text
+    assert f"Ada Lapor titipan {rep['number']} yang menunggu" in r.text and "Terima laporan itu dulu" in r.text
     r = await klien.post("/api/ar-receipts", headers=siap["h_fin"], json={
         "customer_id": P, "amount": 60_000, "method": "transfer", "entity_id": KSC, "jadikan_titipan": True,
         "account_id": siap["T"], "reference_no": f"TRF-G5R1G-{next(_n)}"})

@@ -120,10 +120,17 @@ def periksa_pelanggan_titipan(customer: Dict[str, Any]) -> None:
         raise HTTPException(status_code=400, detail=PESAN_PELANGGAN_DIGABUNG.format(nama=nama))
     if st == "inactive":
         raise HTTPException(status_code=400, detail=PESAN_PELANGGAN_NONAKTIF.format(nama=nama))
-#: G5-A R1 (tinjauan T2 I-2, keputusan lead) — pagar catat ganda: uang yang dilaporkan lewat Lapor titipan tidak dicatat
-#: lagi lewat kwitansi lain (kwitansi dari mutasi, Terima titipan manual) selama laporannya menunggu.
-PESAN_TITIPAN_TERTUNDA = ("Putuskan dulu laporan titipan {nomor}: Terima bila uangnya ini (bisa bersama mutasi bank di "
-                          "Rekonsiliasi), Tolak bila bukan.")
+#: G5-A R1/R2 (keputusan lead) — pagar catat ganda: uang yang dilaporkan lewat Lapor titipan tidak dicatat lagi lewat
+#: kwitansi non-tunai lain (manual, Terima titipan, dari mutasi) selama laporannya menunggu. R2 (Q5) — pesan menuntun
+#: menerima laporan yang sah lebih dulu (dulu "Tolak bila bukan" membuat laporan sah ditolak saat ada dua transfer sah
+#: bernominal sama).
+PESAN_TITIPAN_TERTUNDA = ("Ada Lapor titipan {nomor} yang menunggu dengan nominal & tanggal yang sama. Terima laporan itu "
+                          "dulu bila uangnya sah (bisa bersama mutasi banknya di Rekonsiliasi), lalu catat kwitansi ini "
+                          "bila uangnya lain.")
+#: G5-A R2 (Q4) — urutan terbalik: kwitansi dari mutasi bank sudah ada, lalu Lapor titipan yang cocok diterima biasa.
+PESAN_MUTASI_SUDAH_TERCATAT = ("Sudah ada kwitansi {nomor} dari mutasi bank bernominal & bertanggal sama untuk pelanggan "
+                               "ini. Bila uang laporan ini mutasi lain, terima laporan ini bersama mutasinya di "
+                               "Rekonsiliasi; bila uangnya sama, uang itu sudah tercatat — tolak laporan ini.")
 
 #: Isian internal yang tidak pernah dikirim ke layar (kunci idempotensi dan klaim atomik).
 _INTERNAL = ("_id", "idem_key", "claim")
@@ -819,6 +826,12 @@ async def _terima_titipan(report: Dict[str, Any], actor: Dict[str, Any], *,
         raise _galat_status(MEMPROSES)
     if not _lampiran(report) and not bank_line:
         raise HTTPException(status_code=409, detail=PESAN_TANPA_BUKTI, headers=dict(HEADER_ULANG))
+    if not bank_line and not await _kwitansi_laporan(report["id"]):
+        # G5-A R2 (Q4) — kwitansi dari mutasi yang cocok sudah ada → jangan catat uang yang sama dua kali (sebelum klaim)
+        ada = await kwitansi_mutasi_cocok(report.get("customer_id") or "", report.get("entity_id") or "",
+                                          report.get("amount"), report.get("transfer_date") or "")
+        if ada:
+            raise HTTPException(status_code=409, detail=PESAN_MUTASI_SUDAH_TERCATAT.format(nomor=", ".join(ada)))
     from services import dual_control
     await dual_control.tolak_bila_pelaku_sama("lapor_bayar", report, actor, report.get("entity_id") or "",
                                               nominal=float(report.get("amount") or 0),
@@ -897,6 +910,33 @@ async def laporan_titipan_tertunda(customer_id: str, entity_id: str, amount: Any
              "status": {"$in": list(TERTUNDA)}, "transfer_date": {"$gte": dari, "$lte": sampai}},
             {"_id": 0, "number": 1, "id": 1, "amount": 1}):
         if abs(float(r.get("amount") or 0) - uang) < cocok:
+            out.append(r.get("number") or r["id"])
+    return out
+
+
+async def kwitansi_mutasi_cocok(customer_id: str, entity_id: str, amount: Any, tanggal: str) -> List[str]:
+    """G5-A R2 (Q4) — nomor kwitansi hidup pelanggan itu di PT itu yang LAHIR dari mutasi bank (`source = mutasi_bank`,
+    bukan kwitansi laporan) dan mungkin uang yang sama dengan laporan titipan: aturan cocok yang sama dengan
+    `laporan_titipan_tertunda` (nominal < `bank.kwitansi_otomatis_selisih_rp`, tanggal dalam `bank.date_window_days`)."""
+    from services.bank_auto_receipt_service import SUMBER, selisih_cocok
+    from services.nilai_pengaturan import nilai
+    if not customer_id or not entity_id:
+        return []
+    try:
+        uang = float(amount or 0)
+        hari = date.fromisoformat(str(tanggal or now_iso())[:10])
+    except (TypeError, ValueError):
+        return []
+    cocok = await selisih_cocok(entity_id)
+    jendela = int(await nilai("bank.date_window_days", entity_id) or 0)
+    dari, sampai = (hari - timedelta(days=jendela)).isoformat(), (hari + timedelta(days=jendela)).isoformat()
+    out: List[str] = []
+    async for r in db.ar_receipts.find(
+            {"customer_id": customer_id, "entity_id": entity_id, "status": "posted", "source": SUMBER,
+             "payment_report_id": {"$in": [None, ""]}},
+            {"_id": 0, "id": 1, "number": 1, "amount": 1, "receipt_date": 1}):
+        tgl = str(r.get("receipt_date") or "")[:10]
+        if dari <= tgl <= sampai and abs(float(r.get("amount") or 0) - uang) < cocok:
             out.append(r.get("number") or r["id"])
     return out
 
