@@ -38,6 +38,10 @@ BOLEH = {
     "/api/notifications": "M-6 — lonceng notifikasi memuat teks Rupiah giliran; ditunda G9-A (keputusan M42 b).",
     "/api/customers/{customer_id}/balance": "Saldo per PELANGGAN = kelompok piutang (pertanyaan pemilik, tunda).",
     "/api/customers/{customer_id}/exposure": "Eksposur per PELANGGAN = kelompok piutang (pertanyaan pemilik, tunda).",
+    # G5-A T6 — posisi bersih kepala kartu = angka per PELANGGAN dari saldo tersimpan yang sama dengan `/balance`
+    # (piutang `ar_delivered`); kelompok `piutang` (nominal_registry jenis `posisi_pelanggan`), izinnya lahir G9-A.
+    "/api/customers/{customer_id}/net-position": "Posisi bersih per PELANGGAN = kelompok piutang (G5-A; sama dengan "
+                                                 "/balance, pertanyaan pemilik, tunda).",
 }
 #: Kebocoran yang diketahui per ISIAN JSON (regex atas jalur isian): angka per PELANGGAN (piutang, pertanyaan pemilik).
 _PER_PELANGGAN = r"(^|\.)credit\.|^\.projected_ar$|^\.gate\.(exposure|overdue)\.|^\.gate\.reasons\[\d+\]\.data\."

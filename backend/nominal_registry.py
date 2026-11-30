@@ -418,6 +418,9 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/customers/[^/]+/statement/combined$", "rk_gabungan"),
     (r"^/api/customers/[^/]+/net-position$", "posisi_pelanggan"),
     (r"^/api/suppliers/[^/]+/(statement|net-position)$", "pemasok_bersih"),
+    # G5-A T1/T2 — titipan pelanggan per PT (`by_entity`) dan laporan titipan (tanpa pesanan) → kelompok piutang.
+    (r"^/api/ar-receipts/deposit$", "kartu_piutang"),
+    (r"^/api/customers/[^/]+/payment-reports$", "kartu_piutang"),
     # Putaran susulan (M36 d) — angka PER PESANAN di rantai piutang (per pelanggan tetap `piutang`, lihat atas).
     (r"^/api/customers/[^/]+/(statement|reminder-text|billing-schedule)$", "piutang_pesanan"),
     (r"^/api/collection-(worklist|reminders)$", "piutang_pesanan"),              # baris = satu pesanan
