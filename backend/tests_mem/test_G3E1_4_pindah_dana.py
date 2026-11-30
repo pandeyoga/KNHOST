@@ -207,6 +207,26 @@ async def test_G3E1_T4_U9_pdn_menunggu_dibatalkan_di_menunya_baris_bebas(klien, 
                                    actor="uji", reason="pulihkan")
 
 
+async def test_G3E1_T4_U10_jurnal_gagal_lalu_ulang_dari_posting_gagal(klien, db, pt, paksa_jurnal_gagal):
+    keluar = await _baris(db, pt["id"], A, "out", 333_000, "2026-11-20")
+    masuk = await _baris(db, pt["id"], B, "in", 333_000, "2026-11-20")
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=1):
+        r = await _catat(klien, pt["h"], keluar, rekening_lawan_id=B)
+    assert r.status_code == 409 and "jurnalnya gagal" in r.text, r.text
+    ln = await _line(db, keluar)
+    assert ln["status"] == "unmatched" and ln["dari_mutasi"]["status"] == "proses" and "saga_lock" not in ln
+    d = await db.fund_transfers.find_one({"dari_mutasi.line_id": keluar}, {"_id": 0})
+    kirim = await db.cash_transactions.find_one({"id": d["kas_ids"]["kirim"]}, {"_id": 0})
+    assert kirim["gl_status"] == "failed"
+    r = await klien.post(f"/api/finance/posting-failures/cash_transaction/{kirim['id']}/retry", headers=pt["h"])
+    assert r.status_code == 200, r.text
+    assert (await _line(db, keluar))["status"] == "matched"
+    assert (await _line(db, masuk))["status"] == "matched"
+    assert await db.fund_transfers.count_documents({"dari_mutasi.line_id": keluar}) == 1
+    assert await db.journal_entries.count_documents({"source_type": "cash_transaction", "source_id": kirim["id"],
+                                                     "status": {"$ne": "void"}}) == 1
+
+
 async def test_G3E1_T4_U8_invarian_bank(db, capsys):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     vdi = importlib.import_module("verify_data_integrity")

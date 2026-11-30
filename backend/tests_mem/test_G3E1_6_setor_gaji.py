@@ -85,6 +85,22 @@ async def test_G3E1_T6_U3_batal(klien, db, pt):
     assert ln["status"] == "unmatched" and not ln.get("dari_mutasi")
 
 
+async def test_G3E1_T6_U5_jurnal_gagal_lalu_ulang_dari_baris(klien, db, pt, paksa_jurnal_gagal):
+    lid = await _baris(db, pt["id"], 50_000)
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=1):
+        r = await _catat(klien, pt["h"], lid, gaji_jenis="bpjs")
+    assert r.status_code == 409 and "jurnalnya gagal" in r.text, r.text
+    ln = await _line(db, lid)
+    assert ln["status"] == "unmatched" and ln["dari_mutasi"]["status"] == "proses"
+    rid = ln["dari_mutasi"]["doc_id"]
+    assert (await db.hr_statutory_remittances.find_one({"id": rid}))["gl_status"] == "failed"
+    r = await _catat(klien, pt["h"], lid, gaji_jenis="bpjs")
+    assert r.status_code == 200, r.text
+    d = await db.hr_statutory_remittances.find_one({"id": rid}, {"_id": 0})
+    assert d["status"] == "done" and (await _line(db, lid))["status"] == "matched"
+    assert await db.cash_transactions.count_documents({"ref_type": "statutory_remittance", "ref_id": rid}) == 1
+
+
 async def test_G3E1_T6_U4_izin_payroll_pay(klien, db, pt, akun, sesi, peran_tanpa_acuan):
     rid = await peran_tanpa_acuan({"cash": ["view", "create"]})
     h = await sesi(await akun(rid, entitas=(pt["id"],)), entitas=pt["id"])
