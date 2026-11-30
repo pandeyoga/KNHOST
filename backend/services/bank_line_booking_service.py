@@ -1627,6 +1627,24 @@ async def _salin_lampiran(bill_id: str, atts: List[Dict[str, Any]]) -> List[Dict
     return out
 
 
+def _pesan_belum_bisa_bayar(bill: Dict[str, Any]) -> str:
+    """G6-C putaran perbaikan 1 — kalimat "belum bisa dibayar dari mutasi ini" menurut keadaan tagihannya."""
+    nomor = bill.get("bill_number") or ""
+    st = bill.get("status")
+    if st in ("paid", "partial") or _r(bill.get("amount_paid")) > EPS:
+        return (f"Tagihan biaya {nomor} sudah dibayar dari sumber lain (bukan dari mutasi ini). Batalkan pembayaran itu di "
+                "Keuangan › Hutang › Tagihan, lalu catat lagi dari baris ini — atau Batalkan pencatatan.")
+    if st == "pending_approval":
+        return (f"Tagihan biaya {nomor} masih menunggu persetujuan orang kedua; dibayar dari mutasi ini sesudah "
+                "disetujui.")
+    if st == "draft":
+        return (f"Tagihan biaya {nomor} kembali ke draf (ditolak). Perbaiki lalu ajukan lagi di Keuangan › Hutang › "
+                "Tagihan, atau Batalkan pencatatan.")
+    if st == "cancelled":
+        return f"Tagihan biaya {nomor} sudah dibatalkan. Muat ulang baris ini lalu catat lagi."
+    return f"Tagihan biaya {nomor} berstatus {st} — belum bisa dibayar dari mutasi ini."
+
+
 def pembayaran_dari_baris(bill: Dict[str, Any], ln: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Entri pembayaran tagihan (belum dibatalkan) yang lahir dari niat bayar baris ini (`payment_intent_id` = niat
     berkunci `kunci_dokumen(baris, tagihan_biaya_baru)`)."""
@@ -1648,8 +1666,7 @@ async def _bayar_tagihan(ln: Dict[str, Any], bill: Dict[str, Any], pembayar: Dic
     kas_id = (pay or {}).get("cash_txn_id") or ""
     if not pay:
         if bill.get("status") not in ("posted", "partial"):
-            raise CatatConflict(f"Tagihan biaya {bill.get('bill_number') or ''} belum terposting — belum bisa dibayar "
-                                "dari mutasi ini.")
+            raise CatatConflict(_pesan_belum_bisa_bayar(bill))
         try:
             res = await aps.pay_payable(
                 kind="vendor_bill", target_id=bill["id"], actor=pembayar, amount=_r(ln.get("amount")),
