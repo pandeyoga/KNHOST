@@ -234,3 +234,52 @@ async def test_G6A_T8_U10_izin_dan_pembanding_orang_kedua(klien, db, siap, peran
     finally:
         await resolver.clear_layer("kontrol.tagihan_biaya.min_orang", scope_type="entity", scope_id=KSC,
                                    reason="pulihkan uji")
+
+
+def _palsu_sisip(monkeypatch, db, *, pola: dict, menang: bool = False):
+    """`vendor_bills.insert_one` draf berulang melempar DuplicateKeyError ber-`keyPattern` `pola`; `menang` = dokumen
+    pemenang (pemanggil serentak) sudah tersimpan lebih dulu."""
+    from pymongo.errors import DuplicateKeyError
+    kelas = type(db.vendor_bills)
+    asli = kelas.insert_one
+
+    async def palsu(self, doc, *a, **k):
+        if getattr(self, "name", "") == "vendor_bills" and doc.get("recurring_key"):
+            if menang:
+                await asli(self, dict(doc), *a, **k)
+            idx = "_".join(f"{f}_1" for f in pola)
+            raise DuplicateKeyError(f"E11000 duplicate key error collection: vendor_bills index: {idx}", 11000,
+                                    {"keyPattern": pola, "errmsg": "E11000"})
+        return await asli(self, doc, *a, **k)
+    monkeypatch.setattr(kelas, "insert_one", palsu)
+
+
+async def test_G6A_T8_U12_duplikat_selain_kunci_berulang_tidak_memajukan_periode(klien, db, siap, monkeypatch):
+    """Putaran perbaikan 1 (T8 I-1, probe a2 P3) — sisip draf gagal karena indeks unik LAIN (nomor tagihan kembar,
+    penghitung tertinggal sesudah pulih data) → templat TIDAK maju, tidak ada riwayat "lahir" dengan dokumen fiktif,
+    `terakhir_gagal` tercatat; sesudah penyebabnya hilang draf lahir pada pemanggilan berikutnya."""
+    t = await _templat(klien, siap, name="Sewa U12")
+    _palsu_sisip(monkeypatch, db, pola={"bill_number": 1})
+    await _lahir("2026-11-30")
+    doc = await db.recurring_templates.find_one({"id": t["id"]}, {"_id": 0})
+    assert doc["next_period"] == "2026-11", doc["next_period"]
+    assert not any(x.get("aksi") == "lahir" for x in doc.get("riwayat") or [])
+    assert "bill_number" in doc["terakhir_gagal"]["alasan"] and "lahir_klaim" not in doc
+    assert await _draf(db, t["id"]) == []
+    monkeypatch.undo()
+    await _lahir("2026-11-30")
+    assert [r["period"] for r in await _draf(db, t["id"])] == ["2026-11"]
+    assert (await db.recurring_templates.find_one({"id": t["id"]}))["next_period"] == "2026-12"
+
+
+async def test_G6A_T8_U13_duplikat_kunci_berulang_pemenang_dipakai(klien, db, siap, monkeypatch):
+    """Pemanggil serentak sudah menyimpan draf periode itu (duplikat `recurring_key`) → draf pemenang dipakai, satu
+    draf, templat maju."""
+    t = await _templat(klien, siap, name="Sewa U13")
+    _palsu_sisip(monkeypatch, db, pola={"recurring_key": 1}, menang=True)
+    await _lahir("2026-11-30")
+    rows = await _draf(db, t["id"])
+    assert [r["period"] for r in rows] == ["2026-11"]
+    doc = await db.recurring_templates.find_one({"id": t["id"]}, {"_id": 0})
+    assert doc["next_period"] == "2026-12"
+    assert [x.get("dokumen_id") for x in doc["riwayat"] if x.get("aksi") == "lahir"] == [rows[0]["id"]]

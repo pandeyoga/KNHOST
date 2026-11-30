@@ -163,6 +163,7 @@ async def draf_dari_templat(t: Dict[str, Any], period: str, tanggal: str, *, pro
                             dipindah_dari: str = "") -> Dict[str, Any]:
     """Draf usulan jurnal dari templat berulang (id tetap; sudah ada → dikembalikan, termasuk yang ditolak). Isi
     diperiksa ulang (akun bisa nonaktif sejak templat disimpan) → galat 400 dilempar ke pemanggil (lahir gagal)."""
+    from indexes import is_duplicate_on
     from pymongo.errors import DuplicateKeyError
     from services.periodic_posting import label_periode
     ada = await db[COLL].find_one({"$or": [{"id": prop_id}, {"recurring_key": recurring_key}]}, {"_id": 0})
@@ -184,8 +185,13 @@ async def draf_dari_templat(t: Dict[str, Any], period: str, tanggal: str, *, pro
            "created_at": now, "updated_at": now}
     try:
         await db[COLL].insert_one(dict(doc))
-    except DuplicateKeyError:   # pemanggil serentak / indeks `uq_recurring_key`
-        return safe_doc(await db[COLL].find_one({"recurring_key": recurring_key}, {"_id": 0}) or doc)
+    except DuplicateKeyError as exc:   # pemanggil serentak (`uq_recurring_key` / id tetap) — selain itu dilempar
+        if not (is_duplicate_on(exc, "recurring_key") or is_duplicate_on(exc, "id")):
+            raise
+        menang = await db[COLL].find_one({"$or": [{"id": prop_id}, {"recurring_key": recurring_key}]}, {"_id": 0})
+        if not menang:
+            raise
+        return safe_doc(menang)
     return safe_doc(doc)
 
 

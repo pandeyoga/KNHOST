@@ -161,3 +161,34 @@ async def test_G6A_T9_U7_izin_jurnal_berulang(klien, peran_manajer_kosong, akun,
     h0 = await sesi(await akun(await peran_manajer_kosong(), entitas=(KSC,)), entitas=KSC)
     assert (await klien.get(URL, headers=h0)).status_code == 403
     assert (await klien.post(URL, headers=h0, json=_isi(name="X T9"))).status_code == 403
+
+
+async def test_G6A_T9_U8_duplikat_selain_kunci_berulang_tidak_memajukan_periode(klien, db, h, monkeypatch):
+    """Putaran perbaikan 1 (minor T9, pola T8 I-1) — sisip draf usulan gagal karena indeks unik selain kunci draf →
+    templat tidak maju, tanpa riwayat "lahir"; duplikat `recurring_key` dengan pemenang tersimpan → pemenang dipakai."""
+    from pymongo.errors import DuplicateKeyError
+    r = await klien.post(URL, headers=h, json=_isi(name="Amortisasi U8"))
+    assert r.status_code == 200, r.text
+    t = r.json()
+    kelas = type(db.journal_proposals)
+    asli = kelas.insert_one
+    pola = {"pola": {"number": 1}, "menang": False}
+
+    async def palsu(self, doc, *a, **k):
+        if getattr(self, "name", "") == "journal_proposals" and doc.get("recurring_key"):
+            if pola["menang"]:
+                await asli(self, dict(doc), *a, **k)
+            raise DuplicateKeyError("E11000 duplicate key error", 11000, {"keyPattern": pola["pola"]})
+        return await asli(self, doc, *a, **k)
+    monkeypatch.setattr(kelas, "insert_one", palsu)
+    await _lahir("2026-11-30")
+    doc = await db.recurring_templates.find_one({"id": t["id"]}, {"_id": 0})
+    assert doc["next_period"] == _bulan_ini() and doc.get("terakhir_gagal")
+    assert not any(x.get("aksi") == "lahir" for x in doc.get("riwayat") or []) and await _draf(db, t["id"]) == []
+    pola.update(pola={"recurring_key": 1}, menang=True)
+    await _lahir("2026-11-30")
+    rows = await _draf(db, t["id"])
+    assert len(rows) == 1
+    doc = await db.recurring_templates.find_one({"id": t["id"]}, {"_id": 0})
+    assert doc["next_period"] > _bulan_ini()
+    assert [x.get("dokumen_id") for x in doc["riwayat"] if x.get("aksi") == "lahir"] == [rows[0]["id"]]

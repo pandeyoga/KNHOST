@@ -239,6 +239,7 @@ async def terbit_dari_templat(t: Dict[str, Any], period: str, tanggal: str, *, b
     pemanggil (`recurring_template_service`): sudah ada → dokumen itu dikembalikan (draf yang dibatalkan tidak lahir
     ulang). Galat isi (pemasok nonaktif, akun nonaktif, PPN di luar tarif) dilempar ke pemanggil (`HTTPException`)."""
     from dependencies import audit
+    from indexes import is_duplicate_on
     from pymongo.errors import DuplicateKeyError
     from services.periodic_posting import label_periode
     ada = await db.vendor_bills.find_one({"$or": [{"id": bill_id}, {"recurring_key": recurring_key}]}, {"_id": 0})
@@ -262,8 +263,17 @@ async def terbit_dari_templat(t: Dict[str, Any], period: str, tanggal: str, *, b
                  "period": period, "nominal_mode": t.get("nominal_mode") or "tetap", "dipindah_dari": dipindah_dari})
     try:
         await db.vendor_bills.insert_one(dict(bill))
-    except DuplicateKeyError:   # pemanggil serentak / indeks `uq_recurring_key` — sudah lahir
-        return safe_doc(await db.vendor_bills.find_one({"recurring_key": recurring_key}, {"_id": 0}) or bill)
+    except DuplicateKeyError as exc:
+        # Hanya duplikat kunci draf ini (pemanggil serentak: `uq_recurring_key` / id tetap) = sudah lahir → dokumen
+        # pemenang. Duplikat indeks lain (mis. nomor tagihan kembar) dilempar: templat tidak maju, gagalnya tercatat
+        # (putaran perbaikan 1, T8 I-1). Pemenang tidak ditemukan → galat, bukan dokumen yang tidak pernah tersimpan.
+        if not (is_duplicate_on(exc, "recurring_key") or is_duplicate_on(exc, "id")):
+            raise
+        menang = await db.vendor_bills.find_one({"$or": [{"id": bill_id}, {"recurring_key": recurring_key}]},
+                                                {"_id": 0})
+        if not menang:
+            raise
+        return safe_doc(menang)
     await audit("Sistem", "expense_bill_recurring_born", "vendor_bill", bill["id"],
                 {"bill_number": bill["bill_number"], "grand_total": bill["grand_total"], "template_id": t["id"],
                  "period": period, "dipindah_dari": dipindah_dari})
