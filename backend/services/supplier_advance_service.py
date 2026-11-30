@@ -635,11 +635,7 @@ async def sumber_uang_muka(entity_id: str, pihak_id: str, ledger: str) -> List[D
                                               "$or": [{"supplier_id": pihak_id},
                                                       {"resolution.payload.supplier_id": pihak_id}]},
                                              {"_id": 0, "id": 1, "number": 1, "resolved_at": 1, "created_at": 1}):
-            sen = 0
-            async for je in db.journal_entries.find({"source_type": "finance_case", "entity_id": entity_id,
-                                                     "source_id": {"$regex": f"^{c['id']}:ap_adv(:|$)"},
-                                                     "status": {"$ne": "void"}}, {"_id": 0, "total_debit": 1}):
-                sen += to_cents(je.get("total_debit"))
+            sen = await _total_kasus(entity_id, c["id"])
             if sen > 0:
                 out.append({"jenis": "kasus", "id": c["id"], "nomor": c.get("number", ""),
                             "tanggal": str(c.get("resolved_at") or c.get("created_at") or "")[:10], "total": sen})
@@ -653,6 +649,50 @@ async def sumber_uang_muka(entity_id: str, pihak_id: str, ledger: str) -> List[D
                         "tanggal": str((u.get("pembayaran") or {}).get("txn_date") or "")[:10],
                         "total": to_cents(u.get("amount"))})
     out.sort(key=lambda x: (x["tanggal"], x["nomor"], x["id"]))
+    return out
+
+
+async def _total_kasus(entity_id: str, case_id: str) -> int:
+    """Nilai uang muka kasus "lebih bayar pemasok" (sen) = Σ debit jurnal `ap_adv` kasus itu yang tidak void."""
+    sen = 0
+    async for je in db.journal_entries.find({"source_type": "finance_case", "entity_id": entity_id,
+                                             "source_id": {"$regex": f"^{case_id}:ap_adv(:|$)"},
+                                             "status": {"$ne": "void"}}, {"_id": 0, "total_debit": 1}):
+        sen += to_cents(je.get("total_debit"))
+    return sen
+
+
+async def sumber_menurut_ref(ref_id: str) -> Optional[Dict[str, Any]]:
+    """G5-B putaran 2 (OS-1) — dokumen sumber uang muka menurut `ref_id` potongan kontrabon `supplier_advance`: kas lebih
+    bayar (`cash_transactions`, rujukan lama), Uang Muka Pemasok dibayar (`ump_…`, tanpa jaminan), atau kasus "lebih bayar
+    pemasok" (`fcs_…`). → `{jenis, id, nomor, total (sen)}` atau None (dokumennya tidak ada)."""
+    if not ref_id:
+        return None
+    t = await db.cash_transactions.find_one({"id": ref_id}, {"_id": 0, "amount": 1, "number": 1})
+    if t:
+        return {"jenis": "ap_advance", "id": ref_id, "nomor": t.get("number", ""), "total": to_cents(t.get("amount"))}
+    u = await db.supplier_prepayments.find_one({"id": ref_id, "status": "paid", "jenis": {"$ne": "jaminan"}},
+                                               {"_id": 0, "amount": 1, "number": 1})
+    if u:
+        return {"jenis": "ump", "id": ref_id, "nomor": u.get("number", ""), "total": to_cents(u.get("amount"))}
+    c = await db.finance_cases.find_one({"id": ref_id, "resolution.action": AKSI_UANG_MUKA},
+                                        {"_id": 0, "number": 1, "entity_id": 1})
+    if c:
+        return {"jenis": "kasus", "id": ref_id, "nomor": c.get("number", ""),
+                "total": await _total_kasus(c.get("entity_id") or "", ref_id)}
+    return None
+
+
+async def pemakaian_per_sumber(ref_ids: List[str]) -> Dict[str, int]:
+    """Σ pemakaian hidup (dipesan/diterapkan: potong bayar tagihan, faktur makloon, kembali, hangus) per dokumen sumber."""
+    out: Dict[str, int] = {}
+    if not ref_ids:
+        return out
+    async for p in db.uang_muka_pemakaian.find({"status": {"$in": list(PEMAKAIAN_HIDUP)}, "sumber.id": {"$in": ref_ids}},
+                                               {"_id": 0, "sumber": 1}):
+        for x in p.get("sumber") or []:
+            if x.get("id") in ref_ids:
+                out[x["id"]] = out.get(x["id"], 0) + to_cents(x.get("nominal"))
     return out
 
 

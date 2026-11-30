@@ -159,15 +159,40 @@ async def decisions_without_reason() -> List[Dict[str, Any]]:
 
 # ── INV-CB-04 ────────────────────────────────────────────────────────────────
 async def deduction_refs_reused() -> List[Dict[str, Any]]:
-    """Satu nota debit / uang muka hanya boleh dipotong di SATU kontrabon."""
+    """Satu nota debit hanya boleh dipotong di SATU kontrabon.
+
+    G5-B putaran 2 (NB-R5; aturan R1.5) — UANG MUKA (`supplier_advance`: kas lebih bayar, Uang Muka Pemasok, kasus)
+    dijaga per NOMINAL: satu sumber boleh dipotong di beberapa kontrabon aktif selama Σ potongan kontrabon aktif + Σ
+    pemakaian hidup bersumber dokumen itu (`uang_muka_pemakaian`) ≤ nilai sumbernya. Pelanggaran = Σ > sumber (sumber
+    yang tidak ada dilaporkan `deduction_over_source`)."""
+    from core_utils import from_cents, to_cents
+    from services import supplier_advance_service as sas
     seen: Dict[str, List[str]] = {}
+    um: Dict[str, Dict[str, Any]] = {}
     for cb in await _live_contra_bons():
         for d in (cb.get("deductions") or []):
-            if d.get("ref_id"):
-                seen.setdefault(d["ref_id"], []).append(cb.get("number", cb["id"]))
-    return [{"ref_id": ref, "contra_bons": nums,
-             "reason": "dokumen potongan dipakai di >1 kontrabon aktif"}
-            for ref, nums in seen.items() if len(nums) > 1]
+            if not d.get("ref_id"):
+                continue
+            nomor = cb.get("number", cb["id"])
+            if d.get("kind") == "supplier_advance":
+                row = um.setdefault(d["ref_id"], {"nums": [], "sen": 0})
+                row["nums"].append(nomor)
+                row["sen"] += to_cents(d.get("amount"))
+            else:
+                seen.setdefault(d["ref_id"], []).append(nomor)
+    out = [{"ref_id": ref, "contra_bons": nums, "reason": "dokumen potongan dipakai di >1 kontrabon aktif"}
+           for ref, nums in seen.items() if len(nums) > 1]
+    pakai = await sas.pemakaian_per_sumber(sorted(um))
+    for ref, row in um.items():
+        src = await sas.sumber_menurut_ref(ref)
+        if not src:
+            continue
+        total = row["sen"] + pakai.get(ref, 0)
+        if total > src["total"] + 1:
+            out.append({"ref_id": ref, "ref": src.get("nomor", ""), "contra_bons": row["nums"],
+                        "total": from_cents(total), "sumber": from_cents(src["total"]),
+                        "reason": "Σ potongan uang muka (kontrabon aktif + pemakaian) melebihi nilai sumbernya"})
+    return out
 
 
 async def deduction_over_source() -> List[Dict[str, Any]]:
