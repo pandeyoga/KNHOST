@@ -303,3 +303,55 @@ async def test_G3E1_T2_U14_migrasi_pemegang_cash_create(klien, db, kepala_admin)
     assert rec["matrix"][rid]["bank_line"] == ["post"]
     assert not (rec["matrix"].get(rid_lihat) or {}).get("bank_line")
     assert await migrate_g3e1_bank_line_permission() == {"diberi": []}   # sekali jalan
+
+
+# ── Perbaikan putaran 1 (I-1) — kas yang sudah tercatat untuk baris (jurnal gagal) mengikat jenis & akunnya ──────────
+async def _kas_semua(db, lid):
+    return await db.cash_transactions.find({"ref_type": "bank_statement_line", "ref_id": lid,
+                                            "status": {"$ne": "void"}}, {"_id": 0}).to_list(10)
+
+
+async def test_G3E1_T2_U15_ulang_beda_jenis_atau_akun_ditolak_sama_diteruskan(klien, db, pt, paksa_jurnal_gagal):
+    a = await _baris(db, pt["id"], nominal=111_000)
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=1):
+        assert (await _catat(klien, pt["h"], a, jenis="biaya", account_code="6-3000")).status_code == 409
+    kas = await _kas_semua(db, a)
+    assert len(kas) == 1 and kas[0]["gl_status"] == "failed"
+    for isi in ({"jenis": "biaya_bank"}, {"jenis": "prive"}, {"jenis": "biaya", "account_code": "6-2000"},
+                {"jenis": "pindah_dana", "rekening_lawan_id": "ba_tidak_ada"}):
+        r = await _catat(klien, pt["h"], a, **isi)
+        assert r.status_code == 409 and kas[0]["number"] in r.json()["detail"], (isi, r.text)
+        assert "Batalkan pencatatan" in r.json()["detail"], r.text
+    assert len(await _kas_semua(db, a)) == 1
+    # pop-up hanya menawarkan jenis & akun kas yang sudah tercatat
+    j = (await klien.get(f"{BASE}/{a}/catat-pilihan", headers=pt["h"])).json()
+    jn = {x["id"]: x for x in j["jenis"]}
+    assert j["kas_tertinggal"]["number"] == kas[0]["number"] and j["kas_tertinggal"]["jenis"] == "biaya"
+    assert jn["biaya"]["tersedia"] is True and [x["code"] for x in jn["biaya"]["akun"]] == ["6-3000"]
+    assert jn["biaya_bank"]["tersedia"] is False and kas[0]["number"] in jn["biaya_bank"]["alasan"]
+    # jenis & akun sama → diteruskan dengan kas yang sama
+    r = await _catat(klien, pt["h"], a, jenis="biaya", account_code="6-3000")
+    assert r.status_code == 200, r.text
+    kas2 = await _kas_semua(db, a)
+    assert [k["id"] for k in kas2] == [kas[0]["id"]] and kas2[0]["gl_status"] == "posted"
+    assert (await _line(db, a))["charge"]["account_code"] == "6-3000"
+
+
+async def test_G3E1_T2_U16_batalkan_kas_tertinggal_lalu_catat_jenis_lain(klien, db, pt, paksa_jurnal_gagal):
+    a = await _baris(db, pt["id"], nominal=112_000)
+    async with paksa_jurnal_gagal("sisip", entity_id=pt["id"], source_type="cash_transaction", kali=1):
+        assert (await _catat(klien, pt["h"], a, jenis="biaya", account_code="6-3000")).status_code == 409
+    kas = (await _kas_semua(db, a))[0]
+    r = await klien.post(f"{BASE}/{a}/catat/batal", headers=pt["h"], json={"reason": "salah jenis biaya"})
+    assert r.status_code == 200, r.text
+    k = await db.cash_transactions.find_one({"id": kas["id"]}, {"_id": 0})
+    assert k["status"] == "void"
+    # jurnal asal (diterbitkan saat batal) + pembaliknya → bersih
+    assert await db.journal_entries.count_documents({"source_type": "cash_transaction_reversal",
+                                                     "source_id": kas["id"]}) == 1
+    ln = await _line(db, a)
+    assert ln["status"] == "unmatched" and "saga_lock" not in ln
+    r = await _catat(klien, pt["h"], a, jenis="biaya_bank")
+    assert r.status_code == 200, r.text
+    baru = await _kas_semua(db, a)
+    assert len(baru) == 1 and baru[0]["id"] != kas["id"] and baru[0]["contra_account_code"] == "6-8000"
