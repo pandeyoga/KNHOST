@@ -24,7 +24,7 @@ import TraceBackfill from "./TraceBackfill";
 import TraceGraph from "./TraceGraph";
 import TraceSearch from "./TraceSearch";
 import {
-  HIDDEN_AMOUNT, HIDDEN_AMOUNT_HINT, canOpenNode, errText, fetchTrace, isAmountHidden, shortDate, traceUrl,
+  HIDDEN_AMOUNT, HIDDEN_AMOUNT_HINT, canOpenNode, errText, fetchTrace, hasAmount, isAmountHidden, shortDate, traceUrl,
 } from "./traceApi";
 import { can } from "../../../config/roles";
 import { docStatusLabel } from "../../../utils/docStatus";
@@ -231,7 +231,7 @@ export default function DocTraceView({
                     <Kpi testId="trace-kpi-depth" label="Kedalaman" value={String(trace.depth || 0)} />
                     <Kpi testId="trace-kpi-status" label="Status dokumen" value={a.status ? docStatusLabel(a.status) : "—"} />
                     <Kpi testId="trace-kpi-amount" label="Nilai dokumen"
-                      value={isAmountHidden(a) ? HIDDEN_AMOUNT : Number(a.amount) > 0 ? formatCurrency(a.amount) : "—"}
+                      value={isAmountHidden(a) ? HIDDEN_AMOUNT : hasAmount(a) ? formatCurrency(a.amount) : "—"}
                       tone={isAmountHidden(a) ? "#8E8E93" : "#1B7A43"} />
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">

@@ -15,7 +15,7 @@ import MediaLightbox from "../../../components/MediaLightbox";
 import { downloadFile } from "../../../hooks/useBlobUrl";
 import { API } from "../../../services/apiClient";
 import { formatCurrency } from "../../../utils/formatters";
-import { HIDDEN_AMOUNT, HIDDEN_AMOUNT_HINT, canOpenNode, isAmountHidden, relTone, shortDate } from "./traceApi";
+import { HIDDEN_AMOUNT, HIDDEN_AMOUNT_HINT, canOpenNode, hasAmount, isAmountHidden, relTone, shortDate } from "./traceApi";
 import { docStatusLabel } from "../../../utils/docStatus";
 import { sourceLabel } from "../../finance/glSourceLabels";
 
@@ -76,7 +76,7 @@ function NodeCard({ node, isAnchor, onAnchor, onOpen }) {
           data-testid={`trace-amount-hidden-${node.doc_id}`}>
           {HIDDEN_AMOUNT}
         </p>
-      ) : Number(node.amount) > 0 && (
+      ) : hasAmount(node) && (
         <p className="mt-0.5 text-[10.5px] font-semibold tabular-nums text-[#1C1C1E]">
           {formatCurrency(node.amount)}
         </p>

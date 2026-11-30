@@ -294,6 +294,23 @@ def samarkan_cetak(doc: Dict[str, Any], doc_type: str, hidden: FrozenSet[str]) -
     return out
 
 
+def kelompok_jejak(doc_type: str, pdf_type: str = "") -> Tuple[str, ...]:
+    """I-2 — kelompok nominal simpul Jejak Dokumen: `JEJAK` (jenis yang belum bisa dicetak) atau jenis cetak
+    padanannya (`CETAK`); ditunda (M41 c) = kosong; tak terdaftar = gagal-tertutup."""
+    if doc_type in reg.JEJAK_TUNDA:
+        return ()
+    if doc_type in reg.JEJAK:
+        return tuple(reg.JEJAK[doc_type] or ())
+    return kelompok_cetak(pdf_type) if pdf_type else _TIDAK_TERDAFTAR
+
+
+def perlu_samar_jejak(doc_type: str, pdf_type: str, hidden: FrozenSet[str]) -> FrozenSet[str]:
+    kel = kelompok_jejak(doc_type, pdf_type)
+    if kel == _TIDAK_TERDAFTAR:
+        return frozenset(hidden or ())
+    return kena(kel, hidden)
+
+
 def jenis_cetak_lama(document_type: str) -> str:
     """Jenis cetak registri padanan `document_type` mesin lama (`nominal_registry.CETAK_LAMA`; lainnya = pesanan
     penjualan, gagal-tertutup)."""

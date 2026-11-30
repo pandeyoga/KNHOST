@@ -9,6 +9,7 @@
  *   dimulai dari dokumen mana pun — termasuk dari tengah rantai (Kwitansi, Nota).
  */
 import axios, { API } from "../../../services/apiClient";
+import { isMasked } from "../../../utils/formatters";
 
 /** Relasi yang berarti "saya lahir dari dokumen itu" (arah ke hulu / asal-usul). */
 export const UPSTREAM_RELS = [
@@ -40,6 +41,11 @@ export function relTone(rel) {
 export const HIDDEN_AMOUNT = "Nilai disembunyikan";
 export const HIDDEN_AMOUNT_HINT = "Peran Anda tidak punya akses lihat modul dokumen ini.";
 export const isAmountHidden = (node) => !!node?.amount_hidden;
+/**
+ * Tinjauan akhir G3 (I-2) — nilai simpul yang kelompok nominalnya tersembunyi bagi pembaca dikirim "••••" (simpul tetap
+ * bisa dibuka); nilai itu tetap digambar sebagai "Rp ••••" (bukan dihilangkan karena `Number("••••")` = NaN).
+ */
+export const hasAmount = (node) => isMasked(node?.amount) || Number(node?.amount) > 0;
 /** Tombol "buka dokumen" hanya hidup bila server tidak menandai simpul tertutup. */
 export const canOpenNode = (node) => !!node && node.can_open !== false && !node.amount_hidden;
 

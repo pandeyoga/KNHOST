@@ -265,6 +265,8 @@ KUNCI_PENJUALAN = frozenset({
     "billing_total", "gross", "net", "applied", "remaining", "cost_price", "unit_cost", "base_unit_cost", "margin",
     "margin_pct", "margin_actual_pct", "harga_pokok", "hpp", "total_sales", "net_sales", "gross_sales", "revenue",
     "avg_order_value", "value", "total_value", "omzet", "komisi", "commission",
+    # Tinjauan akhir G3 (I-2) — nilai nota kredit retur jual (namanya memuat "note" yang dikecualikan pola).
+    "credit_note_amount",
 })
 #: Nilai barang di mitra makloon (G2-F, `makloon_wip_service.posisi_di_mitra`) — harga pokok (nilai bahan + jasa).
 KUNCI_WIP = frozenset({"nilai_di_mitra", "nilai_bahan_dikirim", "jasa_diterima", "nilai_bahan", "nilai_jasa",
@@ -322,6 +324,15 @@ JALUR: List[Tuple[str, str]] = [
     (r"^/api/md/desk$", "meja:md"),
     (r"^/api/warehouse-admin/desk$", "meja:warehouse_admin"),
     (r"^/api/customers/[^/]+/360$", "kartu_pelanggan"),
+    # Tinjauan akhir G3 (I-2) — layar harga jual yang dulu terlewat. Retur jual: daftar, rincian, dan panel uangnya
+    # (nota kredit, kompensasi, rugi turun grade, penyelesaian per roll); jalur pembuatan retur (qty terkirim
+    # `remaining`, pemilih SO, hitungan status, kamus) sengaja TIDAK terdaftar supaya pekerjaan non-harga tetap jalan.
+    (r"^/api/sales-returns(/(?!returnable$|eligible-orders$|status-counts$|meta/|cutloss/|discount/)[^/]+)?$",
+     "dokumen_penjualan"),
+    (r"^/api/sales-returns/[^/]+/(compensation|grade-impairments|roll-settlement(/preview)?)$", "dokumen_penjualan"),
+    (r"^/api/reports/(summary|top-customers|order-velocity|reservation-funnel)$", "kpi_penjualan"),   # M36 b
+    (r"^/api/sales-admin/orders/[^/]+/fulfillment$", "dokumen_penjualan"),          # `order_preview` (US16)
+    (r"^/api/documents/relations/sales_order/", "dokumen_penjualan"),               # linimasa proses SO (EPIC6)
     (r"^/api/sales/(kpi|order-dashboard|my-rank|leaderboard)$", "kpi_penjualan"),
     (r"^/api/home/(sales|manager|admin)$", "kpi_penjualan"),
     (r"^/api/makloon-wip(/|$)", "nilai_wip"),
@@ -374,6 +385,22 @@ CETAK: Dict[str, Optional[Tuple[str, ...]]] = {
 }
 #: Jenis cetak terdaftar yang BELUM disamarkan (keputusan pemilik terbuka).
 CETAK_TUNDA: Dict[str, str] = {"interco_return": "menunggu M41 c (harga antar-PT belum diputus)"}
+#: Tinjauan akhir G3 (I-2) — Jejak Dokumen (`doc_refs_service`: trace, refs, pencarian, cetak jejak): kelompok nominal
+#: simpul = jenis cetak padanannya (`CETAK`, lewat `doc_refs_service.pdf_type_of`); jenis yang belum bisa dicetak
+#: diklasifikasi di sini (`None` = tanpa nominal). Jenis baru tanpa klasifikasi = gagal-tertutup (uji I-2 U5 menjaga).
+JEJAK: Dict[str, Optional[Tuple[str, ...]]] = {
+    "supplier_contract": ("harga_beli",), "grn": ("harga_beli",), "picking_task": None,
+    "doc_amendment": ("harga_jual", "hutang"), "payment_variance": ("harga_jual", "piutang"),
+    "interco_transaction": ("harga_pokok",), "interco_settlement": ("harga_pokok",),
+    "input_tax_invoice": ("harga_beli",), "md_spec": None, "md_sample": None, "finance_case": ("piutang",),
+    "cash_transaction": ("kas_bank",), "cash_out_request": ("kas_bank",), "cash_count": ("kas_bank",),
+    "internal_request": None, "interco_loan": ("laporan_keuangan",), "design_request": None,
+    "repair_order": ("harga_beli",), "payroll_run": ("komisi_gaji",), "cash_advance": ("kas_bank",),
+    "cash_settlement": ("kas_bank",), "fixed_asset": ("laporan_keuangan",),
+}
+#: Jenis Jejak terdaftar yang BELUM disamarkan (harga antar-PT, keputusan pemilik M41 c terbuka).
+JEJAK_TUNDA: Dict[str, str] = {"interco_transaction": "menunggu M41 c (harga antar-PT belum diputus)",
+                               "interco_settlement": "menunggu M41 c (harga antar-PT belum diputus)"}
 #: Tinjauan akhir G3 (C-1) — mesin cetak LAMA (`routers/documents.py` → `inventory_service.render_order_html`: generate,
 #: cetak dokumen tersimpan, pratinjau templat, pratinjau pesanan) selalu merender PESANAN PENJUALAN berharga apa pun
 #: `document_type`-nya. Jenis lama → jenis cetak registri padanannya (kelompoknya dibaca dari `CETAK`); jenis lama lain

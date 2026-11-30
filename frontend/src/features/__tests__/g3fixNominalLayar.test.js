@@ -2,10 +2,13 @@
 //   C-1 — tombol "Faktur (PPN)" di rincian SO mencetak lewat `/pdf/render/invoice/{id}` (mesin registri yang menyamarkan
 //         nominal per pembaca), bukan `documents/generate|preview` (mesin lama yang mencetak harga utuh); tombol tampil
 //         bagi pemegang `document.print` (izin yang sama dengan server).
+//   I-2 — Jejak Dokumen: simpul bernominal tersamar ("••••") menulis "Rp ••••" (bukan hilang) dan tetap bisa dibuka.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { OrderDetailPanel } from "../orders/OrderDetailPanel";
 import { useAppActions } from "../../hooks/useAppActions";
+import TraceGraph from "../documents/trace/TraceGraph";
+import { hasAmount } from "../documents/trace/traceApi";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -104,4 +107,20 @@ test("C-1 — generateDocument membuka /pdf/render (mesin registri), tidak lagi 
   expect(url).not.toMatch(/documents\/(preview|generate)/);
   expect(mockPost.mock.calls.map((c) => c[0]).filter((u) => /documents\/generate/.test(u))).toEqual([]);
   open.mockRestore();
+});
+
+test("I-2 — Jejak: simpul SO bernilai tersamar menulis 'Rp ••••' dan tombol bukanya hidup", async () => {
+  const n = { key: "sales_order:so_fx", doc_type: "sales_order", doc_id: "so_fx", number: "SO-FX", label: "Pesanan",
+    title: "Toko FX", status: "approved", date: "2026-11-29", entity_id: "ent_ksc", order: 30, level: 0,
+    link: { view: "orders", focus_type: "sales_order", focus_id: "so_fx" }, pdf_doc_type: "sales_order",
+    amount: MASK, _nominal_hidden: ["harga_jual"], is_anchor: true };
+  const onOpen = jest.fn();
+  const host = await mount(<TraceGraph trace={{ anchor: n, nodes: [n], edges: [],
+    groups: [{ doc_type: "sales_order", label: "Pesanan", order: 30, docs: [n] }] }} onAnchor={() => {}} onOpen={onOpen} />);
+  const card = host.querySelector('[data-testid="trace-node-so_fx"]');
+  expect(card.textContent).toContain("Rp ••••");
+  expect(card.textContent).not.toMatch(/Rp\s?0(?![\d.])|NaN/);
+  const buka = host.querySelector('[data-testid="trace-open-so_fx"]');
+  expect(buka.disabled).toBe(false);
+  expect(hasAmount({ amount: MASK }) && hasAmount({ amount: 5 }) && !hasAmount({ amount: 0 })).toBe(true);
 });
