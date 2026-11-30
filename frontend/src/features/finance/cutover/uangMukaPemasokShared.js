@@ -20,6 +20,10 @@ export const KOLOM_PEMASOK = [
   { key: "dipotong_terjurnal", label: "Dipotong kontrabon", tanda: "−" },
   { key: "dari_kasus", label: "Dari kasus", tanda: "+" },
   { key: "refund_kasus", label: "Dikembalikan pemasok", tanda: "−" },
+  // G5-B — Uang Muka Pemasok (UMP) dibayar, dipotong ke tagihan/faktur jasa, dikembalikan lewat UMP atau jaminan hangus.
+  { key: "dari_ump", label: "Uang muka langsung", tanda: "+" },
+  { key: "dipotong_tagihan", label: "Dipotong tagihan", tanda: "−" },
+  { key: "kembali_hangus", label: "Kembali / hangus (UMP)", tanda: "−" },
 ];
 
 /**

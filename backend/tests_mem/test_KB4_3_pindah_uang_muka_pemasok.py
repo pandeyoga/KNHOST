@@ -191,8 +191,10 @@ async def test_KB4_3_U1_buku_pembantu_per_pt_dan_kartu_pemasok_hanya_keterangan(
     from services import supplier_advance_service as sas
     a = dunia
     sl = await sas.subledger(a)
+    # G5-B T4 — tiga kolom sumber baru (Uang Muka Pemasok langsung, potongan tagihan, kembali/hangus) bernilai 0 di sini.
     assert sl["baris"] == [{"supplier_id": "sup_kb43a", "nama": "Pemasok KB43A", "dari_kas": 3_000_000.0,
                             "dipotong_terjurnal": 1_000_000.0, "dari_kasus": 500_000.0, "refund_kasus": 200_000.0,
+                            "dari_ump": 0.0, "dipotong_tagihan": 0.0, "kembali_hangus": 0.0,
                             "sisa": 2_300_000.0}], sl
     assert sl["total"] == 2_300_000.0
     sup = await db.suppliers.find_one({"id": "sup_kb43a"}, {"_id": 0})

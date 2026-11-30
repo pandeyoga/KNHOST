@@ -1573,22 +1573,32 @@ async def jurnal_uang_muka_pemasok(je: Dict[str, Any]) -> bool:
     """Kas & Bank 4 (C8) — jurnal `je` milik dokumen uang muka PEMASOK: kas `ap_advance` (kelebihan bayar tagihan &
     keputusan selisih bayar "jadi uang muka"), kas masuk pengembalian dana kasus `terima_refund_supplier`, jurnal kasus
     `uang_muka_supplier` (`finance_case`, `{kasus}:ap_adv…`), potongan kontrabon `supplier_advance`. Uang muka karyawan
-    (PD cair, LPJ, sisa PD), jurnal reklas pindah saldo, dan jurnal lain → False."""
+    (PD cair, LPJ, sisa PD), jurnal reklas pindah saldo, dan jurnal lain → False.
+
+    G5-B — hanya kolam jenis hutang USAHA (akun `akun_uang_muka_pemasok`; uang muka vendor biaya 1-1420 tidak pernah di
+    1-1400/1-1410): juga kas bayar Uang Muka Pemasok (`supplier_prepayment`), kas kembali UMP
+    (`supplier_prepayment_return`), dan jurnal pemakaian (`uang_muka_pemakaian`: potongan tagihan/faktur, hangus)."""
     st, sid = je.get("source_type") or "", je.get("source_id") or ""
     if st == "cash_transaction":
         t = await db.cash_transactions.find_one({"id": sid or "__none__"},
                                                 {"_id": 0, "ref_type": 1, "ref_id": 1, "direction": 1}) or {}
-        if t.get("ref_type") == "ap_advance":
-            return True
+        if t.get("ref_type") in ("ap_advance", "supplier_prepayment"):
+            return await ledger_uang_muka_rujukan(t["ref_type"], t.get("ref_id") or "") == LEDGER_USAHA
+        if t.get("ref_type") == "supplier_prepayment_return":
+            return await ledger_uang_muka_rujukan("uang_muka_pemakaian", t.get("ref_id") or "") == LEDGER_USAHA
         return (t.get("ref_type") == "finance_case" and t.get("direction") == "in"
                 and await _aksi_kasus(t.get("ref_id") or "") == "terima_refund_supplier")
+    if st == "uang_muka_pemakaian":
+        return await ledger_uang_muka_rujukan("uang_muka_pemakaian", sid) == LEDGER_USAHA
     if st == "finance_case":
         case_id, _, sfx = sid.partition(":")
         return sfx.split(":")[0] == "ap_adv" and await _aksi_kasus(case_id) == "uang_muka_supplier"
     if st == "contra_bon_deduction":
         cb_id, _, ded = sid.partition(":")
-        cb = await db.contra_bons.find_one({"id": cb_id or "__none__"}, {"_id": 0, "deductions": 1}) or {}
-        return any(d.get("id") == ded and d.get("kind") == "supplier_advance" for d in cb.get("deductions") or [])
+        cb = await db.contra_bons.find_one({"id": cb_id or "__none__"}, {"_id": 0, "deductions": 1,
+                                                                         "ap_ledger": 1}) or {}
+        return ledger_uang_muka(cb.get("ap_ledger")) == LEDGER_USAHA and any(
+            d.get("id") == ded and d.get("kind") == "supplier_advance" for d in cb.get("deductions") or [])
     return False
 
 
