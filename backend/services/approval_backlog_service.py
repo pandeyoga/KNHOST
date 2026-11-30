@@ -139,8 +139,13 @@ QUEUES: List[tuple] = [
     # G4-C T9 (VB-2) — tagihan BIAYA punya antreannya sendiri (izin `expense_bill.approve`); antrean tagihan pemasok tidak
     # menghitungnya lagi. R1 (M9-1) — SATU definisi tagihan biaya (`vendor_kind.Q_TAGIHAN_BIAYA`: tagihan biaya ATAU
     # berpotret Hutang Biaya, mis. tagihan kampanye ke pemasok non-produk) — sama dengan pembaca & izin T6–T8.
+    # G6-B (putaran perbaikan 1, T3-I3; L3 tanpa antrean baru) — + faktur jasa makloon yang SELISIHNYA menunggu
+    # persetujuan (tagihan tetap `awaiting_invoice`, pengajuan `invoice_variance_request` menunggu). `$nor` (bukan
+    # `$or`/`$and`) supaya tidak bertabrakan dengan saringan cakupan/lokasi papan.
     ("vendor_bill", "Tagihan supplier menunggu ACC", "vendor-bills", "vendor_bills",
-     {"status": "pending_approval", "bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"}}),
+     {"status": {"$in": ["pending_approval", "awaiting_invoice"]}, "bill_type": {"$ne": "expense"},
+      "ap_ledger": {"$ne": "biaya"},
+      "$nor": [{"status": "awaiting_invoice", "invoice_variance_request.status": {"$ne": "menunggu"}}]}),
     ("expense_bill", "Tagihan biaya menunggu ACC", "vendor-bills", "vendor_bills",
      {"status": "pending_approval", "$or": [{"bill_type": "expense"}, {"ap_ledger": "biaya"}]}),
     # G5-B (E7 + VB-4) — Uang Muka Pemasok tanpa PO yang diajukan (pemasok produk, mitra makloon, pemasok non-produk);
@@ -371,7 +376,7 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
                          "title": ["source_entity_name", "reason", "notes"]},
     "interco_return": {"since": ["created_at"], "number": ["number"],
                        "title": ["counterparty_name", "reason", "notes"]},
-    "vendor_bill": {"since": ["bill_date", "created_at"],
+    "vendor_bill": {"since": ["invoice_variance_request.requested_at", "bill_date", "created_at"],   # G6-B
                     "number": ["bill_number", "number"],
                     "title": ["supplier_name", "supplier_invoice_no"]},
     "expense_bill": {"since": ["submitted_at", "bill_date", "created_at"],   # G4-C T9 — menunggu sejak diajukan
@@ -596,9 +601,10 @@ DETAIL_META: Dict[str, Dict[str, List[str]]] = {
     # 2026-06 (lanjutan ke-4) — TAGIHAN SUPPLIER: papan ini menahan UANG, jadi nominalnya
     # harus terlihat tanpa membuka layar. Field diperiksa dari dokumen `vendor_bills`
     # nyata (`grand_total` · `net_amount`, bukan `total_amount` yang tidak pernah ada).
+    # G6-B — baris selisih faktur jasa makloon: nominal = selisih yang diputus, keterangan menunjuk Order Makloon.
     "vendor_bill": {
-        "amount": ["grand_total", "net_amount"],
-        "note": ["supplier_invoice_no", "bill_type"],
+        "amount": ["invoice_variance_request.amount", "grand_total", "net_amount"],
+        "note": ["invoice_variance_request.keterangan", "supplier_invoice_no", "bill_type"],
         "role": ["required_approval_role"],
     },
     # G4-C T9 — tagihan biaya: total tagihan (DPP + PPN), no. faktur pemasok.
@@ -679,7 +685,9 @@ ACTION_META: Dict[str, Dict[str, Any]] = {
         "path": lambda d: f"/contra-bons/{d['id']}/approve", "note_field": ""},
     "vendor_bill": {
         "label": "Setujui", "method": "POST", "permission": ("vendor_bill", "approve"),
-        "path": lambda d: f"/vendor-bills/{d['id']}/approve", "note_field": ""},
+        # G6-B — selisih faktur jasa makloon diputus di Order Makloon (tubuh berversi), bukan di pintu tagihan biasa.
+        "path": lambda d: ("" if (d.get("invoice_variance_request") or {}).get("status") == "menunggu"
+                           else f"/vendor-bills/{d['id']}/approve"), "note_field": ""},
     # G4-C T9 — pintu tagihan biaya (kontrol dua orang `tagihan_biaya` ditegakkan endpointnya, T6). R1 (M9-1) — tagihan
     # kampanye berpotret Hutang Biaya diputus di pintu tagihan kampanye (izin per jenis `expense_bill.approve`).
     "expense_bill": {

@@ -1341,7 +1341,10 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                                               b.get("stage_code") or "") if x),
               value=float(b.get("net_amount") or b.get("total_amount") or 0),
               age_days=_age_days(b.get("created_at")), at=b.get("created_at"),
-              badge="menunggu faktur", action="Buka", action_kind="open", entity_id=b.get("entity_id", "")) for b in bills],
+              # G6-B (T3-I3) — faktur sudah datang, selisihnya di atas toleransi menunggu persetujuan.
+              badge=("selisih faktur menunggu persetujuan"
+                     if (b.get("invoice_variance_request") or {}).get("status") == "menunggu" else "menunggu faktur"),
+              action="Buka", action_kind="open", entity_id=b.get("entity_id", "")) for b in bills],
         action_label="Buka", owner="md", value_label="Nilai jasa"))
 
     # 3d — M5: PO bahan dari PR yang belum selesai diterima

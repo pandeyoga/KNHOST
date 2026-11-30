@@ -380,7 +380,10 @@ async def ajukan_selisih(order: Dict[str, Any], step: Dict[str, Any], seq: int, 
           "ppn_amount": ppn, "amount": selisih, "pct": round(selisih / expected * 100, 4) if expected else None,
           "tolerance_pct": tol, "alasan": alasan, "requested_by": actor.get("name", ""),
           "requested_by_id": actor.get("id", ""), "requested_at": now,
-          "kontrol_potret": await _dc.potret_keputusan(AKSI_KONTROL, eid, abs(selisih))}
+          "kontrol_potret": await _dc.potret_keputusan(AKSI_KONTROL, eid, abs(selisih)),
+          # T3-I3 — keterangan baris papan Pusat Persetujuan `vendor_bill` (tempat memutusnya).
+          "keterangan": (f"Selisih faktur jasa makloon {'+' if selisih > 0 else '−'}{_rp(abs(selisih))} — putuskan di "
+                         f"Order Makloon {order.get('mko_number') or ''} langkah {seq}. Alasan: {alasan}")}
     res = await db.vendor_bills.update_one(
         {"id": bill["id"], "status": "awaiting_invoice", "invoice_variance_request.status": {"$ne": "menunggu"}},
         {"$set": {"invoice_variance_request": rq, "updated_at": now}})

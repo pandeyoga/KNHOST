@@ -169,9 +169,21 @@ async def _wip_makloon_cocok(k: Konteks) -> Dict[str, Any]:
     # Spesifikasi T6 (putaran perbaikan 1) — nilai = jumlah selisih dalam rupiah (|WIP| + |GR/IR|, akun di luar toleransi
     # saja); disamarkan bersama rincian & kalimat untuk pelaku tanpa izin harga pokok (`nominal_registry` butir_rekon_wip).
     nilai_sen = sum(abs(to_cents(b["selisih"])) for b in (w, g) if not b["cocok"])
-    rincian = {"wip": w, "gr_ir": g}
-    return {**_hasil("ok" if not nilai_sen else "warning", from_cents(nilai_sen),
-                     f"{teks_w} — {teks_g} (keadaan hari ini)."), "rincian": rincian}
+    # G6-B (putaran perbaikan 1, T3-I3) — faktur jasa makloon berselisih yang menunggu persetujuan: hutang mitra belum
+    # lahir (masih GR/IR pada nilai diterima) sampai diputus — disebut supaya tidak terlewat saat tutup buku.
+    tunggu_n, tunggu_sen = 0, 0
+    async for b in db.vendor_bills.find({"entity_id": k.entity_id, "status": "awaiting_invoice",
+                                         "invoice_variance_request.status": "menunggu"},
+                                        {"_id": 0, "invoice_variance_request.amount": 1}):
+        tunggu_n += 1
+        tunggu_sen += abs(to_cents(float((b.get("invoice_variance_request") or {}).get("amount") or 0)))
+    teks_t = (f" {tunggu_n} faktur jasa makloon berselisih (total selisih {rupiah(from_cents(tunggu_sen))}) menunggu "
+              "persetujuan di Pusat Persetujuan › Tagihan supplier; hutang mitranya baru lahir sesudah diputus."
+              if tunggu_n else "")
+    rincian = {"wip": w, "gr_ir": g,
+               "selisih_faktur_menunggu": {"jumlah": tunggu_n, "selisih": from_cents(tunggu_sen)}}
+    return {**_hasil("ok" if not (nilai_sen or tunggu_n) else "warning", from_cents(nilai_sen),
+                     f"{teks_w} — {teks_g} (keadaan hari ini).{teks_t}"), "rincian": rincian}
 
 
 @butir("bank_cocok", "Mutasi bank sampai akhir periode sudah dicocokkan", {"view": "bank-reconciliation", "preset": None})

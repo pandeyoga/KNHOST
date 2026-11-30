@@ -242,3 +242,34 @@ async def test_G6B_T3_U13_aturan_persetujuan_tagihan_pemasok_berlaku(klien, kepa
         await pasang_polis(klien, kepala_admin)
     async with terpetakan():
         assert (await putus(klien, orang["penyetuju"], db, mko, bill)).status_code == 200
+
+
+async def test_G6B_T3_U14_sinyal_pengajuan_bagi_penyetuju(klien, kepala_admin, orang, db):
+    """Tinjauan G6-B T3-I3 (putusan lead, batas L3 tanpa antrean baru): pengajuan selisih yang menunggu
+    (1) tampil sebagai baris papan `vendor_bill` Pusat Persetujuan yang sudah ada — nominal = selisih, keterangan menunjuk
+        Order Makloon, tanpa tombol Setujui tagihan biasa (pintunya beda);
+    (2) lencana baris Meja MD `makloon_faktur` = "selisih faktur menunggu persetujuan" (bukan "menunggu faktur");
+    (3) butir tutup buku `wip_makloon_cocok` menyebutnya (peringatan).
+    Sesudah diputus, baris papan hilang."""
+    from services import approval_backlog_service as abs_
+    from services.book_date import tanggal_buku
+    mko, bill, *_ = await spk(db)
+    assert (await ajukan(klien, orang["pengaju"], mko, alasan=ALASAN)).status_code == 200
+    papan = await abs_.queue_detail("vendor_bill", KSC, limit=200, allowed={"vendor_bill": ["view", "approve"]},
+                                    actor={"id": "u_x", "name": "X", "role": "admin"})
+    baris_ = next((x for x in papan["rows"] if x["id"] == bill), None)
+    assert baris_ is not None, papan
+    assert baris_["amount"] == 100_000.0 and "Order Makloon" in baris_["note"] and baris_["action"] is None
+    r = await klien.get("/api/md/desk", headers=kepala_admin)
+    assert r.status_code == 200, r.text
+    md = next(x for q in r.json()["queues"] if q["id"] == "makloon_faktur" for x in q["rows"] if x["ref_id"] == mko)
+    assert md["badge"] == "selisih faktur menunggu persetujuan"
+    r = await klien.get("/api/finance/closing/checklist", headers=kepala_admin,
+                        params={"period_type": "month", "period_key": tanggal_buku()[:7], "entity_id": KSC})
+    it = next(x for x in r.json()["items"] if x["key"] == "wip_makloon_cocok")
+    assert it["status"] == "warning" and "menunggu persetujuan" in it["detail"], it
+    assert it["rincian"]["selisih_faktur_menunggu"]["jumlah"] >= 1
+    async with terpetakan():
+        assert (await putus(klien, orang["penyetuju"], db, mko, bill)).status_code == 200
+    papan = await abs_.queue_detail("vendor_bill", KSC, limit=200)
+    assert all(x["id"] != bill for x in papan["rows"])
