@@ -461,11 +461,13 @@ async def _prep_receipt(api: SelfApi, args: Dict[str, Any]) -> Dict[str, Any]:
     tgl = _date(a.get("receipt_date"), "Tanggal kwitansi") or _today_wib()
     open_rows = await _open_orders(api, cid)
     rows = _alloc_rows(allocs, open_rows)
+    # G5-A R1 (keputusan M1) — titipan PER PT: PT sesi (kartu tidak disusun di mode Semua PT, `MSG_SEMUA_PT`), jadi
+    # rute menjawab titipan PT kwitansi ini; kelebihan kwitansi menjadi titipan PT yang sama.
     dep = await api.call("GET", "/api/ar-receipts/deposit", params={"customer_id": cid})
     dep_now = _money((dep or {}).get("deposit_balance"))
     sisa = round(amount - total, 2)
     if sisa > 0:
-        rows.append(_row("Deposit pelanggan", dep_now, round(dep_now + sisa, 2), "money"))
+        rows.append(_row("Titipan pelanggan di PT ini", dep_now, round(dep_now + sisa, 2), "money"))
     rows += [_row("Tanggal kwitansi", "—", tgl, "date"), _row("Cara bayar", "—", METHOD_LABEL.get(method, method))]
     notes = _text(a.get("notes"))
     if notes:
