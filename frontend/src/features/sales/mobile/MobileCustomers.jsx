@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Search, ChevronRight, ArrowLeft, Phone, MapPin, Wallet, Receipt, UserPlus, Pencil, ShoppingCart, Plus, ClipboardPen } from "lucide-react";
 import { CustomerAddressSheet, CustomerContactBar, CustomerCreditCard, CustomerFollowupSheet, outcomeLabel } from "./MobileSalesFlows";
 import axios, { API } from "../../../services/apiClient";
-import { formatCurrency } from "../../../utils/formatters";
+import { diffMoney, formatCurrency, isMasked, sumMoney } from "../../../utils/formatters";
 import MobileArReceipt from "./MobileArReceipt";
 import MobileCustomerForm from "./MobileCustomerForm";
 import { useSubpageBack } from "./subpageBack";
@@ -65,8 +65,11 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
   const load = () => axios.get(`${API}/customers/${base.id}/360`).then((r) => setD(r.data)).catch((e) => setErr(e.response?.data?.detail || "Gagal memuat detail."));
   useEffect(() => { load(); }, [base.id]); // eslint-disable-line
   const saved = (text) => { setSheet(""); setNote(text); load(); };
-  const open = (d?.order_history || []).filter((o) => Number(o.grand_total || o.total_amount || 0) - Number(o.paid || 0) > 0.01);
-  const outstanding = open.reduce((s, o) => s + Number(o.grand_total || o.total_amount || 0) - Number(o.paid || 0), 0);
+  // Tinjauan akhir G3 (M-7) — sisa tersamar ("••••"): pesanan belum lunas dibaca dari status bayar, total "Rp ••••"
+  // (dulu NaN → "Tidak ada tagihan terbuka" dan "Rp 0" palsu).
+  const sisaOf = (o) => diffMoney(o.grand_total || o.total_amount || 0, o.paid || 0);
+  const open = (d?.order_history || []).filter((o) => (isMasked(sisaOf(o)) ? o.payment_status !== "paid" : sisaOf(o) > 0.01));
+  const outstanding = sumMoney(open.map(sisaOf));
   const overdue = open.filter((o) => o.payment_status === "overdue" || (o.due_date && new Date(o.due_date) < new Date()));
   return (
     <div className="space-y-2 p-3" data-testid="m-customer-detail">
@@ -100,7 +103,7 @@ export function MobileCustomerDetail({ customer: base, onBack, onUpdated, onStar
       </div>
       {!d && !err && <p className="text-xs m-muted">Memuat…</p>}
       {d && tab === "ar" && (open.length === 0 ? <p className="text-xs m-muted p-2" data-testid="m-customer-ar-empty">Tidak ada tagihan terbuka.</p> :
-        open.map((o) => { const sisa = Number(o.grand_total || o.total_amount || 0) - Number(o.paid || 0); const late = o.payment_status === "overdue" || (o.due_date && new Date(o.due_date) < new Date()); return (
+        open.map((o) => { const sisa = sisaOf(o); const late = o.payment_status === "overdue" || (o.due_date && new Date(o.due_date) < new Date()); return (
           <div key={o.id || o.order_id} className={`m-card p-3 ${late ? "border-[#C0392B]/40" : ""}`} data-testid={`m-customer-ar-${o.id || o.order_id}`}>
             <div className="flex justify-between text-[12.5px]"><b>{o.number}</b><span className={late ? "text-[#C0392B] font-semibold" : "m-muted"}>{late ? "Jatuh tempo" : STATUS_ID[o.payment_status] || o.payment_status}</span></div>
             <div className="flex justify-between text-[11px] m-muted"><span>{fmtDate(o.created_at)}{o.due_date ? ` · tempo ${fmtDate(o.due_date)}` : ""}</span><span className="tabular-nums font-bold text-[#1B1B1F]">sisa {formatCurrency(sisa)}</span></div>

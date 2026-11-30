@@ -7,7 +7,7 @@ import { lazy, Suspense, useState } from "react";
 import { Loader2, RefreshCw, ShieldAlert, ShieldCheck, Wallet } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
-import { formatCurrency, formatDateTime } from "../../utils/formatters";
+import { formatCurrency, formatDateTime, isMasked } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 const CreditOverrideModal = lazy(() => import("../crm/CreditOverrideModal"));   // dimuat saat dibuka
 
@@ -93,7 +93,8 @@ export default function OrderCreditHold({ order, user, onRefresh }) {
       {izin && (
         <Suspense fallback={null}>
           <CreditOverrideModal open customer={{ id: order.customer_id, name: order.customer_name }}
-            entityId={order.entity_id || ""} amount={Number(order.grand_total || 0)} order={{ id: order.id, number: order.number }}
+            entityId={order.entity_id || ""} order={{ id: order.id, number: order.number }}
+            amount={isMasked(order.grand_total) ? order.grand_total : Number(order.grand_total || 0)}
             onClose={() => setIzin(false)} onSaved={(t) => { setIzin(false); setMsg(t); }} />
         </Suspense>
       )}
