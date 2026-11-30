@@ -428,6 +428,18 @@ describe("Kas Kecil › Reimbursement", () => {
     expect(q(host, "rmb-pay-modal")).not.toBeNull();
   });
 
+  test("G5-C R2 (N4): kiriman ke slip gaji gagal (hutang terbuka tanpa masukan) → Kirim ulang & Bayar tetap ada", async () => {
+    const doc = RMB("rmb_6", { status: "disetujui", cara_bayar: "slip_gaji", periode_gaji: "2026-12", gl_status: "posted",
+      hutang: { amount: 200000, status: "open", pay_input_id: "", gaji_error: "Ani sudah tidak aktif sebagai karyawan." } });
+    routeGet({ "/expense-categories": KAT, "/kas-kecil/reimbursement": RMB_LIST([doc]), "/kas-kecil/reimbursement/rmb_6": doc,
+      "/bank-accounts": REK });
+    const host = await kasKecil(user({ reimbursement: ["view", "approve", "pay"] }, "usr_fin", "Fina"));
+    expect(q(host, "rmb-pay-rmb_6")).not.toBeNull();   // baris daftar juga menawarkan Bayar
+    await click(q(host, "rmb-row-rmb_6"));   // baris dibuka (kolom aksi = Bayar)
+    expect(teks(q(host, "rmb-gaji-error"))).toContain("sudah tidak aktif");
+    expect(q(host, "rmb-kirim-ulang-btn")).not.toBeNull();
+  });
+
   test("G5-C R2 (N3): jurnal pembalik anulir gagal → kalimat + Ulangi jurnal pembalik (reimbursement.void)", async () => {
     const doc = RMB("rmb_5", { status: "dianulir", cara_bayar: "slip_gaji", hutang: { amount: 200000, status: "batal" },
       alasan_anulir: "klaim ganda", anulir_gl_status: "failed", anulir_gl_error: "akun beban dinonaktifkan" });

@@ -691,6 +691,22 @@ def _kunci_masukan(doc: Dict[str, Any]) -> str:
     return f"reimbursement:{doc['id']}" if gen <= 0 else f"reimbursement:{doc['id']}#{gen}"
 
 
+async def _boleh_alih_finance(doc: Dict[str, Any]) -> bool:
+    """G5-C R1 (T4 M1) + R2 (N4) — klaim jalur slip gaji yang hutangnya TIDAK akan dilunasi gaji, jadi boleh dibayar
+    Finance: masukan gajinya dibatalkan (`lewat_gaji` + masukan batal), atau kirimannya ke slip gaji belum pernah berhasil
+    (`open` tanpa masukan hidup — gagal saat disetujui atau saat dikirim ulang)."""
+    h = doc.get("hutang") or {}
+    if doc.get("cara_bayar") != "slip_gaji":
+        return False
+    if h.get("status") == "open":
+        return not h.get("pay_input_id")
+    return await _masukan_dibatalkan(doc)
+
+
+PESAN_KIRIM_ULANG_GAGAL = ("Klaim {nomor} belum bisa dikirim ke slip gaji: {sebab} Hutangnya tetap terbuka — bayar lewat "
+                           "Finance, atau Anulir klaim ini.")
+
+
 async def _masukan_dibatalkan(doc: Dict[str, Any]) -> bool:
     """Klaim jalur slip yang masukan gajinya sudah dibatalkan (mis. oleh HR di SDM › Masukan): hutang masih terbuka di
     2-1650 dan tidak akan dilunasi gaji → boleh dikirim ulang (Setujui lagi) atau dibayar Finance."""
@@ -780,6 +796,13 @@ async def _teruskan_gaji(doc_id: str, actor: Dict[str, Any]) -> None:
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
         if batal and await _masukan_dibatalkan(lk):
+            # G5-C R2 (N4) — PERIKSA jalur gaji SEBELUM hutang dibuka lagi: gagal (mis. karyawan sudah keluar) → 409
+            # menyebut sebabnya, hutang tetap `lewat_gaji` + masukan batal (Bayar Finance tetap boleh).
+            try:
+                await komponen_gaji(lk["entity_id"])
+                await karyawan_hr(lk)
+            except HTTPException as exc:
+                raise _galat(409, PESAN_KIRIM_ULANG_GAGAL.format(nomor=_nomor(lk), sebab=exc.detail)) from exc
             gen = int((lk.get("hutang") or {}).get("gaji_gen") or 0) + 1
             await db[COLL].update_one(
                 {"id": doc_id, f"{_saga.LOCK}.token": token, "hutang.status": "lewat_gaji"},
@@ -788,6 +811,9 @@ async def _teruskan_gaji(doc_id: str, actor: Dict[str, Any]) -> None:
                  "$push": {"jejak": _jejak("kirim_ulang_gaji", actor, "masukan gaji sebelumnya dibatalkan")}})
             lk = await _ambil(doc_id)
         await _kirim_ke_gaji(lk, actor)
+        h2 = (await _ambil(doc_id)).get("hutang") or {}
+        if h2.get("status") == "open" and h2.get("gaji_error"):   # N4 — kiriman tetap gagal: sebutkan sebabnya
+            raise _galat(409, PESAN_KIRIM_ULANG_GAGAL.format(nomor=_nomor(lk), sebab=h2["gaji_error"]))
     finally:
         await _saga.release(COLL, doc_id, token)
 
@@ -843,10 +869,11 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
         return await rincian(doc_id)
     # G5-C R1 (T4 M1) — klaim slip yang masukan gajinya dibatalkan HR boleh dibayar Finance (tidak macet). Masukan yang
     # masih hidup → 409 (uang tidak keluar dua kali: gaji + kas).
-    alih = await _masukan_dibatalkan(doc)
+    alih = await _boleh_alih_finance(doc)
     if doc.get("cara_bayar") != "finance" and not alih:
         raise _galat(409, f"Klaim {_nomor(doc)} dibayar lewat slip gaji, bukan oleh Finance.")
-    if doc.get("status") != DISETUJUI or h.get("status") != ("lewat_gaji" if alih else "open"):
+    status_hutang = h.get("status") if alih else "open"
+    if doc.get("status") != DISETUJUI or h.get("status") != status_hutang:
         raise _galat(409, f"Klaim {_nomor(doc)} tidak punya hutang reimburse terbuka"
                           + (" (jurnal pengakuannya belum terbit — ulangi dari Posting Gagal)."
                              if doc.get("status") == DISETUJUI and doc.get("gl_status") != "posted" else "."))
@@ -867,12 +894,12 @@ async def bayar(doc_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> 
         raise _galat(409, str(exc)) from exc
     hutang_acc = await akun_hutang(eid)
     lk = await _saga.claim(COLL, doc_id, "reimbursement_bayar",
-                           precondition={"status": DISETUJUI, "hutang.status": "lewat_gaji" if alih else "open"},
+                           precondition={"status": DISETUJUI, "hutang.status": status_hutang},
                            actor=(actor or {}).get("name") or "",
                            detail=f"Klaim {_nomor(doc)} sedang diproses atau sudah berubah. Muat ulang.")
     token = (lk.get(_saga.LOCK) or {}).get("token", "")
     try:
-        if alih and not await _masukan_dibatalkan(lk):
+        if alih and not await _boleh_alih_finance(lk):
             raise _galat(409, f"Klaim {_nomor(lk)} dibayar lewat slip gaji, bukan oleh Finance.")
         try:
             kas = await cash_ledger.create_cash(

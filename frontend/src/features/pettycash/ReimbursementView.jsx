@@ -58,9 +58,13 @@ const sama = (doc, user) => !!doc?.pengaju?.id && doc.pengaju.id === user?.id;
  *  slip gaji (Setujui lagi) atau dibayar Finance. */
 export const gajiDibatalkan = (r) => r?.status === "disetujui" && r?.cara_bayar === "slip_gaji"
   && r?.hutang?.status === "lewat_gaji" && r?.gaji?.status === "cancelled";
-/** Tombol "Bayar": klaim disetujui jalur Finance yang hutangnya terbuka, atau klaim slip yang masukan gajinya batal. */
+/** G5-C R2 (N4) — klaim slip yang kirimannya ke slip gaji belum pernah berhasil (hutang terbuka tanpa masukan, galat
+ *  kiriman tercatat): sama dengan server `_boleh_alih_finance`. */
+export const gajiGagalDikirim = (r) => r?.status === "disetujui" && r?.cara_bayar === "slip_gaji"
+  && r?.hutang?.status === "open" && !r?.hutang?.pay_input_id && !!r?.hutang?.gaji_error;
+/** Tombol "Bayar": klaim disetujui jalur Finance yang hutangnya terbuka, atau klaim slip yang tidak akan dilunasi gaji. */
 export const bolehBayarKlaim = (r) => (r?.status === "disetujui" && r?.cara_bayar === "finance" && r?.hutang?.status === "open")
-  || gajiDibatalkan(r);
+  || gajiDibatalkan(r) || gajiGagalDikirim(r);
 
 export default function ReimbursementView({ currentUser, selectedEntity = "all", entities = [], statusAwal = "" }) {
   const perms = currentUser?.permissions || {};
@@ -503,7 +507,7 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
             {bolehBatal && (
               <button type="button" data-testid="rmb-batal-btn" className="secondary-button btn-sm whitespace-nowrap" disabled={busy}
                 onClick={batal}><Ban size={13} aria-hidden="true" /> Batalkan</button>)}
-            {canApprove && gajiDibatalkan(doc) && (
+            {canApprove && (gajiDibatalkan(doc) || gajiGagalDikirim(doc)) && (
               <button type="button" data-testid="rmb-kirim-ulang-btn" className="secondary-button btn-sm whitespace-nowrap"
                 disabled={busy} onClick={() => act("approve", {}, `${doc.number} dikirim ulang ke slip gaji.`)}>
                 <Send size={13} aria-hidden="true" /> Kirim ulang ke slip gaji</button>)}

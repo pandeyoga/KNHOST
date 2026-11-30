@@ -294,3 +294,47 @@ async def test_R2_N3_anulir_lagi_menuntaskan_pembalik_yang_gagal(klien, db, slip
     r = await klien.post(f"{RMB}/{c['id']}/anulir", headers=slip["hf"], json={"alasan": "ulang pembalik"})
     assert r.status_code == 200 and r.json()["anulir_gl_status"] == "posted", r.text
     assert await _jurnal_klaim(db, c["id"]) == (1, 1)
+
+
+# ── N4 — "Kirim ulang ke slip gaji" yang gagal tidak menutup jalan Bayar Finance ─────────────────────────────────────
+async def test_R2_N4_kirim_ulang_gagal_karyawan_keluar_lalu_bayar(klien, db, slip, akun, sesi, peran_tanpa_acuan):
+    """Probe c3 P3: HR membatalkan masukan karena karyawan keluar; Kirim ulang → dulu hutang kembali `open` + galat dan
+    Bayar 409 (jalan buntu). Kini Kirim ulang 409 berkalimat Indonesia dengan sebabnya, hutang tetap bisa dibayar."""
+    rid = await peran_tanpa_acuan({"reimbursement": ["view", "create"]}, label="Karyawan Keluar R2 G5C")
+    u = await akun(rid, entitas=(slip["id"],))
+    await db.hr_employees.insert_one({"id": "emp_g5cr2_keluar", "code": "EMP-R2K", "name": u["name"],
+                                      "entity_id": slip["id"], "status": "active", "user_id": u["id"]})
+    c = await _klaim_slip_disetujui(klien, {**slip, "hk": await sesi(u, entitas=slip["id"])}, amount=60_000)
+    cid, pid = c["id"], c["hutang"]["pay_input_id"]
+    r = await klien.post(f"/api/hr/payroll/inputs/{pid}/cancel", headers=slip["hf"], json={"reason": "karyawan keluar"})
+    assert r.status_code == 200, r.text
+    await db.hr_employees.update_one({"id": "emp_g5cr2_keluar"}, {"$set": {"status": "resigned"}})
+    r = await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])   # tombol "Kirim ulang ke slip gaji"
+    assert r.status_code == 409, r.text
+    assert "belum bisa dikirim ke slip gaji" in r.json()["detail"] and "sudah tidak aktif" in r.json()["detail"]
+    d = await db.reimbursement_claims.find_one({"id": cid}, {"_id": 0})
+    assert d["hutang"]["status"] == "lewat_gaji" and not d.get("saga_lock")
+    r = await klien.post(f"{RMB}/{cid}/bayar", headers=slip["hf"], json={"account_id": "ba_g5cr2s_bank", "tanggal": HARI})
+    assert r.status_code == 200 and r.json()["hutang"]["status"] == "paid", r.text
+
+
+async def test_R2_N4_kiriman_awal_gagal_masih_bisa_dibayar_finance(klien, db, slip, monkeypatch):
+    """Kiriman ke slip gaji yang gagal saat disetujui (hutang `open` + galat, belum pernah ada masukan) → Bayar Finance
+    boleh; Setujui lagi yang tetap gagal → 409 menyebut sebabnya."""
+    from services import hr_pay_inputs
+    r = await klien.post(RMB, headers={**slip["hk"], "Idempotency-Key": f"g5cr2-slip-{next(_n)}"},
+                         json={"lines": [{"tanggal": HARI, "category": "atk", "uraian": "Materai", "amount": 25_000}],
+                               "cara_bayar": "slip_gaji", "periode_gaji": PERIODE})
+    cid = r.json()["id"]
+    assert (await klien.post(f"{RMB}/{cid}/ajukan", headers=slip["hk"])).status_code == 200
+
+    async def gagal(**kw):
+        raise ValueError("Karyawan tidak ditemukan di PT ini.")
+    monkeypatch.setattr(hr_pay_inputs, "enqueue_input", gagal)
+    r = await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])
+    assert r.status_code == 200 and r.json()["hutang"]["status"] == "open" and r.json()["hutang"]["gaji_error"], r.text
+    r = await klien.post(f"{RMB}/{cid}/approve", headers=slip["hf"])
+    assert r.status_code == 409 and "Karyawan tidak ditemukan" in r.json()["detail"], r.text
+    monkeypatch.undo()
+    r = await klien.post(f"{RMB}/{cid}/bayar", headers=slip["hf"], json={"account_id": "ba_g5cr2s_bank", "tanggal": HARI})
+    assert r.status_code == 200 and r.json()["hutang"]["dialihkan_finance"] is True, r.text
