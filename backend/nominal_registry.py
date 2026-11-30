@@ -143,6 +143,14 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
 ANTREAN_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
     ("me", "retur_acc"): {"sales_return": ("harga_jual",), "purchase_return": ("harga_beli",)},
 }
+#: Tinjauan akhir G3 (I-1) — antrean JUMLAH/qty yang TEKS barisnya (judul/subjudul) memuat Rupiah: kelompok per
+#: `ref_type` baris. Angka antrean tetap tidak disentuh (nilai = item); `ref_type` yang tidak ada di peta disamarkan
+#: (gagal-tertutup). "Giliran saya" = notifikasi giliran (`turn_notification_service`: pihak · total dokumen · tahap);
+#: `ANTREAN` giliran tetap `None` karena pintunya SELALU (tidak boleh ikut `SUMBER` pemberian awal harga jual).
+ANTREAN_TEKS_PER_REF: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
+    ("me", "giliran_saya"): {"sales_order": ("harga_jual",), "sales_return": ("harga_jual",),
+                             "purchase_order": ("harga_beli",), "purchase_return": ("harga_beli",)},
+}
 #: Ringkasan meja (`totals`) yang berisi uang → kelompok (kunci lain di `totals` = jumlah, tidak disentuh).
 RINGKASAN_MEJA: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "finance": {"advance_liability": ("harga_jual", "piutang")},   # Σ uang muka pesanan belum dikirim (DP)
