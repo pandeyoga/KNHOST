@@ -227,7 +227,7 @@ export default function DocumentCenter({ currentUser, selectedEntity, entities =
                         {canPrintType && <IconBtn title="Pratinjau" onClick={() => openPreview(d)} testId={`dc-preview-${d.source_id}`}><Eye size={15} /></IconBtn>}
                         {canPrintType && <IconBtn title="Unduh PDF" onClick={() => downloadPdf(d)} testId={`dc-download-${d.source_id}`}>
                           {downloading === d.source_id ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-                        </IconBtn>
+                        </IconBtn>}
                         {d.esignable && canSign && !DEAD_STATUS.includes(String(d.status || "").toLowerCase()) && (
                           <IconBtn title="Tanda Tangan Elektronik" tone="primary" onClick={() => setEsignDoc({ doc_type: docType, source_id: d.source_id, entity_id: d.entity_id, number: d.number, label: currentLabel })} testId={`dc-esign-${d.source_id}`}>
                             <PenLine size={15} />
