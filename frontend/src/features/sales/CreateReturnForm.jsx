@@ -142,7 +142,8 @@ export default function CreateReturnForm({ orders = [], token, onCreated, onCanc
         order_id: orderId, return_type: returnType, items: validItems,
         notes, submit_now: submitNow && uploads.length === 0, ...cond,
         ...(complaintCode ? { complaint_code: complaintCode } : {}),
-      }, { headers: { Authorization: `Bearer ${token}` } });
+      });   // header Authorization global (apiClient) — dulu `Bearer ${token}` dari prop; layar HP tidak mengoper
+            // `token` → "Bearer undefined" → 401 "Session tidak valid" (retur dari HP selalu gagal, 2 Des 2026).
       let doc = res.data;
       if (uploads.length) {
         for (const [f, rid] of uploads) {   // foto per roll membawa roll_id; foto umum tanpa
