@@ -259,8 +259,8 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             app.store.putSnapshot(kind.code, docId, raw.toString(), System.currentTimeMillis());
             apply(new Snapshot(raw), false);
         }, e -> {
-            if (snap == null) banner.show(Ui.TONE_BAD, "Dokumen belum tersimpan di HP dan ERP tidak terjangkau. " + friendly(e));
-            else banner.show(Ui.TONE_WARN, "Offline — memakai daftar di HP (" + Math.round(snap.ageHours(app.clock.now()) * 10) / 10.0 + " jam lalu).");
+            if (snap == null) banner.show(Ui.TONE_BAD, "Dokumen belum tersimpan di alat dan ERP tidak terjangkau. " + friendly(e));
+            else banner.show(Ui.TONE_WARN, "Offline — memakai daftar di alat (" + Math.round(snap.ageHours(app.clock.now()) * 10) / 10.0 + " jam lalu).");
         });
     }
 
@@ -277,7 +277,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         bar.sub.setText(s.title + (whName.isEmpty() ? "" : " · " + whName));
         if (s.needsStart) banner.show(Ui.TONE_WARN, "Sesi belum dimulai. Tekan Mulai sesi (perlu sinyal).");
         else if (s.closed) banner.show(Ui.TONE_BAD, "Dokumen sudah ditutup di ERP (" + s.statusLabel + ") — pindaian tidak akan dipakai.");
-        else if (s.ageHours(app.clock.now()) > app.profile.snapshotMaxAgeHours) banner.show(Ui.TONE_WARN, "Daftar di HP sudah lama — muat ulang saat ada sinyal.");
+        else if (s.ageHours(app.clock.now()) > app.profile.snapshotMaxAgeHours) banner.show(Ui.TONE_WARN, "Daftar di alat sudah lama — muat ulang saat ada sinyal.");
         else if (!cached) banner.show(Ui.TONE_INFO, "Siap memindai " + s.rows.size() + " roll."
                 + (restoredTags > 0 ? " Pindaian sebelumnya dipulihkan (" + restoredTags + " tag)." : ""));
         if (!cached) restoredTags = 0;
@@ -311,7 +311,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             if (r == null) return;
             long now = SystemClock.elapsedRealtime();
             if (now - lastBeep > 120) { beep(true); buzz(30); lastBeep = now; }
-            banner.show(Ui.TONE_OK, (r.rollNo.isEmpty() ? "Roll …" + Epc.tail(r.epc) : r.rollNo) + " terbaca");
+            banner.show(Ui.TONE_OK, (r.rollNo.isEmpty() ? "Roll " + Epc.tail(r.epc) : r.rollNo) + " terbaca");
         });
     }
 
@@ -525,7 +525,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         app.store.audit("Batch " + kind.code + " " + docId + ": " + epcs.size() + " tag, " + lbls.size() + " label (" + made + " kiriman)");
         labels.removeAll(lbls);
         app.store.set(draftKey(), null);
-        banner.show(Ui.TONE_MUTED, app.online ? "Mengirim ke ERP…" : "Disimpan di HP — terkirim otomatis saat ada sinyal.");
+        banner.show(Ui.TONE_MUTED, app.online ? "Mengirim ke ERP…" : "Disimpan di alat — terkirim otomatis saat ada sinyal.");
         dirty = true;
         app.requestSync();
     }
@@ -758,7 +758,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                 Snapshot.Row r = v.row;
                 String name = r.productName.isEmpty() ? r.sku : r.productName;
                 String detail = name + (r.qty == null ? "" : " · " + fmtQty(r.qty) + " " + r.unit) + (r.binCode.isEmpty() ? "" : " · Rak " + r.binCode);
-                title.setText((r.rollNo.isEmpty() ? "Roll …" + Epc.tail(r.epc) : r.rollNo) + (r.suggested ? " · saran FIFO" : ""));
+                title.setText((r.rollNo.isEmpty() ? "Roll " + Epc.tail(r.epc) : r.rollNo) + (r.suggested ? " · saran FIFO" : ""));
                 boolean noTag = r.epc.isEmpty() || untaggedNos.contains(r.rollNo.trim().toUpperCase(java.util.Locale.ROOT));
                 switch (v.status) {
                     case MISSING:

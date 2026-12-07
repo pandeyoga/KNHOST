@@ -166,7 +166,7 @@ public final class ApiClient {
         try {
             data = java.nio.file.Files.readAllBytes(f.toPath());
         } catch (IOException e) {
-            throw new ApiException(400, "PHOTO_MISSING", "Berkas foto hilang dari HP: " + f.getName(), false, 0);
+            throw new ApiException(400, "PHOTO_MISSING", "Berkas foto hilang dari alat: " + f.getName(), false, 0);
         }
         String boundary = "kn" + Long.toHexString(System.nanoTime());
         ByteArrayOutputStream out = new ByteArrayOutputStream();

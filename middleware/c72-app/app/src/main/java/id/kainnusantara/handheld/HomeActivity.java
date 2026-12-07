@@ -157,7 +157,7 @@ public final class HomeActivity extends BaseActivity {
             showStatus();
         }, e -> {
             showStatus();
-            banner.show(Ui.TONE_WARN, "Tidak tersambung ke ERP — jumlah tugas dari data terakhir di HP.");
+            banner.show(Ui.TONE_WARN, "Tidak tersambung ke ERP — jumlah tugas dari data terakhir di alat.");
         });
     }
 

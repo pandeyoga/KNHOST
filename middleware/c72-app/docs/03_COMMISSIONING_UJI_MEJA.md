@@ -98,4 +98,10 @@ dukungan C5 memakai SDK & demo UHF yang sama dengan C72; aplikasi ini memakai ke
 | Lain-lain | Jam unit salah (10 Agu 2026) — set waktu sebelum provisioning. Chainway Scanner (keyboard emulator) mengaktifkan UHF — potensi rebutan radio/pemicu (B2). Tag uji pemilik: NXP UCODE 8 (EPC awalan `E2806894`). |
 
 Perbaikan B9/B15: `ChainwayC72Adapter.readSingle` mengulang `inventorySingleTag()` (≤15× / 1,5 dtk) dan memilih RSSI
-terkuat dari ≤3 bacaan; jumlah percobaan tercatat di JSON uji meja (`attempts`). Perlu diuji ulang di C5.
+terkuat dari ≤3 bacaan; jumlah percobaan tercatat di JSON uji meja (`attempts`).
+- **Uji ulang 7 Des 2026 (APK tampilan baru, ke ERP lokal lewat `adb reverse`):** *Cari roll* dari tombol Cari di layar
+  pindai menemukan tag sasaran (sinyal 33, "Mendekat") — sebelumnya "tidak ada tag sasaran". Pindai massal transfer
+  masuk: 3 tag non-dokumen tampil di saringan *Tag lain*. Daftar Awal mode EPC bawaan: 3 tag berdekatan ditolak;
+  1 tag → baris diterima ERP (`draft`). Uji meja lengkap B1–B16 di C5 (termasuk B9 baca tunggal & B15 cari) belum
+  diulang — jalankan *Jalankan semua langkah* di Diagnostik sebelum commissioning.
+- Jam & zona waktu C5 saat datang salah (tanggal Agustus 2026, zona bukan WIB) — setel otomatis + Asia/Jakarta.

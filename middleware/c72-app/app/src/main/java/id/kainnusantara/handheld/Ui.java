@@ -586,6 +586,66 @@ final class Ui {
         return n;
     }
 
+    /** Halaman sub-layar: kepala putih + tombol kembali + badan bergulir. Kembalikan badan. */
+    static LinearLayout pageWithHead(Activity a, String title, String sub) {
+        LinearLayout root = screen(a);
+        subHead(a, root, title, sub);
+        return scrollBody(root);
+    }
+
+    /** Kepala biru besar untuk layar masuk (Provisioning, Login): tanda merek + judul + keterangan. */
+    static LinearLayout hero(Activity a, String title, String sub) {
+        LinearLayout root = screen(a);
+        LinearLayout h = col(a);
+        h.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{BRAND, BRAND2}));
+        h.setPadding(dp(a, 20), dp(a, 28), dp(a, 20), dp(a, 24));
+        h.addView(iconTile(a, R.drawable.ic_layers, Color.WHITE, Color.argb(41, 255, 255, 255), 48, 26, 14));
+        TextView app = plain(a, "KN Handheld", 13, Color.argb(220, 255, 255, 255), 700);
+        app.setPadding(0, dp(a, 14), 0, 0);
+        h.addView(app);
+        h.addView(plain(a, title, 24, Color.WHITE, 800));
+        TextView s = plain(a, sub, 14, Color.argb(235, 255, 255, 255), 500);
+        s.setPadding(0, dp(a, 4), 0, 0);
+        h.addView(s);
+        root.addView(h, fill());
+        return scrollBody(root);
+    }
+
+    /** Label isian di atas kotak isian (lebih jelas daripada hint yang hilang saat diketik). */
+    static TextView label(ViewGroup parent, String s) {
+        Context c = parent.getContext();
+        TextView t = plain(c, s, 13, INK, 700);
+        t.setPadding(dp(c, 2), dp(c, 8), 0, dp(c, 2));
+        parent.addView(t);
+        return t;
+    }
+
+    /** Wadah isi dialog berjarak tepi (kotak isian tidak menempel ke tepi dialog). */
+    static LinearLayout dialogBox(Context c) {
+        LinearLayout l = col(c);
+        l.setPadding(dp(c, 20), dp(c, 8), dp(c, 20), 0);
+        return l;
+    }
+
+    /** Baris menu berikon (dipakai lembar Lainnya). */
+    static View menuRow(ViewGroup parent, int icon, int fg, int bg, String title, String sub, View.OnClickListener l) {
+        Context c = parent.getContext();
+        LinearLayout r = row(c);
+        r.setPadding(dp(c, 18), dp(c, 10), dp(c, 18), dp(c, 10));
+        r.setMinimumHeight(dp(c, 60));
+        r.addView(iconTile(c, icon, fg, bg, 40, 20, 12));
+        LinearLayout t = col(c);
+        t.setPadding(dp(c, 12), 0, 0, 0);
+        t.addView(plain(c, title, 16, INK, 800));
+        if (sub != null && !sub.isEmpty()) t.addView(plain(c, sub, 12, MUTED, 500));
+        r.addView(t, weight(1f));
+        r.addView(icon(c, R.drawable.ic_chevron, FAINT, 18));
+        r.setClickable(true);
+        r.setOnClickListener(l);
+        parent.addView(r, fill());
+        return r;
+    }
+
     // ── dialog ──────────────────────────────────────────────────────────────
     static void alert(Activity a, String title, String msg) {
         if (a.isFinishing()) return;

@@ -37,13 +37,12 @@ public final class DiagnosticsActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        page = Ui.page(this);
-        Ui.title(page, "⚙  Diagnostik & uji meja");
+        page = Ui.pageWithHead(this, "Diagnostik & uji meja", "Untuk teknisi — semua tindakan tercatat");
         if (app.store.kv("pin.hash", null) == null) setPin(); else askPin();
     }
 
     private void askPin() {
-        LinearLayout box = Ui.col(this);
+        LinearLayout box = Ui.dialogBox(this);
         EditText pin = Ui.field(box, "PIN pemeliharaan", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         new android.app.AlertDialog.Builder(this).setTitle("PIN diperlukan").setView(box).setCancelable(false)
                 .setPositiveButton("Buka", (d, w) -> {
@@ -54,7 +53,7 @@ public final class DiagnosticsActivity extends BaseActivity {
     }
 
     private void setPin() {
-        LinearLayout box = Ui.col(this);
+        LinearLayout box = Ui.dialogBox(this);
         EditText a = Ui.field(box, "PIN baru (6–12 angka)", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         EditText c = Ui.field(box, "Ulangi PIN", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         new android.app.AlertDialog.Builder(this).setTitle("Buat PIN pemeliharaan").setView(box).setCancelable(false)
@@ -162,7 +161,7 @@ public final class DiagnosticsActivity extends BaseActivity {
             toast("Profil " + Json.str(cfg, "profile_version") + " diterapkan.");
         }, e -> toast(e.getMessage())));
         Ui.button(s, "Provisioning ulang (antrean tetap)", false, v -> Ui.confirm(this, "Provisioning ulang",
-                "Alamat server & device key dihapus dari HP ini. Antrean & bukti TIDAK dihapus.", "Lanjut", () -> {
+                "Alamat server & device key dihapus dari alat ini. Antrean & bukti TIDAK dihapus.", "Lanjut", () -> {
                     app.secure.remove("device_key");
                     app.store.audit("Provisioning ulang dimulai");
                     startActivity(new Intent(this, ProvisionActivity.class));

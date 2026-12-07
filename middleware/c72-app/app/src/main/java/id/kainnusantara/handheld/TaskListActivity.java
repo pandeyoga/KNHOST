@@ -205,7 +205,7 @@ public final class TaskListActivity extends BaseActivity {
             JSONArray c = Json.parseOrEmpty(app.store.kv("tasks." + k.code, "")).optJSONArray("tasks");
             rows = c == null ? new JSONArray() : c;
             cached = true;
-            banner.show(Ui.TONE_WARN, "Offline — menampilkan daftar terakhir di HP. " + friendly(e));
+            banner.show(Ui.TONE_WARN, "Offline — menampilkan daftar terakhir di alat. " + friendly(e));
             render();
         });
     }
@@ -248,7 +248,7 @@ public final class TaskListActivity extends BaseActivity {
         List<JSONObject> v = visible();
         String term = search.getText().toString().trim();
         bar.title.setText(KindLook.of(kind).name);
-        bar.sub.setText(v.size() + " dokumen" + (cached ? " · dari HP" : " menunggu"));
+        bar.sub.setText(v.size() + " dokumen" + (cached ? " · dari alat" : " menunggu"));
         if (v.isEmpty()) { empty(term); return; }
         for (JSONObject t : v) list.addView(card(t));
         if (openSingleMatch) {
@@ -262,7 +262,7 @@ public final class TaskListActivity extends BaseActivity {
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         c.setPadding(Ui.dp(this, 16), Ui.dp(this, 22), Ui.dp(this, 16), Ui.dp(this, 22));
         c.addView(Ui.iconTile(this, R.drawable.ic_check_circle, Ui.OK, Ui.OK_SOFT, 48, 26, 14));
-        TextView a = Ui.plain(this, term.isEmpty() ? (cached ? "Belum ada daftar di HP" : "Semua beres") : "Tidak ada yang cocok", 16, Ui.INK, 800);
+        TextView a = Ui.plain(this, term.isEmpty() ? (cached ? "Belum ada daftar di alat" : "Semua beres") : "Tidak ada yang cocok", 16, Ui.INK, 800);
         a.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2));
         a.setGravity(Gravity.CENTER);
         c.addView(a);
@@ -313,7 +313,7 @@ public final class TaskListActivity extends BaseActivity {
             c.addView(r4);
         }
         if (pending > 0 || offline) {
-            TextView x = Ui.plain(this, pending > 0 ? "⟳ " + pending + " kiriman menunggu sinyal" : "✓ Tersimpan di HP · bisa dikerjakan offline", 12,
+            TextView x = Ui.plain(this, pending > 0 ? "⟳ " + pending + " kiriman menunggu sinyal" : "✓ Tersimpan di alat · bisa dikerjakan offline", 12,
                     pending > 0 ? Ui.WARN : Ui.OK, 700);
             x.setPadding(0, Ui.dp(this, 6), 0, 0);
             c.addView(x);

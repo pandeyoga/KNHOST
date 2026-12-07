@@ -62,7 +62,20 @@ abstract class BaseActivity extends Activity {
         });
     }
 
-    void onLoginRequired() { toast("Sesi login habis — login ulang (antrean tetap tersimpan)."); }
+    /** Sesi operator habis → langsung ke layar Login (antrean tetap tersimpan & terkirim setelah login lagi). */
+    void onLoginRequired() {
+        toast("Sesi login habis — silakan masuk lagi. Kiriman yang tertunda tetap tersimpan.");
+        app.secure.remove("user_token");
+        startActivity(new Intent(this, LoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        finish();
+    }
+
+    /** Waktu untuk operator: "7 Des 14.05 WIB". */
+    static String wib(long ms) {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("d MMM HH.mm", new java.util.Locale("id", "ID"));
+        f.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Jakarta"));
+        return f.format(new java.util.Date(ms)) + " WIB";
+    }
 
     void toast(String s) { Toast.makeText(this, s == null ? "" : s, Toast.LENGTH_LONG).show(); }
 
@@ -118,13 +131,20 @@ abstract class BaseActivity extends Activity {
     }
 
     void showMoreMenu() {
-        String[] items = {"Antrean kirim", "Tulis / ganti tag roll", "Diagnostik (PIN)", "Ganti operator / keluar"};
-        new AlertDialog.Builder(this).setTitle("Lainnya").setItems(items, (d, w) -> {
-            if (w == 0) startActivity(new Intent(this, OutboxActivity.class));
-            else if (w == 1) startActivity(new Intent(this, TagWriteActivity.class));
-            else if (w == 2) startActivity(new Intent(this, DiagnosticsActivity.class));
-            else logout();
-        }).setNegativeButton("Tutup", null).show();
+        android.widget.LinearLayout box = Ui.col(this);
+        box.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Lainnya").setView(box).setNegativeButton("Tutup", null).create();
+        int pending = app.store.count(OutboxItem.PENDING), bad = app.store.count(OutboxItem.CONFLICT) + app.store.count(OutboxItem.REJECTED);
+        Ui.menuRow(box, R.drawable.ic_upload, Ui.BRAND, Ui.BRAND_SOFT, "Antrean kirim",
+                bad > 0 ? bad + " bermasalah" : pending > 0 ? pending + " menunggu terkirim" : "Semua sudah terkirim",
+                v -> { d.dismiss(); startActivity(new Intent(this, OutboxActivity.class)); });
+        Ui.menuRow(box, R.drawable.ic_pen, Ui.OK, Ui.OK_SOFT, "Tulis / ganti tag roll", "Pasang tag baru atau ganti tag rusak",
+                v -> { d.dismiss(); startActivity(new Intent(this, TagWriteActivity.class)); });
+        Ui.menuRow(box, R.drawable.ic_settings, Ui.MUTED, Ui.GREY_SOFT, "Diagnostik", "Untuk teknisi — perlu PIN",
+                v -> { d.dismiss(); startActivity(new Intent(this, DiagnosticsActivity.class)); });
+        Ui.menuRow(box, R.drawable.ic_logout, Ui.BAD, Ui.BAD_SOFT, "Ganti operator / keluar", app.store.kv("user.name", ""),
+                v -> { d.dismiss(); logout(); });
+        d.show();
     }
 
     void logout() {
@@ -172,7 +192,7 @@ abstract class BaseActivity extends Activity {
     void syncLine(TextView t) {
         int pending = app.store.count(OutboxItem.PENDING), conflict = app.store.count(OutboxItem.CONFLICT) + app.store.count(OutboxItem.REJECTED),
                 blocked = app.store.count(OutboxItem.BLOCKED);
-        StringBuilder b = new StringBuilder(app.online ? "● Online" : "○ OFFLINE — hasil disimpan di HP");
+        StringBuilder b = new StringBuilder(app.online ? "● Online" : "○ OFFLINE — hasil disimpan di alat");
         b.append(pending == 0 ? " · ✓ antrean kosong" : " · ⟳ " + pending + " antre");
         if (conflict > 0) b.append(" · ! ").append(conflict).append(" konflik/ditolak");
         if (blocked > 0) b.append(" · ⏸ ").append(blocked).append(" tertahan");

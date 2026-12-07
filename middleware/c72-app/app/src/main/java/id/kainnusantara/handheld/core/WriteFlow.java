@@ -54,7 +54,7 @@ public final class WriteFlow {
             if (!hw.setPower(p.writePowerDbm)) { r.code = Code.HARDWARE; r.message = "Gagal menurunkan daya tulis."; return r; }
             List<ReadAggregator.Tag> tags = scan(p.writeScanMs);
             if (tags == null) { r.code = Code.HARDWARE; r.message = "SDK menolak memulai pindai."; return r; }
-            if (tags.isEmpty()) { r.code = Code.NO_TAG; r.message = "Tidak ada tag terbaca — dekatkan C72 ke tag (±5–10 cm)."; return r; }
+            if (tags.isEmpty()) { r.code = Code.NO_TAG; r.message = "Tidak ada tag terbaca — dekatkan alat ke tag (±5–10 cm)."; return r; }
             ReadAggregator.Tag best = tags.get(0);
             if (tags.size() > 1 && !clearlyStrongest(best, tags.get(1))) {
                 r.code = Code.AMBIGUOUS;

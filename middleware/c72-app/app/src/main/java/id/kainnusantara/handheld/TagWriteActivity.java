@@ -2,7 +2,7 @@ package id.kainnusantara.handheld;
 
 import android.os.Bundle;
 import android.text.InputType;
-import android.widget.Button;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -22,57 +22,98 @@ import id.kainnusantara.handheld.core.WriteFlow;
  * Tulis / ganti tag roll (K-OPN-05: EPC dibuat SISTEM lalu ditulis). Alur: pilih roll (label/nomor/tag lama/daftar
  * Belum Tag) → ERP membuat niat tulis + EPC baru (butuh sambungan) → TEMPEL tag di roll → tulis ke tag TERDEKAT (RSSI
  * terkuat) → baca ulang → konfirmasi masuk antrean (boleh offline). Tag lama tetap berlaku sampai konfirmasi diterima.
+ * Tombol picu: belum ada roll → baca tag terdekat; roll sudah tampil → mulai tulis (tetap lewat konfirmasi).
  */
 public final class TagWriteActivity extends BaseActivity {
     private EditText code;
-    private TextView rollView, msg;
-    private Button writeBtn;
+    private LinearLayout rollCard;
+    private TextView rollNo, rollInfo, rollTag;
+    private Ui.Action writeBtn, cancelBtn;
+    private Ui.Banner banner;
     private JSONObject roll, write;
+    private WriteFlow.Result lastFail;
+    private boolean busy;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        LinearLayout p = Ui.page(this);
-        Ui.title(p, "✎  Tulis / ganti tag");
-        Ui.muted(p, "EPC dibuat ERP lalu ditulis ke tag. Tempel tag di roll DULU, lalu tulis — baca ulang membuktikan chip di roll benar.");
+        LinearLayout root = Ui.screen(this);
+        Ui.subHead(this, root, "Tulis / ganti tag", "Kode tag dibuat ERP, lalu ditulis ke tag");
+        LinearLayout body = Ui.scrollBody(root);
         LinearLayout c = Ui.card(this);
-        p.addView(c);
-        code = Ui.field(c, "Nomor roll / pindai label", getIntent().getStringExtra("code"), InputType.TYPE_CLASS_TEXT);
+        body.addView(c);
+        c.addView(Ui.plain(this, "Roll mana?", 16, Ui.INK, 800));
+        code = Ui.field(c, "Nomor roll / isi label", getIntent().getStringExtra("code"), InputType.TYPE_CLASS_TEXT);
         LinearLayout r = Ui.row(this);
-        c.addView(r);
-        half(r, "▣ Pindai label", v -> scanLabel());
-        half(r, "◉ Baca tag lama", v -> readNearest());
-        Ui.button(c, "⌕  Cari roll", true, v -> lookup());
-        Ui.button(c, "▢  Daftar roll belum bertag", false, v -> untagged());
-        rollView = Ui.body(p, "");
-        writeBtn = Ui.button(p, "✎  TULIS TAG BARU", true, v -> startWrite());
-        writeBtn.setEnabled(false);
-        msg = Ui.body(p, "");
+        r.setPadding(0, Ui.dp(this, 4), 0, 0);
+        c.addView(r, Ui.fill());
+        Ui.Action scan = Ui.action(r, R.drawable.ic_barcode, "Pindai label", v -> scanLabel());
+        scan.tone(Ui.BRAND_SOFT, Ui.BRAND, 0);
+        scan.view.setLayoutParams(Ui.margins(this, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f), 0, 0, 4, 0));
+        Ui.Action old = Ui.action(r, R.drawable.ic_radio, "Baca tag", v -> readNearest());
+        old.tone(Ui.BRAND_SOFT, Ui.BRAND, 0);
+        old.view.setLayoutParams(Ui.margins(this, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1f), 4, 0, 0, 0));
+        LinearLayout g = Ui.col(this);
+        g.setPadding(0, Ui.dp(this, 8), 0, 0);
+        c.addView(g);
+        Ui.action(g, R.drawable.ic_search, "Cari roll", v -> lookup());
+        TextView list = Ui.plain(this, "Pilih dari daftar roll belum bertag", 14, Ui.BRAND, 700);
+        list.setGravity(android.view.Gravity.CENTER);
+        list.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+        list.setOnClickListener(v -> untagged());
+        c.addView(list, Ui.fill());
+
+        banner = Ui.banner(body);
+        rollCard = Ui.card(this);
+        rollCard.setVisibility(View.GONE);
+        body.addView(rollCard);
+        LinearLayout rr = Ui.row(this);
+        rr.addView(Ui.iconTile(this, R.drawable.ic_tag, Ui.OK, Ui.OK_SOFT, 44, 22, 12));
+        LinearLayout tx = Ui.col(this);
+        tx.setPadding(Ui.dp(this, 12), 0, 0, 0);
+        rollNo = Ui.plain(this, "", 20, Ui.INK, 800);
+        rollInfo = Ui.plain(this, "", 13, Ui.MUTED, 500);
+        tx.addView(rollNo);
+        tx.addView(rollInfo);
+        rr.addView(tx, Ui.weight(1f));
+        rollCard.addView(rr);
+        rollTag = Ui.plain(this, "", 13, Ui.INK, 700);
+        rollTag.setPadding(0, Ui.dp(this, 8), 0, 0);
+        rollCard.addView(rollTag);
+
+        LinearLayout foot = Ui.footer(root);
+        foot.setOrientation(LinearLayout.VERTICAL);
+        writeBtn = Ui.action(foot, R.drawable.ic_pen, "Tulis tag baru", v -> startWrite());
+        writeBtn.enabled(false);
+        cancelBtn = Ui.action(foot, R.drawable.ic_x_circle, "Batalkan & catat gagal", v -> cancelIntent());
+        cancelBtn.tone(android.graphics.Color.WHITE, Ui.BAD, Ui.LINE2);
+        ((LinearLayout.LayoutParams) cancelBtn.view.getLayoutParams()).setMargins(0, Ui.dp(this, 8), 0, 0);
+        cancelBtn.view.setVisibility(View.GONE);
         if (code.getText().length() > 0) lookup();
     }
 
-    private void half(LinearLayout row, String label, android.view.View.OnClickListener l) {
-        Button b = Ui.button(row, label, false, l);
-        b.setLayoutParams(new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-    }
+    @Override boolean usesTrigger() { return true; }
+    @Override void onTriggerDown() { if (busy) return; if (roll == null) readNearest(); else startWrite(); }
 
     private void scanLabel() {
         C72HardwareAdapter hw = app.hardware;
         app.radio.execute(() -> {
             boolean ok = hw.openBarcode(new C72HardwareAdapter.BarcodeListener() {
                 public void onBarcode(String data, String sym) { hw.stopBarcode(); runOnUiThread(() -> { code.setText(data.trim()); lookup(); }); }
-                public void onBarcodeError(String reason) { runOnUiThread(() -> toast("Barcode: " + reason)); }
+                public void onBarcodeError(String reason) { runOnUiThread(() -> banner.show(Ui.TONE_WARN, "Label tidak terbaca. Coba lagi.")); }
             });
-            if (!ok || !hw.startBarcode()) runOnUiThread(() -> toast("Pemindai barcode tidak tersedia — ketik nomor roll."));
+            if (!ok || !hw.startBarcode()) runOnUiThread(() -> banner.show(Ui.TONE_INFO, "Pemindai barcode tidak tersedia — ketik nomor roll."));
         });
     }
 
     private void readNearest() {
         C72HardwareAdapter hw = app.hardware;
+        banner.show(Ui.TONE_MUTED, "Membaca tag terdekat…");
         app.radio.execute(() -> {
             String[] t = hw.ready() ? hw.readSingle() : null;
             runOnUiThread(() -> {
-                if (t == null) { toast("Tidak ada tag terbaca."); return; }
+                if (t == null) { beep(false); banner.show(Ui.TONE_WARN, "Tidak ada tag terbaca. Dekatkan alat ke tag roll (±5–10 cm)."); return; }
+                beep(true);
                 code.setText(Epc.canonical(t[0]) != null ? Epc.canonical(t[0]) : t[0]);
                 lookup();
             });
@@ -81,25 +122,33 @@ public final class TagWriteActivity extends BaseActivity {
 
     private void lookup() {
         String c = code.getText().toString().trim();
-        if (c.isEmpty()) return;
-        Ui.notice(msg, "⟳", "Mencari roll…", Ui.MUTED);
+        if (c.isEmpty()) { banner.show(Ui.TONE_WARN, "Isi nomor roll atau pindai labelnya dulu."); return; }
+        banner.show(Ui.TONE_MUTED, "Mencari roll…");
         bg(() -> app.api.lookup(c), res -> {
             roll = res.optJSONObject("roll");
             JSONObject tag = res.optJSONObject("tag"), pend = res.optJSONObject("pending_write");
-            rollView.setText("Roll " + Json.str(roll, "roll_no") + " · " + Json.str(res, "sku") + " " + Json.str(res, "product_name")
-                    + "\n" + Json.str(res, "warehouse_name") + " · " + Json.str(roll, "bin_code") + " · " + roll.optString("length_remaining") + " " + Json.str(roll, "unit")
-                    + "\nTag sekarang: " + (tag == null ? "— (belum bertag)" : Epc.display(Json.str(tag, "epc")) + " [" + Json.str(tag, "status") + "]")
-                    + (pend == null ? "" : "\n⟳ Ada niat tulis tertunda dari perangkat ini/lain."));
-            writeBtn.setEnabled(true);
-            writeBtn.setText(tag == null ? "✎  TULIS TAG BARU" : "✎  GANTI TAG (EPC baru)");
-            Ui.notice(msg, "✓", "Roll ditemukan.", Ui.OK);
-        }, e -> { writeBtn.setEnabled(false); Ui.notice(msg, "✕", e.getMessage(), Ui.BAD); });
+            rollNo.setText("Roll " + Json.str(roll, "roll_no"));
+            rollInfo.setText(Json.str(res, "product_name") + (Json.str(res, "sku").isEmpty() ? "" : " · " + Json.str(res, "sku"))
+                    + "\n" + Json.str(res, "warehouse_name") + (Json.str(roll, "bin_code").isEmpty() ? "" : " · Rak " + Json.str(roll, "bin_code"))
+                    + " · " + roll.optString("length_remaining") + " " + Json.str(roll, "unit"));
+            rollTag.setText(tag == null ? "Belum bertag — tulis tag baru." : "Tag sekarang: " + Epc.display(Json.str(tag, "epc")) + " (" + Json.str(tag, "status") + ")");
+            rollTag.setTextColor(tag == null ? Ui.WARN : Ui.INK);
+            rollCard.setVisibility(View.VISIBLE);
+            writeBtn.set(R.drawable.ic_pen, tag == null ? "Tulis tag baru" : "Ganti tag (kode baru)").enabled(true);
+            writeBtn.view.setOnClickListener(v -> startWrite());
+            lastFail = null;
+            cancelBtn.view.setVisibility(View.GONE);
+            if (pend != null) banner.show(Ui.TONE_INFO, "Ada tulis tag yang belum selesai untuk roll ini — lanjutkan dengan tombol di bawah.");
+            else banner.show(Ui.TONE_OK, "Roll ditemukan. Tempel tag di roll, lalu tekan " + (tag == null ? "Tulis tag baru." : "Ganti tag."));
+        }, e -> { roll = null; rollCard.setVisibility(View.GONE); writeBtn.enabled(false); banner.show(Ui.TONE_BAD, friendly(e)); });
     }
 
     private void untagged() {
+        banner.show(Ui.TONE_MUTED, "Memuat roll belum bertag…");
         bg(() -> app.api.untagged(""), res -> {
             JSONArray rows = res.optJSONArray("rolls");
-            if (rows == null || rows.length() == 0) { toast("Tidak ada roll belum bertag di gudang Anda."); return; }
+            if (rows == null || rows.length() == 0) { banner.show(Ui.TONE_OK, "Tidak ada roll belum bertag di gedung Anda."); return; }
+            banner.hide();
             String[] items = new String[Math.min(rows.length(), 300)];
             for (int i = 0; i < items.length; i++) {
                 JSONObject r = rows.optJSONObject(i);
@@ -108,37 +157,41 @@ public final class TagWriteActivity extends BaseActivity {
             new android.app.AlertDialog.Builder(this).setTitle("Belum bertag (" + rows.length() + ")").setItems(items, (d, w) -> {
                 code.setText(Json.str(rows.optJSONObject(w), "id"));
                 lookup();
-            }).show();
-        }, e -> toast(e.getMessage()));
+            }).setNegativeButton("Tutup", null).show();
+        }, e -> banner.show(Ui.TONE_BAD, friendly(e)));
     }
 
     private void startWrite() {
-        if (roll == null) return;
-        writeBtn.setEnabled(false);
+        if (roll == null || busy) return;
+        busy = true;
+        writeBtn.enabled(false);
         String clientId = app.store.kv("write.intent." + Json.str(roll, "id"), null);
         if (clientId == null) { clientId = "w-" + Json.uuid(); app.store.set("write.intent." + Json.str(roll, "id"), clientId); }
         final String cid = clientId;
-        Ui.notice(msg, "⟳", "Meminta EPC baru dari ERP…", Ui.MUTED);
+        banner.show(Ui.TONE_MUTED, "Meminta kode tag baru dari ERP…");
         bg(() -> app.api.tagWrite(cid, Json.str(roll, "id"), app.opSessionId(), app.userId(), ""), res -> {
+            busy = false;
+            writeBtn.enabled(true);
             if (!"accepted".equals(Json.str(res, "status"))) {
-                Ui.notice(msg, "✕", "ERP menolak: " + Json.str(res.optJSONObject("error"), "message"), Ui.BAD);
+                banner.show(Ui.TONE_BAD, "ERP menolak: " + Json.str(res.optJSONObject("error"), "message"));
                 app.store.set("write.intent." + Json.str(roll, "id"), null);
-                writeBtn.setEnabled(true);
                 return;
             }
             write = res.optJSONObject("write");
-            Ui.confirm(this, "Tulis EPC " + Epc.tail(Json.str(write, "epc")), "Pastikan tag SUDAH menempel di roll " + Json.str(roll, "roll_no")
-                    + " dan hanya tag itu yang dekat dengan C72 (±5–10 cm).", "Tulis sekarang", this::runWrite);
-            writeBtn.setEnabled(true);
-        }, e -> { Ui.notice(msg, "✕", "Butuh sambungan ke ERP untuk membuat EPC: " + e.getMessage(), Ui.BAD); writeBtn.setEnabled(true); });
+            banner.show(Ui.TONE_INFO, "Kode tag siap. Pastikan tag menempel di roll.");
+            Ui.confirm(this, "Tulis ke tag sekarang?", "Pastikan tag SUDAH menempel di roll " + Json.str(roll, "roll_no")
+                    + " dan hanya tag itu yang dekat dengan alat (±5–10 cm).", "Tulis sekarang", this::runWrite);
+        }, e -> { busy = false; writeBtn.enabled(true); banner.show(Ui.TONE_BAD, "Membuat kode tag perlu sambungan ke ERP. " + friendly(e)); });
     }
 
     private void runWrite() {
+        if (busy) return;
+        busy = true;
+        writeBtn.set(R.drawable.ic_refresh, "Menulis & membaca ulang…").enabled(false);
         ScanController sc = app.scanner;
         String epc = Json.str(write, "epc");
-        Ui.notice(msg, "⟳", "Menulis & membaca ulang…", Ui.MUTED);
         app.radio.execute(() -> {
-            if (!sc.acquire(ScanController.Mode.WRITING)) { runOnUiThread(() -> toast("Radio sedang dipakai.")); return; }
+            if (!sc.acquire(ScanController.Mode.WRITING)) { runOnUiThread(() -> { busy = false; writeBtn.set(R.drawable.ic_pen, "Coba tulis lagi").enabled(true); banner.show(Ui.TONE_WARN, "Radio sedang dipakai layar lain."); }); return; }
             WriteFlow.Result r;
             try { r = new WriteFlow(app.hardware, app.profile, Thread::sleep).write(epc, null); }
             finally { sc.release(ScanController.Mode.WRITING); }
@@ -148,29 +201,44 @@ public final class TagWriteActivity extends BaseActivity {
     }
 
     private void after(WriteFlow.Result r) {
+        busy = false;
         Outbox.Who who = app.who();
-        String rollNo = Json.str(roll, "roll_no"), writeId = Json.str(write, "id");
+        String no = Json.str(roll, "roll_no"), writeId = Json.str(write, "id");
         if (r.ok()) {
             beep(true);
-            OutboxItem it = Outbox.tagConfirm(writeId, rollNo, r.verifiedEpc, r.tid, r.rssi, r.attempts, r.powerDbm, who, System.currentTimeMillis());
+            buzz(60);
+            OutboxItem it = Outbox.tagConfirm(writeId, no, r.verifiedEpc, r.tid, r.rssi, r.attempts, r.powerDbm, who, System.currentTimeMillis());
             app.store.enqueue(it);
             app.store.set("write.intent." + Json.str(roll, "id"), null);
-            app.store.audit("Tag ditulis roll " + rollNo + " EPC " + r.verifiedEpc + " (konfirmasi antre " + it.id + ")");
-            Ui.notice(msg, "✓", r.message + "\nKonfirmasi ke ERP " + (app.online ? "dikirim…" : "antre (offline)") + ". Tag lama berhenti berlaku setelah ERP menerima.", Ui.OK);
-            writeBtn.setEnabled(false);
+            app.store.audit("Tag ditulis roll " + no + " EPC " + r.verifiedEpc + " (konfirmasi antre " + it.id + ")");
+            banner.show(Ui.TONE_OK, "Tag roll " + no + " berhasil ditulis. " + (app.online ? "Konfirmasi dikirim ke ERP." : "Konfirmasi terkirim saat ada sinyal.")
+                    + " Tag lama berhenti berlaku setelah ERP menerima.");
+            rollTag.setText("Tag baru: " + Epc.display(r.verifiedEpc));
+            rollTag.setTextColor(Ui.OK);
+            writeBtn.set(R.drawable.ic_check, "Selesai").enabled(false);
+            cancelBtn.view.setVisibility(View.GONE);
             app.requestSync();
             return;
         }
         beep(false);
-        Ui.notice(msg, "✕", r.code + ": " + r.message, Ui.BAD);
-        Ui.confirm(this, "Tulis gagal", r.message + "\n\nUlangi (EPC sama) atau batalkan niat tulis?", "Ulangi", this::runWrite);
-        Button cancel = Ui.button((LinearLayout) msg.getParent(), "Batalkan niat tulis (catat gagal)", false, v -> {
-            app.store.enqueue(Outbox.tagFail(writeId, rollNo, r.code + ": " + r.message, r.attempts, who, System.currentTimeMillis()));
+        buzz(250);
+        lastFail = r;
+        banner.show(Ui.TONE_BAD, "Tulis gagal: " + r.message);
+        writeBtn.set(R.drawable.ic_pen, "Coba tulis lagi (kode sama)").enabled(true);
+        writeBtn.view.setOnClickListener(v -> runWrite());
+        cancelBtn.view.setVisibility(View.VISIBLE);
+    }
+
+    private void cancelIntent() {
+        if (roll == null || write == null || lastFail == null) return;
+        WriteFlow.Result r = lastFail;
+        String no = Json.str(roll, "roll_no"), writeId = Json.str(write, "id");
+        Ui.confirm(this, "Batalkan tulis tag?", "Kode tag ini dicatat gagal dan tidak dipakai lagi.", "Batalkan", () -> {
+            app.store.enqueue(Outbox.tagFail(writeId, no, r.code + ": " + r.message, r.attempts, app.who(), System.currentTimeMillis()));
             app.store.set("write.intent." + Json.str(roll, "id"), null);
             app.requestSync();
-            toast("Dicatat gagal. EPC itu tidak dipakai.");
+            toast("Dicatat gagal. Kode tag itu tidak dipakai.");
             finish();
         });
-        cancel.setTag("cancel");
     }
 }
