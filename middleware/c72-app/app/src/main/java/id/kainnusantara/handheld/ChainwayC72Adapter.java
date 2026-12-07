@@ -20,6 +20,7 @@ import org.json.JSONObject;
 
 import id.kainnusantara.handheld.core.C72HardwareAdapter;
 import id.kainnusantara.handheld.core.Json;
+import id.kainnusantara.handheld.core.Parse;
 import id.kainnusantara.handheld.core.Profile;
 
 /**
@@ -30,7 +31,7 @@ import id.kainnusantara.handheld.core.Profile;
  * beginInventory  → setInventoryCallback(IUHFInventoryCallback) · startInventoryTag()
  * stopInventory   → stopInventory()
  * writeEpc        → writeDataToEpc(pwd, IUHF.Bank_EPC, 32, 96, epcLama, epcBaru)  [filter bit 32 = sesudah CRC+PC]
- * readSingle      → inventorySingleTag() → UHFTAGInfo.getEPC/getTid/getRssi
+ * readSingle      → inventorySingleTag() diulang (C5: sekali panggil sering kosong) → RSSI terkuat → getEPC/getTid/getRssi
  * startLocate     → startLocation(ctx, epc, IUHF.Bank_EPC, 32, IUHFLocationCallback) · stopLocation()
  * barcode         → BarcodeFactory.getInstance().getBarcodeDecoder() · open · setDecodeCallback · startScan/stopScan · close
  * battery         → BatteryManager (sticky ACTION_BATTERY_CHANGED) + com.rscja.utility.BatteryUtils (bila didukung)
@@ -133,11 +134,35 @@ final class ChainwayC72Adapter implements C72HardwareAdapter {
         return new WriteOutcome(ok, ok ? 0 : safeErr(), ok ? "" : "writeDataToEpc=false");
     }
 
+    /**
+     * Uji meja C5 (modul E710, 7 Des 2026): satu panggilan {@code inventorySingleTag()} sering kosong walau tag ada di
+     * depan antena (demo Chainway pun 3 dari 5 "Inventory failure"). Maka dicoba berulang (maks SINGLE_TRIES kali /
+     * SINGLE_BUDGET_MS) dan, seperti SimulatedHardware, dipilih bacaan RSSI TERKUAT dari SINGLE_HITS bacaan pertama
+     * = tag terdekat. Elemen ke-4 hasil = jumlah percobaan (bukti uji meja).
+     */
+    static final int SINGLE_TRIES = 15, SINGLE_HITS = 3;
+    static final long SINGLE_BUDGET_MS = 1500;
+
     @Override
     public synchronized String[] readSingle() {
         if (!ready) return null;
-        UHFTAGInfo t = uhf.inventorySingleTag();
-        return t == null || t.getEPC() == null ? null : new String[]{t.getEPC(), t.getTid(), t.getRssi()};
+        String[] best = null;
+        Double bestRssi = null;
+        int tries = 0, hits = 0;
+        long until = SystemClock.elapsedRealtime() + SINGLE_BUDGET_MS;
+        while (tries < SINGLE_TRIES && hits < SINGLE_HITS && SystemClock.elapsedRealtime() < until) {
+            tries++;
+            UHFTAGInfo t = uhf.inventorySingleTag();
+            if (t == null || t.getEPC() == null || t.getEPC().isEmpty()) continue;
+            hits++;
+            Double r = Parse.rssi(t.getRssi());
+            if (best == null || (r != null && (bestRssi == null || r > bestRssi))) {
+                best = new String[]{t.getEPC(), t.getTid(), t.getRssi(), null};
+                bestRssi = r;
+            }
+        }
+        if (best != null) best[3] = String.valueOf(tries);
+        return best;
     }
 
     @Override

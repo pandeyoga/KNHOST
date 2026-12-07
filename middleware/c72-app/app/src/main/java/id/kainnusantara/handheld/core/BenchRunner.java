@@ -138,8 +138,9 @@ public final class BenchRunner {
         Json.put(s.data, "tid", r.length > 1 ? r[1] : null);
         Json.put(s.data, "rssi_raw", r.length > 2 ? r[2] : null);
         Json.put(s.data, "rssi_parsed", r.length > 2 ? Parse.rssi(r[2]) : null);
+        Json.put(s.data, "attempts", r.length > 3 ? r[3] : null);
         s.status = "PASS";
-        s.detail = Epc.display(r[0]);
+        s.detail = Epc.display(r[0]) + (r.length > 3 && r[3] != null ? " · percobaan " + r[3] : "");
         return s;
     }
 

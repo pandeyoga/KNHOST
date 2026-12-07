@@ -1,16 +1,25 @@
 package id.kainnusantara.handheld;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.KeyEvent;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import id.kainnusantara.handheld.core.ApiClient;
 import id.kainnusantara.handheld.core.ErrorPolicy;
+import id.kainnusantara.handheld.core.Json;
 import id.kainnusantara.handheld.core.OutboxItem;
+import id.kainnusantara.handheld.core.TaskKind;
 
 /**
  * Dasar layar: akses {@link App}, kerja latar (HTTP/radio di luar UI thread), tombol pemicu fisik, bunyi, garis status
@@ -47,7 +56,7 @@ abstract class BaseActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isFinishing()) return;
                     if (e instanceof ApiClient.ApiException && ((ApiClient.ApiException) e).action == ErrorPolicy.Action.LOGIN_REQUIRED) onLoginRequired();
-                    if (fail != null) fail.fail(e); else toast(e.getMessage());
+                    if (fail != null) fail.fail(e); else toast(friendly(e));
                 });
             }
         });
@@ -60,6 +69,84 @@ abstract class BaseActivity extends Activity {
     void beep(boolean good) {
         if (tone == null) return;
         try { tone.startTone(good ? ToneGenerator.TONE_PROP_BEEP : ToneGenerator.TONE_SUP_ERROR, good ? 60 : 250); } catch (RuntimeException ignored) { }
+    }
+
+    /** Getar singkat — isyarat yang tetap terasa di gudang bising / mode senyap. */
+    void buzz(int ms) {
+        try {
+            Vibrator v = getSystemService(Vibrator.class);
+            if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+        } catch (RuntimeException ignored) { }
+    }
+
+    /** Pesan galat untuk operator (tanpa nama kelas Java / teks teknis). */
+    static String friendly(Exception e) {
+        if (e instanceof ApiClient.ApiException) {
+            ApiClient.ApiException a = (ApiClient.ApiException) e;
+            if ("NETWORK".equals(a.code)) return "Tidak tersambung ke ERP. Periksa Wi-Fi lalu coba lagi.";
+            return a.getMessage();
+        }
+        if (e instanceof java.io.IOException) return "Tidak tersambung ke ERP. Periksa Wi-Fi lalu coba lagi.";
+        String m = e == null ? null : e.getMessage();
+        return m == null || m.isEmpty() ? "Terjadi galat. Coba lagi." : m;
+    }
+
+    // ── tab bawah & menu Lainnya ────────────────────────────────────────────
+    void openTab(int tab) {
+        if (tab == Ui.TAB_MORE) { showMoreMenu(); return; }
+        Intent i;
+        if (tab == Ui.TAB_HOME) i = new Intent(this, HomeActivity.class);
+        else if (tab == Ui.TAB_TASKS) i = new Intent(this, TaskListActivity.class).putExtra("kind", preferredKind());
+        else i = new Intent(this, LocateActivity.class);
+        if (tab != Ui.TAB_LOCATE) i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(i);
+        overridePendingTransition(0, 0);
+    }
+
+    /** Jenis tugas untuk tab Tugas: yang terakhir dibuka, selain itu yang paling banyak dokumennya. */
+    String preferredKind() {
+        String last = app.store.kv("last.kind", "");
+        if (TaskKind.of(last) != null) return last;
+        JSONArray ks = Json.parseOrEmpty(app.store.kv("summary", "")).optJSONArray("kinds");
+        String best = TaskKind.OUTBOUND_SO.code;
+        int max = -1;
+        for (int i = 0; ks != null && i < ks.length(); i++) {
+            JSONObject k = ks.optJSONObject(i);
+            if (k != null && k.optBoolean("allowed") && k.optInt("open_count") > max) { max = k.optInt("open_count"); best = Json.str(k, "code"); }
+        }
+        return best;
+    }
+
+    void showMoreMenu() {
+        String[] items = {"Antrean kirim", "Tulis / ganti tag roll", "Diagnostik (PIN)", "Ganti operator / keluar"};
+        new AlertDialog.Builder(this).setTitle("Lainnya").setItems(items, (d, w) -> {
+            if (w == 0) startActivity(new Intent(this, OutboxActivity.class));
+            else if (w == 1) startActivity(new Intent(this, TagWriteActivity.class));
+            else if (w == 2) startActivity(new Intent(this, DiagnosticsActivity.class));
+            else logout();
+        }).setNegativeButton("Tutup", null).show();
+    }
+
+    void logout() {
+        int mine = app.store.pendingByUser().getOrDefault(app.userId(), 0);
+        String warn = mine > 0 ? "Masih ada " + mine + " kiriman milik Anda yang belum terkirim. Kiriman TETAP tersimpan dan dikirim saat Anda login lagi.\n\n" : "";
+        Ui.confirm(this, "Keluar", warn + "Keluar dari perangkat ini?", "Keluar", () -> bg(() -> {
+            try { app.api.sessionEnd(app.opSessionId(), "logout"); } catch (Exception ignored) { }
+            try { app.api.logout(); } catch (Exception ignored) { }
+            return true;
+        }, ok -> finishLogout(), e -> finishLogout()));
+    }
+
+    private void finishLogout() {
+        app.store.audit("Logout operator " + app.store.kv("user.name", ""));
+        app.secure.remove("user_token");
+        app.store.set("user.id", null);
+        app.store.set("op.session", null);
+        app.store.set("me", null);
+        app.store.set("last.doc", null);
+        app.store.set("last.kind", null);
+        startActivity(new Intent(this, LoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        finish();
     }
 
     boolean usesTrigger() { return false; }

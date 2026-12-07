@@ -1,11 +1,14 @@
 package id.kainnusantara.handheld;
 
+import android.graphics.Color;
 import android.os.Bundle;
 import android.text.InputType;
-import android.widget.Button;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import org.json.JSONObject;
@@ -17,18 +20,21 @@ import id.kainnusantara.handheld.core.Parse;
 import id.kainnusantara.handheld.core.ScanController;
 
 /**
- * Cari tag lewat sinyal: angka RELATIF 0–100 + kata (Jauh/Mendekat/Dekat/Sangat dekat) + bunyi makin rapat — bukan
+ * Cari roll lewat sinyal: cincin + angka RELATIF 0–100 + arah (makin dekat / menjauh) + bunyi makin rapat — bukan
  * jarak/posisi rak (spesifikasi Kubus 02 §2.1). Sumber nilai: {@code startLocation} SDK bila profil mengizinkan, cadangan
- * RSSI pindai terfilter. Target = EPC dari daftar "Belum terbaca", nomor roll (dicari ke ERP), atau ketik.
+ * RSSI pindai terfilter. Sasaran = roll dari layar Pindai (nomor, kain, rak tampil), atau ketik nomor roll / kode tag.
+ * Tombol picu: tahan = cari, lepas = berhenti (profil "tahan"), atau tekan untuk mulai/berhenti.
  */
 public final class LocateActivity extends BaseActivity {
     private EditText target;
-    private TextView value, label, msg;
-    private ProgressBar bar;
-    private Button run;
+    private TextView value, trend;
+    private RingView ring;
+    private Ui.Action run;
     private volatile boolean active;
     private final LocateMeter meter = new LocateMeter(0.35);
     private long lastBeep;
+    private final int[] history = new int[16];
+    private int histPos;
     private final Runnable tick = new Runnable() {
         public void run() {
             int v = meter.value(System.currentTimeMillis());
@@ -42,24 +48,84 @@ public final class LocateActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        LinearLayout p = Ui.page(this);
-        Ui.title(p, "◎  Cari tag");
-        Ui.muted(p, "Bantuan RELATIF: makin besar makin dekat. Bukan jarak sebenarnya.");
-        target = Ui.field(p, "EPC (24 hex) atau nomor roll", getIntent().getStringExtra("epc"), InputType.TYPE_CLASS_TEXT);
-        value = Ui.text(p, "0", 64, Ui.INK, true);
-        value.setGravity(android.view.Gravity.CENTER);
-        label = Ui.text(p, "Tidak terbaca", 22, Ui.MUTED, true);
-        label.setGravity(android.view.Gravity.CENTER);
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        bar.setMinimumHeight(Ui.dp(this, 28));
-        p.addView(bar);
-        run = Ui.button(p, "◉  MULAI CARI  (atau pemicu)", true, v -> toggle());
-        msg = Ui.muted(p, "");
+        String from = getIntent().getStringExtra("from"), rollNo = getIntent().getStringExtra("roll_no"), epc0 = getIntent().getStringExtra("epc");
+        LinearLayout root = Ui.screen(this);
+        Ui.subHead(this, root, "Cari roll", from == null || from.trim().isEmpty() ? "Arahkan alat ke rak untuk mencari" : "untuk " + from.trim());
+        LinearLayout body = Ui.scrollBody(root);
+
+        LinearLayout card = Ui.card(this);
+        body.addView(card);
+        target = Ui.field(card, "Nomor roll atau kode tag", epc0, InputType.TYPE_CLASS_TEXT);
+        if (rollNo != null && !rollNo.isEmpty()) {
+            target.setVisibility(View.GONE);
+            LinearLayout r = Ui.row(this);
+            r.addView(Ui.iconTile(this, R.drawable.ic_radio, Ui.BRAND, Ui.BRAND_SOFT, 44, 22, 12));
+            LinearLayout tx = Ui.col(this);
+            tx.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
+            TextView a = Ui.plain(this, rollNo, 20, Ui.INK, 800);
+            a.setSingleLine(true);
+            a.setEllipsize(TextUtils.TruncateAt.END);
+            tx.addView(a);
+            String product = getIntent().getStringExtra("product");
+            if (product != null && !product.isEmpty()) {
+                TextView p = Ui.plain(this, product, 13, Ui.MUTED, 500);
+                p.setMaxLines(2);
+                tx.addView(p);
+            }
+            r.addView(tx, Ui.weight(1f));
+            String bin = getIntent().getStringExtra("bin");
+            if (bin != null && !bin.isEmpty()) {
+                TextView pill = Ui.pill(r, "Rak " + bin, Ui.INK, Ui.GREY_SOFT);
+                pill.setBackground(Ui.round(this, Ui.GREY_SOFT, 8, 0, 0));
+            }
+            card.addView(r);
+        }
+
+        LinearLayout gauge = Ui.card(this);
+        gauge.setGravity(Gravity.CENTER_HORIZONTAL);
+        gauge.setPadding(Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18));
+        body.addView(gauge);
+        FrameLayout rf = new FrameLayout(this);
+        ring = new RingView(this, 16);
+        rf.addView(ring, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout mid = Ui.col(this);
+        mid.setGravity(Gravity.CENTER);
+        value = Ui.plain(this, "0", 60, Ui.FAINT, 800);
+        value.setGravity(Gravity.CENTER);
+        mid.addView(value);
+        TextView cap = Ui.plain(this, "kekuatan sinyal", 13, Ui.MUTED, 700);
+        cap.setGravity(Gravity.CENTER);
+        mid.addView(cap);
+        rf.addView(mid, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        gauge.addView(rf, Ui.lp(Ui.dp(this, 190), Ui.dp(this, 190)));
+        trend = Ui.plain(this, "Belum mencari", 16, Ui.MUTED, 800);
+        trend.setGravity(Gravity.CENTER);
+        trend.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
+        LinearLayout.LayoutParams tp = Ui.wrap();
+        tp.setMargins(0, Ui.dp(this, 12), 0, 0);
+        gauge.addView(trend, tp);
+        trendTone(Ui.MUTED, Ui.GREY_SOFT, 0);
+
+        Ui.Banner tip = Ui.banner(body);
+        tip.show(Ui.TONE_INFO, "Gerakkan alat pelan ke kiri-kanan. Bunyi makin cepat = makin dekat.");
+
+        LinearLayout foot = Ui.footer(root);
+        foot.setOrientation(LinearLayout.VERTICAL);
+        TextView hint = Ui.plain(this, (app.profile.triggerHold ? "Tahan tombol picu untuk mencari · lepas untuk berhenti" : "Tekan tombol picu untuk mulai / berhenti"), 12, Ui.MUTED, 600);
+        hint.setGravity(Gravity.CENTER);
+        foot.addView(hint, Ui.fill());
+        run = Ui.action(foot, R.drawable.ic_locate, "Mulai cari", v -> toggle());
+        ((LinearLayout.LayoutParams) run.view.getLayoutParams()).setMargins(0, Ui.dp(this, 6), 0, 0);
+        if (from != null && !from.trim().isEmpty()) {
+            Ui.Action done = Ui.action(foot, R.drawable.ic_check, "Sudah ketemu, kembali", v -> finish());
+            done.tone(Color.WHITE, Ui.INK, Ui.LINE2);
+            ((LinearLayout.LayoutParams) done.view.getLayoutParams()).setMargins(0, Ui.dp(this, 8), 0, 0);
+        }
     }
 
     @Override boolean usesTrigger() { return true; }
-    @Override void onTriggerDown() { toggle(); }
+    @Override void onTriggerDown() { if (app.profile.triggerHold) { if (!active) resolveAndStart(); } else toggle(); }
+    @Override void onTriggerUp() { if (app.profile.triggerHold) stopLocate(); }
 
     @Override
     protected void onPause() {
@@ -73,25 +139,24 @@ public final class LocateActivity extends BaseActivity {
         String t = target.getText().toString().trim();
         String epc = Epc.canonical(t);
         if (epc != null) { startLocate(epc); return; }
-        if (t.isEmpty()) { toast("Isi EPC atau nomor roll."); return; }
+        if (t.isEmpty()) { target.requestFocus(); toast("Isi nomor roll atau kode tag dulu."); return; }
         bg(() -> app.api.lookup(t), res -> {
             JSONObject tag = res.optJSONObject("tag");
             String e = tag == null ? null : Epc.canonical(Json.str(tag, "epc"));
-            if (e == null) { toast("Roll ini belum bertag aktif."); return; }
+            if (e == null) { toast("Roll ini belum punya tag aktif."); return; }
             target.setText(e);
             startLocate(e);
-        }, ex -> toast("Cari roll butuh sambungan: " + ex.getMessage()));
+        }, ex -> toast("Mencari nomor roll perlu sinyal ke ERP. " + friendly(ex)));
     }
 
     private void startLocate(String epc) {
         ScanController sc = app.scanner;
         active = true;
-        run.setText("■  BERHENTI");
-        Ui.tint(run, Ui.BAD);
-        msg.setText("Sasaran " + Epc.display(epc));
+        java.util.Arrays.fill(history, 0);
+        run.set(R.drawable.ic_stop, "Berhenti").tone(Ui.BAD, Color.WHITE, 0);
         app.main.post(tick);
         app.radio.execute(() -> {
-            if (!sc.acquire(ScanController.Mode.LOCATING)) { runOnUiThread(() -> { toast("Radio sedang dipakai."); stopUi(); }); return; }
+            if (!sc.acquire(ScanController.Mode.LOCATING)) { runOnUiThread(() -> { toast("Radio sedang dipakai layar lain."); stopUi(); }); return; }
             int before = app.hardware.getPower();
             app.hardware.setPower(app.profile.locatePowerDbm);
             boolean sdk = app.profile.useSdkLocate && app.hardware.startLocate(epc, (v, valid) -> meter.offer(v, valid, System.currentTimeMillis()));
@@ -100,8 +165,6 @@ public final class LocateActivity extends BaseActivity {
                     if (epc.equals(Epc.normalizeRead(e))) meter.offer(LocateMeter.fromRssi(Parse.rssi(rssi)), true, System.currentTimeMillis());
                 });
             }
-            String mode = sdk ? "startLocation SDK" : "cadangan RSSI";
-            runOnUiThread(() -> msg.setText(msg.getText() + " · " + mode));
             while (active) { try { Thread.sleep(100); } catch (InterruptedException ie) { break; } }
             if (sdk) app.hardware.stopLocate(); else app.hardware.stopInventory();
             if (before > 0) app.hardware.setPower(before);
@@ -113,13 +176,36 @@ public final class LocateActivity extends BaseActivity {
 
     private void stopUi() {
         active = false;
-        run.setText("◉  MULAI CARI  (atau pemicu)");
-        Ui.tint(run, Ui.BRAND);
+        if (run != null) run.set(R.drawable.ic_locate, "Mulai cari").tone(Ui.BRAND, Color.WHITE, 0);
+        if (trend != null) { trend.setText("Berhenti mencari"); trendTone(Ui.MUTED, Ui.GREY_SOFT, 0); }
+    }
+
+    private void trendTone(int fg, int bg, int icon) {
+        trend.setTextColor(fg);
+        trend.setBackground(Ui.round(this, bg, 999, 0, 0));
+        if (icon == 0) { trend.setCompoundDrawables(null, null, null, null); return; }
+        android.graphics.drawable.Drawable d = getDrawable(icon);
+        if (d == null) return;
+        d = d.mutate();
+        d.setBounds(0, 0, Ui.dp(this, 18), Ui.dp(this, 18));
+        d.setTint(fg);
+        trend.setCompoundDrawablePadding(Ui.dp(this, 6));
+        trend.setCompoundDrawables(d, null, null, null);
     }
 
     private void show(int v) {
+        int past = history[histPos];
+        history[histPos] = v;
+        histPos = (histPos + 1) % history.length;
         value.setText(String.valueOf(v));
-        label.setText((v >= 85 ? "★ " : v > 0 ? "▲ " : "○ ") + LocateMeter.label(v));
-        bar.setProgress(v);
+        int color = v >= 60 ? Ui.OK : v >= 25 ? Ui.BRAND : v > 0 ? Ui.WARN : Ui.FAINT;
+        value.setTextColor(color);
+        ring.set(v, color);
+        if (!active) { trend.setText("Belum mencari"); trendTone(Ui.MUTED, Ui.GREY_SOFT, 0); return; }
+        if (v == 0) { trend.setText("Belum terdeteksi"); trendTone(Ui.MUTED, Ui.GREY_SOFT, R.drawable.ic_radio); }
+        else if (v >= 85) { trend.setText("Sangat dekat — di sini"); trendTone(Ui.OK, Ui.OK_SOFT, R.drawable.ic_check_circle); }
+        else if (v - past >= 6) { trend.setText("Makin dekat, terus maju"); trendTone(Ui.OK, Ui.OK_SOFT, R.drawable.ic_arrow_up); }
+        else if (past - v >= 6) { trend.setText("Menjauh, putar arah"); trendTone(Ui.WARN, Ui.WARN_SOFT, R.drawable.ic_arrow_down); }
+        else { trend.setText(LocateMeter.label(v)); trendTone(Ui.BRAND, Ui.BRAND_SOFT, R.drawable.ic_radio); }
     }
 }

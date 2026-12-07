@@ -2,22 +2,25 @@ package id.kainnusantara.handheld;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
 import android.widget.BaseAdapter;
-import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.Spinner;
 import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -36,22 +39,36 @@ import id.kainnusantara.handheld.core.SyncEngine;
 import id.kainnusantara.handheld.core.TaskKind;
 
 /**
- * Layar pindai PER DOKUMEN (keluhan pemilik: pindai satu per satu → kini per dokumen): buka dokumen → baca massal
- * (tombol besar / pemicu fisik) → Diharapkan / Terbaca / Kurang / Lebih → konfirmasi SEKALI. Bacaan dijadikan draf
- * tahan-mati selama layar dibuka; konfirmasi = batch antrean (offline boleh). Potong sampel memakai mode identifikasi.
+ * Layar pindai PER DOKUMEN: buka dokumen → baca massal (pemicu fisik / tombol) → cincin progres "Tinggal N roll lagi" →
+ * kirim SEKALI. Roll BELUM terbaca tampil lebih dulu, tiap baris punya tombol Cari; roll dokumen yang baru terbaca
+ * berbunyi + bergetar + kabar hijau. Bacaan = draf tahan-mati; kirim = batch antrean (offline boleh). Potong sampel
+ * memakai mode identifikasi (panel potong).
  */
 public final class ScanActivity extends BaseActivity implements ScanController.Listener {
+    private static final int F_MISSING = 0, F_DONE = 1, F_EXTRA = 2, F_CONFLICT = 3;
+    private static final int A_NONE = 0, A_START = 1, A_SEND = 2, A_COMPLETE = 3;
+
     private TaskKind kind;
-    private String docId;
+    private KindLook look;
+    private String docId, whName;
     private Snapshot snap;
     private final Set<String> labels = new LinkedHashSet<>();
-    private TextView head, info, cExp, cRead, cMiss, cExtra, notice, sync;
-    private Button scanBtn, sendBtn, completeBtn, startBtn;
-    private Spinner filter;
+    /** Nomor roll dokumen yang belum bertag (ditampilkan di baris rollnya) + roll tanpa tag di luar baris dokumen. */
+    private final Set<String> untaggedNos = new HashSet<>();
+    private final List<JSONObject> looseUntagged = new ArrayList<>();
+    private String netKey = "";
+    private Ui.Bar bar;
+    private TextView netPill, ringCount, ringOf, heroTitle, heroHint, listHead, listEmpty, sync;
+    private RingView ring;
+    private Ui.Action scanBtn, mainBtn;
+    private Ui.Banner banner;
+    private final ChipTile[] chips = new ChipTile[4];
+    private int filterIdx = F_MISSING, actionMode = A_NONE;
     private final RowsAdapter adapter = new RowsAdapter();
     private DocMatcher.Result last;
-    private boolean dirty;
-    private long lastDraftSave;
+    private boolean dirty, scanning, draftRestored;
+    private int restoredTags;
+    private long lastDraftSave, lastBeep;
     private EditText lengthField, reasonField;
     private TextView pickedView;
     private final Runnable tick = new Runnable() {
@@ -61,62 +78,151 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         }
     };
 
+    private static final class ChipTile {
+        LinearLayout view;
+        TextView count, label;
+        int fg;
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         kind = TaskKind.of(getIntent().getStringExtra("kind"));
         docId = getIntent().getStringExtra("doc_id");
         if (kind == null || docId == null) { finish(); return; }
-        LinearLayout root = Ui.col(this);
-        root.setBackgroundColor(Ui.BG);
-        int pad = Ui.dp(this, 10);
-        root.setPadding(pad, pad, pad, pad);
-        setContentView(root);
-        head = Ui.title(root, kind.glyph + " " + kind.label + " · " + getIntent().getStringExtra("title"));
-        info = Ui.muted(root, "Memuat dokumen…");
-        LinearLayout counters = Ui.row(this);
-        root.addView(counters);
-        cExp = Ui.counter(counters, "≡", "Diharapkan");
-        cRead = Ui.counter(counters, "✓", "Terbaca");
-        cMiss = Ui.counter(counters, "○", "Kurang");
-        cExtra = Ui.counter(counters, "+", "Lebih");
-        notice = Ui.body(root, "");
-        startBtn = Ui.button(root, "▶  MULAI SESI", true, v -> loadSnapshot(true));
-        startBtn.setVisibility(View.GONE);
-        scanBtn = Ui.button(root, "◉  MULAI PINDAI  (atau tahan tombol pemicu)", true, v -> toggleScan());
-        if (kind.flow == TaskKind.Flow.IDENTIFY) buildCutPanel(root);
-        LinearLayout tools = Ui.row(this);
-        root.addView(tools);
-        Button labelBtn = smallButton(tools, "▣ Pindai label", v -> scanLabel());
-        smallButton(tools, "⟳ Muat ulang", v -> loadSnapshot(false));
-        filter = new Spinner(this);
-        filter.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"Semua", "Belum terbaca", "Terbaca", "Lebih (bukan dokumen)", "Konflik"}));
-        tools.addView(filter, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
-        filter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(AdapterView<?> a, View v, int i, long id) { adapter.rebuild(); }
-            public void onNothingSelected(AdapterView<?> a) { }
-        });
-        labelBtn.setTag("label");
+        look = KindLook.of(kind);
+        whName = getIntent().getStringExtra("wh_name") == null ? "" : getIntent().getStringExtra("wh_name");
+        LinearLayout root = Ui.screen(this);
+        bar = Ui.subHead(this, root, look.verb + " " + getIntent().getStringExtra("title"), "Memuat dokumen…");
+        netPill = Ui.pill(bar.view, "Online", Ui.OK, Ui.OK_SOFT);
+        Ui.action(bar, R.drawable.ic_refresh, "Muat ulang dokumen", false, v -> loadSnapshot(false));
+
+        LinearLayout body = Ui.col(this);
+        body.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 6));
+        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        buildHero(body);
+        if (kind.flow == TaskKind.Flow.IDENTIFY) buildCutPanel(body);
+        buildChips(body);
+        banner = Ui.banner(body);
+
+        LinearLayout listCard = Ui.col(this);
+        listCard.setBackground(Ui.round(this, Ui.CARD, 14, Ui.LINE, 1));
+        LinearLayout.LayoutParams lcp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        lcp.setMargins(0, Ui.dp(this, 5), 0, 0);
+        body.addView(listCard, lcp);
+        listHead = Ui.plain(this, "Belum terbaca", 14, Ui.INK, 800);
+        listHead.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+        listCard.addView(listHead);
+        View line = new View(this);
+        line.setBackgroundColor(Ui.LINE);
+        listCard.addView(line, Ui.lp(-1, Math.max(1, Ui.dp(this, 1))));
+        FrameLayout lf = new FrameLayout(this);
         ListView list = new ListView(this);
         list.setAdapter(adapter);
-        list.setOnItemLongClickListener((a, v, i, id) -> { locate(adapter.epcAt(i)); return true; });
-        root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        list.setDivider(new android.graphics.drawable.ColorDrawable(Ui.LINE));
+        list.setDividerHeight(Math.max(1, Ui.dp(this, 1)));
+        list.setOnItemLongClickListener((a, v, i, id) -> { locate(adapter.items.get(i)); return true; });
+        lf.addView(list, new FrameLayout.LayoutParams(-1, -1));
+        listEmpty = Ui.plain(this, "", 14, Ui.MUTED, 600);
+        listEmpty.setGravity(Gravity.CENTER);
+        listEmpty.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+        lf.addView(listEmpty, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        list.setEmptyView(listEmpty);
+        listCard.addView(lf, new LinearLayout.LayoutParams(-1, 0, 1f));
+        sync = Ui.plain(this, "", 12, Ui.MUTED, 600);
+        sync.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), 0, 0);
+        body.addView(sync);
+
         if (kind.flow != TaskKind.Flow.IDENTIFY) {
-            sendBtn = Ui.button(root, kind.sendLabel(), true, v -> send());
-            if (kind.needsComplete) completeBtn = Ui.button(root, "✔  SELESAIKAN DOKUMEN", false, v -> complete());
+            LinearLayout foot = Ui.footer(root);
+            Ui.squareIcon(foot, R.drawable.ic_barcode, "Pindai barcode label roll", v -> scanLabel());
+            View gap = new View(this);
+            foot.addView(gap, Ui.lp(Ui.dp(this, 8), 1));
+            mainBtn = Ui.action(foot, R.drawable.ic_send, "Kirim", v -> onMain());
+            mainBtn.view.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f));
         }
-        sync = Ui.muted(root, "");
+        selectFilter(F_MISSING);
         loadCached();
         restoreDraft();
         loadSnapshot(false);
     }
 
-    private Button smallButton(LinearLayout row, String label, View.OnClickListener l) {
-        Button b = Ui.button(row, label, false, l);
-        b.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        b.setTextSize(14);
-        return b;
+    private void buildHero(LinearLayout body) {
+        LinearLayout hero = Ui.row(this);
+        hero.setBackground(Ui.round(this, Ui.CARD, 16, Ui.LINE, 1));
+        hero.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        FrameLayout rf = new FrameLayout(this);
+        ring = new RingView(this, 9);
+        rf.addView(ring, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout mid = Ui.col(this);
+        mid.setGravity(Gravity.CENTER);
+        ringCount = Ui.plain(this, "0", 22, Ui.INK, 800);
+        ringCount.setGravity(Gravity.CENTER);
+        ringOf = Ui.plain(this, "dari 0", 11, Ui.MUTED, 700);
+        ringOf.setGravity(Gravity.CENTER);
+        mid.addView(ringCount);
+        mid.addView(ringOf);
+        rf.addView(mid, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        hero.addView(rf, Ui.lp(Ui.dp(this, 84), Ui.dp(this, 84)));
+        LinearLayout tx = Ui.col(this);
+        tx.setPadding(Ui.dp(this, 14), 0, 0, 0);
+        heroTitle = Ui.plain(this, "Memuat…", 19, Ui.INK, 800);
+        tx.addView(heroTitle);
+        heroHint = Ui.plain(this, "", 13, Ui.MUTED, 500);
+        heroHint.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 6));
+        tx.addView(heroHint);
+        LinearLayout btnRow = Ui.row(this);
+        tx.addView(btnRow, Ui.wrap());
+        scanBtn = Ui.action(btnRow, R.drawable.ic_play, "Mulai pindai", v -> toggleScan());
+        scanBtn.view.setMinimumHeight(Ui.dp(this, 44));
+        scanBtn.view.setLayoutParams(Ui.lp(-2, Ui.dp(this, 44)));
+        scanBtn.label.setTextSize(14);
+        scanBtn.tone(Ui.BRAND_SOFT, Ui.BRAND, 0);
+        hero.addView(tx, Ui.weight(1f));
+        body.addView(hero, Ui.fill());
+    }
+
+    private void buildChips(LinearLayout body) {
+        LinearLayout row = Ui.row(this);
+        LinearLayout.LayoutParams rp = Ui.fill();
+        rp.setMargins(0, Ui.dp(this, 10), 0, Ui.dp(this, 2));
+        body.addView(row, rp);
+        String[] names = {"Belum", "Sudah", "Tag lain", "Bermasalah"};
+        int[] fgs = {Ui.BRAND, Ui.OK, Ui.WARN, Ui.BAD};
+        for (int i = 0; i < 4; i++) {
+            ChipTile c = new ChipTile();
+            c.fg = fgs[i];
+            c.view = Ui.col(this);
+            c.view.setGravity(Gravity.CENTER);
+            c.view.setMinimumHeight(Ui.dp(this, 52));
+            c.view.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+            c.count = Ui.plain(this, "0", 18, c.fg, 800);
+            c.count.setGravity(Gravity.CENTER);
+            c.label = Ui.plain(this, names[i], 11, c.fg, 700);
+            c.label.setGravity(Gravity.CENTER);
+            c.label.setSingleLine(true);
+            c.view.addView(c.count);
+            c.view.addView(c.label);
+            final int idx = i;
+            c.view.setClickable(true);
+            c.view.setContentDescription(names[i]);
+            c.view.setOnClickListener(v -> selectFilter(idx));
+            LinearLayout.LayoutParams p = Ui.weight(1f);
+            p.setMargins(i == 0 ? 0 : Ui.dp(this, 6), 0, 0, 0);
+            row.addView(c.view, p);
+            chips[i] = c;
+        }
+    }
+
+    private void selectFilter(int idx) {
+        filterIdx = idx;
+        for (int i = 0; i < chips.length; i++) {
+            ChipTile c = chips[i];
+            boolean on = i == idx;
+            c.view.setBackground(on ? Ui.round(this, Ui.BRAND_SOFT, 12, Ui.BRAND, 2) : Ui.round(this, Ui.CARD, 12, Ui.LINE, 1));
+        }
+        dirty = true;
+        adapter.rebuild();
     }
 
     @Override boolean usesTrigger() { return true; }
@@ -153,49 +259,68 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             app.store.putSnapshot(kind.code, docId, raw.toString(), System.currentTimeMillis());
             apply(new Snapshot(raw), false);
         }, e -> {
-            if (snap == null) Ui.notice(notice, "✕", "Dokumen belum tersimpan di HP dan ERP tidak terjangkau: " + e.getMessage(), Ui.BAD);
-            else Ui.notice(notice, "○", "Offline — memakai daftar tersimpan (" + Math.round(snap.ageHours(app.clock.now()) * 10) / 10.0 + " jam). " + e.getMessage(), Ui.WARN);
+            if (snap == null) banner.show(Ui.TONE_BAD, "Dokumen belum tersimpan di HP dan ERP tidak terjangkau. " + friendly(e));
+            else banner.show(Ui.TONE_WARN, "Offline — memakai daftar di HP (" + Math.round(snap.ageHours(app.clock.now()) * 10) / 10.0 + " jam lalu).");
         });
     }
 
     private void apply(Snapshot s, boolean cached) {
         snap = s;
-        head.setText(kind.glyph + " " + kind.label + " · " + (s.number.isEmpty() ? docId : s.number));
-        info.setText(s.title + " · " + s.statusLabel + (cached ? " · dari HP" : " · terbaru") + (s.untagged.isEmpty() ? "" : " · " + s.untagged.size() + " roll tanpa tag"));
-        startBtn.setVisibility(s.needsStart ? View.VISIBLE : View.GONE);
-        if (s.needsStart) Ui.notice(notice, "!", "Sesi belum dimulai. Tekan MULAI SESI (butuh sambungan) — sesi lama yang selesai tidak dibuka ulang otomatis.", Ui.WARN);
-        else if (s.closed) Ui.notice(notice, "✕", "Dokumen sudah ditutup di ERP (" + s.statusLabel + ") — pindaian tidak akan diterapkan.", Ui.BAD);
-        else if (s.ageHours(app.clock.now()) > app.profile.snapshotMaxAgeHours) Ui.notice(notice, "!", "Daftar di HP sudah tua — muat ulang saat tersambung.", Ui.WARN);
-        else if (!cached) Ui.notice(notice, "✓", "Siap memindai " + s.rows.size() + " roll.", Ui.OK);
+        untaggedNos.clear();
+        looseUntagged.clear();
+        for (JSONObject u : s.untagged) {
+            String no = Json.str(u, "roll_no");
+            if (!no.isEmpty() && s.byLabel(no) != null) untaggedNos.add(no.trim().toUpperCase(java.util.Locale.ROOT));
+            else looseUntagged.add(u);
+        }
+        bar.title.setText(look.verb + " " + (s.number.isEmpty() ? docId : s.number));
+        bar.sub.setText(s.title + (whName.isEmpty() ? "" : " · " + whName));
+        if (s.needsStart) banner.show(Ui.TONE_WARN, "Sesi belum dimulai. Tekan Mulai sesi (perlu sinyal).");
+        else if (s.closed) banner.show(Ui.TONE_BAD, "Dokumen sudah ditutup di ERP (" + s.statusLabel + ") — pindaian tidak akan dipakai.");
+        else if (s.ageHours(app.clock.now()) > app.profile.snapshotMaxAgeHours) banner.show(Ui.TONE_WARN, "Daftar di HP sudah lama — muat ulang saat ada sinyal.");
+        else if (!cached) banner.show(Ui.TONE_INFO, "Siap memindai " + s.rows.size() + " roll."
+                + (restoredTags > 0 ? " Pindaian sebelumnya dipulihkan (" + restoredTags + " tag)." : ""));
+        if (!cached) restoredTags = 0;
         dirty = true;
         refresh();
     }
 
     // ── pindai ──────────────────────────────────────────────────────────────
     private void toggleScan() {
-        if (snap == null || snap.needsStart) { toast("Muat/mulai dokumen dulu."); return; }
+        if (snap == null || snap.needsStart) { banner.show(Ui.TONE_WARN, "Muat / mulai dokumen dulu."); return; }
         ScanController sc = app.scanner;
         app.radio.execute(sc::toggle);
     }
 
     @Override public void onState(ScanController.Mode mode, String message) {
         runOnUiThread(() -> {
-            boolean on = mode == ScanController.Mode.SCANNING;
-            scanBtn.setText(on ? "■  BERHENTI  (lepas pemicu)" : "◉  MULAI PINDAI  (atau tahan tombol pemicu)");
-            Ui.tint(scanBtn, on ? Ui.BAD : Ui.BRAND);
-            if (!on) saveDraft();
-            if (message != null && !message.isEmpty() && !on) sync.setText("Radio: " + message);
+            scanning = mode == ScanController.Mode.SCANNING;
+            if (scanning) scanBtn.set(R.drawable.ic_stop, "Berhenti").tone(Ui.BAD, android.graphics.Color.WHITE, 0);
+            else scanBtn.set(R.drawable.ic_play, "Mulai pindai").tone(Ui.BRAND_SOFT, Ui.BRAND, 0);
+            if (!scanning) saveDraft();
+            // "Berhenti." = berhenti normal; selain itu galat radio yang perlu dilihat operator.
+            if (message != null && !message.isEmpty() && !scanning && !"Berhenti.".equals(message)) banner.show(Ui.TONE_WARN, "Radio: " + message);
+            dirty = true;
         });
     }
 
-    @Override public void onNewTag(String epc) { dirty = true; }
+    @Override public void onNewTag(String epc) {
+        dirty = true;
+        runOnUiThread(() -> {
+            Snapshot.Row r = snap == null ? null : snap.byEpc(Epc.normalizeRead(epc));
+            if (r == null) return;
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastBeep > 120) { beep(true); buzz(30); lastBeep = now; }
+            banner.show(Ui.TONE_OK, (r.rollNo.isEmpty() ? "Roll …" + Epc.tail(r.epc) : r.rollNo) + " terbaca");
+        });
+    }
 
     private void scanLabel() {
         C72HardwareAdapter hw = app.hardware;
         app.radio.execute(() -> {
             boolean ok = hw.openBarcode(new C72HardwareAdapter.BarcodeListener() {
                 public void onBarcode(String data, String sym) { hw.stopBarcode(); runOnUiThread(() -> addLabel(data)); }
-                public void onBarcodeError(String reason) { runOnUiThread(() -> toast("Barcode: " + reason)); }
+                public void onBarcodeError(String reason) { runOnUiThread(() -> banner.show(Ui.TONE_WARN, "Barcode tidak terbaca. Coba lagi.")); }
             });
             if (!ok || !hw.startBarcode()) runOnUiThread(this::typeLabel);
         });
@@ -203,8 +328,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
 
     private void typeLabel() {
         LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
         EditText e = Ui.field(box, "Nomor roll / isi label", "", InputType.TYPE_CLASS_TEXT);
-        new android.app.AlertDialog.Builder(this).setTitle("Pemindai tidak tersedia — ketik label").setView(box)
+        new android.app.AlertDialog.Builder(this).setTitle("Ketik nomor roll").setView(box)
                 .setPositiveButton("Tambah", (d, w) -> addLabel(e.getText().toString())).setNegativeButton("Batal", null).show();
     }
 
@@ -215,37 +341,108 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         else labels.add(code);
         Snapshot.Row r = snap == null ? null : snap.byLabel(code);
         beep(r != null);
-        Ui.notice(notice, r != null ? "✓" : "?", r != null ? "Label " + code + " = roll dokumen." : "Label " + code + " bukan roll dokumen ini.", r != null ? Ui.OK : Ui.WARN);
+        if (r != null) buzz(30);
+        banner.show(r != null ? Ui.TONE_OK : Ui.TONE_WARN, r != null ? "Label " + code + " cocok dengan roll dokumen." : "Label " + code + " bukan roll dokumen ini.");
         dirty = true;
         saveDraft();
     }
 
     // ── tampilan ────────────────────────────────────────────────────────────
     private void refresh() {
-        if (snap == null) { syncLine(sync); return; }
-        if (!dirty && app.scanner.mode() != ScanController.Mode.SCANNING) { syncLine(sync); return; }
+        updateNet();
+        if (snap == null) return;
+        if (!dirty && !scanning) return;
         dirty = false;
         ReadAggregator agg = app.scanner.aggregator();
         DocMatcher.Local local = SyncEngine.localState(app.store, kind.code, docId);
         last = DocMatcher.match(snap, agg.epcs(), labels, local);
-        cExp.setText("≡ " + last.expected);
-        cRead.setText("✓ " + last.read);
-        cMiss.setText("○ " + last.missing);
-        cExtra.setText("+ " + last.extra.size());
-        int toSend = last.toSend.size() + last.labelsToSend.size();
-        if (sendBtn != null) {
-            sendBtn.setText(kind.sendLabel() + (toSend > 0 ? "  (" + toSend + " baru)" : ""));
-            sendBtn.setEnabled(toSend > 0 && !snap.needsStart);
-        }
-        if (completeBtn != null) {
-            int pend = app.store.countForDoc(kind.code, docId, OutboxItem.PENDING);
-            completeBtn.setEnabled(toSend == 0 && pend == 0 && !snap.closed && !snap.needsStart && !snap.sessionId.isEmpty());
-            completeBtn.setText("✔  SELESAIKAN DOKUMEN" + (pend > 0 ? "  (tunggu " + pend + " antre)" : toSend > 0 ? "  (kirim dulu)" : ""));
-        }
+        int exp = last.expected, ok = last.read, miss = last.missing;
+        ring.set(exp == 0 ? 0 : ok * 100f / exp, last.conflict > 0 ? Ui.WARN : Ui.OK);
+        ringCount.setText(String.valueOf(ok));
+        ringOf.setText("dari " + exp);
+        if (exp == 0) heroTitle.setText("Belum ada roll di dokumen ini");
+        else if (miss > 0) heroTitle.setText("Tinggal " + miss + " roll lagi");
+        else if (last.conflict > 0) heroTitle.setText(last.conflict + " roll bermasalah");
+        else heroTitle.setText("Semua roll sudah terbaca");
+        String how = app.profile.triggerHold ? "Tahan" : "Tekan";
+        heroHint.setText(scanning ? "Sedang memindai… " + (app.profile.triggerHold ? "lepas tombol picu untuk berhenti." : "tekan tombol picu lagi untuk berhenti.")
+                : how + " tombol picu di samping alat, lalu dekatkan ke tumpukan roll."
+                + (snap.untagged.isEmpty() ? "" : " " + snap.untagged.size() + " roll tanpa tag: pindai labelnya."));
+        setChip(F_MISSING, miss + looseUntagged.size());
+        setChip(F_DONE, ok);
+        setChip(F_EXTRA, last.extra.size());
+        setChip(F_CONFLICT, last.conflict);
+        updateMain();
         if (pickedView != null) updatePicked();
         adapter.rebuild();
-        syncLine(sync);
         if (System.currentTimeMillis() - lastDraftSave > 3000) saveDraft();
+    }
+
+    private void setChip(int i, int n) {
+        ChipTile c = chips[i];
+        c.count.setText(String.valueOf(n));
+        int fg = (i == F_CONFLICT || i == F_EXTRA) && n == 0 ? Ui.MUTED : c.fg;
+        c.count.setTextColor(fg);
+        c.label.setTextColor(fg);
+    }
+
+    /** Pil Online/Offline + baris antrean — hanya digambar ulang bila berubah (hemat baterai). */
+    private void updateNet() {
+        int pending = app.store.countForDoc(kind.code, docId, OutboxItem.PENDING);
+        int bad = app.store.count(OutboxItem.CONFLICT) + app.store.count(OutboxItem.REJECTED);
+        String key = app.online + "|" + pending + "|" + bad;
+        if (key.equals(netKey)) return;
+        netKey = key;
+        Ui.pillTone(netPill, app.online ? Ui.OK : Ui.WARN, app.online ? Ui.OK_SOFT : Ui.WARN_SOFT);
+        netPill.setText(app.online ? "Online" : "Offline");
+        if (pending == 0 && bad == 0) { sync.setVisibility(View.GONE); return; }
+        sync.setVisibility(View.VISIBLE);
+        sync.setText((pending > 0 ? "⟳ " + pending + " kiriman menunggu " + (app.online ? "terkirim…" : "sinyal") : "")
+                + (bad > 0 ? (pending > 0 ? " · " : "") + "! " + bad + " kiriman bermasalah — lihat Antrean kirim" : ""));
+        sync.setTextColor(bad > 0 ? Ui.BAD : Ui.MUTED);
+    }
+
+    /** {roll dokumen baru, tag lain baru} yang belum terkirim — tag lain ikut dikirim sebagai bukti, bukan roll diterima. */
+    private int[] newCounts() {
+        int doc = last.labelsToSend.size(), other = 0;
+        for (String e : last.toSend) { if (snap.byEpc(e) != null) doc++; else other++; }
+        return new int[]{doc, other};
+    }
+
+    /** Satu tombol utama yang menyesuaikan keadaan: Mulai sesi → Kirim N roll → Selesaikan dokumen. */
+    private void updateMain() {
+        if (mainBtn == null || last == null) return;
+        int[] nc = newCounts();
+        int pend = app.store.countForDoc(kind.code, docId, OutboxItem.PENDING);
+        if (snap.needsStart) {
+            actionMode = A_START;
+            mainBtn.set(R.drawable.ic_play, "Mulai sesi").tone(Ui.BRAND, android.graphics.Color.WHITE, 0).enabled(true);
+        } else if (nc[0] > 0) {
+            actionMode = A_SEND;
+            String t = kind.mutatesOnSend ? "Konfirmasi " + nc[0] + " roll " + (kind == TaskKind.PUTAWAY_IN ? "tiba" : "diterima") : "Kirim " + nc[0] + " roll baru";
+            mainBtn.set(R.drawable.ic_send, t).tone(Ui.BRAND, android.graphics.Color.WHITE, 0).enabled(!snap.closed);
+        } else if (nc[1] > 0 && kind.mutatesOnSend) {
+            // Hanya tag lain: tidak ada roll yang diterima. Tag lain ikut terkirim bersama roll dokumen berikutnya.
+            actionMode = A_NONE;
+            mainBtn.set(R.drawable.ic_send, "Belum ada roll dokumen").tone(Ui.BRAND, android.graphics.Color.WHITE, 0).enabled(false);
+        } else if (nc[1] > 0) {
+            actionMode = A_SEND;
+            mainBtn.set(R.drawable.ic_send, "Kirim bukti " + nc[1] + " tag lain").tone(Ui.BRAND, android.graphics.Color.WHITE, 0).enabled(!snap.closed);
+        } else if (kind.needsComplete) {
+            actionMode = A_COMPLETE;
+            if (pend > 0) mainBtn.set(R.drawable.ic_upload, "Mengirim " + pend + " kiriman…").tone(Ui.BRAND, android.graphics.Color.WHITE, 0).enabled(false);
+            else mainBtn.set(R.drawable.ic_check, "Selesaikan dokumen").tone(Ui.OK, android.graphics.Color.WHITE, 0)
+                    .enabled(!snap.closed && !snap.sessionId.isEmpty());
+        } else {
+            actionMode = A_NONE;
+            mainBtn.set(R.drawable.ic_send, pend > 0 ? "Mengirim " + pend + " kiriman…" : "Belum ada roll baru").tone(Ui.BRAND, android.graphics.Color.WHITE, 0).enabled(false);
+        }
+    }
+
+    private void onMain() {
+        if (actionMode == A_START) loadSnapshot(true);
+        else if (actionMode == A_SEND) send();
+        else if (actionMode == A_COMPLETE) complete();
     }
 
     private void onSynced(OutboxItem it, JSONObject res) {
@@ -256,13 +453,16 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             JSONObject sum = res.optJSONObject("summary");
             if ("conflict".equals(st) || "rejected".equals(st)) {
                 JSONObject e = res.optJSONObject("error");
-                Ui.notice(notice, "!", "ERP: " + (e == null ? st : Json.str(e, "message")), Ui.BAD);
+                banner.show(Ui.TONE_BAD, "ERP menolak kiriman: " + (e == null ? st : Json.str(e, "message")));
                 beep(false);
+                buzz(250);
             } else if ("complete".equals(it.type)) {
-                Ui.notice(notice, "✔", "Dokumen diselesaikan ERP — hasil: " + Json.str(res, "result"), Ui.OK);
+                banner.show(Ui.TONE_OK, "Dokumen selesai. Hasil ERP: " + Json.str(res, "result"));
+                app.store.set("last.doc", null);
                 loadSnapshot(false);
             } else {
-                Ui.notice(notice, "✓", "Diterima ERP: " + (sum == null ? "" : sum.toString().replace("\"", "")), Ui.OK);
+                int total = sum == null ? 0 : sum.optInt("total"), bad = sum == null ? 0 : sum.optInt("conflict");
+                banner.show(bad > 0 ? Ui.TONE_WARN : Ui.TONE_OK, total > 0 ? "Terkirim · " + total + " roll diterima ERP" + (bad > 0 ? " · " + bad + " bermasalah" : "") : "Terkirim ke ERP");
                 if (res.optBoolean("snapshot_stale")) loadSnapshot(false);
             }
         });
@@ -272,32 +472,35 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     private void send() {
         if (snap == null || last == null) return;
         if (app.simulation() && !kind.simulationAllowed()) {
-            Ui.alert(this, "Mode simulasi", "Bacaan simulasi tidak boleh memindah stok (" + kind.label + "). Matikan mode simulasi di Diagnostik.");
+            Ui.alert(this, "Mode simulasi", "Bacaan simulasi tidak boleh memindah stok (" + look.name + "). Matikan mode simulasi di Diagnostik.");
             return;
         }
         int miss = last.missing;
-        String msg = last.summary() + (kind.mutatesOnSend ? "\n\nRoll terbaca akan dicatat " + (kind == TaskKind.PUTAWAY_IN ? "TIBA" : "DITERIMA")
-                + " di ERP saat terkirim. Roll yang belum terbaca tetap menunggu (bisa trip berikutnya)." : "")
+        int[] nc = newCounts();
+        String msg = (nc[0] > 0 ? nc[0] + " roll dokumen" + (nc[1] > 0 ? " dan " : "") : "")
+                + (nc[1] > 0 ? nc[1] + " tag lain (bukti, bukan roll dokumen)" : "") + " akan dikirim ke ERP."
+                + (kind.mutatesOnSend ? "\n\nRoll ini langsung dicatat " + (kind == TaskKind.PUTAWAY_IN ? "TIBA" : "DITERIMA")
+                + " di ERP. Roll yang belum terbaca tetap menunggu (bisa trip berikutnya)." : "")
                 + (miss > 0 && !kind.mutatesOnSend ? "\n\n" + miss + " roll belum terbaca — boleh dikirim bertahap." : "");
-        Ui.confirm(this, kind.sendLabel(), msg, "Kirim", this::enqueueBatch);
+        Ui.confirm(this, mainBtn == null ? "Kirim" : mainBtn.label.getText().toString(), msg, "Kirim", this::enqueueBatch);
     }
 
     private void enqueueBatch() {
         ReadAggregator agg = app.scanner.aggregator();
         List<ReadAggregator.Tag> tags = agg.snapshot();
         List<String> epcs = new ArrayList<>(last.toSend), lbls = new ArrayList<>(last.labelsToSend);
-        String reason = "";
         if (!lbls.isEmpty() && (kind == TaskKind.OUTBOUND_SO || kind == TaskKind.OUTBOUND_SAMPLE)) { askLabelReason(epcs, lbls, tags); return; }
-        doEnqueue(tags, epcs, lbls, reason);
+        doEnqueue(tags, epcs, lbls, "");
     }
 
     private void askLabelReason(List<String> epcs, List<String> lbls, List<ReadAggregator.Tag> tags) {
         LinearLayout box = Ui.col(this);
-        Ui.muted(box, "Roll tanpa tag hanya lolos lewat pengecualian supervisor (izin wms.untagged_override).");
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        Ui.muted(box, "Roll tanpa tag hanya lolos bila supervisor menyetujui pengecualian. Tulis alasannya.");
         EditText e = Ui.field(box, "Alasan (min. 5 huruf)", "", InputType.TYPE_CLASS_TEXT);
-        new android.app.AlertDialog.Builder(this).setTitle(lbls.size() + " label roll tanpa tag").setView(box)
+        new android.app.AlertDialog.Builder(this).setTitle(lbls.size() + " roll tanpa tag").setView(box)
                 .setPositiveButton("Kirim", (d, w) -> doEnqueue(tags, epcs, lbls, e.getText().toString().trim()))
-                .setNegativeButton("Tanpa label", (d, w) -> doEnqueue(tags, epcs, new ArrayList<>(), "")).show();
+                .setNegativeButton("Kirim tanpa roll ini", (d, w) -> doEnqueue(tags, epcs, new ArrayList<>(), "")).show();
     }
 
     private void doEnqueue(List<ReadAggregator.Tag> tags, List<String> epcs, List<String> lbls, String reason) {
@@ -322,20 +525,20 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         app.store.audit("Batch " + kind.code + " " + docId + ": " + epcs.size() + " tag, " + lbls.size() + " label (" + made + " kiriman)");
         labels.removeAll(lbls);
         app.store.set(draftKey(), null);
-        Ui.notice(notice, "⟳", made + " kiriman disimpan di HP" + (app.online ? " — mengirim…" : " — terkirim otomatis saat tersambung."), Ui.MUTED);
+        banner.show(Ui.TONE_MUTED, app.online ? "Mengirim ke ERP…" : "Disimpan di HP — terkirim otomatis saat ada sinyal.");
         dirty = true;
         app.requestSync();
     }
 
     private void complete() {
         if (snap == null || last == null) return;
-        String msg = last.summary() + (last.missing > 0 ? "\n\n" + last.missing + " roll BELUM terbaca → hasil ERP 'bermasalah'." : "")
-                + (last.extra.size() > 0 ? "\n" + last.extra.size() + " EPC lebih (bukan dokumen) tercatat." : "")
-                + "\n\nHasil final ditentukan ERP.";
-        Ui.confirm(this, "Selesaikan " + snap.number, msg, "Selesaikan", () -> {
+        String msg = (last.missing > 0 ? last.missing + " roll BELUM terbaca → hasil ERP 'bermasalah'.\n\n" : "Semua roll sudah terbaca.\n\n")
+                + (last.extra.isEmpty() ? "" : last.extra.size() + " tag bukan dokumen ini tercatat.\n\n")
+                + "Hasil akhir ditentukan ERP.";
+        Ui.confirm(this, "Selesaikan " + snap.number + "?", msg, "Selesaikan", () -> {
             OutboxItem it = Outbox.complete(snap, app.who(), System.currentTimeMillis());
             app.store.enqueue(it);
-            Ui.notice(notice, "⟳", "Permintaan selesai disimpan — dikirim setelah semua pindaian diterima ERP.", Ui.MUTED);
+            banner.show(Ui.TONE_MUTED, "Permintaan selesai disimpan — dikirim setelah semua pindaian diterima ERP.");
             app.requestSync();
         });
     }
@@ -343,7 +546,13 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     // ── draf tahan-mati ─────────────────────────────────────────────────────
     private String draftKey() { return "draft." + kind.code + "." + docId; }
 
+    /**
+     * Simpan draf. Ditahan sampai {@link #restoreDraft()} selesai: dulu refresh() dari loadCached() menyimpan pembaca
+     * (masih kosong setelah aplikasi mati, atau berisi tag dokumen LAIN) ke kunci dokumen ini sebelum draf dipulihkan —
+     * draf tahan-mati terhapus / tercampur (temuan uji C5 7 Des 2026).
+     */
     private void saveDraft() {
+        if (!draftRestored) return;
         lastDraftSave = System.currentTimeMillis();
         List<ReadAggregator.Tag> tags = app.scanner.aggregator().snapshot();
         if (tags.isEmpty() && labels.isEmpty()) { app.store.set(draftKey(), null); return; }
@@ -362,24 +571,48 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             agg.restore(Json.str(t, "epc"), t.isNull("rssi") ? null : t.optDouble("rssi"), t.optInt("count", 1), t.optLong("first"), t.optLong("last"), Json.str(t, "tid"));
         }
         for (int i = 0; l != null && i < l.length(); i++) labels.add(l.optString(i));
-        if ((a != null && a.length() > 0) || !labels.isEmpty()) Ui.notice(notice, "↺", "Draf pindai sebelumnya dipulihkan (" + agg.unique() + " tag).", Ui.MUTED);
+        draftRestored = true;
+        restoredTags = agg.unique();
+        dirty = true;
+        if ((a != null && a.length() > 0) || !labels.isEmpty()) banner.show(Ui.TONE_MUTED, "Pindaian sebelumnya dipulihkan (" + agg.unique() + " tag).");
     }
 
-    private void locate(String epc) {
-        if (epc == null || epc.isEmpty()) return;
+    /** Buka Cari roll untuk baris (roll dokumen) atau tag lebih (EPC). */
+    private void locate(Object o) {
+        String epc = null;
         Intent i = new Intent(this, LocateActivity.class);
+        if (o instanceof DocMatcher.RowView) {
+            Snapshot.Row r = ((DocMatcher.RowView) o).row;
+            epc = r.epc;
+            i.putExtra("roll_no", r.rollNo);
+            i.putExtra("product", (r.productName.isEmpty() ? r.sku : r.productName) + (r.qty == null ? "" : " · " + fmtQty(r.qty) + " " + r.unit));
+            i.putExtra("bin", r.binCode);
+        } else if (o instanceof String) {
+            epc = (String) o;
+            i.putExtra("roll_no", "Tag bukan dokumen ini");
+            i.putExtra("product", Epc.display(epc));
+        }
+        if (epc == null || epc.isEmpty()) { banner.show(Ui.TONE_INFO, "Roll ini belum punya tag — tidak bisa dicari dengan sinyal."); return; }
         i.putExtra("epc", epc);
+        i.putExtra("from", look.verb + " " + (snap == null ? "" : snap.number));
         startActivity(i);
+    }
+
+    private static String fmtQty(Double q) {
+        if (q == null) return "";
+        String s = q % 1 == 0 ? String.valueOf(q.longValue()) : String.valueOf(q);
+        return s.replace('.', ',');
     }
 
     // ── potong sampel (identifikasi) ────────────────────────────────────────
     private void buildCutPanel(LinearLayout root) {
         LinearLayout c = Ui.card(this);
         root.addView(c);
+        c.addView(Ui.plain(this, "Roll induk", 14, Ui.INK, 800));
         pickedView = Ui.body(c, "Pindai roll induk (tag terkuat / label).");
-        lengthField = Ui.field(c, "Panjang aktual dipotong", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        lengthField = Ui.field(c, "Panjang yang dipotong", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         reasonField = Ui.field(c, "Alasan bila bukan roll saran FIFO", "", InputType.TYPE_CLASS_TEXT);
-        Ui.button(c, "✂  POTONG (butuh sambungan)", true, v -> cut());
+        Ui.button(c, "Potong sekarang (perlu sinyal)", true, v -> cut());
     }
 
     private String[] picked() {
@@ -399,15 +632,15 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         JSONObject task = snap.task();
         if (lengthField.getText().length() == 0 && task != null) lengthField.setText(task.optString("quantity", ""));
         String[] p = picked();
-        if (p == null) pickedView.setText("Pindai roll induk (tag terkuat / label). Saran FIFO: " + (task == null ? "-" : Json.str(task, "suggested_roll_no")));
+        if (p == null) pickedView.setText("Pindai roll induk. Saran FIFO: " + (task == null ? "-" : Json.str(task, "suggested_roll_no")));
         else pickedView.setText("✓ Roll terpilih: " + p[1] + ("1".equals(p[3]) ? " (saran FIFO)" : " (bukan saran — isi alasan)"));
     }
 
     private void cut() {
         String[] p = picked();
-        if (p == null) { toast("Belum ada roll calon yang terbaca."); return; }
+        if (p == null) { banner.show(Ui.TONE_WARN, "Belum ada roll induk yang terbaca."); return; }
         Double len = Parse.decimal(lengthField.getText().toString());
-        if (len == null || len <= 0) { toast("Panjang potong wajib > 0."); return; }
+        if (len == null || len <= 0) { banner.show(Ui.TONE_WARN, "Isi panjang yang dipotong (lebih dari 0)."); return; }
         String reason = reasonField.getText().toString().trim();
         String id = "k-" + Json.uuid();
         JSONObject body = Json.obj("client_request_id", id, "operator_session_id", app.opSessionId(), "user_id", app.userId(),
@@ -416,14 +649,14 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                 () -> app.api.call("POST", "/api/handheld/tasks/cutting/" + docId + "/cut", body, id, true), res -> {
                     if (!"accepted".equals(Json.str(res, "status"))) { Ui.alert(this, "Ditolak ERP", Json.str(res.optJSONObject("error"), "message")); return; }
                     JSONObject cut = res.optJSONObject("cut");
-                    Ui.confirm(this, "Dipotong", "Roll potongan " + Json.str(cut, "child_roll_no") + " lahir TANPA tag.\nTempel tag baru lalu tulis EPC sekarang?",
+                    Ui.confirm(this, "Berhasil dipotong", "Roll potongan " + Json.str(cut, "child_roll_no") + " belum punya tag.\nTempel tag baru lalu tulis sekarang?",
                             "Tulis tag", () -> {
                                 Intent i = new Intent(this, TagWriteActivity.class);
                                 i.putExtra("code", Json.str(cut, "child_roll_id"));
                                 startActivity(i);
                                 finish();
                             });
-                }, e -> Ui.alert(this, "Potong gagal", e.getMessage())));
+                }, e -> Ui.alert(this, "Potong gagal", friendly(e))));
     }
 
     // ── daftar baris ────────────────────────────────────────────────────────
@@ -432,26 +665,21 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
 
         void rebuild() {
             items.clear();
+            int n = 0;
             if (last != null) {
-                int f = filter == null ? 0 : filter.getSelectedItemPosition();
-                if (f == 0 || f == 3) for (String e : last.extra) items.add(e);
+                if (filterIdx == F_EXTRA) items.addAll(last.extra);
                 for (DocMatcher.RowView v : last.rows) {
-                    if (f == 1 && v.status != DocMatcher.Status.MISSING) continue;
-                    if (f == 2 && (v.status == DocMatcher.Status.MISSING || v.status == DocMatcher.Status.CONFLICT)) continue;
-                    if (f == 3) continue;
-                    if (f == 4 && v.status != DocMatcher.Status.CONFLICT) continue;
-                    items.add(v);
+                    boolean miss = v.status == DocMatcher.Status.MISSING, bad = v.status == DocMatcher.Status.CONFLICT;
+                    if ((filterIdx == F_MISSING && miss) || (filterIdx == F_CONFLICT && bad) || (filterIdx == F_DONE && !miss && !bad)) items.add(v);
                 }
-                if (f == 0 && snap != null) for (JSONObject u : snap.untagged) items.add(u);
+                if (filterIdx == F_MISSING) items.addAll(looseUntagged);
+                n = items.size();
             }
+            String[] heads = {"Belum terbaca", "Sudah terbaca", "Tag lain · bukan dokumen ini", "Bermasalah"};
+            String[] empties = {"Semua roll sudah terbaca.", "Belum ada roll yang terbaca.", "Tidak ada tag lain yang terbaca.", "Tidak ada masalah."};
+            listHead.setText(heads[filterIdx] + " (" + n + ")");
+            listEmpty.setText(last == null ? "Memuat daftar roll…" : empties[filterIdx]);
             notifyDataSetChanged();
-        }
-
-        String epcAt(int i) {
-            Object o = items.get(i);
-            if (o instanceof String) return (String) o;
-            if (o instanceof DocMatcher.RowView) return ((DocMatcher.RowView) o).row.epc;
-            return null;
         }
 
         @Override public int getCount() { return items.size(); }
@@ -460,28 +688,100 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
 
         @Override
         public View getView(int i, View convert, ViewGroup parent) {
-            TextView t = convert instanceof TextView ? (TextView) convert : new TextView(ScanActivity.this);
-            int p = Ui.dp(ScanActivity.this, 8);
-            t.setPadding(p, p, p, p);
-            t.setTextSize(15);
-            Object o = items.get(i);
+            RowHolder h = convert != null && convert.getTag() instanceof RowHolder ? (RowHolder) convert.getTag() : new RowHolder(parent);
+            h.bind(items.get(i));
+            return h.view;
+        }
+    }
+
+    private final class RowHolder {
+        final LinearLayout view;
+        final FrameLayout tile;
+        final ImageView icon;
+        final TextView title, sub, note, find;
+        Object item;
+
+        RowHolder(ViewGroup parent) {
+            view = Ui.row(ScanActivity.this);
+            view.setPadding(Ui.dp(ScanActivity.this, 12), Ui.dp(ScanActivity.this, 9), Ui.dp(ScanActivity.this, 8), Ui.dp(ScanActivity.this, 9));
+            view.setMinimumHeight(Ui.dp(ScanActivity.this, 60));
+            tile = Ui.iconTile(ScanActivity.this, R.drawable.ic_radio, Ui.MUTED, Ui.GREY_SOFT, 34, 18, 10);
+            icon = (ImageView) tile.getChildAt(0);
+            view.addView(tile);
+            LinearLayout tx = Ui.col(ScanActivity.this);
+            tx.setPadding(Ui.dp(ScanActivity.this, 10), 0, Ui.dp(ScanActivity.this, 6), 0);
+            title = Ui.plain(ScanActivity.this, "", 15, Ui.INK, 800);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            sub = Ui.plain(ScanActivity.this, "", 12, Ui.MUTED, 500);
+            sub.setSingleLine(true);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            note = Ui.plain(ScanActivity.this, "", 12, Ui.BAD, 700);
+            tx.addView(title);
+            tx.addView(sub);
+            tx.addView(note);
+            view.addView(tx, Ui.weight(1f));
+            find = Ui.plain(ScanActivity.this, "Cari", 13, Ui.BRAND, 800);
+            find.setGravity(Gravity.CENTER);
+            find.setBackground(Ui.round(ScanActivity.this, Ui.BRAND_SOFT, 999, 0, 0));
+            find.setPadding(Ui.dp(ScanActivity.this, 14), 0, Ui.dp(ScanActivity.this, 14), 0);
+            find.setCompoundDrawablePadding(Ui.dp(ScanActivity.this, 5));
+            android.graphics.drawable.Drawable d = getDrawable(R.drawable.ic_locate);
+            if (d != null) {
+                d = d.mutate();
+                d.setBounds(0, 0, Ui.dp(ScanActivity.this, 16), Ui.dp(ScanActivity.this, 16));
+                d.setTint(Ui.BRAND);
+                find.setCompoundDrawables(d, null, null, null);
+            }
+            find.setFocusable(false);
+            find.setOnClickListener(v -> locate(item));
+            view.addView(find, Ui.lp(-2, Ui.dp(ScanActivity.this, 40)));
+            view.setTag(this);
+        }
+
+        void tone(int res, int fg, int bg) {
+            icon.setImageResource(res);
+            icon.setColorFilter(fg, android.graphics.PorterDuff.Mode.SRC_IN);
+            tile.setBackground(Ui.round(ScanActivity.this, bg, 10, 0, 0));
+        }
+
+        void bind(Object o) {
+            item = o;
+            note.setVisibility(View.GONE);
             if (o instanceof String) {
-                t.setText("+  LEBIH · " + Epc.display((String) o) + "\n   bukan roll dokumen ini (tahan untuk cari)");
-                t.setTextColor(Ui.WARN);
+                tone(R.drawable.ic_tag, Ui.WARN, Ui.WARN_SOFT);
+                title.setText("Tag bukan dokumen ini");
+                sub.setText(Epc.display((String) o));
+                find.setVisibility(View.VISIBLE);
             } else if (o instanceof DocMatcher.RowView) {
                 DocMatcher.RowView v = (DocMatcher.RowView) o;
                 Snapshot.Row r = v.row;
-                String qty = r.qty == null ? "" : " · " + r.qty + " " + r.unit;
-                t.setText(v.status.glyph + "  " + v.status.text.toUpperCase(java.util.Locale.ROOT) + " · " + (r.rollNo.isEmpty() ? Epc.tail(r.epc) : r.rollNo)
-                        + (r.suggested ? " (saran)" : "") + "\n   " + (r.sku.isEmpty() ? r.productName : r.sku) + qty + (r.binCode.isEmpty() ? "" : " · " + r.binCode)
-                        + (v.note.isEmpty() ? "" : "\n   ! " + v.note));
-                t.setTextColor(v.status == DocMatcher.Status.CONFLICT ? Ui.BAD : v.status == DocMatcher.Status.MISSING ? Ui.INK : Ui.OK);
+                String name = r.productName.isEmpty() ? r.sku : r.productName;
+                String detail = name + (r.qty == null ? "" : " · " + fmtQty(r.qty) + " " + r.unit) + (r.binCode.isEmpty() ? "" : " · Rak " + r.binCode);
+                title.setText((r.rollNo.isEmpty() ? "Roll …" + Epc.tail(r.epc) : r.rollNo) + (r.suggested ? " · saran FIFO" : ""));
+                boolean noTag = r.epc.isEmpty() || untaggedNos.contains(r.rollNo.trim().toUpperCase(java.util.Locale.ROOT));
+                switch (v.status) {
+                    case MISSING:
+                        tone(noTag ? R.drawable.ic_tag : R.drawable.ic_radio, Ui.MUTED, Ui.GREY_SOFT);
+                        sub.setText(detail);
+                        if (noTag) { note.setText("Belum bertag — pindai label barcodenya"); note.setTextColor(Ui.WARN); note.setVisibility(View.VISIBLE); }
+                        break;
+                    case READ: tone(R.drawable.ic_check_circle, Ui.OK, Ui.OK_SOFT); sub.setText("Terbaca · " + detail); break;
+                    case QUEUED: tone(R.drawable.ic_upload, Ui.BRAND, Ui.BRAND_SOFT); sub.setText("Menunggu terkirim · " + detail); break;
+                    case DONE: tone(R.drawable.ic_check_circle, Ui.OK, Ui.OK_SOFT); sub.setText("Diterima ERP · " + detail); break;
+                    default: tone(R.drawable.ic_alert, Ui.BAD, Ui.BAD_SOFT); sub.setText(detail); break;
+                }
+                if (!v.note.isEmpty()) { note.setText(v.note); note.setTextColor(Ui.BAD); note.setVisibility(View.VISIBLE); }
+                find.setVisibility(v.status == DocMatcher.Status.MISSING && !r.epc.isEmpty() ? View.VISIBLE : View.GONE);
             } else {
                 JSONObject u = (JSONObject) o;
-                t.setText("▢  TANPA TAG · " + Json.str(u, "roll_no") + (u.optBoolean("resolved") ? " (pengecualian tercatat)" : "") + "\n   " + Json.str(u, "reason"));
-                t.setTextColor(Ui.MUTED);
+                tone(R.drawable.ic_tag, Ui.MUTED, Ui.GREY_SOFT);
+                title.setText(Json.str(u, "roll_no") + " · tanpa tag");
+                sub.setText(u.optBoolean("resolved") ? "Pengecualian sudah tercatat" : "Pindai label barcodenya (tombol di kiri bawah)");
+                String reason = Json.str(u, "reason");
+                if (!reason.isEmpty()) { note.setText(reason); note.setTextColor(Ui.MUTED); note.setVisibility(View.VISIBLE); }
+                find.setVisibility(View.GONE);
             }
-            return t;
         }
     }
 }
