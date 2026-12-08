@@ -550,3 +550,33 @@ async def catalog(ctx: HandheldCtx, q: str = "", limit: int = 3000) -> Dict[str,
     return {"server_time": now_iso(), "count": len(rows), "version": digest([(p["id"], p.get("sku"), p.get("base_unit")) for p in rows])[:16],
             "products": [{k: p.get(k) for k in ("id", "sku", "name", "base_unit", "category")} | (
                 {"superseded_by": str(p["superseded_by"])} if p.get("superseded_by") else {}) for p in rows]}
+
+
+# ─── PT pemilik dokumen (sinyal data seketika) ───────────────────────────────
+# DS-T5 — PT pemilik per jenis: (koleksi, saringan tambahan, field PT), dibaca seperti pemeriksaan cakupan per jenis.
+_OWNER_FIELDS: Dict[str, Tuple[str, Dict[str, Any], Tuple[str, ...]]] = {
+    "putaway_in": ("putaway_orders", {}, ("owner_entity_id",)),                                     # _exp_pa
+    "transfer_in": ("warehouse_transfers", {}, ("entity_id", "source_entity_id", "dest_entity_id")),  # _transfer_doc
+    "outbound_so": ("sales_orders", {}, ("entity_id",)),                                            # doc_guard
+    "outbound_sample": ("sales_orders", {}, ("entity_id",)),                                        # doc_guard
+    "print_verify": ("rfid_print_jobs", {}, ("owner_entity_id",)),                                  # doc_guard
+    "cutting": ("wms_tasks", {"task_subtype": "sample_cut"}, ("entity_id",)),                       # cutting_task
+    "registration": ("cycle_count_sessions", {"mode": "registration"}, ("entity_id",)),            # registration_session
+}
+
+
+async def doc_entities(ctx: HandheldCtx, kind: str, doc_id: str) -> List[str]:
+    """DS-T5 — PT pemilik dokumen tugas untuk tanda sinyal "data seketika" (spec §5.4a aturan 1): handheld tidak punya
+    entitas aktif yang berarti, jadi PT diambil dari dokumennya (transfer antar-PT → kedua PT; opname → `cycle_entities`).
+    Tidak memeriksa cakupan dan tidak melempar: jenis tak dikenal, id cek muat tanpa `~`, atau dokumen tidak ada → `[]`."""
+    doc_id = doc_id or ""
+    if kind == "cycle_count":
+        return await cycle_entities(ctx, doc_id) if await db.warehouses.find_one({"id": doc_id}, {"_id": 1}) else []
+    spec = _OWNER_FIELDS.get(kind)
+    if spec and kind in ("outbound_so", "outbound_sample"):
+        doc_id = doc_id.split("~", 1)[0] if "~" in doc_id else ""
+    if not spec or not doc_id:
+        return []
+    coll, extra, fields = spec
+    d = await db[coll].find_one({"id": doc_id, **extra}, {"_id": 0, **{f: 1 for f in fields}}) or {}
+    return list(dict.fromkeys(v for v in (d.get(f) for f in fields) if isinstance(v, str) and v))

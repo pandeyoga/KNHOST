@@ -4,9 +4,11 @@ tulis EPC sistem (tag baru / ganti tag), Daftar Awal dengan cadangan EPC perangk
 
 Semua data uji dibuat sendiri (site/gudang/roll/tag/dokumen ber-TAG) lalu dibuang; saldo & nomor urut dipulihkan.
 Sesi pengguna demo dibuat langsung di DB (tanpa sandi); pengguna uji ber-sandi acak dibuat & dihapus di sini.
+DS-T5: cek muat & terima transfer juga diuji ujung ke ujung lewat saluran "data seketika" `GET /api/live` (SSE).
 Jalankan TERPISAH (mengaktifkan sementara `wms.location_scope_enforced` di DB uji, dipulihkan di akhir):
   cd /app/backend && python -m pytest -q -p no:cacheprovider -n0 tests/test_prep_g_handheld.py
 """
+import json
 import os
 import secrets
 import sys
@@ -30,6 +32,7 @@ DB = MongoClient(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))[os.en
 TAG = uuid.uuid4().hex[:8]
 T8 = TAG.upper()
 ENT = "ent_ksc"
+ENT_LAIN = "ent_kanda"   # DS-T5: akun yang hanya berizin PT lain tidak boleh menerima sinyal dokumen ENT
 SITE, SITE_X = f"site_TEST_G_{TAG}", f"site_TEST_GX_{TAG}"
 WH_A, WH_B, WH_X, WH_R = (f"wh_TEST_G_{TAG}_{k}" for k in ("a", "b", "x", "reg"))
 DEV_X, DEV_GATE, DEV_B = f"dev_TEST_G_{TAG}_x", f"dev_TEST_G_{TAG}_gate", f"dev_TEST_G_{TAG}_b"
@@ -98,11 +101,12 @@ def world():
                                     "direction": "in" if typ == "gate" else "n/a", "warehouse_id": wh, "enabled": True,
                                     "status": "online", "api_key_hash": hash_device_key(key)})
     users = {}
-    for k, role, sites, whs in (("op", "warehouse", [SITE], [WH_A]), ("opx", "warehouse", [SITE_X], []), ("drv", "driver", [], [])):
+    for k, role, sites, whs, ent in (("op", "warehouse", [SITE], [WH_A], ENT), ("opx", "warehouse", [SITE_X], [], ENT),
+                                     ("drv", "driver", [], [], ENT), ("kd", "warehouse", [], [], ENT_LAIN)):
         pw = secrets.token_urlsafe(14)
         uid = f"usr_TEST_G_{TAG}_{k}"
         DB.users.insert_one({"id": uid, "email": f"uji.g.{k}.{TAG}@contoh.test", "name": f"Uji G {k}", "role": role, "status": "active",
-                             "password_hash": hash_password(pw), "home_entity_id": ENT, "allowed_entity_ids": [ENT],
+                             "password_hash": hash_password(pw), "home_entity_id": ent, "allowed_entity_ids": [ent],
                              "location_site_ids": sites, "location_warehouse_ids": whs, "created_at": "2026-01-01T00:00:00+00:00"})
         users[k] = {"id": uid, "email": f"uji.g.{k}.{TAG}@contoh.test", "pw": pw}
     # Data acuan per Des 2026 hanya ber-satuan kg & yard (tanpa "meter") — pakai produk panjang (meter, lalu yard).
@@ -191,6 +195,50 @@ def expected(user, key, kind, doc_id, **params):
 def code_of(r):
     d = r.json().get("detail")
     return d.get("code") if isinstance(d, dict) else d
+
+
+# ── DS-T5: saluran "data seketika" `GET /api/live` (SSE) ──────────────────────────────────────────────
+def live_open(user, read_s=5):
+    """Buka aliran → (jawaban, event). Kembali setelah `hello` = pelanggan sudah terdaftar di hub. Jeda 0,5 dtk dulu:
+    sinyal tulisan sebelumnya (jendela gabung 250 ms) sudah terbagi, jadi tidak ikut terbaca."""
+    time.sleep(0.5)
+    r = requests.get(f"{API}/live", headers=user, stream=True, timeout=(5, read_s))
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream"), r.text
+    r.encoding = "utf-8"
+    events = sse(r)
+    first = next(events)
+    assert first[0] == "hello", first
+    return r, events
+
+
+def sse(r):
+    """(event, data) per blok SSE; komentar (`: ping`) dilewati."""
+    ev, data = None, None
+    for line in r.iter_lines(decode_unicode=True):
+        if line.startswith(":"):
+            continue
+        if not line:
+            if ev:
+                yield ev, data
+            ev, data = None, None
+        elif line.startswith("event:"):
+            ev = line[6:].strip()
+        elif line.startswith("data:"):
+            data = json.loads(line[5:].strip())
+
+
+def live_wait(events, match, within):
+    """`data` event `change` pertama yang cocok dalam `within` dtk; None bila tidak ada (batas baca habis)."""
+    end = time.monotonic() + within
+    try:
+        for ev, data in events:
+            if time.monotonic() > end:
+                return None
+            if ev == "change" and match(data):
+                return data
+    except requests.RequestException:
+        return None
+    return None
 
 
 # ── 1. Identitas: perangkat + pengguna, binding & penolakan ───────────────────
@@ -318,8 +366,16 @@ def test_transfer_receive(world, device, op):
     small, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"]], op_id=WORLD_OPS["op"], bin_id=f"bin_GA_{TAG}_s")
     assert {i["result"] for i in small.json()["items"]} == {"conflict"} and "tidak cukup" in small.json()["items"][0]["message"]
     assert DB.inventory_rolls.find_one({"id": rs[0]["id"]})["status"] == "in_transit_transfer", "rak ditolak → tidak ada roll diterima"
-    r, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"], epc(8888)], op_id=WORLD_OPS["op"],
-                 bin_id=f"bin_GA_{TAG}_b")
+    stream, events = live_open(op)   # DS-T5: operator ber-PT ENT (PT transfer ini)
+    try:
+        r, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"], epc(8888)], op_id=WORLD_OPS["op"],
+                     bin_id=f"bin_GA_{TAG}_b")
+        assert r.status_code == 200, r.text
+        ev = live_wait(events, lambda d: tid in d["ids"], 3)
+    finally:
+        stream.close()
+    assert ev and "transfers" in ev["topics"] and ev["exact"] and ENT in ev["entity_ids"] and ev["kind"] == "transfer_in", \
+        f"terima transfer → sinyal ber-PT transfer dalam 3 dtk: {ev}"
     res = r.json()
     by = {i["ref"]: i["result"] for i in res["items"]}
     assert by == {rs[0]["epc"]: "received", rs[1]["epc"]: "received", epc(8888): "extra"}, res
@@ -368,8 +424,20 @@ def test_loading_check(world, device, op):
     requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "outbound_so", "doc_id": doc, "active": False}, timeout=30)
     cid = f"c-{uuid.uuid4()}"
     body = {"client_request_id": cid, "session_id": sid, "operator_session_id": WORLD_OPS["op"]}
-    c = requests.post(f"{HH}/tasks/outbound_so/{doc}/complete", headers=hdr(op, device["key"]), json=body, timeout=60)
-    assert c.status_code == 200 and c.json()["result"] == "with_issues" and c.json()["session"]["missing"] == 1, c.text
+    # DS-T5: aliran operator (PT SO) menerima sinyal tepat; aliran akun yang hanya berizin PT lain tidak.
+    stream, events = live_open(op)
+    lain, lain_events = live_open(session_for(world["users"]["kd"]["email"]), read_s=2)
+    try:
+        c = requests.post(f"{HH}/tasks/outbound_so/{doc}/complete", headers=hdr(op, device["key"]), json=body, timeout=60)
+        assert c.status_code == 200 and c.json()["result"] == "with_issues" and c.json()["session"]["missing"] == 1, c.text
+        ev = live_wait(events, lambda d: doc in d["ids"] and d["topics"] != ["presence"], 3)
+        bocor = live_wait(lain_events, lambda d: doc in d["ids"] or ENT in d["entity_ids"], 2)
+    finally:
+        stream.close()
+        lain.close()
+    assert ev and "outbound" in ev["topics"] and ev["exact"] and ENT in ev["entity_ids"] and ev["kind"] == "outbound_so", \
+        f"selesai cek muat → sinyal ber-PT SO dalam 3 dtk: {ev}"
+    assert bocor is None, f"akun PT lain menerima sinyal SO ini: {bocor}"
     again = requests.post(f"{HH}/tasks/outbound_so/{doc}/complete", headers=hdr(op, device["key"]), json=body, timeout=60).json()
     assert again["replay"] and again["result"] == "with_issues"
     assert (DB.sales_orders.find_one({"id": so}).get("loading_checks") or {}).get(WH_A, {}).get("result") == "with_issues"

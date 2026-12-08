@@ -7,11 +7,13 @@ Identitas:
   * `/devices*` — admin/supervisor ERP (sesi pengguna saja): registri, key, cabut, profil, jejak pakai.
 Mutasi idempoten lewat ID klien (`client_batch_id` / `client_request_id`, atau header `Idempotency-Key`).
 """
+import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+import live_context
 from dependencies import audit, require_permission
 from services import handheld_core as core
 from services import handheld_devices as devs
@@ -21,6 +23,7 @@ from services import handheld_tasks as tasks
 from services import live_stream
 
 router = APIRouter(prefix="/api/handheld", tags=["handheld"])
+logger = logging.getLogger(__name__)
 
 
 class AppVersionIn(BaseModel):
@@ -145,6 +148,19 @@ def _key(request: Request, body_key: str) -> str:
     return (body_key or request.headers.get("Idempotency-Key") or "").strip()
 
 
+async def _tandai(ctx: core.HandheldCtx, kind: str, doc_id: str, out: Dict[str, Any]) -> Dict[str, Any]:
+    """DS-T5 — tanda PT pemilik dokumen untuk sinyal "data seketika" (spec §5.4a aturan 1, wajib di semua tulisan handheld:
+    PT rumah operator bukan PT dokumen). Hasil final ditolak/konflik (HTTP 200, tidak ada yang berubah) tidak ditandai →
+    sinyal umum. Galat membaca PT tidak menggagalkan permintaan — tulisannya sudah terjadi."""
+    if live_context.current() is None or out.get("status") in ("rejected", "conflict"):
+        return out
+    try:
+        live_context.mark(entity_ids=await tasks.doc_entities(ctx, kind, doc_id), ids=[doc_id], kind=kind)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[live] tanda PT handheld %s/%s gagal diabaikan: %s", kind, doc_id, exc)
+    return out
+
+
 # ─── Perangkat ────────────────────────────────────────────────────────────────
 @router.get("/device/config")
 async def device_config(request: Request, app_version: str = "") -> Dict[str, Any]:
@@ -196,7 +212,8 @@ async def presence_touch(payload: PresenceIn, request: Request) -> Dict[str, Any
     """Penanda "sedang dikerjakan" (bukan kunci): alat memanggil saat dokumen dibuka, berkala, dan saat ditutup."""
     from services import handheld_presence as presence
     ctx = await core.kind_context(request, payload.kind)
-    return await presence.touch(ctx, payload.kind, payload.doc_id, payload.active)
+    return await _tandai(ctx, payload.kind, payload.doc_id,
+                         await presence.touch(ctx, payload.kind, payload.doc_id, payload.active))
 
 
 @router.get("/live")
@@ -248,7 +265,7 @@ async def post_batch(payload: BatchIn, request: Request) -> Dict[str, Any]:
     ctx = await core.kind_context(request, payload.kind)
     body = payload.model_dump()
     body["client_batch_id"] = _key(request, payload.client_batch_id)
-    return await sync.submit_batch(ctx, body)
+    return await _tandai(ctx, payload.kind, payload.doc_id, await sync.submit_batch(ctx, body))
 
 
 @router.post("/tasks/{kind}/{doc_id}/complete")
@@ -256,7 +273,7 @@ async def complete(kind: str, doc_id: str, payload: RequestIn, request: Request)
     ctx = await core.kind_context(request, kind)
     body = payload.model_dump()
     body["client_request_id"] = _key(request, payload.client_request_id)
-    return await sync.complete(ctx, kind, doc_id, body)
+    return await _tandai(ctx, kind, doc_id, await sync.complete(ctx, kind, doc_id, body))
 
 
 @router.post("/tasks/cutting/{task_id}/cut")
@@ -264,7 +281,7 @@ async def cut(task_id: str, payload: CutIn, request: Request) -> Dict[str, Any]:
     ctx = await core.kind_context(request, "cutting")
     body = payload.model_dump()
     body["client_request_id"] = _key(request, payload.client_request_id)
-    return await sync.cut(ctx, task_id, body)
+    return await _tandai(ctx, "cutting", task_id, await sync.cut(ctx, task_id, body))
 
 
 # ─── Roll, tag & tulis EPC ────────────────────────────────────────────────────
