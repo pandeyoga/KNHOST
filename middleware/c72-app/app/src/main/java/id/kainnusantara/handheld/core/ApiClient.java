@@ -50,6 +50,12 @@ public final class ApiClient {
         }
     }
 
+    /** Jawaban HTTP non-2xx saat membuka aliran (mis. 401/403 pada {@code /api/handheld/live}). */
+    public static final class HttpStatusException extends IOException {
+        public final int status;
+        public HttpStatusException(int status) { super("ERP HTTP " + status); this.status = status; }
+    }
+
     private final Transport transport;
     private final Credentials creds;
     private final ClockSync clock;
@@ -126,6 +132,24 @@ public final class ApiClient {
         return call("POST", "/api/handheld/session/end", Json.obj("operator_session_id", opSessionId, "reason", reason), null, true);
     }
     public JSONObject me() throws ApiException { return call("GET", "/api/handheld/me", null, null, true); }
+
+    // ── Aliran seketika (SSE) ───────────────────────────────────────────────
+    public String liveUrl(String topics) {
+        String base = creds.baseUrl() == null ? "" : creds.baseUrl().replaceAll("/+$", "");
+        return base + "/api/handheld/live?topics=" + q(topics);
+    }
+
+    /** Header aliran: dua identitas + {@code Accept: text/event-stream}; {@code LOGIN_REQUIRED} bila belum login operator. */
+    public Map<String, String> liveHeaders() throws ApiException {
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Accept", "text/event-stream");
+        String dk = creds.deviceKey();
+        if (dk != null && !dk.isEmpty()) h.put("X-Device-Key", dk);
+        String t = creds.userToken();
+        if (t == null || t.isEmpty()) throw new ApiException(401, "LOGIN_REQUIRED", "Belum login operator.", false, 0);
+        h.put("Authorization", "Bearer " + t);
+        return h;
+    }
 
     // ── Tugas ───────────────────────────────────────────────────────────────
     public JSONObject summary() throws ApiException { return call("GET", "/api/handheld/tasks/summary", null, null, true); }
@@ -226,7 +250,38 @@ public final class ApiClient {
         private final int connectMs, readMs;
         private final boolean allowCleartext;
 
-        public HttpTransport(int connectMs, int readMs, boolean allowCleartext) { this.connectMs = connectMs; this.readMs = readMs; this.allowCleartext = allowCleartext; }
+        private final int streamReadMs;
+
+        public HttpTransport(int connectMs, int readMs, boolean allowCleartext) { this(connectMs, readMs, allowCleartext, 45000); }
+
+        /** {@code streamReadMs}: batas diam aliran SSE (klien putus bila selama itu tanpa byte; bawaan 45 dtk). */
+        public HttpTransport(int connectMs, int readMs, boolean allowCleartext, int streamReadMs) {
+            this.connectMs = connectMs; this.readMs = readMs; this.allowCleartext = allowCleartext; this.streamReadMs = streamReadMs;
+        }
+
+        /** Buka aliran GET (SSE). Non-2xx → {@link HttpStatusException}. Menutup aliran juga memutus sambungan. */
+        public InputStream openStream(String url, Map<String, String> headers) throws IOException {
+            URL u = new URL(url);
+            if (!"https".equalsIgnoreCase(u.getProtocol()) && !(allowCleartext && "http".equalsIgnoreCase(u.getProtocol())))
+                throw new IOException("Hanya HTTPS yang diizinkan (" + u.getProtocol() + ")");
+            final HttpURLConnection c = (HttpURLConnection) u.openConnection();
+            try {
+                c.setConnectTimeout(connectMs); c.setReadTimeout(streamReadMs); c.setInstanceFollowRedirects(false); c.setRequestMethod("GET");
+                for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
+                int status = c.getResponseCode();
+                if (status < 200 || status >= 300) throw new HttpStatusException(status);
+                final InputStream in = c.getInputStream();
+                return new java.io.FilterInputStream(in) {
+                    @Override public void close() throws IOException {
+                        c.disconnect();
+                        try { super.close(); } catch (IOException ignored) { }
+                    }
+                };
+            } catch (IOException | RuntimeException e) {
+                c.disconnect();
+                throw e;
+            }
+        }
 
         @Override
         public Response send(String method, String url, Map<String, String> headers, byte[] body) throws IOException {

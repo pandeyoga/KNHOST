@@ -34,6 +34,21 @@ public enum TaskKind {
         return null;
     }
 
+    /** Topik aliran seketika untuk jenis tugas (kode jenis → topik server); null bila tidak dikenal. */
+    public static String liveTopic(String kind) {
+        if (kind == null) return null;
+        switch (kind) {
+            case "putaway_in": return "putaway-orders";
+            case "transfer_in": return "transfers";
+            case "outbound_so": case "outbound_sample": return "outbound";
+            case "cycle_count": return "cycle-count";
+            case "print_verify": return "rfid";
+            case "registration": return "handheld";
+            case "cutting": return "wms";
+            default: return null;
+        }
+    }
+
     /** Simulasi radio hanya boleh untuk sesi bukti (server mencatatnya "simulated"); tidak untuk mutasi stok. */
     public boolean simulationAllowed() { return needsComplete; }
 

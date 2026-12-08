@@ -1,0 +1,234 @@
+package id.kainnusantara.handheld.core;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
+
+/** Tes host klien SSE seketika: pengurai, sambung ulang + Last-Event-ID, bye, 401, batas diam, jeda, topik. */
+public final class LiveTest {
+    static void check(boolean ok, String label) {
+        if (!ok) throw new AssertionError("GAGAL: " + label);
+        System.out.println("PASS " + label);
+    }
+
+    interface Script { void run(int conn, HttpExchange ex, OutputStream out) throws Exception; }
+
+    static void write(OutputStream o, String s) throws IOException { o.write(s.getBytes(StandardCharsets.UTF_8)); o.flush(); }
+
+    static boolean waitFor(BooleanSupplier c, long ms) throws InterruptedException {
+        long end = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < end) { if (c.getAsBoolean()) return true; Thread.sleep(10); }
+        return c.getAsBoolean();
+    }
+
+    static final class Rec implements LiveClient.Sink {
+        final List<String> status = Collections.synchronizedList(new ArrayList<>());
+        final List<JSONObject> signals = Collections.synchronizedList(new ArrayList<>());
+        volatile int resyncs;
+        volatile boolean throwOnSignal;
+        public void onSignal(JSONObject c) { signals.add(c); if (throwOnSignal) throw new IllegalStateException("sink rusak"); }
+        public void onResync() { resyncs++; }
+        public void onStatus(String s) { status.add(s); }
+    }
+
+    static final class Fixture {
+        final HttpServer srv;
+        final List<String> heads = Collections.synchronizedList(new ArrayList<>());
+        final List<String> uris = Collections.synchronizedList(new ArrayList<>());
+        volatile int conns;
+        Fixture(Script s) throws IOException {
+            srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            srv.setExecutor(Executors.newCachedThreadPool(r -> { Thread t = new Thread(r); t.setDaemon(true); return t; }));
+            srv.createContext("/", ex -> {
+                int n = ++conns;
+                uris.add(ex.getRequestURI().toString());
+                heads.add("dk=" + ex.getRequestHeaders().getFirst("X-Device-Key") + " auth=" + ex.getRequestHeaders().getFirst("Authorization")
+                        + " acc=" + ex.getRequestHeaders().getFirst("Accept") + " lei=" + ex.getRequestHeaders().getFirst("Last-Event-ID"));
+                try {
+                    s.run(n, ex, null);
+                } catch (Exception e) { /* klien memutus */ } finally { ex.close(); }
+            });
+            srv.start();
+        }
+        String base() { return "http://127.0.0.1:" + srv.getAddress().getPort(); }
+        void sse(HttpExchange ex) throws IOException {
+            ex.getResponseHeaders().add("Content-Type", "text/event-stream");
+            ex.sendResponseHeaders(200, 0);
+        }
+    }
+
+    static ApiClient api(String base, String token) {
+        return new ApiClient(new ApiClient.HttpTransport(3000, 3000, true), new ApiClient.Credentials() {
+            public String baseUrl() { return base; }
+            public String deviceKey() { return "dk_uji"; }
+            public String userToken() { return token; }
+        }, null, () -> 0);
+    }
+
+    static LiveClient client(Fixture f, ApiClient api, Rec rec, List<Long> sleeps, int streamReadMs) {
+        ApiClient.HttpTransport t = new ApiClient.HttpTransport(3000, 3000, true, streamReadMs);
+        return new LiveClient(t::openStream, api, rec, ms -> { sleeps.add(ms); }, new Random(7), "wms,outbound");
+    }
+
+    public static void main(String[] a) {
+        try {
+            run();
+            System.exit(0);
+        } catch (Throwable t) {
+            t.printStackTrace();
+            System.exit(1); // server uji berutas non-daemon: tanpa ini JVM menggantung saat gagal
+        }
+    }
+
+    static void run() throws Exception {
+        // ── pengurai ────────────────────────────────────────────────────────
+        List<String> ev = new ArrayList<>();
+        LiveStream ls = new LiveStream((e, id, d) -> ev.add(e + "|" + id + "|" + d));
+        for (String l : new String[]{": ping", "event: change", "id: 7", "data: {\"a\":1,", "data: \"b\":2}", "", "event: hello", "data:{\"x\":1}", "", "data: tanpa-nama", ""})
+            ls.line(l);
+        check(ev.size() == 4 && ev.get(0).equals("ping|null|null"), "urai: komentar → ping");
+        check(ev.get(1).equals("change|7|{\"a\":1,\n\"b\":2}"), "urai: data multi-baris digabung \\n, id ikut event");
+        check(ev.get(2).equals("hello|null|{\"x\":1}"), "urai: 'data:' tanpa spasi; id tidak bocor ke event berikut");
+        check(ev.get(3).equals("message|null|tanpa-nama"), "urai: event tanpa nama = message");
+
+        // ── backoff & topik ─────────────────────────────────────────────────
+        long[][] rng = {{800, 1200}, {1600, 2400}, {4000, 6000}, {8000, 12000}, {24000, 36000}, {24000, 36000}};
+        Random rr = new Random(1);
+        boolean okB = true;
+        for (int i = 0; i < 200; i++) for (int at = 0; at < 6; at++) { long v = LiveClient.backoffMs(at, rr); okB &= v >= rng[at][0] && v <= rng[at][1]; }
+        check(okB, "backoffMs percobaan 0..5 dalam rentang ±20 %");
+        check("putaway-orders".equals(TaskKind.liveTopic("putaway_in")) && "transfers".equals(TaskKind.liveTopic("transfer_in"))
+                && "outbound".equals(TaskKind.liveTopic("outbound_so")) && "outbound".equals(TaskKind.liveTopic("outbound_sample"))
+                && "cycle-count".equals(TaskKind.liveTopic("cycle_count")) && "rfid".equals(TaskKind.liveTopic("print_verify"))
+                && "handheld".equals(TaskKind.liveTopic("registration")) && "wms".equals(TaskKind.liveTopic("cutting")), "liveTopic tujuh jenis (delapan kode)");
+
+        // ── hello → live, change, tutup → sambung ulang + Last-Event-ID, hello kedua → resync, bye auth → off ──
+        Fixture f1 = new Fixture((n, ex, o) -> {
+            f1ref[0].sse(ex);
+            OutputStream out = ex.getResponseBody();
+            if (n == 1) {
+                write(out, "event: hello\ndata: {\"seq\": 5, \"resync\": false, \"hea");   // terpotong antar-baca
+                Thread.sleep(80);
+                write(out, "rtbeat_s\": 20}\n\n: ping\n\nevent: change\nid: 6\ndata: {\"seq\":6,\"topics\":[\"outbound\"],\"exact\":false}\n\n");
+                Thread.sleep(80);
+            } else {
+                write(out, "event: hello\ndata: {\"seq\": 6, \"resync\": false, \"heartbeat_s\": 20}\n\n");
+                Thread.sleep(80);
+                write(out, "event: bye\ndata: {\"reason\": \"auth\"}\n\n");
+            }
+        });
+        f1ref[0] = f1;
+        Rec r1 = new Rec();
+        List<Long> sl1 = Collections.synchronizedList(new ArrayList<>());
+        LiveClient c1 = client(f1, api(f1.base(), "tok"), r1, sl1, 45000);
+        c1.start(); c1.start();
+        check(waitFor(() -> r1.status.contains("off"), 6000), "alur: berakhir 'off' setelah bye auth");
+        Thread.sleep(200);
+        check(r1.status.equals(List.of("connecting", "live", "connecting", "live", "off")), "status: connecting→live→connecting→live→off, tanpa duplikat: " + r1.status);
+        check(f1.conns == 2, "bye auth: tanpa sambung ulang (2 koneksi, start() idempoten)");
+        check(r1.signals.size() == 1 && r1.signals.get(0).getJSONArray("topics").getString(0).equals("outbound"), "change → onSignal berisi topics outbound");
+        check(f1.heads.get(0).contains("lei=null") && f1.heads.get(1).contains("lei=6"), "sambung ulang membawa Last-Event-ID = id terakhir");
+        check(r1.resyncs == 1, "hello kedua → onResync (hello pertama tidak)");
+        check(sl1.size() == 1 && sl1.get(0) >= 800 && sl1.get(0) <= 1200, "jeda sambung ulang pertama ≈ 1 dtk ±20 %");
+        check(f1.heads.get(0).contains("dk=dk_uji") && f1.heads.get(0).contains("auth=Bearer tok") && f1.heads.get(0).contains("acc=text/event-stream"),
+                "header: X-Device-Key + Bearer + Accept SSE");
+        check(f1.uris.get(0).equals("/api/handheld/live?topics=wms%2Coutbound"), "URL: topics ter-encode");
+
+        // ── hello resync:true → onResync pada hello pertama; sink melempar tidak mematikan loop ──
+        Fixture f2 = new Fixture((n, ex, o) -> {
+            f2ref[0].sse(ex);
+            OutputStream out = ex.getResponseBody();
+            write(out, "event: hello\ndata: {\"seq\": 9, \"resync\": true, \"heartbeat_s\": 20}\n\n");
+            write(out, "event: change\nid: 10\ndata: {\"seq\":10,\"topics\":[\"wms\"]}\n\nevent: change\nid: 11\ndata: {\"seq\":11,\"topics\":[\"wms\"]}\n\n");
+            Thread.sleep(150);
+            write(out, "event: bye\ndata: {\"reason\": \"disabled\"}\n\n");
+        });
+        f2ref[0] = f2;
+        Rec r2 = new Rec(); r2.throwOnSignal = true;
+        List<Long> sl2 = Collections.synchronizedList(new ArrayList<>());
+        Thread[] gate = new Thread[1];
+        ApiClient.HttpTransport t2 = new ApiClient.HttpTransport(3000, 3000, true, 45000);
+        LiveClient c2 = new LiveClient(t2::openStream, api(f2.base(), "tok"), r2, ms -> { sl2.add(ms); throw new InterruptedException(); }, new Random(3), "wms");
+        c2.start();
+        check(waitFor(() -> sl2.size() == 1, 6000), "bye disabled → tidur 300000 ms");
+        check(sl2.get(0) == 300000L && r2.resyncs == 1 && r2.signals.size() == 2, "resync:true di hello pertama; sink melempar tidak mematikan loop (2 sinyal)");
+        check(r2.status.contains("off"), "bye disabled → status off");
+
+        // ── 401 → off tanpa sambung ulang; 403 sama ─────────────────────────
+        Fixture f3 = new Fixture((n, ex, o) -> {
+            byte[] b = "{\"detail\":\"x\"}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(401, b.length);
+            ex.getResponseBody().write(b);
+        });
+        Rec r3 = new Rec();
+        List<Long> sl3 = Collections.synchronizedList(new ArrayList<>());
+        LiveClient c3 = client(f3, api(f3.base(), "tok"), r3, sl3, 45000);
+        c3.start();
+        check(waitFor(() -> r3.status.contains("off"), 4000), "HTTP 401 → off");
+        Thread.sleep(150);
+        check(f3.conns == 1 && sl3.isEmpty(), "HTTP 401: tanpa sambung ulang");
+
+        // ── tanpa token operator → LOGIN_REQUIRED → off, tanpa membuka koneksi ──
+        Rec r4 = new Rec();
+        LiveClient c4 = client(f3, api(f3.base(), ""), r4, new ArrayList<>(), 45000);
+        int before = f3.conns;
+        c4.start();
+        check(waitFor(() -> r4.status.contains("off"), 3000) && f3.conns == before, "tanpa token operator: off, tidak ada koneksi");
+        try { api("http://x", "").liveHeaders(); check(false, "liveHeaders harus melempar"); }
+        catch (ApiClient.ApiException e) { check("LOGIN_REQUIRED".equals(e.code), "liveHeaders: LOGIN_REQUIRED tanpa token"); }
+
+        // ── server diam → batas baca → sambung ulang ────────────────────────
+        Fixture f5 = new Fixture((n, ex, o) -> {
+            f5ref[0].sse(ex);
+            OutputStream out = ex.getResponseBody();
+            write(out, "event: hello\ndata: {\"seq\": 1, \"resync\": false, \"heartbeat_s\": 20}\n\n");
+            if (n == 1) Thread.sleep(3000);
+            else write(out, "event: bye\ndata: {\"reason\": \"auth\"}\n\n");
+        });
+        f5ref[0] = f5;
+        Rec r5 = new Rec();
+        List<Long> sl5 = Collections.synchronizedList(new ArrayList<>());
+        LiveClient c5 = client(f5, api(f5.base(), "tok"), r5, sl5, 400);
+        c5.start();
+        check(waitFor(() -> r5.status.contains("off"), 6000), "diam melewati batas baca → putus, sambung ulang");
+        check(f5.conns == 2 && sl5.size() == 1 && r5.resyncs == 1, "batas baca: 2 koneksi, 1 jeda, hello kedua → resync");
+
+        // ── stop() menutup aliran, status off; start() lagi berfungsi ───────
+        Fixture f6 = new Fixture((n, ex, o) -> {
+            f6ref[0].sse(ex);
+            OutputStream out = ex.getResponseBody();
+            write(out, "event: hello\ndata: {\"seq\": 1, \"resync\": false, \"heartbeat_s\": 20}\n\n");
+            Thread.sleep(5000);
+        });
+        f6ref[0] = f6;
+        Rec r6 = new Rec();
+        LiveClient c6 = client(f6, api(f6.base(), "tok"), r6, new ArrayList<>(), 45000);
+        c6.start();
+        check(waitFor(() -> r6.status.contains("live"), 4000), "stop: sebelumnya live");
+        long t0 = System.currentTimeMillis();
+        c6.stop();
+        check("off".equals(r6.status.get(r6.status.size() - 1)), "stop → status off");
+        Thread.sleep(300);
+        check(f6.conns == 1 && System.currentTimeMillis() - t0 < 2500, "stop: tidak sambung ulang, kembali cepat");
+        r6.status.clear();
+        c6.start();
+        check(waitFor(() -> f6.conns == 2 && r6.status.contains("live"), 4000), "start() setelah stop() menyambung lagi");
+        c6.stop();
+        for (Thread t : Thread.getAllStackTraces().keySet()) if ("kn-live".equals(t.getName())) check(t.isDaemon(), "utas kn-live daemon");
+    }
+
+    static final Fixture[] f1ref = new Fixture[1], f2ref = new Fixture[1], f5ref = new Fixture[1], f6ref = new Fixture[1];
+}
