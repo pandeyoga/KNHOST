@@ -41,6 +41,7 @@ const soStatusText = (o) => [stageMeta(getStage(o))?.label, ...(getSubStatus(o) 
  */
 export function useAppActions(state) {
   const permVersion = useRef(0); // AUTH-05 — versi matriks izin yang terakhir dibaca
+  const notifPages = useRef(1);  // DS-T8 — jumlah halaman lonceng yang sudah dimuat ("Muat lagi")
   // PK-12 — setujui tagihan vendor dari notifikasi (memposting hutang) ber-Idempotency-Key.
   const billApproveIntent = useIntentKey("vbapn");
   const {
@@ -215,8 +216,11 @@ export function useAppActions(state) {
       setTemplates(tpls.data);
       setUoms(uomResp.data);
       setEntities(Array.isArray(entResp.data) ? entResp.data : []);
-      setNotifications(Array.isArray(notifResp.data?.items) ? notifResp.data.items : []);
-      setNotifMeta?.({ page: notifResp.data?.page || 1,
+      const notifItems = Array.isArray(notifResp.data?.items) ? notifResp.data.items : [];
+      setNotifications(notifItems);
+      sirenOnNewAlarms(notifItems);   // DS-T8 — baseline sirine: muat ulang seketika pertama hanya membunyikan alarm BARU
+      notifPages.current = notifResp.data?.page || 1;
+      setNotifMeta?.({ page: notifPages.current,
                        total: notifResp.data?.total || 0,
                        has_more: Boolean(notifResp.data?.has_more) });
       setUnreadCount(unreadResp.data?.count || 0);
@@ -733,8 +737,10 @@ export function useAppActions(state) {
   // berikutnya, sementara lencana menghitung SEMUA yang belum dibaca — begitu kotak
   // melewati 100 pesan, angka di lencana tak lagi bisa dibuktikan dari layar.
   const NOTIF_PAGE_SIZE = 20;
-  const loadNotifications = useCallback(async () => {
-    const params = { page: 1, page_size: NOTIF_PAGE_SIZE };
+  // DS-T8 (putusan 12) — `{keepPages: true}` (jalur seketika): halaman "Muat lagi" tetap (≤ 200 baris = batas server).
+  const loadNotifications = useCallback(async (opts) => {
+    const pages = opts?.keepPages === true ? Math.min(Math.max(1, notifPages.current), 200 / NOTIF_PAGE_SIZE) : 1;
+    const params = { page: 1, page_size: NOTIF_PAGE_SIZE * pages };
     if (selectedEntity && selectedEntity !== "all") params.entity_id = selectedEntity;
     const eq = (selectedEntity && selectedEntity !== "all") ? `?entity_id=${selectedEntity}` : "";
     try {
@@ -745,7 +751,8 @@ export function useAppActions(state) {
       const items = Array.isArray(n.data?.items) ? n.data.items : [];
       setNotifications(items);
       sirenOnNewAlarms(items);   // sirine kepala gudang — alarm gate MERAH baru
-      setNotifMeta?.({ page: n.data?.page || 1, total: n.data?.total || items.length,
+      notifPages.current = pages > 1 ? pages : (n.data?.page || 1);
+      setNotifMeta?.({ page: notifPages.current, total: n.data?.total || items.length,
                        has_more: Boolean(n.data?.has_more) });
       setUnreadCount(u.data?.count || 0);
     } catch (_) { /* silent */ }
@@ -763,7 +770,8 @@ export function useAppActions(state) {
         const seen = new Set(prev.map((n) => n.id));
         return [...prev, ...items.filter((n) => !seen.has(n.id))];
       });
-      setNotifMeta?.({ page: res.data?.page || nextPage,
+      notifPages.current = res.data?.page || nextPage;
+      setNotifMeta?.({ page: notifPages.current,
                        total: res.data?.total || 0,
                        has_more: Boolean(res.data?.has_more) });
     } catch (_) { /* silent */ }

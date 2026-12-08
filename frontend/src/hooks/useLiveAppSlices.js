@@ -6,19 +6,19 @@
 //   render (efek selalu berjalan sesudahnya); `setAuthToken` di sini idempoten dan menjaga urutan itu tetap benar walau
 //   hook ini dipanggil di tempat lain.
 // * Sinyal memuat ulang per IRISAN, tidak pernah `loadAll` (dasbor ±1 MB): `notifications` → lonceng (daftar + jumlah
-//   belum dibaca, PT aktif); `wms`/`inventory` → tugas & mutasi gudang, hanya untuk pemegang izin `wms.view`.
+//   belum dibaca, PT aktif) dengan halaman "Muat lagi" yang sudah dimuat tetap dipertahankan (`keepPages`).
+// * Tinjauan (putusan 11): tugas & mutasi gudang App (`/wms/tasks`, `/inventory/movements`) TIDAK dimuat ulang oleh
+//   sinyal. Datanya berat, tidak ada layar yang menampilkannya, dan topik `wms` berbunyi di hampir setiap penulisan
+//   gudang. Layar gudang memuat datanya sendiri dan ikut sinyal per layar (spec §5.8).
 import { useEffect } from "react";
 
 import { setAuthToken } from "../services/apiClient";
 import { liveClient } from "../services/live/liveClient";
-import { can } from "../config/roles";
 import { useLive } from "./useLive";
-import { loadWmsSlice } from "./appSliceLoaders";
 
 const TOPIK_LONCENG = ["notifications"];
-const TOPIK_GUDANG = ["wms", "inventory"];
 
-export function useLiveAppSlices({ token, user, actions, setMovements, setTasks }) {
+export function useLiveAppSlices({ token, actions }) {
   useEffect(() => {
     if (!token) return undefined;
     setAuthToken(token);
@@ -26,10 +26,7 @@ export function useLiveAppSlices({ token, user, actions, setMovements, setTasks 
     return () => { liveClient.stop(); };
   }, [token]);
 
-  const bersesi = Boolean(token);
-  useLive(TOPIK_LONCENG, () => actions?.loadNotifications?.(), { enabled: bersesi });
-  useLive(TOPIK_GUDANG, () => loadWmsSlice({ permissions: user?.permissions, setMovements, setTasks }),
-    { enabled: bersesi && can(user?.permissions, "wms", "view") });
+  useLive(TOPIK_LONCENG, () => actions?.loadNotifications?.({ keepPages: true }), { enabled: Boolean(token) });
 }
 
 export default useLiveAppSlices;

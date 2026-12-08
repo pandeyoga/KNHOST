@@ -26,6 +26,8 @@ export const LIVE_FRESH_MS = 3000;
 /** Batas aman satu panggilan `onChange` ber-promise: lewat ini dianggap selesai supaya permintaan yang menggantung tidak
  *  menahan muat ulang berikutnya selamanya (hasil lambatnya tetap diabaikan `reqSeq` di pemanggil). */
 export const LIVE_CALL_TIMEOUT_MS = 30000;
+/** Polling cadangan selama saluran "live" (spec §5.10: 5 menit); saat tidak tersambung layar memakai iramanya sendiri. */
+export const LIVE_FALLBACK_MS = 300000;
 
 const daftarTeks = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : []);
 

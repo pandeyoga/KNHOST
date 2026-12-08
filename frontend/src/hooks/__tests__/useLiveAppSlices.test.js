@@ -1,21 +1,28 @@
 // DS-T8 — data global App ikut sinyal "data seketika" per irisan (spec §5.6-1, §5.6-4, §5.6-6, §5.10):
 // * saluran mengikuti token: start sesudah header Authorization terpasang, stop → start tiap token berganti, stop saat
 //   keluar;
-// * sinyal `notifications` → hanya lonceng (`loadNotifications`), sinyal `wms`/`inventory` → hanya tugas & mutasi gudang
-//   (`loadWmsSlice`, dipagari izin `wms.view`); `loadAll` tidak pernah dipanggil sinyal;
-// * lonceng HP: 60 dtk saat tidak tersambung, 5 menit selama "live"; penanda Langsung di app bar HP & bilah atas desktop.
+// * sinyal `notifications` → hanya lonceng (`loadNotifications({keepPages: true})`: halaman "Muat lagi" yang sudah
+//   dimuat dipertahankan); `loadAll` tidak pernah dipanggil sinyal;
+// * tinjauan (putusan 11): sinyal `wms`/`inventory` TIDAK memuat ulang tugas & mutasi gudang App (tidak ada layar yang
+//   menampilkannya); `loadWmsSlice` tetap dipakai `loadAll`;
+// * `loadAll` menyemai baseline sirine alarm gate dengan notifikasi yang dimuatnya;
+// * lonceng HP: 60 dtk saat tidak tersambung, `LIVE_FALLBACK_MS` (5 menit) selama "live"; penanda Langsung di app bar HP
+//   & bilah atas desktop.
 // `liveClient` diganti pemancar uji yang mencatat urutan start/stop beserta header Authorization saat start.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { useLiveAppSlices } from "../useLiveAppSlices";
 import { loadWmsSlice } from "../appSliceLoaders";
+import { useAppActions } from "../useAppActions";
+import { LIVE_FALLBACK_MS } from "../useLive";
 import MobileShell, { notifPollInterval } from "../../features/mobile/MobileShell";
 import { TopBar } from "../../components/CoreWidgets";
 import { liveClient } from "../../services/live/liveClient";
 import axios from "../../services/apiClient";
+import { sirenOnNewAlarms } from "../../utils/sirenAlarm";
 
 jest.mock("../../services/apiClient", () => {
-  const ax = { get: jest.fn(), defaults: { headers: { common: {} } } };
+  const ax = { get: jest.fn(), post: jest.fn(), defaults: { headers: { common: {} } } };
   return {
     __esModule: true,
     default: ax,
@@ -24,8 +31,11 @@ jest.mock("../../services/apiClient", () => {
       if (t) ax.defaults.headers.common.Authorization = `Bearer ${t}`;
       else delete ax.defaults.headers.common.Authorization;
     },
+    setActiveEntity: () => {},
+    setLocationScope: () => {},
   };
 });
+jest.mock("../../utils/sirenAlarm", () => ({ sirenOnNewAlarms: jest.fn() }));
 jest.mock("../../services/live/liveClient", () => {
   const pelanggan = new Set();
   const pemantau = new Set();
@@ -49,7 +59,6 @@ jest.mock("../../features/mobile/OfflineBanner", () => () => null);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const GUDANG = { id: "u_gudang", role: "warehouse", permissions: { wms: ["view"] } };
-const SALES = { id: "u_sales", role: "sales", permissions: { order: ["view"], inventory: ["view"] } };
 const sinyal = (topics) => ({
   type: "change",
   signal: { seq: 1, topics, entity_ids: [], exact: false, ids: [], actor: null, origin: "", kind: "", at: "" },
@@ -84,6 +93,47 @@ const buatAksi = () => ({
 });
 const panggilanGet = () => axios.get.mock.calls.map((c) => c[0]);
 
+// Kerangka App sungguhan untuk lonceng: `useAppActions` + `useLiveAppSlices`, setter lonceng = jest.fn.
+const noop = () => {};
+const stateApp = () => ({
+  user: GUDANG, token: "tokA", auditFilters: {}, selectedCustomer: null, selectedAddress: "", cart: [], data: {},
+  selectedEntity: "all", entities: [],
+  setUser: noop, setToken: noop, setActiveView: noop, setNotice: noop, setData: noop, setTemplates: noop, setUoms: noop,
+  setMovements: noop, setTasks: noop, setUsers: noop, setPermissions: noop, setAuditLogs: noop, setSelectedCustomer: noop,
+  setSelectedAddress: noop, setSelectedProduct: noop, setBreakdown: noop, setCart: noop, setLastDocument: noop,
+  setLastLabel: noop, setPreviewHtml: noop, setActiveDetail: noop, setLoading: noop, setEntities: noop,
+  setNotifications: jest.fn(), setUnreadCount: jest.fn(), setNotifMeta: jest.fn(), setSettings: noop,
+  setPaymentTerms: noop, setEntityContext: noop, setSelectedEntity: noop, setActiveNavId: noop, setLocationChoice: noop,
+});
+function AppHarness({ state, onActions }) {
+  const actions = useAppActions(state);
+  onActions(actions);
+  useLiveAppSlices({ token: state.token, actions });
+  return null;
+}
+/** GET tiruan: `/notifications` mengembalikan `page_size` baris halaman `page` (id berurutan), belum dibaca = 7. */
+function ruteLonceng(url, config) {
+  if (url.includes("/notifications/unread-count")) return Promise.resolve({ data: { count: 7 } });
+  if (url.endsWith("/notifications")) {
+    const { page = 1, page_size: size = 20 } = (config && config.params) || {};
+    const items = Array.from({ length: size }, (_, i) => ({ id: `n${(page - 1) * size + i + 1}`, type: "info", read: false }));
+    return Promise.resolve({ data: { items, page, page_size: size, total: 500, has_more: true } });
+  }
+  return Promise.resolve({ data: [] });
+}
+const getDaftarLonceng = () => axios.get.mock.calls.filter(([u]) => u.endsWith("/notifications"));
+const terakhir = (fn) => fn.mock.calls[fn.mock.calls.length - 1][0];
+async function bukaApp() {
+  axios.get.mockImplementation(ruteLonceng);
+  const state = stateApp();
+  const ref = {};
+  await mount(<AppHarness state={state} onActions={(a) => { ref.actions = a; }} />);
+  return { state, ref };
+}
+async function muatHalaman(ref, sampai) {
+  for (let p = 2; p <= sampai; p += 1) await act(async () => { await ref.actions.loadMoreNotifications(p); });
+}
+
 let terlihat = "visible";
 beforeAll(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => terlihat });
@@ -112,74 +162,62 @@ afterEach(async () => {
 describe("useLiveAppSlices — saluran mengikuti token", () => {
   test("token kosong → tidak start; token ada → start 1× sesudah header Authorization terpasang", async () => {
     const actions = buatAksi();
-    const props = { user: GUDANG, actions, setMovements: jest.fn(), setTasks: jest.fn() };
-    const m = await mount(<Harness {...props} token="" />);
+    const m = await mount(<Harness actions={actions} token="" />);
     expect(liveClient.start).not.toHaveBeenCalled();
 
-    await m.rerender(<Harness {...props} token="tokA" />);
+    await m.rerender(<Harness actions={actions} token="tokA" />);
     expect(liveClient.start).toHaveBeenCalledTimes(1);
     expect(liveClient.log).toEqual(["start:Bearer tokA"]);
 
-    await m.rerender(<Harness {...props} user={{ ...GUDANG }} token="tokA" />);   // objek user baru, token sama
+    await m.rerender(<Harness actions={{ ...actions }} token="tokA" />);   // objek aksi baru, token sama
     expect(liveClient.start).toHaveBeenCalledTimes(1);
     expect(liveClient.stop).not.toHaveBeenCalled();
   });
 
   test("token berganti A→B → stop lalu start dengan header B; keluar (token kosong) → stop tanpa start", async () => {
     const actions = buatAksi();
-    const props = { user: GUDANG, actions, setMovements: jest.fn(), setTasks: jest.fn() };
-    const m = await mount(<Harness {...props} token="tokA" />);
-    await m.rerender(<Harness {...props} user={SALES} token="tokB" />);
+    const m = await mount(<Harness actions={actions} token="tokA" />);
+    await m.rerender(<Harness actions={actions} token="tokB" />);
     expect(liveClient.log).toEqual(["start:Bearer tokA", "stop", "start:Bearer tokB"]);
 
-    await m.rerender(<Harness {...props} user={null} token="" />);
+    await m.rerender(<Harness actions={actions} token="" />);
     expect(liveClient.log).toEqual(["start:Bearer tokA", "stop", "start:Bearer tokB", "stop"]);
     expect(liveClient.start).toHaveBeenCalledTimes(2);
   });
 });
 
 describe("useLiveAppSlices — irisan, bukan loadAll", () => {
-  test("sinyal notifications → loadNotifications 1× (digabung 600 ms), loadAll 0×, gudang tidak dimuat", async () => {
+  test("sinyal notifications → loadNotifications({keepPages}) 1× (digabung 600 ms), loadAll 0×, tanpa GET lain", async () => {
     const actions = buatAksi();
-    await mount(<Harness token="tokA" user={GUDANG} actions={actions} setMovements={jest.fn()} setTasks={jest.fn()} />);
+    await mount(<Harness token="tokA" actions={actions} />);
     await kirim(sinyal(["notifications"]));
     await kirim(sinyal(["notifications"]));
     await maju(600);
     expect(actions.loadNotifications).toHaveBeenCalledTimes(1);
+    expect(actions.loadNotifications).toHaveBeenCalledWith({ keepPages: true });
     expect(actions.loadAll).not.toHaveBeenCalled();
     expect(panggilanGet()).toEqual([]);
   });
 
-  test("sinyal wms dengan izin wms.view → hanya tugas & mutasi gudang dimuat ulang", async () => {
+  test("putusan 11: sinyal wms/inventory (pengguna berizin wms.view) → tidak ada GET sama sekali", async () => {
+    // Bentuk panggilan lama App (user + setter gudang ikut dikirim): tetap tidak ada muat ulang gudang.
     const actions = buatAksi();
-    const setMovements = jest.fn();
     const setTasks = jest.fn();
-    await mount(<Harness token="tokA" user={GUDANG} actions={actions} setMovements={setMovements} setTasks={setTasks} />);
+    await mount(<Harness token="tokA" user={GUDANG} actions={actions} setMovements={jest.fn()} setTasks={setTasks} />);
     await kirim(sinyal(["wms", "inventory", "sales-orders"]));
+    await kirim(sinyal(["wms"]));
+    await kirim(sinyal(["inventory"]));
     await maju(600);
-    expect(panggilanGet().sort()).toEqual(["/api/inventory/movements", "/api/wms/tasks"]);
-    expect(setTasks).toHaveBeenCalledWith([{ id: "t1" }]);
-    expect(setMovements).toHaveBeenCalledWith([{ id: "m1" }]);
+    await maju(600);
+    expect(panggilanGet()).toEqual([]);
+    expect(setTasks).not.toHaveBeenCalled();
     expect(actions.loadAll).not.toHaveBeenCalled();
     expect(actions.loadNotifications).not.toHaveBeenCalled();
   });
 
-  test("sinyal wms tanpa izin wms.view → tidak memanggil /wms/tasks", async () => {
-    const actions = buatAksi();
-    const setTasks = jest.fn();
-    await mount(<Harness token="tokA" user={SALES} actions={actions} setMovements={jest.fn()} setTasks={setTasks} />);
-    await kirim(sinyal(["wms"]));
-    await kirim(sinyal(["inventory"]));
-    await maju(600);
-    expect(panggilanGet()).not.toContain("/api/wms/tasks");
-    expect(panggilanGet()).toEqual([]);
-    expect(setTasks).not.toHaveBeenCalled();
-    expect(actions.loadAll).not.toHaveBeenCalled();
-  });
-
   test("tanpa token: sinyal tidak memuat apa pun", async () => {
     const actions = buatAksi();
-    await mount(<Harness token="" user={GUDANG} actions={actions} setMovements={jest.fn()} setTasks={jest.fn()} />);
+    await mount(<Harness token="" actions={actions} />);
     await kirim(sinyal(["notifications", "wms"]));
     await maju(600);
     expect(actions.loadNotifications).not.toHaveBeenCalled();
@@ -212,6 +250,61 @@ describe("loadWmsSlice — blok wms.view lama dari loadAll", () => {
   });
 });
 
+describe("Lonceng App — putusan 12 (halaman dipertahankan) & baseline sirine", () => {
+  test("3 halaman termuat → sinyal notifications: satu GET page 1 page_size 60, daftar 60 baris, notifMeta.page tetap 3", async () => {
+    const { state, ref } = await bukaApp();
+    await muatHalaman(ref, 3);
+    axios.get.mockClear();
+    state.setNotifications.mockClear();
+    state.setNotifMeta.mockClear();
+    state.setUnreadCount.mockClear();
+
+    await kirim(sinyal(["notifications"]));
+    await maju(600);
+    const daftar = getDaftarLonceng();
+    expect(daftar).toHaveLength(1);
+    expect(daftar[0][1].params).toEqual({ page: 1, page_size: 60 });
+    expect(terakhir(state.setNotifications)).toHaveLength(60);
+    expect(terakhir(state.setNotifMeta)).toMatchObject({ page: 3, total: 500, has_more: true });
+    expect(axios.get.mock.calls.filter(([u]) => u.includes("/notifications/unread-count"))).toHaveLength(1);
+    expect(terakhir(state.setUnreadCount)).toBe(7);
+
+    // "Muat lagi" berikutnya berlanjut di halaman 4 → panggilan biasa (tanpa opsi) tetap halaman 1 ukuran 20.
+    axios.get.mockClear();
+    await act(async () => { await ref.actions.loadNotifications(); });
+    expect(getDaftarLonceng()[0][1].params).toEqual({ page: 1, page_size: 20 });
+    expect(terakhir(state.setNotifMeta)).toMatchObject({ page: 1 });
+
+    // Sesudah kembali ke 1 halaman, muat ulang seketika juga cukup 1 halaman.
+    axios.get.mockClear();
+    await kirim(sinyal(["notifications"]));
+    await maju(600);
+    expect(getDaftarLonceng()[0][1].params).toEqual({ page: 1, page_size: 20 });
+    expect(terakhir(state.setNotifMeta)).toMatchObject({ page: 1 });
+  });
+
+  test("12 halaman termuat → muat ulang seketika dibatasi 200 baris; notifMeta.page = 10 (Muat lagi lanjut di baris 201)", async () => {
+    const { state, ref } = await bukaApp();
+    await muatHalaman(ref, 12);
+    axios.get.mockClear();
+    await kirim(sinyal(["notifications"]));
+    await maju(600);
+    expect(getDaftarLonceng()[0][1].params).toEqual({ page: 1, page_size: 200 });
+    expect(terakhir(state.setNotifications)).toHaveLength(200);
+    expect(terakhir(state.setNotifMeta)).toMatchObject({ page: 10 });
+  });
+
+  test("loadAll menyemai sirine dengan notifikasi yang dimuatnya; muat ulang seketika berikutnya membandingkan dengannya", async () => {
+    await bukaApp();
+    expect(sirenOnNewAlarms).toHaveBeenCalledTimes(1);
+    expect(sirenOnNewAlarms.mock.calls[0][0].map((n) => n.id)).toEqual(Array.from({ length: 20 }, (_, i) => `n${i + 1}`));
+
+    await kirim(sinyal(["notifications"]));
+    await maju(600);
+    expect(sirenOnNewAlarms).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("Lonceng HP & penanda Langsung", () => {
   const Ikon = () => null;
   const shell = (onPoll) => (
@@ -219,8 +312,9 @@ describe("Lonceng HP & penanda Langsung", () => {
       onPollNotifications={onPoll} />
   );
 
-  test("irama: 300000 saat live, 60000 selain itu", () => {
-    expect(notifPollInterval("live")).toBe(300000);
+  test("irama: LIVE_FALLBACK_MS (300000) saat live, 60000 selain itu", () => {
+    expect(LIVE_FALLBACK_MS).toBe(300000);
+    expect(notifPollInterval("live")).toBe(LIVE_FALLBACK_MS);
     expect(notifPollInterval("connecting")).toBe(60000);
     expect(notifPollInterval("off")).toBe(60000);
   });

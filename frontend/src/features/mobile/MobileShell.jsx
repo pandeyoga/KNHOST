@@ -20,7 +20,7 @@ import { useEffect, useState } from "react";
 import { Bell, Layers, Menu } from "lucide-react";
 import { roleLabel } from "../../config/roles";
 import { entityShortById } from "../../utils/entityLabel";
-import { useLiveStatus } from "../../hooks/useLive";
+import { LIVE_FALLBACK_MS, useLiveStatus } from "../../hooks/useLive";
 import LiveStatusDot from "../../components/LiveStatusDot";
 import { NotifSheet } from "../sales/mobile/MobileNotifSheet";
 import { syncPushSubscription } from "../sales/mobile/MobilePwa";
@@ -31,10 +31,9 @@ export const MAX_MOBILE_TABS = 5;
 const DEFAULT_IDS = { tab: "mobile-tab-btn-", tabbar: "mobile-tabbar", view: "mobile-view-", notif: "mobile-notif-btn", count: "mobile-notif-count" };
 const badgeText = (n) => (n > 99 ? "99+" : String(n));
 
-/** DS-T8 (spec §5.10) — irama polling lonceng: 60 dtk; selama saluran seketika "live" cadangan saja, 5 menit. */
+/** DS-T8 (spec §5.10) — irama polling lonceng: 60 dtk; selama saluran seketika "live" cadangan saja (`LIVE_FALLBACK_MS`). */
 export const NOTIF_POLL_MS = 60000;
-export const NOTIF_POLL_LIVE_MS = 300000;
-export const notifPollInterval = (status) => (status === "live" ? NOTIF_POLL_LIVE_MS : NOTIF_POLL_MS);
+export const notifPollInterval = (status) => (status === "live" ? LIVE_FALLBACK_MS : NOTIF_POLL_MS);
 
 /** Lonceng HP: muat ulang berkala saat terlihat (irama di atas), saat kembali ke aplikasi, dan seketika saat push masuk. */
 function useNotifPolling(onPoll, onPushOpen) {

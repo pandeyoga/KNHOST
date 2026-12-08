@@ -17,7 +17,7 @@ import CommandPalette from "./components/CommandPalette";
 import useDeepLinks from "./hooks/useDeepLinks";
 import useViewDeepLink from "./hooks/useViewDeepLink";
 import { useAppActions } from "./hooks/useAppActions";
-import useLiveAppSlices from "./hooks/useLiveAppSlices";   // DS-T8 — saluran seketika + lonceng/gudang ikut sinyal
+import useLiveAppSlices from "./hooks/useLiveAppSlices";   // DS-T8 — saluran seketika + lonceng ikut sinyal
 import { setActiveEntity } from "./services/apiClient";
 import axios, { API } from "./services/apiClient";
 import GuidedTour from "./components/GuidedTour";
@@ -196,7 +196,7 @@ function App() {
     loadMoreNotifications,
     approveFromNotification,
   } = actions;
-  useLiveAppSlices({ token, user, actions, setMovements, setTasks });
+  useLiveAppSlices({ token, actions });
 
   // ─── FASE E-4 — alamat untuk setiap layar (`?view=...&tab=...&entity=...`) ───
   // Satu layar sekarang bisa di-bookmark & dibagikan; menyegarkan halaman tidak
