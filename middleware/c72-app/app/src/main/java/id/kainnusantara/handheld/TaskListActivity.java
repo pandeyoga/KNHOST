@@ -43,6 +43,15 @@ public final class TaskListActivity extends BaseActivity {
     private Ui.Banner banner;
     private JSONArray rows = new JSONArray();
     private boolean cached, openSingleMatch;
+    private LinearLayout tip;
+    /** Daftar menyegar sendiri tiap 30 dtk selama layar terbuka (tugas baru, "sedang dikerjakan" orang lain). */
+    private final Runnable autoRefresh = new Runnable() {
+        public void run() {
+            if (isFinishing()) return;
+            if (app.online) load(true);
+            app.main.postDelayed(this, 30_000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle b) {
@@ -62,7 +71,7 @@ public final class TaskListActivity extends BaseActivity {
         FrameLayout scan = new FrameLayout(this);
         scan.setBackground(Ui.round(this, Ui.BRAND, 12, 0, 0));
         scan.addView(Ui.icon(this, R.drawable.ic_barcode, android.graphics.Color.WHITE, 22), new FrameLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22), Gravity.CENTER));
-        scan.setContentDescription("Pindai barcode surat jalan / SO");
+        scan.setContentDescription("Pindai barcode SO / dokumen");
         scan.setOnClickListener(v -> scanDocBarcode());
         LinearLayout.LayoutParams sp = Ui.lp(Ui.dp(this, 50), Ui.dp(this, 50));
         sp.setMargins(Ui.dp(this, 8), 0, 0, 0);
@@ -74,6 +83,8 @@ public final class TaskListActivity extends BaseActivity {
             public void afterTextChanged(Editable e) { render(); }
         });
         banner = Ui.banner(body);
+        tip = Ui.col(this);
+        body.addView(tip, Ui.fill());
         list = Ui.col(this);
         body.addView(list, Ui.fill());
         tasksBadge = Ui.tabBar(this, root, Ui.TAB_TASKS);
@@ -91,7 +102,68 @@ public final class TaskListActivity extends BaseActivity {
         super.onResume();
         buildChips();
         updateBuildingLabel();
+        showTip();
         load();
+        app.main.postDelayed(autoRefresh, 30_000);
+    }
+
+    @Override
+    protected void onPause() {
+        app.main.removeCallbacks(autoRefresh);
+        super.onPause();
+    }
+
+    /** Kartu "cara pakai" 3 langkah per jenis tugas — tampil sampai operator menekan "Mengerti" (U-22). */
+    private void showTip() {
+        tip.removeAllViews();
+        if ("1".equals(app.store.kv("tip.seen." + kind.code, ""))) return;
+        KindLook look = KindLook.of(kind);
+        LinearLayout c = Ui.card(this);
+        c.setBackground(Ui.round(this, Ui.BRAND_SOFT, 14, 0, 0));
+        LinearLayout h = Ui.row(this);
+        h.addView(Ui.icon(this, R.drawable.ic_info, Ui.BRAND_DARK, 20));
+        TextView t = Ui.plain(this, "Cara " + look.name.toLowerCase(java.util.Locale.ROOT), 15, Ui.BRAND_DARK, 800);
+        t.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        h.addView(t, Ui.weight(1f));
+        c.addView(h);
+        TextView body = Ui.plain(this, look.tip, 13, Ui.BRAND_DARK, 600);
+        body.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 2));
+        c.addView(body);
+        TextView ok = Ui.plain(this, "Mengerti", 14, Ui.BRAND, 800);
+        ok.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 2));
+        ok.setOnClickListener(v -> { app.store.set("tip.seen." + kind.code, "1"); tip.removeAllViews(); });
+        c.addView(ok);
+        tip.addView(c);
+    }
+
+    /** "Sedang dikerjakan Budi (C5-02)" — penanda dari ERP; kosong bila tidak ada yang membuka dokumen. */
+    static String workingText(JSONArray w) {
+        if (w == null || w.length() == 0) return "";
+        StringBuilder others = new StringBuilder();
+        boolean mine = false;
+        for (int i = 0; i < w.length(); i++) {
+            JSONObject o = w.optJSONObject(i);
+            if (o == null) continue;
+            if (o.optBoolean("mine")) { mine = true; continue; }
+            if (others.length() > 0) others.append(", ");
+            others.append(Json.str(o, "name")).append(Json.str(o, "device").isEmpty() ? "" : " (" + Json.str(o, "device") + ")");
+        }
+        if (others.length() > 0) return "Sedang dikerjakan " + others;
+        return mine ? "Sedang Anda kerjakan" : "";
+    }
+
+    static boolean mineOnly(JSONArray w) {
+        for (int i = 0; w != null && i < w.length(); i++) if (!w.optJSONObject(i).optBoolean("mine")) return false;
+        return true;
+    }
+
+    /** "Kirim 8 Des" dari tanggal kirim SO (ISO), kosong bila tidak ada. */
+    static String shipText(String iso) {
+        long t = Json.time(iso);
+        if (t <= 0) return "";
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("d MMM", new java.util.Locale("id", "ID"));
+        f.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Jakarta"));
+        return "Kirim " + f.format(new java.util.Date(t));
     }
 
     // ── chip jenis tugas ────────────────────────────────────────────────────
@@ -127,6 +199,7 @@ public final class TaskListActivity extends BaseActivity {
         app.store.set("last.kind", k.code);
         rows = new JSONArray();
         buildChips();
+        showTip();
         render();
         load();
     }
@@ -189,8 +262,11 @@ public final class TaskListActivity extends BaseActivity {
     }
 
     // ── muat & tampilkan ────────────────────────────────────────────────────
-    private void load() {
-        bar.sub.setText("Memuat…");
+    private void load() { load(false); }
+
+    /** {@code quiet} = muat ulang otomatis: tanpa "Memuat…" dan tanpa kabar galat bila gagal (daftar lama tetap). */
+    private void load(boolean quiet) {
+        if (!quiet) bar.sub.setText("Memuat…");
         final TaskKind k = kind;
         bg(() -> app.api.tasks(k.code, ""), res -> {
             if (k != kind) return;
@@ -198,10 +274,12 @@ public final class TaskListActivity extends BaseActivity {
             rows = res.optJSONArray("tasks") == null ? new JSONArray() : res.optJSONArray("tasks");
             cached = false;
             banner.hide();
-            patchSummaryCount(k, rows.length());
+            int real = 0;
+            for (int i = 0; i < rows.length(); i++) if (rows.optJSONObject(i).optBoolean("counts_as_task", true)) real++;
+            patchSummaryCount(k, real);
             render();
         }, e -> {
-            if (k != kind) return;
+            if (k != kind || quiet) return;
             JSONArray c = Json.parseOrEmpty(app.store.kv("tasks." + k.code, "")).optJSONArray("tasks");
             rows = c == null ? new JSONArray() : c;
             cached = true;
@@ -285,10 +363,25 @@ public final class TaskListActivity extends BaseActivity {
         r1.addView(no, Ui.weight(1f));
         String st = Json.str(t, "status_label");
         if (!st.isEmpty()) {
-            TextView p = Ui.pill(r1, st, Ui.BRAND, Ui.BRAND_SOFT);
-            p.setBackground(Ui.round(this, Ui.BRAND_SOFT, 6, 0, 0));
+            // Cek muat: hijau = siap muat, oranye = belum (masih diambil / dieskalasi). Jenis lain biru.
+            boolean hasReady = t.has("ready"), ready = t.optBoolean("ready");
+            int fg = !hasReady ? Ui.BRAND : ready ? Ui.OK : Ui.WARN, bg = !hasReady ? Ui.BRAND_SOFT : ready ? Ui.OK_SOFT : Ui.WARN_SOFT;
+            TextView p = Ui.pill(r1, st, fg, bg);
+            p.setBackground(Ui.round(this, bg, 6, 0, 0));
+            p.setMaxWidth(Ui.dp(this, 180));
         }
         c.addView(r1);
+        JSONArray working = t.optJSONArray("working");
+        String who = workingText(working);
+        if (!who.isEmpty()) {
+            boolean mine = mineOnly(working);
+            TextView w = Ui.plain(this, who, 12, mine ? Ui.BRAND : Ui.WARN, 800);
+            w.setBackground(Ui.round(this, mine ? Ui.BRAND_SOFT : Ui.WARN_SOFT, 6, 0, 0));
+            w.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
+            LinearLayout.LayoutParams wp = Ui.wrap();
+            wp.setMargins(0, Ui.dp(this, 6), 0, 0);
+            c.addView(w, wp);
+        }
         String title = Json.str(t, "title"), subtitle = Json.str(t, "subtitle");
         TextView ti = Ui.plain(this, title, 14, Ui.INK, 600);
         ti.setPadding(0, Ui.dp(this, 4), 0, 0);
@@ -296,7 +389,9 @@ public final class TaskListActivity extends BaseActivity {
         LinearLayout r3 = Ui.row(this);
         r3.setPadding(0, Ui.dp(this, 4), 0, 0);
         r3.addView(Ui.icon(this, R.drawable.ic_pin, Ui.MUTED, 14));
-        TextView wh = Ui.plain(this, Json.str(t, "warehouse_name") + (subtitle.isEmpty() ? "" : " · " + subtitle), 12, Ui.MUTED, 600);
+        String ship = shipText(Json.str(t, "ship_date"));
+        TextView wh = Ui.plain(this, Json.str(t, "warehouse_name") + (subtitle.isEmpty() ? "" : " · " + subtitle) + (ship.isEmpty() ? "" : " · " + ship),
+                12, Ui.MUTED, 600);
         wh.setPadding(Ui.dp(this, 5), 0, 0, 0);
         r3.addView(wh, Ui.weight(1f));
         c.addView(r3);
@@ -320,8 +415,16 @@ public final class TaskListActivity extends BaseActivity {
         }
         c.setClickable(true);
         c.setFocusable(true);
-        c.setOnClickListener(v -> open(t));
+        c.setOnClickListener(v -> openChecked(t));
         return c;
+    }
+
+    /** Dokumen sedang dibuka operator lain → tanya dulu (keputusan pemilik 7 Des: cegah kerja dobel, bukan kunci). */
+    private void openChecked(JSONObject t) {
+        JSONArray w = t.optJSONArray("working");
+        if (w == null || w.length() == 0 || mineOnly(w)) { open(t); return; }
+        Ui.confirm(this, "Sedang dikerjakan orang lain", workingText(w) + ".\n\nKoordinasikan dulu supaya tidak dikerjakan dobel. Tetap buka dokumen ini?",
+                "Tetap buka", () -> open(t));
     }
 
     // ── pindai barcode dokumen ──────────────────────────────────────────────

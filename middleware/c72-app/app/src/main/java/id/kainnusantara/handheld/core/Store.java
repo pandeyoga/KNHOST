@@ -29,6 +29,8 @@ public interface Store {
     /** Status lokal kode per dokumen: queued | acked | conflict (+ pesan). */
     void docCode(String kind, String docId, String code, String state, String message);
     List<String[]> docCodes(String kind, String docId);
+    /** Buang semua status lokal kode dokumen ini (sesi dokumen berganti — lihat {@link SyncEngine#rollSession}). */
+    void clearDocCodes(String kind, String docId);
 
     void poolAdd(String sessionId, List<String> epcs);
     /** Ambil EPC cadangan berikutnya (ditandai "taken" — tidak diberikan dua kali walau aplikasi mati). */

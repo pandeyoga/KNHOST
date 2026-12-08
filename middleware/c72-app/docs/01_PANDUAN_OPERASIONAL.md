@@ -34,7 +34,15 @@ Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app b
 - **Pilihan gedung:** *Semua gedung Rancamalang* atau satu gedung (mis. hanya Woven) — mempersempit tampilan di alat.
 - Kolom cari langsung menyaring saat mengetik (nomor, pelanggan, gedung). Tombol barcode biru = **pindai surat jalan /
   SO** → bila cocok satu dokumen, dokumen langsung terbuka.
-- Kartu: nomor + label status, judul, gedung, progres roll, "Tersimpan di alat · bisa dikerjakan offline".
+- Kartu: nomor + label status, judul, gedung, tanggal kirim (cek muat), progres roll, "Tersimpan di alat · bisa
+  dikerjakan offline". Cek muat: label hijau **Siap muat / Di area muat**, oranye **Belum siap muat · masih diambil**
+  (jangan mulai cek muat sebelum barang lengkap); yang siap & paling mendesak di atas.
+- **Sedang dikerjakan …**: label oranye bila operator lain sedang membuka dokumen itu (biru = Anda sendiri). Membuka
+  dokumen yang sedang dikerjakan orang lain meminta konfirmasi — koordinasikan supaya tidak dobel. Penanda hilang sendiri
+  3 menit setelah alat itu menutup dokumen / kehilangan sinyal.
+- **Pembaruan:** daftar menyegar sendiri tiap 30 detik, Beranda tiap 60 detik, dokumen terbuka tiap 60 detik saat tidak
+  memindai (mendekati realtime, bukan seketika). Tombol ⟳ untuk segera.
+- Kartu **Cara …** (3 langkah + nama menu di web) tampil sampai ditekan *Mengerti*.
 
 ## 4. Alur kerja per dokumen (inti)
 **Buka dokumen → baca massal → "Tinggal N roll lagi" → kirim sekali.**
@@ -51,6 +59,19 @@ Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app b
    opname, verifikasi cetak; hasil final bersih/bermasalah ditentukan ERP). Boleh bertahap: roll yang belum terbaca tetap
    menunggu trip berikutnya. Hanya tag lain (tanpa roll dokumen) tidak bisa dikonfirmasi tiba/terima.
 6. Hasil pindai yang belum dikirim tersimpan sebagai draf: bila alat mati/aplikasi ditutup, draf pulih saat dokumen dibuka.
+   *Ulangi pindai* (kanan atas daftar) menghapus bacaan yang **belum terkirim** lalu mulai memindai dari nol.
+7. **Cek muat — aturan KETAT (keputusan pemilik 7 Des 2026):** satu roll asing yang terkirim = hasil **TIDAK BERSIH**
+   dan pengiriman diblokir. Roll asing tampil **merah** dengan nada peringatan "tet-tet" + getar, lengkap dengan nomor
+   roll, kain, dan SO pemiliknya (atau raknya). Langkah: keluarkan roll asing dari truk → *Ulangi pindai* → pindai ulang →
+   Kirim → Selesaikan. Bila sudah terlanjur terkirim: Selesaikan (hasil tidak bersih) → *Ulang cek muat* → pindai ulang
+   semua roll (sesi baru; alat otomatis membuang status sesi lama). Override hanya oleh supervisor di web.
+8. Hasil akhir tampil dalam bahasa operator: **BERSIH** (boleh kirim — surat jalan dibuat di web), **TIDAK BERSIH**
+   (N kurang, M asing — kirim diblokir), hasil ketik manual / simulasi (bukan bukti fisik).
+9. **Terima transfer:** kartu **Rak tujuan** wajib — otomatis memakai saran ERP pertama, atau *Ganti* / pindai label rak.
+   Tampil isi & kapasitas ("isi 3/20 roll · sisa 17", "PENUH", "tanpa batas"). Rak penuh tidak bisa dipilih; tombol
+   terima terkunci bila rak belum dipilih atau sisa kapasitas kurang dari jumlah roll yang diterima (ERP juga menolak).
+10. **Terima barang (putaway):** handheld hanya mengonfirmasi roll tiba; taruh roll di area terima — penataan ke rak
+    dilakukan admin di web (keputusan pemilik 7 Des 2026).
 
 | Jenis (nama di layar) | Catatan khusus |
 |---|---|
@@ -60,6 +81,10 @@ Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app b
 | Potong sampel | Pindai roll induk (tag terkuat / label), isi panjang (+ alasan bila bukan saran FIFO), *Potong sekarang* (butuh sambungan). Roll potongan lahir **tanpa tag** → aplikasi menawarkan *Tulis tag*. |
 | Stock opname | Sapu seluruh gudang; *Tag lain* = salah lokasi / EPC asing. Opname tidak mengubah stok otomatis. |
 | Cek label cetak | Cocokkan EPC chip label tercetak dengan print job. Teks label yang benar ≠ chip benar. |
+
+**Nada kerja** (volume media — tetap terdengar walau mode senyap; getar menyertai): *tit* = roll dokumen terbaca ·
+*tet-tet* = peringatan (roll asing, operator lain di dokumen ini) · nada naik = semua roll lengkap / dokumen bersih ·
+nada panjang = galat (ERP menolak, tulis gagal, tidak bersih).
 
 ## 5. Cari roll (sinyal)
 - Dari tombol *Cari* (roll tampil: nomor, kain, rak) atau tab *Cari roll* (ketik nomor roll / kode tag).

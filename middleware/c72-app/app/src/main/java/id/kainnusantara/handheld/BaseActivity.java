@@ -37,7 +37,8 @@ abstract class BaseActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         app = App.get();
-        try { tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70); } catch (RuntimeException e) { tone = null; }
+        // Volume MEDIA (bukan notifikasi): nada kerja tetap terdengar walau alat dalam mode senyap/getar (temuan U-21).
+        try { tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 90); } catch (RuntimeException e) { tone = null; }
     }
 
     @Override
@@ -79,9 +80,35 @@ abstract class BaseActivity extends Activity {
 
     void toast(String s) { Toast.makeText(this, s == null ? "" : s, Toast.LENGTH_LONG).show(); }
 
-    void beep(boolean good) {
+    /** Empat nada kerja yang mudah dibedakan (panduan §4/§8): OK "tit", PERINGATAN "tet-tet", SELESAI, GALAT panjang. */
+    static final int SOUND_OK = 0, SOUND_WARN = 1, SOUND_DONE = 2, SOUND_ERROR = 3;
+
+    void sound(int kind) {
+        if (tone != null) {
+            try {
+                switch (kind) {
+                    case SOUND_WARN: tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400); break;
+                    case SOUND_DONE: tone.startTone(ToneGenerator.TONE_PROP_ACK, 600); break;
+                    case SOUND_ERROR: tone.startTone(ToneGenerator.TONE_SUP_ERROR, 350); break;
+                    default: tone.startTone(ToneGenerator.TONE_PROP_BEEP, 60); break;
+                }
+            } catch (RuntimeException ignored) { }
+        }
+        switch (kind) {
+            case SOUND_WARN: buzzPattern(new long[]{0, 120, 90, 120}); break;
+            case SOUND_DONE: buzzPattern(new long[]{0, 60, 80, 60, 80, 200}); break;
+            case SOUND_ERROR: buzz(400); break;
+            default: buzz(30); break;
+        }
+    }
+
+    /** Lama: beep(true) = OK, beep(false) = galat. */
+    void beep(boolean good) { sound(good ? SOUND_OK : SOUND_ERROR); }
+
+    /** Nada pendek tanpa getar (Cari roll: bunyi makin rapat saat makin dekat). */
+    void tick() {
         if (tone == null) return;
-        try { tone.startTone(good ? ToneGenerator.TONE_PROP_BEEP : ToneGenerator.TONE_SUP_ERROR, good ? 60 : 250); } catch (RuntimeException ignored) { }
+        try { tone.startTone(ToneGenerator.TONE_PROP_BEEP, 50); } catch (RuntimeException ignored) { }
     }
 
     /** Getar singkat — isyarat yang tetap terasa di gudang bising / mode senyap. */
@@ -89,6 +116,13 @@ abstract class BaseActivity extends Activity {
         try {
             Vibrator v = getSystemService(Vibrator.class);
             if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+        } catch (RuntimeException ignored) { }
+    }
+
+    void buzzPattern(long[] pattern) {
+        try {
+            Vibrator v = getSystemService(Vibrator.class);
+            if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createWaveform(pattern, -1));
         } catch (RuntimeException ignored) { }
     }
 
@@ -165,6 +199,10 @@ abstract class BaseActivity extends Activity {
         app.store.set("me", null);
         app.store.set("last.doc", null);
         app.store.set("last.kind", null);
+        // Cache daftar & ringkasan milik operator ini — operator berikutnya (offline) tidak boleh melihatnya (U-24).
+        for (TaskKind k : TaskKind.values()) app.store.set("tasks." + k.code, null);
+        app.store.set("summary", null);
+        app.store.set("filter.wh", null);
         startActivity(new Intent(this, LoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         finish();
     }

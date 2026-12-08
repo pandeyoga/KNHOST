@@ -304,6 +304,40 @@ async def lookup(ctx: HandheldCtx, code: str) -> Dict[str, Any]:
             "tag": safe_doc(tag), "pending_write": _write_view(pend) if pend else None}
 
 
+async def identify(ctx: HandheldCtx, epcs: List[str]) -> Dict[str, Any]:
+    """Identitas tag yang terbaca tetapi BUKAN anggota dokumen (mis. roll asing saat cek muat): nomor roll, kain, gudang,
+    rak (hanya gudang cakupan), dan SO pemilik bila roll dipesan. Hanya membaca — tidak mengubah apa pun. Maks 50 EPC."""
+    want = list(dict.fromkeys(e.strip().upper() for e in epcs or [] if e and e.strip()))[:50]
+    if not want:
+        return {"tags": []}
+    tags = {t["epc"]: t async for t in db.rfid_tags.find({"epc": {"$in": want}}, {
+        "_id": 0, "epc": 1, "status": 1, "roll_id": 1, "roll_no": 1, "product_name": 1, "sku": 1, "warehouse_id": 1})}
+    rolls = {r["id"]: r async for r in db.inventory_rolls.find(
+        {"id": {"$in": [t.get("roll_id") for t in tags.values() if t.get("roll_id")]}},
+        {"_id": 0, "id": 1, "roll_no": 1, "warehouse_id": 1, "bin_code": 1, "status": 1, "reserved_ref": 1})}
+    so_ids = [(r.get("reserved_ref") or {}).get("id") for r in rolls.values()
+              if (r.get("reserved_ref") or {}).get("type") == "sales_order"]
+    sos = {s["id"]: s.get("number") async for s in db.sales_orders.find({"id": {"$in": so_ids}}, {"_id": 0, "id": 1, "number": 1})}
+    whs = {w["id"]: w.get("name") or w.get("code") async for w in db.warehouses.find(
+        {"id": {"$in": [r.get("warehouse_id") for r in rolls.values()] + [t.get("warehouse_id") for t in tags.values()]}},
+        {"_id": 0, "id": 1, "name": 1, "code": 1})}
+    out = []
+    for e in want:
+        t = tags.get(e)
+        if not t:
+            out.append({"epc": e, "known": False})
+            continue
+        r = rolls.get(t.get("roll_id")) or {}
+        wid = r.get("warehouse_id") or t.get("warehouse_id")
+        ref = r.get("reserved_ref") or {}
+        out.append({"epc": e, "known": True, "tag_status": t.get("status"), "roll_no": r.get("roll_no") or t.get("roll_no") or "",
+                    "product_name": t.get("product_name") or "", "sku": t.get("sku") or "", "roll_status": r.get("status") or "",
+                    "warehouse_name": whs.get(wid, ""), "in_scope": wid in ctx.warehouse_ids,
+                    "bin_code": (r.get("bin_code") or "") if wid in ctx.warehouse_ids else "",
+                    "reserved_so": sos.get(ref.get("id"), "") if ref.get("type") == "sales_order" else ""})
+    return {"tags": out}
+
+
 async def untagged(ctx: HandheldCtx, warehouse_id: Optional[str], limit: int = 300) -> List[Dict[str, Any]]:
     from services import rfid_service as rfid
     wid = warehouse_id or None

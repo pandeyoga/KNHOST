@@ -40,7 +40,7 @@ public final class LocateActivity extends BaseActivity {
             int v = meter.value(System.currentTimeMillis());
             show(v);
             long iv = LocateMeter.beepIntervalMs(v);
-            if (active && iv > 0 && System.currentTimeMillis() - lastBeep > iv) { beep(true); lastBeep = System.currentTimeMillis(); }
+            if (active && iv > 0 && System.currentTimeMillis() - lastBeep > iv) { tick(); lastBeep = System.currentTimeMillis(); }
             if (active) app.main.postDelayed(this, 60);
         }
     };

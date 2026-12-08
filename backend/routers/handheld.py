@@ -31,6 +31,16 @@ class SessionEndIn(BaseModel):
     reason: str = ""
 
 
+class PresenceIn(BaseModel):
+    kind: str = Field(..., max_length=40)
+    doc_id: str = Field(..., min_length=1, max_length=200)
+    active: bool = True
+
+
+class IdentifyIn(BaseModel):
+    epcs: List[str] = Field(default_factory=list, max_length=50)
+
+
 class ReadIn(BaseModel):
     epc: str = Field(..., max_length=128)
     rssi: Optional[float] = None
@@ -174,8 +184,25 @@ async def tasks_summary(request: Request) -> Dict[str, Any]:
     ctx = await core.context(request)
     kinds = await core.allowed_kinds(ctx.user)
     for k in kinds:
-        k["open_count"] = len(await tasks.list_tasks(ctx, k["code"], "", 300)) if k["allowed"] else 0
+        # Hanya dokumen yang benar-benar tugas (opname: sesi berjalan, bukan setiap gedung — 7 Des 2026).
+        k["open_count"] = sum(1 for r in await tasks.list_tasks(ctx, k["code"], "", 300) if r.get("counts_as_task", True)) \
+            if k["allowed"] else 0
     return {"kinds": kinds, "warehouses": [w["id"] for w in ctx.warehouses]}
+
+
+@router.post("/presence")
+async def presence_touch(payload: PresenceIn, request: Request) -> Dict[str, Any]:
+    """Penanda "sedang dikerjakan" (bukan kunci): alat memanggil saat dokumen dibuka, berkala, dan saat ditutup."""
+    from services import handheld_presence as presence
+    ctx = await core.kind_context(request, payload.kind)
+    return await presence.touch(ctx, payload.kind, payload.doc_id, payload.active)
+
+
+@router.post("/identify")
+async def identify_tags(payload: IdentifyIn, request: Request) -> Dict[str, Any]:
+    """Identitas tag asing (roll lain saat cek muat dsb.) — hanya membaca."""
+    ctx = await core.context(request, ("wms", "view"))
+    return await tags.identify(ctx, payload.epcs)
 
 
 @router.get("/tasks")

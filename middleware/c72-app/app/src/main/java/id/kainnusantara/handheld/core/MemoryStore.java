@@ -70,6 +70,8 @@ public final class MemoryStore implements Store {
         codes.computeIfAbsent(kind + "|" + docId, k -> new LinkedHashMap<>()).put(code, new String[]{code, state, message == null ? "" : message});
     }
 
+    public synchronized void clearDocCodes(String kind, String docId) { codes.remove(kind + "|" + docId); }
+
     public synchronized List<String[]> docCodes(String kind, String docId) {
         Map<String, String[]> m = codes.get(kind + "|" + docId);
         return m == null ? new ArrayList<>() : new ArrayList<>(m.values());

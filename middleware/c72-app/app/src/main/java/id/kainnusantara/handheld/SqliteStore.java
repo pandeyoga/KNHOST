@@ -134,6 +134,10 @@ final class SqliteStore extends SQLiteOpenHelper implements Store {
         ContentValues v = new ContentValues(); v.put("kind", kind); v.put("doc_id", docId); v.put("code", code); v.put("state", state); v.put("message", message);
         getWritableDatabase().insertWithOnConflict("doc_codes", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
+    @Override public synchronized void clearDocCodes(String kind, String docId) {
+        getWritableDatabase().delete("doc_codes", "kind=? AND doc_id=?", new String[]{kind, docId});
+    }
+
     @Override public synchronized List<String[]> docCodes(String kind, String docId) {
         List<String[]> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery("SELECT code, state, message FROM doc_codes WHERE kind=? AND doc_id=?", new String[]{kind, docId})) {

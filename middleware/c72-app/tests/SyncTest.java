@@ -138,6 +138,18 @@ public final class SyncTest {
         boolean dup = false;
         try { store.enqueue(b1); } catch (IllegalStateException e) { dup = true; }
         check(dup, "penyimpanan: ID antrean ganda ditolak");
+
+        // 9) U-12 — cek muat DIULANG dengan sesi ERP baru: status "diterima" sesi lama tidak boleh menahan kiriman baru
+        MemoryStore st2 = new MemoryStore();
+        check(!SyncEngine.rollSession(st2, "outbound_so", "so1~wh1", "sesi-1"), "sesi pertama hanya dicatat");
+        st2.docCode("outbound_so", "so1~wh1", CoreTest.E1, "acked", "");
+        check(!SyncEngine.rollSession(st2, "outbound_so", "so1~wh1", "sesi-1"), "sesi sama → status lokal tetap");
+        check(SyncEngine.localState(st2, "outbound_so", "so1~wh1").acked.contains(CoreTest.E1), "roll terkirim di sesi-1 tercatat");
+        check(SyncEngine.rollSession(st2, "outbound_so", "so1~wh1", "sesi-2"), "sesi baru → status lokal sesi lama dibuang");
+        DocMatcher.Result again = DocMatcher.match(CoreTest.snap(), Collections.singleton(CoreTest.E1), Collections.<String>emptyList(),
+                SyncEngine.localState(st2, "outbound_so", "so1~wh1"));
+        check(again.toSend.contains(CoreTest.E1), "sesi baru: roll yang sama DIKIRIM ULANG (bukan dianggap sudah diterima)");
+        check(!SyncEngine.rollSession(st2, "outbound_so", "so1~wh1", ""), "snapshot tanpa sesi (belum dimulai) tidak membuang apa pun");
         System.out.println("SyncTest: " + passed + " PASS");
     }
 }

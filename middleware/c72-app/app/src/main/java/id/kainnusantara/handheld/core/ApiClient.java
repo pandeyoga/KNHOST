@@ -195,6 +195,14 @@ public final class ApiClient {
     }
 
     public JSONObject lookup(String code) throws ApiException { return call("GET", "/api/handheld/lookup?code=" + q(code), null, null, true); }
+    /** Identitas tag yang bukan anggota dokumen (roll asing saat cek muat) — maks 50 EPC, hanya membaca. */
+    public JSONObject identify(java.util.Collection<String> epcs) throws ApiException {
+        return call("POST", "/api/handheld/identify", Json.obj("epcs", new JSONArray(epcs)), null, true);
+    }
+    /** Penanda "sedang dikerjakan" (bukan kunci): dibuka/berkala = active, ditutup = tidak. */
+    public JSONObject presence(String kind, String docId, boolean active) throws ApiException {
+        return call("POST", "/api/handheld/presence", Json.obj("kind", kind, "doc_id", docId, "active", active), null, true);
+    }
     public JSONObject untagged(String warehouseId) throws ApiException {
         return call("GET", "/api/handheld/untagged?warehouse_id=" + q(warehouseId == null ? "" : warehouseId), null, null, true);
     }

@@ -225,6 +225,26 @@ async def _batch_pa(ctx: HandheldCtx, body: Dict[str, Any], reads: List[str], la
                     "pending": sum(1 for i in items_doc if i.get("status") == "pending")}}
 
 
+async def _receive_bin_block(t: Dict[str, Any], bin_id: str, incoming: int) -> str:
+    """Keputusan pemilik 7 Des 2026: rak tujuan terima transfer WAJIB diisi dan tidak boleh penuh. Kapasitas = jumlah
+    roll (`capacity_rolls`, kosong = tanpa batas); isi dihitung sama dengan evaluator penempatan web. Teks kosong = boleh."""
+    from services import placement_rules as pr
+    if not bin_id:
+        return "Rak tujuan wajib dipilih sebelum menerima roll transfer."
+    dest = await db.warehouses.find_one({"id": t.get("dest_warehouse_id")}, {"_id": 0}) or {}
+    node = pr.resolve_bin(dest, bin_id) if dest else None
+    if not node:
+        return "Rak tujuan tidak ada di gudang tujuan — muat ulang dokumen lalu pilih rak lagi."
+    cap = pr.effective(dest, node)["capacity_rolls"]
+    if not cap:
+        return ""
+    count = (await pr.bin_contents(dest["id"], [node["bin"]["id"]])).get(node["bin"]["id"], {}).get("count", 0)
+    if count + incoming > cap:
+        return (f"Rak {node['bin'].get('code') or ''} tidak cukup: isi {count}/{cap} roll, akan masuk {incoming}. "
+                "Pilih rak lain atau terima bertahap.")
+    return ""
+
+
 async def _batch_transfer(ctx: HandheldCtx, body: Dict[str, Any], reads: List[str], labels: List[str]) -> Dict[str, Any]:
     from schemas import TransferReceiveIn, TransferReceiveLine
     from services import transfer_receipt_service as trs
@@ -256,6 +276,12 @@ async def _batch_transfer(ctx: HandheldCtx, body: Dict[str, Any], reads: List[st
     results: List[Dict[str, Any]] = []
     status = t["status"]
     ids = list(picked)
+    bin_block = await _receive_bin_block(t, str(body.get("bin_id") or ""), len(ids)) if ids else ""
+    if bin_block:   # rak wajib & tidak boleh melebihi kapasitas — tidak ada roll yang diterima
+        for rid, ref in picked.items():
+            items.append(_item(ref, "conflict", bin_block, True, roll_id=rid, reason="bin"))
+        return {"status": "accepted", "items": items, "summary": _summary(items),
+                "doc": {"status": status, "status_label": tasks.label(status)}}
     for i in range(0, len(ids), 500):
         lines = [TransferReceiveLine(roll_id=rid) for rid in ids[i:i + 500]]
         out = await trs.receive(t, TransferReceiveIn(lines=lines, bin_id=str(body.get("bin_id") or ""),

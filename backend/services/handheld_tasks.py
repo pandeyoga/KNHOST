@@ -71,11 +71,17 @@ async def list_tasks(ctx: HandheldCtx, kind: str, q: str = "", limit: int = 100)
     fn = {"putaway_in": _list_pa, "transfer_in": _list_transfer, "outbound_so": _list_outbound,
           "outbound_sample": _list_outbound, "cycle_count": _list_cycle, "print_verify": _list_print,
           "cutting": _list_cutting, "registration": _list_registration}[kind]
+    from services import handheld_presence as presence
     rows = await fn(ctx, kind, limit)
     term = (q or "").strip().lower()
     if term:
         rows = [r for r in rows if term in " ".join(str(r.get(k) or "") for k in ("number", "title", "subtitle", "warehouse_name")).lower()]
-    return rows[:limit]
+    rows = rows[:limit]
+    who = await presence.working(kind, [r["doc_id"] for r in rows], ctx.user["id"])
+    for r in rows:
+        r["working"] = who.get(r["doc_id"], [])   # "sedang dikerjakan" — keputusan pemilik 7 Des (cegah kerja dobel)
+        r.setdefault("counts_as_task", True)
+    return rows
 
 
 async def _list_pa(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:
@@ -100,13 +106,31 @@ async def _list_transfer(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[s
          "transfer_kind": {"$ne": "inter_entity"},
          "$or": [{"entity_id": {"$in": ents}}, {"source_entity_id": {"$in": ents}}, {"dest_entity_id": {"$in": ents}}]},
         {"_id": 0}).sort("created_at", -1).to_list(limit)
+    names = await wh_names([t.get("source_warehouse_id") for t in rows])
     out = []
     for t in rows:
-        n = sum(len(it.get("rolls") or []) for it in t.get("items") or [])
-        out.append(_task(kind, t["id"], t.get("transfer_number") or t.get("number"),
-                         f"Dari {t.get('source_warehouse_name') or t.get('source_warehouse_id')}", t.get("dest_warehouse_id"),
-                         t.get("status"), ctx, n, 0, subtitle=f"{n} roll"))
+        ids = [x.get("roll_id") for it in t.get("items") or [] for x in it.get("rolls") or [] if x.get("roll_id")]
+        n = len(ids)
+        # Progres nyata: roll yang penerimaannya tercatat untuk transfer INI (dulu selalu 0 → kartu "0 / N roll").
+        done = await db.inventory_rolls.count_documents({"id": {"$in": ids}, "last_transfer.ref_id": t["id"]}) if ids else 0
+        out.append(_task(kind, t["id"], transfer_no(t), f"Dari {names.get(t.get('source_warehouse_id'), 'gudang lain')}",
+                         t.get("dest_warehouse_id"), t.get("status"), ctx, n, done, subtitle=f"{n - done} dari {n} roll belum diterima"))
     return out
+
+
+def transfer_no(t: Dict[str, Any]) -> str:
+    """Nomor transfer yang dilihat orang = `code` (TRF-…, routers/transfers.py). `transfer_number`/`number` tidak pernah
+    disimpan (pola INV-AGING-01) — dulu jatuh ke id mentah `trn_…`."""
+    return t.get("code") or t.get("transfer_number") or t.get("number") or t.get("id")
+
+
+async def wh_names(ids: List[Optional[str]]) -> Dict[str, str]:
+    """Nama gudang dari koleksi `warehouses` (nama asal/tujuan TIDAK tersimpan di dokumen transfer — INV-AGING-01)."""
+    want = sorted({i for i in ids if i})
+    if not want:
+        return {}
+    return {w["id"]: w.get("name") or w.get("code") or w["id"]
+            async for w in db.warehouses.find({"id": {"$in": want}}, {"_id": 0, "id": 1, "name": 1, "code": 1})}
 
 
 async def _list_outbound(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:
@@ -126,17 +150,38 @@ async def _list_outbound(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[s
         g = groups.setdefault(f"{t['order_id']}~{t['warehouse_id']}", {"t": t, "statuses": set(), "lines": 0})
         g["statuses"].add(t.get("status"))
         g["lines"] += 1
+    sos = {s["id"]: s async for s in db.sales_orders.find(
+        {"id": {"$in": [g["t"]["order_id"] for g in groups.values()]}}, {"_id": 0, "id": 1, "delivery_date": 1})}
     out = []
-    for doc_id, g in list(groups.items())[:limit]:
+    for doc_id, g in groups.items():
         t = g["t"]
         expected = await db.inventory_rolls.count_documents(
             {"reserved_ref.type": "sales_order", "reserved_ref.id": t["order_id"], "warehouse_id": t["warehouse_id"],
              "status": {"$in": EXPECTED_STATUSES}, "length_remaining": {"$gt": 0}})
-        st = sorted(g["statuses"] - {None})
+        st = set(g["statuses"] - {None})
+        sess = await db.rfid_verify_sessions.find_one(
+            {"kind": "loading_check", "order_id": t["order_id"], "status": "open", "warehouse_id": {"$in": [t["warehouse_id"], None]}},
+            {"_id": 0, "expected": 1, "scanned_epcs": 1})
+        done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("scanned_epcs") or []))
+        code, text, ready = loading_readiness(st)
         out.append(_task(kind, doc_id, t.get("order_number"), t.get("customer_name") or t.get("product_name") or "",
-                         t["warehouse_id"], st[0] if len(st) == 1 else "picking", ctx, expected, 0,
-                         subtitle=f"{g['lines']} baris · {expected} roll dialokasikan", order_id=t["order_id"]))
-    return out
+                         t["warehouse_id"], code, ctx, expected, done, subtitle=f"{g['lines']} baris · {expected} roll dialokasikan",
+                         order_id=t["order_id"], ready=ready, status_label=text,
+                         ship_date=(sos.get(t["order_id"]) or {}).get("delivery_date") or ""))
+    # Yang siap muat & paling mendesak di atas (dulu: terbaru dulu, tanpa tanda siap).
+    out.sort(key=lambda r: (not r["ready"], r["ship_date"] or "9999", r["number"] or ""))
+    return out[:limit]
+
+
+def loading_readiness(statuses: set) -> Tuple[str, str, bool]:
+    """Kesiapan cek muat dari status baris tugas ambil (outbound_task_state.LABEL) → (kode, label operator, siap?)."""
+    if "escalated" in statuses:
+        return "escalated", "Dieskalasi supervisor", False
+    if statuses & {"created", "picking"}:
+        return "picking", "Belum siap muat · masih diambil", False
+    if statuses and statuses <= {"staging"}:
+        return "staging", "Di area muat", True
+    return "packing", "Siap muat", True
 
 
 async def _list_cycle(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:
@@ -150,11 +195,17 @@ async def _list_cycle(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str,
             {"warehouse_id": w["id"], "owner_entity_id": {"$in": ents}, "status": {"$in": PHYSICAL_ROLL_STATUSES},
              "length_remaining": {"$gt": 0}, "rfid_tag_id": {"$nin": [None, ""]}})
         sess = await db.rfid_verify_sessions.find_one({"kind": "cycle_count", "warehouse_id": w["id"], "status": "open",
-                                                       "scope_entity_ids": ents}, {"_id": 0, "id": 1, "created_at": 1})
+                                                       "scope_entity_ids": ents},
+                                                      {"_id": 0, "id": 1, "created_at": 1, "expected": 1, "scanned_epcs": 1})
+        done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("scanned_epcs") or [])) if sess else 0
+        # Satu baris per gedung tetap ada (opname dimulai dari alat), tetapi HANYA sesi berjalan yang dihitung tugas —
+        # dulu Beranda menulis "Stock opname 5" untuk 5 gedung tanpa jadwal, berlabel "Terbit".
         out.append(_task(kind, w["id"], w.get("code") or w["id"], f"Opname RFID · {w.get('name')}", w["id"],
-                         "running" if sess else "open", ctx, tagged, 0,
-                         subtitle=("Sesi berjalan" if sess else "Belum ada sesi") + f" · {tagged} roll bertag",
-                         session_id=(sess or {}).get("id")))
+                         "running" if sess else "open", ctx, tagged, done,
+                         subtitle=("Sesi berjalan" if sess else "Belum dimulai") + f" · {tagged} roll bertag",
+                         session_id=(sess or {}).get("id"), status_label="Sedang berjalan" if sess else "Belum dimulai",
+                         counts_as_task=bool(sess)))
+    out.sort(key=lambda r: not r["counts_as_task"])
     return out
 
 
@@ -163,8 +214,14 @@ async def _list_print(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str,
         {"status": {"$in": ["printed", "verified_with_issues"]}, "kind": {"$ne": "qr_label"},
          "warehouse_id": {"$in": ctx.warehouse_ids}, "owner_entity_id": {"$in": ctx.entity_ids}},
         {"_id": 0, "items.zpl": 0}).sort("created_at", -1).to_list(limit)
-    return [_task(kind, j["id"], j.get("job_number"), j.get("source") or "Label RFID", j.get("warehouse_id"), j.get("status"),
-                  ctx, len(j.get("items") or []), 0, subtitle=f"{len(j.get('items') or [])} label") for j in rows]
+    out = []
+    for j in rows:
+        sess = await db.rfid_verify_sessions.find_one({"print_job_id": j["id"], "status": "open"},
+                                                      {"_id": 0, "expected": 1, "scanned_epcs": 1})
+        done = len({e["epc"] for e in (sess or {}).get("expected") or []} & set((sess or {}).get("scanned_epcs") or []))
+        out.append(_task(kind, j["id"], j.get("job_number"), j.get("source") or "Label RFID", j.get("warehouse_id"), j.get("status"),
+                         ctx, len(j.get("items") or []), done, subtitle=f"{len(j.get('items') or [])} label"))
+    return out
 
 
 async def _list_cutting(ctx: HandheldCtx, kind: str, limit: int) -> List[Dict[str, Any]]:
@@ -214,7 +271,9 @@ async def expected(ctx: HandheldCtx, kind: str, doc_id: str, offset: int = 0, li
         fn = {"putaway_in": _exp_pa, "transfer_in": _exp_transfer, "cutting": _exp_cutting,
               "registration": _exp_registration}[kind]
         snap = await fn(ctx, kind, doc_id)
+    from services import handheld_presence as presence
     rows = snap.pop("rows")
+    snap["working"] = (await presence.working(kind, [doc_id], ctx.user["id"])).get(doc_id, [])
     closed = bool(snap.get("closed"))
     snap.setdefault("untagged", [])
     counts = {"expected": len(rows), "done": sum(1 for r in rows if r.get("state") == "done"),
@@ -270,11 +329,49 @@ async def _exp_transfer(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, A
             for r in summ["rolls"]]
     untagged = [{"roll_id": r["roll_id"], "roll_no": r["roll_no"], "reason": "tanpa tag aktif — pindai label"}
                 for r in rows if not r["epc"] and r["state"] == "pending"]
-    return {"rows": rows, "untagged": untagged, "number": t.get("transfer_number") or t.get("number") or doc_id,
-            "title": f"Transfer dari {t.get('source_warehouse_name') or t.get('source_warehouse_id')}", "status": t.get("status"),
+    names = await wh_names([t.get("source_warehouse_id")])
+    bins, recommended = await dest_bins(t, rows)
+    return {"rows": rows, "untagged": untagged, "number": transfer_no(t),
+            "title": f"Transfer dari {names.get(t.get('source_warehouse_id'), 'gudang lain')}", "status": t.get("status"),
             "status_label": label(t.get("status")), "warehouse_id": t.get("dest_warehouse_id"),
             "closed": t.get("status") not in ("dispatched", "partially_received"), "labels_allowed": True,
-            "bins": [b for b in summ.get("dest_bins") or []][:300]}
+            "bins": bins, "recommended_bins": recommended, "bin_required": True}
+
+
+async def dest_bins(t: Dict[str, Any], rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Rak tujuan terima transfer (keputusan pemilik 7 Des: WAJIB, otomatis/manual, harus tahu penuh/tidak).
+
+    Isi = jumlah roll fisik di rak (semua PT), kapasitas = `capacity_rolls` (kosong = tanpa batas). Rekomendasi =
+    evaluator penempatan yang SAMA dengan web (`placement_rules.recommend`) untuk roll pertama yang belum diterima.
+    """
+    from services import placement_rules as pr
+    dest = await db.warehouses.find_one({"id": t.get("dest_warehouse_id")}, {"_id": 0}) or {}
+    if not dest:
+        return [], []
+    nodes = pr.flatten_nodes(dest)
+    contents = await pr.bin_contents(dest["id"], [n["bin"]["id"] for n in nodes])
+    bins = []
+    for n in nodes:
+        eff = pr.effective(dest, n)
+        cap, count = eff["capacity_rolls"], contents.get(n["bin"]["id"], {}).get("count", 0)
+        bins.append({"id": n["bin"]["id"], "code": n["bin"].get("code", ""), "path": n["path"], "function": eff["function"],
+                     "roll_count": count, "capacity_rolls": cap, "free_rolls": (cap - count) if cap else None,
+                     "full": bool(cap) and count >= cap})
+    bins.sort(key=lambda b: (b["full"], b["function"] != "staging", b["code"]))
+    first = next((r for r in rows if r.get("state") == "pending"), None)
+    recommended: List[Dict[str, Any]] = []
+    if first:
+        roll = await db.inventory_rolls.find_one({"id": first["roll_id"]}, {"_id": 0}) or {}
+        prod = await db.products.find_one({"id": roll.get("product_id")}, {"_id": 0}) or {} if roll else {}
+        if roll:
+            # Nilai roll SEOLAH sudah tiba di gudang tujuan (sama dengan transfer_receipt_service saat terima) — roll masih
+            # tercatat di gudang asal, evaluator akan menolak semua rak ("bin bukan di gudang roll ini").
+            arrived = {**roll, "warehouse_id": dest["id"], "bin_id": None,
+                       "owner_entity_id": t.get("dest_entity_id") or roll.get("owner_entity_id")}
+            rec = await pr.recommend(dest, arrived, prod, limit=5, extra_status_ok=("in_transit_transfer",))
+            recommended = [{k: s.get(k) for k in ("bin_id", "bin_code", "path", "reason", "roll_count", "capacity_rolls", "free_rolls")}
+                           for s in rec.get("suggestions") or []]
+    return bins[:300], recommended
 
 
 OPEN_SESSION_FIELDS = {"_id": 0, "scan_log": 0}
@@ -333,7 +430,8 @@ async def doc_guard(ctx: HandheldCtx, kind: str, doc_id: str) -> Dict[str, Any]:
             raise err(404, "DOC_NOT_FOUND", "SO tidak ditemukan.")
         last = (so.get("loading_checks") or {}).get(wid) or {}
         return {"number": so.get("number"), "title": f"Cek muat {so.get('number')}", "warehouse_id": wid,
-                "last_result": {k: last.get(k) for k in ("result", "matched", "expected", "checked_at")} if last else None}
+                "last_result": {**{k: last.get(k) for k in ("result", "matched", "expected", "checked_at")},
+                                "missing": len(last.get("missing") or []), "extra": len(last.get("extra") or [])} if last else None}
     if kind == "cycle_count":
         ctx.assert_warehouse(doc_id, "gudang ini")
         return {"number": ctx.wh_name(doc_id), "title": f"Opname RFID {ctx.wh_name(doc_id)}", "warehouse_id": doc_id}
@@ -361,7 +459,15 @@ async def _exp_session(ctx: HandheldCtx, kind: str, doc_id: str, start: bool = F
                 "needs_start": True, "closed": False, "labels_allowed": False, "version_extra": None}
     resolved = set(sess.get("untagged_resolved") or [])
     untagged = [{**u, "resolved": u.get("roll_id") in resolved} for u in sess.get("untagged") or []]
-    return {"rows": _session_rows(sess), **head, "status": sess.get("status"),
+    rows = _session_rows(sess)
+    # Lokasi & panjang per roll — operator yang mencari roll kurang perlu tahu raknya (dulu hanya SKU & nama).
+    info = {r["id"]: r async for r in db.inventory_rolls.find(
+        {"id": {"$in": [r["roll_id"] for r in rows if r.get("roll_id")]}},
+        {"_id": 0, "id": 1, "bin_code": 1, "length_remaining": 1, "unit": 1, "lot": 1})}
+    for r in rows:
+        x = info.get(r.get("roll_id")) or {}
+        r.update({"bin_code": x.get("bin_code") or "", "qty": x.get("length_remaining"), "unit": x.get("unit"), "lot": x.get("lot")})
+    return {"rows": rows, **head, "status": sess.get("status"),
             "status_label": "Sesi terbuka" if sess.get("status") == "open" else label(sess.get("status")),
             "session_id": sess["id"], "needs_start": False, "closed": sess.get("status") != "open", "untagged": untagged,
             "untagged_total": sess.get("untagged_count", len(untagged)),

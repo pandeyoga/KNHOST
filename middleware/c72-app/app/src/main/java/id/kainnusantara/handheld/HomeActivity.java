@@ -30,6 +30,21 @@ public final class HomeActivity extends BaseActivity {
     private Ui.Banner banner;
     private LinearLayout resume, grid;
     private final Map<String, TextView[]> tiles = new HashMap<>();
+    /** Angka tugas & status menyegar sendiri tiap 60 dtk selama Beranda terbuka. */
+    private final Runnable autoRefresh = new Runnable() {
+        public void run() {
+            if (isFinishing()) return;
+            showStatus();
+            if (app.online) bg(() -> app.api.summary(), s -> { app.store.set("summary", s.toString()); applySummary(s); }, e -> { });
+            app.main.postDelayed(this, 60_000);
+        }
+    };
+
+    @Override
+    protected void onPause() {
+        app.main.removeCallbacks(autoRefresh);
+        super.onPause();
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -159,6 +174,8 @@ public final class HomeActivity extends BaseActivity {
             showStatus();
             banner.show(Ui.TONE_WARN, "Tidak tersambung ke ERP — jumlah tugas dari data terakhir di alat.");
         });
+        app.main.removeCallbacks(autoRefresh);
+        app.main.postDelayed(autoRefresh, 60_000);
     }
 
     private void showStatus() {

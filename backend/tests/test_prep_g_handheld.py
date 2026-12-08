@@ -40,7 +40,7 @@ COLLECTIONS = ["inventory_rolls", "inventory_movements", "inventory_lots", "audi
                "wms_tasks", "rfid_verify_sessions", "rfid_cycle_counts", "rfid_print_jobs", "cycle_count_sessions",
                "initial_registration_lines", "registration_area_status", "users", "sessions", "products", "doc_refs",
                "handheld_operator_sessions", "handheld_requests", "handheld_tag_writes", "handheld_epc_reservations",
-               "roll_scans", "rfid_v2_gate_txn", "rfid_v2_reviews", "login_attempts", "system_settings", "config_values",
+               "roll_scans", "rfid_v2_gate_txn", "rfid_v2_reviews", "login_attempts", "system_settings", "config_values", "handheld_presence",
                "config_history", "journal_entries"]
 
 
@@ -105,8 +105,10 @@ def world():
                              "password_hash": hash_password(pw), "home_entity_id": ENT, "allowed_entity_ids": [ENT],
                              "location_site_ids": sites, "location_warehouse_ids": whs, "created_at": "2026-01-01T00:00:00+00:00"})
         users[k] = {"id": uid, "email": f"uji.g.{k}.{TAG}@contoh.test", "pw": pw}
-    p = DB.products.find_one({"status": {"$ne": "inactive"}, "base_unit": "meter"}, {"_id": 0, "id": 1, "sku": 1, "name": 1})
-    assert p, "data acuan tanpa produk meter"
+    # Data acuan per Des 2026 hanya ber-satuan kg & yard (tanpa "meter") — pakai produk panjang (meter, lalu yard).
+    p = DB.products.find_one({"status": {"$ne": "inactive"}, "base_unit": "meter"}, {"_id": 0, "id": 1, "sku": 1, "name": 1}) \
+        or DB.products.find_one({"status": {"$ne": "inactive"}, "base_unit": "yard"}, {"_id": 0, "id": 1, "sku": 1, "name": 1})
+    assert p, "data acuan tanpa produk panjang (meter/yard)"
     if not was_enforced:
         time.sleep(16)   # cache setelan cakupan lokasi di proses server (15 dtk)
     yield {"users": users, "product": p}
@@ -299,10 +301,25 @@ def test_transfer_receive(world, device, op):
         "items": [{"product_id": world["product"]["id"], "sku": world["product"]["sku"], "product_name": world["product"]["name"], "unit": "meter",
                    "rolls": [{"roll_id": r["id"], "roll_no": r["roll_no"], "lot": "L-G", "length": 30.0} for r in rs]}],
         "created_at": "2026-11-09T00:00:00+00:00"})
-    assert tid in {t["doc_id"] for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "transfer_in"}, timeout=30).json()["tasks"]}
+    row = {t["doc_id"]: t for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "transfer_in"}, timeout=30).json()["tasks"]}[tid]
+    assert row["number"] == f"TRF-G-{TAG}" and row["title"] == f"Dari Uji G GB{TAG}" and row["done_count"] == 0, \
+        "U-01: nomor = code TRF, asal = nama gudang (bukan id mentah)"
+    # Keputusan pemilik 7 Des: rak tujuan WAJIB & tidak boleh melebihi kapasitas (jumlah roll).
+    DB.warehouses.update_one({"id": WH_A}, {"$set": {"zones": [{"id": f"zone_GA_{TAG}", "name": "Zona T", "racks": [
+        {"id": f"rack_GA_{TAG}", "name": "Rak T1", "bins": [{"id": f"bin_GA_{TAG}_s", "code": f"T1-01-{TAG}", "capacity_rolls": 1},
+                                                           {"id": f"bin_GA_{TAG}_b", "code": f"T1-02-{TAG}", "capacity_rolls": 10}]}]}]}})
     snap = expected(op, device["key"], "transfer_in", tid)
-    assert snap["counts"]["pending"] == 3
-    r, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"], epc(8888)], op_id=WORLD_OPS["op"])
+    assert snap["counts"]["pending"] == 3 and snap["bin_required"] and snap["number"] == f"TRF-G-{TAG}"
+    bins = {b["id"]: b for b in snap["bins"]}
+    assert bins[f"bin_GA_{TAG}_s"]["capacity_rolls"] == 1 and bins[f"bin_GA_{TAG}_s"]["free_rolls"] == 1 and not bins[f"bin_GA_{TAG}_s"]["full"]
+    assert {b["bin_id"] for b in snap["recommended_bins"]} == set(bins), "saran rak = evaluator penempatan web"
+    nobin, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"]], op_id=WORLD_OPS["op"])
+    assert {i["result"] for i in nobin.json()["items"]} == {"conflict"} and "wajib" in nobin.json()["items"][0]["message"]
+    small, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"]], op_id=WORLD_OPS["op"], bin_id=f"bin_GA_{TAG}_s")
+    assert {i["result"] for i in small.json()["items"]} == {"conflict"} and "tidak cukup" in small.json()["items"][0]["message"]
+    assert DB.inventory_rolls.find_one({"id": rs[0]["id"]})["status"] == "in_transit_transfer", "rak ditolak → tidak ada roll diterima"
+    r, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"], epc(8888)], op_id=WORLD_OPS["op"],
+                 bin_id=f"bin_GA_{TAG}_b")
     res = r.json()
     by = {i["ref"]: i["result"] for i in res["items"]}
     assert by == {rs[0]["epc"]: "received", rs[1]["epc"]: "received", epc(8888): "extra"}, res
@@ -310,8 +327,10 @@ def test_transfer_receive(world, device, op):
     t = DB.warehouse_transfers.find_one({"id": tid})
     assert not [e for e in t.get("exceptions") or [] if e.get("kind") == "wrong_roll"], "bacaan sekitar tidak jadi 'salah kirim'"
     assert DB.inventory_rolls.find_one({"id": rs[0]["id"]})["warehouse_id"] == WH_A
+    row = {t["doc_id"]: t for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "transfer_in"}, timeout=30).json()["tasks"]}[tid]
+    assert row["done_count"] == 2, "U-02: progres kartu = roll yang sudah diterima (dulu selalu 0)"
     DB.inventory_rolls.update_one({"id": rs[2]["id"]}, {"$set": {"status": "available", "reserved_ref": None}})   # berubah saat offline
-    r2, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[1]["epc"], rs[2]["epc"]], op_id=WORLD_OPS["op"])
+    r2, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[1]["epc"], rs[2]["epc"]], op_id=WORLD_OPS["op"], bin_id=f"bin_GA_{TAG}_b")
     by2 = {i["ref"]: i for i in r2.json()["items"]}
     assert by2[rs[1]["epc"]]["result"] == "already" and by2[rs[2]["epc"]]["result"] == "conflict" and by2[rs[2]["epc"]]["conflict"], \
         "roll yang statusnya berubah saat offline → konflik per item"
@@ -326,7 +345,8 @@ def test_loading_check(world, device, op):
                              "warehouse_id": WH_A, "entity_id": ENT, "status": "packing", "product_name": "Uji",
                              "created_at": "2026-11-09T00:00:00+00:00"})
     doc = f"{so}~{WH_A}"
-    assert doc in {t["doc_id"] for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "outbound_so"}, timeout=30).json()["tasks"]}
+    row = {t["doc_id"]: t for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "outbound_so"}, timeout=30).json()["tasks"]}[doc]
+    assert row["ready"] and row["status_label"] == "Siap muat" and row["working"] == [], "U-05: tanda siap muat dari status tugas ambil"
     snap = expected(op, device["key"], "outbound_so", doc)
     assert snap["needs_start"] and not snap["session_id"], "sesi cek muat TIDAK dibuat diam-diam"
     snap = expected(op, device["key"], "outbound_so", doc, start="true")
@@ -337,6 +357,15 @@ def test_loading_check(world, device, op):
     assert by == {rs[0]["epc"]: "matched", rs[1]["epc"]: "matched", epc(7777): "extra"}
     sess = DB.rfid_verify_sessions.find_one({"id": sid})
     assert sess["scan_sources"] == ["device"] and sess["scan_log"][-1]["device_id"] == device["id"], "bukti asal = perangkat (tercatat)"
+    # 7 Des: progres kartu, rak per baris, penanda "sedang dikerjakan", identitas roll asing
+    p = requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "outbound_so", "doc_id": doc, "active": True}, timeout=30)
+    assert p.status_code == 200 and p.json()["working"][0]["mine"], p.text
+    row = {t["doc_id"]: t for t in requests.get(f"{HH}/tasks", headers=hdr(op, device["key"]), params={"kind": "outbound_so"}, timeout=30).json()["tasks"]}[doc]
+    assert row["done_count"] == 2 and row["working"] and row["working"][0]["mine"], "U-02 + penanda sedang dikerjakan"
+    assert "bin_code" in expected(op, device["key"], "outbound_so", doc)["rows"][0], "U-10: baris cek muat membawa rak"
+    idf = requests.post(f"{HH}/identify", headers=hdr(op, device["key"]), json={"epcs": [epc(7777), rs[0]["epc"]]}, timeout=30).json()["tags"]
+    assert idf[0] == {"epc": epc(7777), "known": False} and idf[1]["roll_no"] == rs[0]["roll_no"] and idf[1]["reserved_so"] == f"SO-G-{TAG}"
+    requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "outbound_so", "doc_id": doc, "active": False}, timeout=30)
     cid = f"c-{uuid.uuid4()}"
     body = {"client_request_id": cid, "session_id": sid, "operator_session_id": WORLD_OPS["op"]}
     c = requests.post(f"{HH}/tasks/outbound_so/{doc}/complete", headers=hdr(op, device["key"]), json=body, timeout=60)
