@@ -39,6 +39,17 @@ def test_dikecualikan():
     assert not excluded("/api/handheld/batches")
 
 
+def test_dikecualikan_ingest_mesin():
+    # DS-T3 — endpoint mesin berfrekuensi tinggi (detak, telemetri, event pembaca, cek kesehatan) tidak bersinyal.
+    for p in ("/api/rfid/heartbeat", "/api/rfid/v2/device/telemetry", "/api/rfid/printer-agent/telemetry",
+              "/api/rfid/v2/events", "/api/rfid/v2/ops/health/check"):
+        assert excluded(p), p
+    # Path persis saja: saudara/anaknya tetap bersinyal.
+    for p in ("/api/rfid/v2/events/arsip", "/api/rfid/v2/ops/health", "/api/rfid/v2/passages/rp_0123456789ab/close",
+              "/api/rfid/v2/ops/devices/dev_0123456789ab/config"):
+        assert not excluded(p), p
+
+
 def test_own_only():
     assert own_only("/api/notifications/read-all")
     assert not own_only("/api/sales-orders")

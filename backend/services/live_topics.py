@@ -29,7 +29,10 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
 
 _EXCLUDE_PREFIX = ("/api/auth/", "/api/live", "/api/ai/", "/api/telemetry", "/api/handheld/identify",
                    "/api/handheld/session/", "/api/handheld/live")
-_EXCLUDE_LAST = {"preview", "search", "export", "identify", "lookup"}
+_EXCLUDE_LAST = {"preview", "search", "export", "identify", "lookup",
+                 "telemetry", "heartbeat"}  # DS-T3 — detak/telemetri mesin berfrekuensi tinggi
+# DS-T3 — ingest mesin berfrekuensi tinggi (event pembaca U300, cek kesehatan berkala): path persis saja.
+_EXCLUDE_EXACT = {"/api/rfid/v2/events", "/api/rfid/v2/ops/health/check"}
 _APPROVAL_LAST = re.compile(r"^(approve|reject|decide|submit)$")
 _ID = re.compile(r"^[a-z][a-z0-9]{1,11}_[0-9a-f]{8,32}$")
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
@@ -46,9 +49,9 @@ def _segmen(path: str) -> List[str]:
 
 
 def excluded(path: str) -> bool:
-    """Path yang tidak boleh memicu sinyal (auth, live, AI, telemetri, endpoint baca-saja berbasis POST)."""
+    """Path tanpa sinyal: auth, live, AI, telemetri, ingest mesin, endpoint baca-saja berbasis POST."""
     p = (path or "").split("?")[0]
-    if p.startswith(_EXCLUDE_PREFIX):
+    if p.startswith(_EXCLUDE_PREFIX) or p in _EXCLUDE_EXACT:
         return True
     seg = _segmen(p)
     return bool(seg) and seg[-1] in _EXCLUDE_LAST

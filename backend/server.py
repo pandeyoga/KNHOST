@@ -173,6 +173,9 @@ app.add_middleware(AiCardMiddleware)
 # (`nominal.*`, "Rp ••••"). Di luar `IdempotencyMiddleware`: balasan ulang ikut tersamar.
 from services.redaksi_respons import RedaksiResponsMiddleware  # noqa: E402
 app.add_middleware(RedaksiResponsMiddleware)
+# DS-T3 — sinyal "data seketika" untuk tulis 2xx (PT pemilik berlapis §5.4a); di dalam CORS, di luar redaksi.
+from live_middleware import LiveSignalMiddleware  # noqa: E402
+app.add_middleware(LiveSignalMiddleware)
 
 # T-02 (audit 2026-09) — CORS gagal BERISIK, bukan diam-diam permisif: tanpa
 # CORS_ORIGINS backend menolak start; '*' dilarang bersama allow_credentials=True.
