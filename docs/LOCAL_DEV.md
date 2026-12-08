@@ -103,6 +103,27 @@ jadi script dan dokumen yang menyebut `/app/...` tetap berlaku. Yang **tidak** b
 `supervisorctl` (ganti dengan `docker compose ... restart backend`) dan
 `scripts/rebuild_frontend.sh` (dev server sudah hot reload).
 
+## Data seketika (SSE)
+
+Layar web dan handheld menerima sinyal perubahan lewat SSE (`GET /api/live`, handheld `GET /api/handheld/live`) lalu
+memuat ulang data yang terdampak tanpa tindakan pengguna. Untuk pengembang:
+
+* **Backend dev harus satu proses uvicorn.** Hub sinyal (`backend/services/live_bus.py`) hidup di dalam proses; bila
+  dijalankan dengan `--workers` > 1, pelanggan terbelah antar proses dan sinyal tidak sampai ke semua layar. Setelan
+  multi-proses butuh Redis atau koleksi Mongo ber-batas (capped) — proyek terpisah, bukan bagian fitur ini.
+* **Saklar mati:** env `KN_LIVE=0` mematikan sinyal (bawaan menyala). Klien otomatis kembali ke polling.
+* **Reload tidak melihat suntingan dari Windows** (`uvicorn --reload`): jalankan
+  `docker compose -f docker-compose.dev.yml restart backend`. Aliran terbuka tidak lagi menahan restart (ada kait
+  shutdown uvicorn yang menutup semua aliran dengan `event: bye`, `reason: "restart"`).
+* **Memantau:** `GET /api/live/status` (butuh izin `settings.view`) menampilkan koneksi per jenis, sinyal per menit, dan antrean penuh.
+  Mengintip aliran mentah:
+  ```bash
+  curl -N -H "Authorization: Bearer <token>" http://localhost:8001/api/live
+  ```
+  Lalu ubah data dari layar lain; muncul `event: change` (dan baris `: ping` tiap 20 dtk).
+* Rancangan: `docs/superpowers/specs/2026-12-08-data-seketika-design.md`; rencana kerja:
+  `docs/superpowers/plans/2026-12-08-data-seketika.md`.
+
 ## Dependency berubah
 
 * `backend/requirements.txt` berubah → `docker compose -f docker-compose.dev.yml up -d --build backend`
