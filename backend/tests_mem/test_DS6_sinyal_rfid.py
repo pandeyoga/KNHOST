@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from core_utils import now_iso
+from core_utils import new_id, now_iso
 from services import gate_review_service, gate_txn_service, rfid_incident_service, rfid_ingest_service
 from services import rfid_printer_protocol, rfid_v2_core, rfid_v2_health, rfid_v2_service
 from services.live_bus import bus
@@ -318,6 +318,27 @@ async def test_klaim_job_cetak_baru_bersinyal_kosong_dan_perpanjang_tidak(db, te
     await db.rfid_devices.insert_one(dict(lain))
     assert (await rfid_printer_protocol.claim_jobs(lain))["count"] == 0  # poll kosong (job masih di-lease)
     assert len(_jenis(terbit, "rfid_print_claim")) == 1
+
+
+# ── Verifikasi cetak selesai (web) ──────────────────────────────────────────
+async def test_verifikasi_cetak_selesai_sinyal_membawa_id_sesi_dan_job(klien, kepala_admin, db, terbit):
+    # Ulasan akhir RFID M3 — `last_verify` job baru ditulis saat sesi selesai, jadi rincian job yang terbuka di layar lain
+    # tidak mengenal id sesi baru: sinyal permintaan ini wajib membawa id job juga (id sesi tetap ada).
+    job_id, sid = new_id("pj"), new_id("rvs")
+    await db.rfid_print_jobs.insert_one({"id": job_id, "job_number": "PJ-DS6-V", "kind": "rfid_tag", "status": "printed",
+                                         "warehouse_id": GUDANG, "owner_entity_id": KSC, "created_at": now_iso(),
+                                         "items": []})
+    await db.rfid_verify_sessions.insert_one({
+        "id": sid, "kind": "print_verify", "print_job_id": job_id, "revision": 1, "warehouse_id": GUDANG,
+        "owner_entity_id": KSC, "expected": [], "scanned_epcs": [], "missing": [], "extra": [],
+        "scan_sources": ["simulated"], "status": "open", "created_at": now_iso()})
+    await bus.flush()
+    r = await klien.post(f"/api/rfid/verify-sessions/{sid}/complete", headers=kepala_admin)
+    assert r.status_code == 200, r.text
+    await bus.flush()
+    cs = [c for c in terbit if "rfid" in c["topics"] and sid in (c.get("ids") or [])]
+    assert len(cs) == 1 and cs[0]["ids"] == [sid, job_id] and cs[0]["exact"] is True, cs
+    assert (await db.rfid_print_jobs.find_one({"id": job_id}))["last_verify"]["session_id"] == sid
 
 
 # ── Klasifikasi topik ───────────────────────────────────────────────────────

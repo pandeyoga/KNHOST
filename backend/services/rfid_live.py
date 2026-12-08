@@ -184,6 +184,18 @@ async def tunggu() -> None:
         await asyncio.gather(*sisa, return_exceptions=True)
 
 
+# ─── Verifikasi cetak (web) selesai ───────────────────────────────────────────────────────
+def verifikasi_cetak_selesai(sesi_id: str, sesi: Optional[Dict[str, Any]]) -> None:
+    """Ulasan akhir RFID M3 — `POST /rfid/verify-sessions/{sid}/complete` baru menulis `last_verify` job: rincian job yang
+    terbuka di layar lain belum mengenal id sesi baru. Sinyal PERMINTAAN ini (middleware) diberi `ids` = [id sesi, id job]
+    (tanda eksplisit menggantikan id dari path, jadi id sesi tetap disebut). Bukan sinyal baru; di luar HTTP = tanpa efek."""
+    try:
+        import live_context   # impor lambat: modul wadah sinyal per permintaan (tanpa I/O)
+        live_context.mark(ids=[sesi_id, str((sesi or {}).get("print_job_id") or "")])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[live] tanda job verifikasi %s gagal diabaikan: %s", sesi_id, exc)
+
+
 # ─── Klaim job cetak ──────────────────────────────────────────────────────────────────────
 def klaim_cetak(jobs: Iterable[Dict[str, Any]]) -> None:
     """Job cetak BARU diklaim printer (`claim_jobs`): bukan pengiriman ulang lease yang sama, bukan poll kosong."""

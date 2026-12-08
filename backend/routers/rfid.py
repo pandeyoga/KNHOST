@@ -638,6 +638,8 @@ async def post_verify_complete(session_id: str, request: Request) -> Dict[str, A
     from services import rfid_print_service as rps
     await _assert_doc_wh(ctx, "rfid_verify_sessions", session_id, "menyelesaikan sesi verifikasi gudang ini")   # FIX-1
     sess = await rps.complete_verify(session_id, resolve_scope_ids(ctx, None))
+    from services import rfid_live   # ulasan akhir M3 — sinyal ikut membawa id job (rincian job terbuka di layar lain)
+    rfid_live.verifikasi_cetak_selesai(session_id, sess)
     await audit(actor["name"], "rfid_verify_completed", "rfid_verify_session", session_id,
                 {"result": sess.get("result"), "missing": len(sess.get("missing", [])),
                  "extra": len(sess.get("extra", []))})
