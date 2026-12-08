@@ -1,13 +1,24 @@
 """DS-T2 — peta topik dampak (`live_topics`) dan wadah pelaku/PT per permintaan (`live_context`)."""
 from __future__ import annotations
 
+import ast
+import inspect
+import re
+from pathlib import Path
+
 import pytest
 
 import live_context
 import request_context
+from services import live_topics
 from services.live_topics import IMPACT, excluded, ids_from_path, own_only, topics_for
 
 pytestmark = pytest.mark.anyio
+
+_PENJAGA_AUTH = Path(__file__).resolve().parents[2] / "scripts" / "guardrails" / "verify_auth_coverage.py"
+_TULIS = {"POST", "PUT", "PATCH", "DELETE"}
+_SESI_OPERATOR = re.compile(r"\bcore\.(context|kind_context)\s*\(")
+_KUNCI_PERANGKAT = re.compile(r"\bcore\.device_from\s*\(")
 
 
 def test_topik_dasar_dan_dampak():
@@ -49,6 +60,87 @@ def test_dikecualikan_ingest_mesin():
     for p in ("/api/rfid/v2/events/arsip", "/api/rfid/v2/ops/health", "/api/rfid/v2/passages/rp_0123456789ab/close",
               "/api/rfid/v2/ops/devices/dev_0123456789ab/config"):
         assert not excluded(p), p
+
+
+def test_dikecualikan_poll_konektor_dan_post_baca_saja():
+    # Ulasan akhir A1 — klaim/perpanjang lease konektor printer (poll tiap 5 dtk, jawab 200 walau kosong), ingest gerbang
+    # lama (bacaan mentah, sejenis /rfid/v2/events), dan POST baca-saja registrasi tidak bersinyal.
+    for p in ("/api/rfid/device-jobs/claim",
+              "/api/rfid/device-jobs/pj_0123456789ab/attempts/patt_0123456789ab/renew",
+              "/api/rfid/ingest",
+              "/api/handheld/registration/cc_0123456789ab/label-decode",
+              "/api/registration/sessions/cc_0123456789ab/label-decode",
+              "/api/registration/sessions/cc_0123456789ab/epc-check"):
+        assert excluded(p), p
+    # Rute perangkat yang mengubah data layar, dan klaim/tulis pengguna di modul lain, tetap bersinyal.
+    for p in ("/api/rfid/device-jobs/pj_0123456789ab/ack",
+              "/api/rfid/device-jobs/pj_0123456789ab/attempts/patt_0123456789ab/start",
+              "/api/rfid/device-jobs/pj_0123456789ab/attempts/patt_0123456789ab/results",
+              "/api/makloon-orders/mko_0123456789ab/claim",
+              "/api/registration/sessions/cc_0123456789ab/lines",
+              "/api/handheld/registration/cc_0123456789ab/lines/mark-written"):
+        assert not excluded(p), p
+
+
+def test_dampak_antar_pt_potong_registrasi_sampai_ke_handheld():
+    # Ulasan akhir B1 — C5 (topik transfers, wms, handheld, …) ikut mendengar transfer antar-PT, serah terima potong, dan
+    # sesi registrasi yang diubah dari web; polling cadangannya 5 menit saat tersambung.
+    assert {"interco", "transfers", "wms"} <= set(topics_for("/api/interco/transactions"))
+    assert {"interco", "transfers", "wms"} <= set(topics_for("/api/interco/transactions/ict_0123456789ab/ship"))
+    assert {"cutting", "transfers", "wms"} <= set(topics_for("/api/cutting/tasks/wt_0123456789ab/receive"))
+    assert {"registration", "handheld"} <= set(topics_for("/api/registration/sessions/cc_0123456789ab/start"))
+    # Hanya transaksi antar-PT yang memindah barang: pinjaman antar-PT tidak menyentuh gudang.
+    assert not {"transfers", "wms"} & set(topics_for("/api/interco/loans/il_0123456789ab/repay"))
+
+
+def _publik() -> set:
+    """`PUBLIC_ALLOWLIST` penjaga auth statik, dibaca dari sumbernya (tanpa mengimpornya)."""
+    pohon = ast.parse(_PENJAGA_AUTH.read_text(encoding="utf-8"))
+    for n in pohon.body:
+        if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "PUBLIC_ALLOWLIST" for t in n.targets):
+            return set(ast.literal_eval(n.value))
+    raise AssertionError(f"PUBLIC_ALLOWLIST tidak ditemukan di {_PENJAGA_AUTH}")
+
+
+def _rute_kunci_perangkat(aplikasi) -> set:
+    """`METHOD /path` (tanpa `/api`) rute tulis berkunci perangkat: entri `PUBLIC_ALLOWLIST` berawalan `/rfid/`, ditambah
+    rute router handheld yang memakai kunci perangkat (`core.device_from`) tanpa sesi operator (`core.context`)."""
+    rute = set()
+    for k in _publik():
+        metode, path = k.split(" ", 1)
+        if metode in _TULIS and path.startswith("/rfid/"):
+            rute.add(k)
+    for r in aplikasi.routes:
+        path = getattr(r, "path", "")
+        metode = set(getattr(r, "methods", None) or ()) & _TULIS
+        if not path.startswith("/api/handheld/") or not metode:
+            continue
+        try:
+            sumber = inspect.getsource(r.endpoint)
+        except (OSError, TypeError):
+            continue
+        if _KUNCI_PERANGKAT.search(sumber) and not _SESI_OPERATOR.search(sumber):
+            rute.update(f"{m} {path[len('/api'):]}" for m in metode)
+    return rute
+
+
+async def test_rute_kunci_perangkat_dikecualikan_atau_boleh_bersinyal(aplikasi):
+    # Ulasan akhir A1 — perangkat tidak punya pelaku/PT: tulisannya jadi sinyal umum ke SEMUA PT. Tiap rute berkunci
+    # perangkat wajib diputuskan: dikecualikan, ATAU tercantum (dengan alasan) di `DEVICE_ROUTES_SIGNAL_OK`.
+    boleh = live_topics.DEVICE_ROUTES_SIGNAL_OK
+    rute = _rute_kunci_perangkat(aplikasi)
+    assert "POST /rfid/device-jobs/claim" in rute, "pembaca PUBLIC_ALLOWLIST tidak menemukan rute perangkat"
+    contoh = lambda p: "/api" + re.sub(r"\{[^}]+\}", "x_0123456789abcdef", p)  # noqa: E731
+    salah = []
+    for k in sorted(rute):
+        kecuali = excluded(contoh(k.split(" ", 1)[1]))
+        if kecuali and k in boleh:
+            salah.append(f"{k}: dikecualikan, tetapi juga di DEVICE_ROUTES_SIGNAL_OK")
+        elif not kecuali and k not in boleh:
+            salah.append(f"{k}: bersinyal tanpa putusan (kecualikan atau cantumkan di DEVICE_ROUTES_SIGNAL_OK)")
+    assert not salah, "\n".join(salah)
+    assert not sorted(set(boleh) - rute), "DEVICE_ROUTES_SIGNAL_OK memuat rute yang bukan rute kunci perangkat"
+    assert all(str(alasan).strip() for alasan in boleh.values()), "setiap rute boleh-bersinyal wajib beralasan"
 
 
 def test_own_only():

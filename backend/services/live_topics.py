@@ -4,7 +4,7 @@ Topik dasar = segmen pertama path setelah `/api/`, jadi endpoint baru otomatis b
 menambah dampak silang. `topics_for` murni (tanpa I/O).
 """
 import re
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 # (awalan, topik_tambahan, ganti). Awalan berakhiran "/" cocok untuk apa pun di bawahnya; tanpa "/" cocok untuk
 # path itu sendiri dan anak-anaknya saja. `ganti=True` → hasil persis `topik_tambahan` dan baris berikutnya diabaikan.
@@ -16,6 +16,11 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
     ("/api/inbound/", ["wms", "inventory", "sales-orders"], False),
     ("/api/wms/", ["wms", "inventory", "sales-orders"], False),
     ("/api/transfers", ["wms", "inventory"], False),
+    # Ulasan akhir B1 — transfer antar-PT (TRF kedua PT) dan serah terima potong (cutting_service membuat TRF) mengubah
+    # daftar transfer & tugas C5; sesi registrasi yang diubah dari web mengubah layar registrasi C5 (topik handheld).
+    ("/api/interco/transactions", ["transfers", "wms"], False),
+    ("/api/cutting", ["transfers", "wms"], False),
+    ("/api/registration", ["handheld"], False),
     ("/api/putaway-orders", ["wms", "inventory"], False),
     ("/api/cycle-count", ["wms", "inventory"], False),
     ("/api/sales-orders", ["approvals", "wms", "deliveries"], False),
@@ -31,9 +36,31 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
 _EXCLUDE_PREFIX = ("/api/auth/", "/api/live", "/api/ai/", "/api/telemetry", "/api/handheld/identify",
                    "/api/handheld/session/", "/api/handheld/live")
 _EXCLUDE_LAST = {"preview", "search", "export", "identify", "lookup",
-                 "telemetry", "heartbeat"}  # DS-T3 — detak/telemetri mesin berfrekuensi tinggi
+                 "telemetry", "heartbeat",  # DS-T3 — detak/telemetri mesin berfrekuensi tinggi
+                 "label-decode", "epc-check"}  # ulasan akhir A1 — POST baca-saja registrasi (web & handheld)
 # DS-T3 — ingest mesin berfrekuensi tinggi (event pembaca U300, cek kesehatan berkala): path persis saja.
-_EXCLUDE_EXACT = {"/api/rfid/v2/events", "/api/rfid/v2/ops/health/check"}
+# Ulasan akhir A1 — ingest gerbang/reader lama `/api/rfid/ingest`: bacaan mentah sejenis `/rfid/v2/events` (putusan 4/6:
+# efek gerbang terkejar polling).
+_EXCLUDE_EXACT = {"/api/rfid/v2/events", "/api/rfid/v2/ops/health/check", "/api/rfid/ingest"}
+# Ulasan akhir A1 — poll konektor printer tiap 5 dtk (jawab 200 walau tidak ada job): klaim & perpanjang lease. Tanpa
+# pelaku, tiap poll dulu menjadi sinyal umum ke semua PT (topik rfid, wms, inventory) → layar gudang muat ulang tiap 5 dtk.
+_EXCLUDE_RE = (re.compile(r"^/api/rfid/device-jobs/claim$"),
+               re.compile(r"^/api/rfid/device-jobs/[^/]+/attempts/[^/]+/renew$"))
+
+# Ulasan akhir A1 — rute tulis berkunci perangkat (tanpa pelaku → sinyal umum ke semua PT) yang SENGAJA tetap bersinyal
+# karena mengubah data yang dilihat layar, sekali per kejadian (bukan poll). Kunci = `METHOD /path` seperti
+# `PUBLIC_ALLOWLIST` di `scripts/guardrails/verify_auth_coverage.py`. Penjaga: `tests_mem/test_DS2_live_topics.py` —
+# setiap rute berkunci perangkat wajib dikecualikan ATAU tercantum di sini.
+DEVICE_ROUTES_SIGNAL_OK: Dict[str, str] = {
+    "POST /rfid/device-jobs/{job_id}/ack":
+        "ack cetak kontrak lama: job → printed (antrean printer & status tag roll berubah), sekali per job",
+    "POST /rfid/device-jobs/{job_id}/attempts/{attempt_id}/start":
+        "start barrier: item → started, job → printing (antrean printer berubah), sekali per percobaan",
+    "POST /rfid/device-jobs/{job_id}/attempts/{attempt_id}/results":
+        "hasil per label: item selesai/gagal, efek tag roll & antrean printer, sekali per batch hasil",
+    "POST /rfid/v2/passages/{passage_id}/close":
+        "gerbang menutup lintasan: putusan lolos/alarm tercatat, sekali per lintasan (bukan bacaan mentah)",
+}
 _APPROVAL_LAST = re.compile(r"^(approve|reject|decide|submit)$")
 _ID = re.compile(r"^[a-z][a-z0-9]{1,11}_[0-9a-f]{8,32}$")
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
@@ -50,9 +77,10 @@ def _segmen(path: str) -> List[str]:
 
 
 def excluded(path: str) -> bool:
-    """Path tanpa sinyal: auth, live, AI, telemetri, ingest mesin, endpoint baca-saja berbasis POST."""
+    """Path tanpa sinyal: auth, live, AI, telemetri, ingest mesin, poll konektor printer, endpoint baca-saja berbasis
+    POST."""
     p = (path or "").split("?")[0]
-    if p.startswith(_EXCLUDE_PREFIX) or p in _EXCLUDE_EXACT:
+    if p.startswith(_EXCLUDE_PREFIX) or p in _EXCLUDE_EXACT or any(r.match(p) for r in _EXCLUDE_RE):
         return True
     seg = _segmen(p)
     return bool(seg) and seg[-1] in _EXCLUDE_LAST

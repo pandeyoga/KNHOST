@@ -7,8 +7,8 @@
 * `GET /api/live/status` — diagnostik (izin `settings.view`): koneksi per jenis, sinyal per menit, antrean penuh,
   hitungan aturan PT pemilik (§5.4a).
 
-Penjaga matriks izin (`tests_mem/sapuan_izin.py`, `LEWATI_AWALAN`) tidak menyapu awalan `/api/live`: aliran SSE tidak
-pernah selesai sendiri.
+Penjaga matriks izin (`tests_mem/sapuan_izin.py`, `LEWATI_PERSIS`) melewati tepat dua jalur aliran, `/api/live` dan
+`/api/handheld/live` (aliran SSE tidak pernah selesai sendiri); `/api/live/status` tetap disapu.
 """
 from typing import Any, Dict, List, Optional
 

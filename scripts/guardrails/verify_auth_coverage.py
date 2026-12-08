@@ -9,7 +9,7 @@ Aturan (STATIK, tidak butuh backend):
   Tiap `@router.<method>("<path>")` di backend/routers/*.py harus — baik langsung di badannya,
   ATAU via helper lokal (`_xxx(request)`) yang di dalamnya menegakkan auth — memanggil ENFORCER:
     - KERAS : require_permission | require_any_permission | require_role   (login + otorisasi)
-              | core.context | core.kind_context   (konteks kerja handheld, `routers/handheld.py`)
+              | core.context | core.kind_context   (konteks kerja handheld — HANYA di `routers/handheld.py`)
     - LUNAK : current_user | entity_ctx              (minimal login) — sah HANYA bila TIDAK
               ditelan try/except (menelan = 401 di-swallow → bocor, spt list_products).
   Delegasi ke helper lokal ditelusuri transitif (mis. /hr/kpi/me → _my_kpi → _emp_for_user →
@@ -47,6 +47,8 @@ Rute kerja handheld memanggil `core.context(request)` / `core.kind_context(reque
 lain — pemindai statik ini tidak menelusuri lintas modul, sehingga 22 rute handheld dulu
 dituduh palsu. Hanya bentuk panggilan persis itu yang diterima: `core.device_from` (kunci
 perangkat saja) atau alias lain tetap MERAH (`--self-test`).
+Ulasan akhir data seketika: pengenalan itu dibatasi ke berkas `routers/handheld.py` — router lain yang
+kebetulan memberi alias `core` pada modul lain tetap MERAH (`--self-test`).
 """
 import os
 import re
@@ -57,9 +59,12 @@ from _common import BACKEND, Guard, G, R, B, X  # noqa: E402
 
 # `require_any_permission` = "salah satu dari" (dependencies.py) — tetap memanggil
 # current_user() + menolak 403; setara keras dengan require_permission.
+HARD = ("require_permission", "require_any_permission", "require_role")
 # `core.context` / `core.kind_context` (konteks handheld) = kunci perangkat + sesi operator (401 bila tidak sah) +
-# izin jenis tugas; ditegakkan di `services/handheld_core.py` yang tidak ditelusuri pemindai ini.
-HARD = ("require_permission", "require_any_permission", "require_role", "core.context", "core.kind_context")
+# izin jenis tugas; ditegakkan di `services/handheld_core.py` yang tidak ditelusuri pemindai ini. Diterima HANYA di
+# `routers/handheld.py` (di sana `core` = `services.handheld_core`); router lain dengan alias `core` tetap dituduh.
+HARD_HANDHELD = ("core.context", "core.kind_context")
+BERKAS_HANDHELD = "handheld.py"
 SOFT = ("current_user", "entity_ctx")
 
 PUBLIC_ALLOWLIST = {
@@ -138,20 +143,21 @@ def swallowed(body, enforcer):
     return False
 
 
-def _hard_hit(text):
-    """Enforcer KERAS yang benar-benar dipanggil di `text`.
+def _hard_hit(text, fname=""):
+    """Enforcer KERAS yang benar-benar dipanggil di `text` (konteks handheld hanya di `routers/handheld.py`).
 
     Dicocokkan dengan batas kata supaya `require_permission` tidak "menelan"
     `require_any_permission` (dan sebaliknya) — pencocokan substring naif itulah
     akar tuduhan palsu 2026-08-15. Nama di-escape: titik pada `core.context` harus titik
     sungguhan, bukan "karakter apa pun".
     """
-    return [h for h in HARD if re.search(r'\b' + re.escape(h) + r'\s*\(', text)]
+    nama = HARD + (HARD_HANDHELD if fname == BERKAS_HANDHELD else ())
+    return [h for h in nama if re.search(r'\b' + re.escape(h) + r'\s*\(', text)]
 
 
-def _direct_enforced(text, body):
+def _direct_enforced(text, body, fname=""):
     """True bila body ini langsung menegakkan auth (hard, atau soft tak-ditelan)."""
-    if _hard_hit(text):
+    if _hard_hit(text, fname):
         return True
     soft_hit = [s for s in SOFT if (s + "(") in text]
     if soft_hit and all(not swallowed(body, s) for s in soft_hit):
@@ -159,13 +165,13 @@ def _direct_enforced(text, body):
     return False
 
 
-def _auth_helpers(blocks):
+def _auth_helpers(blocks, fname=""):
     """Set helper lokal (_xxx) yang menegakkan auth — transitif."""
     helper_body = {name: ("\n".join(b), b) for name, _, b in blocks if name.startswith("_")}
     auth = set()
     # pass langsung
     for name, (text, body) in helper_body.items():
-        if _direct_enforced(text, body):
+        if _direct_enforced(text, body, fname):
             auth.add(name)
     # pass transitif (helper memanggil helper auth)
     changed = True
@@ -183,7 +189,7 @@ def _auth_helpers(blocks):
 def scan_source(fname, lines, g):
     """Nilai SATU sumber router. Dipisah dari main() supaya bisa diuji-merah."""
     blocks = list(_blocks(lines))
-    helpers = _auth_helpers(blocks)
+    helpers = _auth_helpers(blocks, fname)
     decs = [(i, m.group(1).upper(), m.group(2)) for i, ln in enumerate(lines)
             for m in [DEC_RE.search(ln)] if m]
     for idx, (i, method, path) in enumerate(decs):
@@ -194,7 +200,7 @@ def scan_source(fname, lines, g):
         if key in PUBLIC_ALLOWLIST:
             continue
         g.bump()
-        if _direct_enforced(text, body):
+        if _direct_enforced(text, body, fname):
             continue
         if any((h + "(") in text for h in helpers):  # delegasi ke helper auth
             continue
@@ -209,10 +215,10 @@ def scan_source(fname, lines, g):
 
 
 # ─── BUKTI-MERAH ─────────────────────────────────────────────────────────────
-def _case(src):
+def _case(src, fname="fake.py"):
     g = Guard("INV-AUTH-01", "self-test")
     g.violations, g.checks = [], 0
-    scan_source("fake.py", src.strip("\n").splitlines(), g)
+    scan_source(fname, src.strip("\n").splitlines(), g)
     return len(g.violations)
 
 
@@ -276,24 +282,34 @@ async def login(payload: dict):
 @router.get("/me")
 async def me(request: Request):
     return await core.me(await core.context(request))
-''', 0),
+''', 0, "handheld.py"),
         ("konteks handheld core.kind_context → hijau", '''
 @router.post("/batches")
 async def batch(payload: BatchIn, request: Request):
     ctx = await core.kind_context(request, payload.kind)
     return await sync.submit(ctx, payload)
-''', 0),
+''', 0, "handheld.py"),
         ("handler handheld tanpa konteks (kunci perangkat saja / alias lain) → MERAH", '''
 @router.get("/tanpa-konteks")
 async def tanpa_konteks(request: Request):
     dev = await core.device_from(request)
     return await hh_core.context_info(dev, other_core.context(request))
-''', 1),
+''', 1, "handheld.py"),
+        ("router LAIN dengan alias `core` (core.context / core.kind_context) → MERAH", '''
+@router.get("/bukan-handheld")
+async def bukan_handheld(request: Request):
+    return await core.me(await core.context(request))
+
+
+@router.post("/bukan-handheld/batches")
+async def bukan_handheld_batch(payload: BatchIn, request: Request):
+    return await sync.submit(await core.kind_context(request, payload.kind), payload)
+''', 2, "lain.py"),
     ]
     gagal = 0
     print(f"{B}== SELF-TEST INV-AUTH-01 (penjaga auth harus bisa MEMERAH) =={X}")
-    for nama, src, harap in kasus:
-        got = _case(src)
+    for nama, src, harap, *berkas in kasus:
+        got = _case(src, *berkas)
         ok_ = got == harap
         gagal += 0 if ok_ else 1
         print(f"  [{G + 'PASS' + X if ok_ else R + 'FAIL' + X}] {nama}  "

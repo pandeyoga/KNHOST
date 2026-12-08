@@ -135,6 +135,9 @@ tzdata==2026.3
 tzlocal==5.4.4
 uritemplate==4.2.0
 urllib3==2.7.0
+# DS (data seketika): kait shutdown `services/live_stream.py` (`_pasang_kait_uvicorn`, membungkus `Server.handle_exit`)
+# bergantung pada urutan uvicorn 0.25: `config.load()` (impor aplikasi) sebelum `install_signal_handlers()`. Naik versi →
+# jalankan `tests_mem/test_DS4_live_stream.py` (uji subprocess `test_uvicorn_berhenti_saat_aliran_terbuka` menangkapnya).
 uvicorn==0.25.0
 watchfiles==1.2.0
 weasyprint==69.0
