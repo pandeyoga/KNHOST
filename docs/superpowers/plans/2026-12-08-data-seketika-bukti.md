@@ -15,6 +15,9 @@ suite penuh pada pohon akhir. Angka di §2–§3 tetap angka putaran 8 Des (skri
 Verifikasi akhir pada pohon `86f2a713` (suite penuh sekali, gate `--quick` + `--ci`, pembanding per pelanggaran, uji dua
 sesi ulang dengan skrip baru): **§7**. Uji beban tidak diulang.
 
+Perluasan RFID seketika (spec §13, Task 16–18) pada pohon `05e64d53` (uji dua sesi RFID, uji beban 20 lintasan, uji pekerja
+gerbang, `tests_mem` terarah, jest `rfid wms live`, tes host C5, gate `--quick` terisolasi): **§8**.
+
 ## 1. Lingkungan & HEAD
 
 | Hal | Nilai |
@@ -379,3 +382,244 @@ diubah. Berkas: `test_PRT6_layar_peran.py`, `scripts/audit_entity_isolation.py`,
 | `audit_endpoint_sweep.py` terhadap backend dev | selesai 65 dtk, 982 rute GET, 0 5xx, tanpa macet |
 | `audit_entity_isolation.get_paths()` | 620 jalur; `/api/live` dan `/api/handheld/live` tidak ada, `/api/live/status` ada |
 | `audit_entity_isolation.py` penuh di dev | berhenti di awal: "Login demo gagal" (data dev tanpa akun seed); sapuan runtime tidak terjangkau. Bukan akibat perubahan ini |
+
+## 8. Bukti perluasan RFID seketika (DS-T19, pohon 05e64d53)
+
+Rencana: Task 19 (Bagian 5); spec §13. Dijalankan 9 Des 2026, 02.50–03.35 WIB. HEAD `05e64d53` di awal dan di akhir.
+Kode produk **tidak** diubah; yang ditambah hanya skrip uji di `scripts/uji_seketika/`. Hasil ditulis apa adanya.
+
+**Ringkasan.**
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Uji dua sesi RFID (`rfid_dua_sesi.js`), putaran dinilai | **LULUS 8/8**. Perubahan di layar lain 933–1255 ms (≤ 2000), semuanya lewat muat sinyal, bukan polling |
+| Uji beban 20 lintasan (`rfid_beban.py`) | **LULUS**. Seri rapat 18 sinyal (0,9/lintasan); seri berjeda 60 sinyal (3,0/lintasan = batas, termasuk lintasan OUT ber-SJ); `overflow` +0 |
+| `backend/tests/test_prep_h_gate_worker.py` (tumpukan terisolasi) | **7 lulus**, 0 "Task was destroyed but it is pending" (keluaran pytest dan log uvicorn). Putaran pertama 5 gagal karena prasyarat data, lihat §8.4 |
+| `tests_mem` terarah (15 berkas) | **249 lulus**, 0 gagal (61,6 dtk) |
+| jest `rfid wms live` (`--maxWorkers=3`) | **14 suite, 153 uji lulus** |
+| Tes host C5 (`test-host.ps1`) | **207 PASS, 0 FAIL** |
+| Gate `--quick` (tumpukan terisolasi) | rc 1, 177 dtk · 14 FAIL / 72 PASS / 5 SKIP. Status per gate **identik** dengan DS1a; pembanding per pelanggaran: **tidak ada pelanggaran baru** |
+
+### 8.1 Lingkungan
+
+| Hal | Nilai |
+|---|---|
+| Backend | `kn-dev-backend-1` (DB `test_database`), di-restart sekali sebelum uji (03.13 WIB; menjawab lagi sesudah 43 dtk). Tidak di-restart lagi |
+| Frontend | `kn-uji-frontend` (me-mount `frontend/` pohon kerja; `frontend/` sama dengan HEAD). Kompilasi tanpa galat (`webpack compiled with 1 warning`); potongan muat-tunda (lazy) `U300Operations` memuat `aksiError`, `LIVE_HEAVY_MIN_MS`, komentar "Ulasan akhir M5" (commit web terakhir `eb09acfa`), potongan `RfidGateMonitorView`/`RfidTagsView` memuat `useRfidLive` |
+| Runner | image `kn-uji-pw:1` di jaringan `kn-dev_default`; port 3000/8063/8001 diteruskan seperti §1. Pembantu lintasan Python (`rfid_lintasan.py`) berjalan di kontainer yang sama dengan peramban, jadi jam epoch-nya sama |
+| Akun | A `admin@` (API, `X-Entity-Id: ent_ksc`) + perangkat uji (jalur reader, `X-Device-Key`); B `manager@` (PT aktif `ent_ksc`, tiga halaman: Monitor Gerbang › Operasional Gate, Monitor Gerbang › Antrean periksa, Tag RFID › Antrean Printer); C `warehouse.rancamalang@` (situs Rancamalang, PT diizinkan ksc/kanda/CST, PT aktif = PT bawaan **`ent_917dd5f845cf`**, bukan `ent_ksc`). Tidak ada akun baru |
+| Data uji | `rfid_data_uji.py siapkan`: gudang uji bersama `wh_UJI_DS_RFID_<t>` (situs Rancamalang, `sharing_mode: shared`, mode konfirmasi handheld), perangkat gerbang OUT `rdev_UJI_DS_RFID_<t>_out` (`test_device: true`, profil V2 `uji-ds-rfid-v1` dari fixture kontrak, kunci perangkat acak), roll uji `roll_UJI_DS_RFID_<t>_cetak` (ent_ksc). Untuk uji beban: SO `so_UJI_DS_RFID_<t>`, SJ `shp_UJI_DS_RFID_<t>` (dispatched), 2 roll bertag uji. Tidak ada dokumen nyata yang diikat ke lintasan |
+
+Pilihan C: seluruh akun benih yang hanya ber-PT satu (`warehouse@`, `warehouse.soreang@`, akun sales) dibatasi lokasi ke situs
+lain atau tidak punya layar Monitor Gerbang, sehingga tidak ada akun satu-PT yang bisa membuka gudang bersama Rancamalang.
+Karena itu "pengguna PT lain" = akun gudang Rancamalang yang sedang bekerja di PT lain (PT aktif CST). Ini juga menguji
+risiko yang dibawa Task 17: layar RFID memakai `anyEntity`, sedangkan lonceng di tab yang sama tidak boleh ikut.
+
+Cara mengulang:
+
+```bash
+export MSYS_NO_PATHCONV=1
+bash scripts/uji_seketika/jalankan_rfid_docker.sh            # semua | dua-sesi | beban; hasil .work/uji_seketika/rfid_*.json
+```
+
+### 8.2 Uji dua sesi RFID (`scripts/uji_seketika/rfid_dua_sesi.js`)
+
+Waktu diukur dari jawaban A diterima (untuk lintasan reader: jawaban `close`) sampai layar berubah. Penunggu dipasang di
+semua halaman sebelum aksi dan memeriksa DOM tiap 25 ms. Tidak ada `page.reload` di dalam langkah, dan navigasi bingkai
+utama di dalam langkah 0 di semua langkah. Sebelum R1/R2, polling U300 (10 dtk) dan antrean periksa (30 dtk) disinkronkan
+supaya polling berikutnya ≥ 4 dtk lagi, dan ditunggu 6 dtk tanpa sinyal `rfid` (lebih dari jarak pemuat berat 5 dtk).
+
+Langkah:
+- **R1** A menjalankan simulator ERP `POST /rfid/v2/ops/devices/{id}/simulate` skenario `empty` → baris lintasan baru di
+  Operasi U300 B (**R1a**) dan C (**R1b**, PT lain, gudang bersama).
+- **R2** Perangkat uji mengirim lintasan lewat jalur reader (`/rfid/v2/events` + `/close`), skenario `reversed_with_rolls`
+  + satu EPC asing → KUNING (`REVERSED_WITH_ROLLS, UNKNOWN_EPC, NO_MANIFEST`), tanpa kunci gate → kasus baru di Antrean
+  periksa B (**R2a**), baris lintasan baru di U300 B (**R2b**) dan C (**R2c**). Simulator ERP tidak dipakai di sini: kasus
+  butuh skenario berdokumen, dan simulator menolaknya karena Mode simulasi RFID mati di semua PT dev.
+- **R3** A membuat job cetak `POST /rfid/print-jobs` (label QR roll uji, `source: UJI_DS_RFID`) → baris job baru di Antrean
+  Printer B.
+- **R4** Lonceng C (PT aktif CST). **R4a** kontrol: To-do ber-PT CST untuk C → angka lonceng C naik. **R4b** To-do ber-PT
+  `ent_ksc` untuk C → selama 3 dtk C tidak meminta `/api/notifications*` dan angka lonceng tetap.
+
+| Langkah | Putaran 1 | Putaran 2 | **Putaran 3 (dinilai)** | Batas |
+|---|---|---|---|---|
+| R1a simulasi ERP → U300 B | OK 1603 | OK 1018 | **OK 1255** | ≤ 2000 ms |
+| R1b simulasi ERP → U300 C (PT lain) | OK 1590 | OK 1018 | **OK 1147** | ≤ 2000 ms |
+| R2a lintasan reader → Antrean periksa B | OK 970 | GAGAL penilai (1182 ms, lihat bawah) | **OK 956** | ≤ 2000 ms |
+| R2b lintasan reader → U300 B | OK 1072 | OK 753 | **OK 933** | ≤ 2000 ms |
+| R2c lintasan reader → U300 C (PT lain) | OK 1088 | OK 1117 | **OK 942** | ≤ 2000 ms |
+| R3 job cetak → Antrean Printer B | OK 1266 (`PJ00002`) | OK 1195 (`PJ00003`) | **OK 1241** (`PJ00004`) | ≤ 2000 ms |
+| R4a kontrol lonceng C (PT CST) | OK 995 (6 → 7) | OK 925 | **OK 976** (6 → 7) | ≤ 2000 ms |
+| R4b notifikasi PT ksc → lonceng C (PT CST) | OK: 0 permintaan, lonceng 7 → 7 | OK: 0, 7 → 7 | **OK: 0 permintaan, lonceng 7 → 7** | 0 permintaan |
+| Status skrip | LULUS 8/8 | TIDAK LULUS 7/8 | **LULUS 8/8** | |
+
+Putaran 1 memakai skrip tanpa pencatat sumber muat. Putaran 2 dan 3 menilai juga **GET yang membawa perubahan** (GET
+berpola terakhir yang berangkat sebelum layar berubah): bila tidak ada sinyal `rfid` dalam 2,5 dtk sebelumnya, GET itu
+dianggap polling dan langkah GAGAL.
+- Putaran 2 memakai aturan lama: "muat sinyal = disertai `GET /api/rfid/reads` dalam 100 ms". R2a dinilai polling karena GET
+  antrean berangkat +947 ms, sedangkan GET `/rfid/reads` +1187 ms. Kedua pemuat itu punya jendela gabung sendiri-sendiri,
+  jadi bisa bergeser. +947 ms sama dengan sinyal `close` (+259 ms) + jeda gabung 600 ms (+ penjadwalan), dan antrean periksa
+  hanya mem-polling tiap 30 dtk. Jadi ini cacat penilai skrip, bukan produk. Aturannya diganti (sinyal terpantau ≤ 2,5 dtk
+  sebelum GET; sinkron polling juga mengabaikan GET yang didahului sinyal), lalu diulang sekali (putaran 3).
+- Putaran 3: semua GET pembawa perubahan berangkat **609–618 ms sesudah sinyal `rfid` pertama** (jeda gabung klien 600 ms):
+
+| Langkah (putaran 3) | GET pembawa | Berangkat | Sinyal yang diterima pemantau (ms sesudah jawaban) |
+|---|---|---|---|
+| R1a / R1b | `GET /rfid/v2/ops/devices/{id}` (+ `/rfid/reads`, `/rfid/summary` pemuat ringan monitor) | +800 ms | `rfid_passage_open` +186 (umum) · `rfid_gate_txn` +247 (umum) · permintaan simulate +253 (tepat `ent_ksc`) |
+| R2a | `GET /rfid/v2/ops/reviews` + `/summary` | +623 ms | `rfid_passage_open` +14 (dari batch event, sebelum close selesai) · permintaan close +255 (umum, rute perangkat) · `notifications` +304 (umum) · `rfid_gate_txn` +317 (umum) |
+| R2b / R2c | `GET /rfid/v2/ops/devices/{id}` | +623 ms | sama dengan R2a |
+| R3 | `GET /rfid/printers/queue` + `/follow-up` + `/printer-status` | +868 ms | permintaan print-jobs +250 (tepat `ent_ksc`, aturan 2 dari badan jawaban) |
+| R4a | `GET /notifications` + `/unread-count` | +856 ms | (sinyal lonceng milik C, tidak terlihat pemantau admin) |
+
+Rincian lain:
+- R1/R2 C ikut berubah walau PT aktifnya CST: sinyal lintasan, transaksi tanpa dokumen, dan close perangkat bersifat
+  **umum**; layar memakai `anyEntity`. Data lintasan tanpa dokumen terlihat oleh semua pemakai gudang.
+- R4b: notifikasi `ntf_…` (PT `ent_ksc`, untuk C) benar-benar terbentuk. API dengan akun C menghitungnya bila diminta di PT
+  ksc (14 belum dibaca), tetapi tidak di PT CST (7). Kontrol diam 3 dtk sebelum tulisan juga 0 permintaan. Di tab yang sama,
+  layar U300 C (`anyEntity`) berubah di R1/R2, sedangkan lonceng tidak bereaksi pada notifikasi PT lain.
+- Lonceng B naik 36 → 37 sesudah R2. Penyebabnya notifikasi kasus gerbang `rfid_gate_review` (peran `warehouse_admin` dan
+  `manager`, **tanpa PT**, perilaku lama `gate_review_service.notify_case` untuk lintasan non-simulasi). Lonceng C tetap 6,
+  karena peran C `warehouse` bukan penerima. Notifikasi itu dihapus per ref saat bersih-bersih.
+- Waktu simpan A: simulate 155 ms, print job 59 ms, To-do 144/206 ms. Untuk lintasan reader, 828 ms dihitung dari
+  `execFile` pembantu Python (start Python + batch event + close).
+- R1 paling lambat (1147–1603 ms di tiga putaran). GET Operasi U300 makan 350–800 ms, karena ikut menjalankan
+  `rfid_v2_health.check_device` dan menyusun riwayat, sesi, dan konfigurasi. Cadangan terkecil ke batas 2 dtk = 397 ms (putaran 1).
+- Galat halaman B dan C 0 di ketiga putaran.
+
+### 8.3 Uji beban lintasan (`scripts/uji_seketika/rfid_beban.py`)
+
+Dijalankan sekali (03.17 WIB) di kontainer backend dev, lewat jalur reader sungguhan dengan perangkat uji. Ada dua seri ×
+20 lintasan berturut-turut:
+- **rapat**: tanpa jeda, sehingga penggabungan 250 ms hub ikut bekerja;
+- **berjeda**: jeda 300 ms, lebih besar dari jendela gabung, sehingga tiap kejadian jadi event sendiri (batas atas). Lintasan
+  ke-10 seri ini = **lintasan gerbang OUT ber-SJ** (`full_load`, 2 roll bertag uji SJ `shp_UJI_DS_RFID_45773966`).
+
+`/api/live/status` tidak memecah sinyal per jenis event (`by_kind` = jenis koneksi `web`/`handheld`). Karena itu jenis
+dihitung dari aliran SSE admin `GET /api/live?topics=rfid`. Status dicatat sebelum dan sesudah untuk `overflow`,
+`signals_per_min`, dan hitungan aturan PT.
+
+| Seri | Lintasan (durasi) | Putusan | Sinyal total | dibuka (`rfid_passage_open`) | ditutup (permintaan close) | transaksi (`rfid_gate_txn`) | Dokumen sumber (tambahan) | Batas | Per lintasan |
+|---|---|---|---|---|---|---|---|---|---|
+| rapat | 20 (1,51 dtk; 44–118 ms/lintasan) | 20 CANCELLED | **18** | 6 | 6 | 6 | 0 (0) | 60 | **0,9** |
+| berjeda | 20 (7,36 dtk; 42–128 ms/lintasan) | 19 CANCELLED, 1 GREEN (SJ) | **60** | 20 | 20 | 20 | 1 (0) | 60 | **3,0** |
+
+- Lintasan SJ: GREEN, `MANIFEST_MATCH, HANDHELD_MODE` (gudang uji bermode handheld → bukti saja, tanpa mutasi stok),
+  sumber `shp_UJI_DS_RFID_45773966`. Sinyal transaksinya **tepat**: topik `deliveries, inventory, outbound, rfid, wms`,
+  `entity_ids [ent_ksc]`, `ids [shp_UJI_DS_RFID_45773966]` (pemetaan shipment §13 → layar pindai C5 yang membuka SJ itu ikut).
+  Sinyal transaksi lintasan tanpa dokumen bersifat umum.
+- Hitungan aturan PT (panggilan `publish`) naik `{1: +1, 2: 0, 3: 0, 4: +119}` = 120 = 3 × 40 lintasan: tidak ada sinyal
+  lain di proses selama uji. Event terkirim 78 (18 + 60): seri rapat menggabungkan 60 panggilan menjadi 18 event.
+- `overflow` 0 → 0 (+0); aliran SSE tanpa `bye`; `signals_per_min` 14 → 92; koneksi 1 (hanya aliran uji).
+- Tidak ada galat lintasan (semua batch dan close 200).
+
+### 8.4 `backend/tests/test_prep_h_gate_worker.py`
+
+Tidak dijalankan terhadap DB dev. Teardown perlengkapan uji (`_prep_h_bed.Bed.teardown`) memulihkan **seluruh**
+`inventory_balances` dan `number_sequences` dari potret (`delete_many({})` + sisip ulang). Teardown itu juga menghapus
+**semua** `_id` baru di 17+ koleksi (audit, notifikasi, roll, transfer, SJ, …), termasuk tulisan agen lain di DB bersama.
+Karena itu uji dijalankan di tumpukan terisolasi §8.7, dengan backend uvicorn HEAD di kontainer yang sama
+(`python -X dev -m pytest -q -p no:cacheprovider -n0 -rA tests/test_prep_h_gate_worker.py`).
+
+| Putaran | Hasil |
+|---|---|
+| 1 | 5 gagal, 2 lulus (9 dtk). Kelima kegagalan terjadi di penyiapan: `AssertionError: data acuan tanpa produk meter`. Salinan data dev hanya punya produk `yard`/`kg`; perlengkapan uji butuh satu produk `meter` dari data acuan |
+| 2 (sesudah satu produk `meter` uji disisipkan **hanya di DB terisolasi**) | **7 lulus** (10,9 dtk). "close 60 roll (transfer IN, transaksi di latar): 56 ms" |
+
+"Task was destroyed but it is pending": **0** di keluaran pytest (stdout + stderr, termasuk saat interpreter keluar) dan
+**0** di log uvicorn backend selama uji (12 baris, semua 200). Peringatan yang ada hanya log `asyncio` mode dev
+("Executing … took 0.135 seconds") dan dua `[gate_txn] … gagal` yang memang disengaja di uji jeda bertahap.
+
+### 8.5 `tests_mem` terarah
+
+Kontainer `kn-ds-uji`; `/app` diisi ulang dari `git archive HEAD` (`backend scripts frontend middleware CODEBASE_MAP.md
+docs/audit/konfigurasi-peran-2026-11-13/bukti docs/blueprint docs/dokumen`) + `backend/.env`, tanpa berkas belum-commit agen
+lain. Berkas `/app` lama dipindah ke `/app_lama_ds19`. Perintah: `python -m pytest <berkas> -q -p no:cacheprovider -rfE`
+(`-n 2` dari `pytest.ini`).
+
+Pemilihan berkas: `git diff --name-only 27ffed4b HEAD -- backend/services backend/routers` menghasilkan 11 modul
+(`routers/rfid.py`, `gate_review_service`, `gate_txn_service`, `live_topics`, `rfid_incident_service`,
+`rfid_ingest_service`, `rfid_live`, `rfid_printer_protocol`, `rfid_v2_core`, `rfid_v2_health`, `rfid_v2_service`). Berkas
+`tests_mem` yang mengimpornya langsung: DS2, DS6, KPT8. Ditambah berkas RFID/gerbang yang menembak rute `/api/rfid` atau
+rute yang diubah gelombang perbaikan (sama dengan pilihan Task 16 dan gelombang perbaikan), dan sapuan rute PRT6.
+
+| Berkas | Uji | Hasil |
+|---|---|---|
+| `test_DS1_live_bus` · `DS2_live_topics` · `DS3_live_signal` · `DS4_live_stream` · `DS5_tanda_eksplisit` · `DS6_sinyal_rfid` | 13 · 12 · 20 · 28 · 15 · 15 | lulus |
+| `test_KPT8_rahasia_perangkat` (impor `rfid_ingest_service`) | 16 | lulus |
+| `test_KPT7_pengingat` · `PRT2_gerbang` · `PRT2_sapuan` · `PRT3_login_saja` | 18 · 15 · 1 · 13 | lulus |
+| `test_PK18_penanda_gagal` · `PK26_landed_cost` · `PK37_kunci_dokumen` (rute M2) | 17 · 23 · 25 | lulus |
+| `test_PRT6_layar_peran` (sapuan semua GET, termasuk pengecualian `/api/live`) | 18 | lulus |
+| **Total** | **249** | **249 lulus, 0 gagal** (61,6 dtk) |
+
+### 8.6 jest dan tes host C5
+
+- `docker exec -e CI=true -w /app/frontend kn-uji-frontend yarn test --watchAll=false --maxWorkers=3 rfid wms live`:
+  **Test Suites 14 passed · Tests 153 passed** (12,5 dtk). Suite: `liveRfid`, `liveRfidUlasanAkhir`, `useLiveAppSlices`,
+  `liveWmsLintasPt`, `fix5PerformaWms`, `liveTabs`, `TransferDetailModal`, `liveClient`, `useLiveList`, `usePagedListLive`,
+  `useLive`, `liveParse`, `liveFetch`, `liveWms`.
+- `powershell -ExecutionPolicy Bypass -File middleware\c72-app\test-host.ps1 -ToolRoot C:\Users\abc\android-build`:
+  **TES HOST C72: 207 PASS, 0 FAIL** (19 dtk). Jumlahnya sama dengan gelombang perbaikan.
+
+### 8.7 Gate `--quick` (tumpukan terisolasi, putusan 21)
+
+Tumpukan dibuat dengan cara yang sama seperti §7.3, dalam 79 dtk:
+- jaringan privat `kn-ds-gate-net`;
+- `mongo:7` `kn-ds-gate-mongo` (`--memory 1g`, alias `mongo`);
+- DB `kn_ds_gate_test` diisi `mongodump` baca-saja dari `test_database` dev (208 koleksi, 140 006 dokumen);
+- backend `kn-ds-gate-be` (image `kn-dev-backend`, `--memory 2500m`), kode `git archive HEAD` tanpa bind mount;
+- `.env` disalin dengan `MONGO_URL=mongodb://mongo:27017`, `DB_NAME=kn_ds_gate_test`; uvicorn tanpa `--reload`.
+
+Cek isolasi: `mongo` → kontainer sementara; `kn-dev-mongo-1` tidak terjangkau. Sesudah gate dan uji §8.4, kedua kontainer
+dan jaringannya dihapus (0 tersisa).
+
+`bash scripts/gate.sh --quick` (dari `/app` di `kn-ds-gate-be`): **rc 1, 177 dtk · 14 FAIL / 72 PASS / 5 SKIP**. Log:
+`docs/blueprint/garis-dasar-gate/2026-12-09_DS_RFID_gate_quick.log` (+ `_receipt.md`).
+
+| Pembanding | Hasil |
+|---|---|
+| Status per gate vs DS1a (`2026-12-08_DS1a_gate_quick_receipt.md`) | **identik**: 14 gate FAIL yang sama, PASS 72, SKIP 5 |
+| `python scripts/blueprint/bandingkan_pelanggaran_gate.py docs/blueprint/garis-dasar-gate/2026-12-08_DS1a_gate_quick.log <log baru>` | rc 0 · **`HASIL: tidak ada pelanggaran baru`**, tanpa baris selisih per gate |
+| `bandingkan_gate.py` (garis dasar PK-01) | sama persis dengan keluaran DS1a: FAIL 14 vs 16; lebih merah `guard:codebase_map SELF-TEST` (lingkungan: image tanpa `git`, §7.3); hijau baru `guard:atomic_claim` |
+
+### 8.8 Data uji yang dibuat dan dibersihkan
+
+Semua dibuat dan dihapus per id oleh `rfid_data_uji.py` (`siapkan`/`sj`/`bersihkan`). Sesudah itu
+`rfid_data_uji.py jejak` menyapu baca-saja **semua** koleksi, dokumen utuh, mencari penanda `UJI_DS_RFID`, id perangkat, id
+lintasan, id kasus, dan id job. Tidak ada hapus massal, `dev_restore_demo.sh`/gate tidak dijalankan pada DB dev, dan
+pengaturan (termasuk Mode simulasi RFID) tidak diubah.
+
+| Putaran | Dibuat | Dihapus per id |
+|---|---|---|
+| Uji asap (03.14) | `wh_/rdev_/roll_…_78e6960f` + SJ/SO/2 roll bertag; 4 lintasan, 1 kasus, job `rpj_b01ab2d5b6f8` (PJ00001) | 43 dokumen (lintasan 4, ringkasan 5, tepi 16, klaim 2, buku transaksi 1, sesi dokumen 1, kasus 1, konfigurasi 1, notifikasi kasus 2, job 1, tag 2, roll 3, SJ 1, SO 1, perangkat 1, gudang 1) |
+| 1 (03.16–03.18, dua sesi + beban) | `…_45773966` + SJ/SO/2 roll bertag; 42 lintasan, 1 kasus, job `rpj_7b2df77887dd`; To-do `tdo_c028391e8477`, `tdo_f98a79a8f1da` | 233 dokumen (lintasan 42, tepi 168, ringkasan 5, klaim 2, buku 1, sesi dokumen 1, kasus 1, konfigurasi 1, notifikasi kasus 2, job 1, tag 2, roll 3, SJ 1, SO 1, perangkat 1, gudang 1); notifikasi To-do `ntf_6edbd231570e`, `ntf_f8f173962440` |
+| 2 (03.19–03.21) | `…_6e0e9bed`; 2 lintasan, 1 kasus, job `rpj_12c32a84fbd9`; To-do `tdo_dc48fdf02644`, `tdo_6fdf0e9903fb` | 19 dokumen + 2 notifikasi To-do |
+| 3 (03.22–03.24) | `…_bac265c0`; 2 lintasan, 1 kasus, job `rpj_57fa7c9ef2be`; To-do `tdo_97ff4066b22b`, `tdo_802ce0926007` | 19 dokumen + notifikasi To-do `ntf_e45d1d34402e`, `ntf_e6610867e78f` |
+
+Sisa yang sengaja dibiarkan sebagai jejak (pola §5), menurut sapuan akhir:
+- `audit_logs` 20: buat/batal To-do 6 + 6, `rfid_print_job_created` 4, `rfid_v2_simulation` 4;
+- 6 To-do berstatus `batal` bertanda `UJI_DS_RFID DS-T19 — abaikan`;
+- deret nomor job cetak maju sampai `PJ00004` (koleksi `rfid_print_jobs` kembali kosong);
+- koleksi kosong `rfid_v2_configs` (sebelumnya belum ada; dibuat saat profil perangkat uji disisipkan, dokumennya sudah
+  dihapus).
+
+Pemeriksaan akhir:
+- `rfid_devices` 1 (hanya perangkat C5 lama), `rfid_tags` 14, `rfid_v2_*` 0 dokumen;
+- lonceng lewat API: B ksc 36 / CST 28, C ksc 13 / CST 6 (sama dengan awal);
+- sesi A/B/C dikeluarkan.
+
+### 8.9 Catatan
+
+1. **Tidak ada cacat produk yang ditemukan.** Satu-satunya GAGAL (putaran 2, R2a) berasal dari aturan penilai di skrip uji
+   (§8.2). Aturannya diganti, lalu putaran 3 lulus 8/8 dengan bukti sumber muat.
+2. **Batas "≤ 3 sinyal per lintasan" tercapai tepat di seri berjeda** (60/60). Sinyal ke-3 adalah "lintasan dibuka" dari
+   spec §13 (ulasan akhir I4). Bila lintasan datang rapat, penggabungan 250 ms menurunkannya ke 0,9 per lintasan.
+3. **`/api/live/status` tidak punya hitungan per jenis event.** Rencana meminta "lihat `/api/live/status` per jenis", jadi
+   jenis dihitung dari aliran SSE. Status dipakai untuk `overflow` dan hitungan aturan, dan totalnya cocok
+   (120 panggilan publish = 3 × 40).
+4. **Notifikasi kasus gerbang V2 tidak ber-PT** (`notify_case`: peran `warehouse_admin`/`manager`, `entity_id` kosong).
+   Notifikasi ini sampai ke lonceng manajer semua PT. Ini perilaku lama, bukan dari DS. Karena itu uji "lonceng PT lain"
+   memakai notifikasi ber-PT (To-do). Catat untuk pemilik bila kasus gerbang perlu ber-PT.
+5. **Uji pekerja gerbang butuh produk `meter` di data acuan.** Data dev tidak punya produk itu, jadi prasyaratnya dipenuhi
+   hanya di DB terisolasi.
+6. **GET Operasi U300 relatif berat** (350–800 ms, karena ikut cek kesehatan). R1 masih ≤ 2 dtk di ketiga putaran, dengan
+   cadangan terkecil 397 ms.
