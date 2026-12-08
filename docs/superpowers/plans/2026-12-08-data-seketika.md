@@ -124,8 +124,8 @@ powershell -File middleware\c72-app\build-debug.ps1 -ToolRoot C:\Users\abc\andro
 - [ ] **Step 2:** `git add` hanya berkas di atas, lalu commit:
   `[DS-T0] Handheld keputusan 7 Des: cek muat ketat, rak terima transfer wajib, label sedang dikerjakan + spec/rencana data seketika`.
 - [ ] **Step 3:** Bersihkan data uji UJI_HH:
-  `docker cp <scratchpad>/tools/seed_cekmuat_uji.py kn-dev-backend-1:/tmp/` lalu
-  `docker exec -w /app/backend kn-dev-backend-1 python /tmp/seed_cekmuat_uji.py clean`.
+  `docker exec -w /app/backend kn-dev-backend-1 python /app/scripts/uji_seketika/seed_cekmuat_uji.py clean`
+  (skrip dipindah dari scratchpad ke repo 9 Des; ditunda ke sesudah uji C5 Task 13 — putusan 1).
 
 ---
 

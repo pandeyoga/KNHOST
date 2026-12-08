@@ -1,5 +1,23 @@
 # SESSION HANDOFF — Kain Nusantara (WMS/ERP)
 
+> **9 Des 2026 — Data seketika tahap 1a selesai di kode** (langsung di `main`, **belum di-push, belum di produksi**):
+> perubahan data orang lain muncul tanpa muat ulang. Server mengirim sinyal "data berubah" tanpa isi lewat SSE
+> `GET /api/live` (hub di dalam proses, gabung 250 ms, cakupan per PT, sakelar mati `KN_LIVE=0` — perlu restart
+> kontainer; pantau `GET /api/live/status`, izin `settings.view`); layar lalu memuat ulang datanya sendiri. Tersambung:
+> **lonceng**, **layar gudang web & HP** (transfer, putaway, keluar, cek muat, pick list, stok, opname, registrasi) dan
+> **handheld C5** (`GET /api/handheld/live`, aplikasi `0.2.0-lab`/versionCode 2). Bukti:
+> `docs/superpowers/plans/2026-12-08-data-seketika-bukti.md` (dua sesi 5/5: notifikasi/transfer ≈0,9 dtk, PT lain 0
+> permintaan, pulih ≤38 dtk setelah backend siap; tests_mem 5413 lulus — 25 merah juga merah sebelum DS di `d2ae06ff`,
+> 2 lingkungan, 3 DS diperbaiki `df3398c1`; jest 2935/2955, 20 lingkungan; gate `--quick` & `--ci` 0 pelanggaran DS).
+> **23 putusan koordinator** + yang ditunda ke 1b: `docs/superpowers/plans/2026-12-08-data-seketika-putusan.md`.
+> **Penting untuk agent lain:** sapuan rute baru wajib melewati jalur persis `/api/live` & `/api/handheld/live` (aliran
+> tak berujung); jest penuh di laptop ini pakai `--maxWorkers=3`; gate `--ci` hanya di tumpukan terisolasi.
+> **Sisa:** (1) uji alat C5 bersama pemilik (alur 7 Des + daftar periksa seketika, rencana Task 13 langkah 3), lalu
+> bersihkan data uji `python /app/scripts/uji_seketika/seed_cekmuat_uji.py clean` di kontainer backend dev;
+> (2) produksi = STOP & ASK (`backup.sh` → `update.sh`; tepi nginx host butuh `proxy_buffering off` untuk `/api/live`,
+> cek HTTP/2; uji lonceng/transfer + `curl -N` 6 menit; pantau `/api/live/status` sehari). Tahap 1b berikutnya: layar
+> SO/pengiriman/persetujuan, spanduk detail, tanda interco/persetujuan.
+
 > **28 Nov 2026 — Meja gelombang 3 selesai** di cabang yang sama (belum digabung; Kas & Bank 3–4 juga belum): baris Meja
 > Saya / Gudang / MD / Sample / Cutting membuka **pratinjau dokumen** (10 jenis baru, registri `documents/preview/`) dan
 > keputusan **di tempat** — setujui/tolak SO (jenis langkah tampil) / PO / retur / harga / opname / transfer / PR, buat &
