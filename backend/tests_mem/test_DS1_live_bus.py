@@ -166,3 +166,53 @@ async def test_set_scope_unsubscribe_dan_close_all():
     s2 = b.subscribe("u2", ["ent_ksc"])
     await b.close_all("disabled")
     assert s2.closed_reason == "disabled" and b.stats()["connections"] == 0
+
+
+async def test_since_tersaring_per_pelanggan():
+    b = LiveBus()
+    a = b.subscribe("u1", ["ent_ksc"])
+    k = b.subscribe("u2", ["ent_kanda"])
+    b.publish(["sales-orders"], entity_ids=["ent_kanda"], ids=["so_k"], actor={"id": "u9", "name": "Rahasia"})
+    await b.flush()
+    b.publish(["notifications"], entity_ids=["ent_ksc"], user_ids=["u3"])
+    await b.flush()
+    b.publish(["rfid"], exact=False, generic_scope=["ent_kanda"])
+    await b.flush()
+    b.publish(["rfid"], exact=False, generic_scope=None)
+    await b.flush()
+    assert [e["seq"] for e in b.since(0)] == [1, 2, 3, 4]          # tanpa pelanggan: semua
+    assert [e["seq"] for e in b.since(0, a)] == [4]                # PT lain, notifikasi user lain, umum di luar cakupan
+    assert [e["seq"] for e in b.since(0, k)] == [1, 3, 4]
+    assert b.since(b.last_seq + 5, a) is None
+
+
+async def test_publish_tanpa_loop_dari_thread_tetap_terkirim():
+    b = LiveBus()
+    s = b.subscribe("u1", ["ent_ksc"])
+    await asyncio.to_thread(b.publish, ["x"], entity_ids=["ent_ksc"], ids=["a"])
+    await asyncio.to_thread(b.publish, ["x"], entity_ids=["ent_ksc"], ids=["b"])
+    await asyncio.sleep(lb.COALESCE_S + 0.25)
+    [ev] = _ambil(s)
+    assert ev["ids"] == ["a", "b"]
+    # kunci yang sama tetap bisa dipakai lagi (tidak macet)
+    await asyncio.to_thread(b.publish, ["x"], entity_ids=["ent_ksc"], ids=["c"])
+    await asyncio.sleep(lb.COALESCE_S + 0.25)
+    assert [e["ids"] for e in _ambil(s)] == [["c"]]
+
+
+async def test_jejak_waktu_dipangkas_saat_flush(monkeypatch):
+    b = LiveBus()
+    b._flush_times.extend([0.0] * 10)  # sangat lama
+    b.publish(["x"], entity_ids=["ent_ksc"])
+    await b.flush()
+    assert len(b._flush_times) == 1
+
+
+async def test_antrean_penuh_membangunkan_pembaca_dengan_penanda():
+    b = LiveBus()
+    s = b.subscribe("u1", ["ent_ksc"])
+    for i in range(lb.QUEUE_MAX + 1):
+        b.publish([f"t{i}"], entity_ids=["ent_ksc"])
+        await b.flush()
+    assert s.closed_reason == "restart"
+    assert _ambil(s) == [None]

@@ -24,6 +24,7 @@ QUEUE_MAX = 100       # antrean per koneksi
 RING_MAX = 500        # penyangga cincin sinyal terakhir
 IDS_MAX = 50          # lebih dari ini `ids` dikosongkan ("banyak")
 REAUTH_S = 60         # hitung ulang cakupan pelanggan
+RATE_WINDOW_S = 60    # jendela hitung sinyal per menit
 
 _WIB = timezone(timedelta(hours=7))
 
@@ -70,6 +71,7 @@ class LiveBus:
         self._overflow = 0
         self._rules = {"1": 0, "2": 0, "3": 0, "4": 0}
         self._flush_times: Deque[float] = deque()
+        self._loop: Optional[asyncio.AbstractEventLoop] = None  # loop terakhir yang terlihat
 
     # ---- pelanggan -------------------------------------------------------------------
     def subscribe(self, user_id: str, entities: Iterable[str], kind: str = "web",
@@ -77,6 +79,7 @@ class LiveBus:
         sub = Subscriber(sid=uuid4().hex, user_id=user_id, entities=set(entities), kind=kind,
                          topics=set(topics) if topics else None, queue=asyncio.Queue(maxsize=QUEUE_MAX))
         self._subs[sub.sid] = sub
+        self._catat_loop()
         return sub
 
     def unsubscribe(self, sub: Subscriber) -> None:
@@ -86,8 +89,30 @@ class LiveBus:
         sub.entities = set(entities)
 
     # ---- penerbitan ------------------------------------------------------------------
+    def _catat_loop(self) -> Optional[asyncio.AbstractEventLoop]:
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            return self._loop
+        return None
+
     def publish(self, topics, *, entity_ids=(), exact=True, generic_scope=None, ids=(), actor=None,
                 origin="", kind="", user_ids=(), rule=0) -> None:
+        """Sinkron. Dari thread tanpa loop, kerja dialihkan ke loop yang pernah terlihat
+        (call_soon_threadsafe) supaya wadah gabung hanya disentuh satu thread."""
+        if self._catat_loop() is None and self._loop is not None and not self._loop.is_closed():
+            try:
+                self._loop.call_soon_threadsafe(
+                    lambda: self._publish(topics, entity_ids, exact, generic_scope, ids, actor,
+                                          origin, kind, user_ids, rule))
+                return
+            except RuntimeError:  # loop sudah tutup
+                pass
+        self._publish(topics, entity_ids, exact, generic_scope, ids, actor, origin, kind, user_ids, rule)
+
+    def _publish(self, topics, entity_ids, exact, generic_scope, ids, actor, origin, kind, user_ids, rule) -> None:
         if rule in (1, 2, 3, 4):
             self._rules[str(rule)] += 1
         ent = tuple(sorted(set(entity_ids))) if exact else ()
@@ -96,10 +121,10 @@ class LiveBus:
         if p is None:
             p = _Pending(key[0], ent, bool(exact), key[3], kind)
             self._pending[key] = p
-            try:
-                p.timer = asyncio.get_running_loop().call_later(COALESCE_S, self._flush_key, key)
-            except RuntimeError:
-                p.timer = None  # tanpa loop: menunggu flush() manual
+        if p.timer is None:  # coba lagi tiap publish bila sebelumnya tak ada loop
+            loop = self._catat_loop()
+            if loop is not None:
+                p.timer = loop.call_later(COALESCE_S, self._flush_key, key)
         if exact:
             for i in ids:
                 if i not in p.ids:
@@ -141,6 +166,7 @@ class LiveBus:
         self._ring.append((event, p.user_ids, scope))
         now = time.monotonic()
         self._flush_times.append(now)
+        self._pangkas(now)
         for sub in list(self._subs.values()):
             if sub.closed_reason is None and self._wants(sub, event, p.user_ids, scope):
                 try:
@@ -149,6 +175,22 @@ class LiveBus:
                     sub.closed_reason = "restart"
                     self._overflow += 1
                     self._subs.pop(sub.sid, None)
+                    self._bangunkan(sub)
+
+    def _pangkas(self, now: float) -> None:
+        batas = now - RATE_WINDOW_S
+        while self._flush_times and self._flush_times[0] < batas:
+            self._flush_times.popleft()
+
+    @staticmethod
+    def _bangunkan(sub: Subscriber) -> None:
+        """Kosongkan antrean lalu beri penanda `None` supaya pembaca yang menunggu bangun."""
+        while True:
+            try:
+                sub.queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+        sub.queue.put_nowait(None)
 
     async def flush(self) -> None:
         for key in list(self._pending):
@@ -169,30 +211,27 @@ class LiveBus:
     def last_seq(self) -> int:
         return self._seq
 
-    def since(self, seq: int) -> Optional[List[dict]]:
-        """Event dengan seq > `seq`, terlama dulu; None bila ada yang sudah terbuang/tak dikenal."""
+    def since(self, seq: int, sub: Optional[Subscriber] = None) -> Optional[List[dict]]:
+        """Event dengan seq > `seq`, terlama dulu; None bila ada yang sudah terbuang/tak dikenal.
+        Dengan `sub`, hanya event yang berhak diterima pelanggan itu (aturan sama dengan pengiriman)."""
         if seq > self._seq:
             return None  # nomor dari proses sebelumnya (backend restart)
         if seq == self._seq:
             return []
         if not self._ring or seq < self._ring[0][0]["seq"] - 1:
             return None
-        return [ev for ev, _u, _s in self._ring if ev["seq"] > seq]
+        return [ev for ev, u, sc in self._ring
+                if ev["seq"] > seq and (sub is None or self._wants(sub, ev, u, sc))]
 
     async def close_all(self, reason: str) -> None:
         subs = list(self._subs.values())
         self._subs.clear()
         for sub in subs:
             sub.closed_reason = reason
-            try:
-                sub.queue.put_nowait(None)  # penanda akhir: membangunkan pembaca antrean
-            except asyncio.QueueFull:
-                pass
+            self._bangunkan(sub)  # penanda akhir `None` membangunkan pembaca antrean
 
     def stats(self) -> dict:
-        batas = time.monotonic() - 60
-        while self._flush_times and self._flush_times[0] < batas:
-            self._flush_times.popleft()
+        self._pangkas(time.monotonic())
         by_kind: Dict[str, int] = {}
         for s in self._subs.values():
             by_kind[s.kind] = by_kind.get(s.kind, 0) + 1
