@@ -70,6 +70,8 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     private int restoredTags;
     private long lastDraftSave, lastBeep, lastWarn, lastPresence, lastQuietLoad, lastIdent;
     private boolean identBusy;
+    /** Muat ulang seketika (sinyal ERP): satu muat berjalan, sinyal susulan digabung; tertunda selama memindai. */
+    private boolean snapBusy, snapAgain, livePending, liveLoad;
     private int prevMissing = -1;
     private String othersShown = "";
     /** Identitas tag bukan-dokumen dari ERP (nomor roll, kain, SO pemilik) — U-13. */
@@ -87,7 +89,8 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             long now = System.currentTimeMillis();
             if (app.online && now - lastPresence > 60_000) touchPresence(true);
             // Dokumen menyegar sendiri saat tidak memindai: pindaian alat lain di sesi yang sama, dokumen ditutup di web.
-            if (app.online && !scanning && snap != null && now - lastQuietLoad > 60_000) { lastQuietLoad = now; loadSnapshot(false, true); }
+            if (livePending && !scanning) { livePending = false; liveReload(); }
+            if (app.online && !scanning && snap != null && now - lastQuietLoad > pollDelay(60_000)) { lastQuietLoad = now; loadSnapshot(false, true); }
             if (!isFinishing()) app.main.postDelayed(this, 500);
         }
     };
@@ -285,6 +288,27 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         sound(SOUND_WARN);
     }
 
+    /** Sinyal yang menyebut dokumen ini (perubahan dokumen atau "sedang dikerjakan") → muat ulang diam. */
+    @Override
+    protected void onLive(JSONObject c) {
+        JSONArray ids = c.optJSONArray("ids");
+        for (int i = 0; ids != null && i < ids.length(); i++) {
+            if (docId.equals(ids.optString(i))) { liveReload(); return; }
+        }
+    }
+
+    @Override protected void onLiveResync() { liveReload(); }
+
+    /** Hanya memuat ulang daftar yang diharapkan + label "sedang dikerjakan"; bacaan belum terkirim & draf tidak disentuh. */
+    private void liveReload() {
+        if (!app.online || snap == null || isFinishing()) return;
+        if (scanning) { livePending = true; return; }
+        if (snapBusy) { snapAgain = true; return; }
+        lastQuietLoad = System.currentTimeMillis();
+        liveLoad = true;
+        loadSnapshot(false, true);
+    }
+
     @Override
     protected void onPause() {
         app.main.removeCallbacks(tick);
@@ -308,10 +332,17 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     /** {@code quiet} = muat ulang otomatis: tanpa kabar "siap memindai" & tanpa kabar galat (daftar di alat tetap). */
     private void loadSnapshot(boolean start, boolean quiet) {
         if (!quiet) lastQuietLoad = System.currentTimeMillis();
+        snapBusy = true;
         bg(() -> app.api.expected(kind.code, docId, start, 5000), raw -> {
+            snapBusy = false;
             app.store.putSnapshot(kind.code, docId, raw.toString(), System.currentTimeMillis());
             apply(new Snapshot(raw), false, quiet);
+            liveLoad = false;
+            if (snapAgain) { snapAgain = false; liveReload(); }
         }, e -> {
+            snapBusy = false;
+            snapAgain = false;
+            liveLoad = false;
             if (quiet) return;
             if (snap == null) banner.show(Ui.TONE_BAD, "Dokumen belum tersimpan di alat dan ERP tidak terjangkau. " + friendly(e));
             else banner.show(Ui.TONE_WARN, "Offline — memakai daftar di alat (" + Math.round(snap.ageHours(app.clock.now()) * 10) / 10.0 + " jam lalu).");
@@ -352,7 +383,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                 + (restoredTags > 0 ? " Pindaian sebelumnya dipulihkan (" + restoredTags + " tag)." : "")
                 + (kind == TaskKind.PUTAWAY_IN ? " Setelah tiba, taruh roll di area terima — penataan ke rak dilakukan admin di web." : ""));
         if (!cached) restoredTags = 0;
-        if (!cached && !quiet) showOthers(s.raw.optJSONArray("working"));
+        if (!cached && (!quiet || liveLoad)) showOthers(s.raw.optJSONArray("working"));
         if (binCard != null) updateBinCard();
         dirty = true;
         refresh();

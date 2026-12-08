@@ -21,6 +21,7 @@ import id.kainnusantara.handheld.core.ApiClient;
 import id.kainnusantara.handheld.core.C72HardwareAdapter;
 import id.kainnusantara.handheld.core.ClockSync;
 import id.kainnusantara.handheld.core.Json;
+import id.kainnusantara.handheld.core.LiveClient;
 import id.kainnusantara.handheld.core.Outbox;
 import id.kainnusantara.handheld.core.OutboxItem;
 import id.kainnusantara.handheld.core.Profile;
@@ -41,6 +42,8 @@ public final class App extends Application {
     public SecureStore secure;
     public ClockSync clock;
     public ApiClient api;
+    /** Klien aliran data seketika (SSE); hidup hanya selama ada layar di depan. */
+    public LiveClient live;
     public SyncEngine syncEngine;
     public volatile C72HardwareAdapter hardware;
     public volatile ScanController scanner;
@@ -64,12 +67,25 @@ public final class App extends Application {
             public long mono() { return SystemClock.elapsedRealtime(); }
             public long deviceWall() { return System.currentTimeMillis(); }
         }, 5000, 15 * 60_000L);
-        api = new ApiClient(new ApiClient.HttpTransport(8000, 30000, BuildConfig.DEBUG), new ApiClient.Credentials() {
+        final ApiClient.HttpTransport transport = new ApiClient.HttpTransport(8000, 30000, BuildConfig.DEBUG);
+        api = new ApiClient(transport, new ApiClient.Credentials() {
             public String baseUrl() { return store.kv("server.url", ""); }
             public String deviceKey() { return secure.get("device_key"); }
             public String userToken() { return secure.get("user_token"); }
         }, clock, SystemClock::elapsedRealtime);
         api.appVersion = BuildConfig.VERSION_NAME;
+        live = new LiveClient((url, h) -> transport.openStream(url, h), api, new LiveClient.Sink() {
+            public void onSignal(JSONObject c) { main.post(() -> { BaseActivity a = liveCurrent; if (a != null) a.onLive(c); }); }
+            public void onResync() { main.post(() -> { BaseActivity a = liveCurrent; if (a != null) a.onLiveResync(); }); }
+            public void onStatus(String st) {
+                main.post(() -> {
+                    String prev = liveStatus;
+                    liveStatus = st;
+                    BaseActivity a = liveCurrent;
+                    if (a != null && !st.equals(prev)) a.onLiveStatus(prev, st);
+                });
+            }
+        }, Thread::sleep, new java.util.Random(), LiveClient.HANDHELD_TOPICS);
         String cfg = store.kv("device.config", "");
         if (!cfg.isEmpty()) profile = mergedProfile(Json.parseOrEmpty(cfg).optJSONObject("profile"));
         syncEngine = new SyncEngine(store, api, System::currentTimeMillis, profile.backoffMaxMs, new SecureRandom());
@@ -127,6 +143,35 @@ public final class App extends Application {
             @Override public void onAvailable(Network n) { online = true; sync.execute(App.this::syncNow); }
             @Override public void onLost(Network n) { online = false; }
         });
+    }
+
+    // ── data seketika: hidup selama ada layar di depan (hitung acuan), berhenti 2 dtk setelah layar terakhir hilang ──
+    private BaseActivity liveCurrent;
+    private int liveRefs;
+    private String liveStatus = "off";
+    private final Runnable liveStopper = () -> { if (liveRefs == 0) live.stop(); };
+
+    /** Dipanggil di UI thread oleh {@link BaseActivity#onResume}. */
+    void liveAcquire(BaseActivity a) {
+        main.removeCallbacks(liveStopper);
+        liveCurrent = a;
+        liveRefs++;
+        if (provisioned() && loggedIn()) live.start();
+    }
+
+    /** Dipanggil di UI thread oleh {@link BaseActivity#onPause}. */
+    void liveRelease(BaseActivity a) {
+        if (liveCurrent == a) liveCurrent = null;
+        if (liveRefs > 0) liveRefs--;
+        if (liveRefs == 0) main.postDelayed(liveStopper, 2000);
+    }
+
+    public boolean liveConnected() { return "live".equals(liveStatus); }
+
+    /** Keluar operator: hentikan aliran segera (tanpa menunggu tunda 2 dtk). */
+    void liveStopNow() {
+        main.removeCallbacks(liveStopper);
+        live.stop();
     }
 
     public String userId() { return store.kv("user.id", ""); }

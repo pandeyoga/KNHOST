@@ -44,14 +44,39 @@ public final class TaskListActivity extends BaseActivity {
     private JSONArray rows = new JSONArray();
     private boolean cached, openSingleMatch;
     private LinearLayout tip;
-    /** Daftar menyegar sendiri tiap 30 dtk selama layar terbuka (tugas baru, "sedang dikerjakan" orang lain). */
+    private boolean loadBusy, loadAgain;
+    /** Daftar menyegar sendiri tiap 30 dtk (5 menit bila aliran seketika tersambung) selama layar terbuka. */
     private final Runnable autoRefresh = new Runnable() {
         public void run() {
             if (isFinishing()) return;
             if (app.online) load(true);
-            app.main.postDelayed(this, 30_000);
+            app.main.postDelayed(this, pollDelay(30_000));
         }
     };
+
+    /** Topik jenis tugas ini ada di sinyal, atau sinyal "presence" untuk jenis yang sama. */
+    @Override
+    protected void onLive(JSONObject c) {
+        String topic = TaskKind.liveTopic(kind.code);
+        JSONArray topics = c.optJSONArray("topics");
+        boolean hit = false;
+        for (int i = 0; topics != null && i < topics.length(); i++) {
+            String t = topics.optString(i);
+            if (topic != null && topic.equals(t)) hit = true;
+            else if ("presence".equals(t) && kind.code.equals(Json.str(c, "kind"))) hit = true;
+        }
+        if (hit && app.online) load(true);
+    }
+
+    @Override protected void onLiveResync() { if (app.online) load(true); }
+
+    @Override
+    protected void onLiveStatus(String prev, String now) {
+        if ("live".equals(prev) && !"live".equals(now)) {
+            app.main.removeCallbacks(autoRefresh);
+            app.main.postDelayed(autoRefresh, 30_000);
+        }
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -104,7 +129,8 @@ public final class TaskListActivity extends BaseActivity {
         updateBuildingLabel();
         showTip();
         load();
-        app.main.postDelayed(autoRefresh, 30_000);
+        app.main.removeCallbacks(autoRefresh);
+        app.main.postDelayed(autoRefresh, pollDelay(30_000));
     }
 
     @Override
@@ -266,9 +292,13 @@ public final class TaskListActivity extends BaseActivity {
 
     /** {@code quiet} = muat ulang otomatis: tanpa "Memuat…" dan tanpa kabar galat bila gagal (daftar lama tetap). */
     private void load(boolean quiet) {
+        if (quiet && loadBusy) { loadAgain = true; return; }
         if (!quiet) bar.sub.setText("Memuat…");
         final TaskKind k = kind;
+        loadBusy = true;
         bg(() -> app.api.tasks(k.code, ""), res -> {
+            loadBusy = false;
+            if (loadAgain) { loadAgain = false; load(true); }
             if (k != kind) return;
             app.store.set("tasks." + k.code, res.toString());
             rows = res.optJSONArray("tasks") == null ? new JSONArray() : res.optJSONArray("tasks");
@@ -279,6 +309,8 @@ public final class TaskListActivity extends BaseActivity {
             patchSummaryCount(k, real);
             render();
         }, e -> {
+            loadBusy = false;
+            loadAgain = false;
             if (k != kind || quiet) return;
             JSONArray c = Json.parseOrEmpty(app.store.kv("tasks." + k.code, "")).optJSONArray("tasks");
             rows = c == null ? new JSONArray() : c;

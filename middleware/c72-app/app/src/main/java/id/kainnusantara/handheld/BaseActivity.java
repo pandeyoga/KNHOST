@@ -42,6 +42,30 @@ abstract class BaseActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        app.liveAcquire(this);
+    }
+
+    @Override
+    protected void onPause() {
+        app.liveRelease(this);
+        super.onPause();
+    }
+
+    // ── data seketika (UI thread): layar menimpa sesuai kebutuhan ───────────────
+    /** Sinyal perubahan dari ERP ({@code topics}, {@code ids}, {@code kind}, …). */
+    protected void onLive(JSONObject change) { }
+    /** Sambung ulang / hello meminta muat ulang menyeluruh. */
+    protected void onLiveResync() { }
+    /** Status aliran berubah ("live" | "connecting" | "off"). */
+    protected void onLiveStatus(String prev, String now) { }
+    protected boolean liveConnected() { return app.liveConnected(); }
+
+    /** Tunda polling cadangan: 5 menit bila aliran tersambung, selain itu jeda biasa. */
+    protected long pollDelay(long normalMs) { return liveConnected() ? 300_000L : normalMs; }
+
+    @Override
     protected void onDestroy() {
         if (tone != null) tone.release();
         super.onDestroy();
@@ -192,6 +216,7 @@ abstract class BaseActivity extends Activity {
     }
 
     private void finishLogout() {
+        app.liveStopNow();
         app.store.audit("Logout operator " + app.store.kv("user.name", ""));
         app.secure.remove("user_token");
         app.store.set("user.id", null);

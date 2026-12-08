@@ -30,15 +30,40 @@ public final class HomeActivity extends BaseActivity {
     private Ui.Banner banner;
     private LinearLayout resume, grid;
     private final Map<String, TextView[]> tiles = new HashMap<>();
-    /** Angka tugas & status menyegar sendiri tiap 60 dtk selama Beranda terbuka. */
+    private boolean summaryBusy, summaryAgain;
+    /** Angka tugas & status menyegar sendiri tiap 60 dtk (5 menit bila aliran seketika tersambung) selama Beranda terbuka. */
     private final Runnable autoRefresh = new Runnable() {
         public void run() {
             if (isFinishing()) return;
             showStatus();
-            if (app.online) bg(() -> app.api.summary(), s -> { app.store.set("summary", s.toString()); applySummary(s); }, e -> { });
-            app.main.postDelayed(this, 60_000);
+            refreshSummary();
+            app.main.postDelayed(this, pollDelay(60_000));
         }
     };
+
+    /** Muat diam ringkasan; sinyal yang datang saat muat berjalan cukup memicu SATU muat ulang susulan. */
+    private void refreshSummary() {
+        if (!app.online) return;
+        if (summaryBusy) { summaryAgain = true; return; }
+        summaryBusy = true;
+        bg(() -> app.api.summary(), s -> {
+            summaryBusy = false;
+            app.store.set("summary", s.toString());
+            applySummary(s);
+            if (summaryAgain) { summaryAgain = false; refreshSummary(); }
+        }, e -> { summaryBusy = false; summaryAgain = false; });
+    }
+
+    @Override protected void onLive(JSONObject change) { refreshSummary(); }
+    @Override protected void onLiveResync() { refreshSummary(); }
+
+    @Override
+    protected void onLiveStatus(String prev, String now) {
+        if ("live".equals(prev) && !"live".equals(now)) {
+            app.main.removeCallbacks(autoRefresh);
+            app.main.postDelayed(autoRefresh, 60_000);
+        }
+    }
 
     @Override
     protected void onPause() {
@@ -175,7 +200,7 @@ public final class HomeActivity extends BaseActivity {
             banner.show(Ui.TONE_WARN, "Tidak tersambung ke ERP — jumlah tugas dari data terakhir di alat.");
         });
         app.main.removeCallbacks(autoRefresh);
-        app.main.postDelayed(autoRefresh, 60_000);
+        app.main.postDelayed(autoRefresh, pollDelay(60_000));
     }
 
     private void showStatus() {

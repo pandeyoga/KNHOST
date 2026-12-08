@@ -1,4 +1,4 @@
-# 01 — Panduan operasional KN Handheld (0.1.0-lab)
+# 01 — Panduan operasional KN Handheld (0.2.0-lab)
 
 Untuk operator gudang, supervisor, dan admin gudang. Istilah layar mengikuti ERP (Putaway Order, Final Loading Check,
 Stock Opname, Daftar Awal, roll, EPC). Tampilan mengikuti aplikasi HP ERP (app bar biru "Halo, nama", kartu, tab bawah).
@@ -130,6 +130,23 @@ diketuk untuk diubah):
   berubah). Tidak diulang otomatis; tindak lanjut lewat supervisor/ERP.
 - Daftar yang diharapkan di alat adalah **salinan baca** (bukan stok). Muat ulang saat tersambung; layar memperingatkan
   bila sudah lebih tua dari profil (bawaan 12 jam).
+
+## Pembaruan seketika
+Sejak versi 0.2.0-lab, layar ikut berubah **dalam 1–2 detik** saat ada perubahan di ERP, tanpa menekan *Muat ulang*:
+- **Beranda** — jumlah dokumen per jenis tugas.
+- **Daftar tugas** — dokumen baru, dokumen yang selesai/ditutup di web (hilang dari daftar), dan label
+  *Sedang dikerjakan …* saat operator lain membuka dokumen yang sama.
+- **Layar pindai** — daftar roll yang diharapkan dan label *Sedang dikerjakan*. Bacaan yang belum terkirim dan draf
+  pindaian **tidak disentuh**; bila sedang memindai, pembaruan menunggu sampai pemindaian berhenti.
+
+Yang perlu diketahui:
+- Sambungan seketika **hanya berjalan selama aplikasi tampil di layar**. Layar dimatikan atau aplikasi di latar =
+  sambungan ditutup; saat dibuka lagi, sambungan menyala dan daftar langsung disegarkan.
+- Bila sambungan putus atau ERP mematikannya, alat otomatis kembali ke pembaruan berkala seperti sebelumnya
+  (Beranda 60 dtk, daftar tugas 30 dtk, layar pindai 60 dtk). Saat sambungan seketika aktif, pembaruan berkala ini
+  hanya cadangan setiap **5 menit**.
+- Tidak ada pengaturan atau izin Android baru yang perlu diberikan; tidak ada yang perlu dilakukan operator.
+- Mode offline tidak berubah: tanpa sinyal, alat memakai daftar terakhir dan antrean kirim seperti biasa.
 
 ## 9. Diagnostik (PIN)
 Uji meja (init SDK, baca, tulis, barcode, daya, session, cari tag, baterai, kode tombol), ekspor JSON, mode simulasi,
