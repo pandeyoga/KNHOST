@@ -14,6 +14,7 @@ import { getStage, getSubStatus, stageMeta, subStatusLabel } from "../utils/soSt
 import { apiErrorText } from "../utils/apiError";
 import { makeCreateCustomer } from "../features/pos/customerCreateAction";
 import useIntentKey from "./useIntentKey";
+import { loadWmsSlice } from "./appSliceLoaders";
 import { moneyPost } from "../utils/moneyRequest";
 import { confirmBillApprove } from "../utils/moneyConfirm";
 
@@ -222,18 +223,9 @@ export function useAppActions(state) {
       setSettings(setResp.data || {});
       setPaymentTerms(Array.isArray(termResp.data) ? termResp.data.filter((t) => t.active !== false) : []);
 
-      // FASE E-8 — dulu daftar peran: Admin Sales (izinnya `wms.view` &
-      // `inventory.view`) tidak ikut mengambil mutasi/tugas gudang sehingga papan
-      // pemantauannya kosong tanpa alasan.
+      // FASE E-8 — mutasi/tugas gudang dipagari izin `wms.view` (DS-T8: irisan yang sama dimuat ulang oleh sinyal).
       const myPerms = user?.permissions || {};
-      if (can(myPerms, "wms", "view")) {
-        const [movResp, taskResp] = await Promise.all([
-          axios.get(`${API}/inventory/movements`).catch(() => ({ data: [] })),
-          axios.get(`${API}/wms/tasks`).catch(() => ({ data: [] })),
-        ]);
-        setMovements(movResp.data || []);
-        setTasks(Array.isArray(taskResp.data) ? taskResp.data : taskResp.data?.items || []);
-      }
+      await loadWmsSlice({ permissions: myPerms, setMovements, setTasks });
 
       if (can(myPerms, "user", "view")) {
         // FASE F-6 — SATU izin tidak boleh menarik panggilan yang bukan wewenangnya.
