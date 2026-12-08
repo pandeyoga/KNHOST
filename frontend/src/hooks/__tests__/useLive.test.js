@@ -3,7 +3,7 @@
 // dibaca dari header axios tiruan (`defaults.headers.common["X-Entity-Id"]`).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { useLive } from "../useLive";
+import { LIVE_CALL_TIMEOUT_MS, useLive } from "../useLive";
 import LiveStatusDot from "../../components/LiveStatusDot";
 import { liveClient } from "../../services/live/liveClient";
 import axios from "../../services/apiClient";
@@ -204,6 +204,35 @@ test("sinyal saat onChange (promise) belum selesai → tepat 1 susulan", async (
   await flush();
   await maju(5000);
   expect(onChange).toHaveBeenCalledTimes(2);
+});
+
+test("tinjauan: onChange yang menggantung dianggap selesai sesudah 30 dtk → sinyal berikutnya memuat lagi", async () => {
+  expect(LIVE_CALL_TIMEOUT_MS).toBe(30000);
+  const janji = [];
+  const onChange = jest.fn(() => new Promise((r) => { janji.push(r); }));
+  await mount(<Pendengar topics={["sales-orders"]} onChange={onChange} />);
+  await kirim(sinyal({ seq: 1 }));
+  await maju(600); // panggilan pertama mulai (menggantung)
+  expect(onChange).toHaveBeenCalledTimes(1);
+  await kirim(sinyal({ seq: 2 }));
+  await maju(29000);
+  expect(onChange).toHaveBeenCalledTimes(1); // masih dianggap berjalan
+  await maju(1000); // 30 dtk sejak panggilan pertama → dianggap selesai, susulan digabung 600 ms
+  await maju(600);
+  expect(onChange).toHaveBeenCalledTimes(2);
+  expect(onChange.mock.calls[1][0]).toMatchObject({ signal: { seq: 2 } });
+  // panggilan pertama akhirnya selesai: tidak memicu apa pun dan tidak mengakhiri panggilan kedua
+  await act(async () => { janji[0](); });
+  await flush();
+  await kirim(sinyal({ seq: 3 }));
+  await maju(600);
+  expect(onChange).toHaveBeenCalledTimes(2); // panggilan kedua masih berjalan → seq 3 menunggu susulan
+  await act(async () => { janji[1](); });
+  await flush();
+  await maju(600);
+  expect(onChange).toHaveBeenCalledTimes(3);
+  await maju(60000);
+  expect(onChange).toHaveBeenCalledTimes(3);
 });
 
 test("resync → 1×", async () => {

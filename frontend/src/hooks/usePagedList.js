@@ -90,7 +90,8 @@ export function usePagedList(endpoint, opts = {}) {
   // Reset ke halaman 1 saat query pencarian / filter / ukuran halaman berubah.
   useEffect(() => { setPage(1); }, [debSearch, paramsKey, pageSize]);
 
-  // `callOpts.quiet` (DS-T7) = muat ulang diam: tanpa `setLoading(true)`; gagal → daftar, total, raw, dan galat tetap.
+  // `callOpts.quiet` (DS-T7) = muat ulang diam: tanpa `setLoading(true)`; gagal → daftar, total, raw, dan galat tetap
+  // (bila daftar di layar milik permintaan yang sama; selain itu jalur galat biasa).
   // Tanpa argumen (atau dipanggil sebagai penangan klik) = muat biasa seperti dulu.
   const fetchPage = useCallback(async (callOpts) => {
     if (!enabled) return;
@@ -115,8 +116,9 @@ export function usePagedList(endpoint, opts = {}) {
         setError("");
         return;   // tidak ada yang berubah: identitas items/raw tetap, layar tidak dirender ulang
       }
-      if (!quiet) clearFresh();
-      else if (sameList) markFresh(list, shown.current.items);
+      // Muat biasa, atau muat diam yang menggantikan muat halaman/saringan lain: sorot daftar lama tidak berlaku lagi.
+      if (!quiet || !sameList) clearFresh();
+      else markFresh(list, shown.current.items);
       shown.current = { key, items: list, raw: d };
       setRaw(d);
       setItems(list);
@@ -130,7 +132,10 @@ export function usePagedList(endpoint, opts = {}) {
       setError("");
     } catch (e) {
       if (seq !== reqSeq.current) return;
-      if (quiet) return;   // diam: daftar yang baik tidak diganti keadaan galat / kosong
+      // Diam hanya bila daftar di layar milik permintaan yang sama: daftar yang baik tidak diganti galat / kosong.
+      // Muat diam yang menggantikan muat halaman/pencarian/saringan lain lalu gagal → jalur galat biasa (tanpa itu
+      // layar menulis "halaman 2" dengan baris halaman 1 tanpa galat).
+      if (quiet && shown.current.key === key) return;
       shown.current = { key: null, items: [], raw: null };
       setError(e.response?.data?.detail || "Gagal memuat data.");
       setRaw(null);

@@ -171,6 +171,55 @@ test("usePagedList live: respons diam basi diabaikan saat pengguna pindah halama
   expect(terakhir.freshIds.size).toBe(0);
 });
 
+test("tinjauan: muat diam gagal sesudah menggantikan muat halaman lain → galat tampil, bukan baris halaman lama", async () => {
+  mockGet.mockImplementation((url, cfg) => Promise.resolve(jawab([`p${cfg.params.page}_a`, `p${cfg.params.page}_b`], 60)));
+  await mount(<Daftar live={["sales-orders"]} />);
+  expect(idDaftar()).toEqual(["p1_a", "p1_b"]);
+  await kirim(sinyal());
+  await maju(300); // jendela gabung masih berjalan
+  const t2 = ditunda();
+  mockGet
+    .mockImplementationOnce(() => t2.janji) // muat biasa halaman 2 (tergantikan)
+    .mockImplementationOnce(() => Promise.reject({ response: { data: { detail: "Server sibuk" } } })); // muat diam
+  await act(async () => { terakhir.setPage(2); });
+  await flush();
+  expect(terakhir.loading).toBe(true);
+  await maju(300); // jendela gabung berakhir → muat diam untuk halaman 2 → gagal
+  const [, cfg] = mockGet.mock.calls[mockGet.mock.calls.length - 1];
+  expect(cfg.params.page).toBe(2);
+  await act(async () => { t2.lepas(jawab(["p2_a", "p2_b"], 60)); }); // basi → diabaikan
+  await flush();
+  expect(terakhir.page).toBe(2);
+  expect(idDaftar()).not.toEqual(["p1_a", "p1_b"]);
+  expect(terakhir.error).toBe("Server sibuk");
+  expect(terakhir.loading).toBe(false);
+});
+
+test("tinjauan: muat diam untuk halaman lain berhasil → sorot halaman lama dibuang", async () => {
+  mockGet.mockImplementation(() => Promise.resolve(jawab(["so_a", "so_b"], 60)));
+  await mount(<Daftar live={["sales-orders"]} />);
+  mockGet.mockImplementation(() => Promise.resolve(jawab(["so_c", "so_a", "so_b"], 60)));
+  await kirim(sinyal());
+  await maju(600);
+  expect([...terakhir.freshIds]).toEqual(["so_c"]);
+  await kirim(sinyal());
+  await maju(300);
+  const t2 = ditunda();
+  mockGet
+    .mockImplementationOnce(() => t2.janji) // muat biasa halaman 2 (tergantikan)
+    .mockImplementationOnce(() => Promise.resolve(jawab(["p2_x"], 60))); // muat diam halaman 2
+  await act(async () => { terakhir.setPage(2); });
+  await flush();
+  await maju(300);
+  expect(terakhir.page).toBe(2);
+  expect(idDaftar()).toEqual(["p2_x"]);
+  expect(terakhir.freshIds.size).toBe(0);
+  expect(terakhir.loading).toBe(false);
+  await act(async () => { t2.lepas(jawab(["p2_basi"], 60)); });
+  await flush();
+  expect(idDaftar()).toEqual(["p2_x"]);
+});
+
 test("usePagedList live: data sama → identitas items tetap (tanpa render ulang daftar)", async () => {
   mockGet.mockImplementation(() => Promise.resolve(jawab(["so_a", "so_b"])));
   await mount(<Daftar live={["sales-orders"]} />);

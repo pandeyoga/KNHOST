@@ -9,7 +9,8 @@
 //   sinyal berikutnya (debounce trailing dengan maxWait = debounceMs): ledakan sinyal → satu panggilan, aliran sinyal
 //   tanpa henti tetap dimuat paling lambat 600 ms kemudian, bukan ditunda selamanya.
 // * Paling banyak satu panggilan berjalan: bila `onChange` mengembalikan promise, sinyal yang datang selama itu
-//   menghasilkan tepat satu panggilan susulan (juga digabung 600 ms) sesudah promise selesai.
+//   menghasilkan tepat satu panggilan susulan (juga digabung 600 ms) sesudah promise selesai. Promise yang menggantung
+//   dianggap selesai sesudah `LIVE_CALL_TIMEOUT_MS` (30 dtk) supaya muat ulang berikutnya tidak tertahan selamanya.
 // * Tab tersembunyi tidak memanggil; layar ditandai basi lalu dipanggil sekali begitu tab terlihat lagi.
 // * `onChange`/`topics`/`ids` terbaru disimpan di ref: berlangganan sekali per pasang, dan ulang hanya bila
 //   aktif/nonaktif berubah.
@@ -22,6 +23,9 @@ import { liveClient } from "../services/live/liveClient";
 export const LIVE_DEBOUNCE_MS = 600;
 /** Lama sorot baris baru sesudah muat ulang diam (spec §5.6-3; animasi CSS `kn-live-fresh` di styles/live.css sama). */
 export const LIVE_FRESH_MS = 3000;
+/** Batas aman satu panggilan `onChange` ber-promise: lewat ini dianggap selesai supaya permintaan yang menggantung tidak
+ *  menahan muat ulang berikutnya selamanya (hasil lambatnya tetap diabaikan `reqSeq` di pemanggil). */
+export const LIVE_CALL_TIMEOUT_MS = 30000;
 
 const daftarTeks = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : []);
 
@@ -73,7 +77,10 @@ export function useLive(topics, onChange, { ids, debounceMs = LIVE_DEBOUNCE_MS, 
   useEffect(() => {
     if (!aktif) return undefined;
     // Keadaan satu langganan; dibuang saat dilepas sehingga promise yang masih berjalan tidak menjadwalkan apa pun.
-    const st = { hidup: true, jam: null, sinyal: undefined, resync: false, berjalan: false, susulan: false, basi: false };
+    const st = {
+      hidup: true, jam: null, sinyal: undefined, resync: false, berjalan: false, susulan: false, basi: false,
+      panggilan: null, batas: null, // token panggilan berjalan + jam batas amannya
+    };
 
     const pasangJam = (ms) => {
       if (st.jam !== null) clearTimeout(st.jam);
@@ -95,6 +102,16 @@ export function useLive(topics, onChange, { ids, debounceMs = LIVE_DEBOUNCE_MS, 
       st.sinyal = undefined;
       st.resync = false;
       st.berjalan = true;
+      // Token per panggilan: yang pertama datang (promise selesai atau batas aman) mengakhiri panggilan ini; promise
+      // lama yang baru selesai sesudah batas tidak mengakhiri panggilan berikutnya.
+      const token = {};
+      st.panggilan = token;
+      const akhiri = () => {
+        if (st.panggilan !== token) return;
+        st.panggilan = null;
+        if (st.batas !== null) { clearTimeout(st.batas); st.batas = null; }
+        selesai();
+      };
       let hasil;
       try {
         const fn = terbaru.current.onChange;
@@ -104,9 +121,10 @@ export function useLive(topics, onChange, { ids, debounceMs = LIVE_DEBOUNCE_MS, 
         hasil = undefined;
       }
       if (hasil && typeof hasil.then === "function") {
-        Promise.resolve(hasil).catch(laporGalat).then(selesai);
+        st.batas = setTimeout(akhiri, LIVE_CALL_TIMEOUT_MS);
+        Promise.resolve(hasil).catch(laporGalat).then(akhiri);
       } else {
-        selesai();
+        akhiri();
       }
     }
     // Jendela gabung dimulai oleh sinyal pertama dan tidak diperpanjang (lihat kepala berkas).
@@ -148,7 +166,10 @@ export function useLive(topics, onChange, { ids, debounceMs = LIVE_DEBOUNCE_MS, 
     return () => {
       st.hidup = false;
       if (st.jam !== null) clearTimeout(st.jam);
+      if (st.batas !== null) clearTimeout(st.batas);
       st.jam = null;
+      st.batas = null;
+      st.panggilan = null;
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", lihat);
       if (typeof lepas === "function") lepas();
     };
