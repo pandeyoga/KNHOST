@@ -59,6 +59,7 @@ from routers import (
     customer_prices,   # F1b — Daftar Harga per Pelanggan (harga langganan per pelanggan×produk)
     work_desks,        # FASE E-8 (E8.7/E8.13/E8.15/E8.20) — Meja Admin Sales & Meja Finance
     access_review,     # Utang migrasi (ii) E-8 — "Cek Kenyataan Peran" berbasis bukti
+    live,              # DS-T4 — saluran SSE "data seketika" (`/api/live`, `/api/live/status`)
 )
 
 # ─── App factory ─────────────────────────────────────────────────────────────
@@ -224,6 +225,7 @@ for module in [
     uom_conversions,  # Fase B (D-06/D-07) — registry konversi satuan GLOBAL + toleransi
     posting_failures,  # P03 lanjutan — Panel Posting Gagal
     ap_payments,       # PK-05 — niat bayar hutang (status, rekening, lanjutkan, batalkan)
+    live,              # DS-T4 — saluran SSE "data seketika"
 ]:
     app.include_router(module.router)
 from routers import hr_compensation as _hr_compensation  # noqa: E402 — PY-T2 riwayat kompensasi & penugasan PT

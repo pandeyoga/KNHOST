@@ -9,7 +9,7 @@ Mutasi idempoten lewat ID klien (`client_batch_id` / `client_request_id`, atau h
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from dependencies import audit, require_permission
@@ -18,6 +18,7 @@ from services import handheld_devices as devs
 from services import handheld_sync as sync
 from services import handheld_tags as tags
 from services import handheld_tasks as tasks
+from services import live_stream
 
 router = APIRouter(prefix="/api/handheld", tags=["handheld"])
 
@@ -196,6 +197,23 @@ async def presence_touch(payload: PresenceIn, request: Request) -> Dict[str, Any
     from services import handheld_presence as presence
     ctx = await core.kind_context(request, payload.kind)
     return await presence.touch(ctx, payload.kind, payload.doc_id, payload.active)
+
+
+@router.get("/live")
+async def live(request: Request, topics: str = ""):
+    """DS-T4 — SSE "data seketika" (spec §5.5). Cakupan = PT operator (`ctx.entity_ids`); perangkat tidak punya PT.
+    Tiap 60 dtk konteks dihitung ulang (`core.context`): kunci dicabut/perangkat nonaktif atau sesi login operator tidak
+    sah lagi → `bye auth`."""
+    ctx = await core.context(request)
+
+    async def reauth() -> Optional[List[str]]:
+        try:
+            return (await core.context(request)).entity_ids
+        except HTTPException:
+            return None
+
+    return live_stream.live_response(request, user_id=ctx.user["id"], entities=ctx.entity_ids, kind="handheld",
+                                     topics=topics, reauth=reauth)
 
 
 @router.post("/identify")
