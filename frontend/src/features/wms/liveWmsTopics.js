@@ -5,14 +5,16 @@
 // gerbang RFID tidak bersinyal (putusan 6) — layar itu terkejar muat ulang berikutnya.
 export const LIVE_TOPICS_WMS = {
   // warehouse_transfers: /api/transfers (+ /api/handheld → transfers), transfer antar-PT & pembatalannya /api/interco,
-  // serah-terima potong lintas gedung (cutting_service membuat TRF) /api/cutting.
-  transfers: ["transfers", "interco", "cutting"],
+  // serah-terima potong lintas gedung (cutting_service membuat TRF) /api/cutting, tinjauan gerbang /api/rfid yang
+  // menerima transfer (alasan sama dengan putaway).
+  transfers: ["transfers", "interco", "cutting", "rfid"],
   // putaway_orders + saran "siap simpan": /api/putaway-orders (+ handheld), draf otomatis dari penyelesaian barang masuk
   // /api/inbound dan SPK inspeksi /api/inspections, tinjauan gerbang & tag /api/rfid, roll transit dari terima transfer.
   putaway: ["putaway-orders", "inbound", "inspections", "rfid", "transfers"],
   // tugas keluar (wms_tasks flow outbound): /api/outbound (+ handheld), /api/wms/tasks…, SO dikonfirmasi → tugas
-  // (sales-orders → wms), paket sampel diterima Admin Cutting /api/cutting.
-  outbound: ["outbound", "wms", "cutting"],
+  // (sales-orders → wms), paket sampel diterima Admin Cutting /api/cutting, tahan bayar CBD/DP (`payment_hold`) berubah
+  // lewat penerimaan pembayaran /api/ar-receipts.
+  outbound: ["outbound", "wms", "cutting", "ar-receipts"],
   // cek muat akhir: /api/outbound/…/loading-check (+ cek muat handheld → outbound), tag roll /api/rfid.
   loadingCheck: ["outbound", "rfid"],
   // roll yang harus diambil: alokasi SO (sales-orders → wms), ambil /api/outbound (+ handheld), potong reservasi
@@ -30,11 +32,20 @@ export const LIVE_TOPICS_WMS = {
 // HP gudang — daftar tugas per jenis dari /api/wms/tasks (`wms` wajar di sini: datanya memang tugas gudang).
 // Jenis + `wms` (= semua /api/inbound|outbound|wms|handheld, SO → tugas, sampel → tugas), ditambah penulis wms_tasks
 // tanpa topik wms: GRN & PO disetujui melahirkan tugas terima, SPK inspeksi mengubah status tugas QC, serah-terima
-// potong sampel /api/cutting.
+// potong sampel /api/cutting, tahan bayar tugas keluar lewat /api/ar-receipts.
 export const LIVE_TOPICS_MOBILE_TASKS = {
   inbound: ["inbound", "wms", "goods-receipts", "purchase-orders", "inspections"],
-  outbound: ["outbound", "wms"],
+  outbound: ["outbound", "wms", "ar-receipts"],
   sample_cut: ["wms", "cutting"],
+};
+
+// Pendaftaran awal gedung (sesi `cycle_count_sessions` mode registration). Daftar sesi: status/pembekuan hanya diubah
+// rute web /api/registration/sessions/… (buat, mulai, ajukan, setujui, kembalikan, tolak). Rincian (progres per rak,
+// rekonsiliasi): juga diisi tim HP — HP web lewat /api/registration/… dan C5 lewat /api/handheld/(batch|registration/…)
+// (topik dasar `handheld`); disaring `ids` = id sesi supaya tulisan handheld dokumen lain tidak memuat ulang rincian.
+export const LIVE_TOPICS_REGISTRATION = {
+  list: ["registration"],
+  detail: ["registration", "handheld"],
 };
 
 // HP gudang — roll belum bertag (/api/rfid/untagged-rolls): roll baru & tag baru selalu lewat topik inventory

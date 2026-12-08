@@ -16,6 +16,8 @@ import { GROUP_RESULT, STATUS_LABEL, regApi } from "./registrationApi";
 import StatusBadge from "../../../components/StatusBadge";   // FIX-8 — lencana baku
 import { formatDateTime } from "../../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
 import { entityShortFromCtx } from "../../../utils/entityLabel";   // FIX-8 (UI-33) — PT pemilik, bukan id
+import { useLive, useLoadTurn } from "../../../hooks/useLiveList";   // DS-T9 — data seketika
+import { LIVE_TOPICS_REGISTRATION } from "../../wms/liveWmsTopics";
 
 export default function RegistrationDetail({ sessionId, onChanged }) {
   const [s, setS] = useState(null);
@@ -28,15 +30,25 @@ export default function RegistrationDetail({ sessionId, onChanged }) {
   // JURNAL (izin `inventory.approve_value`, orang berbeda). `approval_step` dari server: count | finance | single.
   const valueApprover = canCurrent("inventory", "approve_value");
 
-  const load = async () => {
+  // DS-T9 — `{quiet}` (sinyal seketika sesi INI: HP web /api/registration, C5 /api/handheld, disaring `ids`): progres
+  // rak & rekonsiliasi diganti diam; galat/pesan aksi yang tampil tidak dihapus, gagal diam tidak menampilkan galat.
+  // Pemilih produk baris "belum dikenali" ber-kunci id baris → isiannya tidak ter-reset. Aksi selalu memuat ulang
+  // sesudahnya (giliran baru membuang jawaban diam yang lebih lama).
+  const loadTurn = useLoadTurn();
+  const load = async (opts) => {
+    const turn = loadTurn(opts);
     try {
       const d = await regApi.get(sessionId);
+      if (!turn.current()) return;
       setS(d);
-      setRec(["pending_approval", "approved", "approved_with_exceptions"].includes(d.status) ? await regApi.reconcile(sessionId) : null);
-      setErr("");
-    } catch (e) { setErr(apiErrorText(e, "Gagal memuat sesi")); }
+      const r = ["pending_approval", "approved", "approved_with_exceptions"].includes(d.status) ? await regApi.reconcile(sessionId) : null;
+      if (!turn.current()) return;
+      setRec(r);
+      if (!turn.quiet) setErr("");
+    } catch (e) { if (turn.current() && !turn.quiet) setErr(apiErrorText(e, "Gagal memuat sesi")); } finally { turn.end(); }
   };
   useEffect(() => { load(); }, [sessionId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useLive(LIVE_TOPICS_REGISTRATION.detail, (o) => load(o), { ids: [sessionId] });
 
   const act = async (fn, ok) => {
     setBusy(true); setMsg("");

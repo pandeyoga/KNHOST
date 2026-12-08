@@ -61,6 +61,23 @@ test("useLoadTurn: giliran lama diabaikan; diam yang menyusul muat biasa yang be
   expect(turn({ quiet: true }).quiet).toBe(true);
 });
 
+test("useLoadTurn.dropQuiet: muat diam yang berjalan dibuang (hasil aksi sendiri menang); muat biasa tidak disentuh", () => {
+  const { turn } = terakhir;
+  expect(terakhir.turn).toBe(turn);                 // identitas stabil
+  const diam = turn({ quiet: true });
+  turn.dropQuiet();
+  expect(diam.current()).toBe(false);              // jawabannya (dibaca sebelum aksi) tidak dipakai
+  expect(diam.end()).toBe(true);                   // tetap giliran terakhir: tidak meninggalkan apa pun menyala
+  const sesudah = turn({ quiet: true });           // muat ulang sesudah aksi (sinyal tulisan sendiri) dipakai
+  expect(sesudah.current()).toBe(true);
+  expect(sesudah.end()).toBe(true);
+
+  const biasa = turn();                            // mis. saringan baru diganti, spinner menyala
+  turn.dropQuiet();
+  expect(biasa.current()).toBe(true);              // muat biasa tetap pemilik daftar & spinner
+  expect(biasa.end()).toBe(true);
+});
+
 test("useFreshIds: id baru (dibanding daftar lama) disorot 3 dtk; tanpa baris baru → set tetap", async () => {
   const awal = terakhir.freshIds;
   await act(async () => { terakhir.markFrom([{ id: "a" }], [{ id: "a" }]); });

@@ -216,7 +216,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
       setPeggedRolls(Array.isArray(pg.data) ? pg.data : []);
       if (!turn.quiet) setError("");   // diam: galat aksi (lepas pegging) yang sedang dibaca tidak dihapus
       axios.get(`${API}/inventory/low-stock-summary`, { params: { ...ownerParams, limit: 0 } })
-        .then((r) => setLowSummary(r.data || null)).catch(() => { if (!turn.quiet) setLowSummary(null); });
+        .then((r) => { if (turn.current()) setLowSummary(r.data || null); }).catch(() => { if (turn.current() && !turn.quiet) setLowSummary(null); });
     } catch (e) { if (turn.current() && !turn.quiet) setError(e.response?.data?.detail || "Gagal memuat data stok & inventori."); }
     finally { if (turn.end()) setLoading(false); }
   };

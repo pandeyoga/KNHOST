@@ -28,26 +28,34 @@ export const freshClass = (freshIds, id) => (
  * Giliran muat. `turn(opts)` → `{quiet, current(), end()}`:
  * * `quiet` — benar hanya bila `opts.quiet === true` DAN tidak ada muat biasa yang sedang berjalan (penangan klik yang
  *   mengirim objek peristiwa = muat biasa);
- * * `current()` — giliran ini masih yang terbaru (jawaban boleh dipakai);
+ * * `current()` — giliran ini masih yang terbaru dan belum dibuang `dropQuiet` (jawaban boleh dipakai);
  * * `end()` — dipanggil di `finally`; benar bila giliran ini yang terakhir (pemanggil boleh memadamkan spinner).
+ * `turn.dropQuiet()` — dipanggil sesudah HASIL AKSI SENDIRI digabung lokal (mis. respons ambil roll): muat ulang diam
+ * yang masih berjalan mungkin membaca sebelum aksi itu, jadi jawabannya dibuang (sinyal tulisan aksi itu sendiri memuat
+ * ulang sesudahnya). Muat biasa yang sedang berjalan tidak disentuh (ia pemilik spinner & saringan baru).
  */
 export function useLoadTurn() {
-  const st = useRef({ seq: 0, biasa: 0 });
-  return useCallback((opts) => {
-    const s = st.current;
-    const my = ++s.seq;
-    const quiet = Boolean(opts && opts.quiet === true) && !s.biasa;
-    if (!quiet) s.biasa = my;
-    return {
-      quiet,
-      current: () => my === s.seq,
-      end: () => {
-        if (my !== s.seq) return false;
-        s.biasa = 0;
-        return true;
-      },
+  const ref = useRef(null);
+  if (!ref.current) {
+    const s = { seq: 0, biasa: 0, potong: 0 };
+    const turn = (opts) => {
+      const my = ++s.seq;
+      const quiet = Boolean(opts && opts.quiet === true) && !s.biasa;
+      if (!quiet) s.biasa = my;
+      return {
+        quiet,
+        current: () => my === s.seq && my > s.potong,
+        end: () => {
+          if (my !== s.seq) return false;
+          s.biasa = 0;
+          return true;
+        },
+      };
     };
-  }, []);
+    turn.dropQuiet = () => { if (!s.biasa) s.potong = s.seq; };
+    ref.current = turn;
+  }
+  return ref.current;
 }
 
 const KOSONG = new Set();

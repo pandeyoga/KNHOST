@@ -130,6 +130,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   const withEnrichment = (prev, next) => (next && prev && prev.id === next.id ? { ...prev, ...next } : next);
 
   // DS-T9 — `{quiet}` (sinyal seketika): tanpa spinner, "Muat berikutnya" tetap (limit), gagal diam, tugas baru disorot.
+  // Sesudah hasil aksi digabung lokal (ambil/potong sampel/gerbang bayar) → `loadTurn.dropQuiet()`: muat ulang diam yang
+  // mungkin membaca SEBELUM aksi dibuang (tinjauan: picked_qty mundur); sinyal tulisan aksi itu memuat ulang sesudahnya.
   const loadTurn = useLoadTurn(); const { freshIds, markFrom } = useFreshIds();
   const fetchTasks = async (opts) => {
     const turn = loadTurn(opts);
@@ -194,7 +196,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
       const res = await axios.post(`${API}/outbound/tasks/${selectedTask.id}/scan-pick`, null, { params: scanData });
       resolveSeq.current += 1;   // pencarian roll yang masih berjalan (onBlur) tidak boleh mengisi ulang form
       setTasks(prev => prev.map(t => t.id === selectedTask.id ? withEnrichment(t, res.data) : t));
-      setSelectedTask((cur) => withEnrichment(cur, res.data));
+      setSelectedTask((cur) => withEnrichment(cur, res.data)); loadTurn.dropQuiet();   // DS-T9 — lihat fetchTasks
       setScanData({ actual_qty: 0, batch: "", lot: "", roll_id: "", bin_id: "" });
       setScanValue(""); setRollCode(""); setRollInfo(null);
       setError("");
@@ -481,7 +483,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
 
               {/* §3-C — permintaan potong sample: pindai roll induk + panjang aktual menggantikan scan-pick */}
               {selectedTask.task_subtype === "sample_cut" && Number(selectedTask.picked_qty || 0) <= 0 && !['dispatched', 'escalated', 'scheduled'].includes(selectedTask.status) && (
-                <SampleCutPanel task={selectedTask} onCut={(t) => { setTasks(prev => prev.map(x => x.id === t.id ? withEnrichment(x, t) : x)); setSelectedTask((cur) => withEnrichment(cur, t)); }} />
+                <SampleCutPanel task={selectedTask} onCut={(t) => { setTasks(prev => prev.map(x => x.id === t.id ? withEnrichment(x, t) : x)); setSelectedTask((cur) => withEnrichment(cur, t)); loadTurn.dropQuiet(); }} />
               )}
 
               {/* Camera + Form */}
@@ -568,7 +570,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
                       {hold && (
                         <DispatchPaymentGatePanel key={`${selectedTask.order_id}:${hold.paid || 0}:${hold.released?.at || ""}`}
                           orderId={selectedTask.order_id} currentUser={user} initial={hold} testPrefix="outbound-gate"
-                          onChanged={(g) => { setTasks((prev) => prev.map((x) => x.order_id === selectedTask.order_id ? { ...x, payment_hold: g } : x)); setSelectedTask((t) => ({ ...t, payment_hold: g })); }} />
+                          onChanged={(g) => { setTasks((prev) => prev.map((x) => x.order_id === selectedTask.order_id ? { ...x, payment_hold: g } : x)); setSelectedTask((t) => ({ ...t, payment_hold: g })); loadTurn.dropQuiet(); }} />
                       )}
                       <LoadingCheckPanel orderId={selectedTask.order_id} warehouseId={selectedTask.warehouse_id} soNumber={selectedTask.so_number || selectedTask.order_number} />
                       <div data-testid="dispatch-panel" className="rounded-lg border border-[#BFE6CC] bg-[#F1FBF4] p-2.5 space-y-2">

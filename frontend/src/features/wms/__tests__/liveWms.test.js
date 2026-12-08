@@ -13,6 +13,7 @@ import InventoryStockView from "../InventoryStockView";
 import CycleCount from "../../inventory/CycleCount";
 import MobileWarehouseApp from "../../mobile/MobileWarehouseApp";
 import MobileOpsApp from "../../mobile/MobileOpsApp";
+import InitialRegistration from "../../inventory/registration/InitialRegistration";
 import { liveClient } from "../../../services/live/liveClient";
 
 const mockGet = jest.fn();
@@ -65,10 +66,13 @@ jest.mock("../../mobile/MobileApprovalInbox", () => ({
 }));
 jest.mock("../../mobile/MobileRoleSummary", () => ({ __esModule: true, default: () => null, roleSummaryKind: () => null }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// Layar utuh (impor dingin + tabel sungguhan, mis. 230 baris transfer dirender 3×): batas 5 dtk bawaan terlampaui saat
+// puluhan suite berjalan sejajar; sendirian tiap uji < 2 dtk.
+jest.setTimeout(20000);
 
-const sinyal = (topics) => ({
+const sinyal = (topics, ids = []) => ({
   type: "change",
-  signal: { seq: 1, topics, entity_ids: [], exact: false, ids: [], actor: null, origin: "", kind: "", at: "" },
+  signal: { seq: 1, topics, entity_ids: [], exact: false, ids, actor: null, origin: "", kind: "", at: "" },
 });
 const ditunda = () => {
   let lepas;
@@ -91,7 +95,7 @@ const panggilan = (url) => mockGet.mock.calls.filter(([u]) => u === url || u.sta
 let mounted = [];
 async function flush(n = 12) { for (let i = 0; i < n; i += 1) await act(async () => {}); }
 async function maju(ms) { await act(async () => { jest.advanceTimersByTime(ms); }); await flush(); }
-async function kirim(topics) { await act(async () => { liveClient.emit(sinyal(topics)); }); }
+async function kirim(topics, ids) { await act(async () => { liveClient.emit(sinyal(topics, ids)); }); }
 async function mount(el) {
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -103,6 +107,16 @@ async function mount(el) {
 }
 const q = (host, id) => host.querySelector(`[data-testid="${id}"]`);
 const klik = async (el) => { await act(async () => { el.click(); }); await flush(); };
+const ketik = async (el, nilai) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, nilai);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const enter = async (el) => {
+  await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await flush();
+};
 /** Pemuat layar mana pun: EmptyState "memuat", ikon berputar, atau penanda `*-loading`. */
 const adaPemuat = (host) => host.querySelector('[data-kind="loading"], .animate-spin, [data-testid$="-loading"]');
 const segar = (el) => Boolean(el && el.className && String(el.className).includes("kn-live-fresh"));
@@ -171,6 +185,14 @@ describe("TransferManagement", () => {
     expect(q(host, "transfer-list-error")).toBeNull();
   });
 
+  test("sinyal rfid (tinjauan gerbang menerima transfer) memuat ulang daftar transfer", async () => {
+    pasangRute({ "/api/transfers": () => ok([trf("t1")]) });
+    await mount(<TransferManagement user={{ name: "Gita" }} />);
+    await kirim(["rfid", "wms", "inventory"]);
+    await maju(600);
+    expect(panggilan("/api/transfers")).toHaveLength(2);
+  });
+
   test("sesudah 'Muat berikutnya' muat ulang diam meminta sepanjang yang sudah dimuat (limit), bukan kembali ke 200", async () => {
     const banyak = Array.from({ length: 200 }, (_, i) => trf(`a${i}`));
     const sisa = Array.from({ length: 30 }, (_, i) => trf(`b${i}`));
@@ -191,7 +213,7 @@ describe("TransferManagement", () => {
     const terakhir = panggilan("/api/transfers").slice(-1)[0];
     expect(terakhir[1].params).toEqual({ limit: 230 });
     expect(q(host, "transfer-card-b29")).not.toBeNull();
-  }, 20000);   // 230 baris tabel sungguhan dirender tiga kali — lambat saat suite lain berjalan sejajar
+  });
 });
 
 describe("PutawayOrdersPanel", () => {
@@ -227,8 +249,54 @@ describe("PutawayOrdersPanel", () => {
 });
 
 describe("Barang Keluar (OutboundView › OutboundScanInterface)", () => {
-  const tugas = (id) => ({ id, order_number: `SO-${id}`, status: "created", quantity: 10, picked_qty: 0, unit: "meter",
-    customer_name: "Toko", sku: "K1", warehouse_name: "Gudang A", warehouse_id: "wh1" });
+  const tugas = (id, x = {}) => ({ id, order_number: `SO-${id}`, status: "created", quantity: 10, picked_qty: 0, unit: "meter",
+    customer_name: "Toko", sku: "K1", warehouse_name: "Gudang A", warehouse_id: "wh1", ...x });
+
+  test("tinjauan: ambil roll sendiri tidak tertimpa muat ulang diam yang membaca sebelum ambil; isian kode roll bertahan", async () => {
+    let picked = 0;
+    let tunda = null;
+    const o1 = (n) => tugas("o1", { order_id: "so1", quantity: 100, picked_qty: n });
+    pasangRute({
+      "/api/outbound/tasks": () => {
+        if (tunda) { const t = tunda; tunda = null; return t.janji; }
+        return ok([o1(picked)]);
+      },
+      "/api/outbound/tasks/o1/pick-list": () => ok({ unit: "meter", rolls: [], pending_cuts: [] }),
+      "/api/inventory/rolls": () => ok({ items: [{ id: "r1", roll_no: "R-1", length_remaining: 30, unit: "meter",
+        warehouse_id: "wh1", reserved_ref: { id: "so1" }, status: "reserved" }] }),
+      "/api/wms/my-location-scope": () => ok({}),
+    });
+    mockPost.mockImplementation(() => Promise.resolve({ data: o1(30) }));
+    const host = await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
+    await klik(q(host, "outbound-task-o1"));
+
+    await ketik(q(host, "outbound-roll-code"), "R-1");
+    await kirim(["outbound"]);
+    await maju(600);
+    expect(panggilan("/api/outbound/tasks")).toHaveLength(2);
+    expect(q(host, "outbound-roll-code").value).toBe("R-1");   // isian operator tidak tersentuh muat ulang diam
+    await enter(q(host, "outbound-roll-code"));
+    expect(q(host, "outbound-roll-info")).not.toBeNull();
+
+    const lama = ditunda();
+    tunda = lama;                                   // muat ulang diam berikutnya membaca SEBELUM ambil, jawabannya tertahan
+    await kirim(["wms"]);
+    await maju(600);
+    expect(panggilan("/api/outbound/tasks")).toHaveLength(3);
+    picked = 30;
+    await klik(q(host, `scan-task-o1`));            // POST scan-pick → server: picked 30
+    await act(async () => { lama.lepas({ data: [o1(0)], headers: {} }); });
+    await flush();
+    expect(q(host, "outbound-task-o1").textContent).toMatch(/30\/100/);
+  });
+
+  test("sinyal ar-receipts (pembayaran membuka/menahan kirim) memuat ulang tugas keluar", async () => {
+    pasangRute({ "/api/outbound/tasks": () => ok([tugas("o1")]), "/api/wms/my-location-scope": () => ok({}) });
+    await mount(<OutboundView user={{ name: "Gita", permissions: {} }} />);
+    await kirim(["ar-receipts"]);
+    await maju(600);
+    expect(panggilan("/api/outbound/tasks")).toHaveLength(2);
+  });
   test("sinyal outbound → GET /outbound/tasks 1× lagi tanpa pemuat; tugas baru disorot", async () => {
     let tunda = null;
     pasangRute({ "/api/outbound/tasks": () => (tunda ? tunda.janji : ok([])), "/api/wms/my-location-scope": () => ok({}) });
@@ -373,6 +441,79 @@ describe("Stok (InventoryStockView)", () => {
     expect(segar(q(host, "roll-row-r2"))).toBe(true);
     expect(segar(q(host, "roll-row-r1"))).toBe(false);
   });
+
+  test("tinjauan: jawaban 'stok rendah' dari muat ulang yang sudah basi tidak menimpa hasil muat terbaru", async () => {
+    const antre = [];   // jawaban /low-stock-summary per panggilan (null = langsung count 1)
+    pasangRute({
+      "/api/inventory/balances": () => ok([bal]),
+      "/api/pegging/rolls": () => ok([]),
+      "/api/inventory/low-stock-summary": () => (antre.length ? antre.shift() : ok({ count: 1, threshold: 100 })),
+    });
+    const host = await mount(<InventoryStockView warehouses={[]} products={[]} entities={[]} customers={[]}
+      selectedEntity="all" user={{ permissions: {} }} />);
+    const basi = ditunda();
+    antre.push(basi.janji);
+    await kirim(["inventory"]);                     // muat ulang diam A: stok rendah tertahan
+    await maju(600);
+    antre.push(ok({ count: 9, threshold: 100 }));
+    await klik(q(host, "inventory-refresh"));       // muat B (lebih baru) selesai lebih dulu
+    expect(q(host, "summary-card-stok-rendah").textContent).toMatch(/9/);
+    await act(async () => { basi.lepas({ data: { count: 5, threshold: 100 } }); });
+    await flush();
+    expect(q(host, "summary-card-stok-rendah").textContent).toMatch(/9/);
+    expect(q(host, "summary-card-stok-rendah").textContent).not.toMatch(/5/);
+  });
+});
+
+describe("Pendaftaran awal gedung (InitialRegistration)", () => {
+  const sesi = (id, x = {}) => ({ id, number: `REG-${id}`, name: "Gedung A", status: "running", warehouse_name: "Gudang A",
+    registration: { node_labels: ["Zona 1"] }, freeze: { active: false }, created_at: "2026-12-08T09:00:00+07:00", ...x });
+  const rinci = (lines) => sesi("cc_1", { progress: { racks_done: 0, racks_total: 1, lines, unmapped: 0, unverified_length: 0,
+    racks: [{ rack_id: "k1", rack: "R1", zone: "Z1", bins: 2, lines, done: false }] } });
+
+  test("daftar sesi: sinyal registration → dimuat ulang diam 1× (tanpa pemuat), sesi baru disorot; sinyal handheld tidak", async () => {
+    let tunda = null;
+    pasangRute({ "/api/registration/sessions": () => (tunda ? tunda.janji : ok([])) });
+    const host = await mount(<InitialRegistration warehouses={[]} />);
+    expect(panggilan("/api/registration/sessions")).toHaveLength(1);
+
+    await kirim(["handheld", "wms", "cycle-count", "inventory"]);
+    await maju(600);
+    expect(panggilan("/api/registration/sessions")).toHaveLength(1);
+
+    tunda = ditunda();
+    await kirim(["registration"]);
+    await maju(600);
+    expect(panggilan("/api/registration/sessions")).toHaveLength(2);
+    expect(adaPemuat(host)).toBeNull();
+    await act(async () => { tunda.lepas({ data: [sesi("cc_1")], headers: { "x-total-count": "1" } }); });
+    await flush();
+    expect(segar(q(host, "reg-session-cc_1"))).toBe(true);
+  });
+
+  test("rincian sesi: sinyal handheld ber-ids sesi ini → progres rak dimuat ulang diam; ids sesi lain → tidak", async () => {
+    let lines = 3;
+    pasangRute({
+      "/api/registration/sessions": () => ok([sesi("cc_1")], { "x-total-count": "1" }),
+      "/api/registration/sessions/cc_1": () => ok(rinci(lines)),
+    });
+    const host = await mount(<InitialRegistration warehouses={[]} />);
+    await klik(q(host, "reg-session-cc_1"));
+    expect(q(host, "reg-rack-k1").textContent).toMatch(/3/);
+    expect(panggilan("/api/registration/sessions/cc_1")).toHaveLength(1);
+
+    lines = 7;
+    await kirim(["handheld", "cycle-count", "inventory"], ["cc_9"]);   // sesi lain
+    await maju(600);
+    expect(panggilan("/api/registration/sessions/cc_1")).toHaveLength(1);
+
+    await kirim(["handheld", "cycle-count", "inventory"], ["cc_1"]);
+    await maju(600);
+    expect(panggilan("/api/registration/sessions/cc_1")).toHaveLength(2);
+    expect(q(host, "reg-detail")).not.toBeNull();
+    expect(q(host, "reg-rack-k1").textContent).toMatch(/7/);
+    expect(panggilan("/api/registration/sessions")).toHaveLength(1);   // daftar tidak ikut sinyal handheld
+  });
 });
 
 describe("HP gudang & HP operasional", () => {
@@ -398,6 +539,14 @@ describe("HP gudang & HP operasional", () => {
     expect(panggilan("/api/wms/tasks")).toHaveLength(3);
     expect(q(host, "mw-task-w1")).not.toBeNull();
     expect(q(host, "mw-task-error")).toBeNull();
+  });
+
+  test("MobileWarehouseApp tab Keluar: sinyal ar-receipts (tahan bayar) memuat ulang tugas", async () => {
+    pasangRute({ "/api/wms/tasks": () => ok([tugasHp("w1")]) });
+    await mount(<MobileWarehouseApp user={{ id: "u1", name: "Gita", role: "warehouse" }} initialTab="outbound" />);
+    await kirim(["ar-receipts"]);
+    await maju(600);
+    expect(panggilan("/api/wms/tasks")).toHaveLength(2);
   });
 
   test("MobileWarehouseApp: layar galat muat pulih sendiri begitu muat ulang seketika berhasil", async () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios, { API } from "../services/apiClient";
-import { LIVE_FRESH_MS, useLive } from "./useLive";
+import { useLive } from "./useLive";
+import { useFreshIds } from "./useLiveList";   // DS-T9 — satu implementasi sorot baris baru (juga layar yang memuat sendiri)
 
 /**
  * usePagedList — P2 server-side pagination hook (kontrak {items,total,page,page_size,has_more}).
@@ -28,7 +29,6 @@ const MAX_PAGE_SIZE = 200;
 //: tanpa kabar. Bila tercapai, pemanggil diberi tahu lewat `onProgress` (capped=true).
 const FETCH_ALL_HARD_CAP = 50000;
 
-const idBaris = (it) => (it && it.id !== undefined && it.id !== null && it.id !== "" ? String(it.id) : null);
 const samaJson = (a, b) => {
   try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; }
 };
@@ -52,7 +52,8 @@ export function usePagedList(endpoint, opts = {}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [debSearch, setDebSearch] = useState(search);
-  const [freshIds, setFreshIds] = useState(() => new Set());   // DS-T7 — id baris baru dari muat ulang diam
+  // DS-T7 — id baris baru dari muat ulang diam (3 dtk); `clearFresh` saat daftar berganti halaman/saringan.
+  const { freshIds, markFrom, clear: clearFresh } = useFreshIds();
 
   const paramsKey = useMemo(() => JSON.stringify(params || {}), [params]);
   const debTimer = useRef(null);
@@ -60,25 +61,6 @@ export function usePagedList(endpoint, opts = {}) {
   // DS-T7 — daftar yang sedang tampil + kunci permintaannya. Muat ulang diam hanya membandingkan (baris baru, data sama)
   // bila kuncinya sama: jawaban untuk halaman/saringan lain bukan "baris baru".
   const shown = useRef({ key: null, items: [], raw: null });
-  const freshTimer = useRef(null);
-
-  const clearFresh = useCallback(() => {
-    if (freshTimer.current) clearTimeout(freshTimer.current);
-    freshTimer.current = null;
-    setFreshIds((cur) => (cur.size ? new Set() : cur));
-  }, []);
-  const markFresh = useCallback((list, before) => {
-    const lama = new Set(before.map(idBaris).filter(Boolean));
-    const baru = list.map(idBaris).filter((id) => id && !lama.has(id));
-    if (!baru.length) return;
-    setFreshIds((cur) => new Set([...cur, ...baru]));
-    if (freshTimer.current) clearTimeout(freshTimer.current);
-    freshTimer.current = setTimeout(() => {
-      freshTimer.current = null;
-      setFreshIds(new Set());
-    }, LIVE_FRESH_MS);
-  }, []);
-  useEffect(() => () => { if (freshTimer.current) clearTimeout(freshTimer.current); }, []);
 
   // Debounce search input.
   useEffect(() => {
@@ -118,7 +100,7 @@ export function usePagedList(endpoint, opts = {}) {
       }
       // Muat biasa, atau muat diam yang menggantikan muat halaman/saringan lain: sorot daftar lama tidak berlaku lagi.
       if (!quiet || !sameList) clearFresh();
-      else markFresh(list, shown.current.items);
+      else markFrom(shown.current.items, list);
       shown.current = { key, items: list, raw: d };
       setRaw(d);
       setItems(list);
@@ -146,7 +128,7 @@ export function usePagedList(endpoint, opts = {}) {
       // Juga untuk muat diam: bila ia menggantikan muat biasa yang masih berjalan, spinner-nya harus tetap padam.
       if (seq === reqSeq.current) setLoading(false);
     }
-  }, [endpoint, page, pageSize, debSearch, paramsKey, enabled, clearFresh, markFresh]);
+  }, [endpoint, page, pageSize, debSearch, paramsKey, enabled, clearFresh, markFrom]);
 
   useEffect(() => { fetchPage(); }, [fetchPage]);
 
