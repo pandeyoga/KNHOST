@@ -199,16 +199,27 @@ def code_of(r):
 
 # ── DS-T5: saluran "data seketika" `GET /api/live` (SSE) ──────────────────────────────────────────────
 def live_open(user, read_s=5):
-    """Buka aliran → (jawaban, event). Kembali setelah `hello` = pelanggan sudah terdaftar di hub. Jeda 0,5 dtk dulu:
-    sinyal tulisan sebelumnya (jendela gabung 250 ms) sudah terbagi, jadi tidak ikut terbaca."""
-    time.sleep(0.5)
+    """Buka aliran → (jawaban, event). Kembali setelah `hello` = pelanggan sudah terdaftar di hub. Sinyal tulisan
+    sebelumnya yang masih di jendela gabung bisa ikut terbaca: uji menunggu PENANDA (sinyal tulisan terakhir sebelum aksi
+    yang diuji) dulu — jendela gabung dihitung dari terbit pertama, jadi sinyal yang terbit lebih awal dibagikan lebih
+    dulu dan sudah lewat saat penanda terbaca."""
     r = requests.get(f"{API}/live", headers=user, stream=True, timeout=(5, read_s))
-    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream"), r.text
-    r.encoding = "utf-8"
-    events = sse(r)
-    first = next(events)
-    assert first[0] == "hello", first
+    try:
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream"), r.text
+        r.encoding = "utf-8"
+        events = sse(r)
+        first = next(events)
+        assert first[0] == "hello", first
+    except BaseException:
+        r.close()
+        raise
     return r, events
+
+
+def live_close(*streams):
+    for s in streams:
+        if s is not None:
+            s.close()
 
 
 def sse(r):
@@ -361,19 +372,25 @@ def test_transfer_receive(world, device, op):
     bins = {b["id"]: b for b in snap["bins"]}
     assert bins[f"bin_GA_{TAG}_s"]["capacity_rolls"] == 1 and bins[f"bin_GA_{TAG}_s"]["free_rolls"] == 1 and not bins[f"bin_GA_{TAG}_s"]["full"]
     assert {b["bin_id"] for b in snap["recommended_bins"]} == set(bins), "saran rak = evaluator penempatan web"
-    nobin, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"]], op_id=WORLD_OPS["op"])
-    assert {i["result"] for i in nobin.json()["items"]} == {"conflict"} and "wajib" in nobin.json()["items"][0]["message"]
-    small, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"]], op_id=WORLD_OPS["op"], bin_id=f"bin_GA_{TAG}_s")
-    assert {i["result"] for i in small.json()["items"]} == {"conflict"} and "tidak cukup" in small.json()["items"][0]["message"]
-    assert DB.inventory_rolls.find_one({"id": rs[0]["id"]})["status"] == "in_transit_transfer", "rak ditolak → tidak ada roll diterima"
-    stream, events = live_open(op)   # DS-T5: operator ber-PT ENT (PT transfer ini)
+    stream = None
     try:
+        stream, events = live_open(op)   # DS-T5: operator ber-PT ENT (PT transfer ini), sebelum batch yang ditolak rak
+        nobin, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"]], op_id=WORLD_OPS["op"])
+        assert {i["result"] for i in nobin.json()["items"]} == {"conflict"} and "wajib" in nobin.json()["items"][0]["message"]
+        small, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"]], op_id=WORLD_OPS["op"], bin_id=f"bin_GA_{TAG}_s")
+        assert {i["result"] for i in small.json()["items"]} == {"conflict"} and "tidak cukup" in small.json()["items"][0]["message"]
+        assert DB.inventory_rolls.find_one({"id": rs[0]["id"]})["status"] == "in_transit_transfer", "rak ditolak → tidak ada roll diterima"
+        # Penanda: presence dokumen ini. Sinyal ber-id transfer pertama harus penanda itu — dua batch yang semua butirnya
+        # konflik tidak ditandai (sinyal umum tanpa id).
+        requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "transfer_in", "doc_id": tid, "active": False}, timeout=30)
+        pre = live_wait(events, lambda d: tid in d["ids"], 3)
+        assert pre and pre["topics"] == ["presence"], f"batch tanpa roll diterima tidak boleh bersinyal ber-id: {pre}"
         r, _ = batch(op, device["key"], "transfer_in", tid, reads=[rs[0]["epc"], rs[1]["epc"], epc(8888)], op_id=WORLD_OPS["op"],
                      bin_id=f"bin_GA_{TAG}_b")
         assert r.status_code == 200, r.text
         ev = live_wait(events, lambda d: tid in d["ids"], 3)
     finally:
-        stream.close()
+        live_close(stream)
     assert ev and "transfers" in ev["topics"] and ev["exact"] and ENT in ev["entity_ids"] and ev["kind"] == "transfer_in", \
         f"terima transfer → sinyal ber-PT transfer dalam 3 dtk: {ev}"
     res = r.json()
@@ -421,22 +438,25 @@ def test_loading_check(world, device, op):
     assert "bin_code" in expected(op, device["key"], "outbound_so", doc)["rows"][0], "U-10: baris cek muat membawa rak"
     idf = requests.post(f"{HH}/identify", headers=hdr(op, device["key"]), json={"epcs": [epc(7777), rs[0]["epc"]]}, timeout=30).json()["tags"]
     assert idf[0] == {"epc": epc(7777), "known": False} and idf[1]["roll_no"] == rs[0]["roll_no"] and idf[1]["reserved_so"] == f"SO-G-{TAG}"
-    requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "outbound_so", "doc_id": doc, "active": False}, timeout=30)
     cid = f"c-{uuid.uuid4()}"
     body = {"client_request_id": cid, "session_id": sid, "operator_session_id": WORLD_OPS["op"]}
-    # DS-T5: aliran operator (PT SO) menerima sinyal tepat; aliran akun yang hanya berizin PT lain tidak.
-    stream, events = live_open(op)
-    lain, lain_events = live_open(session_for(world["users"]["kd"]["email"]), read_s=2)
+    # DS-T5: aliran operator (PT SO) menerima sinyal tepat; aliran akun yang hanya berizin PT lain tidak. Presence "tutup"
+    # = penanda: sinyal batch di atas (terbit lebih awal) sudah lewat saat penanda terbaca.
+    stream = lain = None
     try:
+        stream, events = live_open(op)
+        lain, lain_events = live_open(session_for(world["users"]["kd"]["email"]), read_s=2)
+        requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "outbound_so", "doc_id": doc, "active": False}, timeout=30)
+        assert live_wait(events, lambda d: d["topics"] == ["presence"] and doc in d["ids"], 3), "penanda presence tidak tiba"
         c = requests.post(f"{HH}/tasks/outbound_so/{doc}/complete", headers=hdr(op, device["key"]), json=body, timeout=60)
         assert c.status_code == 200 and c.json()["result"] == "with_issues" and c.json()["session"]["missing"] == 1, c.text
-        ev = live_wait(events, lambda d: doc in d["ids"] and d["topics"] != ["presence"], 3)
+        ev = live_wait(events, lambda d: doc in d["ids"], 3)
         bocor = live_wait(lain_events, lambda d: doc in d["ids"] or ENT in d["entity_ids"], 2)
     finally:
-        stream.close()
-        lain.close()
+        live_close(stream, lain)
     assert ev and "outbound" in ev["topics"] and ev["exact"] and ENT in ev["entity_ids"] and ev["kind"] == "outbound_so", \
         f"selesai cek muat → sinyal ber-PT SO dalam 3 dtk: {ev}"
+    assert ev["ids"] == [doc, so], f"ids cek muat = dokumen + id SO: {ev['ids']}"
     assert bocor is None, f"akun PT lain menerima sinyal SO ini: {bocor}"
     again = requests.post(f"{HH}/tasks/outbound_so/{doc}/complete", headers=hdr(op, device["key"]), json=body, timeout=60).json()
     assert again["replay"] and again["result"] == "with_issues"
@@ -495,11 +515,23 @@ def test_cutting(world, device, op):
     snap = expected(op, device["key"], "cutting", task)
     assert snap["rows"][0]["roll_id"] == parent["id"] and snap["rows"][0]["suggested"] and snap["rows"][0]["epc"] == parent["epc"]
     body = {"client_request_id": f"k-{uuid.uuid4()}", "epc": parent["epc"], "actual_length": 2, "operator_session_id": WORLD_OPS["op"]}
-    r = requests.post(f"{HH}/tasks/cutting/{task}/cut", headers=hdr(op, device["key"]), json=body, timeout=60)
-    assert r.status_code == 200 and r.json()["status"] == "accepted", r.text
+    stream = None
+    try:
+        stream, events = live_open(op)   # DS-T5: belum ada tulisan ber-id tugas ini sebelumnya
+        r = requests.post(f"{HH}/tasks/cutting/{task}/cut", headers=hdr(op, device["key"]), json=body, timeout=60)
+        assert r.status_code == 200 and r.json()["status"] == "accepted", r.text
+        ev = live_wait(events, lambda d: task in d["ids"], 3)
+        assert ev and ev["exact"] and ENT in ev["entity_ids"] and ev["kind"] == "cutting" and "handheld" in ev["topics"], \
+            f"potong sampel → sinyal ber-PT tugas dalam 3 dtk: {ev}"
+        again = requests.post(f"{HH}/tasks/cutting/{task}/cut", headers=hdr(op, device["key"]), json=body, timeout=60).json()
+        # Ulangan tidak mengubah apa pun → tanpa tanda: sinyal ber-id tugas berikutnya harus penanda presence.
+        requests.post(f"{HH}/presence", headers=hdr(op, device["key"]), json={"kind": "cutting", "doc_id": task, "active": False}, timeout=30)
+        nxt = live_wait(events, lambda d: task in d["ids"], 3)
+        assert nxt and nxt["topics"] == ["presence"], f"ulangan potong tidak boleh bersinyal ber-id: {nxt}"
+    finally:
+        live_close(stream)
     child = r.json()["cut"]["child_roll_id"]
     assert r.json()["child_needs_tag"] and not DB.inventory_rolls.find_one({"id": child}).get("rfid_tag_id"), "potongan lahir tanpa tag"
-    again = requests.post(f"{HH}/tasks/cutting/{task}/cut", headers=hdr(op, device["key"]), json=body, timeout=60).json()
     assert again["replay"] and again["cut"]["child_roll_id"] == child, "potong tidak terjadi dua kali"
     WORLD_OPS["child"] = child
 

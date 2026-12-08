@@ -148,14 +148,28 @@ def _key(request: Request, body_key: str) -> str:
     return (body_key or request.headers.get("Idempotency-Key") or "").strip()
 
 
+def _tanpa_perubahan(out: Dict[str, Any]) -> bool:
+    """Hasil yang tidak mengubah apa pun: final ditolak/konflik (HTTP 200), putar ulang `once()`, atau batch yang semua
+    butirnya konflik/ditolak (tidak ada butir yang diterapkan)."""
+    if out.get("replay") or out.get("status") in ("rejected", "conflict"):
+        return True
+    items = out.get("items")
+    return isinstance(items, list) and all(i.get("conflict") for i in items)
+
+
 async def _tandai(ctx: core.HandheldCtx, kind: str, doc_id: str, out: Dict[str, Any]) -> Dict[str, Any]:
     """DS-T5 — tanda PT pemilik dokumen untuk sinyal "data seketika" (spec §5.4a aturan 1, wajib di semua tulisan handheld:
-    PT rumah operator bukan PT dokumen). Hasil final ditolak/konflik (HTTP 200, tidak ada yang berubah) tidak ditandai →
-    sinyal umum. Galat membaca PT tidak menggagalkan permintaan — tulisannya sudah terjadi."""
-    if live_context.current() is None or out.get("status") in ("rejected", "conflict"):
+    PT rumah operator bukan PT dokumen). Tanpa tanda (→ sinyal umum ber-cakupan PT operator) bila hasilnya tidak mengubah
+    apa pun, atau bila PT dokumen tidak beririsan dengan PT operator (`/presence` tidak memeriksa dokumen). Transfer
+    antar-PT dengan operator di salah satu PT tetap menandai kedua PT. Cek muat: `ids` = dokumen `<so>~<gudang>` + id SO.
+    Galat membaca PT tidak menggagalkan permintaan — tulisannya sudah terjadi."""
+    if live_context.current() is None or _tanpa_perubahan(out):
         return out
     try:
-        live_context.mark(entity_ids=await tasks.doc_entities(ctx, kind, doc_id), ids=[doc_id], kind=kind)
+        ents = await tasks.doc_entities(ctx, kind, doc_id)
+        if set(ents) & set(ctx.entity_ids):
+            so = doc_id.split("~", 1)[0] if kind in ("outbound_so", "outbound_sample") and "~" in doc_id else ""
+            live_context.mark(entity_ids=ents, ids=[doc_id, so] if so else [doc_id], kind=kind)
     except Exception as exc:  # noqa: BLE001
         logger.warning("[live] tanda PT handheld %s/%s gagal diabaikan: %s", kind, doc_id, exc)
     return out

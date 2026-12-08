@@ -150,18 +150,21 @@ async def test_doc_entities_tanpa_dokumen_kosong(db):
 # ── Tanda di rute tulis handheld (§5.4a aturan 1) ───────────────────────────
 @pytest.fixture(scope="module")
 async def hh(klien, kepala_admin, akun, sesi, db):
-    """Perangkat handheld di GUDANG (bersama) + operator gudang ber-PT KSC & KANDA (PT rumah KSC)."""
+    """Perangkat handheld di GUDANG (bersama) + operator gudang ber-PT KSC & KANDA (PT rumah KSC) + operator KSC saja."""
     await db.warehouses.insert_one({"id": GUDANG, "code": "DS5", "name": "Gudang Uji DS5", "sharing_mode": "shared",
                                     "active": True})
     r = await klien.post("/api/handheld/devices", headers=kepala_admin,
                          json={"name": "C72 Uji DS5", "warehouse_id": GUDANG, "code": "C72-DS5",
                                "scope_level": "warehouse"})
     assert r.status_code == 200, r.text
-    operator = await akun("warehouse", entitas=(KSC, KANDA))
-    kepala = {"Authorization": (await sesi(operator))["Authorization"], "X-Device-Key": r.json()["api_key"]}
-    me = await klien.get("/api/handheld/me", headers=kepala)
-    assert me.status_code == 200 and sorted(me.json()["entity_ids"]) == [KANDA, KSC], me.text
-    return {"kepala": kepala, "operator": operator}
+    hasil = {}
+    for nama, entitas in (("", (KSC, KANDA)), ("_ksc", (KSC,))):
+        operator = await akun("warehouse", entitas=entitas)
+        kepala = {"Authorization": (await sesi(operator))["Authorization"], "X-Device-Key": r.json()["api_key"]}
+        me = await klien.get("/api/handheld/me", headers=kepala)
+        assert me.status_code == 200 and sorted(me.json()["entity_ids"]) == sorted(entitas), me.text
+        hasil.update({f"kepala{nama}": kepala, f"operator{nama}": operator})
+    return hasil
 
 
 async def _pa(db, status: str = "open") -> str:
@@ -214,6 +217,76 @@ async def test_batch_konflik_final_tidak_ditandai(klien, hh, db):
                                                      json=_batch(pa)), kd)
     assert r.status_code == 200 and r.json()["status"] == "conflict", r.text
     assert ekd and all(e["exact"] is False and e["ids"] == [] and e["actor"] is None for e in ekd), ekd
+
+
+def _umum_saja(evs):
+    return all(e["exact"] is False and e["ids"] == [] and e["actor"] is None for e in evs)
+
+
+async def test_presence_dokumen_pt_di_luar_akses_operator_tetap_umum(klien, hh, db):
+    """Tinjauan T5 #1 — operator KSC saja menyentuh PA milik KANDA (presence tanpa cek dokumen): PT itu tidak
+    beririsan dengan PT operator → tanpa tanda → sinyal umum ber-cakupan PT operator, bukan sinyal tepat ber-id dan
+    ber-pelaku ke pelanggan KANDA."""
+    pa = await _pa(db)
+    with _langganan("usr_ds5_kd", [KANDA]) as kd, _langganan("usr_ds5_ks", [KSC]) as ks:
+        r, (ekd, eks) = await _sambil(lambda: klien.post("/api/handheld/presence", headers=hh["kepala_ksc"],
+                                                         json={"kind": "putaway_in", "doc_id": pa}), kd, ks)
+    assert r.status_code == 200, r.text
+    assert not [e for e in ekd if e["exact"] or e["ids"] or e["actor"]], ekd
+    assert eks and _umum_saja(eks), eks
+
+
+async def test_presence_transfer_antar_pt_menandai_kedua_pt(klien, hh, db):
+    """Operator di salah satu PT transfer antar-PT → kedua PT ditandai (PT asal juga melihat perubahan)."""
+    trf = _id("trf")
+    await db.warehouse_transfers.insert_one({"id": trf, "entity_id": KSC, "source_entity_id": KSC,
+                                             "dest_entity_id": KANDA, "status": "dispatched",
+                                             "dest_warehouse_id": GUDANG})
+    with _langganan("usr_ds5_kd", [KANDA]) as kd:
+        r, (ekd,) = await _sambil(lambda: klien.post("/api/handheld/presence", headers=hh["kepala_ksc"],
+                                                     json={"kind": "transfer_in", "doc_id": trf}), kd)
+    assert r.status_code == 200, r.text
+    assert [(e["exact"], sorted(e["entity_ids"]), e["ids"]) for e in ekd] == [(True, [KANDA, KSC], [trf])], ekd
+
+
+async def test_cek_muat_ids_dokumen_dan_so(klien, hh, db):
+    """`ids` cek muat = id dokumen `<so>~<gudang>` DAN id SO (layar detail SO web mencocokkan id SO)."""
+    so = _id("so")
+    await db.sales_orders.insert_one({"id": so, "number": f"SO-{so[-8:]}", "entity_id": KANDA})
+    doc = f"{so}~{GUDANG}"
+    with _langganan("usr_ds5_kd", [KANDA]) as kd:
+        r, (ekd,) = await _sambil(lambda: klien.post("/api/handheld/presence", headers=hh["kepala"],
+                                                     json={"kind": "outbound_so", "doc_id": doc}), kd)
+    assert r.status_code == 200, r.text
+    assert [(e["exact"], e["ids"], e["kind"]) for e in ekd] == [(True, [doc, so], "outbound_so")], ekd
+
+
+async def test_batch_ulangan_tidak_ditandai(klien, hh, db):
+    """Kiriman ulang badan sama → hasil tersimpan diputar (`replay`), tidak ada yang berubah → sinyal umum."""
+    pa = await _pa(db)
+    badan = _batch(pa)
+    with _langganan("usr_ds5_kd", [KANDA]) as kd:
+        r1, (e1,) = await _sambil(lambda: klien.post("/api/handheld/batches", headers=hh["kepala"], json=badan), kd)
+        r2, (e2,) = await _sambil(lambda: klien.post("/api/handheld/batches", headers=hh["kepala"], json=badan), kd)
+    assert r1.status_code == 200 and not r1.json()["replay"], r1.text
+    assert [e["exact"] for e in e1 if pa in e["ids"]] == [True], e1
+    assert r2.status_code == 200 and r2.json()["replay"], r2.text
+    assert e2 and _umum_saja(e2), e2
+
+
+async def test_batch_semua_butir_konflik_tidak_ditandai(klien, hh, db):
+    """Batch `accepted` yang semua butirnya konflik/ditolak (label di opname: ditolak) → tidak ada yang diterapkan →
+    sinyal umum."""
+    sid = _id("rvs")
+    await db.rfid_verify_sessions.insert_one({"id": sid, "kind": "cycle_count", "warehouse_id": GUDANG,
+                                              "status": "open", "expected": [], "scanned_epcs": []})
+    badan = {"client_batch_id": f"ds5-{uuid.uuid4()}", "kind": "cycle_count", "doc_id": GUDANG, "session_id": sid,
+             "labels": ["LBL-DS5-1", "LBL-DS5-2"]}
+    with _langganan("usr_ds5_ks", [KSC]) as ks:
+        r, (eks,) = await _sambil(lambda: klien.post("/api/handheld/batches", headers=hh["kepala"], json=badan), ks)
+    assert r.status_code == 200 and r.json()["status"] == "accepted", r.text
+    assert r.json()["items"] and all(i["conflict"] for i in r.json()["items"]), r.json()
+    assert eks and _umum_saja(eks), eks
 
 
 # ── Penulisan data gudang di luar HTTP: job penjadwal (spec §5.2-2) ─────────
