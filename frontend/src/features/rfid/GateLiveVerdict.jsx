@@ -26,16 +26,25 @@ export function useGateStatus(gateId, enabled, onNewRed, protocol) {
   const [fetchError, setFetchError] = useState("");
   const [now, setNow] = useState(Date.now());
   const seen = useRef(null);
+  // Fix ronde 1 — polling & sinyal bisa berjalan bersamaan: hanya jawaban permintaan TERBARU yang dipakai, supaya jawaban
+  // lama yang lambat tidak menurunkan MERAH ke keadaan sebelumnya. Mengembalikan true untuk jawaban basi (yang terbaru
+  // memegang `lastOk`/galat).
+  const reqSeq = useRef(0);
   const fetchOnce = async () => {
     if (!gateId) return true;
+    const n = ++reqSeq.current;
     try {
       const r = await axios.get(gateStatusUrl(gateId, protocol));
+      if (n !== reqSeq.current) return true;
       setData(r.data); setLastOk(Date.now()); setFetchError("");
       const p = r.data.passage;
       if (p && p.verdict === "red" && seen.current !== null && seen.current !== p.id + p.red_count) onNewRed?.();
       seen.current = p ? p.id + p.red_count : "";
       return true;
-    } catch (e) { setFetchError(apiErrorText(e, "Gagal mengambil status gate")); return false; }
+    } catch (e) {
+      if (n !== reqSeq.current) return true;
+      setFetchError(apiErrorText(e, "Gagal mengambil status gate")); return false;
+    }
   };
   const load = async () => { await fetchOnce(); };
   useEffect(() => {

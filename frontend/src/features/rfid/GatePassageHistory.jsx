@@ -1,9 +1,10 @@
 /** Riwayat Passage Gate — rombongan lewat per gate + siapa yang mengakui alarm & catatannya. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { History } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { SectionCard, EmptyBox, Pill, fmtTime } from "./rfidShared";
+import { useLoadTurn } from "../../hooks/useLiveList";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 
@@ -18,11 +19,21 @@ export default function GatePassageHistory({ gateId, whId, refreshKey }) {
   const [st, setSt] = useState({ loading: true, error: null });
   // DS-T17 — `quiet` (sinyal `rfid`): halaman pertama dimuat ulang diam dan DIGABUNG ke baris yang sudah dimuat
   // ("Muat lebih lama" tetap); tanpa spinner, galat tidak mengosongkan riwayat.
+  // Fix ronde 1 — jawaban telat tidak boleh masuk daftar gerbang/gudang lain: halaman pertama memakai giliran muat
+  // (`useLoadTurn`), "Muat lebih lama" memakai kunci gerbang+gudang saat berangkat.
+  const loadTurn = useLoadTurn();
+  const kunciRef = useRef("");
+  kunciRef.current = `${gateId || ""}|${whId || ""}`;
   const load = async (before, quiet = false) => {
-    if (!before && !quiet) setSt((x) => ({ ...x, loading: true }));
+    const kunci = kunciRef.current;
+    const turn = before ? null : loadTurn({ quiet });
+    const diam = turn ? turn.quiet : quiet;
+    if (!before && !diam) setSt((x) => ({ ...x, loading: true }));
     try {
       const r = await axios.get(`${API}/rfid/passages`, {
         params: { ...(gateId ? { device_id: gateId } : { warehouse_id: whId || undefined }), limit: 15, before } });
+      if (kunciRef.current !== kunci || (turn && !turn.current())) return;
+      quiet = diam; // eslint-disable-line no-param-reassign
       setRows((prev) => {
         if (before) return [...prev, ...r.data.passages];
         if (!quiet) return r.data.passages;
@@ -33,9 +44,9 @@ export default function GatePassageHistory({ gateId, whId, refreshKey }) {
       setErr("");
       setSt({ loading: false, error: null });
     } catch (e) {
-      if (quiet) return;
+      if (diam || kunciRef.current !== kunci || (turn && !turn.current())) return;
       setErr(apiErrorText(e, "Gagal memuat riwayat passage")); setSt({ loading: false, error: e });
-    }
+    } finally { if (turn) turn.end(); }
   };
   useEffect(() => { load(); }, [gateId, whId, refreshKey]); // eslint-disable-line
   useRfidLive(RFID_TOPICS.gate, () => load(undefined, true));

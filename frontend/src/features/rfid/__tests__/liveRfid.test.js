@@ -286,13 +286,42 @@ describe("Tag & cetak (S1-S2), potong tertunda, kesehatan printer (S20-S21, S32)
     "/api/rfid/print-jobs": () => ok({ jobs: [] }),
   });
 
-  test("RfidTagsView: rfid, handheld, inventory memuat ulang tag & roll belum bertag", async () => {
+  test("RfidTagsView: rfid, handheld, inventory memuat ulang diam; jarak minimum 5 dtk; hanya daftar tab yang tampil", async () => {
     pasangRute(ruteTag());
-    await mount(<RfidTagsView currentUser={{ role: "admin" }} selectedEntity="ent_ksc" />);
+    const host = await mount(<RfidTagsView currentUser={{ role: "admin" }} selectedEntity="ent_ksc" />);
+    const u0 = panggilan("/api/rfid/untagged-rolls").length;
     await harusMuatUlang("/api/rfid/tags", ["rfid"]);
-    await harusMuatUlang("/api/rfid/tags", ["handheld"]);
-    await harusMuatUlang("/api/rfid/tags", ["inventory"]);
+    expect(panggilan("/api/rfid/untagged-rolls")).toHaveLength(u0);          // tab "tags": roll belum bertag dilewati
+    // sinyal kedua dalam jarak 5 dtk ditunda ke ujung jarak (tidak langsung)
+    const n1 = panggilan("/api/rfid/tags").length;
+    await kirim(["handheld"]);
+    await maju(600);
+    expect(panggilan("/api/rfid/tags")).toHaveLength(n1);
+    await maju(5000);
+    expect(panggilan("/api/rfid/tags")).toHaveLength(n1 + 1);
+    await maju(5000);
     await tidakMuatUlang("/api/rfid/tags", ["sales-orders"]);
+    // pindah ke tab "Belum Ber-tag" → muat diam sekali untuk daftar itu
+    await maju(5000);
+    await act(async () => { q(host, "rfid-tab-untagged").click(); });
+    await maju(10);
+    expect(panggilan("/api/rfid/untagged-rolls")).toHaveLength(u0 + 1);
+  });
+
+  test("RfidTagsView di tab Cetak: sinyal hanya ringkasan; roll belum bertag dimuat SEKALI (oleh panel anak), tag tidak", async () => {
+    pasangRute(ruteTag());
+    const host = await mount(<RfidTagsView currentUser={{ role: "admin" }} selectedEntity="ent_ksc" />);
+    await act(async () => { q(host, "rfid-tab-print").click(); });
+    await maju(10);
+    await maju(6000);
+    const t0 = panggilan("/api/rfid/tags").length;
+    const u0 = panggilan("/api/rfid/untagged-rolls").length;
+    const s0 = panggilan("/api/rfid/summary").length;
+    await kirim(["inventory"]);
+    await maju(600);
+    expect(panggilan("/api/rfid/tags")).toHaveLength(t0);
+    expect(panggilan("/api/rfid/untagged-rolls")).toHaveLength(u0 + 1);
+    expect(panggilan("/api/rfid/summary")).toHaveLength(s0 + 1);
   });
 
   test("RfidPrintVerifyPanel: sinyal rfid → roll belum bertag + job dimuat ulang", async () => {
@@ -327,6 +356,104 @@ describe("Tag & cetak (S1-S2), potong tertunda, kesehatan printer (S20-S21, S32)
     pasangRute({ "/api/wms/health-dashboard": () => ok({ totals: {}, warehouses: [] }), "/api/rfid/printer-status": () => ok({ warehouses: [] }) });
     await mount(<WmsHealthDashboard selectedEntity="ent_ksc" />);
     await harusMuatUlang("/api/wms/health-dashboard", ["rfid"]);
+  });
+});
+
+/** Janji yang diselesaikan uji: tiap GET dikembalikan lewat `tunda()` supaya urutan jawaban bisa dibalik. */
+function tunda() {
+  const antre = [];
+  const fn = () => new Promise((resolve, reject) => { antre.push({ resolve, reject }); });
+  return { fn, antre };
+}
+
+describe("Fix ronde 1 — jawaban tidak berurutan", () => {
+  test("lampu kios: jawaban poll lama yang tiba terakhir tidak menurunkan MERAH", async () => {
+    const d = tunda();
+    mockGet.mockImplementation(() => d.fn());
+    const host = await mount(<GateStatusHarness gateId="g1" />);           // poll awal = permintaan #1 (menggantung)
+    await kirim(["rfid"]);
+    await maju(600);                                                       // sinyal = permintaan #2
+    expect(d.antre).toHaveLength(2);
+    const dev = { status: "online", enabled: true, heartbeat_age_s: 1 };
+    await act(async () => { d.antre[1].resolve({ data: { device: dev, latched: true, passage: { id: "p9", verdict: "red", red_count: 1, expired: false } } }); });
+    await flush();
+    expect(q(host, "gate-state").textContent).toBe("red");
+    await act(async () => { d.antre[0].resolve({ data: { device: dev, latched: false, passage: null } }); });
+    await flush();
+    expect(q(host, "gate-state").textContent).toBe("red");                 // jawaban lama diabaikan
+  });
+
+  test("riwayat lintasan: jawaban diam gerbang lama tidak digabung ke daftar gerbang baru", async () => {
+    const d = tunda();
+    let mode = "awal";
+    mockGet.mockImplementation((url, cfg) => (mode === "awal"
+      ? ok({ passages: [{ id: "a1", verdict: "green", started_at: "2026-12-09T10:00:00+07:00" }], next_before: null })
+      : cfg.params.device_id === "g2"
+        ? ok({ passages: [{ id: "b1", verdict: "green", started_at: "2026-12-09T10:00:00+07:00" }], next_before: null })
+        : d.fn()));
+    const host = await mount(<GatePassageHistory gateId="g1" whId="wh1" refreshKey="a" />);
+    mode = "sinyal";
+    await kirim(["rfid"]);
+    await maju(600);                                                       // muat diam gerbang g1 menggantung
+    expect(d.antre).toHaveLength(1);
+    const { root } = mounted[mounted.length - 1];
+    await act(async () => { root.render(<GatePassageHistory gateId="g2" whId="wh1" refreshKey="a" />); });
+    await flush();
+    expect(q(host, "rfid-passage-row-b1")).not.toBeNull();
+    await act(async () => { d.antre[0].resolve({ data: { passages: [{ id: "a2", verdict: "red", started_at: "2026-12-09T10:00:00+07:00" }], next_before: null } }); });
+    await flush();
+    expect(q(host, "rfid-passage-row-a2")).toBeNull();
+    expect(q(host, "rfid-passage-row-b1")).not.toBeNull();
+  });
+
+  test("antrean periksa: jawaban diam saringan lama dibuang", async () => {
+    const d = tunda();
+    let tahan = false;
+    mockGet.mockImplementation((url, cfg) => {
+      if (url === "/api/rfid/v2/ops/reviews/summary") return ok({ open: 0, red: 0, review: 0 });
+      if (url === "/api/rfid/v2/ops/reviews") {
+        if (tahan && cfg.params.status === "open") return d.fn();
+        return ok({ reviews: cfg.params.status === "open" ? [] : [{ case_id: "baru", status: "closed", verdict: "RED", rolls: [] }] });
+      }
+      return ok([]);
+    });
+    const host = await mount(<GateReviewQueue whId="wh1" devices={[]} />);
+    tahan = true;
+    await kirim(["rfid"]);
+    await maju(600);                                                       // muat diam saringan "open" menggantung
+    const pilih = q(host, "gate-review-status");
+    const opsi = [...pilih.options].map((o) => o.value).find((v) => v && v !== "open");
+    await act(async () => { pilih.value = opsi; pilih.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    await act(async () => { d.antre[0].resolve({ data: { reviews: [{ case_id: "lama", status: "open", verdict: "RED", rolls: [] }] } }); });
+    await flush();
+    expect(q(host, "gate-review-row-lama")).toBeNull();
+  });
+
+  test("muatJobAktif: dialog yang sudah ditutup tidak dibuka lagi; job lain tidak ditimpa", async () => {
+    const d = tunda();
+    let tahan = false;
+    const j1 = { id: "j1", job_number: "PJ-1", kind: "rfid_tag", status: "queued", item_count: 0, items: [] };
+    mockGet.mockImplementation((url) => {
+      if (url === "/api/rfid/print-jobs/j1") return tahan ? d.fn() : ok(j1);
+      if (url === "/api/rfid/print-jobs") return ok({ jobs: [j1] });
+      if (url === "/api/rfid/untagged-rolls") return ok({ rolls: [] });
+      return ok([]);
+    });
+    const host = await mount(<RfidPrintVerifyPanel whId="wh1" selectedEntity="ent_ksc" />);
+    await act(async () => { q(host, "rfid-job-j1").click(); });
+    await flush();
+    expect(q(host, "rfid-job-close")).not.toBeNull();
+    tahan = true;
+    await kirim(["rfid"], ["j1"]);
+    await maju(600);                                                       // GET rincian j1 menggantung
+    expect(d.antre).toHaveLength(1);
+    await act(async () => { q(host, "rfid-job-close").click(); });
+    await flush();
+    expect(q(host, "rfid-job-close")).toBeNull();
+    await act(async () => { d.antre[0].resolve({ data: j1 }); });
+    await flush();
+    expect(q(host, "rfid-job-close")).toBeNull();                          // tetap tertutup
   });
 });
 

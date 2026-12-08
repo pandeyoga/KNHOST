@@ -54,10 +54,18 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
       setError(e.response?.data?.detail || e.message); setListSt({ loading: false, error: e });
     } finally { turn.end(); }
   };
+  const busyRef = useRef(false);
+  busyRef.current = busy;
   const muatJobAktif = async (signal) => {
     const ids = signal && Array.isArray(signal.ids) ? signal.ids : [];
     if (!activeJob || busy || (ids.length && !ids.includes(activeJob.id))) return;
-    try { setActiveJob((await axios.get(`${API}/rfid/print-jobs/${activeJob.id}`)).data); } catch { /* biarkan rincian lama */ }
+    const id = activeJob.id;
+    try {
+      const { data } = await axios.get(`${API}/rfid/print-jobs/${id}`);
+      // Fix ronde 1 — hanya bila job itu masih yang terbuka (dialog ditutup/ganti gudang/job lain tidak dibuka ulang/ditimpa).
+      if (busyRef.current) return;
+      setActiveJob((cur) => (cur && cur.id === id ? data : cur));
+    } catch { /* biarkan rincian lama */ }
   };
   useRfidLive(RFID_TOPICS.tags, (o) => Promise.all([load(o), muatJobAktif(o.signal)]));
   const metaOf = (d, shown) => (d && d.total !== undefined ? { total: d.total, truncated: shown < d.total, shown, skip: 0 } : null);

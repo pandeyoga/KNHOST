@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Tag, RefreshCw, Trash2, Zap, Boxes, Radio, PackageSearch, Printer } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -17,6 +17,7 @@ import { docStatusLabel } from "../../utils/docStatus";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-5 (B3b LST-01)
 import { liveLimit } from "../../hooks/useLiveList";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";   // DS-T17 — data seketika
 
 export default function RfidTagsView({ currentUser, selectedEntity }) {
@@ -55,26 +56,42 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
 
   // DS-T17 — sinyal seketika (`rfid`/`handheld`/`inventory`): muat ulang diam; daftar yang sudah diperpanjang "Muat berikutnya"
   // dimuat ulang sepanjang itu (maks. 2.000) supaya tidak menyusut.
+  // Fix ronde 1 — muat diam peka tab (pemuat ringan): ringkasan + HANYA daftar yang terlihat (tab "print"/"printers": ringkasan
+  // saja — panel anaknya punya pendengar sendiri); jarak minimum `LIVE_HEAVY_MIN_MS`. Daftar tab lain dimuat saat tab dibuka.
   const ambil = async (turn) => {
     const params = whId ? { warehouse_id: whId } : {};
+    const perlu = (k) => !turn.quiet || tab === k;
     const [s, t, u] = await Promise.all([
       axios.get(`${API}/rfid/summary`, { params }),
-      axios.get(`${API}/rfid/tags`, { params: { ...params, status: "active", ...(turn.quiet ? liveLimit(tags.length, 1000, 2000) : {}) } }),
-      axios.get(`${API}/rfid/untagged-rolls`, { params: { ...params, ...(turn.quiet ? liveLimit(untagged.length, 500, 2000) : {}) } }),
+      perlu("tags") ? axios.get(`${API}/rfid/tags`, { params: { ...params, status: "active", ...(turn.quiet ? liveLimit(tags.length, 1000, 2000) : {}) } }) : null,
+      perlu("untagged") ? axios.get(`${API}/rfid/untagged-rolls`, { params: { ...params, ...(turn.quiet ? liveLimit(untagged.length, 500, 2000) : {}) } }) : null,
     ]);
     return { s, t, u };
   };
   const terapkan = ({ s, t, u }) => {
-    setSummary(s.data); setTags(t.data.tags || []); setUntagged(u.data.rolls || []);
-    setUntagMeta(u.data.total !== undefined ? { total: u.data.total, truncated: !!u.data.truncated,
-      shown: (u.data.rolls || []).length, skip: 0 } : null);
-    setTagMeta(t.data.total !== undefined ? { total: t.data.total, truncated: !!t.data.truncated,
-      shown: (t.data.tags || []).length, skip: 0 } : null);
+    setSummary(s.data);
+    if (t) {
+      setTags(t.data.tags || []);
+      setTagMeta(t.data.total !== undefined ? { total: t.data.total, truncated: !!t.data.truncated,
+        shown: (t.data.tags || []).length, skip: 0 } : null);
+    }
+    if (u) {
+      setUntagged(u.data.rolls || []);
+      setUntagMeta(u.data.total !== undefined ? { total: u.data.total, truncated: !!u.data.truncated,
+        shown: (u.data.rolls || []).length, skip: 0 } : null);
+    }
   };
   const load = useTurnLoader(ambil, terapkan, { setBusy: setLoading, setError,
     formatError: (e) => e.response?.data?.detail || e.message || "Gagal memuat data RFID" });
   useEffect(() => { load(); }, [whId, selectedEntity]); // eslint-disable-line
-  useRfidLive(RFID_TOPICS.tags, load);
+  useRfidLive(RFID_TOPICS.tags, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });
+  // Tab berganti ke daftar yang tadinya dilewati muat diam → segarkan diam sekali.
+  const tabAwal = useRef(tab);
+  useEffect(() => {
+    if (tabAwal.current === tab) return;
+    tabAwal.current = tab;
+    if (tab === "tags" || tab === "untagged") load({ quiet: true });
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadMoreTags = async () => {
     setTagMoreBusy(true);
     try {

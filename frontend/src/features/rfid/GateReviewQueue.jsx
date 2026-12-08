@@ -15,6 +15,7 @@ import axios, { API } from "../../services/apiClient";
 import { EmptyBox, Pill, SectionCard, fmtTime } from "./rfidShared";
 import GateReviewDetail from "./GateReviewDetail";
 import usePolling from "./usePolling";
+import { useLoadTurn } from "../../hooks/useLiveList";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import { CASE_KIND, CASE_STATUS, CASE_VERDICT, DIRECTION, VERDICT, codesText, errorText } from "./u300Labels";
 
@@ -46,8 +47,11 @@ export default function GateReviewQueue({ whId, devices = [] }) {
     return params;
   }, [whId, status, verdict, kind, deviceId]);
   useEffect(() => { setOlder([]); setOlderNext(null); }, [filterParams]);
+  // Fix ronde 1 — giliran muat: jawaban diam dengan saringan lama dibuang; spinner muat biasa tidak dipadamkan muat lain.
+  const loadTurn = useLoadTurn();
   const load = useCallback(async (quiet = false) => {
-    if (!quiet) setLoading(true);
+    const turn = loadTurn({ quiet });
+    if (!turn.quiet) setLoading(true);
     try {
       const params = { status, limit: 100 };
       if (whId) params.warehouse_id = whId;
@@ -58,11 +62,15 @@ export default function GateReviewQueue({ whId, devices = [] }) {
         axios.get(`${API}/rfid/v2/ops/reviews`, { params }),
         axios.get(`${API}/rfid/v2/ops/reviews/summary`, { params: whId ? { warehouse_id: whId } : {} }),
       ]);
+      if (!turn.current()) return true;
       setRows(r.data.reviews || []); setSummary(s.data); setError("");
       setNextBefore(r.data.next_before || null);
       return true;
-    } catch (e) { setError(errorText(e)); return false; } finally { setLoading(false); }
-  }, [whId, status, verdict, kind, deviceId]);
+    } catch (e) {
+      if (!turn.current()) return true;
+      setError(errorText(e)); return false;
+    } finally { if (turn.end()) setLoading(false); }
+  }, [whId, status, verdict, kind, deviceId, loadTurn]);
   useEffect(() => { load(); }, [load]);
   usePolling(async () => { if (!(await load(true))) throw new Error("antrean"); },
     { intervalMs: 30000, maxMs: 120000, immediate: false, enabled: !openId }, [load]);
