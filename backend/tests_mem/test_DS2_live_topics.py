@@ -29,6 +29,9 @@ def test_topik_dasar_dan_dampak():
     assert "approvals" in topics_for("/api/expense-bills/eb_0123456789ab/approve")
     assert topics_for("/api/brand-baru/x") == ["brand-baru"]
     assert {"sample-orders", "wms"} <= set(topics_for("/api/sample-orders/so_0123456789ab/confirm"))
+    # DS-T16 — jejak pindai HP bertopik sempit sendiri; tulis tag & registri perangkat C5 ikut topik `rfid`.
+    assert topics_for("/api/rfid/roll-scans") == ["roll-scans"]
+    assert "rfid" in topics_for("/api/handheld/tag-writes") and "rfid" in topics_for("/api/handheld/devices")
 
 
 def test_awalan_tanpa_garis_miring_tidak_menangkap_saudara():
@@ -70,7 +73,8 @@ def test_dikecualikan_poll_konektor_dan_post_baca_saja():
               "/api/rfid/ingest",
               "/api/handheld/registration/cc_0123456789ab/label-decode",
               "/api/registration/sessions/cc_0123456789ab/label-decode",
-              "/api/registration/sessions/cc_0123456789ab/epc-check"):
+              "/api/registration/sessions/cc_0123456789ab/epc-check",
+              "/api/rfid/printers/label-preview"):   # DS-T16 — pratinjau label printer baca-saja
         assert excluded(p), p
     # Rute perangkat yang mengubah data layar, dan klaim/tulis pengguna di modul lain, tetap bersinyal.
     for p in ("/api/rfid/device-jobs/pj_0123456789ab/ack",

@@ -17,6 +17,7 @@ from pymongo.errors import DuplicateKeyError
 
 from db import db
 from services.rfid_v2_common import collection, digest, fail, now, parse_ts
+from services import rfid_live
 from services import rfid_v2_params as params_mod
 
 PROTOCOLS = ('legacy', 'v2')
@@ -240,7 +241,9 @@ async def passage(device: Dict[str, Any], cfg: Dict[str, Any], gate_id: str, pas
             'overflow': {k: 0 for k in KINDS}, 'binding': binding, 'created_at': now(), 'decision': None,
             'acknowledged': False, 'simulated': bool(simulated)}
     try:
-        await collection('rfid_v2_passages').update_one({'_id': pid}, {'$setOnInsert': seed}, upsert=True)
+        res = await collection('rfid_v2_passages').update_one({'_id': pid}, {'$setOnInsert': seed}, upsert=True)
+        if res.upserted_id is not None:   # DS-T16 — lintasan BARU dibuat (bukan batch pengisi): sinyal umum sekali
+            rfid_live.umum(rfid_live.LINTASAN_DIBUKA)
     except DuplicateKeyError:
         pass
     p = await collection('rfid_v2_passages').find_one({'_id': pid}, {'events': 0})

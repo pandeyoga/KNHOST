@@ -10,6 +10,10 @@ from typing import Dict, List, Tuple
 # path itu sendiri dan anak-anaknya saja. `ganti=True` → hasil persis `topik_tambahan` dan baris berikutnya diabaikan.
 IMPACT: List[Tuple[str, List[str], bool]] = [
     ("/api/handheld/presence", ["presence"], True),
+    # DS-T16 — tulis tag C5 mengaktifkan/mempensiunkan tag & roll bertag; registri perangkat handheld menulis
+    # `rfid_devices` — keduanya tampil di layar RFID (Tag & Cetak, Perangkat).
+    ("/api/handheld/tag-writes", ["rfid"], False),
+    ("/api/handheld/devices", ["rfid"], False),
     ("/api/handheld/", ["wms", "outbound", "inbound", "transfers", "putaway-orders", "cycle-count", "inventory",
                         "sales-orders", "deliveries", "presence"], False),
     ("/api/outbound/", ["wms", "inventory", "sales-orders"], False),
@@ -30,6 +34,9 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
     ("/api/purchase-orders", ["approvals"], False),
     ("/api/purchase-requisitions", ["approvals"], False),
     ("/api/notifications", [], False),  # hanya pelaku (lihat own_only), tanpa topik tambahan
+    # DS-T16 — jejak pindai HP (antrean offline, satu per pindai) hanya `last_scan` roll: topik sempit sendiri, bukan
+    # `rfid`/`wms`/`inventory` (dulu memuat ulang semua layar gudang per pindai).
+    ("/api/rfid/roll-scans", ["roll-scans"], True),
     ("/api/rfid/", ["wms", "inventory"], False),
 ]
 
@@ -37,7 +44,8 @@ _EXCLUDE_PREFIX = ("/api/auth/", "/api/live", "/api/ai/", "/api/telemetry", "/ap
                    "/api/handheld/session/", "/api/handheld/live")
 _EXCLUDE_LAST = {"preview", "search", "export", "identify", "lookup",
                  "telemetry", "heartbeat",  # DS-T3 — detak/telemetri mesin berfrekuensi tinggi
-                 "label-decode", "epc-check"}  # ulasan akhir A1 — POST baca-saja registrasi (web & handheld)
+                 "label-decode", "epc-check",  # ulasan akhir A1 — POST baca-saja registrasi (web & handheld)
+                 "label-preview"}  # DS-T16 — pratinjau tata letak label printer (baca-saja)
 # DS-T3 — ingest mesin berfrekuensi tinggi (event pembaca U300, cek kesehatan berkala): path persis saja.
 # Ulasan akhir A1 — ingest gerbang/reader lama `/api/rfid/ingest`: bacaan mentah sejenis `/rfid/v2/events` (putusan 4/6:
 # efek gerbang terkejar polling).

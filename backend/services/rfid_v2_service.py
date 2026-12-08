@@ -18,6 +18,7 @@ from pymongo import ReturnDocument
 from db import db
 from services import gate_evaluator  # noqa: F401 — dipakai router (SHIPMENT_ACTIVE) & tes
 from services import gate_txn_service as gate_txn
+from services import rfid_live
 from services import rfid_v2_latch as latch
 from services import rfid_v2_params as params_mod
 from services import rfid_v2_policy as policy
@@ -372,8 +373,12 @@ async def gate_state(device, gate_id, passage_id=None):
 
 async def telemetry(device, body):
     validate('Telemetry', body)
-    await collection('rfid_devices').update_one({'id': device['id'], 'enabled': {'$ne': False}}, {'$set': {
-        'status': 'online', 'last_heartbeat': now(), 'v2_telemetry': body, 'v2_telemetry_at': now()}})
+    # DS-T16 — tulisan sama, kini mengembalikan keadaan SEBELUMNYA → sinyal hanya pada transisi basi/offline → online.
+    sebelum = await collection('rfid_devices').find_one_and_update(
+        {'id': device['id'], 'enabled': {'$ne': False}},
+        {'$set': {'status': 'online', 'last_heartbeat': now(), 'v2_telemetry': body, 'v2_telemetry_at': now()}},
+        projection={'_id': 0, 'status': 1, 'last_heartbeat': 1})
+    rfid_live.perangkat_online(sebelum)
     from services import rfid_v2_health as health
     try:   # telemetry sudah durable; kegagalan aturan kesehatan tidak boleh menggagalkan ACK telemetry
         await health.check_device({**device, 'v2_telemetry': body, 'v2_telemetry_at': now()})

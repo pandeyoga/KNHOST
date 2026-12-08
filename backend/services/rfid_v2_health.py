@@ -14,6 +14,7 @@ from typing import Any, Dict, List
 from pymongo.errors import DuplicateKeyError
 
 from db import db
+from services import rfid_live
 from services.notification_service import create_notification
 from services.rfid_v2_common import collection, digest, now, parse_ts
 
@@ -66,11 +67,14 @@ async def check_device(device: Dict[str, Any]) -> List[Dict[str, Any]]:
             except DuplicateKeyError:
                 created = False   # sudah aktif (atau diaktifkan pemicu lain bersamaan)
             if created:
+                rfid_live.umum(rfid_live.KESEHATAN)   # DS-T16 — aturan BARU aktif (transisi CAS)
                 await _notify(device, r)
             else:
                 await coll.update_one({'_id': key}, {'$set': {'message': r['message'], 'checked_at': now()}})
         else:
-            await coll.update_one({'_id': key, 'active': True}, {'$set': {'active': False, 'cleared_at': now()}})
+            res = await coll.update_one({'_id': key, 'active': True}, {'$set': {'active': False, 'cleared_at': now()}})
+            if res.modified_count:   # DS-T16 — aturan sembuh (transisi aktif → tidak)
+                rfid_live.umum(rfid_live.KESEHATAN)
         row = await coll.find_one({'_id': key}, {'_id': 0, 'since': 1})
         r['since'] = (row or {}).get('since') if r['active'] else None
         r['label'] = LABEL[r['rule']]
