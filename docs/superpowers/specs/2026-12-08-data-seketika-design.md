@@ -375,3 +375,49 @@ Bagian 2 dan 3 sama-sama bergantung pada 1, tapi tidak saling bergantung.
 
 Tidak ada keputusan bisnis yang terbuka di luar §11. Yang butuh izin Anda nanti adalah deploy produksi dan, bila perlu,
 satu blok konfigurasi proxy (§6).
+
+## 13. Perluasan 9 Des 2026 — semua alur RFID seketika
+
+**Permintaan pemilik (9 Des):** "intinya untuk flow rfid ini minimal semua flow untuk rfid ini seketika". Ini
+**menggantikan** §11-10 untuk layar RFID: layar RFID (web desktop, web HP, C5) ikut seketika sebelum produksi tahap 1a.
+Dasar: inventaris 40 layar / 32 penulis / 16 celah (koordinator, HEAD `20ae3a4c`).
+
+**Pendekatan sama** (§4–§5): sinyal tanpa isi → layar memuat ulang datanya sendiri. Yang baru hanya *dari mana* sinyal
+terbit dan *siapa* yang mendengar.
+
+**Batas gerbang.** Logika keputusan gerbang **tidak** diubah: `policy`/`gate_evaluator`, latch, aturan transaksi gerbang,
+jalur `close` tetap sama (`docs/rfid/KEPUTUSAN_GATE_RFID.md` — butir terbuka K-RFID-03/04/05/08 menyangkut perangkat dan
+kalibrasi, tidak menyangkut sinyal ke layar). Yang ditambah hanya `bus.publish(...)` sinkron (murah, tanpa `await`) pada
+**kejadian**, tidak pernah per bacaan tag atau per detak perangkat.
+
+**Sumber sinyal baru (server):**
+
+| Kejadian | Tempat | Frekuensi |
+|---|---|---|
+| Lintasan gerbang **dibuka** (dokumen lintasan baru) | pembuat lintasan V2 (`rfid_v2_core`) | 1 per lintasan |
+| Transaksi gerbang **selesai diproses** (tiba putaway, terima transfer, bukti keluar SJ, kasus periksa, `gate_txn_state`) | akhir pekerja `gate_txn_service._process` — termasuk ulangan sapuan | 1 per lintasan diproses; membawa `ids` dokumen sumber dan PT pemilik dokumen bila diketahui (agar layar pindai C5 yang membuka dokumen itu ikut) |
+| Kasus periksa **"roll kurang"** baru saat dokumen ditutup | `gate_review_service.open_rolls_missing` | 1 per kasus |
+| **Insiden** gerbang baru (jalur reader lama) dan perubahan putusan lintasan lama | `rfid_incident_service`, `rfid_ingest_service` | per insiden (sudah dedupe) |
+| **Transisi** kesehatan reader (aktif/sembuh) | `rfid_v2_health.check_device` | jarang |
+| Perangkat **kembali online** (detak pertama setelah basi) | penulis detak reader/printer | hanya saat transisi |
+| Job cetak **diklaim printer** (klaim baru, bukan poll kosong atau perpanjangan) | `rfid_printer_protocol` klaim | 1 per job |
+
+**Perbaikan klasifikasi:** `POST /rfid/printers/label-preview` (baca-saja) tidak bersinyal; `POST /rfid/roll-scans` (satu
+per pindai HP) diberi topik sempit sendiri `roll-scans`, bukan `rfid`/`wms`/`inventory`; tulis handheld
+`/api/handheld/tag-writes` dan `/api/handheld/devices` ikut topik `rfid`.
+
+**Pendengar baru:** semua layar RFID yang menampilkan data server (tag & cetak, cetak-verifikasi, antrean printer + rincian
+job, monitor/kios/lampu gerbang, riwayat lintasan, antrean periksa + rincian, keamanan/insiden, operasi U300, perangkat,
+lokasi, sapu RFID, widget status printer, dasbor kesehatan WMS, potong tertunda) memasang `useLive` dengan topik `rfid`
+(+`handheld` bila datanya bisa diubah C5) dan `anyEntity` (data gerbang/perangkat per gudang, gudang dipakai semua PT).
+Tugas keluar web juga mendengar `rfid` (gate OUT). C5: Tulis Tag dan Pendaftaran memuat ulang diam saat ada sinyal,
+kecuali sedang menulis tag.
+
+**Yang tetap polling (sengaja):** kios/lampu putusan gerbang dan umur detak perangkat tetap polling sebagai pemeriksa
+"masih tersambung" (sinyal hanya mempercepat perubahan); daftar 25 bacaan terakhir di monitor tetap polling 4 dtk (bacaan
+tidak bersinyal); perangkat **jatuh offline** tidak berkejadian — terdeteksi dari umur detak di layar dan aturan kesehatan
+5 menit; printer mengambil job tetap tiap 5 dtk (sisi mesin, bukan layar). Polling yang ada tidak dihapus atau
+dikendurkan; sinyal menambah, tidak mengganti.
+
+**Target & bukti:** sama dengan §8 — perubahan tampil ≤ 2 dtk di layar orang lain; uji dua sesi diperluas: lintasan
+simulasi gerbang → monitor/U300/antrean periksa sesi lain berubah; job cetak dibuat → antrean printer sesi lain berubah.

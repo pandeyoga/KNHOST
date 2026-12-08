@@ -60,7 +60,8 @@ dev), React 19 + Jest (craco), Android Java tanpa AndroidX (uji host JDK `test-h
   - banner: `Dokumen ini baru diubah oleh {nama}. Muat ulang untuk melihat versi terbaru.`;
   - tombol: `Muat ulang`.
 - Jangan ubah `deploy/docker-compose.yml`, `deploy/Dockerfile.*`, `deploy/nginx-web.conf`, `/api/ws/track` (Live Map),
-  layar RFID, atau logika gate.
+  layar RFID, atau logika gate. **Perluasan 9 Des (spec §13, Task 16–19):** layar RFID boleh diubah; logika keputusan
+  gate tetap dilarang — di kode gate hanya boleh menambah `bus.publish(...)` sinkron pada kejadian.
 - Berkas React ≤ 500 baris, Python ≤ 800 baris. Berkas yang sudah di atas batas hanya boleh mendapat baris pemasangan
   (impor + satu panggilan); logikanya di berkas baru. `frontend/src/App.js` sekarang 498 baris, jadi maksimal +2 baris.
 - Line ending LF. Berkas sumber diedit dengan Edit/Write atau skrip `.py`, bukan `Set-Content` PowerShell atau heredoc
@@ -835,3 +836,116 @@ Test: `frontend/src/features/approvals/__tests__/liveApprovals.test.js`
     atau `proxy_buffering off` untuk `/api/live` di proxy tepi), lalu **ajukan ke pemilik**. Jangan dipasang sendiri.
 - [ ] **Step 4:** Amati `/api/live/status` selama satu hari kerja (koneksi, `overflow`, hitungan aturan 4) dan laporkan
   ke pemilik.
+
+## Bagian 5 — Perluasan 9 Des: semua alur RFID seketika (spec §13)
+
+Dikerjakan sebelum Task 13 langkah 3 (uji C5) dan Task 15 (produksi), supaya uji alat dan deploy sekali jalan.
+Inventaris dasar (layar S1–S33/H1–H7, penulis W/D/HH/B, celah G1–G16):
+`.superpowers/sdd/2026-12-08-data-seketika/rfid-inventaris.md` — salin bagian yang relevan ke brief tiap tugas.
+
+### Task 16: Server — sinyal kejadian RFID dan perbaikan klasifikasi
+
+**Files:**
+- Modify: `backend/services/live_topics.py` — `label-preview` dikecualikan; `/api/rfid/roll-scans` → hanya topik
+  `roll-scans` (baris IMPACT ganti); `/api/handheld/tag-writes` dan `/api/handheld/devices` + `rfid`.
+- Modify (hanya menambah `bus.publish(...)` sinkron, tanpa `await` baru, tanpa mengubah keputusan/latch/aturan):
+  - `backend/services/rfid_v2_core.py` `passage()` — saat dokumen lintasan **baru** dibuat (bukan saat diisi): topik
+    `rfid`, umum (tanpa PT, tanpa `ids`), `kind="rfid_passage_open"`.
+  - `backend/services/gate_txn_service.py` `_process()` — sesudah `update_one` status akhir: topik `rfid`, `wms`,
+    `inventory` + topik dokumen yang tersentuh (`putaway-orders`, `transfers`, `outbound`/`deliveries` sesuai jenis);
+    `ids` = id dokumen sumber; `entity_ids` = PT pemilik dokumen bila diketahui (`exact=True`), selain itu umum.
+    Berlaku juga untuk jalur ulang (sapuan 2 mnt, sapuan start).
+  - `backend/services/gate_review_service.py` `open_rolls_missing()` — kasus baru: topik `rfid`, umum.
+  - `backend/services/rfid_incident_service.py` — insiden baru (`_insert_incident`): topik `rfid`, umum.
+  - `backend/services/rfid_ingest_service.py` — hanya saat putusan lintasan lama **berubah** dan di `_mark_online` saat
+    transisi basi→online (baca `last_heartbeat`/`status` sebelumnya; ambang basi = konstanta yang sudah dipakai layar
+    kesehatan perangkat, jangan buat angka baru): topik `rfid`, umum.
+  - Penulis detak V2 (`/rfid/v2/device/telemetry`) dan printer (`rfid_printer_protocol.telemetry`) — transisi
+    basi→online saja, seperti di atas.
+  - `backend/services/rfid_v2_health.py` `check_device` — cabang aturan baru aktif dan cabang sembuh: topik `rfid`, umum.
+  - `backend/services/rfid_printer_protocol.py` `claim_jobs` — hanya bila ada job yang **baru** diklaim (bukan hasil
+    kosong, bukan pengiriman ulang lease yang sama): topik `rfid`, PT pemilik job bila ada, `ids` = id job.
+- Test: `backend/tests_mem/test_DS6_sinyal_rfid.py`; perbarui `tests_mem/test_DS2_live_topics.py` bila klasifikasi
+  berubah.
+
+**Interfaces:** `services.live_bus.bus.publish(topics, *, entity_ids=(), exact=True, generic_scope=None, ids=(), actor=None,
+origin="", kind="", user_ids=(), rule=0)`. Sinyal umum = `exact=False` tanpa `entity_ids`, `rule=4`. Contoh pemakaian:
+`services/notification_service.py` (±baris 117).
+
+- [ ] **Step 1: Uji gagal** di `test_DS6_sinyal_rfid.py` (pakai pelanggan bus seperti `test_DS1`):
+  - lintasan V2 baru → tepat 1 sinyal `rfid` dalam satu jendela, walau batch event berikutnya untuk lintasan yang sama
+    datang 5× (tidak ada sinyal per batch);
+  - `_process` lintasan putaway → sinyal memuat `putaway-orders` dan `ids` berisi id putaway;
+  - kasus "roll kurang" baru → sinyal `rfid`; insiden baru → sinyal `rfid`; insiden duplikat (dedupe) → tidak ada sinyal;
+  - detak kedua berturut-turut (masih online) → tidak ada sinyal; detak setelah basi → 1 sinyal;
+  - klaim job baru → 1 sinyal; klaim kosong / perpanjangan → 0 sinyal;
+  - `topics_for("/api/rfid/roll-scans") == ["roll-scans"]`; `excluded("/api/rfid/printers/label-preview")`;
+    `"rfid" in topics_for("/api/handheld/tag-writes")`.
+- [ ] **Step 2:** Jalankan → GAGAL.
+- [ ] **Step 3:** Pasang publish dan perbaikan klasifikasi.
+- [ ] **Step 4:** Jalankan DS6 + DS1–DS5 + berkas `tests_mem` yang mengimpor modul yang diubah (cari dengan grep) → LULUS.
+- [ ] **Step 5:** Commit `[DS-T16] Sinyal kejadian RFID: lintasan, transaksi gerbang, kasus, insiden, transisi perangkat,
+  klaim cetak`.
+
+### Task 17: Web — semua layar RFID mendengar sinyal
+
+**Files:** Modify layar berikut (pemuat menerima `{quiet}`; pasang `useLive(topik, muatDiam, {anyEntity: true})`;
+polling yang ada **dibiarkan apa adanya**; untuk layar berat, sinyal memanggil pemuat ringan, bukan muat penuh):
+
+| Layar | Topik |
+|---|---|
+| `features/rfid/RfidTagsView.jsx`, `RfidPrintVerifyPanel.jsx` | `rfid`, `handheld`, `inventory` |
+| `features/rfid/PrinterQueuePanel.jsx` (antrean + rincian job), `components/PrinterStatusWidget.jsx`, `features/wms/WmsHealthDashboard.jsx` | `rfid` |
+| `features/rfid/RfidGateMonitorView.jsx` (pemuat ringan bacaan+ringkasan), `GateLiveVerdict.jsx` (`useGateStatus`), `GatePassageHistory.jsx` | `rfid` |
+| `features/rfid/GateReviewQueue.jsx`, `GateReviewDetail.jsx` | `rfid` |
+| `features/rfid/RfidSecurityPanel.jsx`, `U300Operations.jsx`, `RfidDevicesView.jsx`, `RfidLocationsView.jsx` | `rfid` (+`handheld` untuk perangkat) |
+| `features/rfid/CycleCountPanel.jsx` | `rfid`, `cycle-count` |
+| `features/wms/PendingCutsPanel.jsx` | `rfid`, `inventory` |
+| `features/wms/liveWmsTopics.js` — `outbound` | tambah `rfid` |
+
+Rincian job cetak dan rincian kasus periksa memakai `ids` (muat ulang hanya bila id-nya ada di sinyal atau sinyal tanpa
+`ids`). Berkas yang mendekati 500 baris: logika ke pembantu (mis. `features/rfid/useRfidLive.js`).
+
+- Test: `frontend/src/features/rfid/__tests__/liveRfid.test.js`
+
+- [ ] **Step 1: Uji gagal:** `PrinterQueuePanel` (axios di-mock) — sinyal `rfid` → `GET /rfid/printers/queue` terpanggil
+  lagi 1× tanpa spinner; `GateReviewQueue` — sinyal `rfid` → `GET /rfid/v2/ops/reviews` 1×; `RfidGateMonitorView` —
+  sinyal `rfid` → pemuat ringan, **bukan** `GET /rfid/tags`; sinyal dari PT lain tetap memicu (anyEntity).
+- [ ] **Step 2:** Jalankan → GAGAL.
+- [ ] **Step 3:** Pasang di semua layar di tabel.
+- [ ] **Step 4:** Uji ini + suite jest berkas yang diubah (`yarn test --watchAll=false rfid wms`) → LULUS; penjaga UI
+  (`scripts/guardrails`) tidak bertambah pelanggaran.
+- [ ] **Step 5:** Commit `[DS-T17] Layar RFID ikut sinyal`.
+
+### Task 18: Handheld — Tulis Tag dan Pendaftaran ikut sinyal
+
+**Files:** Modify `middleware/c72-app/app/src/main/java/id/kainnusantara/handheld/TagWriteActivity.java`,
+`RegistrationActivity.java` (pola `onLive` + `livePending` seperti `ScanActivity`); Test `middleware/c72-app/tests/LiveTest.java`
+(atau berkas uji host baru).
+
+- Tulis Tag: daftar roll belum bertag dimuat ulang diam pada topik `inventory`/`handheld`/`rfid`; **ditunda** selama
+  radio sedang menulis, dijalankan sekali sesudahnya.
+- Pendaftaran: daftar yang diharapkan dimuat ulang diam pada `handheld`/`registration`, dengan aturan tunda yang sama.
+- Pindai dokumen (`ScanActivity`) tidak diubah: sinyal Task 16 membawa `ids` dokumen sehingga pencocokan yang ada bekerja
+  — buktikan dengan uji host.
+
+- [ ] **Step 1:** Uji host gagal (sinyal saat menulis → tidak memuat; sesudah selesai → 1 muat).
+- [ ] **Step 2:** Jalankan → GAGAL.
+- [ ] **Step 3:** Pasang.
+- [ ] **Step 4:** `test-host.ps1` dan `build-debug.ps1 -Lint` → LULUS.
+- [ ] **Step 5:** Commit `[DS-T18] C5: Tulis Tag & Pendaftaran ikut sinyal`.
+
+### Task 19: Bukti perluasan RFID
+
+- [ ] **Step 1:** Perluas `scripts/uji_seketika/dua_sesi.js` (atau skrip baru di folder itu) dengan langkah RFID, data
+  uji ber-tanda dan dibersihkan:
+  - B membuka Operasi U300/monitor gerbang + antrean periksa; A menjalankan simulasi lintasan V2 → layar B berubah
+    ≤ 2 dtk;
+  - B membuka antrean printer; A membuat job cetak → baris muncul di B ≤ 2 dtk;
+  - pengguna PT lain di layar RFID gudang yang sama **ikut** berubah (gudang bersama), pengguna di layar lonceng PT lain
+    tidak menerima notifikasi PT ini.
+- [ ] **Step 2:** Uji beban kecil: 20 lintasan simulasi berturut-turut → jumlah sinyal ≤ 2 per lintasan (lihat
+  `/api/live/status`), tanpa overflow.
+- [ ] **Step 3:** `tests_mem` berkas DS1–DS6 + berkas RFID/gate yang mengimpor modul yang diubah; jest `rfid wms live`;
+  gate `--quick` di tumpukan terisolasi (putusan 21); catat di `2026-12-08-data-seketika-bukti.md` §8.
+- [ ] **Step 4:** Commit `[DS-T19] Bukti perluasan RFID seketika`.
