@@ -12,6 +12,8 @@ import { q, fmtTime, Pill, EmptyBox, SectionCard } from "./rfidShared";
 import { ITEM_STATUS, JOB_STATUS, jobProgress } from "./printerLabels";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
+import { liveLimit, useLoadTurn } from "../../hooks/useLiveList";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
 export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }) {
   const [candidates, setCandidates] = useState([]);
@@ -29,22 +31,35 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
 
   // FIX-8 (B1b UI-49/UI-50) — keadaan muat daftar kandidat & job: memuat ≠ kosong; galat/403 tidak tampil kosong.
   const [listSt, setListSt] = useState({ loading: true, error: null });
-  const load = async () => {
-    setListSt((x) => ({ ...x, loading: true }));
-    setError("");
+  // DS-T17 — sinyal seketika (`rfid`/`handheld`/`inventory`): muat ulang diam (tanpa spinner/galat, daftar yang sudah
+  // diperpanjang "Muat berikutnya" tetap sepanjang itu); rincian job yang terbuka ikut diperbarui bila id-nya ada di sinyal.
+  const loadTurn = useLoadTurn();
+  const load = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) { setListSt((x) => ({ ...x, loading: true })); setError(""); }
     try {
       const params = whId ? { warehouse_id: whId } : {};
       const [u, j] = await Promise.all([
-        axios.get(`${API}/rfid/untagged-rolls`, { params }),
-        axios.get(`${API}/rfid/print-jobs`, { params }),
+        axios.get(`${API}/rfid/untagged-rolls`, { params: { ...params, ...(turn.quiet ? liveLimit(candidates.length, 500, 2000) : {}) } }),
+        axios.get(`${API}/rfid/print-jobs`, { params: { ...params, ...(turn.quiet ? liveLimit(jobs.length, 100, 500) : {}) } }),
       ]);
+      if (!turn.current()) return;
       setCandidates(u.data.rolls || []);
       setJobs(j.data.jobs || []);
       setCandMeta(metaOf(u.data, (u.data.rolls || []).length));   // FIX-7 — jumlah sungguhan
       setJobMeta(metaOf(j.data, (j.data.jobs || []).length));
       setListSt({ loading: false, error: null });   // FIX-8 — keadaan daftar
-    } catch (e) { setError(e.response?.data?.detail || e.message); setListSt({ loading: false, error: e }); }
+    } catch (e) {
+      if (!turn.current() || turn.quiet) return;
+      setError(e.response?.data?.detail || e.message); setListSt({ loading: false, error: e });
+    } finally { turn.end(); }
   };
+  const muatJobAktif = async (signal) => {
+    const ids = signal && Array.isArray(signal.ids) ? signal.ids : [];
+    if (!activeJob || busy || (ids.length && !ids.includes(activeJob.id))) return;
+    try { setActiveJob((await axios.get(`${API}/rfid/print-jobs/${activeJob.id}`)).data); } catch { /* biarkan rincian lama */ }
+  };
+  useRfidLive(RFID_TOPICS.tags, (o) => Promise.all([load(o), muatJobAktif(o.signal)]));
   const metaOf = (d, shown) => (d && d.total !== undefined ? { total: d.total, truncated: shown < d.total, shown, skip: 0 } : null);
   // FIX-7 (B3b LST-01) — dulu 500 roll / 100 job tanpa tanda; kini "Muat berikutnya" dari server.
   const loadMore = async (kind) => {

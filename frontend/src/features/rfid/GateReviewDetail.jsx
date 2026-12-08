@@ -11,6 +11,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import axios, { API } from "../../services/apiClient";
 import { canCurrent } from "../../config/roles";
 import { Pill, fmtTime } from "./rfidShared";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import {
   ACTION_LABEL, CASE_KIND, DIRECTION, ROLL_STATE, TXN_MODE, VERDICT, codesText, errorText, fmtRssi, reasonText,
 } from "./u300Labels";
@@ -50,10 +51,14 @@ export default function GateReviewDetail({ caseId, onClose, onChanged }) {
   const [modalError, setModalError] = useState("");
   const approver = canCurrent("wms", "approve");
   const url = `${API}/rfid/v2/ops/reviews/${encodeURIComponent(caseId)}`;
-  const load = useCallback(async () => {
-    try { setData((await axios.get(url)).data); setError(""); } catch (e) { setError(errorText(e)); }
+  // DS-T17 — `{quiet}` (sinyal `rfid`): rincian dimuat ulang diam, hanya bila id kasus ada di sinyal (atau sinyal tanpa ids);
+  // galat muat ulang diam tidak menimpa rincian yang tampil.
+  const load = useCallback(async (opts) => {
+    try { setData((await axios.get(url)).data); setError(""); }
+    catch (e) { if (!(opts && opts.quiet === true)) setError(errorText(e)); }
   }, [url]);
   useEffect(() => { load(); }, [load]);
+  useRfidLive(RFID_TOPICS.review, load, { ids: [String(caseId)] });
   const open = data?.status === "open";
   const actionable = (data?.rolls || []).filter((r) => ["open", "rescan"].includes(r.state));
   const toggle = (key) => setPicked((p) => (p.includes(key) ? p.filter((k) => k !== key) : [...p, key]));

@@ -14,6 +14,7 @@ import GatePassageHistory from "./GatePassageHistory";
 import GateReviewQueue from "./GateReviewQueue";
 import U300Operations from "./U300Operations";
 import usePolling from "./usePolling";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
 export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
   const { whId, setWhId, whOpts } = useWarehouses();
@@ -83,6 +84,10 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
 
   // PREP-H — berhenti saat tab tersembunyi, mundur bertahap (s.d. 60 dtk) saat galat; langsung segar saat terlihat.
   usePolling(loadReads, { intervalMs: 4000, maxMs: 60000, enabled: live, immediate: false }, [whId, gateId]);
+
+  // DS-T17 — sinyal `rfid`: HANYA pemuat ringan (bacaan + ringkasan), bukan muat penuh (`/rfid/tags` berat); polling 4 dtk
+  // tetap jaring pengaman. Galat dibuang (daftar lama tetap).
+  useRfidLive(RFID_TOPICS.gate, () => loadReads().catch(() => {}), { enabled: !loading });
 
   const load = async () => {
     setLoading(true); setError(null);

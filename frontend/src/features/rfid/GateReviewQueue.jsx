@@ -15,6 +15,7 @@ import axios, { API } from "../../services/apiClient";
 import { EmptyBox, Pill, SectionCard, fmtTime } from "./rfidShared";
 import GateReviewDetail from "./GateReviewDetail";
 import usePolling from "./usePolling";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import { CASE_KIND, CASE_STATUS, CASE_VERDICT, DIRECTION, VERDICT, codesText, errorText } from "./u300Labels";
 
 const KINDS = [{ value: "", label: "Semua jenis" }, ...Object.entries(CASE_KIND).map(([value, label]) => ({ value, label }))];
@@ -65,6 +66,8 @@ export default function GateReviewQueue({ whId, devices = [] }) {
   useEffect(() => { load(); }, [load]);
   usePolling(async () => { if (!(await load(true))) throw new Error("antrean"); },
     { intervalMs: 30000, maxMs: 120000, immediate: false, enabled: !openId }, [load]);
+  // DS-T17 — sinyal `rfid` (lintasan final, kasus baru, aksi periksa): muat ulang diam; polling 30 dtk tetap jaring pengaman.
+  useRfidLive(RFID_TOPICS.review, () => load(true));
   const loadOlder = async () => {
     const before = older.length ? olderNext : nextBefore;
     if (!before) return;

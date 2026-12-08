@@ -4,6 +4,7 @@ import { History } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { SectionCard, EmptyBox, Pill, fmtTime } from "./rfidShared";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 
 const VERDICT = { red: ["red", "MERAH"], green: ["green", "HIJAU"], info: ["gray", "INFO"] };
@@ -15,17 +16,29 @@ export default function GatePassageHistory({ gateId, whId, refreshKey }) {
   const [err, setErr] = useState("");
   // FIX-8 (B1b UI-49/UI-50) — keadaan muat: "Memuat…" sebelum data datang; 403 = tanpa akses (bukan "belum ada").
   const [st, setSt] = useState({ loading: true, error: null });
-  const load = async (before) => {
-    if (!before) setSt((x) => ({ ...x, loading: true }));
+  // DS-T17 — `quiet` (sinyal `rfid`): halaman pertama dimuat ulang diam dan DIGABUNG ke baris yang sudah dimuat
+  // ("Muat lebih lama" tetap); tanpa spinner, galat tidak mengosongkan riwayat.
+  const load = async (before, quiet = false) => {
+    if (!before && !quiet) setSt((x) => ({ ...x, loading: true }));
     try {
       const r = await axios.get(`${API}/rfid/passages`, {
         params: { ...(gateId ? { device_id: gateId } : { warehouse_id: whId || undefined }), limit: 15, before } });
-      setRows((prev) => (before ? [...prev, ...r.data.passages] : r.data.passages));
-      setNext(r.data.next_before); setErr("");
+      setRows((prev) => {
+        if (before) return [...prev, ...r.data.passages];
+        if (!quiet) return r.data.passages;
+        const baru = new Set(r.data.passages.map((p) => p.id));
+        return [...r.data.passages, ...prev.filter((p) => !baru.has(p.id))];
+      });
+      if (!quiet || rows.length <= r.data.passages.length) setNext(r.data.next_before);
+      setErr("");
       setSt({ loading: false, error: null });
-    } catch (e) { setErr(apiErrorText(e, "Gagal memuat riwayat passage")); setSt({ loading: false, error: e }); }
+    } catch (e) {
+      if (quiet) return;
+      setErr(apiErrorText(e, "Gagal memuat riwayat passage")); setSt({ loading: false, error: e });
+    }
   };
   useEffect(() => { load(); }, [gateId, whId, refreshKey]); // eslint-disable-line
+  useRfidLive(RFID_TOPICS.gate, () => load(undefined, true));
   return (
     <SectionCard title="Riwayat Passage Gate" right={
       <ExportMenu dataset="rfid_passages" label="lintasan-gerbang" testId="rfid-passage-export"

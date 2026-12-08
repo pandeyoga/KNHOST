@@ -16,6 +16,7 @@ import { Pill, SectionCard, fmtTime } from "./rfidShared";
 import U300DocSession from "./U300DocSession";
 import U300PassageList from "./U300PassageList";
 import usePolling from "./usePolling";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import { HEALTH, PARAM_LABEL, PROTOCOL, SCENARIOS, VERDICT, errorText, reasonText } from "./u300Labels";
 
 function LatchPanel({ latch, busy, onAck }) {
@@ -84,17 +85,19 @@ export default function U300Operations({ device, isAdmin }) {
   const [scenario, setScenario] = useState("full_load");
   const seq = useRef(0);
   const base = `${API}/rfid/v2/ops/devices/${encodeURIComponent(device.id)}`;
-  const load = useCallback(async () => {
+  const load = useCallback(async (opts) => {
     const n = ++seq.current;
     try {
       const r = await axios.get(base, { params: { cursor: cursor || undefined, limit: 50 } });
       if (n === seq.current) { setData(r.data); setError(""); }
       return true;
-    } catch (e) { if (n === seq.current) setError(errorText(e)); return false; }
+    } catch (e) { if (n === seq.current && !(opts && opts.quiet === true)) setError(errorText(e)); return false; }
   }, [base, cursor]);
   // PREP-H — 10 dtk saat terlihat; berhenti saat tab tersembunyi; galat → mundur bertahap s.d. 60 dtk.
   usePolling(async () => { if (!(await load())) throw new Error("u300"); }, { intervalMs: 10000, maxMs: 60000 }, [load]);
   useEffect(() => () => { seq.current += 1; }, [load]);
+  // DS-T17 — sinyal `rfid` (lintasan, kasus, latch, transisi kesehatan): muat ulang diam; polling 10 dtk tetap.
+  useRfidLive(RFID_TOPICS.security, load);
   const act = async (fn, done) => {
     setBusy(true); setError("");
     try { await fn(); if (done) setMsg(done); await load(); return true; }

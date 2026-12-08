@@ -13,6 +13,7 @@ import PaginationBar from "../../components/PaginationBar";
 import axios, { API } from "../../services/apiClient";
 import { canCurrent } from "../../config/roles";
 import LabelPreview from "./LabelPreview";
+import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";   // DS-T17 — data seketika
 import { PrinterProfileModal, ResolvePrintItemModal } from "./PrinterModals";
 import { EmptyBox, Pill, SectionCard, fmtTime } from "./rfidShared";
 import {
@@ -76,11 +77,14 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
   const [preview, setPreview] = useState(null);
   const [resolveRow, setResolveRow] = useState(null);
   const canApprove = canCurrent("wms", "approve");
-  const load = useCallback(async () => {
+  // DS-T17 — `{quiet}` (sinyal `rfid`): rincian dimuat ulang diam hanya bila id job ada di sinyal (atau sinyal tanpa ids);
+  // galatnya tidak menimpa rincian yang sudah tampil.
+  const load = useCallback(async (opts) => {
     try { setJob((await axios.get(`${API}/rfid/print-jobs/${jobId}`)).data); setErr(""); }
-    catch (e) { setErr(e); }
+    catch (e) { if (!(opts && opts.quiet === true)) setErr(e); }
   }, [jobId]);
   useEffect(() => { load(); }, [load]);
+  useRfidLive(RFID_TOPICS.printer, load, { ids: [String(jobId)] });
   const showPreview = async (it) => {
     try {
       const { data } = await axios.post(`${API}/rfid/printers/label-preview`, { job_id: jobId, item_id: it.item_id });
@@ -175,19 +179,21 @@ export default function PrinterQueuePanel({ whId, isAdmin = false }) {
   const [resolveRow, setResolveRow] = useState(null);
   const [profileId, setProfileId] = useState(null);
   const canApprove = canCurrent("wms", "approve");
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = whId ? { warehouse_id: whId } : {};
-      const [q, f, s] = await Promise.all([
-        axios.get(`${API}/rfid/printers/queue`, { params: { ...params, limit: 500 } }),
-        axios.get(`${API}/rfid/printers/follow-up`, { params }),
-        axios.get(`${API}/rfid/printer-status`, { params }),
-      ]);
-      setJobs(q.data.jobs || []); setFollow(f.data.items || []); setStatus(s.data); setError(null);
-    } catch (e) { setError(e); } finally { setLoading(false); }
+  // DS-T17 — sinyal `rfid` (job dibuat/diklaim/dicetak, hasil label, tindak lanjut): antrean, tindak lanjut & status printer
+  // dimuat ulang diam (halaman & saringan tetap, tanpa spinner, data lama tetap bila gagal).
+  const ambil = useCallback(async () => {
+    const params = whId ? { warehouse_id: whId } : {};
+    const [q, f, s] = await Promise.all([
+      axios.get(`${API}/rfid/printers/queue`, { params: { ...params, limit: 500 } }),
+      axios.get(`${API}/rfid/printers/follow-up`, { params }),
+      axios.get(`${API}/rfid/printer-status`, { params }),
+    ]);
+    return { q, f, s };
   }, [whId]);
+  const terapkan = ({ q, f, s }) => { setJobs(q.data.jobs || []); setFollow(f.data.items || []); setStatus(s.data); };
+  const load = useTurnLoader(ambil, terapkan, { setBusy: setLoading, setError });
   useEffect(() => { load(); }, [load]);
+  useRfidLive(RFID_TOPICS.printer, load);
   const flt = FILTERS.find((x) => x.key === filter) || FILTERS[0];
   const shown = useMemo(() => (flt.statuses ? jobs.filter((j) => flt.statuses.includes(j.status)) : jobs), [jobs, flt]);
   const jp = usePaged(shown);

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Activity, AlertTriangle, ClipboardCheck, PackageSearch, RefreshCw, Printer } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import PrinterStatusWidget from "../../components/PrinterStatusWidget";
+import { RFID_TOPICS, useRfidLive } from "../rfid/useRfidLive";   // DS-T17 — data seketika
 
 const nf = new Intl.NumberFormat("id-ID");
 
@@ -23,12 +24,12 @@ export default function WmsHealthDashboard({ selectedEntity }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
-  const load = () => {
-    axios.get(`${API}/wms/health-dashboard`)
-      .then((r) => { setData(r.data); setError(""); })
-      .catch((e) => setError(e.response?.data?.detail || e.message));
-  };
+  // DS-T17 — sinyal `rfid` (insiden, gate, printer): muat ulang diam; galat muat ulang diam tidak menimpa data lama.
+  const load = (opts) => axios.get(`${API}/wms/health-dashboard`)
+    .then((r) => { setData(r.data); setError(""); })
+    .catch((e) => { if (!(opts && opts.quiet === true)) setError(e.response?.data?.detail || e.message); });
   useEffect(() => { load(); }, [selectedEntity]); // eslint-disable-line
+  useRfidLive(RFID_TOPICS.printer, load);
 
   const accColor = (p) => (p == null ? "#8E8E93" : p >= 100 ? "#1B7F4B" : p >= 95 ? "#FF9500" : "#C0341D");
 

@@ -17,6 +17,8 @@ import { PageHeader } from "../../components/ListPageParts";
 import axios, { API } from "../../services/apiClient";
 import { askConfirm } from "../../services/confirmService";
 import { Stat, EmptyBox, Pill, SectionCard, fmtTime, useWarehouses } from "./rfidShared";
+import { useLoadTurn } from "../../hooks/useLiveList";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 
@@ -62,19 +64,26 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
   })();
   const isAdmin = currentUser?.role === "admin";
 
-  const load = async () => {
-    setLoading(true); setError(null);
+  // DS-T17 — `{quiet}` (sinyal `rfid`/`handheld`): tanpa spinner/banner galat; daftar lama tetap bila gagal.
+  const loadTurn = useLoadTurn();
+  const load = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) { setLoading(true); setError(null); }
     try {
       const params = whId ? { warehouse_id: whId } : {};
       const r = await axios.get(`${API}/rfid/devices`, { params });
+      if (!turn.current()) return;
       setDevices(r.data.devices || []);
       setDevMeta(r.data.total !== undefined ? { total: r.data.total, truncated: !!r.data.truncated,
         shown: (r.data.devices || []).length, skip: 0 } : null);
       setSimMode(!!r.data.rfid_simulation);
-    } catch (e) { setError(e.response?.data?.detail || e.message || "Gagal memuat perangkat RFID"); }
-    finally { setLoading(false); }
+    } catch (e) {
+      if (!turn.current() || turn.quiet) return;
+      setError(e.response?.data?.detail || e.message || "Gagal memuat perangkat RFID");
+    } finally { if (turn.end()) setLoading(false); }
   };
   useEffect(() => { load(); }, [whId]); // eslint-disable-line
+  useRfidLive(RFID_TOPICS.devices, load);
 
   const flash = (m) => { setMsg(m); setTimeout(() => setMsg(""), 2500); };
   const issueKey = async (d) => {

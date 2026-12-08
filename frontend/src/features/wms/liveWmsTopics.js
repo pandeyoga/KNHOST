@@ -18,7 +18,8 @@ export const LIVE_TOPICS_WMS = {
   // (sales-orders → wms), paket sampel diterima Admin Cutting /api/cutting, tahan bayar CBD/DP (`payment_hold`) berubah
   // lewat penerimaan pembayaran /api/ar-receipts, terima bukti bayar /api/payment-reports/{id}/terima, dan penerimaan
   // otomatis rekonsiliasi bank /api/bank-reconciliation (ulasan akhir C1).
-  outbound: ["outbound", "wms", "cutting", "ar-receipts", "payment-reports", "bank-reconciliation"],
+  // DS-T17 — `rfid`: gate OUT memvalidasi SJ/tugas keluar dan mengisi bukti keluar (inventaris RFID G9).
+  outbound: ["outbound", "wms", "cutting", "ar-receipts", "payment-reports", "bank-reconciliation", "rfid"],
   // cek muat akhir: /api/outbound/…/loading-check (+ cek muat handheld → outbound), tag roll /api/rfid.
   loadingCheck: ["outbound", "rfid"],
   // roll yang harus diambil: alokasi SO (sales-orders → wms), ambil /api/outbound (+ handheld), potong reservasi

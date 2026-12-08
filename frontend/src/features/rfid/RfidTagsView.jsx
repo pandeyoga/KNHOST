@@ -16,6 +16,8 @@ import { askConfirm } from "../../services/confirmService";
 import { docStatusLabel } from "../../utils/docStatus";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-5 (B3b LST-01)
+import { liveLimit } from "../../hooks/useLiveList";
+import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";   // DS-T17 — data seketika
 
 export default function RfidTagsView({ currentUser, selectedEntity }) {
   const [tab, setTab] = useState("tags");
@@ -51,24 +53,28 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
     catch (e) { setError(e); } finally { setBusy(false); }
   };
 
-  const load = async () => {
-    setLoading(true); setError(null);
-    try {
-      const params = whId ? { warehouse_id: whId } : {};
-      const [s, t, u] = await Promise.all([
-        axios.get(`${API}/rfid/summary`, { params }),
-        axios.get(`${API}/rfid/tags`, { params: { ...params, status: "active" } }),
-        axios.get(`${API}/rfid/untagged-rolls`, { params }),
-      ]);
-      setSummary(s.data); setTags(t.data.tags || []); setUntagged(u.data.rolls || []);
-      setUntagMeta(u.data.total !== undefined ? { total: u.data.total, truncated: !!u.data.truncated,
-        shown: (u.data.rolls || []).length, skip: 0 } : null);
-      setTagMeta(t.data.total !== undefined ? { total: t.data.total, truncated: !!t.data.truncated,
-        shown: (t.data.tags || []).length, skip: 0 } : null);
-    } catch (e) { setError(e.response?.data?.detail || e.message || "Gagal memuat data RFID"); }
-    finally { setLoading(false); }
+  // DS-T17 — sinyal seketika (`rfid`/`handheld`/`inventory`): muat ulang diam; daftar yang sudah diperpanjang "Muat berikutnya"
+  // dimuat ulang sepanjang itu (maks. 2.000) supaya tidak menyusut.
+  const ambil = async (turn) => {
+    const params = whId ? { warehouse_id: whId } : {};
+    const [s, t, u] = await Promise.all([
+      axios.get(`${API}/rfid/summary`, { params }),
+      axios.get(`${API}/rfid/tags`, { params: { ...params, status: "active", ...(turn.quiet ? liveLimit(tags.length, 1000, 2000) : {}) } }),
+      axios.get(`${API}/rfid/untagged-rolls`, { params: { ...params, ...(turn.quiet ? liveLimit(untagged.length, 500, 2000) : {}) } }),
+    ]);
+    return { s, t, u };
   };
+  const terapkan = ({ s, t, u }) => {
+    setSummary(s.data); setTags(t.data.tags || []); setUntagged(u.data.rolls || []);
+    setUntagMeta(u.data.total !== undefined ? { total: u.data.total, truncated: !!u.data.truncated,
+      shown: (u.data.rolls || []).length, skip: 0 } : null);
+    setTagMeta(t.data.total !== undefined ? { total: t.data.total, truncated: !!t.data.truncated,
+      shown: (t.data.tags || []).length, skip: 0 } : null);
+  };
+  const load = useTurnLoader(ambil, terapkan, { setBusy: setLoading, setError,
+    formatError: (e) => e.response?.data?.detail || e.message || "Gagal memuat data RFID" });
   useEffect(() => { load(); }, [whId, selectedEntity]); // eslint-disable-line
+  useRfidLive(RFID_TOPICS.tags, load);
   const loadMoreTags = async () => {
     setTagMoreBusy(true);
     try {

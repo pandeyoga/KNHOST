@@ -10,6 +10,7 @@ import DecimalInput from "../../components/DecimalInput";
 import { parseDecimal } from "../../utils/decimalInput";
 import { askConfirm } from "../../services/confirmService";
 import { formatQty } from "../../utils/formatters";
+import { RFID_TOPICS, useRfidLive } from "../rfid/useRfidLive";   // DS-T17 — data seketika
 
 const nf = new Intl.NumberFormat("id-ID");
 
@@ -20,11 +21,12 @@ export default function PendingCutsPanel({ whId }) {
   const [busy, setBusy] = useState(false);
   const [lastChild, setLastChild] = useState(null);
 
-  const load = async () => {
+  // DS-T17 — `{quiet}` (sinyal `rfid`/`inventory`): tanpa pesan galat; daftar lama tetap bila muat ulang diam gagal.
+  const load = async (opts) => {
     try {
       const r = await axios.get(`${API}/inventory/pending-cuts`);
       setItems((r.data.items || []).filter((i) => !whId || i.warehouse_id === whId));
-    } catch (e) { setMsg(e?.response?.data?.detail || "Gagal memuat antrean potong"); }
+    } catch (e) { if (!(opts && opts.quiet === true)) setMsg(e?.response?.data?.detail || "Gagal memuat antrean potong"); }
   };
   useEffect(() => { load(); }, [whId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -66,6 +68,7 @@ export default function PendingCutsPanel({ whId }) {
     } catch (_) { /* panel utama sudah menampilkan galat */ }
   };
   useEffect(() => { loadKids(); }, [whId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useRfidLive(RFID_TOPICS.pendingCuts, (o) => Promise.all([load(o), loadKids()]));   // DS-T17 — data seketika
   const verify = async (k) => {
     setBusy(true);
     try {

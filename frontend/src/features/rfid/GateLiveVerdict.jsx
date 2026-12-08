@@ -11,6 +11,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { canCurrent } from "../../config/roles";
 import { fmtTime } from "./rfidShared";
 import usePolling from "./usePolling";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
 const FETCH_STALE_S = 15;
 const HEARTBEAT_STALE_S = 120;
@@ -47,6 +48,9 @@ export function useGateStatus(gateId, enabled, onNewRed, protocol) {
   // "TIDAK TERHUBUNG — TAHAN" bila data lebih tua dari FETCH_STALE_S, jadi mundur tidak pernah memberi hijau basi).
   usePolling(async () => { if (!(await fetchOnce())) throw new Error("gate status"); },
     { intervalMs: 4000, maxMs: 30000, enabled: !!(enabled && gateId) }, [gateId, protocol]);
+  // DS-T17 — sinyal `rfid` (lintasan dibuka, putusan final, latch dilepas) mempercepat lampu; polling TETAP (liveness:
+  // umur data menentukan "TIDAK TERHUBUNG").
+  useRfidLive(RFID_TOPICS.gate, () => fetchOnce(), { enabled: !!(enabled && gateId) });
   const fetchAge = lastOk ? Math.round((now - lastOk) / 1000) : null;
   const hb = data?.device?.heartbeat_age_s;
   const offline = !lastOk || fetchAge > FETCH_STALE_S;
