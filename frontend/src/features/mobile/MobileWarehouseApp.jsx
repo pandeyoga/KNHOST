@@ -20,6 +20,8 @@ import { HeldMark } from "../wms/OutboundScanBadges";
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku (ikon + teks + warna)
 import EmptyState, { isForbidden } from "../../components/EmptyState";   // FIX-8 — memuat/galat/tanpa izin
 import { rollStatusLabel } from "../wms/inventory/inventoryConstants";
+import { freshClass, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
+import { LIVE_TOPICS_MOBILE_TASKS, LIVE_TOPICS_UNTAGGED } from "../wms/liveWmsTopics";
 
 // Audit UI HP (warehouse) — nama gudang, bukan id mentah ("wh_jakarta"); dipakai di Belum Tag & hasil pindai.
 function useWarehouseNames() {
@@ -57,9 +59,23 @@ function TaskList({ type, focusTaskId, onFocused, currentUser }) {
   // FIX-1 (K-B1-02) — daftar = semua PT yang ditugaskan di gedung lokasi kerja; PT = label + saringan (chip).
   const [pt, setPt] = useState("");
   const whNames = useWarehouseNames();
-  const load = () => axios.get(`${API}/wms/tasks`).then((r) => { setFromCache(r.headers?.["x-from-cache"] === "true"); setTruncated(String(r.headers?.["x-truncated"] || "0") === "1"); setRows(rememberDocEntities((Array.isArray(r.data) ? r.data : r.data.items || r.data.tasks || []).filter((t) => (type === "sample_cut" ? t.task_subtype === "sample_cut" : ((t.flow_type || t.type) === type && t.task_subtype !== "sample_cut")) && !["completed", "shipped", "cancelled", "done", "dispatched"].includes(t.status)))); })
-    .catch((e) => setErr(e));   // FIX-8 (B1b UI-49) — objek galat dibawa: 403 = "tanpa akses", bukan teks mentah; FIX-7: tanda terpotong
+  // DS-T9 — `{quiet}` (sinyal seketika jenis tugas ini / `wms`): kartu diganti tanpa kedip, kartu yang terbuka & isian
+  // aksinya tetap (kunci = id tugas), gagal diam tidak mengganti daftar dengan galat, tugas baru disorot.
+  const loadTurn = useLoadTurn();
+  const { freshIds, markFrom } = useFreshIds();
+  const load = (opts) => {
+    const turn = loadTurn(opts);
+    return axios.get(`${API}/wms/tasks`).then((r) => {
+      if (!turn.current()) return;
+      const next = rememberDocEntities((Array.isArray(r.data) ? r.data : r.data.items || r.data.tasks || []).filter((t) => (type === "sample_cut" ? t.task_subtype === "sample_cut" : ((t.flow_type || t.type) === type && t.task_subtype !== "sample_cut")) && !["completed", "shipped", "cancelled", "done", "dispatched"].includes(t.status)));
+      if (turn.quiet) markFrom(rows, next);
+      setFromCache(r.headers?.["x-from-cache"] === "true"); setTruncated(String(r.headers?.["x-truncated"] || "0") === "1"); setRows(next);
+      setErr("");   // layar galat pulih sendiri begitu muat (juga muat ulang seketika) berhasil
+    }).catch((e) => { if (turn.current() && !turn.quiet) setErr(e); })   // FIX-8 (B1b UI-49) — objek galat dibawa: 403 = "tanpa akses", bukan teks mentah; FIX-7: tanda terpotong
+      .finally(() => turn.end());
+  };
   useEffect(() => { load(); }, [type]); // eslint-disable-line
+  useLive(LIVE_TOPICS_MOBILE_TASKS[type] || ["wms"], (o) => load(o));
   // Pindai → aksi: kartu tugas hasil pindai dibuka & digulir ke layar, lalu fokus dilepas.
   useEffect(() => {
     if (!focusTaskId || rows === null) return;
@@ -128,7 +144,7 @@ function TaskList({ type, focusTaskId, onFocused, currentUser }) {
         </div>
       )}
       {shownRows.map((t) => (
-        <div key={t.id} className={`m-card p-3 ${focusTaskId === t.id ? "ring-2 ring-kn-action" : ""}`} data-testid={`mw-task-${t.id}`} onClick={() => setOpen(open === t.id ? "" : t.id)}>
+        <div key={t.id} className={`m-card p-3 ${focusTaskId === t.id ? "ring-2 ring-kn-action" : ""} ${freshClass(freshIds, t.id)}`} data-testid={`mw-task-${t.id}`} onClick={() => setOpen(open === t.id ? "" : t.id)}>
           <div className="flex items-center justify-between"><b className="kn-hp-title">{t.product_name || t.sku || "Produk tanpa nama"}</b>
             <StatusBadge status={t.status} domain="task_hp" tone={toneFor(t.status)} testId={`mw-task-status-${t.id}`} /></div>
           {/* FIX-1 (K-B1-02, B2a FLW-IN-07) — tiap kartu menyebut PT pemilik & jenis tugas (daftar kini lintas PT). */}
@@ -251,8 +267,22 @@ function UntaggedPanel() {
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(UNTAGGED_PAGE);
   const whNames = useWarehouseNames();
-  const load = () => { setErr(null); axios.get(`${API}/rfid/untagged-rolls`).then((r) => setRows(Array.isArray(r.data) ? r.data : r.data.rolls || r.data.items || [])).catch((e) => { setErr(e); setRows([]); }); };
+  // DS-T9 — `{quiet}` (roll baru / tag baru): daftar diganti diam, cari & "Tampilkan lagi" tetap, gagal diam tidak menghapus.
+  const loadTurn = useLoadTurn();
+  const { freshIds, markFrom } = useFreshIds();
+  const load = (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) setErr(null);
+    return axios.get(`${API}/rfid/untagged-rolls`).then((r) => {
+      if (!turn.current()) return;
+      const next = Array.isArray(r.data) ? r.data : r.data.rolls || r.data.items || [];
+      if (turn.quiet) markFrom(rows, next);
+      setRows(next); setErr(null);
+    })
+      .catch((e) => { if (turn.current() && !turn.quiet) { setErr(e); setRows([]); } }).finally(() => turn.end());
+  };
   useEffect(() => { load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useLive(LIVE_TOPICS_UNTAGGED, (o) => load(o));
   if (err) return <div className="p-3"><ErrorNotice message={err} onRetry={load} testId="mw-untagged-error" /></div>;   // dulu "Semua roll sudah bertag"
   if (rows === null) return <div className="p-6 text-center text-sm">Memuat…</div>;
   if (!rows.length) return <div className="p-8 text-center text-fs-14 text-kn-text-2" data-testid="mw-untagged-empty">Semua roll sudah bertag.</div>;
@@ -270,7 +300,7 @@ function UntaggedPanel() {
         aria-label="Cari roll belum bertag" value={q} onChange={(e) => { setQ(e.target.value); setShown(UNTAGGED_PAGE); }} data-testid="mw-untagged-search" />
       {filtered.length === 0 && <div className="p-6 text-center text-fs-14 text-kn-text-2" data-testid="mw-untagged-nomatch">Tidak ada roll yang cocok.</div>}
       {filtered.slice(0, shown).map((r) => (
-        <div key={r.id} className="m-card p-3 flex items-center justify-between" data-testid={`mw-untagged-${r.id}`}>
+        <div key={r.id} className={`m-card p-3 flex items-center justify-between ${freshClass(freshIds, r.id)}`} data-testid={`mw-untagged-${r.id}`}>
           <div className="min-w-0"><b className="kn-hp-title">{r.roll_no}</b><div className="kn-hp-support">{r.product_name || r.sku || "Produk tanpa nama"} · {whNames[r.warehouse_id] || r.warehouse_name || "Gudang"} · sisa <span className="tabular-nums">{formatQty(r.length_remaining)}</span> {r.unit || ""}</div></div>
           <Tags size={18} className="shrink-0" />
         </div>

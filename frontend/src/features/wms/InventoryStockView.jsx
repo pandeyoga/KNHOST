@@ -40,6 +40,8 @@ import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-1
 import useSavedViews from "../../hooks/useSavedViews";
 import { ROLE_OPTIONS } from "../../config/roles";
 import { entityOptions } from "../../utils/entityLabel";
+import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
+import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 
 // FIX-8 (K-B4-12) — "Tampilan standar" tab Roll = tanpa saringan, mode Daftar, semua kolom.
 const BASE_ROLL_VIEW = { filters: {}, sort: null, columns: [], mode: "list" };
@@ -155,7 +157,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
   }, [selectedEntity, warehouseFilter, lineFilter, checkFilter]);
 
   const rollsPaged = usePagedList("/inventory/rolls", {
-    pageSize: 100, params: rollParams, search: searchQuery,
+    pageSize: 100, params: rollParams, search: searchQuery, live: LIVE_TOPICS_WMS.stock,
     enabled: tab === "rolls" && !pegOnly && rollView === "list",
   });
 
@@ -167,7 +169,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
   }, [warehouseFilter, movTypeFilter]);
 
   const movementsPaged = usePagedList("/inventory/movements", {
-    pageSize: 20, params: movementParams, search: searchQuery,
+    pageSize: 20, params: movementParams, search: searchQuery, live: LIVE_TOPICS_WMS.stock,
     enabled: tab === "ledger",
   });
 
@@ -194,24 +196,31 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
 
   useEffect(() => { fetchBalances(); /* eslint-disable-next-line */ }, [selectedEntity]);
 
-  const fetchBalances = async () => {
-    setLoading(true);
+  // DS-T9 — `{quiet}` (sinyal seketika): tanpa spinner, gagal tidak menghapus; saldo sama → identitas tetap (tanpa render
+  // ulang & tanpa muat ulang OpeningCostAlert yang ber-kunci `balances`).
+  const loadTurn = useLoadTurn();
+  const fetchBalances = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) setLoading(true);
     try {
       const [b, pg] = await Promise.all([
         axios.get(`${API}/inventory/balances`, { params: ownerParams }),
         axios.get(`${API}/pegging/rolls`),
       ]);
-      setBalances(Array.isArray(b.data) ? b.data : []);
+      if (!turn.current()) return;
+      const next = Array.isArray(b.data) ? b.data : [];
+      setBalances((cur) => (turn.quiet && JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
       // KN-D25 — server menandai daftar yang terpotong (X-Truncated/X-Total-Count).
       setBalancesTotal({ truncated: String(b.headers?.["x-truncated"] || "0") === "1",
                          total: Number(b.headers?.["x-total-count"] || 0) });
       setPeggedRolls(Array.isArray(pg.data) ? pg.data : []);
-      setError("");
+      if (!turn.quiet) setError("");   // diam: galat aksi (lepas pegging) yang sedang dibaca tidak dihapus
       axios.get(`${API}/inventory/low-stock-summary`, { params: { ...ownerParams, limit: 0 } })
-        .then((r) => setLowSummary(r.data || null)).catch(() => setLowSummary(null));
-    } catch (e) { setError(e.response?.data?.detail || "Gagal memuat data stok & inventori."); }
-    finally { setLoading(false); }
+        .then((r) => setLowSummary(r.data || null)).catch(() => { if (!turn.quiet) setLowSummary(null); });
+    } catch (e) { if (turn.current() && !turn.quiet) setError(e.response?.data?.detail || "Gagal memuat data stok & inventori."); }
+    finally { if (turn.end()) setLoading(false); }
   };
+  useLive(LIVE_TOPICS_WMS.stock, (o) => fetchBalances(o));
 
   const handleRefresh = () => {
     fetchBalances();
@@ -528,7 +537,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
               canPeg={canPeg}
               onPeg={setPegRoll}
               onUnpeg={handleUnpeg}
-              busyRollId={pegBusyId}
+              busyRollId={pegBusyId} freshIds={pegOnly ? null : rollsPaged.freshIds}
               onChanged={() => rollsPaged.refresh()}
             />
             {!pegOnly && (
@@ -558,7 +567,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
 
         {tab === "ledger" && (
           <div className="flex flex-col gap-2">
-            <LedgerTable movements={movementsPaged.items} balances={balances} loading={movementsPaged.loading} />
+            <LedgerTable movements={movementsPaged.items} balances={balances} loading={movementsPaged.loading} freshIds={movementsPaged.freshIds} />
             <PaginationBar
               testId="ledger-pager"
               label="pergerakan"

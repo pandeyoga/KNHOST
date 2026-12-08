@@ -33,6 +33,8 @@ import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-1
 import useSavedViews from "../../hooks/useSavedViews";
 import { ROLE_OPTIONS } from "../../config/roles";
 import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-7 (B3b LST-01)
+import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
+import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 
 const BASE_OUT_VIEW = { filters: {}, sort: null, columns: [], mode: "" };
 
@@ -127,20 +129,27 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   // "Tertahan bayar" hilang tepat saat barang siap dikirim. Kini digabung ke data yang sudah diperkaya.
   const withEnrichment = (prev, next) => (next && prev && prev.id === next.id ? { ...prev, ...next } : next);
 
-  const fetchTasks = async () => {
-    setLoading(true);
+  // DS-T9 — `{quiet}` (sinyal seketika): tanpa spinner, "Muat berikutnya" tetap (limit), gagal diam, tugas baru disorot.
+  const loadTurn = useLoadTurn(); const { freshIds, markFrom } = useFreshIds();
+  const fetchTasks = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) setLoading(true);
     try {
-      const params = filterStatus !== "all" ? `?status=${filterStatus}` : "";
-      const res = await axios.get(`${API}/outbound/tasks${params}`);
+      const lim = turn.quiet ? liveLimit(tasks.length, 200).limit : 0;
+      const params = [filterStatus !== "all" && `status=${filterStatus}`, lim && `limit=${lim}`].filter(Boolean).join("&");
+      const res = await axios.get(`${API}/outbound/tasks${params ? `?${params}` : ""}`);
+      if (!turn.current()) return;
+      if (turn.quiet) markFrom(tasks, res.data);
       // FIX-1 (K-B1-02) — antrean lintas PT di gedung lokasi kerja: aksi tugas dikirim atas nama PT tugasnya.
       setTasks(rememberDocEntities(res.data));
       setListMeta(metaFromHeaders(res, (res.data || []).length));
       setSelectedTask((cur) => (cur ? res.data.find((t) => t.id === cur.id) || cur : cur));
-      setError("");
+      if (!turn.quiet) setError("");   // diam: galat aksi (ambil/kirim/cari roll) yang sedang dibaca tidak dihapus
       setLoadErr(null);
-    } catch (e) { setError(e.response?.data?.detail || "Gagal memuat outbound task."); setLoadErr(e); }
-    finally { setLoading(false); setFetched(true); }
+    } catch (e) { if (turn.current() && !turn.quiet) { setError(e.response?.data?.detail || "Gagal memuat outbound task."); setLoadErr(e); } }
+    finally { if (turn.end()) { setLoading(false); setFetched(true); } }
   };
+  useLive(LIVE_TOPICS_WMS.outbound, (o) => fetchTasks(o));
 
   // FIX-7 (B3b LST-01) — dulu 200 tugas terbaru tanpa tanda; kini "Muat berikutnya" dari server (skip = sudah dimuat).
   const loadMoreTasks = async () => {
@@ -365,7 +374,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
           ) : visibleTasks.map((task) => {
             const pct = task.quantity ? Math.min((task.picked_qty || 0) / task.quantity * 100, 100) : 0;
             return (
-              <OpsRow key={task.id} testId={`outbound-task-${task.id}`} selected={selectedTask?.id === task.id}
+              <OpsRow key={task.id} testId={`outbound-task-${task.id}`} selected={selectedTask?.id === task.id} className={freshClass(freshIds, task.id)}
                 onOpen={() => { setSelectedTask(task); stopCamera(); }}
                 title={(
                   <>

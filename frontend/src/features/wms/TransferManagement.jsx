@@ -22,6 +22,11 @@ import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-1
 import useSavedViews from "../../hooks/useSavedViews";
 import { ROLE_OPTIONS } from "../../config/roles";
 import { entityOptions } from "../../utils/entityLabel";
+import { liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
+import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
+
+/** Panjang halaman bawaan `GET /transfers` (server: `limit` bawaan 200). */
+const TRANSFER_PAGE = 200;
 
 // FIX-8 (K-B4-12, B1 UI-15) — urutan daftar transfer (di atas transfer yang sudah dimuat, sama dengan saringan Jenis &
 // cari di layar ini; ekspor mengikuti urutan yang sama lewat Pusat Export).
@@ -160,23 +165,33 @@ export default function TransferManagement({
     } finally { setMoreBusy(false); }
   };
 
-  const fetchTransfers = async () => {
-    setLoading(true);
+  // DS-T9 — `{quiet}` (sinyal seketika): tanpa spinner, saringan & baris "Muat berikutnya" tetap (limit = yang sudah
+  // dimuat), gagal tidak mengosongkan/tidak menampilkan galat, transfer baru disorot. Tanpa argumen = muat biasa.
+  const loadTurn = useLoadTurn();
+  const { freshIds, markFrom } = useFreshIds();
+  const fetchTransfers = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) setLoading(true);
     try {
-      const response = await axios.get(`${API}/transfers`, { params: listParams() });
+      const params = { ...listParams(), ...(turn.quiet ? liveLimit(transfers.length, TRANSFER_PAGE) : {}) };
+      const response = await axios.get(`${API}/transfers`, { params });
+      if (!turn.current()) return;
       // FIX-1 (K-B1-02) — transfer lintas PT di gedung lokasi kerja: detail/aksi dikirim atas nama PT transfer.
       const rows = rememberDocEntities(Array.isArray(response.data) ? response.data : []);
+      if (turn.quiet) markFrom(transfers, rows);
       setTransfers(rows);
       setListMeta(metaFromHeaders(response, rows.length, 0));
       setError("");
       setLoadErr(null);
     } catch (error) {
+      if (!turn.current() || turn.quiet) return;
       setError(apiErrorText(error, "Gagal memuat daftar transfer."));
       setLoadErr(error);
     } finally {
-      setLoading(false);
+      if (turn.end()) setLoading(false);
     }
   };
+  useLive(LIVE_TOPICS_WMS.transfers, (o) => fetchTransfers(o));
 
   const fetchMasterData = async () => {
     try {
@@ -394,7 +409,7 @@ export default function TransferManagement({
 
       {/* Transfers List */}
       <ErrorNotice message={error} onRetry={fetchTransfers} onDismiss={() => setError("")} testId="transfer-error" />
-      <TransferList rows={sorted} loading={loading} hidden={hiddenCols}
+      <TransferList rows={sorted} loading={loading} hidden={hiddenCols} freshIds={freshIds}
         emptyText={transfers.length || filteredActive
           ? "Tidak ada transfer yang cocok dengan saringan."
           : "Belum ada transfer. Buat transfer untuk memindahkan stok antar gudang."}

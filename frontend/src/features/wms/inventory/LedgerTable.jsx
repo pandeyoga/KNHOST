@@ -1,8 +1,9 @@
-/** LedgerTable — chronological inventory movement history (max 60 rows). */
+/** LedgerTable — chronological inventory movement history (max 60 rows). DS-T9 — `freshIds`: mutasi baru disorot. */
 import { formatQty, formatDate, MOV_TYPE_MAP, CounterpartyBadge } from "./inventoryConstants";
 import QtyDual, { rollsText } from "../../../components/QtyDual";      // FASE U — dua satuan
+import { freshClass } from "../../../hooks/useLiveList";
 
-export default function LedgerTable({ movements = [], balances = [], loading = false }) {
+export default function LedgerTable({ movements = [], balances = [], loading = false, freshIds = null }) {
   return (
     <div className="bg-white rounded-xl border border-[#EFF0F2] overflow-hidden">
       <div className="overflow-x-auto">
@@ -29,7 +30,7 @@ export default function LedgerTable({ movements = [], balances = [], loading = f
               const mt = MOV_TYPE_MAP[m.movement_type] || { label: m.movement_type, color: "text-gray-600", dot: "bg-gray-400" };
               const prod = balances.find(b => b.product_id === m.product_id);
               return (
-                <tr key={m.id} data-testid={`movement-row-${m.id}`} className="hover:bg-[#FAFBFC] transition-colors">
+                <tr key={m.id} data-testid={`movement-row-${m.id}`} className={`hover:bg-[#FAFBFC] transition-colors ${freshClass(freshIds, m.id)}`}>
                   <td className="px-3 py-2 text-[10.5px] text-[#6B6B73] whitespace-nowrap">{formatDate(m.timestamp)}</td>
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-1.5">

@@ -1,0 +1,42 @@
+// DS-T9 — topik "data seketika" per layar gudang (spec §5.8 baris Tugas gudang; putusan 13). Topik dipilih dari endpoint
+// TULIS yang benar-benar mengubah data layar itu (peta server: backend/services/live_topics.py — topik dasar = segmen
+// pertama path, ditambah IMPACT). `wms` sangat sibuk (hampir semua tulis gudang), jadi hanya dipakai bila data layar
+// diubah oleh /api/wms/… atau oleh konfirmasi SO yang melahirkan tugas keluar (sales-orders → wms). Penerimaan lewat
+// gerbang RFID tidak bersinyal (putusan 6) — layar itu terkejar muat ulang berikutnya.
+export const LIVE_TOPICS_WMS = {
+  // warehouse_transfers: /api/transfers (+ /api/handheld → transfers), transfer antar-PT & pembatalannya /api/interco,
+  // serah-terima potong lintas gedung (cutting_service membuat TRF) /api/cutting.
+  transfers: ["transfers", "interco", "cutting"],
+  // putaway_orders + saran "siap simpan": /api/putaway-orders (+ handheld), draf otomatis dari penyelesaian barang masuk
+  // /api/inbound dan SPK inspeksi /api/inspections, tinjauan gerbang & tag /api/rfid, roll transit dari terima transfer.
+  putaway: ["putaway-orders", "inbound", "inspections", "rfid", "transfers"],
+  // tugas keluar (wms_tasks flow outbound): /api/outbound (+ handheld), /api/wms/tasks…, SO dikonfirmasi → tugas
+  // (sales-orders → wms), paket sampel diterima Admin Cutting /api/cutting.
+  outbound: ["outbound", "wms", "cutting"],
+  // cek muat akhir: /api/outbound/…/loading-check (+ cek muat handheld → outbound), tag roll /api/rfid.
+  loadingCheck: ["outbound", "rfid"],
+  // roll yang harus diambil: alokasi SO (sales-orders → wms), ambil /api/outbound (+ handheld), potong reservasi
+  // /api/inventory/rolls/…/cut.
+  pickList: ["outbound", "wms", "inventory"],
+  // sesi opname: /api/cycle-count (+ opname handheld → cycle-count). /api/wms/… tidak menyentuh sesi opname.
+  cycleCount: ["cycle-count"],
+  // saldo, roll, mutasi: `inventory` (/api/inventory + dampak inbound/outbound/wms/transfers/putaway/cycle-count/rfid/
+  // handheld) + keluarga yang memindah/mengubah roll tanpa topik inventory (reservasi SO & sampel, retur jual/beli,
+  // inspeksi/potong MDQ, produksi, perbaikan, ember stok).
+  stock: ["inventory", "sales-orders", "sample-orders", "sales-returns", "purchase-returns", "inspections",
+    "production", "repair-orders", "stock"],
+};
+
+// HP gudang — daftar tugas per jenis dari /api/wms/tasks (`wms` wajar di sini: datanya memang tugas gudang).
+// Jenis + `wms` (= semua /api/inbound|outbound|wms|handheld, SO → tugas, sampel → tugas), ditambah penulis wms_tasks
+// tanpa topik wms: GRN & PO disetujui melahirkan tugas terima, SPK inspeksi mengubah status tugas QC, serah-terima
+// potong sampel /api/cutting.
+export const LIVE_TOPICS_MOBILE_TASKS = {
+  inbound: ["inbound", "wms", "goods-receipts", "purchase-orders", "inspections"],
+  outbound: ["outbound", "wms"],
+  sample_cut: ["wms", "cutting"],
+};
+
+// HP gudang — roll belum bertag (/api/rfid/untagged-rolls): roll baru & tag baru selalu lewat topik inventory
+// (/api/inbound, /api/handheld/tag-writes, /api/rfid, /api/inventory).
+export const LIVE_TOPICS_UNTAGGED = ["inventory"];

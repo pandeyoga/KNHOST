@@ -14,11 +14,13 @@ import EntityBadge from "../../components/EntityBadge";
 import { askReason } from "../../services/confirmService";
 import PutawayDraftsPanel from "./PutawayDraftsPanel";
 import ListLimitNote from "./ListLimitNote";   // FIX-5 (LST-01)
-import { ARRIVAL_STATUSES, parseCodes, pendingCount, statusOf, tripMessage } from "./putawayUtils";
+import { ARRIVAL_STATUSES, groupKey, parseCodes, pendingCount, statusOf, tripMessage } from "./putawayUtils";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku
 import EmptyState, { listStateKind } from "../../components/EmptyState";   // FIX-8 — memuat/kosong/galat/tanpa izin
 import DocNumber, { docEntityId } from "../../components/DocNumber";   // FIX-8 (UI-58) — nomor dokumen satu skema tampilan
+import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
+import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 
 const nf = new Intl.NumberFormat("id-ID");
 const q = (v) => nf.format(Math.round((v || 0) * 100) / 100);
@@ -52,22 +54,34 @@ export default function PutawayOrdersPanel({ whId, selectedEntity }) {
     return [...a, ...b.filter((o) => !seen.has(o.id))]
       .sort((x, y) => String(y.created_at || "").localeCompare(String(x.created_at || "")));
   };
-  const load = async () => {
-    setError("");
+  // DS-T9 — `{quiet}` (sinyal seketika): galat aksi yang tampil tidak dihapus, riwayat "Muat berikutnya" tetap (limit =
+  // yang sudah dimuat), gagal diam tidak menampilkan galat, PA baru disorot. Tanpa argumen = muat biasa.
+  const loadTurn = useLoadTurn();
+  const { freshIds, markFrom } = useFreshIds();
+  const load = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) setError("");
     const wh = whId ? { warehouse_id: whId } : {};
     try {
       const [s, live, o] = await Promise.all([
         whId ? axios.get(`${API}/putaway-orders/suggest`, { params: { from_warehouse_id: whId } }) : Promise.resolve({ data: null }),
         axios.get(`${API}/putaway-orders`, { params: { ...wh, status: "live", limit: 500 } }),
-        axios.get(`${API}/putaway-orders`, { params: { ...wh, limit: 100 } }),
+        axios.get(`${API}/putaway-orders`, { params: { ...wh, limit: 100, ...(turn.quiet ? liveLimit(histMeta?.shown, 100) : {}) } }),
       ]);
+      if (!turn.current()) return;
+      const next = rememberDocEntities(merge(live.data.orders || [], o.data.orders || []));   // FIX-1 — PA lintas PT: aksi atas nama PT PA
+      if (turn.quiet) markFrom(orders, next);
       setSuggest(s.data);
-      setOrders(rememberDocEntities(merge(live.data.orders || [], o.data.orders || [])));   // FIX-1 — PA lintas PT: aksi atas nama PT PA
+      setOrders(next);
       setHistMeta(o.data.total !== undefined ? { total: o.data.total, truncated: !!o.data.truncated,
         shown: (o.data.orders || []).length, skip: 0 } : null);
       setListState({ loading: false, error: null });
-    } catch (e) { setError(e.response?.data?.detail || e.message); setListState({ loading: false, error: e }); }
+    } catch (e) {
+      if (!turn.current() || turn.quiet) return;
+      setError(e.response?.data?.detail || e.message); setListState({ loading: false, error: e });
+    } finally { turn.end(); }
   };
+  useLive(LIVE_TOPICS_WMS.putaway, (o) => load(o));
   const loadMore = async () => {
     if (!histMeta) return;
     setMoreBusy(true);
@@ -102,7 +116,7 @@ export default function PutawayOrdersPanel({ whId, selectedEntity }) {
   const active = orders.filter((o) => !["draft", "cancelled"].includes(o.status));   // draf tampil di panel draf
 
   const createPA = async (gi, group) => {
-    const to = destByGroup[gi] || group.candidates?.[0]?.warehouse_id;
+    const to = destByGroup[groupKey(group)] || group.candidates?.[0]?.warehouse_id;
     if (!to) { setError("Pilih gudang tujuan dulu."); return; }
     setBusy(true); setError("");
     try {
@@ -224,8 +238,8 @@ export default function PutawayOrdersPanel({ whId, selectedEntity }) {
                   <p className="text-[12.5px] font-bold">Kategori: {g.category || "—"} <span className="rounded bg-[#F3E9FA] px-1 text-[10px] font-bold text-[#6B219A]">Grade {g.grade || "A"}</span> <span className="font-normal text-[#6B6B73]">· {g.rolls.length} roll · {q(g.qty)} {g.unit || g.rolls[0]?.unit || "m"}</span></p>
                   <p className="truncate text-[10.5px] text-[#8E8E93]">{g.rolls.slice(0, 4).map((r) => r.roll_no).join(", ")}{g.rolls.length > 4 ? ` +${g.rolls.length - 4} lagi` : ""}</p>
                 </div>
-                <KNSelect data-testid={`pa-dest-${gi}`} value={destByGroup[gi] || g.candidates?.[0]?.warehouse_id || ""}
-                  onValueChange={(v) => setDestByGroup((d) => ({ ...d, [gi]: v }))}
+                <KNSelect data-testid={`pa-dest-${gi}`} value={destByGroup[groupKey(g)] || g.candidates?.[0]?.warehouse_id || ""}
+                  onValueChange={(v) => setDestByGroup((d) => ({ ...d, [groupKey(g)]: v }))}
                   options={(g.candidates || []).map((c) => ({
                     value: c.warehouse_id,
                     label: `${c.warehouse_name}${c.same_site ? " · site sama" : ""}`,
@@ -265,7 +279,7 @@ export default function PutawayOrdersPanel({ whId, selectedEntity }) {
             const excItems = (o.items || []).filter((i) => i.status === "exception");
             const waiting = pendingCount(o);
             return (
-              <div key={o.id} data-testid={`pa-row-${o.id}`} className="rounded-lg border border-[#EFF0F2] p-2.5">
+              <div key={o.id} data-testid={`pa-row-${o.id}`} className={`rounded-lg border border-[#EFF0F2] p-2.5 ${freshClass(freshIds, o.id)}`.trim()}>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-[12.5px] font-bold"><DocNumber number={o.pa_number} entityId={docEntityId(o)} testId={`pa-number-${o.id}`} />

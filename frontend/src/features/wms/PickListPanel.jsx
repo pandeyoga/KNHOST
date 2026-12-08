@@ -4,26 +4,37 @@
  * Kini roll teralokasi tampil (nomor, LOT, lokasi, panjang, sudah diambil/belum) + reservasi potong yang belum dipotong;
  * [Ambil] mengisi kolom scan dengan roll itu. Surat Pengambilan Barang tetap bisa dicetak dari sini.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Scissors } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { formatQty } from "../../utils/formatters";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import ErrorNotice from "../../components/ErrorNotice";
+import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
+import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 
 // G3-A — `currentUser` diteruskan ke bar Surat Pengambilan Barang (tombol menurut izin).
 export default function PickListPanel({ task, onPick, currentUser }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [nonce, setNonce] = useState(0);
-  useEffect(() => {
-    if (!task?.id) return undefined;
-    let live = true;
-    setErr(null);
-    axios.get(`${API}/outbound/tasks/${task.id}/pick-list`).then((r) => { if (live) setData(r.data); })
-      .catch((e) => { if (live) { setData(null); setErr(e); } });
-    return () => { live = false; };
-  }, [task?.id, task?.picked_qty, nonce]);
+  // DS-T9 — `{quiet}` (sinyal seketika: ambil di handheld, alokasi SO, potong reservasi): daftar diganti tanpa kedip,
+  // gagal diam tidak menghapus daftar yang tampil. Giliran muat membuang jawaban tugas sebelumnya / yang sudah basi.
+  const loadTurn = useLoadTurn();
+  const taskId = task?.id;
+  const load = useCallback(async (opts) => {
+    if (!taskId) return;
+    const turn = loadTurn(opts);
+    if (!turn.quiet) setErr(null);
+    try {
+      const r = await axios.get(`${API}/outbound/tasks/${taskId}/pick-list`);
+      if (turn.current()) { setData(r.data); setErr(null); }
+    } catch (e) {
+      if (turn.current() && !turn.quiet) { setData(null); setErr(e); }
+    } finally { turn.end(); }
+  }, [taskId, loadTurn]);
+  useEffect(() => { load(); }, [load, task?.picked_qty, nonce]);
+  useLive(LIVE_TOPICS_WMS.pickList, (o) => load(o), { enabled: Boolean(taskId) });
   // 23 Okt — dulu galat muat membuat panel "Roll yang harus diambil" hilang tanpa jejak di tangan petugas pick.
   if (err) return <ErrorNotice message={err} onRetry={() => setNonce((n) => n + 1)} testId="outbound-pick-list-error" />;
   if (!data) return null;

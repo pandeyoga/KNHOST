@@ -2,12 +2,14 @@
  * LoadingCheckPanel (FASE R4) — Final Loading Check: sweep handheld vs manifest SO
  * sebelum barang naik mobil. Hasil tidak bersih = dispatch DIBLOKIR backend.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScanLine, Zap, CheckCircle, AlertTriangle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
 import { canCurrent } from "../../config/roles";
+import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
+import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 
 export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   const [session, setSession] = useState(null);
@@ -29,9 +31,13 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   const [simMsg, setSimMsg] = useState("");
   const whParams = warehouseId ? { params: { warehouse_id: warehouseId } } : {};
 
+  // DS-T9 — giliran muat: jawaban status lama (mis. muat ulang seketika yang berangkat sebelum aksi) tidak menimpa sesi.
+  const loadTurn = useLoadTurn();
   const loadStatus = async () => {
+    const turn = loadTurn();
     try {
       const r = await axios.get(`${API}/outbound/so/${orderId}/loading-check`, whParams);
+      if (!turn.current()) return;
       setSession(r.data.open_session);
       setLastResult(r.data.last_result);
       setLastLog(r.data.last_scan_log || []);
@@ -40,7 +46,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
       setUntaggedNow(r.data.untagged_rolls || []);
       setGateOut(!!r.data.gate_out_primary);
       setGateReason(r.data.gate_out_reason || "");
-    } catch { /* noop */ }
+    } catch { /* noop */ } finally { turn.end(); }
   };
   const simulateTags = () => run(async () => {
     const r = await axios.post(`${API}/outbound/so/${orderId}/loading-check/simulate-tags`, { warehouse_id: warehouseId || null });
@@ -50,9 +56,22 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   useEffect(() => { if (orderId) loadStatus(); }, [orderId, warehouseId]); // eslint-disable-line
 
   const run = async (fn) => {
+    loadTurn();   // DS-T9 — status yang sedang dimuat ulang seketika sudah basi begitu aksi berangkat
     setBusy(true); setError("");
     try { await fn(); } catch (e) { setError(apiErrorText(e, "Gagal")); } finally { setBusy(false); }
   };
+  // DS-T9 — sinyal seketika (scan handheld, cek muat gudang lain) → status dimuat ulang diam (tanpa spinner; isian EPC,
+  // label & alasan tidak disentuh). Selama aksi berjalan sinyal ditahan; satu muat ulang menyusul begitu aksi selesai.
+  const tertahan = useRef(false);
+  useLive(LIVE_TOPICS_WMS.loadingCheck, () => {
+    if (busy) { tertahan.current = true; return undefined; }
+    return loadStatus();
+  }, { enabled: Boolean(orderId) });
+  useEffect(() => {
+    if (busy || !tertahan.current || !orderId) return;
+    tertahan.current = false;
+    loadStatus();
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const start = () => run(async () => {
     const r = await axios.post(`${API}/outbound/so/${orderId}/loading-check/start`, null, whParams);
     setSession(r.data);

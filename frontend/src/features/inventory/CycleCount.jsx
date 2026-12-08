@@ -21,6 +21,8 @@ import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana s
 import EmptyState from "../../components/EmptyState";   // FIX-8 — memuat ≠ kosong
 import { formatDate, formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — tanggal/waktu WIB
 import ListLimitNote, { metaFromHeaders } from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
+import { freshClass, liveLimit, useFreshIds, useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9
+import { LIVE_TOPICS_WMS } from "../wms/liveWmsTopics";
 
 const storedPerms = () => { try { return JSON.parse(localStorage.getItem("kn_user") || "null")?.permissions; } catch { return null; } };
 
@@ -46,20 +48,27 @@ export default function CycleCount({ token, warehouses, products, userRole, focu
 
   const [listMeta, setListMeta] = useState(null);   // FIX-7 — jumlah sungguhan (header server)
   const [moreBusy, setMoreBusy] = useState(false);
-  const loadSessions = async () => {
-    setLoading(true);
+  // DS-T9 — `{quiet}` (sinyal): hanya DAFTAR sesi dimuat ulang diam; rincian terbuka (isian Qty aktual) tidak pernah.
+  const loadTurn = useLoadTurn(); const { freshIds, markFrom } = useFreshIds();
+  const loadSessions = async (opts) => {
+    const turn = loadTurn(opts);
+    if (!turn.quiet) setLoading(true);
     try {
-      const res = await axios.get(`${API}/cycle-count/sessions`, { headers });
+      const lim = turn.quiet ? liveLimit(sessions.length, 100) : {};   // server: bawaan 100
+      const res = await axios.get(`${API}/cycle-count/sessions`, { headers, ...(lim.limit ? { params: lim } : {}) });
+      if (!turn.current()) return;
       // FIX-1 (K-B1-02) — sesi opname lintas PT di gedung lokasi kerja: detail/aksi atas nama PT sesi.
       const rows = Array.isArray(res.data) ? res.data : [];
+      if (turn.quiet) markFrom(sessions, rows);
       setSessions(rememberDocEntities(rows));
       setListMeta(metaFromHeaders(res, rows.length));
     } catch (e) {
-      setErr("Gagal memuat sesi");
+      if (turn.current() && !turn.quiet) setErr("Gagal memuat sesi");
     } finally {
-      setLoading(false);
+      if (turn.end()) setLoading(false);
     }
   };
+  useLive(LIVE_TOPICS_WMS.cycleCount, (o) => loadSessions(o));
   // FIX-7 (B3b LST-01) — dulu 100 sesi terbaru tanpa tanda; kini "Muat berikutnya" dari server.
   const loadMoreSessions = async () => {
     setMoreBusy(true);
@@ -232,7 +241,7 @@ export default function CycleCount({ token, warehouses, products, userRole, focu
                 <button key={s.id} data-testid={`cycle-count-session-${s.id}`}
                   className={`rounded-lg border p-2.5 text-left transition-all hover:shadow-sm ${
                     selectedSession?.id === s.id ? "border-[#007AFF] bg-white" : "border-[#EFF0F2] bg-white hover:border-[#C7C7CC]"
-                  }`}
+                  } ${freshClass(freshIds, s.id)}`}
                   onClick={() => { loadSession(s.id); setView("detail"); setErr(""); setMsg(""); }}>
                   <div className="flex items-center justify-between">
                     <span className="text-[12px] font-bold truncate">{s.name}{s.work_entity_id && <span className="ml-1.5"><EntityBadge entityId={s.work_entity_id} /></span>}</span>

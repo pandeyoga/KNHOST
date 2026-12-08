@@ -60,11 +60,12 @@ export function OpsList({ testId, footer, children }) {
 /**
  * Satu baris daftar: `title` (nomor + lencana) · `lines` (keterangan, baris pertama paling penting) · `aside`
  * (kemajuan/waktu) · `status` (StatusBadge). Seluruh baris = satu tombol pembuka rincian (`testId`); `action` = tombol
- * aksi baris di luar area klik (mis. "Potong semua"); `wrapperTestId` = penanda seluruh baris.
+ * aksi baris di luar area klik (mis. "Potong semua"); `wrapperTestId` = penanda seluruh baris; `className` = kelas
+ * tambahan seluruh baris (DS-T9: `kn-live-fresh` untuk baris yang baru muncul lewat muat ulang seketika).
  */
-export function OpsRow({ testId, wrapperTestId, selected = false, onOpen, title, status, lines = [], aside, action }) {
+export function OpsRow({ testId, wrapperTestId, selected = false, onOpen, title, status, lines = [], aside, action, className = "" }) {
   return (
-    <div className={`kn-ops-row${selected ? " is-selected" : ""}`} data-testid={wrapperTestId}>
+    <div className={`kn-ops-row${selected ? " is-selected" : ""}${className ? ` ${className}` : ""}`} data-testid={wrapperTestId}>
       <button type="button" className="kn-ops-row-main" data-testid={testId} onClick={onOpen}
         aria-current={selected ? "true" : undefined}>
         <span className="kn-ops-row-head">
