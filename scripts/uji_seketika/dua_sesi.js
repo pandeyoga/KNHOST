@@ -9,7 +9,10 @@
 //   1 notifikasi — A menugaskan To-do ke B → angka lonceng B bertambah ≤ 2000 ms.
 //   2 transfer   — B di Operasi Gudang › Transfer; A membuat transfer PT ent_ksc (POST /api/transfers) → baris baru di B.
 //   3 restart    — `docker compose -f docker-compose.dev.yml restart backend` (runner host, diminta lewat berkas
-//                  <KN_HASIL>/minta_restart) → penanda B "Menyambung ulang…" lalu "Langsung" ≤ 40 dtk; langkah 2 diulang.
+//                  <KN_HASIL>/minta_restart) → penanda B "Menyambung ulang…" lalu "Langsung" ≤ 38 dtk SEJAK BACKEND
+//                  MENJAWAB LAGI (putusan 15: satu jeda sambung ulang 30 dtk ±20 % + resolusi probe; total sejak restart
+//                  dicetak sebagai informasi). 3b: langkah 2 diulang SESUDAH muat ulang resync ("Langsung" → GET
+//                  /api/transfers) selesai, supaya baris baru di B terbukti datang dari sinyal tulisan A.
 //   4 PT lain    — C di layar Transfer; A membatalkan transfer ent_ksc → C tidak meminta GET /api/transfers selama 3 dtk
 //                  (kontrol: baris yang sama berubah di B, jadi sinyalnya memang terkirim).
 // Data uji dicatat id-nya dan dibersihkan di akhir: transfer & To-do dibatalkan lewat API (roll dilepas), notifikasi
@@ -37,7 +40,10 @@ const GUDANG_TUJUAN = process.env.KN_GUDANG_TUJUAN || "wh_0045169e8151"; // Ranc
 const TANDA = "UJI DS-T14 data seketika — abaikan";
 
 const BATAS_MS = 2000;            // spec §2: ≤ 2 dtk
-const BATAS_SAMBUNG_MS = 40000;   // rencana Task 14: "Menyambung ulang…" → "Langsung" ≤ 40 dtk
+// Putusan 15 (ulasan akhir B4): "Langsung" ≤ 30 dtk × 1,2 (jeda sambung ulang terpanjang ±20 %) + 2 dtk resolusi probe,
+// diukur dari backend menjawab lagi (`live.t − tNaik`), bukan dari restart diminta (start backend dev 30–45 dtk).
+const BATAS_SAMBUNG_MS = 38000;
+const TUNGGU_RESYNC_MS = 10000;   // batas menunggu GET resync sesudah "Langsung" (normalnya ±600 ms)
 const JENDELA_PT_MS = 3000;       // putusan 3: C tidak meminta ulang dalam 3 dtk
 const TUNGGU_MAKS_MS = 15000;     // lebih dari ini = layar tidak berubah sama sekali
 
@@ -286,12 +292,42 @@ async function langkahRestart(Bsesi) {
   if (kodeRunner !== null && kodeRunner !== "0") return catat(3, "restart", false, null, `restart runner keluar ${kodeRunner}`, rinci);
   if (!conn) return catat(3, "restart", false, null, "penanda B tidak pernah \"Menyambung ulang…\"", rinci);
   if (!live) return catat(3, "restart", false, null, "penanda B tidak kembali \"Langsung\" dalam 120 dtk", rinci);
-  const ms = live.t - t0;
-  const info = `"${conn.teks}" pada ${conn.t - t0} ms, "${live.teks}" pada ${ms} ms; backend turun ${rinci.backend_turun_ms} ms, `
+  const total = live.t - t0;   // informasi (putusan 15): bergantung pada lama start backend
+  rinci.total_ms = total;
+  const info = `"${conn.teks}" pada ${conn.t - t0} ms, "${live.teks}" pada ${total} ms; backend turun ${rinci.backend_turun_ms} ms, `
     + `kontainer berhenti ${rinci.kontainer_berhenti_ms} ms & mulai ${rinci.kontainer_mulai_ms} ms, `
     + `menjawab lagi ${rinci.backend_naik_ms} ms`;
-  if (ms > BATAS_SAMBUNG_MS) return catat(3, "restart", false, ms, `"Langsung" pada ${ms} ms > ${BATAS_SAMBUNG_MS} ms (${info})`, rinci);
-  return catat(3, "restart", true, ms, info, rinci);
+  if (tNaik === null) {
+    catat(3, "restart", false, null, `backend tidak terdeteksi menjawab lagi (${info})`, rinci);
+    return live.t;
+  }
+  const ms = live.t - tNaik;   // dinilai: sejak backend siap
+  if (ms > BATAS_SAMBUNG_MS) {
+    catat(3, "restart", false, ms, `"Langsung" ${ms} ms sesudah backend menjawab > ${BATAS_SAMBUNG_MS} ms (${info})`, rinci);
+  } else {
+    catat(3, "restart", true, ms, `"Langsung" ${ms} ms sesudah backend menjawab (≤ ${BATAS_SAMBUNG_MS}); ${info}`, rinci);
+  }
+  return live.t;
+}
+
+// Sesudah "Langsung" klien memuat ulang layar (resync, digabung 600 ms). Langkah 3b baru menulis sesudah GET
+// /api/transfers resync itu terlihat dan B tenang; tanpa ini baris baru bisa datang dari jawaban resync yang kebetulan
+// membaca tulisan A (putaran lama 288–474 ms), bukan dari sinyal (ulasan akhir B4).
+async function tungguResync(s, tLive) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < TUNGGU_RESYNC_MS) {
+    const r = s.req.find((x) => x.t >= tLive && x.m === "GET" && /^\/api\/transfers(\?|$)/.test(x.u));
+    if (r) {
+      await tenang(s);
+      hasil.catatan.push(`${s.nama}: GET /api/transfers resync ${r.t - tLive} ms sesudah "Langsung"; 3b menulis sesudah B tenang`);
+      return true;
+    }
+    await sleep(100);
+  }
+  hasil.catatan.push(`${s.nama}: GET /api/transfers resync tidak terlihat ${TUNGGU_RESYNC_MS} ms sesudah "Langsung"`);
+  await sleep(1500);
+  await tenang(s);
+  return false;
 }
 
 async function langkahPtLain(A, Bsesi, Csesi, trf) {
@@ -392,8 +428,10 @@ async function main() {
     await tenang(Bsesi);
     const trf1 = await langkahTransfer(2, "transfer", A, Bsesi, rolls[0]);
     await tenang(Bsesi);
+    let tLive = null;
     if (process.env.KN_TANPA_RESTART === "1") catat(3, "restart", false, null, "dilewati (KN_TANPA_RESTART=1)");
-    else await langkahRestart(Bsesi);
+    else tLive = await langkahRestart(Bsesi);
+    if (tLive) await tungguResync(Bsesi, tLive);
     await tenang(Bsesi, 2000);
     await langkahTransfer("3b", "transfer sesudah restart", A, Bsesi, rolls[1]);
     await tenang(Bsesi);
