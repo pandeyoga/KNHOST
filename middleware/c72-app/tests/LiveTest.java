@@ -227,7 +227,97 @@ public final class LiveTest {
         c6.start();
         check(waitFor(() -> f6.conns == 2 && r6.status.contains("live"), 4000), "start() setelah stop() menyambung lagi");
         c6.stop();
-        for (Thread t : Thread.getAllStackTraces().keySet()) if ("kn-live".equals(t.getName())) check(t.isDaemon(), "utas kn-live daemon");
+        check(f6.heads.size() == 2, "stop/start: dua koneksi tercatat");
+
+        // ── konstanta bernama ───────────────────────────────────────────────
+        check(LiveClient.STALL_MS == 45000 && ApiClient.HttpTransport.DEFAULT_STREAM_READ_MS == LiveClient.STALL_MS, "konstanta STALL_MS 45000 dipakai ApiClient");
+        check("wms,outbound,inbound,transfers,putaway-orders,cycle-count,rfid,handheld,presence".equals(LiveClient.HANDHELD_TOPICS), "konstanta HANDHELD_TOPICS");
+
+        // ── bisa dinyalakan ulang setelah mati sendiri (LOGIN_REQUIRED) ─────
+        Fixture[] fa = new Fixture[1];
+        fa[0] = new Fixture((n, ex, o) -> {
+            fa[0].sse(ex);
+            write(ex.getResponseBody(), "event: hello\ndata: {\"seq\": 1, \"resync\": false, \"heartbeat_s\": 20}\n\n");
+            Thread.sleep(3000);
+        });
+        String[] tok = {""};
+        ApiClient apiA = new ApiClient(new ApiClient.HttpTransport(3000, 3000, true), new ApiClient.Credentials() {
+            public String baseUrl() { return fa[0].base(); }
+            public String deviceKey() { return "dk_uji"; }
+            public String userToken() { return tok[0]; }
+        }, null, () -> 0);
+        Rec ra = new Rec();
+        LiveClient ca = client(fa[0], apiA, ra, new ArrayList<>(), 45000);
+        ca.start();
+        check(waitFor(() -> ra.status.contains("off"), 3000) && fa[0].conns == 0, "LOGIN_REQUIRED → off sendiri");
+        tok[0] = "tok";
+        ca.start();
+        check(waitFor(() -> ra.status.contains("live"), 4000) && fa[0].conns == 1, "start() setelah mati sendiri menyambung lagi");
+        ca.stop();
+
+        // ── setelah stop(): tak ada callback lagi; stop() saat sudah off tidak mengulang 'off' ──
+        Fixture[] fb = new Fixture[1];
+        List<Boolean> broken = Collections.synchronizedList(new ArrayList<>());
+        fb[0] = new Fixture((n, ex, o) -> {
+            fb[0].sse(ex);
+            OutputStream out = ex.getResponseBody();
+            write(out, "event: hello\ndata: {\"seq\": 1, \"resync\": false, \"heartbeat_s\": 20}\n\n");
+            if (n == 1) {
+                Thread.sleep(400);
+                write(out, "event: change\nid: 1\ndata: {\"seq\":1,\"topics\":[\"wms\"]}\n\n");
+                Thread.sleep(2000);
+            } else {
+                try {
+                    for (int i = 0; i < 100; i++) { Thread.sleep(50); write(out, ": ping\n\n"); }
+                    broken.add(false);
+                } catch (IOException e) { broken.add(true); }
+            }
+        });
+        Rec rb = new Rec();
+        LiveClient cb = client(fb[0], api(fb[0].base(), "tok"), rb, new ArrayList<>(), 45000);
+        cb.start();
+        check(waitFor(() -> rb.status.contains("live"), 4000), "stop-callback: live");
+        cb.stop();
+        int offs = rb.status.size();
+        cb.stop();
+        check(rb.status.size() == offs && "off".equals(rb.status.get(offs - 1)), "stop() kedua: 'off' tidak diulang");
+        Thread.sleep(800);
+        check(rb.signals.isEmpty() && rb.status.size() == offs && rb.resyncs == 0, "setelah stop(): tak ada callback susulan");
+        cb.start();
+        check(waitFor(() -> fb[0].conns == 2 && rb.status.contains("live"), 4000), "stop-callback: start ulang");
+        Thread.sleep(300);
+        cb.stop();
+        check(waitFor(() -> !broken.isEmpty(), 6000) && broken.get(0), "stop() menutup aliran sambungan baru (pegangan tak tertimpa utas lama)");
+
+        // ── 403 = off tanpa sambung ulang ───────────────────────────────────
+        Fixture f7 = new Fixture((n, ex, o) -> { ex.sendResponseHeaders(403, -1); });
+        Rec r7 = new Rec();
+        List<Long> sl7 = Collections.synchronizedList(new ArrayList<>());
+        client(f7, api(f7.base(), "tok"), r7, sl7, 45000).start();
+        check(waitFor(() -> r7.status.contains("off"), 4000), "HTTP 403 → off");
+        Thread.sleep(150);
+        check(f7.conns == 1 && sl7.isEmpty(), "HTTP 403: tanpa sambung ulang");
+
+        // ── bye restart → connecting + jeda + sambung ulang; hello mereset percobaan; utas daemon bernama ──
+        Fixture[] f8 = new Fixture[1];
+        f8[0] = new Fixture((n, ex, o) -> {
+            f8[0].sse(ex);
+            OutputStream out = ex.getResponseBody();
+            write(out, "event: hello\ndata: {\"seq\": 1, \"resync\": false, \"heartbeat_s\": 20}\n\n");
+            if (n == 1) write(out, "event: bye\ndata: {\"reason\": \"restart\"}\n\n");
+            else if (n == 2) { /* tutup begitu saja */ }
+            else write(out, "event: bye\ndata: {\"reason\": \"auth\"}\n\n");
+        });
+        Rec r8 = new Rec();
+        List<Long> sl8 = Collections.synchronizedList(new ArrayList<>());
+        List<Thread> th8 = Collections.synchronizedList(new ArrayList<>());
+        ApiClient.HttpTransport t8 = new ApiClient.HttpTransport(3000, 3000, true);
+        LiveClient c8 = new LiveClient(t8::openStream, api(f8[0].base(), "tok"), r8, ms -> { sl8.add(ms); th8.add(Thread.currentThread()); }, new Random(5), "wms");
+        c8.start();
+        check(waitFor(() -> r8.status.contains("off"), 6000), "bye restart: sambung ulang sampai bye auth");
+        check(f8[0].conns == 3 && sl8.size() == 2, "bye restart + EOF: dua jeda, tiga koneksi");
+        check(sl8.get(0) >= 800 && sl8.get(0) <= 1200 && sl8.get(1) >= 800 && sl8.get(1) <= 1200, "hello mereset percobaan: kedua jeda ≈ 1 dtk");
+        check(th8.get(0).isDaemon() && "kn-live".equals(th8.get(0).getName()), "utas jeda: daemon bernama kn-live");
     }
 
     static final Fixture[] f1ref = new Fixture[1], f2ref = new Fixture[1], f5ref = new Fixture[1], f6ref = new Fixture[1];

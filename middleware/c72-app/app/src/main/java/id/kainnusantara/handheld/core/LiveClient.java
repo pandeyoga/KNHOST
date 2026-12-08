@@ -12,7 +12,10 @@ import java.util.Random;
 
 /**
  * Klien aliran "data seketika" ({@code GET /api/handheld/live}, SSE). Satu utas daemon {@code "kn-live"}; semua
- * callback {@link Sink} berjalan di utas itu (lapisan Android yang memindahkannya ke UI). Tanpa impor Android.
+ * callback {@link Sink} berjalan di utas itu (lapisan Android yang memindahkannya ke UI), KECUALI "off" dari
+ * {@link #stop()} yang dikirim di utas pemanggil {@code stop()} (hanya bila status benar-benar berubah). Setelah
+ * {@code stop()} tidak ada callback susulan dari utas lama. Utas yang mati sendiri (login diperlukan, 401/403,
+ * {@code bye auth}) melepas pegangannya sehingga {@link #start()} dapat menyalakan ulang. Tanpa impor Android.
  *
  * <p>Galat HTTP dari {@link Opener}: {@link ApiClient.HttpStatusException} berstatus 401/403 (kunci perangkat/sesi
  * operator tidak sah) diperlakukan seperti {@code bye auth} — status "off", tanpa sambung ulang. Galat lain
@@ -25,6 +28,10 @@ public final class LiveClient {
 
     static final long[] BACKOFF_BASE_MS = {1000, 2000, 5000, 10000, 30000};
     static final long DISABLED_RETRY_MS = 300000;
+    /** Klien memutus aliran bila selama ini tanpa byte (detak server tiap 20 dtk). */
+    public static final int STALL_MS = 45000;
+    /** Topik langganan handheld (diteruskan ke konstruktor). */
+    public static final String HANDHELD_TOPICS = "wms,outbound,inbound,transfers,putaway-orders,cycle-count,rfid,handheld,presence";
 
     private final Opener opener;
     private final ApiClient api;
@@ -62,6 +69,7 @@ public final class LiveClient {
         thread = null;
         InputStream in = current;
         current = null;
+        boolean changed = !"off".equals(status);
         // close() pada aliran yang sedang dibaca bisa menunggu pembaca (kunci aliran JDK) → tutup di utas lepas
         // supaya stop() (dipanggil dari UI) tidak pernah memblokir.
         if (in != null) {
@@ -71,10 +79,15 @@ public final class LiveClient {
         }
         if (t != null) t.interrupt();
         status = "off";
-        try { sink.onStatus("off"); } catch (RuntimeException ignored) { }
+        if (changed) { try { sink.onStatus("off"); } catch (RuntimeException ignored) { } }
     }
 
     private boolean alive() { return thread == Thread.currentThread(); }
+
+    /** Utas yang berakhir sendiri melepas pegangannya supaya {@link #start()} bisa menyalakan ulang. */
+    private synchronized void release() {
+        if (thread == Thread.currentThread()) thread = null;
+    }
 
     private void setStatus(String s) {
         if (!alive() || s.equals(status)) return;
@@ -83,17 +96,24 @@ public final class LiveClient {
     }
 
     private void run() {
+        try { loop(); } finally { release(); }
+    }
+
+    private void loop() {
         int attempt = 0;
         while (alive()) {
             setStatus("connecting");
             String bye = null;
+            InputStream in = null;
             try {
                 Map<String, String> h = api.liveHeaders();
                 String seq = lastSeq;
                 if (seq != null) h.put("Last-Event-ID", seq);
-                InputStream in = opener.open(api.liveUrl(topics), h);
-                current = in;
-                if (!alive()) { try { in.close(); } catch (IOException ignored) { } return; }
+                in = opener.open(api.liveUrl(topics), h);
+                synchronized (this) {
+                    if (alive()) current = in;
+                    else { try { in.close(); } catch (IOException ignored) { } return; }
+                }
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
                     String[] box = new String[1];
                     boolean[] helloSeen = {false};
@@ -108,7 +128,7 @@ public final class LiveClient {
                             JSONObject c = parse(data);
                             if (id != null && !id.isEmpty()) lastSeq = id;
                             else if (c.has("seq")) lastSeq = String.valueOf(c.optLong("seq"));
-                            try { sink.onSignal(c); } catch (RuntimeException ignored) { }
+                            if (alive()) { try { sink.onSignal(c); } catch (RuntimeException ignored) { } }
                         } else if ("bye".equals(ev)) {
                             box[0] = parse(data).optString("reason", "restart");
                         }
@@ -127,7 +147,7 @@ public final class LiveClient {
             } catch (IOException | RuntimeException e) {
                 // putus / batas baca / sambungan ditutup stop(): jatuh ke sambung ulang di bawah
             } finally {
-                current = null;
+                synchronized (this) { if (in != null && current == in) current = null; }
             }
             if (!alive()) return;
             try {
@@ -142,6 +162,7 @@ public final class LiveClient {
     }
 
     private void safeResync() {
+        if (!alive()) return;
         try { sink.onResync(); } catch (RuntimeException ignored) { }
     }
 

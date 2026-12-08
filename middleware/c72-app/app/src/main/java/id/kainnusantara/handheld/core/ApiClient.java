@@ -252,7 +252,9 @@ public final class ApiClient {
 
         private final int streamReadMs;
 
-        public HttpTransport(int connectMs, int readMs, boolean allowCleartext) { this(connectMs, readMs, allowCleartext, 45000); }
+        public static final int DEFAULT_STREAM_READ_MS = LiveClient.STALL_MS;
+
+        public HttpTransport(int connectMs, int readMs, boolean allowCleartext) { this(connectMs, readMs, allowCleartext, DEFAULT_STREAM_READ_MS); }
 
         /** {@code streamReadMs}: batas diam aliran SSE (klien putus bila selama itu tanpa byte; bawaan 45 dtk). */
         public HttpTransport(int connectMs, int readMs, boolean allowCleartext, int streamReadMs) {
