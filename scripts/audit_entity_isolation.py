@@ -79,6 +79,8 @@ CROSS_BY_DESIGN = {
 }
 
 SKIP_PAT = re.compile(r"(export|\.pdf|download|/ws/|preview|barcode|label|/api/docs)", re.I)
+# aliran SSE data seketika (DS) — tak pernah selesai
+ALIRAN_SSE = ("/api/live", "/api/handheld/live")
 
 # Field yang SAH menyebut entitas LAWAN TRANSAKSI (bukan kepemilikan baris).
 # Dokumen antar-PT memang memuat dua entitas — itu inti mekanisme antar-entitas.
@@ -150,7 +152,7 @@ def get_paths():
             continue
         if not path.startswith("/api"):
             continue
-        if SKIP_PAT.search(path):
+        if SKIP_PAT.search(path) or path in ALIRAN_SSE:
             continue
         out.append(path)
     return sorted(out)

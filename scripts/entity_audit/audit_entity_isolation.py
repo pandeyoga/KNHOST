@@ -46,6 +46,8 @@ ACCOUNTS = {
 }
 
 SKIP_PAT = re.compile(r"(export|pdf|download|/ws/|preview|barcode|label)", re.I)
+# aliran SSE data seketika (DS) — tak pernah selesai
+ALIRAN_SSE = ("/api/live", "/api/handheld/live")
 
 # Endpoint yang MEMANG lintas-entitas by design (tidak dinilai bocor)
 CROSS_BY_DESIGN = {
@@ -147,7 +149,7 @@ def phase1(tokens, gets):
     print(f"\n=== FASE 1 — sapuan {len(gets)} endpoint GET × 4 identitas ===")
     rows = []
     for i, path in enumerate(sorted(gets), 1):
-        if SKIP_PAT.search(path):
+        if SKIP_PAT.search(path) or path in ALIRAN_SSE:
             continue
         res = {}
         for label, tok, ent in [

@@ -17,6 +17,7 @@ SENSITIVE = {
     "lot": re.compile(r"^(lot|lots|lot_.*|.*_lot|.*_lots|batch_lot_rolls|dye_lot|supplier_lot|by_lot)$"),
     "origin": re.compile(r"^(origin|origin_.*|.*_origin|is_import|import_local)$"),
 }
+ALIRAN_SSE = ("/api/live", "/api/handheld/live")  # aliran SSE data seketika (DS) — tak pernah selesai
 SKIP = re.compile(r"(logout|export|download|pdf|print|stream|sse|events|ws|scan|test|debug|health|ocr)", re.I)
 
 
@@ -46,7 +47,7 @@ def main():
     if a.entity:
         s.headers["X-Entity-Id"] = a.entity
     spec = requests.get(f"{a.base}/openapi.json", timeout=60).json()
-    paths = [p for p, ops in spec["paths"].items() if "get" in ops and "{" not in p and not SKIP.search(p)]
+    paths = [p for p, ops in spec["paths"].items() if "get" in ops and "{" not in p and not SKIP.search(p) and p not in ALIRAN_SSE]
     leaks, ok, denied = {}, 0, 0
     for p in sorted(paths):
         try:

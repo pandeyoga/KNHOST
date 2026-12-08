@@ -363,3 +363,19 @@ sampai 00008 dan dua transfer `cancelled` bertanda `UJI DS-T14`.
 - Gate dijalankan pada salinan data dev, bukan data acuan yang dipulihkan (`dev_restore_demo.sh` dilarang di tugas ini).
   Selisih POC di §7.3 berasal dari data itu dan sama di `d2ae06ff`.
 - Uji beban §3 tidak diulang (bukan bagian tugas ini).
+
+### 7.6 Perbaikan sapuan (aliran `/api/live` dikecualikan)
+
+Sapuan rute yang menembak semua GET macet di aliran SSE tanpa ujung (`/api/live`, `/api/handheld/live`; detak 20 dtk).
+Skrip uji/gate dikecualikan lewat jalur **persis** (`ALIRAN_SSE`), jadi `/api/live/status` tetap tersapu. Kode produk tidak
+diubah. Berkas: `test_PRT6_layar_peran.py`, `scripts/audit_entity_isolation.py`, `scripts/entity_audit/audit_entity_isolation.py`,
+`scripts/audit_endpoint_sweep.py`, `scripts/l01_field_leak_scan.py`; peta izin dibangkitkan ulang (hanya tambahan `GET /live/status`).
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| RED: `test_PRT6_U2` sebelum perbaikan (`timeout 120`) | macet, rc 124 |
+| GREEN: `test_PRT6_U2` sesudah | 1 lulus (15 dtk) |
+| `test_PRT6_layar_peran` + `test_G2C2_T5_sapuan_alat` + `test_G3A_T6_panel_403` (`-n 0`) | 33 lulus |
+| `audit_endpoint_sweep.py` terhadap backend dev | selesai 65 dtk, 982 rute GET, 0 5xx, tanpa macet |
+| `audit_entity_isolation.get_paths()` | 620 jalur; `/api/live` dan `/api/handheld/live` tidak ada, `/api/live/status` ada |
+| `audit_entity_isolation.py` penuh di dev | berhenti di awal: "Login demo gagal" (data dev tanpa akun seed); sapuan runtime tidak terjangkau. Bukan akibat perubahan ini |

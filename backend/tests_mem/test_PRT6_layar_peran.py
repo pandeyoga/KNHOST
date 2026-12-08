@@ -19,6 +19,8 @@ pytestmark = pytest.mark.anyio
 
 WAKTU = "2026-11-10T03:00:00+00:00"
 POLA_KODE = re.compile(r"[a-z_]+\.[a-z_]+")
+# aliran SSE data seketika (DS) — tak pernah selesai
+ALIRAN_SSE = ("/api/live", "/api/handheld/live")
 
 
 def _detail(r) -> str:
@@ -57,7 +59,8 @@ async def test_PRT6_U1_pesan_penolakan_kalimat_dan_header(klien, akun, sesi, per
 async def test_PRT6_U2_sapuan_sopir_tanpa_kode_di_pesan_403(klien, akun, sesi, peran_sopir):
     h = await _h_peran(akun, sesi, peran_sopir)
     jalur = sorted({rt.path for rt in server.app.routes
-                    if "GET" in (getattr(rt, "methods", None) or set()) and rt.path.startswith("/api/")})
+                    if "GET" in (getattr(rt, "methods", None) or set()) and rt.path.startswith("/api/")
+                    and rt.path not in ALIRAN_SSE})
     assert len(jalur) > 300
     salah = []
     for p in jalur:

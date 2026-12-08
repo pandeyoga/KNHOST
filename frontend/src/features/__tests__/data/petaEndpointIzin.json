@@ -383,6 +383,7 @@
 "GET /landed-costs": {"salah_satu": [], "semua": [["landed_cost", "view"]]},
 "GET /landed-costs/*": {"salah_satu": [], "semua": [["landed_cost", "view"]]},
 "GET /landed-costs/payables/summary": {"salah_satu": [], "semua": [["landed_cost", "view"]]},
+"GET /live/status": {"salah_satu": [], "semua": [["settings", "view"]]},
 "GET /logistics/dashboard": {"salah_satu": [], "semua": [["logistics", "view"]]},
 "GET /logistics/deliveries": {"salah_satu": [], "semua": [["logistics", "view"]]},
 "GET /logistics/deliveries/*": {"salah_satu": [], "semua": [["logistics", "view"]]},
