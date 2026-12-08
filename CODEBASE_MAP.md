@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: e0c718ff pada 2026-12-08 -->
+<!-- Dihasilkan dari commit: 284b6d2c pada 2026-12-08 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -908,39 +908,39 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Berkas | Baris | Batas |
 |---|---:|---:|
-| `backend\routers\special_orders.py` | 1523 | 800 |
-| `backend\routers\sales_returns.py` | 1332 | 800 |
-| `backend\routers\purchase_orders.py` | 1098 | 800 |
-| `backend\routers\rnd.py` | 1070 | 800 |
-| `backend\routers\sales_orders_extra.py` | 1047 | 800 |
-| `backend\routers\vendor_bills.py` | 989 | 800 |
-| `backend\routers\sales_orders.py` | 930 | 800 |
-| `backend\routers\inventory.py` | 896 | 800 |
-| `backend\routers\rfid.py` | 846 | 800 |
-| `frontend\src\features\orders\OrderDetailPanel.jsx` | 767 | 500 |
-| `frontend\src\features\purchasing\CashManagementView.jsx` | 691 | 500 |
-| `frontend\src\features\finance\payments\ReceivePaymentModal.jsx` | 680 | 500 |
-| `frontend\src\features\purchasing\makloon\MakloonWizard.jsx` | 671 | 500 |
-| `frontend\src\features\wms\OutboundScanInterface.jsx` | 669 | 500 |
-| `frontend\src\features\purchasing\PurchaseReturns.jsx` | 652 | 500 |
-| `frontend\src\features\finance\bank\ReconLinesTable.jsx` | 648 | 500 |
-| `frontend\src\features\wms\InventoryStockView.jsx` | 627 | 500 |
-| `frontend\src\features\pettycash\ReimbursementView.jsx` | 616 | 500 |
-| `frontend\src\features\incentive\IncentiveSheetDetail.jsx` | 596 | 500 |
-| `frontend\src\features\finance\TaxCenterView.jsx` | 595 | 500 |
-| `frontend\src\features\finance\TaxInvoices.jsx` | 594 | 500 |
-| `frontend\src\features\incentive\IncentiveSetupView.jsx` | 582 | 500 |
-| `frontend\src\features\pos\CheckoutDrawer.jsx` | 581 | 500 |
-| `frontend\src\features\internal_requests\InternalRequestsView.jsx` | 561 | 500 |
-| `frontend\src\features\settings\entities\EntityDetailDrawer.jsx` | 537 | 500 |
-| `frontend\src\features\settings\entities\AccountFormDrawer.jsx` | 521 | 500 |
-| `frontend\src\features\settings\entities\RoleEditorDrawer.jsx` | 519 | 500 |
-| `frontend\src\features\finance\BankReconciliationView.jsx` | 516 | 500 |
-| `frontend\src\features\finance\InventoryReconTab.jsx` | 513 | 500 |
-| `frontend\src\features\finance\interco\IntercoView.jsx` | 512 | 500 |
-| `frontend\src\features\settings\entities\RoleRealityPanel.jsx` | 511 | 500 |
-| `frontend\src\features\wms\InboundScanInterface.jsx` | 509 | 500 |
-| `frontend\src\features\wms\warehouses\WarehouseMasterView.jsx` | 503 | 500 |
-| `frontend\src\features\purchasing\contrabon\ContraBonCreateWizard.jsx` | 502 | 500 |
-| `frontend\src\utils\docPrint.js` | 301 | 300 |
+| `backend/routers/special_orders.py` | 1523 | 800 |
+| `backend/routers/sales_returns.py` | 1332 | 800 |
+| `backend/routers/purchase_orders.py` | 1098 | 800 |
+| `backend/routers/rnd.py` | 1070 | 800 |
+| `backend/routers/sales_orders_extra.py` | 1047 | 800 |
+| `backend/routers/vendor_bills.py` | 989 | 800 |
+| `backend/routers/sales_orders.py` | 930 | 800 |
+| `backend/routers/inventory.py` | 896 | 800 |
+| `backend/routers/rfid.py` | 846 | 800 |
+| `frontend/src/features/orders/OrderDetailPanel.jsx` | 767 | 500 |
+| `frontend/src/features/purchasing/CashManagementView.jsx` | 691 | 500 |
+| `frontend/src/features/finance/payments/ReceivePaymentModal.jsx` | 680 | 500 |
+| `frontend/src/features/purchasing/makloon/MakloonWizard.jsx` | 671 | 500 |
+| `frontend/src/features/wms/OutboundScanInterface.jsx` | 669 | 500 |
+| `frontend/src/features/purchasing/PurchaseReturns.jsx` | 652 | 500 |
+| `frontend/src/features/finance/bank/ReconLinesTable.jsx` | 648 | 500 |
+| `frontend/src/features/wms/InventoryStockView.jsx` | 627 | 500 |
+| `frontend/src/features/pettycash/ReimbursementView.jsx` | 616 | 500 |
+| `frontend/src/features/incentive/IncentiveSheetDetail.jsx` | 596 | 500 |
+| `frontend/src/features/finance/TaxCenterView.jsx` | 595 | 500 |
+| `frontend/src/features/finance/TaxInvoices.jsx` | 594 | 500 |
+| `frontend/src/features/incentive/IncentiveSetupView.jsx` | 582 | 500 |
+| `frontend/src/features/pos/CheckoutDrawer.jsx` | 581 | 500 |
+| `frontend/src/features/internal_requests/InternalRequestsView.jsx` | 561 | 500 |
+| `frontend/src/features/settings/entities/EntityDetailDrawer.jsx` | 537 | 500 |
+| `frontend/src/features/settings/entities/AccountFormDrawer.jsx` | 521 | 500 |
+| `frontend/src/features/settings/entities/RoleEditorDrawer.jsx` | 519 | 500 |
+| `frontend/src/features/finance/BankReconciliationView.jsx` | 516 | 500 |
+| `frontend/src/features/finance/InventoryReconTab.jsx` | 513 | 500 |
+| `frontend/src/features/finance/interco/IntercoView.jsx` | 512 | 500 |
+| `frontend/src/features/settings/entities/RoleRealityPanel.jsx` | 511 | 500 |
+| `frontend/src/features/wms/InboundScanInterface.jsx` | 509 | 500 |
+| `frontend/src/features/wms/warehouses/WarehouseMasterView.jsx` | 503 | 500 |
+| `frontend/src/features/purchasing/contrabon/ContraBonCreateWizard.jsx` | 502 | 500 |
+| `frontend/src/utils/docPrint.js` | 301 | 300 |
 

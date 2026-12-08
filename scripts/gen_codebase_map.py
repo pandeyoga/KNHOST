@@ -104,7 +104,7 @@ def oversize() -> list[tuple[str, int, int]]:
             lim = LIMITS[f.suffix]
             n = nlines(f)
             if n > lim:
-                rows.append((str(f.relative_to(ROOT)), n, lim))
+                rows.append((f.relative_to(ROOT).as_posix(), n, lim))
     return sorted(rows, key=lambda r: -r[1])
 
 

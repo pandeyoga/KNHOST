@@ -112,6 +112,7 @@ memuat ulang data yang terdampak tanpa tindakan pengguna. Untuk pengembang:
   dijalankan dengan `--workers` > 1, pelanggan terbelah antar proses dan sinyal tidak sampai ke semua layar. Setelan
   multi-proses butuh Redis atau koleksi Mongo ber-batas (capped) — proyek terpisah, bukan bagian fitur ini.
 * **Saklar mati:** env `KN_LIVE=0` mematikan sinyal (bawaan menyala). Klien otomatis kembali ke polling.
+  `KN_LIVE` dibaca dari lingkungan proses, jadi mengubahnya butuh restart kontainer backend.
 * **Reload tidak melihat suntingan dari Windows** (`uvicorn --reload`): jalankan
   `docker compose -f docker-compose.dev.yml restart backend`. Aliran terbuka tidak lagi menahan restart (ada kait
   shutdown uvicorn yang menutup semua aliran dengan `event: bye`, `reason: "restart"`).
