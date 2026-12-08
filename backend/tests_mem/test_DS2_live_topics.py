@@ -17,6 +17,7 @@ def test_topik_dasar_dan_dampak():
     assert topics_for("/api/handheld/presence") == ["presence"]
     assert "approvals" in topics_for("/api/expense-bills/eb_0123456789ab/approve")
     assert topics_for("/api/brand-baru/x") == ["brand-baru"]
+    assert {"sample-orders", "wms"} <= set(topics_for("/api/sample-orders/so_0123456789ab/confirm"))
 
 
 def test_awalan_tanpa_garis_miring_tidak_menangkap_saudara():

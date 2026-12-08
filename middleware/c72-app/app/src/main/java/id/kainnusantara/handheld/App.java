@@ -156,7 +156,8 @@ public final class App extends Application {
         main.removeCallbacks(liveStopper);
         liveCurrent = a;
         liveRefs++;
-        if (provisioned() && loggedIn()) live.start();
+        // Tanpa kredensial (login habis / provisioning ulang): aliran lama harus mati, bukan dibiarkan jalan.
+        if (provisioned() && loggedIn()) live.start(); else live.stop();
     }
 
     /** Dipanggil di UI thread oleh {@link BaseActivity#onPause}. */

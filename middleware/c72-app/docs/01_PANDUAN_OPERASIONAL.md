@@ -131,7 +131,7 @@ diketuk untuk diubah):
 - Daftar yang diharapkan di alat adalah **salinan baca** (bukan stok). Muat ulang saat tersambung; layar memperingatkan
   bila sudah lebih tua dari profil (bawaan 12 jam).
 
-## Pembaruan seketika
+## 8a. Pembaruan seketika
 Sejak versi 0.2.0-lab, layar ikut berubah **dalam 1–2 detik** saat ada perubahan di ERP, tanpa menekan *Muat ulang*:
 - **Beranda** — jumlah dokumen per jenis tugas.
 - **Daftar tugas** — dokumen baru, dokumen yang selesai/ditutup di web (hilang dari daftar), dan label

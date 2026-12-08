@@ -163,6 +163,7 @@ public final class DiagnosticsActivity extends BaseActivity {
         Ui.button(s, "Provisioning ulang (antrean tetap)", false, v -> Ui.confirm(this, "Provisioning ulang",
                 "Alamat server & device key dihapus dari alat ini. Antrean & bukti TIDAK dihapus.", "Lanjut", () -> {
                     app.secure.remove("device_key");
+                    app.liveStopNow();
                     app.store.audit("Provisioning ulang dimulai");
                     startActivity(new Intent(this, ProvisionActivity.class));
                     finish();

@@ -62,7 +62,8 @@ public final class TaskListActivity extends BaseActivity {
         boolean hit = false;
         for (int i = 0; topics != null && i < topics.length(); i++) {
             String t = topics.optString(i);
-            if (topic != null && topic.equals(t)) hit = true;
+            // "wms" luas dengan sengaja (spec 5.3): tugas keluar baru lahir lewat /api/sales-orders & /api/wms/.
+            if ("wms".equals(t) || (topic != null && topic.equals(t))) hit = true;
             else if ("presence".equals(t) && kind.code.equals(Json.str(c, "kind"))) hit = true;
         }
         if (hit && app.online) load(true);

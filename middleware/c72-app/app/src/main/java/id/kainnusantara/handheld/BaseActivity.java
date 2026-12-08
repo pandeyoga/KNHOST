@@ -91,6 +91,7 @@ abstract class BaseActivity extends Activity {
     void onLoginRequired() {
         toast("Sesi login habis — silakan masuk lagi. Kiriman yang tertunda tetap tersimpan.");
         app.secure.remove("user_token");
+        app.liveStopNow();
         startActivity(new Intent(this, LoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         finish();
     }

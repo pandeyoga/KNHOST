@@ -19,6 +19,7 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
     ("/api/putaway-orders", ["wms", "inventory"], False),
     ("/api/cycle-count", ["wms", "inventory"], False),
     ("/api/sales-orders", ["approvals", "wms", "deliveries"], False),
+    ("/api/sample-orders", ["wms"], False),  # pesanan sampel melahirkan tugas potong → daftar tugas handheld
     ("/api/deliveries", ["sales-orders", "wms"], False),
     ("/api/price-approvals", ["approvals"], False),
     ("/api/purchase-orders", ["approvals"], False),

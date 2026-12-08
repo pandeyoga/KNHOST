@@ -282,7 +282,12 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     private void showOthers(JSONArray w) {
         if (isFinishing() || w == null) return;
         String txt = TaskListActivity.workingText(w);
-        if (txt.isEmpty() || TaskListActivity.mineOnly(w) || txt.equals(othersShown)) return;
+        if (txt.isEmpty() || TaskListActivity.mineOnly(w)) {
+            // Operator lain sudah pergi → hapus peringatan lama.
+            if (!othersShown.isEmpty()) { othersShown = ""; banner.hide(); }
+            return;
+        }
+        if (txt.equals(othersShown)) return;
         othersShown = txt;
         banner.show(Ui.TONE_WARN, txt + " — koordinasikan supaya tidak dikerjakan dobel.");
         sound(SOUND_WARN);
@@ -291,9 +296,24 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     /** Sinyal yang menyebut dokumen ini (perubahan dokumen atau "sedang dikerjakan") → muat ulang diam. */
     @Override
     protected void onLive(JSONObject c) {
+        JSONArray topics = c.optJSONArray("topics");
+        boolean presenceOnly = topics != null && topics.length() == 1 && "presence".equals(topics.optString(0));
+        if (presenceOnly) {
+            JSONObject a = c.optJSONObject("actor");
+            if (a != null && !app.userId().isEmpty() && app.userId().equals(Json.str(a, "id"))) return; // detak sendiri
+        }
+        // Opname: tulis web ke /api/cycle-count/sessions/{cc_…} membawa id sesi opname, bukan id gedung (docId) →
+        // cocokkan topik "cycle-count" secara luas (dijaga satu muat + satu susulan).
+        for (int i = 0; kind == TaskKind.CYCLE_COUNT && topics != null && i < topics.length(); i++)
+            if ("cycle-count".equals(topics.optString(i))) { liveReload(); return; }
+        // Cek muat: docId = "<so_id>~<gudang>"; tulis web membawa [so_…] atau id sesi [rvs_…].
+        String order = docId.contains("~") ? docId.substring(0, docId.indexOf('~')) : "";
+        String sess = snap == null ? "" : snap.sessionId;
         JSONArray ids = c.optJSONArray("ids");
         for (int i = 0; ids != null && i < ids.length(); i++) {
-            if (docId.equals(ids.optString(i))) { liveReload(); return; }
+            String id = ids.optString(i);
+            if (id.isEmpty()) continue;
+            if (docId.equals(id) || (isLoading() && id.equals(order)) || (!sess.isEmpty() && sess.equals(id))) { liveReload(); return; }
         }
     }
 

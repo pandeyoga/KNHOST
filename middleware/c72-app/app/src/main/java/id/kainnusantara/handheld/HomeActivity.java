@@ -50,11 +50,18 @@ public final class HomeActivity extends BaseActivity {
             summaryBusy = false;
             app.store.set("summary", s.toString());
             applySummary(s);
+            showStatus();
             if (summaryAgain) { summaryAgain = false; refreshSummary(); }
         }, e -> { summaryBusy = false; summaryAgain = false; });
     }
 
-    @Override protected void onLive(JSONObject change) { refreshSummary(); }
+    /** Detak "sedang dikerjakan" (topik hanya presence) tidak mengubah angka Beranda → abaikan. */
+    @Override
+    protected void onLive(JSONObject change) {
+        JSONArray t = change.optJSONArray("topics");
+        if (t != null && t.length() == 1 && "presence".equals(t.optString(0))) return;
+        refreshSummary();
+    }
     @Override protected void onLiveResync() { refreshSummary(); }
 
     @Override
