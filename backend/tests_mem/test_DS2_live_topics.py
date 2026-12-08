@@ -97,6 +97,24 @@ def test_dampak_antar_pt_potong_registrasi_sampai_ke_handheld():
     assert not {"transfers", "wms"} & set(topics_for("/api/interco/loans/il_0123456789ab/repay"))
 
 
+def test_roll_baru_dari_rute_inventori_sampai_ke_tulis_tag_c5():
+    # Ulasan akhir RFID M2 — C5 tidak berlangganan `inventory` (baterai): rute yang MEMBUAT roll baru (belum bertag) tanpa
+    # lewat /api/rfid/* atau handheld wajib membawa `rfid` supaya Tulis Tag C5 & web ikut seketika. Tambahan, bukan ganti:
+    # topik dasar tetap. Segmen `{}` di awalan = tepat satu segmen apa pun (id di tengah path).
+    for p, dasar in (("/api/inventory/rolls/roll_0123456789ab/reservations/rsv_0123456789ab/cut", "inventory"),
+                     ("/api/inventory/initial-stock", "inventory"),
+                     ("/api/sales-returns/sr_0123456789ab/journey/scan", "sales-returns"),
+                     ("/api/repair-orders/ro_0123456789ab/receive", "repair-orders")):
+        assert topics_for(p) == [dasar, "rfid"], p
+    # Saudara yang tidak membuat roll baru tetap tanpa `rfid`.
+    for p in ("/api/inventory/rolls/roll_0123456789ab/hold", "/api/inventory/rolls/roll_0123456789ab/verify-identity",
+              "/api/inventory/rolls/roll_0123456789ab/reservations", "/api/inventory/initial-stock-x",
+              "/api/inventory/rolls", "/api/sales-returns/sr_0123456789ab/approve",
+              "/api/sales-returns/sr_0123456789ab/journey", "/api/repair-orders/ro_0123456789ab/receive-back",
+              "/api/repair-orders/receive"):
+        assert "rfid" not in topics_for(p), p
+
+
 def _publik() -> set:
     """`PUBLIC_ALLOWLIST` penjaga auth statik, dibaca dari sumbernya (tanpa mengimpornya)."""
     pohon = ast.parse(_PENJAGA_AUTH.read_text(encoding="utf-8"))
@@ -167,13 +185,11 @@ async def test_wadah_terisi_dari_request_context_dan_mark():
 
 async def test_setiap_awalan_dampak_punya_rute_nyata(aplikasi):
     tulis = {"POST", "PUT", "PATCH", "DELETE"}
-    rute = [(getattr(r, "path", ""), set(getattr(r, "methods", None) or ())) for r in aplikasi.routes]
+    # Parameter rute (`{roll_id}`) diganti contoh id supaya awalan bersegmen `{}` (ulasan akhir RFID M2) ikut teruji.
+    contoh = lambda p: re.sub(r"\{[^}]+\}", "x_0123456789abcdef", p)  # noqa: E731
+    rute = [(contoh(getattr(r, "path", "")), set(getattr(r, "methods", None) or ())) for r in aplikasi.routes]
     tanpa = []
     for awalan, _extra, _ganti in IMPACT:
-        if awalan.endswith("/"):
-            cocok = lambda p: p.startswith(awalan)  # noqa: E731
-        else:
-            cocok = lambda p: p == awalan or p.startswith(awalan + "/")  # noqa: E731
-        if not any(cocok(p) and (m & tulis) for p, m in rute):
+        if not any(live_topics._cocok(p, awalan) and (m & tulis) for p, m in rute):
             tanpa.append(awalan)
     assert not tanpa, f"awalan tanpa rute tulis: {tanpa}"

@@ -445,15 +445,16 @@ async def telemetry(device: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, A
                            "reachable": bool(prn.get("reachable")), "flags": prn.get("flags") or {},
                            "detail": str(prn.get("detail") or "")[:300], "model": str(prn.get("model") or "")[:80],
                            "last_confirmed_output_at": prn.get("last_confirmed_output_at")}}
-    prev = await db.rfid_devices.find_one({"id": device["id"]}, {"_id": 0, "connector_health": 1,
-                                                                  "status": 1, "last_heartbeat": 1})  # + DS-T16
+    prev = await db.rfid_devices.find_one({"id": device["id"]}, {"_id": 0, "connector_health": 1, "status": 1,
+                                                                  "last_heartbeat": 1,            # + DS-T16
+                                                                  "printer_health.state": 1})     # + ulasan M6
     pinst = ((prev or {}).get("connector_health") or {}).get("instance_id")
     pat = ((prev or {}).get("connector_health") or {}).get("at") or ""
     if pinst and inst and pinst != inst and pat >= (_now() - timedelta(seconds=120)).isoformat():
         upd["connector_conflict"] = {"at": now, "instances": [pinst, inst],
                                      "message": "Dua connector memakai key printer yang sama"}
     res = await db.rfid_devices.update_one({"id": device["id"], "enabled": {"$ne": False}}, {"$set": upd})
-    if res.matched_count:   # DS-T16 — sinyal hanya pada transisi basi/offline → online
-        rfid_live.perangkat_online(prev)
+    if res.matched_count:   # DS-T16 + ulasan M6 — sinyal hanya pada transisi: basi/offline → online, atau state berubah
+        rfid_live.telemetri_printer(prev, state)
     return {"ok": True, "server_time": now, "device_id": device["id"],
             "conflict": bool(upd.get("connector_conflict"))}

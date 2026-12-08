@@ -39,6 +39,7 @@ PUTUSAN_LAMA = "rfid_passage_verdict"
 PERANGKAT_ONLINE = "rfid_device_online"
 KESEHATAN = "rfid_health"
 KLAIM_CETAK = "rfid_print_claim"
+STATUS_PRINTER = "rfid_printer_state"
 
 _tugas: Set["asyncio.Task"] = set()
 
@@ -89,6 +90,22 @@ def perangkat_online(sebelum: Optional[Dict[str, Any]]) -> None:
             umum(PERANGKAT_ONLINE)
     except Exception as exc:  # noqa: BLE001
         logger.warning("[live] sinyal perangkat online gagal diabaikan: %s", exc)
+
+
+def telemetri_printer(sebelum: Optional[Dict[str, Any]], state: str) -> None:
+    """Telemetri printer baru saja menulis `printer_health.state = state`. `sebelum` = dokumen perangkat SEBELUM tulisan
+    itu (None = tidak ada yang ditulis). Paling banyak SATU sinyal per telemetri: kembali online (basi → online), atau —
+    bila sudah online — `state` BERUBAH dari nilai tersimpan (kertas/pita habis, kepala terbuka, pulih; ulasan akhir
+    RFID M6). Telemetri dengan state sama tidak bersinyal."""
+    try:
+        if sebelum is None:
+            return
+        if basi(sebelum):
+            umum(PERANGKAT_ONLINE)
+        elif ((sebelum.get("printer_health") or {}).get("state")) != state:
+            umum(STATUS_PRINTER)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[live] sinyal status printer gagal diabaikan: %s", exc)
 
 
 # ─── Transaksi gerbang selesai diproses ───────────────────────────────────────────────────

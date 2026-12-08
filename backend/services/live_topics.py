@@ -7,7 +7,8 @@ import re
 from typing import Dict, List, Tuple
 
 # (awalan, topik_tambahan, ganti). Awalan berakhiran "/" cocok untuk apa pun di bawahnya; tanpa "/" cocok untuk
-# path itu sendiri dan anak-anaknya saja. `ganti=True` → hasil persis `topik_tambahan` dan baris berikutnya diabaikan.
+# path itu sendiri dan anak-anaknya saja. Segmen `{}` (awalan tanpa "/" akhir) = tepat satu segmen apa pun (id di tengah
+# path). `ganti=True` → hasil persis `topik_tambahan` dan baris berikutnya diabaikan.
 IMPACT: List[Tuple[str, List[str], bool]] = [
     ("/api/handheld/presence", ["presence"], True),
     # DS-T16 — tulis tag C5 mengaktifkan/mempensiunkan tag & roll bertag; registri perangkat handheld menulis
@@ -34,6 +35,14 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
     ("/api/purchase-orders", ["approvals"], False),
     ("/api/purchase-requisitions", ["approvals"], False),
     ("/api/notifications", [], False),  # hanya pelaku (lihat own_only), tanpa topik tambahan
+    # Ulasan akhir RFID M2 — rute yang MEMBUAT roll baru (belum bertag) tanpa lewat /api/rfid/* atau handheld: daftar
+    # "belum bertag" Tulis Tag C5 & web ikut seketika lewat `rfid` (C5 tidak berlangganan `inventory`, terlalu sering untuk
+    # baterai). Anak potong, stok awal, penerimaan retur (pindai terima → roll anak karantina), terima perbaikan (celup
+    # ulang → roll anak SKU baru).
+    ("/api/inventory/rolls/{}/reservations/{}/cut", ["rfid"], False),
+    ("/api/inventory/initial-stock", ["rfid"], False),
+    ("/api/sales-returns/{}/journey/scan", ["rfid"], False),
+    ("/api/repair-orders/{}/receive", ["rfid"], False),
     # DS-T16 — jejak pindai HP (antrean offline, satu per pindai) hanya `last_scan` roll: topik sempit sendiri, bukan
     # `rfid`/`wms`/`inventory` (dulu memuat ulang semua layar gudang per pindai).
     ("/api/rfid/roll-scans", ["roll-scans"], True),
@@ -75,6 +84,9 @@ _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 
 def _cocok(path: str, awalan: str) -> bool:
+    if "{}" in awalan:   # per segmen: `{}` = satu segmen apa pun; path boleh lebih panjang (anak-anaknya)
+        pola, seg = _segmen(awalan), _segmen(path)
+        return len(seg) >= len(pola) and all(a == "{}" or a == s for a, s in zip(pola, seg))
     if awalan.endswith("/"):
         return path.startswith(awalan)
     return path == awalan or path.startswith(awalan + "/")

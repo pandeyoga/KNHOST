@@ -260,6 +260,30 @@ async def test_telemetri_printer_hanya_transisi_basi_ke_online(db, terbit):
     assert _umum(c), c
 
 
+async def test_telemetri_printer_status_berubah_sekali_per_perubahan(db, terbit):
+    # Ulasan akhir RFID M6 — kertas/pita habis, kepala terbuka: sinyal saat `printer_health.state` BERUBAH, bukan per
+    # telemetri. Printer sudah online (detak segar) → tanpa sinyal "kembali online".
+    prn = {"id": _id("prn"), "type": "printer", "warehouse_id": GUDANG, "status": "online", "last_heartbeat": _hb(10),
+           "printer_health": {"state": "ready"}}
+    await db.rfid_devices.insert_one(dict(prn))
+    siap = {"instance_id": "inst-ds6-m6", "connector": {"version": "1"}, "printer": {"state": "ready", "reachable": True}}
+    await rfid_printer_protocol.telemetry(prn, siap)
+    await rfid_printer_protocol.telemetry(prn, siap)                      # telemetri sama 2× → 0 sinyal
+    assert _jenis(terbit, "rfid_printer_state") == []
+    habis = {**siap, "printer": {"state": "paper_out", "reachable": True}}
+    await rfid_printer_protocol.telemetry(prn, habis)                     # siap → kertas habis: 1
+    await rfid_printer_protocol.telemetry(prn, habis)                     # tetap kertas habis: 0
+    [c] = _jenis(terbit, "rfid_printer_state")
+    assert _umum(c), c
+    await rfid_printer_protocol.telemetry(prn, siap)                      # pulih → 1 lagi
+    assert len(_jenis(terbit, "rfid_printer_state")) == 2
+    assert _jenis(terbit, "rfid_device_online") == []
+    mati = {**prn, "id": _id("prn"), "enabled": False, "printer_health": {"state": "ready"}}
+    await db.rfid_devices.insert_one(dict(mati))
+    await rfid_printer_protocol.telemetry(mati, habis)                    # dinonaktifkan: tidak ditulis, tidak bersinyal
+    assert len(_jenis(terbit, "rfid_printer_state")) == 2
+
+
 # ── Kesehatan reader V2 ─────────────────────────────────────────────────────
 async def test_kesehatan_reader_aktif_dan_sembuh_hanya_saat_transisi(db, terbit):
     dev = {"id": _id("dev"), "warehouse_id": GUDANG, "name": "U300 DS6", "v2_telemetry_at": _z(datetime.now(timezone.utc)),
