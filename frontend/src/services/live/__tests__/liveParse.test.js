@@ -45,4 +45,10 @@ test("pengurai: potongan terbelah, data multi-baris, komentar = ping", () => {
   got.length = 0;
   feed("event: hello\n\n");
   expect(got).toEqual([]);
+
+  // BOM (U+FEFF) di awal aliran dibuang, termasuk bila potongan pertama hanya berisi BOM.
+  const baru = pengurai();
+  baru.feed(String.fromCharCode(0xfeff));
+  baru.feed("event: hello\ndata: 1\n\n");
+  expect(baru.got).toEqual([{ event: "hello", id: null, data: 1 }]);
 });

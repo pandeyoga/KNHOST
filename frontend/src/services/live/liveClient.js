@@ -1,15 +1,19 @@
 // DS-T6 — klien "data seketika" untuk web (spec §5.5, §5.6-1).
 //
-// * Satu koneksi SSE `GET /api/live` per PERAMBAN, bukan per tab: tab pemimpin dipilih lewat `navigator.locks`
-//   (kunci "kn-live" dipegang selama memimpin), sinyal dan status diteruskan ke tab lain lewat `BroadcastChannel`.
-//   Tab pengikut hanya mendengar; tab yang baru bergabung menanyakan status pemimpin (`{type: "query"}`). Saat pemimpin
-//   berhenti (tab ditutup / `stop()`), kunci lepas dan pengikut berikutnya menyambung sendiri.
+// * Satu koneksi SSE `GET /api/live` per PERAMBAN per identitas: tab pemimpin memegang kunci `navigator.locks` dan
+//   meneruskan sinyal & status lewat `BroadcastChannel`; keduanya bernama `kn-live:<hash Authorization>` (dihitung tiap
+//   start(), tanpa teks token), jadi tab dengan sesi berbeda tidak berbagi koneksi. Pengikut hanya mendengar; tab baru
+//   menanyakan status (`query`). Pemimpin pamit (`leave`) saat stop()/pagehide; kunci lepas saat tab ditutup.
+// * Pengawas pengikut: pemimpin mengumumkan ulang statusnya di setiap detak server (20 dtk). Pengikut "live" yang 45 dtk
+//   tidak mendengar apa pun → "connecting" lalu merebut kunci (pemimpin beku, mis. tab latar di HP). Pemimpin yang
+//   kuncinya direbut turun menjadi pengikut dan antre lagi.
 // * `fetch` + pembaca aliran (bukan `EventSource`) supaya header `Authorization` dan `X-Live-Client` sama dengan axios.
-// * Sambung ulang 1, 2, 5, 10, lalu 30 dtk (±20 %), direset setelah `hello`. 45 dtk tanpa byte → putus & sambung ulang.
-//   `bye auth` / HTTP 401/403 → "off" tanpa sambung ulang. `bye disabled` (saklar `KN_LIVE=0`) → "off", dicoba lagi
-//   diam-diam tiap 5 menit. `bye restart` / galat jaringan → sambung ulang dengan jeda.
-// * Pelanggan menerima `{type: "change", signal}` per sinyal dan `{type: "resync"}` pada setiap `hello` sesudah klien
-//   pernah "live" (tersambung ulang / ambil alih) atau `hello` ber-`resync: true` → muat ulang semua langganan.
+// * Sambung ulang 1, 2, 5, 10, lalu 30 dtk (±20 %). Jeda direset hanya setelah koneksi terbukti stabil (detak pertama
+//   atau 30 dtk tersambung), bukan saat `hello`. 45 dtk tanpa byte → putus & sambung ulang. `bye auth` / HTTP 401/403 →
+//   "off" tanpa sambung ulang dan kanal ditutup. `bye disabled` (saklar `KN_LIVE=0`) → "off", dicoba lagi tiap 5 menit.
+// * Pelanggan menerima `{type: "change", signal}` dan `{type: "resync"}`. Resync dikirim pada setiap `hello` KECUALI
+//   jawaban percobaan pertama sebuah putaran start() yang belum didahului gagal, "off", atau pemimpin lain (stop()
+//   memulai putaran baru), dan selalu pada `hello` ber-`resync: true`.
 // * `createLiveClient` murni: semua dependensi lingkungan disuntikkan. Singleton `liveClient` di bawah memasang bawaan
 //   peramban; setiap global peramban dijaga `typeof … !== "undefined"` supaya impor di jest/jsdom aman.
 import axios from "axios";
@@ -20,13 +24,14 @@ import { LIVE_TAB_ID } from "./liveTab";
 
 /** Jeda sambung ulang per percobaan (nilai terakhir berulang), dikali acak 0,8–1,2 (±20 %). */
 export const RECONNECT_DELAYS_MS = [1000, 2000, 5000, 10000, 30000];
-/** Tanpa byte apa pun selama ini (detak server tiap 20 dtk) → koneksi dianggap putus. */
+/** Tanpa byte (pemimpin) atau tanpa kabar pemimpin (pengikut "live") selama ini → dianggap putus. */
 export const STALL_MS = 45000;
+/** Tersambung selama ini (atau sampai detak pertama) → koneksi stabil, jeda sambung ulang direset. */
+export const STABLE_MS = 30000;
 /** `bye disabled`: dicoba lagi tiap 5 menit sambil tetap "off" (layar memakai polling lama). */
 export const DISABLED_RETRY_MS = 300000;
-/** Nama kunci tab pemimpin (`navigator.locks`) dan nama kanal siaran antar-tab. */
-export const LIVE_LOCK_NAME = "kn-live";
-export const LIVE_CHANNEL_NAME = "kn-live";
+/** Awalan nama kunci tab pemimpin & kanal siaran; akhirannya hash identitas (`liveScopeName`). */
+export const LIVE_NAME_PREFIX = "kn-live";
 
 const STATUS_SAH = new Set(["live", "connecting", "off"]);
 const DIBATALKAN = Symbol("dibatalkan");
@@ -39,6 +44,17 @@ export function reconnectDelay(attempt, random = Math.random) {
   const r = Number(random());
   const acak = Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0.5;
   return Math.round(dasar * (0.8 + 0.4 * acak));
+}
+
+/** Nama kunci/kanal per identitas: `kn-live:` + FNV-1a 32-bit header Authorization (base36; token tidak terbaca). */
+export function liveScopeName(authorization) {
+  const teks = String(authorization || "");
+  let h = 0x811c9dc5;
+  for (let i = 0; i < teks.length; i += 1) {
+    h ^= teks.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `${LIVE_NAME_PREFIX}:${(h >>> 0).toString(36)}`;
 }
 
 function daftar(kumpulan, fn) {
@@ -57,17 +73,18 @@ function daftar(kumpulan, fn) {
  * @param {{setTimeout: Function, clearTimeout: Function}} o.timers
  * @param {() => number} [o.random]
  * @param {{request: Function}|null} [o.locks] bentuk `navigator.locks`; tanpa ini → koneksi mandiri per klien.
- * @param {(() => BroadcastChannel)|null} [o.channelFactory] tanpa ini → koneksi mandiri per klien.
+ * @param {((name: string) => BroadcastChannel)|null} [o.channelFactory] tanpa ini → koneksi mandiri per klien.
+ * @param {{addEventListener: Function, removeEventListener: Function}|null} [o.pageEvents] sumber `pagehide` (window).
  * @param {(err: any) => void} [o.reportError] galat pelanggan/kanal (tidak pernah menghentikan klien).
  */
 export function createLiveClient({
-  openStream, getHeaders, url, timers, random = Math.random, locks = null, channelFactory = null, reportError = noop,
+  openStream, getHeaders, url, timers, random = Math.random, locks = null, channelFactory = null, pageEvents = null,
+  reportError = noop,
 }) {
   const pelanggan = new Set();
   const pemantau = new Set();
   let status = "off";
   let putaran = null; // satu putaran per start(); null = berhenti
-  let pernahLive = false; // sepanjang umur klien: hello berikutnya = tersambung ulang → resync
   let seqTerakhir = null; // seq terakhir yang dilihat → `Last-Event-ID`
 
   const lapor = (err) => {
@@ -84,6 +101,7 @@ export function createLiveClient({
     panggilSemua(pemantau, baru);
   };
   const aktif = (p) => p === putaran && !p.berhenti;
+  const memimpin = (p) => aktif(p) && Boolean(p.tiketPimpin) && !p.tiketPimpin.lepas;
 
   const kirimKanal = (p, pesan) => {
     if (!p.kanal || p.berhenti) return;
@@ -91,49 +109,66 @@ export function createLiveClient({
   };
   // Pemimpin: berlaku lokal, lalu diteruskan ke tab pengikut.
   const statusPemimpin = (p, baru) => {
-    if (!aktif(p)) return;
+    if (!memimpin(p)) return;
     setStatus(baru);
     kirimKanal(p, { type: "status", status: baru });
   };
   const sebarPemimpin = (p, pesan) => {
-    if (!aktif(p)) return;
+    if (!memimpin(p)) return;
     panggilSemua(pelanggan, pesan);
     kirimKanal(p, { type: "event", payload: pesan });
+  };
+
+  // Pengawas pengikut, hanya selama "live": pemimpin live mengumumkan ulang statusnya di setiap detak server.
+  const awasi = (p) => {
+    timers.clearTimeout(p.pengawas);
+    p.pengawas = null;
+    if (!aktif(p) || p.terhenti || p.peran !== "pengikut" || status !== "live") return;
+    p.pengawas = timers.setTimeout(() => {
+      p.pengawas = null;
+      if (!aktif(p) || p.terhenti || p.peran !== "pengikut") return;
+      setStatus("connecting");
+      p.perluResync = true;
+      mintaKunci(p, true); // pemimpin diam (mis. tab latar dibekukan): rebut kunci
+    }, STALL_MS);
   };
 
   // Pesan kanal. Pemimpin hanya menjawab pertanyaan status; pengikut menerapkan status & sinyal pemimpin.
   const pesanKanal = (p, ev) => {
     const pesan = ev && ev.data;
-    if (!aktif(p) || !pesan || typeof pesan !== "object") return;
+    if (!aktif(p) || p.terhenti || !pesan || typeof pesan !== "object") return;
     if (p.peran === "pemimpin") {
       if (pesan.type === "query") kirimKanal(p, { type: "status", status });
       return;
     }
-    if (pesan.type === "status" && STATUS_SAH.has(pesan.status)) {
-      if (pesan.status === "live") pernahLive = true;
-      setStatus(pesan.status);
-      return;
-    }
-    const isi = pesan.type === "event" ? pesan.payload : null;
-    if (isi && isi.type === "change" && isi.signal && typeof isi.signal === "object") {
+    const isi = pesan.type === "event" && pesan.payload && typeof pesan.payload === "object" ? pesan.payload : null;
+    if (pesan.type === "leave") setStatus("connecting");
+    else if (pesan.type === "status" && STATUS_SAH.has(pesan.status)) setStatus(pesan.status);
+    else if (isi && isi.type === "change" && isi.signal && typeof isi.signal === "object") {
       if (typeof isi.signal.seq === "number") seqTerakhir = isi.signal.seq;
       panggilSemua(pelanggan, isi);
-    } else if (isi && isi.type === "resync") {
-      panggilSemua(pelanggan, { type: "resync" });
-    }
+    } else if (isi && isi.type === "resync") panggilSemua(pelanggan, { type: "resync" });
+    else return; // `query` tab lain / pesan asing
+    p.perluResync = true; // ada pemimpin lain: bila nanti mengambil alih, hello pertamanya = sambung ulang
+    awasi(p);
   };
 
   // Satu event server. Hasil: null = lanjut membaca; "auth" | "disabled" | "restart" = server mengakhiri koneksi.
   const eventServer = (p, ev) => {
     const data = ev.data && typeof ev.data === "object" ? ev.data : null;
     if (ev.event === "hello") {
-      p.percobaan = 0;
       p.dimatikan = false;
+      // Menimpa seq dengan seq hello (bisa mundur sesudah server restart) aman HANYA karena setiap sambung ulang
+      // memicu resync: celah antara seq lama dan hello ini tertutup oleh muat ulang penuh.
       if (data && typeof data.seq === "number") seqTerakhir = data.seq;
-      const resync = pernahLive || Boolean(data && data.resync === true);
-      pernahLive = true;
+      const resync = p.perluResync || Boolean(data && data.resync === true);
       statusPemimpin(p, "live");
       if (resync) sebarPemimpin(p, { type: "resync" });
+      return null;
+    }
+    if (ev.event === "ping") {
+      p.percobaan = 0; // detak pertama: koneksi terbukti stabil
+      statusPemimpin(p, status); // umumkan ulang untuk pengawas pengikut
       return null;
     }
     if (ev.event === "change") {
@@ -147,7 +182,7 @@ export function createLiveClient({
       const alasan = data && data.reason;
       return alasan === "auth" || alasan === "disabled" ? alasan : "restart";
     }
-    return null; // ping & event lain: cukup memulai ulang hitungan 45 dtk
+    return null;
   };
 
   // Satu koneksi sampai berakhir. Hasil: "ended" | "stall" | "error" | "auth" | "disabled" | "restart" | "stopped".
@@ -163,12 +198,14 @@ export function createLiveClient({
       ctrl.signal.addEventListener("abort", () => resolve(DIBATALKAN), { once: true });
     });
     let macet = null;
+    let stabil = null;
     const hitungMacet = () => {
       timers.clearTimeout(macet);
       macet = timers.setTimeout(() => akhiri("stall"), STALL_MS);
     };
     const umpan = createSseParser((ev) => {
-      if (hasil || !aktif(p)) return;
+      if (hasil || !memimpin(p)) return;
+      if (ev.event === "hello" && stabil === null) stabil = timers.setTimeout(() => { p.percobaan = 0; }, STABLE_MS);
       const alasan = eventServer(p, ev);
       if (alasan) akhiri(alasan);
     });
@@ -195,6 +232,7 @@ export function createLiveClient({
       return err && (err.status === 401 || err.status === 403) ? "auth" : "error";
     } finally {
       timers.clearTimeout(macet);
+      timers.clearTimeout(stabil);
       if (!ctrl.signal.aborted) ctrl.abort();
       if (iterator && typeof iterator.return === "function") {
         try { Promise.resolve(iterator.return()).catch(noop); } catch (_) { /* aliran sudah selesai */ }
@@ -208,19 +246,45 @@ export function createLiveClient({
     p.bangunkan = () => { timers.clearTimeout(id); p.bangunkan = null; resolve(); };
   });
 
-  // Loop pemimpin (di dalam kunci bila ada): sambung → tunggu → sambung ulang, sampai stop() atau sesi tidak sah.
-  const pimpin = async (p) => {
-    if (!aktif(p)) return;
+  // Lepas semua milik putaran: koneksi, jeda, permintaan kunci antre, pengawas, pendengar halaman, kanal.
+  const bersihkan = (p) => {
+    if (p.ctrl) p.ctrl.abort();
+    if (p.bangunkan) p.bangunkan();
+    if (p.batalKunci) p.batalKunci.abort();
+    timers.clearTimeout(p.pengawas);
+    p.pengawas = null;
+    if (p.lepasHalaman) p.lepasHalaman();
+    p.lepasHalaman = null;
+    if (p.kanal) {
+      try {
+        p.kanal.removeEventListener("message", p.dengar);
+        p.kanal.close();
+      } catch (err) {
+        lapor(err);
+      }
+      p.kanal = null;
+    }
+  };
+
+  // Loop pemimpin (di dalam kunci bila ada): sambung → tunggu → sambung ulang, sampai stop(), sesi tidak sah, atau
+  // kunci direbut tab lain.
+  const pimpin = async (p, tiket) => {
+    if (!aktif(p) || p.terhenti || tiket.lepas) return;
     p.peran = "pemimpin";
+    p.tiketPimpin = tiket;
+    awasi(p); // pemimpin tidak diawasi
     statusPemimpin(p, "connecting");
     try {
-      while (aktif(p)) {
+      while (memimpin(p)) {
         const hasil = await sambungSekali(p);
-        if (!aktif(p)) break;
+        if (!memimpin(p)) break;
+        p.perluResync = true; // percobaan berakhir: hello berikutnya = sambung ulang
         if (hasil === "auth") {
-          // Sesi tidak sah: tanpa sambung ulang. Kunci dilepas supaya tab lain (mis. sesudah login ulang) boleh mencoba.
+          // Sesi tidak sah: tanpa sambung ulang; kunci dilepas (tab lain sesudah login ulang boleh mencoba) dan kanal
+          // ditutup supaya klien ini tetap "off", tidak ikut status pemimpin lain.
           statusPemimpin(p, "off");
           p.terhenti = true;
+          bersihkan(p);
           break;
         }
         if (hasil === "disabled" || p.dimatikan) {
@@ -238,36 +302,64 @@ export function createLiveClient({
       lapor(err);
       statusPemimpin(p, "off");
       p.terhenti = true;
+      bersihkan(p);
     } finally {
+      if (p.tiketPimpin === tiket) p.tiketPimpin = null;
       p.peran = "pengikut";
+      if (aktif(p) && !p.terhenti && tiket.lepas) {
+        // Kunci direbut tab lain: turun menjadi pengikut dan antre lagi.
+        p.perluResync = true;
+        setStatus("connecting");
+        mintaKunci(p);
+      }
     }
   };
+
+  // Minta kunci pemimpin. `rebut` = steal (tanpa `signal`: peramban menolak gabungan keduanya).
+  function mintaKunci(p, rebut = false) {
+    if (p.batalKunci) p.batalKunci.abort(); // batalkan permintaan antre sebelumnya
+    const batal = rebut ? null : new AbortController();
+    const tiket = { lepas: false };
+    p.batalKunci = batal;
+    p.tiketKunci = tiket;
+    Promise.resolve()
+      .then(() => locks.request(p.nama, rebut ? { steal: true } : { signal: batal.signal },
+        () => (aktif(p) && p.tiketKunci === tiket ? pimpin(p, tiket) : undefined)))
+      .catch((err) => {
+        if (!aktif(p) || p.terhenti || (batal && batal.signal.aborted)) return; // berhenti / dibatalkan sendiri
+        if (p.tiketPimpin === tiket) {
+          // Kunci direbut saat memimpin: putuskan koneksi; `pimpin` selesai lalu antre lagi sebagai pengikut.
+          tiket.lepas = true;
+          if (p.ctrl) p.ctrl.abort();
+          if (p.bangunkan) p.bangunkan();
+          return;
+        }
+        if (p.tiketKunci !== tiket || p.peran === "pemimpin") return;
+        lapor(err); // kunci tidak tersedia → koneksi mandiri
+        pimpin(p, tiket);
+      });
+  }
 
   const stop = () => {
     const p = putaran;
     putaran = null;
     if (p) {
+      if (p.peran === "pemimpin") kirimKanal(p, { type: "leave" }); // pengikut segera meninggalkan "live"
       p.berhenti = true;
-      if (p.ctrl) p.ctrl.abort();
-      if (p.bangunkan) p.bangunkan();
-      if (p.batalKunci) p.batalKunci.abort();
-      if (p.kanal) {
-        try {
-          p.kanal.removeEventListener("message", p.dengar);
-          p.kanal.close();
-        } catch (err) {
-          lapor(err);
-        }
-        p.kanal = null;
-      }
+      bersihkan(p);
     }
     setStatus("off");
   };
 
-  const bukaKanal = () => {
+  const bukaKanal = (p) => {
     if (!locks || typeof locks.request !== "function" || typeof channelFactory !== "function") return null;
+    let auth = "";
     try {
-      return channelFactory() || null;
+      auth = (getHeaders() || {}).Authorization || "";
+    } catch (_) { /* header dibaca ulang saat menyambung */ }
+    p.nama = liveScopeName(auth);
+    try {
+      return channelFactory(p.nama) || null;
     } catch (err) {
       lapor(err);
       return null;
@@ -276,31 +368,29 @@ export function createLiveClient({
 
   const start = () => {
     if (putaran && !putaran.terhenti) return; // sudah berjalan
-    if (putaran) stop(); // terhenti karena sesi tidak sah → mulai bersih (header dibaca ulang)
+    if (putaran) stop(); // terhenti karena sesi tidak sah → mulai bersih (header & nama dihitung ulang)
     const p = {
-      berhenti: false, terhenti: false, peran: "pengikut", percobaan: 0, dimatikan: false,
-      ctrl: null, bangunkan: null, kanal: null, dengar: null, batalKunci: null,
+      berhenti: false, terhenti: false, peran: "pengikut", percobaan: 0, dimatikan: false, perluResync: false,
+      nama: "", ctrl: null, bangunkan: null, kanal: null, dengar: null, batalKunci: null, tiketKunci: null,
+      tiketPimpin: null, pengawas: null, lepasHalaman: null,
     };
     putaran = p;
     setStatus("connecting");
-    const kanal = bukaKanal();
+    const kanal = bukaKanal(p);
     if (!kanal) {
-      pimpin(p); // tanpa kunci/kanal: koneksi mandiri
+      pimpin(p, { lepas: false }); // tanpa kunci/kanal: koneksi mandiri
       return;
     }
     p.kanal = kanal;
     p.dengar = (ev) => pesanKanal(p, ev);
     kanal.addEventListener("message", p.dengar);
+    if (pageEvents && typeof pageEvents.addEventListener === "function") {
+      const pamit = () => { if (memimpin(p)) kirimKanal(p, { type: "leave" }); };
+      pageEvents.addEventListener("pagehide", pamit);
+      p.lepasHalaman = () => pageEvents.removeEventListener("pagehide", pamit);
+    }
     kirimKanal(p, { type: "query" });
-    p.batalKunci = new AbortController();
-    Promise.resolve()
-      .then(() => locks.request(LIVE_LOCK_NAME, { signal: p.batalKunci.signal }, () => (aktif(p) ? pimpin(p) : undefined)))
-      .catch((err) => {
-        // AbortError = stop() sebelum kunci diberikan. Galat lain (kunci tak tersedia) → koneksi mandiri.
-        if (!aktif(p) || p.batalKunci.signal.aborted || p.terhenti || p.peran === "pemimpin") return;
-        lapor(err);
-        pimpin(p);
-      });
+    mintaKunci(p);
   };
 
   return {
@@ -366,7 +456,8 @@ export const liveClient = createLiveClient({
   random: () => Math.random(),
   locks: typeof navigator !== "undefined" && navigator.locks && typeof navigator.locks.request === "function"
     ? navigator.locks : null,
-  channelFactory: typeof BroadcastChannel !== "undefined" ? () => new BroadcastChannel(LIVE_CHANNEL_NAME) : null,
+  channelFactory: typeof BroadcastChannel !== "undefined" ? (name) => new BroadcastChannel(name) : null,
+  pageEvents: typeof window !== "undefined" && typeof window.addEventListener === "function" ? window : null,
   reportError: (err) => {
     if (typeof console !== "undefined") console.error("[live]", err);
   },

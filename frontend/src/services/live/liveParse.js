@@ -54,7 +54,7 @@ export function createSseParser(onEvent) {
     if (!chunk) return;
     sisa += chunk;
     if (awal) {
-      if (sisa[0] === "﻿") sisa = sisa.slice(1);
+      if (sisa[0] === "\uFEFF") sisa = sisa.slice(1);
       awal = false;
     }
     // Pisahkan dulu baris yang lengkap, simpan sisanya, baru proses: galat di `onEvent` tidak mengulang baris.
