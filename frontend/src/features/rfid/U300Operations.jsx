@@ -16,6 +16,7 @@ import { Pill, SectionCard, fmtTime } from "./rfidShared";
 import U300DocSession from "./U300DocSession";
 import U300PassageList from "./U300PassageList";
 import usePolling from "./usePolling";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 import { HEALTH, PARAM_LABEL, PROTOCOL, SCENARIOS, VERDICT, errorText, reasonText } from "./u300Labels";
 
@@ -77,7 +78,10 @@ function Params({ params }) {
 
 export default function U300Operations({ device, isAdmin }) {
   const [data, setData] = useState(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");   // galat MUAT (polling/sinyal/Perbarui): dihapus muat yang berhasil
+  // Ulasan akhir I3 — galat AKSI (akui kunci, unggah profil, simulasi, dokumen gate): tetap tampil sampai ditutup atau
+  // aksi berikutnya; muat diam per sinyal & polling 10 dtk tidak menghapusnya.
+  const [aksiError, setAksiError] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [cursor, setCursor] = useState(null);
@@ -97,11 +101,12 @@ export default function U300Operations({ device, isAdmin }) {
   usePolling(async () => { if (!(await load())) throw new Error("u300"); }, { intervalMs: 10000, maxMs: 60000 }, [load]);
   useEffect(() => () => { seq.current += 1; }, [load]);
   // DS-T17 — sinyal `rfid` (lintasan, kasus, latch, transisi kesehatan): muat ulang diam; polling 10 dtk tetap.
-  useRfidLive(RFID_TOPICS.security, load);
+  // Ulasan akhir M5 — GET ini menjalankan `health.check_device` (menulis `checked_at`): jarak minimum 5 dtk.
+  useRfidLive(RFID_TOPICS.gate, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });
   const act = async (fn, done) => {
-    setBusy(true); setError("");
+    setBusy(true); setAksiError("");
     try { await fn(); if (done) setMsg(done); await load(); return true; }
-    catch (e) { setError(errorText(e)); return false; }
+    catch (e) { setAksiError(errorText(e)); return false; }
     finally { setBusy(false); }
   };
   const gate = data?.config?.logical_gates?.[0];
@@ -164,6 +169,7 @@ export default function U300Operations({ device, isAdmin }) {
         </span>
       </div>
       {error && <ErrorNotice message={error} onRetry={load} />}
+      {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError("")} testId="u300-action-error" />}
       {msg && <div className="rounded-lg bg-[#E7F7EC] px-3 py-2 text-[12px] font-semibold text-[#1B7E3B]" data-testid="u300-msg">{msg}</div>}
       <SectionCard title="Kesehatan reader" right={<Activity size={14} className="text-[#6B6B73]" />}>
         <Health rules={data?.health} />

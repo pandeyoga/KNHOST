@@ -10,6 +10,7 @@ import DecimalInput from "../../components/DecimalInput";
 import { parseDecimal } from "../../utils/decimalInput";
 import { askConfirm } from "../../services/confirmService";
 import { formatQty } from "../../utils/formatters";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "../rfid/useRfidLive";   // DS-T17 — data seketika
 
 const nf = new Intl.NumberFormat("id-ID");
@@ -68,7 +69,8 @@ export default function PendingCutsPanel({ whId }) {
     } catch (_) { /* panel utama sudah menampilkan galat */ }
   };
   useEffect(() => { loadKids(); }, [whId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useRfidLive(RFID_TOPICS.pendingCuts, (o) => Promise.all([load(o), loadKids()]));   // DS-T17 — data seketika
+  // DS-T17 — data seketika. Ulasan akhir I1 — `pending-cuts` memindai semua gudang (pemuat berat): jarak minimum 5 dtk.
+  useRfidLive(RFID_TOPICS.pendingCuts, (o) => Promise.all([load(o), loadKids()]), { minIntervalMs: LIVE_HEAVY_MIN_MS });
   const verify = async (k) => {
     setBusy(true);
     try {

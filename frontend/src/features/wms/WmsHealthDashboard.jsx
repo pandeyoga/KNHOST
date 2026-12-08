@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Activity, AlertTriangle, ClipboardCheck, PackageSearch, RefreshCw, Printer } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import PrinterStatusWidget from "../../components/PrinterStatusWidget";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "../rfid/useRfidLive";   // DS-T17 — data seketika
 
 const nf = new Intl.NumberFormat("id-ID");
@@ -29,7 +30,7 @@ export default function WmsHealthDashboard({ selectedEntity }) {
     .then((r) => { setData(r.data); setError(""); })
     .catch((e) => { if (!(opts && opts.quiet === true)) setError(e.response?.data?.detail || e.message); });
   useEffect(() => { load(); }, [selectedEntity]); // eslint-disable-line
-  useRfidLive(RFID_TOPICS.printer, load);
+  useRfidLive(RFID_TOPICS.health, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });   // ulasan akhir I1 — agregat semua lokasi
 
   const accColor = (p) => (p == null ? "#8E8E93" : p >= 100 ? "#1B7F4B" : p >= 95 ? "#FF9500" : "#C0341D");
 

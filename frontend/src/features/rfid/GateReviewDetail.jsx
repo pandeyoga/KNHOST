@@ -43,7 +43,8 @@ function Evidence({ ev }) {
 
 export default function GateReviewDetail({ caseId, onClose, onChanged }) {
   const [data, setData] = useState(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");   // galat MUAT: dihapus muat yang berhasil (juga muat diam per sinyal)
+  const [aksiError, setAksiError] = useState("");   // ulasan akhir I3 — "Ulangi transaksi" gagal: sampai ditutup/diulang
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState([]);
   const [modal, setModal] = useState(null);
@@ -51,14 +52,18 @@ export default function GateReviewDetail({ caseId, onClose, onChanged }) {
   const [modalError, setModalError] = useState("");
   const approver = canCurrent("wms", "approve");
   const url = `${API}/rfid/v2/ops/reviews/${encodeURIComponent(caseId)}`;
-  // DS-T17 — `{quiet}` (sinyal `rfid`): rincian dimuat ulang diam, hanya bila id kasus ada di sinyal (atau sinyal tanpa ids);
+  // DS-T17 — `{quiet}` (sinyal `rfid`): rincian dimuat ulang diam, hanya bila id-nya ada di sinyal (atau sinyal tanpa ids);
   // galat muat ulang diam tidak menimpa rincian yang tampil.
   const load = useCallback(async (opts) => {
     try { setData((await axios.get(url)).data); setError(""); }
     catch (e) { if (!(opts && opts.quiet === true)) setError(errorText(e)); }
   }, [url]);
   useEffect(() => { load(); }, [load]);
-  useRfidLive(RFID_TOPICS.review, load, { ids: [String(caseId)] });
+  // Ulasan akhir I2 — id kasus (hash) tidak pernah dibawa sinyal: cocokkan juga id lintasan kasus dan id dokumen sumbernya
+  // (sinyal transaksi gerbang, pindai ulang handheld). `useLive` membaca `ids` terbaru tiap sinyal.
+  const idsSinyal = [String(caseId), data?.passage,
+    ...(data?.sources || []).flatMap((s) => [s?.source_id, s?.doc_id])].filter(Boolean);
+  useRfidLive(RFID_TOPICS.review, load, { ids: idsSinyal });
   const open = data?.status === "open";
   const actionable = (data?.rolls || []).filter((r) => ["open", "rescan"].includes(r.state));
   const toggle = (key) => setPicked((p) => (p.includes(key) ? p.filter((k) => k !== key) : [...p, key]));
@@ -76,8 +81,8 @@ export default function GateReviewDetail({ caseId, onClose, onChanged }) {
     } catch (e) { setModalError(errorText(e)); } finally { setBusy(false); }
   };
   const retry = async () => {
-    setBusy(true); setError("");
-    try { await axios.post(`${url}/retry`, {}); await load(); onChanged?.(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    setBusy(true); setAksiError("");
+    try { await axios.post(`${url}/retry`, {}); await load(); onChanged?.(); } catch (e) { setAksiError(errorText(e)); } finally { setBusy(false); }
   };
   const v = VERDICT[data?.verdict] || VERDICT.UNKNOWN;
   const docs = (data?.sources || []).map((s) => s.display_ref || "dokumen").join(", ");
@@ -96,6 +101,7 @@ export default function GateReviewDetail({ caseId, onClose, onChanged }) {
       </div>
       <div className="section-body space-y-3">
         {error && <ErrorNotice message={error} onRetry={load} />}
+        {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError("")} testId="gate-review-detail-action-error" />}
         {data && (
           <>
             <p className="text-[12px] text-[#3C3C43]" data-testid="gate-review-meta">

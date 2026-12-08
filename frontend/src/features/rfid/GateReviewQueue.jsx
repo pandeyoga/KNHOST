@@ -24,7 +24,8 @@ const KINDS = [{ value: "", label: "Semua jenis" }, ...Object.entries(CASE_KIND)
 export default function GateReviewQueue({ whId, devices = [] }) {
   const [rows, setRows] = useState([]);
   const [summary, setSummary] = useState(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState("");   // galat MUAT: dihapus muat yang berhasil (polling, sinyal)
+  const [aksiError, setAksiError] = useState("");   // ulasan akhir I3 — "Muat lebih lama" gagal: sampai ditutup/diulang
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState("open");
   const [verdict, setVerdict] = useState("");
@@ -79,12 +80,12 @@ export default function GateReviewQueue({ whId, devices = [] }) {
   const loadOlder = async () => {
     const before = older.length ? olderNext : nextBefore;
     if (!before) return;
-    setOlderBusy(true);
+    setOlderBusy(true); setAksiError("");
     try {
       const r = await axios.get(`${API}/rfid/v2/ops/reviews`, { params: { ...filterParams(), before } });
       setOlder((prev) => [...prev, ...(r.data.reviews || [])]);
       setOlderNext(r.data.next_before || null);
-    } catch (e) { setError(errorText(e)); } finally { setOlderBusy(false); }
+    } catch (e) { setAksiError(errorText(e)); } finally { setOlderBusy(false); }
   };
   const shownIds = new Set(rows.map((c) => c.case_id));
   const allRows = [...rows, ...older.filter((c) => !shownIds.has(c.case_id))];
@@ -115,6 +116,7 @@ export default function GateReviewQueue({ whId, devices = [] }) {
             className="field !py-1 !px-2 text-[12px] w-auto" />
         </div>
         {error && <ErrorNotice message={error} onRetry={() => load()} />}
+        {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError("")} testId="gate-review-action-error" />}
         {!loading && allRows.length === 0 ? (
           <EmptyBox icon={ClipboardCheck} text="Tidak ada lintasan yang perlu diperiksa untuk saringan ini." />
         ) : (

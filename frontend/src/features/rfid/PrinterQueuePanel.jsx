@@ -73,23 +73,26 @@ export function PrinterHealthCards({ warehouses = [], isAdmin, onProfile }) {
 
 export function PrintJobDetail({ jobId, onClose, onChanged }) {
   const [job, setJob] = useState(null);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState("");   // galat MUAT: dihapus muat yang berhasil
+  const [aksiErr, setAksiErr] = useState("");   // ulasan akhir I3 — pratinjau gagal: sampai ditutup/diulang
   const [preview, setPreview] = useState(null);
   const [resolveRow, setResolveRow] = useState(null);
   const canApprove = canCurrent("wms", "approve");
   // DS-T17 — `{quiet}` (sinyal `rfid`): rincian dimuat ulang diam hanya bila id job ada di sinyal (atau sinyal tanpa ids);
-  // galatnya tidak menimpa rincian yang sudah tampil.
+  // galatnya tidak menimpa rincian yang sudah tampil. Ulasan akhir M3 — juga sesi verifikasi terakhir job ini
+  // (`/rfid/verify-sessions/{sid}/…` membawa `ids=[sid]`).
   const load = useCallback(async (opts) => {
     try { setJob((await axios.get(`${API}/rfid/print-jobs/${jobId}`)).data); setErr(""); }
     catch (e) { if (!(opts && opts.quiet === true)) setErr(e); }
   }, [jobId]);
   useEffect(() => { load(); }, [load]);
-  useRfidLive(RFID_TOPICS.printer, load, { ids: [String(jobId)] });
+  useRfidLive(RFID_TOPICS.printer, load, { ids: [String(jobId), job?.last_verify?.session_id].filter(Boolean) });
   const showPreview = async (it) => {
+    setAksiErr("");
     try {
       const { data } = await axios.post(`${API}/rfid/printers/label-preview`, { job_id: jobId, item_id: it.item_id });
       setPreview({ ...data, roll_no: it.roll_no });
-    } catch (e) { setErr(e); }
+    } catch (e) { setAksiErr(e); }
   };
   if (err && !job) return <ErrorNotice message={err} onRetry={load} />;
   if (!job) return <div className="p-4 text-[12px] text-[#6B6B73]">Memuat job…</div>;
@@ -106,6 +109,7 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
     <SectionCard testId="print-job-detail" title={`${job.job_number} — ${KIND_LABEL[job.kind] || job.kind} · ${job.item_count} label`}
       right={<button type="button" className="secondary-button !py-1 text-[11px]" onClick={onClose} data-testid="print-job-detail-close">Tutup</button>}>
       {err && <ErrorNotice message={err} onRetry={load} />}
+      {aksiErr && <ErrorNotice message={aksiErr} onDismiss={() => setAksiErr("")} testId="print-job-action-error" />}
       <div className="grid gap-2 text-[12px] sm:grid-cols-3" data-testid="print-job-dims">
         <div className="rounded-lg bg-[#F7F7F9] p-2"><div className="text-[10.5px] text-[#6B6B73]">Status job</div>
           <Pill color={jc} testId="print-job-status">{jl}</Pill><div className="mt-1 text-[11px]">{jobProgress(job)}</div></div>

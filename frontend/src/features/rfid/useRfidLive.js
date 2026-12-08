@@ -8,13 +8,16 @@
 import { useCallback, useRef } from "react";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";
 
-/** Topik per layar (sama dengan tabel Task 17). `handheld` = tulis tag/perangkat dari C5; `inventory` = status roll/stok. */
+/** Topik per layar (sama dengan tabel Task 17). `handheld` = tulis tag/perangkat dari C5; `inventory` = status roll/stok.
+ *  Pemuat BERAT (daftar ≥ 500 baris, agregasi, GET yang menulis) wajib `minIntervalMs: LIVE_HEAVY_MIN_MS` (ulasan akhir I1). */
 export const RFID_TOPICS = {
   tags: ["rfid", "handheld", "inventory"],      // Tag & Cetak, Cetak & Verifikasi
-  printer: ["rfid"],                            // antrean printer, rincian job, widget status, dasbor kesehatan
-  gate: ["rfid"],                               // monitor/kios/lampu/riwayat lintasan
+  printer: ["rfid"],                            // antrean printer, rincian job, widget status printer
+  gate: ["rfid"],                               // monitor/kios/lampu/riwayat lintasan, operasi U300
   review: ["rfid"],                             // antrean & rincian kasus periksa
-  security: ["rfid"],                           // insiden, operasi U300, lokasi
+  security: ["rfid"],                           // insiden & laporan susut (Keamanan)
+  locations: ["rfid"],                          // lokasi tag & pembaca area
+  health: ["rfid"],                             // dasbor kesehatan gudang (insiden, gate, printer, perangkat)
   devices: ["rfid", "handheld"],                // HH4: /api/handheld/devices mengubah rfid_devices
   cycleCount: ["rfid", "cycle-count"],          // sapu RFID
   pendingCuts: ["rfid", "inventory"],           // potong tertunda
@@ -30,6 +33,8 @@ export function useRfidLive(topics, onChange, opsi = {}) {
  * dengan `useCallback`), `terapkan(data, turn)` memasangnya ke state — hanya dipanggil bila giliran masih yang terbaru.
  * `load(opts)`: `opts.quiet === true` (sinyal) → tanpa `setBusy(true)`, galat tidak ditampilkan; selain itu (klik, mount,
  * aksi) = muat biasa dengan spinner & galat. Mengembalikan promise (dihitung "sedang memuat" oleh `useLive`).
+ * `setError` = galat MUAT saja (dihapus muat yang berhasil, juga muat diam). Galat AKSI disimpan di state terpisah
+ * yang hanya dihapus pengguna (tutup) atau aksi berikutnya — ulasan akhir I3.
  */
 export function useTurnLoader(ambil, terapkan, { setBusy, setError, formatError } = {}) {
   const giliran = useLoadTurn();

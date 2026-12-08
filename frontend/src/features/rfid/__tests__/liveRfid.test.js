@@ -336,6 +336,7 @@ describe("Tag & cetak (S1-S2), potong tertunda, kesehatan printer (S20-S21, S32)
     pasangRute({ "/api/inventory/pending-cuts": () => ok({ items: [] }), "/api/inventory/cut-children-unverified": () => ok({ items: [] }) });
     await mount(<PendingCutsPanel whId="wh1" />);
     await harusMuatUlang("/api/inventory/pending-cuts", ["rfid"]);
+    await maju(5000);   // ulasan akhir I1 — pemuat berat: jarak minimum 5 dtk antar-muat ulang sinyal
     await harusMuatUlang("/api/inventory/pending-cuts", ["inventory"]);
   });
 

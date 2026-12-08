@@ -10,6 +10,7 @@ import { Stat, EmptyBox, Pill, SectionCard, RfidHeader, fmtTime, useWarehouses }
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 import { liveLimit, useLoadTurn } from "../../hooks/useLiveList";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
 const STATE_COLOR = { tracked: "green", unseen: "gray", drift: "red" };
@@ -55,7 +56,7 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
     } finally { if (turn.end()) setLoading(false); }
   };
   useEffect(() => { load(); }, [whId, selectedEntity]); // eslint-disable-line
-  useRfidLive(RFID_TOPICS.security, load);
+  useRfidLive(RFID_TOPICS.locations, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });   // ulasan akhir I1 — ≤ 2.000 baris
 
   const loadMore = async () => {   // FIX-7 (B3b LST-01) — dulu 1.000 tag tanpa tanda
     setMoreBusy(true);

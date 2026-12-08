@@ -9,6 +9,7 @@ import { Pill, SectionCard, fmtTime, EmptyBox } from "./rfidShared";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-5 (B3b LST-01)
 import { useLoadTurn } from "../../hooks/useLiveList";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
 const SEV = { high: ["red", "Tinggi"], medium: ["orange", "Sedang"] };
@@ -49,7 +50,8 @@ export default function RfidSecurityPanel({ whId, selectedEntity }) {
     } finally { turn.end(); }
   };
   useEffect(() => { load(); }, [whId, statusFilter, selectedEntity]); // eslint-disable-line
-  useRfidLive(RFID_TOPICS.security, load);
+  // Ulasan akhir I1 — laporan susut = agregasi 30 hari (pemuat berat): jarak minimum 5 dtk antar-muat ulang sinyal.
+  useRfidLive(RFID_TOPICS.security, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });
 
   const act = async (inc, action) => {
     setBusy(true); setError("");

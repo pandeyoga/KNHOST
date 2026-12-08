@@ -13,6 +13,7 @@ import { ITEM_STATUS, JOB_STATUS, jobProgress } from "./printerLabels";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import ListLimitNote from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
 import { liveLimit, useLoadTurn } from "../../hooks/useLiveList";
+import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
 export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }) {
@@ -56,9 +57,8 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
   };
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const muatJobAktif = async (signal) => {
-    const ids = signal && Array.isArray(signal.ids) ? signal.ids : [];
-    if (!activeJob || busy || (ids.length && !ids.includes(activeJob.id))) return;
+  const muatJobAktif = async () => {
+    if (!activeJob || busy) return;
     const id = activeJob.id;
     try {
       const { data } = await axios.get(`${API}/rfid/print-jobs/${id}`);
@@ -67,7 +67,10 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
       setActiveJob((cur) => (cur && cur.id === id ? data : cur));
     } catch { /* biarkan rincian lama */ }
   };
-  useRfidLive(RFID_TOPICS.tags, (o) => Promise.all([load(o), muatJobAktif(o.signal)]));
+  // Ulasan akhir I1 — daftar (≤ 2.000 roll + job) = pemuat berat: jarak minimum 5 dtk. Rincian job aktif (1 GET ringan)
+  // berlangganan sendiri tanpa jarak: hanya bila id job ada di sinyal (atau sinyal tanpa ids).
+  useRfidLive(RFID_TOPICS.tags, load, { minIntervalMs: LIVE_HEAVY_MIN_MS });
+  useRfidLive(RFID_TOPICS.tags, muatJobAktif, { ids: activeJob ? [activeJob.id] : [], enabled: !!activeJob });
   const metaOf = (d, shown) => (d && d.total !== undefined ? { total: d.total, truncated: shown < d.total, shown, skip: 0 } : null);
   // FIX-7 (B3b LST-01) — dulu 500 roll / 100 job tanpa tanda; kini "Muat berikutnya" dari server.
   const loadMore = async (kind) => {
