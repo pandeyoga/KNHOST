@@ -944,8 +944,11 @@ Rincian job cetak dan rincian kasus periksa memakai `ids` (muat ulang hanya bila
   - B membuka antrean printer; A membuat job cetak → baris muncul di B ≤ 2 dtk;
   - pengguna PT lain di layar RFID gudang yang sama **ikut** berubah (gudang bersama), pengguna di layar lonceng PT lain
     tidak menerima notifikasi PT ini.
-- [ ] **Step 2:** Uji beban kecil: 20 lintasan simulasi berturut-turut → jumlah sinyal ≤ 2 per lintasan (lihat
-  `/api/live/status`), tanpa overflow.
+- [ ] **Step 2:** Uji beban kecil: 20 lintasan simulasi berturut-turut → jumlah sinyal ≤ 3 per lintasan (dibuka,
+  ditutup, transaksi) + 1 per dokumen sumber tambahan (lihat `/api/live/status` per jenis), tanpa overflow. (Diubah
+  ulasan akhir perluasan I4: sinyal "lintasan dibuka" dari spec §13 menambah satu per lintasan.)
+  Sertakan satu lintasan gerbang OUT dengan SJ (pemetaan shipment).
+  Jalankan juga `backend/tests/test_prep_h_gate_worker.py` dan pastikan tidak ada "Task was destroyed but it is pending".
 - [ ] **Step 3:** `tests_mem` berkas DS1–DS6 + berkas RFID/gate yang mengimpor modul yang diubah; jest `rfid wms live`;
   gate `--quick` di tumpukan terisolasi (putusan 21); catat di `2026-12-08-data-seketika-bukti.md` §8.
 - [ ] **Step 4:** Commit `[DS-T19] Bukti perluasan RFID seketika`.
