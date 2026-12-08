@@ -71,6 +71,13 @@ public final class Snapshot {
     public JSONObject registration() { return raw.optJSONObject("registration"); }
     public JSONObject task() { return raw.optJSONObject("task"); }
 
+    /** Ulasan akhir T18-b — banner "sesi tidak berjalan" hanya saat KABAR baru: sesi kini tertutup dan sebelumnya belum
+     *  ada snapshot, masih berjalan, atau status tertutupnya lain. Muat ulang diam dengan status sama tidak memunculkannya lagi. */
+    public static boolean closedNews(Snapshot before, Snapshot after) {
+        if (after == null || !after.closed) return false;
+        return before == null || !before.closed || !before.status.equals(after.status);
+    }
+
     /** Umur snapshot (jam) terhadap jam server perkiraan. */
     public double ageHours(long nowMs) {
         long at = Json.time(snapshotAt);

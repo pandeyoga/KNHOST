@@ -326,42 +326,139 @@ public final class LiveTest {
     // ── Tulis Tag & Pendaftaran ikut sinyal (Task 18): aturan muat-ulang-diam + tunda saat radio menulis ──
     static JSONObject sig(String json) { return new JSONObject(json); }
 
+    static final long GAP = LiveReload.MIN_GAP_MS;
+
+    /** Jam & penjadwal tiruan: waktu maju manual; tiap {@code after(ms)} dicatat (Android: Handler.postDelayed). */
+    static final class Jam implements LiveReload.Clock, LiveReload.Timer {
+        long t = 1_000_000L;
+        final List<Long> jadwal = new ArrayList<>();
+        public long now() { return t; }
+        public void after(long delayMs) { jadwal.add(delayMs); }
+        void maju(long ms) { t += ms; }
+    }
+
     static void reloadGate() {
-        LiveReload tag = new LiveReload("inventory", "handheld", "rfid");
+        Jam j = new Jam();
+        LiveReload tag = LiveReload.tagWrite(j, j);
         check(tag.onSignal(sig("{\"topics\":[\"inventory\"]}"), false), "tulis tag: topik inventory → muat sekarang");
-        check(!tag.finish(), "tulis tag: muat selesai tanpa susulan");
-        check(tag.onSignal(sig("{\"topics\":[\"wms\",\"rfid\"]}"), false) && !tag.finish(), "tulis tag: topik rfid (di antara topik lain) → muat");
-        check(tag.onSignal(sig("{\"topics\":[\"handheld\"]}"), false) && !tag.finish(), "tulis tag: topik handheld → muat");
+        check(!tag.finish(false), "tulis tag: muat selesai tanpa susulan");
+        j.maju(GAP);
+        check(tag.onSignal(sig("{\"topics\":[\"wms\",\"rfid\"]}"), false) && !tag.finish(false), "tulis tag: topik rfid (di antara topik lain) → muat");
+        j.maju(GAP);
+        check(!tag.onSignal(sig("{\"topics\":[\"handheld\"]}"), false), "tulis tag: topik handheld saja TIDAK memuat (ulasan akhir M1: tulis tag kini membawa rfid)");
         check(!tag.onSignal(sig("{\"topics\":[\"outbound\"]}"), false) && !tag.release(false), "tulis tag: topik lain diabaikan (dan tidak menunda apa pun)");
         check(!tag.onSignal(sig("{\"topics\":[\"presence\"]}"), false) && !tag.onSignal(sig("{}"), false), "tulis tag: presence-saja / tanpa topik diabaikan");
+        check(j.jadwal.isEmpty(), "sinyal yang diabaikan tidak menjadwalkan jam");
 
         // sinyal saat radio menulis → tidak memuat; sesudah selesai → tepat 1 muat
         check(!tag.onSignal(sig("{\"topics\":[\"inventory\"]}"), true), "saat menulis: sinyal inventory TIDAK memuat");
-        check(!tag.onSignal(sig("{\"topics\":[\"rfid\"]}"), true) && !tag.onSignal(sig("{\"topics\":[\"handheld\"]}"), true), "saat menulis: sinyal susulan juga tidak memuat");
+        check(!tag.onSignal(sig("{\"topics\":[\"rfid\"]}"), true) && !tag.onSignal(sig("{\"topics\":[\"inventory\",\"wms\"]}"), true), "saat menulis: sinyal susulan juga tidak memuat");
         check(!tag.release(true), "masih menulis: ditunda terus");
         check(tag.release(false), "selesai menulis: 1 muat");
         check(!tag.release(false), "selesai menulis: tidak dua kali (satu muat untuk banyak sinyal)");
-        check(!tag.finish(), "muat tertunda selesai tanpa susulan");
+        check(!tag.finish(false), "muat tertunda selesai tanpa susulan");
 
-        // sinyal saat muat berjalan → digabung jadi 1 susulan
+        // sinyal saat muat berjalan → digabung jadi 1 susulan (muat lama ≥ jarak → susulan langsung)
+        j.maju(GAP);
         check(tag.onSignal(sig("{\"topics\":[\"inventory\"]}"), false), "muat berjalan: dimulai");
         check(!tag.onSignal(sig("{\"topics\":[\"inventory\"]}"), false) && !tag.onSignal(sig("{\"topics\":[\"rfid\"]}"), false), "muat berjalan: sinyal susulan digabung");
-        check(tag.finish() && !tag.finish(), "muat berjalan: tepat satu muat susulan");
+        j.maju(GAP);
+        check(tag.finish(false) && !tag.finish(false), "muat berjalan: tepat satu muat susulan");
 
         // resync (sambung ulang) = muat menyeluruh, aturan tunda sama
+        j.maju(GAP);
         check(!tag.onResync(true) && tag.release(false) && !tag.release(false), "resync saat menulis: ditunda, lalu 1 muat");
-        tag.finish();
+        tag.finish(false);
+        j.maju(GAP);
         check(tag.onResync(false), "resync saat diam: muat");
-        tag.finish();
+        tag.finish(false);
+        check(j.jadwal.isEmpty(), "tanpa sinyal di dalam jarak: tidak ada jam");
 
-        LiveReload reg = new LiveReload("handheld", "registration");
+        LiveReload reg = LiveReload.registration(j, j);
         check(reg.onSignal(sig("{\"topics\":[\"handheld\"],\"ids\":[\"rs_1\"]}"), false), "pendaftaran: topik handheld → muat");
-        reg.finish();
+        reg.finish(false);
+        j.maju(GAP);
         check(!reg.onSignal(sig("{\"topics\":[\"inventory\"]}"), false) && !reg.onSignal(sig("{\"topics\":[\"rfid\"]}"), false), "pendaftaran: inventory/rfid tidak ikut");
         check(!reg.onSignal(sig("{\"topics\":[\"handheld\"]}"), true) && reg.release(false), "pendaftaran: saat menulis ditunda, sesudahnya 1 muat");
-        reg.finish();
+        reg.finish(false);
+        j.maju(GAP);
         check(reg.onSignal(sig("{\"topics\":[\"registration\"]}"), false), "pendaftaran: topik registration → muat");
-        reg.finish();
+        reg.finish(false);
+
+        reloadGap();
+        closedBanner();
+    }
+
+    // ── Ulasan akhir M1 / T18-a: jarak minimum 3 dtk antar-muat ulang; batal konfirmasi menjalankan muat tertunda ──
+    static void reloadGap() {
+        JSONObject inv = sig("{\"topics\":[\"inventory\"]}"), rfid = sig("{\"topics\":[\"rfid\"]}");
+        check(GAP == 3000L, "jarak minimum muat ulang C5 = 3 dtk (konstanta bernama)");
+        Jam j = new Jam();
+        LiveReload tag = LiveReload.tagWrite(j, j);
+        check(tag.onSignal(inv, false), "jarak: sinyal pertama sesudah sepi → muat segera");
+        j.maju(300);
+        check(!tag.finish(false), "jarak: muat pertama selesai");
+        j.maju(200);
+        check(!tag.onSignal(inv, false), "jarak: sinyal ke-2 (0,5 dtk) tidak memuat segera");
+        j.maju(400);
+        check(!tag.onSignal(rfid, false), "jarak: sinyal ke-3 (0,9 dtk) juga tidak");
+        check(j.jadwal.size() == 1 && j.jadwal.get(0) == 2500L, "jarak: SATU jam ke ujung jarak (sisa 2,5 dtk), bukan satu per sinyal");
+        j.maju(2100);
+        check(tag.onTick(false), "jarak: dua sinyal dalam 1 dtk → tepat 1 muat di ujung jarak");
+        check(!tag.finish(false) && j.jadwal.size() == 1, "jarak: tanpa susulan, tanpa jam baru");
+
+        // susulan (sinyal saat muat berjalan) juga dijarakkan
+        j.maju(GAP);
+        check(tag.onSignal(inv, false), "jarak: muat dimulai");
+        j.maju(200);
+        check(!tag.onSignal(inv, false), "jarak: sinyal saat muat berjalan digabung");
+        j.maju(300);
+        check(!tag.finish(false) && j.jadwal.size() == 2 && j.jadwal.get(1) == 2500L, "jarak: susulan ditunda ke ujung jarak (bukan langsung)");
+        j.maju(2500);
+        check(tag.onTick(false) && !tag.finish(false), "jarak: susulan berjalan di ujung jarak");
+
+        // jam berbunyi saat radio menulis → menunggu selesai menulis
+        j.maju(500);
+        check(!tag.onSignal(inv, false), "jarak: sinyal di dalam jarak dijadwalkan");
+        j.maju(2500);
+        check(!tag.onTick(true), "jarak: jam berbunyi saat menulis → tidak memuat");
+        check(tag.release(false), "jarak: selesai menulis → 1 muat");
+        tag.finish(false);
+
+        // muat selesai saat menulis: susulan menunggu selesai menulis
+        j.maju(GAP);
+        check(tag.onSignal(inv, false) && !tag.onSignal(inv, false), "muat berjalan + susulan");
+        j.maju(GAP);
+        check(!tag.finish(true), "muat selesai saat radio menulis: susulan ditunda");
+        check(tag.release(false) && !tag.finish(false), "selesai menulis: susulan berjalan sekali");
+
+        // T18-a: sinyal selama meminta kode ERP (busy) → ERP menerima (busy=false, dialog konfirmasi) → operator Batal →
+        // liveFlush → muat tertunda berjalan tanpa menunggu sinyal berikutnya
+        j.maju(GAP);
+        int jam0 = j.jadwal.size();
+        check(!tag.onSignal(rfid, true), "batal konfirmasi: sinyal saat meminta kode ERP ditunda");
+        check(tag.release(false), "batal konfirmasi: liveFlush → muat tertunda segera");
+        check(!tag.finish(false) && j.jadwal.size() == jam0, "batal konfirmasi: tepat 1 muat, tanpa jam");
+        // flush di dalam jarak → dijadwalkan ke ujung jarak (tidak dibuang)
+        j.maju(1000);
+        check(!tag.onSignal(rfid, true) && !tag.release(false), "flush di dalam jarak: tidak segera");
+        check(j.jadwal.size() == jam0 + 1 && j.jadwal.get(jam0) == 2000L, "flush di dalam jarak: jam ke ujung jarak");
+        j.maju(2000);
+        check(tag.onTick(false) && !tag.finish(false), "flush di dalam jarak: dimuat di ujung jarak");
+    }
+
+    // ── Ulasan akhir T18-b: banner "sesi tertutup" hanya saat status berubah, bukan tiap muat diam ──
+    static Snapshot sesi(String status, boolean closed) {
+        return new Snapshot(new JSONObject().put("kind", "registration").put("doc_id", "rs_1").put("status", status)
+                .put("status_label", status).put("closed", closed));
+    }
+
+    static void closedBanner() {
+        check(Snapshot.closedNews(sesi("running", false), sesi("closed", true)), "banner: berjalan → tertutup → tampil");
+        check(!Snapshot.closedNews(sesi("closed", true), sesi("closed", true)), "banner: muat diam dengan status tertutup sama → tidak dimunculkan ulang");
+        check(Snapshot.closedNews(sesi("paused", true), sesi("cancelled", true)), "banner: status tertutup berubah → tampil lagi");
+        check(!Snapshot.closedNews(sesi("closed", true), sesi("running", false)), "banner: sesi berjalan lagi → tidak");
+        check(Snapshot.closedNews(null, sesi("closed", true)), "banner: tanpa snapshot sebelumnya → tampil");
     }
 
     /** ScanActivity tidak diubah: ia memuat ulang bila id dokumen yang terbuka ada di "ids" sinyal. Uji: sinyal bergaya Task 16

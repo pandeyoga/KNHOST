@@ -59,7 +59,11 @@ public final class RegistrationActivity extends BaseActivity {
     private String sid;
     private Snapshot snap;
     private boolean system, busy;
-    private final LiveReload live = new LiveReload("handheld", "registration");
+    /** Jam ujung jarak muat ulang (LiveReload.MIN_GAP_MS) → {@link #liveTick()}. */
+    private final Runnable liveTicker = this::liveTick;
+    /** Sesi mengikuti sinyal ERP: ditunda selama menulis/membaca tag, paling sering sekali per 3 dtk (ulasan akhir M1). */
+    private final LiveReload live = LiveReload.registration(android.os.SystemClock::uptimeMillis,
+            ms -> { app.main.removeCallbacks(liveTicker); app.main.postDelayed(liveTicker, ms); });
     private long lastTrigger;
     private final RegistrationForm form = new RegistrationForm();
     private JSONArray bins = new JSONArray(), owners = new JSONArray(), products = new JSONArray();
@@ -650,17 +654,28 @@ public final class RegistrationActivity extends BaseActivity {
     private void liveFlush() { if (app.online && snap != null && live.release(busy)) liveLoad(); }
 
     private void liveLoad() {
-        if (isFinishing()) { live.finish(); return; }
+        if (isFinishing()) { live.finish(busy); return; }
         bg(() -> app.api.expected("registration", sid, false, 5000), raw -> {
             app.store.putSnapshot("registration", sid, raw.toString(), System.currentTimeMillis());
+            Snapshot before = snap;
             snap = new Snapshot(raw);
             bar.title.setText("Daftar Awal · " + (snap.number.isEmpty() ? sid : snap.number));
             updateHeaderSub();
             renderRecent();
-            if (snap.closed) banner.show(Ui.TONE_BAD, "Sesi ini tidak berjalan (" + snap.statusLabel + ") — roll baru tidak akan diterima ERP.");
+            // Ulasan akhir T18-b — hanya saat status berubah (muat diam berikutnya tidak memunculkannya lagi).
+            if (Snapshot.closedNews(before, snap)) banner.show(Ui.TONE_BAD, "Sesi ini tidak berjalan (" + snap.statusLabel + ") — roll baru tidak akan diterima ERP.");
             updateMain();
-            if (live.finish()) liveLoad();
-        }, e -> { if (live.finish()) liveLoad(); });
+            if (live.finish(busy)) liveLoad();
+        }, e -> { if (live.finish(busy)) liveLoad(); });
+    }
+
+    /** Ujung jarak minimum: muat ulang yang digabung. onTick SELALU dipanggil (melepas jam); luring → muat dibatalkan. */
+    private void liveTick() { if (live.onTick(busy)) { if (app.online && snap != null) liveLoad(); else live.finish(busy); } }
+
+    @Override
+    protected void onDestroy() {
+        if (app != null) app.main.removeCallbacks(liveTicker);
+        super.onDestroy();
     }
 
     private void readTag() {

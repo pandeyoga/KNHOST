@@ -34,8 +34,12 @@ public final class TagWriteActivity extends BaseActivity {
     private JSONObject roll, write;
     private WriteFlow.Result lastFail;
     private boolean busy;
-    /** Daftar roll belum bertag mengikuti sinyal ERP (inventaris/handheld/rfid); ditunda selama menulis (busy) lalu dimuat sekali. */
-    private final LiveReload live = new LiveReload("inventory", "handheld", "rfid");
+    /** Jam ujung jarak muat ulang (LiveReload.MIN_GAP_MS) → {@link #liveTick()}. */
+    private final Runnable liveTicker = this::liveTick;
+    /** Daftar roll belum bertag mengikuti sinyal ERP (rfid/inventaris); ditunda selama menulis (busy) lalu dimuat sekali;
+     *  paling sering sekali per 3 dtk (ulasan akhir M1). */
+    private final LiveReload live = LiveReload.tagWrite(android.os.SystemClock::uptimeMillis,
+            ms -> { app.main.removeCallbacks(liveTicker); app.main.postDelayed(liveTicker, ms); });
     private JSONArray untaggedRows;
     private TextView listLink;
     private android.app.AlertDialog pickDlg;
@@ -201,9 +205,18 @@ public final class TagWriteActivity extends BaseActivity {
     protected void onLiveResync() { if (app.online && live.onResync(busy)) liveLoad(); }
 
     private void liveLoad() {
-        if (isFinishing()) { live.finish(); return; }
-        bg(() -> app.api.untagged(""), res -> { setUntagged(res.optJSONArray("rolls")); if (live.finish()) liveLoad(); },
-                e -> { if (live.finish()) liveLoad(); });
+        if (isFinishing()) { live.finish(busy); return; }
+        bg(() -> app.api.untagged(""), res -> { setUntagged(res.optJSONArray("rolls")); if (live.finish(busy)) liveLoad(); },
+                e -> { if (live.finish(busy)) liveLoad(); });
+    }
+
+    /** Ujung jarak minimum: muat ulang yang digabung. onTick SELALU dipanggil (melepas jam); luring → muat dibatalkan. */
+    private void liveTick() { if (live.onTick(busy)) { if (app.online) liveLoad(); else live.finish(busy); } }
+
+    @Override
+    protected void onDestroy() {
+        if (app != null) app.main.removeCallbacks(liveTicker);
+        super.onDestroy();
     }
 
     /** Dipanggil setiap kali menulis selesai/batal: muat tertunda (bila ada) berjalan sekali. */
@@ -228,8 +241,9 @@ public final class TagWriteActivity extends BaseActivity {
             }
             write = res.optJSONObject("write");
             banner.show(Ui.TONE_INFO, "Kode tag siap. Pastikan tag menempel di roll.");
+            // Ulasan akhir T18-a — Batal: muat tertunda (sinyal selama meminta kode) berjalan sekarang.
             Ui.confirm(this, "Tulis ke tag sekarang?", "Pastikan tag SUDAH menempel di roll " + Json.str(roll, "roll_no")
-                    + " dan hanya tag itu yang dekat dengan alat (±5–10 cm).", "Tulis sekarang", this::runWrite);
+                    + " dan hanya tag itu yang dekat dengan alat (±5–10 cm).", "Tulis sekarang", this::runWrite, this::liveFlush);
         }, e -> { busy = false; writeBtn.enabled(true); banner.show(Ui.TONE_BAD, "Membuat kode tag perlu sambungan ke ERP. " + friendly(e)); liveFlush(); });
     }
 

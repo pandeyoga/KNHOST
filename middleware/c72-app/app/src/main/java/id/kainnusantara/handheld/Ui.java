@@ -657,6 +657,14 @@ final class Ui {
         new AlertDialog.Builder(a).setTitle(title).setMessage(msg).setPositiveButton(yes, (d, w) -> onYes.run()).setNegativeButton("Batal", null).show();
     }
 
+    /** Seperti {@link #confirm(Activity, String, String, String, Runnable)}, plus {@code onNo} saat Batal / ditutup (kembali,
+     *  ketuk di luar) — tepat salah satu dari keduanya berjalan. */
+    static void confirm(Activity a, String title, String msg, String yes, Runnable onYes, Runnable onNo) {
+        if (a.isFinishing()) { onNo.run(); return; }
+        new AlertDialog.Builder(a).setTitle(title).setMessage(msg).setPositiveButton(yes, (d, w) -> onYes.run())
+                .setNegativeButton("Batal", (d, w) -> onNo.run()).setOnCancelListener(d -> onNo.run()).show();
+    }
+
     static void notice(TextView t, String glyph, String msg, int color) {
         t.setText(glyph + "  " + msg);
         t.setTextColor(color);
