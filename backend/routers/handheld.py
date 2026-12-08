@@ -209,8 +209,10 @@ async def live(request: Request, topics: str = ""):
     async def reauth() -> Optional[List[str]]:
         try:
             return (await core.context(request)).entity_ids
-        except HTTPException:
-            return None
+        except HTTPException as exc:
+            if exc.status_code in (401, 403):   # kunci/perangkat atau sesi operator ditolak → `bye auth`
+                return None
+            raise                               # galat lain bukan soal sesi → `bye restart`, klien menyambung ulang
 
     return live_stream.live_response(request, user_id=ctx.user["id"], entities=ctx.entity_ids, kind="handheld",
                                      topics=topics, reauth=reauth)

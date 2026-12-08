@@ -12,8 +12,13 @@ antrean (`close_all`, antrean penuh) → `bye` dengan `closed_reason`. Pelanggan
 membatalkan generator), dan sekali lagi oleh jawaban HTTP bila generator tidak sempat berjalan.
 
 Saklar mati: env `KN_LIVE=0` (dibaca tiap permintaan) → jawaban hanya `bye disabled`, tanpa pelanggan.
+
+Berhenti: uvicorn menunggu semua koneksi selesai sebelum berhenti, sedangkan aliran SSE tidak pernah selesai sendiri.
+Tanpa kait, `--reload` menggantung selama satu tab memegang `/api/live` dan restart produksi menunggu SIGKILL (lifespan
+shutdown terlewat). Karena itu `Server.handle_exit` uvicorn dibungkus saat modul dimuat (`_pasang_kait_uvicorn`).
 """
 import asyncio
+import functools
 import json
 import logging
 import os
@@ -138,7 +143,52 @@ def live_response(request: Request, *, user_id: str, entities: Iterable[str], ki
     """Jawaban satu koneksi SSE untuk pengguna yang sudah diautentikasi pemanggil (cakupan awal = `entities`)."""
     if not enabled():
         return sse_response(_hanya_bye("disabled"))
+    if _berhenti:   # sinyal berhenti sudah diterima: jangan menambah koneksi yang menahan proses
+        return sse_response(_hanya_bye("restart"))
     sub = bus.subscribe(user_id, entities, kind=kind, topics=parse_topics(topics))
     gen = sse_events(sub, last_event_id=last_event_id(request), reauth=reauth,
                      heartbeat_s=HEARTBEAT_S, reauth_s=REAUTH_S)   # dibaca saat dipanggil (uji menimpa REAUTH_S)
     return sse_response(gen, sub)
+
+
+# ─── Berhenti bersama uvicorn ────────────────────────────────────────────────
+_berhenti = False
+
+
+def tutup_karena_berhenti() -> None:
+    """Sinyal berhenti diterima: koneksi baru langsung `bye restart`, dan `bus.close_all("restart")` dijadwalkan di loop
+    yang berjalan lewat `call_soon_threadsafe` (aman dari penangan sinyal loop maupun `signal.signal` di Windows)."""
+    global _berhenti
+    _berhenti = True
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return   # tanpa loop berjalan tidak ada aliran yang bisa terbuka
+    loop.call_soon_threadsafe(lambda: loop.create_task(bus.close_all("restart")))
+
+
+def _pasang_kait_uvicorn() -> None:
+    """Bungkus `uvicorn.server.Server.handle_exit` sekali (aman bila modul dimuat ulang): tutup semua aliran, lalu
+    penangan asli tetap berjalan. Uvicorn memuat aplikasi sebelum `install_signal_handlers()`, jadi tambalan tingkat
+    kelas ini yang terpasang sebagai penangan SIGINT/SIGTERM. Tanpa uvicorn: tidak melakukan apa pun."""
+    try:
+        from uvicorn.server import Server
+    except Exception:  # noqa: BLE001 — uvicorn tidak terpasang / alat lain
+        return
+    asli = Server.handle_exit
+    if getattr(asli, "_kn_live_tutup", False):
+        return
+
+    @functools.wraps(asli)
+    def handle_exit(self, sig, frame):
+        try:
+            tutup_karena_berhenti()
+        except Exception:  # noqa: BLE001 — berhenti tidak boleh gagal karena saluran SSE
+            logger.warning("[live] gagal menutup aliran saat berhenti", exc_info=True)
+        return asli(self, sig, frame)
+
+    handle_exit._kn_live_tutup = True
+    Server.handle_exit = handle_exit
+
+
+_pasang_kait_uvicorn()

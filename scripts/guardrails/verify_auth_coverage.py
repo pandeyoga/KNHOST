@@ -9,6 +9,7 @@ Aturan (STATIK, tidak butuh backend):
   Tiap `@router.<method>("<path>")` di backend/routers/*.py harus — baik langsung di badannya,
   ATAU via helper lokal (`_xxx(request)`) yang di dalamnya menegakkan auth — memanggil ENFORCER:
     - KERAS : require_permission | require_any_permission | require_role   (login + otorisasi)
+              | core.context | core.kind_context   (konteks kerja handheld, `routers/handheld.py`)
     - LUNAK : current_user | entity_ctx              (minimal login) — sah HANYA bila TIDAK
               ditelan try/except (menelan = 401 di-swallow → bocor, spt list_products).
   Delegasi ke helper lokal ditelusuri transitif (mis. /hr/kpi/me → _my_kpi → _emp_for_user →
@@ -35,8 +36,17 @@ Akibat kelas cacat ini dua arah dan keduanya buruk:
      refactor, endpoint benar-benar tanpa auth pun tetap dinilai LUNAK-lolos.
 
 Supaya perbaikan ini tak pernah "membutakan" penjaga lagi, ditambahkan `--self-test`
-(bukti-merah): 8 kasus sintetis membuktikan penjaga masih MENUDUH endpoint tanpa auth
-dan tetap menerima ketiga enforcer keras.
+(bukti-merah): kasus sintetis membuktikan penjaga masih MENUDUH endpoint tanpa auth
+dan tetap menerima enforcer keras.
+
+CATATAN 2026-12-08 (DS-T4 — konteks handheld di daftar KERAS)
+-------------------------------------------------------------
+Rute kerja handheld memanggil `core.context(request)` / `core.kind_context(request, kind)`
+(`from services import handheld_core as core`). Keduanya menegakkan kunci perangkat
+(`X-Device-Key`, 401 bila kosong/tak dikenal) DAN sesi operator (`current_user`, 401) di modul
+lain — pemindai statik ini tidak menelusuri lintas modul, sehingga 22 rute handheld dulu
+dituduh palsu. Hanya bentuk panggilan persis itu yang diterima: `core.device_from` (kunci
+perangkat saja) atau alias lain tetap MERAH (`--self-test`).
 """
 import os
 import re
@@ -47,7 +57,9 @@ from _common import BACKEND, Guard, G, R, B, X  # noqa: E402
 
 # `require_any_permission` = "salah satu dari" (dependencies.py) — tetap memanggil
 # current_user() + menolak 403; setara keras dengan require_permission.
-HARD = ("require_permission", "require_any_permission", "require_role")
+# `core.context` / `core.kind_context` (konteks handheld) = kunci perangkat + sesi operator (401 bila tidak sah) +
+# izin jenis tugas; ditegakkan di `services/handheld_core.py` yang tidak ditelusuri pemindai ini.
+HARD = ("require_permission", "require_any_permission", "require_role", "core.context", "core.kind_context")
 SOFT = ("current_user", "entity_ctx")
 
 PUBLIC_ALLOWLIST = {
@@ -131,9 +143,10 @@ def _hard_hit(text):
 
     Dicocokkan dengan batas kata supaya `require_permission` tidak "menelan"
     `require_any_permission` (dan sebaliknya) — pencocokan substring naif itulah
-    akar tuduhan palsu 2026-08-15.
+    akar tuduhan palsu 2026-08-15. Nama di-escape: titik pada `core.context` harus titik
+    sungguhan, bukan "karakter apa pun".
     """
-    return [h for h in HARD if re.search(r'\b' + h + r'\s*\(', text)]
+    return [h for h in HARD if re.search(r'\b' + re.escape(h) + r'\s*\(', text)]
 
 
 def _direct_enforced(text, body):
@@ -204,7 +217,7 @@ def _case(src):
 
 
 def self_test():
-    """Penjaga ini harus MENUDUH endpoint tanpa auth & MENERIMA 3 enforcer keras."""
+    """Penjaga ini harus MENUDUH endpoint tanpa auth & MENERIMA enforcer keras (3 izin + 2 konteks handheld)."""
     kasus = [
         ("endpoint tanpa enforcer apa pun → MERAH", '''
 @router.get("/bocor")
@@ -259,6 +272,23 @@ async def via_helper(request: Request):
 async def login(payload: dict):
     return {"token": "x"}
 ''', 0),
+        ("konteks handheld core.context → hijau", '''
+@router.get("/me")
+async def me(request: Request):
+    return await core.me(await core.context(request))
+''', 0),
+        ("konteks handheld core.kind_context → hijau", '''
+@router.post("/batches")
+async def batch(payload: BatchIn, request: Request):
+    ctx = await core.kind_context(request, payload.kind)
+    return await sync.submit(ctx, payload)
+''', 0),
+        ("handler handheld tanpa konteks (kunci perangkat saja / alias lain) → MERAH", '''
+@router.get("/tanpa-konteks")
+async def tanpa_konteks(request: Request):
+    dev = await core.device_from(request)
+    return await hh_core.context_info(dev, other_core.context(request))
+''', 1),
     ]
     gagal = 0
     print(f"{B}== SELF-TEST INV-AUTH-01 (penjaga auth harus bisa MEMERAH) =={X}")
@@ -272,7 +302,7 @@ async def login(payload: dict):
         print(f"{R}{B}  SELF-TEST MERAH — penjaga auth tidak bisa dipercaya.{X}")
     else:
         print(f"{G}  HIJAU — penjaga terbukti menuduh endpoint tanpa auth "
-              f"dan menerima ketiga enforcer keras.{X}")
+              f"dan menerima enforcer keras (termasuk konteks handheld).{X}")
     return gagal
 
 

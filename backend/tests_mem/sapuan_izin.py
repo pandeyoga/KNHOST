@@ -59,7 +59,7 @@ BERKAS_HARAPAN = FOLDER / "sapuan_izin_harapan.json"
 BERKAS_PUBLIK = REPO / "scripts" / "guardrails" / "verify_auth_coverage.py"
 PT = "ent_ksc"
 BATAS_DETIK = 30          # satu permintaan yang tidak selesai (aliran tanpa akhir) dihitung galat
-LEWATI_AWALAN = ("/api/auth/logout", "/api/live", "/api/handheld/live")  # cabut sesi uji; SSE DS-T4 tak selesai
+LEWATI_AWALAN, LEWATI_PERSIS = "/api/auth/logout", ("/api/live", "/api/handheld/live")  # SSE DS-T4 tak selesai
 
 TANPA_TOKEN, KOSONG, PENUH, MGR0, SOPIR = "tanpa_token", "kosong", "penuh", "mgr0", "sopir"
 AKUN_CEPAT = (TANPA_TOKEN, KOSONG, PENUH, MGR0, SOPIR)
@@ -511,7 +511,7 @@ def daftar_rute(app, awalan: str = "") -> List[Tuple[str, str]]:
         jalur = getattr(rt, "path", "")
         if not jalur.startswith("/api/") or (awalan and not jalur.startswith(awalan)):
             continue
-        if jalur.startswith(LEWATI_AWALAN):
+        if jalur.startswith(LEWATI_AWALAN) or jalur in LEWATI_PERSIS:
             continue
         for m in (getattr(rt, "methods", None) or set()) - {"HEAD", "OPTIONS"}:
             rute.add((m, jalur))

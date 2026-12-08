@@ -5,17 +5,33 @@ dijalankan sebagai task, ditunggu sampai pelanggan baru terdaftar di hub, aksi d
 sampai antrean pelanggan terbaca, lalu `bus.close_all("restart")` menutup aliran (atau aliran ditunggu selesai sendiri,
 `tutup=False`). Uji tingkat generator memanggil `sse_events` langsung dengan detak dan cek ulang sesi yang sangat
 pendek. Hub adalah singleton proses: fixture `_tanpa_sisa_pelanggan` memastikan tiap uji tidak meninggalkan pelanggan.
+Berhentinya uvicorn diuji dua lapis: `Server.handle_exit` terbungkus dipanggil di proses ini, dan uvicorn sungguhan di
+subproses menerima SIGTERM saat satu aliran terbuka.
 """
 import asyncio
 import inspect
 import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import types
+from pathlib import Path
 
+import httpx
 import pytest
+from fastapi import HTTPException
 
-from services import live_stream
+import sapuan_izin
+from services import handheld_core, live_stream
 from services.live_bus import HEARTBEAT_S, RING_MAX, bus
 
+pytestmark = pytest.mark.anyio   # sejak koleksi: uji ber-parametrize tetap membawa parameternya (pola BTP4/BTP5)
+
 GUDANG = "wh_uji_ds4"
+BACKEND =Path(__file__).resolve().parents[1]
+BYE_RESTART = {"event": "bye", "id": None, "data": {"reason": "restart"}, "komentar": None}
 
 
 # ── Pembantu ────────────────────────────────────────────────────────────────
@@ -57,6 +73,18 @@ async def _stream_sambil(klien, path, headers, aksi, extra_headers=None, *, tutu
         if not tugas.done():
             await bus.close_all("restart")
     return await asyncio.wait_for(tugas, 10)
+
+
+async def _segera(klien, path, headers):
+    """GET yang harus berakhir sendiri (mis. hanya `bye`). Regresi yang membuka aliran → gagal dalam 5 dtk, bukan
+    menggantung: aliran ditutup lalu `TimeoutError` diteruskan."""
+    tugas = asyncio.create_task(klien.get(path, headers=headers))
+    try:
+        return await asyncio.wait_for(asyncio.shield(tugas), 5)
+    finally:
+        if not tugas.done():
+            await bus.close_all("restart")
+            await asyncio.wait_for(tugas, 5)
 
 
 def _urai(teks: str) -> list:
@@ -112,7 +140,7 @@ async def test_saklar_mati(klien, kepala_admin, monkeypatch):
     asli = bus.subscribe
     monkeypatch.setattr(bus, "subscribe", lambda *a, **kw: dipanggil.append(a) or asli(*a, **kw))
     monkeypatch.setenv("KN_LIVE", "0")
-    r = await klien.get("/api/live", headers=kepala_admin)
+    r = await _segera(klien, "/api/live", kepala_admin)
     assert r.status_code == 200 and "event: bye" in r.text and '"disabled"' in r.text
     assert r.headers["content-type"].startswith("text/event-stream") and r.headers["x-accel-buffering"] == "no"
     assert _urai(r.text) == [{"event": "bye", "id": None, "data": {"reason": "disabled"}, "komentar": None}]
@@ -314,8 +342,18 @@ async def test_status_butuh_izin(klien, sesi, kepala_admin):
     assert {"connections", "rules", "signals_per_min", "overflow", "by_kind"} <= set(r.json())
 
 
+async def test_sapuan_izin_hanya_melewati_dua_aliran(aplikasi):
+    """Penjaga matriks melewati kedua aliran SSE PERSIS (tidak pernah selesai); `/api/live/status` tetap disapu."""
+    jalur = {p for _m, p in sapuan_izin.daftar_rute(aplikasi)}
+    assert "/api/live/status" in jalur
+    assert not {"/api/live", "/api/handheld/live"} & jalur
+    assert not any(p.startswith("/api/auth/logout") for p in jalur)
+
+
 # ── /api/handheld/live ──────────────────────────────────────────────────────
-async def test_handheld_live(klien, kepala_admin, sesi, db, monkeypatch):
+@pytest.fixture(scope="module")
+async def hh(klien, kepala_admin, sesi, db):
+    """Perangkat handheld (registri `POST /api/handheld/devices`, kunci tampil sekali) + sesi operator gudang."""
     await db.warehouses.insert_one({"id": GUDANG, "code": "DS4", "name": "Gudang Uji DS4", "entity_id": "ent_ksc",
                                     "active": True})
     r = await klien.post("/api/handheld/devices", headers=kepala_admin,
@@ -324,12 +362,29 @@ async def test_handheld_live(klien, kepala_admin, sesi, db, monkeypatch):
     assert r.status_code == 200, r.text
     perangkat = r.json()
     operator = await sesi("warehouse@kainnusantara.id")
-    kepala = {"Authorization": operator["Authorization"], "X-Device-Key": perangkat["api_key"]}
+    return {"perangkat": perangkat, "login": {"Authorization": operator["Authorization"]},
+            "kepala": {"Authorization": operator["Authorization"], "X-Device-Key": perangkat["api_key"]}}
 
-    r = await klien.get("/api/handheld/live", headers={"Authorization": operator["Authorization"]})
+
+@pytest.mark.parametrize("kode, alasan", [(401, "auth"), (403, "auth"), (404, "restart"), (503, "restart")])
+async def test_handheld_cek_ulang_hanya_401_403_jadi_auth(klien, hh, monkeypatch, kode, alasan):
+    """Penolakan konteks (401/403: kunci dicabut, sesi operator tidak sah) → `bye auth`; HTTPException lain bukan soal
+    sesi → jalur galat umum → `bye restart`."""
+    monkeypatch.setattr(live_stream, "REAUTH_S", 0.1)
+
+    async def gagal(request, perm=None):
+        raise HTTPException(status_code=kode, detail="uji DS4")
+    evs = _urai((await _stream_sambil(klien, "/api/handheld/live", hh["kepala"],
+                                      lambda: monkeypatch.setattr(handheld_core, "context", gagal), tutup=False)).text)
+    assert evs[0]["event"] == "hello"
+    assert evs[-1] == {"event": "bye", "id": None, "data": {"reason": alasan}, "komentar": None}
+
+
+async def test_handheld_live(klien, kepala_admin, hh, monkeypatch):
+    r = await klien.get("/api/handheld/live", headers=hh["login"])
     assert r.status_code == 401 and r.json()["detail"]["code"] == "DEVICE_KEY_REQUIRED"
 
-    me = await klien.get("/api/handheld/me", headers=kepala)
+    me = await klien.get("/api/handheld/me", headers=hh["kepala"])
     assert me.status_code == 200, me.text
     pt = me.json()["entity_ids"]
     sebelum = set(bus._subs)
@@ -341,20 +396,115 @@ async def test_handheld_live(klien, kepala_admin, sesi, db, monkeypatch):
         dilihat.update(kind=s.kind, user_id=s.user_id, entities=set(s.entities), topics=s.topics)
         bus.publish(["sales-orders"], entity_ids=[pt[0]], ids=["so_hh"])       # di luar topik langganan
         bus.publish(["wms"], entity_ids=[pt[0]], ids=["wms_hh"])
-    r = await _stream_sambil(klien, "/api/handheld/live?topics=wms,presence", kepala, aksi)
+    r = await _stream_sambil(klien, "/api/handheld/live?topics=wms,presence", hh["kepala"], aksi)
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
     assert dilihat == {"kind": "handheld", "user_id": me.json()["user"]["id"], "entities": set(pt),
                        "topics": {"wms", "presence"}}
     evs = _urai(r.text)
     assert _jenis(evs) == ["hello", "change", "bye"] and evs[1]["data"]["ids"] == ["wms_hh"], evs
 
-    # perangkat dicabut → cek ulang berikutnya menutup dengan `bye auth`
+    # perangkat dicabut → cek ulang berikutnya menutup dengan `bye auth` (perangkat tak bisa dipakai lagi: uji terakhir)
     monkeypatch.setattr(live_stream, "REAUTH_S", 0.1)
 
     async def cabut():
-        r = await klien.post(f"/api/handheld/devices/{perangkat['device']['id']}/revoke", headers=kepala_admin,
+        r = await klien.post(f"/api/handheld/devices/{hh['perangkat']['device']['id']}/revoke", headers=kepala_admin,
                              json={"reason": "uji DS4: perangkat hilang"})
         assert r.status_code == 200, r.text
-    evs = _urai((await _stream_sambil(klien, "/api/handheld/live", kepala, cabut, tutup=False)).text)
+    evs = _urai((await _stream_sambil(klien, "/api/handheld/live", hh["kepala"], cabut, tutup=False)).text)
     assert evs[0]["event"] == "hello"
     assert evs[-1] == {"event": "bye", "id": None, "data": {"reason": "auth"}, "komentar": None}
+
+
+# ── Berhentinya uvicorn ─────────────────────────────────────────────────────
+async def test_berhenti_uvicorn_menutup_aliran(klien, kepala_admin, monkeypatch):
+    """Sinyal berhenti (penangan `Server.handle_exit` terbungkus) → aliran terbuka berakhir `bye restart`, pelanggan
+    lepas, penangan asli tetap berjalan, dan sambungan baru langsung `bye restart` tanpa pelanggan."""
+    from uvicorn.server import Server
+    monkeypatch.setattr(live_stream, "_berhenti", False)            # dipulihkan setelah uji
+    pelayan = types.SimpleNamespace(should_exit=False, force_exit=False)
+    r = await _stream_sambil(klien, "/api/live", kepala_admin,
+                             lambda: Server.handle_exit(pelayan, signal.SIGTERM, None), tutup=False)
+    assert pelayan.should_exit is True and pelayan.force_exit is False
+    evs = _urai(r.text)
+    assert _jenis(evs) == ["hello", "bye"] and evs[-1] == BYE_RESTART
+    dipanggil = []
+    asli = bus.subscribe
+    monkeypatch.setattr(bus, "subscribe", lambda *a, **kw: dipanggil.append(a) or asli(*a, **kw))
+    r = await _segera(klien, "/api/live", kepala_admin)
+    assert _urai(r.text) == [BYE_RESTART] and dipanggil == []
+
+
+async def test_kait_uvicorn_tidak_ganda():
+    from uvicorn.server import Server
+    kait = Server.handle_exit
+    assert getattr(kait, "_kn_live_tutup", False)
+    live_stream._pasang_kait_uvicorn()                                # mis. modul dimuat ulang
+    assert Server.handle_exit is kait
+    assert not getattr(kait.__wrapped__, "_kn_live_tutup", False)     # satu lapis di atas penangan asli
+
+
+APLIKASI_UVICORN = '''
+from fastapi import FastAPI, Request
+
+from services import live_stream
+
+app = FastAPI()
+
+
+@app.get("/siap")
+async def siap():
+    return {"ok": True}
+
+
+@app.get("/aliran")
+async def aliran(request: Request):
+    async def reauth():
+        return ["ent_uji"]
+    return live_stream.live_response(request, user_id="uji", entities=["ent_uji"], kind="web", topics=None,
+                                     reauth=reauth)
+'''
+
+
+async def _baca_sampai(potongan, teks: str, penanda: str) -> str:
+    while penanda not in teks:
+        teks += await anext(potongan)
+    return teks
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not hasattr(signal, "SIGTERM"), reason="butuh sinyal SIGTERM POSIX")
+async def test_uvicorn_berhenti_saat_aliran_terbuka(tmp_path):
+    """uvicorn sungguhan + satu aliran terbuka + SIGTERM → aliran `bye restart` dan proses keluar ≤ 5 dtk."""
+    (tmp_path / "aplikasi_uji_ds4.py").write_text(APLIKASI_UVICORN, encoding="utf-8")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {k: v for k, v in os.environ.items() if k != "KN_LIVE"}
+    env["PYTHONPATH"] = os.pathsep.join([str(BACKEND), str(tmp_path)])
+    proses = subprocess.Popen([sys.executable, "-m", "uvicorn", "aplikasi_uji_ds4:app", "--host", "127.0.0.1",
+                               "--port", str(port), "--log-level", "warning"],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    url = f"http://127.0.0.1:{port}"
+    try:
+        async with httpx.AsyncClient(timeout=10) as c:
+            for _ in range(300):
+                assert proses.poll() is None, proses.stdout.read().decode(errors="replace")
+                try:
+                    if (await c.get(f"{url}/siap")).status_code == 200:
+                        break
+                except httpx.TransportError:
+                    pass
+                await asyncio.sleep(0.05)
+            else:
+                pytest.fail("uvicorn uji tidak siap dalam 15 dtk")
+            async with c.stream("GET", f"{url}/aliran") as r:
+                potongan = r.aiter_text()
+                teks = await asyncio.wait_for(_baca_sampai(potongan, "", "event: hello"), 5)
+                proses.send_signal(signal.SIGTERM)
+                teks = await asyncio.wait_for(_baca_sampai(potongan, teks, "event: bye"), 5)
+        kode = await asyncio.wait_for(asyncio.to_thread(proses.wait), 5)
+    finally:
+        if proses.poll() is None:
+            proses.kill()
+            proses.wait()
+    assert kode == 0
+    assert _urai(teks)[-1] == BYE_RESTART
