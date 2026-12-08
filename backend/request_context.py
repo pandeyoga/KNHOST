@@ -14,6 +14,8 @@ ContextVar aman untuk asyncio: nilainya per-task, tidak bocor antar request.
 from contextvars import ContextVar
 from typing import Any, Dict, Optional
 
+import live_context
+
 _active_entity: ContextVar[Optional[str]] = ContextVar("kn_active_entity", default=None)
 _actor: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kn_actor", default=None)
 
@@ -21,6 +23,7 @@ _actor: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kn_actor", default=No
 def set_active_entity(entity_id: Optional[str]) -> None:
     if entity_id:
         _active_entity.set(entity_id)
+        live_context.note_entity(entity_id)
 
 
 def get_active_entity() -> Optional[str]:
@@ -30,6 +33,7 @@ def get_active_entity() -> Optional[str]:
 def set_actor(user: Optional[Dict[str, Any]]) -> None:
     if user:
         _actor.set(user)
+        live_context.note_actor(user)
 
 
 def get_actor() -> Optional[Dict[str, Any]]:

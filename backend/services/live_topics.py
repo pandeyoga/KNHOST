@@ -1,0 +1,83 @@
+"""DS-T2 — peta topik dampak sinyal data seketika (spec §5.3).
+
+Topik dasar = segmen pertama path setelah `/api/`, jadi endpoint baru otomatis bersinyal. `IMPACT` hanya
+menambah dampak silang. `topics_for` murni (tanpa I/O).
+"""
+import re
+from typing import List, Tuple
+
+# (awalan, topik_tambahan, ganti). Awalan berakhiran "/" cocok untuk apa pun di bawahnya; tanpa "/" cocok untuk
+# path itu sendiri dan anak-anaknya saja. `ganti=True` → hasil persis `topik_tambahan` dan baris berikutnya diabaikan.
+IMPACT: List[Tuple[str, List[str], bool]] = [
+    ("/api/handheld/presence", ["presence"], True),
+    ("/api/handheld/", ["wms", "outbound", "inbound", "transfers", "putaway-orders", "cycle-count", "inventory",
+                        "sales-orders", "deliveries", "presence"], False),
+    ("/api/outbound/", ["wms", "inventory", "sales-orders"], False),
+    ("/api/inbound/", ["wms", "inventory", "sales-orders"], False),
+    ("/api/wms/", ["wms", "inventory", "sales-orders"], False),
+    ("/api/transfers", ["wms", "inventory"], False),
+    ("/api/putaway-orders", ["wms", "inventory"], False),
+    ("/api/cycle-count", ["wms", "inventory"], False),
+    ("/api/sales-orders", ["approvals", "wms", "deliveries"], False),
+    ("/api/deliveries", ["sales-orders", "wms"], False),
+    ("/api/price-approvals", ["approvals"], False),
+    ("/api/purchase-orders", ["approvals"], False),
+    ("/api/purchase-requisitions", ["approvals"], False),
+    ("/api/notifications", [], False),  # hanya pelaku (lihat own_only), tanpa topik tambahan
+    ("/api/rfid/", ["wms", "inventory"], False),
+]
+
+_EXCLUDE_PREFIX = ("/api/auth/", "/api/live", "/api/ai/", "/api/telemetry", "/api/handheld/identify",
+                   "/api/handheld/session/", "/api/handheld/live")
+_EXCLUDE_LAST = {"preview", "search", "export", "identify", "lookup"}
+_APPROVAL_LAST = re.compile(r"^(approve|reject|decide|submit)$")
+_ID = re.compile(r"^[a-z][a-z0-9]{1,11}_[0-9a-f]{8,32}$")
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
+
+def _cocok(path: str, awalan: str) -> bool:
+    if awalan.endswith("/"):
+        return path.startswith(awalan)
+    return path == awalan or path.startswith(awalan + "/")
+
+
+def _segmen(path: str) -> List[str]:
+    return [s for s in (path or "").split("?")[0].split("/") if s]
+
+
+def excluded(path: str) -> bool:
+    """Path yang tidak boleh memicu sinyal (auth, live, AI, telemetri, endpoint baca-saja berbasis POST)."""
+    p = (path or "").split("?")[0]
+    if p.startswith(_EXCLUDE_PREFIX):
+        return True
+    seg = _segmen(p)
+    return bool(seg) and seg[-1] in _EXCLUDE_LAST
+
+
+def own_only(path: str) -> bool:
+    """Sinyal hanya untuk pelaku sendiri (sinkron tab lain miliknya)."""
+    return (path or "").startswith("/api/notifications")
+
+
+def topics_for(path: str) -> List[str]:
+    p = (path or "").split("?")[0]
+    seg = _segmen(p)
+    hasil: List[str] = []
+    if len(seg) >= 2 and seg[0] == "api":
+        hasil.append(seg[1])
+    for awalan, extra, ganti in IMPACT:
+        if _cocok(p, awalan):
+            if ganti:
+                return list(extra)
+            hasil.extend(extra)
+    if seg and _APPROVAL_LAST.match(seg[-1]):
+        hasil.append("approvals")
+    unik: List[str] = []
+    for t in hasil:
+        if t not in unik:
+            unik.append(t)
+    return unik
+
+
+def ids_from_path(path: str) -> List[str]:
+    return [s for s in _segmen(path) if _ID.match(s) or _UUID.match(s)]
