@@ -318,6 +318,85 @@ public final class LiveTest {
         check(f8[0].conns == 3 && sl8.size() == 2, "bye restart + EOF: dua jeda, tiga koneksi");
         check(sl8.get(0) >= 800 && sl8.get(0) <= 1200 && sl8.get(1) >= 800 && sl8.get(1) <= 1200, "hello mereset percobaan: kedua jeda ≈ 1 dtk");
         check(th8.get(0).isDaemon() && "kn-live".equals(th8.get(0).getName()), "utas jeda: daemon bernama kn-live");
+
+        reloadGate();
+        docIdsReachScreen();
+    }
+
+    // ── Tulis Tag & Pendaftaran ikut sinyal (Task 18): aturan muat-ulang-diam + tunda saat radio menulis ──
+    static JSONObject sig(String json) { return new JSONObject(json); }
+
+    static void reloadGate() {
+        LiveReload tag = new LiveReload("inventory", "handheld", "rfid");
+        check(tag.onSignal(sig("{\"topics\":[\"inventory\"]}"), false), "tulis tag: topik inventory → muat sekarang");
+        check(!tag.finish(), "tulis tag: muat selesai tanpa susulan");
+        check(tag.onSignal(sig("{\"topics\":[\"wms\",\"rfid\"]}"), false) && !tag.finish(), "tulis tag: topik rfid (di antara topik lain) → muat");
+        check(tag.onSignal(sig("{\"topics\":[\"handheld\"]}"), false) && !tag.finish(), "tulis tag: topik handheld → muat");
+        check(!tag.onSignal(sig("{\"topics\":[\"outbound\"]}"), false) && !tag.release(false), "tulis tag: topik lain diabaikan (dan tidak menunda apa pun)");
+        check(!tag.onSignal(sig("{\"topics\":[\"presence\"]}"), false) && !tag.onSignal(sig("{}"), false), "tulis tag: presence-saja / tanpa topik diabaikan");
+
+        // sinyal saat radio menulis → tidak memuat; sesudah selesai → tepat 1 muat
+        check(!tag.onSignal(sig("{\"topics\":[\"inventory\"]}"), true), "saat menulis: sinyal inventory TIDAK memuat");
+        check(!tag.onSignal(sig("{\"topics\":[\"rfid\"]}"), true) && !tag.onSignal(sig("{\"topics\":[\"handheld\"]}"), true), "saat menulis: sinyal susulan juga tidak memuat");
+        check(!tag.release(true), "masih menulis: ditunda terus");
+        check(tag.release(false), "selesai menulis: 1 muat");
+        check(!tag.release(false), "selesai menulis: tidak dua kali (satu muat untuk banyak sinyal)");
+        check(!tag.finish(), "muat tertunda selesai tanpa susulan");
+
+        // sinyal saat muat berjalan → digabung jadi 1 susulan
+        check(tag.onSignal(sig("{\"topics\":[\"inventory\"]}"), false), "muat berjalan: dimulai");
+        check(!tag.onSignal(sig("{\"topics\":[\"inventory\"]}"), false) && !tag.onSignal(sig("{\"topics\":[\"rfid\"]}"), false), "muat berjalan: sinyal susulan digabung");
+        check(tag.finish() && !tag.finish(), "muat berjalan: tepat satu muat susulan");
+
+        // resync (sambung ulang) = muat menyeluruh, aturan tunda sama
+        check(!tag.onResync(true) && tag.release(false) && !tag.release(false), "resync saat menulis: ditunda, lalu 1 muat");
+        tag.finish();
+        check(tag.onResync(false), "resync saat diam: muat");
+        tag.finish();
+
+        LiveReload reg = new LiveReload("handheld", "registration");
+        check(reg.onSignal(sig("{\"topics\":[\"handheld\"],\"ids\":[\"rs_1\"]}"), false), "pendaftaran: topik handheld → muat");
+        reg.finish();
+        check(!reg.onSignal(sig("{\"topics\":[\"inventory\"]}"), false) && !reg.onSignal(sig("{\"topics\":[\"rfid\"]}"), false), "pendaftaran: inventory/rfid tidak ikut");
+        check(!reg.onSignal(sig("{\"topics\":[\"handheld\"]}"), true) && reg.release(false), "pendaftaran: saat menulis ditunda, sesudahnya 1 muat");
+        reg.finish();
+        check(reg.onSignal(sig("{\"topics\":[\"registration\"]}"), false), "pendaftaran: topik registration → muat");
+        reg.finish();
+    }
+
+    /** ScanActivity tidak diubah: ia memuat ulang bila id dokumen yang terbuka ada di "ids" sinyal. Uji: sinyal bergaya Task 16
+     *  (topik umum + ids dokumen) sampai utuh ke layar lewat LiveClient, dan pencocokan ids itu cocok persis seperti di ScanActivity. */
+    static void docIdsReachScreen() throws Exception {
+        Fixture[] f = new Fixture[1];
+        f[0] = new Fixture((n, ex, o) -> {
+            f[0].sse(ex);
+            OutputStream out = ex.getResponseBody();
+            write(out, "event: hello\ndata: {\"seq\": 1, \"resync\": false, \"heartbeat_s\": 20}\n\n");
+            write(out, "event: change\nid: 2\ndata: {\"seq\":2,\"topics\":[\"rfid\",\"putaway-orders\",\"inventory\"],\"ids\":[\"po_77\",\"rs_9\"]}\n\n");
+            write(out, "event: change\nid: 3\ndata: {\"seq\":3,\"topics\":[\"rfid\"]}\n\n");
+            Thread.sleep(200);
+            write(out, "event: bye\ndata: {\"reason\": \"auth\"}\n\n");
+        });
+        Rec r = new Rec();
+        client(f[0], api(f[0].base(), "tok"), r, new ArrayList<>(), 45000).start();
+        check(waitFor(() -> r.signals.size() == 2, 5000), "dokumen: dua sinyal gerbang sampai ke sink");
+        check(scanWouldReload(r.signals.get(0), "po_77", "") && scanWouldReload(r.signals.get(0), "so_1~wh_1", "rs_9"),
+                "dokumen: sinyal dengan ids memuat ulang layar yang membuka dokumen itu (id dokumen / id sesi)");
+        check(!scanWouldReload(r.signals.get(0), "po_78", "") && !scanWouldReload(r.signals.get(1), "po_77", ""),
+                "dokumen: dokumen lain / sinyal umum tanpa ids tidak memuat (hanya resync)");
+        check(r.signals.get(0).getJSONArray("ids").length() == 2, "dokumen: ids utuh dari server");
+    }
+
+    /** Cerminan pencocokan id di ScanActivity.onLive (sumber: ScanActivity.java, blok "ids"). */
+    static boolean scanWouldReload(JSONObject c, String docId, String sess) {
+        String order = docId.contains("~") ? docId.substring(0, docId.indexOf('~')) : "";
+        org.json.JSONArray ids = c.optJSONArray("ids");
+        for (int i = 0; ids != null && i < ids.length(); i++) {
+            String id = ids.optString(i);
+            if (id.isEmpty()) continue;
+            if (docId.equals(id) || id.equals(order) || (!sess.isEmpty() && sess.equals(id))) return true;
+        }
+        return false;
     }
 
     static final Fixture[] f1ref = new Fixture[1], f2ref = new Fixture[1], f5ref = new Fixture[1], f6ref = new Fixture[1];

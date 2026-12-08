@@ -13,6 +13,7 @@ import org.json.JSONObject;
 import id.kainnusantara.handheld.core.C72HardwareAdapter;
 import id.kainnusantara.handheld.core.Epc;
 import id.kainnusantara.handheld.core.Json;
+import id.kainnusantara.handheld.core.LiveReload;
 import id.kainnusantara.handheld.core.Outbox;
 import id.kainnusantara.handheld.core.OutboxItem;
 import id.kainnusantara.handheld.core.ScanController;
@@ -33,6 +34,12 @@ public final class TagWriteActivity extends BaseActivity {
     private JSONObject roll, write;
     private WriteFlow.Result lastFail;
     private boolean busy;
+    /** Daftar roll belum bertag mengikuti sinyal ERP (inventaris/handheld/rfid); ditunda selama menulis (busy) lalu dimuat sekali. */
+    private final LiveReload live = new LiveReload("inventory", "handheld", "rfid");
+    private JSONArray untaggedRows;
+    private TextView listLink;
+    private android.app.AlertDialog pickDlg;
+    private android.widget.ArrayAdapter<String> pickAdapter;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -57,11 +64,11 @@ public final class TagWriteActivity extends BaseActivity {
         g.setPadding(0, Ui.dp(this, 8), 0, 0);
         c.addView(g);
         Ui.action(g, R.drawable.ic_search, "Cari roll", v -> lookup());
-        TextView list = Ui.plain(this, "Pilih dari daftar roll belum bertag", 14, Ui.BRAND, 700);
-        list.setGravity(android.view.Gravity.CENTER);
-        list.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
-        list.setOnClickListener(v -> untagged());
-        c.addView(list, Ui.fill());
+        listLink = Ui.plain(this, "Pilih dari daftar roll belum bertag", 14, Ui.BRAND, 700);
+        listLink.setGravity(android.view.Gravity.CENTER);
+        listLink.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+        listLink.setOnClickListener(v -> untagged());
+        c.addView(listLink, Ui.fill());
 
         banner = Ui.banner(body);
         rollCard = Ui.card(this);
@@ -146,20 +153,61 @@ public final class TagWriteActivity extends BaseActivity {
     private void untagged() {
         banner.show(Ui.TONE_MUTED, "Memuat roll belum bertag…");
         bg(() -> app.api.untagged(""), res -> {
-            JSONArray rows = res.optJSONArray("rolls");
-            if (rows == null || rows.length() == 0) { banner.show(Ui.TONE_OK, "Tidak ada roll belum bertag di gedung Anda."); return; }
+            setUntagged(res.optJSONArray("rolls"));
+            if (untaggedRows.length() == 0) { banner.show(Ui.TONE_OK, "Tidak ada roll belum bertag di gedung Anda."); return; }
             banner.hide();
-            String[] items = new String[Math.min(rows.length(), 300)];
-            for (int i = 0; i < items.length; i++) {
-                JSONObject r = rows.optJSONObject(i);
-                items[i] = Json.str(r, "roll_no") + " · " + Json.str(r, "sku") + " · " + r.optString("length_remaining") + " " + Json.str(r, "unit");
-            }
-            new android.app.AlertDialog.Builder(this).setTitle("Belum bertag (" + rows.length() + ")").setItems(items, (d, w) -> {
-                code.setText(Json.str(rows.optJSONObject(w), "id"));
-                lookup();
-            }).setNegativeButton("Tutup", null).show();
+            showPicker();
         }, e -> banner.show(Ui.TONE_BAD, friendly(e)));
     }
+
+    private String[] untaggedItems() {
+        String[] items = new String[Math.min(untaggedRows.length(), 300)];
+        for (int i = 0; i < items.length; i++) {
+            JSONObject r = untaggedRows.optJSONObject(i);
+            items[i] = Json.str(r, "roll_no") + " · " + Json.str(r, "sku") + " · " + r.optString("length_remaining") + " " + Json.str(r, "unit");
+        }
+        return items;
+    }
+
+    private void showPicker() {
+        pickAdapter = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_1, untaggedItems());
+        pickDlg = new android.app.AlertDialog.Builder(this).setTitle("Belum bertag (" + untaggedRows.length() + ")").setAdapter(pickAdapter, (d, w) -> {
+            JSONObject picked = untaggedRows.optJSONObject(w);   // baris SAAT diketuk (daftar bisa sudah menyegar)
+            if (picked == null) return;
+            code.setText(Json.str(picked, "id"));
+            lookup();
+        }).setNegativeButton("Tutup", null).create();
+        pickDlg.setOnDismissListener(d -> { pickDlg = null; pickAdapter = null; });
+        pickDlg.show();
+    }
+
+    /** Simpan daftar terbaru; jumlahnya tampil di tautan, dan daftar yang sedang terbuka ikut menyegar di tempat. */
+    private void setUntagged(JSONArray rows) {
+        untaggedRows = rows == null ? new JSONArray() : rows;
+        listLink.setText("Pilih dari daftar roll belum bertag (" + untaggedRows.length() + ")");
+        if (pickDlg != null && pickAdapter != null) {
+            pickAdapter.clear();
+            pickAdapter.addAll(untaggedItems());
+            pickAdapter.notifyDataSetChanged();
+            pickDlg.setTitle("Belum bertag (" + untaggedRows.length() + ")");
+        }
+    }
+
+    // ── ikut sinyal ERP (diam: tanpa banner; gagal = abaikan, daftar lama tetap) ──
+    @Override
+    protected void onLive(JSONObject c) { if (app.online && live.onSignal(c, busy)) liveLoad(); }
+
+    @Override
+    protected void onLiveResync() { if (app.online && live.onResync(busy)) liveLoad(); }
+
+    private void liveLoad() {
+        if (isFinishing()) { live.finish(); return; }
+        bg(() -> app.api.untagged(""), res -> { setUntagged(res.optJSONArray("rolls")); if (live.finish()) liveLoad(); },
+                e -> { if (live.finish()) liveLoad(); });
+    }
+
+    /** Dipanggil setiap kali menulis selesai/batal: muat tertunda (bila ada) berjalan sekali. */
+    private void liveFlush() { if (app.online && live.release(busy)) liveLoad(); }
 
     private void startWrite() {
         if (roll == null || busy) return;
@@ -175,13 +223,14 @@ public final class TagWriteActivity extends BaseActivity {
             if (!"accepted".equals(Json.str(res, "status"))) {
                 banner.show(Ui.TONE_BAD, "ERP menolak: " + Json.str(res.optJSONObject("error"), "message"));
                 app.store.set("write.intent." + Json.str(roll, "id"), null);
+                liveFlush();
                 return;
             }
             write = res.optJSONObject("write");
             banner.show(Ui.TONE_INFO, "Kode tag siap. Pastikan tag menempel di roll.");
             Ui.confirm(this, "Tulis ke tag sekarang?", "Pastikan tag SUDAH menempel di roll " + Json.str(roll, "roll_no")
                     + " dan hanya tag itu yang dekat dengan alat (±5–10 cm).", "Tulis sekarang", this::runWrite);
-        }, e -> { busy = false; writeBtn.enabled(true); banner.show(Ui.TONE_BAD, "Membuat kode tag perlu sambungan ke ERP. " + friendly(e)); });
+        }, e -> { busy = false; writeBtn.enabled(true); banner.show(Ui.TONE_BAD, "Membuat kode tag perlu sambungan ke ERP. " + friendly(e)); liveFlush(); });
     }
 
     private void runWrite() {
@@ -191,7 +240,7 @@ public final class TagWriteActivity extends BaseActivity {
         ScanController sc = app.scanner;
         String epc = Json.str(write, "epc");
         app.radio.execute(() -> {
-            if (!sc.acquire(ScanController.Mode.WRITING)) { runOnUiThread(() -> { busy = false; writeBtn.set(R.drawable.ic_pen, "Coba tulis lagi").enabled(true); banner.show(Ui.TONE_WARN, "Radio sedang dipakai layar lain."); }); return; }
+            if (!sc.acquire(ScanController.Mode.WRITING)) { runOnUiThread(() -> { busy = false; writeBtn.set(R.drawable.ic_pen, "Coba tulis lagi").enabled(true); banner.show(Ui.TONE_WARN, "Radio sedang dipakai layar lain."); liveFlush(); }); return; }
             WriteFlow.Result r;
             try { r = new WriteFlow(app.hardware, app.profile, Thread::sleep).write(epc, null); }
             finally { sc.release(ScanController.Mode.WRITING); }
@@ -218,6 +267,7 @@ public final class TagWriteActivity extends BaseActivity {
             writeBtn.set(R.drawable.ic_check, "Selesai").enabled(false);
             cancelBtn.view.setVisibility(View.GONE);
             app.requestSync();
+            liveFlush();
             return;
         }
         beep(false);
@@ -227,6 +277,7 @@ public final class TagWriteActivity extends BaseActivity {
         writeBtn.set(R.drawable.ic_pen, "Coba tulis lagi (kode sama)").enabled(true);
         writeBtn.view.setOnClickListener(v -> runWrite());
         cancelBtn.view.setVisibility(View.VISIBLE);
+        liveFlush();
     }
 
     private void cancelIntent() {

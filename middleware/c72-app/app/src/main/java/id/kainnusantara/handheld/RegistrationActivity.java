@@ -32,6 +32,7 @@ import java.util.Locale;
 import id.kainnusantara.handheld.core.C72HardwareAdapter;
 import id.kainnusantara.handheld.core.Epc;
 import id.kainnusantara.handheld.core.Json;
+import id.kainnusantara.handheld.core.LiveReload;
 import id.kainnusantara.handheld.core.Outbox;
 import id.kainnusantara.handheld.core.OutboxItem;
 import id.kainnusantara.handheld.core.ReadAggregator;
@@ -58,6 +59,7 @@ public final class RegistrationActivity extends BaseActivity {
     private String sid;
     private Snapshot snap;
     private boolean system, busy;
+    private final LiveReload live = new LiveReload("handheld", "registration");
     private long lastTrigger;
     private final RegistrationForm form = new RegistrationForm();
     private JSONArray bins = new JSONArray(), owners = new JSONArray(), products = new JSONArray();
@@ -634,7 +636,31 @@ public final class RegistrationActivity extends BaseActivity {
     private void setBusy(boolean on, String label) {
         busy = on;
         if (on) mainBtn.set(R.drawable.ic_refresh, label).enabled(false);
-        else updateMain();
+        else { updateMain(); liveFlush(); }
+    }
+
+    // ── ikut sinyal ERP: daftar yang diharapkan (sesi) dimuat ulang DIAM ─────
+    // Tidak menyentuh isian operator (rak/produk/panjang/PT), bacaan tag, maupun cadangan EPC.
+    @Override
+    protected void onLive(JSONObject c) { if (app.online && snap != null && live.onSignal(c, busy)) liveLoad(); }
+
+    @Override
+    protected void onLiveResync() { if (app.online && snap != null && live.onResync(busy)) liveLoad(); }
+
+    private void liveFlush() { if (app.online && snap != null && live.release(busy)) liveLoad(); }
+
+    private void liveLoad() {
+        if (isFinishing()) { live.finish(); return; }
+        bg(() -> app.api.expected("registration", sid, false, 5000), raw -> {
+            app.store.putSnapshot("registration", sid, raw.toString(), System.currentTimeMillis());
+            snap = new Snapshot(raw);
+            bar.title.setText("Daftar Awal · " + (snap.number.isEmpty() ? sid : snap.number));
+            updateHeaderSub();
+            renderRecent();
+            if (snap.closed) banner.show(Ui.TONE_BAD, "Sesi ini tidak berjalan (" + snap.statusLabel + ") — roll baru tidak akan diterima ERP.");
+            updateMain();
+            if (live.finish()) liveLoad();
+        }, e -> { if (live.finish()) liveLoad(); });
     }
 
     private void readTag() {
