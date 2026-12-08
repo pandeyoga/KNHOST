@@ -14,6 +14,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 import entity_scope
+import idempotency
 import live_context
 from core_utils import hash_password
 from dependencies import current_user
@@ -29,6 +30,12 @@ ADMIN = "admin@kainnusantara.id"
 async def _tanda(request: Request):
     await current_user(request)
     live_context.mark(entity_ids=["ent_kanda"])
+    return {"ok": True}
+
+
+async def _tanda_topik(request: Request):
+    await current_user(request)
+    live_context.mark(topics=["presence", "uji-live"])
     return {"ok": True}
 
 
@@ -98,6 +105,7 @@ async def _alir(request: Request):
 
 RUTE = [
     ("POST", f"{AWALAN}/tanda", _tanda),
+    ("POST", f"{AWALAN}/tanda-topik", _tanda_topik),
     ("POST", f"{AWALAN}/badan", _badan),
     ("GET", f"{AWALAN}/baca", _badan),
     ("POST", f"{AWALAN}/besar", _besar),
@@ -338,6 +346,43 @@ async def test_galat_sinyal_tidak_menggagalkan_permintaan(klien, kepala_admin, p
     assert r.status_code == 200 and r.json() == {"item": {"id": "x", "owner_entity_id": "ent_kanda"}}
     assert evs == []
     assert any("[live] sinyal gagal diabaikan" in rec.getMessage() for rec in caplog.records)
+
+
+async def test_umum_tetap_terbit_saat_db_menyerah_giliran(klien, kepala_admin, pelanggan, terbit, monkeypatch):
+    """Motor sungguhan menyerah giliran (mongomock tidak). Emit di dalam `send` dulu dibatalkan task group
+    `StreamingResponse` (pendengar putus menang begitu potongan terakhir terkirim) → sinyal umum hilang diam-diam."""
+    asli = entity_scope.allowed_entities_for
+
+    async def _lambat(user):
+        await asyncio.sleep(0.01)
+        return await asli(user)
+    monkeypatch.setattr(entity_scope, "allowed_entities_for", _lambat)
+    sebelum = _aturan(4)
+    ev = await _kirim(klien, pelanggan, f"{AWALAN}/so_0123456789ab/umum", {**kepala_admin, "X-Entity-Id": "all"})
+    assert ev["exact"] is False and terbit[-1]["rule"] == 4
+    assert _aturan(4) == sebelum + 1
+
+
+async def test_balasan_idempoten_tidak_bersinyal(klien, kepala_admin, pelanggan, terbit, monkeypatch):
+    monkeypatch.setattr(idempotency, "IDEMPOTENT_PREFIXES", idempotency.IDEMPOTENT_PREFIXES + (AWALAN + "/",))
+    kepala = {**kepala_admin, "Idempotency-Key": "kunci-uji-ds3"}
+    ev = await _kirim(klien, pelanggan, f"{AWALAN}/badan", kepala)            # pertama: handler jalan, bersinyal
+    assert ev["entity_ids"] == ["ent_kanda"]
+    r, evs = await _kirim_semua(klien, pelanggan, f"{AWALAN}/badan", kepala)  # ulang: jawaban tersimpan diputar
+    assert r.status_code == 200 and r.headers.get("x-idempotent-replay") == "true"
+    assert r.json() == {"item": {"id": "x", "owner_entity_id": "ent_kanda"}}
+    assert evs == [] and len(terbit) == 1
+
+
+async def test_tanda_topik_ditambahkan_ke_topik_path(klien, kepala_admin, pelanggan, terbit):
+    ev = await _kirim(klien, pelanggan, f"{AWALAN}/tanda-topik", kepala_admin)
+    assert terbit[-1]["topics"] == ["uji-live", "presence"]   # topik path dulu, lalu tanda, tanpa ganda
+    assert set(ev["topics"]) == {"uji-live", "presence"}
+
+
+async def test_origin_dipotong_64_karakter(klien, kepala_admin, pelanggan):
+    ev = await _kirim(klien, pelanggan, f"{AWALAN}/ok", {**kepala_admin, "X-Live-Client": "t" * 100})
+    assert ev["origin"] == "t" * 64
 
 
 # ── `resolve`/`emit` langsung ───────────────────────────────────────────────

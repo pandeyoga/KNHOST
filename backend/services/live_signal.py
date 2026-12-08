@@ -16,6 +16,7 @@ from services.live_bus import bus
 
 HANDHELD_PREFIX = "/api/handheld/"   # handheld tidak mengirim X-Entity-Id: entitas aktifnya PT rumah operator
 BODY_MAX = 256 * 1024                # badan jawaban dibaca ≤ 256 KB
+ORIGIN_MAX = 64                      # `X-Live-Client` dari klien, disimpan di penyangga & antrean: dipotong
 _KUNCI_PT = ("entity_id", "owner_entity_id")
 _WADAH = ("item", "data")
 
@@ -87,13 +88,16 @@ async def emit(path: str, headers: Mapping[str, str], holder: dict, body: Option
     milik_sendiri = live_topics.own_only(path)
     if milik_sendiri and not _pelaku(actor):
         return  # sinyal "hanya pelaku" tanpa pelaku tidak punya penerima
-    topics = list(holder.get("topics") or []) or live_topics.topics_for(path)
+    topics = live_topics.topics_for(path)
+    for t in holder.get("topics") or []:   # `mark(topics=…)` = topik TAMBAHAN: path dulu, tanpa ganda
+        if t and t not in topics:
+            topics.append(t)
     if not topics:
         return
     res = await resolve(path, h.get("x-entity-id", ""), holder, body)
     if res.exact:
         ids = list(holder.get("ids") or []) or live_topics.ids_from_path(path)
-        pelaku, asal = _pelaku(actor), h.get("x-live-client", "")
+        pelaku, asal = _pelaku(actor), (h.get("x-live-client") or "")[:ORIGIN_MAX]
     else:  # sinyal umum: id, pelaku, dan asal dibuang di sini (hub juga membuangnya)
         ids, pelaku, asal = [], None, ""
     bus.publish(topics, entity_ids=res.entity_ids, exact=res.exact, generic_scope=res.generic_scope, ids=ids,
