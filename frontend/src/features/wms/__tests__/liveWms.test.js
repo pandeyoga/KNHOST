@@ -409,7 +409,7 @@ describe("Stok (InventoryStockView)", () => {
     available_qty: 10, reserved_qty: 0, base_unit: "meter" };
   const roll = (id) => ({ id, roll_no: `R-${id}`, product_name: "Katun", sku: "K1", status: "available",
     length_remaining: 30, unit: "meter" });
-  test("sinyal inventory → saldo dimuat ulang diam (tanpa pemuat); tab Roll: daftar roll juga, roll baru disorot", async () => {
+  test("sinyal inventory → saldo dimuat ulang diam (tanpa pemuat); tab Roll: daftar roll (bukan saldo), roll baru disorot", async () => {
     let tunda = null;
     let rolls = [roll("r1")];
     pasangRute({
@@ -437,7 +437,7 @@ describe("Stok (InventoryStockView)", () => {
     await kirim(["sales-orders", "approvals", "wms", "deliveries"]);   // SO dikonfirmasi → roll dipesan
     await maju(600);
     expect(panggilan("/api/inventory/rolls")).toHaveLength(2);
-    expect(panggilan("/api/inventory/balances")).toHaveLength(3);
+    expect(panggilan("/api/inventory/balances")).toHaveLength(2);   // ulasan akhir B3: saldo hanya saat tab Stok tampil
     expect(segar(q(host, "roll-row-r2"))).toBe(true);
     expect(segar(q(host, "roll-row-r1"))).toBe(false);
   });

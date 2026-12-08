@@ -68,7 +68,7 @@ export default function CycleCount({ token, warehouses, products, userRole, focu
       if (turn.end()) setLoading(false);
     }
   };
-  useLive(LIVE_TOPICS_WMS.cycleCount, (o) => loadSessions(o));
+  useLive(LIVE_TOPICS_WMS.cycleCount, (o) => loadSessions(o), { anyEntity: true });   // daftar lintas PT
   // FIX-7 (B3b LST-01) — dulu 100 sesi terbaru tanpa tanda; kini "Muat berikutnya" dari server.
   const loadMoreSessions = async () => {
     setMoreBusy(true);

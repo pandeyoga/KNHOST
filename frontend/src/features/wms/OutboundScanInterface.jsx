@@ -151,7 +151,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     } catch (e) { if (turn.current() && !turn.quiet) { setError(e.response?.data?.detail || "Gagal memuat outbound task."); setLoadErr(e); } }
     finally { if (turn.end()) { setLoading(false); setFetched(true); } }
   };
-  useLive(LIVE_TOPICS_WMS.outbound, (o) => fetchTasks(o));
+  useLive(LIVE_TOPICS_WMS.outbound, (o) => fetchTasks(o), { anyEntity: true });   // daftar lintas PT
 
   // FIX-7 (B3b LST-01) — dulu 200 tugas terbaru tanpa tanda; kini "Muat berikutnya" dari server (skip = sudah dimuat).
   const loadMoreTasks = async () => {

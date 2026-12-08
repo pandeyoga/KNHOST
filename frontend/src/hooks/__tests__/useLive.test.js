@@ -3,7 +3,7 @@
 // dibaca dari header axios tiruan (`defaults.headers.common["X-Entity-Id"]`).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import { LIVE_CALL_TIMEOUT_MS, useLive } from "../useLive";
+import { LIVE_CALL_TIMEOUT_MS, LIVE_HEAVY_MIN_MS, useLive } from "../useLive";
 import LiveStatusDot from "../../components/LiveStatusDot";
 import { liveClient } from "../../services/live/liveClient";
 import axios from "../../services/apiClient";
@@ -142,6 +142,57 @@ test("entitas aktif ent_ksc + sinyal exact ent_kanda → 0×; entitas aktif 'all
   axios.defaults.headers.common["X-Entity-Id"] = "all";
   await kirim(sinyal({ entity_ids: ["ent_kanda"] }));
   await maju(1000);
+  expect(onChange).toHaveBeenCalledTimes(3);
+});
+
+test("ulasan akhir B2: anyEntity → sinyal exact PT lain (ent_kanda, tab di ent_ksc) tetap memuat; tanpa opsi dibuang", async () => {
+  const biasa = jest.fn();
+  const lintasPt = jest.fn();
+  await mount(<Pendengar topics={["transfers"]} onChange={biasa} />);
+  await mount(<Pendengar topics={["transfers"]} onChange={lintasPt} opsi={{ anyEntity: true }} />);
+  await kirim(sinyal({ topics: ["transfers"], entity_ids: ["ent_kanda"], ids: ["trn_1"] }));
+  await maju(1000);
+  expect(biasa).toHaveBeenCalledTimes(0);
+  expect(lintasPt).toHaveBeenCalledTimes(1);
+  expect(lintasPt.mock.calls[0][0]).toMatchObject({ quiet: true, signal: { entity_ids: ["ent_kanda"] } });
+  // topik tetap menyaring
+  await kirim(sinyal({ topics: ["sales-orders"], entity_ids: ["ent_kanda"] }));
+  await maju(1000);
+  expect(lintasPt).toHaveBeenCalledTimes(1);
+});
+
+test("ulasan akhir B2: anyEntity tetap menghormati saringan ids layar", async () => {
+  const onChange = jest.fn();
+  await mount(<Pendengar topics={["registration"]} onChange={onChange} opsi={{ anyEntity: true, ids: ["cc_1"] }} />);
+  await kirim(sinyal({ topics: ["registration"], entity_ids: ["ent_kanda"], ids: ["cc_9"] }));
+  await maju(1000);
+  expect(onChange).toHaveBeenCalledTimes(0);
+  await kirim(sinyal({ topics: ["registration"], entity_ids: ["ent_kanda"], ids: ["cc_1"] }));
+  await maju(1000);
+  expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+test("ulasan akhir B3: minIntervalMs = LIVE_HEAVY_MIN_MS → 2 sinyal berjarak 1 dtk: 1× segera + 1× di ujung jarak 5 dtk", async () => {
+  expect(LIVE_HEAVY_MIN_MS).toBe(5000);
+  const onChange = jest.fn();
+  await mount(<Pendengar topics={["inventory"]} onChange={onChange} opsi={{ minIntervalMs: LIVE_HEAVY_MIN_MS }} />);
+  await kirim(sinyal({ topics: ["inventory"], seq: 1 }));
+  await maju(600);
+  expect(onChange).toHaveBeenCalledTimes(1); // segera: jeda gabung biasa (600 ms)
+  await maju(400);
+  await kirim(sinyal({ topics: ["inventory"], seq: 2 })); // 1 dtk sesudah sinyal pertama
+  await maju(1000);
+  await kirim(sinyal({ topics: ["inventory"], seq: 3 })); // masih di dalam jarak: digabung, tidak dibuang
+  await maju(3599); // 4999 ms sesudah muat ulang pertama
+  expect(onChange).toHaveBeenCalledTimes(1);
+  await maju(1); // 5000 ms sesudah muat ulang pertama
+  expect(onChange).toHaveBeenCalledTimes(2);
+  expect(onChange.mock.calls[1][0]).toMatchObject({ quiet: true, signal: { seq: 3 } });
+  await maju(10000);
+  expect(onChange).toHaveBeenCalledTimes(2);
+  // sinyal jauh sesudah jarak lewat → kembali jeda gabung biasa
+  await kirim(sinyal({ topics: ["inventory"], seq: 4 }));
+  await maju(600);
   expect(onChange).toHaveBeenCalledTimes(3);
 });
 

@@ -43,8 +43,8 @@ const ditunda = () => {
 
 let terakhir = null;
 let riwayat = [];
-function Daftar({ search = "", live, params }) {
-  const st = usePagedList("/sales-orders", { search, live, params });
+function Daftar({ search = "", live, params, liveAnyEntity }) {
+  const st = usePagedList("/sales-orders", { search, live, params, liveAnyEntity });
   terakhir = st;
   riwayat.push({ loading: st.loading, page: st.page, n: st.items.length, error: st.error });
   return null;
@@ -259,5 +259,22 @@ test("refresh({quiet: true}) memuat ulang diam tanpa spinner", async () => {
   await flush();
   expect(idDaftar()).toEqual(["so_b", "so_a"]);
   expect([...terakhir.freshIds]).toEqual(["so_b"]);
+  expect(riwayat.every((r) => r.loading === false)).toBe(true);
+});
+
+test("ulasan akhir B2: liveAnyEntity → sinyal exact PT lain (tab di ent_ksc) memuat ulang diam; tanpa opsi dibuang", async () => {
+  mockGet.mockImplementation(() => Promise.resolve(jawab(["so_a"])));
+  const m = await mount(<Daftar live={["sales-orders"]} />);
+  const ptLain = { type: "change", signal: { ...sinyal().signal, entity_ids: ["ent_kanda"] } };
+  const n0 = mockGet.mock.calls.length;
+  await kirim(ptLain);
+  await maju(600);
+  expect(mockGet.mock.calls.length).toBe(n0);   // bawaan: sinyal exact PT lain dibuang
+  await act(async () => { m.root.render(<Daftar live={["sales-orders"]} liveAnyEntity />); });
+  await flush();
+  riwayat = [];
+  await kirim(ptLain);
+  await maju(600);
+  expect(mockGet.mock.calls.length).toBe(n0 + 1);
   expect(riwayat.every((r) => r.loading === false)).toBe(true);
 });

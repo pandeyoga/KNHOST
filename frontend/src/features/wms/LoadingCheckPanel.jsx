@@ -66,7 +66,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   useLive(LIVE_TOPICS_WMS.loadingCheck, () => {
     if (busy) { tertahan.current = true; return undefined; }
     return loadStatus();
-  }, { enabled: Boolean(orderId) });
+  }, { enabled: Boolean(orderId), anyEntity: true });
   useEffect(() => {
     if (busy || !tertahan.current || !orderId) return;
     tertahan.current = false;

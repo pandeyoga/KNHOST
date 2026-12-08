@@ -81,7 +81,7 @@ export default function PutawayOrdersPanel({ whId, selectedEntity }) {
       setError(e.response?.data?.detail || e.message); setListState({ loading: false, error: e });
     } finally { turn.end(); }
   };
-  useLive(LIVE_TOPICS_WMS.putaway, (o) => load(o));
+  useLive(LIVE_TOPICS_WMS.putaway, (o) => load(o), { anyEntity: true });   // daftar lintas PT
   const loadMore = async () => {
     if (!histMeta) return;
     setMoreBusy(true);

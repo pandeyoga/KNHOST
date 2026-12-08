@@ -34,7 +34,7 @@ export default function PickListPanel({ task, onPick, currentUser }) {
     } finally { turn.end(); }
   }, [taskId, loadTurn]);
   useEffect(() => { load(); }, [load, task?.picked_qty, nonce]);
-  useLive(LIVE_TOPICS_WMS.pickList, (o) => load(o), { enabled: Boolean(taskId) });
+  useLive(LIVE_TOPICS_WMS.pickList, (o) => load(o), { enabled: Boolean(taskId), anyEntity: true });
   // 23 Okt — dulu galat muat membuat panel "Roll yang harus diambil" hilang tanpa jejak di tangan petugas pick.
   if (err) return <ErrorNotice message={err} onRetry={() => setNonce((n) => n + 1)} testId="outbound-pick-list-error" />;
   if (!data) return null;

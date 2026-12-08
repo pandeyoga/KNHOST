@@ -16,9 +16,10 @@ import { useFreshIds } from "./useLiveList";   // DS-T9 — satu implementasi so
  *  - DS-T7 `live: [topik…]` (spec §5.6-3) → sinyal seketika yang cocok memuat ulang DIAM (`refresh({quiet: true})`):
  *    tanpa `loading`, halaman/pencarian/saringan tetap, gagal tidak mengosongkan daftar, data sama tidak menyentuh
  *    state; id baris yang baru muncul ada di `freshIds` selama 3 dtk (layar memberi kelas `kn-live-fresh`).
+ *    `liveAnyEntity: true` (ulasan akhir B2) — daftar lintas PT: sinyal `exact` PT lain tidak disaring di klien.
  *
  * @param {string} endpoint  path relatif setelah /api, mis. "/inventory/rolls"
- * @param {object} opts      { pageSize, params, search, enabled, debounceMs, live }
+ * @param {object} opts      { pageSize, params, search, enabled, debounceMs, live, liveAnyEntity }
  */
 
 //: Sama dengan `MAX_PAGE_SIZE` di backend/pagination.py. Dipakai `fetchAll` supaya
@@ -41,6 +42,7 @@ export function usePagedList(endpoint, opts = {}) {
     enabled = true,
     debounceMs = 350,
     live,
+    liveAnyEntity = false,
   } = opts;
 
   const [items, setItems] = useState([]);
@@ -134,7 +136,9 @@ export function usePagedList(endpoint, opts = {}) {
 
   // DS-T7 — sinyal seketika yang cocok → muat ulang diam (digabung 600 ms, satu berjalan, tab tersembunyi menunggu).
   const liveTopics = Array.isArray(live) ? live : [];
-  useLive(liveTopics, () => fetchPage({ quiet: true }), { enabled: Boolean(enabled) && liveTopics.length > 0 });
+  useLive(liveTopics, () => fetchPage({ quiet: true }), {
+    enabled: Boolean(enabled) && liveTopics.length > 0, anyEntity: Boolean(liveAnyEntity),
+  });
 
   /**
    * SELURUH baris hasil filter — untuk "Unduh CSV → Semua hasil filter" (FASE P6).

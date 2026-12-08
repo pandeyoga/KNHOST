@@ -55,7 +55,7 @@ export default function InitialRegistration({ warehouses = [] }) {
     } catch (e) { if (turn.current() && !turn.quiet) setErr(apiErrorText(e, "Gagal memuat sesi pendaftaran")); }
     finally { if (turn.end()) setLoading(false); }
   };
-  useLive(LIVE_TOPICS_REGISTRATION.list, (o) => load(o));
+  useLive(LIVE_TOPICS_REGISTRATION.list, (o) => load(o), { anyEntity: true });   // daftar lintas PT
   const loadMore = async () => {   // FIX-7 (B3b LST-01) — dulu 200 sesi terbaru tanpa tanda
     setMoreBusy(true);
     try {

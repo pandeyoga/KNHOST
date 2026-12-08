@@ -191,7 +191,7 @@ export default function TransferManagement({
       if (turn.end()) setLoading(false);
     }
   };
-  useLive(LIVE_TOPICS_WMS.transfers, (o) => fetchTransfers(o));
+  useLive(LIVE_TOPICS_WMS.transfers, (o) => fetchTransfers(o), { anyEntity: true });   // daftar lintas PT
 
   const fetchMasterData = async () => {
     try {

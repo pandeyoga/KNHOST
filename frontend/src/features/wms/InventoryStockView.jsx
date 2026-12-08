@@ -8,7 +8,7 @@
  * Sub-components live in ./inventory/ (kept under file-size limits per KN_02).
  */
 import FilterChips from "../../components/FilterChips";   // saklar tampilan roll baku
-import { useEffect, useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { BarChart2, Plus, History, RefreshCw, Layers, Building2, Anchor, PackagePlus } from "lucide-react";
 import { parseDecimal } from "../../utils/decimalInput";
 import axios, { API } from "../../services/apiClient";
@@ -40,8 +40,8 @@ import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-1
 import useSavedViews from "../../hooks/useSavedViews";
 import { ROLE_OPTIONS } from "../../config/roles";
 import { entityOptions } from "../../utils/entityLabel";
-import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
-import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
+import { LIVE_TOPICS_WMS } from "./liveWmsTopics";   // DS-T9 — data seketika
+import useStockBalances from "./inventory/useStockBalances";   // ulasan akhir B3 — saldo/peg + muat ulang per tab
 
 // FIX-8 (K-B4-12) — "Tampilan standar" tab Roll = tanpa saringan, mode Daftar, semua kolom.
 const BASE_ROLL_VIEW = { filters: {}, sort: null, columns: [], mode: "list" };
@@ -79,13 +79,6 @@ const emptyForm = {
 };
 
 export default function InventoryStockView({ warehouses = [], products = [], entities = [], customers = [], selectedEntity = "all", user }) {
-  const [balances, setBalances]       = useState([]);
-  const [balancesTotal, setBalancesTotal] = useState({ truncated: false, total: 0 });
-  // K-04 (keputusan pemilik 26 Okt) — "Stok rendah" dari definisi tunggal server (per produk per badan usaha).
-  const [lowSummary, setLowSummary] = useState(null);
-  const [peggedRolls, setPeggedRolls] = useState([]);
-  const [loading, setLoading]         = useState(true);   // render pertama = memuat, bukan "kosong" (UI-50)
-  const [error, setError]             = useState("");
   const [warehouseFilter, setWarehouseFilter] = useState("all");
   const [lineFilter, setLineFilter] = useState("");   // FASE L — penyaring lini roll
   const [searchQuery, setSearchQuery] = useState("");
@@ -156,8 +149,10 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
     return p;
   }, [selectedEntity, warehouseFilter, lineFilter, checkFilter]);
 
+  const { balances, balancesTotal, lowSummary, peggedRolls, loading, error, setError, fetchBalances } =
+    useStockBalances({ ownerParams, selectedEntity, tab });
   const rollsPaged = usePagedList("/inventory/rolls", {
-    pageSize: 100, params: rollParams, search: searchQuery, live: LIVE_TOPICS_WMS.stock,
+    pageSize: 100, params: rollParams, search: searchQuery, live: LIVE_TOPICS_WMS.stock, liveAnyEntity: true,
     enabled: tab === "rolls" && !pegOnly && rollView === "list",
   });
 
@@ -169,7 +164,7 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
   }, [warehouseFilter, movTypeFilter]);
 
   const movementsPaged = usePagedList("/inventory/movements", {
-    pageSize: 20, params: movementParams, search: searchQuery, live: LIVE_TOPICS_WMS.stock,
+    pageSize: 20, params: movementParams, search: searchQuery, live: LIVE_TOPICS_WMS.stock, liveAnyEntity: true,
     enabled: tab === "ledger",
   });
 
@@ -193,34 +188,6 @@ export default function InventoryStockView({ warehouses = [], products = [], ent
     ...qtyDualRootCsvColumns({ measureHeader: "Jumlah" }),
     { header: "Dokumen", get: (m) => m.source_document_label || m.source_document || "" },
   ], [balances]);
-
-  useEffect(() => { fetchBalances(); /* eslint-disable-next-line */ }, [selectedEntity]);
-
-  // DS-T9 — `{quiet}` (sinyal seketika): tanpa spinner, gagal tidak menghapus; saldo sama → identitas tetap (tanpa render
-  // ulang & tanpa muat ulang OpeningCostAlert yang ber-kunci `balances`).
-  const loadTurn = useLoadTurn();
-  const fetchBalances = async (opts) => {
-    const turn = loadTurn(opts);
-    if (!turn.quiet) setLoading(true);
-    try {
-      const [b, pg] = await Promise.all([
-        axios.get(`${API}/inventory/balances`, { params: ownerParams }),
-        axios.get(`${API}/pegging/rolls`),
-      ]);
-      if (!turn.current()) return;
-      const next = Array.isArray(b.data) ? b.data : [];
-      setBalances((cur) => (turn.quiet && JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
-      // KN-D25 — server menandai daftar yang terpotong (X-Truncated/X-Total-Count).
-      setBalancesTotal({ truncated: String(b.headers?.["x-truncated"] || "0") === "1",
-                         total: Number(b.headers?.["x-total-count"] || 0) });
-      setPeggedRolls(Array.isArray(pg.data) ? pg.data : []);
-      if (!turn.quiet) setError("");   // diam: galat aksi (lepas pegging) yang sedang dibaca tidak dihapus
-      axios.get(`${API}/inventory/low-stock-summary`, { params: { ...ownerParams, limit: 0 } })
-        .then((r) => { if (turn.current()) setLowSummary(r.data || null); }).catch(() => { if (turn.current() && !turn.quiet) setLowSummary(null); });
-    } catch (e) { if (turn.current() && !turn.quiet) setError(e.response?.data?.detail || "Gagal memuat data stok & inventori."); }
-    finally { if (turn.end()) setLoading(false); }
-  };
-  useLive(LIVE_TOPICS_WMS.stock, (o) => fetchBalances(o));
 
   const handleRefresh = () => {
     fetchBalances();

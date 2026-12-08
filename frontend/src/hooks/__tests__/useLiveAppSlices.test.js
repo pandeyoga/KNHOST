@@ -225,6 +225,25 @@ describe("useLiveAppSlices — irisan, bukan loadAll", () => {
   });
 });
 
+describe("useLiveAppSlices — lonceng tetap memakai saringan PT bawaan (ulasan akhir B2)", () => {
+  test("tab di ent_ksc: sinyal notifications exact milik ent_kanda dibuang; milik ent_ksc memuat lonceng", async () => {
+    const actions = buatAksi();
+    axios.defaults.headers.common["X-Entity-Id"] = "ent_ksc";
+    try {
+      await mount(<Harness token="tokA" actions={actions} />);
+      const tepat = (pt) => ({ type: "change", signal: { ...sinyal(["notifications"]).signal, exact: true, entity_ids: [pt] } });
+      await kirim(tepat("ent_kanda"));
+      await maju(600);
+      expect(actions.loadNotifications).not.toHaveBeenCalled();
+      await kirim(tepat("ent_ksc"));
+      await maju(600);
+      expect(actions.loadNotifications).toHaveBeenCalledTimes(1);
+    } finally {
+      delete axios.defaults.headers.common["X-Entity-Id"];
+    }
+  });
+});
+
 describe("loadWmsSlice — blok wms.view lama dari loadAll", () => {
   test("berizin: dua panggilan, galat → [], tugas berbentuk {items} dinormalkan", async () => {
     axios.get.mockImplementation((url) => (url.includes("/inventory/movements")

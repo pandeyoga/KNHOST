@@ -75,7 +75,7 @@ function TaskList({ type, focusTaskId, onFocused, currentUser }) {
       .finally(() => turn.end());
   };
   useEffect(() => { load(); }, [type]); // eslint-disable-line
-  useLive(LIVE_TOPICS_MOBILE_TASKS[type] || ["wms"], (o) => load(o));
+  useLive(LIVE_TOPICS_MOBILE_TASKS[type] || ["wms"], (o) => load(o), { anyEntity: true });   // tugas lintas PT
   // Pindai → aksi: kartu tugas hasil pindai dibuka & digulir ke layar, lalu fokus dilepas.
   useEffect(() => {
     if (!focusTaskId || rows === null) return;
@@ -282,7 +282,7 @@ function UntaggedPanel() {
       .catch((e) => { if (turn.current() && !turn.quiet) { setErr(e); setRows([]); } }).finally(() => turn.end());
   };
   useEffect(() => { load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  useLive(LIVE_TOPICS_UNTAGGED, (o) => load(o));
+  useLive(LIVE_TOPICS_UNTAGGED, (o) => load(o), { anyEntity: true });   // roll lintas PT
   if (err) return <div className="p-3"><ErrorNotice message={err} onRetry={load} testId="mw-untagged-error" /></div>;   // dulu "Semua roll sudah bertag"
   if (rows === null) return <div className="p-6 text-center text-sm">Memuat…</div>;
   if (!rows.length) return <div className="p-8 text-center text-fs-14 text-kn-text-2" data-testid="mw-untagged-empty">Semua roll sudah bertag.</div>;

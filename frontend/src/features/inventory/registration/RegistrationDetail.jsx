@@ -48,7 +48,7 @@ export default function RegistrationDetail({ sessionId, onChanged }) {
     } catch (e) { if (turn.current() && !turn.quiet) setErr(apiErrorText(e, "Gagal memuat sesi")); } finally { turn.end(); }
   };
   useEffect(() => { load(); }, [sessionId]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useLive(LIVE_TOPICS_REGISTRATION.detail, (o) => load(o), { ids: [sessionId] });
+  useLive(LIVE_TOPICS_REGISTRATION.detail, (o) => load(o), { ids: [sessionId], anyEntity: true });
 
   const act = async (fn, ok) => {
     setBusy(true); setMsg("");

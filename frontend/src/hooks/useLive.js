@@ -1,10 +1,13 @@
 // DS-T7 — hook "data seketika" untuk layar web (spec §5.6-2, §5.6-6; anti-tujuan §2).
 //
-// `useLive(topics, onChange, {ids, debounceMs, enabled})` mendengar `liveClient` dan memanggil
+// `useLive(topics, onChange, {ids, debounceMs, enabled, anyEntity, minIntervalMs})` mendengar `liveClient` dan memanggil
 // `onChange({quiet: true, signal})` bila sinyal relevan untuk layar ini:
 // * cocok bila irisan `topics` ≠ ∅; bila layar memberi `ids`, `ids` sinyal harus beririsan, KECUALI sinyal tanpa `ids`
 //   (sinyal umum / "banyak") → tetap cocok; sinyal `exact` milik PT lain disaring bila tab berada di satu PT (entitas
-//   aktif ≠ "all"). `resync` (sambung ulang) selalu cocok, `signal` = undefined.
+//   aktif ≠ "all") — KECUALI `anyEntity: true` (layar yang menampilkan baris lintas PT, mis. daftar kerja gudang; datanya
+//   tetap disaring API). `resync` (sambung ulang) selalu cocok, `signal` = undefined.
+// * `minIntervalMs` (pemuat berat, mis. `LIVE_HEAVY_MIN_MS`): jarak minimum antar-mulai panggilan. Sinyal di dalam jarak
+//   dijadwalkan SATU kali di ujung jarak (tidak dibuang).
 // * Sinyal digabung dalam jendela `debounceMs` (600 ms) yang dihitung dari sinyal PERTAMA dan tidak diperpanjang
 //   sinyal berikutnya (debounce trailing dengan maxWait = debounceMs): ledakan sinyal → satu panggilan, aliran sinyal
 //   tanpa henti tetap dimuat paling lambat 600 ms kemudian, bukan ditunda selamanya.
@@ -28,6 +31,8 @@ export const LIVE_FRESH_MS = 3000;
 export const LIVE_CALL_TIMEOUT_MS = 30000;
 /** Polling cadangan selama saluran "live" (spec §5.10: 5 menit); saat tidak tersambung layar memakai iramanya sendiri. */
 export const LIVE_FALLBACK_MS = 300000;
+/** Jarak minimum antar-muat ulang untuk pemuat berat (`minIntervalMs`; ulasan akhir B3: layar stok, saldo ≤ 2000 baris). */
+export const LIVE_HEAVY_MIN_MS = 5000;
 
 const daftarTeks = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : []);
 
@@ -66,12 +71,14 @@ function laporGalat(err) {
 /**
  * @param {string[]} topics topik yang membuat layar ini memuat ulang
  * @param {({quiet: true, signal?: object}) => any} onChange boleh mengembalikan promise (dihitung "sedang memuat")
- * @param {{ids?: string[], debounceMs?: number, enabled?: boolean}} [opsi]
+ * @param {{ids?: string[], debounceMs?: number, enabled?: boolean, anyEntity?: boolean, minIntervalMs?: number}} [opsi]
  */
-export function useLive(topics, onChange, { ids, debounceMs = LIVE_DEBOUNCE_MS, enabled = true } = {}) {
-  const terbaru = useRef({ topics, onChange, ids, debounceMs });
+export function useLive(topics, onChange, {
+  ids, debounceMs = LIVE_DEBOUNCE_MS, enabled = true, anyEntity = false, minIntervalMs = 0,
+} = {}) {
+  const terbaru = useRef({ topics, onChange, ids, debounceMs, anyEntity, minIntervalMs });
   useEffect(() => {
-    terbaru.current = { topics, onChange, ids, debounceMs };
+    terbaru.current = { topics, onChange, ids, debounceMs, anyEntity, minIntervalMs };
   });
 
   const aktif = Boolean(enabled) && daftarTeks(topics).length > 0;
@@ -82,8 +89,15 @@ export function useLive(topics, onChange, { ids, debounceMs = LIVE_DEBOUNCE_MS, 
     const st = {
       hidup: true, jam: null, sinyal: undefined, resync: false, berjalan: false, susulan: false, basi: false,
       panggilan: null, batas: null, // token panggilan berjalan + jam batas amannya
+      mulai: null, // Date.now() saat panggilan terakhir dimulai (jarak minimum `minIntervalMs`)
     };
 
+    // Sisa jarak minimum sejak panggilan terakhir dimulai (0 bila tanpa `minIntervalMs` atau sudah lewat).
+    const sisaJarak = () => {
+      const jarak = Number(terbaru.current.minIntervalMs);
+      if (!(Number.isFinite(jarak) && jarak > 0) || st.mulai === null) return 0;
+      return Math.max(0, st.mulai + jarak - Date.now());
+    };
     const pasangJam = (ms) => {
       if (st.jam !== null) clearTimeout(st.jam);
       st.jam = setTimeout(jalankan, ms);
@@ -104,6 +118,7 @@ export function useLive(topics, onChange, { ids, debounceMs = LIVE_DEBOUNCE_MS, 
       st.sinyal = undefined;
       st.resync = false;
       st.berjalan = true;
+      st.mulai = Date.now();
       // Token per panggilan: yang pertama datang (promise selesai atau batas aman) mengakhiri panggilan ini; promise
       // lama yang baru selesai sesudah batas tidak mengakhiri panggilan berikutnya.
       const token = {};
@@ -140,7 +155,7 @@ export function useLive(topics, onChange, { ids, debounceMs = LIVE_DEBOUNCE_MS, 
       if (st.berjalan) { st.susulan = true; return; }
       if (st.jam !== null) return;
       const ms = Number(terbaru.current.debounceMs);
-      pasangJam(Number.isFinite(ms) && ms >= 0 ? ms : LIVE_DEBOUNCE_MS);
+      pasangJam(Math.max(Number.isFinite(ms) && ms >= 0 ? ms : LIVE_DEBOUNCE_MS, sisaJarak()));
     }
 
     const dengar = (pesan) => {
@@ -151,8 +166,8 @@ export function useLive(topics, onChange, { ids, debounceMs = LIVE_DEBOUNCE_MS, 
         return;
       }
       if (pesan.type !== "change") return;
-      const { topics: t, ids: i } = terbaru.current;
-      if (!signalMatches(pesan.signal, t, i, entitasAktif())) return;
+      const { topics: t, ids: i, anyEntity: lintasPt } = terbaru.current;
+      if (!signalMatches(pesan.signal, t, i, lintasPt ? "" : entitasAktif())) return;
       st.sinyal = pesan.signal;
       jadwalkan();
     };
@@ -160,7 +175,7 @@ export function useLive(topics, onChange, { ids, debounceMs = LIVE_DEBOUNCE_MS, 
       if (!st.hidup || tersembunyi() || !st.basi) return;
       st.basi = false;
       if (st.berjalan) { st.susulan = true; return; }
-      pasangJam(0); // satu tik: tidak perlu digabung lagi
+      pasangJam(sisaJarak()); // satu tik (tidak perlu digabung lagi), atau ujung jarak minimum pemuat berat
     };
 
     const lepas = liveClient.subscribe(dengar);

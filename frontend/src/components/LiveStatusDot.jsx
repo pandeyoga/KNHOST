@@ -7,8 +7,8 @@ import { useLiveStatus } from "../hooks/useLive";
  * diumumkan sopan ke pembaca layar.
  */
 const TAMPILAN = {
-  live: { teks: "Langsung", titik: "bg-[#1B7F4B]" },             // --kn-success-solid
-  connecting: { teks: "Menyambung ulang…", titik: "bg-[#8A8A8E]" }, // --kn-field-border (≥ 3:1 non-teks)
+  live: { teks: "Langsung", titik: "bg-kn-success-solid" },
+  connecting: { teks: "Menyambung ulang…", titik: "bg-kn-field-border" }, // ≥ 3:1 non-teks
 };
 
 export default function LiveStatusDot({ className = "" }) {
@@ -17,7 +17,7 @@ export default function LiveStatusDot({ className = "" }) {
   if (!t) return null;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-[#6B6B73] ${className}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-kn-text-2 ${className}`}
       role="status"
       aria-live="polite"
       data-testid="live-status"
