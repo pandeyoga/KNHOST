@@ -10,6 +10,13 @@
 > permintaan, pulih ≤38 dtk setelah backend siap; tests_mem 5413 lulus — 25 merah juga merah sebelum DS di `d2ae06ff`,
 > 2 lingkungan, 3 DS diperbaiki `df3398c1`; jest 2935/2955, 20 lingkungan; gate `--quick` & `--ci` 0 pelanggaran DS).
 > **23 putusan koordinator** + yang ditunda ke 1b: `docs/superpowers/plans/2026-12-08-data-seketika-putusan.md`.
+> **Perluasan 9 Des — semua alur RFID seketika** (pemilik; spec §13, rencana Task 16–19): sinyal per **kejadian** dari
+> gerbang (lintasan dibuka/ditutup, transaksi gerbang selesai, kasus periksa, insiden, transisi kesehatan/online), printer
+> (klaim job, status printer berubah) dan rute pembuat roll; semua layar RFID web (`features/rfid/*`, widget printer,
+> dasbor kesehatan, potong tertunda) + C5 Tulis Tag/Pendaftaran (jeda 3 dtk) ikut. Logika keputusan gerbang **tidak**
+> diubah; polling kios/bacaan tetap. Bukti §8: dua sesi RFID 8/8 (≤1,3 dtk), 20 lintasan ≤3 sinyal/lintasan, overflow 0,
+> tests_mem 249, jest 153, C5 207, gate `--quick` 0 baru. Putusan 24–31 + P4–P6 di dokumen putusan (**31 = sirine saat
+> "Pantau langsung" mati, minta konfirmasi pemilik**).
 > **Penting untuk agent lain:** sapuan rute baru wajib melewati jalur persis `/api/live` & `/api/handheld/live` (aliran
 > tak berujung); jest penuh di laptop ini pakai `--maxWorkers=3`; gate `--ci` hanya di tumpukan terisolasi.
 > **Sisa:** (1) uji alat C5 bersama pemilik (alur 7 Des + daftar periksa seketika, rencana Task 13 langkah 3), lalu

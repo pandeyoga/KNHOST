@@ -6,7 +6,9 @@
 > tanpa refresh. Sakelar mati `KN_LIVE=0` (restart kontainer); status `GET /api/live/status` (`settings.view`).
 > Rancangan `docs/superpowers/specs/2026-12-08-data-seketika-design.md`, rencana `…/plans/2026-12-08-data-seketika.md`,
 > bukti `…-bukti.md`, 23 putusan + yang ditunda ke 1b `…-putusan.md`. Sapuan rute baru wajib melewati jalur persis
-> `/api/live` & `/api/handheld/live`. **Sisa:** uji alat C5 bersama pemilik (Task 13 langkah 3) lalu
+> `/api/live` & `/api/handheld/live`. **Perluasan 9 Des:** semua alur RFID (gerbang, printer, tag, perangkat, antrean
+> periksa, C5 Tulis Tag/Pendaftaran) ikut seketika lewat sinyal per kejadian, tanpa mengubah logika gerbang (spec §13,
+> Task 16–19, bukti §8). **Sisa:** uji alat C5 bersama pemilik (Task 13 langkah 3) lalu
 > `seed_cekmuat_uji.py clean`; produksi = STOP & ASK (tepi nginx `proxy_buffering off`, HTTP/2, pantau status sehari).
 > Lengkapnya: catatan teratas `SESSION_HANDOFF.md` di akar repo.
 

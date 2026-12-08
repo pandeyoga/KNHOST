@@ -44,6 +44,26 @@ keinginan pemilik, sebut nomornya dan bagian itu dikerjakan ulang.
 | P3 | **Tidak diubah:** skrip bukti arsip `docs/audit/konfigurasi-peran-2026-11-13/bukti/` (`t2_roles`, `t9_tulis_tanpa_izin`, `route_sweep_round4`, `get_contract_sweep`) menyapu semua GET tanpa batas waktu | Arsip audit, tidak dipanggil `gate.sh` | Bila dijalankan ulang, skrip itu macet di `/api/live` dan perlu pengecualian yang sama |
 | 23 | Folder kerja koordinator dipertahankan sampai uji C5 dan produksi selesai | Catatan kemajuan dibutuhkan untuk melanjutkan | Folder scratch (git-ignored) tertinggal sementara |
 
+### Perluasan 9 Des — semua alur RFID seketika (spec §13, Task 16–19)
+
+| # | Putusan | Alasan | Biaya bila salah |
+|---|---|---|---|
+| 24 | Perluasan langsung dikerjakan tanpa menunggu persetujuan dokumen rancangan tambahan | Arah pemilik eksplisit; pendekatan sama dengan rancangan yang disetujui | Rework bila pemilik menolak sebagian layar |
+| 25 | Polling layar gerbang yang ada **tidak** dihapus/dikendurkan; perangkat jatuh offline tidak berkejadian; printer ambil job tetap 5 dtk | Kios = pemeriksa tersambung; bacaan tag tak bersinyal; perangkat mati tak mengirim apa pun | Beban polling tetap; offline terlihat ≤ umur basi (5 mnt), bukan seketika |
+| 26 | `/rfid/roll-scans` → topik sempit `roll-scans` (tanpa pendengar); `label-preview` tidak bersinyal | Satu sinyal per pindai HP memicu semua layar gudang | Waktu pindai terakhir roll tidak seketika di layar mana pun |
+| 27 | Sinyal gerbang/perangkat/kasus/insiden = umum (tanpa PT, tanpa id); transaksi gerbang memakai PT dokumen + id dokumen | Gudang dipakai semua PT | PT lain di layar RFID gudang yang sama ikut memuat ulang (data tetap disaring server) |
+| 28 | Server, web, C5 dikerjakan sejajar, commit per jalur | Berkas tak beririsan | Kecil |
+| 29 | Batas uji beban: ≤3 sinyal per lintasan (dibuka, ditutup, transaksi) + 1 per dokumen tambahan | Sinyal "lintasan dibuka" diwajibkan §13 | Kecil (terukur 0,9–3 per lintasan, overflow 0) |
+| 30 | Gelombang perbaikan ikut memuat: jeda 3 dtk muat ulang C5, roll baru dari potong/stok awal/retur/perbaikan bertopik `rfid`, rincian job cocok sesi verifikasi, gangguan printer bersinyal saat status berubah, U300 berjarak minimum 5 dtk | "Semua alur RFID seketika" + APK C5 dibangun sekali | Gelombang perbaikan lebih besar |
+| 31 | **Sirine alarm gerbang merah tetap berbunyi walau "Pantau langsung" mati** (tombol bisu tetap ada) — **mohon konfirmasi pemilik** | Alarm merah lebih aman berbunyi | Bunyi di tab lain bila pemilik tak menghendaki |
+| P4 | **Ditunda ke 1b:** roll baru dari alur jarang (pecah reservasi saat SO dikonfirmasi, settle retur, roll-settlement, cut-loss, retur beli, retur antar-PT, putusan QC, jual sample, pindah bucket stok) belum memberi topik `rfid` | Di lokasi sibuk daftar "belum bertag" tetap termuat ulang oleh sinyal lain dalam hitungan detik | Roll baru dari alur itu bisa tertinggal sampai sinyal berikutnya (≤5 mnt) |
+| P5 | **Ditunda:** lencana jumlah antrean periksa bagi pengguna PT lain berubah di poll 30 dtk; duplikasi pencari PT dokumen; widget printer bisa sesaat menampilkan gudang lama; layar sesaat basi setelah ganti gudang/PT | Kecil, pulih sendiri | Kecil |
+| P6 | Mode pekerja gerbang terpisah (`KN_GATE_TXN_INPROCESS=0`) memutus sinyal transaksi gerbang — diberi peringatan di `docs/rfid/hasil/PREP-H-GATE-PERFORMA.md` | Produksi masih satu proses | Bila mode itu dinyalakan tanpa jembatan sinyal, penerimaan lewat gerbang kembali ke polling 5 mnt |
+
+**Temuan di luar pekerjaan ini (tidak diubah):**
+- `repair_order_service.py` (±baris 337): anak celup ulang menyalin `rfid_tag_id` induk → dua roll bisa berbagi satu tag.
+- Notifikasi kasus periksa gerbang tidak ber-PT → manajer semua PT menerimanya (perilaku lama).
+
 Catatan non-DS dari gate `--ci` 8 Des: `guard:approval_queues` +2 (makloon service-invoice approve/reject, commit
 `0c3142c1`, 30 Nov) — bukan bagian pekerjaan ini, tidak diubah. 25 uji `tests_mem` merah juga di pohon sebelum DS
 (`d2ae06ff`), kebanyakan bergantung tanggal kalender.
