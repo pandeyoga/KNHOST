@@ -12,6 +12,9 @@ dinyatakan (§3), dan penelusuran penulisan di luar HTTP disalin ke berkas ini (
 putusan, tetapi uji dua sesi dan uji beban **tidak** dijalankan ulang di gelombang ini; keduanya dijalankan lagi bersama
 suite penuh pada pohon akhir. Angka di §2–§3 tetap angka putaran 8 Des (skrip lama).
 
+Verifikasi akhir pada pohon `86f2a713` (suite penuh sekali, gate `--quick` + `--ci`, pembanding per pelanggaran, uji dua
+sesi ulang dengan skrip baru): **§7**. Uji beban tidak diulang.
+
 ## 1. Lingkungan & HEAD
 
 | Hal | Nilai |
@@ -234,3 +237,129 @@ Bukti pencarian (DS-T5):
 
 Di luar cakupan Step 4b gudang (dicatat untuk tahap 1b): alur SO/pengiriman/persetujuan/antar-PT, dan penutupan
 notifikasi oleh job (lihat baris `turn_notification_service`).
+
+## 7. Verifikasi akhir (pohon 86f2a713)
+
+Dijalankan 8 Des 22.40 – 9 Des 00.40 WIB. HEAD `86f2a713` di awal dan di akhir (tidak bergeser). Kode produk tidak
+diubah. Pembanding "sebelum DS" = `d2ae06ff` (induk commit DS pertama `4b0f6723`). Hasil ditulis apa adanya.
+
+**Ringkasan: ada 4 temuan merah yang berasal dari DS** (semuanya karena `GET /api/live` adalah aliran tanpa akhir atau
+rute baru belum tercatat): 2 di `tests_mem` (satu uji macet dan dua uji gagal karena peta yang basi) dan 2 di gate (satu
+penyapu macet dan satu baris `[EXC]` baru). Pembanding per pelanggaran tidak melihat keduanya (lihat §7.3). Sisanya
+lingkungan atau sudah merah sebelum DS. Uji dua sesi **LULUS 5/5**.
+
+### 7.1 `tests_mem` penuh (sekali)
+
+Lingkungan: kontainer `kn-ds-uji`. `/app` dikosongkan lalu diisi `git archive 86f2a713` (`backend scripts frontend
+middleware CODEBASE_MAP.md docs/audit/konfigurasi-peran-2026-11-13/bukti`) + `backend/.env`, sehingga sama persis dengan
+HEAD dan tanpa sisa salinan lama. Perintah: `python -m pytest tests_mem -q -p no:cacheprovider -rfE` (`-n 2` dari
+`pytest.ini`).
+
+| | Nilai |
+|---|---|
+| Dikumpulkan | 5449 uji |
+| Putaran penuh | **30 gagal · 5397 lulus · 3 skip · 3 xfail**, 3071 dtk. **16 tidak jalan**, lihat baris berikut |
+| Macet | Kemajuan berhenti di 99 % pukul 23.17. Pekerja `gw0` terjebak di `test_PRT6_U2` (event loop menunggu tanpa akhir, CPU 0 %). Pekerja itu dihentikan (SIGKILL) pukul ±23.26 dan dicatat `F`. Pekerja pengganti dan `gw1` sesudahnya diam (`gw1` dihentikan ±23.29), dan pengendali xdist tidak berlanjut, jadi pengendali dihentikan dengan SIGINT pukul ±23.31 supaya ringkasan tercetak |
+| 16 uji yang tidak jalan | Sisa modul `test_PRT6_layar_peran.py` sesudah U2 (5449 − 5433 tercetak = 16, sama persis dengan isi modul sesudah U2). Dijalankan terpisah tanpa U2: **17 passed** (U1 + 16) |
+| Total efektif | 5413 lulus · 30 gagal · 3 skip · 3 xfail |
+
+Setiap kegagalan dijalankan ulang sendiri sekali (`-n 0`) di HEAD dan di `d2ae06ff`:
+
+| Kelas | Uji | Alasan singkat | Sendiri HEAD | Sendiri `d2ae06ff` |
+|---|---|---|---|---|
+| **DS** | `test_PRT6_layar_peran.py::test_PRT6_U2_sapuan_sopir_tanpa_kode_di_pesan_403` | Uji ini menyapu semua rute GET `/api/` dengan sesi Sopir, termasuk `GET /api/live`. Aliran SSE tidak pernah selesai di `ASGITransport`. Pengecualian SSE dari DS-T4 hanya dipasang di `sapuan_izin.py` (`LEWATI_PERSIS`), tidak di sapuan uji ini | **macet**: dihentikan `timeout 300` (291 dtk, rc 124) | lulus 12 dtk |
+| **DS** | `test_G2C2_T5_sapuan_alat.py::test_SW06_peta_endpoint_izin_tidak_basi` | "peta basi": `GET /live/status` (`semua: settings.view`) belum ada di `frontend/src/features/__tests__/data/petaEndpointIzin.json`. Peta perlu dibangkitkan ulang (`scripts/audit_sales_roles_ux.py --ekspor-peta`); itu satu-satunya selisih | gagal | lulus |
+| **DS** | `test_G3A_T6_panel_403.py::test_peta_endpoint_izin_tidak_basi` | Peta yang sama, selisihnya juga hanya `GET /live/status` | gagal | lulus |
+| lingkungan | `test_PK33_atomisitas.py::test_PK33_U6_unit_selesai_merah`, `test_G3D_inventaris_penjaga.py::test_berkas_inventaris_sama_dengan_bangkitan` | `docs/blueprint/INDEKS_UNIT.md` dan `docs/dokumen/INVENTARIS_JENIS_DOKUMEN.md` belum disalin ke kontainer. Sesudah disalin (isi HEAD), lulus | lulus | — |
+| sudah merah sebelum DS (25) | `test_PYT3_aturan_hitung.py` U9a/U10/U12, `test_PYT3_setara.py` ×2, `test_tz_dini_hari_wib.py::test_TZ17…`, `test_KB3_1_fondasi.py::test_KB3_1_U13…`, `test_G6A_T8_tagihan_berulang.py` ×11, `test_G6A_T9_jurnal_berulang.py` ×4, `test_G3C_FX_I4_override.py::…U1…`, `test_G6C_T8_lokasi_aset.py::…U4…`, `test_G4E_T6_berulang.py::test_lewat_tenggat_diberitahukan_ke_pemberi_sekali` | Pesan gagal yang sama di kedua pohon, mis. periode `2026-11` vs `2026-12`, "Tanggal kirim tidak boleh di masa lalu", `105000.0 == 210000`, `4321.0 == 1`, `409 == 200`. Banyak di antaranya menyebut bulan atau tanggal kalender, jadi kemungkinan bergantung pada tanggal hari ini; tidak diselidiki lebih jauh. G4E_T6 lulus bila dijalankan sendiri, tetapi gagal (`29 == 1`) bila satu modulnya dijalankan, dan perilaku ini sama di HEAD dan `d2ae06ff` | gagal (G4E_T6 sendiri: lulus) | gagal (sama) |
+
+Uji DS (`test_DS1`–`test_DS5`) dan `test_KFT8_putaran_pengaturan.py` lulus di putaran penuh.
+
+### 7.2 jest penuh (sekali)
+
+`docker exec -e CI=true -w /app/frontend kn-uji-frontend yarn test --watchAll=false --maxWorkers=3`. Kontainer itu
+me-mount `frontend/` pohon kerja, yang tidak berbeda dari HEAD.
+
+- Putaran pertama dengan `--maxWorkers=6` **dihentikan** sesudah 439 dtk. Enam pekerja jest (±0,5–0,7 GB masing-masing)
+  bersama dev server menghabiskan memori VM Docker (swap habis, load ±180, suite 60–240 dtk, `ENOMEM`). Bawaan perintah
+  (19 pekerja) tidak dicoba karena alasan yang sama.
+- Putaran dinilai (`--maxWorkers=3`, 456 dtk): **Test Suites 6 failed, 362 passed, 368 total · Tests 20 failed, 2935
+  passed, 2955 total**.
+- Kendala muat 35 suite (`cmdk`/`@radix-ui`) **tidak muncul**: 368 suite termuat semuanya.
+- Keenam suite merah semuanya lingkungan. Pesannya `ENOMEM: not enough memory, scandir` (`kft2KunciPengaturan`,
+  `mejaKonfirmasiPajak`, `mejaNamaTunggal`) atau `Exceeded timeout of 5000 ms` (`kft6JurnalDuaOrang`,
+  `pk19SimulasiBayar`, `trial22Okt`). Masing-masing dijalankan ulang sendiri (`--maxWorkers=1`) dan **lulus semua**:
+  5 + 4 + 6 + 8 + 1 + 17 = 41 uji.
+- Suite DS lulus di putaran penuh: `liveWms`, `liveWmsLintasPt`, `useLive`, `useLiveAppSlices`, `useLiveList`,
+  `usePagedListLive`, `liveClient`, `liveFetch`, `liveParse`, `liveTabs`.
+
+### 7.3 Gate
+
+`gate.sh` default/`--ci` menjalankan `seed_realistic`, sehingga gate **tidak** dijalankan pada DB dev. Kedua gate dijalankan
+di tumpukan sementara yang terisolasi:
+- `mongo:7` `kn-ds-gate-mongo` (`--memory 1g`, alias `mongo`) dan `kn-ds-gate-be` (image `kn-dev-backend`, `--memory 2500m`),
+  keduanya di jaringan privat `kn-ds-gate-net`;
+- kode = `git archive 86f2a713` (bukan bind mount), ditambah `backend/.env` dan `frontend/.env` dengan
+  `MONGO_URL=mongodb://mongo:27017` dan `DB_NAME=kn_ds_gate_test`;
+- DB diisi salinan `test_database` dev lewat `mongodump` baca-saja (205 koleksi, 139 591 dokumen);
+- uvicorn tanpa `--reload` di 8001.
+
+Kedua kontainer dan jaringannya sudah dihapus. Log: `docs/blueprint/garis-dasar-gate/2026-12-08_DS1a_gate_{quick,ci}.log`
+(+ `_receipt.md`).
+
+| Gate | Hasil | Pembanding status (`bandingkan_gate.py`, garis dasar PK-01) | Pembanding per pelanggaran (`bandingkan_pelanggaran_gate.py`, 15 Nov) |
+|---|---|---|---|
+| `--quick` | rc 1, 184 dtk · 14 FAIL / 72 PASS / 5 SKIP (PK-01: 16 FAIL; 15 Nov: 12 FAIL) | **1 lebih merah**: `guard:codebase_map SELF-TEST`. Hijau baru: `guard:atomic_claim` | **tidak ada pelanggaran baru**; hilang: `guard:auth_coverage` 26 → 7, `guard:entity_label` 2 → 1, `guard:page_tabs` 1 → 0 |
+| `--ci` | rc 1, 745 dtk (termasuk 386 dtk macet, lihat bawah) · 43 FAIL / 112 PASS / 0 SKIP (PK-01: 43; 15 Nov: 39) | **5 lebih merah** (rincian di bawah). Hijau baru: `POC FASE E-4`, `audit_doc_refs`, `guard:atomic_claim` | **2 pelanggaran baru**, keduanya `guard:approval_queues` (bukan DS); hilang: lihat catatan |
+
+Pelanggaran atau gate lebih merah, dipisah menurut asal:
+
+| Asal | Temuan | Bukti |
+|---|---|---|
+| **DS** | `audit_entity_isolation` **macet** di `GET /api/live`. Sapuannya (`requests.get(..., timeout=30)`) tidak melewatkan `/api/live` (`SKIP_PAT`), sedangkan detak SSE tiap 20 dtk selalu lebih cepat dari batas baca 30 dtk. Proses dihentikan (SIGTERM) sesudah 386 dtk; gate mencatat FAIL rc 143 lalu berlanjut. Tanpa campur tangan, `gate.sh --ci` tidak akan selesai | Log uvicorn: `GET /api/live 200` tanpa akhir; proses berjalan 386 dtk, sedangkan di garis dasar 23 dtk. Dengan backend HEAD `KN_LIVE=0` (data sama), `audit_entity_isolation` **HIJAU, 0 kebocoran**, sama dengan `d2ae06ff`. Jadi satu-satunya akibat DS di sini adalah macet itu |
+| **DS** | `audit_endpoint_sweep` mencatat baris baru `[EXC] /api/live` (*incomplete chunked read*). Baris `[EXC]` bukan baris `✗`, jadi tidak terlihat oleh pembanding per pelanggaran | Sapuan sendiri: HEAD 15 `[EXC]` (termasuk `/api/live`), `d2ae06ff` 17 `[EXC]` (tanpa `/api/live`); garis dasar 15 Nov 6. Baris "Server disconnected" lainnya muncul juga sebelum DS, jadi lingkungan/data |
+| lingkungan | `guard:codebase_map SELF-TEST` (quick & ci): `gen_codebase_map.py` memanggil `git log`, sedangkan image `kn-dev-backend` tidak punya `git` (panggilan itu sudah ada sejak Oktober) | Dengan pengganti `git` sementara di PATH (hanya untuk satu perintah), uji-diri **HIJAU 6/6** |
+| lingkungan | `config_roundtrip`: `mongomock-motor` tidak terpasang di image `kn-dev-backend` ("pasang mongomock-motor") | Uji yang sama (`test_KFT8_putaran_pengaturan.py`) lulus di `tests_mem` penuh §7.1 |
+| bukan DS (data salinan dev) | `POC Cek Kenyataan Peran` (R2/R5: "Dewi Rahayu → kuasa_berlebih"), `POC FASE E-4 master berlapis` (kop surat Kanda Fabric), `POC FASE N` ("kotak FINANCE menerima 0 pesan stok kain") | Urutan yang sama (pulihkan DB → backend → `seed_realistic` → POC) di `d2ae06ff` gagal dengan pesan yang sama (bahkan R1/R9 ikut gagal) |
+| bukan DS (`0c3142c1` [G6-B], 30 Nov) | `guard:approval_queues` +2: `makloon_orders.py::/api/makloon-orders/{mko_id}/steps/{seq}/service-invoice/approve` dan `/reject` tanpa antrean | `git log -S` rute itu → `0c3142c1`, leluhur `d2ae06ff` |
+
+Catatan "hilang" di pembanding `--ci`: hanya `guard:auth_coverage` (26 → 7), `guard:entity_label` dan `guard:page_tabs`
+yang betul-betul berkurang. Yang lain hilang karena penyapunya tidak sempat mencetak:
+- `audit_entity_isolation` (2): dihentikan;
+- `designer`/`finance`/`manager`/`sales`/`sales_admin`/`warehouse` (`audit_sales_roles_ux`): berhenti di awal karena akun
+  sementara `md_quality` ditolak `401 Session tidak valid`. Hal yang sama terjadi di `d2ae06ff`, jadi lingkungan/data.
+
+Jadi angka "hilang" pada kedua penyapu itu **bukan** perbaikan. `audit_doc_refs` (1) hilang karena gate itu hijau pada data
+salinan dev; itu pemeriksaan data, bukan bukti perbaikan kode.
+
+### 7.4 Uji dua sesi ulang (skrip baru)
+
+`bash scripts/uji_seketika/jalankan_dua_sesi_docker.sh`, 9 Des 00.37–00.39 WIB. Backend dev di-restart sekali sebelumnya
+(menjawab lagi sesudah 46 dtk) dan sekali lagi oleh langkah 3. Bundel `kn-uji-frontend` sehat (tanpa galat kompilasi; memuat
+`live-status`, `kn-live-fresh`, `useStockBalances`), jadi tidak perlu di-*touch*. Satu putaran, tanpa ulangan:
+**LULUS — 5/5 langkah OK**.
+
+| Langkah | Hasil | Batas |
+|---|---|---|
+| 1 notifikasi (lonceng B 36 → 37) | **OK 913 ms** (simpan A 97 ms; susulan `GET /notifications` + `/unread-count`) | ≤ 2000 |
+| 2 transfer (`KSC/TRF-00007` muncul di B, disorot) | **OK 963 ms** (simpan 274 ms; susulan satu `GET /transfers`) | ≤ 2000 |
+| 3 restart: "Langsung" − backend menjawab (putusan 15) | **OK 18 062 ms**. "Menyambung ulang…" 2 249 ms; backend turun 3 469 ms; kontainer berhenti 4 269 / mulai 6 039 ms; menjawab lagi 40 744 ms; "Langsung" 58 806 ms sejak restart diminta (informasi) | ≤ 38 000 |
+| 3b transfer sesudah restart (`KSC/TRF-00008`, disorot) | **OK 923 ms**. GET resync terlihat 604 ms sesudah "Langsung"; A baru menulis sesudah B tenang, jadi baris baru datang **dari sinyal** (≥ jendela gabung 250 + 600 ms). Susulan satu `GET /transfers` | ≤ 2000 |
+| 4 PT lain (C hanya `ent_kanda`) | **OK, 0 permintaan** `GET /api/transfers` (dan 0 `/api/` lain) dari C dalam 3 dtk. Kontrol diam 0; kontrol B berubah 933 ms | 0 |
+
+Navigasi bingkai utama di dalam langkah 0. Galat halaman B dan C 0.
+
+Bersih-bersih: transfer `trn_b95017e1aada` dan `trn_eda63569719c` dibatalkan (`cancelled`), roll `roll_f41e37f8b533` dan
+`roll_d8556f792713` kembali `available`, To-do `tdo_604c4508b7dd` → `batal`, notifikasi `ntf_dbe3e174627d` dihapus per id,
+lonceng B kembali 36 (awal 36), sesi A/B/C dikeluarkan. Jejak yang tersisa sama polanya dengan §5: deret `KSC/TRF-` maju
+sampai 00008 dan dua transfer `cancelled` bertanda `UJI DS-T14`.
+
+### 7.5 Yang tidak bisa dijalankan apa adanya
+
+- `tests_mem` penuh tidak selesai sendiri karena macet di `test_PRT6_U2` (DS). Dua pekerja dan pengendali dihentikan, lalu
+  16 uji sisanya dijalankan terpisah (§7.1).
+- Gate `--ci` hanya selesai karena `audit_entity_isolation` dihentikan setelah macet di `/api/live` (DS, §7.3).
+- jest tidak bisa memakai jumlah pekerja bawaan karena memori VM Docker tidak cukup; `--maxWorkers=3` (§7.2).
+- Gate dijalankan pada salinan data dev, bukan data acuan yang dipulihkan (`dev_restore_demo.sh` dilarang di tugas ini).
+  Selisih POC di §7.3 berasal dari data itu dan sama di `d2ae06ff`.
+- Uji beban §3 tidak diulang (bukan bagian tugas ini).
