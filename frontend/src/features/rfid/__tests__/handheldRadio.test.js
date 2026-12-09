@@ -176,6 +176,41 @@ describe("Hasil cek muat", () => {
     await mount(<LoadingCheckPanel orderId="so1" soNumber="SO-1" warehouseId="wh1" />);
     expect(q("lc-last-result").textContent).toContain("BERSIH — 3/3 cocok");
     expect(q("lc-last-excluded")).toBeNull();
+    expect(q("lc-last-rejected")).toBeNull();
     expect(q("lc-radio")).toBeNull();
+  });
+
+  // DS-FR4 (K-RFID-12) — pengecualian yang ditolak ERP dihitung roll asing → TIDAK BERSIH, dengan rincian.
+  const DITOLAK = { epc: "E7", roll_no: "R-70", reason: "other", note: "", error: "Alasan 'Lainnya' wajib disertai catatan.",
+    by: "Budi", at: "2026-12-09T10:07:00+07:00", device_name: "C5 Gudang A" };
+  test("TIDAK BERSIH · N pengecualian ditolak ERP; rincian (roll, alasan, galat, siapa, alat) saat diklik; by_warehouse", async () => {
+    muat({ ...BERSIH({ result: "with_issues", extra: ["E7"], excluded_count: 0, excluded: [], nearby_count: 0,
+      rejected_exclusion_count: 1, rejected_exclusions: [DITOLAK] }),
+    by_warehouse: [{ warehouse_id: "wh1", result: "with_issues", rejected_exclusion_count: 1 },
+      { warehouse_id: "wh2", result: "clean", rejected_exclusion_count: 0 }] });
+    await mount(<LoadingCheckPanel orderId="so1" soNumber="SO-1" warehouseId="wh1" />);
+    const kepala = q("lc-last-result").textContent;
+    expect(kepala).toContain("TIDAK BERSIH · 1 pengecualian ditolak ERP");
+    expect(kepala).toContain("extra 1");
+    expect(kepala).toContain("dispatch DIBLOKIR");
+    expect(kepala).not.toContain("ADA SELISIH");
+    expect(q("lc-radio-rejected-list")).toBeNull();
+    await act(async () => { q("lc-last-rejected").click(); });
+    expect(q("lc-last-rejected").getAttribute("aria-expanded")).toBe("true");
+    const rincian = q("lc-radio-rejected-list").textContent;
+    for (const t of ["R-70", "Lainnya", "wajib disertai catatan", "Budi", "C5 Gudang A"]) expect(rincian).toContain(t);
+    expect(q("lc-radio-rejected").textContent).toContain("Pengecualian ditolak ERP (1)");
+    expect(q("lc-radio-excluded")).toBeNull();
+    expect(q("lc-by-warehouse").textContent).toContain("1/2 gudang lolos check · 1 pengecualian ditolak ERP");
+  });
+
+  test("sesi terbuka: pengecualian yang ditolak ERP tampil (dihitung roll asing saat Selesaikan)", async () => {
+    muat({ open_session: { id: "rvs1", matched_count: 1, expected_count: 1, expected: [], scan_log: [],
+      rejected_exclusions: [DITOLAK], scan_ranges: [], excluded_reads: [], nearby_reads: [] }, last_result: null, by_warehouse: [] });
+    await mount(<LoadingCheckPanel orderId="so1" soNumber="SO-1" warehouseId="wh1" />);
+    expect(q("lc-radio-rejected").textContent).toContain("Pengecualian ditolak ERP (1)");
+    expect(q("lc-radio-rejected").textContent).toContain("dihitung roll asing");
+    await act(async () => { q("lc-radio-rejected-toggle").click(); });
+    expect(q("lc-radio-rejected-list").textContent).toContain("R-70");
   });
 });

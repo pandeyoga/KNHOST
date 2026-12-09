@@ -10,7 +10,7 @@ import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) �
 import { canCurrent } from "../../config/roles";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
-import LoadingCheckRadio, { excludedCount } from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
+import LoadingCheckRadio, { excludedCount, rejectedCount } from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
 
 export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   const [session, setSession] = useState(null);
@@ -31,6 +31,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   const [cancelReason, setCancelReason] = useState("");
   const [simMsg, setSimMsg] = useState("");
   const [exOpen, setExOpen] = useState(false);   // DS-FR3 (I2) — rincian bacaan yang dikeluarkan operator C5
+  const [rjOpen, setRjOpen] = useState(false);   // DS-FR4 — rincian pengecualian yang ditolak ERP
   const whParams = warehouseId ? { params: { warehouse_id: warehouseId } } : {};
 
   // DS-T9 — giliran muat: jawaban status lama (mis. muat ulang seketika yang berangkat sebelum aksi) tidak menimpa sesi.
@@ -108,6 +109,12 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   const exBtn = exLast > 0 && (
     <button type="button" data-testid="lc-last-excluded" aria-expanded={exOpen} onClick={() => setExOpen((v) => !v)}
       className="link-button">· {exLast} dikeluarkan operator</button>);
+  // DS-FR4 (K-RFID-12) — pengecualian yang ditolak ERP tidak punya alasan sah → dihitung roll asing (TIDAK BERSIH).
+  const rjLast = lastResult ? rejectedCount(lastResult) : 0;
+  const rjWh = byWarehouse.reduce((n, w) => n + (Number(w.rejected_exclusion_count) || 0), 0);
+  const rjBtn = (rjLast > 0 || lastResult?.rejected_exclusions_overflow) && (
+    <button type="button" data-testid="lc-last-rejected" aria-expanded={rjOpen} onClick={() => setRjOpen((v) => !v)}
+      className="link-button">· {rjLast > 0 ? `${rjLast} ` : ""}pengecualian ditolak ERP{lastResult?.rejected_exclusions_overflow ? " (melebihi daftar)" : ""}</button>);
 
   if (!orderId) return null;
   return (
@@ -120,6 +127,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
           {/* Trial 22 Okt (B5) — hasil simulasi sah selama mode simulasi aktif (sama dengan gerbang kirim di server). */}
           Progres per pengiriman: {byWarehouse.filter((w) => ["clean", "override", ...(simMode ? ["simulated"] : [])].includes(w.result)).length}/{byWarehouse.length} gudang lolos check
           {exWh > 0 ? ` · ${exWh} dikeluarkan operator` : ""}
+          {rjWh > 0 ? ` · ${rjWh} pengecualian ditolak ERP` : ""}
         </p>
       )}
       {gateOut && (
@@ -161,11 +169,14 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
                 ? (simMode && !(lastResult.missing?.length || lastResult.extra?.length || lastResult.untagged_unresolved?.length)
                   ? `SIMULASI (mode UAT) — ${lastResult.matched}/${lastResult.expected} cocok; dianggap sah, dispatch dibuka.`
                   : "SIMULASI — bukan bukti fisik, dispatch DIBLOKIR. Ulangi dengan scan nyata atau override berizin.")
+                : rjBtn
+                  ? <span>TIDAK BERSIH {rjBtn} (missing {lastResult.missing?.length || 0}, extra {lastResult.extra?.length || 0}, tanpa tag {lastResult.untagged_unresolved?.length || 0}) {exBtn}{exBtn ? " " : ""}— dispatch DIBLOKIR: alasan pengecualiannya tidak tercatat di ERP, roll itu dihitung roll asing. Ulangi check (keluarkan dengan alasan yang sah).</span>
                 : <span>ADA SELISIH (missing {lastResult.missing?.length || 0}, extra {lastResult.extra?.length || 0}, tanpa tag {lastResult.untagged_unresolved?.length || 0}) {exBtn}{exBtn ? " " : ""}— dispatch DIBLOKIR, ulangi check.</span>}
         </div>
       )}
 
-      <LoadingCheckRadio data={session || lastResult} {...(!session && lastResult ? { open: exOpen, onToggle: () => setExOpen((v) => !v) } : {})} />
+      <LoadingCheckRadio data={session || lastResult} {...(!session && lastResult ? { open: exOpen, onToggle: () => setExOpen((v) => !v),
+        rjOpen, onRjToggle: () => setRjOpen((v) => !v) } : {})} />
 
       <ScanHistory log={session ? session.scan_log || [] : lastLog} />
 
