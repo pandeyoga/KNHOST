@@ -39,6 +39,7 @@ import id.kainnusantara.handheld.core.OutboxItem;
 import id.kainnusantara.handheld.core.Parse;
 import id.kainnusantara.handheld.core.RangeMode;
 import id.kainnusantara.handheld.core.ReadAggregator;
+import id.kainnusantara.handheld.core.RejectedInbox;
 import id.kainnusantara.handheld.core.ScanController;
 import id.kainnusantara.handheld.core.ScanRange;
 import id.kainnusantara.handheld.core.Snapshot;
@@ -388,6 +389,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         // profil SAAT INI (ulasan akhir I1: profil yang diambil ulang di layar lain tetap berlaku di sini).
         syncRange();
         applyRange(false);
+        // DS-FR4 (ulasan ulang N1) — bukti yang ditolak ERP selagi layar ini dijeda (Cari roll, layar mati, Home): dulu
+        // memori layar tetap "Tercatat di ERP" dan simpan draf berikutnya menimpa koreksi App. Kini dikuras di sini.
+        applyRejected(RejectedInbox.drain(app.store, kind.code, docId));
         app.refreshProfile(false);   // profil ERP lebih tua dari 60 dtk → ambil ulang di latar (tidak menahan pindai)
         app.main.post(tick);
         touchPresence(true);
@@ -514,6 +518,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             warned.clear();
             foreign.clear();
             app.store.set(draftKey(), null);
+            RejectedInbox.drain(app.store, kind.code, docId);   // DS-FR4 — penolakan sesi lama tidak berlaku lagi
             restoredTags = 0;
             prevMissing = -1;
         }
@@ -791,17 +796,26 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                     sound(SOUND_WARN);
                 } else banner.show(bad > 0 ? Ui.TONE_WARN : Ui.TONE_OK, total > 0 ? "Terkirim · " + (total - bad) + " diterima ERP" + (bad > 0 ? " · " + bad + " bermasalah" : "") : "Terkirim ke ERP");
                 // Ulasan akhir I3b — ERP membuang butir bukti yang tidak sah (bacaan tetap diterima): peringatan, dan bukti
-                // itu TIDAK dianggap terkirim (draf di luar layar sudah diperbarui App.afterResult).
-                JSONArray rj = ForeignReads.rejectedOf(res);
-                if (rj.length() > 0) {
-                    foreign.unmarkRejected(rj);
-                    saveDraft();
-                    banner.show(Ui.TONE_BAD, ForeignReads.rejectedText(rj));
-                    sound(SOUND_WARN);
-                }
+                // itu TIDAK dianggap terkirim. Kait App (dipanggil SyncEngine sebelum pendengar ini) sudah menaruhnya di
+                // kotak dokumen ini → dikuras sekali; kotak kosong = sudah diterapkan onResume (tidak diperingatkan dua kali).
+                if (ForeignReads.rejectedOf(res).length() > 0) applyRejected(RejectedInbox.drain(app.store, kind.code, docId));
                 if (res.optBoolean("snapshot_stale")) loadSnapshot(false);
             }
         });
+    }
+
+    /**
+     * DS-FR4 (ulasan ulang N1) — bukti yang ditolak ERP, dari layar di depan, dijeda, atau tertutup: pengecualian yang
+     * ditolak kembali merah & belum terkirim (tombol Keluarkan tersedia lagi), roll di sekitar ikut kiriman berikutnya;
+     * draf langsung disimpan supaya koreksi tidak tertimpa, peringatan sekali.
+     */
+    private void applyRejected(JSONArray rj) {
+        if (rj == null || rj.length() == 0) return;
+        foreign.unmarkRejected(rj);
+        dirty = true;
+        saveDraft();
+        banner.show(Ui.TONE_BAD, ForeignReads.rejectedText(rj));
+        sound(SOUND_WARN);
     }
 
     // ── kirim & selesaikan ──────────────────────────────────────────────────
@@ -892,10 +906,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         if (snap == null || last == null) return;
         ForeignReads.Split sp = foreign.split(last.extra, app.scanner.aggregator());
         int extra = isLoading() ? sp.strong.size() : last.extra.size();
+        // DS-FR4 (ulasan ulang M1) — pengecualian yang ditolak ERP disebut: ERP menghitungnya roll asing (TIDAK BERSIH).
         String msg = isLoading()
-                ? (last.missing == 0 && extra == 0 ? "Semua roll cocok — hasil BERSIH bila ERP sudah menerima semua kiriman.\n\n"
-                   : "Hasil akan TIDAK BERSIH dan pengiriman diblokir:\n" + (last.missing > 0 ? "• " + last.missing + " roll belum terbaca\n" : "")
-                     + (extra > 0 ? "• " + extra + " roll asing\n" : "") + "\n") + "Hasil akhir ditentukan ERP." + evidenceText(sp)
+                ? ForeignReads.completeSummary(last.missing, extra, foreign.rejectedExclusions()) + "Hasil akhir ditentukan ERP." + evidenceText(sp)
                 : (last.missing > 0 ? last.missing + " roll BELUM terbaca → hasil ERP 'bermasalah'.\n\n" : "Semua roll sudah terbaca.\n\n")
                   + (extra == 0 ? "" : extra + " tag bukan dokumen ini tercatat.\n\n") + "Hasil akhir ditentukan ERP.";
         Ui.confirm(this, "Selesaikan " + snap.number + "?", msg, "Selesaikan", () -> {
@@ -1013,7 +1026,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             app.radio.execute(() -> { sc.resetWindow(); runOnUiThread(() -> { dirty = true; saveDraft(); }); });
             labels.clear();
             warned.clear();
-            foreign.clear();
+            foreign.clearReads();   // DS-FR4 — pengecualian yang ditolak ERP tetap diingat (sesi ERP masih menghitungnya)
             prevMissing = -1;
             banner.show(Ui.TONE_INFO, "Bacaan dihapus. Pindai ulang sekarang.");
         });
@@ -1428,10 +1441,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                 title.setTextColor(Ui.MUTED);
                 title.setText((no.isEmpty() ? "Roll asing" : no) + " · dikeluarkan");
                 sub.setText(ex == null ? Epc.display(e) : ForeignReads.label(ex.reason) + (ex.note.isEmpty() ? "" : ": " + ex.note));
-                String rejected = sent ? null : foreign.rejectedNote(e);   // ulasan akhir I3b — ERP menolak alasannya
-                note.setText(sent ? "Tercatat di ERP — tidak dihitung roll asing" : rejected != null
-                        ? "Ditolak ERP: " + rejected + " Batalkan lalu keluarkan lagi." : "Tidak dihitung roll asing · alasan ikut terkirim");
-                note.setTextColor(rejected != null ? Ui.BAD : Ui.MUTED);
+                // DS-FR4 — pengecualian yang ditolak ERP tidak lagi di sini: barisnya kembali merah (lihat di bawah).
+                note.setText(sent ? "Tercatat di ERP — tidak dihitung roll asing" : "Tidak dihitung roll asing · alasan ikut terkirim");
+                note.setTextColor(Ui.MUTED);
                 note.setVisibility(View.VISIBLE);
                 if (!sent && !LastScan.finished(snap)) actTone("Batalkan", Ui.BRAND, Ui.BRAND_SOFT);
                 find.setVisibility(View.GONE);
@@ -1440,8 +1452,15 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             bindForeign(e);
             // Keluarkan hanya untuk bacaan merah yang BELUM terkirim, selama sesi cek muat berjalan, dan hanya bila ERP
             // mencatat bukti radio (ulasan akhir I3a — ERP lama membuang excluded_reads diam-diam).
-            if (isLoading() && sr.evidence() && !LastScan.finished(snap) && sendEpcs.contains(e)) actTone("Keluarkan", Ui.BAD, Ui.BAD_SOFT);
-            else if (isLoading() && !sendEpcs.contains(e)) {
+            if (isLoading() && sr.evidence() && !LastScan.finished(snap) && sendEpcs.contains(e)) {
+                actTone("Keluarkan", Ui.BAD, Ui.BAD_SOFT);
+                String rejected = foreign.rejectedExclusionNote(e);   // DS-FR4 — pengecualiannya ditolak ERP → merah lagi
+                if (rejected != null) {
+                    note.setText("Ditolak ERP: " + rejected + " Dihitung roll asing — Keluarkan lagi dengan alasan yang benar.");
+                    note.setTextColor(Ui.BAD);
+                    note.setVisibility(View.VISIBLE);
+                }
+            } else if (isLoading() && !sendEpcs.contains(e)) {
                 note.setText("Sudah terkirim ke ERP sebagai roll asing");
                 note.setTextColor(Ui.MUTED);
                 note.setVisibility(View.VISIBLE);

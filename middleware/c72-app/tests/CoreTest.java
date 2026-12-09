@@ -21,7 +21,7 @@ public final class CoreTest {
 
     public static void main(String[] a) throws Exception {
         epc(); rssi(); aggregator(); matcher(); profile(); pin(); form(); locate(); errors(); clock();
-        range(); foreign(); batchRadio(); lastScan(); profileRefresh(); scanRange(); evidence();
+        range(); foreign(); batchRadio(); lastScan(); profileRefresh(); scanRange(); evidence(); pausedRejection(); rejectedComplete();
         System.out.println("CoreTest: " + passed + " PASS");
     }
 
@@ -337,16 +337,106 @@ public final class CoreTest {
         check(f.unmarkRejected(rj) == 2 && !f.excludedSent(FS) && f.unsent(f.split(extras, g))
                 && "Catatan harus teks, maks. 200 karakter.".equals(f.rejectedNote(FS)) && f.rejectedNote(FN) == null,
                 "bukti ditolak: tidak ditandai terkirim (dikeluarkan & di sekitar), alasan penolakan tersimpan per bacaan");
-        check(f.excludedJson(f.split(extras, g)).length() == 1 && f.nearbyJson(f.split(extras, g), g).length() == 1 && f.undo(FS) && f.rejectedNote(FS) == null,
-                "bukti ditolak: ikut kiriman berikutnya; operator boleh membatalkan lalu mengeluarkan lagi");
+        // DS-FR4 (ulasan ulang N1/M1): pengecualian yang ditolak ERP kembali MERAH (dihitung roll asing) dengan tombol
+        // Keluarkan — bukan baris "dikeluarkan" yang menunggu butir tidak sah yang sama dikirim ulang saat Selesaikan.
+        ForeignReads.Split sr = f.split(extras, g);
+        check(sr.strong.contains(FS) && !sr.excluded.contains(FS) && f.get(FS) == null && f.excludedJson(sr).length() == 0
+                && f.sendable(toSend, sr).contains(FS) && f.nearbyJson(sr, g).length() == 1 && f.rejectedExclusions() == 1,
+                "pengecualian ditolak: kembali merah & belum terkirim (Keluarkan lagi), butir yang sama tidak dikirim ulang; di sekitar ikut kiriman berikutnya");
         String text = ForeignReads.rejectedText(rj);
-        check(text.startsWith("ERP menolak 3 bukti cek muat") && text.contains("Catatan harus teks") && text.contains("tidak tercatat"),
-                "bukti ditolak: teks peringatan operator — " + text);
+        check(text.startsWith("ERP menolak 3 bukti cek muat") && text.contains("Catatan harus teks") && text.contains("tidak tercatat")
+                && text.contains("Keluarkan lagi"), "bukti ditolak: teks peringatan operator — " + text);
         ForeignReads fromDraft = new ForeignReads(-60);
         fromDraft.restore(Json.parse(ForeignReads.unmarkDraft(draft, rj)).optJSONObject("foreign"));
-        check(!fromDraft.excludedSent(FS) && fromDraft.unsent(fromDraft.split(extras, g)) && fromDraft.rejectedNote(FS) != null
+        check(!fromDraft.excludedSent(FS) && fromDraft.get(FS) == null && fromDraft.rejectedExclusions() == 1
+                && fromDraft.unsent(fromDraft.split(extras, g)) && fromDraft.rejectedNote(FS) != null
                 && Json.parse(ForeignReads.unmarkDraft(draft, rj)).has("tags") && ForeignReads.unmarkDraft("", rj).isEmpty(),
-                "bukti ditolak saat layar tertutup: draf tersimpan ikut diperbarui (tidak tampil 'Tercatat di ERP')");
+                "bukti ditolak saat layar tertutup: draf tersimpan ikut diperbarui (merah lagi, tidak tampil 'Tercatat di ERP')");
+        check(f.exclude(FS, -50.0, ForeignReads.REMOVED, "", 2) == null && f.rejectedNote(FS) == null && f.rejectedExclusions() == 0
+                && f.split(extras, g).excluded.contains(FS) && f.excludedJson(f.split(extras, g)).length() == 1,
+                "pengecualian ditolak: dikeluarkan lagi dengan alasan sah → bukti baru ikut kiriman berikutnya, tidak lagi dihitung ditolak");
+    }
+
+    static String draftOf(ForeignReads f) {
+        return Json.obj("tags", new JSONArray(), "labels", new JSONArray(), "foreign", f.toJson()).toString();
+    }
+
+    /**
+     * DS-FR4 (ulasan ulang N1): penolakan tiba saat layar pindai DIJEDA (Cari roll, layar mati, Home) — dulu pendengar
+     * sinkron lepas, App hanya memperbarui draf tersimpan, memori layar tetap "Tercatat di ERP" dan simpan draf berikutnya
+     * menimpa koreksi. Kini kotak per dokumen dikuras saat layar kembali.
+     */
+    static void pausedRejection() throws Exception {
+        ReadAggregator g = foreignReads();
+        List<String> extras = Arrays.asList(FW, FS, FN);
+        MemoryStore st = new MemoryStore();
+        String kind = "outbound_so", doc = "so1~wh1", dk = "draft." + kind + "." + doc;
+        ForeignReads screen = new ForeignReads(-60);                  // memori layar pindai yang masih hidup
+        screen.exclude(FS, -50.0, ForeignReads.REMOVED, "", 1);
+        ForeignReads.Split s = screen.split(extras, g);
+        screen.markSent(screen.nearbyJson(s, g), screen.excludedJson(s));   // Kirim saat offline → antrean
+        st.set(dk, draftOf(screen));                                       // onPause: draf dari memori
+        JSONArray rj = new JSONArray().put(Json.obj("field", "excluded_reads", "index", 0, "epc", FS, "reason", "removed",
+                "note", "", "message", "Alasan harus removed, nearby, atau other."));
+        RejectedInbox.park(st, kind, doc, rj);                              // jawaban batch tiba, layar dijeda (kait App)
+        ForeignReads stored = new ForeignReads(-60);
+        stored.restore(Json.parse(st.kv(dk, "")).optJSONObject("foreign"));
+        check(screen.excludedSent(FS) && !stored.excludedSent(FS) && stored.get(FS) == null,
+                "layar dijeda: draf tersimpan diperbarui, memori layar masih 'Tercatat di ERP'");
+        JSONArray got = RejectedInbox.drain(st, kind, doc);                // onResume
+        check(got.length() == 1 && FS.equals(Json.str(got.optJSONObject(0), "epc")) && RejectedInbox.drain(st, kind, doc).length() == 0,
+                "layar kembali: penolakan tertunda dikuras sekali (peringatan sekali)");
+        check(screen.unmarkRejected(got) == 1, "layar kembali: penolakan diterapkan ke memori layar");
+        ForeignReads.Split s2 = screen.split(extras, g);
+        check(s2.strong.contains(FS) && !screen.excludedSent(FS) && screen.get(FS) == null && screen.rejectedExclusions() == 1
+                && "Alasan harus removed, nearby, atau other.".equals(screen.rejectedExclusionNote(FS)),
+                "layar kembali: baris itu merah lagi dengan alasan penolakan ERP (bukan 'Tercatat di ERP')");
+        ForeignReads nb = new ForeignReads(-60);   // penolakan bukti "di sekitar" bukan pengecualian yang ditolak
+        nb.markSent(new JSONArray().put(Json.obj("epc", FW)), new JSONArray());
+        nb.unmarkRejected(new JSONArray().put(Json.obj("field", "nearby_reads", "epc", FW, "message", "rssi harus angka (dBm).")));
+        check(nb.rejectedNote(FW) != null && nb.rejectedExclusionNote(FW) == null && nb.rejectedExclusions() == 0,
+                "penolakan bukti di sekitar: bukan pengecualian yang ditolak (tidak disebut di baris merah / dialog Selesaikan)");
+        st.set(dk, draftOf(screen));                                       // saveDraft sesudah koreksi
+        ForeignReads reopened = new ForeignReads(-60);
+        reopened.restore(Json.parse(st.kv(dk, "")).optJSONObject("foreign"));
+        check(!reopened.excludedSent(FS) && reopened.get(FS) == null && reopened.rejectedExclusions() == 1,
+                "layar kembali: draf yang disimpan sesudahnya benar (koreksi tidak tertimpa)");
+        check(screen.exclude(FS, -50.0, ForeignReads.NEARBY, "", 2) == null && screen.excludedJson(screen.split(extras, g)).length() == 1,
+                "layar kembali: Keluarkan tersedia lagi → bukti baru ikut kiriman berikutnya");
+        RejectedInbox.park(st, kind, "so2~wh1", rj);                        // dokumen lain, tanpa draf
+        check(RejectedInbox.drain(st, kind, doc).length() == 0 && st.kv("draft." + kind + ".so2~wh1", "").isEmpty()
+                && RejectedInbox.drain(st, kind, "so2~wh1").length() == 1, "kotak penolakan per dokumen; dokumen tanpa draf tetap tercatat");
+        RejectedInbox.park(st, kind, doc, new JSONArray());
+        check(RejectedInbox.drain(st, kind, doc).length() == 0, "jawaban tanpa penolakan: kotak tetap kosong");
+    }
+
+    /**
+     * DS-FR4 (ulasan ulang M1): dialog Selesaikan menyebut pengecualian yang ditolak ERP → TIDAK BERSIH (ERP menghitungnya
+     * roll asing); diingat walau Ulangi pindai (sesi ERP tetap menghitungnya), dibuang saat sesi baru. Draf f47b8e27 dibaca.
+     */
+    static void rejectedComplete() {
+        String bersih = ForeignReads.completeSummary(0, 0, 0), ditolak = ForeignReads.completeSummary(0, 0, 1);
+        check(bersih.contains("BERSIH") && !bersih.contains("TIDAK BERSIH") && ditolak.contains("TIDAK BERSIH")
+                && ditolak.contains("1 pengecualian ditolak ERP") && ditolak.contains("roll asing"),
+                "Selesaikan: pengecualian ditolak ERP disebut & hasil TIDAK BERSIH — " + ditolak.trim());
+        String lama = ForeignReads.completeSummary(2, 1, 0);
+        check(lama.contains("TIDAK BERSIH") && lama.contains("• 2 roll belum terbaca") && lama.contains("• 1 roll asing")
+                && !lama.contains("ditolak"), "Selesaikan: tanpa penolakan teks lama tetap");
+        ForeignReads f = new ForeignReads(-60);
+        f.exclude(FS, -50.0, ForeignReads.REMOVED, "", 1);
+        JSONArray ex = f.excludedJson(f.split(Arrays.asList(FS), foreignReads()));
+        f.markSent(new JSONArray(), ex);
+        f.unmarkRejected(new JSONArray().put(Json.obj("field", "excluded_reads", "epc", FS, "message", "Ditolak.")));
+        f.clearReads();
+        check(f.rejectedExclusions() == 1 && "Ditolak.".equals(f.rejectedNote(FS)) && f.get(FS) == null,
+                "Ulangi pindai: pengecualian yang ditolak ERP tetap diingat (sesi ERP masih menghitungnya)");
+        f.clear();
+        check(f.rejectedExclusions() == 0 && f.rejectedNote(FS) == null, "sesi baru: pengecualian yang ditolak dibuang");
+        ForeignReads v3 = new ForeignReads(-60);   // draf f47b8e27: tetap "dikeluarkan" + pesan penolakan
+        v3.restore(Json.obj("excluded", new JSONArray().put(Json.obj("epc", FS, "reason", "removed", "note", "")),
+                "sent_nearby", new JSONArray(), "sent_excluded", new JSONArray(), "rejected", Json.obj(FS, "Ditolak.")));
+        check(v3.get(FS) == null && v3.rejectedExclusions() == 1 && "Ditolak.".equals(v3.rejectedNote(FS)),
+                "draf versi sebelumnya: pengecualian yang ditolak dibaca sebagai merah lagi");
     }
 
     /** Ulasan T22 (putusan koordinator): profil ERP "Radio C5" sampai ke alat tanpa provisioning ulang / tombol ber-PIN. */

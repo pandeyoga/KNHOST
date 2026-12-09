@@ -61,6 +61,11 @@ public final class ForeignReads {
     private final Set<String> sentNearby = new HashSet<>(), sentExcluded = new HashSet<>();
     /** Bukti yang ditolak ERP per butir (EPC → pesan ERP) — ulasan akhir I3b. */
     private final Map<String, String> rejectedMsg = new LinkedHashMap<>();
+    /**
+     * DS-FR4 (K-RFID-12): EPC yang PENGECUALIANNYA ditolak ERP dan belum dikeluarkan lagi dengan alasan sah — ERP
+     * menghitungnya roll asing saat Selesaikan (hasil TIDAK BERSIH), walau bacaannya sudah dihapus dengan Ulangi pindai.
+     */
+    private final Set<String> rejectedExcl = new java.util.LinkedHashSet<>();
 
     public ForeignReads(Integer strongRssiDbm) { this.threshold = strongRssiDbm; }
 
@@ -116,6 +121,7 @@ public final class ForeignReads {
             return "Maksimal " + MAX_EXCLUDED + " bacaan dikeluarkan per pindai — tekan Ulangi pindai.";
         excluded.put(epc, new Excluded(epc, rssi, reason, n, nowMs));
         rejectedMsg.remove(epc);
+        rejectedExcl.remove(epc);   // DS-FR4 — alasan baru yang sah menggantikan yang ditolak ERP
         return null;
     }
 
@@ -200,8 +206,10 @@ public final class ForeignReads {
     }
 
     /**
-     * Bukti yang ditolak ERP TIDAK dianggap terkirim: ikut kiriman berikutnya, dan bacaan yang dikeluarkan bisa dibatalkan
-     * lalu dikeluarkan lagi dengan alasan yang benar. Alasan penolakan disimpan per bacaan untuk baris di layar.
+     * Bukti yang ditolak ERP TIDAK dianggap terkirim. Roll di sekitar ikut kiriman berikutnya. Pengecualian yang ditolak
+     * (alasannya tidak tercatat di ERP) DIBATALKAN: bacaannya kembali merah — dihitung roll asing, tombol Keluarkan
+     * tersedia lagi untuk memilih alasan yang benar (DS-FR4, ulasan ulang N1) — dan butir tidak sah yang sama tidak
+     * dikirim ulang saat Selesaikan (M1). Alasan penolakan disimpan per bacaan untuk baris di layar.
      * @return jumlah bukti yang dibatalkan tanda terkirimnya.
      */
     public synchronized int unmarkRejected(JSONArray rejected) {
@@ -210,12 +218,35 @@ public final class ForeignReads {
             JSONObject r = rejected.optJSONObject(i);
             String field = Json.str(r, "field"), epc = Json.str(r, "epc");
             if (epc.isEmpty()) continue;
-            boolean hit = "excluded_reads".equals(field) ? sentExcluded.remove(epc) : "nearby_reads".equals(field) && sentNearby.remove(epc);
+            boolean excl = "excluded_reads".equals(field);
+            boolean hit = excl ? sentExcluded.remove(epc) : "nearby_reads".equals(field) && sentNearby.remove(epc);
             if (!hit) continue;
             n++;
             rejectedMsg.put(epc, Json.str(r, "message"));
+            if (excl) {
+                excluded.remove(epc);
+                rejectedExcl.add(epc);
+            }
         }
         return n;
+    }
+
+    /** DS-FR4 — jumlah pengecualian yang ditolak ERP & belum dikeluarkan lagi dengan alasan sah (dialog Selesaikan). */
+    public synchronized int rejectedExclusions() { return rejectedExcl.size(); }
+
+    /** DS-FR4 — alasan ERP menolak PENGECUALIAN bacaan ini (baris merah lagi); null bila tidak (juga penolakan "di sekitar"). */
+    public synchronized String rejectedExclusionNote(String epc) { return rejectedExcl.contains(epc) ? rejectedMsg.get(epc) : null; }
+
+    /**
+     * Ringkasan dialog Selesaikan cek muat (sebelum "Hasil akhir ditentukan ERP."). BERSIH hanya bila tidak ada roll
+     * kurang, roll asing, DAN pengecualian yang ditolak ERP — ERP menghitung yang terakhir roll asing (DS-FR4, ulasan ulang M1).
+     */
+    public static String completeSummary(int missing, int extra, int rejected) {
+        if (missing == 0 && extra == 0 && rejected == 0) return "Semua roll cocok — hasil BERSIH bila ERP sudah menerima semua kiriman.\n\n";
+        return "Hasil akan TIDAK BERSIH dan pengiriman diblokir:\n" + (missing > 0 ? "• " + missing + " roll belum terbaca\n" : "")
+                + (extra > 0 ? "• " + extra + " roll asing\n" : "")
+                + (rejected > 0 ? "• " + rejected + " pengecualian ditolak ERP — alasannya tidak tercatat, dihitung roll asing. "
+                   + "Pindai rollnya lalu Keluarkan lagi dengan alasan yang benar.\n" : "") + "\n";
     }
 
     /** Alasan ERP menolak bukti bacaan ini (null bila tidak ditolak). */
@@ -226,7 +257,7 @@ public final class ForeignReads {
         int n = rejected == null ? 0 : rejected.length();
         String first = n == 0 ? "" : Json.str(rejected.optJSONObject(0), "message").replaceAll("[.\\s]+$", "");
         return "ERP menolak " + n + " bukti cek muat" + (first.isEmpty() ? "" : ": " + first + (n > 1 ? " (dan lainnya)" : ""))
-                + ". Bukti itu tidak tercatat di ERP — periksa baris yang dikeluarkan (Batalkan lalu keluarkan lagi dengan alasan yang benar).";
+                + ". Bukti itu tidak tercatat di ERP — roll yang dikeluarkan kembali merah (dihitung roll asing); tekan Keluarkan lagi dengan alasan yang benar.";
     }
 
     /** Draf tahan-mati layar yang sedang tertutup ikut diperbarui (bukti ditolak → tidak terkirim). "" tetap "". */
@@ -240,12 +271,25 @@ public final class ForeignReads {
         return d.toString();
     }
 
-    /** Ulangi pindai / sesi baru. */
+    /** Sesi baru: semua dibuang. */
     public synchronized void clear() {
         excluded.clear();
         sentNearby.clear();
         sentExcluded.clear();
         rejectedMsg.clear();
+        rejectedExcl.clear();
+    }
+
+    /**
+     * Ulangi pindai: bacaan dikeluarkan & tanda terkirim dibuang, tetapi pengecualian yang DITOLAK ERP tetap diingat
+     * (DS-FR4) — sesi ERP masih menghitungnya roll asing sampai roll itu dikeluarkan lagi dengan alasan sah.
+     */
+    public synchronized void clearReads() {
+        Map<String, String> keep = new LinkedHashMap<>();
+        for (String e : rejectedExcl) keep.put(e, rejectedMsg.get(e) == null ? "" : rejectedMsg.get(e));
+        clear();
+        rejectedExcl.addAll(keep.keySet());
+        rejectedMsg.putAll(keep);
     }
 
     /** Untuk draf tahan-mati. */
@@ -253,7 +297,7 @@ public final class ForeignReads {
         JSONArray x = new JSONArray();
         for (Excluded e : excluded.values()) x.put(Json.obj("epc", e.epc, "rssi", e.rssi, "reason", e.reason, "note", e.note, "at", e.atMs));
         return Json.obj("excluded", x, "sent_nearby", new JSONArray(sentNearby), "sent_excluded", new JSONArray(sentExcluded),
-                "rejected", new JSONObject(rejectedMsg));
+                "rejected", new JSONObject(rejectedMsg), "rejected_excluded", new JSONArray(rejectedExcl));
     }
 
     public synchronized void restore(JSONObject o) {
@@ -274,6 +318,16 @@ public final class ForeignReads {
         for (java.util.Iterator<String> it = rj == null ? null : rj.keys(); it != null && it.hasNext(); ) {
             String k = it.next();
             rejectedMsg.put(k, rj.optString(k));
+        }
+        JSONArray re = o.optJSONArray("rejected_excluded");
+        if (re != null) { addAll(rejectedExcl, re); return; }
+        // Draf versi sebelumnya (f47b8e27): pengecualian yang ditolak tetap "dikeluarkan" belum terkirim + pesan ERP →
+        // kini merah lagi (DS-FR4), sama dengan penolakan yang tiba sekarang.
+        for (String k : rejectedMsg.keySet()) {
+            if (excluded.containsKey(k) && !sentExcluded.contains(k)) {
+                excluded.remove(k);
+                rejectedExcl.add(k);
+            }
         }
     }
 

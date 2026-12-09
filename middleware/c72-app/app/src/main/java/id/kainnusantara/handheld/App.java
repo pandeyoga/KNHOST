@@ -28,6 +28,7 @@ import id.kainnusantara.handheld.core.OutboxItem;
 import id.kainnusantara.handheld.core.Profile;
 import id.kainnusantara.handheld.core.ProfileRefresh;
 import id.kainnusantara.handheld.core.ReadAggregator;
+import id.kainnusantara.handheld.core.RejectedInbox;
 import id.kainnusantara.handheld.core.ScanController;
 import id.kainnusantara.handheld.core.SimulatedHardware;
 import id.kainnusantara.handheld.core.SyncEngine;
@@ -273,15 +274,14 @@ public final class App extends Application {
 
     /**
      * Ulasan akhir I3b — ERP membuang butir bukti cek muat yang tidak sah (bacaan batch tetap diterima): dicatat di audit
-     * alat, dan draf layar pindai dokumen itu diperbarui supaya bukti tersebut TIDAK dianggap terkirim walau layarnya
-     * sedang tertutup (layar yang tampil memperbarui dirinya sendiri lewat pendengar sinkron).
+     * alat, draf layar pindai dokumen itu diperbarui (layar tertutup), dan penolakan disimpan di kotak per dokumen
+     * ({@link RejectedInbox}) yang dikuras layar pindai saat tampil — juga bila layar itu sedang DIJEDA (DS-FR4, ulasan
+     * ulang N1: dulu pendengar sinkronnya lepas dan koreksi draf tertimpa memori lama).
      */
     private void evidenceRejected(OutboxItem it, JSONObject res) {
         JSONArray rj = ForeignReads.rejectedOf(res);
         if (rj.length() == 0) return;
         store.audit("Batch " + it.kind + " " + it.docId + ": " + ForeignReads.rejectedText(rj));
-        String key = "draft." + it.kind + "." + it.docId;   // = ScanActivity.draftKey()
-        String draft = store.kv(key, "");
-        if (!draft.isEmpty()) store.set(key, ForeignReads.unmarkDraft(draft, rj));
+        RejectedInbox.park(store, it.kind, it.docId, rj);
     }
 }
