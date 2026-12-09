@@ -438,7 +438,9 @@ batas RSSI hanya penyaring tambahan. Keputusan pemilik: `docs/rfid/KEPUTUSAN_GAT
    memblokir (seperti sekarang). Di bawah ambang = abu-abu **"roll di sekitar"**: tidak dihitung asing, tidak memblokir,
    dikirim terpisah sebagai bukti (`nearby_reads`). Server menerapkan ambang yang sama sebagai pengaman (aplikasi lama).
 3. **Keluarkan bacaan merah dengan alasan (K-RFID-12).** Sebelum kirim, operator boleh mengeluarkan satu bacaan asing
-   merah dengan alasan: *Roll di sekitar, tidak dimuat* / *Salah baca* / *Lainnya (isi catatan)*. Bacaan itu tidak
+   merah dengan alasan: *Sudah dikeluarkan dari truk* / *Bacaan nyasar — roll di sekitar, tidak dimuat* / *Lainnya (isi
+   catatan)*. (Pemilik 9 Des: deteksi roll asing tetap dipakai sebagai cek silang; pemegang C5 boleh mengecualikannya bila
+   rollnya memang sudah dikeluarkan atau bacaannya nyasar.) Bacaan itu tidak
    dikirim sebagai bacaan; dikirim sebagai `excluded_reads` dan tampil di hasil cek muat di ERP (siapa, kapan, alasan).
 4. **Cari roll sepeka mungkin (K-RFID-13).** Daya cari roll bawaan 30 dBm (maksimum C5); penunjuk tidak jatuh ke "Tidak
    terbaca" sebelum tag hilang `locate_hold_ms` (bawaan 3000 ms; sekarang 1500 ms).
@@ -450,13 +452,16 @@ batas RSSI hanya penyaring tambahan. Keputusan pemilik: `docs/rfid/KEPUTUSAN_GAT
 
 **Antarmuka (mengikat Task 20–22):**
 - Profil `rfid` ditambah (nilai = titik awal, disetel ulang lewat layar ERP setelah kalibrasi):
-  `"range": {"default": {"near": 14, "normal": 20, "far": 26, "default_preset": "normal"},
-  "outbound_so": {"near": 8, "normal": 10, "far": 14, "default_preset": "normal", "strong_rssi_dbm": -60}}`,
+  `"range": {"default": {"near": 14, "normal": 20, "far": 30, "default_preset": "normal"},
+  "outbound_so": {"near": 8, "normal": 10, "far": 14, "default_preset": "near", "strong_rssi_dbm": -60},
+  "outbound_sample": {"near": 8, "normal": 10, "far": 14, "default_preset": "near", "strong_rssi_dbm": -60},
+  "cycle_count": {"near": 14, "normal": 20, "far": 30, "default_preset": "far"}}`,
+  (pemilik 9 Des: bawaan per mode — muat = rendah/Dekat, opname = Jauh, cari roll = jauh/maksimum, lainnya = Normal),
   `"locate_power_dbm": 30`, `"locate_hold_ms": 3000`. Jenis tugas tanpa baris sendiri memakai `default`. Batas: dBm
   `min_power_dbm..max_power_dbm` (5..30), `strong_rssi_dbm` −90..−30, `locate_hold_ms` 500..10000, preset ∈
   {near, normal, far}.
 - Batch `POST /api/handheld/batches` ditambah (semua opsional, aplikasi lama tetap jalan): `range_preset`
-  ("near"|"normal"|"far"), `power_dbm` (int), `excluded_reads` ≤ 50 × `{epc, rssi, reason: "nearby"|"misread"|"other",
+  ("near"|"normal"|"far"), `power_dbm` (int), `excluded_reads` ≤ 50 × `{epc, rssi, reason: "removed"|"nearby"|"other",
   note ≤ 200}`, `nearby_reads` ≤ 200 × `{epc, rssi}`. Tidak masuk `_digest_body` (bukan efek bisnis), tetapi disimpan.
 - Sesi cek muat (`rfid_verify_sessions`, dibaca `GET /api/outbound/so/{id}/loading-check`) ditambah: `scan_ranges[]`
   `{preset, power_dbm, at, by}`, `excluded_reads[]` `{epc, roll_no, rssi, reason, note, by, at}`, `nearby_reads[]`
