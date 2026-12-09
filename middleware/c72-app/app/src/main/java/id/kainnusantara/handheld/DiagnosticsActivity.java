@@ -225,6 +225,8 @@ public final class DiagnosticsActivity extends BaseActivity {
             keys.setText("Tombol: keyCode=" + keyCode + " (" + KeyEvent.keyCodeToString(keyCode) + ")" + (app.profile.isTrigger(keyCode) ? " ✓ pemicu profil" : " ✕ bukan pemicu profil"));
             String seen = app.store.kv("diag.keys", "");
             if (!(("," + seen + ",").contains("," + keyCode + ","))) app.store.set("diag.keys", seen.isEmpty() ? String.valueOf(keyCode) : seen + "," + keyCode);
+            // Uji alat 9 Des: kalibrasi jarak harus dengan pegangan kerja (ujung alat ke tag) → pemicu = "Baca 5 detik".
+            if (app.profile.isTrigger(keyCode) && !running) runSteps("Membaca tag selama 5 detik (dipicu tombol samping)…", r -> one(r.inventory(5000)));
             if (keyCode != KeyEvent.KEYCODE_BACK) return true;
         }
         return super.onKeyDown(keyCode, event);
