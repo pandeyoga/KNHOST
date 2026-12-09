@@ -421,3 +421,45 @@ dikendurkan; sinyal menambah, tidak mengganti.
 
 **Target & bukti:** sama dengan §8 — perubahan tampil ≤ 2 dtk di layar orang lain; uji dua sesi diperluas: lintasan
 simulasi gerbang → monitor/U300/antrean periksa sesi lain berubah; job cetak dibuat → antrean printer sesi lain berubah.
+
+## 14. Revisi radio C5 9 Des 2026 — jarak per mode, roll asing kuat/lemah (K-RFID-12/13/14)
+
+**Asal:** uji alat C5 9 Des. Cek muat membaca sampai ±6–7 m (daya 20 dBm), sehingga roll yang hanya berdekatan ikut
+terbaca dan langsung memblokir pengiriman; cari roll terasa baru mendeteksi ±4 m. Kalibrasi 9 Des (20 dBm, dalam
+ruangan): RSSI −56 dBm @1 m, −63…−68 dBm @3–7 m (tidak monoton karena pantulan) → **jarak dikendalikan daya pancar**;
+batas RSSI hanya penyaring tambahan. Keputusan pemilik: `docs/rfid/KEPUTUSAN_GATE_RFID.md` K-RFID-12, -13, -14.
+
+**Perilaku:**
+1. **Daya per mode + preset jangkauan.** Profil alat di ERP menyimpan, per jenis tugas, daya (dBm) untuk preset
+   **Dekat / Normal / Jauh** + preset bawaan. C5 memasang daya preset aktif saat layar pindai dibuka dan saat operator
+   mengganti preset; keluar layar → daya normal profil. Operator boleh memilih preset (K-RFID-14). Preset & daya yang
+   dipakai ikut terkirim di setiap batch dan tercatat di ERP.
+2. **Cek muat — roll asing kuat vs lemah (K-RFID-12).** Bacaan roll asing dengan RSSI ≥ `strong_rssi_dbm` = merah,
+   memblokir (seperti sekarang). Di bawah ambang = abu-abu **"roll di sekitar"**: tidak dihitung asing, tidak memblokir,
+   dikirim terpisah sebagai bukti (`nearby_reads`). Server menerapkan ambang yang sama sebagai pengaman (aplikasi lama).
+3. **Keluarkan bacaan merah dengan alasan (K-RFID-12).** Sebelum kirim, operator boleh mengeluarkan satu bacaan asing
+   merah dengan alasan: *Roll di sekitar, tidak dimuat* / *Salah baca* / *Lainnya (isi catatan)*. Bacaan itu tidak
+   dikirim sebagai bacaan; dikirim sebagai `excluded_reads` dan tampil di hasil cek muat di ERP (siapa, kapan, alasan).
+4. **Cari roll sepeka mungkin (K-RFID-13).** Daya cari roll bawaan 30 dBm (maksimum C5); penunjuk tidak jatuh ke "Tidak
+   terbaca" sebelum tag hilang `locate_hold_ms` (bawaan 3000 ms; sekarang 1500 ms).
+5. **Penghitung sesudah hasil cek muat.** Sesudah dokumen selesai, angka Belum/Sudah/Roll asing tetap menunjukkan hasil
+   pindaian terakhir (mis. 2 cocok · 1 kurang · 1 asing), bukan "0 dari 0 · Roll asing 3".
+6. **Layar ERP "Radio C5"** (izin `rfid_device.configure`, lewat `PUT /api/handheld/devices/{id}/profile` yang sudah ada):
+   tabel jenis tugas × preset (dBm), preset bawaan, ambang sinyal kuat cek muat, daya cari roll, jeda tahan cari roll,
+   daya tulis. Perubahan tercatat (audit yang sudah ada). Nilai sampai ke C5 lewat pengambilan profil yang sudah ada.
+
+**Antarmuka (mengikat Task 20–22):**
+- Profil `rfid` ditambah (nilai = titik awal, disetel ulang lewat layar ERP setelah kalibrasi):
+  `"range": {"default": {"near": 14, "normal": 20, "far": 26, "default_preset": "normal"},
+  "outbound_so": {"near": 8, "normal": 10, "far": 14, "default_preset": "normal", "strong_rssi_dbm": -60}}`,
+  `"locate_power_dbm": 30`, `"locate_hold_ms": 3000`. Jenis tugas tanpa baris sendiri memakai `default`. Batas: dBm
+  `min_power_dbm..max_power_dbm` (5..30), `strong_rssi_dbm` −90..−30, `locate_hold_ms` 500..10000, preset ∈
+  {near, normal, far}.
+- Batch `POST /api/handheld/batches` ditambah (semua opsional, aplikasi lama tetap jalan): `range_preset`
+  ("near"|"normal"|"far"), `power_dbm` (int), `excluded_reads` ≤ 50 × `{epc, rssi, reason: "nearby"|"misread"|"other",
+  note ≤ 200}`, `nearby_reads` ≤ 200 × `{epc, rssi}`. Tidak masuk `_digest_body` (bukan efek bisnis), tetapi disimpan.
+- Sesi cek muat (`rfid_verify_sessions`, dibaca `GET /api/outbound/so/{id}/loading-check`) ditambah: `scan_ranges[]`
+  `{preset, power_dbm, at, by}`, `excluded_reads[]` `{epc, roll_no, rssi, reason, note, by, at}`, `nearby_reads[]`
+  `{epc, rssi, at}` (unik per EPC, maks. 200).
+
+**Bukan cakupan:** gerbang U300 (aturan K-RFID-09 sudah ada), registrasi, tulis tag (daya tulis tetap terpisah).

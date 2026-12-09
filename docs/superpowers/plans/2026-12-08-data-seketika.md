@@ -952,3 +952,64 @@ Rincian job cetak dan rincian kasus periksa memakai `ids` (muat ulang hanya bila
 - [ ] **Step 3:** `tests_mem` berkas DS1–DS6 + berkas RFID/gate yang mengimpor modul yang diubah; jest `rfid wms live`;
   gate `--quick` di tumpukan terisolasi (putusan 21); catat di `2026-12-08-data-seketika-bukti.md` §8.
 - [ ] **Step 4:** Commit `[DS-T19] Bukti perluasan RFID seketika`.
+
+## Bagian 6 — Revisi radio C5 9 Des (spec §14, K-RFID-12/13/14)
+
+Task 20, 21, 22 sejajar (berkas tak beririsan; antarmuka di spec §14). Task 23 sesudahnya, bersama pemilik.
+
+### Task 20: Server — profil radio per mode, batch berpreset, roll asing lemah
+
+**Files:** Modify `backend/services/handheld_core.py` (DEFAULT_PROFILE + validasi batas spec §14),
+`backend/services/handheld_devices.py` (validasi `set_profile`), `backend/routers/handheld.py` (`BatchIn`: `range_preset`,
+`power_dbm`, `excluded_reads`, `nearby_reads`), `backend/services/handheld_sync.py` (`_batch_session` untuk
+`outbound_so`/`outbound_sample`: bacaan asing ber-RSSI < `strong_rssi_dbm` profil alat dipindah ke `nearby_reads`;
+simpan `scan_ranges`, `excluded_reads` (+`roll_no` bila EPC dikenal), `nearby_reads` di sesi), endpoint loading-check
+mengembalikan field baru. Berkas > 800 baris hanya baris kait; logika di modul baru bila perlu
+(mis. `backend/services/handheld_range.py`). Test: `backend/tests_mem/test_HH_radio_mode.py`.
+
+- [ ] **Step 1: Uji gagal:** profil bawaan memuat `range.outbound_so` & `locate_power_dbm` 30; `set_profile` menolak dBm
+  di luar batas, preset tak dikenal, `strong_rssi_dbm` di luar −90..−30; batch cek muat dengan 1 EPC asing ber-RSSI −72
+  (ambang −60) → tidak dihitung asing, tercatat di `nearby_reads`; RSSI −50 → asing (merah) seperti sekarang; bacaan tanpa
+  RSSI → diperlakukan kuat (aman); `excluded_reads` tersimpan dengan alasan & tidak dihitung asing; `range_preset`/`power_dbm`
+  tercatat di `scan_ranges`; batch tanpa field baru → perilaku lama persis; kirim ulang batch yang sama (idempoten) tidak
+  menggandakan catatan.
+- [ ] **Step 2:** Jalankan → GAGAL. **Step 3:** Implementasi. **Step 4:** Uji ini + berkas `tests_mem` handheld/loading-check
+  yang ada → LULUS.
+- [ ] **Step 5:** Commit `[DS-T20] Profil radio C5 per mode, batch berpreset, roll asing lemah = di sekitar`.
+
+### Task 21: Web — layar "Radio C5" dan hasil cek muat
+
+**Files:** Create `frontend/src/features/rfid/HandheldRadioModal.jsx` (tabel jenis tugas × Dekat/Normal/Jauh dBm, preset
+bawaan, ambang sinyal kuat cek muat, daya & jeda tahan cari roll, daya tulis; simpan lewat
+`PUT /api/handheld/devices/{id}/profile`; tombol hanya untuk izin `rfid_device.configure`); pasang tombol "Radio" pada baris
+perangkat handheld di `RfidDevicesView.jsx`. Modify `frontend/src/features/wms/LoadingCheckPanel.jsx` (atau pembantu baru):
+tampilkan jangkauan terakhir ("Normal · 10 dBm"), daftar **dikeluarkan operator** (roll, alasan, siapa, kapan) dan jumlah
+**roll di sekitar**. Test: `frontend/src/features/rfid/__tests__/handheldRadio.test.js`.
+
+- [ ] **Step 1: Uji gagal:** modal memuat profil, mengubah `outbound_so.normal` ke 12 → PUT berisi nilai itu; nilai di luar
+  5–30 ditolak di layar dengan pesan; pengguna tanpa izin tidak melihat tombol; panel cek muat menampilkan alasan
+  "Roll di sekitar, tidak dimuat" dari `excluded_reads`.
+- [ ] **Step 2–4:** GAGAL → implementasi → LULUS (+ suite `rfid wms`, penjaga UI tidak naik).
+- [ ] **Step 5:** Commit `[DS-T21] Layar Radio C5 per mode + hasil cek muat menampilkan bacaan dikeluarkan`.
+
+### Task 22: C5 — preset jangkauan, asing kuat/lemah, keluarkan beralasan, cari roll peka, penghitung
+
+**Files:** Modify `core/Profile.java` (baca `range`, `locate_power_dbm`, `locate_hold_ms`), `ScanActivity.java` (chip
+Dekat/Normal/Jauh; daya preset dipasang saat buka & ganti, dikembalikan saat keluar; klasifikasi asing kuat/lemah →
+abu-abu "Roll di sekitar"; aksi "Keluarkan" pada baris asing merah dengan pilihan alasan; field batch baru; penghitung
+sesudah selesai = hasil terakhir), `core/Outbox.java` (field batch), `LocateActivity.java` + `core/LocateMeter.java`
+(daya cari dari profil, jeda tahan dari profil). Logika baru yang bisa diuji di host → kelas `core/` baru
+(mis. `core/RangeMode.java`, `core/ForeignClassifier.java`). Test: `tests/FlowTest.java` / `tests/CoreTest.java`.
+
+- [ ] **Step 1: Uji host gagal:** preset bawaan per jenis dari profil (cek muat → normal 10 dBm); ganti preset → daya baru;
+  tag asing RSSI −72 (ambang −60) → "di sekitar", tidak masuk bacaan kirim; −50 → asing merah; tanpa RSSI → merah;
+  keluarkan dengan alasan → masuk `excluded_reads`, keluar dari bacaan; LocateMeter menahan nilai selama `locate_hold_ms`.
+- [ ] **Step 2–4:** GAGAL → implementasi → `test-host.ps1` + `build-debug.ps1 -Lint` LULUS.
+- [ ] **Step 5:** Commit `[DS-T22] C5: preset jangkauan per mode, asing kuat/lemah, keluarkan beralasan, cari roll peka`.
+
+### Task 23: Uji alat bersama pemilik
+
+- [ ] Pasang APK; di layar ERP "Radio C5" isi nilai hasil kalibrasi (daya cek muat untuk ±2 m, ambang sinyal kuat).
+- [ ] Cek muat: roll asing 4–6 m tidak memblokir (abu-abu atau tak terbaca), roll asing dekat merah; keluarkan beralasan
+  tercatat di ERP; preset Dekat/Normal/Jauh mengubah jangkauan dan tercatat; cari roll mendeteksi ≥ 6 m; penghitung sesudah
+  TIDAK BERSIH benar. Catat di bukti §10; lalu bersihkan data uji UJI_HH.
