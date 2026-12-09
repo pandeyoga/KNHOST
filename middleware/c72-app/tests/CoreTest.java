@@ -21,7 +21,7 @@ public final class CoreTest {
 
     public static void main(String[] a) throws Exception {
         epc(); rssi(); aggregator(); matcher(); profile(); pin(); form(); locate(); errors(); clock();
-        range(); foreign(); batchRadio(); lastScan(); profileRefresh();
+        range(); foreign(); batchRadio(); lastScan(); profileRefresh(); scanRange(); evidence();
         System.out.println("CoreTest: " + passed + " PASS");
     }
 
@@ -272,6 +272,81 @@ public final class CoreTest {
         legacy.restore(Json.obj("excluded", new JSONArray().put(Json.obj("epc", FS, "reason", "removed", "note", "")),
                 "sent", new JSONArray().put(FS).put(FW)));
         check(legacy.excludedSent(FS) && !legacy.unsent(legacy.split(Arrays.asList(FW, FS), g)), "keluarkan: draf lama berkunci 'sent' dibaca untuk kedua jenis bukti");
+    }
+
+    /**
+     * Ulasan akhir I1: profil ERP yang diambil ulang selagi layar pindai di belakang (mis. saat Cari roll) berlaku begitu
+     * operator kembali — layar menghitung ulang daya & ambang dari profil SAAT INI di onResume, preset operator tetap.
+     * Ulasan akhir I3a: pemilahan kuat/lemah & "Keluarkan" hanya bila profil ERP membawa {@code rfid.range}.
+     */
+    static void scanRange() {
+        RangeMode.Preset NEAR = RangeMode.Preset.NEAR, NORMAL = RangeMode.Preset.NORMAL, FAR = RangeMode.Preset.FAR;
+        ScanRange sr = new ScanRange(new Profile(Json.obj("rfid", specRfid())), "outbound_so", true);
+        check(sr.preset() == NEAR && sr.dbm() == 8 && Integer.valueOf(-60).equals(sr.threshold()) && sr.evidence()
+                && "Jangkauan: Dekat · 8 dBm".equals(sr.text()), "layar pindai: cek muat dari profil ERP → Dekat 8 dBm, ambang −60, Keluarkan tersedia");
+        sr.choose(NORMAL);
+        check(sr.preset() == NORMAL && sr.dbm() == 10 && sr.dbm(FAR) == 14, "layar pindai: operator memilih Normal → 10 dBm");
+        JSONObject rf = specRfid();
+        rf.getJSONObject("range").put("outbound_so", Json.obj("near", 6, "normal", 12, "far", 16, "default_preset", "far", "strong_rssi_dbm", -70));
+        Profile baru = new Profile(Json.obj("rfid", rf));
+        check(sr.sync(baru) && sr.preset() == NORMAL && sr.dbm() == 12 && Integer.valueOf(-70).equals(sr.threshold()),
+                "layar pindai: profil berganti saat layar dijeda → saat kembali daya & ambang mengikuti profil baru, preset operator tetap");
+        check(!sr.sync(baru) && sr.dbm() == 12, "layar pindai: profil sama saat kembali → daya tidak dipasang ulang");
+        rf.getJSONObject("range").getJSONObject("outbound_so").put("strong_rssi_dbm", -66);
+        check(!sr.sync(new Profile(Json.obj("rfid", rf))) && Integer.valueOf(-66).equals(sr.threshold()),
+                "layar pindai: hanya ambang berubah → ambang baru dipakai tanpa memasang ulang daya");
+        ScanRange lama = new ScanRange(Profile.defaults(), "outbound_so", true);
+        check(lama.preset() == NEAR && lama.dbm() == 8 && lama.threshold() == null && !lama.evidence(),
+                "ERP lama (profil tanpa rfid.range): semua roll asing merah, tanpa Keluarkan; preset tetap titik awal spec");
+        check(sr.sync(Profile.defaults()) && sr.threshold() == null && !sr.evidence() && sr.preset() == NORMAL && sr.dbm() == 10,
+                "layar pindai: profil baru tanpa rfid.range → bukti radio dimatikan saat kembali");
+        ScanRange opn = new ScanRange(new Profile(Json.obj("rfid", specRfid())), "cycle_count", false);
+        check(opn.preset() == FAR && opn.dbm() == 30 && opn.threshold() == null && !opn.evidence(), "opname: Jauh 30 dBm, tanpa ambang & tanpa Keluarkan");
+    }
+
+    /** Ulasan akhir I3a/I3b: bukti cek muat tidak bisa hilang diam-diam (ERP lama, atau bukti ditolak ERP per butir). */
+    static void evidence() throws Exception {
+        ReadAggregator g = foreignReads();
+        List<String> extras = Arrays.asList(FW, FS, FN), toSend = Arrays.asList(E1, FW, FS, FN);
+        // I3a — ERP tanpa rfid.range: perilaku lama; keluarkan lama di draf tidak berlaku (tidak ada "Tercatat di ERP").
+        ForeignReads old = new ForeignReads(null);
+        old.restore(Json.obj("excluded", new JSONArray().put(Json.obj("epc", FS, "reason", "removed", "note", "")),
+                "sent_excluded", new JSONArray().put(FS)));
+        old.evidence(false);
+        ForeignReads.Split so = old.split(extras, g);
+        check(!old.evidence() && so.strong.equals(extras) && so.excluded.isEmpty() && old.sendable(toSend, so).equals(toSend)
+                && old.excludedJson(so).length() == 0 && old.nearbyJson(so, g).length() == 0,
+                "ERP lama: semua roll asing merah & dikirim sebagai bacaan, tanpa bukti dikeluarkan / di sekitar");
+        check(old.exclude(FN, null, ForeignReads.REMOVED, "", 1) != null && old.get(FN) == null, "ERP lama: Keluarkan ditolak");
+        // Catatan 'Lainnya' hanya spasi tak-terputus: ditolak di alat (sama dengan str.strip() server).
+        ForeignReads f = new ForeignReads(-60);
+        check(f.exclude(FS, -50.0, ForeignReads.OTHER, "    ", 1) != null, "keluarkan: catatan Lainnya hanya spasi tak-terputus ditolak");
+        check(f.exclude(FS, -50.0, ForeignReads.OTHER, " Tag rusak　", 1) == null && "Tag rusak".equals(f.get(FS).note),
+                "keluarkan: spasi tak-terputus di tepi catatan dibuang");
+        // I3b — ERP membuang butir bukti yang tidak sah → peringatan, TIDAK ditandai terkirim.
+        ForeignReads.Split s = f.split(extras, g);
+        JSONArray nb = f.nearbyJson(s, g), ex = f.excludedJson(s);
+        f.markSent(nb, ex);
+        JSONObject res = Json.obj("status", "accepted", "items", new JSONArray(), "evidence_rejected", new JSONArray()
+                .put(Json.obj("field", "excluded_reads", "index", 0, "epc", FS, "message", "Catatan harus teks, maks. 200 karakter."))
+                .put(Json.obj("field", "nearby_reads", "index", 0, "epc", FW, "message", "rssi harus angka (dBm)."))
+                .put(Json.obj("field", "nearby_reads", "index", 1, "epc", "", "message", "EPC wajib diisi.")));
+        JSONArray rj = ForeignReads.rejectedOf(res);
+        check(rj.length() == 3 && ForeignReads.rejectedOf(Json.obj("status", "accepted")).length() == 0, "bukti ditolak: dibaca dari jawaban batch");
+        String draft = Json.obj("tags", new JSONArray(), "foreign", f.toJson()).toString();
+        check(f.unmarkRejected(rj) == 2 && !f.excludedSent(FS) && f.unsent(f.split(extras, g))
+                && "Catatan harus teks, maks. 200 karakter.".equals(f.rejectedNote(FS)) && f.rejectedNote(FN) == null,
+                "bukti ditolak: tidak ditandai terkirim (dikeluarkan & di sekitar), alasan penolakan tersimpan per bacaan");
+        check(f.excludedJson(f.split(extras, g)).length() == 1 && f.nearbyJson(f.split(extras, g), g).length() == 1 && f.undo(FS) && f.rejectedNote(FS) == null,
+                "bukti ditolak: ikut kiriman berikutnya; operator boleh membatalkan lalu mengeluarkan lagi");
+        String text = ForeignReads.rejectedText(rj);
+        check(text.startsWith("ERP menolak 3 bukti cek muat") && text.contains("Catatan harus teks") && text.contains("tidak tercatat"),
+                "bukti ditolak: teks peringatan operator — " + text);
+        ForeignReads fromDraft = new ForeignReads(-60);
+        fromDraft.restore(Json.parse(ForeignReads.unmarkDraft(draft, rj)).optJSONObject("foreign"));
+        check(!fromDraft.excludedSent(FS) && fromDraft.unsent(fromDraft.split(extras, g)) && fromDraft.rejectedNote(FS) != null
+                && Json.parse(ForeignReads.unmarkDraft(draft, rj)).has("tags") && ForeignReads.unmarkDraft("", rj).isEmpty(),
+                "bukti ditolak saat layar tertutup: draf tersimpan ikut diperbarui (tidak tampil 'Tercatat di ERP')");
     }
 
     /** Ulasan T22 (putusan koordinator): profil ERP "Radio C5" sampai ke alat tanpa provisioning ulang / tombol ber-PIN. */

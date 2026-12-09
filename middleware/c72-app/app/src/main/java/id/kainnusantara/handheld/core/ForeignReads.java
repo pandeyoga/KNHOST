@@ -54,14 +54,25 @@ public final class ForeignReads {
     }
 
     private volatile Integer threshold;
+    /** Bukti cek muat dipakai (ulasan akhir I3a): false = ERP lama tanpa {@code rfid.range} → perilaku lama. */
+    private volatile boolean evidence = true;
     private final Map<String, Excluded> excluded = new LinkedHashMap<>();
     /** EPC yang sudah masuk antrean sebagai {@code nearby_reads} / sebagai {@code excluded_reads}. */
     private final Set<String> sentNearby = new HashSet<>(), sentExcluded = new HashSet<>();
+    /** Bukti yang ditolak ERP per butir (EPC → pesan ERP) — ulasan akhir I3b. */
+    private final Map<String, String> rejectedMsg = new LinkedHashMap<>();
 
     public ForeignReads(Integer strongRssiDbm) { this.threshold = strongRssiDbm; }
 
     public void threshold(Integer strongRssiDbm) { threshold = strongRssiDbm; }
     public Integer threshold() { return threshold; }
+
+    /**
+     * Ulasan akhir I3a: tanpa bukti (ERP lama) semua roll asing merah & dikirim sebagai bacaan, "Keluarkan" ditolak, dan
+     * bacaan yang dikeluarkan di draf lama tidak berlaku — ERP lama membuang {@code excluded_reads} diam-diam.
+     */
+    public void evidence(boolean on) { evidence = on; }
+    public boolean evidence() { return evidence; }
 
     /** Kuat = tanpa ambang, tanpa RSSI (diperlakukan aman, sama dengan server), atau RSSI ≥ ambang. */
     public static boolean strong(Double rssi, Integer threshold) { return threshold == null || rssi == null || rssi >= threshold; }
@@ -80,9 +91,10 @@ public final class ForeignReads {
 
     public synchronized Split split(Collection<String> extras, ReadAggregator agg) {
         List<String> s = new ArrayList<>(), x = new ArrayList<>(), n = new ArrayList<>();
-        Integer th = threshold;
+        boolean on = evidence;
+        Integer th = on ? threshold : null;
         for (String e : extras) {
-            if (excluded.containsKey(e)) x.add(e);
+            if (on && excluded.containsKey(e)) x.add(e);
             else if (strong(agg == null ? null : agg.rssiMax(e), th)) s.add(e);
             else n.add(e);
         }
@@ -94,7 +106,8 @@ public final class ForeignReads {
      * @return null bila berhasil, selain itu pesan untuk operator.
      */
     public synchronized String exclude(String epc, Double rssi, String reason, String note, long nowMs) {
-        String n = note == null ? "" : Parse.clip(note.trim(), MAX_NOTE);
+        String n = note == null ? "" : Parse.clip(strip(note), MAX_NOTE);
+        if (!evidence) return "ERP ini belum mencatat bacaan yang dikeluarkan — keluarkan roll dari truk lalu Ulangi pindai.";
         if (epc == null || epc.isEmpty()) return "Bacaan tidak dikenal.";
         if (!known(reason)) return "Pilih alasannya dulu.";
         if (OTHER.equals(reason) && n.isEmpty()) return "Isi catatan untuk alasan Lainnya.";
@@ -102,12 +115,28 @@ public final class ForeignReads {
         if (!excluded.containsKey(epc) && excluded.size() >= MAX_EXCLUDED)
             return "Maksimal " + MAX_EXCLUDED + " bacaan dikeluarkan per pindai — tekan Ulangi pindai.";
         excluded.put(epc, new Excluded(epc, rssi, reason, n, nowMs));
+        rejectedMsg.remove(epc);
         return null;
     }
+
+    /**
+     * Buang spasi di kedua tepi termasuk spasi tak-terputus (U+00A0, U+2007, U+202F, U+3000 …) — sama dengan
+     * {@code str.strip()} server; {@code String.trim()} Java tidak membuangnya (catatan "Lainnya" berisi NBSP saja dulu
+     * lolos di alat lalu ditolak ERP, ulasan akhir I3b).
+     */
+    static String strip(String s) {
+        int a = 0, b = s.length();
+        while (a < b && blank(s.charAt(a))) a++;
+        while (b > a && blank(s.charAt(b - 1))) b--;
+        return s.substring(a, b);
+    }
+
+    private static boolean blank(char c) { return Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\u0085'; }
 
     /** Batalkan keluarkan (hanya sebelum terkirim). */
     public synchronized boolean undo(String epc) {
         if (epc == null || sentExcluded.contains(epc)) return false;
+        rejectedMsg.remove(epc);
         return excluded.remove(epc) != null;
     }
 
@@ -127,6 +156,7 @@ public final class ForeignReads {
     /** {@code nearby_reads} yang belum terkirim (maks. 200 per batch; sisanya ikut batch berikutnya). */
     public synchronized JSONArray nearbyJson(Split s, ReadAggregator agg) {
         JSONArray a = new JSONArray();
+        if (!evidence) return a;
         for (String e : s.nearby) {
             if (sentNearby.contains(e)) continue;
             if (a.length() >= MAX_NEARBY) break;
@@ -138,6 +168,7 @@ public final class ForeignReads {
     /** {@code excluded_reads} yang belum terkirim (maks. 50). */
     public synchronized JSONArray excludedJson(Split s) {
         JSONArray a = new JSONArray();
+        if (!evidence) return a;
         for (String e : s.excluded) {
             Excluded x = excluded.get(e);
             if (x == null || sentExcluded.contains(e)) continue;
@@ -160,18 +191,69 @@ public final class ForeignReads {
         return false;
     }
 
+    // ── Ulasan akhir I3b: ERP membuang butir bukti yang tidak sah (jawaban batch `evidence_rejected`) ──────────
+
+    /** Butir bukti yang dibuang ERP: {@code [{field, index, epc, message}]}; kosong bila tidak ada (atau ERP lama). */
+    public static JSONArray rejectedOf(JSONObject res) {
+        JSONArray a = res == null ? null : res.optJSONArray("evidence_rejected");
+        return a == null ? new JSONArray() : a;
+    }
+
+    /**
+     * Bukti yang ditolak ERP TIDAK dianggap terkirim: ikut kiriman berikutnya, dan bacaan yang dikeluarkan bisa dibatalkan
+     * lalu dikeluarkan lagi dengan alasan yang benar. Alasan penolakan disimpan per bacaan untuk baris di layar.
+     * @return jumlah bukti yang dibatalkan tanda terkirimnya.
+     */
+    public synchronized int unmarkRejected(JSONArray rejected) {
+        int n = 0;
+        for (int i = 0; rejected != null && i < rejected.length(); i++) {
+            JSONObject r = rejected.optJSONObject(i);
+            String field = Json.str(r, "field"), epc = Json.str(r, "epc");
+            if (epc.isEmpty()) continue;
+            boolean hit = "excluded_reads".equals(field) ? sentExcluded.remove(epc) : "nearby_reads".equals(field) && sentNearby.remove(epc);
+            if (!hit) continue;
+            n++;
+            rejectedMsg.put(epc, Json.str(r, "message"));
+        }
+        return n;
+    }
+
+    /** Alasan ERP menolak bukti bacaan ini (null bila tidak ditolak). */
+    public synchronized String rejectedNote(String epc) { return rejectedMsg.get(epc); }
+
+    /** Peringatan operator, mis. "ERP menolak 1 bukti cek muat: Catatan … Bukti itu tidak tercatat di ERP — …". */
+    public static String rejectedText(JSONArray rejected) {
+        int n = rejected == null ? 0 : rejected.length();
+        String first = n == 0 ? "" : Json.str(rejected.optJSONObject(0), "message").replaceAll("[.\\s]+$", "");
+        return "ERP menolak " + n + " bukti cek muat" + (first.isEmpty() ? "" : ": " + first + (n > 1 ? " (dan lainnya)" : ""))
+                + ". Bukti itu tidak tercatat di ERP — periksa baris yang dikeluarkan (Batalkan lalu keluarkan lagi dengan alasan yang benar).";
+    }
+
+    /** Draf tahan-mati layar yang sedang tertutup ikut diperbarui (bukti ditolak → tidak terkirim). "" tetap "". */
+    public static String unmarkDraft(String draft, JSONArray rejected) {
+        if (draft == null || draft.isEmpty()) return draft == null ? "" : draft;
+        JSONObject d = Json.parseOrEmpty(draft);
+        ForeignReads f = new ForeignReads(null);
+        f.restore(d.optJSONObject("foreign"));
+        if (f.unmarkRejected(rejected) == 0) return draft;
+        Json.put(d, "foreign", f.toJson());
+        return d.toString();
+    }
+
     /** Ulangi pindai / sesi baru. */
     public synchronized void clear() {
         excluded.clear();
         sentNearby.clear();
         sentExcluded.clear();
+        rejectedMsg.clear();
     }
 
     /** Untuk draf tahan-mati. */
     public synchronized JSONObject toJson() {
         JSONArray x = new JSONArray();
         for (Excluded e : excluded.values()) x.put(Json.obj("epc", e.epc, "rssi", e.rssi, "reason", e.reason, "note", e.note, "at", e.atMs));
-        return Json.obj("excluded", x, "sent_nearby", new JSONArray(sentNearby), "sent_excluded", new JSONArray(sentExcluded));
+        return Json.obj("excluded", x, "sent_nearby", new JSONArray(sentNearby), "sent_excluded", new JSONArray(sentExcluded),
+                "rejected", new JSONObject(rejectedMsg));
     }
 
     public synchronized void restore(JSONObject o) {
@@ -188,6 +270,11 @@ public final class ForeignReads {
         addAll(sentExcluded, o.optJSONArray("sent_excluded"));
         addAll(sentNearby, legacy);     // draf lama (satu himpunan "sent") → dianggap terkirim untuk kedua jenis
         addAll(sentExcluded, legacy);
+        JSONObject rj = o.optJSONObject("rejected");
+        for (java.util.Iterator<String> it = rj == null ? null : rj.keys(); it != null && it.hasNext(); ) {
+            String k = it.next();
+            rejectedMsg.put(k, rj.optString(k));
+        }
     }
 
     private static void addAll(Set<String> into, JSONArray a) {

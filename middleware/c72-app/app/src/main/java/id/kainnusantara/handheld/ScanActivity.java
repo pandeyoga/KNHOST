@@ -40,6 +40,7 @@ import id.kainnusantara.handheld.core.Parse;
 import id.kainnusantara.handheld.core.RangeMode;
 import id.kainnusantara.handheld.core.ReadAggregator;
 import id.kainnusantara.handheld.core.ScanController;
+import id.kainnusantara.handheld.core.ScanRange;
 import id.kainnusantara.handheld.core.Snapshot;
 import id.kainnusantara.handheld.core.SyncEngine;
 import id.kainnusantara.handheld.core.TaskKind;
@@ -88,9 +89,8 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     private final java.util.Map<String, JSONObject> idents = new java.util.HashMap<>();
     /** Roll asing yang sudah diperingatkan (bunyi sekali per tag). */
     private final Set<String> warned = new HashSet<>();
-    /** Preset jangkauan layar ini (bawaan dari profil per jenis tugas) + daya terpasang hasil baca ulang radio. */
-    private RangeMode range;
-    private RangeMode.Preset preset;
+    /** Jangkauan layar ini: preset operator + dBm & ambang dari profil SAAT INI (ulasan akhir I1) + daya hasil baca ulang. */
+    private ScanRange sr;
     private int powerNow = -1;
     private TextView rangeText;
     private final Button[] rangeChips = new Button[3];
@@ -142,9 +142,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         docId = getIntent().getStringExtra("doc_id");
         if (kind == null || docId == null) { finish(); return; }
         look = KindLook.of(kind);
-        range = app.profile.range(kind.code);
-        preset = range.defaultPreset;
-        foreign.threshold(isLoading() ? range.strongRssiDbm : null);
+        sr = new ScanRange(app.profile, kind.code, isLoading());
+        foreign.threshold(sr.threshold());
+        foreign.evidence(sr.evidence());   // ulasan akhir I3a — ERP lama (tanpa rfid.range): tanpa Keluarkan / di sekitar
         whName = getIntent().getStringExtra("wh_name") == null ? "" : getIntent().getStringExtra("wh_name");
         LinearLayout root = Ui.screen(this);
         bar = Ui.subHead(this, root, look.verb + " " + getIntent().getStringExtra("title"), "Memuat dokumen…");
@@ -248,7 +248,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     /** Jangkauan (K-RFID-14): admin menetapkan daya per preset di ERP; operator boleh memilih preset di sini. */
     private void buildRange(LinearLayout body) {
         LinearLayout box = Ui.col(this);
-        rangeText = Ui.plain(this, range.text(preset), 12, Ui.MUTED, 700);
+        rangeText = Ui.plain(this, sr.text(), 12, Ui.MUTED, 700);
         rangeText.setPadding(Ui.dp(this, 2), Ui.dp(this, 8), 0, Ui.dp(this, 4));
         box.addView(rangeText);
         LinearLayout row = Ui.row(this);
@@ -257,7 +257,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         for (int i = 0; i < all.length; i++) {
             final RangeMode.Preset p = all[i];
             Button b = Ui.chip(row, p.label, v -> choosePreset(p));
-            b.setContentDescription("Jangkauan " + p.label + ", " + range.dbm(p) + " dBm");
+            b.setContentDescription("Jangkauan " + p.label + ", " + sr.dbm(p) + " dBm");
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 38), 1f);
             lp.setMargins(i == 0 ? 0 : Ui.dp(this, 6), 0, 0, 0);
             b.setLayoutParams(lp);
@@ -269,15 +269,15 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
 
     private void paintRange() {
         RangeMode.Preset[] all = RangeMode.Preset.values();
-        for (int i = 0; i < all.length; i++) Ui.chipOn(rangeChips[i], all[i] == preset);
-        int want = range.dbm(preset);
-        rangeText.setText(range.text(preset) + (powerNow > 0 && powerNow != want ? " (radio " + powerNow + " dBm)" : ""));
+        for (int i = 0; i < all.length; i++) Ui.chipOn(rangeChips[i], all[i] == sr.preset());
+        int want = sr.dbm();
+        rangeText.setText(sr.text() + (powerNow > 0 && powerNow != want ? " (radio " + powerNow + " dBm)" : ""));
         rangeText.setTextColor(powerNow > 0 && powerNow != want ? Ui.WARN : Ui.MUTED);
     }
 
     private void choosePreset(RangeMode.Preset p) {
-        if (p == preset) return;
-        preset = p;
+        if (p == sr.preset()) return;
+        sr.choose(p);
         paintRange();
         applyRange(true);
     }
@@ -287,38 +287,49 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
      * daya, lalu melanjutkan — daya tidak pernah diubah saat inventori berjalan.
      */
     private void applyRange(boolean announce) {
-        final RangeMode.Preset p = preset;
-        final int dbm = range.dbm(p);
+        final RangeMode.Preset p = sr.preset();
+        final int dbm = sr.dbm();
+        final String text = sr.text();
         ScanController sc = app.scanner;
         app.screenPowerDbm = dbm;   // profil baru yang diterapkan selama layar tampil tidak menimpa daya preset
         app.radio.execute(() -> {
             int got = sc.applyPower(dbm);
             runOnUiThread(() -> {
-                if (isFinishing() || p != preset) return;
+                if (isFinishing() || p != sr.preset() || dbm != sr.dbm()) return;
                 powerNow = got;
                 paintRange();
                 if (got > 0 && got != dbm) banner.show(Ui.TONE_WARN, "Daya radio tidak bisa dipasang ke " + dbm + " dBm (terbaca " + got + " dBm).");
-                else if (announce) banner.show(Ui.TONE_INFO, range.text(p) + (p == RangeMode.Preset.NEAR ? " — hanya roll dekat yang terbaca."
+                else if (announce) banner.show(Ui.TONE_INFO, text + (p == RangeMode.Preset.NEAR ? " — hanya roll dekat yang terbaca."
                         : p == RangeMode.Preset.FAR ? " — roll lebih jauh ikut terbaca." : "."));
             });
         });
     }
 
     /**
-     * Profil ERP baru diterapkan (ambil ulang otomatis, K-RFID-14): dBm & ambang dari profil baru; preset yang sedang
-     * dipilih operator TETAP. Daya dipasang ulang hanya bila dBm preset itu berubah.
+     * Profil ERP baru diterapkan selagi layar ini tampil (ambil ulang otomatis, K-RFID-14). Daya dipasang ulang hanya bila
+     * dBm preset operator berubah.
      */
     @Override
     protected void onProfileChanged() {
-        if (isFinishing() || range == null) return;
-        int before = range.dbm(preset);
-        range = app.profile.range(kind.code);
-        foreign.threshold(isLoading() ? range.strongRssiDbm : null);
+        if (isFinishing() || sr == null) return;
+        if (syncRange()) applyRange(false);
+    }
+
+    /**
+     * dBm & ambang dari profil SAAT INI; preset yang dipilih operator TETAP. Dipanggil di onResume dan saat profil baru
+     * diterapkan: profil yang diambil ulang selagi layar ini di belakang (mis. operator di Cari roll) dulu tidak pernah
+     * sampai ke layar ini — daya & ambang lama terpakai sampai layar ditutup (ulasan akhir I1).
+     * @return true bila dBm preset aktif berubah.
+     */
+    private boolean syncRange() {
+        boolean changed = sr.sync(app.profile);
+        foreign.threshold(sr.threshold());
+        foreign.evidence(sr.evidence());
         RangeMode.Preset[] all = RangeMode.Preset.values();
-        for (int i = 0; i < all.length; i++) rangeChips[i].setContentDescription("Jangkauan " + all[i].label + ", " + range.dbm(all[i]) + " dBm");
+        for (int i = 0; i < all.length; i++) rangeChips[i].setContentDescription("Jangkauan " + all[i].label + ", " + sr.dbm(all[i]) + " dBm");
         dirty = true;
         paintRange();
-        if (range.dbm(preset) != before) applyRange(false);
+        return changed;
     }
 
     private void buildChips(LinearLayout body) {
@@ -373,7 +384,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         super.onResume();
         app.scanner.listener(this);
         app.syncEngine.listener(this::onSynced);
-        // Daya preset aktif dipasang setiap layar tampil (buka, kembali dari Cari roll / layar lain).
+        // Daya preset aktif dipasang setiap layar tampil (buka, kembali dari Cari roll / layar lain) — dBm & ambang dari
+        // profil SAAT INI (ulasan akhir I1: profil yang diambil ulang di layar lain tetap berlaku di sini).
+        syncRange();
         applyRange(false);
         app.refreshProfile(false);   // profil ERP lebih tua dari 60 dtk → ambil ulang di latar (tidak menahan pindai)
         app.main.post(tick);
@@ -579,7 +592,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         long now = SystemClock.elapsedRealtime();
         if (now - lastWarn > 1500) { sound(SOUND_WARN); lastWarn = now; }
         banner.show(Ui.TONE_BAD, "Roll asing terbaca — bukan milik " + (snap == null ? "dokumen ini" : snap.number)
-                + ". Keluarkan dari truk lalu Ulangi pindai, atau tekan Keluarkan di barisnya bila roll itu memang tidak dimuat.");
+                + ". Keluarkan dari truk lalu Ulangi pindai" + (sr.evidence() ? ", atau tekan Keluarkan di barisnya bila roll itu memang tidak dimuat." : "."));
     }
 
     private void scanLabel() {
@@ -659,7 +672,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             boolean bad = isLoading() && strong > 0;
             sound(bad ? SOUND_WARN : SOUND_DONE);
             banner.show(bad ? Ui.TONE_BAD : Ui.TONE_OK, "Semua " + exp + " roll dokumen terbaca"
-                    + (bad ? " — tetapi ada " + strong + " roll asing. Keluarkan dari truk lalu Ulangi pindai, atau tekan Keluarkan di barisnya."
+                    + (bad ? " — tetapi ada " + strong + " roll asing. Keluarkan dari truk lalu Ulangi pindai" + (sr.evidence() ? ", atau tekan Keluarkan di barisnya." : ".")
                     : ". Tekan tombol di bawah."));
         }
         prevMissing = t.finished ? -1 : miss;
@@ -712,7 +725,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     }
 
     /** Daya yang tercatat di batch: hasil baca ulang radio, atau daya preset bila belum terbaca. */
-    private int powerSent() { return powerNow > 0 ? powerNow : range.dbm(preset); }
+    private int powerSent() { return powerNow > 0 ? powerNow : sr.dbm(); }
 
     /** Satu tombol utama yang menyesuaikan keadaan: Mulai sesi → Kirim N roll → Selesaikan dokumen. */
     private void updateMain() {
@@ -777,6 +790,15 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                     banner.show(Ui.TONE_BAD, "Terkirim · " + (total - ex - bad) + " roll cocok · " + ex + " roll asing tercatat → cek muat akan TIDAK BERSIH.");
                     sound(SOUND_WARN);
                 } else banner.show(bad > 0 ? Ui.TONE_WARN : Ui.TONE_OK, total > 0 ? "Terkirim · " + (total - bad) + " diterima ERP" + (bad > 0 ? " · " + bad + " bermasalah" : "") : "Terkirim ke ERP");
+                // Ulasan akhir I3b — ERP membuang butir bukti yang tidak sah (bacaan tetap diterima): peringatan, dan bukti
+                // itu TIDAK dianggap terkirim (draf di luar layar sudah diperbarui App.afterResult).
+                JSONArray rj = ForeignReads.rejectedOf(res);
+                if (rj.length() > 0) {
+                    foreign.unmarkRejected(rj);
+                    saveDraft();
+                    banner.show(Ui.TONE_BAD, ForeignReads.rejectedText(rj));
+                    sound(SOUND_WARN);
+                }
                 if (res.optBoolean("snapshot_stale")) loadSnapshot(false);
             }
         });
@@ -793,8 +815,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         int[] nc = newCounts();
         if (isLoading() && nc[1] > 0) {
             Ui.confirm(this, "Ada " + nc[1] + " roll asing", nc[1] + " roll asing akan ikut terkirim → hasil cek muat TIDAK BERSIH dan pengiriman DIBLOKIR.\n\n"
-                    + "Sebaiknya keluarkan roll asing dari truk, tekan Ulangi pindai, lalu pindai ulang. Bila roll itu sudah dikeluarkan "
-                    + "atau bacaannya nyasar (tidak dimuat), tekan Keluarkan di barisnya dan pilih alasannya.\n\nKirim tetap?", "Kirim tetap", this::enqueueBatch);
+                    + "Sebaiknya keluarkan roll asing dari truk, tekan Ulangi pindai, lalu pindai ulang."
+                    + (sr.evidence() ? " Bila roll itu sudah dikeluarkan atau bacaannya nyasar (tidak dimuat), tekan Keluarkan di barisnya dan pilih alasannya." : "")
+                    + "\n\nKirim tetap?", "Kirim tetap", this::enqueueBatch);
             return;
         }
         JSONObject bin = kind == TaskKind.TRANSFER_IN ? chosenBin() : null;
@@ -846,7 +869,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         for (int c = 0; c < chunks.size(); c++) {
             List<String> lchunk = c == 0 ? lbls : new ArrayList<>();
             if (chunks.get(c).isEmpty() && lchunk.isEmpty() && (c > 0 || !evidence)) continue;
-            Outbox.Radio radio = new Outbox.Radio(preset.code, powerSent(), c == 0 ? ex : null, c == 0 ? nb : null);
+            Outbox.Radio radio = new Outbox.Radio(sr.preset().code, powerSent(), c == 0 ? ex : null, c == 0 ? nb : null);
             OutboxItem it = Outbox.batch(snap, tags, new LinkedHashSet<>(chunks.get(c)), lchunk, reason, binIdForSend(), sim, who, app.clock, now,
                     sc.firstWall(), sc.lastWall(), radio);
             app.store.enqueue(it);
@@ -856,7 +879,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         if (made == 0) return 0;
         foreign.markSent(nb, ex);
         app.store.audit("Batch " + kind.code + " " + docId + ": " + epcs.size() + " tag, " + lbls.size() + " label, " + ex.length() + " dikeluarkan, "
-                + nb.length() + " di sekitar, jangkauan " + preset.code + " " + powerSent() + " dBm (" + made + " kiriman)");
+                + nb.length() + " di sekitar, jangkauan " + sr.preset().code + " " + powerSent() + " dBm (" + made + " kiriman)");
         labels.removeAll(lbls);
         app.store.set(draftKey(), null);
         banner.show(Ui.TONE_MUTED, app.online ? "Mengirim ke ERP…" : "Disimpan di alat — terkirim otomatis saat ada sinyal.");
@@ -1405,16 +1428,19 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                 title.setTextColor(Ui.MUTED);
                 title.setText((no.isEmpty() ? "Roll asing" : no) + " · dikeluarkan");
                 sub.setText(ex == null ? Epc.display(e) : ForeignReads.label(ex.reason) + (ex.note.isEmpty() ? "" : ": " + ex.note));
-                note.setText(sent ? "Tercatat di ERP — tidak dihitung roll asing" : "Tidak dihitung roll asing · alasan ikut terkirim");
-                note.setTextColor(Ui.MUTED);
+                String rejected = sent ? null : foreign.rejectedNote(e);   // ulasan akhir I3b — ERP menolak alasannya
+                note.setText(sent ? "Tercatat di ERP — tidak dihitung roll asing" : rejected != null
+                        ? "Ditolak ERP: " + rejected + " Batalkan lalu keluarkan lagi." : "Tidak dihitung roll asing · alasan ikut terkirim");
+                note.setTextColor(rejected != null ? Ui.BAD : Ui.MUTED);
                 note.setVisibility(View.VISIBLE);
                 if (!sent && !LastScan.finished(snap)) actTone("Batalkan", Ui.BRAND, Ui.BRAND_SOFT);
                 find.setVisibility(View.GONE);
                 return;
             }
             bindForeign(e);
-            // Keluarkan hanya untuk bacaan merah yang BELUM terkirim, selama sesi cek muat berjalan.
-            if (isLoading() && !LastScan.finished(snap) && sendEpcs.contains(e)) actTone("Keluarkan", Ui.BAD, Ui.BAD_SOFT);
+            // Keluarkan hanya untuk bacaan merah yang BELUM terkirim, selama sesi cek muat berjalan, dan hanya bila ERP
+            // mencatat bukti radio (ulasan akhir I3a — ERP lama membuang excluded_reads diam-diam).
+            if (isLoading() && sr.evidence() && !LastScan.finished(snap) && sendEpcs.contains(e)) actTone("Keluarkan", Ui.BAD, Ui.BAD_SOFT);
             else if (isLoading() && !sendEpcs.contains(e)) {
                 note.setText("Sudah terkirim ke ERP sebagai roll asing");
                 note.setTextColor(Ui.MUTED);

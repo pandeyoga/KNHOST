@@ -41,10 +41,15 @@ public final class RangeMode {
     public final Preset defaultPreset;
     /** Ambang roll asing "kuat" (dBm); null = semua bacaan asing dianggap kuat (perilaku lama). */
     public final Integer strongRssiDbm;
+    /**
+     * Profil ERP membawa {@code rfid.range} = server sudah mencatat bukti radio (Task 20). False = ERP lama: nilai dari
+     * {@link #BUILTIN}; bukti cek muat (asing lemah, Keluarkan) TIDAK dipakai (ulasan akhir I3a, lihat {@link ScanRange}).
+     */
+    public final boolean fromErp;
 
-    private RangeMode(String kind, int near, int normal, int far, Preset defaultPreset, Integer strongRssiDbm) {
+    private RangeMode(String kind, int near, int normal, int far, Preset defaultPreset, Integer strongRssiDbm, boolean fromErp) {
         this.kind = kind; this.near = near; this.normal = normal; this.far = far;
-        this.defaultPreset = defaultPreset; this.strongRssiDbm = strongRssiDbm;
+        this.defaultPreset = defaultPreset; this.strongRssiDbm = strongRssiDbm; this.fromErp = fromErp;
     }
 
     public int dbm(Preset p) {
@@ -70,11 +75,11 @@ public final class RangeMode {
         if (dPreset == null) dPreset = Preset.NORMAL;
         Integer dStrong = strong(def);
         JSONObject row = kind == null || "default".equals(kind) ? null : r.optJSONObject(kind);
-        if (row == null) return new RangeMode("default", dNear, dNormal, dFar, dPreset, dStrong);
+        if (row == null) return new RangeMode("default", dNear, dNormal, dFar, dPreset, dStrong, range != null);
         Preset p = Preset.of(Json.str(row, "default_preset"));
         Integer s = strong(row);
         return new RangeMode(kind, power(row, "near", dNear, minPower, maxPower), power(row, "normal", dNormal, minPower, maxPower),
-                power(row, "far", dFar, minPower, maxPower), p == null ? dPreset : p, s == null ? dStrong : s);
+                power(row, "far", dFar, minPower, maxPower), p == null ? dPreset : p, s == null ? dStrong : s, range != null);
     }
 
     private static int power(JSONObject o, String k, int fallback, int lo, int hi) {

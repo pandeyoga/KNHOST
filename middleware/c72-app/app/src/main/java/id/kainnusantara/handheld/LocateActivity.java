@@ -131,6 +131,9 @@ public final class LocateActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Ulasan akhir I1 — jeda tahan dari profil SAAT INI (profil yang diambil ulang selagi layar ini di belakang).
+        // Daya cari selalu dibaca dari profil saat cari dimulai.
+        onProfileChanged();
         app.refreshProfile(false);   // profil ERP lebih tua dari 60 dtk → ambil ulang di latar
     }
 

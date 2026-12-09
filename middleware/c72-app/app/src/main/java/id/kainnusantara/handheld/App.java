@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import id.kainnusantara.handheld.core.ApiClient;
 import id.kainnusantara.handheld.core.C72HardwareAdapter;
 import id.kainnusantara.handheld.core.ClockSync;
+import id.kainnusantara.handheld.core.ForeignReads;
 import id.kainnusantara.handheld.core.Json;
 import id.kainnusantara.handheld.core.LiveClient;
 import id.kainnusantara.handheld.core.Outbox;
@@ -244,6 +245,7 @@ public final class App extends Application {
 
     /** Hasil batch Daftar Awal → status baris lokal; baris tersimpan yang punya foto → antrean unggah foto. */
     void afterResult(OutboxItem it, JSONObject res) {
+        if ("batch".equals(it.type)) evidenceRejected(it, res);
         if (!"registration".equals(it.kind) || !"batch".equals(it.type)) return;
         JSONArray items = res.optJSONArray("items");
         if (items == null || items.length() == 0) {
@@ -267,5 +269,19 @@ public final class App extends Application {
             p.label = "Foto baris " + Json.str(o, "epc");
             store.enqueue(p);
         }
+    }
+
+    /**
+     * Ulasan akhir I3b — ERP membuang butir bukti cek muat yang tidak sah (bacaan batch tetap diterima): dicatat di audit
+     * alat, dan draf layar pindai dokumen itu diperbarui supaya bukti tersebut TIDAK dianggap terkirim walau layarnya
+     * sedang tertutup (layar yang tampil memperbarui dirinya sendiri lewat pendengar sinkron).
+     */
+    private void evidenceRejected(OutboxItem it, JSONObject res) {
+        JSONArray rj = ForeignReads.rejectedOf(res);
+        if (rj.length() == 0) return;
+        store.audit("Batch " + it.kind + " " + it.docId + ": " + ForeignReads.rejectedText(rj));
+        String key = "draft." + it.kind + "." + it.docId;   // = ScanActivity.draftKey()
+        String draft = store.kv(key, "");
+        if (!draft.isEmpty()) store.set(key, ForeignReads.unmarkDraft(draft, rj));
     }
 }
