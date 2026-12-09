@@ -35,7 +35,17 @@ public final class BenchRunner {
 
     public BenchRunner(C72HardwareAdapter hw, Profile p, WriteFlow.Sleeper sleeper) { this.hw = hw; this.p = p; this.sleeper = sleeper; }
 
+    /** Tag yang dirinci di baris hasil baca massal (sisanya diringkas "…dan N tag lain"; semuanya tetap di ekspor JSON). */
+    static final int MAX_TAGS_IN_LINE = 5;
+
     private Step timed(Step s, long t0) { s.ms = System.currentTimeMillis() - t0; return s; }
+
+    /** −65,2 dBm (minus tipografis, koma desimal) atau "tanpa RSSI". */
+    static String dbm(Double v) {
+        if (v == null) return "tanpa RSSI";
+        String s = String.format(Locale.ROOT, "%.1f", Math.abs(v)).replace('.', ',');
+        return (v < 0 ? "−" : "") + s + " dBm";
+    }
 
     public Step init() {
         Step s = new Step("init", "Init SDK RFIDWithUHFUART + profil");
@@ -125,7 +135,17 @@ public final class BenchRunner {
         Json.put(s.data, "tags", tags);
         Json.put(s.data, "locale", Locale.getDefault().toString());
         s.status = agg.unique() > 0 ? "PASS" : "FAIL";
-        s.detail = agg.unique() + " tag unik · " + agg.totalReads() + " bacaan · RSSI tak terbaca " + (agg.rssiMissing() + agg.rssiInvalid());
+        // Uji meja 9 Des: kekuatan sinyal per tag (terkuat dulu) + daya baca tampil langsung → kalibrasi jarak tanpa ekspor.
+        StringBuilder d = new StringBuilder(agg.unique() + " tag unik · " + agg.totalReads() + " bacaan · daya " + p.powerDbm + " dBm");
+        int shown = 0;
+        for (ReadAggregator.Tag t : agg.byStrength()) {
+            if (shown++ >= MAX_TAGS_IN_LINE) { d.append("\n   …dan ").append(agg.unique() - MAX_TAGS_IN_LINE).append(" tag lain"); break; }
+            d.append("\n   …").append(t.epc.length() > 4 ? t.epc.substring(t.epc.length() - 4) : t.epc)
+                    .append(' ').append(dbm(t.rssiMax)).append(" (").append(t.count).append("×)");
+        }
+        long noRssi = (long) agg.rssiMissing() + agg.rssiInvalid();
+        if (noRssi > 0) d.append("\n   RSSI tak terbaca ").append(noRssi);
+        s.detail = d.toString();
         return timed(s, t0);
     }
 
@@ -207,7 +227,17 @@ public final class BenchRunner {
         Json.put(s.data, "target", one[0]);
         Json.put(s.data, "values", vals);
         s.status = ok && vals.length() > 0 ? "PASS" : "FAIL";
-        s.detail = ok ? vals.length() + " nilai" : "startLocation ditolak SDK";
+        int max = -1; long sum = 0; int n = 0;
+        synchronized (vals) {
+            for (int i = 0; i < vals.length(); i++) {
+                JSONObject o = vals.optJSONObject(i);
+                if (o == null || !o.optBoolean("valid")) continue;
+                int v = o.optInt("v"); max = Math.max(max, v); sum += v; n++;
+            }
+        }
+        String tag = one[0].length() > 4 ? "…" + one[0].substring(one[0].length() - 4) : one[0];
+        s.detail = !ok ? "startLocation ditolak SDK"
+                : vals.length() + " nilai · tag " + tag + (n > 0 ? " · tertinggi " + max + " · rata-rata " + Math.round((double) sum / n) + " (0–100)" : "");
         return timed(s, t0);
     }
 

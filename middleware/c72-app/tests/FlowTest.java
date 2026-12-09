@@ -94,6 +94,15 @@ public final class FlowTest {
         check("E2000000000000000000DD01".equals(hw.field.get(0).epc), "uji meja: EPC asal tag uji dikembalikan setelah uji tulis");
         JSONObject inv = steps.get(4).data;
         check(inv.getInt("unique") == 2 && inv.getJSONArray("raw_rssi_samples").getString(0).contains(","), "uji meja: data mentah RSSI (koma locale) ikut diekspor");
+        String invLine = steps.get(4).line();
+        // simulasi memberi RSSI ± sedikit acak → cocokkan bentuk "…DD01 −4x,y dBm", bukan nilai persis
+        check(invLine.matches("(?s).*…DD01 −4\\d,\\d dBm \\(\\d+×\\).*") && invLine.matches("(?s).*…DD02 −7\\d,\\d dBm \\(\\d+×\\).*")
+                && invLine.indexOf("DD01") < invLine.indexOf("DD02")
+                && invLine.contains("daya " + p.powerDbm + " dBm"),
+                "uji meja: baris hasil baca menampilkan kekuatan sinyal per tag (terkuat dulu) dan daya baca — " + invLine);
+        BenchRunner.Step loc = new BenchRunner(hw, p, NO_SLEEP).locate(1000);
+        check("PASS".equals(loc.status) && loc.detail.contains("tertinggi"),
+                "uji meja: baris hasil cari tag menyebut nilai tertinggi — " + loc.line());
         hw.initOk = false;
         check("FAIL".equals(new BenchRunner(hw, p, NO_SLEEP).init().status), "uji meja: init SDK gagal dilaporkan FAIL (bukan diam)");
     }
