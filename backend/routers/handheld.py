@@ -119,9 +119,17 @@ def _pesan_bukti(exc: ValidationError) -> str:
     return "Butir bukti harus objek {epc, rssi, …}."
 
 
+def _isi(field: str, item: Any) -> Dict[str, str]:
+    """DS-FR4 (K-RFID-12) — alasan & catatan mentah butir `excluded_reads` yang ditolak: dicatat di sesi cek muat (hasilnya
+    TIDAK BERSIH bila tidak diganti pengecualian sah) dan terbaca admin gudang."""
+    if field != "excluded_reads" or not isinstance(item, dict):
+        return {}
+    return {k: item[k].strip()[:200] if isinstance(item.get(k), str) else "" for k in ("reason", "note")}
+
+
 def _bukti(payload: BatchIn) -> Tuple[Dict[str, List[Dict[str, Any]]], List[Dict[str, Any]]]:
-    """Bukti radio yang sah per butir + daftar yang ditolak `{field, index, epc, message}` (C5: peringatan, tidak
-    ditandai terkirim)."""
+    """Bukti radio yang sah per butir + daftar yang ditolak `{field, index, epc, [reason, note,] message}` (C5:
+    peringatan, tidak ditandai terkirim; `excluded_reads` membawa alasan & catatan mentah — DS-FR4)."""
     keep: Dict[str, List[Dict[str, Any]]] = {}
     ditolak: List[Dict[str, Any]] = []
     for field, (model, cap, label) in BUKTI.items():
@@ -135,13 +143,14 @@ def _bukti(payload: BatchIn) -> Tuple[Dict[str, List[Dict[str, Any]]], List[Dict
         for i, item in enumerate(raw):
             epc = item.get("epc") if isinstance(item, dict) else None
             epc = epc.strip()[:128] if isinstance(epc, str) else ""
+            dasar = {"field": field, "index": i, "epc": epc, **_isi(field, item)}
             try:
                 ok = model.model_validate(item).model_dump()
             except ValidationError as exc:
-                ditolak.append({"field": field, "index": i, "epc": epc, "message": _pesan_bukti(exc)})
+                ditolak.append({**dasar, "message": _pesan_bukti(exc)})
                 continue
             if len(keep[field]) >= cap:
-                ditolak.append({"field": field, "index": i, "epc": epc, "message": f"Melebihi batas {cap} {label} per kiriman."})
+                ditolak.append({**dasar, "message": f"Melebihi batas {cap} {label} per kiriman."})
                 continue
             keep[field].append(ok)
     return keep, ditolak

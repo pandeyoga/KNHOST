@@ -15,6 +15,12 @@ Semua ini bukti, bukan efek bisnis: tidak masuk `_digest_body`. Kirim ulang / pr
 DS-FR3 (ulasan akhir I2/I3b): tiap pengecualian membawa alat (`device_name`) dan dicatat di audit
 (`loading_check_read_excluded`: roll, alasan, catatan, operator, alat); butir bukti yang ditolak router
 (`evidence_rejected`) ikut jejak permintaan, audit batch, dan jawaban batch.
+
+DS-FR4 (K-RFID-12, gagal-tertutup): pengecualian (`excluded_reads`) yang DITOLAK router untuk EPC bukan milik dokumen
+dicatat di sesi (`rejected_exclusions`: roll, alasan, catatan, galat, operator, kapan, alat) + audit
+`loading_check_exclusion_rejected`. Pengecualian SAH untuk EPC itu yang tiba sesudahnya (batch ini atau berikutnya, juga
+bila alasan sah itu sudah tercatat) menghapusnya. Yang tersisa saat Selesaikan = roll asing (`loading_check_service`).
+Daftar penuh (`REJECTED_MAX`) → sesi ditandai `rejected_exclusions_overflow` (tidak hilang diam-diam).
 """
 from __future__ import annotations
 
@@ -28,6 +34,7 @@ from services.handheld_core import profile_of
 LOADING_KINDS = ("outbound_so", "outbound_sample")
 NEARBY_MAX = 200
 EXCLUDED_MAX = 500
+REJECTED_MAX = 500
 RANGES_MAX = 200
 # Label alasan spec §14 butir 3 (sama dengan C5 `ForeignReads.label` dan web `EXCLUDE_REASON`) — untuk kolom alasan audit.
 REASON_LABEL = {"removed": "Sudah dikeluarkan dari truk", "nearby": "Bacaan nyasar — roll di sekitar, tidak dimuat",
@@ -74,9 +81,10 @@ def audit_counts(body: Dict[str, Any], out: Dict[str, Any]) -> Dict[str, Any]:
 
 def split(device: Dict[str, Any], body: Dict[str, Any], reads: List[str], expected: Iterable[str],
           canon: Callable[[Any], str]) -> Dict[str, Any]:
-    """Pilah bacaan batch cek muat → {reads (dikirim ke sesi), nearby, excluded, strong_rssi_dbm, scan_range}."""
+    """Pilah bacaan batch cek muat → {reads (dikirim ke sesi), nearby, excluded, rejected, strong_rssi_dbm, scan_range}."""
     kind = body.get("kind")
-    out: Dict[str, Any] = {"reads": reads, "nearby": [], "excluded": [], "strong_rssi_dbm": None, "scan_range": None}
+    out: Dict[str, Any] = {"reads": reads, "nearby": [], "excluded": [], "rejected": [], "strong_rssi_dbm": None,
+                           "scan_range": None}
     if kind not in LOADING_KINDS:
         return out
     own: Set[str] = set(expected)
@@ -91,6 +99,11 @@ def split(device: Dict[str, Any], body: Dict[str, Any], reads: List[str], expect
         out["excluded"].append({"epc": epc, "rssi": _rssi(x.get("rssi")), "reason": reason,
                                 "note": str(x.get("note") or "").strip()[:200]})
     gone = {e["epc"] for e in out["excluded"]}
+    for r in body.get("evidence_rejected") or []:   # DS-FR4 — pengecualian ditolak (EPC asing, tanpa yang sah di batch ini)
+        epc = canon(r.get("epc")) if r.get("field") == "excluded_reads" else ""
+        if epc and epc not in own and epc not in gone and all(x["epc"] != epc for x in out["rejected"]):
+            out["rejected"].append({"epc": epc, "reason": r.get("reason") or "", "note": r.get("note") or "",
+                                    "error": r.get("message") or ""})
     thr = out["strong_rssi_dbm"] = strong_threshold(device, kind)
     best: Dict[str, Optional[float]] = {}   # RSSI terkuat per EPC; None = ada bacaan tanpa RSSI → kuat
     for r in body.get("reads") or []:
@@ -160,6 +173,7 @@ async def record(sess: Dict[str, Any], plan: Dict[str, Any], body: Dict[str, Any
                          "reason": e["reason"], "note": e.get("note") or "", "device": device_name, "via": "handheld_c72"},
                         reason=REASON_LABEL.get(e["reason"], e["reason"]) + (f": {e['note']}" if e.get("note") else ""),
                         source=source)
+    await _rejected(sess, plan, by, device_name, now, source)
     have = {x.get("epc") for x in sess.get("nearby_reads") or []}
     for n in plan["nearby"]:
         if len(have) >= NEARBY_MAX:
@@ -169,3 +183,31 @@ async def record(sess: Dict[str, Any], plan: Dict[str, Any], body: Dict[str, Any
         have.add(n["epc"])
         await coll.update_one({"id": sid, "nearby_reads.epc": {"$ne": n["epc"]}},
                               {"$push": {"nearby_reads": {"$each": [{**n, "at": now}], "$slice": NEARBY_MAX}}})
+
+
+async def _rejected(sess: Dict[str, Any], plan: Dict[str, Any], by: str, device_name: str, now: str, source: str) -> None:
+    """DS-FR4 (K-RFID-12) — pengecualian SAH di batch ini menghapus penolakan EPC yang sama (juga bila alasan sah itu sudah
+    tercatat sebelumnya); penolakan baru dicatat sekali per EPC+alasan+catatan dengan satu audit. Daftar penuh → tanda."""
+    coll, sid = db.rfid_verify_sessions, sess["id"]
+    ok = [e["epc"] for e in plan["excluded"]]
+    if ok:
+        await coll.update_one({"id": sid, "rejected_exclusions.epc": {"$in": ok}},
+                              {"$pull": {"rejected_exclusions": {"epc": {"$in": ok}}}})
+    have = sess.get("rejected_exclusions") or []
+    known, room = {(x.get("epc"), x.get("reason"), x.get("note")) for x in have}, REJECTED_MAX - len(have)
+    todo = [r for r in plan["rejected"] if (r["epc"], r["reason"], r["note"]) not in known]
+    rolls = await _roll_nos([r["epc"] for r in todo])
+    for r in todo:
+        if room <= 0:
+            await coll.update_one({"id": sid}, {"$set": {"rejected_exclusions_overflow": True}})
+            break
+        row = {**r, "roll_no": rolls.get(r["epc"], ""), "by": by, "at": now, "device_name": device_name}
+        same = {k: r[k] for k in ("epc", "reason", "note")}
+        res = await coll.update_one({"id": sid, "$nor": [{"rejected_exclusions": {"$elemMatch": same}}]},
+                                    {"$push": {"rejected_exclusions": row}})
+        if res.modified_count:
+            room -= 1
+            await audit(by, "loading_check_exclusion_rejected", "sales_order", sess.get("order_id") or "",
+                        {"check_id": sid, "epc": r["epc"], "roll_no": row["roll_no"], "reason": r["reason"], "note": r["note"],
+                         "error": r["error"], "device": device_name, "via": "handheld_c72"},
+                        reason=f"Pengecualian ditolak ERP (dihitung roll asing): {r['error']}", source=source)

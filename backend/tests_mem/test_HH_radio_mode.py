@@ -286,7 +286,7 @@ async def test_batch_tanpa_field_baru_perilaku_lama_persis(klien, hh, db):
     assert set(out) == KUNCI_HASIL_LAMA, set(out) ^ KUNCI_HASIL_LAMA
     assert _hasil(out) == {own: "matched", asing: "extra"} and out["doc"]["extra"] == 1
     s = await _sesi(db, cm["sid"])
-    assert not set(RADIO) & set(s), "sesi tidak mendapat field baru"
+    assert not (set(RADIO) | {"rejected_exclusions"}) & set(s), "sesi tidak mendapat field baru"
     req = await db.handheld_requests.find_one({"key": badan["client_batch_id"]}, {"_id": 0})
     assert not {"range_preset", "power_dbm", "excluded_count", "nearby_count"} & set(req)
 
@@ -445,9 +445,100 @@ async def test_selesai_tanpa_pengecualian_jumlah_nol(klien, hh, db):
     assert r.status_code == 200 and r.json()["result"] == "clean", r.text
     lc = (await db.sales_orders.find_one({"id": cm["so"]}, {"_id": 0}))["loading_checks"][GUDANG]
     assert (lc["excluded_count"], lc["nearby_count"], lc["excluded"]) == (0, 0, [])
+    assert (lc["rejected_exclusion_count"], lc["rejected_exclusions"]) == (0, []) and "rejected_exclusions_overflow" not in lc
     from services.roll_timeline_service import roll_timeline
     muat = [e["label"] for e in (await roll_timeline(cm["roll"], [KSC]))["events"] if e["kind"] == "loading"]
-    assert muat and "dikeluarkan" not in muat[0] and "BERSIH" in muat[0], muat
+    assert muat and "dikeluarkan" not in muat[0] and "ditolak" not in muat[0] and "BERSIH" in muat[0], muat
+
+
+# ── DS-FR4 (K-RFID-12): pengecualian yang ditolak ERP = gagal-tertutup ─────────
+async def _selesai(klien, hh, cm) -> dict:
+    r = await klien.post(f"/api/handheld/tasks/outbound_so/{cm['doc']}/complete", headers=hh["kepala"],
+                         json={"client_request_id": f"hhr-c-{uuid.uuid4()}", "session_id": cm["sid"]})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _hasil_muat(db, cm) -> dict:
+    return (await db.sales_orders.find_one({"id": cm["so"]}, {"_id": 0}))["loading_checks"][GUDANG]
+
+
+async def test_pengecualian_ditolak_lalu_selesai_tidak_bersih(klien, kepala_admin, hh, db):
+    """Roll asing merah dikeluarkan dengan alasan yang ditolak ERP ('Lainnya' tanpa catatan) → alasannya TIDAK tercatat di
+    ERP, jadi Selesaikan menghitungnya roll asing: hasil TIDAK BERSIH (`with_issues`), hasil tersimpan menyebut
+    `rejected_exclusion_count` + daftar; sesi & audit mencatat penolakan (roll, alasan, catatan, galat, operator, alat).
+    EPC milik dokumen tidak pernah dicatat sebagai roll asing; kirim ulang butir yang sama tidak menggandakan catatan/audit."""
+    cm = await _cek_muat_nyata(db)
+    asing, roll = _epc(), _id("roll")
+    await db.inventory_rolls.insert_one({"id": roll, "roll_no": "R-55", "warehouse_id": GUDANG})
+    await db.rfid_tags.insert_one({"id": _id("tag"), "epc": asing, "status": "active", "roll_id": roll})
+    salah = [{"epc": asing, "rssi": -50, "reason": "other", "note": ""}, {"epc": cm["epc"], "reason": "misread"}]
+    out = await _kirim(klien, hh, _badan(cm, [(cm["epc"], -50)], range_preset="near", power_dbm=8, excluded_reads=salah))
+    assert [t["epc"] for t in out["evidence_rejected"]] == [asing, cm["epc"]], out
+    assert (out["evidence_rejected"][0]["reason"], out["evidence_rejected"][0]["note"]) == ("other", "")
+    s = await _sesi(db, cm["sid"])
+    assert [{k: x[k] for k in ("epc", "roll_no", "reason", "note", "by", "device_name")} for x in s["rejected_exclusions"]] == [
+        {"epc": asing, "roll_no": "R-55", "reason": "other", "note": "", "by": hh["operator"]["name"], "device_name": ALAT}]
+    assert "catatan" in s["rejected_exclusions"][0]["error"].lower() and s["rejected_exclusions"][0]["at"]
+    assert not s.get("excluded_reads") and s["scanned_epcs"] == [cm["epc"]], "bacaan dokumen tetap diterima"
+    # Aplikasi lama mengirim ulang butir yang sama di batch bukti saja sebelum Selesaikan → tetap satu catatan & satu audit.
+    await _kirim(klien, hh, _badan(cm, excluded_reads=salah[:1]))
+    assert len((await _sesi(db, cm["sid"]))["rejected_exclusions"]) == 1
+    rows = await db.audit_logs.find({"action": "loading_check_exclusion_rejected", "entity_id": cm["so"]}, {"_id": 0}).to_list(5)
+    assert len(rows) == 1 and rows[0]["actor"] == hh["operator"]["name"], rows
+    assert {k: rows[0]["after"][k] for k in ("check_id", "epc", "roll_no", "reason", "note", "device")} == {
+        "check_id": cm["sid"], "epc": asing, "roll_no": "R-55", "reason": "other", "note": "", "device": ALAT}
+    assert "ditolak ERP" in rows[0]["reason"] and "catatan" in rows[0]["after"]["error"].lower(), rows[0]
+    res = await _selesai(klien, hh, cm)
+    assert res["result"] == "with_issues", res
+    lc = await _hasil_muat(db, cm)
+    assert lc["result"] == "with_issues" and lc["extra"] == [asing] and lc["missing"] == [], lc
+    assert lc["rejected_exclusion_count"] == 1 and lc["excluded_count"] == 0, lc
+    assert [{k: x[k] for k in ("epc", "roll_no", "reason", "note", "by", "device_name")} for x in lc["rejected_exclusions"]] == [
+        {"epc": asing, "roll_no": "R-55", "reason": "other", "note": "", "by": hh["operator"]["name"], "device_name": ALAT}]
+    assert lc["rejected_exclusions"][0]["error"] and lc["rejected_exclusions"][0]["at"]
+    g = (await klien.get(f"/api/outbound/so/{cm['so']}/loading-check?warehouse_id={GUDANG}", headers=kepala_admin)).json()
+    assert g["last_result"]["rejected_exclusion_count"] == 1 and g["by_warehouse"][0]["rejected_exclusion_count"] == 1, g
+    from services.roll_timeline_service import roll_timeline
+    muat = [e["label"] for e in (await roll_timeline(cm["roll"], [KSC]))["events"] if e["kind"] == "loading"]
+    assert muat and "ADA SELISIH · 1 pengecualian ditolak ERP" in muat[0], muat
+
+
+@pytest.mark.parametrize("urutan", ["ditolak_lalu_sah", "sah_ditolak_sah_lagi"])
+async def test_pengecualian_sah_sesudah_ditolak_menghapus_efek(klien, hh, db, urutan):
+    """Pengecualian SAH untuk EPC yang sama yang dikirim SESUDAH penolakan menghapus efeknya → Selesaikan BERSIH (dengan
+    pengecualian tercatat). Juga bila alasan sah itu sama dengan yang sudah tercatat sebelumnya (tidak ditulis ulang)."""
+    cm = await _cek_muat_nyata(db)
+    asing = _epc()
+    sah = [{"epc": asing, "rssi": -50, "reason": "removed"}]
+    if urutan == "sah_ditolak_sah_lagi":
+        await _kirim(klien, hh, _badan(cm, excluded_reads=sah))
+    out = await _kirim(klien, hh, _badan(cm, [(cm["epc"], -50)], excluded_reads=[{"epc": asing, "reason": "other", "note": " "}]))
+    assert [t["epc"] for t in out["evidence_rejected"]] == [asing]
+    assert [x["epc"] for x in (await _sesi(db, cm["sid"]))["rejected_exclusions"]] == [asing]
+    await _kirim(klien, hh, _badan(cm, excluded_reads=sah))
+    s = await _sesi(db, cm["sid"])
+    assert s["rejected_exclusions"] == [] and [x["epc"] for x in s["excluded_reads"]] == [asing], s
+    res = await _selesai(klien, hh, cm)
+    assert res["result"] == "clean", res
+    lc = await _hasil_muat(db, cm)
+    assert (lc["result"], lc["extra"], lc["excluded_count"], lc["rejected_exclusion_count"]) == ("clean", [], 1, 0), lc
+
+
+async def test_penolakan_melebihi_batas_tetap_tidak_bersih(klien, hh, db, monkeypatch):
+    """Daftar penolakan penuh → penolakan berikutnya tidak hilang diam-diam: sesi ditandai, Selesaikan TIDAK BERSIH."""
+    from services import handheld_range as radio
+    monkeypatch.setattr(radio, "REJECTED_MAX", 1)
+    cm = await _cek_muat_nyata(db)
+    a, b = _epc(), _epc()
+    await _kirim(klien, hh, _badan(cm, [(cm["epc"], -50)], excluded_reads=[{"epc": a, "reason": "x"}, {"epc": b, "reason": "x"}]))
+    s = await _sesi(db, cm["sid"])
+    assert [x["epc"] for x in s["rejected_exclusions"]] == [a] and s["rejected_exclusions_overflow"] is True, s
+    await _kirim(klien, hh, _badan(cm, excluded_reads=[{"epc": a, "reason": "removed"}]))
+    assert (await _sesi(db, cm["sid"]))["rejected_exclusions"] == []
+    assert (await _selesai(klien, hh, cm))["result"] == "with_issues"
+    lc = await _hasil_muat(db, cm)
+    assert lc["rejected_exclusions_overflow"] is True and lc["rejected_exclusion_count"] == 0 and lc["extra"] == [], lc
 
 
 # ── T20-6: jenis lain ───────────────────────────────────────────────────────
