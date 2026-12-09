@@ -128,6 +128,16 @@ public final class LocateActivity extends BaseActivity {
         }
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        app.refreshProfile(false);   // profil ERP lebih tua dari 60 dtk → ambil ulang di latar
+    }
+
+    /** Profil ERP baru: jeda tahan berlaku untuk pencarian berikutnya (daya cari dibaca saat mulai cari). */
+    @Override
+    protected void onProfileChanged() { if (!active) meter = new LocateMeter(0.35, app.profile.locateHoldMs); }
+
     @Override boolean usesTrigger() { return true; }
     @Override void onTriggerDown() { if (app.profile.triggerHold) { if (!active) resolveAndStart(); } else toggle(); }
     @Override void onTriggerUp() { if (app.profile.triggerHold) stopLocate(); }

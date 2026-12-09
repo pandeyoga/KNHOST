@@ -22,8 +22,9 @@ import java.util.Set;
  *   <li>bacaan merah yang belum terkirim boleh DIKELUARKAN pemegang C5 dengan alasan (Sudah dikeluarkan dari truk /
  *       Bacaan nyasar / Lainnya + catatan) → dikirim sebagai {@code excluded_reads}, tidak sebagai bacaan.</li>
  * </ul>
- * Bukti yang sudah masuk antrean dicatat supaya tidak dikirim ulang di batch berikutnya. Tanpa ambang (bukan cek muat)
- * semua bacaan asing dianggap kuat.
+ * Bukti yang sudah masuk antrean dicatat PER JENIS ({@code nearby_reads} / {@code excluded_reads}) supaya tidak dikirim
+ * ulang di batch berikutnya — terpisah, karena roll yang terkirim sebagai "di sekitar" bisa naik sinyalnya jadi merah
+ * dan tetap boleh dikeluarkan (ulasan T22 #1). Tanpa ambang (bukan cek muat) semua bacaan asing dianggap kuat.
  */
 public final class ForeignReads {
     public static final String REMOVED = "removed", NEARBY = "nearby", OTHER = "other";
@@ -54,7 +55,8 @@ public final class ForeignReads {
 
     private volatile Integer threshold;
     private final Map<String, Excluded> excluded = new LinkedHashMap<>();
-    private final Set<String> sent = new HashSet<>();
+    /** EPC yang sudah masuk antrean sebagai {@code nearby_reads} / sebagai {@code excluded_reads}. */
+    private final Set<String> sentNearby = new HashSet<>(), sentExcluded = new HashSet<>();
 
     public ForeignReads(Integer strongRssiDbm) { this.threshold = strongRssiDbm; }
 
@@ -96,7 +98,7 @@ public final class ForeignReads {
         if (epc == null || epc.isEmpty()) return "Bacaan tidak dikenal.";
         if (!known(reason)) return "Pilih alasannya dulu.";
         if (OTHER.equals(reason) && n.isEmpty()) return "Isi catatan untuk alasan Lainnya.";
-        if (sent.contains(epc)) return "Bacaan ini sudah terkirim.";
+        if (sentExcluded.contains(epc)) return "Bacaan ini sudah terkirim sebagai bacaan dikeluarkan.";
         if (!excluded.containsKey(epc) && excluded.size() >= MAX_EXCLUDED)
             return "Maksimal " + MAX_EXCLUDED + " bacaan dikeluarkan per pindai — tekan Ulangi pindai.";
         excluded.put(epc, new Excluded(epc, rssi, reason, n, nowMs));
@@ -105,12 +107,13 @@ public final class ForeignReads {
 
     /** Batalkan keluarkan (hanya sebelum terkirim). */
     public synchronized boolean undo(String epc) {
-        if (epc == null || sent.contains(epc)) return false;
+        if (epc == null || sentExcluded.contains(epc)) return false;
         return excluded.remove(epc) != null;
     }
 
     public synchronized Excluded get(String epc) { return excluded.get(epc); }
-    public synchronized boolean sent(String epc) { return sent.contains(epc); }
+    /** Bacaan dikeluarkan ini sudah masuk antrean (tidak bisa dibatalkan lagi). */
+    public synchronized boolean excludedSent(String epc) { return sentExcluded.contains(epc); }
 
     /** Bacaan yang dikirim sebagai muatan = {@code toSend} tanpa roll di sekitar & yang dikeluarkan. */
     public List<String> sendable(Collection<String> toSend, Split s) {
@@ -125,7 +128,7 @@ public final class ForeignReads {
     public synchronized JSONArray nearbyJson(Split s, ReadAggregator agg) {
         JSONArray a = new JSONArray();
         for (String e : s.nearby) {
-            if (sent.contains(e)) continue;
+            if (sentNearby.contains(e)) continue;
             if (a.length() >= MAX_NEARBY) break;
             a.put(Json.obj("epc", e, "rssi", agg == null ? null : agg.rssiMax(e)));
         }
@@ -137,7 +140,7 @@ public final class ForeignReads {
         JSONArray a = new JSONArray();
         for (String e : s.excluded) {
             Excluded x = excluded.get(e);
-            if (x == null || sent.contains(e)) continue;
+            if (x == null || sentExcluded.contains(e)) continue;
             if (a.length() >= MAX_EXCLUDED) break;
             a.put(Json.obj("epc", x.epc, "rssi", x.rssi, "reason", x.reason, "note", x.note));
         }
@@ -146,40 +149,48 @@ public final class ForeignReads {
 
     /** Bukti sudah masuk antrean (persist-before-send) → tidak dikirim ulang. */
     public synchronized void markSent(JSONArray nearby, JSONArray excludedReads) {
-        for (int i = 0; nearby != null && i < nearby.length(); i++) sent.add(Json.str(nearby.optJSONObject(i), "epc"));
-        for (int i = 0; excludedReads != null && i < excludedReads.length(); i++) sent.add(Json.str(excludedReads.optJSONObject(i), "epc"));
+        for (int i = 0; nearby != null && i < nearby.length(); i++) sentNearby.add(Json.str(nearby.optJSONObject(i), "epc"));
+        for (int i = 0; excludedReads != null && i < excludedReads.length(); i++) sentExcluded.add(Json.str(excludedReads.optJSONObject(i), "epc"));
     }
 
     /** Masih ada bukti (di sekitar / dikeluarkan) yang belum masuk antrean. */
     public synchronized boolean unsent(Split s) {
-        for (String e : s.nearby) if (!sent.contains(e)) return true;
-        for (String e : s.excluded) if (!sent.contains(e)) return true;
+        for (String e : s.nearby) if (!sentNearby.contains(e)) return true;
+        for (String e : s.excluded) if (!sentExcluded.contains(e)) return true;
         return false;
     }
 
     /** Ulangi pindai / sesi baru. */
     public synchronized void clear() {
         excluded.clear();
-        sent.clear();
+        sentNearby.clear();
+        sentExcluded.clear();
     }
 
     /** Untuk draf tahan-mati. */
     public synchronized JSONObject toJson() {
         JSONArray x = new JSONArray();
         for (Excluded e : excluded.values()) x.put(Json.obj("epc", e.epc, "rssi", e.rssi, "reason", e.reason, "note", e.note, "at", e.atMs));
-        return Json.obj("excluded", x, "sent", new JSONArray(sent));
+        return Json.obj("excluded", x, "sent_nearby", new JSONArray(sentNearby), "sent_excluded", new JSONArray(sentExcluded));
     }
 
     public synchronized void restore(JSONObject o) {
         clear();
         if (o == null) return;
-        JSONArray x = o.optJSONArray("excluded"), s = o.optJSONArray("sent");
+        JSONArray x = o.optJSONArray("excluded"), legacy = o.optJSONArray("sent");
         for (int i = 0; x != null && i < x.length(); i++) {
             JSONObject e = x.optJSONObject(i);
             String epc = Json.str(e, "epc"), reason = Json.str(e, "reason");
             if (epc.isEmpty() || !known(reason)) continue;   // alasan tak dikenal (draf lama) → dibuang
             excluded.put(epc, new Excluded(epc, e.isNull("rssi") ? null : e.optDouble("rssi"), reason, Json.str(e, "note"), e.optLong("at")));
         }
-        for (int i = 0; s != null && i < s.length(); i++) if (!s.optString(i).isEmpty()) sent.add(s.optString(i));
+        addAll(sentNearby, o.optJSONArray("sent_nearby"));
+        addAll(sentExcluded, o.optJSONArray("sent_excluded"));
+        addAll(sentNearby, legacy);     // draf lama (satu himpunan "sent") → dianggap terkirim untuk kedua jenis
+        addAll(sentExcluded, legacy);
+    }
+
+    private static void addAll(Set<String> into, JSONArray a) {
+        for (int i = 0; a != null && i < a.length(); i++) if (!a.optString(i).isEmpty()) into.add(a.optString(i));
     }
 }

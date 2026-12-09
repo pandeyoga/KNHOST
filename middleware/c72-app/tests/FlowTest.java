@@ -2,6 +2,7 @@ package id.kainnusantara.handheld.core;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** Tes host alur perangkat dengan radio TIRUAN: pemicu & kepemilikan radio, tulis EPC + baca ulang, uji meja. */
@@ -37,18 +38,43 @@ public final class FlowTest {
                 "jangkauan: ganti preset saat memindai → daya baru (inventori dihentikan dulu lalu lanjut; tetap satu sesi)");
         sc.leave(p.powerDbm);
         check(sc.mode() == ScanController.Mode.IDLE && !hw.inventorying() && hw.getPower() == 20, "jangkauan: keluar layar pindai → berhenti & kembali ke daya normal profil");
-        // Berhenti gagal (SDK melempar galat) → daya normal tetap dipasang dan pindai TIDAK dimulai ulang.
+        // Ulasan T22 (galat radio = aplikasi mati di alat): leave/applyPower TIDAK melempar galat, mencatatnya, memberi kabar
+        // singkat, dan tidak pernah memulai ulang pindai sesudah berhenti yang tidak terkonfirmasi.
         SimulatedHardware flaky = new SimulatedHardware(false);
         flaky.add("E2000000000000000000EE02", -50);
         flaky.initialize(p);
         ScanController sf = new ScanController(flaky, new ReadAggregator(10), p);
+        List<String> logs = new ArrayList<>(), msgs = new ArrayList<>();
+        sf.log(logs::add);
+        sf.listener(new ScanController.Listener() {
+            public void onState(ScanController.Mode mode, String message) { msgs.add(message); }
+            public void onNewTag(String epc) { }
+        });
         sf.applyPower(8);
         sf.start();
         flaky.failStops = 1;
         boolean threw = false;
-        try { sf.leave(p.powerDbm); } catch (IllegalStateException e) { threw = true; }
-        check(threw && sf.mode() == ScanController.Mode.IDLE && !flaky.inventorying() && flaky.getPower() == 20,
-                "jangkauan: berhenti gagal saat keluar → tetap kembali ke daya normal, pindai tidak dimulai ulang");
+        try { sf.leave(p.powerDbm); } catch (RuntimeException e) { threw = true; }
+        check(!threw && sf.mode() == ScanController.Mode.IDLE && !flaky.inventorying() && flaky.getPower() == 20 && !logs.isEmpty(),
+                "jangkauan: berhenti gagal saat keluar → tidak melempar galat, dicatat, tetap daya normal, pindai tidak dimulai ulang");
+        sf.applyPower(8);
+        sf.start();
+        int sessions = sf.sessionsStarted();
+        flaky.unconfirmedStops = 1;
+        msgs.clear();
+        int got = sf.applyPower(14);
+        check(got == 14 && sf.mode() == ScanController.Mode.IDLE && sf.sessionsStarted() == sessions && !msgs.isEmpty()
+                        && msgs.get(msgs.size() - 1).contains("Mulai pindai"),
+                "jangkauan: SDK tidak mengonfirmasi berhenti saat ganti preset → pindai TIDAK dilanjutkan, kabar singkat ke operator");
+        flaky.stopInventory();
+        sf.start();
+        flaky.failSetPower = 1;
+        logs.clear();
+        threw = false;
+        int bad = 0;
+        try { bad = sf.applyPower(20); } catch (RuntimeException e) { threw = true; }
+        check(!threw && bad == -1 && sf.mode() == ScanController.Mode.IDLE && !flaky.inventorying() && !logs.isEmpty(),
+                "jangkauan: SDK melempar galat saat pasang daya → −1, dicatat, radio dihentikan, aplikasi tetap hidup");
         check(sc.acquire(ScanController.Mode.WRITING) && sc.applyPower(8) == -1 && hw.getPower() == 20, "jangkauan: radio dipegang tulis → daya tidak diubah");
         sc.release(ScanController.Mode.WRITING);
         SimulatedHardware dead = new SimulatedHardware(false);

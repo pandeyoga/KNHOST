@@ -58,6 +58,9 @@ abstract class BaseActivity extends Activity {
     protected void onLive(JSONObject change) { }
     /** Sambung ulang / hello meminta muat ulang menyeluruh. */
     protected void onLiveResync() { }
+
+    /** Profil alat baru diterapkan (ambil ulang otomatis dari ERP / setelan lokal) — UI thread, layar yang tampil. */
+    protected void onProfileChanged() { }
     /** Status aliran berubah ("live" | "connecting" | "off"). */
     protected void onLiveStatus(String prev, String now) { }
     protected boolean liveConnected() { return app.liveConnected(); }

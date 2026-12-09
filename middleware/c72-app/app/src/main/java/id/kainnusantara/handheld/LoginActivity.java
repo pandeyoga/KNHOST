@@ -94,6 +94,7 @@ public final class LoginActivity extends BaseActivity {
             app.store.set("me", me.toString());
             app.store.audit("Login operator " + Json.str(u, "email") + " (sesi " + Json.str(op, "id") + ")");
             app.requestSync();
+            app.refreshProfile(true);   // K-RFID-14: nilai "Radio C5" terbaru dari ERP sesudah operator masuk
             startActivity(new Intent(this, HomeActivity.class));
             finish();
         }, ex -> {

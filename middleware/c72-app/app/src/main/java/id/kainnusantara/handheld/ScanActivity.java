@@ -290,6 +290,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         final RangeMode.Preset p = preset;
         final int dbm = range.dbm(p);
         ScanController sc = app.scanner;
+        app.screenPowerDbm = dbm;   // profil baru yang diterapkan selama layar tampil tidak menimpa daya preset
         app.radio.execute(() -> {
             int got = sc.applyPower(dbm);
             runOnUiThread(() -> {
@@ -301,6 +302,23 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                         : p == RangeMode.Preset.FAR ? " — roll lebih jauh ikut terbaca." : "."));
             });
         });
+    }
+
+    /**
+     * Profil ERP baru diterapkan (ambil ulang otomatis, K-RFID-14): dBm & ambang dari profil baru; preset yang sedang
+     * dipilih operator TETAP. Daya dipasang ulang hanya bila dBm preset itu berubah.
+     */
+    @Override
+    protected void onProfileChanged() {
+        if (isFinishing() || range == null) return;
+        int before = range.dbm(preset);
+        range = app.profile.range(kind.code);
+        foreign.threshold(isLoading() ? range.strongRssiDbm : null);
+        RangeMode.Preset[] all = RangeMode.Preset.values();
+        for (int i = 0; i < all.length; i++) rangeChips[i].setContentDescription("Jangkauan " + all[i].label + ", " + range.dbm(all[i]) + " dBm");
+        dirty = true;
+        paintRange();
+        if (range.dbm(preset) != before) applyRange(false);
     }
 
     private void buildChips(LinearLayout body) {
@@ -357,6 +375,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         app.syncEngine.listener(this::onSynced);
         // Daya preset aktif dipasang setiap layar tampil (buka, kembali dari Cari roll / layar lain).
         applyRange(false);
+        app.refreshProfile(false);   // profil ERP lebih tua dari 60 dtk → ambil ulang di latar (tidak menahan pindai)
         app.main.post(tick);
         touchPresence(true);
     }
@@ -429,8 +448,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         app.main.removeCallbacks(tick);
         ScanController sc = app.scanner;
         // Keluar layar: berhenti memindai lalu SELALU kembali ke daya normal profil (juga bila berhenti gagal).
+        app.screenPowerDbm = -1;
         final int normal = app.profile.powerDbm;
-        app.radio.execute(() -> sc.leave(normal));
+        app.radio.execute(() -> sc.leave(normal));   // tidak pernah melempar galat (dicatat di audit alat)
         sc.listener(null);
         app.syncEngine.listener(null);
         saveDraft();
@@ -1380,7 +1400,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             }
             if (x.type == Other.EXCLUDED) {
                 ForeignReads.Excluded ex = foreign.get(e);
-                boolean sent = foreign.sent(e);
+                boolean sent = foreign.excludedSent(e);
                 tone(R.drawable.ic_x_circle, Ui.MUTED, Ui.GREY_SOFT);
                 title.setTextColor(Ui.MUTED);
                 title.setText((no.isEmpty() ? "Roll asing" : no) + " · dikeluarkan");

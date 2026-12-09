@@ -21,7 +21,7 @@ public final class CoreTest {
 
     public static void main(String[] a) throws Exception {
         epc(); rssi(); aggregator(); matcher(); profile(); pin(); form(); locate(); errors(); clock();
-        range(); foreign(); batchRadio(); lastScan();
+        range(); foreign(); batchRadio(); lastScan(); profileRefresh();
         System.out.println("CoreTest: " + passed + " PASS");
     }
 
@@ -235,7 +235,7 @@ public final class CoreTest {
         JSONArray nb3 = f.nearbyJson(s3, g), ex3 = f.excludedJson(s3);
         check(f.unsent(s3) && nb3.length() == 1 && ex3.length() == 2, "bukti: roll di sekitar & yang dikeluarkan menunggu terkirim");
         f.markSent(nb3, ex3);
-        check(!f.unsent(s3) && f.nearbyJson(s3, g).length() == 0 && f.excludedJson(s3).length() == 0 && f.sent(FS) && !f.undo(FS),
+        check(!f.unsent(s3) && f.nearbyJson(s3, g).length() == 0 && f.excludedJson(s3).length() == 0 && f.excludedSent(FS) && !f.undo(FS),
                 "bukti: yang sudah masuk antrean tidak dikirim ulang & tidak bisa dibatalkan");
         ForeignReads back = new ForeignReads(-60);
         back.restore(Json.parse(f.toJson().toString()));
@@ -247,6 +247,52 @@ public final class CoreTest {
         check(many.exclude("E2FFFFFFFFFFFFFFFFFFFFFF", -40.0, ForeignReads.REMOVED, "", 1) != null, "keluarkan: maks. 50 bacaan per pindai");
         f.clear();
         check(f.split(extras, g).excluded.isEmpty() && f.unsent(f.split(extras, g)), "keluarkan: Ulangi pindai / sesi baru mengosongkan");
+        // Ulasan T22 #1: terkirim sebagai "roll di sekitar", lalu sinyalnya naik di atas ambang (merah) → tetap boleh
+        // dikeluarkan (dulu ditolak "Bacaan ini sudah terkirim." karena satu himpunan 'terkirim' untuk dua jenis bukti).
+        ReadAggregator up = new ReadAggregator(10);
+        up.offer(FW, null, "-72,00", 1, 1000);
+        ForeignReads fu = new ForeignReads(-60);
+        List<String> one = Collections.singletonList(FW);
+        ForeignReads.Split w1 = fu.split(one, up);
+        JSONArray nb1 = fu.nearbyJson(w1, up);
+        fu.markSent(nb1, new JSONArray());
+        check(w1.nearby.equals(one) && nb1.length() == 1 && !fu.unsent(fu.split(one, up)), "bukti: roll di sekitar masuk antrean sebagai nearby_reads");
+        up.offer(FW, null, "-55,00", 2, 1100);
+        ForeignReads.Split w2 = fu.split(one, up);
+        check(w2.strong.equals(one) && fu.exclude(FW, -55.0, ForeignReads.REMOVED, "", 1200) == null, "keluarkan: roll yang terkirim sebagai 'di sekitar' lalu jadi merah tetap bisa dikeluarkan");
+        ForeignReads.Split w3 = fu.split(one, up);
+        JSONArray ex3b = fu.excludedJson(w3);
+        check(w3.excluded.equals(one) && ex3b.length() == 1 && FW.equals(ex3b.getJSONObject(0).getString("epc")) && fu.unsent(w3)
+                && fu.nearbyJson(w3, up).length() == 0 && !fu.excludedSent(FW), "keluarkan: lalu masuk excluded_reads (bukti di sekitar tidak dikirim ulang)");
+        ForeignReads round = new ForeignReads(-60);
+        round.restore(Json.parse(fu.toJson().toString()));
+        check(round.unsent(round.split(one, up)) && round.exclude(FW, -55.0, ForeignReads.REMOVED, "", 1300) == null,
+                "keluarkan: status 'terkirim' per jenis bukti ikut draf tahan-mati");
+        ForeignReads legacy = new ForeignReads(-60);
+        legacy.restore(Json.obj("excluded", new JSONArray().put(Json.obj("epc", FS, "reason", "removed", "note", "")),
+                "sent", new JSONArray().put(FS).put(FW)));
+        check(legacy.excludedSent(FS) && !legacy.unsent(legacy.split(Arrays.asList(FW, FS), g)), "keluarkan: draf lama berkunci 'sent' dibaca untuk kedua jenis bukti");
+    }
+
+    /** Ulasan T22 (putusan koordinator): profil ERP "Radio C5" sampai ke alat tanpa provisioning ulang / tombol ber-PIN. */
+    static void profileRefresh() {
+        check(ProfileRefresh.MAX_AGE_MS == 60_000, "profil: batas umur ambil ulang = 60 dtk (konstanta bernama)");
+        ProfileRefresh r = new ProfileRefresh();
+        check(r.begin(1_000, false), "profil: belum pernah diambil → ambil");
+        check(!r.begin(1_000, false) && !r.begin(1_000, true), "profil: sedang mengambil → tidak dobel (juga yang dipaksa)");
+        r.end(2_000, true);
+        check(!r.begin(2_000 + 60_000, false) && r.begin(2_000 + 60_001, false), "profil: layar dibuka ≤ 60 dtk sesudah ambil → tidak; > 60 dtk → ambil");
+        r.end(70_000, false);
+        check(r.begin(70_001, false), "profil: ambil gagal → stempel lama tetap → dicoba lagi saat layar dibuka");
+        r.end(80_000, true);
+        check(!r.begin(80_500, false) && r.begin(80_500, true), "profil: mulai aplikasi / sesudah login (paksa) → ambil walau baru");
+        r.end(81_000, true);
+        check(r.begin(500, false), "profil: jam mundur (boot ulang) → dianggap basi → ambil");
+        String old = Json.obj("device", Json.obj("code", "C5-1"), "profile", Json.obj("rfid", Json.obj("power_dbm", 20, "session", 0))).toString();
+        check(!ProfileRefresh.changed(old, Json.obj("profile", Json.obj("rfid", Json.obj("session", 0, "power_dbm", 20)), "device", Json.obj("code", "C5-1", "last_seen", "x")))
+                && ProfileRefresh.changed(old, Json.obj("profile", Json.obj("rfid", Json.obj("power_dbm", 20, "session", 1))))
+                && ProfileRefresh.changed("", Json.obj("profile", new JSONObject())),
+                "profil: diterapkan hanya bila isi profil berubah (urutan kunci & data perangkat lain diabaikan)");
     }
 
     static Snapshot loadSnap(String sessionId) {

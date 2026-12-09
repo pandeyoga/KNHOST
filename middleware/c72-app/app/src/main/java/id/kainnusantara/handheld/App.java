@@ -25,6 +25,7 @@ import id.kainnusantara.handheld.core.LiveClient;
 import id.kainnusantara.handheld.core.Outbox;
 import id.kainnusantara.handheld.core.OutboxItem;
 import id.kainnusantara.handheld.core.Profile;
+import id.kainnusantara.handheld.core.ProfileRefresh;
 import id.kainnusantara.handheld.core.ReadAggregator;
 import id.kainnusantara.handheld.core.ScanController;
 import id.kainnusantara.handheld.core.SimulatedHardware;
@@ -52,6 +53,11 @@ public final class App extends Application {
     public final ExecutorService io = Executors.newSingleThreadExecutor(r -> new Thread(r, "kn-io"));
     public final ExecutorService radio = Executors.newSingleThreadExecutor(r -> new Thread(r, "kn-radio"));
     public final ScheduledExecutorService sync = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "kn-sync"));
+    /** Ambil ulang profil alat di utas sendiri — koneksi lambat/putus tidak menahan muat dokumen ({@link #io}) atau antrean. */
+    private final ExecutorService profileIo = Executors.newSingleThreadExecutor(r -> new Thread(r, "kn-profil"));
+    public final ProfileRefresh profileRefresh = new ProfileRefresh();
+    /** Daya preset layar pindai yang sedang tampil (−1 = tidak ada): profil baru tidak menimpanya dengan daya normal. */
+    public volatile int screenPowerDbm = -1;
     public volatile boolean online = true;
     public volatile String hardwareError = "";
 
@@ -93,6 +99,36 @@ public final class App extends Application {
         setupHardware();
         watchNetwork();
         sync.scheduleWithFixedDelay(this::syncNow, 5, Math.max(5, profile.syncIntervalMs / 1000), TimeUnit.SECONDS);
+        refreshProfile(true);   // K-RFID-14: nilai "Radio C5" terbaru dari ERP setiap aplikasi mulai
+    }
+
+    /**
+     * Ambil ulang profil alat dari ERP di latar (K-RFID-14: admin mengubah nilai di ERP, alat ikut tanpa provisioning
+     * ulang / tombol ber-PIN). {@code force} = aplikasi mulai / sesudah login; selain itu hanya bila pengambilan berhasil
+     * terakhir lebih tua dari {@link ProfileRefresh#MAX_AGE_MS} (layar pindai / cari roll dibuka). Tidak pernah menahan
+     * pindai; gagal → profil tersimpan tetap dipakai. Profil berubah → diterapkan lewat {@link #applyProfile}.
+     */
+    public void refreshProfile(boolean force) {
+        if (!provisioned() || !online) return;
+        if (!profileRefresh.begin(SystemClock.elapsedRealtime(), force)) return;
+        profileIo.execute(() -> {
+            boolean ok = false;
+            try {
+                JSONObject cfg = api.deviceConfig();
+                boolean changed = ProfileRefresh.changed(store.kv("device.config", ""), cfg);
+                store.set("device.config", cfg.toString());
+                ok = true;
+                if (changed) {
+                    Profile p = mergedProfile(cfg.optJSONObject("profile"));
+                    store.audit("Profil alat diperbarui dari ERP (" + Json.str(cfg, "profile_version") + ")");
+                    main.post(() -> applyProfile(p));
+                }
+            } catch (Exception e) {
+                store.audit("Ambil ulang profil gagal — profil tersimpan tetap dipakai: " + e.getMessage());
+            } finally {
+                profileRefresh.end(SystemClock.elapsedRealtime(), ok);
+            }
+        });
     }
 
     /** Profil ERP + penimpaan lokal ber-PIN (daya/session/mode pemicu) — tetap dibatasi rentang aman Profile. */
@@ -121,6 +157,7 @@ public final class App extends Application {
         if (hardware != null) { final C72HardwareAdapter old = hardware; radio.execute(old::release); }
         hardware = simulation() ? new SimulatedHardware(true) : new ChainwayC72Adapter(this);
         scanner = new ScanController(hardware, new ReadAggregator(profile.maxReads), profile);
+        scanner.log(m -> store.audit(m));
         final C72HardwareAdapter hw = hardware;
         radio.execute(() -> {
             try { hw.initialize(profile); hardwareError = ""; }
@@ -128,12 +165,19 @@ public final class App extends Application {
         });
     }
 
+    /**
+     * Terapkan profil: daya & session lewat {@link ScanController#applyRadio} di utas radio (tidak pernah saat inventori
+     * berjalan, tidak pernah melempar galat). Layar pindai yang tampil memegang daya presetnya ({@link #screenPowerDbm})
+     * dan menghitung ulang dBm preset pilihan operator dari profil baru ({@link BaseActivity#onProfileChanged}).
+     */
     public void applyProfile(Profile p) {
         profile = p;
         ScanController sc = scanner;
-        if (sc != null) sc.profile(p);
-        final C72HardwareAdapter hw = hardware;
-        if (hw != null) radio.execute(() -> { if (hw.ready()) { hw.setPower(p.powerDbm); hw.setSession(p.session); } });
+        if (sc != null) {
+            sc.profile(p);
+            radio.execute(() -> { int own = screenPowerDbm; sc.applyRadio(own > 0 ? own : p.powerDbm, p.session); });
+        }
+        main.post(() -> { BaseActivity a = liveCurrent; if (a != null) a.onProfileChanged(); });
     }
 
     private void watchNetwork() {

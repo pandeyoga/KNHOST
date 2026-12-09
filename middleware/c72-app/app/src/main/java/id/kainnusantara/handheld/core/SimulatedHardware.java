@@ -30,6 +30,10 @@ public final class SimulatedHardware implements C72HardwareAdapter {
     public int powerSetWhileInventorying;
     /** Tes: sekian panggilan stopInventory berikutnya melempar galat SDK (inventori tetap berjalan). */
     public int failStops;
+    /** Tes: sekian panggilan stopInventory berikutnya mengembalikan false (SDK tidak mengonfirmasi; radio tetap jalan). */
+    public int unconfirmedStops;
+    /** Tes: sekian panggilan setPower berikutnya melempar galat SDK. */
+    public int failSetPower;
     public boolean initOk = true, threaded;
     private volatile boolean inventorying, ready;
     private volatile TagListener listener;
@@ -99,6 +103,7 @@ public final class SimulatedHardware implements C72HardwareAdapter {
     @Override
     public synchronized boolean stopInventory() {
         if (failStops > 0) { failStops--; throw new IllegalStateException("SDK simulasi: stop gagal (skenario uji)"); }
+        if (unconfirmedStops > 0) { unconfirmedStops--; return false; }
         inventorying = false;
         if (worker != null) { worker.interrupt(); worker = null; }
         listener = null;
@@ -108,6 +113,7 @@ public final class SimulatedHardware implements C72HardwareAdapter {
     @Override public boolean inventorying() { return inventorying; }
     @Override public int getPower() { return power; }
     @Override public boolean setPower(int dbm) {
+        if (failSetPower > 0) { failSetPower--; throw new IllegalStateException("SDK simulasi: setPower galat (skenario uji)"); }
         if (inventorying) powerSetWhileInventorying++;
         if (dbm < 5 || dbm > 30) return false;
         power = dbm;

@@ -15,6 +15,7 @@ public final class ScanController {
     private final ReadAggregator agg;
     private volatile Profile profile;
     private volatile Listener listener;
+    private volatile java.util.function.Consumer<String> log;
     private Mode mode = Mode.IDLE;
     private final Object times = new Object();   // kunci terpisah: callback SDK tidak pernah menunggu kunci kontrol
     private long firstWall, lastWall;
@@ -29,6 +30,8 @@ public final class ScanController {
 
     public void profile(Profile p) { profile = p; }
     public void listener(Listener l) { listener = l; }
+    /** Pencatat galat radio (aplikasi: audit lokal). */
+    public void log(java.util.function.Consumer<String> l) { log = l; }
     public ReadAggregator aggregator() { return agg; }
     public synchronized Mode mode() { return mode; }
     public synchronized int sessionsStarted() { return sessions; }
@@ -74,35 +77,77 @@ public final class ScanController {
      * yang sedang jalan dihentikan, daya dipasang, lalu dimulai lagi (jendela bacaan & hitungan sesi tetap). Radio
      * dipegang tulis/cari/diagnostik → ditolak (pemegangnya memulihkan daya sendiri). Panggil dari utas radio.
      *
-     * @return daya terbaca ulang dari radio, atau −1 bila tidak dipasang (radio dipakai / belum siap).
+     * @return daya terbaca ulang dari radio, atau −1 bila tidak dipasang (radio dipakai / belum siap / galat).
      */
-    public synchronized int applyPower(int dbm) {
+    public int applyPower(int dbm) { return applyRadio(dbm, -1); }
+
+    /**
+     * Seperti {@link #applyPower}, plus session Gen2 ({@code session} ≥ 0) di jendela berhenti yang sama — dipakai saat
+     * profil ERP baru diterapkan. TIDAK PERNAH melempar galat (galat SDK di utas radio = aplikasi mati di alat): galat
+     * dicatat (pencatat {@code log}), operator diberi kabar singkat, radio dihentikan. Berhenti yang TIDAK terkonfirmasi SDK
+     * (false / galat) → pindai TIDAK dilanjutkan, sama seperti {@link #leave}.
+     */
+    public synchronized int applyRadio(int dbm, int session) {
         if (mode != Mode.IDLE && mode != Mode.SCANNING) return -1;
-        if (!hw.ready()) return -1;
-        boolean was = mode == Mode.SCANNING;
-        if (was) { hw.stopInventory(); mode = Mode.IDLE; }
+        boolean resume = false;
         try {
+            if (!hw.ready()) return -1;
+            if (mode == Mode.SCANNING) {
+                resume = halt();
+                mode = Mode.IDLE;
+                if (!resume) {
+                    halt();   // coba sekali lagi; hasilnya tidak dipercaya → pindai tidak dilanjutkan
+                    logError("Radio tidak mengonfirmasi berhenti saat ganti daya ke " + dbm + " dBm — pindai tidak dilanjutkan.");
+                    notify("Radio tidak mengonfirmasi berhenti — pindai dihentikan. Tekan Mulai pindai lagi.");
+                }
+            }
             hw.setPower(dbm);
-        } finally {
-            if (was) {
+            if (session >= 0) hw.setSession(session);
+            if (resume) {
                 if (hw.beginInventory(sink)) mode = Mode.SCANNING;
                 else notify("SDK menolak melanjutkan pindai setelah ganti jangkauan — tekan Mulai pindai lagi.");
             }
+            return hw.getPower();
+        } catch (RuntimeException e) {
+            if (resume || mode == Mode.SCANNING) halt();
+            mode = Mode.IDLE;
+            logError("Radio galat saat memasang daya " + dbm + " dBm: " + e);
+            notify("Radio galat saat ganti daya — pindai dihentikan. Coba lagi.");
+            return -1;
         }
-        return hw.getPower();
     }
 
-    /** Keluar layar pindai: berhenti memindai lalu SELALU kembali ke daya normal profil (juga bila berhenti gagal). */
+    /**
+     * Keluar layar pindai: berhenti memindai lalu SELALU kembali ke daya normal profil. Tidak pernah melempar galat;
+     * berhenti yang gagal/tidak terkonfirmasi dicoba sekali lagi, dicatat, dan pindai tidak pernah dimulai ulang.
+     */
     public synchronized void leave(int normalDbm) {
-        try {
-            stop();
-        } finally {
-            if (mode == Mode.SCANNING) {   // berhenti gagal (galat SDK): pastikan radio diam — applyPower TIDAK boleh memulai ulang
-                try { hw.stopInventory(); } catch (RuntimeException ignored) { }
-                mode = Mode.IDLE;
+        if (mode == Mode.SCANNING) {
+            boolean ok = halt();
+            if (!ok) {
+                halt();
+                logError("Radio tidak mengonfirmasi berhenti saat keluar layar pindai.");
             }
-            applyPower(normalDbm);
+            mode = Mode.IDLE;
+            notifyState(ok ? "Berhenti." : "Berhenti (SDK tidak mengonfirmasi stop).");
         }
+        applyRadio(normalDbm, -1);
+    }
+
+    /** Hentikan inventori; galat SDK ditelan & dicatat. @return true bila SDK mengonfirmasi berhenti. */
+    private boolean halt() {
+        try {
+            return hw.stopInventory();
+        } catch (RuntimeException e) {
+            logError("Radio galat saat berhenti: " + e);
+            return false;
+        }
+    }
+
+    private void logError(String m) {
+        java.util.function.Consumer<String> l = log;
+        if (l == null) return;
+        try { l.accept(m); } catch (RuntimeException ignored) { }
     }
 
     /** @return true bila tombol adalah pemicu (event dikonsumsi). */
