@@ -623,3 +623,33 @@ Pemeriksaan akhir:
    hanya di DB terisolasi.
 6. **GET Operasi U300 relatif berat** (350–800 ms, karena ikut cek kesehatan). R1 masih ≤ 2 dtk di ketiga putaran, dengan
    cadangan terkecil 397 ms.
+
+## 9. Uji alat C5 (Task 13 langkah 3, 9 Des 2026, pohon b842ec76)
+
+Alat HC500DA261000114 (C5-RCM-01 · Rancamalang), APK `0.2.0-lab` / versionCode 2 dipasang ulang dari 0.1.0 (memuat
+perubahan C5 tahap 1a + perluasan RFID). ERP lokal lewat `adb reverse tcp:8001 tcp:8001` (`server.url` alat =
+`http://127.0.0.1:8001`, bukan produksi). Operator `wh.admin@`; operator kedua `warehouse.rancamalang@` lewat kunci alat
+yang sama (skrip API, tanpa alat kedua). Waktu diukur dari log backend bercap waktu: tulisan pemicu selesai → C5
+selesai memuat ulang datanya. Tangkapan layar: `middleware/c72-app/docs/bukti-2026-12-09/`.
+
+| Uji | Hasil |
+|---|---|
+| Operator lain membuka transfer yang sama → label "Sedang dikerjakan …" di layar pindai | 419 / 528 ms muncul, 413 / 393 ms hilang |
+| Sama, di daftar tugas Transfer masuk | 408 ms muncul, 380 ms hilang |
+| Tulis Tag: sinyal `rfid` → daftar "belum bertag" dimuat ulang | 731 ms; 2 sinyal dalam 3 dtk → 1 muat ulang (jeda 3 dtk) |
+| Aplikasi ke latar (HOME) | koneksi `handheld` 1 → 0 dalam ≤ 6 dtk; kembali → 1 dalam 3 dtk |
+| Operator KELUAR / masuk lagi | 1 → 0 → 1 |
+| Memindai saat sinyal datang | daftar dimuat ulang, bacaan belum terkirim tetap utuh (2 cocok + 1 asing) |
+| Cek muat SO-UJI-HH-01 (alur 7 Des, dipindai pemilik) | roll asing merah + pesan "Roll asing terbaca — bukan milik SO-UJI-HH-01…"; Ulangi pindai menghapus bacaan; kirim → selesai → "Cek muat TIDAK BERSIH (9 Des 11.25 WIB): 1 roll kurang, 1 roll asing. Pengiriman diblokir…" + tombol **Ulang cek muat** (berfungsi) |
+| Terima transfer | kartu "Rak tujuan: A1-01 … Ganti" tampil |
+
+**Temuan tampilan (bukan dari data seketika, lihat urutan log):** sesudah hasil TIDAK BERSIH, penghitung di atas
+menampilkan "0 dari 0 · Roll asing 3 · Belum terbaca (0) — Semua roll sudah terbaca", bertentangan dengan pesan "1 roll
+kurang, 1 roll asing". Penyebab: sesudah `complete`, aplikasi memuat ulang daftar yang diharapkan (150 ms sesudahnya,
+muatan bawaan layar) dan ERP mengembalikan daftar kosong untuk cek muat yang sudah selesai, sehingga semua bacaan
+dianggap asing. Sinyal seketika hanya mengulang muat yang sama 400 ms kemudian.
+
+**Tidak diuji di alat:** `KN_LIVE=0` (butuh restart backend; dicakup uji server `bye disabled`); Pendaftaran (tidak ada sesi
+pendaftaran terbuka di data dev); sinyal transaksi gerbang ber-`ids` ke layar pindai (tidak ada gerbang di dev; dicakup
+uji host Task 18 dan uji server DS6). Catatan: aliran C5 sempat berakhir lalu tersambung ulang seketika 6 dtk sesudah
+operator kedua (kunci alat yang sama) keluar — artefak uji dua operator di satu alat, pulih sendiri dengan resync.
