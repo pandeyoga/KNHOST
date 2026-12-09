@@ -157,8 +157,10 @@ async def test_ambang_kuat_dari_profil_alat():
     assert rng.strong_threshold({}, "outbound_sample") == -60, "cek muat sampel punya baris sendiri (bawaan −60)"
     assert rng.strong_threshold(dev({"range": {"outbound_sample": {"strong_rssi_dbm": -70}}}), "outbound_sample") == -70
     assert rng.strong_threshold(dev({"range": {"outbound_sample": {"strong_rssi_dbm": None},
-                                               "outbound_so": {"strong_rssi_dbm": -64}}}), "outbound_sample") == -64, \
-        "baris sampel tanpa ambang → ambang cek muat SO"
+                                               "outbound_so": {"strong_rssi_dbm": -64}}}), "outbound_sample") is None, \
+        "baris sampel tanpa ambang → `default` (tanpa ambang), BUKAN ambang cek muat SO — sama dengan C5"
+    assert rng.strong_threshold(dev({"range": {"outbound_sample": {"strong_rssi_dbm": None},
+                                               "default": {"strong_rssi_dbm": -66}}}), "outbound_sample") == -66
     assert rng.strong_threshold(dev({"range": {"outbound_so": {"strong_rssi_dbm": None},
                                                "default": {"strong_rssi_dbm": -66}}}), "outbound_so") == -66
     assert rng.strong_threshold(dev({"range": {"outbound_so": {"strong_rssi_dbm": None}}}), "outbound_so") is None

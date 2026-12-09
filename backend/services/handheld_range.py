@@ -31,9 +31,10 @@ def _rssi(v: Any) -> Optional[float]:
 
 
 def strong_threshold(device: Dict[str, Any], kind: str) -> Optional[float]:
-    """Ambang "kuat" dari profil alat pengirim: baris jenis tugas → baris cek muat SO → `default` → tanpa ambang."""
+    """Ambang "kuat" dari profil alat pengirim: baris jenis tugas → `default` → tanpa ambang (spec §14: jenis tanpa
+    nilai sendiri memakai `default`; sama dengan resolusi C5 `RangeMode.of`, agar server tidak lebih longgar dari alat)."""
     rng = (profile_of(device).get("rfid") or {}).get("range") or {}
-    for row in (kind, "outbound_so", "default"):
+    for row in (kind, "default"):
         v = _rssi((rng.get(row) or {}).get("strong_rssi_dbm") if isinstance(rng.get(row), dict) else None)
         if v is not None:
             return v
