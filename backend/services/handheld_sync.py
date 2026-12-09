@@ -145,8 +145,10 @@ async def submit_batch(ctx: HandheldCtx, body: Dict[str, Any]) -> Dict[str, Any]
         stale = bool(body.get("snapshot_version")) and cur is not None and cur != body.get("snapshot_version")
         await audit(ctx.actor_name, "handheld_batch", "handheld_batch", body.get("client_batch_id", ""),
                     {"kind": kind, "doc_id": body.get("doc_id"), "device": ctx.device.get("code"), "reads": len(reads),
-                     "labels": len(labels), "status": out.get("status"), "summary": out.get("summary")}, source=ctx.source)
-        return {"kind": kind, "doc_id": body.get("doc_id"), "snapshot_stale": stale, "current_version": cur, **out}
+                     "labels": len(labels), "status": out.get("status"), "summary": out.get("summary"),
+                     **radio.audit_counts(body, out)}, source=ctx.source)   # DS-FR3 (I2/I3b)
+        return {"kind": kind, "doc_id": body.get("doc_id"), "snapshot_stale": stale, "current_version": cur, **out,
+                **radio.rejected(body)}
 
     return await once(ctx, "batch", body.get("client_batch_id", ""), _digest_body(body), run, meta)
 
@@ -357,7 +359,7 @@ async def _batch_session(ctx: HandheldCtx, body: Dict[str, Any], reads: List[str
         items += await _session_labels(ctx, sess, kind, labels, str(body.get("label_reason") or ""))
     if prog is None:
         prog = await rps._verify_progress(sess["id"])
-    await radio.record(sess, plan, body, ctx.actor_name, ctx.device.get("name") or ctx.device.get("code") or "")
+    await radio.record(sess, plan, body, ctx.actor_name, ctx.device.get("name") or ctx.device.get("code") or "", ctx.source)
     out = {"status": "accepted", "items": items, "summary": _summary(items), "session_id": sess["id"],
            "doc": {"status": prog.get("status"), "expected": prog.get("expected_count"), "done": prog.get("matched_count"),
                    "pending": len(prog.get("missing") or []), "extra": len(prog.get("extra") or [])}}

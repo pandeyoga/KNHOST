@@ -8,10 +8,10 @@ Identitas:
 Mutasi idempoten lewat ID klien (`client_batch_id` / `client_request_id`, atau header `Idempotency-Key`).
 """
 import logging
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 import live_context
 from dependencies import audit, require_permission
@@ -96,8 +96,55 @@ class BatchIn(BaseModel):
     # DS-T20 (spec §14) — jangkauan yang dipakai + bukti radio; opsional (aplikasi lama tetap jalan), di luar digest.
     range_preset: Optional[Literal["near", "normal", "far"]] = None
     power_dbm: Optional[int] = Field(None, ge=0, le=50)
-    excluded_reads: List[ExcludedReadIn] = Field(default_factory=list, max_length=50)
-    nearby_reads: List[NearbyReadIn] = Field(default_factory=list, max_length=200)
+    # DS-FR3 (ulasan akhir I3b, T20-2) — bukti mentah, divalidasi PER BUTIR di `_bukti` (ExcludedReadIn / NearbyReadIn):
+    # butir tidak sah dibuang & dilaporkan di `evidence_rejected`; bacaan nyata batch tidak ikut ditolak (dulu 422 utuh).
+    excluded_reads: Any = None
+    nearby_reads: Any = None
+
+
+# Batas per kiriman = batas C5 (`ForeignReads.MAX_EXCLUDED` / `MAX_NEARBY`); daftar > BUKTI_MAKS butir tidak diproses.
+BUKTI = {"excluded_reads": (ExcludedReadIn, 50, "bacaan dikeluarkan"), "nearby_reads": (NearbyReadIn, 200, "roll di sekitar")}
+BUKTI_MAKS = 2000
+_PESAN_KOLOM = {"epc": "EPC wajib diisi (teks, maks. 128 karakter).", "rssi": "rssi harus angka (dBm).",
+                "reason": "Alasan harus removed, nearby, atau other.", "note": "Catatan harus teks, maks. 200 karakter."}
+
+
+def _pesan_bukti(exc: ValidationError) -> str:
+    e = exc.errors()[0]
+    kolom = [x for x in e.get("loc") or () if isinstance(x, str)]
+    if kolom and kolom[0] in _PESAN_KOLOM:
+        return _PESAN_KOLOM[kolom[0]]
+    if e.get("type") == "value_error" and (e.get("ctx") or {}).get("error"):
+        return str(e["ctx"]["error"])          # pesan validator model (Indonesia), mis. 'Lainnya' wajib bercatatan
+    return "Butir bukti harus objek {epc, rssi, …}."
+
+
+def _bukti(payload: BatchIn) -> Tuple[Dict[str, List[Dict[str, Any]]], List[Dict[str, Any]]]:
+    """Bukti radio yang sah per butir + daftar yang ditolak `{field, index, epc, message}` (C5: peringatan, tidak
+    ditandai terkirim)."""
+    keep: Dict[str, List[Dict[str, Any]]] = {}
+    ditolak: List[Dict[str, Any]] = []
+    for field, (model, cap, label) in BUKTI.items():
+        raw, keep[field] = getattr(payload, field), []
+        if raw is None:
+            continue
+        if not isinstance(raw, list) or len(raw) > BUKTI_MAKS:
+            ditolak.append({"field": field, "index": None, "epc": "",
+                            "message": f"{field} harus daftar (maks. {BUKTI_MAKS} butir) — tidak diproses."})
+            continue
+        for i, item in enumerate(raw):
+            epc = item.get("epc") if isinstance(item, dict) else None
+            epc = epc.strip()[:128] if isinstance(epc, str) else ""
+            try:
+                ok = model.model_validate(item).model_dump()
+            except ValidationError as exc:
+                ditolak.append({"field": field, "index": i, "epc": epc, "message": _pesan_bukti(exc)})
+                continue
+            if len(keep[field]) >= cap:
+                ditolak.append({"field": field, "index": i, "epc": epc, "message": f"Melebihi batas {cap} {label} per kiriman."})
+                continue
+            keep[field].append(ok)
+    return keep, ditolak
 
 
 class RequestIn(BaseModel):
@@ -304,6 +351,8 @@ async def post_batch(payload: BatchIn, request: Request) -> Dict[str, Any]:
     ctx = await core.kind_context(request, payload.kind)
     body = payload.model_dump()
     body["client_batch_id"] = _key(request, payload.client_batch_id)
+    bukti, body["evidence_rejected"] = _bukti(payload)   # DS-FR3 (I3b) — bukti tidak sah dibuang per butir
+    body.update(bukti)
     return await _tandai(ctx, payload.kind, payload.doc_id, await sync.submit_batch(ctx, body))
 
 

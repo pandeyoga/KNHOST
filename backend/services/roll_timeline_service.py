@@ -150,8 +150,10 @@ async def roll_timeline(roll_id: str, scope_ids: List[str]) -> Dict[str, Any]:
                        "ref": so.get("number", "")})
             lc = so.get("loading_check")
             if lc:
+                # DS-FR3 (ulasan akhir I2) — bersih karena operator C5 mengeluarkan bacaan merah ikut disebut.
+                ex = f" · {lc['excluded_count']} dikeluarkan operator" if lc.get("excluded_count") else ""
                 ev.append({"at": lc.get("checked_at"), "kind": "loading",
-                           "label": f"Final Loading Check: {'BERSIH' if lc.get('result') == 'clean' else 'ADA SELISIH'} "
+                           "label": f"Final Loading Check: {'BERSIH' if lc.get('result') == 'clean' else 'ADA SELISIH'}{ex} "
                                     f"({lc.get('matched')}/{lc.get('expected')})",
                            "ref": so.get("number", "")})
 

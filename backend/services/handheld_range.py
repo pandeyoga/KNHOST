@@ -11,6 +11,10 @@ Berlaku untuk cek muat (`outbound_so` / `outbound_sample`, sesi `rfid_verify_ses
     `handheld_requests` untuk semua jenis tugas).
 Semua ini bukti, bukan efek bisnis: tidak masuk `_digest_body`. Kirim ulang / proses ulang tidak menggandakan catatan
 (`scan_ranges` unik per batch, `nearby_reads` unik per EPC maks. 200, `excluded_reads` unik per EPC+alasan).
+
+DS-FR3 (ulasan akhir I2/I3b): tiap pengecualian membawa alat (`device_name`) dan dicatat di audit
+(`loading_check_read_excluded`: roll, alasan, catatan, operator, alat); butir bukti yang ditolak router
+(`evidence_rejected`) ikut jejak permintaan, audit batch, dan jawaban batch.
 """
 from __future__ import annotations
 
@@ -18,12 +22,16 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 
 from core_utils import now_iso
 from db import db
+from dependencies import audit
 from services.handheld_core import profile_of
 
 LOADING_KINDS = ("outbound_so", "outbound_sample")
 NEARBY_MAX = 200
 EXCLUDED_MAX = 500
 RANGES_MAX = 200
+# Label alasan spec §14 butir 3 (sama dengan C5 `ForeignReads.label` dan web `EXCLUDE_REASON`) — untuk kolom alasan audit.
+REASON_LABEL = {"removed": "Sudah dikeluarkan dari truk", "nearby": "Bacaan nyasar — roll di sekitar, tidak dimuat",
+                "other": "Lainnya"}
 
 
 def _rssi(v: Any) -> Optional[float]:
@@ -47,7 +55,21 @@ def meta(body: Dict[str, Any]) -> Dict[str, Any]:
     for k in ("excluded_reads", "nearby_reads"):
         if body.get(k):
             out[k.replace("_reads", "_count")] = len(body[k])
-    return out
+    return {**out, **rejected(body)}
+
+
+def rejected(body: Dict[str, Any]) -> Dict[str, Any]:
+    """I3b — butir bukti yang dibuang router (jawaban batch & jejak permintaan); kosong → tanpa kunci (jawaban lama)."""
+    return {"evidence_rejected": body["evidence_rejected"]} if body.get("evidence_rejected") else {}
+
+
+def audit_counts(body: Dict[str, Any], out: Dict[str, Any]) -> Dict[str, Any]:
+    """I2 — kolom audit `handheld_batch`: jumlah dikeluarkan / di sekitar / bukti ditolak (hanya bila ada)."""
+    rs = out.get("radio") or {}
+    res: Dict[str, Any] = {"excluded": len(rs.get("excluded") or []), "nearby": len(rs.get("nearby") or [])} if rs else {}
+    if body.get("evidence_rejected"):
+        res["evidence_rejected"] = len(body["evidence_rejected"])
+    return res
 
 
 def split(device: Dict[str, Any], body: Dict[str, Any], reads: List[str], expected: Iterable[str],
@@ -115,8 +137,10 @@ async def _roll_nos(epcs: List[str]) -> Dict[str, str]:
     return {e: rolls.get(t.get("roll_id")) or t.get("roll_no") or "" for e, t in tags.items()}
 
 
-async def record(sess: Dict[str, Any], plan: Dict[str, Any], body: Dict[str, Any], by: str, device_name: str) -> None:
-    """Simpan bukti radio di sesi. Ditulis SESUDAH bacaan batch diterima sesi; tiap butir bersyarat agar tidak ganda."""
+async def record(sess: Dict[str, Any], plan: Dict[str, Any], body: Dict[str, Any], by: str, device_name: str,
+                 source: str = "") -> None:
+    """Simpan bukti radio di sesi. Ditulis SESUDAH bacaan batch diterima sesi; tiap butir bersyarat agar tidak ganda.
+    Pengecualian yang BARU tercatat → satu baris audit masing-masing (kirim ulang / proses ulang tidak menggandakan)."""
     coll, sid, now = db.rfid_verify_sessions, sess["id"], now_iso()
     key = str(body.get("client_batch_id") or "")
     if plan["scan_range"]:
@@ -127,9 +151,15 @@ async def record(sess: Dict[str, Any], plan: Dict[str, Any], body: Dict[str, Any
     todo = [e for e in plan["excluded"] if (e["epc"], e["reason"]) not in known]
     rolls = await _roll_nos([e["epc"] for e in todo])
     for e in todo:
-        await coll.update_one({"id": sid, "$nor": [{"excluded_reads": {"$elemMatch": {"epc": e["epc"], "reason": e["reason"]}}}]},
-                              {"$push": {"excluded_reads": {"$each": [{**e, "roll_no": rolls.get(e["epc"], ""), "by": by,
-                                                                       "at": now}], "$slice": EXCLUDED_MAX}}})
+        row = {**e, "roll_no": rolls.get(e["epc"], ""), "by": by, "at": now, "device_name": device_name}
+        res = await coll.update_one({"id": sid, "$nor": [{"excluded_reads": {"$elemMatch": {"epc": e["epc"], "reason": e["reason"]}}}]},
+                                    {"$push": {"excluded_reads": {"$each": [row], "$slice": EXCLUDED_MAX}}})
+        if res.modified_count:
+            await audit(by, "loading_check_read_excluded", "sales_order", sess.get("order_id") or "",
+                        {"check_id": sid, "epc": e["epc"], "roll_no": row["roll_no"], "rssi": e.get("rssi"),
+                         "reason": e["reason"], "note": e.get("note") or "", "device": device_name, "via": "handheld_c72"},
+                        reason=REASON_LABEL.get(e["reason"], e["reason"]) + (f": {e['note']}" if e.get("note") else ""),
+                        source=source)
     have = {x.get("epc") for x in sess.get("nearby_reads") or []}
     for n in plan["nearby"]:
         if len(have) >= NEARBY_MAX:

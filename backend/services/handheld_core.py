@@ -140,13 +140,9 @@ def profile_of(device: Dict[str, Any]) -> Dict[str, Any]:
     return _merge(copy.deepcopy(DEFAULT_PROFILE), device.get("handheld_profile") or {})
 
 
-def _num(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
 def _validate_range(rng: Any) -> None:
-    """DS-T20 — batas spec §14: dBm 5..30 (bilangan bulat), preset ∈ near/normal/far, `strong_rssi_dbm` −90..−30
-    (kosong = tanpa ambang). Baris jenis tugas baru wajib lengkap near/normal/far (alat tidak menerima baris setengah)."""
+    """DS-T20 — batas spec §14: dBm 5..30 (bilangan bulat), preset ∈ near/normal/far, `strong_rssi_dbm` bilangan bulat
+    −90..−30 (kosong = tanpa ambang). Baris jenis tugas baru wajib lengkap near/normal/far (alat tidak menerima baris setengah)."""
     if not isinstance(rng, dict):
         raise err(400, "PROFILE_INVALID", "rfid.range harus objek {jenis tugas: {near, normal, far, default_preset}}.")
     lo, hi = PROFILE_LIMITS["power_dbm"]
@@ -167,9 +163,11 @@ def _validate_range(rng: Any) -> None:
             raise err(400, "PROFILE_INVALID", f"{where}: baris jenis tugas baru wajib berisi near, normal, far.")
         if "default_preset" in row and row["default_preset"] not in RANGE_PRESETS:
             raise err(400, "PROFILE_INVALID", f"{where}.default_preset harus near, normal, atau far.")
+        # DS-FR3 (T20-5/T22-1) — bilangan bulat: C5 membaca ambang dengan `optInt` (desimal terpotong diam-diam).
         s = row.get("strong_rssi_dbm")
-        if s is not None and not (_num(s) and RSSI_LIMITS[0] <= s <= RSSI_LIMITS[1]):
-            raise err(400, "PROFILE_INVALID", f"{where}.strong_rssi_dbm harus angka {RSSI_LIMITS[0]}…{RSSI_LIMITS[1]} dBm.")
+        if s is not None and not (isinstance(s, int) and not isinstance(s, bool) and RSSI_LIMITS[0] <= s <= RSSI_LIMITS[1]):
+            raise err(400, "PROFILE_INVALID", f"{where}.strong_rssi_dbm harus bilangan bulat {RSSI_LIMITS[0]}…{RSSI_LIMITS[1]} dBm "
+                                              "(tanpa desimal).")
 
 
 def validate_profile(raw: Dict[str, Any]) -> Dict[str, Any]:

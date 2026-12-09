@@ -135,7 +135,7 @@ async def complete(session_id: str, scope_ids: List[str]) -> Dict[str, Any]:
     unresolved = [u for u in prog.get("untagged", []) if u["roll_id"] not in set(prog.get("untagged_resolved") or [])]
     # FIX-3b (K-B3b-02) — EPC yang hanya DITEMPEL/diketik (sumber manual) bukan bukti fisik: dihitung belum terbaca.
     raw = await db.rfid_verify_sessions.find_one({"id": session_id}, {"_id": 0, "manual_epcs": 1, "proof_epcs": 1,
-                                                                       "simulated_epcs": 1})
+                                                                       "simulated_epcs": 1, "excluded_reads": 1, "nearby_reads": 1})
     manual_only = set((raw or {}).get("manual_epcs") or []) - set((raw or {}).get("proof_epcs") or [])         - set((raw or {}).get("simulated_epcs") or [])
     exp_epcs = {e["epc"] for e in prog.get("expected") or []}
     missing_proof = sorted(set(prog["missing"]) | (exp_epcs & manual_only))
@@ -152,11 +152,23 @@ async def complete(session_id: str, scope_ids: List[str]) -> Dict[str, Any]:
         "session_id": session_id, "result": clean, "warehouse_id": wh,
         "matched": prog["matched_count"], "expected": prog["expected_count"],
         "missing": prog["missing"], "extra": prog["extra"], "untagged_unresolved": unresolved,
-        "scan_sources": prog.get("scan_sources") or [], "manifest": manifest, "checked_at": now})
+        "scan_sources": prog.get("scan_sources") or [], "manifest": manifest, "checked_at": now, **_radio_result(raw)})
     await db.rfid_verify_sessions.update_one({"id": session_id}, _saga.finish_set({
         "status": "completed", "result": clean, "missing": prog["missing"],
         "extra": prog["extra"], "completed_at": now}))
     return await _verify_progress(session_id)
+
+
+EXCLUDED_KEYS = ("epc", "roll_no", "reason", "note", "by", "at", "device_name")
+
+
+def _radio_result(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """DS-FR3 (ulasan akhir I2) — hasil tersimpan (penentu boleh kirim) menyebut pengecualian operator C5: jumlah
+    dikeluarkan / roll di sekitar + daftar ringkas (roll, alasan, catatan, siapa, kapan, alat). "Bersih" yang dicapai
+    dengan mengeluarkan bacaan merah terbaca beda dari bersih murni di SO, pengiriman, dan jejak roll."""
+    ex, nb = (raw or {}).get("excluded_reads") or [], (raw or {}).get("nearby_reads") or []
+    return {"excluded_count": len(ex), "nearby_count": len(nb),
+            "excluded": [{k: x.get(k) or "" for k in EXCLUDED_KEYS} for x in ex]}
 
 
 async def scan_label(session_id: str, code: str, scope_ids: List[str], reason: str = "",
@@ -412,7 +424,8 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None) ->
     last = _result_for(so, warehouse_id)
     # G3 V3-WMS-02 — SO menampilkan agregat progres per pengiriman/gudang, bukan satu status global
     by_wh = [{"warehouse_id": w, "result": r.get("result"), "matched": r.get("matched"),
-              "expected": r.get("expected"), "checked_at": r.get("checked_at")}
+              "expected": r.get("expected"), "checked_at": r.get("checked_at"),
+              "excluded_count": r.get("excluded_count") or 0, "nearby_count": r.get("nearby_count") or 0}   # DS-FR3 (I2)
              for w, r in ((so or {}).get("loading_checks") or {}).items()]
     log, done = [], None
     if last and last.get("session_id"):  # riwayat scan sesi terakhir (siapa, kapan, dari perangkat apa)
