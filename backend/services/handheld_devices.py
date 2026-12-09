@@ -22,8 +22,10 @@ def _public(d: Dict[str, Any]) -> Dict[str, Any]:
     from services.rfid_service import public_device
     out = public_device(d)
     prof = profile_of(d)
+    # DS-T20 — `profile` = profil efektif (bawaan ⊕ penimpa) agar layar "Radio C5" menampilkan nilai yang berlaku.
     out.update({"scope_level": d.get("handheld_scope_level") or "site", "profile_version": digest(prof)[:16],
-                "profile_overrides": d.get("handheld_profile") or {}, "app_version": d.get("handheld_app_version"),
+                "profile_overrides": d.get("handheld_profile") or {}, "profile": prof,
+                "app_version": d.get("handheld_app_version"),
                 "revoked_at": d.get("revoked_at"), "revoked_reason": d.get("revoked_reason")})
     return out
 
@@ -107,7 +109,7 @@ async def enable(device_id: str) -> Dict[str, Any]:
 async def set_profile(device_id: str, profile: Optional[Dict[str, Any]], scope_level: Optional[str]) -> Dict[str, Any]:
     await _get(device_id)
     upd: Dict[str, Any] = {"updated_at": now_iso()}
-    if profile is not None:
+    if profile is not None:   # DS-T20 — batas radio per mode (spec §14) diperiksa di `validate_profile`
         upd["handheld_profile"] = validate_profile(profile)
     if scope_level is not None:
         if scope_level not in SCOPE_LEVELS:

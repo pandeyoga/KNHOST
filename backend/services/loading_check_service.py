@@ -18,6 +18,8 @@ from core_utils import new_id, now_iso, safe_doc
 # `sales_orders.allocations[].status`, bukan status roll — dulu bocor ke daftar ini.
 from services.roll_service import RELEASABLE_HELD_STATUSES as _HELD  # noqa: E402
 EXPECTED_STATUSES = list(_HELD)
+# DS-T20 — bukti radio C5 di sesi cek muat (ditulis `handheld_range.record`), dibaca layar hasil cek muat web.
+RADIO_FIELDS = ("scan_ranges", "excluded_reads", "nearby_reads")
 
 
 def _open_q(order_id: str, warehouse_id: Optional[str]) -> Dict[str, Any]:
@@ -412,10 +414,16 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None) ->
     by_wh = [{"warehouse_id": w, "result": r.get("result"), "matched": r.get("matched"),
               "expected": r.get("expected"), "checked_at": r.get("checked_at")}
              for w, r in ((so or {}).get("loading_checks") or {}).items()]
-    log = []
+    log, done = [], None
     if last and last.get("session_id"):  # riwayat scan sesi terakhir (siapa, kapan, dari perangkat apa)
-        done = await db.rfid_verify_sessions.find_one({"id": last["session_id"]}, {"_id": 0, "scan_log": 1})
+        done = await db.rfid_verify_sessions.find_one({"id": last["session_id"]}, {
+            "_id": 0, "scan_log": 1, **{k: 1 for k in RADIO_FIELDS}})
         log = (done or {}).get("scan_log") or []
+    # DS-T20 (spec §14) — bukti radio C5 sesi: jangkauan dipakai, bacaan dikeluarkan beralasan, roll di sekitar.
+    if last:
+        last = {**last, **{k: (done or {}).get(k) or [] for k in RADIO_FIELDS}}
+    if open_sess:
+        open_sess = {**open_sess, **{k: open_sess.get(k) or [] for k in RADIO_FIELDS}}
     return {"open_session": safe_doc(open_sess) if open_sess else None, "last_result": last,
             "last_scan_log": log, "by_warehouse": by_wh,
             # UAT v3 — layar Barang Keluar menawarkan [Buat tag simulasi] bila mode aktif & ada roll tanpa tag

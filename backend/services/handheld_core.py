@@ -52,11 +52,21 @@ KINDS: Dict[str, Dict[str, Any]] = {
 TAG_WRITE_PERM = ("wms", "scan")          # sama dengan /rfid/tags/encode & retire
 
 # Profil bawaan perangkat. Nilai = TITIK AWAL uji meja (belum terbukti di C72); commissioning menetapkan nilai akhir.
+# DS-T20 (spec §14, K-RFID-12/13/14) — `rfid.range`: daya (dBm) per jenis tugas untuk preset Dekat/Normal/Jauh + preset
+# bawaan; jenis tanpa baris sendiri memakai `default`. Bawaan per mode (pemilik 9 Des): muat = Dekat, opname = Jauh,
+# lainnya = Normal. `strong_rssi_dbm` = ambang "roll asing kuat" cek muat. Cari roll sepeka mungkin: daya 30 dBm (maks.
+# C5) dan penunjuk ditahan `locate_hold_ms` sebelum jatuh ke "Tidak terbaca".
+RANGE_PRESETS = ("near", "normal", "far")
+RSSI_LIMITS = (-90, -30)
+_RANGE_MUAT = {"near": 8, "normal": 10, "far": 14, "default_preset": "near", "strong_rssi_dbm": -60}
 DEFAULT_PROFILE: Dict[str, Any] = {
     "profile_id": "c72-bawaan",
     "commissioned": False,
-    "rfid": {"power_dbm": 20, "write_power_dbm": 10, "locate_power_dbm": 26, "session": 0, "region_code": None,
-             "max_power_dbm": 30, "min_power_dbm": 5},
+    "rfid": {"power_dbm": 20, "write_power_dbm": 10, "locate_power_dbm": 30, "locate_hold_ms": 3000, "session": 0,
+             "region_code": None, "max_power_dbm": 30, "min_power_dbm": 5,
+             "range": {"default": {"near": 14, "normal": 20, "far": 30, "default_preset": "normal"},
+                       "outbound_so": dict(_RANGE_MUAT), "outbound_sample": dict(_RANGE_MUAT),
+                       "cycle_count": {"near": 14, "normal": 20, "far": 30, "default_preset": "far"}}},
     "trigger": {"keycodes": [139, 280, 291, 293, 294, 311, 312, 313, 315], "mode": "hold"},
     "batch": {"max_reads": 2000, "flush_ms": 4000, "max_labels": 500},
     "offline": {"allowed": True, "snapshot_max_age_hours": 12},
@@ -64,7 +74,8 @@ DEFAULT_PROFILE: Dict[str, Any] = {
     "locate": {"enabled": True, "use_sdk_locate": True},
     "sync": {"interval_ms": 15000, "backoff_max_ms": 300000},
 }
-PROFILE_LIMITS = {"power_dbm": (5, 30), "write_power_dbm": (5, 30), "locate_power_dbm": (5, 30), "session": (0, 3)}
+PROFILE_LIMITS = {"power_dbm": (5, 30), "write_power_dbm": (5, 30), "locate_power_dbm": (5, 30), "session": (0, 3),
+                  "locate_hold_ms": (500, 10000)}
 
 
 def err(status: int, code: str, message: str, retryable: bool = False, **details: Any) -> HTTPException:
@@ -115,14 +126,50 @@ async def device_warehouses(device: Dict[str, Any]) -> List[Dict[str, Any]]:
                                     {"_id": 0, "id": 1, "code": 1, "name": 1, "site_id": 1}).sort("code", 1).to_list(200)
 
 
-def profile_of(device: Dict[str, Any]) -> Dict[str, Any]:
-    out = copy.deepcopy(DEFAULT_PROFILE)
-    for k, v in (device.get("handheld_profile") or {}).items():
-        if isinstance(v, dict) and isinstance(out.get(k), dict):
-            out[k].update(v)
+def _merge(base: Dict[str, Any], over: Dict[str, Any]) -> Dict[str, Any]:
+    """Gabung per kunci sampai ke dalam (DS-T20: penimpa `rfid.range.outbound_so.near` tidak menghapus preset lain)."""
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _merge(base[k], v)
         else:
-            out[k] = v
-    return out
+            base[k] = copy.deepcopy(v)
+    return base
+
+
+def profile_of(device: Dict[str, Any]) -> Dict[str, Any]:
+    return _merge(copy.deepcopy(DEFAULT_PROFILE), device.get("handheld_profile") or {})
+
+
+def _num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _validate_range(rng: Any) -> None:
+    """DS-T20 — batas spec §14: dBm 5..30 (bilangan bulat), preset ∈ near/normal/far, `strong_rssi_dbm` −90..−30
+    (kosong = tanpa ambang). Baris jenis tugas baru wajib lengkap near/normal/far (alat tidak menerima baris setengah)."""
+    if not isinstance(rng, dict):
+        raise err(400, "PROFILE_INVALID", "rfid.range harus objek {jenis tugas: {near, normal, far, default_preset}}.")
+    lo, hi = PROFILE_LIMITS["power_dbm"]
+    for kind, row in rng.items():
+        where = f"rfid.range.{kind}"
+        if kind != "default" and kind not in KINDS:
+            raise err(400, "PROFILE_INVALID", f"{where}: jenis tugas tidak dikenal.")
+        if not isinstance(row, dict):
+            raise err(400, "PROFILE_INVALID", f"{where} harus objek {{near, normal, far, default_preset}}.")
+        unknown = set(row) - set(RANGE_PRESETS) - {"default_preset", "strong_rssi_dbm"}
+        if unknown:
+            raise err(400, "PROFILE_INVALID", f"{where}: preset/kunci tidak dikenal {sorted(unknown)} — preset hanya "
+                                              "near, normal, far.")
+        for p in RANGE_PRESETS:
+            if p in row and not (isinstance(row[p], int) and not isinstance(row[p], bool) and lo <= row[p] <= hi):
+                raise err(400, "PROFILE_INVALID", f"{where}.{p} harus bilangan bulat {lo}–{hi} dBm.")
+        if kind not in DEFAULT_PROFILE["rfid"]["range"] and not all(p in row for p in RANGE_PRESETS):
+            raise err(400, "PROFILE_INVALID", f"{where}: baris jenis tugas baru wajib berisi near, normal, far.")
+        if "default_preset" in row and row["default_preset"] not in RANGE_PRESETS:
+            raise err(400, "PROFILE_INVALID", f"{where}.default_preset harus near, normal, atau far.")
+        s = row.get("strong_rssi_dbm")
+        if s is not None and not (_num(s) and RSSI_LIMITS[0] <= s <= RSSI_LIMITS[1]):
+            raise err(400, "PROFILE_INVALID", f"{where}.strong_rssi_dbm harus angka {RSSI_LIMITS[0]}…{RSSI_LIMITS[1]} dBm.")
 
 
 def validate_profile(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -135,6 +182,8 @@ def validate_profile(raw: Dict[str, Any]) -> Dict[str, Any]:
     for k, (lo, hi) in PROFILE_LIMITS.items():
         if k in rf and rf[k] is not None and not (isinstance(rf[k], int) and lo <= rf[k] <= hi):
             raise err(400, "PROFILE_INVALID", f"rfid.{k} harus bilangan bulat {lo}–{hi}.")
+    if "range" in rf:
+        _validate_range(rf["range"])
     keys = (raw.get("trigger") or {}).get("keycodes")
     if keys is not None and (not isinstance(keys, list) or not all(isinstance(x, int) and 0 < x < 1000 for x in keys)):
         raise err(400, "PROFILE_INVALID", "trigger.keycodes harus daftar kode tombol (bilangan bulat).")

@@ -24,6 +24,7 @@ from pymongo.errors import DuplicateKeyError
 from core_utils import now_iso, safe_doc
 from db import db
 from dependencies import audit, has_permission
+from services import handheld_range as radio
 from services import handheld_tasks as tasks
 from services.handheld_core import KINDS, HandheldCtx, assert_operator, digest, err, parse_ts
 
@@ -124,7 +125,7 @@ async def submit_batch(ctx: HandheldCtx, body: Dict[str, Any]) -> Dict[str, Any]
     labels = list(dict.fromkeys(str(x).strip().upper() for x in body.get("labels") or [] if str(x or "").strip()))
     meta = {"type": "batch", "kind": kind, "doc_id": body.get("doc_id"), "session_id": body.get("session_id"),
             "operator_session_id": body.get("operator_session_id"), "reads_count": len(reads), "labels_count": len(labels),
-            "lines_count": len(body.get("lines") or []), **_clock(body),
+            "lines_count": len(body.get("lines") or []), **_clock(body), **radio.meta(body),
             "reads": [{k: r.get(k) for k in ("epc", "rssi", "count", "first_seen", "last_seen")} for r in (body.get("reads") or [])[:2000]]}
 
     async def run() -> Dict[str, Any]:
@@ -338,6 +339,8 @@ async def _batch_session(ctx: HandheldCtx, body: Dict[str, Any], reads: List[str
         return _closed(sess.get("status") or "completed", "selesai (sesi ditutup)")
     expected = {e["epc"]: e for e in sess.get("expected") or []}
     already = set(sess.get("scanned_epcs") or [])
+    plan = radio.split(ctx.device, body, reads, expected, _canon)   # DS-T20 — asing lemah/dikeluarkan bukan bacaan sesi
+    reads = plan["reads"]
     prog = None
     source = "simulated" if body.get("simulated") else "device"   # RF-07: simulasi tidak pernah jadi hasil operasional
     for i in range(0, len(reads), SCAN_CHUNK):
@@ -354,9 +357,12 @@ async def _batch_session(ctx: HandheldCtx, body: Dict[str, Any], reads: List[str
         items += await _session_labels(ctx, sess, kind, labels, str(body.get("label_reason") or ""))
     if prog is None:
         prog = await rps._verify_progress(sess["id"])
-    return {"status": "accepted", "items": items, "summary": _summary(items), "session_id": sess["id"],
-            "doc": {"status": prog.get("status"), "expected": prog.get("expected_count"), "done": prog.get("matched_count"),
-                    "pending": len(prog.get("missing") or []), "extra": len(prog.get("extra") or [])}}
+    await radio.record(sess, plan, body, ctx.actor_name, ctx.device.get("name") or ctx.device.get("code") or "")
+    out = {"status": "accepted", "items": items, "summary": _summary(items), "session_id": sess["id"],
+           "doc": {"status": prog.get("status"), "expected": prog.get("expected_count"), "done": prog.get("matched_count"),
+                   "pending": len(prog.get("missing") or []), "extra": len(prog.get("extra") or [])}}
+    rs = radio.summary(plan)   # batch tanpa field/bukti radio → jawaban lama persis (tanpa kunci `radio`)
+    return {**out, "radio": rs} if rs else out
 
 
 async def _session_labels(ctx: HandheldCtx, sess: Dict[str, Any], kind: str, labels: List[str], reason: str) -> List[Dict[str, Any]]:

@@ -1,0 +1,315 @@
+"""DS-T20 — radio C5 per mode (spec §14, K-RFID-12/13/14): profil bawaan & batas, batch berpreset, roll asing lemah =
+"roll di sekitar" (tidak dihitung asing), bacaan merah dikeluarkan dengan alasan, dan field baru di GET cek muat.
+
+    python -m pytest backend/tests_mem/test_HH_radio_mode.py -n 0 -q
+"""
+import uuid
+
+import pytest
+
+from services import handheld_core as core
+
+pytestmark = pytest.mark.anyio
+
+KSC = "ent_ksc"
+GUDANG = "wh_uji_hhr"
+# Spec §14 (diubah pemilik 9 Des, d11e45b2): bawaan per mode — muat = Dekat, opname = Jauh, lainnya = Normal.
+_MUAT = {"near": 8, "normal": 10, "far": 14, "default_preset": "near", "strong_rssi_dbm": -60}
+RANGE_BAWAAN = {"default": {"near": 14, "normal": 20, "far": 30, "default_preset": "normal"},
+                "outbound_so": _MUAT, "outbound_sample": _MUAT,
+                "cycle_count": {"near": 14, "normal": 20, "far": 30, "default_preset": "far"}}
+KUNCI_HASIL_LAMA = {"kind", "doc_id", "snapshot_stale", "current_version", "status", "items", "summary", "session_id", "doc",
+                    "client_request_id", "server_time", "replay"}
+RADIO = ("scan_ranges", "excluded_reads", "nearby_reads")
+
+
+def _id(awal: str) -> str:
+    return f"{awal}_hhr{uuid.uuid4().hex[:8]}"
+
+
+def _epc() -> str:
+    return f"E2A0{uuid.uuid4().hex[:20]}".upper()
+
+
+async def _perangkat(klien, kepala_admin, kode: str) -> dict:
+    r = await klien.post("/api/handheld/devices", headers=kepala_admin,
+                         json={"name": f"C5 Uji {kode}", "warehouse_id": GUDANG, "code": kode, "scope_level": "warehouse"})
+    assert r.status_code == 200, r.text
+    return {"id": r.json()["device"]["id"], "key": r.json()["api_key"]}
+
+
+@pytest.fixture(scope="module")
+async def hh(klien, kepala_admin, akun, sesi, db):
+    """Perangkat C5 di GUDANG + operator gudang PT KSC."""
+    await db.warehouses.insert_one({"id": GUDANG, "code": "HHR", "name": "Gudang Uji Radio", "sharing_mode": "shared",
+                                    "active": True})
+    dev = await _perangkat(klien, kepala_admin, "C5-HHR")
+    operator = await akun("warehouse", entitas=(KSC,))
+    kepala = {"Authorization": (await sesi(operator))["Authorization"], "X-Device-Key": dev["key"]}
+    return {"kepala": kepala, "operator": operator, **dev}
+
+
+async def _cek_muat(db, *own: str) -> dict:
+    """SO KSC + sesi cek muat terbuka di GUDANG dengan EPC milik dokumen `own`."""
+    so, sid = _id("so"), _id("rvs")
+    await db.sales_orders.insert_one({"id": so, "number": f"SO-{so[-8:]}", "entity_id": KSC})
+    await db.rfid_verify_sessions.insert_one({
+        "id": sid, "kind": "loading_check", "order_id": so, "so_number": f"SO-{so[-8:]}", "print_job_id": None,
+        "owner_entity_id": KSC, "warehouse_id": GUDANG, "status": "open", "scanned_epcs": [], "missing": [], "extra": [],
+        "expected": [{"epc": e, "roll_id": f"roll_{i}", "roll_no": f"R-{i}"} for i, e in enumerate(own)]})
+    return {"so": so, "sid": sid, "doc": f"{so}~{GUDANG}"}
+
+
+def _badan(cm: dict, reads=(), **kw) -> dict:
+    return {"client_batch_id": f"hhr-{uuid.uuid4()}", "kind": "outbound_so", "doc_id": cm["doc"], "session_id": cm["sid"],
+            "reads": [{"epc": e, **({"rssi": r} if r is not None else {})} for e, r in reads], **kw}
+
+
+async def _kirim(klien, hh, badan: dict):
+    r = await klien.post("/api/handheld/batches", headers=hh["kepala"], json=badan)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _sesi(db, sid: str) -> dict:
+    return await db.rfid_verify_sessions.find_one({"id": sid}, {"_id": 0})
+
+
+def _hasil(out: dict) -> dict:
+    return {i["ref"]: i["result"] for i in out["items"]}
+
+
+# ── Profil bawaan & batas ───────────────────────────────────────────────────
+async def test_profil_bawaan_memuat_jangkauan_per_mode(klien, hh):
+    rf = core.DEFAULT_PROFILE["rfid"]
+    assert rf["range"] == RANGE_BAWAAN
+    assert rf["locate_power_dbm"] == 30 and rf["locate_hold_ms"] == 3000
+    r = await klien.get("/api/handheld/device/config", headers={"X-Device-Key": hh["key"]})
+    assert r.status_code == 200, r.text
+    prof = r.json()["profile"]["rfid"]
+    assert prof["range"] == RANGE_BAWAAN and prof["locate_power_dbm"] == 30 and prof["locate_hold_ms"] == 3000
+
+
+async def test_penimpa_parsial_digabung_per_kunci():
+    p = core.profile_of({"handheld_profile": {"rfid": {"power_dbm": 18, "range": {"outbound_so": {"near": 6}}}}})
+    assert p["rfid"]["range"]["outbound_so"] == {**RANGE_BAWAAN["outbound_so"], "near": 6}
+    assert p["rfid"]["range"]["default"] == RANGE_BAWAAN["default"]
+    assert p["rfid"]["power_dbm"] == 18 and p["rfid"]["locate_power_dbm"] == 30
+    assert core.DEFAULT_PROFILE["rfid"]["range"] == RANGE_BAWAAN, "profil bawaan tidak ikut berubah"
+
+
+BURUK = [
+    ({"range": {"outbound_so": {"near": 4}}}, "near"),
+    ({"range": {"outbound_so": {"far": 31}}}, "far"),
+    ({"range": {"default": {"normal": "20"}}}, "normal"),
+    ({"range": {"default": {"normal": True}}}, "normal"),
+    ({"range": {"outbound_so": {"sangat_jauh": 30}}}, "sangat_jauh"),
+    ({"range": {"outbound_so": {"default_preset": "sedang"}}}, "default_preset"),
+    ({"range": {"outbound_so": {"strong_rssi_dbm": -95}}}, "strong_rssi_dbm"),
+    ({"range": {"outbound_so": {"strong_rssi_dbm": -20}}}, "strong_rssi_dbm"),
+    ({"range": {"outbound_so": {"strong_rssi_dbm": "-60"}}}, "strong_rssi_dbm"),
+    ({"range": {"gudang_x": {"near": 8, "normal": 10, "far": 14}}}, "gudang_x"),
+    ({"range": {"putaway_in": {"near": 8}}}, "putaway_in"),
+    ({"range": ["near"]}, "rfid.range"),
+    ({"range": None}, "rfid.range"),
+    ({"range": {"outbound_so": 10}}, "outbound_so"),
+    ({"locate_power_dbm": 31}, "locate_power_dbm"),
+    ({"locate_hold_ms": 499}, "locate_hold_ms"),
+    ({"locate_hold_ms": 10001}, "locate_hold_ms"),
+]
+
+
+@pytest.mark.parametrize("rfid,petunjuk", BURUK, ids=[f"buruk{i}" for i in range(len(BURUK))])
+async def test_set_profile_menolak_di_luar_batas(klien, kepala_admin, hh, db, rfid, petunjuk):
+    r = await klien.put(f"/api/handheld/devices/{hh['id']}/profile", headers=kepala_admin, json={"profile": {"rfid": rfid}})
+    assert r.status_code == 400, r.text
+    det = r.json()["detail"]
+    assert det["code"] == "PROFILE_INVALID" and petunjuk in det["message"], det
+    d = await db.rfid_devices.find_one({"id": hh["id"]}, {"_id": 0, "handheld_profile": 1})
+    assert "range" not in ((d.get("handheld_profile") or {}).get("rfid") or {}), "profil tidak berubah"
+
+
+async def test_set_profile_menerima_radio_lengkap_dan_batas_tepi(klien, kepala_admin):
+    dev = await _perangkat(klien, kepala_admin, "C5-HHR-P")
+    rfid = {"locate_power_dbm": 30, "locate_hold_ms": 500,
+            "range": {"outbound_so": {"near": 5, "normal": 9, "far": 30, "default_preset": "near", "strong_rssi_dbm": -90},
+                      "outbound_sample": {"near": 6, "normal": 8, "far": 12, "strong_rssi_dbm": -30},
+                      "cycle_count": {"near": 20, "normal": 24, "far": 30, "default_preset": "far"}}}
+    r = await klien.put(f"/api/handheld/devices/{dev['id']}/profile", headers=kepala_admin, json={"profile": {"rfid": rfid}})
+    assert r.status_code == 200, r.text
+    rng = r.json()["profile"]["rfid"]["range"]
+    assert rng["outbound_so"] == {"near": 5, "normal": 9, "far": 30, "default_preset": "near", "strong_rssi_dbm": -90}
+    assert rng["default"] == RANGE_BAWAAN["default"], "baris yang tidak diubah tetap bawaan"
+    assert rng["cycle_count"]["default_preset"] == "far"
+    r = await klien.put(f"/api/handheld/devices/{dev['id']}/profile", headers=kepala_admin,
+                        json={"profile": {"rfid": {"locate_hold_ms": 10000}}})
+    assert r.status_code == 200, r.text
+    conf = (await klien.get("/api/handheld/device/config", headers={"X-Device-Key": dev["key"]})).json()
+    assert conf["profile"]["rfid"]["locate_hold_ms"] == 10000 and conf["profile"]["rfid"]["range"] == RANGE_BAWAAN
+
+
+async def test_ambang_kuat_dari_profil_alat():
+    from services import handheld_range as rng
+
+    def dev(rfid):
+        return {"handheld_profile": {"rfid": rfid}}
+    assert rng.strong_threshold({}, "outbound_so") == -60
+    assert rng.strong_threshold({}, "outbound_sample") == -60, "cek muat sampel punya baris sendiri (bawaan −60)"
+    assert rng.strong_threshold(dev({"range": {"outbound_sample": {"strong_rssi_dbm": -70}}}), "outbound_sample") == -70
+    assert rng.strong_threshold(dev({"range": {"outbound_sample": {"strong_rssi_dbm": None},
+                                               "outbound_so": {"strong_rssi_dbm": -64}}}), "outbound_sample") == -64, \
+        "baris sampel tanpa ambang → ambang cek muat SO"
+    assert rng.strong_threshold(dev({"range": {"outbound_so": {"strong_rssi_dbm": None},
+                                               "default": {"strong_rssi_dbm": -66}}}), "outbound_so") == -66
+    assert rng.strong_threshold(dev({"range": {"outbound_so": {"strong_rssi_dbm": None}}}), "outbound_so") is None
+
+
+# ── Batch cek muat ──────────────────────────────────────────────────────────
+async def test_asing_lemah_jadi_roll_di_sekitar_dan_preset_tercatat(klien, hh, db):
+    own, asing = _epc(), _epc()
+    cm = await _cek_muat(db, own)
+    out = await _kirim(klien, hh, _badan(cm, [(own, -75), (asing, -72), (asing, -74)], range_preset="normal", power_dbm=10))
+    assert out["status"] == "accepted", out
+    assert _hasil(out) == {own: "matched"}, "milik dokumen tetap cocok walau lemah; asing lemah bukan 'extra'"
+    assert out["doc"]["extra"] == 0 and out["summary"]["total"] == 1, out
+    assert out["radio"]["nearby"] == [asing] and out["radio"]["strong_rssi_dbm"] == -60, out["radio"]
+    s = await _sesi(db, cm["sid"])
+    assert s["scanned_epcs"] == [own], "roll di sekitar tidak masuk bacaan sesi"
+    assert [(n["epc"], n["rssi"]) for n in s["nearby_reads"]] == [(asing, -72)] and s["nearby_reads"][0]["at"]
+    assert [(x["preset"], x["power_dbm"], x["by"]) for x in s["scan_ranges"]] == [("normal", 10, hh["operator"]["name"])]
+    assert s["scan_ranges"][0]["at"]
+
+
+async def test_asing_kuat_tetap_merah(klien, hh, db):
+    own, kuat, tepat = _epc(), _epc(), _epc()
+    cm = await _cek_muat(db, own)
+    out = await _kirim(klien, hh, _badan(cm, [(own, -50), (kuat, -50), (tepat, -60)], range_preset="far", power_dbm=14))
+    assert _hasil(out) == {own: "matched", kuat: "extra", tepat: "extra"}, "RSSI ≥ ambang = asing (merah)"
+    assert out["doc"]["extra"] == 2 and out["radio"]["nearby"] == []
+    s = await _sesi(db, cm["sid"])
+    assert sorted(s["scanned_epcs"]) == sorted([own, kuat, tepat]) and not s.get("nearby_reads")
+
+
+async def test_bacaan_tanpa_rssi_dianggap_kuat(klien, hh, db):
+    tanpa, campur = _epc(), _epc()
+    cm = await _cek_muat(db, _epc())
+    out = await _kirim(klien, hh, _badan(cm, [(tanpa, None), (campur, -85), (campur, None)], range_preset="near",
+                                         power_dbm=8))
+    assert _hasil(out) == {tanpa: "extra", campur: "extra"}, "tanpa RSSI = kuat (aman)"
+    assert not (await _sesi(db, cm["sid"])).get("nearby_reads")
+
+
+async def test_bacaan_dikeluarkan_tersimpan_beralasan_dan_tidak_dihitung_asing(klien, hh, db):
+    own, own2, dikenal, asing = _epc(), _epc(), _epc(), _epc()
+    roll = _id("roll")
+    await db.inventory_rolls.insert_one({"id": roll, "roll_no": "R-77", "warehouse_id": GUDANG})
+    await db.rfid_tags.insert_one({"id": _id("tag"), "epc": dikenal, "status": "active", "roll_id": roll})
+    cm = await _cek_muat(db, own, own2)
+    out = await _kirim(klien, hh, _badan(cm, [(own, -50), (dikenal, -52)], excluded_reads=[
+        {"epc": dikenal, "rssi": -52, "reason": "nearby"},
+        {"epc": asing.lower(), "rssi": -48, "reason": "other", "note": "Tag rusak di palet sebelah"},
+        {"epc": own2, "rssi": -50, "reason": "removed"}]))
+    assert _hasil(out) == {own: "matched"}, "bacaan yang dikeluarkan bukan bacaan sesi"
+    assert out["doc"]["extra"] == 0 and sorted(out["radio"]["excluded"]) == sorted([dikenal, asing])
+    s = await _sesi(db, cm["sid"])
+    assert s["scanned_epcs"] == [own]
+    ex = {x["epc"]: x for x in s["excluded_reads"]}
+    assert set(ex) == {dikenal, asing}, "EPC milik dokumen tidak pernah dikeluarkan"
+    assert {k: ex[dikenal][k] for k in ("roll_no", "rssi", "reason", "note", "by")} == {
+        "roll_no": "R-77", "rssi": -52, "reason": "nearby", "note": "", "by": hh["operator"]["name"]}
+    assert ex[asing]["roll_no"] == "" and ex[asing]["reason"] == "other" and ex[asing]["note"] == "Tag rusak di palet sebelah"
+    assert ex[dikenal]["at"] and not s.get("scan_ranges"), "tanpa preset/daya → tidak ada catatan jangkauan"
+
+
+@pytest.mark.parametrize("butir", [{"reason": "misread"}, {"reason": "other"}, {"reason": "other", "note": "   "},
+                                   {"reason": "nearby", "note": "x" * 201}],
+                         ids=["misread_lama", "lainnya_tanpa_catatan", "lainnya_catatan_kosong", "catatan_terlalu_panjang"])
+async def test_alasan_dikeluarkan_hanya_enum_spec(klien, hh, db, butir):
+    """Spec §14 butir 3 (pemilik 9 Des): removed | nearby | other — 'Lainnya' wajib bercatatan, catatan ≤ 200."""
+    cm = await _cek_muat(db, _epc())
+    r = await klien.post("/api/handheld/batches", headers=hh["kepala"],
+                         json=_badan(cm, excluded_reads=[{"epc": _epc(), "rssi": -50, **butir}]))
+    assert r.status_code == 422, r.text
+    assert not (await _sesi(db, cm["sid"])).get("excluded_reads")
+
+
+async def test_batch_tanpa_field_baru_perilaku_lama_persis(klien, hh, db):
+    own, asing = _epc(), _epc()
+    cm = await _cek_muat(db, own)
+    badan = _badan(cm, [(own, None), (asing, -40)])
+    out = await _kirim(klien, hh, badan)
+    assert set(out) == KUNCI_HASIL_LAMA, set(out) ^ KUNCI_HASIL_LAMA
+    assert _hasil(out) == {own: "matched", asing: "extra"} and out["doc"]["extra"] == 1
+    s = await _sesi(db, cm["sid"])
+    assert not set(RADIO) & set(s), "sesi tidak mendapat field baru"
+    req = await db.handheld_requests.find_one({"key": badan["client_batch_id"]}, {"_id": 0})
+    assert not {"range_preset", "power_dbm", "excluded_count", "nearby_count"} & set(req)
+
+
+async def test_kirim_ulang_tidak_menggandakan_catatan(klien, hh, db):
+    own, lemah, sekitar, merah = _epc(), _epc(), _epc(), _epc()
+    cm = await _cek_muat(db, own)
+    badan = _badan(cm, [(own, -50), (lemah, -75)], range_preset="near", power_dbm=8,
+                   nearby_reads=[{"epc": sekitar, "rssi": -80}], excluded_reads=[{"epc": merah, "rssi": -50, "reason": "nearby"}])
+
+    async def hitung():
+        s = await _sesi(db, cm["sid"])
+        return tuple(len(s.get(k) or []) for k in RADIO)
+
+    o1 = await _kirim(klien, hh, badan)
+    assert not o1["replay"] and await hitung() == (1, 1, 2)
+    assert sorted(o1["radio"]["nearby"]) == sorted([lemah, sekitar])
+    o2 = await _kirim(klien, hh, badan)
+    assert o2["replay"] and await hitung() == (1, 1, 2)
+    beda = {**badan, "nearby_reads": [{"epc": _epc(), "rssi": -81}]}
+    o3 = await _kirim(klien, hh, beda)
+    assert o3["replay"], "nearby/excluded bukan bagian digest — tidak IDEMPOTENCY_CONFLICT"
+    # Proses mati di tengah → batch diproses ulang: catatan tetap tidak berganda.
+    await db.handheld_requests.update_one({"key": badan["client_batch_id"]}, {"$set": {"status": "processing", "started_ts": 0}})
+    o4 = await _kirim(klien, hh, badan)
+    assert not o4["replay"] and await hitung() == (1, 1, 2)
+    # Batch lain: EPC sekitar yang sama tetap satu; alasan lain untuk EPC yang sama = catatan baru.
+    lain = _badan(cm, [(lemah, -79)], range_preset="normal", power_dbm=10, nearby_reads=[{"epc": sekitar, "rssi": -70}],
+                  excluded_reads=[{"epc": merah, "reason": "nearby"}, {"epc": merah, "reason": "removed"}])
+    await _kirim(klien, hh, lain)
+    assert await hitung() == (2, 2, 2)
+
+
+async def test_ambang_mengikuti_profil_alat_pengirim(klien, kepala_admin, hh, db):
+    asing = _epc()
+    cm = await _cek_muat(db, _epc())
+    r = await klien.put(f"/api/handheld/devices/{hh['id']}/profile", headers=kepala_admin,
+                        json={"profile": {"rfid": {"range": {"outbound_so": {"strong_rssi_dbm": -80}}}}})
+    assert r.status_code == 200, r.text
+    try:
+        out = await _kirim(klien, hh, _badan(cm, [(asing, -72)]))
+        assert _hasil(out) == {asing: "extra"}, "−72 ≥ ambang −80 alat ini → asing kuat"
+    finally:
+        r = await klien.put(f"/api/handheld/devices/{hh['id']}/profile", headers=kepala_admin, json={"profile": {}})
+        assert r.status_code == 200, r.text
+
+
+# ── GET cek muat (web) ──────────────────────────────────────────────────────
+async def test_get_cek_muat_mengembalikan_field_radio(klien, kepala_admin, hh, db):
+    own, lemah, merah = _epc(), _epc(), _epc()
+    cm = await _cek_muat(db, own)
+    await _kirim(klien, hh, _badan(cm, [(own, -50), (lemah, -75)], range_preset="normal", power_dbm=10,
+                                   excluded_reads=[{"epc": merah, "rssi": -55, "reason": "removed"}]))
+    url = f"/api/outbound/so/{cm['so']}/loading-check?warehouse_id={GUDANG}"
+    r = await klien.get(url, headers=kepala_admin)
+    assert r.status_code == 200, r.text
+    buka = r.json()["open_session"]
+    assert [x["preset"] for x in buka["scan_ranges"]] == ["normal"] and [x["epc"] for x in buka["nearby_reads"]] == [lemah]
+    assert [(x["epc"], x["reason"]) for x in buka["excluded_reads"]] == [(merah, "removed")]
+    # Sesi selesai → hasil terakhir membawa bukti radio sesi itu.
+    await db.rfid_verify_sessions.update_one({"id": cm["sid"]}, {"$set": {"status": "completed"}})
+    await db.sales_orders.update_one({"id": cm["so"]}, {"$set": {f"loading_checks.{GUDANG}": {
+        "session_id": cm["sid"], "result": "clean", "warehouse_id": GUDANG, "matched": 1, "expected": 1, "missing": [],
+        "extra": []}}})
+    last = (await klien.get(url, headers=kepala_admin)).json()["last_result"]
+    assert [x["power_dbm"] for x in last["scan_ranges"]] == [10] and [x["epc"] for x in last["nearby_reads"]] == [lemah]
+    assert [x["reason"] for x in last["excluded_reads"]] == ["removed"] and last["result"] == "clean"
+    # Sesi lama tanpa field baru → daftar kosong (bentuk tetap).
+    lama = await _cek_muat(db, _epc())
+    r = await klien.get(f"/api/outbound/so/{lama['so']}/loading-check?warehouse_id={GUDANG}", headers=kepala_admin)
+    assert all(r.json()["open_session"][k] == [] for k in RADIO), r.json()["open_session"]

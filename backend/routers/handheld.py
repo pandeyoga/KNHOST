@@ -8,10 +8,10 @@ Identitas:
 Mutasi idempoten lewat ID klien (`client_batch_id` / `client_request_id`, atau header `Idempotency-Key`).
 """
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 import live_context
 from dependencies import audit, require_permission
@@ -54,6 +54,26 @@ class ReadIn(BaseModel):
     tid: Optional[str] = Field(None, max_length=64)
 
 
+class ExcludedReadIn(BaseModel):
+    """DS-T20 (spec §14 butir 3) — bacaan asing merah yang dikeluarkan operator sebelum kirim: removed = sudah dikeluarkan
+    dari truk · nearby = bacaan nyasar (roll di sekitar, tidak dimuat) · other = lainnya (catatan wajib)."""
+    epc: str = Field(..., max_length=128)
+    rssi: Optional[float] = None
+    reason: Literal["removed", "nearby", "other"]
+    note: str = Field("", max_length=200)
+
+    @model_validator(mode="after")
+    def _catatan_lainnya(self) -> "ExcludedReadIn":
+        if self.reason == "other" and not self.note.strip():
+            raise ValueError("Alasan 'Lainnya' wajib disertai catatan.")
+        return self
+
+
+class NearbyReadIn(BaseModel):
+    epc: str = Field(..., max_length=128)
+    rssi: Optional[float] = None
+
+
 class BatchIn(BaseModel):
     client_batch_id: str = ""
     kind: str
@@ -73,6 +93,11 @@ class BatchIn(BaseModel):
     lines: List[Dict[str, Any]] = Field(default_factory=list, max_length=50)
     bin_id: str = ""
     simulated: bool = False          # radio tiruan perangkat (demo/UAT) — bukti berlabel simulasi, tanpa mutasi stok
+    # DS-T20 (spec §14) — jangkauan yang dipakai + bukti radio; opsional (aplikasi lama tetap jalan), di luar digest.
+    range_preset: Optional[Literal["near", "normal", "far"]] = None
+    power_dbm: Optional[int] = Field(None, ge=0, le=50)
+    excluded_reads: List[ExcludedReadIn] = Field(default_factory=list, max_length=50)
+    nearby_reads: List[NearbyReadIn] = Field(default_factory=list, max_length=200)
 
 
 class RequestIn(BaseModel):

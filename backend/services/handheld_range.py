@@ -1,0 +1,140 @@
+"""DS-T20 — radio C5 per batch (spec §14, K-RFID-12/13/14): jangkauan yang dipakai, roll asing lemah, bacaan dikeluarkan.
+
+Berlaku untuk cek muat (`outbound_so` / `outbound_sample`, sesi `rfid_verify_sessions` kind `loading_check`):
+  * **Asing kuat vs lemah.** Bacaan EPC asing (tidak ada di daftar yang diharapkan) ber-RSSI < `strong_rssi_dbm` profil
+    alat PENGIRIM = "roll di sekitar": tidak dikirim ke sesi sebagai bacaan (tidak dihitung asing, tidak memblokir),
+    dicatat di `nearby_reads`. Pengaman untuk aplikasi lama yang belum memilah sendiri. Bacaan tanpa RSSI = kuat (aman).
+    EPC milik dokumen TIDAK PERNAH dipilah ulang, berapa pun sinyalnya.
+  * **Dikeluarkan dengan alasan.** `excluded_reads` operator (bacaan merah dikeluarkan sebelum kirim) dicatat dengan alasan,
+    nomor roll bila EPC dikenal, siapa & kapan; tidak dihitung asing. EPC milik dokumen tidak bisa dikeluarkan.
+  * **Jangkauan.** `range_preset` + `power_dbm` yang dipakai tercatat di `scan_ranges` sesi (dan di jejak permintaan
+    `handheld_requests` untuk semua jenis tugas).
+Semua ini bukti, bukan efek bisnis: tidak masuk `_digest_body`. Kirim ulang / proses ulang tidak menggandakan catatan
+(`scan_ranges` unik per batch, `nearby_reads` unik per EPC maks. 200, `excluded_reads` unik per EPC+alasan).
+"""
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set
+
+from core_utils import now_iso
+from db import db
+from services.handheld_core import profile_of
+
+LOADING_KINDS = ("outbound_so", "outbound_sample")
+NEARBY_MAX = 200
+EXCLUDED_MAX = 500
+RANGES_MAX = 200
+
+
+def _rssi(v: Any) -> Optional[float]:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def strong_threshold(device: Dict[str, Any], kind: str) -> Optional[float]:
+    """Ambang "kuat" dari profil alat pengirim: baris jenis tugas → baris cek muat SO → `default` → tanpa ambang."""
+    rng = (profile_of(device).get("rfid") or {}).get("range") or {}
+    for row in (kind, "outbound_so", "default"):
+        v = _rssi((rng.get(row) or {}).get("strong_rssi_dbm") if isinstance(rng.get(row), dict) else None)
+        if v is not None:
+            return v
+    return None
+
+
+def meta(body: Dict[str, Any]) -> Dict[str, Any]:
+    """Kolom jejak permintaan — hanya bila batch membawa field radio (batch lama tidak berubah)."""
+    out: Dict[str, Any] = {k: body[k] for k in ("range_preset", "power_dbm") if body.get(k) is not None}
+    for k in ("excluded_reads", "nearby_reads"):
+        if body.get(k):
+            out[k.replace("_reads", "_count")] = len(body[k])
+    return out
+
+
+def split(device: Dict[str, Any], body: Dict[str, Any], reads: List[str], expected: Iterable[str],
+          canon: Callable[[Any], str]) -> Dict[str, Any]:
+    """Pilah bacaan batch cek muat → {reads (dikirim ke sesi), nearby, excluded, strong_rssi_dbm, scan_range}."""
+    kind = body.get("kind")
+    out: Dict[str, Any] = {"reads": reads, "nearby": [], "excluded": [], "strong_rssi_dbm": None, "scan_range": None}
+    if kind not in LOADING_KINDS:
+        return out
+    own: Set[str] = set(expected)
+    if body.get("range_preset") is not None or body.get("power_dbm") is not None:
+        out["scan_range"] = {"preset": body.get("range_preset"), "power_dbm": body.get("power_dbm")}
+    seen: Set[tuple] = set()
+    for x in body.get("excluded_reads") or []:
+        epc, reason = canon(x.get("epc")), x.get("reason")
+        if not epc or epc in own or (epc, reason) in seen:
+            continue
+        seen.add((epc, reason))
+        out["excluded"].append({"epc": epc, "rssi": _rssi(x.get("rssi")), "reason": reason,
+                                "note": str(x.get("note") or "").strip()[:200]})
+    gone = {e["epc"] for e in out["excluded"]}
+    thr = out["strong_rssi_dbm"] = strong_threshold(device, kind)
+    best: Dict[str, Optional[float]] = {}   # RSSI terkuat per EPC; None = ada bacaan tanpa RSSI → kuat
+    for r in body.get("reads") or []:
+        epc, v = canon(r.get("epc")), _rssi(r.get("rssi"))
+        if epc:
+            best[epc] = None if v is None or (epc in best and best[epc] is None) else max(v, best.get(epc, v))
+    kept: List[str] = []
+    for c in reads:
+        if c in gone:
+            continue
+        v = best.get(c)
+        if thr is not None and c not in own and v is not None and v < thr:
+            out["nearby"].append({"epc": c, "rssi": v})
+        else:
+            kept.append(c)
+    have = set(kept) | gone | {n["epc"] for n in out["nearby"]}
+    for x in body.get("nearby_reads") or []:
+        epc = canon(x.get("epc"))
+        if epc and epc not in own and epc not in have:
+            have.add(epc)
+            out["nearby"].append({"epc": epc, "rssi": _rssi(x.get("rssi"))})
+    out["reads"] = kept
+    return out
+
+
+def summary(plan: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Ringkasan untuk jawaban batch; None bila batch tidak membawa/menghasilkan apa pun soal radio (jawaban lama)."""
+    if not (plan["scan_range"] or plan["nearby"] or plan["excluded"]):
+        return None
+    sr = plan["scan_range"] or {}
+    return {"range_preset": sr.get("preset"), "power_dbm": sr.get("power_dbm"), "strong_rssi_dbm": plan["strong_rssi_dbm"],
+            "nearby": [n["epc"] for n in plan["nearby"]], "excluded": [e["epc"] for e in plan["excluded"]]}
+
+
+async def _roll_nos(epcs: List[str]) -> Dict[str, str]:
+    if not epcs:
+        return {}
+    tags: Dict[str, Dict[str, Any]] = {}
+    async for t in db.rfid_tags.find({"epc": {"$in": epcs}}, {"_id": 0, "epc": 1, "status": 1, "roll_id": 1, "roll_no": 1}):
+        if t["epc"] not in tags or t.get("status") == "active":
+            tags[t["epc"]] = t
+    rolls = {r["id"]: r.get("roll_no") or "" async for r in db.inventory_rolls.find(
+        {"id": {"$in": [t.get("roll_id") for t in tags.values() if t.get("roll_id")]}}, {"_id": 0, "id": 1, "roll_no": 1})}
+    return {e: rolls.get(t.get("roll_id")) or t.get("roll_no") or "" for e, t in tags.items()}
+
+
+async def record(sess: Dict[str, Any], plan: Dict[str, Any], body: Dict[str, Any], by: str, device_name: str) -> None:
+    """Simpan bukti radio di sesi. Ditulis SESUDAH bacaan batch diterima sesi; tiap butir bersyarat agar tidak ganda."""
+    coll, sid, now = db.rfid_verify_sessions, sess["id"], now_iso()
+    key = str(body.get("client_batch_id") or "")
+    if plan["scan_range"]:
+        await coll.update_one({"id": sid, "scan_ranges.batch_id": {"$ne": key}}, {"$push": {"scan_ranges": {
+            "$each": [{**plan["scan_range"], "at": now, "by": by, "device_name": device_name, "batch_id": key}],
+            "$slice": -RANGES_MAX}}})
+    known = {(x.get("epc"), x.get("reason")) for x in sess.get("excluded_reads") or []}
+    todo = [e for e in plan["excluded"] if (e["epc"], e["reason"]) not in known]
+    rolls = await _roll_nos([e["epc"] for e in todo])
+    for e in todo:
+        await coll.update_one({"id": sid, "$nor": [{"excluded_reads": {"$elemMatch": {"epc": e["epc"], "reason": e["reason"]}}}]},
+                              {"$push": {"excluded_reads": {"$each": [{**e, "roll_no": rolls.get(e["epc"], ""), "by": by,
+                                                                       "at": now}], "$slice": EXCLUDED_MAX}}})
+    have = {x.get("epc") for x in sess.get("nearby_reads") or []}
+    for n in plan["nearby"]:
+        if len(have) >= NEARBY_MAX:
+            break
+        if n["epc"] in have:
+            continue
+        have.add(n["epc"])
+        await coll.update_one({"id": sid, "nearby_reads.epc": {"$ne": n["epc"]}},
+                              {"$push": {"nearby_reads": {"$each": [{**n, "at": now}], "$slice": NEARBY_MAX}}})
