@@ -35,6 +35,7 @@ public final class DiagnosticsActivity extends BaseActivity {
     private boolean unlocked;
     private boolean running;
     private android.app.AlertDialog busy;
+    private EditText noteField;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -88,6 +89,7 @@ public final class DiagnosticsActivity extends BaseActivity {
         CheckBox withWrite = Ui.check(t, "Sertakan uji TULIS (pakai tag uji cadangan)", false);
         CheckBox restore = Ui.check(t, "Kembalikan EPC asal setelah uji tulis", true);
         CheckBox withBarcode = Ui.check(t, "Sertakan uji barcode (arahkan ke QR/barcode)", true);
+        noteField = Ui.field(t, "Posisi / jarak tag (mis. 2 m) — ikut dicatat di hasil", "", InputType.TYPE_CLASS_TEXT);
         Ui.button(t, "▶  Jalankan semua langkah", true, v -> runSteps("Menjalankan semua langkah uji meja…",
                 r -> r.runAll(withWrite.isChecked(), withBarcode.isChecked(), restore.isChecked())));
         Ui.button(t, "Init SDK ulang", false, v -> { app.setupHardware(); toast("Init radio dijadwalkan."); });
@@ -99,7 +101,11 @@ public final class DiagnosticsActivity extends BaseActivity {
         Ui.button(t, "Daya set/baca ulang", false, v -> runSteps("Mengatur dan membaca ulang daya radio…",
                 r -> one(r.power(new int[]{app.profile.minPower, app.profile.writePowerDbm, app.profile.powerDbm, app.profile.maxPower}))));
         Ui.button(t, "Session set/baca ulang", false, v -> runSteps("Mengatur session radio…", r -> one(r.session())));
-        Ui.button(t, "Cari tag (3 dtk)", false, v -> runSteps("Mencari tag terdekat selama 3 detik…", r -> one(r.locate(3000))));
+        Ui.button(t, "Cari tag (3 dtk)", false, v -> {
+            String tgt = BenchRunner.strongestEpc(steps);   // sasaran = tag terkuat bacaan massal terakhir
+            runSteps(tgt == null ? "Mencari tag terdekat selama 3 detik…" : "Mencari tag …" + tgt.substring(Math.max(0, tgt.length() - 4)) + " selama 3 detik…",
+                    r -> one(r.locate(3000, tgt)));
+        });
         Ui.button(t, "Baterai", false, v -> runSteps("Membaca baterai…", r -> one(r.battery())));
         Ui.button(t, "⇩  Ekspor JSON hasil", false, v -> export());
         keys = Ui.body(t, "Tekan tombol pemicu/samping: kode tombol tampil di sini.");
@@ -117,6 +123,7 @@ public final class DiagnosticsActivity extends BaseActivity {
     private void runSteps(String label, Plan plan) {
         if (running) { toast("Masih berjalan — tunggu sampai selesai."); return; }
         running = true;
+        final String note = noteField == null ? "" : noteField.getText().toString();
         out.setText("⟳ " + label);
         busy = new android.app.AlertDialog.Builder(this).setTitle("Sedang berjalan")
                 .setMessage("⟳ " + label + "\nTahan alat di posisi yang sama sampai selesai.").setCancelable(false).show();
@@ -141,6 +148,7 @@ public final class DiagnosticsActivity extends BaseActivity {
                     Ui.alert(this, "Tidak berjalan", why);
                     return;
                 }
+                for (BenchRunner.Step st : res) BenchRunner.noted(st, note);
                 steps.addAll(res);
                 StringBuilder all = new StringBuilder();
                 for (BenchRunner.Step st : steps) all.append(st.line()).append('\n');

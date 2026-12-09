@@ -19,12 +19,12 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class BenchRunner {
     public static final class Step {
         public final String id, title;
-        public String status = "INFO", detail = "";
+        public String status = "INFO", detail = "", note = "";
         public final JSONObject data = new JSONObject();
         public long ms;
         Step(String id, String title) { this.id = id; this.title = title; }
-        public JSONObject toJson() { return Json.obj("id", id, "title", title, "status", status, "detail", detail, "ms", ms, "data", data); }
-        public String line() { return mark(status) + " " + title + (detail.isEmpty() ? "" : " — " + detail); }
+        public JSONObject toJson() { return Json.obj("id", id, "title", title, "note", note, "status", status, "detail", detail, "ms", ms, "data", data); }
+        public String line() { return mark(status) + " " + title + (note.isEmpty() ? "" : " @ " + note) + (detail.isEmpty() ? "" : " — " + detail); }
         static String mark(String s) { return "PASS".equals(s) ? "✓" : "FAIL".equals(s) ? "✕" : "SKIP".equals(s) ? "–" : "i"; }
     }
 
@@ -215,11 +215,29 @@ public final class BenchRunner {
         return timed(s, t0);
     }
 
-    public Step locate(long ms) {
+    /** Catatan posisi/jarak operator (kalibrasi) → baris "… @ 2 m" dan kolom {@code note} di ekspor. */
+    public static Step noted(Step s, String note) { s.note = note == null ? "" : note.trim(); return s; }
+
+    /** EPC terkuat dari langkah baca massal terakhir (sasaran cari tag), atau null. */
+    public static String strongestEpc(List<Step> steps) {
+        for (int i = steps.size() - 1; i >= 0; i--) {
+            Step st = steps.get(i);
+            if (!"inventory".equals(st.id)) continue;
+            JSONArray tags = st.data.optJSONArray("tags");
+            if (tags != null && tags.length() > 0) return tags.optJSONObject(0).optString("epc", null);
+        }
+        return null;
+    }
+
+    public Step locate(long ms) { return locate(ms, null); }
+
+    /** {@code target} = EPC sasaran (mis. tag terkuat bacaan massal terakhir); null → baca tunggal tag terdekat. Uji alat
+     *  9 Des: di 4–6 m baca tunggal gagal sehingga cari tag selalu "tidak ada tag sasaran". */
+    public Step locate(long ms, String target) {
         Step s = new Step("locate", "Cari tag (nilai relatif 0–100)");
         if (!hw.ready()) { s.status = "SKIP"; s.detail = "SDK belum siap"; return s; }
-        String[] one = hw.readSingle();
-        if (one == null) { s.status = "SKIP"; s.detail = "tidak ada tag sasaran"; return s; }
+        String[] one = target != null && !target.isEmpty() ? new String[]{target} : hw.readSingle();
+        if (one == null) { s.status = "SKIP"; s.detail = "tidak ada tag sasaran — tekan Baca 5 detik dulu di dekat tag"; return s; }
         JSONArray vals = new JSONArray();
         long t0 = System.currentTimeMillis();
         boolean ok = hw.startLocate(one[0], (v, valid) -> { synchronized (vals) { if (vals.length() < 200) vals.put(Json.obj("v", v, "valid", valid)); } });

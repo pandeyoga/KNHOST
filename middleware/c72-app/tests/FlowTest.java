@@ -103,6 +103,15 @@ public final class FlowTest {
         BenchRunner.Step loc = new BenchRunner(hw, p, NO_SLEEP).locate(1000);
         check("PASS".equals(loc.status) && loc.detail.contains("tertinggi"),
                 "uji meja: baris hasil cari tag menyebut nilai tertinggi — " + loc.line());
+        // Uji alat 9 Des: di 4–6 m baca tunggal gagal → "tidak ada tag sasaran". Sasaran = tag terkuat bacaan massal terakhir.
+        SimulatedHardware far = new SimulatedHardware(false);
+        far.add("E2000000000000000000DD09", -60);
+        BenchRunner farRunner = new BenchRunner(far, p, NO_SLEEP);
+        farRunner.init();
+        BenchRunner.Step locFar = farRunner.locate(1000, "E2000000000000000000DD09");
+        check("PASS".equals(locFar.status) && locFar.detail.contains("…DD09"), "uji meja: cari tag memakai sasaran dari bacaan massal — " + locFar.line());
+        BenchRunner.Step noted = BenchRunner.noted(new BenchRunner(far, p, NO_SLEEP).battery(), "2 m");
+        check(noted.line().contains("@ 2 m") && "2 m".equals(noted.toJson().optString("note")), "uji meja: catatan posisi/jarak ikut di baris & ekspor — " + noted.line());
         hw.initOk = false;
         check("FAIL".equals(new BenchRunner(hw, p, NO_SLEEP).init().status), "uji meja: init SDK gagal dilaporkan FAIL (bukan diam)");
     }
