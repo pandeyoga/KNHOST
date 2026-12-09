@@ -451,22 +451,33 @@ async def test_selesai_tanpa_pengecualian_jumlah_nol(klien, hh, db):
 
 
 # ── T20-6: jenis lain ───────────────────────────────────────────────────────
-async def test_opname_tidak_dipilah_ambang(klien, hh, db):
+async def test_opname_tidak_dipilah_ambang(klien, kepala_admin, hh, db):
     """Opname (`cycle_count`): ambang sinyal kuat tidak berlaku — bacaan lemah tetap bacaan sesi, tanpa kunci `radio`, sesi
-    tanpa bukti radio; preset & daya tetap tercatat di jejak permintaan."""
+    tanpa bukti radio; preset & daya tetap tercatat di jejak permintaan. DS-FR4 (ulasan ulang M2): profil alat MEMBAWA ambang
+    −60 di baris `cycle_count` dan `default`, jadi bacaan −89 hanya tetap bacaan karena opname memang tidak dipilah."""
+    from services import handheld_range as radio
     own, lemah, sid = _epc(), _epc(), _id("rvs")
-    await db.rfid_verify_sessions.insert_one({"id": sid, "kind": "cycle_count", "warehouse_id": GUDANG, "owner_entity_id": KSC,
-                                              "status": "open", "expected": [{"epc": own, "roll_id": "roll_cc", "roll_no": "R-CC"}],
-                                              "scanned_epcs": []})
-    badan = {"client_batch_id": f"hhr-{uuid.uuid4()}", "kind": "cycle_count", "doc_id": GUDANG, "session_id": sid,
-             "reads": [{"epc": own, "rssi": -88}, {"epc": lemah, "rssi": -89}], "range_preset": "far", "power_dbm": 30,
-             "nearby_reads": [{"epc": _epc(), "rssi": -80}]}
-    out = await _kirim(klien, hh, badan)
-    assert _hasil(out) == {own: "matched", lemah: "extra"} and "radio" not in out, out
-    s = await _sesi(db, sid)
-    assert sorted(s["scanned_epcs"]) == sorted([own, lemah]) and not set(RADIO) & set(s)
-    req = await db.handheld_requests.find_one({"key": badan["client_batch_id"]}, {"_id": 0})
-    assert (req["range_preset"], req["power_dbm"]) == ("far", 30)
+    r = await klien.put(f"/api/handheld/devices/{hh['id']}/profile", headers=kepala_admin, json={"profile": {"rfid": {"range": {
+        "default": {"strong_rssi_dbm": -60}, "cycle_count": {"strong_rssi_dbm": -60}}}}})
+    assert r.status_code == 200, r.text
+    try:
+        alat = await db.rfid_devices.find_one({"id": hh["id"]}, {"_id": 0})
+        assert radio.strong_threshold(alat, "cycle_count") == -60, "ambang opname eksplisit di profil uji"
+        await db.rfid_verify_sessions.insert_one({"id": sid, "kind": "cycle_count", "warehouse_id": GUDANG, "owner_entity_id": KSC,
+                                                  "status": "open", "expected": [{"epc": own, "roll_id": "roll_cc", "roll_no": "R-CC"}],
+                                                  "scanned_epcs": []})
+        badan = {"client_batch_id": f"hhr-{uuid.uuid4()}", "kind": "cycle_count", "doc_id": GUDANG, "session_id": sid,
+                 "reads": [{"epc": own, "rssi": -88}, {"epc": lemah, "rssi": -89}], "range_preset": "far", "power_dbm": 30,
+                 "nearby_reads": [{"epc": _epc(), "rssi": -80}]}
+        out = await _kirim(klien, hh, badan)
+        assert _hasil(out) == {own: "matched", lemah: "extra"} and "radio" not in out, out
+        s = await _sesi(db, sid)
+        assert sorted(s["scanned_epcs"]) == sorted([own, lemah]) and not set(RADIO) & set(s)
+        req = await db.handheld_requests.find_one({"key": badan["client_batch_id"]}, {"_id": 0})
+        assert (req["range_preset"], req["power_dbm"]) == ("far", 30)
+    finally:
+        r = await klien.put(f"/api/handheld/devices/{hh['id']}/profile", headers=kepala_admin, json={"profile": {}})
+        assert r.status_code == 200, r.text
 
 
 async def test_cek_muat_sampel_memilah_asing_lemah(klien, hh, db):
