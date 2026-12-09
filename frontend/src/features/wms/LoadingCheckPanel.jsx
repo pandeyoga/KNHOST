@@ -10,7 +10,7 @@ import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) �
 import { canCurrent } from "../../config/roles";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
-import LoadingCheckRadio from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
+import LoadingCheckRadio, { excludedCount } from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
 
 export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   const [session, setSession] = useState(null);
@@ -30,6 +30,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   const [gateReason, setGateReason] = useState("");   // FIX-3b (RFID-12) — reader OUT tidak sehat → cek muat wajib
   const [cancelReason, setCancelReason] = useState("");
   const [simMsg, setSimMsg] = useState("");
+  const [exOpen, setExOpen] = useState(false);   // DS-FR3 (I2) — rincian bacaan yang dikeluarkan operator C5
   const whParams = warehouseId ? { params: { warehouse_id: warehouseId } } : {};
 
   // DS-T9 — giliran muat: jawaban status lama (mis. muat ulang seketika yang berangkat sebelum aksi) tidak menimpa sesi.
@@ -101,6 +102,12 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   });
   const untagged = session?.untagged || [];
   const resolved = new Set(session?.untagged_resolved || []);
+  // DS-FR3 (ulasan akhir I2) — "bersih" karena operator mengeluarkan bacaan merah terbaca beda dari bersih murni.
+  const exLast = lastResult ? excludedCount(lastResult) : 0;
+  const exWh = byWarehouse.reduce((n, w) => n + (Number(w.excluded_count) || 0), 0);
+  const exBtn = exLast > 0 && (
+    <button type="button" data-testid="lc-last-excluded" aria-expanded={exOpen} onClick={() => setExOpen((v) => !v)}
+      className="link-button">· {exLast} dikeluarkan operator</button>);
 
   if (!orderId) return null;
   return (
@@ -112,6 +119,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
         <p data-testid="lc-by-warehouse" className="text-[10.5px] text-[#6B6B73]">
           {/* Trial 22 Okt (B5) — hasil simulasi sah selama mode simulasi aktif (sama dengan gerbang kirim di server). */}
           Progres per pengiriman: {byWarehouse.filter((w) => ["clean", "override", ...(simMode ? ["simulated"] : [])].includes(w.result)).length}/{byWarehouse.length} gudang lolos check
+          {exWh > 0 ? ` · ${exWh} dikeluarkan operator` : ""}
         </p>
       )}
       {gateOut && (
@@ -144,7 +152,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
             : lastResult.result === "override" ? "bg-[#FFF4E5] text-[#8C4A00]" : "bg-[#FBE9E7] text-[#C0341D]"}`}>
           {["clean", "override"].includes(lastResult.result) ? <CheckCircle size={12} /> : <AlertTriangle size={12} />}
           {lastResult.result === "clean"
-            ? `BERSIH — ${lastResult.matched}/${lastResult.expected} cocok. Dispatch dibuka selama roll tidak berubah.`
+            ? <span>BERSIH {exBtn}{exBtn ? " " : ""}— {lastResult.matched}/{lastResult.expected} cocok. Dispatch dibuka selama roll tidak berubah.</span>
             : lastResult.result === "override"
               ? `OVERRIDE oleh ${lastResult.by}: ${lastResult.reason} — berlaku untuk ${lastResult.manifest?.length || 0} roll saat ini.`
               : lastResult.result === "manual_unverified"
@@ -153,11 +161,11 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
                 ? (simMode && !(lastResult.missing?.length || lastResult.extra?.length || lastResult.untagged_unresolved?.length)
                   ? `SIMULASI (mode UAT) — ${lastResult.matched}/${lastResult.expected} cocok; dianggap sah, dispatch dibuka.`
                   : "SIMULASI — bukan bukti fisik, dispatch DIBLOKIR. Ulangi dengan scan nyata atau override berizin.")
-                : `ADA SELISIH (missing ${lastResult.missing?.length || 0}, extra ${lastResult.extra?.length || 0}, tanpa tag ${lastResult.untagged_unresolved?.length || 0}) — dispatch DIBLOKIR, ulangi check.`}
+                : <span>ADA SELISIH (missing {lastResult.missing?.length || 0}, extra {lastResult.extra?.length || 0}, tanpa tag {lastResult.untagged_unresolved?.length || 0}) {exBtn}{exBtn ? " " : ""}— dispatch DIBLOKIR, ulangi check.</span>}
         </div>
       )}
 
-      <LoadingCheckRadio data={session || lastResult} />
+      <LoadingCheckRadio data={session || lastResult} {...(!session && lastResult ? { open: exOpen, onToggle: () => setExOpen((v) => !v) } : {})} />
 
       <ScanHistory log={session ? session.scan_log || [] : lastLog} />
 

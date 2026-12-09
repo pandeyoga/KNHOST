@@ -77,6 +77,7 @@ export const AUDIT_ACTION_LABEL = {
   outbound_scan_pick: "Scan ambil barang keluar", outbound_dispatched: "Barang keluar diberangkatkan",
   inbound_scan_label: "Label penerimaan dicetak", grn_manual_entry: "Penerimaan dicatat manual",
   sample_cut: "Sample dipotong", cutting_handoff: "Hasil potong diserahkan", loading_check_override: "Cek muat dikecualikan",
+  loading_check_read_excluded: "Bacaan cek muat dikeluarkan operator C5",   // DS-FR3 (ulasan akhir I2)
   rfid_simulated_tags: "Tag RFID simulasi dibuat", ai_tool_run_report: "Laporan alat AI dijalankan",
   catalogue_soft_changed: "Katalog diubah", sales_target_set: "Target penjualan ditetapkan",
   pr_realized_po: "PR direalisasi jadi PO", pr_realized_makloon: "PR direalisasi jadi makloon",

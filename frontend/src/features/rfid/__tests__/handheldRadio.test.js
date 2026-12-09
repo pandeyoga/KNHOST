@@ -139,10 +139,43 @@ describe("Hasil cek muat", () => {
   test("menampilkan jangkauan, alasan 'Roll di sekitar, tidak dimuat', dan jumlah roll di sekitar", async () => {
     await mount(<LoadingCheckPanel orderId="so1" soNumber="SO-1" />);
     expect(q("lc-radio-range").textContent).toContain("Normal · 10 dBm");
+    expect(q("lc-radio-excluded").textContent).toContain("Dikeluarkan operator (2)");
+    expect(q("lc-radio-excluded-list")).toBeNull();   // DS-FR3 (I2) — rincian saat diperluas
+    await act(async () => { q("lc-radio-excluded-toggle").click(); });
     expect(q("lc-radio-excluded").textContent).toContain("R-77");
     expect(q("lc-radio-excluded").textContent).toContain("Bacaan nyasar — roll di sekitar, tidak dimuat");
     expect(q("lc-radio-excluded").textContent).toContain("Sudah dikeluarkan dari truk");
     expect(q("lc-radio-excluded").textContent).toContain("Budi");
     expect(q("lc-radio-nearby").textContent).toContain("2 roll di sekitar");
+  });
+
+  // DS-FR3 (ulasan akhir I2) — hasil tersimpan yang menentukan boleh kirim menyebut pengecualian operator C5.
+  const BERSIH = (extra = {}) => ({ open_session: null, by_warehouse: [
+    { warehouse_id: "wh1", result: "clean", matched: 3, expected: 3, excluded_count: 1, nearby_count: 2 },
+    { warehouse_id: "wh2", result: "with_issues", matched: 1, expected: 2, excluded_count: 0, nearby_count: 0 }],
+  last_result: { result: "clean", matched: 3, expected: 3, missing: [], extra: [], excluded_count: 1, nearby_count: 2,
+    excluded: [{ epc: "E9", roll_no: "R-90", reason: "removed", note: "", by: "Budi", at: "2026-12-09T10:05:00+07:00",
+      device_name: "C5 Gudang A" }], scan_ranges: [], excluded_reads: [], nearby_reads: [], ...extra } });
+  const muat = (data) => mockGet.mockImplementation((url) => (url.startsWith("/api/outbound/so/") ? ok(data) : ok({})));
+
+  test("BERSIH · N dikeluarkan operator; rincian (roll, alasan, siapa, kapan, alat) saat diklik; by_warehouse", async () => {
+    muat(BERSIH());
+    await mount(<LoadingCheckPanel orderId="so1" soNumber="SO-1" warehouseId="wh1" />);
+    expect(q("lc-last-result").textContent).toContain("BERSIH · 1 dikeluarkan operator — 3/3 cocok");
+    expect(q("lc-radio-excluded-list")).toBeNull();
+    await act(async () => { q("lc-last-excluded").click(); });
+    const rincian = q("lc-radio-excluded-list").textContent;
+    for (const t of ["R-90", "Sudah dikeluarkan dari truk", "Budi", "C5 Gudang A"]) expect(rincian).toContain(t);
+    expect(q("lc-last-excluded").getAttribute("aria-expanded")).toBe("true");
+    expect(q("lc-radio-nearby").textContent).toContain("2 roll di sekitar");
+    expect(q("lc-by-warehouse").textContent).toContain("1/2 gudang lolos check · 1 dikeluarkan operator");
+  });
+
+  test("hasil bersih tanpa pengecualian: teks lama, tanpa tombol rincian", async () => {
+    muat(BERSIH({ excluded_count: 0, nearby_count: 0, excluded: [] }));
+    await mount(<LoadingCheckPanel orderId="so1" soNumber="SO-1" warehouseId="wh1" />);
+    expect(q("lc-last-result").textContent).toContain("BERSIH — 3/3 cocok");
+    expect(q("lc-last-excluded")).toBeNull();
+    expect(q("lc-radio")).toBeNull();
   });
 });
