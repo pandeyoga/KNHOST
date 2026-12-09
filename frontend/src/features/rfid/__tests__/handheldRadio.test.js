@@ -1,0 +1,132 @@
+// DS-T21 — layar "Radio C5" (spec §14): modal profil radio per jenis tugas + hasil cek muat (bacaan dikeluarkan).
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import HandheldRadioModal from "../HandheldRadioModal";
+import RfidDevicesView from "../RfidDevicesView";
+import LoadingCheckPanel from "../../wms/LoadingCheckPanel";
+
+const mockGet = jest.fn();
+const mockPut = jest.fn();
+let mockBoleh = true;
+jest.mock("../../../services/apiClient", () => ({
+  __esModule: true,
+  default: { get: (...a) => mockGet(...a), post: jest.fn(), put: (...a) => mockPut(...a), patch: jest.fn(), delete: jest.fn(),
+    defaults: { headers: { common: { "X-Entity-Id": "ent_ksc" } } } },
+  API: "/api",
+  setLocationScope: () => {},
+}));
+jest.mock("../../../services/live/liveClient", () => ({
+  __esModule: true,
+  liveClient: { status: "off", subscribe: () => () => {}, onStatus: () => () => {}, emit: () => {} },
+}));
+jest.mock("../../../config/roles", () => ({
+  ...jest.requireActual("../../../config/roles"),
+  canCurrent: (modul, aksi) => (modul === "rfid_device" && aksi === "configure" ? mockBoleh : true),
+}));
+jest.mock("../../../components/ExportMenu", () => () => null);
+jest.mock("../../../components/KNSelect", () => ({ value, onValueChange, options = [], "data-testid": tid }) => (
+  <select data-testid={tid} value={value ?? ""} onChange={(e) => onValueChange?.(e.target.value)}>
+    <option value="" />{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+  </select>
+));
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const ok = (data) => Promise.resolve({ data, headers: {} });
+const HH = { id: "hh1", code: "C5-01", name: "C5 Gudang", type: "handheld", enabled: true, status: "online",
+  profile_overrides: { trigger: { mode: "hold" }, rfid: { power_dbm: 18 } } };
+let mounted = [];
+const flush = async (n = 10) => { for (let i = 0; i < n; i += 1) await act(async () => {}); };
+async function mount(el) {
+  const host = document.createElement("div"); document.body.appendChild(host);
+  const root = createRoot(host);
+  await act(async () => { root.render(el); }); await flush();
+  mounted.push({ host, root }); return host;
+}
+const q = (id) => document.querySelector(`[data-testid="${id}"]`);
+async function ketik(id, nilai) {
+  const el = q(id);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, nilai);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+beforeEach(() => {
+  mockGet.mockReset(); mockPut.mockReset(); mockBoleh = true;
+  mockPut.mockResolvedValue({ data: {} });
+  mockGet.mockImplementation((url) => {
+    if (url === "/api/warehouses") return ok([]);
+    if (url === "/api/handheld/devices") return ok({ devices: [HH] });
+    if (url === "/api/rfid/devices") return ok({ devices: [{ id: "hh1", code: "C5-01", name: "C5", type: "handheld", enabled: true, status: "online" }] });
+    if (url.startsWith("/api/outbound/so/")) return ok({ open_session: null, last_result: {
+      result: "blocked", matched: 2, expected: 3, missing: ["x"], extra: [],
+      scan_ranges: [{ preset: "normal", power_dbm: 10, at: "2026-12-09T10:00:00+07:00", by: "Budi" }],
+      excluded_reads: [{ epc: "E1", roll_no: "R-77", rssi: -50, reason: "nearby", note: "", by: "Budi", at: "2026-12-09T10:01:00+07:00" }],
+      nearby_reads: [{ epc: "E2", rssi: -75 }, { epc: "E3", rssi: -80 }] } });
+    return ok({});
+  });
+});
+afterEach(async () => {
+  for (const m of mounted) { await act(async () => { m.root.unmount(); }); m.host.remove(); }
+  mounted = [];
+});
+
+describe("Modal Radio C5", () => {
+  const buka = () => mount(<HandheldRadioModal device={HH} open onClose={() => {}} onSaved={() => {}} />);
+
+  test("memuat profil, mengubah outbound_so.normal ke 12 → PUT berisi nilai itu; kunci lain tetap", async () => {
+    await buka();
+    expect(q("radio-outbound_so-normal").value).toBe("10");
+    expect(q("radio-outbound_so-strong").value).toBe("-60");
+    expect(q("handheld-radio-help").textContent).toContain("±6 dB");
+    await ketik("radio-outbound_so-normal", "12");
+    await act(async () => { q("handheld-radio-save").click(); }); await flush();
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    const [url, body] = mockPut.mock.calls[0];
+    expect(url).toBe("/api/handheld/devices/hh1/profile");
+    expect(body.profile.rfid.range.outbound_so.normal).toBe(12);
+    expect(body.profile.rfid.range.outbound_so.strong_rssi_dbm).toBe(-60);
+    expect(body.profile.rfid.power_dbm).toBe(18);          // kunci tak dikenal layar ini tetap
+    expect(body.profile.trigger).toEqual({ mode: "hold" });
+  });
+
+  test("nilai di luar 5–30 ditolak di layar dengan pesan, tanpa PUT", async () => {
+    await buka();
+    await ketik("radio-outbound_so-normal", "31");
+    expect(q("radio-outbound_so-normal-err").textContent).toContain("5–30");
+    await act(async () => { q("handheld-radio-save").click(); }); await flush();
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  test("ambang sinyal kuat & jeda tahan dibatasi", async () => {
+    await buka();
+    await ketik("radio-outbound_so-strong", "-20");
+    await ketik("radio-locate-hold", "100");
+    expect(q("radio-outbound_so-strong-err")).not.toBeNull();
+    expect(q("radio-locate-hold-err").textContent).toContain("500");
+    await act(async () => { q("handheld-radio-save").click(); }); await flush();
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+});
+
+describe("Tombol Radio di daftar perangkat", () => {
+  test("terlihat untuk izin rfid_device.configure", async () => {
+    await mount(<RfidDevicesView currentUser={{ role: "admin" }} embedded />);
+    expect(q("rfid-radio-hh1")).not.toBeNull();
+  });
+  test("tidak terlihat tanpa izin", async () => {
+    mockBoleh = false;
+    await mount(<RfidDevicesView currentUser={{ role: "admin" }} embedded />);
+    expect(q("rfid-radio-hh1")).toBeNull();
+  });
+});
+
+describe("Hasil cek muat", () => {
+  test("menampilkan jangkauan, alasan 'Roll di sekitar, tidak dimuat', dan jumlah roll di sekitar", async () => {
+    await mount(<LoadingCheckPanel orderId="so1" soNumber="SO-1" />);
+    expect(q("lc-radio-range").textContent).toContain("Normal · 10 dBm");
+    expect(q("lc-radio-excluded").textContent).toContain("R-77");
+    expect(q("lc-radio-excluded").textContent).toContain("Roll di sekitar, tidak dimuat");
+    expect(q("lc-radio-excluded").textContent).toContain("Budi");
+    expect(q("lc-radio-nearby").textContent).toContain("2 roll di sekitar");
+  });
+});

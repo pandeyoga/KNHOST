@@ -13,6 +13,8 @@ import ErrorNotice from "../../components/ErrorNotice";
 import FormModal from "../../components/FormModal";
 import DetailModal from "../../components/DetailModal";
 import U300Operations from "./U300Operations";
+import HandheldRadioModal from "./HandheldRadioModal";   // DS-T21 — layar Radio C5
+import { canCurrent } from "../../config/roles";
 import { PageHeader } from "../../components/ListPageParts";
 import axios, { API } from "../../services/apiClient";
 import { askConfirm } from "../../services/confirmService";
@@ -38,6 +40,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
   const [devices, setDevices] = useState([]);
   const [devMeta, setDevMeta] = useState(null);   // FIX-7 — jumlah sungguhan (badan respons server)
   const [simMode, setSimMode] = useState(false);   // FIX-3a (K-B3b-09) — detak manual hanya di mode simulasi RFID
+  const [radioDevice, setRadioDevice] = useState(null);   // DS-T21 — layar Radio C5 (handheld)
   const [readerDevice, setReaderDevice] = useState(null); // PREP-D1 — panel Integrasi U300 (pop-up rincian)
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -240,6 +243,9 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
         {readerDevice && <U300Operations device={readerDevice} isAdmin={isAdmin} />}
       </DetailModal>
 
+      <HandheldRadioModal device={radioDevice} open={!!radioDevice} onClose={() => setRadioDevice(null)}
+        onSaved={() => { flash("Profil radio disimpan."); load({ quiet: true }); }} />
+
       <SectionCard title="Daftar Perangkat" right={
         <ExportMenu dataset="rfid_devices" label="perangkat-rfid" testId="rfid-devices-export"
           filters={[whId && ["warehouse_id", "eq", whId]]} />}>
@@ -266,6 +272,12 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
                         className="mt-2 flex items-center gap-1 rounded-lg border border-[#EFF0F2] px-2 py-1 text-[11px] font-semibold text-[#5856D6] hover:bg-[#EEEEFB]">
                         <RadioTower size={12} /> Integrasi reader U300
                         {d.protocol === "v2" && <Pill color="purple">V2</Pill>}
+                      </button>
+                    )}
+                    {d.type === "handheld" && canCurrent("rfid_device", "configure") && (
+                      <button type="button" data-testid={`rfid-radio-${d.id}`} onClick={() => setRadioDevice(d)}
+                        className="secondary-button mt-2 flex items-center gap-1">
+                        <RadioTower size={12} /> Radio
                       </button>
                     )}
                     {isAdmin && (

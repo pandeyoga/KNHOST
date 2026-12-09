@@ -10,6 +10,7 @@ import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) �
 import { canCurrent } from "../../config/roles";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
+import LoadingCheckRadio from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
 
 export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
   const [session, setSession] = useState(null);
@@ -155,6 +156,8 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId }) => {
                 : `ADA SELISIH (missing ${lastResult.missing?.length || 0}, extra ${lastResult.extra?.length || 0}, tanpa tag ${lastResult.untagged_unresolved?.length || 0}) — dispatch DIBLOKIR, ulangi check.`}
         </div>
       )}
+
+      <LoadingCheckRadio data={session || lastResult} />
 
       <ScanHistory log={session ? session.scan_log || [] : lastLog} />
 
