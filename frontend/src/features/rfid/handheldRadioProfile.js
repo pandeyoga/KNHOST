@@ -12,14 +12,16 @@ export const JOB_KINDS = [
   ["cycle_count", "Stock Opname RFID"], ["print_verify", "Verifikasi cetak"], ["registration", "Daftar Awal"],
 ];
 
-export const EXCLUDE_REASON = { nearby: "Roll di sekitar, tidak dimuat", misread: "Salah baca", other: "Lainnya" };
+export const EXCLUDE_REASON = { removed: "Sudah dikeluarkan dari truk", nearby: "Bacaan nyasar — roll di sekitar, tidak dimuat", other: "Lainnya" };
 
 // Titik awal (sama dengan bawaan server) — dipakai bila perangkat belum membawa profil gabungan.
 export const FALLBACK_RFID = {
   min_power_dbm: 5, max_power_dbm: 30, write_power_dbm: 10, locate_power_dbm: 30, locate_hold_ms: 3000,
   range: {
-    default: { near: 14, normal: 20, far: 26, default_preset: "normal" },
-    outbound_so: { near: 8, normal: 10, far: 14, default_preset: "normal", strong_rssi_dbm: -60 },
+    default: { near: 14, normal: 20, far: 30, default_preset: "normal" },
+    outbound_so: { near: 8, normal: 10, far: 14, default_preset: "near", strong_rssi_dbm: -60 },
+    outbound_sample: { near: 8, normal: 10, far: 14, default_preset: "near", strong_rssi_dbm: -60 },
+    cycle_count: { near: 14, normal: 20, far: 30, default_preset: "far" },
   },
 };
 export const STRONG_RSSI = [-90, -30];
@@ -42,7 +44,7 @@ export function formFromDevice(device) {
     const base = r || rf.range.default;
     rows[kind] = { near: String(base.near), normal: String(base.normal), far: String(base.far),
       default_preset: base.default_preset || "normal",
-      strong_rssi_dbm: kind === "outbound_so" ? String(base.strong_rssi_dbm ?? -60) : undefined };
+      strong_rssi_dbm: base.strong_rssi_dbm !== undefined && r ? String(base.strong_rssi_dbm) : undefined };
   });
   return { rows, locate_power_dbm: String(rf.locate_power_dbm), locate_hold_ms: String(rf.locate_hold_ms),
     write_power_dbm: String(rf.write_power_dbm) };

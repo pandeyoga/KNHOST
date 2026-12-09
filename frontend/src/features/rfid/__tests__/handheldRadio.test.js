@@ -60,7 +60,8 @@ beforeEach(() => {
     if (url.startsWith("/api/outbound/so/")) return ok({ open_session: null, last_result: {
       result: "blocked", matched: 2, expected: 3, missing: ["x"], extra: [],
       scan_ranges: [{ preset: "normal", power_dbm: 10, at: "2026-12-09T10:00:00+07:00", by: "Budi" }],
-      excluded_reads: [{ epc: "E1", roll_no: "R-77", rssi: -50, reason: "nearby", note: "", by: "Budi", at: "2026-12-09T10:01:00+07:00" }],
+      excluded_reads: [{ epc: "E1", roll_no: "R-77", rssi: -50, reason: "nearby", note: "", by: "Budi", at: "2026-12-09T10:01:00+07:00" },
+        { epc: "E4", roll_no: "R-78", rssi: -48, reason: "removed", note: "", by: "Budi", at: "2026-12-09T10:02:00+07:00" }],
       nearby_reads: [{ epc: "E2", rssi: -75 }, { epc: "E3", rssi: -80 }] } });
     return ok({});
   });
@@ -87,6 +88,20 @@ describe("Modal Radio C5", () => {
     expect(body.profile.rfid.range.outbound_so.strong_rssi_dbm).toBe(-60);
     expect(body.profile.rfid.power_dbm).toBe(18);          // kunci tak dikenal layar ini tetap
     expect(body.profile.trigger).toEqual({ mode: "hold" });
+  });
+
+  test("tanpa `profile` dari server: preset bawaan per jenis tugas mengikuti spec §14", async () => {
+    mockGet.mockImplementation((url) => (url === "/api/handheld/devices"
+      ? ok({ devices: [{ id: "hh1", code: "C5-01", type: "handheld" }] }) : ok({})));
+    await buka();
+    const bawaan = (k) => q(`radio-${k}-default`).value;
+    expect([bawaan("default"), bawaan("outbound_so"), bawaan("outbound_sample"), bawaan("cycle_count")])
+      .toEqual(["normal", "near", "near", "far"]);
+    expect(q("radio-default-far").value).toBe("30");
+    expect(q("radio-cycle_count-far").value).toBe("30");
+    expect(q("radio-outbound_sample-strong").value).toBe("-60");
+    expect(q("radio-locate-power").value).toBe("30");
+    expect(q("radio-locate-hold").value).toBe("3000");
   });
 
   test("nilai di luar 5–30 ditolak di layar dengan pesan, tanpa PUT", async () => {
@@ -125,7 +140,8 @@ describe("Hasil cek muat", () => {
     await mount(<LoadingCheckPanel orderId="so1" soNumber="SO-1" />);
     expect(q("lc-radio-range").textContent).toContain("Normal · 10 dBm");
     expect(q("lc-radio-excluded").textContent).toContain("R-77");
-    expect(q("lc-radio-excluded").textContent).toContain("Roll di sekitar, tidak dimuat");
+    expect(q("lc-radio-excluded").textContent).toContain("Bacaan nyasar — roll di sekitar, tidak dimuat");
+    expect(q("lc-radio-excluded").textContent).toContain("Sudah dikeluarkan dari truk");
     expect(q("lc-radio-excluded").textContent).toContain("Budi");
     expect(q("lc-radio-nearby").textContent).toContain("2 roll di sekitar");
   });
