@@ -1,0 +1,185 @@
+package id.kainnusantara.handheld.core;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Bacaan bukan-dokumen saat cek muat (K-RFID-12, spec §14 butir 2–3):
+ * <ul>
+ *   <li>roll asing KUAT (RSSI ≥ {@code strong_rssi_dbm}, atau tanpa RSSI = aman) → merah, dihitung, memblokir, dikirim
+ *       sebagai bacaan (seperti dulu);</li>
+ *   <li>roll asing LEMAH → abu-abu "Roll di sekitar": tidak dihitung, tidak memblokir, TIDAK dikirim sebagai bacaan —
+ *       hanya sebagai bukti {@code nearby_reads};</li>
+ *   <li>bacaan merah yang belum terkirim boleh DIKELUARKAN pemegang C5 dengan alasan (Sudah dikeluarkan dari truk /
+ *       Bacaan nyasar / Lainnya + catatan) → dikirim sebagai {@code excluded_reads}, tidak sebagai bacaan.</li>
+ * </ul>
+ * Bukti yang sudah masuk antrean dicatat supaya tidak dikirim ulang di batch berikutnya. Tanpa ambang (bukan cek muat)
+ * semua bacaan asing dianggap kuat.
+ */
+public final class ForeignReads {
+    public static final String REMOVED = "removed", NEARBY = "nearby", OTHER = "other";
+    /** Urutan pilihan di dialog "Keluarkan" (pemilik 9 Des, spec §14 butir 3). */
+    public static final String[] REASONS = {REMOVED, NEARBY, OTHER};
+    public static final int MAX_EXCLUDED = 50, MAX_NEARBY = 200, MAX_NOTE = 200;
+
+    public static final class Excluded {
+        public final String epc, reason, note;
+        public final Double rssi;
+        public final long atMs;
+
+        Excluded(String epc, Double rssi, String reason, String note, long atMs) {
+            this.epc = epc; this.rssi = rssi; this.reason = reason; this.note = note; this.atMs = atMs;
+        }
+    }
+
+    /** Pembagian {@code extra} DocMatcher: merah (dihitung), dikeluarkan operator, roll di sekitar. */
+    public static final class Split {
+        public final List<String> strong, excluded, nearby;
+
+        Split(List<String> strong, List<String> excluded, List<String> nearby) {
+            this.strong = Collections.unmodifiableList(strong);
+            this.excluded = Collections.unmodifiableList(excluded);
+            this.nearby = Collections.unmodifiableList(nearby);
+        }
+    }
+
+    private volatile Integer threshold;
+    private final Map<String, Excluded> excluded = new LinkedHashMap<>();
+    private final Set<String> sent = new HashSet<>();
+
+    public ForeignReads(Integer strongRssiDbm) { this.threshold = strongRssiDbm; }
+
+    public void threshold(Integer strongRssiDbm) { threshold = strongRssiDbm; }
+    public Integer threshold() { return threshold; }
+
+    /** Kuat = tanpa ambang, tanpa RSSI (diperlakukan aman, sama dengan server), atau RSSI ≥ ambang. */
+    public static boolean strong(Double rssi, Integer threshold) { return threshold == null || rssi == null || rssi >= threshold; }
+
+    public static String label(String reason) {
+        if (REMOVED.equals(reason)) return "Sudah dikeluarkan dari truk";
+        if (NEARBY.equals(reason)) return "Bacaan nyasar — roll di sekitar, tidak dimuat";
+        if (OTHER.equals(reason)) return "Lainnya";
+        return reason == null ? "" : reason;
+    }
+
+    public static boolean known(String reason) { return REMOVED.equals(reason) || NEARBY.equals(reason) || OTHER.equals(reason); }
+
+    /** Kekuatan sinyal untuk layar operator, mis. "−72,0 dBm". */
+    public static String dbm(Double v) { return BenchRunner.dbm(v); }
+
+    public synchronized Split split(Collection<String> extras, ReadAggregator agg) {
+        List<String> s = new ArrayList<>(), x = new ArrayList<>(), n = new ArrayList<>();
+        Integer th = threshold;
+        for (String e : extras) {
+            if (excluded.containsKey(e)) x.add(e);
+            else if (strong(agg == null ? null : agg.rssiMax(e), th)) s.add(e);
+            else n.add(e);
+        }
+        return new Split(s, x, n);
+    }
+
+    /**
+     * Keluarkan satu bacaan merah dengan alasan. Pemanggil hanya menawarkan bacaan yang BELUM terkirim.
+     * @return null bila berhasil, selain itu pesan untuk operator.
+     */
+    public synchronized String exclude(String epc, Double rssi, String reason, String note, long nowMs) {
+        String n = note == null ? "" : Parse.clip(note.trim(), MAX_NOTE);
+        if (epc == null || epc.isEmpty()) return "Bacaan tidak dikenal.";
+        if (!known(reason)) return "Pilih alasannya dulu.";
+        if (OTHER.equals(reason) && n.isEmpty()) return "Isi catatan untuk alasan Lainnya.";
+        if (sent.contains(epc)) return "Bacaan ini sudah terkirim.";
+        if (!excluded.containsKey(epc) && excluded.size() >= MAX_EXCLUDED)
+            return "Maksimal " + MAX_EXCLUDED + " bacaan dikeluarkan per pindai — tekan Ulangi pindai.";
+        excluded.put(epc, new Excluded(epc, rssi, reason, n, nowMs));
+        return null;
+    }
+
+    /** Batalkan keluarkan (hanya sebelum terkirim). */
+    public synchronized boolean undo(String epc) {
+        if (epc == null || sent.contains(epc)) return false;
+        return excluded.remove(epc) != null;
+    }
+
+    public synchronized Excluded get(String epc) { return excluded.get(epc); }
+    public synchronized boolean sent(String epc) { return sent.contains(epc); }
+
+    /** Bacaan yang dikirim sebagai muatan = {@code toSend} tanpa roll di sekitar & yang dikeluarkan. */
+    public List<String> sendable(Collection<String> toSend, Split s) {
+        Set<String> drop = new HashSet<>(s.nearby);
+        drop.addAll(s.excluded);
+        List<String> out = new ArrayList<>();
+        for (String e : toSend) if (!drop.contains(e)) out.add(e);
+        return out;
+    }
+
+    /** {@code nearby_reads} yang belum terkirim (maks. 200 per batch; sisanya ikut batch berikutnya). */
+    public synchronized JSONArray nearbyJson(Split s, ReadAggregator agg) {
+        JSONArray a = new JSONArray();
+        for (String e : s.nearby) {
+            if (sent.contains(e)) continue;
+            if (a.length() >= MAX_NEARBY) break;
+            a.put(Json.obj("epc", e, "rssi", agg == null ? null : agg.rssiMax(e)));
+        }
+        return a;
+    }
+
+    /** {@code excluded_reads} yang belum terkirim (maks. 50). */
+    public synchronized JSONArray excludedJson(Split s) {
+        JSONArray a = new JSONArray();
+        for (String e : s.excluded) {
+            Excluded x = excluded.get(e);
+            if (x == null || sent.contains(e)) continue;
+            if (a.length() >= MAX_EXCLUDED) break;
+            a.put(Json.obj("epc", x.epc, "rssi", x.rssi, "reason", x.reason, "note", x.note));
+        }
+        return a;
+    }
+
+    /** Bukti sudah masuk antrean (persist-before-send) → tidak dikirim ulang. */
+    public synchronized void markSent(JSONArray nearby, JSONArray excludedReads) {
+        for (int i = 0; nearby != null && i < nearby.length(); i++) sent.add(Json.str(nearby.optJSONObject(i), "epc"));
+        for (int i = 0; excludedReads != null && i < excludedReads.length(); i++) sent.add(Json.str(excludedReads.optJSONObject(i), "epc"));
+    }
+
+    /** Masih ada bukti (di sekitar / dikeluarkan) yang belum masuk antrean. */
+    public synchronized boolean unsent(Split s) {
+        for (String e : s.nearby) if (!sent.contains(e)) return true;
+        for (String e : s.excluded) if (!sent.contains(e)) return true;
+        return false;
+    }
+
+    /** Ulangi pindai / sesi baru. */
+    public synchronized void clear() {
+        excluded.clear();
+        sent.clear();
+    }
+
+    /** Untuk draf tahan-mati. */
+    public synchronized JSONObject toJson() {
+        JSONArray x = new JSONArray();
+        for (Excluded e : excluded.values()) x.put(Json.obj("epc", e.epc, "rssi", e.rssi, "reason", e.reason, "note", e.note, "at", e.atMs));
+        return Json.obj("excluded", x, "sent", new JSONArray(sent));
+    }
+
+    public synchronized void restore(JSONObject o) {
+        clear();
+        if (o == null) return;
+        JSONArray x = o.optJSONArray("excluded"), s = o.optJSONArray("sent");
+        for (int i = 0; x != null && i < x.length(); i++) {
+            JSONObject e = x.optJSONObject(i);
+            String epc = Json.str(e, "epc"), reason = Json.str(e, "reason");
+            if (epc.isEmpty() || !known(reason)) continue;   // alasan tak dikenal (draf lama) → dibuang
+            excluded.put(epc, new Excluded(epc, e.isNull("rssi") ? null : e.optDouble("rssi"), reason, Json.str(e, "note"), e.optLong("at")));
+        }
+        for (int i = 0; s != null && i < s.length(); i++) if (!s.optString(i).isEmpty()) sent.add(s.optString(i));
+    }
+}

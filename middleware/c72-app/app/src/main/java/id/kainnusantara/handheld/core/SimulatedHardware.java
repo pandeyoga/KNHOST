@@ -26,6 +26,10 @@ public final class SimulatedHardware implements C72HardwareAdapter {
     public final List<SimTag> field = new ArrayList<>();
     public final Deque<String> barcodes = new ArrayDeque<>();
     public int failWrites, silentWrites, power = 20, session = 0;
+    /** Tes: berapa kali daya diubah SAAT inventori berjalan (harus 0 — ganti preset menghentikan pindai dulu). */
+    public int powerSetWhileInventorying;
+    /** Tes: sekian panggilan stopInventory berikutnya melempar galat SDK (inventori tetap berjalan). */
+    public int failStops;
     public boolean initOk = true, threaded;
     private volatile boolean inventorying, ready;
     private volatile TagListener listener;
@@ -94,6 +98,7 @@ public final class SimulatedHardware implements C72HardwareAdapter {
 
     @Override
     public synchronized boolean stopInventory() {
+        if (failStops > 0) { failStops--; throw new IllegalStateException("SDK simulasi: stop gagal (skenario uji)"); }
         inventorying = false;
         if (worker != null) { worker.interrupt(); worker = null; }
         listener = null;
@@ -102,7 +107,12 @@ public final class SimulatedHardware implements C72HardwareAdapter {
 
     @Override public boolean inventorying() { return inventorying; }
     @Override public int getPower() { return power; }
-    @Override public boolean setPower(int dbm) { if (dbm < 5 || dbm > 30) return false; power = dbm; return true; }
+    @Override public boolean setPower(int dbm) {
+        if (inventorying) powerSetWhileInventorying++;
+        if (dbm < 5 || dbm > 30) return false;
+        power = dbm;
+        return true;
+    }
     @Override public int getSession() { return session; }
     @Override public boolean setSession(int s) { if (s < 0 || s > 3) return false; session = s; return true; }
 

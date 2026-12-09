@@ -21,6 +21,7 @@ public final class CoreTest {
 
     public static void main(String[] a) throws Exception {
         epc(); rssi(); aggregator(); matcher(); profile(); pin(); form(); locate(); errors(); clock();
+        range(); foreign(); batchRadio(); lastScan();
         System.out.println("CoreTest: " + passed + " PASS");
     }
 
@@ -127,10 +128,192 @@ public final class CoreTest {
 
     static void locate() {
         check(LocateMeter.fromRssi(-80.0) == 0 && LocateMeter.fromRssi(-30.0) == 100 && LocateMeter.fromRssi(null) == 0, "cari: RSSI → 0–100");
-        LocateMeter m = new LocateMeter(0.5);
+        LocateMeter m = new LocateMeter(0.5, 1500);
         m.offer(80, true, 0);
         check(m.offer(40, true, 100) == 60 && m.value(2000) == 0, "cari: dihaluskan & turun ke 0 bila hilang");
         check(LocateMeter.beepIntervalMs(100) < LocateMeter.beepIntervalMs(10) && "Sangat dekat".equals(LocateMeter.label(90)), "cari: bunyi makin rapat & label teks");
+        // K-RFID-13: penunjuk tidak jatuh ke "Tidak terbaca" sebelum tag hilang selama locate_hold_ms (bawaan 3000 ms).
+        LocateMeter h = new LocateMeter(0.5, Profile.defaults().locateHoldMs);
+        h.offer(80, true, 0);
+        check(h.offer(0, false, 2000) == 80 && h.value(2900) == 80 && !"Tidak terbaca".equals(LocateMeter.label(h.value(2900)))
+                && h.value(3100) == 0 && "Tidak terbaca".equals(LocateMeter.label(h.value(3100))),
+                "cari: nilai ditahan selama locate_hold_ms (3000 ms) lalu baru 'Tidak terbaca'");
+        check(new LocateMeter(0.5, 99999).holdMs() == 10000 && new LocateMeter(0.5, 10).holdMs() == 500, "cari: jeda tahan dibatasi 500–10000 ms");
+    }
+
+    // ── revisi radio C5 9 Des (spec §14, K-RFID-12/13/14) ───────────────────
+    /** Profil {@code rfid} titik awal spec §14 (diubah pemilik 9 Des, d11e45b2: muat = Dekat, opname = Jauh). */
+    static JSONObject specRfid() {
+        return Json.obj("locate_power_dbm", 30, "locate_hold_ms", 3000, "range", Json.obj(
+                "default", Json.obj("near", 14, "normal", 20, "far", 30, "default_preset", "normal"),
+                "outbound_so", Json.obj("near", 8, "normal", 10, "far", 14, "default_preset", "near", "strong_rssi_dbm", -60),
+                "outbound_sample", Json.obj("near", 8, "normal", 10, "far", 14, "default_preset", "near", "strong_rssi_dbm", -60),
+                "cycle_count", Json.obj("near", 14, "normal", 20, "far", 30, "default_preset", "far")));
+    }
+
+    static void range() {
+        RangeMode.Preset NEAR = RangeMode.Preset.NEAR, NORMAL = RangeMode.Preset.NORMAL, FAR = RangeMode.Preset.FAR;
+        Profile p = new Profile(Json.obj("rfid", specRfid()));
+        RangeMode so = p.range("outbound_so"), sample = p.range("outbound_sample");
+        check(so.defaultPreset == NEAR && so.dbm(so.defaultPreset) == 8 && so.dbm(NORMAL) == 10 && so.dbm(FAR) == 14
+                && Integer.valueOf(-60).equals(so.strongRssiDbm) && sample.defaultPreset == NEAR && sample.dbm(NEAR) == 8
+                && Integer.valueOf(-60).equals(sample.strongRssiDbm),
+                "jangkauan: cek muat (SO & sampel) → preset bawaan Dekat 8 dBm (Normal 10 · Jauh 14), ambang kuat −60");
+        check("Jangkauan: Normal · 10 dBm".equals(so.text(NORMAL)) && "Jauh".equals(FAR.label) && "far".equals(FAR.code)
+                && RangeMode.Preset.of("near") == NEAR && RangeMode.Preset.of("x") == null, "jangkauan: teks kecil preset + dBm, kode preset spec");
+        RangeMode cc = p.range("cycle_count"), pa = p.range("putaway_in");
+        check(cc.defaultPreset == FAR && cc.dbm(cc.defaultPreset) == 30, "jangkauan: opname → preset bawaan Jauh 30 dBm");
+        check(pa.defaultPreset == NORMAL && pa.dbm(pa.defaultPreset) == 20 && pa.strongRssiDbm == null && "default".equals(pa.kind) && pa.dbm(FAR) == 30,
+                "jangkauan: jenis tanpa baris sendiri memakai baris default (Normal 20 dBm, tanpa ambang)");
+        Profile wild = new Profile(Json.obj("rfid", Json.obj("range", Json.obj(
+                "outbound_so", Json.obj("near", 1, "far", 99, "default_preset", "sangat-jauh", "strong_rssi_dbm", -5),
+                "print_verify", Json.obj("default_preset", "far")))));
+        RangeMode w = wild.range("outbound_so"), sw = wild.range("outbound_sample");
+        check(w.dbm(NEAR) == 5 && w.dbm(FAR) == 30 && w.dbm(NORMAL) == 20 && w.defaultPreset == NORMAL && Integer.valueOf(-30).equals(w.strongRssiDbm),
+                "jangkauan: di luar batas dibatasi (5–30 dBm, ambang −90…−30), preset tak dikenal → bawaan baris default, nilai kosong dari baris default");
+        check("default".equals(sw.kind) && sw.defaultPreset == NORMAL && sw.strongRssiDbm == null,
+                "jangkauan: profil ERP ber-'range' tanpa baris jenis itu → baris default (spec)");
+        RangeMode pv = wild.range("print_verify");
+        check(pv.defaultPreset == FAR && pv.dbm(FAR) == 30 && pv.dbm(NEAR) == 14, "jangkauan: preset bawaan per jenis dari profil; baris default hilang → titik awal");
+        Profile d = Profile.defaults();
+        RangeMode dso = d.range("outbound_so"), dsa = d.range("outbound_sample"), dcc = d.range("cycle_count"), dti = d.range("transfer_in");
+        check(dso.defaultPreset == NEAR && dso.dbm(NEAR) == 8 && Integer.valueOf(-60).equals(dso.strongRssiDbm)
+                && dsa.defaultPreset == NEAR && dsa.dbm(NEAR) == 8 && Integer.valueOf(-60).equals(dsa.strongRssiDbm)
+                && dcc.defaultPreset == FAR && dcc.dbm(FAR) == 30 && dti.defaultPreset == NORMAL && dti.dbm(NORMAL) == 20 && dti.dbm(FAR) == 30,
+                "jangkauan: profil tanpa 'range' (ERP lama) → bawaan spec §14 (muat Dekat 8, opname Jauh 30, lainnya Normal 20)");
+        check(d.locatePowerDbm == 30 && d.locateHoldMs == 3000, "cari roll: bawaan daya 30 dBm (maks. C5) & tahan 3000 ms");
+        check(new Profile(Json.obj("rfid", Json.obj("locate_hold_ms", 99999))).locateHoldMs == 10000
+                && new Profile(Json.obj("rfid", Json.obj("locate_hold_ms", 100))).locateHoldMs == 500, "cari roll: jeda tahan profil dibatasi 500–10000 ms");
+    }
+
+    static final String FW = "E2FFFFFFFFFFFFFFFFFF0072", FS = "E2FFFFFFFFFFFFFFFFFF0050", FN = "E2FFFFFFFFFFFFFFFFFF00AA";
+
+    static ReadAggregator foreignReads() {
+        ReadAggregator g = new ReadAggregator(10);
+        g.offer(E1, null, "-55,00", 1, 1000);
+        g.offer(FW, null, "-72,00", 2, 1000);
+        g.offer(FS, null, "-50,00", 3, 1000);
+        g.offer(FN, null, "N/A", 4, 1000);
+        return g;
+    }
+
+    static void foreign() throws Exception {
+        ReadAggregator g = foreignReads();
+        ForeignReads f = new ForeignReads(-60);
+        List<String> extras = Arrays.asList(FW, FS, FN), toSend = Arrays.asList(E1, FW, FS, FN);
+        ForeignReads.Split s = f.split(extras, g);
+        check(s.nearby.equals(Collections.singletonList(FW)) && s.strong.equals(Arrays.asList(FS, FN)) && s.excluded.isEmpty(),
+                "asing: RSSI −72 (ambang −60) → roll di sekitar; −50 & tanpa RSSI → asing merah");
+        check(f.sendable(toSend, s).equals(Arrays.asList(E1, FS, FN)), "asing: roll di sekitar tidak masuk bacaan kirim");
+        JSONArray nb = f.nearbyJson(s, g);
+        check(nb.length() == 1 && FW.equals(nb.getJSONObject(0).getString("epc")) && nb.getJSONObject(0).getDouble("rssi") == -72.0,
+                "asing: roll di sekitar dikirim terpisah sebagai nearby_reads {epc, rssi}");
+        check(new ForeignReads(null).split(extras, g).strong.size() == 3, "asing: tanpa ambang (bukan cek muat) → semua bacaan asing kuat");
+        check(f.exclude(FS, -50.0, ForeignReads.OTHER, "  ", 5000) != null && f.exclude(FS, -50.0, "entah", "", 5000) != null
+                && f.exclude(FS, -50.0, null, "", 5000) != null, "keluarkan: Lainnya wajib catatan; alasan kosong/tak dikenal ditolak");
+        check(f.exclude(FS, -50.0, "misread", "", 5000) != null, "keluarkan: alasan lama 'Salah baca' tidak ada lagi (pemilik 9 Des)");
+        check(f.exclude(FS, -50.0, ForeignReads.NEARBY, "", 5000) == null, "keluarkan: alasan 'Bacaan nyasar — roll di sekitar, tidak dimuat' diterima");
+        ForeignReads.Split s2 = f.split(extras, g);
+        check(s2.strong.equals(Collections.singletonList(FN)) && s2.excluded.equals(Collections.singletonList(FS))
+                && f.sendable(toSend, s2).equals(Arrays.asList(E1, FN)), "keluarkan: bacaan keluar dari roll asing & dari bacaan kirim");
+        JSONArray ex = f.excludedJson(s2);
+        JSONObject x = ex.getJSONObject(0);
+        check(ex.length() == 1 && FS.equals(x.getString("epc")) && "nearby".equals(x.getString("reason")) && x.getDouble("rssi") == -50.0
+                && "".equals(x.getString("note")), "keluarkan: masuk excluded_reads {epc, rssi, reason, note}");
+        check("Sudah dikeluarkan dari truk".equals(ForeignReads.label(ForeignReads.REMOVED))
+                && "Bacaan nyasar — roll di sekitar, tidak dimuat".equals(ForeignReads.label(ForeignReads.NEARBY))
+                && "Lainnya".equals(ForeignReads.label(ForeignReads.OTHER))
+                && Arrays.asList(ForeignReads.REASONS).equals(Arrays.asList("removed", "nearby", "other")),
+                "keluarkan: tiga alasan spec (removed / nearby / other) berlabel bahasa operator");
+        check(f.exclude(FN, null, ForeignReads.REMOVED, "", 5100) == null && f.undo(FN) && f.split(extras, g).strong.equals(Collections.singletonList(FN)),
+                "keluarkan: dibatalkan sebelum kirim → kembali jadi roll asing merah");
+        StringBuilder longNote = new StringBuilder();
+        for (int i = 0; i < 250; i++) longNote.append('x');
+        check(f.exclude(FN, null, ForeignReads.OTHER, longNote.toString(), 5200) == null
+                && f.get(FN).note.length() == ForeignReads.MAX_NOTE, "keluarkan: catatan Lainnya dipotong 200 huruf");
+        ForeignReads.Split s3 = f.split(extras, g);
+        JSONArray nb3 = f.nearbyJson(s3, g), ex3 = f.excludedJson(s3);
+        check(f.unsent(s3) && nb3.length() == 1 && ex3.length() == 2, "bukti: roll di sekitar & yang dikeluarkan menunggu terkirim");
+        f.markSent(nb3, ex3);
+        check(!f.unsent(s3) && f.nearbyJson(s3, g).length() == 0 && f.excludedJson(s3).length() == 0 && f.sent(FS) && !f.undo(FS),
+                "bukti: yang sudah masuk antrean tidak dikirim ulang & tidak bisa dibatalkan");
+        ForeignReads back = new ForeignReads(-60);
+        back.restore(Json.parse(f.toJson().toString()));
+        ForeignReads.Split sb = back.split(extras, g);
+        check(sb.excluded.equals(s3.excluded) && sb.nearby.equals(s3.nearby) && !back.unsent(sb) && ForeignReads.OTHER.equals(back.get(FN).reason),
+                "keluarkan: tersimpan di draf tahan-mati (alasan & status terkirim)");
+        ForeignReads many = new ForeignReads(-60);
+        for (int i = 0; i < ForeignReads.MAX_EXCLUDED; i++) many.exclude(String.format("E2FFFFFFFFFFFFFFFFFF%04X", i), -40.0, ForeignReads.REMOVED, "", 1);
+        check(many.exclude("E2FFFFFFFFFFFFFFFFFFFFFF", -40.0, ForeignReads.REMOVED, "", 1) != null, "keluarkan: maks. 50 bacaan per pindai");
+        f.clear();
+        check(f.split(extras, g).excluded.isEmpty() && f.unsent(f.split(extras, g)), "keluarkan: Ulangi pindai / sesi baru mengosongkan");
+    }
+
+    static Snapshot loadSnap(String sessionId) {
+        JSONArray rows = new JSONArray()
+                .put(Json.obj("roll_id", "r1", "roll_no", "RL-1", "epc", E1, "state", "pending"))
+                .put(Json.obj("roll_id", "r2", "roll_no", "RL-2", "epc", E2, "state", "pending"))
+                .put(Json.obj("roll_id", "r3", "roll_no", "RL-3", "epc", E3, "state", "pending"));
+        return new Snapshot(Json.obj("kind", "outbound_so", "doc_id", "so1~wh1", "number", "SO-1", "version", "v1", "rows", rows,
+                "session_id", sessionId, "needs_start", false, "snapshot_at", Json.now(), "labels_allowed", true));
+    }
+
+    static void batchRadio() throws Exception {
+        ReadAggregator g = foreignReads();
+        ForeignReads f = new ForeignReads(-60);
+        List<String> extras = Arrays.asList(FW, FS, FN), toSend = Arrays.asList(E1, FW, FS, FN);
+        f.exclude(FS, -50.0, ForeignReads.NEARBY, "", 5000);
+        ForeignReads.Split s = f.split(extras, g);
+        Outbox.Who who = new Outbox.Who("u1", "op1");
+        Outbox.Radio radio = new Outbox.Radio("normal", 10, f.excludedJson(s), f.nearbyJson(s, g));
+        OutboxItem it = Outbox.batch(loadSnap("rvs1"), g.snapshot(), new java.util.LinkedHashSet<>(f.sendable(toSend, s)),
+                Collections.<String>emptyList(), "", "", false, who, null, 1000, 0, 0, radio);
+        JSONObject b = Json.parse(it.body);
+        JSONArray reads = b.getJSONArray("reads");
+        check("normal".equals(b.getString("range_preset")) && b.getInt("power_dbm") == 10 && reads.length() == 2
+                && E1.equals(reads.getJSONObject(0).getString("epc")) && FN.equals(reads.getJSONObject(1).getString("epc"))
+                && FS.equals(b.getJSONArray("excluded_reads").getJSONObject(0).getString("epc"))
+                && FW.equals(b.getJSONArray("nearby_reads").getJSONObject(0).getString("epc")),
+                "batch: preset & daya ikut; dikeluarkan → excluded_reads, di sekitar → nearby_reads, keduanya bukan bacaan");
+        check(it.label.contains("1 dikeluarkan") && it.label.contains("1 di sekitar"), "batch: label antrean menyebut bacaan dikeluarkan & di sekitar — " + it.label);
+        JSONObject old = Json.parse(Outbox.batch(loadSnap("rvs1"), g.snapshot(), Collections.singleton(E1), Collections.<String>emptyList(), "", "",
+                false, who, null, 1000, 0, 0).body);
+        check(!old.has("range_preset") && !old.has("power_dbm") && !old.has("excluded_reads") && !old.has("nearby_reads"),
+                "batch tanpa data radio = isi lama persis (aplikasi/server lama tetap jalan)");
+        JSONObject ev = Json.parse(Outbox.batch(loadSnap("rvs1"), g.snapshot(), Collections.<String>emptySet(), Collections.<String>emptyList(), "", "",
+                false, who, null, 1000, 0, 0, new Outbox.Radio("near", 8, f.excludedJson(s), new JSONArray())).body);
+        check(ev.getJSONArray("reads").length() == 0 && ev.getJSONArray("excluded_reads").length() == 1 && !ev.has("nearby_reads"),
+                "batch bukti saja (sebelum Selesaikan): tanpa bacaan, hanya excluded_reads");
+    }
+
+    static void lastScan() {
+        Snapshot open = loadSnap("rvs1");
+        Snapshot done = new Snapshot(Json.obj("kind", "outbound_so", "doc_id", "so1~wh1", "number", "SO-1", "needs_start", true,
+                "rows", new JSONArray(), "last_result", Json.obj("result", "with_issues", "matched", 2, "expected", 3, "missing", 1, "extra", 1,
+                        "checked_at", "2026-12-09T04:25:00Z")));
+        DocMatcher.Local l = new DocMatcher.Local();
+        l.acked.add(E1);
+        l.acked.add(E2);
+        l.acked.add(EX);
+        List<String> reads = Arrays.asList(E1, E2, EX), none = Collections.emptyList();
+        DocMatcher.Result bug = DocMatcher.match(done, reads, none, l);
+        check(bug.expected == 0 && bug.extra.size() == 3, "penghitung (uji alat 9 Des): daftar kosong sesudah selesai → semua bacaan jadi asing");
+        Snapshot kept = LastScan.keep(null, open, done);
+        check(kept == open && LastScan.basis(done, kept) == open && LastScan.finished(done) && !LastScan.finished(open),
+                "penghitung: sesudah selesai, dasar hitungan = daftar sesi terakhir");
+        DocMatcher.Result r = DocMatcher.match(LastScan.basis(done, kept), reads, none, l);
+        LastScan.Tally t = LastScan.tally(done, kept, r, r.extra.size());
+        check(t.expected == 3 && t.read == 2 && t.missing == 1 && t.foreign == 1 && t.finished && "2 cocok · 1 kurang · 1 asing".equals(t.text()),
+                "penghitung: sesudah TIDAK BERSIH = hasil pindaian terakhir (2 cocok · 1 kurang · 1 asing)");
+        LastScan.Tally t2 = LastScan.tally(done, null, DocMatcher.match(done, none, none, l), 0);
+        check(t2.expected == 3 && t2.read == 2 && t2.missing == 1 && t2.foreign == 1 && t2.finished,
+                "penghitung: dibuka ulang tanpa daftar tersimpan → angka hasil terakhir dari ERP (last_result)");
+        Snapshot again = loadSnap("rvs2");
+        check(LastScan.keep(kept, done, again) == null && LastScan.basis(again, null) == again && LastScan.keep(kept, null, done) == kept,
+                "penghitung: sesi baru (Ulang cek muat) → hitungan berjalan lagi; muat ulang sesudah selesai → dasar tetap");
+        Snapshot fresh = new Snapshot(Json.obj("kind", "outbound_so", "doc_id", "so2~wh1", "needs_start", true, "rows", new JSONArray()));
+        LastScan.Tally t3 = LastScan.tally(fresh, null, DocMatcher.match(fresh, none, none, null), 0);
+        check(LastScan.keep(null, null, fresh) == null && t3.expected == 0 && !t3.finished, "penghitung: dokumen belum dimulai → nol, bukan 'hasil terakhir'");
     }
 
     static void errors() {

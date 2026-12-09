@@ -69,6 +69,42 @@ public final class ScanController {
 
     public synchronized boolean toggle() { return mode == Mode.SCANNING ? stop() : start(); }
 
+    /**
+     * Pasang daya baca preset jangkauan (spec §14, K-RFID-14). Daya TIDAK pernah diubah saat inventori berjalan: pindai
+     * yang sedang jalan dihentikan, daya dipasang, lalu dimulai lagi (jendela bacaan & hitungan sesi tetap). Radio
+     * dipegang tulis/cari/diagnostik → ditolak (pemegangnya memulihkan daya sendiri). Panggil dari utas radio.
+     *
+     * @return daya terbaca ulang dari radio, atau −1 bila tidak dipasang (radio dipakai / belum siap).
+     */
+    public synchronized int applyPower(int dbm) {
+        if (mode != Mode.IDLE && mode != Mode.SCANNING) return -1;
+        if (!hw.ready()) return -1;
+        boolean was = mode == Mode.SCANNING;
+        if (was) { hw.stopInventory(); mode = Mode.IDLE; }
+        try {
+            hw.setPower(dbm);
+        } finally {
+            if (was) {
+                if (hw.beginInventory(sink)) mode = Mode.SCANNING;
+                else notify("SDK menolak melanjutkan pindai setelah ganti jangkauan — tekan Mulai pindai lagi.");
+            }
+        }
+        return hw.getPower();
+    }
+
+    /** Keluar layar pindai: berhenti memindai lalu SELALU kembali ke daya normal profil (juga bila berhenti gagal). */
+    public synchronized void leave(int normalDbm) {
+        try {
+            stop();
+        } finally {
+            if (mode == Mode.SCANNING) {   // berhenti gagal (galat SDK): pastikan radio diam — applyPower TIDAK boleh memulai ulang
+                try { hw.stopInventory(); } catch (RuntimeException ignored) { }
+                mode = Mode.IDLE;
+            }
+            applyPower(normalDbm);
+        }
+    }
+
     /** @return true bila tombol adalah pemicu (event dikonsumsi). */
     public boolean onKeyDown(int keyCode, int repeatCount) {
         Profile p = profile;

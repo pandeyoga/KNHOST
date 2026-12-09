@@ -9,11 +9,14 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -28,10 +31,13 @@ import java.util.Set;
 import id.kainnusantara.handheld.core.C72HardwareAdapter;
 import id.kainnusantara.handheld.core.DocMatcher;
 import id.kainnusantara.handheld.core.Epc;
+import id.kainnusantara.handheld.core.ForeignReads;
 import id.kainnusantara.handheld.core.Json;
+import id.kainnusantara.handheld.core.LastScan;
 import id.kainnusantara.handheld.core.Outbox;
 import id.kainnusantara.handheld.core.OutboxItem;
 import id.kainnusantara.handheld.core.Parse;
+import id.kainnusantara.handheld.core.RangeMode;
 import id.kainnusantara.handheld.core.ReadAggregator;
 import id.kainnusantara.handheld.core.ScanController;
 import id.kainnusantara.handheld.core.Snapshot;
@@ -43,6 +49,10 @@ import id.kainnusantara.handheld.core.TaskKind;
  * kirim SEKALI. Roll BELUM terbaca tampil lebih dulu, tiap baris punya tombol Cari; roll dokumen yang baru terbaca
  * berbunyi + bergetar + kabar hijau. Bacaan = draf tahan-mati; kirim = batch antrean (offline boleh). Potong sampel
  * memakai mode identifikasi (panel potong).
+ * <p>Revisi radio 9 Des (spec §14): chip jangkauan Dekat/Normal/Jauh (daya preset dipasang saat layar dibuka & saat
+ * diganti, daya normal profil saat keluar); cek muat: roll asing lemah = abu-abu "Roll di sekitar", roll asing merah
+ * boleh "Keluarkan" dengan alasan; penghitung sesudah dokumen selesai = hasil pindaian terakhir. Logika di
+ * {@link RangeMode}, {@link ForeignReads}, {@link LastScan}; di sini hanya penyambung layar.
  */
 public final class ScanActivity extends BaseActivity implements ScanController.Listener {
     private static final int F_MISSING = 0, F_DONE = 1, F_EXTRA = 2, F_CONFLICT = 3;
@@ -78,6 +88,19 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     private final java.util.Map<String, JSONObject> idents = new java.util.HashMap<>();
     /** Roll asing yang sudah diperingatkan (bunyi sekali per tag). */
     private final Set<String> warned = new HashSet<>();
+    /** Preset jangkauan layar ini (bawaan dari profil per jenis tugas) + daya terpasang hasil baca ulang radio. */
+    private RangeMode range;
+    private RangeMode.Preset preset;
+    private int powerNow = -1;
+    private TextView rangeText;
+    private final Button[] rangeChips = new Button[3];
+    /** Cek muat (K-RFID-12): roll asing kuat/lemah + bacaan yang dikeluarkan operator. */
+    private final ForeignReads foreign = new ForeignReads(null);
+    private ForeignReads.Split split;
+    /** Bacaan yang dikirim sebagai muatan = toSend tanpa roll di sekitar & yang dikeluarkan. */
+    private List<String> sendEpcs = new ArrayList<>();
+    /** Daftar sesi terakhir — dasar penghitung sesudah dokumen selesai (spec §14 butir 5). */
+    private Snapshot kept;
     private TextView resetLink;
     private LinearLayout binCard;
     private TextView binText, binSub;
@@ -104,6 +127,14 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         int fg;
     }
 
+    /** Baris "bukan dokumen ini" di daftar Roll asing: merah (dihitung), dikeluarkan operator, atau roll di sekitar. */
+    private static final class Other {
+        static final int STRONG = 0, EXCLUDED = 1, NEARBY = 2;
+        final String epc;
+        final int type;
+        Other(String epc, int type) { this.epc = epc; this.type = type; }
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -111,6 +142,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         docId = getIntent().getStringExtra("doc_id");
         if (kind == null || docId == null) { finish(); return; }
         look = KindLook.of(kind);
+        range = app.profile.range(kind.code);
+        preset = range.defaultPreset;
+        foreign.threshold(isLoading() ? range.strongRssiDbm : null);
         whName = getIntent().getStringExtra("wh_name") == null ? "" : getIntent().getStringExtra("wh_name");
         LinearLayout root = Ui.screen(this);
         bar = Ui.subHead(this, root, look.verb + " " + getIntent().getStringExtra("title"), "Memuat dokumen…");
@@ -121,6 +155,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         body.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 6));
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         buildHero(body);
+        buildRange(body);
         if (kind == TaskKind.TRANSFER_IN) buildBinCard(body);
         if (kind.flow == TaskKind.Flow.IDENTIFY) buildCutPanel(body);
         buildChips(body);
@@ -210,6 +245,64 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         body.addView(hero, Ui.fill());
     }
 
+    /** Jangkauan (K-RFID-14): admin menetapkan daya per preset di ERP; operator boleh memilih preset di sini. */
+    private void buildRange(LinearLayout body) {
+        LinearLayout box = Ui.col(this);
+        rangeText = Ui.plain(this, range.text(preset), 12, Ui.MUTED, 700);
+        rangeText.setPadding(Ui.dp(this, 2), Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        box.addView(rangeText);
+        LinearLayout row = Ui.row(this);
+        box.addView(row, Ui.fill());
+        RangeMode.Preset[] all = RangeMode.Preset.values();
+        for (int i = 0; i < all.length; i++) {
+            final RangeMode.Preset p = all[i];
+            Button b = Ui.chip(row, p.label, v -> choosePreset(p));
+            b.setContentDescription("Jangkauan " + p.label + ", " + range.dbm(p) + " dBm");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 38), 1f);
+            lp.setMargins(i == 0 ? 0 : Ui.dp(this, 6), 0, 0, 0);
+            b.setLayoutParams(lp);
+            rangeChips[i] = b;
+        }
+        body.addView(box, Ui.fill());
+        paintRange();
+    }
+
+    private void paintRange() {
+        RangeMode.Preset[] all = RangeMode.Preset.values();
+        for (int i = 0; i < all.length; i++) Ui.chipOn(rangeChips[i], all[i] == preset);
+        int want = range.dbm(preset);
+        rangeText.setText(range.text(preset) + (powerNow > 0 && powerNow != want ? " (radio " + powerNow + " dBm)" : ""));
+        rangeText.setTextColor(powerNow > 0 && powerNow != want ? Ui.WARN : Ui.MUTED);
+    }
+
+    private void choosePreset(RangeMode.Preset p) {
+        if (p == preset) return;
+        preset = p;
+        paintRange();
+        applyRange(true);
+    }
+
+    /**
+     * Pasang daya preset aktif lewat utas radio. Saat memindai, ScanController menghentikan inventori dulu, memasang
+     * daya, lalu melanjutkan — daya tidak pernah diubah saat inventori berjalan.
+     */
+    private void applyRange(boolean announce) {
+        final RangeMode.Preset p = preset;
+        final int dbm = range.dbm(p);
+        ScanController sc = app.scanner;
+        app.radio.execute(() -> {
+            int got = sc.applyPower(dbm);
+            runOnUiThread(() -> {
+                if (isFinishing() || p != preset) return;
+                powerNow = got;
+                paintRange();
+                if (got > 0 && got != dbm) banner.show(Ui.TONE_WARN, "Daya radio tidak bisa dipasang ke " + dbm + " dBm (terbaca " + got + " dBm).");
+                else if (announce) banner.show(Ui.TONE_INFO, range.text(p) + (p == RangeMode.Preset.NEAR ? " — hanya roll dekat yang terbaca."
+                        : p == RangeMode.Preset.FAR ? " — roll lebih jauh ikut terbaca." : "."));
+            });
+        });
+    }
+
     private void buildChips(LinearLayout body) {
         LinearLayout row = Ui.row(this);
         LinearLayout.LayoutParams rp = Ui.fill();
@@ -262,6 +355,8 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         super.onResume();
         app.scanner.listener(this);
         app.syncEngine.listener(this::onSynced);
+        // Daya preset aktif dipasang setiap layar tampil (buka, kembali dari Cari roll / layar lain).
+        applyRange(false);
         app.main.post(tick);
         touchPresence(true);
     }
@@ -333,7 +428,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     protected void onPause() {
         app.main.removeCallbacks(tick);
         ScanController sc = app.scanner;
-        app.radio.execute(sc::stop);
+        // Keluar layar: berhenti memindai lalu SELALU kembali ke daya normal profil (juga bila berhenti gagal).
+        final int normal = app.profile.powerDbm;
+        app.radio.execute(() -> sc.leave(normal));
         sc.listener(null);
         app.syncEngine.listener(null);
         saveDraft();
@@ -342,7 +439,11 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     }
 
     // ── snapshot ────────────────────────────────────────────────────────────
+    private String keptKey() { return "kept." + kind.code + "." + docId; }
+
     private void loadCached() {
+        String k = app.store.kv(keptKey(), "");
+        if (!k.isEmpty()) kept = new Snapshot(Json.parseOrEmpty(k));
         String j = app.store.snapshot(kind.code, docId);
         if (j != null) apply(new Snapshot(Json.parse(j)), true);
     }
@@ -378,9 +479,16 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             app.scanner.resetWindow();
             labels.clear();
             warned.clear();
+            foreign.clear();
             app.store.set(draftKey(), null);
             restoredTags = 0;
             prevMissing = -1;
+        }
+        // Spec §14 butir 5: sesudah dokumen selesai ERP mengirim daftar kosong → hitung terhadap daftar sesi terakhir.
+        Snapshot keep = LastScan.keep(kept, snap, s);
+        if (keep != kept) {
+            kept = keep;
+            app.store.set(keptKey(), keep == null ? null : keep.raw.toString());
         }
         snap = s;
         untaggedNos.clear();
@@ -435,15 +543,23 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             Snapshot.Row r = snap == null ? null : snap.byEpc(e);
             long now = SystemClock.elapsedRealtime();
             if (r == null) {
-                if (!isLoading() || e == null || !warned.add(e)) return;
-                if (now - lastWarn > 1500) { sound(SOUND_WARN); lastWarn = now; }
-                banner.show(Ui.TONE_BAD, "Roll asing terbaca — bukan milik " + (snap == null ? "dokumen ini" : snap.number)
-                        + ". Keluarkan dari truk, lalu tekan Ulangi pindai.");
+                // Cek muat: hanya roll asing KUAT yang berbunyi; yang lemah = "roll di sekitar" (diam). Bila sinyalnya
+                // naik di atas ambang, refresh() memperingatkannya kemudian.
+                if (isLoading() && e != null && ForeignReads.strong(app.scanner.aggregator().rssiMax(e), foreign.threshold())) warnForeign(e);
                 return;
             }
             if (now - lastBeep > 120) { sound(SOUND_OK); lastBeep = now; }
             banner.show(Ui.TONE_OK, (r.rollNo.isEmpty() ? "Roll " + Epc.tail(r.epc) : r.rollNo) + " terbaca");
         });
+    }
+
+    /** Peringatan roll asing merah — sekali per tag (bunyi dibatasi 1,5 dtk). */
+    private void warnForeign(String e) {
+        if (!warned.add(e) || foreign.get(e) != null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastWarn > 1500) { sound(SOUND_WARN); lastWarn = now; }
+        banner.show(Ui.TONE_BAD, "Roll asing terbaca — bukan milik " + (snap == null ? "dokumen ini" : snap.number)
+                + ". Keluarkan dari truk lalu Ulangi pindai, atau tekan Keluarkan di barisnya bila roll itu memang tidak dimuat.");
     }
 
     private void scanLabel() {
@@ -485,31 +601,48 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         dirty = false;
         ReadAggregator agg = app.scanner.aggregator();
         DocMatcher.Local local = SyncEngine.localState(app.store, kind.code, docId);
-        last = DocMatcher.match(snap, agg.epcs(), labels, local);
-        int exp = last.expected, ok = last.read, miss = last.missing;
-        ring.set(exp == 0 ? 0 : ok * 100f / exp, last.conflict > 0 ? Ui.WARN : Ui.OK);
+        // Sesudah dokumen selesai: cocokkan terhadap daftar sesi terakhir. Tanpa daftar itu (dibuka ulang / selesai dari
+        // web) bacaan di alat tidak dicocokkan — angka diambil dari hasil terakhir ERP, bukan "semua bacaan asing".
+        Snapshot basis = LastScan.basis(snap, kept);
+        boolean blind = LastScan.finished(snap) && kept == null;
+        List<String> none = new ArrayList<>();
+        last = DocMatcher.match(basis, blind ? none : agg.epcs(), blind ? none : labels, local);
+        split = foreign.split(last.extra, agg);
+        sendEpcs = foreign.sendable(last.toSend, split);
+        int strong = isLoading() ? split.strong.size() : last.extra.size();
+        LastScan.Tally t = LastScan.tally(snap, kept, last, strong);
+        int exp = t.expected, ok = t.read, miss = t.missing;
+        ring.set(exp == 0 ? 0 : ok * 100f / exp, t.conflict > 0 ? Ui.WARN : Ui.OK);
         ringCount.setText(String.valueOf(ok));
         ringOf.setText("dari " + exp);
-        if (exp == 0) heroTitle.setText("Belum ada roll di dokumen ini");
-        else if (miss > 0) heroTitle.setText("Tinggal " + miss + " roll lagi");
-        else if (last.conflict > 0) heroTitle.setText(last.conflict + " roll bermasalah");
-        else heroTitle.setText("Semua roll sudah terbaca");
         String how = app.profile.triggerHold ? "Tahan" : "Tekan";
-        heroHint.setText(scanning ? "Sedang memindai… " + (app.profile.triggerHold ? "lepas tombol picu untuk berhenti." : "tekan tombol picu lagi untuk berhenti.")
-                : how + " tombol picu di samping alat, lalu dekatkan ke tumpukan roll."
-                + (snap.untagged.isEmpty() ? "" : " " + snap.untagged.size() + " roll tanpa tag: pindai labelnya."));
+        if (t.finished) {
+            heroTitle.setText("Hasil pindaian terakhir");
+            heroHint.setText(t.text() + ". Tekan tombol Ulang di bawah untuk memindai lagi.");
+        } else {
+            if (exp == 0) heroTitle.setText("Belum ada roll di dokumen ini");
+            else if (miss > 0) heroTitle.setText("Tinggal " + miss + " roll lagi");
+            else if (t.conflict > 0) heroTitle.setText(t.conflict + " roll bermasalah");
+            else heroTitle.setText("Semua roll sudah terbaca");
+            heroHint.setText(scanning ? "Sedang memindai… " + (app.profile.triggerHold ? "lepas tombol picu untuk berhenti." : "tekan tombol picu lagi untuk berhenti.")
+                    : how + " tombol picu di samping alat, lalu dekatkan ke tumpukan roll."
+                    + (snap.untagged.isEmpty() ? "" : " " + snap.untagged.size() + " roll tanpa tag: pindai labelnya."));
+        }
         setChip(F_MISSING, miss + looseUntagged.size());
         setChip(F_DONE, ok);
-        setChip(F_EXTRA, last.extra.size());
-        setChip(F_CONFLICT, last.conflict);
+        setChip(F_EXTRA, t.foreign);
+        setChip(F_CONFLICT, t.conflict);
         updateMain();
-        if (prevMissing > 0 && miss == 0 && exp > 0 && last.conflict == 0) {
-            boolean foreign = isLoading() && !last.extra.isEmpty();
-            sound(foreign ? SOUND_WARN : SOUND_DONE);
-            banner.show(foreign ? Ui.TONE_BAD : Ui.TONE_OK, "Semua " + exp + " roll dokumen terbaca"
-                    + (foreign ? " — tetapi ada " + last.extra.size() + " roll asing. Keluarkan dulu, lalu Ulangi pindai." : ". Tekan tombol di bawah."));
+        // Roll yang mula-mula terbaca lemah lalu sinyalnya naik di atas ambang → diperingatkan saat itu juga.
+        if (isLoading() && scanning && !t.finished) for (String e : split.strong) warnForeign(e);
+        if (!t.finished && prevMissing > 0 && miss == 0 && exp > 0 && t.conflict == 0) {
+            boolean bad = isLoading() && strong > 0;
+            sound(bad ? SOUND_WARN : SOUND_DONE);
+            banner.show(bad ? Ui.TONE_BAD : Ui.TONE_OK, "Semua " + exp + " roll dokumen terbaca"
+                    + (bad ? " — tetapi ada " + strong + " roll asing. Keluarkan dari truk lalu Ulangi pindai, atau tekan Keluarkan di barisnya."
+                    : ". Tekan tombol di bawah."));
         }
-        prevMissing = miss;
+        prevMissing = t.finished ? -1 : miss;
         if (!last.extra.isEmpty()) identifyExtras(last.extra);
         resetLink.setVisibility(last.toSend.size() + last.labelsToSend.size() > 0 ? View.VISIBLE : View.GONE);
         if (pickedView != null) updatePicked();
@@ -541,12 +674,25 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         sync.setTextColor(bad > 0 ? Ui.BAD : Ui.MUTED);
     }
 
-    /** {roll dokumen baru, tag lain baru} yang belum terkirim — tag lain ikut dikirim sebagai bukti, bukan roll diterima. */
+    /** {roll dokumen baru, tag lain baru} yang belum terkirim — tag lain ikut dikirim sebagai bukti, bukan roll diterima.
+     *  Cek muat: roll di sekitar & bacaan yang dikeluarkan tidak dihitung (bukan muatan). */
     private int[] newCounts() {
         int doc = last.labelsToSend.size(), other = 0;
-        for (String e : last.toSend) { if (snap.byEpc(e) != null) doc++; else other++; }
+        for (String e : sendEpcs) { if (snap.byEpc(e) != null) doc++; else other++; }
         return new int[]{doc, other};
     }
+
+    /** Ringkasan bukti cek muat yang ikut terkirim (bukan muatan): roll di sekitar & bacaan dikeluarkan. */
+    private String evidenceText(ForeignReads.Split sp) {
+        if (!isLoading() || sp == null) return "";
+        int nb = foreign.nearbyJson(sp, app.scanner.aggregator()).length(), ex = foreign.excludedJson(sp).length();
+        if (nb + ex == 0) return "";
+        return "\n\nIkut dicatat sebagai bukti (bukan muatan): " + (ex > 0 ? ex + " bacaan dikeluarkan" : "")
+                + (ex > 0 && nb > 0 ? " · " : "") + (nb > 0 ? nb + " roll di sekitar" : "") + ".";
+    }
+
+    /** Daya yang tercatat di batch: hasil baca ulang radio, atau daya preset bila belum terbaca. */
+    private int powerSent() { return powerNow > 0 ? powerNow : range.dbm(preset); }
 
     /** Satu tombol utama yang menyesuaikan keadaan: Mulai sesi → Kirim N roll → Selesaikan dokumen. */
     private void updateMain() {
@@ -627,7 +773,8 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         int[] nc = newCounts();
         if (isLoading() && nc[1] > 0) {
             Ui.confirm(this, "Ada " + nc[1] + " roll asing", nc[1] + " roll asing akan ikut terkirim → hasil cek muat TIDAK BERSIH dan pengiriman DIBLOKIR.\n\n"
-                    + "Sebaiknya keluarkan roll asing dari truk, tekan Ulangi pindai, lalu pindai ulang.\n\nKirim tetap?", "Kirim tetap", this::enqueueBatch);
+                    + "Sebaiknya keluarkan roll asing dari truk, tekan Ulangi pindai, lalu pindai ulang. Bila roll itu sudah dikeluarkan "
+                    + "atau bacaannya nyasar (tidak dimuat), tekan Keluarkan di barisnya dan pilih alasannya.\n\nKirim tetap?", "Kirim tetap", this::enqueueBatch);
             return;
         }
         JSONObject bin = kind == TaskKind.TRANSFER_IN ? chosenBin() : null;
@@ -635,65 +782,84 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                 + (nc[1] > 0 ? nc[1] + " tag lain (bukti, bukan roll dokumen)" : "") + " akan dikirim ke ERP."
                 + (kind.mutatesOnSend ? "\n\nRoll ini langsung dicatat " + (kind == TaskKind.PUTAWAY_IN ? "TIBA" : "DITERIMA")
                 + " di ERP. Roll yang belum terbaca tetap menunggu (bisa trip berikutnya)." : "")
-                + (miss > 0 && !kind.mutatesOnSend ? "\n\n" + miss + " roll belum terbaca — boleh dikirim bertahap." : "");
+                + (miss > 0 && !kind.mutatesOnSend ? "\n\n" + miss + " roll belum terbaca — boleh dikirim bertahap." : "")
+                + evidenceText(split);
         Ui.confirm(this, mainBtn == null ? "Kirim" : mainBtn.label.getText().toString(), msg, "Kirim", this::enqueueBatch);
     }
 
     private void enqueueBatch() {
         ReadAggregator agg = app.scanner.aggregator();
         List<ReadAggregator.Tag> tags = agg.snapshot();
-        List<String> epcs = new ArrayList<>(last.toSend), lbls = new ArrayList<>(last.labelsToSend);
-        if (!lbls.isEmpty() && (kind == TaskKind.OUTBOUND_SO || kind == TaskKind.OUTBOUND_SAMPLE)) { askLabelReason(epcs, lbls, tags); return; }
-        doEnqueue(tags, epcs, lbls, "");
+        ForeignReads.Split sp = foreign.split(last.extra, agg);
+        List<String> epcs = foreign.sendable(last.toSend, sp), lbls = new ArrayList<>(last.labelsToSend);
+        if (!lbls.isEmpty() && (kind == TaskKind.OUTBOUND_SO || kind == TaskKind.OUTBOUND_SAMPLE)) { askLabelReason(epcs, lbls, tags, sp); return; }
+        doEnqueue(tags, epcs, lbls, "", sp);
     }
 
-    private void askLabelReason(List<String> epcs, List<String> lbls, List<ReadAggregator.Tag> tags) {
+    private void askLabelReason(List<String> epcs, List<String> lbls, List<ReadAggregator.Tag> tags, ForeignReads.Split sp) {
         LinearLayout box = Ui.col(this);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
         Ui.muted(box, "Roll tanpa tag hanya lolos bila supervisor menyetujui pengecualian. Tulis alasannya.");
         EditText e = Ui.field(box, "Alasan (min. 5 huruf)", "", InputType.TYPE_CLASS_TEXT);
         new android.app.AlertDialog.Builder(this).setTitle(lbls.size() + " roll tanpa tag").setView(box)
-                .setPositiveButton("Kirim", (d, w) -> doEnqueue(tags, epcs, lbls, e.getText().toString().trim()))
-                .setNegativeButton("Kirim tanpa roll ini", (d, w) -> doEnqueue(tags, epcs, new ArrayList<>(), "")).show();
+                .setPositiveButton("Kirim", (d, w) -> doEnqueue(tags, epcs, lbls, e.getText().toString().trim(), sp))
+                .setNegativeButton("Kirim tanpa roll ini", (d, w) -> doEnqueue(tags, epcs, new ArrayList<>(), "", sp)).show();
     }
 
-    private void doEnqueue(List<ReadAggregator.Tag> tags, List<String> epcs, List<String> lbls, String reason) {
+    /**
+     * Simpan batch ke antrean. Setiap batch membawa preset jangkauan & daya yang dipakai; batch pertama juga membawa
+     * bukti cek muat yang belum terkirim ({@code excluded_reads}, {@code nearby_reads}) — boleh tanpa bacaan.
+     * @return jumlah kiriman yang dibuat.
+     */
+    private int doEnqueue(List<ReadAggregator.Tag> tags, List<String> epcs, List<String> lbls, String reason, ForeignReads.Split sp) {
         int max = app.profile.maxReads;
         long now = System.currentTimeMillis();
         Outbox.Who who = app.who();
         ScanController sc = app.scanner;
         boolean sim = app.simulation();
+        JSONArray ex = foreign.excludedJson(sp), nb = foreign.nearbyJson(sp, sc.aggregator());
+        boolean evidence = ex.length() + nb.length() > 0;
         List<List<String>> chunks = new ArrayList<>();
         for (int i = 0; i < epcs.size(); i += max) chunks.add(new ArrayList<>(epcs.subList(i, Math.min(i + max, epcs.size()))));
         if (chunks.isEmpty()) chunks.add(new ArrayList<>());
         int made = 0;
         for (int c = 0; c < chunks.size(); c++) {
             List<String> lchunk = c == 0 ? lbls : new ArrayList<>();
-            if (chunks.get(c).isEmpty() && lchunk.isEmpty()) continue;
+            if (chunks.get(c).isEmpty() && lchunk.isEmpty() && (c > 0 || !evidence)) continue;
+            Outbox.Radio radio = new Outbox.Radio(preset.code, powerSent(), c == 0 ? ex : null, c == 0 ? nb : null);
             OutboxItem it = Outbox.batch(snap, tags, new LinkedHashSet<>(chunks.get(c)), lchunk, reason, binIdForSend(), sim, who, app.clock, now,
-                    sc.firstWall(), sc.lastWall());
+                    sc.firstWall(), sc.lastWall(), radio);
             app.store.enqueue(it);
             app.syncEngine.markQueued(it);
             made++;
         }
-        app.store.audit("Batch " + kind.code + " " + docId + ": " + epcs.size() + " tag, " + lbls.size() + " label (" + made + " kiriman)");
+        if (made == 0) return 0;
+        foreign.markSent(nb, ex);
+        app.store.audit("Batch " + kind.code + " " + docId + ": " + epcs.size() + " tag, " + lbls.size() + " label, " + ex.length() + " dikeluarkan, "
+                + nb.length() + " di sekitar, jangkauan " + preset.code + " " + powerSent() + " dBm (" + made + " kiriman)");
         labels.removeAll(lbls);
         app.store.set(draftKey(), null);
         banner.show(Ui.TONE_MUTED, app.online ? "Mengirim ke ERP…" : "Disimpan di alat — terkirim otomatis saat ada sinyal.");
         dirty = true;
         app.requestSync();
+        return made;
     }
 
     private void complete() {
         if (snap == null || last == null) return;
-        int extra = last.extra.size();
+        ForeignReads.Split sp = foreign.split(last.extra, app.scanner.aggregator());
+        int extra = isLoading() ? sp.strong.size() : last.extra.size();
         String msg = isLoading()
                 ? (last.missing == 0 && extra == 0 ? "Semua roll cocok — hasil BERSIH bila ERP sudah menerima semua kiriman.\n\n"
                    : "Hasil akan TIDAK BERSIH dan pengiriman diblokir:\n" + (last.missing > 0 ? "• " + last.missing + " roll belum terbaca\n" : "")
-                     + (extra > 0 ? "• " + extra + " roll asing\n" : "") + "\n") + "Hasil akhir ditentukan ERP."
+                     + (extra > 0 ? "• " + extra + " roll asing\n" : "") + "\n") + "Hasil akhir ditentukan ERP." + evidenceText(sp)
                 : (last.missing > 0 ? last.missing + " roll BELUM terbaca → hasil ERP 'bermasalah'.\n\n" : "Semua roll sudah terbaca.\n\n")
                   + (extra == 0 ? "" : extra + " tag bukan dokumen ini tercatat.\n\n") + "Hasil akhir ditentukan ERP.";
         Ui.confirm(this, "Selesaikan " + snap.number + "?", msg, "Selesaikan", () -> {
+            // Bukti yang belum terkirim (dikeluarkan / roll di sekitar) masuk antrean LEBIH DULU — urutan per dokumen
+            // dijaga SyncEngine, jadi tercatat di sesi sebelum sesi ditutup.
+            ForeignReads.Split fresh = foreign.split(last.extra, app.scanner.aggregator());
+            if (foreign.unsent(fresh)) doEnqueue(app.scanner.aggregator().snapshot(), new ArrayList<>(), new ArrayList<>(), "", fresh);
             OutboxItem it = Outbox.complete(snap, app.who(), System.currentTimeMillis());
             app.store.enqueue(it);
             banner.show(Ui.TONE_MUTED, "Permintaan selesai disimpan — dikirim setelah semua pindaian diterima ERP.");
@@ -716,7 +882,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         if (tags.isEmpty() && labels.isEmpty()) { app.store.set(draftKey(), null); return; }
         JSONArray a = new JSONArray();
         for (ReadAggregator.Tag t : tags) a.put(Json.obj("epc", t.epc, "rssi", t.rssiMax, "count", t.count, "first", t.firstWall, "last", t.lastWall, "tid", t.tid));
-        app.store.set(draftKey(), Json.obj("tags", a, "labels", new JSONArray(labels)).toString());
+        app.store.set(draftKey(), Json.obj("tags", a, "labels", new JSONArray(labels), "foreign", foreign.toJson()).toString());
     }
 
     private void restoreDraft() {
@@ -729,6 +895,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             agg.restore(Json.str(t, "epc"), t.isNull("rssi") ? null : t.optDouble("rssi"), t.optInt("count", 1), t.optLong("first"), t.optLong("last"), Json.str(t, "tid"));
         }
         for (int i = 0; l != null && i < l.length(); i++) labels.add(l.optString(i));
+        foreign.restore(d.optJSONObject("foreign"));   // bacaan dikeluarkan + bukti terkirim ikut tahan-mati
         draftRestored = true;
         restoredTags = agg.unique();
         dirty = true;
@@ -737,6 +904,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
 
     /** Buka Cari roll untuk baris (roll dokumen) atau tag lebih (EPC). */
     private void locate(Object o) {
+        if (o instanceof Other) o = ((Other) o).epc;
         String epc = null;
         Intent i = new Intent(this, LocateActivity.class);
         if (o instanceof DocMatcher.RowView) {
@@ -802,9 +970,70 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             app.radio.execute(() -> { sc.resetWindow(); runOnUiThread(() -> { dirty = true; saveDraft(); }); });
             labels.clear();
             warned.clear();
+            foreign.clear();
             prevMissing = -1;
             banner.show(Ui.TONE_INFO, "Bacaan dihapus. Pindai ulang sekarang.");
         });
+    }
+
+    // ── keluarkan roll asing merah (K-RFID-12, spec §14 butir 3) ────────────
+    private void onRowAction(Object o) {
+        if (!(o instanceof Other)) return;
+        Other x = (Other) o;
+        if (x.type == Other.STRONG) askExclude(x.epc);
+        else if (x.type == Other.EXCLUDED && foreign.undo(x.epc)) {
+            dirty = true;
+            saveDraft();
+            banner.show(Ui.TONE_WARN, rollName(x.epc) + " kembali dihitung sebagai roll asing.");
+        }
+    }
+
+    private String rollName(String epc) {
+        JSONObject id = idents.get(epc);
+        String no = id != null && id.optBoolean("known") ? Json.str(id, "roll_no") : "";
+        return no.isEmpty() ? "Roll …" + Epc.tail(epc) : no;
+    }
+
+    /**
+     * Pemegang C5 mengecualikan satu bacaan merah yang belum terkirim: rollnya sudah dikeluarkan dari truk, bacaannya
+     * nyasar (roll di sekitar, tidak dimuat), atau alasan lain + catatan. Bacaan itu tidak dihitung & tidak dikirim
+     * sebagai muatan; dikirim sebagai {@code excluded_reads} dan tampil di hasil cek muat ERP (siapa, kapan, alasan).
+     */
+    private void askExclude(String epc) {
+        String name = rollName(epc);
+        LinearLayout box = Ui.dialogBox(this);
+        Ui.muted(box, "Bacaan ini tidak dihitung sebagai roll asing dan tidak dikirim sebagai muatan. Alasannya tercatat di ERP untuk admin gudang.");
+        RadioGroup group = new RadioGroup(this);
+        group.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 2));
+        for (String code : ForeignReads.REASONS) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(ForeignReads.label(code) + (ForeignReads.OTHER.equals(code) ? " (isi catatan)" : ""));
+            rb.setTag(code);
+            rb.setTextSize(15);
+            rb.setTextColor(Ui.INK);
+            rb.setMinHeight(Ui.dp(this, 44));
+            group.addView(rb);
+        }
+        box.addView(group, Ui.fill());
+        EditText note = Ui.field(box, "Catatan (wajib untuk Lainnya)", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(ForeignReads.MAX_NOTE)});
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(this).setTitle("Keluarkan " + name + "?").setView(box)
+                .setPositiveButton("Keluarkan", null).setNegativeButton("Batal", null).create();
+        d.setOnShowListener(x -> d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            RadioButton picked = group.findViewById(group.getCheckedRadioButtonId());
+            String reason = picked == null ? null : (String) picked.getTag();
+            String err = foreign.exclude(epc, app.scanner.aggregator().rssiMax(epc), reason, note.getText().toString(), System.currentTimeMillis());
+            if (err != null) {
+                if (ForeignReads.OTHER.equals(reason)) note.setError(err); else toast(err);
+                return;
+            }
+            d.dismiss();
+            dirty = true;
+            saveDraft();
+            banner.show(Ui.TONE_INFO, name + " dikeluarkan: " + ForeignReads.label(reason) + ". Tidak dihitung sebagai roll asing.");
+        }));
+        d.show();
     }
 
     /** Identitas roll asing dari ERP (maks 50 per panggilan, jeda 2,5 dtk) — U-13. */
@@ -1015,7 +1244,12 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             items.clear();
             int n = 0;
             if (last != null) {
-                if (filterIdx == F_EXTRA) items.addAll(last.extra);
+                // Roll asing merah (dihitung) dulu, lalu yang dikeluarkan operator, lalu roll di sekitar (abu-abu).
+                if (filterIdx == F_EXTRA && split != null) {
+                    for (String e : split.strong) items.add(new Other(e, Other.STRONG));
+                    for (String e : split.excluded) items.add(new Other(e, Other.EXCLUDED));
+                    for (String e : split.nearby) items.add(new Other(e, Other.NEARBY));
+                }
                 for (DocMatcher.RowView v : last.rows) {
                     boolean miss = v.status == DocMatcher.Status.MISSING, bad = v.status == DocMatcher.Status.CONFLICT;
                     if ((filterIdx == F_MISSING && miss) || (filterIdx == F_CONFLICT && bad) || (filterIdx == F_DONE && !miss && !bad)) items.add(v);
@@ -1026,7 +1260,10 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             String[] heads = {"Belum terbaca", "Sudah terbaca", isLoading() ? "Roll asing · bukan milik SO ini" : "Tag lain · bukan dokumen ini", "Bermasalah"};
             String[] empties = {"Semua roll sudah terbaca.", "Belum ada roll yang terbaca.",
                     isLoading() ? "Tidak ada roll asing. Bagus." : "Tidak ada tag lain yang terbaca.", "Tidak ada masalah."};
-            listHead.setText(heads[filterIdx] + " (" + n + ")");
+            if (filterIdx == F_EXTRA && split != null && isLoading()) {
+                listHead.setText("Roll asing (" + split.strong.size() + ")" + (split.excluded.isEmpty() ? "" : " · " + split.excluded.size() + " dikeluarkan")
+                        + (split.nearby.isEmpty() ? "" : " · " + split.nearby.size() + " di sekitar"));
+            } else listHead.setText(heads[filterIdx] + " (" + n + ")");
             listEmpty.setText(last == null ? "Memuat daftar roll…" : empties[filterIdx]);
             notifyDataSetChanged();
         }
@@ -1047,7 +1284,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         final LinearLayout view;
         final FrameLayout tile;
         final ImageView icon;
-        final TextView title, sub, note, find;
+        final TextView title, sub, note, find, act;
         Object item;
 
         RowHolder(ViewGroup parent) {
@@ -1070,6 +1307,16 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             tx.addView(sub);
             tx.addView(note);
             view.addView(tx, Ui.weight(1f));
+            // Tombol baris kedua: "Keluarkan" (roll asing merah, cek muat) / "Batalkan" (bacaan yang dikeluarkan).
+            act = Ui.plain(ScanActivity.this, "Keluarkan", 13, Ui.BAD, 800);
+            act.setGravity(Gravity.CENTER);
+            act.setPadding(Ui.dp(ScanActivity.this, 12), 0, Ui.dp(ScanActivity.this, 12), 0);
+            act.setFocusable(false);
+            act.setOnClickListener(v -> onRowAction(item));
+            LinearLayout.LayoutParams ap = Ui.lp(-2, Ui.dp(ScanActivity.this, 40));
+            ap.setMargins(0, 0, Ui.dp(ScanActivity.this, 6), 0);
+            view.addView(act, ap);
+            act.setVisibility(View.GONE);
             find = Ui.plain(ScanActivity.this, "Cari", 13, Ui.BRAND, 800);
             find.setGravity(Gravity.CENTER);
             find.setBackground(Ui.round(ScanActivity.this, Ui.BRAND_SOFT, 999, 0, 0));
@@ -1088,29 +1335,81 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             view.setTag(this);
         }
 
+        /** Tag bukan dokumen ini: merah "roll asing" saat cek muat, kuning "tag lain" di tugas lain. */
+        void bindForeign(String e) {
+            JSONObject id = idents.get(e);
+            boolean bad = isLoading();
+            tone(bad ? R.drawable.ic_alert : R.drawable.ic_tag, bad ? Ui.BAD : Ui.WARN, bad ? Ui.BAD_SOFT : Ui.WARN_SOFT);
+            if (id != null && id.optBoolean("known")) {
+                String no = Json.str(id, "roll_no"), so = Json.str(id, "reserved_so"), bin = Json.str(id, "bin_code"), wh = Json.str(id, "warehouse_name");
+                title.setText((no.isEmpty() ? "Roll tanpa nomor" : no) + (bad ? " · roll asing" : " · bukan dokumen ini"));
+                sub.setText(Json.str(id, "product_name") + (!so.isEmpty() ? " · milik " + so : !bin.isEmpty() ? " · Rak " + bin : !wh.isEmpty() ? " · " + wh : ""));
+            } else {
+                title.setText(id != null ? (bad ? "Tag asing · tidak terdaftar di ERP" : "Tag tidak terdaftar di ERP") : (bad ? "Roll asing" : "Tag bukan dokumen ini"));
+                sub.setText(Epc.display(e));
+            }
+            find.setVisibility(View.VISIBLE);
+        }
+
         void tone(int res, int fg, int bg) {
             icon.setImageResource(res);
             icon.setColorFilter(fg, android.graphics.PorterDuff.Mode.SRC_IN);
             tile.setBackground(Ui.round(ScanActivity.this, bg, 10, 0, 0));
         }
 
+        void actTone(String text, int fg, int bg) {
+            act.setText(text);
+            act.setTextColor(fg);
+            act.setBackground(Ui.round(ScanActivity.this, bg, 999, 0, 0));
+            act.setVisibility(View.VISIBLE);
+        }
+
+        /** Roll asing merah / dikeluarkan / roll di sekitar (cek muat K-RFID-12). */
+        void bindOther(Other x) {
+            String e = x.epc;
+            JSONObject id = idents.get(e);
+            boolean known = id != null && id.optBoolean("known");
+            String no = known ? Json.str(id, "roll_no") : "";
+            if (x.type == Other.NEARBY) {
+                tone(R.drawable.ic_radio, Ui.MUTED, Ui.GREY_SOFT);
+                title.setTextColor(Ui.MUTED);
+                title.setText("Roll di sekitar" + (no.isEmpty() ? "" : " · " + no));
+                sub.setText("Sinyal lemah " + ForeignReads.dbm(app.scanner.aggregator().rssiMax(e)) + " — tidak dihitung, tidak memblokir");
+                find.setVisibility(View.VISIBLE);
+                return;
+            }
+            if (x.type == Other.EXCLUDED) {
+                ForeignReads.Excluded ex = foreign.get(e);
+                boolean sent = foreign.sent(e);
+                tone(R.drawable.ic_x_circle, Ui.MUTED, Ui.GREY_SOFT);
+                title.setTextColor(Ui.MUTED);
+                title.setText((no.isEmpty() ? "Roll asing" : no) + " · dikeluarkan");
+                sub.setText(ex == null ? Epc.display(e) : ForeignReads.label(ex.reason) + (ex.note.isEmpty() ? "" : ": " + ex.note));
+                note.setText(sent ? "Tercatat di ERP — tidak dihitung roll asing" : "Tidak dihitung roll asing · alasan ikut terkirim");
+                note.setTextColor(Ui.MUTED);
+                note.setVisibility(View.VISIBLE);
+                if (!sent && !LastScan.finished(snap)) actTone("Batalkan", Ui.BRAND, Ui.BRAND_SOFT);
+                find.setVisibility(View.GONE);
+                return;
+            }
+            bindForeign(e);
+            // Keluarkan hanya untuk bacaan merah yang BELUM terkirim, selama sesi cek muat berjalan.
+            if (isLoading() && !LastScan.finished(snap) && sendEpcs.contains(e)) actTone("Keluarkan", Ui.BAD, Ui.BAD_SOFT);
+            else if (isLoading() && !sendEpcs.contains(e)) {
+                note.setText("Sudah terkirim ke ERP sebagai roll asing");
+                note.setTextColor(Ui.MUTED);
+                note.setVisibility(View.VISIBLE);
+            }
+        }
+
         void bind(Object o) {
             item = o;
             note.setVisibility(View.GONE);
+            act.setVisibility(View.GONE);
+            title.setTextColor(Ui.INK);
+            if (o instanceof Other) { bindOther((Other) o); return; }
             if (o instanceof String) {
-                String e = (String) o;
-                JSONObject id = idents.get(e);
-                boolean bad = isLoading();
-                tone(bad ? R.drawable.ic_alert : R.drawable.ic_tag, bad ? Ui.BAD : Ui.WARN, bad ? Ui.BAD_SOFT : Ui.WARN_SOFT);
-                if (id != null && id.optBoolean("known")) {
-                    String no = Json.str(id, "roll_no"), so = Json.str(id, "reserved_so"), bin = Json.str(id, "bin_code"), wh = Json.str(id, "warehouse_name");
-                    title.setText((no.isEmpty() ? "Roll tanpa nomor" : no) + (bad ? " · roll asing" : " · bukan dokumen ini"));
-                    sub.setText(Json.str(id, "product_name") + (!so.isEmpty() ? " · milik " + so : !bin.isEmpty() ? " · Rak " + bin : !wh.isEmpty() ? " · " + wh : ""));
-                } else {
-                    title.setText(id != null ? (bad ? "Tag asing · tidak terdaftar di ERP" : "Tag tidak terdaftar di ERP") : (bad ? "Roll asing" : "Tag bukan dokumen ini"));
-                    sub.setText(Epc.display(e));
-                }
-                find.setVisibility(View.VISIBLE);
+                bindForeign((String) o);
             } else if (o instanceof DocMatcher.RowView) {
                 DocMatcher.RowView v = (DocMatcher.RowView) o;
                 Snapshot.Row r = v.row;

@@ -14,6 +14,8 @@ import java.util.Set;
 public final class Profile {
     public final boolean commissioned;
     public final int powerDbm, writePowerDbm, locatePowerDbm, session, minPower, maxPower;
+    /** Cari roll: penunjuk ditahan selama ini sebelum jatuh ke "Tidak terbaca" (K-RFID-13). */
+    public final int locateHoldMs;
     public final Integer regionCode;
     public final Set<Integer> triggerKeys;
     public final boolean triggerHold;
@@ -26,6 +28,8 @@ public final class Profile {
     public final long syncIntervalMs, backoffMaxMs;
     public final String profileId;
     public final JSONObject raw;
+    /** {@code rfid.range} (preset jangkauan per jenis tugas); null = profil ERP lama → titik awal {@link RangeMode}. */
+    private final JSONObject rangeJson;
 
     public Profile(JSONObject p) {
         raw = p == null ? new JSONObject() : p;
@@ -37,7 +41,10 @@ public final class Profile {
         maxPower = clamp(rf.optInt("max_power_dbm", 30), minPower, 33);
         powerDbm = clamp(rf.optInt("power_dbm", 20), minPower, maxPower);
         writePowerDbm = clamp(rf.optInt("write_power_dbm", 10), minPower, maxPower);
-        locatePowerDbm = clamp(rf.optInt("locate_power_dbm", 26), minPower, maxPower);
+        // K-RFID-13: cari roll sepeka mungkin — bawaan 30 dBm (maks. C5), tahan 3000 ms (spec §14).
+        locatePowerDbm = clamp(rf.optInt("locate_power_dbm", 30), minPower, maxPower);
+        locateHoldMs = clamp(rf.optInt("locate_hold_ms", 3000), 500, 10000);
+        rangeJson = rf.optJSONObject("range");
         session = clamp(rf.optInt("session", 0), 0, 3);
         regionCode = rf.has("region_code") && !rf.isNull("region_code") ? rf.optInt("region_code") : null;
         Set<Integer> keys = new LinkedHashSet<>();
@@ -71,4 +78,7 @@ public final class Profile {
     public static Profile defaults() { return new Profile(new JSONObject()); }
 
     public boolean isTrigger(int keyCode) { return triggerKeys.contains(keyCode); }
+
+    /** Preset jangkauan jenis tugas {@code kindCode} (baris sendiri, selain itu baris {@code default}) — spec §14. */
+    public RangeMode range(String kindCode) { return RangeMode.of(rangeJson, kindCode, minPower, maxPower); }
 }

@@ -13,6 +13,7 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import id.kainnusantara.handheld.core.C72HardwareAdapter;
 import id.kainnusantara.handheld.core.Epc;
 import id.kainnusantara.handheld.core.Json;
 import id.kainnusantara.handheld.core.LocateMeter;
@@ -24,6 +25,8 @@ import id.kainnusantara.handheld.core.ScanController;
  * jarak/posisi rak (spesifikasi Kubus 02 §2.1). Sumber nilai: {@code startLocation} SDK bila profil mengizinkan, cadangan
  * RSSI pindai terfilter. Sasaran = roll dari layar Pindai (nomor, kain, rak tampil), atau ketik nomor roll / kode tag.
  * Tombol picu: tahan = cari, lepas = berhenti (profil "tahan"), atau tekan untuk mulai/berhenti.
+ * <p>K-RFID-13 (spec §14 butir 4): sepeka mungkin — daya cari {@code locate_power_dbm} profil (bawaan 30 dBm, maks. C5)
+ * dan penunjuk ditahan {@code locate_hold_ms} (bawaan 3000 ms). Selesai/keluar/galat → daya normal profil.
  */
 public final class LocateActivity extends BaseActivity {
     private EditText target;
@@ -31,7 +34,8 @@ public final class LocateActivity extends BaseActivity {
     private RingView ring;
     private Ui.Action run;
     private volatile boolean active;
-    private final LocateMeter meter = new LocateMeter(0.35);
+    /** Dibuat di onCreate: jeda tahan dari profil ({@code app} belum ada saat field diinisialisasi). */
+    private LocateMeter meter = new LocateMeter(0.35);
     private long lastBeep;
     private final int[] history = new int[16];
     private int histPos;
@@ -48,6 +52,7 @@ public final class LocateActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        meter = new LocateMeter(0.35, app.profile.locateHoldMs);
         String from = getIntent().getStringExtra("from"), rollNo = getIntent().getStringExtra("roll_no"), epc0 = getIntent().getStringExtra("epc");
         LinearLayout root = Ui.screen(this);
         Ui.subHead(this, root, "Cari roll", from == null || from.trim().isEmpty() ? "Arahkan alat ke rak untuk mencari" : "untuk " + from.trim());
@@ -155,20 +160,33 @@ public final class LocateActivity extends BaseActivity {
         java.util.Arrays.fill(history, 0);
         run.set(R.drawable.ic_stop, "Berhenti").tone(Ui.BAD, Color.WHITE, 0);
         app.main.post(tick);
+        final LocateMeter m = meter;
+        final C72HardwareAdapter hw = app.hardware;
         app.radio.execute(() -> {
             if (!sc.acquire(ScanController.Mode.LOCATING)) { runOnUiThread(() -> { toast("Radio sedang dipakai layar lain."); stopUi(); }); return; }
-            int before = app.hardware.getPower();
-            app.hardware.setPower(app.profile.locatePowerDbm);
-            boolean sdk = app.profile.useSdkLocate && app.hardware.startLocate(epc, (v, valid) -> meter.offer(v, valid, System.currentTimeMillis()));
-            if (!sdk) {   // cadangan: pindai terfilter, RSSI tag sasaran → 0–100
-                app.hardware.beginInventory((e, tid, rssi, mono, wall) -> {
-                    if (epc.equals(Epc.normalizeRead(e))) meter.offer(LocateMeter.fromRssi(Parse.rssi(rssi)), true, System.currentTimeMillis());
-                });
+            boolean sdk = false;
+            try {
+                // Daya dipasang SEBELUM cari dimulai (tidak pernah saat radio berjalan).
+                hw.setPower(app.profile.locatePowerDbm);
+                sdk = app.profile.useSdkLocate && hw.startLocate(epc, (v, valid) -> m.offer(v, valid, System.currentTimeMillis()));
+                if (!sdk) {   // cadangan: pindai terfilter, RSSI tag sasaran → 0–100
+                    hw.beginInventory((e, tid, rssi, mono, wall) -> {
+                        if (epc.equals(Epc.normalizeRead(e))) m.offer(LocateMeter.fromRssi(Parse.rssi(rssi)), true, System.currentTimeMillis());
+                    });
+                }
+                while (active) { try { Thread.sleep(100); } catch (InterruptedException ie) { break; } }
+            } catch (RuntimeException ex) {
+                runOnUiThread(() -> { toast("Cari roll berhenti: radio galat."); stopUi(); });
+            } finally {
+                // Selalu: hentikan radio, kembalikan daya NORMAL profil (bukan daya sebelum cari), lepas radio.
+                try { if (sdk) hw.stopLocate(); else hw.stopInventory(); }
+                catch (RuntimeException ignored) { }
+                finally {
+                    try { hw.setPower(app.profile.powerDbm); }
+                    catch (RuntimeException ignored) { }
+                    finally { sc.release(ScanController.Mode.LOCATING); }
+                }
             }
-            while (active) { try { Thread.sleep(100); } catch (InterruptedException ie) { break; } }
-            if (sdk) app.hardware.stopLocate(); else app.hardware.stopInventory();
-            if (before > 0) app.hardware.setPower(before);
-            sc.release(ScanController.Mode.LOCATING);
         });
     }
 
