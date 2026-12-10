@@ -16,6 +16,12 @@ import U300Operations from "./U300Operations";
 import usePolling from "./usePolling";
 import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
 
+// I6 (review sisi ERP 10 Des 2026) — reader gate V2 boleh terdaftar sebagai `gate` ATAU `fixed_reader` (server menerima
+// keduanya untuk jalur U300); dulu hanya `gate` yang tampil sehingga U300 `fixed_reader` hilang dari monitor/kios/antrean.
+export const GATE_DEVICE_TYPES = ["gate", "fixed_reader"];
+export const isGateDevice = (d) => GATE_DEVICE_TYPES.includes(d?.type) || d?.protocol === "v2";
+const directionLabel = (d) => (d.direction === "in" ? "MASUK" : d.direction === "out" ? "KELUAR" : "ARAH SESUAI PROFIL");
+
 export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
   const { whId, setWhId, whOpts } = useWarehouses();
   const [devices, setDevices] = useState([]);
@@ -99,7 +105,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
         axios.get(`${API}/rfid/reads`, { params: { ...params, read_type: "gate", limit: 25 } }),
         axios.get(`${API}/rfid/summary`, { params }),
       ]);
-      const gates = (d.data.devices || []).filter((x) => x.type === "gate");
+      const gates = (d.data.devices || []).filter(isGateDevice);
       setDevices(gates); setTags(t.data.tags || []); setSummary(s.data);
       setReads(r.data.reads || []);
       if (gates.length && !gates.find((g) => g.id === gateId)) setGateId(gates[0].id);
@@ -119,7 +125,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
     } catch (e) { setError(e.response?.data?.detail || "Gagal simulasi gate"); } finally { setBusy(false); }
   };
 
-  const gateOpts = devices.map((d) => ({ value: d.id, label: `${d.code} · ${d.direction === "in" ? "MASUK" : "KELUAR"} · ${d.warehouse_name || ""}` }));
+  const gateOpts = devices.map((d) => ({ value: d.id, label: `${d.code} · ${directionLabel(d)} · ${d.warehouse_name || ""}` }));
   const rollOpts = tags.map((t) => ({ value: t.roll_id, label: `${t.roll_no} · ${t.sku || "—"} · ${t.epc}` }));
   const gate = devices.find((d) => d.id === gateId);
   const noGate = devices.length === 0;
