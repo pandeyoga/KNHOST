@@ -103,7 +103,8 @@
       "site_id": "SIM-SITE",
       "antenna_ids": [
         "1",
-        "2"
+        "2",
+        "3"
       ],
       "completion_basis": "manifest_full",
       "indicators": {"enabled": false},
@@ -138,7 +139,9 @@
       "parameters": {
         "max_passage_milliseconds": 30000,
         "agent_profile": "kn-u300-v1",
-        "commissioned": false
+        "commissioned": true,
+        "antenna_positions": {"1": "atas", "2": "kiri", "3": "kanan"},
+        "radio": {"apply": true, "region_code": 63, "antenna_power_dbm": {"1": 15, "2": 15, "3": 15}}
       }
     },
     "site_id": "SIM-SITE",

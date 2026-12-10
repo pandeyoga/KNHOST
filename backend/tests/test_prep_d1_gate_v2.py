@@ -212,6 +212,23 @@ def test_ops_require_user_session_and_permission(admin, whadmin):
     assert requests.put(f"{V2}/ops/devices/{dev['id']}/protocol", headers=whadmin, json={"protocol": "legacy"}).status_code == 403
 
 
+def test_i1_profil_u300_belum_dikomisikan_ditolak(admin):
+    """I1 (review ERP 10 Des) — unggah profil kn-u300-v1 yang pasti ditolak agent → 400 INVALID_AGENT_PROFILE dengan
+    field & pesan (ditampilkan UI unggah); versi aktif perangkat tidak berubah."""
+    dev = make_device(admin)
+    cfg = copy.deepcopy(FIXTURE)
+    cfg.update(device_id=dev["id"], warehouse_id=WH, site_id="site-d1", config_version="d1-i1")
+    cfg["logical_gates"][0].update(logical_gate_id="G1", warehouse_id=WH, site_id="site-d1", direction=dev["direction"],
+                                   completion_basis="document_session")
+    cfg["hardware_profile"]["parameters"]["commissioned"] = False
+    r = requests.put(f"{V2}/ops/devices/{dev['id']}/config", headers=admin, json=cfg, timeout=30)
+    assert r.status_code == 400, r.text
+    d = r.json()["detail"]
+    assert d["code"] == "INVALID_AGENT_PROFILE" and d["details"]["field"] == "hardware_profile.parameters.commissioned"
+    assert "commissioned" in d["message"] and d["retryable"] is False
+    assert device_cfg(dev)["config_version"] == "d1-v1"
+
+
 # ── 2. hijau auto-cocok + sesi dokumen bertahap (K-RFID-10, AUD-MW-15) ─────────────────────
 def test_full_load_green_auto_match(admin):
     dev = make_device(admin)

@@ -6,6 +6,7 @@ Pengamatan TIDAK pernah mengubah stok atau akuntansi. Dokumen lintasan (`rfid_v2
 import copy
 import json
 import logging
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -171,6 +172,179 @@ def gate_params(g: Dict[str, Any]) -> Dict[str, Any]:
     return params_mod.effective(g)
 
 
+# I1 (review sisi ERP 10 Des 2026) — profil `kn-u300-v1` diperiksa SETARA `Config.java` agent U300 (mode perangkat,
+# bukan simulasi) saat terbit. Dulu profil yang pasti ditolak agent (belum dikomisikan, region/daya kosong, peta antena
+# bolong, sensor separuh, batas transport tidak aman) diterima 200 → reader terkunci `contract_block` sampai PIN di
+# lokasi. Cermin aturan agent di `middleware/u300-agent/app/src/main/java/id/kubusteknologi/kn/u300/Config.java`
+# (konstruktor, baris 40–164): aturan agent berubah = ubah di sini juga. Selisih yang disengaja: ERP lebih ketat soal
+# tipe (`commissioned` wajib boolean true, daya/region wajib bilangan bulat — agent menerima teks "true"/pecahan), kunci
+# tuning yang tidak dikenal dibiarkan (agent mengabaikannya), dan `builtin_service.action` sudah menerima
+# `block_after_init` (perluasan sisi agent). Profil tanpa `agent_profile: kn-u300-v1` tidak diperiksa di sini.
+AGENT_PROFILE = 'kn-u300-v1'
+_POSITIONS = ('atas', 'kiri', 'kanan', 'lainnya')
+_ANTENNA_ID = re.compile(r'[1-9]|1[0-6]')
+_GPI = re.compile(r'GPI[1-4]')
+_GEN2_KEYS = ('query_session', 'query_target', 'q', 'start_q', 'min_q', 'max_q', 'query_sel', 'query_dr', 'query_m',
+              'query_trext', 'link_frequency', 'select_target', 'select_action', 'select_truncate')   # RadioSetup
+_MAX_BUCKETS = 400   # Aggregator.MAX_BUCKETS
+# `builtin_service.action`: agent 0.5.0 = block/warn; `block_after_init` = RE-05 rencana kesiapan U300 Tugas 2 (sisi agent)
+_BUILTIN_ACTIONS = ('block', 'warn', 'block_after_init')
+_TUNING = {   # kunci agent_tuning: (bawaan, min, maks) — Config.java baris 106–122
+    'gpi_poll_ms': (20, 5, 100), 'min_clear_ms': (200, 1, 2000), 'between_timeout_ms': (5000, 500, 60000),
+    'sensor_stuck_ms': (45000, 5000, 600000), 'sensor_recovery_sequences': (2, 1, 20), 'b_before_a_limit': (1, 1, 20),
+    'ring_buffer_ms': (10000, 1000, 60000), 'read_queue_capacity': (20000, 1000, 200000),
+    'background_min_reads': (3, 1, 1000), 'background_min_span_ms': (2000, 0, 600000),
+    'background_jump_db': (10, 1, 60), 'background_warmup_ms': (5000, 0, 600000), 'checkpoint_ms': (1000, 200, 10000),
+    'upload_budget_ms': (3000, 200, 30000), 'antenna_index_base': (1, 0, 1), 'buzzer_ms': (3000, 0, 60000),
+}
+
+
+def _whole(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _agent_bad(field: str, message: str) -> None:
+    fail(400, 'INVALID_AGENT_PROFILE', f'Profil U300 ({AGENT_PROFILE}) ditolak — {field}: {message}.',
+         details={'field': field})
+
+
+def _agent_range(obj: Dict[str, Any], key: str, default: int, lo: int, hi: int, prefix: str) -> int:
+    """`Config.range`: kunci kosong/null = bawaan; selain itu wajib bilangan bulat lo..hi."""
+    value = obj.get(key)
+    if value is None:
+        return default
+    if not _whole(value) or not lo <= value <= hi:
+        _agent_bad(f'{prefix}.{key}', f'wajib bilangan bulat {lo}–{hi}')
+    return value
+
+
+def _agent_true(value: Any) -> bool:
+    """`optBoolean` org.json: true atau teks "true" (huruf bebas)."""
+    return value is True or (isinstance(value, str) and value.lower() == 'true')
+
+
+def validate_agent_profile(cfg: Dict[str, Any]) -> None:
+    """400 `INVALID_AGENT_PROFILE` (pesan menyebut field) bila agent U300 pasti menolak profil ini."""
+    prm = cfg['hardware_profile']['parameters']
+    if prm.get('agent_profile') != AGENT_PROFILE:
+        return
+    hp, g, gp = 'hardware_profile.parameters', cfg['logical_gates'][0], 'logical_gates[0]'
+    if prm.get('commissioned') is not True:
+        _agent_bad(f'{hp}.commissioned', 'wajib true — terbitkan hanya sesudah region, daya per port, dan peta antena '
+                   'dibuktikan di unit; profil belum dikomisikan ditolak agent dan reader terkunci sampai PIN di lokasi')
+    if g.get('enabled') is not True:
+        _agent_bad(f'{gp}.enabled', 'gate wajib aktif (true); agent tidak menjalankan gate nonaktif')
+    ants = list(dict.fromkeys(g['antenna_ids']))
+    if not ants:
+        _agent_bad(f'{gp}.antenna_ids', 'wajib berisi minimal satu port antena')
+    for ant in ants:
+        if not _ANTENNA_ID.fullmatch(ant):
+            _agent_bad(f'{gp}.antenna_ids', f"ID antena '{ant}' wajib 1–16 (port ANT1–ANT16)")
+    # peta port → posisi (K-RFID-05)
+    pos = prm.get('antenna_positions') if isinstance(prm.get('antenna_positions'), dict) else {}
+    for port, place in pos.items():
+        if port not in ants:
+            _agent_bad(f'{hp}.antenna_positions.{port}', f'port {port} tidak dipakai gate (antenna_ids {ants})')
+        if place not in _POSITIONS:
+            _agent_bad(f'{hp}.antenna_positions.{port}', 'posisi wajib atas/kiri/kanan/lainnya')
+    missing = [ant for ant in ants if ant not in pos]
+    if missing:
+        _agent_bad(f'{hp}.antenna_positions', 'posisi wajib diisi untuk setiap antena gate (belum ada untuk port '
+                   + ', '.join(missing) + ')')
+    # setelan radio (AUD-MW-04); profil 0.4 tanpa `radio` memakai expected_*
+    if isinstance(prm.get('radio'), dict):
+        radio, f_region, f_power = prm['radio'], f'{hp}.radio.region_code', f'{hp}.radio.antenna_power_dbm'
+    else:
+        radio = {'region_code': prm.get('expected_region_code'), 'antenna_power_dbm': prm.get('expected_antenna_power_dbm')}
+        f_region, f_power = f'{hp}.expected_region_code', f'{hp}.expected_antenna_power_dbm'
+    region = radio.get('region_code')
+    if not _whole(region) or region < 0:
+        _agent_bad(f_region, 'wajib bilangan bulat ≥ 0 (kandidat 63 = Indonesia 920–923 MHz, wajib dikonfirmasi di unit)')
+    power = radio.get('antenna_power_dbm')
+    if not isinstance(power, dict):
+        _agent_bad(f_power, 'daya per port wajib diisi ({"port": dBm})')
+    for ant in ants:
+        if not _whole(power.get(ant)) or not 0 <= power[ant] <= 33:
+            _agent_bad(f'{f_power}.{ant}', 'daya wajib bilangan bulat 0–33 dBm untuk setiap antena gate')
+    gen2 = radio.get('gen2')
+    if isinstance(gen2, dict):
+        for key in gen2:
+            if key not in _GEN2_KEYS:
+                _agent_bad(f'{hp}.radio.gen2.{key}', 'kunci Gen2 tidak dikenal agent')
+            _agent_range(gen2, key, 0, 0, 255, f'{hp}.radio.gen2')
+    # batas transport
+    limits, policies = cfg['limits'], cfg['policies']
+    if not 2048 <= limits['max_body_bytes'] <= 1_000_000:
+        _agent_bad('limits.max_body_bytes', 'wajib 2048–1000000 byte')
+    if limits['max_queue_bytes'] < 4096:
+        _agent_bad('limits.max_queue_bytes', 'wajib ≥ 4096 byte')
+    if policies['passage_idle_close_milliseconds'] < 500:
+        _agent_bad('policies.passage_idle_close_milliseconds', 'wajib ≥ 500 ms')
+    # parameter lintasan: rentang sudah diperiksa `params_mod.validate`; di sini hubungan antarparameter
+    pp, fp = g.get('passage_parameters') or {}, f'{gp}.passage_parameters'
+    pre = _agent_range(pp, 'pre_buffer_ms', 3000, 0, 10000, fp)
+    tail = _agent_range(pp, 'tail_ms', 1500, 0, 10000, fp)
+    min_block = _agent_range(pp, 'min_block_ms', 50, 1, 1000, fp)
+    entry = _agent_range(pp, 'entry_timeout_ms', 10000, 1000, 60000, fp)
+    legacy_max = prm.get('max_passage_milliseconds')
+    max_ms = _agent_range(pp, 'max_passage_ms', legacy_max if _whole(legacy_max) else 30000, 5000, 120000, fp)
+    bucket = _agent_range(pp, 'bucket_ms', 250, 50, 2000, fp)
+    if entry >= max_ms or tail >= max_ms:
+        _agent_bad(fp, 'entry_timeout_ms dan tail_ms wajib < max_passage_ms')
+    if (max_ms + pre + tail) // bucket > _MAX_BUCKETS:
+        _agent_bad(f'{fp}.bucket_ms', f'terlalu kecil untuk max_passage_ms (maks {_MAX_BUCKETS} bucket per ringkasan)')
+    # tuning agent (hardware_profile.parameters.agent_tuning)
+    tuning = prm.get('agent_tuning') if isinstance(prm.get('agent_tuning'), dict) else {}
+    ft = f'{hp}.agent_tuning'
+    tune = {key: _agent_range(tuning, key, *spec, ft) for key, spec in _TUNING.items()}
+    _agent_range(tuning, 'yellow_hold_ms', policies['gate_decision_validity_seconds'] * 1000, 500, 60000, ft)
+    if tune['ring_buffer_ms'] < pre + 1000:
+        _agent_bad(f'{ft}.ring_buffer_ms', 'wajib ≥ pre_buffer_ms + 1000')
+    if min_block < tune['gpi_poll_ms']:
+        _agent_bad(f'{fp}.min_block_ms', 'wajib ≥ agent_tuning.gpi_poll_ms (debounce tidak boleh lebih rapat dari polling GPI)')
+    if tune['sensor_stuck_ms'] < entry:
+        _agent_bad(f'{ft}.sensor_stuck_ms', 'wajib ≥ entry_timeout_ms')
+    builtin = tuning.get('builtin_service')
+    if isinstance(builtin, dict) and builtin.get('action') not in (None, *_BUILTIN_ACTIONS):
+        _agent_bad(f'{ft}.builtin_service.action', 'wajib ' + '/'.join(_BUILTIN_ACTIONS))
+    # sensor photo-eye (K-RFID-01): A mulut masuk, B mulut keluar — dua-duanya atau tidak sama sekali
+    sb, fs = g.get('sensor_bindings') or {}, f'{gp}.sensor_bindings'
+    pin_a, pin_b = sb.get('a') or '', sb.get('b') or ''
+    for key, pin in (('a', pin_a), ('b', pin_b)):
+        if pin and not (isinstance(pin, str) and _GPI.fullmatch(pin)):
+            _agent_bad(f'{fs}.{key}', 'input sensor wajib GPI1–GPI4')
+    active = sb.get('active_state')
+    if active is not None and (not _whole(active) or active not in (0, 1)):
+        _agent_bad(f'{fs}.active_state', 'wajib 0 atau 1')
+    if pin_a and pin_a == pin_b:
+        _agent_bad(fs, 'sensor A dan B wajib input berbeda')
+    if g['direction'] == 'bidirectional':
+        if not pin_a or not pin_b:
+            _agent_bad(fs, 'gate dua arah wajib sensor A dan B')
+        _agent_range(sb, 'debounce_ms', 100, 10, 2000, fs)
+        _agent_range(sb, 'sequence_window_ms', 5000, 100, max_ms, fs)
+    elif pin_a or pin_b:
+        if not pin_a or not pin_b:
+            _agent_bad(fs, 'gate satu arah ber-photo-eye wajib sensor A (mulut masuk) DAN B (mulut keluar) — isi keduanya, '
+                       'atau kosongkan keduanya untuk mode cadangan RF tanpa photo-eye')
+        if sb.get('mode', 'through_beam') not in ('through_beam', None):
+            _agent_bad(f'{fs}.mode', 'mode sensor yang didukung hanya through_beam')
+    # indikator 4 GPO (AUD-MW-14)
+    ind, fi = g.get('indicators') or {}, f'{gp}.indicators'
+    if _agent_true(ind.get('enabled')):
+        if ind.get('active_high') is not True:
+            _agent_bad(f'{fi}.active_high', 'wajib true (keluaran 1–4 active-high)')
+        used = set()
+        for key, optional in (('red_output', False), ('green_output', False), ('yellow_output', True),
+                              ('buzzer_output', True)):
+            out = 0 if ind.get(key) is None else ind.get(key)
+            if optional and out == 0 and _whole(out):
+                continue
+            if not _whole(out) or not 1 <= out <= 4 or out in used:
+                _agent_bad(f'{fi}.{key}', 'keluaran wajib 1–4 dan berbeda satu sama lain (kuning/buzzer 0 = tidak dipasang)')
+            used.add(out)
+
+
 async def publish_config(device: Dict[str, Any], cfg: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     validate('DeviceConfig', cfg)
     if cfg['device_id'] != device['id'] or cfg['warehouse_id'] != device.get('warehouse_id') or cfg['device_type'] != 'fixed_reader':
@@ -187,6 +361,7 @@ async def publish_config(device: Dict[str, Any], cfg: Dict[str, Any], actor: Dic
         fail(400, 'INVALID_GATE_PARAMETERS', problem)
     if not 1 <= cfg['policies']['gate_decision_validity_seconds'] <= 60:
         fail(400, 'INVALID_VALIDITY', 'Masa berlaku keputusan wajib 1 sampai 60 detik.')
+    validate_agent_profile(cfg)        # I1 — profil yang pasti ditolak agent U300 tidak boleh terbit
     saved = copy.deepcopy(cfg)          # server tidak mengarang profil hardware yang belum dikomisikan
     saved.pop('server_time', None)
     key = digest([device['id'], cfg['config_version']])

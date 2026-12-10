@@ -13,7 +13,7 @@ from uuid import uuid4
 assert os.environ.get('MONGO_URL', '').startswith('mongodb://127.0.0.1:'), 'Local Mongo only'
 os.environ['DB_NAME'] = 'kn_rfid_v2_test_' + uuid4().hex
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from httpx import AsyncClient, ASGITransport
 from db import db, client
 from routers.rfid_v2 import router
@@ -63,6 +63,110 @@ async def seed(n=1, typ='shipment'):
         await db.rfid_tags.insert_one({'epc': epc, 'roll_id': rid, 'status': 'active'})
     await s.bind_manifest(device, 'gate', source, 'out', {'id': 'operator'})
     return device, cfg, epcs, suffix
+
+
+def lab_profile(cfg):
+    """Profil lab U300 terkomisi: cadangan RF tanpa photo-eye, 1 antena, tanpa lampu (Lampiran A review ERP 10 Des)."""
+    c = copy.deepcopy(cfg)
+    prm = c['hardware_profile']['parameters']
+    prm.update(agent_profile='kn-u300-v1', commissioned=True, antenna_positions={'1': 'atas'},
+               radio={'apply': True, 'region_code': 63, 'antenna_power_dbm': {'1': 15},
+                      'gen2': {'query_session': 0, 'query_target': 0}},
+               agent_tuning={'sensor_stuck_ms': 12000, 'builtin_service': {'ports': [9160, 9260], 'action': 'block'}})
+    c['limits'] = {'max_events': 100, 'max_body_bytes': 512000, 'max_queue_bytes': 64000000}
+    c['logical_gates'][0].update(antenna_ids=['1'], sensor_bindings={}, indicators={'enabled': False},
+                                 passage_parameters={'rf_fallback_group_size': 1, 'rf_fallback_review': False})
+    return c
+
+
+async def agent_profile_cases():
+    """I1 — profil `kn-u300-v1` diperiksa setara Config.java agent saat terbit (400 INVALID_AGENT_PROFILE + field);
+    profil yang bukan kn-u300-v1 tidak terdampak."""
+    dev, cfg, _, _ = await seed()
+    n = [0]
+
+    async def publish(mutate):
+        n[0] += 1
+        c = lab_profile(cfg)
+        c['config_version'] = f'i1-{n[0]}'
+        mutate(c)
+        return await s.publish_config(dev, c, {'id': 'operator'})
+
+    async def rejected(mutate, field, label):
+        try:
+            await publish(mutate)
+        except HTTPException as exc:
+            d = exc.detail
+            check(exc.status_code == 400 and d['code'] == 'INVALID_AGENT_PROFILE' and not d['retryable']
+                  and d['details']['field'] == field and field in d['message'], 'I1 ' + label)
+        else:
+            raise AssertionError('I1 ' + label + ': accepted')
+
+    prm = lambda c: c['hardware_profile']['parameters']   # noqa: E731
+    gate0 = lambda c: c['logical_gates'][0]   # noqa: E731
+    hp = 'hardware_profile.parameters'
+    ok = await publish(lambda c: None)
+    check(ok['config_version'] == f'i1-{n[0]}', 'I1 commissioned lab profile (RF-only, 1 antenna) accepted')
+    check((await publish(lambda c: (gate0(c).update(antenna_ids=['1', '2'], sensor_bindings={
+        'a': 'GPI1', 'b': 'GPI2', 'active_state': 1, 'mode': 'through_beam'}, indicators={
+        'enabled': True, 'active_high': True, 'green_output': 1, 'yellow_output': 2, 'red_output': 3, 'buzzer_output': 4}),
+        prm(c)['antenna_positions'].update({'2': 'kiri'}), prm(c)['radio']['antenna_power_dbm'].update({'2': 16}))))
+          ['config_version'] == f'i1-{n[0]}', 'I1 two antennas + photo-eye pair + indicators accepted')
+    await rejected(lambda c: prm(c).update(commissioned=False), f'{hp}.commissioned', 'commissioned=false rejected')
+    await rejected(lambda c: prm(c).pop('commissioned'), f'{hp}.commissioned', 'missing commissioned rejected')
+    await rejected(lambda c: prm(c)['radio'].update(region_code=-1), f'{hp}.radio.region_code', 'region < 0 rejected')
+    await rejected(lambda c: prm(c)['radio'].pop('region_code'), f'{hp}.radio.region_code', 'missing region rejected')
+    await rejected(lambda c: prm(c)['radio']['antenna_power_dbm'].update({'1': 34}), f'{hp}.radio.antenna_power_dbm.1',
+                   'power 34 dBm rejected')
+    await rejected(lambda c: prm(c)['radio']['antenna_power_dbm'].update({'1': -1}), f'{hp}.radio.antenna_power_dbm.1',
+                   'power -1 (uncommissioned) rejected')
+    await rejected(lambda c: (gate0(c).update(antenna_ids=['1', '2']), prm(c)['antenna_positions'].update({'2': 'kiri'})),
+                   f'{hp}.radio.antenna_power_dbm.2', 'power missing for one antenna rejected')
+    await rejected(lambda c: gate0(c).update(antenna_ids=['1', '2']), f'{hp}.antenna_positions',
+                   'missing antenna position rejected')
+    await rejected(lambda c: prm(c)['antenna_positions'].update({'4': 'kanan'}), f'{hp}.antenna_positions.4',
+                   'position for unused port rejected')
+    await rejected(lambda c: prm(c)['antenna_positions'].update({'1': 'bawah'}), f'{hp}.antenna_positions.1',
+                   'unknown position rejected')
+    await rejected(lambda c: gate0(c).update(antenna_ids=['17']), 'logical_gates[0].antenna_ids',
+                   'antenna id outside 1..16 rejected')
+    await rejected(lambda c: gate0(c).update(sensor_bindings={'a': 'GPI1'}), 'logical_gates[0].sensor_bindings',
+                   'half photo-eye pair (A only) rejected')
+    await rejected(lambda c: gate0(c).update(sensor_bindings={'a': 'GPI1', 'b': 'GPI1'}), 'logical_gates[0].sensor_bindings',
+                   'photo-eye A = B rejected')
+    await rejected(lambda c: gate0(c).update(sensor_bindings={'a': 'GPI1', 'b': 'GPI5'}), 'logical_gates[0].sensor_bindings.b',
+                   'photo-eye pin outside GPI1..4 rejected')
+    await rejected(lambda c: c['limits'].update(max_body_bytes=1024), 'limits.max_body_bytes', 'max_body_bytes 1024 rejected')
+    await rejected(lambda c: c['limits'].update(max_body_bytes=1_000_001), 'limits.max_body_bytes',
+                   'max_body_bytes > 1000000 rejected')
+    await rejected(lambda c: gate0(c).update(indicators={'enabled': True, 'active_high': True, 'green_output': 1,
+                                                         'red_output': 1}),
+                   'logical_gates[0].indicators.green_output', 'indicator outputs must differ')
+    await rejected(lambda c: prm(c)['agent_tuning'].update(ring_buffer_ms=3500), f'{hp}.agent_tuning.ring_buffer_ms',
+                   'ring_buffer_ms < pre_buffer_ms + 1000 rejected')
+    await rejected(lambda c: prm(c)['radio'].update(gen2={'session': 0}), f'{hp}.radio.gen2.session',
+                   'unknown Gen2 key rejected')
+    await rejected(lambda c: gate0(c).update(enabled=False), 'logical_gates[0].enabled', 'disabled gate rejected')
+    await rejected(lambda c: prm(c)['agent_tuning']['builtin_service'].update(action='abaikan'),
+                   f'{hp}.agent_tuning.builtin_service.action', 'unknown builtin_service action rejected')
+    # profil 0.4 tanpa `radio`: agent memakai expected_* (verifikasi saja)
+    check((await publish(lambda c: (prm(c).pop('radio'), prm(c).update(expected_region_code=63,
+                                                                         expected_antenna_power_dbm={'1': 15}))))
+          ['config_version'] == f'i1-{n[0]}', 'I1 legacy expected_region_code/expected_antenna_power_dbm accepted')
+    # profil yang bukan kn-u300-v1 tidak terdampak (tanpa komisioning/radio/posisi)
+    bare = lambda c: (prm(c).clear(), prm(c).update(commissioned=False))   # noqa: E731
+    check((await publish(bare))['config_version'] == f'i1-{n[0]}', 'I1 profile without agent_profile unaffected')
+    check((await publish(lambda c: (bare(c), prm(c).update(agent_profile='lain-v9'))))['config_version'] == f'i1-{n[0]}',
+          'I1 other agent_profile unaffected')
+    # jalur parameter lintasan berversi (POST …/gate-parameters) ikut diperiksa: pre_buffer 9500 > ring_buffer 10000 − 1000
+    dev['v2_config_version'] = 'i1-1'
+    try:
+        await s.publish_gate_parameters(dev, 'gate', 'i1-gp', {'pre_buffer_ms': 9500}, {'id': 'operator'})
+    except HTTPException as exc:
+        check(exc.detail['code'] == 'INVALID_AGENT_PROFILE' and exc.detail['details']['field'] == f'{hp}.agent_tuning.ring_buffer_ms',
+              'I1 gate-parameters version also validated')
+    else:
+        raise AssertionError('I1 gate-parameters accepted')
 
 
 def batch(cfg, epcs, mode='live', pid=None):
@@ -223,6 +327,7 @@ async def run():
         try: await s.events(dev, late)
         except Exception as exc: check(exc.status_code == 409, scenario + ' closed passage rejects late new event')
         else: raise AssertionError('late event accepted')
+    await agent_profile_cases()
     print(json.dumps({'passed': len(passed), 'database': os.environ['DB_NAME'], 'cases': passed}, indent=2))
     client.close()
 
