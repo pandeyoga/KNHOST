@@ -106,6 +106,24 @@ public class BenchCoreTest {
         check(pr != null && pr.contains("port 2 30 dBm") && pr.contains("port 3 tidak terbaca") && pr.contains("tidak memancar"), "alasan tolak daya");
         check(BenchPower.refusal(new TreeMap<>(), 15) == null && BenchPower.refusal(null, 15) == null, "tanpa pelanggaran → null");
 
+        // ---- review akhir M-7: butir 5 — daya & mask dibaca ULANG sesudah set region, sebelum inventory bukti pita
+        Map<Integer, Boolean> only2 = new TreeMap<>(); for (int p = 1; p <= 4; p++) only2.put(p, p == 2);
+        Map<Integer, Integer> p15 = new TreeMap<>(); p15.put(2, 15);
+        check(BenchPower.afterRegionChange(p15, only2, set(2), 15) == null, "sesudah region: daya = batas, mask tetap → boleh");
+        Map<Integer, Integer> p30 = new TreeMap<>(); p30.put(2, 30);
+        String ar = BenchPower.afterRegionChange(p30, only2, set(2), 15);
+        check(ar != null && ar.startsWith("Sesudah set region") && ar.contains("port 2 30 dBm") && ar.contains("tidak memancar"), "sesudah region: daya naik ke 30 → tolak");
+        Map<Integer, Integer> pna = new TreeMap<>(); pna.put(2, -1);
+        check(BenchPower.afterRegionChange(pna, only2, set(2), 15) != null && BenchPower.afterRegionChange(new TreeMap<>(), only2, set(2), 15) != null, "sesudah region: daya tak terbaca/tidak ada → tolak");
+        Map<Integer, Boolean> allOn = new TreeMap<>(); for (int p = 1; p <= 4; p++) allOn.put(p, true);
+        String am = BenchPower.afterRegionChange(p15, allOn, set(2), 15);
+        check(am != null && am.contains("antena aktif berubah") && am.contains("1,2,3,4") && am.contains("HANYA port 2"), "sesudah region: mask kembali ke semua port → tolak");
+        Map<Integer, Boolean> allOff = new TreeMap<>(); for (int p = 1; p <= 4; p++) allOff.put(p, false);
+        check(BenchPower.afterRegionChange(p15, allOff, set(2), 15).contains("tidak ada port aktif"), "sesudah region: port terpilih ikut mati → tolak");
+        check(BenchPower.afterRegionChange(p15, new TreeMap<>(), set(2), 15).contains("tidak terbaca") && BenchPower.afterRegionChange(p15, null, set(2), 15) != null, "sesudah region: getANT() kosong/null → tolak");
+        Map<Integer, Integer> p20 = new TreeMap<>(); p20.put(2, 20);
+        check(BenchPower.afterRegionChange(p20, allOn, set(2), 15).contains("Daya baca-balik"), "daya & mask sama-sama berubah → alasan daya dulu");
+
         // ---- RB-07/RL-01: tunggu callback sunyi ≥ 1 dtk, maks 3 dtk
         CallbackSilence q = CallbackSilence.standard();
         check(q.quietMs == 1000 && q.maxMs == 3000, "sunyi 1 dtk / maks 3 dtk");

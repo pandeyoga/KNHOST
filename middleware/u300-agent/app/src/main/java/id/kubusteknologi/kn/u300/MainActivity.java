@@ -107,7 +107,7 @@ public final class MainActivity extends Activity {
         button("Sesi pemeliharaan (durasi / kunci sekarang)",()->authorize(this::sessionSettings,true));
         button("Histori lintasan & diagnosis",()->authorize(this::history));
         button("Ekspor diagnosis JSON",()->authorize(()->createDocument("application/json","KN-U300-diagnostic.json",10,"Gunakan adb (dokumen 01 §D) untuk mengambil data.")));
-        button("Ekspor seluruh antrean & histori",()->authorize(()->{if(AgentService.active!=null){message("Hentikan layanan sebelum membuat snapshot lengkap. Tidak ada data yang dihapus.");return;}createDocument("application/octet-stream","KN-U300-snapshot.jsonl",11,"Gunakan adb (dokumen 01 §D) untuk mengambil data.");}));
+        button("Ekspor seluruh antrean & histori",()->authorize(()->{if(AgentService.radioBusy()){message("Hentikan layanan (dan tunggu sampai selesai berhenti) sebelum membuat snapshot lengkap. Tidak ada data yang dihapus.");return;}createDocument("application/octet-stream","KN-U300-snapshot.jsonl",11,"Gunakan adb (dokumen 01 §D) untuk mengambil data.");}));
         button("Uji meja K-RFID-03 (mode diagnostik)",()->authorize(this::bench));
         if(provision.simulation()){
             title("Laboratorium simulasi");text("Tidak memakai radio/GPIO atau mengirim data ke ERP. Mulai layanan sebelum skenario. Photo-eye A = mulut masuk, B = mulut keluar.");
@@ -201,7 +201,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void settings(){
-        if(AgentService.active!=null){message("Hentikan layanan sebelum mengubah provisioning.");return;}
+        if(AgentService.radioBusy()){message("Hentikan layanan (dan tunggu sampai selesai berhenti) sebelum mengubah provisioning.");return;}
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(24,8,24,8);
         CheckBox sim=new CheckBox(this);sim.setText(R.string.simulation_mode);sim.setChecked(provision.simulation());form.addView(sim);
         CheckBox boot=new CheckBox(this);boot.setText(R.string.start_on_boot);boot.setChecked(provision.boot());form.addView(boot);
@@ -442,7 +442,7 @@ public final class MainActivity extends Activity {
                 try(OutputStream out=getContentResolver().openOutputStream(uri)){
                     if(out==null)throw new IOException();
                     boolean sim=req==12?!"perangkat".equals(localGet("bench_mode","simulasi")):provisionSim;
-                    if(req==11){if(AgentService.active!=null)throw new IOException("Layanan masih aktif");try(Journal j=new Journal(getApplicationContext(),sim)){j.exportSnapshot(out);}}
+                    if(req==11){if(AgentService.radioBusy())throw new IOException("Layanan masih aktif atau masih berhenti");try(Journal j=new Journal(getApplicationContext(),sim)){j.exportSnapshot(out);}}
                     else if(req==12){try(Journal j=new Journal(getApplicationContext(),sim)){out.write(Bench.export(j,null,sim).toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}}
                     else out.write(diagnostics().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     notice="Ekspor selesai tanpa menghapus data. File mengandung data operasional; bagikan hanya kepada tim terkait.";

@@ -54,7 +54,7 @@ final class Bench {
         "Pakai locale perangkat yang akan dipakai operasional (Pengaturan › Bahasa). Uji membaca 5 dtk pada port terpilih (daya uji) dan mencatat string RSSI mentah, jumlah \"N/A\", desimal koma, dan hasil parse; min/maks hanya dari bacaan sah (tanpa bacaan sah = kosong).",
         "Taruh tag di depan antena port terpilih. Session 0 / target A disetel + dibaca balik (dikembalikan sesudahnya). Uji membaca 5 dtk (bawaan) lalu 5 dtk dengan InventoryParameter phase+frequency, menunggu callback sunyi di antaranya. Dicatat sebaran getCount() (SDK tidak mengisinya: selalu 1), phase/frekuensi min–maks per putaran, dan selisih getTimestamp() (jam Android saat parse SDK, BUKAN jam reader) vs jam callback.",
         "Tidak memancar. Jalankan SEBELUM dan SESUDAH aplikasi demo vendor dipakai. Uji membaca getGen2/getTagFocus/getFastId/getRFLink/region, lalu free()+init() dan membaca ulang. Centang 'terapkan profil' untuk menguji set + baca-balik setelan radio profil tersimpan (TIDAK dikembalikan; butuh profil dari ERP).",
-        "Selalu: getVersion/getHardwareVersion/getFrequencyMode (tidak memancar). Bila 'izinkan set region' dicentang: set kode region isian (bawaan 63) + baca-balik, lalu inventory 2 dtk di SATU port terpilih (port terkecil) pada daya uji dengan frequency point → frekuensi min/maks/distinct MHz sebagai bukti pita, lalu region asal DIKEMBALIKAN. 'accepted' saja tidak membuktikan pita. Butuh tag di depan antena.",
+        "Selalu: getVersion/getHardwareVersion/getFrequencyMode (tidak memancar). Bila 'izinkan set region' dicentang: set kode region isian (bawaan 63) + baca-balik, daya & antena aktif dibaca ULANG (berubah karena ganti region → tidak memancar), lalu inventory 2 dtk di SATU port terpilih (port terkecil) pada daya uji dengan frequency point → frekuensi min/maks/distinct MHz sebagai bukti pita, lalu region asal DIKEMBALIKAN. 'accepted' saja tidak membuktikan pita. Butuh tag di depan antena.",
         "Tidak memancar. Hanya port terpilih yang daya asalnya terbaca: set 5/10/15/16/20/25/26/30/33 dBm per langkah + baca-balik, lalu nilai asal dikembalikan (juga bila gagal di tengah). Port yang dayanya tidak terbaca dilewati.",
         "HANYA port yang terpasang antena atau terminator 50 Ω. Isi jumlah tag di depan antena: < 20 = uji asap saja (ditandai tidak representatif). Session 0 / target A disetel + dibaca balik lalu dikembalikan. Tiga putaran 10 dtk — (a) callback kosong, (b) callback menulis SQLite per bacaan (pola 0.4), (c) callback → antrean RAM agent 0.5 — dengan jeda sampai callback sunyi di antaranya. Dicatat bacaan/s, tag unik, bacaan terbuang.",
         "Sambungkan photo-eye/relay sesuai wiring (input GPI maks 12 V / 50 mA). Uji: level idle GPI1–4, lama panggilan inputStatus() saat inventory mati, lalu saat inventory menyala HANYA bila ada port terpilih (tanpa port = dilewati, tidak memancar), lalu 15 dtk merekam tepi — potong sinar A lalu B. Centang 'uji GPO' untuk menyalakan output 1–4 bergantian (1,5 dtk).",
@@ -420,6 +420,15 @@ final class Bench {
                 JSONObject active=data.optJSONObject("radio_active");
                 if(active!=null&&accepted){put(active,"region_before_set",active.opt("region"));put(active,"region",after);put(active,"region_note","region selama bukti pita = region_after (set butir 5)");}
                 if(accepted){
+                    // Review akhir M-7: region berganti bisa mengatur ulang daya/antena di firmware → baca ULANG sebelum memancar.
+                    p.update("Baca ulang daya & antena sesudah set region…");
+                    Map<Integer,Integer> pw=new TreeMap<>();for(int sp:one)pw.put(sp,s.getAntennaPower(ant(sp)));
+                    Map<Integer,Boolean> mask=enabledMap(s.getANT());
+                    JSONObject rr=Json.obj("power_dbm",BenchPorts.json(pw),"antennas",BenchPorts.json(mask),"cap_dbm",cap(o));
+                    if(active!=null){put(active,"power_dbm_after_region",rr.opt("power_dbm"));put(active,"antennas_after_region",rr.opt("antennas"));}
+                    else put(data,"readback_after_region",rr);
+                    String refusal=BenchPower.afterRegionChange(pw,mask,one,cap(o));
+                    if(refusal!=null)throw new Refused(refusal);
                     p.update("Bukti pita: inventory 2 dtk di port "+port+" ("+cap(o)+" dBm) dengan frequency point…");
                     InventoryParameter param=new InventoryParameter();param.setResultData(new InventoryParameter.ResultData().setNeedFrequencyPoint(true));
                     JSONObject round=new JSONObject();List<Read> reads=inventory(s,2000,param,round);

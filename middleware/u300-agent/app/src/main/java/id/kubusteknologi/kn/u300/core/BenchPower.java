@@ -2,6 +2,7 @@ package id.kubusteknologi.kn.u300.core;
 
 import java.util.Collection;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
@@ -51,5 +52,22 @@ public final class BenchPower {
             b.append("port ").append(e.getKey()).append(' ').append(e.getValue() < 0 ? "tidak terbaca" : e.getValue() + " dBm");
         }
         return "Daya baca-balik melebihi batas uji " + capDbm + " dBm atau tidak terbaca (" + b + ") — tidak memancar.";
+    }
+
+    /**
+     * Review akhir M-7 (butir 5): firmware bisa mengatur ulang daya/antena saat region berganti → sesudah
+     * {@code setFrequencyMode} daya port terpilih dan mask antena DIBACA ULANG sebelum inventory bukti pita.
+     * @return {@code null} bila boleh memancar; selain itu alasan penolakan (daya &gt; batas / tak terbaca, atau mask
+     *         bukan lagi HANYA port terpilih).
+     */
+    public static String afterRegionChange(Map<Integer, Integer> power, Map<Integer, Boolean> mask, Set<Integer> selected, int capDbm) {
+        String p = refusal(violations(power, selected, capDbm), capDbm);
+        if (p != null) return "Sesudah set region: " + p;
+        if (!BenchPorts.readbackMatches(mask, selected)) {
+            String now = mask == null || mask.isEmpty() ? "tidak terbaca" : BenchPorts.join(BenchPorts.enabled(mask));
+            return "Sesudah set region: antena aktif berubah (baca-balik " + (now.isEmpty() ? "tidak ada port aktif" : now)
+                    + ", seharusnya HANYA port " + BenchPorts.join(selected) + ") — tidak memancar.";
+        }
+        return null;
     }
 }
