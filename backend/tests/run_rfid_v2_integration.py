@@ -149,6 +149,62 @@ async def agent_profile_cases():
     await rejected(lambda c: gate0(c).update(enabled=False), 'logical_gates[0].enabled', 'disabled gate rejected')
     await rejected(lambda c: prm(c)['agent_tuning']['builtin_service'].update(action='abaikan'),
                    f'{hp}.agent_tuning.builtin_service.action', 'unknown builtin_service action rejected')
+    # review T3 M3 — aturan Config.java yang belum tercakup di atas (lintasan, tuning, sensor, indikator, batas transport)
+    pp = lambda c: gate0(c).setdefault('passage_parameters', {})   # noqa: E731
+    tun = lambda c: prm(c)['agent_tuning']   # noqa: E731
+    sb = lambda c, **kv: gate0(c).update(sensor_bindings=kv)   # noqa: E731
+    fg, fpp, ft, fi = 'logical_gates[0].sensor_bindings', 'logical_gates[0].passage_parameters', f'{hp}.agent_tuning',         'logical_gates[0].indicators'
+    for label, mutate, field in (
+        ('max_queue_bytes 1000', lambda c: c['limits'].update(max_queue_bytes=1000), 'limits.max_queue_bytes'),
+        ('idle close 400 ms', lambda c: c['policies'].update(passage_idle_close_milliseconds=400),
+         'policies.passage_idle_close_milliseconds'),
+        ('entry_timeout = max_passage', lambda c: pp(c).update(entry_timeout_ms=30000), fpp),
+        ('tail ≥ max_passage', lambda c: pp(c).update(max_passage_ms=5000, entry_timeout_ms=1000, tail_ms=6000), fpp),
+        ('> 400 bucket', lambda c: pp(c).update(bucket_ms=50, max_passage_ms=120000), f'{fpp}.bucket_ms'),
+        ('min_block < gpi_poll', lambda c: pp(c).update(min_block_ms=10), f'{fpp}.min_block_ms'),
+        ('sensor_stuck < entry_timeout', lambda c: tun(c).update(sensor_stuck_ms=9000), f'{ft}.sensor_stuck_ms'),
+        ('tuning gpi_poll 200', lambda c: tun(c).update(gpi_poll_ms=200), f'{ft}.gpi_poll_ms'),
+        ('tuning yellow_hold 100', lambda c: tun(c).update(yellow_hold_ms=100), f'{ft}.yellow_hold_ms'),
+        ('builtin_service.action null', lambda c: tun(c)['builtin_service'].update(action=None),
+         f'{ft}.builtin_service.action'),
+        ('builtin_service.ports non-numeric', lambda c: tun(c)['builtin_service'].update(ports=['x']),
+         f'{ft}.builtin_service.ports'),
+        ('Gen2 q 300', lambda c: prm(c)['radio'].update(gen2={'q': 300}), f'{hp}.radio.gen2.q'),
+        ('antenna_ids empty', lambda c: gate0(c).update(antenna_ids=[]), 'logical_gates[0].antenna_ids'),
+        ('no radio and no expected_*', lambda c: prm(c).pop('radio'), f'{hp}.expected_region_code'),
+        ('photo-eye pins null', lambda c: sb(c, a=None, b=None), f'{fg}.a'),
+        ('photo-eye pin 0', lambda c: sb(c, a=0), f'{fg}.a'),
+        ('photo-eye mode null', lambda c: sb(c, a='GPI1', b='GPI2', mode=None), f'{fg}.mode'),
+        ('photo-eye mode reflective', lambda c: sb(c, a='GPI1', b='GPI2', mode='reflective'), f'{fg}.mode'),
+        ('photo-eye active_state 2', lambda c: sb(c, a='GPI1', b='GPI2', active_state=2), f'{fg}.active_state'),
+        ('bidirectional without sensors', lambda c: gate0(c).update(direction='bidirectional'), fg),
+        ('bidirectional debounce 5', lambda c: (gate0(c).update(direction='bidirectional'),
+                                                sb(c, a='GPI1', b='GPI2', debounce_ms=5)), f'{fg}.debounce_ms'),
+        ('bidirectional window > max_passage', lambda c: (gate0(c).update(direction='bidirectional'),
+                                                          sb(c, a='GPI1', b='GPI2', sequence_window_ms=40000)),
+         f'{fg}.sequence_window_ms'),
+        ('indicators active-low', lambda c: gate0(c).update(indicators={'enabled': True, 'active_high': False,
+                                                                        'green_output': 1, 'red_output': 2}),
+         f'{fi}.active_high'),
+        ('indicator red output 5', lambda c: gate0(c).update(indicators={'enabled': True, 'active_high': True,
+                                                                         'green_output': 1, 'red_output': 5}),
+         f'{fi}.red_output'),
+    ):
+        await rejected(mutate, field, label + ' rejected')
+    for label, mutate in (
+        ('power 0 and 33 dBm', lambda c: (gate0(c).update(antenna_ids=['1', '2']),
+                                          prm(c)['antenna_positions'].update({'2': 'kiri'}),
+                                          prm(c)['radio']['antenna_power_dbm'].update({'1': 0, '2': 33}))),
+        ('max_body_bytes 2048', lambda c: c['limits'].update(max_body_bytes=2048)),
+        ('max_body_bytes 1000000', lambda c: c['limits'].update(max_body_bytes=1_000_000)),
+        ('bidirectional with A+B', lambda c: (gate0(c).update(direction='bidirectional'), sb(c, a='GPI1', b='GPI2'))),
+        ('indicators without yellow/buzzer', lambda c: gate0(c).update(indicators={'enabled': True, 'active_high': True,
+                                                                                   'green_output': 1, 'red_output': 2})),
+        ('empty-string pins = RF-only', lambda c: sb(c, a='', b='')),
+        ('unknown tuning key ignored', lambda c: tun(c).update(kunci_baru_agent=1)),
+        ('builtin_service.ports not a list (agent default)', lambda c: tun(c)['builtin_service'].update(ports='9160')),
+    ):
+        check((await publish(mutate))['config_version'] == f'i1-{n[0]}', 'I1 ' + label + ' accepted')
     # profil 0.4 tanpa `radio`: agent memakai expected_* (verifikasi saja)
     check((await publish(lambda c: (prm(c).pop('radio'), prm(c).update(expected_region_code=63,
                                                                          expected_antenna_power_dbm={'1': 15}))))

@@ -179,7 +179,9 @@ def gate_params(g: Dict[str, Any]) -> Dict[str, Any]:
 # (konstruktor, baris 40–164): aturan agent berubah = ubah di sini juga. Selisih yang disengaja: ERP lebih ketat soal
 # tipe (`commissioned` wajib boolean true, daya/region wajib bilangan bulat — agent menerima teks "true"/pecahan), kunci
 # tuning yang tidak dikenal dibiarkan (agent mengabaikannya), dan `builtin_service.action` sudah menerima
-# `block_after_init` (perluasan sisi agent). Profil tanpa `agent_profile: kn-u300-v1` tidak diperiksa di sini.
+# `block_after_init` (perluasan sisi agent). Teks yang dibaca agent lewat `optString` (pin sensor, `mode`,
+# `builtin_service.action`) bila diisi null/angka ditolak: org.json Android mengubah JSON null menjadi teks "null".
+# Profil tanpa `agent_profile: kn-u300-v1` tidak diperiksa di sini.
 AGENT_PROFILE = 'kn-u300-v1'
 _POSITIONS = ('atas', 'kiri', 'kanan', 'lainnya')
 _ANTENNA_ID = re.compile(r'[1-9]|1[0-6]')
@@ -305,13 +307,20 @@ def validate_agent_profile(cfg: Dict[str, Any]) -> None:
     if tune['sensor_stuck_ms'] < entry:
         _agent_bad(f'{ft}.sensor_stuck_ms', 'wajib ≥ entry_timeout_ms')
     builtin = tuning.get('builtin_service')
-    if isinstance(builtin, dict) and builtin.get('action') not in (None, *_BUILTIN_ACTIONS):
-        _agent_bad(f'{ft}.builtin_service.action', 'wajib ' + '/'.join(_BUILTIN_ACTIONS))
+    if isinstance(builtin, dict):   # bukan objek → agent memakai bawaan (port 9160/9260, block)
+        if 'action' in builtin and builtin['action'] not in _BUILTIN_ACTIONS:
+            _agent_bad(f'{ft}.builtin_service.action', 'wajib ' + '/'.join(_BUILTIN_ACTIONS))
+        ports = builtin.get('ports')
+        if isinstance(ports, list) and not all(_whole(port) for port in ports):
+            _agent_bad(f'{ft}.builtin_service.ports', 'wajib daftar nomor port (bilangan bulat)')
     # sensor photo-eye (K-RFID-01): A mulut masuk, B mulut keluar — dua-duanya atau tidak sama sekali
     sb, fs = g.get('sensor_bindings') or {}, f'{gp}.sensor_bindings'
-    pin_a, pin_b = sb.get('a') or '', sb.get('b') or ''
+    for key in ('a', 'b'):
+        if key in sb and not isinstance(sb[key], str):
+            _agent_bad(f'{fs}.{key}', 'input sensor wajib teks GPI1–GPI4, atau hapus kuncinya (tanpa photo-eye)')
+    pin_a, pin_b = sb.get('a', ''), sb.get('b', '')
     for key, pin in (('a', pin_a), ('b', pin_b)):
-        if pin and not (isinstance(pin, str) and _GPI.fullmatch(pin)):
+        if pin and not _GPI.fullmatch(pin):
             _agent_bad(f'{fs}.{key}', 'input sensor wajib GPI1–GPI4')
     active = sb.get('active_state')
     if active is not None and (not _whole(active) or active not in (0, 1)):
@@ -327,7 +336,7 @@ def validate_agent_profile(cfg: Dict[str, Any]) -> None:
         if not pin_a or not pin_b:
             _agent_bad(fs, 'gate satu arah ber-photo-eye wajib sensor A (mulut masuk) DAN B (mulut keluar) — isi keduanya, '
                        'atau kosongkan keduanya untuk mode cadangan RF tanpa photo-eye')
-        if sb.get('mode', 'through_beam') not in ('through_beam', None):
+        if sb.get('mode', 'through_beam') != 'through_beam':
             _agent_bad(f'{fs}.mode', 'mode sensor yang didukung hanya through_beam')
     # indikator 4 GPO (AUD-MW-14)
     ind, fi = g.get('indicators') or {}, f'{gp}.indicators'
