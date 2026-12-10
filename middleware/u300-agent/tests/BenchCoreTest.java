@@ -231,8 +231,6 @@ public class BenchCoreTest {
         s.grant(0, 5); check(!s.touch(1, 0) && !s.active(2), "durasi diubah ke 0 → sesi berakhir");
         s.grant(0, 0); check(!s.active(0), "0 menit → tanpa sesi");
         s.grant(0, 5); s.end(); check(!s.active(1) && s.remainingMs(1) == 0, "kunci sekarang");
-        check(MaintenanceSession.lockExpired(1_000, 1_000) && MaintenanceSession.lockExpired(1_000, 5_000), "kunci habis → reset pin_fails");
-        check(!MaintenanceSession.lockExpired(1_000, 999) && !MaintenanceSession.lockExpired(0, 5_000), "masih terkunci / tidak terkunci → tidak reset");
 
         System.out.println("PASS: " + checks + " uji meja (port/daya/sunyi/ringkasan/urutan/papan angka/sesi) assertions");
     }

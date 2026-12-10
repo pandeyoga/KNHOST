@@ -94,7 +94,7 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(24,16,24,24);scroll.addView(page);setContentView(scroll);
         title("ERP Kain Nussantara • U300");text("PT Kubus Teknologi Indonesia\nMiddleware reader "+BuildConfig.VERSION_NAME+" • LAB: validasi perangkat & lokasi belum dilakukan.");
         status=new TextView(this);status.setTextSize(16);status.setPadding(16,16,16,16);status.setBackgroundColor(Color.rgb(235,242,249));page.addView(status);
-        button("Mulai layanan",()->authorize(()->{if(exporting||benchRunning){message("Tunggu ekspor/uji meja selesai sebelum memulai layanan.");return;}if(AgentService.active==null)startForegroundService(new Intent(this,AgentService.class));}));
+        button("Mulai layanan",()->authorize(()->{if(exporting||benchRunning){message("Tunggu ekspor/uji meja selesai sebelum memulai layanan.");return;}if(AgentService.stopping()){message("Layanan masih berhenti — tunggu modul UHF dilepas (lebih dari 30 dtk: force-stop aplikasi atau reboot U300).");return;}if(AgentService.active==null)startForegroundService(new Intent(this,AgentService.class));}));
         button("Jeda capture • sinkronisasi tetap berjalan",()->authorize(()->{if(AgentService.active!=null)AgentService.active.pauseCapture();}));
         button("Lanjutkan capture",()->authorize(()->{if(AgentService.active!=null)AgentService.active.resumeCapture();}));
         button("Tutup lintasan secara manual",()->authorize(()->{if(AgentService.active!=null)AgentService.active.finish();}));
@@ -147,12 +147,6 @@ public final class MainActivity extends Activity {
     }
     /** Durasi sesi (menit) dibaca di thread pekerja PIN; sebelum terbaca (minutesCache &lt; 0) sesi pasti belum pernah dimulai. */
     private int loadSessionMinutes(){int m=MaintenanceSession.minutes(localGet("maintenance_session_min",String.valueOf(MaintenanceSession.DEFAULT_MINUTES)));minutesCache=m;return m;}
-    /**
-     * RL-04: kunci 60 dtk sudah habis → pin_fails direset (kunci SharedPreferences "provision" milik Provision; dipanggil
-     * dari thread pekerja PIN sebelum checkPin, commit sinkron agar urutan tulis terjamin). Pindah ke Provision di Tugas 2.
-     */
-    @android.annotation.SuppressLint("ApplySharedPref")
-    private void resetExpiredLock(){SharedPreferences p=getSharedPreferences("provision",0);if(MaintenanceSession.lockExpired(p.getLong("locked_until",0),System.currentTimeMillis()))p.edit().putInt("pin_fails",0).putLong("locked_until",0).commit();}
     private void authorize(Runnable action){authorize(action,false);}
     /** @param requirePin PIN wajib walau sesi pemeliharaan aktif (ubah PIN, ubah durasi sesi) — review M-1. */
     private void authorize(Runnable action,boolean requirePin){
@@ -170,7 +164,7 @@ public final class MainActivity extends Activity {
             String value=pin.getText().toString();
             // PBKDF2 120k iterasi + baca durasi sesi di thread pekerja, bukan di thread UI.
             new Thread(()->{String fail=null;int minutes=MaintenanceSession.DEFAULT_MINUTES;
-                try{if(first)provision.setPin(value);else{resetExpiredLock();if(!provision.checkPin(value))fail="PIN salah atau terkunci sementara (1 menit) setelah 5 percobaan.";}
+                try{if(first)provision.setPin(value);else{if(!provision.checkPin(value))fail="PIN salah atau terkunci sementara (1 menit) setelah 5 percobaan.";}
                     if(fail==null)minutes=loadSessionMinutes();}
                 catch(Exception e){fail=first&&e.getMessage()!=null?e.getMessage():"Tidak dapat memeriksa PIN.";}
                 finally{pinChecking=false;}
@@ -211,7 +205,7 @@ public final class MainActivity extends Activity {
         LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(24,8,24,8);
         CheckBox sim=new CheckBox(this);sim.setText(R.string.simulation_mode);sim.setChecked(provision.simulation());form.addView(sim);
         CheckBox boot=new CheckBox(this);boot.setText(R.string.start_on_boot);boot.setChecked(provision.boot());form.addView(boot);
-        EditText url=field(form,"Origin ERP HTTPS",provision.url(),false),gate=field(form,"Logical gate ID",provision.gate(),false),key=field(form,"Device key baru • kosong = pertahankan","",true);
+        EditText url=field(form,BuildConfig.DEBUG?"Origin ERP • HTTPS (build uji: http hanya ke 127.0.0.1/jaringan lokal)":"Origin ERP HTTPS",provision.url(),false),gate=field(form,"Logical gate ID",provision.gate(),false),key=field(form,"Device key baru • kosong = pertahankan","",true);
         new AlertDialog.Builder(this).setTitle("Provisioning").setView(form).setPositiveButton("Simpan",(d,w)->{
             try{String token=key.getText().toString();if(token.isEmpty())token=provision.token();provision.save(sim.isChecked(),boot.isChecked(),url.getText().toString(),gate.getText().toString(),token);
                 try(Journal j=new Journal(this,sim.isChecked())){j.setState("auth_block","false");j.audit("Provisioning disimpan; device key tidak dicatat.");}dashboard();message("Tersimpan. Mulai layanan untuk mengambil konfigurasi ERP.");
@@ -236,7 +230,7 @@ public final class MainActivity extends Activity {
         return st;
     }
     private void bench(){
-        if(AgentService.active!=null){message("Hentikan layanan agent dulu: uji meja memakai modul UHF secara eksklusif.");return;}
+        if(AgentService.radioBusy()){message("Hentikan layanan agent dulu (atau tunggu sampai selesai berhenti): uji meja memakai modul UHF secara eksklusif.");return;}
         if(benchRunning){message("Uji meja sedang berjalan.");return;}
         background("kn-bench-menu",this::loadBenchState,this::benchMenu);
     }
@@ -272,7 +266,7 @@ public final class MainActivity extends Activity {
      */
     private void benchItem(int item,String run,boolean device){
         if(!BenchPlan.usesPorts(item)){benchItemDialog(item,run,device,null,false);return;}
-        if(AgentService.active!=null||benchRunning){message("Layanan agent aktif atau uji lain berjalan.");return;}
+        if(AgentService.radioBusy()||benchRunning){message(getString(R.string.bench_busy));return;}
         benchRunning=true;
         ProgressDialogLite progress=new ProgressDialogLite(this,banner(device,Bench.TITLES[item-1]),getString(R.string.bench_probe));
         new Thread(()->{org.json.JSONObject probe;boolean confirmed=false;
@@ -340,7 +334,7 @@ public final class MainActivity extends Activity {
                 if(item==7)options.put("tags_present",BenchStats.parseTags(fTags.getText().toString()));
                 if(item==4&&fOption.isChecked())options.put("apply_profile",true);
                 if(item==8&&fOption.isChecked())options.put("cycle_gpo",true);
-                if(AgentService.active!=null||benchRunning){showError(error,getString(R.string.bench_busy));return;}
+                if(AgentService.radioBusy()||benchRunning){showError(error,getString(R.string.bench_busy));return;}
                 d.dismiss();runBench(item,run,device,options,usesPorts&&!confirmed&&confirmedNow);
             }catch(IllegalArgumentException|org.json.JSONException e){showError(error,e.getMessage());}
         });

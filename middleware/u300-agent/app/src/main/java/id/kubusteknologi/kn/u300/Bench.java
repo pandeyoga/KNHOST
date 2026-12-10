@@ -148,7 +148,8 @@ final class Bench {
         return BenchPlan.WALL_BOOT_PREFIX+(System.currentTimeMillis()-SystemClock.elapsedRealtime())/60000;
     }
     private long initsSinceBoot(String boot){return BenchPlan.initsBefore(db.state("bench_boot",""),db.state("bench_inits","0"),boot);}
-    /** init() SDK mematikan layanan UHF bawaan sebagai efek samping → hitung init() uji meja per boot. */
+    /** init() SDK mematikan layanan UHF bawaan sebagai efek samping → hitung init() per boot (uji meja di sini; layanan
+     *  agent mode nyata menambah penghitung yang sama, AgentService). */
     private void countInit(){String boot=bootId(ctx);long n=initsSinceBoot(boot);db.setState("bench_boot",boot);db.setState("bench_inits",String.valueOf(n+1));}
 
     // ------------------------------------------------------------------ perangkat
@@ -524,8 +525,8 @@ final class Bench {
         boolean reliable=BenchPlan.reliableBootId(boot);Boolean contaminated=BenchPlan.contaminated(inits,reliable);
         put(data,"boot",Json.obj("boot_id",boot,"boot_id_reliable",reliable,"uptime_s",SystemClock.elapsedRealtime()/1000));put(data,"bench_inits_since_boot",inits);put(data,"contaminated",contaminated);
         put(data,"contamination_note",contaminated==null?"Identitas boot tidak andal (cadangan jam dinding) — jumlah init() sejak boot TIDAK diketahui; anggap tercemar kecuali U300 baru di-reboot dan butir 9 dijalankan pertama."
-            :contaminated?"init() uji meja sudah dipanggil "+inits+"× sejak boot ini — layanan bawaan mungkin sudah dimatikan efek samping init(). Reboot lalu jalankan butir 9 PERTAMA."
-            :"Belum ada init() uji meja sejak boot ini. init() oleh layanan agent TIDAK terhitung di sini — pastikan layanan agent tidak dimulai sejak boot.");
+            :contaminated?"init() (uji meja/layanan agent) sudah dipanggil "+inits+"× sejak boot ini — layanan bawaan mungkin sudah dimatikan efek samping init(). Reboot lalu jalankan butir 9 PERTAMA."
+            :"Belum ada init() uji meja maupun layanan agent (mode nyata) sejak boot ini. Aplikasi lain (demo vendor) tidak terhitung — jangan dibuka sebelum butir 9.");
         p.update("init() SDK (bisa ±2 dtk bila layanan bawaan aktif)…");
         RFIDWithUHFA4 s=RFIDWithUHFA4.getInstance();countInit();
         long t0=SystemClock.elapsedRealtime();

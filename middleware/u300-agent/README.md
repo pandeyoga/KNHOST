@@ -1,9 +1,17 @@
 # ERP Kain Nussantara — U300 Reader Agent
 
 **Production IT: PT Kubus Teknologi Indonesia**  
-Versi software: **0.5.0-lab** (versionCode 5) · Tanggal: 9 November 2026 · Kontrak: **OPENAPI RFID V2 2.1.0**  
+Versi software: **0.5.1-lab** (versionCode 6) · Tanggal: 10 Desember 2026 · Kontrak: **OPENAPI RFID V2 2.1.0**  
 Status: **implementasi untuk pengujian laboratorium; belum diuji di U300 fisik maupun runtime Android; belum disetujui
 untuk operasional gate.**
+
+**0.5.1-lab (10 Des 2026, KNHOST, dibangun dari sumber — `delivery/` masih berisi APK 0.5.0 dari PT Kubus):** uji meja
+K-RFID-03 aman & benar (hanya port berantena yang dikonfirmasi operator, daya uji dibatasi + baca-balik, setelan asal
+dipulihkan sesudah RF dimatikan, mode PERANGKAT/SIMULASI terpisah dari provisioning, papan PIN di layar + sesi
+pemeliharaan, bukti pita frekuensi, hasil ke berkas yang bisa `adb pull`); jalur layanan lab (HTTP hanya di APK debug ke
+loopback/jaringan lokal, cek antena tersambung sebelum memancar, deteksi modul UHF dilepas aplikasi lain, batas daya
+konduksi `radio.max_conducted_dbm` bawaan 16 dBm, `builtin_service.action=block_after_init`, berhenti aman). Rencana &
+alasan: `docs/superpowers/plans/2026-12-10-kesiapan-u300.md`; runbook lab: `docs/rfid/LAB_U300_LOKAL.md`.
 
 Perubahan versi ini: [08 — Perubahan 0.5.0](docs/08_PERUBAHAN_050.md) (photo-eye satu arah + cadangan RF, ringkasan
 bacaan, daftar latar, galat terstruktur, setelan radio, indikator 4 GPO, mode uji meja K-RFID-03). Keputusan pemilik
@@ -32,7 +40,9 @@ berdampingan dengan aplikasi diagnostik). Handheld C72 dan printer CP30EN tidak 
 1. Satu **logical gate per instalasi**; gate IN dan OUT terpisah = dua U300.
 2. Semua parameter lintasan, ambang RSSI, daftar latar, tuning = **titik awal kalibrasi** (K-RFID-03/05/08 terbuka).
    Profil contoh `docs/device-config.template.json` sengaja belum dikomisikan.
-3. Region **kandidat 0x3F (63)** Indonesia 920–923 MHz dari Javadoc — **wajib dikonfirmasi di unit** (uji meja butir 5).
+3. Region **kandidat 0x3F (63)** Indonesia 920–923 MHz — **tidak ada di tabel region SDK** (AAR meneruskan kode itu
+   apa adanya ke firmware); `accepted=true` hanya berarti firmware mengembalikan byte yang sama. Bukti pita = frekuensi
+   nyata (MHz) dari inventory singkat di uji meja butir 5.
 4. Hijau tidak pernah untuk `per_epc_only`/`manifest_subset`, backfill, restart, celah, karantina, lintasan yang
    digabung, atau saat gate terkunci. Keputusan bisnis tetap di ERP.
 5. Dua sinar tidak membedakan objek pendek yang sampai sinar B lalu mundur dalam `tail_ms` (SOP melarang mundur).

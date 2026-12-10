@@ -47,10 +47,5 @@ public final class MaintenanceSession {
     public synchronized void end() { until = 0; }
 
     public synchronized long remainingMs(long now) { return active(now) ? until - now : 0; }
-
-    /**
-     * RL-04: kunci 60 dtk setelah 5 PIN salah sudah lewat → hitungan gagal direset, sehingga salah berikutnya tidak
-     * langsung mengunci lagi (Provision menyimpan {@code locked_until} > 0 hanya saat terkunci).
-     */
-    public static boolean lockExpired(long lockedUntil, long nowWall) { return lockedUntil > 0 && nowWall >= lockedUntil; }
+    // Kunci PIN setelah 5 salah (RL-04/N-2) ada di core/PinLock + Provision.checkPin (jam monotonik + identitas boot).
 }

@@ -9,6 +9,9 @@ Dokumen ini adalah daftar uji yang **harus dijalankan**; bukan pernyataan bahwa 
 
 - U300 + firmware/Android tercatat, catu daya, jaringan, **3 antena (atas/kiri/kanan)** + kabel RF (panjang/jenis
   dicatat — K-RFID-05), tag uji (50–100 untuk butir 7), tag tidak dikenal, barang uji beberapa roll.
+  **Uji meja pertama boleh dengan 1 antena dan sedikit tag** (0.5.1-lab): butir pemancar hanya memakai port yang dicentang
+  dan dikonfirmasi berantena; butir 7 dengan < 20 tag ditandai tidak representatif dan diulang saat tag tersedia.
+  Runbook lab lengkap: `docs/rfid/LAB_U300_LOKAL.md`.
 - **Photo-eye through-beam 2 pasang** (A mulut masuk, B mulut keluar, ±1,5 m, tinggi 40–60 cm, Dark-ON) — K-RFID-01.
   Input U300 = optocoupler maks **12 V / 50 mA** [S] → sensor 24 VDC **wajib lewat relay/interface**.
 - Indikator: lampu hijau, kuning, merah, buzzer pada GPO1–4 (open-collector [S]) lewat relay sesuai rating.
