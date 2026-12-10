@@ -61,7 +61,15 @@ membuka UART. Agent 0.5:
   inventory. `init()` gagal → pesan menyebut kemungkinan layanan bawaan.
 - Selama capture, tiap ±1 dtk agent memeriksa modul masih dipegangnya (`isPowerOn()`/`isInventorying()`). `init()` oleh
   aplikasi demo vendor atau layanan lain membuat SDK di proses agent mem-`free()` modul → capture berhenti, radio
-  `error`, pesan "Modul UHF dilepas aplikasi/layanan lain"; tutup aplikasi itu lalu **Lanjutkan capture**.
+  `error`, pesan "Modul UHF dilepas aplikasi/layanan lain". **Tutup aplikasi itu dulu, baru Lanjutkan capture**: bila
+  masih terbuka, `free()` terlambat dari aplikasi itu bisa mematikan modul sesudah agent mengambilnya lagi tanpa
+  terdeteksi (belum dibuktikan di unit). Layanan bawaan yang tidak memakai SDK ini tidak terdeteksi lewat jalur ini.
+- Sambungan antena (`agent_tuning.antenna_connect_check`): `block` menolak start bila port `antenna_ids` tidak terdeteksi
+  tersambung, lalu **mengembalikan mask antena asal** (setANT kemungkinan tersimpan di flash; `free()` tidak
+  membatalkannya). `warn` tetap memancar ke port yang dilaporkan tidak tersambung; peringatannya tampil di layar
+  ("PERINGATAN radio") dan dikirim di telemetry.
+- Berhenti layanan saat start masih berjalan (mis. `init()` ±2 dtk): layar "Layanan masih berhenti…" sampai thread lama
+  melepas modul; layanan yang dimulai lagi menunggu sendiri, uji meja jangan dijalankan selama pesan itu tampil.
 - `init()` agent ikut dihitung di "init() sejak boot" butir 9 uji meja (agent juga mematikan layanan bawaan).
 
 Langkah commissioning (konfirmasi di unit, uji meja butir 9): (1) catat apakah layanan bawaan mulai sendiri setelah

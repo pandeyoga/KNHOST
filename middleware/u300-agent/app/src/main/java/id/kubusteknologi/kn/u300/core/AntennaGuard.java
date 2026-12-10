@@ -46,6 +46,20 @@ public final class AntennaGuard {
     }
 
     /**
+     * Peringatan mode {@code warn} dari laporan setelan radio (review T2 M3): catatan langkah {@code antenna_connect} yang
+     * tidak {@code ok} tetapi tidak menghentikan start; "" bila tidak ada. Ditampilkan di layar & telemetry agent.
+     */
+    public static String warning(JSONArray report) {
+        if (report == null) return "";
+        for (int i = 0; i < report.length(); i++) {
+            JSONObject s = report.optJSONObject(i);
+            if (s != null && "antenna_connect".equals(s.optString("item")) && !s.optBoolean("ok", false) && !s.optBoolean("blocks", true))
+                return s.optString("note");
+        }
+        return "";
+    }
+
+    /**
      * Langkah laporan setelan radio (masuk {@code radio_setup} audit/telemetry).
      *
      * @param connected status per port (kunci = nomor port SDK) atau null bila tidak terbaca

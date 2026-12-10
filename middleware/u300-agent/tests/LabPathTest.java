@@ -3,6 +3,7 @@ package id.kubusteknologi.kn.u300;
 import com.sun.net.httpserver.HttpServer;
 import id.kubusteknologi.kn.u300.core.AntennaGuard;
 import id.kubusteknologi.kn.u300.core.OriginRule;
+import id.kubusteknologi.kn.u300.core.PinLock;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -95,6 +96,25 @@ public class LabPathTest {
         check(AntennaGuard.step(null, null, wanted, "block").getBoolean("blocks") && AntennaGuard.step(new TreeMap<>(), null, wanted, "block").getBoolean("blocks"), "daftar null/kosong → block");
         check(!AntennaGuard.step(null, "x", wanted, "warn").getBoolean("blocks"), "warn tetap mulai saat status tak terbaca (pilihan sadar profil)");
         check(AntennaGuard.step(ports(1), null, wanted, "bogus").getBoolean("blocks"), "mode tak dikenal di step → block");
+        // ---- review T2 M3: peringatan warn tampil (layar/telemetry); block & ok tidak menghasilkan peringatan
+        JSONArray rep = new JSONArray().put(warn).put(Json.obj("item", "power_cap", "ok", true));
+        check(AntennaGuard.warning(rep).startsWith("PERINGATAN") && AntennaGuard.warning(rep).contains("2, 3"), "warn: peringatan diambil dari laporan setelan");
+        check(AntennaGuard.warning(new JSONArray().put(all)).isEmpty() && AntennaGuard.warning(new JSONArray().put(miss)).isEmpty()
+                && AntennaGuard.warning(new JSONArray()).isEmpty() && AntennaGuard.warning(null).isEmpty(), "ok/block/kosong → tanpa peringatan");
+        check(AntennaGuard.warning(new JSONArray().put(Json.obj("item", "antenna_connect", "ok", false))).isEmpty(), "langkah tanpa 'blocks' → bukan peringatan (anggap block)");
+
+        // ---- RL-04 / review T2 M9: kunci PIN 60 dtk; kunci habis atau jam mundur → hitungan gagal mulai lagi
+        long t = 1_000_000L;
+        check(PinLock.locked(t + 60_000, t) && PinLock.locked(t + 1, t) && !PinLock.locked(t, t) && !PinLock.locked(0, t), "terkunci hanya sebelum locked_until");
+        check(!PinLock.locked(t + 60_001, t) && !PinLock.locked(t + 3_600_000, t), "jam mundur (kunci > 60 dtk di depan) → dianggap habis");
+        check(PinLock.priorFails(5, t, t) == 0 && PinLock.priorFails(5, t + 3_600_000, t) == 0, "kunci habis / jam mundur → hitungan 0");
+        check(PinLock.priorFails(3, 0, t) == 3 && PinLock.priorFails(5, t + 30_000, t) == 5 && PinLock.priorFails(-2, 0, t) == 0, "belum pernah terkunci / masih terkunci → hitungan tersimpan");
+        check(PinLock.lockedUntilAfter(5, t) == t + 60_000 && PinLock.lockedUntilAfter(4, t) == 0 && PinLock.lockedUntilAfter(6, t) == t + 60_000, "salah ke-5 mengunci 60 dtk");
+        int fails = 0; long until = 0, now = t;
+        for (int i = 0; i < 5; i++) { fails = PinLock.priorFails(fails, until, now) + 1; until = PinLock.lockedUntilAfter(fails, now); }
+        check(fails == 5 && PinLock.locked(until, now), "5 salah berturut → terkunci");
+        now = until; fails = PinLock.priorFails(fails, until, now) + 1; until = PinLock.lockedUntilAfter(fails, now);
+        check(fails == 1 && until == 0, "salah pertama sesudah kunci habis tidak langsung mengunci lagi");
 
         // ---- RE-03/RE-05: pengaturan profil diterima & divalidasi fail-closed di Config
         Config d = new Config(cfg(), "SIM-GATE", true);

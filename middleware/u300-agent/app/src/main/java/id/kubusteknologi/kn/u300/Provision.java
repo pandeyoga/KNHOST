@@ -5,8 +5,8 @@ import android.util.Base64;
 import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 import java.security.*;
-import id.kubusteknologi.kn.u300.core.MaintenanceSession;
 import id.kubusteknologi.kn.u300.core.OriginRule;
+import id.kubusteknologi.kn.u300.core.PinLock;
 final class Provision implements Api.Settings {
     private final SharedPreferences p;
     private final Context context;
@@ -17,11 +17,11 @@ final class Provision implements Api.Settings {
     }
     boolean checkPin(String pin) throws Exception {
         long now=System.currentTimeMillis(),lockedUntil=p.getLong("locked_until",0);
-        if(now<lockedUntil)return false;
+        if(PinLock.locked(lockedUntil,now))return false;
         boolean ok=hasPin()&&MessageDigest.isEqual(derive(pin,Base64.decode(p.getString("pin_salt",""),0)),Base64.decode(p.getString("pin_hash",""),0));
-        // RL-04: kunci 60 dtk sudah habis → hitungan gagal mulai dari 0 (salah berikutnya tidak langsung mengunci lagi).
-        int fails=ok?0:(MaintenanceSession.lockExpired(lockedUntil,now)?0:p.getInt("pin_fails",0))+1;
-        boolean persisted=p.edit().putInt("pin_fails",fails).putLong("locked_until",fails>=5?System.currentTimeMillis()+60000:0).commit();return ok&&persisted;
+        // RL-04: kunci yang sudah tidak berlaku (habis, atau jam mundur) → hitungan gagal mulai dari 0.
+        int fails=ok?0:PinLock.priorFails(p.getInt("pin_fails",0),lockedUntil,now)+1;
+        boolean persisted=p.edit().putInt("pin_fails",fails).putLong("locked_until",PinLock.lockedUntilAfter(fails,System.currentTimeMillis())).commit();return ok&&persisted;
     }
     void setPin(String pin) throws Exception {
         if(!pin.matches("[0-9]{6,12}"))throw new IllegalArgumentException("PIN wajib 6–12 angka.");
