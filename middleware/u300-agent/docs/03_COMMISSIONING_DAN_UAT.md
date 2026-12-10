@@ -65,23 +65,113 @@ Agent tidak memanggil API lain di luar AAR untuk mematikan layanan.
 
 ## 5. Uji meja K-RFID-03 (mode diagnostik di aplikasi)
 
-Hentikan layanan agent → **Uji meja K-RFID-03 (mode diagnostik)** (PIN) → pilih butir → baca instruksi → **Jalankan**.
-Hasil tersimpan otomatis; tambahkan **Catat pengamatan operator** (verdict + catatan, nama penguji) → **Ekspor seluruh
-hasil uji meja (JSON)** → lampirkan ke keputusan K-RFID-03.
+Pengaman uji meja diperbaiki 10 Des 2026 (audit pra-perangkat RB-01…RB-11, RL-03/04/05). Semua butir dijalankan dengan
+**layanan agent berhenti** (modul UHF dipakai eksklusif).
+
+### 5.1 Sebelum menyalakan
+
+- **Larangan: jangan pernah memancar ke port tanpa antena.** Ketahui port mana yang terpasang antena atau terminator
+  50 Ω; port lain jangan dicentang. Jangan memasang/mencabut kabel antena selama butir berjalan.
+- Jaga orang ±1 m dari muka antena selama butir pemancar. Jangan menyambung apa pun ke terminal GPIO hijau sebelum
+  butir 8 (input optocoupler maks **12 V / 50 mA**).
+- **Reboot U300**, jangan memulai layanan agent, lalu jalankan **butir 9 pertama** (lihat urutan).
+
+### 5.2 Alur di layar (monitor HDMI + mouse)
+
+1. **Uji meja K-RFID-03 (mode diagnostik)** → PIN. PIN diisi dengan **papan angka 3×4 di dialog** (klik dengan mouse;
+   keyboard tidak wajib). Setelah PIN benar ada **sesi pemeliharaan** 5 menit sejak tindakan terakhir (ubah durasi
+   0–30 menit / **Kunci sekarang** lewat tombol *Sesi pemeliharaan* di dasbor).
+2. Baris pertama menu = **mode uji meja**: **SIMULASI** (bawaan; data tiruan, `simulation-v1.db`) atau **PERANGKAT**
+   (modul UHF nyata, `production-v1.db`). Mode ini terpisah dari provisioning agent — tidak perlu origin/gate/key
+   palsu. Judul menu, dialog butir, progres dan hasil menampilkan **PERANGKAT** (merah) atau **SIMULASI** dengan huruf
+   besar; data simulasi tidak pernah bercampur dengan data perangkat.
+3. Pilih **Langkah n**; menu sudah urut anjuran dan menandai butir yang sudah punya hasil di sesi ini (✓).
+4. Butir yang memakai port (1, 2, 3, 5, 6, 7, 8) lebih dulu membaca status port (`init()` +
+   `getAntennaConnectState()` + daftar daya; **tidak memancar**). Dialog menampilkan port 1..N dengan *antena
+   terdeteksi* / *TIDAK terdeteksi* dan daya saat ini; **hanya port yang terdeteksi tersambung yang tercentang**.
+   Isi **daya uji** (5–20 dBm, bawaan **15**; ±15–16 dBm untuk antena 12 dBi agar ≤ ±26 dBm EIRP) → **Jalankan**.
+5. Baca dialog hasil (status, `DITOLAK` beserta alasan, pemulihan setelan asal, lokasi berkas). **Catat pengamatan
+   operator** (verdict + catatan + nama penguji) untuk butir itu.
+
+### 5.3 Pengaman butir pemancar (1, 2, 3, 7; 5 bila set region; 8 bila port dicentang)
+
+- Tanpa port dicentang → **ditolak**. Port yang tidak terdeteksi tersambung → **ditolak**, kecuali kotak *Abaikan status
+  sambungan SDK* dicentang — hanya bila port itu sudah dipastikan terpasang antena/terminator dan status SDK terbukti
+  keliru (keandalan `getAntennaConnectState()` di unit ini **belum terbukti**; catat di pengamatan butir 1).
+- Di awal butir dicatat status asal: `connect_state`, `antennas_before`, `radio_at_start` (region + daya port
+  terpilih) — juga satu baris logcat `asal butir n …` untuk pemulihan manual.
+- **Hanya port terpilih yang aktif**: `setANT` lalu baca-balik wajib cocok (port terpilih aktif, 15 port lain mati);
+  tidak cocok → ditolak. **Daya uji** diterapkan ke port terpilih lalu dibaca balik; baca-balik di atas isian atau tidak
+  terbaca → **ditolak, tidak memancar**. Region & daya aktif dicatat di `radio_active`.
+- Butir 3 & 7: **session 0 / target A** disetel + dibaca balik sebelum putaran (`gen2_before`/`gen2_after`).
+- Berhenti inventory dibuktikan dengan **callback sunyi ≥ 1 dtk (maks 3 dtk)** di setiap putaran (`stop_to_quiet_ms`,
+  `callbacks_after_stop`) — `stopInventory()` SDK selalu `true`. Callback masih datang setelah 3 dtk → modul di-`free()`
+  (RF mati) dan butir gagal.
+- Sesudah butir (juga bila gagal/ditolak) status antena, daya, Gen2 dan region asal **dikembalikan** + dibaca balik
+  (`restore`, `restore_ok`). `restore_ok=false` → periksa dengan butir 5 (tanpa set) dan 6.
+- Butir 4 dengan *terapkan profil* sengaja **tidak** dikembalikan (setelan profil ERP).
+
+### 5.4 Urutan anjuran
+
+| Langkah | Butir | Memancar? | Catatan |
+|---|---|---|---|
+| 1 | 9 Layanan bawaan | tidak | **WAJIB pertama setelah reboot**: setiap `init()` (butir lain, agent) ikut mematikan layanan bawaan. Hasil mencatat `bench_inits_since_boot` / `contaminated` |
+| 2 | 5 Region & firmware | tidak, kecuali *izinkan set region* | jalankan dulu **tanpa** set: catat `region_before` & versi |
+| 3 | 6 Daya per port | tidak | catat daya asal tiap port (`antennas[].original`) |
+| 4 | 4 Gen2 / TagFocus / FastID | tidak | pertama kali **tanpa** *terapkan profil* |
+| 5 | 1 Format `getAnt()` | ya | pemetaan port: pindahkan antena antar-port hanya saat butir berhenti, ulangi per port |
+| 6 | 2 Format `getRssi()` | ya | |
+| 7 | 3 count / phase / frekuensi / cap waktu | ya | |
+| 8 | 8 GPI/GPO | hanya bila port dicentang | tanpa sensor/lampu: level idle & latensi saja; *uji GPO* hanya dengan meter + pull-up |
+| 9 | 7 Laju callback | ya | < 20 tag di depan antena = **uji asap** (`representative=false`) |
+
+Set region 63 (butir 5 dengan centang) baru dijalankan setelah daya diketahui; buktinya adalah frekuensi terukur, bukan
+`accepted`.
+
+### 5.5 Yang dicatat
 
 | Butir | Yang dicatat aplikasi | Pengamatan operator |
 |---|---|---|
-| 1 Format `getAnt()` | string mentah + jumlah per string, hasil parse agent, daftar `getANT()` | port fisik ↔ string; 1-based? (`antenna_index_base`) |
-| 2 Format `getRssi()` | locale, string mentah, jumlah N/A, desimal koma, rusak, min/maks | nilai selalu negatif dBm? |
-| 3 `getCount()`, phase, frequency, timestamp | sebaran count; porsi phase/frequency ≠ 0 (bawaan vs `InventoryParameter`); selisih timestamp SDK vs callback | arti count |
+| 1 Format `getAnt()` | port terpilih, string mentah + jumlah per string, hasil parse agent, status sambungan & antena sebelum/sesudah | port fisik ↔ string; 1-based? (`antenna_index_base`); status sambungan SDK sesuai kenyataan? |
+| 2 Format `getRssi()` | locale, string mentah, jumlah N/A, desimal koma, rusak; min/maks **hanya dari bacaan sah** (tanpa bacaan sah = `null`, `no_reads`) | nilai selalu negatif dBm? |
+| 3 `getCount()`, phase, frequency, timestamp | per putaran: count min/maks/rata-rata, phase & frekuensi min/maks/distinct, selisih jam callback − `getTimestamp()`; `timestamp_source` (jam Android saat parse SDK — **bukan jam reader**), `count_note` (SDK selalu 1) | jangan mencatat "waktu reader tersedia" di K-RFID-03 |
 | 4 Gen2 / TagFocus / FastID | `getGen2` (14 field), TagFocus, FastID, RF link, FastInventory, region — sebelum & sesudah `free()/init()`; opsi terapkan profil + baca-balik | jalankan sebelum & sesudah aplikasi demo vendor |
-| 5 Region & firmware | `getVersion`, `getHardwareVersion`, region; opsi set 63 → baca → kembalikan | 63 = 920–923 MHz? |
-| 6 Daya per antena | set 5/10/15/16/20/25/26/30/33 → baca-balik → kembalikan, per port | langkah & batas nyata |
-| 7 Laju callback | 3 × 10 s: callback kosong / SQLite per bacaan / antrean 0.5 → bacaan/s, unik, terbuang, lama INSERT | jumlah & posisi tag |
-| 8 GPI/GPO | level idle GPI1–4, latensi `inputStatus()` p50/p95/maks (inventory mati & menyala), tepi 15 s; opsi siklus GPO 1–4 | terminal ↔ GPI/GPO, lampu yang menyala, level saat sinar terhalang |
-| 9 Layanan bawaan | properti, paket, port 9160/9260/8080 sebelum & sesudah `init()`, lama `init()` | perilaku setelah reboot |
+| 5 Region & firmware | `getVersion`, `getHardwareVersion`, `region_before`; opsi: set kode isian (bawaan 63) → baca-balik → inventory 2 dtk di SATU port (port terkecil yang dicentang) dengan frequency point → `band` (min/maks/distinct MHz), `band_within_920_923` → region asal dikembalikan. Region asal tak terbaca (< 0) → set dilewati | frekuensi seluruhnya 920–923 MHz? (`null` = tanpa bacaan, belum bukti) |
+| 6 Daya per port | hanya port terpilih yang daya asalnya terbaca: set 5/10/15/16/20/25/26/30/33 → baca-balik; nilai asal dikembalikan di `restore` (juga bila gagal di tengah); port tak terbaca di `skipped` | langkah & batas nyata |
+| 7 Laju callback | `tags_present`, `representative`; 3 × 10 dtk: callback kosong / SQLite per bacaan / antrean 0.5 → bacaan/s, unik, terbuang, lama INSERT, jeda sunyi per putaran | jumlah & posisi tag |
+| 8 GPI/GPO | level idle GPI1–4, latensi `inputStatus()` p50/p95/maks (inventory mati; menyala hanya bila port dicentang), tepi 15 dtk; opsi siklus GPO 1–4 | terminal ↔ GPI/GPO, lampu yang menyala, level saat sinar terhalang |
+| 9 Layanan bawaan | properti, paket, port 9160/9260/8080 sebelum, sesaat, 1 dtk & 5 dtk sesudah `init()`, lama `init()`, `connect_status`/`power_on` SDK, boot id & jumlah `init()` uji meja sejak boot | perilaku setelah reboot |
 
-Mode simulasi menghasilkan data bertanda `SIMULASI` hanya untuk mencoba alur layar & ekspor.
+Status hasil: `butuh_pengamatan_operator` / `selesai_otomatis` / `ditolak` (pengaman; tidak memancar) / `gagal`.
+
+### 5.6 Mengambil hasil
+
+- **Di layar:** menu **Lihat hasil terakhir** (30 baris terbaru, hasil & catatan) — tetap ada walau dialog hasil
+  terlewat.
+- **Berkas otomatis per sesi** (ditulis ulang setiap selesai butir/catatan):
+  `/sdcard/Android/data/id.kubusteknologi.kn.u300.agent/files/bench/KN-U300-uji-meja-<run>.json` (mode simulasi:
+  `KN-U300-uji-meja-SIMULASI-<run>.json`). Ambil semuanya:
+  `adb pull /sdcard/Android/data/id.kubusteknologi.kn.u300.agent/files/bench/ .`
+- **Ekspor seluruh hasil uji meja (JSON)** menulis `KN-U300-uji-meja-semua.json` di folder yang sama, lalu membuka
+  pemilih berkas Android bila tersedia (bila tidak, aplikasi menyebut jalur `adb pull`; tidak crash).
+- **Logcat:** satu baris per butir, plus nilai asal sebelum diubah dan hasil pemulihan: `adb logcat -s KNBench`.
+- **Sesi** (`run`) bertahan sampai **Mulai sesi uji meja baru**; hasil & catatan satu sesi memakai id yang sama.
+- Cadangan (APK debug): `adb exec-out run-as id.kubusteknologi.kn.u300.agent cat databases/production-v1.db > prod.db`
+  (salin juga `-wal` dan `-shm`), lalu `sqlite3 prod.db "SELECT body FROM bench ORDER BY id"`.
+
+Lampirkan berkas sesi + catatan operator ke keputusan K-RFID-03 (hasil = bahan keputusan tim, bukan kelulusan otomatis).
+
+### 5.7 Bila macet atau ada masalah
+
+- Dialog progres menampilkan detik berjalan; lebih dari 45 dtk tanpa kemajuan → `adb shell am force-stop
+  id.kubusteknologi.kn.u300.agent`, lalu jalankan butir 5 (tanpa set) dan 6 untuk memeriksa region/daya. Nilai asal ada
+  di logcat (`asal butir n …`).
+- Catatan operator berupa teks bebas: tanpa keyboard, klik isian lalu `adb shell input text "teks%scatatan"`
+  (`%s` = spasi).
+- `init() gagal` → modul dipegang layanan bawaan: §4 dan butir 9.
+
+Mode simulasi menghasilkan data bertanda `SIMULASI` hanya untuk mencoba alur layar & ekspor (port 1 = tersambung,
+port lain tidak — pengaman port tetap diuji).
 
 ## 6. Matriks penerimaan
 

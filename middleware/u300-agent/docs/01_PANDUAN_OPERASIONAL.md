@@ -41,7 +41,16 @@ Simulasi memakai keputusan pilihan operator; ia tidak memeriksa manifest, stok, 
 
 ## B. Menyiapkan U300 nyata
 
-1. Jalankan dulu **Uji meja K-RFID-03** (dokumen 03 §5) — hentikan layanan agent saat uji meja.
+1. Jalankan dulu **Uji meja K-RFID-03** (dokumen 03 §5) — layanan agent **berhenti** selama uji meja.
+   - Mode **PERANGKAT** dipilih di baris pertama menu uji meja; **tidak perlu** mengubah provisioning (tanpa
+     origin/gate/key palsu). Judul setiap dialog menampilkan **PERANGKAT** atau **SIMULASI** besar.
+   - PIN diisi lewat papan angka di dialog (mouse cukup); sesi pemeliharaan 5 menit sejak tindakan terakhir.
+   - **Reboot U300 lalu jalankan langkah 1 (butir 9) pertama**, lanjut sesuai urutan di menu (9 → 5 → 6 → 4 → 1 → 2 → 3 →
+     8 → 7).
+   - **Jangan memancar ke port tanpa antena**: centang hanya port yang terpasang antena atau terminator 50 Ω (aplikasi
+     mencentang otomatis hanya port yang terdeteksi tersambung dan menolak port lain). Daya uji bawaan 15 dBm (maks 20).
+   - Hasil: **Lihat hasil terakhir** di layar, berkas per sesi di
+     `/sdcard/Android/data/id.kubusteknologi.kn.u300.agent/files/bench/` (`adb pull`), logcat `adb logcat -s KNBench`.
 2. Hentikan layanan sebelum **Konfigurasi & provisioning**. Nonaktifkan mode simulasi. Isi origin ERP HTTPS (tanpa path,
    query, kredensial), logical gate ID, device key khusus perangkat. Key disimpan terenkripsi Android Keystore.
 3. ERP harus menerbitkan profil 2.1 yang valid: `agent_profile=kn-u300-v1`, `commissioned=true`, `radio.region_code`,
