@@ -49,9 +49,20 @@ public final class BenchPorts {
         return out;
     }
 
-    /** Konfirmasi "status terdeteksi sudah dicocokkan dengan kabel" berlaku untuk sesi (run) tempat ia dibuat. */
-    public static boolean confirmed(String confirmedRun, String run) {
-        return run != null && !run.isEmpty() && run.equals(confirmedRun);
+    /**
+     * Token konfirmasi "status terdeteksi sudah dicocokkan dengan kabel": mode + sesi (run) + boot. Konfirmasi di
+     * SIMULASI (data tiruan) tidak berlaku di PERANGKAT, sesi baru dan reboot membatalkannya (review N-1/N-2);
+     * memindahkan antena = operator memulai sesi baru atau membatalkan konfirmasi. {@code null} bila run/boot kosong.
+     */
+    public static String confirmationToken(boolean device, String run, String bootId) {
+        if (run == null || run.isEmpty() || bootId == null || bootId.isEmpty()) return null;
+        return (device ? "perangkat" : "simulasi") + "|" + run + "|" + bootId;
+    }
+
+    /** Konfirmasi tersimpan berlaku hanya untuk mode, sesi DAN boot yang sama persis. */
+    public static boolean confirmed(String stored, boolean device, String run, String bootId) {
+        String token = confirmationToken(device, run, bootId);
+        return token != null && token.equals(stored);
     }
 
     /**

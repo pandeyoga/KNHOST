@@ -50,7 +50,8 @@ Simulasi memakai keputusan pilihan operator; ia tidak memeriksa manifest, stok, 
    - **Jangan memancar ke port tanpa antena**: centang hanya port yang terpasang antena atau terminator 50 Ω. Status
      *terdeteksi* di dialog berasal dari SDK dan **belum terbukti** di unit ini: sebelum butir pemancar pertama di setiap
      sesi, cocokkan label setiap port dengan kabel nyata lalu centang konfirmasinya (tanpa itu butir pemancar ditolak dan
-     tidak ada port yang dicentang otomatis). Port terbuka yang tampil *terdeteksi* = status SDK tidak andal → centang
+     tidak ada port yang dicentang otomatis). Konfirmasi hanya berlaku untuk mode + sesi + boot itu; setelah memindahkan
+     antena pilih *Batalkan konfirmasi kabel* (atau sesi baru) lalu cocokkan ulang. Port terbuka yang tampil *terdeteksi* = status SDK tidak andal → centang
      manual, catat di butir 1. Daya uji bawaan 15 dBm (maks 20).
    - Hasil: **Lihat hasil terakhir** di layar, berkas per sesi di
      `/sdcard/Android/data/id.kubusteknologi.kn.u300.agent/files/bench/` (`adb pull`), logcat `adb logcat -s KNBench`.

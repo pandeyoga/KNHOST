@@ -91,8 +91,11 @@ Pengaman uji meja diperbaiki 10 Des 2026 (audit pra-perangkat RB-01…RB-11, RL-
    terdeteksi* / *TIDAK terdeteksi* dan daya saat ini. Status *terdeteksi* berasal dari SDK dan **belum terbukti di unit
    ini**, jadi:
    - **Sebelum butir pemancar pertama di setiap sesi: cocokkan label setiap port dengan kabel nyata.** Bila cocok,
-     centang *Status terdeteksi setiap port sudah saya cocokkan …* (berlaku untuk sesi ini; butir pemancar menolak
-     jalan tanpa konfirmasi ini). Mulai dialog berikutnya di sesi itu, port *terdeteksi* dicentang otomatis.
+     centang *Status terdeteksi setiap port sudah saya cocokkan …* (butir pemancar menolak jalan tanpa konfirmasi ini).
+     Mulai dialog berikutnya, port *terdeteksi* dicentang otomatis. Konfirmasi berlaku hanya untuk **mode + sesi + boot**
+     itu: konfirmasi di SIMULASI tidak berlaku di PERANGKAT, dan ganti mode, sesi baru atau reboot membatalkannya.
+   - **Setelah memindahkan antena** (pemetaan port butir 1): pilih **Batalkan konfirmasi kabel** di menu uji meja (atau
+     **Mulai sesi uji meja baru**), lalu cocokkan ulang di dialog berikutnya.
    - Sebelum konfirmasi **tidak ada port yang dicentang otomatis** — centang sendiri port berantena/terminator.
    - Bila port **terbuka** tampil *terdeteksi* (atau port berantena tampil *TIDAK terdeteksi*): status SDK **tidak
      andal**. Jangan centang port terbuka, tulis "status SDK tidak andal" di pengamatan butir 1, dan sejak itu centang

@@ -23,9 +23,11 @@
     <string name="bench_ports_sweep">Port untuk sapuan daya (tidak memancar; port tanpa daya terbaca dilewati):</string>
     <string name="bench_ports_gpio">Port untuk latensi saat inventory menyala — kosongkan semua centang untuk melewati langkah itu (tidak memancar):</string>
     <string name="bench_ports_unread">Status port tidak terbaca: %1$s. Tidak ada port yang dicentang otomatis.</string>
-    <string name="bench_ports_sdk_note">Status terdeteksi berasal dari SDK dan belum terbukti di unit ini — cocokkan dengan kabel sebelum Jalankan. Port terbuka yang tampil terdeteksi = status SDK tidak andal: jangan centang, catat di pengamatan butir 1.</string>
-    <string name="bench_confirm_connect">Status terdeteksi setiap port sudah saya cocokkan dengan kabel antena/terminator nyata (berlaku untuk sesi ini; wajib sebelum butir pemancar)</string>
-    <string name="bench_confirmed_session">Status terdeteksi sudah dicocokkan dengan kabel di sesi ini — port terdeteksi dicentang otomatis; tetap periksa sebelum Jalankan.</string>
+    <string name="bench_ports_sdk_note">Status terdeteksi berasal dari SDK dan belum terbukti di unit ini — cocokkan dengan kabel sebelum Jalankan. Port terbuka yang tampil terdeteksi = status SDK tidak andal: jangan centang, catat di pengamatan butir 1. Setelah memindahkan antena: menu Batalkan konfirmasi kabel atau Mulai sesi uji meja baru, lalu cocokkan ulang.</string>
+    <string name="bench_confirm_connect">Status terdeteksi setiap port sudah saya cocokkan dengan kabel antena/terminator nyata (wajib sebelum butir pemancar; berlaku hanya untuk mode, sesi dan boot ini — batal bila mode diganti, sesi baru, reboot, atau dibatalkan dari menu)</string>
+    <string name="bench_confirmed_session">Status terdeteksi sudah dicocokkan dengan kabel di mode, sesi dan boot ini — port terdeteksi dicentang otomatis; tetap periksa sebelum Jalankan. Antena dipindah? Batalkan konfirmasi kabel dari menu uji meja.</string>
+    <string name="bench_unconfirm">Batalkan konfirmasi kabel (setelah memindahkan antena)</string>
+    <string name="bench_unconfirmed">Konfirmasi pencocokan kabel dibatalkan. Dialog berikutnya tidak mencentang port apa pun sampai status terdeteksi dicocokkan ulang dengan kabel.</string>
     <string name="bench_port_label">Port %1$d — %2$s · daya saat ini %3$s dBm</string>
     <string name="bench_port_connected">antena terdeteksi</string>
     <string name="bench_port_missing">TIDAK terdeteksi</string>

@@ -29,8 +29,19 @@ public class BenchCoreTest {
         Map<Integer, Boolean> allTrue = connected(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
         check(BenchPorts.preselected(allTrue, BenchPorts.candidates(allTrue, power, 8), false).isEmpty(), "belum dikonfirmasi di sesi → tidak ada pra-centang walau SDK bilang semua tersambung");
         check(BenchPorts.preselected(one, Arrays.asList(1, 2), false).isEmpty(), "belum dikonfirmasi → kosong");
-        check(BenchPorts.confirmed("2026-12-10T05:00:00Z", "2026-12-10T05:00:00Z"), "konfirmasi berlaku di sesi yang sama");
-        check(!BenchPorts.confirmed("2026-12-10T05:00:00Z", "2026-12-10T06:00:00Z") && !BenchPorts.confirmed("", "x") && !BenchPorts.confirmed(null, "x") && !BenchPorts.confirmed("x", "") && !BenchPorts.confirmed("x", null), "sesi baru / kosong → belum dikonfirmasi");
+        // review N-1/N-2: konfirmasi = mode + sesi + boot
+        String runA = "2026-12-10T05:00:00Z", runB = "2026-12-10T06:00:00Z", bootA = "0f1e2d3c-aaaa", bootB = "9a8b7c6d-bbbb";
+        String devTok = BenchPorts.confirmationToken(true, runA, bootA);
+        check(devTok != null && BenchPorts.confirmed(devTok, true, runA, bootA), "konfirmasi PERANGKAT berlaku di sesi & boot yang sama");
+        String simTok = BenchPorts.confirmationToken(false, runA, bootA);
+        check(!BenchPorts.confirmed(simTok, true, runA, bootA), "konfirmasi di SIMULASI tidak berlaku di PERANGKAT (run sama)");
+        check(!BenchPorts.confirmed(devTok, false, runA, bootA), "konfirmasi PERANGKAT tidak berlaku di SIMULASI");
+        check(!BenchPorts.confirmed(devTok, true, runB, bootA), "sesi baru → konfirmasi ulang (memindahkan antena)");
+        check(!BenchPorts.confirmed(devTok, true, runA, bootB), "reboot (boot id berubah) → konfirmasi ulang");
+        check(!BenchPorts.confirmed(runA, true, runA, bootA), "nilai lama (hanya run id) tidak berlaku");
+        check(!BenchPorts.confirmed("", true, runA, bootA) && !BenchPorts.confirmed(null, true, runA, bootA), "kosong / dibatalkan → belum dikonfirmasi");
+        check(BenchPorts.confirmationToken(true, "", bootA) == null && BenchPorts.confirmationToken(true, runA, null) == null && BenchPorts.confirmationToken(true, null, "") == null, "run/boot kosong → tanpa token");
+        check(!BenchPorts.confirmed(null, true, runA, null) && !BenchPorts.confirmed(devTok, true, null, bootA), "run/boot tak diketahui → tidak pernah dikonfirmasi");
 
         // ---- RB-01: penolakan
         check(BenchPorts.refusal(set(), one, false, true, true).contains("ditolak"), "tanpa port → butir pemancar ditolak");

@@ -249,16 +249,22 @@ public final class MainActivity extends Activity {
         labels.add("Lihat hasil terakhir");actions.add(()->benchLatest(device));
         labels.add("Ekspor seluruh hasil uji meja (JSON)");actions.add(()->benchExport(run,device));
         labels.add("Mulai sesi uji meja baru (run id baru)");actions.add(this::benchNewRun);
+        labels.add(getString(R.string.bench_unconfirm));actions.add(this::benchUnconfirm);
         new AlertDialog.Builder(this).setCustomTitle(banner(device,getString(R.string.bench_menu_title,run))).setItems(labels.toArray(new String[0]),(d,w)->actions.get(w).run()).setNegativeButton("Tutup",null).show();
     }
+    /** Ganti mode uji meja; konfirmasi pencocokan kabel selalu dibatalkan (review N-1). */
     private void benchMode(boolean device){
-        if(device){background("kn-bench-mode",()->{localSet("bench_mode","simulasi");return Boolean.TRUE;},x->bench());return;}
+        if(device){background("kn-bench-mode",()->{localSet("bench_mode","simulasi");localSet("bench_connect_confirmed","");return Boolean.TRUE;},x->bench());return;}
         new AlertDialog.Builder(this).setCustomTitle(banner(true,"Ganti uji meja ke mode PERANGKAT?")).setMessage(R.string.bench_mode_confirm)
-            .setPositiveButton("Ya, PERANGKAT",(d,w)->background("kn-bench-mode",()->{localSet("bench_mode","perangkat");return Boolean.TRUE;},x->bench())).setNegativeButton("Batal",null).show();
+            .setPositiveButton("Ya, PERANGKAT",(d,w)->background("kn-bench-mode",()->{localSet("bench_mode","perangkat");localSet("bench_connect_confirmed","");return Boolean.TRUE;},x->bench())).setNegativeButton("Batal",null).show();
+    }
+    /** Setelah memindahkan antena antar-port (pemetaan butir 1): batalkan konfirmasi tanpa memulai sesi baru. */
+    private void benchUnconfirm(){
+        background("kn-bench-unconfirm",()->{localSet("bench_connect_confirmed","");return Boolean.TRUE;},x->message(getString(R.string.bench_unconfirmed)));
     }
     private void benchNewRun(){
         new AlertDialog.Builder(this).setMessage("Mulai sesi uji meja baru? Hasil lama tetap tersimpan; butir berikutnya memakai run id baru. Status port 'terdeteksi' harus dicocokkan ulang dengan kabel di sesi baru.")
-            .setPositiveButton("Mulai sesi baru",(d,w)->{String run=newRunId();background("kn-bench-run",()->{localSet("bench_run",run);return run;},r->message("Sesi uji meja baru: "+r));}).setNegativeButton("Batal",null).show();
+            .setPositiveButton("Mulai sesi baru",(d,w)->{String run=newRunId();background("kn-bench-run",()->{localSet("bench_run",run);localSet("bench_connect_confirmed","");return run;},r->message("Sesi uji meja baru: "+r));}).setNegativeButton("Batal",null).show();
     }
     /**
      * Butir dengan pilihan port: status port dibaca dulu (init SDK, tidak memancar) + apakah status "terdeteksi" sudah
@@ -270,7 +276,8 @@ public final class MainActivity extends Activity {
         benchRunning=true;
         ProgressDialogLite progress=new ProgressDialogLite(this,banner(device,Bench.TITLES[item-1]),getString(R.string.bench_probe));
         new Thread(()->{org.json.JSONObject probe;boolean confirmed=false;
-            try{confirmed=BenchPorts.confirmed(localGet("bench_connect_confirmed",""),run);}catch(Throwable ignored){/* belum dikonfirmasi */}
+            // Konfirmasi berlaku hanya untuk mode + sesi + boot ini (review N-1/N-2).
+            try{confirmed=BenchPorts.confirmed(localGet("bench_connect_confirmed",""),device,run,Bench.bootId(getApplicationContext()));}catch(Throwable ignored){/* belum dikonfirmasi */}
             try(Journal j=new Journal(getApplicationContext(),!device)){probe=new Bench(getApplicationContext(),j,!device,run).probe();}
             catch(Throwable e){probe=Json.obj("error",e.getClass().getSimpleName()+": "+e.getMessage());}
             finally{benchRunning=false;}
@@ -342,7 +349,7 @@ public final class MainActivity extends Activity {
         benchRunning=true;
         ProgressDialogLite progress=new ProgressDialogLite(this,banner(device,Bench.TITLES[item-1]),getString(R.string.bench_running));
         new Thread(()->{org.json.JSONObject row;String file=null;
-            if(storeConfirmation)try{localSet("bench_connect_confirmed",run);}catch(Throwable ignored){/* ditanya lagi di dialog berikutnya */}
+            if(storeConfirmation)try{String token=BenchPorts.confirmationToken(device,run,Bench.bootId(getApplicationContext()));localSet("bench_connect_confirmed",token==null?"":token);}catch(Throwable ignored){/* ditanya lagi di dialog berikutnya */}
             try(Journal j=new Journal(getApplicationContext(),!device)){Bench b=new Bench(getApplicationContext(),j,!device,run);row=b.runItem(item,options,t->runOnUiThread(()->progress.set(t)));file=b.writeRunFile();}
             catch(Throwable e){row=Json.obj("item",item,"run",run,"mode",Bench.mode(!device),"status","gagal","error",e.getClass().getSimpleName()+": "+e.getMessage());}
             finally{benchRunning=false;}
