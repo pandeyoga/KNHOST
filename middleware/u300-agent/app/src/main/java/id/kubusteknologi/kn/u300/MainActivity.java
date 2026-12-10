@@ -41,6 +41,11 @@ public final class MainActivity extends Activity {
     private LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(24,8,24,8);return l;}
     private ScrollView scroll(View v){ScrollView s=new ScrollView(this);s.addView(v);return s;}
     private TextView errorText(LinearLayout parent){TextView t=addText(parent,"");t.setTextColor(Color.rgb(176,0,32));return t;}
+    /** Pesan galat di dialog panjang: tampilkan lalu gulir ke pesan (isian bisa di bawah papan angka). */
+    private static void showError(TextView error,CharSequence text){
+        error.setText(text);
+        error.post(()->{View form=(View)error.getParent();if(form!=null&&form.getParent() instanceof ScrollView)((ScrollView)form.getParent()).smoothScrollTo(0,error.getTop());});
+    }
     private CheckBox checkbox(LinearLayout parent,int text){CheckBox c=new CheckBox(this);c.setText(text);parent.addView(c);return c;}
     /** Isian angka: bisa diketik (keyboard fisik/layar) atau diisi papan angka; maks panjang disimpan di tag untuk papan angka. */
     private EditText numberField(LinearLayout parent,String hint,String value,int maxLen){
@@ -152,7 +157,7 @@ public final class MainActivity extends Activity {
                 catch(Exception e){fail=first&&e.getMessage()!=null?e.getMessage():"Tidak dapat memeriksa PIN.";}
                 finally{pinChecking=false;}
                 final String f=fail;
-                runOnUiThread(()->{if(isDestroyed())return;if(f==null){SESSION.grant(SystemClock.elapsedRealtime(),sessionMinutes());d.dismiss();action.run();}else{v.setEnabled(true);error.setText(f);}});
+                runOnUiThread(()->{if(isDestroyed())return;if(f==null){SESSION.grant(SystemClock.elapsedRealtime(),sessionMinutes());d.dismiss();action.run();}else{v.setEnabled(true);showError(error,f);}});
             },"kn-pin").start();
         });
     }
@@ -162,7 +167,7 @@ public final class MainActivity extends Activity {
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             v.setEnabled(false);error.setText(R.string.pin_checking);String value=pin.getText().toString();
             new Thread(()->{String fail=null;try{provision.setPin(value);}catch(Exception e){fail=e.getMessage()==null?"PIN gagal disimpan.":e.getMessage();}
-                final String f=fail;runOnUiThread(()->{if(isDestroyed())return;if(f==null){d.dismiss();message("PIN diperbarui.");}else{v.setEnabled(true);error.setText(f);}});
+                final String f=fail;runOnUiThread(()->{if(isDestroyed())return;if(f==null){d.dismiss();message("PIN diperbarui.");}else{v.setEnabled(true);showError(error,f);}});
             },"kn-pin").start();
         });
     }
@@ -177,7 +182,7 @@ public final class MainActivity extends Activity {
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{int m=MaintenanceSession.parseMinutes(minutes.getText().toString());localSet("maintenance_session_min",String.valueOf(m));minutesCache=m;if(m==0)SESSION.end();d.dismiss();
                 message(m==0?"PIN diminta setiap tindakan.":"Sesi pemeliharaan "+m+" menit sejak tindakan terakhir.");}
-            catch(IllegalArgumentException e){error.setText(e.getMessage());}
+            catch(IllegalArgumentException e){showError(error,e.getMessage());}
         });
     }
     private void settings(){
@@ -294,9 +299,9 @@ public final class MainActivity extends Activity {
                 if(item==7)options.put("tags_present",BenchStats.parseTags(fTags.getText().toString()));
                 if(item==4&&fOption.isChecked())options.put("apply_profile",true);
                 if(item==8&&fOption.isChecked())options.put("cycle_gpo",true);
-                if(AgentService.active!=null||benchRunning){error.setText(R.string.bench_busy);return;}
+                if(AgentService.active!=null||benchRunning){showError(error,getString(R.string.bench_busy));return;}
                 d.dismiss();runBench(item,run,device,options);
-            }catch(IllegalArgumentException|org.json.JSONException e){error.setText(e.getMessage());}
+            }catch(IllegalArgumentException|org.json.JSONException e){showError(error,e.getMessage());}
         });
     }
     private void runBench(int item,String run,boolean device,org.json.JSONObject options){
