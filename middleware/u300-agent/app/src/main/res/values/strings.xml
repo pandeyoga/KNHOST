@@ -2,8 +2,45 @@
     <string name="simulate_offline">Simulasikan jaringan offline</string>
     <string name="simulation_mode">Mode simulasi</string>
     <string name="start_on_boot">Mulai otomatis setelah reboot</string>
-    <string name="bench_apply_profile">Terapkan setelan radio profil tersimpan lalu baca ulang</string>
-    <string name="bench_allow_region">Izinkan set region profil (dikembalikan setelah uji)</string>
+    <string name="bench_apply_profile">Terapkan setelan radio profil tersimpan lalu baca ulang (TIDAK dikembalikan; butuh profil dari ERP)</string>
+    <string name="bench_allow_region">Izinkan set region (kode di bawah) + bukti pita: inventory 2 dtk di SATU port terpilih pada daya uji, lalu region asal dikembalikan</string>
     <string name="bench_cycle_gpo">Uji GPO 1–4 bergantian (pastikan wiring lampu aman)</string>
     <string name="bench_running">Uji meja berjalan…</string>
+    <string name="bench_probe">Membaca status port antena (init SDK, tidak memancar)…</string>
+    <string name="bench_busy">Layanan agent aktif atau uji lain berjalan.</string>
+    <string name="bench_menu_title">Uji meja K-RFID-03 • sesi %1$s\nUrutan anjuran: 9 → 5 → 6 → 4 → 1 → 2 → 3 → 8 → 7</string>
+    <string name="bench_step">Langkah %1$d · Butir %2$s</string>
+    <string name="bench_done">" ✓ sudah ada hasil di sesi ini"</string>
+    <string name="bench_mode_device">Mode: PERANGKAT (modul UHF nyata) — klik untuk ganti ke SIMULASI</string>
+    <string name="bench_mode_sim">Mode: SIMULASI (data tiruan) — klik untuk ganti ke PERANGKAT</string>
+    <string name="bench_mode_confirm">Butir uji meja akan memakai modul UHF nyata dan menyimpan hasil di basis data perangkat (production-v1.db), terpisah dari provisioning agent. Butir pemancar hanya memakai port yang Anda centang, pada daya uji yang dibaca balik; port lain dimatikan selama uji. Layanan agent harus berhenti. Lanjut?</string>
+    <string name="banner_device">PERANGKAT</string>
+    <string name="banner_device_sub">modul UHF nyata — butir pemancar memancarkan RF</string>
+    <string name="banner_sim">SIMULASI</string>
+    <string name="banner_sim_sub">data tiruan — bukan hasil perangkat</string>
+    <string name="bench_ports_tx">Port yang dipakai — centang HANYA port yang terpasang antena atau terminator 50 Ω. Port lain dimatikan selama uji.</string>
+    <string name="bench_ports_band">Port untuk bukti pita (dipakai port terkecil yang dicentang; hanya bila set region diizinkan):</string>
+    <string name="bench_ports_sweep">Port untuk sapuan daya (tidak memancar; port tanpa daya terbaca dilewati):</string>
+    <string name="bench_ports_gpio">Port untuk latensi saat inventory menyala — kosongkan semua centang untuk melewati langkah itu (tidak memancar):</string>
+    <string name="bench_ports_unread">Status port tidak terbaca: %1$s. Tidak ada port yang dicentang otomatis.</string>
+    <string name="bench_port_label">Port %1$d — %2$s · daya saat ini %3$s dBm</string>
+    <string name="bench_port_connected">antena terdeteksi</string>
+    <string name="bench_port_missing">TIDAK terdeteksi</string>
+    <string name="bench_port_unknown">status tak diketahui</string>
+    <string name="bench_ignore_connect">Abaikan status sambungan SDK — saya sudah memastikan setiap port yang dicentang terpasang antena atau terminator 50 Ω</string>
+    <string name="bench_power_hint">Daya uji dBm (5–20, bawaan 15; ±15–16 dBm untuk antena 12 dBi)</string>
+    <string name="bench_region_hint">Kode region (0–255, bawaan 63)</string>
+    <string name="bench_tags_hint">Jumlah tag di depan antena (kurang dari 20 = tidak representatif)</string>
+    <string name="bench_gpio_skip">Kosongkan pilihan port untuk melewati pengukuran saat inventory menyala.</string>
+    <string name="bench_result_title">Hasil butir %1$d (tersimpan)</string>
+    <string name="bench_restore_ok">Setelan asal (region/Gen2/daya/antena) dikembalikan, baca-balik cocok.</string>
+    <string name="bench_restore_bad">PERIKSA: setelan asal BELUM pulih sepenuhnya — lihat bagian restore; jalankan butir 5 (tanpa set) dan 6 untuk memeriksa region/daya.</string>
+    <string name="bench_file">Berkas hasil: %1$s</string>
+    <string name="bench_file_failed">Berkas hasil di penyimpanan aplikasi gagal ditulis (lihat logcat KNBench)</string>
+    <string name="pad_target">Papan angka (klik dengan mouse) mengisi: %1$s</string>
+    <string name="pin_checking">Memeriksa PIN…</string>
+    <string name="session_hint">Durasi sesi pemeliharaan (menit, 0–30; 0 = PIN setiap tindakan)</string>
+    <string name="session_info">Setelah PIN benar, tindakan ber-PIN tidak meminta PIN lagi sampai tidak ada tindakan selama durasi sesi. Durasi sekarang (menit): %1$d. Sisa sesi saat ini (menit): ±%2$d.</string>
+    <string name="progress_elapsed">%1$s\n\nBerjalan %2$d dtk</string>
+    <string name="progress_stuck">Tidak ada kemajuan lebih dari 45 dtk. Bila macet: adb shell am force-stop id.kubusteknologi.kn.u300.agent, lalu jalankan butir 5 (tanpa set) dan 6 untuk memeriksa region/daya. Nilai asal tercatat di logcat (adb logcat -s KNBench).</string>
 </resources>
