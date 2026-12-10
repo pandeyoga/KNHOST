@@ -1,5 +1,26 @@
 # SESSION HANDOFF — Kain Nusantara (WMS/ERP)
 
+> **10 Des 2026 — Kesiapan reader U300 + revisi radio C5** (langsung di `main`, **belum di-push, belum di produksi**).
+> (1) **C5 radio (9 Des, K-RFID-12/13/14):** daya per mode + pilihan Dekat/Normal/Jauh diatur admin di ERP (layar
+> *Radio C5*, izin `rfid_device.configure`), roll asing kuat = merah/blokir, lemah = abu-abu tidak dikirim, operator boleh
+> **Keluarkan** dengan alasan (tercatat ERP; pengecualian yang ditolak ERP = TIDAK BERSIH, gagal-tertutup), cari roll
+> 30 dBm. APK C5 `0.2.0-lab` (6741f487) terpasang di alat; **uji A–C dengan pemilik belum** (jarak per pilihan, Keluarkan →
+> "BERSIH · 1 dikeluarkan operator", cari roll ≥ 6 m). Data uji C5 `SO-UJI-HH-01` disiapkan ulang 10 Des.
+> (2) **U300 0.5.1-lab** (rencana `docs/superpowers/plans/2026-12-10-kesiapan-u300.md`, runbook
+> **`docs/rfid/LAB_U300_LOKAL.md`**): audit pra-perangkat menemukan uji meja memancar ke semua port tanpa batas daya &
+> bawaan SIMULASI, agent hanya HTTPS, profil lab tidak bisa dibuat tanpa sunting JSON — semua ditutup (uji meja: port
+> dikonfirmasi per mode+sesi+boot, daya uji 15 dBm baca-balik, `free` sebelum pemulihan, bukti pita frekuensi, papan PIN,
+> berkas hasil `adb pull`; agent: HTTP hanya APK debug ke loopback/RFC1918, cek antena tersambung, modul dilepas, batas
+> daya `radio.max_conducted_dbm` bawaan 16, `block_after_init`, berhenti aman, kunci PIN monotonik; ERP: validasi profil
+> `kn-u300-v1` setara agent → 400 `INVALID_AGENT_PROFILE`, Monitor Gerbang `gate`/`protocol v2`, skrip
+> `scripts/uji_seketika/rfid_data_uji.py` `sj --epc`, `profil-lab` (opsi daya/batas/antena/layanan bawaan/cek antena/
+> RSSI/TagFocus/FastID), `reset`, `bersihkan` per id+penanda). Bukti: host 721 asersi + skema/snapshot, build+lint 0 error,
+> V2 integrasi 156 + extended 36, PREP-D1 21, D2/H 21, jest 66, gate `--quick` 0 baru; review per tugas + review akhir
+> bersih. **Belum dijalankan di U300 fisik.** Menunggu: kabel LAN (atau pakai hotspot laptop — WiFi kantor memblokir
+> antarperangkat), lalu uji meja K-RFID-03 bersama pemilik. Printer CP30EN menunggu gulungan label RFID + LAN (tanpa WiFi).
+> Diparkir: logika latar RF_ONLY (tag diam → kuning, keputusan gate), form profil di UI, fixture uji PREP-D2/H butuh produk
+> meter, tolak ubah identitas profil.
+
 > **9 Des 2026 — Data seketika tahap 1a selesai di kode** (langsung di `main`, **belum di-push, belum di produksi**):
 > perubahan data orang lain muncul tanpa muat ulang. Server mengirim sinyal "data berubah" tanpa isi lewat SSE
 > `GET /api/live` (hub di dalam proses, gabung 250 ms, cakupan per PT, sakelar mati `KN_LIVE=0` — perlu restart

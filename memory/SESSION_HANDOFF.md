@@ -1,5 +1,12 @@
 # SESSION HANDOFF — Kain Nusantara (KN10)
 
+## ▶ MULAI DI SINI — 2026-12-10 — Kesiapan U300 0.5.1-lab + revisi radio C5 (di `main`, belum di-push/produksi)
+> **U300:** uji meja K-RFID-03 dibuat aman/benar, agent bisa ke ERP lokal lewat HTTP (APK debug saja), ERP memvalidasi
+> profil `kn-u300-v1` setara agent, skrip lab `rfid_data_uji.py` (`sj --epc`, `profil-lab`, `reset`). Runbook pemilik:
+> `docs/rfid/LAB_U300_LOKAL.md`; rencana `docs/superpowers/plans/2026-12-10-kesiapan-u300.md`. Belum dijalankan di U300
+> fisik (menunggu kabel LAN / hotspot laptop). **C5:** revisi radio K-RFID-12/13/14 selesai (APK `0.2.0-lab`), uji A–C
+> dengan pemilik belum. Printer CP30EN menunggu label RFID + LAN. Rincian: catatan 10 Des di `SESSION_HANDOFF.md` root.
+
 ## ▶ MULAI DI SINI — 2026-12-09 — Data seketika tahap 1a (di `main`, belum di-push/produksi)
 > **9 Des 2026 — Data seketika tahap 1a selesai di kode**: sinyal "data berubah" tanpa isi lewat SSE `GET /api/live`
 > (web) dan `GET /api/handheld/live` (C5 `0.2.0-lab`); lonceng + layar gudang web & HP + handheld memuat ulang sendiri
