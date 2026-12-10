@@ -5,7 +5,8 @@ import android.util.Base64;
 import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 import java.security.*;
-import java.net.URI;
+import id.kubusteknologi.kn.u300.core.MaintenanceSession;
+import id.kubusteknologi.kn.u300.core.OriginRule;
 final class Provision implements Api.Settings {
     private final SharedPreferences p;
     private final Context context;
@@ -15,9 +16,11 @@ final class Provision implements Api.Settings {
         return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(new javax.crypto.spec.PBEKeySpec(pin.toCharArray(),salt,120000,256)).getEncoded();
     }
     boolean checkPin(String pin) throws Exception {
-        if(System.currentTimeMillis()<p.getLong("locked_until",0))return false;
+        long now=System.currentTimeMillis(),lockedUntil=p.getLong("locked_until",0);
+        if(now<lockedUntil)return false;
         boolean ok=hasPin()&&MessageDigest.isEqual(derive(pin,Base64.decode(p.getString("pin_salt",""),0)),Base64.decode(p.getString("pin_hash",""),0));
-        int fails=ok?0:p.getInt("pin_fails",0)+1;
+        // RL-04: kunci 60 dtk sudah habis → hitungan gagal mulai dari 0 (salah berikutnya tidak langsung mengunci lagi).
+        int fails=ok?0:(MaintenanceSession.lockExpired(lockedUntil,now)?0:p.getInt("pin_fails",0))+1;
         boolean persisted=p.edit().putInt("pin_fails",fails).putLong("locked_until",fails>=5?System.currentTimeMillis()+60000:0).commit();return ok&&persisted;
     }
     void setPin(String pin) throws Exception {
@@ -30,6 +33,8 @@ final class Provision implements Api.Settings {
     public void simulatorState(String value) throws Exception{if(!p.edit().putString("simulator_state",value).commit())throw new java.io.IOException("Simulator state gagal disimpan");}
     boolean boot(){return p.getBoolean("boot",false);}
     public String url(){return p.getString("url","");}
+    /** RE-01: HTTP polos ke loopback/RFC1918 hanya di APK debug (lab); release = HTTPS saja (juga diperiksa di Api). */
+    @Override public boolean cleartextAllowed(){return BuildConfig.DEBUG;}
     String gate(){return p.getString("gate","");}
     private SecretKey key() throws Exception {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
@@ -51,9 +56,8 @@ final class Provision implements Api.Settings {
             try(Journal d=new Journal(context,false)){if(!d.rows("SELECT id FROM passages LIMIT 1").isEmpty())throw new IllegalArgumentException("Identitas ERP/gate sudah terikat pada histori. Gunakan prosedur migrasi; antrean tidak boleh diarahkan ulang.");}
         }
         if(!sim) {
-            URI u=new URI(url);
-            if(!"https".equals(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null||u.getQuery()!=null||u.getFragment()!=null||!u.getPath().isEmpty())
-                throw new IllegalArgumentException("Alamat harus origin HTTPS, contoh https://erp.example.com");
+            String problem=OriginRule.problem(url,cleartextAllowed());
+            if(problem!=null)throw new IllegalArgumentException(problem);
             if(gate.isEmpty()||token.isEmpty())throw new IllegalArgumentException("Gate dan device key wajib diisi.");
         }
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BUILD DEBUG (lab) SAJA — audit 10 Des RE-01: ERP di laptop lab lewat HTTP polos (adb reverse → 127.0.0.1, atau IP
+     LAN). network_security_config tidak bisa menyatakan rentang RFC1918, jadi cleartext dibuka di base-config dan host
+     DIBATASI aplikasi: core/OriginRule (Provision.save + setiap permintaan Api) hanya menerima http:// ke loopback
+     (127.0.0.0/8, ::1, localhost) dan RFC1918 (10/8, 172.16/12, 192.168/16) bila BuildConfig.DEBUG. HTTPS tetap hanya
+     mempercayai CA sistem (tanpa CA pengguna). Release tidak memuat berkas ini. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+  <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
+    <trust-anchors>
+      <certificates src="system"/>
+    </trust-anchors>
+  </base-config>
+</network-security-config>
