@@ -28,7 +28,7 @@ public final class AgentService extends Service implements GatePipeline.Store {
     private ReadQueue<RawRead> queue;private GatePipeline pipeline;private BeamDebouncer debA,debB;
     private String passage,current,lastLatchId="";
     private volatile long greenUntil,yellowUntil,buzzerUntil,lastConfig,lastTelemetry,nextNetwork;
-    private int failures;private long lastScreen,lastPoll,maxPollGapMs,lastDropped,seqGaps;
+    private int failures;private long lastScreen,lastPoll,maxPollGapMs,lastDropped,seqGaps,lastAlive;
     private volatile long cachedPending,cachedPendingBytes,cachedQuarantined,cachedRejected;
     private volatile int bodyCap=Integer.MAX_VALUE;   // 413 → batas body adaptif (server lebih ketat dari profil)
     private volatile JSONObject pipelineStats=new JSONObject();
@@ -79,6 +79,7 @@ public final class AgentService extends Service implements GatePipeline.Store {
                     db.setState("config",config.raw.toString());db.setState("pending_config","");db.audit("Konfigurasi diterapkan setelah antrean selesai: "+config.version);
                     halted="true".equals(db.state("paused","false"));error="";c=config;
                 }}
+                checkRadio(now);
                 if(!halted)startReader();
                 if(running){
                     runSimulation(now);
@@ -111,24 +112,43 @@ public final class AgentService extends Service implements GatePipeline.Store {
         for(RawRead r:raw)out.add(pipeline.parse(r));
     }
     private void startReader(){
-        if(running||halted||config==null||pendingConfig!=null)return;
+        if(running||halted||destroying||config==null||pendingConfig!=null)return;
         Config c=config;boolean sim=provision.simulation();
         try{
             JSONObject builtin=reader.builtinCheck(this,c.builtinPorts);
             JSONArray open=builtin.optJSONArray("open_ports");
-            if(!sim&&open!=null&&open.length()>0&&"block".equals(c.builtinAction)){radio="error";fault("Layanan UHF bawaan U300 tampak aktif (port "+open+" terbuka, sys.uhf.service.enable="+builtin.optString("sys_uhf_service_enable")+"). Hentikan layanan bawaan (dokumen 03 §Layanan UHF bawaan), lalu Lanjutkan capture.");return;}
+            boolean openBefore=!sim&&open!=null&&open.length()>0;
+            if(openBefore&&c.builtinBlocksBeforeInit()){radio="error";fault("Layanan UHF bawaan U300 tampak aktif (port "+open+" terbuka, sys.uhf.service.enable="+builtin.optString("sys_uhf_service_enable")+"). Hentikan layanan bawaan (dokumen 03 §4), atau — bila uji meja butir 9 membuktikan init() menutup port — pakai builtin_service.action=block_after_init, lalu Lanjutkan capture.");return;}
+            // RE-05: block_after_init/warn → init() tetap dicoba (broadcast TcpServiceDisable SDK); port diperiksa ulang di Reader.start.
+            if(openBefore)db.audit("Port layanan UHF bawaan "+open+" terbuka sebelum init() (builtin_service.action="+c.builtinAction+"); init() dicoba.");
             queue=new ReadQueue<>(c.readQueue);lastDropped=0;
             pipeline=new GatePipeline(c.pipeline,this,clock::wallAt,clock::good);
             debA=new BeamDebouncer("A",c.minBlockMs,c.minClearMs);debB=new BeamDebouncer("B",c.minBlockMs,c.minClearMs);
             sensorHealth=pipeline.machine().health();
             if(sim){int clear=1-c.activeState;if(!c.pinA.isEmpty())reader.simLevels.put(c.pinA,clear);if(!c.pinB.isEmpty())reader.simLevels.put(c.pinB,clear);}
             running=true;
+            if(!sim)countInit();
             reader.start(this,c,queue);
-            if(!sim){List<Integer> still=PortProbe.open("127.0.0.1",c.builtinPorts,200);
-                if(!still.isEmpty()){if("block".equals(c.builtinAction)){running=false;reader.stop();radio="error";fault("Layanan UHF bawaan masih aktif setelah init (port "+still+"); capture tidak dimulai.");return;}db.audit("PERINGATAN: port layanan bawaan "+still+" masih terbuka setelah init (action=warn).");}}
-            radio="ready";lastOutputs=null;db.audit("Inventory dimulai ("+c.sensorMode+"); setelan radio: "+reader.setupReport());
+            if(!sim){JSONArray still=reader.builtin().optJSONArray("open_ports_after_init");if(still!=null&&still.length()>0)db.audit("PERINGATAN: port layanan bawaan "+still+" masih terbuka setelah init (action="+c.builtinAction+").");}
+            radio="ready";lastOutputs=null;lastAlive=mono();db.audit("Inventory dimulai ("+c.sensorMode+"); setelan radio: "+reader.setupReport());
         }catch(RadioSetup.Failure f){running=false;try{reader.stop();}catch(Exception ignored){}db.audit("Laporan setelan radio: "+f.report);fault(f.getMessage()+" — capture tidak dimulai (fail-closed).");radio="error";}
-        catch(Exception e){running=false;try{reader.stop();}catch(Exception ignored){}fault(e.getMessage()!=null&&e.getMessage().startsWith("SDK init")?e.getMessage():"Reader gagal diinisialisasi; periksa SDK/firmware ("+e.getMessage()+").");radio="error";}
+        catch(Reader.Refused e){running=false;try{reader.stop();}catch(Exception ignored){}fault(e.getMessage());radio="error";}
+        catch(Exception e){running=false;try{reader.stop();}catch(Exception ignored){}fault("Reader gagal diinisialisasi; periksa SDK/firmware ("+e.getMessage()+").");radio="error";}
+    }
+    /** RB-05 (serah-terima Tugas 1): init() agent ikut dihitung di "init() sejak boot" butir 9 uji meja (state bench_boot/bench_inits). */
+    private void countInit(){
+        try{String boot=Bench.bootId(this);long n=BenchPlan.initsBefore(db.state("bench_boot",""),db.state("bench_inits","0"),boot);db.setState("bench_boot",boot);db.setState("bench_inits",String.valueOf(n+1));}
+        catch(RuntimeException ignored){/* hitungan diagnostik saja; tidak menghalangi start */}
+    }
+    /**
+     * RE-04: modul dilepas SDK lain (init() aplikasi demo / layanan bawaan → PowerOffReceiver → free() di proses ini) atau
+     * inventory berhenti sendiri → lintasan ditutup tidak lengkap, radio error, capture berhenti sampai operator melanjutkan.
+     */
+    private void checkRadio(long now){
+        if(!running||provision.simulation()||now-lastAlive<1000)return;
+        lastAlive=now;String lost=reader.lostReason();if(lost==null)return;
+        fault("Modul UHF dilepas aplikasi/layanan lain ("+lost+"); capture berhenti. Tutup aplikasi demo vendor/layanan UHF lain, lalu Lanjutkan capture.");
+        stopCapture(now);radio="error";
     }
     /** Hentikan capture: lintasan aktif ditutup sebagai tidak lengkap (bukti terpotong). */
     private void stopCapture(long now){
@@ -281,7 +301,8 @@ public final class AgentService extends Service implements GatePipeline.Store {
                 default:transport="offline";
             }
             delay=ErrorPolicy.delayMs(a,f.pollAfter,f.retry,backoff);label=ErrorPolicy.label(a)+" · "+e.getMessage();
-        }else transport="offline";
+        }else if(e instanceof Api.OriginRejected){transport="offline";label=e.getMessage();}   // RE-01: origin tersimpan melanggar aturan
+        else transport="offline";
         if(!halted)error=label;
         nextNetwork=mono()+delay;
     }
@@ -447,12 +468,26 @@ public final class AgentService extends Service implements GatePipeline.Store {
         api.call("POST","/device/telemetry",Telemetry.body(v),null);
     }
     String diagnostic(){JSONObject d=Json.parse(db.diagnostic());try{d.put("pipeline",pipelineStats).put("radio_setup",reader.setupReport()).put("builtin_service",reader.builtin()).put("boot_id",bootId);}catch(JSONException e){throw new IllegalStateException(e);}return d.toString();}
+    /**
+     * RL-06: thread utama tidak menyentuh Reader (start() bisa menahan monitornya selama init() ±2 dtk → ANR).
+     * {@link Reader#markClosed()} lebih dulu (tanpa kunci) — start() yang sedang berjalan tidak memulai inventory dan
+     * mem-free() modul; tutup lintasan, GPO dan stop/free dijalankan di thread kontrol, ditunggu maks 3 dtk.
+     */
     @Override public void onDestroy(){
-        destroying=true;active=null;network.shutdownNow();control.shutdown();
+        destroying=true;active=null;reader.markClosed();network.shutdownNow();
+        Future<?> halt=null;
+        try{halt=control.submit(this::shutdownCapture);}catch(RejectedExecutionException ignored){/* sudah berhenti */}
+        control.shutdown();
+        if(halt!=null)try{halt.get(3,TimeUnit.SECONDS);}catch(TimeoutException|ExecutionException late){/* thread kontrol masih di start(): flag closed mem-free() modul saat kembali */}
+            catch(InterruptedException e){Thread.currentThread().interrupt();}
+        if(wake!=null&&wake.isHeld())wake.release();screen="Layanan berhenti. Antrean tetap tersimpan.";
+        new Thread(()->{try{while(!network.awaitTermination(1,TimeUnit.SECONDS)){/* Keep storage open until transport exits. */}while(!control.awaitTermination(1,TimeUnit.SECONDS)){/* Drain control. */}db.close();}catch(InterruptedException e){Thread.currentThread().interrupt();}},"kn-shutdown").start();super.onDestroy();
+    }
+    /** Thread kontrol: lintasan aktif ditutup tidak lengkap, indikator merah, reader dihentikan (free). */
+    private void shutdownCapture(){
         synchronized(lock){try{if(pipeline!=null&&pipeline.currentPassage()!=null){forceIncomplete=true;pipeline.markIncomplete();pipeline.manualClose(mono());}greenUntil=0;yellowUntil=0;running=false;}catch(Exception ignored){}}
         try{Config c=config;if(c!=null&&c.indicatorsEnabled&&!provision.simulation()){reader.output(c.greenOut,false);if(c.yellowOut>0)reader.output(c.yellowOut,false);if(c.buzzerOut>0)reader.output(c.buzzerOut,false);reader.output(c.redOut,true);}}catch(Exception ignored){}
         try{reader.stop();}catch(Exception ignored){}
-        if(wake!=null&&wake.isHeld())wake.release();screen="Layanan berhenti. Antrean tetap tersimpan.";
-        new Thread(()->{try{while(!network.awaitTermination(1,TimeUnit.SECONDS)){/* Keep storage open until transport exits. */}while(!control.awaitTermination(1,TimeUnit.SECONDS)){/* Drain control. */}db.close();}catch(InterruptedException e){Thread.currentThread().interrupt();}},"kn-shutdown").start();super.onDestroy();
+        radio="stopped";
     }
 }
