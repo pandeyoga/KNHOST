@@ -11,8 +11,34 @@ cetak, dan — untuk lintasan OUT ber-SJ — SO + SJ + roll bertag uji. Dijalank
 
 `bersihkan` hanya menghapus: dokumen ber-id tercatat, dan dokumen yang menunjuk perangkat uji / lintasan perangkat uji
 (`device_id`, `passage`) / kasus lintasan itu / dokumen uji. `audit_logs` sengaja tidak dihapus (jejak, pola DS-T14).
+
+Uji LAB reader U300 nyata (rencana 2026-12-10 kesiapan U300, Tugas 3; ERP lokal di laptop, DB dev):
+
+    D=/app/.work/lab_u300/data.json         # berisi device key — JANGAN di-commit (.work/ diabaikan git)
+    python /app/scripts/uji_seketika/rfid_data_uji.py siapkan    --data $D
+    python /app/scripts/uji_seketika/rfid_data_uji.py sj         --data $D --epc <24 hex tag 1> --epc <24 hex tag 2>
+    python /app/scripts/uji_seketika/rfid_data_uji.py profil-lab --data $D [--antena 1[,2]] [--daya 15[,15]]
+        [--region 63] [--grup 1] [--review-rf true|false]
+    python /app/scripts/uji_seketika/rfid_data_uji.py reset      --data $D [--alasan "..."]   # antar-ulangan lintasan
+    python /app/scripts/uji_seketika/rfid_data_uji.py bersihkan  --data $D
+    python /app/scripts/uji_seketika/rfid_data_uji.py jejak      --data $D
+
+* `sj --epc`: roll SJ uji memakai EPC tag NYATA (satu roll per `--epc`, 96-bit = 24 hex). EPC yang PERNAH terbit (status
+  apa pun) ditolak — EPC tidak pernah dipakai ulang (`rfid_service.encode_tag`); sisa uji C5 (`UJI_HH`) dibersihkan dulu
+  dengan `seed_cekmuat_uji.py clean`. `bersihkan` menghapus tag uji per roll sehingga EPC nyata bebas lagi.
+* `profil-lab`: menerbitkan profil V2 TERKOMISI lewat fungsi layanan yang sama dengan API unggah profil
+  (`rfid_v2_service.publish_config`: skema, identitas, parameter lintasan, validasi agent `kn-u300-v1`, versi immutable).
+  `site_id`, `hardware_profile_id`, `logical_gate_id` tetap per berkas data (agent mengunci identitas antarversi);
+  `config_version` baru tiap terbit. Antena = port yang BENAR-BENAR terpasang antena; daya/region = titik awal
+  (K-RFID-03/05 terbuka). Tanpa photo-eye/lampu (cadangan RF); `--grup 1` agar 1–2 tag membuka lintasan; `--review-rf
+  false` hanya untuk menguji jalur HIJAU di lab (hijau tanpa photo-eye = parameter lab, bukan bukti lapangan).
+  Terbitkan profil-lab SEBELUM U300 diprovision ke perangkat ini (profil awal `siapkan` sengaja belum terkomisi).
+* `reset`: lepas klaim lintasan roll uji SJ ini + akui (buka) kunci gate perangkat uji — fungsi layanan yang sama dengan
+  `POST /api/rfid/v2/ops/crossings/release` dan `…/gate-latch/acknowledge`, beralasan, tercatat `audit_logs`. Keputusan
+  lintasan & bukti lama tidak diubah; kasus antrean periksa tetap ada (dihapus `bersihkan`).
 """
 import argparse
+import asyncio
 import copy
 import json
 import os
@@ -27,6 +53,7 @@ from pymongo import MongoClient
 sys.path.insert(0, "/app/backend")
 from services.rfid_ingest_service import hash_device_key  # noqa: E402
 from services.rfid_v2_common import digest  # noqa: E402
+from services.epc import canonical_epc  # noqa: E402
 
 TANDA = "UJI_DS_RFID"
 PT = "ent_ksc"                       # PT pemilik roll/SJ uji (pelaku A bekerja di PT ini)
@@ -39,6 +66,9 @@ BUKTI = ("rfid_v2_events", "rfid_v2_summaries", "rfid_v2_edges", "rfid_v2_overfl
          "rfid_v2_crossings", "rfid_v2_gate_txn")
 PER_PERANGKAT = ("rfid_v2_passages", "rfid_v2_reviews", "rfid_v2_bindings", "rfid_v2_gate_latches", "rfid_v2_health",
                  "rfid_v2_configs", "rfid_v2_claim_corrections")
+PELAKU = {"id": f"skrip_{TANDA}", "name": f"Skrip uji lab U300 ({TANDA})"}
+ALASAN_RESET = f"uji lab U300: ulang lintasan tag uji yang sama ({TANDA})"
+HW_LAB = "kn-u300-lab"               # hardware_profile_id profil lab (tetap; agent mengunci identitas antarversi)
 
 
 def sekarang() -> str:
@@ -84,6 +114,9 @@ def siapkan(path: str) -> None:
     g.update(logical_gate_id="G1", warehouse_id=wh, site_id=SITUS, direction="out", antenna_ids=["1", "2", "3"],
              completion_basis="document_session")
     cfg.pop("server_time", None)
+    # Profil awal DS-T19 (jalur simulator/uji kering) sengaja BELUM terkomisi: U300 nyata yang terlanjur diprovision ke
+    # perangkat ini berhenti di `contract_block` alih-alih memancar di 3 port. Untuk U300 nyata → `profil-lab`.
+    cfg["hardware_profile"]["parameters"]["commissioned"] = False
     DB.rfid_v2_configs.insert_one({"_id": digest([dev, VERSI]), "config": cfg, "actor_id": TANDA, "at": sekarang(),
                                    "device_id": dev})
     DB.rfid_devices.update_one({"id": dev}, {"$set": {"v2_config_version": VERSI, "protocol": "v2"}})
@@ -102,18 +135,52 @@ def siapkan(path: str) -> None:
     print(json.dumps({k: v for k, v in data.items() if k != "device"} | {"device": dev}, ensure_ascii=False))
 
 
-def buat_sj(path: str) -> None:
+def epc_nyata(raw_epcs: list) -> list:
+    """EPC tag nyata dari argumen: 24 hex (96-bit), unik, BELUM PERNAH terbit (status apa pun — EPC tidak dipakai ulang)."""
+    epcs = []
+    for raw in raw_epcs:
+        try:
+            epc = canonical_epc(raw)
+        except ValueError as exc:
+            raise SystemExit(f"--epc {raw!r}: {exc} Tag 128-bit/lainnya tidak didukung gate (karantina INVALID_EPC).")
+        if epc in epcs:
+            raise SystemExit(f"--epc {epc} disebut dua kali")
+        epcs.append(epc)
+    if not 1 <= len(epcs) <= 10:
+        raise SystemExit("--epc wajib 1–10 tag")
+    for epc in epcs:
+        prev = DB.rfid_tags.find_one({"epc": {"$regex": f"^{epc}$", "$options": "i"}},
+                                     {"_id": 0, "id": 1, "status": 1, "roll_id": 1, "roll_no": 1})
+        if not prev:
+            continue
+        ident = str(prev.get("id") or "")
+        if "UJI_HH" in ident:
+            saran = ("sisa data uji cek muat C5 — jalankan dulu (di kontainer backend): "
+                     "python /app/scripts/uji_seketika/seed_cekmuat_uji.py clean")
+        elif TANDA in ident:
+            saran = f"sisa data uji {TANDA} lain — jalankan `bersihkan` dengan berkas data uji itu"
+        else:
+            saran = "tag ini milik data lain (bukan data uji) — pakai tag lain; data itu tidak disentuh skrip ini"
+        raise SystemExit(f"EPC {epc} sudah pernah terbit (tag {ident or '?'}, status {prev.get('status')}, roll "
+                         f"{prev.get('roll_no') or prev.get('roll_id')}) — EPC tidak boleh dipakai ulang. {saran}.")
+    return epcs
+
+
+def buat_sj(path: str, raw_epcs: list = None) -> None:
     data = baca(path)
     if data.get("sj"):
         raise SystemExit("SJ uji sudah ada")
     t, wh = data["t"], data["warehouse_id"]
+    nyata = epc_nyata(raw_epcs) if raw_epcs else None
     so, sj = f"so_{TANDA}_{t}", f"shp_{TANDA}_{t}"
     rolls, tags, epcs = [], [], []
-    for i in (1, 2):
-        rid, tid, epc = f"roll_{TANDA}_{t}_sj{i}", f"tag_{TANDA}_{t}_sj{i}", f"E2A1{t.upper()}{i:012X}"
+    for i in range(1, len(nyata) + 1) if nyata else (1, 2):
+        rid, tid = f"roll_{TANDA}_{t}_sj{i}", f"tag_{TANDA}_{t}_sj{i}"
+        epc = nyata[i - 1] if nyata else f"E2A1{t.upper()}{i:012X}"
         rolls.append(rid), tags.append(tid), epcs.append(epc)
         DB.rfid_tags.insert_one({"id": tid, "epc": epc, "roll_id": rid, "status": "active", "warehouse_id": wh,
-                                 "owner_entity_id": PT, "uji_tanda": TANDA, "created_at": sekarang()})
+                                 "owner_entity_id": PT, "uji_tanda": TANDA, "epc_nyata": bool(nyata),
+                                 "created_at": sekarang()})
         DB.inventory_rolls.insert_one({
             "id": rid, "roll_no": f"UJI-DS-RFID-{t}-S{i}", "product_id": produk(), "warehouse_id": wh,
             "owner_entity_id": PT, "status": "in_transit_sales", "length_remaining": 30.0, "length_initial": 30.0,
@@ -127,9 +194,154 @@ def buat_sj(path: str) -> None:
     DB.shipments.insert_one({"id": sj, "shipment_no": f"SJ-UJI-DS-RFID-{t}", "order_id": so, "warehouse_id": wh,
                              "status": "dispatched", "entity_id": PT, "notes": TANDA, "uji_tanda": TANDA,
                              "created_at": sekarang(), "rolls": [{"roll_id": r} for r in rolls]})
-    data["sj"] = {"so": so, "sj": sj, "rolls": rolls, "tags": tags, "epcs": epcs}
+    data["sj"] = {"so": so, "sj": sj, "rolls": rolls, "tags": tags, "epcs": epcs, "epc_nyata": bool(nyata)}
     tulis(path, data)
     print(json.dumps(data["sj"]))
+
+
+def _daftar(teks: str, label: str) -> list:
+    out = [x.strip() for x in str(teks).split(",") if x.strip()]
+    if not out:
+        raise SystemExit(f"{label} kosong")
+    return out
+
+
+def profil_lab_cfg(data: dict, versi: str, antena: list, daya: dict, region: int, grup: int, review: bool) -> dict:
+    """Profil lab terkomisi (Lampiran A review sisi ERP 10 Des): cadangan RF tanpa photo-eye, tanpa lampu."""
+    lab, wh = data["lab"], data["warehouse_id"]
+    posisi = {a: ("atas" if i == 0 else "lainnya") for i, a in enumerate(antena)}
+    return {
+        "schema_version": 2, "device_id": data["device"]["id"], "device_type": "fixed_reader",
+        "site_id": lab["site_id"], "warehouse_id": wh, "enabled": True, "config_version": versi,
+        "server_time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "hardware_profile_id": lab["hardware_profile_id"],
+        "hardware_profile": {
+            "model_label": "Chainway U300", "firmware_version": "lab (belum diukur, K-RFID-03)", "sdk_name": "DeviceAPI",
+            "sdk_version": "20251103", "profile_revision": "1", "capabilities": [],
+            "parameters": {
+                "agent_profile": "kn-u300-v1", "commissioned": True, "antenna_positions": posisi,
+                "radio": {"apply": True, "region_code": region, "antenna_power_dbm": daya,
+                          "gen2": {"query_session": 0, "query_target": 0}, "tag_focus": False, "fast_id": False,
+                          "rf_link": None, "filter": None},
+                "agent_tuning": {"gpi_poll_ms": 20, "min_clear_ms": 200, "between_timeout_ms": 5000,
+                                 "sensor_stuck_ms": 12000, "sensor_recovery_sequences": 2, "b_before_a_limit": 1,
+                                 "ring_buffer_ms": 10000, "read_queue_capacity": 20000, "background_min_reads": 3,
+                                 "background_min_span_ms": 2000, "background_jump_db": 10, "background_warmup_ms": 5000,
+                                 "checkpoint_ms": 1000, "upload_budget_ms": 3000, "antenna_index_base": 1,
+                                 "yellow_hold_ms": 5000, "buzzer_ms": 3000,
+                                 "builtin_service": {"ports": [9160, 9260], "action": "block"}},
+                "lab_uji": TANDA}},
+        "limits": {"max_events": 100, "max_body_bytes": 512000, "max_queue_bytes": 64000000},
+        "policies": {"telemetry_interval_seconds": 30, "retry_initial_seconds": 2, "retry_max_seconds": 60,
+                     "capture_offline_allowed": True, "gate_decision_validity_seconds": 5,
+                     "passage_idle_close_milliseconds": 3000, "printer_lease_seconds": 60,
+                     "printer_max_started_items": 1, "queue_full_action": "stop_capture_and_alarm"},
+        "logical_gates": [{
+            "logical_gate_id": lab["logical_gate_id"], "direction": data["device"]["arah"], "antenna_ids": antena,
+            "sensor_bindings": {}, "site_id": lab["site_id"], "warehouse_id": wh, "completion_basis": "document_session",
+            "enabled": True, "indicators": {"enabled": False},
+            "passage_parameters": {
+                "calibration_status": "initial", "pre_buffer_ms": 3000, "tail_ms": 1500, "min_block_ms": 50,
+                "entry_timeout_ms": 10000, "max_passage_ms": 30000, "stable_interval_ms": 3000, "bucket_ms": 250,
+                "rf_fallback_group_size": grup, "rf_fallback_window_ms": 1500, "rssi_strong_dbm": {},
+                "rssi_default_strong_dbm": -65, "background_retention_s": 86400, "auto_match": True,
+                "manual_binding_ttl_s": 14400, "rf_fallback_review": review}}],
+    }
+
+
+async def _terbit(dev_id: str, cfg: dict, catatan: dict) -> dict:
+    from fastapi import HTTPException
+    from db import db
+    from dependencies import audit
+    from services import rfid_v2_service as svc
+    dev = await db.rfid_devices.find_one({"id": dev_id}, {"_id": 0, "api_key_hash": 0, "api_key": 0})
+    if not dev:
+        raise SystemExit(f"perangkat {dev_id} tidak ada — jalankan `siapkan` dulu")
+    try:
+        res = await svc.publish_config(dev, cfg, PELAKU)
+    except HTTPException as exc:
+        raise SystemExit(f"profil ditolak ERP ({exc.status_code}): {json.dumps(exc.detail, ensure_ascii=False)}")
+    await audit(PELAKU["name"], "rfid_v2_config_published", "rfid_device", dev_id,
+                {"config_version": cfg["config_version"], **catatan}, reason=f"profil lab U300 ({TANDA})")
+    return res
+
+
+def profil_lab(path: str, a) -> None:
+    data = baca(path)
+    antena = _daftar(a.antena, "--antena")
+    if len(set(antena)) != len(antena):
+        raise SystemExit("--antena berisi port kembar")
+    try:
+        dayas = [int(x) for x in _daftar(a.daya, "--daya")]
+    except ValueError:
+        raise SystemExit("--daya wajib bilangan bulat dBm (satu nilai untuk semua port, atau satu per port)")
+    if len(dayas) == 1:
+        dayas = dayas * len(antena)
+    if len(dayas) != len(antena):
+        raise SystemExit("--daya: satu nilai untuk semua port, atau tepat satu nilai per port --antena")
+    review = str(a.review_rf).strip().lower()
+    if review not in ("true", "false", "ya", "tidak"):
+        raise SystemExit("--review-rf wajib true atau false")
+    review = review in ("true", "ya")
+    lab = data.setdefault("lab", {"site_id": data["site_id"], "hardware_profile_id": HW_LAB,
+                                  "logical_gate_id": data["device"]["gate"], "versi": []})
+    versi = f"lab-{data['t']}-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{len(lab['versi']) + 1}"
+    daya = dict(zip(antena, dayas))
+    cfg = profil_lab_cfg(data, versi, antena, daya, a.region, a.grup, review)
+    catatan = {"antena": antena, "daya_dbm": daya, "region_code": a.region, "rf_fallback_group_size": a.grup,
+               "rf_fallback_review": review}
+    res = asyncio.run(_terbit(data["device"]["id"], cfg, catatan))
+    lab["versi"].append({"versi": versi, "at": sekarang(), **catatan})
+    # perangkat kini menjalankan profil lab: rfid_lintasan.py (uji kering) memakai versi/antena yang sama
+    data["device"].update(versi=versi, hw=lab["hardware_profile_id"], antena=antena)
+    tulis(path, data)
+    print(json.dumps({"terbit": res, "device_id": data["device"]["id"], "logical_gate_id": lab["logical_gate_id"],
+                      "site_id": lab["site_id"], "hardware_profile_id": lab["hardware_profile_id"],
+                      "arah": data["device"]["arah"], **catatan}, ensure_ascii=False))
+    print(f"Provision U300: gate = {lab['logical_gate_id']} · device key = kunci `device.key` di berkas data {path} "
+          "(rahasia; jangan di-commit) · ubah apa pun = jalankan profil-lab lagi (versi baru).")
+
+
+async def _reset(data: dict, alasan: str) -> dict:
+    from db import db
+    from dependencies import audit
+    from services import gate_review_actions as act
+    from services import rfid_v2_latch as latch
+    from services import rfid_v2_service as svc
+    dev_id, sj = data["device"]["id"], data["sj"]
+    arah = data["device"]["arah"]
+    dev = await db.rfid_devices.find_one({"id": dev_id}, {"_id": 0, "api_key_hash": 0, "api_key": 0})
+    if not dev:
+        raise SystemExit(f"perangkat {dev_id} tidak ada")
+    ref = {"source_type": "shipment", "source_id": sj["sj"]}
+    klaim = {}
+    for rid in sj["rolls"]:   # = POST /api/rfid/v2/ops/crossings/release (layanan + audit yang sama dengan router)
+        out = await act.release_claim(ref, arah, rid, alasan, PELAKU, strict=False)
+        klaim[rid] = bool(out.get("released"))
+        if out.get("released"):
+            await audit(PELAKU["name"], "rfid_v2_claim_released", "shipment", sj["sj"],
+                        {"roll_id": rid, "direction": arah, "passage": out["correction"]["claim"].get("passage")},
+                        reason=alasan[:200], scope_entity_id=data["pt"])
+    kunci = None
+    if dev.get("v2_config_version"):   # = POST …/gate-latch/acknowledge
+        cfg = await svc.config(dev)
+        gate_id = cfg["logical_gates"][0]["logical_gate_id"]
+        aktif = await latch.active(dev_id, gate_id)
+        if aktif:
+            await latch.acknowledge_gate(dev, gate_id, aktif["latch_id"], alasan, PELAKU)
+            await audit(PELAKU["name"], "rfid_v2_gate_latch_released", "rfid_device", dev_id,
+                        {"latch_id": aktif["latch_id"]}, reason=alasan[:200])
+            kunci = {"gate": gate_id, "latch_id": aktif["latch_id"], "reason_codes": aktif.get("reason_codes")}
+    return {"klaim_dilepas": klaim, "kunci_gate_dibuka": kunci, "alasan": alasan}
+
+
+def reset(path: str, alasan: str) -> None:
+    data = baca(path)
+    if not data.get("sj"):
+        raise SystemExit("belum ada SJ uji — jalankan `sj` dulu")
+    if len((alasan or "").strip()) < 10:
+        raise SystemExit("--alasan minimal 10 huruf")
+    print(json.dumps(asyncio.run(_reset(data, alasan.strip())), ensure_ascii=False))
 
 
 def _hapus(coll: str, q: dict, catat: dict) -> None:
@@ -149,6 +361,7 @@ def bersihkan(path: str) -> None:
     sj = data.get("sj") or {}
     roll_ids = [data["roll_cetak"], *sj.get("rolls", [])]
     _hapus("rfid_v2_crossings", {"roll_id": {"$in": roll_ids}}, catat)
+    _hapus("rfid_v2_claim_corrections", {"roll_id": {"$in": roll_ids}}, catat)   # catatan `reset` (lepas klaim)
     if sj:
         _hapus("rfid_v2_doc_sessions", {"source_ref.source_id": sj["sj"]}, catat)
         _hapus("rfid_v2_reviews", {"sources.source_id": sj["sj"]}, catat)
@@ -193,15 +406,31 @@ def jejak(path: str) -> None:
                 n += 1
         if n:
             hasil[c] = n
-    print(json.dumps({"cari": cari, "sisa": hasil}, ensure_ascii=False))
+    epcs = (data.get("sj") or {}).get("epcs") or []
+    terbit = DB.rfid_tags.count_documents({"epc": {"$in": epcs}}) if epcs else 0   # EPC nyata bebas lagi?
+    print(json.dumps({"cari": cari, "sisa": hasil, "epc_uji_masih_terbit": terbit}, ensure_ascii=False))
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("aksi", choices=["siapkan", "sj", "bersihkan", "jejak"])
+    p.add_argument("aksi", choices=["siapkan", "sj", "profil-lab", "reset", "bersihkan", "jejak"])
     p.add_argument("--data", default="/app/.work/uji_seketika/rfid_data_uji.json")
+    p.add_argument("--epc", action="append", default=[], help="sj: EPC tag nyata 24 hex (ulang per tag)")
+    p.add_argument("--antena", default="1", help="profil-lab: port antena terpasang, mis. 1 atau 1,2")
+    p.add_argument("--daya", default="15", help="profil-lab: dBm konduksi (satu untuk semua port, atau satu per port)")
+    p.add_argument("--region", type=int, default=63, help="profil-lab: kode region (63 = Indonesia 920–923 MHz)")
+    p.add_argument("--grup", type=int, default=1, help="profil-lab: rf_fallback_group_size")
+    p.add_argument("--review-rf", default="true", help="profil-lab: rf_fallback_review true|false")
+    p.add_argument("--alasan", default=ALASAN_RESET, help="reset: alasan (≥ 10 huruf, tercatat audit)")
     a = p.parse_args()
-    {"siapkan": siapkan, "sj": buat_sj, "bersihkan": bersihkan, "jejak": jejak}[a.aksi](a.data)
+    if a.aksi == "sj":
+        buat_sj(a.data, a.epc)
+    elif a.aksi == "profil-lab":
+        profil_lab(a.data, a)
+    elif a.aksi == "reset":
+        reset(a.data, a.alasan)
+    else:
+        {"siapkan": siapkan, "bersihkan": bersihkan, "jejak": jejak}[a.aksi](a.data)
 
 
 if __name__ == "__main__":
