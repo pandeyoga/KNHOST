@@ -1,5 +1,6 @@
-// I6 (review sisi ERP 10 Des 2026; rencana kesiapan U300 Tugas 3) — Monitor Gerbang menampilkan reader gate V2 yang
-// terdaftar sebagai `gate` MAUPUN `fixed_reader` (server menerima keduanya untuk jalur U300). Handheld/printer tidak.
+// I6 (review sisi ERP 10 Des 2026; rencana kesiapan U300 Tugas 3) — Monitor Gerbang menampilkan `gate` dan reader gate V2
+// (`protocol: "v2"`, termasuk U300 terdaftar `fixed_reader`). `fixed_reader` protokol lama = pembaca ZONA/area (seed
+// `RDR-…-01`, "Pembaca tetap (zona)") → bukan gerbang, tidak tampil (review T3 F1). Handheld/printer tidak.
 // Kerangka mount sama dengan `liveRfid.test.js` (axios & liveClient tiruan, KNSelect = <select>).
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -34,6 +35,8 @@ const ok = (data) => Promise.resolve({ data, headers: {} });
 const PERANGKAT = [
   { id: "g1", type: "gate", code: "GATE-1", direction: "out", protocol: "legacy", warehouse_name: "Gudang 1" },
   { id: "u300", type: "fixed_reader", code: "U300-LAB", direction: "n/a", protocol: "v2", warehouse_name: "Gudang 1" },
+  { id: "zona", type: "fixed_reader", code: "RDR-GD1-01", direction: "n/a", protocol: "legacy", warehouse_name: "Gudang 1" },
+  { id: "zona2", type: "fixed_reader", code: "RDR-GD1-02", direction: "n/a", warehouse_name: "Gudang 1" },
   { id: "h1", type: "handheld", code: "C5-1", direction: "n/a", warehouse_name: "Gudang 1" },
   { id: "p1", type: "printer", code: "PRN-1", direction: "n/a", warehouse_name: "Gudang 1" },
 ];
@@ -72,16 +75,18 @@ afterEach(async () => {
 });
 
 describe("Monitor Gerbang — perangkat gate V2 (I6)", () => {
-  test("isGateDevice: gate & fixed_reader (dan reader ber-protokol v2) masuk; handheld/printer tidak", () => {
+  test("isGateDevice: gate & reader ber-protokol v2 masuk; reader zona (fixed_reader lama), handheld, printer tidak", () => {
     expect(isGateDevice({ type: "gate" })).toBe(true);
-    expect(isGateDevice({ type: "fixed_reader" })).toBe(true);
-    expect(isGateDevice({ type: "reader_lain", protocol: "v2" })).toBe(true);
+    expect(isGateDevice({ type: "gate", protocol: "legacy" })).toBe(true);
+    expect(isGateDevice({ type: "fixed_reader", protocol: "v2" })).toBe(true);
+    expect(isGateDevice({ type: "fixed_reader", protocol: "legacy" })).toBe(false);
+    expect(isGateDevice({ type: "fixed_reader" })).toBe(false);
     expect(isGateDevice({ type: "handheld" })).toBe(false);
     expect(isGateDevice({ type: "printer" })).toBe(false);
     expect(isGateDevice(null)).toBe(false);
   });
 
-  test("pilihan gerbang memuat U300 fixed_reader (arah dari profil), tanpa handheld/printer", async () => {
+  test("pilihan gerbang memuat U300 fixed_reader v2 (arah dari profil), tanpa reader zona/handheld/printer", async () => {
     const host = await mount(<RfidGateMonitorView currentUser={{ role: "admin" }} selectedEntity="ent_ksc" />);
     const sel = host.querySelector('[data-testid="rfid-gate-select"]');
     expect(sel).not.toBeNull();

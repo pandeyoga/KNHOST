@@ -18,8 +18,9 @@ import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data s
 
 // I6 (review sisi ERP 10 Des 2026) — reader gate V2 boleh terdaftar sebagai `gate` ATAU `fixed_reader` (server menerima
 // keduanya untuk jalur U300); dulu hanya `gate` yang tampil sehingga U300 `fixed_reader` hilang dari monitor/kios/antrean.
-export const GATE_DEVICE_TYPES = ["gate", "fixed_reader"];
-export const isGateDevice = (d) => GATE_DEVICE_TYPES.includes(d?.type) || d?.protocol === "v2";
+// `fixed_reader` protokol lama = pembaca ZONA/area (bukan gerbang) → tetap disembunyikan; `protocol: "v2"` hanya
+// terpasang lewat terbit profil V2 (gate/fixed_reader saja), jadi U300 tampil begitu profil pertamanya terbit.
+export const isGateDevice = (d) => d?.type === "gate" || d?.protocol === "v2";
 const directionLabel = (d) => (d.direction === "in" ? "MASUK" : d.direction === "out" ? "KELUAR" : "ARAH SESUAI PROFIL");
 
 export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
