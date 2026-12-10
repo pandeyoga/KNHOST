@@ -195,8 +195,9 @@ _ANTENNA_CHECK = ('block', 'warn')                         # AntennaGuard.mode: 
 # Config.DEFAULT_MAX_CONDUCTED_DBM (RL-02): ±400 mW EIRP ≈ 26 dBm dikurangi antena 12 dBi + rugi kabel → ±15–16 dBm konduksi
 # (KEPUTUSAN_GATE_RFID §2). Profil tanpa `radio.max_conducted_dbm` = batas ini; daya port di atasnya ditolak agent.
 DEFAULT_MAX_CONDUCTED_DBM = 16
-# `JSONArray.getInt` org.json Android (JSON.toInteger): angka apa pun, atau teks yang lolos `Double.parseDouble`.
-_JAVA_DOUBLE = re.compile(r'\s*[+-]?(NaN|Infinity|(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[fFdD]?)\s*')
+# `JSONArray.getInt` org.json Android (JSON.toInteger): angka apa pun, atau teks yang lolos `Double.parseDouble`
+# (digit ASCII saja; spasi = karakter ≤ U+0020 yang dibuang `String.trim`).
+_JAVA_DOUBLE = re.compile(r'[\x00-\x20]*[+-]?(NaN|Infinity|([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?[fFdD]?)[\x00-\x20]*')
 _TUNING = {   # kunci agent_tuning: (bawaan, min, maks) — Config.java baris 106–122
     'gpi_poll_ms': (20, 5, 100), 'min_clear_ms': (200, 1, 2000), 'between_timeout_ms': (5000, 500, 60000),
     'sensor_stuck_ms': (45000, 5000, 600000), 'sensor_recovery_sequences': (2, 1, 20), 'b_before_a_limit': (1, 1, 20),

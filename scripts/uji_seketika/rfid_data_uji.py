@@ -468,9 +468,12 @@ def bersihkan(path: str) -> None:
                                                      {"_id": 0, "id": 1})]
     _hapus("rfid_print_jobs", {"id": {"$in": jobs}}, catat)
     _hapus("rfid_tag_events", {"roll_id": {"$in": roll_ids}}, catat)
-    # dokumen buatan skrip: id DAN penanda `uji_tanda` (review T3 fix1 minor 2) — dokumen asing berid sama tidak tersentuh
+    # dokumen buatan skrip: id DAN penanda `uji_tanda` (review T3 fix1 minor 2) — dokumen asing berid sama tidak tersentuh.
+    # Pengecualian tag (review sinkron I-A): tag pada roll uji (id `roll_UJI_DS_RFID_…`, unik milik skrip) dihapus TANPA
+    # syarat penanda — alur cetak/encode ERP membuat tag tanpa penanda pada `roll_cetak`; EPC-nya harus bebas lagi.
     milik = {"uji_tanda": TANDA}
-    _hapus("rfid_tags", {**milik, "$or": [{"roll_id": {"$in": roll_ids}}, {"id": {"$in": sj.get("tags", [])}}]}, catat)
+    roll_uji = [r for r in roll_ids if str(r).startswith(f"roll_{TANDA}_")]
+    _hapus("rfid_tags", {"$or": [{"roll_id": {"$in": roll_uji}}, {**milik, "id": {"$in": sj.get("tags", [])}}]}, catat)
     _hapus("inventory_rolls", {**milik, "id": {"$in": roll_ids}}, catat)
     if sj:
         _hapus("shipments", {**milik, "id": sj["sj"]}, catat)

@@ -218,6 +218,9 @@ async def agent_profile_cases():
          f'{ft}.builtin_service.ports'),
         ('builtin_service.ports null element', lambda c: tun(c)['builtin_service'].update(ports=[None]),
          f'{ft}.builtin_service.ports'),
+        ('builtin_service.ports non-ASCII digits',
+         lambda c: tun(c)['builtin_service'].update(ports=['\u0669\u0661\u0666\u0660']),
+         f'{ft}.builtin_service.ports'),
     ):
         await rejected(mutate, field, label + ' rejected')
     for label, mutate in (
