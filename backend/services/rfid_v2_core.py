@@ -176,10 +176,11 @@ def gate_params(g: Dict[str, Any]) -> Dict[str, Any]:
 # bukan simulasi) saat terbit. Dulu profil yang pasti ditolak agent (belum dikomisikan, region/daya kosong, peta antena
 # bolong, sensor separuh, batas transport tidak aman) diterima 200 → reader terkunci `contract_block` sampai PIN di
 # lokasi. Cermin aturan agent di `middleware/u300-agent/app/src/main/java/id/kubusteknologi/kn/u300/Config.java`
-# (konstruktor, baris 40–164): aturan agent berubah = ubah di sini juga. Selisih yang disengaja: ERP lebih ketat soal
-# tipe (`commissioned` wajib boolean true, daya/region wajib bilangan bulat — agent menerima teks "true"/pecahan), kunci
-# tuning yang tidak dikenal dibiarkan (agent mengabaikannya), dan `builtin_service.action` sudah menerima
-# `block_after_init` (perluasan sisi agent). Teks yang dibaca agent lewat `optString` (pin sensor, `mode`,
+# (konstruktor; sinkron dengan agent Tugas 2 kesiapan U300: batas daya konduksi `radio.max_conducted_dbm`,
+# `agent_tuning.antenna_connect_check`, `builtin_service.action` block_after_init): aturan agent berubah = ubah di sini
+# juga. Selisih yang disengaja: ERP lebih ketat soal tipe (`commissioned` wajib boolean true, daya/region wajib bilangan
+# bulat — agent menerima teks "true"/pecahan), kunci tuning yang tidak dikenal dibiarkan (agent mengabaikannya). Teks yang
+# dibaca agent lewat `optString` (pin sensor, `mode`,
 # `builtin_service.action`) bila diisi null/angka ditolak: org.json Android mengubah JSON null menjadi teks "null".
 # Profil tanpa `agent_profile: kn-u300-v1` tidak diperiksa di sini.
 AGENT_PROFILE = 'kn-u300-v1'
@@ -189,8 +190,13 @@ _GPI = re.compile(r'GPI[1-4]')
 _GEN2_KEYS = ('query_session', 'query_target', 'q', 'start_q', 'min_q', 'max_q', 'query_sel', 'query_dr', 'query_m',
               'query_trext', 'link_frequency', 'select_target', 'select_action', 'select_truncate')   # RadioSetup
 _MAX_BUCKETS = 400   # Aggregator.MAX_BUCKETS
-# `builtin_service.action`: agent 0.5.0 = block/warn; `block_after_init` = RE-05 rencana kesiapan U300 Tugas 2 (sisi agent)
-_BUILTIN_ACTIONS = ('block', 'warn', 'block_after_init')
+_BUILTIN_ACTIONS = ('block', 'block_after_init', 'warn')   # Config.BUILTIN_ACTIONS (block_after_init = RE-05)
+_ANTENNA_CHECK = ('block', 'warn')                         # AntennaGuard.mode: kosong/null = block
+# Config.DEFAULT_MAX_CONDUCTED_DBM (RL-02): ±400 mW EIRP ≈ 26 dBm dikurangi antena 12 dBi + rugi kabel → ±15–16 dBm konduksi
+# (KEPUTUSAN_GATE_RFID §2). Profil tanpa `radio.max_conducted_dbm` = batas ini; daya port di atasnya ditolak agent.
+DEFAULT_MAX_CONDUCTED_DBM = 16
+# `JSONArray.getInt` org.json Android (JSON.toInteger): angka apa pun, atau teks yang lolos `Double.parseDouble`.
+_JAVA_DOUBLE = re.compile(r'\s*[+-]?(NaN|Infinity|(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[fFdD]?)\s*')
 _TUNING = {   # kunci agent_tuning: (bawaan, min, maks) — Config.java baris 106–122
     'gpi_poll_ms': (20, 5, 100), 'min_clear_ms': (200, 1, 2000), 'between_timeout_ms': (5000, 500, 60000),
     'sensor_stuck_ms': (45000, 5000, 600000), 'sensor_recovery_sequences': (2, 1, 20), 'b_before_a_limit': (1, 1, 20),
@@ -218,6 +224,15 @@ def _agent_range(obj: Dict[str, Any], key: str, default: int, lo: int, hi: int, 
     if not _whole(value) or not lo <= value <= hi:
         _agent_bad(f'{prefix}.{key}', f'wajib bilangan bulat {lo}–{hi}')
     return value
+
+
+def _agent_int_like(value: Any) -> bool:
+    """Nilai yang diterima `JSONArray.getInt` di Android (angka, atau teks angka); boolean/null/teks lain ditolak."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    return isinstance(value, str) and bool(_JAVA_DOUBLE.fullmatch(value))
 
 
 def _agent_true(value: Any) -> bool:
@@ -253,12 +268,16 @@ def validate_agent_profile(cfg: Dict[str, Any]) -> None:
     if missing:
         _agent_bad(f'{hp}.antenna_positions', 'posisi wajib diisi untuk setiap antena gate (belum ada untuk port '
                    + ', '.join(missing) + ')')
-    # setelan radio (AUD-MW-04); profil 0.4 tanpa `radio` memakai expected_*
+    # setelan radio (AUD-MW-04); profil 0.4 tanpa `radio` memakai expected_* (tanpa batas sendiri → batas bawaan)
     if isinstance(prm.get('radio'), dict):
         radio, f_region, f_power = prm['radio'], f'{hp}.radio.region_code', f'{hp}.radio.antenna_power_dbm'
     else:
         radio = {'region_code': prm.get('expected_region_code'), 'antenna_power_dbm': prm.get('expected_antenna_power_dbm')}
         f_region, f_power = f'{hp}.expected_region_code', f'{hp}.expected_antenna_power_dbm'
+    # batas daya konduksi (RL-02, agent Tugas 2): kosong/null = bawaan; selain itu bilangan bulat 0–33
+    cap = _agent_range(radio, 'max_conducted_dbm', DEFAULT_MAX_CONDUCTED_DBM, 0, 33, f'{hp}.radio')
+    cap_source = ('radio.max_conducted_dbm' if radio.get('max_conducted_dbm') is not None
+                  else 'bawaan agent, radio.max_conducted_dbm tidak diisi')
     region = radio.get('region_code')
     if not _whole(region) or region < 0:
         _agent_bad(f_region, 'wajib bilangan bulat ≥ 0 (kandidat 63 = Indonesia 920–923 MHz, wajib dikonfirmasi di unit)')
@@ -268,6 +287,10 @@ def validate_agent_profile(cfg: Dict[str, Any]) -> None:
     for ant in ants:
         if not _whole(power.get(ant)) or not 0 <= power[ant] <= 33:
             _agent_bad(f'{f_power}.{ant}', 'daya wajib bilangan bulat 0–33 dBm untuk setiap antena gate')
+        if power[ant] > cap:
+            _agent_bad(f'{f_power}.{ant}', f'{power[ant]} dBm di atas batas daya konduksi {cap} dBm ({cap_source}; '
+                       '±400 mW EIRP ≈ 26 dBm dikurangi gain antena) — turunkan daya, atau isi radio.max_conducted_dbm '
+                       'sesuai gain antena terukur')
     gen2 = radio.get('gen2')
     if isinstance(gen2, dict):
         for key in gen2:
@@ -311,8 +334,11 @@ def validate_agent_profile(cfg: Dict[str, Any]) -> None:
         if 'action' in builtin and builtin['action'] not in _BUILTIN_ACTIONS:
             _agent_bad(f'{ft}.builtin_service.action', 'wajib ' + '/'.join(_BUILTIN_ACTIONS))
         ports = builtin.get('ports')
-        if isinstance(ports, list) and not all(_whole(port) for port in ports):
-            _agent_bad(f'{ft}.builtin_service.ports', 'wajib daftar nomor port (bilangan bulat)')
+        if isinstance(ports, list) and not all(_agent_int_like(port) for port in ports):
+            _agent_bad(f'{ft}.builtin_service.ports', 'wajib daftar nomor port (angka)')
+    check = tuning.get('antenna_connect_check')
+    if check is not None and check not in _ANTENNA_CHECK:   # AntennaGuard.mode: hanya teks persis block/warn
+        _agent_bad(f'{ft}.antenna_connect_check', 'wajib block atau warn (kosong = block)')
     # sensor photo-eye (K-RFID-01): A mulut masuk, B mulut keluar — dua-duanya atau tidak sama sekali
     sb, fs = g.get('sensor_bindings') or {}, f'{gp}.sensor_bindings'
     for key in ('a', 'b'):
