@@ -3,6 +3,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.SystemClock;
 import com.rscja.deviceapi.RFIDWithUHFA4;
+import com.rscja.deviceapi.entity.AntennaConnectState;
 import com.rscja.deviceapi.entity.AntennaState;
 import com.rscja.deviceapi.entity.Gen2Entity;
 import com.rscja.deviceapi.entity.GPIStateEntity;
@@ -10,6 +11,7 @@ import com.rscja.deviceapi.enums.AntennaEnum;
 import org.json.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import id.kubusteknologi.kn.u300.core.AntennaGuard;
 import id.kubusteknologi.kn.u300.core.PortProbe;
 import id.kubusteknologi.kn.u300.core.RadioSetup;
 import id.kubusteknologi.kn.u300.core.RawRead;
@@ -17,19 +19,28 @@ import id.kubusteknologi.kn.u300.core.ReadQueue;
 
 /**
  * Batas integrasi SDK Chainway (RFIDWithUHFA4, AAR 20251103). Callback inventory HANYA menyalin string &
- * cap waktu ke {@link ReadQueue} (AUD-MW-24). Setelan radio = set + baca ulang (AUD-MW-04). Signature diperiksa
- * dengan javap terhadap AAR; perilaku firmware U300 dibuktikan lewat uji meja K-RFID-03 (bukan di sini).
+ * cap waktu ke {@link ReadQueue} (AUD-MW-24). Setelan radio = set + baca ulang (AUD-MW-04). Sebelum inventory:
+ * port layanan bawaan sesudah init() (RE-05) dan sambungan antena port profil (RE-03). Selama berjalan
+ * {@link #lostReason()} mendeteksi modul yang dilepas SDK lain (RE-04). Berhenti = {@code free()} (modul dimatikan);
+ * {@code stopInventory()} SDK selalu true sehingga BUKAN konfirmasi berhenti (RL-01). Signature diperiksa dengan javap
+ * terhadap AAR; perilaku firmware U300 dibuktikan lewat uji meja K-RFID-03 (bukan di sini).
  */
 final class Reader implements RadioSetup.Port {
     /** Paket layanan UHF bawaan yang dimatikan SDK saat init bila {@code sys.uhf.service.enable=1} [AAR]. */
     static final String BUILTIN_PACKAGE="cn.cw.uhf.tcpserver";
     private RFIDWithUHFA4 sdk;
     private final boolean simulation;
+    /** RL-06: layanan sedang berhenti — ditulis TANPA kunci monitor sehingga start() yang sedang berjalan melihatnya. */
+    private volatile boolean closed;
     final Map<String,Integer> simLevels=new ConcurrentHashMap<>();
     private long gpiCalls,gpiNanos,gpiMaxNanos,gpiFailures;
-    private JSONArray setupReport=new JSONArray();
-    private JSONObject builtin=new JSONObject();
+    private volatile JSONArray setupReport=new JSONArray();
+    private volatile JSONObject builtin=new JSONObject();
     Reader(boolean sim){simulation=sim;}
+    /** RL-06: dipanggil onDestroy sebelum apa pun; start() berikut/berjalan tidak memulai inventory dan mem-free() modul. */
+    void markClosed(){closed=true;}
+    /** start() ditolak dengan pesan untuk operator apa adanya (init gagal, layanan bawaan masih aktif, layanan berhenti). */
+    static final class Refused extends Exception{Refused(String m){super(m);}}
 
     /** Pemeriksaan layanan UHF bawaan (audit §7, uji meja butir 9) — hanya API yang ada di AAR + socket standar. */
     JSONObject builtinCheck(Context context,int[] ports){
@@ -51,21 +62,84 @@ final class Reader implements RadioSetup.Port {
     synchronized void attach(RFIDWithUHFA4 instance){sdk=instance;}
     JSONArray setupReport(){return setupReport;}
 
+    /** RL-06: layanan berhenti di tengah start() → modul di-free() di sini, inventory tidak dimulai. */
+    private void abortIfClosed(String at) throws Refused{if(closed){stop();throw new Refused("Layanan berhenti saat start ("+at+"); inventory tidak dimulai, modul di-free().");}}
+
     synchronized void start(Context context,Config config,ReadQueue<RawRead> queue) throws Exception{
+        if(closed)throw new Refused("Layanan berhenti; reader tidak dimulai.");
         if(simulation){setupReport=RadioSetup.apply(new SimRadio(),config.radio,config.antennas);return;}
         sdk=RFIDWithUHFA4.getInstance();
-        if(!sdk.init(context))throw new Exception("SDK init gagal. Kemungkinan modul UHF dipegang layanan bawaan ("+BUILTIN_PACKAGE+", sys.uhf.service.enable="+builtin.optString("sys_uhf_service_enable","?")+", port terbuka "+builtin.optJSONArray("open_ports")+"). Lihat dokumen 03 §Layanan UHF bawaan.");
+        if(!sdk.init(context))throw new Refused("SDK init gagal. Kemungkinan modul UHF dipegang layanan bawaan ("+BUILTIN_PACKAGE+", sys.uhf.service.enable="+builtin.optString("sys_uhf_service_enable","?")+", port terbuka "+builtin.optJSONArray("open_ports")+"). Lihat dokumen 03 §Layanan UHF bawaan.");
+        abortIfClosed("sesudah init()");
+        // RE-05: port layanan bawaan diperiksa SESUDAH init() (broadcast TcpServiceDisable SDK sudah dikirim), sebelum perintah radio lain.
+        List<Integer> still=PortProbe.open("127.0.0.1",config.builtinPorts,200);
+        JSONObject b=Json.parse(builtin.toString());b.put("open_ports_after_init",new JSONArray(still)).put("action",config.builtinAction);builtin=b;
+        if(!still.isEmpty()&&config.builtinBlocksAfterInit())throw new Refused("Layanan UHF bawaan masih aktif setelah init() (port "+still+", builtin_service.action="+config.builtinAction+"); capture tidak dimulai. Lihat dokumen 03 §4.");
         if(config.indicatorsEnabled){output(config.greenOut,false);if(config.yellowOut>0)output(config.yellowOut,false);if(config.buzzerOut>0)output(config.buzzerOut,false);output(config.redOut,true);}
         List<AntennaState> ants=sdk.getANT();if(ants==null||ants.isEmpty())throw new Exception("Daftar antena tidak tersedia");
+        List<AntennaState> original=new ArrayList<>();for(AntennaState a:ants)original.add(new AntennaState(a.getAntennaName(),a.isEnable()));   // mask asal (M2)
         Set<String> found=new HashSet<>();
         for(AntennaState a:ants){String id=String.valueOf(a.getAntennaName().getValue());boolean enabled=config.antennas.contains(id);a.setEnable(enabled);if(enabled)found.add(id);}
         if(!found.containsAll(config.antennas)||!sdk.setANT(ants))throw new Exception("Konfigurasi antena gagal");
         List<AntennaState> verified=sdk.getANT();if(verified==null)throw new Exception("Readback antena gagal");
         for(AntennaState a:verified){if(a.isEnable()!=config.antennas.contains(String.valueOf(a.getAntennaName().getValue())))throw new Exception("Readback antena tidak cocok");}
-        setupReport=RadioSetup.apply(this,config.radio,config.antennas);
+        // RE-03: getANT() selalu 16 port → hanya getAntennaConnectState() yang menunjukkan port profil tanpa antena.
+        // Laporan dirakit lokal lalu diterbitkan utuh (telemetry membacanya dari thread jaringan).
+        JSONArray report=new JSONArray();
+        JSONObject connect=connectStep(config);report.put(connect);
+        if(connect.getBoolean("blocks")){
+            JSONObject restored=restoreMask(original);connect.put("mask_restore",restored);setupReport=report;
+            throw new RadioSetup.Failure(connect.getString("note")+(restored.optBoolean("ok")?" Mask antena asal dikembalikan.":" Mask antena asal GAGAL dikembalikan — periksa status antena (uji meja) sebelum aplikasi lain memancar."),report);
+        }
+        report.put(Json.obj("item","power_cap","wanted",config.maxConductedDbm,"ok",true,"note","radio.max_conducted_dbm ("+(config.maxConductedFromProfile?"profil":"bawaan")+"); daya port di atasnya ditolak saat profil dibaca (RL-02)"));
+        try{for(Object step:iterate(RadioSetup.apply(this,config.radio,config.antennas)))report.put(step);}
+        catch(RadioSetup.Failure f){for(Object step:iterate(f.report))report.put(step);setupReport=report;throw new RadioSetup.Failure(f.getMessage(),report);}
+        setupReport=report;
         // AUD-MW-24: callback SDK hanya menyalin. Tanpa lock global, tanpa SQLite, tanpa parse.
         sdk.setInventoryCallback(t->{if(t!=null)queue.offer(new RawRead(t.getEPC(),t.getTid(),t.getAnt(),t.getRssi(),SystemClock.elapsedRealtimeNanos(),System.currentTimeMillis()));});
+        abortIfClosed("sebelum startInventoryTag");
         if(!sdk.startInventoryTag())throw new Exception("SDK inventory gagal");
+    }
+    private static List<Object> iterate(JSONArray a){List<Object> l=new ArrayList<>();for(int i=0;i<a.length();i++)l.add(a.opt(i));return l;}
+    private static Map<Integer,Boolean> mask(List<AntennaState> l){Map<Integer,Boolean> m=new TreeMap<>();if(l!=null)for(AntennaState a:l)if(a!=null&&a.getAntennaName()!=null)m.put(a.getAntennaName().getValue(),a.isEnable());return m;}
+    private static JSONArray enabled(Map<Integer,Boolean> m){JSONArray a=new JSONArray();for(Map.Entry<Integer,Boolean> e:m.entrySet())if(Boolean.TRUE.equals(e.getValue()))a.put(e.getKey());return a;}
+    /**
+     * Review T2 M2: start ditolak RE-03 → mask antena SEBELUM setANT agent ditulis ulang + baca-balik. setANT SDK mengirim
+     * bait awal 1 (kemungkinan "simpan ke flash", S3 UNVERIFIED), jadi {@code free()} (mematikan modul) tidak membatalkan
+     * mask tersimpan; tanpa pemulihan, aplikasi demo vendor/layanan bawaan mewarisi port profil yang terbukti tanpa antena.
+     * Dikembalikan ke keadaan asal (bukan "profil ∩ tersambung"): agent yang menolak meninggalkan modul seperti ditemukan,
+     * sama dengan uji meja; irisan bisa kosong dan arti mask tanpa port aktif di firmware tidak diketahui.
+     */
+    private JSONObject restoreMask(List<AntennaState> original){
+        Map<Integer,Boolean> want=mask(original);
+        try{boolean set=sdk.setANT(original);Map<Integer,Boolean> rb=mask(sdk.getANT());
+            return Json.obj("enabled_to",enabled(want),"set_ok",set,"enabled_readback",enabled(rb),"ok",set&&rb.equals(want));}
+        catch(RuntimeException e){return Json.obj("enabled_to",enabled(want),"ok",false,"error",e.getClass().getSimpleName()+": "+e.getMessage());}
+    }
+    /** RE-03: status sambungan port SDK (kunci = nomor port) → langkah laporan; galat/null = tidak terbaca (block → gagal). */
+    private JSONObject connectStep(Config config){
+        Map<Integer,Boolean> state=null;String error=null;
+        try{List<AntennaConnectState> l=sdk.getAntennaConnectState();
+            if(l==null)error="getAntennaConnectState() null";
+            else{state=new TreeMap<>();for(AntennaConnectState c:l)if(c!=null&&c.getAntennaName()!=null)state.put(c.getAntennaName().getValue(),c.isConnected());}
+        }catch(RuntimeException e){error=e.getClass().getSimpleName()+": "+e.getMessage();}
+        return AntennaGuard.step(state,error,config.antennas,config.antennaConnectCheck);
+    }
+    /**
+     * RE-04: null = modul masih dipegang agent dan inventory berjalan. Selain itu alasan: {@code isPowerOn()} false =
+     * PowerOffReceiver SDK di proses ini sudah memanggil {@code free()} karena aplikasi/layanan lain memanggil
+     * {@code init()} (field per instance, javap {@code H.isPowerOn}); {@code isInventorying()} false = inventory berhenti
+     * tanpa stop dari agent. Kedua field dibaca di bawah monitor SDK (metode SDK {@code synchronized} pada instance, termasuk
+     * {@code free()} dari PowerOffReceiver di thread utama) agar tulisannya pasti terlihat (review T2 M4).
+     */
+    synchronized String lostReason(){
+        RFIDWithUHFA4 s=sdk;
+        if(simulation||s==null)return null;
+        synchronized(s){
+            if(!s.isPowerOn())return "isPowerOn=false";
+            if(!s.isInventorying())return "isInventorying=false";
+        }
+        return null;
     }
 
     /** Level GPI1..GPI4. Waktu panggilan dicatat (uji latensi polling, uji meja butir 8). */
@@ -81,7 +155,13 @@ final class Reader implements RadioSetup.Port {
     synchronized JSONObject gpiStats(){return Json.obj("calls",gpiCalls,"avg_us",gpiCalls==0?0:gpiNanos/gpiCalls/1000,"max_us",gpiMaxNanos/1000,"failures",gpiFailures);}
     synchronized void output(int n,boolean on){if(simulation||n<1)return;if(sdk==null)throw new IllegalStateException("Radio belum siap");boolean ok;
         switch(n){case 1:ok=on?sdk.output1On():sdk.output1Off();break;case 2:ok=on?sdk.output2On():sdk.output2Off();break;case 3:ok=on?sdk.output3On():sdk.output3Off();break;case 4:ok=on?sdk.output4On():sdk.output4Off();break;default:throw new IllegalArgumentException("Output 1..4");}if(!ok)throw new IllegalStateException("GPO gagal");}
-    synchronized void stop(){if(sdk!=null){try{if(!sdk.stopInventory())throw new IllegalStateException("Stop inventory tidak dikonfirmasi");}finally{sdk.free();sdk=null;}}}
+    /**
+     * RL-01: {@code stopInventory()} SDK selalu true (juga saat firmware gagal / modul mati) → hasilnya bukan konfirmasi.
+     * Berhenti yang nyata = {@code free()}: UHFCloseAndDisconnect + modul dimatikan (RF padam). Bila modul sudah di-free
+     * pihak lain ({@code isPowerOn()} false), {@code free()} SDK kembali tanpa perintah UART/RF — hanya LED/buzzer SDK
+     * dipadamkan ({@code B.freeSuccessNotify} jalan lebih dulu).
+     */
+    synchronized void stop(){if(sdk!=null){try{sdk.stopInventory();}finally{sdk.free();sdk=null;}}}
 
     // ------------------------------------------------------------ RadioSetup.Port (SDK)
     private static AntennaEnum ant(String id){return AntennaEnum.getValue(Integer.parseInt(id));}

@@ -91,7 +91,7 @@ public final class ErpLocalV2Test {
     public static void main(String[] args) throws Exception {
         String base = args[0], gate = args[1];
         List<String> doc = new ArrayList<>(Arrays.asList(args[2].split(",")));
-        api = new Api(new Api.Settings() { public boolean simulation() { return false; } public String url() { return base; } public String token() { return System.getenv("KN_TEST_DEVICE_KEY"); } });
+        api = new Api(new Api.Settings() { public boolean simulation() { return false; } public String url() { return base; } public String token() { return System.getenv("KN_TEST_DEVICE_KEY"); } public boolean cleartextAllowed() { return true; } });   // ERP lokal HTTP (setara APK debug lab, RE-01)
         clock = new ClockSync(new ClockSync.Source() { public long mono() { return ErpLocalV2Test.mono(); } public long deviceWall() { return System.currentTimeMillis(); } }, 2000, 120000);
         api.clock = clock; api.mono = ErpLocalV2Test::mono;
         JSONObject raw = api.call("GET", "/device/config", null, null);
@@ -185,7 +185,7 @@ public final class ErpLocalV2Test {
         check(api.call("POST", "/device/telemetry", Telemetry.body(tv), null).has("request_id"), "F: telemetry 0.5 diterima");
 
         // G. Galat terstruktur nyata: key salah → AUTH_INVALID → blokir; tanpa key → AUTH_REQUIRED
-        Api bad = new Api(new Api.Settings() { public boolean simulation() { return false; } public String url() { return base; } public String token() { return "dk_salah"; } });
+        Api bad = new Api(new Api.Settings() { public boolean simulation() { return false; } public String url() { return base; } public String token() { return "dk_salah"; } public boolean cleartextAllowed() { return true; } });
         Api.Failure f = null; try { bad.call("GET", "/device/config", null, null); } catch (Api.Failure x) { f = x; }
         check(f != null && "AUTH_INVALID".equals(f.code) && ErrorPolicy.classify(f.status, f.code, f.retryable) == ErrorPolicy.Action.AUTH_BLOCK, "G: AUTH_INVALID dari ERP → blokir provisioning");
         System.out.println("ERP_V2_AGENT_050_ASSERTIONS=" + passed);

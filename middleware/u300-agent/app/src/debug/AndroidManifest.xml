@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- BUILD DEBUG (lab) SAJA — audit 10 Des RE-01. Release tidak memuat berkas ini: tetap usesCleartextTraffic=false,
+       tanpa networkSecurityConfig (HTTPS saja). Dengan networkSecurityConfig, Android 7+ memakai berkas itu dan
+       mengabaikan usesCleartextTraffic. Host HTTP dibatasi aplikasi (OriginRule: loopback / RFC1918) di Provision.save
+       dan di setiap permintaan Api. -->
+  <application android:networkSecurityConfig="@xml/network_security_config"/>
+</manifest>

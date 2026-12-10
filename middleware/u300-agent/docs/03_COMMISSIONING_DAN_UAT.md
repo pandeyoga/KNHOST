@@ -55,7 +55,23 @@ membuka UART. Agent 0.5:
 
 - Sebelum `init()`: mencatat properti, ada tidaknya paket `cn.cw.uhf.tcpserver`, port 9160/9260 terbuka.
 - `agent_tuning.builtin_service.action = block` (bawaan): port terbuka sebelum **atau sesudah** `init()` → capture
-  tidak dimulai, pesan di layar; `warn` → hanya dicatat. `init()` gagal → pesan menyebut kemungkinan layanan bawaan.
+  tidak dimulai, pesan di layar; `block_after_init`: port yang terbuka sebelum `init()` hanya dicatat, `init()` dicoba
+  (broadcast SDK), port **masih** terbuka sesudah `init()` → capture tidak dimulai (dipakai bila butir 9 membuktikan
+  broadcast menutup port); `warn` → hanya dicatat. Port diperiksa sesudah `init()` dan **sebelum** perintah radio/
+  inventory. `init()` gagal → pesan menyebut kemungkinan layanan bawaan.
+- Selama capture, tiap ±1 dtk agent memeriksa modul masih dipegangnya (`isPowerOn()`/`isInventorying()`). `init()` oleh
+  aplikasi demo vendor atau layanan lain membuat SDK di proses agent mem-`free()` modul → capture berhenti, radio
+  `error`, pesan "Modul UHF dilepas aplikasi/layanan lain". **Tutup aplikasi itu dulu, baru Lanjutkan capture**: bila
+  masih terbuka, `free()` terlambat dari aplikasi itu bisa mematikan modul sesudah agent mengambilnya lagi tanpa
+  terdeteksi (belum dibuktikan di unit). Layanan bawaan yang tidak memakai SDK ini tidak terdeteksi lewat jalur ini.
+- Sambungan antena (`agent_tuning.antenna_connect_check`): `block` menolak start bila port `antenna_ids` tidak terdeteksi
+  tersambung, lalu **mengembalikan mask antena asal** (setANT kemungkinan tersimpan di flash; `free()` tidak
+  membatalkannya). `warn` tetap memancar ke port yang dilaporkan tidak tersambung; peringatannya tampil di layar
+  ("PERINGATAN radio") dan dikirim di telemetry.
+- Berhenti layanan saat start masih berjalan (mis. `init()` ±2 dtk): layar "Layanan masih berhenti…" sampai thread lama
+  melepas modul; layanan yang dimulai lagi menunggu sendiri, uji meja jangan dijalankan selama pesan itu tampil. Bila
+  pesan tidak hilang > 30 dtk (panggilan SDK menggantung): Force stop aplikasi atau reboot U300; antrean tetap tersimpan.
+- `init()` agent ikut dihitung di "init() sejak boot" butir 9 uji meja (agent juga mematikan layanan bawaan).
 
 Langkah commissioning (konfirmasi di unit, uji meja butir 9): (1) catat apakah layanan bawaan mulai sendiri setelah
 reboot dan sebelum `BootReceiver` agent; (2) matikan permanen lewat antarmuka vendor (web 8080 / pengaturan) bila

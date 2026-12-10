@@ -5,8 +5,13 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import id.kubusteknologi.kn.u300.core.ClockSync;
+import id.kubusteknologi.kn.u300.core.OriginRule;
 final class Api {
-    interface Settings {boolean simulation();String url();String token() throws Exception;default String simulatorState(){return "";}default void simulatorState(String value) throws Exception{}}
+    interface Settings {boolean simulation();String url();String token() throws Exception;default String simulatorState(){return "";}default void simulatorState(String value) throws Exception{}
+        /** RE-01: HTTP polos (loopback/RFC1918 saja, {@link OriginRule}) hanya bila true — Provision: {@code BuildConfig.DEBUG}. Bawaan false = HTTPS saja. */
+        default boolean cleartextAllowed(){return false;}}
+    /** Origin tersimpan melanggar {@link OriginRule}: tidak ada koneksi yang dibuka. */
+    static final class OriginRejected extends IOException {OriginRejected(String m){super(m);}}
     /** Mono clock (ms). Android: SystemClock.elapsedRealtime; host test: System.nanoTime. */
     interface Mono {long now();}
     static final class Failure extends Exception {
@@ -49,7 +54,10 @@ final class Api {
         return out;
     }
     private JSONObject http(String method,String path,JSONObject body,String key) throws Exception {
-        HttpURLConnection c=(HttpURLConnection)new URL(p.url()+"/api/rfid/v2"+path).openConnection();
+        // RE-01: aturan origin diperiksa ulang di setiap permintaan (bukan hanya saat provisioning disimpan).
+        String origin=p.url(),problem=OriginRule.problem(origin,p.cleartextAllowed());
+        if(problem!=null)throw new OriginRejected("Alamat ERP tersimpan ditolak: "+problem+" Perbarui provisioning.");
+        HttpURLConnection c=(HttpURLConnection)new URL(origin+"/api/rfid/v2"+path).openConnection();
         try {
             c.setConnectTimeout(5000);c.setReadTimeout(10000);c.setInstanceFollowRedirects(false);c.setRequestMethod(method);
             c.setRequestProperty("X-Device-Key",p.token());c.setRequestProperty("Accept","application/json");

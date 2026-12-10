@@ -39,9 +39,10 @@ public final class RadioSetup {
         boolean setFilter(int bank, int ptr, int len, String data) throws Exception;
     }
 
+    /** Gagal setelan/pemeriksaan radio → agent tidak mulai inventory; {@link #report} = laporan per butir sampai titik gagal. */
     public static final class Failure extends Exception {
         public final JSONArray report;
-        Failure(String message, JSONArray report) { super(message); this.report = report; }
+        public Failure(String message, JSONArray report) { super(message); this.report = report; }
     }
 
     private static JSONObject step(JSONArray report, String item, Object wanted, Object before, Object after, boolean ok, String note) {
