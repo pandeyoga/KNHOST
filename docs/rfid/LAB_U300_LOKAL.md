@@ -9,7 +9,8 @@ Dua tahap, jangan dibalik:
    layanan bawaan). Tanpa ERP.
 2. **Uji lab ERP** — U300 → ERP lokal di laptop: lintasan, keputusan hijau/kuning/merah, antrean periksa.
 
-Semua perintah laptop di bawah dijalankan dari **root repo** di **PowerShell** (kecuali disebut Git Bash).
+Semua perintah laptop di bawah dijalankan dari **root repo** di **PowerShell** (kecuali disebut Git Bash). Variabel
+`$adb`, `KN`, `$U`, `$D` hanya berlaku di jendela PowerShell tempat dibuat — jendela baru: jalankan lagi barisnya.
 
 ## 0. Yang disiapkan
 
@@ -99,7 +100,7 @@ Layanan agent **berhenti** selama uji meja. Menu: **Uji meja K-RFID-03 (mode dia
    Ambil semuanya:
    ```powershell
    & $adb pull /sdcard/Android/data/id.kubusteknologi.kn.u300.agent/files/bench .\hasil-uji-meja-u300
-   & $adb logcat -d -s KNBench > .\hasil-uji-meja-u300\knbench.log
+   & $adb logcat -d -s KNBench | Out-File -Encoding utf8 .\hasil-uji-meja-u300\knbench.log
    ```
 8. Bila layar macet di "Uji meja berjalan…" (> 45 dtk muncul petunjuk): `& $adb shell am force-stop
    id.kubusteknologi.kn.u300.agent`, lalu buka dialog butir 1 atau 6 (baca daya per port, tidak memancar) untuk memastikan
@@ -191,7 +192,7 @@ aplikasi lain → fault "Modul UHF dilepas…", tutup aplikasi lain lalu *Lanjut
 |---|---|
 | ERP "belum tersambung" / telemetry berhenti di kartu Kesehatan reader | `& $adb devices` → bila kosong: sambung ulang (§1) → `& $adb reverse tcp:8001 tcp:8001`; cek ERP hidup (`http://127.0.0.1:8001/api/` di laptop). Antrean U300 aman, terkirim sendiri setelah tersambung. |
 | Status "Layanan masih berhenti…" tidak hilang > 30 dtk | thread lama tertahan di SDK → `& $adb shell am force-stop id.kubusteknologi.kn.u300.agent` atau reboot U300 |
-| PIN terkunci | tunggu 1 menit (5× salah). Reboot tidak membuka hitungan salah. |
+| PIN terkunci | tunggu 1 menit (5× salah). Reboot hanya memberi satu percobaan; salah lagi langsung terkunci 1 menit. |
 | Agent `contract_block` | profil ditolak agent — lihat pesan; terbitkan `profil-lab` yang benar → *Pemulihan koneksi / kontrak* → *Lanjutkan capture* |
 | `AUTH_BLOCK` (key ditolak) | provisioning ulang dengan key yang benar (§4.2, lewat `adb shell input text`) |
 | Layanan ditolak start karena layanan UHF bawaan | lihat hasil butir 9; `profil-lab … --layanan-bawaan block_after_init`, atau matikan layanan bawaan lewat antarmuka vendor |
