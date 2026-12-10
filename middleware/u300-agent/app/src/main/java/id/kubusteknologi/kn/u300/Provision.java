@@ -1,5 +1,6 @@
 package id.kubusteknologi.kn.u300;
 import android.content.*;
+import android.os.SystemClock;
 import android.security.keystore.*;
 import android.util.Base64;
 import javax.crypto.*;
@@ -15,18 +16,27 @@ final class Provision implements Api.Settings {
     private byte[] derive(String pin,byte[] salt) throws Exception {
         return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(new javax.crypto.spec.PBEKeySpec(pin.toCharArray(),salt,120000,256)).getEncoded();
     }
+    /**
+     * Kunci PIN (RL-04, review T2 N-2): akhir kunci = {@code elapsedRealtime} + identitas boot ({@link PinLock}); jam dinding
+     * tidak dipakai, jadi mengubah tanggal/jam tidak membuka kunci. Kunci {@code locked_until} lama (jam dinding) dihapus —
+     * reset kunci di MainActivity yang membacanya menjadi tanpa efek.
+     */
     boolean checkPin(String pin) throws Exception {
-        long now=System.currentTimeMillis(),lockedUntil=p.getLong("locked_until",0);
-        if(PinLock.locked(lockedUntil,now))return false;
+        String boot=Bench.bootId(context),lockBoot=p.getString("pin_lock_boot","");
+        long elapsed=SystemClock.elapsedRealtime(),lockEnd=p.getLong("pin_lock_end_elapsed",0);
+        if(PinLock.locked(lockBoot,lockEnd,boot,elapsed))return false;
         boolean ok=hasPin()&&MessageDigest.isEqual(derive(pin,Base64.decode(p.getString("pin_salt",""),0)),Base64.decode(p.getString("pin_hash",""),0));
-        // RL-04: kunci yang sudah tidak berlaku (habis, atau jam mundur) → hitungan gagal mulai dari 0.
-        int fails=ok?0:PinLock.priorFails(p.getInt("pin_fails",0),lockedUntil,now)+1;
-        boolean persisted=p.edit().putInt("pin_fails",fails).putLong("locked_until",PinLock.lockedUntilAfter(fails,System.currentTimeMillis())).commit();return ok&&persisted;
+        // Kunci habis di boot yang sama → hitungan mulai dari 0; boot lain → hitungan dipertahankan (salah berikutnya mengunci lagi).
+        int fails=ok?0:PinLock.priorFails(p.getInt("pin_fails",0),lockBoot,lockEnd,boot,elapsed)+1;
+        long end=PinLock.lockEndAfter(fails,SystemClock.elapsedRealtime());
+        boolean persisted=p.edit().putInt("pin_fails",fails).putLong("pin_lock_end_elapsed",end).putString("pin_lock_boot",end>0?boot:"").remove("locked_until").commit();
+        return ok&&persisted;
     }
     void setPin(String pin) throws Exception {
         if(!pin.matches("[0-9]{6,12}"))throw new IllegalArgumentException("PIN wajib 6–12 angka.");
         byte[] salt=new byte[16];new SecureRandom().nextBytes(salt);
-        if(!p.edit().putString("pin_salt",Base64.encodeToString(salt,2)).putString("pin_hash",Base64.encodeToString(derive(pin,salt),2)).putInt("pin_fails",0).putLong("locked_until",0).commit())throw new IllegalStateException("PIN gagal disimpan.");
+        if(!p.edit().putString("pin_salt",Base64.encodeToString(salt,2)).putString("pin_hash",Base64.encodeToString(derive(pin,salt),2)).putInt("pin_fails",0)
+            .putLong("pin_lock_end_elapsed",0).putString("pin_lock_boot","").remove("locked_until").commit())throw new IllegalStateException("PIN gagal disimpan.");
     }
     public boolean simulation(){return p.getBoolean("simulation",true);}
     public String simulatorState(){return p.getString("simulator_state","");}

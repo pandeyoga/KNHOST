@@ -124,7 +124,7 @@ public final class AgentService extends Service implements GatePipeline.Store {
         if(running||halted||destroying||config==null||pendingConfig!=null)return;
         Config c=config;boolean sim=provision.simulation();
         // M1: layanan sebelumnya belum selesai melepas modul (free() thread kontrol lamanya akan mematikan sesi baru) → tunggu.
-        if(!sim&&stopping()){radioWarning="Layanan sebelumnya masih melepas modul UHF; capture dimulai otomatis sesudah selesai.";return;}
+        if(!sim&&stopping()){radioWarning="Layanan sebelumnya masih melepas modul UHF; capture dimulai otomatis sesudah selesai. Bila pesan ini tidak hilang > 30 dtk: Force stop aplikasi atau reboot U300 (antrean tetap tersimpan).";return;}
         radioWarning="";
         try{
             JSONObject builtin=reader.builtinCheck(this,c.builtinPorts);

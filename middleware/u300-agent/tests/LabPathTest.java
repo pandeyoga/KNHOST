@@ -103,18 +103,37 @@ public class LabPathTest {
                 && AntennaGuard.warning(new JSONArray()).isEmpty() && AntennaGuard.warning(null).isEmpty(), "ok/block/kosong → tanpa peringatan");
         check(AntennaGuard.warning(new JSONArray().put(Json.obj("item", "antenna_connect", "ok", false))).isEmpty(), "langkah tanpa 'blocks' → bukan peringatan (anggap block)");
 
-        // ---- RL-04 / review T2 M9: kunci PIN 60 dtk; kunci habis atau jam mundur → hitungan gagal mulai lagi
-        long t = 1_000_000L;
-        check(PinLock.locked(t + 60_000, t) && PinLock.locked(t + 1, t) && !PinLock.locked(t, t) && !PinLock.locked(0, t), "terkunci hanya sebelum locked_until");
-        check(!PinLock.locked(t + 60_001, t) && !PinLock.locked(t + 3_600_000, t), "jam mundur (kunci > 60 dtk di depan) → dianggap habis");
-        check(PinLock.priorFails(5, t, t) == 0 && PinLock.priorFails(5, t + 3_600_000, t) == 0, "kunci habis / jam mundur → hitungan 0");
-        check(PinLock.priorFails(3, 0, t) == 3 && PinLock.priorFails(5, t + 30_000, t) == 5 && PinLock.priorFails(-2, 0, t) == 0, "belum pernah terkunci / masih terkunci → hitungan tersimpan");
-        check(PinLock.lockedUntilAfter(5, t) == t + 60_000 && PinLock.lockedUntilAfter(4, t) == 0 && PinLock.lockedUntilAfter(6, t) == t + 60_000, "salah ke-5 mengunci 60 dtk");
-        int fails = 0; long until = 0, now = t;
-        for (int i = 0; i < 5; i++) { fails = PinLock.priorFails(fails, until, now) + 1; until = PinLock.lockedUntilAfter(fails, now); }
-        check(fails == 5 && PinLock.locked(until, now), "5 salah berturut → terkunci");
-        now = until; fails = PinLock.priorFails(fails, until, now) + 1; until = PinLock.lockedUntilAfter(fails, now);
-        check(fails == 1 && until == 0, "salah pertama sesudah kunci habis tidak langsung mengunci lagi");
+        // ---- RL-04 / review T2 N-2: kunci PIN 60 dtk pada jam monotonik (elapsedRealtime) + identitas boot
+        PinTerminal pin = new PinTerminal("boot-A", 500_000L, 1_765_000_000_000L);
+        for (int i = 0; i < 5; i++) check(!pin.wrong(), "salah ke-" + (i + 1) + " diperiksa");
+        check(pin.fails == 5 && pin.locked(), "5 PIN salah → terkunci");
+        check(!pin.wrong() && pin.fails == 5, "terkunci: PIN tidak diperiksa, hitungan tidak berubah");
+        // jam dinding dimundurkan (1 dtk / 1 jam / 1 tahun) — tidak berpengaruh, kunci tetap sampai elapsed berakhir
+        for (long back : new long[]{1_000L, 3_600_000L, 365L * 86_400_000L}) { pin.wall -= back; check(pin.locked(), "jam mundur " + back + " ms → tetap terkunci"); }
+        // jam dinding dimajukan — juga tidak berpengaruh
+        for (long fwd : new long[]{61_000L, 86_400_000L}) { pin.wall += fwd; check(pin.locked(), "jam maju " + fwd + " ms → tetap terkunci"); }
+        pin.elapsed += 59_999; check(pin.locked(), "elapsed 59,999 dtk → masih terkunci");
+        // berakhir normal (boot sama) → hitungan mulai dari 0: satu salah tidak langsung mengunci (RL-04)
+        pin.elapsed += 1; check(!pin.locked(), "elapsed 60 dtk → kunci habis");
+        check(!pin.wrong() && pin.fails == 1 && !pin.locked(), "salah pertama sesudah kunci habis tidak mengunci lagi");
+        // reboot saat terkunci → tidak terkunci, tetapi hitungan dipertahankan → satu salah berikut langsung mengunci lagi
+        PinTerminal r = new PinTerminal("boot-A", 500_000L, 1_765_000_000_000L);
+        for (int i = 0; i < 5; i++) r.wrong();
+        check(r.locked(), "sebelum reboot: terkunci");
+        r.reboot("boot-B", 20_000L);
+        check(!r.locked() && r.fails == 5, "reboot → tidak terkunci, hitungan 5 dipertahankan");
+        check(!r.wrong() && r.fails == 6 && r.locked(), "reboot: satu salah → terkunci lagi (tidak ada percobaan tak terbatas)");
+        r.reboot("boot-C", 15_000L); check(r.right() && r.fails == 0 && !r.locked(), "PIN benar sesudah reboot → hitungan 0");
+        // reboot ketika elapsed baru lebih besar dari akhir kunci lama tidak membuat kunci dianggap habis-normal
+        PinTerminal r2 = new PinTerminal("boot-A", 10_000L, 0L);
+        for (int i = 0; i < 5; i++) r2.wrong();
+        r2.reboot("boot-B", 900_000L);
+        check(PinLock.state(r2.lockBoot, r2.lockEnd, r2.boot, r2.elapsed) == PinLock.State.OTHER_BOOT && !r2.wrong() && r2.locked(), "reboot dengan elapsed besar → boot lain, salah berikut mengunci");
+        // anomali: boot sama tetapi sisa kunci > 60 dtk (mustahil secara monotonik) → diperlakukan boot lain (hitungan tetap)
+        check(PinLock.state("b", 200_000L, "b", 100_000L) == PinLock.State.OTHER_BOOT && PinLock.priorFails(5, "b", 200_000L, "b", 100_000L) == 5, "sisa > 60 dtk → boot lain, hitungan tetap");
+        check(PinLock.state("", 0, "b", 1) == PinLock.State.NONE && PinLock.priorFails(3, "", 0, "b", 1) == 3 && PinLock.priorFails(-1, "", 0, "b", 1) == 0, "belum pernah terkunci → hitungan tersimpan");
+        check(PinLock.state("b", 70_000L, "", 10_000L) == PinLock.State.OTHER_BOOT && !PinLock.locked("b", 70_000L, null, 10_000L), "boot tak terbaca → bukan kunci aktif, hitungan tetap");
+        check(PinLock.lockEndAfter(4, 1_000) == 0 && PinLock.lockEndAfter(5, 1_000) == 61_000 && PinLock.lockEndAfter(9, 1_000) == 61_000, "salah ke-5 dan seterusnya mengunci 60 dtk");
 
         // ---- RE-03/RE-05: pengaturan profil diterima & divalidasi fail-closed di Config
         Config d = new Config(cfg(), "SIM-GATE", true);
@@ -167,6 +186,25 @@ public class LabPathTest {
         check(new Config(unused, "SIM-GATE", false).maxConductedDbm == 16, "daya port di luar antenna_ids tidak diterapkan → tidak menolak");
 
         System.out.println("PASS: " + checks + " lab-path (origin HTTP lab, sambungan antena, layanan bawaan, batas daya) assertions");
+    }
+
+    /**
+     * Tiruan alur {@code Provision.checkPin} (tanpa PBKDF2): status tersimpan (hitungan, akhir kunci, boot kunci) + jam
+     * perangkat. {@code wall} sengaja ada tetapi TIDAK dipakai aturan — membuktikan ubah jam dinding tidak berpengaruh.
+     */
+    static final class PinTerminal {
+        String boot, lockBoot = ""; long elapsed, wall, lockEnd; int fails;
+        PinTerminal(String boot, long elapsed, long wall) { this.boot = boot; this.elapsed = elapsed; this.wall = wall; }
+        boolean locked() { return PinLock.locked(lockBoot, lockEnd, boot, elapsed); }
+        boolean attempt(boolean ok) {
+            if (locked()) return false;
+            fails = ok ? 0 : PinLock.priorFails(fails, lockBoot, lockEnd, boot, elapsed) + 1;
+            lockEnd = PinLock.lockEndAfter(fails, elapsed); lockBoot = lockEnd > 0 ? boot : "";
+            return ok;
+        }
+        boolean wrong() { return attempt(false); }
+        boolean right() { return attempt(true); }
+        void reboot(String newBoot, long newElapsed) { boot = newBoot; elapsed = newElapsed; }
     }
 
     static Api api(String url, boolean cleartext) {

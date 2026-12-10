@@ -69,7 +69,8 @@ membuka UART. Agent 0.5:
   membatalkannya). `warn` tetap memancar ke port yang dilaporkan tidak tersambung; peringatannya tampil di layar
   ("PERINGATAN radio") dan dikirim di telemetry.
 - Berhenti layanan saat start masih berjalan (mis. `init()` ±2 dtk): layar "Layanan masih berhenti…" sampai thread lama
-  melepas modul; layanan yang dimulai lagi menunggu sendiri, uji meja jangan dijalankan selama pesan itu tampil.
+  melepas modul; layanan yang dimulai lagi menunggu sendiri, uji meja jangan dijalankan selama pesan itu tampil. Bila
+  pesan tidak hilang > 30 dtk (panggilan SDK menggantung): Force stop aplikasi atau reboot U300; antrean tetap tersimpan.
 - `init()` agent ikut dihitung di "init() sejak boot" butir 9 uji meja (agent juga mematikan layanan bawaan).
 
 Langkah commissioning (konfirmasi di unit, uji meja butir 9): (1) catat apakah layanan bawaan mulai sendiri setelah
