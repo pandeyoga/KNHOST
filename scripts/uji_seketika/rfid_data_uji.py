@@ -18,7 +18,7 @@ Uji LAB reader U300 nyata (rencana 2026-12-10 kesiapan U300, Tugas 3; ERP lokal 
     python /app/scripts/uji_seketika/rfid_data_uji.py siapkan    --data $D
     python /app/scripts/uji_seketika/rfid_data_uji.py sj         --data $D --epc <24 hex tag 1> --epc <24 hex tag 2>
     python /app/scripts/uji_seketika/rfid_data_uji.py profil-lab --data $D [--antena 1[,2]] [--daya 15[,15]]
-        [--region 63] [--grup 1] [--review-rf true|false]
+        [--batas-daya <dBm>] [--region 63] [--grup 1] [--review-rf true|false] [--oleh <email>]
     python /app/scripts/uji_seketika/rfid_data_uji.py reset      --data $D [--alasan "..."] [--oleh <email>]  # antar-ulangan
     python /app/scripts/uji_seketika/rfid_data_uji.py bersihkan  --data $D
     python /app/scripts/uji_seketika/rfid_data_uji.py jejak      --data $D
@@ -30,7 +30,9 @@ Uji LAB reader U300 nyata (rencana 2026-12-10 kesiapan U300, Tugas 3; ERP lokal 
   (`rfid_v2_service.publish_config`: skema, identitas, parameter lintasan, validasi agent `kn-u300-v1`, versi immutable).
   `site_id`, `hardware_profile_id`, `logical_gate_id` tetap per berkas data (agent mengunci identitas antarversi);
   `config_version` baru tiap terbit. Antena = port yang BENAR-BENAR terpasang antena; daya/region = titik awal
-  (K-RFID-03/05 terbuka). Tanpa photo-eye/lampu (cadangan RF); `--grup 1` agar 1–2 tag membuka lintasan; `--review-rf
+  (K-RFID-03/05 terbuka); daya per port ≤ batas daya konduksi agent (bawaan 16 dBm, RL-02) — di atasnya hanya dengan
+  `--batas-daya <dBm>` (diisi ke `radio.max_conducted_dbm`, sesuai gain antena terukur). Tanpa photo-eye/lampu
+  (cadangan RF); `--grup 1` agar 1–2 tag membuka lintasan; `--review-rf
   false` hanya untuk menguji jalur HIJAU di lab (hijau tanpa photo-eye = parameter lab, bukan bukti lapangan).
   Terbitkan profil-lab SEBELUM U300 diprovision ke perangkat ini (profil awal `siapkan` sengaja belum terkomisi).
 * Satu identitas perangkat per sesi lab: `siapkan` menolak bila berkas data sudah ada, dan sesudah `bersihkan` MEMAKAI
@@ -59,6 +61,7 @@ from pymongo import MongoClient
 
 sys.path.insert(0, "/app/backend")
 from services.rfid_ingest_service import hash_device_key  # noqa: E402
+from services.rfid_v2_core import DEFAULT_MAX_CONDUCTED_DBM  # noqa: E402
 from services.rfid_v2_common import digest  # noqa: E402
 from services.epc import canonical_epc  # noqa: E402
 
@@ -261,7 +264,8 @@ def _daftar(teks: str, label: str) -> list:
     return out
 
 
-def profil_lab_cfg(data: dict, versi: str, antena: list, daya: dict, region: int, grup: int, review: bool) -> dict:
+def profil_lab_cfg(data: dict, versi: str, antena: list, daya: dict, region: int, grup: int, review: bool,
+                   batas: int = None) -> dict:
     """Profil lab terkomisi (Lampiran A review sisi ERP 10 Des): cadangan RF tanpa photo-eye, tanpa lampu."""
     lab, wh = data["lab"], data["warehouse_id"]
     posisi = {a: ("atas" if i == 0 else "lainnya") for i, a in enumerate(antena)}
@@ -276,6 +280,7 @@ def profil_lab_cfg(data: dict, versi: str, antena: list, daya: dict, region: int
             "parameters": {
                 "agent_profile": "kn-u300-v1", "commissioned": True, "antenna_positions": posisi,
                 "radio": {"apply": True, "region_code": region, "antenna_power_dbm": daya,
+                          **({"max_conducted_dbm": batas} if batas is not None else {}),
                           "gen2": {"query_session": 0, "query_target": 0}, "tag_focus": False, "fast_id": False,
                           "rf_link": None, "filter": None},
                 "agent_tuning": {"gpi_poll_ms": 20, "min_clear_ms": 200, "between_timeout_ms": 5000,
@@ -354,6 +359,14 @@ def profil_lab(path: str, a) -> None:
         dayas = dayas * len(antena)
     if len(dayas) != len(antena):
         raise SystemExit("--daya: satu nilai untuk semua port, atau tepat satu nilai per port --antena")
+    batas = a.batas_daya if a.batas_daya is not None else DEFAULT_MAX_CONDUCTED_DBM
+    if not 0 <= batas <= 33:
+        raise SystemExit("--batas-daya wajib 0–33 dBm")
+    lewat = [f"port {ant} {d} dBm" for ant, d in zip(antena, dayas) if d > batas]
+    if lewat:
+        raise SystemExit(f"--daya di atas batas daya konduksi {batas} dBm ({'--batas-daya' if a.batas_daya is not None else 'bawaan agent'}"
+                         f"): {', '.join(lewat)}. ±400 mW EIRP ≈ 26 dBm dikurangi gain antena (12 dBi → ±15–16 dBm). Turunkan "
+                         "--daya, atau isi --batas-daya sesuai gain antena terukur.")
     review = str(a.review_rf).strip().lower()
     if review not in ("true", "false", "ya", "tidak"):
         raise SystemExit("--review-rf wajib true atau false")
@@ -362,9 +375,10 @@ def profil_lab(path: str, a) -> None:
                                   "logical_gate_id": data["device"]["gate"], "versi": []})
     versi = f"lab-{data['t']}-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{len(lab['versi']) + 1}"
     daya = dict(zip(antena, dayas))
-    cfg = profil_lab_cfg(data, versi, antena, daya, a.region, a.grup, review)
+    cfg = profil_lab_cfg(data, versi, antena, daya, a.region, a.grup, review, a.batas_daya)
     catatan = {"antena": antena, "daya_dbm": daya, "region_code": a.region, "rf_fallback_group_size": a.grup,
-               "rf_fallback_review": review}
+               "rf_fallback_review": review, "batas_daya_dbm": batas,
+               "batas_daya_sumber": "profil" if a.batas_daya is not None else "bawaan agent"}
     res = asyncio.run(_terbit(data["device"]["id"], cfg, catatan, pelaku(a.oleh)))
     lab["versi"].append({"versi": versi, "at": sekarang(), **catatan})
     # perangkat kini menjalankan profil lab: rfid_lintasan.py (uji kering) memakai versi/antena yang sama
@@ -454,13 +468,15 @@ def bersihkan(path: str) -> None:
                                                      {"_id": 0, "id": 1})]
     _hapus("rfid_print_jobs", {"id": {"$in": jobs}}, catat)
     _hapus("rfid_tag_events", {"roll_id": {"$in": roll_ids}}, catat)
-    _hapus("rfid_tags", {"$or": [{"roll_id": {"$in": roll_ids}}, {"id": {"$in": sj.get("tags", [])}}]}, catat)
-    _hapus("inventory_rolls", {"id": {"$in": roll_ids}}, catat)
+    # dokumen buatan skrip: id DAN penanda `uji_tanda` (review T3 fix1 minor 2) — dokumen asing berid sama tidak tersentuh
+    milik = {"uji_tanda": TANDA}
+    _hapus("rfid_tags", {**milik, "$or": [{"roll_id": {"$in": roll_ids}}, {"id": {"$in": sj.get("tags", [])}}]}, catat)
+    _hapus("inventory_rolls", {**milik, "id": {"$in": roll_ids}}, catat)
     if sj:
-        _hapus("shipments", {"id": sj["sj"]}, catat)
-        _hapus("sales_orders", {"id": sj["so"]}, catat)
-    _hapus("rfid_devices", {"id": dev}, catat)
-    _hapus("warehouses", {"id": wh}, catat)
+        _hapus("shipments", {**milik, "id": sj["sj"]}, catat)
+        _hapus("sales_orders", {**milik, "id": sj["so"]}, catat)
+    _hapus("rfid_devices", {**milik, "id": dev}, catat)
+    _hapus("warehouses", {**milik, "id": wh}, catat)
     data["dibersihkan"] = {"at": sekarang(), "lintasan": pids, "kasus": kasus, "job_cetak": jobs, "dihapus": catat}
     tulis(path, data)
     tujuan, n = Path(path + f".selesai-{data['t']}"), 1
@@ -500,6 +516,8 @@ def main() -> None:
     p.add_argument("--epc", action="append", default=[], help="sj: EPC tag nyata 24 hex (ulang per tag)")
     p.add_argument("--antena", default="1", help="profil-lab: port antena terpasang, mis. 1 atau 1,2")
     p.add_argument("--daya", default="15", help="profil-lab: dBm konduksi (satu untuk semua port, atau satu per port)")
+    p.add_argument("--batas-daya", type=int, default=None,
+                   help=f"profil-lab: radio.max_conducted_dbm 0–33 (kosong = bawaan agent {DEFAULT_MAX_CONDUCTED_DBM} dBm)")
     p.add_argument("--region", type=int, default=63, help="profil-lab: kode region (63 = Indonesia 920–923 MHz)")
     p.add_argument("--grup", type=int, default=1, help="profil-lab: rf_fallback_group_size")
     p.add_argument("--review-rf", default="true", help="profil-lab: rf_fallback_review true|false")
