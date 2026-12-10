@@ -18,7 +18,9 @@ Uji LAB reader U300 nyata (rencana 2026-12-10 kesiapan U300, Tugas 3; ERP lokal 
     python /app/scripts/uji_seketika/rfid_data_uji.py siapkan    --data $D
     python /app/scripts/uji_seketika/rfid_data_uji.py sj         --data $D --epc <24 hex tag 1> --epc <24 hex tag 2>
     python /app/scripts/uji_seketika/rfid_data_uji.py profil-lab --data $D [--antena 1[,2]] [--daya 15[,15]]
-        [--batas-daya <dBm>] [--region 63] [--grup 1] [--review-rf true|false] [--oleh <email>]
+        [--batas-daya <dBm>] [--region 63] [--grup 1] [--review-rf true|false] [--rssi-kuat -65]
+        [--layanan-bawaan block|block_after_init|warn] [--cek-antena block|warn --alasan-cek-antena "..."]
+        [--tag-focus true|false] [--fast-id true|false] [--oleh <email>]
     python /app/scripts/uji_seketika/rfid_data_uji.py reset      --data $D [--alasan "..."] [--oleh <email>]  # antar-ulangan
     python /app/scripts/uji_seketika/rfid_data_uji.py bersihkan  --data $D
     python /app/scripts/uji_seketika/rfid_data_uji.py jejak      --data $D
@@ -35,6 +37,15 @@ Uji LAB reader U300 nyata (rencana 2026-12-10 kesiapan U300, Tugas 3; ERP lokal 
   (cadangan RF); `--grup 1` agar 1–2 tag membuka lintasan; `--review-rf
   false` hanya untuk menguji jalur HIJAU di lab (hijau tanpa photo-eye = parameter lab, bukan bukti lapangan).
   Terbitkan profil-lab SEBELUM U300 diprovision ke perangkat ini (profil awal `siapkan` sengaja belum terkomisi).
+  Pilihan yang bergantung perangkat (review akhir I-2/M-10), semuanya tercatat di audit `rfid_v2_config_published`:
+  `--rssi-kuat` = `rssi_default_strong_dbm` (bulat −120…0, bawaan −65; baca rentang RSSI uji meja butir 2 dulu);
+  `--layanan-bawaan` = `agent_tuning.builtin_service.action` (bawaan block; block_after_init hanya bila uji meja butir 9
+  membuktikan init() menutup port layanan bawaan); `--cek-antena` = `agent_tuning.antenna_connect_check` (bawaan
+  block; warn = keputusan sadar bila butir 1 membuktikan status sambungan SDK tidak andal, WAJIB `--alasan-cek-antena`
+  ≥ 10 huruf); `--tag-focus`/`--fast-id` = `radio.tag_focus`/`radio.fast_id` — bawaan TIDAK disentuh (null, dilewati
+  RadioSetup agent); isi hanya bila butir 4 membuktikan baca-balik 0/1.
+  Keluaran `siapkan`/`profil-lab` menyebut path berkas data di kontainer DAN di laptop (bind mount `.:/app`
+  docker-compose.dev.yml: `/app/...` = `<root repo>/...`), tanpa mencetak device key.
 * Satu identitas perangkat per sesi lab: `siapkan` menolak bila berkas data sudah ada, dan sesudah `bersihkan` MEMAKAI
   ULANG identitas lab terdahulu (perangkat, gudang, situs, device key, gate) dari `<data>.selesai-*` yang pernah
   `profil-lab` — agent mengunci device/site/gudang antarversi, jadi U300 yang sudah diprovision tidak terkunci.
@@ -62,6 +73,8 @@ from pymongo import MongoClient
 sys.path.insert(0, "/app/backend")
 from services.rfid_ingest_service import hash_device_key  # noqa: E402
 from services.rfid_v2_core import DEFAULT_MAX_CONDUCTED_DBM  # noqa: E402
+# nilai yang diterima validator ERP = Config.BUILTIN_ACTIONS / AntennaGuard.mode agent (review akhir I-2)
+from services.rfid_v2_core import _ANTENNA_CHECK as CEK_ANTENA, _BUILTIN_ACTIONS as LAYANAN_BAWAAN  # noqa: E402
 from services.rfid_v2_common import digest  # noqa: E402
 from services.epc import canonical_epc  # noqa: E402
 
@@ -79,10 +92,24 @@ PER_PERANGKAT = ("rfid_v2_passages", "rfid_v2_reviews", "rfid_v2_bindings", "rfi
 PELAKU = {"id": f"skrip_{TANDA}", "name": f"Skrip uji lab U300 ({TANDA})"}
 ALASAN_RESET = f"uji lab U300: ulang lintasan tag uji yang sama ({TANDA})"
 HW_LAB = "kn-u300-lab"               # hardware_profile_id profil lab (tetap; agent mengunci identitas antarversi)
+RSSI_KUAT = -65                      # rssi_default_strong_dbm bawaan (= rfid_v2_params.DEFAULTS, Config agent)
 
 
 def sekarang() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def lokasi_data(path: str) -> str:
+    """Path berkas data di kontainer DAN di laptop (review akhir I-3). Bind mount docker-compose.dev.yml `.:/app`:
+    `/app/<x>` di kontainer = `<root repo>/<x>` di laptop. Isi berkas (device key) TIDAK dicetak."""
+    p = Path(os.path.abspath(path))
+    try:
+        rel = p.relative_to("/app")
+    except ValueError:
+        return (f"kontainer {p} · laptop: di luar bind mount /app — ambil dengan "
+                f"`docker compose -f docker-compose.dev.yml cp backend:{p} .`")
+    win = "\\".join(rel.parts)
+    return f"kontainer {p} · laptop <root repo>\\{win} (Git Bash: <root repo>/{rel.as_posix()})"
 
 
 def baca(path: str) -> dict:
@@ -160,6 +187,14 @@ def siapkan(path: str, identitas_baru: bool = False) -> None:
         "created_at": sekarang()})
     tulis(path, data)
     print(json.dumps({k: v for k, v in data.items() if k != "device"} | {"device": dev}, ensure_ascii=False))
+    bagian = Path(os.path.abspath(path)).parts
+    if ".work" in bagian:
+        git = "; .work/ diabaikan git"
+    elif bagian[:2] == ("/", "app"):
+        git = "; PERINGATAN: di dalam repo tetapi di luar .work/ — bisa ikut ter-commit, pakai --data /app/.work/..."
+    else:
+        git = ""
+    print(f"Berkas data (berisi device key — rahasia, jangan di-commit{git}): {lokasi_data(path)}")
     if pakai_ulang:
         print(f"Identitas perangkat lab DIPAKAI ULANG dari {sumber.name} (perangkat, gudang, situs, device key, gate sama): "
               "U300 yang sudah diprovision tidak perlu provision ulang. Perangkat belum berprofil (agent menunggu, tidak "
@@ -265,8 +300,12 @@ def _daftar(teks: str, label: str) -> list:
 
 
 def profil_lab_cfg(data: dict, versi: str, antena: list, daya: dict, region: int, grup: int, review: bool,
-                   batas: int = None) -> dict:
-    """Profil lab terkomisi (Lampiran A review sisi ERP 10 Des): cadangan RF tanpa photo-eye, tanpa lampu."""
+                   batas: int = None, layanan: str = "block", cek_antena: str = "block", tag_focus: bool = None,
+                   fast_id: bool = None, rssi_kuat: int = RSSI_KUAT) -> dict:
+    """Profil lab terkomisi (Lampiran A review sisi ERP 10 Des): cadangan RF tanpa photo-eye, tanpa lampu.
+
+    `tag_focus`/`fast_id` None = JSON null = tidak disentuh (`RadioSetup.apply` agent melewati kunci null) — getter SDK
+    mengembalikan int native mentah yang belum terbukti 0/1 (uji meja butir 4; review akhir I-2)."""
     lab, wh = data["lab"], data["warehouse_id"]
     posisi = {a: ("atas" if i == 0 else "lainnya") for i, a in enumerate(antena)}
     return {
@@ -281,15 +320,15 @@ def profil_lab_cfg(data: dict, versi: str, antena: list, daya: dict, region: int
                 "agent_profile": "kn-u300-v1", "commissioned": True, "antenna_positions": posisi,
                 "radio": {"apply": True, "region_code": region, "antenna_power_dbm": daya,
                           **({"max_conducted_dbm": batas} if batas is not None else {}),
-                          "gen2": {"query_session": 0, "query_target": 0}, "tag_focus": False, "fast_id": False,
-                          "rf_link": None, "filter": None},
+                          "gen2": {"query_session": 0, "query_target": 0}, "tag_focus": tag_focus,
+                          "fast_id": fast_id, "rf_link": None, "filter": None},
                 "agent_tuning": {"gpi_poll_ms": 20, "min_clear_ms": 200, "between_timeout_ms": 5000,
                                  "sensor_stuck_ms": 12000, "sensor_recovery_sequences": 2, "b_before_a_limit": 1,
                                  "ring_buffer_ms": 10000, "read_queue_capacity": 20000, "background_min_reads": 3,
                                  "background_min_span_ms": 2000, "background_jump_db": 10, "background_warmup_ms": 5000,
                                  "checkpoint_ms": 1000, "upload_budget_ms": 3000, "antenna_index_base": 1,
-                                 "yellow_hold_ms": 5000, "buzzer_ms": 3000,
-                                 "builtin_service": {"ports": [9160, 9260], "action": "block"}},
+                                 "yellow_hold_ms": 5000, "buzzer_ms": 3000, "antenna_connect_check": cek_antena,
+                                 "builtin_service": {"ports": [9160, 9260], "action": layanan}},
                 "lab_uji": TANDA}},
         "limits": {"max_events": 100, "max_body_bytes": 512000, "max_queue_bytes": 64000000},
         "policies": {"telemetry_interval_seconds": 30, "retry_initial_seconds": 2, "retry_max_seconds": 60,
@@ -304,7 +343,7 @@ def profil_lab_cfg(data: dict, versi: str, antena: list, daya: dict, region: int
                 "calibration_status": "initial", "pre_buffer_ms": 3000, "tail_ms": 1500, "min_block_ms": 50,
                 "entry_timeout_ms": 10000, "max_passage_ms": 30000, "stable_interval_ms": 3000, "bucket_ms": 250,
                 "rf_fallback_group_size": grup, "rf_fallback_window_ms": 1500, "rssi_strong_dbm": {},
-                "rssi_default_strong_dbm": -65, "background_retention_s": 86400, "auto_match": True,
+                "rssi_default_strong_dbm": rssi_kuat, "background_retention_s": 86400, "auto_match": True,
                 "manual_binding_ttl_s": 14400, "rf_fallback_review": review}}],
     }
 
@@ -367,18 +406,44 @@ def profil_lab(path: str, a) -> None:
         raise SystemExit(f"--daya di atas batas daya konduksi {batas} dBm ({'--batas-daya' if a.batas_daya is not None else 'bawaan agent'}"
                          f"): {', '.join(lewat)}. ±400 mW EIRP ≈ 26 dBm dikurangi gain antena (12 dBi → ±15–16 dBm). Turunkan "
                          "--daya, atau isi --batas-daya sesuai gain antena terukur.")
-    review = str(a.review_rf).strip().lower()
-    if review not in ("true", "false", "ya", "tidak"):
+    review = _ya_tidak(a.review_rf, "--review-rf")
+    if review is None:
         raise SystemExit("--review-rf wajib true atau false")
-    review = review in ("true", "ya")
+    rssi = str(a.rssi_kuat).strip().replace("−", "-")   # tanda minus tipografis dari dokumen → '-'
+    if not re.fullmatch(r"[+-]?[0-9]{1,3}", rssi) or not -120 <= int(rssi) <= 0:
+        raise SystemExit(f"--rssi-kuat {a.rssi_kuat!r}: wajib bilangan bulat dBm −120…0 (mis. --rssi-kuat -70; bawaan "
+                         f"{RSSI_KUAT}). Ambil dari rentang RSSI tag di depan antena (uji meja butir 2).")
+    rssi = int(rssi)
+    layanan = str(a.layanan_bawaan).strip()
+    if layanan not in LAYANAN_BAWAAN:
+        raise SystemExit(f"--layanan-bawaan wajib {'|'.join(LAYANAN_BAWAAN)} (bawaan block; block_after_init hanya bila "
+                         "uji meja butir 9 membuktikan init() menutup port layanan bawaan)")
+    cek = str(a.cek_antena).strip()
+    if cek not in CEK_ANTENA:
+        raise SystemExit(f"--cek-antena wajib {'|'.join(CEK_ANTENA)} (bawaan block)")
+    alasan_cek = (a.alasan_cek_antena or "").strip()
+    if cek == "warn" and len(alasan_cek) < 10:
+        raise SystemExit("--cek-antena warn wajib disertai --alasan-cek-antena \"...\" (≥ 10 huruf, tercatat audit): "
+                         "keputusan sadar bahwa status sambungan antena dari SDK tidak andal (uji meja butir 1). Agent "
+                         "tetap memancar walau port profil tidak terdeteksi tersambung — antena/terminator 50 Ω WAJIB "
+                         "terpasang di setiap port --antena.")
+    if cek != "warn" and alasan_cek:
+        raise SystemExit("--alasan-cek-antena hanya dipakai bersama --cek-antena warn")
+    tag_focus, fast_id = _ya_tidak(a.tag_focus, "--tag-focus"), _ya_tidak(a.fast_id, "--fast-id")
     lab = data.setdefault("lab", {"site_id": data["site_id"], "hardware_profile_id": HW_LAB,
                                   "logical_gate_id": data["device"]["gate"], "versi": []})
     versi = f"lab-{data['t']}-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{len(lab['versi']) + 1}"
     daya = dict(zip(antena, dayas))
-    cfg = profil_lab_cfg(data, versi, antena, daya, a.region, a.grup, review, a.batas_daya)
+    cfg = profil_lab_cfg(data, versi, antena, daya, a.region, a.grup, review, a.batas_daya, layanan=layanan,
+                         cek_antena=cek, tag_focus=tag_focus, fast_id=fast_id, rssi_kuat=rssi)
+    tak_disentuh = "tidak disentuh (null)"
     catatan = {"antena": antena, "daya_dbm": daya, "region_code": a.region, "rf_fallback_group_size": a.grup,
                "rf_fallback_review": review, "batas_daya_dbm": batas,
-               "batas_daya_sumber": "profil" if a.batas_daya is not None else "bawaan agent"}
+               "batas_daya_sumber": "profil" if a.batas_daya is not None else "bawaan agent",
+               "rssi_kuat_dbm": rssi, "layanan_bawaan": layanan, "cek_antena": cek,
+               **({"alasan_cek_antena": alasan_cek} if cek == "warn" else {}),
+               "tag_focus": tak_disentuh if tag_focus is None else tag_focus,
+               "fast_id": tak_disentuh if fast_id is None else fast_id}
     res = asyncio.run(_terbit(data["device"]["id"], cfg, catatan, pelaku(a.oleh)))
     lab["versi"].append({"versi": versi, "at": sekarang(), **catatan})
     # perangkat kini menjalankan profil lab: rfid_lintasan.py (uji kering) memakai versi/antena yang sama
@@ -387,8 +452,25 @@ def profil_lab(path: str, a) -> None:
     print(json.dumps({"terbit": res, "device_id": data["device"]["id"], "logical_gate_id": lab["logical_gate_id"],
                       "site_id": lab["site_id"], "hardware_profile_id": lab["hardware_profile_id"],
                       "arah": data["device"]["arah"], **catatan}, ensure_ascii=False))
-    print(f"Provision U300: gate = {lab['logical_gate_id']} · device key = kunci `device.key` di berkas data {path} "
+    if cek == "warn":
+        print(f"PERINGATAN: cek sambungan antena = warn — agent TETAP memancar walau port {','.join(antena)} tidak "
+              "terdeteksi tersambung. Pastikan antena/terminator 50 Ω terpasang di setiap port itu.")
+    if layanan == "warn":
+        print("PERINGATAN: layanan UHF bawaan = warn — port layanan bawaan yang terbuka hanya dicatat; capture tetap "
+              "dimulai (dua pengendali modul UHF mungkin berebut). Pakai hanya bila butir 9 sudah dipahami.")
+    print(f"Provision U300: gate = {lab['logical_gate_id']} · device key = kunci `device.key` di berkas data "
           "(rahasia; jangan di-commit) · ubah apa pun = jalankan profil-lab lagi (versi baru).")
+    print(f"Berkas data: {lokasi_data(path)}")
+
+
+def _ya_tidak(nilai, label: str):
+    """true/ya → True, false/tidak → False, kosong (opsi tidak diisi) → None; selain itu berhenti dengan pesan."""
+    if nilai is None or str(nilai).strip() == "":
+        return None
+    v = str(nilai).strip().lower()
+    if v not in ("true", "false", "ya", "tidak"):
+        raise SystemExit(f"{label} wajib true atau false")
+    return v in ("true", "ya")
 
 
 async def _reset(data: dict, alasan: str, oleh: dict) -> dict:
@@ -524,6 +606,20 @@ def main() -> None:
     p.add_argument("--region", type=int, default=63, help="profil-lab: kode region (63 = Indonesia 920–923 MHz)")
     p.add_argument("--grup", type=int, default=1, help="profil-lab: rf_fallback_group_size")
     p.add_argument("--review-rf", default="true", help="profil-lab: rf_fallback_review true|false")
+    p.add_argument("--rssi-kuat", default=str(RSSI_KUAT),
+                   help=f"profil-lab: rssi_default_strong_dbm, bulat −120…0 (bawaan {RSSI_KUAT}; dari uji meja butir 2)")
+    p.add_argument("--layanan-bawaan", default="block",
+                   help="profil-lab: agent_tuning.builtin_service.action block|block_after_init|warn (bawaan block; "
+                        "block_after_init hanya bila uji meja butir 9 membuktikan init() menutup port bawaan)")
+    p.add_argument("--cek-antena", default="block",
+                   help="profil-lab: agent_tuning.antenna_connect_check block|warn (bawaan block; warn wajib "
+                        "--alasan-cek-antena, keputusan dari uji meja butir 1)")
+    p.add_argument("--alasan-cek-antena", default="", help="profil-lab: alasan --cek-antena warn (≥ 10 huruf, tercatat audit)")
+    p.add_argument("--tag-focus", default=None,
+                   help="profil-lab: radio.tag_focus true|false; kosong = tidak disentuh (null) — isi hanya bila uji meja "
+                        "butir 4 membuktikan baca-balik 0/1")
+    p.add_argument("--fast-id", default=None,
+                   help="profil-lab: radio.fast_id true|false; kosong = tidak disentuh (null) — idem butir 4")
     p.add_argument("--alasan", default=ALASAN_RESET, help="reset: alasan (≥ 10 huruf, tercatat audit)")
     p.add_argument("--oleh", default="", help="reset/profil-lab: email pengguna aktif yang dicatat sebagai pelaku audit")
     p.add_argument("--identitas-baru", action="store_true",

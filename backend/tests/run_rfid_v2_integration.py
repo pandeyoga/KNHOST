@@ -154,6 +154,7 @@ async def agent_profile_cases():
     tun = lambda c: prm(c)['agent_tuning']   # noqa: E731
     sb = lambda c, **kv: gate0(c).update(sensor_bindings=kv)   # noqa: E731
     fg, fpp, ft, fi = 'logical_gates[0].sensor_bindings', 'logical_gates[0].passage_parameters', f'{hp}.agent_tuning',         'logical_gates[0].indicators'
+    fr, flt = f'{hp}.radio', {'bank': 1, 'ptr': 32, 'len': 96, 'data': 'E280'}
     for label, mutate, field in (
         ('max_queue_bytes 1000', lambda c: c['limits'].update(max_queue_bytes=1000), 'limits.max_queue_bytes'),
         ('idle close 400 ms', lambda c: c['policies'].update(passage_idle_close_milliseconds=400),
@@ -221,6 +222,20 @@ async def agent_profile_cases():
         ('builtin_service.ports non-ASCII digits',
          lambda c: tun(c)['builtin_service'].update(ports=['\u0669\u0661\u0666\u0660']),
          f'{ft}.builtin_service.ports'),
+        # review akhir M-11 \u2014 aturan waktu-jalan RadioSetup.apply (dulu lolos terbit, agent fault saat start)
+        ('filter without apply', lambda c: prm(c)['radio'].update(apply=False, filter=dict(flt)), f'{fr}.filter'),
+        ('filter with apply missing', lambda c: (prm(c)['radio'].pop('apply'), prm(c)['radio'].update(filter=dict(flt))),
+         f'{fr}.filter'),
+        ('filter empty object', lambda c: prm(c)['radio'].update(filter={}), f'{fr}.filter.bank'),
+        ('filter without data', lambda c: prm(c)['radio'].update(filter={'bank': 1, 'ptr': 32, 'len': 96}),
+         f'{fr}.filter.data'),
+        ('filter len as text', lambda c: prm(c)['radio'].update(filter={**flt, 'len': '96'}), f'{fr}.filter.len'),
+        ('filter data as number', lambda c: prm(c)['radio'].update(filter={**flt, 'data': 1234}), f'{fr}.filter.data'),
+        ('tag_focus text "false"', lambda c: prm(c)['radio'].update(tag_focus='false'), f'{fr}.tag_focus'),
+        ('tag_focus 0', lambda c: prm(c)['radio'].update(tag_focus=0), f'{fr}.tag_focus'),
+        ('fast_id text "true"', lambda c: prm(c)['radio'].update(fast_id='true'), f'{fr}.fast_id'),
+        ('rf_link text', lambda c: prm(c)['radio'].update(rf_link='2'), f'{fr}.rf_link'),
+        ('rf_link fraction', lambda c: prm(c)['radio'].update(rf_link=1.5), f'{fr}.rf_link'),
     ):
         await rejected(mutate, field, label + ' rejected')
     for label, mutate in (
@@ -245,6 +260,16 @@ async def agent_profile_cases():
         ('empty-string pins = RF-only', lambda c: sb(c, a='', b='')),
         ('unknown tuning key ignored', lambda c: tun(c).update(kunci_baru_agent=1)),
         ('builtin_service.ports not a list (agent default)', lambda c: tun(c)['builtin_service'].update(ports='9160')),
+        # review akhir M-11 / I-2 (opsi profil-lab)
+        ('tag_focus/fast_id null = not touched (profil-lab default)',
+         lambda c: prm(c)['radio'].update(tag_focus=None, fast_id=None, rf_link=None, filter=None)),
+        ('tag_focus true + fast_id false', lambda c: prm(c)['radio'].update(tag_focus=True, fast_id=False)),
+        ('filter with apply true + bank/ptr/len/data', lambda c: prm(c)['radio'].update(filter=dict(flt))),
+        ('filter not an object (agent optJSONObject ignores it)', lambda c: prm(c)['radio'].update(filter='abaikan')),
+        ('rf_link integer', lambda c: prm(c)['radio'].update(rf_link=2)),
+        ('builtin_service.action warn', lambda c: tun(c)['builtin_service'].update(action='warn')),
+        ('rssi_default_strong_dbm -120 (profil-lab --rssi-kuat)', lambda c: pp(c).update(rssi_default_strong_dbm=-120)),
+        ('rssi_default_strong_dbm 0 (profil-lab --rssi-kuat)', lambda c: pp(c).update(rssi_default_strong_dbm=0)),
     ):
         check((await publish(mutate))['config_version'] == f'i1-{n[0]}', 'I1 ' + label + ' accepted')
     # profil 0.4 tanpa `radio`: agent memakai expected_* (verifikasi saja)

@@ -182,7 +182,8 @@ def gate_params(g: Dict[str, Any]) -> Dict[str, Any]:
 # bulat — agent menerima teks "true"/pecahan), kunci tuning yang tidak dikenal dibiarkan (agent mengabaikannya). Teks yang
 # dibaca agent lewat `optString` (pin sensor, `mode`,
 # `builtin_service.action`) bila diisi null/angka ditolak: org.json Android mengubah JSON null menjadi teks "null".
-# Profil tanpa `agent_profile: kn-u300-v1` tidak diperiksa di sini.
+# Aturan waktu-jalan `core/RadioSetup.java` (`radio.tag_focus`/`fast_id`/`rf_link`/`filter`, review akhir M-11) juga
+# dicerminkan. Profil tanpa `agent_profile: kn-u300-v1` tidak diperiksa di sini.
 AGENT_PROFILE = 'kn-u300-v1'
 _POSITIONS = ('atas', 'kiri', 'kanan', 'lainnya')
 _ANTENNA_ID = re.compile(r'[1-9]|1[0-6]')
@@ -298,6 +299,25 @@ def validate_agent_profile(cfg: Dict[str, Any]) -> None:
             if key not in _GEN2_KEYS:
                 _agent_bad(f'{hp}.radio.gen2.{key}', 'kunci Gen2 tidak dikenal agent')
             _agent_range(gen2, key, 0, 0, 255, f'{hp}.radio.gen2')
+    # review akhir M-11 — sisa aturan waktu-jalan `RadioSetup.apply` (agent gagal start = fault `halted`, bukan
+    # contract_block): kunci null/tidak ada = tidak disentuh agent; selain itu tipe wajib tepat (ERP lebih ketat soal
+    # tipe: agent `getBoolean`/`getInt` juga menerima teks "true"/angka).
+    for key in ('tag_focus', 'fast_id'):
+        if radio.get(key) is not None and not isinstance(radio[key], bool):
+            _agent_bad(f'{hp}.radio.{key}', 'wajib true/false, atau null/hapus kuncinya (= tidak disentuh agent; '
+                       'isi hanya bila uji meja butir 4 membuktikan baca-balik 0/1)')
+    if radio.get('rf_link') is not None and not _whole(radio['rf_link']):
+        _agent_bad(f'{hp}.radio.rf_link', 'wajib bilangan bulat, atau null (= tidak disentuh agent)')
+    filt = radio.get('filter')
+    if isinstance(filt, dict):   # bukan objek (null, teks) → `optJSONObject` null → agent tidak menyentuh filter
+        if not _agent_true(radio.get('apply')):
+            _agent_bad(f'{hp}.radio.filter', 'filter hanya bisa diterapkan dengan radio.apply true (AAR tidak punya '
+                       'getFilter, verifikasi saja tidak mungkin) — agent gagal start "filter tanpa apply"')
+        for key in ('bank', 'ptr', 'len'):
+            if not _whole(filt.get(key)):
+                _agent_bad(f'{hp}.radio.filter.{key}', 'wajib bilangan bulat (filter wajib bank, ptr, len, data)')
+        if not isinstance(filt.get('data'), str):
+            _agent_bad(f'{hp}.radio.filter.data', 'wajib teks hex (filter wajib bank, ptr, len, data)')
     # batas transport
     limits, policies = cfg['limits'], cfg['policies']
     if not 2048 <= limits['max_body_bytes'] <= 1_000_000:
