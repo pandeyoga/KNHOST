@@ -47,8 +47,11 @@ Simulasi memakai keputusan pilihan operator; ia tidak memeriksa manifest, stok, 
    - PIN diisi lewat papan angka di dialog (mouse cukup); sesi pemeliharaan 5 menit sejak tindakan terakhir.
    - **Reboot U300 lalu jalankan langkah 1 (butir 9) pertama**, lanjut sesuai urutan di menu (9 → 5 → 6 → 4 → 1 → 2 → 3 →
      8 → 7).
-   - **Jangan memancar ke port tanpa antena**: centang hanya port yang terpasang antena atau terminator 50 Ω (aplikasi
-     mencentang otomatis hanya port yang terdeteksi tersambung dan menolak port lain). Daya uji bawaan 15 dBm (maks 20).
+   - **Jangan memancar ke port tanpa antena**: centang hanya port yang terpasang antena atau terminator 50 Ω. Status
+     *terdeteksi* di dialog berasal dari SDK dan **belum terbukti** di unit ini: sebelum butir pemancar pertama di setiap
+     sesi, cocokkan label setiap port dengan kabel nyata lalu centang konfirmasinya (tanpa itu butir pemancar ditolak dan
+     tidak ada port yang dicentang otomatis). Port terbuka yang tampil *terdeteksi* = status SDK tidak andal → centang
+     manual, catat di butir 1. Daya uji bawaan 15 dBm (maks 20).
    - Hasil: **Lihat hasil terakhir** di layar, berkas per sesi di
      `/sdcard/Android/data/id.kubusteknologi.kn.u300.agent/files/bench/` (`adb pull`), logcat `adb logcat -s KNBench`.
 2. Hentikan layanan sebelum **Konfigurasi & provisioning**. Nonaktifkan mode simulasi. Isi origin ERP HTTPS (tanpa path,

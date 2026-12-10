@@ -88,14 +88,24 @@ Pengaman uji meja diperbaiki 10 Des 2026 (audit pra-perangkat RB-01…RB-11, RL-
 3. Pilih **Langkah n**; menu sudah urut anjuran dan menandai butir yang sudah punya hasil di sesi ini (✓).
 4. Butir yang memakai port (1, 2, 3, 5, 6, 7, 8) lebih dulu membaca status port (`init()` +
    `getAntennaConnectState()` + daftar daya; **tidak memancar**). Dialog menampilkan port 1..N dengan *antena
-   terdeteksi* / *TIDAK terdeteksi* dan daya saat ini; **hanya port yang terdeteksi tersambung yang tercentang**.
+   terdeteksi* / *TIDAK terdeteksi* dan daya saat ini. Status *terdeteksi* berasal dari SDK dan **belum terbukti di unit
+   ini**, jadi:
+   - **Sebelum butir pemancar pertama di setiap sesi: cocokkan label setiap port dengan kabel nyata.** Bila cocok,
+     centang *Status terdeteksi setiap port sudah saya cocokkan …* (berlaku untuk sesi ini; butir pemancar menolak
+     jalan tanpa konfirmasi ini). Mulai dialog berikutnya di sesi itu, port *terdeteksi* dicentang otomatis.
+   - Sebelum konfirmasi **tidak ada port yang dicentang otomatis** — centang sendiri port berantena/terminator.
+   - Bila port **terbuka** tampil *terdeteksi* (atau port berantena tampil *TIDAK terdeteksi*): status SDK **tidak
+     andal**. Jangan centang port terbuka, tulis "status SDK tidak andal" di pengamatan butir 1, dan sejak itu centang
+     port secara manual di setiap dialog (pakai *Abaikan status sambungan SDK* hanya untuk port yang sudah dipastikan
+     terpasang).
    Isi **daya uji** (5–20 dBm, bawaan **15**; ±15–16 dBm untuk antena 12 dBi agar ≤ ±26 dBm EIRP) → **Jalankan**.
 5. Baca dialog hasil (status, `DITOLAK` beserta alasan, pemulihan setelan asal, lokasi berkas). **Catat pengamatan
    operator** (verdict + catatan + nama penguji) untuk butir itu.
 
 ### 5.3 Pengaman butir pemancar (1, 2, 3, 7; 5 bila set region; 8 bila port dicentang)
 
-- Tanpa port dicentang → **ditolak**. Port yang tidak terdeteksi tersambung → **ditolak**, kecuali kotak *Abaikan status
+- Tanpa port dicentang → **ditolak**. Status *terdeteksi* belum dikonfirmasi cocok dengan kabel di sesi ini →
+  **ditolak** (`connect_state_confirmed`). Port yang tidak terdeteksi tersambung → **ditolak**, kecuali kotak *Abaikan status
   sambungan SDK* dicentang — hanya bila port itu sudah dipastikan terpasang antena/terminator dan status SDK terbukti
   keliru (keandalan `getAntennaConnectState()` di unit ini **belum terbukti**; catat di pengamatan butir 1).
 - Di awal butir dicatat status asal: `connect_state`, `antennas_before`, `radio_at_start` (region + daya port
@@ -103,12 +113,17 @@ Pengaman uji meja diperbaiki 10 Des 2026 (audit pra-perangkat RB-01…RB-11, RL-
 - **Hanya port terpilih yang aktif**: `setANT` lalu baca-balik wajib cocok (port terpilih aktif, 15 port lain mati);
   tidak cocok → ditolak. **Daya uji** diterapkan ke port terpilih lalu dibaca balik; baca-balik di atas isian atau tidak
   terbaca → **ditolak, tidak memancar**. Region & daya aktif dicatat di `radio_active`.
-- Butir 3 & 7: **session 0 / target A** disetel + dibaca balik sebelum putaran (`gen2_before`/`gen2_after`).
-- Berhenti inventory dibuktikan dengan **callback sunyi ≥ 1 dtk (maks 3 dtk)** di setiap putaran (`stop_to_quiet_ms`,
-  `callbacks_after_stop`) — `stopInventory()` SDK selalu `true`. Callback masih datang setelah 3 dtk → modul di-`free()`
-  (RF mati) dan butir gagal.
+- Butir 3 & 7: **session 0 / target A** disetel + dibaca balik sebelum putaran (`gen2_before`/`gen2_after`); Gen2 asal
+  juga dicatat di logcat (`asal gen2 butir n …`).
+- Setelah `stopInventory()` (SDK selalu `true`) aplikasi menunggu **callback sunyi ≥ 1 dtk (maks 3 dtk)** di setiap
+  putaran (`stop_to_quiet_ms`, `callbacks_in_round`, `callbacks_after_stop`). Sunyi hanya **membuktikan** berhenti bila
+  putaran itu menerima callback; tanpa tag di medan sunyi juga terjadi saat RF masih menyala → `stop_confirmed` =
+  *tidak terbukti*. Callback masih datang setelah 3 dtk → modul di-`free()` (RF mati) dan butir gagal.
+- Penutupan butir: bila inventory pernah dimulai, modul **di-`free()` dulu (catu modul mati = RF mati)**
+  (`rf_off_before_restore`), lalu `init()` ulang hanya untuk memulihkan (`reinit_for_restore`) — setelan asal (bisa 30 dBm,
+  semua port aktif) tidak pernah ditulis saat RF mungkin menyala.
 - Sesudah butir (juga bila gagal/ditolak) status antena, daya, Gen2 dan region asal **dikembalikan** + dibaca balik
-  (`restore`, `restore_ok`). `restore_ok=false` → periksa dengan butir 5 (tanpa set) dan 6.
+  (`restore`, `restore_ok`). `restore_ok=false` → periksa tanpa memancar (§5.7).
 - Butir 4 dengan *terapkan profil* sengaja **tidak** dikembalikan (setelan profil ERP).
 
 ### 5.4 Urutan anjuran
@@ -117,7 +132,7 @@ Pengaman uji meja diperbaiki 10 Des 2026 (audit pra-perangkat RB-01…RB-11, RL-
 |---|---|---|---|
 | 1 | 9 Layanan bawaan | tidak | **WAJIB pertama setelah reboot**: setiap `init()` (butir lain, agent) ikut mematikan layanan bawaan. Hasil mencatat `bench_inits_since_boot` / `contaminated` |
 | 2 | 5 Region & firmware | tidak, kecuali *izinkan set region* | jalankan dulu **tanpa** set: catat `region_before` & versi |
-| 3 | 6 Daya per port | tidak | catat daya asal tiap port (`antennas[].original`) |
+| 3 | 6 Daya per port | tidak | **centang semua port yang ingin dicatat**; menyapu daya sampai **33 dBm** per port terpilih (tidak memancar) lalu mengembalikan nilai asal (`antennas[].original`) |
 | 4 | 4 Gen2 / TagFocus / FastID | tidak | pertama kali **tanpa** *terapkan profil* |
 | 5 | 1 Format `getAnt()` | ya | pemetaan port: pindahkan antena antar-port hanya saat butir berhenti, ulangi per port |
 | 6 | 2 Format `getRssi()` | ya | |
@@ -140,7 +155,7 @@ Set region 63 (butir 5 dengan centang) baru dijalankan setelah daya diketahui; b
 | 6 Daya per port | hanya port terpilih yang daya asalnya terbaca: set 5/10/15/16/20/25/26/30/33 → baca-balik; nilai asal dikembalikan di `restore` (juga bila gagal di tengah); port tak terbaca di `skipped` | langkah & batas nyata |
 | 7 Laju callback | `tags_present`, `representative`; 3 × 10 dtk: callback kosong / SQLite per bacaan / antrean 0.5 → bacaan/s, unik, terbuang, lama INSERT, jeda sunyi per putaran | jumlah & posisi tag |
 | 8 GPI/GPO | level idle GPI1–4, latensi `inputStatus()` p50/p95/maks (inventory mati; menyala hanya bila port dicentang), tepi 15 dtk; opsi siklus GPO 1–4 | terminal ↔ GPI/GPO, lampu yang menyala, level saat sinar terhalang |
-| 9 Layanan bawaan | properti, paket, port 9160/9260/8080 sebelum, sesaat, 1 dtk & 5 dtk sesudah `init()`, lama `init()`, `connect_status`/`power_on` SDK, boot id & jumlah `init()` uji meja sejak boot | perilaku setelah reboot |
+| 9 Layanan bawaan | properti, paket, port 9160/9260/8080 sebelum, sesaat, 1 dtk & 5 dtk sesudah `init()`, lama `init()`, `connect_status`/`power_on` SDK, boot id & jumlah `init()` uji meja sejak boot; `contaminated` = `null` (tidak diketahui) bila identitas boot hanya dari jam dinding | perilaku setelah reboot |
 
 Status hasil: `butuh_pengamatan_operator` / `selesai_otomatis` / `ditolak` (pengaman; tidak memancar) / `gagal`.
 
@@ -164,8 +179,12 @@ Lampirkan berkas sesi + catatan operator ke keputusan K-RFID-03 (hasil = bahan k
 ### 5.7 Bila macet atau ada masalah
 
 - Dialog progres menampilkan detik berjalan; lebih dari 45 dtk tanpa kemajuan → `adb shell am force-stop
-  id.kubusteknologi.kn.u300.agent`, lalu jalankan butir 5 (tanpa set) dan 6 untuk memeriksa region/daya. Nilai asal ada
-  di logcat (`asal butir n …`).
+  id.kubusteknologi.kn.u300.agent`.
+- Memeriksa setelan sesudah force-stop atau `restore_ok=false` **tanpa memancar**: buka dialog butir 1 atau 6 (menampilkan
+  *daya saat ini* per port dan status antena) lalu **Batal**; region dibaca butir 5 **tanpa** set. Bandingkan dengan
+  logcat `asal butir n …` / `asal gen2 butir n …` (`adb logcat -s KNBench`). Aplikasi ini tidak punya tombol "set manual";
+  pulihkan dengan aplikasi demo vendor. **Jangan** memakai butir 6 sebagai alat periksa: butir itu menyapu daya port
+  terpilih sampai 33 dBm (tidak memancar) dan "mengembalikan" ke nilai yang sedang terpasang.
 - Catatan operator berupa teks bebas: tanpa keyboard, klik isian lalu `adb shell input text "teks%scatatan"`
   (`%s` = spasi).
 - `init() gagal` → modul dipegang layanan bawaan: §4 dan butir 9.
