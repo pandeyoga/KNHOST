@@ -77,6 +77,23 @@ public final class BenchPlan {
         return s.isEmpty() ? "tanpa-sesi" : s;
     }
 
+    /** Awalan identitas boot cadangan terakhir (jam dinding − uptime, per menit) — bisa berubah di boot yang sama. */
+    public static final String WALL_BOOT_PREFIX = "boot_wall_min:";
+
+    /** Identitas boot andal (/proc boot_id atau BOOT_COUNT), bukan cadangan jam dinding. */
+    public static boolean reliableBootId(String bootId) {
+        return bootId != null && !bootId.isEmpty() && !bootId.startsWith(WALL_BOOT_PREFIX);
+    }
+
+    /**
+     * Butir 9 tercemar init() sebelumnya? {@code null} = tidak diketahui (identitas boot tidak andal: NTP/pembulatan
+     * menit bisa membuat hitungan kembali 0 di boot yang sama) — jangan dilaporkan "tidak tercemar".
+     */
+    public static Boolean contaminated(long initsBefore, boolean reliableBoot) {
+        if (initsBefore > 0) return Boolean.TRUE;
+        return reliableBoot ? Boolean.FALSE : null;
+    }
+
     /** Jumlah init() uji meja sebelum ini pada boot yang sama; boot berbeda / tak tercatat → 0 (RB-05). */
     public static long initsBefore(String storedBoot, String storedCount, String currentBoot) {
         if (currentBoot == null || !currentBoot.equals(storedBoot)) return 0;

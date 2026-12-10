@@ -72,6 +72,8 @@ final class Bench {
     private Map<String,Integer> gen2Before;private boolean gen2Touched;
     private int regionBefore=-1;private boolean regionTouched;
     private boolean freed;
+    /** startInventoryTag pernah dipanggil → modul di-free() sebelum setelan asal dipulihkan (review I-2). */
+    private boolean inventoryStarted;
     Bench(Context ctx,Journal db,boolean sim,String run){this.ctx=ctx;this.db=db;this.sim=sim;this.run=run;}
 
     static String mode(boolean sim){return sim?"SIMULASI":"PERANGKAT";}
@@ -80,6 +82,8 @@ final class Bench {
     private static String err(Throwable e){return e.getClass().getSimpleName()+": "+e.getMessage();}
     private static Set<Integer> selection(JSONObject o){return BenchPorts.selection(o.optJSONArray("ports"));}
     private static boolean ignore(JSONObject o){return o.optBoolean("ignore_connect_state");}
+    /** Operator sudah mencocokkan status "terdeteksi" dengan kabel nyata di sesi ini (review I-1). */
+    private static boolean confirmed(JSONObject o){return o.optBoolean("connect_state_confirmed");}
     private static int cap(JSONObject o){return BenchPower.sanitize(o.optInt("bench_power_dbm",BenchPower.DEFAULT_DBM));}
 
     JSONObject runItem(int item,JSONObject options,Progress progress){
@@ -141,7 +145,7 @@ final class Bench {
     static String bootId(Context ctx){
         try(BufferedReader r=new BufferedReader(new FileReader("/proc/sys/kernel/random/boot_id"))){String v=r.readLine();if(v!=null&&!v.trim().isEmpty())return v.trim();}catch(Throwable ignored){/* tidak terbaca */}
         try{return "boot_count:"+Settings.Global.getInt(ctx.getContentResolver(),Settings.Global.BOOT_COUNT);}catch(Throwable ignored){/* tidak tersedia */}
-        return "boot_wall_min:"+(System.currentTimeMillis()-SystemClock.elapsedRealtime())/60000;
+        return BenchPlan.WALL_BOOT_PREFIX+(System.currentTimeMillis()-SystemClock.elapsedRealtime())/60000;
     }
     private long initsSinceBoot(String boot){return BenchPlan.initsBefore(db.state("bench_boot",""),db.state("bench_inits","0"),boot);}
     /** init() SDK mematikan layanan UHF bawaan sebagai efek samping → hitung init() uji meja per boot. */
@@ -200,17 +204,34 @@ final class Bench {
                 default:throw new IllegalArgumentException("Butir 1..9");
             }
         }finally{
-            restore(s,data,p);
-            try{s.free();}catch(Throwable ignored){/* bebaskan modul */}
+            // Review I-2: setelan asal (bisa 30 dBm / semua port) tidak boleh ditulis saat RF mungkin masih menyala →
+            // free() dulu bila inventory pernah dimulai, init ulang hanya untuk memulihkan, lalu free().
+            boolean reinitFailed=false;
+            for(BenchTeardown.Step step:BenchTeardown.plan(inventoryStarted,freed,touched())){
+                switch(step){
+                    case FREE_RF:try{s.free();}catch(Throwable ignored){/* RF mati */}freed=true;put(data,"rf_off_before_restore",true);break;
+                    case REINIT:{boolean again;try{countInit();again=s.init(ctx);}catch(Throwable e){again=false;}put(data,"reinit_for_restore",again);reinitFailed=!again;break;}
+                    case RESTORE:if(reinitFailed)restoreImpossible(data);else restore(s,data,p);break;
+                    default:try{s.free();}catch(Throwable ignored){/* bebaskan modul */}break;
+                }
+            }
         }
     }
+    private boolean touched(){return antennaTouched||!powerTouched.isEmpty()||gen2Touched||regionTouched;}
+    private void restoreImpossible(JSONObject data){
+        put(data,"restore",Json.obj("error","init ulang gagal — setelan asal TIDAK dikembalikan; pulihkan manual dari radio_at_start/antennas_before/gen2_before (juga di logcat KNBench)."));
+        put(data,"restore_ok",false);Log.w(TAG,"pulih butir "+item+" run="+run+" GAGAL: init ulang gagal");
+    }
+    /** Mulai inventory; ditandai SEBELUM panggilan SDK agar penutupan mem-free() modul walau start melempar. */
+    private boolean tryStart(RFIDWithUHFA4 s,InventoryParameter param){inventoryStarted=true;return param==null?s.startInventoryTag():s.startInventoryTag(param);}
+    private void start(RFIDWithUHFA4 s,InventoryParameter param) throws Exception{if(!tryStart(s,param))throw new Exception("startInventoryTag gagal");}
 
     /**
      * RB-01/RB-02: status asal dicatat (juga satu baris logcat untuk pemulihan manual), pilihan diperiksa ulang
      * terhadap status sambungan TERBARU, lalu — untuk butir pemancar — HANYA port terpilih aktif (setANT + baca-balik)
      * dan daya uji diterapkan + dibaca balik. Semua perubahan dikembalikan di {@link #restore}.
      */
-    private Set<Integer> prepare(RFIDWithUHFA4 s,Set<Integer> selected,boolean ignoreConnect,int cap,boolean transmitting,JSONObject data,Progress p) throws Exception{
+    private Set<Integer> prepare(RFIDWithUHFA4 s,Set<Integer> selected,boolean ignoreConnect,int cap,boolean transmitting,boolean confirmedSession,JSONObject data,Progress p) throws Exception{
         p.update("Membaca status sambungan, antena, daya & region asal…");
         Map<Integer,Boolean> connected=connectState(s,data);
         List<AntennaState> before=s.getANT();
@@ -220,15 +241,17 @@ final class Bench {
         for(int port:selected)if(port>=1&&port<=BenchPorts.SDK_PORTS)powerBefore.put(port,s.getAntennaPower(ant(port)));
         put(data,"connect_state",BenchPorts.json(connected));put(data,"antennas_before",BenchPorts.json(enabledBefore));
         put(data,"radio_at_start",Json.obj("region",region,"power_dbm",BenchPorts.json(powerBefore)));
-        put(data,"ports_selected",BenchPorts.array(selected));put(data,"ignore_connect_state",ignoreConnect);
+        put(data,"ports_selected",BenchPorts.array(selected));put(data,"ignore_connect_state",ignoreConnect);put(data,"connect_state_confirmed",confirmedSession);
         Log.i(TAG,"asal butir "+item+" run="+run+": region="+region+" daya="+powerBefore+" antena_aktif="+BenchPorts.join(BenchPorts.enabled(enabledBefore))+" (pulihkan manual bila aplikasi dihentikan paksa)");
-        String refusal=BenchPorts.refusal(selected,connected,ignoreConnect,transmitting);
+        String refusal=BenchPorts.refusal(selected,connected,ignoreConnect,transmitting,confirmedSession);
         if(refusal!=null)throw new Refused(refusal);
         if(!transmitting)return selected;
         if(before==null||before.isEmpty())throw new Refused("getANT() kosong — status antena tidak bisa dipastikan, tidak memancar.");
         p.update("Mengaktifkan HANYA port "+BenchPorts.join(selected)+" (port lain dimatikan) + baca-balik…");
+        List<Integer> sdkPorts=new ArrayList<>();for(AntennaState a:before)sdkPorts.add(a.getAntennaName().getValue());
+        Map<Integer,Boolean> mask=BenchPorts.enableOnly(sdkPorts,selected);
         List<AntennaState> want=new ArrayList<>();
-        for(AntennaState a:before)want.add(new AntennaState(a.getAntennaName(),selected.contains(a.getAntennaName().getValue())));
+        for(AntennaState a:before)want.add(new AntennaState(a.getAntennaName(),Boolean.TRUE.equals(mask.get(a.getAntennaName().getValue()))));
         antennaTouched=true;
         boolean setOk=s.setANT(want);
         Map<Integer,Boolean> readback=enabledMap(s.getANT());
@@ -251,6 +274,7 @@ final class Bench {
         if(g==null||before==null)throw new Refused("getGen2() null — session tidak bisa dipastikan, tidak memancar.");
         put(data,"gen2_before",new JSONObject(before));
         if(BenchPlan.session0(before)){put(data,"gen2_session","sudah session 0 / target A");return;}
+        Log.i(TAG,"asal gen2 butir "+item+" run="+run+": query_session="+before.get("query_session")+" query_target="+before.get("query_target")+" gen2="+before+" (pulihkan manual bila aplikasi dihentikan paksa)");
         gen2Before=before;gen2Touched=true;
         g.setQuerySession(0);g.setQueryTarget(0);
         boolean ok=s.setGen2(g);Map<String,Integer> after=Reader.gen2Map(s.getGen2());
@@ -259,16 +283,11 @@ final class Bench {
         put(data,"gen2_session","session 0 / target A disetel (dikembalikan sesudah uji)");
     }
 
-    /** Kembalikan semua yang diubah butir ini (region, Gen2, daya, status antena) — selalu dari finally, tidak melempar. */
+    /** Kembalikan semua yang diubah butir ini (region, Gen2, daya, status antena) — dari penutupan {@link BenchTeardown}, tidak melempar. */
     private void restore(RFIDWithUHFA4 s,JSONObject data,Progress p){
-        if(!antennaTouched&&powerTouched.isEmpty()&&!gen2Touched&&!regionTouched)return;
+        if(!touched())return;
         JSONObject r=new JSONObject();boolean ok=true;
         try{p.update("Mengembalikan setelan asal (region/Gen2/daya/antena)…");}catch(Throwable ignored){/* progres opsional */}
-        if(freed){
-            boolean again;try{countInit();again=s.init(ctx);}catch(Throwable e){again=false;}
-            put(r,"reinit_after_free",again);
-            if(!again){put(r,"error","init ulang gagal — setelan asal TIDAK dikembalikan; pulihkan manual dari radio_at_start/antennas_before (juga di logcat KNBench).");put(data,"restore",r);put(data,"restore_ok",false);Log.w(TAG,"pulih butir "+item+" run="+run+" GAGAL: init ulang gagal");return;}
-        }
         if(regionTouched){try{boolean set=s.setFrequencyMode(regionBefore);int rb=s.getFrequencyMode();ok&=set&&rb==regionBefore;put(r,"region",Json.obj("to",regionBefore,"ok",set,"readback",rb));}catch(Throwable e){ok=false;put(r,"region_error",err(e));}}
         if(gen2Touched&&gen2Before!=null){
             try{Gen2Entity g=s.getGen2();boolean set=false;
@@ -295,9 +314,12 @@ final class Bench {
     }
 
     /** Jejak callback satu putaran: waktu callback terakhir & jumlah callback sesudah stop (sisa buffer SDK). */
-    private static final class Tap{final AtomicLong last=new AtomicLong(),late=new AtomicLong();volatile long stopAt=Long.MAX_VALUE;void hit(){long now=SystemClock.elapsedRealtime();last.set(now);if(now>=stopAt)late.incrementAndGet();}}
+    private static final class Tap{final AtomicLong last=new AtomicLong(),late=new AtomicLong(),hits=new AtomicLong();volatile long stopAt=Long.MAX_VALUE;void hit(){long now=SystemClock.elapsedRealtime();last.set(now);hits.incrementAndGet();if(now>=stopAt)late.incrementAndGet();}}
     private static final class Read{String epc,ant,rssi;int count,phase;float freq;long ts,wall;}
-    /** RB-07/RL-01: stopInventory() selalu true (SDK) → berhenti dibuktikan callback sunyi ≥ 1 dtk (maks 3 dtk); gagal → free() (RF mati), butir gagal. */
+    /**
+     * RB-07/RL-01: stopInventory() selalu true (SDK) → tunggu callback sunyi ≥ 1 dtk (maks 3 dtk); lewat → free() (RF mati),
+     * butir gagal. Sunyi tanpa callback sama sekali BUKAN bukti berhenti (tanpa tag) — dicatat "tidak terbukti".
+     */
     private void stopAndWait(RFIDWithUHFA4 s,Tap tap,JSONObject round) throws Exception{
         tap.stopAt=SystemClock.elapsedRealtime();
         s.stopInventory();
@@ -308,7 +330,8 @@ final class Bench {
             if(st==CallbackSilence.State.WAIT){SystemClock.sleep(50);continue;}
             long last=tap.last.get();
             put(round,"stop_to_quiet_ms",now-tap.stopAt);put(round,"callbacks_after_stop",tap.late.get());put(round,"last_callback_after_stop_ms",last>tap.stopAt?last-tap.stopAt:0);
-            if(st==CallbackSilence.State.QUIET){put(round,"stop_confirmed","tanpa callback "+quiet.quietMs+" ms");return;}
+            put(round,"callbacks_in_round",tap.hits.get());
+            if(st==CallbackSilence.State.QUIET){put(round,"stop_confirmed",CallbackSilence.stopProven(st,tap.hits.get())?"terbukti: callback berhenti "+quiet.quietMs+" ms":"tidak terbukti (tanpa tag/callback di putaran ini; modul di-free sebelum pemulihan)");return;}
             try{s.free();}catch(Throwable ignored){/* RF mati */}
             freed=true;put(round,"stop_confirmed",false);
             throw new Exception("Callback masih datang "+quiet.maxMs+" ms setelah stopInventory() — modul di-free (RF mati), butir gagal.");
@@ -317,7 +340,7 @@ final class Bench {
     private List<Read> inventory(RFIDWithUHFA4 s,long ms,InventoryParameter param,JSONObject round) throws Exception{
         List<Read> out=Collections.synchronizedList(new ArrayList<>());Tap tap=new Tap();
         s.setInventoryCallback(t->{try{tap.hit();if(t!=null&&out.size()<20000){Read r=new Read();r.epc=t.getEPC();r.ant=t.getAnt();r.rssi=t.getRssi();r.count=t.getCount();r.phase=t.getPhase();r.freq=t.getFrequencyPoint();r.ts=t.getTimestamp();r.wall=System.currentTimeMillis();out.add(r);}}catch(Throwable ignored){/* jangan lempar ke thread SDK */}});
-        boolean started=param==null?s.startInventoryTag():s.startInventoryTag(param);if(!started)throw new Exception("startInventoryTag gagal");
+        start(s,param);
         SystemClock.sleep(ms);
         stopAndWait(s,tap,round);
         synchronized(out){return new ArrayList<>(out);}
@@ -325,7 +348,7 @@ final class Bench {
 
     // ------------------------------------------------------------------ butir
     private void portFormat(RFIDWithUHFA4 s,int item,JSONObject o,Progress p,JSONObject data) throws Exception{
-        Set<Integer> ports=prepare(s,selection(o),ignore(o),cap(o),true,data,p);
+        Set<Integer> ports=prepare(s,selection(o),ignore(o),cap(o),true,confirmed(o),data,p);
         p.update("Membaca 5 dtk pada port "+BenchPorts.join(ports)+" ("+cap(o)+" dBm)…");
         JSONObject round=new JSONObject();List<Read> reads=inventory(s,5000,null,round);
         put(data,"round",round);put(data,"reads",reads.size());put(data,"no_reads",reads.isEmpty());
@@ -338,8 +361,8 @@ final class Bench {
         put(data,"question",item==1?"Apakah port fisik "+BenchPorts.join(ports)+" sesuai string? 1-based? (pindahkan antena antar-port HANYA saat uji berhenti; ulangi per port)":"Apakah RSSI selalu negatif dBm? Seberapa sering N/A?");
     }
     private void countPhase(RFIDWithUHFA4 s,JSONObject o,Progress p,JSONObject data) throws Exception{
-        prepare(s,selection(o),ignore(o),cap(o),true,data,p);
-        session0(s,data,p);
+        prepare(s,selection(o),ignore(o),cap(o),true,confirmed(o),data,p);
+        if(BenchPlan.needsSession0(item))session0(s,data,p);
         p.update("Putaran 1/2: 5 dtk bawaan…");
         JSONObject r1=new JSONObject();put(data,"default",stats(inventory(s,5000,null,r1),r1));
         p.update("Putaran 2/2: 5 dtk phase + frequency point…");
@@ -388,11 +411,13 @@ final class Bench {
                 int port=BenchPorts.first(selection(o));
                 Set<Integer> one=new TreeSet<>();if(port>0)one.add(port);
                 put(data,"band_port",port);
-                prepare(s,one,ignore(o),cap(o),true,data,p);
+                prepare(s,one,ignore(o),cap(o),true,confirmed(o),data,p);
                 p.update("Set region "+want+" + baca-balik…");
                 regionBefore=before;regionTouched=true;
                 boolean set=s.setFrequencyMode(want);int after=s.getFrequencyMode();boolean accepted=set&&after==want;
                 put(data,"set_ok",set);put(data,"region_after",after);put(data,"accepted",accepted);
+                JSONObject active=data.optJSONObject("radio_active");
+                if(active!=null&&accepted){put(active,"region_before_set",active.opt("region"));put(active,"region",after);put(active,"region_note","region selama bukti pita = region_after (set butir 5)");}
                 if(accepted){
                     p.update("Bukti pita: inventory 2 dtk di port "+port+" ("+cap(o)+" dBm) dengan frequency point…");
                     InventoryParameter param=new InventoryParameter();param.setResultData(new InventoryParameter.ResultData().setNeedFrequencyPoint(true));
@@ -409,7 +434,7 @@ final class Bench {
         put(data,"question","Region "+want+": frekuensi terukur seluruhnya di 920–923 MHz? ('accepted' saja tidak membuktikan pita.) Bukan 0x02 China2 920–925.");
     }
     private void powerSweep(RFIDWithUHFA4 s,JSONObject o,Progress p,JSONObject data) throws Exception{
-        Set<Integer> sel=prepare(s,selection(o),false,BenchPower.DEFAULT_DBM,false,data,p);
+        Set<Integer> sel=prepare(s,selection(o),false,BenchPower.DEFAULT_DBM,false,confirmed(o),data,p);
         List<Integer> ports=BenchPorts.sweepPorts(powerBefore,sel);
         JSONArray skipped=new JSONArray();for(int port:sel)if(!ports.contains(port))skipped.put(Json.obj("antenna",port,"original",powerBefore.get(port),"note","daya asal tidak terbaca — dilewati (tidak di-set)"));
         int[] steps={5,10,15,16,20,25,26,30,33};int total=ports.size()*steps.length,k=0;
@@ -431,12 +456,12 @@ final class Bench {
         int present=o.optInt("tags_present",-1);boolean representative=BenchStats.representative(present);
         put(data,"tags_present",present<0?null:present);put(data,"representative",representative);
         if(!representative)put(data,"representative_note","Tag di depan antena < "+BenchStats.REPRESENTATIVE_TAGS+" (atau tidak diisi) — hasil hanya uji asap, BUKAN laju muatan 50–100 roll.");
-        Set<Integer> ports=prepare(s,selection(o),ignore(o),cap(o),true,data,p);
-        session0(s,data,p);
+        Set<Integer> ports=prepare(s,selection(o),ignore(o),cap(o),true,confirmed(o),data,p);
+        if(BenchPlan.needsSession0(item))session0(s,data,p);
         // (a) callback kosong
         AtomicLong a=new AtomicLong();Set<String> seen=Collections.synchronizedSet(new HashSet<>());Tap ta=new Tap();
         s.setInventoryCallback(t->{try{ta.hit();if(t!=null){a.incrementAndGet();if(seen.size()<5000)seen.add(t.getEPC());}}catch(Throwable ignored){/* jangan lempar ke thread SDK */}});
-        p.update("Putaran (a) callback kosong 10 dtk (port "+BenchPorts.join(ports)+")…");if(!s.startInventoryTag())throw new Exception("startInventoryTag gagal");SystemClock.sleep(10000);
+        p.update("Putaran (a) callback kosong 10 dtk (port "+BenchPorts.join(ports)+")…");start(s,null);SystemClock.sleep(10000);
         JSONObject ra=new JSONObject();stopAndWait(s,ta,ra);
         put(data,"a_empty_callback",Json.obj("reads",a.get(),"reads_per_s",a.get()/10.0,"distinct_tags",seen.size(),"round",ra));
         // (b) SQLite per bacaan (pola 0.4) di DB sementara
@@ -446,14 +471,14 @@ final class Bench {
             d.execSQL("CREATE TABLE r(epc TEXT,ant TEXT,rssi TEXT)");
             AtomicLong b=new AtomicLong(),nanos=new AtomicLong(),maxNanos=new AtomicLong();Tap tb=new Tap();
             s.setInventoryCallback(t->{try{tb.hit();if(t!=null){long t0=System.nanoTime();synchronized(d){if(d.isOpen())d.execSQL("INSERT INTO r VALUES(?,?,?)",new Object[]{t.getEPC(),t.getAnt(),t.getRssi()});}long dt=System.nanoTime()-t0;b.incrementAndGet();nanos.addAndGet(dt);maxNanos.accumulateAndGet(dt,Math::max);}}catch(Throwable ignored){/* jangan lempar ke thread SDK */}});
-            p.update("Putaran (b) SQLite per bacaan 10 dtk…");if(!s.startInventoryTag())throw new Exception("startInventoryTag gagal");SystemClock.sleep(10000);
+            p.update("Putaran (b) SQLite per bacaan 10 dtk…");start(s,null);SystemClock.sleep(10000);
             JSONObject rb=new JSONObject();stopAndWait(s,tb,rb);
             put(data,"b_sqlite_per_read",Json.obj("reads",b.get(),"reads_per_s",b.get()/10.0,"insert_avg_us",b.get()==0?0:nanos.get()/b.get()/1000,"insert_max_us",maxNanos.get()/1000,"round",rb));
         }finally{synchronized(d){d.close();}ctx.deleteDatabase(name);}
         // (c) antrean RAM agent 0.5
         ReadQueue<RawRead> q=new ReadQueue<>(20000);Tap tc=new Tap();
         s.setInventoryCallback(t->{try{tc.hit();if(t!=null)q.offer(new RawRead(t.getEPC(),t.getTid(),t.getAnt(),t.getRssi(),SystemClock.elapsedRealtimeNanos(),System.currentTimeMillis()));}catch(Throwable ignored){/* jangan lempar ke thread SDK */}});
-        p.update("Putaran (c) antrean RAM 0.5 10 dtk…");if(!s.startInventoryTag())throw new Exception("startInventoryTag gagal");
+        p.update("Putaran (c) antrean RAM 0.5 10 dtk…");start(s,null);
         long drained=0;long end=SystemClock.elapsedRealtime()+10000;List<RawRead> buf=new ArrayList<>();
         while(SystemClock.elapsedRealtime()<end){buf.clear();drained+=q.drainTo(buf,20000);SystemClock.sleep(20);}
         JSONObject rc=new JSONObject();stopAndWait(s,tc,rc);buf.clear();drained+=q.drainTo(buf,20000);
@@ -475,10 +500,10 @@ final class Bench {
         if(sel.isEmpty())put(data,"timing_inventory_on_skipped","Tidak ada port terpilih — pengukuran saat inventory menyala dilewati (tidak memancar).");
         else{
             boolean ready;
-            try{prepare(s,sel,ignore(o),cap(o),true,data,p);ready=true;}catch(Refused r){put(data,"timing_inventory_on_skipped",r.getMessage());ready=false;}
+            try{prepare(s,sel,ignore(o),cap(o),true,confirmed(o),data,p);ready=true;}catch(Refused r){put(data,"timing_inventory_on_skipped",r.getMessage());ready=false;}
             if(ready){
                 Tap tap=new Tap();s.setInventoryCallback(t->tap.hit());
-                if(s.startInventoryTag()){p.update("Mengukur inputStatus() — inventory menyala (port "+BenchPorts.join(sel)+")…");put(data,"timing_inventory_on",timing(s,200));JSONObject round=new JSONObject();stopAndWait(s,tap,round);put(data,"timing_inventory_on_round",round);}
+                if(tryStart(s,null)){p.update("Mengukur inputStatus() — inventory menyala (port "+BenchPorts.join(sel)+")…");put(data,"timing_inventory_on",timing(s,200));JSONObject round=new JSONObject();stopAndWait(s,tap,round);put(data,"timing_inventory_on_round",round);}
                 else put(data,"timing_inventory_on_skipped","startInventoryTag gagal");
             }
         }
@@ -496,8 +521,10 @@ final class Bench {
         p.update("Memeriksa layanan bawaan sebelum init() (properti, paket, port)…");
         put(data,"before",new Reader(false).builtinCheck(ctx,ports));
         String boot=bootId(ctx);long inits=initsSinceBoot(boot);
-        put(data,"boot",Json.obj("boot_id",boot,"uptime_s",SystemClock.elapsedRealtime()/1000));put(data,"bench_inits_since_boot",inits);put(data,"contaminated",inits>0);
-        put(data,"contamination_note",inits>0?"init() uji meja sudah dipanggil "+inits+"× sejak boot ini — layanan bawaan mungkin sudah dimatikan efek samping init(). Reboot lalu jalankan butir 9 PERTAMA."
+        boolean reliable=BenchPlan.reliableBootId(boot);Boolean contaminated=BenchPlan.contaminated(inits,reliable);
+        put(data,"boot",Json.obj("boot_id",boot,"boot_id_reliable",reliable,"uptime_s",SystemClock.elapsedRealtime()/1000));put(data,"bench_inits_since_boot",inits);put(data,"contaminated",contaminated);
+        put(data,"contamination_note",contaminated==null?"Identitas boot tidak andal (cadangan jam dinding) — jumlah init() sejak boot TIDAK diketahui; anggap tercemar kecuali U300 baru di-reboot dan butir 9 dijalankan pertama."
+            :contaminated?"init() uji meja sudah dipanggil "+inits+"× sejak boot ini — layanan bawaan mungkin sudah dimatikan efek samping init(). Reboot lalu jalankan butir 9 PERTAMA."
             :"Belum ada init() uji meja sejak boot ini. init() oleh layanan agent TIDAK terhitung di sini — pastikan layanan agent tidak dimulai sejak boot.");
         p.update("init() SDK (bisa ±2 dtk bila layanan bawaan aktif)…");
         RFIDWithUHFA4 s=RFIDWithUHFA4.getInstance();countInit();
@@ -522,7 +549,7 @@ final class Bench {
         if(BenchPlan.usesPorts(item)&&(tx||item==6)){
             Set<Integer> use=sel;if(item==5){use=new TreeSet<>();int first=BenchPorts.first(sel);if(first>0)use.add(first);}
             put(d,"connect_state",BenchPorts.json(simConnected()));put(d,"ports_selected",BenchPorts.array(use));
-            String refusal=BenchPorts.refusal(use,simConnected(),ignore(o),tx);
+            String refusal=BenchPorts.refusal(use,simConnected(),ignore(o),tx,confirmed(o));
             if(refusal!=null){if(item==8)put(d,"timing_inventory_on_skipped",refusal);else throw new Refused(refusal);}
             else if(tx){Map<Integer,Integer> pw=new TreeMap<>();for(int port:use)pw.put(port,cap(o));put(d,"bench_power_dbm",cap(o));put(d,"radio_active",Json.obj("region",63,"ports",BenchPorts.array(use),"power_dbm",BenchPorts.json(pw)));}
             put(d,"restore",Json.obj("note","simulasi — tidak ada setelan nyata"));put(d,"restore_ok",true);

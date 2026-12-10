@@ -103,8 +103,8 @@ public final class MainActivity extends Activity {
         button("Pemulihan koneksi / kontrak",()->authorize(()->new AlertDialog.Builder(this).setTitle("Coba ulang setelah perbaikan")
             .setMessage("Periksa dan perbaiki penyebab di ERP terlebih dahulu. Tindakan ini mengambil ulang konfigurasi dan mengirim ulang request dengan ID asli. Tidak menghapus bukti, tidak mengubah keputusan ERP, dan tidak memberi izin keluar. Jika masalah belum diperbaiki, blok akan muncul kembali.")
             .setPositiveButton("Periksa & coba ulang",(d,w)->{if(AgentService.active!=null)AgentService.active.retryAfterRepair();else message("Mulai layanan terlebih dahulu.");}).setNegativeButton("Batal",null).show()));
-        button("Ubah PIN pemeliharaan",()->authorize(this::changePin));
-        button("Sesi pemeliharaan (durasi / kunci sekarang)",()->authorize(this::sessionSettings));
+        button("Ubah PIN pemeliharaan",()->authorize(this::changePin,true));
+        button("Sesi pemeliharaan (durasi / kunci sekarang)",()->authorize(this::sessionSettings,true));
         button("Histori lintasan & diagnosis",()->authorize(this::history));
         button("Ekspor diagnosis JSON",()->authorize(()->createDocument("application/json","KN-U300-diagnostic.json",10,"Gunakan adb (dokumen 01 §D) untuk mengambil data.")));
         button("Ekspor seluruh antrean & histori",()->authorize(()->{if(AgentService.active!=null){message("Hentikan layanan sebelum membuat snapshot lengkap. Tidak ada data yang dihapus.");return;}createDocument("application/octet-stream","KN-U300-snapshot.jsonl",11,"Gunakan adb (dokumen 01 §D) untuk mengambil data.");}));
@@ -129,21 +129,38 @@ public final class MainActivity extends Activity {
         text("Produksi: persetujuan supervisor dilakukan di ERP. Device key tidak dapat menyetujui atau mengubah stok.");
     }
     // ------------------------------------------------------------ PIN & sesi pemeliharaan (RB-04, RL-04)
-    /** Pengaturan lokal perangkat (mode & sesi uji meja, durasi sesi pemeliharaan): tabel state production-v1.db. */
-    private String localGet(String key,String def){try(Journal j=new Journal(this,false)){return j.state(key,def);}}
-    private void localSet(String key,String value){try(Journal j=new Journal(this,false)){j.setState(key,value);}}
-    private int sessionMinutes(){int m=minutesCache;if(m<0){m=MaintenanceSession.minutes(localGet("maintenance_session_min",String.valueOf(MaintenanceSession.DEFAULT_MINUTES)));minutesCache=m;}return m;}
+    /**
+     * Pengaturan lokal perangkat (mode, sesi & konfirmasi status port uji meja; durasi sesi pemeliharaan): tabel state
+     * production-v1.db. Hanya dipanggil dari thread pekerja (review M-8).
+     */
+    private String localGet(String key,String def){try(Journal j=new Journal(getApplicationContext(),false)){return j.state(key,def);}}
+    private void localSet(String key,String value){try(Journal j=new Journal(getApplicationContext(),false)){j.setState(key,value);}}
+    private interface Work<T>{T run() throws Exception;}
+    private interface Done<T>{void accept(T value);}
+    /** SQLite di thread pekerja; hasil diteruskan ke thread UI bila aktivitas masih hidup. */
+    private <T> void background(String name,Work<T> work,Done<T> done){
+        new Thread(()->{T value=null;String fail=null;
+            try{value=work.run();}catch(Throwable e){fail=e.getClass().getSimpleName()+": "+e.getMessage();}
+            final T v=value;final String f=fail;
+            runOnUiThread(()->{if(isDestroyed())return;if(f!=null)message("Pengaturan lokal gagal dibaca/disimpan: "+f);else done.accept(v);});
+        },name).start();
+    }
+    /** Durasi sesi (menit) dibaca di thread pekerja PIN; sebelum terbaca (minutesCache &lt; 0) sesi pasti belum pernah dimulai. */
+    private int loadSessionMinutes(){int m=MaintenanceSession.minutes(localGet("maintenance_session_min",String.valueOf(MaintenanceSession.DEFAULT_MINUTES)));minutesCache=m;return m;}
     /**
      * RL-04: kunci 60 dtk sudah habis → pin_fails direset (kunci SharedPreferences "provision" milik Provision; dipanggil
-     * dari thread pekerja PIN sebelum checkPin, commit sinkron agar urutan tulis terjamin).
+     * dari thread pekerja PIN sebelum checkPin, commit sinkron agar urutan tulis terjamin). Pindah ke Provision di Tugas 2.
      */
     @android.annotation.SuppressLint("ApplySharedPref")
     private void resetExpiredLock(){SharedPreferences p=getSharedPreferences("provision",0);if(MaintenanceSession.lockExpired(p.getLong("locked_until",0),System.currentTimeMillis()))p.edit().putInt("pin_fails",0).putLong("locked_until",0).commit();}
-    private void authorize(Runnable action){
-        if(SESSION.touch(SystemClock.elapsedRealtime(),sessionMinutes())){action.run();return;}
+    private void authorize(Runnable action){authorize(action,false);}
+    /** @param requirePin PIN wajib walau sesi pemeliharaan aktif (ubah PIN, ubah durasi sesi) — review M-1. */
+    private void authorize(Runnable action,boolean requirePin){
+        int cached=minutesCache;
+        if(!requirePin&&cached>0&&SESSION.touch(SystemClock.elapsedRealtime(),cached)){action.run();return;}
         boolean first=!provision.hasPin();
         LinearLayout form=vertical();
-        EditText pin=pinField(form,first?"PIN baru 6–12 angka":"PIN pemeliharaan");
+        EditText pin=pinField(form,first?"PIN baru 6–12 angka":requirePin?"PIN pemeliharaan saat ini":"PIN pemeliharaan");
         pad(form,pin);
         TextView error=errorText(form);
         AlertDialog d=new AlertDialog.Builder(this).setTitle(first?"Buat PIN pemeliharaan pertama":"Otorisasi lokal").setView(scroll(form)).setPositiveButton(first?"Simpan":"Lanjut",null).setNegativeButton("Batal",null).show();
@@ -151,13 +168,15 @@ public final class MainActivity extends Activity {
             if(pinChecking)return;
             pinChecking=true;v.setEnabled(false);error.setText(R.string.pin_checking);
             String value=pin.getText().toString();
-            // PBKDF2 120k iterasi di thread pekerja, bukan di thread UI.
-            new Thread(()->{String fail=null;
-                try{if(first)provision.setPin(value);else{resetExpiredLock();if(!provision.checkPin(value))fail="PIN salah atau terkunci sementara (1 menit) setelah 5 percobaan.";}}
+            // PBKDF2 120k iterasi + baca durasi sesi di thread pekerja, bukan di thread UI.
+            new Thread(()->{String fail=null;int minutes=MaintenanceSession.DEFAULT_MINUTES;
+                try{if(first)provision.setPin(value);else{resetExpiredLock();if(!provision.checkPin(value))fail="PIN salah atau terkunci sementara (1 menit) setelah 5 percobaan.";}
+                    if(fail==null)minutes=loadSessionMinutes();}
                 catch(Exception e){fail=first&&e.getMessage()!=null?e.getMessage():"Tidak dapat memeriksa PIN.";}
                 finally{pinChecking=false;}
-                final String f=fail;
-                runOnUiThread(()->{if(isDestroyed())return;if(f==null){SESSION.grant(SystemClock.elapsedRealtime(),sessionMinutes());d.dismiss();action.run();}else{v.setEnabled(true);showError(error,f);}});
+                final String f=fail;final int m=minutes;
+                // Dialog dibatalkan selama pemeriksaan → tindakan TIDAK dijalankan dan sesi tidak dimulai.
+                runOnUiThread(()->{if(isDestroyed()||!d.isShowing())return;if(f==null){SESSION.grant(SystemClock.elapsedRealtime(),m);d.dismiss();action.run();}else{v.setEnabled(true);showError(error,f);}});
             },"kn-pin").start();
         });
     }
@@ -167,22 +186,24 @@ public final class MainActivity extends Activity {
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             v.setEnabled(false);error.setText(R.string.pin_checking);String value=pin.getText().toString();
             new Thread(()->{String fail=null;try{provision.setPin(value);}catch(Exception e){fail=e.getMessage()==null?"PIN gagal disimpan.":e.getMessage();}
-                final String f=fail;runOnUiThread(()->{if(isDestroyed())return;if(f==null){d.dismiss();message("PIN diperbarui.");}else{v.setEnabled(true);showError(error,f);}});
+                final String f=fail;runOnUiThread(()->{if(isDestroyed())return;if(f==null){if(d.isShowing())d.dismiss();message("PIN diperbarui.");}else{v.setEnabled(true);showError(error,f);}});
             },"kn-pin").start();
         });
     }
     private void sessionSettings(){
         LinearLayout form=vertical();
+        int current=minutesCache<0?MaintenanceSession.DEFAULT_MINUTES:minutesCache;
         long left=SESSION.remainingMs(SystemClock.elapsedRealtime());
-        addText(form,getString(R.string.session_info,sessionMinutes(),(int)((left+59_999)/60_000)));
-        EditText minutes=numberField(form,getString(R.string.session_hint),String.valueOf(sessionMinutes()),2);
+        addText(form,getString(R.string.session_info,current,(int)((left+59_999)/60_000)));
+        EditText minutes=numberField(form,getString(R.string.session_hint),String.valueOf(current),2);
         pad(form,minutes);TextView error=errorText(form);
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Sesi pemeliharaan").setView(scroll(form)).setPositiveButton("Simpan",null)
             .setNeutralButton("Kunci sekarang",(x,w)->{SESSION.end();message("Sesi pemeliharaan diakhiri; tindakan berikutnya meminta PIN.");}).setNegativeButton("Batal",null).show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            try{int m=MaintenanceSession.parseMinutes(minutes.getText().toString());localSet("maintenance_session_min",String.valueOf(m));minutesCache=m;if(m==0)SESSION.end();d.dismiss();
-                message(m==0?"PIN diminta setiap tindakan.":"Sesi pemeliharaan "+m+" menit sejak tindakan terakhir.");}
-            catch(IllegalArgumentException e){showError(error,e.getMessage());}
+            int m;try{m=MaintenanceSession.parseMinutes(minutes.getText().toString());}catch(IllegalArgumentException e){showError(error,e.getMessage());return;}
+            d.dismiss();
+            background("kn-session",()->{localSet("maintenance_session_min",String.valueOf(m));return m;},saved->{minutesCache=saved;if(saved==0)SESSION.end();
+                message(saved==0?"PIN diminta setiap tindakan.":"Sesi pemeliharaan "+saved+" menit sejak tindakan terakhir.");});
         });
     }
     private void settings(){
@@ -203,20 +224,27 @@ public final class MainActivity extends Activity {
         try{startActivityForResult(i,req);}catch(ActivityNotFoundException|SecurityException e){message("Pemilih berkas Android tidak tersedia di perangkat ini. "+fallback);}
     }
     // ------------------------------------------------------------ uji meja K-RFID-03
-    /** RB-03: mode uji meja dipilih di menu uji meja, terpisah dari provisioning agent. Bawaan SIMULASI (tidak memancar). */
-    private boolean benchDevice(){return "perangkat".equals(localGet("bench_mode","simulasi"));}
-    /** RB-10: run id bertahan sampai operator memulai sesi baru. */
-    private String benchRun(){String run=localGet("bench_run","");if(run.isEmpty()){run=newRunId();localSet("bench_run",run);}return run;}
     private static String newRunId(){return java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString();}
+    /** Status menu uji meja, dibaca di thread pekerja (review M-8). */
+    private static final class BenchState{boolean device;String run;final Set<Integer> done=new TreeSet<>();}
+    /** RB-03: mode dipilih di menu uji meja (bawaan SIMULASI); RB-10: run id bertahan sampai sesi baru. */
+    private BenchState loadBenchState(){
+        BenchState st=new BenchState();
+        st.device="perangkat".equals(localGet("bench_mode","simulasi"));
+        String run=localGet("bench_run","");if(run.isEmpty()){run=newRunId();localSet("bench_run",run);}st.run=run;
+        try(Journal j=new Journal(getApplicationContext(),!st.device)){for(org.json.JSONObject r:j.rows("SELECT DISTINCT item FROM bench WHERE run=? AND body LIKE ?",run,"%\"kind\":\"hasil_otomatis\"%"))st.done.add(r.optInt("item"));}
+        return st;
+    }
     private void bench(){
         if(AgentService.active!=null){message("Hentikan layanan agent dulu: uji meja memakai modul UHF secara eksklusif.");return;}
         if(benchRunning){message("Uji meja sedang berjalan.");return;}
-        boolean device=benchDevice();String run=benchRun();
-        Set<Integer> done=new TreeSet<>();
-        try(Journal j=new Journal(this,!device)){for(org.json.JSONObject r:j.rows("SELECT DISTINCT item FROM bench WHERE run=? AND body LIKE ?",run,"%\"kind\":\"hasil_otomatis\"%"))done.add(r.optInt("item"));}
+        background("kn-bench-menu",this::loadBenchState,this::benchMenu);
+    }
+    private void benchMenu(BenchState st){
+        boolean device=st.device;String run=st.run;
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
         labels.add(getString(device?R.string.bench_mode_device:R.string.bench_mode_sim));actions.add(()->benchMode(device));
-        for(int i=0;i<BenchPlan.ORDER.length;i++){int item=BenchPlan.ORDER[i];labels.add(getString(R.string.bench_step,i+1,Bench.TITLES[item-1])+(done.contains(item)?getString(R.string.bench_done):""));actions.add(()->benchItem(item,run));}
+        for(int i=0;i<BenchPlan.ORDER.length;i++){int item=BenchPlan.ORDER[i];labels.add(getString(R.string.bench_step,i+1,Bench.TITLES[item-1])+(st.done.contains(item)?getString(R.string.bench_done):""));actions.add(()->benchItem(item,run,device));}
         labels.add("Catat pengamatan operator untuk satu butir");actions.add(()->benchNote(run,device));
         labels.add("Lihat hasil terakhir");actions.add(()->benchLatest(device));
         labels.add("Ekspor seluruh hasil uji meja (JSON)");actions.add(()->benchExport(run,device));
@@ -224,42 +252,46 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setCustomTitle(banner(device,getString(R.string.bench_menu_title,run))).setItems(labels.toArray(new String[0]),(d,w)->actions.get(w).run()).setNegativeButton("Tutup",null).show();
     }
     private void benchMode(boolean device){
-        if(device){localSet("bench_mode","simulasi");bench();return;}
+        if(device){background("kn-bench-mode",()->{localSet("bench_mode","simulasi");return Boolean.TRUE;},x->bench());return;}
         new AlertDialog.Builder(this).setCustomTitle(banner(true,"Ganti uji meja ke mode PERANGKAT?")).setMessage(R.string.bench_mode_confirm)
-            .setPositiveButton("Ya, PERANGKAT",(d,w)->{localSet("bench_mode","perangkat");bench();}).setNegativeButton("Batal",null).show();
+            .setPositiveButton("Ya, PERANGKAT",(d,w)->background("kn-bench-mode",()->{localSet("bench_mode","perangkat");return Boolean.TRUE;},x->bench())).setNegativeButton("Batal",null).show();
     }
     private void benchNewRun(){
-        new AlertDialog.Builder(this).setMessage("Mulai sesi uji meja baru? Hasil lama tetap tersimpan; butir berikutnya memakai run id baru.")
-            .setPositiveButton("Mulai sesi baru",(d,w)->{String run=newRunId();localSet("bench_run",run);message("Sesi uji meja baru: "+run);}).setNegativeButton("Batal",null).show();
+        new AlertDialog.Builder(this).setMessage("Mulai sesi uji meja baru? Hasil lama tetap tersimpan; butir berikutnya memakai run id baru. Status port 'terdeteksi' harus dicocokkan ulang dengan kabel di sesi baru.")
+            .setPositiveButton("Mulai sesi baru",(d,w)->{String run=newRunId();background("kn-bench-run",()->{localSet("bench_run",run);return run;},r->message("Sesi uji meja baru: "+r));}).setNegativeButton("Batal",null).show();
     }
-    /** Butir dengan pilihan port: status port dibaca dulu (init SDK, tidak memancar) agar dialog bisa mencentang hanya port tersambung. */
-    private void benchItem(int item,String run){
-        boolean device=benchDevice();
-        if(!BenchPlan.usesPorts(item)){benchItemDialog(item,run,device,null);return;}
+    /**
+     * Butir dengan pilihan port: status port dibaca dulu (init SDK, tidak memancar) + apakah status "terdeteksi" sudah
+     * dicocokkan dengan kabel nyata di sesi ini (review I-1: sebelum itu tidak ada port yang dicentang otomatis).
+     */
+    private void benchItem(int item,String run,boolean device){
+        if(!BenchPlan.usesPorts(item)){benchItemDialog(item,run,device,null,false);return;}
         if(AgentService.active!=null||benchRunning){message("Layanan agent aktif atau uji lain berjalan.");return;}
         benchRunning=true;
         ProgressDialogLite progress=new ProgressDialogLite(this,banner(device,Bench.TITLES[item-1]),getString(R.string.bench_probe));
-        new Thread(()->{org.json.JSONObject probe;
+        new Thread(()->{org.json.JSONObject probe;boolean confirmed=false;
+            try{confirmed=BenchPorts.confirmed(localGet("bench_connect_confirmed",""),run);}catch(Throwable ignored){/* belum dikonfirmasi */}
             try(Journal j=new Journal(getApplicationContext(),!device)){probe=new Bench(getApplicationContext(),j,!device,run).probe();}
             catch(Throwable e){probe=Json.obj("error",e.getClass().getSimpleName()+": "+e.getMessage());}
             finally{benchRunning=false;}
-            final org.json.JSONObject result=probe;
-            runOnUiThread(()->{progress.dismiss();if(!isDestroyed())benchItemDialog(item,run,device,result);});
+            final org.json.JSONObject result=probe;final boolean ok=confirmed;
+            runOnUiThread(()->{progress.dismiss();if(!isDestroyed())benchItemDialog(item,run,device,result,ok);});
         },"kn-bench").start();
     }
-    private void benchItemDialog(int item,String run,boolean device,org.json.JSONObject probe){
+    private void benchItemDialog(int item,String run,boolean device,org.json.JSONObject probe,boolean confirmed){
         LinearLayout form=vertical();
         addText(form,Bench.INSTRUCTIONS[item-1]);
         boolean usesPorts=BenchPlan.usesPorts(item);
         Map<Integer,Boolean> connected=new TreeMap<>();Map<Integer,CheckBox> boxes=new TreeMap<>();
-        CheckBox ignore=null,option=null;EditText power=null,region=null,tags=null;
+        CheckBox ignore=null,option=null,confirm=null;EditText power=null,region=null,tags=null;
         if(usesPorts){
             org.json.JSONObject pr=probe==null?new org.json.JSONObject():probe;
             connected.putAll(BenchPorts.flags(pr.optJSONObject("connected")));
             Map<Integer,Integer> now=BenchPorts.values(pr.optJSONObject("power"));
             List<Integer> candidates=BenchPorts.candidates(connected,now,8);
-            Set<Integer> pre=BenchPorts.preselected(connected,candidates);
+            Set<Integer> pre=BenchPorts.preselected(connected,candidates,confirmed);
             addText(form,getString(item==6?R.string.bench_ports_sweep:item==5?R.string.bench_ports_band:item==8?R.string.bench_ports_gpio:R.string.bench_ports_tx));
+            addText(form,getString(R.string.bench_ports_sdk_note)).setTypeface(Typeface.DEFAULT_BOLD);
             String unread=pr.optString("error",pr.optString("connect_state_error",""));
             if(!unread.isEmpty())errorText(form).setText(getString(R.string.bench_ports_unread,unread));
             for(int p:candidates){
@@ -268,6 +300,7 @@ public final class MainActivity extends Activity {
                 c.setText(getString(R.string.bench_port_label,p,getString(con==null?R.string.bench_port_unknown:con?R.string.bench_port_connected:R.string.bench_port_missing),dbm==null||dbm<0?"?":String.valueOf(dbm)));
                 c.setChecked(pre.contains(p));form.addView(c);boxes.put(p,c);
             }
+            if(confirmed)addText(form,getString(R.string.bench_confirmed_session));else confirm=checkbox(form,R.string.bench_confirm_connect);
             if(item!=6){ignore=checkbox(form,R.string.bench_ignore_connect);power=numberField(form,getString(R.string.bench_power_hint),String.valueOf(BenchPower.DEFAULT_DBM),2);}
         }
         if(item==4)option=checkbox(form,R.string.bench_apply_profile);
@@ -277,7 +310,7 @@ public final class MainActivity extends Activity {
         List<EditText> numbers=new ArrayList<>();for(EditText e:new EditText[]{power,region,tags})if(e!=null)numbers.add(e);
         if(!numbers.isEmpty())pad(form,numbers.toArray(new EditText[0]));
         TextView error=errorText(form);
-        final CheckBox fIgnore=ignore,fOption=option;final EditText fPower=power,fRegion=region,fTags=tags;
+        final CheckBox fIgnore=ignore,fOption=option,fConfirm=confirm;final EditText fPower=power,fRegion=region,fTags=tags;
         AlertDialog d=new AlertDialog.Builder(this).setCustomTitle(banner(device,Bench.TITLES[item-1])).setView(scroll(form)).setPositiveButton("Jalankan",null).setNegativeButton("Batal",null).show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{
@@ -286,11 +319,12 @@ public final class MainActivity extends Activity {
                 boolean allowRegion=item==5&&fOption!=null&&fOption.isChecked();
                 boolean transmits=BenchPlan.transmits(item,allowRegion,!selected.isEmpty());
                 boolean ignoreConnect=fIgnore!=null&&fIgnore.isChecked();
+                boolean confirmedNow=confirmed||(fConfirm!=null&&fConfirm.isChecked());
                 if(usesPorts){
-                    options.put("ports",BenchPorts.array(selected)).put("ignore_connect_state",ignoreConnect).put("probe",probe==null?org.json.JSONObject.NULL:probe);
+                    options.put("ports",BenchPorts.array(selected)).put("ignore_connect_state",ignoreConnect).put("connect_state_confirmed",confirmedNow).put("probe",probe==null?org.json.JSONObject.NULL:probe);
                     if(transmits||item==6){
                         Set<Integer> use=selected;if(item==5){use=new TreeSet<>();int first=BenchPorts.first(selected);if(first>0)use.add(first);}
-                        String refusal=BenchPorts.refusal(use,connected,ignoreConnect,transmits);
+                        String refusal=BenchPorts.refusal(use,connected,ignoreConnect,transmits,confirmedNow);
                         if(refusal!=null)throw new IllegalArgumentException(item==8?refusal+" "+getString(R.string.bench_gpio_skip):refusal);
                     }
                 }
@@ -300,14 +334,15 @@ public final class MainActivity extends Activity {
                 if(item==4&&fOption.isChecked())options.put("apply_profile",true);
                 if(item==8&&fOption.isChecked())options.put("cycle_gpo",true);
                 if(AgentService.active!=null||benchRunning){showError(error,getString(R.string.bench_busy));return;}
-                d.dismiss();runBench(item,run,device,options);
+                d.dismiss();runBench(item,run,device,options,usesPorts&&!confirmed&&confirmedNow);
             }catch(IllegalArgumentException|org.json.JSONException e){showError(error,e.getMessage());}
         });
     }
-    private void runBench(int item,String run,boolean device,org.json.JSONObject options){
+    private void runBench(int item,String run,boolean device,org.json.JSONObject options,boolean storeConfirmation){
         benchRunning=true;
         ProgressDialogLite progress=new ProgressDialogLite(this,banner(device,Bench.TITLES[item-1]),getString(R.string.bench_running));
         new Thread(()->{org.json.JSONObject row;String file=null;
+            if(storeConfirmation)try{localSet("bench_connect_confirmed",run);}catch(Throwable ignored){/* ditanya lagi di dialog berikutnya */}
             try(Journal j=new Journal(getApplicationContext(),!device)){Bench b=new Bench(getApplicationContext(),j,!device,run);row=b.runItem(item,options,t->runOnUiThread(()->progress.set(t)));file=b.writeRunFile();}
             catch(Throwable e){row=Json.obj("item",item,"run",run,"mode",Bench.mode(!device),"status","gagal","error",e.getClass().getSimpleName()+": "+e.getMessage());}
             finally{benchRunning=false;}
@@ -331,8 +366,9 @@ public final class MainActivity extends Activity {
     private static String pretty(String json){try{return new org.json.JSONObject(json).toString(2);}catch(org.json.JSONException e){return json;}}
     /** RB-10: hasil tetap bisa dilihat walau dialog hasil terlewat. */
     private void benchLatest(boolean device){
-        List<org.json.JSONObject> rows;
-        try(Journal j=new Journal(this,!device)){rows=j.rows("SELECT body FROM bench ORDER BY id DESC LIMIT 30");}
+        background("kn-bench-latest",()->{try(Journal j=new Journal(getApplicationContext(),!device)){return j.rows("SELECT body FROM bench ORDER BY id DESC LIMIT 30");}},rows->benchLatestShow(device,rows));
+    }
+    private void benchLatestShow(boolean device,List<org.json.JSONObject> rows){
         if(rows.isEmpty()){message("Belum ada hasil uji meja di mode "+Bench.mode(!device)+".");return;}
         org.json.JSONObject[] bodies=new org.json.JSONObject[rows.size()];String[] labels=new String[rows.size()];
         for(int i=0;i<rows.size();i++){
@@ -400,10 +436,11 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);
         if((req==10||req==11||req==12)&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             if(exporting){message("Ekspor lain sedang berjalan.");return;}exporting=true;
-            android.net.Uri uri=data.getData();boolean sim=req==12?!benchDevice():provision.simulation();
+            android.net.Uri uri=data.getData();boolean provisionSim=provision.simulation();
             new Thread(()->{String notice;
                 try(OutputStream out=getContentResolver().openOutputStream(uri)){
                     if(out==null)throw new IOException();
+                    boolean sim=req==12?!"perangkat".equals(localGet("bench_mode","simulasi")):provisionSim;
                     if(req==11){if(AgentService.active!=null)throw new IOException("Layanan masih aktif");try(Journal j=new Journal(getApplicationContext(),sim)){j.exportSnapshot(out);}}
                     else if(req==12){try(Journal j=new Journal(getApplicationContext(),sim)){out.write(Bench.export(j,null,sim).toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}}
                     else out.write(diagnostics().getBytes(java.nio.charset.StandardCharsets.UTF_8));

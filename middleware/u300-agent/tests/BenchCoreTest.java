@@ -23,20 +23,31 @@ public class BenchCoreTest {
         check(BenchPorts.candidates(connected(1, 9), power, 8).equals(Arrays.asList(1, 2, 3, 4, 9)), "kandidat ∪ port terdeteksi tersambung");
         check(BenchPorts.candidates(new TreeMap<>(), new TreeMap<>(), 8).size() == 8, "status tak terbaca → 1..8");
         check(BenchPorts.candidates(null, null, 40).size() == 16, "fallback dijepit 16");
-        check(BenchPorts.preselected(one, BenchPorts.candidates(one, power, 8)).equals(set(1)), "pra-centang hanya isConnected()==true");
-        check(BenchPorts.preselected(new TreeMap<>(), Arrays.asList(1, 2)).isEmpty(), "status tak terbaca → tanpa pra-centang");
+        check(BenchPorts.preselected(one, BenchPorts.candidates(one, power, 8), true).equals(set(1)), "pra-centang hanya isConnected()==true (sesudah konfirmasi)");
+        check(BenchPorts.preselected(new TreeMap<>(), Arrays.asList(1, 2), true).isEmpty(), "status tak terbaca → tanpa pra-centang");
+        // review I-1: status SDK belum terbukti — true palsu (semua port "terdeteksi") tidak boleh mencentang apa pun sebelum konfirmasi
+        Map<Integer, Boolean> allTrue = connected(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
+        check(BenchPorts.preselected(allTrue, BenchPorts.candidates(allTrue, power, 8), false).isEmpty(), "belum dikonfirmasi di sesi → tidak ada pra-centang walau SDK bilang semua tersambung");
+        check(BenchPorts.preselected(one, Arrays.asList(1, 2), false).isEmpty(), "belum dikonfirmasi → kosong");
+        check(BenchPorts.confirmed("2026-12-10T05:00:00Z", "2026-12-10T05:00:00Z"), "konfirmasi berlaku di sesi yang sama");
+        check(!BenchPorts.confirmed("2026-12-10T05:00:00Z", "2026-12-10T06:00:00Z") && !BenchPorts.confirmed("", "x") && !BenchPorts.confirmed(null, "x") && !BenchPorts.confirmed("x", "") && !BenchPorts.confirmed("x", null), "sesi baru / kosong → belum dikonfirmasi");
 
         // ---- RB-01: penolakan
-        check(BenchPorts.refusal(set(), one, false, true).contains("ditolak"), "tanpa port → butir pemancar ditolak");
-        check(BenchPorts.refusal(set(), one, true, false) != null, "tanpa port → butir 6 ditolak juga");
-        check(BenchPorts.refusal(set(1), one, false, true) == null, "port tersambung → boleh");
-        String r = BenchPorts.refusal(set(1, 2), one, false, true);
+        check(BenchPorts.refusal(set(), one, false, true, true).contains("ditolak"), "tanpa port → butir pemancar ditolak");
+        check(BenchPorts.refusal(set(), one, true, false, true) != null, "tanpa port → butir 6 ditolak juga");
+        check(BenchPorts.refusal(set(1), one, false, true, true) == null, "port tersambung → boleh");
+        String r = BenchPorts.refusal(set(1, 2), one, false, true, true);
         check(r != null && r.contains("Port 2") && r.contains("50 Ω"), "port tanpa antena → ditolak dengan nama port");
-        check(BenchPorts.refusal(set(1, 2), one, true, true) == null, "abaikan status (operator memastikan) → boleh");
-        check(BenchPorts.refusal(set(2), one, false, false) == null, "butir tidak memancar (6) → port tak tersambung boleh");
-        check(BenchPorts.refusal(set(1), new TreeMap<>(), false, true) != null, "status tak terbaca → pemancar ditolak (fail-closed)");
-        check(BenchPorts.refusal(set(1), null, false, true) != null, "status null → ditolak");
-        check(BenchPorts.refusal(set(0, 17), one, true, true).contains("1..16"), "port di luar 1..16 ditolak walau diabaikan");
+        check(BenchPorts.refusal(set(1, 2), one, true, true, true) == null, "abaikan status (operator memastikan) → boleh");
+        check(BenchPorts.refusal(set(2), one, false, false, true) == null, "butir tidak memancar (6) → port tak tersambung boleh");
+        check(BenchPorts.refusal(set(1), new TreeMap<>(), false, true, true) != null, "status tak terbaca → pemancar ditolak (fail-closed)");
+        check(BenchPorts.refusal(set(1), null, false, true, true) != null, "status null → ditolak");
+        check(BenchPorts.refusal(set(0, 17), one, true, true, true).contains("1..16"), "port di luar 1..16 ditolak walau diabaikan");
+        String unconfirmed = BenchPorts.refusal(set(1), one, false, true, false);
+        check(unconfirmed != null && unconfirmed.contains("dicocokkan") && unconfirmed.contains("tidak memancar"), "pemancar tanpa konfirmasi pencocokan → ditolak");
+        check(BenchPorts.refusal(set(1), one, true, true, false) != null, "abaikan status tidak menggantikan konfirmasi pencocokan");
+        check(BenchPorts.refusal(set(2), one, false, false, false) == null, "butir tidak memancar (6) tidak butuh konfirmasi");
+        check(BenchPorts.refusal(set(), one, false, true, false).contains("Tidak ada port"), "tanpa port tetap alasan pertama");
 
         // ---- RB-01: mask setANT HANYA port terpilih + baca-balik wajib
         List<Integer> sdk = new ArrayList<>(); for (int p = 1; p <= 16; p++) sdk.add(p);
@@ -95,6 +106,27 @@ public class BenchCoreTest {
         check(q.state(10_000, 12_500, 13_000) == CallbackSilence.State.TIMEOUT, "callback masih datang 3 dtk sesudah stop → TIMEOUT");
         check(q.state(10_000, 12_100, 12_999) == CallbackSilence.State.WAIT, "callback 2,1 dtk sesudah stop, belum 3 dtk → masih tunggu");
         check(q.state(10_000, 11_900, 12_900) == CallbackSilence.State.QUIET, "sunyi tercapai tepat sebelum batas → QUIET");
+        check(CallbackSilence.stopProven(CallbackSilence.State.QUIET, 12), "sunyi sesudah callback → berhenti terbukti");
+        check(!CallbackSilence.stopProven(CallbackSilence.State.QUIET, 0), "sunyi tanpa callback (tanpa tag) → TIDAK terbukti (review I-2)");
+        check(!CallbackSilence.stopProven(CallbackSilence.State.TIMEOUT, 50) && !CallbackSilence.stopProven(CallbackSilence.State.WAIT, 5), "timeout/tunggu → tidak terbukti");
+
+        // ---- review I-2: urutan penutupan — RF di-free SEBELUM setelan asal ditulis balik
+        List<BenchTeardown.Step> t1 = BenchTeardown.plan(true, false, true);
+        check(t1.equals(Arrays.asList(BenchTeardown.Step.FREE_RF, BenchTeardown.Step.REINIT, BenchTeardown.Step.RESTORE, BenchTeardown.Step.FREE)), "inventory dimulai → free, init ulang, pulihkan, free");
+        check(t1.indexOf(BenchTeardown.Step.FREE_RF) < t1.indexOf(BenchTeardown.Step.RESTORE), "free() selalu sebelum restore bila inventory pernah dimulai");
+        check(BenchTeardown.plan(true, true, true).equals(Arrays.asList(BenchTeardown.Step.REINIT, BenchTeardown.Step.RESTORE, BenchTeardown.Step.FREE)), "sudah di-free (timeout sunyi) → tidak free dua kali, init ulang lalu pulihkan");
+        check(BenchTeardown.plan(false, false, true).equals(Arrays.asList(BenchTeardown.Step.RESTORE, BenchTeardown.Step.FREE)), "tanpa inventory (butir 6, ditolak sebelum start) → pulihkan langsung");
+        check(BenchTeardown.plan(false, false, false).equals(Collections.singletonList(BenchTeardown.Step.FREE)), "tanpa perubahan → hanya free");
+        check(BenchTeardown.plan(true, false, false).equals(Arrays.asList(BenchTeardown.Step.FREE_RF, BenchTeardown.Step.FREE)), "inventory tanpa perubahan → tetap free");
+        for (boolean inv : new boolean[]{false, true}) for (boolean fr : new boolean[]{false, true}) for (boolean ch : new boolean[]{false, true}) {
+            List<BenchTeardown.Step> pl = BenchTeardown.plan(inv, fr, ch);
+            int restore = pl.indexOf(BenchTeardown.Step.RESTORE);
+            boolean rfOffBeforeRestore = !inv || fr || (pl.contains(BenchTeardown.Step.FREE_RF) && pl.indexOf(BenchTeardown.Step.FREE_RF) < restore);
+            check(restore < 0 || rfOffBeforeRestore, "invarian: RESTORE tidak pernah saat RF mungkin menyala (" + inv + "," + fr + "," + ch + ")");
+            check(restore < 0 || !(inv || fr) || pl.indexOf(BenchTeardown.Step.REINIT) == restore - 1, "invarian: init ulang tepat sebelum restore bila modul di-free (" + inv + "," + fr + "," + ch + ")");
+            check(pl.get(pl.size() - 1) == BenchTeardown.Step.FREE && pl.indexOf(BenchTeardown.Step.FREE) == pl.size() - 1, "invarian: free() terakhir, sekali");
+            check((restore >= 0) == ch, "invarian: restore hanya bila ada perubahan");
+        }
         boolean bad = false; try { new CallbackSilence(0, 10); } catch (IllegalArgumentException e) { bad = true; }
         check(bad, "parameter sunyi tidak sah ditolak");
 
@@ -161,6 +193,11 @@ public class BenchCoreTest {
         // ---- RB-05: init() sejak boot
         check(BenchPlan.initsBefore("boot-a", "3", "boot-a") == 3, "boot sama → hitungan lanjut");
         check(BenchPlan.initsBefore("boot-a", "3", "boot-b") == 0 && BenchPlan.initsBefore(null, "3", "boot-b") == 0, "boot baru → 0");
+        check(BenchPlan.reliableBootId("0f1e2d3c-aaaa-bbbb-cccc-111122223333") && BenchPlan.reliableBootId("boot_count:12"), "boot id /proc & BOOT_COUNT andal");
+        check(!BenchPlan.reliableBootId(BenchPlan.WALL_BOOT_PREFIX + "29400000") && !BenchPlan.reliableBootId("") && !BenchPlan.reliableBootId(null), "boot id cadangan jam dinding tidak andal");
+        check(Boolean.TRUE.equals(BenchPlan.contaminated(2, true)) && Boolean.TRUE.equals(BenchPlan.contaminated(1, false)), "ada init() sebelumnya → tercemar");
+        check(Boolean.FALSE.equals(BenchPlan.contaminated(0, true)), "boot andal & 0 init → tidak tercemar");
+        check(BenchPlan.contaminated(0, false) == null, "review M-7: boot id tidak andal & 0 init → tidak diketahui (bukan 'tidak tercemar')");
         check(BenchPlan.initsBefore("boot-a", "x", "boot-a") == 0 && BenchPlan.initsBefore("boot-a", "-4", "boot-a") == 0 && BenchPlan.initsBefore("boot-a", "3", null) == 0, "hitungan rusak → 0");
 
         // ---- RB-04: papan angka 3×4

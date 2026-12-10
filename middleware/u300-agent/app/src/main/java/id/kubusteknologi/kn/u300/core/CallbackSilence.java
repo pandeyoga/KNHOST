@@ -24,6 +24,14 @@ public final class CallbackSilence {
     public static CallbackSilence standard() { return new CallbackSilence(QUIET_MS, MAX_MS); }
 
     /**
+     * Sunyi hanya membuktikan berhenti bila putaran itu memang menerima callback: tanpa tag di medan, sunyi juga terjadi
+     * saat RF masih menyala. Karena itu pemanggil tetap mem-free() modul sebelum memulihkan setelan asal.
+     */
+    public static boolean stopProven(State state, long callbacksInRound) {
+        return state == State.QUIET && callbacksInRound > 0;
+    }
+
+    /**
      * @param stoppedAt    waktu stopInventory() dipanggil
      * @param lastCallback waktu callback terakhir (0 = belum ada)
      * @param now          sekarang

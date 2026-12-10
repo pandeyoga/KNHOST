@@ -23,6 +23,9 @@
     <string name="bench_ports_sweep">Port untuk sapuan daya (tidak memancar; port tanpa daya terbaca dilewati):</string>
     <string name="bench_ports_gpio">Port untuk latensi saat inventory menyala — kosongkan semua centang untuk melewati langkah itu (tidak memancar):</string>
     <string name="bench_ports_unread">Status port tidak terbaca: %1$s. Tidak ada port yang dicentang otomatis.</string>
+    <string name="bench_ports_sdk_note">Status terdeteksi berasal dari SDK dan belum terbukti di unit ini — cocokkan dengan kabel sebelum Jalankan. Port terbuka yang tampil terdeteksi = status SDK tidak andal: jangan centang, catat di pengamatan butir 1.</string>
+    <string name="bench_confirm_connect">Status terdeteksi setiap port sudah saya cocokkan dengan kabel antena/terminator nyata (berlaku untuk sesi ini; wajib sebelum butir pemancar)</string>
+    <string name="bench_confirmed_session">Status terdeteksi sudah dicocokkan dengan kabel di sesi ini — port terdeteksi dicentang otomatis; tetap periksa sebelum Jalankan.</string>
     <string name="bench_port_label">Port %1$d — %2$s · daya saat ini %3$s dBm</string>
     <string name="bench_port_connected">antena terdeteksi</string>
     <string name="bench_port_missing">TIDAK terdeteksi</string>
@@ -34,7 +37,7 @@
     <string name="bench_gpio_skip">Kosongkan pilihan port untuk melewati pengukuran saat inventory menyala.</string>
     <string name="bench_result_title">Hasil butir %1$d (tersimpan)</string>
     <string name="bench_restore_ok">Setelan asal (region/Gen2/daya/antena) dikembalikan, baca-balik cocok.</string>
-    <string name="bench_restore_bad">PERIKSA: setelan asal BELUM pulih sepenuhnya — lihat bagian restore; jalankan butir 5 (tanpa set) dan 6 untuk memeriksa region/daya.</string>
+    <string name="bench_restore_bad">PERIKSA: setelan asal BELUM pulih sepenuhnya — lihat bagian restore. Periksa tanpa memancar: buka dialog butir 1 atau 6 (daya saat ini per port) lalu Batal; region dari butir 5 tanpa set. Bandingkan dengan logcat asal …; pulihkan dengan aplikasi demo vendor. Butir 6 sendiri menyapu daya sampai 33 dBm (tidak memancar), bukan alat periksa.</string>
     <string name="bench_file">Berkas hasil: %1$s</string>
     <string name="bench_file_failed">Berkas hasil di penyimpanan aplikasi gagal ditulis (lihat logcat KNBench)</string>
     <string name="pad_target">Papan angka (klik dengan mouse) mengisi: %1$s</string>
@@ -42,5 +45,5 @@
     <string name="session_hint">Durasi sesi pemeliharaan (menit, 0–30; 0 = PIN setiap tindakan)</string>
     <string name="session_info">Setelah PIN benar, tindakan ber-PIN tidak meminta PIN lagi sampai tidak ada tindakan selama durasi sesi. Durasi sekarang (menit): %1$d. Sisa sesi saat ini (menit): ±%2$d.</string>
     <string name="progress_elapsed">%1$s\n\nBerjalan %2$d dtk</string>
-    <string name="progress_stuck">Tidak ada kemajuan lebih dari 45 dtk. Bila macet: adb shell am force-stop id.kubusteknologi.kn.u300.agent, lalu jalankan butir 5 (tanpa set) dan 6 untuk memeriksa region/daya. Nilai asal tercatat di logcat (adb logcat -s KNBench).</string>
+    <string name="progress_stuck">Tidak ada kemajuan lebih dari 45 dtk. Bila macet: adb shell am force-stop id.kubusteknologi.kn.u300.agent. Periksa tanpa memancar: dialog butir 1 atau 6 menampilkan daya saat ini per port (lalu Batal), butir 5 tanpa set menampilkan region. Nilai asal (antena, daya, region, Gen2) ada di logcat: adb logcat -s KNBench; pulihkan dengan aplikasi demo vendor.</string>
 </resources>

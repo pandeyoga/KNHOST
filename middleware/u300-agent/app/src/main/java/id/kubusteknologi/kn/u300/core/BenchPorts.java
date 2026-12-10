@@ -37,26 +37,40 @@ public final class BenchPorts {
         return new ArrayList<>(out);
     }
 
-    /** Pra-centang: HANYA port yang {@code isConnected()==true}. */
-    public static Set<Integer> preselected(Map<Integer, Boolean> connected, Collection<Integer> candidates) {
+    /**
+     * Pra-centang: HANYA port yang {@code isConnected()==true}, dan HANYA setelah operator mencocokkan status
+     * "terdeteksi" dengan kabel nyata di sesi ini. Status SDK belum terbukti di unit: true palsu (mis. firmware mengisi
+     * 0xFF) tanpa konfirmasi akan mencentang port terbuka → sebelum konfirmasi tidak ada port yang dicentang.
+     */
+    public static Set<Integer> preselected(Map<Integer, Boolean> connected, Collection<Integer> candidates, boolean confirmedThisSession) {
         TreeSet<Integer> out = new TreeSet<>();
-        if (connected == null || candidates == null) return out;
+        if (!confirmedThisSession || connected == null || candidates == null) return out;
         for (Integer p : candidates) if (p != null && Boolean.TRUE.equals(connected.get(p))) out.add(p);
         return out;
     }
 
+    /** Konfirmasi "status terdeteksi sudah dicocokkan dengan kabel" berlaku untuk sesi (run) tempat ia dibuat. */
+    public static boolean confirmed(String confirmedRun, String run) {
+        return run != null && !run.isEmpty() && run.equals(confirmedRun);
+    }
+
     /**
      * Pemeriksaan pilihan sebelum butir berjalan (dialog) dan sekali lagi di awal butir dengan status terbaru.
+     * Butir pemancar juga butuh konfirmasi pencocokan status terdeteksi ↔ kabel nyata di sesi ini.
      *
      * @return {@code null} = boleh; selain itu alasan penolakan untuk operator.
      */
-    public static String refusal(Set<Integer> selected, Map<Integer, Boolean> connected, boolean ignoreConnectState, boolean transmitting) {
+    public static String refusal(Set<Integer> selected, Map<Integer, Boolean> connected, boolean ignoreConnectState, boolean transmitting, boolean confirmedThisSession) {
         if (selected == null || selected.isEmpty())
             return transmitting ? "Tidak ada port dipilih — butir pemancar ditolak (tidak memancar)." : "Tidak ada port dipilih.";
         List<Integer> outside = new ArrayList<>();
         for (Integer p : selected) if (!valid(p)) outside.add(p);
         if (!outside.isEmpty()) return "Port di luar 1.." + SDK_PORTS + ": " + join(outside) + ".";
-        if (!transmitting || ignoreConnectState) return null;
+        if (!transmitting) return null;
+        if (!confirmedThisSession)
+            return "Status 'terdeteksi' belum dicocokkan dengan kabel nyata di sesi ini — tidak memancar. Cocokkan label setiap "
+                    + "port dengan kabel antena/terminator, lalu centang konfirmasi pencocokan.";
+        if (ignoreConnectState) return null;
         List<Integer> missing = new ArrayList<>();
         for (Integer p : selected) if (connected == null || !Boolean.TRUE.equals(connected.get(p))) missing.add(p);
         if (missing.isEmpty()) return null;
