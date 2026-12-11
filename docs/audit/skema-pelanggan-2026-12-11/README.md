@@ -15,6 +15,7 @@ di pesanan/komisi/insentif/kunjungan/lead/penagihan, keterikatan PT, dan profil 
 | [`A_kolom_pelanggan.md`](A_kolom_pelanggan.md) | Matriks 56 field `customers` (penulis, pembaca, tipe, validasi, indeks, vonis), 19 jalur tulis, status, identitas, normalisasi, 17 selisih dokumen |
 | [`B_rujukan_pelanggan_sales.md`](B_rujukan_pelanggan_sales.md) | 54 koleksi perujuk, penamaan, identitas sales (potret vs pemilik sekarang), definisi "belanja", konsistensi PT |
 | [`C_profil_data_dev.md`](C_profil_data_dev.md) | Profil isi data dev (cakupan field, nilai enum, pemilik, duplikat, rujukan) |
+| [`D_profil_data_produksi.md`](D_profil_data_produksi.md) | Profil baca-saja data produksi (izin pemilik 11 Des): bentuk sama dengan dev, 14/37 pesanan tanpa potret atribusi |
 
 ## Ringkasan
 
@@ -76,8 +77,9 @@ dan `segment` menyalin `type`; 7 pelanggan "Latihan NN ·" sisa pelatihan 18 Nov
   bila ada titipan/jurnal sampai perbaikan selesai.
 - Perbaikan data lama lewat skrip `--cek/--terapkan` yang dijalankan atas keputusan pemilik (H3).
 
-## Keputusan pemilik yang dibutuhkan
-1. Jam "2 bulan tanpa belanja" dihitung **per toko lintas PT** (usulan) atau per (toko, PT)?
-2. Setelah toko pindah sales, angka lama (capaian, KPI, komisi) **tetap milik sales pada waktu itu** (usulan, sejalan K-21)?
-3. "Pelanggan baru" untuk KPI/bonus = toko yang **belanja pertama** di periode (usulan) — bukan sekadar dibuat?
-4. Izin menjalankan pemeriksaan **baca-saja** (`--cek`) pada data produksi untuk mengukur kondisi nyata sebelum perbaikan data.
+## Keputusan pemilik (11 Des 2026)
+1. Batas hari "tanpa belanja" **bisa diatur** (pengaturan, tidak terpaku 2 bulan). Cakupan jam (per toko lintas PT) =
+   usulan perancang, belum dibantah pemilik.
+2. Setelah toko pindah sales, angka lama (capaian, KPI, komisi) **tetap milik sales pada waktu itu** — ya.
+3. "Pelanggan baru" untuk KPI/bonus = toko yang **belanja pertama** di periode — ya.
+4. Pemeriksaan baca-saja data produksi — ya (hasil: `D_profil_data_produksi.md`).
