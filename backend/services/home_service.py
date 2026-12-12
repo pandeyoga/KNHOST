@@ -48,6 +48,34 @@ async def _sales_target(sales_id: str, period: str, total_sales: float, entity_i
     return {"sales_amount": round(amt, 2), "sales_pct": round(total_sales / amt * 100, 1) if amt else 0}
 
 
+def _scope_pt(entity_id: Optional[str]) -> Optional[str]:
+    return entity_id if entity_id and entity_id != "all" else None
+
+
+async def _tagih_sales(sales_id: str, entity_id: Optional[str],
+                       cust_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """PLG-T9 (KP-6) — papan "Penagihan Saya (Lewat Tempo)": toko yang punya pesanan MILIK sales ini (porsi potret /
+    rantai bertanggal, `piutang_per_pesanan`) yang masih bersisa lewat jatuh tempo — termasuk toko yang sudah pindah ke
+    sales lain (pesanan lamanya tetap ditagih sales ini); sales baru tidak mewarisi tunggakan pesanan lama. Angka =
+    bagian sales ini; plafon & status kredit hanya untuk toko yang kini dipegang (`cust_rows`). 8 tunggakan terbesar."""
+    from core_utils import from_cents
+    from services.ar_aging_service import piutang_per_pesanan
+    from services.atribusi_sales import porsi_piutang
+    baris = await piutang_per_pesanan(_scope_pt(entity_id), sales_id=sales_id)
+    milik = {cid: v for (sid, cid), v in porsi_piutang(baris).items() if sid == sales_id and v["overdue"] > 0}
+    kini = {r["id"]: r for r in cust_rows}
+    nama = {cid: kini[cid]["name"] for cid in milik if cid in kini}
+    lain = sorted(set(milik) - set(nama))
+    if lain:
+        async for c in db.customers.find({"id": {"$in": lain}}, {"_id": 0, "id": 1, "name": 1}):
+            nama[c["id"]] = c.get("name") or ""
+    out = [{"id": cid, "name": nama.get(cid, ""), "ar_outstanding": from_cents(v["outstanding"]),
+            "overdue_amount": from_cents(v["overdue"]), "credit_limit": (kini.get(cid) or {}).get("credit_limit"),
+            "status": (kini.get(cid) or {}).get("status")} for cid, v in milik.items()]
+    out.sort(key=lambda r: r["overdue_amount"], reverse=True)
+    return out[:8]
+
+
 async def sales_home(sales_id: str, entity_id: Optional[str] = None,
                      allowed: Optional[Dict[str, Any]] = None,
                      actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -90,7 +118,7 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
             "overdue_amount": cc["overdue_amount"], "status": cc["status"],
         })
     cust_rows.sort(key=lambda r: r["overdue_amount"], reverse=True)
-    collections = [r for r in cust_rows if r["overdue_amount"] > 0][:8]
+    collections = await _tagih_sales(sales_id, entity_id, cust_rows)   # PLG-T9 (KP-6) — per pesanan, bukan per toko
 
     # Order terbaru (tanpa biaya)
     recent_orders: List[Dict[str, Any]] = []
@@ -418,33 +446,49 @@ async def ar_all_customers(entity_id: Optional[str]) -> Dict[str, Any]:
     Dulu (G1-13) KPI Control Tower = Σ papan sales (hanya pelanggan milik sales AKTIF) dengan jatuh tempo
     `compute_customer_credit` (telat sejak detik pertama) → "Lewat tempo Rp 0" walau layar Piutang menunjukkan
     tunggakan pelanggan tanpa sales. Kini total, lewat tempo (≥ 1 hari, definisi layar Piutang) dan rincian per
-    sales (termasuk baris "Tanpa sales") diambil dari laporan aging yang SAMA."""
-    from services.ar_aging_service import aging_report
+    sales (termasuk baris "Tanpa sales") diambil dari laporan aging yang SAMA.
 
-    rep = await aging_report(entity_id if entity_id and entity_id != "all" else None)
-    tot = rep.get("totals") or {}
+    PLG-T9 (KP-6) — dari baris PER PESANAN (`piutang_per_pesanan`: pemuat & rumus per pesanan `aging_report`, jadi
+    total = total laporan Piutang persis, sen bulat). Rincian per sales lewat atribusi PESANAN (potret, porsi tim, atau
+    rantai bertanggal), bukan pemegang toko sekarang: piutang pesanan lama toko yang sudah pindah tetap di sales
+    pembuatnya. Satu toko bisa muncul di dua sales (pesanan tim / pesanan sebelum & sesudah pindah); `overdue_customers`
+    total = toko berbeda."""
+    from core_utils import from_cents
+    from services.ar_aging_service import piutang_per_pesanan
+    from services.atribusi_sales import porsi_piutang
+
+    baris = await piutang_per_pesanan(_scope_pt(entity_id))
+    tot = {k: sum(r[k] for r in baris) for k in ("outstanding", "overdue", "ar_ledger")}
+    lewat_toko: Dict[str, int] = {}
+    for r in baris:
+        lewat_toko[r["customer_id"]] = lewat_toko.get(r["customer_id"], 0) + r["overdue"]
+    porsi = {k: v for k, v in porsi_piutang(baris).items() if v["outstanding"] > 0 or v["overdue"] > 0}
+    nama: Dict[str, str] = {}
+    sids = sorted({sid for sid, _ in porsi} - {""})
+    if sids:
+        async for u in db.users.find({"id": {"$in": sids}}, {"_id": 0, "id": 1, "name": 1}):
+            nama[u["id"]] = u.get("name") or ""
     by_sales: Dict[str, Dict[str, Any]] = {}
-    overdue_customers = 0
-    for c in rep.get("customers") or []:
-        sid = c.get("assigned_sales_id") or ""
+    for (sid, _cid), v in sorted(porsi.items()):
         g = by_sales.setdefault(sid, {
             "sales_id": sid, "has_sales": bool(sid),
-            "sales_name": (c.get("assigned_sales_name") or "Sales tidak dikenal") if sid else "Tanpa sales",
-            "ar_outstanding": 0.0, "overdue_amount": 0.0, "customers": 0, "overdue_customers": 0})
-        g["ar_outstanding"] = round(g["ar_outstanding"] + float(c.get("outstanding") or 0), 2)
+            "sales_name": (nama.get(sid) or "Sales tidak dikenal") if sid else "Tanpa sales",
+            "_out": 0, "_lewat": 0, "customers": 0, "overdue_customers": 0})
+        g["_out"] += v["outstanding"]
         g["customers"] += 1
-        if float(c.get("overdue") or 0) > 0.01:
-            g["overdue_amount"] = round(g["overdue_amount"] + float(c.get("overdue") or 0), 2)
+        if v["overdue"] > 1:   # > Rp 0,01 (sama dengan dulu)
+            g["_lewat"] += v["overdue"]
             g["overdue_customers"] += 1
-            overdue_customers += 1
+    for g in by_sales.values():
+        g["ar_outstanding"], g["overdue_amount"] = from_cents(g.pop("_out")), from_cents(g.pop("_lewat"))
     rows = sorted(by_sales.values(), key=lambda r: (r["overdue_amount"], r["ar_outstanding"]), reverse=True)
     return {
-        "outstanding": round(float(tot.get("total") or 0), 2),
-        "overdue": round(float(tot.get("overdue") or 0), 2),
-        "ar_ledger": round(float(tot.get("ar_ledger") or 0), 2),
-        "exposure": round(float(tot.get("exposure") or 0), 2),
-        "customers": int(tot.get("customers") or 0),
-        "overdue_customers": overdue_customers,
+        "outstanding": from_cents(tot["outstanding"]),
+        "overdue": from_cents(tot["overdue"]),
+        "ar_ledger": from_cents(tot["ar_ledger"]),
+        "exposure": from_cents(tot["outstanding"] - tot["ar_ledger"]),
+        "customers": len({r["customer_id"] for r in baris}),
+        "overdue_customers": sum(1 for s in lewat_toko.values() if s > 1),
         "by_sales": rows,
         "scope": "semua pelanggan",
         "source": "sub_ledger",

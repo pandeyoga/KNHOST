@@ -8,10 +8,14 @@ pelanggannya bukan `shared_walk_in`. Tanggal belanja = `book_date.tanggal_buku(c
 * `hitung_aktivitas(customer_id, entity_id)` — murni dari dokumen, satu pasangan (pelanggan, PT); dipakai
   `customer_balance_service.compute` sehingga tersimpan di `customer_balances` dan dijaga INV-BAL-01.
 * `aktivitas_toko(customer_ids)` — tingkat toko lintas PT, dari baris tersimpan (tanpa hitung ulang).
+* `pelanggan_baru(entity_id, date_from, date_to)` — PLG-T9 (KP-3): "pelanggan baru" = toko yang BELANJA PERTAMA-nya
+  (tingkat toko) jatuh dalam rentang, per sales pesanan pertama itu (Capaian, KPI sales, bonus pelanggan baru).
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional
+from calendar import monthrange
+from datetime import date
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from db import db
 from services.book_date import tanggal_buku
@@ -103,3 +107,75 @@ async def aktivitas_toko(customer_ids: Iterable[str]) -> Dict[str, Dict[str, str
         if k > o["last_shipped_at"]:
             o["last_shipped_at"] = k
     return out
+
+
+_KELOMPOK = 1000
+#: Kolom pesanan pertama untuk atribusi (potret / rantai bertanggal, `atribusi_sales.atribusi_pesanan`).
+_PROYEKSI_ATRIBUSI = {"_id": 0, "id": 1, "customer_id": 1, "created_at": 1, "sales_attribution": 1, "sales_team": 1,
+                      "sales_id": 1, "created_by": 1}
+
+
+async def pelanggan_baru(entity_id: Optional[str], date_from: str, date_to: str, *,
+                         customer_id: str = "") -> Dict[str, int]:
+    """PLG-T9 (KP-3) — `sales_id` → banyaknya pelanggan baru: toko yang belanja pertamanya TINGKAT TOKO (lintas PT,
+    `aktivitas_toko`) bertanggal dalam [`date_from`, `date_to`] (WIB, `YYYY-MM-DD`) DAN terjadi di PT `entity_id`
+    (kosong/"all" = PT mana pun). Toko yang sekadar dibuat, atau sudah belanja sebelum rentang (di PT mana pun), tidak
+    dihitung; toko `merged` tidak dihitung.
+
+    Satu toko = 1, BULAT, untuk `sales_utama(atribusi pesanan pertama)` (potret, atau rantai dengan pemilik toko pada
+    tanggal pesanan) — tidak dibagi porsi, supaya KPI tetap bilangan bulat dan `bonus_new_customer × new_customers`
+    bermakna. Pindah sales sesudahnya tidak memindahkan hitungan (pesanan pertama tidak berubah). Sumber = baris
+    `customer_balances` tersimpan (dijaga INV-BAL-01). `customer_id` = saring satu toko (Capaian)."""
+    from services.atribusi_sales import atribusi_pesanan, sales_utama
+    from services.customer_balance_service import COLL
+    if not date_from or not date_to or date_from > date_to:
+        return {}
+    satu_pt = bool(entity_id) and entity_id != "all"
+    q: Dict[str, Any] = {"first_order_at": {"$gte": date_from, "$lte": date_to}}
+    if satu_pt:
+        q["entity_id"] = entity_id
+    if customer_id:
+        q["customer_id"] = customer_id
+    calon = sorted({r["customer_id"] async for r in db[COLL].find(q, {"_id": 0, "customer_id": 1})
+                    if r.get("customer_id")})
+    hidup: List[str] = []
+    for i in range(0, len(calon), _KELOMPOK):
+        hidup += [c["id"] async for c in db.customers.find(
+            {"id": {"$in": calon[i:i + _KELOMPOK]}, "status": {"$ne": "merged"}}, {"_id": 0, "id": 1})]
+    pertama = sorted({a["first_order_id"] for a in (await aktivitas_toko(hidup)).values()
+                      if a["first_order_id"] and date_from <= a["first_order_at"] <= date_to
+                      and (not satu_pt or a["first_entity_id"] == entity_id)})
+    orders: List[Dict[str, Any]] = []
+    for i in range(0, len(pertama), _KELOMPOK):
+        orders += [o async for o in db.sales_orders.find({"id": {"$in": pertama[i:i + _KELOMPOK]}},
+                                                         _PROYEKSI_ATRIBUSI)]
+    atr = await atribusi_pesanan(orders)
+    out: Dict[str, int] = {}
+    for o in orders:
+        sid = sales_utama(atr[o["id"]])
+        out[sid] = out.get(sid, 0) + 1
+    return out
+
+
+def rentang_periode(period: Optional[str]) -> Tuple[str, str]:
+    """Periode KPI sales (`YYYY-MM`, `YYYY-Qn`, `YYYY`; kosong = seluruh waktu) → (awal, akhir) tanggal WIB kalender,
+    sama dengan `sales_force_service._in_period`. Tidak dikenali → `("", "")` (tidak ada yang cocok)."""
+    if not period:
+        return "0000-01-01", "9999-12-31"
+    p = str(period).strip().upper()
+    try:
+        if "-Q" in p:
+            th, kw = p.split("-Q")
+            y, q = int(th), int(kw)
+            if not 1 <= q <= 4:
+                return "", ""
+            m0, m1 = (q - 1) * 3 + 1, q * 3
+        elif len(p) == 4:
+            y, m0, m1 = int(p), 1, 12
+        else:
+            y, m0 = int(p[:4]), int(p[5:7])
+            m1 = m0
+        date(y, m0, 1)
+        return f"{y:04d}-{m0:02d}-01", f"{y:04d}-{m1:02d}-{monthrange(y, m1)[1]:02d}"
+    except (TypeError, ValueError):
+        return "", ""

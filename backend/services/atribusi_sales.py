@@ -11,10 +11,16 @@ baris riwayat (data lama sebelum skrip isi-awal) → pemilik sekarang, sama deng
 Pemakai: `analytics_facts._write` (fakta Tanya KN), `incentive_facts._context` (fakta insentif), `komisi_kb0.Atribusi`
 (komisi & KPI), `incentive_achievement._kumpulkan` (Capaian mode `pemilik_pelanggan`), `profitability_service._Ctx`
 (profitabilitas per sales).
+
+PLG-T9 (KP-6, KP-3) — `atribusi_pesanan` (pemilik angka banyak pesanan sekaligus; dipakai
+`ar_aging_service.piutang_per_pesanan` dan `customer_activity.pelanggan_baru`), `porsi_piutang` / `per_sales` (piutang per
+pesanan dibagi porsi sales: Capaian, KPI, beranda), `atribusi_pemilik_toko` (Capaian `pemilik_pelanggan`: piutang milik
+pemilik toko pada tanggal pesanan), `pemilik_baris_fakta` (ruling: baris fakta ber-pesanan memakai pemilik toko pada
+TANGGAL PESANAN, bukan tanggal kirim/bayar — penagihan pesanan lama milik sales masa pesanan itu).
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from db import db
 from services.book_date import tanggal_buku
@@ -88,3 +94,93 @@ async def pelanggan_pernah_dipegang(sales_id: str) -> Set[str]:
     if not sales_id:
         return set()
     return {c for c in await db[COLL].distinct("customer_id", {"sales_id": sales_id}) if c}
+
+
+_KELOMPOK = 1000
+
+
+async def atribusi_pesanan(orders: Iterable[Dict[str, Any]],
+                           customers: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Atr]:
+    """`order_id` → pemilik angka `[(sales_id, porsi)]` (Σ porsi = 1): potret `sales_attribution` (K-21), atau — pesanan
+    lama tanpa potret — rantai `incentive_facts.attribution` (tim → sales pesanan → pembuat berkategori sales → pemilik
+    toko PADA TANGGAL pesanan). Sama dengan Capaian & komisi. `customers` (opsional) = peta pelanggan ber-
+    `assigned_sales_id` yang sudah dimuat pemanggil (dipakai hanya bila pemilik pada tanggal tidak termuat: pesanan
+    tanpa tanggal). Satu kueri riwayat + paling banyak satu kueri pelanggan & satu kueri akun per 1.000."""
+    from services.analytics_facts import snapshot_attribution
+    from services.incentive_facts import attribution
+    orders = [o for o in orders if o.get("id")]
+    tanpa = [o for o in orders if not snapshot_attribution(o)]
+    pemilik = await pemilik_tanggal_pesanan(tanpa)
+    cust: Dict[str, Dict[str, Any]] = dict(customers or {})
+    kurang = sorted({o.get("customer_id") or "" for o in tanpa if o["id"] not in pemilik} - set(cust) - {""})
+    for i in range(0, len(kurang), _KELOMPOK):
+        async for c in db.customers.find({"id": {"$in": kurang[i:i + _KELOMPOK]}},
+                                         {"_id": 0, "id": 1, "assigned_sales_id": 1}):
+            cust[c["id"]] = c
+    uids = sorted({o.get("created_by") or "" for o in tanpa} - {""})
+    users: Dict[str, Dict[str, Any]] = {}
+    for i in range(0, len(uids), _KELOMPOK):
+        async for u in db.users.find({"id": {"$in": uids[i:i + _KELOMPOK]}}, {"_id": 0, "id": 1, "role": 1}):
+            users[u["id"]] = u
+    return {o["id"]: attribution(o, cust.get(o.get("customer_id") or "") or {}, users, pemilik.get(o["id"]))
+            for o in orders}
+
+
+#: Kolom uang baris `ar_aging_service.piutang_per_pesanan` (sen bulat) yang dibagi ke sales.
+KUNCI_PIUTANG = ("outstanding", "overdue", "ar_ledger")
+
+
+def porsi_piutang(rows: Iterable[Dict[str, Any]],
+                  ganti: Optional[Dict[str, Atr]] = None) -> Dict[Tuple[str, str], Dict[str, int]]:
+    """Baris `piutang_per_pesanan` dibagi ke sales menurut porsi pemilik angka pesanannya (`bagi_porsi`: sen bulat, Σ
+    bagian = nilai pesanan) → `(sales_id, customer_id)` → `{outstanding, overdue, ar_ledger}` (sen). `ganti` = atribusi
+    pengganti per `order_id` (Capaian `pemilik_pelanggan`). Atribusi kosong → "" (Tanpa sales), tidak ada yang hilang."""
+    out: Dict[Tuple[str, str], Dict[str, int]] = {}
+    for r in rows:
+        atr = (ganti or {}).get(r["order_id"]) or r.get("atribusi") or [("", 1.0)]
+        for k in KUNCI_PIUTANG:
+            for sid, sen in bagi_porsi(int(r.get(k) or 0), atr).items():
+                slot = out.setdefault((sid, r.get("customer_id") or ""), dict.fromkeys(KUNCI_PIUTANG, 0))
+                slot[k] += sen
+    return out
+
+
+def per_sales(porsi: Dict[Tuple[str, str], Dict[str, int]]) -> Dict[str, Dict[str, int]]:
+    """Hasil `porsi_piutang` dijumlah per sales → `sales_id` → `{outstanding, overdue, ar_ledger}` (sen)."""
+    out: Dict[str, Dict[str, int]] = {}
+    for (sid, _cid), v in porsi.items():
+        slot = out.setdefault(sid, dict.fromkeys(KUNCI_PIUTANG, 0))
+        for k in KUNCI_PIUTANG:
+            slot[k] += v[k]
+    return out
+
+
+async def atribusi_pemilik_toko(rows: Iterable[Dict[str, Any]]) -> Dict[str, Atr]:
+    """Capaian mode `pemilik_pelanggan` — `order_id` → `[(pemilik toko pada tanggal pesanan, 1.0)]` untuk baris
+    `piutang_per_pesanan`. Pesanan yang pemiliknya tidak termuat tidak dimuat (pemanggil memakai atribusi pesanan)."""
+    pemilik = await pemilik_tanggal_pesanan(
+        {"id": r["order_id"], "customer_id": r.get("customer_id"), "created_at": r.get("created_at")} for r in rows)
+    return {oid: [(sid, 1.0)] for oid, sid in pemilik.items()}
+
+
+async def pemilik_baris_fakta(rows: Iterable[Dict[str, Any]]) -> Callable[[Dict[str, Any]], str]:
+    """Ruling PLG-T8 M4 (dikerjakan PLG-T9): pemilik angka Capaian mode `pemilik_pelanggan` untuk baris fakta
+    (`fact_shipment_sales`, `fact_collections`, `fact_sales_lines`). Baris yang punya pesanan (`so_id`) → pemilik toko
+    pada TANGGAL PESANAN (KP-6: penagihan & pengiriman pesanan lama milik sales masa pesanan itu); baris tanpa pesanan,
+    atau pesanan yang tidak ditemukan → pemilik toko pada tanggal baris (`date_wib`). Tidak terjawab → "" (Tanpa
+    sales). Mengembalikan fungsi `baris → sales_id`."""
+    rows = list(rows)
+    so_ids = sorted({r.get("so_id") or "" for r in rows} - {""})
+    orders: List[Dict[str, Any]] = []
+    for i in range(0, len(so_ids), _KELOMPOK):
+        orders += [o async for o in db.sales_orders.find({"id": {"$in": so_ids[i:i + _KELOMPOK]}},
+                                                         {"_id": 0, "id": 1, "customer_id": 1, "created_at": 1})]
+    per_pesanan = await pemilik_tanggal_pesanan(orders)
+    per_tanggal = await pemilik_pada_baris(r for r in rows if (r.get("so_id") or "") not in per_pesanan)
+
+    def pemilik(r: Dict[str, Any]) -> str:
+        so = r.get("so_id") or ""
+        if so in per_pesanan:
+            return per_pesanan[so]
+        return per_tanggal.get((r.get("customer_id") or "", r.get("date_wib") or "")) or ""
+    return pemilik

@@ -100,8 +100,10 @@ def pick_tier_rate(tiers: List[Dict[str, Any]], achievement: float) -> float:
     return rate
 
 
-async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Optional[str] = None) -> Dict[str, Any]:
-    """KPI salesperson untuk periode (YYYY-MM) atau seluruh waktu bila period kosong."""
+async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Optional[str] = None, *,
+                    piutang: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """KPI salesperson untuk periode (YYYY-MM) atau seluruh waktu bila period kosong. `piutang` = baris
+    `ar_aging_service.piutang_per_pesanan(entity_id)` yang sudah dihitung pemanggil (papan peringkat: sekali per PT)."""
     cust_filter: Dict[str, Any] = {"assigned_sales_id": sales_id}
     if entity_id and entity_id != "all":
         cust_filter["entity_id"] = entity_id
@@ -111,8 +113,8 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
 
     # G2-B (KB-0, 11-D-05) — SATU pemilik angka dengan mesin komisi dan Capaian: pesanan & uang masuk dibagi menurut
     # porsi potret atribusi (`komisi_kb0.Atribusi`). Bulan beraturan lama (final sebelum paket KB-0): seperti dulu —
-    # semua pesanan pelanggan milik sales ini, penuh, tanpa co-sales. Pelanggan, piutang, & status kredit tetap per
-    # pelanggan yang dipegang sales ini.
+    # semua pesanan pelanggan milik sales ini, penuh, tanpa co-sales. Pelanggan & status kredit tetap per pelanggan yang
+    # dipegang sales ini; piutang per pesanan (PLG-T9, di bawah).
     oq: Dict[str, Any] = await kb0.kueri_pesanan_sales(sales_id, cust_ids)   # PLG-T8 — + toko yang pernah dipegang
     if entity_id and entity_id != "all":
         oq["entity_id"] = entity_id   # SO entitas lain dari pelanggan yang sama tidak ikut dihitung
@@ -139,25 +141,31 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
         for v, jumlah in (await kb0.bayar_per_versi(pembaca, o.get("payments") or [], ent_o, period)).items():
             total_collected += jumlah * bobot[v]
 
-    # K-01 (26 Okt) — `overdue_amount` (Performa Saya "Lewat Jatuh Tempo", papan tim Dasbor Manajer) memakai definisi
-    # layar Piutang: lewat ≥ 1 hari setelah jatuh tempo (SJ pertama + termin) — diselaraskan di
-    # `compute_customer_credit`; cakupan tetap pelanggan milik sales ini (`assigned_sales_id`).
-    ar = overdue = ledger = 0.0
+    # PLG-T9 (KP-6) — piutang, tercatat, & lewat tempo (≥ 1 hari, definisi layar Piutang) = bagian sales ini atas
+    # piutang PER PESANAN (`piutang_per_pesanan`: rumus `aging_report`, porsi potret / rantai bertanggal) posisi hari
+    # ini: toko yang sudah pindah tetap menyumbang piutang pesanan lamanya ke sales pembuatnya. Status kredit
+    # (diblokir/peringatan) tetap posisi hari ini atas toko yang KINI dipegang.
+    from core_utils import from_cents
+    from services import atribusi_sales as _atr
+    if piutang is None:
+        from services.ar_aging_service import piutang_per_pesanan
+        piutang = await piutang_per_pesanan(entity_id, sales_id=sales_id)   # hanya pesanan yang mungkin miliknya
+    bagian = _atr.per_sales(_atr.porsi_piutang(piutang)).get(sales_id) or dict.fromkeys(_atr.KUNCI_PIUTANG, 0)
+    ar, overdue, ledger = (from_cents(bagian[k]) for k in ("outstanding", "overdue", "ar_ledger"))
     blocked = warning = 0
     from services import credit_profile_service as _cps
     kc = _cps.cache_baru()   # KF-T7/CR-T1 — ambang & plafon bawaan dibaca sekali per PT; profil kredit satu kueri
     await _cps.muat_profil(kc, [c.get("id") for c in customers])
     for c in customers:
         cc = await compute_customer_credit(c, entity_id, cache=kc)
-        ar += cc["ar_outstanding"]
-        ledger += cc["ar_ledger"]
-        overdue += cc["overdue_amount"]
         if cc["status"] == "blocked":
             blocked += 1
         elif cc["status"] == "warning":
             warning += 1
 
-    new_customers = len([c for c in customers if _in_period(c.get("created_at"), period)])
+    from services.customer_activity import pelanggan_baru, rentang_periode
+    # PLG-T9 (KP-3) — pelanggan baru = toko yang BELANJA PERTAMA-nya dalam periode, untuk sales pesanan pertama itu
+    new_customers = (await pelanggan_baru(entity_id, *rentang_periode(period))).get(sales_id, 0)
     aov = total_sales / orders_count if orders_count else 0
     collection_rate = (total_collected / total_sales) if total_sales else 0
     return {
@@ -1060,8 +1068,10 @@ async def leaderboard(period: Optional[str] = None, entity_id: Optional[str] = N
             if u.get("active"):
                 sales_users.setdefault(u["id"], u.get("name") or "")
     rows = []
+    from services.ar_aging_service import piutang_per_pesanan
+    piutang = await piutang_per_pesanan(entity_id) if sales_users else []   # PLG-T9 — sekali untuk semua sales
     for uid, name in sales_users.items():
-        kpi = await sales_kpi(uid, period, entity_id)
+        kpi = await sales_kpi(uid, period, entity_id, piutang=piutang)
         kpi["sales_name"] = name
         rows.append(kpi)
     rows.sort(key=lambda r: r["total_sales"], reverse=True)

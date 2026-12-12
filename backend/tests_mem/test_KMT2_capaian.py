@@ -179,7 +179,11 @@ async def test_KMT2_U3_budi_oktober(klien, kepala_admin, f2):
     assert (b["omzet"], b["pct_omzet"], b["uang_masuk"], b["pct_pencairan"]) == (
         500_000_000, 100.0, 520_000_000, 115.6), b
     assert (b["realisasi_harga_pct"], b["porsi_bawah_acuan_pct"]) == (100.0, 0.0), b
-    assert (b["pelanggan_baru"], b["jumlah_pesanan"]) == (1, 1), b   # Toko Budi dibuat 2 Okt
+    # PLG-T9 (KP-3) — pelanggan baru = BELANJA PERTAMA, bukan tanggal dibuat: Toko Budi dibuat 2 Okt, tetapi belanja
+    # pertamanya OB0 dibuat 15 Sep → pelanggan baru September, bukan Oktober (dulu 1 karena dibuat 2 Okt).
+    assert (b["pelanggan_baru"], b["jumlah_pesanan"]) == (0, 1), b
+    sep = _baris(await _capaian(klien, kepala_admin, period_type="month", period="2026-09"), f2["budi"]["id"])
+    assert sep["pelanggan_baru"] == 1, sep
 
 
 # ═══ U4 — triwulan: target tersendiri ═══════════════════════════════════════════════════════════════════════════════
