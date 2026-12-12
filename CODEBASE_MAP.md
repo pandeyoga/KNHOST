@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: ac51bd9d pada 2026-12-12 -->
+<!-- Dihasilkan dari commit: 6ff984db pada 2026-12-13 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -442,7 +442,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `customer_import_service.py` | 222 | PLG-T5 — impor pelanggan (CSV/XLSX) lewat PINTU TULIS yang sama dengan form (`customer_write_service`). |
 | `customer_merge_refs.py` | 234 | PLG-T12 — PETA RUJUKAN PELANGGAN untuk gabung (`customer_merge_service`) + alias id pelanggan yang sudah digab |
 | `customer_merge_service.py` | 279 | P18 MASTER-05 / COMM-01 + PLG-T12 — gabung pelanggan duplikat (sumber → target) tanpa memutus riwayat. |
-| `customer_order_guard.py` | 116 | PLG-T10 (KP-5) — penjaga pesanan: SATU pemeriksaan pelanggan untuk semua jalur buat pesanan dari pelanggan. |
+| `customer_order_guard.py` | 118 | PLG-T10 (KP-5) — penjaga pesanan: SATU pemeriksaan pelanggan untuk semua jalur buat pesanan dari pelanggan. |
 | `customer_ownership.py` | 444 | PLG-T2 — PINTU KEPEMILIKAN TUNGGAL pelanggan (toko) + riwayat pemilik bertanggal (`customer_owner_history`). |
 | `customer_price_service.py` | 568 | F1b (D-14) — **Daftar Harga per Pelanggan** (customer pricelist) dengan histori, |
 | `customer_service.py` | 573 | Customer/CRM service (KN_17 CRM-lite). |
@@ -866,11 +866,11 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
 | `__tests__` | 307 | 52341 |
-| `admin` | 39 | 7268 |
+| `admin` | 39 | 7281 |
 | `approvals` | 9 | 1804 |
 | `catalog` | 30 | 2169 |
 | `costing` | 1 | 150 |
-| `crm` | 38 | 5912 |
+| `crm` | 38 | 5913 |
 | `design` | 8 | 1586 |
 | `designer` | 8 | 1628 |
 | `desks` | 15 | 1504 |

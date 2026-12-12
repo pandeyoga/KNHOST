@@ -11,8 +11,9 @@ Rencana: `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1.md` · Spec: `
   dan gabung pelanggan yang menyeluruh. Tahap 2 (kasus tanpa belanja, klaim toko lepas, verifikasi toko, laporan pergerakan) belum dibangun.
 * **Uji penuh `tests_mem`: tidak ada kegagalan baru** (29 merah, semuanya merah juga di kode sebelum rencana). Jest: hijau.
 * **Gate `--quick`: 3 pelanggaran baru ditemukan, sudah diperbaiki di Putaran perbaikan 1** (§4a): pembanding pelanggaran = tidak ada pelanggaran baru.
-* **Uji lingkungan A (HTTP ke dev): 59 tes baru gagal pada putaran pertama, hampir semuanya karena aturan baru "hanya pemegang yang boleh memesan"
+* **Uji lingkungan A (HTTP ke dev; angka akhir di §6a/§10): 59 tes baru gagal pada putaran pertama, hampir semuanya karena aturan baru "hanya pemegang yang boleh memesan"
   (`TOKO_SALES_LAIN`)** — fixture sudah diperbaiki, aturannya tidak; sisa 8 butir bukan karena aturan (§6a).
+* **Merah diketahui yang tersisa:** `backend/tests/test_decisions_d4_http.py::test_k01_sales_kpi_ar_and_overdue_equal_aging_per_sales` — merah diketahui sampai gelombang perbaikan akhir (aging per sales → porsi atribusi, KP-6: `aging_report(sales_id=)` kini menyaring `customers.assigned_sales_id`); tes dikembalikan ke bentuk aslinya, `ar_aging_service` tidak disentuh. Selain itu `iter275 TestAlurB` (8 butir) merah karena stok dev habis (data, bukan kode).
 * Sebelum deploy: pemilik menjalankan skrip perapian (§7). **Jangan memindah sales secara massal sebelum skrip dijalankan.**
 
 ## 2. Commit per tugas
@@ -39,7 +40,7 @@ Modul baru: `customer_identity`, `customer_write_service`, `customer_ownership`,
 `customer_import_service`, `customer_activity`, `atribusi_sales`, `customer_order_guard`, `customer_merge_refs`,
 `config_catalog_pelanggan`, `scripts/pelanggan_rapikan.py`, `scripts/integrity_pelanggan.py`.
 
-## 3. Hasil uji (pohon akhir `ac51bd9d`)
+## 3. Hasil uji (pohon `ac51bd9d`, putaran pertama; keadaan sesudah perbaikan: lihat §10)
 
 | Uji | Hasil |
 |---|---|
@@ -69,7 +70,7 @@ Log mentah dan kuitansi tidak di-commit (kuitansi `memory/GATE_RECEIPT.md` dikem
   3. `guard:role_gate_api` — `backend/services/customer_import_service.py`: berkas BARU memutuskan dari nama/kategori peran (T5, `1a742943`).
   Sisanya (`to_list_bound`, `auth_coverage`, `numeric_bounds`, `config_wiring`, `ref_unlink`, `audit_i18n_id`, `ux_audit`, `warehouse_scope`) sama atau lebih baik dari garis dasar.
   `role_gate_api` juga mencatat turun di `routers/customers.py` (1 → 0) dan `admin.py` (2 → 1).
-* **Tidak diperbaiki di tugas ini** (kode produk). Masuk gelombang perbaikan akhir.
+* ~~Tidak diperbaiki di tugas ini~~ → **diperbaiki di Putaran perbaikan 1** (§10, §4a): 0 pelanggaran baru.
 
 ## 5. Ruling yang diambil selama pelaksanaan (ledger `.superpowers/sdd/2026-12-11-pelanggan-toko-tahap1/progress.md`)
 
@@ -115,8 +116,8 @@ tak bisa sambung `localhost`, produk/pelanggan data acuan tidak ada — **tidak 
 | `BUKAN_PT_PENGELOLA`, `SALES_BUKAN_DAFTAR`, `LEWAT_*`, `FIELD_USANG`, `NAMA_*` | 0 baru | (`SALES_BUKAN_DAFTAR` muncul 1× di `TestScenarioA_InterCoAndPR` tetapi gagal juga di garis dasar) |
 
 Kesimpulan: dampak ke tes ≈ **55 dari 59 butir** (10 berkas) dan **semuanya bentuknya sama** — fixture membuat toko sebagai admin lalu memesan sebagai akun `sales` seed yang bukan pemegang.
-Sesuai spec §6.3, **perbaiki tes, bukan aturan** (buat toko dengan sales itu / pakai pemegangnya). Daftar berkas ada di atas; tidak diperbaiki di tugas ini.
-Temuan produk terkait (butuh keputusan pemilik): pesan 403 untuk toko **tanpa pemegang** berbunyi "dipegang -" dan sales mana pun diblokir memesan toko "lepas"
+Sesuai spec §6.3, **perbaiki tes, bukan aturan** (buat toko dengan sales itu / pakai pemegangnya). Daftar berkas ada di atas; fixture diperbaiki di Putaran perbaikan 1 (§10, §6a).
+[SUDAH TUTUP — R-T14a, §10: toko lepas tetap tidak boleh dipesan; kode `TOKO_LEPAS`, pesan "Toko ini belum dipegang sales. Minta Admin Sales menetapkan pemegang dulu."] Temuan awal: pesan 403 untuk toko **tanpa pemegang** berbunyi "dipegang -" dan sales mana pun diblokir memesan toko "lepas"
 (di dev: `CUST-0001`…`0003`, tanpa pemegang — dan dipakai fixture `test_f09_resubmit…`). Tahap 2 (klaim toko lepas) belum ada; apakah sales boleh memesan toko lepas sampai itu?
 
 ## 7. Langkah pemilik sebelum deploy
@@ -180,16 +181,15 @@ Pembantu baru `backend/tests/_plg_pegang.py` (`pegang(customer_id, sales_email)`
 Berkas yang disunting: `test_f05_cut_child_allocation`, `test_f06_pod_closes_so`, `test_f09_resubmit_after_reject` (juga melayani `test_f09_baris_dihapus`), `test_f10_cbd_dp_dispatch_gate`,
 `test_l06_sample_kind_l08_returns_hub` (hanya `test_sales_user_hanger`), `test_iter23_sample_and_designer`, `test_iter_so_override`, `test_iter275_g1_admin_sales_audit`
 (sales@ memegang kedua toko uji dan memesan sendiri; sebelumnya `sales2`), `test_iter320_mobile_amendments_customers` (HP unik per putaran — bukan melemahkan cek kembar).
-Satu tes diubah harapannya karena perilaku lama memang sengaja berubah: `test_decisions_d4_http::test_k01_sales_kpi_ar_and_overdue_equal_aging_per_sales` — KPI memakai potret pesanan,
-layar umur piutang per sales memakai pemegang kini (KP-6/T9); kesetaraan K-01 kini dituntut hanya untuk sales yang tidak punya selisih kepemilikan.
+**R-T14d (putaran 2): perubahan pada `test_k01_…` DIBATALKAN** (`git diff 43d38085 -- backend/tests/test_decisions_d4_http.py` kosong). Spec KP-6 menuntut piutang jatuh tempo per sales mengikuti potret pesanan; selisih KPI vs aging adalah celah kode (`aging_report(sales_id=)` menyaring pemegang kini), jadi tes tetap merah-diketahui sampai gelombang perbaikan akhir.
 Tidak ada tes lain yang menguji "sales memesan toko orang lain" dengan harapan lama.
 
-Ukur ulang terarah (13 berkas yang disunting atau punya kegagalan baru; 138 butir): dari 59 butir gagal-baru, **51 sembuh**; sisa 8:
+Ukur ulang terarah (13 berkas yang disunting atau punya kegagalan baru; 138 butir): dari 59 butir gagal-baru, **51 sembuh**, 1 (`test_k01`) dikembalikan merah, sisa 8:
 * `TestAlurB` (`test_iter275`) 8 butir — **bukan karena aturan baru**: `test_b1_backorder_created` memilih `prod_songket_palembang` bila ada stok, kalau tidak produk pertama; stok songket di dev
   sudah 0 (habis dipakai tiga putaran env A) sehingga produk terpilih tak punya konversi `yard→kg` (400 sebelum/sesudah penjaga lewat) dan tujuh butir sisanya turunan (`KeyError so_b`).
   Data dev, bukan kode; pulih setelah data acuan direstore.
 * Empat butir "tak pasti" dijalankan ulang satu-satu: `test_fb02_logistics::test_list_deliveries` dan `test_iter270_reallocate_extra` **lulus** (kegagalan pertama = keadaan DB); `test_decisions_d4_http` K-03 lulus,
-  K-01 = perilaku KP-6 (di atas, **baru** karena T9, bukan data).
-* Gagal baru dari rencana ini: **0**. Butir gagal lain di 13 berkas ini juga gagal di garis dasar `79dea489`.
+  K-01 **merah baru dari rencana (T9)** dan dibiarkan merah (R-T14d).
+* Gagal baru dari rencana ini: **1 diketahui — `test_k01`** (celah kode KP-6, perbaikan di gelombang akhir); selebihnya 0. Butir gagal lain di 13 berkas ini juga gagal di garis dasar `79dea489`.
 Catatan: butik/toko uji `cust_toko_kain` dan `cust_butik_bali` kini dipegang `sales@kainnusantara.id` di DB dev (efek `pegang`).
 

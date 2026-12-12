@@ -82,7 +82,7 @@ Tanya KN "pelanggan tidak aktif", tindak lanjut, profitabilitas, dan "pelanggan 
   biarkan · beri peringatan (bawaan) · tolak). `customer_group_id` DIHENTIKAN (tak pernah dibaca).
 - **`assigned_sales_id` = kunci kepemilikan data.** Tiap toko punya 1 sales pemegang (kosong hanya untuk toko "lepas"/pelanggan umum).
 - **Sales boleh menambah toko sendiri** → pemegang otomatis = pembuat; memilih pemegang lain → `PEMBUAT_PEMEGANG`. Sales hanya boleh
-  membuat pesanan untuk toko yang ia pegang (`TOKO_SALES_LAIN` 403) — sales lain tidak bisa "mengambil" toko.
+  membuat pesanan untuk toko yang ia pegang (`TOKO_SALES_LAIN` 403; toko tanpa pemegang `TOKO_LEPAS` 403: "Toko ini belum dipegang sales. Minta Admin Sales menetapkan pemegang dulu.") — sales lain tidak bisa "mengambil" toko; toko lepas diajukan lewat Tahap 2.
 - **Admin/Manager lihat keseluruhan**; **Sales hanya lihat/kelola toko miliknya** (§4).
 - **Pindah Sales / PT** (Admin/Manager, alasan ≥ 5 huruf, teraudit) menulis baris `customer_owner_history`. KP-1/KP-6: angka lama (komisi,
   KPI, capaian, piutang pesanan) tetap di sales pembuat pesanan (potret `sales_attribution`; pesanan tanpa potret memakai pemilik pada

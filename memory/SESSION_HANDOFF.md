@@ -4,8 +4,7 @@
 > Fondasi skema pelanggan/toko selesai di kode: nama toko ≠ PIC, satu pintu tulis + satu pintu kepemilikan bertanggal (`customer_owner_history`),
 > alamat per alamat, satu definisi belanja, atribusi sales bertanggal (angka lama tetap milik sales saat itu), pesanan hanya di PT pengelola oleh
 > pemegang (`TOKO_SALES_LAIN`/`BUKAN_PT_PENGELOLA`), gabung menyeluruh. Hasil/angka/langkah pemilik:
-> `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1-hasil.md`. Merah terbuka: gate `--quick` 3 pelanggaran baru; tes env A 59 baru gagal (fixture
-> memesan sebagai bukan pemegang). Pemilik: jalankan `scripts/pelanggan_rapikan.py --cek` → `--terapkan` di produksi atas izin, sebelum pindah sales massal.
+> `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1-hasil.md`. Sesudah perbaikan 13 Des: gate terarah 0 pelanggaran baru, fixture env A mengikuti aturan pemegang, toko lepas = `TOKO_LEPAS`. Merah diketahui: `test_k01` (aging per sales ≠ porsi atribusi, KP-6, gelombang akhir) dan `iter275` AlurB (stok dev). Pemilik: jalankan `scripts/pelanggan_rapikan.py --cek` → `--terapkan` di produksi atas izin, sebelum pindah sales massal.
 > Rincian: catatan 12 Des di `SESSION_HANDOFF.md` root.
 
 ## ▶ MULAI DI SINI — 2026-12-10 — Kesiapan U300 0.5.1-lab + revisi radio C5 (di `main`, belum di-push/produksi)

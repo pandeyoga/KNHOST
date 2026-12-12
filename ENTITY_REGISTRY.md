@@ -1972,12 +1972,12 @@ Indeks (indexes.py): (entity_id, name_key) · (phone) · (npwp_digits, sebagian)
 ⚠️ Aturan pengecekan HANYA pada field yang berubah: PATCH `{tags}` pada pelanggan lama yang belum rapi (HP 08…, tanpa name_key,
    tanpa riwayat) = 200 tanpa memaksa perapian.
 ⚠️ Kode galat (detail {code, message,…}): NAMA_TOKO_KOSONG, NAMA_SAMA_PIC, KEMUNGKINAN_KEMBAR (409), KEMBAR_DITOLAK (409),
-   PELANGGAN_DIGABUNG, PELANGGAN_NONAKTIF, BUKAN_PT_PENGELOLA, TOKO_SALES_LAIN (403), LEWAT_PINDAH_SALES, LEWAT_ALAMAT,
+   PELANGGAN_DIGABUNG, PELANGGAN_NONAKTIF, BUKAN_PT_PENGELOLA, TOKO_SALES_LAIN (403), TOKO_LEPAS (403), LEWAT_PINDAH_SALES, LEWAT_ALAMAT,
    ALASAN_WAJIB, SALES_BUKAN_DAFTAR, PEMBUAT_PEMEGANG, ALAMAT_DIPAKAI, ALAMAT_UTAMA, ALAMAT_SIBUK, FIELD_USANG.
 ⚠️ Akses (`customer_service.can_access_customer(user, cust, untuk=…)`): PENGELOLA (bawaan; kartu 360, riwayat pemilik — PT pengelola)
    · BACA_PT (bacaan tersaring PT: rekening koran, umur piutang, daftar tagih — juga PT lain yang punya dokumen/saldo nyata toko itu)
    · UBAH (tulis atas nama toko — PT pengelola saja). Sales (own_scoped) hanya pemegang/anggota tim.
-⚠️ Pesanan: `services/customer_order_guard` — status pelanggan + PT pengelola + pemegang (sales lain → 403 TOKO_SALES_LAIN).
+⚠️ Pesanan: `services/customer_order_guard` — status pelanggan + PT pengelola + pemegang (sales lain → 403 TOKO_SALES_LAIN; toko tanpa pemegang → 403 TOKO_LEPAS "Toko ini belum dipegang sales. Minta Admin Sales menetapkan pemegang dulu.").
    Pengecualian "pesanan lanjutan" (tidak ditolak): pengganti retur (PT & atribusi pesanan asal), konversi pesanan khusus yang sudah
    disetujui, pengajuan harga atas so_id yang ada.
 ⚠️ scoped entity_id: customer terpisah per PT pengelola; HP/NPWP yang sama lintas PT = calon kembar (dicek lintas PT).

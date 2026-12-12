@@ -106,19 +106,6 @@ def test_k01_sales_kpi_ar_and_overdue_equal_aging_per_sales():
     sales_ids = DB.customers.distinct("assigned_sales_id", {"entity_id": ENT, "assigned_sales_id": {"$nin": [None, ""]}})
     assert sales_ids, "tidak ada pelanggan ber-sales di data acuan"
     for sid in sales_ids:
-        # PLG-T9 (KP-6): KPI memakai potret pesanan (angka lama tetap milik sales saat itu), layar umur piutang per sales
-        # memakai pemegang toko KINI. Keduanya sengaja berbeda bila ada pesanan sales ini di toko yang kini dipegang
-        # sales lain; kesetaraan K-01 hanya dituntut untuk sales yang tidak punya pesanan di toko orang lain.
-        milik = DB.customers.distinct("id", {"assigned_sales_id": sid})
-        ada_di_toko_lain = DB.sales_orders.count_documents({
-            "entity_id": ENT, "customer_id": {"$nin": milik},
-            "$or": [{"sales_attribution.sales_id": sid}, {"sales_id": sid}, {"created_by": sid}, {"sales_team.sales_id": sid}]})
-        bukan_porsinya = DB.sales_orders.count_documents({     # pesanan toko miliknya yang bukan atas namanya (toko pindah tangan)
-            "entity_id": ENT, "customer_id": {"$in": milik},
-            "sales_attribution.sales_id": {"$ne": sid}, "sales_id": {"$ne": sid}, "created_by": {"$ne": sid},
-            "sales_team.sales_id": {"$ne": sid}})
-        if ada_di_toko_lain or bukan_porsinya:
-            continue
         k = _get("/sales/kpi", sales_id=sid, entity_id=ENT)
         a = _get("/ar/aging", sales_id=sid)["totals"]
         assert abs(k["ar_outstanding"] - a["total"]) < 1, (sid, k["ar_outstanding"], a["total"])

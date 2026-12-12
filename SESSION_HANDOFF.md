@@ -8,12 +8,11 @@
 > alamat per alamat (satu utama), satu definisi belanja (`customer_activity`) + atribusi bertanggal (`atribusi_sales`), penjaga pesanan
 > (`customer_order_guard`: hanya PT pengelola & pemegang), gabung pelanggan menyeluruh, skrip pemilik `scripts/pelanggan_rapikan.py`.
 > Bukti: `tests_mem` 5613 lulus / 29 gagal (semua juga gagal sebelum rencana → 0 baru), jest 99/99 (3 sempat kehabisan waktu saat beban, lulus sendiri),
-> integritas INV-PLG/INV-BAL hijau (WARN 22 saldo basi, wajar), `verify_contract` OK. **MERAH yang masih terbuka:** (1) gate `--quick` 3 pelanggaran baru —
-> `customerReassign.js:31` (entity_label, mungkin positif palsu), `AdminView.jsx` PaginationBar tanpa `exportConfig` (list_export), `customer_import_service.py`
-> (role_gate_api); (2) tes lingkungan A: 59 butir baru gagal, ≈55 karena `TOKO_SALES_LAIN`/`KEMUNGKINAN_KEMBAR` (fixture memesan sebagai sales yang bukan
-> pemegang — perbaiki tes, bukan aturan). **Pemilik sebelum deploy:** `scripts/pelanggan_rapikan.py --cek` lalu `--terapkan` di produksi **atas izin**,
-> urutan tetap `atribusi → riwayat → gabung_beku → aktivitas → kunci → segmen → pembuat → usang`, **sebelum pindah sales massal**. Keputusan terbuka:
-> bolehkah sales memesan toko tanpa pemegang (di dev `CUST-0001…0003`; pesan kini "dipegang -")? Tahap 2 (kasus tanpa belanja, klaim toko lepas,
+> integritas INV-PLG/INV-BAL hijau (WARN 22 saldo basi, wajar), `verify_contract` OK. **Sesudah perbaikan (13 Des):** gate terarah 0 pelanggaran baru (3 temuan awal diperbaiki); fixture env A mengikuti aturan pemegang
+> (59 butir gagal-baru → 51 sembuh); toko tanpa pemegang tetap tidak boleh dipesan sales, pesannya kini kode `TOKO_LEPAS`. **Merah diketahui yang tersisa:**
+> `test_decisions_d4_http::test_k01_…` (aging per sales masih menyaring pemegang kini, bukan porsi atribusi — KP-6; diperbaiki di gelombang perbaikan akhir) dan
+> `test_iter275` AlurB 8 butir (stok dev habis, data). **Pemilik sebelum deploy:** `scripts/pelanggan_rapikan.py --cek` lalu `--terapkan` di produksi **atas izin**,
+> urutan tetap `atribusi → riwayat → gabung_beku → aktivitas → kunci → segmen → pembuat → usang`, **sebelum pindah sales massal**. Tahap 2 mengajukan pegang toko lepas. Tahap 2 (kasus tanpa belanja, klaim toko lepas,
 > verifikasi toko, laporan pergerakan) belum direncanakan rinci.
 
 > **10 Des 2026 — Kesiapan reader U300 + revisi radio C5** (langsung di `main`, **belum di-push, belum di produksi**).
