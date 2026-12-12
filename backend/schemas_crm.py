@@ -3,8 +3,9 @@
 Dipisah dari schemas.py untuk menjaga batas ukuran file. Di-reekspor oleh
 schemas.py agar `from schemas import ContactInfo, ...` tetap berfungsi.
 """
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
+from services.customer_identity import SEGMENTS
 from services.text_normalize import PhoneStr
 
 
@@ -15,6 +16,13 @@ class ContactInfo(BaseModel):
     phone: PhoneStr = ""
     email: str = ""
     is_primary: bool = False
+
+
+class SalesTeamMember(BaseModel):
+    sales_id: str = ""
+    name: str = ""
+    role: str = "co"            # "pic" (penanggung jawab) | "co" (co-sales)
+    split_pct: float = Field(0, ge=0, le=100)        # 0–100; total seluruh anggota harus = 100 bila sales_team diisi
 
 
 class CustomerAddressPatch(BaseModel):
@@ -44,6 +52,30 @@ class PaymentProfile(BaseModel):
     dp_percent: float = Field(0, ge=0, le=100)                    # untuk 'dp'
     installment_count: int = Field(0, ge=0)               # untuk 'bertahap'
     installment_interval_days: int = Field(30, ge=0)
+
+
+class CustomerPatch(BaseModel):
+    """PLG-T4 — isian `PATCH /customers/{id}` (`data`), diolah `customer_write_service.update_customer`. Semua opsional;
+    aturan hanya diperiksa untuk isian yang BERUBAH. Isian lain ditolak 422 (`extra="forbid"`); kunci yang punya jalur
+    sendiri (PT/sales → Pindah Sales, alamat/lokasi → daftar alamat, isian usang) dijawab router dengan galat berkalimat
+    sebelum model ini dibaca. `phone` sengaja teks biasa: dibakukan pintu hanya bila berubah (data lama `08…` tidak
+    dipaksa rapi)."""
+    model_config = ConfigDict(extra="forbid")
+    name: Optional[str] = None
+    pic_name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    npwp: Optional[str] = None
+    tax_profile: Optional[Dict[str, Any]] = None
+    segment: Optional[Literal[SEGMENTS]] = None
+    tags: Optional[List[str]] = None
+    contacts: Optional[List[ContactInfo]] = None
+    payment_profile: Optional[PaymentProfile] = None
+    lot_policy: Optional[Literal["", "prefer_single", "strict_single", "allow_mixed"]] = None
+    enforce_single_dye_lot: Optional[bool] = None
+    sales_team: Optional[List[SalesTeamMember]] = None
+    status: Optional[Literal["active", "inactive"]] = None
+    alasan_kembar: str = ""
 
 
 class CustomerReassign(BaseModel):

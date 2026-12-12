@@ -9,8 +9,12 @@ dalam tulisan yang SAMA dengan pergantian (bersyarat `entity_id` lama + `titipan
 dan jejaknya tercatat di `titipan_pemetaan` (sebab "ganti PT pemilik"). Penolakan tidak dipilih karena mengganti PT
 pemilik pelanggan adalah pekerjaan data master biasa, sedangkan pemetaan titipan lama baru jalan atas izin pemilik (H3).
 
-Hitung tangan: L milik A, titipan lama 300.000 → A 300.000, B 0. PATCH ke B → A 300.000 (buku PT A), B 0,
+Hitung tangan: L milik A, titipan lama 300.000 → A 300.000, B 0. Pindah ke B → A 300.000 (buku PT A), B 0,
 `deposit_balance` 300.000. Kwitansi B memakai 100.000 → 400; kwitansi A memakai 100.000 untuk pesanan A → 200, A 200.000.
+
+PLG-T4 (jalur SENGAJA diubah) — ganti PT pemilik tidak lagi lewat `PATCH /customers/{id} {"entity_id"}` (kini 400
+`LEWAT_PINDAH_SALES`), tetapi lewat pintu kepemilikan `POST /customers/{id}/reassign` (`to_entity_id`, sales PT tujuan,
+alasan). Aturan titipannya sama (`customer_deposit_service.ganti_pemilik`, sebab "ganti PT pemilik").
 
     python -m pytest backend/tests_mem/test_G5A_R1_T1_ganti_pemilik.py -n 0 -q -p no:cacheprovider
 """
@@ -53,12 +57,18 @@ async def _pesanan_terkirim(db, cid: str, eid: str, total: float = 100_000) -> d
 
 
 @pytest.fixture(scope="module")
-async def siap(klien, sesi):
+async def siap(klien, akun, sesi):
     hA = await sesi("admin@kainnusantara.id", entitas=A)
     hB = await sesi("admin@kainnusantara.id", entitas=B)
     await _rekening(klien, hA, A, "561-000-0001")
     await _rekening(klien, hB, B, "561-000-0002")
-    return {"hA": hA, "hB": hB}
+    return {"hA": hA, "hB": hB, "sB": await akun("sales", entitas=(B,))}
+
+
+async def _pindah_pt(klien, siap, cid: str):
+    """PLG-T4 — ganti PT pemilik lewat pintu kepemilikan (sales aktif di daftar sales PT B)."""
+    return await klien.post(f"/api/customers/{cid}/reassign", headers=siap["hA"], json={
+        "assigned_sales_id": siap["sB"]["id"], "to_entity_id": B, "reason": "pindah PT pengelola"})
 
 
 async def _titipan(db, cid):
@@ -73,6 +83,8 @@ async def test_G5A_R1_T1_U1_ganti_PT_pemilik_tidak_memindah_titipan_lama(klien, 
                                    "deposit_balance": 300_000.0})                                     # FIXTURE lama
     assert await _titipan(db, L) == {"A": 300_000, "B": 0, "jumlah": 300_000}
     r = await klien.patch(f"/api/customers/{L}", headers=siap["hA"], json={"data": {"entity_id": B}})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "LEWAT_PINDAH_SALES", r.text
+    r = await _pindah_pt(klien, siap, L)
     assert r.status_code == 200, r.text
     c = await db.customers.find_one({"id": L}, {"_id": 0})
     assert c["entity_id"] == B
@@ -96,7 +108,9 @@ async def test_G5A_R1_T1_U1_ganti_PT_pemilik_tidak_memindah_titipan_lama(klien, 
 async def test_G5A_R1_T1_U2_tanpa_titipan_lama_ganti_PT_biasa(klien, db, siap):
     K = _id("cus")
     await db.customers.insert_one({"id": K, "name": "Toko G5R1 K", "entity_id": A, "status": "active"})  # FIXTURE
-    r = await klien.patch(f"/api/customers/{K}", headers=siap["hA"], json={"data": {"entity_id": B, "pic_name": "bu sari"}})
+    r = await _pindah_pt(klien, siap, K)
+    assert r.status_code == 200, r.text
+    r = await klien.patch(f"/api/customers/{K}", headers=siap["hA"], json={"data": {"pic_name": "bu sari"}})
     assert r.status_code == 200, r.text
     c = await db.customers.find_one({"id": K}, {"_id": 0})
     assert c["entity_id"] == B and c["pic_name"] and not c.get("titipan_pemetaan")

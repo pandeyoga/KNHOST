@@ -5,6 +5,7 @@ from core_utils import MoneyDecimal, OptMoneyDecimal, OptQtyDecimal, QtyDecimal,
 from schemas_crm import (  # noqa: F401 — re-export CRM schemas (KN_17)
     ContactInfo, PaymentProfile, CustomerReassign, SalesTargetCreate, IncentiveTier,
     SalesIncentiveCreate, CreditOverrideCreate, CreditOverrideDecision, CollectionFollowupCreate,
+    SalesTeamMember, CustomerPatch,   # PLG-T4 — dipindah ke schemas_crm (dipakai CustomerPatch)
 )
 from schemas_finance import (  # noqa: F401 — re-export Finance schemas (EPIC7)
     BankAccountCreate, BankAccountUpdate,
@@ -60,13 +61,6 @@ from schemas_integrations import (  # noqa: F401 — re-export H5 (Integrasi AI)
 )
 
 
-class SalesTeamMember(BaseModel):
-    sales_id: str = ""
-    name: str = ""
-    role: str = "co"            # "pic" (penanggung jawab) | "co" (co-sales)
-    split_pct: float = Field(0, ge=0, le=100)        # 0–100; total seluruh anggota harus = 100 bila sales_team diisi
-
-
 class CustomerAddress(BaseModel):
     id: str = Field(default_factory=lambda: new_id("addr"))
     label: str = "Alamat Utama"
@@ -91,7 +85,6 @@ class CustomerCreate(BaseModel):
     pic_name: str
     phone: PhoneStr
     email: str = ""
-    type: str = "Retail"
     city: str = ""            # boleh kosong bila city_code/postal_code dikirim (lokasi tervalidasi 2026-09)
     address: str
     # Lokasi tervalidasi (2026-09) — negara → provinsi → kota/kab → kecamatan → kode pos (services/wilayah_service)
@@ -105,21 +98,21 @@ class CustomerCreate(BaseModel):
     postal_code: str = ""
     npwp: str = ""
     credit_limit: float = Field(0, ge=0)   # CR-T1 — USULAN plafon: pelanggan selalu disimpan 0; > 0 → pengajuan kredit
-    sales_pic: str = ""
     entity_id: str = ""
     enforce_single_dye_lot: bool = False  # P0-4 — paksa alokasi 1 dye lot untuk customer ini
     lot_policy: str = ""                  # "" | prefer_single | strict_single | allow_mixed
-    created_by: str = "Sales Demo"
     # --- CRM-lite (KN_17) ---
-    assigned_sales_id: str = ""           # FK users role=sales — WAJIB (kunci kepemilikan = PIC)
+    # PLG-T4 — `type`, `sales_pic`, `created_by` dibuang (dikirim pun diabaikan); pemegang ditentukan pintu tulis.
+    assigned_sales_id: str = ""           # pemegang (wajib aktif di daftar sales PT); sales pembuat = dirinya sendiri
     sales_team: List[SalesTeamMember] = []  # SALES REVAMP V2 — PIC + co-sales + split insentif (PIC.sales_id == assigned_sales_id)
-    segment: str = "Retail"               # Retail|Wholesale|Distributor|VIP (KLASIFIKASI saja)
+    segment: str = "Retail"               # Retail|Wholesale|Distributor|VIP|Umum (KLASIFIKASI saja)
     tags: List[str] = Field(default_factory=list)
     contacts: List[ContactInfo] = Field(default_factory=list)
     payment_profile: Optional[PaymentProfile] = None
     # TX-T1 (K-33) — data pajak pelanggan (identitas NPWP/NIK, nama & alamat pajak, status PKP, kode transaksi,
     # selalu minta faktur). Diperiksa `tax_config_service.periksa_profil_pajak`; `npwp` tetap pemilik nomor NPWP.
     tax_profile: Optional[Dict[str, Any]] = None
+    alasan_kembar: str = ""               # PLG-T4 — alasan melanjutkan peringatan "mungkin kembar" (≥ 5 huruf)
 
 
 class BusinessEntityCreate(BaseModel):

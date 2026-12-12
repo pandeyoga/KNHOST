@@ -82,7 +82,7 @@ GROUPS: List[Dict[str, Any]] = [
     {"id": "penjualan", "label": "Penjualan & harga", "order": 1,
      "question": "Siapa boleh menurunkan harga, kapan pesanan boleh jalan, dan bagaimana komisi sales dihitung?",
      "sections": [_S("harga", "Harga & diskon"), _S("alur-pesanan", "Alur pesanan"), _S("komisi", "Komisi sales"), _S("komisi-pengali", "Komisi sales: pengali"),
-                  _S("saran-pos", "Saran produk di kasir (POS)")]},
+                  _S("saran-pos", "Saran produk di kasir (POS)"), _S("pelanggan", "Data pelanggan")]},
     {"id": "pembayaran-pelanggan", "label": "Pembayaran pelanggan", "order": 2,
      "question": "Kapan pelanggan harus bayar, dan apa akibatnya kalau telat atau bayarnya tidak pas?",
      "sections": [_S("syarat-bayar", "Syarat bayar, DP & cicilan"), _S("denda", "Denda telat bayar"),
@@ -1082,3 +1082,4 @@ import config_catalog_tugas  # noqa: E402,F401  (G4-E N5-1 — tugas manual & be
 import config_catalog_vendor_biaya  # noqa: E402,F401  (G4-C VB-2 — tagihan biaya vendor non-produk)
 import config_catalog_uang_muka  # noqa: E402,F401  (G5-B — uang muka pemasok: potong otomatis)
 import config_catalog_pihak  # noqa: E402,F401  (G6-D — ID pihak di baris jurnal & cek harian buku pembantu)
+import config_catalog_pelanggan  # noqa: E402,F401  (PLG-T4 — pelanggan kembar: HP & NPWP)

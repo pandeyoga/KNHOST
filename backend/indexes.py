@@ -405,9 +405,14 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "customers": [
         [("entity_id", A), ("status", A)],
         [("assigned_sales_id", A)],
-        [("customer_group_id", A)],
-        [("code", A)],
         [("segment", A)],
+        # PLG-T4 — cari & cek kembar (`customer_write_service.cari_kembar`), daftar per pemegang, tim pendamping.
+        # `customer_group_id` (tak pernah dibaca) dan `code` (ganda dengan unik `uq_code`) dibuang.
+        [("entity_id", A), ("name_key", A)],
+        [("phone", A)],
+        [("npwp_digits", A)],
+        [("entity_id", A), ("assigned_sales_id", A), ("status", A)],
+        [("sales_team.sales_id", A)],
     ],
     "suppliers": [
         [("entity_id", A), ("status", A)],

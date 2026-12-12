@@ -34,6 +34,11 @@
      "id": "saran-pos",
      "label": "Saran produk di kasir (POS)",
      "advanced": false
+    },
+    {
+     "id": "pelanggan",
+     "label": "Data pelanggan",
+     "advanced": false
     }
    ]
   },
@@ -2927,6 +2932,14 @@
   "gl.cek_buku_pembantu_toleransi": [
    "pajak-pembukuan",
    "buku-pembantu"
+  ],
+  "pelanggan.hp_kembar": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.npwp_kembar": [
+   "penjualan",
+   "pelanggan"
   ]
  }
 }

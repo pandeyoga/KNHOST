@@ -87,6 +87,38 @@ async def _nama_pt(entity_id: str) -> str:
     return e.get("legal_name") or e.get("name") or e.get("short_name") or entity_id or "-"
 
 
+# ── Daftar sales PT (dipakai juga pintu tulis pelanggan, PLG-T4) ─────────────────────────────────────────────────────
+async def daftar_sales_pt(entity_id: str) -> Optional[set]:
+    """Id sales AKTIF di daftar sales PT `entity_id` (`incentive_targets.sales_roster`). None bila PT kosong/"all" (data
+    lama tanpa PT pengelola): pemeriksa lalu memakai aturan lama, akun sales aktif mana pun (`sales_sah`)."""
+    from services.incentive_targets import sales_roster
+    if not entity_id or entity_id == "all":
+        return None
+    return {s["id"] for s in await sales_roster(entity_id) if s.get("active")}
+
+
+async def sales_sah(sales_id: str, roster: Optional[set]) -> bool:
+    from services.incentive_targets import is_sales_account
+    if roster is None:
+        return await is_sales_account(sales_id)
+    return bool(sales_id) and sales_id in roster
+
+
+async def galat_bukan_daftar(sales_id: str, entity_id: str, nama: str = "") -> HTTPException:
+    nama = nama or await _nama_sales(sales_id)
+    return _galat(400, "SALES_BUKAN_DAFTAR", f"{nama or 'Sales kosong'} bukan sales aktif di {await _nama_pt(entity_id)}.")
+
+
+async def periksa_daftar_sales(sales_ids: Iterable[str], entity_id: str) -> Optional[set]:
+    """Semua `sales_ids` wajib aktif di daftar sales PT `entity_id` → kalau tidak, 400 `SALES_BUKAN_DAFTAR` untuk sales
+    pertama yang tidak. Mengembalikan daftarnya (`daftar_sales_pt`)."""
+    roster = await daftar_sales_pt(entity_id)
+    for sid in sales_ids:
+        if not await sales_sah(sid, roster):
+            raise await galat_bukan_daftar(sid, entity_id)
+    return roster
+
+
 def _baris(customer_id: str, *, entity_id: str, sales_id: str, sales_name: str, valid_from: str,
            valid_to: Optional[str], kind: str, reason: str, actor: Dict[str, Any], ref: str) -> Dict[str, Any]:
     return {"id": new_id("coh"), "customer_id": customer_id, "entity_id": entity_id or "", "sales_id": sales_id or "",
@@ -149,7 +181,6 @@ async def pindah_pengelola(customer_id: str, *, to_sales_id: str, to_entity_id: 
     (4) saldo tersimpan disegarkan bila PT berubah; (5) jejak `customer_owner_changed`; (6) notifikasi ke sales lama
     dan baru."""
     from services import customer_deposit_service as cds
-    from services.incentive_targets import is_sales_account, sales_roster
     to_sales_id = (to_sales_id or "").strip()
     if kind not in OWNER_KINDS or (kind == "lepas" and to_sales_id):
         raise ValueError(f"Jenis riwayat pemilik tidak sah untuk pindah pengelola: {kind}")
@@ -163,15 +194,11 @@ async def pindah_pengelola(customer_id: str, *, to_sales_id: str, to_entity_id: 
     pt_lama = customer.get("entity_id")
     pt_baru = (to_entity_id or "").strip() or pt_lama or ""
     sales_name = await _nama_sales(to_sales_id)
-    if pt_baru and pt_baru != "all":
-        roster = {s["id"] for s in await sales_roster(pt_baru) if s.get("active")}
-        sah = to_sales_id in roster
-    else:   # data lama tanpa PT pengelola: aturan lama (akun sales aktif mana pun), tanpa pendamping
-        roster, sah = set(), await is_sales_account(to_sales_id)
-    if kind != "lepas" and not sah:
-        raise _galat(400, "SALES_BUKAN_DAFTAR",
-                     f"{sales_name or 'Sales kosong'} bukan sales aktif di {await _nama_pt(pt_baru)}.")
-    team = _tim_baru(customer.get("sales_team") or [], to_sales_id, sales_name, roster) if to_sales_id else []
+    # PT kosong/"all" (data lama tanpa PT pengelola): aturan lama (akun sales aktif mana pun), tanpa pendamping.
+    roster = await daftar_sales_pt(pt_baru)
+    if kind != "lepas" and not await sales_sah(to_sales_id, roster):
+        raise await galat_bukan_daftar(to_sales_id, pt_baru, sales_name)
+    team = _tim_baru(customer.get("sales_team") or [], to_sales_id, sales_name, roster or set()) if to_sales_id else []
     pt_berubah = (pt_baru or "") != (pt_lama or "")
 
     # (1) Tulisan bersyarat: pemilik, PT, dan `owner_since` yang dibaca masih sama (dua pindah bersamaan → satu menang;
