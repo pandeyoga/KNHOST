@@ -245,10 +245,6 @@ async def enrich_customer(customer: Dict[str, Any], with_credit: bool = True) ->
 # `services/credit_gate.evaluate` (pesanan dibuat/diubah, lepas gudang, surat jalan, pratinjau checkout).
 
 
-# SO yang tidak dihitung sebagai pesanan/omzet pelanggan (riwayat tetap menampilkannya).
-DEAD_ORDER_STATUSES = ("cancelled", "expired")
-
-
 async def customer_360(customer_id: str) -> Optional[Dict[str, Any]]:
     """Profil lengkap + riwayat order/dokumen/special price + kredit."""
     customer = safe_doc(await db.customers.find_one({"id": customer_id}, {"_id": 0}))
@@ -259,10 +255,14 @@ async def customer_360(customer_id: str) -> Optional[Dict[str, Any]]:
         {"customer_id": customer_id},
         {"_id": 0, "id": 1, "number": 1, "status": 1, "payment_status": 1,
          "grand_total": 1, "total_amount": 1, "created_at": 1, "sales_name": 1, "payments": 1,
-         "extra_billing_lines": 1},   # PK-32 — nilai tagihan
+         "extra_billing_lines": 1,   # PK-32 — nilai tagihan
+         "order_type": 1, "replacement_for_return": 1},   # PLG-T7 — definisi belanja
     ).sort("created_at", -1).to_list(100)
+    from services.customer_activity import adalah_belanja, aktivitas_toko
     order_history = []
+    belanja_flags = []
     for o in orders:
+        belanja_flags.append(adalah_belanja(o))
         order_history.append({
             "id": o.get("id"), "number": o.get("number"), "status": o.get("status"),
             "payment_status": o.get("payment_status"), "grand_total": _order_grand_total(o),
@@ -303,7 +303,10 @@ async def customer_360(customer_id: str) -> Optional[Dict[str, Any]]:
     ).sort("created_at", -1).to_list(50)
     # UAT 24 Okt (audit UI tahap 2) — G2-08: jumlah pesanan & LTV dulu ikut menghitung SO batal/kedaluwarsa
     # ("1 order · LTV Rp 224.573" untuk pelanggan yang satu-satunya pesanannya dibatalkan). Riwayat tetap utuh.
-    live_orders = [o for o in order_history if o.get("status") not in DEAD_ORDER_STATUSES]
+    # PLG-T7 — jumlah pesanan & LTV memakai SATU definisi belanja (`customer_activity.adalah_belanja`: tanpa draf, sampel,
+    # pengganti retur); belanja terakhir = `aktivitas_toko` (sama dengan top pelanggan, Tanya KN, tindak lanjut).
+    live_orders = [h for h, ok in zip(order_history, belanja_flags) if ok]
+    akt = (await aktivitas_toko([customer_id]))[customer_id]
     return {
         **customer,
         "payments": payments,
@@ -318,6 +321,8 @@ async def customer_360(customer_id: str) -> Optional[Dict[str, Any]]:
             "total_orders": len(live_orders),
             "lifetime_value": round(sum(o["grand_total"] for o in live_orders), 2),
             "cancelled_orders": len(order_history) - len(live_orders),
+            "first_order_date": akt["first_order_at"], "last_order_date": akt["last_order_at"],
+            "last_order_number": akt["last_order_number"], "last_shipped_date": akt["last_shipped_at"],
             "samples_cut": sum(1 for s in samples if s.get("status") == "done"),
         },
     }

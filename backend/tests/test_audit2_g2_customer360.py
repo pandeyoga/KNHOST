@@ -57,4 +57,6 @@ def test_stats_mengecualikan_so_batal_dan_kedaluwarsa():
 
 
 def test_status_mati_terdefinisi_satu_tempat():
-    assert set(customer_service.DEAD_ORDER_STATUSES) == {"cancelled", "expired"}
+    # PLG-T7 — `DEAD_ORDER_STATUSES` dihapus; satu definisi belanja = `customer_service.DEAD_STATUSES` via `customer_activity`.
+    assert not hasattr(customer_service, "DEAD_ORDER_STATUSES")
+    assert {"cancelled", "expired"} <= set(customer_service.DEAD_STATUSES)

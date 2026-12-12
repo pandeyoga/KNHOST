@@ -18,6 +18,8 @@ from dependencies import require_permission
 from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids
 from services import sales_ownership   # FASE E-8 (E8.4/US11) — "Pesanan Saya"
 from services import line_scope        # K-06 — corong pesanan memakai pagar lini yang sama dengan daftar
+from services.book_date import tanggal_buku
+from services.customer_activity import aktivitas_toko, saring_belanja   # PLG-T7 — satu definisi belanja
 logger = logging.getLogger(__name__)
 
 
@@ -186,9 +188,13 @@ async def top_customers(request: Request, limit: int = 10,
     """
     actor = await require_permission(request, "reports", "view")   # PR-T5 — dulu `order.view`
     ctx = await entity_ctx(request)
-    match = resolve_list_scope(
-        "sales_orders", {"status": {"$nin": NOT_SOLD}}, ctx, entity_id)   # temuan lama #11
+    # PLG-T7 — SATU definisi belanja (`customer_activity.saring_belanja`): tanpa draf/batal/kedaluwarsa/ditolak, sampel,
+    # pengganti retur, dan toko walk-in bersama. Tanggal terakhir = belanja terakhir toko (WIB), sama dengan kartu pelanggan.
+    match = resolve_list_scope("sales_orders", saring_belanja(), ctx, entity_id)   # temuan lama #11
     match = sales_ownership.apply_scope(match, actor)
+    walk_in = [c["id"] async for c in db.customers.find({"shared_walk_in": True}, {"_id": 0, "id": 1})]
+    if walk_in:
+        match = {"$and": [match, {"customer_id": {"$nin": walk_in}}]}
     pipeline = [
         {"$match": match},
         {"$group": {
@@ -202,13 +208,17 @@ async def top_customers(request: Request, limit: int = 10,
         {"$limit": limit}
     ]
     result = await db.sales_orders.aggregate(pipeline).to_list(limit)
+    ids = [r["_id"] for r in result]
+    hidup = {c["id"]: c.get("name") for c in await db.customers.find(
+        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(ids) + 1)}   # nama toko kini, bukan potret SO
+    akt = await aktivitas_toko(ids)
     return [
         {
             "customer_id": r["_id"],
-            "customer_name": r["customer_name"],
+            "customer_name": hidup.get(r["_id"]) or r["customer_name"],
             "order_count": r["order_count"],
             "total_revenue": round(r["total_revenue"], 0),
-            "last_order_date": r.get("last_order_date"),
+            "last_order_date": akt[r["_id"]]["last_order_at"] or (tanggal_buku(r["last_order_date"]) if r.get("last_order_date") else None),
         }
         for r in result
     ]

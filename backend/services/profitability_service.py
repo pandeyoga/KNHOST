@@ -5,7 +5,7 @@ G3 D4-FIN-04 (keputusan user) — dua metrik terpisah:
   Pendapatan = porsi nilai pesanan (grand − PPN) sesuai barang keluar, tanggal = tanggal kirim
   (WIB), HPP = snapshot biaya roll saat dispatch. Pesanan lama tanpa surat jalan yang sudah
   shipped/done diakui per pesanan (tanggal kirim/`delivered_at`, HPP WAC — ditandai `legacy`).
-- **Estimasi nilai pesanan** (`estimate`): SO confirmed/reserved/dikirim menurut tanggal pesanan,
+- **Estimasi nilai pesanan** (`estimate`): SO yang dihitung belanja (PLG-T7, `saring_belanja`) menurut tanggal pesanan,
   HPP WAC kini. Tidak dicampur dengan realisasi.
 
 PK-41 (RP-08) — nota kredit (bukan nota debit, bukan batal) bertanggal dalam periode MENGURANGI pendapatan sebesar
@@ -18,14 +18,13 @@ from typing import Any, Dict, List, Optional, Tuple
 from db import db
 from core_utils import from_cents, now_iso, to_cents
 from services.costing_service import wac_for_product
+from services.customer_activity import saring_belanja
 from services.analytics_time import to_wib_date
 
 EPS = 0.005
 #: PK-41 — status nota kredit yang tidak (lagi/belum) mengurangi penjualan: batal, atau menunggu putusan Finance (belum
 #: berjurnal, `od_cancel_credit_note`).
 CN_SKIP_STATUSES = ("void", "pending_finance")
-# Status SO untuk ESTIMASI nilai pesanan (booked).
-SOLD_STATUSES = ["confirmed", "reserved", "partially_shipped", "shipped", "done"]
 SHIPPED_STATUSES = ["partially_shipped", "shipped", "done"]
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 DIMS = ("by_product", "by_category", "by_customer", "by_sales", "by_entity")
@@ -359,7 +358,8 @@ async def profitability(start: Optional[str] = None, end: Optional[str] = None,
         legacy.append((o, d))
 
     # ── Estimasi nilai pesanan: tanggal pesanan, WAC kini ──
-    eq: Dict[str, Any] = {"status": {"$in": SOLD_STATUSES}, **(scope or {})}
+    # PLG-T7 — "dipesan" = definisi belanja yang sama dengan kartu pelanggan (`customer_activity.saring_belanja`).
+    eq: Dict[str, Any] = saring_belanja(scope)
     if date_f:
         eq["created_at"] = date_f
     booked = await db.sales_orders.find(eq, {"_id": 0}).to_list(None)

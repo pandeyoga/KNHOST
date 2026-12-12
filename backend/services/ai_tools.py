@@ -58,7 +58,7 @@ _FILTER_FIELDS: Dict[str, Dict[str, str]] = {
 }
 
 async def _ar_orders(sc: engine.Scope, overdue_only: bool, limit: int,
-                     cfilter: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+                     cfilter: Optional[Dict[str, Any]] = None, with_id: bool = False) -> List[Dict[str, Any]]:
     cq: Dict[str, Any] = {"entity_id": {"$in": sc.entity_ids}, **(cfilter or {})}
     if sc.sales_only:
         cq["assigned_sales_id"] = sc.sales_only
@@ -77,9 +77,12 @@ async def _ar_orders(sc: engine.Scope, overdue_only: bool, limit: int,
         late = sm["max_days"] if sm["due_date"] else 0
         if overdue_only and late <= 0:
             continue
-        out.append({"number": o.get("number"), "customer": o.get("customer_name"),
-                    "due_date": sm["due_date"] or "belum dikirim",
-                    "days_overdue": max(late, 0), "outstanding": sm["total"], "payment_status": o.get("payment_status")})
+        row = {"number": o.get("number"), "customer": o.get("customer_name"),
+               "due_date": sm["due_date"] or "belum dikirim",
+               "days_overdue": max(late, 0), "outstanding": sm["total"], "payment_status": o.get("payment_status")}
+        if with_id:   # PLG-T7 — pembaca internal menggabung per id pelanggan, bukan nama (nama toko bisa berganti)
+            row["customer_id"] = o.get("customer_id")
+        out.append(row)
     return out
 
 
@@ -142,16 +145,18 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
     elif rt == "inactive_customers":
         days = int(args.get("days") or 60)
         cut = (now_wib().date() - timedelta(days=days)).isoformat()
-        cq: Dict[str, Any] = {"entity_id": ents, **_fq("customers")}
+        # PLG-T7 — "pesanan terakhir" = belanja terakhir toko (`customer_activity.aktivitas_toko`, satu definisi); PT =
+        # PT pengelola toko (`customers.entity_id`); hanya toko aktif, bukan walk-in bersama.
+        cq: Dict[str, Any] = {"entity_id": ents, "status": "active", "shared_walk_in": {"$ne": True}, **_fq("customers")}
         if sc.sales_only:
             cq["assigned_sales_id"] = sc.sales_only
-        last = {r["_id"]: r async for r in db.fact_sales_lines.aggregate([
-            {"$match": {"entity_id": ents, "is_live": True, "is_sample": False}}, {"$sort": {"date_wib": 1}},
-            {"$group": {"_id": "$customer_id", "last": {"$last": "$date_wib"}, "last_so": {"$last": "$so_id"}}}])}
-        async for c in db.customers.find(cq, {"_id": 0, "id": 1, "name": 1, "city": 1}):
-            lr = last.get(c["id"])
-            if not lr or lr["last"] < cut:
-                rows.append({"customer": c.get("name"), "city": c.get("city") or "", "last_order": lr["last"] if lr else "—"})
+        custs = [c async for c in db.customers.find(cq, {"_id": 0, "id": 1, "name": 1, "city": 1})]
+        from services.customer_activity import aktivitas_toko
+        akt = await aktivitas_toko([c["id"] for c in custs])
+        for c in custs:
+            lo = akt[c["id"]]["last_order_at"]
+            if not lo or lo < cut:
+                rows.append({"customer": c.get("name"), "city": c.get("city") or "", "last_order": lo or "—"})
         cols = [_txt("customer", "Pelanggan"), _txt("city", "Kota"), _txt("last_order", "Pesanan terakhir")]
         title = f"Pelanggan tanpa pesanan > {days} hari"
     elif rt in ("purchase_orders", "overdue_purchase_orders", "incoming_goods"):

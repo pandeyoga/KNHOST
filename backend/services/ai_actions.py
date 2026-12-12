@@ -104,16 +104,15 @@ async def _reminders(action_type, args, user, sc) -> Dict[str, Any]:
         cq["assigned_sales_id"] = sc.sales_only
     if cids:
         cq["id"] = {"$in": cids}
-    custs = {c["id"]: c async for c in db.customers.find(cq, {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1})}
+    custs = {c["id"]: c async for c in db.customers.find(cq, {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1,
+                                                     "status": 1, "shared_walk_in": 1})}
     sales = {u["id"]: u.get("name", "") async for u in db.users.find(
         {"id": {"$in": [c.get("assigned_sales_id") for c in custs.values() if c.get("assigned_sales_id")]}}, {"_id": 0, "id": 1, "name": 1})}
     out: List[Dict[str, Any]] = []
     if action_type == "collection_followup":
-        by_name: Dict[str, Dict[str, Any]] = {}
-        for c in custs.values():
-            by_name[c["name"]] = c
-        for o in await _ar_orders(sc, True, 500, {"id": {"$in": list(custs)}}):
-            c = by_name.get(o["customer"])
+        # PLG-T7 — gabung per id pelanggan (nama di pesanan = nama saat dibuat; toko yang diganti namanya tetap tergabung).
+        for o in await _ar_orders(sc, True, 500, {"id": {"$in": list(custs)}}, with_id=True):
+            c = custs.get(o.get("customer_id"))
             if not c:
                 continue
             r = next((x for x in out if x["customer_id"] == c["id"]), None)
@@ -128,11 +127,13 @@ async def _reminders(action_type, args, user, sc) -> Dict[str, Any]:
     else:
         days = 60
         cut = (now_wib().date() - timedelta(days=days)).isoformat()
-        last = {r["_id"]: r["last"] async for r in db.fact_sales_lines.aggregate([
-            {"$match": {"customer_id": {"$in": list(custs)}, "is_live": True, "is_sample": False}},
-            {"$group": {"_id": "$customer_id", "last": {"$max": "$date_wib"}}}])}
+        # PLG-T7 — belanja terakhir = satu definisi toko (`customer_activity.aktivitas_toko`).
+        from services.customer_activity import aktivitas_toko
+        akt = await aktivitas_toko(list(custs))
         for c in custs.values():
-            lo = last.get(c["id"])
+            lo = akt[c["id"]]["last_order_at"]
+            if not cids and (c.get("status") != "active" or c.get("shared_walk_in")):
+                continue   # penyisiran otomatis hanya toko aktif; toko yang diminta eksplisit tetap dimuat
             if cids or not lo or lo < cut:
                 out.append({"customer_id": c["id"], "customer": c["name"], "sales_id": c.get("assigned_sales_id") or "",
                             "sales": sales.get(c.get("assigned_sales_id"), ""), "last_order": lo or "—"})

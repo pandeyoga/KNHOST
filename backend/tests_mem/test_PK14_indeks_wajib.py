@@ -73,6 +73,8 @@ KB22_INDEKS = 1   # Kas & Bank 2 (C6) — satu pengajuan kas keluar manual per P
 G5B_INDEKS = 2
 # G6-A (VB-3) — satu draf berulang per templat per bulan: `vendor_bills.uq_recurring_key`, `journal_proposals.uq_recurring_key`.
 G6A_INDEKS = 2
+# PLG-T2 — satu baris riwayat pemilik terbuka per pelanggan (`customer_owner_history.uq_owner_history_open`).
+PLG2_INDEKS = 1
 
 
 def _info_lengkap() -> dict:
@@ -127,12 +129,13 @@ def test_U12_pembanding_indeks():
     # F1-T1 — + satu kwitansi per mutasi bank: + F11_INDEKS.
     # Kas & Bank 2 (C6) — + satu pengajuan kas keluar manual per (PT, Idempotency-Key): + KB22_INDEKS.
     # G5-B (putaran 1) — + kunci kolam uang muka & pemakaian uang muka (`uq_id`, dibuat saat mulai): + G5B_INDEKS.
+    # PLG-T2 — + satu baris riwayat pemilik terbuka per pelanggan: + PLG2_INDEKS.
     assert len(indexes.REQUIRED_UNIQUE_INDEXES) == (9 + PK40_INDEKS + 1 + PMT1_INDEKS + CRT1_INDEKS + PK31_INDEKS
                                                     + PMT2_INDEKS + PK39_INDEKS + AGT3_INDEKS + KMT1_INDEKS
                                                     + PYT1_INDEKS + PYT2_INDEKS + CRT2_INDEKS + PMT4_INDEKS + PYT3_INDEKS
                                                     + KMT3_INDEKS + KMT4_INDEKS + KA2_INDEKS + KA6_INDEKS + BTP5_INDEKS
                                                     + LB4_INDEKS + F11_INDEKS + KB22_INDEKS + G5B_INDEKS
-                                                    + G6A_INDEKS)
+                                                    + G6A_INDEKS + PLG2_INDEKS)
 
 
 async def test_U13_mode_enforce_dan_warn(aplikasi, monkeypatch):
