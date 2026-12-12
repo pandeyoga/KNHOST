@@ -7,7 +7,15 @@ jalur buat (`buka_riwayat`), kasus tanpa belanja, permintaan pegang, impor, konv
 
 Baris riwayat = satu masa kepemilikan `{id "coh_…", customer_id, entity_id, sales_id, sales_name, valid_from, valid_to
 (None = sekarang), terbuka, kind, reason, by_id, by_name, ref, created_at}`. Paling banyak satu baris `terbuka` per
-pelanggan (indeks unik wajib `uq_owner_history_open`, parsial `{terbuka: True}`).
+pelanggan (indeks unik wajib `uq_owner_history_open`, parsial `{terbuka: True}`). Baris tulisan pintu pindah juga
+membawa pemegang sebelumnya (`dari_sales_id`, `dari_sales_name`, `dari_entity_id`) — dasar baris `isi_awal` (R2).
+
+RIWAYAT TERIKAT CAS (perbaikan tinjauan 1): `customers` adalah sumber kebenaran; urutan pindah = urutan pemenang tulisan
+bersyarat, dan `valid_from = now` diambil sesudah membaca dan sebelum CAS, jadi naik searah urutan itu. Tulisan riwayat
+dua pindah berurutan bisa saling menyela; karena itu baris hanya pernah DITUTUP (`valid_to` hanya bergerak mundur ke
+`valid_from` baris sesudahnya, tidak pernah dibuka lagi) dan setiap kejanggalan (baris pendahulu tidak ditemukan, sisip
+bentrok indeks, ada baris yang lebih baru) dirapikan menurut urutan `valid_from` (`_rapikan`). Hasil akhirnya selalu:
+tepat satu baris terbuka = pemegang + PT sekarang, semua pindah yang berhasil tercatat berurutan.
 
 Pembagian tugas: router memeriksa izin `sales_force.assign` dan akses PT asal/tujuan; pintu ini memeriksa aturan bisnis
 (alasan, status pelanggan, daftar sales PT tujuan, jenis riwayat).
@@ -20,6 +28,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from core_utils import new_id, now_iso
 from db import db
@@ -32,7 +41,9 @@ COLL = "customer_owner_history"
 ALASAN_MIN_HURUF = 5
 PESAN_ALASAN = "Tulis alasan pindah (minimal 5 huruf)."
 KODE_BERSAING = "GANTI_BERSAING"
+ALASAN_AWAL = "Pemegang sebelum pindah pertama (isi awal riwayat)."
 _BATCH = 1000   # `pemilik_pada_banyak`: satu kueri riwayat per 1.000 pelanggan
+_ULANG = 5      # `_rapikan`: batas putaran bila sisip bentrok indeks baris terbuka
 
 
 def _galat(status: int, code: str, message: str) -> HTTPException:
@@ -40,11 +51,18 @@ def _galat(status: int, code: str, message: str) -> HTTPException:
 
 
 def _iso(nilai: Any) -> Optional[str]:
-    """Cap waktu → teks ISO (datetime tanpa zona dianggap UTC); teks dibiarkan; kosong → None."""
-    if isinstance(nilai, datetime):
-        dt = nilai if nilai.tzinfo else nilai.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc).isoformat()
-    return str(nilai) if nilai else None
+    """Cap waktu → teks ISO UTC `…+00:00` (tanpa zona dianggap UTC), bentuk yang urutan teksnya = urutan waktu (dipakai
+    kueri `$lt`/`$gt` pada `valid_from`); teks yang tidak bisa dibaca dibiarkan; kosong → None."""
+    if not nilai:
+        return None
+    dt = nilai
+    if not isinstance(dt, datetime):
+        try:
+            dt = datetime.fromisoformat(str(nilai).strip().replace("Z", "+00:00"))
+        except ValueError:
+            return str(nilai)
+    dt = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
 
 
 def _urut(row: Dict[str, Any]) -> Tuple[str, bool]:
@@ -156,12 +174,14 @@ async def pindah_pengelola(customer_id: str, *, to_sales_id: str, to_entity_id: 
     team = _tim_baru(customer.get("sales_team") or [], to_sales_id, sales_name, roster) if to_sales_id else []
     pt_berubah = (pt_baru or "") != (pt_lama or "")
 
-    # (1) Tulisan bersyarat: pemilik dan PT yang dibaca masih sama (dua pindah bersamaan → satu menang).
+    # (1) Tulisan bersyarat: pemilik, PT, dan `owner_since` yang dibaca masih sama (dua pindah bersamaan → satu menang;
+    # `owner_since` mencegah ABA S1→S2→S1 dan tim yang dihitung dari potret basi).
     now = now_iso()
     saring, ops = cds.ganti_pemilik(customer, pt_baru, actor.get("name", "")) if pt_berubah else ({}, {})
     sales_lama = customer.get("assigned_sales_id")
     after = await db.customers.find_one_and_update(
-        {"id": customer_id, "assigned_sales_id": sales_lama, "entity_id": pt_lama, **saring},
+        {"id": customer_id, "assigned_sales_id": sales_lama, "entity_id": pt_lama,
+         "owner_since": customer.get("owner_since"), **saring},
         {"$set": {"assigned_sales_id": to_sales_id, "assigned_sales_name": sales_name, "sales_team": team,
                   "owner_since": now, "entity_id": pt_baru, "updated_at": now},
          "$unset": {"sales_pic": ""}, **ops},
@@ -169,19 +189,18 @@ async def pindah_pengelola(customer_id: str, *, to_sales_id: str, to_entity_id: 
     if after is None:
         raise _galat(409, KODE_BERSAING, cds.PESAN_GANTI_BERSAING)
 
-    # (2) Tutup baris terbuka / isi awal pemegang lama; (3) baris baru.
-    if await db[COLL].count_documents({"customer_id": customer_id}, limit=1):
-        await db[COLL].update_many({"customer_id": customer_id, "terbuka": True},
-                                   {"$set": {"terbuka": False, "valid_to": now}})
-    else:
-        awal = _baris(customer_id, entity_id=pt_lama or "", sales_id=sales_lama or "",
-                      sales_name=customer.get("assigned_sales_name") or "",
-                      valid_from=_iso(customer.get("created_at")) or now, valid_to=now, kind="isi_awal",
-                      reason="Pemegang sebelum pindah pertama (isi awal riwayat).", actor=actor, ref=ref)
-        await db[COLL].insert_one(dict(awal))
-    row = _baris(customer_id, entity_id=pt_baru, sales_id=to_sales_id, sales_name=sales_name, valid_from=now,
-                 valid_to=None, kind=kind, reason=reason, actor=actor, ref=ref)
-    await db[COLL].insert_one(dict(row))
+    # (2) Tutup baris pemegang lama / isi awal; (3) baris baru. Sesudah CAS tidak boleh lagi gagal 500: kepemilikan
+    # sudah berubah, jadi jejak dan notifikasi tetap ditulis walau riwayat gagal (galatnya dicatat di jejak).
+    row = {**_baris(customer_id, entity_id=pt_baru, sales_id=to_sales_id, sales_name=sales_name, valid_from=now,
+                    valid_to=None, kind=kind, reason=reason, actor=actor, ref=ref),
+           "dari_sales_id": sales_lama or "", "dari_sales_name": customer.get("assigned_sales_name") or "",
+           "dari_entity_id": pt_lama or ""}
+    riwayat_gagal = ""
+    try:
+        await _tulis_riwayat(customer, row, actor=actor, ref=ref)
+    except Exception as exc:  # noqa: BLE001 — dicatat di jejak + log; `customers` tetap sumber kebenaran
+        logger.exception("[PLG-T2] riwayat pemilik %s gagal ditulis sesudah pindah", customer_id)
+        riwayat_gagal = str(exc)[:300]
 
     # (4) Saldo tersimpan kedua PT (titipan lama pindah ke buku PT lama).
     if pt_berubah:
@@ -192,7 +211,8 @@ async def pindah_pengelola(customer_id: str, *, to_sales_id: str, to_entity_id: 
     from dependencies import audit
     kunci = ("assigned_sales_id", "assigned_sales_name", "entity_id", "sales_team", "owner_since")
     await audit(actor.get("name", ""), "customer_owner_changed", "customer", customer_id,
-                {**{k: after.get(k) for k in kunci}, "kind": kind, "history_id": row["id"]}, reason=reason,
+                {**{k: after.get(k) for k in kunci}, "kind": kind, "history_id": row["id"],
+                 **({"riwayat_gagal": riwayat_gagal} if riwayat_gagal else {})}, reason=reason,
                 before={k: customer.get(k) for k in kunci})
     if ops:   # G5-A R2 — jejak khusus pemindahan titipan lama ke buku PT lama (sama dengan jalur PATCH lama)
         jejak = (ops.get("$push") or {}).get("titipan_pemetaan") or {}
@@ -203,29 +223,130 @@ async def pindah_pengelola(customer_id: str, *, to_sales_id: str, to_entity_id: 
 
     # (6) Notifikasi ke sales lama dan baru (satu per orang).
     await _beri_tahu(after, customer, row, pt_berubah)
-    return {"customer": after, "riwayat": row}
+    tersimpan = await db[COLL].find_one({"id": row["id"]}, {"_id": 0})
+    return {"customer": after, "riwayat": tersimpan or row}
 
 
 async def _beri_tahu(after: Dict[str, Any], before: Dict[str, Any], row: Dict[str, Any], pt_berubah: bool) -> None:
+    """Satu notifikasi per orang, dicap PT orang itu: daftar notifikasi disaring PT pengguna
+    (`routers/notifications._scope_query`), jadi sales lama yang hanya ditugaskan di PT lama harus menerima cap PT lama
+    (perbaikan tinjauan 1). Sales yang sama di kedua sisi → cap PT baru."""
     from services.notification_service import create_notification
     nama_lama = before.get("assigned_sales_name") or "tanpa sales"
     nama_baru = after.get("assigned_sales_name") or "tanpa sales"
     pt = f" · PT {await _nama_pt(after.get('entity_id') or '')}" if pt_berubah else ""
     body = f"{after.get('name') or after['id']}: {nama_lama} → {nama_baru}{pt}. Alasan: {row['reason']}"
-    for sid in dict.fromkeys(s for s in (before.get("assigned_sales_id"), after.get("assigned_sales_id")) if s):
+    penerima: Dict[str, Any] = {}
+    if before.get("assigned_sales_id"):
+        penerima[before["assigned_sales_id"]] = before.get("entity_id") or None
+    if after.get("assigned_sales_id"):
+        penerima[after["assigned_sales_id"]] = after.get("entity_id") or None
+    for sid, eid in penerima.items():
         try:
             await create_notification(notif_type="customer_owner_changed", title="Pemegang toko berubah", body=body,
-                                      link="customers-crm", entity_id=after.get("entity_id") or None,
-                                      recipient_role="", recipient_user=sid, ref=f"{after['id']}:{row['id']}",
-                                      dedupe=False)
+                                      link="customers-crm", entity_id=eid, recipient_role="", recipient_user=sid,
+                                      ref=f"{after['id']}:{row['id']}", dedupe=False)
         except Exception as exc:  # noqa: BLE001 — pemberitahuan tidak boleh menggagalkan pindah yang sudah tersimpan
             logger.warning("[PLG-T2] notifikasi pindah pemegang %s gagal: %s", after.get("id"), exc)
 
 
-# ── Pembaca ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-async def riwayat_pemilik(customer_id: str) -> List[Dict[str, Any]]:
+# ── Tulisan riwayat sesudah CAS (terikat urutan pemenang CAS) ────────────────────────────────────────────────────────
+async def _baca(customer_id: str) -> List[Dict[str, Any]]:
     rows = await db[COLL].find({"customer_id": customer_id}, {"_id": 0}).to_list(None)
     return sorted(rows, key=_urut)
+
+
+async def _sesudah(customer_id: str, waktu: str) -> Optional[str]:
+    """`valid_from` terdekat sesudah `waktu` (pindah yang lebih baru sudah tercatat), atau None."""
+    b = await db[COLL].find_one({"customer_id": customer_id, "valid_from": {"$gt": waktu}},
+                                {"_id": 0, "valid_from": 1}, sort=[("valid_from", 1)])
+    return (b or {}).get("valid_from")
+
+
+async def _tulis_riwayat(customer: Dict[str, Any], row: Dict[str, Any], *, actor: Dict[str, Any], ref: str) -> None:
+    """(2) Tutup HANYA baris yang diharapkan (terbuka, pemegang + PT lama, lebih awal); (3) sisip baris baru — tertutup
+    bila pindah yang lebih baru sudah tercatat. Pendahulu tidak ditemukan / sisip bentrok / ada baris lebih baru →
+    `_rapikan` (urutan `valid_from`)."""
+    cid, now = customer["id"], row["valid_from"]
+    tutup = await db[COLL].find_one_and_update(
+        {"customer_id": cid, "terbuka": True, "sales_id": row["dari_sales_id"], "entity_id": row["dari_entity_id"],
+         "valid_from": {"$lt": now}},
+        {"$set": {"terbuka": False, "valid_to": now}}, projection={"_id": 0, "id": 1})
+    nanti = await _sesudah(cid, now)
+    sisip: Optional[Dict[str, Any]] = None
+    try:
+        await db[COLL].insert_one({**row, "terbuka": False, "valid_to": nanti} if nanti else dict(row))
+    except DuplicateKeyError:   # baris terbuka lain masih ada (pendahulu belum tertutup atau pindah lebih baru)
+        sisip = row
+    if tutup is None or nanti or sisip is not None or await _sesudah(cid, now):
+        await _rapikan(customer, sisip, actor=actor, ref=ref)
+
+
+async def _akhiri(row: Dict[str, Any], sampai: str) -> None:
+    """Tutup `row` di `sampai` bila masih terbuka atau berakhir lebih lambat (`valid_to` hanya mundur)."""
+    vt = row.get("valid_to")
+    if vt and str(vt) <= sampai:
+        return
+    await db[COLL].update_one({"id": row["id"], "$or": [{"valid_to": None}, {"valid_to": {"$gt": sampai}}]},
+                              {"$set": {"valid_to": sampai, "terbuka": False}})
+
+
+async def _pastikan_awal(customer: Dict[str, Any], rows: List[Dict[str, Any]], sisip: Optional[Dict[str, Any]], *,
+                         actor: Dict[str, Any], ref: str) -> List[Dict[str, Any]]:
+    """R2 — masa sebelum pindah PERTAMA milik pemegang sebelum pindah itu (`dari_*` baris pindah paling awal), kecuali
+    toko sudah punya baris pembuka (buat/impor/lead/isi awal skrip). Satu baris ber-id tetap per toko; bila pindah yang
+    lebih awal tercatat belakangan, isinya diganti ke pindah itu (`valid_to` hanya mundur)."""
+    cid = customer["id"]
+    awal_id = f"coh_awal_{cid}"
+    pindah = sorted([b for b in rows if b.get("dari_sales_id") is not None] + ([sisip] if sisip else []), key=_urut)
+    if not pindah:
+        return rows
+    e = pindah[0]
+    if any(b.get("dari_sales_id") is None and b["id"] != awal_id and str(b.get("valid_from") or "") <= e["valid_from"]
+           for b in rows):
+        return rows
+    isi = {"sales_id": e["dari_sales_id"], "sales_name": e.get("dari_sales_name") or "",
+           "entity_id": e.get("dari_entity_id") or ""}
+    if not any(b["id"] == awal_id for b in rows):
+        mulai = min(_iso(customer.get("created_at")) or e["valid_from"], e["valid_from"])
+        awal = {**_baris(cid, valid_from=mulai, valid_to=e["valid_from"], kind="isi_awal", reason=ALASAN_AWAL,
+                         actor=actor, ref=ref, **isi), "id": awal_id}
+        try:
+            await db[COLL].insert_one(dict(awal))
+        except DuplicateKeyError:   # perapi lain lebih dulu → isinya disamakan di bawah bila pindahnya lebih awal
+            pass
+    await db[COLL].update_one({"id": awal_id, "valid_to": {"$gt": e["valid_from"]}},
+                              {"$set": {**isi, "valid_to": e["valid_from"], "terbuka": False}})
+    return await _baca(cid)
+
+
+async def _rapikan(customer: Dict[str, Any], sisip: Optional[Dict[str, Any]], *, actor: Dict[str, Any],
+                   ref: str) -> None:
+    """Rapikan riwayat satu toko menurut urutan `valid_from`: isi awal (R2); tiap baris berakhir di `valid_from` baris
+    sesudahnya; baris yang belum tersisip (`sisip`, bentrok indeks) disisip — tertutup bila sudah ada yang lebih baru.
+    Hanya menutup/memundurkan `valid_to`, tidak pernah membuka lagi → perapi yang berjalan bersamaan tidak saling
+    membatalkan, dan baris terakhir (pemenang CAS terakhir) satu-satunya yang terbuka."""
+    cid = customer["id"]
+    for _ in range(_ULANG):
+        rows = await _pastikan_awal(customer, await _baca(cid), sisip, actor=actor, ref=ref)
+        semua = sorted(rows + ([sisip] if sisip else []), key=_urut)
+        for a, b in zip(semua, semua[1:]):
+            if a is not sisip:
+                await _akhiri(a, b["valid_from"])
+        if sisip is None:
+            return
+        nanti = [str(b["valid_from"]) for b in rows if str(b.get("valid_from") or "") > sisip["valid_from"]]
+        try:
+            await db[COLL].insert_one({**sisip, "terbuka": False, "valid_to": min(nanti)} if nanti else dict(sisip))
+            return
+        except DuplicateKeyError:   # baris terbuka baru muncul sesudah dibaca → putaran berikutnya
+            continue
+    raise RuntimeError(f"Riwayat pemilik {cid} belum bisa dirapikan sesudah {_ULANG} putaran.")
+
+
+# ── Pembaca ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+async def riwayat_pemilik(customer_id: str) -> List[Dict[str, Any]]:
+    return await _baca(customer_id)
 
 
 def _pilih(rows: List[Dict[str, Any]], tanggal: str) -> Optional[Dict[str, Any]]:

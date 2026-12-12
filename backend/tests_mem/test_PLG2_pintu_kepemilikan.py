@@ -224,6 +224,145 @@ async def test_PLG2_U11_rute_riwayat_dan_banyak(klien, db, uji):
         (cus["id"], "2026-10-02"): s1, (cus["id"], hari_ini): s3}
 
 
+# ═══ U13 — pindah PT: sales lama tetap melihat notifikasinya (cap PT per penerima) ═════════════════════════════════
+async def test_PLG2_U13_notifikasi_pindah_pt_terlihat_sales_lama(klien, db, uji, sesi):
+    s1, sk = uji["s1"], uji["sk"]
+    cus = await pelanggan(db, nama="Toko Tiga Belas PLG2", sales_id=s1["id"])
+    r = await _pindah(klien, uji["adm"], cus["id"], sk["id"], to_entity_id=KANDA)
+    assert r.status_code == 200, r.text
+
+    async def kotak(siapa, pt):
+        h = await sesi(siapa, entitas=pt)
+        x = await klien.get("/api/notifications", headers=h)
+        assert x.status_code == 200, x.text
+        return [n for n in x.json() if n.get("type") == "customer_owner_changed"
+                and str(n.get("ref") or "").startswith(f"{cus['id']}:")]
+    # S1 hanya ditugaskan di KSC (PT lama) → notifikasi dicap KSC; SK hanya di Kanda (PT baru) → dicap Kanda.
+    lama, baru = await kotak(s1, KSC), await kotak(sk, KANDA)
+    assert [(n["recipient_user"], n["entity_id"]) for n in lama] == [(s1["id"], KSC)], lama
+    assert [(n["recipient_user"], n["entity_id"]) for n in baru] == [(sk["id"], KANDA)], baru
+
+
+# ═══ U14 — riwayat terikat CAS: pindah B berjalan utuh di antara CAS dan tulisan riwayat pindah A ══════════════════
+async def test_PLG2_U14_riwayat_terikat_cas_saat_berselang(db, uji, monkeypatch):
+    from services import customer_ownership as co
+    s1, s2, s3 = uji["s1"]["id"], uji["s2"]["id"], uji["s3"]["id"]
+    aktor = {"id": "user_admin_01", "name": "Budi Santoso"}
+    cus = await pelanggan(db, nama="Toko Empat Belas PLG2", sales_id=s1, created_at="2026-10-01")
+    asli, hasil_b, giliran = co._tulis_riwayat, {}, []
+
+    async def sela(customer, row, **kw):
+        giliran.append(row["sales_id"])
+        if len(giliran) == 1:   # A (S1→S2) sudah lolos CAS; B (S2→S3) membaca sesudahnya dan berjalan utuh lebih dulu
+            hasil_b["v"] = await co.pindah_pengelola(cus["id"], to_sales_id=s3, reason="pindah B menyela",
+                                                     kind="pindah_sales", actor=aktor)
+        await asli(customer, row, **kw)
+    monkeypatch.setattr(co, "_tulis_riwayat", sela)
+    hasil_a = await co.pindah_pengelola(cus["id"], to_sales_id=s2, reason="pindah A lebih dulu",
+                                        kind="pindah_sales", actor=aktor)
+    assert giliran == [s2, s3]   # riwayat A ditulis SESUDAH riwayat B
+    c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
+    assert (c["assigned_sales_id"], c["entity_id"]) == (s3, KSC)
+    rows = await riwayat(db, cus["id"])
+    # Hitungan tangan: isi_awal S1 [2026-10-01, A) → S2 [A, B) → S3 [B, —) terbuka; urutan valid_from = urutan CAS.
+    assert [(b["kind"], b["sales_id"], b["terbuka"]) for b in rows] == [
+        ("isi_awal", s1, False), ("pindah_sales", s2, False), ("pindah_sales", s3, True)], rows
+    assert rows[0]["valid_to"] == rows[1]["valid_from"] == hasil_a["riwayat"]["valid_from"]
+    assert rows[1]["valid_to"] == rows[2]["valid_from"] == hasil_b["v"]["riwayat"]["valid_from"]
+    assert rows[2]["valid_to"] is None and [b for b in rows if b["terbuka"]] == [rows[2]]
+    assert (rows[2]["sales_id"], rows[2]["entity_id"]) == (c["assigned_sales_id"], c["entity_id"])
+    assert await db.audit_logs.count_documents({"action": "customer_owner_changed", "entity_id": cus["id"]}) == 2
+    from services.customer_ownership import pemilik_pada
+    assert (await pemilik_pada(cus["id"], "2026-10-15"))["sales_id"] == s1
+    assert (await pemilik_pada(cus["id"], tanggal_buku(None)))["sales_id"] == s3
+
+
+async def test_PLG2_U15_cas_menolak_potret_basi(db, uji, monkeypatch):
+    """`owner_since` ikut syarat CAS: S1→S2→S1 terjadi di antara baca dan CAS pindah X (ABA; pemegang + PT sama dengan
+    yang dibaca X) → pindah X ditolak 409, tidak menimpa dengan tim dari potret basi."""
+    from fastapi import HTTPException
+    from services import customer_ownership as co
+    s1, s2, s3 = uji["s1"]["id"], uji["s2"]["id"], uji["s3"]["id"]
+    aktor = {"id": "user_admin_01", "name": "Budi Santoso"}
+    cus = await pelanggan(db, nama="Toko Lima Belas PLG2", sales_id=s1)
+    asli, sudah = co.assert_customer_usable, []
+
+    async def sela(customer):   # dipanggil pintu sesudah membaca pelanggan, sebelum CAS
+        await asli(customer)
+        if not sudah:
+            sudah.append(1)
+            await co.pindah_pengelola(cus["id"], to_sales_id=s2, reason="pindah pertama", kind="pindah_sales",
+                                      actor=aktor)
+            await co.pindah_pengelola(cus["id"], to_sales_id=s1, reason="kembali ke semula", kind="pindah_sales",
+                                      actor=aktor)
+    monkeypatch.setattr(co, "assert_customer_usable", sela)
+    with pytest.raises(HTTPException) as galat:
+        await co.pindah_pengelola(cus["id"], to_sales_id=s3, reason="pakai potret basi", kind="pindah_sales",
+                                  actor=aktor)
+    assert (galat.value.status_code, galat.value.detail["code"]) == (409, "GANTI_BERSAING")
+    c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
+    assert c["assigned_sales_id"] == s1
+    rows = await riwayat(db, cus["id"])
+    assert [(b["sales_id"], b["terbuka"]) for b in rows] == [(s1, False), (s2, False), (s1, True)], rows
+
+
+class _KoleksiUnik:
+    """Tiruan indeks unik parsial `uq_owner_history_open` (database tiruan tidak menegakkan indeks unik parsial)."""
+
+    def __init__(self, asli):
+        self._asli = asli
+
+    def __getattr__(self, nama):
+        return getattr(self._asli, nama)
+
+    async def insert_one(self, doc, *a, **kw):
+        from pymongo.errors import DuplicateKeyError
+        if doc.get("terbuka") and await self._asli.find_one({"customer_id": doc["customer_id"], "terbuka": True}):
+            raise DuplicateKeyError("E11000 uq_owner_history_open (tiruan)")
+        return await self._asli.insert_one(doc, *a, **kw)
+
+
+class _DbUnik:
+    def __init__(self, asli):
+        self._asli = asli
+
+    def __getattr__(self, nama):
+        return getattr(self._asli, nama)
+
+    def __getitem__(self, nama):
+        k = self._asli[nama]
+        return _KoleksiUnik(k) if nama == "customer_owner_history" else k
+
+
+async def test_PLG2_U16_baris_terbuka_lama_tak_cocok_bentrok_indeks(db, uji, monkeypatch):
+    """Data lama: baris terbuka pemegang kini tetapi PT-nya kosong → tutup-yang-diharapkan tidak menemukan baris, sisip
+    baris baru bentrok indeks (`DuplicateKeyError`) → dirapikan: baris lama ditutup, baris baru terbuka, tanpa galat."""
+    from services import customer_ownership as co
+    s1, s2 = uji["s1"]["id"], uji["s2"]["id"]
+    aktor = {"id": "user_admin_01", "name": "Budi Santoso"}
+    cus = await pelanggan(db, nama="Toko Enam Belas PLG2", sales_id=s1)
+    await db.customer_owner_history.insert_one({
+        "id": "coh_lama_plg2_u16", "customer_id": cus["id"], "entity_id": "", "sales_id": s1, "sales_name": "",
+        "valid_from": "2026-09-01T00:00:00+00:00", "valid_to": None, "terbuka": True, "kind": "impor"})
+    monkeypatch.setattr(co, "db", _DbUnik(co.db))
+    asli, sisip = co._rapikan, []
+
+    async def intip(customer, s, **kw):
+        sisip.append(s is not None)
+        await asli(customer, s, **kw)
+    monkeypatch.setattr(co, "_rapikan", intip)
+    hasil = await co.pindah_pengelola(cus["id"], to_sales_id=s2, reason="pindah data lama", kind="pindah_sales",
+                                      actor=aktor)
+    assert sisip == [True]   # jalur bentrok indeks benar-benar dilalui
+    rows = await riwayat(db, cus["id"])
+    # Baris pembuka lama (impor) ada → tanpa isi_awal; impor S1 ditutup di saat pindah; S2 terbuka.
+    assert [(b["kind"], b["sales_id"], b["terbuka"]) for b in rows] == [
+        ("impor", s1, False), ("pindah_sales", s2, True)]
+    assert rows[0]["valid_to"] == rows[1]["valid_from"] == hasil["riwayat"]["valid_from"]
+    jejak = await db.audit_logs.find_one({"action": "customer_owner_changed", "entity_id": cus["id"]}, {"_id": 0})
+    assert jejak and "riwayat_gagal" not in jejak["after"]
+
+
 # ═══ U12 — jalur buat: buka_riwayat (dipakai Task 4) ═══════════════════════════════════════════════════════════════
 async def test_PLG2_U12_buka_riwayat_jalur_buat(db, uji):
     from services.customer_ownership import buka_riwayat, pemilik_pada

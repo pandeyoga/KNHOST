@@ -1,10 +1,12 @@
 """PLG-T2 — di MongoDB ASLI (lingkungan A): satu masa kepemilikan TERBUKA per toko.
 
-U1: dua `POST /api/customers/{id}/reassign` BERSAMAAN untuk toko yang sama ke dua sales berbeda → satu 200 dan satu 409
-(tulisan bersyarat pada pemilik + PT lama di `customers`, `customer_ownership.pindah_pengelola`); tepat satu baris
-`customer_owner_history` `terbuka=True`; `customers.assigned_sales_id` = sales di baris terbuka.
-Hitungan per putaran: toko baru tanpa pemilik & tanpa riwayat → pemenang menulis 2 baris (isi_awal "" tertutup + baris
-pindah_sales terbuka); yang kalah tidak menulis apa pun → 2 baris, 1 terbuka.
+U1: dua `POST /api/customers/{id}/reassign` BERSAMAAN untuk toko yang sama ke dua sales berbeda. Tiap putaran:
+* `[200, 409]` — keduanya membaca potret yang sama; tulisan bersyarat (pemilik + PT + `owner_since` lama) memilih satu.
+  Hitungan: toko baru tanpa pemilik & riwayat → isi_awal "" tertutup + satu baris pindah terbuka = 2 baris;
+* `[200, 200]` — yang kedua membaca SESUDAH CAS yang pertama (pindah berurutan, bukan bentrok): isi_awal "" + dua baris
+  pindah berurutan `valid_from` = 3 baris; riwayat yang tulisannya saling menyela dirapikan (perbaikan tinjauan 1).
+Selalu: tepat satu baris `terbuka=True`, sama dengan pemegang + PT di `customers`; tiap baris tertutup berakhir tepat di
+`valid_from` baris sesudahnya.
 
 U2: indeks unik wajib `uq_owner_history_open` (`customer_id`, parsial `{terbuka: True}`) terpasang dan menolak baris
 terbuka kedua yang disisip langsung.
@@ -82,6 +84,7 @@ def test_PLG2_A_U2_indeks_wajib_terpasang():
 
 def test_PLG2_A_U1_dua_pindah_bersamaan_satu_terbuka(siap):
     h, (s1, s2) = siap
+    benturan = []
     for putaran in range(PUTARAN):   # ulangi supaya benturan benar-benar terjadi
         cid = _toko(putaran)
         hasil = {}
@@ -99,12 +102,22 @@ def test_PLG2_A_U1_dua_pindah_bersamaan_satu_terbuka(siap):
         for t in ts:
             t.join()
         kode = sorted(v[0] for v in hasil.values())
-        assert kode == [200, 409], (putaran, hasil)
-        kalah = next(v[1] for v in hasil.values() if v[0] == 409)
-        assert kalah["detail"]["code"] == "GANTI_BERSAING", kalah
-        menang = next(sid for sid, v in hasil.items() if v[0] == 200)
-        terbuka = list(DB.customer_owner_history.find({"customer_id": cid, "terbuka": True}, {"_id": 0}))
-        assert len(terbuka) == 1, (putaran, terbuka)
-        c = DB.customers.find_one({"id": cid}, {"_id": 0, "assigned_sales_id": 1})
-        assert c["assigned_sales_id"] == terbuka[0]["sales_id"] == menang, (putaran, c, terbuka)
-        assert DB.customer_owner_history.count_documents({"customer_id": cid}) == 2, putaran
+        assert kode in ([200, 409], [200, 200]), (putaran, hasil)
+        benturan.append(kode == [200, 409])
+        if kode == [200, 409]:
+            kalah = next(v[1] for v in hasil.values() if v[0] == 409)
+            assert kalah["detail"]["code"] == "GANTI_BERSAING", kalah
+        menang = [sid for sid, v in hasil.items() if v[0] == 200]
+        rows = sorted(DB.customer_owner_history.find({"customer_id": cid}, {"_id": 0}),
+                      key=lambda b: (b["valid_from"], bool(b.get("terbuka"))))
+        terbuka = [b for b in rows if b.get("terbuka")]
+        assert len(terbuka) == 1 and terbuka[0] is rows[-1], (putaran, rows)
+        c = DB.customers.find_one({"id": cid}, {"_id": 0, "assigned_sales_id": 1, "entity_id": 1})
+        assert (c["assigned_sales_id"], c["entity_id"]) == (terbuka[0]["sales_id"], terbuka[0]["entity_id"]), \
+            (putaran, c, terbuka)
+        assert rows[0]["kind"] == "isi_awal" and rows[0]["sales_id"] == "", (putaran, rows)
+        pindah = [b["sales_id"] for b in rows[1:]]
+        assert len(pindah) == len(menang) and set(pindah) == set(menang), (putaran, rows, hasil)
+        for a, b in zip(rows, rows[1:]):   # rantai utuh: tiap masa berakhir tepat saat masa berikutnya mulai
+            assert a["terbuka"] is False and a["valid_to"] == b["valid_from"], (putaran, rows)
+    print(f"benturan [200, 409] pada {sum(benturan)} dari {PUTARAN} putaran")
