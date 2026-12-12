@@ -73,7 +73,7 @@ Log mentah dan kuitansi tidak di-commit (kuitansi `memory/GATE_RECEIPT.md` dikem
   `role_gate_api` juga mencatat turun di `routers/customers.py` (1 → 0) dan `admin.py` (2 → 1).
 * ~~Tidak diperbaiki di tugas ini~~ → **diperbaiki di Putaran perbaikan 1** (§10, §4a): 0 pelanggaran baru.
 
-## 5. Ruling yang diambil selama pelaksanaan (ledger `.superpowers/sdd/2026-12-11-pelanggan-toko-tahap1/progress.md`)
+## 5. Ruling yang diambil selama pelaksanaan (lengkap: `2026-12-11-pelanggan-toko-tahap1-keputusan.md`; ledger kerja sudah dihapus)
 
 * R1 tanda anyio per tes async · R2 `pindah_pengelola` pada toko tanpa riwayat lebih dulu menulis baris `isi_awal` pemegang lama ·
   R3 `pemilik_pada` sebelum baris pertama = baris paling awal · R4 form sunting membuang `city`/lokasi dari PATCH · R5 `CustomerAddressPatch` di `schemas_crm.py`.
@@ -257,3 +257,16 @@ uji indeks unik `uq_owner_history_open` saat gabung di env A (Mongo asli).
 * **Profitabilitas memuat penjualan walk-in / kasir.** Spec §5.4 mengecualikan pelanggan umum (walk-in) dari "belanja" toko, tetapi laporan profitabilitas
   (`profitability_service`) tetap memuat penjualan ke pelanggan umum. Tetap dimuat (profitabilitas = semua penjualan), atau dikeluarkan supaya sama dengan
   definisi belanja?
+
+## 12. Uji penuh pada pohon akhir (13 Des 2026, `eb7aa3ba`)
+
+* `tests_mem` penuh sekali (kontainer `kn-plg-uji`, salinan kode `eb7aa3ba`): **5626 lulus, 30 gagal**, 3 skip, 3 xfail (2393 dtk).
+  Putaran pertama terputus di ±82 % karena Docker Desktop berhenti; diulang utuh.
+* 29 dari 30 kegagalan = daftar lama yang sama dengan §3 (juga gagal di `79dea489`, sebelum rencana): G2C2_T5 SW06, G3A_T6 peta izin,
+  G3C_FX_I4 U1, G3D inventaris, G4E_T6 lewat tenggat, G6A_T8 (11), G6A_T9 (4), G6C_T8 U4, KB3_1 U13, PK33 U6, PYT3_aturan_hitung (3),
+  PYT3_setara (2), TZ17.
+* Kegagalan ke-30 `test_G4C_T8_pembaca_hutang.py::test_G4C_T8_U8_rekonsiliasi_per_jenis` = **tergantung jam**, bukan rencana ini: tes
+  memakai `now_iso()[:10]` (tanggal UTC) sebagai jatuh tempo; dijalankan 05.45–06.25 WIB, saat tanggal UTC masih kemarin, sehingga tagihan
+  terbaca lewat 1 hari (bukan `not_due`). Rencana ini tidak menyentuh hutang/tagihan pemasok (`git diff e3b31752..HEAD` tanpa berkas hutang).
+  Lulus di luar jendela 00.00–07.00 WIB; perbaikan tes (pakai tanggal WIB) di luar cakupan.
+* **Kegagalan baru dari rencana ini: 0.**
