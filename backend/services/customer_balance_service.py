@@ -22,7 +22,8 @@ Rumus (per pesanan hidup pasangan itu; uang dalam sen bulat `02` D5, tanggal WIB
   `store_credit_balance` = buku saldo kredit pasangan itu; `penalty_outstanding` = Σ nota denda terbit − terbayar
 * `last_payment_at`, `last_payment_amount` = kwitansi tidak-batal terakhir pasangan itu
 * `first_order_at/_id`, `last_order_at/_id/_number`, `last_shipped_at` = aktivitas belanja pasangan itu (PLG-T6, satu
-  definisi belanja di `customer_activity`; `last_shipped_at` tidak masuk sidik — kait surat jalan memanggil `refresh`)
+  definisi belanja di `customer_activity`; masukan `last_shipped_at` — banyak surat jalan + waktu surat jalan terbaru
+  pesanan pasangan itu — ikut sidik, dan kait surat jalan juga memanggil `refresh`)
 
 Kegagalan `refresh` tidak membatalkan dokumen pemicunya: pasangan ditandai `stale: true` dan dibetulkan pembaca (`get`)
 atau job harian 00.10 WIB (`job_refresh_overdue`).

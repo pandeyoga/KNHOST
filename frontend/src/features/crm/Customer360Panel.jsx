@@ -161,7 +161,9 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
                 options={HIST_TABS.map((t) => ({ ...t, count: listFor(data, t.key).length }))} chipTestId={(k) => `customer-360-hist-${k}`} />
               <span className="text-fs-12 text-kn-text-2" data-testid="customer-360-ltv">
                 {data.stats?.total_orders || 0} pesanan · nilai seumur hidup {money(data.stats?.lifetime_value)}
-                {Number(data.stats?.cancelled_orders) > 0 ? ` · ${data.stats.cancelled_orders} batal tidak dihitung` : ""}
+                {/* PLG-AKHIR (M2) — `cancelled_orders` = semua pesanan bukan belanja (definisi belanja §5.4) */}
+                {Number(data.stats?.cancelled_orders) > 0
+                  ? ` · ${data.stats.cancelled_orders} pesanan tidak dihitung (batal/draf/sampel/pengganti)` : ""}
               </span>
             </div>
             <HistoryTable data={data} tab={hist} />

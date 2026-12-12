@@ -18,6 +18,10 @@ pesanan dibagi porsi sales: Capaian, KPI, beranda), `atribusi_pemilik_toko` (Cap
 pemilik toko pada tanggal pesanan), `pemilik_baris_fakta` (ruling: baris fakta ber-pesanan memakai pemilik toko pada
 TANGGAL PESANAN, bukan tanggal kirim/bayar — penagihan pesanan lama milik sales masa pesanan itu).
 
+PLG-AKHIR (R-T14d, KP-6) — `bagian_sen` / `bagian_rupiah` / `bagian_pesanan`: angka satu pesanan → bagian satu sales
+(umur piutang per sales `ar_aging_service.aging_report(sales_id=)`), jalur `bagi_porsi` yang sama dengan `porsi_piutang`
+(KPI).
+
 PLG-T12 (ruling R-T12a, KP-2) — dokumen yang pindah karena GABUNG pelanggan membawa `merged_from_customer_id` = toko
 tempat dokumen itu DIBUAT (diisi sekali pada gabung pertama, tidak ditimpa gabung berantai A→B→C: dokumen A tetap A,
 dokumen B tetap B). Pemilik pada tanggal dokumen dibaca dari riwayat toko ASAL itu (`pelanggan_asal`), bukan riwayat
@@ -154,6 +158,40 @@ def porsi_piutang(rows: Iterable[Dict[str, Any]],
                 slot = out.setdefault((sid, r.get("customer_id") or ""), dict.fromkeys(KUNCI_PIUTANG, 0))
                 slot[k] += sen
     return out
+
+
+def bagian_sen(sen: Dict[str, int], atr: Atr, sales_id: str) -> Dict[str, int]:
+    """PLG-AKHIR (R-T14d) — tiap kunci `sen` (sen bulat satu pesanan, mis. `_sen` `ar_aging_service._hitung_pesanan`)
+    dibagi `bagi_porsi` → bagian `sales_id` (jalur yang sama dengan `porsi_piutang`; bukan anggota → 0). Kunci dibagi
+    sendiri-sendiri: pada porsi tim Σ kolom umur bagian sales bisa berselisih ≤ 1 sen per kolom dari bagian total."""
+    return {k: bagi_porsi(int(v or 0), atr).get(sales_id, 0) for k, v in sen.items()}
+
+
+def bagian_rupiah(nilai: Dict[str, Any], kunci: Iterable[str], atr: Atr, sales_id: str) -> Dict[str, Any]:
+    """`bagian_sen` untuk angka rupiah (2 desimal): `kunci` di `nilai` dibagi lewat sen bulat; kunci lain tetap."""
+    from core_utils import from_cents, to_cents
+    out = dict(nilai)
+    for k, sen in bagian_sen({k: to_cents(nilai.get(k) or 0) for k in kunci}, atr, sales_id).items():
+        out[k] = from_cents(sen)
+    return out
+
+
+#: Nominal ringkasan nota denda (`penalty_service.summarize`) yang dibagi ke sales; `actual_amount` = draf + terbit.
+UANG_NOTA_DENDA = ("draft_amount", "issued_outstanding", "waived_amount", "paid_amount")
+
+
+def bagian_pesanan(hasil: Dict[str, Any], nota: Dict[str, Any], atr: Atr,
+                   sales_id: str) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """PLG-AKHIR (R-T14d) — (hasil `ar_aging_service._hitung_pesanan`, ringkasan nota denda) satu pesanan → bagian
+    `sales_id` menurut porsi atribusi pesanan (`_sen` semua kolom, estimasi denda, nominal nota); None bila porsinya 0
+    dan ia tidak mendapat bagian (pesanan tidak masuk umur piutang sales itu). Hari telat & banyak nota tetap."""
+    sen = bagian_sen(hasil["_sen"], atr, sales_id)
+    denda = bagian_rupiah({"d": hasil["denda"]}, ("d",), atr, sales_id)["d"]
+    if not any(sen.values()) and not denda and sum(p for s, p in atr or [] if s == sales_id) <= 0:
+        return None
+    bag = bagian_rupiah(nota, UANG_NOTA_DENDA, atr, sales_id)
+    bag["actual_amount"] = round(bag["draft_amount"] + bag["issued_outstanding"], 2)
+    return {**hasil, "_sen": sen, "denda": denda}, bag
 
 
 def per_sales(porsi: Dict[Tuple[str, str], Dict[str, int]]) -> Dict[str, Dict[str, int]]:

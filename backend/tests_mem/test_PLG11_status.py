@@ -69,3 +69,15 @@ async def test_PLG11_U4_pihak_jurnal_merged_ditolak(toko):
     assert await gl.pihak_milik_pt("pelanggan", toko["gabung"]["id"], KSC) is None
     assert await gl.pihak_milik_pt("pelanggan", toko["nonaktif"]["id"], KSC) is None
     assert (await gl.pihak_milik_pt("pelanggan", toko["aktif"]["id"], KSC))["id"] == toko["aktif"]["id"]
+
+
+# ═══ PLG-AKHIR (M5) — toko `blocked` lama diperlakukan seperti aktif: bisa dinonaktifkan; "aktif" = tanpa perubahan ═
+async def test_PLG11_U5_blocked_lama_bisa_dinonaktifkan(klien, kepala_admin, db):
+    lama = await pelanggan(db, nama="Toko Blokir Lama PLG11", id="cus_plg11_blk2", status="blocked", phone="6281300011005")
+    r = await klien.patch(f"/api/customers/{lama['id']}", headers=kepala_admin, json={"data": {"status": "inactive"}})
+    assert r.status_code == 200, r.text   # dulu 400 "Plafon dan blokir kredit diubah lewat pengajuan perubahan kredit."
+    assert (await db.customers.find_one({"id": lama["id"]}, {"_id": 0}))["status"] == "inactive"
+    lama2 = await pelanggan(db, nama="Toko Blokir Dua PLG11", id="cus_plg11_blk3", status="blocked", phone="6281300011006")
+    r = await klien.patch(f"/api/customers/{lama2['id']}", headers=kepala_admin, json={"data": {"status": "active"}})
+    assert r.status_code == 200, r.text
+    assert (await db.customers.find_one({"id": lama2["id"]}, {"_id": 0}))["status"] == "blocked"   # dibaca aktif

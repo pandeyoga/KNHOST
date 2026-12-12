@@ -323,6 +323,7 @@ async def customer_360(customer_id: str) -> Optional[Dict[str, Any]]:
         "stats": {
             "total_orders": len(live_orders),
             "lifetime_value": round(sum(o["grand_total"] for o in live_orders), 2),
+            # PLG-AKHIR (M2) — nama kunci lama; isinya = pesanan BUKAN belanja (batal/draf/kedaluwarsa/ditolak/sampel/pengganti)
             "cancelled_orders": len(order_history) - len(live_orders),
             "first_order_date": akt["first_order_at"], "last_order_date": akt["last_order_at"],
             "last_order_number": akt["last_order_number"], "last_shipped_date": akt["last_shipped_at"],
@@ -473,42 +474,11 @@ async def collection_worklist(
     sales pelanggan sekarang) DITAMBAH pesanan bersama tempat ia co-sales (baris `peran_tagih = "co_sales"`: melihat,
     tidak menagih). Dulu: semua pesanan pelanggan yang kini dipegangnya + pesanan buatannya."""
     from services import penanggung_tagih as ptg
-    proj_cus = {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1, "payment_profile": 1}
     # PR-T4 — cakupan data peran: pemilik = `owner_ids` (bawaan Sales: dirinya; "tim": + anggota timnya).
     own = (await owner_ids(user) or None) if own_scoped(user) else None
     ids = list(own) if own else ([sales_id] if sales_id else None)
-    syarat: List[Dict[str, Any]] = [{"status": {"$nin": sorted(DEAD_STATUSES)}, "payment_status": {"$ne": "paid"}}]
-    if entity_id and entity_id != "all":
-        syarat.append({"entity_id": entity_id})
-    if entity_ids is not None:
-        syarat.append({"entity_id": {"$in": list(entity_ids)}})
-    # PK-41 (RP-01) — pelanggan & pesanan dibaca dengan kursor tanpa batas (dulu 3.000 / 8.000).
-    cmap: Dict[str, Dict[str, Any]] = {}
+    orders, cmap, penilai, peran = await pesanan_tagih(ids, entity_id=entity_id, entity_ids=entity_ids)
     rows: List[Dict[str, Any]] = []
-    if ids:
-        v = in_clause(ids)
-        cmap = {c["id"]: c async for c in db.customers.find({"assigned_sales_id": v}, proj_cus)}
-        syarat.append({"$or": [{"customer_id": {"$in": list(cmap)}}, {"sales_team.sales_id": v}, {"sales_id": v}]})
-    oq: Dict[str, Any] = {"$and": syarat}
-    orders = [o async for o in db.sales_orders.find(
-        oq,
-        {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1,
-         "status": 1, "payment_status": 1, "grand_total": 1, "total_amount": 1, "extra_billing_lines": 1,
-         "payments": 1, "created_at": 1, "sales_name": 1, "payment_term_code": 1,
-         "payment_term_days": 1, "payment_profile_method": 1, "entity_id": 1, "sales_team": 1, "sales_id": 1})]
-    # G2-B — pelanggan pesanan di luar daftar pelanggan sales itu (pesanan miliknya / co-sales) ikut dimuat;
-    # PLG-T10 — tanpa saringan sales: semua pelanggan pesanan di PT itu
-    lain = sorted({o.get("customer_id") or "" for o in orders} - set(cmap) - {""})
-    if lain:
-        async for c in db.customers.find({"id": {"$in": lain}}, proj_cus):
-            cmap[c["id"]] = c
-    penilai = ptg.Penilai(cmap)
-    await penilai.muat(orders)
-    peran: Dict[str, str] = {}
-    if ids:
-        for o in orders:
-            peran[o["id"]] = penilai.peran(o, ids)
-        orders = [o for o in orders if peran.get(o["id"])]
     # PK-41 (RP-03) — yang ditagih = BARIS TERKIRIM (per surat jalan) yang masih bersisa: jatuh tempo = jatuh tempo
     # tertua, `days_late` = telat terlama, `outstanding` = sisa bagian terkirim; bagian belum dikirim (`exposure`) belum
     # punya jatuh tempo (F-16) dan tidak ditagih.
@@ -540,6 +510,48 @@ async def collection_worklist(
         })
     rows.sort(key=lambda r: r["days_late"], reverse=True)
     return rows
+
+
+async def pesanan_tagih(ids: Optional[List[str]], *, entity_id: Optional[str] = None,
+                        entity_ids: Optional[List[str]] = None) -> tuple:
+    """Pemilihan pesanan daftar tagih (`collection_worklist`; PLG-AKHIR: juga Tanya KN `ai_tools._ar_orders`) →
+    `(pesanan, peta pelanggan, Penilai, peran per pesanan)`. Pesanan hidup & belum lunas; `entity_id`/`entity_ids` = PT
+    PESANAN; `ids` (pemilik) → hanya pesanan yang ia tagih atau ikut lihat sebagai co-sales (O1-6, `peran`). Kursor
+    tanpa batas (RP-01)."""
+    from services import penanggung_tagih as ptg
+    proj_cus = {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1, "payment_profile": 1}
+    syarat: List[Dict[str, Any]] = [{"status": {"$nin": sorted(DEAD_STATUSES)}, "payment_status": {"$ne": "paid"}}]
+    if entity_id and entity_id != "all":
+        syarat.append({"entity_id": entity_id})
+    if entity_ids is not None:
+        syarat.append({"entity_id": {"$in": list(entity_ids)}})
+    # PK-41 (RP-01) — pelanggan & pesanan dibaca dengan kursor tanpa batas (dulu 3.000 / 8.000).
+    cmap: Dict[str, Dict[str, Any]] = {}
+    if ids:
+        v = in_clause(ids)
+        cmap = {c["id"]: c async for c in db.customers.find({"assigned_sales_id": v}, proj_cus)}
+        syarat.append({"$or": [{"customer_id": {"$in": list(cmap)}}, {"sales_team.sales_id": v}, {"sales_id": v}]})
+    oq: Dict[str, Any] = {"$and": syarat}
+    orders = [o async for o in db.sales_orders.find(
+        oq,
+        {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name": 1,
+         "status": 1, "payment_status": 1, "grand_total": 1, "total_amount": 1, "extra_billing_lines": 1,
+         "payments": 1, "created_at": 1, "sales_name": 1, "payment_term_code": 1,
+         "payment_term_days": 1, "payment_profile_method": 1, "entity_id": 1, "sales_team": 1, "sales_id": 1})]
+    # G2-B — pelanggan pesanan di luar daftar pelanggan sales itu (pesanan miliknya / co-sales) ikut dimuat;
+    # PLG-T10 — tanpa saringan sales: semua pelanggan pesanan di PT itu
+    lain = sorted({o.get("customer_id") or "" for o in orders} - set(cmap) - {""})
+    if lain:
+        async for c in db.customers.find({"id": {"$in": lain}}, proj_cus):
+            cmap[c["id"]] = c
+    penilai = ptg.Penilai(cmap)
+    await penilai.muat(orders)
+    peran: Dict[str, str] = {}
+    if ids:
+        for o in orders:
+            peran[o["id"]] = penilai.peran(o, ids)
+        orders = [o for o in orders if peran.get(o["id"])]
+    return orders, cmap, penilai, peran
 
 
 async def collection_reminders(

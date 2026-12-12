@@ -4,7 +4,7 @@ Customer 360, reassign, credit override, collection worklist/followups,
 sales KPI/leaderboard/commission, incentive schemes (KM-T5: target sales lewat `/api/incentive/targets`).
 All derived data via services. Row-level scoping enforced (sales -> own customers).
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request, Query
 from db import db
 from dependencies import has_permission, require_any_permission, require_permission, current_user, audit
@@ -326,6 +326,16 @@ async def get_credit_status(customer_id: str, request: Request, amount: float = 
 
 
 # ── Collection reminders (KN_17 §7 / 4b) ─────────────────────────────────────
+async def _pt_tindak_lanjut(customer: Dict[str, Any], order_id: Optional[str]) -> str:
+    """PLG-AKHIR (I3) — PT catatan tindak lanjut / janji bayar: PT PESANAN bila `order_id` = pesanan toko ini (penagih PT
+    lama mencatat janji atas pesanan PT lama → masuk antrean "Janji bayar" PT itu), selain itu PT pengelola toko."""
+    if order_id:
+        o = await db.sales_orders.find_one({"id": order_id, "customer_id": customer.get("id")}, {"_id": 0, "entity_id": 1})
+        if o and o.get("entity_id"):
+            return o["entity_id"]
+    return customer.get("entity_id", DEFAULT_ENTITY_ID)
+
+
 @router.get("/collection-reminders")
 async def get_collection_reminders(request: Request, days_ahead: int = 7, sales_id: str = None, entity_id: str = None) -> List[Dict[str, Any]]:
     actor = await require_permission(request, "order", "view")
@@ -347,7 +357,7 @@ async def mark_reminder(payload: CollectionFollowupCreate, request: Request) -> 
         "id": new_id("cfu"), "customer_id": payload.customer_id, "customer_name": customer.get("name", ""),
         "order_id": payload.order_id, "note": payload.note or "Pengingat penagihan dikirim",
         "outcome": "reminded", "next_action_date": payload.next_action_date,
-        "entity_id": customer.get("entity_id", DEFAULT_ENTITY_ID),
+        "entity_id": await _pt_tindak_lanjut(customer, payload.order_id),
         "created_by": actor["name"], "created_by_id": actor["id"], "created_at": now_iso(),
         **card_field(),   # AG-T3 — dari kartu tindakan asisten yang disetujui
     }
@@ -375,7 +385,7 @@ async def add_followup(customer_id: str, payload: CollectionFollowupCreate, requ
         "outcome": payload.outcome,
         "next_action_date": payload.next_action_date,
         **janji,
-        "entity_id": customer.get("entity_id", DEFAULT_ENTITY_ID),
+        "entity_id": await _pt_tindak_lanjut(customer, payload.order_id),
         "created_by": actor["name"],
         "created_by_id": actor["id"],
         "created_at": now_iso(),

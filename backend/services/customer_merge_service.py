@@ -16,11 +16,14 @@ Sumber yang sudah `merged` → 409. Tujuan gabung dicatat di sumber saat dikunci
 tuntas: gabung yang berhenti di tengah HANYA bisa diulang ke tujuan yang sama (diikuti rantai gabung) — toko tidak terbelah
 ke dua tujuan; galat di tengah dijawab kalimat yang menyebut tujuan itu (`PESAN_BERHENTI`). Toko yang sedang digabung
 (punya tujuan tertunda / sedang dikunci) tidak bisa MENERIMA gabung (`PESAN_SELESAIKAN`) — mencegah siklus S→T tertunda lalu
-T→S yang mengunci S selamanya; diperiksa sebelum dan sesudah sumber dikunci.
+T→S yang mengunci S selamanya; diperiksa sebelum dan sesudah sumber dikunci. PLG-AKHIR (I4) — kunci yang tertinggal proses
+mati (lebih tua dari `MERGE_LOCK_BASI_MENIT`) tidak abadi: gabung ulang, `_target_sibuk`, dan kredit titipan
+(`customer_deposit_service._kredit_target`) mengambil alihnya dengan CAS pada nilai kunci lama (`saring_kunci`).
 """
 import logging
 import uuid
-from typing import Any, Dict, List
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
@@ -37,7 +40,32 @@ PESAN_TARGET_SIBUK = "Pelanggan {tujuan} sedang digabung. Coba lagi sesudah sele
 PESAN_BERHENTI = ("Gabung berhenti di tengah; sebagian data {sumber} sudah pindah ke {tujuan}. Ulangi gabung ke {tujuan} "
                   "untuk menuntaskannya.")
 _PERCOBAAN = 8
+#: PLG-AKHIR (I4) — batas TEKNIS (bukan aturan bisnis, bukan pengaturan): `merge_lock` yang lebih tua dari ini dianggap
+#: ditinggal proses gabung yang mati (gabung normal selesai dalam hitungan detik; kunci dilepas di `finally`, yang tidak
+#: berjalan bila proses mati). Kunci basi boleh DIAMBIL ALIH dengan CAS pada nilai kunci lama, supaya gabung bisa diulang
+#: dan titipan tertunda dituntaskan. Kunci yang waktunya tidak terbaca dianggap segar (tidak diambil alih).
+MERGE_LOCK_BASI_MENIT = 30
 logger = logging.getLogger(__name__)
+
+
+def kunci_basi(kunci: Any) -> bool:
+    """`merge_lock` (`"<now_iso>#<acak>"`) lebih tua dari `MERGE_LOCK_BASI_MENIT`? Kosong / tak terbaca → False."""
+    try:
+        waktu = datetime.fromisoformat(str(kunci or "").split("#", 1)[0].replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if waktu.tzinfo is None:
+        waktu = waktu.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - waktu > timedelta(minutes=MERGE_LOCK_BASI_MENIT)
+
+
+def saring_kunci(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Saringan CAS "tidak sedang dikunci gabung" untuk dokumen pelanggan yang DIBACA: tanpa kunci → kunci tidak ada;
+    kunci basi → kunci masih bernilai sama (diambil alih); kunci segar → None (sedang digabung)."""
+    kunci = (doc or {}).get("merge_lock")
+    if not kunci:
+        return {"merge_lock": {"$in": [None, ""]}}
+    return {"merge_lock": kunci} if kunci_basi(kunci) else None
 
 
 class MergeError(ValueError):
@@ -89,7 +117,7 @@ async def _target_sibuk(target: Dict[str, Any]) -> str:
         akhir = (await refs.alias_pelanggan([p])).get(p, p)
         tujuan = await db.customers.find_one({"id": akhir}, {"_id": 0, "id": 1, "name": 1, "code": 1}) or {"id": akhir}
         return PESAN_SELESAIKAN.format(sumber=_label(target), tujuan=_label(tujuan))
-    if target.get("merge_lock"):
+    if saring_kunci(target) is None:   # PLG-AKHIR (I4) — kunci basi tidak membuat target "sedang digabung"
         return PESAN_TARGET_SIBUK.format(tujuan=_label(target))
     return ""
 
@@ -235,12 +263,18 @@ async def merge(source: Dict[str, Any], target: Dict[str, Any], *, actor: str, r
         raise MergeError(409, hambatan[0])
     kunci = f"{now_iso()}#{uuid.uuid4().hex[:8]}"
     lama = source.get("merge_target_tertunda") or ""
-    lock = await db.customers.update_one(
-        {"id": src, "status": {"$ne": "merged"}, "merge_lock": {"$exists": False},
-         "merge_target_tertunda": {"$in": sorted({lama, ""}) + [None]}},
-        {"$set": {"merge_lock": kunci, "merge_target_tertunda": tgt}})
-    if not lock.modified_count:
+    # PLG-AKHIR (I4) — kunci basi (proses gabung mati sebelum `finally`) diambil alih dengan CAS pada nilai kunci lama
+    kini = saring_kunci(await db.customers.find_one({"id": src}, {"_id": 0, "merge_lock": 1}) or {})
+    lock = None
+    if kini is not None:
+        lock = await db.customers.update_one(
+            {"id": src, "status": {"$ne": "merged"}, **kini,
+             "merge_target_tertunda": {"$in": sorted({lama, ""}) + [None]}},
+            {"$set": {"merge_lock": kunci, "merge_target_tertunda": tgt}})
+    if lock is None or not lock.modified_count:
         raise MergeError(409, "Pelanggan sumber sedang/sudah digabung.")
+    if isinstance(kini["merge_lock"], str):   # kunci basi diambil alih — jejak di log
+        logger.warning("[PLG-AKHIR] kunci gabung basi %s diambil alih (%s → %s)", kini["merge_lock"], src, tgt)
     mulai_rujukan = False
     try:
         # sesudah sumber dikunci: target tidak boleh ikut sedang digabung (gabung berlawanan arah yang berjalan bersamaan)

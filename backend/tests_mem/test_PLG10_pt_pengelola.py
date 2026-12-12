@@ -503,3 +503,82 @@ async def test_PLG10_U17_toko_lepas_kode_tersendiri(klien, db, uji):
     milik = await pelanggan(db, nama="Milik PLG10", sales_id=uji["s2"]["id"])   # milik S2 → S1 tetap TOKO_SALES_LAIN
     r = await _pesan(klien, uji["h_s1"], milik, KSC, pid)
     assert (r.status_code, r.json()["detail"]["code"]) == (403, "TOKO_SALES_LAIN"), r.text
+
+
+# ═══ PLG-AKHIR — PT pesanan dihormati di penagihan, denda, Tanya KN, dan ringkasan rincian ═════════════════════════
+# I5 — Tanya KN `_ar_orders`: pesanan disaring PT PESANAN. Hitung tangan: toko 18 (pindah KSC → Kanda) punya pesanan
+#      KSC 250.000 (SJ 1 Okt) dan pesanan Kanda 150.000 (SJ 6 Okt). Daftar KSC = {KSC 250.000}; daftar Kanda = {Kanda
+#      150.000} (dulu: KSC kosong karena toko dikelola Kanda, Kanda memuat kedua pesanan).
+async def test_PLG10_U18_tanya_kn_piutang_per_pt_pesanan(db, uji):
+    from services import ai_tools
+    from services import analytics_engine as engine
+    cus, so = await _toko_pindah(db, uji, "Delapanbelas PLG10", 250_000)
+    so_k = await pesanan(db, cus, status="shipped", total=150_000, created_at="2026-10-05", items=_items(150_000),
+                         **TERMIN)
+    await _kirim(db, so_k, 150_000, "2026-10-06")
+
+    async def _daftar(ent):
+        sc = engine.Scope(user=uji["adm"], entity_ids=[ent], sales_only=None, line_q={}, policy={})
+        return {r["number"]: r["outstanding"] for r in await ai_tools._ar_orders(sc, False, 500)
+                if r["customer"] == cus["name"]}
+    assert await _daftar(KSC) == {so["number"]: 250_000}
+    assert await _daftar(KANDA) == {so_k["number"]: 150_000}
+
+
+# I2 — denda dari layar Umur Piutang hanya untuk jadwal di PT cakupan pengguna (PT lama hanya baca, R-T10a).
+async def test_PLG10_U19_denda_hanya_jadwal_pt_pengguna(klien, db, uji, monkeypatch):
+    from services import penalty_service as pen
+    cus, _so = await _toko_pindah(db, uji, "Sembilanbelas PLG10", 300_000)
+    for ent in (KSC, KANDA):   # dokumen jadwal tiruan (bukan milik pesanan nyata)
+        await db.payment_plans.insert_one({"id": _uid("pyp"), "customer_id": cus["id"], "entity_id": ent,
+                                           "status": "active", "doc_type": "sales_order", "doc_id": _uid("so_tiruan")})
+    dipanggil: List[str] = []
+
+    async def _accrue(plan, today=None, actor_name=""):
+        dipanggil.append(plan["entity_id"])
+        return []
+    monkeypatch.setattr(pen, "accrue_plan", _accrue)
+    r = await klien.post(f"/api/ar/aging/{cus['id']}/accrue-penalties", headers=uji["h_adm"])   # PT aktif KSC
+    assert r.status_code == 200, r.text
+    assert dipanggil == [KSC], dipanggil   # dulu [KSC, KANDA]: draf denda pada jadwal PT Kanda
+    dipanggil.clear()
+    await pen.accrue_customer(cus["id"])   # pemanggil tanpa cakupan (perilaku lama) = semua PT
+    assert sorted(dipanggil) == [KANDA, KSC]
+
+
+# I3 — janji bayar / "sudah diingatkan" atas pesanan PT lama dicap PT PESANAN (antrean "Janji bayar" PT itu).
+async def test_PLG10_U20_janji_bayar_di_pt_pesanan(klien, db, uji):
+    from services import credit_desk_service as cds
+    from services.book_date import tanggal_buku
+    cus, so = await _toko_pindah(db, uji, "Duapuluh PLG10", 200_000)
+    janji = {"customer_id": cus["id"], "order_id": so["id"], "note": "janji transfer", "outcome": "promised",
+             "promise_date": "2099-01-15", "promise_amount": 200_000}
+    r = await klien.post(f"/api/customers/{cus['id']}/followups", headers=uji["h_adm"], json=janji)
+    assert (r.status_code, r.json().get("entity_id")) == (200, KSC), r.text
+    fid = r.json()["id"]
+    assert fid in {x["id"] for x in await cds._janji_bayar([KSC], None, tanggal_buku(), None)}
+    assert fid not in {x["id"] for x in await cds._janji_bayar([KANDA], None, tanggal_buku(), None)}
+    r = await klien.post(f"/api/customers/{cus['id']}/followups", headers=uji["h_adm"],
+                         json={"customer_id": cus["id"], "note": "dihubungi", "outcome": "contacted"})
+    assert (r.status_code, r.json().get("entity_id")) == (200, KANDA), r.text   # tanpa pesanan → PT pengelola
+    r = await klien.post("/api/collection-reminders/mark", headers=uji["h_adm"],
+                         json={"customer_id": cus["id"], "order_id": so["id"], "note": "diingatkan"})
+    assert (r.status_code, r.json().get("entity_id")) == (200, KSC), r.text
+
+
+# M3 — rincian umur piutang pengguna multi-PT: plafon & aturan denda dari PT DI DALAM cakupan. Toko 21 dikelola PT X
+#      (plafon khusus 9.000.000), pesanan lama di KSC (plafon khusus 2.000.000). Cakupan [Kanda, KSC] → PT ringkasan KSC
+#      (PT cakupan pertama yang punya pesanan) → plafon 2.000.000 (dulu PT X 9.000.000 bocor); cakupan [KSC, X] → X.
+async def test_PLG10_U21_ringkasan_rincian_di_dalam_cakupan(db, uji):
+    from pembantu import pt_uji
+    from services.ar_aging_service import customer_aging_detail
+    pt_x = await pt_uji("PLG10M3")
+    cus = await pelanggan(db, nama="Duasatu PLG10", ent=pt_x)
+    await pesanan(db, cus, ent=KSC, status="confirmed", total=100_000, created_at="2026-10-01", **TERMIN)
+    for ent, plafon in ((pt_x, 9_000_000), (KSC, 2_000_000)):
+        await db.customer_credit_profiles.insert_one({"customer_id": cus["id"], "entity_id": ent,
+                                                      "limit_mode": "khusus", "credit_limit": plafon})
+    det = await customer_aging_detail(cus["id"], entity_ids=[KANDA, KSC])
+    assert (det["credit_limit"], det["penalty_policy"]["entity_id"], det["totals"]["total"]) == (2_000_000, KSC, 100_000)
+    det = await customer_aging_detail(cus["id"], entity_ids=[KSC, pt_x])
+    assert (det["credit_limit"], det["penalty_policy"]["entity_id"]) == (9_000_000, pt_x)

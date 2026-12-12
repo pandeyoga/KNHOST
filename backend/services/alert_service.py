@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 from db import db
 from services.notification_service import create_notification, generate_system_notifications
 from services import reminder_policy as policy
-from core_utils import rupiah
+from core_utils import from_cents, rupiah
 
 # KP-T7 (KP-20) — ambang & penerima kini pengaturan per PT (Pusat Pengaturan › Notifikasi), dibaca lewat
 # `services/reminder_policy.py`: dulu konstanta AP_DUE_SOON_DAYS 7, WO_RELEASED_STALE_DAYS 3, WO_DRAFT_STALE_DAYS 7,
@@ -65,10 +65,29 @@ async def _active_entities() -> List[str]:
 
 
 # ═══ JOB 1 — AR (piutang) jatuh tempo ════════════════════════════════════════
+async def _penagih_lewat_tempo() -> Dict[str, Dict[str, Dict[str, int]]]:
+    """PLG-AKHIR (R-T14d, O1-6) — `customer_id` → penanggung jawab tagih → `{sen, orders, hari}` atas pesanan LEWAT
+    TEMPO toko itu (`piutang_per_pesanan`: pemuat & rumus `aging_report` semua PT; `penanggung_tagih.Penilai`)."""
+    from services.ar_aging_service import piutang_per_pesanan
+    from services.penanggung_tagih import Penilai
+    rows = [p for p in await piutang_per_pesanan(None) if p["overdue"] > 0]
+    penilai = Penilai()
+    await penilai.muat(rows)
+    out: Dict[str, Dict[str, Dict[str, int]]] = {}
+    for p in rows:
+        sid = penilai.penanggung_jawab(p)
+        if not sid:
+            continue
+        v = out.setdefault(p["customer_id"], {}).setdefault(sid, {"sen": 0, "orders": 0, "hari": 0})
+        v["sen"], v["orders"], v["hari"] = v["sen"] + p["overdue"], v["orders"] + 1, max(v["hari"], p["hari_lewat"])
+    return out
+
+
 async def job_ar_overdue() -> Dict[str, Any]:
     from services.ar_aging_service import aging_report
     report = await aging_report()
     rows = [r for r in (report.get("customers") or []) if float(r.get("overdue", 0) or 0) > 0]
+    penagih = await _penagih_lewat_tempo() if rows else {}
     rows.sort(key=lambda r: float(r.get("overdue", 0) or 0), reverse=True)
     created = 0
     maks = int(await policy.threshold("notif.max_alerts_per_run"))
@@ -87,14 +106,20 @@ async def job_ar_overdue() -> Dict[str, Any]:
             body=body, severity=sev, link="ar-aging",
             dedupe_scope="day",
         ))
-        # Salinan untuk sales pemegang akun (bila ada) agar bisa langsung follow-up.
-        sid = r.get("assigned_sales_id") or ""
-        if sid:
+        # Salinan untuk PENANGGUNG JAWAB TAGIH pesanan lewat tempo toko ini (PLG-AKHIR R-T14d, O1-6 — dulu pemegang toko
+        # kini) agar bisa langsung follow-up; angka salinan = pesanan yang ia tagih saja. Ref tetap per toko bila satu
+        # penagih; beberapa penagih → ref per penagih (`#id`) supaya tidak saling menyaring (dedupe per ref per hari).
+        pj = penagih.get(r.get("customer_id") or "") or {}
+        for sid, v in sorted(pj.items()):
+            hari = v["hari"]
             note2 = await create_notification(
-                notif_type="ar_overdue", ref=f"ar_overdue_sales:{r.get('customer_id')}",
+                notif_type="ar_overdue",
+                ref=f"ar_overdue_sales:{r.get('customer_id')}" + (f"#{sid}" if len(pj) > 1 else ""),
                 title=f"Tagih piutang: {r.get('customer_name', '-')}",
-                body=body, severity=sev, link="ar-aging",
-                # FASE N (K2): salinan untuk pemegang akun — bukan siaran.
+                body=(f"{_rp(from_cents(v['sen']))} lewat jatuh tempo (tertua {hari} hari) dari {v['orders']} order "
+                      "yang Anda tagih. Segera tagih / follow-up."),
+                severity="critical" if hari > kritis else "warning", link="ar-aging",
+                # FASE N (K2): salinan untuk penagih — bukan siaran.
                 recipient_role="",
                 recipient_user=sid, dedupe_scope="day",
             )

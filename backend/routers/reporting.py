@@ -193,8 +193,8 @@ async def top_customers(request: Request, limit: int = 10,
     match = resolve_list_scope("sales_orders", saring_belanja(), ctx, entity_id)   # temuan lama #11
     match = sales_ownership.apply_scope(match, actor)
     walk_in = [c["id"] async for c in db.customers.find({"shared_walk_in": True}, {"_id": 0, "id": 1})]
-    if walk_in:
-        match = {"$and": [match, {"customer_id": {"$nin": walk_in}}]}
+    # PLG-AKHIR (M1) — pesanan tanpa pelanggan bukan belanja toko (dulu `akt[None]` → KeyError 500 bila masuk 10 besar)
+    match = {"$and": [match, {"customer_id": {"$nin": [*walk_in, None, ""]}}]}
     pipeline = [
         {"$match": match},
         {"$group": {
@@ -218,7 +218,8 @@ async def top_customers(request: Request, limit: int = 10,
             "customer_name": hidup.get(r["_id"]) or r["customer_name"],
             "order_count": r["order_count"],
             "total_revenue": round(r["total_revenue"], 0),
-            "last_order_date": akt[r["_id"]]["last_order_at"] or (tanggal_buku(r["last_order_date"]) if r.get("last_order_date") else None),
+            "last_order_date": (akt.get(r["_id"]) or {}).get("last_order_at") or (
+                tanggal_buku(r["last_order_date"]) if r.get("last_order_date") else None),
         }
         for r in result
     ]

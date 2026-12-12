@@ -392,15 +392,20 @@ async def accrue_for_order(order_id: str, today: Optional[str] = None,
 
 
 async def accrue_customer(customer_id: str, today: Optional[str] = None,
-                          actor_name: str = "system") -> List[Dict[str, Any]]:
+                          actor_name: str = "system", *,
+                          entity_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """Hitung denda untuk SEMUA jadwal hidup satu pelanggan (tombol "Buat Nota Denda" laporan Umur Piutang).
 
     CR-T4 — memindai jadwal `active` apa pun asalnya (`origin` `term` maupun `manual`); cabang "pesanan tanpa rencana"
     dihapus karena pesanan itu kini punya jadwal tagihan (CR-T2). Kolom denda estimasi berubah menjadi dokumen nyata
     yang bisa ditagih, dinegosiasikan, atau dibebaskan.
+    PLG-AKHIR (I2) — `entity_ids` = hanya jadwal PT cakupan pengguna (PT lama hanya baca); None = semua PT.
     """
     out: List[Dict[str, Any]] = []
-    async for row in db[plans.COLL].find({"customer_id": customer_id, "status": "active"}, {"_id": 0}):
+    q: Dict[str, Any] = {"customer_id": customer_id, "status": "active"}
+    if entity_ids is not None:
+        q["entity_id"] = {"$in": list(entity_ids)}
+    async for row in db[plans.COLL].find(q, {"_id": 0}):
         out.extend(await accrue_plan(safe_doc(row), today=today, actor_name=actor_name))
     return out
 

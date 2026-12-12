@@ -371,7 +371,7 @@ export default function AdminView({
             {currentResource === "customers" && (
               <p data-testid="admin-import-customer-columns" className="text-[10.5px] text-[#6B6B73]">
                 Kolom pelanggan: <b>name</b> (wajib), <b>sales_email</b> atau <b>sales_name</b> (sales penanggung jawab — wajib untuk pelanggan baru),
-                code (opsional, unik — kosong = nomor otomatis CUST-xxxx), pic_name, phone, email, city, address, type, npwp.
+                code (opsional, unik — kosong = nomor otomatis CUST-xxxx), pic_name, phone, email, city, address, segment (Retail/Wholesale/Distributor/VIP/Umum), npwp.
                 Hasil Ekspor CSV memakai format yang sama.
               </p>
             )}

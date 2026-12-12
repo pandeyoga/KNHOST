@@ -288,11 +288,13 @@ async def _kredit_target(src_id: str, pt: str, tunda: Dict[str, Any], oleh: str)
         return sudah["id"]
     tgt = rantai[-1]
     catat = {"kunci": kunci, "at": now_iso(), "oleh": oleh, "pt": pt, "amount": x, "sebab": SEBAB_GABUNG, "dari": src_id}
-    res = await db.customers.update_one(
-        {"id": tgt, "status": {"$ne": "merged"}, "merge_lock": {"$exists": False}, "titipan_pemetaan.kunci": {"$ne": kunci}},
+    from services.customer_merge_service import saring_kunci   # PLG-AKHIR (I4) — kunci gabung basi diambil alih (CAS)
+    bebas = saring_kunci(await db.customers.find_one({"id": tgt}, {"_id": 0, "merge_lock": 1}) or {})
+    res = bebas is not None and (await db.customers.update_one(
+        {"id": tgt, "status": {"$ne": "merged"}, **bebas, "titipan_pemetaan.kunci": {"$ne": kunci}},
         {"$inc": {"deposit_balance": x, f"{FIELD_PT}.{pt}": x, FIELD_REV: 1}, "$set": {"updated_at": now_iso()},
-         "$push": {"titipan_pemetaan": catat}})
-    if res.modified_count or await db.customers.find_one({"id": tgt, "titipan_pemetaan.kunci": kunci}, {"_id": 1}):
+         "$push": {"titipan_pemetaan": catat}})).modified_count
+    if res or await db.customers.find_one({"id": tgt, "titipan_pemetaan.kunci": kunci}, {"_id": 1}):
         return tgt
     raise HTTPException(status_code=409, detail=PESAN_TITIPAN_TERTUNDA)
 

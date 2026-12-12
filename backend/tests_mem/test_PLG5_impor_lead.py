@@ -201,3 +201,28 @@ async def test_PLG5_U7_lead_ke_pelanggan_merged(klien, db, uji):
     r = await klien.post(f"/api/crm/leads/{lead['id']}/convert", headers=uji["adm"], json={"customer_id": gabung["id"]})
     _kode(r, "PELANGGAN_DIGABUNG", 409)
     assert (await db.crm_leads.find_one({"id": lead["id"]})).get("customer_id") in (None, "")
+
+
+# ═══ PLG-AKHIR (M4) — ekspor membawa `segment` (bukan `type`), siklus ekspor → impor tidak kehilangan segmen ═══════
+async def test_PLG5_U8_ekspor_impor_membawa_segmen(klien, db, uji):
+    import csv
+    import io
+    s1 = uji["s1"]
+    a = await pelanggan(db, nama="Toko Segmen Ekspor", sales_id=s1["id"], phone="6281511000081", segment="Wholesale")
+    lama = await pelanggan(db, nama="Toko Tipe Lama", sales_id=s1["id"], phone="6281511000082", segment="", type="VIP")
+    r = await klien.get("/api/master-data/export-customers", headers=uji["adm"])
+    assert r.status_code == 200, r.text
+    baris = list(csv.DictReader(io.StringIO(r.text)))
+    assert "segment" in baris[0] and "type" not in baris[0], list(baris[0])
+    per = {b["id"]: b for b in baris}
+    assert (per[a["id"]]["segment"], per[lama["id"]]["segment"]) == ("Wholesale", "VIP")   # `type` lama terbawa
+    # segmen di sistem berubah, berkas ekspor lama diimpor ulang → segmen dari berkas
+    await db.customers.update_one({"id": a["id"]}, {"$set": {"segment": "Retail"}})
+    isi = io.StringIO()
+    w = csv.DictWriter(isi, fieldnames=list(baris[0]))
+    w.writeheader()
+    w.writerow(per[a["id"]])
+    r = await klien.post("/api/master-data/import-customers?dry_run=false", headers=uji["adm"],
+                         files={"file": ("pelanggan.csv", isi.getvalue().encode("utf-8"), "text/csv")})
+    assert r.status_code == 200 and r.json()["errors"] == [], r.text
+    assert (await db.customers.find_one({"id": a["id"]}, {"_id": 0}))["segment"] == "Wholesale"

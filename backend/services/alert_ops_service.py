@@ -321,8 +321,9 @@ async def job_ar_due_soon() -> Dict[str, Any]:
             # akun>`. Karena penyaring pembaca memakai OR, kombinasi itu membuat
             # SELURUH sales melihat piutang pelanggan rekannya (bukan menyempitkan,
             # seperti yang disangka). Sekarang: hanya pemegang akun, dan hanya bila
-            # akunnya memang tercatat.
-            recipient_role="", recipient_user=r.get("assigned_sales_id") or None,
+            # akunnya memang tercatat. PLG-AKHIR (R-T14d, O1-6) — "pemegang" = PENANGGUNG JAWAB TAGIH pesanan
+            # (`orders_due_soon` → `penanggung_jawab_id`), bukan pemegang toko kini.
+            recipient_role="", recipient_user=r.get("penanggung_jawab_id") or None,
             dedupe_scope="day",
         )
         if note:

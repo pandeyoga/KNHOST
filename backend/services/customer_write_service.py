@@ -503,7 +503,7 @@ async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any], *
     if "status" in masuk:
         lama = existing.get("status") or "active"
         if masuk["status"] != ("active" if lama == "blocked" else lama):   # "blocked" lama dibaca seperti aktif
-            if lama not in ("active", "inactive"):
+            if lama not in ("active", "inactive", "blocked"):   # PLG-AKHIR (M5) — `blocked` lama boleh dinonaktifkan
                 raise HTTPException(status_code=400, detail=PESAN_STATUS_KREDIT)
             data["status"] = masuk["status"]
     if "sales_team" in masuk:

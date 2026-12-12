@@ -195,3 +195,13 @@ test("Semua PT: label PT di baris; tanpa entity_id di permintaan", async () => {
   expect(panggil("/card/orders").pop()[1].params.entity_id).toBeUndefined();
   expect(q("customer-card-order-so1").textContent).toContain("PT Sukacita");
 });
+
+test("PLG-AKHIR (M2): Riwayat Lain menyebut semua pesanan yang tidak dihitung, bukan hanya batal", async () => {
+  routes({ "/customers/c1/360": { ...C360(["riwayat"]), stats: { total_orders: 2, lifetime_value: 150000, cancelled_orders: 5 } },
+    "/pdf/doc-types": [] });
+  await mount(panel());
+  await click(q("customer-360-tab-riwayat"));
+  const teks = nbsp(q("customer-360-ltv").textContent);
+  expect(teks).toContain("5 pesanan tidak dihitung (batal/draf/sampel/pengganti)");
+  expect(teks).not.toContain("batal tidak dihitung");
+});

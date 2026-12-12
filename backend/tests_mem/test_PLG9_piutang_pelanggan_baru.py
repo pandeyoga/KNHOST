@@ -390,3 +390,152 @@ async def test_PLG9_U9_papan_tagih_tim_penuh(db, uji):
     assert (await _daftar_tagih(db, a2)).get(ot) == (a1, "co_sales")
     assert (await sales_kpi(a1, "2026-12", KSC))["ar_outstanding"] == 700_000
     assert (await sales_kpi(a2, "2026-12", KSC))["ar_outstanding"] == 300_000
+
+
+# ═══ PLG-AKHIR (R-T14d) — angka per sales = porsi atribusi (KP-6); pengingat & daftar tagih = O1-6 ═════════════════
+# Hitung tangan tambahan (per 12 Des 2026; kolom umur bawaan 1–30 / 31–60 / 61–90 / > 90 hari):
+#   O-T JT 31 Okt → telat 42 hari (31–60); O-P, O-G JT 4 Nov → 38 hari (31–60); O-E JT 31 Okt → 42 hari (31–60).
+#   R (C1, C2, C3; toko E milik R tetapi O-E dibuat sales E → bukan porsi R):
+#     O1 SJ sisa 400.000 telat 42 (31–60) + belum dikirim 400.000 (belum jatuh tempo); O2 500.000 belum jatuh tempo;
+#     O3 SJ sisa 500.000 JT 10 Okt telat 63 (61–90) + belum dikirim 500.000; O4 SJ 250.000 JT 24 Nov telat 18 (1–30)
+#     + belum dikirim 500.000; O5 SJ sisa 50.000 JT 1 Des telat 11 (1–30) + belum dikirim 200.000.
+#     → total 3.300.000, lewat 1.200.000, belum jatuh tempo 400 + 500 + 500 + 500 + 200 = 2.100.000,
+#       1–30 = 250.000 + 50.000 = 300.000, 31–60 = 400.000, 61–90 = 500.000, > 90 = 0.
+#   A1 = 0,7 × 1.000.000 = 700.000 (31–60), A2 = 300.000; B1 = 500.000 (O-P), B2 = 0 (toko P kini miliknya);
+#   G1 = 300.000 (O-G, sales pesanan), G2 = 0 (toko G kini miliknya).
+async def _umur(sid: str):
+    from services.ar_aging_service import aging_report
+    rep = await aging_report(KSC, sid)
+    return rep, {c["customer_id"]: c for c in rep["customers"]}
+
+
+async def test_PLG9_U10_umur_piutang_per_sales_porsi_atribusi(db, uji):
+    from services.sales_force_service import sales_kpi
+    t, p, g = uji["t"]["id"], uji["p"]["id"], uji["g"]["id"]
+    rep, c = await _umur(uji["a1"])
+    assert (c[t]["outstanding"], c[t]["overdue"], c[t]["b31_60"], c[t]["orders"]) == (700_000, 700_000, 700_000, 1), c
+    rep, c = await _umur(uji["a2"])
+    assert (c[t]["outstanding"], c[t]["overdue"], c[t]["b31_60"]) == (300_000, 300_000, 300_000), c
+    rep, c = await _umur(uji["b1"])
+    assert (set(c), rep["totals"]["total"], rep["totals"]["overdue"]) == ({p}, 500_000, 500_000), c
+    rep, c = await _umur(uji["b2"])   # pemegang toko P kini: piutang pesanan lama tidak pindah kepadanya
+    assert (c, rep["totals"]["total"], rep["totals"]["customers"]) == ({}, 0, 0)
+    rep, c = await _umur(uji["g1"])
+    assert (set(c), c[g]["outstanding"]) == ({g}, 300_000)
+    rep, c = await _umur(uji["g2"])
+    assert g not in c
+    rep, c = await _umur(uji["r"])
+    assert set(c) == {x["id"] for x in uji["c"]}, c   # toko E dipegang R, tetapi O-E milik sales E
+    tot = rep["totals"]
+    assert (tot["total"], tot["overdue"], tot["current"], tot["b1_30"], tot["b31_60"], tot["b61_90"],
+            tot["b90_plus"]) == (3_300_000, 1_200_000, 2_100_000, 300_000, 400_000, 500_000, 0), tot
+    assert rep["reconciliation"]["gl_balance"] is None   # saringan sales: tidak dicocokkan ke buku besar
+    # sama dengan KPI piutang setiap sales, sen demi sen (backend/tests/test_decisions_d4_http.py::test_k01 di env A)
+    for k in ("r", "a1", "a2", "b1", "b2", "e", "g1", "g2"):
+        rep, _c = await _umur(uji[k])
+        kpi = await sales_kpi(uji[k], "2026-12", KSC)
+        assert (rep["totals"]["total"], rep["totals"]["overdue"]) == (kpi["ar_outstanding"], kpi["overdue_amount"]), k
+
+
+async def test_PLG9_U11_fakta_piutang_tanya_kn_per_porsi(db, uji):
+    from services import analytics_engine as engine
+    from services.analytics_snapshots import baris_piutang, snapshot_ar
+    from services.analytics_time import Period, now_wib
+    from services.ar_aging_service import BUCKET_KEYS, aging_report
+    t, p = uji["t"]["id"], uji["p"]["id"]
+    baris = await baris_piutang(KSC)
+    per = {(r["customer_id"], r["sales_id"], r["aging_bucket"]): r for r in baris}
+    assert (per[(t, uji["a1"], "b31_60")]["ar_outstanding"], per[(t, uji["a2"], "b31_60")]["ar_outstanding"]) == (
+        700_000, 300_000)
+    assert per[(p, uji["b1"], "b31_60")]["ar_overdue"] == 500_000
+    assert not [k for k in per if k[0] == p and k[1] == uji["b2"]], "pemegang kini tidak mewarisi piutang lama"
+    # Σ semua sales per (toko, kolom) = kolom umur toko itu di laporan Umur Piutang PT yang sama
+    jumlah: Dict[tuple, int] = {}
+    for (cid, _sid, b), r in per.items():
+        jumlah[(cid, b)] = jumlah.get((cid, b), 0) + to_cents(r["ar_outstanding"])
+    rep = (await aging_report(KSC))["customers"]
+    assert rep and all(jumlah.get((row["customer_id"], b), 0) == to_cents(row[b]) for row in rep for b in BUCKET_KEYS)
+    # potret harian `fact_ar_daily` = pembantu yang sama
+    await snapshot_ar("2026-12-12")
+    simpan = [r async for r in db.fact_ar_daily.find({"date": "2026-12-12", "entity_id": KSC}, {"_id": 0, "date": 0})]
+    kunci = lambda r: (r["customer_id"], r["sales_id"], r["aging_bucket"])   # noqa: E731
+    assert sorted(simpan, key=kunci) == sorted(baris, key=kunci)
+    # Tanya KN jalur langsung: sales hanya melihat porsinya
+    hari = now_wib().date()
+
+    async def _ar(sid):
+        sc = engine.Scope(user={"id": sid, "role": "sales"}, entity_ids=[KSC], sales_only=sid, line_q={}, policy={})
+        return await engine._src_ar(["ar_outstanding", "ar_overdue"], ["customer"], None, Period("custom", hari, hari),
+                                    [], sc, [], None)
+    assert (await _ar(uji["b1"]))[(p,)] == {"ar_outstanding": 500_000, "ar_overdue": 500_000}
+    assert (p,) not in await _ar(uji["b2"])
+    assert (await _ar(uji["a2"]))[(t,)]["ar_outstanding"] == 300_000
+
+
+async def test_PLG9_U12_pengingat_jatuh_tempo_ke_penanggung_jawab(db, uji, monkeypatch):
+    from services import alert_ops_service
+    from services import ar_aging_service as ara
+    og, op = uji["og"]["id"], uji["op"]["id"]
+    rows = {r["order_id"]: r for r in await ara.orders_due_soon([38], KSC)}   # JT 4 Nov = H+38
+    # O-G: sales pesanan G1 aktif tetap menagih (toko kini milik G2); O-P tanpa tim/sales → pemegang kini B2
+    assert (rows[og]["penanggung_jawab_id"], rows[og]["assigned_sales_id"], rows[og]["outstanding"]) == (
+        uji["g1"], uji["g2"], 300_000)
+    assert rows[op]["penanggung_jawab_id"] == uji["b2"]
+    assert og in {r["order_id"] for r in await ara.orders_due_soon([38], KSC, sales_id=uji["g1"])}
+    assert og not in {r["order_id"] for r in await ara.orders_due_soon([38], KSC, sales_id=uji["g2"])}
+
+    async def _due(*_a, **_k):
+        return [{**rows[og], "offset": 1}]   # offset bawaan pengingat [-3, -1, 0, 1]
+    monkeypatch.setattr(ara, "orders_due_soon", _due)
+    await alert_ops_service.job_ar_due_soon()
+    n = await db.notifications.find_one({"type": "ar_due_soon", "ref": f"ar_due:{og}:H+1"}, {"_id": 0})
+    assert n and n["recipient_user"] == uji["g1"], n
+
+
+async def test_PLG9_U13_salinan_lewat_tempo_ke_penanggung_jawab(db, akun, uji):
+    """Toko D (pemegang Z) punya dua pesanan lewat tempo: milik X 200.000 (SJ 1 Okt, JT 31 Okt → 42 hari, kritis > 30)
+    dan milik Y 100.000 (SJ 20 Okt, JT 19 Nov → 23 hari). Salinan: X 200.000 / 1 order (ref per penagih), Y 100.000;
+    Z tidak. Toko G: satu penagih G1 → ref per toko; toko P: B2 (pemegang kini menagih pesanan tanpa tim/sales)."""
+    from services import alert_service
+    x, y, z = [await _sales(db, akun, f"Sales {k} PLG9") for k in ("X", "Y", "Z")]
+    d = await pelanggan(db, nama="Toko Dua Penagih PLG9", sales_id=z, created_at="2026-08-01")
+    tim = lambda sid: [{"sales_id": sid, "role": "pic", "split_pct": 100.0}]   # noqa: E731
+    ox = await _so(db, d, 200_000, "2026-10-01", status="shipped", sales_id=x, sales_team=tim(x))
+    await _kirim(db, ox, 200_000, "2026-10-01")
+    oy = await _so(db, d, 100_000, "2026-10-15", status="shipped", sales_id=y, sales_team=tim(y))
+    await _kirim(db, oy, 100_000, "2026-10-20")
+    await db.notifications.delete_many({"type": "ar_overdue"})
+    await alert_service.job_ar_overdue()
+    salinan = {n["ref"]: n async for n in db.notifications.find({"type": "ar_overdue", "recipient_role": ""},
+                                                                  {"_id": 0})}
+    nx, ny = salinan[f"ar_overdue_sales:{d['id']}#{x}"], salinan[f"ar_overdue_sales:{d['id']}#{y}"]
+    assert (nx["recipient_user"], nx["severity"], ny["recipient_user"], ny["severity"]) == (x, "critical", y, "warning")
+    assert "Rp 200.000" in nx["body"] and "1 order" in nx["body"] and "Rp 100.000" in ny["body"], (nx, ny)
+    assert not [n for n in salinan.values() if n["recipient_user"] == z]
+    assert salinan[f"ar_overdue_sales:{uji['g']['id']}"]["recipient_user"] == uji["g1"]
+    assert salinan[f"ar_overdue_sales:{uji['p']['id']}"]["recipient_user"] == uji["b2"]
+
+
+async def test_PLG9_U14_tanya_kn_daftar_dan_kartu_tagih_o16(db, uji):
+    import types
+    from services import ai_actions, ai_tools
+    from services import analytics_engine as engine
+
+    def _sc(sid):
+        return engine.Scope(user={"id": sid, "role": "sales"}, entity_ids=[KSC], sales_only=sid, line_q={}, policy={})
+
+    async def _nomor(sid):
+        return {r["number"] for r in await ai_tools._ar_orders(_sc(sid), True, 500)}
+    og, op = uji["og"]["number"], uji["op"]["number"]
+    assert og in await _nomor(uji["g1"]) and og not in await _nomor(uji["g2"])
+    assert op in await _nomor(uji["b2"]) and op not in await _nomor(uji["b1"])
+    # kartu "Pengingat penagihan ke sales" (Admin): penerima = penanggung jawab tagih, bukan pemegang toko kini
+    admin = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    ctx = types.SimpleNamespace(allowed_entity_ids=[KSC], is_cross_entity=False, can_view_combined=False,
+                                active_entity_id=KSC, view_all=False)
+    sc = await engine.build_scope(admin, ctx)
+    kartu = (await ai_actions._reminders("collection_followup", {"customer_ids": [uji["g"]["id"], uji["t"]["id"]]},
+                                          admin, sc))["reminders"]
+    assert [(k["customer_id"], k["sales_id"], k["sales"], k["orders"], k["outstanding"]) for k in kartu] == [
+        (uji["t"]["id"], uji["a1"], "Sales A1 PLG9", [uji["ot"]["number"]], 1_000_000.0),
+        (uji["g"]["id"], uji["g1"], "Sales G1 PLG9", [og], 300_000.0)], kartu

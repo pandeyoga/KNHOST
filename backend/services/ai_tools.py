@@ -59,13 +59,21 @@ _FILTER_FIELDS: Dict[str, Dict[str, str]] = {
 
 async def _ar_orders(sc: engine.Scope, overdue_only: bool, limit: int,
                      cfilter: Optional[Dict[str, Any]] = None, with_id: bool = False) -> List[Dict[str, Any]]:
-    cq: Dict[str, Any] = {"entity_id": {"$in": sc.entity_ids}, **(cfilter or {})}
-    if sc.sales_only:
-        cq["assigned_sales_id"] = sc.sales_only
-    custs = {c["id"]: c async for c in db.customers.find(cq, {"_id": 0})}
+    """PLG-AKHIR (I5, R-T14d) — pesanan hidup & belum lunas di PT PESANAN `sc.entity_ids` (pelanggan dipilih lewat
+    pesanannya di PT itu; dulu pelanggan per PT pengelola dan pesanan semua PT); asisten sales (`sales_only`) = aturan
+    tagih O1-6 yang sama dengan daftar tagih (`customer_service.pesanan_tagih`: pesanan yang ia tagih atau ikut lihat).
+    `cfilter` = saringan pelanggan. Kursor tanpa batas (RP-01; dulu `.to_list(20000)`). `with_id` → + `customer_id`,
+    `penanggung_jawab_id` (penagih pesanan)."""
+    from services.customer_service import pesanan_tagih
+    orders, custs, penilai, _peran = await pesanan_tagih([sc.sales_only] if sc.sales_only else None,
+                                                         entity_ids=sc.entity_ids)
+    if cfilter:
+        ids, boleh = sorted(custs), set()
+        for i in range(0, len(ids), _rb.KELOMPOK):
+            boleh |= {c["id"] async for c in db.customers.find({"$and": [{"id": {"$in": ids[i:i + _rb.KELOMPOK]}},
+                                                                         cfilter]}, {"_id": 0, "id": 1})}
+        orders = [o for o in orders if o.get("customer_id") in boleh]
     out = []
-    orders = await db.sales_orders.find({"customer_id": {"$in": list(custs)}},
-                                        {"_id": 0, "items": 0, "status_history": 0}).to_list(20000)
     # PK-41 (RP-03) — jatuh tempo per surat jalan (`report_basis.baris_tagihan`): jatuh tempo = baris terkirim tertua yang
     # masih bersisa, telat = telat terlama; bagian belum dikirim belum jatuh tempo.
     lines_by_order = await _rb.baris_tagihan(orders, custs, per=_rb.tanggal_buku())
@@ -81,7 +89,7 @@ async def _ar_orders(sc: engine.Scope, overdue_only: bool, limit: int,
                "due_date": sm["due_date"] or "belum dikirim",
                "days_overdue": max(late, 0), "outstanding": sm["total"], "payment_status": o.get("payment_status")}
         if with_id:   # PLG-T7 — pembaca internal menggabung per id pelanggan, bukan nama (nama toko bisa berganti)
-            row["customer_id"] = o.get("customer_id")
+            row.update(customer_id=o.get("customer_id"), penanggung_jawab_id=penilai.penanggung_jawab(o))
         out.append(row)
     return out
 

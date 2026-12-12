@@ -72,7 +72,8 @@ async def ar_aging_accrue(customer_id: str, request: Request) -> Dict[str, Any]:
     if await ar_aging_service.customer_aging_detail(customer_id, entity_ids=ids) is None:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan untuk entitas ini")
     from services import penalty_service as penalties
-    rows = await penalties.accrue_customer(customer_id, actor_name=actor.get("name", ""))
+    # PLG-AKHIR (I2) — hanya jadwal di PT cakupan pengguna (dulu semua PT toko itu: PT A bisa membuat draf denda PT B)
+    rows = await penalties.accrue_customer(customer_id, actor_name=actor.get("name", ""), entity_ids=ids)
     await audit(actor.get("name", ""), "ar_aging_penalty_accrued", "customers", customer_id,
                 {"penalties": [r.get("number") for r in rows], "count": len(rows)})
     return {"customer_id": customer_id, "count": len(rows), "penalties": rows,

@@ -253,8 +253,7 @@ async def _src_collections(metrics, dims, grain, p, filters, sc, w, _s):
 
 
 async def _src_ar(metrics, dims, grain, p, filters, sc: Scope, w, _s):
-    from services.ar_aging_service import aging_report, BUCKET_KEYS
-    from services.analytics_snapshots import snapshot_for
+    from services.analytics_snapshots import baris_piutang, snapshot_for
     recs: List[Dict[str, Any]] = []
     snap = await snapshot_for("fact_ar_daily", p.date_to)
     if snap:
@@ -265,14 +264,8 @@ async def _src_ar(metrics, dims, grain, p, filters, sc: Scope, w, _s):
         w.append(f"Snapshot piutang per {p.date_to.isoformat()} belum ada — angka di bawah adalah "
                  "POSISI HARI INI, bukan posisi akhir periode yang diminta.")
     for ent in ([] if snap else sc.entity_ids):
-        rep = await aging_report(ent, sc.sales_only)
-        for r in rep.get("customers") or []:
-            for b in BUCKET_KEYS:
-                amt = float(r.get(b) or 0)
-                if amt:
-                    recs.append({"entity_id": ent, "customer_id": r.get("customer_id") or "",
-                                 "sales_id": r.get("assigned_sales_id") or "", "aging_bucket": b,
-                                 "ar_outstanding": amt, "ar_overdue": amt if b != "current" else 0.0})
+        # PLG-AKHIR (R-T14d, KP-6) — per sales = porsi atribusi pesanan, pembantu yang sama dengan `fact_ar_daily`
+        recs += [r for r in await baris_piutang(ent) if not sc.sales_only or r["sales_id"] == sc.sales_only]
     fmap = cat.SOURCE_DIMS["ar"]
     for f in filters or []:
         if f.get("dimension") not in fmap:

@@ -336,7 +336,9 @@ async def export_customers(request: Request) -> Response:
         u = users.get(c.get("assigned_sales_id") or "") or {}
         c["sales_email"], c["sales_name"] = u.get("email", ""), c.get("assigned_sales_name") or u.get("name", "")
         c["address"] = next((a.get("address", "") for a in c.get("addresses") or [] if a.get("is_primary")), "")
-    fields = ["id", "code", "name", "pic_name", "phone", "email", "type", "city", "address", "status",
+        c["segment"] = c.get("segment") or c.get("type") or ""   # data belum dirapikan: `type` lama (impor memetakannya)
+    # PLG-AKHIR (M4) — kolom `segment` (dulu `type`, dibuang skrip perapian langkah `segmen`); impor membaca `segment`
+    fields = ["id", "code", "name", "pic_name", "phone", "email", "segment", "city", "address", "status",
               "sales_email", "sales_name", "npwp"]
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore")

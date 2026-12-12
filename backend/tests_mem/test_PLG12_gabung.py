@@ -708,3 +708,59 @@ async def test_PLG12_U15_tolak_gabung_bertabrakan_dengan_tertunda(klien, db, sia
     s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
     assert ("merge_lock" in s, "merge_target_tertunda" in s, s["status"]) == (False, False, "active"), s
     assert (await db.sales_orders.find_one({"id": so["id"]}, {"_id": 0}))["customer_id"] == S["id"]
+
+
+# ═══ U16 — PLG-AKHIR (I4): kunci gabung basi diambil alih; kunci segar tetap menolak ══════════════════════════════
+async def test_PLG12_U16_kunci_basi_diambil_alih(klien, db, siap, monkeypatch):
+    """Proses gabung mati SESUDAH langkah 1 titipan (sumber terdebit, penanda tertunda) dan SEBELUM `finally`: kunci
+    tertinggal. Hitungan tangan: S 50.000 − 50.000 = 0; T 0 + 50.000 (tepat sekali, saat ulangan mengambil alih kunci
+    basi) = 50.000. Kunci segar (1 menit) → 409; kunci basi (ambang + 5 menit) → gabung tuntas, kunci lepas."""
+    from services import customer_deposit_service as cds
+    from services import customer_merge_service as cms
+    h = siap["h"]
+    kini = _dt.datetime.now(_dt.timezone.utc)
+    segar = f"{(kini - _dt.timedelta(minutes=1)).isoformat()}#hidup001"
+    basi = f"{(kini - _dt.timedelta(minutes=cms.MERGE_LOCK_BASI_MENIT + 5)).isoformat()}#mati0001"
+    assert (cms.kunci_basi(segar), cms.kunci_basi(basi), cms.kunci_basi("uji-kunci-lain")) == (False, True, False)
+    T = await pelanggan(db, nama="Toko T Kunci Basi PLG12")
+    S = await pelanggan(db, nama="Toko S Kunci Basi PLG12", deposit_balance=50_000.0, titipan_per_pt={KSC: 50_000.0},
+                        titipan_rev=1)
+    kredit_asli = cds._kredit_target
+
+    async def _mati(*a, **kw):
+        raise RuntimeError("uji: proses mati sebelum kredit tujuan")
+    monkeypatch.setattr(cds, "_kredit_target", _mati)
+    r = await _gabung(klien, h, T["id"], S["id"])
+    monkeypatch.setattr(cds, "_kredit_target", kredit_asli)
+    assert r.status_code == 500, r.text
+    # keadaan proses mati: kunci tertinggal (di sini dipasang ulang karena `finally` sempat berjalan)
+    await db.customers.update_one({"id": S["id"]}, {"$set": {"merge_lock": segar}})
+    r = await _gabung(klien, h, T["id"], S["id"])
+    assert (r.status_code, r.json()["detail"]) == (409, "Pelanggan sumber sedang/sudah digabung."), r.text
+    s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+    assert (s["deposit_balance"], s[cds.FIELD_GABUNG][KSC]["nominal"], s["merge_lock"]) == (0, 50_000, segar)
+    assert await cds.saldo(T["id"], KSC) == 0
+    await db.customers.update_one({"id": S["id"]}, {"$set": {"merge_lock": basi}})
+    r = await _gabung(klien, h, T["id"], S["id"])
+    assert r.status_code == 200, r.text
+    assert (await cds.saldo(T["id"], KSC), await cds.saldo(S["id"], KSC)) == (50_000, 0)
+    s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+    assert (s["status"], s["merged_into"], "merge_lock" in s, bool(s.get(cds.FIELD_GABUNG))) == (
+        "merged", T["id"], False, False), s
+    t = await db.customers.find_one({"id": T["id"]}, {"_id": 0})
+    assert [x["amount"] for x in t.get("titipan_pemetaan") or [] if x.get("sebab") == cds.SEBAB_GABUNG] == [50_000]
+
+    # target dengan kunci tertinggal: segar → "sedang digabung" (409, uang tidak bergerak); basi → bukan hambatan,
+    # titipan masuk sekali (kredit CAS pada nilai kunci basi itu)
+    T2 = await pelanggan(db, nama="Toko T2 Kunci Basi PLG12")
+    S2 = await pelanggan(db, nama="Toko S2 Kunci Basi PLG12", deposit_balance=30_000.0,
+                         titipan_per_pt={KSC: 30_000.0}, titipan_rev=1)
+    await db.customers.update_one({"id": T2["id"]}, {"$set": {"merge_lock": segar}})
+    r = await _gabung(klien, h, T2["id"], S2["id"])
+    sibuk = cms.PESAN_TARGET_SIBUK.format(tujuan=f"{T2['name']} ({T2['code']})")
+    assert (r.status_code, r.json()["detail"]) == (409, sibuk), r.text
+    assert (await cds.saldo(T2["id"], KSC), await cds.saldo(S2["id"], KSC)) == (0, 30_000)
+    await db.customers.update_one({"id": T2["id"]}, {"$set": {"merge_lock": basi}})
+    r = await _gabung(klien, h, T2["id"], S2["id"])
+    assert r.status_code == 200, r.text
+    assert (await cds.saldo(T2["id"], KSC), await cds.saldo(S2["id"], KSC)) == (30_000, 0)

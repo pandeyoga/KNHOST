@@ -129,3 +129,18 @@ async def test_PLG7_U5_profitabilitas_dipesan_satu_definisi(p, db):
     assert not hasattr(ps, "SOLD_STATUSES")
     import services.customer_service as cs
     assert not hasattr(cs, "DEAD_ORDER_STATUSES")
+
+
+# ═══ PLG-AKHIR (M1) — pesanan tanpa pelanggan di 10 besar tidak membuat top pelanggan 500 ═══════════════════════════
+async def test_PLG7_U6_top_pelanggan_pesanan_tanpa_pelanggan(p, db, klien, kepala_admin):
+    yatim = [{"id": f"so_plg7_yatim_{i}", "number": f"SO-PLG7-Y{i}", "entity_id": KSC, "customer_name": "Tanpa Toko",
+              "status": "confirmed", "order_type": "regular", "grand_total": 99_000_000.0, "total_amount": 99_000_000.0,
+              "ppn_amount": 0.0, "payments": [], "created_at": "2026-11-01T03:00:00+00:00", **isi}
+             for i, isi in enumerate(({"customer_id": None}, {"customer_id": ""}, {}))]
+    await db.sales_orders.insert_many([dict(x) for x in yatim])
+    try:
+        r = await klien.get("/api/reports/top-customers", headers=kepala_admin, params={"limit": 10, "entity_id": KSC})
+        assert r.status_code == 200, r.text   # dulu KeyError `akt[None]` → 500
+        assert all(x["customer_id"] for x in r.json()) and p["id"] in {x["customer_id"] for x in r.json()}, r.json()
+    finally:
+        await db.sales_orders.delete_many({"id": {"$in": [x["id"] for x in yatim]}})
