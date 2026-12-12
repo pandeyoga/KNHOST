@@ -1,6 +1,6 @@
 # Rancangan: pelanggan = toko yang jelas, kepemilikan sales bertanggal, toko tanpa belanja, verifikasi toko
 
-Tanggal 11 Des 2026 · Status: **draf untuk persetujuan pemilik** (sesudah pemeriksaan pembangun; KP-5/KP-6 dijawab pemilik) · Dasar: audit `docs/audit/skema-pelanggan-2026-12-11/`
+Tanggal 11 Des 2026 · Status: **disetujui pemilik 11 Des 2026** (sesudah pemeriksaan pembangun; KP-5/KP-6 dijawab pemilik) · Dasar: audit `docs/audit/skema-pelanggan-2026-12-11/`
 (A = kolom pelanggan, B = rujukan pelanggan & sales, C/D = profil data dev/produksi). Standar wajib:
 `docs/blueprint/02_STANDAR.md`, aturan eksekusi `docs/blueprint/00_ATURAN_EKSEKUSI.md`. Area uang: baca
 `docs/finance/AUDIT_KEUANGAN_2026-11-13.md` sebelum menyentuh piutang/jurnal/titipan/insentif.
