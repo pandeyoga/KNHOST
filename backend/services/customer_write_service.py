@@ -444,11 +444,11 @@ async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any], *
     dibaca; pindah sales menyela → 409 `GANTI_BERSAING`. `hanya_periksa` (pratinjau impor) = semua pemeriksaan jalan, tanpa tulisan."""
     from dependencies import audit
     from services import group_partner_service as grp
-    from services.customer_service import can_access_customer
+    from services.customer_service import UBAH, can_access_customer
     existing = safe_doc(await db.customers.find_one({"id": customer_id}, {"_id": 0}))
     if not existing:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
-    if not await can_access_customer(actor, existing):
+    if not await can_access_customer(actor, existing, untuk=UBAH):   # R-T10a — PT lama hanya baca
         raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
     if existing.get("status") == "merged":
         await assert_customer_usable(existing)        # 409 PELANGGAN_DIGABUNG

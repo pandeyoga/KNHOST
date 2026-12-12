@@ -75,8 +75,8 @@ async def periksa_pelanggan_pesanan(customer: Dict[str, Any], actor: Dict[str, A
         from services.customer_ownership import _nama_pt
         raise _galat(409, "BUKAN_PT_PENGELOLA",
                      f"Toko {nama} dikelola {await _nama_pt(pengelola)}. Pesanan hanya bisa dibuat di PT pengelolanya.")
-    from services.customer_service import can_access_customer
-    if not await can_access_customer(actor, customer):
+    from services.customer_service import UBAH, can_access_customer
+    if not await can_access_customer(actor, customer, untuk=UBAH):   # pesanan baru = tulis (R-T10a)
         raise _galat(403, "TOKO_SALES_LAIN",
                      f"Toko {nama} dipegang {await _nama_pemegang(customer)}. "
                      "Pesanan hanya bisa dibuat oleh sales pemegangnya.")

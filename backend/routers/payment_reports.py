@@ -82,13 +82,15 @@ LUAR_CAKUPAN = "Pelanggan ini di luar cakupan Anda."
 PESAN_PT_LAIN_LAPORAN = "Laporan ini milik badan usaha lain"
 
 
-async def _pelanggan_berpagar(request: Request, actor: Dict[str, Any], customer_id: str) -> Dict[str, Any]:
-    """G5-A T2 — pelanggan laporan titipan: ada (404) dan dalam cakupan pemanggil (`can_access_customer`, 403)."""
-    from services.customer_service import can_access_customer
+async def _pelanggan_berpagar(request: Request, actor: Dict[str, Any], customer_id: str, *,
+                              tulis: bool = True) -> Dict[str, Any]:
+    """G5-A T2 — pelanggan laporan titipan: ada (404) dan dalam cakupan pemanggil (`can_access_customer`, 403).
+    R-T10a — `tulis` (buat/terima/tolak/unggah) = PT pengelola saja; baca = juga PT tempat toko punya dokumen."""
+    from services.customer_service import BACA, UBAH, can_access_customer
     customer = safe_doc(await db.customers.find_one({"id": customer_id}, {"_id": 0}))
     if not customer:
         raise HTTPException(status_code=404, detail="Pelanggan tidak ditemukan.")
-    if not await can_access_customer(actor, customer):
+    if not await can_access_customer(actor, customer, untuk=UBAH if tulis else BACA):
         raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
     return customer
 
@@ -104,7 +106,7 @@ async def _laporan_berpagar(request: Request, actor: Dict[str, Any], report_id: 
         ent = rep.get("entity_id") or ""
         if ent not in ctx.allowed_entity_ids or (tulis and not ctx.view_all and ent != ctx.active_entity_id):
             raise HTTPException(status_code=403, detail=PESAN_PT_LAIN_LAPORAN)
-        await _pelanggan_berpagar(request, actor, rep.get("customer_id") or "")
+        await _pelanggan_berpagar(request, actor, rep.get("customer_id") or "", tulis=tulis)
         return rep, None
     order = await _pesanan_berpagar(request, actor, rep.get("order_id", ""), tulis=tulis)
     return rep, order
@@ -149,7 +151,7 @@ async def list_customer_payment_reports(customer_id: str, request: Request, coco
     from entity_scope import resolve_scope_ids
     actor = await require_any_permission(request, [("payment_report", "create"), ("payment_report", "decide"),
                                                    ("ar_receipt", "view")])
-    await _pelanggan_berpagar(request, actor, customer_id)
+    await _pelanggan_berpagar(request, actor, customer_id, tulis=False)
     putuskan = await has_permission(actor, "payment_report", "decide")
     ctx = await entity_ctx(request)
     cocok: list = []

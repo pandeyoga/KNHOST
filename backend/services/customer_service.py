@@ -355,7 +355,17 @@ def scope_query(user: Dict[str, Any], base: Optional[Dict[str, Any]] = None) -> 
     return q
 
 
-async def can_access_customer(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
+#: Tujuan akses pelanggan (`can_access_customer(..., untuk=…)`) — ruling R-T10a (spec F5: akses baca PT lama).
+BACA, UBAH = "baca", "ubah"
+
+
+async def can_access_customer(user: Dict[str, Any], customer: Dict[str, Any], *, untuk: str = BACA) -> bool:
+    """Boleh pelaku membuka (`untuk=BACA`) atau mengubah/menulis atas nama (`untuk=UBAH`) pelanggan ini?
+    Peran lintas PT: selalu. Peran ber-cakupan sendiri (bawaan Sales): PT pengelola di PT pengguna DAN pemegang/anggota
+    tim/pelanggan umum — sama untuk baca dan ubah. Peran lain: baca = PT pengelola ATAU PT tempat toko punya dokumen
+    (PLG-T10); ubah = PT pengelola saja (ruling R-T10a — PT lama hanya membaca)."""
+    if untuk not in (BACA, UBAH):
+        raise ValueError(f"untuk tidak dikenal: {untuk}")
     if not user or not customer:
         return False
     role = user.get("role")
@@ -371,8 +381,10 @@ async def can_access_customer(user: Dict[str, Any], customer: Dict[str, Any]) ->
         ids = await owner_ids(user) or []
         return (customer.get("assigned_sales_id") in ids or bool(customer.get("shared_walk_in"))
                 or any(m.get("sales_id") in ids for m in customer.get("sales_team") or []))
-    # PLG-T10 (KP-5) — PT pengelola di PT pengguna, ATAU toko punya dokumen di PT pengguna (toko yang pindah PT:
-    # keuangan PT lama tetap membuka rekening koran & piutang lamanya).
+    # PLG-T10 (KP-5) — baca: PT pengelola di PT pengguna, ATAU toko punya dokumen di PT pengguna (toko yang pindah PT:
+    # keuangan PT lama tetap membuka rekening koran & piutang lamanya). Ubah: PT pengelola saja (R-T10a).
+    if untuk == UBAH:
+        return _entity_allowed(user, customer)
     return await _pt_dokumen_diizinkan(user, customer)
 
 

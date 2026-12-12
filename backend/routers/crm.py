@@ -15,7 +15,7 @@ from schemas import (
 )
 from services.customer_service import (
     customer_360, compute_customer_credit, can_access_customer, can_collect_customer, can_view_credit, collection_worklist,
-    collection_reminders,
+    collection_reminders, UBAH,
 )
 from services.sales_force_service import (sales_kpi, compute_commission, leaderboard, commission_history,
                                           boleh_lihat_komisi_sales)
@@ -147,7 +147,7 @@ async def request_credit_override(customer_id: str, payload: CreditOverrideCreat
     customer = safe_doc(await db.customers.find_one({"id": customer_id}, {"_id": 0}))
     if not customer:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
-    if not await can_access_customer(actor, customer):
+    if not await can_access_customer(actor, customer, untuk=UBAH):   # R-T10a — PT lama hanya baca
         raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
     if float(payload.amount or 0) <= 0:   # PK-45 (CR-04) — nominal 0 dulu berarti "tanpa batas"
         raise HTTPException(status_code=400, detail=cos.PESAN_NOMINAL)

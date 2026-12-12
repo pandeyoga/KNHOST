@@ -342,6 +342,46 @@ async def test_PLG10_U11_permintaan_desain_pelanggan_digabung(db, uji):
     assert await db.design_requests.count_documents({"customer_id": gabung["id"]}) == 0
 
 
+# ═══ U12 — ruling R-T10a: akses PT lama hanya BACA; ubah = PT pengelola saja ══════════════════════════════════════════
+async def test_PLG10_U12_akses_pt_lama_hanya_baca(klien, db, uji, akun, sesi, peran_tanpa_acuan):
+    from fastapi import HTTPException
+    from services.crm_omnichannel_service import convert_lead
+    cus, _so = await _toko_pindah(db, uji, "Duabelas PLG10", 150_000)
+    rid = await peran_tanpa_acuan({"customer": ["view", "update"], "ar_receipt": ["view"], "accounting": ["view"],
+                                   "credit_profile": ["view", "update"], "credit_override": ["view", "create"]},
+                                  label="PLG10 Keuangan Ubah")
+    lama = await akun(rid, entitas=(KSC,))
+    h = await sesi(lama, entitas=KSC)
+    # baca → 200
+    r = await klien.get(f"/api/customers/{cus['id']}/statement", headers=h, params={"entity_id": KSC})
+    assert r.status_code == 200, r.text
+    r = await klien.get(f"/api/ar/aging/{cus['id']}", headers=h)
+    assert r.status_code == 200, r.text
+    # ubah → 403 (pesan penolakan yang sudah ada di tiap jalur)
+    r = await klien.patch(f"/api/customers/{cus['id']}", headers=h, json={"data": {"tags": ["uji PLG10"]}})
+    assert (r.status_code, r.json()["detail"]) == (403, "Customer ini bukan milik Anda"), r.text
+    r = await klien.post(f"/api/customers/{cus['id']}/addresses", headers=h, json={
+        "label": "Gudang", "recipient_name": "Bu Rina", "city": "Bandung", "address": "Jl. Uji No. 12"})
+    assert (r.status_code, r.json()["detail"]) == (403, "Customer ini bukan milik Anda"), r.text
+    r = await klien.post(f"/api/customers/{cus['id']}/credit-profile-requests", headers=h, json={
+        "entity_id": KSC, "changes": {"credit_limit": 5_000_000}, "reason": "naikkan plafon toko"})
+    assert (r.status_code, r.json()["detail"]) == (403, "Pelanggan ini di luar cakupan Anda."), r.text
+    r = await klien.post(f"/api/customers/{cus['id']}/credit-override", headers=h, json={
+        "amount": 100_000, "scope": "pelanggan", "reason_code": "cr_riwayat_baik", "entity_id": KSC})
+    assert (r.status_code, r.json()["detail"]) == (403, "Customer ini bukan milik Anda"), r.text
+    lead = {"id": _uid("lead"), "name": "Bu Rina", "company": "Duabelas PLG10", "entity_id": KANDA, "status": "new",
+            "created_at": now_iso()}
+    await db.crm_leads.insert_one(dict(lead))
+    with pytest.raises(HTTPException) as e:
+        await convert_lead(lead["id"], lama, cus["id"])
+    assert e.value.status_code == 403
+    assert (await db.customers.find_one({"id": cus["id"]}, {"_id": 0})).get("tags") != ["uji PLG10"]
+    # pembanding: pengguna PT pengelola (Kanda) dengan peran yang sama boleh mengubah
+    h_k = await sesi(await akun(rid, entitas=(KANDA,)), entitas=KANDA)
+    r = await klien.patch(f"/api/customers/{cus['id']}", headers=h_k, json={"data": {"tags": ["uji PLG10"]}})
+    assert r.status_code == 200, r.text
+
+
 # ═══ U10 — konversi pesanan khusus yang sudah disetujui (lanjutan) tetap terbit di PT pesanan khusus ═════════════════
 async def test_PLG10_U10_konversi_pesanan_khusus(klien, db, uji):
     cus = await pelanggan(db, nama="Sepuluh PLG10", sales_id=uji["s1"]["id"])

@@ -13,7 +13,7 @@ from dependencies import audit, require_permission
 from schemas import CustomerAddress
 from schemas_crm import CustomerAddressPatch
 from services.customer_identity import _galat, assert_customer_usable, phone_baku
-from services.customer_service import can_access_customer
+from services.customer_service import UBAH, can_access_customer
 from services.text_normalize import nama_orang
 from services.wilayah_service import LOCATION_KEYS, normalize_location
 
@@ -25,7 +25,7 @@ async def _muat(customer_id: str, request: Request) -> tuple[Dict[str, Any], Dic
     customer = safe_doc(await db.customers.find_one({"id": customer_id}, {"_id": 0}))
     if not customer:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
-    if not await can_access_customer(actor, customer):
+    if not await can_access_customer(actor, customer, untuk=UBAH):   # R-T10a — PT lama hanya baca
         raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
     await assert_customer_usable(customer)
     return actor, customer

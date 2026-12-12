@@ -148,7 +148,7 @@ async def convert_lead(lead_id: str, actor: Dict[str, Any],
     from services import customer_ownership as co
     from services import customer_write_service as cws
     from services.customer_identity import assert_customer_usable, periksa_nama_toko
-    from services.customer_service import can_access_customer
+    from services.customer_service import UBAH, can_access_customer
     isian = dict(isian or {})
     lead = await db.crm_leads.find_one({"id": lead_id}, {"_id": 0})
     if not lead:
@@ -163,7 +163,7 @@ async def convert_lead(lead_id: str, actor: Dict[str, Any],
         if not cust:
             return None, "Pelanggan tujuan tidak ditemukan."
         await assert_customer_usable(cust)      # 409 PELANGGAN_DIGABUNG / PELANGGAN_NONAKTIF
-        if not await can_access_customer(actor, cust):
+        if not await can_access_customer(actor, cust, untuk=UBAH):   # R-T10a — PT lama hanya baca
             raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
         customer_id = existing_customer_id
     else:
