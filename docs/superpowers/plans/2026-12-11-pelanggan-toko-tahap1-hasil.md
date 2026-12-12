@@ -258,6 +258,13 @@ uji indeks unik `uq_owner_history_open` saat gabung di env A (Mongo asli).
   (`profitability_service`) tetap memuat penjualan ke pelanggan umum. Tetap dimuat (profitabilitas = semua penjualan), atau dikeluarkan supaya sama dengan
   definisi belanja?
 
+### Keputusan pemilik (13 Des 2026)
+
+* Toko tanpa pemegang **tetap terkunci** untuk sales (403 `TOKO_LEPAS`) sampai Admin Sales menetapkan pemegang; "Ajukan pegang" di Tahap 2.
+* Profitabilitas **tetap memuat walk-in/kasir**; definisi "belanja" (tanpa walk-in) hanya untuk aktivitas toko.
+* Janji bayar atas pesanan PT lama **ikut PT pesanan** (antrean PT pemilik piutang) — perilaku sekarang dipertahankan.
+* Publikasi: **push ke `origin/main`, belum deploy**; deploy menunggu perintah pemilik dan `pelanggan_rapikan.py --cek` di produksi (§7).
+
 ## 12. Uji penuh pada pohon akhir (13 Des 2026, `eb7aa3ba`)
 
 * `tests_mem` penuh sekali (kontainer `kn-plg-uji`, salinan kode `eb7aa3ba`): **5626 lulus, 30 gagal**, 3 skip, 3 xfail (2393 dtk).
