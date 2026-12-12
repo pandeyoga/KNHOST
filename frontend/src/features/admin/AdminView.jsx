@@ -16,6 +16,8 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { RefreshCw, Plus, Check, AlertTriangle, Filter } from "lucide-react";
 import CategoryManager from "./CategoryManager";
 import { useMasterCustomers } from "./useMasterCustomers";
+import ErrorNotice from "../../components/ErrorNotice";
+import PaginationBar from "../../components/PaginationBar";
 import IntegrationsPanel from "./IntegrationsPanel";
 import GeminiIntegrationPanel from "./GeminiIntegrationPanel";
 import OpenAiIntegrationPanel from "./OpenAiIntegrationPanel";
@@ -208,17 +210,19 @@ export default function AdminView({
   const currentResource = tab;
   // FASE E-3 — daftar record per tab; tab tanpa daftar mengembalikan [] (dulu jatuh ke daftar pengguna).
   // PLG-T11 — tab Pelanggan memuat daftarnya sendiri (umpan dasbor tanpa nonaktif/digabung → tak bisa diaktifkan lagi).
-  const masterCustomers = useMasterCustomers({ enabled: tab === "customers", entityId: scopeEntityId,
-    refreshKey: data.customers, fallback: data.customers });
-  const records = useMemo(() => ({ products: data.products, customers: masterCustomers }[tab] || []),
-    [tab, data.products, masterCustomers]);
+  const [recordQuery, setRecordQuery] = useState("");
+  const custList = useMasterCustomers({ enabled: tab === "customers", entityId: scopeEntityId,
+    refreshKey: data.customers, search: recordQuery });
+  // Selama memuat (ganti PT / halaman) baris lama tidak ditampilkan; galat tampil sebagai galat, bukan daftar dasbor.
+  const custRows = custList.loading ? [] : custList.items;
+  const records = useMemo(() => ({ products: data.products, customers: custRows }[tab] || []),
+    [tab, data.products, custRows]);
 
   // FASE L — penyaring lini WAJIB dideklarasikan SETELAH `records` (dulu TDZ → layar Produk & Harga blank).
   const [productQuery, setProductQuery] = useState("");   // MD-08 — cari kode KN / kode pabrik
-  const [recordQuery, setRecordQuery] = useState("");
   const visibleRecords = useMemo(() => {
     let rows = records;
-    if (tab !== "products" && recordQuery.trim()) {
+    if (tab !== "products" && tab !== "customers" && recordQuery.trim()) {   // pelanggan: pencarian di server (`q`)
       const t = recordQuery.trim().toLowerCase();
       rows = (rows || []).filter((r) => Object.values(r || {}).filter((v) => typeof v === "string" || typeof v === "number").join(" ").toLowerCase().includes(t));
     }
@@ -413,7 +417,9 @@ export default function AdminView({
               <input data-testid="admin-records-search" className="field mb-1" value={recordQuery}
                 onChange={(e) => setRecordQuery(e.target.value)} placeholder={`Cari ${(tabLabel[tab] || tab).toLowerCase()}…`} />
             )}
-            {visibleRecords.length === 0 && (
+            {tab === "customers" && <ErrorNotice message={custList.error} onRetry={custList.refresh} testId="admin-customers-error" />}
+            {tab === "customers" && custList.loading && <p data-testid="admin-customers-loading" className="px-3 py-6 text-center text-[12px] text-[#6B6B73]">Memuat pelanggan…</p>}
+            {visibleRecords.length === 0 && !(tab === "customers" && (custList.loading || custList.error)) && (
               <div data-testid={`admin-records-empty-${tab}`} className="px-3 py-8 text-center text-[12px] text-[#6B6B73]">Belum ada {(tabLabel[tab] || tab).toLowerCase()} {scopeSuffix(scopeEntities, scopeEntityId)}.</div>
             )}
             {visibleRecords.map((row) => (
@@ -472,6 +478,11 @@ export default function AdminView({
                 </div>
               </div>
             ))}
+            {tab === "customers" && !custList.error && (
+              <PaginationBar testId="admin-customers-pager" label="pelanggan" page={custList.page} pageSize={custList.pageSize}
+                total={custList.total} hasMore={custList.hasMore} loading={custList.loading}
+                onPrev={custList.prev} onNext={custList.next} onPageSize={custList.setPageSize} />
+            )}
           </div>
           )}
           </div>
