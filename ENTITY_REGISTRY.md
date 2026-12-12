@@ -1956,6 +1956,8 @@ Key Fields:
   --- gabung (customer_merge_service) ---
   merged_into, merged_at, merge_reason  (sumber yang sudah digabung; status merged) · merged_customers[{id, at}] (target)
   merge_lock / merge_target_tertunda  penanda gabung berjalan + tujuan tertunda (percobaan ulang WAJIB ke tujuan sama, 409 bila beda)
+              `merge_lock` = "<now_iso>#<acak>"; PLG-AKHIR (I4): kunci > `MERGE_LOCK_BASI_MENIT` (30 menit, batas teknis) = ditinggal
+              proses mati → gabung ulang / pemeriksaan target / kredit titipan mengambil alih (CAS nilai kunci lama); waktu tak terbaca = segar
   aktivitas_gabung  object  {first_order_at, first_order_id, first_entity_id, toko_first_order_at} — BELANJA PERTAMA toko asal
                             yang DIBEKUKAN saat digabung (`customer_activity.beku_gabung`); dasar "pelanggan baru" tak berubah (KP-2)
   titipan_gabung_keluar  object  penanda pindah titipan 3-langkah CAS saat gabung (idempoten; dihapus saat tuntas)
@@ -4619,6 +4621,8 @@ collection_followups   Prefix: cfu_   — jejak follow-up penagihan jatuh tempo 
                        pelanggan itu di PT itu bertanggal catatan s.d. `promise_date` ≥ nominal; menunggu (tanggal belum
                        lewat) / ingkar. Indeks (`entity_id`, `outcome`, `promise_date`). Catatan lama tanpa `promise_date`
                        tidak masuk antrean "Janji bayar".
+                       PLG-AKHIR (I3) — `entity_id` = PT PESANAN bila `order_id` = pesanan toko itu (penagih PT lama → antrean
+                       PT lama), selain itu PT pengelola toko (POST …/followups dan /collection-reminders/mark).
 credit_overrides       Prefix: cro_   — bypass blokir kredit via approval Finance + bukti (case-by-case) [KN_17 S37]
 ⚠️ KPI salesperson = DERIVED (dari sales_orders/invoices/payments/customers), BUKAN koleksi.
 ⚠️ JANGAN buat: discounts, faktur, returns_generic, salespersons (pakai users role=sales), leads/crm_* (fase lanjut)
@@ -5049,7 +5053,7 @@ Key Fields:  id, epc, tag_id, roll_id, sku, product_name, roll_no, device_id, de
 | customer_feedbacks | cf_ | services/customer_feedback_service.py, routers/customer_feedback.py | Umpan balik pelanggan per pesanan; potret `customer_name`, `sales_name` dari SO. |
 | customer_grade_rules | cgr_ | services/sales_p04_service.py, routers/sales_p04.py, services/grade_master_service.py | Aturan grade per pelanggan; TANPA indeks unik dan TANPA `entity_id` (global) — gabung wajib memilih satu aturan. |
 | store_credit_redemptions | scr_ | services/store_credit_service.py | Penukaran saldo kredit toko; `customer_id` + potret nama. |
-| fact_ar_daily | — (tabel fakta) | services/analytics_snapshots.py, services/analytics_engine.py | Potret piutang harian per pelanggan/sales; `sales_id` = pemegang kini (M3 deferred: belum mengikuti O1-6). |
+| fact_ar_daily | — (tabel fakta) | services/analytics_snapshots.py, services/analytics_engine.py | Potret piutang harian per (PT, pelanggan, sales, kelompok umur). PLG-AKHIR (R-T14d, KP-6): baris dari `analytics_snapshots.baris_piutang` — piutang per pesanan dibagi porsi atribusi pesanan; `sales_id` = pemilik angka pesanan (potret / rantai bertanggal), "" = tanpa sales; Σ semua sales per (pelanggan, kelompok) = Umur Piutang. Potret sebelum 13 Des 2026 (`sales_id` = pemegang toko kini) TIDAK diisi ulang. |
 | logistics_deliveries | — | services/logistics_*.py, routers/documents.py | Pengiriman logistik; `orders[]` memuat id pelanggan bersarang (ikut dipindah gabung). |
 
 ## ADDENDUM — Collections registered during copy+fix session (2026-07-05)

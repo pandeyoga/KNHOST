@@ -13,7 +13,7 @@ Rencana: `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1.md` · Spec: `
 * **Gate `--quick`: 3 pelanggaran baru ditemukan, sudah diperbaiki di Putaran perbaikan 1** (§4a): pembanding pelanggaran = tidak ada pelanggaran baru.
 * **Uji lingkungan A (HTTP ke dev; angka akhir di §6a/§10): 59 tes baru gagal pada putaran pertama, hampir semuanya karena aturan baru "hanya pemegang yang boleh memesan"
   (`TOKO_SALES_LAIN`)** — fixture sudah diperbaiki, aturannya tidak; sisa 8 butir bukan karena aturan (§6a).
-* **Merah diketahui yang tersisa:** `backend/tests/test_decisions_d4_http.py::test_k01_sales_kpi_ar_and_overdue_equal_aging_per_sales` — merah diketahui sampai gelombang perbaikan akhir (aging per sales → porsi atribusi, KP-6: `aging_report(sales_id=)` kini menyaring `customers.assigned_sales_id`); tes dikembalikan ke bentuk aslinya, `ar_aging_service` tidak disentuh. Selain itu `iter275 TestAlurB` (8 butir) merah karena stok dev habis (data, bukan kode).
+* **Merah diketahui yang tersisa:** ~~`backend/tests/test_decisions_d4_http.py::test_k01_sales_kpi_ar_and_overdue_equal_aging_per_sales`~~ — **hijau sesudah gelombang perbaikan akhir (§11)**: umur piutang per sales kini porsi atribusi (KP-6), tes tidak diubah. Yang masih merah: `iter275 TestAlurB` (8 butir) karena stok dev habis (data, bukan kode).
 * Sebelum deploy: pemilik menjalankan skrip perapian (§7). **Jangan memindah sales secara massal sebelum skrip dijalankan.**
 
 ## 2. Commit per tugas
@@ -35,6 +35,7 @@ Rencana: `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1.md` · Spec: `
 | T12 | Gabung pelanggan menyeluruh | `e0b01430`, perbaikan `9098100b`, `ae9d5f0e`, `5a818c63` |
 | T13 | Skrip perapian data (`pelanggan_rapikan.py`, H3) | `14e2c904`, perbaikan `ac51bd9d` |
 | T14 | Dokumen + hasil (berkas ini) | `[PLG-T14] Dokumen + hasil Tahap 1 pelanggan/toko` |
+| Akhir | Gelombang perbaikan akhir (R-T14d; I1–I5, M1–M5, M8, M9) — §11 | `b483d05f`, dokumen `[PLG-AKHIR] Dokumen …` |
 
 Modul baru: `customer_identity`, `customer_write_service`, `customer_ownership`, `routers/customer_addresses`,
 `customer_import_service`, `customer_activity`, `atribusi_sales`, `customer_order_guard`, `customer_merge_refs`,
@@ -132,15 +133,20 @@ Sesuai spec §6.3, **perbaiki tes, bukan aturan** (buat toko dengan sales itu / 
 4. Putuskan perapian manual: toko kembar, toko tanpa pemegang, nama yang sama dengan PIC.
 5. Cek ulang `verify_data_integrity --only INV-PLG,INV-BAL` sesudahnya (INV-BAL basi akan hilang sesudah `aktivitas`).
 
+**Toko tanpa pemegang tidak bisa dipesan sales (M9, R-T14a).** 3 toko tanpa pemegang di produksi (`CUST-0001`…`0003`) **tidak bisa
+dipesan oleh sales mana pun sampai pemegangnya ditetapkan** — pembuatan pesanan menjawab 403 `TOKO_LEPAS` "Toko ini belum dipegang sales. Minta
+Admin Sales menetapkan pemegang dulu." Tetapkan pemegangnya lewat **Pindah Sales** (atau antrean "Pelanggan tanpa sales" di meja Admin Sales)
+sebelum atau segera sesudah deploy. Daftar lengkapnya ada di laporan `--cek` produksi (langkah 3, bagian toko tanpa pemegang).
+
 **Dampak KP-5 (dev, `--cek` T13):** 0 pesanan hidup 90 hari di PT bukan pengelola; kembar nama/HP/NPWP 0; tanpa pemegang 3 (`CUST-0001`…`0003`); nama tidak sah 0.
 Angka produksi belum ada — dijalankan pemilik. Hasil dev `--cek`: riwayat 15, aktivitas 22 pasangan, kunci/segmen/pembuat 15, usang 14 + 2 indeks `kn_*`; atribusi 0 diubah (2 pesanan uji "Tanpa sales" dilewati).
 
 ## 8. Catatan yang layak perhatian pemilik (ditunda; lengkap di ledger)
 
-* **Kandidat wajib di tinjauan akhir:** `reporting.top_customers` `KeyError` → 500 bila `customer_id` kosong (T7 M1); teks kartu "N batal tidak dihitung" keliru karena
+* **Kandidat wajib di tinjauan akhir** (semua kecuali kinerja `sales_kpi` **sudah diperbaiki di gelombang akhir, §11**): `reporting.top_customers` `KeyError` → 500 bila `customer_id` kosong (T7 M1); teks kartu "N batal tidak dihitung" keliru karena
   `cancelled_orders` kini menghitung draf/ditolak/sampel/pengganti (T7 M2); `customer_aging_detail` multi-PT membaca `credit_limit` PT pengelola walau di luar cakupan — bocor 1 angka
-  (T10); pengingat jatuh tempo & `fact_ar_daily.sales_id` ke pemegang kini, bertentangan O1-6 (T10 M3); `sales_kpi` menghitung pelanggan baru se-PT tiap panggilan (T9 M1, kinerja).
-* Gabung: `merge_lock` basi tanpa TTL ("sedang digabung" sampai dilepas manual); nilai beku `aktivitas_gabung` di luar rebuild/invarian dan basi bila pesanan sumber dibatalkan;
+  (T10); pengingat jatuh tempo & `fact_ar_daily.sales_id` ke pemegang kini, bertentangan O1-6 (T10 M3); `sales_kpi` menghitung pelanggan baru se-PT tiap panggilan (T9 M1, kinerja — belum).
+* Gabung: ~~`merge_lock` basi tanpa TTL~~ (diperbaiki §11, I4); nilai beku `aktivitas_gabung` di luar rebuild/invarian dan basi bila pesanan sumber dibatalkan;
   gabung berantai A→B→C tampil satu tingkat; indeks unik `uq_owner_history_open` hanya diuji pada mongomock (belum pada Mongo asli).
 * Kepemilikan: dua pindah beruntun dalam milidetik pada toko tanpa riwayat bisa menukar urutan baris riwayat (T2 M8); POST alamat menerima `id` dari klien (T3 M1);
   `data_hygiene_service.py:199` menulis larik alamat tanpa `addresses_rev`.
@@ -193,3 +199,61 @@ Ukur ulang terarah (13 berkas yang disunting atau punya kegagalan baru; 138 buti
 * Gagal baru dari rencana ini: **1 diketahui — `test_k01`** (celah kode KP-6, perbaikan di gelombang akhir); selebihnya 0. Butir gagal lain di 13 berkas ini juga gagal di garis dasar `79dea489`.
 Catatan: butik/toko uji `cust_toko_kain` dan `cust_butik_bali` kini dipegang `sales@kainnusantara.id` di DB dev (efek `pegang`).
 
+## 11. Gelombang perbaikan akhir (13 Des 2026)
+
+Sumber: tinjauan akhir menyeluruh atas `e3b31752..44e95065`, diputus pengendali. Commit kode + uji: `b483d05f`; dokumen: commit
+`[PLG-AKHIR] Dokumen …` sesudahnya. Aturan dasar **R-T14d**: angka per sales (KPI, umur piutang per sales, fakta, Tanya KN) = **porsi
+atribusi** pesanan (KP-6, `atribusi_sales.bagi_porsi`); daftar & pengingat tagih (siapa yang menagih / diberi tahu) = **O1-6**
+(`penanggung_tagih.Penilai`).
+
+### Perbaikan dan ujinya
+
+| Butir | Perbaikan | Uji |
+|---|---|---|
+| I1 umur piutang per sales | `aging_report(sales_id=)`: pemuat sama dengan `piutang_per_pesanan(sales_id=)` (`_saring_calon` + `atribusi_pesanan`); tiap angka pesanan dibagi `atribusi_sales.bagian_pesanan` (kolom umur, total, lewat tempo, tercatat, belum dikirim, estimasi denda, nominal nota denda); pelanggan berporsi 0 tidak tampil; status kredit & sisa plafon tetap posisi pelanggan (nilai penuh pesanan termuat). Saringan `customers.assigned_sales_id` di `_load_scope` dicabut. `reconciliation` per sales tetap "tidak dicocokkan". | `test_PLG9_U10` (hitung tangan R/A1/A2/B1/B2/G1/G2 + sama dengan KPI tiap sales, sen demi sen); env A `test_k01_…` **lulus tanpa diubah** |
+| I1 pengingat jatuh tempo | `orders_due_soon` membawa `penanggung_jawab_id` (O1-6); parameter `sales_id` = saring penanggung jawab; `job_ar_due_soon` mengirim ke penanggung jawab | `test_PLG9_U12` |
+| I1 salinan lewat tempo | `job_ar_overdue`: salinan per penanggung jawab pesanan lewat tempo toko itu (angka = pesanan yang ia tagih). Satu penagih → ref lama `ar_overdue_sales:{toko}`; beberapa penagih → `…#{sales}` (dedupe per ref per hari) | `test_PLG9_U13`; acuan `test_KPT7_U5` tidak berubah |
+| I1 fakta & Tanya KN | Satu pembantu `analytics_snapshots.baris_piutang` (`piutang_per_pesanan(kelompok=True)` + `bagi_porsi`) dipakai `snapshot_ar` (`fact_ar_daily`) dan `_src_ar` jalur langsung | `test_PLG9_U11` (Σ semua sales = kolom umur `aging_report`; potret = pembantu; sales hanya porsinya) |
+| I1/I5 Tanya KN daftar & kartu | `ai_tools._ar_orders` memakai `customer_service.pesanan_tagih` (pemilihan pesanan `collection_worklist`, diekstrak tanpa mengubah perilaku): pesanan hidup & belum lunas di PT PESANAN; asisten sales = O1-6; kursor tanpa batas (dulu `.to_list(20000)`, RP-01). Kartu "Pengingat penagihan ke sales" per (toko, penanggung jawab); label & penerima = penanggung jawab | `test_PLG9_U14`, `test_PLG10_U18` |
+| I2 denda lintas PT | `penalty_service.accrue_customer(…, entity_ids=)`; `POST /ar/aging/{id}/accrue-penalties` meneruskan cakupan PT pengguna. Pemanggil lain tidak ada; tanpa `entity_ids` = perilaku lama | `test_PLG10_U19` |
+| I3 janji bayar | `routers/crm._pt_tindak_lanjut`: `order_id` = pesanan toko itu → PT pesanan; selain itu PT pengelola (tindak lanjut & "sudah diingatkan") | `test_PLG10_U20` (antrean Janji bayar KSC memuat, Kanda tidak) |
+| I4 kunci gabung basi | `MERGE_LOCK_BASI_MENIT = 30` (batas teknis, bukan pengaturan); `kunci_basi` / `saring_kunci` di `customer_merge_service`; kunci basi diambil alih dengan CAS nilai kunci lama di gabung, `_target_sibuk`, dan `customer_deposit_service._kredit_target`; kunci tak terbaca = segar | `test_PLG12_U16` (kunci segar 409; basi → titipan 50.000 masuk tepat sekali; target berkunci basi menerima 30.000) |
+| M1 | top pelanggan menyaring `customer_id ∉ {None, ""}` (+ `.get`) | `test_PLG7_U6` |
+| M2 | label "N pesanan tidak dihitung (batal/draf/sampel/pengganti)" (kunci `cancelled_orders` tetap) | jest `kartuPihak1PesananSj` (M2) |
+| M3 | `ar_aging_service._pt_ringkas`: PT ringkasan rincian selalu di dalam cakupan pengguna | `test_PLG10_U21` |
+| M4 | ekspor pelanggan: kolom `segment` (isi `segment`, atau `type` lama yang dipetakan impor) menggantikan `type`; teks bantuan impor Master Data ikut | `test_PLG5_U8` (siklus ekspor → impor) |
+| M5 | pelanggan `blocked` lama bisa dinonaktifkan (dibaca seperti aktif) | `test_PLG11_U5` |
+| M8 | docstring `customer_balance_service`: `last_shipped_at` ikut sidik | — |
+| M9 | §7: toko tanpa pemegang tidak bisa dipesan sampai pemegang ditetapkan | — |
+
+### Hasil uji
+
+* tests_mem: PLG9/PLG10/PLG12 dan semua berkas yang mencakup modul yang diubah (80 berkas) → **763 lulus, 1 xfail, 0 gagal** (6 mnt 3 dtk); PLG11 6/6.
+  13 tes baru dijalankan juga dengan berkas layanan/router `44e95065`: **13 gagal** (tes membuktikan celahnya), sesudah perbaikan lulus.
+* Env A (backend dev di-restart): `test_decisions_d4_http.py::test_k01_sales_kpi_ar_and_overdue_equal_aging_per_sales` **lulus tanpa diubah**; seluruh
+  `test_decisions_d4_http.py` **4/4 lulus**. Catatan: `test_decisions_d4.py::test_k01_overdue_starts_one_full_day_after_due` merah di `compute_customer_credit`
+  (fixture tanpa jurnal pendapatan surat jalan, bentuk sebelum PK-41) — sebelum jalur kode gelombang ini; tidak disentuh.
+* Jest (Customer360Panel/AdminView, 6 suite): 71/71.
+* Gate, dijalankan satu-satu: `list_export` PASS, `role_gate_api` PASS (0), `entity_label` = garis dasar (`docEntityRegistry.js:14`), `to_list_bound` = garis dasar
+  (5, nomor baris bergeser), `validate_compliance` = garis dasar (`kb3Opname.test.js`), `audit_i18n_id`: tidak ada temuan di berkas yang diubah, `codebase_map` PASS.
+  `bandingkan_pelanggaran_gate.py` (`44e95065` vs kini, empat penjaga): **tidak ada pelanggaran baru**.
+
+### Catatan
+
+* **`fact_ar_daily` lama tidak diisi ulang.** Potret sebelum 13 Des 2026 ber-`sales_id` pemegang toko kini; potret baru per porsi atribusi. Tanya KN "piutang per
+  sales" untuk posisi tanggal lampau sebelum perubahan ini membaca potret lama.
+* Kolom umur bagian sales dibagi per kolom (`bagi_porsi`), jadi pada pesanan tim Σ kolom umur satu sales bisa berselisih ≤ 1 sen per kolom dari total bagiannya;
+  total & lewat tempo sama persis dengan KPI.
+* Cakupan PT `/ar/aging` tanpa `entity_id` = PT aktif header (`scope_value` → satu PT), sama dengan `ENT` di KPI (`_kpi_scope`).
+* Berkas di batas ukuran: `ar_aging_service.py` 799, `customer_deposit_service.py` 800 baris (panduan 800); logika bagian sales ditaruh di `atribusi_sales`.
+
+### Ditunda (keputusan pengendali)
+
+M6 TOCTOU pindah sales (`reassign`), M7 laporan titipan PT lama, `analytics_engine._src_collections` per sales (→ Tahap 2 T5), `aktivitas_gabung` beku di luar D2,
+uji indeks unik `uq_owner_history_open` saat gabung di env A (Mongo asli).
+
+### Pertanyaan untuk pemilik
+
+* **Profitabilitas memuat penjualan walk-in / kasir.** Spec §5.4 mengecualikan pelanggan umum (walk-in) dari "belanja" toko, tetapi laporan profitabilitas
+  (`profitability_service`) tetap memuat penjualan ke pelanggan umum. Tetap dimuat (profitabilitas = semua penjualan), atau dikeluarkan supaya sama dengan
+  definisi belanja?
