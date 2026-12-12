@@ -315,6 +315,55 @@ async def test_PLG4_U10_kode_bentrok_diulang(klien, db, uji, monkeypatch):
     assert await db.customers.count_documents({"name": "Toko Kode Bentrok Dua"}) == 0
 
 
+# ═══ U11 — kebijakan dinilai atas SEMUA cocokan (batas 20 hanya untuk daftar tampil) ═══════════════════════════════
+async def test_PLG4_U11_tolak_tidak_terdorong_batas_daftar(klien, db, uji):
+    # 21 toko lama ber-nama + kota sama (lebih tua) dan 1 toko ber-HP sama (paling baru). Dulu daftar dipotong 20 baris
+    # urut tertua SEBELUM kebijakan dinilai → cocokan HP (tolak) terbuang, alasan meloloskan.
+    for i in range(21):
+        await pelanggan(db, nama="Toko Ramai PLG4", sales_id=uji["s1"]["id"], city="Kota Bandung",
+                        created_at=f"2026-01-{i + 1:02d}", phone=f"62813900002{i:02d}")
+    hp = await pelanggan(db, nama="Toko Lain PLG4", sales_id=uji["s1"]["id"], phone="6281390000111")
+    r = await _setel(klien, uji["adm"], "pelanggan.hp_kembar", "tolak", KSC)
+    assert r.status_code == 200, r.text
+    try:
+        r = await klien.post("/api/customers", headers=uji["h1"], json=_toko(
+            name="toko ramai plg4", pic_name="Ani", phone="081390000111", alasan_kembar="cabang baru di pasar"))
+        d = _galat(r, "KEMBAR_DITOLAK", 409)
+        # Hitungan tangan: 21 nama_kota + 1 hp = 22 cocokan; tampil paling banyak 20, yang ditolak (hp) di depan.
+        assert len(d["kembar"]) == 20 and d["kembar"][0]["id"] == hp["id"] and d["kembar"][0]["sebab"] == ["hp"]
+        assert await db.customers.count_documents({"name": "Toko Ramai Plg4"}) == 0
+    finally:
+        await _cabut(klien, uji["adm"], "pelanggan.hp_kembar", KSC)
+
+
+# ═══ U12 — tim sales: tulisan bersyarat pemegang (pindah sales menyela) ═══════════════════════════════════════════
+async def test_PLG4_U12_tim_bersaing_dengan_pindah_sales(klien, db, uji, monkeypatch):
+    from services import customer_ownership as co
+    from services import customer_write_service as cws
+    s1, s2 = uji["s1"], uji["s2"]
+    tim = [{"sales_id": s1["id"], "name": s1["name"], "role": "pic", "split_pct": 60.0},
+           {"sales_id": s2["id"], "name": s2["name"], "role": "co", "split_pct": 40.0}]
+    cus = await pelanggan(db, nama="Toko Tim Bersaing", sales_id=s1["id"], team=tim)
+    admin = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    asli = cws._tim_ubah
+
+    async def _sela(existing, raw, actor):   # sesudah PATCH membaca toko, pindah sales S1 → S2 menang lebih dulu
+        out = await asli(existing, raw, actor)
+        await co.pindah_pengelola(cus["id"], to_sales_id=s2["id"], reason="pindah di tengah suntingan",
+                                  kind="pindah_sales", actor=admin)
+        return out
+    monkeypatch.setattr(cws, "_tim_ubah", _sela)
+    ubah = [{**tim[0], "split_pct": 50.0}, {**tim[1], "split_pct": 50.0}]
+    r = await klien.patch(f"/api/customers/{cus['id']}", headers=uji["h1"], json={"data": {"sales_team": ubah}})
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == {"code": "GANTI_BERSAING",
+                                  "message": "Pemegang toko ini baru saja berubah. Muat ulang lalu simpan lagi."}
+    c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
+    # Invarian spec §5.1: PIC tim = pemegang (S2, hasil pindah), bukan tim basi ber-PIC S1.
+    pic = [m["sales_id"] for m in c["sales_team"] if m["role"] == "pic"]
+    assert c["assigned_sales_id"] == s2["id"] and pic == [s2["id"]], c["sales_team"]
+
+
 # ═══ U9 — pengaturan pelanggan kembar ══════════════════════════════════════════════════════════════════════════════
 async def test_PLG4_U9_pengaturan(klien, uji):
     label = {"pelanggan.hp_kembar": "Bila HP sama dengan pelanggan lain",

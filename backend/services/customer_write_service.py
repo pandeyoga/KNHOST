@@ -41,7 +41,7 @@ ALASAN_MIN_HURUF = 5
 _KUNCI_KEBIJAKAN = {"hp": "pelanggan.hp_kembar", "npwp": "pelanggan.npwp_kembar"}
 _TINGKAT = {"biarkan": 0, "peringatan": 1, "tolak": 2}
 _KODE_ULANG = 3        # nomor pelanggan bentrok `uq_code` → ambil nomor lagi, paling banyak 3 kali
-_KEMBAR_MAKS = 20      # baris cocokan yang ditampilkan
+_KEMBAR_MAKS = 20      # baris cocokan yang dikirim ke layar (kebijakan tetap dinilai atas semua cocokan)
 
 PESAN_KEMBAR = ("Mungkin toko ini sudah terdaftar. Periksa daftar di bawah; bila memang toko berbeda, tulis alasannya "
                 "lalu simpan lagi.")
@@ -55,6 +55,8 @@ PESAN_PILIH_SALES = "Pilih Sales penanggung jawab (PIC internal) untuk pelanggan
 PESAN_TIM_PIC = "PIC tim sales harus sama dengan sales penanggung jawab."
 PESAN_TIM_IZIN = "Tim sales hanya bisa diubah sales pemegang toko atau pengguna berizin Pindah Sales."
 PESAN_STATUS_KREDIT = "Plafon dan blokir kredit diubah lewat pengajuan perubahan kredit."
+#: kode `GANTI_BERSAING` = kode balapan pintu kepemilikan; kalimatnya sendiri (pesan pintu itu menyebut titipan).
+PESAN_PEMEGANG_BERUBAH = "Pemegang toko ini baru saja berubah. Muat ulang lalu simpan lagi."
 
 
 def _galat(status: int, code: str, message: str, **data: Any) -> HTTPException:
@@ -150,26 +152,37 @@ async def cari_kembar(*, name_key: str, city: str, phone: str, npwp_digits: str,
                       kecuali_id: str = "") -> List[Dict[str, Any]]:
     """Pelanggan lain di SEMUA PT (`status != merged`, bukan pelanggan umum) yang HP-nya sama, `npwp_digits`-nya sama (tidak
     kosong), atau `name_key` + kota sama (abaikan huruf besar). Kriteria yang kosong tidak dipakai. Baris tanpa angka uang:
-    `{id, code, name, city, entity_id, entity_name, assigned_sales_name, sebab: [hp|npwp|nama_kota]}`."""
+    `{id, code, name, city, entity_id, entity_name, assigned_sales_name, sebab: [hp|npwp|nama_kota]}`.
+
+    Cocokan HP/NPWP diambil SEMUA (penentu kebijakan per PT, bisa `tolak`); cocokan nama + kota saja paling banyak
+    `_KEMBAR_MAKS` (kebijakannya selalu peringatan — satu sudah cukup), jadi nama yang umum tidak bisa mendorong cocokan
+    HP/NPWP keluar dari penilaian (perbaikan tinjauan 1). Batas daftar tampil dipasang `periksa_kembar`."""
     kota = (city or "").strip()
-    syarat: List[Dict[str, Any]] = []
-    if phone:
-        syarat.append({"phone": {"$in": _bentuk_hp(phone)}})
-    if npwp_digits:
-        syarat.append({"npwp_digits": npwp_digits})
-    if name_key and kota:
-        syarat.append({"name_key": name_key, "city": {"$regex": f"^{re.escape(kota)}$", "$options": "i"}})
-    if not syarat:
-        return []
-    q: Dict[str, Any] = {"$or": syarat, "status": {"$ne": "merged"}, "shared_walk_in": {"$ne": True}}
+    dasar: Dict[str, Any] = {"status": {"$ne": "merged"}, "shared_walk_in": {"$ne": True}}
     if kecuali_id:
-        q["id"] = {"$ne": kecuali_id}
-    rows = await db.customers.find(q, {"_id": 0, "id": 1, "code": 1, "name": 1, "city": 1, "entity_id": 1, "phone": 1,
-                                       "npwp_digits": 1, "name_key": 1, "assigned_sales_id": 1,
-                                       "assigned_sales_name": 1}).sort("created_at", 1).to_list(_KEMBAR_MAKS)
-    nama_pt = await _nama_pt_banyak(r.get("entity_id") for r in rows)
+        dasar["id"] = {"$ne": kecuali_id}
+    proj = {"_id": 0, "id": 1, "code": 1, "name": 1, "city": 1, "entity_id": 1, "phone": 1, "npwp_digits": 1,
+            "name_key": 1, "assigned_sales_id": 1, "assigned_sales_name": 1}
+    keras = ([{"phone": {"$in": _bentuk_hp(phone)}}] if phone else []) \
+        + ([{"npwp_digits": npwp_digits}] if npwp_digits else [])
+    rows: Dict[str, Dict[str, Any]] = {}
+    if keras:
+        for r in await db.customers.find({**dasar, "$or": keras}, proj).sort("created_at", 1).to_list(None):
+            rows[r["id"]] = r
+    if name_key and kota:
+        q = {**dasar, "name_key": name_key, "city": {"$regex": f"^{re.escape(kota)}$", "$options": "i"}}
+        for r in await db.customers.find(q, proj).sort("created_at", 1).limit(_KEMBAR_MAKS).to_list(None):
+            rows.setdefault(r["id"], r)
+    if not rows:
+        return []
+    nama_pt = await _nama_pt_banyak(r.get("entity_id") for r in rows.values())
+    tanpa_nama = sorted({r["assigned_sales_id"] for r in rows.values()
+                         if r.get("assigned_sales_id") and not r.get("assigned_sales_name")})
+    nama_sales = {u["id"]: u.get("name") or "" async for u in db.users.find({"id": {"$in": tanpa_nama}},
+                                                                             {"_id": 0, "id": 1, "name": 1})} \
+        if tanpa_nama else {}
     out: List[Dict[str, Any]] = []
-    for r in rows:
+    for r in rows.values():
         sebab = []
         if phone and r.get("phone") in _bentuk_hp(phone):
             sebab.append("hp")
@@ -180,28 +193,33 @@ async def cari_kembar(*, name_key: str, city: str, phone: str, npwp_digits: str,
             sebab.append("nama_kota")
         if not sebab:
             continue
-        sales = r.get("assigned_sales_name") or await _nama_user(r.get("assigned_sales_id") or "")
         out.append({"id": r["id"], "code": r.get("code") or "", "name": r.get("name") or "", "city": r.get("city") or "",
                     "entity_id": r.get("entity_id") or "", "entity_name": nama_pt.get(r.get("entity_id") or "", ""),
-                    "assigned_sales_name": sales, "sebab": sebab})
+                    "assigned_sales_name": r.get("assigned_sales_name") or nama_sales.get(r.get("assigned_sales_id"), ""),
+                    "sebab": sebab})
     return out
 
 
 async def periksa_kembar(cocok: List[Dict[str, Any]], *, entity_id: str, alasan_kembar: str) -> List[Dict[str, Any]]:
     """Kebijakan per sebab (pengaturan PT `entity_id`): `hp` → `pelanggan.hp_kembar`, `npwp` → `pelanggan.npwp_kembar`,
-    `nama_kota` → selalu peringatan. Ada yang `tolak` → 409 `KEMBAR_DITOLAK`; ada peringatan dan alasan < 5 huruf → 409
-    `KEMUNGKINAN_KEMBAR` (`kembar: cocok`); selain itu cocokan dikembalikan."""
+    `nama_kota` → selalu peringatan. Kebijakan dinilai atas SEMUA cocokan; baris diurutkan paling berat dulu dan hanya
+    `_KEMBAR_MAKS` baris pertama yang dikirim ke layar. Ada yang `tolak` → 409 `KEMBAR_DITOLAK`; ada peringatan dan alasan
+    < 5 huruf → 409 `KEMUNGKINAN_KEMBAR` (`kembar`); selain itu cocokan (urut berat) dikembalikan."""
     if not cocok:
         return []
     from services.nilai_pengaturan import nilai
     kebijakan = {sebab: str(await nilai(kunci, entity_id) or "peringatan") for sebab, kunci in _KUNCI_KEBIJAKAN.items()}
     kebijakan["nama_kota"] = "peringatan"
-    tingkat = max(_TINGKAT.get(kebijakan.get(s, "peringatan"), 1) for r in cocok for s in r["sebab"])
+
+    def berat(r: Dict[str, Any]) -> int:
+        return max(_TINGKAT.get(kebijakan.get(s, "peringatan"), 1) for s in r["sebab"])
+    urut = sorted(cocok, key=berat, reverse=True)      # stabil: urutan asal (tertua dulu) dalam tingkat yang sama
+    tingkat = berat(urut[0])
     if tingkat >= _TINGKAT["tolak"]:
-        raise _galat(409, "KEMBAR_DITOLAK", PESAN_DITOLAK, kembar=cocok)
+        raise _galat(409, "KEMBAR_DITOLAK", PESAN_DITOLAK, kembar=urut[:_KEMBAR_MAKS])
     if tingkat == _TINGKAT["peringatan"] and co.jumlah_huruf(alasan_kembar) < ALASAN_MIN_HURUF:
-        raise _galat(409, "KEMUNGKINAN_KEMBAR", PESAN_KEMBAR, kembar=cocok)
-    return cocok
+        raise _galat(409, "KEMUNGKINAN_KEMBAR", PESAN_KEMBAR, kembar=urut[:_KEMBAR_MAKS])
+    return urut
 
 
 def _kembar_diakui(cocok: List[Dict[str, Any]], alasan: str, actor: Dict[str, Any], pada: str) -> Dict[str, Any]:
@@ -409,7 +427,8 @@ async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any]) -
 
     Hanya isian yang BERUBAH diperiksa: nama/PIC → `periksa_nama_toko`; HP/NPWP/nama → cek kembar (`kecuali_id`);
     nama/NPWP → badan usaha grup. `name_key` & `npwp_digits` diturunkan ulang. Status hanya aktif ↔ nonaktif. Tidak ada
-    yang berubah → tanpa tulisan dan tanpa jejak."""
+    yang berubah → tanpa tulisan dan tanpa jejak. Tim sales berubah → tulisan bersyarat pemegang + `owner_since` yang
+    dibaca; pindah sales menyela → 409 `GANTI_BERSAING`."""
     from dependencies import audit
     from services import group_partner_service as grp
     from services.customer_service import can_access_customer
@@ -495,9 +514,16 @@ async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any]) -
     if cocok and alasan:
         data["kembar_diakui"] = _kembar_diakui(cocok, alasan, actor, now)
     data["updated_at"] = now
-    after = await db.customers.find_one_and_update({"id": customer_id}, {"$set": data}, projection={"_id": 0},
+    saring: Dict[str, Any] = {"id": customer_id}
+    if "sales_team" in data:
+        # Invarian spec §5.1 "PIC tim = pemegang": tim dihitung dari pemegang yang DIBACA; tulis hanya bila pemegang itu
+        # belum diganti pintu kepemilikan di antara baca dan tulis (CAS sama dengan `pindah_pengelola`).
+        saring.update({"assigned_sales_id": existing.get("assigned_sales_id"), "owner_since": existing.get("owner_since")})
+    after = await db.customers.find_one_and_update(saring, {"$set": data}, projection={"_id": 0},
                                                    return_document=ReturnDocument.AFTER)
     if after is None:
+        if len(saring) > 1 and await db.customers.find_one({"id": customer_id}, {"_id": 1}):
+            raise _galat(409, co.KODE_BERSAING, PESAN_PEMEGANG_BERUBAH)
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
     await audit(actor.get("name", ""), "customer_updated", "customer", customer_id,
                 {k: after.get(k) for k in data}, before={k: existing.get(k) for k in data},
