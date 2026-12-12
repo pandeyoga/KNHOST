@@ -12,7 +12,9 @@ Langkah TULIS (urutan tetap; semuanya idempoten: hanya dokumen yang belum sesuai
               retur DILEWATI (komisi memberi 0, `komisi_kb0.kb0`); pesanan yang hasilnya "Tanpa sales" juga dilewati
               (tidak membekukan "tanpa pemilik"; hasil bacanya sama). Wajib sebelum pindah sales massal pertama.
   riwayat     pelanggan tanpa satu pun baris `customer_owner_history` dapat baris `isi_awal` (pemegang & PT kini,
-              `valid_from = created_at`, terbuka); `owner_since` diisi bila kosong.
+              `valid_from = created_at`, terbuka); `owner_since` diisi bila kosong. Pelanggan `merged`: baris
+              TUTUP (`terbuka: False`, `valid_to` = `merged_at`, cadangan `updated_at`, lalu sekarang; `ditutup_karena:
+              "gabung"`), seperti yang dibuat alur gabung.
   gabung_beku pelanggan `merged` tanpa `aktivitas_gabung` diberi bekuan belanja pertama (`beku_gabung`, PLG-T12).
   aktivitas   `customer_balance_service.rebuild_all()` (di --cek: dihitung dan dibandingkan, tidak ditulis).
   kunci       `name_key`, `npwp_digits`, `phone` baku (gagal baku → dilaporkan, tidak ditulis), `email` huruf kecil.
@@ -26,6 +28,10 @@ Langkah TULIS (urutan tetap; semuanya idempoten: hanya dokumen yang belum sesuai
 
 LAPORAN SAJA (langkah `laporan`, tidak pernah menulis): calon kembar (nama sama dalam PT & lintas PT, HP sama, NPWP sama),
 toko tanpa pemegang, nama tidak sah, toko dengan pesanan hidup 90 hari terakhir di PT ≠ PT pengelola (dampak KP-5).
+
+KODE KELUAR: 0 = selesai tanpa kegagalan; 1 = selesai tetapi ada dokumen yang GAGAL diproses (`gagal` > 0 per langkah,
+id dokumen + galat singkat ada di laporan/JSON, rincian `gagal`); 2 = argumen salah (langkah tidak dikenal). Satu dokumen
+yang rusak tidak menghentikan langkah: dilaporkan, lalu dokumen lain diteruskan.
 
 Dijalankan di dalam container backend seperti skrip lain (butuh `backend/.env`):
     docker compose -f docker-compose.dev.yml exec backend python /app/scripts/pelanggan_rapikan.py --cek
@@ -71,11 +77,20 @@ def _peta(nilai: Any) -> str:
 
 
 def _hasil(**kw) -> Dict[str, Any]:
-    return {"diperiksa": 0, "diubah": 0, "dilaporkan": 0, "rincian": {}, **kw}
+    return {"diperiksa": 0, "diubah": 0, "dilaporkan": 0, "gagal": 0, "rincian": {}, **kw}
 
 
 def _tambah(h: Dict[str, Any], kunci: str, item: Any) -> None:
     h["rincian"].setdefault(kunci, []).append(item)
+
+
+async def _coba(h: Dict[str, Any], doc_id: Any, korutin) -> None:
+    """Jalankan pekerjaan satu dokumen; galat apa pun dihitung `gagal` + dicatat (id & galat singkat), tidak dilempar."""
+    try:
+        await korutin
+    except Exception as exc:  # noqa: BLE001 — satu dokumen rusak tidak boleh menghentikan langkah
+        h["gagal"] += 1
+        _tambah(h, "gagal", {"id": str(doc_id or ""), "galat": f"{exc.__class__.__name__}: {str(exc)[:160]}"})
 
 
 async def _tulis(db, koleksi: str, filt: Dict[str, Any], ops: Dict[str, Any], tulis: bool) -> int:
@@ -102,17 +117,19 @@ async def _atribusi_batch(db, batch: List[Dict[str, Any]], h: Dict[str, Any], tu
                                                                                    "assigned_sales_id": 1})}
     uids = sorted({o.get("created_by") or "" for o in batch} - {""})
     users = {u["id"]: u async for u in db.users.find({"id": {"$in": uids}}, {"_id": 0, "id": 1, "role": 1})}
-    for o in batch:
+    async def satu(o: Dict[str, Any]) -> None:
         atr = attribute_sales(o, cust.get(pelanggan_asal(o)) or {}, users, "team_split", pemilik.get(o["id"]))
         atr = [(sid, sp) for sid, sp in atr]
         if not atr or all(not sid for sid, _ in atr):
             h["dilaporkan"] += 1
             _tambah(h, "tanpa_sales_dilewati", o.get("number") or o["id"])
-            continue
+            return
         snap = [{"sales_id": sid, "split": round(sp, 6)} for sid, sp in atr]
         filt = {"id": o["id"], **_atau_kosong("sales_attribution")}
         h["diubah"] += await _tulis(db, "sales_orders", filt,
                                     {"$set": {"sales_attribution": snap, "sales_attribution_sumber": "isi_awal"}}, tulis)
+    for o in batch:
+        await _coba(h, o.get("number") or o["id"], satu(o))
 
 
 async def langkah_atribusi(db, tulis: bool) -> Dict[str, Any]:
@@ -148,9 +165,7 @@ async def langkah_riwayat(db, tulis: bool) -> Dict[str, Any]:
     punya = set(await db[co.COLL].distinct("customer_id"))
     terbuka = {r["customer_id"]: r.get("valid_from") async for r in db[co.COLL].find({"terbuka": True}, {
         "_id": 0, "customer_id": 1, "valid_from": 1})}
-    async for c in db.customers.find({}, {"_id": 0, "id": 1, "entity_id": 1, "assigned_sales_id": 1,
-                                          "assigned_sales_name": 1, "created_at": 1, "owner_since": 1}):
-        h["diperiksa"] += 1
+    async def satu(c: Dict[str, Any]) -> None:
         cid = c["id"]
         mulai = co._iso(c.get("created_at")) or now_iso()  # noqa: SLF001
         ubah = False
@@ -158,6 +173,12 @@ async def langkah_riwayat(db, tulis: bool) -> Dict[str, Any]:
             row = co._baris(cid, entity_id=c.get("entity_id") or "", sales_id=c.get("assigned_sales_id") or "",  # noqa: SLF001
                             sales_name=c.get("assigned_sales_name") or "", valid_from=mulai, valid_to=None,
                             kind="isi_awal", reason=ALASAN_AWAL, actor=ACTOR, ref=REF)
+            if c.get("status") == "merged":
+                # Toko sudah digabung: baris TUTUP (seperti `customer_merge_service._tutup_riwayat`), bukan terbuka.
+                # valid_to = `merged_at` → `updated_at` → sekarang; tidak boleh lebih awal dari valid_from.
+                tutup = co._iso(c.get("merged_at")) or co._iso(c.get("updated_at")) or now_iso()  # noqa: SLF001
+                row.update(valid_to=max(tutup, mulai), terbuka=False, ditutup_karena="gabung",
+                           gabung_ke=c.get("merged_into") or "")
             if tulis:
                 try:
                     await db[co.COLL].insert_one(dict(row))
@@ -166,12 +187,18 @@ async def langkah_riwayat(db, tulis: bool) -> Dict[str, Any]:
                     pass
             else:
                 ubah = True
-            terbuka[cid] = mulai
+            if row["terbuka"]:
+                terbuka[cid] = mulai
         if not c.get("owner_since"):
             ops = {"$set": {"owner_since": terbuka.get(cid) or mulai}}
             if await _tulis(db, "customers", {"id": cid, "owner_since": {"$in": [None, ""]}}, ops, tulis):
                 ubah = True
         h["diubah"] += int(ubah)
+    async for c in db.customers.find({}, {"_id": 0, "id": 1, "entity_id": 1, "assigned_sales_id": 1,
+                                          "assigned_sales_name": 1, "created_at": 1, "owner_since": 1, "status": 1,
+                                          "merged_at": 1, "merged_into": 1, "updated_at": 1}):
+        h["diperiksa"] += 1
+        await _coba(h, c["id"], satu(c))
     return h
 
 
@@ -182,10 +209,12 @@ async def langkah_gabung_beku(db, tulis: bool) -> Dict[str, Any]:
     ids = [c["id"] async for c in db.customers.find({"status": "merged"}, {"_id": 0, "id": 1, "aktivitas_gabung": 1})
            if not c.get("aktivitas_gabung")]
     h["diperiksa"] = await db.customers.count_documents({"status": "merged"})
-    for cid in ids:
+    async def satu(cid: str) -> None:
         beku = await beku_gabung(cid)
         h["diubah"] += await _tulis(db, "customers", {"id": cid, **_atau_kosong("aktivitas_gabung")},
                                     {"$set": {"aktivitas_gabung": beku}}, tulis)
+    for cid in ids:
+        await _coba(h, cid, satu(cid))
     return h
 
 
@@ -197,12 +226,14 @@ async def langkah_aktivitas(db, tulis: bool) -> Dict[str, Any]:
         r = await cb.rebuild_all()
         h["diperiksa"], h["diubah"] = int(r["pairs"]), int(r["changed"])
         return h
-    for cid, eid in await cb._semua_pasangan():   # noqa: SLF001 — --cek: hitung & bandingkan saja, tidak menulis
-        h["diperiksa"] += 1
+    async def satu(cid: str, eid: str) -> None:
         baru = await cb.compute(cid, eid)
         lama = await db[cb.COLL].find_one({"customer_id": cid, "entity_id": eid}, {"_id": 0})
         if cb._beda(baru, lama) or (lama or {}).get("stale"):   # noqa: SLF001
             h["diubah"] += 1
+    for cid, eid in await cb._semua_pasangan():   # noqa: SLF001 — --cek: hitung & bandingkan saja, tidak menulis
+        h["diperiksa"] += 1
+        await _coba(h, f"{cid}/{eid}", satu(cid, eid))
     return h
 
 
@@ -210,9 +241,7 @@ async def langkah_aktivitas(db, tulis: bool) -> Dict[str, Any]:
 async def langkah_kunci(db, tulis: bool) -> Dict[str, Any]:
     from services.customer_identity import email_baku, kunci_nama, npwp_digits, phone_baku
     h = _hasil()
-    async for c in db.customers.find({}, {"_id": 0, "id": 1, "name": 1, "npwp": 1, "npwp_digits": 1, "phone": 1,
-                                          "email": 1, "name_key": 1, "code": 1}):
-        h["diperiksa"] += 1
+    async def satu(c: Dict[str, Any]) -> None:
         sets: Dict[str, Any] = {}
         kn = kunci_nama(c.get("name") or "")
         if (c.get("name_key") or "") != kn:
@@ -231,6 +260,10 @@ async def langkah_kunci(db, tulis: bool) -> Dict[str, Any]:
         if c.get("email") and email_baku(c["email"]) != c["email"]:
             sets["email"] = email_baku(c["email"])
         h["diubah"] += await _tulis(db, "customers", {"id": c["id"]}, {"$set": sets} if sets else {}, tulis)
+    async for c in db.customers.find({}, {"_id": 0, "id": 1, "name": 1, "npwp": 1, "npwp_digits": 1, "phone": 1,
+                                          "email": 1, "name_key": 1, "code": 1}):
+        h["diperiksa"] += 1
+        await _coba(h, c["id"], satu(c))
     return h
 
 
@@ -238,8 +271,7 @@ async def langkah_kunci(db, tulis: bool) -> Dict[str, Any]:
 async def langkah_segmen(db, tulis: bool) -> Dict[str, Any]:
     from services.customer_identity import SEGMENTS
     h = _hasil()
-    async for c in db.customers.find({}, {"_id": 0, "id": 1, "name": 1, "segment": 1, "type": 1}):
-        h["diperiksa"] += 1
+    async def satu(c: Dict[str, Any]) -> None:
         seg, tipe = c.get("segment"), c.get("type")
         ops: Dict[str, Any] = {}
         if seg not in SEGMENTS:
@@ -248,20 +280,21 @@ async def langkah_segmen(db, tulis: bool) -> Dict[str, Any]:
                 h["dilaporkan"] += 1
                 _tambah(h, "segmen_tak_dikenal", {"id": c["id"], "nama": c.get("name") or "", "segment": seg,
                                                   "type": tipe})
-                continue   # tidak ditulis, `type` dibiarkan
+                return   # tidak ditulis, `type` dibiarkan
             ops["$set"] = {"segment": baru}
         if "type" in c:
             ops["$unset"] = {"type": ""}
         h["diubah"] += await _tulis(db, "customers", {"id": c["id"]}, ops, tulis)
+    async for c in db.customers.find({}, {"_id": 0, "id": 1, "name": 1, "segment": 1, "type": 1}):
+        h["diperiksa"] += 1
+        await _coba(h, c["id"], satu(c))
     return h
 
 
 # ── pembuat ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 async def langkah_pembuat(db, tulis: bool) -> Dict[str, Any]:
     h = _hasil()
-    async for c in db.customers.find({"created_by": {"$exists": True}}, {"_id": 0, "id": 1, "created_by": 1,
-                                                                          "created_by_id": 1, "created_by_name": 1}):
-        h["diperiksa"] += 1
+    async def satu(c: Dict[str, Any]) -> None:
         lama = str(c.get("created_by") or "").strip()
         sets: Dict[str, Any] = {}
         if lama:
@@ -279,6 +312,10 @@ async def langkah_pembuat(db, tulis: bool) -> Dict[str, Any]:
         if sets:
             ops["$set"] = sets
         h["diubah"] += await _tulis(db, "customers", {"id": c["id"]}, ops, tulis)
+    async for c in db.customers.find({"created_by": {"$exists": True}}, {"_id": 0, "id": 1, "created_by": 1,
+                                                                          "created_by_id": 1, "created_by_name": 1}):
+        h["diperiksa"] += 1
+        await _coba(h, c["id"], satu(c))
     return h
 
 
@@ -322,13 +359,9 @@ async def langkah_laporan(db, tulis: bool) -> Dict[str, Any]:
     hp: Dict[Any, List] = {}
     npwp: Dict[Any, List] = {}
     tanpa_pemegang, nama_buruk = [], []
-    async for c in db.customers.find({}, {"_id": 0, "id": 1, "code": 1, "name": 1, "pic_name": 1, "entity_id": 1,
-                                          "status": 1, "shared_walk_in": 1, "assigned_sales_id": 1, "phone": 1,
-                                          "npwp": 1}):
-        toko[c["id"]] = c
-        h["diperiksa"] += 1
+    async def satu(c: Dict[str, Any]) -> None:
         if c.get("shared_walk_in") or c.get("status") == "merged":
-            continue
+            return
         ring = {"id": c["id"], "kode": c.get("code") or "", "nama": c.get("name") or "", "pt": c.get("entity_id") or ""}
         kn = kunci_nama(c.get("name") or "")
         if kn:
@@ -348,6 +381,12 @@ async def langkah_laporan(db, tulis: bool) -> Dict[str, Any]:
             periksa_nama_toko(c.get("name") or "", c.get("pic_name") or "")
         except HTTPException as e:
             nama_buruk.append({**ring, "pic": c.get("pic_name") or "", "kode_galat": e.detail["code"]})
+    async for c in db.customers.find({}, {"_id": 0, "id": 1, "code": 1, "name": 1, "pic_name": 1, "entity_id": 1,
+                                          "status": 1, "shared_walk_in": 1, "assigned_sales_id": 1, "phone": 1,
+                                          "npwp": 1}):
+        toko[c["id"]] = c
+        h["diperiksa"] += 1
+        await _coba(h, c["id"], satu(c))
     lintas_pt = [g for g in _kelompok(lintas) if len({t["pt"] for t in g["toko"]}) > 1]
     h["rincian"]["kembar_nama_dalam_pt"] = _kelompok(nama_sama)
     h["rincian"]["kembar_nama_lintas_pt"] = lintas_pt
@@ -369,7 +408,7 @@ async def langkah_laporan(db, tulis: bool) -> Dict[str, Any]:
         {"id": cid, "kode": toko[cid].get("code") or "", "nama": toko[cid].get("name") or "",
          "pt_pengelola": toko[cid].get("entity_id") or "", "pt_pesanan": eid, "pesanan": n}
         for (cid, eid), n in sorted(per.items())]
-    h["dilaporkan"] = sum(len(v) for v in h["rincian"].values())
+    h["dilaporkan"] = sum(len(v) for k, v in h["rincian"].items() if k != "gagal")
     return h
 
 
@@ -379,7 +418,8 @@ FUNGSI = {"atribusi": langkah_atribusi, "riwayat": langkah_riwayat, "gabung_beku
 
 
 def _cetak(nama: str, h: Dict[str, Any]) -> None:
-    print(f"[{nama}] diperiksa {h['diperiksa']} · diubah {h['diubah']} · dilaporkan {h['dilaporkan']}")
+    print(f"[{nama}] diperiksa {h['diperiksa']} · diubah {h['diubah']} · dilaporkan {h['dilaporkan']} · "
+          f"gagal {h['gagal']}")
     for k, v in h["rincian"].items():
         print(f"  {k}: {len(v)}")
         for x in v[:CONTOH]:
@@ -409,7 +449,11 @@ async def jalankan(argv=None, db=None) -> int:
     semua: Dict[str, Any] = {}
     for nama in LANGKAH:   # urutan tetap, apa pun urutan `--langkah`
         if nama in pilih:
-            semua[nama] = await FUNGSI[nama](db, tulis)
+            try:
+                semua[nama] = await FUNGSI[nama](db, tulis)
+            except Exception as exc:  # noqa: BLE001 — langkah runtuh: dicatat, langkah lain tetap jalan
+                semua[nama] = _hasil(gagal=1)
+                _tambah(semua[nama], "gagal", {"id": "(langkah)", "galat": f"{exc.__class__.__name__}: {str(exc)[:160]}"})
             _cetak(nama, semua[nama])
     if args.json_path:
         isi = {n: {**h, "rincian": {k: v[:MAKS_JSON] for k, v in h["rincian"].items()}} for n, h in semua.items()}
@@ -417,7 +461,10 @@ async def jalankan(argv=None, db=None) -> int:
         print(f"Hasil ditulis ke {args.json_path}")
     if not tulis:
         print("Mode --cek: tidak ada yang diubah. Pakai --terapkan untuk menulis (data nyata = keputusan pemilik).")
-    return 0
+    gagal = sum(h["gagal"] for h in semua.values())
+    if gagal:
+        print(f"PERHATIAN: {gagal} dokumen/langkah GAGAL (lihat rincian `gagal`); kode keluar 1.")
+    return 1 if gagal else 0
 
 
 def main(argv=None) -> int:

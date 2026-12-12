@@ -16,6 +16,7 @@ import pytest
 from pembantu_plg import pelanggan, pesanan, riwayat
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import integrity_pelanggan as inv  # noqa: E402
 import pelanggan_rapikan as skrip  # noqa: E402
 
 KSC, KANDA = "ent_ksc", "ent_kanda"
@@ -165,3 +166,40 @@ async def test_PLG13_U5_laporan_kp5_dan_kembar(db, tmp_path):
 
 async def test_PLG13_U6_langkah_tidak_dikenal(db):
     assert await skrip.jalankan(["--langkah", "ngawur"], db=db) == 2
+
+
+async def test_PLG13_U7_gabung_tanpa_riwayat_baris_tertutup(db, tmp_path):
+    """Pelanggan `merged` tanpa riwayat → satu baris isi_awal TUTUP: valid_from = created_at, valid_to = merged_at."""
+    asal = await pelanggan(db, nama="Toko Gabung Tutup", sales_id="usr_plg13_s1", sales_name="Sales Satu",
+                           created_at="2026-01-05", status="merged", merged_into="cus_tujuan_x",
+                           merged_at="2026-05-06T04:00:00+00:00")
+    tanpa_waktu = await pelanggan(db, nama="Toko Gabung Cadangan", sales_id="usr_plg13_s1", created_at="2026-01-05",
+                                  status="merged", merged_into="cus_tujuan_x", updated_at="2026-06-07T04:00:00+00:00")
+    await _jalan(db, tmp_path, "--terapkan", "--langkah", "riwayat")
+    r = await riwayat(db, asal["id"])
+    assert len(r) == 1 and r[0]["kind"] == "isi_awal" and r[0]["terbuka"] is False
+    assert r[0]["valid_from"][:10] == "2026-01-05" and r[0]["valid_to"] == "2026-05-06T04:00:00+00:00"
+    assert r[0]["ditutup_karena"] == "gabung" and r[0]["gabung_ke"] == "cus_tujuan_x"
+    assert (await riwayat(db, tanpa_waktu["id"]))[0]["valid_to"] == "2026-06-07T04:00:00+00:00"   # cadangan updated_at
+    assert not any(asal["id"] in x or tanpa_waktu["id"] in x for x in (await inv.periksa_pelanggan(db))["plg01"])
+    h2 = await _jalan(db, tmp_path, "--terapkan", "--langkah", "riwayat")
+    assert h2["riwayat"]["diubah"] == 0 and len(await riwayat(db, asal["id"])) == 1
+
+
+async def test_PLG13_U8_satu_dokumen_rusak_dilaporkan(db, tmp_path):
+    """Nama bertipe angka merusak `kunci_nama`: langkah tetap selesai, dokumen lain tertulis, gagal = 1, kode keluar 1."""
+    baik = await pelanggan(db, nama="Toko Baik Setelah Rusak", phone="081277770001", email="BAIK@X.ID")
+    await db.customers.update_one({"id": baik["id"]}, {"$unset": {"name_key": ""}})
+    rusak = await pelanggan(db, nama="x", phone="081277770002")
+    await db.customers.update_one({"id": rusak["id"]}, {"$set": {"name": 12345}})
+    out = tmp_path / "hasil.json"
+    try:
+        kode = await skrip.jalankan(["--terapkan", "--langkah", "kunci", "--json", str(out)], db=db)
+        h = json.loads(out.read_text(encoding="utf-8"))["kunci"]
+        assert kode == 1 and h["gagal"] == 1
+        assert [x["id"] for x in h["rincian"]["gagal"]] == [rusak["id"]] and "AttributeError" in h["rincian"]["gagal"][0]["galat"]
+        d = await db.customers.find_one({"id": baik["id"]}, {"_id": 0})
+        assert d["email"] == "baik@x.id" and d["name_key"] == "baik setelah rusak"
+        assert "name_key" in d and (await db.customers.find_one({"id": rusak["id"]}))["phone"] == "081277770002"
+    finally:
+        await db.customers.delete_one({"id": rusak["id"]})
