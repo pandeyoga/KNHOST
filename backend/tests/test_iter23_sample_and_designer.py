@@ -50,6 +50,8 @@ def ctx():
     prod = db.products.find_one({"base_unit": "yard"}, {"_id": 0}) or db.products.find_one({}, {"_id": 0})
     cust = db.customers.find_one({"entity_id": ENT, "addresses": {"$exists": True, "$ne": []}}, {"_id": 0})
     assert prod and cust and cust.get("addresses"), "butuh product & customer ent_ksc"
+    from _plg_pegang import pegang   # PLG R-T14c: hanya pemegang toko yang boleh memesan
+    pegang(cust["id"], "sales@kainnusantara.id", ENT)
     return {"prod": prod, "cust": cust}
 
 # ═════════════════════════ BACKEND A: SAMPLE ORDERS ═════════════════════════

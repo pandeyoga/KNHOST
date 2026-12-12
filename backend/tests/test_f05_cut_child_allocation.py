@@ -16,6 +16,7 @@ import uuid
 import pytest
 import requests
 from pymongo import MongoClient
+from _plg_pegang import pegang  # PLG R-T14c
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -43,6 +44,7 @@ class Api:
 
 @pytest.fixture(scope="module")
 def u():
+    pegang(CUST, "sales@kainnusantara.id", ENT)   # PLG R-T14c: hanya pemegang toko yang boleh memesan
     return {k: Api(e) for k, e in (("sales", "sales@kainnusantara.id"), ("sadm", "salesadmin@kainnusantara.id"),
                                   ("mgr", "manager@kainnusantara.id"), ("wh", "warehouse@kainnusantara.id"),
                                   ("whadm", "wh.admin@kainnusantara.id"))}

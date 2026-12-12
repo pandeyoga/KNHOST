@@ -15,7 +15,7 @@ import KNDatePicker from "@/components/KNDatePicker";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { RefreshCw, Plus, Check, AlertTriangle, Filter } from "lucide-react";
 import CategoryManager from "./CategoryManager";
-import { useMasterCustomers } from "./useMasterCustomers";
+import { useMasterCustomers, MASTER_CUSTOMER_CSV } from "./useMasterCustomers";
 import ErrorNotice from "../../components/ErrorNotice";
 import PaginationBar from "../../components/PaginationBar";
 import IntegrationsPanel from "./IntegrationsPanel";
@@ -481,7 +481,8 @@ export default function AdminView({
             {tab === "customers" && !custList.error && (
               <PaginationBar testId="admin-customers-pager" label="pelanggan" page={custList.page} pageSize={custList.pageSize}
                 total={custList.total} hasMore={custList.hasMore} loading={custList.loading}
-                onPrev={custList.prev} onNext={custList.next} onPageSize={custList.setPageSize} />
+                onPrev={custList.prev} onNext={custList.next} onPageSize={custList.setPageSize}
+                exportConfig={{ columns: MASTER_CUSTOMER_CSV, rows: custList.items, fetchAll: custList.fetchAll, filename: "pelanggan" }} />
             )}
           </div>
           )}

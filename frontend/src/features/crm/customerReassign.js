@@ -27,6 +27,7 @@ export const salesTujuanOptions = (salesUsers, assignedSalesId) =>
 
 /** Kirim penetapan; galat dilempar ke pemanggil. `to_entity_id` hanya dikirim bila PT pengelola ikut pindah. */
 export async function reassignCustomer(customerId, { assigned_sales_id, reason, to_entity_id }) {
-  await axios.post(`${API}/customers/${customerId}/reassign`,
-    { assigned_sales_id, reason, ...(to_entity_id ? { to_entity_id } : {}) });
+  const body = { assigned_sales_id, reason };
+  if (to_entity_id) body.to_entity_id = to_entity_id;
+  await axios.post(`${API}/customers/${customerId}/reassign`, body);
 }

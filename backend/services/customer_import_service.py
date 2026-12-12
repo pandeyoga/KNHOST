@@ -52,8 +52,8 @@ async def _daftar_sales() -> Tuple[Dict[str, Dict[str, Any]], Dict[str, List[Dic
 def _sales_baris(row: Dict[str, str], actor: Dict[str, Any], by_email: Dict[str, Any],
                  by_name: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
     """(sales, galat). Sales pengimpor = dirinya; peran lain lewat kolom `sales_email` / `sales_name`."""
-    from role_registry import category_of
-    if category_of(actor.get("role")) == "sales":
+    from services.data_scope import own_scoped   # cakupan data peran (izin/matriks), bukan nama/kategori peran (02_STANDAR §3)
+    if own_scoped(actor):
         return {"id": actor["id"], "name": actor.get("name", "")}, ""
     s_email = (row.get("sales_email") or "").strip().lower()
     s_name = (row.get("sales_name") or row.get("assigned_sales") or "").strip().lower()

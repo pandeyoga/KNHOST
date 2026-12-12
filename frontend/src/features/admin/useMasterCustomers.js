@@ -10,6 +10,18 @@ import { usePagedList } from "../../hooks/usePagedList";
  * dimuat ulang. Gagal memuat = `error` terisi dan baris kosong (TIDAK jatuh ke umpan dasbor yang tersaring).
  * Mengembalikan daftar usePagedList (`items`, `loading`, `error`, `refresh`, pager).
  */
+/** Kolom Unduh CSV daftar pelanggan Master Data (INV-UI-07: daftar berhalaman wajib bisa diunduh). */
+export const MASTER_CUSTOMER_CSV = [
+  { key: "code", header: "Kode" },
+  { key: "name", header: "Nama Toko" },
+  { key: "pic_name", header: "PIC" },
+  { key: "phone", header: "HP" },
+  { key: "city", header: "Kota" },
+  { key: "segment", header: "Segmen" },
+  { key: "assigned_sales_name", header: "Sales" },
+  { header: "Status", get: (r) => r.status || "active" },
+];
+
 export function useMasterCustomers({ enabled, entityId, refreshKey, search }) {
   const params = useMemo(() => {
     const p = { with_credit: false };

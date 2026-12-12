@@ -490,3 +490,16 @@ async def test_PLG10_U16_redesign_dijaga(klien, db, uji, kepala_admin):
     r = await klien.post(f"/api/special-orders/{od2}/redesign", headers=kepala_admin, json=alasan)
     assert (r.status_code, r.json()["detail"]["code"]) == (409, "BUKAN_PT_PENGELOLA"), r.text
     assert await db.special_orders.count_documents({"customer_id": cus["id"]}) == n
+
+
+# ═══ U17 — R-T14a: toko TANPA pemegang → kode tersendiri TOKO_LEPAS (bukan "dipegang -"); toko milik sales lain tetap TOKO_SALES_LAIN
+async def test_PLG10_U17_toko_lepas_kode_tersendiri(klien, db, uji):
+    lepas = await pelanggan(db, nama="Lepas PLG10")          # tanpa assigned_sales_id & tanpa tim
+    pid = await _stok(db, KSC, 10)
+    galat = {"code": "TOKO_LEPAS", "message": "Toko ini belum dipegang sales. Minta Admin Sales menetapkan pemegang dulu."}
+    r = await _pesan(klien, uji["h_s1"], lepas, KSC, pid)
+    assert (r.status_code, r.json()["detail"]) == (403, galat), r.text
+    assert await db.sales_orders.count_documents({"customer_id": lepas["id"]}) == 0
+    milik = await pelanggan(db, nama="Milik PLG10", sales_id=uji["s2"]["id"])   # milik S2 → S1 tetap TOKO_SALES_LAIN
+    r = await _pesan(klien, uji["h_s1"], milik, KSC, pid)
+    assert (r.status_code, r.json()["detail"]["code"]) == (403, "TOKO_SALES_LAIN"), r.text

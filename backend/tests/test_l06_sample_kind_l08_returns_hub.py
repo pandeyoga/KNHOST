@@ -89,8 +89,10 @@ def test_unknown_kind(ctx):
 
 # Sales user can also create hanger sample order
 def test_sales_user_hanger(ctx):
+    from _plg_pegang import pegang   # PLG R-T14c: hanya pemegang toko yang boleh memesan
     h = _login("sales@kainnusantara.id")
     p, c = ctx["prod"], ctx["cust"]
+    pegang(c["id"], "sales@kainnusantara.id")
     r = requests.post(f"{BASE}/sales-orders", headers=h, timeout=30, json={
         "customer_id": c["id"], "shipping_address_id": c["addresses"][0]["id"], "entity_id": "ent_ksc",
         "notes": "TEST_L06 sales hanger", "order_type": "sample", "sample_billing": "free",

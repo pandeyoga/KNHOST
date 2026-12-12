@@ -57,6 +57,10 @@ def T():
         "finance": "finance@kainnusantara.id",
         "admin": "admin@kainnusantara.id",
     }
+    # PLG R-T14c: hanya sales pemegang yang boleh memesan → sales@ memegang kedua toko uji
+    from _plg_pegang import pegang
+    for cid in (CUST_OK, CUST_BLOCKED):
+        pegang(cid, "sales@kainnusantara.id", ENT)
     return {k: _login(v) for k, v in who.items()}
 
 
@@ -147,7 +151,7 @@ class TestAlurA:
                                  f"hanya {sorted(names)}")
 
     def test_a1_create_so_reserved(self, T):
-        r = _create_so(T["sales2"], CUST_OK, "prod_lurik_classic", 12)
+        r = _create_so(T["sales"], CUST_OK, "prod_lurik_classic", 12)
         assert r.status_code in (200, 201), f"{r.status_code} {r.text[:300]}"
         so = r.json()
         STATE["so_a"] = so["id"]
@@ -162,7 +166,7 @@ class TestAlurA:
             "SO baru tidak muncul di antrean 'Perlu diverifikasi'"
 
     def test_a4_confirm_before_verify_rejected(self, T):
-        c = _create_so(T["sales2"], CUST_OK, "prod_lurik_classic", 3)
+        c = _create_so(T["sales"], CUST_OK, "prod_lurik_classic", 3)
         assert c.status_code in (200, 201), c.text[:200]
         STATE["so_a4"] = c.json()["id"]
         STATE["so_a4_number"] = c.json()["number"]
@@ -200,7 +204,7 @@ class TestAlurA:
 
     def test_a1_submit_and_manager_approve(self, T):
         r = requests.post(f"{BASE}/api/sales-orders/{STATE['so_a']}/submit-for-approval",
-                          headers=H(T["sales2"]), timeout=60)
+                          headers=H(T["sales"]), timeout=60)
         assert r.status_code == 200, f"submit: {r.status_code} {r.text[:250]}"
         assert r.json()["status"] in ("waiting_approval", "approved"), r.json()["status"]
         # manajer melihatnya di Pusat Persetujuan
@@ -292,7 +296,7 @@ class TestAlurA:
                         f"field min pada detail: {STATE['min_cut_fields']}")
         p = withmin[0]
         minv = float(p.get("min_cut_length") or p.get("min_cut"))
-        r = _create_so(T["sales2"], CUST_OK, p["id"], max(minv - 1, 0.5))
+        r = _create_so(T["sales"], CUST_OK, p["id"], max(minv - 1, 0.5))
         STATE["a6"] = (r.status_code, _detail(r)[:200])
         assert r.status_code == 400, f"{r.status_code} {_detail(r)[:200]}"
         assert str(int(minv)) in _detail(r)
@@ -308,7 +312,7 @@ class TestAlurB:
                      and x.get("product_id") == "prod_songket_palembang"), None) or rows[0]
         avail = float((pick.get("totals") or {}).get("available_qty") or 0)
         pid = pick["product_id"]
-        r = _create_so(T["sales2"], CUST_OK, pid, avail + 50, allow_backorder=True)
+        r = _create_so(T["sales"], CUST_OK, pid, avail + 50, allow_backorder=True)
         assert r.status_code in (200, 201), f"{r.status_code} {r.text[:300]}"
         so = r.json()
         STATE["so_b"] = so["id"]

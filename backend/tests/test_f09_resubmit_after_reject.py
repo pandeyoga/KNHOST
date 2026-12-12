@@ -18,6 +18,7 @@ from pymongo import MongoClient
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from services import so_approvals  # noqa: E402
+from _plg_pegang import pegang  # noqa: E402
 
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
 DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
@@ -45,6 +46,7 @@ def _login(email):
 
 @pytest.fixture(scope="module")
 def H():
+    pegang(CUST, "sales@kainnusantara.id", ENT)   # PLG R-T14c: hanya pemegang toko yang boleh memesan
     hs = {k: _login(v) for k, v in (("admin", "admin@kainnusantara.id"), ("sales", "sales@kainnusantara.id"),
                                      ("sadm", "salesadmin@kainnusantara.id"), ("mgr", "manager@kainnusantara.id"))}
     yield hs
