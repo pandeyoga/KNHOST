@@ -14,7 +14,9 @@ terbuka di PT yang sama pada keduanya, titipan sumber belum rapi (menunggu kepas
 tengah bisa diulang dan meneruskan sisanya — angka pratinjau sebelum pengulangan = angka yang dipindah pengulangan itu.
 Sumber yang sudah `merged` → 409. Tujuan gabung dicatat di sumber saat dikunci (`merge_target_tertunda`) dan dihapus saat
 tuntas: gabung yang berhenti di tengah HANYA bisa diulang ke tujuan yang sama (diikuti rantai gabung) — toko tidak terbelah
-ke dua tujuan; galat di tengah dijawab kalimat yang menyebut tujuan itu (`PESAN_BERHENTI`).
+ke dua tujuan; galat di tengah dijawab kalimat yang menyebut tujuan itu (`PESAN_BERHENTI`). Toko yang sedang digabung
+(punya tujuan tertunda / sedang dikunci) tidak bisa MENERIMA gabung (`PESAN_SELESAIKAN`) — mencegah siklus S→T tertunda lalu
+T→S yang mengunci S selamanya; diperiksa sebelum dan sesudah sumber dikunci.
 """
 import logging
 import uuid
@@ -30,6 +32,8 @@ ACTIVE_PRICE = {"$in": ["active", "approved", "pending", "draft"]}
 PESAN_PENGAJUAN = "Selesaikan pengajuan kredit terbuka di {pt} dulu."
 PESAN_ALAMAT_SIBUK = "Alamat pelanggan target sedang diubah pengguna lain. Coba gabung lagi."
 PESAN_TERTUNDA = "Gabung {sumber} ke {tujuan} belum tuntas. Ulangi gabung ke {tujuan} dulu."
+PESAN_SELESAIKAN = "Selesaikan dulu gabung {sumber} ke {tujuan}."
+PESAN_TARGET_SIBUK = "Pelanggan {tujuan} sedang digabung. Coba lagi sesudah selesai."
 PESAN_BERHENTI = ("Gabung berhenti di tengah; sebagian data {sumber} sudah pindah ke {tujuan}. Ulangi gabung ke {tujuan} "
                   "untuk menuntaskannya.")
 _PERCOBAAN = 8
@@ -77,16 +81,29 @@ async def _tertunda_lain(source: Dict[str, Any], tgt: str) -> str:
     return PESAN_TERTUNDA.format(sumber=_label(source), tujuan=_label(tujuan))
 
 
-async def _hambatan(source: Dict[str, Any], tgt: str) -> tuple:
+async def _target_sibuk(target: Dict[str, Any]) -> str:
+    """Pesan bila TARGET sendiri sedang digabung ke pelanggan lain (tujuan tertunda / kunci gabung); "" bila tidak. Target
+    yang tujuan tertundanya (diikuti rantai gabung) adalah sumber gabung ini = siklus → kalimat yang sama."""
+    p = target.get("merge_target_tertunda") or ""
+    if p:
+        akhir = (await refs.alias_pelanggan([p])).get(p, p)
+        tujuan = await db.customers.find_one({"id": akhir}, {"_id": 0, "id": 1, "name": 1, "code": 1}) or {"id": akhir}
+        return PESAN_SELESAIKAN.format(sumber=_label(target), tujuan=_label(tujuan))
+    if target.get("merge_lock"):
+        return PESAN_TARGET_SIBUK.format(tujuan=_label(target))
+    return ""
+
+
+async def _hambatan(source: Dict[str, Any], target: Dict[str, Any]) -> tuple:
     """(pesan hambatan, produk harga bentrok). Urutan pesan = urutan pemeriksaan gabung."""
     from services import customer_deposit_service as cds
     from services.credit_profile_service import COLL_REQ, ST_DIAJUKAN
     from services.party_card import _nama_pt
-    src = source["id"]
+    src, tgt = source["id"], target["id"]
     out: List[str] = []
-    tertunda = await _tertunda_lain(source, tgt)
-    if tertunda:
-        out.append(tertunda)
+    for pesan in (await _target_sibuk(target), await _tertunda_lain(source, tgt)):
+        if pesan:
+            out.append(pesan)
     clash = await _price_clash(src, tgt)
     if clash:
         out.append("Kedua pelanggan punya harga khusus aktif untuk produk yang sama "
@@ -106,7 +123,7 @@ async def preview(source: Dict[str, Any], target: Dict[str, Any]) -> Dict[str, A
     from services import customer_deposit_service as cds
     _validate(source, target)
     references, bentrok = await refs.hitung(source["id"], target["id"])
-    hambatan, clash = await _hambatan(source, target["id"])
+    hambatan, clash = await _hambatan(source, target)
     return {"source_id": source["id"], "target_id": target["id"], "references": references,
             "total": sum(references.values()), "bentrok": bentrok,
             "titipan": await cds.rencana_gabung(source["id"]),
@@ -213,7 +230,7 @@ async def merge(source: Dict[str, Any], target: Dict[str, Any], *, actor: str, r
     from services import customer_deposit_service as cds
     _validate(source, target)
     src, tgt = source["id"], target["id"]
-    hambatan, _clash = await _hambatan(source, tgt)
+    hambatan, _clash = await _hambatan(source, target)
     if hambatan:
         raise MergeError(409, hambatan[0])
     kunci = f"{now_iso()}#{uuid.uuid4().hex[:8]}"
@@ -226,6 +243,10 @@ async def merge(source: Dict[str, Any], target: Dict[str, Any], *, actor: str, r
         raise MergeError(409, "Pelanggan sumber sedang/sudah digabung.")
     mulai_rujukan = False
     try:
+        # sesudah sumber dikunci: target tidak boleh ikut sedang digabung (gabung berlawanan arah yang berjalan bersamaan)
+        sibuk = await _target_sibuk(await db.customers.find_one({"id": tgt}, {"_id": 0}) or target)
+        if sibuk:
+            raise MergeError(409, sibuk)
         try:
             titipan = await cds.pindah_titipan_gabung(src, tgt, actor)
         except HTTPException as exc:

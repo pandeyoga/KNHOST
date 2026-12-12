@@ -568,12 +568,20 @@ async def test_PLG12_U13_titipan_tertunda_dipulihkan(klien, db, siap, monkeypatc
     assert r.status_code == 200, r.text
     assert (await cds.saldo(U["id"], KSC), await cds.saldo(T["id"], KSC), await cds.saldo(S["id"], KSC)) == (50_000, 0, 0)
 
-    # (c) kredit target tidak mendarat (target sedang dikunci gabung lain) → penanda TETAP, uang tidak hilang
+    # (c) kredit target tidak mendarat (target dikunci gabung lain TEPAT sebelum kredit — sesudah pemeriksaan gabung)
+    #     → penanda TETAP, uang tidak hilang
     monkeypatch.setattr(cds, "_tutup_penanda", asli)
     T = await pelanggan(db, nama="Toko T3 Titipan Tertunda")
     S = await _titipan("Toko S3 Titipan Tertunda")
-    await db.customers.update_one({"id": T["id"]}, {"$set": {"merge_lock": "uji-kunci-lain"}})
+    kredit_asli = cds._kredit_target
+
+    async def _dikunci_dulu(*a, **kw):
+        await db.customers.update_one({"id": T["id"]}, {"$set": {"merge_lock": "uji-kunci-lain"}})
+        return await kredit_asli(*a, **kw)
+
+    monkeypatch.setattr(cds, "_kredit_target", _dikunci_dulu)
     r = await _gabung(klien, h, T["id"], S["id"])
+    monkeypatch.setattr(cds, "_kredit_target", kredit_asli)
     assert (r.status_code, r.json()["detail"]) == (409, cds.PESAN_TITIPAN_TERTUNDA), r.text
     s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
     assert (s["deposit_balance"], (s.get(cds.FIELD_GABUNG) or {}).get(KSC, {}).get("nominal")) == (0, 50_000), s
@@ -605,3 +613,98 @@ async def test_PLG12_U14_gagal_sebelum_pindah_tidak_mengikat(klien, db, siap, mo
     assert ("merge_target_tertunda" in s, "merge_lock" in s, s["status"]) == (False, False, "active"), s
     r = await _gabung(klien, h, T2["id"], S["id"])
     assert r.status_code == 200, r.text
+
+
+# ═══ U15 — perbaikan putaran 2: tujuan tertunda tidak bisa digabung balik ke sumber (siklus) ═══════════════════════
+async def test_PLG12_U15_tolak_gabung_bertabrakan_dengan_tertunda(klien, db, siap, monkeypatch):
+    """S→T gagal di tengah (sapuan, lalu varian: langkah titipan sebelum kredit) → T→S ditolak 409 "Selesaikan dulu gabung
+    S ke T." (juga pratinjau), gabung lain KE S juga ditolak; S→T diulang → tuntas, titipan S mendarat di T SEKALI."""
+    from services import customer_deposit_service as cds
+    from services import customer_merge_refs as cmr
+    h = siap["h"]
+
+    async def _cek_siklus(S, T):
+        nama_s, nama_t = f"{S['name']} ({S['code']})", f"{T['name']} ({T['code']})"
+        pesan = f"Selesaikan dulu gabung {nama_s} ke {nama_t}."
+        r = await _gabung(klien, h, S["id"], T["id"])   # T → S
+        assert (r.status_code, r.json()["detail"]) == (409, pesan), r.text
+        p = (await _pratinjau(klien, h, S["id"], T["id"])).json()
+        assert (p["can_merge"], p["hambatan"]) == (False, [pesan]), p
+        X = await pelanggan(db, nama=f"Toko X Siklus {uuid.uuid4().hex[:4]}")
+        r = await _gabung(klien, h, S["id"], X["id"])   # X → S: S sedang digabung, tidak bisa menerima
+        assert (r.status_code, r.json()["detail"]) == (409, pesan), r.text
+        t = await db.customers.find_one({"id": T["id"]}, {"_id": 0})
+        assert (t["status"], "merge_target_tertunda" in t, "merge_lock" in t) == ("active", False, False), t
+        r = await _gabung(klien, h, T["id"], S["id"])   # S → T diulang
+        assert r.status_code == 200, r.text
+        s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+        assert (s["status"], s["merged_into"], "merge_target_tertunda" in s) == ("merged", T["id"], False), s
+
+    # (i) gagal di sapuan rujukan
+    T = await pelanggan(db, nama="Toko T Siklus PLG12")
+    S = await pelanggan(db, nama="Toko S Siklus PLG12")
+    for _ in range(2):
+        await pesanan(db, S)
+    await db.products.insert_one({"id": _id("p"), "sku": "PLG12-SIKLUS", "exclusive_customer_id": S["id"]})
+    gagal_pada = (await cmr._koleksi()).index("sales_orders") + 1
+    asli, n = cmr._sapu, {"n": 0}
+
+    async def _sapu_gagal(coll, src, tgt, saring=None):
+        n["n"] += 1
+        if n["n"] == gagal_pada + 1:
+            raise RuntimeError("uji: sapuan dipaksa gagal")
+        return await asli(coll, src, tgt, saring)
+
+    monkeypatch.setattr(cmr, "_sapu", _sapu_gagal)
+    r = await _gabung(klien, h, T["id"], S["id"])
+    assert r.status_code == 500, r.text
+    monkeypatch.setattr(cmr, "_sapu", asli)
+    await _cek_siklus(S, T)
+    assert await db.products.count_documents({"exclusive_customer_id": S["id"]}) == 0
+
+    # (ii) gagal di langkah titipan SESUDAH sumber dikurangi, SEBELUM kredit tujuan (uang dalam perjalanan)
+    T = await pelanggan(db, nama="Toko T Siklus Titipan PLG12")
+    S = await pelanggan(db, nama="Toko S Siklus Titipan PLG12", deposit_balance=50_000.0,
+                        titipan_per_pt={KSC: 50_000.0}, titipan_rev=1)
+    kredit_asli, k = cds._kredit_target, {"n": 0}
+
+    async def _kredit_gagal(*a, **kw):
+        k["n"] += 1
+        if k["n"] == 1:
+            raise RuntimeError("uji: gagal sebelum kredit tujuan")
+        return await kredit_asli(*a, **kw)
+
+    monkeypatch.setattr(cds, "_kredit_target", _kredit_gagal)
+    r = await _gabung(klien, h, T["id"], S["id"])
+    assert r.status_code == 500, r.text
+    s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+    assert (s["deposit_balance"], s[cds.FIELD_GABUNG][KSC]["nominal"], s["merge_target_tertunda"]) == (0, 50_000, T["id"])
+    await _cek_siklus(S, T)
+    # Hitungan tangan: S 50.000 − 50.000 = 0; T 0 + 50.000 (sekali, saat ulang) = 50.000; penanda hilang
+    assert (await cds.saldo(T["id"], KSC), await cds.saldo(S["id"], KSC)) == (50_000, 0)
+    s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+    assert not s.get(cds.FIELD_GABUNG)
+    t = await db.customers.find_one({"id": T["id"]}, {"_id": 0})
+    assert [x["amount"] for x in t.get("titipan_pemetaan") or [] if x.get("sebab") == cds.SEBAB_GABUNG] == [50_000]
+
+    # (iii) gabung berlawanan arah BERSAMAAN: pemeriksaan awal lolos, target terkunci saat sumber sudah dikunci → 409
+    #       sesudah kunci, tidak ada yang pindah, sumber tidak terikat (tanpa tujuan tertunda)
+    from services import customer_merge_service as cms
+    T = await pelanggan(db, nama="Toko T Bersamaan PLG12")
+    S = await pelanggan(db, nama="Toko S Bersamaan PLG12")
+    so = await pesanan(db, S)
+    await db.customers.update_one({"id": T["id"]}, {"$set": {"merge_lock": "uji-gabung-lain",
+                                                              "merge_target_tertunda": S["id"]}})
+    hambatan_asli = cms._hambatan
+
+    async def _lolos(source, target):
+        return [], []
+
+    monkeypatch.setattr(cms, "_hambatan", _lolos)
+    r = await _gabung(klien, h, T["id"], S["id"])
+    monkeypatch.setattr(cms, "_hambatan", hambatan_asli)
+    nama_s, nama_t = f"{S['name']} ({S['code']})", f"{T['name']} ({T['code']})"
+    assert (r.status_code, r.json()["detail"]) == (409, f"Selesaikan dulu gabung {nama_t} ke {nama_s}."), r.text
+    s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+    assert ("merge_lock" in s, "merge_target_tertunda" in s, s["status"]) == (False, False, "active"), s
+    assert (await db.sales_orders.find_one({"id": so["id"]}, {"_id": 0}))["customer_id"] == S["id"]
