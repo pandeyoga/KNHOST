@@ -1,5 +1,21 @@
 # SESSION HANDOFF — Kain Nusantara (WMS/ERP)
 
+> **12 Des 2026 — Pelanggan = toko jelas, Tahap 1 (fondasi skema) selesai di kode** (langsung di `main`, commit `79dea489..` `[PLG-T1…T14]`,
+> **belum di-push, belum di produksi**). Spec `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md`; rencana
+> `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1.md`; **hasil, angka uji, gate, ruling, langkah pemilik:
+> `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1-hasil.md`**. Dibangun: nama toko/brand yang diperiksa (≠ PIC, `name_key`, HP baku),
+> satu pintu tulis (`customer_write_service`, cek kembar lintas PT) dan satu pintu kepemilikan (`customer_ownership` + `customer_owner_history`),
+> alamat per alamat (satu utama), satu definisi belanja (`customer_activity`) + atribusi bertanggal (`atribusi_sales`), penjaga pesanan
+> (`customer_order_guard`: hanya PT pengelola & pemegang), gabung pelanggan menyeluruh, skrip pemilik `scripts/pelanggan_rapikan.py`.
+> Bukti: `tests_mem` 5613 lulus / 29 gagal (semua juga gagal sebelum rencana → 0 baru), jest 99/99 (3 sempat kehabisan waktu saat beban, lulus sendiri),
+> integritas INV-PLG/INV-BAL hijau (WARN 22 saldo basi, wajar), `verify_contract` OK. **MERAH yang masih terbuka:** (1) gate `--quick` 3 pelanggaran baru —
+> `customerReassign.js:31` (entity_label, mungkin positif palsu), `AdminView.jsx` PaginationBar tanpa `exportConfig` (list_export), `customer_import_service.py`
+> (role_gate_api); (2) tes lingkungan A: 59 butir baru gagal, ≈55 karena `TOKO_SALES_LAIN`/`KEMUNGKINAN_KEMBAR` (fixture memesan sebagai sales yang bukan
+> pemegang — perbaiki tes, bukan aturan). **Pemilik sebelum deploy:** `scripts/pelanggan_rapikan.py --cek` lalu `--terapkan` di produksi **atas izin**,
+> urutan tetap `atribusi → riwayat → gabung_beku → aktivitas → kunci → segmen → pembuat → usang`, **sebelum pindah sales massal**. Keputusan terbuka:
+> bolehkah sales memesan toko tanpa pemegang (di dev `CUST-0001…0003`; pesan kini "dipegang -")? Tahap 2 (kasus tanpa belanja, klaim toko lepas,
+> verifikasi toko, laporan pergerakan) belum direncanakan rinci.
+
 > **10 Des 2026 — Kesiapan reader U300 + revisi radio C5** (langsung di `main`, **belum di-push, belum di produksi**).
 > (1) **C5 radio (9 Des, K-RFID-12/13/14):** daya per mode + pilihan Dekat/Normal/Jauh diatur admin di ERP (layar
 > *Radio C5*, izin `rfid_device.configure`), roll asing kuat = merah/blokir, lemah = abu-abu tidak dikirim, operator boleh

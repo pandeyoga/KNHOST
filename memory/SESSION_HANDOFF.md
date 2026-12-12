@@ -1,5 +1,13 @@
 # SESSION HANDOFF — Kain Nusantara (KN10)
 
+## ▶ MULAI DI SINI — 2026-12-12 — Pelanggan = toko jelas, Tahap 1 (di `main`, belum di-push/produksi)
+> Fondasi skema pelanggan/toko selesai di kode: nama toko ≠ PIC, satu pintu tulis + satu pintu kepemilikan bertanggal (`customer_owner_history`),
+> alamat per alamat, satu definisi belanja, atribusi sales bertanggal (angka lama tetap milik sales saat itu), pesanan hanya di PT pengelola oleh
+> pemegang (`TOKO_SALES_LAIN`/`BUKAN_PT_PENGELOLA`), gabung menyeluruh. Hasil/angka/langkah pemilik:
+> `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1-hasil.md`. Merah terbuka: gate `--quick` 3 pelanggaran baru; tes env A 59 baru gagal (fixture
+> memesan sebagai bukan pemegang). Pemilik: jalankan `scripts/pelanggan_rapikan.py --cek` → `--terapkan` di produksi atas izin, sebelum pindah sales massal.
+> Rincian: catatan 12 Des di `SESSION_HANDOFF.md` root.
+
 ## ▶ MULAI DI SINI — 2026-12-10 — Kesiapan U300 0.5.1-lab + revisi radio C5 (di `main`, belum di-push/produksi)
 > **U300:** uji meja K-RFID-03 dibuat aman/benar, agent bisa ke ERP lokal lewat HTTP (APK debug saja), ERP memvalidasi
 > profil `kn-u300-v1` setara agent, skrip lab `rfid_data_uji.py` (`sj --epc`, `profil-lab`, `reset`). Runbook pemilik:

@@ -1918,47 +1918,89 @@ Label (satu dokumen satu nama): Tagihan Pemasok · Kontrak Pemasok · Permintaan
 ### customers
 ```
 Collection:  customers
-Router:      routers/customers.py
-Schema:      schemas.py → CustomerCreate, CustomerAddress
-Component:   CustomerPanel.jsx, AdminView.jsx (tab Customer)
+Router:      routers/customers.py (+ routers/customer_addresses.py — alamat per alamat)
+Schema:      schemas.py → CustomerCreate, CustomerPatch (bertipe, extra=forbid) · schemas_crm.py → CustomerAddressPatch
+Component:   CustomerPanel.jsx, CustomerFormModal.jsx, AdminView.jsx (tab Customer)
+Penulis:     HANYA `customer_write_service` (buat/ubah) dan `customer_ownership` (pemegang/PT/tim). Router tidak menulis langsung.
+Aturan murni: `customer_identity` (nama toko ≠ PIC, kunci baku, status, alamat utama, kontak penerima) — PLG Tahap 1, 12 Des 2026
 Key Fields:
   id          string   prefix "cust_"
   code        string   format: "CUST-NNNN"
-  name        string
-  pic_name    string   nama contact person
-  phone       string
-  email       string
-  type        enum     Retailer | Wholesaler | Boutique
-  city        string
-  status      enum     active | inactive
-  addresses   list     [{id, label, recipient_name, phone, city, address, is_primary}]
-  npwp, credit_limit, sales_pic, entity_id   (sudah ada)
-  credit_limit       USANG (CR-T1) — tidak ditulis lagi (POST selalu 0) dan tidak dibaca mesin; plafon = profil kredit
-                     `customer_credit_profiles` (dibaca sebagai cadangan `data_lama` HANYA sampai skrip
-                     `scripts/migrate_credit_profiles.py --terapkan` dijalankan pemilik — H3; cadangan dihapus CR-T3)
-  --- CRM-LITE [PROPOSED KN_17] ---
-  assigned_sales_id  string  FK users (salesperson pemilik) — WAJIB (kunci manajemen; sales kelola miliknya)
-  segment            enum    Retail|Wholesale|Distributor|VIP  (KLASIFIKASI saja, BUKAN penentu harga)
-  tags               list    [string]
-  contacts           list    [{name, role, phone, email, is_primary}]
-  lot_policy         enum    prefer_single|strict_single|allow_mixed (default prefer_single; KN_15)
-  enforce_single_dye_lot  bool  P0-4 — bila true → alokasi SO dipaksa 1 dye_lot (dye_lot_strict)
-  payment_profile    object  {allowed_methods:[kontan|tunai|tempo|dp|bertahap], default_method,
-                              term_days, dp_percent, installment:{count,interval_days}}
-  credit             object  {credit_limit (= profil kredit EFEKTIF, CR-T1), limit_source, ar_outstanding(derived),
-                              overdue_amount(derived), status: active|warning|blocked (`credit_profile_service.status_from`)}
-  customer_group_id  string? penghubung customer sama lintas-entitas (DISIAPKAN, default kosong) [KN_17 S38]
-  status      enum     active | inactive | blocked (USANG sejak CR-T1: blokir kredit = profil kredit `blokir_manual`;
-                       PATCH menerima active/inactive saja; migrasi mengubah `blocked` → `active`) | merged
-  created_by  string
-  created_at  string
+  name        string   NAMA TOKO / BRAND — wajib ≥ 2 huruf, ≠ pic_name setelah baku (NAMA_TOKO_KOSONG / NAMA_SAMA_PIC)
+  name_key    string   TURUNAN name (huruf kecil, tanpa tanda/kata sapaan & badan usaha) — cari & cek kembar; ditulis satu fungsi
+  pic_name    string   PIC toko (orang di pihak pelanggan) — satu sumber PIC
+  phone       string   selalu bentuk baku `62…` (tulisan `08…` dinormalkan saat ditulis; data lama dirapikan skrip)
+  email       string   huruf kecil
+  npwp, npwp_digits  string  npwp_digits = TURUNAN (hanya angka) untuk cek kembar
+  entity_id   string   PT PENGELOLA toko (bukan "pemilik uang"); hanya berubah lewat pintu pindah PT; toko hanya belanja di PT ini
+  status      enum     active | inactive | merged. `blocked` lama diperlakukan seperti active (blokir kredit = profil kredit
+                       `blokir_manual`). PATCH tidak menerima merged; PATCH pelanggan merged → 409. `assert_customer_usable()`
+                       dipakai semua jalur yang memakai pelanggan (PELANGGAN_DIGABUNG / PELANGGAN_NONAKTIF).
+  segment     enum     tertutup: Retail | Wholesale | Distributor | VIP | Umum (KLASIFIKASI saja, bukan penentu harga)
+  assigned_sales_id    string  SATU-SATUNYA sumber sales pemilik; ditulis HANYA `customer_ownership`; wajib anggota daftar sales
+                               aktif PT pengelola (SALES_BUKAN_DAFTAR); kosong hanya untuk toko "lepas" / pelanggan umum
+  assigned_sales_name  string  cache tampilan (penulis tunggal = pintu kepemilikan)
+  sales_team  list     [{sales_id, sales_name, split, …}] — PIC tim SELALU = assigned_sales_id (diturunkan pintu); anggota dicek ke daftar sales PT
+  owner_since string   tanggal kepemilikan sekarang dimulai (= valid_from baris riwayat terbuka)
+  keep_until  string   (Tahap 2) hasil "pertahankan" — belum dibaca penjaga Tahap 1
+  addresses   list     [{id, label, recipient_name, phone, city, address, lat, lng, is_primary}] — ditulis per alamat lewat
+                       `routers/customer_addresses.py` (POST/PATCH/DELETE/set-primary); PATCH customers dengan `addresses` → 400 LEWAT_ALAMAT
+  addresses_rev int    CAS larik alamat (ALAMAT_SIBUK bila berubah di tengah jalan); INV: TEPAT SATU alamat is_primary
+  city, location      TURUNAN dari alamat utama (disalin saat alamat utama berubah; bukan isian langsung — PATCH city → LEWAT_ALAMAT)
+  contacts    list     [{name, role, phone, email, is_primary}] kontak tambahan; pembaca "kontak penerima" = satu fungsi (PIC dulu)
+  created_by_id / created_by_name  string  pembuat (mengganti `created_by` campur id/nama/email; skrip rapikan mengonversi lalu membuang `created_by`)
+  created_at, updated_at
+  kembar_diakui  object  {alasan, ids[], oleh_id, pada} — ditulis bila pembuat/pengubah menyimpan walau ada calon kembar
+                         (KEMUNGKINAN_KEMBAR 409 → alasan ≥ 5 huruf); kebijakan per PT: setelan `pelanggan.hp_kembar` /
+                         `pelanggan.npwp_kembar` = biarkan | peringatan (bawaan) | tolak (KEMBAR_DITOLAK). Nama+kota sama selalu peringatan.
+  --- gabung (customer_merge_service) ---
+  merged_into, merged_at, merge_reason  (sumber yang sudah digabung; status merged) · merged_customers[{id, at}] (target)
+  merge_lock / merge_target_tertunda  penanda gabung berjalan + tujuan tertunda (percobaan ulang WAJIB ke tujuan sama, 409 bila beda)
+  aktivitas_gabung  object  {first_order_at, first_order_id, first_entity_id, toko_first_order_at} — BELANJA PERTAMA toko asal
+                            yang DIBEKUKAN saat digabung (`customer_activity.beku_gabung`); dasar "pelanggan baru" tak berubah (KP-2)
+  titipan_gabung_keluar  object  penanda pindah titipan 3-langkah CAS saat gabung (idempoten; dihapus saat tuntas)
+  --- CRM-LITE [KN_17] ---
+  tags, lot_policy, enforce_single_dye_lot, payment_profile, credit (turunan; limit = profil kredit efektif CR-T1)
+  credit_limit  USANG (CR-T1) — POST selalu 0; plafon = `customer_credit_profiles`
+  --- USANG (Tahap 1; jangan dibaca/ditulis baru; skrip `scripts/pelanggan_rapikan.py` langkah `usang` membuangnya) ---
+  type (→ segment) · sales_pic (→ assigned_sales_name) · customer_group_id (tak pernah dibaca; indeks dibuang)
+  allocation_policy lewat PATCH (→ FIELD_USANG 400) · default_payment_term (dibuang dari proyeksi) · contact_person · whatsapp · user_id/user_name
 
-⚠️ scoped entity_id (customer terpisah per entitas; customer sama boleh lintas-entitas; kunci=assigned_sales_id)
-⚠️ RBAC row-level: role=sales hanya lihat/kelola customer assigned_sales_id==dirinya (enforce backend)
-⚠️ PK-45 (K-28) → CR-T1: plafon & blokir kredit HANYA lewat pengajuan profil kredit (`credit_profile_requests`, diputus
-   pemegang `credit_profile.approve`). `PUT /api/customers/{id}/credit` (jalur sementara PK-45) dijawab 410;
-   `customer.manage_credit` dicabut. POST menyimpan `credit_limit` 0; isian > 0 → pengajuan `diajukan` atas nama pembuat.
+Indeks (indexes.py): (entity_id, name_key) · (phone) · (npwp_digits, sebagian) · (entity_id, assigned_sales_id, status) ·
+  sales_team.sales_id · uq_code (unik). Tidak ada indeks unik nama/HP: duplikat dijaga lewat cek (`periksa_kembar`). `code_1` ganda dibuang.
+
+⚠️ Aturan pengecekan HANYA pada field yang berubah: PATCH `{tags}` pada pelanggan lama yang belum rapi (HP 08…, tanpa name_key,
+   tanpa riwayat) = 200 tanpa memaksa perapian.
+⚠️ Kode galat (detail {code, message,…}): NAMA_TOKO_KOSONG, NAMA_SAMA_PIC, KEMUNGKINAN_KEMBAR (409), KEMBAR_DITOLAK (409),
+   PELANGGAN_DIGABUNG, PELANGGAN_NONAKTIF, BUKAN_PT_PENGELOLA, TOKO_SALES_LAIN (403), LEWAT_PINDAH_SALES, LEWAT_ALAMAT,
+   ALASAN_WAJIB, SALES_BUKAN_DAFTAR, PEMBUAT_PEMEGANG, ALAMAT_DIPAKAI, ALAMAT_UTAMA, ALAMAT_SIBUK, FIELD_USANG.
+⚠️ Akses (`customer_service.can_access_customer(user, cust, untuk=…)`): PENGELOLA (bawaan; kartu 360, riwayat pemilik — PT pengelola)
+   · BACA_PT (bacaan tersaring PT: rekening koran, umur piutang, daftar tagih — juga PT lain yang punya dokumen/saldo nyata toko itu)
+   · UBAH (tulis atas nama toko — PT pengelola saja). Sales (own_scoped) hanya pemegang/anggota tim.
+⚠️ Pesanan: `services/customer_order_guard` — status pelanggan + PT pengelola + pemegang (sales lain → 403 TOKO_SALES_LAIN).
+   Pengecualian "pesanan lanjutan" (tidak ditolak): pengganti retur (PT & atribusi pesanan asal), konversi pesanan khusus yang sudah
+   disetujui, pengajuan harga atas so_id yang ada.
+⚠️ scoped entity_id: customer terpisah per PT pengelola; HP/NPWP yang sama lintas PT = calon kembar (dicek lintas PT).
 ⚠️ JANGAN BUAT: clients, buyers, pembeli, pelanggan_toko, crm_customers
+```
+
+### customer_owner_history  [PLG Tahap 1 — riwayat pemilik toko bertanggal]
+```
+Collection:  customer_owner_history   Prefix: coh_
+Service:     services/customer_ownership.py (SATU-SATUNYA penulis: `buka_riwayat`, `pindah_pengelola`, `lepas`, `pemilik_pada`,
+             `pemilik_pada_banyak`, `riwayat_pemilik`) · pembaca atribusi: services/atribusi_sales.py
+Router:      routers/customers.py (`POST /customers/{id}/reassign` = Pindah Sales) · routers/crm.py (`GET /customers/{id}/owner-history`)
+Satu baris per masa kepemilikan:
+  id · customer_id · entity_id (PT pengelola masa itu) · sales_id · sales_name · valid_from · valid_to (null = sekarang) · terbuka (bool)
+  kind    enum  buat | pindah_sales | pindah_pt | lepas | ambil | impor | lead | isi_awal | pertahankan
+  reason · by_id · by_name · ref (kasus/permintaan, Tahap 2) · created_at
+  dari_sales_id · dari_sales_name · dari_entity_id   pada baris `pindah_*`: pemegang SEBELUMNYA (dasar baris `isi_awal` bila toko belum punya riwayat — R2)
+  ditutup_karena  string  alasan penutupan baris (mis. "pindah", "gabung") · gabung_ke  string  id target gabung (baris tutup karena gabung)
+Index:       uq_owner_history_open — UNIK SEBAGIAN (customer_id) untuk terbuka=true (satu baris terbuka per pelanggan; WAJIB-ADA di verify_contract)
+Aturan:      tulis enam langkah terikat CAS (filter pemegang+PT lama + owner_since); `pemilik_pada(customer_id, tanggal)` untuk tanggal
+             sebelum baris pertama mengembalikan baris paling awal (R3). Pesanan hasil gabung tanpa potret memakai riwayat toko ASAL
+             (`sales_orders.merged_from_customer_id`). Invarian INV-PLG-01/02 di `scripts/integrity_pelanggan.py`.
+⚠️ JANGAN tulis koleksi ini dari tempat lain; JANGAN ubah customers.assigned_sales_id / entity_id / sales_team tanpa pintu kepemilikan.
 ```
 
 ### warehouses
@@ -2021,6 +2063,18 @@ Key Fields:
   number       string  format: "SO-NNNNN"  (FIELD = "number", BUKAN "order_number")
   customer_id  string  FK → customers.id
   customer_name string SNAPSHOT (denormalized)
+  # PLG Tahap 1 (12 Des 2026) — sales, alamat & cap waktu (audit B §1.1 baris 1):
+  sales_name / sales_team[] / sales_attribution[]  POTRET sales saat pesanan dibuat: sales_attribution = [{sales_id, split}]
+                       (KP-1/KP-6: angka lama tetap milik sales pada waktu itu; pesanan lama tanpa potret diisi skrip `atribusi`)
+  sales_attribution_sumber  string  "isi_awal" = potret diisi belakangan oleh `scripts/pelanggan_rapikan.py` (bukan saat buat)
+  merged_from_customer_id   string  diset SEKALI saat pesanan dipindah karena gabung pelanggan (toko ASAL) — dasar pemilik-pada-tanggal
+                       & belanja pertama per toko asal
+  shipping_address_id  string  SELALU id alamat pelanggan yang dipakai (bukan teks bebas); alamat dipakai pesanan tak bisa dihapus (ALAMAT_DIPAKAI)
+  shipping_address     {recipient_name, phone, city, address,…} POTRET saat buat · customer_city / shipping_city potret kota
+  created_at           cap waktu; tanggal "belanja" = book_date.tanggal_buku(created_at) (WIB)
+  # Definisi BELANJA (satu fungsi: services/customer_activity.saring_belanja / adalah_belanja): status ∉ {cancelled, draft, expired,
+  # rejected}, order_type ≠ "sample", replacement_for_return kosong, pelanggan bukan shared_walk_in.
+  # Pesanan hanya lahir di PT pengelola toko oleh pemegangnya (customer_order_guard), kecuali pengganti retur / pesanan lanjutan.
   items        list    [{product_id, product_name, sku, quantity, unit, price, subtotal,
                           discount_percent, discount_amount, line_total}]
                         (FIELD item = "quantity" & "price"; BUKAN "qty"/"unit_price")
@@ -2914,6 +2968,12 @@ Index:       uq_id (unik) · uq_customer_entity (customer_id, entity_id) UNIK, W
   deposit_balance       titipan pelanggan di PT pasangan (G5-A T1, M1: `customer_deposit_service.saldo_dari`) · store_credit_balance (buku saldo
                         kredit pasangan) · penalty_outstanding (Σ nota denda terbit − terbayar)
   last_payment_at · last_payment_amount   kwitansi tidak-batal terakhir
+  # PLG Tahap 1 — TURUNAN AKTIVITAS (definisi belanja `customer_activity`; ikut `compute`/`rebuild_all`, ikut sidik basi):
+  first_order_at · first_order_id          belanja PERTAMA toko ASAL di PT ini (per toko asal: pesanan hasil gabung dihitung ke toko asalnya)
+  last_order_at · last_order_id · last_order_number   belanja terakhir (pesanan hidup menurut definisi belanja)
+  last_shipped_at                          surat jalan terakhir (join order_id; di luar sidik, andal pada kait SJ + invarian INV-BAL-01)
+  Sidik (fingerprint) mencakup order_type / replacement_for_return / surat jalan agar baris basi terdeteksi.
+  Toko yang belum pernah belanja TIDAK punya baris; pembaca memakai owner_since / created_at.
   stale · stale_reason  refresh gagal (dibetulkan pembaca `get` / job harian) · rebuilt_at · updated_at · created_at
 Ditulis HANYA `customer_balance_service` (`refresh`, `rebuild_all`). Pemicu refresh: fungsi alokasi PK-19 (`_segarkan`,
 `remove_unborn`), simpan/batal kwitansi, deposit, saldo kredit, kait jadwal tagihan, nota denda, rencana cicilan baru.
@@ -4976,6 +5036,21 @@ Key Fields:  id, epc, tag_id, roll_id, sku, product_name, roll_no, device_id, de
 ```
 
 ---
+
+## ADDENDUM — Koleksi berujukan pelanggan yang belum tercatat (PLG Tahap 1, 12 Des 2026; audit `docs/audit/skema-pelanggan-2026-12-11/B` §1.1, butir 15)
+
+> Semuanya merujuk `customers.id` lewat `customer_id` (+ potret `customer_name`). Gabung pelanggan memindahkan semuanya lewat
+> `services/customer_merge_refs.py` (daftar rujukan tunggal; `customer_grade_rules` = satu per pelanggan → digabung/ditolak, bukan acak).
+
+| Collection | Prefix/ID | Penulis utama | Catatan |
+|-----------|-----------|---------------|---------|
+| crm_leads | lead_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Prospek; konversi ke pelanggan lewat pintu `customer_write_service` (kind riwayat `lead`); `customer_id` terisi setelah konversi. |
+| crm_interactions | intx_ | routers/crm_omnichannel.py, services/crm_omnichannel_service.py | Interaksi/percakapan dengan lead atau pelanggan; `customer_id` + `lead_id`. |
+| customer_feedbacks | cf_ | services/customer_feedback_service.py, routers/customer_feedback.py | Umpan balik pelanggan per pesanan; potret `customer_name`, `sales_name` dari SO. |
+| customer_grade_rules | cgr_ | services/sales_p04_service.py, routers/sales_p04.py, services/grade_master_service.py | Aturan grade per pelanggan; TANPA indeks unik dan TANPA `entity_id` (global) — gabung wajib memilih satu aturan. |
+| store_credit_redemptions | scr_ | services/store_credit_service.py | Penukaran saldo kredit toko; `customer_id` + potret nama. |
+| fact_ar_daily | — (tabel fakta) | services/analytics_snapshots.py, services/analytics_engine.py | Potret piutang harian per pelanggan/sales; `sales_id` = pemegang kini (M3 deferred: belum mengikuti O1-6). |
+| logistics_deliveries | — | services/logistics_*.py, routers/documents.py | Pengiriman logistik; `orders[]` memuat id pelanggan bersarang (ikut dipindah gabung). |
 
 ## ADDENDUM — Collections registered during copy+fix session (2026-07-05)
 

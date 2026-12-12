@@ -39,54 +39,74 @@
 ---
 
 ## 2. Model Customer (CRM-lite) — perluasan `customers`
+> **Diperbarui PLG Tahap 1 (12 Des 2026)** — "pelanggan = toko yang jelas". Rancangan: `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md`;
+> hasil: `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1-hasil.md`; kamus field lengkap: `ENTITY_REGISTRY.md` › `customers`.
 ```
-customers (cust_)  [scoped entity_id]
-  EXISTING: name, pic_name, phone, email, type, city, address, npwp, credit_limit, sales_pic, entity_id, addresses[]
-  TAMBAH (CRM-lite):
-  assigned_sales_id   string  FK users (salesperson pemilik) — WAJIB (kunci manajemen)
-  segment             enum    Retail | Wholesale | Distributor | VIP   (KLASIFIKASI saja, bukan harga)
-  tags                list    [string]  (segmentasi bebas)
-  contacts            list    [{name, role, phone, email, is_primary}]  (multi-PIC)
-  addresses           list    [CustomerAddress]  (sudah ada — multi-alamat)
-  lot_policy          enum    prefer_single | strict_single | allow_mixed   (default prefer_single, KN_15)
-  payment_profile     object  (lihat §5)
-  credit              object  {credit_limit, ar_outstanding(derived), overdue_amount(derived),
-                               status: active | warning | blocked}
-  status              enum    active | inactive | blocked
-  notes               text
-  created_by, created_at, updated_at
+customers (cust_)  [scoped entity_id = PT PENGELOLA]
+  name                NAMA TOKO / BRAND (bukan nama orang): wajib ≥ 2 huruf, beda dari pic_name setelah dibakukan
+  name_key            turunan name untuk cari & cek kembar (ditulis satu fungsi, customer_identity)
+  pic_name, phone, email   PIC toko (satu sumber); phone selalu baku 62…; email huruf kecil
+  npwp, npwp_digits   npwp_digits = turunan untuk cek kembar
+  assigned_sales_id   SATU-SATUNYA sumber sales pemilik; ditulis hanya pintu kepemilikan; anggota daftar sales aktif PT pengelola
+  assigned_sales_name cache tampilan · sales_team[] (PIC tim SELALU = assigned_sales_id; pendamping + porsi)
+  owner_since         tanggal kepemilikan sekarang dimulai
+  segment             enum tertutup Retail | Wholesale | Distributor | VIP | Umum   (KLASIFIKASI saja, bukan harga)
+  tags, contacts[] (kontak tambahan), lot_policy, payment_profile, credit (lihat §5)
+  addresses[]         ditulis per alamat; TEPAT SATU alamat utama; city/lokasi tingkat atas turunan dari alamat utama; addresses_rev (CAS)
+  status              enum active | inactive | merged   (blocked lama = active; blokir kredit = profil kredit)
+  kembar_diakui       {alasan, ids, oleh_id, pada} bila disimpan walau ada calon kembar
+  created_by_id, created_by_name, created_at, updated_at
+  USANG: type (→ segment), sales_pic (→ assigned_sales_name), customer_group_id, allocation_policy via PATCH, default_payment_term
   --- DERIVED/LINKED (bukan kolom mentah) ---
-  order_history       ← dari sales_orders (customer_id)
-  document_history    ← dari generated_documents
-  special_price_history ← dari price_approvals (customer_id)
+  customer_owner_history ← riwayat pemilik bertanggal (satu baris terbuka per toko)
+  customer_balances      ← saldo + AKTIVITAS (first_order_at, last_order_at/_id/_number, last_shipped_at)
+  order_history          ← dari sales_orders (customer_id) · document_history ← generated_documents
+  special_price_history  ← dari price_approvals (customer_id)
 ```
 ⚠️ SSOT tunggal `customers`. JANGAN buat `clients`, `crm_customers`, `buyers`.
+
+**Satu pintu tulis.** Buat/ubah pelanggan HANYA lewat `customer_write_service` (impor Excel dan konversi lead juga). Pindah sales / PT /
+tim HANYA lewat `customer_ownership` (tombol **Pindah Sales**; PATCH yang menyentuh sales/PT → `LEWAT_PINDAH_SALES`). Alamat HANYA lewat
+daftar alamat (`LEWAT_ALAMAT`). Aturan diperiksa pada field yang berubah saja — pelanggan lama yang belum rapi tetap bisa disunting.
+
+**Satu definisi "belanja".** Pesanan berstatus di luar {cancelled, draft, expired, rejected}, bukan sampel, bukan pengganti retur, pelanggan
+bukan pelanggan umum; tanggal = tanggal buku WIB dari `created_at` (`customer_activity`). Dipakai kartu pelanggan, top pelanggan,
+Tanya KN "pelanggan tidak aktif", tindak lanjut, profitabilitas, dan "pelanggan baru" (= belanja pertama, KP-3).
 
 ---
 
 ## 3. Customer per-Entitas + Sama Lintas-Entitas + Assigned Sales
-- `customers.entity_id` → **terpisah per entitas** (sudah di ENTITY_SCOPED_COLLECTIONS).
-- Customer **sama** bisa muncul di >1 entitas (record berbeda per entitas). Untuk pandangan gabungan
-  (mis. NPWP sama), opsional `customer_group_id` penghubung. *(open §10-Q3)*
-- **`assigned_sales_id` = kunci kepemilikan data.** Tiap customer punya 1 sales penanggung jawab.
-- **Sales boleh menambah customer sendiri** → otomatis `assigned_sales_id = pembuat` (jadi basis customer sales itu).
-- **Admin/Manager lihat keseluruhan**; **Sales hanya lihat/kelola customer miliknya** (§4).
-- Reassign sales (mis. sales resign) = aksi Admin/Manager (teraudit), histori tetap.
+- `customers.entity_id` = **PT pengelola** toko (terpisah per entitas; sudah di ENTITY_SCOPED_COLLECTIONS). Toko hanya belanja di PT pengelolanya
+  (`BUKAN_PT_PENGELOLA`); piutang lama di PT lama tetap tertagih dan terbaca (akses baca PT lama, `untuk=BACA_PT`).
+- Customer **sama** (HP/NPWP) yang muncul di >1 entitas dicek sebagai calon kembar lintas PT (setelan `pelanggan.hp_kembar`/`npwp_kembar`:
+  biarkan · beri peringatan (bawaan) · tolak). `customer_group_id` DIHENTIKAN (tak pernah dibaca).
+- **`assigned_sales_id` = kunci kepemilikan data.** Tiap toko punya 1 sales pemegang (kosong hanya untuk toko "lepas"/pelanggan umum).
+- **Sales boleh menambah toko sendiri** → pemegang otomatis = pembuat; memilih pemegang lain → `PEMBUAT_PEMEGANG`. Sales hanya boleh
+  membuat pesanan untuk toko yang ia pegang (`TOKO_SALES_LAIN` 403) — sales lain tidak bisa "mengambil" toko.
+- **Admin/Manager lihat keseluruhan**; **Sales hanya lihat/kelola toko miliknya** (§4).
+- **Pindah Sales / PT** (Admin/Manager, alasan ≥ 5 huruf, teraudit) menulis baris `customer_owner_history`. KP-1/KP-6: angka lama (komisi,
+  KPI, capaian, piutang pesanan) tetap di sales pembuat pesanan (potret `sales_attribution`; pesanan tanpa potret memakai pemilik pada
+  tanggal pesanan); sales lama tetap menagih pesanan lamanya (O1-6); sales baru tidak mewarisi angka lama.
+- **Gabung pelanggan** menggabungkan seluruh rujukan (`customer_merge_refs`), titipan, saldo, dan alamat; belanja pertama toko asal
+  dibekukan (`aktivitas_gabung`) sehingga angka "pelanggan baru" bulan lalu tidak berubah (KP-2).
 
 ---
 
 ## 4. Row-Level Scoping (Sales hanya kelola customer sendiri)
 ```
-Role sales    : query customers/sales_orders OTOMATIS difilter assigned_sales_id == current_user.id
-Role manager  : lihat semua sales di entitasnya (+ reassign)
+Role sales    : query customers/sales_orders OTOMATIS difilter assigned_sales_id == current_user.id (atau anggota sales_team)
+Role manager  : lihat semua sales di entitasnya (+ Pindah Sales)
 Role admin    : lihat semua (lintas entitas)
 ```
 - Berlaku ke modul turunan: SO, quotation, AR, reminder, KPI → semua ter-scope ke customer milik sales.
 - Ini **RBAC row-level** (perluasan permission_settings). ⚠️ Pastikan endpoint enforce di backend (bukan hanya UI).
+- Akses per tujuan (`customer_service.can_access_customer(untuk=…)`): `PENGELOLA` (kartu 360, riwayat pemilik) · `BACA_PT` (bacaan tersaring PT:
+  rekening koran, umur piutang, daftar tagih) · `UBAH` (tulis atas nama toko = PT pengelola saja).
 
 ---
 
 ## 5. Pembayaran + Kontrol Kredit
+> PLG Tahap 1: `status = blocked` pada `customers` dihentikan (diperlakukan active); blokir/plafon hanya lewat profil kredit per PT (`customer_credit_profiles`, CR-T1).
 ### 5.1 Payment Profile (di customer, dipakai default saat SO)
 ```
 payment_profile {

@@ -663,6 +663,20 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   ke beban (bawaan masuk nilai kain = perilaku lama). **Kiriman sebagian per kiriman** — `makloon.posting_kiriman_sebagian`
   PT = per kiriman (bawaan ditahan): kiriman GRN langsung jadi roll bernilai (bahan proporsional + jasa) dan tagihan jasa
   per kiriman; kiriman terakhir menyelesaikan sisa. Selisih harga benang di faktur PO tetap ke akun selisih pembelian (O9-7).
+- 2026-12-12 PLG Tahap 1 (**pelanggan = toko jelas**, spec `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md`, hasil
+  `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1-hasil.md`, commit `79dea489..` `[PLG-T1…T14]`, belum di-push/produksi):
+  `customers.name` = nama toko/brand (wajib, ≠ PIC; `name_key`, `phone` baku 62…, `npwp_digits`, status `active|inactive|merged`,
+  segmen tertutup, `type`/`sales_pic`/`customer_group_id` usang). **Satu pintu tulis** `customer_write_service` (form, impor, konversi
+  lead; cek kembar lintas PT, setelan `pelanggan.hp_kembar`/`npwp_kembar`) dan **satu pintu kepemilikan** `customer_ownership`
+  (Pindah Sales/PT + riwayat bertanggal `customer_owner_history`, `owner_since`). Alamat per alamat, tepat satu utama
+  (`customer_addresses`). **Satu definisi belanja** `customer_activity` (turunan di `customer_balances`: belanja pertama/terakhir,
+  kirim terakhir; "pelanggan baru" = belanja pertama; gabung membekukan belanja pertama toko asal). **Atribusi bertanggal**
+  `atribusi_sales` (angka lama tetap milik sales saat itu; piutang per pesanan; sales lama tetap menagih O1-6). **Penjaga pesanan**
+  `customer_order_guard` (hanya di PT pengelola, hanya oleh pemegang: `BUKAN_PT_PENGELOLA`/`TOKO_SALES_LAIN`; pengganti retur &
+  pesanan lanjutan dikecualikan); akses PT lama baca-saja (`can_access_customer(untuk=…)`). Gabung pelanggan menyeluruh
+  (`customer_merge_refs`). Skrip pemilik `scripts/pelanggan_rapikan.py` (--cek/--terapkan, H3) + `scripts/integrity_pelanggan.py`
+  (INV-PLG-01/02). Tahap 2 (kasus tanpa belanja, klaim toko lepas, verifikasi toko, laporan pergerakan) belum dibangun.
+
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.
 - P1: tagihan (invoice) terpisah untuk piutang ongkir customer; SJ potongan baik cutloss masuk alur dispatch logistik (armada/ekspedisi); consolidation/interco_margin masih membaca kode akun tetap; duplikasi D1–D8 (butuh persetujuan).

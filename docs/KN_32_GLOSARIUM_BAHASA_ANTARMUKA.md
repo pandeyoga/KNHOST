@@ -272,7 +272,7 @@ frasa yang persis label menu dikecualikan). Singkatan PO, QC, HPP, RFID tetap.
 
 | Dipakai | Menggantikan |
 |---|---|
-| **PT**; "grup" = semua PT; "Semua PT" · **antar-PT** · **pelanggan** · **pemasok** ("mitra makloon" khusus makloon) · "PO kita" | entitas, badan usaha, perusahaan (badan hukum) · antar entitas · customer, pembeli, toko · supplier, vendor · klien |
+| **PT**; "grup" = semua PT; "Semua PT" · **antar-PT** · **pelanggan** (nama dagangnya boleh berlabel "nama toko / brand", PLG Tahap 1 — "toko" bukan pengganti kata pelanggan untuk orangnya) · **pemasok** ("mitra makloon" khusus makloon) · "PO kita" | entitas, badan usaha, perusahaan (badan hukum) · antar entitas · customer, pembeli · supplier, vendor · klien |
 | **persetujuan / disetujui** · **penyetuju** · **pengaju** | ACC (kecuali nama status tercetak di layar R&D), approval, disahkan · approver · pengusul |
 | **Manajer** · **Admin (Direksi)** saat pertama disebut, lalu "Admin" · **peran** · **bawaan** | manager · Direksi, pemilik, owner · role · default |
 | **toleransi** (selisih yang dimaafkan) · **batas** (angka tertinggi/terendah) · "**mulai** (nilai)" untuk persetujuan | ambang |

@@ -902,6 +902,23 @@ ROUTE STANDALONE (tanpa login)
 
 ---
 
+## PLG Tahap 1 — Pelanggan = toko jelas (12 Des 2026): alamat & Pindah Sales
+
+Tidak ada menu baru; perubahan ada di dalam **CRM & Pelanggan › Pelanggan** (`customers-master` → Pelanggan & CRM) dan layar turunannya:
+- **Form pelanggan** (`CustomerFormModal`): "Nama toko / brand" wajib, terpisah dari "PIC". Sales/PT tidak lagi disunting di form
+  (penunjuk: "Ganti sales lewat tombol Pindah Sales di detail pelanggan"). Calon kembar tampil di dialog `CustomerDuplicateDialog`
+  (pilih lanjut dengan alasan ≥ 5 huruf atau batal). Impor Excel & konversi lead (`LeadConvertDialog`) memakai pintu yang sama.
+- **Daftar alamat pelanggan** (di kartu/detail pelanggan, `routers/customer_addresses.py`): tambah, ubah, hapus, jadikan utama —
+  tepat satu alamat utama; alamat yang dipakai pesanan tidak bisa dihapus. Alamat tidak lagi disunting lewat PATCH pelanggan.
+- **Pindah Sales** (`customer-360-reassign` di `Customer360Panel`; juga **Admin Sales** › meja aksi `AssignSalesDialog`; seluler
+  `MobileSalesAdminDesk`): pilih sales (daftar sales aktif PT pengelola) + PT tujuan + alasan ≥ 5 huruf; menulis riwayat pemilik.
+  Riwayat pemilik tampil di kartu 360 (`GET /customers/{id}/owner-history`).
+- **Master Data › Pelanggan** (`AdminView` → `useMasterCustomers`): daftar berhalaman, memuat pelanggan nonaktif (tombol Aktifkan/Nonaktifkan);
+  pelanggan `merged` tidak tampil.
+- **Pengaturan › Penjualan › Data pelanggan**: `pelanggan.hp_kembar`, `pelanggan.npwp_kembar` (Biarkan / Beri peringatan / Tolak).
+
+---
+
 **Maintained by:** Development Team  
 **Review Cycle:** Per major feature release  
 **Next Review:** Setelah Phase 4 (Tier 1 ERP modules)  

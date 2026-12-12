@@ -1,0 +1,155 @@
+# Hasil — Pelanggan = toko jelas, Tahap 1 (fondasi skema)
+
+Rencana: `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1.md` · Spec: `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md`
+(disetujui pemilik 11 Des 2026) · Dikerjakan 12 Des 2026 langsung di `main` (`79dea489..ac51bd9d` + commit dokumen ini),
+**belum di-push, belum di produksi**. Yang merah ditulis merah.
+
+## 1. Ringkasan untuk pemilik
+
+* Tahap 1 selesai di kode: satu catatan per toko dengan nama toko/brand yang diperiksa, satu pintu tulis, satu pintu kepemilikan
+  bertanggal, satu definisi "belanja", angka per sales memakai potret pesanan, toko hanya dipesan di PT pengelola oleh pemegangnya,
+  dan gabung pelanggan yang menyeluruh. Tahap 2 (kasus tanpa belanja, klaim toko lepas, verifikasi toko, laporan pergerakan) belum dibangun.
+* **Uji penuh `tests_mem`: tidak ada kegagalan baru** (29 merah, semuanya merah juga di kode sebelum rencana). Jest: hijau.
+* **Gate `--quick`: 3 pelanggaran baru akibat rencana ini (merah)** — daftar dan lokasinya di §4; belum diperbaiki (di luar tugas dokumen).
+* **Uji lingkungan A (HTTP ke dev): 59 tes baru gagal, hampir semuanya karena aturan baru "hanya pemegang yang boleh memesan"
+  (`TOKO_SALES_LAIN`)** — fixture tes perlu diperbaiki, aturannya tidak (§6).
+* Sebelum deploy: pemilik menjalankan skrip perapian (§7). **Jangan memindah sales secara massal sebelum skrip dijalankan.**
+
+## 2. Commit per tugas
+
+| Tugas | Isi | Commit |
+|---|---|---|
+| T0 | Spec + rencana + garis dasar (pengendali) | `79dea489` |
+| T1 | Aturan identitas & status (`customer_identity`) | `6414f227` |
+| T2 | Pintu kepemilikan + `customer_owner_history` | `90ba6110`, perbaikan `6fed1fdb` |
+| T3 | Alamat per alamat, tepat satu utama (`customer_addresses`) | `19a423d7`, perbaikan `172f8ed3` |
+| T4 | Pintu tulis tunggal, cek kembar lintas PT (`customer_write_service`) | `723eb16e`, perbaikan `bdafd16c` |
+| T5 | Impor & konversi lead lewat pintu pelanggan | `1a742943`, perbaikan `f9ba4def` |
+| T6 | Satu definisi belanja + turunan aktivitas di `customer_balances` | `bc812ec4`, perbaikan `9df1bb89` |
+| T7 | Kartu, top pelanggan, Tanya KN, tindak lanjut, profitabilitas memakai definisi belanja | `f52b7226` |
+| T8 | Atribusi bertanggal (`atribusi_sales`) | `f9cddaeb` |
+| T9 | Piutang per sales per pesanan (KP-6) + pelanggan baru = belanja pertama (KP-3) | `8ce0972d`, perbaikan `d2c50975` |
+| T10 | Penjaga pesanan (PT pengelola & pemegang), akses PT lama baca-saja | `69808bce`, `94a4c802`, perbaikan `97678778` |
+| T11 | Status pelanggan konsisten (pemilih, daftar, antrean, pihak jurnal, Nonaktifkan) | `dce3a461`, perbaikan `195b68c2`, `4d410dd6` |
+| T12 | Gabung pelanggan menyeluruh | `e0b01430`, perbaikan `9098100b`, `ae9d5f0e`, `5a818c63` |
+| T13 | Skrip perapian data (`pelanggan_rapikan.py`, H3) | `14e2c904`, perbaikan `ac51bd9d` |
+| T14 | Dokumen + hasil (berkas ini) | `[PLG-T14] Dokumen + hasil Tahap 1 pelanggan/toko` |
+
+Modul baru: `customer_identity`, `customer_write_service`, `customer_ownership`, `routers/customer_addresses`,
+`customer_import_service`, `customer_activity`, `atribusi_sales`, `customer_order_guard`, `customer_merge_refs`,
+`config_catalog_pelanggan`, `scripts/pelanggan_rapikan.py`, `scripts/integrity_pelanggan.py`.
+
+## 3. Hasil uji (pohon akhir `ac51bd9d`)
+
+| Uji | Hasil |
+|---|---|
+| `tests_mem` penuh (`-n 0`, kontainer `kn-plg-uji`) | **5613 lulus, 29 gagal**, 3 dilewati, 3 xfail (42 mnt 50 dtk). Semua 29 **juga gagal pada kode sebelum rencana** (`79dea489`): 28 diulang berkelompok di salinan `79dea489` (28 gagal), 1 (`test_G4E_T6…lewat_tenggat…`) diulang sendiri di kedua pohon (sama-sama `43 == 1`). **Kegagalan baru dari rencana: 0.** |
+| Jest `crm\|sales/mobile\|pos\|admin\|hooks` | 16 suite, 99 tes. Putaran penuh: 96 lulus, 3 gagal (`customerReassign` 1 + `LeadsPipeline` 2) — **kehabisan waktu 5 dtk karena beban** (tes_mem + gate + jest berjalan bersamaan; 90–115 dtk per suite; kegagalan ke-2 `LeadsPipeline` turunan dari yang pertama). Diulang sendiri: 2 suite, **6/6 lulus**. Tidak ada suite yang gagal dimuat (`cmdk`/`@radix-ui` tidak bermasalah kali ini). |
+| `verify_data_integrity --only INV-PLG,INV-BAL` (DB dev, baca-saja) | INV-PLG-01 PASS, INV-PLG-02 PASS (15 pelanggan), INV-BAL-01 PASS (22 saldo = hitung ulang) + **WARN: 22 saldo basi** (sidik format baru sesudah T6; disegarkan saat dibaca / langkah `aktivitas`), INV-BAL-02 PASS. 4 PASS · 0 FAIL · 1 WARN. |
+| `verify_contract.py --all` | **CONTRACT OK**; tidak ada `[INFO] Koleksi tidak dikenal` untuk koleksi rencana ini; `customer_owner_history` ada di `CANONICAL_COLLECTIONS`. |
+
+## 4. Gate statik `bash scripts/gate.sh --quick` (721 dtk)
+
+Log mentah dan kuitansi tidak di-commit (kuitansi `memory/GATE_RECEIPT.md` dikembalikan; dihasilkan ulang tiap gate).
+
+* Pembanding status (`docs/reviews/2026-11-13/garis-dasar/bandingkan_gate.py`): FAIL 19 vs garis dasar 16; "lebih merah" 6:
+  - `guard:list_export` dan `guard:role_gate_api` — **nyata, dari rencana ini** (di bawah);
+  - `guard:modal_dismiss`, `guard:knselect_contract`, `guard:access_catalog_nav SELF-TEST` — **artefak lingkungan**
+    (`OSError: Cannot allocate memory` di bind-mount 9p karena tiga pekerjaan berat berjalan bersamaan); dijalankan ulang satu-satu: **hijau**;
+  - `guard:codebase_map SELF-TEST` — artefak lingkungan: `gen_codebase_map.py --stdout` di kontainer backend butuh `git` yang tidak terpasang
+    (`FileNotFoundError: 'git'`). Guard `codebase_map` (INV-DOC-01) sendiri PASS.
+  - Gate yang gagal dengan `Cannot allocate memory` juga: `validate_compliance` dan `guard:create_modal` — dijalankan ulang satu-satu, hasilnya sama
+    dengan garis dasar (satu-satunya merah `validate_compliance`: `kb3Opname.test.js` 819 baris; `create_modal`: 4 pelanggaran lama
+    `VariantMedia`, `ReturnExceptionsPanel`, `JournalDetailModal`, `AddFabricTypeInline`).
+* Pembanding pelanggaran (`bandingkan_pelanggaran_gate.py`): **HASIL: ADA PELANGGARAN BARU — 3 (merah)**:
+  1. `guard:entity_label` — `frontend/src/features/crm/customerReassign.js:31` "mencetak `entity_id` MENTAH ke layar" (T2, `90ba6110`;
+     baris `...(to_entity_id ? { to_entity_id } : {})` — kemungkinan positif palsu pola, perlu dilihat penjaga);
+  2. `guard:list_export` — `features/admin/AdminView.jsx` memasang `<PaginationBar>` tanpa `exportConfig` (T11, `4d410dd6`: daftar Master Data
+     pelanggan berhalaman tetapi tidak bisa diunduh);
+  3. `guard:role_gate_api` — `backend/services/customer_import_service.py`: berkas BARU memutuskan dari nama/kategori peran (T5, `1a742943`).
+  Sisanya (`to_list_bound`, `auth_coverage`, `numeric_bounds`, `config_wiring`, `ref_unlink`, `audit_i18n_id`, `ux_audit`, `warehouse_scope`) sama atau lebih baik dari garis dasar.
+  `role_gate_api` juga mencatat turun di `routers/customers.py` (1 → 0) dan `admin.py` (2 → 1).
+* **Tidak diperbaiki di tugas ini** (kode produk). Masuk gelombang perbaikan akhir.
+
+## 5. Ruling yang diambil selama pelaksanaan (ledger `.superpowers/sdd/2026-12-11-pelanggan-toko-tahap1/progress.md`)
+
+* R1 tanda anyio per tes async · R2 `pindah_pengelola` pada toko tanpa riwayat lebih dulu menulis baris `isi_awal` pemegang lama ·
+  R3 `pemilik_pada` sebelum baris pertama = baris paling awal · R4 form sunting membuang `city`/lokasi dari PATCH · R5 `CustomerAddressPatch` di `schemas_crm.py`.
+* T2: tulis riwayat terikat CAS (tutup hanya baris yang diharapkan; rekonsiliasi pada `DuplicateKeyError`); balapan boleh 200/409 asal akhir konsisten.
+* T4: batas 20 cocokan dan CAS ubah pelanggan dinaikkan jadi Important (melanggar "Tolak" dan invarian PIC tim); PATCH pelanggan `merged` → 409.
+* T5: dry-run memeriksa baca-saja semua aturan yang bisa dicek tanpa tulis; pemeriksaan lokasi/pajak hanya "perkiraan".
+* T6: `last_shipped_at` di luar sidik (andalkan kait surat jalan + invarian); pengganti retur ikut tersegarkan; `PLG2_INDEKS` di `test_PK14` (belakangan tidak perlu — 49 = 49).
+* T8: kueri KPI/komisi memuat juga toko yang dulu dipegang; mode `pemilik_pelanggan`: baris fakta yang punya pesanan memakai pemilik pada **tanggal pesanan**.
+* T9: daftar/papan tagih beranda = O1-6 dengan sisa penuh per pesanan; angka piutang KPI/capaian tetap porsi atribusi (diterangkan di laporan T9).
+* T10: pengganti retur, konversi pesanan khusus yang sudah disetujui, dan pengajuan harga atas pesanan yang ada = **pesanan lanjutan** (tidak ditolak, anti-sasaran);
+  akses PT lama hanya BACA (kartu 360 butuh PT pengelola; akses dokumen = pesanan hidup di PT pengguna atau saldo bukan nol); redesign pesanan khusus = pesanan baru → penjaga penuh.
+* T11: umpan dasbor tetap tersaring untuk pemilih; Master Data memuat daftarnya sendiri (`GET /api/customers`, berhalaman, termasuk nonaktif).
+* T12: pelanggan baru dihitung per **toko asal** (gabung tidak mengubah angka bulan lalu, KP-2); pesanan hasil gabung tanpa potret memakai riwayat toko asal
+  (`merged_from_customer_id`); gabung yang gagal di tengah menyimpan tujuan tertunda (ulang wajib ke tujuan sama); titipan dipindah 3 langkah CAS idempoten.
+* T13: segmen "Umum" kapital tetap Umum, "umum" kecil → Retail; indeks usang dibuang menurut kunci (di dev bernama `kn_customer_group_id_1`, `kn_code_1`);
+  `created_by` dibuang sesudah dikonversi; langkah `riwayat` untuk pelanggan `merged` menulis baris tertutup.
+
+## 6. Risiko yang diukur: tes lingkungan A (HTTP ke dev) yang membuat pesanan
+
+Metode: 100 berkas `backend/tests/test_*.py` yang memuat `sales-orders` dan memanggil `.post(` dijalankan pada backend dev yang di-restart (HEAD),
+1218 butir tes, **12 mnt 35 dtk**; lalu **garis dasar** yang sama dijalankan terhadap kode `79dea489` (kontainer sementara, DB dev yang sama, *sesudah* putaran HEAD
+sehingga keadaan DB sudah dipakai putaran pertama) — 11 mnt 54 dtk. (Catatan teknis: menjalankan dari bind-mount Windows macet di `p9_client_rpc`; berkas uji
+disalin ke dalam kontainer.)
+
+| | HEAD | Garis dasar `79dea489` |
+|---|---:|---:|
+| Lulus | 772 | 815 |
+| Gagal | 286 | 242 |
+| Galat (setup) | 108 | 110 |
+| Dilewati | 54 | 53 |
+
+Banding per butir: **59 gagal baru**, 17 sembuh (kemungkinan keadaan DB), 333 gagal di keduanya (lingkungan: antara lain 91 galat login `salesN` karena sandi akun lama, `pymongo`
+tak bisa sambung `localhost`, produk/pelanggan data acuan tidak ada — **tidak terkait rencana ini**).
+
+| Penyebab 59 gagal baru | Jumlah | Berkas |
+|---|---:|---|
+| `TOKO_SALES_LAIN` (403) tertulis langsung | 29 | `test_iter_so_override` 9, `test_f10_cbd_dp_dispatch_gate` 4, `test_f09_resubmit_after_reject` 4, `test_f05_cut_child_allocation` 2, `test_f06_pod_closes_so` 2, `test_f09_baris_dihapus` 2, `test_iter23_sample_and_designer` 2, `test_iter275_g1_admin_sales_audit` AlurA 2 + AlurB 1, `test_l06_sample_kind_l08_returns_hub` 1 |
+| `KEMUNGKINAN_KEMBAR` (409) | 1 | `test_iter320_mobile_amendments_customers` (tes membuat pelanggan dengan HP/nama yang sudah ada) |
+| Turunan dari pembuatan pesanan yang ditolak (`KeyError: 'so_a'/'so_b'/'so_c'`, status 403 sebelum validasi 400, "prior test failed") | 25 | `test_iter275_g1_admin_sales_audit` AlurA 7, AlurB 7, AlurC 7; `test_iter23_sample_and_designer` 4 |
+| Belum bisa dipastikan (kemungkinan keadaan DB/urutan, bukan aturan baru) | 4 | `test_decisions_d4_http` 2 (antrean verifikasi kosong; KPI ≠ aging per sales), `test_fb02_logistics::test_list_deliveries`, `test_iter270_reallocate_extra` |
+| `BUKAN_PT_PENGELOLA`, `SALES_BUKAN_DAFTAR`, `LEWAT_*`, `FIELD_USANG`, `NAMA_*` | 0 baru | (`SALES_BUKAN_DAFTAR` muncul 1× di `TestScenarioA_InterCoAndPR` tetapi gagal juga di garis dasar) |
+
+Kesimpulan: dampak ke tes ≈ **55 dari 59 butir** (10 berkas) dan **semuanya bentuknya sama** — fixture membuat toko sebagai admin lalu memesan sebagai akun `sales` seed yang bukan pemegang.
+Sesuai spec §6.3, **perbaiki tes, bukan aturan** (buat toko dengan sales itu / pakai pemegangnya). Daftar berkas ada di atas; tidak diperbaiki di tugas ini.
+Temuan produk terkait (butuh keputusan pemilik): pesan 403 untuk toko **tanpa pemegang** berbunyi "dipegang -" dan sales mana pun diblokir memesan toko "lepas"
+(di dev: `CUST-0001`…`0003`, tanpa pemegang — dan dipakai fixture `test_f09_resubmit…`). Tahap 2 (klaim toko lepas) belum ada; apakah sales boleh memesan toko lepas sampai itu?
+
+## 7. Langkah pemilik sebelum deploy
+
+1. Cadangkan DB produksi (`backup.sh`), jalankan `update.sh` hanya atas izin per tindakan. **Jangan menjalankan skrip apa pun di produksi tanpa izin pemilik (H3).**
+2. Di produksi, **sebelum ada pindah sales massal**: `python scripts/pelanggan_rapikan.py --cek` (baca-saja; simpan `--json`), baca laporan, lalu `--terapkan`.
+   Urutan tetap di skrip (apa pun urutan `--langkah`): **`atribusi` → `riwayat` → `gabung_beku` → `aktivitas` → `kunci` → `segmen` → `pembuat` → `usang` → `laporan`.**
+   (Ringkasan tugas menyebut `aktivitas` sebelum `gabung_beku`; skrip memakai urutan di atas karena `aktivitas` membaca bekuan gabung. Idempoten: putaran kedua = 0 diubah.)
+   - `atribusi` membekukan sales pada pesanan lama (sumber `isi_awal`) — inilah yang menjaga angka lama tetap milik sales saat itu begitu toko dipindah;
+   - `riwayat` menulis baris `isi_awal` untuk pemegang & PT kini; `aktivitas` membangun ulang belanja pertama/terakhir.
+3. Baca bagian `laporan` (tidak menulis): calon kembar nama/HP/NPWP, toko tanpa pemegang, nama toko tidak sah, **KP-5** (pesanan hidup 90 hari di PT ≠ PT pengelola).
+4. Putuskan perapian manual: toko kembar, toko tanpa pemegang, nama yang sama dengan PIC.
+5. Cek ulang `verify_data_integrity --only INV-PLG,INV-BAL` sesudahnya (INV-BAL basi akan hilang sesudah `aktivitas`).
+
+**Dampak KP-5 (dev, `--cek` T13):** 0 pesanan hidup 90 hari di PT bukan pengelola; kembar nama/HP/NPWP 0; tanpa pemegang 3 (`CUST-0001`…`0003`); nama tidak sah 0.
+Angka produksi belum ada — dijalankan pemilik. Hasil dev `--cek`: riwayat 15, aktivitas 22 pasangan, kunci/segmen/pembuat 15, usang 14 + 2 indeks `kn_*`; atribusi 0 diubah (2 pesanan uji "Tanpa sales" dilewati).
+
+## 8. Catatan yang layak perhatian pemilik (ditunda; lengkap di ledger)
+
+* **Kandidat wajib di tinjauan akhir:** `reporting.top_customers` `KeyError` → 500 bila `customer_id` kosong (T7 M1); teks kartu "N batal tidak dihitung" keliru karena
+  `cancelled_orders` kini menghitung draf/ditolak/sampel/pengganti (T7 M2); `customer_aging_detail` multi-PT membaca `credit_limit` PT pengelola walau di luar cakupan — bocor 1 angka
+  (T10); pengingat jatuh tempo & `fact_ar_daily.sales_id` ke pemegang kini, bertentangan O1-6 (T10 M3); `sales_kpi` menghitung pelanggan baru se-PT tiap panggilan (T9 M1, kinerja).
+* Gabung: `merge_lock` basi tanpa TTL ("sedang digabung" sampai dilepas manual); nilai beku `aktivitas_gabung` di luar rebuild/invarian dan basi bila pesanan sumber dibatalkan;
+  gabung berantai A→B→C tampil satu tingkat; indeks unik `uq_owner_history_open` hanya diuji pada mongomock (belum pada Mongo asli).
+* Kepemilikan: dua pindah beruntun dalam milidetik pada toko tanpa riwayat bisa menukar urutan baris riwayat (T2 M8); POST alamat menerima `id` dari klien (T3 M1);
+  `data_hygiene_service.py:199` menulis larik alamat tanpa `addresses_rev`.
+* Tulis: pembuatan pelanggan bersamaan bisa lolos cek kembar (T4 M9); skrip perapian langkah agregat tanpa isolasi galat per dokumen (T13).
+* Lingkungan uji: gate `--quick` di kontainer backend bergantung pada `git` (tidak terpasang) untuk `codebase_map SELF-TEST`, dan membaca 9p sehingga `ENOMEM` bila berjalan bersamaan
+  dengan uji lain — jalankan gate sendirian.
+* Dokumen: `docs/reviews/**` dan `docs/pelatihan/**` tidak disentuh.
+
+## 9. Dokumen yang diperbarui di Tahap 1
+
+`ENTITY_REGISTRY.md` (blok `customers`, `customer_owner_history`, field sales/alamat/cap waktu di `sales_orders`, turunan aktivitas `customer_balances`,
+tujuh koleksi perujuk), `docs/KN_17_SALES_FORCE_CRM.md` §2–§5, `docs/KN_13_NAVIGATION_MAP.md`, `docs/KN_32_GLOSARIUM_BAHASA_ANTARMUKA.md`,
+`CODEBASE_MAP.md` (dibangkitkan ulang oleh `scripts/gen_codebase_map.py`), `memory/PRD.md`, `SESSION_HANDOFF.md`, `memory/SESSION_HANDOFF.md`, `scripts/INDEX.md` (T13).
