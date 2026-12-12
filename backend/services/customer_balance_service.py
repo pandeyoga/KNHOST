@@ -149,10 +149,12 @@ async def sidik(customer_id: str, entity_id: str) -> str:
     h = hashlib.sha1()
     async for o in db.sales_orders.find({"customer_id": customer_id, "entity_id": entity_id},
                                         {"_id": 0, "id": 1, "updated_at": 1, "created_at": 1, "status": 1,
-                                         "paid_total": 1, "grand_total": 1, "payment_status": 1}).sort("id", 1):
+                                         "paid_total": 1, "grand_total": 1, "payment_status": 1, "order_type": 1,
+                                         "replacement_for_return": 1}).sort("id", 1):
         ids.append(o["id"])
         h.update(f"{o['id']}:{o.get('updated_at') or o.get('created_at')}:{o.get('status')}:{o.get('paid_total')}:"
-                 f"{o.get('grand_total')}:{o.get('payment_status')};".encode())
+                 f"{o.get('grand_total')}:{o.get('payment_status')}:{o.get('order_type')}:"
+                 f"{bool(o.get('replacement_for_return'))};".encode())   # PLG-T6 — masukan definisi belanja
     terakhir = h.hexdigest()[:16]
     nj = 0
     for i in range(0, len(ids), rb.KELOMPOK):
@@ -160,11 +162,18 @@ async def sidik(customer_id: str, entity_id: str) -> str:
         nj += await db.journal_entries.count_documents({"status": {"$ne": "void"}, "$or": [
             {"source_type": {"$in": list(_JURNAL_PESANAN)}, "ref.order_id": {"$in": grup}},
             {"source_type": "sales_order", "source_id": {"$in": grup}}]})
+    # PLG-T6 — masukan `last_shipped_at`: banyak + surat jalan terbaru atas pesanan pasangan ini
+    nsj, sj_akhir = 0, ""
+    for i in range(0, len(ids), rb.KELOMPOK):
+        saring = {"order_id": {"$in": ids[i:i + rb.KELOMPOK]}}
+        nsj += await db.shipments.count_documents(saring)
+        async for s in db.shipments.find(saring, {"_id": 0, "created_at": 1}).sort("created_at", -1).limit(1):
+            sj_akhir = max(sj_akhir, str(s.get("created_at") or ""))
     nk = await db.ar_receipts.count_documents({"customer_id": customer_id, "entity_id": entity_id,
                                                "status": {"$ne": "void"}})
     nd = await db.penalties.count_documents({"customer_id": customer_id, "entity_id": entity_id,
                                              "status": {"$in": ["issued", "adjusted", "paid", "waived"]}})
-    return f"{len(ids)}|{terakhir}|{nj}|{nk}|{nd}"
+    return f"{len(ids)}|{terakhir}|{nj}|{nk}|{nd}|{nsj}|{sj_akhir}"
 
 
 def _beda(a: Dict[str, Any], b: Optional[Dict[str, Any]]) -> List[str]:

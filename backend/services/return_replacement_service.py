@@ -159,6 +159,8 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
     await db.price_approvals.update_many({"id": {"$in": approvals}}, {"$set": {"so_id": so_id}})
     link = {"return_id": ret["id"], "return_number": ret.get("number", ""), "obligation": list(obl.values())}
     await db.sales_orders.update_one({"id": so_id}, {"$set": {"replacement_for_return": link}})
+    from services.customer_activity import segarkan_pesanan   # PLG-T6 — pengganti retur bukan belanja
+    await segarkan_pesanan(so_id)
     so_doc = await db.sales_orders.find_one({"id": so_id}, {"_id": 0}) or so
     applied = await _apply_credit(ret, so_doc, actor)
     summary = _summary(list(obl.values()), so_doc, applied)

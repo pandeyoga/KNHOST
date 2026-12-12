@@ -69,6 +69,18 @@ async def hitung_aktivitas(customer_id: str, entity_id: str) -> Dict[str, str]:
             "last_order_number": akhir.get("number") or "", "last_shipped_at": kirim}
 
 
+async def segarkan_pesanan(order_id: str) -> None:
+    """Segarkan saldo/aktivitas pasangan pesanan itu (kait tambahan: tautan pengganti retur, surat jalan terbit).
+    Tidak pernah melempar."""
+    try:
+        o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "customer_id": 1, "entity_id": 1})
+        if o and o.get("customer_id") and o.get("entity_id"):
+            from services import customer_balance_service as _cbs
+            await _cbs.refresh_safe(o["customer_id"], o["entity_id"])
+    except Exception:  # noqa: BLE001
+        pass
+
+
 async def aktivitas_toko(customer_ids: Iterable[str]) -> Dict[str, Dict[str, str]]:
     """Aktivitas tingkat toko (lintas PT) dari baris `customer_balances` tersimpan, TANPA hitung ulang: belanja pertama =
     terkecil, terakhir dan kirim terakhir = terbesar. Pelanggan tanpa baris/aktivitas → semua `""`."""

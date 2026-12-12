@@ -171,10 +171,24 @@ async def test_PLG6_U7_invarian(p, db):
     ip = importlib.import_module("integrity_pelanggan")
     bersih = await ip.periksa_pelanggan(db)
     cus = await pelanggan(db, nama="Toko U7 PLG6", sales_id="usr_a")
-    # indeks unik satu-baris-terbuka (Task 2) dicabut agar pelanggaran bisa disisip paksa — jaring kedua INV-PLG-01
-    for nama_idx, info in (await db.customer_owner_history.index_information()).items():
-        if info.get("unique") and nama_idx != "_id_":
-            await db.customer_owner_history.drop_index(nama_idx)
+    # indeks unik satu-baris-terbuka (Task 2) dicabut agar pelanggaran bisa disisip paksa — jaring kedua INV-PLG-01;
+    # DIPULIHKAN di `finally` supaya uji lain dalam sesi yang sama tidak terpengaruh
+    dicabut = {n: i for n, i in (await db.customer_owner_history.index_information()).items()
+               if i.get("unique") and n != "_id_"}
+    for n in dicabut:
+        await db.customer_owner_history.drop_index(n)
+    try:
+        await _invarian_plg(db, ip, cus, bersih)
+    finally:
+        await db.customer_owner_history.delete_many({"customer_id": cus["id"]})
+        for n, i in dicabut.items():
+            ekstra = {k: i[k] for k in ("partialFilterExpression", "sparse") if k in i}
+            await db.customer_owner_history.create_index(i["key"], name=n, unique=True, **ekstra)
+    vdi = importlib.import_module("verify_data_integrity")
+    assert any(k == "pelanggan" and "INV-PLG" in prefix for k, _f, _d, prefix in vdi._layer_registry())
+
+
+async def _invarian_plg(db, ip, cus, bersih):
     for sid in ("usr_a", "usr_b"):
         await db.customer_owner_history.insert_one({"id": _uid("coh"), "customer_id": cus["id"], "entity_id": KSC,
                                                     "sales_id": sid, "terbuka": True, "kind": "buat",
@@ -190,6 +204,48 @@ async def test_PLG6_U7_invarian(p, db):
     await db.customers.update_one({"id": cus["id"]}, {"$set": {"assigned_sales_id": "usr_a"}})
     r = await ip.periksa_pelanggan(db)
     assert not any(cus["id"] in x for x in r["plg01"] + r["plg02"])
-    # lapisan terdaftar di gerbang
-    vdi = importlib.import_module("verify_data_integrity")
-    assert any(k == "pelanggan" and "INV-PLG" in prefix for k, _f, _d, prefix in vdi._layer_registry())
+
+
+async def test_PLG6_U8_pengganti_retur_ditautkan_sesudah_dibuat(db):
+    """Pesanan pengganti dibuat (kait `create_order` menyegarkan: ia tampak belanja), LALU tautan `replacement_for_return`
+    ditulis tanpa refresh. Sidik kini memuat bendera itu → baris basi terdeteksi (WARN, bukan merah) dan `get` menghitung
+    ulang; `segarkan_pesanan` (dipanggil `return_replacement_service.create` sesudah tautan) membetulkan baris tersimpan."""
+    from services import customer_activity as ca
+    from services import customer_balance_service as cbs
+    cus = await pelanggan(db, nama="Toko U8 PLG6")
+    asal = await pesanan(db, cus, status="confirmed", created_at="2026-10-01")
+    peng = await pesanan(db, cus, status="confirmed", created_at="2026-11-15")
+    await cbs.refresh(cus["id"], KSC)
+    row = await db.customer_balances.find_one({"customer_id": cus["id"], "entity_id": KSC})
+    assert row["last_order_id"] == peng["id"]   # belum bertaut: dihitung belanja
+    await db.sales_orders.update_one({"id": peng["id"]}, {"$set": {"replacement_for_return": {"return_id": "ret_u8"}}})
+    st = await cbs.verify_stored()
+    assert (cus["id"], KSC) in [tuple(x) for x in st["stale"]] and st["bad"] == []   # sidik berubah, bukan merah
+    assert (await cbs.get(cus["id"], KSC))["last_order_id"] == asal["id"]
+    # jalur kait: tautan ditulis lalu `segarkan_pesanan`
+    await db.customer_balances.update_one({"customer_id": cus["id"], "entity_id": KSC},
+                                          {"$set": {"last_order_id": peng["id"], "last_order_at": "2026-11-15"}})
+    await ca.segarkan_pesanan(peng["id"])
+    row = await db.customer_balances.find_one({"customer_id": cus["id"], "entity_id": KSC})
+    assert row["last_order_id"] == asal["id"] and row["last_order_at"] == "2026-10-01"
+    assert (await cbs.verify_stored())["bad"] == []
+
+
+async def test_PLG6_U9_surat_jalan_tanpa_refresh_terdeteksi(db):
+    """Surat jalan terbit tetapi `sync_order` kembali lebih awal (rencana cicilan manual / jadwal void) sehingga tak ada
+    refresh. Sidik kini memuat banyak + surat jalan terbaru → baris basi terdeteksi, `get` menghitung ulang; kait
+    `segarkan_pesanan` di `dispatch_task` memperbarui `last_shipped_at` tersimpan."""
+    from services import customer_activity as ca
+    from services import customer_balance_service as cbs
+    cus = await pelanggan(db, nama="Toko U9 PLG6")
+    so = await pesanan(db, cus, status="confirmed", created_at="2026-10-01")
+    await cbs.refresh(cus["id"], KSC)
+    assert (await db.customer_balances.find_one({"customer_id": cus["id"], "entity_id": KSC}))["last_shipped_at"] == ""
+    await _sj(db, so["id"], KSC, "2026-10-09")
+    st = await cbs.verify_stored()
+    assert (cus["id"], KSC) in [tuple(x) for x in st["stale"]] and st["bad"] == []
+    assert (await cbs.get(cus["id"], KSC))["last_shipped_at"] == "2026-10-09"
+    await _sj(db, so["id"], KSC, "2026-10-20")
+    await ca.segarkan_pesanan(so["id"])
+    assert (await db.customer_balances.find_one({"customer_id": cus["id"], "entity_id": KSC}))["last_shipped_at"] == "2026-10-20"
+    assert (await cbs.verify_stored())["bad"] == []
