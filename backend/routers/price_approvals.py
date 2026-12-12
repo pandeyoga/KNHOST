@@ -246,6 +246,10 @@ async def create_price_approval(payload: PriceApprovalCreate, request: Request) 
     if req_price <= 0:
         raise HTTPException(status_code=400, detail="Harga khusus harus lebih dari 0")
     entity_id = await _resolve_entity(payload.entity_id, customer)
+    # PLG-T10 (KP-5) — penjaga pesanan; pengajuan untuk pesanan yang SUDAH ADA (`so_id`) = lanjutan pesanan itu.
+    from services.customer_order_guard import periksa_pelanggan_pesanan, pesanan_berjalan
+    await periksa_pelanggan_pesanan(customer, user, entity_id,
+                                    pengganti_retur=await pesanan_berjalan(payload.so_id, customer["id"], entity_id))
     # §3-B keputusan pemilik: bukti (chat) WAJIB saat submit. `submit_now` tidak bisa
     # membawa lampiran (butuh id) → jalur sah: buat draft → unggah bukti → /submit.
     if payload.submit_now and EVIDENCE_REQUIRED:

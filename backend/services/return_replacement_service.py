@@ -151,14 +151,19 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
                                # Cek UI UAT v3 (S15) — SO asal "ambil sendiri": pengganti dulu gagal (tanggal ambil kosong).
                                pickup_date=(datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat() if method == "ambil" else "",
                                payment_term_code=term)
+    # PLG-T10 (KP-5, Review Focus 2) — pengganti = LANJUTAN pesanan asal: penjaga pesanan tidak memeriksa PT pengelola
+    # dan pemegang toko (toko yang sudah pindah PT/sales tetap mendapat penggantinya di PT pesanan asal).
+    from services.customer_order_guard import PENGGANTI_RETUR, pesanan_lanjutan
     try:
-        so = await create_order(payload, request)
+        with pesanan_lanjutan(PENGGANTI_RETUR):
+            so = await create_order(payload, request)
     finally:   # harga khusus sekali pakai: tak bisa dipakai SO lain
         await db.price_approvals.update_many({"id": {"$in": approvals}}, {"$set": {"scope": "order", "valid_until": now_iso()}})
     so_id = so.get("id")
     await db.price_approvals.update_many({"id": {"$in": approvals}}, {"$set": {"so_id": so_id}})
     link = {"return_id": ret["id"], "return_number": ret.get("number", ""), "obligation": list(obl.values())}
-    await db.sales_orders.update_one({"id": so_id}, {"$set": {"replacement_for_return": link}})
+    await db.sales_orders.update_one({"id": so_id}, {"$set": {"replacement_for_return": link,
+                                                              **await _pemilik_asal(order)}})
     from services.customer_activity import segarkan_pesanan   # PLG-T6 — pengganti retur bukan belanja
     await segarkan_pesanan(so_id)
     so_doc = await db.sales_orders.find_one({"id": so_id}, {"_id": 0}) or so
@@ -177,6 +182,20 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
     from services import doc_refs_service as refs
     await refs.safe_link(("sales_order", so_id), ("sales_return", ret["id"]), "parent", note="pesanan pengganti retur")
     return {"order": {"id": so_id, "number": so_doc.get("number", "")}, "summary": summary}
+
+
+async def _pemilik_asal(order: Dict[str, Any]) -> Dict[str, Any]:
+    """PLG-T10 (Review Focus 2) — pemilik angka pesanan pengganti = pesanan ASAL: tim, sales pesanan, nama sales, dan
+    potret atribusi (pesanan asal tanpa potret → rantai dengan pemilik toko pada tanggal pesanan asal,
+    `atribusi_sales.atribusi_pesanan`). Dulu pengganti mewarisi tim pemegang toko SEKARANG, jadi toko yang sudah pindah
+    sales/PT memindahkan pengganti ke pemegang baru."""
+    if not order.get("id"):
+        return {}
+    from services.atribusi_sales import atribusi_pesanan
+    atr = (await atribusi_pesanan([order]))[order["id"]]
+    return {"sales_team": order.get("sales_team") or [], "sales_id": order.get("sales_id"),
+            "sales_name": order.get("sales_name") or "",
+            "sales_attribution": [{"sales_id": sid, "split": round(sp, 6)} for sid, sp in atr]}
 
 
 async def _apply_credit(ret: Dict[str, Any], so: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:

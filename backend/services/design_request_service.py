@@ -271,7 +271,10 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
         customer_name = so.get("customer_name") or ""
     if not customer_id and (payload.get("customer_id") or "").strip():
         customer_id = payload["customer_id"].strip()
-        cust = await db.customers.find_one({"id": customer_id}, {"_id": 0, "name": 1})
+        cust = await db.customers.find_one({"id": customer_id}, {"_id": 0, "name": 1, "status": 1, "merged_into": 1})
+        if cust:   # PLG-T10 — pelanggan digabung/nonaktif → 409 (`customer_identity.assert_customer_usable`)
+            from services.customer_identity import assert_customer_usable
+            await assert_customer_usable(cust)
         customer_name = (cust or {}).get("name", "")
 
     assigned_id = assigned_name = division = ""

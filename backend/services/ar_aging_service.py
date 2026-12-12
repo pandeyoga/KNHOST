@@ -139,6 +139,13 @@ async def _credit_status(customer: Dict[str, Any], ar_outstanding: float, max_ov
     return cps.status_from(eff, ar_outstanding, max_overdue_days), eff
 
 
+def _saring_pt(entity_id: Optional[Any]) -> Optional[Any]:
+    """Nilai saringan `entity_id` Mongo: `str` satu PT, `dict` siap pakai (`{"$in": [...]}`), None = semua PT."""
+    if isinstance(entity_id, dict):
+        return entity_id
+    return entity_id if entity_id and entity_id != "all" else None
+
+
 async def _load_scope(entity_id: Optional[Any], sales_id: Optional[str], ids: Optional[List[str]] = None):
     """Ambil customers (terfilter) + map sales-name dalam minimal query. `ids` (PLG-T9) = hanya pelanggan ini.
 
@@ -147,12 +154,15 @@ async def _load_scope(entity_id: Optional[Any], sales_id: Optional[str], ids: Op
       * `dict` → filter Mongo siap pakai (mis. `{"$in": [...]}` untuk mode gabungan),
       * `None`/`"all"` → tanpa filter (hanya untuk peran lintas-entitas).
     PK-41 (RP-01) — kursor tanpa batas (dulu 5.000 pelanggan pertama, sisanya hilang diam-diam).
+    PLG-T10 (KP-5) — pelanggan PT itu = PT pengelolanya PT itu ATAU punya pesanan hidup di PT itu (toko yang pindah
+    PT: piutang pesanan lamanya tetap di laporan PT lama; pesanannya disaring per PT PESANAN di `_open_orders`).
     """
     cust_filter: Dict[str, Any] = {}
-    if isinstance(entity_id, dict):
-        cust_filter["entity_id"] = entity_id
-    elif entity_id and entity_id != "all":
-        cust_filter["entity_id"] = entity_id
+    pt = _saring_pt(entity_id)
+    if pt is not None:
+        di_pt = await db.sales_orders.distinct("customer_id", {"entity_id": pt,
+                                                               "status": {"$nin": sorted(DEAD_STATUSES)}})
+        cust_filter["$or"] = [{"entity_id": pt}, {"id": {"$in": sorted(c for c in di_pt if c)}}]
     if sales_id:
         cust_filter["assigned_sales_id"] = sales_id
     if ids is not None:
@@ -178,12 +188,17 @@ ORDER_FIELDS = {"_id": 0, "id": 1, "number": 1, "customer_id": 1, "customer_name
 
 async def _open_orders(cust_ids: List[str], *, include_paid: bool,
                        projection: Optional[Dict[str, Any]] = None,
-                       saring: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+                       saring: Optional[Dict[str, Any]] = None,
+                       entity_id: Optional[Any] = None) -> List[Dict[str, Any]]:
     """PK-41 (RP-01, RP-05) — pesanan pelanggan `cust_ids` (per kelompok `report_basis.KELOMPOK`, kursor tanpa batas);
     kueri menyaring status mati, dan — bila posisi = hari ini — pesanan yang sudah lunas. Posisi tanggal lampau
     (`include_paid`) ikut membaca pesanan yang kini lunas: pada tanggal itu ia bisa masih berpiutang. `saring`
-    (PLG-T9) = klausa pesanan tambahan (penyempit per sales)."""
+    (PLG-T9) = klausa pesanan tambahan (penyempit per sales). `entity_id` (PLG-T10, bentuk `_saring_pt`) = PT
+    PESANAN."""
     base: Dict[str, Any] = {"status": {"$nin": sorted(DEAD_STATUSES)}}
+    pt = _saring_pt(entity_id)
+    if pt is not None:
+        base["entity_id"] = pt
     if not include_paid:
         base["payment_status"] = {"$ne": "paid"}
     out: List[Dict[str, Any]] = []
@@ -208,7 +223,8 @@ async def _pesanan_berpiutang(entity_id: Optional[Any], sales_id: Optional[str],
     cmap = {c["id"]: c for c in customers}
     if not cmap:
         return cmap, smap, [], {}
-    orders = await _open_orders(list(cmap.keys()), include_paid=include_paid, projection=projection, saring=saring)
+    orders = await _open_orders(list(cmap.keys()), include_paid=include_paid, projection=projection, saring=saring,
+                                entity_id=entity_id)
     lines_by_order = await rb.baris_tagihan(orders, cmap, per=per)
     return cmap, smap, [o for o in orders if lines_by_order.get(o["id"])], lines_by_order
 
@@ -563,7 +579,7 @@ async def orders_due_soon(offsets: List[int], entity_id: Optional[str] = None,
     cmap = {c["id"]: c for c in customers}
     if not cmap:
         return []
-    orders = await _open_orders(list(cmap.keys()), include_paid=bool(as_of))
+    orders = await _open_orders(list(cmap.keys()), include_paid=bool(as_of), entity_id=entity_id)   # PLG-T10
     lines_by_order = await rb.baris_tagihan(orders, cmap, per=per)
 
     rows: List[Dict[str, Any]] = []
@@ -590,9 +606,9 @@ async def orders_due_soon(offsets: List[int], entity_id: Optional[str] = None,
     return rows
 
 
-async def _plafon(customer: Dict[str, Any]) -> Dict[str, Any]:
+async def _plafon(customer: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
     from services import credit_profile_service as cps
-    return await cps.effective(customer["id"], customer.get("entity_id") or "", customer=customer)
+    return await cps.effective(customer["id"], entity_id, customer=customer)
 
 
 async def customer_aging_detail(customer_id: str, as_of: Optional[str] = None,
@@ -605,27 +621,34 @@ async def customer_aging_detail(customer_id: str, as_of: Optional[str] = None,
 
     FASE E-0 (L9) — `entity_ids` = pagar anti-IDOR: bila diisi, pelanggan di luar
     entitas itu dianggap TIDAK ADA (404 di router).
+    PLG-T10 (KP-5) — "di dalam entitas itu" = PT pengelolanya di `entity_ids` ATAU punya pesanan hidup di sana, dan
+    pesanan disaring per PT PESANAN: PT lama tetap melihat piutang lamanya toko yang sudah pindah PT (bukan 404), PT
+    pengelola tidak melihat pesanan PT lain. Ringkasan (aturan denda, plafon) = PT cakupan bila satu, selain itu PT
+    pengelola.
 
     PK-41 — tiap pesanan memuat `lines[]` (baris per surat jalan + satu baris "belum dikirim"); `due_date`,
     `days_late`, `bucket`, dan estimasi denda pesanan diturunkan dari baris-baris itu.
     """
-    cust_q: Dict[str, Any] = {"id": customer_id}
-    if entity_ids:
-        cust_q["entity_id"] = {"$in": list(entity_ids)}
     customer = await db.customers.find_one(
-        cust_q,
+        {"id": customer_id},
         {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1, "payment_profile": 1,
          "credit_limit": 1, "status": 1, "deposit_balance": 1, "entity_id": 1,   # CR-T1: credit_limit/status → data lama
          "titipan_per_pt": 1},
     )
+    pt_cakupan = {"$in": list(entity_ids)} if entity_ids else None
     if not customer:
         return None
+    if pt_cakupan and customer.get("entity_id") not in entity_ids and not await db.sales_orders.find_one(
+            {"customer_id": customer_id, "entity_id": pt_cakupan, "status": {"$nin": sorted(DEAD_STATUSES)}},
+            {"_id": 1}):
+        return None
     per = _per(as_of)
-    # CR-T4 — aturan PT pemilik data pelanggan untuk ringkasan; tiap pesanan memakai aturan (PT pesanan, pelanggan,
-    # rencana berdenda) yang sama dengan notanya.
-    cfg = await get_ar_config(customer.get("entity_id") or "", customer_id, today=per)
+    pt_ringkas = entity_ids[0] if entity_ids and len(entity_ids) == 1 else (customer.get("entity_id") or "")
+    # CR-T4 — aturan PT ringkasan untuk ringkasan; tiap pesanan memakai aturan (PT pesanan, pelanggan, rencana
+    # berdenda) yang sama dengan notanya.
+    cfg = await get_ar_config(pt_ringkas, customer_id, today=per)
     edges = cfg.get("aging_buckets")
-    orders = await _open_orders([customer_id], include_paid=bool(as_of), projection={"_id": 0})
+    orders = await _open_orders([customer_id], include_paid=bool(as_of), projection={"_id": 0}, entity_id=pt_cakupan)
     lines_by_order = await rb.baris_tagihan(orders, {customer_id: customer}, per=per)
     orders = [o for o in orders if lines_by_order.get(o["id"])]
 
@@ -713,13 +736,13 @@ async def customer_aging_detail(customer_id: str, as_of: Optional[str] = None,
         "customer_id": customer["id"],
         "customer_name": customer.get("name", ""),
         "as_of": per,
-        # CR-T1 — plafon yang BERLAKU (profil kredit PT pemilik data pelanggan), bukan `customers.credit_limit`.
-        "credit_limit": round(float((await _plafon(customer))["credit_limit"] or 0), 2),
+        # CR-T1 — plafon yang BERLAKU (profil kredit PT ringkasan — PLG-T10), bukan `customers.credit_limit`.
+        "credit_limit": round(float((await _plafon(customer, pt_ringkas))["credit_limit"] or 0), 2),
         "deposit_balance": _cds.saldo_cakupan(customer, list(entity_ids) if entity_ids else None),   # G5-A T1 (M1)
         "config": cfg,
         "bucket_labels": rb.label_kelompok_umur(edges),   # PK-41 (RP-12)
         "definitions": AR_DEFINITIONS,
-        "penalty_policy": cfg["penalty"],   # CR-T4 — aturan (PT pemilik data, pelanggan) + asal tiap unsur
+        "penalty_policy": cfg["penalty"],   # CR-T4 — aturan (PT ringkasan, pelanggan) + asal tiap unsur
         "totals": totals,
         "items": items,
         "penalties": all_penalties,

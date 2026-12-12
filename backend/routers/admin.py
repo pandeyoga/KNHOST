@@ -323,10 +323,13 @@ async def export_yarn(request: Request) -> Response:
 
 @router.get("/master-data/export-customers")
 async def export_customers(request: Request) -> Response:
-    await require_permission(request, "customer", "export")
+    actor = await require_permission(request, "customer", "export")
     ctx = await entity_ctx(request)   # hanya pelanggan PT yang berhak (dulu lintas-PT)
-    customers = await db.customers.find({"entity_id": {"$in": list(ctx.allowed_entity_ids or [])}},
-                                        {"_id": 0}).to_list(20000)
+    # PLG-T10 — cakupan baris sama dengan daftar CRM (`scope_query`: sales = tokonya + pelanggan umum PT); toko yang
+    # sudah digabung tidak ikut. Kursor tanpa batas (RP-01: dulu 20.000 baris pertama, sisanya hilang diam-diam).
+    from services.customer_service import scope_query
+    q = scope_query(actor, {"entity_id": {"$in": list(ctx.allowed_entity_ids or [])}, "status": {"$ne": "merged"}})
+    customers = [c async for c in db.customers.find(q, {"_id": 0})]
     users = {u["id"]: u async for u in db.users.find({"role": {"$in": roles_in_category("sales")}},
                                                      {"_id": 0, "id": 1, "name": 1, "email": 1})}
     for c in customers:   # kolom sama dengan format impor → ekspor bisa langsung diimpor ulang
