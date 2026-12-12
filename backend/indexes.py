@@ -114,6 +114,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "sales_orders": [
         [("entity_id", A), ("status", A), ("created_at", D)],
         [("customer_id", A), ("created_at", D)],
+        [("customer_id", A), ("entity_id", A), ("created_at", A)],   # PLG-T6 — aktivitas belanja per (toko, PT)
         [("status", A), ("created_at", D)],
         [("number", A)],
         [("stage", A)],

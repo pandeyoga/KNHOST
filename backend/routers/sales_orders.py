@@ -32,6 +32,7 @@ from services import pricelist_service
 from services import customer_price_service  # F1b — harga langganan per pelanggan
 from services import product_exclusivity as pexcl
 from services import line_scope
+from services import customer_balance_service   # PLG-T6 — aktivitas belanja tersimpan
 from services import sales_ownership          # FASE E-8 (E8.4/US11) — "Pesanan Saya"
 from services.sales_order_helpers import (
     reserve_roll_mode_item as _reserve_roll_mode_item,
@@ -813,6 +814,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     order["sales_attribution"] = [{"sales_id": sid, "split": round(sp, 6)} for sid, sp in _attribute_sales(
         order, customer, {actor.get("id") or "": actor} if _penerima_komisi else {}, "team_split")]
     await db.sales_orders.insert_one(order)
+    await customer_balance_service.refresh_safe(order["customer_id"], order["entity_id"])   # PLG-T6
     if any(it.get("sample_cut_status") == "awaiting_internal" for it in order["items"]):
         from services import sample_sale_service as _smpi   # L06 LN-061-T01 — ownership dulu
         await _smpi.request_internal_supply(order, actor)

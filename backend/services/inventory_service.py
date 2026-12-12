@@ -114,6 +114,9 @@ async def _kedaluwarsakan(order: Dict[str, Any], *, precondition: Dict[str, Any]
         await _ar.uang_muka_pesanan_batal_ke_titipan(order["id"], {"name": "system"}, alasan)
     except Exception as exc:  # noqa: BLE001
         logger.error("Uang muka order expired %s gagal dipindah ke titipan: %s", order["id"], exc)
+    # PLG-T6 — kedaluwarsa menulis `expired` langsung (bukan lewat `so_transition`): aktivitas belanja pasangan disegarkan.
+    from services import customer_balance_service as _cbs
+    await _cbs.refresh_safe(order.get("customer_id"), order.get("entity_id"))
     _sinyal_kedaluwarsa(order)
     return True
 

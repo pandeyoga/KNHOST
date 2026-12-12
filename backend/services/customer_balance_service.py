@@ -21,6 +21,8 @@ Rumus (per pesanan hidup pasangan itu; uang dalam sen bulat `02` D5, tanggal WIB
   buku titipan PT + titipan lama di PT pemilik data);
   `store_credit_balance` = buku saldo kredit pasangan itu; `penalty_outstanding` = Σ nota denda terbit − terbayar
 * `last_payment_at`, `last_payment_amount` = kwitansi tidak-batal terakhir pasangan itu
+* `first_order_at/_id`, `last_order_at/_id/_number`, `last_shipped_at` = aktivitas belanja pasangan itu (PLG-T6, satu
+  definisi belanja di `customer_activity`; `last_shipped_at` tidak masuk sidik — kait surat jalan memanggil `refresh`)
 
 Kegagalan `refresh` tidak membatalkan dokumen pemicunya: pasangan ditandai `stale: true` dan dibetulkan pembaca (`get`)
 atau job harian 00.10 WIB (`job_refresh_overdue`).
@@ -42,7 +44,10 @@ COLL = "customer_balances"
 #: Field angka yang dibandingkan pembangun ulang dan INV-BAL-01.
 FIELDS = ("ar_delivered", "cash_term_amount", "open_orders_amount", "cash_term_open_amount", "open_orders_count",
           "overdue_amount", "oldest_due_date", "overdue_as_of", "giro_outstanding", "deposit_balance",
-          "store_credit_balance", "penalty_outstanding", "last_payment_at", "last_payment_amount")
+          "store_credit_balance", "penalty_outstanding", "last_payment_at", "last_payment_amount",
+          # PLG-T6 — aktivitas belanja/kirim (teks `YYYY-MM-DD`/id; dibandingkan dengan sama-dengan)
+          "first_order_at", "first_order_id", "last_order_at", "last_order_id", "last_order_number",
+          "last_shipped_at")
 #: Kata cara bayar giro pada kwitansi (kode daftar induk PM-T1 + kata lama).
 GIRO = ("giro", "cek", "bilyet_giro")
 
@@ -116,8 +121,10 @@ async def compute(customer_id: str, entity_id: str, today: Any = None) -> Dict[s
         kapan = str(rc.get("receipt_date") or rc.get("created_at") or "")
         if last is None or kapan > str(last.get("receipt_date") or last.get("created_at") or ""):
             last = rc
+    from services import customer_activity
     return {
         "customer_id": customer_id, "entity_id": entity_id,
+        **await customer_activity.hitung_aktivitas(customer_id, entity_id),   # PLG-T6
         "ar_delivered": from_cents(delivered), "cash_term_amount": from_cents(cash_del),
         "open_orders_amount": from_cents(open_amt), "cash_term_open_amount": from_cents(cash_open),
         "open_orders_count": n_open,
