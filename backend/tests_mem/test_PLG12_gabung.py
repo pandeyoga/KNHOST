@@ -29,6 +29,9 @@ from pembantu_plg import pelanggan, pesanan, riwayat
 
 KSC, KANDA = "ent_ksc", "ent_kanda"
 PESAN_TITIPAN = "Rapikan titipan sumber dulu (kwitansi menunggu / titipan lama)."
+PESAN_BERHENTI = ("Gabung berhenti di tengah; sebagian data {sumber} sudah pindah ke {tujuan}. Ulangi gabung ke {tujuan} "
+                  "untuk menuntaskannya.")
+PESAN_TERTUNDA = "Gabung {sumber} ke {tujuan} belum tuntas. Ulangi gabung ke {tujuan} dulu."
 SIMPAN: dict = {}
 _n = itertools.count(1)
 
@@ -300,10 +303,19 @@ async def test_PLG12_U6_gagal_di_tengah(klien, db, siap, monkeypatch):
 
     monkeypatch.setattr(cmr, "_sapu", _sapu_gagal)
     r = await _gabung(klien, h, T2["id"], S2["id"])
-    assert r.status_code == 500, r.text
+    nama_s2, nama_t2 = f"{S2['name']} ({S2['code']})", f"{T2['name']} ({T2['code']})"
+    assert (r.status_code, r.json()["detail"]) == (500, PESAN_BERHENTI.format(sumber=nama_s2, tujuan=nama_t2)), r.text
     monkeypatch.setattr(cmr, "_sapu", asli)
     s2 = await db.customers.find_one({"id": S2["id"]}, {"_id": 0})
     assert ("merge_lock" in s2, s2["status"], s2.get("merged_into")) == (False, "active", None), s2
+    assert s2["merge_target_tertunda"] == T2["id"]   # tujuan yang tertunda tercatat di sumber
+    # R-T12 fix 1 (I3) — ulang ke tujuan LAIN ditolak (toko tidak terbelah dua), pratinjau menyebut hambatannya
+    T3 = await pelanggan(db, nama="Toko Target Tiga Lain PLG12")
+    pesan = PESAN_TERTUNDA.format(sumber=nama_s2, tujuan=nama_t2)
+    r = await _gabung(klien, h, T3["id"], S2["id"])
+    assert (r.status_code, r.json()["detail"]) == (409, pesan), r.text
+    p3 = (await _pratinjau(klien, h, T3["id"], S2["id"])).json()
+    assert (p3["can_merge"], p3["hambatan"]) == (False, [pesan]), p3
     assert await db.sales_orders.count_documents({"customer_id": T2["id"]}) == 2   # separuh sudah pindah
     assert await db.products.count_documents({"exclusive_customer_id": S2["id"]}) == 1   # sisanya belum
     p = await _pratinjau(klien, h, T2["id"], S2["id"])
@@ -317,6 +329,7 @@ async def test_PLG12_U6_gagal_di_tengah(klien, db, siap, monkeypatch):
     assert (await cds.saldo(T2["id"], KSC), await cds.saldo(S2["id"], KSC)) == (50_000, 0)
     s2 = await db.customers.find_one({"id": S2["id"]}, {"_id": 0})
     assert (s2["status"], s2["merged_into"], "merge_lock" in s2) == ("merged", T2["id"], False)
+    assert "merge_target_tertunda" not in s2
 
 
 # ═══ U7 — pengajuan kredit terbuka di PT yang sama pada keduanya ═══════════════════════════════════════════════════
@@ -461,3 +474,134 @@ async def test_PLG12_U11_pesanan_gabung_pakai_riwayat_toko_asal(klien, db, siap,
     assert await atr.atribusi_pemilik_toko(baris) == {lama["id"]: [(s1["id"], 1.0)]}
     pemilik = await atr.pemilik_baris_fakta([{"so_id": lama["id"], "customer_id": T["id"], "date_wib": "2026-12-01"}])
     assert pemilik({"so_id": lama["id"], "customer_id": T["id"], "date_wib": "2026-12-01"}) == s1["id"]
+
+
+# ═══ U12 — fix 1 (I1): pelanggan baru per toko ASAL; gabung tidak mengubah angka bulan lalu ═══════════════════════
+async def _skenario_baru(db, akun, *, s_tgl, t_tgl):
+    from services import customer_balance_service as cbs
+    from services.customer_ownership import buka_riwayat
+    s1, t1 = await akun("sales", entitas=(KSC,)), await akun("sales", entitas=(KSC,))
+    S = await pelanggan(db, nama=f"Toko Asal Baru {uuid.uuid4().hex[:4]}", sales_id=s1["id"], created_at="2026-09-01")
+    T = await pelanggan(db, nama=f"Toko Tujuan Baru {uuid.uuid4().hex[:4]}", sales_id=t1["id"], created_at="2026-09-01")
+    for c in (S, T):
+        await buka_riwayat(c, kind="buat", actor={"id": "usr_uji_plg12", "name": "Uji PLG12"})
+    if s_tgl:
+        await pesanan(db, S, created_at=s_tgl)
+    if t_tgl:
+        await pesanan(db, T, created_at=t_tgl)
+    for c in (S, T):
+        await cbs.refresh(c["id"], KSC)
+    return S, T, s1["id"], t1["id"]
+
+
+async def _baru(s1, t1, a, z):
+    from services.customer_activity import pelanggan_baru
+    return {k: v for k, v in (await pelanggan_baru(KSC, a, z)).items() if k in (s1, t1)}
+
+
+async def test_PLG12_U12_pelanggan_baru_per_toko_asal(klien, db, siap, akun):
+    """Hitungan tangan (probe peninjau): S (S1) belanja pertama 2026-10-15, T (T1) 2026-11-20 → Okt {S1: 1}, Nov {T1: 1}
+    sebelum DAN sesudah gabung S→T (Desember); urutan terbalik → Okt {T1: 1}, Nov {S1: 1}. Pesanan baru di T sesudah gabung
+    → Desember 0 (toko gabungan sudah pernah belanja). T tanpa belanja + S Oktober → Desember tetap 0, Oktober {S1: 1}."""
+    from services import customer_balance_service as cbs
+    bulan = _hari(0)[:7]
+    des = (f"{bulan}-01", f"{bulan}-31")
+    for s_tgl, t_tgl, okt, nov in (("2026-10-15", "2026-11-20", "s", "t"), ("2026-11-20", "2026-10-15", "t", "s"),
+                                   ("2026-10-15", "", "s", None)):
+        S, T, s1, t1 = await _skenario_baru(db, akun, s_tgl=s_tgl, t_tgl=t_tgl)
+        harap_okt = {s1 if okt == "s" else t1: 1}
+        harap_nov = {} if nov is None else {s1 if nov == "s" else t1: 1}
+        assert await _baru(s1, t1, "2026-10-01", "2026-10-31") == harap_okt
+        assert await _baru(s1, t1, "2026-11-01", "2026-11-30") == harap_nov
+        r = await _gabung(klien, siap["h"], T["id"], S["id"])
+        assert r.status_code == 200, r.text
+        await pesanan(db, await db.customers.find_one({"id": T["id"]}, {"_id": 0}))   # pesanan Desember di T
+        await cbs.refresh(T["id"], KSC)
+        assert await _baru(s1, t1, "2026-10-01", "2026-10-31") == harap_okt, (s_tgl, t_tgl)
+        assert await _baru(s1, t1, "2026-11-01", "2026-11-30") == harap_nov, (s_tgl, t_tgl)
+        assert await _baru(s1, t1, *des) == {}, (s_tgl, t_tgl)
+    assert (await cbs.verify_stored())["bad"] == []   # INV-BAL-01 tetap hijau
+
+
+# ═══ U13 — fix 1 (I2): penanda titipan tertunda dipulihkan tanpa uang hilang/ganda ════════════════════════════════
+async def test_PLG12_U13_titipan_tertunda_dipulihkan(klien, db, siap, monkeypatch):
+    from services import customer_deposit_service as cds
+    from services.customer_merge_refs import alias_pelanggan
+    h = siap["h"]
+    asli, n = cds._tutup_penanda, {"n": 0}
+
+    async def _gagal_sekali(*a, **kw):
+        n["n"] += 1
+        if n["n"] == 1:
+            raise RuntimeError("uji: gagal sesudah target ditambah, sebelum penanda dihapus")
+        return await asli(*a, **kw)
+
+    async def _titipan(nama):
+        return await pelanggan(db, nama=nama, deposit_balance=50_000.0, titipan_per_pt={KSC: 50_000.0}, titipan_rev=1)
+
+    # (a) kredit target sudah masuk, penanda belum dihapus → ulang: T bertambah SEKALI, S 0, penanda hilang
+    T = await pelanggan(db, nama="Toko T Titipan Tertunda")
+    S = await _titipan("Toko S Titipan Tertunda")
+    monkeypatch.setattr(cds, "_tutup_penanda", _gagal_sekali)
+    r = await _gabung(klien, h, T["id"], S["id"])
+    assert r.status_code == 500, r.text
+    s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+    assert (s["deposit_balance"], list((s.get(cds.FIELD_GABUNG) or {}))) == (0, [KSC]), s
+    assert await cds.saldo(T["id"], KSC) == 50_000
+    r = await _gabung(klien, h, T["id"], S["id"])
+    assert r.status_code == 200, r.text
+    assert (await cds.saldo(T["id"], KSC), await cds.saldo(S["id"], KSC)) == (50_000, 0)
+    s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+    assert not s.get(cds.FIELD_GABUNG) and s["status"] == "merged"
+
+    # (b) target tertunda keburu digabung ke U: ulang ke U → uang tetap sekali (ikut titipan T ke U), tidak ganda
+    n["n"] = 0
+    T = await pelanggan(db, nama="Toko T2 Titipan Tertunda")
+    U = await pelanggan(db, nama="Toko U Titipan Tertunda")
+    S = await _titipan("Toko S2 Titipan Tertunda")
+    r = await _gabung(klien, h, T["id"], S["id"])
+    assert r.status_code == 500, r.text
+    r = await _gabung(klien, h, U["id"], T["id"])
+    assert r.status_code == 200, r.text
+    assert await alias_pelanggan([T["id"]]) == {T["id"]: U["id"]}
+    r = await _gabung(klien, h, U["id"], S["id"])   # tujuan tertunda T kini = U
+    assert r.status_code == 200, r.text
+    assert (await cds.saldo(U["id"], KSC), await cds.saldo(T["id"], KSC), await cds.saldo(S["id"], KSC)) == (50_000, 0, 0)
+
+    # (c) kredit target tidak mendarat (target sedang dikunci gabung lain) → penanda TETAP, uang tidak hilang
+    monkeypatch.setattr(cds, "_tutup_penanda", asli)
+    T = await pelanggan(db, nama="Toko T3 Titipan Tertunda")
+    S = await _titipan("Toko S3 Titipan Tertunda")
+    await db.customers.update_one({"id": T["id"]}, {"$set": {"merge_lock": "uji-kunci-lain"}})
+    r = await _gabung(klien, h, T["id"], S["id"])
+    assert (r.status_code, r.json()["detail"]) == (409, cds.PESAN_TITIPAN_TERTUNDA), r.text
+    s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+    assert (s["deposit_balance"], (s.get(cds.FIELD_GABUNG) or {}).get(KSC, {}).get("nominal")) == (0, 50_000), s
+    assert s["merge_target_tertunda"] == T["id"]   # uang dalam perjalanan → tujuan tetap mengikat
+    assert await cds.saldo(T["id"], KSC) == 0
+    await db.customers.update_one({"id": T["id"]}, {"$unset": {"merge_lock": ""}})
+    r = await _gabung(klien, h, T["id"], S["id"])
+    assert r.status_code == 200, r.text
+    assert (await cds.saldo(T["id"], KSC), await cds.saldo(S["id"], KSC)) == (50_000, 0)
+
+
+# ═══ U14 — fix 1 (I3): gagal SEBELUM apa pun pindah tidak mengikat tujuan ═════════════════════════════════════════
+async def test_PLG12_U14_gagal_sebelum_pindah_tidak_mengikat(klien, db, siap, monkeypatch):
+    from fastapi import HTTPException as _H
+    from services import customer_deposit_service as cds
+    h = siap["h"]
+    T, T2 = await pelanggan(db, nama="Toko T Ikat PLG12"), await pelanggan(db, nama="Toko T2 Ikat PLG12")
+    S = await pelanggan(db, nama="Toko S Ikat PLG12")
+    await pesanan(db, S)
+
+    async def _tolak(*a, **kw):
+        raise _H(status_code=409, detail=cds.PESAN_GABUNG_RAPIKAN)
+
+    monkeypatch.setattr(cds, "pindah_titipan_gabung", _tolak)
+    r = await _gabung(klien, h, T["id"], S["id"])
+    assert (r.status_code, r.json()["detail"]) == (409, PESAN_TITIPAN), r.text
+    monkeypatch.undo()
+    s = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+    assert ("merge_target_tertunda" in s, "merge_lock" in s, s["status"]) == (False, False, "active"), s
+    r = await _gabung(klien, h, T2["id"], S["id"])
+    assert r.status_code == 200, r.text

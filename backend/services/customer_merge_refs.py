@@ -190,6 +190,20 @@ async def pindahkan(src: str, tgt: str) -> Dict[str, int]:
 
 
 # ─── Alias id pelanggan yang sudah digabung ───────────────────────────────────────────────────────────────────────
+async def rantai_gabung(customer_id: str) -> List[str]:
+    """`[id, merged_into, merged_into berikutnya, …]` sampai pelanggan yang belum digabung (tujuan akhir = elemen
+    terakhir). Dipakai pemulihan titipan tertunda: kredit yang sudah mendarat di mata rantai mana pun = sudah tercatat."""
+    out = [customer_id] if customer_id else []
+    while out and len(out) <= RANTAI_MAKS:
+        c = await db.customers.find_one({"id": out[-1], "status": "merged"}, {"_id": 0, "merged_into": 1})
+        nxt = (c or {}).get("merged_into") or ""
+        if not nxt or nxt in out:
+            break
+        out.append(nxt)
+    return out
+
+
+
 async def alias_pelanggan(ids: Iterable[str]) -> Dict[str, str]:
     """`{id sumber gabung: tujuan akhir}` mengikuti rantai `merged_into` (A→B→C: A dan B → C). Id yang bukan sumber
     gabung tidak dimuat (pemanggil: `peta.get(id, id)`). Rantai melingkar / terlalu panjang berhenti di id terakhir yang

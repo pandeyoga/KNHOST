@@ -12,8 +12,11 @@ terbuka di PT yang sama pada keduanya, titipan sumber belum rapi (menunggu kepas
 
 `merge_lock` dipasang sebelum memindah dan SELALU dilepas (`finally`); tiap langkah idempoten, jadi gabung yang gagal di
 tengah bisa diulang dan meneruskan sisanya — angka pratinjau sebelum pengulangan = angka yang dipindah pengulangan itu.
-Sumber yang sudah `merged` → 409.
+Sumber yang sudah `merged` → 409. Tujuan gabung dicatat di sumber saat dikunci (`merge_target_tertunda`) dan dihapus saat
+tuntas: gabung yang berhenti di tengah HANYA bisa diulang ke tujuan yang sama (diikuti rantai gabung) — toko tidak terbelah
+ke dua tujuan; galat di tengah dijawab kalimat yang menyebut tujuan itu (`PESAN_BERHENTI`).
 """
+import logging
 import uuid
 from typing import Any, Dict, List
 
@@ -26,7 +29,11 @@ from services import customer_merge_refs as refs
 ACTIVE_PRICE = {"$in": ["active", "approved", "pending", "draft"]}
 PESAN_PENGAJUAN = "Selesaikan pengajuan kredit terbuka di {pt} dulu."
 PESAN_ALAMAT_SIBUK = "Alamat pelanggan target sedang diubah pengguna lain. Coba gabung lagi."
+PESAN_TERTUNDA = "Gabung {sumber} ke {tujuan} belum tuntas. Ulangi gabung ke {tujuan} dulu."
+PESAN_BERHENTI = ("Gabung berhenti di tengah; sebagian data {sumber} sudah pindah ke {tujuan}. Ulangi gabung ke {tujuan} "
+                  "untuk menuntaskannya.")
 _PERCOBAAN = 8
+logger = logging.getLogger(__name__)
 
 
 class MergeError(ValueError):
@@ -56,12 +63,30 @@ async def _price_clash(src: str, tgt: str) -> list:
     return sorted(tp)
 
 
-async def _hambatan(src: str, tgt: str) -> tuple:
+def _label(c: Dict[str, Any]) -> str:
+    return f"{c.get('name') or c.get('id')} ({c.get('code') or c.get('id')})"
+
+
+async def _tertunda_lain(source: Dict[str, Any], tgt: str) -> str:
+    """Pesan bila sumber punya gabung yang belum tuntas ke tujuan LAIN (tujuan diikuti rantai gabung); "" bila tidak."""
+    p = source.get("merge_target_tertunda") or ""
+    if not p or p == tgt or (await refs.alias_pelanggan([p])).get(p) == tgt:
+        return ""
+    akhir = (await refs.alias_pelanggan([p])).get(p, p)
+    tujuan = await db.customers.find_one({"id": akhir}, {"_id": 0, "id": 1, "name": 1, "code": 1}) or {"id": akhir}
+    return PESAN_TERTUNDA.format(sumber=_label(source), tujuan=_label(tujuan))
+
+
+async def _hambatan(source: Dict[str, Any], tgt: str) -> tuple:
     """(pesan hambatan, produk harga bentrok). Urutan pesan = urutan pemeriksaan gabung."""
     from services import customer_deposit_service as cds
     from services.credit_profile_service import COLL_REQ, ST_DIAJUKAN
     from services.party_card import _nama_pt
+    src = source["id"]
     out: List[str] = []
+    tertunda = await _tertunda_lain(source, tgt)
+    if tertunda:
+        out.append(tertunda)
     clash = await _price_clash(src, tgt)
     if clash:
         out.append("Kedua pelanggan punya harga khusus aktif untuk produk yang sama "
@@ -81,7 +106,7 @@ async def preview(source: Dict[str, Any], target: Dict[str, Any]) -> Dict[str, A
     from services import customer_deposit_service as cds
     _validate(source, target)
     references, bentrok = await refs.hitung(source["id"], target["id"])
-    hambatan, clash = await _hambatan(source["id"], target["id"])
+    hambatan, clash = await _hambatan(source, target["id"])
     return {"source_id": source["id"], "target_id": target["id"], "references": references,
             "total": sum(references.values()), "bentrok": bentrok,
             "titipan": await cds.rencana_gabung(source["id"]),
@@ -188,29 +213,45 @@ async def merge(source: Dict[str, Any], target: Dict[str, Any], *, actor: str, r
     from services import customer_deposit_service as cds
     _validate(source, target)
     src, tgt = source["id"], target["id"]
-    hambatan, _clash = await _hambatan(src, tgt)
+    hambatan, _clash = await _hambatan(source, tgt)
     if hambatan:
         raise MergeError(409, hambatan[0])
     kunci = f"{now_iso()}#{uuid.uuid4().hex[:8]}"
-    lock = await db.customers.update_one({"id": src, "status": {"$ne": "merged"}, "merge_lock": {"$exists": False}},
-                                         {"$set": {"merge_lock": kunci}})
+    lama = source.get("merge_target_tertunda") or ""
+    lock = await db.customers.update_one(
+        {"id": src, "status": {"$ne": "merged"}, "merge_lock": {"$exists": False},
+         "merge_target_tertunda": {"$in": sorted({lama, ""}) + [None]}},
+        {"$set": {"merge_lock": kunci, "merge_target_tertunda": tgt}})
     if not lock.modified_count:
         raise MergeError(409, "Pelanggan sumber sedang/sudah digabung.")
+    mulai_rujukan = False
     try:
         try:
             titipan = await cds.pindah_titipan_gabung(src, tgt, actor)
         except HTTPException as exc:
             raise MergeError(exc.status_code, str(exc.detail)) from exc
+        mulai_rujukan = True
         moved = await refs.pindahkan(src, tgt)
         ts = now_iso()
         hasil = await _gabung_alamat(source, tgt, actor=actor, reason=reason, ts=ts)
         saldo_dihapus = await _saldo_ulang(src, tgt)
         riwayat = await _tutup_riwayat(src, tgt, ts)
+        from services.customer_activity import beku_gabung
+        beku = await beku_gabung(src)   # belanja pertama toko asal, dibekukan (pelanggan baru per toko asal, KP-2)
         res = await db.customers.update_one({"id": src, "merge_lock": kunci}, {
             "$set": {"status": "merged", "merged_into": tgt, "merged_at": ts, "merged_by": actor,
-                     "merge_reason": reason, "updated_at": ts}, "$unset": {"merge_lock": ""}})
+                     "merge_reason": reason, "updated_at": ts, "aktivitas_gabung": beku},
+            "$unset": {"merge_lock": "", "merge_target_tertunda": ""}})
         if not res.modified_count:
             raise MergeError(409, "Kunci gabung pelanggan sumber hilang di tengah proses. Ulangi gabung.")
+    except MergeError:
+        if not lama and not mulai_rujukan and await cds.belum_ada_titipan_pindah(src):
+            # gagal sebelum apa pun pindah (gabung pertama) → tujuan tidak mengikat
+            await db.customers.update_one({"id": src, "merge_lock": kunci}, {"$unset": {"merge_target_tertunda": ""}})
+        raise
+    except Exception as exc:
+        logger.exception("[PLG-T12] gabung %s → %s berhenti di tengah", src, tgt)
+        raise MergeError(500, PESAN_BERHENTI.format(sumber=_label(source), tujuan=_label(target))) from exc
     finally:
         await db.customers.update_one({"id": src, "merge_lock": kunci}, {"$unset": {"merge_lock": ""}})
     return {"source_id": src, "target_id": tgt, "moved": moved, "total_moved": sum(moved.values()),

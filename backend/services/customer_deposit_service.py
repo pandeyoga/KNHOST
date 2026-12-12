@@ -268,19 +268,60 @@ async def rencana_gabung(customer_id: str) -> Dict[str, float]:
     return out
 
 
-async def _masuk_target(src_id: str, pt: str, tunda: Dict[str, Any], oleh: str) -> None:
-    """Langkah 2+3 satu PT: tambah titipan target (sekali per `kunci` — `titipan_pemetaan.kunci`), lalu hapus penanda
-    tertunda di sumber. Aman diulang."""
-    x, tgt, kunci = _f(tunda.get("nominal")), tunda.get("ke") or "", tunda.get("kunci") or ""
-    catat = {"kunci": kunci, "at": now_iso(), "oleh": oleh, "pt": pt, "amount": x, "sebab": SEBAB_GABUNG}
-    await db.customers.update_one({"id": tgt, "titipan_pemetaan.kunci": {"$ne": kunci}}, {
-        "$inc": {"deposit_balance": x, f"{FIELD_PT}.{pt}": x, FIELD_REV: 1}, "$set": {"updated_at": now_iso()},
-        "$push": {"titipan_pemetaan": {**catat, "dari": src_id}}})
+PESAN_TITIPAN_TERTUNDA = ("Titipan pelanggan sumber belum bisa dicatat di pelanggan tujuan (tujuan sedang diproses atau "
+                          "tidak ada). Titipan tetap tercatat tertunda; ulangi gabung.")
+
+
+async def _kredit_target(src_id: str, pt: str, tunda: Dict[str, Any], oleh: str) -> str:
+    """Langkah 2 satu PT: tambah titipan TUJUAN AKHIR penanda (`ke` diikuti rantai gabung — `ke` yang sudah digabung ke
+    pelanggan lain menerima di tujuan akhirnya), sekali per `kunci`. Kredit yang sudah mendarat di mata rantai MANA PUN
+    (mis. di `ke` sebelum `ke` digabung lagi — titipannya ikut pindah bersama `ke`) = sudah tercatat, tidak ditambah lagi.
+    Tujuan yang sedang dikunci gabung lain tidak ditulisi. Kredit tidak mendarat dan belum pernah tercatat → 409
+    `PESAN_TITIPAN_TERTUNDA` (penanda sumber TIDAK dihapus). → id penerima."""
+    from services.customer_merge_refs import rantai_gabung
+    x, kunci = _f(tunda.get("nominal")), tunda.get("kunci") or ""
+    rantai = await rantai_gabung(tunda.get("ke") or "")
+    if not rantai or not kunci:
+        raise HTTPException(status_code=409, detail=PESAN_TITIPAN_TERTUNDA)
+    sudah = await db.customers.find_one({"id": {"$in": rantai}, "titipan_pemetaan.kunci": kunci}, {"_id": 0, "id": 1})
+    if sudah:
+        return sudah["id"]
+    tgt = rantai[-1]
+    catat = {"kunci": kunci, "at": now_iso(), "oleh": oleh, "pt": pt, "amount": x, "sebab": SEBAB_GABUNG, "dari": src_id}
+    res = await db.customers.update_one(
+        {"id": tgt, "status": {"$ne": "merged"}, "merge_lock": {"$exists": False}, "titipan_pemetaan.kunci": {"$ne": kunci}},
+        {"$inc": {"deposit_balance": x, f"{FIELD_PT}.{pt}": x, FIELD_REV: 1}, "$set": {"updated_at": now_iso()},
+         "$push": {"titipan_pemetaan": catat}})
+    if res.modified_count or await db.customers.find_one({"id": tgt, "titipan_pemetaan.kunci": kunci}, {"_id": 1}):
+        return tgt
+    raise HTTPException(status_code=409, detail=PESAN_TITIPAN_TERTUNDA)
+
+
+async def _tutup_penanda(src_id: str, pt: str, tunda: Dict[str, Any], penerima: str, oleh: str) -> None:
+    """Langkah 3 satu PT: hapus penanda tertunda sumber (hanya penanda berkunci sama) + jejak keluar. Dipanggil HANYA
+    sesudah `_kredit_target` memastikan kredit tercatat."""
+    x, kunci = _f(tunda.get("nominal")), tunda.get("kunci") or ""
     await db.customers.update_one({"id": src_id, f"{FIELD_GABUNG}.{pt}.kunci": kunci}, {
-        "$unset": {f"{FIELD_GABUNG}.{pt}": ""}, "$push": {"titipan_pemetaan": {**catat, "amount": -x, "ke": tgt}}})
+        "$unset": {f"{FIELD_GABUNG}.{pt}": ""},
+        "$push": {"titipan_pemetaan": {"kunci": kunci, "at": now_iso(), "oleh": oleh, "pt": pt, "amount": -x,
+                                       "sebab": SEBAB_GABUNG, "ke": penerima}}})
+
+
+async def belum_ada_titipan_pindah(src_id: str) -> bool:
+    """Belum ada titipan sumber yang dipindah gabung: tanpa penanda tertunda dan tanpa jejak keluar (`ke`)."""
+    c = await db.customers.find_one({"id": src_id or "__none__"}, {"_id": 0, FIELD_GABUNG: 1, "titipan_pemetaan": 1}) or {}
+    return not c.get(FIELD_GABUNG) and not any(x.get("sebab") == SEBAB_GABUNG and x.get("ke")
+                                               for x in c.get("titipan_pemetaan") or [])
+
+
+async def _masuk_target(src_id: str, pt: str, tunda: Dict[str, Any], oleh: str) -> str:
+    """Langkah 2+3 satu PT (aman diulang): kredit tujuan (terverifikasi), lalu hapus penanda. → id penerima."""
+    penerima = await _kredit_target(src_id, pt, tunda, oleh)
+    await _tutup_penanda(src_id, pt, tunda, penerima, oleh)
     from services import customer_balance_service as _cbs
-    await _cbs.refresh_safe(tgt, pt)
+    await _cbs.refresh_safe(penerima, pt)
     await _cbs.refresh_safe(src_id, pt)
+    return penerima
 
 
 async def pindah_titipan_gabung(src_id: str, tgt_id: str, oleh: str) -> Dict[str, float]:
@@ -289,9 +330,10 @@ async def pindah_titipan_gabung(src_id: str, tgt_id: str, oleh: str) -> Dict[str
 
     Setara `ubah(src, pt, −x)` lalu `ubah(tgt, pt, +x)`, ditulis tiga langkah supaya gabung yang gagal di tengah bisa
     diulang tanpa uang hilang atau ganda: (1) kurangi sumber bersyarat `titipan_rev` + penanda tertunda `FIELD_GABUNG.{PT}`
-    di tulisan yang sama; (2) tambah target sekali per kunci; (3) hapus penanda. Pengulangan menuntaskan penanda tertunda
-    lebih dulu. Ember menunggu sumber dirapikan dulu (`rapikan`); masih ada entri, titipan lama, atau buku PT negatif →
-    409 `PESAN_GABUNG_RAPIKAN` (sebelum tulisan apa pun). → `{PT: nominal dipindah}`."""
+    di tulisan yang sama; (2) tambah target sekali per kunci (`_kredit_target`: terverifikasi, tujuan diikuti rantai
+    gabung); (3) hapus penanda (`_tutup_penanda`, hanya sesudah kredit tercatat). Pengulangan menuntaskan penanda tertunda
+    lebih dulu (tujuan penanda wajib = `tgt_id`, selain itu 409). Ember menunggu sumber dirapikan dulu (`rapikan`); masih
+    ada entri, titipan lama, atau buku PT negatif → 409 `PESAN_GABUNG_RAPIKAN`. → `{PT: nominal dipindah}`."""
     hasil: Dict[str, float] = {}
     c = await baca(src_id) or {}
     for pt, ent in (c.get(FIELD_MENUNGGU) or {}).items():
@@ -303,6 +345,12 @@ async def pindah_titipan_gabung(src_id: str, tgt_id: str, oleh: str) -> Dict[str
         if not c:
             return hasil
         tertunda = c.get(FIELD_GABUNG) or {}
+        if tertunda:   # tujuan penanda (diikuti rantai gabung) wajib = tujuan gabung ini — dijaga juga oleh gabung
+            from services.customer_merge_refs import alias_pelanggan
+            ke = {(t or {}).get("ke") or "" for t in tertunda.values()}
+            akhir = await alias_pelanggan(ke)
+            if {akhir.get(k, k) for k in ke} != {tgt_id}:
+                raise HTTPException(status_code=409, detail=PESAN_TITIPAN_TERTUNDA)
         for pt, tunda in tertunda.items():   # gabung sebelumnya gagal sesudah langkah (1)
             await _masuk_target(src_id, pt, tunda or {}, oleh)
             hasil[pt] = round(hasil.get(pt, 0.0) + _f((tunda or {}).get("nominal")), 2)
