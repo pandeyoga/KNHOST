@@ -177,3 +177,66 @@ async def test_PLG3_U7_kontak_penerima(klien, db, uji):
     await db.customers.update_one({"id": cus["id"]}, {"$set": {"pic_name": ""}})
     phone, _ = await _phone_from_ref("customers", cus["id"])
     assert phone == "6281111111111"
+
+
+# ═══ U8 — tulis bersamaan: tepat satu utama, tak ada alamat hilang ═════════════════════════════════════════════════
+async def _sela(monkeypatch, klien, sela):
+    """Pada bacaan segar PERTAMA sebuah rute, jalankan `sela()` (tulisan lain) sekali — meniru tulisan yang menyela
+    antara baca dan tulis. Bacaan berikutnya (percobaan ulang) normal."""
+    from routers import customer_addresses as modul
+    asli = modul._baca
+    keadaan = {"sudah": False}
+
+    async def _baca_sela(cid):
+        out = await asli(cid)
+        if not keadaan["sudah"]:
+            keadaan["sudah"] = True
+            await sela()
+        return out
+    monkeypatch.setattr(modul, "_baca", _baca_sela)
+
+
+async def _alamat_kedua(klien, db, uji, nama):
+    cus = await pelanggan(db, nama=nama, sales_id=uji["s1"]["id"])
+    r = await klien.post(f"/api/customers/{cus['id']}/addresses", headers=uji["adm"], json=_alamat())
+    return cus, next(a["id"] for a in r.json()["addresses"] if not a["is_primary"])
+
+
+async def test_PLG3_U8a_hapus_disela_jadikan_utama(klien, db, uji, monkeypatch):
+    cus, kedua = await _alamat_kedua(klien, db, uji, "Toko Delapan A PLG3")
+    # DELETE membaca (kedua = bukan utama); sebelum menulis, set_primary(kedua) masuk. Tanpa CAS: kedua dihapus → 0 utama.
+    await _sela(monkeypatch, klien, lambda: klien.post(
+        f"/api/customers/{cus['id']}/addresses/{kedua}/primary", headers=uji["adm"]))
+    r = await klien.delete(f"/api/customers/{cus['id']}/addresses/{kedua}", headers=uji["adm"])
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "ALAMAT_UTAMA", r.text
+    c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
+    # Hitungan tangan: 2 alamat, tidak ada yang terhapus, tepat 1 utama (= kedua).
+    assert len(c["addresses"]) == 2 and _utama(c) == [kedua]
+
+
+async def test_PLG3_U8b_ubah_disela_jadikan_utama(klien, db, uji, monkeypatch):
+    cus, kedua = await _alamat_kedua(klien, db, uji, "Toko Delapan B PLG3")
+    pertama = cus["addresses"][0]["id"]
+    # PATCH alamat pertama (utama) membaca; set_primary(kedua) menyela. Tanpa CAS: pertama ditulis ulang is_primary=True.
+    await _sela(monkeypatch, klien, lambda: klien.post(
+        f"/api/customers/{cus['id']}/addresses/{kedua}/primary", headers=uji["adm"]))
+    r = await klien.patch(f"/api/customers/{cus['id']}/addresses/{pertama}", headers=uji["adm"],
+                          json={"address": "Jl. Ubah Disela 7"})
+    assert r.status_code == 200, r.text
+    c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
+    assert len(c["addresses"]) == 2 and _utama(c) == [kedua]      # tepat 1 utama
+    assert next(a for a in c["addresses"] if a["id"] == pertama)["address"] == "Jl. Ubah Disela 7"   # perubahan tidak hilang
+    assert c["city"] == next(a for a in c["addresses"] if a["id"] == kedua)["city"]
+
+
+async def test_PLG3_U8c_tambah_disela_tambah_lain(klien, db, uji, monkeypatch):
+    cus = await pelanggan(db, nama="Toko Delapan C PLG3", sales_id=uji["s1"]["id"])
+    await _sela(monkeypatch, klien, lambda: klien.post(
+        f"/api/customers/{cus['id']}/addresses", headers=uji["adm"], json=_alamat(label="Penyela", city="Medan")))
+    r = await klien.post(f"/api/customers/{cus['id']}/addresses", headers=uji["adm"],
+                         json=_alamat(label="Utama Baru", is_primary=True))
+    assert r.status_code == 200, r.text
+    c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
+    # Hitungan tangan: 1 awal + 1 penyela + 1 baru = 3 alamat (tak ada yang hilang), tepat 1 utama (= "Utama Baru").
+    assert sorted(a["label"] for a in c["addresses"]) == ["Penyela", "Toko", "Utama Baru"]
+    assert [a["label"] for a in c["addresses"] if a["is_primary"]] == ["Utama Baru"]
