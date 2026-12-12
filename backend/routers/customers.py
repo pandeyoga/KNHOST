@@ -178,11 +178,14 @@ async def update_customer_credit(customer_id: str, request: Request) -> Dict[str
 
 async def _merge_pair(customer_id: str, source_id: str, request: Request):
     from entity_scope import guard_doc
+    from services.customer_service import UBAH, can_access_customer
     actor = await require_permission(request, "customer", "delete")
     docs = []
     for cid in (source_id, customer_id):
         doc = safe_doc(await db.customers.find_one({"id": cid}, {"_id": 0}))
         await guard_doc(request, "customers", doc, not_found=f"Customer {cid} tidak ditemukan")
+        if not await can_access_customer(actor, doc, untuk=UBAH):   # PLG-T12 — tulis di PT pengelola kedua toko
+            raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
         docs.append(doc)
     return actor, docs[0], docs[1]
 
@@ -212,5 +215,6 @@ async def merge_customer(customer_id: str, payload: GenericPatch, request: Reque
     except cms.MergeError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
     await audit(actor["name"], "customer_merged", "customer", customer_id,
-                {"source_id": source_id, "moved": res["moved"]}, before={"source": src.get("name")}, reason=reason)
+                {"source_id": source_id, "moved": res["moved"], "titipan": res["titipan"]},
+                before={"source": src.get("name")}, reason=reason)
     return res

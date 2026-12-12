@@ -248,7 +248,10 @@ async def posisi_pelanggan(customer_id: str, entity_ids: List[str], *, boleh_tit
     from services import customer_balance_service as cbs
     from services import customer_deposit_service as cds
     from services import store_credit_service
+    from services.customer_merge_refs import alias_pelanggan
     from services.party_card import _nama_pt
+    # PLG-T12 — pelanggan yang sudah digabung: posisi dibaca dari tujuan akhir gabungnya (semua dokumennya ada di sana).
+    customer_id = (await alias_pelanggan([customer_id])).get(customer_id, customer_id)
     c = await cds.baca(customer_id) or {}
     names = await _nama_pt(entity_ids)
     rows = []

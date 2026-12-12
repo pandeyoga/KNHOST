@@ -119,9 +119,14 @@ async def _proses(jurnal: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]], 
                   kode_1400: List[str], pasangan: List[Tuple[str, str]]) -> None:
     from services import gl_service as gl
     from services import party_resolver as pr
+    from services.customer_merge_refs import alias_pelanggan
     cache: Dict[Tuple[str, str], Any] = {}
     await pr.siapkan_pelanggan(jurnal, cache)
     await pr.siapkan_pemasok(jurnal, cache)
+    # PLG-T12 — pelanggan yang sudah digabung: id pihak di baris jurnal dibaca sebagai tujuan akhir gabungnya (buku
+    # pembantu sudah di target), supaya selisih per pihak tidak terbelah sumber/target.
+    alias = await alias_pelanggan({str(ln.get("party_id")) for je in jurnal for ln in je.get("lines") or []
+                                   if ln.get("party_type") == "pelanggan" and ln.get("party_id")})
     for je in jurnal:
         st = str(je.get("source_type") or "")
         # Putaran 1 (tinjauan T7 I3) — pembalik ikut kelas jurnal asalnya (pembalik jurnal manual = sebab jurnal manual);
@@ -157,6 +162,8 @@ async def _proses(jurnal: List[Dict[str, Any]], out: Dict[str, Dict[str, Any]], 
                     if dok is None:
                         dok = await pr.pihak_jurnal(je, cache, ("pelanggan", "pemasok"))
                     pid = dok.get(jenis, "")
+                if jenis == "pelanggan":
+                    pid = alias.get(pid, pid)
                 if kls == "manual":
                     o["terjelaskan"][SEBAB_MANUAL] = o["terjelaskan"].get(SEBAB_MANUAL, 0) + sen
                     if pid:   # jurnal manual berpihak: tidak ikut sebab "titipan belum per PT" (sudah terjelaskan)

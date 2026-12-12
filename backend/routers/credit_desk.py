@@ -190,6 +190,11 @@ async def customer_net_position(customer_id: str, request: Request, entity_id: O
     customer = await _pelanggan(customer_id)
     if not await can_access_customer(actor, customer, untuk=BACA_PT):   # PLG-T10 — PT cakupan pengguna
         raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
+    if customer.get("status") == "merged":   # PLG-T12 — posisi dibaca dari tujuan gabung: akses ke tujuan juga
+        from services.customer_merge_refs import alias_pelanggan
+        tujuan = (await alias_pelanggan([customer_id])).get(customer_id)
+        if tujuan and not await can_access_customer(actor, await _pelanggan(tujuan), untuk=BACA_PT):
+            raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
     ctx = await entity_ctx(request)
     req = (entity_id or "").strip()
     if req == "all" or (not req and ctx.view_all):
