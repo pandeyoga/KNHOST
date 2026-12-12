@@ -36,9 +36,10 @@ async def test_PLG11_U1_pemilih_tanpa_nonaktif_merged(klien, kepala_admin, toko)
 
 async def test_PLG11_U1b_pemilih_dasbor(klien, kepala_admin, toko):
     r = await klien.get("/api/dashboard", headers=kepala_admin)
-    if r.status_code != 200:
-        pytest.skip(f"dasbor tidak tersedia di uji ini: {r.status_code}")
+    assert r.status_code == 200, r.text
     ids = {c["id"] for c in (r.json().get("customers") or [])}
+    # tidak hampa: toko aktif dan toko lama (`blocked` = aktif) tetap ada; nonaktif & digabung tersaring
+    assert toko["aktif"]["id"] in ids and toko["lama"]["id"] in ids
     assert toko["nonaktif"]["id"] not in ids and toko["gabung"]["id"] not in ids
 
 

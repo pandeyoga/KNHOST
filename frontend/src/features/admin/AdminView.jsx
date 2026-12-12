@@ -15,6 +15,7 @@ import KNDatePicker from "@/components/KNDatePicker";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { RefreshCw, Plus, Check, AlertTriangle, Filter } from "lucide-react";
 import CategoryManager from "./CategoryManager";
+import { useMasterCustomers } from "./useMasterCustomers";
 import IntegrationsPanel from "./IntegrationsPanel";
 import GeminiIntegrationPanel from "./GeminiIntegrationPanel";
 import OpenAiIntegrationPanel from "./OpenAiIntegrationPanel";
@@ -206,8 +207,11 @@ export default function AdminView({
   const embedded = Array.isArray(only) && only.length === 1;
   const currentResource = tab;
   // FASE E-3 — daftar record per tab; tab tanpa daftar mengembalikan [] (dulu jatuh ke daftar pengguna).
-  const records = useMemo(() => ({ products: data.products, customers: data.customers }[tab] || []),
-    [tab, data.products, data.customers]);
+  // PLG-T11 — tab Pelanggan memuat daftarnya sendiri (umpan dasbor tanpa nonaktif/digabung → tak bisa diaktifkan lagi).
+  const masterCustomers = useMasterCustomers({ enabled: tab === "customers", entityId: scopeEntityId,
+    refreshKey: data.customers, fallback: data.customers });
+  const records = useMemo(() => ({ products: data.products, customers: masterCustomers }[tab] || []),
+    [tab, data.products, masterCustomers]);
 
   // FASE L — penyaring lini WAJIB dideklarasikan SETELAH `records` (dulu TDZ → layar Produk & Harga blank).
   const [productQuery, setProductQuery] = useState("");   // MD-08 — cari kode KN / kode pabrik
