@@ -511,8 +511,9 @@ async def _saring_calon(sales_id: str) -> Dict[str, Any]:
 
 async def piutang_per_pesanan(entity_id: Optional[str], as_of: Optional[str] = None, *,
                               sales_id: str = "") -> List[Dict[str, Any]]:
-    """PLG-T9 (KP-6) — piutang PER PESANAN untuk angka per sales (Capaian, KPI, beranda, daftar tagih):
-    `{order_id, customer_id, entity_id, created_at, outstanding, overdue, ar_ledger, atribusi}`.
+    """PLG-T9 (KP-6) — piutang PER PESANAN untuk angka per sales (Capaian, KPI, beranda) dan papan tagih beranda:
+    `{order_id, customer_id, entity_id, created_at, sales_id, sales_team, outstanding, overdue, ar_ledger, atribusi}`
+    (`sales_id`/`sales_team` pesanan = masukan aturan penanggung jawab tagih O1-6, `penanggung_tagih.Penilai`).
 
     * Cakupan pelanggan, pesanan, baris tagihan, dan rumus = `aging_report` (`_pesanan_berpiutang` +
       `_hitung_pesanan`): Σ `outstanding`/`overdue` pesanan satu pelanggan = baris pelanggan itu di `aging_report` PT
@@ -536,6 +537,7 @@ async def piutang_per_pesanan(entity_id: Optional[str], as_of: Optional[str] = N
         sen = _hitung_pesanan(lines_by_order[o["id"]], None, None)["_sen"]
         out.append({"order_id": o["id"], "customer_id": o.get("customer_id") or "",
                     "entity_id": o.get("entity_id") or "", "created_at": o.get("created_at"),
+                    "sales_id": o.get("sales_id") or "", "sales_team": o.get("sales_team") or [],
                     "outstanding": sen.get("total", 0), "overdue": sen.get("overdue", 0),
                     "ar_ledger": sen.get("ar_ledger", 0), "atribusi": atr[o["id"]]})
     return out

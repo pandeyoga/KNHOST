@@ -54,23 +54,35 @@ def _scope_pt(entity_id: Optional[str]) -> Optional[str]:
 
 async def _tagih_sales(sales_id: str, entity_id: Optional[str],
                        cust_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """PLG-T9 (KP-6) — papan "Penagihan Saya (Lewat Tempo)": toko yang punya pesanan MILIK sales ini (porsi potret /
-    rantai bertanggal, `piutang_per_pesanan`) yang masih bersisa lewat jatuh tempo — termasuk toko yang sudah pindah ke
-    sales lain (pesanan lamanya tetap ditagih sales ini); sales baru tidak mewarisi tunggakan pesanan lama. Angka =
-    bagian sales ini; plafon & status kredit hanya untuk toko yang kini dipegang (`cust_rows`). 8 tunggakan terbesar."""
+    """Papan "Penagihan Saya (Lewat Tempo)" = aturan tagih O1-6, SAMA dengan daftar tagih `collection_worklist`:
+    pesanan yang PENANGGUNG JAWAB TAGIH-nya sales ini (`penanggung_tagih.Penilai.penanggung_jawab`: PIC tim pesanan →
+    sales pesanan → pemilik toko sekarang; pemilik pesanan nonaktif → pemilik toko sekarang). Toko yang sudah pindah
+    tetap ditagih sales pesanannya selama ia aktif. Nilai = sisa & lewat tempo PENUH pesanan itu (rumus `aging_report`
+    lewat `piutang_per_pesanan`, bukan porsi atribusi — penagih menagih seluruh tagihan; porsi hanya untuk angka
+    KPI/Capaian), dijumlah per toko; hanya toko yang masih lewat tempo. Plafon & status kredit hanya untuk toko yang kini
+    dipegang (`cust_rows`). 8 tunggakan terbesar. Co-sales tidak ditampilkan (papan tanpa kolom peran)."""
     from core_utils import from_cents
+    from services import penanggung_tagih as ptg
     from services.ar_aging_service import piutang_per_pesanan
-    from services.atribusi_sales import porsi_piutang
+    # penyempit `sales_id` memuat pesanan toko yang kini dipegang + pesanan ber-tim/ber-sales ini — cakupan O1-6
     baris = await piutang_per_pesanan(_scope_pt(entity_id), sales_id=sales_id)
-    milik = {cid: v for (sid, cid), v in porsi_piutang(baris).items() if sid == sales_id and v["overdue"] > 0}
+    penilai = ptg.Penilai()
+    await penilai.muat(baris)
+    per_toko: Dict[str, List[int]] = {}
+    for r in baris:
+        if penilai.penanggung_jawab(r) == sales_id:
+            v = per_toko.setdefault(r["customer_id"], [0, 0])
+            v[0] += r["outstanding"]
+            v[1] += r["overdue"]
+    milik = {cid: v for cid, v in per_toko.items() if v[1] > 0}
     kini = {r["id"]: r for r in cust_rows}
     nama = {cid: kini[cid]["name"] for cid in milik if cid in kini}
     lain = sorted(set(milik) - set(nama))
     if lain:
         async for c in db.customers.find({"id": {"$in": lain}}, {"_id": 0, "id": 1, "name": 1}):
             nama[c["id"]] = c.get("name") or ""
-    out = [{"id": cid, "name": nama.get(cid, ""), "ar_outstanding": from_cents(v["outstanding"]),
-            "overdue_amount": from_cents(v["overdue"]), "credit_limit": (kini.get(cid) or {}).get("credit_limit"),
+    out = [{"id": cid, "name": nama.get(cid, ""), "ar_outstanding": from_cents(v[0]),
+            "overdue_amount": from_cents(v[1]), "credit_limit": (kini.get(cid) or {}).get("credit_limit"),
             "status": (kini.get(cid) or {}).get("status")} for cid, v in milik.items()]
     out.sort(key=lambda r: r["overdue_amount"], reverse=True)
     return out[:8]
@@ -118,7 +130,7 @@ async def sales_home(sales_id: str, entity_id: Optional[str] = None,
             "overdue_amount": cc["overdue_amount"], "status": cc["status"],
         })
     cust_rows.sort(key=lambda r: r["overdue_amount"], reverse=True)
-    collections = await _tagih_sales(sales_id, entity_id, cust_rows)   # PLG-T9 (KP-6) — per pesanan, bukan per toko
+    collections = await _tagih_sales(sales_id, entity_id, cust_rows)   # PLG-T9 — per pesanan, aturan tagih O1-6
 
     # Order terbaru (tanpa biaya)
     recent_orders: List[Dict[str, Any]] = []

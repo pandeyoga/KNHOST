@@ -23,13 +23,23 @@ Hitung tangan (rupiah; per 12 Des 2026; jatuh tempo = tanggal surat jalan + 30 h
      C3/O5 total 300.000, SJ 100.000 1 Nov (JT 1 Des, lewat), bayar 50.000 5 Nov → SJ 50.000; belum 200.000
                                                                      → sisa 250.000, lewat 50.000
      Per pelanggan: C1 1.300.000 / 400.000 · C2 1.750.000 / 750.000 · C3 250.000 / 50.000 = Σ per pesanan (sen bulat).
-  U2 porsi tim: O-T total 1.000.000, SJ penuh 1 Okt (JT 31 Okt, lewat), belum dibayar, potret [(A1, 0,7), (A2, 0,3)]
-     → `_piutang` Des: A1 = 0,7 × 1.000.000 = 700.000 (lewat 700.000), A2 = 300.000 (lewat 300.000).
+  U2 porsi tim: O-T total 1.000.000, SJ penuh 1 Okt (JT 31 Okt, lewat), belum dibayar, potret [(A1, 0,7), (A2, 0,3)],
+     tim pesanan A1 PIC 70 % + A2 co 30 % → `_piutang` Des: A1 = 0,7 × 1.000.000 = 700.000 (lewat 700.000), A2 =
+     300.000 (lewat 300.000).
   U3 sales lama tetap: toko P milik B1 (dibuat 1 Sep); O-P 5 Okt 500.000 TANPA potret/tim/sales pesanan, SJ penuh 5 Okt
      (JT 4 Nov, lewat); P dipindah ke B2 1 Des → rantai berakhir di pemilik P pada 5 Okt = B1.
      Capaian Des: piutang B1 = 500.000 (lewat 500.000), B2 = 0 · KPI B2 piutang 0 · KPI B1 piutang 500.000, tercatat
-     500.000 · beranda B1: P di daftar tagih (500.000 / 500.000); beranda B2: P tidak ada · ringkasan piutang beranda
-     per sales: B1 500.000 (1 toko), B2 tidak ada.
+     500.000 · ringkasan piutang beranda per sales: B1 500.000 (1 toko), B2 tidak ada.
+     Papan tagih beranda = aturan tagih O1-6 (`penanggung_tagih`, sama dengan `collection_worklist`): O-P tanpa tim &
+     tanpa sales pesanan → penagih = pemilik toko SEKARANG = B2 → papan B2 memuat P (500.000 / 500.000), papan B1 tidak;
+     daftar tagih B2 memuat O-P sebagai penanggung jawab, daftar tagih B1 tidak.
+  U8 penagih nonaktif (O1-6): toko G milik G1 (dibuat 1 Sep); O-G 5 Okt 300.000, sales pesanan & PIC tim G1, tanpa
+     potret, SJ penuh 5 Okt (JT 4 Nov, lewat); G dipindah ke G2 1 Des. G1 aktif → papan G1 memuat G (300.000 / 300.000),
+     papan G2 tidak (sales pesanan yang aktif tetap menagih). G1 dinonaktifkan → penagih = pemilik toko sekarang G2:
+     papan G2 memuat G 300.000 PENUH, papan G1 tidak; daftar tagih: penagih G2 (G1, anggota tim, paling jauh melihat
+     sebagai co-sales). KPI piutang tetap porsi atribusi: G1 300.000, G2 0.
+  U9 pesanan tim (O-T, U2): papan PIC A1 memuat toko Tim dengan sisa PENUH 1.000.000 / 1.000.000; papan A2 (co-sales)
+     tidak memuat; daftar tagih: A1 penanggung jawab, A2 co-sales. KPI tetap dibagi: A1 700.000, A2 300.000.
   U4 pelanggan baru (PT uji `ent_uji_plg9`, sales D1, D2; saldo tersimpan disegarkan sesudah fixture):
      T1 dibuat 10 Okt (D1), belanja pertama 3 Nov (tanpa potret → pemilik 3 Nov = D1)  → baru Nov untuk D1
      T2 dibuat 5 Nov (D1), tanpa belanja                                               → tidak dihitung
@@ -140,7 +150,7 @@ async def _sales(db, akun, nama: str, ent: str = KSC) -> str:
 async def uji(db, akun):
     from services import customer_balance_service as cbs
     from services import incentive_facts
-    s = {k: await _sales(db, akun, f"Sales {k.upper()} PLG9") for k in ("r", "a1", "a2", "b1", "b2", "e")}
+    s = {k: await _sales(db, akun, f"Sales {k.upper()} PLG9") for k in ("r", "a1", "a2", "b1", "b2", "e", "g1", "g2")}
     # U1 — tiga pelanggan, lima pesanan terkirim sebagian
     c1 = await pelanggan(db, nama="Toko C1 PLG9", sales_id=s["r"], created_at="2026-08-01")
     c2 = await pelanggan(db, nama="Toko C2 PLG9", sales_id=s["r"], created_at="2026-08-01")
@@ -157,7 +167,9 @@ async def uji(db, akun):
     await _kirim(db, o5, 100_000, "2026-11-01")
     # U2 — porsi tim 0,7 / 0,3
     t = await pelanggan(db, nama="Toko Tim PLG9", sales_id=s["a1"], created_at="2026-08-01")
-    ot = await _so(db, t, 1_000_000, "2026-09-28", status="shipped", attribution=[(s["a1"], 0.7), (s["a2"], 0.3)])
+    ot = await _so(db, t, 1_000_000, "2026-09-28", status="shipped", attribution=[(s["a1"], 0.7), (s["a2"], 0.3)],
+                   sales_id=s["a1"], sales_team=[{"sales_id": s["a1"], "role": "pic", "split_pct": 70.0},
+                                                 {"sales_id": s["a2"], "role": "co", "split_pct": 30.0}])
     await _kirim(db, ot, 1_000_000, "2026-10-01")
     # U3 / U6 — toko P (piutang lama) dan Q (bayar sesudah pindah) milik B1, dipindah ke B2 1 Des
     p = await pelanggan(db, nama="Toko P PLG9", sales_id=s["b1"], created_at="2026-09-01")
@@ -169,12 +181,18 @@ async def uji(db, akun):
     e = await pelanggan(db, nama="Toko E PLG9", sales_id=s["r"], created_at="2026-08-01")
     oe = await _so(db, e, 200_000, "2026-10-01", status="shipped", lama=True, created_by=s["e"])
     await _kirim(db, oe, 200_000, "2026-10-01")
+    # U8 — toko G milik G1, pesanan bersales & ber-PIC G1 (tanpa potret), dipindah ke G2 1 Des
+    g = await pelanggan(db, nama="Toko G PLG9", sales_id=s["g1"], created_at="2026-09-01")
+    og = await _so(db, g, 300_000, "2026-10-05", status="shipped")
+    await _kirim(db, og, 300_000, "2026-10-05")
     await _pindah(p["id"], s["b2"])
     await _pindah(q["id"], s["b2"])
-    for cus in (c1, c2, c3, t, p, q, e):
+    await _pindah(g["id"], s["g2"])
+    for cus in (c1, c2, c3, t, p, q, e, g):
         await cbs.refresh(cus["id"], KSC)
     await incentive_facts.rebuild()
-    return {**s, "c": (c1, c2, c3), "o": (o1, o2, o3, o4, o5), "ot": ot, "p": p, "op": op, "q": q, "oq": oq}
+    return {**s, "c": (c1, c2, c3), "o": (o1, o2, o3, o4, o5), "t": t, "ot": ot, "p": p, "op": op, "q": q, "oq": oq,
+            "g": g, "og": og}
 
 
 async def _per(ent: str, kunci: str):
@@ -186,6 +204,21 @@ async def _capaian(ent: str, kunci: str, defn: Dict[str, Any]) -> Dict[str, Dict
     from services import incentive_achievement as ia
     res = await ia.achievement(ent, await _per(ent, kunci), defn, ia.saringan(), "sales")
     return {r["key"]: r for r in res["rows"]}
+
+
+async def _papan(sales_id: str) -> Dict[str, tuple]:
+    """Papan "Penagihan Saya (Lewat Tempo)" beranda sales: toko → (sisa, lewat tempo)."""
+    from services import home_service
+    beranda = await home_service.sales_home(sales_id, KSC)
+    return {c["id"]: (c["ar_outstanding"], c["overdue_amount"]) for c in beranda["collections"]}
+
+
+async def _daftar_tagih(db, sales_id: str) -> Dict[str, tuple]:
+    """Daftar tagih (`collection_worklist`, aturan O1-6) sales itu: pesanan → (penanggung jawab, peran pelaku)."""
+    from services.customer_service import collection_worklist
+    u = await db.users.find_one({"id": sales_id}, {"_id": 0})
+    return {r["order_id"]: (r["penanggung_jawab_id"], r["peran_tagih"])
+            for r in await collection_worklist(u, entity_ids=[KSC])}
 
 
 # ═══ U1 — Σ piutang per pesanan = piutang per pelanggan di `aging_report` (satu rumus) ═════════════════════════════
@@ -236,13 +269,18 @@ async def test_PLG9_U3_sales_lama_tetap(db, uji):
     assert (k1["ar_outstanding"], k1["overdue_amount"], k1["ar_ledger"], k1["exposure"]) == (
         500_000, 500_000, 500_000, 0), k1
     beranda1 = await home_service.sales_home(b1, KSC)
-    tagih = {c["id"]: c for c in beranda1["collections"]}
-    assert p["id"] in tagih, beranda1["collections"]
-    assert (tagih[p["id"]]["ar_outstanding"], tagih[p["id"]]["overdue_amount"]) == (500_000, 500_000), tagih[p["id"]]
     assert (beranda1["kpi"]["ar_outstanding"], beranda1["kpi"]["overdue_amount"]) == (500_000, 500_000)
     beranda2 = await home_service.sales_home(b2, KSC)
-    assert p["id"] not in {c["id"] for c in beranda2["collections"]}, beranda2["collections"]
     assert beranda2["kpi"]["ar_outstanding"] == 0
+    # papan tagih = O1-6: O-P tanpa tim & tanpa sales pesanan → penagih = pemilik toko sekarang (B2), sisa penuh
+    papan1 = {c["id"]: c for c in beranda1["collections"]}
+    papan2 = {c["id"]: c for c in beranda2["collections"]}
+    assert p["id"] not in papan1, beranda1["collections"]
+    assert (papan2[p["id"]]["ar_outstanding"], papan2[p["id"]]["overdue_amount"]) == (500_000, 500_000), papan2
+    # papan dan daftar tagih sepakat soal penagih
+    op = uji["op"]["id"]
+    assert (await _daftar_tagih(db, b2)).get(op) == (b2, "penanggung_jawab")
+    assert op not in await _daftar_tagih(db, b1)
     ringkas = {r["sales_id"]: r for r in (await home_service.ar_all_customers(KSC))["by_sales"]}
     assert (ringkas[b1]["ar_outstanding"], ringkas[b1]["overdue_amount"], ringkas[b1]["customers"]) == (
         500_000, 500_000, 1), ringkas[b1]
@@ -317,3 +355,38 @@ async def test_PLG9_U7_penyempit_sales_sama(db, uji):
         sempit = per_sales(porsi_piutang(await piutang_per_pesanan(KSC, sales_id=sid)))
         assert sempit.get(sid) == semua.get(sid), (k, sempit.get(sid), semua.get(sid))
     assert (semua[uji["e"]]["outstanding"], semua[uji["e"]]["overdue"]) == (200_000 * SEN, 200_000 * SEN)
+
+
+# ═══ U8 — papan tagih O1-6: penagih nonaktif → pemilik toko sekarang, sisa penuh ═══════════════════════════════════
+async def test_PLG9_U8_papan_tagih_penagih_nonaktif(db, uji):
+    from services.sales_force_service import sales_kpi
+    g1, g2, g, og = uji["g1"], uji["g2"], uji["g"]["id"], uji["og"]["id"]
+    # G1 aktif: sales pesanan tetap menagih pesanan lamanya walau toko sudah pindah ke G2
+    assert (await _papan(g1)).get(g) == (300_000, 300_000)
+    assert g not in await _papan(g2)
+    assert (await _daftar_tagih(db, g1)).get(og) == (g1, "penanggung_jawab")
+    await db.users.update_one({"id": g1}, {"$set": {"status": "inactive"}})
+    try:
+        assert (await _papan(g2)).get(g) == (300_000, 300_000)   # seluruh sisa, bukan porsi
+        assert g not in await _papan(g1)
+        assert (await _daftar_tagih(db, g2)).get(og) == (g2, "penanggung_jawab")
+        # G1 (anggota tim) paling jauh tetap MELIHAT sebagai co-sales di daftar tagih; penagihnya G2
+        pj, peran = (await _daftar_tagih(db, g1)).get(og, (g2, ""))
+        assert pj == g2 and peran != "penanggung_jawab", (pj, peran)
+        # angka piutang KPI tetap porsi atribusi (KP-6): milik G1, bukan G2
+        assert (await sales_kpi(g1, "2026-12", KSC))["ar_outstanding"] == 300_000
+        assert (await sales_kpi(g2, "2026-12", KSC))["ar_outstanding"] == 0
+    finally:
+        await db.users.update_one({"id": g1}, {"$set": {"status": "active"}})
+
+
+# ═══ U9 — papan tagih pesanan tim: PIC menagih sisa penuh; KPI tetap dibagi ═══════════════════════════════════════
+async def test_PLG9_U9_papan_tagih_tim_penuh(db, uji):
+    from services.sales_force_service import sales_kpi
+    a1, a2, t, ot = uji["a1"], uji["a2"], uji["t"]["id"], uji["ot"]["id"]
+    assert (await _papan(a1)).get(t) == (1_000_000, 1_000_000)
+    assert t not in await _papan(a2)   # co-sales: papan tanpa kolom peran → tidak ditampilkan
+    assert (await _daftar_tagih(db, a1)).get(ot) == (a1, "penanggung_jawab")
+    assert (await _daftar_tagih(db, a2)).get(ot) == (a1, "co_sales")
+    assert (await sales_kpi(a1, "2026-12", KSC))["ar_outstanding"] == 700_000
+    assert (await sales_kpi(a2, "2026-12", KSC))["ar_outstanding"] == 300_000
