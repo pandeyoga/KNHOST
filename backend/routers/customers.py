@@ -46,7 +46,8 @@ def _patch_bertipe(data: Dict[str, Any]) -> CustomerPatch:
 @router.get("/customers")
 async def list_customers(request: Request, entity_id: str = None,
                          segment: str = None, credit_status: str = None,
-                         assigned_sales_id: str = None, with_credit: bool = True, for_order: bool = False) -> Any:
+                         assigned_sales_id: str = None, with_credit: bool = True, for_order: bool = False,
+                         status: str = None) -> Any:
     actor = await require_permission(request, "customer", "view")
     ctx = await entity_ctx(request)
     base: Dict[str, Any] = {}
@@ -54,6 +55,16 @@ async def list_customers(request: Request, entity_id: str = None,
         base["segment"] = segment
     if assigned_sales_id:
         base["assigned_sales_id"] = assigned_sales_id
+    # PLG-T11 — status: pemilih pesanan hanya toko yang boleh dipakai (bukan nonaktif/digabung); daftar bawaan
+    # menyembunyikan `merged`; `?status=` menampilkan status itu saja (`blocked` lama dianggap aktif).
+    if for_order:
+        base["status"] = {"$nin": ["inactive", "merged"]}
+    elif status == "active":
+        base["status"] = {"$nin": ["inactive", "merged"]}
+    elif status:
+        base["status"] = status
+    else:
+        base["status"] = {"$ne": "merged"}
     base = resolve_list_scope("customers", base, ctx, entity_id)  # entity isolation
     query = scope_query(actor, base)  # row-level: sales -> own customers (+ walk-in PT)
     if for_order:
@@ -63,7 +74,7 @@ async def list_customers(request: Request, entity_id: str = None,
         # cakupan baris yang sama dengan daftar CRM; pelanggan tanpa sales masuk antrean Admin Sales.
         rows = await db.customers.find(query, {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "phone": 1, "entity_id": 1,
                                                "assigned_sales_id": 1, "sales_team": 1, "segment": 1, "addresses": 1,
-                                               "default_payment_term": 1, "shared_walk_in": 1,
+                                               "status": 1, "shared_walk_in": 1,
                                                # TX-T1 — checkout: "Selalu minta faktur pajak" mencentang permintaan
                                                "tax_profile.always_tax_invoice": 1}).sort("name", 1).to_list(3000)
         return rows

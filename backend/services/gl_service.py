@@ -822,7 +822,7 @@ async def pihak_milik_pt(party_type: str, party_id: str, entity_id: str) -> Opti
     if party_type == "pelanggan":
         c = await db.customers.find_one({"id": pid}, {"_id": 0, "id": 1, "name": 1, "code": 1, "entity_id": 1,
                                                       "status": 1})
-        if not c or c.get("status") == "inactive":   # putaran 1 — sama dengan saringan `pilihan_pihak`
+        if not c or c.get("status") in ("inactive", "merged"):   # putaran 1; PLG-T11 — digabung juga ditolak — sama dengan saringan `pilihan_pihak`
             return None
         if c.get("entity_id") != entity_id and not await db.customer_balances.find_one(
                 {"customer_id": pid, "entity_id": entity_id}, {"_id": 1}):

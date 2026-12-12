@@ -22,7 +22,7 @@ const CSV_COLUMNS = [
   { header: "Tunggakan", type: "num", get: (r) => Number(r.credit?.overdue_amount || 0) },
   { header: "Status Kredit", get: (r) => r.credit?.status || "active" },
 ];
-import { CreditStatusPill, SegmentBadge } from "./crmUtils";
+import { CreditStatusPill, SegmentBadge, StatusBadge } from "./crmUtils";
 import CustomerFormModal from "./CustomerFormModal";
 import Customer360Panel from "./Customer360Panel";
 import { can, dataScopeOf } from "../../config/roles";
@@ -35,6 +35,7 @@ export default function CustomerList({ currentUser, selectedEntity, focusDoc, on
   const [segment, setSegment] = useState("");
   const [creditStatus, setCreditStatus] = useState("");
   const [salesFilter, setSalesFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");   // PLG-T11 — "" = aktif + nonaktif (bawaan server: tanpa digabung)
   const [showForm, setShowForm] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
@@ -61,8 +62,9 @@ export default function CustomerList({ currentUser, selectedEntity, focusDoc, on
     if (segment) p.segment = segment;
     if (creditStatus) p.credit_status = creditStatus;
     if (salesFilter) p.assigned_sales_id = salesFilter;
+    if (statusFilter) p.status = statusFilter;
     return p;
-  }, [selectedEntity, segment, creditStatus, salesFilter]);
+  }, [selectedEntity, segment, creditStatus, salesFilter, statusFilter]);
 
   const paged = usePagedList("/customers", { pageSize: 20, params, search });
   const rows = paged.items;
@@ -132,6 +134,10 @@ export default function CustomerList({ currentUser, selectedEntity, focusDoc, on
               data-testid="customer-filter-credit" placeholder="Status Kredit"
               options={[{ value: "", label: "Semua Kredit" }, { value: "active", label: "Sehat" },
                 { value: "warning", label: "Perhatian" }, { value: "blocked", label: "Terblokir" }]} />
+            <KNSelect value={statusFilter} onValueChange={setStatusFilter} className="field w-[140px]"
+              data-testid="customer-filter-status" placeholder="Status"
+              options={[{ value: "", label: "Semua Status" }, { value: "active", label: "Aktif" },
+                { value: "inactive", label: "Nonaktif" }, { value: "merged", label: "Digabung" }]} />
             {isManager && (
               <KNSelect value={salesFilter} onValueChange={setSalesFilter} className="field w-[160px]"
                 data-testid="customer-filter-sales" placeholder="Sales" options={salesOptions} />
@@ -163,7 +169,8 @@ export default function CustomerList({ currentUser, selectedEntity, focusDoc, on
                     <button key={c.id} data-testid={`customer-row-${c.id}`} onClick={() => setSelectedId(c.id)}
                       className="w-full text-left grid grid-cols-[1.4fr_110px_1fr_130px_110px] items-center px-3 py-2.5 hover:bg-[#FAFBFC] transition-colors">
                       <div className="min-w-0">
-                        <p className="text-[12.5px] font-semibold truncate">{c.name}</p>
+                        <p className="text-[12.5px] font-semibold truncate">{c.name}
+                          <StatusBadge status={c.status} testId={`customer-status-${c.id}`} /></p>
                         <p className="text-[11px] text-[#6B6B73] truncate">{c.code} · {c.city}</p>
                       </div>
                       <SegmentBadge segment={c.segment} />

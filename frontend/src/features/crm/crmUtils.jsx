@@ -19,6 +19,14 @@ export function CreditStatusPill({ status, testId }) {
   return <span className={`status-pill ${cls}`} data-testid={testId}>{label}</span>;
 }
 
+/** PLG-T11 — lencana status pelanggan: aktif tidak diberi lencana (bawaan); nonaktif / digabung tampil jelas. */
+export function StatusBadge({ status, testId }) {
+  const map = { inactive: ["pill-muted", "Nonaktif"], merged: ["pill-warning", "Digabung"] };
+  const m = map[status];
+  if (!m) return null;
+  return <span className={`status-pill ${m[0]} ml-1.5`} data-testid={testId}>{m[1]}</span>;
+}
+
 export function SegmentBadge({ segment }) {
   const map = {
     VIP: "pill-success",

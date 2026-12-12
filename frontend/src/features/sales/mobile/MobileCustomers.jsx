@@ -43,7 +43,7 @@ export default function MobileCustomers({ selectedEntity, user, onRefresh, onSta
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13.5px] font-bold">{c.name}</p>
-              <p className="truncate text-[11px] m-muted">{c.city || "-"} · {c.phone || "-"}{c.sales_name ? ` · ${c.sales_name}` : ""}</p>
+              <p className="truncate text-[11px] m-muted">{c.city || "-"} · {c.phone || "-"}{c.assigned_sales_name ? ` · ${c.assigned_sales_name}` : ""}</p>
             </div>
             <ChevronRight size={16} className="text-[#C7C7CC]" />
           </div>

@@ -587,7 +587,9 @@ export function useAppActions(state) {
     });
     if (!ok) return;
     try {
-      await axios.delete(`${API}/${resource}/${id}`);
+      // PLG-T11 — pelanggan tidak punya DELETE di server; "Nonaktifkan" = ubah status lewat PATCH (data tetap tersimpan).
+      if (resource === "customers") await axios.patch(`${API}/customers/${id}`, { data: { status: "inactive" } });
+      else await axios.delete(`${API}/${resource}/${id}`);
       setNotice(`${capFirst(subject)} dinonaktifkan.`);
       await loadAll();
     } catch (error) {

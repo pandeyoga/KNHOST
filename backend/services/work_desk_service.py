@@ -421,7 +421,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         {"status": {"$ne": "active"}}, {"_id": 0, "id": 1, "name": 1})}
     tanpa = await db.customers.find(
         {"$and": [{k: v for k, v in dict(scope or {}).items() if k in ("entity_id", "$or")},
-                  {"shared_walk_in": {"$ne": True}}, {"status": {"$nin": ["inactive", "nonaktif"]}},
+                  {"shared_walk_in": {"$ne": True}}, {"status": {"$nin": ["inactive", "nonaktif", "merged"]}},   # PLG-T11 — digabung tidak antre
                   {"$or": [{"assigned_sales_id": {"$in": [None, ""]},
                             "$or": [{"sales_team": {"$exists": False}}, {"sales_team": {"$size": 0}}]},
                            {"assigned_sales_id": {"$in": sorted(nonaktif)}},
