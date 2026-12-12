@@ -11,7 +11,8 @@ import PagedRows from "../../components/PagedRows";
 import { CreditStatusPill, SegmentBadge, OutcomePill, fmtDate, money, paymentMethodLabel, lotPolicyLabel } from "./crmUtils";
 import { docStatusLabel } from "../../utils/docStatus";
 import { apiErrorText } from "../../utils/apiError";
-import { CONTOH_ALASAN, TEKS_BERHASIL_PINDAH, TEKS_GAGAL_PINDAH, TEKS_PILIH_SALES, reassignCustomer, salesTujuanOptions } from "./customerReassign";
+import { CONTOH_ALASAN, TEKS_ALASAN_WAJIB, TEKS_BERHASIL_PINDAH, TEKS_GAGAL_PINDAH, TEKS_PILIH_SALES, alasanCukup, reassignCustomer,
+  salesTujuanOptions } from "./customerReassign";
 import CustomerFormModal from "./CustomerFormModal";
 import CustomerColorsSection from "./CustomerColorsSection";
 import CustomerMergeSection from "./CustomerMergeSection";
@@ -406,11 +407,13 @@ function ReassignModal({ customer, salesUsers, onClose, onDone, onError }) {
   const [sid, setSid] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const alasanOk = alasanCukup(reason);   // PLG-T2 — alasan wajib ≥ 5 huruf (sama dengan server)
   async function go() {
     if (!sid) { onError?.(TEKS_PILIH_SALES); return; }
+    if (!alasanOk) { onError?.(TEKS_ALASAN_WAJIB); return; }
     setBusy(true);
     try {
-      await reassignCustomer(customer.id, { assigned_sales_id: sid, reason });
+      await reassignCustomer(customer.id, { assigned_sales_id: sid, reason: reason.trim() });
       onDone?.(TEKS_BERHASIL_PINDAH);
     } catch (e) { onError?.(apiErrorText(e, TEKS_GAGAL_PINDAH)); } finally { setBusy(false); }
   }
@@ -418,7 +421,7 @@ function ReassignModal({ customer, salesUsers, onClose, onDone, onError }) {
     <MiniModal title="Pindahkan ke Sales Lain" icon={<UserCog size={16} className="text-[#0058CC]" />} onClose={onClose} testId="reassign-modal"
       footer={<>
         <button onClick={onClose} className="secondary-button">Batal</button>
-        <button data-testid="reassign-submit" disabled={busy || !sid} onClick={go} className="primary-button">{busy ? "Memindahkan…" : "Pindahkan"}</button>
+        <button data-testid="reassign-submit" disabled={busy || !sid || !alasanOk} onClick={go} className="primary-button">{busy ? "Memindahkan…" : "Pindahkan"}</button>
       </>}>
       <div>
         <MLabel req>Sales tujuan</MLabel>
@@ -426,8 +429,9 @@ function ReassignModal({ customer, salesUsers, onClose, onDone, onError }) {
           placeholder="Pilih sales tujuan" options={salesTujuanOptions(salesUsers, customer.assigned_sales_id)} />
       </div>
       <div>
-        <MLabel optional>Alasan</MLabel>
+        <MLabel req>Alasan pindah</MLabel>
         <input data-testid="reassign-reason" value={reason} onChange={(e) => setReason(e.target.value)} className="field" placeholder={CONTOH_ALASAN} />
+        {!alasanOk && <p data-testid="reassign-reason-hint" className="mt-1 text-fs-12 text-kn-text-2">{TEKS_ALASAN_WAJIB}</p>}
       </div>
     </MiniModal>
   );

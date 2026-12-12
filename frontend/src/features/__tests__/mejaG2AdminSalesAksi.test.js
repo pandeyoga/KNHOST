@@ -97,7 +97,7 @@ const PERMS = { sales_force: ["assign"], order: ["update", "view"], internal_req
 const ADMIN = { permissions: PERMS };
 const TANPA_IZIN = { permissions: { order: ["view"], customer: ["view"] } };
 
-test("tetapkan sales: berizin → dialog; sales wajib, alasan opsional; kirim body benar; toast; kartu dimuat ulang", async () => {
+test("tetapkan sales: berizin → dialog; sales wajib, alasan wajib; kirim body benar; toast; kartu dimuat ulang", async () => {
   routeGet(PETA);
   mockPost.mockResolvedValue({ data: {} });
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={() => {}} />);
@@ -105,12 +105,13 @@ test("tetapkan sales: berizin → dialog; sales wajib, alasan opsional; kirim bo
   await klik("desk-action-c1"); await tunggu();
   expect(q("assign-sales-dialog")).not.toBeNull();
   expect(mockGet.mock.calls.some(([u]) => String(u).includes("/sales-users"))).toBe(true);
+  // PLG-T2 — alasan wajib ≥ 5 huruf (sama dengan server & kartu pelanggan): tombol mati sampai alasannya cukup.
+  expect(q("assign-sales-dialog-submit").disabled).toBe(true);
+  await ubah("assign-sales-reason", "wilayah Bandung");
   await klik("assign-sales-dialog-submit");
   expect(mockPost).not.toHaveBeenCalled();
   expect(teks(q("assign-sales-dialog-error"))).toContain("Pilih sales");
   await ubah("assign-sales-select", "s2");
-  // Alasan opsional (sama dengan server & kartu pelanggan): kosong boleh kirim.
-  await ubah("assign-sales-reason", "wilayah Bandung");
   await klik("assign-sales-dialog-submit"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/customers/c1/reassign", { assigned_sales_id: "s2", reason: "wilayah Bandung" });
   expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("Toko Baru") }));
@@ -287,12 +288,14 @@ test("berkas baru: tanpa text-[Npx], hex mentah, <button> bergaya sendiri, Detai
   }
 });
 
-test("tetapkan sales: alasan kosong tetap terkirim (opsional)", async () => {
+test("tetapkan sales: alasan kosong → tombol mati + petunjuk, tanpa kirim (PLG-T2 alasan wajib)", async () => {
   routeGet(PETA);
   mockPost.mockResolvedValue({ data: {} });
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={() => {}} />);
   await klik("desk-action-c1"); await tunggu();
   await ubah("assign-sales-select", "s2");
+  expect(q("assign-sales-dialog-submit").disabled).toBe(true);
+  expect(teks(q("assign-sales-reason-hint"))).toBe("Tulis alasan pindah (minimal 5 huruf).");
   await klik("assign-sales-dialog-submit"); await tunggu();
-  expect(mockPost).toHaveBeenCalledWith("/api/customers/c1/reassign", { assigned_sales_id: "s2", reason: "" });
+  expect(mockPost).not.toHaveBeenCalled();
 });

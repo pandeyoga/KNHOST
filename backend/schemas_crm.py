@@ -28,9 +28,12 @@ class PaymentProfile(BaseModel):
 
 
 class CustomerReassign(BaseModel):
-    """Reassign customer ke salesperson lain (Manager/Admin, teraudit) — KN_17 §3."""
+    """Pindah sales / PT pengelola toko (izin `sales_force.assign`, teraudit) — KN_17 §3; PLG-T2 pintu
+    `customer_ownership.pindah_pengelola`. `assigned_sales_id` kosong = lepas dari sales. `reason` WAJIB (≥ 5 huruf):
+    diperiksa pintu → 400 `ALASAN_WAJIB` berkalimat (bukan 422 skema). `to_entity_id` kosong = PT pengelola sekarang."""
     assigned_sales_id: str
     reason: str = ""
+    to_entity_id: str = ""
 
 
 class SalesTargetCreate(BaseModel):

@@ -6,7 +6,6 @@ All derived data via services. Row-level scoping enforced (sales -> own customer
 """
 from typing import Any, Dict, List
 from fastapi import APIRouter, HTTPException, Request, Query
-from pymongo import ReturnDocument
 from db import db
 from dependencies import has_permission, require_any_permission, require_permission, current_user, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
@@ -96,45 +95,41 @@ async def get_customer_360(customer_id: str, request: Request) -> Dict[str, Any]
     return await customer_card(data, actor)
 
 
-# ── Reassign salesperson (Manager/Admin, teraudit) ───────────────────────────
+# ── Pindah sales / PT pengelola (PLG-T2 — satu pintu `customer_ownership.pindah_pengelola`) ─────────────────────
 @router.post("/customers/{customer_id}/reassign")
 async def reassign_customer(customer_id: str, payload: CustomerReassign, request: Request) -> Dict[str, Any]:
+    """Izin `sales_force.assign` + akses PT asal dan PT tujuan di sini; aturan bisnis (alasan ≥ 5 huruf, status
+    pelanggan, sales tujuan di daftar sales PT tujuan) di pintu. `assigned_sales_id` kosong + alasan = lepas."""
     actor = await require_permission(request, "sales_force", "assign")
-    before = safe_doc(await db.customers.find_one({"id": customer_id}, {"_id": 0, "assigned_sales_id": 1,
-                                                                          "entity_id": 1, "sales_team": 1}))
-    if not before:
+    c = await db.customers.find_one({"id": customer_id}, {"_id": 0, "entity_id": 1})
+    if not c:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
-    # KM-T1 (PR-UX-04) — sales tujuan = akun dari SATU penentu daftar sales (`incentive_targets.sales_roster`, PT
-    # pelanggan): akun aktif berperan — atau berperan acuan / berkategori kerja — sales yang ditugaskan di PT itu.
-    from services.incentive_targets import is_sales_account, sales_roster
-    eid = before.get("entity_id") or ""
-    if eid and eid != "all":
-        ok = payload.assigned_sales_id in {s["id"] for s in await sales_roster(eid) if s.get("active")}
-    else:
-        ok = await is_sales_account(payload.assigned_sales_id)
-    sales = await db.users.find_one({"id": payload.assigned_sales_id, "status": "active"}, {"_id": 0}) if ok else None
-    if not sales:
-        raise HTTPException(status_code=400, detail="Salesperson tujuan tidak valid")
-    # KM-06 — pesanan baru mewarisi `sales_team` pelanggan lebih dulu (`resolve_customer_sales_team`): anggota `pic`
-    # ikut diganti (pendamping tetap — ASUMSI unit), supaya pesanan sesudah serah-terima milik sales baru.
-    team = [dict(m) for m in (before.get("sales_team") or [])]
-    if team:
-        pic = next((m for m in team if m.get("role") == "pic"), None) or team[0]
-        dup = [m for m in team if m is not pic and m.get("sales_id") == sales["id"]]
-        for m in dup:   # sales tujuan sudah pendamping → digabung ke PIC (Σ porsi tetap)
-            pic["split_pct"] = round(float(pic.get("split_pct") or 0) + float(m.get("split_pct") or 0), 4)
-            team.remove(m)
-        pic.update({"sales_id": sales["id"], "name": sales.get("name", "")})
-    updated = await db.customers.find_one_and_update(
-        {"id": customer_id},
-        {"$set": {"assigned_sales_id": sales["id"], "assigned_sales_name": sales["name"],
-                  "sales_pic": sales["name"], "updated_at": now_iso(), **({"sales_team": team} if team else {})}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER,
-    )
-    await audit(actor["name"], "customer_reassigned", "customer", customer_id,
-                {"from": before.get("assigned_sales_id"), "to": sales["id"], "reason": payload.reason,
-                 **({"sales_team_before": before.get("sales_team"), "sales_team_after": team} if team else {})})
-    return safe_doc(updated)
+    asal = c.get("entity_id") or ""
+    tujuan = (payload.to_entity_id or "").strip() or asal
+    ctx = await entity_ctx(request)
+    for pt in dict.fromkeys(p for p in (asal, tujuan) if p and p != "all"):
+        if not ctx.can_access(pt):
+            from services.entity_lifecycle_service import entity_denied_message
+            raise HTTPException(status_code=403, detail=await entity_denied_message(pt, ctx.allowed_entity_ids))
+    from services.customer_ownership import pindah_pengelola
+    kind = "lepas" if not (payload.assigned_sales_id or "").strip() else (
+        "pindah_pt" if tujuan != asal else "pindah_sales")
+    hasil = await pindah_pengelola(customer_id, to_sales_id=payload.assigned_sales_id, to_entity_id=tujuan,
+                                   reason=payload.reason, kind=kind, actor=actor)
+    return safe_doc(hasil["customer"])
+
+
+@router.get("/customers/{customer_id}/owner-history")
+async def customer_owner_history(customer_id: str, request: Request) -> List[Dict[str, Any]]:
+    """PLG-T2 — riwayat pemilik toko (masa kepemilikan bertanggal), urut `valid_from`."""
+    actor = await require_permission(request, "customer", "view")
+    c = await db.customers.find_one({"id": customer_id}, {"_id": 0})
+    if not c:
+        raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
+    if not await can_access_customer(actor, c):
+        raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
+    from services.customer_ownership import riwayat_pemilik
+    return [safe_doc(b) for b in await riwayat_pemilik(customer_id)]
 
 
 # ── Izin kredit (KN_17 5.2 / S37; CR-T3 — `services/credit_override_service.py`) ─────────────────────────────

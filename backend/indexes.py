@@ -356,6 +356,10 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "customer_balances": [           # CR-T2 — saldo piutang tersimpan (unik pasangan: REQUIRED_UNIQUE_INDEXES)
         [("entity_id", A), ("overdue_as_of", A)],
     ],
+    "customer_owner_history": [      # PLG-T2 — riwayat pemilik toko (satu baris terbuka: REQUIRED_UNIQUE_INDEXES)
+        [("customer_id", A), ("valid_from", A)],
+        [("sales_id", A), ("terbuka", A)],
+    ],
     "collection_followups": [        # CR-T5 — antrean "Janji bayar" per PT (status janji dihitung saat dibaca)
         [("entity_id", A), ("outcome", A), ("promise_date", A)],
     ],
@@ -671,6 +675,8 @@ ID_INDEX_COLLECTIONS: List[str] = [
     "hr_compensation_history", "hr_employee_assignments",
     # CR-T2 — saldo piutang tersimpan per pelanggan per PT (`cbl_…`).
     "customer_balances",
+    # PLG-T2 — riwayat pemilik toko (`coh_…`).
+    "customer_owner_history",
     # PY-T3 — hari libur PT (`hhol_…`) dan saldo awal pajak karyawan per PT per tahun (`htob_…`).
     "hr_holidays", "hr_tax_opening_balances",
     # CR-T3 — penolakan gerbang kredit saat pesanan dibuat (`cgr_…`).
@@ -1332,6 +1338,15 @@ REQUIRED_UNIQUE_INDEXES += [
      "keys": [("recurring_key", 1)], "partial": {"recurring_key": dict(_NONEMPTY)},
      "finder": _finder_dup(c, '{recurring_key:{$type:"string",$gt:""}}', '"$recurring_key"', "$id")}
     for c, lbl in (("vendor_bills", "draf tagihan biaya"), ("journal_proposals", "draf jurnal"))
+]
+
+# PLG-T2 (D7) — satu masa kepemilikan TERBUKA per toko: dua pindah bersamaan sudah dicegah tulisan bersyarat di
+# `customers` (`customer_ownership.pindah_pengelola`); indeks ini menjaga riwayatnya juga. Koleksi baru → data lama tidak
+# kembar. Filter parsial harus persis `{terbuka: True}` (dibandingkan `diff_required`).
+REQUIRED_UNIQUE_INDEXES += [
+    {"collection": "customer_owner_history", "name": "uq_owner_history_open",
+     "label": "satu pemilik terbuka per pelanggan", "keys": [("customer_id", 1)], "partial": {"terbuka": True},
+     "finder": _finder_dup("customer_owner_history", '{terbuka:true}', '"$customer_id"', "$id")},
 ]
 
 

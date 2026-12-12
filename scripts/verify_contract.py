@@ -88,6 +88,8 @@ CANONICAL_COLLECTIONS = {
     "customer_credit_profiles", "credit_profile_requests",
     # ── CR-T2 (blueprint) — saldo piutang tersimpan per pelanggan per PT (turunan; jadwal tagihan = `payment_plans`) ──
     "customer_balances",
+    # ── PLG-T2 — riwayat pemilik toko bertanggal (ditulis hanya pintu `customer_ownership`) ──
+    "customer_owner_history",
     # ── CR-T3 (blueprint) — pesanan yang ditolak gerbang kredit saat dibuat (`cgr_`) ──
     "credit_gate_rejections",
     # ── PK-39 (blueprint) — riwayat pagu anggaran (buat · ubah · hapus; sebelum/sesudah, alasan) ──
