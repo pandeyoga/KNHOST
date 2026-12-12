@@ -510,8 +510,10 @@ async def aging_report(entity_id: Optional[str] = None, sales_id: Optional[str] 
     }
 
 
-#: PLG-T9 — kolom pesanan untuk atribusi (potret / rantai) di samping `ORDER_FIELDS`.
-_ATRIBUSI_FIELDS = {"sales_attribution": 1, "sales_team": 1, "sales_id": 1, "created_by": 1}
+#: PLG-T9 — kolom pesanan untuk atribusi (potret / rantai) di samping `ORDER_FIELDS`; PLG-T12 (R-T12a) — toko asal
+#: pesanan hasil gabung (`atribusi_sales.pelanggan_asal`).
+_ATRIBUSI_FIELDS = {"sales_attribution": 1, "sales_team": 1, "sales_id": 1, "created_by": 1,
+                    "merged_from_customer_id": 1}
 
 
 async def _saring_calon(sales_id: str) -> Dict[str, Any]:
@@ -552,6 +554,7 @@ async def piutang_per_pesanan(entity_id: Optional[str], as_of: Optional[str] = N
     for o in orders:
         sen = _hitung_pesanan(lines_by_order[o["id"]], None, None)["_sen"]
         out.append({"order_id": o["id"], "customer_id": o.get("customer_id") or "",
+                    "merged_from_customer_id": o.get("merged_from_customer_id") or "",
                     "entity_id": o.get("entity_id") or "", "created_at": o.get("created_at"),
                     "sales_id": o.get("sales_id") or "", "sales_team": o.get("sales_team") or [],
                     "outstanding": sen.get("total", 0), "overdue": sen.get("overdue", 0),

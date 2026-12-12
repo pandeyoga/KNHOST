@@ -348,11 +348,13 @@ class Atribusi:
             self._pemilik.update(await pemilik_tanggal_pesanan(baru))
 
     def milik_saat_pesanan(self, o: Dict[str, Any]) -> bool:
-        """Toko pesanan dipegang sales ini pada tanggal pesanan (tidak termuat → pemilik sekarang, `cust_ids`)."""
+        """Toko pesanan dipegang sales ini pada tanggal pesanan (tidak termuat → pemilik sekarang, `cust_ids`). PLG-T12 —
+        pesanan hasil gabung: toko asal (`atribusi_sales.pelanggan_asal`)."""
+        from services.atribusi_sales import pelanggan_asal
         oid = o.get("id") or ""
         if oid in self._pemilik:
             return self._pemilik[oid] == self.sales_id
-        return o.get("customer_id") in self.cust_ids
+        return pelanggan_asal(o) in self.cust_ids
 
     def lama(self, o: Dict[str, Any]) -> float:
         team = o.get("sales_team") or []
@@ -367,8 +369,9 @@ class Atribusi:
         from services.analytics_facts import snapshot_attribution
         snap = snapshot_attribution(o)
         if not snap:
+            from services.atribusi_sales import pelanggan_asal
             from services.incentive_facts import attribution
-            cid = o.get("customer_id") or ""
+            cid = pelanggan_asal(o)   # PLG-T12 — pesanan hasil gabung: pemilik toko asal
             owner_at = self._pemilik.get(o.get("id") or "")   # PLG-T8 — None = belum/tidak termuat → pemilik kini
             if not o.get("sales_team") and not o.get("sales_id"):   # aturan sampai pembuat / pemilik pelanggan
                 from db import db
@@ -386,8 +389,10 @@ class Atribusi:
 
 def filter_pesanan_sales(sales_id: str, cust_ids: Iterable[str]) -> Dict[str, Any]:
     """Klausa pesanan yang MUNGKIN milik sales ini menurut salah satu versi aturan (pelanggannya, tim, potret, sales
-    pesanan); porsinya ditentukan `Atribusi`."""
-    return {"$or": [{"customer_id": {"$in": list(cust_ids)}}, {"sales_team.sales_id": sales_id},
+    pesanan); porsinya ditentukan `Atribusi`. PLG-T12 — termasuk pesanan yang pindah karena gabung dari toko itu
+    (`merged_from_customer_id`)."""
+    return {"$or": [{"customer_id": {"$in": list(cust_ids)}}, {"merged_from_customer_id": {"$in": list(cust_ids)}},
+                    {"sales_team.sales_id": sales_id},
                     {"sales_attribution.sales_id": sales_id}, {"sales_id": sales_id}]}
 
 

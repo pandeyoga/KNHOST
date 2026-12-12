@@ -112,7 +112,7 @@ async def aktivitas_toko(customer_ids: Iterable[str]) -> Dict[str, Dict[str, str
 _KELOMPOK = 1000
 #: Kolom pesanan pertama untuk atribusi (potret / rantai bertanggal, `atribusi_sales.atribusi_pesanan`).
 _PROYEKSI_ATRIBUSI = {"_id": 0, "id": 1, "customer_id": 1, "created_at": 1, "sales_attribution": 1, "sales_team": 1,
-                      "sales_id": 1, "created_by": 1}
+                      "sales_id": 1, "created_by": 1, "merged_from_customer_id": 1}   # PLG-T12 — toko asal gabung
 
 
 async def pelanggan_baru(entity_id: Optional[str], date_from: str, date_to: str, *,

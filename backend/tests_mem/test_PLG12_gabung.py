@@ -409,3 +409,55 @@ async def test_PLG12_U10_gabung_berantai(klien, db, siap):
     assert (d["customer_id"], d["merged_from_customer_id"]) == (X["id"], T4)
     d = await db.sales_orders.find_one({"id": lama["id"]}, {"_id": 0})
     assert "merged_from_customer_id" not in d
+
+
+# ═══ U11 — ruling R-T12a: pesanan hasil gabung memakai riwayat pemilik toko ASAL ═══════════════════════════════════
+async def test_PLG12_U11_pesanan_gabung_pakai_riwayat_toko_asal(klien, db, siap, akun):
+    """S dipegang S1, T dipegang T1 (KSC, riwayat `buat` sejak 2026-09-01). Pesanan S Oktober TANPA potret, dan pesanan S
+    BERPOTRET (sales X). Sesudah gabung S→T (Desember), pemilik pada tanggal pesanan = S1 (riwayat S), bukan T1;
+    pesanan berpotret tetap X. Berlaku untuk komisi/KPI (`komisi_kb0`), atribusi pesanan (piutang, pelanggan baru),
+    Capaian mode pemilik toko (`atribusi_pemilik_toko`, `pemilik_baris_fakta`)."""
+    from services import atribusi_sales as atr
+    from services import komisi_kb0 as kb0
+    from services.ar_aging_service import piutang_per_pesanan
+    from services.customer_ownership import buka_riwayat
+    s1 = await akun("sales", entitas=(KSC,))
+    t1 = await akun("sales", entitas=(KSC,))
+    x = await akun("sales", entitas=(KSC,))
+    aktor = {"id": "usr_uji_plg12", "name": "Uji PLG12"}
+    S = await pelanggan(db, nama="Toko Asal Sebelas PLG12", sales_id=s1["id"], created_at="2026-09-01")
+    T = await pelanggan(db, nama="Toko Tujuan Sebelas PLG12", sales_id=t1["id"], created_at="2026-09-01")
+    for c in (S, T):
+        await buka_riwayat(c, kind="buat", actor=aktor)
+    lama = await pesanan(db, S, created_at="2026-10-15", sales_id="", sales_name="", sales_team=[])   # tanpa potret
+    potret = await pesanan(db, S, created_at="2026-10-20", sales_id="", sales_team=[], attribution=[(x["id"], 1.0)])
+    r = await _gabung(klien, siap["h"], T["id"], S["id"])
+    assert r.status_code == 200, r.text
+    docs = [o async for o in db.sales_orders.find({"id": {"$in": [lama["id"], potret["id"]]}}, {"_id": 0})]
+    assert {(o["customer_id"], o["merged_from_customer_id"]) for o in docs} == {(T["id"], S["id"])}
+    # Hitungan tangan: 2026-10-15 ada di baris riwayat S [2026-09-01, gabung) → S1; riwayat T pada tanggal itu → T1 (salah).
+    assert await atr.pemilik_tanggal_pesanan(docs) == {lama["id"]: s1["id"], potret["id"]: s1["id"]}
+    peta = await atr.atribusi_pesanan(docs)
+    assert (peta[lama["id"]], peta[potret["id"]]) == ([(s1["id"], 1.0)], [(x["id"], 1.0)])
+    # fakta insentif & Tanya KN dibangun dengan pemilik pada tanggal pesanan yang sama (`_context` / `_write`)
+    from services import incentive_facts
+    from services.analytics_facts import attribute_sales
+    ctx = await incentive_facts._context(docs)
+    assert ctx["pemilik"][lama["id"]] == s1["id"]
+    assert incentive_facts.attribution(lama_doc := next(o for o in docs if o["id"] == lama["id"]), {}, {},
+                                       ctx["pemilik"][lama["id"]]) == [(s1["id"], 1.0)]
+    assert attribute_sales(lama_doc, {}, {}, "customer_owner", ctx["pemilik"][lama["id"]]) == [(s1["id"], 1.0)]
+    # komisi/KPI: pesanan lama terbaca untuk S1 (toko asal) dan berporsi penuh; T1 tidak mendapat porsi
+    q = await kb0.kueri_pesanan_sales(s1["id"], [])
+    assert lama["id"] in {o["id"] async for o in db.sales_orders.find(q, {"_id": 0, "id": 1})}
+    a_s1, a_t1 = kb0.Atribusi(s1["id"], []), kb0.Atribusi(t1["id"], [T["id"]])
+    for a in (a_s1, a_t1):
+        await a.muat(docs)
+    assert (await a_s1.kb0(lama_doc), await a_t1.kb0(lama_doc)) == (1.0, 0.0)
+    assert (a_s1.milik_saat_pesanan(lama_doc), a_t1.milik_saat_pesanan(lama_doc)) == (True, False)
+    # Capaian mode pemilik toko: baris piutang per pesanan & baris fakta ber-pesanan
+    baris = [b for b in await piutang_per_pesanan(KSC) if b["order_id"] == lama["id"]]
+    assert [b["merged_from_customer_id"] for b in baris] == [S["id"]], baris
+    assert await atr.atribusi_pemilik_toko(baris) == {lama["id"]: [(s1["id"], 1.0)]}
+    pemilik = await atr.pemilik_baris_fakta([{"so_id": lama["id"], "customer_id": T["id"], "date_wib": "2026-12-01"}])
+    assert pemilik({"so_id": lama["id"], "customer_id": T["id"], "date_wib": "2026-12-01"}) == s1["id"]

@@ -17,6 +17,11 @@ PLG-T9 (KP-6, KP-3) — `atribusi_pesanan` (pemilik angka banyak pesanan sekalig
 pesanan dibagi porsi sales: Capaian, KPI, beranda), `atribusi_pemilik_toko` (Capaian `pemilik_pelanggan`: piutang milik
 pemilik toko pada tanggal pesanan), `pemilik_baris_fakta` (ruling: baris fakta ber-pesanan memakai pemilik toko pada
 TANGGAL PESANAN, bukan tanggal kirim/bayar — penagihan pesanan lama milik sales masa pesanan itu).
+
+PLG-T12 (ruling R-T12a, KP-2) — dokumen yang pindah karena GABUNG pelanggan membawa `merged_from_customer_id` = toko
+tempat dokumen itu DIBUAT (diisi sekali pada gabung pertama, tidak ditimpa gabung berantai A→B→C: dokumen A tetap A,
+dokumen B tetap B). Pemilik pada tanggal dokumen dibaca dari riwayat toko ASAL itu (`pelanggan_asal`), bukan riwayat
+toko tujuan gabung — angka lama tidak pindah ke pemegang toko tujuan.
 """
 from __future__ import annotations
 
@@ -53,6 +58,12 @@ def bagi_porsi(jumlah: int, atr: Atr) -> Dict[str, int]:
     return out
 
 
+def pelanggan_asal(doc: Dict[str, Any]) -> str:
+    """Toko yang riwayat pemiliknya berlaku untuk dokumen ini: toko asal sebelum gabung (`merged_from_customer_id`),
+    selain itu `customer_id`."""
+    return doc.get("merged_from_customer_id") or doc.get("customer_id") or ""
+
+
 def tanggal_pesanan(order: Dict[str, Any]) -> str:
     """Tanggal buku WIB pesanan (`created_at`); kosong / tidak dikenali → ""."""
     nilai = order.get("created_at")
@@ -67,11 +78,11 @@ def tanggal_pesanan(order: Dict[str, Any]) -> str:
 async def pemilik_tanggal_pesanan(orders: Iterable[Dict[str, Any]]) -> Dict[str, str]:
     """`order_id` → sales pemilik toko pada tanggal pesanan ("" = toko lepas saat itu). Pesanan tanpa id, pelanggan,
     atau tanggal, dan pelanggan yang tidak ada, tidak dimuat — pemanggil memakai pemilik sekarang (langkah terakhir
-    rantai lama). Satu kueri riwayat per 1.000 pelanggan."""
+    rantai lama). Satu kueri riwayat per 1.000 pelanggan. Pesanan hasil gabung → riwayat toko asal (`pelanggan_asal`)."""
     from services.customer_ownership import pemilik_pada_banyak
     pasangan: Dict[str, Tuple[str, str]] = {}
     for o in orders:
-        oid, cid, tgl = o.get("id") or "", o.get("customer_id") or "", tanggal_pesanan(o)
+        oid, cid, tgl = o.get("id") or "", pelanggan_asal(o), tanggal_pesanan(o)
         if oid and cid and tgl:
             pasangan[oid] = (cid, tgl)
     if not pasangan:
@@ -81,9 +92,9 @@ async def pemilik_tanggal_pesanan(orders: Iterable[Dict[str, Any]]) -> Dict[str,
 
 
 async def pemilik_pada_baris(rows: Iterable[Dict[str, Any]]) -> Dict[Tuple[str, str], str]:
-    """(`customer_id`, `date_wib`) baris fakta → pemilik toko pada tanggal baris itu (Capaian `pemilik_pelanggan`)."""
+    """(`pelanggan_asal`, `date_wib`) baris fakta → pemilik toko pada tanggal baris itu (Capaian `pemilik_pelanggan`)."""
     from services.customer_ownership import pemilik_pada_banyak
-    pasangan = {(r.get("customer_id") or "", r.get("date_wib") or "") for r in rows}
+    pasangan = {(pelanggan_asal(r), r.get("date_wib") or "") for r in rows}
     return await pemilik_pada_banyak(p for p in pasangan if p[0] and p[1])
 
 
@@ -112,7 +123,7 @@ async def atribusi_pesanan(orders: Iterable[Dict[str, Any]],
     tanpa = [o for o in orders if not snapshot_attribution(o)]
     pemilik = await pemilik_tanggal_pesanan(tanpa)
     cust: Dict[str, Dict[str, Any]] = dict(customers or {})
-    kurang = sorted({o.get("customer_id") or "" for o in tanpa if o["id"] not in pemilik} - set(cust) - {""})
+    kurang = sorted({pelanggan_asal(o) for o in tanpa if o["id"] not in pemilik} - set(cust) - {""})
     for i in range(0, len(kurang), _KELOMPOK):
         async for c in db.customers.find({"id": {"$in": kurang[i:i + _KELOMPOK]}},
                                          {"_id": 0, "id": 1, "assigned_sales_id": 1}):
@@ -122,7 +133,7 @@ async def atribusi_pesanan(orders: Iterable[Dict[str, Any]],
     for i in range(0, len(uids), _KELOMPOK):
         async for u in db.users.find({"id": {"$in": uids[i:i + _KELOMPOK]}}, {"_id": 0, "id": 1, "role": 1}):
             users[u["id"]] = u
-    return {o["id"]: attribution(o, cust.get(o.get("customer_id") or "") or {}, users, pemilik.get(o["id"]))
+    return {o["id"]: attribution(o, cust.get(pelanggan_asal(o)) or {}, users, pemilik.get(o["id"]))
             for o in orders}
 
 
@@ -159,7 +170,8 @@ async def atribusi_pemilik_toko(rows: Iterable[Dict[str, Any]]) -> Dict[str, Atr
     """Capaian mode `pemilik_pelanggan` — `order_id` → `[(pemilik toko pada tanggal pesanan, 1.0)]` untuk baris
     `piutang_per_pesanan`. Pesanan yang pemiliknya tidak termuat tidak dimuat (pemanggil memakai atribusi pesanan)."""
     pemilik = await pemilik_tanggal_pesanan(
-        {"id": r["order_id"], "customer_id": r.get("customer_id"), "created_at": r.get("created_at")} for r in rows)
+        {"id": r["order_id"], "customer_id": r.get("customer_id"), "created_at": r.get("created_at"),
+         "merged_from_customer_id": r.get("merged_from_customer_id")} for r in rows)
     return {oid: [(sid, 1.0)] for oid, sid in pemilik.items()}
 
 
@@ -174,7 +186,8 @@ async def pemilik_baris_fakta(rows: Iterable[Dict[str, Any]]) -> Callable[[Dict[
     orders: List[Dict[str, Any]] = []
     for i in range(0, len(so_ids), _KELOMPOK):
         orders += [o async for o in db.sales_orders.find({"id": {"$in": so_ids[i:i + _KELOMPOK]}},
-                                                         {"_id": 0, "id": 1, "customer_id": 1, "created_at": 1})]
+                                                         {"_id": 0, "id": 1, "customer_id": 1, "created_at": 1,
+                                                          "merged_from_customer_id": 1})]
     per_pesanan = await pemilik_tanggal_pesanan(orders)
     per_tanggal = await pemilik_pada_baris(r for r in rows if (r.get("so_id") or "") not in per_pesanan)
 
@@ -182,5 +195,5 @@ async def pemilik_baris_fakta(rows: Iterable[Dict[str, Any]]) -> Callable[[Dict[
         so = r.get("so_id") or ""
         if so in per_pesanan:
             return per_pesanan[so]
-        return per_tanggal.get((r.get("customer_id") or "", r.get("date_wib") or "")) or ""
+        return per_tanggal.get((pelanggan_asal(r), r.get("date_wib") or "")) or ""
     return pemilik
