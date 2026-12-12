@@ -355,16 +355,22 @@ def scope_query(user: Dict[str, Any], base: Optional[Dict[str, Any]] = None) -> 
     return q
 
 
-#: Tujuan akses pelanggan (`can_access_customer(..., untuk=…)`) — ruling R-T10a (spec F5: akses baca PT lama).
-BACA, UBAH = "baca", "ubah"
+#: Tujuan akses pelanggan (`can_access_customer(..., untuk=…)`) — PLG-T10, ruling R-T10a dan putaran tinjauan 1:
+#:   PENGELOLA (bawaan) — data TINGKAT TOKO / agregat lintas PT (kartu 360, riwayat pemilik, …): PT pengelola;
+#:   BACA_PT  — bacaan yang SUDAH disaring ke PT pengguna (rekening koran per PT, rincian umur piutang per PT, daftar
+#:              kartu per PT, posisi bersih per PT, jadwal tagihan per PT, laporan titipan per PT, penagihan): juga PT
+#:              tempat toko punya dokumen NYATA (spec F5 — akses baca PT lama);
+#:   UBAH     — tulis atas nama toko (ubah data, alamat, pengajuan kredit, pesanan, kwitansi, konversi lead): PT
+#:              pengelola.
+PENGELOLA, BACA_PT, UBAH = "pengelola", "baca_pt", "ubah"
 
 
-async def can_access_customer(user: Dict[str, Any], customer: Dict[str, Any], *, untuk: str = BACA) -> bool:
-    """Boleh pelaku membuka (`untuk=BACA`) atau mengubah/menulis atas nama (`untuk=UBAH`) pelanggan ini?
-    Peran lintas PT: selalu. Peran ber-cakupan sendiri (bawaan Sales): PT pengelola di PT pengguna DAN pemegang/anggota
-    tim/pelanggan umum — sama untuk baca dan ubah. Peran lain: baca = PT pengelola ATAU PT tempat toko punya dokumen
-    (PLG-T10); ubah = PT pengelola saja (ruling R-T10a — PT lama hanya membaca)."""
-    if untuk not in (BACA, UBAH):
+async def can_access_customer(user: Dict[str, Any], customer: Dict[str, Any], *, untuk: str = PENGELOLA) -> bool:
+    """Boleh pelaku membuka/menulis pelanggan ini untuk tujuan `untuk` (lihat `PENGELOLA`/`BACA_PT`/`UBAH`)?
+    Peran lintas PT: selalu. Peran ber-cakupan sendiri (bawaan Sales): PT pengelola di PT pengguna DAN
+    pemegang/anggota tim/pelanggan umum — sama untuk semua tujuan. Peran lain: `BACA_PT` = PT pengelola ATAU PT tempat
+    toko punya dokumen nyata (`_pt_dokumen_diizinkan`); `PENGELOLA` dan `UBAH` = PT pengelola saja."""
+    if untuk not in (PENGELOLA, BACA_PT, UBAH):
         raise ValueError(f"untuk tidak dikenal: {untuk}")
     if not user or not customer:
         return False
@@ -381,11 +387,10 @@ async def can_access_customer(user: Dict[str, Any], customer: Dict[str, Any], *,
         ids = await owner_ids(user) or []
         return (customer.get("assigned_sales_id") in ids or bool(customer.get("shared_walk_in"))
                 or any(m.get("sales_id") in ids for m in customer.get("sales_team") or []))
-    # PLG-T10 (KP-5) — baca: PT pengelola di PT pengguna, ATAU toko punya dokumen di PT pengguna (toko yang pindah PT:
-    # keuangan PT lama tetap membuka rekening koran & piutang lamanya). Ubah: PT pengelola saja (R-T10a).
-    if untuk == UBAH:
-        return _entity_allowed(user, customer)
-    return await _pt_dokumen_diizinkan(user, customer)
+    # PLG-T10 (KP-5) — bacaan per PT: keuangan PT lama tetap membuka rekening koran & piutang lama toko yang pindah.
+    if untuk == BACA_PT:
+        return await _pt_dokumen_diizinkan(user, customer)
+    return _entity_allowed(user, customer)
 
 
 def _pt_pengguna(user: Dict[str, Any]) -> List[str]:
@@ -398,22 +403,38 @@ def _entity_allowed(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
     return not (ent and allowed and ent not in allowed)
 
 
+#: Kolom uang baris saldo tersimpan yang menandai dokumen NYATA di PT itu (piutang, pesanan terbuka, giro, titipan,
+#: saldo kredit, denda). Baris nol tercipta oleh bacaan biasa (`customer_balance_service.get` → `refresh`), jadi
+#: keberadaan baris saja BUKAN dasar akses (tinjauan Task 10, I1).
+_UANG_SALDO = ("ar_delivered", "open_orders_amount", "giro_outstanding", "deposit_balance", "store_credit_balance",
+               "penalty_outstanding")
+
+
 async def _pt_dokumen_diizinkan(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
-    """PLG-T10 (KP-5) — `_entity_allowed`, ATAU pelanggan punya baris saldo tersimpan (`customer_balances`) di salah
-    satu PT pengguna — pola `gl_service.pihak_milik_pt`: uang per (pelanggan, PT dokumen), `customers.entity_id` hanya
-    pemilik data master."""
+    """PLG-T10 (KP-5) — `_entity_allowed`, ATAU pelanggan punya dokumen NYATA di salah satu PT pengguna: pesanan hidup
+    di PT itu (aturan yang sama dengan cakupan umur piutang `ar_aging_service._load_scope`), atau baris saldo
+    tersimpan PT itu dengan nominal ≠ 0 (`_UANG_SALDO`). `customers.entity_id` hanya pemilik data master; uang per
+    (pelanggan, PT dokumen)."""
     if _entity_allowed(user, customer):
         return True
-    return bool(customer.get("id") and await db.customer_balances.find_one(
-        {"customer_id": customer["id"], "entity_id": {"$in": _pt_pengguna(user)}}, {"_id": 1}))
+    pts, cid = _pt_pengguna(user), customer.get("id")
+    if not cid or not pts:
+        return False
+    if await db.sales_orders.find_one({"customer_id": cid, "entity_id": {"$in": pts},
+                                       "status": {"$nin": sorted(DEAD_STATUSES)}}, {"_id": 1}):
+        return True
+    bernominal = [{k: {"$gt": 0}} for k in _UANG_SALDO] + [{k: {"$lt": 0}} for k in _UANG_SALDO]
+    return bool(await db.customer_balances.find_one({"customer_id": cid, "entity_id": {"$in": pts}, "$or": bernominal},
+                                                    {"_id": 1}))
 
 
 async def can_collect_customer(user: Dict[str, Any], customer: Dict[str, Any]) -> bool:
     """Penagihan: pelanggan milik sales ATAU pelanggan yang pernah ia pesankan (pesanan buatannya) ATAU — G2-B putaran 1
     (b2-I3, O1-6) — pelanggan yang salah satu pesanan terbukanya ia tagih (`penanggung_tagih`: pemilik pesanan nonaktif →
     sales pelanggan sekarang). Co-sales tidak menagih (hanya melihat). PLG-T10 — PT: pengelola ATAU PT tempat toko
-    punya dokumen (`_pt_dokumen_diizinkan`), jadi sales lama tetap menagih pesanan lamanya sesudah toko pindah PT."""
-    if await can_access_customer(user, customer):
+    punya dokumen (`_pt_dokumen_diizinkan`), jadi sales lama tetap menagih pesanan lamanya sesudah toko pindah PT.
+    Tingkat `BACA_PT`: penagihan = pesanan per PT (daftar tagih disaring PT pesanan)."""
+    if await can_access_customer(user, customer, untuk=BACA_PT):
         return True
     if not own_scoped(user) or not await _pt_dokumen_diizinkan(user, customer):
         return False

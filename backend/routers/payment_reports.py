@@ -85,12 +85,13 @@ PESAN_PT_LAIN_LAPORAN = "Laporan ini milik badan usaha lain"
 async def _pelanggan_berpagar(request: Request, actor: Dict[str, Any], customer_id: str, *,
                               tulis: bool = True) -> Dict[str, Any]:
     """G5-A T2 — pelanggan laporan titipan: ada (404) dan dalam cakupan pemanggil (`can_access_customer`, 403).
-    R-T10a — `tulis` (buat/terima/tolak/unggah) = PT pengelola saja; baca = juga PT tempat toko punya dokumen."""
-    from services.customer_service import BACA, UBAH, can_access_customer
+    R-T10a — `tulis` (buat/terima/tolak/unggah) = PT pengelola saja; baca (daftar per PT cakupan sesi, unduh lampiran
+    laporan ber-PT) = juga PT tempat toko punya dokumen nyata."""
+    from services.customer_service import BACA_PT, UBAH, can_access_customer
     customer = safe_doc(await db.customers.find_one({"id": customer_id}, {"_id": 0}))
     if not customer:
         raise HTTPException(status_code=404, detail="Pelanggan tidak ditemukan.")
-    if not await can_access_customer(actor, customer, untuk=UBAH if tulis else BACA):
+    if not await can_access_customer(actor, customer, untuk=UBAH if tulis else BACA_PT):
         raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
     return customer
 

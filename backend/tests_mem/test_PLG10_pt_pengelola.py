@@ -54,8 +54,8 @@ def _items(total: float) -> List[Dict[str, Any]]:
              "price": total / 10, "line_total": total, "unit_cost": 0}]
 
 
-async def _kirim(db, so: Dict[str, Any], nilai: float, tanggal: str) -> None:
-    """Surat jalan + jurnal pendapatannya (Dr piutang / Cr pendapatan) bertanggal `tanggal` (pola PK-41)."""
+async def _kirim(db, so: Dict[str, Any], nilai: float, tanggal: str) -> str:
+    """Surat jalan + jurnal pendapatannya (Dr piutang / Cr pendapatan) bertanggal `tanggal` (PK-41) → nomor SJ."""
     from services import gl_service as gl
     shid = _uid("sj")
     nomor = f"SJ-PLG10-{shid[-6:]}"
@@ -66,6 +66,7 @@ async def _kirim(db, so: Dict[str, Any], nilai: float, tanggal: str) -> None:
                            description="fixture PLG10 shipment_revenue", date=tanggal, source_type="shipment_revenue",
                            source_id=shid, entity_id=so["entity_id"], created_by="uji", source_label=nomor,
                            ref={"order_id": so["id"], "order_number": so["number"]})
+    return nomor
 
 
 async def _pindah_pt(cid: str, sales_id: str) -> Dict[str, Any]:
@@ -80,7 +81,7 @@ async def _toko_pindah(db, uji, nama: str, total: float) -> tuple:
     from services import customer_balance_service as cbs
     cus = await pelanggan(db, nama=nama, sales_id=uji["s1"]["id"], created_at="2026-09-01")
     so = await pesanan(db, cus, status="shipped", total=total, created_at="2026-09-25", items=_items(total), **TERMIN)
-    await _kirim(db, so, total, "2026-10-01")
+    so["_sj"] = await _kirim(db, so, total, "2026-10-01")
     await cbs.refresh(cus["id"], KSC)
     sesudah = await _pindah_pt(cus["id"], uji["sk"]["id"])
     assert sesudah["entity_id"] == KANDA and sesudah["assigned_sales_id"] == uji["sk"]["id"]
@@ -396,3 +397,96 @@ async def test_PLG10_U10_konversi_pesanan_khusus(klien, db, uji):
     assert r.status_code == 200, r.text
     so = await db.sales_orders.find_one({"source_special_order_id": od["id"]}, {"_id": 0})
     assert so and so["entity_id"] == KSC and so["customer_id"] == cus["id"]
+
+
+# ═══ Putaran perbaikan 1 (tinjauan Task 10) ═══════════════════════════════════════════════════════════════════════════
+async def _peran_ksc(peran_tanpa_acuan, akun, sesi, label: str) -> Dict[str, str]:
+    """Peran baca non-lintas-PT, cakupan "semua", hanya berhak `ent_ksc` → kepala sesi KSC."""
+    rid = await peran_tanpa_acuan({"customer": ["view"], "order": ["view"], "ar_receipt": ["view"],
+                                   "accounting": ["view"]}, label=label)
+    return await sesi(await akun(rid, entitas=(KSC,)), entitas=KSC)
+
+
+# C1 — kartu 360 (agregat lintas PT) butuh PT pengelola; rekening koran & rincian umur piutang (per PT) tetap 200.
+# Hitung tangan: toko pindah KSC → Kanda; pesanan KSC lama 150.000 (SJ 1 Okt); pesanan Kanda baru 777.000 (SJ 6 Des).
+# Rekening koran KSC 1 Sep–31 Des: hanya SJ KSC (nominal tersamar untuk peran ini, jadi dicek lewat nomor dokumen).
+# Rincian umur piutang KSC: hanya pesanan KSC.
+async def test_PLG10_U13_kartu_360_butuh_pt_pengelola(klien, db, uji, akun, sesi, peran_tanpa_acuan):
+    cus, so = await _toko_pindah(db, uji, "Tigabelas PLG10", 150_000)
+    so_k = await pesanan(db, cus, status="shipped", total=777_000, ent=KANDA, created_at="2026-12-05",
+                         items=_items(777_000), **TERMIN)
+    sj_k = await _kirim(db, so_k, 777_000, "2026-12-06")
+    h = await _peran_ksc(peran_tanpa_acuan, akun, sesi, "PLG10 Baca KSC 360")
+    r = await klien.get(f"/api/customers/{cus['id']}/360", headers=h)
+    assert r.status_code == 403, r.text
+    r = await klien.get(f"/api/customers/{cus['id']}/owner-history", headers=h)
+    assert r.status_code == 403, r.text
+    r = await klien.get(f"/api/customers/{cus['id']}/statement", headers=h,
+                        params={"entity_id": KSC, "from": "2026-09-01", "to": "2026-12-31"})
+    assert r.status_code == 200, r.text
+    nomor = {row["doc_number"] for row in r.json()["rows"]}
+    assert so["_sj"] in nomor and sj_k not in nomor, r.json()["rows"]
+    r = await klien.get(f"/api/ar/aging/{cus['id']}", headers=h)
+    assert r.status_code == 200, r.text
+    assert [i["order_id"] for i in r.json()["items"]] == [so["id"]]
+
+
+# I1 — baris saldo NOL (tercipta oleh bacaan) bukan dasar akses: toko Kanda, pengguna KSC-saja → 403; admin membuka
+# pratinjau status kredit toko itu di KSC (membuat baris nol KSC); pengguna KSC-saja tetap 403.
+async def test_PLG10_U14_baris_saldo_nol_bukan_akses(klien, db, uji, akun, sesi, peran_tanpa_acuan, kepala_admin):
+    cus = await pelanggan(db, nama="Empatbelas PLG10", ent=KANDA, sales_id=uji["sk"]["id"])
+    h = await _peran_ksc(peran_tanpa_acuan, akun, sesi, "PLG10 Baca KSC Nol")
+    r = await klien.get(f"/api/customers/{cus['id']}/statement", headers=h, params={"entity_id": KSC})
+    assert r.status_code == 403, r.text
+    r = await klien.get(f"/api/customers/{cus['id']}/credit-status", headers=kepala_admin, params={"entity_id": KSC})
+    assert r.status_code == 200, r.text
+    assert await db.customer_balances.find_one({"customer_id": cus["id"], "entity_id": KSC}), "baris nol KSC tercipta"
+    r = await klien.get(f"/api/customers/{cus['id']}/statement", headers=h, params={"entity_id": KSC})
+    assert r.status_code == 403, r.text
+
+
+# I2 — pengajuan harga = lanjutan HANYA bila lingkup akhir `order` DAN pelaku boleh membuka pesanan itu.
+async def test_PLG10_U15_pengajuan_harga_lanjutan_dijaga(klien, db, uji):
+    s1 = uji["s1"]
+    cus = await pelanggan(db, nama="Limabelas PLG10", sales_id=s1["id"])
+    so = await pesanan(db, cus, status="confirmed", total=200_000, **TERMIN)
+    pid = await _stok(db, KSC, 10)
+    dasar = {"customer_id": cus["id"], "product_id": pid, "requested_price": 15000, "entity_id": KSC, "so_id": so["id"]}
+    galat = {"code": "TOKO_SALES_LAIN", "message": PESAN_SALES.format(nama="Limabelas PLG10", sales=s1["name"])}
+    for lingkup in ("standing", "order"):   # S2 bukan pemegang dan bukan pemilik pesanan S1
+        r = await klien.post("/api/price-approvals", headers=uji["h_s2"], json={**dasar, "scope": lingkup})
+        assert (r.status_code, r.json()["detail"]) == (403, galat), (lingkup, r.text)
+    await _pindah_pt(cus["id"], uji["sk"]["id"])
+    # S1 (pemilik pesanan KSC, bukan pemegang lagi): lingkup pesanan → lanjutan 200; langganan → penjaga penuh 409
+    r = await klien.post("/api/price-approvals", headers=uji["h_s1"], json={**dasar, "scope": "order"})
+    assert r.status_code == 200 and r.json()["scope"] == "order", r.text
+    r = await klien.post("/api/price-approvals", headers=uji["h_s1"], json={**dasar, "scope": "standing"})
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "BUKAN_PT_PENGELOLA"), r.text
+    assert await db.price_approvals.count_documents({"customer_id": cus["id"], "scope": "standing"}) == 0
+
+
+# I3 — redesign = pesanan baru: penjaga penuh dengan PT = PT pesanan khusus asal.
+async def test_PLG10_U16_redesign_dijaga(klien, db, uji, kepala_admin):
+    cus = await pelanggan(db, nama="Enambelas PLG10", sales_id=uji["s1"]["id"])
+    dsg = _uid("dsg")
+    await db.design_gallery.insert_one({"id": dsg, "code": "DSG-PLG10", "title": "Motif PLG10",
+                                        "created_at": now_iso()})
+
+    async def _od() -> str:
+        od = {"id": _uid("spo"), "number": f"OD-PLG10-{uuid.uuid4().hex[:4]}", "customer_id": cus["id"],
+              "customer_name": cus["name"], "entity_id": KSC, "status": "confirmed", "request_types": ["printing"],
+              "items": [{"id": _uid("soi"), "line_no": 1, "description": "Motif PLG10", "quantity": 10, "unit": "meter",
+                         "target_price": 20000, "source_design_id": dsg}],
+              "created_by": "uji", "created_at": now_iso()}
+        await db.special_orders.insert_one(dict(od))
+        return od["id"]
+
+    od1, od2 = await _od(), await _od()
+    alasan = {"reason": "ganti motif bunga"}
+    r = await klien.post(f"/api/special-orders/{od1}/redesign", headers=uji["h_s1"], json=alasan)
+    assert r.status_code == 200, r.text   # PT sama, oleh pemegang → tetap jalan
+    await _pindah_pt(cus["id"], uji["sk"]["id"])
+    n = await db.special_orders.count_documents({"customer_id": cus["id"]})
+    r = await klien.post(f"/api/special-orders/{od2}/redesign", headers=kepala_admin, json=alasan)
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "BUKAN_PT_PENGELOLA"), r.text
+    assert await db.special_orders.count_documents({"customer_id": cus["id"]}) == n

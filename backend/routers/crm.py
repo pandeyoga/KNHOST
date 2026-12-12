@@ -15,7 +15,7 @@ from schemas import (
 )
 from services.customer_service import (
     customer_360, compute_customer_credit, can_access_customer, can_collect_customer, can_view_credit, collection_worklist,
-    collection_reminders, UBAH,
+    collection_reminders, PENGELOLA, UBAH,
 )
 from services.sales_force_service import (sales_kpi, compute_commission, leaderboard, commission_history,
                                           boleh_lihat_komisi_sales)
@@ -88,7 +88,8 @@ async def get_customer_360(customer_id: str, request: Request) -> Dict[str, Any]
     data = await customer_360(customer_id)
     if not data:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
-    if not await can_access_customer(actor, data):
+    # PLG-T10 (tinjauan, C1) — kartu 360 memuat pesanan/harga/tindak lanjut SEMUA PT → PT pengelola saja
+    if not await can_access_customer(actor, data, untuk=PENGELOLA):
         raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
     # MN-T3 (K-18) — kartu pelanggan: `sections_allowed` + angka kredit/piutang dikosongkan bila izinnya tidak dipegang.
     from services.party_card import customer_card
@@ -126,7 +127,7 @@ async def customer_owner_history(customer_id: str, request: Request) -> List[Dic
     c = await db.customers.find_one({"id": customer_id}, {"_id": 0})
     if not c:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
-    if not await can_access_customer(actor, c):
+    if not await can_access_customer(actor, c, untuk=PENGELOLA):   # riwayat pemilik lintas PT = tingkat toko
         raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
     from services.customer_ownership import riwayat_pemilik
     return [safe_doc(b) for b in await riwayat_pemilik(customer_id)]

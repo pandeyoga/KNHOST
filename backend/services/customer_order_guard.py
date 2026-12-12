@@ -8,11 +8,14 @@ Dipasang di (`grep "sales_orders.insert_one|special_orders.insert_one"` + pengaj
 * `routers/sales_orders.create_order` — checkout/POS, pesanan sampel & katalog; juga dipanggil konversi pesanan khusus
   (`routers/special_orders.convert_special_order_to_so`) dan pengganti retur (`return_replacement_service.create`);
 * `routers/special_orders.create_special_order` — pesanan khusus baru;
-* `routers/price_approvals.create_price_approval` — pengajuan harga khusus/langganan.
+* `routers/price_approvals.create_price_approval` — pengajuan harga khusus/langganan;
+* `routers/special_orders.redesign_special_order` — redesign = pesanan khusus BARU (`periksa_pesanan_turunan`, PT
+  asal).
 
 Pesanan LANJUTAN — dibuat sistem dari dokumen yang sudah berjalan: pengganti retur (Review Focus 2), SO hasil konversi
-pesanan khusus yang sudah disetujui, pengajuan harga untuk pesanan yang sudah ada — hanya diperiksa status
-pelanggannya; PT dan pemegang tidak (anti-sasaran: aturan baru tidak menolak pesanan yang sedang berjalan). Penanda
+pesanan khusus yang sudah disetujui, pengajuan harga berlingkup pesanan atas pesanan yang sudah ada dan boleh dibuka
+pelaku (`pengajuan_lanjutan`) — hanya diperiksa status pelanggannya; PT dan pemegang tidak (anti-sasaran: aturan baru
+tidak menolak pesanan yang sedang berjalan). Redesign BUKAN lanjutan: ia pesanan khusus baru (penjaga penuh). Penanda
 lanjutan di `create_order` = `pesanan_lanjutan(...)` (ContextVar yang dipasang pemanggil di server): bukan isian badan
 permintaan dan bukan parameter rute, jadi API publik tidak berubah dan klien tidak bisa memintanya sendiri.
 """
@@ -82,12 +85,32 @@ async def periksa_pelanggan_pesanan(customer: Dict[str, Any], actor: Dict[str, A
                      "Pesanan hanya bisa dibuat oleh sales pemegangnya.")
 
 
-async def pesanan_berjalan(so_id: str, customer_id: str, entity_id: str) -> bool:
-    """Pengajuan yang menempel pada pesanan pelanggan itu yang SUDAH ADA di PT itu (pesanan hidup) = lanjutan."""
+async def pengajuan_lanjutan(so_id: str, lingkup_pesanan: bool, customer_id: str, entity_id: str,
+                             actor: Dict[str, Any]) -> bool:
+    """Pengajuan harga = lanjutan pesanan yang sudah ada HANYA bila lingkup akhirnya `order` (`lingkup_pesanan`),
+    `so_id` menunjuk pesanan HIDUP pelanggan itu di PT itu, DAN pelaku boleh membuka pesanan itu
+    (`sales_ownership.assert_may_open` — pagar yang sama dengan rincian pesanan). Selain itu → penjaga penuh
+    (tinjauan Task 10, I2: dulu lingkup langganan + `so_id` pesanan sales lain lolos)."""
+    from services import sales_ownership
     from services.customer_service import DEAD_STATUSES
     so_id = (so_id or "").strip()
-    if not so_id:
+    if not (lingkup_pesanan and so_id):
         return False
-    return bool(await db.sales_orders.find_one(
+    order = await db.sales_orders.find_one(
         {"id": so_id, "customer_id": customer_id, "entity_id": entity_id, "status": {"$nin": sorted(DEAD_STATUSES)}},
-        {"_id": 1}))
+        {"_id": 0, "id": 1, "number": 1, "created_by": 1, "sales_id": 1, "sales_name": 1, "sales_team": 1})
+    if not order:
+        return False
+    try:
+        sales_ownership.assert_may_open(order, actor)
+    except HTTPException:
+        return False
+    return True
+
+
+async def periksa_pesanan_turunan(dokumen: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """Pesanan BARU yang diturunkan dari dokumen yang ada (redesign pesanan khusus — tinjauan Task 10, I3): penjaga
+    penuh dengan PT = PT dokumen asal. Pelanggan yang tidak ada lagi (data lama) tidak diperiksa."""
+    customer = await db.customers.find_one({"id": dokumen.get("customer_id") or ""}, {"_id": 0})
+    if customer:
+        await periksa_pelanggan_pesanan(customer, actor, dokumen.get("entity_id") or "")

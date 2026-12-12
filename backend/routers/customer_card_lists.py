@@ -22,7 +22,7 @@ from dependencies import require_any_permission, require_permission
 from entity_scope import entity_ctx
 from pagination import get_page_params
 from services import party_card_lists as pcl
-from services.customer_service import can_access_customer
+from services.customer_service import BACA_PT, can_access_customer
 
 router = APIRouter(prefix="/api")
 
@@ -35,7 +35,7 @@ async def _jalankan(request: Request, actor: Dict[str, Any], customer_id: str, d
     customer = safe_doc(await db.customers.find_one({"id": customer_id}, {"_id": 0}))
     if not customer:
         raise HTTPException(status_code=404, detail="Pelanggan tidak ditemukan.")
-    if not await can_access_customer(actor, customer):
+    if not await can_access_customer(actor, customer, untuk=BACA_PT):   # PLG-T10 — daftar disaring PT penugasan
         raise HTTPException(status_code=403, detail=LUAR_CAKUPAN)
     page, page_size, q, _sort = get_page_params(request, default_size=10)
     ctx = await entity_ctx(request)

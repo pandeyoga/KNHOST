@@ -539,6 +539,8 @@ async def redesign_special_order(order_id: str, payload: RedesignBody, request: 
     """L03 LN-030 — motif berubah = Special Order BARU berlabel redesign dengan tautan asal."""
     user = await require_permission(request, "order", "create")
     od = await _od_or_404(order_id, request)
+    from services.customer_order_guard import periksa_pesanan_turunan   # PLG-T10 — pesanan baru, PT = PT OD asal
+    await periksa_pesanan_turunan(od, user)
     try:
         item, design = await so_items.artwork_of(od, payload.item_id)
     except so_items.ItemError as exc:
