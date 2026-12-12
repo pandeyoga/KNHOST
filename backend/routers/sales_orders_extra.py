@@ -123,8 +123,8 @@ async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[s
             entity_id = resolve_requested_entity(ctx, customer["entity_id"])
     city = ""
     if customer:
-        addrs = customer.get("addresses") or []
-        city = (addrs[0].get("city") if addrs else "") or customer.get("city", "")
+        from services.customer_identity import alamat_utama   # PLG-T3
+        city = (alamat_utama(customer) or {}).get("city") or customer.get("city", "")
     policy = await get_allocation_policy(entity_id, customer)
     products = {p["id"]: p for p in await db.products.find({}, {"_id": 0}).to_list(2000)}
     prod_names = {pid: p.get("name", pid) for pid, p in products.items()}

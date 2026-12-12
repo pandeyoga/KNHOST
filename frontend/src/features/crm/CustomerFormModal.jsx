@@ -167,13 +167,14 @@ export default function CustomerFormModal({
       sales_team: salesTeam,
       ...(statusChanged ? { status: f.status } : {}),
     }};
-    // G2-09 — alamat & lokasi diubah → alamat UTAMA ikut diperbarui (alamat lain tidak disentuh).
+    // PLG-T3 — alamat & lokasi diubah → alamat UTAMA diubah lewat endpoint alamat (bukan `addresses` di PATCH
+    // pelanggan); alamat lain tidak disentuh. Dipanggil sebelum PATCH pelanggan.
     const loc = pickLoc(f);
     const addrChanged = primaryAddr && (f.address.trim() !== (primaryAddr.address || "")
       || LOC_KEYS.some((k) => (loc[k] || "") !== (primaryAddr[k] || "")));
     if (addrChanged) {
-      body.data.addresses = (editTarget.addresses || []).map((a) => (a.id === primaryAddr.id
-        ? { ...a, ...loc, address: f.address.trim(), city: loc.city || a.city } : a));
+      await axios.patch(`${API}/customers/${editTarget.id}/addresses/${primaryAddr.id}`, {
+        ...loc, address: f.address.trim(), city: loc.city || primaryAddr.city });
     }
     const r = await axios.patch(`${API}/customers/${editTarget.id}`, body);
     if (!primaryAddr && f.address.trim().length >= 3) {

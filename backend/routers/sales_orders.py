@@ -163,10 +163,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # eliminasi margin, jadi laba grup akan terlihat lebih besar dari kenyataan.
     from services import group_partner_service as _grp
     await _grp.assert_customer_not_group_entity(customer, doc_label="Pesanan Penjualan (SO)")
-    address = next(
-        (a for a in customer.get("addresses", []) if a["id"] == payload.shipping_address_id),
-        customer.get("addresses", [{}])[0]
-    )
+    from services.customer_identity import alamat_pesanan   # PLG-T3 — alamat pilihan, bila tak ada → alamat utama
+    address = alamat_pesanan(customer, payload.shipping_address_id)
     # S-3 (Gelombang 2) — validasi Order Pengambilan di API (bukan hanya FE):
     # method 'ambil' WAJIB punya pickup_date valid (ISO, tidak di masa lalu).
     from services.analytics_time import now_wib
@@ -702,7 +700,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "entity_id": entity_id,
         "customer_id": customer["id"], "customer_name": customer["name"],
         "customer_city": customer.get("city") or address.get("city"),
-        "shipping_address": address, "shipping_address_id": payload.shipping_address_id,
+        "shipping_address": address, "shipping_address_id": address.get("id") or payload.shipping_address_id,
         "shipping_city": address.get("city") or customer.get("city"),
         "items": items, "allocations": all_allocations, "total_amount": total_amount,
         # FASE L — turunan dari baris (bukan diketik): dipakai chip penyaring lini &

@@ -15,7 +15,7 @@ from entity_write_guard import EntityWriteGuardMiddleware
 
 # Import all routers
 from routers import (
-    auth, users, dashboard, products, customers, warehouses, uoms,
+    auth, users, dashboard, products, customers, customer_addresses, warehouses, uoms,
     inventory, sales_orders_extra, sales_orders, invoices, wms, documents, admin,
     reporting, audit, cycle_count, onboarding, label_printer, transfers,
     po_board,        # FASE P — papan PO per lini (urutan pendaftaran penting)
@@ -200,7 +200,7 @@ app.add_middleware(
 
 # Register all routers
 for module in [
-    auth, users, dashboard, products, customers, warehouses, uoms,
+    auth, users, dashboard, products, customers, customer_addresses, warehouses, uoms,
     inventory, sales_orders_extra, sales_orders, invoices, wms, documents, admin,
     reporting, audit, cycle_count, onboarding, label_printer, transfers,
     # FASE P — papan PO per lini. DIDAFTARKAN SEBELUM `purchase_orders` supaya

@@ -322,23 +322,6 @@ async def update_customer_credit(customer_id: str, request: Request) -> Dict[str
     raise HTTPException(status_code=410, detail=PESAN_JALUR_LAMA)
 
 
-@router.post("/customers/{customer_id}/addresses")
-async def add_customer_address(customer_id: str, payload: CustomerAddress, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "customer", "update")
-    address = payload.model_dump()
-    address["recipient_name"] = nama_orang(address.get("recipient_name") or "")
-    address.update(normalize_location(address))
-    customer = await db.customers.find_one_and_update(
-        {"id": customer_id},
-        {"$push": {"addresses": address}, "$set": {"updated_at": now_iso()}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER
-    )
-    if not customer:
-        raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
-    await audit(actor["name"], "customer_address_added", "customer", customer_id, address)
-    return safe_doc(customer)
-
-
 async def _merge_pair(customer_id: str, source_id: str, request: Request):
     from entity_scope import guard_doc
     actor = await require_permission(request, "customer", "delete")

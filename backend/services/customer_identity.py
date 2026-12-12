@@ -87,3 +87,13 @@ def kontak_penerima(customer: dict) -> dict:
     if pilihan:
         return {"name": pilihan.get("name") or "", "phone": pilihan.get("phone") or ""}
     return {"name": "", "phone": customer.get("phone") or ""}
+
+
+def alamat_pesanan(customer: dict, address_id: str = "") -> dict:
+    """Alamat kirim pesanan: alamat yang dipilih (`address_id`) bila ada pada pelanggan, selain itu alamat utama.
+    Pelanggan tanpa alamat → 409 `ALAMAT_KOSONG` (bukan KeyError/500)."""
+    pilihan = next((a for a in customer.get("addresses") or [] if address_id and a.get("id") == address_id), None)
+    alamat = pilihan or alamat_utama(customer)
+    if not alamat:
+        raise _galat(409, "ALAMAT_KOSONG", "Lengkapi alamat pelanggan dulu.")
+    return alamat

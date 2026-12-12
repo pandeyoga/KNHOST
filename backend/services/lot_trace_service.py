@@ -184,11 +184,13 @@ async def recall(lot_id: str, *, include_descendants: bool = True) -> Dict[str, 
     cust_ids = [c["customer_id"] for c in customers.values() if c.get("customer_id")]
     contacts = {c["id"]: c for c in await db.customers.find(
         {"id": {"$in": cust_ids}},
-        {"_id": 0, "id": 1, "phone": 1, "contact_person": 1, "email": 1}).to_list(5000)}
+        {"_id": 0, "id": 1, "phone": 1, "pic_name": 1, "contacts": 1, "email": 1}).to_list(5000)}
+    from services.customer_identity import kontak_penerima   # PLG-T3 — PIC dulu; tanpa `contact_person`
     for c in customers.values():
         info = contacts.get(c.get("customer_id"), {})
-        c["phone"] = info.get("phone", "")
-        c["contact_person"] = info.get("contact_person", "")
+        kp = kontak_penerima(info)
+        c["phone"] = kp["phone"]
+        c["contact_person"] = kp["name"]
         c["email"] = info.get("email", "")
     qty_out = sum(float(m.get("quantity") or 0) for m in movs
                   if m.get("movement_type") == "outbound_dispatch")

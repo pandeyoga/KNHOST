@@ -4,7 +4,7 @@ Dipisah dari schemas.py untuk menjaga batas ukuran file. Di-reekspor oleh
 schemas.py agar `from schemas import ContactInfo, ...` tetap berfungsi.
 """
 from typing import Any, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from services.text_normalize import PhoneStr
 
 
@@ -15,6 +15,25 @@ class ContactInfo(BaseModel):
     phone: PhoneStr = ""
     email: str = ""
     is_primary: bool = False
+
+
+class CustomerAddressPatch(BaseModel):
+    """PLG-T3 — ubah satu alamat pelanggan (`PATCH /customers/{id}/addresses/{address_id}`). Semua opsional; field yang
+    tidak dikenal (mis. `is_primary`, `id`) ditolak 422 — jadikan utama lewat `POST …/primary`."""
+    model_config = ConfigDict(extra="forbid")
+    label: Optional[str] = None
+    recipient_name: Optional[str] = None
+    phone: PhoneStr = ""
+    city: Optional[str] = None
+    address: Optional[str] = None
+    country: Optional[str] = None
+    country_code: Optional[str] = None
+    province: Optional[str] = None
+    province_code: Optional[str] = None
+    city_code: Optional[str] = None
+    district: Optional[str] = None
+    district_code: Optional[str] = None
+    postal_code: Optional[str] = None
 
 
 class PaymentProfile(BaseModel):

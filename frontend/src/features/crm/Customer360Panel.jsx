@@ -285,11 +285,15 @@ function ProfileCard({ data }) {
       <div className="section-head"><h3 className="text-fs-13 font-bold">Profil & Kontak</h3></div>
       <div className="section-body space-y-2 text-fs-12">
         <p className="field-label">PIC Toko (pihak pelanggan)</p>
-        {(data.contacts || []).length > 0 ? (data.contacts || []).map((ct, i) => (
+        {data.pic_name ? (
+          <div className="flex items-center gap-2" data-testid="customer-360-pic"><PhoneCall size={12} className="text-kn-text-2" aria-hidden="true" />
+            <span className="font-semibold">{data.pic_name}</span><span className="text-kn-text-2">PIC toko</span>
+            <span className="ml-auto text-kn-text-2">{data.phone}</span></div>
+        ) : (data.contacts || []).length > 0 ? (data.contacts || []).map((ct, i) => (
           <div key={i} className="flex items-center gap-2"><PhoneCall size={12} className="text-kn-text-2" aria-hidden="true" />
             <span className="font-semibold">{ct.name}</span><span className="text-kn-text-2">{ct.role === "PIC" ? "PIC toko" : ct.role}</span>
             <span className="ml-auto text-kn-text-2">{ct.phone}</span></div>
-        )) : <p className="text-kn-text-2" data-testid="customer-360-pic">{data.pic_name} · {data.phone}</p>}
+        )) : <p className="text-kn-text-2" data-testid="customer-360-pic">{data.phone}</p>}
         {(data.addresses || []).map((ad, i) => (
           <div key={i} className="flex items-start gap-2"><MapPin size={12} className="mt-0.5 text-kn-text-2" aria-hidden="true" />
             <span>{ad.address}, {ad.city}</span></div>
