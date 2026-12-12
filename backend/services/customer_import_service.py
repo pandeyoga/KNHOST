@@ -7,7 +7,8 @@ Aturan (spec pelanggan-toko §6.7, F1):
     Pemegang TIDAK PERNAH diganti; sales berbeda di berkas dilaporkan di `selisih_pemilik` (ganti lewat Pindah Sales).
   * Baru: lewat `create_customer(sumber="impor")` — cek kembar menurut pengaturan PT; peringatan tanpa alasan → `perlu_ditinjau`
     (tidak dibuat). Kode dari berkas hanya bila berpola `CUST-<angka>`; sesudah impor deret dinaikkan ke kode tertinggi.
-  * `dry_run` tidak menulis apa pun (tanpa toko, tanpa riwayat, tanpa menggeser deret).
+  * `dry_run` menjalankan pemeriksaan yang SAMA tanpa menulis (`hanya_periksa` pintu tulis + kembar antar-baris berkas) dan
+    mengelompokkan baris persis seperti impor nyata; alamat & pajak hanya diperiksa saat dijalankan (`catatan`).
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from fastapi import HTTPException
 
 from db import db
 from services import customer_write_service as cws
-from services.customer_identity import SEGMENTS, kunci_nama, npwp_digits, periksa_nama_toko
+from services.customer_identity import SEGMENTS, kunci_nama, npwp_digits
 
 POLA_KODE = re.compile(r"^CUST-(\d+)$")
 KODE_DUA_TOKO = "Kode dan nama menunjuk dua pelanggan berbeda"
@@ -114,19 +115,26 @@ def _data_baru(row: Dict[str, str], sales_id: str) -> Dict[str, Any]:
     return data
 
 
-async def _cek_baru(data: Dict[str, Any], ent: str, alasan: str) -> None:
-    """Kebalikan tanpa tulis dari `create_customer` untuk `dry_run`: aturan yang sama, tidak ada yang disimpan."""
-    from services import customer_ownership as co
-    from services import group_partner_service as grp
-    nama = periksa_nama_toko(data["name"], data["pic_name"])
-    hp = cws._hp(data["phone"])
-    if not hp:
-        raise HTTPException(status_code=400, detail=cws.PESAN_HP_WAJIB)
-    await co.periksa_daftar_sales([data["assigned_sales_id"]], ent)
-    await grp.assert_new_customer_allowed(nama, data["npwp"])
-    await cws.periksa_kembar(
-        await cws.cari_kembar(name_key=kunci_nama(nama), city=data["city"], phone=hp, npwp_digits=npwp_digits(data["npwp"])),
-        entity_id=ent, alasan_kembar=alasan)
+def _cocok_berkas(virtual: List[Dict[str, Any]], data: Dict[str, Any], ent: str) -> List[Dict[str, Any]]:
+    """Pratinjau: baris baru lain DI BERKAS YANG SAMA (belum tersimpan) yang akan jadi kembar bagi baris ini pada impor
+    nyata — bentuk sama dengan `cari_kembar`, supaya kebijakan HP/NPWP kembar (`periksa_kembar`) berlaku sama."""
+    hp = cws._hp_aman(data.get("phone"))
+    nd = npwp_digits(data.get("npwp") or "")
+    kunci = kunci_nama(data["name"])
+    kota = (data.get("city") or "").strip().casefold()
+    out = []
+    for v in virtual:
+        sebab = []
+        if hp and v["hp"] == hp:
+            sebab.append("hp")
+        if nd and v["npwp"] == nd:
+            sebab.append("npwp")
+        if kunci and kota and v["kunci"] == kunci and v["kota"] == kota:
+            sebab.append("nama_kota")
+        if sebab:
+            out.append({"id": v["id"], "code": "", "name": v["name"], "city": v["city_asli"], "entity_id": ent,
+                        "entity_name": "(baris lain di berkas ini)", "assigned_sales_name": v["sales"], "sebab": sebab})
+    return out
 
 
 async def impor_pelanggan(rows: List[Dict[str, str]], actor: Dict[str, Any], ent: str, *, dry_run: bool) -> Dict[str, Any]:
@@ -138,6 +146,9 @@ async def impor_pelanggan(rows: List[Dict[str, str]], actor: Dict[str, Any], ent
     seen_codes: Dict[str, int] = {}
     seen_names: Dict[str, int] = {}
     kode_tertinggi = 0
+    virtual: List[Dict[str, Any]] = []      # pratinjau: baris baru yang lolos (belum tersimpan)
+    if dry_run:
+        hasil["catatan"] = "Pratinjau: alamat & pajak diperiksa saat impor dijalankan."
     for idx, row in enumerate(rows):
         baris = idx + 2
         galat = lambda teks: hasil["errors"].append(f"Baris {baris}: {teks}")  # noqa: E731
@@ -173,9 +184,9 @@ async def impor_pelanggan(rows: List[Dict[str, str]], actor: Dict[str, Any], ent
                         "baris": baris, "code": existing.get("code") or "", "name": existing.get("name") or "",
                         "pemegang_kini": existing.get("assigned_sales_name") or "", "di_berkas": sales.get("name") or "",
                         "pemegang_kini_id": existing.get("assigned_sales_id") or "", "di_berkas_id": sales["id"]})
-                if not dry_run:
-                    from schemas_crm import CustomerPatch
-                    await cws.update_customer(existing["id"], CustomerPatch(**_isian_ubah(row, existing)), actor)
+                from schemas_crm import CustomerPatch
+                await cws.update_customer(existing["id"], CustomerPatch(**_isian_ubah(row, existing)), actor,
+                                          hanya_periksa=dry_run)
                 hasil["updated"] += 1
                 continue
             if not sales:
@@ -188,10 +199,14 @@ async def impor_pelanggan(rows: List[Dict[str, str]], actor: Dict[str, Any], ent
                 galat(f"kode {code} sudah dipakai pelanggan lain")
                 continue
             data = _data_baru(row, sales["id"])
+            await cws.create_customer(data, actor, entity_id=ent, sumber="impor", alasan_kembar=alasan, kode=code,
+                                      hanya_periksa=dry_run)
             if dry_run:
-                await _cek_baru(data, ent, alasan)
-            else:
-                await cws.create_customer(data, actor, entity_id=ent, sumber="impor", alasan_kembar=alasan, kode=code)
+                await cws.periksa_kembar(_cocok_berkas(virtual, data, ent), entity_id=ent, alasan_kembar=alasan)
+                virtual.append({"id": f"baris-{baris}", "name": nama, "hp": cws._hp_aman(data.get("phone")),
+                                "npwp": npwp_digits(data.get("npwp") or ""), "kunci": kunci,
+                                "kota": (data.get("city") or "").strip().casefold(), "city_asli": data.get("city") or "",
+                                "sales": sales.get("name") or ""})
             hasil["created"] += 1
             if code:
                 kode_tertinggi = max(kode_tertinggi, int(POLA_KODE.match(code).group(1)))

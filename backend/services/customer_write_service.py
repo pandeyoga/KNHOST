@@ -251,11 +251,13 @@ def _model_tim(m: Any) -> Dict[str, Any]:
 
 
 async def create_customer(data: Dict[str, Any], actor: Dict[str, Any], *, entity_id: str, sumber: str,
-                          alasan_kembar: str = "", kode: str = "") -> Dict[str, Any]:
+                          alasan_kembar: str = "", kode: str = "",
+                          hanya_periksa: bool = False) -> Dict[str, Any]:
     """Buat satu toko di PT `entity_id` → dokumen tersimpan + `tax_data_warnings` (tidak disimpan).
 
     `sumber` ∈ form | impor | lead | skrip (jenis baris riwayat pertama: `SUMBER_KIND`). `data` = isian bentuk
     `CustomerCreate` (dict). `kode` (impor, T5) = kode dari berkas — dipakai apa adanya, bentrok → 409 (tanpa nomor baru).
+    `hanya_periksa` (pratinjau impor) = jalankan semua pemeriksaan tanpa menulis apa pun → `{"tax_data_warnings": [...]}`.
     Tidak menulis `type`, `sales_pic`, `customer_group_id`, `created_by`, `allocation_policy`;
     `credit_limit` selalu 0 (usulan plafon diajukan pemanggil)."""
     from schemas_crm import ContactInfo, PaymentProfile
@@ -314,6 +316,8 @@ async def create_customer(data: Dict[str, Any], actor: Dict[str, Any], *, entity
     cocok = await periksa_kembar(
         await cari_kembar(name_key=kunci, city=loc.get("city") or "", phone=hp, npwp_digits=npwp_digits(pajak["npwp"])),
         entity_id=entity_id, alasan_kembar=alasan)
+    if hanya_periksa:
+        return {"tax_data_warnings": peringatan}
 
     now = now_iso()
     doc: Dict[str, Any] = {
@@ -430,13 +434,14 @@ def _isian(patch: Any) -> Dict[str, Any]:
     return out
 
 
-async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any]) -> Dict[str, Any]:
+async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any], *,
+                          hanya_periksa: bool = False) -> Dict[str, Any]:
     """Ubah satu toko lewat `CustomerPatch` → dokumen sesudah + `tax_data_warnings` (tidak disimpan).
 
     Hanya isian yang BERUBAH diperiksa: nama/PIC → `periksa_nama_toko`; HP/NPWP/nama → cek kembar (`kecuali_id`);
     nama/NPWP → badan usaha grup. `name_key` & `npwp_digits` diturunkan ulang. Status hanya aktif ↔ nonaktif. Tidak ada
     yang berubah → tanpa tulisan dan tanpa jejak. Tim sales berubah → tulisan bersyarat pemegang + `owner_since` yang
-    dibaca; pindah sales menyela → 409 `GANTI_BERSAING`."""
+    dibaca; pindah sales menyela → 409 `GANTI_BERSAING`. `hanya_periksa` (pratinjau impor) = semua pemeriksaan jalan, tanpa tulisan."""
     from dependencies import audit
     from services import group_partner_service as grp
     from services.customer_service import can_access_customer
@@ -518,6 +523,8 @@ async def update_customer(customer_id: str, patch: Any, actor: Dict[str, Any]) -
             await cari_kembar(name_key=data.get("name_key", ""), city=existing.get("city") or "", phone=cek_hp,
                               npwp_digits=cek_npwp, kecuali_id=customer_id),
             entity_id=ent, alasan_kembar=alasan)
+    if hanya_periksa:
+        return {**existing, "tax_data_warnings": peringatan}
     now = now_iso()
     if cocok and alasan:
         data["kembar_diakui"] = _kembar_diakui(cocok, alasan, actor, now)

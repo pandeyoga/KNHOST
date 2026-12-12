@@ -84,12 +84,59 @@ async def test_PLG5_U4b_kode_bukan_pola_ditolak_dan_dry_run_tak_menulis(klien, d
     out = await _impor(klien, adm, f"Toko Empat C,XYZ-1,Dewi,081511000045,{em},Bandung,Jl. 1\n")
     assert out["created"] == 0 and "CUST-" in out["errors"][0]
     seq0 = await db.number_sequences.find_one({"doc_type": {"$regex": "CUST"}}, {"_id": 0})
+    n0, h0 = await db.customers.count_documents({}), await db.customer_owner_history.count_documents({})
     out = await _impor(klien, adm, f"Toko Empat D,CUST-7777,Dewi,081511000046,{em},Bandung,Jl. 1\n", dry_run=True)
     assert (out["created"], out["dry_run"]) == (1, True)
+    assert "Pratinjau" in out["catatan"]
+    # Dry run tidak menulis: tanpa toko baru, tanpa baris riwayat, deret tidak bergeser.
+    assert await db.customers.count_documents({}) == n0
     assert await db.customers.count_documents({"name": "Toko Empat D"}) == 0
+    assert await db.customers.count_documents({"code": "CUST-7777"}) == 0
+    assert await db.customer_owner_history.count_documents({}) == h0
     assert await db.number_sequences.find_one({"doc_type": {"$regex": "CUST"}}, {"_id": 0}) == seq0
-    assert await db.customer_owner_history.count_documents({"sales_id": uji["s1"]["id"], "kind": "impor",
-                                                            "reason": "dry"}) == 0
+
+
+# ═══ Pratinjau (dry run) = impor nyata ═══════════════════════════════════════════════════════════════════════════════
+async def test_PLG5_U4c_dry_run_baris_ubah_ditolak_seperti_nyata(klien, db, uji):
+    s1 = uji["s1"]
+    a = await pelanggan(db, nama="Toko Rina Empat", sales_id=s1["id"], pic_name="Rina", phone="6281511000041")
+    # Kolom PIC = nama toko -> NAMA_SAMA_PIC; HP tak sah -> galat; dua-duanya bukan "updated".
+    b = await pelanggan(db, nama="Toko Hp Empat", sales_id=s1["id"], phone="6281511000042")
+    isi = f"Toko Rina Empat,{a['code']},Toko Rina Empat,,{s1['email']},,\nToko Hp Empat,{b['code']},,12,{s1['email']},,\n"
+    for dry in (True, False):
+        out = await _impor(klien, uji["adm"], isi, dry_run=dry)
+        assert out["updated"] == 0 and len(out["errors"]) == 2, (dry, out)
+        assert "Baris 2" in out["errors"][0] and "Baris 3" in out["errors"][1]
+    # Dry run: HP berubah ke milik toko lain -> perlu ditinjau, bukan updated (sama dengan nyata).
+    await pelanggan(db, nama="Toko Lain Empat", sales_id=s1["id"], phone="6281511000043")
+    isi = f"Toko Hp Empat,{b['code']},,081511000043,{s1['email']},,\n"
+    d = await _impor(klien, uji["adm"], isi, dry_run=True)
+    n = await _impor(klien, uji["adm"], isi, dry_run=False)
+    assert (d["updated"], len(d["perlu_ditinjau"])) == (n["updated"], len(n["perlu_ditinjau"])) == (0, 1)
+    assert (await db.customers.find_one({"id": b["id"]}))["phone"] == "6281511000042"
+
+
+async def test_PLG5_U4d_dua_baris_baru_hp_sama_satu_berkas(klien, db, uji):
+    em = uji["s1"]["email"]
+    isi = (f"Toko Kembar Satu,,Ani,081511000047,{em},Bandung,Jl. 1\n"
+           f"Toko Kembar Dua,,Budi,081511000047,{em},Bandung,Jl. 2\n")
+    d = await _impor(klien, uji["adm"], isi, dry_run=True)
+    assert await db.customers.count_documents({"name": {"$regex": "^Toko Kembar"}}) == 0
+    n = await _impor(klien, uji["adm"], isi, dry_run=False)
+    for out in (d, n):      # hitungan tangan: baris 2 dibuat, baris 3 HP sama -> ditinjau
+        assert (out["created"], out["errors"], [p["baris"] for p in out["perlu_ditinjau"]]) == (1, [], [3]), out
+    assert await db.customers.count_documents({"name": {"$regex": "^Toko Kembar"}}) == 1
+
+
+async def test_PLG5_U4e_dry_run_sales_tak_boleh_ubah_toko_sales_lain(db, uji):
+    # Peran sales tak punya izin impor lewat HTTP; layanannya dipanggil langsung dengan pelaku sales (cakupan milik sendiri).
+    from services.customer_import_service import impor_pelanggan
+    a = await pelanggan(db, nama="Toko Milik S2 Empat", sales_id=uji["s2"]["id"], phone="6281511000048")
+    rows = [{"name": "Toko Milik S2 Empat", "code": a["code"], "pic_name": "Citra"}]
+    d = await impor_pelanggan(rows, uji["s1"], KSC, dry_run=True)
+    n = await impor_pelanggan(rows, uji["s1"], KSC, dry_run=False)
+    assert d["updated"] == n["updated"] == 0 and len(d["errors"]) == len(n["errors"]) == 1, (d, n)
+    assert (await db.customers.find_one({"id": a["id"]}))["pic_name"] == "Bu Rina"
 
 
 # ═══ U5 — toko merged tidak dicocokkan ═══════════════════════════════════════════════════════════════════════════════
@@ -136,7 +183,7 @@ async def test_PLG5_U6_lead_tanpa_nama_alamat(klien, db, uji):
     assert c["assigned_sales_id"] == s1["id"] and c["pic_name"] == "Dewi" and c["name"] == "Toko Dewi Enam"
     assert len(c["addresses"]) == 1 and c["addresses"][0]["is_primary"] and c["addresses"][0]["address"] == "Jl. Enam 6"
     assert [b["kind"] for b in await riwayat(db, cid)] == ["lead"]
-    assert c["source_lead_id"] == lead["id"] if "source_lead_id" in c else True
+    assert c["source_lead_id"] == lead["id"]
 
 
 async def test_PLG5_U6b_pemilik_lead_bukan_daftar_sales_pt(klien, db, uji):
