@@ -113,7 +113,7 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
     # porsi potret atribusi (`komisi_kb0.Atribusi`). Bulan beraturan lama (final sebelum paket KB-0): seperti dulu —
     # semua pesanan pelanggan milik sales ini, penuh, tanpa co-sales. Pelanggan, piutang, & status kredit tetap per
     # pelanggan yang dipegang sales ini.
-    oq: Dict[str, Any] = kb0.filter_pesanan_sales(sales_id, cust_ids)
+    oq: Dict[str, Any] = await kb0.kueri_pesanan_sales(sales_id, cust_ids)   # PLG-T8 — + toko yang pernah dipegang
     if entity_id and entity_id != "all":
         oq["entity_id"] = entity_id   # SO entitas lain dari pelanggan yang sama tidak ikut dihitung
     orders = [o async for o in db.sales_orders.find(oq, {"_id": 0})]
@@ -124,11 +124,11 @@ async def sales_kpi(sales_id: str, period: Optional[str] = None, entity_id: Opti
     orders_count = 0
     pembaca = PembacaBayar(sales_id, entity_id)   # G2-B (KB-0, 11-D-26/D-27) — satu daftar jenis uang & satu pembaca bulan
     atribusi = kb0.Atribusi(sales_id, cust_ids)
-    milik = set(cust_ids)
+    await atribusi.muat(live_orders)   # PLG-T8 (KP-2) — pemilik toko pada tanggal pesanan
     for o in live_orders:
         ent_o = o.get("entity_id") or ""
-        # versi lama KPI: semua pesanan pelanggan milik sales ini, penuh (tanpa tim/porsi)
-        bobot = {kb0.VERSI_LAMA: 1.0 if o.get("customer_id") in milik else 0.0, kb0.VERSI_KB0: await atribusi.kb0(o)}
+        # versi lama KPI: semua pesanan toko yang dipegang sales ini PADA TANGGAL pesanan, penuh (tanpa tim/porsi)
+        bobot = {kb0.VERSI_LAMA: 1.0 if atribusi.milik_saat_pesanan(o) else 0.0, kb0.VERSI_KB0: await atribusi.kb0(o)}
         if max(bobot.values()) <= 0:
             continue
         if _in_period(o.get("created_at"), period):
@@ -808,7 +808,7 @@ async def _compute_commission_per_sku(
     cust_id_set = {c["id"] for c in customers}
     # F-4c — sertakan order ber-`sales_team` (join/group sales) walau customer-nya tak di-assign ke sales ini. G2-B (KB-0,
     # D-05/D-09) — + pesanan yang potret atribusinya / sales pesanannya sales ini (walk-in, pelanggan sudah pindah).
-    order_filter: Dict[str, Any] = kb0.filter_pesanan_sales(sales_id, cust_id_set)
+    order_filter: Dict[str, Any] = await kb0.kueri_pesanan_sales(sales_id, cust_id_set)   # PLG-T8 — + riwayat pemilik
     if entity_id and entity_id != "all":  # G3 D4-SALES-03 — basis komisi hanya SO entitas yang diminta
         order_filter["entity_id"] = entity_id
     orders = [o async for o in db.sales_orders.find(order_filter, {"_id": 0})]
@@ -822,11 +822,12 @@ async def _compute_commission_per_sku(
     nilai_final = penilai_final(sales_id, entity_id)   # BTP-5 (R16) — bulan bayar sudah final sebelum peristiwa?
     pembaca = PembacaBayar(sales_id, entity_id)         # G2-B (KB-0) — jenis uang & bulan bayar per versi aturan bulan
     atribusi = kb0.Atribusi(sales_id, cust_id_set)      # G2-B (KB-0, D-05/D-09) — porsi per versi aturan
+    await atribusi.muat(live)                            # PLG-T8 (KP-2) — pemilik toko pada tanggal pesanan
     bulan_awal = bulan_awal_periode(period)
 
     for o in live:
         # F-4c — bobot atribusi insentif untuk sales_id pada order ini. G2-B (KB-0) — per VERSI aturan bulan bayar:
-        #   lama → order ber-sales_team → split_pct anggota; selain itu → 1.0 bila pelanggannya kini milik sales ini;
+        #   lama → order ber-sales_team → split_pct anggota; selain itu → 1.0 bila toko milik sales ini saat pesanan;
         #   KB-0 → SATU pemilik angka (`komisi_kb0.Atribusi.kb0`: potret `sales_attribution`, sama dengan Capaian).
         ent_o = o.get("entity_id") or ""
         bobot = await atribusi.bobot(o)

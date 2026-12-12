@@ -322,25 +322,44 @@ async def penerima_komisi(user: Optional[Dict[str, Any]]) -> bool:
 class Atribusi:
     """Porsi sales `sales_id` atas pesanan menurut dua versi aturan:
 
-    * `lama(o)` — mesin sebelum KB-0: anggota `sales_team` → `split_pct`; tanpa tim → 1 bila pelanggannya kini milik
-      sales ini (`cust_ids`), selain itu 0;
+    * `lama(o)` — mesin sebelum KB-0: anggota `sales_team` → `split_pct`; tanpa tim → 1 bila toko pesanan milik sales
+      ini PADA TANGGAL pesanan (`milik_saat_pesanan`), selain itu 0;
     * `kb0(o)` — SATU pemilik angka = `incentive_facts.attribution` (potret `sales_attribution` saat pesanan dibuat;
-      pesanan lama tanpa potret: tim → sales pesanan → pembuat berkategori sales → pemilik pelanggan), sama dengan
-      Capaian. Walk-in tanpa sales penerima komisi = "Tanpa sales" (tidak berkomisi, tidak masuk omzet siapa pun).
-    Pelanggan & pembuat dimuat sekali per proses hitung."""
+      pesanan lama tanpa potret: tim → sales pesanan → pembuat berkategori sales → pemilik toko pada tanggal pesanan),
+      sama dengan Capaian. Walk-in tanpa sales penerima komisi = "Tanpa sales" (tidak berkomisi, tidak masuk omzet siapa
+      pun).
+    PLG-T8 (KP-2) — `await muat(orders)` WAJIB dipanggil sebelum menilai: memuat pemilik toko pada tanggal tiap pesanan
+    (`atribusi_sales.pemilik_tanggal_pesanan`), sehingga pindah toko tidak memindahkan angka lama. Pesanan yang tidak
+    termuat (pelanggan tidak ada) memakai pemilik sekarang (`cust_ids` = toko yang KINI dipegang sales ini). Pelanggan &
+    pembuat dimuat sekali per proses hitung."""
 
     def __init__(self, sales_id: str, cust_ids: Iterable[str]):
         self.sales_id = sales_id
         self.cust_ids = set(cust_ids)
         self._cust: Dict[str, Dict[str, Any]] = {}
         self._users: Dict[str, Dict[str, Any]] = {}
+        self._pemilik: Dict[str, str] = {}
+
+    async def muat(self, orders: Iterable[Dict[str, Any]]) -> None:
+        """Isi peta `order_id` → pemilik toko pada tanggal pesanan (pesanan yang sudah termuat tidak dimuat ulang)."""
+        from services.atribusi_sales import pemilik_tanggal_pesanan
+        baru = [o for o in orders if (o.get("id") or "") not in self._pemilik]
+        if baru:
+            self._pemilik.update(await pemilik_tanggal_pesanan(baru))
+
+    def milik_saat_pesanan(self, o: Dict[str, Any]) -> bool:
+        """Toko pesanan dipegang sales ini pada tanggal pesanan (tidak termuat → pemilik sekarang, `cust_ids`)."""
+        oid = o.get("id") or ""
+        if oid in self._pemilik:
+            return self._pemilik[oid] == self.sales_id
+        return o.get("customer_id") in self.cust_ids
 
     def lama(self, o: Dict[str, Any]) -> float:
         team = o.get("sales_team") or []
         if team:
             m = next((m for m in team if m.get("sales_id") == self.sales_id), None)
             return float(m.get("split_pct", 0) or 0) / 100.0 if m else 0.0
-        return 1.0 if o.get("customer_id") in self.cust_ids else 0.0
+        return 1.0 if self.milik_saat_pesanan(o) else 0.0
 
     async def kb0(self, o: Dict[str, Any]) -> float:
         if o.get("replacement_for_return"):
@@ -350,14 +369,15 @@ class Atribusi:
         if not snap:
             from services.incentive_facts import attribution
             cid = o.get("customer_id") or ""
+            owner_at = self._pemilik.get(o.get("id") or "")   # PLG-T8 — None = belum/tidak termuat → pemilik kini
             if not o.get("sales_team") and not o.get("sales_id"):   # aturan sampai pembuat / pemilik pelanggan
                 from db import db
                 uid = o.get("created_by") or ""
-                if cid not in self._cust:
+                if owner_at is None and cid not in self._cust:
                     self._cust[cid] = await db.customers.find_one({"id": cid}, {"_id": 0, "assigned_sales_id": 1}) or {}
                 if uid and uid not in self._users:
                     self._users[uid] = await db.users.find_one({"id": uid}, {"_id": 0, "id": 1, "role": 1}) or {}
-            snap = attribution(o, self._cust.get(cid) or {}, self._users)
+            snap = attribution(o, self._cust.get(cid) or {}, self._users, owner_at)
         return sum(sp for sid, sp in snap if sid == self.sales_id)
 
     async def bobot(self, o: Dict[str, Any]) -> Dict[int, float]:
@@ -369,3 +389,11 @@ def filter_pesanan_sales(sales_id: str, cust_ids: Iterable[str]) -> Dict[str, An
     pesanan); porsinya ditentukan `Atribusi`."""
     return {"$or": [{"customer_id": {"$in": list(cust_ids)}}, {"sales_team.sales_id": sales_id},
                     {"sales_attribution.sales_id": sales_id}, {"sales_id": sales_id}]}
+
+
+async def kueri_pesanan_sales(sales_id: str, cust_ids: Iterable[str]) -> Dict[str, Any]:
+    """PLG-T8 (KP-2) — `filter_pesanan_sales` dengan toko yang kini dipegang (`cust_ids`) DITAMBAH toko yang PERNAH
+    dipegang sales ini (riwayat pemilik): pesanan lama tanpa potret pada toko yang sudah pindah tetap terbaca untuk
+    sales lamanya. Porsinya tetap ditentukan `Atribusi` (sales baru mendapat 0 atas pesanan lama itu)."""
+    from services.atribusi_sales import pelanggan_pernah_dipegang
+    return filter_pesanan_sales(sales_id, sorted(set(cust_ids) | await pelanggan_pernah_dipegang(sales_id)))

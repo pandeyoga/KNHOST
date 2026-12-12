@@ -39,7 +39,7 @@ E("insentif.pemilik_angka", group="harga-diskon", section="komisi", type="enum",
            {"value": "pemilik_pelanggan", "label": "Sales penanggung jawab pelanggan"}),
   scopes=G,
   label="Angka penjualan milik",
-  help="Sales pada pesanan (dengan pembagian tim) atau sales penanggung jawab pelanggan saat ini.",
+  help="Sales pada pesanan (dengan pembagian tim) atau sales penanggung jawab pelanggan pada tanggal transaksi.",
   impact="Memindahkan angka antar-sales.",
   example="Pelanggan pindah ke Budi: pesanan lama tetap milik Andi pada Sales pada pesanan",
   consumers=_PEMBACA, risk="high", requires_reason=True, permission=_IZIN)

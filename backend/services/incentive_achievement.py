@@ -14,7 +14,7 @@ Arti angka mengikuti versi definisi PT (`incentive_definitions.current_definitio
                    lunas    → Σ `net_alloc` pesanan yang baris `settles_order` TERAKHIRNYA bertanggal dalam periode
     isi_pencairan  uang_masuk → jenis `kas`, `deposit`, `titipan_bank` (termasuk pembaliknya) · semua_baris → semua jenis
     pemilik_angka  sales_pesanan → `sales_id` fakta (potret pembagian tim, K-21) · pemilik_pelanggan → sales penanggung
-                   jawab pelanggan SAAT INI (`customers.assigned_sales_id`)
+                   jawab toko PADA TANGGAL baris (`date_wib`, riwayat pemilik — PLG-T8, KP-2)
     harga_acuan    daftar_pt → `list_value` · umum → `global_value` · batas_bawah → `floor_value`
 
 Uang dihitung dalam SEN BULAT, dibulatkan ke rupiah penuh sekali (`_rp`, `02_STANDAR.md` §5 D5); total = Σ baris. Persen
@@ -320,11 +320,13 @@ async def _kumpulkan(entity_id: str, per: Periode, defn: Dict[str, Any], flt: Sa
     coll = [r async for r in db.fact_collections.find(rng, _PROJ_COLL)]
     lines = await _baris_pesanan(entity_id, a, z, dasar) if dasar in ("pesanan", "lunas") else []
     cust = await _owner_map({r.get("customer_id") or "" for r in (*ship, *coll, *lines)}) if (
-        pemilik_pelanggan or group_by == "customer") else {}
+        group_by == "customer") else {}
+    from services.atribusi_sales import pemilik_pada_baris   # PLG-T8 (KP-2) — pemilik toko pada tanggal baris
+    pemilik_tgl = await pemilik_pada_baris((*ship, *coll, *lines)) if pemilik_pelanggan else {}
 
     def owner(r: Dict[str, Any]) -> str:
         if pemilik_pelanggan:
-            return (cust.get(r.get("customer_id") or "") or {}).get("assigned_sales_id") or ""
+            return pemilik_tgl.get((r.get("customer_id") or "", r.get("date_wib") or "")) or ""
         return r.get("sales_id") or ""
 
     items: Dict[str, List[Dict[str, Any]]] = {m: [] for m in METRICS}
@@ -748,7 +750,7 @@ def column_help(defn: Dict[str, Any], per: Periode) -> Dict[str, str]:
             if (defn.get("isi_pencairan") or "uang_masuk") == "uang_masuk" else
             "Semua pelunasan yang dialokasikan ke pesanan, termasuk hapus sisa, nota kredit, saldo kredit, dan kasus "
             "keuangan.")
-    milik = ("Angka dikelompokkan menurut sales penanggung jawab pelanggan saat ini."
+    milik = ("Angka dikelompokkan menurut sales penanggung jawab pelanggan pada tanggal transaksi."
              if defn.get("pemilik_angka") == "pemilik_pelanggan" else
              "Angka milik sales pada pesanan (dengan pembagian tim).")
     per_tgl = _tgl(piutang_per(per))

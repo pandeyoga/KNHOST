@@ -14,7 +14,8 @@ untuk memilih jalur `pesanan_lama`) dan menulis dua koleksi fakta beserta tanda 
     pesanan_lama  pesanan berpendapatan tanpa surat jalan (atau berjurnal per pesanan lama), per baris pesanan
   Nilai bersih & alokasi per baris = `profitability_service._order_net_alloc`; pembagian ke sales = `analytics_facts._alloc`
   (Σ baris = nilai sumber sampai sen). Pemilik angka = `sales_attribution` pesanan (potret saat dibuat, K-21); pesanan
-  tanpa potret memakai `analytics_facts.attribute_sales` mode tim (tim → sales pesanan → pembuat → pemilik pelanggan).
+  tanpa potret memakai `analytics_facts.attribute_sales` mode tim (tim → sales pesanan → pembuat → pemilik toko PADA
+  TANGGAL pesanan, PLG-T8 / KP-2).
 
 `fact_collections` — satu dokumen per (baris `payments[]` × sales). `source_kind` = `ar_allocation_service.payment_kind`
   (PK-19); `is_reversal` = baris ber-`reverses` (pembalik bertanggal batal), sehingga pembatalan mengurangi periode saat
@@ -75,11 +76,13 @@ def _giro_codes() -> Set[str]:
     return {str(g.get("code") or "giro").lower(), *[str(a).lower() for a in g.get("aliases") or []]}
 
 
-def attribution(so: Dict[str, Any], customer: Dict[str, Any], users: Dict[str, Dict[str, Any]]) -> List[Tuple[str, float]]:
+def attribution(so: Dict[str, Any], customer: Dict[str, Any], users: Dict[str, Dict[str, Any]],
+                owner_at: Optional[str] = None) -> List[Tuple[str, float]]:
     """(sales_id, split) pemilik angka pesanan: potret `sales_attribution` (K-21) bila ada; selain itu aturan tim
-    `analytics_facts.attribute_sales`. Split dinormalkan supaya Σ = 1."""
+    `analytics_facts.attribute_sales` dengan `owner_at` = pemilik toko pada tanggal pesanan (PLG-T8; None = pemilik
+    sekarang). Split dinormalkan supaya Σ = 1."""
     from services.analytics_facts import attribute_sales, snapshot_attribution
-    return snapshot_attribution(so) or attribute_sales(so, customer or {}, users, "team_split")
+    return snapshot_attribution(so) or attribute_sales(so, customer or {}, users, "team_split", owner_at)
 
 
 def _split(total: float, splits: List[float]) -> List[float]:
@@ -155,13 +158,14 @@ def _revenue_date_legacy(so: Dict[str, Any]) -> Any:
 
 def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[str, Dict[str, Any]],
                   shipments: List[Dict[str, Any]], notes: List[Dict[str, Any]], returns: Dict[str, Dict[str, Any]],
-                  legacy_date: Optional[str], gen: str = "", built: str = "") -> List[Dict[str, Any]]:
+                  legacy_date: Optional[str], gen: str = "", built: str = "",
+                  owner_at: Optional[str] = None) -> List[Dict[str, Any]]:
     """Baris `fact_shipment_sales` satu pesanan (fungsi murni atas dokumen yang sudah dimuat)."""
     from services import gl_service as gl
     from services.customer_service import DEAD_STATUSES
     from services.profitability_service import _order_net_alloc
     built = built or now_iso()
-    attrs = attribution(so, customer, users)
+    attrs = attribution(so, customer, users, owner_at)
     rows: List[Dict[str, Any]] = []
     lines, alloc = _order_net_alloc(so)
     net_order = round(sum(alloc), 2)
@@ -249,12 +253,13 @@ def _legacy_deposit_part(receipt: Dict[str, Any], order_id: str) -> float:
 
 
 def collection_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[str, Dict[str, Any]],
-                    receipts: Dict[str, Dict[str, Any]], gen: str = "", built: str = "") -> List[Dict[str, Any]]:
+                    receipts: Dict[str, Dict[str, Any]], gen: str = "", built: str = "",
+                    owner_at: Optional[str] = None) -> List[Dict[str, Any]]:
     """Baris `fact_collections` satu pesanan (fungsi murni atas dokumen yang sudah dimuat)."""
     from services import gl_service as gl
     from services.ar_allocation_service import payment_kind
     built = built or now_iso()
-    attrs = attribution(so, customer, users)
+    attrs = attribution(so, customer, users, owner_at)
     splits = [sp for _, sp in attrs]
     giro = _giro_codes()
     grand = gl.order_grand_total(so)
@@ -315,8 +320,9 @@ async def _context(orders: List[Dict[str, Any]]) -> Dict[str, Any]:
                    if isinstance(p, dict) and p.get("receipt_id") and not p.get("kind")})
     receipts = {r["id"]: r for r in await db.ar_receipts.find(
         {"id": {"$in": rc_ids}}, {"_id": 0, "id": 1, "used_deposit": 1, "allocations": 1}).to_list(None)} if rc_ids else {}
+    from services.atribusi_sales import pemilik_tanggal_pesanan
     return {"customers": customers, "users": users, "ships": ships, "notes": notes, "returns": returns,
-            "legacy": legacy, "receipts": receipts}
+            "legacy": legacy, "receipts": receipts, "pemilik": await pemilik_tanggal_pesanan(orders)}
 
 
 async def rows_for(orders: List[Dict[str, Any]], gen: str = "") -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -329,12 +335,13 @@ async def rows_for(orders: List[Dict[str, Any]], gen: str = "") -> Tuple[List[Di
     coll_rows: List[Dict[str, Any]] = []
     for o in orders:
         cust = ctx["customers"].get(o.get("customer_id") or "") or {}
+        pemilik = ctx["pemilik"].get(o["id"])   # PLG-T8 — pemilik toko pada tanggal pesanan (KP-2)
         ship_rows += shipment_rows(o, customer=cust, users=ctx["users"], shipments=ctx["ships"].get(o["id"], []),
                                    notes=ctx["notes"].get(o["id"], []), returns=ctx["returns"],
                                    legacy_date=ctx["legacy"][o["id"]] if o["id"] in ctx["legacy"] else None,
-                                   gen=gen, built=built)
+                                   gen=gen, built=built, owner_at=pemilik)
         coll_rows += collection_rows(o, customer=cust, users=ctx["users"], receipts=ctx["receipts"], gen=gen,
-                                     built=built)
+                                     built=built, owner_at=pemilik)
     return ship_rows, coll_rows
 
 

@@ -11,6 +11,10 @@ G3 D4-FIN-04 (keputusan user) — dua metrik terpisah:
 PK-41 (RP-08) — nota kredit (bukan nota debit, bukan batal) bertanggal dalam periode MENGURANGI pendapatan sebesar
 `net_amount` dan HPP sebesar `cogs_amount` (barang retur yang kembali ke stok) di semua dimensi; jawaban membawa
 `totals.credit_notes`, `totals.cogs_returned`, dan `reconciliation` (marjin layar ini → laba kotor Laba-Rugi).
+
+PLG-T8 (KP-2) — dimensi per sales: kunci & label = sales UTAMA (porsi terbesar, `atribusi_sales.sales_utama`) potret
+`sales_attribution` pesanan; pesanan tanpa potret → rantai `analytics_facts.attribute_sales` (tim → sales pesanan →
+pembuat → pemilik toko PADA TANGGAL pesanan). Nama dari akun pengguna, bukan `sales_name` pesanan.
 """
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -20,6 +24,8 @@ from core_utils import from_cents, now_iso, to_cents
 from services.costing_service import wac_for_product
 from services.customer_activity import saring_belanja
 from services.analytics_time import to_wib_date
+from services.analytics_facts import attribute_sales, snapshot_attribution
+from services.atribusi_sales import pemilik_tanggal_pesanan, sales_utama
 
 EPS = 0.005
 #: PK-41 — status nota kredit yang tidak (lagi/belum) mengurangi penjualan: batal, atau menunggu putusan Finance (belum
@@ -144,8 +150,14 @@ class _Ctx:
         self.cmap: Dict[str, Dict[str, Any]] = {}
         self.emap: Dict[str, str] = {}
         self.wac: Dict[str, Tuple[float, float]] = {}
+        self.users: Optional[Dict[str, Dict[str, Any]]] = None
+        self.pemilik: Dict[str, str] = {}   # PLG-T8 — order_id → pemilik toko pada tanggal pesanan
 
     async def load(self, orders: List[Dict[str, Any]]) -> None:
+        if self.users is None:
+            self.users = {u["id"]: u for u in await db.users.find({}, {"_id": 0, "id": 1, "name": 1, "role": 1})
+                          .to_list(None)}
+        self.pemilik.update(await pemilik_tanggal_pesanan([o for o in orders if o.get("id") not in self.pemilik]))
         cids = list({o.get("customer_id") for o in orders if o.get("customer_id")} - set(self.cmap))
         if cids:
             for c in await db.customers.find({"id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1,
@@ -176,12 +188,15 @@ class _Ctx:
         ent = o.get("entity_id") or self.entity_id
         cid = o.get("customer_id") or ""
         cust = self.cmap.get(cid, {})
-        sales_name = o.get("sales_name") or cust.get("assigned_sales_name") or "(Tanpa Sales)"
+        users = self.users or {}
+        sid = sales_utama(snapshot_attribution(o) or attribute_sales(
+            o, cust, users, "team_split", self.pemilik.get(o.get("id") or "")))
+        sales_name = ((users.get(sid) or {}).get("name") or sid) if sid else "(Tanpa Sales)"
         pid = it.get("product_id") or ""
         return {"oid": o.get("id"), "ent": ent, "ent_name": self.emap.get(ent or "", ent or "(Tanpa PT)"),
                 "cid": cid, "cust_name": o.get("customer_name") or cust.get("name") or "(Tanpa Pelanggan)",
-                "sales_key": o.get("assigned_sales_id") or cust.get("assigned_sales_id") or sales_name,
-                "sales_name": sales_name, "pid": pid, "pname": it.get("product_name") or pid,
+                "sales_key": sid or sales_name, "sales_name": sales_name, "pid": pid,
+                "pname": it.get("product_name") or pid,
                 "cat": it.get("category") or "(Tanpa Kategori)", "revenue": revenue,
                 "cogs_base": cb, "cogs_landed": cl, "qty": qty, "date": date,
                 "unit": it.get("base_unit") or it.get("unit") or "meter"}
@@ -256,7 +271,8 @@ async def _credit_note_rows(ctx: _Ctx, date_f: Dict[str, str], scope: Optional[D
                 "product_name") or "(Tanpa Produk)", "category": (src or {}).get("category") or "",
                   "base_unit": ln.get("unit") or (src or {}).get("base_unit") or (src or {}).get("unit") or ""}
             qty = -float(ln.get("quantity") or 0)
-            r = ctx.row({**o, "id": ""}, it, -from_cents(n), -from_cents(g), 0.0, qty, cn.get("created_at") or "")
+            r = ctx.row(o, it, -from_cents(n), -from_cents(g), 0.0, qty, cn.get("created_at") or "")
+            r["oid"] = ""   # baris nota kredit tidak menambah hitungan pesanan (atribusi tetap dari pesanan asal)
             r["cn"], r["cn_cogs"] = from_cents(n), from_cents(g)
             yield r
 

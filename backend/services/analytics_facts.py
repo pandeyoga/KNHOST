@@ -39,10 +39,14 @@ def _f(v: Any) -> float:
 
 
 def attribute_sales(so: Dict[str, Any], customer: Dict[str, Any], users: Dict[str, Dict[str, Any]],
-                    mode: str = "team_split") -> List[Tuple[str, float]]:
+                    mode: str = "team_split", owner_at: Optional[str] = None) -> List[Tuple[str, float]]:
     """Daftar (sales_id, split). Katalog §C: sales_team → sales_id → pembuat (bila sales) →
-    sales penanggung jawab pelanggan → "" (Tanpa sales)."""
-    owner = customer.get("assigned_sales_id") or ""
+    sales penanggung jawab pelanggan → "" (Tanpa sales).
+
+    PLG-T8 (KP-2) — `owner_at` = pemilik toko PADA TANGGAL pesanan (`atribusi_sales.pemilik_tanggal_pesanan`; "" = toko
+    lepas saat itu). Bila bukan None, nilainya menggantikan `customer.assigned_sales_id` (pemilik sekarang) di mode
+    `customer_owner` dan di langkah terakhir rantai."""
+    owner = owner_at if owner_at is not None else (customer.get("assigned_sales_id") or "")
     if mode == "customer_owner":
         return [(owner, 1.0)]
     team = [m for m in (so.get("sales_team") or []) if m.get("sales_id")]
@@ -63,7 +67,8 @@ def attribute_sales(so: Dict[str, Any], customer: Dict[str, Any], users: Dict[st
 def snapshot_attribution(so: Dict[str, Any]) -> List[Tuple[str, float]]:
     """KM-T1 (KM-03, K-21) — potret pemilik angka `sales_attribution` yang dicatat saat pesanan dibuat
     (`routers/sales_orders.create_order`), split dinormalkan supaya Σ = 1. Kosong = pesanan lama tanpa potret (aturan
-    `attribute_sales` dipakai). Mode `customer_owner` (pemilik pelanggan kini) sengaja tidak memakai potret."""
+    `attribute_sales` dipakai). Mode `customer_owner` (pemilik toko pada tanggal pesanan, PLG-T8) sengaja tidak memakai
+    potret."""
     snap = [(str(a.get("sales_id") or ""), _f(a.get("split"))) for a in (so.get("sales_attribution") or [])
             if isinstance(a, dict)]
     if not snap:
@@ -92,7 +97,8 @@ def _alloc(total: float, weights: List[float]) -> List[float]:
 
 
 def build_rows(so: Dict[str, Any], customer: Dict[str, Any], products: Dict[str, Dict[str, Any]],
-               users: Dict[str, Dict[str, Any]], mode: str = "team_split", gen: str = "") -> List[Dict[str, Any]]:
+               users: Dict[str, Dict[str, Any]], mode: str = "team_split", gen: str = "",
+               owner_at: Optional[str] = None) -> List[Dict[str, Any]]:
     items = [it for it in (so.get("items") or []) if isinstance(it, dict)]
     if not items:
         return []
@@ -129,7 +135,7 @@ def build_rows(so: Dict[str, Any], customer: Dict[str, Any], products: Dict[str,
     line_grs = _alloc(total_amount, gshares)
     line_ppn = _alloc(ppn, shares)
     attrs = snapshot_attribution(so) if mode == "team_split" else []
-    attrs = attrs or attribute_sales(so, customer, users, mode)
+    attrs = attrs or attribute_sales(so, customer, users, mode, owner_at)
     splits = [sp for _, sp in attrs]
     per_line = []
     for idx, it in enumerate(items):
@@ -187,11 +193,14 @@ async def _write(orders: List[Dict[str, Any]], mode: str, gen: str = "") -> int:
     if not orders:
         return 0
     from pymongo import ReplaceOne
+    from services.atribusi_sales import pemilik_tanggal_pesanan
     gen = gen or now_iso()
     customers, products, users = await _maps(orders)
+    pemilik = await pemilik_tanggal_pesanan(orders)   # PLG-T8 — pemilik toko pada tanggal pesanan (KP-2)
     rows: List[Dict[str, Any]] = []
     for o in orders:
-        rows.extend(build_rows(o, customers.get(o.get("customer_id") or "") or {}, products, users, mode, gen))
+        rows.extend(build_rows(o, customers.get(o.get("customer_id") or "") or {}, products, users, mode, gen,
+                               pemilik.get(o["id"])))
     if rows:
         await db.fact_sales_lines.bulk_write([ReplaceOne({"_id": r["_id"]}, r, upsert=True) for r in rows],
                                              ordered=False)
