@@ -138,51 +138,60 @@ async def delete_lead(lead_id: str) -> bool:
 
 
 async def convert_lead(lead_id: str, actor: Dict[str, Any],
-                       existing_customer_id: Optional[str] = None):
+                       existing_customer_id: Optional[str] = None, *, isian: Optional[Dict[str, Any]] = None):
+    """Lead → pelanggan. Ke toko yang ada: `assert_customer_usable` + `can_access_customer`, pemegang tidak diubah. Ke toko
+    baru (PLG-T5): lewat `customer_write_service.create_customer(sumber="lead")` — nama toko = `isian.name` atau perusahaan
+    lead (kosong → 400 `NAMA_TOKO_KOSONG`, tanpa cadangan "Pelanggan Baru"), alamat wajib (isian atau lead), pemegang = pemilik
+    lead yang harus aktif di daftar sales PT (→ 400 `SALES_BUKAN_DAFTAR`). Semua validasi sebelum klaim; galat sesudah klaim
+    melepas kunci lead."""
+    from fastapi import HTTPException
+    from services import customer_ownership as co
+    from services import customer_write_service as cws
+    from services.customer_identity import assert_customer_usable, periksa_nama_toko
+    from services.customer_service import can_access_customer
+    isian = dict(isian or {})
     lead = await db.crm_leads.find_one({"id": lead_id}, {"_id": 0})
     if not lead:
         return None, "Lead tidak ditemukan"
     if lead.get("customer_id"):
         return None, "Lead sudah dikonversi ke pelanggan."
+    data: Dict[str, Any] = {}
     if existing_customer_id:
         cust = await db.customers.find_one({"id": existing_customer_id}, {"_id": 0})
         if cust and cust.get("entity_id") and lead.get("entity_id") and cust["entity_id"] != lead["entity_id"]:
             cust = None  # GN-09 — customer badan usaha lain diperlakukan tidak ditemukan
         if not cust:
             return None, "Pelanggan tujuan tidak ditemukan."
+        await assert_customer_usable(cust)      # 409 PELANGGAN_DIGABUNG / PELANGGAN_NONAKTIF
+        if not await can_access_customer(actor, cust):
+            raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
         customer_id = existing_customer_id
     else:
         customer_id = None
+        ent = lead.get("entity_id") or DEFAULT_ENTITY_ID
+        nama = (isian.get("name") or "").strip() or (lead.get("company") or "").strip()
+        periksa_nama_toko(nama, lead.get("name") or "")                   # 400 NAMA_TOKO_KOSONG / NAMA_SAMA_PIC
+        alamat = (isian.get("address") or lead.get("address") or "").strip()
+        if len(alamat.strip("-").strip()) < 3:
+            raise cws._galat(400, "ALAMAT_WAJIB", "Alamat toko wajib diisi (minimal 3 huruf).")
+        await co.periksa_daftar_sales([lead.get("owner_id") or ""], ent)    # 400 SALES_BUKAN_DAFTAR
+        data = {**{k: v for k, v in isian.items() if k not in ("name", "address", "alasan_kembar") and v},
+                "name": nama, "pic_name": lead.get("name") or "", "phone": lead.get("phone") or "",
+                "email": lead.get("email") or "", "address": alamat, "assigned_sales_id": lead["owner_id"]}
+        data.setdefault("city", lead.get("city") or "")
     # INV-ATOMIC-01 — klaim lead (belum punya customer_id) sebelum customer/interaksi ditulis:
     # dua konversi bersamaan tidak boleh melahirkan dua pelanggan dari satu lead.
     from services import atomic_claim as _saga
-    await _saga.claim("crm_leads", lead_id, "lead_convert",
-                      precondition={"customer_id": {"$in": [None, ""]}}, actor=actor.get("name", ""))
+    klaim = await _saga.claim("crm_leads", lead_id, "lead_convert",
+                              precondition={"customer_id": {"$in": [None, ""]}}, actor=actor.get("name", ""))
     if not customer_id:
-        from core_utils import next_doc_number as _ndn
-        cust_code = await _ndn("customers", "code", "CUST-", width=4)   # D-01
-        customer = {
-            "id": new_id("cust"),
-            "code": cust_code,
-            "name": lead.get("company") or lead.get("name") or "Pelanggan Baru",
-            "pic_name": lead.get("name", ""),
-            "phone": lead.get("phone", ""),
-            "email": lead.get("email", ""),
-            "type": "umum",
-            "city": "",
-            "entity_id": lead.get("entity_id", DEFAULT_ENTITY_ID),
-            "status": "active",
-            "credit_limit": 0,
-            "assigned_sales_id": lead.get("owner_id", ""),
-            "assigned_sales_name": lead.get("owner_name", ""),
-            "sales_pic": lead.get("owner_name", ""),
-            "addresses": [],
-            "contacts": [],
-            "source_lead_id": lead_id,
-            "created_by": actor.get("name", "system"),
-            "created_at": now_iso(),
-        }
-        await db.customers.insert_one(dict(customer))
+        try:
+            customer = await cws.create_customer(data, actor, entity_id=lead.get("entity_id") or DEFAULT_ENTITY_ID,
+                                                 sumber="lead", alasan_kembar=isian.get("alasan_kembar") or "")
+        except HTTPException:
+            await _saga.release("crm_leads", lead_id, (klaim.get(_saga.LOCK) or {}).get("token", ""))
+            raise
+        await db.customers.update_one({"id": customer["id"]}, {"$set": {"source_lead_id": lead_id}})
         customer_id = customer["id"]
     await db.crm_leads.update_one(
         {"id": lead_id},

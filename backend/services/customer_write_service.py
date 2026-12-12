@@ -251,11 +251,12 @@ def _model_tim(m: Any) -> Dict[str, Any]:
 
 
 async def create_customer(data: Dict[str, Any], actor: Dict[str, Any], *, entity_id: str, sumber: str,
-                          alasan_kembar: str = "") -> Dict[str, Any]:
+                          alasan_kembar: str = "", kode: str = "") -> Dict[str, Any]:
     """Buat satu toko di PT `entity_id` → dokumen tersimpan + `tax_data_warnings` (tidak disimpan).
 
     `sumber` ∈ form | impor | lead | skrip (jenis baris riwayat pertama: `SUMBER_KIND`). `data` = isian bentuk
-    `CustomerCreate` (dict). Tidak menulis `type`, `sales_pic`, `customer_group_id`, `created_by`, `allocation_policy`;
+    `CustomerCreate` (dict). `kode` (impor, T5) = kode dari berkas — dipakai apa adanya, bentrok → 409 (tanpa nomor baru).
+    Tidak menulis `type`, `sales_pic`, `customer_group_id`, `created_by`, `allocation_policy`;
     `credit_limit` selalu 0 (usulan plafon diajukan pemanggil)."""
     from schemas_crm import ContactInfo, PaymentProfile
     from services import group_partner_service as grp
@@ -335,7 +336,7 @@ async def create_customer(data: Dict[str, Any], actor: Dict[str, Any], *, entity
         doc["kembar_diakui"] = _kembar_diakui(cocok, alasan, actor, now)
 
     # 5. Kode atomik (bentrok `uq_code` → nomor baru, paling banyak 3 kali), sisip, riwayat pemilik, jejak.
-    await _sisip(doc)
+    await _sisip(doc, kode)
     riwayat_gagal = await _buka_riwayat(doc, SUMBER_KIND[sumber], actor)
     from dependencies import audit
     await audit(actor.get("name", ""), "customer_created", "customer", doc["id"],
@@ -345,10 +346,17 @@ async def create_customer(data: Dict[str, Any], actor: Dict[str, Any], *, entity
     return {**doc, "tax_data_warnings": peringatan}
 
 
-async def _sisip(doc: Dict[str, Any]) -> None:
+async def _sisip(doc: Dict[str, Any], kode: str = "") -> None:
     """Bentrok `uq_code` (deret tertinggal dari kode impor/skrip lama) → nomor berikutnya. Bentrok dikenali dari kode yang
     memang sudah dipakai (bukan hanya `keyPattern` galat — database tiruan tidak mengisinya)."""
     from indexes import is_duplicate_on
+    if kode:      # kode dari berkas impor: tidak diganti nomor lain
+        doc["code"] = kode
+        try:
+            await db.customers.insert_one(dict(doc))
+        except DuplicateKeyError:
+            raise HTTPException(status_code=409, detail=f"Kode {kode} sudah dipakai pelanggan lain.") from None
+        return
     for percobaan in range(_KODE_ULANG):
         doc["code"] = await next_doc_number("customers", "code", "CUST-", width=4)   # D-01: atomik
         try:

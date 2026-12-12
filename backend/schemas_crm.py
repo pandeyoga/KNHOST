@@ -168,3 +168,23 @@ class CollectionFollowupCreate(BaseModel):
     # longgar disengaja supaya isian salah dijawab 400 berkalimat, bukan 422 skema).
     promise_date: Optional[Any] = ""       # YYYY-MM-DD, tidak boleh lampau
     promise_amount: Optional[Any] = None   # > 0
+
+
+class LeadConvert(BaseModel):
+    """PLG-T5 — konversi lead → pelanggan (`POST /crm/leads/{id}/convert`). `customer_id` = tautkan ke toko yang ada
+    (pemegang tidak diubah); kosong = buat toko baru lewat pintu tulis pelanggan: `name` (bawaan nama perusahaan lead),
+    `address` + `city` (+ `LOCATION_KEYS`) dari layar bila lead tidak punya."""
+    model_config = ConfigDict(extra="forbid")
+    customer_id: Optional[str] = None
+    name: str = ""
+    address: str = ""
+    city: str = ""
+    country: str = ""
+    country_code: str = ""
+    province: str = ""
+    province_code: str = ""
+    city_code: str = ""
+    district: str = ""
+    district_code: str = ""
+    postal_code: str = ""
+    alasan_kembar: str = ""

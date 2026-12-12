@@ -14,7 +14,7 @@ import domain_registry as _dr        # Fase A · R7 — SSOT domain (stamp defau
 from schemas import PermissionUpdate
 from permissions_config import DEFAULT_PERMISSIONS
 from services.demo_seed_service import run_demo_seed
-from role_registry import category_of, roles_in_category  # PR-T4 — kategori kerja dari sifat peran
+from role_registry import roles_in_category  # PR-T4 — kategori kerja dari sifat peran
 
 try:
     import openpyxl
@@ -211,118 +211,17 @@ async def import_customers(
     _, rows = _parse_csv_or_xlsx(content, file.filename or "")
     if not rows:
         raise HTTPException(status_code=400, detail="File kosong")
-    results = {"total": len(rows), "created": 0, "updated": 0, "errors": [], "dry_run": dry_run}
-    # FASE E-0 (L17) — impor pelanggan WAJIB masuk ke satu entitas: dulu pelanggan
-    # hasil impor lahir tanpa `entity_id` (data yatim, terlihat lintas-PT).
+    # FASE E-0 (L17) — impor pelanggan WAJIB masuk ke satu entitas (dulu lahir tanpa `entity_id`).
     ctx = await entity_ctx(request)
     ent = assert_write_entity(ctx, "mengimpor pelanggan")
-    results["entity_id"] = ent
-    # Temuan lama #13 — kode pelanggan dari penomoran ATOMIK (dulu CUST-{count}: bentrok setelah hapus/impor
-    # paralel) dan unik; sales penanggung jawab ikut diimpor (kolom sales_email / sales_name).
-    from core_utils import next_doc_number as _ndn
-    from services import group_partner_service as _grp
-    from services.customer_service import group_sales_max, normalize_sales_team   # KF-T7 — batas tim per PT
-    sales_users = [u async for u in db.users.find({"role": {"$in": roles_in_category("sales")}},
-                                                  {"_id": 0, "id": 1, "name": 1, "email": 1})]
-    by_email = {(u.get("email") or "").strip().lower(): u for u in sales_users if u.get("email")}
-    by_name: Dict[str, List[Dict[str, Any]]] = {}
-    for u in sales_users:
-        by_name.setdefault((u.get("name") or "").strip().lower(), []).append(u)
-    seen_codes: Dict[str, int] = {}
-    seen_names: Dict[str, int] = {}
-    for idx, row in enumerate(rows):
-        line = idx + 2
-        name = row.get("name", "").strip()
-        if not name:
-            results["errors"].append(f"Baris {line}: Nama wajib diisi")
-            continue
-        code = (row.get("code") or "").strip().upper()
-        if code:
-            if code in seen_codes:
-                results["errors"].append(f"Baris {line}: kode {code} ganda di file (sama dengan baris {seen_codes[code]})")
-                continue
-            seen_codes[code] = line
-        key = name.lower()
-        if key in seen_names:
-            results["errors"].append(f"Baris {line}: pelanggan '{name}' ganda di file (baris {seen_names[key]})")
-            continue
-        seen_names[key] = line
-        city = row.get("city", "").strip()
-        address = row.get("address", "").strip()
-        pic_name = row.get("pic_name", name).strip()
-        phone = row.get("phone", "").strip()
-        email = row.get("email", "").strip()
-        existing = safe_doc(await db.customers.find_one(
-            {"$and": [
-                {"$or": [{"code": code}, {"name": name}] if code else
-                 ([{"name": name}, {"email": email}] if email else [{"name": name}])},
-                {"entity_id": ent},
-            ]},
-            {"_id": 0}
-        ))
-        if code and not existing and await db.customers.find_one({"code": code}, {"_id": 1}):
-            results["errors"].append(f"Baris {line}: kode {code} sudah dipakai pelanggan lain")
-            continue
-        # Sales penanggung jawab: sales pengimpor = dirinya; peran lain lewat kolom sales_email/sales_name.
-        s_email = (row.get("sales_email") or "").strip().lower()
-        s_name = (row.get("sales_name") or row.get("assigned_sales") or "").strip().lower()
-        sales = None
-        if category_of(actor.get("role")) == "sales":   # PR-T4 — kategori kerja, bukan nama peran
-            sales = {"id": actor["id"], "name": actor.get("name", "")}
-        elif s_email:
-            sales = by_email.get(s_email)
-            if not sales:
-                results["errors"].append(f"Baris {line}: sales dengan email {s_email} tidak ditemukan")
-                continue
-        elif s_name:
-            cands = by_name.get(s_name) or []
-            if len(cands) != 1:
-                results["errors"].append(f"Baris {line}: nama sales '{row.get('sales_name')}' "
-                                         + ("tidak ditemukan" if not cands else "tidak unik — pakai kolom sales_email"))
-                continue
-            sales = cands[0]
-        if not existing and not sales:
-            results["errors"].append(f"Baris {line}: sales penanggung jawab wajib (kolom sales_email atau sales_name)")
-            continue
-        if not existing:
-            try:
-                await _grp.assert_new_customer_allowed(name, (row.get("npwp") or "").strip())
-            except HTTPException as exc:
-                results["errors"].append(f"Baris {line}: {exc.detail}")
-                continue
-        if dry_run:
-            results["updated" if existing else "created"] += 1
-            continue
-        sales_set = {}
-        if sales:
-            sales_set = {"assigned_sales_id": sales["id"], "assigned_sales_name": sales.get("name", ""),
-                         "sales_team": normalize_sales_team(None, sales["id"], sales.get("name", ""),
-                                                            max_members=await group_sales_max(ent))}
-        if existing:
-            await db.customers.update_one(
-                {"id": existing["id"]},
-                {"$set": {"name": name, "pic_name": pic_name, "phone": phone,
-                          "city": city, "updated_at": now_iso(), **sales_set}}
-            )
-            results["updated"] += 1
-        else:
-            customer = {
-                "id": new_id("cust"), "code": code or await _ndn("customers", "code", "CUST-", width=4),
-                "entity_id": ent,
-                "name": name, "pic_name": pic_name, "phone": phone, "email": email,
-                "npwp": (row.get("npwp") or "").strip(),
-                "type": row.get("type", "Retail").strip() or "Retail",
-                "city": city, "status": "active", "created_by": actor["name"],
-                "created_at": now_iso(), **sales_set,
-                "addresses": [{"id": new_id("addr"), "label": "Alamat Utama",
-                               "recipient_name": pic_name, "phone": phone,
-                               "city": city, "address": address, "is_primary": True}]
-            }
-            await db.customers.insert_one(customer)
-            results["created"] += 1
+    # PLG-T5 — cocok/ubah/buat lewat pintu tulis pelanggan (`customer_import_service`); impor tidak menimpa pemilik/PIC/HP.
+    from services.customer_import_service import impor_pelanggan
+    results = await impor_pelanggan(rows, actor, ent, dry_run=dry_run)
     if not dry_run:
         await audit(actor["name"], "customers_imported", "customer", "bulk",
-                    {"total": results["total"], "created": results["created"]})
+                    {"total": results["total"], "created": results["created"], "updated": results["updated"],
+                     "errors": len(results["errors"]), "perlu_ditinjau": len(results["perlu_ditinjau"]),
+                     "selisih_pemilik": len(results["selisih_pemilik"])})
     return results
 
 

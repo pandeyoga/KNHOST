@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from dependencies import require_permission, audit
 from entity_scope import entity_ctx
 from core_utils import DEFAULT_ENTITY_ID
+from schemas_crm import LeadConvert   # PLG-T5 — dipindah ke skema CRM (nama toko, alamat, kota)
 from services import crm_omnichannel_service as oc
 from services.data_scope import in_clause, own_scoped, owner_ids, owns   # PR-T4 — cakupan data peran
 
@@ -43,10 +44,6 @@ class LeadPatch(BaseModel):
     owner_id: Optional[str] = None
     notes: Optional[str] = None
     lost_reason: Optional[str] = None
-
-
-class LeadConvert(BaseModel):
-    customer_id: Optional[str] = None  # link ke customer existing; kosong = buat baru
 
 
 class InteractionCreate(BaseModel):
@@ -152,7 +149,8 @@ async def update_lead(lead_id: str, payload: LeadPatch, request: Request) -> Dic
 async def convert_lead(lead_id: str, payload: LeadConvert, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "customer", "create")
     await _guard_lead_owner(request, lead_id, actor)
-    result, err = await oc.convert_lead(lead_id, actor, payload.customer_id)
+    result, err = await oc.convert_lead(lead_id, actor, payload.customer_id,
+                                        isian=payload.model_dump(exclude={"customer_id"}))
     if err:
         raise HTTPException(status_code=400, detail=err)
     await audit(actor["name"], "lead_converted", "crm_lead", lead_id, {"customer_id": result["customer_id"]})

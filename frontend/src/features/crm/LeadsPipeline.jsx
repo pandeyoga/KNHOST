@@ -14,6 +14,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import { formatCurrency } from "../../utils/formatters";
 import { askConfirm } from "@/services/confirmService";
+import LeadConvertDialog from "./LeadConvertDialog";
 
 const STAGES = [
   { key: "new", label: "Baru", accent: "#0058CC", bg: "#E7F0FF" },
@@ -42,6 +43,7 @@ export default function LeadsPipeline({ currentUser, selectedEntity }) {
   const [salesUsers, setSalesUsers] = useState([]);
   const [modal, setModal] = useState(null); // {mode:'create'|'edit', lead}
   const [busy, setBusy] = useState(false);
+  const [konversi, setKonversi] = useState(null); // lead yang sedang dikonversi (dialog)
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -86,21 +88,10 @@ export default function LeadsPipeline({ currentUser, selectedEntity }) {
     finally { setBusy(false); }
   };
 
-  const convertLead = async (lead) => {
-    const ok = await askConfirm({
-      title: `Konversi lead "${lead.name}" menjadi pelanggan?`,
-      message: "Pelanggan baru dibuat dari data lead ini sehingga bisa langsung dipakai membuat pesanan.",
-      confirmLabel: "Konversi Sekarang",
-      testId: "lead-convert-confirm",
-    });
-    if (!ok) return;
-    setBusy(true); setError("");
-    try {
-      const r = await axios.post(`${API}/crm/leads/${lead.id}/convert`, {});
-      setNotice(`Lead dikonversi menjadi pelanggan (ID ${r.data.customer_id}).`);
-      load();
-    } catch (e) { setError(e.response?.data?.detail || "Gagal konversi lead."); }
-    finally { setBusy(false); }
+  // PLG-T5 — konversi lewat dialog (nama toko, alamat, kota) → pintu tulis pelanggan.
+  const convertLead = (lead) => setKonversi(lead);
+  const konversiSelesai = (customerId) => {
+    setKonversi(null); setNotice(`Lead dikonversi menjadi pelanggan (ID ${customerId}).`); load();
   };
 
   const columns = board?.columns || [];
@@ -194,6 +185,7 @@ export default function LeadsPipeline({ currentUser, selectedEntity }) {
         <LeadModal mode={modal.mode} lead={modal.lead} salesUsers={salesUsers} selectedEntity={selectedEntity}
           onClose={() => setModal(null)} onSaved={() => { setModal(null); load(); }} setError={setError} />
       )}
+      <LeadConvertDialog lead={konversi} onClose={() => setKonversi(null)} onDone={konversiSelesai} />
     </div>
   );
 }
