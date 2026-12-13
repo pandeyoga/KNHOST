@@ -14,6 +14,7 @@ import { MixedLotConfirmModal } from "../../components/MixedLotConfirmModal";
 import KNSelect from "../../components/KNSelect";
 import StoreCreditBadge from "../../components/StoreCreditBadge";
 import CreateCustomerModal from "./CreateCustomerModal";
+import TokoPicker from "../crm/picker/TokoPicker";
 import OrderPriceRequestModal from "./OrderPriceRequestModal";
 import { CheckoutItemCard, Row } from "./CheckoutItemCard";
 import { MixedCartNotice } from "./MixedCartNotice";
@@ -37,7 +38,7 @@ const STEPS = [
 
 /** EPIC5 — Checkout stepper 3 langkah. Memakai ulang preview ATP/lot/harga-khusus + gate kredit. */
 export default function CheckoutDrawer({
-  open, onClose, cart, setCart, customers = [],
+  open, onClose, cart, setCart,
   selectedCustomer, setSelectedCustomer, selectedAddress, setSelectedAddress,
   onCreateCustomer, onSubmitOrder, settings = {}, paymentTerms = [], selectedEntity = "all", onShowDetail, user = null,
 }) {
@@ -320,10 +321,8 @@ export default function CheckoutDrawer({
               <div className="section-card">
                 <div className="section-head"><div className="flex items-center gap-2"><Users size={14} className="text-[#0058CC]" /><h2 className="text-[13px]">Pilih Pelanggan</h2></div></div>
                 <div className="section-body space-y-3">
-                  <KNSelect data-testid="checkout-customer-select" className="field w-full" value={selectedCustomer?.id || ""}
-                    onValueChange={(id) => { setSelectedCustomer(customers.find((c) => c.id === id)); setSelectedAddress(""); }}
-                    placeholder="-- Pilih pelanggan --"
-                    options={[{ value: "", label: "-- Pilih pelanggan --" }, ...customers.map((c) => ({ value: c.id, label: `${c.name} — ${c.city}` }))]} />
+                  <TokoPicker testId="checkout-customer-select" entityId={selectedEntity} value={selectedCustomer}
+                    onPick={(row) => { setSelectedCustomer(row); setSelectedAddress(""); }} />
                   <button data-testid="checkout-new-customer-button" className="secondary-button w-full" onClick={() => setShowCreateCustomer(true)}><UserPlus size={14} /> Pelanggan Baru</button>
                   {selectedCustomer && (
                     <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">

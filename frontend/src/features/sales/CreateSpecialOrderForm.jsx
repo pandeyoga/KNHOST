@@ -10,6 +10,8 @@ import FormModal from "../../components/FormModal";
 import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
 import axios, { API } from "../../services/apiClient";
+import { apiErrorText } from "../../utils/apiError";
+import TokoPicker from "../crm/picker/TokoPicker";
 import { listColors } from "../rnd/rndApi";
 import { Field, Hint } from "../rnd/RndField";
 import SpecialOrderItemsEditor, { blankItem, itemProblems } from "./SpecialOrderItemsEditor";
@@ -27,7 +29,7 @@ export default function CreateSpecialOrderForm({ token, onCreated, onCancel }) {
     const len = _uomOpts("length");
     return [...len, ..._uomOpts("weight").filter((u) => u.value === "kg")];
   };
-  const [customers, setCustomers] = useState([]);
+  const [customer, setCustomer] = useState(null);   // PLB-T3 — baris pemilih toko (server)
   const [colors, setColors] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [cats, setCats] = useState({ pattern: [], design: [] });
@@ -48,7 +50,6 @@ export default function CreateSpecialOrderForm({ token, onCreated, onCancel }) {
 
   useEffect(() => {
     const H = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
-    axios.get(`${API}/customers`, { params: { limit: 500, for_order: true, with_credit: false }, ...H }).then((r) => setCustomers(Array.isArray(r.data) ? r.data : r.data?.items || [])).catch(() => {});
     listColors().then((c) => setColors(Array.isArray(c) ? c : c?.items || [])).catch(() => {});
     // M10 (pemilik 16 Nov) — induk untuk pesanan khusus hanya tahap KAIN JADI (greige & benang tidak ditawarkan);
     // induk lama tanpa tahap dianggap kain jadi (bawaan server).
@@ -86,7 +87,7 @@ export default function CreateSpecialOrderForm({ token, onCreated, onCancel }) {
         catch (e) { failed.push(file.name || "foto"); }
       }
       onCreated(failed.length ? { ...res.data, _refs_failed: failed } : res.data);
-    } catch (e) { setErr(e.response?.data?.detail || e.message); setBusy(false); }
+    } catch (e) { setErr(apiErrorText(e)); setBusy(false); }
   };
 
   return (
@@ -97,9 +98,9 @@ export default function CreateSpecialOrderForm({ token, onCreated, onCancel }) {
         <Step n={1} title="Pelanggan & permintaan">
           <div className="grid gap-2.5 sm:grid-cols-2">
             <Field label="Pelanggan *">
-              <KNSelect data-testid="od-customer" className="field" value={f.customer_id} searchable
-                options={[{ value: "", label: "— pilih pelanggan —" }, ...customers.map((c) => ({ value: c.id, label: `${c.name}${c.code ? ` · ${c.code}` : ""}` }))]}
-                onValueChange={(v) => set("customer_id", v)} />
+              <TokoPicker testId="od-customer" value={customer}
+                onPick={(row) => { setCustomer(row); set("customer_id", row.id); }}
+                onClear={() => { setCustomer(null); set("customer_id", ""); }} />
             </Field>
             <Field label="Judul permintaan *"><input className="field" data-testid="od-title" value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="mis. Kain seragam navy motif kawung" /></Field>
           </div>

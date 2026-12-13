@@ -4,6 +4,7 @@ import FormModal from "../../components/FormModal";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { KNSelect } from "../../components/KNSelect";
+import TokoPicker from "../crm/picker/TokoPicker";
 import { cataloguePreview, catalogueTemplates, createCatalogueOrder } from "./sampleApi";
 
 const rows = (d) => (Array.isArray(d) ? d : d?.items || []);
@@ -12,7 +13,7 @@ const rows = (d) => (Array.isArray(d) ? d : d?.items || []);
  *  UAT 24 Okt (audit UI tahap 2) — G2-19: satu istilah "Katalog" (dulu tombol "Sample Katalog" membuka pop-up
  *  "Sample Catalogue" bertombol "Buat Pesanan Catalogue"); * pada Pelanggan/Artikel; pilihan skema standar. */
 export default function CatalogueCreateModal({ open, onClose, entityId, onCreated, initialTemplateId = "", initialCustomerId = "" }) {
-  const [customers, setCustomers] = useState([]);
+  const [customer, setCustomer] = useState(null);   // PLB-T3 — baris pemilih toko (server)
   const [templates, setTemplates] = useState([]);
   const [form, setForm] = useState({ customer_id: "", template_id: "", soft: "", billing: "free" });
   const [preview, setPreview] = useState(null);
@@ -24,7 +25,7 @@ export default function CatalogueCreateModal({ open, onClose, entityId, onCreate
     if (!open) return;
     setErr(""); setPreview(null);
     if (initialTemplateId || initialCustomerId) setForm((f) => ({ ...f, template_id: initialTemplateId || f.template_id, customer_id: initialCustomerId || f.customer_id, soft: "" }));
-    axios.get(`${API}/customers`, { params: { with_credit: false, for_order: true } }).then((r) => setCustomers(rows(r.data))).catch(() => {});
+    if (initialCustomerId) axios.get(`${API}/customers/${initialCustomerId}`).then((r) => setCustomer(r.data || null)).catch(() => {});
     catalogueTemplates(entityId ? { entity_id: entityId } : {}).then((r) => setTemplates(rows(r))).catch(() => setTemplates([]));
   }, [open, entityId, initialTemplateId, initialCustomerId]);
   useEffect(() => {
@@ -37,7 +38,7 @@ export default function CatalogueCreateModal({ open, onClose, entityId, onCreate
   }, [form.template_id, form.soft, entityId]);
 
   const submit = async () => {
-    const cust = customers.find((c) => c.id === form.customer_id);
+    const cust = customer;
     if (!cust || !preview?.soft) { setErr("Pilih pelanggan, artikel, dan warna soft."); return; }
     setBusy(true);
     try {
@@ -53,9 +54,9 @@ export default function CatalogueCreateModal({ open, onClose, entityId, onCreate
     <FormModal open={open} onClose={onClose} title="Sample Katalog Baru" subtitle="1 yard tiap warna tersedia + 2 yard satu warna soft"
       icon={BookOpen} testId="catalogue-create" onSubmit={submit} submitLabel="Buat Pesanan Katalog" busy={busy} error={err}>
       <div className="grid gap-3 text-[12px]">
-        <label className="grid gap-1"><span className="field-label">Pelanggan <span className="text-red-500">*</span></span>
-          <KNSelect data-testid="catalogue-customer" aria-label="Pelanggan" placeholder="— Pilih pelanggan —" value={form.customer_id}
-            onValueChange={(v) => { if (v) set("customer_id", v); }} options={customers.map((c) => ({ value: c.id, label: c.name }))} /></label>
+        <div className="grid gap-1"><span className="field-label">Pelanggan <span className="text-red-500">*</span></span>
+          <TokoPicker testId="catalogue-customer" entityId={entityId} value={customer}
+            onPick={(row) => { setCustomer(row); set("customer_id", row.id); }} /></div>
         <label className="grid gap-1"><span className="field-label">Artikel (woven, yard) <span className="text-red-500">*</span></span>
           <KNSelect data-testid="catalogue-template" aria-label="Artikel" placeholder={templates.length ? "— Pilih artikel —" : "Tidak ada artikel ber-stok di badan usaha ini"}
             value={form.template_id} onValueChange={(v) => { if (v) setForm((f) => ({ ...f, template_id: v, soft: "" })); }}

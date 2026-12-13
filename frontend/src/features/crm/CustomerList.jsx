@@ -12,7 +12,7 @@ import { usePagedList } from "../../hooks/usePagedList";
 // MENGHITUNG, bukan cuma dibaca ulang.
 const CSV_COLUMNS = [
   { key: "code", header: "Kode" },
-  { key: "name", header: "Nama Pelanggan" },
+  { key: "name", header: "Nama toko / brand" },
   { key: "city", header: "Kota" },
   { key: "segment", header: "Segment" },
   { key: "assigned_sales_name", header: "Sales" },
@@ -149,7 +149,7 @@ export default function CustomerList({ currentUser, selectedEntity, focusDoc, on
           <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
            <div className="min-w-[640px]">
             <div className="grid grid-cols-[1.4fr_110px_1fr_130px_110px] whitespace-nowrap px-3 py-1.5 bg-[#FAFBFC] text-[10.5px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
-              <span>Pelanggan</span><span>Segmen</span><span>Sales</span><span>Piutang / Limit</span><span>Kredit</span>
+              <span>Nama toko / brand</span><span>Segmen</span><span>Sales</span><span>Piutang / Limit</span><span>Kredit</span>
             </div>
             {loading ? (
               <div className="py-10 text-center text-[12px] text-[#6B6B73]" data-testid="customer-loading">Memuat...</div>

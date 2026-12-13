@@ -6,7 +6,7 @@ import { convFactor } from "../../utils/uom";
 import { formatCurrency } from "../../utils/formatters";
 import { designSearchText, groupByTemplate, visibleToCustomer } from "../../utils/variants";
 import { entityFullById } from "../../utils/entityLabel";
-import KNSelect from "../../components/KNSelect";
+import TokoPicker from "../crm/picker/TokoPicker";
 import { FacetRail, DEFAULT_FACETS } from "../pos/FacetRail";
 import { PosProductCard } from "../pos/PosProductCard";
 import { ReorderStrip } from "../pos/ReorderStrip";
@@ -156,13 +156,9 @@ export function SalesPortal({
 
   // Pilihan pelanggan untuk bilah atas (sekalian set alamat pertama supaya checkout
   // tidak membuka dengan alamat kosong).
-  const customerOptions = useMemo(
-    () => (data.customers || []).map((c) => ({
-      value: c.id, label: `${c.name}${c.code ? ` · ${c.code}` : ""}`,
-    })), [data.customers]);
-
-  const pickCustomer = (id) => {
-    const c = (data.customers || []).find((x) => x.id === id) || null;
+  // PLB-T3 — `row` = baris pemilih server (sudah membawa alamat/tim/pajak); tanpa `row` dicari di daftar dasbor.
+  const pickCustomer = (id, row = null) => {
+    const c = row || (data.customers || []).find((x) => x.id === id) || null;
     setSelectedCustomer(c);
     if (typeof setSelectedAddress === "function") {
       setSelectedAddress(c?.addresses?.[0]?.id || "");
@@ -186,7 +182,7 @@ export function SalesPortal({
   const gateOpen = gateForce || !siteId || !selectedCustomer;
   const startSelling = ({ siteId: sid, customer }) => {
     setSiteId(sid);
-    pickCustomer(customer.id);
+    pickCustomer(customer.id, customer);
     savePosCtx({ site_id: sid, customer_id: customer.id });
     setGateForce(false);
   };
@@ -201,7 +197,7 @@ export function SalesPortal({
   if (gateOpen) {
     return (
       <div data-testid="sales-portal-view">
-        <PosStartGate user={user} customers={data.customers || []} initialSiteId={siteId}
+        <PosStartGate user={user} customers={data.customers || []} initialSiteId={siteId} entityId={selectedEntity}
           initialCustomerId={selectedCustomer?.id || loadPosCtx().customer_id || ""}
           onStart={startSelling} onCreateCustomer={onCreateCustomer ? () => setNewCustOpen(true) : null} />
         <CreateCustomerModal open={newCustOpen} onClose={() => setNewCustOpen(false)} user={user} selectedEntity={selectedEntity}
@@ -225,11 +221,8 @@ export function SalesPortal({
             </span>
           </div>
           <div className="w-[280px]">
-            <KNSelect data-testid="pos-customer-select" className="field py-1.5 text-[12px]"
-              value={selectedCustomer?.id || ""}
-              onValueChange={(id) => { pickCustomer(id); savePosCtx({ site_id: siteId, customer_id: id }); }}
-              placeholder="Pilih pelanggan (harga langganan otomatis)"
-              options={customerOptions} searchable />
+            <TokoPicker compact testId="pos-customer-select" entityId={selectedEntity} value={selectedCustomer}
+              onPick={(row) => { pickCustomer(row.id, row); savePosCtx({ site_id: siteId, customer_id: row.id }); }} />
           </div>
           <PosCreditChip customerId={selectedCustomer?.id} />
           <span data-testid="pos-site-chip" className="inline-flex items-center gap-1 rounded-full bg-[#EEF4FF] px-2.5 py-1 text-[11.5px] font-semibold text-[#0058CC]">

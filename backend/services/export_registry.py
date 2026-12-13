@@ -89,7 +89,7 @@ DATASETS: List[Dict[str, Any]] = [
     {"id": "customers", "label": "Pelanggan", "group": "Penjualan", "collection": "customers",
      "grain": "1 baris = 1 pelanggan", "key": "id", "perm": ("customer", "view"), "owner_scope": "customer",
      "date_fields": [C("created_at", "Tanggal didaftarkan", "datetime")],
-     "columns": [C("code", "Kode"), C("name", "Nama"), C("type", "Tipe"), C("segment", "Segmen"), C("city", "Kota"),
+     "columns": [C("code", "Kode"), C("name", "Nama toko / brand"), C("type", "Tipe"), C("segment", "Segmen"), C("city", "Kota"),
                  C("pic_name", "PIC"), C("phone", "Telepon"), C("email", "Email"), C("status", "Status"),
                  C("created_at", "Didaftarkan", "datetime"), C("entity_id", "ID badan usaha")],
      "joins": [ENTITY_JOIN()]},

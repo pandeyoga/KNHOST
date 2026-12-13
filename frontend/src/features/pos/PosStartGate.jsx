@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { MapPin, Store, UserPlus, Users } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
+import TokoPicker from "../crm/picker/TokoPicker";
 import SiteSelect, { useSites } from "../../components/SiteSelect";
 import axios, { API } from "../../services/apiClient";
 
@@ -26,16 +26,18 @@ export const savePosCtx = (ctx) => {
  * Lokasi bawaan = lokasi jualan terakhir yang tersimpan di server (`pos_site_id`, FIX-2) → lokasi akun
  * (`location_site_ids[0]`); pelanggan = milik sales (+ walk-in PT) atau pelanggan baru.
  */
-export default function PosStartGate({ user, customers = [], initialSiteId = "", initialCustomerId = "", onStart, onCreateCustomer, testPrefix = "pos-gate" }) {
+export default function PosStartGate({ user, customers = [], initialSiteId = "", initialCustomerId = "", entityId = "", onStart, onCreateCustomer, testPrefix = "pos-gate" }) {
   // FIX-2 (keputusan #3) — bawaan: lokasi jualan tersimpan di server → lokasi akun → kosong.
   const [siteId, setSiteId] = useState(initialSiteId || user?.pos_site_id || (user?.location_site_ids || [])[0] || "");
-  const [custId, setCustId] = useState(initialCustomerId || "");
+  // PLB-T3 — pelanggan dipilih lewat pemilih server (pemegang + belanja terakhir); `customer` = baris pemilih.
+  const [customer, setCustomer] = useState(() => customers.find((c) => c.id === initialCustomerId) || null);
   const sites = useSites();
   useEffect(() => {
     if (!siteId && sites.length === 1) setSiteId(sites[0].id);
   }, [sites, siteId]);
-  useEffect(() => { if (initialCustomerId) setCustId(initialCustomerId); }, [initialCustomerId]);
-  const customer = customers.find((c) => c.id === custId) || null;
+  useEffect(() => {
+    if (initialCustomerId) setCustomer((cur) => (cur?.id === initialCustomerId ? cur : customers.find((c) => c.id === initialCustomerId) || cur));
+  }, [initialCustomerId, customers]);
   const walkIn = customers.find((c) => c.shared_walk_in);
   return (
     <section className="section-card mb-3" data-testid={`${testPrefix}`}>
@@ -50,17 +52,15 @@ export default function PosStartGate({ user, customers = [], initialSiteId = "",
         </div>
         <div>
           <span className="field-label">Pelanggan *</span>
-          <KNSelect data-testid={`${testPrefix}-customer`} className="field" value={custId} onValueChange={setCustId} searchable
-            placeholder={customers.length ? "Pilih pelanggan Anda" : "Belum ada pelanggan — buat pelanggan baru"}
-            options={customers.map((c) => ({ value: c.id, label: `${c.name}${c.code ? ` · ${c.code}` : ""}${c.shared_walk_in ? " (umum)" : ""}` }))} />
+          <TokoPicker entityId={entityId} value={customer} onPick={setCustomer} onClear={() => setCustomer(null)} testId={`${testPrefix}-customer`} />
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
             {onCreateCustomer && (
               <button type="button" className="secondary-button !py-1 text-[12px]" data-testid={`${testPrefix}-new-customer`} onClick={onCreateCustomer}>
                 <UserPlus size={13} /> Pelanggan baru
               </button>
             )}
-            {walkIn && custId !== walkIn.id && (
-              <button type="button" className="link-button text-[12px]" data-testid={`${testPrefix}-walkin`} onClick={() => setCustId(walkIn.id)}>
+            {walkIn && customer?.id !== walkIn.id && (
+              <button type="button" className="link-button text-[12px]" data-testid={`${testPrefix}-walkin`} onClick={() => setCustomer(walkIn)}>
                 <Users size={12} /> Pakai pelanggan umum (walk-in)
               </button>
             )}

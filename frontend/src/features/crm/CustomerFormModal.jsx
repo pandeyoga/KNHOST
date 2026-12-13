@@ -333,7 +333,7 @@ export default function CustomerFormModal({
       {/* ── 1. Data toko / pelanggan ── */}
       <FormSection number={1} title="Data toko / pelanggan" testId="customer-section-store" required>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Nama toko / pelanggan" req>
+          <Field label="Nama toko / brand" req>
             <input data-testid="customer-name" value={f.name} onChange={(e) => set("name", e.target.value)} onBlur={(e) => set("name", namaUsaha(e.target.value))} className="field" placeholder="PT / Toko ..." />
           </Field>
           <Field label="Segmen" hint="Klasifikasi untuk laporan & analitik penjualan (Retail · Wholesale · Distributor · VIP · Umum). Tidak mengubah harga.">
