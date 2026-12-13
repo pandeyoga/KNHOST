@@ -74,7 +74,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
           </div>
         )}
         {onSelectCustomer && (
-          <MobileCustomerBar customers={data?.customers || []} selectedCustomer={selectedCustomer}
+          <MobileCustomerBar selectedCustomer={selectedCustomer} entityId={entityId}
             onSelect={onSelectCustomer} amount={cartSubtotal} />
         )}
         <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">

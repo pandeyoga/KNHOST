@@ -96,7 +96,7 @@ export default function MobileCart({
         <PosFBT productId={cart[0].product.id} entityId={entityId} onAdd={onAdd} excludeIds={cart.map((it) => it.product.id)} />
       )}
 
-      {!sampleCart && <MobileCustomerBar customers={data?.customers || []} selectedCustomer={selectedCustomer} onSelect={selectCustomer} amount={subtotal} />}
+      {!sampleCart && <MobileCustomerBar selectedCustomer={selectedCustomer} entityId={entityId} onSelect={selectCustomer} amount={subtotal} />}
 
       <div className="m-cta-bar">
         <div className="mb-2 flex items-center justify-between">

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Search, ShieldAlert, ShieldCheck, UserRound, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronDown, ShieldAlert, ShieldCheck, UserRound, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import CreditOverrideRequest from "../../pos/CreditOverrideRequest";
 import { overlayDismiss } from "../../../utils/overlayDismiss";
+import MobileTokoPicker from "./MobileTokoPicker";
 
 /**
  * Trial 22 Okt 2026 (E2/E3, permintaan pemilik) — HP Sales memilih PELANGGAN DULU, seperti POS desktop
@@ -24,16 +25,13 @@ export function useCreditStatus(customerId, amount = 0) {
   return credit;
 }
 
-export default function MobileCustomerBar({ customers = [], selectedCustomer, onSelect, amount = 0 }) {
+// PLB-T4 — daftar pelanggan dicari di server (`TokoPicker`: pemegang, belanja terakhir, baris terkunci); `customers` lama
+// tidak dipakai lagi (dulu disaring di klien dan dipotong 80). `entityId` = PT pesanan ("all"/kosong = semua PT pengguna).
+export default function MobileCustomerBar({ selectedCustomer, onSelect, amount = 0, entityId = "" }) {
   const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
   const credit = useCreditStatus(selectedCustomer?.id, amount);
   // CR-T3 — hasil akhir satu mesin gerbang kredit (izin kredit / bayar penuh dulu sudah dihitung server)
   const blocked = credit?.gate ? ["tahan", "tolak"].includes(credit.gate.result) : (!!credit?.blocked && !credit?.has_approved_override);
-  const list = useMemo(() => {
-    const t = q.toLowerCase().trim();
-    return customers.filter((c) => !t || [c.name, c.city, c.code].filter(Boolean).join(" ").toLowerCase().includes(t)).slice(0, 80);
-  }, [customers, q]);
   const chip = !credit ? null : blocked
     ? { cls: "bg-[#FDECEA] text-[#9B1C13]", text: "Kredit terblokir", Icon: ShieldAlert }
     : credit.has_approved_override ? { cls: "bg-[#EAF7EE] text-[#1B7E3B]", text: "Izin kredit disetujui", Icon: ShieldCheck }
@@ -71,23 +69,8 @@ export default function MobileCustomerBar({ customers = [], selectedCustomer, on
               <p className="text-[14px] font-bold">Pilih pelanggan</p>
               <button type="button" aria-label="Tutup" onClick={() => setOpen(false)}><X size={18} /></button>
             </div>
-            <div className="px-4 py-2">
-              <div className="flex items-center gap-2 rounded-xl bg-[#F2F3F5] px-3 py-2">
-                <Search size={14} className="text-[#8E8E93]" />
-                <input data-testid="m-customer-search" autoFocus value={q} onChange={(e) => setQ(e.target.value)}
-                  placeholder="Cari nama / kota…" className="w-full bg-transparent text-[13px] outline-none" />
-              </div>
-            </div>
-            <div className="max-h-[60vh] overflow-y-auto pb-4">
-              {list.map((c) => (
-                <button key={c.id} type="button" data-testid={`m-customer-option-${c.id}`}
-                  onClick={() => { onSelect?.(c); setOpen(false); setQ(""); }}
-                  className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-[13px] ${selectedCustomer?.id === c.id ? "bg-[#F2F7FF] font-semibold text-[#0058CC]" : ""}`}>
-                  <span className="min-w-0 truncate">{c.name}</span>
-                  <span className="ml-2 shrink-0 text-[11px] text-[#8E8E93]">{c.city || ""}</span>
-                </button>
-              ))}
-              {list.length === 0 && <p className="px-4 py-6 text-center text-[12px] text-[#8E8E93]">Pelanggan tidak ditemukan.</p>}
+            <div className="max-h-[60vh] overflow-y-auto px-3 pb-4 pt-2">
+              <MobileTokoPicker entityId={entityId} testId="m-customer-picker" onPick={(row) => { onSelect?.(row); setOpen(false); }} />
             </div>
           </div>
         </div>

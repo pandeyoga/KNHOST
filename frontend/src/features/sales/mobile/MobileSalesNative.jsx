@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Search, ChevronRight, ArrowLeft, Plus } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
-import KNSelect from "../../../components/KNSelect";
+import MobileTokoPicker from "./MobileTokoPicker";
 import { MobileReturnActions, MobileSpecialOrderDetail, OdStatus } from "./MobileSalesFlows";
 import { odPhaseOf } from "../SpecialOrderShared";
 import { useSubpageBack } from "./subpageBack";
@@ -119,14 +119,11 @@ function MobileSpecialOrderCreate({ onBack, onDone }) {
 
 /** Daftar harga versi HP: harga efektif per pelanggan (umum → PT → pelanggan → khusus) dalam kartu. */
 export function MobilePricelist({ selectedEntity }) {
-  const [customers, setCustomers] = useState([]);
-  const [cid, setCid] = useState("");
+  const [cust, setCust] = useState(null);   // PLB-T4 — baris pemilih toko (server)
+  const cid = cust?.id || "";
   const [q, setQ] = useState("");
   const [grid, setGrid] = useState(null);
   const [err, setErr] = useState("");
-  // Cek UI UAT v3 — sama dengan Minta Harga Khusus: semua pelanggan PT (daftar untuk pesanan), bukan hanya yang ditugaskan.
-  useEffect(() => { axios.get(`${API}/customers`, { params: { for_order: true, with_credit: false } }).then((r) => setCustomers(Array.isArray(r.data) ? r.data : r.data.items || [])).catch(() => {}); }, []);
-  const cust = customers.find((c) => c.id === cid);
   useEffect(() => {
     if (!cid) { setGrid(null); return; }
     setGrid(null); setErr("");
@@ -138,7 +135,7 @@ export function MobilePricelist({ selectedEntity }) {
   const src = (r) => (r.special_price != null ? ["Harga khusus", "#B25E00", "#FFF4E5"] : r.customer_price != null ? ["Harga pelanggan", "#0058CC", "#EAF2FF"] : r.entity_price != null ? ["Harga PT", "#1B7F4B", "#E6F6EC"] : ["Harga umum", "#6B6B73", "#F2F3F5"]);
   return (
     <div className="space-y-2 p-3" data-testid="m-pricelist">
-      <KNSelect value={cid} onValueChange={setCid} options={customers.map((c) => ({ value: c.id, label: c.name }))} placeholder="Pilih pelanggan untuk harga efektif" data-testid="m-pricelist-customer" />
+      <MobileTokoPicker entityId={selectedEntity} value={cust} onPick={setCust} onClear={() => setCust(null)} testId="m-pricelist-customer" />
       {cid && <div className="m-card flex items-center gap-2 px-3 py-2"><Search size={15} className="m-muted" /><input className="w-full bg-transparent text-sm outline-none" placeholder="Cari produk / SKU" value={q} onChange={(e) => setQ(e.target.value)} data-testid="m-pricelist-search" /></div>}
       {err && <div className="notice-bar danger text-xs">{String(err)}</div>}
       {!cid && <p className="text-xs m-muted p-2" data-testid="m-pricelist-hint">Pilih pelanggan: harga yang tampil adalah harga yang akan dipakai di keranjang (umum → PT → pelanggan → khusus disetujui).</p>}
