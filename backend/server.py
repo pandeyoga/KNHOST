@@ -56,6 +56,7 @@ from routers import (
     rnd,             # FASE F  — R&D & Desain (spesifikasi · labdip/proofing · lifecycle produk)
     rnd_org,         # PS-17 — Divisi sebagai aktor R&D (divisi + matriks persetujuan)
     approvals_matrix,  # PS-20 — Matriks persetujuan MENGIKAT + antrean "Persetujuan Saya"
+    customer_picker,   # PLB-T2 — pemilih toko di server (pemegang + belanja terakhir)
     customer_prices,   # F1b — Daftar Harga per Pelanggan (harga langganan per pelanggan×produk)
     work_desks,        # FASE E-8 (E8.7/E8.13/E8.15/E8.20) — Meja Admin Sales & Meja Finance
     access_review,     # Utang migrasi (ii) E-8 — "Cek Kenyataan Peran" berbasis bukti
@@ -386,6 +387,7 @@ app.include_router(rnd_org.router)
 # PS-20 (D-14) — Matriks persetujuan MENGIKAT: antrean "Persetujuan Saya" + jejak keputusan
 app.include_router(approvals_matrix.router)
 # F1b — Daftar Harga per Pelanggan: harga langganan (pelanggan → PT → global) + impor/ekspor CSV
+app.include_router(customer_picker.router)
 app.include_router(customer_prices.router)
 # FASE E-8 (E8.7/E8.13/E8.15/E8.20) — MEJA KERJA berbasis antrean: Admin Sales & Finance.
 # Tidak ada mesin baru di sini; router ini menyusun antrean dari mesin yang sudah terbukti

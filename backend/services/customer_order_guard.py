@@ -68,11 +68,20 @@ async def periksa_pelanggan_pesanan(customer: Dict[str, Any], actor: Dict[str, A
        diperiksa (data lama tidak boleh mengunci operasional).
     3. Bukan lanjutan: pelaku tidak berhak atas toko (`customer_service.can_access_customer`: sales = pemegang, anggota
        tim, atau pelanggan umum `shared_walk_in`) → 403 `TOKO_SALES_LAIN`.
+    2a. PLB-T2: bukan lanjutan dan bukan `shared_walk_in`: nama toko tidak sah → 409 `NAMA_TOKO_BELUM_SAH`.
     `pengganti_retur=True` = pesanan lanjutan (lihat kepala modul): langkah 2 dan 3 dilewati."""
     await assert_customer_usable(customer)
     if pengganti_retur:
         return
     nama = customer.get("name") or "-"
+    if not customer.get("shared_walk_in"):   # PLB-T2 — nama toko sah (kosong/pendek/sama dengan PIC ditolak)
+        from services.customer_identity import periksa_nama_toko
+        try:
+            periksa_nama_toko(customer.get("name") or "", customer.get("pic_name") or "")
+        except HTTPException:
+            raise _galat(409, "NAMA_TOKO_BELUM_SAH",
+                         f"Nama toko {nama} belum lengkap (kosong, terlalu pendek, atau sama dengan PIC). "
+                         "Lengkapi nama toko di CRM & Pelanggan dulu.")
     pengelola = customer.get("entity_id") or ""
     if pengelola and entity_id and entity_id != "all" and entity_id != pengelola:
         from services.customer_ownership import _nama_pt
