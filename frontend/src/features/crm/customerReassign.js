@@ -21,6 +21,19 @@ export const hitungHuruf = (teks) => (String(teks || "").match(/\p{L}/gu) || [])
 /** Alasan pindah cukup (≥ 5 huruf)? */
 export const alasanCukup = (teks) => hitungHuruf(teks) >= ALASAN_MIN_HURUF;
 
+/** Label jenis baris riwayat pemegang (`GET /customers/{id}/owner-history`, field `kind`). */
+export const LABEL_JENIS_PEMEGANG = {
+  buat: "Dibuat", pindah_sales: "Pindah sales", pindah_pt: "Pindah PT", lepas: "Dilepas",
+  ambil: "Diambil (permintaan pegang)", impor: "Impor", lead: "Dari prospek", isi_awal: "Data awal",
+};
+
+/** Teks dampak (KP-5). Pindah sales selalu tampil; pindah PT menambah kalimat PT. */
+export const teksDampakSales = (salesLama) =>
+  `Angka lama (komisi, capaian, piutang pesanan lama) tetap milik ${salesLama || "sales lama"}.`;
+export const teksDampakPt = (ptTujuan, ptAsal) =>
+  `Pesanan baru hanya bisa dibuat di ${ptTujuan}. Plafon kredit dan harga khusus mulai dari bawaan ${ptTujuan} (ajukan baru). `
+  + `Piutang dan pesanan lama tetap tercatat di ${ptAsal}.`;
+
 /** Opsi dropdown sales tujuan: semua sales kecuali yang sedang menjabat. */
 export const salesTujuanOptions = (salesUsers, assignedSalesId) =>
   (salesUsers || []).filter((s) => s.id !== assignedSalesId).map((s) => ({ value: s.id, label: s.name }));

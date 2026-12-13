@@ -11,8 +11,8 @@ import PagedRows from "../../components/PagedRows";
 import { CreditStatusPill, SegmentBadge, OutcomePill, fmtDate, money, paymentMethodLabel, lotPolicyLabel } from "./crmUtils";
 import { docStatusLabel } from "../../utils/docStatus";
 import { apiErrorText } from "../../utils/apiError";
-import { CONTOH_ALASAN, TEKS_ALASAN_WAJIB, TEKS_BERHASIL_PINDAH, TEKS_GAGAL_PINDAH, TEKS_PILIH_SALES, alasanCukup, reassignCustomer,
-  salesTujuanOptions } from "./customerReassign";
+import AssignSalesDialog from "../sales_admin/AssignSalesDialog";   // PLB-T7 — satu dialog pindah sales/PT (meja & kartu)
+import OwnerHistoryList from "./OwnerHistoryList";
 import CustomerFormModal from "./CustomerFormModal";
 import CustomerColorsSection from "./CustomerColorsSection";
 import CustomerMergeSection from "./CustomerMergeSection";
@@ -245,6 +245,8 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
         </div>
       )}
 
+      {!isCard && <OwnerHistoryList key={`${data.assigned_sales_id}|${data.entity_id}`} customerId={data.id} />}
+
       {!isCard && can(perms, "color", "view") && <CustomerColorsSection customerId={customerId} customerName={data.name} />}
 
       {!isCard && can(perms, "customer", "delete") && data.status !== "merged" && (
@@ -270,8 +272,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
         <LaporBayarDialog titipan={{ customerId: data.id, customerName: data.name, entityId: allPt ? "" : selectedEntity }}
           onClose={() => setModal(null)} onDone={(rep) => done(`Laporan titipan ${rep?.number || ""} dikirim ke Finance.`)} />
       )}
-      {modal === "reassign" && <ReassignModal customer={data} salesUsers={salesUsers} onClose={() => setModal(null)}
-        onDone={(msg) => done(msg)} onError={onError} />}
+      {modal === "reassign" && <AssignSalesDialog customer={data} onClose={() => setModal(null)} onDone={(msg) => done(msg)} />}
       <CreditOverrideModal open={modal === "override"} customer={data}
         entityId={selectedEntity && selectedEntity !== "all" ? selectedEntity : data.entity_id || ""}
         onClose={() => setModal(null)} onSaved={(msg) => done(msg)} />
@@ -410,40 +411,6 @@ function MiniModal({ title, icon, children, footer, onClose, testId }) {
 const MLabel = ({ children, req = false, optional = false }) => (
   <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">{children}{req && <span className="text-red-500"> *</span>}{optional && <span className="font-normal text-[#9A9BA3]"> (opsional)</span>}</label>
 );
-
-function ReassignModal({ customer, salesUsers, onClose, onDone, onError }) {
-  const [sid, setSid] = useState("");
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const alasanOk = alasanCukup(reason);   // PLG-T2 — alasan wajib ≥ 5 huruf (sama dengan server)
-  async function go() {
-    if (!sid) { onError?.(TEKS_PILIH_SALES); return; }
-    if (!alasanOk) { onError?.(TEKS_ALASAN_WAJIB); return; }
-    setBusy(true);
-    try {
-      await reassignCustomer(customer.id, { assigned_sales_id: sid, reason: reason.trim() });
-      onDone?.(TEKS_BERHASIL_PINDAH);
-    } catch (e) { onError?.(apiErrorText(e, TEKS_GAGAL_PINDAH)); } finally { setBusy(false); }
-  }
-  return (
-    <MiniModal title="Pindahkan ke Sales Lain" icon={<UserCog size={16} className="text-[#0058CC]" />} onClose={onClose} testId="reassign-modal"
-      footer={<>
-        <button onClick={onClose} className="secondary-button">Batal</button>
-        <button data-testid="reassign-submit" disabled={busy || !sid || !alasanOk} onClick={go} className="primary-button">{busy ? "Memindahkan…" : "Pindahkan"}</button>
-      </>}>
-      <div>
-        <MLabel req>Sales tujuan</MLabel>
-        <KNSelect value={sid} onValueChange={setSid} className="field" data-testid="reassign-sales-select"
-          placeholder="Pilih sales tujuan" options={salesTujuanOptions(salesUsers, customer.assigned_sales_id)} />
-      </div>
-      <div>
-        <MLabel req>Alasan pindah</MLabel>
-        <input data-testid="reassign-reason" value={reason} onChange={(e) => setReason(e.target.value)} className="field" placeholder={CONTOH_ALASAN} />
-        {!alasanOk && <p data-testid="reassign-reason-hint" className="mt-1 text-fs-12 text-kn-text-2">{TEKS_ALASAN_WAJIB}</p>}
-      </div>
-    </MiniModal>
-  );
-}
 
 function FollowupModal({ customer, onClose, onDone, onError }) {
   const [note, setNote] = useState("");

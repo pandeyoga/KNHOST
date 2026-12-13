@@ -17,11 +17,11 @@ import { salesTujuanOptions } from "./customerReassign";
  *  · `value`          — `{ entityId, salesId }` (terkendali) · `onChange({ entityId, salesId, salesName })`.
  *  · `excludeSalesId` — sales yang tidak ditawarkan (pemegang sekarang).
  *  · `entities`       — daftar PT (bawaan: konteks PT header).
- *  · `testId`         — awalan test id: `<testId>-pt`, `<testId>-sales`.
+ *  · `testId`         — awalan test id: `<testId>-pt`, `<testId>-sales`; `salesTestId` menimpa id pilihan sales.
  * `onError(pesan)` dipanggil bila daftar sales gagal dimuat.
  */
 export default function SalesTujuanFields({ asalEntityId = "", pilihPt = false, ptWajib = false, value, onChange,
-  excludeSalesId = "", entities, testId = "tujuan", onError }) {
+  excludeSalesId = "", entities, testId = "tujuan", salesTestId, onError }) {
   const ctx = useEntityScope();
   const daftarPt = entities || ctx.entities;
   const { entityId = "", salesId = "" } = value || {};
@@ -30,7 +30,9 @@ export default function SalesTujuanFields({ asalEntityId = "", pilihPt = false, 
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!ptEfektif && (ptWajib || !asalEntityId)) { setUsers([]); return undefined; }
+    // PT wajib tetapi belum dipilih → belum ada daftar. Toko lama tanpa `entity_id` (tanpa PT wajib) → `/sales-users` tanpa
+    // parameter (perilaku `AssignSalesDialog` sebelum dipindah ke komponen ini).
+    if (!ptEfektif && ptWajib) { setUsers([]); return undefined; }
     let aktif = true;
     setLoading(true);
     const params = ptEfektif ? { entity_id: ptEfektif } : undefined;
@@ -58,7 +60,7 @@ export default function SalesTujuanFields({ asalEntityId = "", pilihPt = false, 
       )}
       <div>
         <label className="mb-1 block text-fs-12 font-medium text-kn-text-2">Sales tujuan</label>
-        <KNSelect value={salesId} onValueChange={ubahSales} className="field" data-testid={`${testId}-sales`}
+        <KNSelect value={salesId} onValueChange={ubahSales} className="field" data-testid={salesTestId || `${testId}-sales`}
           disabled={perluPt}
           placeholder={perluPt ? "Pilih PT tujuan dulu" : loading ? "Memuat sales…" : "Pilih sales tujuan"}
           options={salesTujuanOptions(users, excludeSalesId)} />
