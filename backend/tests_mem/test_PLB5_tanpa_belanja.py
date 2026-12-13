@@ -7,6 +7,7 @@ Tanggal `YYYY-MM-DD` di `owner_since`/`created_at` pembantu dibaca pukul 10.00 W
 """
 from __future__ import annotations
 
+import asyncio
 import itertools
 
 import pytest
@@ -95,11 +96,20 @@ def test_PLB5_U2_keep_until():
 
 
 # ═══ U3 — mode laporan ═════════════════════════════════════════════════════════════════════════════════════════════
-async def test_PLB5_U3_laporan(db, uji):
+async def test_PLB5_U3_laporan(db, uji, monkeypatch):
+    from services import customer_activity
     from services.customer_dormancy_job import job_customer_dormancy_scan
     cus = await _toko(db, "Toko Laporan PLB5", sales=uji["s1"])
+    panggilan = []
+    asli = customer_activity.aktivitas_toko
+
+    async def _hitung(ids, **kw):
+        panggilan.append(list(ids))
+        return await asli(ids, **kw)
+    monkeypatch.setattr(customer_activity, "aktivitas_toko", _hitung)
     await job_customer_dormancy_scan(HARI)
     assert await _kasus(db, cus["id"]) == []
+    assert panggilan == [], "mode laporan tanpa pengingat tidak boleh memindai toko"
     assert await db.notifications.count_documents(
         {"type": {"$in": ["customer_dormancy_case", "customer_dormancy_reminder"]},
          "recipient_user": uji["s1"]["id"]}) == 0
@@ -243,3 +253,49 @@ async def test_PLB5_U9_tidak_dihitung(db, uji):
     r = ids[ok["id"]]
     assert (r["hari"], r["batas"], r["reference_date"], r["last_order_at"], r["sales_id"]) == (
         60, 60, "2026-10-12", "2026-10-12", s["id"])
+
+
+# ═══ U10 — dua pemindaian berlomba melepas toko yang sama ══════════════════════════════════════════════════════════
+async def test_PLB5_U10_lepas_balapan(klien, db, uji):
+    from pembantu_plg import riwayat
+    from services.customer_dormancy_job import job_customer_dormancy_scan
+    await _setel(klien, uji["adm"], "pelanggan.tindakan_tanpa_belanja", "lepas", KANDA)
+    try:
+        cus = await _toko(db, "Toko Balap PLB5", sales=uji["sk"], ent=KANDA)
+        # Balapan deterministik: kedua proses memotret toko lebih dulu (baris basi), lalu masing-masing melepas.
+        from services.customer_dormancy import daftar_toko_pt
+        from services.customer_dormancy_job import _lepas
+        baris = next(r for r in await daftar_toko_pt(KANDA, HARI) if r["customer_id"] == cus["id"])
+        assert [await _lepas(dict(baris)), await _lepas(dict(baris))] == [True, None]
+        # ...dan dua pemindaian penuh bersamaan.
+        await asyncio.gather(job_customer_dormancy_scan(HARI), job_customer_dormancy_scan(HARI))
+        c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
+        assert c["assigned_sales_id"] == ""
+        # Hitungan tangan: satu toko, dua pemindaian bersamaan → tepat 1 baris `lepas` dan 1 kasus `dilepas`.
+        assert len([b for b in await riwayat(db, cus["id"]) if b["kind"] == "lepas"]) == 1
+        assert [k["status"] for k in await _kasus(db, cus["id"])] == ["dilepas"]
+        assert await db.audit_logs.count_documents({"action": "customer_owner_changed", "entity_id": cus["id"]}) == 1
+    finally:
+        await _cabut(klien, uji["adm"], "pelanggan.tindakan_tanpa_belanja", KANDA)
+
+
+async def test_PLB5_U10b_harap_sales_tidak_cocok(db, uji):
+    from fastapi import HTTPException
+
+    from pembantu_plg import riwayat
+    from services.customer_ownership import pindah_pengelola
+    from services.customer_dormancy_cases import SISTEM
+    cus = await _toko(db, "Toko Harap PLB5", sales=uji["s1"])
+    with pytest.raises(HTTPException) as e:
+        await pindah_pengelola(cus["id"], to_sales_id="", kind="lepas", reason="uji harapan pemegang", actor=SISTEM,
+                               harap_sales_id=uji["s2"]["id"])
+    assert (e.value.status_code, e.value.detail["code"]) == (409, "GANTI_BERSAING")
+    c = await db.customers.find_one({"id": cus["id"]}, {"_id": 0})
+    assert c["assigned_sales_id"] == uji["s1"]["id"] and await riwayat(db, cus["id"]) == []
+    # harapan "" = kosong (sesudah `or ""`): pemegang ada → juga bentrok; harapan sama dengan pemegang → lolos.
+    with pytest.raises(HTTPException):
+        await pindah_pengelola(cus["id"], to_sales_id="", kind="lepas", reason="uji harapan kosong", actor=SISTEM,
+                               harap_sales_id="")
+    await pindah_pengelola(cus["id"], to_sales_id="", kind="lepas", reason="uji harapan cocok", actor=SISTEM,
+                           harap_sales_id=uji["s1"]["id"])
+    assert (await db.customers.find_one({"id": cus["id"]}, {"_id": 0}))["assigned_sales_id"] == ""

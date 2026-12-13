@@ -169,7 +169,7 @@ def _tim_baru(team: List[Dict[str, Any]], sales_id: str, sales_name: str, roster
 
 
 async def pindah_pengelola(customer_id: str, *, to_sales_id: str, to_entity_id: str = "", reason: str, kind: str,
-                           actor: Dict[str, Any], ref: str = "") -> Dict[str, Any]:
+                           actor: Dict[str, Any], ref: str = "", harap_sales_id: Optional[str] = None) -> Dict[str, Any]:
     """Pindah sales dan/atau PT pengelola toko → `{"customer": dokumen sesudah, "riwayat": baris baru}`.
 
     Aturan: alasan ≥ 5 huruf (400 `ALASAN_WAJIB`); pelanggan dapat dipakai (`assert_customer_usable`: 409
@@ -179,7 +179,11 @@ async def pindah_pengelola(customer_id: str, *, to_sales_id: str, to_entity_id: 
     `customer_deposit_service.ganti_pemilik`); kalah balapan → 409; (2) tutup baris terbuka — belum ada baris sama
     sekali → baris `isi_awal` pemegang lama dari `created_at` sampai saat ini (ruling R2); (3) baris baru terbuka;
     (4) saldo tersimpan disegarkan bila PT berubah; (5) jejak `customer_owner_changed`; (6) notifikasi ke sales lama
-    dan baru."""
+    dan baru.
+
+    `harap_sales_id` (opsional, PLB-T5) — pemegang yang diharapkan pemanggil; bila pemegang hasil bacaan pintu berbeda
+    (dibandingkan sesudah `or ""`) → 409 `GANTI_BERSAING` tanpa tulisan apa pun. CAS memakai nilai hasil bacaan, jadi
+    penjaganya atomik (dua tugas yang berlomba melepas toko yang sama: hanya satu yang menang)."""
     from services import customer_deposit_service as cds
     to_sales_id = (to_sales_id or "").strip()
     if kind not in OWNER_KINDS or (kind == "lepas" and to_sales_id):
@@ -190,6 +194,8 @@ async def pindah_pengelola(customer_id: str, *, to_sales_id: str, to_entity_id: 
     customer = await db.customers.find_one({"id": customer_id}, {"_id": 0})
     if not customer:
         raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
+    if harap_sales_id is not None and (customer.get("assigned_sales_id") or "") != (harap_sales_id or ""):
+        raise _galat(409, KODE_BERSAING, cds.PESAN_GANTI_BERSAING)
     await assert_customer_usable(customer)
     pt_lama = customer.get("entity_id")
     pt_baru = (to_entity_id or "").strip() or pt_lama or ""
