@@ -5,6 +5,9 @@ Kunci di sub-judul "Data pelanggan" kelompok "Penjualan & harga":
   * `pelanggan.npwp_kembar` — tindakan bila NPWP sama dengan pelanggan lain.
 Nama toko + kota yang sama selalu peringatan (tanpa pengaturan). Bawaan "Beri peringatan" = keputusan perancang §11 butir 4
 (cabang satu usaha bisa berbagi HP/NPWP). Pembaca tunggal: `services/customer_write_service.periksa_kembar`.
+
+PLB-T5 — + `pelanggan.hari_tanpa_belanja`, `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum`
+(toko tanpa belanja; pembaca: `customer_dormancy.batas_hari`, `customer_dormancy_job._satu_pt`).
 """
 from config_registry import E
 
@@ -39,3 +42,46 @@ E("pelanggan.npwp_kembar", group="penjualan", section="pelanggan", type="enum", 
   example=("Beri peringatan → 2 cabang Toko Michi memakai NPWP 01.234.567.8-901.000; cabang kedua tersimpan sesudah alasan "
            "\"cabang Bandung, NPWP pusat\" ditulis."),
   consumers=_PEMBACA, risk="medium")
+
+
+# ── PLB-T5 — toko tanpa belanja (spec §5.5, §6.5). Hitungan tunggal: `services/customer_dormancy.py`. ─────────────────
+_TINDAKAN = ({"value": "laporan", "label": "Hanya laporan"},
+             {"value": "antrean", "label": "Masuk antrean keputusan manajer"},
+             {"value": "lepas", "label": "Lepas dari sales otomatis"})
+
+E("pelanggan.hari_tanpa_belanja", group="penjualan", section="pelanggan", type="int", default=60,
+  min=7, max=365, unit="hari", scopes=_GE, permission=("settings", "manage"), bertanggal=True,
+  label="Batas hari toko tanpa belanja",
+  help=("Toko dianggap tanpa belanja bila sudah sebanyak hari ini sejak belanja terakhirnya (semua PT), atau sejak "
+        "tanggal ia diserahkan ke pemegangnya bila itu lebih baru. Walk-in, toko tanpa pemegang, dan toko nonaktif "
+        "tidak dihitung. Tindakannya diatur di \"Tindakan untuk toko tanpa belanja\"."),
+  impact=("Berlaku untuk toko yang dikelola PT ini; PT lain memakai nilainya sendiri. Misalnya batas 60: toko dengan "
+          "belanja terakhir 12 Okt masuk daftar tanpa belanja pada 11 Des (60 hari), sedangkan toko yang belanja 13 Okt "
+          "baru masuk 12 Des."),
+  example="60 hari → belanja terakhir 12 Okt 2026, masuk daftar tanpa belanja pada 11 Des 2026.",
+  consumers=("services/customer_dormancy.py:batas_hari",), risk="medium")
+
+E("pelanggan.tindakan_tanpa_belanja", group="penjualan", section="pelanggan", type="enum", default="laporan",
+  options=_TINDAKAN, scopes=_GE, permission=("settings", "manage"), bertanggal=True,
+  label="Tindakan untuk toko tanpa belanja",
+  help=("Yang dilakukan sistem setiap pagi (06.30 WIB) pada toko yang melewati batas hari tanpa belanja. Hanya laporan: "
+        "toko hanya muncul di laporan pergerakan toko. Masuk antrean keputusan manajer: tiap toko jadi satu kasus "
+        "yang diputus Admin Sales (pertahankan, pindah sales/PT, atau lepas). Lepas dari sales otomatis: toko langsung "
+        "tanpa pemegang dan tercatat di riwayat pemilik."),
+  impact=("Berlaku untuk toko yang dikelola PT ini. Misalnya PT A memilih antrean dan PT B hanya laporan: toko 70 hari "
+          "di PT A menjadi kasus bagi manajer, toko 70 hari di PT B hanya tampil di laporan. Lepas otomatis "
+          "menghilangkan pemegang toko tanpa menunggu manusia; sales lama diberi tahu."),
+  example=("Masuk antrean keputusan manajer → Toko Michi (62 hari tanpa belanja) muncul di meja Admin Sales; manajer "
+           "memilih pertahankan 30 hari lagi."),
+  consumers=("services/customer_dormancy_job.py:_satu_pt",), risk="medium")
+
+E("pelanggan.hari_pengingat_sebelum", group="penjualan", section="pelanggan", type="int", default=0,
+  min=0, max=60, unit="hari", scopes=_GE, permission=("settings", "manage"), bertanggal=True,
+  label="Pengingat ke sales sebelum batas (hari)",
+  help=("Berapa hari sebelum batas tanpa belanja sales pemegang diingatkan lewat notifikasi. 0 = tidak ada pengingat. "
+        "Pengingat terbit sekali untuk satu masa tanpa belanja; sesudah toko belanja lagi, masa baru bisa diingatkan "
+        "lagi."),
+  impact=("Berlaku untuk toko yang dikelola PT ini. Misalnya batas 60 dan pengingat 7 hari: sales diberi tahu saat toko "
+          "mencapai 53 sampai 59 hari tanpa belanja, satu kali saja. Tidak mengubah pemegang dan tidak membuat kasus."),
+  example="7 hari dengan batas 60 → Toko Michi (55 hari) memberi sales notifikasi \"dalam 5 hari toko masuk daftar\".",
+  consumers=("services/customer_dormancy_job.py:_satu_pt",), risk="low")

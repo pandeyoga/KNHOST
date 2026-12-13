@@ -39,6 +39,7 @@ from services import rnd_sla_service as rndsla          # PS-18 — eskalasi SLA
 from services import approval_reminder as aprem          # 2026-08-15 — pengingat antrean persetujuan
 from services import turn_notification_service as _turn  # 2026-09 — giliran Anda
 from services import inventory_drift_watch as invdrift   # 2026-06 — pemantau drift persediaan
+from services import customer_dormancy_job as _dormjob   # PLB-T5 — toko tanpa belanja
 from services import saga_lock_watch as sagawatch         # 2026-09 — kunci saga menggantung (T-01 Opsi B)
 from services import printer_stuck_watch as prstuck       # Sesi 15 — label tertahan tanpa printer online
 from services import rfid_v2_health as rfidhealth         # PREP-D1 — kesehatan reader gate U300 V2 (AUD-MW-17)
@@ -202,6 +203,9 @@ JOBS: List[Dict[str, Any]] = [
      "description": "Ingatkan piutang tepat pada hari yang diatur (bawaan H-3, H-1, hari-H, dan H+1; melengkapi 'Piutang Jatuh Tempo' yang memindai umur piutang lama). Penyaringan ganda harian mencegah pesan dobel.",
      "kind": "daily", "hour": 7, "minute": 55, "fn": ops.job_ar_due_soon,
      "link": "ar-aging"},
+    {"id": "customer_dormancy_scan", "label": "Toko tanpa belanja",   # PLB-T5
+     "description": "Hitung toko yang melewati batas hari tanpa belanja dan jalankan tindakan sesuai pengaturan PT",
+     "kind": "daily", "hour": 6, "minute": 30, "fn": _dormjob.job_customer_dormancy_scan, "link": "sales-admin-desk"},
     # ── FASE G-2 ──────────────────────────────────────────────────────────
     {"id": "penalty_accrual", "label": "Hitung Denda Keterlambatan",
      "description": "Pindai seluruh jadwal tagihan dan rencana pembayaran aktif; tagihan yang melewati jatuh tempo + masa tenggang dibuatkan USULAN nota denda (draft, tanpa jurnal) menurut aturan PT, pelanggan, atau rencana, agar masih bisa dinegosiasikan. Pelanggan bebas denda dilewati. Idempotent: satu nota per baris per bulan.",

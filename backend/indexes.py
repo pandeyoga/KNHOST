@@ -361,6 +361,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("customer_id", A), ("valid_from", A)],
         [("sales_id", A), ("terbuka", A)],
     ],
+    "customer_dormancy_cases": [     # PLB-T5 — kasus toko tanpa belanja (satu terbuka per toko: REQUIRED_UNIQUE_INDEXES)
+        [("entity_id", A), ("status", A), ("created_at", A)],
+    ],
     "collection_followups": [        # CR-T5 — antrean "Janji bayar" per PT (status janji dihitung saat dibaca)
         [("entity_id", A), ("outcome", A), ("promise_date", A)],
     ],
@@ -1353,6 +1356,10 @@ REQUIRED_UNIQUE_INDEXES += [
     {"collection": "customer_owner_history", "name": "uq_owner_history_open",
      "label": "satu pemilik terbuka per pelanggan", "keys": [("customer_id", 1)], "partial": {"terbuka": True},
      "finder": _finder_dup("customer_owner_history", '{terbuka:true}', '"$customer_id"', "$id")},
+    # PLB-T5 — satu kasus "toko tanpa belanja" terbuka per toko (tugas harian boleh jalan berkali-kali).
+    {"collection": "customer_dormancy_cases", "name": "uq_dormancy_open",
+     "label": "satu kasus tanpa belanja terbuka per toko", "keys": [("customer_id", 1)], "partial": {"status": "terbuka"},
+     "finder": _finder_dup("customer_dormancy_cases", '{status:"terbuka"}', '"$customer_id"', "$id")},
 ]
 
 
