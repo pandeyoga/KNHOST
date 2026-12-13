@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from pagination import envelope
-from services.customer_identity import kunci_nama, phone_baku
+from services.customer_identity import kunci_nama, phone_baku, status_verifikasi
 
 #: Urutan relasi pada daftar (juga urutan kelompok baca).
 URUTAN_RELASI = ("milik", "tim", "akses", "umum", "lepas", "lain")
@@ -110,7 +110,7 @@ def _baris(c: Dict[str, Any], relasi: str, aktivitas: Dict[str, str], pt: Dict[s
              "assigned_sales_name": c.get("assigned_sales_name") or "",
              "relasi": relasi, "bisa_pilih": bisa, "kunci": "" if bisa else _KUNCI.get(relasi, ""),
              "last_order_at": terakhir, "hari_sejak_belanja": _hari_sejak(terakhir, hari_ini),
-             "verification_status": (c.get("verification") or {}).get("status") or "belum"}
+             "verification_status": status_verifikasi(c)}
     if relasi == "lepas":   # PLB-T8 — permintaan pegang terbuka toko ini (`None` = belum ada → tombol "Ajukan pegang")
         baris["permintaan_pegang"] = permintaan
     if bisa:

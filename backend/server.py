@@ -59,6 +59,7 @@ from routers import (
     customer_picker,   # PLB-T2 — pemilih toko di server (pemegang + belanja terakhir)
     customer_dormancy,   # PLB-T6 — keputusan kasus toko tanpa belanja
     customer_claims,   # PLB-T8 — permintaan pegang toko lepas
+    customer_verification,   # PLB-T9 — verifikasi toko (foto + lokasi)
     customer_prices,   # F1b — Daftar Harga per Pelanggan (harga langganan per pelanggan×produk)
     work_desks,        # FASE E-8 (E8.7/E8.13/E8.15/E8.20) — Meja Admin Sales & Meja Finance
     access_review,     # Utang migrasi (ii) E-8 — "Cek Kenyataan Peran" berbasis bukti
@@ -392,6 +393,7 @@ app.include_router(approvals_matrix.router)
 app.include_router(customer_picker.router)
 app.include_router(customer_dormancy.router)   # PLB-T6
 app.include_router(customer_claims.router)   # PLB-T8
+app.include_router(customer_verification.router)   # PLB-T9
 # F1b — Daftar Harga per Pelanggan: harga langganan (pelanggan → PT → global) + impor/ekspor CSV
 app.include_router(customer_prices.router)
 # FASE E-8 (E8.7/E8.13/E8.15/E8.20) — MEJA KERJA berbasis antrean: Admin Sales & Finance.

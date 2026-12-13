@@ -1418,3 +1418,14 @@ for _role, _mods in G1B_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# PLB-T9 (spec §6.7) — izin memutus verifikasi toko `customer.verify` (foto depan toko + lokasi; kontrol dua orang
+# `customer_verify`). Penerima bawaan = setiap peran pemegang `sales_force.assign` (Admin, Manajer). Instalasi lama menerima
+# pasangan baru sekali lewat `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+PLB9_DEFAULT_PAIRS = {r: {"customer": ("verify",)} for r in ("admin", "manager")}
+for _role, _mods in PLB9_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]

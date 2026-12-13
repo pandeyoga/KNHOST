@@ -94,6 +94,8 @@ _TITIK: Dict[str, Tuple[str, ...]] = {
     # G5-B (E7) — Ajukan menilai & memotret "butuh orang kedua"; Setujui menolak pembuat/pengubah/pengaju.
     "uang_muka_pemasok_langsung": ("services/supplier_prepayment_service.py:ajukan",
                                    "services/supplier_prepayment_service.py:setujui"),
+    # PLB-T9 — keputusan verifikasi toko menolak pengambil fotonya.
+    "customer_verify": ("services/customer_verification.py:putuskan",),
 }
 for _x in KONTROL_AKSI:
     _x["titik"] = _TITIK.get(_x["aksi"], ())
@@ -155,6 +157,7 @@ _IZIN: Dict[str, Tuple[str, ...]] = {
     "reimbursement": ("reimbursement.approve",),          # G5-C — pintu `POST /kas-kecil/reimbursement/{id}/approve`
     # G5-B — Aturan `supplier_prepayment` (pemasok produk & mitra makloon) / `supplier_prepayment.biaya` (non-produk)
     "uang_muka_pemasok_langsung": ("supplier_prepayment.approve", "expense_bill.approve"),
+    "customer_verify": ("customer.verify",),             # PLB-T9 — pintu `POST /customers/{id}/verification/decide`
 }
 for _x in KONTROL_AKSI:
     # Ditulis "sumber_daya.aksi" (pola `approval_kinds`), bukan tupel dua string: tupel dihitung penjaga INV-PERM-01
@@ -200,6 +203,7 @@ _PENDEK: Dict[str, str] = {
     "pengeluaran_kas_kecil": "Pengeluaran kas kecil",   # G5-C
     "reimbursement": "Reimbursement karyawan",   # G5-C
     "uang_muka_pemasok_langsung": "Uang muka pemasok",   # G5-B
+    "customer_verify": "Verifikasi toko",   # PLB-T9
 }
 #: AG-T5 — contoh khusus (`example`) untuk kunci min_orang / batas_nominal satu aksi (spesifikasi unit).
 _CONTOH: Dict[str, Tuple[str, str]] = {
@@ -349,6 +353,7 @@ _BERTANGGAL: Dict[str, bool] = {
     "lapor_bayar": False,   # dibaca saat laporan dibuat (potret keputusan) dan saat Terima, bukan pada tanggal dokumen
     "reimbursement": False,   # G5-C — dibaca saat klaim diajukan (potret keputusan) dan saat disetujui
     "uang_muka_pemasok_langsung": False,   # G5-B — dinilai saat diajukan (potret), bukan pada tanggal dokumen
+    "customer_verify": False,   # PLB-T9 — dinilai saat keputusan verifikasi, bukan pada tanggal toko didaftarkan
 }
 
 

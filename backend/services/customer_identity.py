@@ -11,10 +11,18 @@ from services.text_normalize import nama_usaha, phone_id
 
 CUSTOMER_STATUSES = ("active", "inactive", "merged")
 SEGMENTS = ("Retail", "Wholesale", "Distributor", "VIP", "Umum")
+#: PLB-T9 — status verifikasi toko (`customers.verification.status`); tanpa field = `belum`.
+VERIFIKASI_STATUS = ("belum", "menunggu", "terverifikasi", "ditolak")
 OWNER_KINDS = ("buat", "pindah_sales", "pindah_pt", "lepas", "ambil", "impor", "lead", "isi_awal", "pertahankan")
 
 # Kata yang dibuang saat membandingkan nama toko dengan nama PIC / membentuk `name_key`.
 _KATA_BUANG = {"toko", "pt", "cv", "ud", "bapak", "ibu", "bu", "pak"}
+
+
+def status_verifikasi(customer: dict) -> str:
+    """PLB-T9 — status verifikasi toko: `belum` bila belum pernah mengirim bukti (atau nilainya tidak dikenal)."""
+    status = ((customer or {}).get("verification") or {}).get("status") or "belum"
+    return status if status in VERIFIKASI_STATUS else "belum"
 
 
 def kunci_nama(nama: str) -> str:

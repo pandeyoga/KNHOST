@@ -40,3 +40,19 @@ async def baris_permintaan_pegang(scope: Dict[str, Any]) -> List[Dict[str, Any]]
                  extra={"customer_id": r.get("customer_id", ""), "requested_by_id": r.get("requested_by_id", ""),
                         "requested_by_name": r.get("requested_by_name", ""), "reason": r.get("reason", "")})
             for r in rows]
+
+
+async def baris_verifikasi_toko(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Toko berstatus verifikasi `menunggu` PT dalam cakupan meja → baris aksi `verify_decide` (dialog foto + lokasi di
+    meja). Baris tidak memuat foto/koordinat — dialog memuat fotonya lewat `GET /customers/{id}/verification/photo`."""
+    from services.work_desk_service import _age_days, _row
+    saring = {**dict(scope or {}), "verification.status": "menunggu"}
+    rows = await db.customers.find(saring, {"_id": 0}).sort("verification.submitted_at", 1).to_list(LIMIT)
+    return [_row(ref_type="customer", ref_id=c["id"], number=c.get("code") or "—", title=c.get("name") or "—",
+                 subtitle=f"Foto dari {(c.get('verification') or {}).get('captured_by_name') or '—'}",
+                 value=1, age_days=_age_days((c.get("verification") or {}).get("submitted_at")),
+                 at=(c.get("verification") or {}).get("submitted_at"), badge="menunggu foto",
+                 action="Putuskan", action_kind="verify_decide", entity_id=c.get("entity_id") or "",
+                 extra={"customer_id": c["id"], "captured_by_name": (c.get("verification") or {}).get("captured_by_name", ""),
+                        "has_location": (c.get("verification") or {}).get("lat") is not None})
+            for c in rows]

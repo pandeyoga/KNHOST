@@ -585,6 +585,7 @@ JALUR: List[Tuple[str, str]] = [
 PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "customer_dormancy": None,   # PLB-T6 — kasus toko tanpa belanja, tanpa nominal
     "customer_claim": None,      # PLB-T8 — permintaan pegang toko lepas, tanpa nominal
+    "customer_verification": None,   # PLB-T9 — verifikasi toko, tanpa nominal
     "sales_order": ("harga_jual",), "so_cancel": ("harga_jual",), "price": ("harga_jual",),
     "sales_return": ("harga_jual",), "special_order": ("harga_jual",), "so_verify": ("harga_jual",),
     "payment_variance": ("harga_jual", "piutang"), "credit_override": ("harga_jual", "piutang"),

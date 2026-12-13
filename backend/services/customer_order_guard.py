@@ -69,6 +69,8 @@ async def periksa_pelanggan_pesanan(customer: Dict[str, Any], actor: Dict[str, A
     3. Bukan lanjutan: pelaku tidak berhak atas toko (`customer_service.can_access_customer`: sales = pemegang, anggota
        tim, atau pelanggan umum `shared_walk_in`) → 403 `TOKO_SALES_LAIN`.
     2a. PLB-T2: bukan lanjutan dan bukan `shared_walk_in`: nama toko tidak sah → 409 `NAMA_TOKO_BELUM_SAH`.
+    4. PLB-T9: bukan lanjutan (walk-in dilewati): `pelanggan.verifikasi_sebelum_order` pada tanggal toko didaftarkan menyala
+       dan toko belum `terverifikasi` → 409 `TOKO_BELUM_TERVERIFIKASI` (sesudah cek pemegang).
     `pengganti_retur=True` = pesanan lanjutan (lihat kepala modul): langkah 2 dan 3 dilewati."""
     await assert_customer_usable(customer)
     if pengganti_retur:
@@ -94,6 +96,12 @@ async def periksa_pelanggan_pesanan(customer: Dict[str, Any], actor: Dict[str, A
         raise _galat(403, "TOKO_SALES_LAIN",
                      f"Toko {nama} dipegang {await _nama_pemegang(customer)}. "
                      "Pesanan hanya bisa dibuat oleh sales pemegangnya.")
+    from services import customer_verification as verifikasi   # PLB-T9 — verifikasi toko (opsional, bertanggal)
+    from services.customer_identity import status_verifikasi
+    if await verifikasi.wajib_terverifikasi(customer) and status_verifikasi(customer) != "terverifikasi":
+        raise _galat(409, "TOKO_BELUM_TERVERIFIKASI",
+                     f"Toko {nama} belum terverifikasi. Kirim foto depan toko dan lokasinya, "
+                     "lalu tunggu persetujuan Admin Sales.")
 
 
 async def pengajuan_lanjutan(so_id: str, lingkup_pesanan: bool, customer_id: str, entity_id: str,

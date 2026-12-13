@@ -8,6 +8,8 @@ Nama toko + kota yang sama selalu peringatan (tanpa pengaturan). Bawaan "Beri pe
 
 PLB-T5 — + `pelanggan.hari_tanpa_belanja`, `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum`
 (toko tanpa belanja; pembaca: `customer_dormancy.batas_hari`, `customer_dormancy_job._satu_pt`).
+PLB-T9 — + `pelanggan.wajib_foto_lokasi`, `pelanggan.verifikasi_sebelum_order` (verifikasi toko; pembaca:
+`customer_verification.wajib_foto_lokasi`, `customer_verification.wajib_terverifikasi`).
 """
 from config_registry import E
 
@@ -85,3 +87,29 @@ E("pelanggan.hari_pengingat_sebelum", group="penjualan", section="pelanggan", ty
           "mencapai 53 sampai 59 hari tanpa belanja, satu kali saja. Tidak mengubah pemegang dan tidak membuat kasus."),
   example="7 hari dengan batas 60 → Toko Michi (55 hari) memberi sales notifikasi \"dalam 5 hari toko masuk daftar\".",
   consumers=("services/customer_dormancy_job.py:_satu_pt",), risk="low")
+
+
+# ── PLB-T9 — verifikasi toko (spec §5.7, §6.7). Pembaca tunggal: `services/customer_verification.py`. ─────────────────
+E("pelanggan.wajib_foto_lokasi", group="penjualan", section="pelanggan", type="bool", default=False,
+  scopes=_GE, permission=("settings", "manage"), bertanggal=False,
+  label="Wajib foto toko + lokasi saat daftar",
+  help=("Bila menyala, bukti verifikasi toko (foto depan toko dan lokasi HP) tidak bisa dikirim tanpa lokasi, dan form "
+        "daftar toko baru menunggu foto + lokasi sebelum tombol simpan aktif. Bila mati, foto dan lokasi boleh dikirim "
+        "kapan saja dan lokasi boleh kosong."),
+  impact=("Berlaku untuk toko yang dikelola PT ini; PT lain memakai nilainya sendiri. Misalnya PT A menyalakan dan PT B "
+          "tidak: sales PT A tidak bisa mengirim bukti tanpa lokasi (ditolak dengan pesan \"Ambil foto depan toko dan "
+          "izinkan lokasi HP dulu\"), sales PT B tetap bisa. Tidak mengubah toko yang sudah terdaftar."),
+  example="Menyala → Toko Michi baru bisa disimpan sesudah foto depan toko diambil dan lokasi HP diizinkan.",
+  consumers=("services/customer_verification.py:wajib_foto_lokasi",), risk="low")
+
+E("pelanggan.verifikasi_sebelum_order", group="penjualan", section="pelanggan", type="bool", default=False,
+  scopes=_GE, permission=("settings", "manage"), bertanggal=True,
+  label="Toko baru wajib terverifikasi sebelum order",
+  help=("Bila menyala, toko yang didaftarkan SESUDAH tanggal berlaku tidak bisa dipesan sebelum Admin Sales menyetujui "
+        "foto dan lokasinya. Toko yang sudah terdaftar sebelum tanggal berlaku, pesanan lanjutan (pengganti retur, "
+        "konversi pesanan khusus), dan walk-in tidak pernah terkunci."),
+  impact=("Dibaca pada tanggal toko didaftarkan, jadi mengubah pengaturan tidak mengunci toko lama. Misalnya menyala "
+          "berlaku 15 Des: toko didaftarkan 10 Des tetap bisa dipesan tanpa verifikasi, toko didaftarkan 16 Des ditolak "
+          "dengan pesan \"belum terverifikasi\" sampai disetujui. Pesanan yang sedang berjalan tidak terpengaruh."),
+  example="Menyala sejak 15 Des 2026 → Toko Michi (didaftarkan 16 Des) belum bisa dipesan sampai verifikasinya disetujui.",
+  consumers=("services/customer_verification.py:wajib_terverifikasi",), risk="medium")

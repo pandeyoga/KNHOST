@@ -137,4 +137,9 @@ KONTROL_AKSI: List[Dict[str, Any]] = [
     # di daftar selalu-dua-orang (M7 a): pemegang izin putus sendiri / satu-satunya pemegang izin memutus di PT boleh
     # memutus sendiri, tercatat.
     _a("uang_muka_pemasok_langsung", "Uang muka pemasok tanpa PO", "B", "2", True, _PB),
+    # PLB-T9 (spec §6.7) — memutus verifikasi toko (foto depan toko + lokasi); pembanding = PENGAMBIL foto
+    # (`verification.captured_by_id`); tanpa nominal. Kelompok B, bawaan DUA orang (keputusan perancang 8: yang memutus
+    # orang lain dari pengambil foto). Longgar (M7 a): pemegang izin putus sendiri / satu-satunya pemegang `customer.verify`
+    # di PT boleh memutus sendiri, tercatat.
+    _a("customer_verify", "Verifikasi toko", "B", "2", False, _PJ),
 ]

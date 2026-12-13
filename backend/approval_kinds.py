@@ -60,6 +60,8 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
     "customer_dormancy": _k("Keputusan toko tanpa belanja", "Penjualan", "customer_dormancy", ("sales_force.assign",)),
     # PLB-T8 — permintaan pegang toko lepas (diputus di dialog meja Admin Sales; izin pintu = `sales_force.assign`).
     "customer_claim": _k("Permintaan pegang toko lepas", "Penjualan", "customer_claim", ("sales_force.assign",)),
+    # PLB-T9 — verifikasi toko (foto + lokasi; diputus di dialog meja Admin Sales; izin pintu = `customer.verify`).
+    "customer_verification": _k("Verifikasi toko", "Penjualan", "customer_verification", ("customer.verify",)),
     "amendment": _k("Koreksi & amandemen pesanan", "Penjualan", "amendment", ("finance_amendment.approve",),
                     amount_field="impact.delta"),
     "special_order": _k("Pesanan khusus (PO Custom)", "Penjualan", "special_order", ("order.approve",),

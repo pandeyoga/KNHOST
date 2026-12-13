@@ -22,7 +22,8 @@ AWAL_DUA = {"acc_desain", "acc_sample", "po_custom", "permintaan_pembelian", "ha
             # Kas & Bank 3 `selisih_kas` dulu di sini; G2-C1 (M7 c) — satu orang sampai toleransi (bernominal)
             "pindah_uang_muka_pemasok",   # Kas & Bank 4 (Tugas 1) — pindah saldo uang muka pemasok, orang kedua
             "lapor_bayar",   # G4-B T2 — keputusan pemilik D3: pelapor tidak menerima laporannya sendiri
-            "uang_muka_pemasok_langsung"}   # G5-B (E7) — "dengan persetujuan": pengaju ≠ penyetuju (longgar M7 a)
+            "uang_muka_pemasok_langsung",   # G5-B (E7) — "dengan persetujuan": pengaju ≠ penyetuju (longgar M7 a)
+            "customer_verify"}   # PLB-T9 — verifikasi toko: pemutus ≠ pengambil foto
 BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "tagihan_pemasok", "biaya_masuk",
               "kontrabon", "tagihan_kampanye", "retur_antar_pt", "susut_makloon", "retur_penjualan",
               "retur_pembelian", "proses_gaji", "uang_muka", "lpj_uang_muka", "pengurang_piutang",
@@ -69,9 +70,11 @@ BERNOMINAL = {"po_custom", "permintaan_pembelian", "amandemen", "setujui_po", "t
 # G3-E1 `catat_mutasi`; G4-B T2 (D3) `lapor_bayar`; G4-C (VB-2, F6) `tagihan_biaya`; G5-C (KK-1, O7-2/O7-5)
 # `pengeluaran_kas_kecil` + `reimbursement` → 51 aksi, 33 bernominal; G5-B (E7) `uang_muka_pemasok_langsung`
 # (kelompok B, bawaan DUA orang, bernominal, batas 0) → 52 aksi, 34 bernominal.
-N_AKSI = 52   # Kas & Bank 4 — ke-46 `pindah_uang_muka_pemasok`; G3-E1, G4-B T2, G4-C, G5-C × 2, G5-B
+# PLB-T9 — aksi ke-53 `customer_verify` (verifikasi toko; kelompok B, bawaan DUA orang, TANPA nominal) → 53 aksi, 34
+# bernominal, +1 kunci `kontrol.customer_verify.min_orang` → 91 kunci `kontrol.*`/pendamping.
+N_AKSI = 53   # Kas & Bank 4 — ke-46 `pindah_uang_muka_pemasok`; G3-E1, G4-B T2, G4-C, G5-C × 2, G5-B
 # G2-C1 (M7 c) — `selisih_kas` bernominal → kunci ke-77 `kontrol.selisih_kas.batas_nominal` (toleransi Rp 5.000).
-N_KUNCI = 90   # G2-C1 + 2; G2-D batas harian; G3-E1 + 2; G4-B T2 + 2; G4-C + 2 (`kontrol.tagihan_biaya.*`);
+N_KUNCI = 91   # G2-C1 + 2; G2-D batas harian; G3-E1 + 2; G4-B T2 + 2; G4-C + 2 (`kontrol.tagihan_biaya.*`);
 #                G5-C + 4 (`kontrol.pengeluaran_kas_kecil.*`, `kontrol.reimbursement.*`); G5-B + 2
 #                (`kontrol.uang_muka_pemasok_langsung.*`)
 BATAS_KHUSUS = {"pengurang_piutang": (1000000, 1000000000),

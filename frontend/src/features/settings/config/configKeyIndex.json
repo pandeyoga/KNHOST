@@ -2617,6 +2617,10 @@
    "persetujuan",
    "dua-orang-uang-muka"
   ],
+  "kontrol.customer_verify.min_orang": [
+   "persetujuan",
+   "dua-orang-penjualan"
+  ],
   "kontrol.kas_keluar_manual.batas_harian": [
    "persetujuan",
    "dua-orang-kas"
@@ -2938,6 +2942,26 @@
    "pelanggan"
   ],
   "pelanggan.npwp_kembar": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.hari_tanpa_belanja": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.tindakan_tanpa_belanja": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.hari_pengingat_sebelum": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.wajib_foto_lokasi": [
+   "penjualan",
+   "pelanggan"
+  ],
+  "pelanggan.verifikasi_sebelum_order": [
    "penjualan",
    "pelanggan"
   ]

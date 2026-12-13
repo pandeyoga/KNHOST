@@ -184,6 +184,8 @@ EXPECT = {
     "customer_dormancy": ("customer_dormancy_cases", {"status": "terbuka"}),
     # PLB-T8 — permintaan pegang toko lepas menunggu keputusan Admin Sales.
     "customer_claim": ("customer_claim_requests", {"status": "diajukan"}),
+    # PLB-T9 — verifikasi toko menunggu keputusan Admin Sales.
+    "customer_verification": ("customers", {"verification.status": "menunggu"}),
 }
 
 

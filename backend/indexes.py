@@ -421,6 +421,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("npwp_digits", A)],
         [("entity_id", A), ("assigned_sales_id", A), ("status", A)],
         [("sales_team.sales_id", A)],
+        [("verification.status", A), ("entity_id", A)],   # PLB-T9 — antrean verifikasi toko (`verification.status == "menunggu"`)
     ],
     "suppliers": [
         [("entity_id", A), ("status", A)],
