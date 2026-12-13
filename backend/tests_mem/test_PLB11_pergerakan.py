@@ -249,3 +249,48 @@ async def test_PLB11_U7_penagihan_per_sales(data):
     saring = await engine._src_collections(["collections_amount"], ["sales_person"], None, p, [
         {"dimension": "sales_person", "op": "in", "values": [data["s2"]["id"]]}], sc, [], None)
     assert saring == {}
+
+
+# ═══ U7b — angka penagihan per sales Tanya KN = capaian penagihan layar insentif ══════════════════════════════════════
+async def test_PLB11_U7b_sama_dengan_capaian_insentif(data, db, akun):
+    from services import analytics_engine as engine, incentive_achievement as ia, incentive_definitions as idef
+    from services import incentive_facts as fk
+    from services.analytics_time import period_from_args
+    s3 = await akun("sales", entitas=(KSC,))
+    F = await pelanggan(db, nama="Toko Foksi PLB11", sales_id=s3["id"], created_at="2026-10-01")
+
+    def bayar(i, jumlah, tgl, kind, **kw):
+        return {"id": f"pay_plb11_f{i}", "amount": float(jumlah), "date": tgl, "method": "transfer", "kind": kind, **kw}
+    so = await pesanan(db, F, created_at="2026-11-02", total=500_000, attribution=[(s3["id"], 1.0)], payments=[
+        bayar(1, 100_000, "2026-11-10", "kas"), bayar(2, 60_000, "2026-11-12", "deposit"),
+        bayar(3, 40_000, "2026-11-14", "titipan_bank"), bayar(4, -30_000, "2026-11-20", "kas", reverses="pay_plb11_f1"),
+        bayar(5, 25_000, "2026-11-22", "saldo_kredit")])
+    _, koleksi = await fk.rows_for([so])
+    await db.fact_collections.insert_many([dict(r) for r in koleksi])
+    # Hitung tangan (jenis uang dibayar bawaan = kas + deposit + titipan_bank): 100.000 + 60.000 + 40.000 − 30.000 (pembalik
+    # kas) = 170.000; saldo_kredit 25.000 bukan uang dibayar → tidak masuk. Giro belum cair ikut terhitung (tidak ada di sini).
+    per = await ia.resolve_period(KSC, "month", "2026-11")
+    capaian = await ia.achievement(KSC, per, await idef.current_definition(KSC), ia.saringan(), "sales")
+    uang_insentif = {r["key"]: r["uang_masuk"] for r in capaian["rows"]}[s3["id"]]
+    assert uang_insentif == 170_000
+    sc = await engine.build_scope(data["adm"], _ctx())
+    p = period_from_args({"preset": "custom", "from": DARI, "to": SAMPAI})
+    kn = await engine._src_collections(["collections_amount"], ["sales_person"], None, p, [], sc, [], None)
+    assert kn[(s3["id"],)]["collections_amount"] == uang_insentif
+    # Σ per sales = total fakta (S1 250.000 dari E + S3 170.000), konsisten dengan insentif untuk semua sales
+    semua = {r["key"]: r["uang_masuk"] for r in capaian["rows"]}
+    assert {k[0]: v["collections_amount"] for k, v in kn.items()} == {k: v for k, v in semua.items() if v}
+
+
+# ═══ U8 — galat tanggal berbentuk kode, tanpa izin customer.view → 403 ═════════════════════════════════════════════════
+async def test_PLB11_U8_galat_dan_izin(data, klien, sesi, kepala_admin, akun, peran_tanpa_acuan):
+    r = await klien.get("/api/customer-movement/summary", headers=kepala_admin, params={"date_from": "11/2026"})
+    assert r.status_code == 400 and r.json()["detail"] == {"code": "TANGGAL_TIDAK_SAH",
+                                                          "message": "Tanggal harus berformat TTTT-BB-HH."}
+    r = await klien.get("/api/customer-movement/moves", headers=kepala_admin,
+                        params={"date_from": "2026-11-30", "date_to": "2026-11-01"})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "TANGGAL_TIDAK_SAH"
+    peran = await peran_tanpa_acuan({"sales_force": ["view"]}, label="PLB11 Tanpa Pelanggan")
+    h = await sesi(await akun(peran, entitas=(KSC,)), entitas=KSC)
+    for rute in ("summary", "stores", "moves"):
+        assert (await klien.get(f"/api/customer-movement/{rute}", headers=h)).status_code == 403

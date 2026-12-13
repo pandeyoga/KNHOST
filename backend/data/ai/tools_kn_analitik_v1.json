@@ -447,7 +447,7 @@
  {
   "type": "function",
   "name": "list_records",
-  "description": "Ambil daftar baris rinci (bukan agregat). Kolom sudah dibatasi sesuai hak akses; data pribadi tidak pernah dikirim.",
+  "description": "Ambil daftar baris rinci (bukan agregat). Kolom sudah dibatasi sesuai hak akses; data pribadi tidak pernah dikirim. inactive_customers = toko tanpa belanja yang melewati batas hari PT (pengaturan pelanggan.hari_tanpa_belanja; days kosong = batas PT) dengan kolom Pelanggan, Kota, Sales, Belanja terakhir, Hari tanpa belanja; saringan sales_person = pemegang toko.",
   "strict": true,
   "parameters": {
    "type": "object",
@@ -990,7 +990,7 @@
   "type": "function",
   "name": "propose_action",
   "strict": true,
-  "description": "Siapkan DRAF tindakan yang baru dijalankan setelah pengguna menekan Setujui. draft_po = PO ke supplier (items: product_id + quantity dari forecast/stok; supplier otomatis dari master bila supplier_id null); collection_followup = pengingat tagih ke sales penanggung jawab pelanggan yang piutangnya lewat tempo (customer_ids kosong = semua); customer_followup = tugas follow-up pelanggan tidak aktif ke sales (customer_ids kosong = tidak order > 60 hari). Hanya panggil bila pengguna meminta atau jelas akan terbantu.",
+  "description": "Siapkan DRAF tindakan yang baru dijalankan setelah pengguna menekan Setujui. draft_po = PO ke supplier (items: product_id + quantity dari forecast/stok; supplier otomatis dari master bila supplier_id null); collection_followup = pengingat tagih ke sales penanggung jawab pelanggan yang piutangnya lewat tempo (customer_ids kosong = semua); customer_followup = tugas follow-up toko tanpa belanja ke sales (customer_ids kosong = semua toko yang melewati batas hari tanpa belanja menurut pengaturan PT, pelanggan.hari_tanpa_belanja). Hanya panggil bila pengguna meminta atau jelas akan terbantu.",
   "parameters": {
    "type": "object",
    "additionalProperties": false,

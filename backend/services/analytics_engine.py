@@ -241,15 +241,27 @@ async def _src_targets(metrics, dims, grain, p: Period, filters, sc, w, _s):
 async def _src_collections(metrics, dims, grain, p, filters, sc, w, _s):
     fq = _match_filters("collections", filters, w)
     if "sales_person" in dims or any(f.get("dimension") == "sales_person" for f in filters or []) or sc.sales_only:
-        # PLB-T11 (RP-01) — per sales = menurut ATRIBUSI pesanan (`fact_collections`, satu baris per baris pembayaran ×
-        # sales, Σ = jumlah baris), bukan pemegang toko KINI: pindah toko tidak memindahkan angka bulan lalu. Hanya
-        # uang masuk (`kas`, termasuk pembalik bernilai minus); pemakaian deposit/nota kredit bukan uang masuk.
-        w.append("Uang masuk per sales dihitung dari fakta pencairan menurut sales pesanan (kas masuk ke pesanan), "
-                 "bukan dari pemegang toko saat ini.")
-        pre = [{"$match": {"entity_id": {"$in": sc.entity_ids}, "source_kind": "kas",
-                           "date_wib": {"$gte": p.date_from.isoformat(), "$lte": p.date_to.isoformat()},
-                           **({"sales_id": sc.sales_only} if sc.sales_only else {})}},
-               {"$match": fq}]
+        # PLB-T11 (RP-01, KP-6) — per sales = "capaian penagihan" yang sama dengan layar insentif
+        # (`incentive_achievement._kumpulkan`): baris `fact_collections` (per ATRIBUSI pesanan, bukan pemegang toko kini)
+        # yang jenis uangnya termasuk daftar jenis uang dibayar sales itu pada bulan itu (`komisi_kb0.JenisUangPerSales`:
+        # potret finalisasi atau pengaturan `insentif.jenis_uang_dibayar`). Pembalik bernilai minus dan giro belum cair ikut
+        # terhitung seperti di insentif. Keterbatasan: opsi definisi `isi_pencairan=semua_baris` tidak dipakai di sini.
+        from services.komisi_kb0 import JenisUangPerSales
+        w.append("Uang masuk per sales mengikuti capaian penagihan insentif: menurut sales pesanan, jenis uang dibayar per "
+                 "sales dan bulan, termasuk giro belum cair; bukan dari pemegang toko saat ini.")
+        dasar = {"entity_id": {"$in": sc.entity_ids},
+                 "date_wib": {"$gte": p.date_from.isoformat(), "$lte": p.date_to.isoformat()},
+                 **({"sales_id": sc.sales_only} if sc.sales_only else {})}
+        pembaca: Dict[str, Any] = {}
+        pilihan: List[Dict[str, Any]] = []
+        async for g in db.fact_collections.aggregate([{"$match": dasar}, {"$group": {"_id": {
+                "e": "$entity_id", "s": "$sales_id", "p": "$period"}}}], maxTimeMS=MAX_TIME_MS):
+            e, s, bln = g["_id"]["e"], g["_id"].get("s") or "", g["_id"]["p"]
+            jenis = await pembaca.setdefault(e, JenisUangPerSales(e))(s, bln)
+            pilihan.append({"entity_id": e, "sales_id": s, "period": bln, "source_kind": {"$in": sorted(jenis)}})
+        if not pilihan:
+            return {}
+        pre = [{"$match": {**dasar, "$or": pilihan}}, {"$match": fq}]
         res = await _group("fact_collections", pre, dims, "collections", _grain("$date_wib", grain) if grain else None,
                            {"v": {"$sum": "$amount"}})
         return {k: {"collections_amount": r["v"]} for k, r in res.items()}

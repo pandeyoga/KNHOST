@@ -29,7 +29,8 @@ def _periode(date_from: Optional[str], date_to: Optional[str]):
     try:
         return gerak.periode(date_from, date_to)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc) or "Tanggal periode tidak sah (YYYY-MM-DD).") from None
+        pesan = str(exc) if str(exc).startswith("Tanggal awal") else "Tanggal harus berformat TTTT-BB-HH."
+        raise HTTPException(status_code=400, detail={"code": "TANGGAL_TIDAK_SAH", "message": pesan}) from None
 
 
 @router.get("/summary")
@@ -52,7 +53,8 @@ async def toko(request: Request, entity_id: Optional[str] = None, date_from: Opt
         return await gerak.daftar_toko(pt, date_from=a, date_to=z, sales_id=sid, status=status.strip(),
                                        q=q, page=page, page_size=page_size)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
+        raise HTTPException(status_code=400, detail={"code": "STATUS_TOKO_TIDAK_DIKENAL",
+                                                     "message": "Status toko tidak dikenal."}) from None
 
 
 @router.get("/moves")
