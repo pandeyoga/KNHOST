@@ -27,14 +27,14 @@ export default function VerificationDecisionDialog({ customerId, customerName = 
 
   useEffect(() => {
     let hidup = true;
-    let url = "";
+    let url = "";   // blob URL milik efek ini: dibuat hanya bila komponen masih hidup, direvoke saat bersih-bersih
     (async () => {
       try {
         const m = await bacaVerifikasi(customerId);
         if (hidup) setMeta(m);
         if (m?.has_photo) {
           const blob = await ambilFoto(customerId);
-          if (blob && URL.createObjectURL) { url = URL.createObjectURL(blob); if (hidup) setFoto(url); }
+          if (hidup && blob && URL.createObjectURL) { url = URL.createObjectURL(blob); setFoto(url); }
         }
       } catch (e) { if (hidup) setErr(apiErrorText(e, "Bukti verifikasi belum bisa dimuat.")); }
     })();
@@ -68,6 +68,11 @@ export default function VerificationDecisionDialog({ customerId, customerName = 
     <FormModal open onClose={onClose} size="sm" icon={ShieldCheck} title="Verifikasi toko" subtitle={customerName}
       testId={testId} busy={busy} error={err} footer={footer}>
       <div className="space-y-3">
+        {meta?.pengambil_adalah_anda && (
+          <p role="status" data-testid="verification-self" className="rounded-md bg-kn-warning-soft px-3 py-2 text-fs-12 font-semibold text-kn-warning-text">
+            Foto ini Anda kirim sendiri. Verifikasi perlu diputus orang lain.
+          </p>
+        )}
         {foto && <img src={foto} alt="Foto depan toko" className="max-h-72 w-full rounded-md border border-kn-divider object-contain" />}
         {meta && (
           <div className="space-y-0.5 text-fs-12 text-kn-text-2">

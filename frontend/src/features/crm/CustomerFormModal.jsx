@@ -335,9 +335,11 @@ export default function CustomerFormModal({
     </FormSection>
   );
 
+  // M4 — toko sudah tersimpan (unggah foto gagal): menutup lewat X/backdrop/Esc = tombol "Tutup" (daftar induk disegarkan).
+  const tutupForm = () => (tersimpan ? onSaved?.(tersimpan, false) : onClose?.());
   const submitLabel = isEdit ? "Simpan Perubahan" : "Buat Pelanggan";
   return (<>
-    <FormModal open onClose={onClose} size="md" testId={testId} busy={busy} error={error}
+    <FormModal open onClose={tutupForm} size="md" testId={testId} busy={busy} error={error}
       icon={isEdit ? Edit3 : UserPlus} title={isEdit ? "Ubah Pelanggan" : "Pelanggan Baru"}
       subtitle={isEdit ? "" : "Data lengkap sama dengan Manajemen Pelanggan — bisa langsung dipakai di pesanan."}
       onSubmit={() => submit()}
@@ -349,7 +351,7 @@ export default function CustomerFormModal({
             </p>
           )}
           <button type="button" className="secondary-button" disabled={busy} data-testid={`${testId}-cancel`}
-            onClick={() => !busy && (tersimpan ? onSaved?.(tersimpan, false) : onClose?.())}>{tersimpan ? "Tutup" : "Batal"}</button>
+            onClick={() => !busy && tutupForm()}>{tersimpan ? "Tutup" : "Batal"}</button>
           {fotoKurang && <p className="w-full text-right text-[11px] text-[#6B6B73]" data-testid={`${testId}-foto-wajib`}>Wajib: foto depan toko dan lokasi.</p>}
           <button type="submit" className="primary-button" disabled={busy || fotoKurang} data-testid={submitTestId}>
             {busy ? <Loader2 size={13} className="animate-spin" /> : (isEdit ? <Edit3 size={13} /> : <UserPlus size={13} />)}

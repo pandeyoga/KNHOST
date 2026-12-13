@@ -55,8 +55,8 @@ async def kirim_bukti(customer_id: str, request: Request, file: Optional[UploadF
         lat=lat, lng=lng, accuracy_m=accuracy_m, captured_at=captured_at, actor=actor)
 
 
-async def _toko_terlihat(customer_id: str, request: Request) -> Dict[str, Any]:
-    """Toko + `verification` bila pembaca boleh melihat bukti verifikasinya (foto dan metadata satu aturan): `customer.view`
+async def _toko_terlihat(customer_id: str, request: Request):
+    """(pembaca, toko + `verification`) bila pembaca boleh melihat bukti verifikasinya (foto dan metadata satu aturan): `customer.view`
     + akses toko, atau `customer.verify` + akses PT. Selain itu 403."""
     actor = await require_any_permission(request, [("customer", "view"), ("customer", "verify")])
     from services.customer_service import PENGELOLA, can_access_customer
@@ -70,7 +70,7 @@ async def _toko_terlihat(customer_id: str, request: Request) -> Dict[str, Any]:
         sah = not c.get("entity_id") or ctx.can_access(c["entity_id"])
     if not sah:
         raise HTTPException(status_code=403, detail="Anda tidak berhak melihat foto verifikasi toko ini.")
-    return c
+    return actor, c
 
 
 _METADATA = ("status", "lat", "lng", "accuracy_m", "captured_at", "captured_by_name", "submitted_at", "decided_by_name",
@@ -80,13 +80,16 @@ _METADATA = ("status", "lat", "lng", "accuracy_m", "captured_at", "captured_by_n
 @router.get("/customers/{customer_id}/verification")
 async def baca_verifikasi(customer_id: str, request: Request) -> Dict[str, Any]:
     """Metadata verifikasi untuk dialog keputusan/kartu 360: tanpa `photo.path` (jalur penyimpanan), `has_photo` saja."""
-    v = (await _toko_terlihat(customer_id, request)).get("verification") or {}
-    return {**{k: v.get(k) for k in _METADATA}, "has_photo": bool((v.get("photo") or {}).get("path"))}
+    actor, c = await _toko_terlihat(customer_id, request)
+    v = c.get("verification") or {}
+    # `pengambil_adalah_anda`: kontrol dua orang (pengambil foto tidak memutus fotonya sendiri) — id pengambil tidak dikirim.
+    return {**{k: v.get(k) for k in _METADATA}, "has_photo": bool((v.get("photo") or {}).get("path")),
+            "pengambil_adalah_anda": bool(v.get("captured_by_id")) and v.get("captured_by_id") == actor.get("id")}
 
 
 @router.get("/customers/{customer_id}/verification/photo")
 async def foto_bukti(customer_id: str, request: Request):
-    c = await _toko_terlihat(customer_id, request)
+    _, c = await _toko_terlihat(customer_id, request)
     foto = (c.get("verification") or {}).get("photo") or {}
     if not foto.get("path"):
         raise HTTPException(status_code=404, detail="Toko ini belum punya foto verifikasi.")

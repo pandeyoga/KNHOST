@@ -6,6 +6,10 @@ import { apiErrorText } from "../../../utils/apiError";
 import { kirimBukti } from "./verificationApi";
 
 export const TEKS_LOKASI_DITOLAK = "Lokasi tidak bisa dibaca. Izinkan lokasi untuk browser di pengaturan HP, lalu coba lagi.";
+export const TEKS_LOKASI_TIDAK_ADA = "Lokasi HP belum tersedia. Nyalakan GPS lalu coba lagi.";
+export const TEKS_LOKASI_LAMA = "Lokasi terlalu lama didapat. Coba lagi di tempat terbuka.";
+/** Pesan menurut kode galat geolokasi: 1 izin ditolak · 2 posisi tak tersedia · 3 waktu habis. */
+export const teksGalatLokasi = (e) => (e?.code === 2 ? TEKS_LOKASI_TIDAK_ADA : e?.code === 3 ? TEKS_LOKASI_LAMA : TEKS_LOKASI_DITOLAK);
 export const TEKS_WAJIB_FOTO = "Wajib: foto depan toko dan lokasi.";
 
 /** Bukti sudah lengkap (foto + lokasi) — syarat tombol simpan bila `pelanggan.wajib_foto_lokasi` menyala. */
@@ -53,7 +57,7 @@ export default function VerificationCapture({ value = null, onChange, wajib = fa
           lat: +g.coords.latitude.toFixed(6), lng: +g.coords.longitude.toFixed(6),
           accuracy: g.coords.accuracy == null ? null : +Number(g.coords.accuracy).toFixed(1) });
       },
-      () => { setBaca(false); setLokasiErr(TEKS_LOKASI_DITOLAK); },
+      (e) => { setBaca(false); setLokasiErr(teksGalatLokasi(e)); },
       { enableHighAccuracy: true, timeout: 10000 });
   }
 

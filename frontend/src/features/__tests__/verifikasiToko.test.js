@@ -110,6 +110,16 @@ describe("PLB-T10 — VerificationCapture", () => {
     expect(teks(q("verification-capture"))).toContain("Lokasi tidak bisa dibaca. Izinkan lokasi untuk browser di pengaturan HP, lalu coba lagi.");
   });
 
+  test("posisi tak tersedia (2) dan waktu habis (3) punya pesan sendiri", async () => {
+    gps((ok, gagal) => gagal({ code: 3 }));
+    await mount(<VerificationCapture value={null} onChange={() => {}} />);
+    await pilihFoto(document.body.querySelector('input[type="file"]'));
+    expect(teks(q("verification-capture"))).toContain("Lokasi terlalu lama didapat. Coba lagi di tempat terbuka.");
+    gps((ok, gagal) => gagal({ code: 2 }));
+    await pilihFoto(document.body.querySelector('input[type="file"]'));
+    expect(teks(q("verification-capture"))).toContain("Lokasi HP belum tersedia. Nyalakan GPS lalu coba lagi.");
+  });
+
   test("lokasi terbaca → akurasi tampil, nilai dikirim ke pemanggil dengan opsi GPS akurat", async () => {
     let opsi = null;
     gps((ok, gagal, o) => { opsi = o; ok({ coords: { latitude: -6.9, longitude: 107.6, accuracy: 12.4 } }); });
@@ -146,6 +156,40 @@ describe("PLB-T10 — VerificationDecisionDialog", () => {
     expect(q("verification-reject").disabled).toBe(true);
     await ketik(q("verification-note"), "foto buram");
     expect(q("verification-reject").disabled).toBe(false);
+  });
+
+  test("pengambil foto = pengguna → peringatan tampil, tombol tetap aktif; galat dua orang terbaca jelas", async () => {
+    mockGet.mockImplementation((url) => (String(url).endsWith("/photo")
+      ? Promise.resolve({ data: new Blob(["x"]) }) : Promise.resolve({ data: { ...META, pengambil_adalah_anda: true } })));
+    await mount(dialog());
+    expect(teks(q("verification-self"))).toBe("Foto ini Anda kirim sendiri. Verifikasi perlu diputus orang lain.");
+    expect(q("verification-approve").disabled).toBe(false);
+    mockPost.mockRejectedValueOnce({ response: { status: 403, data: { detail: { code: "KONTROL_DUA_ORANG", message: "Pengirim foto tidak boleh memutus sendiri." } } } });
+    await act(async () => { q("verification-approve").dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await flush();
+    expect(teks(q("verification-decision"))).toContain("Pengirim foto tidak boleh memutus sendiri.");
+    expect(teks(q("verification-decision"))).not.toContain("[object Object]");
+    mockPost.mockRejectedValueOnce({ response: { status: 409, data: { detail: "Putusan harus orang lain." } } });
+    await act(async () => { q("verification-approve").dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await flush();
+    expect(teks(q("verification-decision"))).toContain("Putusan harus orang lain.");
+  });
+
+  test("peringatan tidak tampil bila pengambil orang lain", async () => {
+    muat();
+    await mount(dialog());
+    expect(q("verification-self")).toBeNull();
+  });
+
+  test("blob tidak dibuat bila dialog sudah ditutup sebelum unduhan selesai", async () => {
+    let lepas;
+    mockGet.mockImplementation((url) => (String(url).endsWith("/photo")
+      ? new Promise((r) => { lepas = () => r({ data: new Blob(["x"]) }); }) : Promise.resolve({ data: META })));
+    await mount(dialog());
+    await act(async () => { roots.pop().unmount(); });
+    await act(async () => { lepas(); });
+    await flush();
+    expect(global.URL.createObjectURL).not.toHaveBeenCalled();
   });
 
   test("Terverifikasi mengirim keputusan; 409 basi memanggil onStale", async () => {

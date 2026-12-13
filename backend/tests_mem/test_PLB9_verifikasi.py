@@ -223,6 +223,9 @@ async def test_PLB9_U7_metadata_tanpa_path(klien, db, uji):
     j = r.json()
     assert j["status"] == "menunggu" and j["has_photo"] is True and j["lat"] == -6.9 and j["lng"] == 107.6, j
     assert "photo" not in j and "path" not in str(j) and "captured_by_id" not in j, j
+    assert j["pengambil_adalah_anda"] is True, j   # pemegang = pengirim foto
+    r2 = await klien.get(url, headers=uji["hv"])   # verifikator lain (customer.verify)
+    assert r2.status_code == 200 and r2.json()["pengambil_adalah_anda"] is False, r2.text
     assert (await klien.get(url, headers=uji["h2"])).status_code == 403
 
 
