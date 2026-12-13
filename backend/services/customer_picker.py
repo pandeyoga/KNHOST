@@ -20,7 +20,7 @@ BISA_PILIH = {"milik", "tim", "akses", "umum"}
 _KUNCI = {"lepas": "TOKO_LEPAS", "lain": "TOKO_SALES_LAIN"}
 _MIN_ANGKA_HP = 6
 _PROYEKSI = {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "entity_id": 1, "assigned_sales_id": 1,
-             "assigned_sales_name": 1, "sales_team": 1, "shared_walk_in": 1, "phone": 1, "addresses": 1,
+             "assigned_sales_name": 1, "sales_team": 1, "shared_walk_in": 1, "pic_name": 1, "phone": 1, "addresses": 1,
              "segment": 1, "status": 1, "tax_profile": 1, "verification": 1}
 
 
@@ -112,7 +112,7 @@ def _baris(c: Dict[str, Any], relasi: str, aktivitas: Dict[str, str], pt: Dict[s
              "last_order_at": terakhir, "hari_sejak_belanja": _hari_sejak(terakhir, hari_ini),
              "verification_status": (c.get("verification") or {}).get("status") or "belum"}
     if bisa:
-        baris.update(phone=c.get("phone") or "", addresses=c.get("addresses") or [],
+        baris.update(pic_name=c.get("pic_name") or "", phone=c.get("phone") or "", addresses=c.get("addresses") or [],
                      sales_team=c.get("sales_team") or [], segment=c.get("segment") or "",
                      status=c.get("status") or "", shared_walk_in=bool(c.get("shared_walk_in")),
                      tax_profile={"always_tax_invoice": bool((c.get("tax_profile") or {}).get("always_tax_invoice"))})

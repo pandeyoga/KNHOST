@@ -12,6 +12,7 @@ import KNSelect from "../../components/KNSelect";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import TokoPicker from "../crm/picker/TokoPicker";
+import { useEntityScope } from "../../context/EntityScopeContext";
 import { listColors } from "../rnd/rndApi";
 import { Field, Hint } from "../rnd/RndField";
 import SpecialOrderItemsEditor, { blankItem, itemProblems } from "./SpecialOrderItemsEditor";
@@ -29,6 +30,7 @@ export default function CreateSpecialOrderForm({ token, onCreated, onCancel }) {
     const len = _uomOpts("length");
     return [...len, ..._uomOpts("weight").filter((u) => u.value === "kg")];
   };
+  const { selectedEntity } = useEntityScope() || {};   // PT pesanan (KP-5): pemilih toko mengikutinya
   const [customer, setCustomer] = useState(null);   // PLB-T3 — baris pemilih toko (server)
   const [colors, setColors] = useState([]);
   const [templates, setTemplates] = useState([]);
@@ -98,7 +100,7 @@ export default function CreateSpecialOrderForm({ token, onCreated, onCancel }) {
         <Step n={1} title="Pelanggan & permintaan">
           <div className="grid gap-2.5 sm:grid-cols-2">
             <Field label="Pelanggan *">
-              <TokoPicker testId="od-customer" value={customer}
+              <TokoPicker testId="od-customer" entityId={selectedEntity} value={customer}
                 onPick={(row) => { setCustomer(row); set("customer_id", row.id); }}
                 onClear={() => { setCustomer(null); set("customer_id", ""); }} />
             </Field>

@@ -327,7 +327,7 @@ export default function CheckoutDrawer({
                   {selectedCustomer && (
                     <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
                       <p data-testid="checkout-selected-customer" className="text-[12.5px] font-semibold">{selectedCustomer.name}</p>
-                      <p className="text-[11px] text-[#3C3C43]">{selectedCustomer.pic_name} • {selectedCustomer.phone}</p>
+                      <p className="text-[11px] text-[#3C3C43]">{[selectedCustomer.pic_name, selectedCustomer.phone].filter(Boolean).join(" • ")}</p>
                       <div className="mt-1.5"><StoreCreditBadge customerId={selectedCustomer.id} testId="checkout-store-credit" /></div>
                     </div>
                   )}
