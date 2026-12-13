@@ -385,7 +385,7 @@ async def aging_report(entity_id: Optional[str] = None, sales_id: Optional[str] 
 
     PLG-AKHIR (R-T14d, KP-6) — `sales_id` = bagian sales itu menurut PORSI ATRIBUSI pesanan (pemuat
     `piutang_per_pesanan`, `atribusi_sales.bagian_pesanan`), bukan pemegang toko kini; total & lewat tempo = KPI
-    (`sales_kpi`); berporsi 0 tidak tampil; status kredit & sisa plafon = posisi pelanggan (nilai penuh termuat).
+    (`sales_kpi`); berporsi 0 tidak tampil; PLB-T1 — status kredit & sisa plafon dikosongkan (lihat kartu pelanggan).
     """
     from services import atribusi_sales as _atr
     per = _per(as_of)
@@ -478,12 +478,12 @@ async def aging_report(entity_id: Optional[str] = None, sales_id: Optional[str] 
         st, eff = await _credit_status(cmap.get(row["customer_id"]) or {"id": row["customer_id"]}, from_cents(sisa),
                                        hari, _cfg_entity, kc)
         row["credit_status"] = st
-        row["credit_limit"] = round(float(eff["credit_limit"] or 0), 2)
-        row["limit_source"] = eff["limit_source"]
+        if sales_id:   # PLB-T1 — `penuh` hanya pesanan yang dimuat untuk sales ini: posisi toko ada di kartu pelanggan
+            row.update(credit_status="", credit_note="Lihat kartu pelanggan")
+        row.update(credit_limit=round(float(eff["credit_limit"] or 0), 2), limit_source=eff["limit_source"])
         row["available_credit"] = (round(max(row["credit_limit"] - from_cents(sisa), 0), 2)
-                                   if row["credit_limit"] > 0 else None)
-        # Selisih antara denda ESTIMASI dan denda yang benar-benar sudah jadi dokumen —
-        # inilah "pekerjaan yang belum dilakukan" (belum dibuatkan nota).
+                                   if row["credit_limit"] > 0 and not sales_id else None)
+        # Selisih denda ESTIMASI dan denda yang sudah jadi dokumen = "pekerjaan yang belum dilakukan" (belum dibuatkan nota).
         row["denda_undocumented"] = round(max(row["denda"] - row["penalty_actual"], 0), 2)
         rows.append(row)
     rows.sort(key=lambda r: r["outstanding"], reverse=True)
