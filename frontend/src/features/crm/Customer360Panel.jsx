@@ -32,6 +32,7 @@ import CustomerOrdersShipments from "./CustomerOrdersShipments";   // G4-A — P
 import ReceivePaymentModal, { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
 import LaporBayarDialog from "../orders/payReport/LaporBayarDialog";   // G5-A T7 — Lapor titipan (E6 + B3)
 import { useEntityScope } from "../../context/EntityScopeContext";
+import DormancyBadge from "./dormancy/DormancyBadge";
 import { entityShortById } from "../../utils/entityLabel";
 
 /** MN-T3 — bagian kartu (urutan tampil). `sec` = kunci `sections_allowed` server (izin sumber, K-18).
@@ -195,6 +196,7 @@ export default function Customer360Panel({ customerId, currentUser, salesUsers, 
               <h2 className="truncate" data-testid="customer-360-name">{data.name}</h2>
               <SegmentBadge segment={data.segment} />
               {credit && <CreditStatusPill status={credit.status || "active"} testId="customer-360-credit-status" />}
+              <DormancyBadge customerId={data.id} />
             </div>
             <p className="mt-0.5 text-fs-12 text-kn-text-2">
               {[data.code, data.city].filter(Boolean).join(" · ")}{ptLabel ? ` · PT ${ptLabel}` : ""} · Sales: <b>{data.assigned_sales_name || "—"}</b>

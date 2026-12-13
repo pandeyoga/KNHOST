@@ -188,3 +188,13 @@ class LeadConvert(BaseModel):
     district_code: str = ""
     postal_code: str = ""
     alasan_kembar: str = ""
+
+
+class DormancyDecision(BaseModel):
+    """PLB-T6 — keputusan kasus toko tanpa belanja (`POST /customer-dormancy-cases/{id}/decide`). `to_sales_id` untuk
+    `pindah_sales`/`pindah_pt`, `to_entity_id` hanya untuk `pindah_pt`; `pertahankan`/`lepas` mengabaikannya."""
+    model_config = ConfigDict(extra="forbid")
+    aksi: Literal["pertahankan", "pindah_sales", "pindah_pt", "lepas"]
+    reason: str = ""
+    to_sales_id: str = ""
+    to_entity_id: str = ""

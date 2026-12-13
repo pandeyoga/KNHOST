@@ -24,6 +24,7 @@ import ReleaseToWarehouseDialog from "./ReleaseToWarehouseDialog";
 import OrderPrintModal from "../documents/OrderPrintModal";
 import FulfillmentDecisionDialog from "./FulfillmentDecisionDialog";
 import AssignSalesDialog from "./AssignSalesDialog";
+import DormancyDecisionDialog from "../crm/dormancy/DormancyDecisionDialog";
 import { adminSalesQueues, catatDiingatkan, inPlaceAdminSales, tolakPermintaanInternal } from "./deskRowActions";
 import KeepPendingPanel from "./KeepPendingPanel";
 import CustomerGradeRulesCard from "./CustomerGradeRulesCard";
@@ -63,6 +64,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
   const [releaseRow, setReleaseRow] = useState(null);
   const [printRow, setPrintRow] = useState(null);
   const [assignRow, setAssignRow] = useState(null);
+  const [dormancyRow, setDormancyRow] = useState(null);   // PLB-T6 — keputusan toko tanpa belanja
   // Uji alur A1 (pelatihan 18 Nov) — Pelacak SO & Keep/Pending dimuat sendiri; sesudah aksi meja (periksa & lepas,
   // pemenuhan, lepas tahanan) keduanya ikut dimuat ulang (`trackerTick`), supaya status SO yang baru dilepas tidak basi.
   const [trackerTick, setTrackerTick] = useState(0);
@@ -131,6 +133,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
     if (row.action_kind === "assign_sales") {
       setAssignRow({ id: row.ref_id, name: row.title, entity_id: row.entity_id || "", _qid: qid }); return;
     }
+    if (row.action_kind === "dormancy_decide") { setDormancyRow({ ...row, _qid: qid }); return; }
     if (row.action_kind === "mark_reminded") { aksiLangsung(row, qid, catatDiingatkan); return; }
     if (row.action_kind === "reject_internal") { aksiLangsung(row, qid, tolakPermintaanInternal); return; }
     if (row.action_kind === "verify") { setVerifyRow({ ...row, _qid: qid }); return; }
@@ -202,6 +205,14 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
       {assignRow && (
         <AssignSalesDialog customer={assignRow} onClose={() => setAssignRow(null)}
           onDone={(msg) => { const qid = assignRow._qid; setAssignRow(null); done(msg, qid); }} />
+      )}
+
+      {dormancyRow && (
+        <DormancyDecisionDialog onClose={() => setDormancyRow(null)}
+          kasus={{ id: dormancyRow.ref_id, customer_name: dormancyRow.title, entity_id: dormancyRow.entity_id,
+            owner_sales_id: dormancyRow.sales_id, owner_sales_name: dormancyRow.sales_name,
+            days_without_order: dormancyRow.days_without_order, batas: dormancyRow.batas }}
+          onDone={(msg) => { const qid = dormancyRow._qid; setDormancyRow(null); done(msg, qid); }} />
       )}
 
       {printRow && (

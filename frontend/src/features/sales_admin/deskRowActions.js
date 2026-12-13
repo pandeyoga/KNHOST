@@ -7,7 +7,9 @@
  * dibutuhkan endpoint yang dipanggil dialognya (`SYARAT_AKSI_LAMA`); tanpa izin → `open` berlabel "Buka" (pindah layar),
  * bukan dialog yang berujung 403.
  *
- * Jenis aksi baru: `assign_sales` · `mark_reminded` · `reject_internal` (hanya lewat `_moreActions`) · `view` (pop-up saja).
+ * Jenis aksi baru: `assign_sales` · `mark_reminded` · `reject_internal` (hanya lewat `_moreActions`) · `view` (pop-up saja) ·
+ * `dormancy_decide` (PLB-T6 — keputusan toko tanpa belanja, dialog di tempat; server hanya mengirim baris bila pengguna
+ * memegang `sales_force.assign`, jadi tanpa izin itu antreannya tidak ada).
  * Yang SENGAJA tetap pindah layar: `retur`, `retur_tukar` (proses retur bertahap: penerimaan barang, penyelesaian),
  * `od_*` (catat ACC / kunci harga / siapkan memakai formulir pesanan khusus bertahap), "Tindak" permintaan internal
  * (konversi ke transfer/PO bertahap).
@@ -18,7 +20,7 @@ import { markReminded } from "../crm/collectionMark";
 import { rejectInternalRequest } from "../internal_requests/internalRequestsApi";
 import { inPlaceOf } from "./DeskQueueCard";
 
-export const IN_PLACE_KINDS = ["assign_sales", "mark_reminded", "reject_internal"];
+export const IN_PLACE_KINDS = ["assign_sales", "mark_reminded", "reject_internal", "dormancy_decide"];
 export const inPlaceAdminSales = inPlaceOf(IN_PLACE_KINDS);
 
 const TOLAK = "Tolak";

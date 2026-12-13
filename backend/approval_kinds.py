@@ -56,6 +56,8 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
     "sales_return": _k("Retur penjualan", "Penjualan", "sales_return", ("sales_return.approve",)),
     "sales_return_exception": _k("Pengecualian retur", "Penjualan", "sales_return_exception",
                                  ("sales_return.approve",)),
+    # PLB-T6 — keputusan kasus toko tanpa belanja (dikerjakan di dialog meja Admin Sales; izin pintu = `sales_force.assign`).
+    "customer_dormancy": _k("Keputusan toko tanpa belanja", "Penjualan", "customer_dormancy", ("sales_force.assign",)),
     "amendment": _k("Koreksi & amandemen pesanan", "Penjualan", "amendment", ("finance_amendment.approve",),
                     amount_field="impact.delta"),
     "special_order": _k("Pesanan khusus (PO Custom)", "Penjualan", "special_order", ("order.approve",),

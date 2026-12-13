@@ -89,6 +89,7 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("sales_admin", "siap_cetak_dokumen"): ("harga_jual",),
     ("sales_admin", "jatuh_tempo"): ("harga_jual", "piutang"),   # sisa tagihan per pesanan (M36 d)
     ("sales_admin", "pelanggan_tanpa_sales"): None,              # qty
+    ("sales_admin", "toko_tanpa_belanja"): None,                 # qty (PLB-T6)
     ("sales_admin", "retur"): ("harga_jual",),
     ("sales_admin", "retur_tukar"): ("harga_jual",),
     ("sales_admin", "permintaan_internal"): ("harga_jual",),     # nilai pesanan asal permintaan
@@ -581,6 +582,7 @@ JALUR: List[Tuple[str, str]] = [
 #: Antrean Pusat Persetujuan (`approval_backlog_service.QUEUES`, kunci) → kelompok nilai barisnya · `None` = tanpa
 #: nominal. Kunci baru wajib diklasifikasi (uji T6).
 PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
+    "customer_dormancy": None,   # PLB-T6 — kasus toko tanpa belanja, tanpa nominal
     "sales_order": ("harga_jual",), "so_cancel": ("harga_jual",), "price": ("harga_jual",),
     "sales_return": ("harga_jual",), "special_order": ("harga_jual",), "so_verify": ("harga_jual",),
     "payment_variance": ("harga_jual", "piutang"), "credit_override": ("harga_jual", "piutang"),

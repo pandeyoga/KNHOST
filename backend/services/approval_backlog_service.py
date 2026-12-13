@@ -274,6 +274,9 @@ QUEUES: List[tuple] = [
     # masih menunggu ACC sudah dihitung `sales_return`; retur yang ditolak/batal tidak menunggu siapa pun.
     ("sales_return_exception", "Pengecualian retur menunggu keputusan", "returns", "sales_returns",
      {"exceptions.status": "pending", "status": {"$nin": ["pending_approval", "rejected", "cancelled"]}}),
+    # PLB-T6 — toko tanpa belanja menunggu keputusan manajer (pertahankan/pindah/lepas); dikerjakan di dialog meja Admin Sales.
+    ("customer_dormancy", "Toko tanpa belanja menunggu keputusan", "sales-admin-desk", "customer_dormancy_cases",
+     {"status": "terbuka"}),
 ]
 
 
@@ -463,6 +466,7 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
     # "menunggu 55 hari" (judul "—") → kartu Paling Lama Menunggu & pengingat MANDEK palsu.
     "so_cancel": {"since": ["cancel_request.requested_at", "created_at"], "number": ["number"],
                   "title": ["customer_name"]},
+    "customer_dormancy": {"since": ["created_at"], "number": ["customer_code"], "title": ["customer_name"]},   # PLB-T6
 }
 
 
