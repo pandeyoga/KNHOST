@@ -187,9 +187,11 @@ async def test_PLB9_U6_izin(klien, db, uji):
     assert (await db.customers.find_one({"id": cus["id"]}))["verification"]["status"] == "menunggu"
     # Bawaan: Admin dan Manajer memegang customer.verify (setiap peran pemegang sales_force.assign).
     from permissions_config import DEFAULT_PERMISSIONS
-    for peran in ("admin", "manager"):
+    for peran in ("admin", "manager", "sales_admin"):   # spec §6.7: "Admin Sales / manajer"
         assert "verify" in DEFAULT_PERMISSIONS[peran]["customer"], peran
+    for peran in ("admin", "manager"):
         assert "assign" in DEFAULT_PERMISSIONS[peran]["sales_force"], peran
+    assert "assign" not in DEFAULT_PERMISSIONS["sales_admin"].get("sales_force", [])
     assert "verify" not in DEFAULT_PERMISSIONS["sales"]["customer"]
 
 
@@ -211,7 +213,7 @@ async def test_PLB9_U7_foto_akses(klien, db, uji):
 
 
 # ═══ U8 — antrean ══════════════════════════════════════════════════════════════════════════════════════════════════
-async def test_PLB9_U8_antrean(klien, db, uji):
+async def test_PLB9_U8_antrean(klien, db, uji, akun, sesi):
     from services import approval_backlog_service as abl
     from services import work_desk_service as wds
     cus = await pelanggan(db, nama="Toko Antre U8 PLB9", sales_id=uji["s1"]["id"], ent="ent_kanda")
@@ -226,6 +228,12 @@ async def test_PLB9_U8_antrean(klien, db, uji):
     q = next(x for x in desk["queues"] if x["id"] == "verifikasi_toko")
     assert len(q["rows"]) == 1 and q["rows"][0]["action_kind"] == "verify_decide"
     assert q["rows"][0]["ref_id"] == cus["id"] and q["rows"][0]["entity_id"] == "ent_kanda"
+    # Admin Sales bawaan melihat antrean ini di mejanya (butuh order.confirm + customer.view + customer.verify).
+    sa = await akun("sales_admin", entitas=(KSC,))
+    r = await klien.get("/api/sales-admin/desk", headers=await sesi(sa))
+    assert r.status_code == 200, r.text
+    assert "verifikasi_toko" in [x["id"] for x in r.json()["queues"]]
+    assert "toko_tanpa_belanja" not in [x["id"] for x in r.json()["queues"]]   # tetap butuh sales_force.assign
     from approval_kinds import APPROVAL_KINDS
     assert APPROVAL_KINDS["customer_verification"]["permissions"] == ("customer.verify",)
     # Pembangun baris desk tidak membocorkan foto/lokasi; sesudah diputus antrean kosong.

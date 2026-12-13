@@ -121,9 +121,10 @@ async def test_admin_sales_peran_bawaan_tidak_berubah(klien, sesi, akun, peran):
     mentah = await wds.sales_admin_desk(u, {"entity_id": KSC}, [KSC])
     # PLB-T6/T8 — `toko_tanpa_belanja` (keputusan manajer) dan `permintaan_pegang` butuh `sales_force.assign`: Admin Sales
     # bawaan tidak memegangnya.
-    # PLB-T9 — `verifikasi_toko` butuh `customer.verify` (bawaan Admin/Manajer): Admin Sales dan Finance bawaan tidak memegangnya.
+    # PLB-T9 — `verifikasi_toko` butuh `customer.verify` (bawaan Admin, Manajer, Admin Sales — spec §6.7): hanya Finance tidak
+    # memegangnya.
     ids_mentah = [i for i in _ids(mentah) if (peran != "sales_admin" or i not in ("toko_tanpa_belanja", "permintaan_pegang"))
-                  and (peran not in ("sales_admin", "finance") or i != "verifikasi_toko")]
+                  and (peran != "finance" or i != "verifikasi_toko")]
     assert _ids(r.json()) == ids_mentah
 
 
