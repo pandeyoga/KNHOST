@@ -29,12 +29,13 @@ async def uji(akun, sesi, kepala_admin, peran_tanpa_acuan):
             "hv": await sesi(sv), "ht": await sesi(tv)}
 
 
-async def _kirim(klien, h, cid, *, lat="-6.9", lng="107.6", acc="12.5", isi=JPG, nama="depan.jpg", tipe="image/jpeg"):
+async def _kirim(klien, h, cid, *, lat="-6.9", lng="107.6", acc="12.5", isi=JPG, nama="depan.jpg", tipe="image/jpeg",
+                 tanpa_file=False):
     data = {"captured_at": "2026-12-13T08:00:00+07:00"}
     if lat != "":
         data.update({"lat": lat, "lng": lng, "accuracy_m": acc})
     return await klien.post(f"/api/customers/{cid}/verification", headers=h, data=data,
-                            files={"file": (nama, isi, tipe)})
+                            files=None if tanpa_file else {"file": (nama, isi, tipe)})
 
 
 async def _putus(klien, h, cid, hasil, note="foto sesuai toko"):
@@ -241,3 +242,59 @@ async def test_PLB9_U8_antrean(klien, db, uji, akun, sesi):
     await db.customers.update_one({"id": cus["id"]}, {"$set": {"verification.status": "terverifikasi"}})
     papan = await abl.queue_detail("customer_verification", "ent_kanda", limit=200)
     assert papan["count"] == 0
+
+
+# ═══ U9 — perbaikan putaran 1 (M3, M4, M1, M6) ═════════════════════════════════════════════════════════════════════
+async def test_PLB9_U9_toko_tanpa_tanggal_tidak_terkunci(klien, db, uji):
+    from services.customer_order_guard import periksa_pelanggan_pesanan as periksa
+    s1 = uji["s1"]
+    await _nyalakan(klien, uji["adm"], "pelanggan.verifikasi_sebelum_order", True, dari="2026-01-01")
+    try:
+        lama = await pelanggan(db, nama="Toko Tanpa Tanggal U9 PLB9", sales_id=s1["id"])
+        await db.customers.update_one({"id": lama["id"]}, {"$unset": {"created_at": ""}})
+        c = await db.customers.find_one({"id": lama["id"]}, {"_id": 0})
+        assert "created_at" not in c
+        await periksa(c, s1, KSC)   # tanpa tanggal daftar → tidak terkunci walau pengaturan menyala
+        await periksa({**c, "created_at": "bukan tanggal"}, s1, KSC)   # tak terbaca → tidak terkunci
+        baru = await pelanggan(db, nama="Toko Bertanggal U9 PLB9", sales_id=s1["id"], created_at="2026-12-16")
+        with pytest.raises(HTTPException) as e:
+            await periksa(baru, s1, KSC)   # pembanding: toko bertanggal tetap terkunci
+        assert e.value.detail["code"] == "TOKO_BELUM_TERVERIFIKASI"
+    finally:
+        await _bersihkan(db, "pelanggan.verifikasi_sebelum_order")
+
+
+async def test_PLB9_U9_lokasi_divalidasi(klien, db, uji):
+    cus = await pelanggan(db, nama="Toko Lokasi U9 PLB9", sales_id=uji["s1"]["id"])
+    pesan = "Lokasi dari HP tidak terbaca dengan benar. Coba ambil lokasi lagi."
+    for lat, lng, acc in (("nan", "107.6", "5"), ("-6.9", "inf", "5"), ("91", "107.6", "5"), ("-6.9", "181", "5"),
+                          ("-6.9", "107.6", "-1"), ("abc", "107.6", "5")):
+        r = await _kirim(klien, uji["h1"], cus["id"], lat=lat, lng=lng, acc=acc)
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "LOKASI_TIDAK_SAH", (lat, lng, acc, r.text)
+        assert r.json()["detail"]["message"] == pesan
+    assert not (await db.customers.find_one({"id": cus["id"]})).get("verification")   # tidak ada tulisan
+    import os
+    from services import storage_service as st
+    folder = st.STORAGE_DIR / "kn7" / "customer-verification"
+    sebelum = set(os.listdir(folder)) if folder.exists() else set()
+    await _kirim(klien, uji["h1"], cus["id"], lat="nan")
+    assert (set(os.listdir(folder)) if folder.exists() else set()) == sebelum   # tidak ada objek foto baru
+    r = await _kirim(klien, uji["h1"], cus["id"], lat="90", lng="-180", acc="0")   # batas sah
+    assert r.status_code == 200, r.text
+
+
+async def test_PLB9_U9_foto_wajib_ada(klien, db, uji):
+    cus = await pelanggan(db, nama="Toko Tanpa Foto U9 PLB9", sales_id=uji["s1"]["id"])
+    for kw in ({"tanpa_file": True}, {"isi": b""}):   # tidak ada berkas · berkas 0 byte (pengaturan wajib lokasi mati)
+        r = await _kirim(klien, uji["h1"], cus["id"], **kw)
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "FOTO_LOKASI_WAJIB", (kw, r.text)
+        assert r.json()["detail"]["message"] == PESAN_FOTO
+    assert not (await db.customers.find_one({"id": cus["id"]})).get("verification")
+
+
+async def test_PLB9_U9_ekstensi_dari_tipe(klien, db, uji):
+    cus = await pelanggan(db, nama="Toko Ekstensi U9 PLB9", sales_id=uji["s1"]["id"])
+    r = await _kirim(klien, uji["h1"], cus["id"], nama="x.y/../z", tipe="image/jpeg")
+    assert r.status_code == 200, r.text
+    path = r.json()["verification"]["photo"]["path"]
+    assert path.startswith("kn7/customer-verification/") and path.endswith(".jpg") and path.count("/") == 2, path

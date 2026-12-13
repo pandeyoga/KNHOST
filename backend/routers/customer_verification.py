@@ -7,7 +7,7 @@
 
 Aturan bisnis (akses toko, file, CAS keputusan, kontrol dua orang) ada di `services/customer_verification`; router hanya
 izin + akses PT."""
-from typing import Any, Dict, Literal
+from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -43,13 +43,14 @@ async def _toko(customer_id: str, proyeksi: Dict[str, int]) -> Dict[str, Any]:
 
 
 @router.post("/customers/{customer_id}/verification")
-async def kirim_bukti(customer_id: str, request: Request, file: UploadFile = File(...), lat: str = Form(""),
+async def kirim_bukti(customer_id: str, request: Request, file: Optional[UploadFile] = File(None), lat: str = Form(""),
                       lng: str = Form(""), accuracy_m: str = Form(""), captured_at: str = Form("")) -> Dict[str, Any]:
     actor = await require_permission(request, "customer", "update")
     c = await _toko(customer_id, {"entity_id": 1})
     await _pagar_pt(request, c.get("entity_id") or "")
     return await verifikasi.kirim_bukti(
-        customer_id, data=await file.read(), filename=file.filename or "foto.jpg", content_type=file.content_type or "",
+        customer_id, data=(await file.read()) if file else b"", filename=(file.filename if file else "") or "foto.jpg",
+        content_type=(file.content_type if file else "") or "",
         lat=lat, lng=lng, accuracy_m=accuracy_m, captured_at=captured_at, actor=actor)
 
 

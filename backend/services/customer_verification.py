@@ -11,6 +11,7 @@ mengaktifkannya tidak mengunci toko lama; pesanan lanjutan dan walk-in tidak per
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
@@ -41,25 +42,39 @@ async def wajib_foto_lokasi(entity_id: str) -> bool:
 async def wajib_terverifikasi(customer: Dict[str, Any]) -> bool:
     """Toko ini harus terverifikasi sebelum dipesan? Walk-in → tidak. Selain itu `pelanggan.verifikasi_sebelum_order` PT
     pengelola pada tanggal toko didaftarkan (`tanggal_buku(created_at)`): toko lama tidak terkunci, toko tanpa tanggal
-    daftar dibaca pada hari ini."""
+    daftar (data lama) tidak pernah terkunci."""
     if (customer or {}).get("shared_walk_in"):
         return False
     from services.config_resolver import nilai_pada
     pt = customer.get("entity_id") or ""
-    tanggal = tanggal_buku(customer["created_at"]) if customer.get("created_at") else tanggal_buku()
+    try:   # data lama tanpa tanggal daftar (atau tak terbaca) tidak pernah terkunci
+        tanggal = tanggal_buku(customer["created_at"]) if customer.get("created_at") else ""
+    except Exception:  # noqa: BLE001
+        tanggal = ""
+    if not tanggal:
+        return False
     return bool(await nilai_pada("pelanggan.verifikasi_sebelum_order", {"entity_id": pt}, tanggal))
 
 
-def _angka(nilai: Any, nama: str) -> Optional[float]:
+PESAN_LOKASI = "Lokasi dari HP tidak terbaca dengan benar. Coba ambil lokasi lagi."
+_EKSTENSI = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
+
+
+def _angka(nilai: Any, batas: Optional[float] = None) -> Optional[float]:
+    """Angka hingga terbatas (bukan nan/inf); `batas` = harga mutlak maksimum (lat 90, lng 180); `None` = tanpa batas atas
+    tetapi tidak boleh negatif (akurasi). Salah → 400 `LOKASI_TIDAK_SAH`."""
     if nilai is None or nilai == "":
         return None
     try:
-        return float(nilai)
+        x = float(nilai)
     except (TypeError, ValueError):
-        raise _galat(400, "LOKASI_TIDAK_SAH", f"{nama} harus berupa angka.")
+        raise _galat(400, "LOKASI_TIDAK_SAH", PESAN_LOKASI)
+    if not math.isfinite(x) or (abs(x) > batas if batas is not None else x < 0):
+        raise _galat(400, "LOKASI_TIDAK_SAH", PESAN_LOKASI)
+    return x
 
 
-async def kirim_bukti(customer_id: str, *, data: bytes, filename: str, content_type: str, lat: Optional[float],
+async def kirim_bukti(customer_id: str, *, data: Optional[bytes], filename: str, content_type: str, lat: Optional[float],
                       lng: Optional[float], accuracy_m: Optional[float], captured_at: str,
                       actor: Dict[str, Any]) -> Dict[str, Any]:
     """Simpan foto + lokasi sebagai `verification` berstatus `menunggu` (isian keputusan lama dikosongkan), beri tahu
@@ -76,17 +91,16 @@ async def kirim_bukti(customer_id: str, *, data: bytes, filename: str, content_t
     if status_verifikasi(c) == "terverifikasi":
         raise _galat(409, "SUDAH_TERVERIFIKASI", "Toko ini sudah terverifikasi.")
     pt = c.get("entity_id") or ""
-    lat, lng, acc = _angka(lat, "Lintang"), _angka(lng, "Bujur"), _angka(accuracy_m, "Akurasi lokasi")
-    if await wajib_foto_lokasi(pt) and (lat is None or lng is None):
-        raise _galat(400, "FOTO_LOKASI_WAJIB", PESAN_FOTO)
-    ext = st.ext_of(filename)
+    lat, lng, acc = _angka(lat, 90), _angka(lng, 180), _angka(accuracy_m)   # sebelum foto disimpan
+    if not data or (await wajib_foto_lokasi(pt) and (lat is None or lng is None)):
+        raise _galat(400, "FOTO_LOKASI_WAJIB", PESAN_FOTO)   # tanpa foto verifikasi tidak bermakna
     try:
         ct = st.validate_upload(filename, content_type, len(data), data[:16])
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    if not ct.startswith("image/"):
+    if ct not in _EKSTENSI:
         raise HTTPException(status_code=400, detail="Bukti verifikasi harus berupa foto (JPG, PNG, WEBP, atau GIF).")
-    path = st.build_path(FOLDER_FOTO, ext)
+    path = st.build_path(FOLDER_FOTO, _EKSTENSI[ct])   # ekstensi dari tipe yang lolos, bukan dari nama berkas
     await st.put_object(path, data, ct)
     ver = {"status": "menunggu",
            "photo": {"id": new_id("cvp"), "path": path, "content_type": ct, "size": len(data)},
