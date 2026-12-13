@@ -79,15 +79,21 @@ async def ajukan(customer_id: str, reason: str, actor: Dict[str, Any]) -> Dict[s
            "requested_by_id": actor["id"], "requested_by_name": actor.get("name") or "", "reason": reason,
            "status": "diajukan", "decided_by_id": "", "decided_by_name": "", "decided_at": None, "decision_reason": "",
            "created_at": now_iso()}
+    from indexes import is_duplicate_on
     ada = await db[COLL].find_one({"customer_id": customer_id, "status": "diajukan"}, {"_id": 0})
-    if not ada:
+    for _ in range(2):   # sisip; bentrok lalu lawan keburu diputus -> sisip sekali lagi; notifikasi hanya bila tersimpan
+        if ada:
+            break
         try:
             await db[COLL].insert_one(dict(doc))
+            break
         except DuplicateKeyError as exc:   # balapan: indeks unik sebagian `uq_claim_open` yang memutus
-            from indexes import is_duplicate_on
             if not is_duplicate_on(exc, "customer_id"):
                 raise
             ada = await db[COLL].find_one({"customer_id": customer_id, "status": "diajukan"}, {"_id": 0})
+    else:
+        raise _galat(409, "PERMINTAAN_PEGANG_ADA",
+                     "Toko ini sudah diajukan pegang oleh sales lain. Tunggu keputusan Admin Sales.")
     if ada:
         raise _galat(409, "PERMINTAAN_PEGANG_ADA",
                      f"Toko ini sudah diajukan pegang oleh {ada.get('requested_by_name') or 'sales lain'}. "
@@ -115,9 +121,17 @@ async def _beri_tahu_pengaju(r: Dict[str, Any], hasil: str, alasan: str) -> None
 
 async def _kembalikan(req_id: str, dec_at: str) -> None:
     """Aksi gagal → permintaan kembali `diajukan` (CAS pada `decided_at` milik klaim ini)."""
-    await db[COLL].update_one({"id": req_id, "decided_at": dec_at},
-                              {"$set": {"status": "diajukan", "decided_by_id": "", "decided_by_name": "",
-                                        "decided_at": None, "decision_reason": ""}})
+    try:
+        await db[COLL].update_one({"id": req_id, "decided_at": dec_at},
+                                  {"$set": {"status": "diajukan", "decided_by_id": "", "decided_by_name": "",
+                                            "decided_at": None, "decision_reason": ""}})
+    except DuplicateKeyError as exc:   # sales lain sempat mengajukan baru selagi toko masih lepas
+        from indexes import is_duplicate_on
+        if not is_duplicate_on(exc, "customer_id"):
+            raise
+        await db[COLL].update_one({"id": req_id, "decided_at": dec_at},
+                                  {"$set": {"status": "dibatalkan",
+                                            "decision_reason": "Ada permintaan pegang baru untuk toko ini."}})
 
 
 async def _batal_sudah_dipegang(r: Dict[str, Any], dec_at: str) -> HTTPException:
@@ -169,7 +183,7 @@ async def putuskan(req_id: str, *, aksi: str, reason: str, actor: Dict[str, Any]
             if kode != "TOKO_SUDAH_DIPEGANG":
                 await _kembalikan(req_id, dec_at)
             raise
-        except BaseException:
+        except Exception:
             await _kembalikan(req_id, dec_at)
             raise
     hasil = await db[COLL].find_one({"id": req_id}, {"_id": 0})

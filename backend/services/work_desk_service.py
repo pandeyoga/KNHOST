@@ -556,7 +556,10 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "toko_tanpa_belanja", "Toko tanpa belanja — menunggu keputusan",
         "Toko yang lewat batas hari tanpa belanja. Putuskan: pertahankan, pindah sales/PT, atau lepas.",
         await _cdq.baris_toko_tanpa_belanja(scope), action_label="Putuskan", value_kind="qty", value_label="Toko"))
-    queues.append(_queue("permintaan_pegang", "Permintaan pegang toko lepas", "Sales mengajukan diri memegang toko yang belum punya pemegang. Setujui atau tolak.", await _cdq.baris_permintaan_pegang(scope), action_label="Putuskan", value_kind="qty", value_label="Permintaan"))
+    queues.append(_queue(
+        "permintaan_pegang", "Permintaan pegang toko lepas",
+        "Sales mengajukan diri memegang toko yang belum punya pemegang. Setujui atau tolak.",
+        await _cdq.baris_permintaan_pegang(scope), action_label="Putuskan", value_kind="qty", value_label="Permintaan"))
     if perms is not None:
         from services import desk_queue_access as _dqa
         queues = _dqa.saring("sales_admin", queues, perms)

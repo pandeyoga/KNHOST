@@ -197,7 +197,7 @@ async def putuskan(case_id: str, *, aksi: str, reason: str, to_sales_id: str = "
             await pindah_pengelola(k["customer_id"], to_sales_id=to_sales_id, to_entity_id=to_entity_id,
                                    reason=reason, kind=aksi, actor=actor, ref=case_id,
                                    harap_sales_id=k["owner_sales_id"])
-    except BaseException:
+    except Exception:
         await _kembalikan(k, dec)
         raise
     return await db[COLL].find_one({"id": case_id}, {"_id": 0})

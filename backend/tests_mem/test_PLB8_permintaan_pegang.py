@@ -216,3 +216,80 @@ async def test_PLB8_U7_antrean(klien, db, uji):
     assert (b["ref_type"], b["ref_id"], b["title"], b["action"], b["action_kind"]) == (
         "customer_claim_request", rid, "Toko Lepas U7 PLB8", "Putuskan", "claim_decide")
     assert b["entity_id"] == KANDA and b["subtitle"].startswith(f"Diajukan {uji['sk']['name']}")
+
+
+# ═══ U8 — revert aman saat pintu gagal (perbaikan putaran 1, M1) & ajukan bentrok (M2) ═════════════════════════════
+class _KoleksiTabrak:
+    """Pembungkus koleksi: `update_one` yang mengembalikan status `diajukan` bentrok (meniru indeks unik sebagian)."""
+    def __init__(self, asli):
+        self._asli = asli
+
+    def __getattr__(self, nama):
+        return getattr(self._asli, nama)
+
+    async def update_one(self, filt, upd, *a, **kw):
+        from pymongo.errors import DuplicateKeyError
+        if (upd.get("$set") or {}).get("status") == "diajukan":
+            raise DuplicateKeyError("dup", 11000, {"keyPattern": {"customer_id": 1}})
+        return await self._asli.update_one(filt, upd, *a, **kw)
+
+
+class _DbTabrak:
+    def __init__(self, asli):
+        self._asli = asli
+
+    def __getitem__(self, nama):
+        k = self._asli[nama]
+        return _KoleksiTabrak(k) if nama == "customer_claim_requests" else k
+
+    def __getattr__(self, nama):
+        return getattr(self._asli, nama)
+
+
+async def test_PLB8_U8_revert_pintu_gagal(klien, db, uji, monkeypatch):
+    from fastapi import HTTPException
+    from services import customer_claims as klaim
+    from services import customer_ownership as own
+    adm = {"id": "adm_u8", "name": "Adm U8"}
+
+    async def _gagal(customer_id, **kw):
+        raise HTTPException(status_code=400, detail={"code": "SALES_BUKAN_DAFTAR", "message": "bukan daftar"})
+    monkeypatch.setattr(own, "pindah_pengelola", _gagal)
+    # Kasus normal: pintu gagal -> permintaan kembali `diajukan`, galat asli terlempar.
+    cus = await _lepas(db, "Toko Lepas U8a PLB8")
+    rid = (await _ajukan(klien, uji["h1"], cus["id"])).json()["id"]
+    with pytest.raises(HTTPException) as e:
+        await klaim.putuskan(rid, aksi="setujui", reason="keputusan admin uji", actor=adm)
+    assert e.value.detail["code"] == "SALES_BUKAN_DAFTAR"
+    (req,) = await _req(db, cus["id"])
+    assert req["status"] == "diajukan" and req["decided_at"] is None and req["decision_reason"] == ""
+    # Permintaan baru disisip di sela (indeks unik menolak revert): permintaan lama `dibatalkan`, galat asli tetap terlempar.
+    monkeypatch.setattr(klaim, "db", _DbTabrak(klaim.db))
+    with pytest.raises(HTTPException) as e:
+        await klaim.putuskan(rid, aksi="setujui", reason="keputusan admin uji", actor=adm)
+    assert e.value.detail["code"] == "SALES_BUKAN_DAFTAR"
+    (req,) = await _req(db, cus["id"])
+    assert req["status"] == "dibatalkan" and req["decision_reason"] == "Ada permintaan pegang baru untuk toko ini."
+
+
+async def test_PLB8_U9_ajukan_bentrok_lawan_keburu_diputus(klien, db, uji, monkeypatch):
+    from pymongo.errors import DuplicateKeyError
+    from fastapi import HTTPException
+    from services import customer_claims as klaim
+    cus = await _lepas(db, "Toko Lepas U9 PLB8")
+
+    class _Koleksi(_KoleksiTabrak):
+        async def insert_one(self, doc, *a, **kw):   # selalu bentrok, tetapi tak ada permintaan terbuka saat dibaca ulang
+            raise DuplicateKeyError("dup", 11000, {"keyPattern": {"customer_id": 1}})
+
+    class _Db(_DbTabrak):
+        def __getitem__(self, nama):
+            return _Koleksi(self._asli[nama]) if nama == "customer_claim_requests" else self._asli[nama]
+    monkeypatch.setattr(klaim, "db", _Db(klaim.db))
+    with pytest.raises(HTTPException) as e:
+        await klaim.ajukan(cus["id"], "ingin melayani toko ini", uji["s1"])
+    assert e.value.status_code == 409 and e.value.detail["code"] == "PERMINTAAN_PEGANG_ADA"
+    assert await _req(db, cus["id"]) == []
+    adm = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    assert await db.notifications.count_documents({"type": "customer_claim_request", "recipient_user": adm["id"],
+                                                   "title": "Permintaan pegang toko: Toko Lepas U9 PLB8"}) == 0
