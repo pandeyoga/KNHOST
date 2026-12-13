@@ -36,6 +36,8 @@ export const HUB_TABS = {
     { view: "hr-visits",         label: "Kunjungan Sales",       roles: ["admin", "sales", "manager"] },
     // IA 2026-10 (B1) — impor/ekspor massal & nonaktifkan pelanggan (dulu tab di Master Data & Audit).
     { view: "customers-master",  label: "Impor/Ekspor & Status", roles: ["admin"] },
+    // PLB-T12 (spec §6.8) — pergerakan toko per sales: ringkasan, daftar toko, riwayat pindah (+ CSV).
+    { view: "customers-movement", label: "Pergerakan Pelanggan",  roles: ["admin", "sales", "manager"] },
   ],
   "products-pricing": [
     { view: "md-products",       label: "Produk & Varian",       roles: ["admin", "manager", "sales"] },

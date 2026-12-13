@@ -150,7 +150,8 @@
     "update",
     "delete",
     "import",
-    "export"
+    "export",
+    "verify"
    ],
    "data_export": [
     "view",
@@ -568,7 +569,8 @@
     "tagihan_biaya",
     "pengeluaran_kas_kecil",
     "reimbursement",
-    "uang_muka_pemasok_langsung"
+    "uang_muka_pemasok_langsung",
+    "customer_verify"
    ],
    "qc": [
     "view",
@@ -1633,7 +1635,8 @@
     "view",
     "create",
     "update",
-    "export"
+    "export",
+    "verify"
    ],
    "data_export": [
     "view",
@@ -2686,7 +2689,8 @@
    "customer": [
     "view",
     "create",
-    "update"
+    "update",
+    "verify"
    ],
    "data_export": [
     "view",
@@ -4652,6 +4656,9 @@
    "customer"
   ],
   "customers-master": [
+   "customer"
+  ],
+  "customers-movement": [
    "customer"
   ],
   "design-requests": [

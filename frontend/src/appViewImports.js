@@ -15,6 +15,7 @@ export const SalesPortal = lazy(() => import("./features/sales/SalesPortal").the
 export const PriceApprovals = lazy(() => import("./features/sales/PriceApprovals"));
 export const OrdersView = lazy(() => import("./features/orders/OrdersView"));
 export const CrmView = lazy(() => import("./features/crm/CrmView"));
+export const CustomerMovementView = lazy(() => import("./features/crm/movement/CustomerMovementView"));   // PLB-T12
 export const OperationsView = lazy(() => import("./features/wms/OperationsView"));
 // FASE I — SPK Inspeksi & QC sebagai DOKUMEN (`<ENT>/INS-#####`). Layar QC lama di
 // atas tetap ada sebagai antrean karantina; dokumennya hidup di layar ini.

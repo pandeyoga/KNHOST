@@ -21,7 +21,7 @@ import { DocPreviewHost } from "./features/documents/preview/DocPreviewModal";
 import { configDeepLinkTarget } from "./hooks/useDeepLinks";
 
 // ── Lazy views (dipisah per chunk) — daftar di ./appViewImports.js (fase 3 · P1, batas 500 baris) ──
-import { SalesPortal, PriceApprovals, OrdersView, CrmView, OperationsView, QcHubView, InspectionsView,
+import { SalesPortal, PriceApprovals, OrdersView, CrmView, CustomerMovementView, OperationsView, QcHubView, InspectionsView,
   DocumentsView, AdminView, CostingView, ARAgingView, BankAccountsView,
   BankReconciliationView, FinanceCasesView, FixedAssetsView, ProductionView, SchedulerView, ChartOfAccounts,
   GeneralLedger, GroupConsolidationView, FinancialStatementsView, ClosingView, PeriodUnlockView,
@@ -451,6 +451,7 @@ export default function AppViewRouter(props) {
       {activeView === "hr-attendance-setup" && <AttendanceSetupView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "hr-my-profile" && <EmployeeSelfService currentUser={user} />}
       {activeView === "hr-live-tracking" && <LiveTrackingView currentUser={user} selectedEntity={selectedEntity} />}
+      {activeView === "customers-movement" && <CustomerMovementView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "hr-visits" && <VisitsView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "hr-payroll-runs" && <PayrollRunsView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {/* PY-T1 — `hr-payslips` = alias ke Proses Gaji (panel Cari slip terbuka); rute cadangan = layar yang sama. */}

@@ -5,6 +5,7 @@
 export const PAGE_META = {
   // S#094 — nama menu 1–2 kata; istilah teknis/singkatan (POS, CRM, WMS, PO, AP, BOM, R&D) hidup di judul halaman.
   // 23 Okt — 12 kunci ganda dihapus dari blok ini (ESLint no-dupe-keys): entri di bawah yang SELAMA INI berlaku.
+  "customers-movement":   { kicker: "Pelanggan",      title: "Pergerakan Pelanggan" },
   "customers-master":     { kicker: "Pelanggan",      title: "Impor/Ekspor & Status Pelanggan" },
   "permission-matrix":    { kicker: "Pengaturan · Pengguna & Hak Akses", title: "Peran & Hak Akses" },
   "doc-templates-basic":  { kicker: "Pengaturan · Dokumen & Notifikasi", title: "Template Dokumen Dasar" },

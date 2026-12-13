@@ -30,7 +30,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["sample_order"], "nav": ["penjualan", "sample-orders"]},
     {"id": "customer", "group": "Penjualan", "label": "Pelanggan & CRM",
      "description": "Data pelanggan, riwayat, dan kunjungan sales.",
-     "resources": ["customer"], "nav": ["penjualan", "customers-crm", "hr-visits"]},
+     "resources": ["customer"], "nav": ["penjualan", "customers-crm", "hr-visits", "customers-movement"]},
     {"id": "product", "group": "Penjualan", "label": "Produk, Kategori & Satuan",
      "description": "Master produk & varian, kategori, pustaka warna, satuan, dan template dokumen.",
      "resources": ["product", "product_route", "uom", "color", "template"],
