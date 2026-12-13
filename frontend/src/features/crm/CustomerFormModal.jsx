@@ -14,6 +14,8 @@ import { parseDecimal } from "../../utils/decimalInput";
 import { PAYMENT_METHODS as METHODS, LOT_POLICY_OPTIONS, lotPolicyLabel, paymentMethodLabel } from "./crmUtils";
 import CustomerTaxSection, { taxFormFromProfile, taxProfileFromForm, TAX_FORM_BLANK } from "./CustomerTaxSection";
 import CustomerDuplicateDialog, { bacaKembar } from "./CustomerDuplicateDialog";
+import VerificationCapture, { buktiLengkap, useWajibFotoLokasi } from "./verification/VerificationCapture";   // PLB-T10
+import { kirimBukti } from "./verification/verificationApi";
 
 const LOC_KEYS = ["country", "country_code", "province", "province_code", "city", "city_code", "district", "district_code", "postal_code"];
 const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
@@ -85,6 +87,10 @@ export default function CustomerFormModal({
   const awalRef = useRef({});                     // PLG-T4 — isian PATCH awal (pembanding "yang berubah")
   const [kembar, setKembar] = useState(null);     // PLG-T4 — {message, kembar} dari 409 KEMUNGKINAN_KEMBAR
   const [kembarErr, setKembarErr] = useState("");
+  // PLB-T10 — foto depan toko + lokasi (mode buat). `tersimpan` = toko sudah dibuat tetapi unggah foto gagal: simpan
+  // berikutnya hanya mengirim ulang foto (toko tidak dibuat dua kali).
+  const [bukti, setBukti] = useState(null);
+  const [tersimpan, setTersimpan] = useState(null);
 
   function blank() {
     return { name: "", segment: "Retail", assigned_sales_id: "", pic_name: "", phone: "", email: "",
@@ -104,6 +110,8 @@ export default function CustomerFormModal({
     setTried(false);
     setError("");
     setKembar(null);
+    setBukti(null);
+    setTersimpan(null);
     if (editTarget) {
       const pp = editTarget.payment_profile || {};
       const awal = {
@@ -144,6 +152,9 @@ export default function CustomerFormModal({
     })();
     return () => { aktif = false; };
   }, [open, taxEntity]);
+
+  const wajibFoto = useWajibFotoLokasi(taxEntity, open && !isEdit);
+  const fotoKurang = !isEdit && wajibFoto && !buktiLengkap(bukti);
 
   const salesOptions = useMemo(() => [
     { value: "", label: "— Pilih Sales —" },
@@ -214,11 +225,26 @@ export default function CustomerFormModal({
     return r.data;
   }
 
+  // PLB-T10 — sesudah toko dibuat: unggah bukti (bila ada). Gagal → toko TETAP tersimpan; pesan menyebut jalur kirim ulang.
+  async function kirimFoto(cust) {
+    setBusy(true);
+    try {
+      if (bukti?.file) await kirimBukti(cust.id, bukti);
+    } catch (e) {
+      setTersimpan(cust);
+      setError(`Toko ${cust.name || ""} sudah tersimpan, tetapi foto belum terkirim: ${apiErrorText(e, "gagal mengirim foto")} `
+        + "Kirim ulang di sini, atau tutup dan kirim dari kartu toko (tombol Kirim foto toko).");
+      return;
+    } finally { setBusy(false); }
+    await onSaved?.(cust, false);
+  }
+
   // PLG-T4 — `alasan` terisi = simpan ulang dari dialog "mungkin kembar" (`alasan_kembar`).
   async function submit(alasan = "") {
     setTried(true);
     setError("");
-    if (missing.length) return;
+    if (tersimpan) { await kirimFoto(tersimpan); return; }
+    if (missing.length || fotoKurang) return;
     const tErr = customerTeamError(salesTeam);
     if (tErr) { setError(tErr); return; }
     const extra = alasan ? { alasan_kembar: alasan } : {};
@@ -244,7 +270,7 @@ export default function CustomerFormModal({
         };
         const cust = (await axios.post(`${API}/customers`, body)).data;
         setKembar(null);
-        await onSaved?.(cust, false);
+        await kirimFoto(cust);
       }
     } catch (e) {
       const k = bacaKembar(e);   // 409 KEMUNGKINAN_KEMBAR → dialog alasan; KEMBAR_DITOLAK & lainnya = galat biasa
@@ -323,10 +349,11 @@ export default function CustomerFormModal({
             </p>
           )}
           <button type="button" className="secondary-button" disabled={busy} data-testid={`${testId}-cancel`}
-            onClick={() => !busy && onClose?.()}>Batal</button>
-          <button type="submit" className="primary-button" disabled={busy} data-testid={submitTestId}>
+            onClick={() => !busy && (tersimpan ? onSaved?.(tersimpan, false) : onClose?.())}>{tersimpan ? "Tutup" : "Batal"}</button>
+          {fotoKurang && <p className="w-full text-right text-[11px] text-[#6B6B73]" data-testid={`${testId}-foto-wajib`}>Wajib: foto depan toko dan lokasi.</p>}
+          <button type="submit" className="primary-button" disabled={busy || fotoKurang} data-testid={submitTestId}>
             {busy ? <Loader2 size={13} className="animate-spin" /> : (isEdit ? <Edit3 size={13} /> : <UserPlus size={13} />)}
-            {busy ? "Menyimpan..." : submitLabel}
+            {busy ? "Menyimpan..." : (tersimpan ? "Kirim ulang foto" : submitLabel)}
           </button>
         </div>
       )}>
@@ -419,9 +446,16 @@ export default function CustomerFormModal({
       {pos ? [paySection(4), lotSection(5)] : [lotSection(4), paySection(5)]}
       {/* ── 6. Data pajak (TX-T1) ── */}
       <CustomerTaxSection number={6} f={f} set={set} kodePt={kodePt} defaultOpen={!pos && isEdit} />
+      {/* ── 7. Foto depan toko & lokasi (PLB-T10, mode buat) ── */}
+      {!isEdit && (
+        <FormSection number={7} title="Foto depan toko & lokasi" testId="customer-section-foto" required={wajibFoto}
+          subtitle="Dikirim ke Admin Sales untuk verifikasi toko.">
+          <VerificationCapture value={bukti} onChange={setBukti} disabled={busy || !!tersimpan} />
+        </FormSection>
+      )}
     </FormModal>
     {/* PLG-T4 — di luar <form> induk (bukan form di dalam form); tampil di atas form pelanggan. */}
-    <CustomerDuplicateDialog open={!!kembar} message={kembar?.message} kembar={kembar?.kembar || []} busy={busy}
+    <CustomerDuplicateDialog open={!!kembar} message={kembar?.message} kembar={kembar?.kembar || []} entityId={taxEntity} busy={busy}
       error={kembarErr} onCancel={() => !busy && setKembar(null)} onConfirm={(alasan) => submit(alasan)} />
   </>);
 }

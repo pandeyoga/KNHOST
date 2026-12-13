@@ -4,6 +4,7 @@ import useTokoPicker from "./useTokoPicker";
 import ClaimRequestDialog from "../claims/ClaimRequestDialog";
 import { batalkanPermintaan } from "../claims/claimsApi";
 import { apiErrorText } from "../../../utils/apiError";
+import VerificationBadge from "../verification/VerificationBadge";
 
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const tgl = (iso) => { const [y, m, d] = String(iso || "").split("-"); return y && m && d ? `${Number(d)} ${BULAN[Number(m) - 1] || m} ${y}` : ""; };
@@ -23,24 +24,13 @@ export const belanjaTeks = (r) => (r.last_order_at
   ? `Belanja terakhir ${tgl(r.last_order_at)}${r.hari_sejak_belanja == null ? "" : ` (${r.hari_sejak_belanja} hr)`}`
   : "Belum pernah belanja");
 
-const LENCANA = {
-  terverifikasi: ["Terverifikasi", "bg-[#E8F7EE] text-[#1E7B3F]"],
-  menunggu: ["Menunggu verifikasi", "bg-[#FFF4DD] text-[#9A5B00]"],
-  ditolak: ["Ditolak", "bg-[#FDECEA] text-[#B23B14]"],
-};
-/** Lencana verifikasi — satu tempat (Task 10 menggantinya dengan `VerificationBadge`). Status `belum` = tanpa lencana. */
-function Lencana({ status }) {
-  const l = LENCANA[status];
-  return l ? <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${l[1]}`}>{l[0]}</span> : null;
-}
-
 function Baris({ r, testId, onPick, onAjukanPegang, onBatalkan, onTutup }) {
   const pakai = r.bisa_pilih;
   const lepasKunci = !pakai && r.kunci === "TOKO_LEPAS";
   return (
     <li data-testid={`${testId}-row-${r.id}`} className="flex items-center justify-between gap-2 border-b border-[#EFF0F2] px-2.5 py-1.5 last:border-b-0">
       <div className="min-w-0">
-        <p className="truncate text-[12.5px] font-semibold">{r.name}{r.city ? ` · ${r.city}` : ""}<Lencana status={r.verification_status} /></p>
+        <p className="truncate text-[12.5px] font-semibold">{r.name}{r.city ? ` · ${r.city}` : ""}<VerificationBadge status={r.verification_status} testId={`${testId}-badge-${r.id}`} /></p>
         <p className="truncate text-[11px] text-[#6B6B73]">{relasiTeks(r)} · {belanjaTeks(r)}</p>
       </div>
       {pakai && (

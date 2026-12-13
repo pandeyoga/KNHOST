@@ -213,6 +213,19 @@ async def test_PLB9_U7_foto_akses(klien, db, uji):
     assert r.status_code == 404, r.text
 
 
+async def test_PLB9_U7_metadata_tanpa_path(klien, db, uji):
+    """PLB-T10 — `GET .../verification`: pemegang 200, tanpa `photo.path` (jalur berkas); sales lain 403."""
+    cus = await pelanggan(db, nama="Toko Metadata U7 PLB9", sales_id=uji["s1"]["id"])
+    assert (await _kirim(klien, uji["h1"], cus["id"])).status_code == 200
+    url = f"/api/customers/{cus['id']}/verification"
+    r = await klien.get(url, headers=uji["h1"])
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["status"] == "menunggu" and j["has_photo"] is True and j["lat"] == -6.9 and j["lng"] == 107.6, j
+    assert "photo" not in j and "path" not in str(j) and "captured_by_id" not in j, j
+    assert (await klien.get(url, headers=uji["h2"])).status_code == 403
+
+
 # ═══ U8 — antrean ══════════════════════════════════════════════════════════════════════════════════════════════════
 async def test_PLB9_U8_antrean(klien, db, uji, akun, sesi):
     from services import approval_backlog_service as abl

@@ -20,10 +20,10 @@ export function bacaKembar(e) {
  * uang) dan kotak alasan ≥ 5 huruf (dihitung sama dengan server). "Simpan dengan alasan" memanggil `onConfirm(alasan)`;
  * pemanggil menyimpan ulang dengan `alasan_kembar`. `KEMBAR_DITOLAK` TIDAK lewat sini (galat biasa di form).
  *
- * Props: `open` · `message` (kalimat server) · `kembar` (baris `cari_kembar`) · `busy` · `error` · `onCancel` ·
- * `onConfirm(alasan)`.
+ * Props: `open` · `message` (kalimat server) · `kembar` (baris `cari_kembar`) · `entityId` (PT form: baris PT lain mendapat
+ * petunjuk "minta Admin Sales memindahkan PT-nya", spec §6.4) · `busy` · `error` · `onCancel` · `onConfirm(alasan)`.
  */
-export default function CustomerDuplicateDialog({ open, message, kembar = [], busy = false, error = "", onCancel, onConfirm }) {
+export default function CustomerDuplicateDialog({ open, message, kembar = [], entityId = "", busy = false, error = "", onCancel, onConfirm }) {
   const [alasan, setAlasan] = useState("");
   useEffect(() => { if (open) setAlasan(""); }, [open]);
   const cukup = alasanCukup(alasan);
@@ -43,6 +43,11 @@ export default function CustomerDuplicateDialog({ open, message, kembar = [], bu
             <p data-testid={`customer-duplicate-owner-${k.id}`}>
               Terdaftar di {k.entity_name || "PT lain"}, dipegang {k.assigned_sales_name || "belum ada sales"}
             </p>
+            {entityId && k.entity_id && k.entity_id !== entityId && (
+              <p data-testid={`customer-duplicate-xpt-${k.id}`} className="font-semibold text-kn-warning-text">
+                Toko ini sudah ada di {k.entity_name || "PT lain"}. Bila toko yang sama, minta Admin Sales memindahkan PT-nya — jangan buat catatan baru.
+              </p>
+            )}
             <p className="text-fs-12 text-kn-text-2">Sama: {(k.sebab || []).map((s) => SEBAB[s] || s).join(", ")}</p>
           </li>
         ))}

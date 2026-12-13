@@ -2,6 +2,7 @@
 
 * `POST /api/customers/{id}/verification` — kirim foto depan toko + lokasi (multipart: `file`, `lat`, `lng`, `accuracy_m`,
   `captured_at`); izin `customer.update` + akses toko (`can_access_customer(untuk=UBAH)` di layanan).
+* `GET  /api/customers/{id}/verification` — metadata (tanpa jalur berkas) untuk dialog; aturan akses sama dengan foto.
 * `GET  /api/customers/{id}/verification/photo` — foto bukti: `customer.view` + akses toko, atau `customer.verify` + akses PT.
 * `POST /api/customers/{id}/verification/decide` — body `{hasil: terverifikasi|ditolak, note}`; `customer.verify` + akses PT.
 
@@ -54,8 +55,9 @@ async def kirim_bukti(customer_id: str, request: Request, file: Optional[UploadF
         lat=lat, lng=lng, accuracy_m=accuracy_m, captured_at=captured_at, actor=actor)
 
 
-@router.get("/customers/{customer_id}/verification/photo")
-async def foto_bukti(customer_id: str, request: Request):
+async def _toko_terlihat(customer_id: str, request: Request) -> Dict[str, Any]:
+    """Toko + `verification` bila pembaca boleh melihat bukti verifikasinya (foto dan metadata satu aturan): `customer.view`
+    + akses toko, atau `customer.verify` + akses PT. Selain itu 403."""
     actor = await require_any_permission(request, [("customer", "view"), ("customer", "verify")])
     from services.customer_service import PENGELOLA, can_access_customer
     c = await _toko(customer_id, {"id": 1, "entity_id": 1, "assigned_sales_id": 1, "sales_team": 1,
@@ -68,6 +70,23 @@ async def foto_bukti(customer_id: str, request: Request):
         sah = not c.get("entity_id") or ctx.can_access(c["entity_id"])
     if not sah:
         raise HTTPException(status_code=403, detail="Anda tidak berhak melihat foto verifikasi toko ini.")
+    return c
+
+
+_METADATA = ("status", "lat", "lng", "accuracy_m", "captured_at", "captured_by_name", "submitted_at", "decided_by_name",
+             "decided_at", "note")
+
+
+@router.get("/customers/{customer_id}/verification")
+async def baca_verifikasi(customer_id: str, request: Request) -> Dict[str, Any]:
+    """Metadata verifikasi untuk dialog keputusan/kartu 360: tanpa `photo.path` (jalur penyimpanan), `has_photo` saja."""
+    v = (await _toko_terlihat(customer_id, request)).get("verification") or {}
+    return {**{k: v.get(k) for k in _METADATA}, "has_photo": bool((v.get("photo") or {}).get("path"))}
+
+
+@router.get("/customers/{customer_id}/verification/photo")
+async def foto_bukti(customer_id: str, request: Request):
+    c = await _toko_terlihat(customer_id, request)
     foto = (c.get("verification") or {}).get("photo") or {}
     if not foto.get("path"):
         raise HTTPException(status_code=404, detail="Toko ini belum punya foto verifikasi.")

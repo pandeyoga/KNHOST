@@ -22,6 +22,7 @@ import ReleaseToWarehouseDialog from "../../sales_admin/ReleaseToWarehouseDialog
 import AssignSalesDialog from "../../sales_admin/AssignSalesDialog";
 import DormancyDecisionDialog from "../../crm/dormancy/DormancyDecisionDialog";
 import ClaimDecisionDialog from "../../crm/claims/ClaimDecisionDialog";
+import VerificationDecisionDialog from "../../crm/verification/VerificationDecisionDialog";
 import { inPlaceOf } from "../../sales_admin/DeskQueueCard";
 import { adminSalesQueues, catatDiingatkan, inPlaceAdminSales, tolakPermintaanInternal } from "../../sales_admin/deskRowActions";
 import { ageTone, badgeClass, badgeLabel, queueMeta, releaseMessage, releaseOrder, rowLink, salesAdminDesk } from "../../sales_admin/workDeskApi";
@@ -135,6 +136,7 @@ export default function MobileSalesAdminDesk({ selectedEntity, onOpenOrder, onOp
   const [releaseRow, setReleaseRow] = useState(null);
   const [assignRow, setAssignRow] = useState(null);
   const [dormancyRow, setDormancyRow] = useState(null);   // PLB-T6
+  const [verifRow, setVerifRow] = useState(null);   // PLB-T10
   const [claimRow, setClaimRow] = useState(null);   // PLB-T8
 
   const load = useCallback(async () => {
@@ -185,6 +187,7 @@ export default function MobileSalesAdminDesk({ selectedEntity, onOpenOrder, onOp
     if (row.action_kind === "assign_sales") return setAssignRow({ id: row.ref_id, name: row.title, entity_id: row.entity_id || "" });
     if (row.action_kind === "dormancy_decide") return setDormancyRow(row);
     if (row.action_kind === "claim_decide") return setClaimRow(row);
+    if (row.action_kind === "verify_decide") return setVerifRow(row);
     if (row.action_kind === "mark_reminded") return aksiLangsung(row, catatDiingatkan);
     if (row.action_kind === "reject_internal") return aksiLangsung(row, tolakPermintaanInternal);
     if (row.action_kind === "verify") return setVerifyRow(row);
@@ -260,6 +263,11 @@ export default function MobileSalesAdminDesk({ selectedEntity, onOpenOrder, onOp
             reason: claimRow.reason }}
           onStale={() => load()}
           onDone={(msg) => { setClaimRow(null); flash(msg); load(); }} />
+      )}
+      {verifRow && (
+        <VerificationDecisionDialog customerId={verifRow.extra?.customer_id || verifRow.customer_id || verifRow.ref_id}
+          customerName={verifRow.title} onClose={() => setVerifRow(null)} onStale={() => load()}
+          onDone={(msg) => { setVerifRow(null); flash(msg); load(); }} />
       )}
       {releaseRow && (
         <ReleaseToWarehouseDialog

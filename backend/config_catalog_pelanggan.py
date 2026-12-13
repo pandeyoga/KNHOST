@@ -91,6 +91,7 @@ E("pelanggan.hari_pengingat_sebelum", group="penjualan", section="pelanggan", ty
 
 # ── PLB-T9 — verifikasi toko (spec §5.7, §6.7). Pembaca tunggal: `services/customer_verification.py`. ─────────────────
 E("pelanggan.wajib_foto_lokasi", group="penjualan", section="pelanggan", type="bool", default=False,
+  sensitif_baca=False,   # PLB-T10 — form daftar toko (sales tanpa `settings.view`) perlu tahu bila foto + lokasi wajib
   scopes=_GE, permission=("settings", "manage"), bertanggal=False,
   label="Wajib foto toko + lokasi saat daftar",
   help=("Bila menyala, bukti verifikasi toko (foto depan toko dan lokasi HP) tidak bisa dikirim tanpa lokasi, dan form "

@@ -26,6 +26,7 @@ import FulfillmentDecisionDialog from "./FulfillmentDecisionDialog";
 import AssignSalesDialog from "./AssignSalesDialog";
 import DormancyDecisionDialog from "../crm/dormancy/DormancyDecisionDialog";
 import ClaimDecisionDialog from "../crm/claims/ClaimDecisionDialog";
+import VerificationDecisionDialog from "../crm/verification/VerificationDecisionDialog";
 import { adminSalesQueues, catatDiingatkan, inPlaceAdminSales, tolakPermintaanInternal } from "./deskRowActions";
 import KeepPendingPanel from "./KeepPendingPanel";
 import CustomerGradeRulesCard from "./CustomerGradeRulesCard";
@@ -66,6 +67,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
   const [printRow, setPrintRow] = useState(null);
   const [assignRow, setAssignRow] = useState(null);
   const [dormancyRow, setDormancyRow] = useState(null);   // PLB-T6 — keputusan toko tanpa belanja
+  const [verifRow, setVerifRow] = useState(null);   // PLB-T10 — keputusan bukti verifikasi toko
   const [claimRow, setClaimRow] = useState(null);   // PLB-T8 — keputusan permintaan pegang toko lepas
   // Uji alur A1 (pelatihan 18 Nov) — Pelacak SO & Keep/Pending dimuat sendiri; sesudah aksi meja (periksa & lepas,
   // pemenuhan, lepas tahanan) keduanya ikut dimuat ulang (`trackerTick`), supaya status SO yang baru dilepas tidak basi.
@@ -137,6 +139,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
     }
     if (row.action_kind === "dormancy_decide") { setDormancyRow({ ...row, _qid: qid }); return; }
     if (row.action_kind === "claim_decide") { setClaimRow({ ...row, _qid: qid }); return; }
+    if (row.action_kind === "verify_decide") { setVerifRow({ ...row, _qid: qid }); return; }
     if (row.action_kind === "mark_reminded") { aksiLangsung(row, qid, catatDiingatkan); return; }
     if (row.action_kind === "reject_internal") { aksiLangsung(row, qid, tolakPermintaanInternal); return; }
     if (row.action_kind === "verify") { setVerifyRow({ ...row, _qid: qid }); return; }
@@ -224,6 +227,12 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
             reason: claimRow.reason }}
           onStale={() => reloadQueue(claimRow._qid)}
           onDone={(msg) => { const qid = claimRow._qid; setClaimRow(null); done(msg, qid); }} />
+      )}
+
+      {verifRow && (
+        <VerificationDecisionDialog customerId={verifRow.extra?.customer_id || verifRow.customer_id || verifRow.ref_id}
+          customerName={verifRow.title} onClose={() => setVerifRow(null)} onStale={() => reloadQueue(verifRow._qid)}
+          onDone={(msg) => { const qid = verifRow._qid; setVerifRow(null); done(msg, qid); }} />
       )}
 
       {printRow && (
