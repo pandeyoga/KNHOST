@@ -103,6 +103,8 @@ SALES_ADMIN: Dict[str, List[Alternatif]] = {
     "pelanggan_tanpa_sales": semua(_KONFIRMASI, ("customer", "view")),
     # POST /customer-dormancy-cases/{id}/decide — `sales_force.assign` (PLB-T6); pintu meja tetap `order.confirm`
     "toko_tanpa_belanja": semua(_KONFIRMASI, ("sales_force", "assign"), ("customer", "view")),
+    # POST /customer-claims/{id}/decide — `sales_force.assign` (PLB-T8); pintu meja tetap `order.confirm`
+    "permintaan_pegang": semua(_KONFIRMASI, ("sales_force", "assign"), ("customer", "view")),
     # GET /sales-returns/{id} — `sales_return.view`
     "retur": semua(_KONFIRMASI, ("sales_return", "view")),
     "retur_tukar": semua(_KONFIRMASI, ("sales_return", "view")),

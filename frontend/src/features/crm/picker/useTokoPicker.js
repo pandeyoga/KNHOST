@@ -40,5 +40,6 @@ export default function useTokoPicker({ entityId = "", aktif = true, pageSize = 
   }, [aktif, q, muat]);
 
   const muatLagi = useCallback(() => muat(q.trim(), page + 1), [muat, q, page]);
-  return { q, setQ, items, hasMore, loading, error, muatLagi };
+  const muatUlang = useCallback(() => muat(q.trim(), 1), [muat, q]);   // PLB-T8 — sesudah ajukan/batalkan permintaan pegang
+  return { q, setQ, items, hasMore, loading, error, muatLagi, muatUlang };
 }

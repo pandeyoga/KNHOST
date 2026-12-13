@@ -364,6 +364,10 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "customer_dormancy_cases": [     # PLB-T5 — kasus toko tanpa belanja (satu terbuka per toko: REQUIRED_UNIQUE_INDEXES)
         [("entity_id", A), ("status", A), ("created_at", A)],
     ],
+    "customer_claim_requests": [     # PLB-T8 — permintaan pegang toko lepas (satu diajukan per toko: REQUIRED_UNIQUE_INDEXES)
+        [("entity_id", A), ("status", A), ("created_at", A)],
+        [("requested_by_id", A), ("status", A)],
+    ],
     "collection_followups": [        # CR-T5 — antrean "Janji bayar" per PT (status janji dihitung saat dibaca)
         [("entity_id", A), ("outcome", A), ("promise_date", A)],
     ],
@@ -1360,6 +1364,10 @@ REQUIRED_UNIQUE_INDEXES += [
     {"collection": "customer_dormancy_cases", "name": "uq_dormancy_open",
      "label": "satu kasus tanpa belanja terbuka per toko", "keys": [("customer_id", 1)], "partial": {"status": "terbuka"},
      "finder": _finder_dup("customer_dormancy_cases", '{status:"terbuka"}', '"$customer_id"', "$id")},
+    # PLB-T8 — satu permintaan pegang `diajukan` per toko lepas (dua sales berlomba: yang kalah 409 PERMINTAAN_PEGANG_ADA).
+    {"collection": "customer_claim_requests", "name": "uq_claim_open",
+     "label": "satu permintaan pegang terbuka per toko", "keys": [("customer_id", 1)], "partial": {"status": "diajukan"},
+     "finder": _finder_dup("customer_claim_requests", '{status:"diajukan"}', '"$customer_id"', "$id")},
 ]
 
 

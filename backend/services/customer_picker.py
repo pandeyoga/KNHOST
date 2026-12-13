@@ -98,7 +98,7 @@ def _hari_sejak(awal: str, hari_ini: str) -> Optional[int]:
 
 
 def _baris(c: Dict[str, Any], relasi: str, aktivitas: Dict[str, str], pt: Dict[str, str], hari_ini: str,
-           akses_pt: bool = False) -> Dict[str, Any]:
+           akses_pt: bool = False, permintaan: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """SATU tempat membangun baris pemilih (tugas berikutnya menambah field di sini)."""
     terakhir = (aktivitas.get(c["id"]) or {}).get("last_order_at") or ""
     # Toko lepas tetap berlabel `lepas`, tetapi pengguna PT (admin/kasir: `can_access_customer` UBAH) boleh memesannya
@@ -111,12 +111,19 @@ def _baris(c: Dict[str, Any], relasi: str, aktivitas: Dict[str, str], pt: Dict[s
              "relasi": relasi, "bisa_pilih": bisa, "kunci": "" if bisa else _KUNCI.get(relasi, ""),
              "last_order_at": terakhir, "hari_sejak_belanja": _hari_sejak(terakhir, hari_ini),
              "verification_status": (c.get("verification") or {}).get("status") or "belum"}
+    if relasi == "lepas":   # PLB-T8 — permintaan pegang terbuka toko ini (`None` = belum ada → tombol "Ajukan pegang")
+        baris["permintaan_pegang"] = permintaan
     if bisa:
         baris.update(pic_name=c.get("pic_name") or "", phone=c.get("phone") or "", addresses=c.get("addresses") or [],
                      sales_team=c.get("sales_team") or [], segment=c.get("segment") or "",
                      status=c.get("status") or "", shared_walk_in=bool(c.get("shared_walk_in")),
                      tax_profile={"always_tax_invoice": bool((c.get("tax_profile") or {}).get("always_tax_invoice"))})
     return baris
+
+
+def _milik(p: Optional[Dict[str, str]], actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Permintaan pegang terbuka + `milik_anda` (pengajunya aktor ini → layar menampilkan "Batalkan permintaan")."""
+    return {**p, "milik_anda": p["requested_by_id"] == actor.get("id")} if p else None
 
 
 async def cari_toko(actor: Dict[str, Any], entity_ids: List[str], *, q: str = "", page: int = 1,
@@ -151,10 +158,12 @@ async def cari_toko(actor: Dict[str, Any], entity_ids: List[str], *, q: str = ""
         hasil += [(relasi, c) for c in rows]
     aktivitas = await aktivitas_toko([c["id"] for _, c in hasil])
     pt = await _nama_pt_banyak(list({c.get("entity_id") or "" for _, c in hasil} - {""}))
+    from services.customer_claims import permintaan_terbuka
+    permintaan = await permintaan_terbuka(c["id"] for r, c in hasil if r == "lepas")   # satu kueri per halaman
     items = []
     for relasi, c in hasil:
         if relasi in ("akses", "lain"):   # kata akhir: `can_access_customer` (tujuan UBAH, R-T10a)
             relasi = "akses" if await can_access_customer(actor, c, untuk=UBAH) else "lain"
         akses_pt = relasi == "lepas" and await can_access_customer(actor, c, untuk=UBAH)
-        items.append(_baris(c, relasi, aktivitas, pt, hari_ini, akses_pt))
+        items.append(_baris(c, relasi, aktivitas, pt, hari_ini, akses_pt, _milik(permintaan.get(c["id"]), actor)))
     return envelope(items, total, page, page_size)

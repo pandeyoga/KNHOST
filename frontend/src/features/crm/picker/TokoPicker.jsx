@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { Lock, Search, X } from "lucide-react";
 import useTokoPicker from "./useTokoPicker";
+import ClaimRequestDialog from "../claims/ClaimRequestDialog";
+import { batalkanPermintaan } from "../claims/claimsApi";
+import { apiErrorText } from "../../../utils/apiError";
 
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const tgl = (iso) => { const [y, m, d] = String(iso || "").split("-"); return y && m && d ? `${Number(d)} ${BULAN[Number(m) - 1] || m} ${y}` : ""; };
@@ -31,7 +34,7 @@ function Lencana({ status }) {
   return l ? <span className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${l[1]}`}>{l[0]}</span> : null;
 }
 
-function Baris({ r, testId, onPick, onAjukanPegang, onTutup }) {
+function Baris({ r, testId, onPick, onAjukanPegang, onBatalkan, onTutup }) {
   const pakai = r.bisa_pilih;
   const lepasKunci = !pakai && r.kunci === "TOKO_LEPAS";
   return (
@@ -44,9 +47,17 @@ function Baris({ r, testId, onPick, onAjukanPegang, onTutup }) {
         <button type="button" className="primary-button !py-1 text-[11.5px]" data-testid={`${testId}-pick-${r.id}`}
           onClick={() => { onPick?.(r); onTutup(); }}>Pilih</button>
       )}
-      {lepasKunci && onAjukanPegang && (
+      {lepasKunci && !r.permintaan_pegang && (
         <button type="button" className="secondary-button !py-1 text-[11.5px]" data-testid={`${testId}-ajukan-${r.id}`}
           onClick={() => onAjukanPegang(r)}>Ajukan pegang</button>
+      )}
+      {lepasKunci && r.permintaan_pegang && !r.permintaan_pegang.milik_anda && (
+        <button type="button" disabled title={`Diajukan ${r.permintaan_pegang.requested_by_name || "sales lain"}`}
+          className="secondary-button !py-1 text-[11.5px] opacity-60" data-testid={`${testId}-menunggu-${r.id}`}>Menunggu keputusan</button>
+      )}
+      {lepasKunci && r.permintaan_pegang?.milik_anda && (
+        <button type="button" className="secondary-button !py-1 text-[11.5px]" data-testid={`${testId}-batalkan-${r.id}`}
+          onClick={() => onBatalkan(r)}>Batalkan permintaan</button>
       )}
       {!pakai && !lepasKunci && (
         <button type="button" disabled title={pesanTokoSalesLain(r)} className="secondary-button !py-1 text-[11.5px] opacity-60"
@@ -59,13 +70,22 @@ function Baris({ r, testId, onPick, onAjukanPegang, onTutup }) {
 /**
  * PLB-T3 (spec §6.1, §6.4) — pemilih toko dengan pencarian di server. `onPick(row)` hanya untuk baris `bisa_pilih`
  * (baris itu membawa phone/addresses/sales_team/… sehingga checkout tidak perlu daftar pelanggan dasbor).
- * `value` = toko terpilih (objek `{id, name, …}`); `onAjukanPegang(row)` opsional (baris lepas terkunci).
+ * `value` = toko terpilih (objek `{id, name, …}`). Baris lepas terkunci (PLB-T8): `Ajukan pegang` membuka `ClaimRequestDialog`
+ * (bawaan; `onAjukanPegang(row)` opsional menggantinya), `Menunggu keputusan` bila sudah ada permintaan, `Batalkan permintaan`
+ * bila permintaan itu milik pengguna.
  */
 export default function TokoPicker({ entityId = "", value = null, onPick, onClear, onAjukanPegang, compact = false, testId = "toko-picker" }) {
   const [buka, setBuka] = useState(!value);
   useEffect(() => { if (value?.id) setBuka(false); }, [value?.id]);   // nilai tiba dari luar (mis. dimuat terlambat)
-  const { q, setQ, items, hasMore, loading, error, muatLagi } = useTokoPicker({ entityId, aktif: buka });
+  const { q, setQ, items, hasMore, loading, error, muatLagi, muatUlang } = useTokoPicker({ entityId, aktif: buka });
+  const [ajukan, setAjukan] = useState(null);   // toko yang sedang diajukan pegang (dialog bawaan)
+  const [info, setInfo] = useState("");
   const tutup = () => setBuka(false);
+  const batalkan = async (r) => {
+    try { await batalkanPermintaan(r.permintaan_pegang.id); setInfo("Permintaan pegang dibatalkan."); }
+    catch (e) { setInfo(apiErrorText(e, "Permintaan belum bisa dibatalkan.")); }
+    muatUlang();
+  };
   return (
     <div data-testid={testId} className={`relative ${compact ? "text-[12px]" : ""}`}>
       {value && !buka ? (
@@ -86,14 +106,19 @@ export default function TokoPicker({ entityId = "", value = null, onPick, onClea
           </div>
           {error && <p role="alert" className="px-2.5 py-1.5 text-[11.5px] text-[#B23B14]" data-testid={`${testId}-error`}>{error}</p>}
           <ul className="max-h-64 overflow-auto" data-testid={`${testId}-list`}>
-            {items.map((r) => <Baris key={r.id} r={r} testId={testId} onPick={onPick} onAjukanPegang={onAjukanPegang} onTutup={tutup} />)}
+            {items.map((r) => <Baris key={r.id} r={r} testId={testId} onPick={onPick} onAjukanPegang={onAjukanPegang || setAjukan} onBatalkan={batalkan} onTutup={tutup} />)}
           </ul>
           {!loading && !error && items.length === 0 && <p className="px-2.5 py-2 text-[11.5px] text-[#6B6B73]" data-testid={`${testId}-empty`}>Tidak ada toko yang cocok.</p>}
+          {info && <p role="status" className="px-2.5 py-1.5 text-[11.5px] text-[#1E7B3F]" data-testid={`${testId}-info`}>{info}</p>}
           {loading && <p className="px-2.5 py-1.5 text-[11px] text-[#8E8E93]">Memuat…</p>}
           {hasMore && !loading && (
             <button type="button" className="link-button w-full py-1.5 text-[11.5px]" data-testid={`${testId}-more`} onClick={muatLagi}>Muat lagi</button>
           )}
         </div>
+      )}
+      {ajukan && (
+        <ClaimRequestDialog toko={ajukan} testId={`${testId}-claim`} onClose={() => setAjukan(null)}
+          onStale={muatUlang} onDone={(msg) => { setAjukan(null); setInfo(msg); muatUlang(); }} />
       )}
     </div>
   );

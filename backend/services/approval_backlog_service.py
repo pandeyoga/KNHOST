@@ -277,6 +277,9 @@ QUEUES: List[tuple] = [
     # PLB-T6 — toko tanpa belanja menunggu keputusan manajer (pertahankan/pindah/lepas); dikerjakan di dialog meja Admin Sales.
     ("customer_dormancy", "Toko tanpa belanja menunggu keputusan", "sales-admin-desk", "customer_dormancy_cases",
      {"status": "terbuka"}),
+    # PLB-T8 — permintaan pegang toko lepas menunggu keputusan Admin Sales (dialog di meja Admin Sales).
+    ("customer_claim", "Permintaan pegang toko lepas", "sales-admin-desk", "customer_claim_requests",
+     {"status": "diajukan"}),
 ]
 
 
@@ -467,6 +470,7 @@ AGING_META: Dict[str, Dict[str, List[str]]] = {
     "so_cancel": {"since": ["cancel_request.requested_at", "created_at"], "number": ["number"],
                   "title": ["customer_name"]},
     "customer_dormancy": {"since": ["created_at"], "number": ["customer_code"], "title": ["customer_name"]},   # PLB-T6
+    "customer_claim": {"since": ["created_at"], "number": ["requested_by_name"], "title": ["customer_name"]},   # PLB-T8
 }
 
 

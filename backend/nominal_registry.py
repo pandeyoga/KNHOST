@@ -90,6 +90,7 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("sales_admin", "jatuh_tempo"): ("harga_jual", "piutang"),   # sisa tagihan per pesanan (M36 d)
     ("sales_admin", "pelanggan_tanpa_sales"): None,              # qty
     ("sales_admin", "toko_tanpa_belanja"): None,                 # qty (PLB-T6)
+    ("sales_admin", "permintaan_pegang"): None,                  # qty (PLB-T8)
     ("sales_admin", "retur"): ("harga_jual",),
     ("sales_admin", "retur_tukar"): ("harga_jual",),
     ("sales_admin", "permintaan_internal"): ("harga_jual",),     # nilai pesanan asal permintaan
@@ -583,6 +584,7 @@ JALUR: List[Tuple[str, str]] = [
 #: nominal. Kunci baru wajib diklasifikasi (uji T6).
 PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "customer_dormancy": None,   # PLB-T6 — kasus toko tanpa belanja, tanpa nominal
+    "customer_claim": None,      # PLB-T8 — permintaan pegang toko lepas, tanpa nominal
     "sales_order": ("harga_jual",), "so_cancel": ("harga_jual",), "price": ("harga_jual",),
     "sales_return": ("harga_jual",), "special_order": ("harga_jual",), "so_verify": ("harga_jual",),
     "payment_variance": ("harga_jual", "piutang"), "credit_override": ("harga_jual", "piutang"),

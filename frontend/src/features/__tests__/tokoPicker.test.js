@@ -55,7 +55,7 @@ test("baris contoh tampil dengan pemegang, belanja terakhir, tombol, dan lencana
   expect(q("tp-row-c2").textContent).toContain("Terverifikasi");
   expect(q("tp-row-c3").textContent).toContain("Lepas · Belanja terakhir 1 Agu 2026 (132 hr)");
   expect(q("tp-row-c3").textContent).toContain("Menunggu verifikasi");
-  expect(q("tp-ajukan-c3")).toBeNull();                  // tanpa onAjukanPegang: teks Lepas tanpa tombol
+  expect(q("tp-ajukan-c3").textContent).toBe("Ajukan pegang");   // PLB-T8 — baris lepas terkunci membawa tombol bawaan
   expect(q("tp-row-c4").textContent).toContain("Tim Anda · Belum pernah belanja");
   expect(q("tp-row-c4").textContent).toContain("Ditolak");
   expect(q("tp-row-c1").textContent).not.toContain("Terverifikasi");   // status belum = tanpa lencana
@@ -81,7 +81,7 @@ test("baris milik memanggil onPick dengan addresses", async () => {
   expect(onPick.mock.calls[0][0].addresses).toEqual([{ id: "a1", street: "Jl. Satu" }]);
 });
 
-test("baris lepas terkunci: Ajukan pegang hanya bila onAjukanPegang diberikan", async () => {
+test("baris lepas terkunci: onAjukanPegang dari pemanggil menggantikan dialog bawaan", async () => {
   mockGet.mockResolvedValue(envelope(ROWS));
   const onAjukanPegang = jest.fn(); const onPick = jest.fn();
   await mount({ onAjukanPegang, onPick });

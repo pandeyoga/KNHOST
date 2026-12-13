@@ -23,3 +23,20 @@ async def baris_toko_tanpa_belanja(scope: Dict[str, Any]) -> List[Dict[str, Any]
                  extra={"customer_id": k.get("customer_id", ""), "sales_id": k.get("owner_sales_id", ""),
                         "sales_name": k.get("owner_sales_name", ""), "days_without_order": k.get("days_without_order", 0),
                         "batas": k.get("batas", 0)}) for k in rows]
+
+
+async def baris_permintaan_pegang(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Permintaan pegang `diajukan` PT dalam cakupan meja → baris aksi `claim_decide` (dialog setujui/tolak di meja)."""
+    from services import customer_claims as klaim
+    from services.work_desk_service import _age_days, _row
+    saring = {**dict(scope or {}), "status": "diajukan"}
+    rows = await db[klaim.COLL].find(saring, {"_id": 0}).sort("created_at", 1).to_list(LIMIT)
+    return [_row(ref_type="customer_claim_request", ref_id=r["id"], number=r.get("requested_by_name") or "—",
+                 title=r.get("customer_name") or "—",
+                 subtitle=f"Diajukan {r.get('requested_by_name') or '—'} · {r.get('reason') or ''}",
+                 value=1, age_days=_age_days(r.get("created_at")), at=r.get("created_at"),
+                 badge="toko lepas", action="Putuskan", action_kind="claim_decide",
+                 entity_id=r.get("entity_id") or "",
+                 extra={"customer_id": r.get("customer_id", ""), "requested_by_id": r.get("requested_by_id", ""),
+                        "requested_by_name": r.get("requested_by_name", ""), "reason": r.get("reason", "")})
+            for r in rows]

@@ -167,6 +167,8 @@ DOOR_QUEUE: Dict[str, str] = {
         "sales_order",
     # PLB-T6 — keputusan kasus toko tanpa belanja (dialog di meja Admin Sales; antrean Pusat Persetujuan menghitungnya).
     "customer_dormancy.py::/api/customer-dormancy-cases/{case_id}/decide": "customer_dormancy",
+    # PLB-T8 — keputusan permintaan pegang toko lepas (dialog di meja Admin Sales; antrean Pusat Persetujuan menghitungnya).
+    "customer_claims.py::/api/customer-claims/{request_id}/decide": "customer_claim",
     "special_orders.py::/api/special-orders/{order_id}/approve": "special_order",
     "special_orders.py::/api/special-orders/{order_id}/reject": "special_order",
     "transfers.py::/api/transfers/{transfer_id}/approve": "transfer",

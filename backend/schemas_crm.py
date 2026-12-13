@@ -198,3 +198,16 @@ class DormancyDecision(BaseModel):
     reason: str = ""
     to_sales_id: str = ""
     to_entity_id: str = ""
+
+
+class ClaimRequestCreate(BaseModel):
+    """PLB-T8 — `POST /customers/{id}/claim-requests`: alasan ingin memegang toko lepas (≥ 5 huruf diperiksa layanan)."""
+    model_config = ConfigDict(extra="forbid")
+    reason: str = ""
+
+
+class ClaimDecision(BaseModel):
+    """PLB-T8 — `POST /customer-claims/{id}/decide`."""
+    model_config = ConfigDict(extra="forbid")
+    aksi: Literal["setujui", "tolak"]
+    reason: str = ""

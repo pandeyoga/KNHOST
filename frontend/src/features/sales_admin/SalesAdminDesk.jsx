@@ -25,6 +25,7 @@ import OrderPrintModal from "../documents/OrderPrintModal";
 import FulfillmentDecisionDialog from "./FulfillmentDecisionDialog";
 import AssignSalesDialog from "./AssignSalesDialog";
 import DormancyDecisionDialog from "../crm/dormancy/DormancyDecisionDialog";
+import ClaimDecisionDialog from "../crm/claims/ClaimDecisionDialog";
 import { adminSalesQueues, catatDiingatkan, inPlaceAdminSales, tolakPermintaanInternal } from "./deskRowActions";
 import KeepPendingPanel from "./KeepPendingPanel";
 import CustomerGradeRulesCard from "./CustomerGradeRulesCard";
@@ -65,6 +66,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
   const [printRow, setPrintRow] = useState(null);
   const [assignRow, setAssignRow] = useState(null);
   const [dormancyRow, setDormancyRow] = useState(null);   // PLB-T6 — keputusan toko tanpa belanja
+  const [claimRow, setClaimRow] = useState(null);   // PLB-T8 — keputusan permintaan pegang toko lepas
   // Uji alur A1 (pelatihan 18 Nov) — Pelacak SO & Keep/Pending dimuat sendiri; sesudah aksi meja (periksa & lepas,
   // pemenuhan, lepas tahanan) keduanya ikut dimuat ulang (`trackerTick`), supaya status SO yang baru dilepas tidak basi.
   const [trackerTick, setTrackerTick] = useState(0);
@@ -134,6 +136,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
       setAssignRow({ id: row.ref_id, name: row.title, entity_id: row.entity_id || "", _qid: qid }); return;
     }
     if (row.action_kind === "dormancy_decide") { setDormancyRow({ ...row, _qid: qid }); return; }
+    if (row.action_kind === "claim_decide") { setClaimRow({ ...row, _qid: qid }); return; }
     if (row.action_kind === "mark_reminded") { aksiLangsung(row, qid, catatDiingatkan); return; }
     if (row.action_kind === "reject_internal") { aksiLangsung(row, qid, tolakPermintaanInternal); return; }
     if (row.action_kind === "verify") { setVerifyRow({ ...row, _qid: qid }); return; }
@@ -213,6 +216,14 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
             owner_sales_id: dormancyRow.sales_id, owner_sales_name: dormancyRow.sales_name,
             days_without_order: dormancyRow.days_without_order, batas: dormancyRow.batas }}
           onDone={(msg) => { const qid = dormancyRow._qid; setDormancyRow(null); done(msg, qid); }} />
+      )}
+
+      {claimRow && (
+        <ClaimDecisionDialog onClose={() => setClaimRow(null)}
+          permintaan={{ id: claimRow.ref_id, customer_name: claimRow.title, requested_by_name: claimRow.requested_by_name,
+            reason: claimRow.reason }}
+          onStale={() => reloadQueue(claimRow._qid)}
+          onDone={(msg) => { const qid = claimRow._qid; setClaimRow(null); done(msg, qid); }} />
       )}
 
       {printRow && (
