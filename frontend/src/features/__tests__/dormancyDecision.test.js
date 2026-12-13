@@ -149,6 +149,21 @@ test("Lepas: teks dampak, tanpa pilihan tujuan; galat server tampil di dalam pop
   expect(teks(q("dormancy-decision-error"))).toContain("sudah belanja lagi");
 });
 
+test("409 kasus sudah diputus: pesan tampil dan meja diminta memuat ulang", async () => {
+  mockGet.mockImplementation(salesDari);
+  const onStale = jest.fn();
+  for (const kode of ["KASUS_SUDAH_DIPUTUS", "KASUS_TIDAK_BERLAKU", "GANTI_BERSAING"]) {
+    mockPost.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: kode, message: `pesan ${kode}` } } } });
+  }
+  await mount(dialog({ onStale }));
+  await ubah("dormancy-decision-reason", "toko musiman");
+  for (const kode of ["KASUS_SUDAH_DIPUTUS", "KASUS_TIDAK_BERLAKU", "GANTI_BERSAING"]) {
+    await klik("dormancy-decision-submit"); await act(async () => {});
+    expect(teks(q("dormancy-decision-error"))).toContain(`pesan ${kode}`);
+  }
+  expect(onStale).toHaveBeenCalledTimes(3);
+});
+
 test("lencana kartu 360: hanya bila ada kasus terbuka", async () => {
   mockGet.mockResolvedValueOnce({ data: { id: "cdc_1", days_without_order: 62, batas: 60 } });
   await mount(<DormancyBadge customerId="c1" />);

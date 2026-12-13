@@ -134,7 +134,8 @@ async def _pertahankan(k: Dict[str, Any], c: Dict[str, Any], dec: Dict[str, Any]
     from dependencies import audit
     from services.notification_service import create_notification
     sampai = tanggal_tunda(hari_ini, batas)
-    await db.customers.update_one({"id": k["customer_id"]}, {"$set": {"keep_until": sampai, "updated_at": now_iso()}})
+    # `keep_until` ditulis TERAKHIR: audit/notifikasi yang gagal tidak meninggalkan penundaan setengah jadi, sehingga
+    # kasus yang dikembalikan ke `terbuka` bisa diputus ulang (bukan 409 "belanja lagi" palsu).
     await audit(actor.get("name", ""), "customer_dipertahankan", "customer", k["customer_id"],
                 {"keep_until": sampai, "case_id": k["id"], "batas": batas}, reason=dec["reason"],
                 before={"keep_until": c.get("keep_until") or ""})
@@ -144,6 +145,7 @@ async def _pertahankan(k: Dict[str, Any], c: Dict[str, Any], dec: Dict[str, Any]
             body=f"Toko {k['customer_name']} dipertahankan sampai {sampai}.", link="customers-crm",
             entity_id=k["entity_id"], recipient_role="", recipient_user=k["owner_sales_id"],
             ref=f"dormancy-kept:{k['id']}", dedupe_scope="ever")
+    await db.customers.update_one({"id": k["customer_id"]}, {"$set": {"keep_until": sampai, "updated_at": now_iso()}})
 
 
 async def putuskan(case_id: str, *, aksi: str, reason: str, to_sales_id: str = "", to_entity_id: str = "",

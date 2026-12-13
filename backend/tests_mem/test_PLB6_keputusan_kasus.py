@@ -93,6 +93,28 @@ async def test_PLB6_U1_pertahankan(klien, db, uji):
         await _setel(klien, uji["adm"], "pelanggan.tindakan_tanpa_belanja", "laporan", KSC)
 
 
+async def test_PLB6_U1b_pertahankan_gagal_dibalik_utuh(db, uji, monkeypatch):
+    """Audit gagal sesudah klaim: kasus kembali `terbuka`, `keep_until` tidak tertulis, putus ulang berhasil."""
+    import dependencies
+    from services.customer_dormancy_cases import putuskan
+    cus = await _toko(db, "Toko Tahan Gagal PLB6", sales=uji["s1"])
+    kasus = await _buka(db, cus)
+    asli = dependencies.audit
+
+    async def _rusak(*a, **kw):
+        raise RuntimeError("audit rusak")
+    monkeypatch.setattr(dependencies, "audit", _rusak)
+    with pytest.raises(RuntimeError):
+        await putuskan(kasus["id"], aksi="pertahankan", reason="toko musiman", actor=PETUGAS, hari_ini=HARI)
+    k = (await _kasus(db, cus["id"]))[0]
+    assert k["status"] == "terbuka" and k["decision"] is None and k["closed_at"] is None
+    assert not (await db.customers.find_one({"id": cus["id"]}, {"_id": 0})).get("keep_until")
+    monkeypatch.setattr(dependencies, "audit", asli)
+    hasil = await putuskan(kasus["id"], aksi="pertahankan", reason="toko musiman", actor=PETUGAS, hari_ini=HARI)
+    assert hasil["status"] == "dipertahankan"
+    assert (await db.customers.find_one({"id": cus["id"]}, {"_id": 0}))["keep_until"] == "2027-02-09"
+
+
 # ═══ U2 — pindah sales ═════════════════════════════════════════════════════════════════════════════════════════════
 async def test_PLB6_U2_pindah_sales(klien, db, uji):
     s1, s2 = uji["s1"], uji["s2"]

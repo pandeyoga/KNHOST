@@ -552,7 +552,10 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         action_label="Lihat", value_label=TOTAL_LABEL))
 
     from services import customer_desk_queues as _cdq   # PLB-T6 — kasus pelanggan di meja
-    queues.append(_queue("toko_tanpa_belanja", "Toko tanpa belanja — menunggu keputusan", "Toko yang lewat batas hari tanpa belanja. Putuskan: pertahankan, pindah sales/PT, atau lepas.", await _cdq.baris_toko_tanpa_belanja(scope), action_label="Putuskan", value_kind="qty", value_label="Toko"))
+    queues.append(_queue(
+        "toko_tanpa_belanja", "Toko tanpa belanja — menunggu keputusan",
+        "Toko yang lewat batas hari tanpa belanja. Putuskan: pertahankan, pindah sales/PT, atau lepas.",
+        await _cdq.baris_toko_tanpa_belanja(scope), action_label="Putuskan", value_kind="qty", value_label="Toko"))
     if perms is not None:
         from services import desk_queue_access as _dqa
         queues = _dqa.saring("sales_admin", queues, perms)

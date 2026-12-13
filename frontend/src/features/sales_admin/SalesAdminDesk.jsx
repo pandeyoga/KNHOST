@@ -208,7 +208,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
       )}
 
       {dormancyRow && (
-        <DormancyDecisionDialog onClose={() => setDormancyRow(null)}
+        <DormancyDecisionDialog onClose={() => setDormancyRow(null)} onStale={() => reloadQueue(dormancyRow._qid)}
           kasus={{ id: dormancyRow.ref_id, customer_name: dormancyRow.title, entity_id: dormancyRow.entity_id,
             owner_sales_id: dormancyRow.sales_id, owner_sales_name: dormancyRow.sales_name,
             days_without_order: dormancyRow.days_without_order, batas: dormancyRow.batas }}

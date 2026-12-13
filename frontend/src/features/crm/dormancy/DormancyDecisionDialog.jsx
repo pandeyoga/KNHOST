@@ -6,13 +6,15 @@ import SalesTujuanFields from "../SalesTujuanFields";
 import { ALASAN_MIN_HURUF, CONTOH_ALASAN, alasanCukup, hitungHuruf } from "../customerReassign";
 import { AKSI_KASUS, hariIniWib, keepUntil, putuskanKasus, teksDampak } from "./dormancyDecision";
 
+const KODE_BASI = ["KASUS_SUDAH_DIPUTUS", "KASUS_TIDAK_BERLAKU", "GANTI_BERSAING"];
+
 /**
  * DormancyDecisionDialog — manajer memutus satu kasus toko tanpa belanja (PLB-T6, spec §6.5): Pertahankan · Pindah sales ·
  * Pindah PT · Lepas. `kasus` = `{ id, customer_name, entity_id, owner_sales_name, owner_sales_id, days_without_order,
  * batas }`. Alasan wajib ≥ 5 huruf (penghitung); tujuan pindah lewat `SalesTujuanFields`. Galat (mis. 409
- * `KASUS_TIDAK_BERLAKU`) tampil di dalam pop-up; sukses → `onDone(pesan)`. `hariIni` hanya untuk uji.
+ * `KASUS_TIDAK_BERLAKU`) tampil di dalam pop-up; sukses → `onDone(pesan)`. `onStale()` dipanggil pada 409 `KASUS_SUDAH_DIPUTUS`/`KASUS_TIDAK_BERLAKU`/`GANTI_BERSAING` (muat ulang meja). `hariIni` hanya untuk uji.
  */
-export default function DormancyDecisionDialog({ kasus, onClose, onDone, hariIni, testId = "dormancy-decision" }) {
+export default function DormancyDecisionDialog({ kasus, onClose, onDone, onStale, hariIni, testId = "dormancy-decision" }) {
   const [aksi, setAksi] = useState("pertahankan");
   const [tujuan, setTujuan] = useState({ entityId: "", salesId: "", salesName: "" });
   const [reason, setReason] = useState("");
@@ -32,7 +34,11 @@ export default function DormancyDecisionDialog({ kasus, onClose, onDone, hariIni
       await putuskanKasus(kasus.id, { aksi, reason: reason.trim(), to_sales_id: pindah ? tujuan.salesId : "",
         to_entity_id: aksi === "pindah_pt" ? tujuan.entityId : "" });
       onDone?.(`Keputusan untuk ${kasus.customer_name || "toko"} disimpan.`);
-    } catch (e) { setErr(apiErrorText(e, "Keputusan belum tersimpan.")); }
+    } catch (e) {
+      setErr(apiErrorText(e, "Keputusan belum tersimpan."));
+      // Kasus sudah diputus / basi / pemegang bersaing: daftar meja basi → minta pemanggil memuat ulang (baris hilang).
+      if (e?.response?.status === 409 && KODE_BASI.includes(e?.response?.data?.detail?.code)) onStale?.();
+    }
     finally { setBusy(false); }
   };
 
