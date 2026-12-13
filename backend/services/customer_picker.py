@@ -97,16 +97,18 @@ def _hari_sejak(awal: str, hari_ini: str) -> Optional[int]:
     return (date.fromisoformat(hari_ini) - date.fromisoformat(awal)).days
 
 
-def _baris(c: Dict[str, Any], relasi: str, aktivitas: Dict[str, str], pt: Dict[str, str], hari_ini: str
-           ) -> Dict[str, Any]:
+def _baris(c: Dict[str, Any], relasi: str, aktivitas: Dict[str, str], pt: Dict[str, str], hari_ini: str,
+           akses_pt: bool = False) -> Dict[str, Any]:
     """SATU tempat membangun baris pemilih (tugas berikutnya menambah field di sini)."""
     terakhir = (aktivitas.get(c["id"]) or {}).get("last_order_at") or ""
-    bisa = relasi in BISA_PILIH
+    # Toko lepas tetap berlabel `lepas`, tetapi pengguna PT (admin/kasir: `can_access_customer` UBAH) boleh memesannya
+    # — sama dengan penjaga pesanan; hanya sales (cakupan sendiri) terkunci.
+    bisa = relasi in BISA_PILIH or (relasi == "lepas" and akses_pt)
     baris = {"id": c["id"], "name": c.get("name") or "", "code": c.get("code") or "", "city": c.get("city") or "",
              "entity_id": c.get("entity_id") or "", "entity_name": pt.get(c.get("entity_id") or "", ""),
              "assigned_sales_id": c.get("assigned_sales_id") or "",
              "assigned_sales_name": c.get("assigned_sales_name") or "",
-             "relasi": relasi, "bisa_pilih": bisa, "kunci": _KUNCI.get(relasi, ""),
+             "relasi": relasi, "bisa_pilih": bisa, "kunci": "" if bisa else _KUNCI.get(relasi, ""),
              "last_order_at": terakhir, "hari_sejak_belanja": _hari_sejak(terakhir, hari_ini),
              "verification_status": (c.get("verification") or {}).get("status") or "belum"}
     if bisa:
@@ -153,5 +155,6 @@ async def cari_toko(actor: Dict[str, Any], entity_ids: List[str], *, q: str = ""
     for relasi, c in hasil:
         if relasi in ("akses", "lain"):   # kata akhir: `can_access_customer` (tujuan UBAH, R-T10a)
             relasi = "akses" if await can_access_customer(actor, c, untuk=UBAH) else "lain"
-        items.append(_baris(c, relasi, aktivitas, pt, hari_ini))
+        akses_pt = relasi == "lepas" and await can_access_customer(actor, c, untuk=UBAH)
+        items.append(_baris(c, relasi, aktivitas, pt, hari_ini, akses_pt))
     return envelope(items, total, page, page_size)

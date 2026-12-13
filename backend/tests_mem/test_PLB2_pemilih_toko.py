@@ -95,6 +95,10 @@ async def test_PLB2_U2_baris_terkunci_tanpa_detail(db, uji, toko):
     assert (u["relasi"], u["bisa_pilih"], u["kunci"]) == ("umum", True, "")
     adm = {r["id"]: r for r in (await pk.cari_toko(uji["adm"], [KSC], q="PLB2", page_size=200, hari_ini=HARI))["items"]}
     assert (adm[t["sari"]["id"]]["relasi"], adm[t["sari"]["id"]]["bisa_pilih"]) == ("akses", True)
+    # M3: pengguna PT boleh memesan toko lepas (sama dengan penjaga pesanan); sales tetap terkunci
+    ab = adm[t["abadi"]["id"]]
+    assert (ab["relasi"], ab["bisa_pilih"], ab["kunci"]) == ("lepas", True, "") and ab["addresses"]
+    assert "addresses" not in a
 
 
 async def test_PLB2_U3_cari(db, uji, toko):
