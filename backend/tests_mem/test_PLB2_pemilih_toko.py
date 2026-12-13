@@ -81,14 +81,16 @@ async def test_PLB2_U2_baris_terkunci_tanpa_detail(db, uji, toko):
     rows = {r["id"]: r for r in (await pk.cari_toko(uji["s1"], [KSC], q="PLB2", page_size=200, hari_ini=HARI))["items"]}
     m = rows[t["michi"]["id"]]
     assert (m["relasi"], m["bisa_pilih"], m["kunci"]) == ("milik", True, "")
-    assert m["for_order"]["addresses"] and m["for_order"]["phone"] == "6281234567890"
+    assert m["addresses"] and m["phone"] == "6281234567890"
     s = rows[t["sari"]["id"]]
     assert (s["relasi"], s["bisa_pilih"], s["kunci"]) == ("lain", False, "TOKO_SALES_LAIN")
     assert s["assigned_sales_name"] == "Sales S2 PLB2"
-    for k in ("phone", "addresses", "sales_team", "segment", "for_order", "credit_limit", "tax_profile"):
+    assert m["tax_profile"] == {"always_tax_invoice": False} and "for_order" not in m
+    for k in ("phone", "addresses", "sales_team", "segment", "status", "shared_walk_in", "tax_profile",
+              "for_order", "credit_limit"):
         assert k not in s, k
     a = rows[t["abadi"]["id"]]
-    assert (a["relasi"], a["bisa_pilih"], a["kunci"]) == ("lepas", False, "TOKO_LEPAS") and "for_order" not in a
+    assert (a["relasi"], a["bisa_pilih"], a["kunci"]) == ("lepas", False, "TOKO_LEPAS") and not ({"phone", "addresses", "tax_profile"} & set(a))
     u = rows[t["umum"]["id"]]
     assert (u["relasi"], u["bisa_pilih"], u["kunci"]) == ("umum", True, "")
     adm = {r["id"]: r for r in (await pk.cari_toko(uji["adm"], [KSC], q="PLB2", page_size=200, hari_ini=HARI))["items"]}

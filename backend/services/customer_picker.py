@@ -2,7 +2,7 @@
 
 Sales mencari toko dan langsung melihat pemegang + belanja terakhirnya. Toko milik sales lain tetap MUNCUL (baris
 terkunci, supaya sales tahu siapa pemegangnya) tetapi tanpa HP, alamat, tim, segmen, piutang, atau harga: field
-rincian untuk pesanan (`for_order`) hanya dibawa baris yang `bisa_pilih`.
+rincian ringkas untuk checkout (phone, addresses, sales_team, segment, status, shared_walk_in, tax_profile) hanya dibawa baris yang `bisa_pilih`.
 
 Halaman dihitung di server: toko dikelompokkan menurut `relasi` (urutan milik < tim < akses < umum < lepas < lain),
 tiap kelompok dihitung dan dibaca per halaman (skip/limit) — tidak memuat semua toko lalu memotong.
@@ -110,11 +110,10 @@ def _baris(c: Dict[str, Any], relasi: str, aktivitas: Dict[str, str], pt: Dict[s
              "last_order_at": terakhir, "hari_sejak_belanja": _hari_sejak(terakhir, hari_ini),
              "verification_status": (c.get("verification") or {}).get("status") or "belum"}
     if bisa:
-        baris["for_order"] = {"phone": c.get("phone") or "", "addresses": c.get("addresses") or [],
-                              "sales_team": c.get("sales_team") or [], "segment": c.get("segment") or "",
-                              "status": c.get("status") or "", "shared_walk_in": bool(c.get("shared_walk_in")),
-                              "tax_profile": {"always_tax_invoice":
-                                              bool((c.get("tax_profile") or {}).get("always_tax_invoice"))}}
+        baris.update(phone=c.get("phone") or "", addresses=c.get("addresses") or [],
+                     sales_team=c.get("sales_team") or [], segment=c.get("segment") or "",
+                     status=c.get("status") or "", shared_walk_in=bool(c.get("shared_walk_in")),
+                     tax_profile={"always_tax_invoice": bool((c.get("tax_profile") or {}).get("always_tax_invoice"))})
     return baris
 
 
