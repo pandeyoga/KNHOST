@@ -151,22 +151,31 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
                 _col("days_overdue", "Hari terlambat", "count"), _col("outstanding", "Sisa tagihan", "idr")]
         title = "Piutang lewat jatuh tempo" if rt == "overdue_invoices" else "Piutang terbuka"
     elif rt == "inactive_customers":
-        days = int(args.get("days") or 60)
-        cut = (now_wib().date() - timedelta(days=days)).isoformat()
-        # PLG-T7 — "pesanan terakhir" = belanja terakhir toko (`customer_activity.aktivitas_toko`, satu definisi); PT =
-        # PT pengelola toko (`customers.entity_id`); hanya toko aktif, bukan walk-in bersama.
-        cq: Dict[str, Any] = {"entity_id": ents, "status": "active", "shared_walk_in": {"$ne": True}, **_fq("customers")}
-        if sc.sales_only:
-            cq["assigned_sales_id"] = sc.sales_only
-        custs = [c async for c in db.customers.find(cq, {"_id": 0, "id": 1, "name": 1, "city": 1})]
-        from services.customer_activity import aktivitas_toko
-        akt = await aktivitas_toko([c["id"] for c in custs])
-        for c in custs:
-            lo = akt[c["id"]]["last_order_at"]
-            if not lo or lo < cut:
-                rows.append({"customer": c.get("name"), "city": c.get("city") or "", "last_order": lo or "—"})
-        cols = [_txt("customer", "Pelanggan"), _txt("city", "Kota"), _txt("last_order", "Pesanan terakhir")]
-        title = f"Pelanggan tanpa pesanan > {days} hari"
+        # PLB-T11 — SATU hitungan "tanpa belanja" (`customer_dormancy`, lewat `customer_movement.toko_tanpa_belanja`):
+        # `days` kosong = batas hari PT-nya (pengaturan `pelanggan.hari_tanpa_belanja`, patokan = belanja terakhir lintas
+        # PT atau tanggal toko diserahkan, tunda "pertahankan"); `days` diisi = ambang yang diminta. Saringan `sales_person`
+        # = pemegang toko (id atau nama). Hanya toko aktif, bukan walk-in bersama.
+        from services.customer_movement import toko_tanpa_belanja
+        days = int(args.get("days") or 0) or None
+        pegang = {str(v) for f in filters if f.get("dimension") == "sales_person" and f.get("op") != "not_in"
+                  for v in f["values"]}
+        if pegang:
+            used.add("sales_person")
+        cq: Dict[str, Any] = {"entity_id": ents, **_fq("customers")}
+        boleh = None
+        if cq.keys() - {"entity_id"}:   # saringan toko lain (pelanggan, kota, segmen): id toko yang lolos
+            boleh = {c["id"] async for c in db.customers.find(cq, {"_id": 0, "id": 1})}
+        for t in await toko_tanpa_belanja(sc.entity_ids, hari_ini=now_wib().date().isoformat(), days=days,
+                                          sales_id=sc.sales_only or ""):
+            if boleh is not None and t["customer_id"] not in boleh:
+                continue
+            if pegang and not ({t["sales_id"], t["sales_name"]} & pegang):
+                continue
+            rows.append({"customer": t["name"], "city": t["city"], "sales": t["sales_name"] or "—",
+                         "last_order": t["last_order_at"] or "—", "days": t["hari"]})
+        cols = [_txt("customer", "Pelanggan"), _txt("city", "Kota"), _txt("sales", "Sales"),
+                _txt("last_order", "Belanja terakhir"), _col("days", "Hari tanpa belanja", "count")]
+        title = f"Pelanggan tanpa belanja ≥ {days} hari" if days else "Pelanggan tanpa belanja melewati batas hari PT"
     elif rt in ("purchase_orders", "overdue_purchase_orders", "incoming_goods"):
         q = {"entity_id": ents, "status": {"$nin": list(cat.PO_DEAD)}, **_fq("purchase_orders")}
         if rt != "purchase_orders":

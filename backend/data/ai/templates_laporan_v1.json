@@ -764,11 +764,11 @@
         "sales_admin",
         "sales"
       ],
-      "prompt": "Pelanggan mana yang tidak order lebih dari 60 hari?",
+      "prompt": "Toko mana yang sudah melewati batas hari tanpa belanja?",
       "params": [
         {
           "name": "days",
-          "default": 60
+          "default": null
         }
       ],
       "mode": "recipe",

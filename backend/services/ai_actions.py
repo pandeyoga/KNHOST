@@ -128,28 +128,14 @@ async def _reminders(action_type, args, user, sc) -> Dict[str, Any]:
     if action_type == "collection_followup":
         out = await _kartu_tagih(sc, cids)
     else:
-        cq: Dict[str, Any] = {"entity_id": {"$in": sc.entity_ids}}
-        if sc.sales_only:
-            cq["assigned_sales_id"] = sc.sales_only
-        if cids:
-            cq["id"] = {"$in": cids}
-        custs = {c["id"]: c async for c in db.customers.find(cq, {"_id": 0, "id": 1, "name": 1, "assigned_sales_id": 1,
-                                                                 "status": 1, "shared_walk_in": 1})}
-        sales = {u["id"]: u.get("name", "") async for u in db.users.find(
-            {"id": {"$in": [c.get("assigned_sales_id") for c in custs.values() if c.get("assigned_sales_id")]}},
-            {"_id": 0, "id": 1, "name": 1})}
-        days = 60
-        cut = (now_wib().date() - timedelta(days=days)).isoformat()
-        # PLG-T7 — belanja terakhir = satu definisi toko (`customer_activity.aktivitas_toko`).
-        from services.customer_activity import aktivitas_toko
-        akt = await aktivitas_toko(list(custs))
-        for c in custs.values():
-            lo = akt[c["id"]]["last_order_at"]
-            if not cids and (c.get("status") != "active" or c.get("shared_walk_in")):
-                continue   # penyisiran otomatis hanya toko aktif; toko yang diminta eksplisit tetap dimuat
-            if cids or not lo or lo < cut:
-                out.append({"customer_id": c["id"], "customer": c["name"], "sales_id": c.get("assigned_sales_id") or "",
-                            "sales": sales.get(c.get("assigned_sales_id"), ""), "last_order": lo or "—"})
+        # PLB-T11 — SATU hitungan "tanpa belanja" (`customer_dormancy` lewat `customer_movement.toko_tanpa_belanja`):
+        # penyisiran otomatis = toko yang melewati batas hari PT-nya (bukan angka 60 tetap); toko yang diminta
+        # eksplisit (`customer_ids`) tetap dimuat apa adanya.
+        from services.customer_movement import toko_tanpa_belanja
+        for t in (await toko_tanpa_belanja(sc.entity_ids, hari_ini=now_wib().date().isoformat(),
+                                           sales_id=sc.sales_only or "", customer_ids=cids or None))[:50]:
+            out.append({"customer_id": t["customer_id"], "customer": t["name"], "sales_id": t["sales_id"],
+                        "sales": t["sales_name"], "last_order": t["last_order_at"] or "—"})
     if not out:
         raise engine.AnalyticsError("Tidak ada pelanggan yang cocok untuk tindakan ini.")
     return {"reminders": out[:50], "rows": out[:50]}

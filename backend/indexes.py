@@ -360,6 +360,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "customer_owner_history": [      # PLG-T2 — riwayat pemilik toko (satu baris terbuka: REQUIRED_UNIQUE_INDEXES)
         [("customer_id", A), ("valid_from", A)],
         [("sales_id", A), ("terbuka", A)],
+        [("valid_from", A)],         # PLB-T11 — laporan pergerakan: peralihan yang berlaku dalam periode
     ],
     "customer_dormancy_cases": [     # PLB-T5 — kasus toko tanpa belanja (satu terbuka per toko: REQUIRED_UNIQUE_INDEXES)
         [("entity_id", A), ("status", A), ("created_at", A)],

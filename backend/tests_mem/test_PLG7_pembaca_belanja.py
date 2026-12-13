@@ -21,7 +21,7 @@ S: dict = {}
 @pytest.fixture(scope="module")
 async def p(db):
     from services import customer_balance_service as cbs
-    cus = await pelanggan(db, nama="Toko P PLG7")
+    cus = await pelanggan(db, nama="Toko P PLG7", created_at="2026-01-01")   # PLB-T11: patokan tanpa belanja = belanja terakhir
     so = [await pesanan(db, cus, status="confirmed", created_at="2026-10-01", total=100_000),
           await pesanan(db, cus, status="draft", created_at="2026-11-20", total=200_000),
           await pesanan(db, cus, status="cancelled", created_at="2026-11-25", total=300_000),
@@ -106,7 +106,9 @@ async def test_PLG7_U3_ganti_nama_tetap_tergabung(p, db, klien, kepala_admin, mo
 
 async def test_PLG7_U4_merged_tidak_ikut(p, db):
     cus = await pelanggan(db, nama="Toko Merged PLG7", status="merged")
-    aktif = await pelanggan(db, nama="Toko Tanpa Belanja PLG7")
+    # PLB-T11 — "tanpa belanja" dihitung dari patokan (dibuat/diserahkan) bila belum pernah belanja: toko dibuat lama
+    # (2026-01-01) sudah lewat batas, toko yang baru dibuat hari ini belum.
+    aktif = await pelanggan(db, nama="Toko Tanpa Belanja PLG7", created_at="2026-01-01")
     nonaktif = await pelanggan(db, nama="Toko Nonaktif PLG7", status="inactive")
     walk = await pelanggan(db, nama="Walk-in PLG7", shared_walk_in=True)
     hasil = await _inactive(db, 1)

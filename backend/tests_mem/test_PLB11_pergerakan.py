@@ -1,0 +1,251 @@
+"""PLB-T11 — laporan pergerakan pelanggan (ringkasan per sales, daftar toko, riwayat pindah) + Tanya KN diselaraskan.
+Lingkungan B (database tiruan). Hari ini disuntik (`hari_ini` = 2026-12-11; Tanya KN lewat `now_wib` palsu).
+
+Data (PT `ent_ksc`, batas 60 hari bawaan, periode 2026-11-01..2026-11-30). Tanggal `YYYY-MM-DD` di pembantu = pukul 10.00 WIB.
+Nilai pesanan = `grand_total` − `ppn_amount` (ekspresi laporan top pelanggan); pembantu `pesanan` memberi PPN 0, jadi
+Rp1.000.000 = nilai bersih Rp1.000.000.
+
+  Toko  Pemegang & riwayat                    Belanja (atribusi pesanan = pembuat)        Hitungan tangan (hari ini 2026-12-11)
+  A     S1                                    09-01 Rp100.000; 11-05 Rp1.000.000 (S1)     aktif; hari = 11-05 → 12-11 = 25 + 11 = 36
+  B     S1, owner_since 2026-01-01            terakhir 09-15 (S1)                          hari = 15 (Sep) + 31 + 30 + 11 = 87 → tanpa_belanja
+  C     S2                                    pertama 11-20 Rp500.000 (S2)                 baru; hari = 10 + 11 = 21
+  D     S2 lalu lepas 11-10                   —                                            lepas; hari = 20 + 11 = 31 (patokan owner_since 11-10)
+  E     S1 lalu S2 11-15                      terakhir 10-20 (S1), Rp300.000 + bayar       hari = 15 + 11 = 26 (patokan owner_since 11-15) → diam
+                                              Rp250.000 pada 11-20
+
+Ringkasan: S1 {dipegang A,B = 2; belanja A = 1; tanpa B = 1; baru 0; masuk 0; keluar E = 1}.
+           S2 {dipegang C,E = 2; belanja C = 1; tanpa 0; baru C = 1; masuk E = 1; keluar D = 1}. Lepas {dipegang D = 1}.
+"""
+import datetime
+import types
+
+import pytest
+
+from pembantu_plg import pelanggan, pesanan
+
+pytestmark = pytest.mark.anyio
+
+KSC = "ent_ksc"
+HARI = "2026-12-11"
+DARI, SAMPAI = "2026-11-01", "2026-11-30"
+S: dict = {}
+
+
+def _waktu(tgl: str, jam: str = "03:00:00") -> str:
+    return f"{tgl}T{jam}+00:00"
+
+
+def _baris(cus, *, sales, valid_from, valid_to, kind, terbuka=False, ent=KSC, by="Admin Uji", reason="uji"):
+    return {"id": f"coh_plb11_{cus['id']}_{kind}_{valid_from[:10]}", "customer_id": cus["id"], "entity_id": ent,
+            "sales_id": sales["id"] if sales else "", "sales_name": sales["name"] if sales else "",
+            "valid_from": valid_from, "valid_to": valid_to, "terbuka": terbuka, "kind": kind, "reason": reason,
+            "by_id": "adm", "by_name": by, "ref": "", "created_at": valid_from}
+
+
+@pytest.fixture(scope="module")
+async def data(db, akun, kepala_admin):
+    from services import customer_balance_service as cbs
+    await db.customers.delete_many({})   # basis uji bersih: hanya toko A–E di PT ini
+    s1, s2 = await akun("sales", entitas=(KSC,)), await akun("sales", entitas=(KSC,))
+    a1, a2 = [(s1["id"], 1.0)], [(s2["id"], 1.0)]
+    A = await pelanggan(db, nama="Toko Alfa PLB11", sales_id=s1["id"], created_at="2026-08-01",
+                        owner_since=_waktu("2026-08-01"))
+    B = await pelanggan(db, nama="Toko Bravo PLB11", sales_id=s1["id"], created_at="2026-01-01",
+                        owner_since=_waktu("2026-01-01"))
+    C = await pelanggan(db, nama="Toko Citra PLB11", sales_id=s2["id"], created_at="2026-11-18",
+                        owner_since=_waktu("2026-11-18"))
+    D = await pelanggan(db, nama="Toko Delta PLB11", sales_id="", created_at="2026-08-01",
+                        owner_since=_waktu("2026-11-10"))
+    E = await pelanggan(db, nama="Toko Eka PLB11", sales_id=s2["id"], created_at="2026-08-01",
+                        owner_since=_waktu("2026-11-15"))
+    await pesanan(db, A, created_at="2026-09-01", total=100_000, attribution=a1)
+    await pesanan(db, A, created_at="2026-11-05", total=1_000_000, attribution=a1)
+    await pesanan(db, B, created_at="2026-09-15", total=200_000, attribution=a1)
+    await pesanan(db, C, created_at="2026-11-20", total=500_000, attribution=a2)
+    so_e = await pesanan(db, E, created_at="2026-10-20", total=300_000, attribution=a1, payments=[
+        {"id": "pay_plb11_e", "amount": 250_000.0, "date": "2026-11-20", "method": "transfer", "kind": "kas"}])
+    for c in (A, B, C, E):
+        await cbs.refresh(c["id"], KSC)
+    await db.customer_owner_history.insert_many([
+        _baris(A, sales=s1, valid_from=_waktu("2026-08-01"), valid_to=None, kind="buat", terbuka=True),
+        _baris(B, sales=s1, valid_from=_waktu("2026-01-01"), valid_to=None, kind="buat", terbuka=True),
+        _baris(C, sales=s2, valid_from=_waktu("2026-11-18"), valid_to=None, kind="buat", terbuka=True),
+        _baris(D, sales=s2, valid_from=_waktu("2026-08-01"), valid_to=_waktu("2026-11-10"), kind="buat"),
+        _baris(D, sales=None, valid_from=_waktu("2026-11-10"), valid_to=None, kind="lepas", terbuka=True,
+               by="Sistem", reason="tanpa belanja"),
+        _baris(E, sales=s1, valid_from=_waktu("2026-08-01"), valid_to=_waktu("2026-11-15"), kind="buat"),
+        _baris(E, sales=s2, valid_from=_waktu("2026-11-15"), valid_to=None, kind="pindah_sales", terbuka=True,
+               by="Admin Sales", reason="pindah wilayah")])
+    # Uang masuk E (kwitansi posted) + fakta penagihan hasil `incentive_facts` — pemegang E kini S2, pesanan dibuat S1.
+    await db.ar_receipts.insert_one({"id": "rc_plb11_e", "entity_id": KSC, "customer_id": E["id"], "status": "posted",
+                                     "receipt_date": "2026-11-20T03:00:00+00:00", "amount": 250_000.0,
+                                     "customer_name": E["name"], "number": "RC-PLB11-E"})
+    from services import incentive_facts as fk
+    _, koleksi = await fk.rows_for([so_e])
+    assert koleksi, "fakta penagihan pesanan E harus terbentuk"
+    await db.fact_collections.insert_many([dict(r) for r in koleksi])
+    S.update(s1=s1, s2=s2, A=A, B=B, C=C, D=D, E=E,
+             adm=await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0}))
+    return S
+
+
+def _ctx():
+    return types.SimpleNamespace(allowed_entity_ids=[KSC], is_cross_entity=False, can_view_combined=False,
+                                 active_entity_id=KSC, view_all=False)
+
+
+# ═══ U1 — ringkasan per sales ═════════════════════════════════════════════════════════════════════════════════════════
+async def test_PLB11_U1_ringkasan(data):
+    from services import customer_movement as cm
+    baris = await cm.ringkasan([KSC], date_from=DARI, date_to=SAMPAI, hari_ini=HARI)
+    per = {r["sales_id"]: r for r in baris}
+    kolom = ("dipegang", "belanja_periode", "tanpa_belanja", "baru", "pindah_masuk", "pindah_keluar")
+    s1, s2 = data["s1"]["id"], data["s2"]["id"]
+    assert [per[s1][k] for k in kolom] == [2, 1, 1, 0, 0, 1]
+    assert [per[s2][k] for k in kolom] == [2, 1, 0, 1, 1, 1]
+    assert [per[""][k] for k in kolom] == [1, 0, 0, 0, 0, 0] and per[""]["sales_name"] == "Lepas"
+    assert per[s1]["sales_name"] == data["s1"]["name"]
+    assert set(per) == {s1, s2, ""}
+
+
+# ═══ U2 — daftar toko + belanja terakhir sama di semua pembaca ════════════════════════════════════════════════════════
+async def test_PLB11_U2_daftar(data, db, monkeypatch):
+    from services import ai_tools, customer_movement as cm
+    from services.customer_picker import cari_toko
+    from services.customer_service import customer_360
+    hal = await cm.daftar_toko([KSC], date_from=DARI, date_to=SAMPAI, hari_ini=HARI)
+    assert set(hal) == {"items", "total", "page", "page_size", "has_more"} and hal["total"] == 5
+    per = {r["customer_id"]: r for r in hal["items"]}
+    A, B, C, D, E = (data[k] for k in "ABCDE")
+    assert [(per[x["id"]]["status"], per[x["id"]]["nilai_belanja_periode"]) for x in (A, B, C, D, E)] == [
+        ("aktif", 1_000_000), ("tanpa_belanja", 0), ("baru", 500_000), ("lepas", 0), ("diam", 0)]
+    assert [per[x["id"]]["hari_tanpa_belanja"] for x in (A, B, C, D, E)] == [36, 87, 21, 31, 26]
+    assert per[B["id"]]["batas"] == 60 and per[B["id"]]["sales_id"] == data["s1"]["id"]
+    assert per[D["id"]]["sales_id"] == "" and per[D["id"]]["sales_name"] == ""
+    assert [r["customer_id"] for r in hal["items"]][0] == B["id"]   # urutan bawaan: hari tanpa belanja menurun
+    assert set(per[B["id"]]) >= {"customer_id", "name", "code", "city", "entity_id", "entity_name", "sales_id",
+                                 "sales_name", "last_order_at", "hari_tanpa_belanja", "batas", "nilai_belanja_periode",
+                                 "status", "kasus_status"}
+    saring = await cm.daftar_toko([KSC], date_from=DARI, date_to=SAMPAI, status="tanpa_belanja", hari_ini=HARI)
+    assert [r["customer_id"] for r in saring["items"]] == [B["id"]] and saring["total"] == 1
+    cari = await cm.daftar_toko([KSC], date_from=DARI, date_to=SAMPAI, q="Citra", hari_ini=HARI)
+    assert [r["customer_id"] for r in cari["items"]] == [C["id"]]
+    s2 = await cm.daftar_toko([KSC], date_from=DARI, date_to=SAMPAI, sales_id=data["s2"]["id"], hari_ini=HARI)
+    assert {r["customer_id"] for r in s2["items"]} == {C["id"], E["id"]}
+    h2 = await cm.daftar_toko([KSC], date_from=DARI, date_to=SAMPAI, page=2, page_size=2, hari_ini=HARI)
+    assert (len(h2["items"]), h2["total"], h2["has_more"]) == (2, 5, True)
+    # belanja terakhir B (2026-09-15) sama di daftar toko, pemilih toko, kartu 360, dan Tanya KN
+    assert per[B["id"]]["last_order_at"] == "2026-09-15"
+    pick = {r["id"]: r for r in (await cari_toko(data["adm"], [KSC], q="PLB11", page_size=200, hari_ini=HARI))["items"]}
+    assert pick[B["id"]]["last_order_at"] == "2026-09-15"
+    assert (await customer_360(B["id"]))["stats"]["last_order_date"] == "2026-09-15"
+    _hari_palsu(monkeypatch, ai_tools)
+    res = await ai_tools.list_records({"record_type": "inactive_customers", "limit": 500}, data["adm"], _ctx())
+    assert [r["last_order"] for r in res["rows"]] == ["2026-09-15"]
+
+
+# ═══ U3 — riwayat pindah ══════════════════════════════════════════════════════════════════════════════════════════════
+async def test_PLB11_U3_riwayat(data):
+    from services import customer_movement as cm
+    hal = await cm.riwayat_pindah([KSC], date_from=DARI, date_to=SAMPAI)
+    assert hal["total"] == 2
+    d, e = hal["items"]
+    assert (d["tanggal"], d["customer_id"], d["dari_sales"], d["ke_sales"], d["kind"]) == (
+        "2026-11-10", data["D"]["id"], data["s2"]["name"], "Lepas", "lepas")
+    assert (e["tanggal"], e["customer_id"], e["dari_sales"], e["ke_sales"], e["kind"], e["by_name"]) == (
+        "2026-11-15", data["E"]["id"], data["s1"]["name"], data["s2"]["name"], "pindah_sales", "Admin Sales")
+    assert {"name", "dari_pt", "ke_pt", "reason"} <= set(e) and e["reason"] == "pindah wilayah"
+    # baris pertama toko (buat) tidak dihitung; di luar periode kosong
+    assert (await cm.riwayat_pindah([KSC], date_from="2026-12-01", date_to="2026-12-31"))["items"] == []
+    assert [r["customer_id"] for r in (await cm.riwayat_pindah(
+        [KSC], date_from=DARI, date_to=SAMPAI, sales_id=data["s1"]["id"]))["items"]] == [data["E"]["id"]]
+
+
+# ═══ U4 — cakupan sales (HTTP) ════════════════════════════════════════════════════════════════════════════════════════
+async def test_PLB11_U4_cakupan_sales(data, klien, sesi, kepala_admin):
+    h1 = await sesi(data["s1"])
+    par = {"entity_id": KSC, "date_from": DARI, "date_to": SAMPAI}
+    r = await klien.get("/api/customer-movement/stores", headers=h1, params={**par, "sales_id": data["s2"]["id"]})
+    assert r.status_code == 200, r.text   # sales_id = S2 dari S1 diabaikan
+    assert {x["customer_id"] for x in r.json()["items"]} == {data["A"]["id"], data["B"]["id"]}
+    r = await klien.get("/api/customer-movement/summary", headers=h1, params={**par, "sales_id": data["s2"]["id"]})
+    assert r.status_code == 200, r.text
+    assert [x["sales_id"] for x in r.json()["items"]] == [data["s1"]["id"]]
+    r = await klien.get("/api/customer-movement/moves", headers=h1, params=par)   # S1 hanya melihat peralihan miliknya
+    assert [x["customer_id"] for x in r.json()["items"]] == [data["E"]["id"]]
+    # Admin melihat semuanya
+    r = await klien.get("/api/customer-movement/stores", headers=kepala_admin, params=par)
+    assert r.json()["total"] == 5
+    r = await klien.get("/api/customer-movement/summary", headers=kepala_admin, params=par)
+    assert {x["sales_id"] for x in r.json()["items"]} >= {data["s1"]["id"], data["s2"]["id"], ""}
+    # Izin customer.view wajib; status tak dikenal ditolak
+    r = await klien.get("/api/customer-movement/stores", headers=kepala_admin, params={**par, "status": "ngawur"})
+    assert r.status_code == 400
+
+
+# ═══ U5 — Tanya KN ════════════════════════════════════════════════════════════════════════════════════════════════════
+def _hari_palsu(monkeypatch, ai_tools):
+    from services.analytics_time import WIB
+    monkeypatch.setattr(ai_tools, "now_wib", lambda: datetime.datetime(2026, 12, 11, 10, 0, tzinfo=WIB))
+
+
+async def test_PLB11_U5_tanya_kn(data, monkeypatch):
+    from services import ai_tools
+    _hari_palsu(monkeypatch, ai_tools)
+
+    async def tanya(**kw):
+        return await ai_tools.list_records({"record_type": "inactive_customers", "limit": 500, **kw},
+                                           data["adm"], _ctx())
+    res = await tanya()   # tanpa `days` = batas PT (60): hanya B
+    assert [(r["customer"], r["sales"], r["last_order"], r["days"]) for r in res["rows"]] == [
+        (data["B"]["name"], data["s1"]["name"], "2026-09-15", 87)]
+    assert [c["label"] for c in res["columns"]] == ["Pelanggan", "Kota", "Sales", "Belanja terakhir", "Hari tanpa belanja"]
+    s2 = {"filters": [{"dimension": "sales_person", "op": "in", "values": [data["s2"]["id"]]}]}
+    assert (await tanya(**s2))["rows"] == []
+    s2n = {"filters": [{"dimension": "sales_person", "op": "in", "values": [data["s2"]["name"]]}]}
+    assert (await tanya(**s2n))["rows"] == []
+    s1 = {"filters": [{"dimension": "sales_person", "op": "in", "values": [data["s1"]["name"]]}]}
+    assert len((await tanya(**s1))["rows"]) == 1
+    # `days` eksplisit = ambang itu (hari ≥ days; hitungan tangan di kepala berkas): ambang 30 → B 87, D 31 (A 36 juga);
+    # E (26) baru ikut pada ambang 20; C (21) ikut pada ambang 20 juga.
+    nama = {k: data[k]["name"] for k in "ABCDE"}
+    assert {r["customer"] for r in (await tanya(days=30))["rows"]} == {nama["A"], nama["B"], nama["D"]}
+    assert {r["customer"] for r in (await tanya(days=20))["rows"]} == set(nama.values())
+
+
+async def test_PLB11_U5b_tindak_lanjut_asisten(data, monkeypatch):
+    from services import ai_actions, ai_tools, analytics_engine as engine
+    _hari_palsu(monkeypatch, ai_tools)
+    from services.analytics_time import WIB
+    monkeypatch.setattr(ai_actions, "now_wib", lambda: datetime.datetime(2026, 12, 11, 10, 0, tzinfo=WIB))
+    sc = await engine.build_scope(data["adm"], _ctx())
+    kartu = (await ai_actions._reminders("customer_followup", {}, data["adm"], sc))["reminders"]
+    assert [(k["customer"], k["last_order"]) for k in kartu] == [(data["B"]["name"], "2026-09-15")]
+
+
+# ═══ U6 — kasus terbuka ═══════════════════════════════════════════════════════════════════════════════════════════════
+async def test_PLB11_U6_kasus(data):
+    from services import customer_dormancy as dorm, customer_dormancy_cases as dc, customer_movement as cm
+    sebelum = await cm.daftar_toko([KSC], date_from=DARI, date_to=SAMPAI, hari_ini=HARI)
+    assert {r["kasus_status"] for r in sebelum["items"]} == {""}
+    row = next(r for r in await dorm.daftar_toko_pt(KSC, HARI) if r["customer_id"] == data["B"]["id"])
+    assert await dc.buka_kasus(row) is not None
+    sesudah = {r["customer_id"]: r["kasus_status"] for r in (await cm.daftar_toko(
+        [KSC], date_from=DARI, date_to=SAMPAI, hari_ini=HARI))["items"]}
+    assert sesudah[data["B"]["id"]] == "terbuka" and sum(1 for v in sesudah.values() if v) == 1
+
+
+# ═══ U7 — penagihan per sales menurut atribusi ════════════════════════════════════════════════════════════════════════
+async def test_PLB11_U7_penagihan_per_sales(data):
+    from services import analytics_engine as engine
+    from services.analytics_time import period_from_args
+    sc = await engine.build_scope(data["adm"], _ctx())
+    p = period_from_args({"preset": "custom", "from": DARI, "to": SAMPAI})
+    # E dibuat S1, kini dipegang S2; kwitansi Rp250.000 → angka S1 (atribusi pesanan), bukan S2 (pemegang kini).
+    per_sales = await engine._src_collections(["collections_amount"], ["sales_person"], None, p, [], sc, [], None)
+    assert per_sales == {(data["s1"]["id"],): {"collections_amount": 250_000.0}}
+    total = await engine._src_collections(["collections_amount"], [], None, p, [], sc, [], None)
+    assert total == {(): {"collections_amount": 250_000.0}}   # tanpa dimensi sales: kwitansi seperti semula
+    saring = await engine._src_collections(["collections_amount"], ["sales_person"], None, p, [
+        {"dimension": "sales_person", "op": "in", "values": [data["s2"]["id"]]}], sc, [], None)
+    assert saring == {}

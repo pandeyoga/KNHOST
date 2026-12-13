@@ -240,13 +240,21 @@ async def _src_targets(metrics, dims, grain, p: Period, filters, sc, w, _s):
 
 async def _src_collections(metrics, dims, grain, p, filters, sc, w, _s):
     fq = _match_filters("collections", filters, w)
-    pre = [{"$match": {"entity_id": {"$in": sc.entity_ids}, "status": "posted", "receipt_date": p.mongo_range(),
-                       **await _customer_clause(sc)}}]
-    if "sales_person" in dims or any(f.get("dimension") == "sales_person" for f in filters or []):
-        # Uang masuk dikreditkan ke sales penanggung jawab pelanggan.
-        pre += [{"$lookup": {"from": "customers", "localField": "customer_id", "foreignField": "id", "as": "_c"}},
-                {"$addFields": {"sales_id": {"$ifNull": [{"$first": "$_c.assigned_sales_id"}, ""]}}}]
-    pre.append({"$match": fq})
+    if "sales_person" in dims or any(f.get("dimension") == "sales_person" for f in filters or []) or sc.sales_only:
+        # PLB-T11 (RP-01) — per sales = menurut ATRIBUSI pesanan (`fact_collections`, satu baris per baris pembayaran ×
+        # sales, Σ = jumlah baris), bukan pemegang toko KINI: pindah toko tidak memindahkan angka bulan lalu. Hanya
+        # uang masuk (`kas`, termasuk pembalik bernilai minus); pemakaian deposit/nota kredit bukan uang masuk.
+        w.append("Uang masuk per sales dihitung dari fakta pencairan menurut sales pesanan (kas masuk ke pesanan), "
+                 "bukan dari pemegang toko saat ini.")
+        pre = [{"$match": {"entity_id": {"$in": sc.entity_ids}, "source_kind": "kas",
+                           "date_wib": {"$gte": p.date_from.isoformat(), "$lte": p.date_to.isoformat()},
+                           **({"sales_id": sc.sales_only} if sc.sales_only else {})}},
+               {"$match": fq}]
+        res = await _group("fact_collections", pre, dims, "collections", _grain("$date_wib", grain) if grain else None,
+                           {"v": {"$sum": "$amount"}})
+        return {k: {"collections_amount": r["v"]} for k, r in res.items()}
+    pre = [{"$match": {"entity_id": {"$in": sc.entity_ids}, "status": "posted", "receipt_date": p.mongo_range()}},
+           {"$match": fq}]
     res = await _group("ar_receipts", pre, dims, "collections",
                        _grain(_wib_day("$receipt_date"), grain) if grain else None, {"v": {"$sum": "$amount"}})
     return {k: {"collections_amount": r["v"]} for k, r in res.items()}
