@@ -976,7 +976,8 @@
     "view",
     "create",
     "update",
-    "export"
+    "export",
+    "verify"
    ],
    "data_export": [
     "view",

@@ -930,7 +930,7 @@ Tidak ada menu baru; satu tab baru di hub **CRM & Pelanggan** (`customers-crm`, 
 - **Pengaturan › Penjualan › Pelanggan**: `pelanggan.hari_tanpa_belanja`, `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum`,
   `pelanggan.wajib_foto_lokasi`, `pelanggan.verifikasi_sebelum_order` (semua bawaan mati / "Hanya laporan").
 
-**Izin baru `customer.verify`** (sumber daya `customer`, aksi `verify`: memutus verifikasi toko): bawaan untuk `admin`, `manager`, dan `sales_admin`. Antrean `verifikasi_toko`
+**Izin baru `customer.verify`** (sumber daya `customer`, aksi `verify`: memutus verifikasi toko): bawaan untuk `admin`, `manager`, `sales_admin`, dan `finance` (K-FIN-01). Antrean `verifikasi_toko`
 di meja butuh `order.confirm` + `customer.verify`; antrean `toko_tanpa_belanja` dan `permintaan_pegang` butuh `order.confirm` + `sales_force.assign` + `customer.view`
 (peran Admin Sales bawaan tanpa `sales_force.assign` tidak melihat dua antrean itu; izin bisa diberikan di Pusat Pengaturan). Memutus kasus dan permintaan pegang = `sales_force.assign`;
 pemilih, ajukan pegang, kirim bukti, dan laporan pergerakan = `customer.view`/`customer.update`.

@@ -91,6 +91,7 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("sales_admin", "pelanggan_tanpa_sales"): None,              # qty
     ("sales_admin", "toko_tanpa_belanja"): None,                 # qty (PLB-T6)
     ("sales_admin", "permintaan_pegang"): None,                  # qty (PLB-T8)
+    ("sales_admin", "verifikasi_toko"): None,                    # qty (PLB-T9)
     ("sales_admin", "retur"): ("harga_jual",),
     ("sales_admin", "retur_tukar"): ("harga_jual",),
     ("sales_admin", "permintaan_internal"): ("harga_jual",),     # nilai pesanan asal permintaan

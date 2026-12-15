@@ -253,6 +253,11 @@ for _r, _tambah in _pc.G5B_UMP_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 TAMBAHAN_SESUDAH.setdefault("finance", {}).setdefault("supplier_prepayment", set()).update(_pc.G5B_UMP_ACTIONS)
+# PLB-T9 (spec §6.7) — putus verifikasi toko `customer.verify`: Admin, Manajer, Admin Sales, dan Finance (K-FIN-01)
+# (`permissions_config.PLB9_DEFAULT_PAIRS`).
+for _r, _tambah in _pc.PLB9_DEFAULT_PAIRS.items():
+    for _res, _aksi in _tambah.items():
+        TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
 
 async def test_U01_izin_efektif_sama_dengan_sebelum(klien, kepala_admin):
     r = await klien.get("/api/access/roles", headers=kepala_admin)
