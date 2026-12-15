@@ -82,7 +82,7 @@ Tanya KN "pelanggan tidak aktif", tindak lanjut, profitabilitas, dan "pelanggan 
   biarkan · beri peringatan (bawaan) · tolak). `customer_group_id` DIHENTIKAN (tak pernah dibaca).
 - **`assigned_sales_id` = kunci kepemilikan data.** Tiap toko punya 1 sales pemegang (kosong hanya untuk toko "lepas"/pelanggan umum).
 - **Sales boleh menambah toko sendiri** → pemegang otomatis = pembuat; memilih pemegang lain → `PEMBUAT_PEMEGANG`. Sales hanya boleh
-  membuat pesanan untuk toko yang ia pegang (`TOKO_SALES_LAIN` 403; toko tanpa pemegang `TOKO_LEPAS` 403: "Toko ini belum dipegang sales. Minta Admin Sales menetapkan pemegang dulu.") — sales lain tidak bisa "mengambil" toko; toko lepas diajukan lewat Tahap 2.
+  membuat pesanan untuk toko yang ia pegang (`TOKO_SALES_LAIN` 403; toko tanpa pemegang `TOKO_LEPAS` 403: "Toko ini belum dipegang sales. Minta Admin Sales/manajer menetapkan pemegang dulu.") — sales lain tidak bisa "mengambil" toko; toko lepas diajukan lewat Tahap 2.
 - **Admin/Manager lihat keseluruhan**; **Sales hanya lihat/kelola toko miliknya** (§4).
 - **Pindah Sales / PT** (Admin/Manager, alasan ≥ 5 huruf, teraudit) menulis baris `customer_owner_history`. KP-1/KP-6: angka lama (komisi,
   KPI, capaian, piutang pesanan) tetap di sales pembuat pesanan (potret `sales_attribution`; pesanan tanpa potret memakai pemilik pada
@@ -99,16 +99,21 @@ Semua pindah pemegang/PT toko tetap lewat satu pintu (`customer_ownership.pindah
 - **Toko tanpa belanja** (`customer_dormancy`, satu-satunya penghitung): hari sejak max(belanja terakhir lintas PT, tanggal toko diserahkan/daftar);
   masuk hitungan bila ≥ `pelanggan.hari_tanpa_belanja` (60) dan `keep_until` kosong/lewat. Tugas harian `customer_dormancy_scan` 06.30 WIB per PT menurut
   `pelanggan.tindakan_tanpa_belanja`: `laporan` (bawaan; tidak memindai) · `antrean` (kasus di `customer_dormancy_cases`, diputus di meja Admin Sales:
-  Pertahankan N hari / Pindah sales-PT / Lepas) · `lepas` (otomatis, aktor "Sistem", kasus `dilepas`). `pelanggan.hari_pengingat_sebelum` memberi tahu sales.
-  Memutus kasus yang sudah basi → 409 `KASUS_TIDAK_BERLAKU`, kasus `batal`.
+  Pertahankan N hari / Pindah sales-PT / Lepas; notifikasi RINGKAS per jalan per PT: satu ke tiap pemegang `sales_force.assign`, satu ke tiap sales pemegang)
+  · `lepas` (otomatis, aktor "Sistem", kasus `dilepas`). `pelanggan.hari_pengingat_sebelum` memberi tahu sales.
+  Memutus kasus yang sudah basi (juga bila pemegang berganti tepat saat diputus) → 409 `KASUS_TIDAK_BERLAKU`, kasus `batal`. Gabung toko menutup kasus terbuka
+  dan permintaan pegang terbuka milik toko sumber ("Toko digabung").
 - **Pindah sales/PT dari layar** (`AssignSalesDialog` + `SalesTujuanFields`): detail toko dan meja Admin Sales; riwayat pemegang di kartu 360.
 - **Permintaan pegang** (`customer_claim_requests`): sales mengajukan toko lepas dari pemilih; Admin Sales memutus (`sales_force.assign`).
-  Setuju = `kind="ambil"` atomik (toko sudah dipegang → 409 `TOKO_SUDAH_DIPEGANG`, permintaan `dibatalkan`).
+  Setuju = `kind="ambil"` atomik (toko sudah dipegang → 409 `TOKO_SUDAH_DIPEGANG`; toko digabung/nonaktif → 409 `PELANGGAN_DIGABUNG`/`PELANGGAN_NONAKTIF`;
+  dalam ketiga hal itu permintaan `dibatalkan`, tidak kembali `diajukan`).
 - **Verifikasi toko** (`customers.verification`, `customer_verification`): sales mengirim foto depan toko + lokasi HP; Admin Sales/manajer memutus
   dengan izin `customer.verify` (kontrol dua orang `customer_verify`: pemutus ≠ pengirim). `pelanggan.wajib_foto_lokasi` (form daftar menunggu foto + lokasi),
-  `pelanggan.verifikasi_sebelum_order` (bertanggal; hanya toko yang didaftarkan sesudah tanggal berlaku dan belum terverifikasi ditolak 409 `TOKO_BELUM_TERVERIFIKASI`).
+  `pelanggan.verifikasi_sebelum_order` (bertanggal; toko belum terverifikasi ditolak 409 `TOKO_BELUM_TERVERIFIKASI` hanya bila pengaturan menyala pada saat toko
+  didaftarkan DAN hari ini — mematikannya melepas semua toko).
 - **Pergerakan pelanggan** (`/api/customer-movement/{summary,stores,moves}`, tab "Pergerakan Pelanggan" di hub CRM): per sales — toko dipegang, belanja di periode,
   baru, pindah masuk/keluar, tanpa belanja (penagihan di API); daftar toko dan riwayat pindah; CSV. Penagihan per sales memakai definisi capaian insentif (`JenisUangPerSales`).
+  "Dipegang" dan "tanpa belanja" = pemegang pada akhir periode (riwayat pemilik; periode berjalan = hari ini); "belanja di periode" = sales pesanan (KP-2).
   Pindah masuk/keluar = peralihan riwayat pemilik yang sales-nya berbeda (pindah PT dengan sales sama tidak dihitung).
 - **Tanya KN** menjawab dengan hitungan yang sama (`customer_followup` dan jawaban pergerakan toko memakai `customer_dormancy`/`customer_movement`).
 - Bawaan semua pengaturan baru = mati / "Hanya laporan": instalasi yang tidak mengubahnya berperilaku seperti Tahap 1.

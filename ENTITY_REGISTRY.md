@@ -1949,8 +1949,9 @@ Key Fields:
                        content_type, size}, lat, lng, accuracy_m, captured_at (waktu HP, apa adanya), captured_by_id/name, submitted_at,
                        decided_by_id/name, decided_at, note}. Ditulis HANYA `services/customer_verification` (kirim bukti → `menunggu`;
                        putuskan → `terverifikasi`/`ditolak`, aksi dual control `customer_verify`: pemutus ≠ pengambil foto). Izin keputusan `customer.verify`.
-                       Pengunci pesanan opsional `pelanggan.verifikasi_sebelum_order` (bertanggal, bawaan mati) hanya mengunci toko yang DIDAFTARKAN
-                       sesudah tanggal berlaku; toko lama/tanpa `created_at`, walk-in, dan pesanan lanjutan tak pernah terkunci. Indeks (verification.status, entity_id).
+                       Pengunci pesanan opsional `pelanggan.verifikasi_sebelum_order` (bertanggal, bawaan mati) hanya mengunci bila menyala PADA saat toko
+                       didaftarkan DAN hari ini (mati = tidak mengunci); toko lama/tanpa `created_at`, walk-in, dan pesanan lanjutan tak pernah terkunci.
+                       Jawaban API (GET dan kedua POST) = metadata tanpa `photo.path`. Indeks (verification.status, entity_id).
   addresses   list     [{id, label, recipient_name, phone, city, address, lat, lng, is_primary}] — ditulis per alamat lewat
                        `routers/customer_addresses.py` (POST/PATCH/DELETE/set-primary); PATCH customers dengan `addresses` → 400 LEWAT_ALAMAT
   addresses_rev int    CAS larik alamat (ALAMAT_SIBUK bila berubah di tengah jalan); INV: TEPAT SATU alamat is_primary
@@ -1993,7 +1994,7 @@ Indeks (indexes.py): (entity_id, name_key) · (phone) · (npwp_digits, sebagian)
 ⚠️ Akses (`customer_service.can_access_customer(user, cust, untuk=…)`): PENGELOLA (bawaan; kartu 360, riwayat pemilik — PT pengelola)
    · BACA_PT (bacaan tersaring PT: rekening koran, umur piutang, daftar tagih — juga PT lain yang punya dokumen/saldo nyata toko itu)
    · UBAH (tulis atas nama toko — PT pengelola saja). Sales (own_scoped) hanya pemegang/anggota tim.
-⚠️ Pesanan: `services/customer_order_guard` — status pelanggan + PT pengelola + pemegang (sales lain → 403 TOKO_SALES_LAIN; toko tanpa pemegang → 403 TOKO_LEPAS "Toko ini belum dipegang sales. Minta Admin Sales menetapkan pemegang dulu.").
+⚠️ Pesanan: `services/customer_order_guard` — status pelanggan + PT pengelola + pemegang (sales lain → 403 TOKO_SALES_LAIN; toko tanpa pemegang → 403 TOKO_LEPAS "Toko ini belum dipegang sales. Minta Admin Sales/manajer menetapkan pemegang dulu.").
    Pengecualian "pesanan lanjutan" (tidak ditolak): pengganti retur (PT & atribusi pesanan asal), konversi pesanan khusus yang sudah
    disetujui, pengajuan harga atas so_id yang ada.
 ⚠️ scoped entity_id: customer terpisah per PT pengelola; HP/NPWP yang sama lintas PT = calon kembar (dicek lintas PT).
@@ -2034,7 +2035,9 @@ Aturan:      hari tanpa belanja = hari sejak max(last_order_at lintas PT, tangga
              (keep_until kosong atau hari ini ≥ keep_until). Pengaturan per PT (bertanggal): `pelanggan.hari_tanpa_belanja` (60),
              `pelanggan.tindakan_tanpa_belanja` (laporan|antrean|lepas; bawaan laporan), `pelanggan.hari_pengingat_sebelum` (0 = mati). Tugas harian idempoten
              (dua kali sehari tak membuat kasus/notifikasi kembar atau lepas ganda). Pindah/lepas lewat `customer_ownership.pindah_pengelola`
-             (`ref` = id kasus, `harap_sales_id` = pemegang saat kasus dibuka → 409 GANTI_BERSAING bila berubah). Memutus kasus basi → 409 KASUS_TIDAK_BERLAKU.
+             (`ref` = id kasus, `harap_sales_id` = pemegang saat kasus dibuka → 409 GANTI_BERSAING bila berubah). Memutus kasus basi (juga GANTI_BERSAING di
+             pintu) → 409 KASUS_TIDAK_BERLAKU, kasus `batal`. Notifikasi mode antrean = ringkas per jalan per PT. Gabung toko: kasus terbuka sumber ditutup
+             `batal` "Toko digabung" (`tutup_kasus_toko`) sebelum sapuan `customer_id`.
 ⚠️ JANGAN tulis koleksi ini dari tempat lain; JANGAN menghitung "tanpa belanja" di luar customer_dormancy.
 ```
 
@@ -2048,7 +2051,9 @@ Fields:      id · customer_id · customer_name · entity_id · requested_by_id 
 Index:       uq_claim_open — UNIK SEBAGIAN (customer_id) untuk status "diajukan" (WAJIB-ADA di verify_contract) · (entity_id, status, created_at) · (requested_by_id, status)
 Aturan:      sales hanya mengajukan untuk toko tanpa pemegang di PT yang boleh ia akses; satu permintaan terbuka per toko (409 PERMINTAAN_PEGANG_ADA).
              Setuju = `pindah_pengelola(kind="ambil", harap_sales_id="")` (CAS atas "masih lepas"); toko sudah dipegang lewat jalur lain →
-             409 TOKO_SUDAH_DIPEGANG + permintaan `dibatalkan` (pemegang yang ada tak tertimpa). Izin memutus: `sales_force.assign`.
+             409 TOKO_SUDAH_DIPEGANG + permintaan `dibatalkan` (pemegang yang ada tak tertimpa); toko digabung/nonaktif → 409 PELANGGAN_DIGABUNG/
+             PELANGGAN_NONAKTIF + `dibatalkan`. Gabung toko: permintaan terbuka sumber `dibatalkan` "Toko digabung" (`batalkan_terbuka`). Izin memutus:
+             `sales_force.assign`.
 ⚠️ JANGAN tulis koleksi ini dari tempat lain.
 ```
 
