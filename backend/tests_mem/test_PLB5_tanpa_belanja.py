@@ -131,19 +131,25 @@ async def test_PLB5_U4_antrean_idempoten(klien, db, uji):
         assert k["id"].startswith("cdc_") and k["status"] == "terbuka" and k["decision"] is None
         assert (k["entity_id"], k["owner_sales_id"], k["days_without_order"], k["batas"], k["reference_date"]) == (
             KSC, uji["s1"]["id"], 60, 60, "2026-10-12")
-        ref = f"dormancy:{k['id']}"
-        pemegang = await _notif(db, "customer_dormancy_case", ref)
-        assert [n["recipient_user"] for n in pemegang if n["ref"] == ref] == [uji["s1"]["id"]]
-        assert pemegang[0]["title"] == "Toko tanpa belanja: Toko Antrean PLB5"
-        assert pemegang[0]["body"] == ("Toko Antrean PLB5 belum belanja 60 hari (batas 60). "
-                                       "Manajer akan memutuskan: pertahankan, pindah sales/PT, atau lepas.")
-        pengelola = [n for n in pemegang if n["ref"].startswith(ref + "#")]
-        assert pengelola and all(n["recipient_user"] != uji["s1"]["id"] for n in pengelola)
-        sebelum = len(await _notif(db, "customer_dormancy_case", ref))
+        # Review akhir I7 — notifikasi RINGKAS per jalan per PT. S1 memegang dua toko 60 hari di KSC (Toko Laporan PLB5
+        # dari U3 + toko ini) → satu notifikasi "2 toko Anda …" untuk S1.
+        s1 = uji["s1"]["id"]
+        (ke_s1,) = await db.notifications.find({"type": "customer_dormancy_case", "recipient_user": s1},
+                                               {"_id": 0}).to_list(None)
+        assert ke_s1["title"] == "2 toko Anda masuk antrean toko tanpa belanja" and ke_s1["ref"].startswith("dormancy-digest:")
+        assert "Toko Antrean PLB5" in ke_s1["body"] and "Toko Laporan PLB5" in ke_s1["body"]
+        assert ke_s1["body"].endswith("Manajer akan memutuskan: pertahankan, pindah sales/PT, atau lepas.")
+        # Pemegang `sales_force.assign` (admin): satu notifikasi untuk SEMUA kasus baru KSC jalan ini.
+        n_ksc = await db.customer_dormancy_cases.count_documents({"entity_id": KSC, "status": "terbuka"})
+        adm = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+        (ke_adm,) = await db.notifications.find({"type": "customer_dormancy_case", "recipient_user": adm["id"],
+                                                 "entity_id": KSC}, {"_id": 0}).to_list(None)
+        assert ke_adm["title"] == f"{n_ksc} toko masuk antrean toko tanpa belanja" and n_ksc >= 2
+        sebelum = await db.notifications.count_documents({"type": "customer_dormancy_case"})
         # Review Focus 2 — jalan kedua di hari yang sama: tak ada kasus/notifikasi baru.
         await job_customer_dormancy_scan(HARI)
         assert len(await _kasus(db, cus["id"])) == 1
-        assert len(await _notif(db, "customer_dormancy_case", ref)) == sebelum
+        assert await db.notifications.count_documents({"type": "customer_dormancy_case"}) == sebelum
     finally:
         await _cabut(klien, uji["adm"], "pelanggan.tindakan_tanpa_belanja", KSC)
 
@@ -299,3 +305,38 @@ async def test_PLB5_U10b_harap_sales_tidak_cocok(db, uji):
     await pindah_pengelola(cus["id"], to_sales_id="", kind="lepas", reason="uji harapan cocok", actor=SISTEM,
                            harap_sales_id=uji["s1"]["id"])
     assert (await db.customers.find_one({"id": cus["id"]}, {"_id": 0}))["assigned_sales_id"] == ""
+
+
+
+# ═══ Review akhir I7 — hari pertama `antrean`: notifikasi ringkas, bukan satu per toko ══════════════════════════════
+async def test_PLB5_U11_notifikasi_ringkas(klien, db, uji, akun):
+    from services.customer_dormancy_job import job_customer_dormancy_scan
+    sb = await akun("sales", entitas=(KANDA,))
+    await _setel(klien, uji["adm"], "pelanggan.tindakan_tanpa_belanja", "antrean", KANDA)
+    try:
+        for i in (1, 2, 3):
+            await _toko(db, f"Toko Ringkas {i} PLB5", sales=sb, ent=KANDA)
+        sebelum = {k["id"] async for k in db.customer_dormancy_cases.find({}, {"_id": 0, "id": 1})}
+        await job_customer_dormancy_scan(HARI)
+        baru = [k async for k in db.customer_dormancy_cases.find({"entity_id": KANDA, "id": {"$nin": list(sebelum)}},
+                                                                 {"_id": 0})]
+        milik = [k for k in baru if k["owner_sales_id"] == sb["id"]]
+        assert len(milik) == 3, milik   # hitungan tangan: 3 toko 60 hari milik sales baru ini
+        # Sales pemegang: tepat SATU notifikasi untuk tiga tokonya.
+        (ke_sb,) = await db.notifications.find({"type": "customer_dormancy_case", "recipient_user": sb["id"]},
+                                               {"_id": 0}).to_list(None)
+        assert ke_sb["title"] == "3 toko Anda masuk antrean toko tanpa belanja", ke_sb
+        assert ke_sb["body"] == ("Belum belanja sampai batas hari: Toko Ringkas 1 PLB5, Toko Ringkas 2 PLB5, "
+                                 "Toko Ringkas 3 PLB5. Manajer akan memutuskan: pertahankan, pindah sales/PT, atau lepas.")
+        # Tiap pemegang `sales_force.assign` di KANDA: tepat SATU notifikasi jalan ini (bukan satu per toko).
+        ringkas = await db.notifications.find({"type": "customer_dormancy_case", "entity_id": KANDA,
+                                               "ref": {"$regex": "^dormancy-digest:"},
+                                               "recipient_user": {"$ne": sb["id"]}}, {"_id": 0}).to_list(None)
+        penerima = [n["recipient_user"] for n in ringkas]
+        adm = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+        assert adm["id"] in penerima and len(penerima) == len(set(penerima)), penerima
+        assert all(n["title"] == f"{len(baru)} toko masuk antrean toko tanpa belanja" for n in ringkas), ringkas
+        assert await db.notifications.count_documents({"type": "customer_dormancy_case", "recipient_user": adm["id"],
+                                                       "entity_id": KANDA}) == 1
+    finally:
+        await _cabut(klien, uji["adm"], "pelanggan.tindakan_tanpa_belanja", KANDA)

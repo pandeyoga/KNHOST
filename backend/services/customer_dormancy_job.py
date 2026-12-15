@@ -1,7 +1,8 @@
 """PLB-T5 — tugas harian "Toko tanpa belanja" (06.30 WIB, supaya kasus sudah ada saat manajer mulai kerja).
 
 Per PT aktif: (1) tutup kasus basi; (2) menurut `pelanggan.tindakan_tanpa_belanja` — `laporan` tidak berbuat apa-apa,
-`antrean` membuka satu kasus per toko tanpa belanja dan memberi tahu pemegang + pemegang izin `sales_force.assign`,
+`antrean` membuka satu kasus per toko tanpa belanja lalu mengirim notifikasi RINGKAS per PT (satu ke tiap pemegang izin
+`sales_force.assign`, satu ke tiap sales pemegang — review akhir I7),
 `lepas` melepas toko lewat pintu `customer_ownership` lalu mencatat kasus `dilepas` oleh Sistem; (3) pengingat ke
 pemegang sebelum batas (`pelanggan.hari_pengingat_sebelum`). Mode `laporan` tanpa pengingat hanya menutup kasus basi
 (toko tidak dipindai); pergantian `antrean` → `laporan` sengaja membiarkan kasus terbuka sampai diputus atau basi.
@@ -11,7 +12,7 @@ Idempoten: kasus unik per toko terbuka, notifikasi
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -22,16 +23,39 @@ logger = logging.getLogger(__name__)
 LINK = "sales-admin-desk"
 
 
-async def _beri_tahu_kasus(row: Dict[str, Any], case_id: str) -> None:
+def _daftar_nama(rows: List[Dict[str, Any]], maks: int = 5) -> str:
+    """Nama toko urut abjad, paling banyak `maks`, sisanya "dan N toko lain"."""
+    nama = sorted((r.get("name") or "-" for r in rows), key=str.lower)[:maks]
+    sisa = len(rows) - len(nama)
+    return ", ".join(nama) + (f", dan {sisa} toko lain" if sisa > 0 else "")
+
+
+async def _beri_tahu_ringkas(pt: str, baru: List[Tuple[Dict[str, Any], str]]) -> None:
+    """Review akhir I7 — SATU notifikasi ringkas per jalan per PT ke tiap pemegang izin `sales_force.assign` ("N toko
+    masuk antrean toko tanpa belanja") dan satu per sales pemegang ("N toko Anda masuk antrean …"), bukan satu per toko
+    (hari pertama `antrean` dinyalakan bisa ratusan toko). Ref memakai id kasus pertama jalan ini: jalan ulang tanpa kasus
+    baru tidak mengirim apa pun; dedupe `ever` per orang."""
     from services.notification_service import create_addressed, create_notification
-    pt, ref = row["entity_id"], f"dormancy:{case_id}"
-    isi = dict(notif_type="customer_dormancy_case", title=f"Toko tanpa belanja: {row['name']}",
-               body=(f"{row['name']} belum belanja {row['hari']} hari (batas {row['batas']}). "
-                     "Manajer akan memutuskan: pertahankan, pindah sales/PT, atau lepas."),
-               link=LINK, entity_id=pt, severity="warning")
-    await create_notification(**isi, recipient_role="", recipient_user=row["sales_id"], ref=ref, dedupe_scope="ever")
-    await create_addressed(permission=("sales_force", "assign"), ref=ref, dedupe_scope="ever",
-                           exclude_users=(row["sales_id"],), **isi)
+    if not baru:
+        return
+    kunci = baru[0][1]
+    umum = dict(notif_type="customer_dormancy_case", link=LINK, entity_id=pt, severity="warning")
+    per_sales: Dict[str, List[Dict[str, Any]]] = {}
+    for row, _cid in baru:
+        per_sales.setdefault(row.get("sales_id") or "", []).append(row)
+    for sid, rows in per_sales.items():
+        if not sid:
+            continue
+        await create_notification(
+            **umum, title=f"{len(rows)} toko Anda masuk antrean toko tanpa belanja",
+            body=(f"Belum belanja sampai batas hari: {_daftar_nama(rows)}. "
+                  "Manajer akan memutuskan: pertahankan, pindah sales/PT, atau lepas."),
+            recipient_role="", recipient_user=sid, ref=f"dormancy-digest:{kunci}:{sid}", dedupe_scope="ever")
+    semua = [row for row, _cid in baru]
+    await create_addressed(
+        permission=("sales_force", "assign"), ref=f"dormancy-digest:{kunci}", dedupe_scope="ever",
+        title=f"{len(semua)} toko masuk antrean toko tanpa belanja",
+        body=(f"{_daftar_nama(semua)}. Putuskan di Meja Admin Sales: pertahankan, pindah sales/PT, atau lepas."), **umum)
 
 
 async def _pengingat(row: Dict[str, Any]) -> bool:
@@ -71,6 +95,7 @@ async def _satu_pt(pt: str, hari_ini: str, catatan: List[str]) -> Dict[str, int]
     ingat = int(await nilai_pada("pelanggan.hari_pengingat_sebelum", ctx, hari_ini))
     if tindakan == "laporan" and ingat <= 0:
         return hasil   # tidak ada yang dikerjakan: jangan memindai toko PT ini
+    kasus_baru: List[Tuple[Dict[str, Any], str]] = []
     for row in await dorm.daftar_toko_pt(pt, hari_ini):
         hasil["scanned"] += 1
         try:
@@ -79,7 +104,7 @@ async def _satu_pt(pt: str, hari_ini: str, catatan: List[str]) -> Dict[str, int]
                     baru = await kasus.buka_kasus(row)
                     if baru:
                         hasil["created"] += 1
-                        await _beri_tahu_kasus(row, baru["id"])
+                        kasus_baru.append((row, baru["id"]))
                 elif tindakan == "lepas":
                     ok = await _lepas(row)
                     if ok:
@@ -91,6 +116,11 @@ async def _satu_pt(pt: str, hari_ini: str, catatan: List[str]) -> Dict[str, int]
         except Exception as exc:  # noqa: BLE001 — satu toko gagal tidak menghentikan pemindaian
             logger.warning("[PLB-T5] toko %s gagal diproses: %s", row["customer_id"], exc)
             catatan.append(f"{row['name']}: {getattr(exc, 'detail', exc)}")
+    try:
+        await _beri_tahu_ringkas(pt, kasus_baru)
+    except Exception as exc:  # noqa: BLE001 — kasus sudah tersimpan; notifikasi tidak boleh menggagalkan pemindaian
+        logger.warning("[PLB-T5] notifikasi ringkas PT %s gagal: %s", pt, exc)
+        catatan.append(f"notifikasi {pt}: {exc}")
     return hasil
 
 
