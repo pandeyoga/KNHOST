@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: b483d05f pada 2026-12-13 -->
+<!-- Dihasilkan dari commit: e4e92304 pada 2026-12-15 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -12,9 +12,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Ukuran | Nilai |
 |---|---:|
-| Router (`backend/routers/*.py`) | 201 |
-| Endpoint (`@router.<method>`) | 2144 |
-| Service (`backend/services/*.py`) | 526 |
+| Router (`backend/routers/*.py`) | 206 |
+| Endpoint (`@router.<method>`) | 2159 |
+| Service (`backend/services/*.py`) | 534 |
 | Koleksi MongoDB disentuh kode produksi | 238 |
 | Direktori fitur frontend (`src/features/*`) | 41 |
 
@@ -22,16 +22,16 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Berkas | Baris |
 |---|---:|
-| `server.py` | 528 |
+| `server.py` | 539 |
 | `db.py` | 12 |
 | `core_utils.py` | 443 |
 | `schemas.py` | 1151 |
 | `schemas_purchasing.py` | 671 |
 | `dependencies.py` | 294 |
-| `permissions_config.py` | 1420 |
+| `permissions_config.py` | 1431 |
 | `entity_scope.py` | 802 |
 | `pagination.py` | 170 |
-| `indexes.py` | 1463 |
+| `indexes.py` | 1480 |
 | `bootstrap.py` | 2389 |
 | `login_only_endpoints.py` | 104 |
 
@@ -164,8 +164,13 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `customer_addresses.py` | 4 | 175 | `/customers/{customer_id}/addresses`, `/customers/{customer_id}/addresses/{address_id}`, `/customers/{customer_id}/addresses/{address_id}/primary` |
 | `customer_balances.py` | 3 | 99 | `/ar/balances/rebuild`, `/customers/{customer_id}/balance`, `/customers/{customer_id}/billing-schedule` |
 | `customer_card_lists.py` | 4 | 75 | `/customers/{customer_id}/card/cases`, `/customers/{customer_id}/card/orders`, `/customers/{customer_id}/card/penalties`, `/customers/{customer_id}/card/shipments` |
+| `customer_claims.py` | 4 | 78 | `/customer-claims`, `/customer-claims/{request_id}/cancel`, `/customer-claims/{request_id}/decide`, `/customers/{customer_id}/claim-requests` |
+| `customer_dormancy.py` | 3 | 73 | `/customer-dormancy-cases`, `/customer-dormancy-cases/{case_id}/decide`, `/customers/{customer_id}/dormancy-case` |
 | `customer_feedback.py` | 5 | 95 | `/customer-feedback`, `/customer-feedback/meta`, `/customer-feedback/summary`, `/customer-feedback/{fb_id}` |
+| `customer_movement.py` | 3 | 66 | `/moves`, `/stores`, `/summary` |
+| `customer_picker.py` | 1 | 28 | `/customer-picker` |
 | `customer_prices.py` | 10 | 254 | `/customer-prices`, `/customer-prices/export`, `/customer-prices/floor`, `/customer-prices/import`, `/customer-prices/purchase-history`, `/customer-prices/quote` … |
+| `customer_verification.py` | 4 | 110 | `/customers/{customer_id}/verification`, `/customers/{customer_id}/verification/decide`, `/customers/{customer_id}/verification/photo` |
 | `customers.py` | 6 | 220 | `/customers`, `/customers/{customer_id}`, `/customers/{customer_id}/credit`, `/customers/{customer_id}/merge`, `/customers/{customer_id}/merge-preview` |
 | `cutting.py` | 5 | 79 | `/desk`, `/locations`, `/locations/{wid}`, `/orders/{order_id}/receive`, `/tasks/{task_id}/receive` |
 | `cycle_count.py` | 14 | 633 | `/cycle-count/sessions`, `/cycle-count/sessions/{session_id}`, `/cycle-count/sessions/{session_id}/approve`, `/cycle-count/sessions/{session_id}/items`, `/cycle-count/sessions/{session_id}/items/{item_id}`, `/cycle-count/sessions/{session_id}/reject` … |
@@ -332,7 +337,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 |---|---:|---|
 | `access_guard.py` | 111 | PR-T1 — penjaga KENAIKAN HAK lewat kelola akun dan kelola peran (docs/blueprint/02_STANDAR.md §3.3 E1–E4). |
 | `advance_report_service.py` | 122 | KEB-PDPT (Sesi #090) — Laporan Uang Muka Pelanggan. |
-| `ai_actions.py` | 390 | Tanya KN — draf tindakan dari jawaban AI. Tidak ada yang tersimpan/terkirim sebelum pengguna menekan Setujui. |
+| `ai_actions.py` | 376 | Tanya KN — draf tindakan dari jawaban AI. Tidak ada yang tersimpan/terkirim sebelum pengguna menekan Setujui. |
 | `ai_card_rules.py` | 139 | AG-T5 — daftar larangan kartu tindakan asisten (`docs/blueprint/unit/AG-T5.md`, rancangan `08` §4.3). |
 | `ai_cards.py` | 1669 | AG-T3 — mesin kartu tindakan asisten golongan A dan B lewat pintu aplikasi sendiri (K-44, K-45). |
 | `ai_chat_service.py` | 571 | Tanya KN F2.2 — orkestrator chat bebas (pemanggilan alat lewat penyedia model). |
@@ -350,21 +355,21 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `ai_schedules.py` | 198 | Tanya KN F4 — laporan terjadwal (in-app) + pemeliharaan harian (retensi sesi chat). |
 | `ai_self_api.py` | 208 | AG-T2 (AG-03) — asisten membaca data lewat pintu aplikasi sendiri, dengan sesi pengguna yang bertanya. |
 | `ai_templates.py` | 158 | Tanya KN F4 (dasar) — template laporan `tpl-v1`: resep dijalankan server TANPA model. |
-| `ai_tools.py` | 611 | Tanya KN F2.1 — eksekusi 6 tool (Lampiran C). Semua baca-saja, identitas pengguna asli. |
+| `ai_tools.py` | 620 | Tanya KN F2.1 — eksekusi 6 tool (Lampiran C). Semua baca-saja, identitas pengguna asli. |
 | `ai_usage_report.py` | 112 | Halaman Biaya AI — pemakaian harian per fitur, per pengguna, per model (tanggal WIB). |
 | `alert_ops_service.py` | 369 | PS-21 — Generator ALERT OPERASIONAL (quick win di atas mesin R6.5/R6.6). |
 | `alert_service.py` | 403 | R6.5 — Generator ALERT untuk Scheduler & Notifikasi (Kain Nusantara). |
 | `amendment_service.py` | 1123 | FASE G-1 — **FONDASI AMANDEMEN**: tidak ada lagi perubahan angka secara diam-diam. |
 | `analytics_catalog.py` | 158 | Tanya KN F1.2 — katalog semantik `cat-v1` sebagai DATA (satu-satunya tempat definisi). |
 | `analytics_config.py` | 15 | Tanya KN F0.5 — kebijakan data asisten analitik (keputusan klien §7) dari konfigurasi. |
-| `analytics_engine.py` | 763 | Tanya KN F1.3 — kompilator `query_metrics` & `analyze_change` → agregasi Mongo. |
+| `analytics_engine.py` | 783 | Tanya KN F1.3 — kompilator `query_metrics` & `analyze_change` → agregasi Mongo. |
 | `analytics_facts.py` | 311 | Tanya KN F1.1 — tabel fakta `fact_sales_lines`. |
 | `analytics_snapshots.py` | 88 | Tanya KN F5 — snapshot harian stok & piutang (23.55 WIB) → posisi `as_of` masa lalu di mesin analitik. |
 | `analytics_time.py` | 218 | Tanya KN F0.1 — periode analitik dalam WIB (Asia/Jakarta) → batas UTC. |
 | `ap_party_service.py` | 313 | S5 (pelatihan keuangan 18 Nov, permintaan pemilik: hutang & piutang per pihak) — **Hutang per Pemasok**. |
 | `ap_payment_service.py` | 1005 | PK-05 — Bayar hutang pemasok (faktur langsung atau kontrabon) lewat SATU pintu: niat bayar (`ap_payment_intent |
 | `app_url.py` | 90 | app_url — SATU sumber kebenaran **URL publik aplikasi** (untuk QR & tautan cetak). |
-| `approval_backlog_service.py` | 1067 | services/approval_backlog_service.py — SATU sumber "apa yang menunggu keputusan". |
+| `approval_backlog_service.py` | 1080 | services/approval_backlog_service.py — SATU sumber "apa yang menunggu keputusan". |
 | `approval_matrix_service.py` | 521 | PS-20 (D-14) — **Penegakan matriks persetujuan divisi** + antrean "Persetujuan Saya". |
 | `approval_policy_service.py` | 810 | services/approval_policy_service.py — SATU tabel kebijakan persetujuan untuk semua antrean (unit KP-T4). |
 | `approval_reminder.py` | 135 | services/approval_reminder.py — PENGINGAT HARIAN "keputusan yang menunggu Anda". |
@@ -436,17 +441,25 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `custom_role_service.py` | 1351 | PERAN KUSTOM & TINGKAT AKSES — aturan bisnis untuk layar "Peran & Hak Akses". |
 | `customer_activity.py` | 287 | PLG-T6 — SATU definisi "belanja" dan turunan aktivitas toko (belanja pertama/terakhir, kirim terakhir). |
 | `customer_balance_service.py` | 428 | CR-T2 (CR-09; `02` D2) — SALDO PIUTANG TERSIMPAN per (pelanggan, PT): koleksi `customer_balances` (awalan `cbl |
+| `customer_claims.py` | 209 | PLB-T8 (Tahap 2, T3 spec §5.6) — permintaan pegang toko lepas (`customer_claim_requests`). |
 | `customer_deposit_service.py` | 800 | G5-A T1 (keputusan pemilik M1, 29 Nov 2026) — BUKU TITIPAN PELANGGAN PER PT. |
+| `customer_desk_queues.py` | 58 | PLB-T6 — pembangun baris antrean meja Admin Sales untuk kasus pelanggan (Task 6, 8, 9). Dipanggil |
+| `customer_dormancy.py` | 96 | PLB-T5 — SATU hitungan "toko tanpa belanja" (spec §5.5, §6.5). Pembaca lain (tugas harian, keputusan manajer,  |
+| `customer_dormancy_cases.py` | 203 | PLB-T5/T6 — kasus toko tanpa belanja (`customer_dormancy_cases`), satu kasus `terbuka` per toko (indeks unik s |
+| `customer_dormancy_job.py` | 113 | PLB-T5 — tugas harian "Toko tanpa belanja" (06.30 WIB, supaya kasus sudah ada saat manajer mulai kerja). |
 | `customer_feedback_service.py` | 153 | FEEDBACK / KOMPLAIN PELANGGAN per Sales Order (2026-09, sesi #075). |
-| `customer_identity.py` | 99 | PLG-T1 — aturan identitas & status pelanggan (modul murni, tanpa efek samping selain baca pelanggan tujuan gab |
+| `customer_identity.py` | 107 | PLG-T1 — aturan identitas & status pelanggan (modul murni, tanpa efek samping selain baca pelanggan tujuan gab |
 | `customer_import_service.py` | 222 | PLG-T5 — impor pelanggan (CSV/XLSX) lewat PINTU TULIS yang sama dengan form (`customer_write_service`). |
 | `customer_merge_refs.py` | 234 | PLG-T12 — PETA RUJUKAN PELANGGAN untuk gabung (`customer_merge_service`) + alias id pelanggan yang sudah digab |
 | `customer_merge_service.py` | 313 | P18 MASTER-05 / COMM-01 + PLG-T12 — gabung pelanggan duplikat (sumber → target) tanpa memutus riwayat. |
-| `customer_order_guard.py` | 118 | PLG-T10 (KP-5) — penjaga pesanan: SATU pemeriksaan pelanggan untuk semua jalur buat pesanan dari pelanggan. |
-| `customer_ownership.py` | 444 | PLG-T2 — PINTU KEPEMILIKAN TUNGGAL pelanggan (toko) + riwayat pemilik bertanggal (`customer_owner_history`). |
+| `customer_movement.py` | 344 | PLB-T11 (Tahap 2, T5 spec §6.8) — laporan pergerakan pelanggan: siapa memegang berapa toko, siapa yang belanja |
+| `customer_order_guard.py` | 135 | PLG-T10 (KP-5) — penjaga pesanan: SATU pemeriksaan pelanggan untuk semua jalur buat pesanan dari pelanggan. |
+| `customer_ownership.py` | 450 | PLG-T2 — PINTU KEPEMILIKAN TUNGGAL pelanggan (toko) + riwayat pemilik bertanggal (`customer_owner_history`). |
+| `customer_picker.py` | 169 | PLB-T2 (Tahap 2, T1 spec §6.3-§6.4) — pemilih toko di server. |
 | `customer_price_service.py` | 568 | F1b (D-14) — **Daftar Harga per Pelanggan** (customer pricelist) dengan histori, |
 | `customer_service.py` | 585 | Customer/CRM service (KN_17 CRM-lite). |
 | `customer_statement_service.py` | 177 | CR-T5 (RP-05) — REKENING KORAN PELANGGAN disusun dari BARIS JURNAL akun piutang, bukan dari dokumen. |
+| `customer_verification.py` | 175 | PLB-T9 (Tahap 2, T4 spec §6.7) — verifikasi toko: foto depan toko + lokasi, diputus orang lain (Admin Sales). |
 | `customer_write_service.py` | 546 | PLG-T4 — PINTU TULIS TUNGGAL pelanggan (toko): buat, ubah, dan cek kembar lintas PT. |
 | `cutting_service.py` | 324 | L06 LN-061 — Meja Cutting/Admin Cutting: kemampuan lokasi, antrean potong, serah-terima hasil potong. |
 | `cycle_count_service.py` | 200 | CYCLE COUNT RFID — stock opname kilat via sweep handheld. |
@@ -461,7 +474,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `design_ownership_service.py` | 269 | UAT 24 Okt (P1 + P6) — KEPEMILIKAN DESAIN & rantai desain → SKU. |
 | `design_request_service.py` | 906 | FASE D — **PERMINTAAN DESAIN** (`<ENT>/DSR-#####`) + rapor desainer. |
 | `design_studio_service.py` | 762 | Design Studio — pengembangan master desain (`design_gallery`) menjadi siklus hidup utuh. |
-| `desk_queue_access.py` | 294 | G2-C2 (12-IZ-01/02, M43 b) — SATU tabel antrean meja → izin, dipakai server, menu, halaman awal, dan layar. |
+| `desk_queue_access.py` | 300 | G2-C2 (12-IZ-01/02, M43 b) — SATU tabel antrean meja → izin, dipakai server, menu, halaman awal, dan layar. |
 | `digest_service.py` | 238 | R6.6 — RINGKASAN HARIAN (Daily Digest) untuk kanal WhatsApp. |
 | `dispatch_payment_gate.py` | 323 | F-10 (uji pra-UAT 2026-10-21, keputusan owner Q-02) — termin bayar-sebelum-kirim MENAHAN pengiriman. |
 | `dn_rules.py` | 350 | GRN Fase 4 — aturan murni pembacaan surat jalan (§4.8): angka, qty declared, nomor PO, pencocokan baris, total |
@@ -782,7 +795,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `sales_stock_service.py` | 104 | Stok GLOBAL untuk layar sales (Kasir/POS, katalog): sales tidak memilah per entitas — |
 | `sample_sale_service.py` | 572 | §3-C Jual Sample — SATU alur dengan pesanan roll (keputusan pemilik 2026-09-16). |
 | `saved_view_service.py` | 285 | FIX-8 (K-B4-12 = YA, B4 §3.4 [6–8]) — TAMPILAN TERSIMPAN daftar utama gudang. |
-| `scheduler_service.py` | 866 | R6.5 — Scheduler (APScheduler) untuk alert & notifikasi terjadwal. |
+| `scheduler_service.py` | 870 | R6.5 — Scheduler (APScheduler) untuk alert & notifikasi terjadwal. |
 | `secret_box.py` | 69 | KP-T8 (KP-15) — satu cara menyimpan rahasia (docs/blueprint/unit/KP-T8.md, bagian Server · Pembungkus rahasia) |
 | `shipment_load_service.py` | 233 | G1-E (SJ-1 + SJ-2) — **MUATAN**: satu nomor Surat Jalan = satu SO × satu gudang × satu kendaraan. |
 | `shipment_service.py` | 194 | Shipment service (Sub-fase 1.8) — partial/multi shipment, SSOT-safe. |
@@ -853,7 +866,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `web_push_service.py` | 110 | Web Push (PWA) — kirim notifikasi lonceng ke HP walau aplikasi sedang ditutup. |
 | `wilayah_service.py` | 213 | Wilayah (2026-09) — registry wilayah Indonesia (Kepmendagri 300.2.2-2138/2025 + kode pos) dan |
 | `wms_health_service.py` | 125 | DASHBOARD KESEHATAN GUDANG — satu layar ringkas per gudang: |
-| `work_desk_service.py` | 1631 | FASE E-8 (E8.7/E8.15/E8.20) — **MEJA KERJA BERBASIS ANTREAN** (Admin Sales & Finance). |
+| `work_desk_service.py` | 1644 | FASE E-8 (E8.7/E8.15/E8.20) — **MEJA KERJA BERBASIS ANTREAN** (Admin Sales & Finance). |
 | `work_labels.py` | 59 | FIX-1 (K-B1-02, B2a FLW-IN-07) — label baris daftar PEKERJAAN FISIK lintas PT. |
 | `zpl_text.py` | 18 | RF-11 — teks bebas di label ZPL di-encode lewat ^FH (hex escape) sehingga ^ ~ _ tidak pernah |
 
@@ -865,12 +878,12 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 307 | 52351 |
+| `__tests__` | 314 | 53233 |
 | `admin` | 39 | 7281 |
 | `approvals` | 9 | 1804 |
 | `catalog` | 30 | 2169 |
 | `costing` | 1 | 150 |
-| `crm` | 38 | 5915 |
+| `crm` | 55 | 7064 |
 | `design` | 8 | 1586 |
 | `designer` | 8 | 1628 |
 | `desks` | 15 | 1504 |
@@ -892,15 +905,15 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `orders` | 33 | 5180 |
 | `pdf` | 5 | 1080 |
 | `pettycash` | 17 | 4616 |
-| `pos` | 26 | 2977 |
+| `pos` | 26 | 2972 |
 | `pricing` | 1 | 151 |
 | `production` | 3 | 779 |
 | `purchasing` | 115 | 23098 |
 | `rfid` | 28 | 5204 |
 | `rnd` | 67 | 7947 |
-| `sales` | 100 | 16654 |
-| `sales_admin` | 15 | 2518 |
-| `samples` | 12 | 1125 |
+| `sales` | 101 | 16671 |
+| `sales_admin` | 15 | 2556 |
+| `samples` | 12 | 1126 |
 | `settings` | 73 | 13979 |
 | `tanya` | 27 | 2500 |
 | `todo` | 6 | 686 |
@@ -941,7 +954,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `frontend/src/features/finance/TaxInvoices.jsx` | 594 | 500 |
 | `frontend/src/features/wms/InventoryStockView.jsx` | 594 | 500 |
 | `frontend/src/features/incentive/IncentiveSetupView.jsx` | 582 | 500 |
-| `frontend/src/features/pos/CheckoutDrawer.jsx` | 581 | 500 |
+| `frontend/src/features/pos/CheckoutDrawer.jsx` | 580 | 500 |
 | `frontend/src/features/internal_requests/InternalRequestsView.jsx` | 561 | 500 |
 | `frontend/src/features/settings/entities/EntityDetailDrawer.jsx` | 537 | 500 |
 | `frontend/src/features/settings/entities/AccountFormDrawer.jsx` | 521 | 500 |

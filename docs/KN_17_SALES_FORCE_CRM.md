@@ -90,6 +90,30 @@ Tanya KN "pelanggan tidak aktif", tindak lanjut, profitabilitas, dan "pelanggan 
 - **Gabung pelanggan** menggabungkan seluruh rujukan (`customer_merge_refs`), titipan, saldo, dan alamat; belanja pertama toko asal
   dibekukan (`aktivitas_gabung`) sehingga angka "pelanggan baru" bulan lalu tidak berubah (KP-2).
 
+## 3b. PLB Tahap 2 — Pelanggan = toko jelas, fitur klien (13 Des 2026)
+Rancangan: spec `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md` §6; hasil: `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2-hasil.md`.
+Semua pindah pemegang/PT toko tetap lewat satu pintu (`customer_ownership.pindah_pengelola`); modul baru hanya memanggilnya.
+- **Pemilih toko** (`GET /api/customer-picker`, `TokoPicker` di POS, checkout, pesanan khusus, sampel, dan HP sales): pencarian di server,
+  halaman ≤ 200. Tiap baris = nama toko, kota, pemegang, belanja terakhir (lintas PT), lencana verifikasi. Toko sales lain tampil terkunci
+  (relasi `lain`) tanpa HP/alamat/piutang/harga; toko lepas = "Ajukan pegang" bagi sales. Pesanan pada toko bernama belum sah → 409 `NAMA_TOKO_BELUM_SAH`.
+- **Toko tanpa belanja** (`customer_dormancy`, satu-satunya penghitung): hari sejak max(belanja terakhir lintas PT, tanggal toko diserahkan/daftar);
+  masuk hitungan bila ≥ `pelanggan.hari_tanpa_belanja` (60) dan `keep_until` kosong/lewat. Tugas harian `customer_dormancy_scan` 06.30 WIB per PT menurut
+  `pelanggan.tindakan_tanpa_belanja`: `laporan` (bawaan; tidak memindai) · `antrean` (kasus di `customer_dormancy_cases`, diputus di meja Admin Sales:
+  Pertahankan N hari / Pindah sales-PT / Lepas) · `lepas` (otomatis, aktor "Sistem", kasus `dilepas`). `pelanggan.hari_pengingat_sebelum` memberi tahu sales.
+  Memutus kasus yang sudah basi → 409 `KASUS_TIDAK_BERLAKU`, kasus `batal`.
+- **Pindah sales/PT dari layar** (`AssignSalesDialog` + `SalesTujuanFields`): detail toko dan meja Admin Sales; riwayat pemegang di kartu 360.
+- **Permintaan pegang** (`customer_claim_requests`): sales mengajukan toko lepas dari pemilih; Admin Sales memutus (`sales_force.assign`).
+  Setuju = `kind="ambil"` atomik (toko sudah dipegang → 409 `TOKO_SUDAH_DIPEGANG`, permintaan `dibatalkan`).
+- **Verifikasi toko** (`customers.verification`, `customer_verification`): sales mengirim foto depan toko + lokasi HP; Admin Sales/manajer memutus
+  dengan izin `customer.verify` (kontrol dua orang `customer_verify`: pemutus ≠ pengirim). `pelanggan.wajib_foto_lokasi` (form daftar menunggu foto + lokasi),
+  `pelanggan.verifikasi_sebelum_order` (bertanggal; hanya toko yang didaftarkan sesudah tanggal berlaku dan belum terverifikasi ditolak 409 `TOKO_BELUM_TERVERIFIKASI`).
+- **Pergerakan pelanggan** (`/api/customer-movement/{summary,stores,moves}`, tab "Pergerakan Pelanggan" di hub CRM): per sales — toko dipegang, belanja di periode,
+  baru, pindah masuk/keluar, tanpa belanja (penagihan di API); daftar toko dan riwayat pindah; CSV. Penagihan per sales memakai definisi capaian insentif (`JenisUangPerSales`).
+  Pindah masuk/keluar = peralihan riwayat pemilik yang sales-nya berbeda (pindah PT dengan sales sama tidak dihitung).
+- **Tanya KN** menjawab dengan hitungan yang sama (`customer_followup` dan jawaban pergerakan toko memakai `customer_dormancy`/`customer_movement`).
+- Bawaan semua pengaturan baru = mati / "Hanya laporan": instalasi yang tidak mengubahnya berperilaku seperti Tahap 1.
+- Antrean baru di Pusat Persetujuan + meja Admin Sales: `toko_tanpa_belanja`, `permintaan_pegang`, `verifikasi_toko`.
+
 ---
 
 ## 4. Row-Level Scoping (Sales hanya kelola customer sendiri)

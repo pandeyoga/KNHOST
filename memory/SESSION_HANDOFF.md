@@ -1,5 +1,10 @@
 # SESSION HANDOFF — Kain Nusantara (KN10)
 
+## ▶ MULAI DI SINI — 2026-12-13 — Pelanggan = toko jelas, Tahap 2 (di `main`, belum di-push/produksi)
+> Fitur klien T1–T5 selesai di kode: pemilih toko di server, toko tanpa belanja (pengaturan per PT, tugas harian, keputusan manajer), pindah sales/PT dari layar,
+> permintaan pegang toko lepas, verifikasi toko foto + lokasi (`customer.verify`), tab Pergerakan Pelanggan. Semua pengaturan baru bawaan mati / "Hanya laporan".
+> Hasil/angka/langkah pemilik/yang ditunda: `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2-hasil.md`. Rincian: catatan 13 Des di `SESSION_HANDOFF.md` root.
+
 ## ▶ MULAI DI SINI — 2026-12-12 — Pelanggan = toko jelas, Tahap 1 (di `main`, belum di-push/produksi)
 > Fondasi skema pelanggan/toko selesai di kode: nama toko ≠ PIC, satu pintu tulis + satu pintu kepemilikan bertanggal (`customer_owner_history`),
 > alamat per alamat, satu definisi belanja, atribusi sales bertanggal (angka lama tetap milik sales saat itu), pesanan hanya di PT pengelola oleh

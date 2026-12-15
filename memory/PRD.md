@@ -675,7 +675,15 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   `customer_order_guard` (hanya di PT pengelola, hanya oleh pemegang: `BUKAN_PT_PENGELOLA`/`TOKO_SALES_LAIN`; pengganti retur &
   pesanan lanjutan dikecualikan); akses PT lama baca-saja (`can_access_customer(untuk=…)`). Gabung pelanggan menyeluruh
   (`customer_merge_refs`). Skrip pemilik `scripts/pelanggan_rapikan.py` (--cek/--terapkan, H3) + `scripts/integrity_pelanggan.py`
-  (INV-PLG-01/02). Tahap 2 (kasus tanpa belanja, klaim toko lepas, verifikasi toko, laporan pergerakan) belum dibangun.
+  (INV-PLG-01/02). Tahap 2 (kasus tanpa belanja, klaim toko lepas, verifikasi toko, laporan pergerakan): lihat entri 13 Des di bawah.
+- 2026-12-13 PLB Tahap 2 (**pelanggan = toko, fitur klien T1–T5**, hasil `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2-hasil.md`, commit
+  `e31a05d4..` `[PLB-T0…T13]`, belum di-push/produksi): **pemilih toko di server** `GET /api/customer-picker` (pemegang + belanja terakhir; POS, checkout, pesanan
+  khusus, sampel, HP) + `NAMA_TOKO_BELUM_SAH`; **toko tanpa belanja** (`customer_dormancy` satu-satunya penghitung, kasus `customer_dormancy_cases`, tugas harian
+  `customer_dormancy_scan` 06.30 WIB, keputusan Pertahankan/Pindah/Lepas di meja Admin Sales); **pindah sales/PT dari layar** (`AssignSalesDialog`); **permintaan pegang**
+  toko lepas (`customer_claim_requests`); **verifikasi toko** (`customers.verification`, izin `customer.verify`, aksi dual control `customer_verify`, pengunci pesanan opsional);
+  **laporan pergerakan** `/api/customer-movement/*` + tab di hub CRM; Tanya KN diselaraskan. Pengaturan baru `pelanggan.hari_tanpa_belanja`,
+  `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum`, `pelanggan.wajib_foto_lokasi`, `pelanggan.verifikasi_sebelum_order` — **semua bawaan mati / "Hanya laporan"**.
+  Pintu `pindah_pengelola` + `harap_sales_id` (penjaga atomik). Langkah pemilik & yang ditunda ada di berkas hasil.
 
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.

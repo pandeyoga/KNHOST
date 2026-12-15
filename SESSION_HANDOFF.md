@@ -1,5 +1,15 @@
 # SESSION HANDOFF — Kain Nusantara (WMS/ERP)
 
+> **13 Des 2026 — Pelanggan = toko jelas, Tahap 2 (fitur klien T1–T5) selesai di kode** (langsung di `main`, commit `e31a05d4..` `[PLB-T0…T13]`,
+> **belum di-push, belum di produksi**). Spec `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md` §6; rencana
+> `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2.md`; **hasil, angka uji, gate, ruling, langkah pemilik, yang ditunda:
+> `docs/superpowers/plans/2026-12-13-pelanggan-toko-tahap2-hasil.md`**. Dibangun: pemilih toko di server (`/api/customer-picker`; pemegang + belanja terakhir),
+> toko tanpa belanja (`customer_dormancy` + kasus + tugas harian 06.30 WIB + keputusan di meja Admin Sales), pindah sales/PT dari layar, permintaan pegang toko lepas,
+> verifikasi toko foto + lokasi (izin `customer.verify`, kontrol dua orang), laporan + tab Pergerakan Pelanggan, Tanya KN selaras. **Semua pengaturan baru bawaan mati / "Hanya laporan"**
+> (`pelanggan.hari_tanpa_belanja`, `…tindakan_tanpa_belanja`, `…hari_pengingat_sebelum`, `…wajib_foto_lokasi`, `…verifikasi_sebelum_order`; yang terakhir hanya mengunci toko yang didaftarkan
+> sesudah tanggal berlaku). Bukti: `tests_mem` 5693 lulus / 31 gagal (25 lama + **5 tes baru merah akibat Tahap 2** [antrean `verifikasi_toko` di `nominal_registry`, literal `customer_verify`, izin `customer.verify` di PRT9/KFIN01, Finance belum memegangnya] + 1 artefak KPT9) — **diperbaiki di gelombang perbaikan review akhir**; jest 385/387 suite (2 merah akibat Tahap 2: `kfin01FinanceSetaraManajer`, `roleReach`); gate `--quick` 0 pelanggaran baru; `verify_contract` OK; env A: tidak ada gagal karena kode baru. Catatan: INV-BAL-02 `ent_ksc` Δ 3,996,000 di DB dev (data uji, bukan Tahap 2). Catatan: skrip pelatihan `A1_order_to_cash.js`/`S3_situasi_penjualan.js` masih memperlakukan `pos-customer-select` sebagai `<select>`
+> (perlu diperbarui pemilik/pelatih); peran Admin Sales bawaan tidak melihat antrean tanpa belanja/permintaan pegang (butuh `sales_force.assign`). Deploy hanya atas perintah pemilik.
+
 > **12 Des 2026 — Pelanggan = toko jelas, Tahap 1 (fondasi skema) selesai di kode** (langsung di `main`, commit `79dea489..` `[PLG-T1…T14]`,
 > **belum di-push, belum di produksi**). Spec `docs/superpowers/specs/2026-12-11-pelanggan-toko-design.md`; rencana
 > `docs/superpowers/plans/2026-12-11-pelanggan-toko-tahap1.md`; **hasil, angka uji, gate, ruling, langkah pemilik:

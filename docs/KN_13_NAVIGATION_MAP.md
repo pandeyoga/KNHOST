@@ -917,6 +917,24 @@ Tidak ada menu baru; perubahan ada di dalam **CRM & Pelanggan › Pelanggan** (`
   pelanggan `merged` tidak tampil.
 - **Pengaturan › Penjualan › Data pelanggan**: `pelanggan.hp_kembar`, `pelanggan.npwp_kembar` (Biarkan / Beri peringatan / Tolak).
 
+## PLB Tahap 2 — Pelanggan = toko jelas, fitur klien (13 Des 2026)
+
+Tidak ada menu baru; satu tab baru di hub **CRM & Pelanggan** (`customers-crm`, tab ke-4 dari maksimum 6):
+- **Pergerakan Pelanggan** (`customers-movement`; peran admin, sales, manajer): ringkasan per sales, daftar toko, riwayat pindah, ekspor CSV.
+  Sales hanya melihat barisnya sendiri (server memaksa cakupan).
+- **Pemilih toko** (`TokoPicker`) menggantikan daftar pilihan pelanggan di POS (`pos-customer-select`), checkout, pesanan khusus, sampel, dan HP sales
+  (`MobileTokoPicker`); tombol "Ajukan pegang" pada toko lepas.
+- **Meja Admin Sales** (`sales-admin-desk`, juga `MobileSalesAdminDesk`) mendapat tiga antrean: "Toko tanpa belanja" (`toko_tanpa_belanja`),
+  "Permintaan pegang" (`permintaan_pegang`), "Verifikasi toko" (`verifikasi_toko`); Pusat Persetujuan menampilkan jumlahnya dan membuka meja itu.
+- Kartu 360: lencana verifikasi, kasus tanpa belanja, tombol Pindah Sales/PT (`AssignSalesDialog`), riwayat pemegang, kirim bukti verifikasi.
+- **Pengaturan › Penjualan › Pelanggan**: `pelanggan.hari_tanpa_belanja`, `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum`,
+  `pelanggan.wajib_foto_lokasi`, `pelanggan.verifikasi_sebelum_order` (semua bawaan mati / "Hanya laporan").
+
+**Izin baru `customer.verify`** (sumber daya `customer`, aksi `verify`: memutus verifikasi toko): bawaan untuk `admin`, `manager`, dan `sales_admin`. Antrean `verifikasi_toko`
+di meja butuh `order.confirm` + `customer.verify`; antrean `toko_tanpa_belanja` dan `permintaan_pegang` butuh `order.confirm` + `sales_force.assign` + `customer.view`
+(peran Admin Sales bawaan tanpa `sales_force.assign` tidak melihat dua antrean itu; izin bisa diberikan di Pusat Pengaturan). Memutus kasus dan permintaan pegang = `sales_force.assign`;
+pemilih, ajukan pegang, kirim bukti, dan laporan pergerakan = `customer.view`/`customer.update`.
+
 ---
 
 **Maintained by:** Development Team  
