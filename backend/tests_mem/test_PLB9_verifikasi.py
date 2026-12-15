@@ -322,7 +322,7 @@ async def test_PLB9_U9_ekstensi_dari_tipe(klien, db, uji):
 
 
 # ═══ Review akhir I4 — pengunci = menyala saat toko didaftarkan DAN hari ini ═════════════════════════════════════════
-async def test_PLB9_U10_mati_melepas_kunci(klien, db, uji):
+async def test_PLB9_U10_mati_melepas_kunci(klien, db, uji, monkeypatch):
     """Menyala sejak 15 Des, mati sejak 10 Jan. Toko 16 Des: terkunci pada 9 Jan (menyala saat daftar dan hari itu), lepas
     pada 10 Jan (mati hari itu). Toko 14 Des: tidak pernah terkunci (mati saat daftar). Walk-in dan pesanan lanjutan
     tidak berubah. `pembantu_plg` membaca `created_at` tanggal saja sebagai pukul 10.00 WIB."""
@@ -343,14 +343,21 @@ async def test_PLB9_U10_mati_melepas_kunci(klien, db, uji):
         # yang didaftarkan 14 Des 23.00 WIB tidak.
         assert await cv.wajib_terverifikasi({**baru, "created_at": "2026-12-14T23:00:00+00:00"}, "2027-01-09") is True
         assert await cv.wajib_terverifikasi({**baru, "created_at": "2026-12-14T16:00:00+00:00"}, "2027-01-09") is False
-        # Lewat penjaga pesanan (hari ini sungguhan 15 Des 2026 ≤ 9 Jan → masih menyala): toko 16 Des terkunci,
-        # pesanan lanjutan & walk-in lolos, toko 14 Des lolos.
-        with pytest.raises(HTTPException) as e:
-            await periksa(baru, s1, KSC)
-        assert e.value.detail["code"] == "TOKO_BELUM_TERVERIFIKASI"
-        await periksa(baru, s1, KSC, pengganti_retur=True)
-        await periksa({**baru, "shared_walk_in": True}, s1, KSC)
-        await periksa(lama, s1, KSC)
+        # Lewat penjaga pesanan dengan "hari ini" disuntik (penjaga memanggil tanpa `hari_ini` = jam sungguhan, jadi uji
+        # tidak boleh bergantung pada tanggal jalan): 9 Jan → toko 16 Des terkunci, pesanan lanjutan & walk-in lolos,
+        # toko 14 Des lolos; 10 Jan → pengaturan mati, toko 16 Des lolos.
+        asli = cv.wajib_terverifikasi
+        for hari, terkunci in (("2027-01-09", True), ("2027-01-10", False)):
+            monkeypatch.setattr(cv, "wajib_terverifikasi", lambda c, hari_ini=None, _h=hari: asli(c, hari_ini or _h))
+            if terkunci:
+                with pytest.raises(HTTPException) as e:
+                    await periksa(baru, s1, KSC)
+                assert e.value.detail["code"] == "TOKO_BELUM_TERVERIFIKASI"
+            else:
+                await periksa(baru, s1, KSC)
+            await periksa(baru, s1, KSC, pengganti_retur=True)
+            await periksa({**baru, "shared_walk_in": True}, s1, KSC)
+            await periksa(lama, s1, KSC)
     finally:
         await _bersihkan(db, "pelanggan.verifikasi_sebelum_order")
 
