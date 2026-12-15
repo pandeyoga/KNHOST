@@ -428,6 +428,13 @@ async def pemilik_pada(customer_id: str, tanggal: str) -> Optional[Dict[str, Any
 async def pemilik_pada_banyak(pasangan: Iterable[Tuple[str, str]]) -> Dict[Tuple[str, str], str]:
     """(customer_id, tanggal) → sales_id ("" = lepas). Satu kueri riwayat (dan satu kueri pelanggan untuk yang belum
     punya riwayat) per 1.000 pelanggan. Pasangan yang tidak terjawab (pelanggan tidak ada) tidak dimuat."""
+    return {k: b.get("sales_id") or "" for k, b in (await baris_pemilik_pada_banyak(pasangan)).items()}
+
+
+async def baris_pemilik_pada_banyak(pasangan: Iterable[Tuple[str, str]]) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """Seperti `pemilik_pada_banyak`, tetapi baris riwayatnya utuh (`sales_id`, `sales_name`, `entity_id`, `valid_from`,
+    …; tanpa riwayat → pemilik kini `kind="kini"`) — laporan pergerakan memakai pemegang + PT + tanggal serah PADA akhir
+    periode (review akhir I6)."""
     pasangan = list(dict.fromkeys(pasangan))
     cids = sorted({c for c, _ in pasangan if c})
     per: Dict[str, List[Dict[str, Any]]] = {}
@@ -442,9 +449,9 @@ async def pemilik_pada_banyak(pasangan: Iterable[Tuple[str, str]]) -> Dict[Tuple
                 kini[c["id"]] = _kini(c)
     for rows in per.values():
         rows.sort(key=_urut)
-    out: Dict[Tuple[str, str], str] = {}
+    out: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for cid, tanggal in pasangan:
         hasil = _pilih(per[cid], tanggal) if cid in per else kini.get(cid)
         if hasil is not None:
-            out[(cid, tanggal)] = hasil.get("sales_id") or ""
+            out[(cid, tanggal)] = hasil
     return out

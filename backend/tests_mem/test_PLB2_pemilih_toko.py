@@ -151,3 +151,19 @@ async def test_PLB2_U6_cakupan(db, uji, klien, toko):
     assert r.status_code == 200 and r.json()["total"] == 0, r.text   # PT aktif KSC: Kanda tak muncul
     r = await klien.get("/api/customer-picker?q=Michi%20PLB2&entity_id=ent_kanda", headers=uji["h_s1"])
     assert r.status_code == 403
+
+
+# ═══ Review akhir I5 — toko tanpa `name_key` (data lama) tetap ditemukan lewat nama ═══════════════════════════════
+async def test_PLB2_U7_cari_toko_tanpa_name_key(db, uji):
+    lama = await pelanggan(db, nama="Toko Lawas Michiko PLB2", sales_id=uji["s1"]["id"])
+    kosong = await pelanggan(db, nama="Toko Kunci Kosong PLB2", sales_id=uji["s1"]["id"])
+    await db.customers.update_one({"id": lama["id"]}, {"$unset": {"name_key": ""}})
+    await db.customers.update_one({"id": kosong["id"]}, {"$set": {"name_key": ""}})
+
+    async def ids(q):
+        return {r["id"] for r in (await pk.cari_toko(uji["s1"], [KSC], q=q, hari_ini=HARI))["items"]}
+    assert lama["id"] in await ids("lawas mich")      # potongan nama, huruf kecil
+    assert lama["id"] in await ids("MICHIKO")         # tanpa beda huruf besar-kecil
+    assert kosong["id"] in await ids("kunci kosong")  # `name_key` kosong juga
+    assert lama["id"] not in await ids("(.*")          # regex di-escape
+    assert lama["id"] not in await ids("tidak ada")

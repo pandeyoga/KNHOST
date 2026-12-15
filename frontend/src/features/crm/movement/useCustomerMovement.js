@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
 import { usePagedList } from "../../../hooks/usePagedList";
@@ -69,18 +69,24 @@ export function useCustomerMovement({ entityId, dateFrom, dateTo, salesId, statu
   }, [entityId, dateFrom, dateTo, salesId]);
   const storeParams = useMemo(() => (status ? { ...base, status } : base), [base, status]);
 
+  // Penjaga urutan jawaban (review akhir T12): ringkasan = panggilan paling lambat; saat saringan cepat berganti, jawaban
+  // permintaan lama yang datang belakangan tidak boleh menimpa angka periode yang sedang dipilih.
+  const urutRingkasan = useRef(0);
   const loadSummary = useCallback(async () => {
+    const nomor = ++urutRingkasan.current;
     setSummaryLoading(true);
     try {
       const r = await axios.get(`${API}/customer-movement/summary`, { params: base });
+      if (nomor !== urutRingkasan.current) return;
       const d = r.data;
       setSummary(Array.isArray(d) ? d : (d?.items || []));
       setSummaryError("");
     } catch (e) {
+      if (nomor !== urutRingkasan.current) return;
       setSummary([]);
       setSummaryError(apiErrorText(e, "Gagal memuat ringkasan."));
     } finally {
-      setSummaryLoading(false);
+      if (nomor === urutRingkasan.current) setSummaryLoading(false);
     }
   }, [base]);
   useEffect(() => { loadSummary(); }, [loadSummary]);

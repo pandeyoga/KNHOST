@@ -17,8 +17,9 @@ from services.data_scope import own_scoped
 router = APIRouter(prefix="/api/customer-movement", tags=["customer-movement"])
 
 
-async def _konteks(request: Request, entity_id: Optional[str], sales_id: Optional[str]):
-    user = await require_permission(request, "customer", "view")
+async def _konteks(request: Request, user: Dict[str, Any], entity_id: Optional[str], sales_id: Optional[str]):
+    """`user` = hasil `require_permission(request, "customer", "view")` yang dipanggil di tiap rute (bukan di sini), supaya
+    peta endpoint → izin statis (`scripts/sapuan_peran_lib.peta_endpoint_izin`) membaca izinnya."""
     ctx = await entity_ctx(request)
     pt: List[str] = resolve_scope_ids(ctx, (entity_id or "").strip() or None)
     sid = user["id"] if own_scoped(user) else (sales_id or "").strip()
@@ -36,7 +37,8 @@ def _periode(date_from: Optional[str], date_to: Optional[str]):
 @router.get("/summary")
 async def ringkasan(request: Request, entity_id: Optional[str] = None, date_from: Optional[str] = None,
                     date_to: Optional[str] = None, sales_id: Optional[str] = None) -> Dict[str, Any]:
-    pt, sid = await _konteks(request, entity_id, sales_id)
+    user = await require_permission(request, "customer", "view")
+    pt, sid = await _konteks(request, user, entity_id, sales_id)
     a, z = _periode(date_from, date_to)
     baris = await gerak.ringkasan(pt, date_from=a, date_to=z, sales_id=sid)
     return envelope(baris, len(baris), 1, max(len(baris), 1))
@@ -46,7 +48,8 @@ async def ringkasan(request: Request, entity_id: Optional[str] = None, date_from
 async def toko(request: Request, entity_id: Optional[str] = None, date_from: Optional[str] = None,
                date_to: Optional[str] = None, sales_id: Optional[str] = None, status: str = "",
                q: str = "") -> Dict[str, Any]:
-    pt, sid = await _konteks(request, entity_id, sales_id)
+    user = await require_permission(request, "customer", "view")
+    pt, sid = await _konteks(request, user, entity_id, sales_id)
     a, z = _periode(date_from, date_to)
     page, page_size, _, _ = get_page_params(request, default_size=50)
     try:
@@ -60,7 +63,8 @@ async def toko(request: Request, entity_id: Optional[str] = None, date_from: Opt
 @router.get("/moves")
 async def pindah(request: Request, entity_id: Optional[str] = None, date_from: Optional[str] = None,
                  date_to: Optional[str] = None, sales_id: Optional[str] = None) -> Dict[str, Any]:
-    pt, sid = await _konteks(request, entity_id, sales_id)
+    user = await require_permission(request, "customer", "view")
+    pt, sid = await _konteks(request, user, entity_id, sales_id)
     a, z = _periode(date_from, date_to)
     page, page_size, _, _ = get_page_params(request, default_size=50)
     return await gerak.riwayat_pindah(pt, date_from=a, date_to=z, sales_id=sid, page=page, page_size=page_size)

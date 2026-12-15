@@ -24,15 +24,28 @@ _PROYEKSI = {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "entity_id": 1,
              "segment": 1, "status": 1, "tax_profile": 1, "verification": 1}
 
 
-def _filter_cari(q: str) -> Optional[Dict[str, Any]]:
-    """Saringan pencarian `q` (OR), regex selalu di-escape. Kosong → None (tanpa saringan)."""
+def saring_nama(q: str) -> List[Dict[str, Any]]:
+    """Cabang pencarian NAMA toko (dipakai juga laporan pergerakan): `name_key` (kunci baku), ditambah cadangan untuk toko
+    yang belum punya `name_key` (data sebelum Tahap 1 / sebelum `pelanggan_rapikan.py --terapkan` langkah `kunci`):
+    `name` mengandung `q`, tanpa beda huruf besar-kecil, regex di-escape (review akhir I5)."""
     q = (q or "").strip()
     if not q:
-        return None
+        return []
     pilihan: List[Dict[str, Any]] = []
     kunci = kunci_nama(q)
     if kunci:
         pilihan.append({"name_key": {"$regex": re.escape(kunci)}})
+    pilihan.append({"name_key": {"$in": [None, ""]}, "name": {"$regex": re.escape(q), "$options": "i"}})
+    return pilihan
+
+
+def _filter_cari(q: str) -> Optional[Dict[str, Any]]:
+    """Saringan pencarian `q` (OR): nama (`saring_nama`), awalan kode, awalan kota, HP (≥ 6 angka); regex selalu di-escape.
+    Kosong → None (tanpa saringan)."""
+    q = (q or "").strip()
+    if not q:
+        return None
+    pilihan: List[Dict[str, Any]] = saring_nama(q)
     pilihan.append({"code": {"$regex": "^" + re.escape(q), "$options": "i"}})
     pilihan.append({"city": {"$regex": "^" + re.escape(q), "$options": "i"}})
     if sum(ch.isdigit() for ch in q) >= _MIN_ANGKA_HP:

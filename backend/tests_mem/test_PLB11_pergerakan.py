@@ -15,6 +15,10 @@ Rp1.000.000 = nilai bersih Rp1.000.000.
 
 Ringkasan: S1 {dipegang A,B = 2; belanja A = 1; tanpa B = 1; baru 0; masuk 0; keluar E = 1}.
            S2 {dipegang C,E = 2; belanja C = 1; tanpa 0; baru C = 1; masuk E = 1; keluar D = 1}. Lepas {dipegang D = 1}.
+
+Review akhir I6 — laporan periode November dibaca PADA akhir periode (2026-11-30, karena hari ini sudah lewat): hari tanpa
+belanja daftar toko = A 11-05 → 11-30 = 25; B 09-15 → 11-30 = 15 + 31 + 30 = 76; C 11-20 → 10; D (owner_since 11-10) 20;
+E (owner_since 11-15) 15. Status sama (B 76 ≥ 60 tanpa belanja). Tanya KN (`toko_tanpa_belanja`) tetap keadaan hari ini.
 """
 import datetime
 import types
@@ -119,7 +123,10 @@ async def test_PLB11_U2_daftar(data, db, monkeypatch):
     A, B, C, D, E = (data[k] for k in "ABCDE")
     assert [(per[x["id"]]["status"], per[x["id"]]["nilai_belanja_periode"]) for x in (A, B, C, D, E)] == [
         ("aktif", 1_000_000), ("tanpa_belanja", 0), ("baru", 500_000), ("lepas", 0), ("diam", 0)]
-    assert [per[x["id"]]["hari_tanpa_belanja"] for x in (A, B, C, D, E)] == [36, 87, 21, 31, 26]
+    assert [per[x["id"]]["hari_tanpa_belanja"] for x in (A, B, C, D, E)] == [25, 76, 10, 20, 15]   # pada 2026-11-30
+    kini = {r["customer_id"]: r for r in (await cm.daftar_toko([KSC], date_from="2026-12-01", date_to="2026-12-31",
+                                                                hari_ini=HARI))["items"]}
+    assert [kini[x["id"]]["hari_tanpa_belanja"] for x in (A, B, C, D, E)] == [36, 87, 21, 31, 26]   # periode berjalan
     assert per[B["id"]]["batas"] == 60 and per[B["id"]]["sales_id"] == data["s1"]["id"]
     assert per[D["id"]]["sales_id"] == "" and per[D["id"]]["sales_name"] == ""
     assert [r["customer_id"] for r in hal["items"]][0] == B["id"]   # urutan bawaan: hari tanpa belanja menurun
@@ -294,3 +301,62 @@ async def test_PLB11_U8_galat_dan_izin(data, klien, sesi, kepala_admin, akun, pe
     h = await sesi(await akun(peran, entitas=(KSC,)), entitas=KSC)
     for rute in ("summary", "stores", "moves"):
         assert (await klien.get(f"/api/customer-movement/{rute}", headers=h)).status_code == 403
+
+
+
+# ═══ Review akhir I6 — periode lampau milik pemegang PADA akhir periode (KP-2) ══════════════════════════════════════
+async def test_PLB11_U9_periode_lampau_milik_pemegang_saat_itu(data, db):
+    """Toko X: S1 memegang sejak 1 Agu, menjual Rp100.000 pada 1 Sep dan Rp400.000 pada 10 Nov; X pindah ke S2 pada 3 Des. Laporan November
+    (dibaca 11 Des) menghitung X dan belanjanya untuk S1; laporan Desember menghitung X untuk S2.
+
+    Hitung tangan November (acuan 30 Nov): S1 dipegang A, B, X = 3; belanja A (5 Nov) + X (10 Nov) = 2; tanpa belanja B
+    = 1 (X 10 Nov → 30 Nov = 20 hari). S2 dipegang C, E = 2; belanja C = 1. Desember (acuan 11 Des): S1 dipegang A, B = 2,
+    keluar X = 1; S2 dipegang C, E, X = 3, masuk X = 1; belanja Desember tidak ada."""
+    from services import customer_balance_service as cbs
+    from services import customer_movement as cm
+    s1, s2 = data["s1"], data["s2"]
+    X = await pelanggan(db, nama="Toko Xenia PLB11", sales_id=s2["id"], created_at="2026-08-01",
+                        owner_since=_waktu("2026-12-03"))
+    for tgl, nilai in (("2026-09-01", 100_000), ("2026-11-10", 400_000)):   # belanja pertama September → bukan "baru"
+        await pesanan(db, X, created_at=tgl, total=nilai, attribution=[(s1["id"], 1.0)], sales_id=s1["id"],
+                      sales_name=s1["name"])
+    await cbs.refresh(X["id"], KSC)
+    await db.customer_owner_history.insert_many([
+        _baris(X, sales=s1, valid_from=_waktu("2026-08-01"), valid_to=_waktu("2026-12-03"), kind="buat"),
+        _baris(X, sales=s2, valid_from=_waktu("2026-12-03"), valid_to=None, kind="pindah_sales", terbuka=True)])
+    kolom = ("dipegang", "belanja_periode", "tanpa_belanja", "baru", "pindah_masuk", "pindah_keluar")
+
+    nov = {r["sales_id"]: r for r in await cm.ringkasan([KSC], date_from=DARI, date_to=SAMPAI, hari_ini=HARI)}
+    assert [nov[s1["id"]][k] for k in kolom] == [3, 2, 1, 0, 0, 1]
+    assert [nov[s2["id"]][k] for k in kolom] == [2, 1, 0, 1, 1, 1]
+    daftar = await cm.daftar_toko([KSC], date_from=DARI, date_to=SAMPAI, sales_id=s1["id"], hari_ini=HARI)
+    per = {r["customer_id"]: r for r in daftar["items"]}
+    assert set(per) == {data["A"]["id"], data["B"]["id"], X["id"]} and daftar["total"] == 3
+    x = per[X["id"]]
+    assert (x["sales_id"], x["sales_name"], x["status"], x["nilai_belanja_periode"], x["hari_tanpa_belanja"],
+            x["last_order_at"]) == (s1["id"], s1["name"], "aktif", 400_000, 20, "2026-11-10")
+    assert X["id"] not in {r["customer_id"] for r in (await cm.daftar_toko(
+        [KSC], date_from=DARI, date_to=SAMPAI, sales_id=s2["id"], hari_ini=HARI))["items"]}
+
+    des = {r["sales_id"]: r for r in await cm.ringkasan([KSC], date_from="2026-12-01", date_to="2026-12-31",
+                                                         hari_ini=HARI)}
+    assert [des[s1["id"]][k] for k in kolom] == [2, 0, 1, 0, 0, 1]
+    assert [des[s2["id"]][k] for k in kolom] == [3, 0, 0, 0, 1, 0]
+    kini = await cm.daftar_toko([KSC], date_from="2026-12-01", date_to="2026-12-31", sales_id=s2["id"], hari_ini=HARI)
+    assert X["id"] in {r["customer_id"] for r in kini["items"]}
+    # Toko yang dibuat SESUDAH akhir periode tidak ikut dihitung di periode itu.
+    Y = await pelanggan(db, nama="Toko Yasmin PLB11", sales_id=s1["id"], created_at="2026-12-05")
+    nov2 = {r["sales_id"]: r for r in await cm.ringkasan([KSC], date_from=DARI, date_to=SAMPAI, hari_ini=HARI)}
+    assert nov2[s1["id"]]["dipegang"] == 3
+    await db.customers.delete_one({"id": Y["id"]})
+
+
+# ═══ Review akhir I5 — pencarian daftar toko menemukan toko tanpa `name_key` ═══════════════════════════════════════
+async def test_PLB11_U10_cari_tanpa_name_key(data, db):
+    from services import customer_movement as cm
+    Z = await pelanggan(db, nama="Toko Zamrud Lawas PLB11", sales_id=data["s1"]["id"], created_at="2026-08-01")
+    await db.customers.update_one({"id": Z["id"]}, {"$unset": {"name_key": ""}})
+    hasil = await cm.daftar_toko([KSC], q="zamrud law", hari_ini=HARI)
+    assert [r["customer_id"] for r in hasil["items"]] == [Z["id"]]
+    assert (await cm.daftar_toko([KSC], q="(.*", hari_ini=HARI))["items"] == []
+    await db.customers.delete_one({"id": Z["id"]})

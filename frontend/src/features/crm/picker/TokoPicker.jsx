@@ -91,7 +91,7 @@ export default function TokoPicker({ entityId = "", value = null, onPick, onClea
           <div className="flex items-center gap-1.5 border-b border-[#EFF0F2] px-2.5 py-1.5">
             <Search size={13} className="text-[#8E8E93]" />
             <input data-testid={`${testId}-search`} className="w-full bg-transparent text-[12.5px] outline-none" value={q} autoComplete="off"
-              placeholder="Cari nama toko, kode, kota, atau PIC" onChange={(e) => setQ(e.target.value)} />
+              placeholder="Cari nama toko, kode, kota, atau HP" onChange={(e) => setQ(e.target.value)} />
             {value && <button type="button" className="link-button text-[11.5px]" data-testid={`${testId}-close`} onClick={tutup}>Tutup</button>}
           </div>
           {error && <p role="alert" className="px-2.5 py-1.5 text-[11.5px] text-[#B23B14]" data-testid={`${testId}-error`}>{error}</p>}

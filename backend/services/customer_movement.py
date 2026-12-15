@@ -1,7 +1,11 @@
 """PLB-T11 (Tahap 2, T5 spec §6.8) — laporan pergerakan pelanggan: siapa memegang berapa toko, siapa yang belanja, siapa
 yang tanpa belanja, siapa yang menambah toko baru, dan toko mana berpindah.
 
-* `ringkasan` — satu baris per sales (ditambah baris "Lepas" yang hanya mengisi `dipegang`).
+* `ringkasan` — satu baris per sales (ditambah baris "Lepas" yang hanya mengisi `dipegang`). Review akhir I6 (KP-2: angka
+  masa lalu milik sales masa itu): `dipegang` dan `tanpa_belanja` = pemegang PADA tanggal acuan `min(akhir periode, hari
+  ini)` (riwayat `customer_owner_history`, sekali baca per 1.000 toko), `belanja_periode` = toko yang belanja di periode
+  menurut sales PESANAN (potret atribusi, sama dengan `pelanggan_baru`). Daftar toko memakai pemegang yang sama (saringan
+  Sales + kolom Sales), jadi daftar cocok dengan baris ringkasan yang diklik.
 * `daftar_toko` — halaman toko (amplop `pagination.envelope`) dengan `status` menurut urutan prioritas
   `lepas` > `baru` > `aktif` > `tanpa_belanja` > `diam`.
 * `riwayat_pindah` — peralihan riwayat pemilik (`customer_owner_history`) yang berlaku di periode.
@@ -60,11 +64,9 @@ def _cari(q: str) -> Optional[Dict[str, Any]]:
     q = (q or "").strip()
     if not q:
         return None
-    from services.customer_identity import kunci_nama
+    from services.customer_picker import saring_nama
     pilihan: List[Dict[str, Any]] = [{"code": {"$regex": "^" + re.escape(q), "$options": "i"}},
-                                     {"city": {"$regex": "^" + re.escape(q), "$options": "i"}}]
-    if kunci_nama(q):
-        pilihan.append({"name_key": {"$regex": re.escape(kunci_nama(q))}})
+                                     {"city": {"$regex": "^" + re.escape(q), "$options": "i"}}, *saring_nama(q)]
     return {"$or": pilihan}
 
 
@@ -106,15 +108,61 @@ def _status(pegang: str, baru: bool, belanja: bool, tanpa: bool) -> str:
     return "tanpa_belanja" if tanpa else "diam"
 
 
+def tanggal_acuan(z: str, hari_ini: str) -> str:
+    """Tanggal keadaan toko untuk periode yang berakhir `z`: akhir periode, atau hari ini bila periode belum berakhir."""
+    return min(z[:10], hari_ini[:10])
+
+
+async def _calon_pindahan(entity_ids: List[str], t: str, sales_id: str) -> List[str]:
+    """Toko yang PADA `t` dipegang di PT cakupan (oleh `sales_id` bila disaring) tetapi kini tidak lagi: baris riwayat
+    TERTUTUP di PT itu yang masih berlaku sesudah `t`. Keputusan akhir tetap baris pemegang pada `t` (`_baca_toko`)."""
+    from services.customer_ownership import COLL
+    _, akhir = _batas_utc(t, t)
+    q: Dict[str, Any] = {"entity_id": {"$in": entity_ids}, "terbuka": False, "valid_to": {"$gte": akhir}}
+    if sales_id:
+        q["sales_id"] = sales_id
+    return sorted(c for c in await db[COLL].distinct("customer_id", q) if c)
+
+
+async def _belanja_terakhir_sampai(ids: List[str], t: str) -> Dict[str, str]:
+    """customer_id → tanggal belanja terakhir (lintas PT, `saring_belanja`) ≤ `t`. Hanya untuk toko yang belanja lagi
+    SESUDAH `t` (belanja terakhir tersimpan `customer_balances` lebih baru dari tanggal acuan)."""
+    from services.customer_activity import saring_belanja
+    out: Dict[str, str] = {}
+    if not ids:
+        return out
+    async for o in db.sales_orders.find(saring_belanja({"customer_id": {"$in": ids}}),
+                                        {"_id": 0, "customer_id": 1, "created_at": 1}):
+        try:
+            tgl = tanggal_buku(o["created_at"]) if o.get("created_at") else ""
+        except ValueError:
+            continue
+        if tgl and tgl <= t and tgl > out.get(o["customer_id"], ""):
+            out[o["customer_id"]] = tgl
+    return out
+
+
 async def _baca_toko(entity_ids: List[str], a: str, z: str, hari_ini: str, *, sales_id: str = "",
                      q: str = "") -> List[Dict[str, Any]]:
-    """Semua toko `active`/`blocked` bukan walk-in di PT cakupan (pemegang apa pun, termasuk lepas) lengkap dengan hari
-    tanpa belanja, nilai belanja periode, status, dan status kasus. Dibaca per 1.000 toko lewat kursor."""
+    """Toko `active`/`blocked` bukan walk-in yang PADA tanggal acuan `t = min(z, hari_ini)` terdaftar dan dikelola PT
+    cakupan (pemegang apa pun, termasuk lepas), lengkap dengan hari tanpa belanja, nilai belanja periode, status, dan
+    status kasus. Dibaca per 1.000 toko lewat kursor.
+
+    Review akhir I6 — pemegang, PT, dan tanggal serah = baris riwayat pemilik pada `t` (`baris_pemilik_pada_banyak`);
+    `hari_tanpa_belanja`/`tanpa_belanja` dihitung pada `t` dengan belanja terakhir ≤ `t` dan batas PT pada `t`. Untuk
+    periode berjalan `t` = hari ini → sama persis dengan `customer_dormancy` (baris riwayat terbuka = pemegang kini; tanggal
+    serah dokumen toko dipakai apa adanya). Pendekatan yang disengaja untuk periode lampau: status toko (aktif/nonaktif)
+    dan `keep_until` dibaca keadaan kini (riwayatnya tidak disimpan). `sales_id` menyaring pemegang pada `t`."""
     from services.customer_activity import aktivitas_toko
-    saring: Dict[str, Any] = {"entity_id": {"$in": entity_ids}, "status": {"$in": list(dorm.STATUS_DIHITUNG)},
-                              "shared_walk_in": {"$ne": True}}
+    from services.customer_ownership import baris_pemilik_pada_banyak
+    ents = list(entity_ids)
+    t = tanggal_acuan(z, hari_ini)
+    kini: Dict[str, Any] = {"entity_id": {"$in": ents}}
     if sales_id:
-        saring["assigned_sales_id"] = sales_id
+        kini["assigned_sales_id"] = sales_id
+    pindahan = await _calon_pindahan(ents, t, sales_id)
+    saring: Dict[str, Any] = {"status": {"$in": list(dorm.STATUS_DIHITUNG)}, "shared_walk_in": {"$ne": True},
+                              **({"$or": [kini, {"id": {"$in": pindahan}}]} if pindahan else kini)}
     cari = _cari(q)
     if cari:
         saring = {"$and": [saring, cari]}
@@ -124,22 +172,41 @@ async def _baca_toko(entity_ids: List[str], a: str, z: str, hari_ini: str, *, sa
 
     async def _proses() -> None:
         ids = [c["id"] for c in grup]
+        pemegang = await baris_pemilik_pada_banyak((cid, t) for cid in ids)
         akt = await aktivitas_toko(ids, gabungan=False)   # sama dengan `pelanggan_baru` (belanja pertama toko asal)
-        nilai = await _nilai_belanja(ids, entity_ids, a, z)
+        sesudah = [cid for cid in ids if ((akt.get(cid) or {}).get("last_order_at") or "") > t]
+        sampai_t = await _belanja_terakhir_sampai(sesudah, t)
+        nilai = await _nilai_belanja(ids, ents, a, z)
         kasus = await _kasus_terbuka(ids)
         for c in grup:
-            pt = c.get("entity_id") or ""
+            try:
+                daftar = tanggal_buku(c["created_at"]) if c.get("created_at") else ""
+            except ValueError:
+                daftar = ""
+            if daftar > t:
+                continue   # belum terdaftar pada tanggal acuan
+            b = pemegang.get((c["id"], t))
+            if b is None or b.get("terbuka") or b.get("kind") == "kini":
+                pt, pegang = c.get("entity_id") or "", c.get("assigned_sales_id") or ""
+                nama_pegang, ct = c.get("assigned_sales_name") or "", c
+            else:   # pemegang pada t sudah berganti sesudahnya → baris riwayat itu yang berlaku
+                pt, pegang = b.get("entity_id") or c.get("entity_id") or "", b.get("sales_id") or ""
+                nama_pegang = b.get("sales_name") or ""
+                ct = {**c, "owner_since": b.get("valid_from") or c.get("created_at")}
+            if pt not in ents or (sales_id and pegang != sales_id):
+                continue
             if pt not in batas:
-                batas[pt] = await dorm.batas_hari(pt, hari_ini)
+                batas[pt] = await dorm.batas_hari(pt, t)
             ak = akt.get(c["id"]) or {}
             terakhir = ak.get("last_order_at") or ""
-            pegang = c.get("assigned_sales_id") or ""
-            tanpa = dorm.tanpa_belanja(c, terakhir, hari_ini, batas[pt])
+            if terakhir > t:
+                terakhir = sampai_t.get(c["id"], "")
+            tanpa = dorm.tanpa_belanja(ct, terakhir, t, batas[pt])
             baru = bool(ak.get("first_order_at")) and a <= ak["first_order_at"] <= z
             out.append({"customer_id": c["id"], "name": c.get("name") or "", "code": c.get("code") or "",
                         "city": c.get("city") or "", "entity_id": pt, "entity_name": "", "sales_id": pegang,
-                        "sales_name": c.get("assigned_sales_name") or "", "last_order_at": terakhir,
-                        "hari_tanpa_belanja": dorm.hari_tanpa_belanja(c, terakhir, hari_ini), "batas": batas[pt],
+                        "sales_name": nama_pegang, "last_order_at": terakhir,
+                        "hari_tanpa_belanja": dorm.hari_tanpa_belanja(ct, terakhir, t), "batas": batas[pt],
                         "nilai_belanja_periode": nilai.get(c["id"], 0.0),
                         "status": _status(pegang, baru, c["id"] in nilai, tanpa),
                         "kasus_status": kasus.get(c["id"], ""), "_tanpa": tanpa, "_belanja": c["id"] in nilai})
@@ -157,10 +224,39 @@ async def _baca_toko(entity_ids: List[str], a: str, z: str, hari_ini: str, *, sa
     return out
 
 
+_PROYEKSI_ATRIBUSI = {"_id": 0, "id": 1, "customer_id": 1, "created_at": 1, "sales_attribution": 1, "sales_team": 1,
+                      "sales_id": 1, "created_by": 1, "merged_from_customer_id": 1}
+
+
+async def _belanja_per_sales(entity_ids: List[str], a: str, z: str) -> Dict[str, int]:
+    """sales_id → banyaknya toko (aktif/diblokir, bukan walk-in) yang belanja di periode [a, z] di PT cakupan, menurut
+    sales PESANAN (`atribusi_pesanan` → `sales_utama`, potret saat pesanan dibuat — sama dengan `pelanggan_baru`). Toko
+    yang dibeli dua sales di periode dihitung untuk keduanya; pesanan tanpa sales tidak dihitung."""
+    from services.atribusi_sales import atribusi_pesanan, sales_utama
+    from services.customer_activity import saring_belanja
+    awal, akhir = _batas_utc(a, z)
+    orders = [o async for o in db.sales_orders.find(saring_belanja(
+        {"entity_id": {"$in": entity_ids}, "created_at": {"$gte": awal, "$lt": akhir}}), _PROYEKSI_ATRIBUSI)]
+    cids = sorted({o["customer_id"] for o in orders if o.get("customer_id")})
+    dihitung: set = set()
+    for i in range(0, len(cids), _BATCH):
+        dihitung |= {c["id"] async for c in db.customers.find(
+            {"id": {"$in": cids[i:i + _BATCH]}, "status": {"$in": list(dorm.STATUS_DIHITUNG)},
+             "shared_walk_in": {"$ne": True}}, {"_id": 0, "id": 1})}
+    orders = [o for o in orders if o.get("customer_id") in dihitung]
+    atr = await atribusi_pesanan(orders)
+    out: Dict[str, int] = {}
+    for sid, _cid in {(sales_utama(atr.get(o["id"]) or []), o["customer_id"]) for o in orders}:
+        if sid:
+            out[sid] = out.get(sid, 0) + 1
+    return out
+
+
 async def daftar_toko(entity_ids: List[str], *, date_from: Optional[str] = None, date_to: Optional[str] = None,
                       sales_id: str = "", status: str = "", q: str = "", page: int = 1, page_size: int = 50,
                       hari_ini: Optional[str] = None) -> Dict[str, Any]:
-    """Halaman toko laporan pergerakan; urutan bawaan = hari tanpa belanja menurun (lalu nama)."""
+    """Halaman toko laporan pergerakan (keadaan pada `min(akhir periode, hari ini)`, lihat `_baca_toko`); urutan bawaan =
+    hari tanpa belanja menurun (lalu nama)."""
     if status and status not in STATUS_TOKO:
         raise ValueError(f"Status toko tidak dikenal: {status}")
     hari_ini = dorm.hari_ini_atau(hari_ini)
@@ -246,7 +342,8 @@ async def ringkasan(entity_ids: List[str], *, date_from: Optional[str] = None, d
                     sales_id: str = "", hari_ini: Optional[str] = None) -> List[Dict[str, Any]]:
     """Satu baris per sales `{sales_id, sales_name, dipegang, belanja_periode, tanpa_belanja, baru, pindah_masuk,
     pindah_keluar}`, urut nama; baris `sales_id=""` "Lepas" hanya `dipegang` (toko aktif tanpa pemegang) — tidak ada
-    bila `sales_id` disaring."""
+    bila `sales_id` disaring. `dipegang`/`tanpa_belanja` = pemegang pada `min(akhir periode, hari ini)`; `belanja_periode`
+    = sales pesanan; `baru` = sales pesanan pertama; pindah = riwayat pemilik (lihat kepala modul)."""
     from services.customer_activity import pelanggan_baru
     hari_ini = dorm.hari_ini_atau(hari_ini)
     a, z = periode(date_from, date_to, hari_ini)
@@ -263,8 +360,10 @@ async def ringkasan(entity_ids: List[str], *, date_from: Optional[str] = None, d
         r = _slot(t["sales_id"], t["sales_name"])
         r["dipegang"] += 1
         if t["sales_id"]:   # baris Lepas hanya mengisi `dipegang`
-            r["belanja_periode"] += 1 if t["_belanja"] else 0
             r["tanpa_belanja"] += 1 if t["_tanpa"] else 0
+    for sid, n in (await _belanja_per_sales(ents, a, z)).items():   # KP-2: milik sales pesanan, bukan pemegang kini
+        if not sales_id or sid == sales_id:
+            _slot(sid)["belanja_periode"] += n
     for pt in dict.fromkeys(ents):   # `pelanggan_baru` = satu PT; belanja pertama jatuh di tepat satu PT → tanpa ganda
         for sid, n in (await pelanggan_baru(pt, a, z)).items():
             if sid and (not sales_id or sid == sales_id):

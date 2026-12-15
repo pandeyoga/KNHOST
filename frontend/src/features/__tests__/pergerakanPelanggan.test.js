@@ -70,3 +70,28 @@ test("kolom ekspor memuat judul yang disepakati", () => {
   expect(KOLOM_PINDAH.map((c) => c.header)).toEqual(["Tanggal", "Nama toko / brand", "Dari sales", "Ke sales", "Dari PT", "Ke PT",
     "Jenis", "Alasan", "Oleh"]);
 });
+
+// Review akhir T12 — jawaban ringkasan permintaan LAMA yang datang sesudah jawaban terbaru tidak menimpa angkanya.
+test("jawaban ringkasan lama yang datang belakangan diabaikan", async () => {
+  let lepasLama = null;
+  const baris = (dipegang) => env([{ sales_id: "s1", sales_name: "Bima", dipegang, belanja_periode: 0, tanpa_belanja: 0,
+    baru: 0, pindah_masuk: 0, pindah_keluar: 0 }]);
+  mockGet.mockImplementation((url, cfg) => {
+    if (url.endsWith("/customer-movement/summary")) {
+      if (!cfg?.params?.sales_id) return new Promise((res) => { lepasLama = () => res(baris(99)); });   // lambat
+      return Promise.resolve(baris(7));
+    }
+    if (url.endsWith("/sales-users")) return Promise.resolve({ data: [{ id: "s1", name: "Bima" }] });
+    return Promise.resolve(env([]));
+  });
+  await mount(<CustomerMovementView currentUser={{ role: "manager" }} selectedEntity="all" />);
+  const pilih = q("movement-filter-sales");
+  await act(async () => { pilih.value = "s1"; pilih.dispatchEvent(new Event("change", { bubbles: true })); });
+  await flush();
+  const angka = () => Array.from(q("movement-sum-s1").querySelectorAll("td")).map((t) => t.textContent)[1];
+  expect(angka()).toBe("7");
+  expect(lepasLama).not.toBeNull();
+  await act(async () => { lepasLama(); });
+  await flush();
+  expect(angka()).toBe("7");   // bukan 99 dari permintaan pertama (tanpa saringan Sales)
+});
