@@ -69,8 +69,8 @@ async def periksa_pelanggan_pesanan(customer: Dict[str, Any], actor: Dict[str, A
     3. Bukan lanjutan: pelaku tidak berhak atas toko (`customer_service.can_access_customer`: sales = pemegang, anggota
        tim, atau pelanggan umum `shared_walk_in`) → 403 `TOKO_SALES_LAIN`.
     2a. PLB-T2: bukan lanjutan dan bukan `shared_walk_in`: nama toko tidak sah → 409 `NAMA_TOKO_BELUM_SAH`.
-    4. PLB-T9: bukan lanjutan (walk-in dilewati): `pelanggan.verifikasi_sebelum_order` pada tanggal toko didaftarkan menyala
-       dan toko belum `terverifikasi` → 409 `TOKO_BELUM_TERVERIFIKASI` (sesudah cek pemegang).
+    4. PLB-T9: bukan lanjutan (walk-in dilewati): `pelanggan.verifikasi_sebelum_order` menyala pada saat toko didaftarkan
+       DAN hari ini, dan toko belum `terverifikasi` → 409 `TOKO_BELUM_TERVERIFIKASI` (sesudah cek pemegang).
     `pengganti_retur=True` = pesanan lanjutan (lihat kepala modul): langkah 2 dan 3 dilewati."""
     await assert_customer_usable(customer)
     if pengganti_retur:
@@ -92,7 +92,7 @@ async def periksa_pelanggan_pesanan(customer: Dict[str, Any], actor: Dict[str, A
     from services.customer_service import UBAH, can_access_customer
     if not await can_access_customer(actor, customer, untuk=UBAH):   # pesanan baru = tulis (R-T10a)
         if not (customer.get("assigned_sales_id") or "").strip():   # R-T14a: toko lepas ≠ "dipegang -"
-            raise _galat(403, "TOKO_LEPAS", "Toko ini belum dipegang sales. Minta Admin Sales menetapkan pemegang dulu.")
+            raise _galat(403, "TOKO_LEPAS", "Toko ini belum dipegang sales. Minta Admin Sales/manajer menetapkan pemegang dulu.")
         raise _galat(403, "TOKO_SALES_LAIN",
                      f"Toko {nama} dipegang {await _nama_pemegang(customer)}. "
                      "Pesanan hanya bisa dibuat oleh sales pemegangnya.")

@@ -73,18 +73,12 @@ async def _toko_terlihat(customer_id: str, request: Request):
     return actor, c
 
 
-_METADATA = ("status", "lat", "lng", "accuracy_m", "captured_at", "captured_by_name", "submitted_at", "decided_by_name",
-             "decided_at", "note")
-
-
 @router.get("/customers/{customer_id}/verification")
 async def baca_verifikasi(customer_id: str, request: Request) -> Dict[str, Any]:
-    """Metadata verifikasi untuk dialog keputusan/kartu 360: tanpa `photo.path` (jalur penyimpanan), `has_photo` saja."""
+    """Metadata verifikasi untuk dialog keputusan/kartu 360: tanpa `photo.path` (jalur penyimpanan), `has_photo` saja
+    (`verifikasi.metadata`, bentuk yang sama dengan jawaban kedua POST)."""
     actor, c = await _toko_terlihat(customer_id, request)
-    v = c.get("verification") or {}
-    # `pengambil_adalah_anda`: kontrol dua orang (pengambil foto tidak memutus fotonya sendiri) — id pengambil tidak dikirim.
-    return {**{k: v.get(k) for k in _METADATA}, "has_photo": bool((v.get("photo") or {}).get("path")),
-            "pengambil_adalah_anda": bool(v.get("captured_by_id")) and v.get("captured_by_id") == actor.get("id")}
+    return verifikasi.metadata(c, actor)
 
 
 @router.get("/customers/{customer_id}/verification/photo")

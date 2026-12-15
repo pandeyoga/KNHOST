@@ -282,7 +282,7 @@ QUEUES: List[tuple] = [
      {"status": "diajukan"}),
     # PLB-T9 — verifikasi toko (foto + lokasi) menunggu keputusan Admin Sales (dialog di meja Admin Sales).
     ("customer_verification", "Verifikasi toko menunggu keputusan", "sales-admin-desk", "customers",
-     {"verification.status": "menunggu"}),
+     {"verification.status": "menunggu", "status": {"$nin": ["merged", "inactive"]}}),   # review akhir M5
 ]
 
 

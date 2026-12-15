@@ -60,14 +60,18 @@ async def test_PLB9_U1_kirim(klien, db, uji):
     cus = await pelanggan(db, nama="Toko Kirim U1 PLB9", sales_id=uji["s1"]["id"])
     r = await _kirim(klien, uji["h1"], cus["id"])
     assert r.status_code == 200, r.text
-    v = r.json()["verification"]
+    # Review akhir M6 — jawaban POST = bentuk metadata GET (tanpa jalur berkas / id pengambil).
+    j = r.json()
+    assert set(j) == {"status", "lat", "lng", "accuracy_m", "captured_at", "captured_by_name", "submitted_at",
+                      "decided_by_name", "decided_at", "note", "has_photo", "pengambil_adalah_anda"}, j
+    assert "path" not in str(j) and j["has_photo"] is True and j["pengambil_adalah_anda"] is True
+    assert j["status"] == "menunggu" and j["lat"] == -6.9 and j["lng"] == 107.6 and j["accuracy_m"] == 12.5
+    v = (await db.customers.find_one({"id": cus["id"]}, {"_id": 0, "verification": 1}))["verification"]
     assert v["status"] == "menunggu" and v["lat"] == -6.9 and v["lng"] == 107.6 and v["accuracy_m"] == 12.5
     assert v["captured_by_id"] == uji["s1"]["id"] and v["captured_by_name"] == uji["s1"]["name"]
     assert v["captured_at"] == "2026-12-13T08:00:00+07:00" and v["submitted_at"]
     assert v["photo"]["id"].startswith("cvp_") and v["photo"]["content_type"] == "image/jpeg"
     assert v["photo"]["size"] == len(JPG) and v["photo"]["path"].startswith("kn7/customer-verification/")
-    simpan = await db.customers.find_one({"id": cus["id"]}, {"_id": 0, "verification": 1})
-    assert simpan["verification"]["status"] == "menunggu"
     data, ct = await st.get_object(v["photo"]["path"])
     assert data == JPG and ct == "image/jpeg"
     # Hitungan tangan: admin memegang customer.verify → tepat 1 notifikasi untuknya; pengirim (sales) tidak menerima.
@@ -105,7 +109,7 @@ async def test_PLB9_U2_wajib_foto_lokasi(klien, db, uji):
     lain = await pelanggan(db, nama="Toko Tak Wajib U2 PLB9", sales_id=uji["s1"]["id"])
     r = await _kirim(klien, uji["h1"], lain["id"], lat="")
     assert r.status_code == 200, r.text
-    assert r.json()["verification"]["lat"] is None and r.json()["verification"]["status"] == "menunggu"
+    assert r.json()["lat"] is None and r.json()["status"] == "menunggu"
 
 
 # ═══ U3 — pelaku beda ══════════════════════════════════════════════════════════════════════════════════════════════
@@ -117,8 +121,9 @@ async def test_PLB9_U3_pelaku_beda(klien, db, uji):
     assert (await db.customers.find_one({"id": cus["id"]}))["verification"]["status"] == "menunggu"
     r = await _putus(klien, uji["adm"], cus["id"], "terverifikasi")
     assert r.status_code == 200, r.text
-    v = r.json()["verification"]
+    v = r.json()   # metadata (review akhir M6)
     assert v["status"] == "terverifikasi" and v["decided_by_name"] and v["decided_at"] and v["note"] == "foto sesuai toko"
+    assert "path" not in str(v) and v["has_photo"] is True
     # Pengambil foto diberi tahu; audit tercatat.
     assert await db.notifications.find_one({"type": "customer_verification_decided", "recipient_user": uji["sv"]["id"]})
     assert await db.audit_logs.find_one({"action": "customer_verification_terverifikasi", "entity_id": cus["id"]})
@@ -130,8 +135,8 @@ async def test_PLB9_U3_pelaku_beda(klien, db, uji):
     dit = await pelanggan(db, nama="Toko Ulang U3 PLB9", sales_id=uji["s1"]["id"])
     assert (await _kirim(klien, uji["h1"], dit["id"])).status_code == 200
     assert (await _putus(klien, uji["adm"], dit["id"], "ditolak", "foto buram sekali")).status_code == 200
-    r = await _kirim(klien, uji["h1"], dit["id"])
-    v = r.json()["verification"]
+    assert (await _kirim(klien, uji["h1"], dit["id"])).status_code == 200
+    v = (await db.customers.find_one({"id": dit["id"]}, {"_id": 0, "verification": 1}))["verification"]
     assert v["status"] == "menunggu" and not v.get("decided_by_id") and not v.get("note") and not v.get("decided_at")
 
 
@@ -143,7 +148,7 @@ async def test_PLB9_U4_tolak_alasan(klien, db, uji):
     assert r.status_code == 400 and r.json()["detail"]["code"] == "ALASAN_WAJIB", r.text
     assert (await db.customers.find_one({"id": cus["id"]}))["verification"]["status"] == "menunggu"
     r = await _putus(klien, uji["adm"], cus["id"], "ditolak", "foto bukan depan toko")
-    assert r.status_code == 200 and r.json()["verification"]["status"] == "ditolak", r.text
+    assert r.status_code == 200 and r.json()["status"] == "ditolak", r.text
 
 
 # ═══ U5 — pengunci pesanan (Review Focus 5) ════════════════════════════════════════════════════════════════════════
@@ -312,5 +317,62 @@ async def test_PLB9_U9_ekstensi_dari_tipe(klien, db, uji):
     cus = await pelanggan(db, nama="Toko Ekstensi U9 PLB9", sales_id=uji["s1"]["id"])
     r = await _kirim(klien, uji["h1"], cus["id"], nama="x.y/../z", tipe="image/jpeg")
     assert r.status_code == 200, r.text
-    path = r.json()["verification"]["photo"]["path"]
+    path = (await db.customers.find_one({"id": cus["id"]}, {"_id": 0, "verification": 1}))["verification"]["photo"]["path"]
     assert path.startswith("kn7/customer-verification/") and path.endswith(".jpg") and path.count("/") == 2, path
+
+
+# ═══ Review akhir I4 — pengunci = menyala saat toko didaftarkan DAN hari ini ═════════════════════════════════════════
+async def test_PLB9_U10_mati_melepas_kunci(klien, db, uji):
+    """Menyala sejak 15 Des, mati sejak 10 Jan. Toko 16 Des: terkunci pada 9 Jan (menyala saat daftar dan hari itu), lepas
+    pada 10 Jan (mati hari itu). Toko 14 Des: tidak pernah terkunci (mati saat daftar). Walk-in dan pesanan lanjutan
+    tidak berubah. `pembantu_plg` membaca `created_at` tanggal saja sebagai pukul 10.00 WIB."""
+    from services import customer_verification as cv
+    from services.customer_order_guard import periksa_pelanggan_pesanan as periksa
+    s1 = uji["s1"]
+    await _nyalakan(klien, uji["adm"], "pelanggan.verifikasi_sebelum_order", True, dari="2026-12-15")
+    await _nyalakan(klien, uji["adm"], "pelanggan.verifikasi_sebelum_order", False, dari="2027-01-10")
+    try:
+        baru = await pelanggan(db, nama="Toko Enam Belas U10 PLB9", sales_id=s1["id"], created_at="2026-12-16")
+        lama = await pelanggan(db, nama="Toko Empat Belas U10 PLB9", sales_id=s1["id"], created_at="2026-12-14")
+        assert await cv.wajib_terverifikasi(baru, "2027-01-09") is True
+        assert await cv.wajib_terverifikasi(baru, "2027-01-10") is False
+        assert await cv.wajib_terverifikasi(lama, "2027-01-09") is False
+        assert await cv.wajib_terverifikasi(lama, "2026-12-20") is False
+        assert await cv.wajib_terverifikasi({**baru, "shared_walk_in": True}, "2027-01-09") is False
+        # Saat daftar = detik itu: toko yang didaftarkan 15 Des 06.00 WIB terkunci (berlaku sejak 15 Des 00.00 WIB),
+        # yang didaftarkan 14 Des 23.00 WIB tidak.
+        assert await cv.wajib_terverifikasi({**baru, "created_at": "2026-12-14T23:00:00+00:00"}, "2027-01-09") is True
+        assert await cv.wajib_terverifikasi({**baru, "created_at": "2026-12-14T16:00:00+00:00"}, "2027-01-09") is False
+        # Lewat penjaga pesanan (hari ini sungguhan 15 Des 2026 ≤ 9 Jan → masih menyala): toko 16 Des terkunci,
+        # pesanan lanjutan & walk-in lolos, toko 14 Des lolos.
+        with pytest.raises(HTTPException) as e:
+            await periksa(baru, s1, KSC)
+        assert e.value.detail["code"] == "TOKO_BELUM_TERVERIFIKASI"
+        await periksa(baru, s1, KSC, pengganti_retur=True)
+        await periksa({**baru, "shared_walk_in": True}, s1, KSC)
+        await periksa(lama, s1, KSC)
+    finally:
+        await _bersihkan(db, "pelanggan.verifikasi_sebelum_order")
+
+
+# ═══ Review akhir M5 — antrean verifikasi tanpa toko digabung / nonaktif ════════════════════════════════════════════
+async def test_PLB9_U11_antrean_tanpa_toko_mati(db, uji):
+    from services import approval_backlog_service as abl
+    from services import work_desk_service as wds
+    menunggu = {"status": "menunggu", "submitted_at": "2026-12-12T02:00:00+00:00", "captured_by_name": "Sales Uji",
+                "photo": {"id": "cvp_u11", "path": "kn7/customer-verification/rahasia.jpg"}, "lat": -6.9}
+    ids = {}
+    for status in ("active", "merged", "inactive"):
+        c = await pelanggan(db, nama=f"Toko {status} U11 PLB9", sales_id=uji["s1"]["id"], ent="ent_mrt",
+                            status=status, verification=menunggu)
+        ids[status] = c["id"]
+    # Hitungan tangan: tiga toko `menunggu` di ent_mrt, hanya yang aktif dihitung → 1.
+    papan = await abl.queue_detail("customer_verification", "ent_mrt", limit=200)
+    assert papan["count"] == 1 and [r["id"] for r in papan["rows"]] == [ids["active"]], papan
+    adm = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
+    desk = await wds.sales_admin_desk(adm, {"entity_id": "ent_mrt"}, ["ent_mrt"])
+    q = next(x for x in desk["queues"] if x["id"] == "verifikasi_toko")
+    assert [r["ref_id"] for r in q["rows"]] == [ids["active"]]
+    b = q["rows"][0]
+    assert b["subtitle"] == "Foto dari Sales Uji" and b["has_location"] is True
+    assert "rahasia" not in str(q["rows"])

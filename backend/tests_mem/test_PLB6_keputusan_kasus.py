@@ -222,8 +222,9 @@ async def test_PLB6_U6_kasus_basi(klien, db, uji):
 
 
 async def test_PLB6_U6b_pemegang_berubah_di_pintu(db, uji, monkeypatch):
-    """Pemegang berganti persis di antara pemeriksaan ulang dan pindah: pintu menjawab 409 `GANTI_BERSAING`, kasus
-    kembali `terbuka` (bisa dimuat ulang), dan pemegang baru tidak tertimpa."""
+    """Pemegang berganti persis di antara pemeriksaan ulang dan pindah: pintu menjawab 409 `GANTI_BERSAING`; review akhir
+    M3 — kasus ditutup `batal` "Pemegang berubah" dengan 409 `KASUS_TIDAK_BERLAKU` (bukan dibuka lagi), dan pemegang baru
+    tidak tertimpa."""
     from fastapi import HTTPException
 
     from services import customer_ownership
@@ -239,10 +240,13 @@ async def test_PLB6_U6b_pemegang_berubah_di_pintu(db, uji, monkeypatch):
     monkeypatch.setattr(customer_ownership, "pindah_pengelola", _sela)
     with pytest.raises(HTTPException) as e:
         await putuskan(kasus["id"], aksi="lepas", reason="uji bersaing", actor=PETUGAS, hari_ini=HARI)
-    assert (e.value.status_code, e.value.detail["code"]) == (409, "GANTI_BERSAING")
+    assert (e.value.status_code, e.value.detail["code"]) == (409, "KASUS_TIDAK_BERLAKU")
+    assert e.value.detail["message"] == "Toko ini sudah belanja lagi atau pemegangnya sudah berubah, jadi kasus ditutup."
     k = (await _kasus(db, cus["id"]))[0]
-    assert k["status"] == "terbuka" and k["decision"] is None
+    assert k["status"] == "batal" and k["decision"]["aksi"] == "batal" and k["decision"]["reason"] == "Pemegang berubah"
+    assert k["decision"]["by_id"] == "system" and k["closed_at"]
     assert (await db.customers.find_one({"id": cus["id"]}, {"_id": 0}))["assigned_sales_id"] == s2["id"]
+    assert await riwayat(db, cus["id"]) == []   # pintu tidak menulis apa pun
 
 
 # ═══ U7 — izin ═════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -289,7 +293,14 @@ async def test_PLB6_U8_antrean(db, uji):
     b = antre["rows"][0]
     assert (b["ref_type"], b["ref_id"], b["title"], b["action"], b["action_kind"]) == (
         "customer_dormancy_case", kasus["id"], "Toko Antrean PLB6", "Putuskan", "dormancy_decide")
-    assert b["subtitle"] == f"Dipegang {uji['sk']['name']} · 60 hari tanpa belanja"
+    # Review akhir M7 — hari dihitung saat dibaca dari patokan kasus (2026-10-12) sampai hari ini sungguhan, bukan angka
+    # beku 60 saat kasus dibuka (hari ini uji 2026-12-11).
+    from datetime import date
+    from services.book_date import tanggal_buku
+    hari = (date.fromisoformat(tanggal_buku()) - date(2026, 10, 12)).days
+    assert kasus["days_without_order"] == 60 and hari > 60
+    assert b["subtitle"] == f"Dipegang {uji['sk']['name']} · {hari} hari tanpa belanja"
+    assert b["days_without_order"] == hari
     assert b["entity_id"] == KANDA
     # Tanpa izin `sales_force.assign` antrean tidak dikirim (gagal-tertutup).
     perms = {"order": ["confirm"], "customer": ["view"]}
@@ -313,3 +324,56 @@ async def test_PLB6_U9_kasus_untuk_lencana(klien, db, uji, sesi):
     assert set(j) == {"id", "days_without_order", "batas", "reference_date", "created_at"}
     r = await klien.get(f"/api/customers/{cus['id']}/dormancy-case", headers=await _h(uji["s2"]))
     assert r.status_code == 403   # sales lain tidak melihat toko ini
+
+
+# ═══ Review akhir M7 — hari tanpa belanja di baris meja dihitung saat dibaca ════════════════════════════════════════
+async def test_PLB6_U10_hari_meja_saat_dibaca(db, uji):
+    from services.customer_desk_queues import baris_toko_tanpa_belanja
+    cus = await _toko(db, "Toko Hari Meja PLB6", sales=uji["sk"], ent=KANDA)
+    kasus = await _buka(db, cus)
+    assert kasus["days_without_order"] == 60 and kasus["reference_date"] == "2026-10-12"
+    # Hitungan tangan dari patokan 2026-10-12: 2026-12-11 = 60; 2026-12-21 = 70; 2027-01-01 = 19 + 30 + 31 + 1 = 81.
+    for hari, n in (("2026-12-11", 60), ("2026-12-21", 70), ("2027-01-01", 81)):
+        baris = [b for b in await baris_toko_tanpa_belanja({"entity_id": KANDA}, hari) if b["ref_id"] == kasus["id"]]
+        assert baris and baris[0]["subtitle"].endswith(f"· {n} hari tanpa belanja"), (hari, baris)
+        assert baris[0]["days_without_order"] == n
+
+
+# ═══ Review akhir I3 — gabung toko yang sama-sama punya kasus & permintaan pegang terbuka ═══════════════════════════
+async def test_PLB6_U11_gabung_menutup_kasus_dan_permintaan_sumber(db, uji):
+    """Sumber S dan target T (PT KSC) masing-masing punya satu kasus `terbuka` dan satu permintaan pegang `diajukan`.
+    Gabung harus tuntas, dan sesudahnya paling banyak SATU kasus terbuka dan SATU permintaan terbuka per (toko, PT) —
+    database tiruan tidak menegakkan indeks unik sebagian, jadi keunikannya dihitung di sini. Milik sumber ditutup dengan
+    alasan "Toko digabung"; milik target tetap terbuka."""
+    from services import customer_merge_service as cms
+    from services.customer_claims import COLL as KLAIM
+    from services.customer_dormancy_cases import COLL as KASUS, buka_kasus
+    s1 = uji["s1"]
+    T = await _toko(db, "Toko Target Gabung PLB6", sales=s1)
+    S = await _toko(db, "Toko Sumber Gabung PLB6", sales=s1)
+    kasus = {}
+    for c in (S, T):
+        kasus[c["id"]] = await buka_kasus({"customer_id": c["id"], "name": c["name"], "code": c["code"], "entity_id": KSC,
+                                           "sales_id": s1["id"], "sales_name": s1["name"], "reference_date": "2026-10-12",
+                                           "hari": 60, "batas": 60})
+        await db[KLAIM].insert_one({"id": f"ccr_plb6_{c['id']}", "customer_id": c["id"], "customer_name": c["name"],
+                                    "entity_id": KSC, "requested_by_id": uji["s2"]["id"], "requested_by_name": "S2",
+                                    "reason": "uji gabung", "status": "diajukan", "decided_by_id": "", "decided_by_name": "",
+                                    "decided_at": None, "decision_reason": "", "created_at": "2026-12-10T03:00:00+00:00"})
+    src = await db.customers.find_one({"id": S["id"]}, {"_id": 0})
+    tgt = await db.customers.find_one({"id": T["id"]}, {"_id": 0})
+    hasil = await cms.merge(src, tgt, actor="Admin Uji", reason="toko yang sama didaftar dua kali")
+    assert (hasil["kasus_ditutup"], hasil["permintaan_dibatalkan"]) == (1, 1), hasil
+    assert (await db.customers.find_one({"id": S["id"]}, {"_id": 0}))["status"] == "merged"
+    for coll, terbuka in ((KASUS, "terbuka"), (KLAIM, "diajukan")):
+        per = {}
+        async for d in db[coll].find({"status": terbuka}, {"_id": 0, "customer_id": 1, "entity_id": 1}):
+            per[(d["customer_id"], d["entity_id"])] = per.get((d["customer_id"], d["entity_id"]), 0) + 1
+        assert all(n == 1 for n in per.values()), (coll, per)   # invarian indeks unik sebagian
+        assert per.get((T["id"], KSC)) == 1, (coll, per)        # milik target tetap terbuka
+    ks = await db[KASUS].find_one({"id": kasus[S["id"]]["id"]}, {"_id": 0})
+    assert ks["status"] == "batal" and ks["decision"]["reason"] == "Toko digabung" and ks["decision"]["by_id"] == "system"
+    assert ks["customer_id"] == T["id"] and ks["merged_from_customer_id"] == S["id"]   # riwayat ikut sapuan gabung
+    kl = await db[KLAIM].find_one({"id": f"ccr_plb6_{S['id']}"}, {"_id": 0})
+    assert kl["status"] == "dibatalkan" and kl["decision_reason"] == "Toko digabung" and kl["decided_by_id"] == "system"
+    assert (await db[KASUS].find_one({"id": kasus[T["id"]]["id"]}, {"_id": 0}))["status"] == "terbuka"

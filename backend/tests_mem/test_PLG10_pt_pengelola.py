@@ -496,7 +496,7 @@ async def test_PLG10_U16_redesign_dijaga(klien, db, uji, kepala_admin):
 async def test_PLG10_U17_toko_lepas_kode_tersendiri(klien, db, uji):
     lepas = await pelanggan(db, nama="Lepas PLG10")          # tanpa assigned_sales_id & tanpa tim
     pid = await _stok(db, KSC, 10)
-    galat = {"code": "TOKO_LEPAS", "message": "Toko ini belum dipegang sales. Minta Admin Sales menetapkan pemegang dulu."}
+    galat = {"code": "TOKO_LEPAS", "message": "Toko ini belum dipegang sales. Minta Admin Sales/manajer menetapkan pemegang dulu."}
     r = await _pesan(klien, uji["h_s1"], lepas, KSC, pid)
     assert (r.status_code, r.json()["detail"]) == (403, galat), r.text
     assert await db.sales_orders.count_documents({"customer_id": lepas["id"]}) == 0
