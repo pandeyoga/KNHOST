@@ -126,19 +126,22 @@ async def _calon_pindahan(entity_ids: List[str], t: str, sales_id: str) -> List[
 
 async def _belanja_terakhir_sampai(ids: List[str], t: str) -> Dict[str, str]:
     """customer_id → tanggal belanja terakhir (lintas PT, `saring_belanja`) ≤ `t`. Hanya untuk toko yang belanja lagi
-    SESUDAH `t` (belanja terakhir tersimpan `customer_balances` lebih baru dari tanggal acuan)."""
+    SESUDAH `t` (belanja terakhir tersimpan `customer_balances` lebih baru dari tanggal acuan); satu agregasi per kelompok
+    toko, dibatasi pesanan sebelum akhir hari `t` WIB (tidak memuat seluruh riwayat pesanan)."""
     from services.customer_activity import saring_belanja
     out: Dict[str, str] = {}
     if not ids:
         return out
-    async for o in db.sales_orders.find(saring_belanja({"customer_id": {"$in": ids}}),
-                                        {"_id": 0, "customer_id": 1, "created_at": 1}):
+    _, akhir = _batas_utc(t, t)
+    pipa = [{"$match": saring_belanja({"customer_id": {"$in": ids}, "created_at": {"$lt": akhir}})},
+            {"$group": {"_id": "$customer_id", "m": {"$max": "$created_at"}}}]
+    async for r in db.sales_orders.aggregate(pipa):
         try:
-            tgl = tanggal_buku(o["created_at"]) if o.get("created_at") else ""
+            tgl = tanggal_buku(r["m"]) if r.get("m") else ""
         except ValueError:
             continue
-        if tgl and tgl <= t and tgl > out.get(o["customer_id"], ""):
-            out[o["customer_id"]] = tgl
+        if tgl:
+            out[r["_id"]] = min(tgl, t)
     return out
 
 

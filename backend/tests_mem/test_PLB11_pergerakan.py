@@ -306,12 +306,14 @@ async def test_PLB11_U8_galat_dan_izin(data, klien, sesi, kepala_admin, akun, pe
 
 # ═══ Review akhir I6 — periode lampau milik pemegang PADA akhir periode (KP-2) ══════════════════════════════════════
 async def test_PLB11_U9_periode_lampau_milik_pemegang_saat_itu(data, db):
-    """Toko X: S1 memegang sejak 1 Agu, menjual Rp100.000 pada 1 Sep dan Rp400.000 pada 10 Nov; X pindah ke S2 pada 3 Des. Laporan November
+    """Toko X: S1 memegang sejak 1 Agu, menjual Rp100.000 pada 1 Sep dan Rp400.000 pada 10 Nov; X pindah ke S2 pada 3 Des
+    dan S2 menjual Rp250.000 pada 5 Des. Laporan November
     (dibaca 11 Des) menghitung X dan belanjanya untuk S1; laporan Desember menghitung X untuk S2.
 
     Hitung tangan November (acuan 30 Nov): S1 dipegang A, B, X = 3; belanja A (5 Nov) + X (10 Nov) = 2; tanpa belanja B
-    = 1 (X 10 Nov → 30 Nov = 20 hari). S2 dipegang C, E = 2; belanja C = 1. Desember (acuan 11 Des): S1 dipegang A, B = 2,
-    keluar X = 1; S2 dipegang C, E, X = 3, masuk X = 1; belanja Desember tidak ada."""
+    = 1 (X: belanja terakhir ≤ 30 Nov = 10 Nov → 20 hari, belanja 5 Des diabaikan). S2 dipegang C, E = 2; belanja C = 1.
+    Desember (acuan 11 Des): S1 dipegang A, B = 2, keluar X = 1; S2 dipegang C, E, X = 3, belanja X (5 Des, S2) = 1,
+    masuk X = 1; X: patokan max(5 Des, serah 3 Des) = 5 Des → 6 hari."""
     from services import customer_balance_service as cbs
     from services import customer_movement as cm
     s1, s2 = data["s1"], data["s2"]
@@ -320,6 +322,8 @@ async def test_PLB11_U9_periode_lampau_milik_pemegang_saat_itu(data, db):
     for tgl, nilai in (("2026-09-01", 100_000), ("2026-11-10", 400_000)):   # belanja pertama September → bukan "baru"
         await pesanan(db, X, created_at=tgl, total=nilai, attribution=[(s1["id"], 1.0)], sales_id=s1["id"],
                       sales_name=s1["name"])
+    # Belanja SESUDAH akhir periode November (5 Des, S2): laporan November tetap memakai belanja terakhir ≤ 30 Nov.
+    await pesanan(db, X, created_at="2026-12-05", total=250_000, attribution=[(s2["id"], 1.0)])
     await cbs.refresh(X["id"], KSC)
     await db.customer_owner_history.insert_many([
         _baris(X, sales=s1, valid_from=_waktu("2026-08-01"), valid_to=_waktu("2026-12-03"), kind="buat"),
@@ -341,9 +345,11 @@ async def test_PLB11_U9_periode_lampau_milik_pemegang_saat_itu(data, db):
     des = {r["sales_id"]: r for r in await cm.ringkasan([KSC], date_from="2026-12-01", date_to="2026-12-31",
                                                          hari_ini=HARI)}
     assert [des[s1["id"]][k] for k in kolom] == [2, 0, 1, 0, 0, 1]
-    assert [des[s2["id"]][k] for k in kolom] == [3, 0, 0, 0, 1, 0]
+    assert [des[s2["id"]][k] for k in kolom] == [3, 1, 0, 0, 1, 0]
     kini = await cm.daftar_toko([KSC], date_from="2026-12-01", date_to="2026-12-31", sales_id=s2["id"], hari_ini=HARI)
-    assert X["id"] in {r["customer_id"] for r in kini["items"]}
+    xd = {r["customer_id"]: r for r in kini["items"]}[X["id"]]
+    assert (xd["sales_id"], xd["status"], xd["nilai_belanja_periode"], xd["hari_tanpa_belanja"], xd["last_order_at"]) == (
+        s2["id"], "aktif", 250_000, 6, "2026-12-05")
     # Toko yang dibuat SESUDAH akhir periode tidak ikut dihitung di periode itu.
     Y = await pelanggan(db, nama="Toko Yasmin PLB11", sales_id=s1["id"], created_at="2026-12-05")
     nov2 = {r["sales_id"]: r for r in await cm.ringkasan([KSC], date_from=DARI, date_to=SAMPAI, hari_ini=HARI)}
