@@ -88,6 +88,16 @@ async def tutup_kasus_basi(entity_id: str, hari_ini: str) -> int:
     return ditutup
 
 
+async def tutup_kasus_toko(customer_id: str, alasan: str) -> int:
+    """Tutup (`batal`, aktor Sistem) semua kasus `terbuka` SATU toko. Dipakai gabung toko (review akhir I3) sebelum
+    rujukan dipindah: sapuan `customer_id` tidak boleh membawa kasus terbuka sumber ke target yang juga punya kasus
+    terbuka (`uq_dormancy_open`). Idempoten; mengembalikan jumlah kasus yang ditutup."""
+    res = await db[COLL].update_many({"customer_id": customer_id, "status": "terbuka"},
+                                     {"$set": {"status": "batal", "closed_at": now_iso(),
+                                               "decision": keputusan("batal", alasan)}})
+    return res.modified_count
+
+
 # ═══ PLB-T6 — keputusan manajer ═══════════════════════════════════════════════════════════════════════════════════════
 AKSI_KEPUTUSAN = ("pertahankan", "pindah_sales", "pindah_pt", "lepas")
 _STATUS_AKHIR = {"pertahankan": "dipertahankan", "pindah_sales": "dipindah", "pindah_pt": "dipindah", "lepas": "dilepas"}
@@ -107,10 +117,12 @@ def tanggal_tunda(hari_ini: str, batas: int) -> str:
     return (date.fromisoformat(hari_ini[:10]) + timedelta(days=int(batas))).isoformat()
 
 
-async def _tutup_basi(k: Dict[str, Any], alasan: str) -> HTTPException:
-    await db[COLL].update_one({"id": k["id"], "status": "terbuka"},
-                              {"$set": {"status": "batal", "closed_at": now_iso(),
-                                        "decision": keputusan("batal", alasan)}})
+async def _tutup_basi(k: Dict[str, Any], alasan: str, dec_at: str = "") -> HTTPException:
+    """Kasus basi → `batal` + 409 `KASUS_TIDAK_BERLAKU`. `dec_at` kosong = kasus masih `terbuka` (CAS status); diisi =
+    kasus yang sudah diklaim keputusan ini (CAS `decision.at`, review akhir M3: pintu menjawab `GANTI_BERSAING`)."""
+    saring = {"id": k["id"], "decision.at": dec_at} if dec_at else {"id": k["id"], "status": "terbuka"}
+    await db[COLL].update_one(saring, {"$set": {"status": "batal", "closed_at": now_iso(),
+                                                "decision": keputusan("batal", alasan)}})
     return _galat(409, "KASUS_TIDAK_BERLAKU",
                   "Toko ini sudah belanja lagi atau pemegangnya sudah berubah, jadi kasus ditutup.")
 
@@ -155,10 +167,12 @@ async def putuskan(case_id: str, *, aksi: str, reason: str, to_sales_id: str = "
     Urutan: (1) alasan ≥ 5 huruf; (2) kasus harus `terbuka`; (3) periksa ulang toko (basi → kasus `batal`, 409
     `KASUS_TIDAK_BERLAKU`); (4) klaim kasus dengan CAS `{id, status: terbuka}`; (5) kerjakan aksinya — perubahan
     pemegang/PT hanya lewat pintu `customer_ownership.pindah_pengelola` dengan `harap_sales_id` = pemegang saat kasus
-    dibuka, sehingga pemeriksaan ulang atomik dengan pemindahannya; (6) aksi gagal → kasus kembali `terbuka`."""
+    dibuka, sehingga pemeriksaan ulang atomik dengan pemindahannya; (6) aksi gagal → kasus kembali `terbuka`, kecuali
+    pintu menjawab `GANTI_BERSAING` (pemegang berganti di sela langkah 3 dan 5): kasus ditutup `batal` "Pemegang berubah"
+    + 409 `KASUS_TIDAK_BERLAKU` (review akhir M3)."""
     from services import customer_dormancy as dorm
     from services.customer_activity import aktivitas_toko
-    from services.customer_ownership import ALASAN_MIN_HURUF, PESAN_ALASAN, jumlah_huruf, pindah_pengelola
+    from services.customer_ownership import ALASAN_MIN_HURUF, KODE_BERSAING, PESAN_ALASAN, jumlah_huruf, pindah_pengelola
     if aksi not in AKSI_KEPUTUSAN:
         raise _galat(400, "AKSI_TIDAK_SAH", "Pilih salah satu: pertahankan, pindah sales, pindah PT, atau lepas.")
     reason = (reason or "").strip()
@@ -197,6 +211,12 @@ async def putuskan(case_id: str, *, aksi: str, reason: str, to_sales_id: str = "
             await pindah_pengelola(k["customer_id"], to_sales_id=to_sales_id, to_entity_id=to_entity_id,
                                    reason=reason, kind=aksi, actor=actor, ref=case_id,
                                    harap_sales_id=k["owner_sales_id"])
+    except HTTPException as exc:
+        kode = exc.detail.get("code") if isinstance(exc.detail, dict) else ""
+        if exc.status_code == 409 and kode == KODE_BERSAING:   # pemegang berganti di sela pemeriksaan → kasus basi
+            raise await _tutup_basi(k, "Pemegang berubah", dec["at"]) from exc
+        await _kembalikan(k, dec)
+        raise
     except Exception:
         await _kembalikan(k, dec)
         raise

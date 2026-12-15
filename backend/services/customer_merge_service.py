@@ -4,7 +4,8 @@ Semua rujukan sumber dipindah ke target lewat peta `customer_merge_refs` (`custo
 rujukan bersarang/bernama lain `CUSTOMER_REFS`, rujukan tanpa dobel `KUNCI_DOBEL`); titipan per PT lewat buku titipan
 (`customer_deposit_service.pindah_titipan_gabung`); alamat sumber masuk ke target sebagai alamat bukan utama (CAS
 `addresses_rev`), kontak didedup per HP baku; baris saldo tersimpan sumber dihapus dan saldo target dihitung ulang semua
-PT; baris riwayat pemilik sumber yang terbuka ditutup; sumber menjadi `merged` (`merged_into`). Pemilik (sales) target
+PT; baris riwayat pemilik sumber yang terbuka ditutup; kasus tanpa belanja dan permintaan pegang sumber yang masih terbuka
+ditutup ("Toko digabung") sebelum rujukan dipindah; sumber menjadi `merged` (`merged_into`). Pemilik (sales) target
 dipertahankan. Jurnal tidak ditulis ulang: id sumber di `lines[].party_id` dibaca sebagai target (`alias_pelanggan`).
 
 Hambatan (pratinjau `hambatan`, gabung → 409 sebelum apa pun ditulis): harga khusus aktif bentrok, pengajuan kredit
@@ -39,6 +40,7 @@ PESAN_SELESAIKAN = "Selesaikan dulu gabung {sumber} ke {tujuan}."
 PESAN_TARGET_SIBUK = "Pelanggan {tujuan} sedang digabung. Coba lagi sesudah selesai."
 PESAN_BERHENTI = ("Gabung berhenti di tengah; sebagian data {sumber} sudah pindah ke {tujuan}. Ulangi gabung ke {tujuan} "
                   "untuk menuntaskannya.")
+ALASAN_GABUNG = "Toko digabung"   # alasan penutupan kasus tanpa belanja / permintaan pegang terbuka milik sumber (I3)
 _PERCOBAAN = 8
 #: PLG-AKHIR (I4) — batas TEKNIS (bukan aturan bisnis, bukan pengaturan): `merge_lock` yang lebih tua dari ini dianggap
 #: ditinggal proses gabung yang mati (gabung normal selesai dalam hitungan detik; kunci dilepas di `finally`, yang tidak
@@ -286,6 +288,11 @@ async def merge(source: Dict[str, Any], target: Dict[str, Any], *, actor: str, r
         except HTTPException as exc:
             raise MergeError(exc.status_code, str(exc.detail)) from exc
         mulai_rujukan = True
+        # Review akhir I3 — kasus tanpa belanja / permintaan pegang TERBUKA milik sumber ditutup dulu: sapuan rujukan
+        # tidak boleh menabrak indeks unik sebagian (`uq_dormancy_open`, `uq_claim_open`) milik target.
+        from services import customer_claims, customer_dormancy_cases
+        kasus_ditutup = await customer_dormancy_cases.tutup_kasus_toko(src, ALASAN_GABUNG)
+        permintaan_dibatalkan = await customer_claims.batalkan_terbuka(src, ALASAN_GABUNG)
         moved = await refs.pindahkan(src, tgt)
         ts = now_iso()
         hasil = await _gabung_alamat(source, tgt, actor=actor, reason=reason, ts=ts)
@@ -310,4 +317,5 @@ async def merge(source: Dict[str, Any], target: Dict[str, Any], *, actor: str, r
     finally:
         await db.customers.update_one({"id": src, "merge_lock": kunci}, {"$unset": {"merge_lock": ""}})
     return {"source_id": src, "target_id": tgt, "moved": moved, "total_moved": sum(moved.values()),
-            "titipan": titipan, "saldo_dihapus": saldo_dihapus, "riwayat_ditutup": riwayat, **hasil}
+            "titipan": titipan, "saldo_dihapus": saldo_dihapus, "riwayat_ditutup": riwayat,
+            "kasus_ditutup": kasus_ditutup, "permintaan_dibatalkan": permintaan_dibatalkan, **hasil}

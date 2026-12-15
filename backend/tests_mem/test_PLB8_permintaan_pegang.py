@@ -77,7 +77,7 @@ async def test_PLB8_U2_satu_terbuka(klien, db, uji):
     r = await _ajukan(klien, uji["h2"], cus["id"])
     assert r.status_code == 409 and r.json()["detail"]["code"] == "PERMINTAAN_PEGANG_ADA", r.text
     assert r.json()["detail"]["message"] == (f"Toko ini sudah diajukan pegang oleh {uji['s1']['name']}. "
-                                             "Tunggu keputusan Admin Sales.")
+                                             "Tunggu keputusan Admin Sales/manajer.")
     assert len(await _req(db, cus["id"])) == 1
 
 
@@ -293,3 +293,42 @@ async def test_PLB8_U9_ajukan_bentrok_lawan_keburu_diputus(klien, db, uji, monke
     adm = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
     assert await db.notifications.count_documents({"type": "customer_claim_request", "recipient_user": adm["id"],
                                                    "title": "Permintaan pegang toko: Toko Lepas U9 PLB8"}) == 0
+
+
+# ═══ Review akhir M4 — permintaan pada toko digabung / nonaktif ditutup, tidak berputar kembali `diajukan` ═════════
+async def test_PLB8_U10_toko_basi_menutup_permintaan(klien, db, uji, monkeypatch):
+    from fastapi import HTTPException
+    from services import customer_claims as klaim
+    from services import customer_ownership as own
+    adm = {"id": "adm_u10", "name": "Adm U10"}
+    tujuan = await pelanggan(db, nama="Toko Tujuan Gabung U10 PLB8", sales_id=uji["s2"]["id"])
+    for status, kode, pesan in (
+            ("merged", "PELANGGAN_DIGABUNG",
+             f"Pelanggan ini sudah digabung ke Toko Tujuan Gabung U10 PLB8 ({tujuan['code']}). Pakai pelanggan itu."),
+            ("inactive", "PELANGGAN_NONAKTIF",
+             "Pelanggan Toko Lepas U10 inactive PLB8 nonaktif. Aktifkan dulu di CRM & Pelanggan.")):
+        cus = await _lepas(db, f"Toko Lepas U10 {status} PLB8")
+        rid = (await _ajukan(klien, uji["h1"], cus["id"])).json()["id"]
+        await db.customers.update_one({"id": cus["id"]}, {"$set": {"status": status, "merged_into": tujuan["id"]}
+                                                          if status == "merged" else {"status": status}})
+        r = await _putus(klien, uji["adm"], rid, "setujui")
+        assert r.status_code == 409 and r.json()["detail"] == {"code": kode, "message": pesan}, r.text
+        (req,) = await _req(db, cus["id"])
+        assert req["status"] == "dibatalkan" and req["decision_reason"] == pesan, req
+        r = await _putus(klien, uji["adm"], rid, "setujui")   # diputus lagi → sudah diputus, bukan putaran baru
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "KASUS_SUDAH_DIPUTUS", r.text
+        assert "ambil" not in [b["kind"] for b in await riwayat(db, cus["id"])]
+    # Toko dinonaktifkan di sela pemeriksaan: pintu menjawab PELANGGAN_NONAKTIF → permintaan ditutup juga.
+    cus = await _lepas(db, "Toko Lepas U10 sela PLB8")
+    rid = (await _ajukan(klien, uji["h1"], cus["id"])).json()["id"]
+    asli = own.pindah_pengelola
+
+    async def _sela(customer_id, **kw):
+        await db.customers.update_one({"id": customer_id}, {"$set": {"status": "inactive"}})
+        return await asli(customer_id, **kw)
+    monkeypatch.setattr(own, "pindah_pengelola", _sela)
+    with pytest.raises(HTTPException) as e:
+        await klaim.putuskan(rid, aksi="setujui", reason="keputusan admin uji", actor=adm)
+    assert (e.value.status_code, e.value.detail["code"]) == (409, "PELANGGAN_NONAKTIF")
+    (req,) = await _req(db, cus["id"])
+    assert req["status"] == "dibatalkan" and req["decision_reason"] == e.value.detail["message"]

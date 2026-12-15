@@ -93,11 +93,11 @@ async def ajukan(customer_id: str, reason: str, actor: Dict[str, Any]) -> Dict[s
             ada = await db[COLL].find_one({"customer_id": customer_id, "status": "diajukan"}, {"_id": 0})
     else:
         raise _galat(409, "PERMINTAAN_PEGANG_ADA",
-                     "Toko ini sudah diajukan pegang oleh sales lain. Tunggu keputusan Admin Sales.")
+                     "Toko ini sudah diajukan pegang oleh sales lain. Tunggu keputusan Admin Sales/manajer.")
     if ada:
         raise _galat(409, "PERMINTAAN_PEGANG_ADA",
                      f"Toko ini sudah diajukan pegang oleh {ada.get('requested_by_name') or 'sales lain'}. "
-                     "Tunggu keputusan Admin Sales.")
+                     "Tunggu keputusan Admin Sales/manajer.")
     await create_addressed(
         permission=("sales_force", "assign"), entity_id=pt or None, notif_type="customer_claim_request",
         title=f"Permintaan pegang toko: {doc['customer_name']}",
@@ -144,11 +144,26 @@ async def _batal_sudah_dipegang(r: Dict[str, Any], dec_at: str) -> HTTPException
     return galat
 
 
+#: Galat pintu/toko yang membuat permintaan TIDAK BERLAKU lagi (bukan galat sementara): permintaan ditutup, bukan
+#: dikembalikan ke `diajukan` (review akhir M4 — tanpa putaran setujui → gagal → diajukan lagi).
+_KODE_BASI = ("TOKO_SUDAH_DIPEGANG", "PELANGGAN_DIGABUNG", "PELANGGAN_NONAKTIF")
+
+
+async def _batal_tidak_berlaku(r: Dict[str, Any], dec_at: str, galat: HTTPException) -> HTTPException:
+    """Toko sudah digabung / nonaktif: permintaan `dibatalkan` dengan pesan galat toko sebagai alasannya."""
+    pesan = galat.detail.get("message") if isinstance(galat.detail, dict) else str(galat.detail)
+    await db[COLL].update_one({"id": r["id"], "decided_at": dec_at},
+                              {"$set": {"status": "dibatalkan", "decision_reason": pesan}})
+    return galat
+
+
 async def putuskan(req_id: str, *, aksi: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Setujui / tolak permintaan `diajukan`: (1) alasan ≥ 5 huruf; (2) klaim dengan CAS `{id, status: diajukan}` (kalah →
     409 `KASUS_SUDAH_DIPUTUS`); (3) setuju → toko sudah berpemegang = permintaan `dibatalkan` + 409 `TOKO_SUDAH_DIPEGANG`,
     selain itu `pindah_pengelola(kind="ambil", harap_sales_id="")` (galat pintu → permintaan kembali `diajukan`);
-    (4) notifikasi ke pengaju."""
+    (4) notifikasi ke pengaju. Toko yang sudah digabung / nonaktif → permintaan `dibatalkan` + 409 `PELANGGAN_DIGABUNG` /
+    `PELANGGAN_NONAKTIF` (review akhir M4: permintaan basi ditutup, tidak kembali `diajukan`)."""
+    from services.customer_identity import assert_customer_usable
     from services.customer_ownership import KODE_BERSAING, pindah_pengelola
     if aksi not in AKSI:
         raise _galat(400, "AKSI_TIDAK_SAH", "Pilih salah satu: setujui atau tolak.")
@@ -167,9 +182,15 @@ async def putuskan(req_id: str, *, aksi: str, reason: str, actor: Dict[str, Any]
         raise _sudah_diputus(await db[COLL].find_one({"id": req_id}, {"_id": 0}))
     if aksi == "setujui":
         try:
-            c = await db.customers.find_one({"id": r["customer_id"]}, {"_id": 0, "assigned_sales_id": 1})
+            c = await db.customers.find_one({"id": r["customer_id"]}, {"_id": 0, "assigned_sales_id": 1, "status": 1,
+                                                                       "merged_into": 1, "name": 1})
             if c and c.get("assigned_sales_id"):
                 raise await _batal_sudah_dipegang(r, dec_at)
+            if c:
+                try:
+                    await assert_customer_usable(c)
+                except HTTPException as exc:
+                    raise await _batal_tidak_berlaku(r, dec_at, exc)
             try:
                 await pindah_pengelola(r["customer_id"], to_sales_id=r["requested_by_id"], reason=reason, kind="ambil",
                                        actor=actor, ref=req_id, harap_sales_id="")
@@ -177,10 +198,12 @@ async def putuskan(req_id: str, *, aksi: str, reason: str, actor: Dict[str, Any]
                 kode = (exc.detail or {}).get("code") if isinstance(exc.detail, dict) else ""
                 if exc.status_code == 409 and kode == KODE_BERSAING:   # toko dapat pemegang di sela pemeriksaan
                     raise await _batal_sudah_dipegang(r, dec_at)
+                if kode in _KODE_BASI:   # toko digabung / dinonaktifkan di sela pemeriksaan
+                    raise await _batal_tidak_berlaku(r, dec_at, exc)
                 raise
         except HTTPException as exc:
             kode = (exc.detail or {}).get("code") if isinstance(exc.detail, dict) else ""
-            if kode != "TOKO_SUDAH_DIPEGANG":
+            if kode not in _KODE_BASI:
                 await _kembalikan(req_id, dec_at)
             raise
         except Exception:
@@ -189,6 +212,16 @@ async def putuskan(req_id: str, *, aksi: str, reason: str, actor: Dict[str, Any]
     hasil = await db[COLL].find_one({"id": req_id}, {"_id": 0})
     await _beri_tahu_pengaju(hasil, "disetujui" if aksi == "setujui" else "ditolak", reason)
     return hasil
+
+
+async def batalkan_terbuka(customer_id: str, alasan: str) -> int:
+    """Batalkan (`dibatalkan`, aktor Sistem) semua permintaan `diajukan` SATU toko. Dipakai gabung toko (review akhir I3)
+    sebelum rujukan dipindah: sapuan `customer_id` tidak boleh membawa permintaan terbuka sumber ke target yang juga
+    punya permintaan terbuka (`uq_claim_open`). Idempoten; mengembalikan jumlah permintaan yang dibatalkan."""
+    res = await db[COLL].update_many({"customer_id": customer_id, "status": "diajukan"},
+                                     {"$set": {"status": "dibatalkan", "decided_by_id": "system", "decided_by_name": "Sistem",
+                                               "decided_at": now_iso(), "decision_reason": alasan}})
+    return res.modified_count
 
 
 async def batalkan(req_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:

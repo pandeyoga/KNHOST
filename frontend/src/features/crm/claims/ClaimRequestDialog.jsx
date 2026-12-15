@@ -22,7 +22,7 @@ export default function ClaimRequestDialog({ toko, onClose, onDone, onStale, tes
     setBusy(true); setErr("");
     try {
       await ajukanPegang(toko.id, reason.trim());
-      onDone?.(`Permintaan pegang ${toko.name || "toko"} dikirim. Tunggu keputusan Admin Sales.`);
+      onDone?.(`Permintaan pegang ${toko.name || "toko"} dikirim. Tunggu keputusan Admin Sales/manajer.`);
     } catch (e) {
       setErr(apiErrorText(e, "Permintaan pegang belum terkirim."));
       if (e?.response?.status === 409) onStale?.();
@@ -35,7 +35,7 @@ export default function ClaimRequestDialog({ toko, onClose, onDone, onStale, tes
       submitDisabled={!alasanOk} onSubmit={kirim}>
       <div className="space-y-2">
         <p className="rounded-md bg-kn-surface-2 px-3 py-2 text-fs-12 text-kn-text-2">
-          Toko ini belum dipegang sales. Admin Sales akan memutuskan permintaan Anda.
+          Toko ini belum dipegang sales. Admin Sales/manajer akan memutuskan permintaan Anda.
         </p>
         <label className="block text-fs-12 font-medium text-kn-text-2" htmlFor={`${testId}-reason`}>Alasan ingin memegang toko ini</label>
         <input id={`${testId}-reason`} data-testid={`${testId}-reason`} value={reason} className="field"
