@@ -46,11 +46,15 @@ export async function printSampleLabels(list) {
 <body>${body}<script>window.onload=function(){window.print();}</script></body></html>`);
 }
 
+/** BSK-T9 — kata benda label: "Karung" bila `bentuk === "karung"` (BS kiloan), selain itu "Roll". */
+export const kataBentuk = (r) => (r && r.bentuk === "karung" ? "Karung" : "Roll");
+
 /** Label roll (58×40 mm per roll): QR nomor roll, produk, panjang, grade, lot. Dipakai inbound & cetak ulang.
  *  `opts.barcode` → tambah barcode Code128 nomor roll; `r.note` → baris keterangan (mis. asal potong). */
 export async function printInboundRollLabels(task, rolls, opts = {}) {
   const qrs = await Promise.all((rolls || []).map((r) => qrFor(r.roll_no)));
-  const pages = (rolls || []).map((r, i) => `<section>${qrs[i] ? `<img class="qr" src="${qrs[i]}" alt="QR ${esc(r.roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.roll_no)}</div>
+  const pages = (rolls || []).map((r, i) => `<section>${qrs[i] ? `<img class="qr" src="${qrs[i]}" alt="QR ${esc(kataBentuk(r))} ${esc(r.roll_no)}">` : ""}<div class="txt"><div class="no">${esc(r.roll_no)}</div>
+${r.bentuk === "karung" ? `<div class="small b">${kataBentuk(r)}</div>` : ""}
 <div class="row b">${esc(task.product_name || task.product_id)}</div>
 <div class="row"><span class="b">${esc(r.length)} ${esc(r.unit || task.unit || "")}</span> · Grade ${esc(r.grade || "A")}</div>
 <div class="row">Lot ${esc(r.lot || "-")}${r.dye_lot ? ` · Dye ${esc(r.dye_lot)}` : ""}</div>

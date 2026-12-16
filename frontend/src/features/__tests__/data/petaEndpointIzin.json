@@ -49,6 +49,7 @@
 "GET /bank-reconciliation/lines/*/lampiran/*": {"salah_satu": [], "semua": [["cash", "view"]]},
 "GET /bank-reconciliation/rules": {"salah_satu": [], "semua": [["cash", "view"]]},
 "GET /bank-reconciliation/summary": {"salah_satu": [], "semua": [["cash", "view"]]},
+"GET /bs/harga": {"salah_satu": [], "semua": [["order", "create"]]},
 "GET /bs/jenis": {"salah_satu": [], "semua": [["bs", "view"]]},
 "GET /bs/karung": {"salah_satu": [], "semua": [["bs", "view"]]},
 "GET /bs/stok": {"salah_satu": [], "semua": [["bs", "view"]]},

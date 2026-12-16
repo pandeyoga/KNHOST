@@ -89,6 +89,7 @@ export const MakloonClaimRecapView = lazy(() => import("./features/purchasing/ma
 export const TodoView = lazy(() => import("./features/todo/TodoView"));   // G4-E (N5-1)
 export const PenjualanSayaView = lazy(() => import("./features/sales/PenjualanSayaView"));   // G4-E (N2-b)
 export const MakloonWipView = lazy(() => import("./features/purchasing/makloon/MakloonWipView"));
+export const BarangBsView = lazy(() => import("./features/inventory/bs/BarangBsView"));   // BSK-T9
 // G5-D — Aturan Hasil makloon (susut/sisa/hasil per tahap × artikel × mitra) + Perkiraan Hasil Jadi.
 export const MakloonYieldRulesView = lazy(() => import("./features/purchasing/makloon/MakloonYieldRulesView"));
 export const MakloonEstimateView = lazy(() => import("./features/purchasing/makloon/MakloonEstimateView"));

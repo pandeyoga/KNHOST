@@ -495,9 +495,8 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
 MODULE_CATALOG.append({"id": "barang_bs", "group": "Gudang", "label": "Barang BS",
                        "description": "Stok barang sortir (BS) per roll dan per karung kiloan, terima karung dari SPK "
                                       "makloon atau stok lama, dan jenis BS kiloan.",
-                       # Menu "Stok BS" (hub `stock-atp`, tab `stock-bs`) datang bersama layarnya: penjaga katalog menolak hub tanpa tab
-                       # tampaknya. Tugas layar menambah "stock-atp", "stock-bs" + VIEW_RESOURCE_OVERRIDES["stock-bs"] = ["bs"].
-                       "resources": ["bs"], "nav": ["gudang"]})
+                       # Menu "Barang BS" = tab `stock-bs` di hub `stock-atp` (sumber izin layar: VIEW_RESOURCE_OVERRIDES).
+                       "resources": ["bs"], "nav": ["gudang", "stock-atp", "stock-bs"]})
 MODULE_BY_ID = {m["id"]: m for m in MODULE_CATALOG}
 #: PR-T5 — id modul lama → id modul penggantinya. `apply_levels`/`nav_for_levels` menerima id lama (permintaan, uji, dan
 #: `custom_roles.levels` lama); jawaban selalu memakai id baru.
@@ -1036,6 +1035,8 @@ VIEW_RESOURCE_OVERRIDES["gr-ir"] = ["vendor_bill"]
 # G2-F — tab Stok & ATP › Stok di Mitra dibuka izin `makloon_order` (GET /api/makloon-wip = `makloon_order.view`), bukan
 # seluruh modul Pemasok & Makloon (pemegang izin pemasok/kontrak saja tidak mendapat tab yang langsung menolak).
 VIEW_RESOURCE_OVERRIDES["makloon-wip"] = ["makloon_order"]
+# BSK-T9 — tab Stok & ATP › Barang BS dibuka izin `bs` (GET /api/bs/stok = `bs.view`).
+VIEW_RESOURCE_OVERRIDES["stock-bs"] = ["bs"]
 # G5-D — tab Stok & ATP › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
 # Pembelian › Aturan Hasil Makloon dibuka izin lihat aturan (`makloon.view` ATAU `makloon_order.view`).
 VIEW_RESOURCE_OVERRIDES["makloon-estimate"] = ["makloon_estimate"]
