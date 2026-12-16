@@ -34,6 +34,7 @@ import id.kainnusantara.handheld.core.Epc;
 import id.kainnusantara.handheld.core.ForeignReads;
 import id.kainnusantara.handheld.core.Json;
 import id.kainnusantara.handheld.core.LastScan;
+import id.kainnusantara.handheld.core.LoadTarget;
 import id.kainnusantara.handheld.core.Outbox;
 import id.kainnusantara.handheld.core.OutboxItem;
 import id.kainnusantara.handheld.core.Parse;
@@ -107,6 +108,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     private TextView binText, binSub;
     private EditText lengthField, reasonField;
     private TextView pickedView;
+    /** GRG — Kirim makloon: target SPK ± toleransi dari blok {@code makloon} snapshot (null = jenis lain) + kartunya. */
+    private LoadTarget target;
+    private LoadTargetCard targetCard;
     private final Runnable tick = new Runnable() {
         public void run() {
             refresh();
@@ -119,8 +123,8 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         }
     };
 
-    /** Cek muat SO / sampel: aturan KETAT pemilik (7 Des 2026) — satu roll asing = hasil tidak bersih, kirim diblokir. */
-    private boolean isLoading() { return kind == TaskKind.OUTBOUND_SO || kind == TaskKind.OUTBOUND_SAMPLE; }
+    /** Cek muat SO / sampel / kirim makloon (GRG): aturan KETAT pemilik (7 Des 2026) — satu roll asing = hasil tidak bersih. */
+    private boolean isLoading() { return kind == TaskKind.OUTBOUND_SO || kind == TaskKind.OUTBOUND_SAMPLE || kind == TaskKind.OUTBOUND_MAKLOON; }
 
     private static final class ChipTile {
         LinearLayout view;
@@ -155,6 +159,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         LinearLayout body = Ui.col(this);
         body.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 6));
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        if (kind == TaskKind.OUTBOUND_MAKLOON) targetCard = new LoadTargetCard(this, body);   // GRG — kartu target di atas penghitung
         buildHero(body);
         buildRange(body);
         if (kind == TaskKind.TRANSFER_IN) buildBinCard(body);
@@ -437,6 +442,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         // cocokkan topik "cycle-count" secara luas (dijaga satu muat + satu susulan).
         for (int i = 0; kind == TaskKind.CYCLE_COUNT && topics != null && i < topics.length(); i++)
             if ("cycle-count".equals(topics.optString(i))) { liveReload(); return; }
+        if (target != null && LoadTarget.webChange(topics)) { liveReload(); return; }   // GRG — daftar kirim diubah di web
         // Cek muat: docId = "<so_id>~<gudang>"; tulis web membawa [so_…] atau id sesi [rvs_…].
         String order = docId.contains("~") ? docId.substring(0, docId.indexOf('~')) : "";
         String sess = snap == null ? "" : snap.sessionId;
@@ -538,7 +544,8 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         }
         bar.title.setText(look.verb + " " + (s.number.isEmpty() ? docId : s.number));
         bar.sub.setText(s.title + (whName.isEmpty() ? "" : " · " + whName));
-        JSONObject lastRes = s.raw.optJSONObject("last_result");
+        target = LoadTarget.of(s.raw);   // GRG — hasil cek makloon = makloon.last_check
+        JSONObject lastRes = target != null ? target.lastCheck : s.raw.optJSONObject("last_result");
         if (newSession) banner.show(Ui.TONE_INFO, look.verb + " baru dimulai — pindai ulang SEMUA roll" + (isLoading() ? " di truk." : "."));
         else if (s.needsStart && quiet) { /* tetap tampilkan kabar sebelumnya */ }
         else if (s.needsStart && lastRes != null && lastRes.has("result")) showResult(lastRes, false);
@@ -596,6 +603,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         if (!warned.add(e) || foreign.get(e) != null) return;
         long now = SystemClock.elapsedRealtime();
         if (now - lastWarn > 1500) { sound(SOUND_WARN); lastWarn = now; }
+        if (target != null) { banner.show(Ui.TONE_BAD, LoadTarget.foreignWarn(sr.evidence())); return; }   // GRG
         banner.show(Ui.TONE_BAD, "Roll asing terbaca — bukan milik " + (snap == null ? "dokumen ini" : snap.number)
                 + ". Keluarkan dari truk lalu Ulangi pindai" + (sr.evidence() ? ", atau tekan Keluarkan di barisnya bila roll itu memang tidak dimuat." : "."));
     }
@@ -670,6 +678,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         setChip(F_DONE, ok);
         setChip(F_EXTRA, t.foreign);
         setChip(F_CONFLICT, t.conflict);
+        if (targetCard != null) targetCard.show(target, basis, LoadTarget.seen(last));   // GRG
         updateMain();
         // Roll yang mula-mula terbaca lemah lalu sinyalnya naik di atas ambang → diperingatkan saat itu juga.
         if (isLoading() && scanning && !t.finished) for (String e : split.strong) warnForeign(e);
@@ -740,7 +749,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         String block = binBlock(nc[0]);
         if (snap.needsStart) {
             actionMode = A_START;
-            boolean again = snap.raw.optJSONObject("last_result") != null;
+            boolean again = (target != null ? target.lastCheck : snap.raw.optJSONObject("last_result")) != null;
             mainBtn.set(again ? R.drawable.ic_refresh : R.drawable.ic_play, again ? "Ulang " + look.verb.toLowerCase(java.util.Locale.ROOT) : "Mulai sesi")
                     .tone(Ui.BRAND, android.graphics.Color.WHITE, 0).enabled(true);
         } else if (nc[0] > 0 && !block.isEmpty()) {
@@ -785,7 +794,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                 banner.show(Ui.TONE_BAD, "ERP menolak kiriman: " + (e == null ? st : Json.str(e, "message")));
                 sound(SOUND_ERROR);
             } else if ("complete".equals(it.type)) {
-                showResult(Json.obj("result", Json.str(res, "result")), true);
+                showResult(target != null ? res : Json.obj("result", Json.str(res, "result")), true);   // GRG — blok makloon
                 app.store.set("last.doc", null);
                 loadSnapshot(false);
             } else {
@@ -907,7 +916,10 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         ForeignReads.Split sp = foreign.split(last.extra, app.scanner.aggregator());
         int extra = isLoading() ? sp.strong.size() : last.extra.size();
         // DS-FR4 (ulasan ulang M1) — pengecualian yang ditolak ERP disebut: ERP menghitungnya roll asing (TIDAK BERSIH).
-        String msg = isLoading()
+        String msg = target != null   // GRG — roll daftar tidak terbaca = tidak dimuat (bukan kotor)
+                ? target.completeText(LastScan.basis(snap, kept), LoadTarget.seen(last), last.missing, extra, foreign.rejectedExclusions())
+                  + "Hasil akhir ditentukan ERP." + evidenceText(sp)
+                : isLoading()
                 ? ForeignReads.completeSummary(last.missing, extra, foreign.rejectedExclusions()) + "Hasil akhir ditentukan ERP." + evidenceText(sp)
                 : (last.missing > 0 ? last.missing + " roll BELUM terbaca → hasil ERP 'bermasalah'.\n\n" : "Semua roll sudah terbaca.\n\n")
                   + (extra == 0 ? "" : extra + " tag bukan dokumen ini tercatat.\n\n") + "Hasil akhir ditentukan ERP.";
@@ -992,6 +1004,8 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
     /** Hasil akhir dokumen dalam bahasa operator + langkah berikutnya (U-15). {@code fresh} = baru saja selesai (bunyi). */
     private void showResult(JSONObject r, boolean fresh) {
         String res = Json.str(r, "result");
+        String mk = target == null ? null : target.resultText(r);   // GRG — Kirim makloon (spec §8.2)
+        if (mk != null) { banner.show("clean".equals(res) ? Ui.TONE_OK : Ui.TONE_BAD, mk); if (fresh) sound("clean".equals(res) ? SOUND_DONE : SOUND_ERROR); return; }
         int miss = r.optInt("missing"), extra = r.optInt("extra");
         long at = Json.time(Json.str(r, "checked_at"));
         String when = at > 0 ? " (" + wib(at) + ")" : "";
@@ -1044,6 +1058,9 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         }
     }
 
+    /** GRG — alasan "removed" di Kirim makloon = "Sudah dikembalikan / dikeluarkan dari truk"; jenis lain tetap. */
+    private String reasonLabel(String code) { return target != null ? LoadTarget.reasonLabel(code) : ForeignReads.label(code); }
+
     private String rollName(String epc) {
         JSONObject id = idents.get(epc);
         String no = id != null && id.optBoolean("known") ? Json.str(id, "roll_no") : "";
@@ -1064,7 +1081,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
         for (String code : ForeignReads.REASONS) {
             RadioButton rb = new RadioButton(this);
             rb.setId(View.generateViewId());
-            rb.setText(ForeignReads.label(code) + (ForeignReads.OTHER.equals(code) ? " (isi catatan)" : ""));
+            rb.setText(reasonLabel(code) + (ForeignReads.OTHER.equals(code) ? " (isi catatan)" : ""));
             rb.setTag(code);
             rb.setTextSize(15);
             rb.setTextColor(Ui.INK);
@@ -1087,7 +1104,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             d.dismiss();
             dirty = true;
             saveDraft();
-            banner.show(Ui.TONE_INFO, name + " dikeluarkan: " + ForeignReads.label(reason) + ". Tidak dihitung sebagai roll asing.");
+            banner.show(Ui.TONE_INFO, name + " dikeluarkan: " + reasonLabel(reason) + ". Tidak dihitung sebagai roll asing.");
         }));
         d.show();
     }
@@ -1317,7 +1334,8 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             String[] empties = {"Semua roll sudah terbaca.", "Belum ada roll yang terbaca.",
                     isLoading() ? "Tidak ada roll asing. Bagus." : "Tidak ada tag lain yang terbaca.", "Tidak ada masalah."};
             if (filterIdx == F_EXTRA && split != null && isLoading()) {
-                listHead.setText("Roll asing (" + split.strong.size() + ")" + (split.excluded.isEmpty() ? "" : " · " + split.excluded.size() + " dikeluarkan")
+                listHead.setText((target != null ? LoadTarget.foreignHead(split.strong.size()) : "Roll asing (" + split.strong.size() + ")")   // GRG
+                        + (split.excluded.isEmpty() ? "" : " · " + split.excluded.size() + " dikeluarkan")
                         + (split.nearby.isEmpty() ? "" : " · " + split.nearby.size() + " di sekitar"));
             } else listHead.setText(heads[filterIdx] + " (" + n + ")");
             listEmpty.setText(last == null ? "Memuat daftar roll…" : empties[filterIdx]);
@@ -1440,7 +1458,7 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
                 tone(R.drawable.ic_x_circle, Ui.MUTED, Ui.GREY_SOFT);
                 title.setTextColor(Ui.MUTED);
                 title.setText((no.isEmpty() ? "Roll asing" : no) + " · dikeluarkan");
-                sub.setText(ex == null ? Epc.display(e) : ForeignReads.label(ex.reason) + (ex.note.isEmpty() ? "" : ": " + ex.note));
+                sub.setText(ex == null ? Epc.display(e) : reasonLabel(ex.reason) + (ex.note.isEmpty() ? "" : ": " + ex.note));
                 // DS-FR4 — pengecualian yang ditolak ERP tidak lagi di sini: barisnya kembali merah (lihat di bawah).
                 note.setText(sent ? "Tercatat di ERP — tidak dihitung roll asing" : "Tidak dihitung roll asing · alasan ikut terkirim");
                 note.setTextColor(Ui.MUTED);
@@ -1463,6 +1481,11 @@ public final class ScanActivity extends BaseActivity implements ScanController.L
             } else if (isLoading() && !sendEpcs.contains(e)) {
                 note.setText("Sudah terkirim ke ERP sebagai roll asing");
                 note.setTextColor(Ui.MUTED);
+                note.setVisibility(View.VISIBLE);
+            }
+            if (target != null) {   // GRG — roll bukan daftar kirim: KEMBALIKAN ke rak (spec §8.2), catatan yang ada tetap
+                note.setText(LoadTarget.foreignNote(note.getVisibility() == View.VISIBLE ? note.getText().toString() : ""));
+                note.setTextColor(Ui.BAD);
                 note.setVisibility(View.VISIBLE);
             }
         }

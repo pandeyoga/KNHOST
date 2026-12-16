@@ -31,6 +31,8 @@ public final class RangeMode {
             "default", Json.obj("near", 14, "normal", 20, "far", 30, "default_preset", "normal"),
             "outbound_so", Json.obj("near", 8, "normal", 10, "far", 14, "default_preset", "near", "strong_rssi_dbm", -60),
             "outbound_sample", Json.obj("near", 8, "normal", 10, "far", 14, "default_preset", "near", "strong_rssi_dbm", -60),
+            // GRG — cek muat kirim makloon = baris muat (K-RFID-13: cek muat ±2 m), sama dengan bawaan server.
+            "outbound_makloon", Json.obj("near", 8, "normal", 10, "far", 14, "default_preset", "near", "strong_rssi_dbm", -60),
             "cycle_count", Json.obj("near", 14, "normal", 20, "far", 30, "default_preset", "far"));
 
     public static final int STRONG_MIN = -90, STRONG_MAX = -30;

@@ -20,6 +20,7 @@ dan **mode diagnostik uji meja** ber-PIN. Dibangun oleh KNHOST (paket PREP-G, 9 
 |---|---|---|
 | Masuk · Putaway | Putaway Order (tiba bertahap per trip) | `putaway_arrival_service.confirm_arrival_trip` |
 | Keluar · SO / Keluar · Sampel | Final Loading Check SO × gudang | sesi `loading_check` (scan + selesaikan) |
+| Keluar · Makloon (ubin *Kirim makloon*, 0.3.0-lab) | Daftar kirim roll utuh ke mitra makloon | sesi `makloon_loading` (scan + selesaikan), bukti saja — kirim bahan tetap di web; tidak dikirim server ke APK di bawah 0.3.0 |
 | Transfer masuk | Transfer gudang dalam perjalanan | `transfer_receipt_service.receive` |
 | Potong sampel | Tugas `sample_cut` | `sample_sale_service.cut_sample_task` → tulis tag roll potongan |
 | Stock Opname RFID | Opname per gudang | sesi `cycle_count` (scan + selesaikan) |
@@ -32,7 +33,8 @@ app/src/main/java/id/kainnusantara/handheld/
   core/            logika murni Java (diuji di host, tanpa Android):
                    Epc · Parse · ReadAggregator · Snapshot · DocMatcher · Profile · TaskKind · Outbox/OutboxItem ·
                    SyncEngine · ApiClient (adaptor API ERP) · C72HardwareAdapter (antarmuka) · SimulatedHardware ·
-                   ScanController · WriteFlow · LocateMeter · BenchRunner · Pin · RegistrationForm · ClockSync · ErrorPolicy · Json · Store/MemoryStore
+                   ScanController · WriteFlow · LocateMeter · BenchRunner · Pin · RegistrationForm · ClockSync · ErrorPolicy · Json · Store/MemoryStore ·
+                   LoadTarget (kartu target Kirim makloon: terpindai vs target SPK ± toleransi)
   ChainwayC72Adapter.java   satu-satunya kelas yang memanggil SDK vendor (RFIDWithUHFUART, BarcodeDecoder, BatteryUtils)
   SqliteStore / SecureStore antrean & cache tahan-mati (SQLite WAL) · kredensial terenkripsi Android Keystore
   App + *Activity.java      UI programatik (tombol ≥ 56 dp, hasil ikon + teks)

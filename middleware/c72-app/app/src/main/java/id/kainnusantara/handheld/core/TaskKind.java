@@ -9,6 +9,9 @@ public enum TaskKind {
     PUTAWAY_IN("putaway_in", "Masuk · Putaway", "Tiba Putaway Order per trip", "↓", Flow.BULK, false, true),
     OUTBOUND_SO("outbound_so", "Keluar · SO", "Final Loading Check", "↑", Flow.BULK, true, false),
     OUTBOUND_SAMPLE("outbound_sample", "Keluar · Sampel", "Cek muat pesanan sampel", "↑", Flow.BULK, true, false),
+    /** GRG — cek muat daftar kirim bahan ke mitra makloon (bukti saja; kirim bahan tetap dari web). Server menyembunyikannya
+     *  dari APK di bawah 0.3.0. */
+    OUTBOUND_MAKLOON("outbound_makloon", "Keluar · Makloon", "Cek muat kirim bahan ke mitra makloon", "↑", Flow.BULK, true, false),
     TRANSFER_IN("transfer_in", "Transfer masuk", "Terima roll transfer", "⇄", Flow.BULK, false, true),
     CUTTING("cutting", "Potong sampel", "Pindai roll induk lalu potong", "✂", Flow.IDENTIFY, false, false),
     CYCLE_COUNT("cycle_count", "Stock Opname RFID", "Sapu RFID per gudang", "≡", Flow.BULK, true, false),
@@ -41,6 +44,7 @@ public enum TaskKind {
             case "putaway_in": return "putaway-orders";
             case "transfer_in": return "transfers";
             case "outbound_so": case "outbound_sample": return "outbound";
+            case "outbound_makloon": return "makloon-orders";
             case "cycle_count": return "cycle-count";
             case "print_verify": return "rfid";
             case "registration": return "handheld";

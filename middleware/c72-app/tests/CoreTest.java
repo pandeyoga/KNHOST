@@ -22,6 +22,7 @@ public final class CoreTest {
     public static void main(String[] a) throws Exception {
         epc(); rssi(); aggregator(); matcher(); profile(); pin(); form(); locate(); errors(); clock();
         range(); foreign(); batchRadio(); lastScan(); profileRefresh(); scanRange(); evidence(); pausedRejection(); rejectedComplete();
+        makloonKind(); loadTarget();
         System.out.println("CoreTest: " + passed + " PASS");
     }
 
@@ -545,5 +546,141 @@ public final class CoreTest {
         c.offer(1_000_000, 1000, 1200);
         mono[0] = 1100;
         check(c.everSynced() && c.wallAt(1100) == 1_000_000 && c.offsetMs() == 1_000_000 - 5_000, "jam: koreksi setengah RTT & selisih jam perangkat");
+    }
+
+    // ── GRG Task 7: Kirim makloon (spec greige keluar per yard §8) ──────────
+    /** Jenis tugas baru {@code outbound_makloon}: alur cek muat (Selesaikan, tidak memutasi saat kirim), radio = baris muat. */
+    static void makloonKind() {
+        TaskKind k = TaskKind.of("outbound_makloon");
+        check(k == TaskKind.OUTBOUND_MAKLOON && k.flow == TaskKind.Flow.BULK && "Keluar · Makloon".equals(k.label),
+                "makloon: kode outbound_makloon → OUTBOUND_MAKLOON (alur BULK, label server)");
+        check(k.needsComplete && !k.mutatesOnSend && k.simulationAllowed() && "KIRIM HASIL PINDAI".equals(k.sendLabel()),
+                "makloon: butuh Selesaikan, kirim tidak memindah stok (bukti saja)");
+        check("makloon-orders".equals(TaskKind.liveTopic("outbound_makloon")), "makloon: topik seketika makloon-orders");
+        check(Arrays.asList(LiveClient.HANDHELD_TOPICS.split(",")).contains("makloon-orders"), "makloon: C5 berlangganan makloon-orders");
+        check(TaskKind.values()[TaskKind.OUTBOUND_SAMPLE.ordinal() + 1] == TaskKind.OUTBOUND_MAKLOON, "makloon: ubin sesudah Keluar · Sampel");
+        RangeMode r = RangeMode.of(null, "outbound_makloon", 5, 30);
+        check("outbound_makloon".equals(r.kind) && r.near == 8 && r.normal == 10 && r.far == 14 && r.defaultPreset == RangeMode.Preset.NEAR
+                && Integer.valueOf(-60).equals(r.strongRssiDbm), "makloon: bawaan radio = baris muat (Dekat 8 · Normal 10 · Jauh 14, ambang −60)");
+        ScanRange sr = new ScanRange(Profile.defaults(), "outbound_makloon", true);
+        check(sr.preset() == RangeMode.Preset.NEAR && sr.dbm() == 8 && !sr.evidence(), "makloon: profil tanpa rfid.range → Dekat 8 dBm, tanpa bukti radio");
+        RangeMode so = RangeMode.of(null, "outbound_so", 5, 30);
+        check(TaskKind.of("outbound_so") == TaskKind.OUTBOUND_SO && "outbound".equals(TaskKind.liveTopic("outbound_so"))
+                && TaskKind.OUTBOUND_SO.needsComplete && !TaskKind.OUTBOUND_SO.mutatesOnSend && so.near == 8 && so.defaultPreset == RangeMode.Preset.NEAR
+                && Integer.valueOf(-60).equals(so.strongRssiDbm), "makloon: jenis lama outbound_so tidak berubah");
+    }
+
+    static final String E4 = "E2000000000000000000AAA4";
+
+    /** Snapshot daftar kirim: target 600 yard ±3 % (582–618), roll 250/180/170/130. */
+    static Snapshot makloonSnap(String e4State, boolean gate) {
+        JSONArray rows = new JSONArray()
+                .put(Json.obj("roll_id", "r1", "roll_no", "RG-1", "epc", E1, "state", "pending", "qty", 250.0, "unit", "yard"))
+                .put(Json.obj("roll_id", "r2", "roll_no", "RG-2", "epc", E2, "state", "pending", "qty", 180.0, "unit", "yard"))
+                .put(Json.obj("roll_id", "r3", "roll_no", "RG-3", "epc", E3, "state", "pending", "qty", 170.0, "unit", "yard"))
+                .put(Json.obj("roll_id", "r4", "roll_no", "RG-4", "epc", E4, "state", e4State, "qty", 130.0, "unit", "yard"));
+        return new Snapshot(Json.obj("kind", "outbound_makloon", "doc_id", "mip_1", "number", "KSC/MKO-00001/L1", "version", "v1",
+                "rows", rows, "session_id", "rvs_1", "needs_start", false, "snapshot_at", Json.now(), "labels_allowed", false,
+                "makloon", Json.obj("target_qty", 600.0, "unit", "yard", "toleransi_pct", 3.0, "batas_bawah", 582.0, "batas_atas", 618.0,
+                        "mitra", "Pencelup", "mko_number", "KSC/MKO-00001", "step_seq", 1, "plan_status", "loading", "gerbang_out", gate,
+                        "last_check", null)));
+    }
+
+    static java.util.Set<String> set(String... e) { return new java.util.LinkedHashSet<>(Arrays.asList(e)); }
+
+    /** Kartu target (terpindai vs target SPK & batas toleransi), teks hasil & roll bukan daftar (spec §8.2). */
+    static void loadTarget() {
+        Snapshot s = makloonSnap("done", false);
+        LoadTarget t = LoadTarget.of(s.raw);
+        check(t != null && t.target == 600 && t.lo == 582 && t.hi == 618 && t.tolPct == 3 && "yard".equals(t.unit) && !t.gerbangOut && t.lastCheck == null,
+                "target: blok makloon dibaca (600 yard ±3 % → 582–618)");
+        // 250 + 180 (terpindai lokal) + 130 (E4 sudah done di server) = 560 < 582
+        check(t.total(s, set(E1, E2)) == 560 && t.count(s, set(E1, E2)) == 3 && t.status(560) == LoadTarget.Status.KURANG,
+                "target: terpindai E1+E2 + E4 done = 560 yard (3 roll) → KURANG");
+        // 250 + 180 + 170 + 130 = 730 > 618
+        check(t.total(s, set(E1, E2, E3)) == 730 && t.count(s, set(E1, E2, E3)) == 4 && t.status(730) == LoadTarget.Status.LEBIH,
+                "target: semua terbaca = 730 yard → LEBIH");
+        Snapshot p = makloonSnap("pending", false);
+        // 250 + 180 + 170 = 600; E4 pending tidak dihitung
+        check(t.total(p, set(E1, E2, E3)) == 600 && t.count(p, set(E1, E2, E3)) == 3 && t.status(600) == LoadTarget.Status.PAS,
+                "target: E4 pending → 600 yard → PAS");
+        check(t.total(p, set(EX)) == 0 && t.count(p, set()) == 0, "target: roll asing / belum terbaca tidak dihitung");
+        check(t.status(581.996) == LoadTarget.Status.PAS && t.status(581.99) == LoadTarget.Status.KURANG
+                && t.status(618.004) == LoadTarget.Status.PAS && t.status(618.01) == LoadTarget.Status.LEBIH && t.status(582) == LoadTarget.Status.PAS,
+                "target: batas inklusif, ε 0,005");
+        check("Terpindai 600 / 600 yard · 3 roll · batas 582–618".equals(t.line(600, 3)), "target: teks kartu");
+        check("4.980,5".equals(LoadTarget.fmt(4980.5)) && "600".equals(LoadTarget.fmt(600)) && "5.150".equals(LoadTarget.fmt(5150))
+                && "1.234.567".equals(LoadTarget.fmt(1234567)) && "582".equals(LoadTarget.fmt(582.04)) && "1.000".equals(LoadTarget.fmt(999.96))
+                && "0".equals(LoadTarget.fmt(0)) && "-18,5".equals(LoadTarget.fmt(-18.5)) && "0,3".equals(LoadTarget.fmt(0.25)),
+                "target: angka ribuan titik, satu desimal koma, bulat tanpa desimal (tanpa locale)");
+        LoadTarget big = LoadTarget.of(Json.obj("makloon", Json.obj("target_qty", 5000, "unit", "yard", "toleransi_pct", 3)));
+        check(big.lo == 4850 && big.hi == 5150 && "Terpindai 4.980 / 5.000 yard · 32 roll · batas 4.850–5.150".equals(big.line(4980, 32)),
+                "target: batas tanpa batas_bawah/atas dihitung dari toleransi (contoh spec)");
+        check(LoadTarget.of(loadSnap("rvs1").raw) == null && LoadTarget.of(null) == null, "target: snapshot SO tanpa blok makloon → null");
+        check(t.statusText(LoadTarget.Status.PAS).contains("toleransi") && !t.statusText(LoadTarget.Status.KURANG).isEmpty()
+                && !t.statusText(LoadTarget.Status.LEBIH).isEmpty(), "target: status juga berupa teks (bukan warna saja)");
+
+        // Penghitung lokal: Terbaca / antre / diterima ERP = terlihat; Belum & Bermasalah tidak.
+        DocMatcher.Local l = new DocMatcher.Local();
+        l.queued.add(E2);
+        l.conflicts.put(E3, "roll berubah");
+        DocMatcher.Result m = DocMatcher.match(s, Arrays.asList(E1, E3, EX), Collections.<String>emptyList(), l);
+        java.util.Set<String> seen = LoadTarget.seen(m);
+        check(seen.equals(set(E1, E2, E4)) && t.total(s, seen) == 560, "target: terlihat = terbaca + antre + done (konflik & asing tidak)");
+
+        // Hasil (spec §8.2)
+        JSONObject done = Json.obj("status", "accepted", "result", "clean", "makloon", Json.obj("shipped_qty", 600.0, "shipped_count", 3,
+                "dalam_toleransi", true, "selisih_pct", 0.0, "kembalikan_count", 0));
+        check("Cek muat BERSIH — 3 roll · 600 yard. Admin menekan Kirim bahan di ERP.".equals(t.resultText(done)),
+                "hasil: bersih (jawaban Selesaikan) — n roll · qty satuan");
+        LoadTarget gate = LoadTarget.of(makloonSnap("done", true).raw);
+        check(gate.gerbangOut && "Cek muat BERSIH — 3 roll · 600 yard. Admin menekan Kirim bahan di ERP. Truk lewat gerbang SESUDAH kiriman tercatat di ERP."
+                .equals(gate.resultText(done)), "hasil: gedung bergerbang → kalimat gerbang ditambahkan");
+        JSONObject lastCheck = Json.obj("result", "clean", "shipped_qty", 4980.5, "shipped_count", 32, "kembalikan_count", 0);
+        check("Cek muat BERSIH — 32 roll · 4.980,5 yard. Admin menekan Kirim bahan di ERP.".equals(t.resultText(lastCheck)),
+                "hasil: dari last_check snapshot (dibuka ulang)");
+        check("Cek muat TIDAK BERSIH: kembalikan roll merah ke rak, keluarkan dengan alasan, lalu Ulang cek muat."
+                .equals(t.resultText(Json.obj("result", "with_issues"))), "hasil: tidak bersih");
+        check(t.resultText(Json.obj("result", "with_issues", "makloon", Json.obj("shipped_count", 0, "shipped_qty", 0, "kembalikan_count", 0)))
+                .endsWith("Tidak ada roll daftar yang terbaca alat — pindai ulang roll di truk.")
+                && t.resultText(Json.obj("result", "with_issues", "makloon", Json.obj("shipped_count", 2, "kembalikan_count", 1))).equals(LoadTarget.DIRTY),
+                "hasil: tidak bersih tanpa roll merah & tanpa roll daftar terbaca → sebab disebut");
+        check("Cek muat BERSIH. Admin menekan Kirim bahan di ERP.".equals(t.resultText(Json.obj("result", "clean"))),
+                "hasil: bersih tanpa angka (putar ulang tanpa blok makloon) → tanpa 0 roll");
+        check(t.resultText(Json.obj("result", "simulated")) == null && t.resultText(Json.obj("result", "manual_unverified")) == null,
+                "hasil: simulasi / manual → teks umum yang ada");
+        Snapshot checked = new Snapshot(Json.obj("kind", "outbound_makloon", "doc_id", "mip_1", "needs_start", true, "rows", new JSONArray(),
+                "makloon", Json.obj("target_qty", 600.0, "unit", "yard", "toleransi_pct", 3.0, "batas_bawah", 582.0, "batas_atas", 618.0,
+                        "plan_status", "checked", "last_check", lastCheck)));
+        check(LoadTarget.of(checked.raw).lastCheck != null && "clean".equals(Json.str(LoadTarget.of(checked.raw).lastCheck, "result")),
+                "hasil: last_check tersimpan di target (tombol Ulang cek muat)");
+
+        // Dialog Selesaikan: roll daftar yang tidak terbaca TIDAK membuat hasil kotor (KP-10); roll bukan daftar = kotor.
+        String ok = t.completeText(p, set(E1, E2, E3), 1, 0, 0);
+        check(ok.contains("Terpindai 600 / 600 yard · 3 roll · batas 582–618") && ok.contains("1 roll daftar belum terbaca")
+                && !ok.contains("TIDAK BERSIH") && ok.contains("BERSIH"), "selesaikan: roll daftar tidak terbaca = tidak dimuat, hasil tetap bersih");
+        String over = t.completeText(s, set(E1, E2, E3), 0, 0, 0);
+        check(over.contains("di luar batas") && !over.contains("TIDAK BERSIH"), "selesaikan: total di luar batas → peringatan persetujuan, bukan kotor");
+        String bad = t.completeText(p, set(E1, E2, E3), 0, 2, 1);
+        check(bad.contains("TIDAK BERSIH") && bad.contains("2 roll bukan daftar kirim — KEMBALIKAN ke rak") && bad.contains("1 pengecualian ditolak ERP"),
+                "selesaikan: roll bukan daftar & pengecualian ditolak → TIDAK BERSIH");
+
+        // Roll bukan daftar (asing kuat) & alasan Keluarkan (spec §8.1–§8.2)
+        check("Bukan daftar kirim · KEMBALIKAN ke rak".equals(LoadTarget.FOREIGN) && LoadTarget.FOREIGN.equals(LoadTarget.foreignNote(""))
+                && (LoadTarget.FOREIGN + "\nSudah terkirim ke ERP sebagai roll asing").equals(LoadTarget.foreignNote("Sudah terkirim ke ERP sebagai roll asing")),
+                "asing: catatan baris 'Bukan daftar kirim · KEMBALIKAN ke rak' (+ catatan yang ada)");
+        check("Bukan daftar kirim (2) · KEMBALIKAN ke rak".equals(LoadTarget.foreignHead(2)) && "Bukan daftar kirim (0)".equals(LoadTarget.foreignHead(0)),
+                "asing: kepala daftar");
+        check(LoadTarget.foreignWarn(true).contains("KEMBALIKAN ke rak") && LoadTarget.foreignWarn(true).contains("Keluarkan")
+                && !LoadTarget.foreignWarn(false).contains("Keluarkan"), "asing: peringatan (Keluarkan hanya bila ERP mencatat bukti radio)");
+        check("Sudah dikembalikan / dikeluarkan dari truk".equals(LoadTarget.reasonLabel(ForeignReads.REMOVED))
+                && ForeignReads.label(ForeignReads.NEARBY).equals(LoadTarget.reasonLabel(ForeignReads.NEARBY))
+                && "Lainnya".equals(LoadTarget.reasonLabel(ForeignReads.OTHER)) && "Sudah dikeluarkan dari truk".equals(ForeignReads.label(ForeignReads.REMOVED)),
+                "asing: alasan removed di makloon = 'Sudah dikembalikan / dikeluarkan dari truk' (kode server sama, SO tetap)");
+
+        // Sinyal seketika: tulisan web /api/makloon-orders (daftar diubah/dibatalkan) → muat ulang; tulisan /api/handheld/ dicocokkan per id.
+        check(LoadTarget.webChange(new JSONArray().put("makloon-orders")) && LoadTarget.webChange(new JSONArray().put("makloon-orders").put("approvals"))
+                && !LoadTarget.webChange(new JSONArray().put("handheld").put("makloon-orders")) && !LoadTarget.webChange(new JSONArray().put("wms"))
+                && !LoadTarget.webChange(null), "seketika: hanya tulisan web makloon-orders (bukan handheld) memuat ulang layar");
     }
 }
