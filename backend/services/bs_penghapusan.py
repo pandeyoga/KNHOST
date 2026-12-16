@@ -157,6 +157,8 @@ async def _tahan(doc: Dict[str, Any], nama: str, *, baru: bool) -> None:
             raise galat(409, "BARANG_BERUBAH", it["roll_no"])
         for lain in doc["items"]:
             await _lepas_satu(doc, lain, nama, f"Pengajuan hapus {doc['number']} dibatalkan: barang berubah")
+        from services import doc_refs_service as _refs
+        await _refs.safe_unlink_all("bs_penghapusan", doc["id"])   # INV-REF-04 — tautan balik sebelum niat dicabut
         await db[COLL].delete_one({"id": doc["id"], "status": "menunggu"})
         raise galat(409, "BARANG_BERUBAH", it["roll_no"])
 

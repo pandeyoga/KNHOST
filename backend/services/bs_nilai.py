@@ -269,6 +269,8 @@ async def _teruskan(doc: Dict[str, Any], *, ketat: bool, ulang: bool) -> Dict[st
         if not await _efek(doc, roll):
             pesan = PESAN["BARANG_BERUBAH"].format(nomor=doc["roll_no"])
             if ketat and not ulang:   # belum ada efek: niat dicabut supaya tidak ada tulisan sebagian
+                from services import doc_refs_service as _refs
+                await _refs.safe_unlink_all("bs_penurunan_nilai", doc["id"])   # BSK — INV-REF-04
                 await db[COLL].delete_one({"id": doc["id"], "status": "pending", "efek_pada": {"$exists": False}})
                 raise _galat(409, "BARANG_BERUBAH", doc["roll_no"])
             await _tandai_gagal(doc["id"], pesan)
