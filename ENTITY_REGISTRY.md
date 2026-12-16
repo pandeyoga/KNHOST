@@ -209,6 +209,9 @@ Key Fields:
    (mis. GET /products?view=sales vs ?view=inventory). Cegah data ganda/konflik.
 ⚠️ JANGAN BUAT: items, goods, materials, kain, fabric, accessories, products_sales, products_inventory
 ⚠️ Stok ADA DI inventory_balances/inventory_rolls, BUKAN di products
+  # BSK (BS kiloan, 17 Des 2026):
+  bs_kiloan   bool    true = jenis BS kiloan (satuan kg, grade BS, stage remnant, kategori "BS Kiloan"); "BS Kiloan Campur" (SKU BSK-CAMPUR)
+              dipastikan ada saat start (bs_karung.pastikan_jenis_bawaan). Harga per kg = Daftar Harga PT yang ada
 ```
 
 ### product_categories  [EPIC2 IMPLEMENTED — Master Kategori Produk]
@@ -2244,6 +2247,9 @@ Key Fields:
 ⚠️ Dispatch flow: sales_orders.confirm → wms.outbound_from_order → outbound_picking.dispatch
 ⚠️ Fase 1B: pricing dihitung services/config_service.compute_order_pricing (PPN ikut PKP entitas);
    approval via evaluate_approval + role_satisfies. INVARIAN: total_amount & item.subtotal tetap GROSS.
+  # BSK (BS kiloan, 17 Des 2026):
+  quality_class string  "bs" = Pesanan BS (juga di setiap baris items[].quality_class); tanpa field = pesanan reguler. Pendapatan ke akun
+                        penjualan.pendapatan_bs (4-1100), tanpa insentif (insentif.hitung_penjualan_bs). Pintu: services/bs_penjualan.py
 ```
 
 ### inventory_lots  [FASE C IMPLEMENTED — Lot KELAS SATU + Genealogi + Recall (D-10/D-26/D-27)]
@@ -2450,13 +2456,22 @@ Key Fields:
   defects          list     profil cacat; P0-4 free-text atau 6.2 [{point_value 1..4, count, note}]
   inspection       object?  Fase 6.2 — {points, grade, defects[], gsm_actual?, width_actual?, thresholds, inspected_by, inspected_at}
   rfid_tag_id      string?  FK → rfid_tags (Fase 5)
-  is_remnant       bool     true bila roll = sisa potongan (BS)
+  is_remnant       bool     true bila roll = sisa potongan (barang sisa; BUKAN BS = barang sortir)
   created_at, updated_at, created_by, created_by_name
 
 ⚠️ SSOT fisik stok. inventory_balances = PROYEKSI yang di-rebuild dari sini.
 ⚠️ Reservasi terjadi di LEVEL ROLL (atomic find_one_and_update status available→reserved).
 ⚠️ Penjualan owner-scoped: roll hanya boleh dijual entitas pemiliknya (owner_entity_id == SO.entity_id).
 ⚠️ JANGAN BUAT: stock_units, rolls (lepas), stock — gunakan inventory_rolls (namespace inventory_*).
+  # BSK (BS kiloan, 17 Des 2026) — field tambahan, semua opsional (tanpa field = roll biasa):
+  bentuk        string  "karung" (BS kiloan: satuan kg, nomor KRG-…, tidak pernah dipotong) | tanpa field = roll. Enum BENTUK_STOK
+  bs_asal       object  {sumber makloon|regrade|stok_awal, ref_type, ref_id, ref_number, step_seq, roll_asal[]} — asal karung (BS_SUMBER)
+  bs_nilai      object  {alasan makloon|karung|turun_mutu, pada, ref, doc_id} — penanda "bernilai 0 dengan sengaja" / sudah diturunkan nilainya
+  bs_po         object  {keputusan klaim|terima, grn_id, po_id, oleh, pada, alasan} — keputusan BS dari PO (penerimaan barang)
+  bs_hapus_id   string  id bs_penghapusan yang menahan roll/karung (status hold) sampai disetujui/ditolak
+  bs_jadi_karung string kunci kirim Turunkan ke BS (hasil karung) — penanda roll sudah dikonsumsi jadi karung (idempotensi)
+⚠️ BSK: roll BS & karung TIDAK ikut alokasi pesanan reguler; hanya Pesanan BS (sales_orders.quality_class "bs"). Nilai roll diubah hanya lewat
+   bs_nilai.turunkan_nilai; karung dibuat hanya lewat services/bs_karung.py.
 ```
 
 ### inventory_movements

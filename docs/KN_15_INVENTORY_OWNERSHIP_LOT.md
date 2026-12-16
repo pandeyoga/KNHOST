@@ -77,7 +77,7 @@ Batch       : batch produksi/pembelian (boleh = lot, boleh beda granularity).
 Owner       : entitas legal pemilik roll (business_entities.id). 
 Gudang netral: warehouse sebagai lokasi fisik bersama (boleh isi roll milik banyak entitas).
 Segmen stok : kombinasi unik (product_id, warehouse_id, owner_entity_id) — unit agregasi balance.
-Remnant (BS): sisa potongan roll setelah pemotongan sebagian (Barang Sisa).
+Remnant: sisa potongan roll setelah pemotongan sebagian (barang sisa; BUKAN "BS" — BS = barang sortir, grade terendah; dikoreksi BSK-T12, lihat KN_32 §9.43).
 Inter-company: transfer kepemilikan antar entitas = transaksi jual-beli internal (ada dampak akuntansi).
 ```
 
@@ -125,7 +125,7 @@ Fields:
   earmarked_for     object?  {type: sales_order|special_order, id}  (pegging supply↔demand)
   location_type     enum     warehouse_bin | transit_in | transit_out | cross_dock |
                              drop_ship | transit_transfer | consignment  (lokasi virtual bila bukan di gudang)
-  is_remnant        bool     true bila roll = sisa potongan (Barang Sisa / BS)
+  is_remnant        bool     true bila roll = sisa potongan (barang sisa; BS = barang sortir adalah grade, bukan ini)
   reserved_ref      object?  {type: sales_order|transfer, id}  (siapa yang mengunci)
   unit_cost         float?   HPP per unit (NULLABLE — diisi Fase 4, D4)
   acquired          object   {via: po|transfer|initial|adjustment|return, ref_id, date}
@@ -603,7 +603,7 @@ dihitung **per (product, warehouse, owner)** (bukan per product+warehouse saja).
 ## 12. Edge Cases / Blindspots (enumerasi — JANGAN sampai terlewat)
 
 ```
-E1  Pemotongan sebagian & remnant (BS): jual 30m dari roll 50m → sisa 20m (remnant, mungkin grade turun).
+E1  Pemotongan sebagian & remnant (barang sisa, bukan BS): jual 30m dari roll 50m → sisa 20m (remnant, mungkin grade turun).
 E2  Catch-weight variance: PO 100m, roll aktual 98m saat terima → length_initial = aktual.
 E3  Lot tersebar lintas gudang & lintas owner: "single lot" bisa tetap perlu inter-company (Owner > Lot).
 E4  Reservasi balapan (race) di level roll: find_one_and_update atomik per roll; retry bila kalah.

@@ -684,6 +684,14 @@ GL-01: registri `services/gl_mapping_registry.py` (54 kebutuhan) → koleksi `gl
   **laporan pergerakan** `/api/customer-movement/*` + tab di hub CRM; Tanya KN diselaraskan. Pengaturan baru `pelanggan.hari_tanpa_belanja`,
   `pelanggan.tindakan_tanpa_belanja`, `pelanggan.hari_pengingat_sebelum`, `pelanggan.wajib_foto_lokasi`, `pelanggan.verifikasi_sebelum_order` — **semua bawaan mati / "Hanya laporan"**.
   Pintu `pindah_pengelola` + `harap_sales_id` (penjaga atomik). Langkah pemilik & yang ditunda ada di berkas hasil.
+- 2026-12-17 BSK (**BS kiloan — barang sortir, karung, Pesanan BS, penghapusan**, spec `docs/superpowers/specs/2026-12-16-bs-kiloan-design.md`, hasil
+  `docs/superpowers/plans/2026-12-16-bs-kiloan-hasil.md`, commit `[BSK-T1…T12]`, belum di-push/produksi): **nilai BS** (`bs_nilai.turunkan_nilai` satu pintu turun mutu,
+  koleksi `bs_penurunan_nilai`; roll BS hasil makloon bernilai 0 bila `inventory.bs_makloon_nilai_nol`); **karung BS kiloan** (`inventory_rolls.bentuk="karung"`, `KRG-…`,
+  jenis `products.bs_kiloan`, label QR/RFID); **Turunkan ke BS** dan kait QC/koreksi grade; **BS dari PO** (klaim/terima di penerimaan barang); **Pesanan BS**
+  (`sales_orders.quality_class="bs"`, akun Penjualan BS 4-1100, tanpa insentif, hanya pelanggan "menerima BS"); **Penghapusan BS** (`bs_penghapusan`, `HBS-…`, kontrol dua
+  orang, beban 5-9500); layar **Stok & ATP › Barang BS** (Stok BS · Penghapusan). Izin `bs.*`; akun baru 5-9600 Beban Penurunan Mutu. Pengaturan baru
+  `inventory.bs_makloon_nilai_nol`, `inventory.bs_nilai_sisa_pct`, `insentif.hitung_penjualan_bs`. "BS" = barang sortir (bukan barang sisa) — KN_32 §9.43.
+  Tanya KN membaca 4-1000 saja (Penjualan BS tidak ikut). Langkah pemilik/Finance & yang ditunda ada di berkas hasil.
 
 ## Backlog
 - P0: keputusan pending DATA-01, DES-02..04, HW-01/02, HR-01, UAT-01.

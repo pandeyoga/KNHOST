@@ -935,6 +935,15 @@ di meja butuh `order.confirm` + `customer.verify`; antrean `toko_tanpa_belanja` 
 (peran Admin Sales bawaan tanpa `sales_force.assign` tidak melihat dua antrean itu; izin bisa diberikan di Pusat Pengaturan). Memutus kasus dan permintaan pegang = `sales_force.assign`;
 pemilih, ajukan pegang, kirim bukti, dan laporan pergerakan = `customer.view`/`customer.update`.
 
+## BSK — Stok & ATP › Barang BS (17 Des 2026)
+
+**Gudang & Logistik › Stok & ATP › Barang BS** (`stock-bs`; tab ke-6 hub Stok & ATP, batas INV-UI-13). Isi: chip bagian
+(`FilterChips`) **Stok BS** · **Penghapusan**. Stok BS = daftar roll BS (barang sortir) dan karung kiloan berhalaman + CSV,
+dengan tombol **Terima karung**, **Turunkan ke BS**, aksi baris **Cetak label** / **Jual BS** / **Ajukan hapus** /
+**Turunkan nilai**. **Jual BS** = pop-up Pesanan BS (izin `order.create`). Penghapusan = daftar `HBS-…`, Setujui/Tolak
+(`bs.approve`). Izin lihat tab = sumber daya `bs` (`bs.view`); nilai buku hanya untuk `costing.view`. Spec:
+`docs/superpowers/specs/2026-12-16-bs-kiloan-design.md` §13.
+
 ---
 
 **Maintained by:** Development Team  
