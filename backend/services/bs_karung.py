@@ -10,6 +10,7 @@ Idempotensi (02_STANDAR §1): id karung `krg_{kunci}_{i}`. Karung yang sudah ada
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Any, Dict, List, Optional
 
@@ -118,9 +119,10 @@ async def nomor_karung() -> str:
 
 def _bulat_berat(nilai: Any) -> float:
     try:
-        return round(float(nilai or 0), 2)
+        v = float(nilai or 0)
     except (TypeError, ValueError):
         return 0.0
+    return round(v, 2) if math.isfinite(v) else 0.0
 
 
 async def terima_karung(*, entity_id: str, sumber: str, karung: List[Dict[str, Any]], warehouse_id: str,
@@ -152,15 +154,31 @@ async def terima_karung(*, entity_id: str, sumber: str, karung: List[Dict[str, A
             "ref_number": (spk or {}).get("mko_number", ""), "step_seq": step_seq,
             "roll_asal": list(roll_asal or [])}
     nama = (actor or {}).get("name") or "System"
+    # Id turunan `kunci` tidak memuat PT: karung yang sudah ada hanya boleh dikenali bila PT, jenis, dan berat awalnya
+    # sama (kirim ulang sungguhan). Seluruh permintaan diperiksa SEBELUM satu karung pun dibuat/ditulis.
+    ada = {r["id"]: r for r in await db.inventory_rolls.find(
+        {"id": {"$regex": f"^krg_{re.escape(kunci)}_[0-9]+$"}}, {"_id": 0}).to_list(2000)}
+    bentrok = (bool(ada) and len(ada) != len(baris)) or any(
+        f"krg_{kunci}_{i}" in ada and (
+            ada[f"krg_{kunci}_{i}"].get("owner_entity_id") != entity_id
+            or ada[f"krg_{kunci}_{i}"].get("product_id") != b["product_id"]
+            or round(float(ada[f"krg_{kunci}_{i}"].get("length_initial") or 0), 2) != b["berat"])
+        for i, b in enumerate(baris))
+    if bentrok:
+        raise galat(409, "KUNCI_BENTROK", "Permintaan ini sudah dipakai untuk karung lain — muat ulang layar lalu "
+                                          "simpan lagi.")
     out: List[Dict[str, Any]] = []
     for i, b in enumerate(baris):
         rid = f"krg_{kunci}_{i}"
-        if not await db.inventory_rolls.find_one({"id": rid}, {"_id": 1}):   # cek ada dulu — nomor tidak bolong
+        if rid in ada and ada[rid].get("bentuk") == BENTUK_KARUNG:   # kirim ulang: tidak ada yang ditulis
+            out.append(ada[rid])
+            continue
+        if rid not in ada:   # cek ada dulu — nomor tidak bolong
             await create_inbound_roll(
                 b["product_id"], warehouse_id, entity_id, b["berat"], unit="kg", grade="BS", grade_paksa=True,
                 unit_cost=0.0, acquired_via="bs_karung", ref_id=mko_id or kunci, roll_id=rid,
                 roll_no=await nomor_karung(), bin_id=bin_id or None, created_by=nama)
-        await db.inventory_rolls.update_one({"id": rid}, {"$set": {
+        await db.inventory_rolls.update_one({"id": rid}, {"$set": {   # baru, atau sembuh dari henti di tengah
             "bentuk": BENTUK_KARUNG, "bs_asal": dict(asal), "bs_nilai": penanda_bs("karung"),
             "weight_kg": b["berat"], "secondary_measures": {"kg": b["berat"]}, "catatan": catatan or "",
             "updated_at": now_iso()}})

@@ -181,3 +181,60 @@ async def test_BSK3_U9_jenis_bawaan(db):
     rows = await db.products.find({"sku": "BSK-CAMPUR"}, {"_id": 0}).to_list(5)
     assert len(rows) == 1 and rows[0]["bs_kiloan"] is True and rows[0]["name"] == "BS Kiloan Campur"
     assert rows[0]["stage"] == "remnant" and rows[0]["base_unit"] == "kg" and rows[0]["category"] == "BS Kiloan"
+
+
+async def test_BSK3_U10_kunci_bentrok_berat_beda(klien, kepala_admin, db):
+    mko, wh, pid = await _spk(db), await gudang(db, KSC), await _jenis(db)
+    kunci = uid("k")
+    r1 = await klien.post("/api/bs/karung", headers=kepala_admin, json=_isi(mko, wh, pid, kunci, catatan="asli"))
+    asli = await db.inventory_rolls.find({"bs_asal.ref_id": mko}, {"_id": 0}).sort("id", 1).to_list(10)
+    r2 = await klien.post("/api/bs/karung", headers=kepala_admin, json=_isi(mko, wh, pid, kunci, berat=(99, 30, 12.25)))
+    assert r1.status_code == 201 and r2.status_code == 409 and r2.json()["detail"]["code"] == "KUNCI_BENTROK"
+    r3 = await klien.post("/api/bs/karung", headers=kepala_admin, json=_isi(mko, wh, pid, kunci, berat=(25.5, 30)))
+    assert r3.status_code == 409                                          # jumlah karung beda
+    sesudah = await db.inventory_rolls.find({"bs_asal.ref_id": mko}, {"_id": 0}).sort("id", 1).to_list(10)
+    assert sesudah == asli and sesudah[0]["catatan"] == "asli"             # tidak ada yang ditulis ulang
+
+
+async def test_BSK3_U11_kunci_sama_pt_lain(klien, kepala_admin, sesi, akun, db):
+    wh_a, pid = await gudang(db, KSC), await _jenis(db)
+    wh_b = await gudang(db, "ent_kanda")
+    kunci = uid("k")
+    isi = {"sumber": "stok_awal", "kunci": kunci, "karung": [{"berat_kg": 7, "product_id": pid}]}
+    ra = await klien.post("/api/bs/karung", headers=kepala_admin, json={**isi, "warehouse_id": wh_a})
+    assert ra.status_code == 201, ra.text
+    asli = await db.inventory_rolls.find_one({"id": f"krg_{kunci}_0"}, {"_id": 0})
+    hb = await sesi(await akun("admin", entitas=("ent_kanda",)), entitas="ent_kanda")
+    rb = await klien.post("/api/bs/karung", headers=hb, json={**isi, "warehouse_id": wh_b, "catatan": "PT B"})
+    assert rb.status_code == 409 and rb.json()["detail"]["code"] == "KUNCI_BENTROK"
+    assert await db.inventory_rolls.find_one({"id": f"krg_{kunci}_0"}, {"_id": 0}) == asli
+    assert await db.inventory_rolls.count_documents({"owner_entity_id": "ent_kanda", "bentuk": "karung"}) == 0
+
+
+async def test_BSK3_U12_sembuh_dari_henti_di_tengah(db):
+    from services import bs_karung
+    from services.roll_service import create_inbound_roll
+    wh, pid, kunci = await gudang(db, KSC), await _jenis(db), uid("k")
+    await create_inbound_roll(pid, wh, KSC, 9, unit="kg", grade="BS", grade_paksa=True, unit_cost=0.0,
+                              acquired_via="bs_karung", ref_id=kunci, roll_id=f"krg_{kunci}_0",
+                              roll_no=await bs_karung.nomor_karung())     # henti sebelum $set
+    kw = dict(entity_id=KSC, sumber="stok_awal", karung=[{"berat_kg": 9, "product_id": pid}], warehouse_id=wh,
+              actor={"name": "Uji"}, kunci=kunci)
+    a = await bs_karung.terima_karung(**kw)
+    assert a[0]["bentuk"] == "karung" and a[0]["weight_kg"] == 9 and a[0]["bs_nilai"]["alasan"] == "karung"
+    pada = a[0]["bs_nilai"]["pada"]
+    b = await bs_karung.terima_karung(**kw)
+    assert b[0]["bs_nilai"]["pada"] == pada and a[0]["roll_no"] == b[0]["roll_no"]    # sembuh sekali saja
+    with pytest.raises(Exception) as e:                                                 # PT lain pada roll setengah jadi
+        await bs_karung.terima_karung(**{**kw, "entity_id": "ent_kanda", "kunci": kunci})
+    assert e.value.detail["code"] == "KUNCI_BENTROK"
+
+
+async def test_BSK3_U13_berat_tidak_wajar(db):
+    from services import bs_karung
+    wh, pid = await gudang(db, KSC), await _jenis(db)
+    for berat in (float("nan"), float("inf")):
+        with pytest.raises(Exception) as e:
+            await bs_karung.terima_karung(entity_id=KSC, sumber="stok_awal", warehouse_id=wh, actor={}, kunci=uid("k"),
+                                          karung=[{"berat_kg": berat, "product_id": pid}])
+        assert e.value.detail["code"] == "BERAT_WAJIB"
