@@ -100,6 +100,9 @@ describe("Modal Radio C5", () => {
     expect(q("radio-default-far").value).toBe("30");
     expect(q("radio-cycle_count-far").value).toBe("30");
     expect(q("radio-outbound_sample-strong").value).toBe("-60");
+    // GRG-T6 — cek muat kirim makloon = baris muat (8/10/14, Dekat, −60 dBm), sama dengan cek muat SO (K-RFID-13).
+    expect([bawaan("outbound_makloon"), q("radio-outbound_makloon-normal").value]).toEqual(["near", "10"]);
+    expect(q("radio-outbound_makloon-strong").value).toBe("-60");
     expect(q("radio-locate-power").value).toBe("30");
     expect(q("radio-locate-hold").value).toBe("3000");
   });

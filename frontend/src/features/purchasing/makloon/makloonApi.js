@@ -3,6 +3,7 @@
  * Semua endpoint ber-prefix /api (REACT_APP_BACKEND_URL) via apiClient.
  */
 import axios, { API } from "../../../services/apiClient";
+import { withKey } from "../../../utils/moneyRequest";   // GRG-T6 — header Idempotency-Key kirim dari daftar
 
 // ── Estimasi & simulasi (wizard) ─────────────────────────────────────────────
 export const estimateStep = (body) =>
@@ -61,6 +62,30 @@ export const fetchStages = (params = {}) =>
 /** Issue mode "Pilih roll" — roll bahan di gudang sumber (boleh dipilih + tertahan beserta alasan, dengan EPC). */
 export const fetchIssueRolls = (mkoId, seq, warehouseId) =>
   axios.get(`${API}/makloon-orders/${mkoId}/steps/${seq}/issue-rolls`, { params: { warehouse_id: warehouseId || "" } })
+    .then((r) => r.data);
+
+// ── GRG-T6 — daftar kirim roll utuh: saran, simpan, batal, setujui selisih, kirim dari daftar (spec §7.4) ─────────
+const rencanaUrl = (mkoId, seq) => `${API}/makloon-orders/${mkoId}/steps/${seq}/issue-plan`;
+const denganRev = (body, rev) => (rev === null || rev === undefined ? body : { ...body, rev });
+/** Saran roll utuh terdekat jumlah SPK di satu gudang → `{target_qty, bawah, atas, status, rolls, tidak_disarankan…}`. */
+export const fetchRollSuggestion = (mkoId, seq, warehouseId) =>
+  axios.get(`${API}/makloon-orders/${mkoId}/steps/${seq}/roll-suggestion`, { params: { warehouse_id: warehouseId || "" } })
+    .then((r) => r.data);
+/** Daftar kirim aktif langkah (sesudah sinkron server) → `{plan: …|null}`. */
+export const fetchIssuePlan = (mkoId, seq) => axios.get(rencanaUrl(mkoId, seq)).then((r) => r.data);
+/** Simpan/ganti roll daftar. `rev` = versi yang ditampilkan (wajib bila daftar sudah ada) → `{plan}`. */
+export const saveIssuePlan = (mkoId, seq, { warehouse_id, roll_ids, rev }) =>
+  axios.post(rencanaUrl(mkoId, seq), denganRev({ warehouse_id, roll_ids }, rev)).then((r) => r.data);
+export const cancelIssuePlan = (mkoId, seq, alasan) =>
+  axios.post(`${rencanaUrl(mkoId, seq)}/cancel`, { alasan }).then((r) => r.data);
+export const cancelIssueCheck = (mkoId, seq, alasan) =>
+  axios.post(`${rencanaUrl(mkoId, seq)}/check/cancel`, { alasan }).then((r) => r.data);
+/** Setujui selisih di luar toleransi (izin `makloon_order.approve_issue_deviation`) — `rev` yang ditampilkan. */
+export const approveIssuePlan = (mkoId, seq, alasan, rev) =>
+  axios.post(`${rencanaUrl(mkoId, seq)}/approve`, denganRev({ alasan }, rev)).then((r) => r.data);
+/** Kirim bahan sesuai daftar/cek muat → `{plan, order}`. `idemKey` dari `useIntentKey("mkoplan")`. */
+export const issueFromPlan = (mkoId, seq, { alasan_selisih = "", rev } = {}, idemKey = "") =>
+  axios.post(`${rencanaUrl(mkoId, seq)}/issue`, denganRev({ alasan_selisih }, rev), withKey({}, idemKey))
     .then((r) => r.data);
 
 /** FASE T — selesaikan langkah "jasa murni": tagihan mitra lahir, kain tidak bergerak. */

@@ -10,6 +10,7 @@ export const JOB_KINDS = [
   ["default", "Lainnya (bawaan)"], ["putaway_in", "Masuk · Putaway"], ["outbound_so", "Cek muat SO"],
   ["outbound_sample", "Cek muat sampel"], ["transfer_in", "Transfer masuk"], ["cutting", "Potong sampel"],
   ["cycle_count", "Stock Opname RFID"], ["print_verify", "Verifikasi cetak"], ["registration", "Daftar Awal"],
+  ["outbound_makloon", "Cek muat makloon"],   // GRG-T6 — cek muat kirim bahan ke mitra makloon (C5 `outbound_makloon`)
 ];
 
 export const EXCLUDE_REASON = { removed: "Sudah dikeluarkan dari truk", nearby: "Bacaan nyasar — roll di sekitar, tidak dimuat", other: "Lainnya" };
@@ -21,6 +22,8 @@ export const FALLBACK_RFID = {
     default: { near: 14, normal: 20, far: 30, default_preset: "normal" },
     outbound_so: { near: 8, normal: 10, far: 14, default_preset: "near", strong_rssi_dbm: -60 },
     outbound_sample: { near: 8, normal: 10, far: 14, default_preset: "near", strong_rssi_dbm: -60 },
+    // GRG-T6 — baris muat yang sama dengan cek muat SO (spec §8.1, K-RFID-13: cek muat ±2 m).
+    outbound_makloon: { near: 8, normal: 10, far: 14, default_preset: "near", strong_rssi_dbm: -60 },
     cycle_count: { near: 14, normal: 20, far: 30, default_preset: "far" },
   },
 };
