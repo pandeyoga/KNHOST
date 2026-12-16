@@ -491,6 +491,13 @@ MODULE_CATALOG.insert(next(i for i, m in enumerate(MODULE_CATALOG) if m["id"] ==
     "resources": ["vendor_biaya", "expense_bill"], "nav": ["keuangan", "accounts-payable", "expense-vendors",
                                                            "vendor-bills", "recurring-bills"]})
 
+# BSK (Barang BS, spec §12) — modul "Barang BS": Stok BS, karung kiloan, jenis BS (sumber daya `bs`).
+MODULE_CATALOG.append({"id": "barang_bs", "group": "Gudang", "label": "Barang BS",
+                       "description": "Stok barang sortir (BS) per roll dan per karung kiloan, terima karung dari SPK "
+                                      "makloon atau stok lama, dan jenis BS kiloan.",
+                       # Menu "Stok BS" (hub `stock-atp`, tab `stock-bs`) datang bersama layarnya: penjaga katalog menolak hub tanpa tab
+                       # tampaknya. Tugas layar menambah "stock-atp", "stock-bs" + VIEW_RESOURCE_OVERRIDES["stock-bs"] = ["bs"].
+                       "resources": ["bs"], "nav": ["gudang"]})
 MODULE_BY_ID = {m["id"]: m for m in MODULE_CATALOG}
 #: PR-T5 — id modul lama → id modul penggantinya. `apply_levels`/`nav_for_levels` menerima id lama (permintaan, uji, dan
 #: `custom_roles.levels` lama); jawaban selalu memakai id baru.
@@ -751,6 +758,7 @@ ACTION_LABEL.update({"tax_override": "Buat pesanan tanpa PPN"})
 ACTION_LABEL.update({"customer.verify": "Putuskan verifikasi toko (foto depan toko + lokasi)"})   # PLB-T9
 # CR-T1 — profil kredit pelanggan (modul Uang Masuk, Piutang & Faktur Pajak).
 RESOURCE_LABEL["credit_profile"] = "Profil Kredit Pelanggan"
+RESOURCE_LABEL["bs"] = "Barang BS"   # BSK
 ACTION_LABEL.update({"credit_profile.view": "Lihat plafon, status kredit & riwayatnya",
                      "credit_profile.update": "Ajukan perubahan kredit",
                      "credit_profile.approve": "Putuskan pengajuan kredit & ubah plafon bawaan PT"})

@@ -1385,6 +1385,11 @@ REQUIRED_UNIQUE_INDEXES += [
 # `keys`, `partial` (opsional). Dibuat `ensure_performance_indexes` (idempoten, non-fatal, online).
 BSK_INDEXES: List[Dict[str, Any]] = [
     {"collection": "bs_penurunan_nilai", "name": "ix_bpn_status", "keys": [("entity_id", A), ("gl_status", A)]},
+    # BSK-T3 — Stok BS (basis daftar) dan karung per SPK / asal.
+    {"collection": "inventory_rolls", "name": "ix_bs_stok",
+     "keys": [("owner_entity_id", A), ("grade", A), ("status", A)]},
+    {"collection": "inventory_rolls", "name": "ix_bs_asal_ref", "keys": [("bs_asal.ref_id", A)],
+     "partial": {"bs_asal.ref_id": {"$exists": True}}},
 ]
 
 

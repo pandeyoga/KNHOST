@@ -1429,3 +1429,23 @@ for _role, _mods in PLB9_DEFAULT_PAIRS.items():
     for _res, _acts in _mods.items():
         _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
         DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]
+
+# ═══════════════════════════════════════════════════════════════════════════
+# BSK-T3 (spec §12) — sumber daya baru `bs` (modul akses "Barang BS"): `view` melihat Stok BS & karung per SPK; `create`
+# menerima karung; `configure` mengelola jenis BS kiloan. `bs.approve` datang bersama endpoint pemeriksanya (BSK-T4).
+# Finance ditulis eksplisit (K-FIN-01: setara Manajer). Instalasi lama menerima pasangan baru sekali lewat
+# `bootstrap.sync_permission_modules` (`defaults_applied`, PR-T9).
+# ═══════════════════════════════════════════════════════════════════════════
+BSK3_DEFAULT_PAIRS = {
+    "admin": {"bs": ("view", "create", "configure")},
+    "manager": {"bs": ("view", "create", "configure")},
+    "finance": {"bs": ("view", "create", "configure")},
+    "warehouse": {"bs": ("view", "create")},
+    "warehouse_admin": {"bs": ("view", "create")},
+    "sales": {"bs": ("view",)},
+    "sales_admin": {"bs": ("view",)},
+}
+for _role, _mods in BSK3_DEFAULT_PAIRS.items():
+    for _res, _acts in _mods.items():
+        _cur = list(DEFAULT_PERMISSIONS[_role].get(_res) or [])
+        DEFAULT_PERMISSIONS[_role][_res] = _cur + [a for a in _acts if a not in _cur]

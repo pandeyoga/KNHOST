@@ -2266,6 +2266,8 @@ async def run_bootstrap() -> None:
                                        "created_at": now_iso()})
     from services import gl_service
     await gl_service.seed_default_coa()
+    from services import bs_karung as _bs_karung   # BSK-T3 — jenis BS kiloan bawaan (upsert per SKU)
+    await _bs_karung.pastikan_jenis_bawaan()
     # F-02 (audit 2026-09-02) — backfill TIDAK boleh mematikan startup (periode tertutup dsb).
     try:
         _bf = await gl_service.backfill_journals()
