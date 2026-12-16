@@ -75,7 +75,10 @@ async def issue_plan_save_ep(mko_id: str, seq: int, payload: DaftarKirimIn, requ
     actor = await require_permission(request, "makloon_order", "issue")
     ctx = await entity_ctx(request)
     await assert_akses_spk(mko_id, ctx)
-    await _gudang_boleh(payload.warehouse_id.strip(), ctx)
+    # Pagar gudang ditulis langsung di endpoint (penjaga statik E4.1 `audit_warehouse_scope` membaca badan endpoint).
+    from services import warehouse_scope_service as whscope
+    await whscope.assert_usable(payload.warehouse_id.strip(), ctx.active_entity_id,
+                                action="mengeluarkan bahan dari sini", field_label="Gudang asal")
     from services import makloon_daftar_kirim as dk
     return {"plan": await dk.simpan(mko_id, seq, warehouse_id=payload.warehouse_id, roll_ids=payload.roll_ids,
                                     rev=payload.rev, actor=actor)}
