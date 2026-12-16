@@ -58,7 +58,7 @@ async def roll_suggestion_ep(mko_id: str, seq: int, request: Request, warehouse_
     return await saran.saran_untuk_langkah(mko_id, seq, warehouse_id.strip())
 
 
-# ── GRG-T3 — daftar kirim (spec §7.4; `check/cancel` di Task 4) ──
+# ── GRG-T3 — daftar kirim (spec §7.4); GRG-T4 — `check/cancel` ──
 @router.get("/makloon-orders/{mko_id}/steps/{seq}/issue-plan")
 async def issue_plan_get_ep(mko_id: str, seq: int, request: Request) -> Dict[str, Any]:
     """Daftar kirim aktif langkah ini sesudah sinkron (SPK batal / langkah terkirim jalur lain → `cancelled`) + angka
@@ -87,6 +87,15 @@ async def issue_plan_cancel_ep(mko_id: str, seq: int, payload: AlasanIn, request
     await assert_akses_spk(mko_id, await entity_ctx(request))
     from services import makloon_daftar_kirim as dk
     return {"plan": await dk.batal(mko_id, seq, alasan=payload.alasan, actor=actor)}
+
+
+@router.post("/makloon-orders/{mko_id}/steps/{seq}/issue-plan/check/cancel")
+async def issue_plan_check_cancel_ep(mko_id: str, seq: int, payload: AlasanIn, request: Request) -> Dict[str, Any]:
+    """Batalkan cek muat C5 yang berjalan (alasan wajib): sesi `cancelled`, daftar `loading` → `draft`."""
+    actor = await require_permission(request, "makloon_order", "issue")
+    await assert_akses_spk(mko_id, await entity_ctx(request))
+    from services import makloon_cek_muat as cm
+    return {"plan": await cm.batal_cek(mko_id, seq, alasan=payload.alasan, actor_name=actor.get("name") or "")}
 
 
 @router.post("/makloon-orders/{mko_id}/steps/{seq}/issue-plan/approve")

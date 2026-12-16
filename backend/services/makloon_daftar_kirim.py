@@ -43,6 +43,7 @@ T_CEK_BERJALAN = "Cek muat daftar ini masih berjalan di handheld — selesaikan 
 T_CEK_SIMULASI = "Cek muat hanya berisi pindaian simulasi — ulangi dengan handheld."
 T_TIDAK_TERBACA = "Tidak ada roll daftar yang terbaca di cek muat — tidak ada yang bisa dikirim."
 T_TIDAK_PERLU = "Kiriman ini di dalam toleransi — tidak perlu persetujuan."
+T_TIDAK_LENGKAP = "Cek muat TIDAK BERSIH: pindaian tidak lengkap/meluap — ulangi cek muat."   # GRG-T4 R6
 
 
 def _galat(http: int, kode: str, pesan: str) -> None:
@@ -470,7 +471,7 @@ async def _periksa_cek(plan: Dict[str, Any]) -> None:
             _galat(409, "CEK_MUAT_SIMULASI", T_CEK_SIMULASI)
         if not ids:
             _galat(409, "TIDAK_ADA_ROLL_TERBACA", T_TIDAK_TERBACA)
-        _tidak_bersih(len(kembali))
+        _galat(409, "CEK_MUAT_TIDAK_BERSIH", T_TIDAK_LENGKAP)   # R6 — tanpa roll asing (mis. luap): bukan "0 roll"
     if kembali:   # simulasi sah tetapi ada roll asing
         _tidak_bersih(len(kembali))
     if not ids:
